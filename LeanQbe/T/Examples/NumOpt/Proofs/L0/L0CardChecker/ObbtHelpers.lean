@@ -32,18 +32,24 @@ set_option framecalc.normIdx true
 namespace LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
-open LeanQbe.T.Examples.NumOpt.Spec
-open LeanQbe.T.Examples.NumOpt.Src.L0CardChecker
-open LeanQbe.T.Examples.NumOpt.Proofs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.El0psMathHelpers
-open LeanQbe.T.Examples.GrindCheckers.Common
+open Spec Src.L0CardChecker Proofs CheckerSpecs CheckerHelpers L0CardSpecs Specs FrameHelpers
+open MathHelpers El0psMathHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+
+private theorem n_sub1_lt {a : Nat} (h : 0 < a) : a - 1 < a := Nat.sub_lt h Nat.zero_lt_one
+private theorem n_le_sub1 {a b : Nat} (h : a < b) : a ≤ b - 1 := Nat.le_sub_one_of_lt h
+private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
+  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
+private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
+  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
+private theorem n_mul_add_lt {a b c d : Nat} (ha : a < d) (hb : b < c) : a * c + b < c * d :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb _)
+    (Nat.mul_comm d c ▸ Nat.succ_mul a c ▸ Nat.mul_le_mul_right c ha)
+private theorem n_align8_ge (x : Nat) : x ≤ bwenAlign8 x := by
+  have h1 := Nat.div_add_mod (x + 7) 8
+  have h2 : (x + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (x + 7) (by decide : 0 < 8))
+  rw [bwenAlign8, Nat.mul_comm]
+  exact Nat.le_of_add_le_add_right (h1 ▸ Nat.add_le_add_left h2 _)
 
 /-! ## 1. Pure Math Bridges (`ObbtBoxRefines`, Root Dual Sphere, & `decodeProbWords`) -/
 
@@ -159,10 +165,9 @@ theorem obbt_poolInv_tighten_gen {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
   refine ⟨⟨hinv1.1.1, fun a ha => ?_, hinv1.1.2.2.1, hinv1.1.2.2.2⟩,
     hinv1.2.1, hinv1.2.2.1, fun β hβ => ?_⟩
   · have ⟨hFa, hObjA⟩ := hinv1.1.2.1 a ha
-    have haM : a < M := by rw [← hfull]; exact ha
-    have hMLt : M - 1 < pool.len := by rw [hfull]; omega
-    have hLeM : pool.pHi a ≤ pool.pHi (M - 1) :=
-      hinv1.1.2.2.2 a (M - 1) (by omega) hMLt
+    have haM : a < M := hfull ▸ ha
+    have hMLt : M - 1 < pool.len := by rw [hfull]; exact n_sub1_lt hMpos
+    have hLeM : pool.pHi a ≤ pool.pHi (M - 1) := hinv1.1.2.2.2 a (M - 1) (n_le_sub1 haM) hMLt
     have hObjM : unifiedL0Obj P lam0 (pool.beta a) ≤ pool.pHi (M - 1) := Rat.le_trans hObjA hLeM
     have hBox2 : (unifiedProbWithHi P hi2 hbox2).BoxFeas (pool.beta a) :=
       fun j => ⟨(hFa.1 j).1, hstep (pool.beta a) hFa hObjM j⟩
@@ -191,10 +196,9 @@ theorem obbt_poolInv_tighten_root {P : UnifiedProb} {lam0 : RVec P.p} {flags : B
     hinv1.2.1, hinv1.2.2.1,
     fun β _ => Or.inr (Or.inl ⟨l0c1RootNode P.p, List.Mem.head _, hconsRoot β⟩)⟩
   have ⟨hFa, hObjA⟩ := hinv1.1.2.1 a ha
-  have haM : a < M := by rw [← hfull]; exact ha
-  have hMLt : M - 1 < pool.len := by rw [hfull]; omega
-  have hLeM : pool.pHi a ≤ pool.pHi (M - 1) :=
-    hinv1.1.2.2.2 a (M - 1) (by omega) hMLt
+  have haM : a < M := hfull ▸ ha
+  have hMLt : M - 1 < pool.len := by rw [hfull]; exact n_sub1_lt hMpos
+  have hLeM : pool.pHi a ≤ pool.pHi (M - 1) := hinv1.1.2.2.2 a (M - 1) (n_le_sub1 haM) hMLt
   have hObjM : unifiedL0Obj P lam0 (pool.beta a) ≤ pool.pHi (M - 1) := Rat.le_trans hObjA hLeM
   have hBox2 : (unifiedProbWithHi P hi2 hbox2).BoxFeas (pool.beta a) :=
     fun j => ⟨(hFa.1 j).1, hstep (pool.beta a) hFa hObjM j⟩
@@ -262,7 +266,7 @@ theorem obbt_root_eval_dual_sphere {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
   have hcardLe : supportCount β ≤ K := by
     have hc := hfeas.2.1; unfold l0c1CardMode at hc
     by_cases he : l0c1HasExactK flags = true
-    · simp only [he, ↓reduceIte, CardFeas] at hc; omega
+    · simp only [he, ↓reduceIte, CardFeas] at hc; exact Nat.le_of_eq hc
     · simp only [he, Bool.false_eq_true, ↓reduceIte, CardFeas] at hc; exact hc
   have hmuSum : finSum (fun j : Fin P.p => if β j ≠ 0 then μ else 0) ≤ (K : Rat) * μ := by
     have h1 : finSum (fun j : Fin P.p => if β j ≠ 0 then μ else 0) =
@@ -361,25 +365,31 @@ theorem exists_decodeProbWords_of_validated_allXFin {bufPtr : BitVec 64}
     _, _, _, _, _, _, _, hxW, hyW, hlpW, hlnW, hrhoW, hloW, hhiW⟩
   have hnEq : ps.n.toNat = P.n := hval.hn
   have hpEq : ps.p.toNat = P.p := hval.hp
-  have hpM_bwen : P.p ≤ bwenMaxDim := by unfold l0c1MaxP at hpM; unfold bwenMaxDim; omega
+  have hpM_bwen : P.p ≤ bwenMaxDim := Nat.le_trans hval.hpM (by decide)
   have hprobSzEq : bwenProbBytesSize P.n P.p 0 = l0c1ProbBytesSize P.n P.p 0 := by
     unfold bwenProbBytesSize l0c1ProbBytesSize
     have h1 : (P.n == 0 || P.p == 0 || P.n > bwenMaxDim || P.p > bwenMaxDim || 0 > P.p) =
         false := by
-      have := hval.hn1; have := hval.hnM; have := hval.hp1; simp; omega
+      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not, Nat.not_lt]
+      exact ⟨⟨⟨⟨Nat.ne_of_gt hval.hn1, Nat.ne_of_gt hval.hp1⟩, hval.hnM⟩, hpM_bwen⟩, Nat.zero_le _⟩
     have h2 : (P.n == 0 || P.p == 0 || P.n > bwenMaxDim || P.p > l0c1MaxP || (0 : Nat) != 0) =
         false := by
-      have := hval.hn1; have := hval.hnM; have := hval.hp1; have := hval.hpM; simp; omega
+      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq,
+        decide_eq_false_iff_not, Nat.not_lt]
+      exact ⟨⟨⟨⟨Nat.ne_of_gt hval.hn1, Nat.ne_of_gt hval.hp1⟩, hval.hnM⟩, hval.hpM⟩, trivial⟩
     rw [h1, h2]; simp
-  have hpwsLenGe8 : ¬ pws.length < 8 := by
-    have : l0c1ProbBytesSize P.n P.p 0 = bwenWireHdrBytes + P.n * P.p * 8 + P.n * 8 + P.p * 40 :=
-      l0c1ProbBytesSize_eq_of_valid hval.hn1 hval.hnM hval.hp1 hval.hpM
-    rw [hnEq, hpEq, this] at hsz; unfold bwenWireHdrBytes at hsz; omega
+  have hpwsLen8 : 8 ≤ pws.length := by
+    have hszE := l0c1ProbBytesSize_eq_of_valid hval.hn1 hval.hnM hval.hp1 hval.hpM
+    rw [hnEq, hpEq, hszE] at hsz; unfold bwenWireHdrBytes at hsz
+    have h64 : 8 * 8 ≤ 8 * pws.length := hsz ▸ Nat.le_trans (Nat.le_add_right 64 _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
+    exact Nat.le_of_mul_le_mul_left h64 (by decide)
+  have hpwsLenGe8 : ¬ pws.length < 8 := Nat.not_lt_of_ge hpwsLen8
   have htotNat : (pws.getD 7 0#64).toNat = 8 * pws.length := by
     rw [htotW]
     have hlt := l0c1ProbBytesSize_lt_2_60 P.n P.p 0
     rw [hnEq, hpEq] at hsz
-    exact toNat_ofNat_lt64 (by omega)
+    exact toNat_ofNat_lt64 (Nat.lt_trans (hsz ▸ hlt) (by decide))
   have hhdr : pws.getD 0 0#64 = bwenWireMagic ∧ pws.getD 1 0#64 = bwenWireVersion ∧
       pws.getD 5 0#64 = 0#64 ∧ 1 ≤ (pws.getD 2 0#64).toNat ∧
       (pws.getD 2 0#64).toNat ≤ bwenMaxDim ∧ 1 ≤ (pws.getD 3 0#64).toNat ∧
@@ -398,20 +408,18 @@ theorem exists_decodeProbWords_of_validated_allXFin {bufPtr : BitVec 64}
       pws.length * 8 = bwenProbBytesSize P.n P.p 0
     rw [hnEq, hpEq] at hsz
     rw [hprobSzEq, htotNat, ← hsz]
-    exact ⟨rfl, rfl, rfl, hval.hn1, hval.hnM, hval.hp1, hpM_bwen, Nat.zero_le _, by omega, rfl,
-      by omega⟩
+    exact ⟨rfl, rfl, rfl, hval.hn1, hval.hnM, hval.hp1, hpM_bwen, Nat.zero_le _,
+      Nat.mul_ne_zero (by decide) (Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hpwsLen8)), rfl,
+      Nat.mul_comm pws.length 8⟩
   have hxOk : ((List.finRange P.n).all fun i =>
       (List.finRange P.p).all fun j =>
         f64IsFinite (pws.getD (8 + j.val * P.n + i.val) 0#64)) = true := by
     rw [List.all_eq_true]; intro i _
     rw [List.all_eq_true]; intro j _
-    have hidx : j.val * P.n + i.val < P.n * P.p := by
-      have h1 : (j.val + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n j.isLt
-      rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p P.n] at h1; have := i.isLt; omega
+    have hidx : j.val * P.n + i.val < P.n * P.p := n_mul_add_lt j.isLt i.isLt
     have hget : pb.xWs.getD (j.val * P.n + i.val) 0#64 =
         pws.getD (8 + j.val * P.n + i.val) 0#64 := by
-      rw [hxW, hnEq, hpEq, list_getD_take_lt _ _ _ _ hidx, list_getD_drop_eq]
-      congr 1; omega
+      rw [hxW, hnEq, hpEq, list_getD_take_lt _ _ _ _ hidx, list_getD_drop_eq, Nat.add_assoc]
     rw [← hget]; exact hxFin i j
   have hyOk : probYOk pws P.n (8 + P.n * P.p) = true := by
     unfold probYOk; rw [List.all_eq_true]; intro i _
@@ -434,8 +442,8 @@ theorem exists_decodeProbWords_of_validated_allXFin {bufPtr : BitVec 64}
     unfold probNonnegVecOk; rw [List.all_eq_true]; intro j _
     have hget : pb.rhoWs.getD j.val 0#64 =
         pws.getD (8 + P.n * P.p + P.n + P.p + P.p + j.val) 0#64 := by
-      rw [hrhoW, hnEq, hpEq, list_getD_take_lt _ _ _ _ j.isLt, list_getD_drop_eq]
-      congr 1; omega
+      rw [hrhoW, hnEq, hpEq, list_getD_take_lt _ _ _ _ j.isLt, list_getD_drop_eq, Nat.two_mul,
+        ← Nat.add_assoc (8 + P.n * P.p + P.n)]
     rw [← hget]; have ⟨hf, hv, hnn⟩ := hval.hrhoFin j
     exact Bool.and_eq_true_iff.mpr ⟨hf, decide_eq_true (hv.symm ▸ hnn)⟩
   have hboxOk : probBoxOk pws P.p (8 + P.n * P.p + P.n + P.p + P.p + P.p)
@@ -444,11 +452,13 @@ theorem exists_decodeProbWords_of_validated_allXFin {bufPtr : BitVec 64}
     have hgetLo : pb.loWs.getD j.val 0#64 =
         pws.getD (8 + P.n * P.p + P.n + P.p + P.p + P.p + j.val) 0#64 := by
       rw [hloW, hnEq, hpEq, list_getD_take_lt _ _ _ _ j.isLt, list_getD_drop_eq]
-      congr 1; omega
+      rw [show 3 * P.p = P.p + P.p + P.p by rw [Nat.succ_mul, Nat.two_mul]]
+      simp only [Nat.add_assoc]
     have hgetHi : pb.hiWs.getD j.val 0#64 =
         pws.getD (8 + P.n * P.p + P.n + P.p + P.p + P.p + P.p + j.val) 0#64 := by
       rw [hhiW, hnEq, hpEq, list_getD_take_lt _ _ _ _ j.isLt, list_getD_drop_eq]
-      congr 1; omega
+      rw [show 4 * P.p = P.p + P.p + P.p + P.p by rw [Nat.succ_mul, Nat.succ_mul, Nat.two_mul]]
+      simp only [Nat.add_assoc]
     rw [← hgetLo, ← hgetHi, hval.hloDec j, hval.hhiDec j]; exact P.hbox j
   have hgrpOk : ∀ off1 off2 off3, probGrpOk pws P.p 0 off1 off2 off3 = true := by
     intro _ _ _; unfold probGrpOk probGPtrFn probGKindOpt
@@ -460,12 +470,8 @@ theorem exists_decodeProbWords_of_validated_allXFin {bufPtr : BitVec 64}
     have hnW' : (pws.getD 2 0#64).toNat = P.n := by rw [hnW, hnEq]
     have hpW' : (pws.getD 3 0#64).toNat = P.p := by rw [hpW, hpEq]
     have hngW' : (pws.getD 4 0#64).toNat = 0 := by rw [hngW]; rfl
-    unfold buildUnifiedProbFromValidated
-    dsimp only
-    split
-    · exact ⟨_, rfl⟩
-    · rename_i hneg
-      exfalso; apply hneg
+    unfold buildUnifiedProbFromValidated; dsimp only
+    rw [dite_eq_left (by
       generalize hnG : (pws.getD 2 0#64).toNat = nG
       generalize hpG : (pws.getD 3 0#64).toNat = pG
       generalize hngG : (pws.getD 4 0#64).toNat = ngG
@@ -473,7 +479,8 @@ theorem exists_decodeProbWords_of_validated_allXFin {bufPtr : BitVec 64}
       have h2 : pG = P.p := hpG.symm.trans hpW'
       have h3 : ngG = 0 := hngG.symm.trans hngW'
       subst h1; subst h2; subst h3
-      exact ⟨hxOk, hyOk, hlpOk, hlnOk, hrhoOk, hboxOk, hgrpOk _ _ _⟩
+      exact ⟨hxOk, hyOk, hlpOk, hlnOk, hrhoOk, hboxOk, hgrpOk _ _ _⟩)]
+    exact ⟨_, rfl⟩
   obtain ⟨P2, hdec⟩ := hex
   have hEq := validatedL0C1Prob_eq_decodeProbWords hlayCopy hval hdec
   rwa [hEq]
@@ -506,18 +513,17 @@ public theorem l0c1_obbt_check_nonneg_wp (Γ : Env) :
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
   have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
   have hxL := hVal.hxL; have hloL := hVal.hloL
-  have hnpLt : P.n * P.p < 2 ^ 35 := by
-    unfold bwenMaxDim at hnM; unfold l0c1MaxP at hpM
-    have := Nat.mul_le_mul hnM hpM; omega
+  have hnpLt : P.n * P.p < 2 ^ 35 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul hnM hpM) (by decide)
   have hnpMul : (ps.n * ps.p).toNat = P.n * P.p := by
-    rw [BitVec.toNat_mul, hPn, hPp, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_mul, hPn, hPp, Nat.mod_eq_of_lt (Nat.lt_trans hnpLt (by decide))]
   let RprobSh : Mem 64 → Prop :=
     Shield (array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
       array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pHi pb.hiWs ⋆ R)
   have hmUnp : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
       ps.pRho, ps.pLo, ps.pHi] ⋆ array64 ps.pX pb.xWs ⋆ array64 ps.pLo pb.loWs ⋆ RprobSh) m := by
     unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords at hm
-    dsimp only [RprobSh]; unfold Shield; framecalc using hm
+    dsimp only [RprobSh]; unfold Shield; fperm hm
   let m0 := m
   have hmUnp0 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
       ps.pRho, ps.pLo, ps.pHi] ⋆ array64 ps.pX pb.xWs ⋆
@@ -528,11 +534,13 @@ public theorem l0c1_obbt_check_nonneg_wp (Γ : Env) :
       (fun (jBV, ()) mJ =>
         mJ = m0 ∧ jBV.toNat ≤ P.p ∧ ∀ j : Fin P.p, j.val < jBV.toNat → P.lo j = some 0)
       (fun (jBV, ()) _ => P.p - jBV.toNat)
-      (fun J1 hJ1 => by sym => fsteps; tactic => exact ⟨rfl, by omega, fun _ h => by omega⟩)
+      (fun J1 hJ1 => by sym => fsteps; tactic =>
+        exact ⟨rfl, Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
       (fun J1 (jBV, ()) mJ ⟨hmEq, hjLe, hloSo⟩ ih1 => ?_)
     subst hmEq
     by_cases hjDone : P.p ≤ jBV.toNat
-    · have hLoAll : ∀ j : Fin P.p, P.lo j = some 0 := fun j => hloSo j (by omega)
+    · have hLoAll : ∀ j : Fin P.p, P.lo j = some 0 :=
+        fun j => hloSo j (Nat.lt_of_lt_of_le j.isLt hjDone)
       sym => fsteps_nogrp; ftactic =>
         refine wp_loop_inv (ts := [i64])
           (fun (iBV, ()) mI =>
@@ -540,57 +548,56 @@ public theorem l0c1_obbt_check_nonneg_wp (Γ : Env) :
             ∀ k : Nat, k < iBV.toNat →
               f64IsFinite (pb.xWs.getD k 0#64) = true ∧ 0 ≤ f64ValRat (pb.xWs.getD k 0#64))
           (fun (iBV, ()) _ => P.n * P.p - iBV.toNat)
-          (fun J2 hJ2 => by sym => fsteps; tactic => exact ⟨rfl, by omega, fun _ h => by omega⟩)
+          (fun J2 hJ2 => by sym => fsteps; tactic =>
+            exact ⟨rfl, Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
           (fun J2 (iBV, ()) mI ⟨hmEq2, hiLe, hxSo⟩ ih2 => ?_)
         subst hmEq2
         by_cases hiDone : P.n * P.p ≤ iBV.toNat
         · sym => fsteps; tactic =>
             intro _
             refine ⟨hLoAll, fun i j => ?_⟩
-            have hidx : j.val * P.n + i.val < P.n * P.p := by
-              have h1 : (j.val + 1) * P.n ≤ P.p * P.n := Nat.mul_le_mul_right P.n j.isLt
-              rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p P.n] at h1; have := i.isLt; omega
-            have ⟨hf, hnn⟩ := hxSo (j.val * P.n + i.val) (by omega)
+            have hidx : j.val * P.n + i.val < P.n * P.p := n_mul_add_lt j.isLt i.isLt
+            have ⟨hf, hnn⟩ := hxSo (j.val * P.n + i.val) (Nat.lt_of_lt_of_le hidx hiDone)
             exact ⟨hf, by rw [← hVal.hxVal i j hf]; exact hnn⟩
-        · have hiLt : iBV.toNat < P.n * P.p := by omega
-          have hi1 := bv64_add1_toNat iBV (by omega)
+        · have hiLt : iBV.toNat < P.n * P.p := Nat.lt_of_not_ge hiDone
+          have hi1 := bv64_add1_toNat iBV (Nat.lt_of_le_of_lt hiLt (Nat.lt_trans hnpLt (by decide)))
+          have hiX : iBV.toNat < pb.xWs.length := hxL ▸ hiLt
           sym =>
             fsteps_nogrp
-            · tactic => rw [hi1]; omega
+            · tactic => rw [hi1]; exact n_sub_lt hiLt
             · tactic =>
-                have hxF : f64IsFinite (pb.xWs[iBV.toNat]'(by omega)) = true :=
+                have hxF : f64IsFinite (pb.xWs[iBV.toNat]'hiX) = true :=
                   (f64IsFinite_iff_expMask _).mpr (by assumption)
-                have hxGe : fcmpLeaf .ge .d (pb.xWs[iBV.toNat]'(by omega)) 0#64 = true := by
-                  assumption
-                have hxNN : 0 ≤ f64ValRat (pb.xWs[iBV.toNat]'(by omega)) :=
+                have hxGe : fcmpLeaf .ge .d (pb.xWs[iBV.toNat]'hiX) 0#64 = true := by assumption
+                have hxNN : 0 ≤ f64ValRat (pb.xWs[iBV.toNat]'hiX) :=
                   l0c1_f64_ge_zero_of_fcmp hxF hxGe
-                refine ⟨rfl, by rw [hi1]; omega, fun k hk => ?_⟩
+                refine ⟨rfl, hi1 ▸ hiLt, fun k hk => ?_⟩
                 rw [hi1] at hk
                 by_cases hki : k = iBV.toNat
-                · subst hki; rw [← getElem_eq_getD pb.xWs 0#64 (by omega) rfl]; exact ⟨hxF, hxNN⟩
-                · exact hxSo k (by omega)
+                · subst hki; rw [← getElem_eq_getD pb.xWs 0#64 hiX rfl]; exact ⟨hxF, hxNN⟩
+                · exact hxSo k (n_lt_ne hk hki)
             · tactic => intro h; nomatch h
             · tactic => intro h; nomatch h
-    · have hjLt : jBV.toNat < P.p := by omega
-      have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+    · have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
+      have hj1 := bv64_add1_toNat jBV (Nat.lt_of_le_of_lt hjLt (Nat.lt_of_le_of_lt hpM (by decide)))
+      have hjLo : jBV.toNat < pb.loWs.length := hloL ▸ hjLt
       sym =>
         fsteps_nogrp
-        · tactic => rw [hj1]; omega
+        · tactic => rw [hj1]; exact n_sub_lt hjLt
         · tactic =>
-            have hloF : f64IsFinite (pb.loWs[jBV.toNat]'(by omega)) = true :=
+            have hloF : f64IsFinite (pb.loWs[jBV.toNat]'hjLo) = true :=
               (f64IsFinite_iff_expMask _).mpr (by assumption)
-            have hloGe : fcmpLeaf .ge .d (pb.loWs[jBV.toNat]'(by omega)) 0#64 = true := by
-              assumption
+            have hloGe : fcmpLeaf .ge .d (pb.loWs[jBV.toNat]'hjLo) 0#64 = true := by assumption
             have hloJ : P.lo ⟨jBV.toNat, hjLt⟩ = some 0 := by
-              have hgd := getElem_eq_getD pb.loWs 0#64 (i := jBV.toNat) (by omega) rfl
+              have hgd := getElem_eq_getD pb.loWs 0#64 hjLo rfl
               rw [hgd] at hloF hloGe
               exact l0c1_lo_eq_some_zero (hVal.hloDec ⟨jBV.toNat, hjLt⟩)
                 (hVal.hzero ⟨jBV.toNat, hjLt⟩).1 hloF hloGe
-            refine ⟨rfl, by rw [hj1]; omega, fun j hj => ?_⟩
+            refine ⟨rfl, hj1 ▸ hjLt, fun j hj => ?_⟩
             rw [hj1] at hj
             by_cases hjj : j.val = jBV.toNat
             · have : j = ⟨jBV.toNat, hjLt⟩ := Fin.ext hjj; rw [this]; exact hloJ
-            · exact hloSo j (by omega)
+            · exact hloSo j (n_lt_ne hj hjj)
         · tactic => intro h; nomatch h
         · tactic => intro h; nomatch h
 
@@ -639,7 +646,7 @@ private theorem l0c1StMem_split_unseen (stPtr : BitVec 64) (st : BwenL0C1StateSt
     change (cell64 (stPtr + 88#64) st.pColNormOk ⋆ emp) = _; rw [sep_emp]
   rw [hc1, hc3]
   change (array64 stPtr a0 ⋆ _ ⋆ array64 (stPtr + 56#64) a2 ⋆ _ ⋆ array64 (stPtr + 96#64) a4) = _
-  funext m; exact propext ⟨fun hm => by framecalc, fun hm => by framecalc⟩
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 private theorem l0c1StMem_join_unseen (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
     (errC tlo thi : BitVec 64) :
@@ -660,7 +667,7 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
   have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
   have hCnOkL : sb0.colNormOkBs.length = bwenAlign8 P.p := hsbWf.2.2.2.2.1
-  have hStrGeP : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
+  have hStrGeP : P.p ≤ bwenAlign8 P.p := n_align8_ge P.p
   have hPtSelf : ∀ errC tlo thi : BitVec 64,
       L0C1PtEq { st0 with cert := { st0.cert with err_code := errC, tmp_lo := tlo, tmp_hi := thi } }
         st0 := fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -684,7 +691,7 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
       array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆ Rrest) m := by
     unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hm
     rw [l0c1StMem_split_unseen] at hm
-    dsimp only [Rrest]; unfold Shield; framecalc using hm
+    dsimp only [Rrest]; unfold Shield; fperm hm
   have hPack : ∀ (errC tlo thi : BitVec 64) (m' : Mem 64),
       (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
         ps.pRho, ps.pLo, ps.pHi] ⋆ array64 ps.pX pb.xWs ⋆
@@ -697,7 +704,7 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
     intro errC tlo thi m' hm'
     unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
     rw [← l0c1StMem_join_unseen stPtr st0 errC tlo thi]
-    dsimp only [Rrest] at hm'; unfold Shield at hm'; framecalc using hm'
+    dsimp only [Rrest] at hm'; unfold Shield at hm'; fperm hm'
   clear hm
   sym => fsteps_nogrp; ftactic =>
     refine wp_loop_inv (ts := [i64])
@@ -713,7 +720,8 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
             f64IsFinite (pb.xWs.getD (j.val * P.n + i.val) 0#64) = true)
       (fun (jBV, ()) _ => P.p - jBV.toNat)
       (fun J1 hJ1 => by sym => fsteps; tactic =>
-        exact ⟨st0.cert.tmp_lo, st0.cert.tmp_hi, hmUnp, by omega, fun _ h => by omega⟩)
+        exact ⟨st0.cert.tmp_lo, st0.cert.tmp_hi, hmUnp, Nat.zero_le _,
+          fun _ h => absurd h (Nat.not_lt_zero _)⟩)
       (fun J1 (jBV, ()) mJ ⟨tloJ, thiJ, hmJ, hjLe, hxFinSo⟩ ih => ?_)
     by_cases hjDone : P.p ≤ jBV.toNat
     · sym => fsteps; tactic =>
@@ -721,9 +729,9 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
           { st0 with cert := { st0.cert with tmp_lo := tloJ, tmp_hi := thiJ } }
         exact hQ true stExit mJ (hPtSelf _ _ _) rfl rfl rfl rfl rfl rfl
           (hPack st0.cert.err_code tloJ thiJ _ hmJ)
-          (fun _ i j => hxFinSo j (by omega) i)
-    · have hjLt : jBV.toNat < P.p := by omega
-      have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+          (fun _ i j => hxFinSo j (Nat.lt_of_lt_of_le j.isLt hjDone) i)
+    · have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
+      have hj1 := bv64_add1_toNat jBV (Nat.lt_of_le_of_lt hjLt (Nat.lt_of_le_of_lt hpM (by decide)))
       sym =>
         fsteps_nogrp
         fstep
@@ -741,13 +749,13 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
             apply hJ () m'
             sym =>
               fsteps_nogrp
-              · tactic => rw [hj1]; omega
+              · tactic => rw [hj1]; exact n_sub_lt hjLt
               · tactic =>
-                  refine ⟨tlo', thi', hm', by rw [hj1]; omega, fun j hj i => ?_⟩
+                  refine ⟨tlo', thi', hm', hj1 ▸ hjLt, fun j hj i => ?_⟩
                   rw [hj1] at hj
                   by_cases hjj : j.val = jBV.toNat
                   · rw [hjj]; exact hxJ i
-                  · exact hxFinSo j (by omega) i
+                  · exact hxFinSo j (n_lt_ne hj hjj) i
           clear hJ
           sym =>
             fsteps_nogrp
@@ -766,18 +774,19 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
                   array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆ Rrest
                 have hmPre : (cell64 (stPtr + 40#64) tloJ ⋆ cell64 (stPtr + 48#64) thiJ ⋆
                     array64 (ps.pX + jBV * ps.n * 8#64) xCol ⋆ Rnorm) mJ := by
-                  rw [hXColSplit] at hmJ; dsimp only [xCol, Rnorm]; framecalc using hmJ
+                  rw [hXColSplit] at hmJ; dsimp only [xCol, Rnorm]; fperm hmJ
                 refine head_wp_call
                   (vs := (ps.pX + jBV * ps.n * 8#64, ps.n, stPtr + 40#64, stPtr + 48#64, ())) rfl
                   (hNorm (ps.pX + jBV * ps.n * 8#64, ps.n, stPtr + 40#64, stPtr + 48#64, ()) mJ _ X
-                    ⟨xCol, tloJ, thiJ, Rnorm, hmPre, by omega, by unfold bwenMaxDim at hnM; omega,
+                    ⟨xCol, tloJ, thiJ, Rnorm, hmPre, hxColL.trans hPn.symm,
+                      Nat.lt_of_le_of_lt (hPn.symm ▸ hnM) (by decide),
                       fun okN nLo nHi mN hmN hokN => ?_⟩)
                 have hmN' : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
                     ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆ array64 ps.pX pb.xWs ⋆
                     cell64 (stPtr + 32#64) st0.cert.err_code ⋆ cell64 (stPtr + 40#64) nLo ⋆
                     cell64 (stPtr + 48#64) nHi ⋆ cell64 (stPtr + 88#64) st0.pColNormOk ⋆
                     array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆ Rrest) mN := by
-                  dsimp only [Rnorm, xCol] at hmN; rw [hXColSplit]; framecalc using hmN
+                  dsimp only [Rnorm, xCol] at hmN; rw [hXColSplit]; fperm hmN
                 clear hmN hmPre
                 cases okN
                 · sym => fsteps; tactic =>
@@ -789,14 +798,15 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
                   sym => fsteps; tactic =>
                     refine hJnext nLo nHi mN hmN' fun i => ?_
                     rw [← col_take_getD i.isLt]
-                    exact hxColFin ⟨i.val, by omega⟩
+                    exact hxColFin ⟨i.val, hPn.symm ▸ i.isLt⟩
             · -- `col_norm_ok[j] != 0`: already finite by `ColNormCacheOk`!
               tactic =>
+                have hjOk : jBV.toNat < sb0.colNormOkBs.length :=
+                  hCnOkL ▸ Nat.lt_of_lt_of_le hjLt hStrGeP
                 have hne0 : sb0.colNormOkBs.getD jBV.toNat 0#8 ≠ 0#8 := by
-                  rw [← getElem_eq_getD sb0.colNormOkBs 0#8 (by omega) rfl]
+                  rw [← getElem_eq_getD sb0.colNormOkBs 0#8 hjOk rfl]
                   intro hz
-                  have hbv : (BitVec.zeroExtend 32
-                      (sb0.colNormOkBs[jBV.toNat]'(by omega))) = 0#32 := by
+                  have hbv : (BitVec.zeroExtend 32 (sb0.colNormOkBs[jBV.toNat]'hjOk)) = 0#32 := by
                     rw [hz]; rfl
                   exact absurd hbv (by assumption)
                 exact hJnext tloJ thiJ mJ hmJ (hCn ⟨jBV.toNat, hjLt⟩ hne0).2.2.1
@@ -804,23 +814,26 @@ public theorem l0c1_certify_unseen_x_wp (Γ : Env)
 private theorem obbt_insertSorted_length {p : Nat} (e : TopMEntry p) :
     ∀ l : List (TopMEntry p), (insertSorted e l).length = l.length + 1
   | [] => rfl
-  | _ :: xs => by unfold insertSorted; split <;> simp [obbt_insertSorted_length e xs]
+  | y :: xs => by
+      unfold insertSorted
+      by_cases h : e.pHi ≤ y.pHi <;> simp [h, obbt_insertSorted_length e xs]
 
 private theorem obbt_insertSorted_mem {p : Nat} (e x : TopMEntry p) :
     ∀ l : List (TopMEntry p), x ∈ insertSorted e l ↔ x = e ∨ x ∈ l
   | [] => by simp [insertSorted]
-  | _ :: ys => by
-      unfold insertSorted; split
-      · simp
-      · simp only [List.mem_cons, obbt_insertSorted_mem e x ys]; grind
+  | y :: ys => by
+      unfold insertSorted
+      by_cases h : e.pHi ≤ y.pHi
+      · simp [h]
+      · simp only [h, ↓reduceIte, List.mem_cons, obbt_insertSorted_mem e x ys]; grind
 
 private theorem obbt_removeAt_length {α : Type} :
     ∀ (idx : Nat) (l : List α), idx < l.length → (removeAt idx l).length + 1 = l.length
-  | _, [], h => by simp at h
-  | 0, _ :: _, _ => by simp [removeAt]
+  | _, [], h => absurd h (Nat.not_lt_zero _)
+  | 0, _ :: _, _ => rfl
   | k + 1, _ :: tl, h => by
       simp only [removeAt, List.length_cons]
-      have := obbt_removeAt_length k tl (by simp at h; omega); omega
+      exact congrArg (· + 1) (obbt_removeAt_length k tl (Nat.lt_of_succ_lt_succ h))
 
 private theorem obbt_removeAt_mem_subset {α : Type} :
     ∀ (idx : Nat) (l : List α) (x : α), x ∈ removeAt idx l → x ∈ l
@@ -848,12 +861,12 @@ public theorem obbt_poolInsert_top_mono {p M : Nat} {oldPool newPool : TopMPool 
         newPool = poolInsertDistinct M oldPool e))
     (hfull : oldPool.len = M) (hMpos : 0 < M) :
     newPool.len = M ∧ newPool.pHi (M - 1) ≤ oldPool.pHi (M - 1) := by
+  have hMLtOld : M - 1 < oldPool.len := by rw [hfull]; exact n_sub1_lt hMpos
   have hMemLe : ∀ x ∈ oldPool.entries, x.pHi ≤ oldPool.pHi (M - 1) := by
     intro x hx
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
-    have hiLen : i < oldPool.len := hi
     have h1 : oldPool.pHi i ≤ oldPool.pHi (M - 1) :=
-      hSort i (M - 1) (by omega) (by omega)
+      hSort i (M - 1) (n_le_sub1 (hfull ▸ hi)) hMLtOld
     have h2 : oldPool.pHi i = (oldPool.entries[i]'hi).pHi := by
       unfold TopMPool.pHi; rw [← getElem_eq_getD oldPool.entries (defaultTopMEntry p) hi rfl]
     rw [← h2]; exact h1
@@ -863,34 +876,34 @@ public theorem obbt_poolInsert_top_mono {p M : Nat} {oldPool newPool : TopMPool 
       obbt_removeAt_length idx oldPool.entries hidx
     have hlen : (poolUpdateSameSupp oldPool idx e).len = M := by
       unfold poolUpdateSameSupp TopMPool.len
-      rw [obbt_insertSorted_length]; change (removeAt idx oldPool.entries).length + 1 = M
-      have hOldE : oldPool.entries.length = M := hfull
-      omega
+      rw [obbt_insertSorted_length, hremL]; exact hfull
     refine ⟨hlen, ?_⟩
     have hmem : (poolUpdateSameSupp oldPool idx e).entries.getD (M - 1) (defaultTopMEntry p) ∈
         (poolUpdateSameSupp oldPool idx e).entries := by
       have hltM : M - 1 < (poolUpdateSameSupp oldPool idx e).entries.length := by
-        change M - 1 < (poolUpdateSameSupp oldPool idx e).len; omega
+        change M - 1 < (poolUpdateSameSupp oldPool idx e).len; rw [hlen]; exact n_sub1_lt hMpos
       rw [← getElem_eq_getD _ _ hltM rfl]; exact List.getElem_mem hltM
     have hmem' : (poolUpdateSameSupp oldPool idx e).entries.getD (M - 1) (defaultTopMEntry p) ∈
         insertSorted e (removeAt idx oldPool.entries) := hmem
     rw [obbt_insertSorted_mem] at hmem'
     change ((poolUpdateSameSupp oldPool idx e).entries.getD (M - 1) (defaultTopMEntry p)).pHi ≤ _
     rcases hmem' with heq | hrem
-    · rw [heq]; exact Rat.le_trans (Rat.le_of_lt hlt) (hSort idx (M - 1) (by omega) (by omega))
+    · rw [heq]; exact Rat.le_trans (Rat.le_of_lt hlt)
+        (hSort idx (M - 1) (n_le_sub1 (hfull ▸ hidx)) hMLtOld)
     · exact hMemLe _ (obbt_removeAt_mem_subset idx oldPool.entries _ hrem)
   · have hlt : e.pHi < oldPool.pHi (M - 1) := by
       rcases hcond with h | ⟨_, h⟩
-      · omega
+      · exact absurd h (Nat.not_lt_of_ge (Nat.le_of_eq hfull.symm))
       · exact h
     have hlen : (poolInsertDistinct M oldPool e).len = M := by
       unfold poolInsertDistinct TopMPool.len
-      rw [List.length_take, obbt_insertSorted_length]; change min M (oldPool.len + 1) = M; omega
+      rw [List.length_take, obbt_insertSorted_length]
+      exact Nat.min_eq_left (hfull ▸ Nat.le_succ M)
     refine ⟨hlen, ?_⟩
     have hmem : (poolInsertDistinct M oldPool e).entries.getD (M - 1) (defaultTopMEntry p) ∈
         insertSorted e oldPool.entries := by
       have hltM : M - 1 < (poolInsertDistinct M oldPool e).entries.length := by
-        change M - 1 < (poolInsertDistinct M oldPool e).len; omega
+        change M - 1 < (poolInsertDistinct M oldPool e).len; rw [hlen]; exact n_sub1_lt hMpos
       have hm1 : (poolInsertDistinct M oldPool e).entries.getD (M - 1) (defaultTopMEntry p) ∈
           (poolInsertDistinct M oldPool e).entries := by
         rw [← getElem_eq_getD _ _ hltM rfl]; exact List.getElem_mem hltM

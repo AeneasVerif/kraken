@@ -36,19 +36,16 @@ set_option framecalc.normIdx true
 namespace LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.SparsePrimalHelpers
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
-open Float.Model
-open LeanQbe.T.Examples.NumOpt.Spec
-open LeanQbe.T.Examples.NumOpt.Src.L0CardChecker
-open LeanQbe.T.Examples.NumOpt.Proofs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
-open LeanQbe.T.Examples.GrindCheckers.Common
+open Float.Model Spec Src.L0CardChecker Proofs CheckerSpecs CheckerHelpers PrimalResMath
+open L0CardSpecs Specs FrameHelpers MathHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+
+private theorem n_sub_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by
+  rw [Nat.sub_succ']; exact Nat.sub_lt (Nat.sub_pos_of_lt h) Nat.zero_lt_one
+private theorem n_lt_ne {k a : Nat} (h : k < a + 1) (hne : k ≠ a) : k < a :=
+  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) hne
+private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
+  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
 
 /-! ## 1. Pure Sparse-Support Residual, Penalty, & Feasibility Helpers -/
 
@@ -194,7 +191,8 @@ public theorem spu_unpack_work2n {stPtr : BitVec 64} {st : BwenL0C1StateStruct} 
          array64 st.pTileMpCnt sb.tileMpCntWs ⋆ array64 st.pCjBuf sb.cjWs)) := by
   have hw2L : sb.w2nWs.length = 2 * n := hwf.2.2.1
   unfold L0C1StateMem
-  rw [array64_split_at st.pWork2n sb.w2nWs n (by omega)]
+  rw [array64_split_at st.pWork2n sb.w2nWs n
+    (by rw [hw2L, Nat.two_mul]; exact Nat.le_add_right n n)]
   ac_rfl
 
 public theorem spu_repack_work2n {stPtr : BitVec 64} {st : BwenL0C1StateStruct} {sb : L0C1Bufs}
@@ -623,6 +621,7 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     wp Γ Q X (spuPostDot1Sub stPtr kBV (st0.curPos +
       1#64) ps.n st0.pWork2n absPtr penHi inv1mcHi) m4 := by
   unfold spuPostDot1Sub
+  have _ := And.intro hn1 (And.intro hn1M h0BV)
   let pos0 := st0.curPos + 1#64
   let βF : RVec P.p := fun j => f64ValRat (tmpB3.getD j.val 0#64)
   let rVec : RVec P.n := fun i => f64ValRat (rWs3.getD i.val 0#64)
@@ -678,16 +677,21 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   { st0 with
                       cert := { st0.cert with P_hi := pHi, tmp_lo := tloJ, tmp_hi := thiJ },
                       curPos := pos0 + 2#64 * kBV }
+                have h2k : (2#64 * kBV).toNat = 2 * kBV.toNat := by
+                  rw [BitVec.toNat_mul]
+                  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+                    (Nat.mul_le_mul_left 2 (Nat.le_trans hkLeP hpM)) (by decide))
+                have hEndPos :
+                    (pos0 + 2#64 * kBV).toNat = st0.curPos.toNat + 1 + 2 * kBV.toNat := by
+                  rw [BitVec.toNat_add, h2k,
+                    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt h2kFit hclen58) (by decide)),
+                    hPos1]
                 have hcurFin : stFin.curPos.toNat ≤ clenW.toNat := by
-                  dsimp only [stFin, pos0]
-                  have h2k : (2#64 * kBV).toNat = 2 * kBV.toNat := by
-                    rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]
-                    exact Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega)
-                  rw [BitVec.toNat_add, h2k, Nat.mod_eq_of_lt (by omega)]; omega
+                  dsimp only [stFin]; rw [hEndPos, ← hPos1, hclenEq]; exact h2kFit
                 refine hQ true stFin { sb0 with w2nWs := rWs3 ++ aWs3, tmpBetaWs := tmpB3 }
                   _ hPtSelf rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
                   rfl rfl rfl rfl rfl
-                  ⟨hsbWf.1, hsbWf.2.1, by simp [hrL3, haL3]; omega,
+                  ⟨hsbWf.1, hsbWf.2.1, by rw [List.length_append, hrL3, haL3, Nat.two_mul],
                     hsbWf.2.2.2.1, hsbWf.2.2.2.2.1, hsbWf.2.2.2.2.2.1,
                     hsbWf.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.1,
                     hsbWf.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.1,
@@ -695,18 +699,9 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, htbL3⟩
                   (hPackCells pHi st0.cert.err_code tloJ thiJ (pos0 + 2#64 * kBV)
                     rWs3 aWs3 tmpB3 _ hrL3 (by framecalc))
-                  (fun _ => ⟨by dsimp only [stFin, pos0]; rw [BitVec.toNat_add,
-                    show (2#64 * kBV).toNat = 2 * kBV.toNat by
-                    rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]
-                    exact Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega),
-                    Nat.mod_eq_of_lt (by omega), hPos1]; omega,
-                    hcurFin,
-                    by dsimp only [stFin, pos0]; rw [BitVec.toNat_add,
-                      show (2#64 * kBV).toNat = 2 * kBV.toNat by
-                        rw [BitVec.toNat_mul]; simp only [BitVec.toNat_ofNat]
-                        exact Nat.mod_eq_of_lt (by unfold l0c1MaxP at hpM; omega),
-                      Nat.mod_eq_of_lt (by omega), hPos1],
-                    hpHiF, hBetaFin3, hFeas, hObjLe⟩)
+                  (fun _ => ⟨by dsimp only [stFin]; rw [hEndPos]
+                                exact Nat.le_trans (Nat.le_add_right _ 1) (Nat.le_add_right _ _),
+                    hcurFin, hEndPos, hpHiF, hBetaFin3, hFeas, hObjLe⟩)
             · tactic =>
                 exact hErrRetT 3#64 tloJ thiJ rWs3 aWs3 tmpB3 _ hrL3 haL3 htbL3 (by framecalc))
         (fun Jr2 hJr2 => ?_)
@@ -736,34 +731,36 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         ∀ i : Fin P.n, i.val < zi.toNat → rVec i = 0)
                       (fun _ _ _ ⟨hmB, hB⟩ => by subst hmB; sym => fsteps; tactic => exact hB)
                       (fun _ _ (zi, ()) mL _ ihz ⟨hmL, hziLe, hziInv⟩ => ?_)
-                      (fun _ _ _ _ => by sym => fsteps; tactic => exact ⟨rfl, by omega, fun _ h =>
-                        by omega⟩)
+                      (fun _ _ _ _ => by sym => fsteps; tactic =>
+                        exact ⟨rfl, Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
                     subst hmL
                     sym =>
                       fsteps_nogrp
                       · tactic => exact ⟨rfl, fun h => nomatch h⟩
                       · tactic =>
-                          have hziLt : zi.toNat < P.n := by omega
+                          have hziLt : zi.toNat < P.n := hPn ▸ (by assumption)
                           exact (bv64_measure_sub1 hziLt hPnLt64).2.2
                       · tactic =>
-                          have hziLt : zi.toNat < P.n := by omega
+                          have hziLt : zi.toNat < P.n := hPn ▸ (by assumption)
                           obtain ⟨hzi1, hzi1Le, _⟩ := bv64_measure_sub1 hziLt hPnLt64
                           refine ⟨rfl, hzi1Le, fun i hi => ?_⟩
                           rw [hzi1] at hi
                           by_cases hik : i.val = zi.toNat
-                          · have hgr : rWs3[zi.toNat]'(by omega) = rWs3.getD i.val 0#64 :=
-                              getElem_eq_getD rWs3 0#64 (by omega) hik.symm
-                            have hcf : fcmpLeaf .ne .d (rWs3[zi.toNat]'(by omega)) 0#64 = false :=
+                          · have hziR : zi.toNat < rWs3.length := hrL3 ▸ hziLt
+                            have hgr : rWs3[zi.toNat]'hziR = rWs3.getD i.val 0#64 :=
+                              getElem_eq_getD rWs3 0#64 hziR hik.symm
+                            have hcf : fcmpLeaf .ne .d (rWs3[zi.toNat]'hziR) 0#64 = false :=
                               by assumption
                             by_cases hv0 : rVec i = 0
                             · exact hv0
                             · exfalso
                               have h1 := (fcmpLeaf_ne_zero_iff (hBothFin' i).1).mpr hv0
                               rw [hgr] at hcf; exact Bool.false_ne_true (hcf.symm.trans h1)
-                          · exact hziInv i (by omega)
+                          · exact hziInv i (n_lt_ne hi hik)
                       · tactic =>
-                          have hziEq : zi.toNat = P.n := by omega
-                          exact ⟨rfl, fun _ i => hziInv i (by omega)⟩
+                          have hziEq : zi.toNat = P.n :=
+                            Nat.le_antisymm hziLe (Nat.le_of_not_lt (by rw [← hPn]; assumption))
+                          exact ⟨rfl, fun _ i => hziInv i (by rw [hziEq]; exact i.isLt)⟩
                 · tactic => exact fun h => nomatch h
             · peel_blocks
               refine wp_join_same_eb (ts := [f64])
@@ -812,21 +809,22 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fcall hMulHi; rename_i etaTermHi hetaTermHi
               fsteps_nogrp
               ftactic =>
-                have hkPos : 1 ≤ kBV.toNat := by
-                  have hne : kBV ≠ 0 := by assumption
-                  have : kBV.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
-                have hkMax : kBV.toNat + 1 < 2 ^ 51 := by unfold l0c1MaxP at hpM; omega
+                have hkPos : 1 ≤ kBV.toNat := bv_pos_of_ne0 (by assumption)
+                have hkMax : kBV.toNat + 1 < 2 ^ 51 :=
+                  Nat.lt_of_le_of_lt (Nat.succ_le_succ (Nat.le_trans hkLeP hpM)) (by decide)
                 have hdenF : f64IsFinite denomLo = true :=
                   (f64IsFinite_iff_expMask denomLo).mpr (by assumption)
                 have hdenPos : 0 < f64ValRat denomLo :=
                   (fcmpLeaf_gt_zero_iff hdenF).mp (by assumption)
-                have hnfExact := uitofp64_exact_lt_2_53 P.n (by unfold bwenMaxDim at hnM; omega)
+                have hnfExact := uitofp64_exact_lt_2_53 P.n (Nat.lt_of_le_of_lt hnM (by decide))
                 have hCoeffs : PrimalRumpCoeffs kBV.toNat coeffHi etaTermHi := by
                   obtain ⟨_, h2kuF, hdenLe⟩ := hdenLo hdenF
                   obtain ⟨_, hkuF, h2kuLe⟩ := h2kuHi h2kuF
                   obtain ⟨_, _, hkuLe⟩ := hkuHi hkuF
-                  have hkfExact := uitofp64_exact_lt_2_53 (kBV.toNat + 1) (by omega)
-                  have hkExact' := uitofp64_exact_lt_2_53 kBV.toNat (by omega)
+                  have hkfExact := uitofp64_exact_lt_2_53 (kBV.toNat + 1)
+                    (Nat.lt_trans hkMax (by decide))
+                  have hkExact' := uitofp64_exact_lt_2_53 kBV.toNat
+                    (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_succ _) hkMax) (by decide))
                   change f64ValRat denomLo ≤ f64ValRat 0x3FF0000000000000#64 -
                     f64ValRat twoKuHi at hdenLe
                   change f64ValRat 0x4000000000000000#64 * f64ValRat kuHi ≤
@@ -834,8 +832,7 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [f64ValRat_one] at hdenLe; rw [f64ValRat_two] at h2kuLe
                   change f64ValRat (f64OfInt ((kBV.toNat : Int) + 1)) *
                     f64ValRat 0x3CA0000000000000#64 ≤ f64ValRat kuHi at hkuLe
-                  rw [show ((kBV.toNat : Int) + 1) = ((kBV.toNat + 1 : Nat) : Int) by omega,
-                    hkfExact.2, f64ValRat_u64] at hkuLe
+                  rw [(Int.natCast_succ kBV.toNat).symm, hkfExact.2, f64ValRat_u64] at hkuLe
                   intro _
                   refine ⟨kuHi, twoKuHi, denomLo, hdenPos, hkuLe, h2kuLe, hdenLe,
                     fun hcF => (hcoeffHi hcF).2.2.2, fun heF => ?_⟩
@@ -874,16 +871,17 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     cell64 (stPtr + 288#64) st0.nCoeffHi ⋆ cell64 (stPtr + 296#64) st0.etaN ⋆
                     spuStShield stPtr st0 ⋆
                     array64 st0.pWork2n rWs3 ⋆ array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R,
-                    by dsimp only [Rcall3] at hmR; framecalc⟩
+                    by dsimp only [Rcall3] at hmR; fperm hmR⟩
                 refine head_wp_call
                   (vs := (absPtr, absPtr, ps.n,
                     stPtr + 40#64, stPtr + 48#64, ())) rfl
                   (hDotNorm (absPtr, absPtr, ps.n,
                     stPtr + 40#64, stPtr + 48#64, ()) m4 _ X
                     ⟨aWs3, aWs3, s1, r2Raw, Rcall3,
-                      by dsimp only [Rcall3]; framecalc,
+                      by dsimp only [Rcall3]; fperm hm4,
                       fun mR hmR => ⟨hRcall3A mR hmR, hRcall3A mR hmR⟩,
-                      by omega, by omega, by unfold bwenMaxDim at hnM; omega,
+                      haL3.trans hPn.symm, haL3.trans hPn.symm,
+                      Nat.lt_of_le_of_lt (hPn.symm ▸ hnM) (by decide),
                       fun ok2 s2 a2Raw m5 hmDot2 hok2 => ?_⟩)
                 have hm5 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
                       ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
@@ -901,7 +899,7 @@ public theorem spu_post_dot1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     spuStShield stPtr st0 ⋆
                     array64 st0.pWork2n rWs3 ⋆ array64 absPtr aWs3 ⋆
                     array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R) m5 :=
-                  by dsimp only [Rcall3] at hmDot2; framecalc
+                  by dsimp only [Rcall3] at hmDot2; fperm hmDot2
                 clear hmDot2 hm4
                 cases ok2
                 · sym => fsteps; tactic =>
@@ -1110,7 +1108,7 @@ public theorem spu_post_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 cell64 (stPtr + 288#64) st0.nCoeffHi ⋆ cell64 (stPtr + 296#64) st0.etaN ⋆
                 spuStShield stPtr st0 ⋆
                 array64 absPtr aWs3 ⋆
-                array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R, by framecalc⟩
+                array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R, by fperm hmR⟩
             have hRcall3A : ∀ mR, Rcall3 mR →
                 ∃ Ra, (array64 absPtr aWs3 ⋆ Ra) mR := by
               intro mR hmR; dsimp only [Rcall3] at hmR
@@ -1127,16 +1125,17 @@ public theorem spu_post_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 cell64 (stPtr + 288#64) st0.nCoeffHi ⋆ cell64 (stPtr + 296#64) st0.etaN ⋆
                 spuStShield stPtr st0 ⋆
                 array64 st0.pWork2n rWs3 ⋆
-                array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R, by framecalc⟩
+                array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R, by fperm hmR⟩
             refine head_wp_call
               (vs := (st0.pWork2n, absPtr, ps.n,
                 stPtr + 40#64, stPtr + 48#64, ())) rfl
               (hDotNorm (st0.pWork2n, absPtr, ps.n,
                 stPtr + 40#64, stPtr + 48#64, ()) m3 _ X
                 ⟨rWs3, aWs3, st0.cert.tmp_lo, st0.cert.tmp_hi, Rcall3,
-                  by dsimp only [Rcall3]; framecalc,
+                  by dsimp only [Rcall3]; fperm hm3,
                   fun mR hmR => ⟨hRcall3R mR hmR, hRcall3A mR hmR⟩,
-                  by omega, by omega, by unfold bwenMaxDim at hnM; omega,
+                  hrL3.trans hPn.symm, haL3.trans hPn.symm,
+                  Nat.lt_of_le_of_lt (hPn.symm ▸ hnM) (by decide),
                   fun ok1 s1 r2Raw m4 hmDot1 hok1 => ?_⟩)
             have hm4 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
                   ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
@@ -1153,7 +1152,7 @@ public theorem spu_post_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 spuStShield stPtr st0 ⋆
                 array64 st0.pWork2n rWs3 ⋆ array64 absPtr aWs3 ⋆
                 array64 st0.pTmpBeta tmpB3 ⋆ Rrest ⋆ R) m4 :=
-                            by dsimp only [Rcall3] at hmDot1; framecalc
+                            by dsimp only [Rcall3] at hmDot1; fperm hmDot1
             clear hmDot1 hm3
             cases ok1
             · sym => fsteps; tactic =>
@@ -1170,7 +1169,7 @@ public theorem spu_post_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hBothFin' : ∀ i : Fin P.n,
                 f64IsFinite (rWs3.getD i.val 0#64) = true ∧
                 f64IsFinite (aWs3.getD i.val 0#64) = true :=
-              fun i => hBothFin ⟨i.val, by omega⟩
+              fun i => hBothFin ⟨i.val, hPn.symm ▸ i.isLt⟩
             sym => fstep; ftactic =>
               fsplit_wp (spu_post_dot1_wp hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm
               hPn hn1 hnM hpM hn1M hp16k hPnLt64 h0BV hclenEq hclen58 hPos1 hkLeP h2kFit
@@ -1289,7 +1288,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   let βNew : RVec P.p := fun j => f64ValRat (tmpBNext.getD j.val 0#64)
   have hβNewEq : βNew = fun j => if j = idxF then f64ValRat valBV else βOld j := by
     funext j; dsimp only [βNew, βOld, tmpBNext]
-    rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+    rw [list_set_getD_eq _ _ _ _ _ (htbL3 ▸ hIdxLt)]
     by_cases hj : j = idxF
     · subst hj; simp [idxF]
     · have hne : j.val ≠ idxBV.toNat := fun h => hj (Fin.ext h)
@@ -1319,7 +1318,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (fun (iBV, ()) _ => P.n - iBV.toNat)
         (fun Jin hJin => by
           sym => fsteps; tactic =>
-            refine ⟨rWs3, aWs3, ?_, hrL3, haL3, by omega, fun t =>
+            refine ⟨rWs3, aWs3, ?_, hrL3, haL3, Nat.zero_le _, fun t =>
               by simp; exact hInv3.2.2.2.2.2.2.2.2.2.2.2.2.2.1 t⟩
             unfold spuInSh Shield; rw [hColSplit] at hm3; dsimp only [xCol, tmpBNext]
             framecalc)
@@ -1342,7 +1341,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               spuStShield stPtr st0 ⋆
               array64 st0.pWork2n rIn ⋆ array64 absPtr aIn ⋆
               array64 st0.pTmpBeta tmpBNext ⋆ Rrest ⋆ R) mIn := by
-          unfold spuInSh Shield at hmIn; rw [hColSplit]; framecalc using hmIn
+          unfold spuInSh Shield at hmIn; rw [hColSplit]; fperm hmIn
         clear hmIn
         have hRoIn := certRo_lift (m := mIn)
           (P := array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
@@ -1360,7 +1359,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             spuStShield stPtr st0 ⋆
             array64 st0.pWork2n rIn ⋆ array64 absPtr aIn ⋆
             array64 st0.pTmpBeta tmpBNext ⋆ Rrest)
-          (by framecalc using hmInRej) hRo
+          (by fperm hmInRej) hRo
         obtain ⟨⟨RlIn, hRlIn⟩, _, _⟩ := hRoIn
         clear hColSplit ihIn
         sym =>
@@ -1392,7 +1391,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 fsteps_nogrp
                 fcall hAddHi; rename_i penNew hpenNew
                 fsteps_nogrp
-                · tactic => rw [hr1']; omega
+                · tactic => rw [hr1']; exact n_sub_lt hrLt
                 · tactic =>
                     have hpenNewF : f64IsFinite penNew = true :=
                       (f64IsFinite_iff_expMask penNew).mpr (by assumption)
@@ -1410,12 +1409,12 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     have hv2NN : 0 ≤ f64ValRat valBV * f64ValRat valBV := by
                       have : f64ValRat valBV * f64ValRat valBV = ratSq (f64ValRat valBV) := rfl
                       rw [this]; exact ratSq_nonneg _
-                    have hrhoEq : pb.rhoWs[idxBV.toNat]'(by rw [hVal.hrhoL]; omega) =
+                    have hrhoEq : pb.rhoWs[idxBV.toNat]'(hVal.hrhoL ▸ hIdxLt) =
                         pb.rhoWs.getD idxBV.toNat 0#64 :=
-                      getElem_eq_getD pb.rhoWs 0#64 (by rw [hVal.hrhoL]; omega) rfl
-                    have hl0Eq : lam0Ws[idxBV.toNat]'(by omega) =
+                      getElem_eq_getD pb.rhoWs 0#64 (hVal.hrhoL ▸ hIdxLt) rfl
+                    have hl0Eq : lam0Ws[idxBV.toNat]'(hlam0L ▸ hIdxLt) =
                         lam0Ws.getD idxBV.toNat 0#64 :=
-                      getElem_eq_getD lam0Ws 0#64 (by omega) rfl
+                      getElem_eq_getD lam0Ws 0#64 (hlam0L ▸ hIdxLt) rfl
                     rw [hrhoEq] at hrv2Le; rw [hl0Eq] at htotLe
                     have hqBd : (1 / 2 : Rat) *
                         (f64ValRat (pb.rhoWs.getD idxBV.toNat 0#64) *
@@ -1428,21 +1427,21 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     have hpcBd := penCoord_le_of_mul_hi hValF
                       (hVal.hlpFin idxF).2.1 (hVal.hlnFin idxF).2.1
                       (hVal.hrhoFin idxF).2.1 (hLinBd hlinF) hqBd
-                    refine ⟨rIn, aIn, tmpBNext, hmInRej, by rw [hr1']; omega,
+                    refine ⟨rIn, aIn, tmpBNext, hmInRej, hr1' ▸ hrLt,
                       hrInL, haInL, htbNextL, hpenNewF, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
                     · intro j; dsimp only [tmpBNext]
-                      rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+                      rw [list_set_getD_eq _ _ _ _ _ (htbL3 ▸ hIdxLt)]
                       by_cases hj : j.val = idxBV.toNat
                       · simp only [hj, ↓reduceIte]; exact hValF
                       · simp only [hj, ↓reduceIte]; exact hInv3.2.2.2.2.1 j
                     · intro t ht; rw [hr1'] at ht
                       by_cases hte : t = rBV.toNat
                       · subst hte; rw [← hIdxEq]; exact hIdxLt
-                      · exact hInv3.2.2.2.2.2.1 t (by omega)
+                      · exact hInv3.2.2.2.2.2.1 t (n_lt_ne ht hte)
                     · intro t₁ t₂ h12 h2; rw [hr1'] at h2
                       by_cases h2e : t₂ = rBV.toNat
-                      · subst h2e; rw [← hIdxEq]; exact hStrictNew t₁ (by omega)
-                      · exact hInv3.2.2.2.2.2.2.1 t₁ t₂ h12 (by omega)
+                      · subst h2e; rw [← hIdxEq]; exact hStrictNew t₁ h12
+                      · exact hInv3.2.2.2.2.2.2.1 t₁ t₂ h12 (n_lt_ne h2 h2e)
                     · intro j hnz; rw [hr1']
                       change βNew j ≠ 0 at hnz; rw [hβNewEq] at hnz
                       by_cases hj : j = idxF
@@ -1450,7 +1449,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           congrArg BitVec.toNat hIdxEq.symm⟩
                       · simp only [hj, ↓reduceIte] at hnz
                         obtain ⟨t, ht, hteq⟩ := hInv3.2.2.2.2.2.2.2.1 j hnz
-                        exact ⟨t, by omega, hteq⟩
+                        exact ⟨t, Nat.lt_succ_of_lt ht, hteq⟩
                     · intro t ht hlt; rw [hr1'] at ht
                       change βNew ⟨(certWs.getD (pos0.toNat + 2 * t) 0#64).toNat, hlt⟩ ≠ 0;
                       rw [hβNewEq]
@@ -1462,9 +1461,9 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · have hne : (⟨(certWs.getD (pos0.toNat + 2 * t) 0#64).toNat,
                           hlt⟩ : Fin P.p) ≠ idxF := by
                           intro he; have hve := congrArg Fin.val he; dsimp only [idxF, pos0] at hve
-                          have := hStrictNew t (by omega); omega
+                          exact Nat.ne_of_lt (hStrictNew t (n_lt_ne ht hte)) hve
                         simp only [hne, ↓reduceIte]
-                        exact hInv3.2.2.2.2.2.2.2.2.1 t (by omega) hlt
+                        exact hInv3.2.2.2.2.2.2.2.2.1 t (n_lt_ne ht hte) hlt
                     · change supportCount βNew = (rBV + 1).toNat
                       rw [hr1', hβNewEq, supportCount_update_from_zero βOld idxF _ hIdxZero hValNz,
                         hInv3.2.2.2.2.2.2.2.2.2.1]
@@ -1498,7 +1497,7 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         · simp only [h1, h2, ↓reduceIte]
                           exact hInv3.2.2.2.2.2.2.2.2.2.2.2.2.1 hcd j₁ j₂ hne hceq
                     · intro i; rw [hr1']; have h := hInInv i;
-                      simp only [show i.val < iBV.toNat by omega, ↓reduceIte] at h; exact h
+                      simp only [Nat.lt_of_lt_of_le i.isLt hiDone, ↓reduceIte] at h; exact h
                     · change finSum (fun j : Fin P.p =>
                           (if βNew j = 0 then 0 else lam0 j) + P.penCoord j (βNew j)) ≤
                         f64ValRat penNew
@@ -1526,9 +1525,9 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hgt : fcmpLeaf .gt .d valBV 0#64 = true := by
                     assumption
                   simp only [hgt, ↓reduceIte]
-                  have hlpEq : pb.lpWs[idxBV.toNat]'(by rw [hVal.hlpL]; omega) =
+                  have hlpEq : pb.lpWs[idxBV.toNat]'(hVal.hlpL ▸ hIdxLt) =
                       pb.lpWs.getD idxBV.toNat 0#64 :=
-                    getElem_eq_getD pb.lpWs 0#64 (by rw [hVal.hlpL]; omega) rfl
+                    getElem_eq_getD pb.lpWs 0#64 (hVal.hlpL ▸ hIdxLt) rfl
                   have h1 := (hlin hlinF).2.2
                   rw [hlpEq] at h1
                   exact h1
@@ -1539,26 +1538,27 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hgtF : fcmpLeaf .gt .d valBV 0#64 = false := by
                     assumption
                   simp only [hgtF, Bool.false_eq_true, ↓reduceIte]
-                  have hlnEq : pb.lnWs[idxBV.toNat]'(by rw [hVal.hlnL]; omega) =
+                  have hlnEq : pb.lnWs[idxBV.toNat]'(hVal.hlnL ▸ hIdxLt) =
                       pb.lnWs.getD idxBV.toNat 0#64 :=
-                    getElem_eq_getD pb.lnWs 0#64 (by rw [hVal.hlnL]; omega) rfl
+                    getElem_eq_getD pb.lnWs 0#64 (hVal.hlnL ▸ hIdxLt) rfl
                   have h1 := (hlin hlinF).2.2
                   rw [hlnEq] at h1
                   exact h1
 
-      · have hiLt : iBV.toNat < P.n := by omega
-        have hi1 := bv64_add1_toNat iBV (by unfold bwenMaxDim at hnM; omega)
+      · have hiLt : iBV.toNat < P.n := Nat.lt_of_not_ge hiDone
+        have hi1 := bv64_add1_toNat iBV
+          (Nat.lt_of_le_of_lt hiLt (Nat.lt_of_le_of_lt hnM (by decide)))
         sym =>
           fsteps_nogrp
-          · tactic => rw [hi1]; omega
+          · tactic => rw [hi1]; exact n_sub_lt hiLt
           · tactic =>
               rename_i pVal hpRel rVal hrRel _mR _pkR _hpkR _hlR _hmR haRel _mA _pkA _hpkA _hlA _hmA
               refine ⟨rIn.set iBV.toNat rVal, aIn.set iBV.toNat r,
                 by rw [← _hpkR, ← _hpkA]; simpa only [sep_assoc] using _hmA,
                 by simp [hrInL], by simp [haInL],
-                by rw [hi1]; omega, fun t => ?_⟩
-              rw [hi1, list_set_getD_eq _ _ _ _ _ (by omega),
-                list_set_getD_eq _ _ _ _ _ (by omega)]
+                hi1 ▸ hiLt, fun t => ?_⟩
+              rw [hi1, list_set_getD_eq _ _ _ _ _ (hrInL ▸ hiLt),
+                list_set_getD_eq _ _ _ _ _ (haInL ▸ hiLt)]
               by_cases hti : t.val = iBV.toNat
               · simp only [hti, Nat.lt_succ_self, ↓reduceIte]
                 have hprev := hInInv t
@@ -1581,10 +1581,10 @@ public theorem spu_scatter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 rw [hxiEq, hVal.hxVal t idxF hxiFin] at hstep
                 rwa [hβNewEq, res_update_from_zero P βOld idxF (f64ValRat valBV) hIdxZero t]
               · by_cases hlt : t.val < iBV.toNat
-                · have hlt' : t.val < iBV.toNat + 1 := by omega
+                · have hlt' : t.val < iBV.toNat + 1 := Nat.lt_succ_of_lt hlt
                   simp only [hti, hlt', ↓reduceIte]
                   have hprev := hInInv t; simp only [hlt, ↓reduceIte] at hprev; exact hprev
-                · have hge : ¬ t.val < iBV.toNat + 1 := by omega
+                · have hge : ¬ t.val < iBV.toNat + 1 := fun h => hlt (n_lt_ne h hti)
                   simp only [hti, hge, ↓reduceIte]
                   have hprev := hInInv t; simp only [hlt, ↓reduceIte] at hprev; exact hprev
           · tactic =>
