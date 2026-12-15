@@ -2201,6 +2201,36 @@ end R2P05UnsafeRec
                     self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
                     self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
 
+    def test_r157_r2_audit_p0_1_to_p0_5_wf_caseson_sig_opaque(self) -> None:
+        import _r157_audit_fixtures as fx
+
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r157_r2p0_") as td:
+            d = Path(td)
+            env = {**self._lean_env, "LEAN_PATH": f"{d}:{self._lean_env['LEAN_PATH']}"}
+            self._r157_compile(d, env, "R2P0A", fx.R2_P0_1_TO_4_SRC)
+            (d / "Kraken").mkdir()
+            self._r157_compile(d, env, "Kraken/Layout", fx.R2_P0_5_UNRES_INLINE_SRC)
+            for tag, mod, const, needle in [
+                ("p0_1_fix_arg", "R2P0A", "R2P0A.badFixArg_one", "shadowing _unsafe_rec"),
+                ("p0_2a_unit_eta", "R2P0A", "R2P0A.unitEta_zero", "shadowing _unsafe_rec"),
+                ("p0_2b_fn_const", "R2P0A", "R2P0A.fnConst_zero", "shadowing _unsafe_rec"),
+                ("p0_2c_dup_drop", "R2P0A", "R2P0A.dupDrop_zero", "shadowing _unsafe_rec"),
+                ("p0_2d_run_drop", "R2P0A", "R2P0A.runDrop_zero", "shadowing _unsafe_rec"),
+                ("p0_3_fake_cases", "R2P0A", "R2P0A.divFake_a", "shadowing _unsafe_rec"),
+                ("p0_4a_obj_tobj", "R2P0A", "R2P0A.callObj_zero", "baked IR mismatch"),
+                ("p0_4b_bad_expr_ty", "R2P0A", "R2P0A.callBadTy_zero", "baked IR mismatch"),
+                ("p0_5_unres_inline", "Kraken.Layout", "Kraken.useUnres_eq", "forged LCNF ext"),
+            ]:
+                with self.subTest(r157_r2p0=tag):
+                    res = self._r157_audit(d, env, f"GROUP r2p0_{tag}\n{mod} {const}\n")
+                    self.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+                    self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
+            # Also verify `inlineAttr? := none` forged body on `Kraken.unresolvedLabel` is rejected
+            self._r157_compile(d, env, "Kraken/Layout", fx.R2_P0_5_UNRES_NOINLINE_SRC)
+            res5b = self._r157_audit(d, env, "GROUP r2p0_5b\nKraken.Layout Kraken.useUnres_eq\n")
+            self.assertNotEqual(res5b.returncode, 0, f"p0_5b passed!\n{res5b.stdout}{res5b.stderr}")
+            self.assertIn("baked IR mismatch", res5b.stderr, res5b.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

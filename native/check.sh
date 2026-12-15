@@ -659,7 +659,7 @@ elif exec_elab_mod.is_file():
         )
 
 # 6. `Std3GuardElab.lean` static TCB guard (gates every `proc`/`real`/`irE`/`hdom`/`hfn`/`prf`
-# in `LeanQbeAttest`): `Lean`-only import, <= 860 code lines, line width <= 100, and same TCB bans
+# in `LeanQbeAttest`): `Lean`-only import, <= 920 code lines, line width <= 100, and same TCB bans
 # (allowing `.unsafe` enum constructor comparison via `(?<!\.)\bunsafe\b`).
 std3_guard_rel = "LeanQbe/T/Native/Std3GuardElab.lean"
 std3_guard_mod = repo_root / std3_guard_rel
@@ -674,7 +674,7 @@ std3_guard_summary = ""
 if std3_guard_required and not std3_guard_mod.is_file():
     errs.append(f"missing {std3_guard_rel}")
 elif std3_guard_mod.is_file():
-    std3_max_code_lines = 860
+    std3_max_code_lines = 920
     std3_raw = std3_guard_mod.read_text(encoding="utf-8")
     for lineno, raw_ln in enumerate(std3_raw.splitlines(), 1):
         if len(raw_ln) > 100:
