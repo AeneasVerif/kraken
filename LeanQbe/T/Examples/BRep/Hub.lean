@@ -43,6 +43,12 @@ public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferScalarWp
 public import LeanQbe.T.Examples.BRep.Proofs.ProfilesCertMath
 public import LeanQbe.T.Examples.BRep.Proofs.ProfilesCertWp
 public import LeanQbe.T.Examples.BRep.Proofs.PureGprFullUnit
+public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomMath
+public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp
+public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomPredWp
+public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomSectorWp
+public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomUnit
+public import LeanQbe.T.Examples.BRep.Proofs.QqbarGeomWp
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSurfWp
 public import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 public import LeanQbe.T.Examples.BRep.Proofs.ShellExportWp
@@ -120,6 +126,7 @@ public import LeanQbe.T.Examples.BRep.Spec.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Spec.PointInFace
 public import LeanQbe.T.Examples.BRep.Spec.PoolTransfer
 public import LeanQbe.T.Examples.BRep.Spec.ProfilesCert
+public import LeanQbe.T.Examples.BRep.Spec.QqbarGeom
 public import LeanQbe.T.Examples.BRep.Spec.QuadricSurf
 public import LeanQbe.T.Examples.BRep.Spec.ShellExport
 public import LeanQbe.T.Examples.BRep.Spec.StepExport
@@ -142,6 +149,7 @@ public import LeanQbe.T.Examples.BRep.Src.PointInFace
 public import LeanQbe.T.Examples.BRep.Src.PoolTransfer
 public import LeanQbe.T.Examples.BRep.Src.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Src.PureGprFull
+public import LeanQbe.T.Examples.BRep.Src.QqbarGeom
 public import LeanQbe.T.Examples.BRep.Src.QuadricSurf
 public import LeanQbe.T.Examples.BRep.Src.ShellExport
 public import LeanQbe.T.Examples.BRep.Src.StepExport

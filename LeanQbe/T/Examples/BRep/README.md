@@ -13,7 +13,7 @@ This directory strictly separates the **formally verified kernel** from the **un
 geometric producer/driver**:
 
 ### A. Formally Verified LeanQbe Core (Zero `sorry`, `<= std3` `#assert_std3` on Every Public Theorem)
-- **107 / 107 verified Extended C0 functions across 15 modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: **78** core B-Rep functions across modules 1–11 + **10** `NumFieldPrim` functions in module 12 + **19** Phase-2 Superpowers certificate checkers across modules 13–15):
+- **130 / 130 verified Extended C0 functions across 16 modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: **78** core B-Rep functions across modules 1–11 + **10** `NumFieldPrim` functions in module 12 + **19** Phase-2 Superpowers certificate checkers across modules 13–15 + **23** Phase-3a `QqbarGeom` universal algebraic geometry predicates in module 17):
   1. `Tier0` (`18` fns, closed `brepTier0Unit`): IEEE-754 order-key bijection, `BrepIvBox3`, `14-DOP`,
      `BrepFb64` interval arithmetic + centered-form implicit disjointness, exact 128-bit `orient2d_i128`.
   2. `PoolTransfer` (`10` fns, `brepPoolTransferSegCert`): zero-leak cross-`BiPool` deep copy across
@@ -69,12 +69,23 @@ geometric producer/driver**:
       `cayley_arc_cert_exact_sound`), global 2-Lipschitz and combined `(cx, cy, R, t)` snap deviation
       bounds (`cayleyArcPt_snap_component_bound`), and strict CCW sweep-order preservation
       (`cayley_sweep_ccw_pos`) backing Cayley rational arc snapping in `brep_profiles_extrude.inc`.
-- **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
+  17. `QqbarGeom` (`23` fns, additive closed `349`-fn `brepQqbarGeomUnit`, `Src/QqbarGeom.lean`,
+      `Spec/QqbarGeom.lean`, `Proofs/QqbarGeom{Math,Wp,OpsWp,PredWp,SectorWp,Unit}.lean`, FrameCalc
+      V2.10 `framecalc.check true`, `<= std3`, `0 sorry`, `100%` `#assert_std3`): universal
+      arbitrary-degree `Arb`-filtered `Qqbar` coordinate/vertex primitives (`brep_qqbar_vec{2,3}_eq`,
+      `brep_qqbar_{dot2d,dot3d,det2,cross3d,vec3_sub}`), exact `orient2d` / `orient3d` / `cross2d_sgn`
+      / `det3_sgn` over `CReal` with zero degree-16 cap and fail-closed OOM/budget handling, plus
+      exact zero-`atan2` cyclic radial ordering (`brep_qqbar_radial_cmp`) and signed normal-curvature
+      knife-edge sector tie-breaking (`brep_qqbar_sector_jet_cmp`, zero `0.01` probe nudges; strict
+      total order and positive-scaling invariance proved in `QqbarGeomMath.lean`).
+- **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,QqbarGeomUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
     + `7` `BigRat` B-Rep geometry & pool-transfer functions; zero symbol overlap with `brepPureGprFullUnit`).
   - `brepNumFieldPrimUnit`: **336** functions (`326` `flintQqbarRootsMod` + `10` `brepNumFieldPrim_fns`,
     `0` externs, `0` exits, `Module.checkAcyclicTrie = true`, closed `brepNumFieldPrimMod_ok : ModuleOk`).
+  - `brepQqbarGeomUnit`: **349** functions (`326` `flintQqbarRootsMod` + `23` `brepQqbarGeom_fns`,
+    `0` externs, `0` exits, `Module.checkAcyclicTrie = true`, closed `brepQqbarGeomMod_ok : ModuleOk`).
   - `brepSubsetAUnit`: **404** functions (`326` `flintQqbarRootsMod` + `78` B-Rep).
   - `brepFullUnit`: **580** functions (`491` `flintCalciumModule` + `11` `flintGroebner_fns` + `78` B-Rep).
   - `GroebnerSet3Bridge`: lifts `Flint.Proofs.GroebnerBRepBridge` L3 Nullstellensatz disjointness and
