@@ -43,6 +43,12 @@ composition bridge connecting `Cec.Netlist` (`Syntax`, `Parser`, `Cells`, `Clock
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Examples.Cec.Netlist.Hier
 
@@ -50,12 +56,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 
-
-public section
-
 /-! ## 1. Multi-Module Structural Verilog Parser & Instance Classification -/
-
-end
 
 @[expose] public section
 
@@ -90,30 +91,22 @@ end NetModule
 
 namespace Detail
 
-def classifyModuleInsts (modNames : Std.HashSet String) (lib : CellLib)
+private def classifyModuleInsts (modNames : Std.HashMap String Unit) (lib : CellLib)
     (m : NetlistModule) : Except String NetModule := do
-  let mut leaves : Array CellInst := #[]
-  let mut subs : Array CellInst := #[]
-  let mut classified : Array HierInst := #[]
-  for inst in m.insts do
+  let (leaves, subs, classified) ← Netlist.Detail.foldListE m.insts (#[], #[], #[]) fun acc inst =>
+    let (leaves, subs, classified) := acc
     match lib.lookup inst.cellType with
-    | some k =>
-      leaves := leaves.push inst
-      classified := classified.push (.leaf inst k)
+    | some k => .ok (leaves.push inst, subs, classified.push (.leaf inst k))
     | none =>
-      if modNames.contains inst.cellType then
+      if (Netlist.Detail.hmStrGet? modNames inst.cellType).isSome then
         if inst.cellType == m.name then
           .error s!"direct recursive instantiation of `{m.name}` on `{inst.instName}`"
-        else
-          subs := subs.push inst
-          classified := classified.push (.submod inst)
+        else .ok (leaves, subs.push inst, classified.push (.submod inst))
       else
         .error s!"unknown cell or submodule `{inst.cellType}` in `{m.name}` (`{inst.instName}`)"
   .ok
-    { raw := m
-    , leafInsts := leaves.toList
-    , subInsts := subs.toList
-    , classifiedInsts := classified.toList }
+    { raw := m, leafInsts := leaves.toList
+    , subInsts := subs.toList, classifiedInsts := classified.toList }
 
 end Detail
 
@@ -123,13 +116,13 @@ in linear `O(N)` time. -/
 def parseDesignWithLib (lib : CellLib) (src : String) :
     Except String (Array NetModule) := do
   let design ← Netlist.parseDesign src
-  let mut modNames : Std.HashSet String := {}
-  for m in design.modules do
-    if modNames.contains m.name then .error s!"duplicate module definition `{m.name}`"
-    modNames := modNames.insert m.name
-  let mut out : Array NetModule := Array.mkEmpty design.modules.length
-  for m in design.modules do out := out.push (← Detail.classifyModuleInsts modNames lib m)
-  .ok out
+  let modNames ← Netlist.Detail.foldListE design.modules ({} : Std.HashMap String Unit)
+    fun modNames m =>
+      if (Netlist.Detail.hmStrGet? modNames m.name).isSome then
+        .error s!"duplicate module definition `{m.name}`"
+      else .ok (Netlist.Detail.hmStrIns modNames m.name ())
+  Netlist.Detail.foldListE design.modules (Array.mkEmpty design.modules.length) fun out m => do
+    .ok (out.push (← Detail.classifyModuleInsts modNames lib m))
 
 /-- Parse a multi-module structural Verilog source string using `genericCellLib`. -/
 def parseDesign (src : String) : Except String (Array NetModule) :=
@@ -143,9 +136,14 @@ def findNetModule? (mods : Array NetModule) (name : String) : Option NetModule :
 
 /-- Every declared scalar or `[msb:lsb]` vector net has strictly positive bit width. -/
 theorem netDecl_width_pos (d : NetDecl) : 0 < d.width := by
-  unfold NetDecl.width; cases d.range with
-  | none => decide
-  | some r => by_cases h : r.lsb ≤ r.msb <;> simp [BitRange.width, h] <;> omega
+  unfold NetDecl.width
+  cases d.range with
+  | none => exact Nat.zero_lt_one
+  | some r =>
+    unfold BitRange.width
+    by_cases h : r.lsb ≤ r.msb
+    · simp only [h, ↓reduceIte]; exact Nat.succ_pos _
+    · simp only [h, ↓reduceIte]; exact Nat.succ_pos _
 
 /-- Every bit-width list extracted from net declarations consists of positive widths. -/
 theorem widths_pos_of_decls (ds : List NetDecl) : ∀ w ∈ ds.map (·.width), 0 < w := by
@@ -153,9 +151,14 @@ theorem widths_pos_of_decls (ds : List NetDecl) : ∀ w ∈ ds.map (·.width), 0
 
 /-- Number of expanded bit indices of a `NetDecl` equals its `width`. -/
 theorem netDecl_indices_length (d : NetDecl) : d.indices.length = d.width := by
-  unfold NetDecl.indices NetDecl.width; cases d.range with
+  unfold NetDecl.indices NetDecl.width
+  cases d.range with
   | none => rfl
-  | some r => by_cases h : r.lsb ≤ r.msb <;> simp [BitRange.indices, BitRange.width, h]
+  | some r =>
+    unfold BitRange.indices BitRange.width
+    by_cases h : r.lsb ≤ r.msb
+    · simp only [h, ↓reduceIte, List.length_map, List.length_range]
+    · simp only [h, ↓reduceIte, List.length_map, List.length_range]
 
 end
 
@@ -180,84 +183,89 @@ namespace ModulePortLayout
 @[expose] def iface (pl : ModulePortLayout) : BlackboxIface :=
   ⟨(pl.inDecls.map (·.width)).sum, (pl.outDecls.map (·.width)).sum⟩
 
+private def findPortFieldIdx? (n : Nat) (decls : List NetDecl) (portName : String) :
+    Option (Fin n) :=
+  (List.finRange n).find? fun f =>
+    match decls[f.val]? with | some d => d.name == portName | none => false
+
 /-- Look up the input field index corresponding to declared input port `portName`. -/
-@[expose] def inFieldIndex? (pl : ModulePortLayout) (portName : String) :
+def inFieldIndex? (pl : ModulePortLayout) (portName : String) :
     Option (Fin pl.inLayout.fields.size) :=
-  (List.finRange pl.inLayout.fields.size).find? fun f =>
-    match pl.inDecls[f.val]? with
-    | some d => d.name == portName
-    | none => false
+  findPortFieldIdx? pl.inLayout.fields.size pl.inDecls portName
 
 /-- Look up the output field index corresponding to declared output port `portName`. -/
-@[expose] def outFieldIndex? (pl : ModulePortLayout) (portName : String) :
+def outFieldIndex? (pl : ModulePortLayout) (portName : String) :
     Option (Fin pl.outLayout.fields.size) :=
-  (List.finRange pl.outLayout.fields.size).find? fun g =>
-    match pl.outDecls[g.val]? with
-    | some d => d.name == portName
-    | none => false
+  findPortFieldIdx? pl.outLayout.fields.size pl.outDecls portName
 
 end ModulePortLayout
 
 namespace Detail
 
-@[expose] def checkNoDupStrings (label modName : String) :
-    List String → List String → Except String Unit
-  | _, [] => .ok ()
-  | seen, p :: rest =>
-    if seen.contains p then
-      .error s!"duplicate {label} `{p}` in module `{modName}`"
-    else
-      checkNoDupStrings label modName (p :: seen) rest
+def declErr (a b c : String) : String := a ++ b ++ c
+
+@[expose] def checkNoDupStrings (label modName : String)
+    (seen ps : List String) : Except String Unit :=
+  match ps.foldl (fun (acc : Except String (List String)) p =>
+    match acc with
+    | .error e => .error e
+    | .ok s =>
+      if s.contains p then
+        .error (declErr ("duplicate " ++ label ++ " `") p ("` in module `" ++ modName ++ "`"))
+      else .ok (p :: s)) (.ok seen) with
+  | .error e => .error e
+  | .ok _ => .ok ()
 
 @[expose] def checkDeclsPureAux (modName : String) (ports : List String)
-    (seenWire seenPort : List NetDecl) : List NetDecl → Except String Unit
-  | [] => .ok ()
-  | d :: rest =>
-    match d.dir with
-    | none =>
-      if seenWire.any (fun w => w.name == d.name) then
-        .error s!"duplicate wire declaration `{d.name}` in module `{modName}`"
-      else
-        match seenPort.find? (fun p => p.name == d.name) with
-        | some dp =>
-          if dp.range != d.range then
-            .error s!"conflicting declaration width/range for `{d.name}` in module `{modName}`"
-          else
-            checkDeclsPureAux modName ports (d :: seenWire) seenPort rest
-        | none =>
-          checkDeclsPureAux modName ports (d :: seenWire) seenPort rest
-    | some _ =>
-      if !ports.isEmpty && !ports.contains d.name then
-        .error s!"port declaration `{d.name}` is missing from module `{modName}` header"
-      else if seenPort.any (fun p => p.name == d.name) then
-        .error s!"duplicate or conflicting port declaration `{d.name}` in module `{modName}`"
-      else
-        match seenWire.find? (fun w => w.name == d.name) with
-        | some dw =>
-          if dw.range != d.range then
-            .error s!"conflicting declaration width/range for `{d.name}` in module `{modName}`"
-          else
-            checkDeclsPureAux modName ports seenWire (d :: seenPort) rest
-        | none =>
-          checkDeclsPureAux modName ports seenWire (d :: seenPort) rest
+    (seenWire seenPort ds : List NetDecl) : Except String Unit :=
+  let checkRange (other : List NetDecl) (d : NetDecl) : Bool :=
+    match other.find? (fun x => x.name == d.name) with
+    | some o => o.range != d.range
+    | none => false
+  match ds.foldl (fun (acc : Except String (List NetDecl × List NetDecl)) d =>
+    match acc with
+    | .error e => .error e
+    | .ok (sw, sp) =>
+      match d.dir with
+      | none =>
+        if sw.any (fun w => w.name == d.name) then
+          .error (declErr "duplicate wire declaration `" d.name modName)
+        else match checkRange sp d with
+          | true => .error (declErr "conflicting declaration width/range for `" d.name modName)
+          | false => .ok (d :: sw, sp)
+      | some _ =>
+        if !ports.isEmpty && !ports.contains d.name then
+          .error (declErr "port declaration `" d.name modName)
+        else if sp.any (fun p => p.name == d.name) then
+          .error (declErr "duplicate or conflicting port declaration `" d.name modName)
+        else match checkRange sw d with
+          | true => .error (declErr "conflicting declaration width/range for `" d.name modName)
+          | false => .ok (sw, d :: sp)) (.ok (seenWire, seenPort)) with
+  | .error e => .error e
+  | .ok _ => .ok ()
 
 @[expose] def validateModuleDeclsPure (m : NetlistModule) : Except String Unit := do
   checkNoDupStrings "port" m.name [] m.ports
   checkDeclsPureAux m.name m.ports [] [] m.decls
 
-@[expose] def collectPortDeclsAux (m : NetlistModule) :
-    List String → List NetDecl → List NetDecl →
-      Except String (List NetDecl × List NetDecl)
-  | [], insRev, outsRev => .ok (insRev.reverse, outsRev.reverse)
-  | pName :: rest, insRev, outsRev =>
-    match m.findDecl? pName with
-    | none => .error s!"port `{pName}` in header has no direction declaration"
-    | some d =>
-      match d.dir with
-      | none => .error s!"port `{pName}` lacks input/output direction"
-      | some .inout => .error s!"inout port `{pName}` is not supported in 2-valued lowering"
-      | some .input => collectPortDeclsAux m rest (d :: insRev) outsRev
-      | some .output => collectPortDeclsAux m rest insRev (d :: outsRev)
+@[expose] def collectPortDeclsAux (m : NetlistModule)
+    (portNames : List String) (insRev outsRev : List NetDecl) :
+    Except String (List NetDecl × List NetDecl) :=
+  match portNames.foldl (fun (acc : Except String (List NetDecl × List NetDecl)) pName =>
+    match acc with
+    | .error e => .error e
+    | .ok (ir, or_) =>
+      match m.findDecl? pName with
+      | none => .error (declErr "port `" pName "` in header has no direction declaration")
+      | some d =>
+        match d.dir with
+        | none => .error (declErr "port `" pName "` lacks input/output direction")
+        | some .inout =>
+          .error (declErr "inout port `" pName "` is not supported in 2-valued lowering")
+        | some .input => .ok (d :: ir, or_)
+        | some .output => .ok (ir, d :: or_)) (.ok (insRev, outsRev)) with
+  | .error e => .error e
+  | .ok (ir, or_) => .ok (ir.reverse, or_.reverse)
 
 end Detail
 
@@ -269,8 +277,7 @@ end Detail
   let portNames :=
     if m.ports.isEmpty then
       m.decls.filterMap (fun d => if d.dir.isSome then some d.name else none)
-    else
-      m.ports
+    else m.ports
   Detail.collectPortDeclsAux m portNames [] []
 
 /-- Linear `O(P + D)` `HashMap`-backed port declaration extraction for large modules. -/
@@ -279,45 +286,34 @@ def extractPortDeclsFast (m : NetlistModule) : Except String (List NetDecl × Li
   let portNames :=
     if m.ports.isEmpty then
       m.decls.filterMap (fun d => if d.dir.isSome then some d.name else none)
-    else
-      m.ports
-  let mut ins : Array NetDecl := #[]
-  let mut outs : Array NetDecl := #[]
-  for pName in portNames do
-    match decls.get? pName with
+    else m.ports
+  let (ins, outs) ← Netlist.Detail.foldListE portNames (#[], #[]) fun acc pName =>
+    match Netlist.Detail.hmStrGet? decls pName with
     | none => .error s!"port `{pName}` in header has no direction declaration"
     | some d =>
       match d.dir with
       | none => .error s!"port `{pName}` lacks input/output direction"
       | some .inout => .error s!"inout port `{pName}` is not supported in 2-valued lowering"
-      | some .input => ins := ins.push d
-      | some .output => outs := outs.push d
+      | some .input => .ok (acc.1.push d, acc.2)
+      | some .output => .ok (acc.1, acc.2.push d)
   .ok (ins.toList, outs.toList)
+
+@[expose] def mkModulePortLayout (name : String) (ins outs : List NetDecl) : ModulePortLayout :=
+  { moduleName := name, inDecls := ins, outDecls := outs
+  , inLayout := PortLayout.ofWidths (ins.map (·.width)) (widths_pos_of_decls ins)
+  , outLayout := PortLayout.ofWidths (outs.map (·.width)) (widths_pos_of_decls outs) }
 
 /-- Automatically turn a module's declared scalar and `[msb:lsb]` bus ports into validated
 `FieldCompose.PortLayout`s via `PortLayout.ofWidths`. -/
 @[expose] def modulePortLayout (m : NetlistModule) : Except String ModulePortLayout :=
   match extractPortDecls m with
   | .error e => .error e
-  | .ok (ins, outs) =>
-    .ok
-      { moduleName := m.name
-      , inDecls := ins
-      , outDecls := outs
-      , inLayout := PortLayout.ofWidths (ins.map (·.width)) (widths_pos_of_decls ins)
-      , outLayout := PortLayout.ofWidths (outs.map (·.width)) (widths_pos_of_decls outs) }
+  | .ok (ins, outs) => .ok (mkModulePortLayout m.name ins outs)
 
 /-- Linear `O(P + D)` `HashMap`-backed `ModulePortLayout` extraction for large modules. -/
-def modulePortLayoutFast (m : NetlistModule) : Except String ModulePortLayout :=
-  match extractPortDeclsFast m with
-  | .error e => .error e
-  | .ok (ins, outs) =>
-    .ok
-      { moduleName := m.name
-      , inDecls := ins
-      , outDecls := outs
-      , inLayout := PortLayout.ofWidths (ins.map (·.width)) (widths_pos_of_decls ins)
-      , outLayout := PortLayout.ofWidths (outs.map (·.width)) (widths_pos_of_decls outs) }
+def modulePortLayoutFast (m : NetlistModule) : Except String ModulePortLayout := do
+  let (ins, outs) ← extractPortDeclsFast m
+  .ok (mkModulePortLayout m.name ins outs)
 
 /-- Convenience wrapper extracting `ModulePortLayout` from a classified `NetModule`. -/
 def NetModule.portLayout (m : NetModule) : Except String ModulePortLayout :=
@@ -332,16 +328,16 @@ def NetModule.portLayout (m : NetModule) : Except String ModulePortLayout :=
 theorem subsetMask_refl (a : Nat) : SubsetMask a a := fun _ h => h
 
 theorem subsetMask_lor_left {a b m : Nat} (h : SubsetMask (a ||| b) m) : SubsetMask a m :=
-  fun f hf => h f (by simp [Nat.testBit_or, hf])
+  fun f hf => h f (by rw [Nat.testBit_or, hf]; rfl)
 
 theorem subsetMask_lor_right {a b m : Nat} (h : SubsetMask (a ||| b) m) : SubsetMask b m :=
-  fun f hf => h f (by simp [Nat.testBit_or, hf])
+  fun f hf => h f (by rw [Nat.testBit_or, hf, Bool.or_true])
 
 theorem subsetMask_lor_mono_left (a b : Nat) : SubsetMask a (a ||| b) :=
-  fun f hf => by simp [Nat.testBit_or, hf]
+  fun f hf => by rw [Nat.testBit_or, hf]; rfl
 
 theorem subsetMask_lor_mono_right (a b : Nat) : SubsetMask b (a ||| b) :=
-  fun f hf => by simp [Nat.testBit_or, hf]
+  fun f hf => by rw [Nat.testBit_or, hf, Bool.or_true]
 
 theorem subsetMask_trans {a b c : Nat} (h1 : SubsetMask a b) (h2 : SubsetMask b c) :
     SubsetMask a c :=
@@ -349,15 +345,13 @@ theorem subsetMask_trans {a b c : Nat} (h1 : SubsetMask a b) (h2 : SubsetMask b 
 
 theorem subsetMask_shiftLeft_one {f0 m : Nat} (h : SubsetMask (1 <<< f0) m) :
     m.testBit f0 = true :=
-  h f0 (by rw [Nat.testBit_shiftLeft]; simp)
+  h f0 (by rw [Nat.testBit_shiftLeft, decide_eq_true (Nat.le_refl f0), Nat.sub_self]; rfl)
 
 /-- Initial node bitmask array of length `A + 1` assigning `1 <<< fId` to tracked atoms. -/
 @[expose] def initMasks (A : Nat) (atomField : Nat → Option Nat) : Array Nat :=
   Array.ofFn (n := A + 1) fun i =>
     if i.val == 0 then 0
-    else match atomField i.val with
-      | some fId => 1 <<< fId
-      | none => 0
+    else match atomField i.val with | some fId => 1 <<< fId | none => 0
 
 /-- One bottom-up propagation step computing the union of operand field masks for an AND gate. -/
 @[expose] def maskStep (acc : Array Nat) (gate : UInt32 × UInt32) : Array Nat :=
@@ -369,33 +363,36 @@ theorem subsetMask_shiftLeft_one {f0 m : Nat} (h : SubsetMask (1 <<< f0) m) :
 @[expose] def computeAigFieldMasks (g : Aig) (atomField : Nat → Option Nat) : Array Nat :=
   g.nodes.foldl maskStep (initMasks g.A atomField)
 
-private theorem foldl_maskStep_size (gs : List (UInt32 × UInt32)) (acc : Array Nat) :
-    (gs.foldl maskStep acc).size = acc.size + gs.length := by
-  induction gs generalizing acc with
-  | nil => simp
-  | cons g gs ih =>
-    simp only [List.foldl_cons, List.length_cons]
-    rw [ih, maskStep, Array.size_push]
-    omega
+private theorem array_ofFn_getD {α : Type} {n : Nat} (f : Fin n → α) (d : α) (i : Fin n) :
+    (Array.ofFn f).getD i.val d = f i := by
+  have hlt : i.val < (Array.ofFn f).size := by rw [Array.size_ofFn]; exact i.isLt
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some,
+    Array.getElem_ofFn]
 
-private theorem foldl_maskStep_getElem_lt (gs : List (UInt32 × UInt32)) (acc : Array Nat)
-    {n : Nat} (hn : n < acc.size) :
-    (gs.foldl maskStep acc)[n]'(by rw [foldl_maskStep_size]; omega) = acc[n]'hn := by
-  induction gs generalizing acc with
-  | nil => rfl
-  | cons g gs ih =>
-    simp only [List.foldl_cons]
-    have hn' : n < (maskStep acc g).size := by simp [maskStep]; omega
-    rw [ih (maskStep acc g) hn']
-    simp [maskStep, Array.getElem_push, hn]
+private theorem array_push_getD_lt {α : Type} (arr : Array α) (v d : α) {n : Nat}
+    (hn : n < arr.size) : (arr.push v).getD n d = arr.getD n d := by
+  have hlt : n < (arr.push v).size := by rw [Array.size_push]; exact Nat.lt_succ_of_lt hn
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some,
+    Array.getElem_push_lt hn, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hn,
+    Option.getD_some]
+
+private theorem array_push_getD_eq {α : Type} (arr : Array α) (v d : α) :
+    (arr.push v).getD arr.size d = v := by
+  have hlt : arr.size < (arr.push v).size := by rw [Array.size_push]; exact Nat.lt_succ_self _
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some,
+    Array.getElem_push_eq]
 
 private theorem foldl_maskStep_getD_lt (gs : List (UInt32 × UInt32)) (acc : Array Nat)
     {n : Nat} (hn : n < acc.size) :
     (gs.foldl maskStep acc).getD n 0 = acc.getD n 0 := by
-  have h1 : n < (gs.foldl maskStep acc).size := by rw [foldl_maskStep_size]; omega
-  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem h1,
-    Array.getElem?_eq_getElem hn, Option.getD_some]
-  exact foldl_maskStep_getElem_lt gs acc hn
+  induction gs generalizing acc with
+  | nil => rfl
+  | cons g gs ih =>
+    change (gs.foldl maskStep (maskStep acc g)).getD n 0 = acc.getD n 0
+    have hn' : n < (maskStep acc g).size := by
+      dsimp only [maskStep]; rw [Array.size_push]; exact Nat.lt_succ_of_lt hn
+    rw [ih (maskStep acc g) hn']
+    exact array_push_getD_lt acc _ 0 hn
 
 private theorem foldl_maskStep_gate (gs : List (UInt32 × UInt32)) (acc : Array Nat)
     (hwf : ∀ i (_hi : i < gs.length),
@@ -405,109 +402,58 @@ private theorem foldl_maskStep_gate (gs : List (UInt32 × UInt32)) (acc : Array 
       (gs.foldl maskStep acc).getD (gs[i].1 >>> 1).toNat 0 |||
       (gs.foldl maskStep acc).getD (gs[i].2 >>> 1).toNat 0 := by
   induction gs generalizing acc i with
-  | nil => simp at hi
+  | nil => exact absurd hi (Nat.not_lt_zero _)
   | cons g0 gs ih =>
-    simp only [List.foldl_cons]
-    have h0 := hwf 0 (by simp)
-    simp only [List.getElem_cons_zero, Nat.add_zero] at h0
+    change (gs.foldl maskStep (maskStep acc g0)).getD (acc.size + i) 0 =
+      (gs.foldl maskStep (maskStep acc g0)).getD ((g0 :: gs)[i].1 >>> 1).toNat 0 |||
+      (gs.foldl maskStep (maskStep acc g0)).getD ((g0 :: gs)[i].2 >>> 1).toNat 0
+    have h0 : (g0.1 >>> 1).toNat < acc.size ∧ (g0.2 >>> 1).toNat < acc.size := by
+      have h0' := hwf 0 (Nat.zero_lt_succ _); rw [Nat.add_zero] at h0'; exact h0'
+    have hMaskSz : (maskStep acc g0).size = acc.size + 1 := by
+      dsimp only [maskStep]; exact Array.size_push _
     cases i with
     | zero =>
-      simp only [Nat.add_zero, List.getElem_cons_zero]
-      have hsz : acc.size < (maskStep acc g0).size := by simp [maskStep]
-      have h1lt : (g0.1 >>> 1).toNat < (maskStep acc g0).size := by
-        simp only [maskStep, Array.size_push]; omega
-      have h2lt : (g0.2 >>> 1).toNat < (maskStep acc g0).size := by
-        simp only [maskStep, Array.size_push]; omega
-      rw [foldl_maskStep_getD_lt gs (maskStep acc g0) hsz,
-        foldl_maskStep_getD_lt gs (maskStep acc g0) h1lt,
-        foldl_maskStep_getD_lt gs (maskStep acc g0) h2lt]
-      have hPush : (maskStep acc g0).getD acc.size 0 =
-          acc.getD (g0.1 >>> 1).toNat 0 ||| acc.getD (g0.2 >>> 1).toNat 0 := by
-        simp [maskStep, Array.getD_eq_getD_getElem?]
-      have hL : (maskStep acc g0).getD (g0.1 >>> 1).toNat 0 =
-          acc.getD (g0.1 >>> 1).toNat 0 := by
-        conv => lhs; unfold maskStep
-        have hlt : (g0.1 >>> 1).toNat < (acc.push (acc.getD (g0.1 >>> 1).toNat 0 |||
-            acc.getD (g0.2 >>> 1).toNat 0)).size := by
-          rw [Array.size_push]; omega
-        rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some,
-          Array.getElem_push_lt h0.1, Array.getD_eq_getD_getElem?,
-          Array.getElem?_eq_getElem h0.1, Option.getD_some]
-      have hR : (maskStep acc g0).getD (g0.2 >>> 1).toNat 0 =
-          acc.getD (g0.2 >>> 1).toNat 0 := by
-        conv => lhs; unfold maskStep
-        have hlt : (g0.2 >>> 1).toNat < (acc.push (acc.getD (g0.1 >>> 1).toNat 0 |||
-            acc.getD (g0.2 >>> 1).toNat 0)).size := by
-          rw [Array.size_push]; omega
-        rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt, Option.getD_some,
-          Array.getElem_push_lt h0.2, Array.getD_eq_getD_getElem?,
-          Array.getElem?_eq_getElem h0.2, Option.getD_some]
-      rw [hPush, hL, hR]
+      rw [Nat.add_zero]
+      change (gs.foldl maskStep (maskStep acc g0)).getD acc.size 0 =
+        (gs.foldl maskStep (maskStep acc g0)).getD (g0.1 >>> 1).toNat 0 |||
+        (gs.foldl maskStep (maskStep acc g0)).getD (g0.2 >>> 1).toNat 0
+      rw [foldl_maskStep_getD_lt gs _ (hMaskSz ▸ Nat.lt_succ_self _),
+        foldl_maskStep_getD_lt gs _ (hMaskSz ▸ Nat.lt_succ_of_lt h0.1),
+        foldl_maskStep_getD_lt gs _ (hMaskSz ▸ Nat.lt_succ_of_lt h0.2)]
+      dsimp only [maskStep]
+      rw [array_push_getD_eq, array_push_getD_lt acc _ 0 h0.1, array_push_getD_lt acc _ 0 h0.2]
     | succ i' =>
-      have hi' : i' < gs.length := by simpa using hi
       have hwf' : ∀ k (_hk : k < gs.length),
           (gs[k].1 >>> 1).toNat < (maskStep acc g0).size + k ∧
-          (gs[k].2 >>> 1).toNat < (maskStep acc g0).size + k := by
-        intro k hk
-        have hPrev := hwf (k + 1) (by simp; omega)
-        have hMaskSz : (maskStep acc g0).size = acc.size + 1 := by simp [maskStep]
-        rw [hMaskSz]
-        have hEq : acc.size + 1 + k = acc.size + (k + 1) := by omega
-        rw [hEq]
-        exact hPrev
-      have ihRes := ih (maskStep acc g0) hwf' hi'
-      have hIdx : (maskStep acc g0).size + i' = acc.size + (i' + 1) := by
-        simp [maskStep]; omega
-      rw [hIdx] at ihRes
-      simpa using ihRes
+          (gs[k].2 >>> 1).toNat < (maskStep acc g0).size + k := fun k hk => by
+        rw [hMaskSz, Nat.add_right_comm]; exact hwf (k + 1) (Nat.succ_lt_succ hk)
+      have ihRes := ih (maskStep acc g0) hwf' (Nat.lt_of_succ_lt_succ hi)
+      rw [hMaskSz, Nat.add_right_comm] at ihRes
+      exact ihRes
 
 theorem computeAigFieldMasks_atom (g : Aig) (atomField : Nat → Option Nat)
     {a : Nat} (ha1 : 1 ≤ a) (ha2 : a ≤ g.A) :
     (computeAigFieldMasks g atomField).getD a 0 =
-      match atomField a with
-      | some fId => 1 <<< fId
-      | none => 0 := by
-  unfold computeAigFieldMasks
-  rw [← Array.foldl_toList]
-  have haInit : a < (initMasks g.A atomField).size := by simp [initMasks]; omega
+      match atomField a with | some fId => 1 <<< fId | none => 0 := by
+  unfold computeAigFieldMasks; rw [← Array.foldl_toList]
+  have haLt : a < g.A + 1 := Nat.lt_succ_of_le ha2
+  have haInit : a < (initMasks g.A atomField).size := by
+    unfold initMasks; rw [Array.size_ofFn]; exact haLt
   rw [foldl_maskStep_getD_lt g.nodes.toList (initMasks g.A atomField) haInit]
-  have hne : (a == 0) = false := beq_false_of_ne (by omega : a ≠ 0)
-  have hOfFn : a < (Array.ofFn (n := g.A + 1) fun i =>
-      if i.val == 0 then 0
-      else match atomField i.val with | some fId => 1 <<< fId | none => 0).size := by
-    simp; omega
-  rw [Array.getD_eq_getD_getElem?]
-  change (Array.ofFn (n := g.A + 1) fun i =>
-      if i.val == 0 then 0
-      else match atomField i.val with | some fId => 1 <<< fId | none => 0)[a]?.getD 0 = _
-  rw [Array.getElem?_eq_getElem hOfFn, Option.getD_some, Array.getElem_ofFn]
-  cases atomField a <;> simp only [hne, Bool.false_eq_true, ↓reduceIte]
+  unfold initMasks; rw [array_ofFn_getD _ 0 ⟨a, haLt⟩]
+  change (if (a == 0) = true then 0 else _) = _
+  rw [beq_false_of_ne (Nat.ne_of_gt ha1)]; rfl
 
 theorem computeAigFieldMasks_gate {g : Aig} (hwf : g.Wf) (atomField : Nat → Option Nat)
     {i : Nat} (hi : i < g.nodes.size) :
     (computeAigFieldMasks g atomField).getD (g.A + 1 + i) 0 =
       (computeAigFieldMasks g atomField).getD (g.nodes[i].1 >>> 1).toNat 0 |||
       (computeAigFieldMasks g atomField).getD (g.nodes[i].2 >>> 1).toNat 0 := by
-  unfold computeAigFieldMasks
-  rw [← Array.foldl_toList]
-  have hsz : (initMasks g.A atomField).size = g.A + 1 := by simp [initMasks]
-  have hwfL : ∀ k (_hk : k < g.nodes.toList.length),
-      (g.nodes.toList[k].1 >>> 1).toNat < (initMasks g.A atomField).size + k ∧
-      (g.nodes.toList[k].2 >>> 1).toNat < (initMasks g.A atomField).size + k := by
-    intro k hk
-    rw [hsz]
-    exact hwf k (by simpa using hk)
-  have hRes := foldl_maskStep_gate g.nodes.toList (initMasks g.A atomField) hwfL (by simpa using hi)
-  rw [hsz] at hRes
-  simpa using hRes
-
-private theorem strong_nat_ind (P : Nat → Prop)
-    (h : ∀ n, (∀ m < n, P m) → P n) (n : Nat) : P n := by
-  have hall : ∀ k m, m ≤ k → P m := fun k => by
-    induction k with
-    | zero => intro m hm; exact h m (fun _ hlt => by omega)
-    | succ k ih => intro m hm; exact h m (fun j hj => ih j (by omega))
-  exact hall n n (Nat.le_refl n)
+  unfold computeAigFieldMasks; rw [← Array.foldl_toList]
+  have hsz : (initMasks g.A atomField).size = g.A + 1 := Array.size_ofFn
+  have hRes := foldl_maskStep_gate g.nodes.toList (initMasks g.A atomField)
+    (fun k hk => by rw [hsz]; exact hwf k hk) hi
+  rw [hsz] at hRes; exact hRes
 
 /-- Core AIG Non-Interference Theorem: if `ρ₁` and `ρ₂` agree on all untracked atoms and
 all tracked atoms whose field bit is set in `allowedMask`, then any AIG node whose mask is a
@@ -524,37 +470,36 @@ theorem evalNode_agree_of_mask {g : Aig} (hwf : g.Wf)
       SubsetMask ((computeAigFieldMasks g atomField).getD n 0) allowedMask →
       g.evalNode ρ₁ n = g.evalNode ρ₂ n := by
   intro n
-  induction n using strong_nat_ind with
-  | h n ih =>
-    intro hSub
-    by_cases hn0 : n = 0
-    · subst hn0; rw [Aig.evalNode_zero, Aig.evalNode_zero]
-    · by_cases hnA : n ≤ g.A
-      · have h1 : 1 ≤ n := by omega
-        rw [Aig.evalNode_atom g ρ₁ h1 hnA, Aig.evalNode_atom g ρ₂ h1 hnA]
-        apply hAtoms n h1 hnA
-        have hm := computeAigFieldMasks_atom g atomField h1 hnA
-        rw [hm] at hSub
-        cases hAF : atomField n with
-        | none => trivial
-        | some fId => rw [hAF] at hSub; exact subsetMask_shiftLeft_one hSub
-      · by_cases hnBound : n < g.A + 1 + g.nodes.size
-        · let i := n - (g.A + 1)
-          have hi : i < g.nodes.size := by omega
-          have hnEq : n = g.A + 1 + i := by omega
-          rw [hnEq, Aig.evalNode_gate hwf ρ₁ hi, Aig.evalNode_gate hwf ρ₂ hi]
-          have hmGate := computeAigFieldMasks_gate hwf atomField hi
-          rw [← hnEq] at hmGate; rw [hmGate] at hSub
-          have hw1 : (g.nodes[i].1 >>> 1).toNat < n := by have := (hwf i hi).1; omega
-          have hw2 : (g.nodes[i].2 >>> 1).toNat < n := by have := (hwf i hi).2; omega
-          have hN1 := ih (g.nodes[i].1 >>> 1).toNat hw1 (subsetMask_lor_left hSub)
-          have hN2 := ih (g.nodes[i].2 >>> 1).toNat hw2 (subsetMask_lor_right hSub)
-          dsimp only [Aig.evalLit]; rw [hN1, hN2]
-        · have hge : (g.evalNodes ρ₁).size ≤ n := by rw [Aig.evalNodes_size]; omega
-          have hge2 : (g.evalNodes ρ₂).size ≤ n := by rw [Aig.evalNodes_size]; omega
-          unfold Aig.evalNode
-          rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
-            Array.getElem?_eq_none hge, Array.getElem?_eq_none hge2]
+  refine Nat.strongRecOn (motive := fun n =>
+    SubsetMask ((computeAigFieldMasks g atomField).getD n 0) allowedMask →
+      g.evalNode ρ₁ n = g.evalNode ρ₂ n) n ?_
+  intro n ih hSub
+  by_cases hn0 : n = 0
+  · subst hn0; rw [Aig.evalNode_zero, Aig.evalNode_zero]
+  · by_cases hnA : n ≤ g.A
+    · have h1 : 1 ≤ n := Nat.pos_of_ne_zero hn0
+      rw [Aig.evalNode_atom g ρ₁ h1 hnA, Aig.evalNode_atom g ρ₂ h1 hnA]
+      apply hAtoms n h1 hnA
+      rw [computeAigFieldMasks_atom g atomField h1 hnA] at hSub
+      cases hAF : atomField n with
+      | none => trivial
+      | some fId => rw [hAF] at hSub; exact subsetMask_shiftLeft_one hSub
+    · by_cases hnBound : n < g.A + 1 + g.nodes.size
+      · have hge : g.A + 1 ≤ n := Nat.lt_of_not_le hnA
+        let i := n - (g.A + 1)
+        have hi : i < g.nodes.size := Nat.sub_lt_left_of_lt_add hge hnBound
+        have hnEq : n = g.A + 1 + i := (Nat.add_sub_of_le hge).symm
+        rw [hnEq, Aig.evalNode_gate hwf ρ₁ hi, Aig.evalNode_gate hwf ρ₂ hi]
+        have hmGate := computeAigFieldMasks_gate hwf atomField hi
+        rw [← hnEq] at hmGate; rw [hmGate] at hSub
+        unfold Aig.evalLit
+        rw [ih _ (hnEq ▸ (hwf i hi).1) (subsetMask_lor_left hSub),
+            ih _ (hnEq ▸ (hwf i hi).2) (subsetMask_lor_right hSub)]
+      · have hle : g.A + 1 + g.nodes.size ≤ n := Nat.le_of_not_lt hnBound
+        unfold Aig.evalNode
+        rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
+          Array.getElem?_eq_none (by rw [Aig.evalNodes_size]; exact hle),
+          Array.getElem?_eq_none (by rw [Aig.evalNodes_size]; exact hle)]
 
 /-- Literal-level version of `evalNode_agree_of_mask`. -/
 theorem evalLit_agree_of_mask {g : Aig} (hwf : g.Wf)
@@ -578,36 +523,43 @@ private theorem foldl_lor_subsetMask (lits : Array UInt32) (nodeMasks : Array Na
   have hMono : ∀ (xs : List Nat) (a0 : Nat), SubsetMask a0
       (xs.foldl (fun a m =>
         a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0) a0) := by
-    intro xs
-    induction xs with
-    | nil => intro a0; exact subsetMask_refl a0
-    | cons x xs ih =>
-      intro a0
-      simp only [List.foldl_cons]
-      exact subsetMask_trans (subsetMask_lor_mono_left _ _) (ih _)
+    intro xs; induction xs with
+    | nil => exact subsetMask_refl
+    | cons _ _ ih => intro _; exact subsetMask_trans (subsetMask_lor_mono_left _ _) (ih _)
   have hMem : ∀ (xs : List Nat) (a0 : Nat) (k : Nat), k ∈ xs →
       SubsetMask (nodeMasks.getD ((lits.getD (start + k) 0) >>> 1).toNat 0)
         (xs.foldl (fun a m =>
           a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0) a0) := by
-    intro xs
-    induction xs with
+    intro xs; induction xs with
     | nil => intro _ _ hk; cases hk
-    | cons x xs ih =>
-      intro a0 k hk
-      simp only [List.foldl_cons]
+    | cons _ xs ih =>
+      intro _ k hk
       rcases List.mem_cons.mp hk with rfl | hmem
       · exact subsetMask_trans (subsetMask_lor_mono_right _ _) (hMono xs _)
       · exact ih _ k hmem
-  intro k hk
-  exact hMem (List.range width) acc k (List.mem_range.mpr hk)
+  exact fun k hk => hMem (List.range width) acc k (List.mem_range.mpr hk)
+
+private theorem encodeEnv_pi (nl : ElabNetlist) (inp : Bits nl.piIds.size)
+    (st : Bits nl.flops.size) {a : Nat} (ha1 : 1 ≤ a) (haPi : a - 1 < nl.piIds.size) :
+    encodeEnv nl inp st a = inp ⟨a - 1, haPi⟩ := by
+  unfold encodeEnv
+  rw [beq_false_of_ne (Nat.ne_of_gt ha1), if_neg_false, dite_eq_left_of_eq_true (eq_true haPi)]
+where
+  if_neg_false {α : Type} {x y : α} : (if false = true then x else y) = y := rfl
+
+private theorem encodeEnv_nonPi (nl : ElabNetlist) (inp1 inp2 : Bits nl.piIds.size)
+    (st : Bits nl.flops.size) {a : Nat} (ha1 : 1 ≤ a) (hNotPi : ¬ a - 1 < nl.piIds.size) :
+    encodeEnv nl inp1 st a = encodeEnv nl inp2 st a := by
+  unfold encodeEnv
+  rw [beq_false_of_ne (Nat.ne_of_gt ha1), if_neg_false, if_neg_false,
+    dite_eq_right_of_eq_false (eq_false hNotPi), dite_eq_right_of_eq_false (eq_false hNotPi)]
+where
+  if_neg_false {α : Type} {x y : α} : (if false = true then x else y) = y := rfl
 
 /-- Atom-to-field map for a submodule `nl`: primary input atoms `1 .. nIn` map to their
 `ownerField` in `inLayout`, while flop `Q` atoms map to `none`. -/
 @[expose] def subAtomField {nIn : Nat} (inLayout : PortLayout nIn) (a : Nat) : Option Nat :=
-  if h : 1 ≤ a ∧ a - 1 < nIn then
-    some (ownerField inLayout ⟨a - 1, h.2⟩).val
-  else
-    none
+  if h : 1 ≤ a ∧ a - 1 < nIn then some (ownerField inLayout ⟨a - 1, h.2⟩).val else none
 
 /-- Compute per-output-field dependency masks from a lowered submodule AIG and `outLits`. -/
 @[expose] def computeSubFieldMasks {nIn nOut : Nat} (g : Aig)
@@ -630,24 +582,6 @@ private theorem foldl_lor_subsetMask (lits : Array UInt32) (nodeMasks : Array Na
   outFn := fun inp st j => g.evalLit (encodeEnv nl inp st) (outLits.getD j.val 0)
   blackboxes := nl.blackboxes
 
-private theorem computeSubFieldMasks_getD {nIn nOut : Nat} (g : Aig)
-    (inLayout : PortLayout nIn) (outLayout : PortLayout nOut)
-    (outLits : Array UInt32) (gIdx : Fin outLayout.fields.size) :
-    (computeSubFieldMasks g inLayout outLayout outLits).getD gIdx.val 0 =
-      (List.range outLayout.fields[gIdx].width).foldl (fun acc m =>
-        acc ||| (computeAigFieldMasks g (subAtomField inLayout)).getD
-          ((outLits.getD (outLayout.fields[gIdx].offset + m) 0) >>> 1).toNat 0) 0 := by
-  unfold computeSubFieldMasks
-  have hSz : gIdx.val < (Array.ofFn (n := outLayout.fields.size) fun gIdx =>
-      let sp := outLayout.fields[gIdx]
-      (List.range sp.width).foldl (fun acc m =>
-        let lit := outLits.getD (sp.offset + m) 0
-        acc ||| (computeAigFieldMasks g (subAtomField inLayout)).getD
-          (lit >>> 1).toNat 0) 0).size := by
-    simp [gIdx.isLt]
-  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hSz, Option.getD_some,
-    Array.getElem_ofFn]
-
 /-- Automatic soundness of AIG-extracted submodule field dependencies (`RespectsFieldOutDeps`). -/
 theorem subFieldMasks_respectsField {nl : ElabNetlist} {g : Aig}
     {nextLits outLits : Array UInt32}
@@ -660,120 +594,119 @@ theorem subFieldMasks_respectsField {nl : ElabNetlist} {g : Aig}
     RespectsFieldOutDeps c hIn hOut inLayout outLayout
       (fun gIdx fIdx => (masks.getD gIdx.val 0).testBit fIdx.val) := by
   intro c masks gIdx inp1 inp2 st hAgree j hjCont
-  rw [FieldSpan.contains_iff] at hjCont
+  have hjSpan := (FieldSpan.contains_iff _ _).mp hjCont
   let sp := outLayout.fields[gIdx]
-  let k := j.val - sp.offset
-  have hkLt : k < sp.width := by
-    change sp.offset ≤ j.val ∧ j.val < sp.offset + sp.width at hjCont; omega
-  have hjEq : sp.offset + k = j.val := by
-    change sp.offset ≤ j.val ∧ j.val < sp.offset + sp.width at hjCont; omega
   let nodeMasks := computeAigFieldMasks g (subAtomField inLayout)
-  have hSub0 := foldl_lor_subsetMask outLits nodeMasks sp.offset sp.width 0 k hkLt
-  rw [hjEq] at hSub0
-  have hMaskGet := computeSubFieldMasks_getD g inLayout outLayout outLits gIdx
-  have hSub : SubsetMask (nodeMasks.getD ((outLits.getD j.val 0) >>> 1).toNat 0)
-      (masks.getD gIdx.val 0) := by
-    rw [hMaskGet]; exact hSub0
-  dsimp only [c, mkElabSeqCircuit, Bits.cast, Fin.cast]
+  have hSub0 := foldl_lor_subsetMask outLits nodeMasks sp.offset sp.width 0
+    (j.val - sp.offset) (Nat.sub_lt_left_of_lt_add hjSpan.1 hjSpan.2)
+  rw [Nat.add_sub_of_le hjSpan.1] at hSub0
+  have hMaskGet : masks.getD gIdx.val 0 = _ := array_ofFn_getD _ 0 gIdx
   refine evalLit_agree_of_mask hwf (subAtomField inLayout) (masks.getD gIdx.val 0)
     (encodeEnv nl (Bits.cast hIn.symm inp1) st)
-    (encodeEnv nl (Bits.cast hIn.symm inp2) st) ?_ (outLits.getD j.val 0) hSub
-  intro a ha1 haA hMatch
+    (encodeEnv nl (Bits.cast hIn.symm inp2) st) ?_ (outLits.getD j.val 0) (hMaskGet ▸ hSub0)
+  intro a ha1 _ hMatch
   by_cases haIn : 1 ≤ a ∧ a - 1 < iface.nIn
-  · have hIf : subAtomField inLayout a =
-        some (ownerField inLayout ⟨a - 1, haIn.2⟩).val := by
-      simp [subAtomField, haIn]
+  · have hIf : subAtomField inLayout a = some (ownerField inLayout ⟨a - 1, haIn.2⟩).val :=
+      dite_eq_left_of_eq_true (eq_true haIn)
     rw [hIf] at hMatch
-    let iBit : Fin iface.nIn := ⟨a - 1, haIn.2⟩
-    let fIdx := ownerField inLayout iBit
-    have hTest : (masks.getD gIdx.val 0).testBit fIdx.val = true := hMatch
-    have hAgField := hAgree fIdx hTest
-    have hBitEq : inp1 iBit = inp2 iBit := hAgField iBit (ownerField_contains inLayout iBit)
-    have haNe0 : (a == 0) = false := beq_false_of_ne (by omega : a ≠ 0)
-    have haPi : a - 1 < nl.piIds.size := by rw [hIn]; exact haIn.2
-    simp only [encodeEnv, haNe0, Bool.false_eq_true, ↓reduceIte, haPi, ↓reduceDIte,
-      Bits.cast_apply]
-    have hFinEq : Fin.cast (Eq.symm hIn).symm ⟨a - 1, haPi⟩ = iBit := by ext; rfl
-    rw [hFinEq, hBitEq]
-  · have hNotPi : ¬ (a - 1 < nl.piIds.size) := by omega
-    have haNe0 : (a == 0) = false := beq_false_of_ne (by omega : a ≠ 0)
-    simp [encodeEnv, haNe0, hNotPi]
+    have haPi : a - 1 < nl.piIds.size := hIn.symm ▸ haIn.2
+    rw [encodeEnv_pi nl _ st ha1 haPi, encodeEnv_pi nl _ st ha1 haPi]
+    exact hAgree (ownerField inLayout ⟨a - 1, haIn.2⟩) hMatch ⟨a - 1, haIn.2⟩
+      (ownerField_contains inLayout ⟨a - 1, haIn.2⟩)
+  · exact encodeEnv_nonPi nl _ _ st ha1 (fun hlt => haIn ⟨ha1, hIn ▸ hlt⟩)
+
+private def readGlueAtomStep {k : Nat} (ifaces : Fin k → BlackboxIface)
+    (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut) (topNIn idx : Nat)
+    (s : Fin k) (acc : Option Nat) : Option Nat :=
+  match acc with
+  | some r => some r
+  | none =>
+    let base := topNIn + prefixSum (fun t => (ifaces t).nOut) s.val
+    if _hge : base ≤ idx then
+      if hlt : idx - base < (ifaces s).nOut then
+        some (prefixSum (fun t => (outLayouts t).fields.size) s.val +
+          (ownerField (outLayouts s) ⟨idx - base, hlt⟩).val)
+      else none
+    else none
 
 /-- Recursive atom-to-field lookup mirroring `Compose.readPacked`: primary input indices
 `< topNIn` map to `none`, while child slot `s` output bit `j` maps to its global output field
 ID `prefixSum outFields s.val + (ownerField (outLayouts s) j).val`. -/
-@[expose] def readGlueAtomField {k : Nat} (ifaces : Fin k → BlackboxIface)
-    (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut) (topNIn : Nat) :
-    (m : Nat) → m ≤ k → (idx : Nat) → idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m →
-      Option Nat
-  | 0, _, _, _ => none
-  | m + 1, hm, idx, h =>
-    if hlt : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m then
-      readGlueAtomField ifaces outLayouts topNIn m (Nat.le_of_lt hm) idx hlt
-    else
-      have hm' : m < k := hm
-      let off := idx - (topNIn + prefixSum (fun s => (ifaces s).nOut) m)
-      have hoff : off < (ifaces ⟨m, hm'⟩).nOut := by
-        have hps := prefixSum_succ_lt (fun s => (ifaces s).nOut) hm'
-        omega
-      let g := ownerField (outLayouts ⟨m, hm'⟩) ⟨off, hoff⟩
-      some (prefixSum (fun s => (outLayouts s).fields.size) m + g.val)
-
-private theorem readGlueAtomField_sub {k : Nat} (ifaces : Fin k → BlackboxIface)
+private def readGlueAtomField {k : Nat} (ifaces : Fin k → BlackboxIface)
     (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut) (topNIn : Nat)
     (m : Nat) (hm : m ≤ k) (idx : Nat)
-    (hB : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m)
-    (fId : Nat)
-    (hEq : readGlueAtomField ifaces outLayouts topNIn m hm idx hB = some fId) :
-    ∃ (s : Fin k) (j : Fin (ifaces s).nOut),
-      idx = topNIn + prefixSum (fun t => (ifaces t).nOut) s.val + j.val ∧
-      fId = prefixSum (fun t => (outLayouts t).fields.size) s.val +
-        (ownerField (outLayouts s) j).val := by
-  induction m with
-  | zero => cases hEq
+    (_h : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m) : Option Nat :=
+  Nat.foldRev m (fun i hi acc =>
+    readGlueAtomStep ifaces outLayouts topNIn idx ⟨i, Nat.lt_of_lt_of_le hi hm⟩ acc) none
+
+private theorem readGlueAtomStep_cases {k : Nat} (ifaces : Fin k → BlackboxIface)
+    (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut) (topNIn idx : Nat) (s : Fin k) :
+    let base := topNIn + prefixSum (fun t => (ifaces t).nOut) s.val
+    (∀ (_hge : base ≤ idx) (hlt : idx - base < (ifaces s).nOut),
+      readGlueAtomStep ifaces outLayouts topNIn idx s none =
+        some (prefixSum (fun t => (outLayouts t).fields.size) s.val +
+          (ownerField (outLayouts s) ⟨idx - base, hlt⟩).val)) ∧
+    (∀ (_hge : base ≤ idx) (_hlt : ¬ idx - base < (ifaces s).nOut),
+      readGlueAtomStep ifaces outLayouts topNIn idx s none = none) ∧
+    (∀ (_hge : ¬ base ≤ idx),
+      readGlueAtomStep ifaces outLayouts topNIn idx s none = none) :=
+  ⟨fun hge hlt =>
+      (dite_eq_left_of_eq_true (eq_true hge)).trans (dite_eq_left_of_eq_true (eq_true hlt)),
+   fun hge hlt =>
+      (dite_eq_left_of_eq_true (eq_true hge)).trans (dite_eq_right_of_eq_false (eq_false hlt)),
+   fun hge => dite_eq_right_of_eq_false (eq_false hge)⟩
+
+private theorem readGlueAtomField_step_aux {k : Nat} (ifaces : Fin k → BlackboxIface)
+    (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut) (topNIn idx : Nat) :
+    ∀ (m : Nat) (hm : m ≤ k) (acc : Option Nat),
+      let res := Nat.foldRev m (fun i hi a =>
+        readGlueAtomStep ifaces outLayouts topNIn idx ⟨i, Nat.lt_of_lt_of_le hi hm⟩ a) acc
+      (∀ r, acc = some r → res = some r) ∧
+      (∀ fId, acc = none → res = some fId →
+        ∃ (s : Fin k) (j : Fin (ifaces s).nOut),
+          idx = topNIn + prefixSum (fun t => (ifaces t).nOut) s.val + j.val ∧
+          fId = prefixSum (fun t => (outLayouts t).fields.size) s.val +
+            (ownerField (outLayouts s) j).val) ∧
+      (acc = none → topNIn ≤ idx → idx < topNIn + prefixSum (fun t => (ifaces t).nOut) m →
+        res ≠ none) := by
+  intro m; induction m with
+  | zero =>
+    intro hm acc; dsimp only; rw [Nat.foldRev_zero]
+    exact ⟨fun _ hr => hr, fun _ hacc hres => (by rw [hacc] at hres; cases hres),
+      fun _ hge hlt => absurd hlt (Nat.not_lt_of_ge hge)⟩
   | succ m ih =>
-    by_cases hlt : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m
-    · change (if hlt' : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m then
-          readGlueAtomField ifaces outLayouts topNIn m (Nat.le_of_lt hm) idx hlt'
-        else
-          have hm' : m < k := hm
-          let off := idx - (topNIn + prefixSum (fun s => (ifaces s).nOut) m)
-          have hoff : off < (ifaces ⟨m, hm'⟩).nOut := by
-            have hps := prefixSum_succ_lt (fun s => (ifaces s).nOut) hm'
-            omega
-          let g := ownerField (outLayouts ⟨m, hm'⟩) ⟨off, hoff⟩
-          some (prefixSum (fun s => (outLayouts s).fields.size) m + g.val)) = some fId at hEq
-      simp only [hlt, ↓reduceDIte] at hEq
-      exact ih (Nat.le_of_lt hm) _ hEq
-    · have hm' : m < k := hm
-      let s : Fin k := ⟨m, hm'⟩
-      let off := idx - (topNIn + prefixSum (fun t => (ifaces t).nOut) m)
-      have hoff : off < (ifaces s).nOut := by
-        have hps := prefixSum_succ_lt (fun t => (ifaces t).nOut) hm'
-        rw [hps] at hB
-        dsimp only [s]
-        omega
-      change (if hlt' : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m then
-          readGlueAtomField ifaces outLayouts topNIn m (Nat.le_of_lt hm) idx hlt'
-        else
-          some (prefixSum (fun t => (outLayouts t).fields.size) m +
-            (ownerField (outLayouts s) ⟨off, hoff⟩).val)) = some fId at hEq
-      simp only [hlt, ↓reduceDIte, Option.some.injEq] at hEq
-      refine ⟨s, ⟨off, hoff⟩, ?_, hEq.symm⟩
-      dsimp only [s, off]
-      omega
+    intro hm acc; dsimp only; rw [Nat.foldRev_succ]
+    let s : Fin k := ⟨m, hm⟩
+    let base := topNIn + prefixSum (fun t => (ifaces t).nOut) m
+    have hRec := ih (Nat.le_of_lt hm) (readGlueAtomStep ifaces outLayouts topNIn idx s acc)
+    have hCases := readGlueAtomStep_cases ifaces outLayouts topNIn idx s
+    refine ⟨fun r hr => hRec.1 r (by unfold readGlueAtomStep; rw [hr]), ?_, ?_⟩
+    · intro fId hacc hres
+      rw [hacc] at hRec hres
+      by_cases hge : base ≤ idx
+      · by_cases hlt : idx - base < (ifaces s).nOut
+        · exact ⟨s, ⟨idx - base, hlt⟩, (Nat.add_sub_of_le hge).symm,
+            (Option.some.inj ((hRec.1 _ (hCases.1 hge hlt)).symm.trans hres)).symm⟩
+        · exact hRec.2.1 fId (hCases.2.1 hge hlt) hres
+      · exact hRec.2.1 fId (hCases.2.2 hge) hres
+    · intro hacc hTop hB
+      rw [hacc] at hRec ⊢
+      by_cases hge : base ≤ idx
+      · rw [prefixSum_succ_lt (fun t => (ifaces t).nOut) hm, ← Nat.add_assoc] at hB
+        rw [hRec.1 _ (hCases.1 hge (Nat.sub_lt_left_of_lt_add hge hB))]
+        intro hN; cases hN
+      · exact hRec.2.2 (hCases.2.2 hge) hTop (Nat.lt_of_not_le hge)
 
 /-- Atom-to-field map for a top-level glue AIG. -/
-@[expose] def glueAtomField {k : Nat} (ifaces : Fin k → BlackboxIface)
+private def glueAtomField {k : Nat} (ifaces : Fin k → BlackboxIface)
     (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut) (topNIn : Nat)
     (a : Nat) : Option Nat :=
   if h : 1 ≤ a ∧ a - 1 < topNIn + prefixSum (fun s => (ifaces s).nOut) k then
     readGlueAtomField ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1) h.2
-  else
-    none
+  else none
 
 /-- Compute per-slot-input-field dependency masks for a top-level glue AIG. -/
-@[expose] def computeGlueFieldMasks {k : Nat} (ifaces : Fin k → BlackboxIface)
+def computeGlueFieldMasks {k : Nat} (ifaces : Fin k → BlackboxIface)
     (inLayouts : (s : Fin k) → PortLayout (ifaces s).nIn)
     (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut)
     (topNIn topNOut : Nat) (g : Aig) (outLits : Array UInt32) :
@@ -808,37 +741,14 @@ private theorem readGlueAtomField_sub {k : Nat} (ifaces : Fin k → BlackboxIfac
 
 private theorem packState_top {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
     (sSt : (s : Fin k) → Bits (f s)) (i : Fin gN) :
-    packState f gN gSt sSt ⟨i.val, by omega⟩ = gSt i :=
+    packState f gN gSt sSt ⟨i.val, Nat.lt_of_lt_of_le i.isLt (Nat.le_add_right _ _)⟩ = gSt i :=
   congrFun (unpackGlue_packState f gN gSt sSt) i
 
 private theorem packState_sub {k : Nat} (f : Fin k → Nat) (gN : Nat) (gSt : Bits gN)
     (sSt : (s : Fin k) → Bits (f s)) (s : Fin k) (j : Fin (f s)) :
-    packState f gN gSt sSt ⟨gN + prefixSum f s.val + j.val, by
-      have := prefixSum_slot_lt f s j.isLt; omega⟩ = sSt s j :=
+    packState f gN gSt sSt ⟨gN + prefixSum f s.val + j.val,
+      Nat.add_assoc _ _ _ ▸ Nat.add_lt_add_left (prefixSum_slot_lt f s j.isLt) _⟩ = sSt s j :=
   congrFun (unpackSub_packState f gN gSt sSt s) j
-
-private theorem computeGlueFieldMasks_getD {k : Nat} (ifaces : Fin k → BlackboxIface)
-    (inLayouts : (s : Fin k) → PortLayout (ifaces s).nIn)
-    (outLayouts : (s : Fin k) → PortLayout (ifaces s).nOut)
-    (topNIn topNOut : Nat) (g : Aig) (outLits : Array UInt32)
-    (s' : Fin k) (f' : Fin (inLayouts s').fields.size) :
-    ((computeGlueFieldMasks ifaces inLayouts outLayouts topNIn topNOut g outLits s').getD
-        f'.val 0) =
-      (List.range (inLayouts s').fields[f'].width).foldl (fun acc m =>
-        let slotOff := topNOut + prefixSum (fun t => (ifaces t).nIn) s'.val
-        acc ||| (computeAigFieldMasks g (glueAtomField ifaces outLayouts topNIn)).getD
-          ((outLits.getD (slotOff + (inLayouts s').fields[f'].offset + m) 0) >>> 1).toNat 0) 0 := by
-  unfold computeGlueFieldMasks
-  have hSz : f'.val < (Array.ofFn (n := (inLayouts s').fields.size) fun f' =>
-      let slotOff := topNOut + prefixSum (fun t => (ifaces t).nIn) s'.val
-      let sp := (inLayouts s').fields[f']
-      (List.range sp.width).foldl (fun acc m =>
-        let lit := outLits.getD (slotOff + sp.offset + m) 0
-        acc ||| (computeAigFieldMasks g (glueAtomField ifaces outLayouts topNIn)).getD
-          (lit >>> 1).toNat 0) 0).size := by
-    simp [f'.isLt]
-  rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hSz, Option.getD_some,
-    Array.getElem_ofFn]
 
 /-- Soundness of AIG-extracted top-level glue field dependencies (`RespectsFieldGlueDeps`). -/
 theorem glueFieldMasks_respectsField {k : Nat} (ifaces : Fin k → BlackboxIface)
@@ -854,111 +764,53 @@ theorem glueFieldMasks_respectsField {k : Nat} (ifaces : Fin k → BlackboxIface
       (fun s' f' s gIdx =>
         (masks s' |>.getD f'.val 0).testBit (prefixSum outFields s.val + gIdx.val)) := by
   intro glue outFields masks s' f' inp gSt out1 out2 hAgree i hiCont
-  rw [FieldSpan.contains_iff] at hiCont
+  have hiSpan := (FieldSpan.contains_iff _ _).mp hiCont
   let sp := (inLayouts s').fields[f']
-  let off := i.val - sp.offset
-  have hoffLt : off < sp.width := by
-    change sp.offset ≤ i.val ∧ i.val < sp.offset + sp.width at hiCont; omega
-  have hiEq : sp.offset + off = i.val := by
-    change sp.offset ≤ i.val ∧ i.val < sp.offset + sp.width at hiCont; omega
   let slotOff := topNOut + prefixSum (fun t => (ifaces t).nIn) s'.val
   let nodeMasks := computeAigFieldMasks g (glueAtomField ifaces outLayouts topNIn)
-  have hSub0 := foldl_lor_subsetMask outLits nodeMasks (slotOff + sp.offset) sp.width 0 off hoffLt
-  have hIdxEq : slotOff + sp.offset + off = slotOff + i.val := by omega
-  rw [hIdxEq] at hSub0
-  have hMaskGet := computeGlueFieldMasks_getD ifaces inLayouts outLayouts
-    topNIn topNOut g outLits s' f'
-  have hSub : SubsetMask (nodeMasks.getD ((outLits.getD (slotOff + i.val) 0) >>> 1).toNat 0)
-      ((masks s').getD f'.val 0) := by
-    rw [hMaskGet]; exact hSub0
+  have hSub0 := foldl_lor_subsetMask outLits nodeMasks (slotOff + sp.offset) sp.width 0
+    (i.val - sp.offset) (Nat.sub_lt_left_of_lt_add hiSpan.1 hiSpan.2)
+  rw [Nat.add_assoc, Nat.add_sub_of_le hiSpan.1] at hSub0
+  have hMaskGet : (masks s').getD f'.val 0 = _ := array_ofFn_getD _ 0 f'
   let p1 := Bits.cast hIn.symm (packState (fun s => (ifaces s).nOut) topNIn inp out1)
   let p2 := Bits.cast hIn.symm (packState (fun s => (ifaces s).nOut) topNIn inp out2)
-  dsimp only [glue, mkElabGlueCircuit]
   refine evalLit_agree_of_mask hwf (glueAtomField ifaces outLayouts topNIn)
     ((masks s').getD f'.val 0) (encodeEnv glueElab p1 gSt) (encodeEnv glueElab p2 gSt)
-    ?_ (outLits.getD (slotOff + i.val) 0) hSub
-  intro a ha1 haA hMatch
+    ?_ (outLits.getD (slotOff + i.val) 0) (hMaskGet ▸ hSub0)
+  intro a ha1 _ hMatch
   by_cases haRange : 1 ≤ a ∧ a - 1 < topNIn + prefixSum (fun s => (ifaces s).nOut) k
   · have hIf : glueAtomField ifaces outLayouts topNIn a =
-        readGlueAtomField ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1) haRange.2 := by
-      change (if h : 1 ≤ a ∧ a - 1 < topNIn + prefixSum (fun s => (ifaces s).nOut) k then
-        readGlueAtomField ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1) h.2 else none) = _
-      exact dite_eq_left_of_eq_true (eq_true haRange)
+        readGlueAtomField ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1) haRange.2 :=
+      dite_eq_left_of_eq_true (eq_true haRange)
     rw [hIf] at hMatch
-    have haNe0 : (a == 0) = false := beq_false_of_ne (by omega : a ≠ 0)
-    have haPi : a - 1 < glueElab.piIds.size := by rw [hIn]; exact haRange.2
-    change (if (a == 0) = true then false
-      else if h1 : a - 1 < glueElab.piIds.size then
-        (Bits.cast hIn.symm (packState (fun s => (ifaces s).nOut) topNIn inp out1)) ⟨a - 1, h1⟩
-      else if h2 : a - 1 - glueElab.piIds.size < glueElab.flops.size then
-        gSt ⟨a - 1 - glueElab.piIds.size, h2⟩
-      else false) =
-      (if (a == 0) = true then false
-      else if h1 : a - 1 < glueElab.piIds.size then
-        (Bits.cast hIn.symm (packState (fun s => (ifaces s).nOut) topNIn inp out2)) ⟨a - 1, h1⟩
-      else if h2 : a - 1 - glueElab.piIds.size < glueElab.flops.size then
-        gSt ⟨a - 1 - glueElab.piIds.size, h2⟩
-      else false)
-    simp only [haNe0, Bool.false_eq_true, ↓reduceIte, haPi, ↓reduceDIte, Bits.cast_apply]
+    have haPi : a - 1 < glueElab.piIds.size := hIn.symm ▸ haRange.2
+    rw [encodeEnv_pi glueElab p1 gSt ha1 haPi, encodeEnv_pi glueElab p2 gSt ha1 haPi]
+    change packState (fun s => (ifaces s).nOut) topNIn inp out1 ⟨a - 1, haRange.2⟩ =
+      packState (fun s => (ifaces s).nOut) topNIn inp out2 ⟨a - 1, haRange.2⟩
     by_cases hTop : a - 1 < topNIn
-    · have h1 := packState_top (fun s => (ifaces s).nOut) topNIn inp out1 ⟨a - 1, hTop⟩
-      have h2 := packState_top (fun s => (ifaces s).nOut) topNIn inp out2 ⟨a - 1, hTop⟩
-      have hFinEq : Fin.cast (Eq.symm hIn).symm ⟨a - 1, haPi⟩ = ⟨a - 1, by omega⟩ := by
-        ext; rfl
-      rw [hFinEq, h1, h2]
-    · cases hRead : readGlueAtomField ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1)
+    · exact (packState_top (fun s => (ifaces s).nOut) topNIn inp out1 ⟨a - 1, hTop⟩).trans
+        (packState_top (fun s => (ifaces s).nOut) topNIn inp out2 ⟨a - 1, hTop⟩).symm
+    · have hAux := readGlueAtomField_step_aux ifaces outLayouts topNIn (a - 1) k
+        (Nat.le_refl k) none
+      cases hRead : readGlueAtomField ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1)
           haRange.2 with
-      | none =>
-        exfalso
-        have hGe : topNIn ≤ a - 1 := by omega
-        have : ∀ m (hm : m ≤ k) (idx : Nat) (hB : _),
-            topNIn ≤ idx → readGlueAtomField ifaces outLayouts topNIn m hm idx hB ≠ none := by
-          intro m
-          induction m with
-          | zero => intro _ _ hB _; simp [prefixSum] at hB; omega
-          | succ m ih =>
-            intro hm idx hB hGe'
-            by_cases hlt : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m
-            · change (if hlt' : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m then
-                  readGlueAtomField ifaces outLayouts topNIn m (Nat.le_of_lt hm) idx hlt'
-                else _) ≠ none
-              simp only [hlt, ↓reduceDIte]
-              exact ih (Nat.le_of_lt hm) idx hlt hGe'
-            · change (if hlt' : idx < topNIn + prefixSum (fun s => (ifaces s).nOut) m then _
-                else some _) ≠ none
-              simp only [hlt, ↓reduceDIte]
-              intro hN; cases hN
-        exact this k (Nat.le_refl k) (a - 1) haRange.2 hGe hRead
+      | none => exact absurd hRead (hAux.2.2 rfl (Nat.le_of_not_lt hTop) haRange.2)
       | some fId =>
         rw [hRead] at hMatch
-        rcases readGlueAtomField_sub ifaces outLayouts topNIn k (Nat.le_refl k) (a - 1)
-            haRange.2 fId hRead with ⟨s, j, hIdx, hfId⟩
-        let gIdx := ownerField (outLayouts s) j
-        have hTest : ((masks s').getD f'.val 0).testBit (prefixSum outFields s.val + gIdx.val) =
-            true := by
-          rw [← hfId]; exact hMatch
-        have hAgField := hAgree s gIdx hTest
-        have hBitEq : out1 s j = out2 s j := hAgField j (ownerField_contains (outLayouts s) j)
-        have h1 := packState_sub (fun t => (ifaces t).nOut) topNIn inp out1 s j
-        have h2 := packState_sub (fun t => (ifaces t).nOut) topNIn inp out2 s j
-        have hFinEq : Fin.cast (Eq.symm hIn).symm ⟨a - 1, haPi⟩ =
-            ⟨topNIn + prefixSum (fun t => (ifaces t).nOut) s.val + j.val, by
-              have := prefixSum_slot_lt (fun t => (ifaces t).nOut) s j.isLt; omega⟩ := by
-          ext; exact hIdx
-        rw [hFinEq, h1, h2, hBitEq]
-  · have hNotPi : ¬ (a - 1 < glueElab.piIds.size) := by omega
-    have haNe0 : (a == 0) = false := beq_false_of_ne (by omega : a ≠ 0)
-    change (if (a == 0) = true then false
-      else if h1 : a - 1 < glueElab.piIds.size then p1 ⟨a - 1, h1⟩
-      else if h2 : a - 1 - glueElab.piIds.size < glueElab.flops.size then
-        gSt ⟨a - 1 - glueElab.piIds.size, h2⟩
-      else false) =
-      (if (a == 0) = true then false
-      else if h1 : a - 1 < glueElab.piIds.size then p2 ⟨a - 1, h1⟩
-      else if h2 : a - 1 - glueElab.piIds.size < glueElab.flops.size then
-        gSt ⟨a - 1 - glueElab.piIds.size, h2⟩
-      else false)
-    simp only [haNe0, Bool.false_eq_true, ↓reduceIte, hNotPi, ↓reduceDIte]
+        rcases hAux.2.1 fId rfl hRead with ⟨s, j, hIdx, hfId⟩
+        have hTest : ((masks s').getD f'.val 0).testBit
+            (prefixSum outFields s.val + (ownerField (outLayouts s) j).val) = true := by
+          dsimp only [outFields]; rw [← hfId]; exact hMatch
+        have hBitEq : out1 s j = out2 s j :=
+          hAgree s (ownerField (outLayouts s) j) hTest j (ownerField_contains (outLayouts s) j)
+        have hFinEq : (⟨a - 1, haRange.2⟩ : Fin _) =
+            ⟨topNIn + prefixSum (fun t => (ifaces t).nOut) s.val + j.val,
+              Nat.add_assoc _ _ _ ▸
+                Nat.add_lt_add_left (prefixSum_slot_lt (fun t => (ifaces t).nOut) s j.isLt) _⟩ :=
+          Fin.ext hIdx
+        rw [hFinEq, packState_sub (fun t => (ifaces t).nOut) topNIn inp out1 s j,
+          packState_sub (fun t => (ifaces t).nOut) topNIn inp out2 s j, hBitEq]
+  · exact encodeEnv_nonPi glueElab p1 p2 gSt ha1 (fun hlt => haRange ⟨ha1, hIn ▸ hlt⟩)
 
 /-! ## 4. Kernel-Reducible Hierarchical Lowering, Constant Pins & Soundness Theorems -/
 
@@ -969,27 +821,23 @@ every entry `(i, b)` indicates bit `i` of child `s`'s input vector is tied to `1
     List (Fin (ifaces s).nIn × Bool) :=
   (List.finRange (ifaces s).nIn).filterMap fun i =>
     let idx := topNOut + prefixSum (fun t => (ifaces t).nIn) s.val + i.val
-    match poSigs[idx]? with
-    | some (.const b) => some (i, b)
-    | _ => none
+    match poSigs[idx]? with | some (.const b) => some (i, b) | _ => none
 
 /-- Predicate asserting child input `inp'` satisfies all constant-pin ties `(i, b) ∈ pins`. -/
 @[expose] def ConstPinsAssume {n : Nat} (pins : List (Fin n × Bool)) (inp' : Bits n) : Prop :=
   ∀ p ∈ pins, inp' p.1 = p.2
 
 /-- Decidable check that every required constant pin in `req` appears in `actual`. -/
-@[expose] def checkConstPinsSubset {n : Nat} (req actual : List (Fin n × Bool)) : Bool :=
+def checkConstPinsSubset {n : Nat} (req actual : List (Fin n × Bool)) : Bool :=
   req.all fun p => actual.any fun q => (p.1.val == q.1.val) && (p.2 == q.2)
 
 theorem constPinsAssume_of_subset {n : Nat} {req actual : List (Fin n × Bool)}
     (hsub : checkConstPinsSubset req actual = true) {inp' : Bits n}
     (hact : ConstPinsAssume actual inp') : ConstPinsAssume req inp' := by
   intro p hp
-  have h1 := List.all_eq_true.mp hsub p hp
-  rcases List.any_eq_true.mp h1 with ⟨q, hq, hpq⟩
-  simp only [Bool.and_eq_true, beq_iff_eq] at hpq
-  have hFin : p.1 = q.1 := Fin.ext hpq.1
-  rw [hFin, hpq.2]
+  rcases List.any_eq_true.mp (List.all_eq_true.mp hsub p hp) with ⟨q, hq, hpq⟩
+  have hAnd := (Bool.and_eq_true _ _).mp hpq
+  rw [Fin.ext (beq_iff_eq.mp hAnd.1), beq_iff_eq.mp hAnd.2]
   exact hact q hq
 
 /-- Lowered-glue soundness for constant-tied pins: for any slot `s`, `glue.subInFn`
@@ -1006,34 +854,30 @@ theorem loweredGlue_satisfies_constPins {k : Nat} (ifaces : Fin k → BlackboxIf
       ConstPinsAssume (slotConstPins ifaces topNOut glueElab.poSigs s)
         (glue.subInFn inp gSt subOut s) := by
   intro glue s inp gSt subOut p hp
-  unfold slotConstPins at hp
   rcases List.mem_filterMap.mp hp with ⟨i, _, hi⟩
-  dsimp only at hi
   let idx := topNOut + prefixSum (fun t => (ifaces t).nIn) s.val + i.val
   have hIdxLt : idx < glueElab.poSigs.size := by
-    rw [hOut]
-    have hSlot := prefixSum_slot_lt (fun t => (ifaces t).nIn) s i.isLt
-    omega
-  rw [Array.getElem?_eq_getElem hIdxLt] at hi
+    rw [hOut]; dsimp only [idx]; rw [Nat.add_assoc]
+    exact Nat.add_lt_add_left (prefixSum_slot_lt (fun t => (ifaces t).nIn) s i.isLt) _
+  dsimp only at hi; rw [Array.getElem?_eq_getElem hIdxLt] at hi
   cases hSig : glueElab.poSigs[idx] with
-  | net _ => simp [hSig] at hi
+  | net _ => rw [hSig] at hi; cases hi
   | const b =>
-    simp only [hSig, Option.some.injEq] at hi
-    rcases hi with ⟨rfl, rfl⟩
+    rw [hSig] at hi; rcases Option.some.inj hi with rfl
     have hs := lowerElabToAig_sound hWf hLow
     let packed := Bits.cast hIn.symm (packState (fun t => (ifaces t).nOut) topNIn inp subOut)
-    have hEval := hs.2.2 packed gSt ⟨_, hIdxLt⟩
-    dsimp only [glue, mkElabGlueCircuit]
     change g.evalLit (encodeEnv glueElab packed gSt) (outLits.getD idx 0) = b
-    rw [hEval]
-    dsimp only [evalNetlistOut]
+    rw [hs.2.2 packed gSt ⟨idx, hIdxLt⟩]
     change glueElab.poSigs[idx].eval
       (evalDrivers (initEnv glueElab packed gSt) glueElab.drivers) = b
-    rw [hSig]
-    rfl
+    rw [hSig]; rfl
 
-
-deriving instance Repr, Inhabited for HierInst, NetModule
+instance : Inhabited HierInst := ⟨.submod default⟩
+instance : Inhabited NetModule := ⟨⟨default, [], [], []⟩⟩
+instance : Repr HierInst := ⟨fun h _ => match h with
+  | .leaf i _ => Std.Format.text ("leaf:" ++ i.instName)
+  | .submod i => Std.Format.text ("submod:" ++ i.instName)⟩
+instance : Repr NetModule := ⟨fun m _ => Std.Format.text ("NetModule:" ++ m.raw.name)⟩
 
 end
 
