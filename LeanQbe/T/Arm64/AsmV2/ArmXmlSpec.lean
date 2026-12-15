@@ -130,19 +130,22 @@ structure ArmXmlDecoded where
     ((v >>> r') ||| ((v <<< (e - r')) &&& mask)) &&& mask
 
 @[expose] def repeatElemNat (wBits e pat : Nat) : Nat :=
-  match wBits, e with
-  | 64, 64 => pat
-  | 64, 32 => pat * 0x0000000100000001
-  | 64, 16 => pat * 0x0001000100010001
-  | 64, 8  => pat * 0x0101010101010101
-  | 64, 4  => pat * 0x1111111111111111
-  | 64, 2  => pat * 0x5555555555555555
-  | 32, 32 => pat
-  | 32, 16 => pat * 0x00010001
-  | 32, 8  => pat * 0x01010101
-  | 32, 4  => pat * 0x11111111
-  | 32, 2  => pat * 0x55555555
-  | _, _ => 0
+  if wBits == 64 then
+    if e == 64 then pat
+    else if e == 32 then pat * 0x0000000100000001
+    else if e == 16 then pat * 0x0001000100010001
+    else if e == 8  then pat * 0x0101010101010101
+    else if e == 4  then pat * 0x1111111111111111
+    else if e == 2  then pat * 0x5555555555555555
+    else 0
+  else if wBits == 32 then
+    if e == 32 then pat
+    else if e == 16 then pat * 0x00010001
+    else if e == 8  then pat * 0x01010101
+    else if e == 4  then pat * 0x11111111
+    else if e == 2  then pat * 0x55555555
+    else 0
+  else 0
 
 /-- Official ARMv8-A `DecodeBitMasks` for `(N, immr, imms)` at register width `w`. -/
 @[expose] def decodeBitMask (w : RegWidth) (n : BitVec 1) (immr imms : BitVec 6) :
@@ -290,137 +293,143 @@ structure ArmXmlGroup where
 @[expose] def mkAddSubImm (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB sB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 1#1 ⧺ 1#1 ⧺ 0b111111#6 ⧺ 0#1 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ opB ⧺ sB  ⧺ 0b100010#6 ⧺ 0#1 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xff800000#32
+    fixedVal  := BitVec.ofNat 32
+      (0x11000000 + sf.toNat * 0x80000000 + opB.toNat * 0x40000000 + sB.toNat * 0x20000000)
     fields := [⟨.sh, 22, 1⟩, ⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkLogImm32 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W32
-    fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := 0#1 ⧺ opc    ⧺ 0b100100#6 ⧺ 0#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffc00000#32
+    fixedVal  := BitVec.ofNat 32 (0x12000000 + opc.toNat * 0x20000000)
     fields := [⟨.immr, 16, 6⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .logImm32 }
 
 @[expose] def mkLogImm64 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
-    fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 0#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := 1#1 ⧺ opc    ⧺ 0b100100#6 ⧺ 0#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xff800000#32
+    fixedVal  := BitVec.ofNat 32 (0x92000000 + opc.toNat * 0x20000000)
     fields := [⟨.n, 22, 1⟩, ⟨.immr, 16, 6⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .logImm64 }
 
 @[expose] def mkMovWide32 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W32
-    fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#1 ⧺ 0#16 ⧺ 0#5
-    fixedVal  := 0#1 ⧺ opc    ⧺ 0b100101#6 ⧺ 0#1 ⧺ 0#1 ⧺ 0#16 ⧺ 0#5
+    fixedMask := 0xffc00000#32
+    fixedVal  := BitVec.ofNat 32 (0x12800000 + opc.toNat * 0x20000000)
     fields := [⟨.hw, 21, 1⟩, ⟨.imm16, 5, 16⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkMovWide64 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
-    fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 0#16 ⧺ 0#5
-    fixedVal  := 1#1 ⧺ opc    ⧺ 0b100101#6 ⧺ 0#2 ⧺ 0#16 ⧺ 0#5
+    fixedMask := 0xff800000#32
+    fixedVal  := BitVec.ofNat 32 (0x92800000 + opc.toNat * 0x20000000)
     fields := [⟨.hw, 21, 2⟩, ⟨.imm16, 5, 16⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkBitfield (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ opc    ⧺ 0b100110#6 ⧺ sf  ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffc00000#32
+    fixedVal  := BitVec.ofNat 32 (0x13000000 + sf.toNat * 0x80400000 + opc.toNat * 0x20000000)
     fields := [⟨.immr, 16, 6⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := if w == .W32 then .immrImmsLt32 else .none }
 
 @[expose] def mkExtr (id : String) (w : RegWidth) (sf : BitVec 1) : ArmXmlRow :=
   { encId := id, op := .extr, width := w
-    fixedMask := 1#1 ⧺ 0b11111111#8 ⧺ 1#1 ⧺ 1#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ 0b00100111#8 ⧺ sf  ⧺ 0#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe00000#32
+    fixedVal  := BitVec.ofNat 32 (0x13800000 + sf.toNat * 0x80400000)
     fields := [⟨.rm, 16, 5⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := if w == .W32 then .immsLt32 else .none }
 
 @[expose] def mkLdStPos (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sz     ⧺ 0b111001#6 ⧺ opc    ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffc00000#32
+    fixedVal  := BitVec.ofNat 32 (0x39000000 + sz.toNat * 0x40000000 + opc.toNat * 0x00400000)
     fields := [⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
 
 @[expose] def mkLdStReg (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sz     ⧺ 0b111000#6 ⧺ opc    ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe00c00#32
+    fixedVal  := BitVec.ofNat 32 (0x38200800 + sz.toNat * 0x40000000 + opc.toNat * 0x00400000)
     fields := [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.sBit, 12, 1⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
     cond := .memExtOpt }
 
 @[expose] def mkLdStUnscaled (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sz     ⧺ 0b111000#6 ⧺ opc    ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe00c00#32
+    fixedVal  := BitVec.ofNat 32 (0x38000000 + sz.toNat * 0x40000000 + opc.toNat * 0x00400000)
     fields := [⟨.imm9, 12, 9⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
 
 @[expose] def mkAddSubExt (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB sB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 1#1 ⧺ 1#1 ⧺ 0b11111111#8 ⧺ 0#5 ⧺ 0#3 ⧺ 0#3 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ opB ⧺ sB  ⧺ 0b01011001#8 ⧺ 0#5 ⧺ 0#3 ⧺ 0#3 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe00000#32
+    fixedVal  := BitVec.ofNat 32
+      (0x0b200000 + sf.toNat * 0x80000000 + opB.toNat * 0x40000000 + sB.toNat * 0x20000000)
     fields := [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.imm3, 10, 3⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .imm3Le4 }
 
 @[expose] def mkAddSubSh (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB sB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 1#1 ⧺ 1#1 ⧺ 0b11111#5 ⧺ 0#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ opB ⧺ sB  ⧺ 0b01011#5 ⧺ 0#2 ⧺ 0#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xff200000#32
+    fixedVal  := BitVec.ofNat 32
+      (0x0b000000 + sf.toNat * 0x80000000 + opB.toNat * 0x40000000 + sB.toNat * 0x20000000)
     fields := [⟨.shift, 22, 2⟩, ⟨.rm, 16, 5⟩, ⟨.imm6, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .shiftNoRor w }
 
 @[expose] def mkLogSh (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 2) (nB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b11111#5 ⧺ 0#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ opc    ⧺ 0b01010#5 ⧺ 0#2 ⧺ nB  ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xff200000#32
+    fixedVal  := BitVec.ofNat 32
+      (0x0a000000 + sf.toNat * 0x80000000 + opc.toNat * 0x20000000 + nB.toNat * 0x00200000)
     fields := [⟨.shift, 22, 2⟩, ⟨.rm, 16, 5⟩, ⟨.imm6, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := if w == .W32 then .imm6Lt32 else .none }
 
 @[expose] def mkCondSel (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB o2 : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0#4 ⧺ 1#1 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ opB ⧺ 0b011010100#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0#1 ⧺ o2  ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe00c00#32
+    fixedVal  := BitVec.ofNat 32
+      (0x1a800000 + sf.toNat * 0x80000000 + opB.toNat * 0x40000000 + o2.toNat * 0x00000400)
     fields := [⟨.rm, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkDp2 (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 6) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 0b1111111111#10 ⧺ 0#5 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ 0b0011010110#10 ⧺ 0#5 ⧺ opc        ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe0fc00#32
+    fixedVal  := BitVec.ofNat 32 (0x1ac00000 + sf.toNat * 0x80000000 + opc.toNat * 0x00000400)
     fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkDp1 (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 6) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 0b111111111111111#15 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ 0b101101011000000#15 ⧺ opc        ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xfffffc00#32
+    fixedVal  := BitVec.ofNat 32 (0x5ac00000 + sf.toNat * 0x80000000 + opc.toNat * 0x00000400)
     fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkDp3 (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (op31 : BitVec 3) (o0 : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
-    fixedMask := 1#1 ⧺ 0b1111111#7 ⧺ 0b111#3 ⧺ 0#5 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := sf  ⧺ 0b0011011#7 ⧺ op31    ⧺ 0#5 ⧺ o0  ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe08000#32
+    fixedVal  := BitVec.ofNat 32
+      (0x1b000000 + sf.toNat * 0x80000000 + op31.toNat * 0x00200000 + o0.toNat * 0x00008000)
     fields := [⟨.rm, 16, 5⟩, ⟨.ra, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
 @[expose] def mkMulh (id : String) (op : ArmXmlOp) (op31 : BitVec 3) : ArmXmlRow :=
   { encId := id, op, width := .W64
-    fixedMask := 1#1 ⧺ 0b1111111#7 ⧺ 0b111#3 ⧺ 0#5 ⧺ 1#1 ⧺ 0b11111#5 ⧺ 0#5 ⧺ 0#5
-    fixedVal  := 1#1 ⧺ 0b0011011#7 ⧺ op31    ⧺ 0#5 ⧺ 0#1 ⧺ 0b11111#5 ⧺ 0#5 ⧺ 0#5
+    fixedMask := 0xffe0fc00#32
+    fixedVal  := BitVec.ofNat 32 (0x9b007c00 + op31.toNat * 0x00200000)
     fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
 /-! ## 5. Declarative Official Arm `ISA_A64_xml` Encoding Table (17 Disjoint Groups, 148 Rows) -/
 
 @[expose] def grpAddSubImm : ArmXmlGroup :=
   { name := "addsub_imm"
-    grpMask := 0#3 ⧺ 0b111111#6 ⧺ 0#23
-    grpVal  := 0#3 ⧺ 0b100010#6 ⧺ 0#23
+    grpMask := 0x1f800000#32
+    grpVal  := 0x11000000#32
     rows := [
       mkAddSubImm "ADD_32_addsub_imm"  .addImm  .W32 0#1 0#1 0#1,
       mkAddSubImm "ADD_64_addsub_imm"  .addImm  .W64 1#1 0#1 0#1,
@@ -434,8 +443,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpLogImm : ArmXmlGroup :=
   { name := "log_imm"
-    grpMask := 0#3 ⧺ 0b111111#6 ⧺ 0#23
-    grpVal  := 0#3 ⧺ 0b100100#6 ⧺ 0#23
+    grpMask := 0x1f800000#32
+    grpVal  := 0x12000000#32
     rows := [
       mkLogImm32 "AND_32_log_imm"  .andImm  0#2,
       mkLogImm64 "AND_64_log_imm"  .andImm  0#2,
@@ -449,8 +458,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpMoveWide : ArmXmlGroup :=
   { name := "movewide"
-    grpMask := 0#3 ⧺ 0b111111#6 ⧺ 0#23
-    grpVal  := 0#3 ⧺ 0b100101#6 ⧺ 0#23
+    grpMask := 0x1f800000#32
+    grpVal  := 0x12800000#32
     rows := [
       mkMovWide32 "MOVN_32_movewide" .movn 0#2,
       mkMovWide64 "MOVN_64_movewide" .movn 0#2,
@@ -462,8 +471,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpBitfieldExtr : ArmXmlGroup :=
   { name := "bitfield_extract"
-    grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
-    grpVal  := 0#3 ⧺ 0b10011#5 ⧺ 0#24
+    grpMask := 0x1f000000#32
+    grpVal  := 0x13000000#32
     rows := [
       mkBitfield "SBFM_32M_bitfield" .sbfm .W32 0#1 0#2,
       mkBitfield "SBFM_64M_bitfield" .sbfm .W64 1#1 0#2,
@@ -475,54 +484,54 @@ structure ArmXmlGroup where
 
 @[expose] def grpBranchSys : ArmXmlGroup :=
   { name := "branch_sys"
-    grpMask := 0#3 ⧺ 0b111#3 ⧺ 0#26
-    grpVal  := 0#3 ⧺ 0b101#3 ⧺ 0#26
+    grpMask := 0x1c000000#32
+    grpVal  := 0x14000000#32
     rows := [
       { encId := "B_only_branch_imm", op := .b, width := .W64
-        fixedMask := 0b111111#6 ⧺ 0#26, fixedVal := 0b000101#6 ⧺ 0#26
+        fixedMask := 0xfc000000#32, fixedVal := 0x14000000#32
         fields := [⟨.imm26, 0, 26⟩] },
       { encId := "BL_only_branch_imm", op := .bl, width := .W64
-        fixedMask := 0b111111#6 ⧺ 0#26, fixedVal := 0b100101#6 ⧺ 0#26
+        fixedMask := 0xfc000000#32, fixedVal := 0x94000000#32
         fields := [⟨.imm26, 0, 26⟩] },
       { encId := "B_only_condbranch", op := .bCond, width := .W64
-        fixedMask := 0b11111111#8 ⧺ 0#19 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 0b01010100#8 ⧺ 0#19 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xff000010#32
+        fixedVal  := 0x54000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.cond, 0, 4⟩] },
       { encId := "CBZ_32_compbranch", op := .cbz, width := .W32
-        fixedMask := 1#1 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 0b011010#6 ⧺ 0#1 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0x34000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] },
       { encId := "CBZ_64_compbranch", op := .cbz, width := .W64
-        fixedMask := 1#1 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 1#1 ⧺ 0b011010#6 ⧺ 0#1 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0xb4000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] },
       { encId := "CBNZ_32_compbranch", op := .cbnz, width := .W32
-        fixedMask := 1#1 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 0b011010#6 ⧺ 1#1 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0x35000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] },
       { encId := "CBNZ_64_compbranch", op := .cbnz, width := .W64
-        fixedMask := 1#1 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 1#1 ⧺ 0b011010#6 ⧺ 1#1 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0xb5000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] },
       { encId := "TBZ_only_testbranch", op := .tbz, width := .W64
-        fixedMask := 0#1 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#5 ⧺ 0#14 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 0b011011#6 ⧺ 0#1 ⧺ 0#5 ⧺ 0#14 ⧺ 0#5
+        fixedMask := 0x7f000000#32
+        fixedVal  := 0x36000000#32
         fields := [⟨.b5, 31, 1⟩, ⟨.b40, 19, 5⟩, ⟨.imm14, 5, 14⟩, ⟨.rt, 0, 5⟩] },
       { encId := "TBNZ_only_testbranch", op := .tbnz, width := .W64
-        fixedMask := 0#1 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#5 ⧺ 0#14 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 0b011011#6 ⧺ 1#1 ⧺ 0#5 ⧺ 0#14 ⧺ 0#5
+        fixedMask := 0x7f000000#32
+        fixedVal  := 0x37000000#32
         fields := [⟨.b5, 31, 1⟩, ⟨.b40, 19, 5⟩, ⟨.imm14, 5, 14⟩, ⟨.rt, 0, 5⟩] },
       { encId := "BR_64_branch_reg", op := .br, width := .W64
-        fixedMask := 0b1111111#7 ⧺ 0b1111#4 ⧺ 0b11111111111#11 ⧺ 0#5 ⧺ 0b11111#5
-        fixedVal  := 0b1101011#7 ⧺ 0b0000#4 ⧺ 0b11111000000#11 ⧺ 0#5 ⧺ 0b00000#5
+        fixedMask := 0xfffffc1f#32
+        fixedVal  := 0xd61f0000#32
         fields := [⟨.rn, 5, 5⟩] },
       { encId := "BLR_64_branch_reg", op := .blr, width := .W64
-        fixedMask := 0b1111111#7 ⧺ 0b1111#4 ⧺ 0b11111111111#11 ⧺ 0#5 ⧺ 0b11111#5
-        fixedVal  := 0b1101011#7 ⧺ 0b0001#4 ⧺ 0b11111000000#11 ⧺ 0#5 ⧺ 0b00000#5
+        fixedMask := 0xfffffc1f#32
+        fixedVal  := 0xd63f0000#32
         fields := [⟨.rn, 5, 5⟩] },
       { encId := "RET_64R_branch_reg", op := .ret, width := .W64
-        fixedMask := 0b1111111#7 ⧺ 0b1111#4 ⧺ 0b11111111111#11 ⧺ 0#5 ⧺ 0b11111#5
-        fixedVal  := 0b1101011#7 ⧺ 0b0010#4 ⧺ 0b11111000000#11 ⧺ 0#5 ⧺ 0b00000#5
+        fixedMask := 0xfffffc1f#32
+        fixedVal  := 0xd65f0000#32
         fields := [⟨.rn, 5, 5⟩] },
       { encId := "NOP_HI_hints", op := .nop, width := .W64
         fixedMask := 0xffffffff#32, fixedVal := 0xd503201f#32
@@ -531,107 +540,107 @@ structure ArmXmlGroup where
 
 @[expose] def grpLoadLit : ArmXmlGroup :=
   { name := "loadlit"
-    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#24
-    grpVal  := 0#2 ⧺ 0b011000#6 ⧺ 0#24
+    grpMask := 0x3f000000#32
+    grpVal  := 0x18000000#32
     rows := [
       { encId := "LDR_32_loadlit", op := .ldrLit, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b011000#6 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0x18000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] },
       { encId := "LDR_64_loadlit", op := .ldrLit, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 0b01#2 ⧺ 0b011000#6 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0x58000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] },
       { encId := "LDRSW_64_loadlit", op := .ldrswLit, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b011000#6 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0xff000000#32
+        fixedVal  := 0x98000000#32
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] }
     ] }
 
 @[expose] def grpLdStPair : ArmXmlGroup :=
   { name := "ldstpair"
-    grpMask := 0#2 ⧺ 0b11111#5 ⧺ 0#25
-    grpVal  := 0#2 ⧺ 0b10100#5 ⧺ 0#25
+    grpMask := 0x3e000000#32
+    grpVal  := 0x28000000#32
     rows := [
       { encId := "LDP_32_ldstpair_off", op := .ldp, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b1010010#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0x29400000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .ldpNoOverlap },
       { encId := "LDP_64_ldstpair_off", op := .ldp, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b1010010#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0xa9400000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .ldpNoOverlap },
       { encId := "STP_32_ldstpair_off", op := .stp, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b1010010#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0x29000000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
       { encId := "STP_64_ldstpair_off", op := .stp, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b1010010#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0xa9000000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
       { encId := "LDP_32_ldstpair_post", op := .ldpPost, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b1010001#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0x28c00000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .ldpWbNoOverlap },
       { encId := "LDP_64_ldstpair_post", op := .ldpPost, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b1010001#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0xa8c00000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .ldpWbNoOverlap },
       { encId := "STP_32_ldstpair_post", op := .stpPost, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b1010001#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0x28800000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .stpWbNoOverlap },
       { encId := "STP_64_ldstpair_post", op := .stpPost, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b1010001#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0xa8800000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .stpWbNoOverlap },
       { encId := "LDP_32_ldstpair_pre", op := .ldpPre, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b1010011#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0x29c00000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .ldpWbNoOverlap },
       { encId := "LDP_64_ldstpair_pre", op := .ldpPre, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b1010011#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0xa9c00000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .ldpWbNoOverlap },
       { encId := "STP_32_ldstpair_pre", op := .stpPre, width := .W32
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b00#2 ⧺ 0b1010011#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0x29800000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .stpWbNoOverlap },
       { encId := "STP_64_ldstpair_pre", op := .stpPre, width := .W64
-        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0b10#2 ⧺ 0b1010011#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffc00000#32
+        fixedVal  := 0xa9800000#32
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
         cond := .stpWbNoOverlap }
     ] }
 
 @[expose] def grpPcRel : ArmXmlGroup :=
   { name := "pcreladdr"
-    grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
-    grpVal  := 0#3 ⧺ 0b10000#5 ⧺ 0#24
+    grpMask := 0x1f000000#32
+    grpVal  := 0x10000000#32
     rows := [
       { encId := "ADR_only_pcreladdr", op := .adr, width := .W64
-        fixedMask := 1#1 ⧺ 0#2 ⧺ 0b11111#5 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 0#2 ⧺ 0b10000#5 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0x9f000000#32
+        fixedVal  := 0x10000000#32
         fields := [⟨.immlo, 29, 2⟩, ⟨.immhi, 5, 19⟩, ⟨.rd, 0, 5⟩] },
       { encId := "ADRP_only_pcreladdr", op := .adrp, width := .W64
-        fixedMask := 1#1 ⧺ 0#2 ⧺ 0b11111#5 ⧺ 0#19 ⧺ 0#5
-        fixedVal  := 1#1 ⧺ 0#2 ⧺ 0b10000#5 ⧺ 0#19 ⧺ 0#5
+        fixedMask := 0x9f000000#32
+        fixedVal  := 0x90000000#32
         fields := [⟨.immlo, 29, 2⟩, ⟨.immhi, 5, 19⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
 @[expose] def grpLdStPos : ArmXmlGroup :=
   { name := "ldst_pos"
-    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#24
-    grpVal  := 0#2 ⧺ 0b111001#6 ⧺ 0#24
+    grpMask := 0x3f000000#32
+    grpVal  := 0x39000000#32
     rows := [
       mkLdStPos "STRB_32_ldst_pos"  .strbPos  .W32 0#2 0#2,
       mkLdStPos "LDRB_32_ldst_pos"  .ldrbPos  .W32 0#2 1#2,
@@ -651,8 +660,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpLdStReg : ArmXmlGroup :=
   { name := "ldst_regoff"
-    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
-    grpVal  := 0#2 ⧺ 0b111000#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
+    grpMask := 0x3f200000#32
+    grpVal  := 0x38200000#32
     rows := [
       mkLdStReg "STRB_32BL_ldst_regoff"  .strbReg  .W32 0#2 0#2,
       mkLdStReg "LDRB_32BL_ldst_regoff"  .ldrbReg  .W32 0#2 1#2,
@@ -672,8 +681,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpLdStUnscaled : ArmXmlGroup :=
   { name := "ldst_unscaled"
-    grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#10
-    grpVal  := 0#2 ⧺ 0b111000#6 ⧺ 0#2 ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#10
+    grpMask := 0x3f200c00#32
+    grpVal  := 0x38000000#32
     rows := [
       mkLdStUnscaled "STURB_32_ldst_unscaled"  .sturb  .W32 0#2 0#2,
       mkLdStUnscaled "LDURB_32_ldst_unscaled"  .ldurb  .W32 0#2 1#2,
@@ -692,8 +701,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpAddSubReg : ArmXmlGroup :=
   { name := "addsub_reg"
-    grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
-    grpVal  := 0#3 ⧺ 0b01011#5 ⧺ 0#24
+    grpMask := 0x1f000000#32
+    grpVal  := 0x0b000000#32
     rows := [
       mkAddSubExt "ADD_32_addsub_ext"    .addExt  .W32 0#1 0#1 0#1,
       mkAddSubExt "ADD_64_addsub_ext"    .addExt  .W64 1#1 0#1 0#1,
@@ -715,8 +724,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpLogShift : ArmXmlGroup :=
   { name := "log_shift"
-    grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
-    grpVal  := 0#3 ⧺ 0b01010#5 ⧺ 0#24
+    grpMask := 0x1f000000#32
+    grpVal  := 0x0a000000#32
     rows := [
       mkLogSh "AND_32_log_shift"  .andSh  .W32 0#1 0#2 0#1,
       mkLogSh "AND_64_log_shift"  .andSh  .W64 1#1 0#2 0#1,
@@ -732,62 +741,62 @@ structure ArmXmlGroup where
 
 @[expose] def grpAddSubCarry : ArmXmlGroup :=
   { name := "addsub_carry"
-    grpMask := 0#3 ⧺ 0b11111111#8 ⧺ 0#21
-    grpVal  := 0#3 ⧺ 0b11010000#8 ⧺ 0#21
+    grpMask := 0x1fe00000#32
+    grpVal  := 0x1a000000#32
     rows := [
       { encId := "ADCS_32_addsub_carry", op := .adcs, width := .W32
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 0#1 ⧺ 0b111010000#9 ⧺ 0#5 ⧺ 0b000000#6 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffe0fc00#32
+        fixedVal  := 0x3a000000#32
         fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
       { encId := "ADCS_64_addsub_carry", op := .adcs, width := .W64
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 1#1 ⧺ 0#1 ⧺ 0b111010000#9 ⧺ 0#5 ⧺ 0b000000#6 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffe0fc00#32
+        fixedVal  := 0xba000000#32
         fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
       { encId := "SBCS_32_addsub_carry", op := .sbcs, width := .W32
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 0#1 ⧺ 1#1 ⧺ 0b111010000#9 ⧺ 0#5 ⧺ 0b000000#6 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffe0fc00#32
+        fixedVal  := 0x7a000000#32
         fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] },
       { encId := "SBCS_64_addsub_carry", op := .sbcs, width := .W64
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
-        fixedVal  := 1#1 ⧺ 1#1 ⧺ 0b111010000#9 ⧺ 0#5 ⧺ 0b000000#6 ⧺ 0#5 ⧺ 0#5
+        fixedMask := 0xffe0fc00#32
+        fixedVal  := 0xfa000000#32
         fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
 @[expose] def grpCondCmp : ArmXmlGroup :=
   { name := "condcmp"
-    grpMask := 0#3 ⧺ 0b11111111#8 ⧺ 0#21
-    grpVal  := 0#3 ⧺ 0b11010010#8 ⧺ 0#21
+    grpMask := 0x1fe00000#32
+    grpVal  := 0x1a400000#32
     rows := [
       { encId := "CCMP_32_condcmp_reg", op := .ccmpReg, width := .W32
-        fixedMask := 1#1 ⧺ 0b1111111111#10 ⧺ 0#5 ⧺ 0#4 ⧺ 0b11#2 ⧺ 0#5 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 0#1 ⧺ 0b1111010010#10 ⧺ 0#5 ⧺ 0#4 ⧺ 0b00#2 ⧺ 0#5 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xffe00c10#32
+        fixedVal  := 0x7a400000#32
         fields := [⟨.rm, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] },
       { encId := "CCMP_64_condcmp_reg", op := .ccmpReg, width := .W64
-        fixedMask := 1#1 ⧺ 0b1111111111#10 ⧺ 0#5 ⧺ 0#4 ⧺ 0b11#2 ⧺ 0#5 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 1#1 ⧺ 0b1111010010#10 ⧺ 0#5 ⧺ 0#4 ⧺ 0b00#2 ⧺ 0#5 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xffe00c10#32
+        fixedVal  := 0xfa400000#32
         fields := [⟨.rm, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] },
       { encId := "CCMP_32_condcmp_imm", op := .ccmpImm, width := .W32
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b11#2 ⧺ 0#5 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 0#1 ⧺ 1#1 ⧺ 0b111010010#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xffe00c10#32
+        fixedVal  := 0x7a400800#32
         fields := [⟨.imm5, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] },
       { encId := "CCMP_64_condcmp_imm", op := .ccmpImm, width := .W64
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b11#2 ⧺ 0#5 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 1#1 ⧺ 1#1 ⧺ 0b111010010#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xffe00c10#32
+        fixedVal  := 0xfa400800#32
         fields := [⟨.imm5, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] },
       { encId := "CCMN_32_condcmp_imm", op := .ccmnImm, width := .W32
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b11#2 ⧺ 0#5 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 0#1 ⧺ 0#1 ⧺ 0b111010010#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xffe00c10#32
+        fixedVal  := 0x3a400800#32
         fields := [⟨.imm5, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] },
       { encId := "CCMN_64_condcmp_imm", op := .ccmnImm, width := .W64
-        fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b11#2 ⧺ 0#5 ⧺ 1#1 ⧺ 0#4
-        fixedVal  := 1#1 ⧺ 0#1 ⧺ 0b111010010#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#1 ⧺ 0#4
+        fixedMask := 0xffe00c10#32
+        fixedVal  := 0xba400800#32
         fields := [⟨.imm5, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] }
     ] }
 
 @[expose] def grpCondSel : ArmXmlGroup :=
   { name := "condsel"
-    grpMask := 0#3 ⧺ 0b11111111#8 ⧺ 0#21
-    grpVal  := 0#3 ⧺ 0b11010100#8 ⧺ 0#21
+    grpMask := 0x1fe00000#32
+    grpVal  := 0x1a800000#32
     rows := [
       mkCondSel "CSEL_32_condsel"  .csel  .W32 0#1 0#1 0#1,
       mkCondSel "CSEL_64_condsel"  .csel  .W64 1#1 0#1 0#1,
@@ -801,8 +810,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpDp2Src : ArmXmlGroup :=
   { name := "dp_2src"
-    grpMask := 0#1 ⧺ 0b1111111111#10 ⧺ 0#21
-    grpVal  := 0#1 ⧺ 0b0011010110#10 ⧺ 0#21
+    grpMask := 0x7fe00000#32
+    grpVal  := 0x1ac00000#32
     rows := [
       mkDp2 "UDIV_32_dp_2src" .udiv .W32 0#1 2#6,
       mkDp2 "UDIV_64_dp_2src" .udiv .W64 1#1 2#6,
@@ -820,8 +829,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpDp1Src : ArmXmlGroup :=
   { name := "dp_1src"
-    grpMask := 0#1 ⧺ 0b1111111111#10 ⧺ 0#21
-    grpVal  := 0#1 ⧺ 0b1011010110#10 ⧺ 0#21
+    grpMask := 0x7fe00000#32
+    grpVal  := 0x5ac00000#32
     rows := [
       mkDp1 "RBIT_32_dp_1src"  .rbit  .W32 0#1 0#6,
       mkDp1 "RBIT_64_dp_1src"  .rbit  .W64 1#1 0#6,
@@ -837,8 +846,8 @@ structure ArmXmlGroup where
 
 @[expose] def grpDp3Src : ArmXmlGroup :=
   { name := "dp_3src"
-    grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
-    grpVal  := 0#3 ⧺ 0b11011#5 ⧺ 0#24
+    grpMask := 0x1f000000#32
+    grpVal  := 0x1b000000#32
     rows := [
       mkDp3  "MADD_32A_dp_3src"    .madd   .W32 0#1 0#3 0#1,
       mkDp3  "MADD_64A_dp_3src"    .madd   .W64 1#1 0#3 0#1,
