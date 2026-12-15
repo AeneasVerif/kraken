@@ -320,7 +320,19 @@ public theorem bssl_tls13_client_recv_record_ccs_wp (ro : RoState) (Γ : Env) (�
     sym => fsteps; fcall! hEmit; fsteps; tactic => exact hQ _ _ ‹_› ‹_› ‹_› (by framecalc)
   · rw [ite_eq_right hb1] at hQ; have hb1Eq := Classical.not_not.mp hb1; subst hb1Eq
     let ccsOk : Prop := hs.state ≠ 14#32 ∧ ¬ (hs.state = 0#32 ∧ hs.hrr_received = 0#8)
-    sym => ro_step_grp; ftactic =>
+    sym =>
+      ro_step_grp
+      ftactic =>
+        rename_i ld0
+        have hld0 : BitVec.setWidth 32 ld0 = 20#32 := by dsimp only [ld0]; rw [hRec0]; rfl
+        rw [hld0]
+      ro_step_grp
+      ftactic =>
+        rename_i ld1
+        have hld1 : BitVec.setWidth 32 ld1 = 3#32 := by dsimp only [ld1]; rw [hRec1]; rfl
+        rw [hld1]
+      ro_step_grp
+      ftactic =>
     refine wpRoInd_join (ts := [i32])
       (fun (vCa, ()) m_ => vCa = (if ccsOk then 1#32 else 0#32) ∧ m0 = m_) ?_ ?_
     · intro _ _

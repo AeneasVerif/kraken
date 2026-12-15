@@ -923,6 +923,7 @@ private theorem x509_zero32 {Γ : Env}
   rintro ⟨p, n, ⟨⟩⟩ mZ P E ⟨rfl, bs, Rb, hbs, hmZ, hP⟩
   exact hZero _ _ _ _ ⟨bs, Rb, hbs, by decide, hmZ, hP⟩
 
+set_option maxHeartbeats 400000 in
 /-- Unified post-scan core for `bssl_x509_verify_peer_cert`: covers both `has_trusted_root = 0`
 (no-root rejection + `peer_pubkey` zeroization) and `has_trusted_root ≠ 0` (full trusted-CA chain
 verification refining `Spec.verifyEd25519CertChain`). -/
@@ -965,6 +966,8 @@ private theorem bssl_x509_verify_peer_cert_core_wp (ro : RoState) (Γ : Env) (Ψ
   have hmsgMax : msg.length < 2 ^ 64 := by omega
   have hlenNat : (BitVec.ofNat 64 msg.length).toNat = msg.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmsgMax]
+  have hmsg0 : BitVec.ofInt 8 (Int.ofBytes (List.take 1 msg)) = 0#8 :=
+    FC.ofInt_ofBytes_singleton 0
   have hmsg1 : (msg.drop 1).take 3 = encodeU24BE body.length := by
     simp [msg, body, encodeCertMsgBody, encodeU24BE]
   let hs1 := (hs.set_cert_verified 0#8).set_last_alert 50#32
@@ -1230,7 +1233,9 @@ private theorem bssl_x509_verify_peer_cert_core_wp (ro : RoState) (Γ : Env) (Ψ
                                             encodeCertEntry).length),
                                          BitVec.ofNat 64 (k + 1), ()) := by
                                       rw [hdZext, hstepLen']
-                                      refine Prod.ext (by simp only [BitVec.ofNat_add]; bv_omega)
+                                      refine Prod.ext (by
+                                        simp only [BitVec.setWidth_zero, BitVec.add_zero,
+                                          BitVec.ofNat_add, BitVec.add_assoc]; rfl)
                                         (Prod.ext (by simp only [BitVec.ofNat_add]; rfl)
                                           rfl)
                                     rw [hnext]

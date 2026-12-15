@@ -46,7 +46,7 @@ realization infrastructure.
 
 ### Modular FrameCalc Proof Suite (`Proofs/`) & Facades
 
-All `20` modular proof files under [`Proofs/`](Proofs/) (`40,172` LOC total, `500` exported
+All `20` modular proof files under [`Proofs/`](Proofs/) (`40,188` LOC total, `500` exported
 `public theorem`s / `1,212` total theorems, all `<= std3` via `#assert_std3`, `0` `sorry`, `0`
 C191 legacy-ratchet hits, every file `< 2,500` LOC):
 
@@ -189,7 +189,7 @@ bash scripts/build_bounded.sh --stop-beam -j 4 -m 24G -t 600 -- --wfail \
   LeanQbe.T.Examples.BoringSsl.CertProtocol
 
 # 3. Build 4-way differential parity & dual-arch native ELF64 realization tests
-bash scripts/build_bounded.sh --stop-beam -j 2 -m 16G -t 600 -- --wfail \
+bash scripts/build_bounded.sh --stop-beam -j 2 -m 32G -t 1200 -- --wfail \
   LeanQbeTest.T.BoringSslM3FidTest \
   LeanQbeTest.T.BoringSslM3FidX64Test \
   LeanQbeTest.T.BoringSslM3FidArm64Test
