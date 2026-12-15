@@ -147,6 +147,17 @@ run_meta do
 #guard toATT [.word 1 (.label "a"), .word 2 (.label "a"), .word 4 (.int64 3),
     .word 8 (.sub (.label "b") (.label "a"))] == ".byte a\n.short a\n.long 3\n.quad b-a"
 
+-- Nested sums and differences keep parentheses (#291).
+#guard ATT.const (.sub (.label "L") (.sub (.label "M") (.int64 4))) == "L-(M-4)"
+#guard ATT.const (.sub (.label "L") (.add (.label "M") (.int64 4))) == "L-(M+4)"
+#guard ATT.const (.add (.label "L") (.sub (.label "M") (.label "N"))) == "L+(M-N)"
+#guard ATT.const (.sub (.sub (.label "L") (.label "M")) (.int64 4)) == "(L-M)-4"
+#guard ATT.const (.sub (.label "L") (.add (.sub (.label "M") (.label "N")) (.int64 4))) == "L-((M-N)+4)"
+#guard ATT.instr (.regular .W64 .W64
+    (.add (.reg (.low .rax .W64)) (.imm (.sub (.label "L") (.sub (.label "M") (.int64 4)))))) ==
+  "addq $L-(M-4), %rax"
+#guard toATT [.word 8 (.sub (.label "L") (.add (.label "M") (.int64 4)))] == ".quad L-(M+4)"
+
 run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
 

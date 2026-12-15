@@ -21,12 +21,14 @@ def reg {w} (r : Reg w) : String := "%" ++ r.toStr
 
 def avxReg {w} (r : AvxReg w) : String := "%" ++ toString r
 
-def const : ConstExpr → String
+private def constAux (paren : Bool) : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
-  | .add a b => s!"{const a}+{const b}"
-  | .sub a b => s!"{const a}-{const b}"
+  | .add a b => let s := s!"{constAux true a}+{constAux true b}"; if paren then s!"({s})" else s
+  | .sub a b => let s := s!"{constAux true a}-{constAux true b}"; if paren then s!"({s})" else s
   | e => toString e
+
+def const (e : ConstExpr) : String := constAux false e
 
 def addr (aw : Width) (a : AddrExpr) : String :=
   let disp := match a.base, a.disp with
