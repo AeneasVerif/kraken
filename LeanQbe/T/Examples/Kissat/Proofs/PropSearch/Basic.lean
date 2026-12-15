@@ -9,8 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
@@ -37,6 +36,132 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public secti
 
 set_option autoImplicit false
 set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Spec.PropSearch
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Watch
+
+public theorem delayedFlushArrs_nodup : delayedFlushArrs.Nodup := by decide
+public theorem propSearchArrs_nodup : propSearchArrs.Nodup := by decide
+public theorem flushTrailArrs_nodup : flushTrailArrs.Nodup := by decide
+public theorem watchPushArrs_subset_delayedFlush : watchPushArrs ⊆ delayedFlushArrs := by decide
+public theorem delayedFlushArrs_subset_propSearch : delayedFlushArrs ⊆ propSearchArrs := by decide
+public theorem propSearchArrs_subset_flushTrail : propSearchArrs ⊆ flushTrailArrs := by decide
+
+public theorem PropSearchHdrBounds.toWatchHdrBounds {h : FullHdr}
+    (hb : PropSearchHdrBounds h) : WatchHdrBounds h where
+  max_vars_lt := hb.dense.max_vars_lt
+  wcap_lt := hb.dense.wcap_lt
+  cur_vars_le := hb.dense.cur_vars_le
+  wlen_le := hb.dense.wlen_le
+
+public theorem PropSearchHdrBounds.ofDenseCaps {h : FullHdr}
+    (hb : DenseHdrBounds h) (hc : DenseM6CapBounds h) : PropSearchHdrBounds h where
+  dense := hb
+  delayed_cap_lt := by have := hc.delayed_cap_lt; unfold dimacsBound at *; omega
+
+public theorem PropSearchHdrPres.refl (h : FullHdr) : PropSearchHdrPres h h := by
+  refine ⟨?_⟩
+  cases h; rfl
+
+public theorem PropSearchHdrPres.trans {h1 h2 h3 : FullHdr}
+    (h12 : PropSearchHdrPres h1 h2) (h23 : PropSearchHdrPres h2 h3) :
+    PropSearchHdrPres h1 h3 := by
+  refine ⟨?_⟩
+  rw [h23.exact_eq, h12.exact_eq]
+  cases h1; rfl
+
+public theorem PropSearchHdrPres.cfg {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h.CfgEq h' := by
+  rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.toDenseHdrFrame {h h' : FullHdr}
+    (hp : PropSearchHdrPres h h') : DenseHdrFrame h h' := by
+  rw [hp.exact_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem PropSearchHdrPres.cur_vars {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.cur_vars = h.cur_vars := by rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.cur_level {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.cur_level = h.cur_level := by rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.arena_len {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.arena_len = h.arena_len := by rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.probing {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.probing = h.probing := by rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.dense_mode {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.dense_mode = h.dense_mode := by rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.inconsistent {h h' : FullHdr}
+    (hp : PropSearchHdrPres h h') : h'.inconsistent = h.inconsistent := by
+  rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.delayed_len {h h' : FullHdr}
+    (hp : PropSearchHdrPres h h') : h'.delayed_len = h.delayed_len := by
+  rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.stable {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.stable = h.stable := by rw [hp.exact_eq]; rfl
+
+public theorem PropSearchHdrPres.switched {h h' : FullHdr} (hp : PropSearchHdrPres h h') :
+    h'.switched = h.switched := by rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.cfg {h h' : FullHdr} (hp : FlushTrailHdrPres h h') :
+    h.CfgEq h' := by
+  rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.toDenseHdrFrame {h h' : FullHdr}
+    (hp : FlushTrailHdrPres h h') : DenseHdrFrame h h' := by
+  rw [hp.exact_eq]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem FlushTrailHdrPres.cur_vars {h h' : FullHdr} (hp : FlushTrailHdrPres h h') :
+    h'.cur_vars = h.cur_vars := by rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.arena_len {h h' : FullHdr} (hp : FlushTrailHdrPres h h') :
+    h'.arena_len = h.arena_len := by rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.probing {h h' : FullHdr} (hp : FlushTrailHdrPres h h') :
+    h'.probing = h.probing := by rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.dense_mode {h h' : FullHdr} (hp : FlushTrailHdrPres h h') :
+    h'.dense_mode = h.dense_mode := by rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.delayed_len {h h' : FullHdr}
+    (hp : FlushTrailHdrPres h h') : h'.delayed_len = h.delayed_len := by
+  rw [hp.exact_eq]; rfl
+
+public theorem FlushTrailHdrPres.extend_len {h h' : FullHdr}
+    (hp : FlushTrailHdrPres h h') : h'.extend_len = h.extend_len := by
+  rw [hp.exact_eq]; rfl
+
+public theorem M6ExtStep.refl (h : FullHdr) (ext : List (BitVec 64)) :
+    M6ExtStep h ext ext := Or.inl rfl
+
+public theorem M6ExtStep.toW2aRel {h : FullHdr} {ext ext' : List (BitVec 64)}
+    (hs : M6ExtStep h ext ext') : M6ExtW2aRel ext ext' := by
+  rcases hs with rfl | ⟨hne, ticks, rfl⟩
+  · exact fun hi => ⟨hi, fun _ _ _ => rfl⟩
+  · intro hi
+    have hidx : Spec.Tiers.addTicksIdx h.probing h.stable = 29 := by
+      unfold Spec.Tiers.addTicksIdx Spec.Tiers.m6WmProbingTicks
+      simp only [hne, ne_eq, not_false_eq_true, ↓reduceIte]
+      rfl
+    have hm : Spec.Tiers.m6Ensure h.switched ext = ext := by
+      unfold Spec.Tiers.m6Ensure
+      simp only [hi.2, ↓reduceIte]
+    unfold Spec.Tiers.addTicksExt
+    rw [hm, hidx]
+    have hlt29 : 29 < ext.length := by rw [hi.1]; omega
+    refine ⟨⟨by simp [hi.1], by simp [List.getElem?_set_ne, hi.2]⟩, fun k hk1 hk8 => ?_⟩
+    exact List.getElem?_set_ne (by omega)
+
+end LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 

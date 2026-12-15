@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.Tactic
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Framed Callee Interfaces & `ParseExtraFrame` Bundles (`Proofs.Parse.Deps`)

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec

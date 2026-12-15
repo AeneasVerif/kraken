@@ -14,6 +14,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 
 /-!
 # Framed Callee Contracts for `Proofs.Compact` (`Proofs.Compact.Callees`)

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 
 /-!
 # Shared Pure Helpers, Frame Lemmas & `BumpMarksCov` for `Proofs.Bump` (`Proofs.Bump.Basic`)

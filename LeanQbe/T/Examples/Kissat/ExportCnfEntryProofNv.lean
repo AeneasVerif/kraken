@@ -5,14 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
-public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
@@ -25,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Verified Simplified-CNF Exporter — Shard E3 Concrete `Mem 64` Non-Vacuity (`<= std3`)

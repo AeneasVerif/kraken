@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 public import LeanQbe.T.Examples.Kissat.Ref.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Logic.ByteArrayDecimal

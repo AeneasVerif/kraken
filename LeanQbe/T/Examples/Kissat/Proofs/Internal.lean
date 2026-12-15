@@ -74,7 +74,7 @@ public theorem cert : SegCert deps Src.Internal.fns Spec.Internal.specs := by
   have hHeap := hdeps.left.left.right
   have hLimits := hdeps.left.right
   have hTiers := hdeps.right
-  have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
+  have hHdr := SpecTable.has_at hDimacs 5 rfl (fun _ _ _ _ _ h => h)
   have hInv : Γ.Has "f64u_inv_u64" Spec.Float64.f64uInvU64Spec :=
     SpecTable.has_at hFloat 7 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
@@ -83,7 +83,7 @@ public theorem cert : SegCert deps Src.Internal.fns Spec.Internal.specs := by
     SpecTable.has_at hFloat 14 rfl (by xfree)
   have hWmSet : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
     SpecTable.has_at hFloat 15 rfl (by xfree)
-  have hPush := Spec.Heap.has_kissat_push_heap hHeap
+  have hPush := SpecTable.has_at hHeap 2 rfl (fun _ _ _ _ _ h => h)
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     SpecTable.has_at hLimits 14 rfl (by xfree)
   have hTiersInit : Γ.Has "kissat_tiers_init" Spec.Tiers.tiersInitSpec :=
@@ -138,7 +138,7 @@ public theorem fullCert : SegCert deps Src.Internal.fns Spec.Internal.fullSpecs 
   have hHeap := hdeps.left.left.right
   have hLimits := hdeps.left.right
   have hTiers := hdeps.right
-  have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
+  have hHdr := SpecTable.has_at hDimacs 5 rfl (fun _ _ _ _ _ h => h)
   have hInv : Γ.Has "f64u_inv_u64" Spec.Float64.f64uInvU64Spec :=
     SpecTable.has_at hFloat 7 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
@@ -147,7 +147,7 @@ public theorem fullCert : SegCert deps Src.Internal.fns Spec.Internal.fullSpecs 
     SpecTable.has_at hFloat 14 rfl (by xfree)
   have hWmSet : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
     SpecTable.has_at hFloat 15 rfl (by xfree)
-  have hPush := Spec.Heap.has_kissat_push_heap hHeap
+  have hPush := SpecTable.has_at hHeap 2 rfl (fun _ _ _ _ _ h => h)
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     SpecTable.has_at hLimits 14 rfl (by xfree)
   have hTiersInit : Γ.Has "kissat_tiers_init" Spec.Tiers.tiersInitSpec :=

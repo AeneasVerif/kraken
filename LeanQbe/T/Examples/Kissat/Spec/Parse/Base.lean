@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
-public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
+public import LeanQbe.T.Examples.Kissat.Spec.Solver
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv

@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Learn
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.OneLitCtx
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

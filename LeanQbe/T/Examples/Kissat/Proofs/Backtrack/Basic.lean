@@ -594,3 +594,17 @@ public theorem btRsns_compose {h0 h1 : FullHdr}
     h2_rsns_kept h2_rsns htrl0_len inv0 hlt1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backtrack
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Backtrack
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+public theorem BacktrackTrailInv.lvl_le {h : FullHdr} {vals : List (BitVec 8)}
+    {lvl trl tpos ftrl : List (BitVec 32)}
+    (hb : BacktrackTrailInv h vals lvl trl tpos ftrl)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  hb.vals_lvl_le _ (hb.trail_lits_lt i hi) (hb.trail_vals_true i hi)
+
+end LeanQbe.T.Examples.Kissat.Spec.Backtrack

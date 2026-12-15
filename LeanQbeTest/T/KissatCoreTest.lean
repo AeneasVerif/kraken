@@ -1,7 +1,7 @@
 module
 
 import LeanQbe.T.Examples.Kissat.Ref.Sat
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratBytesLemmas
 import LeanQbe.T.Native.Std3Guard

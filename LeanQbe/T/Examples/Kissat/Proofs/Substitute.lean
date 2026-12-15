@@ -272,7 +272,7 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
   have hFloat64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
   have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hExt := hDeps.right
-  have hArenaNext := Spec.Arena.has_kissat_arena_next hArena
+  have hArenaNext := SpecTable.has_at hArena 0 rfl (fun _ _ _ _ _ h => h)
   have hWeakenBin : Γ.Has "kissat_weaken_binary" Spec.Extend.weakenBinarySpec :=
     SpecTable.has_at hExtend 0 rfl (by xfree)
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=

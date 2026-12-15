@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.ExportCnfEntry
 public import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
-public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Parse
@@ -28,6 +26,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Verified Simplified-CNF Exporter — Shard E3 Helpers & Sub-Function WP (`ExportCnfEntryProof0`)

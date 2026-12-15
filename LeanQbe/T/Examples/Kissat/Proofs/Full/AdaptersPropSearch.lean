@@ -25,6 +25,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 
 /-!
 # `PropSearch` Bridge Adapters (`Proofs.Full.AdaptersPropSearch`)

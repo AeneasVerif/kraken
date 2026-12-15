@@ -11,8 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers

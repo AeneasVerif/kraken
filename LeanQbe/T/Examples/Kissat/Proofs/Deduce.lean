@@ -56,7 +56,7 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
     SpecTable.has_at hExt 0 rfl (by xfree)
   have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
     SpecTable.has_at hExt 1 rfl (by xfree)
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hRec : Γ.Has "kissat_record_glue_used" Spec.Tiers.recordGlueUsedSpec :=
     SpecTable.has_at hTr 7 rfl (by xfree)
   have hDefrag := has_kissat_defrag_vectors hWt

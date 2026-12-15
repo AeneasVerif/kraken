@@ -13,6 +13,7 @@ public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Framing, Byte-List & Inner-Loop Helpers for `vg_check_clause_evs`

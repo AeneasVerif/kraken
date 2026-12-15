@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 
 /-!
 # Shared Memory, Witness & Callee Wrappers for `kissat_rephase`

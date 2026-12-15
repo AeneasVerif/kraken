@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Probe` (`Proofs.Probe`)

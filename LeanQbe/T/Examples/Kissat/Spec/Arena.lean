@@ -51,8 +51,4 @@ open LeanQbe.T.Examples.Kissat.Spec
   [ ⟨"kissat_arena_next", [i64, i32], [i32], arenaNextSpec, true⟩
   , ⟨"kissat_allocate_clause", [i64, i32, i32, .bool], [i64], allocClauseSpec, true⟩ ]
 
-theorem has_kissat_arena_next {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_arena_next" arenaNextSpec :=
-  Env.Sat.has h List.mem_cons_self (fun _ _ _ _ _ h => h)
-
 end LeanQbe.T.Examples.Kissat.Spec.Arena

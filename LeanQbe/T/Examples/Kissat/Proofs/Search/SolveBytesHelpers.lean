@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

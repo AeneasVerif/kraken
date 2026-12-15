@@ -63,8 +63,4 @@ preserving array lengths, returning `0xFFFFFFFF#64` or a variable index `< h.cur
   , ⟨"kissat_push_heap", [i64, i32], [], pushHeapSpec, true⟩
   , ⟨"kissat_pop_heap", [i64], [i64], popHeapSpec, true⟩ ]
 
-theorem has_kissat_push_heap {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_push_heap" pushHeapSpec :=
-  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[2]? = some _)) (fun _ _ _ _ _ h => h)
-
 end LeanQbe.T.Examples.Kissat.Spec.Heap

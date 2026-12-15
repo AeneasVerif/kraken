@@ -6,12 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
-import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
@@ -29,6 +29,40 @@ header scalar updates and level-0 conflict UNSAT extraction (`0` `Proof.*` impor
 
 set_option autoImplicit false
 set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Search
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Compact
+
+public theorem preprocessArrs_nodup : preprocessArrs.Nodup := by decide
+public theorem searchArrs_nodup : searchArrs.Nodup := by decide
+public theorem preprocessArrs_subset_searchArrs : preprocessArrs ⊆ searchArrs := by decide
+public theorem compactArrs_subset_preprocessArrs : compactArrs ⊆ preprocessArrs := by decide
+
+/-- Project `CompactHdrBounds` from `SearchHdrBounds` whenever `h.extend_len ≤ h.extend_cap`. -/
+public theorem SearchHdrBounds.toCompactHdrBounds {h : FullHdr} (hb : SearchHdrBounds h)
+    (hel : h.extend_len.toNat ≤ h.extend_cap.toNat) : CompactHdrBounds h where
+  dense := hb.dense
+  extend_cap_lt := hb.extend_cap_lt
+  extend_len_le := hel
+  delayed_cap_lt := hb.delayed_cap_lt
+
+/-- `SearchFrameDecOk` holds vacuously at decision level `0`. -/
+public theorem searchFrameDecOk_of_zero {h : FullHdr} (hl0 : h.cur_level = 0#64)
+    (fd : List (BitVec 32)) : SearchFrameDecOk h fd := fun L h1 hL => by
+  have hz : h.cur_level.toNat = 0 := by rw [hl0]; rfl
+  omega
+
+public theorem SearchSparseInvW.toSparse {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : SearchSparseInvW F0 F_cur h vs) :
+    SearchSparseInv F0 h vs :=
+  ⟨F_cur, hw⟩
+
+end LeanQbe.T.Examples.Kissat.Spec.Search
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 

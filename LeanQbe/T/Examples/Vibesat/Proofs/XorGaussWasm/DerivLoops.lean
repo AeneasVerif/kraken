@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # Derivation Loop Helpers (`Vibesat.Proofs.XorGaussWasm.DerivLoops`)

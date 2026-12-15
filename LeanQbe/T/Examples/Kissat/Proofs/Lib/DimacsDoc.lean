@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 
 /-!
-# Declarative Textbook DIMACS CNF Grammar & Equivalence (`Spec.DimacsDoc`)
+# Declarative Textbook DIMACS CNF Grammar & Equivalence (`Proofs.Lib.DimacsDoc`)
 
 Human-auditable ~30-line declarative specification `DimacsDoc : List UInt8 → CNF Nat → Prop`
 proved extensionally equivalent (`parseDimacs_eq_dimacsDoc`, `<= std3`, `0` `sorry`) to the
@@ -23,7 +23,6 @@ Also includes:
 
 set_option autoImplicit false
 
-public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
@@ -33,27 +32,27 @@ open LeanQbe.T.Examples.Kissat.Ref
 /-! ## 1. Declarative Textbook DIMACS CNF Grammar (~30 lines) -/
 
 /-- Whitespace (`' '`, `'\t'..'\r'`) and complete `'c' .. '\n'` comment lines. -/
-inductive DimacsTrivia : List UInt8 → Prop where
+public inductive DimacsTrivia : List UInt8 → Prop where
   | nil : DimacsTrivia []
   | ws {b bs} : isDimacsWs b = true → DimacsTrivia bs → DimacsTrivia (b :: bs)
   | comment {body bs} : (∀ b ∈ body, b ≠ 10) → DimacsTrivia bs →
       DimacsTrivia (99 :: body ++ 10 :: bs)
 
 /-- Non-empty sequence of ASCII whitespace bytes. -/
-@[expose] def DimacsWs1 (ws : List UInt8) : Prop :=
+@[expose] public def DimacsWs1 (ws : List UInt8) : Prop :=
   ws ≠ [] ∧ ∀ b ∈ ws, isDimacsWs b = true
 
 /-- Token delimiter: EOF or next byte is ASCII whitespace. -/
-@[expose] def DimacsDelim (rest : List UInt8) : Prop :=
+@[expose] public def DimacsDelim (rest : List UInt8) : Prop :=
   match rest with | [] => True | b :: _ => isDimacsWs b = true
 
 /-- Unsigned ASCII decimal literal `< 2^28` (`dimacsBound`). -/
-@[expose] def DimacsDecNat (ds : List UInt8) (n : Nat) : Prop :=
+@[expose] public def DimacsDecNat (ds : List UInt8) (n : Nat) : Prop :=
   ds ≠ [] ∧ (∀ b ∈ ds, isDimacsDigit b = true) ∧
   ds.foldl (fun acc b => acc * 10 + (b.toNat - 48)) 0 = n ∧ n < dimacsBound
 
 /-- Single `0`-terminated clause of signed decimal literals with variables in `1..mv`. -/
-inductive DimacsClause (mv : Nat) : List UInt8 → List (Literal Nat) → List UInt8 → Prop where
+public inductive DimacsClause (mv : Nat) : List UInt8 → List (Literal Nat) → List UInt8 → Prop where
   | zero {t ds rest} :
       DimacsTrivia t → DimacsDecNat ds 0 → DimacsDelim rest →
       DimacsClause mv (t ++ ds ++ rest) [] rest
@@ -67,7 +66,7 @@ inductive DimacsClause (mv : Nat) : List UInt8 → List (Literal Nat) → List U
       DimacsClause mv (t ++ 45 :: ds ++ rest) ((v, false) :: lits) rest'
 
 /-- Sequence of clauses followed only by whitespace/comments until EOF. -/
-inductive DimacsClauses (mv : Nat) : List UInt8 → List (CNF.Clause Nat) → Prop where
+public inductive DimacsClauses (mv : Nat) : List UInt8 → List (CNF.Clause Nat) → Prop where
   | eof {t} : DimacsTrivia t → DimacsClauses mv t []
   | eofComment {t body} :
       DimacsTrivia t → (∀ b ∈ body, b ≠ 10) → DimacsClauses mv (t ++ 99 :: body) []
@@ -76,7 +75,7 @@ inductive DimacsClauses (mv : Nat) : List UInt8 → List (CNF.Clause Nat) → Pr
       DimacsClauses mv bs (CNF.Clause.ofLiterals lits :: cls)
 
 /-- Declarative ASCII DIMACS CNF document: `p cnf <mv> <nc>` followed by `nc` clauses. -/
-@[expose] def DimacsDoc (bs : List UInt8) (cnf : CNF Nat) : Prop :=
+@[expose] public def DimacsDoc (bs : List UInt8) (cnf : CNF Nat) : Prop :=
   ∃ t ws1 ws2 ws3 dMv dNc mv rest cls,
     DimacsTrivia t ∧ DimacsWs1 ws1 ∧ DimacsWs1 ws2 ∧ DimacsWs1 ws3 ∧
     DimacsDecNat dMv mv ∧ DimacsDecNat dNc cls.length ∧ DimacsDelim rest ∧
@@ -875,7 +874,7 @@ private theorem parseClauses_eq_some_iff {mv nc : Nat} {acc res : CNF Nat} {bs :
 /-! ## 5. Main Equivalence & Strict Textbook Subset Theorems -/
 
 /-- Exact equivalence (`<= std3`) between operational `parseDimacs` and declarative `DimacsDoc`. -/
-theorem parseDimacs_eq_dimacsDoc (bs : List UInt8) (cnf : CNF Nat) :
+public theorem parseDimacs_eq_dimacsDoc (bs : List UInt8) (cnf : CNF Nat) :
     parseDimacs bs = some cnf ↔ DimacsDoc bs cnf := by
   unfold parseDimacs DimacsDoc
   constructor
@@ -902,7 +901,7 @@ theorem parseDimacs_eq_dimacsDoc (bs : List UInt8) (cnf : CNF Nat) :
     exact ⟨cls, rfl, hDCs, by simp [CNF.empty]⟩
 
 /-- Functional uniqueness of `DimacsDoc`: each byte stream denotes at most one `CNF Nat`. -/
-theorem dimacsDoc_unique {bs : List UInt8} {c1 c2 : CNF Nat}
+public theorem dimacsDoc_unique {bs : List UInt8} {c1 c2 : CNF Nat}
     (h1 : DimacsDoc bs c1) (h2 : DimacsDoc bs c2) : c1 = c2 := by
   have e1 := (parseDimacs_eq_dimacsDoc bs c1).mpr h1
   have e2 := (parseDimacs_eq_dimacsDoc bs c2).mpr h2
@@ -910,7 +909,7 @@ theorem dimacsDoc_unique {bs : List UInt8} {c1 c2 : CNF Nat}
   exact Option.some.inj e2
 
 /-- Strict textbook header trivia: leading `'c' .. '\n'` lines only (no mid-line comments). -/
-inductive StandardCommentLines : List UInt8 → Prop where
+public inductive StandardCommentLines : List UInt8 → Prop where
   | nil : StandardCommentLines []
   | line {body rest} :
       (∀ b ∈ body, b ≠ 10) → StandardCommentLines rest →
@@ -918,7 +917,7 @@ inductive StandardCommentLines : List UInt8 → Prop where
 
 /-- Strict canonical textbook DIMACS document: line-start `'c'` comments, single-line
 `p cnf <mv> <nc>\n` header, and `0`-terminated clauses with whitespace separators. -/
-@[expose] def StandardDimacsDoc (bs : List UInt8) (cnf : CNF Nat) : Prop :=
+@[expose] public def StandardDimacsDoc (bs : List UInt8) (cnf : CNF Nat) : Prop :=
   ∃ comments dMv dNc mv rest cls,
     StandardCommentLines comments ∧
     DimacsDecNat dMv mv ∧ DimacsDecNat dNc cls.length ∧
@@ -932,7 +931,7 @@ private theorem standardCommentLines_trivia {cs : List UInt8}
   | line hbody _ ih => exact .comment hbody ih
 
 /-- Every `StandardDimacsDoc` is accepted by `parseDimacs` with the exact same `CNF Nat`. -/
-theorem standardDimacsDoc_sound {bs : List UInt8} {cnf : CNF Nat}
+public theorem standardDimacsDoc_sound {bs : List UInt8} {cnf : CNF Nat}
     (h : StandardDimacsDoc bs cnf) : parseDimacs bs = some cnf := by
   rcases h with ⟨cs, dMv, dNc, mv, rest, cls, hcs, hDMv, hDNc, hbs, hcls, rfl⟩
   rw [parseDimacs_eq_dimacsDoc]
@@ -954,21 +953,21 @@ theorem standardDimacsDoc_sound {bs : List UInt8} {cnf : CNF Nat}
 /-! ## 6. Corner-Case Regression Theorems (Kernel-Checked `rfl`, `<= std3`) -/
 
 /-- Helper encoding an ASCII string literal as `List UInt8` (kernel-reducible). -/
-@[expose] def asciiBytes (s : String) : List UInt8 :=
+@[expose] public def asciiBytes (s : String) : List UInt8 :=
   s.toList.map (fun c => c.toNat.toUInt8)
 
 /-- CRLF (`\r\n`) line endings in comments, header, and clauses are accepted. -/
-theorem parseDimacs_crlf :
+public theorem parseDimacs_crlf :
     parseDimacs (asciiBytes "c crlf comment\r\np cnf 2 1\r\n1 -2 0\r\n") =
       some (CNF.mk #[CNF.Clause.ofLiterals [(1, true), (2, false)]]) := rfl
 
 /-- Tabs (`\t`) are accepted as whitespace separators in header and clauses. -/
-theorem parseDimacs_tabs :
+public theorem parseDimacs_tabs :
     parseDimacs (asciiBytes "p\tcnf\t2\t1\n1\t-2\t0\n") =
       some (CNF.mk #[CNF.Clause.ofLiterals [(1, true), (2, false)]]) := rfl
 
 /-- Leading, inter-clause, mid-clause, and trailing `'c'` comments are accepted. -/
-theorem parseDimacs_comments :
+public theorem parseDimacs_comments :
     parseDimacs (asciiBytes "c lead\np cnf 2 2\nc mid\n1 c inline\n2 0\nc between\n-1 0\nc end\n") =
       some (CNF.mk #[
         CNF.Clause.ofLiterals [(1, true), (2, true)],
@@ -976,45 +975,45 @@ theorem parseDimacs_comments :
       ]) := rfl
 
 /-- Unterminated trailing `'c'` comment at EOF (no final `'\n'`) is accepted. -/
-theorem parseDimacs_comment_eof :
+public theorem parseDimacs_comment_eof :
     parseDimacs (asciiBytes "p cnf 1 1\n1 0\nc trailing without newline") =
       some (CNF.mk #[CNF.Clause.ofLiterals [(1, true)]]) := rfl
 
 /-- Empty CNF (`p cnf 0 0\n`) parses to `CNF.empty` (trivially satisfiable). -/
-theorem parseDimacs_empty_cnf :
+public theorem parseDimacs_empty_cnf :
     parseDimacs (asciiBytes "p cnf 0 0\n") = some CNF.empty := rfl
 
 /-- Empty clause (`p cnf 1 1\n0\n`) parses to a 1-clause CNF containing `[]` (UNSAT). -/
-theorem parseDimacs_empty_clause :
+public theorem parseDimacs_empty_clause :
     parseDimacs (asciiBytes "p cnf 1 1\n0\n") =
       some (CNF.mk #[CNF.Clause.ofLiterals []]) := rfl
 
 /-- `INT32_MIN` (`-2147483648`) is cleanly rejected without integer overflow. -/
-theorem parseDimacs_int32_min_reject :
+public theorem parseDimacs_int32_min_reject :
     parseDimacs (asciiBytes "p cnf 1 1\n-2147483648 0\n") = none := rfl
 
 /-- Negative zero (`-0`) is rejected. -/
-theorem parseDimacs_neg_zero_reject :
+public theorem parseDimacs_neg_zero_reject :
     parseDimacs (asciiBytes "p cnf 1 1\n-0 0\n") = none := rfl
 
 /-- Variable/count bound overflow (`2^28 = 268435456`) is rejected. -/
-theorem parseDimacs_bound_overflow_reject :
+public theorem parseDimacs_bound_overflow_reject :
     parseDimacs (asciiBytes "p cnf 268435456 0\n") = none := rfl
 
 /-- Header clause-count mismatch (`nc = 2` with only `1` clause) is rejected. -/
-theorem parseDimacs_nc_mismatch_reject :
+public theorem parseDimacs_nc_mismatch_reject :
     parseDimacs (asciiBytes "p cnf 1 2\n1 0\n") = none := rfl
 
 /-- Trailing non-comment junk after the final clause is rejected. -/
-theorem parseDimacs_trailing_junk_reject :
+public theorem parseDimacs_trailing_junk_reject :
     parseDimacs (asciiBytes "p cnf 1 1\n1 0\njunk\n") = none := rfl
 
 /-- SATLIB `%` end-of-file footer is rejected. -/
-theorem parseDimacs_satlib_percent_reject :
+public theorem parseDimacs_satlib_percent_reject :
     parseDimacs (asciiBytes "p cnf 1 1\n1 0\n%\n0\n") = none := rfl
 
 /-- Declarative `DimacsDoc` rejects `INT32_MIN` for every `cnf`. -/
-theorem not_dimacsDoc_int32_min (cnf : CNF Nat) :
+public theorem not_dimacsDoc_int32_min (cnf : CNF Nat) :
     ¬ DimacsDoc (asciiBytes "p cnf 1 1\n-2147483648 0\n") cnf := by
   intro h
   have hp := (parseDimacs_eq_dimacsDoc _ cnf).mpr h
@@ -1022,7 +1021,7 @@ theorem not_dimacsDoc_int32_min (cnf : CNF Nat) :
   cases hp
 
 /-- Declarative `DimacsDoc` rejects trailing junk for every `cnf`. -/
-theorem not_dimacsDoc_trailing_junk (cnf : CNF Nat) :
+public theorem not_dimacsDoc_trailing_junk (cnf : CNF Nat) :
     ¬ DimacsDoc (asciiBytes "p cnf 1 1\n1 0\njunk\n") cnf := by
   intro h
   have hp := (parseDimacs_eq_dimacsDoc _ cnf).mpr h

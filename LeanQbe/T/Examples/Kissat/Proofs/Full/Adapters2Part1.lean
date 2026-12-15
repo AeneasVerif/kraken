@@ -25,8 +25,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Small-Footprint Upstream `Watch` Callee Specs for `Proofs.Deduce` (`Proofs.Deduce.Deps`)

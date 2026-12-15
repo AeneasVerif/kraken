@@ -47,9 +47,9 @@ public theorem cert : SegCert deps Src.Lucky.fns Spec.Lucky.specs := by
   have hAr : Γ.Sat Spec.Arena.specs := hDeps.left.left
   have hAn : Γ.Sat Spec.Analyze.specs := hDeps.left.right
   have hExt := hDeps.right
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hAna : Γ.Has "kissat_analyze" Spec.Analyze.analyzeSpec :=
-    SpecTable.has_at hAn 4 rfl Spec.Analyze.analyzeSpec_xfree
+    SpecTable.has_at hAn 4 rfl (fun _ _ _ _ _ h => h)
   have hAssign : Γ.Has "kissat_assign" luckyAssignSpec :=
     SpecTable.has_at hExt 0 rfl luckyAssignSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" luckyBacktrackSpec :=

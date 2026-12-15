@@ -1,12 +1,12 @@
 module
 
-import LeanQbe.T.Examples.Kissat.Spec.DimacsDoc
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.DimacsDoc
 import LeanQbe.T.AsmV2.Elf64Sound
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.CodeBlob
 import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
-meta import LeanQbe.T.Examples.Kissat.Spec.DimacsDoc
+meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.DimacsDoc
 meta import LeanQbe.T.AsmV2.Elf64Sound
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.CodeBlob

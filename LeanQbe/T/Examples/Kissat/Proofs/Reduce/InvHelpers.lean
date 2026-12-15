@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 
 /-!
 # Shared Pure Invariant & Arena Helpers for `Proofs.Reduce` (`Proofs.Reduce.InvHelpers`)

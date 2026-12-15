@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 
 /-!
 # Shared `KittenLayout` / `KittenSub` / `kittenMem` & Serialization Helpers (`Proofs.Kitten.K1Mem`)

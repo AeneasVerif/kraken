@@ -81,7 +81,7 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
     SpecTable.has_at hHe 0 rfl (by xfree)
   have hHeapDown : Γ.Has "kissat_bubble_down" Spec.Heap.bubbleDownSpec :=
     SpecTable.has_at hHe 1 rfl (fun _ _ _ _ _ h => h)
-  have hHeapPush := has_kissat_push_heap hHe
+  have hHeapPush := SpecTable.has_at hHe 2 rfl (fun _ _ _ _ _ h => h)
   have hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec :=
     SpecTable.has_at hTi 3 rfl (by xfree)
   have hDrInit : Γ.Has "kissat_decision_rate_init" Spec.Tiers.decisionRateInitSpec :=

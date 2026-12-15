@@ -76,7 +76,7 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   have hAr : Γ.Sat Spec.Arena.specs := hDeps.left.left
   have hBk : Γ.Sat Spec.Backtrack.specs := hDeps.left.right
   have hWt : Γ.Sat Spec.Watch.specs := hDeps.right
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
     SpecTable.has_at hBk 1 rfl assignAtLevelSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=

@@ -75,30 +75,32 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.Search.specs.map SpecEntry.name).Nodup :=
-  Spec.Search.specs_nodup
+    (Spec.Search.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.Search.specs.all SpecEntry.noExit = true :=
-  Spec.Search.specs_noExit
+    Spec.Search.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.Search.specs, Spec.XFree e.spec :=
-  Spec.Search.specs_xfree
+public theorem specs_xfree : ∀ e ∈ Spec.Search.specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [Spec.Search.specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
 
 public theorem dualSpecs_sigs :
     Spec.Search.dualSpecs.map SpecEntry.sig = Src.Search.fns.map Fn.sig := by
   decide
 
 public theorem dualSpecs_nodup :
-    (Spec.Search.dualSpecs.map SpecEntry.name).Nodup :=
-  Spec.Search.dualSpecs_nodup
+    (Spec.Search.dualSpecs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem dualSpecs_noExit :
-    Spec.Search.dualSpecs.all SpecEntry.noExit = true :=
-  Spec.Search.dualSpecs_noExit
+    Spec.Search.dualSpecs.all SpecEntry.noExit = true := rfl
 
-public theorem dualSpecs_xfree : ∀ e ∈ Spec.Search.dualSpecs, Spec.XFree e.spec :=
-  Spec.Search.dualSpecs_xfree
+public theorem dualSpecs_xfree : ∀ e ∈ Spec.Search.dualSpecs, Spec.XFree e.spec := by
+  intro e he
+  simp only [Spec.Search.dualSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl <;> exact fun _ _ _ _ _ h => h
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -131,12 +133,12 @@ private structure SearchCallees (Γ : Env) : Prop where
   hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec
 
 private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees Γ where
-  hLucky := has_kissat_lucky hDeps.left.left.left.left
-  hCompact := has_kissat_compact hDeps.left.left.left.right
-  hExtend := has_kissat_extend hDeps.left.left.right
-  hCheck := has_kissat_check_model hDeps.left.right
-  hAnalyze := SpecTable.has_at hDeps.right 0 rfl Spec.Analyze.analyzeSpec_xfree
-  hReduce := SpecTable.has_at hDeps.right 1 rfl Spec.Reduce.reduceSpec_xfree
+  hLucky := SpecTable.has_at hDeps.left.left.left.left 3 rfl (fun _ _ _ _ _ h => h)
+  hCompact := SpecTable.has_at hDeps.left.left.left.right 10 rfl (fun _ _ _ _ _ h => h)
+  hExtend := SpecTable.has_at hDeps.left.left.right 4 rfl (fun _ _ _ _ _ h => h)
+  hCheck := SpecTable.has_at hDeps.left.right 7 rfl (fun _ _ _ _ _ h => h)
+  hAnalyze := SpecTable.has_at hDeps.right 0 rfl (fun _ _ _ _ _ h => h)
+  hReduce := SpecTable.has_at hDeps.right 1 rfl (fun _ _ _ _ _ h => h)
   hFlush := SpecTable.has_at hDeps.right 2 rfl (fun _ _ _ _ _ h => h)
   hHasElim := SpecTable.has_at hDeps.right 3 rfl (fun _ _ _ _ _ h => h)
   hProp := SpecTable.has_at hDeps.right 4 rfl (by unfold searchPropagateSpec; xfree)
@@ -160,10 +162,10 @@ private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees �
 public theorem cert : SegCert deps Src.Search.fns Spec.Search.specs := by
   intro Γ hDeps hOwn
   let c := searchCallees hDeps
-  have hPrep := has_kissat_preprocess hOwn
-  have hSimp := has_kissat_simplify hOwn
-  have hSearch := has_kissat_search hOwn
-  have hSeeded := has_kissat_solve_bytes_seeded hOwn
+  have hPrep := SpecTable.has_at hOwn 0 rfl (fun _ _ _ _ _ h => h)
+  have hSimp := SpecTable.has_at hOwn 1 rfl (fun _ _ _ _ _ h => h)
+  have hSearch := SpecTable.has_at hOwn 2 rfl (fun _ _ _ _ _ h => h)
+  have hSeeded := SpecTable.has_at hOwn 3 rfl (fun _ _ _ _ _ h => h)
   simp only [Src.Search.fns, Spec.Search.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_preprocess_wp Γ c.hLucky c.hProp c.hSparse c.hCompact
@@ -181,10 +183,10 @@ public theorem cert : SegCert deps Src.Search.fns Spec.Search.specs := by
 public theorem dualCert : SegCert deps Src.Search.fns Spec.Search.dualSpecs := by
   intro Γ hDeps hOwn
   let c := searchCallees hDeps
-  have hPrep := has_kissat_preprocess_dual hOwn
-  have hSimp := has_kissat_simplify_dual hOwn
-  have hSearch := has_kissat_search_dual hOwn
-  have hSeededDual := has_kissat_solve_bytes_seeded_dual hOwn
+  have hPrep := SpecTable.has_at hOwn 0 rfl (fun _ _ _ _ _ h => h)
+  have hSimp := SpecTable.has_at hOwn 1 rfl (fun _ _ _ _ _ h => h)
+  have hSearch := SpecTable.has_at hOwn 2 rfl (fun _ _ _ _ _ h => h)
+  have hSeededDual := SpecTable.has_at hOwn 3 rfl (fun _ _ _ _ _ h => h)
   simp only [Src.Search.fns, Spec.Search.dualSpecs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_preprocess_wp Γ c.hLucky c.hProp c.hSparse c.hCompact

@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 
 /-!
 # Kissat Relocation Boundary Helpers (`Kissat.DetReloc.BoundaryHelpers`)

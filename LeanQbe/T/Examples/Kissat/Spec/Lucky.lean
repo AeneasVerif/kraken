@@ -222,8 +222,4 @@ memory. -/
   , ⟨"kissat_lucky_polar", [i64], [i64], luckyPolarSpec, true⟩
   , ⟨"kissat_lucky", [i64], [i64], luckySpec, true⟩ ]
 
-theorem has_kissat_lucky {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "kissat_lucky" luckySpec :=
-  Env.Sat.has h (List.mem_of_getElem? (rfl : specs[3]? = some _)) (fun _ _ _ _ _ h => h)
-
 end LeanQbe.T.Examples.Kissat.Spec.Lucky

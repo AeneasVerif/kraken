@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc.WnfLemmas
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Helpers, `u32`/`u64` Work-Array Aliasing & Invariants (`Proofs.Congruence.Basic`)

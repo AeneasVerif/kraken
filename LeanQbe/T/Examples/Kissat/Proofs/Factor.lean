@@ -77,7 +77,7 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
   have hInt : Γ.Sat Spec.Internal.specs := by sat_proj hDeps
   have hHp : Γ.Sat Spec.Heap.specs := by sat_proj hDeps
-  have hNext := Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec :=
     SpecTable.has_at hAr 1 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" Watch.defragVectorsSpec :=

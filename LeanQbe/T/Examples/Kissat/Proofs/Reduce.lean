@@ -81,10 +81,10 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left
   have hCompact : Γ.Sat Spec.Compact.specs := hDeps.left.right
   have hExt := hDeps.right
-  have hNext := has_kissat_arena_next hArena
+  have hNext := SpecTable.has_at hArena 0 rfl (fun _ _ _ _ _ h => h)
   have hCmpNeed : Γ.Has "kissat_compacting" Spec.Compact.compactNeededSpec :=
     SpecTable.has_at hCompact 0 rfl (by xfree)
-  have hCmp := has_kissat_compact hCompact
+  have hCmp := SpecTable.has_at hCompact 10 rfl (fun _ _ _ _ _ h => h)
   have hMark : Γ.Has "kissat_mark_reason_clauses" Spec.Collect.markReasonsSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)
   have hSetWm : Γ.Has "kissat_set_watermark" Spec.Tiers.wmSetSpec :=

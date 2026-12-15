@@ -63,7 +63,7 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   have hDn : Γ.Sat Spec.Dense.specs := by sat_proj hDeps
   have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hDeps
   have hExt := hDeps.right
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
     SpecTable.has_at hCl 4 rfl (by xfree)
   have hAddBin : Γ.Has "kissat_new_binary_clause" Spec.Clause.addBinTopSpec :=

@@ -111,6 +111,4 @@ non-compacting clause purge over the `21`-array footprint `reducePurgeArrays`, p
   , ⟨"kissat_reduce", [i64, .bool], [i64], reduceSpec, true⟩
   , ⟨"kissat_reduce_purge", [i64], [i64], reducePurgeSpec, true⟩ ]
 
-theorem reduceSpec_xfree : Spec.XFree reduceSpec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Reduce

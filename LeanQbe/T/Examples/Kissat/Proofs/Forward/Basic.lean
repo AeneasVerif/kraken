@@ -8,9 +8,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 
 /-!
 # Shared Pure Helpers & Invariants for `Proofs.Forward` (`Proofs.Forward.Basic`)

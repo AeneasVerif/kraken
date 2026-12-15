@@ -93,7 +93,7 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   have hWa : Γ.Sat Spec.Watch.specs := by sat_proj hDeps
   have hProp : Γ.Has "kissat_propagate_beyond_conflicts" walkPropBeyondSpec :=
     SpecTable.has_at hDeps.right 0 rfl walkPropBeyondSpec_xfree
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hAssignRaw : Γ.Has "kissat_assign" Spec.Backtrack.assignSpec :=
     SpecTable.has_at hBk 2 rfl assignSpec_xfree
   have hBtRaw : Γ.Has "kissat_backtrack" Spec.Backtrack.backtrackSpec :=

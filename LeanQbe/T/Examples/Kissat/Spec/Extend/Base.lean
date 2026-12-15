@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Examples.Kissat.Spec.Core
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Mem
 public import Kraken.Separation

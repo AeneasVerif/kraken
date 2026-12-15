@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Xor.Cnf1
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 
 /-!
 # Soundness & Buffer-Append Lemmas for `CNF1` (`Vibesat.Xor.Cnf1Proofs`)

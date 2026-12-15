@@ -20,6 +20,7 @@ meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.ListSimp
+import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 
 /-!
 # FrameCalc WP Soundness Proofs for `Kissat-MAB` (`Vibesat.Mab.Proofs`)

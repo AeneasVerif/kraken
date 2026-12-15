@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 
 /-!
 # Sweep-Clause Core Invariant & Watch-Slice Phase Helpers (`Proofs.Collect.SweepClausePhases`)

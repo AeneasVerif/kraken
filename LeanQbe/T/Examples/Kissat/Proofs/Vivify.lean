@@ -93,7 +93,7 @@ public theorem cert : SegCert deps fns specs := by
   have hExt := hDeps.right
   have hMarkAdded : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     SpecTable.has_at hLim 14 rfl (by xfree)
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hBt : Γ.Has "kissat_backtrack" Spec.Backtrack.backtrackSpec :=
     SpecTable.has_at hBtSpec 5 rfl (by xfree)
   have hAssign : Γ.Has "kissat_assign" Spec.Backtrack.assignSpec :=

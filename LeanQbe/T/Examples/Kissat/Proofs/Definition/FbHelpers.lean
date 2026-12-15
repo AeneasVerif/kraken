@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 
 /-!
 # Pure, Semantic, & Framing Helpers for Definition DFb (`Proofs.Definition.FbHelpers`)

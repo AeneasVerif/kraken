@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Transitive
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 
 /-!
 # Reduction Loop Helpers (`Proofs.Transitive.ReductionHelpers`)

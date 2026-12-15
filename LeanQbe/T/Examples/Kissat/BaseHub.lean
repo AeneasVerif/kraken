@@ -792,6 +792,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.DimacsDoc
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKitSyntax
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKitTactics
@@ -799,6 +800,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits
@@ -1122,7 +1124,6 @@ public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
@@ -1136,6 +1137,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Core
 public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Spec.Definition
@@ -1144,7 +1146,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.Base
-public import LeanQbe.T.Examples.Kissat.Spec.DimacsDoc
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
@@ -1155,8 +1156,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Forward
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
-public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
@@ -1179,11 +1178,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder
 public import LeanQbe.T.Examples.Kissat.Spec.Restart
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Solver
 public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers

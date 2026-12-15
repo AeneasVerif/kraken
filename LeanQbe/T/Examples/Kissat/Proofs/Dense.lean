@@ -67,7 +67,7 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   intro Γ hDeps hOwn
   have hAr : Γ.Sat Spec.Arena.specs := hDeps.left
   have hExt := hDeps.right
-  have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hNext := SpecTable.has_at hAr 0 rfl (fun _ _ _ _ _ h => h)
   have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=

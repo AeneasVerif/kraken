@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetSimpAttr
-public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 
 /-!
@@ -20,6 +20,192 @@ synthesizes 41-arm matcher `congr_eq_*` equations into downstream `.olean` artif
 set_option autoImplicit false
 
 attribute [arrset_simp] LeanQbe.T.Examples.Kissat.Spec.ArrVals.coe_eq_get
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Dense
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+
+public theorem densePropArrs_nodup : densePropArrs.Nodup := by decide
+public theorem denseUnitArrs_nodup : denseUnitArrs.Nodup := by decide
+public theorem resumeSparseArrs_nodup : resumeSparseArrs.Nodup := by decide
+public theorem enterDenseArrs_nodup : enterDenseArrs.Nodup := by decide
+
+public theorem expectedArrLen_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFieldTag) :
+    expectedArrLen h' a = expectedArrLen h a := by
+  cases a <;> first
+    | rfl
+    | exact congrArg (fun c : FullHdrCfg => c.max_vars.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => 2 * c.max_vars.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.max_vars.toNat + 1) hc
+    | exact congrArg (fun c : FullHdrCfg => 4 * c.max_vars.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => 2 * c.min_depth.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.arena_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.wcap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => 3 * c.delayed_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.red_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.extend_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.scratch_cap.toNat) hc
+
+public theorem Level0WitnessInv.lvl_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 :=
+  hw.vals_lvl_zero _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+public theorem Level0WitnessInv.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  hw.vals_level0_sound _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+public theorem Level0WitnessInv.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  hw.vals_level0_rsn_none _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+public theorem CoreWitnessInv.lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  hw.vals_lvl_le _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+public theorem CoreWitnessInv.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  hw.vals_level0_sound _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
+
+public theorem CoreWitnessInv.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  hw.vals_level0_rsn_none _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
+
+namespace DenseHdrFrame
+
+public theorem refl (h : FullHdr) : DenseHdrFrame h h :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : DenseHdrFrame h₁ h₂) (h₂₃ : DenseHdrFrame h₂ h₃) : DenseHdrFrame h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars, h₂₃.tmp_len.trans h₁₂.tmp_len,
+   h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.extend_len.trans h₁₂.extend_len,
+   h₂₃.delayed_len.trans h₁₂.delayed_len, h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val⟩
+
+end DenseHdrFrame
+
+namespace DensePropFrame
+
+public theorem refl (h : FullHdr) (vs : ArrVals) : DensePropFrame h h vs vs :=
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr} {vs₁ vs₂ vs₃ : ArrVals}
+    (h₁₂ : DensePropFrame h₁ h₂ vs₁ vs₂) (h₂₃ : DensePropFrame h₂ h₃ vs₂ vs₃) :
+    DensePropFrame h₁ h₃ vs₁ vs₃ :=
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.first_reducible.trans h₁₂.first_reducible, h₂₃.wlen.trans h₁₂.wlen,
+   h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
+   h₂₃.watch_vec.trans h₁₂.watch_vec, h₂₃.watch_stk.trans h₁₂.watch_stk,
+   h₂₃.arena_refs.trans h₁₂.arena_refs,
+   fun idx hi => (h₂₃.arena_tail idx (h₁₂.arena_len ▸ hi)).trans (h₁₂.arena_tail idx hi)⟩
+
+end DensePropFrame
+
+/-- Project `OccCountOk` directly from `DenseHdrBounds`, `ArrLensOk`, and `WatchStackLayout`. -/
+public theorem occCountOk_of_layout {h : FullHdr} {wvec wstk : List (BitVec 32)} {lit : BitVec 32}
+    (hb : DenseHdrBounds h) (hlit : lit.toNat < 2 * h.cur_vars.toNat)
+    (hwv : wvec.length = 4 * h.max_vars.toNat) (hws : wstk.length = h.wcap.toNat)
+    (hlay : WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk) :
+    OccCountOk wvec wstk lit := by
+  have hmx := hb.max_vars_lt
+  have hwc := hb.wcap_lt
+  unfold dimacsBound at hmx hwc
+  have hcv := hb.cur_vars_le
+  have hwl := hb.wlen_le
+  have hbd := hlay.bounds lit.toNat hlit
+  exact ⟨by omega, by omega, by omega, by omega⟩
+
+public theorem xor1_lt_two_mul {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
+  have hdiv : (l ^^^ 1) / 2 = l / 2 := by
+    apply Nat.eq_of_testBit_eq; intro k
+    rw [show (2 : Nat) = 2 ^ 1 from rfl, ← Nat.shiftRight_eq_div_pow, ← Nat.shiftRight_eq_div_pow]
+    simp only [Nat.testBit_shiftRight, Nat.testBit_xor]
+    have h1 : Nat.testBit 1 (1 + k) = false := by
+      rw [Nat.testBit_eq_decide_div_mod_eq,
+        Nat.div_eq_of_lt (Nat.one_lt_two_pow (by omega))]; rfl
+    simp [h1]
+  omega
+
+/-- Project `Level0WitnessInv` from `CoreWitnessInv` when `h.cur_level = 0#64`. -/
+public theorem CoreWitnessInv.toLevel0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (hl0 : h.cur_level = 0#64) : Level0WitnessInv F0 F_cur h vs := by
+  have hcl0 : h.cur_level.toNat = 0 := by rw [hl0]; rfl
+  refine
+    { cur_level_zero := hl0
+      ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := hw.arena
+      watches := hw.watches
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := fun l hl h1 => Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl h1)
+      vals_level0_sound := fun l hl h1 =>
+        hw.vals_level0_sound l hl h1 (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl h1))
+      trail_pos_inv := hw.trail_pos_inv
+      vals_level0_rsn_none := fun l hl h1 =>
+        hw.vals_level0_rsn_none l hl h1 (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl h1))
+      srch_ok := hw.srch_ok }
+
+
+/-- Lift `Level0WitnessInv` to `CoreWitnessInv` (no `frame_trail[0]` side condition: the
+`CoreWitnessInv.frame_trail_{lt,mono}` fields are guarded at level `0`). -/
+public theorem Level0WitnessInv.toCore0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
+    CoreWitnessInv F0 F_cur h vs := by
+  have hcl0 : h.cur_level.toNat = 0 := by rw [hw.cur_level_zero]; rfl
+  refine
+    { ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := hw.arena
+      watches := hw.watches
+      cur_level_le := by omega
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := fun l hl h1 hpos => by
+        have := hw.vals_lvl_zero l hl h1; omega
+      vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1]; omega
+      dec_earliest := fun _ j _ hj _ hpos => by
+        have := hw.lvl_zero j hj; omega
+      levels_inhabited := fun L h1 hle => by omega
+      vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
+      trail_pos_inv := hw.trail_pos_inv
+      vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
+      frame_trail_lt := fun L hL => by
+        have hLz : L = 0 := by omega
+        subst hLz; simp
+      frame_trail_mono := fun L1 L2 h12 hL2 => by
+        have h1 : L1 = 0 := by omega
+        have h2 : L2 = 0 := by omega
+        subst h1 h2; exact Nat.le_refl _
+      frame_trail_before_lt := fun L h1 hL => by omega
+      reason_inv := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      srch_ok := hw.srch_ok }
+
+end LeanQbe.T.Examples.Kissat.Spec.Dense
 
 namespace LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag
 

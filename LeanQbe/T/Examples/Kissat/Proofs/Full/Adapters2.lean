@@ -28,8 +28,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
-import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoLemmas
 import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic

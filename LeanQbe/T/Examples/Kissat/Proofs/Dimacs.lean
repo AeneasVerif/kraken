@@ -44,12 +44,12 @@ public theorem cert :
     SpecTable.has_at hSat 0 rfl (by xfree)
   have hDig : Γ.Has "kissat_is_digit" kissatIsDigitSpec :=
     SpecTable.has_at hSat 1 rfl (by xfree)
-  have hSkip := Spec.Dimacs.has_kissat_skip_ws_comments hSat
+  have hSkip := SpecTable.has_at hSat 2 rfl (fun _ _ _ _ _ h => h)
   have hWs1 : Γ.Has "kissat_skip_ws1" kissatSkipWs1Spec :=
     SpecTable.has_at hSat 3 rfl (by xfree)
   have hNat : Γ.Has "kissat_read_nat" kissatReadNatSpec :=
     SpecTable.has_at hSat 4 rfl (by xfree)
-  have hHdr := Spec.Dimacs.has_kissat_parse_header hSat
+  have hHdr := SpecTable.has_at hSat 5 rfl (fun _ _ _ _ _ h => h)
   have hLit : Γ.Has "kissat_next_lit" kissatNextLitSpec :=
     SpecTable.has_at hSat 6 rfl (fun _ _ _ _ _ h => h)
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_is_ws_wp Γ⟩,
