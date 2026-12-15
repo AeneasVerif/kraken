@@ -2265,6 +2265,7 @@ end R2P05UnsafeRec
             res_ur = self._r157_audit(d, env, "GROUP r3_unres_ur\nKraken.Layout Kraken.useUnresUR_eq\n")
             self.assertNotEqual(res_ur.returncode, 0, f"r3_ur passed!\n{res_ur.stdout}{res_ur.stderr}")
             self.assertIn("partial/opaque decl", res_ur.stderr, res_ur.stderr)
+            fx.run_r157_ec2_checks(self, d, env)
 
 
 if __name__ == "__main__":

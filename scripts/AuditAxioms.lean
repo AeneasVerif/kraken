@@ -1209,41 +1209,49 @@ private def verifyProofInKEnv (env curEnv : Environment) (trustedStd : Std.HashS
     return checkIn ke'
   catch _ => return false
 private partial def checkStructDecrease (env : Environment) (recPos : Std.HashMap Name Nat)
-    (origs smaller : Std.HashSet FVarId) (smallCtors : Array (Name × Array FVarId))
+    (origs smaller : Std.HashSet FVarId) (smallCtors : Array (Bool × Expr × Name × Array FVarId))
     (fuel : Nat) (e : Expr) : MetaM Bool := do
   if fuel == 0 then return false
   let mut e := e.consumeMData
   while e.isHeadBetaTarget do e := e.headBeta.consumeMData
   let isOrig (arg : Expr) : Bool := match arg.consumeMData with
     | .fvar fv => origs.contains fv | _ => false
-  let rec isSmallAux : Nat → Expr → Bool | 0, _ => false | d + 1, arg => match arg.consumeMData with
-    | .fvar fv => smaller.contains fv | .proj _ _ s => isOrig s || isSmallAux d s
-    | a@(.app ..) => match a.getAppFn.consumeMData, a.getAppArgs with
-      | .fvar fv, _ => smaller.contains fv
-      | .const cn _, as =>
-        if (cn == ``Eq.rec || cn == ``Eq.ndrec) && as.size == 6 then isSmallAux d as[3]!
-        else if (cn == ``Eq.recOn || cn == ``Eq.ndrecOn) && as.size == 6 then isSmallAux d as[5]!
-        else if (cn == ``cast || cn == ``Eq.mp || cn == ``Eq.mpr) && as.size == 4 then
-          isSmallAux d as[3]!
-        else match env.find? cn with
-            | some (.ctorInfo cv) =>
-              as.size == cv.numParams + cv.numFields && smallCtors.any fun (scn, sfvs) =>
-                scn == cn && sfvs.size == cv.numFields &&
-                allIdx cv.numFields fun k => as[cv.numParams + k]!.consumeMData == .fvar sfvs[k]!
+  let rec eqC : Nat → Expr → Expr → Bool
+    | 0, _, _ => false
+    | d + 1, a, b => let (a, b) := (a.consumeMData, b.consumeMData); a == b ||
+      (match a, a.getAppFn.consumeMData with
+      | .app .., .const cn _ => (env.find? cn).any fun ci => match ci with
+        | .ctorInfo cv => let as := a.getAppArgs; as.size == cv.numParams + cv.numFields &&
+          smallCtors.any fun (_, sm, scn, sfvs) => scn == cn && sm.consumeMData == b &&
+            sfvs.size == cv.numFields && allIdx cv.numFields fun k =>
+              eqC d as[cv.numParams + k]! (.fvar sfvs[k]!)
+        | _ => false
+      | _, _ => false)
+  let rec isSmallAux : Nat → Expr → Bool
+    | 0, _ => false
+    | d + 1, arg => match arg.consumeMData with
+      | .fvar fv => smaller.contains fv | .proj _ _ s => isOrig s || isSmallAux d s
+      | a@(.app ..) => match a.getAppFn.consumeMData, a.getAppArgs with
+        | .fvar fv, _ => smaller.contains fv
+        | .const cn _, as => if (#[``Eq.rec,``Eq.ndrec].contains cn && as.size == 6) ||
+            (#[``cast,``Eq.mp,``Eq.mpr].contains cn && as.size == 4) then isSmallAux d as[3]!
+          else if #[``Eq.recOn,``Eq.ndrecOn].contains cn && as.size == 6 then isSmallAux d as[5]!
+          else (env.find? cn).any fun ci => match ci with
+            | .ctorInfo cv => as.size == cv.numParams + cv.numFields &&
+              smallCtors.any fun (sM, _, scn, sfvs) => sM && scn == cn &&
+                sfvs.size == cv.numFields && allIdx cv.numFields fun k =>
+                  eqC d as[cv.numParams + k]! (.fvar sfvs[k]!)
             | _ => false
-      | _, _ => false
-    | _ => false
+        | _, _ => false
+      | _ => false
   let isSmall := isSmallAux 16
-  let checkAlt (alt : Expr) (nFields nBinders : Nat) (matched : Bool) (cSmall? : Option Name)
-      (extraArgs : Array Expr) : MetaM Bool :=
+  let checkAlt (alt : Expr) (nFields nBinders : Nat) (matched : Bool)
+      (cSmall? : Option (Bool × Expr × Name)) (extraArgs : Array Expr) : MetaM Bool :=
     Meta.lambdaBoundedTelescope alt nBinders fun xs altBody => do
-      let mut (origs', smaller', fvs) := (origs, smaller, (#[] : Array FVarId))
-      for k in [:min nFields xs.size] do
-        let fv := xs[k]!.fvarId!; fvs := fvs.push fv
-        if matched then smaller' := smaller'.insert fv
-      let smallCtors' := match cSmall? with
-        | some cn => if fvs.size == nFields then smallCtors.push (cn, fvs) else smallCtors
-        | none => smallCtors
+      let (smaller', fvs) := (List.range (min nFields xs.size)).foldl (init := (smaller, #[]))
+        fun (s, a) k => (cond matched (s.insert xs[k]!.fvarId!) s, a.push xs[k]!.fvarId!)
+      let smallCtors' := cSmall?.elim smallCtors fun (sM, sm, cn) =>
+        if fvs.size == nFields then smallCtors.push (sM, sm, cn, fvs) else smallCtors
       let rec peelExtra (k : Nat) (oS sS : Std.HashSet FVarId) (cur : Expr) : MetaM Bool := do
         let mut c := cur.consumeMData
         while c.isHeadBetaTarget do c := c.headBeta.consumeMData
@@ -1254,42 +1262,36 @@ private partial def checkStructDecrease (env : Environment) (recPos : Std.HashMa
               peelExtra (k + 1) (cond (isOrig ea) (oS.insert fv.fvarId!) oS)
                 (cond (isSmall ea) (sS.insert fv.fvarId!) sS) (b.instantiate1 fv)
         checkStructDecrease env recPos oS sS smallCtors' (fuel - 1) c
-      if xs.size == nBinders then peelExtra 0 origs' smaller' altBody
-      else checkStructDecrease env recPos origs' smaller' smallCtors' (fuel - 1) altBody
+      if xs.size == nBinders then peelExtra 0 origs smaller' altBody
+      else checkStructDecrease env recPos origs smaller' smallCtors' (fuel - 1) altBody
+  let go := checkStructDecrease env recPos
   match e with
   | .const n _ => return !recPos.contains n
   | .lam n t b bi =>
-    Meta.withLocalDecl n bi t fun fv =>
-      checkStructDecrease env recPos origs smaller smallCtors (fuel - 1) (b.instantiate1 fv)
+    Meta.withLocalDecl n bi t fun fv => go origs smaller smallCtors (fuel - 1) (b.instantiate1 fv)
   | .letE n t v b _ =>
-    if !(← checkStructDecrease env recPos origs smaller smallCtors (fuel - 1) v) then return false
+    if !(← go origs smaller smallCtors (fuel - 1) v) then return false
     Meta.withLetDecl n t v fun fv =>
-      let smaller' := cond (isSmall v) (smaller.insert fv.fvarId!) smaller
-      let origs' := cond (isOrig v) (origs.insert fv.fvarId!) origs
-      checkStructDecrease env recPos origs' smaller' smallCtors (fuel - 1) (b.instantiate1 fv)
-  | .proj _ _ s => checkStructDecrease env recPos origs smaller smallCtors (fuel - 1) s
+      go (cond (isOrig v) (origs.insert fv.fvarId!) origs)
+        (cond (isSmall v) (smaller.insert fv.fvarId!) smaller) smallCtors (fuel - 1)
+        (b.instantiate1 fv)
+  | .proj _ _ s | .mdata _ s => go origs smaller smallCtors (fuel - 1) s
   | .forallE .. | .lit _ | .sort _ | .bvar _ | .fvar _ | .mvar _ => return true
-  | .mdata _ b => checkStructDecrease env recPos origs smaller smallCtors (fuel - 1) b
   | .app .. =>
     let (fn, args) := (e.getAppFn.consumeMData, e.getAppArgs)
-    let checkArgs (lo hi : Nat) : MetaM Bool := do
-      for idx in [lo:hi] do
-        if !(← checkStructDecrease env recPos origs smaller smallCtors (fuel - 1) args[idx]!) then
-          return false
-      return true
+    let checkArgs (lo hi : Nat) : MetaM Bool := (List.range (hi - lo)).allM fun k =>
+      go origs smaller smallCtors (fuel - 1) args[lo + k]!
     if let .const n us := fn then
       if let some pos := recPos[n]? then
-        if h : pos < args.size then
-          if !isSmall args[pos] then return false
-          return ← args.allM (checkStructDecrease env recPos origs smaller smallCtors (fuel - 1))
-        else return false
+        return (if h : pos < args.size then isSmall args[pos] else false) &&
+          (← args.allM (go origs smaller smallCtors (fuel - 1)))
       if let some (.recInfo rv) := env.find? n then
         let (majorIdx, altsStart) := (rv.getMajorIdx, rv.getFirstMinorIdx)
         if majorIdx < args.size && altsStart + rv.numMinors <= args.size then
           let extra := args[majorIdx + 1 :].toArray
           if !(← checkArgs 0 altsStart) || !(← checkArgs (altsStart + rv.numMinors) args.size) then
             return false
-          let (matched, smMaj) := (isOrig args[majorIdx]! || isSmall args[majorIdx]!,
+          let (matched, sM) := (isOrig args[majorIdx]! || isSmall args[majorIdx]!,
             isSmall args[majorIdx]!)
           let minorInfos ← Meta.forallBoundedTelescope rv.type (altsStart + rv.numMinors)
               fun rxs _ => (Array.range rv.numMinors).mapM fun i => do
@@ -1300,7 +1302,7 @@ private partial def checkStructDecrease (env : Environment) (recPos : Std.HashMa
           for i in [:rv.numMinors] do
             let (ctor?, nFields, nBinders) := minorInfos[i]?.getD (none, 0, 0)
             if !(← checkAlt args[altsStart + i]! nFields nBinders matched
-                (if smMaj then ctor? else none) extra) then return false
+                (ctor?.map (sM, args[majorIdx]!, ·)) extra) then return false
           return true
       if (n == ``Eq.rec || n == ``Eq.ndrec || n == ``Eq.recOn || n == ``Eq.ndrecOn) &&
           args.size >= 6 then
@@ -1654,10 +1656,10 @@ private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd initMods
       irVis := vs.fold (·.insert ·) irVis
     checkStoredLcnf env cleanEnv e1 trustedStd newMap irVis recompDecls opts
   try
-    let some (m1, e1) ← runIn workEnv {} | return .ok false
-    if ← checkMap m1 e1 {} then return .ok true
-    let opts2 := Lean.Compiler.LCNF.compiler.small.set {} 0
-    if let some (m2, e2) ← runIn workEnv opts2 then if ← checkMap m2 e2 opts2 then return .ok true
+    let ec := Lean.Compiler.LCNF.compiler.extract_closed
+    let sm0 := Lean.Compiler.LCNF.compiler.small.set {} 0
+    for opts in #[{}, ec.set {} false, sm0, ec.set sm0 false] do
+      if let some (m, e) ← runIn workEnv opts then if ← checkMap m e opts then return .ok true
     return .ok false catch e => return .error (toString e)
 @[noinline] private def verifyIRRecompileIO (env : Environment)
     (trustedStd initMods : Std.HashSet Name) (kEnv? : Option Kernel.Environment)
