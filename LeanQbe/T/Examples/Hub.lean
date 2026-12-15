@@ -1311,6 +1311,8 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
+public import LeanQbe.T.Examples.LeanKernel.FullKernel
+public import LeanQbe.T.Examples.LeanKernel.FullKernelElf
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ContainersCpp

@@ -1,25 +1,8 @@
 #!/usr/bin/env bash
-# Portable ld.lld swap-in relinker for Lean 4.37.0 kernel verification.
-#
-# Resolves Lean sysroot (`LEAN_SYSROOT` or `lean --print-prefix`) and toolchain binaries dynamically
-# (zero hardcoded personal paths). Produces an isolated shadow/swapped toolchain copy where
-# `bin/leanchecker` is statically relinked with `ld.lld --wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb`
-# (plus kernel stats wrappers), linking the verified LeanQbe-emitted ELF64 objects
-# (`lk_wp_hook.o` for 71-fn `lkWpHookUnit` + `jit_wp_emit.o` for `jitWp{X64,A64}EmitUnit`)
-# and trusted `EnvPinned` DAG snapshot (`-fno-strict-aliasing`).
-#
-# Modes:
-#   --mode shadow : Differential shadow-check: runs BOTH verified hook (Stage T1 CoreVM for
-#                   `runSafeLqb0`, Stage T2 Mode-V Zero-SFI JIT for `runSafeLqb0Wp`) and
-#                   `__real_whnf_core`, verifying exact structural equality (`lk_ro_expr_eq`) +
-#                   `is_def_eq`, aborting on mismatch.
-#   --mode swap   : Fast swap-in: short-circuits `__real_whnf_core` whenever `lk_hook_eval_ro`
-#                   (Stage T1) or proof-gated Mode-V Zero-SFI JIT (Stage T2) succeeds, constructing
-#                   `Res.ok (Prod.mk rc outBuf)`.
-#   --mode smoke  : Builds `--mode swap` in a temporary directory and runs live kernel replay on
-#                   `--smoke-module` (`Init.Prelude`), a live Stage T1 `runSafeLqb0` trigger check
-#                   (`hook_hits > 0`), and a live Stage T2 `runSafeLqb0Wp` Mode-V JIT check
-#                   (`wp_jit_hits > 0`).
+# Portable ld.lld swap-in relinker for Lean 4.38.0 kernel verification.
+# Wraps `lean::type_checker::whnf_core_cached` + kernel stats via `ld.lld --wrap=`,
+# linking verified LeanQbe ELF64 objects (`lk_wp_hook.o` + `jit_wp_emit.o`) and EnvPinned DAG.
+# Modes: --mode shadow | swap | smoke | full-shadow | full-swap.
 
 set -euo pipefail
 
@@ -29,7 +12,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MODE="smoke"
 SYSROOT="${LEAN_SYSROOT:-}"
 OUT_DIR=""
-WRAP_SYMS="_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb,lean_add_decl,lean_kernel_check,lean_kernel_whnf,lean_kernel_is_def_eq"
+WRAP_SYMS="_ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb,lean_add_decl,lean_kernel_check,lean_kernel_whnf,lean_kernel_is_def_eq"
 WRAP_LK2B=0
 NO_DEFAULT_SHIM=0
 KEEP_TMP=0
@@ -42,23 +25,10 @@ REPLACE_OBJS=()
 
 usage() {
   cat <<'EOF'
-Usage: build_swapped_toolchain.sh [OPTIONS]
-
-Options:
-  --mode <shadow|swap|smoke>  Build mode (default: smoke)
-  --sysroot <dir>             Lean toolchain prefix (default: $LEAN_SYSROOT or `lean --print-prefix`)
-  --out-dir <dir>             Output toolchain directory (default: fresh dir under ${TMPDIR:-/tmp})
-  --wrap-syms <csv>           Comma-separated kernel symbols to wrap with ld.lld --wrap=
-  --wrap-lk2b                 Also wrap LK-2b symbols (lean_level_eq, lean_expr_equal, lean_expr_eqv)
-  --no-default-shim           Do not compile the built-in C/C++ wrapper & hook (use --hook-src/--hook-obj)
-  --hook-src <file.c>         Compile & link an additional hook C source (repeatable)
-  --hook-obj <file.o>         Link an additional precompiled hook object (repeatable)
-  --extra-inc <dir>           Add an include directory for compiling hook/shim sources (repeatable)
-  --replace-obj <m.o=path.o>  Replace member `m.o` inside scratch copy of `libleancpp.a` (repeatable)
-  --smoke-module <Mod>        Module to replay with swapped leanchecker in smoke mode (default: Init.Prelude)
-  --elan-link <name>          Register output directory via `elan toolchain link <name>` (opt-in only)
-  --keep                      Keep temporary output directory after smoke mode
-  -h, --help                  Show this help
+Usage: build_swapped_toolchain.sh [--mode shadow|swap|smoke|full-shadow|full-swap]
+  [--sysroot DIR] [--out-dir DIR] [--wrap-syms CSV] [--wrap-lk2b] [--no-default-shim]
+  [--hook-src F] [--hook-obj O] [--extra-inc D] [--replace-obj m.o=p.o]
+  [--smoke-module M] [--elan-link NAME] [--keep]
 EOF
 }
 
@@ -84,7 +54,14 @@ done
 
 case "$MODE" in
   shadow|swap|smoke) ;;
-  *) echo "ERROR: invalid --mode '$MODE' (expected shadow|swap|smoke)" >&2; exit 2 ;;
+  full-shadow|full-swap)
+    FK_ARGS=(--mode "$MODE")
+    [ -n "$SYSROOT" ] && FK_ARGS+=(--sysroot "$SYSROOT")
+    [ -n "$OUT_DIR" ] && FK_ARGS+=(--out-dir "$OUT_DIR")
+    [ "$KEEP_TMP" -eq 1 ] && FK_ARGS+=(--keep)
+    exec bash "$SCRIPT_DIR/build_full_kernel_toolchain.sh" "${FK_ARGS[@]}"
+    ;;
+  *) echo "ERROR: invalid --mode '$MODE' (expected shadow|swap|smoke|full-shadow|full-swap)" >&2; exit 2 ;;
 esac
 
 # 1. Dynamic Lean toolchain resolution
@@ -569,8 +546,12 @@ private def escCStr (s : String) : String := Id.run do
       let (ctC, nm5, narr5) ← emitNameList ind.ctors nm4 narr4
       nameMap := nm5; nameNodes := narr5
       let ir := if ind.isRec then 1 else 0
-      let irf := if ind.isReflexive then 1 else 0
-      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_induct({cvExpr}, {ind.numParams}u, {ind.numIndices}u, {allC}, {ctC}, {ind.numNested}u, {ir}u, 0u, {irf}u), LK_PIN_KIND_INDUCT);"
+      let f2 := if ind.isImpredicative then 1 else 0
+      let f3 := if ind.isK then 1 else 0
+      let f4 := if ind.hasProjections then 1 else 0
+      let f5 := if ind.hasEta then 1 else 0
+      let f6 := if ind.hasLargeElim then 1 else 0
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_induct({cvExpr}, {ind.numParams}u, {ind.numIndices}u, {allC}, {ctC}, {ind.numNested}u, {ir}u, 0u, {f2}u, {f3}u, {f4}u, {f5}u, {f6}u), LK_PIN_KIND_INDUCT);"
     | .ctorInfo c =>
       if c.isUnsafe then throwError "refusing to pin unsafe ctor {nm}"
       let (ii, nm4, narr4) ← emitName c.induct nameMap nameNodes
@@ -675,13 +656,14 @@ private def escCStr (s : String) : String := Id.run do
     "  lean_ctor_set_uint8(v, 4 * sizeof(void*), saf);",
     "  lean_object* o = lean_alloc_ctor(1, 1, 0); lean_ctor_set(o, 0, v); return o;",
     "}",
-    "static inline lean_object* lk_mk_induct(lean_object* cv, uint64_t np, uint64_t ni, lean_object* all, lean_object* cts, uint64_t nn, uint8_t ir, uint8_t iu, uint8_t irf) {",
-    "  lean_object* v = lean_alloc_ctor(0, 6, 3);",
+    "static inline lean_object* lk_mk_induct(lean_object* cv, uint64_t np, uint64_t ni, lean_object* all, lean_object* cts, uint64_t nn, uint8_t ir, uint8_t iu, uint8_t imp, uint8_t ik, uint8_t hp, uint8_t he, uint8_t hle) {",
+    "  lean_object* v = lean_alloc_ctor(0, 6, 7);",
     "  lean_ctor_set(v, 0, cv); lean_ctor_set(v, 1, lean_uint64_to_nat(np)); lean_ctor_set(v, 2, lean_uint64_to_nat(ni));",
     "  lean_ctor_set(v, 3, all); lean_ctor_set(v, 4, cts); lean_ctor_set(v, 5, lean_uint64_to_nat(nn));",
-    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 0, ir);",
-    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 1, iu);",
-    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 2, irf);",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 0, ir); lean_ctor_set_uint8(v, 6 * sizeof(void*) + 1, iu);",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 2, imp); lean_ctor_set_uint8(v, 6 * sizeof(void*) + 3, ik);",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 4, hp); lean_ctor_set_uint8(v, 6 * sizeof(void*) + 5, he);",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 6, hle);",
     "  lean_object* o = lean_alloc_ctor(5, 1, 0); lean_ctor_set(o, 0, v); return o;",
     "}",
     "static inline lean_object* lk_mk_ctor(lean_object* cv, lean_object* ind, uint64_t cidx, uint64_t np, uint64_t nf, uint8_t iu) {",
@@ -795,42 +777,21 @@ typedef int64_t i64;
 #include "lk_proof_gate.h"
 #include "lk_hook_abi.h"
 
-/* Non-trivial 8-byte RAII return wrapper matching lean::expr (lean::object_ref) ABI on both
- * x86-64 SysV (hidden sret in %rdi) and AArch64 AAPCS64 (hidden sret in x8). */
 struct LkExprRet {
   lean_object* m_obj;
-
   explicit LkExprRet(lean_object* o = nullptr) noexcept : m_obj(o) {}
-  LkExprRet(const LkExprRet& o) noexcept : m_obj(o.m_obj) {
-    if (m_obj) lean_inc(m_obj);
-  }
-  LkExprRet(LkExprRet&& o) noexcept : m_obj(o.m_obj) {
-    o.m_obj = nullptr;
-  }
+  LkExprRet(const LkExprRet& o) noexcept : m_obj(o.m_obj) { if (m_obj) lean_inc(m_obj); }
+  LkExprRet(LkExprRet&& o) noexcept : m_obj(o.m_obj) { o.m_obj = nullptr; }
   LkExprRet& operator=(const LkExprRet& o) noexcept {
-    if (this != &o) {
-      if (o.m_obj) lean_inc(o.m_obj);
-      if (m_obj) lean_dec(m_obj);
-      m_obj = o.m_obj;
-    }
+    if (this != &o) { if (o.m_obj) lean_inc(o.m_obj); if (m_obj) lean_dec(m_obj); m_obj = o.m_obj; }
     return *this;
   }
   LkExprRet& operator=(LkExprRet&& o) noexcept {
-    if (this != &o) {
-      if (m_obj) lean_dec(m_obj);
-      m_obj = o.m_obj;
-      o.m_obj = nullptr;
-    }
+    if (this != &o) { if (m_obj) lean_dec(m_obj); m_obj = o.m_obj; o.m_obj = nullptr; }
     return *this;
   }
-  ~LkExprRet() noexcept {
-    if (m_obj) lean_dec(m_obj);
-  }
-  lean_object* release() noexcept {
-    lean_object* r = m_obj;
-    m_obj = nullptr;
-    return r;
-  }
+  ~LkExprRet() noexcept { if (m_obj) lean_dec(m_obj); }
+  lean_object* release() noexcept { lean_object* r = m_obj; m_obj = nullptr; return r; }
 };
 
 static_assert(sizeof(LkExprRet) == sizeof(lean_object*),
@@ -838,11 +799,10 @@ static_assert(sizeof(LkExprRet) == sizeof(lean_object*),
 static_assert(!std::is_trivially_copyable<LkExprRet>::value,
               "LkExprRet must be non-trivial to match lean::expr sret ABI");
 
-/* Lean C++ kernel ABI via asm aliases (C++ linkage -> exact SysV/AAPCS64 sret lowering). */
 extern LkExprRet lk_real_whnf_core(
     void* tc, lean_object* const* e_ptr,
-    uint8_t cheap_rec, uint8_t cheap_proj)
-    __asm__("__real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb");
+    uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache)
+    __asm__("__real__ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb");
 extern LkExprRet lk_tc_whnf(
     void* tc, lean_object* const* e_ptr)
     __asm__("_ZN4lean12type_checker4whnfERKNS_4exprE");
@@ -860,8 +820,8 @@ extern void lk_local_ctx_ctor(lean_object** lctx_ptr)
 __attribute__((visibility("default")))
 LkExprRet lk_wrap_whnf_core(
     void* tc, lean_object* const* e_ptr,
-    uint8_t cheap_rec, uint8_t cheap_proj)
-    __asm__("__wrap__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb");
+    uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache)
+    __asm__("__wrap__ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb");
 
 struct LkRawMpz {
   int _mp_alloc;
@@ -946,6 +906,7 @@ static LkHookConfig g_cfg;
 static LkWpHookConfig g_wp_cfg;
 static u64 g_nm_CallSafeWithin = 0ULL;
 static lean_object* g_nm_Nat_zero = nullptr;
+static lean_object* g_nm_Quots[4] = { nullptr, nullptr, nullptr, nullptr };
 [[maybe_unused]] static lean_object* g_nm_Prod_mk = nullptr;
 [[maybe_unused]] static lean_object* g_nm_Res_ok = nullptr;
 static lean_object* g_expr_lit_zero = nullptr;
@@ -971,6 +932,15 @@ static void lk_init_once(void) {
   lean_inc(nm_Nat);
   g_nm_Nat_zero = lean_name_mk_string(nm_Nat, lean_mk_string("zero"));
   lean_mark_persistent(g_nm_Nat_zero);
+  lean_object* nm_Q = lean_name_mk_string(lean_box(0), lean_mk_string("Quot"));
+  lean_mark_persistent(nm_Q);
+  g_nm_Quots[0] = nm_Q;
+  static const char* const kQS[3] = { "mk", "lift", "ind" };
+  for (int i = 0; i < 3; i++) {
+    lean_inc(nm_Q);
+    g_nm_Quots[i + 1] = lean_name_mk_string(nm_Q, lean_mk_string(kQS[i]));
+    lean_mark_persistent(g_nm_Quots[i + 1]);
+  }
 
   lean_object* lit0 = lean_alloc_ctor(0, 1, 0);
   lean_ctor_set(lit0, 0, lean_box(0));
@@ -1122,7 +1092,6 @@ struct LkInHookGuard {
   LkInHookGuard& operator=(const LkInHookGuard&) = delete;
 };
 
-/* Per-ConstMap verified EnvPinned cache (retains a ref to cmap to prevent ABA reuse). */
 struct LkEnvCacheEntry {
   lean_object* cmap;
   u64 local_root;
@@ -1130,6 +1099,7 @@ struct LkEnvCacheEntry {
   u64 cache_opt;
   u64 tree;
   u64 verified_pins;
+  uint8_t quot_init;
 };
 static constexpr size_t LK_ENV_CACHE_CAP = 8u;
 static pthread_mutex_t g_env_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -1137,7 +1107,6 @@ static LkEnvCacheEntry g_env_cache[LK_ENV_CACHE_CAP];
 static size_t g_env_cache_len = 0u;
 static size_t g_env_cache_next = 0u;
 
-/* Append-only W^X compiled Mode-V JIT code cache keyed by exact LQB0 program bytes. */
 struct LkJitCacheEntry {
   uint8_t* prog_bytes;
   size_t prog_len;
@@ -1173,7 +1142,6 @@ static inline lean_object* lk_extract_tc_env(void* tc) {
   return env;
 }
 
-/* Synchronized forcing of lazy ImportedTree thunks along a single Name's path. */
 static void lk_force_imported_tree_for_name(lean_object* iconsts, u64 name_obj) {
   if (!iconsts || lean_is_scalar(iconsts) || lean_ctor_num_objs(iconsts) < 2u) return;
   lean_object* root_tree = lean_ctor_get(iconsts, 1u);
@@ -1196,7 +1164,6 @@ static void lk_force_imported_tree_for_name(lean_object* iconsts, u64 name_obj) 
     lean_object* cs = lean_ctor_get(tr, 2u);
     if (tag == LK_H_ITREE_LAZY) {
       if (!cs || lean_is_scalar(cs) || lean_obj_tag(cs) != LK_H_TAG_THUNK) break;
-      /* Synchronized acquire/force via Lean's own thunk runtime. */
       cs = lean_thunk_get(cs);
     }
     if (!cs || lean_is_scalar(cs)) break;
@@ -1215,7 +1182,6 @@ static void lk_force_imported_tree_for_pins(
   __atomic_thread_fence(__ATOMIC_ACQUIRE);
 }
 
-/* Drain expr_stk[0..sp) enqueuing Expr.const.declName and Expr.proj.typeName into vis. */
 static bool lk_force_drain_expr_stk(
     u64* stk, u64 expr_cap, u64 sp, u64* vis, u64 vis_cap, u64* vis_len, u64* steps) {
   while (sp > 0ULL) {
@@ -1267,9 +1233,6 @@ static bool lk_force_drain_expr_stk(
   return true;
 }
 
-/* Pre-force every lazy ImportedTree thunk transitively referenced by proof_o (mirroring
- * lk_ro_check_expr_std3's full BFS: Expr.const, Expr.proj.typeName, InductiveVal.{all,ctors},
- * ConstructorVal.induct, RecursorVal.{all,rules[].ctor}, and cinfo exprs). */
 static void lk_force_imported_tree_for_expr(
     lean_object* env, lean_object* proof_o, LkTlsBuffers& tls) {
   if (!env || !proof_o || lean_is_scalar(proof_o)) return;
@@ -1314,14 +1277,39 @@ static void lk_force_imported_tree_for_expr(
   __atomic_thread_fence(__ATOMIC_ACQUIRE);
 }
 
+static bool lk_verify_quot_ok(lean_object* env, lean_object* iconsts) {
+  if (!env || lean_is_scalar(env)) return false;
+  if (lean_ctor_get_uint8(env, lean_ctor_num_objs(env) * sizeof(void*)) == 0u) return false;
+  u64 pbuf[64];
+  for (uint32_t k = 0u; k < 4u; k++) {
+    lean_object* nm = g_nm_Quots[k];
+    if (!nm) return false;
+    lk_force_imported_tree_for_name(iconsts, (u64)(uintptr_t)nm);
+    lean_inc(env); lean_inc(nm);
+    LkExprRet opt(lean_environment_find(env, nm));
+    if (!opt.m_obj || lean_is_scalar(opt.m_obj) || lean_obj_tag(opt.m_obj) != LK_H_OPT_SOME) return false;
+    lean_object* ci = lean_ctor_get(opt.m_obj, 0u);
+    if (!ci || lean_is_scalar(ci) || lean_obj_tag(ci) != 4u) return false;
+    lean_object* qv = lean_ctor_get(ci, 0u);
+    if (!qv || lean_is_scalar(qv) || lean_ctor_get_uint8(qv, sizeof(void*)) != (uint8_t)k) return false;
+    u64 ro = lk_ro_env_find((u64)(uintptr_t)env, (u64)(uintptr_t)nm, (u64)(uintptr_t)pbuf, 64ULL);
+    if (ro == 0ULL || (ro & 1ULL) != 0ULL) return false;
+    lean_object* rci = (lean_object*)(uintptr_t)ro;
+    if (lean_obj_tag(rci) != 4u) return false;
+    lean_object* rqv = lean_ctor_get(rci, 0u);
+    if (!rqv || lean_is_scalar(rqv) || lean_ctor_get_uint8(rqv, sizeof(void*)) != (uint8_t)k) return false;
+  }
+  return true;
+}
+
 static bool lk_verify_pins_cached(
     lean_object* env, const LkPinEntry* pins, u64 num_pins, LkHookWorklist* wl) {
   lean_object* cmap = lean_ctor_get(env, LK_H_ENV_CONSTANTS_IDX);
   lean_object* local_root = lean_ctor_get(cmap, LK_H_CMAP_LOCAL_IDX);
   lean_object* iconsts = lean_ctor_get(cmap, LK_H_CMAP_IMPORTED_IDX);
-  if (!iconsts || lean_is_scalar(iconsts) || lean_ctor_num_objs(iconsts) < 2u) {
-    return false;
-  }
+  if (!iconsts || lean_is_scalar(iconsts) || lean_ctor_num_objs(iconsts) < 2u) return false;
+  uint8_t qi = lean_ctor_get_uint8(env, lean_ctor_num_objs(env) * sizeof(void*));
+  if (qi == 0u) return false;
   u64 k_local = (u64)(uintptr_t)local_root;
   u64 k_iconsts = (u64)(uintptr_t)iconsts;
   u64 k_cache = (u64)(uintptr_t)lean_ctor_get(iconsts, 0u);
@@ -1330,22 +1318,18 @@ static bool lk_verify_pins_cached(
   {
     LkMutexLock lk(&g_env_cache_mtx);
     for (size_t i = 0; i < g_env_cache_len; i++) {
-      if (g_env_cache[i].cmap == cmap &&
-          g_env_cache[i].local_root == k_local &&
-          g_env_cache[i].iconsts == k_iconsts &&
-          g_env_cache[i].cache_opt == k_cache &&
-          g_env_cache[i].tree == k_tree &&
+      if (g_env_cache[i].cmap == cmap && g_env_cache[i].local_root == k_local &&
+          g_env_cache[i].iconsts == k_iconsts && g_env_cache[i].cache_opt == k_cache &&
+          g_env_cache[i].tree == k_tree && g_env_cache[i].quot_init == qi &&
           g_env_cache[i].verified_pins >= num_pins) {
         return true;
       }
     }
   }
 
-  /* 1. Force any lazy ImportedTree thunks along pinned paths with release-acquire fence. */
+  if (!lk_verify_quot_ok(env, iconsts)) return false;
   lk_force_imported_tree_for_pins(iconsts, pins, num_pins);
 
-  /* 2. Verify EVERY pin via lean_environment_find (checks map2 AND ImportedConsts.cache? so
-   *    a tampered LookupCache cannot split-view bypass EnvPinned). */
   for (u64 pi = 0; pi < num_pins; pi++) {
     lean_object* nm_obj = (lean_object*)(uintptr_t)pins[pi].name_obj;
     lean_inc(env);
@@ -1362,7 +1346,6 @@ static bool lk_verify_pins_cached(
     }
   }
 
-  /* 3. Verify read-only C0 EnvPinned across map2 + map1.tree. */
   if (lk_ro_verify_env_pinned(
           (u64)(uintptr_t)env, (u64)(uintptr_t)pins,
           num_pins, (u64)(uintptr_t)wl) == 0u) {
@@ -1371,14 +1354,10 @@ static bool lk_verify_pins_cached(
 
   LkMutexLock lk(&g_env_cache_mtx);
   for (size_t i = 0; i < g_env_cache_len; i++) {
-    if (g_env_cache[i].cmap == cmap &&
-        g_env_cache[i].local_root == k_local &&
-        g_env_cache[i].iconsts == k_iconsts &&
-        g_env_cache[i].cache_opt == k_cache &&
-        g_env_cache[i].tree == k_tree) {
-      if (num_pins > g_env_cache[i].verified_pins) {
-        g_env_cache[i].verified_pins = num_pins;
-      }
+    if (g_env_cache[i].cmap == cmap && g_env_cache[i].local_root == k_local &&
+        g_env_cache[i].iconsts == k_iconsts && g_env_cache[i].cache_opt == k_cache &&
+        g_env_cache[i].tree == k_tree && g_env_cache[i].quot_init == qi) {
+      if (num_pins > g_env_cache[i].verified_pins) g_env_cache[i].verified_pins = num_pins;
       return true;
     }
   }
@@ -1387,7 +1366,7 @@ static bool lk_verify_pins_cached(
   if (slot < g_env_cache_len && g_env_cache[slot].cmap != nullptr) {
     lean_dec(g_env_cache[slot].cmap);
   }
-  g_env_cache[slot] = { cmap, k_local, k_iconsts, k_cache, k_tree, num_pins };
+  g_env_cache[slot] = { cmap, k_local, k_iconsts, k_cache, k_tree, num_pins, qi };
   g_env_cache_next = (slot + 1u) % LK_ENV_CACHE_CAP;
   return true;
 }
@@ -1396,7 +1375,6 @@ static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
   return lk_verify_pins_cached(env, g_cfg.pins, g_cfg.num_pins, wl);
 }
 
-/* Linear O(N) encodeBytesNat -> canonical Lean Nat via scalar (len <= 7) or GMP import (len >= 8). */
 static lean_object* lk_bytes_to_nat(const uint8_t* buf, uint64_t len,
                                     LkHeapBuf<u8>& scratch) {
   if (len <= 7ULL) {
@@ -1558,60 +1536,42 @@ static void lk_debug_env_unpinned(lean_object* env, LkHookWorklist* wl) {
   }
 }
 
-/* Out-of-line slow path so recursive __wrap_whnf_core keeps a tiny stack frame (< 128 B). */
 [[gnu::noinline]] static LkExprRet lk_whnf_core_hook_slow(
-    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj,
+    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache,
     lean_object* fn, lean_object* a0, lean_object* a1, lean_object* a2, lean_object* a3,
     bool* handled) {
   (void)cheap_rec;
   (void)cheap_proj;
+  (void)cache;
   *handled = false;
   LkInHookGuard in_hook;
 
-  /* 1. O(1) groundness check BEFORE EnvPinned or tc.whnf (prevents work on open terms). */
-  if (lk_ro_expr_is_ground((u64)(uintptr_t)(*e_ptr)) == 0u) {
-    return LkExprRet(nullptr);
-  }
-
+  if (lk_ro_expr_is_ground((u64)(uintptr_t)(*e_ptr)) == 0u) return LkExprRet(nullptr);
   lean_object* env = lk_extract_tc_env(tc);
-  if (!env) {
-    return LkExprRet(nullptr);
-  }
-
+  if (!env) return LkExprRet(nullptr);
   static thread_local LkTlsBuffers tls;
-  if (!tls.wl_pairs.data() || tls.wl_pairs.size() < 2u) {
-    return LkExprRet(nullptr);
-  }
+  if (!tls.wl_pairs.data() || tls.wl_pairs.size() < 2u) return LkExprRet(nullptr);
   LkHookWorklist wl;
   wl.pairs = tls.wl_pairs.data();
   wl.cap_pairs = tls.wl_pairs.size() / 2u;
   wl.max_steps = 1000000ULL;
-
-  /* 2. Check cached EnvPinned + LookupCache parity BEFORE eager tc.whnf(raw_args[i]). */
   if (!lk_verify_env_pinned_cached(env, &wl)) {
     __atomic_fetch_add(&g_lk_hook_reject_cnt, 1ULL, __ATOMIC_RELAXED);
     __atomic_fetch_add(&g_lk_err_env_unpinned_cnt, 1ULL, __ATOMIC_RELAXED);
     lk_debug_env_unpinned(env, &wl);
     return LkExprRet(nullptr);
   }
-
-  /* 3. Normalize 4 Nat arguments with full RAII exception safety. */
   lean_object* raw_args[4] = { a0, a1, a2, a3 };
   LkExprRet norm_args[4];
   for (int i = 0; i < 4; i++) {
     norm_args[i] = lk_normalize_nat_arg(tc, raw_args[i]);
-    if (!norm_args[i].m_obj) {
-      return LkExprRet(nullptr);
-    }
+    if (!norm_args[i].m_obj) return LkExprRet(nullptr);
   }
-
   lean_inc(fn);
   lean_object* app1 = lean_expr_mk_app(fn, norm_args[0].release());
   lean_object* app2 = lean_expr_mk_app(app1, norm_args[1].release());
   lean_object* app3 = lean_expr_mk_app(app2, norm_args[2].release());
   LkExprRet norm_app(lean_expr_mk_app(app3, norm_args[3].release()));
-
-  /* 4. O(1) trigger recognition & payload sizing (no redundant EnvPinned scan). */
   LkLqb0Scratch sc;
   memset(&sc, 0, sizeof(sc));
   u32 trig_err = lk_ro_recognize_trigger(
@@ -1620,7 +1580,6 @@ static void lk_debug_env_unpinned(lean_object* env, LkHookWorklist* wl) {
     __atomic_fetch_add(&g_lk_hook_reject_cnt, 1ULL, __ATOMIC_RELAXED);
     return LkExprRet(nullptr);
   }
-
   u64 prog_len = 0ULL, in_len = 0ULL;
   if (lk_ro_sized_bytes_len(sc.trig.prog_nat, (u64)(uintptr_t)&prog_len) == 0u ||
       lk_ro_sized_bytes_len(sc.trig.inbuf_nat, (u64)(uintptr_t)&in_len) == 0u ||
@@ -1629,43 +1588,29 @@ static void lk_debug_env_unpinned(lean_object* env, LkHookWorklist* wl) {
     __atomic_fetch_add(&g_lk_hook_reject_cnt, 1ULL, __ATOMIC_RELAXED);
     return LkExprRet(nullptr);
   }
-
   const u64 max_work_cap = LK_LQB0_MAX_ARENA_LEN + 1048576ULL;
   u64 prog_cap = (prog_len > 0ULL) ? prog_len : 1ULL;
   u64 in_cap = (in_len > 0ULL) ? in_len : 1ULL;
   u64 work_cap = in_len + sc.trig.scr_len + 65536ULL;
   if (work_cap < 4096ULL) work_cap = 4096ULL;
   if (work_cap > max_work_cap) work_cap = max_work_cap;
-
   if (!tls.prog_buf.resize((size_t)prog_cap) || !tls.in_buf.resize((size_t)in_cap)) {
     return LkExprRet(nullptr);
   }
   if (tls.work_buf.size() < (size_t)work_cap) {
-    if (!tls.work_buf.resize((size_t)work_cap)) {
-      return LkExprRet(nullptr);
-    }
+    if (!tls.work_buf.resize((size_t)work_cap)) return LkExprRet(nullptr);
   } else {
     work_cap = (u64)tls.work_buf.size();
     if (work_cap > max_work_cap) work_cap = max_work_cap;
   }
-
-  /* 5. Verified C0 lk_hook_eval_ro with working work_buf growth on LK_HOOK_ERR_BUF_OVERFLOW. */
   LkHookOut out;
   memset(&out, 0, sizeof(out));
   u32 eval_ok = 0u;
   for (;;) {
-    sc.prog_buf = tls.prog_buf.data();
-    sc.prog_cap = prog_cap;
-    sc.prog_len = 0ULL;
-    sc.in_buf = tls.in_buf.data();
-    sc.in_cap = in_cap;
-    sc.in_len = 0ULL;
-    sc.work_buf = tls.work_buf.data();
-    sc.work_cap = work_cap;
-    sc.cfg_scr_len = 0ULL;
-    sc.cfg_fuel = 0ULL;
-    sc.cfg_work_len = 0ULL;
-    sc.out_off = 0ULL;
+    sc.prog_buf = tls.prog_buf.data(); sc.prog_cap = prog_cap; sc.prog_len = 0ULL;
+    sc.in_buf = tls.in_buf.data(); sc.in_cap = in_cap; sc.in_len = 0ULL;
+    sc.work_buf = tls.work_buf.data(); sc.work_cap = work_cap;
+    sc.cfg_scr_len = 0ULL; sc.cfg_fuel = 0ULL; sc.cfg_work_len = 0ULL; sc.out_off = 0ULL;
     memset(&out, 0, sizeof(out));
 
     uint64_t t_vm0 = lk_mono_ns();
@@ -1699,7 +1644,7 @@ static void lk_debug_env_unpinned(lean_object* env, LkHookWorklist* wl) {
       return LkExprRet(nullptr);
     }
 #ifdef LK_MODE_SHADOW
-    LkExprRet real_res = lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    LkExprRet real_res = lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
     LkExprRet wreal = lk_tc_whnf(tc, &real_res.m_obj);
     uint8_t def_ok = _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(
         tc, &wreal.m_obj, &res_expr.m_obj);
@@ -1753,7 +1698,6 @@ static uint64_t lk_fnv1a64(const uint8_t* data, size_t len) noexcept {
   return h;
 }
 
-/* Minimal W^X Mode-V JIT compiler & program-bytes cache (NEVER RWX simultaneously!). */
 static bool lk_jit_wp_get_or_compile(
     const uint8_t* prog_bytes, size_t prog_len, LkTlsBuffers& tls,
     void** out_code_map, uint64_t* out_eff_out_len, uint64_t* out_eff_max_depth,
@@ -1774,7 +1718,6 @@ static bool lk_jit_wp_get_or_compile(
     }
   }
 
-  /* Emit native code via verified C0 jitwpx64_emit / jitwpa64_emit (1-retry growth on 2/3). */
   u64 work_words = ((u64)prog_len >> 3ULL) + 16ULL;
   if (work_words < 256ULL) work_words = 256ULL;
   u64 code_cap = (u64)prog_len * 16ULL;
@@ -1824,7 +1767,6 @@ static bool lk_jit_wp_get_or_compile(
     return false;
   }
 
-  /* Strict W^X: mmap(RW) -> memcpy -> mprotect(RX) (never PROT_WRITE|PROT_EXEC). */
   long ps = sysconf(_SC_PAGESIZE);
   size_t page_sz = (ps > 0) ? (size_t)ps : 4096u;
   size_t map_len = ((size_t)total_bytes + page_sz - 1u) & ~(page_sz - 1u);
@@ -1875,24 +1817,16 @@ static bool lk_jit_wp_get_or_compile(
   return true;
 }
 
-/* Stage T2 Mode-V Zero-SFI Native JIT slow path for 5-arg `runSafeLqb0Wp prog inBuf scrLen fuel h`.
- * Enforces:
- *   1. O(1) groundness on e and h + LkInHookGuard re-entrancy guard.
- *   2. Verified EnvPinned (incl. runSafeLqb0Wp, CallSafeWithin, std3 axioms) + LookupCache parity.
- *   3. Verified strictly read-only lk_hook_prepare_wp_ro (trigger + lk_ro_check_expr_std3 + EnvPinned).
- *   4. Empty-lctx fresh kernel type_checker verification that h : CallSafeWithin prog inBuf scrLen fuel.
- *   5. Verified jitwpx64_emit / jitwpa64_emit -> W^X mmap/mprotect -> 5-arg native call.
- * Fail-closed fallback to vanilla whnf_core on any failure. */
 [[gnu::noinline]] static LkExprRet lk_whnf_core_wp_slow(
-    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj,
+    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache,
     lean_object* fn, lean_object* a0, lean_object* a1, lean_object* a2, lean_object* a3,
     lean_object* a4, bool* handled) {
   (void)cheap_rec;
   (void)cheap_proj;
+  (void)cache;
   *handled = false;
   LkInHookGuard in_hook;
 
-  /* 1. Fast O(1) ground check on both whole application and proof term h. */
   if (lk_ro_expr_is_ground((u64)(uintptr_t)(*e_ptr)) == 0u ||
       lk_ro_expr_is_ground((u64)(uintptr_t)a4) == 0u) {
     return LkExprRet(nullptr);
@@ -1912,14 +1846,12 @@ static bool lk_jit_wp_get_or_compile(
   wl.cap_pairs = tls.wl_pairs.size() / 2u;
   wl.max_steps = 1000000ULL;
 
-  /* 2. Cached EnvPinned + LookupCache parity for full WP pin set (incl. std3 axioms). */
   if (!lk_verify_pins_cached(env, g_wp_cfg.pins, g_wp_cfg.num_pins, &wl)) {
     __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
     __atomic_fetch_add(&g_lk_err_env_unpinned_cnt, 1ULL, __ATOMIC_RELAXED);
     return LkExprRet(nullptr);
   }
 
-  /* 3. Construct fresh empty-lctx kernel type_checker (immune to caller's lctx = [x : False]!). */
   LkFreshTypeChecker fresh_tc(env);
   lean_object* raw_args[4] = { a0, a1, a2, a3 };
   LkExprRet norm_args[4];
@@ -1936,7 +1868,6 @@ static bool lk_jit_wp_get_or_compile(
     return LkExprRet(nullptr);
   }
 
-  /* Rebuild normalized 5-arg application `runSafeLqb0Wp prog_lit inbuf_lit scr_lit fuel_lit h`. */
   lean_inc(fn);
   lean_inc(norm_args[0].m_obj);
   lean_object* app1 = lean_expr_mk_app(fn, norm_args[0].m_obj);
@@ -1949,8 +1880,6 @@ static bool lk_jit_wp_get_or_compile(
   lean_inc(a4);
   LkExprRet norm_app(lean_expr_mk_app(app4, a4));
 
-  /* 4. Lazily allocate proof-gate DFS scratch, force lazy ImportedTree thunks, run verified
-   *    strictly read-only lk_hook_prepare_wp_ro (trigger + lk_ro_check_expr_std3 + EnvPinned). */
   if (tls.pg_expr_stk.size() < 131072u && !tls.pg_expr_stk.resize(131072u)) {
     return LkExprRet(nullptr);
   }
@@ -1985,7 +1914,6 @@ static bool lk_jit_wp_get_or_compile(
     return LkExprRet(nullptr);
   }
 
-  /* 5. Empty-lctx kernel typecheck of h against `CallSafeWithin prog inBuf scrLen fuel`. */
   lean_inc(g_expr_call_safe_within);
   lean_object* c1 = lean_expr_mk_app(g_expr_call_safe_within, norm_args[0].release());
   lean_object* c2 = lean_expr_mk_app(c1, norm_args[1].release());
@@ -2012,7 +1940,6 @@ static bool lk_jit_wp_get_or_compile(
     return LkExprRet(nullptr);
   }
 
-  /* 6. Decode SizedBytes prog and inBuf strictly read-only. */
   u64 prog_len = 0ULL, in_len = 0ULL;
   if (lk_ro_sized_bytes_len(trig.prog_nat, (u64)(uintptr_t)&prog_len) == 0u ||
       lk_ro_sized_bytes_len(trig.inbuf_nat, (u64)(uintptr_t)&in_len) == 0u ||
@@ -2036,7 +1963,6 @@ static bool lk_jit_wp_get_or_compile(
     return LkExprRet(nullptr);
   }
 
-  /* 7. Compile (or lookup cached) W^X Mode-V native machine code & execute 5-arg ABI. */
   void* code_map = nullptr;
   uint64_t eff_out_len = 0ULL;
   uint64_t eff_max_depth = 0ULL;
@@ -2084,7 +2010,7 @@ static bool lk_jit_wp_get_or_compile(
   }
 
 #ifdef LK_MODE_SHADOW
-  LkExprRet real_res = lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+  LkExprRet real_res = lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   LkExprRet wreal = lk_tc_whnf(tc, &real_res.m_obj);
   uint8_t def_ok = _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(
       tc, &wreal.m_obj, &res_expr.m_obj);
@@ -2112,79 +2038,74 @@ static bool lk_jit_wp_get_or_compile(
 
 LkExprRet lk_wrap_whnf_core(
     void* tc, lean_object* const* e_ptr,
-    uint8_t cheap_rec, uint8_t cheap_proj) {
+    uint8_t cheap_rec, uint8_t cheap_proj, uint8_t cache) {
   __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
   if (g_lk_in_hook || !tc || !e_ptr || !*e_ptr) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
-
-  /* Fast O(1) structural pre-filter (stripping MData on spine) for:
-   *   - 4-arg runSafeLqb0 [] (Stage T1 CoreVM)
-   *   - 5-arg runSafeLqb0Wp [] (Stage T2 Mode-V Zero-SFI Native JIT) */
   lean_object* e4 = lk_strip_mdata(*e_ptr);
   if (!e4 || lean_is_scalar(e4) || lean_obj_tag(e4) != LK_H_EXPR_APP) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
   lean_object* e3 = lk_strip_mdata(lean_ctor_get(e4, 0u));
   if (!e3 || lean_is_scalar(e3) || lean_obj_tag(e3) != LK_H_EXPR_APP) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
   lean_object* e2 = lk_strip_mdata(lean_ctor_get(e3, 0u));
   if (!e2 || lean_is_scalar(e2) || lean_obj_tag(e2) != LK_H_EXPR_APP) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
   lean_object* e1 = lk_strip_mdata(lean_ctor_get(e2, 0u));
   if (!e1 || lean_is_scalar(e1) || lean_obj_tag(e1) != LK_H_EXPR_APP) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
   lean_object* head4 = lk_strip_mdata(lean_ctor_get(e1, 0u));
   if (!head4 || lean_is_scalar(head4)) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
   u32 h4_tag = lean_obj_tag(head4);
   if (h4_tag == LK_H_EXPR_CONST) {
     if ((u64)(uintptr_t)lean_ctor_get(head4, 1u) != LK_H_LIST_NIL) {
-      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
     }
     pthread_once(&g_cfg_once, lk_init_once);
     if (lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(head4, 0u), g_cfg.run_safe_lqb0_name) == 0u) {
-      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
     }
     bool handled = false;
     LkExprRet res = lk_whnf_core_hook_slow(
-        tc, e_ptr, cheap_rec, cheap_proj, head4,
+        tc, e_ptr, cheap_rec, cheap_proj, cache, head4,
         lean_ctor_get(e1, 1u), lean_ctor_get(e2, 1u),
         lean_ctor_get(e3, 1u), lean_ctor_get(e4, 1u),
         &handled);
-    if (handled) {
-      return res;
-    }
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    if (handled) return res;
+    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
   }
   if (h4_tag == LK_H_EXPR_APP) {
+    if (cheap_rec) {
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
+    }
     lean_object* fn5 = lk_strip_mdata(lean_ctor_get(head4, 0u));
     if (!fn5 || lean_is_scalar(fn5) || lean_obj_tag(fn5) != LK_H_EXPR_CONST) {
-      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
     }
     if ((u64)(uintptr_t)lean_ctor_get(fn5, 1u) != LK_H_LIST_NIL) {
-      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
     }
     pthread_once(&g_cfg_once, lk_init_once);
     if (lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(fn5, 0u), g_wp_cfg.rsl_wp_name) == 0u) {
-      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
     }
     bool handled = false;
     LkExprRet res = lk_whnf_core_wp_slow(
-        tc, e_ptr, cheap_rec, cheap_proj, fn5,
+        tc, e_ptr, cheap_rec, cheap_proj, cache, fn5,
         lean_ctor_get(head4, 1u), lean_ctor_get(e1, 1u),
         lean_ctor_get(e2, 1u), lean_ctor_get(e3, 1u),
         lean_ctor_get(e4, 1u),
         &handled);
-    if (handled) {
-      return res;
-    }
+    if (handled) return res;
   }
-  return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+  return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj, cache);
 }
 
 extern "C" {
@@ -2277,7 +2198,7 @@ EOF
     while IFS= read -r tok; do
       [ -n "$tok" ] && WRAP_SUB=$((WRAP_SUB + tok))
     done < <(objdump -d "$WORK_DIR/lk_kernel_shim.o" \
-      | awk '/<__wrap__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb>:/,/^$/' \
+      | awk '/<__wrap__ZN4lean12type_checker16whnf_core_cachedERKNS_4exprEbbb>:/,/^$/' \
       | sed -n \
           -e 's/.*sub[[:space:]]\+\$0x\([0-9a-fA-F]\+\),%rsp.*/0x\1/p' \
           -e 's/.*sub[[:space:]]\+sp,[[:space:]]*sp,[[:space:]]*#0x\([0-9a-fA-F]\+\).*/0x\1/p' \
@@ -2311,15 +2232,61 @@ for obj in "${HOOK_OBJS[@]}"; do
   OBJS+=("$obj")
 done
 
+# 8b. Compile Lean 4.38.0 dual-mode replay driver (--from-export FILE + [--fresh] ModName)
+REPLAY_LEAN="$WORK_DIR/lk_replay_main.lean"
+cat > "$REPLAY_LEAN" <<'EOF'
+import Lean.Replay
+import LeanExport.Parse
+open Lean
+private def parseMod (s : String) : Name := (s.splitOn ".").foldl Name.str .anonymous
+private def loadParts (m : Name) : IO (Array ModuleData) := do
+  let f ← findOLean m
+  unless ← f.pathExists do throw <| IO.userError s!"missing {f}"
+  let mut fs := #[f]
+  for lv in #[OLeanLevel.server, .private] do
+    let p := lv.adjustFileName f
+    if ← p.pathExists then fs := fs.push p
+  return (← readModuleDataParts fs).map Prod.fst
+def main (args : List String) : IO UInt32 := do
+  let (flags, rest) := args.partition (·.startsWith "-")
+  if "--from-export" ∈ flags then
+    let [ef] := rest | throw <| IO.userError "expected 1 export file"
+    IO.FS.withFile ef .read fun h => do
+      let ex ← LeanExport.parseStream (.ofHandle h)
+      let mut ke := (← mkEmptyEnvironment).toKernelEnv
+      let qts := [`Quot.mk, `Quot.lift, `Quot.ind]
+      ke ← ke.replay (qts.foldl (init := ex.constMap) (·.erase ·))
+      for qt in `Quot :: qts do
+        if let some info := ex.constMap[qt]? then
+          let some info' := ke.find? qt | throw <| .userError s!"missing {qt}"
+          if info != info' then throw <| .userError s!"quot mismatch {qt}"
+    return 0
+  initSearchPath (← findSysroot)
+  for s in rest do
+    let parts ← loadParts (parseMod s)
+    let imps := (parts.foldl (init := #[]) (· ++ ·.imports)).map fun i =>
+      { i with importAll := true, isExported := true }
+    let env ← if imps.isEmpty then mkEmptyEnvironment
+      else importModules imps {} 0 (loadExts := false) (level := .private)
+    let mut cs : Std.HashMap Name ConstantInfo := {}
+    for md in parts do
+      for n in md.constNames, c in md.constants do cs := cs.insert n c
+    let _ ← env.toKernelEnv.replay cs
+  return 0
+EOF
+"$TC/bin/lean" -R "$WORK_DIR" -c "$WORK_DIR/lk_replay_main.c" "$REPLAY_LEAN"
+"$CC_BIN" -O2 -I"$TC/include" -c "$WORK_DIR/lk_replay_main.c" -o "$WORK_DIR/lk_replay_main.o"
+
 # 9. Relink swapped `leanchecker` via `ld.lld`
 SWAPPED_LC="$OUT_DIR/bin/leanchecker"
 t0_ns="$(date +%s%N)"
 "$LINK_CC" -O2 "${LINK_LD_FLAGS[@]}" "${WRAP_FLAGS[@]}" \
+  "$WORK_DIR/lk_replay_main.o" \
   "${OBJS[@]}" \
   "$LEANCPP_ARCHIVE" \
   -L"$TC/lib/lean" -L"$TC/lib" \
   -Wl,--start-group \
-    -lLeanChecker -lLake -lLean -lStd -lInit -lleanrt -lcadical \
+    -lLake -lLean -lStd -lInit -lleanrt -lcadical \
     -lLeanExport -lLeanIR -lLeanc -linitialize_minimal \
   -Wl,--end-group \
   -Wl,-Bstatic -lc++ -lc++abi -lunwind -lgmp -luv -lssl -lcrypto -Wl,-Bdynamic \
