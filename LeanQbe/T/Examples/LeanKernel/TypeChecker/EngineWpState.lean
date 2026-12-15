@@ -1455,14 +1455,20 @@ theorem lk_tc_mk_app_slice_wp (Γ : Env)
   lkExprPsetMem (st + 184#64) 0#64 0#64 0#64 ⋆
   cell64 (st + 208#64) ver
 
+/-- Mixed `(env, version)` fingerprint stored in `LkTcState.env_ver` (`P1-6`): bijective in both
+`env` pointer identity and `env->version`, equal to `0` when `env = 0`. -/
+@[expose] def lkTcEnvVerTag (env ver : BitVec 64) : BitVec 64 :=
+  if env = 0#64 then 0#64 else ver ^^^ (env * 0x9E3779B97F4A7C15#64)
+
 @[expose] def lkTcStateInitSpec : Spec [i64, i64, i64, i64] [i32] :=
   fun (st, rt, pool, env, ()) m Q _ =>
     ∃ (ver : BitVec 64) (R : Mem 64 → Prop),
       (if env = 0#64 then ver = 0#64 ∧ (region st 216 ⋆ R) m
        else (cell64 (env + 40#64) ver ⋆ region st 216 ⋆ R) m) ∧
       ∀ m1,
-        (if env = 0#64 then (lkTcStateInitPreNgen st rt pool env ver ⋆ R) m1
-         else (cell64 (env + 40#64) ver ⋆ lkTcStateInitPreNgen st rt pool env ver ⋆ R) m1) →
+        (if env = 0#64 then (lkTcStateInitPreNgen st rt pool env 0#64 ⋆ R) m1
+         else (cell64 (env + 40#64) ver ⋆
+               lkTcStateInitPreNgen st rt pool env (lkTcEnvVerTag env ver) ⋆ R) m1) →
         lkCps lkNgenInitKernelFreshSpec (rt, st + 24#64, ()) (fun (ok, ()) m2 =>
           Q (if ok = 0#32 then 0#32 else 1#32, ()) m2) m1
 
@@ -1504,12 +1510,13 @@ theorem lk_tc_mk_app_slice_wp (Γ : Env)
        else
         (cell64 tc st ⋆ cell64 (st + 16#64) env ⋆ cell64 (env + 40#64) curVer ⋆
          cell64 (st + 208#64) oldVer ⋆ R) m) ∧
-      if curVer = oldVer then Q () m
+      let tag := lkTcEnvVerTag env curVer
+      if tag = oldVer then Q () m
       else
         lkCps lkTcStateClearCachesSpec (st, ()) (fun () m1 =>
           ∃ (v1 : BitVec 64) (R1 : Mem 64 → Prop),
             (cell64 (st + 208#64) v1 ⋆ R1) m1 ∧
-            ∀ m2, (cell64 (st + 208#64) curVer ⋆ R1) m2 → Q () m2) m
+            ∀ m2, (cell64 (st + 208#64) tag ⋆ R1) m2 → Q () m2) m
 
 end
 
@@ -1586,7 +1593,8 @@ public section
 theorem lkTcSyncEnvSpec_mono : SpecMono lkTcSyncEnvSpec := by
   rintro ⟨tc, ⟨⟩⟩ m Q1 Q2 _ _ ⟨st, env, curVer, oldVer, R, hm, hbr⟩ himp
   refine ⟨st, env, curVer, oldVer, R, hm, ?_⟩
-  by_cases hveq : curVer = oldVer
+  dsimp only at hbr ⊢
+  by_cases hveq : lkTcEnvVerTag env curVer = oldVer
   · rw [ite_eq_left hveq] at hbr ⊢; exact himp _ _ hbr
   · rw [ite_eq_right hveq] at hbr ⊢
     exact lkCps_mono lkTcStateClearCachesSpec_mono hbr fun () m1 ⟨v1, R1, hm1, hk1⟩ =>
@@ -1659,7 +1667,9 @@ theorem lk_tc_state_init_wp (Γ : Env)
                   refine ⟨_, by framecalc using hm6, fun m7 hm7 => ?_⟩
                   sym => fsteps; ftactic =>
                     rename_i m8 hm8
-                    have hng := hk m8 (by unfold lkTcStateInitPreNgen; framecalc using hm8)
+                    have hng := hk m8 (by
+                      unfold lkTcStateInitPreNgen lkTcEnvVerTag; rw [ite_eq_right he]
+                      framecalc using hm8)
                     refine wp_call_m hNgI lkNgenInitKernelFreshSpec_mono hng fun (ok, ()) _ hq => ?_
                     dsimp only at hq
                     by_cases h0 : ok = 0#32
@@ -1719,9 +1729,10 @@ theorem lk_tc_sync_env_wp (Γ : Env)
     (hClr : Γ.Has "lk_tc_state_clear_caches" lkTcStateClearCachesSpec) :
     ∀ xs m Q X, lkTcSyncEnvSpec xs m Q X → Func.wp Γ lk_tc_sync_env.body xs m Q X := by
   dsimp [lk_tc_sync_env]; rintro ⟨tc, ⟨⟩⟩ m Q X ⟨st, env, curVer, oldVer, R, hm, hbr⟩
-  unfold Func.wp lk_tc_sync_env_body
+  unfold Func.wp lk_tc_sync_env_body; dsimp only at hbr
   by_cases he : env = 0#64
   · rw [ite_eq_left he] at hm; rcases hm with ⟨rfl, hm0⟩; subst he
+    simp only [lkTcEnvVerTag, ↓reduceIte] at hbr
     by_cases hveq : (0#64 : BitVec 64) = oldVer
     · rw [ite_eq_left hveq] at hbr; subst hveq; sym => fsteps
     · rw [ite_eq_right hveq] at hbr
@@ -1730,7 +1741,8 @@ theorem lk_tc_sync_env_wp (Γ : Env)
         clear hm0 R
         sym => fsteps; ftactic => framecalc
   · rw [ite_eq_right he] at hm
-    by_cases hveq : curVer = oldVer
+    simp only [lkTcEnvVerTag, ite_eq_right he] at hbr
+    by_cases hveq : curVer ^^^ (env * 0x9E3779B97F4A7C15#64) = oldVer
     · rw [ite_eq_left hveq] at hbr; subst hveq; sym => fsteps
     · rw [ite_eq_right hveq] at hbr
       sym => fsteps; ftactic =>

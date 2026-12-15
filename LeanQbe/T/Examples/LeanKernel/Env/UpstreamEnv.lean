@@ -38,7 +38,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 # Self-Contained Upstream `Lean.Kernel.Environment` Bridge & Ingress Copier (`Env/UpstreamEnv`)
 
 Strictly arch-isolated, `0`-`Accel/`-import C0 bridge (`0` externs, `0` exits, `0` stackalloc,
-acyclic, `<= 4` args, UBSan-clean C99) directly over Lean `4.37.0-nightly-2026-11-08`
+acyclic, `<= 4` args, UBSan-clean C99) directly over Lean `4.38.0` (`6cb9bf8b09`)
 `Kernel.Environment` / `ConstMap` / `PersistentHashMap` / `ImportedTree` / `ConstTrie` layouts:
 1. **Read-Only `ConstMap` Traversal (`lkUpEnvLookup`, `12` fns):**
    - `lk_up_phashmap_find`: exact 32-way `PersistentHashMap` lookup (`shift=5`, `mask=31`,
@@ -653,11 +653,15 @@ u64 lk_up_import_alloc_shell(LkRuntime *rt, u64 src) {
     u64 cs_sz = (hdr >> 32ULL) & 0xFFFFULL;
     u32 num_objs = (u32)((hdr >> 48ULL) & 255ULL);
     u64 base_sz = 8ULL + (((u64)num_objs) << 3ULL);
-    if (cs_sz < base_sz || cs_sz - base_sz > (u64)LK_MAX_CTOR_SCALARS_SIZE) {
+    /* P2-01: upstream `lean_alloc_ctor` (`lean.h:550-567,864-869`) allows `scalar_sz <= 1023`
+     * and aligns `m_cs_sz` up to 8B (`scalar_sz` in `1017..1023` -> `raw_sc = 1024`). */
+    if (cs_sz < base_sz || cs_sz - base_sz > 1024ULL) {
       return 0ULL;
     }
     u64 raw_sc = cs_sz - base_sz;
-    u64 dst = lk_alloc_ctor(rt, tag, num_objs, (u32)raw_sc);
+    u32 alloc_sc = (raw_sc > (u64)LK_MAX_CTOR_SCALARS_SIZE)
+      ? LK_MAX_CTOR_SCALARS_SIZE : (u32)raw_sc;
+    u64 dst = lk_alloc_ctor(rt, tag, num_objs, alloc_sc);
     if (dst == 0ULL) {
       return 0ULL;
     }

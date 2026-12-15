@@ -198,6 +198,7 @@ extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u32 lk_obj_tag(u64 o);
 extern u64 lk_ctor_get(u64 o, u32 i);
+extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
 extern u64 lk_list_length(u64 xs);
 extern u64 lk_level_mk_one(LkRuntime *rt);
@@ -208,6 +209,8 @@ extern u64 lk_expr_mk_fvar(LkRuntime *rt, u64 nm);
 extern u64 lk_expr_mk_mvar(LkRuntime *rt, u64 nm);
 extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
 extern u64 lk_expr_mk_app(LkRuntime *rt, u64 f, u64 a);
+extern u64 lk_expr_mk_lam(LkRuntime *rt, u64 nm, u64 ty, u64 body, u32 bi);
+extern u64 lk_expr_mk_let(LkRuntime *rt, u64 nm, u64 ty, u64 val, u64 body, u32 nd);
 extern u32 lk_expr_binder_info(u64 e);
 extern u64 lk_cval_mk(LkRuntime *rt, u64 nm, u64 lps, u64 ty);
 extern u64 lk_ax_val_mk(LkRuntime *rt, u64 cv, u32 iu);
@@ -247,6 +250,7 @@ extern u32 lk_check_name(void *pool, LkEnv *env, u64 nm);
 extern u32 lk_check_dup_univ_params(void *pool, u64 lps);
 extern u32 lk_check_no_mvar_no_fvar(u64 e);
 extern u32 lk_check_no_loose_bvars(u64 e);
+extern u32 lk_expr_check_structural(LkRuntime *rt, u64 e);
 extern u32 lk_env_add_decl(LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 check,
                            LkAddDeclTcOps *ops);
 
@@ -513,6 +517,47 @@ u64 lk3b_test_add_decl(u64 arena, u64 arena_len) {
   if (lk_check_no_mvar_no_fvar(e_lmv) != LK_ERR_DECL_HAS_MVARS) { return 208ULL; }
   if (lk_check_no_loose_bvars(prop) != LK_ERR_OK) { return 209ULL; }
   if (lk_check_no_loose_bvars(e_bv0) != LK_ERR_DECL_HAS_LOOSE_BVARS) { return 210ULL; }
+  /* 1b. TCB-P0-2 negative regressions: forged `.olean` `Expr.Data = 0` / `Level.Data = 0`! */
+  lk_inc(nm_a);
+  u64 f_fv = lk_expr_mk_fvar(rt, nm_a);
+  lk_ctor_set_uint64(f_fv, 8u, 0ULL); /* forge `hasFVar = 0`! */
+  if (lk_check_no_mvar_no_fvar(f_fv) != LK_ERR_DECL_HAS_FVARS) { return 260ULL; }
+  if (lk_expr_check_structural(rt, f_fv) != LK_ERR_DECL_HAS_FVARS) { return 261ULL; }
+  /* Nested Panelist-3 exploit: `let x : Prop := Prop; Prop (fvar a [Data=0])` -> Data=0! */
+  lk_inc(prop);
+  u64 f_app = lk_expr_mk_app(rt, prop, f_fv);
+  lk_inc(nm_a); lk_inc(prop); lk_inc(prop);
+  u64 f_let = lk_expr_mk_let(rt, nm_a, prop, prop, f_app, 0u);
+  if (lk_expr_check_structural(rt, f_let) != LK_ERR_DECL_HAS_FVARS) { return 262ULL; }
+  lk_inc(nm_a); lk_inc(prop);
+  u64 d_forged = lk_decl_mk_defn(rt, lk_defn_val_mk(rt, lk_cval_mk(rt, nm_a, LK_LIST_NIL, prop),
+    f_let, LK_RH_OPAQUE, LK_SAFETY_SAFE, LK_LIST_NIL));
+  if (lk_env_add_decl(rt, (void *)0, env, d_forged, 1u, ops) != LK_ERR_DECL_HAS_FVARS) {
+    return 263ULL;
+  }
+  (void)lk_dec(rt, d_forged);
+  /* Forged nested `Level.mvar` with `Level.Data = 0` inside `Sort` (`Expr.Data = 0`) */
+  lk_inc(nm_u);
+  u64 lmv_f = lk_level_mk_mvar(rt, nm_u);
+  lk_ctor_set_uint64(lmv_f, 8u, 0ULL);
+  u64 s_lmv_f = lk_expr_mk_sort(rt, lmv_f);
+  if (lk_expr_check_structural(rt, s_lmv_f) != LK_ERR_DECL_HAS_MVARS) { return 264ULL; }
+  (void)lk_dec(rt, s_lmv_f);
+  /* Forged loose `Expr.bvar 1` under 1 `lam` with `Expr.Data = 0` (`looseBVarRange = 0`) */
+  u64 f_bv1 = lk_expr_mk_bvar(rt, lk_box(1ULL));
+  lk_ctor_set_uint64(f_bv1, 8u, 0ULL);
+  if (lk_check_no_loose_bvars(f_bv1) != LK_ERR_DECL_HAS_LOOSE_BVARS) { return 265ULL; }
+  lk_inc(nm_a); lk_inc(prop);
+  u64 f_lam = lk_expr_mk_lam(rt, nm_a, prop, f_bv1, 0u);
+  if (lk_expr_check_structural(rt, f_lam) != LK_ERR_OTHER) { return 266ULL; }
+  (void)lk_dec(rt, f_lam);
+  /* Forged `Level.param` with `Level.Data = 0` (`has_param = 0`) inside `Sort` */
+  lk_inc(nm_u);
+  u64 lp_f = lk_level_mk_param(rt, nm_u);
+  lk_ctor_set_uint64(lp_f, 8u, 0ULL);
+  u64 s_lp_f = lk_expr_mk_sort(rt, lp_f);
+  if (lk_expr_check_structural(rt, s_lp_f) != LK_ERR_OTHER) { return 267ULL; }
+  (void)lk_dec(rt, s_lp_f);
   /* 2. add_axiom (safe -> safety=1, dup rejected) */
   lk_inc(nm_a); lk_inc(prop);
   u64 d_ax = lk_decl_mk_ax(rt, lk_ax_val_mk(rt, lk_cval_mk(rt, nm_a, LK_LIST_NIL, prop), 0u));

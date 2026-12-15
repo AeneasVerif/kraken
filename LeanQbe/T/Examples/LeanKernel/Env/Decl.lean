@@ -39,7 +39,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Expr
 /-!
 # Upstream-Faithful `ConstantInfo` & `Declaration` (`Examples/LeanKernel/Env/Decl`)
 
-100% LP64 byte-for-byte faithful port of Lean `4.37.0-nightly-2026-11-08` `ConstantInfo`
+100% LP64 byte-for-byte faithful port of Lean `4.38.0` (`6cb9bf8b09`) `ConstantInfo`
 (`0..7`), `Declaration` (`0..6`), `ConstantVal`, `ReducibilityHints`, `DefinitionSafety`,
 `QuotKind`, and all 8 `*Val` structures (`Lean/Declaration.lean`, `src/kernel/declaration.{h,cpp}`,
 verified directly against live `libleanshared.so`):
@@ -82,7 +82,7 @@ c0_header! "lk_decl.h" "
 #ifndef LK_DECL_H
 #define LK_DECL_H
 
-/* ConstantInfo constructor tags (0..7) matching Lean 4.37.0 libleanshared.so */
+/* ConstantInfo constructor tags (0..7) matching Lean 4.38.0 (6cb9bf8b09) libleanshared.so */
 #define LK_CINFO_AXIOM             0u
 #define LK_CINFO_DEFN              1u
 #define LK_CINFO_THM               2u
@@ -92,7 +92,7 @@ c0_header! "lk_decl.h" "
 #define LK_CINFO_CTOR              6u
 #define LK_CINFO_REC               7u
 
-/* Declaration constructor tags (0..6) matching Lean 4.37.0 libleanshared.so */
+/* Declaration constructor tags (0..6) matching Lean 4.38.0 (6cb9bf8b09) libleanshared.so */
 #define LK_DECL_AXIOM              0u
 #define LK_DECL_DEFN               1u
 #define LK_DECL_THM                2u

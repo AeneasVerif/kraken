@@ -1818,14 +1818,15 @@ theorem lkQuotBuildCertMod_moduleOk : ModuleOk lkQuotBuildCertEnv lkQuotBuildCer
     lkCps lkQuotMkCinfoSpec (rt, nm, lps, ty, kind, ()) (fun (ci, ()) m1 =>
       if ci = 0#64 then Q (false, 0#64, 15#32, ()) m1 else Q (true, ci, 0#32, ()) m1) m
 
-@[expose] def lkLeanCheckEqTypeSpec (S_eqv : Spec [i64, i64, i64, i64] [i32]) :
+@[expose] def lkLeanCheckEqTypeSpec (S_eqv : Spec [i64, i64, i64, i64] [i32])
+    (S_find : Spec [i64, i64, i64, i64] [i64]) :
     Spec [i64, i64, i64] [.bool, i32] :=
   fun (rt, pool, env, ()) m Q _ =>
     if rt = 0#64 ∨ env = 0#64 then Q (false, 13#32, ()) m
     else lkCps lkQuotMkNameExpSpec (rt, 1#64, 0x0002000200007145#64, ())
       (fun (ok, nmEq, err, ()) m1 =>
     if !ok then Q (false, err, ()) m1
-    else lkCps lkEnvFindSpec (pool, env, nmEq, ()) (fun (eqInfo, ()) m2 =>
+    else lkCps S_find (rt, pool, env, nmEq, ()) (fun (eqInfo, ()) m2 =>
     if eqInfo = 0#64 then lkDecList rt [nmEq] (fun () m3 => Q (false, 1#32, ()) m3) m2
     else lkCps (lkCinfoIsKindSpec 5#32) (eqInfo, ()) (fun (isInd, ()) m3 =>
     if isInd = 0#32 then lkDecList rt [nmEq] (fun () m4 => Q (false, 13#32, ()) m4) m3
@@ -1845,7 +1846,7 @@ theorem lkQuotBuildCertMod_moduleOk : ModuleOk lkQuotBuildCertEnv lkQuotBuildCer
     else if eq1 ≠ 1#32 then lkDecList rt [expEq, nmEq] (fun () m8 => Q (false, 13#32, ()) m8) m7
     else lkDecList rt [expEq] (fun () =>
     lkCps lkListHeadSpec (eqCtors, ()) (fun (reflNm, ()) =>
-    lkCps lkEnvFindSpec (pool, env, reflNm, ()) (fun (rInfo, ()) m8 =>
+    lkCps S_find (rt, pool, env, reflNm, ()) (fun (rInfo, ()) m8 =>
     if rInfo = 0#64 then lkDecList rt [nmEq] (fun () m9 => Q (false, 1#32, ()) m9) m8
     else lkCps (lkCinfoCValFieldSpec 1) (rInfo, ()) (fun (rLps, ()) =>
     lkCps lkListLengthSpec (rLps, ()) (fun (nRL, ()) m9 =>
@@ -1860,10 +1861,11 @@ theorem lkQuotBuildCertMod_moduleOk : ModuleOk lkQuotBuildCertEnv lkQuotBuildCer
     else lkDecList rt [expR, nmEq] (fun () m12 => Q (true, 0#32, ()) m12) m11))
       m10)) m9)) m8))) m7)) m6)) m5))) m4)) m3) m2) m1) m
 
-@[expose] def lkQuotCheckEqTypeSpec (S_eqv : Spec [i64, i64, i64, i64] [i32]) :
+@[expose] def lkQuotCheckEqTypeSpec (S_eqv : Spec [i64, i64, i64, i64] [i32])
+    (S_find : Spec [i64, i64, i64, i64] [i64]) :
     Spec [i64, i64, i64] [i32] :=
   fun (rt, pool, env, ()) m Q _ =>
-    lkCps (lkLeanCheckEqTypeSpec S_eqv) (rt, pool, env, ())
+    lkCps (lkLeanCheckEqTypeSpec S_eqv S_find) (rt, pool, env, ())
       (fun (ok, err, ()) m' => Q (if ok then 0#32 else err, ()) m') m
 
 /-- Reverse-order erase chain matching branchless `.sroa` `QuotRollback::~QuotRollback()`. -/
@@ -1904,7 +1906,8 @@ theorem lkExpVoidCps_mono {as : List Ty} {S : Spec as [.bool, i32]} (hM : SpecMo
     · exact he e m' h1
     · exact hk m' h1
 
-@[expose] def lkLeanEnvAddQuotSpec (S_eqv S_add : Spec [i64, i64, i64, i64] [i32]) :
+@[expose] def lkLeanEnvAddQuotSpec (S_eqv S_add : Spec [i64, i64, i64, i64] [i32])
+    (S_find : Spec [i64, i64, i64, i64] [i64]) :
     Spec [i64, i64, i64] [.bool, i32] :=
   fun (rt, pool, env, ()) m Q _ =>
     let errQ (e : BitVec 32) (m' : Mem 64) : Prop := Q (false, e, ()) m'
@@ -1915,7 +1918,7 @@ theorem lkExpVoidCps_mono {as : List Ty} {S : Spec as [.bool, i32]} (hM : SpecMo
     if rt = 0#64 ∨ env = 0#64 then Q (false, 13#32, ()) m
     else lkCps lkEnvIsQuotInitSpec (env, ()) (fun (qi, ()) m1 =>
     if qi ≠ 0#32 then Q (true, 0#32, ()) m1
-    else lkExpVoidCps (lkLeanCheckEqTypeSpec S_eqv) (rt, pool, env, ()) errQ
+    else lkExpVoidCps (lkLeanCheckEqTypeSpec S_eqv S_find) (rt, pool, env, ()) errQ
     (lkExpValCps lkQuotMkNameExpSpec (rt, 1#64, 0x00040004746F7551#64, ()) errQ fun nmQ =>
     lkExpValCps lkQuotMkNameExpSpec (rt, nmQ, 0x0002000200006B6D#64, ()) (decErr [nmQ]) fun nmMk =>
     lkExpValCps lkQuotMkNameExpSpec (rt, nmQ, 0x000400047466696C#64, ())
@@ -1967,10 +1970,11 @@ theorem lkExpVoidCps_mono {as : List Ty} {S : Spec as [.bool, i32]} (hM : SpecMo
       lkQuotRbUnwind rt pool env 0#64 0#64 0#64 all15
         (fun () m' => Q (true, 0#32, ()) m')))))))))) m17) m16)) m15)) m14))))))) m1) m
 
-@[expose] def lkEnvAddQuotSpec (S_eqv S_add : Spec [i64, i64, i64, i64] [i32]) :
+@[expose] def lkEnvAddQuotSpec (S_eqv S_add : Spec [i64, i64, i64, i64] [i32])
+    (S_find : Spec [i64, i64, i64, i64] [i64]) :
     Spec [i64, i64, i64] [i32] :=
   fun (rt, pool, env, ()) m Q _ =>
-    lkCps (lkLeanEnvAddQuotSpec S_eqv S_add) (rt, pool, env, ())
+    lkCps (lkLeanEnvAddQuotSpec S_eqv S_add S_find) (rt, pool, env, ())
       (fun (ok, err, ()) m' => Q (if ok then 0#32 else err, ()) m') m
 
 theorem lkUpEnvFindSpec_mono : SpecMono lkUpEnvFindSpec := by
@@ -2021,8 +2025,8 @@ theorem lkEnvMarkQuotInitSpec_mono : SpecMono lkEnvMarkQuotInitSpec :=
 
 theorem lkEnvEraseSpec_mono : SpecMono lkEnvEraseSpec := by
   rintro ⟨rt, pool, env, nm, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkEnvEraseSpec] at h ⊢
-  by_cases hn0 : nm = 0#64; · rw [ite_eq_left hn0] at h ⊢; exact hi _ _ h
-  rw [ite_eq_right hn0] at h ⊢; rcases h with ⟨es, cap, len, tombs, qi, tl, ver, up, gen, R, hbr⟩
+  by_cases hbad : env = 0#64 ∨ nm = 0#64; · rw [ite_eq_left hbad] at h ⊢; exact hi _ _ h
+  rw [ite_eq_right hbad] at h ⊢; rcases h with ⟨es, cap, len, tombs, qi, tl, ver, up, gen, R, hbr⟩
   refine ⟨es, cap, len, tombs, qi, tl, ver, up, gen, R, ?_⟩
   by_cases he : cap = 0#64 ∨ es = 0#64; · rw [ite_eq_left he] at hbr ⊢; exact ⟨hbr.1, hi _ _ hbr.2⟩
   rw [ite_eq_right he] at hbr ⊢; rcases hbr with ⟨slots, kns, qnm, h1, h2, h3, h4, h5, h6, hres⟩
@@ -2128,14 +2132,15 @@ local macro "qm_dec_if" p:term:max h:ident himp:ident : tactic =>
              rw [ite_eq_right hc_] at $h:ident ⊢))
 
 private theorem lkLeanCheckEqTypeSpec_mono' {S_eqv : Spec [i64, i64, i64, i64] [i32]}
-    (hEqvM : SpecMono S_eqv) : SpecMono (lkLeanCheckEqTypeSpec S_eqv) := by
+    {S_find : Spec [i64, i64, i64, i64] [i64]} (hEqvM : SpecMono S_eqv) (hFindM : SpecMono S_find) :
+    SpecMono (lkLeanCheckEqTypeSpec S_eqv S_find) := by
   rintro ⟨rt, pool, env, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkLeanCheckEqTypeSpec] at h ⊢
   by_cases hb : rt = 0#64 ∨ env = 0#64; · rw [ite_eq_left hb] at h ⊢; exact himp _ _ h
   rw [ite_eq_right hb] at h ⊢
   refine lkCps_mono lkQuotMkNameExpSpec_mono' h ?_; rintro ⟨ok, nmEq, err, ⟨⟩⟩ _ h
   cases ok; · simp only [Bool.not_false, ↓reduceIte] at h ⊢; exact himp _ _ h
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
-  refine lkCps_mono lkEnvFindSpec_mono h ?_; rintro ⟨eqInfo, ⟨⟩⟩ _ h
+  refine lkCps_mono hFindM h ?_; rintro ⟨eqInfo, ⟨⟩⟩ _ h
   qm_dec_if (eqInfo = 0#64) h himp
   refine lkCps_mono (lkCinfoIsKindSpec_mono' 5#32) h ?_; rintro ⟨isInd, ⟨⟩⟩ _ h
   qm_dec_if (isInd = 0#32) h himp
@@ -2154,7 +2159,7 @@ private theorem lkLeanCheckEqTypeSpec_mono' {S_eqv : Spec [i64, i64, i64, i64] [
   qm_dec_if (eq1 = 2#32) h himp; qm_dec_if (eq1 ≠ 1#32) h himp
   refine lkDecList_mono _ _ h fun _ h =>
     lkCps_mono lkListHeadSpec_mono h fun _ _ h =>
-    lkCps_mono lkEnvFindSpec_mono h ?_; rintro ⟨rInfo, ⟨⟩⟩ _ h
+    lkCps_mono hFindM h ?_; rintro ⟨rInfo, ⟨⟩⟩ _ h
   qm_dec_if (rInfo = 0#64) h himp
   refine lkCps_mono (lkCinfoCValFieldSpec_mono 1) h fun _ _ h =>
     lkCps_mono lkListLengthSpec_mono h ?_; rintro ⟨nRL, ⟨⟩⟩ _ h
@@ -2168,8 +2173,9 @@ private theorem lkLeanCheckEqTypeSpec_mono' {S_eqv : Spec [i64, i64, i64, i64] [
   exact lkDecList_mono _ _ h fun _ => himp _ _
 
 private theorem lkLeanEnvAddQuotSpec_mono' {S_eqv S_add : Spec [i64, i64, i64, i64] [i32]}
-    (hEqvM : SpecMono S_eqv) (hAddM : SpecMono S_add) :
-    SpecMono (lkLeanEnvAddQuotSpec S_eqv S_add) := by
+    {S_find : Spec [i64, i64, i64, i64] [i64]}
+    (hEqvM : SpecMono S_eqv) (hAddM : SpecMono S_add) (hFindM : SpecMono S_find) :
+    SpecMono (lkLeanEnvAddQuotSpec S_eqv S_add S_find) := by
   rintro ⟨rt, pool, env, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkLeanEnvAddQuotSpec] at h ⊢
   have hde : ∀ os e m', lkDecList rt os (fun () m'' => Q1 (false, e, ()) m'') m' →
       lkDecList rt os (fun () m'' => Q2 (false, e, ()) m'') m' :=
@@ -2187,7 +2193,8 @@ private theorem lkLeanEnvAddQuotSpec_mono' {S_eqv S_add : Spec [i64, i64, i64, i
   rw [ite_eq_right hb] at h ⊢; refine lkCps_mono lkEnvIsQuotInitSpec_mono h ?_; rintro ⟨qi, ⟨⟩⟩ _ h
   by_cases hqi : qi ≠ 0#32; · rw [ite_eq_left hqi] at h ⊢; exact himp _ _ h
   rw [ite_eq_right hqi] at h ⊢
-  refine lkExpVoidCps_mono (lkLeanCheckEqTypeSpec_mono' hEqvM) h (fun _ _ => himp _ _) fun _ h =>
+  refine lkExpVoidCps_mono (lkLeanCheckEqTypeSpec_mono' hEqvM hFindM) h
+    (fun _ _ => himp _ _) fun _ h =>
     lkExpValCps_mono lkQuotMkNameExpSpec_mono' h (fun _ _ => himp _ _) fun _ _ h =>
     lkExpValCps_mono lkQuotMkNameExpSpec_mono' h (hde _) fun _ _ h =>
     lkExpValCps_mono lkQuotMkNameExpSpec_mono' h (hde _) fun _ _ h =>
@@ -2316,19 +2323,19 @@ theorem lean__quot_mk_cinfo_exp_wp (Γ : Env) (hMkCi : Γ.Has "lk_quot_mk_cinfo"
 
 /-- FrameCalc V2.9 WP proof for `lean::check_eq_type` (`src/kernel/quot.cpp:19-45`). -/
 theorem lean__check_eq_type_wp (Γ : Env) (S_eqv : Spec [i64, i64, i64, i64] [i32])
-    (hEqvM : SpecMono S_eqv) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
-    (hHead : Γ.Has "lk_list_head" lkListHeadSpec) (hLen : Γ.Has "lk_list_length" lkListLengthSpec)
-    (hEqv : Γ.Has "lk_expr_eqv" S_eqv)
+    (S_find : Spec [i64, i64, i64, i64] [i64]) (hEqvM : SpecMono S_eqv) (hFindM : SpecMono S_find)
+    (hDec : Γ.Has "lk_dec" lkDecCoreSpec) (hHead : Γ.Has "lk_list_head" lkListHeadSpec)
+    (hLen : Γ.Has "lk_list_length" lkListLengthSpec) (hEqv : Γ.Has "lk_expr_eqv" S_eqv)
     (hIsInd : Γ.Has "lk_cinfo_is_induct" (lkCinfoIsKindSpec 5#32))
     (hVal : Γ.Has "lk_cinfo_val" lkCinfoValSpec)
     (hLps : Γ.Has "lk_cinfo_lparams" (lkCinfoCValFieldSpec 1))
     (hTy : Γ.Has "lk_cinfo_type" (lkCinfoCValFieldSpec 2))
     (hCtors : Γ.Has "lk_induct_val_ctors" (lkFieldGetSpec 4))
-    (hFind : Γ.Has "lk_env_find" lkEnvFindSpec)
+    (hFind : Γ.Has "lk_env_find_rt" S_find)
     (hMkNmE : Γ.Has "lean__quot_mk_name_exp" lkQuotMkNameExpSpec)
     (hExpEq : Γ.Has "lk_quot_mk_expected_eq_type" lkQuotMkExpectedEqTypeSpec)
     (hExpR : Γ.Has "lk_quot_mk_expected_eq_refl_type" lkQuotMkExpectedEqReflTypeSpec) :
-    ∀ xs m Q X, lkLeanCheckEqTypeSpec S_eqv xs m Q X →
+    ∀ xs m Q X, lkLeanCheckEqTypeSpec S_eqv S_find xs m Q X →
       Func.wp Γ lean__check_eq_type.body xs m Q X := by
   dsimp [lean__check_eq_type]; rintro ⟨rt, pool, env, ⟨⟩⟩ m Q X h
   unfold Func.wp lean__check_eq_type_body; dsimp only [lkLeanCheckEqTypeSpec] at h
@@ -2345,7 +2352,7 @@ theorem lean__check_eq_type_wp (Γ : Env) (S_eqv : Spec [i64, i64, i64, i64] [i3
   rintro ⟨ok, nmEq, err, ⟨⟩⟩ _ h
   cases ok; · simp only [Bool.not_false, ↓reduceIte] at h; sym => fsteps
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h; sym => fsteps; ftactic =>
-  qbind hFind lkEnvFindSpec_mono h eqInfo; qchk_eq eqInfo 0#64 hDec h; sym => fsteps; ftactic =>
+  qbind hFind hFindM h eqInfo; qchk_eq eqInfo 0#64 hDec h; sym => fsteps; ftactic =>
   qbind hIsInd (lkCinfoIsKindSpec_mono' 5#32) h isInd
   qchk_eq isInd 0#32 hDec h; sym => fsteps; ftactic =>
   qstep hLps (lkCinfoCValFieldSpec_mono 1) h; qbind hLen lkListLengthSpec_mono h nLps
@@ -2359,7 +2366,7 @@ theorem lean__check_eq_type_wp (Γ : Env) (S_eqv : Spec [i64, i64, i64, i64] [i3
   · rw [ite_eq_left h2e] at h; subst h2e; sym => fsteps; ftactic => qunwind hDec h
   rw [ite_eq_right h2e] at h; qchk_ne eq1 1#32 hDec h; sym => fsteps; ftactic =>
   dsimp only [lkDecList] at h; qstep hDec lkDecCoreSpec_mono h
-  qstep hHead lkListHeadSpec_mono h; qbind hFind lkEnvFindSpec_mono h rInfo
+  qstep hHead lkListHeadSpec_mono h; qbind hFind hFindM h rInfo
   qchk_eq rInfo 0#64 hDec h; sym => fsteps; ftactic =>
   qstep hLps (lkCinfoCValFieldSpec_mono 1) h; qbind hLen lkListLengthSpec_mono h nRL
   qchk_ne nRL 1#64 hDec h; sym => fsteps; ftactic =>
@@ -2372,21 +2379,22 @@ theorem lean__check_eq_type_wp (Γ : Env) (S_eqv : Spec [i64, i64, i64, i64] [i3
 
 /-- Thin `extern "C"` wrapper WP proof for `lk_quot_check_eq_type`. -/
 theorem lk_quot_check_eq_type_wp (Γ : Env) (S_eqv : Spec [i64, i64, i64, i64] [i32])
-    (hEqvM : SpecMono S_eqv)
-    (hLean : Γ.Has "lean__check_eq_type" (lkLeanCheckEqTypeSpec S_eqv)) :
-    ∀ xs m Q X, lkQuotCheckEqTypeSpec S_eqv xs m Q X →
+    (S_find : Spec [i64, i64, i64, i64] [i64]) (hEqvM : SpecMono S_eqv) (hFindM : SpecMono S_find)
+    (hLean : Γ.Has "lean__check_eq_type" (lkLeanCheckEqTypeSpec S_eqv S_find)) :
+    ∀ xs m Q X, lkQuotCheckEqTypeSpec S_eqv S_find xs m Q X →
       Func.wp Γ lk_quot_check_eq_type.body xs m Q X := by
   dsimp [lk_quot_check_eq_type]; rintro ⟨rt, pool, env, ⟨⟩⟩ m Q X h
   unfold Func.wp lk_quot_check_eq_type_body; dsimp only [lkQuotCheckEqTypeSpec] at h
   sym => fsteps; ftactic =>
-  refine wp_call_m hLean (lkLeanCheckEqTypeSpec_mono' hEqvM) h ?_
+  refine wp_call_m hLean (lkLeanCheckEqTypeSpec_mono' hEqvM hFindM) h ?_
   rintro ⟨ok, err, ⟨⟩⟩ _ h; cases ok <;> sym => fsteps
 
 /-- FrameCalc V2.9 WP proof for `lean::env_add_quot` (`src/kernel/quot.cpp:47-105`, Lean `4.38.0`),
 verifying idempotence, freshness checks, atomic 4-way insert with exact branchless `QuotRollback`
 `lk_env_erase` unwinding, and zero-leak RAII cleanup! -/
 theorem lean__env_add_quot_wp (Γ : Env) (S_eqv S_add : Spec [i64, i64, i64, i64] [i32])
-    (hEqvM : SpecMono S_eqv) (hAddM : SpecMono S_add)
+    (S_find : Spec [i64, i64, i64, i64] [i64])
+    (hEqvM : SpecMono S_eqv) (hAddM : SpecMono S_add) (hFindM : SpecMono S_find)
     (hInc : Γ.Has "lk_inc" lkIncSpec) (hDec : Γ.Has "lk_dec" lkDecCoreSpec)
     (hCons : Γ.Has "lk_list_cons" lkListConsSpec)
     (hParam : Γ.Has "lk_level_mk_param" lkLevelMkParamSpec)
@@ -2402,8 +2410,8 @@ theorem lean__env_add_quot_wp (Γ : Env) (S_eqv S_add : Spec [i64, i64, i64, i64
     (hAddE : Γ.Has "lean__quot_add_const" (lkQuotAddConstExpSpec S_add))
     (hMkNmE : Γ.Has "lean__quot_mk_name_exp" lkQuotMkNameExpSpec)
     (hMkCiE : Γ.Has "lean__quot_mk_cinfo_exp" lkQuotMkCinfoExpSpec)
-    (hChk : Γ.Has "lean__check_eq_type" (lkLeanCheckEqTypeSpec S_eqv)) :
-    ∀ xs m Q X, lkLeanEnvAddQuotSpec S_eqv S_add xs m Q X →
+    (hChk : Γ.Has "lean__check_eq_type" (lkLeanCheckEqTypeSpec S_eqv S_find)) :
+    ∀ xs m Q X, lkLeanEnvAddQuotSpec S_eqv S_add S_find xs m Q X →
       Func.wp Γ lean__env_add_quot.body xs m Q X := by
   dsimp [lean__env_add_quot]; rintro ⟨rt, pool, env, ⟨⟩⟩ m Q X h
   unfold Func.wp lean__env_add_quot_body; dsimp only [lkLeanEnvAddQuotSpec] at h
@@ -2420,7 +2428,7 @@ theorem lean__env_add_quot_wp (Γ : Env) (S_eqv S_add : Spec [i64, i64, i64, i64
   by_cases hqi : qi ≠ 0#32; · rw [ite_eq_left hqi] at h; sym => fsteps
   rw [ite_eq_right hqi] at h; have hqi0 : qi = 0#32 := Classical.not_not.mp hqi
   subst hqi0; sym => fsteps; ftactic =>
-  refine wp_call_m hChk (lkLeanCheckEqTypeSpec_mono' hEqvM) h ?_; clear h
+  refine wp_call_m hChk (lkLeanCheckEqTypeSpec_mono' hEqvM hFindM) h ?_; clear h
   rintro ⟨ok, chk, ⟨⟩⟩ _ h
   cases ok; · simp only [↓reduceIte] at h; sym => fsteps
   simp only [Bool.true_eq_false, ↓reduceIte] at h; clear hIsQ hChk; sym => fsteps; ftactic =>
@@ -2462,14 +2470,15 @@ theorem lean__env_add_quot_wp (Γ : Env) (S_eqv S_add : Spec [i64, i64, i64, i64
 
 /-- Thin `extern "C"` wrapper WP proof for `lk_env_add_quot`. -/
 theorem lk_env_add_quot_wp (Γ : Env) (S_eqv S_add : Spec [i64, i64, i64, i64] [i32])
-    (hEqvM : SpecMono S_eqv) (hAddM : SpecMono S_add)
-    (hLean : Γ.Has "lean__env_add_quot" (lkLeanEnvAddQuotSpec S_eqv S_add)) :
-    ∀ xs m Q X, lkEnvAddQuotSpec S_eqv S_add xs m Q X →
+    (S_find : Spec [i64, i64, i64, i64] [i64])
+    (hEqvM : SpecMono S_eqv) (hAddM : SpecMono S_add) (hFindM : SpecMono S_find)
+    (hLean : Γ.Has "lean__env_add_quot" (lkLeanEnvAddQuotSpec S_eqv S_add S_find)) :
+    ∀ xs m Q X, lkEnvAddQuotSpec S_eqv S_add S_find xs m Q X →
       Func.wp Γ lk_env_add_quot.body xs m Q X := by
   dsimp [lk_env_add_quot]; rintro ⟨rt, pool, env, ⟨⟩⟩ m Q X h
   unfold Func.wp lk_env_add_quot_body; dsimp only [lkEnvAddQuotSpec] at h
   sym => fsteps; ftactic =>
-  refine wp_call_m hLean (lkLeanEnvAddQuotSpec_mono' hEqvM hAddM) h ?_
+  refine wp_call_m hLean (lkLeanEnvAddQuotSpec_mono' hEqvM hAddM hFindM) h ?_
   rintro ⟨ok, err, ⟨⟩⟩ _ h; cases ok <;> sym => fsteps
 
 end

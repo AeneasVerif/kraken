@@ -476,7 +476,7 @@ expected<optional<u64>, KernelErr> elim_nested_inductive_fn::is_nested_inductive
   if (!fn.is_const()) {
     return expected<optional<u64>, KernelErr>::ok(std::nullopt);
   }
-  bcinfo info(lk_env_find(m_s.pool, m_s.env, fn.const_name().raw()));
+  bcinfo info(lk_env_find_rt(__lk_rt, m_s.pool, m_s.env, fn.const_name().raw()));
   if (info.is_null() || !info.is_induct()) {
     return expected<optional<u64>, KernelErr>::ok(std::nullopt);
   }
@@ -593,7 +593,7 @@ expected<optional<expr>, KernelErr> elim_nested_inductive_fn::replace_if_nested(
   blist all = ival.all();
   while (all.is_cons()) {
     bname j_name(all.head_raw());
-    bcinfo j_info(lk_env_find(m_s.pool, m_s.env, j_name.raw()));
+    bcinfo j_info(lk_env_find_rt(__lk_rt, m_s.pool, m_s.env, j_name.raw()));
     if (j_info.is_null() || !j_info.is_induct()) {
       return expected<optional<expr>, KernelErr>::err(LK_IND_ERR_INVALID);
     }
@@ -601,7 +601,7 @@ expected<optional<expr>, KernelErr> elim_nested_inductive_fn::replace_if_nested(
       lk_expr_mk_const(__lk_rt, j_name.inc_raw(), i_lvls.inc_raw())));
     TRY(expr j_as, adopt_ind_expr(
       lk_ind_mk_app_n(__lk_rt, j_const.steal(), i_nparams, args.data())));
-    TRY(name j_base, adopt_ind_name(lk_name_append(__lk_rt, m_s.g_nested, j_name.raw())));
+    TRY(name j_base, adopt_ind_name(lk_name_append_core(__lk_rt, m_s.g_nested, j_name.raw())));
     TRY(name aux_j_name, mk_unique_name(j_base.ref()));
     blist j_lps = j_info.lparams();
     if (lk_list_len(j_lps.raw()) != lk_list_len(i_lvls.raw())) {
@@ -636,7 +636,7 @@ expected<optional<expr>, KernelErr> elim_nested_inductive_fn::replace_if_nested(
     blist j_cs = j_val.ctors();
     while (j_cs.is_cons()) {
       bname jc_nm(j_cs.head_raw());
-      bcinfo jc_info(lk_env_find(m_s.pool, m_s.env, jc_nm.raw()));
+      bcinfo jc_info(lk_env_find_rt(__lk_rt, m_s.pool, m_s.env, jc_nm.raw()));
       if (jc_info.is_null()) {
         return expected<optional<expr>, KernelErr>::err(LK_IND_ERR_INVALID);
       }
@@ -829,7 +829,7 @@ expected<void, KernelErr> elim_nested_inductive_result::add_const_tracked(
 /* Upstream: src/kernel/inductive.cpp:910-919 @ 6cb9bf8b09 (restore_constructor_name) [DIV-EXN]. */
 expected<name, KernelErr> elim_nested_inductive_result::restore_constructor_name(
     LkEnv *aux_env, bname cnstr_name) {
-  bcinfo ci(lk_env_find(m_s.pool, aux_env, cnstr_name.raw()));
+  bcinfo ci(lk_env_find_rt(__lk_rt, m_s.pool, aux_env, cnstr_name.raw()));
   if (ci.is_null() || !ci.is_ctor()) {
     return expected<name, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE);
   }
@@ -885,7 +885,7 @@ expected<optional<expr>, KernelErr> elim_nested_inductive_result::restore_nested
     }
     return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(new_t)));
   }
-  bcinfo c_ci(lk_env_find(m_s.pool, ctx->aux_env, fn_nm.raw()));
+  bcinfo c_ci(lk_env_find_rt(__lk_rt, m_s.pool, ctx->aux_env, fn_nm.raw()));
   if (!c_ci.is_null() && c_ci.is_ctor()) {
     bname aux_i_nm = c_ci.to_ctor_val().induct();
     optional<u64> ck = find_aux_idx(aux_i_nm);
@@ -988,7 +988,7 @@ expected<expr, KernelErr> elim_nested_inductive_result::restore_nested(
 expected<void, KernelErr> elim_nested_inductive_result::mk_aux_rec_name_map(
     LkEnv *aux_env, bdecl orig_decl) {
   bname main_nm = bind_type(orig_decl.induct_types().head_raw()).name();
-  bcinfo main_ci(lk_env_find(m_s.pool, aux_env, main_nm.raw()));
+  bcinfo main_ci(lk_env_find_rt(__lk_rt, m_s.pool, aux_env, main_nm.raw()));
   if (main_ci.is_null() || !main_ci.is_induct()) {
     return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE);
   }
@@ -1024,7 +1024,7 @@ expected<void, KernelErr> elim_nested_inductive_result::process_rec(
   bname new_rec_nm = is_aux_rec
     ? bname(m_s.aux_rec_new_names.data[rk.value_unchecked()])
     : rec_name;
-  bcinfo rec_ci(lk_env_find(m_s.pool, aux_env, rec_name.raw()));
+  bcinfo rec_ci(lk_env_find_rt(__lk_rt, m_s.pool, aux_env, rec_name.raw()));
   if (rec_ci.is_null() || !rec_ci.is_rec()) {
     return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE);
   }
@@ -1101,7 +1101,7 @@ expected<void, KernelErr> elim_nested_inductive_result::post_checks(bdecl orig_d
     blist cs = bind_type(ts.head_raw()).ctors();
     while (cs.is_cons()) {
       bname cnm(lk_ctor_decl_name(cs.head_raw()));
-      bcinfo cci(lk_env_find(m_s.pool, m_s.env, cnm.raw()));
+      bcinfo cci(lk_env_find_rt(__lk_rt, m_s.pool, m_s.env, cnm.raw()));
       if (cci.is_null()) { return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE); }
       u64 chk = m_s.ops->check_fn(
         m_s.ops->tc_ctx, m_s.env, elctx.ptr(), m_s.safety, cci.type().raw(), lps);
@@ -1113,7 +1113,7 @@ expected<void, KernelErr> elim_nested_inductive_result::post_checks(bdecl orig_d
   }
   u64 ri = 0ULL;
   while (ri < m_s.new_rec_names.size) {
-    bcinfo rci(lk_env_find(m_s.pool, m_s.env, m_s.new_rec_names.data[ri]));
+    bcinfo rci(lk_env_find_rt(__lk_rt, m_s.pool, m_s.env, m_s.new_rec_names.data[ri]));
     if (rci.is_null()) { return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE); }
     u64 rlps = rci.lparams().raw();
     u64 chk = m_s.ops->check_fn(
@@ -1197,7 +1197,7 @@ expected<void, KernelErr> env_add_inductive(
   blist ts = decl.induct_types();
   while (ts.is_cons()) {
     bname inm = bind_type(ts.head_raw()).name();
-    bcinfo ici(lk_env_find(pool, aux_env.ptr(), inm.raw()));
+    bcinfo ici(lk_env_find_rt(__lk_rt, pool, aux_env.ptr(), inm.raw()));
     if (ici.is_null() || !ici.is_induct()) {
       return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE);
     }
@@ -1235,14 +1235,14 @@ expected<void, KernelErr> env_add_inductive(
   ts = decl.induct_types();
   while (ts.is_cons()) {
     bname inm = bind_type(ts.head_raw()).name();
-    bcinfo ici(lk_env_find(pool, aux_env.ptr(), inm.raw()));
+    bcinfo ici(lk_env_find_rt(__lk_rt, pool, aux_env.ptr(), inm.raw()));
     if (ici.is_null() || !ici.is_induct()) {
       return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE);
     }
     blist cs = ici.to_induct_val().ctors();
     while (cs.is_cons()) {
       bname cnm(cs.head_raw());
-      bcinfo cci(lk_env_find(pool, aux_env.ptr(), cnm.raw()));
+      bcinfo cci(lk_env_find_rt(__lk_rt, pool, aux_env.ptr(), cnm.raw()));
       if (cci.is_null() || !cci.is_ctor()) {
         return expected<void, KernelErr>::err(LK_IND_ERR_NESTED_RESTORE);
       }

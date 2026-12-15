@@ -50,14 +50,15 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
 # WHNF Header, Literal Conversion, `Nat.*` Bounds, & Delta Unfolding (`Env/WhnfLit`)
 
 Provides `c0_header! "lk_whnf.h"` (`LkWhnfCacheEntry`, `LkWhnfCache`, `LkWhnfCtx`, error codes,
-and `4.37.0` `Nat` size bounds) together with `lkWhnfLitUnfold` (`15` C0 functions):
-- UTF-8 validated `lk_str_lit_to_ctor` (overlong, surrogate, continuation, and `<= 0x10FFFF`
-  checks matching `utf8.cpp:74-118`) and `lk_nat_lit_to_ctor`.
-- Upstream `4.37.0` `lk_nat_op_size_ok` (`UINT_MAX`, `128 MB`, via `MpzBridge.lk_nat_size_in_bytes`,
-  `0 <<< huge = 0`, `0^e` / `1^e` for `e <= UINT_MAX`), `lk_is_str_oflist_app`, and all `15`
-  kernel `Nat.*` reductions.
-- `lk_unfold_definition` (`defnInfo` and `thmInfo`, matching `declaration.h:447`,
-  `type_checker.cpp:548`) and `lk_known_proof_type`.
+and `4.38.0` @ `6cb9bf8b09` `Nat` size bounds) together with `lkWhnfLitUnfold` (`15` C0 functions):
+- UTF-8 validated `lk_str_lit_to_ctor` (overlong, surrogate, continuation-bit, and `<= 0x10FFFF`
+  checks; identical to `utf8.cpp:74-118` on all valid UTF-8 strings, fail-closed on malformed
+  continuation bytes) and `lk_nat_lit_to_ctor`.
+- Upstream `4.38.0` (`6cb9bf8b09`) `lk_nat_op_size_ok` (`UINT_MAX`, `128 MB`, via
+  `MpzBridge.lk_nat_size_in_bytes`, `0 <<< huge = 0`, `0^e` / `1^e` for `e <= UINT_MAX`),
+  `lk_is_str_oflist_app`, and all `15` kernel `Nat.*` reductions.
+- `lk_unfold_definition` (`defnInfo` and `thmInfo`, matching `declaration.h:474`,
+  `type_checker.cpp:554`) and `lk_known_proof_type`.
 -/
 
 set_option autoImplicit false
@@ -555,7 +556,7 @@ u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr) {
   return lk_expr_mk_app(rt, oflist, acc);
 }
 
-/* Upstream 4.37.0 `type_checker.cpp:287-306,614-649` pow/shl bounds via `lk_nat_size_in_bytes`. */
+/* Upstream 4.38.0 @ 6cb9bf8b09 `type_checker.cpp:289-306,625-689` pow/shl bounds. */
 u32 lk_nat_op_size_ok(u32 op, u64 na, u64 nb) {
   if (op == LK_NAT_OP_SHL) {
     if (na == 1ULL) { return 1u; }
@@ -578,7 +579,7 @@ u32 lk_nat_op_size_ok(u32 op, u64 na, u64 nb) {
   return 1u;
 }
 
-/* Matches `Expr.app (Expr.const `String.ofList []) _` (`type_checker.cpp:1115`). */
+/* Matches `Expr.app (Expr.const `String.ofList []) _` (`type_checker.cpp:1155 @ 6cb9bf8b09`). */
 u32 lk_is_str_oflist_app(u64 e) {
   if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(e) != LK_EXPR_APP) { return 0u; }
   u64 fn = lk_ctor_get(e, 0u);

@@ -49,10 +49,14 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 
 /-!
-# Pure βδιζ `whnf_core`, `unfold_definition`, & `is_def_eq_core` (`LeanKernel/Env/WhnfCore`)
+# Standalone Pure βδιζ `LK-2c` `whnf_core` & `is_def_eq_core` (`LeanKernel/Env/WhnfCore`)
 
-100% acyclic, iterative, fuel-bounded C0 implementation of Lean `4.37.0-nightly-2026-11-08`
-`whnf_core`, `unfold_definition`, and `is_def_eq_core` (`src/kernel/type_checker.{h,cpp}`):
+100% acyclic, iterative, fuel-bounded C0 implementation of the standalone `LocalCtx`-free pure-βδιζ
+`LK-2c` subset (`src/kernel/type_checker.{h,cpp}` @ `6cb9bf8b09`, Lean `4.38.0`).
+**Scope Note:** The active full Lean `4.38.0` kernel engine in `TypeChecker/{Whnf,DefEq,Infer,
+Recursor,State}.lean` supersedes `lk_whnf_core` / `lk_is_def_eq_core` / `lk_type_is_prop` (which
+have zero callers in `TypeChecker/Engine`); `TypeChecker/` imports this module solely for the
+certified `LkWhnfCache` / `LkWhnfCtx` / groundness helpers (`lk_expr_is_ground`, etc.).
 - **Groundness & `NON_GROUND_MASK == 0` Cache Discipline**:
   - `LK_NON_GROUND_MASK = 0xFFFFFF0000000000ULL` (`hasFVar | hasExprMVar | hasLevelMVar |
     hasLevelParam | looseBVarRange`).
@@ -63,7 +67,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
   - β-reduction (multi-arg spine via `lk_expr_instantiate`), ζ-reduction of `letE`, δ-unfolding
     of `defnInfo` via `lk_expr_instantiate_lparams`, `proj` reduction on `ctorInfo` applications,
     `mdata` stripping, all `15` upstream kernel `Nat.*` literal reductions (arbitrary-precision
-    `LkMpz` via `MpzBridge`), `lk_nat_lit_to_ctor`, and Lean `4.37.0` UTF-8 `lk_str_lit_to_ctor`
+    `LkMpz` via `MpzBridge`), `lk_nat_lit_to_ctor`, and Lean `4.38.0` UTF-8 `lk_str_lit_to_ctor`
     (`String.ofList [Char.ofNat cp, ...]`).
 - **`is_def_eq_core` (`lk_is_def_eq_core`)**:
   - Structural fast path (`a == b`, `lk_expr_eqv`, ground `defeq_cache`), `whnf_core`,
@@ -651,27 +655,30 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
           if (ci != 0ULL) {
             u64 cv = lk_cinfo_val(ci);
             u64 np = lk_nat_to_u64_sat(lk_ctor_val_nparams(cv));
-            u64 nf = lk_nat_to_u64_sat(lk_ctor_val_nfields(cv));
-            u64 pidx = lk_nat_to_u64_sat(lk_ctor_get(orig_proj, 1u));
-            if (lk_name_eq(pool, lk_ctor_val_induct(cv), lk_ctor_get(orig_proj, 0u)) != 0u &&
-                pidx < nf && sk == np + nf) {
-              u64 want_pos = np + pidx;
-              u64 steps_from_end = sk - 1ULL - want_pos;
-              u64 w = res;
-              u64 si = 0ULL;
-              while (si < steps_from_end) {
-                w = lk_ctor_get(w, 0u);
-                si = si + 1ULL;
+            u64 pidx_raw = lk_ctor_get(orig_proj, 1u);
+            if ((pidx_raw & LK_SCALAR_MASK) != 0ULL) {
+              u64 pidx = pidx_raw >> 1ULL;
+              /* P1-14: overflow-safe `pidx < sk && np < sk - pidx` (matches Whnf.lean:144). */
+              if (lk_name_eq(pool, lk_ctor_val_induct(cv), lk_ctor_get(orig_proj, 0u)) != 0u &&
+                  pidx < sk && np < sk - pidx) {
+                u64 want_pos = np + pidx;
+                u64 steps_from_end = sk - 1ULL - want_pos;
+                u64 w = res;
+                u64 si = 0ULL;
+                while (si < steps_from_end) {
+                  w = lk_ctor_get(w, 0u);
+                  si = si + 1ULL;
+                }
+                u64 fld = lk_ctor_get(w, 1u);
+                lk_inc(fld);
+                (void)lk_dec(rt, res);
+                (void)lk_dec(rt, orig_proj);
+                res = 0ULL;
+                cur = fld;
+                cur_delta = pdelta;
+                has_res = 0u;
+                reduced = 1u;
               }
-              u64 fld = lk_ctor_get(w, 1u);
-              lk_inc(fld);
-              (void)lk_dec(rt, res);
-              (void)lk_dec(rt, orig_proj);
-              res = 0ULL;
-              cur = fld;
-              cur_delta = pdelta;
-              has_res = 0u;
-              reduced = 1u;
             }
           }
         }
@@ -1288,7 +1295,7 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
           cs = d2;
           continue;
         } else {
-          /* Upstream `type_checker.cpp:1022`: proof irrelevance runs BEFORE lazy delta. */
+          /* Upstream `type_checker.cpp:1234 @ 6cb9bf8b09`: proof irrelevance BEFORE lazy delta. */
           if (ctx->proof_irrel_ok != 0u) {
             u64 pt = lk_known_proof_type(rt, pool, ctx, ct);
             if (pt != 0ULL && lk_type_is_prop(rt, pool, ctx, pt) == 0u) {
@@ -1672,7 +1679,8 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
       }
     }
     if (pair_fail != 0u) {
-      /* Try non-cheap WHNF (e.g. Nat.* / Proj-delta) before giving up (`type_checker.cpp:989`). */
+      /* Try non-cheap WHNF (e.g. Nat.* / Proj-delta) before giving up
+         (`type_checker.cpp:1270-1274 @ 6cb9bf8b09`). */
       u32 tt2 = lk_obj_tag(ct);
       u32 ts2 = lk_obj_tag(cs);
       if (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ ||
@@ -1799,7 +1807,8 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
 
 /-- Closed acyclic `LeanQbe.T.Module` combining `LK-2b` Core + `LK-2c` Env/Decl/UpstreamEnv/Whnf. -/
 @[expose] def lkEnvFullMod : LeanQbe.T.Module :=
-  { fns := lkCoreFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkWhnfCore_fns
+  { fns := lkCoreFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkEnvRt_fns ++
+      lkWhnfCore_fns
     externs := []
     exits := [] }
 

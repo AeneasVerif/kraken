@@ -194,8 +194,10 @@ extern \"C\" {
   u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
   void lk_rt_destroy(LkRuntime *rt);
   u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
+  u64 lk_expr_mk_fvar(LkRuntime *rt, u64 id);
   u64 lk_expr_mk_forall(LkRuntime *rt, u64 name, u64 ty, u64 body, u32 bi);
   u64 lk_expr_mk_proj(LkRuntime *rt, u64 sn, u64 idx, u64 e);
+  void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 }
 
 static u64 mk_nm1(LkRuntime *rt, u32 ch) {
@@ -285,6 +287,19 @@ extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
     return 6ULL;
   }
   lk_dec(rt, badDecl);
+  /* 5. TCB-P0-2: forged `Expr.fvar` with `Expr.Data = 0` inside inductive type rejected! */
+  lk_inc(nA);
+  u64 fFv = lk_expr_mk_fvar(rt, nA);
+  lk_ctor_set_uint64(fFv, 8u, 0ULL);
+  lk_inc(s0);
+  u64 fItTy = lk_expr_mk_app(rt, s0, fFv);
+  lk_inc(nA);
+  u64 fDecl = lk_decl_mk_induct(rt, lk_list_nil(), lk_box(0ULL),
+    lk_list_cons(rt, lk_indtype_mk(rt, nA, fItTy, lk_list_nil()), lk_list_nil()), 0u);
+  if (lk_ind_precheck_decl(rt, pool, fDecl) != LK_IND_ERR_HAS_MVAR_FVAR) {
+    return 7ULL;
+  }
+  lk_dec(rt, fDecl);
   lk_dec(rt, s0); lk_dec(rt, nXB); lk_dec(rt, nX);
   lk_dec(rt, nAB); lk_dec(rt, nB); lk_dec(rt, nA);
   if (rt->live_objs != 0ULL) {
@@ -296,7 +311,7 @@ extern \"C\" u64 lk3b_test_helpers(u64 arena, u64 arena_len) {
 "
 
 private def lk3bHelpersMod : LeanQbe.T.Module :=
-  { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++
+  { fns := lkLocalCtxFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkEnvRt_fns ++
       lkIndBase_fns ++ lkIndPreCheckSrc_fns ++ lk3bDrvSrc_fns
     externs := []
     exits := [] }

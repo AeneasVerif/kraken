@@ -190,13 +190,24 @@ extern \"C\" u32 lk_check_dup_univ_params(void *pool, u64 lparams) {
 }
 
 /* Upstream: src/kernel/environment.cpp:86-99 @ 6cb9bf8b09 (check_no_metavar_no_fvar) [DIV-EXN]
-   mvars checked strictly before fvars. */
+   TCB-P0-2: root-tag guard rejects forged `Expr.fvar`/`Expr.mvar` even with `Expr.Data = 0`;
+   mvars checked strictly before fvars; full DAG validation runs in `lk_expr_check_structural`. */
 extern \"C\" u32 lk_check_no_mvar_no_fvar(u64 e) {
   if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
     return LK_ERR_OTHER;
   }
+  u32 tag = lk_obj_tag(e);
+  if (tag == LK_EXPR_MVAR) {
+    return LK_ERR_DECL_HAS_MVARS;
+  }
+  if (tag > LK_EXPR_PROJ) {
+    return LK_ERR_OTHER;
+  }
   if (lk_expr_has_mvar(e) != 0u) {
     return LK_ERR_DECL_HAS_MVARS;
+  }
+  if (tag == LK_EXPR_FVAR) {
+    return LK_ERR_DECL_HAS_FVARS;
   }
   if (lk_expr_has_fvar(e) != 0u) {
     return LK_ERR_DECL_HAS_FVARS;
@@ -204,10 +215,15 @@ extern \"C\" u32 lk_check_no_mvar_no_fvar(u64 e) {
   return LK_ERR_OK;
 }
 
-/* Upstream: src/kernel/environment.cpp:101-104 @ 6cb9bf8b09 (check_no_loose_bvars) [DIV-EXN] */
+/* Upstream: src/kernel/environment.cpp:101-104 @ 6cb9bf8b09 (check_no_loose_bvars) [DIV-EXN]
+   TCB-P0-2: root-tag guard rejects forged `Expr.bvar` even with `Expr.Data = 0`. */
 extern \"C\" u32 lk_check_no_loose_bvars(u64 e) {
   if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
     return LK_ERR_OTHER;
+  }
+  u32 tag = lk_obj_tag(e);
+  if (tag == LK_EXPR_BVAR || tag > LK_EXPR_PROJ) {
+    return LK_ERR_DECL_HAS_LOOSE_BVARS;
   }
   if (lk_expr_has_loose_bvars(e) != 0u) {
     return LK_ERR_DECL_HAS_LOOSE_BVARS;
@@ -275,15 +291,16 @@ extern \"C\" {
   u32 lk_check_dup_univ_params(void *pool, u64 lparams);
   u32 lk_check_no_mvar_no_fvar(u64 e);
   u32 lk_check_no_loose_bvars(u64 e);
+  u32 lk_expr_check_structural(LkRuntime *rt, u64 e);
   u32 lk_name_list_eq(void *pool, u64 a, u64 b);
   void lk_env_rollback_mutual(LkRuntime *rt, void *pool, LkEnv *env, u64 vs, u64 stop);
 }
 
 namespace lean {
 
-/* Out-of-line `LkAddDeclTcOps` indirect-call bridges (called through 8B `.regHandle`
-   `AddDeclTc` so `check_constant_val`/`check_val_has_type`/`add_{thm,decl}` stay flat). */
-expected<expr, KernelErr> tc_check(
+/* Out-of-line `LkAddDeclTcOps` indirect-call bridges (`P2-04`: prefixed `add_decl_tc_*` to avoid
+   collision with `TypeChecker/` `lean__tc_{check,ensure_sort,is_prop,is_def_eq}`). */
+expected<expr, KernelErr> add_decl_tc_check(
     LkAddDeclTcOps *ops, LkEnv *env, u32 safety, bexpr e, blist lparams) {
   ops->err_buf = LK_ERR_OK;
   u64 raw = ops->check_fn(ops->tc_ctx, env, safety, e.raw(), lparams.raw(), &ops->err_buf);
@@ -297,7 +314,7 @@ expected<expr, KernelErr> tc_check(
   return expected<expr, KernelErr>::ok(expr::adopt(raw));
 }
 
-expected<expr, KernelErr> tc_ensure_sort(
+expected<expr, KernelErr> add_decl_tc_ensure_sort(
     LkAddDeclTcOps *ops, LkEnv *env, u32 safety, bexpr sort_e, bexpr orig_e) {
   ops->err_buf = LK_ERR_OK;
   u64 raw = ops->ensure_sort_fn(
@@ -312,7 +329,8 @@ expected<expr, KernelErr> tc_ensure_sort(
   return expected<expr, KernelErr>::ok(expr::adopt(raw));
 }
 
-expected<bool, KernelErr> tc_is_prop(LkAddDeclTcOps *ops, LkEnv *env, u32 safety, bexpr ty) {
+expected<bool, KernelErr> add_decl_tc_is_prop(
+    LkAddDeclTcOps *ops, LkEnv *env, u32 safety, bexpr ty) {
   ops->err_buf = LK_ERR_OK;
   u32 r = ops->is_prop_fn(ops->tc_ctx, env, safety, ty.raw(), &ops->err_buf);
   u32 err = ops->err_buf;
@@ -322,7 +340,7 @@ expected<bool, KernelErr> tc_is_prop(LkAddDeclTcOps *ops, LkEnv *env, u32 safety
   return expected<bool, KernelErr>::ok(r != 0u);
 }
 
-expected<bool, KernelErr> tc_is_def_eq(
+expected<bool, KernelErr> add_decl_tc_is_def_eq(
     LkAddDeclTcOps *ops, LkEnv *env, u32 safety, bexpr t, bexpr s) {
   ops->err_buf = LK_ERR_OK;
   u32 r = ops->is_def_eq_fn(ops->tc_ctx, env, safety, t.raw(), s.raw(), &ops->err_buf);
@@ -333,7 +351,7 @@ expected<bool, KernelErr> tc_is_def_eq(
   return expected<bool, KernelErr>::ok(r != 0u);
 }
 
-expected<void, KernelErr> tc_add_inductive(
+expected<void, KernelErr> add_decl_tc_add_inductive(
     LkAddDeclTcOps *ops, BiPool *pool, LkEnv *env, bdecl decl) {
   if ((u64)ops == 0ULL) {
     return expected<void, KernelErr>::err(LK_ERR_OTHER);
@@ -372,22 +390,22 @@ public:
   }
   inline expected<expr, KernelErr> check(
       LkEnv *env, u32 safety, bexpr e, blist lparams) const {
-    return tc_check(m_ops, env, safety, e, lparams);
+    return add_decl_tc_check(m_ops, env, safety, e, lparams);
   }
   inline expected<expr, KernelErr> ensure_sort(
       LkEnv *env, u32 safety, bexpr sort_e, bexpr orig_e) const {
-    return tc_ensure_sort(m_ops, env, safety, sort_e, orig_e);
+    return add_decl_tc_ensure_sort(m_ops, env, safety, sort_e, orig_e);
   }
   inline expected<bool, KernelErr> is_prop(LkEnv *env, u32 safety, bexpr ty) const {
-    return tc_is_prop(m_ops, env, safety, ty);
+    return add_decl_tc_is_prop(m_ops, env, safety, ty);
   }
   inline expected<bool, KernelErr> is_def_eq(
       LkEnv *env, u32 safety, bexpr t, bexpr s) const {
-    return tc_is_def_eq(m_ops, env, safety, t, s);
+    return add_decl_tc_is_def_eq(m_ops, env, safety, t, s);
   }
   inline expected<void, KernelErr> add_inductive(
       BiPool *pool, LkEnv *env, bdecl decl) const {
-    return tc_add_inductive(m_ops, pool, env, decl);
+    return add_decl_tc_add_inductive(m_ops, pool, env, decl);
   }
 };
 static_assert(sizeof(AddDeclTc) == 8ULL, \"AddDeclTc must be 8B .regHandle\");
@@ -449,6 +467,7 @@ expected<void, KernelErr> check_constant_val(
   TRY_VOID(check_name_v(pool, env, nm));
   TRY_VOID(check_dup_lparams_v(pool, lps));
   TRY_VOID(expect_ok_rc(lk_check_no_mvar_no_fvar(ty.raw())));
+  TRY_VOID(expect_ok_rc(lk_expr_check_structural(__lk_rt, ty.raw())));
   TRY_VOID(expect_ok_rc(lk_check_no_loose_bvars(ty.raw())));
   TRY(expr sort_e, tc.check(env, safety, ty, lps));
   TRY(expr ensured, tc.ensure_sort(env, safety, sort_e.ref(), ty));
@@ -460,13 +479,15 @@ expected<void, KernelErr> check_constant_val(
    (check_val_has_type) [DIV-EXN] */
 expected<void, KernelErr> check_val_has_type(
     LkEnv *env, bobj cval, bexpr val, u32 safety, AddDeclTc tc) {
-  if ((u64)__lk_rt == 0ULL || (u64)env == 0ULL || cval.is_null()) {
+  if ((u64)__lk_rt == 0ULL || (u64)env == 0ULL || cval.is_null() ||
+      (cval.raw() & LK_SCALAR_MASK) != 0ULL) {
     return expected<void, KernelErr>::err(LK_ERR_OTHER);
   }
   if (!tc.has_check_and_defeq()) {
     return expected<void, KernelErr>::err(LK_ERR_OTHER);
   }
   TRY_VOID(expect_ok_rc(lk_check_no_mvar_no_fvar(val.raw())));
+  TRY_VOID(expect_ok_rc(lk_expr_check_structural(__lk_rt, val.raw())));
   TRY_VOID(expect_ok_rc(lk_check_no_loose_bvars(val.raw())));
   blist lps(lk_cval_lparams(cval.raw()));
   bexpr ty(lk_cval_type(cval.raw()));
