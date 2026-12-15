@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Cert
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Meta
 
 /-!
-# Pass-2 Encode Shard 0/2 (Amd64 `NativeBRepPureGprFull`)
+# Pass-2 Encode Shard 0/1 (Amd64 `NativeBRepPureGprFull`)
 -/
 
 set_option autoImplicit false
@@ -27,5 +27,8 @@ open LeanQbe.T.Amd64.AsmV2.ImageCheck
 x64_encode_shard enc0 := ds0 from brepPureGprFullMeta at 0
 x64_encode_shard enc1 := ds1 from brepPureGprFullMeta at 1
 x64_encode_shard enc2 := ds2 from brepPureGprFullMeta at 2
+x64_encode_shard enc3 := ds3 from brepPureGprFullMeta at 3
+x64_encode_shard enc4 := ds4 from brepPureGprFullMeta at 4
+x64_encode_shard enc5 := ds5 from brepPureGprFullMeta at 5
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull

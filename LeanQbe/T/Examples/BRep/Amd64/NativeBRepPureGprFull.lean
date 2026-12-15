@@ -13,12 +13,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Cert
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Lit
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Sk1
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk1
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk2
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk3
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -27,9 +22,6 @@ meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Cert
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Meta
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Lit
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk0
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk1
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk2
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Chk3
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -37,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `brepPureGprFullX64Cert`: sharded SysV x86-64 `LinkedCert` over all `43` functions
-  of `brepPureGprFullUnit.mod` (`10` parallel `Seg*` shards).
+  of `brepPureGprFullUnit.mod` (`10` slices in `2` `SBatch*` batches).
 * `brepPureGprFullImg`: kernel-validated relocation-free code image assembled from `6`
   multi-file `ImageCheck` shards exporting `43` symbol(s).
 * `@[native_realization] brepPureGprFullReal : Realization byteSem brepPureGprFullUnit`
@@ -58,7 +50,6 @@ x64_chain_image brepPureGprFullImg := brepPureGprFullX64Cert.code
   from [ds0, ds1, ds2, ds3, ds4, ds5]
   with [chk0, chk1, chk2, chk3, chk4, chk5]
   using brepPureGprFullMeta
-  (sorted := brepPureGprFullMetaSorted)
   proof brepPureGprFullCode_eq_flatten
 
 public theorem brepPureGprFull_abiClean : abiClean brepPureGprFullX64Cert.code = true := by
