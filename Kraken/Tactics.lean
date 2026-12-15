@@ -440,8 +440,9 @@ partial def evalSymKStep : Grind.GrindTactic :=
       return { goal with mvarId := mvarNew.mvarId! }
     some <$> insertGimmick goal
 
-  -- MAIN LOOP
-  let rec go (goal: Grind.Goal): Grind.GrindTacticM (Grind.Goal × List Grind.Goal) := do
+  -- Normalize the goal: STEP 1 (dsimp, unfolding the `kstep` set) and STEP 2 (simp with the
+  -- `ksimp` set). Returns whether STEP 2 made progress.
+  let normalize (goal : Grind.Goal) : Grind.GrindTacticM (Bool × Grind.Goal) := do
     -- STEP 1: dsimp
     let goal ← goal.withContext do
       let mvarId ← goal.mvarId.replaceTargetDefEq (← Grind.liftGrindM <|
@@ -469,6 +470,11 @@ partial def evalSymKStep : Grind.GrindTactic :=
         | .noProgress => pure (false, goal)
         | .goal mvarId => pure (true, { goal with mvarId })
         | .closed => throwError "unexpected"
+    pure (keepGoingSimp, goal)
+
+  -- MAIN LOOP
+  let rec go (goal: Grind.Goal): Grind.GrindTacticM (Grind.Goal × List Grind.Goal) := do
+    let (keepGoingSimp, goal) ← normalize goal
     if config.debug then
       goal.withContext do
         let t ← goal.mvarId.getType
@@ -561,6 +567,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
           if let some g := starGoal then
             let solved ← solveIfNotAlready g
             if not solved then
+              -- As below: normalize the main goal before returning it.
+              let (_, goal) ← normalize goal
               return (goal, subGoals)
 
           -- Then, we repeatedly visit subgoals until we make no progress.
@@ -581,6 +589,12 @@ partial def evalSymKStep : Grind.GrindTactic :=
             let t ← mvarId.mvarId.getType
             logInfo m!"Unsolved goal: {t}"
           if unsolvedGoals.length > 0 then
+            -- Normalize the main goal before returning it: the spec lemma's right-hand side (for
+            -- example `require_access …` at a load or a store) is otherwise left at the head of
+            -- the effects, and the next term elaborated against the goal (`exact`, `refine`,
+            -- `have`, …) puts the goal in weak head normal form at default transparency for
+            -- implicit lambdas, which evaluates the access's address over the layout.
+            let (_, goal) ← normalize goal
             return (goal, unsolvedGoals)
 
           pure (true, goal)
