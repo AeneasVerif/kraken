@@ -126,3 +126,31 @@ LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Amd64
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert.brepBezierCertReal
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D.brepDcel2DReal
+
+# Phase 3d Verified 2D Algebraic CAD Cell-Sign Certifier & Tier-A AutoBarrier Synthesizer
+# (all 91 public theorems & dual-arch byteSem realizations carry in-file #assert_std3;
+#  24 headlines below verified audit_axioms --strict-std3 bad=0)
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.bracket_autoBarriers1D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.degDropQuad_autoBarriers1D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.torusClearance_autoBarriers1D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.flange_autoBarriers1D_bolt_collision_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.tripodBoss_autoBarriers1D_clearance_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.pocket2D_autoBarriers2D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.pocket2D_autoBarriers2D_proj_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.flange2D_autoBarriers2D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.flange2D_autoBarriers2D_proj_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath LeanQbe.T.Examples.BRep.Query.Proofs.cad2dDivFloor2s_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath LeanQbe.T.Examples.BRep.Query.Proofs.cad2dDivCeil2s_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath LeanQbe.T.Examples.BRep.Query.Proofs.evalBivIvRaw_cases
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_eval_biv_iv_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_barriers_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_box_sign_inv_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertFiberWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_fiber_lift_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_leaves_disjoint_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_quadtree_cover_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_all_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bqCad2DCertSegCert
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bqCad2DCertMod_ok
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bqCad2DCertUnit
+LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert.bqCad2DCertImg.valid
+LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert.bqCad2DCertImg
