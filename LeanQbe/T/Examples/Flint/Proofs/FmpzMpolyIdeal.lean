@@ -79,6 +79,33 @@ private c0_subexpr! idealWbEndSub from idealWbRemSub at
 
 private theorem sep_emp_intro {P : Mem 64 → Prop} {m : Mem 64} (h : P m) : (emp ⋆ P) m := by
   rw [emp_sep]; exact h
+private theorem id_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+private theorem id_sub_succ {a b : Nat} (h : b < a) : a - b = 1 + (a - (b + 1)) := by
+  rw [← Nat.sub_sub, Nat.add_comm, Nat.sub_add_cancel (Nat.sub_pos_of_lt h)]
+private theorem id_align8_mul40 {n : Nat} (hn : 0 < n) :
+    ((if 40 * n = 0 then 8 else 40 * n) + 7) / 8 * 8 = 40 * n := by
+  have hne : 40 * n ≠ 0 := Nat.ne_of_gt (Nat.mul_pos (by decide) hn)
+  have h40 : 40 * n = (5 * n) * 8 := by rw [Nat.mul_assoc, Nat.mul_comm n 8, ← Nat.mul_assoc]
+  rw [ite_eq_right (fun h => absurd h hne), h40, Nat.add_comm,
+    Nat.add_mul_div_right _ _ (by decide : 0 < 8), show 7 / 8 = 0 from rfl, Nat.zero_add]
+private theorem id_slot_read {p : BitVec 64} {nv al : Nat} {d : BitVec 64 → Prop}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (WithDom (FmpzMpolySlotCapNv p nv al) d ⋆ R) m) :
+    (BitVec.ofNat 64 nv).toNat = nv ∧ (BitVec.ofNat 64 al).toNat = al ∧
+    loadVal m i64 (p + 32#64) = some (BitVec.ofNat 64 nv) ∧
+    loadVal m i64 (p + 24#64) = some (BitVec.ofNat 64 al) := by
+  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨⟨nR, csR, esR, hlen, hb⟩, hdom⟩, hr⟩
+  obtain ⟨_, _, _, hcsLt, hnvLt, _, _, _, hfl⟩ :=
+    fmpzMpolyBufAt_withDom_unpack (sep_iff.mpr ⟨m1, m2, hu, hd, ⟨hb, hdom⟩, hr⟩)
+  refine ⟨by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt], id_bv64_lt56 (hlen ▸ hcsLt),
+    loadVal_cell64 (by fperm hfl), by rw [hlen] at hfl; exact loadVal_cell64 (by fperm hfl)⟩
+private theorem id_merge4_memDom {d1 d2 d3 d4 : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (MemDom d1 ⋆ MemDom d2 ⋆ MemDom d3 ⋆ MemDom d4 ⋆ R) m) :
+    (MemDom (fun k => d1 k ∨ d2 k ∨ d3 k ∨ d4 k) ⋆ R) m := by
+  have h1 := memDom_merge (by fperm hm : (MemDom d3 ⋆ MemDom d4 ⋆ _) m)
+  have h2 := memDom_merge (by fperm h1 : (MemDom d2 ⋆ MemDom (fun k => d3 k ∨ d4 k) ⋆ _) m)
+  have h3 := memDom_merge (by fperm h2 : (MemDom d1 ⋆ MemDom (fun k => d2 k ∨ d3 k ∨ d4 k) ⋆ _) m)
+  fperm h3
 
 private theorem ideal_release_scratch5 {arena qexp qtmp : BitVec 64} {st : PoolState}
     {ar arF : ArenaState} {nv : Nat} {qTmp : List (FmpzMpoly × Nat × (BitVec 64 → Prop))}
@@ -285,63 +312,60 @@ private theorem ideal_wb_end_q0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (idealWbEndSub arena (BitVec.ofNat 64 ar.top) kept') mWb' := by
   dsimp only [idealWbEndSub]
   refine wp_join0 (fun mEnd => Q (1#64, ()) mEnd)
-    (fun _ _ h => by wp_unfold; exact h) (fun _ hJEnd => ?_)
-  wp_unfold
+    (fun _ _ h => by fsteps_straight; exact h) (fun _ hJEnd => ?_)
   rcases hWbEnd with ⟨arCur, alR', dR', qDone, qTodo, hwfCur, _, hqd0, _, hCase0 | hCase1⟩
   · rcases hCase0 with ⟨rfl, alPF, alRemF, alProdF, dPF, dRemF, dProdF,
       qTmpAll, qexpWsF, _, _, hqeLenF, hExtCur, hdREq, hdQSp, hConsCur, hmCur⟩
     have htodoNil : qTodo = [] := (hqd0 rfl).2
     rw [htodoNil] at hmCur hdQSp; unfold FmpzMpolyArrSlots at hmCur
-    fbranch hkeptEq hkeptNe
-    · obtain ⟨hstTop, hmRel⟩ := ideal_release_scratch5 (m := mWb') h4nvLt hdQexpIff hwfCur hExtCur
-        hqeLenF hConsCur (by fperm hmCur)
-      have hCtx' := mpolyCtxPtrs_pack
-        (m := storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
-        (by fperm hmRel)
-      have hOutRF := sep_mono (P' := FmpzMpolyIdealOutRF stl rPtr fPtr F Rem alR' dR')
-        (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
-        (by fperm hCtx' :
-          ((WithDom (FmpzMpolyAtCap stl rPtr Rem alR') dR' ⋆
-            optFmpzMpolyRest stl rPtr fPtr F) ⋆ _)
-            (storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
-      have hOutQ := optQArr_pack (Qs := Qs)
-        (m := storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
-        (fun h => (hqd0 h).1) (fun h => absurd rfl h)
-        (by fperm hOutRF :
-          (FmpzMpolyArrAtCap stl 0#64 qDone ⋆ _)
-            (storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
-      have hConsOut : ar.Conserves ar (fun k => dQ k ∨ dR k) (fun k => arrCapDom qDone k ∨ dR' k) :=
-        arena_conserves_congr (fun _ => Iff.rfl)
-          (fun k => by rw [hdQSp k, hdREq k]; simp [arrSlotsDom])
-          (ArenaState.Conserves.refl ar _)
-      exact ⟨hstTop, hJEnd _ ((hQ 1#64 stl ar (arrCapDom qDone) dR' _ (Or.inr rfl) hwfL hExtL
-        hwfAr (ArenaState.Extends.refl ar) hConsOut).1 rfl Qs Rem alR' hRemSpec
-        (by fperm hOutQ))⟩
-    · exact absurd rfl hkeptNe
+    fguard; fsteps_straight
+    obtain ⟨hstTop, hmRel⟩ := ideal_release_scratch5 (m := mWb') h4nvLt hdQexpIff hwfCur hExtCur
+      hqeLenF hConsCur (by fperm hmCur)
+    have hCtx' := mpolyCtxPtrs_pack
+      (m := storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) (by fperm hmRel)
+    have hOutRF := sep_mono (P' := FmpzMpolyIdealOutRF stl rPtr fPtr F Rem alR' dR')
+      (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
+      (by fperm hCtx' :
+        ((WithDom (FmpzMpolyAtCap stl rPtr Rem alR') dR' ⋆
+          optFmpzMpolyRest stl rPtr fPtr F) ⋆ _)
+          (storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
+    have hOutQ := optQArr_pack (Qs := Qs)
+      (m := storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
+      (fun h => (hqd0 h).1) (fun h => absurd rfl h)
+      (by fperm hOutRF :
+        (FmpzMpolyArrAtCap stl 0#64 qDone ⋆ _)
+          (storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
+    have hConsOut : ar.Conserves ar (fun k => dQ k ∨ dR k) (fun k => arrCapDom qDone k ∨ dR' k) :=
+      arena_conserves_congr (fun _ => Iff.rfl)
+        (fun k => by rw [hdQSp k, hdREq k]; simp [arrSlotsDom])
+        (ArenaState.Conserves.refl ar _)
+    refine ⟨hstTop, ?_⟩; dsimp only [Arg.val]; fsteps_straight
+    exact hJEnd _ ((hQ 1#64 stl ar (arrCapDom qDone) dR' _ (Or.inr rfl) hwfL hExtL
+      hwfAr (ArenaState.Extends.refl ar) hConsOut).1 rfl Qs Rem alR' hRemSpec
+      (by fperm hOutQ))
   · rcases hCase1 with ⟨rfl, qTmpTodo, hqtL0, _, hExtCur, hConsCur, hmCur⟩
-    fbranch hkeptEq hkeptNe
-    · exact absurd hkeptEq (by decide)
-    · have htodoNil : qTodo = [] := (hqd0 rfl).2
-      have hqtmpNil : qTmpTodo = [] := hqtL0 hqt0
-      rw [htodoNil, hqtmpNil] at hmCur hConsCur
-      rw [show FmpzMpolyArrSlots (0#64 + BitVec.ofNat 64 (40 * 0)) [] = emp from rfl,
-          show FmpzMpolyArrAtCap stl (qtmp + BitVec.ofNat 64 (40 * 0)) [] = emp from rfl] at hmCur
-      have hCtx' := mpolyCtxPtrs_pack (m := mWb') (by fperm hmCur)
-      have hOutRF := sep_mono (P' := FmpzMpolyIdealOutRF stl rPtr fPtr F Rem alR' dR')
-        (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
-        (by fperm hCtx' :
-          ((WithDom (FmpzMpolyAtCap stl rPtr Rem alR') dR' ⋆
-            optFmpzMpolyRest stl rPtr fPtr F) ⋆ _) mWb')
-      have hOutQ := optQArr_pack (Qs := Qs) (m := mWb') (fun h => (hqd0 h).1)
-        (fun h => absurd rfl h)
-        (by fperm hOutRF : (FmpzMpolyArrAtCap stl 0#64 qDone ⋆ _) mWb')
-      have hConsOut : ar.Conserves arCur (fun k => dQ k ∨ dR k)
-          (fun k => arrCapDom qDone k ∨ dR' k) :=
-        arena_conserves_congr (fun _ => Iff.rfl) (fun k => by
-          simp only [arrSlotsDom, arrCapDom, List.not_mem_nil, false_and,
-            exists_false, or_false]; exact or_comm) hConsCur
-      exact hJEnd _ ((hQ 1#64 stl arCur (arrCapDom qDone) dR' _ (Or.inr rfl) hwfL hExtL
-        hwfCur hExtCur hConsOut).1 rfl Qs Rem alR' hRemSpec (by fperm hOutQ))
+    fguard; fsteps_straight
+    have htodoNil : qTodo = [] := (hqd0 rfl).2
+    have hqtmpNil : qTmpTodo = [] := hqtL0 hqt0
+    rw [htodoNil, hqtmpNil] at hmCur hConsCur
+    rw [show FmpzMpolyArrSlots (0#64 + BitVec.ofNat 64 (40 * 0)) [] = emp from rfl,
+        show FmpzMpolyArrAtCap stl (qtmp + BitVec.ofNat 64 (40 * 0)) [] = emp from rfl] at hmCur
+    have hCtx' := mpolyCtxPtrs_pack (m := mWb') (by fperm hmCur)
+    have hOutRF := sep_mono (P' := FmpzMpolyIdealOutRF stl rPtr fPtr F Rem alR' dR')
+      (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
+      (by fperm hCtx' :
+        ((WithDom (FmpzMpolyAtCap stl rPtr Rem alR') dR' ⋆
+          optFmpzMpolyRest stl rPtr fPtr F) ⋆ _) mWb')
+    have hOutQ := optQArr_pack (Qs := Qs) (m := mWb') (fun h => (hqd0 h).1)
+      (fun h => absurd rfl h)
+      (by fperm hOutRF : (FmpzMpolyArrAtCap stl 0#64 qDone ⋆ _) mWb')
+    have hConsOut : ar.Conserves arCur (fun k => dQ k ∨ dR k)
+        (fun k => arrCapDom qDone k ∨ dR' k) :=
+      arena_conserves_congr (fun _ => Iff.rfl) (fun k => by
+        simp only [arrSlotsDom, arrCapDom, List.not_mem_nil, false_and,
+          exists_false, or_false]; exact or_comm) hConsCur
+    exact hJEnd _ ((hQ 1#64 stl arCur (arrCapDom qDone) dR' _ (Or.inr rfl) hwfL hExtL
+      hwfCur hExtCur hConsOut).1 rfl Qs Rem alR' hRemSpec (by fperm hOutQ))
 
 private theorem ideal_zero_f_q0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {ctx pool arena rPtr fPtr gensPtr ngens k : Val i64}
@@ -396,13 +420,13 @@ private theorem ideal_zero_f_q0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          optFmpzMpolyRest st rPtr fPtr F ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆
          FmpzMpolyArrSlots 0#64 qSlots ⋆ R) (storeMem mR i64 (rPtr + 16#64) 0#64))
     (fun _ mR ⟨arR, alR', dR', hwfR, hExtR, hConsR, hstRL, hmR⟩ => ?_) (fun Jr hJr => ?_)
-  · wp_unfold; refine ⟨hstRL, ?_⟩
+  · fsteps_straight; refine ⟨hstRL, ?_⟩; dsimp only [Arg.val]
     fjoin_vars (inv := fun kQ mQ =>
       (FlintArenaAt arena arR ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
        BiPool.At pool st ⋆ WithDom (FmpzMpolyAtCap st rPtr (mpolyZero F.nvars) alR') dR' ⋆
        optFmpzMpolyRest st rPtr fPtr F ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆
        FmpzMpolyArrAtCap st 0#64 [] ⋆ R) mQ)
-    · intro hmQ; wp_unfold
+    · intro hmQ; fsteps_straight
       have hCtxQ := mpolyCtxPtrs_pack (m := mQ) (by fperm hmQ)
       have hOutRF :=
         sep_mono (P' := FmpzMpolyIdealOutRF st rPtr fPtr F (mpolyZero F.nvars) alR' dR')
@@ -441,7 +465,8 @@ private theorem ideal_zero_f_q0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · have hne : nvR ≠ F.nvars := fun h => hnvNe (by rw [h])
       obtain ⟨hs0, hs1, hs2, arR, dR', hwfR, hExtR, hConsR, hmR⟩ := hDiffR hne
       have hstR := hmR st
-      refine ⟨hs0, hs1, ?_⟩; wp_unfold
+      refine ⟨hs0, ?_⟩; fsteps_straight; refine ⟨hs1, ?_⟩; dsimp only [Arg.val, lift2]
+      fsteps_straight
       exact hJr _ ⟨arR, 0, dR', hwfR, hExtR, hConsR, hs2, by fperm hstR⟩
     · have heq : nvR = F.nvars := by
         have h := congrArg BitVec.toNat hnvEq; rw [hnvRNat, hFNvNat] at h; exact h
@@ -508,46 +533,20 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (BitVec.ofNat 64 ar.top) remPtr qtmp kMain) ml := by
   dsimp only [idealWbRemSub]
   have hPterms0 : P.terms = [] := List.eq_nil_of_length_eq_zero (by
-    rw [hPLenNat] at hpZero; have : P.terms.length ≤ 0 := by simpa using hpZero
-    omega)
+    rw [hPLenNat] at hpZero; exact Nat.eq_zero_of_le_zero hpZero)
   have hPzero : P = mpolyZero F.nvars := by
     cases hP : P; simp only [hP] at hPterms0 hPNv; subst hPterms0; subst hPNv; rfl
   have hRemSpec : mpolyDivremIdealSpec Qs Rem F Gs := by
     refine ⟨hQsLen, hRemNv, hcanRem, hcanQs, hIndivR, ?_⟩
     dsimp only [mpolyIdealSum] at hInvEq
     rw [mpolyCanon_of_isCanonical hcanF, ← hInvEq, hPzero, ← hRemNv, mpolyAdd_zero hcanRem]
-  -- Write rem into r (either copy or steal)
-  have hBufR : ∃ nR csR esR, csR.length = alR ∧
-      (WithDom (FmpzMpolyBufAt rPtr nvR nR csR esR) dR ⋆
-       (FlintArenaAt arena arl ⋆ MemDom ar.retired ⋆
-        cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stl ⋆
-        WithDom (FmpzMpolyAtCap stl pPtr P alPL) dPL ⋆
-        WithDom (FmpzMpolyAtCap stl remPtr Rem alRemL) dRemL ⋆
-        WithDom (FmpzMpolySlotCapNv prodPtr F.nvars alProdL) dProdL ⋆
-        optExpArrayAt qexp F.nvars qexpWsL ⋆
-        FmpzMpolyArrAtCap stl qtmp qTmpL ⋆
-        FmpzMpolyArrSlots qPtr qSlots ⋆
-        optFmpzMpolyRest stl rPtr fPtr F ⋆ FmpzMpolyArrayAt stl gensPtr Gs ⋆ R)) ml := by
-    rcases sep_iff.mp (by fperm hml :
-        (WithDom (FmpzMpolySlotCapNv rPtr nvR alR) dR ⋆ _) ml)
-      with ⟨m1, m2, hu, hd, ⟨⟨nR, csR, esR, hlR, hbR⟩, hdR⟩, hr⟩
-    exact ⟨nR, csR, esR, hlR, sep_iff.mpr ⟨m1, m2, hu, hd, ⟨hbR, hdR⟩,
-      by fperm hr⟩⟩
-  obtain ⟨nR, csR, esR, hcsRLen, hmBufR⟩ := hBufR
-  obtain ⟨_, _, _, hcsRLt, hnvRLt, _, _, _, hflR⟩ := fmpzMpolyBufAt_withDom_unpack hmBufR
-  have hnvRNat : (BitVec.ofNat 64 nvR).toNat = nvR := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvRLt]
-  have halRNat : (BitVec.ofNat 64 alR).toNat = alR := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hldNvR : loadVal ml i64 (rPtr + 32#64) = some (BitVec.ofNat 64 nvR) :=
-    loadVal_cell64 (by fperm hflR)
-  have hldAlR : loadVal ml i64 (rPtr + 24#64) = some (BitVec.ofNat 64 alR) := by
-    rw [hcsRLen] at hflR; exact loadVal_cell64 (by fperm hflR)
+  obtain ⟨hnvRNat, halRNat, hldNvR, hldAlR⟩ := id_slot_read
+    (by fperm hml : (WithDom (FmpzMpolySlotCapNv rPtr nvR alR) dR ⋆ _) ml)
   obtain ⟨_, _, _, _, _, _, _, _, hlenRem, halRem, hltRem, _, _, _, _, hflRem⟩ :=
     fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
       (by fperm hml : (WithDom (FmpzMpolyAtCap stl remPtr Rem alRemL) dRemL ⋆ _) ml))
-  have hRemLenNat : (BitVec.ofNat 64 Rem.terms.length).toNat = Rem.terms.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hRemLenNat : (BitVec.ofNat 64 Rem.terms.length).toNat = Rem.terms.length :=
+    id_bv64_lt56 (Nat.lt_of_le_of_lt (hlenRem ▸ halRem ▸ Nat.le_add_right _ _) hltRem)
   have hldLenRem : loadVal ml i64 (remPtr + 16#64) =
       some (BitVec.ofNat 64 Rem.terms.length) :=
     loadVal_cell64 (by fperm hflRem)
@@ -575,7 +574,6 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · -- Evaluate `if (r->nvars == nv && r->alloc >= rem->length) set else steal`
     refine wp_join0_same (nvR ≠ F.nvars ∨ alR < Rem.terms.length)
       (fun _ _ => by
-        wp_unfold
         obtain ⟨hwfFull, hExtFull, hConsFull, hmFull⟩ :=
           arena_restore_retired (m := ml) hwfArL hExtArL hConsL (by fperm hml)
         have h1 := withDom_sep_to_memDom (by fperm hmFull :
@@ -626,8 +624,12 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           exact arena_conserves_congr (fun x => by simp)
             (fun x => by simp only [arrCapDom, List.not_mem_nil, false_and, exists_false]; grind)
             hPost
-        refine ⟨cT, h0, hs0, eT, h1, hs1, BitVec.ofNat 64 Rem.terms.length, h2, hs2,
-          BitVec.ofNat 64 alRemL, h3, hs3, hs4, ?_⟩
+        fsteps_straight; refine ⟨cT, h0, ?_⟩; fsteps_straight; refine ⟨hs0, ?_⟩
+        fsteps_straight; refine ⟨eT, h1, ?_⟩; fsteps_straight; refine ⟨hs1, ?_⟩
+        fsteps_straight; refine ⟨BitVec.ofNat 64 Rem.terms.length, h2, ?_⟩
+        fsteps_straight; refine ⟨hs2, ?_⟩; fsteps_straight
+        refine ⟨BitVec.ofNat 64 alRemL, h3, ?_⟩; fsteps_straight; refine ⟨hs3, ?_⟩
+        fsteps_straight; refine ⟨hs4, ?_⟩; dsimp only [Arg.val]; fsteps_straight
         exact hJ 1#64 _ ⟨arSt, alRemL, dR', [], qSlots, hwfSt', rfl,
           fun h => ⟨rfl, hqSlots0 h⟩, fun h => ⟨by simp [hqSlots1 h], rfl⟩,
           Or.inr ⟨rfl, qTmpL, hqtL0, fun h => by simp [hqtL1 h],
@@ -635,14 +637,15 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             by simp only [FmpzMpolyArrAtCap, Nat.mul_zero, BitVec.add_zero]
                fperm hmSt⟩⟩)
       (fun JstR hJstR => ?_)
-    refine ⟨BitVec.ofNat 64 nvR, hldNvR, ?_⟩
+    fsteps_straight; refine ⟨BitVec.ofNat 64 nvR, hldNvR, ?_⟩
     fbranch hnvEq hnvNe
     · have hnvREq : nvR = F.nvars := by
         have h := congrArg BitVec.toNat hnvEq; rw [hnvRNat, hFNvNat] at h; exact h
-      refine ⟨BitVec.ofNat 64 alR, hldAlR, BitVec.ofNat 64 Rem.terms.length, hldLenRem, ?_⟩
+      fsteps_straight; refine ⟨BitVec.ofNat 64 alR, hldAlR, ?_⟩
+      fsteps_straight; refine ⟨BitVec.ofNat 64 Rem.terms.length, hldLenRem, ?_⟩
       fbranch halGe halLt
       · have halGeN : Rem.terms.length ≤ alR := by
-          rw [halRNat, hRemLenNat] at halGe; omega
+          rw [halRNat, hRemLenNat] at halGe; exact halGe
         have hNeRR : rPtr ≠ remPtr := fmpzMpolySlotCapNv_atCap_ne (m := ml) (by fperm hml)
         have hSetPreR := fmpzMpolyUnaryCapPre_disj_pub hNeRR
           (by fperm hml :
@@ -654,8 +657,7 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         dsimp only; intro rcR arR alR' dR' mR' _ _ _ _ hNoRealloc
         have ⟨hrc1, harEq, hdEq, halEq⟩ := hNoRealloc (Or.inr ⟨by rw [hRemNv, hnvREq], halGeN⟩)
         refine ⟨fun _ hmR' => ?_, fun h0 _ => absurd (hrc1.symm.trans h0) (by decide)⟩
-        subst arR; subst dR'; subst alR'; wp_unfold
-        refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+        subst arR; subst dR'; subst alR'; fguard; fsteps_straight
         have hmR'1 := fmpzMpolyUnaryCapPost_disj_pub hNeRR
           (by fperm hmR' : (FmpzMpolyUnaryCapPost stl rPtr remPtr Rem Rem alR alRemL dR
                 dRemL ⋆ _) mR')
@@ -667,7 +669,7 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             fun x => by simp [arrCapDom, hdQEq x], hConsL,
             by simp only [FmpzMpolyArrAtCap, Nat.mul_zero, BitVec.add_zero]
                fperm hmR'1⟩⟩
-      · exact hJstR (Or.inr (by rw [halRNat, hRemLenNat] at halLt; omega))
+      · exact hJstR (Or.inr (by rw [halRNat, hRemLenNat] at halLt; exact halLt))
     · exact hJstR (Or.inl (fun h => hnvNe (by rw [h])))
 
 private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -751,7 +753,7 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       st ar F Gs nvR alR qSlots dR dQexp R)
     (fun Jmain meas ⟨kMain, ⟨⟩⟩ ml hBackM hInvM => ?_) (fun Jmain hJmain => ?_)
   ·
-    · wp_unfold
+    · fsteps_straight
       rcases hInvM with ⟨stl, arl, P, Rem, Qs, qTmpL, alPL, alRemL, alProdL,
         dPL, dRemL, dProdL, qexpWsL, hMeas, hwfL, hExtL, hwfArL, hExtArL,
         hPNv, hRemNv, hQsLen, hcanQs, hqtL0, hqtL1, hqeLenL, hIndivR, hInvEq,
@@ -768,8 +770,8 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           hltP, hetP, hbytesP, hdenP, hDP, hflP⟩ :=
         fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
           (by fperm hml : (WithDom (FmpzMpolyAtCap stl pPtr P alPL) dPL ⋆ _) ml))
-      have hPLenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      have hPLenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length :=
+        id_bv64_lt56 (Nat.lt_of_le_of_lt (hlenP ▸ halP ▸ Nat.le_add_right _ _) hltP)
       have hldLenP : loadVal ml i64 (pPtr + 16#64) = some (BitVec.ofNat 64 P.terms.length) :=
         loadVal_cell64 (by fperm hflP)
       refine ⟨BitVec.ofNat 64 P.terms.length, hldLenP, ?_⟩
@@ -804,11 +806,11 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (fun Bcont Lcont rem_ ⟨k, ⟨⟩⟩ mS hBrk hBackS hInvS => ?_)
           (fun Bcont Lcont _ hL => ?_)
         · -- After search: if (hit < ngens) hit branch else miss branch
-          wp_unfold
+          fsteps_straight
           dsimp only [SrchBrk] at hBrk
           rcases hBrk with ⟨hmSEq, hSrchRes⟩; rcases hmSEq.symm with rfl
           refine wp_join0 (fun mNext => Jmain (kOut, ()) mNext)
-            (fun _ _ h => by wp_unfold; exact h) (fun Jhm hJhm => ?_)
+            (fun _ _ h => by fsteps_straight; exact h) (fun Jhm hJhm => ?_)
           fbranch hhitLt hhitGe
           · exact ideal_hit_branch_wp (cP := cP) (eP := eP) (eTailP := eTailP) (ml :=
               ml) hExpSub hPush hMulTerm hSubCap hnvF hGsLen hGsOk hcanF hFNvNat hMeas hwfL hExtL
@@ -822,12 +824,12 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   hlenEP hu32P hnvPLt hlenP halP hltP hetP hbytesP hdenP hDP hPLenNat hPHead hcanGs
                     hhitGe hSrchRes hConsL (by fperm hflP) hJhm hBackM hFailLoop
         · -- Inner search loop body: while (k < ngens)
-          wp_unfold
+          fsteps_straight
           dsimp only [SrchInv] at hInvS
           rcases hInvS with ⟨hremEq, hmSEq, hkLe, hallPrev⟩
           rcases hmSEq.symm with rfl
           fbranch hkLt hkGe
-          · have hkLtN : k.toNat < Gs.length := by omega
+          · have hkLtN : k.toNat < Gs.length := hGsLen.symm ▸ hkLt
             have hgkOk := hGsOk (Gs[k.toNat]'hkLtN) (List.getElem_mem hkLtN)
             have hgkNe : (Gs[k.toNat]'hkLtN).terms ≠ [] := by
               have hmon := hgkOk.2.2; cases ht : (Gs[k.toNat]'hkLtN).terms with
@@ -847,7 +849,7 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hg0E : g0.exp = [] := List.eq_nil_of_length_eq_zero
                 ((hgkOk.2.1.1 g0 (by rw [hGHead]; exact List.mem_cons_self ..)).2.trans
                   (hgkOk.1.trans hnv0))
-              exact hHitBreak (by rw [hp0E, hg0E]; rfl)
+              fsteps_straight; exact hHitBreak (by rw [hp0E, hg0E]; rfl)
             · have hldEP : loadVal ml i64 (pPtr + 8#64) = some eP :=
                 loadVal_cell64 (by fperm hflP)
               obtain ⟨_, hspP, hlenRP, hdecRP⟩ := array32_lead_row_focus (ePtr := eP)
@@ -865,33 +867,34 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               obtain ⟨_, hspG, hlenRG, hdecRG⟩ := array32_lead_row_focus (ePtr := eG)
                 (eTail := eTailG) hgkOk.2.1 hu32G hGHead
               have hmDiv := hflG; rw [hspG] at hmDiv
-              refine ⟨eP, hldEP, eG, hldEG, ?_⟩
+              fsteps_straight; refine ⟨eP, hldEP, ?_⟩
+              fsteps_straight; refine ⟨eG, hldEG, ?_⟩; fsteps_straight
               refine wp_call_spec hExpDiv ?_; dsimp only [vals, Arg.val]
               refine ⟨p0.exp.map (BitVec.ofNat 32), g0.exp.map (BitVec.ofNat 32), _,
                 by rw [hlenRP, hPNv, hFNvNat], by rw [hlenRG, hgkOk.1, hFNvNat],
                 by fperm hmDiv, ?_⟩
               rw [hdecRP, hdecRG]
               cases hdv : mpolyExpDivides p0.exp g0.exp
-              · simp only [Bool.false_eq_true, ↓reduceIte]
-                wp_unfold; fbranch hdvNz hdvZ
-                · exact absurd rfl hdvNz
-                · have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
-                  exact hBackS (Gs.length - (k.toNat + 1)) (k + 1#64, ()) ml
-                    (by omega) ⟨by rw [hk1], rfl, by rw [hk1]; omega, fun j hj g0' gr' hg' => by
-                      rw [hk1] at hj
-                      by_cases hjeq : j = k.toNat
-                      · subst hjeq; rw [hGHead] at hg'; cases hg'; exact hdv
-                      · exact hallPrev j (by omega) g0' gr' hg'⟩
-              · simp only [↓reduceIte]
-                wp_unfold; fbranch hdvNz hdvZ
-                · exact hHitBreak hdv
-                · exact absurd hdvZ (by decide)
-          · have hkEq : k.toNat = Gs.length := by omega
-            exact hBrk (k, ngens, ()) ml ⟨rfl, Or.inr ⟨rfl, fun j hj => hallPrev j (by omega)⟩⟩
+              · simp only [Bool.false_eq_true, ↓reduceIte]; fguard; fsteps_straight
+                have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
+                  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (hGsLen ▸ hkLtN) ngens.isLt)]
+                exact hBackS (Gs.length - (k.toNat + 1)) (k + 1#64, ()) ml
+                  (hremEq ▸ Nat.sub_lt_sub_left hkLtN (Nat.lt_succ_self _))
+                  ⟨by rw [hk1], rfl, hk1 ▸ hkLtN, fun j hj g0' gr' hg' => by
+                    rw [hk1] at hj
+                    by_cases hjeq : j = k.toNat
+                    · subst hjeq; rw [hGHead] at hg'; cases hg'; exact hdv
+                    · exact hallPrev j (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) hjeq)
+                        g0' gr' hg'⟩
+              · simp only [↓reduceIte]; fguard; fsteps_straight
+                exact hHitBreak hdv
+          · have hkEq : k.toNat = Gs.length := Nat.le_antisymm hkLe (hGsLen.symm ▸ hkGe)
+            fsteps_straight
+            exact hBrk (k, ngens, ()) ml
+              ⟨rfl, Or.inr ⟨rfl, fun j hj => hallPrev j (hkEq.symm ▸ hj)⟩⟩
         · -- Inner search loop entry
-          wp_unfold
+          fsteps_straight
           exact hL (Gs.length) (0#64, ()) ml ⟨by simp, rfl, Nat.zero_le _,
             fun _ hj => by simp at hj⟩
       · exact ideal_wb_rem_wp hSet hwfAr hGsLen h4nvLt hcanF hqSlots0 hqSlots1 hdQEq hFNvNat
@@ -899,7 +902,7 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 trivial⟩) hwfL hExtL hwfArL hExtArL hPNv hRemNv hQsLen hcanQs hqtL0 hqtL1 hqeLenL
                   hIndivR hInvEq hConsL hcanRem hPLenNat hpZero hml hQ
   ·
-    wp_unfold
+    fsteps_straight
     exact hJmain (mpolyLeadMeasure F) (kQt, ()) m6
       ⟨st, ar6, F, mpolyZero F.nvars, List.replicate Gs.length (mpolyZero F.nvars),
        qTmpInit, alP6, alRem, alProd, dP6, dRem, dProd, qexpWs, rfl,
@@ -981,33 +984,24 @@ private theorem ideal_qtmp_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hJQt := hJ
   fbranch hqNz hqZ
   · fbranch hngPos hngZ
-    · have hngGt0 : 0 < Gs.length := by omega
+    · have hngGt0 : 0 < Gs.length := hGsLen.symm ▸ hngPos
       have h40ng : (ngens * 40#64).toNat = 40 * Gs.length := by
         rw [BitVec.toNat_mul, show (40#64 : BitVec 64).toNat = 40 from rfl,
           ← hGsLen, Nat.mul_comm, Nat.mod_eq_of_lt hGsBound]
       have h40al : ((if (ngens * 40#64).toNat = 0 then 8 else (ngens * 40#64).toNat) + 7) / 8 * 8 =
-          40 * Gs.length := by rw [h40ng]; split <;> omega
+          40 * Gs.length := by rw [h40ng]; exact id_align8_mul40 hngGt0
       refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
       refine ⟨ar4, _, hwf4, by fperm hmLive, ?_⟩
       dsimp only; intro qtPtr m5 hqtRes
       fbranch hqt0 hqtNz
       · rcases hqtRes with ⟨_, hm5⟩ | ⟨_, hne, _⟩
-        · have h1 := withDom_sep_to_memDom (by fperm hm5 :
-            (WithDom (FmpzMpolySlotCapNv pPtr F.nvars alP) dP ⋆ _) m5)
-          have h2 := withDom_sep_to_memDom (by fperm h1 :
-            (WithDom (FmpzMpolyAtCap st remPtr (mpolyZero F.nvars) alRem) dRem ⋆ _) m5)
-          have h3 := withDom_sep_to_memDom (by fperm h2 :
-            (WithDom (FmpzMpolySlotCapNv prodPtr F.nvars alProd) dProd ⋆ _) m5)
-          have h4 := optExpArrayAt_to_memDom_ideal hdQexpIff hqeLen (Nat.le_of_lt h4nvLt)
-            (by fperm h3 : (optExpArrayAt qexp F.nvars qexpWs ⋆ _) m5)
-          have hmA := memDom_merge (by fperm h4 : (MemDom dRem ⋆ MemDom dP ⋆ _) m5)
-          have hmB :=
-            memDom_merge (by fperm hmA : (MemDom dProd ⋆ MemDom (fun k =>
-              dRem k ∨ dP k) ⋆ _) m5)
-          have hmC :=
-            memDom_merge (by fperm hmB : (MemDom dQexp ⋆ MemDom (fun k =>
-              dProd k ∨ dRem k ∨ dP k) ⋆ _) m5)
-          exact hFailPre ar4 _ m5 hwf4 hExt04 hCons04 (by fperm hmC)
+        · fsep_apply [withDom_sep_to_memDom (P := FmpzMpolySlotCapNv pPtr F.nvars alP),
+            withDom_sep_to_memDom (P := FmpzMpolyAtCap st remPtr (mpolyZero F.nvars) alRem),
+            withDom_sep_to_memDom (P := FmpzMpolySlotCapNv prodPtr F.nvars alProd),
+            optExpArrayAt_to_memDom_ideal hdQexpIff hqeLen (Nat.le_of_lt h4nvLt)] at hm5
+          exact hFailPre ar4 _ m5 hwf4 hExt04 hCons04
+            (by have h := id_merge4_memDom (by fperm hm5 :
+                  (MemDom dQexp ⋆ MemDom dProd ⋆ MemDom dRem ⋆ MemDom dP ⋆ _) m5); fperm h)
         · exact absurd hqt0 hne
       · rcases hqtRes with ⟨h0, _⟩ | ⟨hqtEq, hqtNe0, hqtLe, hwf5, hExt45, hm5⟩
         · exact absurd h0 hqtNz
@@ -1039,14 +1033,16 @@ private theorem ideal_qtmp_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                FmpzMpolyArrayAt st gensPtr Gs ⋆ R) mlI)
         · rintro ⟨qDone, hkLe, hdoneLen, hdoneMap, hdoneDom, hmlI⟩
           fbranch hkLt hkGe
-          · have hkLtN : k.toNat < Gs.length := by omega
+          · have hkLtN : k.toNat < Gs.length := hGsLen.symm ▸ hkLt
             have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
               rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]
+                Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (hGsLen ▸ hkLtN) ngens.isLt)]
             have hsplit : 40 * (Gs.length - k.toNat) = 40 + 40 * (Gs.length - (k.toNat + 1)) := by
-              omega
+              rw [id_sub_succ hkLtN, Nat.mul_add, Nat.mul_one]
             have hsp := region_split (a := qtPtr + BitVec.ofNat 64 (40 * k.toNat))
-              (n1 := 40) (n2 := 40 * (Gs.length - (k.toNat + 1))) (by omega)
+              (n1 := 40) (n2 := 40 * (Gs.length - (k.toNat + 1)))
+              (Nat.le_of_lt (hsplit ▸ Nat.lt_of_le_of_lt
+                (Nat.mul_le_mul_left 40 (Nat.sub_le _ _)) hGsBound))
             rw [hsplit, hsp] at hmlI
             have hptrK : qtPtr + BitVec.ofNat 64 (40 * k.toNat) = qtPtr + k * 40#64 :=
               (bv64_ptr_add_mul40 qtPtr k).symm
@@ -1060,20 +1056,25 @@ private theorem ideal_qtmp_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (nv := F.nvars) hnvF (by fperm hmlI)
             have hpkSt := hpackK st
             rw [← hptrK, ← hdoneLen] at hpkSt
-            refine ⟨hs0, hs1, hs2, hs3, hs4, ?_⟩; wp_unfold
+            fsteps_straight; refine ⟨hs0, ?_⟩; fsteps_straight; refine ⟨hs1, ?_⟩
+            fsteps_straight; refine ⟨hs2, ?_⟩; fsteps_straight; refine ⟨hs3, ?_⟩
+            fsteps_straight; refine ⟨hs4, ?_⟩; dsimp only [Arg.val]; fsteps_straight
             have hApp := fmpzMpolyArrAtCap_append_singleton (p := qtPtr) (by fperm hpkSt)
             rw [hdoneLen, hptrK] at hApp
-            exact hBack (k + 1#64) _ (by omega)
+            exact hBack (k + 1#64) _
+              (by rw [hk1]; exact Nat.sub_lt_sub_left hkLtN (Nat.lt_succ_self _))
               ⟨qDone ++ [(mpolyZero F.nvars, 0, inRange (qtPtr + k * 40#64) 40)],
-               by omega, by simp [hdoneLen, hk1],
+               hk1 ▸ hkLtN, by simp [hdoneLen, hk1],
                by rw [List.map_append, hdoneMap, hk1, List.replicate_succ']; rfl,
                fun x => by
                  rw [arrCapDom_append_singleton, hdoneDom x, ← hptrK]; dsimp only
-                 rw [hk1, show 40 * (k.toNat + 1) = 40 * k.toNat + 40 by omega]
-                 exact (inRange_add_iff (a := qtPtr) (n1 := 40 * k.toNat) (n2 :=
-                   40) (by omega)).symm,
+                 rw [hk1, show 40 * (k.toNat + 1) = 40 * k.toNat + 40 by
+                   rw [Nat.mul_add, Nat.mul_one]]
+                 exact (inRange_add_iff (a := qtPtr) (n1 := 40 * k.toNat) (n2 := 40)
+                   (Nat.le_of_lt (Nat.lt_of_le_of_lt
+                     (Nat.mul_add 40 k.toNat 1 ▸ Nat.mul_le_mul_left 40 hkLtN) hGsBound))).symm,
                by rw [hk1]; fperm hApp⟩
-          · have hkEq : k.toNat = Gs.length := by omega
+          · have hkEq : k.toNat = Gs.length := Nat.le_antisymm hkLe (hGsLen.symm ▸ hkGe)
             rw [hkEq, Nat.sub_self, Nat.mul_zero, region_zero] at hmlI
             have hCons45 : ar4.Conserves (ar4.bump (40 * Gs.length)) (fun _ =>
               False) (arrCapDom qDone) := by
@@ -1083,15 +1084,14 @@ private theorem ideal_qtmp_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hCons05 := arena_conserves_add_temp hExt04 hExt45 hwf5 hCons04 hCons45
             exact hJQt k qtPtr _
               ⟨ar4.bump (40 * Gs.length), qDone, hwf5, ArenaState.Extends.trans hExt04 hExt45,
-               fun h => by rcases h with h | h; exact absurd h hqNz; omega,
+               fun h => by
+                 rcases h with h | h; exact absurd h hqNz; exact absurd h (Nat.ne_of_gt hngGt0),
                fun _ => ⟨hqtNe0, by rw [hdoneMap, hkEq]⟩, hCons05, by fperm hmlI⟩
-        · wp_unfold
+        · fsteps_straight
           exact hJ 0#64 m5 ⟨[], Nat.zero_le _, rfl, rfl, fun x => by simp [arrCapDom, inRange_zero],
             by simp only [FmpzMpolyArrAtCap, BitVec.toNat_ofNat, Nat.zero_mod,
                 Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]; fperm hm5⟩
-    · have hng0 : Gs.length = 0 := by
-        have h : ngens.toNat ≤ 0 := by simpa using hngZ
-        omega
+    · have hng0 : Gs.length = 0 := hGsLen.trans (Nat.eq_zero_of_le_zero hngZ)
       exact hJQt k 0#64 m4 ⟨ar4, [], hwf4, hExt04, fun _ => ⟨rfl, rfl⟩,
         fun h => absurd hng0 (Nat.ne_of_gt h.2),
         arena_conserves_iff (fun x => by simp [arrCapDom]) hCons04,
@@ -1198,8 +1198,8 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
     exact (hQ 0#64 st ar dQ dR m (Or.inl rfl) hwfSt (PoolState.Extends.refl st) hwfAr
       (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar _)).2 rfl (by fperm hRF)
   dsimp only [Func.wp, fmpz_mpoly_divrem_ideal_monic, fmpz_mpoly_divrem_ideal_monic_body]
-  wp_unfold
-  refine ⟨BitVec.ofNat 64 F.nvars, hldNvF, pool, hldPool, arena, hldAr, ?_⟩
+  fsteps_straight; refine ⟨BitVec.ofNat 64 F.nvars, hldNvF, ?_⟩
+  fsteps_straight; refine ⟨pool, hldPool, ?_⟩; fsteps_straight; refine ⟨arena, hldAr, ?_⟩
   -- Loop 1: validate gens[0..ngens) are monic with nvars = F.nvars (return 0 cleanly if not)
   fwhile_vars (μ := fun k => Gs.length - k.toNat)
     (inv := fun k ml => ml = m ∧ k.toNat ≤ Gs.length ∧
@@ -1207,7 +1207,7 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
   · rintro ⟨hmlEq, hkLe, hMonPrev⟩
     rcases hmlEq.symm with rfl
     fbranch hkLt hkGe
-    · have hkLtN : k.toNat < Gs.length := by omega
+    · have hkLtN : k.toNat < Gs.length := hGsLen.symm ▸ hkLt
       have hgkNv : (Gs[k.toNat]'hkLtN).nvars = F.nvars := hGsNv _ (List.getElem_mem hkLtN)
       obtain ⟨Rg, hAtG, _⟩ := fmpzMpolyArrayAt_focus_k hkLtN
         (by fperm hm1 : (FmpzMpolyArrayAt st gensPtr Gs ⋆ _) m)
@@ -1222,10 +1222,10 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
       have hldLenG : loadVal m i64 (gensPtr + k * 40#64 + 16#64) =
           some (BitVec.ofNat 64 (Gs[k.toNat]'hkLtN).terms.length) :=
         loadVal_cell64 (by fperm hflG)
-      refine ⟨BitVec.ofNat 64 F.nvars, hldNvG, ?_⟩
+      fsteps_straight; refine ⟨BitVec.ofNat 64 F.nvars, hldNvG, ?_⟩
       fbranch hneNv heqNv
       · exact absurd rfl hneNv
-      · refine ⟨BitVec.ofNat 64 (Gs[k.toNat]'hkLtN).terms.length, hldLenG, ?_⟩
+      · fsteps_straight; refine ⟨BitVec.ofNat 64 (Gs[k.toNat]'hkLtN).terms.length, hldLenG, ?_⟩
         fbranch hlenZ hlenNz
         · exact hFailNow0
         · have hGne : (Gs[k.toNat]'hkLtN).terms ≠ [] := fun h => hlenNz (by rw [h]; rfl)
@@ -1236,14 +1236,17 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
           have hldC0 : loadVal m i64 (cG + 0#64 * 8#64) =
               some (hsG[0]'(by rw [hlenG, hGHead]; simp)) := by
             have h := array64_load_idx_mp (m := m) (a := cG) (xs := hsG ++ cTailG) (i := 0#64)
-              (by rw [List.length_append, hlenG, hGHead]; simp; omega) (by fperm hflG)
+              (by rw [List.length_append, hlenG, hGHead]
+                  exact Nat.lt_of_lt_of_le (Nat.zero_lt_succ _) (Nat.le_add_right _ _))
+              (by fperm hflG)
             simp only [BitVec.toNat_ofNat, Nat.zero_mod,
               List.getElem_append_left (by rw [hlenG, hGHead]; simp : 0 < hsG.length)] at h; exact h
           have hdC0 : BigInt.Denotes st (hsG[0]'(by rw [hlenG, hGHead]; simp)) g0.coeff := by
             have h := BigIntListDenotes.getElem hdenG 0
               (by rw [hlenG, hGHead]; simp) (by simp [hGHead])
             simpa [hGHead, List.getElem_map] using h
-          refine ⟨cG, hldCG, hsG[0]'(by rw [hlenG, hGHead]; simp), hldC0, ?_⟩
+          fsteps_straight; refine ⟨cG, hldCG, ?_⟩
+          fsteps_straight; refine ⟨hsG[0]'(by rw [hlenG, hGHead]; simp), hldC0, ?_⟩
           refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
           refine ⟨st, g0.coeff, 1, _, hwfSt, hdC0, BigInt.Denotes.one st,
             by fperm hm1, ?_⟩
@@ -1254,14 +1257,16 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
               ⟨hgkCan, by rw [hGHead]; exact hg0One⟩
             have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
               rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-            exact hBack (k + 1#64) m (by omega) ⟨rfl, by omega, fun j hj hjG => by
-              rw [hk1] at hj
-              by_cases hjeq : j = k.toNat
-              · subst hjeq; exact hgkMon
-              · exact hMonPrev j (by omega) hjG⟩
+                Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (hGsLen ▸ hkLtN) ngens.isLt)]
+            exact hBack (k + 1#64) m
+              (by rw [hk1]; exact Nat.sub_lt_sub_left hkLtN (Nat.lt_succ_self _))
+              ⟨rfl, hk1 ▸ hkLtN, fun j hj hjG => by
+                rw [hk1] at hj
+                by_cases hjeq : j = k.toNat
+                · subst hjeq; exact hgkMon
+                · exact hMonPrev j (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) hjeq) hjG⟩
     · -- Validation passed: all generators are monic with nvars = F.nvars
-      have hkEq : k.toNat = Gs.length := by omega
+      have hkEq : k.toNat = Gs.length := Nat.le_antisymm hkLe (hGsLen.symm ▸ hkGe)
       have hGsOk : ∀ g ∈ Gs, g.nvars = F.nvars ∧ mpolyIsMonic g := fun g hg => by
         obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hg
         exact ⟨hGsNv _ (List.getElem_mem hj), hMonPrev j (hkEq ▸ hj) hj⟩
@@ -1346,29 +1351,12 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
           refine wp_join0_same (pPtr = 0#64 ∨ remPtr = 0#64 ∨ prodPtr = 0#64 ∨ (0 < F.nvars ∧
             qexp = 0#64))
             (fun _ _ => by
-              wp_unfold
-              have h1 :=
-                optDom_sep_to_memDom
-                  (by fperm hm4 : (OptDom pPtr (FmpzMpolySlotCapNv pPtr F.nvars alP) dP ⋆
-                        _) m4)
-              have h2 :=
-                optDom_sep_to_memDom
-                  (by fperm h1 : (OptDom remPtr
-                        (FmpzMpolyAtCap st remPtr (mpolyZero F.nvars) alRem) dRem ⋆ _) m4)
-              have h3 :=
-                optDom_sep_to_memDom
-                  (by fperm h2 : (OptDom prodPtr
-                        (FmpzMpolySlotCapNv prodPtr F.nvars alProd) dProd ⋆ _) m4)
-              have h4 :=
-                optDom_sep_to_memDom
-                  (by fperm h3 : (OptDom qexp (optExpArrayAt qexp F.nvars qexpWs) dQexp ⋆
-                        _) m4)
-              have hmA := memDom_merge (by fperm h4 : (MemDom dRem ⋆ MemDom dP ⋆ _) m4)
-              have hmB := memDom_merge (by fperm hmA :
-                (MemDom dProd ⋆ MemDom (fun k => dRem k ∨ dP k) ⋆ _) m4)
-              have hmC := memDom_merge (by fperm hmB :
-                (MemDom dQexp ⋆ MemDom (fun k => dProd k ∨ dRem k ∨ dP k) ⋆ _) m4)
-              exact hFailPre ar4 _ m4 hwf4 hExt04 hCons04 (by fperm hmC))
+              fsteps_straight
+              fsep_apply [optDom_sep_to_memDom (p := pPtr), optDom_sep_to_memDom (p := remPtr),
+                optDom_sep_to_memDom (p := prodPtr), optDom_sep_to_memDom (p := qexp)] at hm4
+              exact hFailPre ar4 _ m4 hwf4 hExt04 hCons04
+                (by have h := id_merge4_memDom (by fperm hm4 :
+                      (MemDom dQexp ⋆ MemDom dProd ⋆ MemDom dRem ⋆ MemDom dP ⋆ _) m4); fperm h))
             (fun Joom hJoom => ?_)
           fbranch hpZ hpNz
           · exact hJoom (Or.inl hpZ)
@@ -1378,7 +1366,7 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
           · exact hJoom (Or.inr (Or.inr (Or.inl hprodZ)))
           refine wp_join0 (fun m4' => m4' = m4 ∧ (0 < F.nvars → qexp ≠ 0#64))
             (fun _ m4' ⟨hm4Eq, hqeOkCond⟩ => ?_) (fun Jqe hJqe => ?_)
-          · rcases hm4Eq.symm with rfl; wp_unfold
+          · rcases hm4Eq.symm with rfl; fsteps_straight
             have hqeLen : qexpWs.length = F.nvars := by
               by_cases h0 : F.nvars = 0
               · rw [(hqe0 h0).2.1, h0]; rfl
@@ -1398,43 +1386,17 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                 FmpzMpolyArrSlots qPtr qSlots ⋆
                 FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆
                 FmpzMpolyArrayAt st gensPtr Gs ⋆ R) m4 := by
-              have h1 :=
-                optDom_unwrap hpNz
-                  (by fperm hm4 : (OptDom pPtr (FmpzMpolySlotCapNv pPtr F.nvars alP) dP ⋆
-                        _) m4)
-              have h2 :=
-                optDom_unwrap hremNz
-                  (by fperm h1 : (OptDom remPtr
-                        (FmpzMpolyAtCap st remPtr (mpolyZero F.nvars) alRem) dRem ⋆ _) m4)
-              have h3 :=
-                optDom_unwrap hprodNz
-                  (by fperm h2 : (OptDom prodPtr
-                        (FmpzMpolySlotCapNv prodPtr F.nvars alProd) dProd ⋆ _) m4)
-              have h4 : (optExpArrayAt qexp F.nvars qexpWs ⋆
-                  (WithDom (FmpzMpolySlotCapNv prodPtr F.nvars alProd) dProd ⋆
-                   WithDom (FmpzMpolyAtCap st remPtr (mpolyZero F.nvars) alRem) dRem ⋆
-                   WithDom (FmpzMpolySlotCapNv pPtr F.nvars alP) dP ⋆
-                   FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆
-                   cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆
-                   FmpzMpolyArrSlots qPtr qSlots ⋆
-                   FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆
-                   FmpzMpolyArrayAt st gensPtr Gs ⋆ R)) m4 := by
-                by_cases h0 : F.nvars = 0
-                · have hq0 := (hqe0 h0).1; subst hq0
-                  have hnil :=
-                    optDom_nil_elim
-                      (by fperm h3 : (OptDom 0#64
-                            (optExpArrayAt 0#64 F.nvars qexpWs) dQexp ⋆ _) m4)
-                  unfold optExpArrayAt; simp only [h0, ↓reduceIte, emp_sep] at hnil ⊢; fperm hnil
-                · have hqNz := hqeOkCond (Nat.pos_of_ne_zero h0)
-                  have hnz :=
-                    optDom_unwrap hqNz
-                      (by fperm h3 : (OptDom qexp
-                            (optExpArrayAt qexp F.nvars qexpWs) dQexp ⋆ _) m4)
-                  have hnz' :=
-                    sep_mono (P' := optExpArrayAt qexp F.nvars qexpWs) (fun _ hw => hw.1) hnz
-                  fperm hnz'
-              fperm h4
+              fsep_apply [optDom_unwrap hpNz, optDom_unwrap hremNz, optDom_unwrap hprodNz] at hm4
+              by_cases h0 : F.nvars = 0
+              · have hq0 := (hqe0 h0).1; subst hq0
+                have hnil := optDom_nil_elim (by fperm hm4 :
+                  (OptDom 0#64 (optExpArrayAt 0#64 F.nvars qexpWs) dQexp ⋆ _) m4)
+                unfold optExpArrayAt; simp only [h0, ↓reduceIte] at hnil ⊢; fperm hnil
+              · have hnz := optDom_unwrap (hqeOkCond (Nat.pos_of_ne_zero h0)) (by fperm hm4 :
+                  (OptDom qexp (optExpArrayAt qexp F.nvars qexpWs) dQexp ⋆ _) m4)
+                have hnz' := sep_mono (P' := optExpArrayAt qexp F.nvars qexpWs) (fun _ hw => hw.1)
+                  hnz
+                fperm hnz'
             -- Allocate & initialize qtmp if q != 0 && ngens > 0
             fjoin_vars (inv := fun kQt qtmp m5 =>
               ∃ (ar5 : ArenaState) (qTmpInit : List (FmpzMpoly × Nat × (BitVec 64 → Prop))),
@@ -1473,7 +1435,7 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                   (arena_conserves_update_left hExt05 hExt56 hwf6
                     (arena_conserves_iff (fun _ => or_reord5_5 _ _ _ _ _) hCons05) hCons56)
               refine ⟨fun h1 hm6 => ?_, fun h0 hm6 => ?_⟩
-              · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+              · subst h1; fguard; fsteps_straight
                 have hm6a := hSetPost ar6 st alP6 dP6 m6 (PoolState.Extends.refl st)
                   (by fperm hm6)
                 exact ideal_main_loop_wp (ctx := ctx) (pool := pool) (arena := arena)
@@ -1483,7 +1445,7 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                   (kQt := kQt) (m6 := m6) hSet hExpDiv hExpSub hPush hMulTerm hSubCap hExpCopy
                   hwfSt hwfAr hnvF hGsLen h4nvLt hGsOk hcanF hqSlots0 hqSlots1 hdQEq hFNvNat
                   hqeLen hdQexpIff hqt0 hqt1 hwf6 hExt06 hCons06 (by fperm hm6a) hQ
-              · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+              · subst h0; fguard; fsteps_straight
                 have hm6a :=
                   hSetFail ar6 st alP6 dP6 m6 (PoolState.Extends.refl st) (by fperm hm6)
                 exact ideal_fail_set_p (m6 := m6) h4nvLt hqSlots0 hqSlots1 hdQEq hqeLen hdQexpIff
@@ -1502,7 +1464,7 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                 have h : BitVec.ofNat 64 F.nvars = 0#64 :=
                   BitVec.eq_of_toNat_eq (by simpa using hnvZ)
                 have h1 := congrArg BitVec.toNat h; rw [hFNvNat] at h1; exact h1
-              exact hJqe m4 ⟨rfl, fun h => by omega⟩
+              exact hJqe m4 ⟨rfl, fun h => absurd (hnv0 ▸ h) (Nat.lt_irrefl 0)⟩
         · -- Evaluate `qexp = (nv > 0ULL) ? fmpz_mpoly_arena_alloc(arena, nv * 4ULL) : 0ULL`
           fbranch hnvPos hnvZ
           · have hnvGt0 : 0 < F.nvars := by rw [← hFNvNat]; exact hnvPos
@@ -1517,13 +1479,15 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                 sep_mono (P' := OptDom 0#64 (optExpArrayAt 0#64 F.nvars []) (fun _ => False))
                 (fun _ he => by unfold OptDom; simp only [↓reduceIte]; exact ⟨fun _ h => h, he⟩)
                 (sep_emp_intro hm4)
-              exact hJ 0#64 m4 ⟨ar3, [], fun _ => False, hwf3, hExt03, fun h => by omega,
+              exact hJ 0#64 m4 ⟨ar3, [], fun _ => False, hwf3, hExt03,
+                fun h => absurd (h ▸ hnvGt0) (Nat.lt_irrefl 0),
                 fun _ _ _ => Iff.rfl, fun _ h => absurd rfl h,
                 arena_conserves_iff (fun _ => by simp) hCons03, by fperm hOpt0⟩
             · have h4nvAl : ((if (BitVec.ofNat 64 F.nvars * 4#64).toNat = 0 then 8
                   else (BitVec.ofNat 64 F.nvars * 4#64).toNat) + 7) / 8 * 8 =
                     align8 (4 * F.nvars) := by
-                rw [h4nvBv]; unfold align8; split <;> omega
+                rw [h4nvBv, ite_eq_right (fun h =>
+                  absurd h (Nat.ne_of_gt (Nat.mul_pos (by decide) hnvGt0)))]; rfl
               generalize hSzDef : ((if BitVec.toNat (lift2 (fun {n} x1 x2 => x1 * x2) (fun x1 x2 =>
                 x1 && x2) i64
                   (BitVec.ofNat 64 F.nvars) 4#64) = 0 then 8
@@ -1531,19 +1495,24 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                   (BitVec.ofNat 64 F.nvars) 4#64)) + 7) / 8 * 8 = qeAlSz at hqeLe hwf3b hExt3b hm4
               have hSzEq : qeAlSz = align8 (4 * F.nvars) := by rw [← hSzDef]; exact h4nvAl
               subst hSzEq
-              have hpadLe : 4 * F.nvars ≤ align8 (4 * F.nvars) := by unfold align8; omega
-              have halLt : align8 (4 * F.nvars) < 2 ^ 58 := by have := hwf3.2.1; omega
+              have hpadLe : 4 * F.nvars ≤ align8 (4 * F.nvars) := align8_ge _
+              have halLt : align8 (4 * F.nvars) < 2 ^ 58 :=
+                Nat.lt_of_le_of_lt (Nat.le_trans hqeLe (Nat.sub_le _ _)) hwf3.2.1
+              have hpadSum : 4 * F.nvars + (align8 (4 * F.nvars) - 4 * F.nvars) =
+                  align8 (4 * F.nvars) := Nat.add_sub_of_le hpadLe
+              have halLe64 : align8 (4 * F.nvars) ≤ 2 ^ 64 :=
+                Nat.le_of_lt (Nat.lt_trans halLt (by decide))
               have hsp := region_split (a := qePtr)
-                (n1 := 4 * F.nvars) (n2 := align8 (4 * F.nvars) - 4 * F.nvars) (by omega)
-              rw [show align8 (4 * F.nvars) =
-                  4 * F.nvars + (align8 (4 * F.nvars) - 4 * F.nvars) by omega,
-                hsp] at hm4
-              obtain ⟨ws, hwsLen, hmArr⟩ := region_to_array32_sep (n := F.nvars) (by omega)
-                (by fperm hm4 : (region qePtr (4 * F.nvars) ⋆ _) m4)
+                (n1 := 4 * F.nvars) (n2 := align8 (4 * F.nvars) - 4 * F.nvars)
+                (hpadSum.symm ▸ halLe64)
+              rw [← hpadSum, hsp] at hm4
+              obtain ⟨ws, hwsLen, hmArr⟩ := region_to_array32_sep (n := F.nvars)
+                (Nat.le_of_lt h4nvLt) (by fperm hm4 : (region qePtr (4 * F.nvars) ⋆ _) m4)
               have hmAbs :=
-                arena_absorb_region (by omega : align8 (4 * F.nvars) - 4 * F.nvars ≤ 2 ^ 64)
-                (by rw [show 4 * F.nvars + (align8 (4 * F.nvars) - 4 * F.nvars) =
-                      align8 (4 * F.nvars) by omega] at hmArr
+                arena_absorb_region
+                  (Nat.le_trans (Nat.sub_le _ _) halLe64 :
+                    align8 (4 * F.nvars) - 4 * F.nvars ≤ 2 ^ 64)
+                (by rw [hpadSum] at hmArr
                     fperm hmArr :
                   (FlintArenaAt arena (ar3.bump (align8 (4 * F.nvars))) ⋆
                    region (qePtr + BitVec.ofNat 64 (4 * F.nvars))
@@ -1558,9 +1527,9 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                 intro k; dsimp only [ar4, ArenaState.retire, ArenaState.bump, ArenaState.Delta]
                 simp only [Nat.add_sub_cancel_left, false_or]; rw [← hqeEq]
                 have hadd := inRange_add_iff (a := qePtr)
-                  (n1 := 4 * F.nvars) (n2 := align8 (4 * F.nvars) - 4 * F.nvars) (by omega) (k := k)
-                rw [show 4 * F.nvars + (align8 (4 * F.nvars) - 4 * F.nvars) =
-                    align8 (4 * F.nvars) by omega] at hadd
+                  (n1 := 4 * F.nvars) (n2 := align8 (4 * F.nvars) - 4 * F.nvars)
+                  (hpadSum.symm ▸ halLe64) (k := k)
+                rw [hpadSum] at hadd
                 grind
               have hCons04 := arena_conserves_add_temp hExt03 hExt34 hwf4 hCons03 hCons34
               have hOptQ :=
@@ -1568,14 +1537,16 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
                       OptDom qePtr (optExpArrayAt qePtr F.nvars ws) (inRange qePtr (4 * F.nvars)))
                 (fun _ ha => by
                   unfold OptDom; simp only [hqeNe0, ↓reduceIte]
-                  exact ⟨by unfold optExpArrayAt; simp only [show F.nvars ≠ 0 by omega,
+                  exact ⟨by unfold optExpArrayAt; simp only [Nat.ne_of_gt hnvGt0,
                         ↓reduceIte]; exact ha,
-                    by have hr := array_bits_to_region (b := 4) (by rw [hwsLen]; omega) ha
+                    by have hr := array_bits_to_region (b := 4)
+                         (by rw [hwsLen]; exact Nat.le_of_lt h4nvLt) ha
                        rw [hwsLen, region_eq_memDom (Nat.le_of_lt h4nvLt)] at hr; exact hr⟩)
                 (by fperm hmAbs : (array (t := i32) qePtr ws ⋆ _) m4)
               exact hJ qePtr m4
                 ⟨ar4, ws, inRange qePtr (4 * F.nvars),
-                 hwf4, ArenaState.Extends.trans hExt03 hExt34, fun h => by omega,
+                 hwf4, ArenaState.Extends.trans hExt03 hExt34,
+                 fun h => absurd (h ▸ hnvGt0) (Nat.lt_irrefl 0),
                  fun _ h => absurd h hqeNe0, fun _ _ => ⟨hwsLen, fun _ => Iff.rfl⟩,
                  hCons04, by fperm hOptQ⟩
           · have hnv0 : F.nvars = 0 := by
@@ -1586,9 +1557,12 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
               (fun _ he => by unfold OptDom; simp only [↓reduceIte]; exact ⟨fun _ h => h, he⟩)
               (sep_emp_intro hm3)
             exact hJ 0#64 m3 ⟨ar3, [], fun _ => False, hwf3, hExt03,
-              fun _ => ⟨rfl, rfl, fun _ => Iff.rfl⟩, fun h => by omega, fun h => by omega,
+              fun _ => ⟨rfl, rfl, fun _ => Iff.rfl⟩,
+              fun h => absurd (hnv0 ▸ h) (Nat.lt_irrefl 0),
+              fun h => absurd (hnv0 ▸ h) (Nat.lt_irrefl 0),
               arena_conserves_iff (fun _ => by simp) hCons03, by fperm hOpt0⟩
-  · wp_unfold; exact hJ 0#64 m ⟨rfl, Nat.zero_le _, fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
+  · fsteps_straight
+    exact hJ 0#64 m ⟨rfl, Nat.zero_le _, fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
 
 private theorem idealCtxPost_to_flintPolyCtx {qPtr ctx pool arena : BitVec 64}
     {st : PoolState} {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}

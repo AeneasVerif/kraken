@@ -67,7 +67,53 @@ private c0_subexpr! sortCombineLoopExpr from fmpz_mpoly_sort_combine_body at
 private c0_subexpr! sortCombineSameExpr from sortCombineLoopExpr at
   [body 0, letSkip 1, jnzT, letSkip 2, loadSkip 1, entry, letSkip 1, jnzT, body 0]
 
-private theorem sort_width_step_bounds {q w len : Nat} (hw1 : 1 ≤ w) (hwLt : w < 2 ^ 57)
+private theorem sort_bv64_lt56 {n : Nat} (h : n < 2 ^ 56) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+private theorem sort_bv64_add1 {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 56) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt hx hn) (by decide))]
+private theorem sort_bv64_sub1 {x : BitVec 64} (hx : 0 < x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 := by
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hx)]; rfl
+private theorem sort_row_le {i m nv : Nat} (h : i < m) : i * nv + nv ≤ m * nv := by
+  rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right nv h
+private theorem sort_len_td {α} {xs : List α} {i m nv : Nat}
+    (hl : xs.length = m * nv) (h : i < m) : ((xs.drop (i * nv)).take nv).length = nv :=
+  List.length_take_of_le (by rw [List.length_drop, hl]; exact Nat.le_sub_of_add_le' (sort_row_le h))
+private theorem sort_row_lt64 {i m nv : Nat} (hi : i < m) (hb : 4 * (m * nv) < 2 ^ 64) :
+    i * nv < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right nv (Nat.le_of_lt hi))
+    (Nat.le_mul_of_pos_left _ (by decide : 0 < 4))) hb
+private theorem sort_row_ptr {e idx : BitVec 64} {m nv : Nat}
+    (hnv : (BitVec.ofNat 64 nv).toNat = nv) (hi : idx.toNat < m) (hb : 4 * (m * nv) < 2 ^ 64) :
+    e + idx * BitVec.ofNat 64 nv * 4 = e + BitVec.ofNat 64 (4 * (idx.toNat * nv)) := by
+  congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, BitVec.toNat_mul, hnv, show (4 : BitVec 64).toNat = 4 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (sort_row_lt64 hi hb), Nat.mul_comm]
+private theorem sort_exp_nv0 {nv : Nat} {dTs : List MpolyTerm} (k : Nat) (t : MpolyTerm)
+    (hnvNat : (BitVec.ofNat 64 nv).toNat = nv)
+    (hnvZ : (BitVec.ofNat 64 nv).toNat ≤ (0 : BitVec 64).toNat)
+    (hdE : ∀ u ∈ dTs, u.exp.length = nv) (htE : t.exp.length = nv) :
+    mpolyEncodeExps (dTs.set k t) = mpolyEncodeExps dTs := by
+  have hnv0 : nv = 0 := hnvNat ▸ Nat.eq_zero_of_le_zero hnvZ
+  exact mpoly_sort_encode_nv0 (fun u hu => (hdE u hu).trans hnv0) (htE.trans hnv0)
+private theorem sort_sub_dec {n i : Nat} (h : i < n) : n - (i + 1) < n - i :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self i)
+private theorem sort_k_lt {left mid right i j k len : Nat} (hli : left ≤ i) (hmj : mid ≤ j)
+    (hk : k = left + (i - left) + (j - mid)) (h1 : i < mid ∨ j < right)
+    (him : i ≤ mid) (hjr : j ≤ right) (_hml : left ≤ mid) (hrl : right ≤ len) : k < len := by
+  have hsum : k + (mid - i) + (right - j) = right := by
+    rw [hk, Nat.add_assoc left, Nat.add_comm (i - left), ← Nat.add_assoc,
+      Nat.add_assoc left (j - mid), Nat.add_comm (j - mid), ← Nat.add_assoc,
+      Nat.add_sub_of_le hli, Nat.add_assoc i, Nat.add_comm (j - mid), ← Nat.add_assoc,
+      Nat.add_sub_of_le him, Nat.add_sub_of_le hmj, Nat.add_sub_of_le hjr]
+  have hpos : 0 < (mid - i) + (right - j) :=
+    h1.elim (fun h => Nat.add_pos_left (Nat.sub_pos_of_lt h) _)
+      (fun h => Nat.add_pos_right _ (Nat.sub_pos_of_lt h))
+  exact Nat.lt_of_lt_of_le (by rw [← hsum, Nat.add_assoc]; exact Nat.lt_add_of_pos_right hpos) hrl
+
+private theorem sort_width_step_bounds {q w len : Nat} (hw1 : 1 ≤ w) (_hwLt : w < 2 ^ 57)
     (hlLt : w < len) (hlenLt : len < 2 ^ 56) :
     let w2 := 2 * w
     let left := q * w2
@@ -76,9 +122,26 @@ private theorem sort_width_step_bounds {q w len : Nat} (hw1 : 1 ≤ w) (hwLt : w
       min (min (left + w) len + w) len = min ((q + 1) * w2) len) ∧
     (1 ≤ 2 * w ∧ 2 * w < 2 ^ 57 ∧ 2 * w < 2 ^ 64 ∧ len - 2 * w < len - w) := by
   dsimp only
+  have hlt56 : w < 2 ^ 56 := Nat.lt_trans hlLt hlenLt
+  have h2w57 : 2 * w < 2 ^ 57 :=
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hlt56 (by decide : 0 < 2)) (by decide)
   have hmul : (q + 1) * (2 * w) = q * (2 * w) + 2 * w := by rw [Nat.add_mul, Nat.one_mul]
   rw [hmul]
-  refine ⟨fun h => by omega, fun h => by omega, by omega⟩
+  refine ⟨fun h => ?_, fun h => ?_,
+    Nat.le_trans hw1 (Nat.le_mul_of_pos_left w (by decide : 0 < 2)), h2w57,
+    Nat.lt_trans h2w57 (by decide),
+    Nat.sub_lt_sub_left hlLt (by rw [Nat.two_mul]; exact Nat.lt_add_of_pos_right hw1)⟩
+  · by_cases hle : q * (2 * w) ≤ len
+    · exact Nat.min_eq_left hle
+    · rw [Nat.min_eq_right (Nat.le_of_not_le hle)] at h; exact absurd h (Nat.lt_irrefl _)
+  · refine ⟨Nat.lt_trans (Nat.add_lt_add (Nat.lt_trans h hlenLt) hlt56) (by decide),
+      Nat.lt_trans (Nat.add_lt_add (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hlenLt) hlt56)
+        (by decide), ?_⟩
+    by_cases hle : q * (2 * w) + w ≤ len
+    · rw [Nat.min_eq_left hle, Nat.add_assoc, ← Nat.two_mul]
+    · rw [Nat.min_eq_right (Nat.le_of_not_le hle), Nat.min_eq_right (Nat.le_add_right _ _),
+        Nat.min_eq_right (Nat.le_trans (Nat.le_of_not_le hle)
+          (by rw [Nat.two_mul, ← Nat.add_assoc]; exact Nat.le_add_right _ _))]
 
 private def sortCiJoinInv (ctx pool arena p cPtr ePtr tc te srcC srcE : BitVec 64)
     (st : PoolState) (ar arF : ArenaState) (P : FmpzMpoly) (alloc : Nat)
@@ -99,8 +162,8 @@ private def sortCiJoinInv (ctx pool arena p cPtr ePtr tc te srcC srcE : BitVec 6
     (∀ e, mpolyTermsCoeffAt outTs' e + mpolyTermsCoeffAt (srcTs.drop (idx.toNat + 1)) e =
           mpolyTermsCoeffAt srcTs e) ∧
     (∀ (ho : 0 < out'.toNat) (hi : idx.toNat + 1 < P.terms.length),
-      mpolyExpCmp (outTs'[out'.toNat - 1]'(by omega)).exp
-        (srcTs[idx.toNat + 1]'(by omega)).exp ≠ .lt) ∧
+      mpolyExpCmp (outTs'[out'.toNat - 1]'(_hot'.symm ▸ Nat.sub_lt ho Nat.zero_lt_one)).exp
+        (srcTs[idx.toNat + 1]'(hsrcLen.symm ▸ hi)).exp ≠ .lt) ∧
     ((srcC = cPtr ∧ srcE = ePtr ∧
       pCs'.drop (idx.toNat + 1) = srcCs.drop (idx.toNat + 1) ∧
       pEs'.drop ((idx.toNat + 1) * P.nvars) =
@@ -125,7 +188,7 @@ private theorem sort_merge_tails_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {srcTs dstTsL dTs1 : List MpolyTerm} {srcCs dstCsL dCs1 : List (BitVec 64)}
     {tailF : Mem 64 → Prop} {ml1 : Mem 64}
     (hnvLt : P.nvars < 2 ^ 64)
-    (hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length)
+    (_hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length)
     (hnvNat : (BitVec.ofNat 64 P.nvars).toNat = P.nvars)
     (hlen : P.terms.length ≤ alloc) (_hlt : alloc < 2 ^ 56)
     (hesBytesLt : 4 * (alloc * P.nvars) < 2 ^ 64)
@@ -159,6 +222,10 @@ private theorem sort_merge_tails_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fun xs' m' Q' X' h => hExpCopy xs' m' Q' X' (Or.inl h)
   have hLenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
     Nat.mul_le_mul_right P.nvars hlen
+  have hLenLt56 : P.terms.length < 2 ^ 56 := Nat.lt_of_le_of_lt hlen _hlt
+  have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hLenNvLe) hesBytesLt
+  have hmidLeLen : mid.toNat ≤ P.terms.length := Nat.le_trans hmidLeRight hrightLeLen
   dsimp only [sortMergeTailsExpr]
   fwhile_vars (μ := fun i2 _ => mid.toNat - i2.toNat)
     (inv := fun i2 k2 ml2 =>
@@ -183,69 +250,57 @@ private theorem sort_merge_tails_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fperm h
     fbranch hi2Lt hi2Ge
     · have hjEqR : j.toNat = right.toNat :=
-        hDone2.elim (fun h => absurd h (by omega)) id
-      have hldSi : loadVal ml2 i64 (srcC + i2 * 8#64) =
-          some (srcCs[i2.toNat]'(by omega)) :=
-        array64_load_idx_mp (m := ml2) (a := srcC) (xs := srcCs) (i := i2)
-          (by omega) (by fperm hm2Flat)
+        hDone2.elim (fun h => absurd h (Nat.ne_of_lt hi2Lt)) id
+      have hi2LtLen : i2.toNat < P.terms.length := Nat.lt_of_lt_of_le hi2Lt hmidLeLen
+      have hi2SrcC : i2.toNat < srcCs.length := hsrcCsLen.symm ▸ hi2LtLen
+      have hi2SrcT : i2.toNat < srcTs.length := hsrcLen.symm ▸ hi2LtLen
+      have hk2Lt : k2.toNat < P.terms.length :=
+        sort_k_lt hli2 hmj2 hk2Eq (Or.inl hi2Lt) him2 hjr2 hleftLeMid hrightLeLen
+      have hldSi : loadVal ml2 i64 (srcC + i2 * 8#64) = some (srcCs[i2.toNat]'hi2SrcC) :=
+        array64_load_idx_mp (m := ml2) (a := srcC) (xs := srcCs) (i := i2) hi2SrcC (fperm% hm2Flat)
       obtain ⟨hstC, hml2a⟩ := array64_store_idx_mp (i := k2)
-        (v := srcCs[i2.toNat]'(by omega)) (by omega)
-        (by fperm hm2Flat : (array64 dstC dCs2 ⋆ _) ml2)
-      refine ⟨srcCs[i2.toNat]'(by omega), hldSi, hstC, ?_⟩
+        (v := srcCs[i2.toNat]'hi2SrcC) (hd2CsLen.symm ▸ hk2Lt)
+        (fperm% hm2Flat : (array64 dstC dCs2 ⋆ _) ml2)
+      refine ⟨srcCs[i2.toNat]'hi2SrcC, hldSi, hstC, ?_⟩
       refine wp_join0 (fun ml2b =>
-        (array64 dstC (dCs2.set k2.toNat (srcCs[i2.toNat]'(by omega))) ⋆
-         array (t := i32) dstE (mpolyEncodeExps
-           (dTs2.set k2.toNat (srcTs[i2.toNat]'(by omega)))) ⋆
+        (array64 dstC (dCs2.set k2.toNat (srcCs[i2.toNat]'hi2SrcC)) ⋆
+         array (t := i32) dstE (mpolyEncodeExps (dTs2.set k2.toNat (srcTs[i2.toNat]'hi2SrcT))) ⋆
          array64 srcC srcCs ⋆
          array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF) ml2b)
         (fun _ ml2b hml2b => by
-          simp only [Blocks.get]; wp_unfold
-          have hi2' : (i2 + 1#64).toNat = i2.toNat + 1 := by
-            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
-          have hk2' : (k2 + 1#64).toNat = k2.toNat + 1 := by
-            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega)]
-          rcases sep_iff.mp (by fperm hml2b :
-            ((array64 dstC (dCs2.set k2.toNat (srcCs[i2.toNat]'(by omega))) ⋆
+          simp only [Blocks.get]; fsteps_straight
+          have hi2' : (i2 + 1#64).toNat = i2.toNat + 1 := sort_bv64_add1 hi2LtLen hLenLt56
+          have hk2' : (k2 + 1#64).toNat = k2.toNat + 1 := sort_bv64_add1 hk2Lt hLenLt56
+          rcases sep_iff.mp (fperm% hml2b :
+            ((array64 dstC (dCs2.set k2.toNat (srcCs[i2.toNat]'hi2SrcC)) ⋆
               array (t := i32) dstE (mpolyEncodeExps
-                (dTs2.set k2.toNat (srcTs[i2.toNat]'(by omega))))) ⋆
+                (dTs2.set k2.toNat (srcTs[i2.toNat]'hi2SrcT)))) ⋆
              (array64 srcC srcCs ⋆
               array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF)) ml2b)
             with ⟨mA, mB, huA, hdA, hmA, hmB⟩
-          have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_left (by omega)
-            (by omega) hsrcLen hsrcCsLen hsrcE hsrcU hsrcDen hwsL hi2Lt
-            (fun hj => absurd hj (by omega))
+          have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_left hmidLeLen hrightLeLen
+            hsrcLen hsrcCsLen hsrcE hsrcU hsrcDen hwsL hi2Lt
+            (fun hj => absurd hj (Nat.not_lt.mpr (Nat.le_of_eq hjEqR.symm)))
             ⟨hli2, him2, hmj2, hjr2, hk2Eq, hd2Len, hd2CsLen, hd2E, hd2U,
              hd2Den, hws2, hlast2, hcf2, hmD2⟩ hmA
-          exact hBack (i2 + 1#64) (k2 + 1#64) ml2b (by omega)
+          exact hBack (i2 + 1#64) (k2 + 1#64) ml2b (by rw [hi2']; exact sort_sub_dec hi2Lt)
             ⟨_, _, Or.inr hjEqR, htkT'.trans htkT2, htkC'.trans htkC2,
              by rw [hi2', hk2']; exact sep_iff.mpr ⟨mA, mB, huA, hdA, hSt', hmB⟩⟩)
         (fun J2 hJ2 => ?_)
       fbranch hnvPos hnvZero
       · have hnvGt0 : 0 < P.nvars := by rw [← hnvNat]; exact hnvPos
-        have hk2Lt : k2.toNat < P.terms.length := by omega
-        have hi2LtLen : i2.toNat < P.terms.length := by omega
-        have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 := by omega
-        wp_unfold; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
+        fsteps_straight; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
         refine mpoly_sort_focus_expCopy
-          (R := array64 dstC
-            (dCs2.set k2.toNat (srcCs[i2.toNat]'(by rw [hsrcCsLen]; exact hi2LtLen))) ⋆
+          (R := array64 dstC (dCs2.set k2.toNat (srcCs[i2.toNat]'hi2SrcC)) ⋆
             array64 srcC srcCs ⋆ tailF)
-          (m := storeMem ml2 i64 (dstC +
-                k2 * 8#64) (srcCs[i2.toNat]'(by rw [hsrcCsLen]; exact hi2LtLen)))
+          (m := storeMem ml2 i64 (dstC + k2 * 8#64) (srcCs[i2.toNat]'hi2SrcC))
           hnvLt hnvGt0 hbytesLt hd2Len hsrcLen hd2E hsrcE hk2Lt hi2LtLen
-          (by fperm hml2a) (fun ml2b hml2b => hJ2 ml2b (by fperm hml2b))
-      · have hnv0 : P.nvars = 0 := by
-          have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by simpa using hnvZero
-          rw [hnvNat] at this; exact this
-        have hencEq := mpoly_sort_encode_nv0 (dTs := dTs2) (k := k2.toNat)
-          (t := srcTs[i2.toNat]'(by omega))
-          (fun u hu => (hd2E u hu).trans hnv0) ((hsrcE _ (List.getElem_mem _)).trans hnv0)
-        rw [← hencEq] at hml2a
-        exact hJ2 (storeMem ml2 i64 (dstC + k2 * 8#64) (srcCs[i2.toNat]'(by omega)))
-          (by fperm hml2a)
-    · have hi2EqM : i2.toNat = mid.toNat := by omega
+          (fperm% hml2a) (fun ml2b hml2b => hJ2 ml2b (fperm% hml2b))
+      · rw [← sort_exp_nv0 k2.toNat (srcTs[i2.toNat]'hi2SrcT) hnvNat hnvZero hd2E
+          (hsrcE _ (List.getElem_mem hi2SrcT))] at hml2a
+        fsteps_straight
+        exact hJ2 (storeMem ml2 i64 (dstC + k2 * 8#64) (srcCs[i2.toNat]'hi2SrcC)) (fperm% hml2a)
+    · have hi2EqM : i2.toNat = mid.toNat := Nat.le_antisymm him2 hi2Ge
       have hM2' : (MpolyMergeInv st P.nvars P.terms.length left.toNat mid.toNat
           right.toNat srcTs dstC dstE mid.toNat j.toNat k2.toNat dTs2 dCs2 ⋆
          (array64 srcC srcCs ⋆
@@ -276,16 +331,17 @@ private theorem sort_merge_tails_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           fperm h
         fbranch hj3Lt hj3Ge
         · have hj3LtLen : j3.toNat < P.terms.length := Nat.lt_of_lt_of_le hj3Lt hrightLeLen
-          have hj3SrcC : j3.toNat < srcCs.length := by rw [hsrcCsLen]; exact hj3LtLen
-          have hj3SrcT : j3.toNat < srcTs.length := by rw [hsrcLen]; exact hj3LtLen
-          have hk3LtLen : k3.toNat < P.terms.length := by omega
+          have hj3SrcC : j3.toNat < srcCs.length := hsrcCsLen.symm ▸ hj3LtLen
+          have hj3SrcT : j3.toNat < srcTs.length := hsrcLen.symm ▸ hj3LtLen
+          have hk3LtLen : k3.toNat < P.terms.length :=
+            sort_k_lt hli3 hmj3 hk3Eq (Or.inr hj3Lt) him3 hjr3 hleftLeMid hrightLeLen
           have hldSj : loadVal ml3 i64 (srcC + j3 * 8#64) =
               some (srcCs[j3.toNat]'hj3SrcC) :=
             array64_load_idx_mp (m := ml3) (a := srcC) (xs := srcCs)
-              (i := j3) hj3SrcC (by fperm hm3Flat)
+              (i := j3) hj3SrcC (fperm% hm3Flat)
           obtain ⟨hstC, hml3a⟩ := array64_store_idx_mp (i := k3)
-            (v := srcCs[j3.toNat]'hj3SrcC) (by rw [hd3CsLen]; exact hk3LtLen)
-            (by fperm hm3Flat : (array64 dstC dCs3 ⋆ _) ml3)
+            (v := srcCs[j3.toNat]'hj3SrcC) (hd3CsLen.symm ▸ hk3LtLen)
+            (fperm% hm3Flat : (array64 dstC dCs3 ⋆ _) ml3)
           refine ⟨srcCs[j3.toNat]'hj3SrcC, hldSj, hstC, ?_⟩
           refine wp_join0 (fun ml3b =>
             (array64 dstC (dCs3.set k3.toNat (srcCs[j3.toNat]'hj3SrcC)) ⋆
@@ -294,60 +350,52 @@ private theorem sort_merge_tails_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
              array64 srcC srcCs ⋆
              array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF) ml3b)
             (fun _ ml3b hml3b => by
-              simp only [Blocks.get]; wp_unfold
-              have hj3' : (j3 + 1#64).toNat = j3.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              have hk3' : (k3 + 1#64).toNat = k3.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
-              rcases sep_iff.mp (by fperm hml3b :
+              simp only [Blocks.get]; fsteps_straight
+              have hj3' : (j3 + 1#64).toNat = j3.toNat + 1 := sort_bv64_add1 hj3LtLen hLenLt56
+              have hk3' : (k3 + 1#64).toNat = k3.toNat + 1 := sort_bv64_add1 hk3LtLen hLenLt56
+              rcases sep_iff.mp (fperm% hml3b :
                 ((array64 dstC (dCs3.set k3.toNat (srcCs[j3.toNat]'hj3SrcC)) ⋆
                   array (t := i32) dstE (mpolyEncodeExps
                     (dTs3.set k3.toNat (srcTs[j3.toNat]'hj3SrcT)))) ⋆
                  (array64 srcC srcCs ⋆
                   array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF)) ml3b)
                 with ⟨mA, mB, huA, hdA, hmA, hmB⟩
-              have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_right (by omega)
-                (by omega) hsrcLen hsrcCsLen hsrcE hsrcU hsrcDen hwsR hj3Lt
-                (fun hi => absurd hi (by omega))
+              have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_right hmidLeLen hrightLeLen
+                hsrcLen hsrcCsLen hsrcE hsrcU hsrcDen hwsR hj3Lt
+                (fun hi => absurd hi (Nat.lt_irrefl _))
                 ⟨hli3, him3, hmj3, hjr3, hk3Eq, hd3Len, hd3CsLen, hd3E, hd3U,
                  hd3Den, hws3, hlast3, hcf3, hmD3⟩ hmA
-              exact hBack (j3 + 1#64) (k3 + 1#64) ml3b (by omega)
+              exact hBack (j3 + 1#64) (k3 + 1#64) ml3b (by rw [hj3']; exact sort_sub_dec hj3Lt)
                 ⟨_, _, htkT'.trans htkT3, htkC'.trans htkC3,
                  by rw [hj3', hk3']; exact sep_iff.mpr ⟨mA, mB, huA, hdA, hSt', hmB⟩⟩)
             (fun J3 hJ3 => ?_)
           fbranch hnvPos hnvZero
           · have hnvGt0 : 0 < P.nvars := by rw [← hnvNat]; exact hnvPos
-            have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 := by omega
-            wp_unfold; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
+            fsteps_straight; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
             refine mpoly_sort_focus_expCopy
               (R := array64 dstC (dCs3.set k3.toNat (srcCs[j3.toNat]'hj3SrcC)) ⋆
                 array64 srcC srcCs ⋆ tailF)
               (m := storeMem ml3 i64 (dstC + k3 * 8#64) (srcCs[j3.toNat]'hj3SrcC))
               hnvLt hnvGt0 hbytesLt hd3Len hsrcLen hd3E hsrcE hk3LtLen hj3LtLen
-              (by fperm hml3a) (fun ml3b hml3b => hJ3 ml3b (by fperm hml3b))
-          · have hnv0 : P.nvars = 0 := by
-              have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by simpa using hnvZero
-              rw [hnvNat] at this; exact this
-            have hencEq := mpoly_sort_encode_nv0 (dTs := dTs3) (k := k3.toNat)
-              (t := srcTs[j3.toNat]'hj3SrcT)
-              (fun u hu => (hd3E u hu).trans hnv0) ((hsrcE _ (List.getElem_mem _)).trans hnv0)
-            rw [← hencEq] at hml3a
+              (fperm% hml3a) (fun ml3b hml3b => hJ3 ml3b (fperm% hml3b))
+          · rw [← sort_exp_nv0 k3.toNat (srcTs[j3.toNat]'hj3SrcT) hnvNat hnvZero hd3E
+              (hsrcE _ (List.getElem_mem hj3SrcT))] at hml3a
+            fsteps_straight
             exact hJ3 (storeMem ml3 i64 (dstC + k3 * 8#64) (srcCs[j3.toNat]'hj3SrcC))
-              (by fperm hml3a)
-        · have hj3EqR : j3.toNat = right.toNat := by omega
-          have hk3EqR : k3.toNat = right.toNat := by omega
-          rw [hk3EqR] at hd3Den hws3
+              (fperm% hml3a)
+        · have hj3EqR : j3.toNat = right.toNat := Nat.le_antisymm hjr3 hj3Ge
+          have hk3EqR : k3.toNat = right.toNat := by
+            rw [hk3Eq, hj3EqR, Nat.add_sub_of_le hleftLeMid, Nat.add_sub_of_le hmidLeRight]
+          rw [hk3EqR] at hd3Den hws3; fsteps_straight
           refine hFinishRun dTs3 dCs3 ml3 hd3Len hd3CsLen hd3E hd3U hd3Den
             htkT3 hws3 (fun e => ?_) hm3Flat
           have h1 := hcf3 e
           rw [hk3EqR, hj3EqR, list_extract_empty, list_extract_empty,
             mpolyTermsCoeffAt_nil, Int.add_zero, Int.add_zero] at h1
           exact h1
-      · wp_unfold
+      · fsteps_straight
         exact hJ j k2 ml2 ⟨dTs2, dCs2, htkT2, htkC2, hM2'⟩
-  · wp_unfold; exact hJ i k ml1 ⟨dTs1, dCs1, hDone, htkT1, htkC1, hM1⟩
+  · fsteps_straight; exact hJ i k ml1 ⟨dTs1, dCs1, hDone, htkT1, htkC1, hM1⟩
 
 private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hExpCmp : Γ.Has "mpoly_exp_cmp" mpolyExpCmpSpec)
@@ -357,7 +405,7 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {srcTs dstTsL : List MpolyTerm} {srcCs dstCsL : List (BitVec 64)}
     {tailF : Mem 64 → Prop} {mlL : Mem 64}
     (hnvLt : P.nvars < 2 ^ 64)
-    (hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length)
+    (_hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length)
     (hnvNat : (BitVec.ofNat 64 P.nvars).toNat = P.nvars)
     (hlen : P.terms.length ≤ alloc) (hlt : alloc < 2 ^ 56)
     (hesBytesLt : 4 * (alloc * P.nvars) < 2 ^ 64)
@@ -390,6 +438,10 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fun xs' m' Q' X' h => hExpCopy xs' m' Q' X' (Or.inl h)
   have hLenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
     Nat.mul_le_mul_right P.nvars hlen
+  have hLenLt56 : P.terms.length < 2 ^ 56 := Nat.lt_of_le_of_lt hlen hlt
+  have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hLenNvLe) hesBytesLt
+  have hmidLeLen : mid.toNat ≤ P.terms.length := Nat.le_trans hmidLeRight hrightLeLen
   dsimp only [sortMergeRunExpr]
   fwhile_vars (μ := fun i j _ => (mid.toNat - i.toNat) + (right.toNat - j.toNat))
     (inv := fun i j k ml1 =>
@@ -404,7 +456,7 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     refine wp_join0_same (i.toNat = mid.toNat ∨ j.toNat = right.toNat)
       (fun _ hDone => ?_) (fun Jexit hExit => ?_)
     · simp only [Blocks.get]
-      exact sort_merge_tails_wp hExpCopy hnvLt hlenNat hnvNat hlen hlt hesBytesLt hsrcLen hsrcCsLen
+      exact sort_merge_tails_wp hExpCopy hnvLt _hlenNat hnvNat hlen hlt hesBytesLt hsrcLen hsrcCsLen
         hsrcE hsrcU hsrcDen hleftLeMid hmidLeRight hrightLeLen hwsL hwsR hDone htkT1 htkC1 hM1
           hFinishRun
     · rcases sep_iff.mp hM1 with ⟨mD1, mR1, hu1, hd1, hInv1, hmR1⟩
@@ -419,16 +471,15 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         fperm h
       fbranch hiLt hiGe
       · fbranch hjLt hjGe
-        · have hiLtLen : i.toNat < P.terms.length :=
-            Nat.lt_of_lt_of_le hiLt (Nat.le_trans hmidLeRight hrightLeLen)
+        · have hiLtLen : i.toNat < P.terms.length := Nat.lt_of_lt_of_le hiLt hmidLeLen
           have hjLtLen : j.toNat < P.terms.length := Nat.lt_of_lt_of_le hjLt hrightLeLen
-          have hkLtLen : k.toNat < P.terms.length := by omega
-          have hiSrcT : i.toNat < srcTs.length := by rw [hsrcLen]; exact hiLtLen
-          have hiSrcC : i.toNat < srcCs.length := by rw [hsrcCsLen]; exact hiLtLen
-          have hjSrcT : j.toNat < srcTs.length := by rw [hsrcLen]; exact hjLtLen
-          have hjSrcC : j.toNat < srcCs.length := by rw [hsrcCsLen]; exact hjLtLen
-          have hkDstC : k.toNat < dCs1.length := by rw [hd1CsLen]; exact hkLtLen
-          have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 := by omega
+          have hkLtLen : k.toNat < P.terms.length :=
+            sort_k_lt hli1 hmj1 hk1Eq (Or.inl hiLt) him1 hjr1 hleftLeMid hrightLeLen
+          have hiSrcT : i.toNat < srcTs.length := hsrcLen.symm ▸ hiLtLen
+          have hiSrcC : i.toNat < srcCs.length := hsrcCsLen.symm ▸ hiLtLen
+          have hjSrcT : j.toNat < srcTs.length := hsrcLen.symm ▸ hjLtLen
+          have hjSrcC : j.toNat < srcCs.length := hsrcCsLen.symm ▸ hjLtLen
+          have hkDstC : k.toNat < dCs1.length := hd1CsLen.symm ▸ hkLtLen
           let ti := srcTs[i.toNat]'hiSrcT
           let tj := srcTs[j.toNat]'hjSrcT
           let ci := srcCs[i.toNat]'hiSrcC
@@ -448,10 +499,8 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                  (array64 srcC srcCs ⋆
                   array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF)) mlS)
             · rintro ⟨dTs', dCs', hdec, htkT', htkC', hM'⟩
-              wp_unfold
-              have hk' : (k + 1#64).toNat = k.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                  Nat.mod_eq_of_lt (by omega)]
+              fsteps_straight
+              have hk' : (k + 1#64).toNat = k.toNat + 1 := sort_bv64_add1 hkLtLen hLenLt56
               exact hBack i' j' (k + 1#64) mlS hdec
                 ⟨dTs', dCs', htkT', htkC', by rw [hk']; exact hM'⟩
             · fbranch hge0 hlt0
@@ -460,10 +509,9 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   exact (ordToBv64_toInt_nonneg_iff _).mp (by simpa using hge0)
                 have hldSi : loadVal ml1 i64 (srcC + i * 8#64) = some ci :=
                   array64_load_idx_mp (m := ml1) (a := srcC) (xs := srcCs)
-                    (i := i) hiSrcC (by fperm hm1Flat)
+                    (i := i) hiSrcC (fperm% hm1Flat)
                 obtain ⟨hstC, hml1a⟩ := array64_store_idx_mp (i := k)
-                  (v := ci) hkDstC
-                  (by fperm hm1Flat : (array64 dstC dCs1 ⋆ _) ml1)
+                  (v := ci) hkDstC (fperm% hm1Flat : (array64 dstC dCs1 ⋆ _) ml1)
                 refine ⟨ci, hldSi, hstC, ?_⟩
                 refine wp_join0 (fun ml1b =>
                   (array64 dstC (dCs1.set k.toNat ci) ⋆
@@ -471,45 +519,36 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                    array64 srcC srcCs ⋆
                    array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF) ml1b)
                   (fun _ ml1b hml1b => by
-                    simp only [Blocks.get]; wp_unfold
-                    have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rcases sep_iff.mp (by fperm hml1b :
+                    simp only [Blocks.get]; fsteps_straight
+                    have hi' : (i + 1#64).toNat = i.toNat + 1 := sort_bv64_add1 hiLtLen hLenLt56
+                    rcases sep_iff.mp (fperm% hml1b :
                       ((array64 dstC (dCs1.set k.toNat ci) ⋆
                         array (t := i32) dstE (mpolyEncodeExps (dTs1.set k.toNat ti))) ⋆
                        (array64 srcC srcCs ⋆
                         array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF)) ml1b)
                       with ⟨mA, mB, huA, hdA, hmA, hmB⟩
-                    have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_left
-                      (Nat.le_trans hmidLeRight hrightLeLen) hrightLeLen
+                    have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_left hmidLeLen hrightLeLen
                       hsrcLen hsrcCsLen hsrcE hsrcU hsrcDen hwsL hiLt
                       (fun _ => hgeOrd)
                       ⟨hli1, him1, hmj1, hjr1, hk1Eq, hd1Len, hd1CsLen, hd1E, hd1U,
                        hd1Den, hws1, hlast1, hcf1, hmD1⟩ hmA
-                    exact hJ (i + 1#64) j ml1b ⟨_, _, by omega,
+                    exact hJ (i + 1#64) j ml1b ⟨_, _,
+                      by rw [hi']; exact Nat.add_lt_add_right (sort_sub_dec hiLt) _,
                       htkT'.trans htkT1, htkC'.trans htkC1,
                       by rw [hi']; exact sep_iff.mpr ⟨mA, mB, huA, hdA, hSt', hmB⟩⟩)
                   (fun J1 hJ1 => ?_)
                 fbranch hnvPos hnvZero
                 · have hnvGt0 : 0 < P.nvars := by rw [← hnvNat]; exact hnvPos
-                  wp_unfold; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
+                  fsteps_straight; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
                   refine mpoly_sort_focus_expCopy
                     (R := array64 dstC (dCs1.set k.toNat ci) ⋆
                       array64 srcC srcCs ⋆ tailF)
                     (m := storeMem ml1 i64 (dstC + k * 8#64) ci)
                     hnvLt hnvGt0 hbytesLt hd1Len hsrcLen hd1E hsrcE hkLtLen hiLtLen
-                    (by fperm hml1a) (fun ml1b hml1b =>
-                          hJ1 ml1b (by fperm hml1b))
-                · have hnv0 : P.nvars = 0 := by
-                    have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by simpa using hnvZero
-                    rw [hnvNat] at this; exact this
-                  have hencEq := mpoly_sort_encode_nv0 (dTs := dTs1) (k := k.toNat)
-                    (t := ti)
-                    (fun u hu => (hd1E u hu).trans hnv0) ((hsrcE _ (List.getElem_mem _)).trans hnv0)
-                  rw [← hencEq] at hml1a
-                  exact hJ1 (storeMem ml1 i64 (dstC + k * 8#64) ci)
-                    (by fperm hml1a)
+                    (fperm% hml1a) (fun ml1b hml1b => hJ1 ml1b (fperm% hml1b))
+                · rw [← sort_exp_nv0 k.toNat ti hnvNat hnvZero hd1E
+                    (hsrcE _ (List.getElem_mem _))] at hml1a
+                  fsteps_straight; exact hJ1 (storeMem ml1 i64 (dstC + k * 8#64) ci) (fperm% hml1a)
               · have hltOrd : mpolyExpCmp ti.exp tj.exp = .lt := by
                   rw [hcmpEq] at hlt0
                   have hnot : ¬ 0 ≤ (ordToBv64 (mpolyExpCmp ti.exp tj.exp)).toInt := by
@@ -524,10 +563,9 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [(mpolyExpCmp_gt_iff_lt _ _).mpr hltOrd]; decide
                 have hldSj : loadVal ml1 i64 (srcC + j * 8#64) = some cj :=
                   array64_load_idx_mp (m := ml1) (a := srcC) (xs := srcCs)
-                    (i := j) hjSrcC (by fperm hm1Flat)
+                    (i := j) hjSrcC (fperm% hm1Flat)
                 obtain ⟨hstC, hml1a⟩ := array64_store_idx_mp (i := k)
-                  (v := cj) hkDstC
-                  (by fperm hm1Flat : (array64 dstC dCs1 ⋆ _) ml1)
+                  (v := cj) hkDstC (fperm% hm1Flat : (array64 dstC dCs1 ⋆ _) ml1)
                 refine ⟨cj, hldSj, hstC, ?_⟩
                 refine wp_join0 (fun ml1b =>
                   (array64 dstC (dCs1.set k.toNat cj) ⋆
@@ -535,45 +573,36 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                    array64 srcC srcCs ⋆
                    array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF) ml1b)
                   (fun _ ml1b hml1b => by
-                    simp only [Blocks.get]; wp_unfold
-                    have hj' : (j + 1#64).toNat = j.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
-                    rcases sep_iff.mp (by fperm hml1b :
+                    simp only [Blocks.get]; fsteps_straight
+                    have hj' : (j + 1#64).toNat = j.toNat + 1 := sort_bv64_add1 hjLtLen hLenLt56
+                    rcases sep_iff.mp (fperm% hml1b :
                       ((array64 dstC (dCs1.set k.toNat cj) ⋆
                         array (t := i32) dstE (mpolyEncodeExps (dTs1.set k.toNat tj))) ⋆
                        (array64 srcC srcCs ⋆
                         array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ tailF)) ml1b)
                       with ⟨mA, mB, huA, hdA, hmA, hmB⟩
-                    have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_right
-                      (Nat.le_trans hmidLeRight hrightLeLen) hrightLeLen
+                    have ⟨hSt', htkT', htkC'⟩ := mpolyMerge_step_right hmidLeLen hrightLeLen
                       hsrcLen hsrcCsLen hsrcE hsrcU hsrcDen hwsR hjLt
                       (fun _ => hgtOrd)
                       ⟨hli1, him1, hmj1, hjr1, hk1Eq, hd1Len, hd1CsLen, hd1E, hd1U,
                        hd1Den, hws1, hlast1, hcf1, hmD1⟩ hmA
-                    exact hJ i (j + 1#64) ml1b ⟨_, _, by omega,
+                    exact hJ i (j + 1#64) ml1b ⟨_, _,
+                      by rw [hj']; exact Nat.add_lt_add_left (sort_sub_dec hjLt) _,
                       htkT'.trans htkT1, htkC'.trans htkC1,
                       by rw [hj']; exact sep_iff.mpr ⟨mA, mB, huA, hdA, hSt', hmB⟩⟩)
                   (fun J1 hJ1 => ?_)
                 fbranch hnvPos hnvZero
                 · have hnvGt0 : 0 < P.nvars := by rw [← hnvNat]; exact hnvPos
-                  wp_unfold; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
+                  fsteps_straight; refine wp_call_spec hExpCopyDisj ?_; dsimp only [vals, Arg.val]
                   refine mpoly_sort_focus_expCopy
                     (R := array64 dstC (dCs1.set k.toNat cj) ⋆
                       array64 srcC srcCs ⋆ tailF)
                     (m := storeMem ml1 i64 (dstC + k * 8#64) cj)
                     hnvLt hnvGt0 hbytesLt hd1Len hsrcLen hd1E hsrcE hkLtLen hjLtLen
-                    (by fperm hml1a) (fun ml1b hml1b =>
-                          hJ1 ml1b (by fperm hml1b))
-                · have hnv0 : P.nvars = 0 := by
-                    have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by simpa using hnvZero
-                    rw [hnvNat] at this; exact this
-                  have hencEq := mpoly_sort_encode_nv0 (dTs := dTs1) (k := k.toNat)
-                    (t := tj)
-                    (fun u hu => (hd1E u hu).trans hnv0) ((hsrcE _ (List.getElem_mem _)).trans hnv0)
-                  rw [← hencEq] at hml1a
-                  exact hJ1 (storeMem ml1 i64 (dstC + k * 8#64) cj)
-                    (by fperm hml1a)
+                    (fperm% hml1a) (fun ml1b hml1b => hJ1 ml1b (fperm% hml1b))
+                · rw [← sort_exp_nv0 k.toNat tj hnvNat hnvZero hd1E
+                    (hsrcE _ (List.getElem_mem _))] at hml1a
+                  fsteps_straight; exact hJ1 (storeMem ml1 i64 (dstC + k * 8#64) cj) (fperm% hml1a)
           · fbranch hnvZ hnvNz
             · have hnv0 : P.nvars = 0 := by
                 have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by rw [hnvZ]; rfl
@@ -582,38 +611,21 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 List.eq_nil_of_length_eq_zero ((hsrcE _ (List.getElem_mem _)).trans hnv0)
               have he2 : tj.exp = [] :=
                 List.eq_nil_of_length_eq_zero ((hsrcE _ (List.getElem_mem _)).trans hnv0)
-              wp_unfold; exact hJ 0#64 ml1 ⟨rfl, by rw [he1, he2]; rfl⟩
-            · have hnvGt0 : 0 < P.nvars := by
-                have : (BitVec.ofNat 64 P.nvars).toNat ≠ 0 := fun h => hnvNz (by
-                  apply BitVec.eq_of_toNat_eq; exact h)
-                rw [hnvNat] at this; omega
+              fsteps_straight; exact hJ 0#64 ml1 ⟨rfl, by rw [he1, he2]; rfl⟩
+            · have hnvGt0 : 0 < P.nvars := Nat.pos_of_ne_zero fun h =>
+                hnvNz (BitVec.eq_of_toNat_eq (by rw [hnvNat]; exact h))
               have hsumI : i.toNat * P.nvars + P.nvars = (i.toNat + 1) * P.nvars := by
                 rw [Nat.add_mul, Nat.one_mul]
-              have hsumJ : j.toNat * P.nvars + P.nvars = (j.toNat + 1) * P.nvars := by
-                rw [Nat.add_mul, Nat.one_mul]
               have hoffLe : i.toNat * P.nvars + P.nvars ≤ j.toNat * P.nvars := by
-                rw [hsumI]; exact Nat.mul_le_mul_right P.nvars (by omega)
-              have hbJ : (j.toNat + 1) * P.nvars ≤ P.terms.length * P.nvars :=
-                Nat.mul_le_mul_right P.nvars hjLtLen
+                rw [hsumI]; exact Nat.mul_le_mul_right P.nvars (Nat.lt_of_lt_of_le hiLt hmj1)
               have hlenS : (mpolyEncodeExps srcTs).length = P.terms.length * P.nvars := by
                 rw [mpolyEncodeExps_length hsrcE, hsrcLen]
-              have hptrI : srcE + i * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
-                  srcE + BitVec.ofNat 64 (4 * (i.toNat * P.nvars)) := by
-                congr 1; apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat,
-                  show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : i.toNat * P.nvars < 2 ^ 64),
-                  Nat.mul_comm]
-              have hptrJ : srcE + j * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
-                  srcE + BitVec.ofNat 64 (4 * (j.toNat * P.nvars)) := by
-                congr 1; apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat,
-                  show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-                  Nat.mod_eq_of_lt (by omega : j.toNat * P.nvars < 2 ^ 64),
-                  Nat.mul_comm]
+              have hptrI := sort_row_ptr (e := srcE) hnvNat hiLtLen hbytesLt
+              have hptrJ := sort_row_ptr (e := srcE) hnvNat hjLtLen hbytesLt
               have hFoc2 := array32_slice_focus2 (a := srcE)
                 (xs := mpolyEncodeExps srcTs) (off1 := i.toNat * P.nvars)
-                (off2 := j.toNat * P.nvars) (len := P.nvars) hoffLe (by rw [hlenS]; omega)
+                (off2 := j.toNat * P.nvars) (len := P.nvars) hoffLe
+                (by rw [hlenS]; exact sort_row_le hjLtLen)
               have hmF := hm1Flat; rw [hFoc2] at hmF
               have hdecI : (((mpolyEncodeExps srcTs).drop (i.toNat * P.nvars)).take P.nvars).map
                   BitVec.toNat = ti.exp := by
@@ -625,34 +637,34 @@ private theorem sort_merge_run_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have h := mpolyEncodeExps_row (eTail := []) hsrcE j.toNat hjSrcT
                 simp only [List.append_nil] at h; rw [h]
                 exact bv32_map_ofNat_toNat (hsrcU _ (List.getElem_mem _))
-              wp_unfold; refine wp_call_spec hExpCmp ?_; dsimp only [vals, Arg.val]
+              fsteps_straight; refine wp_call_spec hExpCmp ?_; dsimp only [vals, Arg.val]
               rw [hptrI, hptrJ]
               refine ⟨((mpolyEncodeExps srcTs).drop (i.toNat * P.nvars)).take P.nvars,
                 ((mpolyEncodeExps srcTs).drop (j.toNat * P.nvars)).take P.nvars, _,
-                by rw [List.length_take_of_le (by rw [List.length_drop, hlenS]; omega), hnvNat],
-                by rw [List.length_take_of_le (by rw [List.length_drop, hlenS]; omega), hnvNat],
-                by fperm hmF, ?_⟩
+                by rw [sort_len_td hlenS hiLtLen, hnvNat],
+                by rw [sort_len_td hlenS hjLtLen, hnvNat], fperm% hmF, ?_⟩
               rw [hdecI, hdecJ]; exact hJ _ ml1 ⟨rfl, rfl⟩
-        · exact hExit (Or.inr (by omega))
-      · exact hExit (Or.inl (by omega))
-  · wp_unfold
+        · fsteps_straight; exact hExit (Or.inr (Nat.le_antisymm hjr1 hjGe))
+      · fsteps_straight; exact hExit (Or.inl (Nat.le_antisymm him1 hiGe))
+  · fsteps_straight
     have hM0 : (MpolyMergeInv st P.nvars P.terms.length left.toNat mid.toNat
         right.toNat srcTs dstC dstE left.toNat mid.toNat left.toNat dstTsL dstCsL ⋆
         (array64 srcC srcCs ⋆ array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆
          tailF)) mlL := by
-      rcases sep_iff.mp (by fperm hmlL :
+      rcases sep_iff.mp (fperm% hmlL :
         ((array64 dstC dstCsL ⋆ array (t := i32) dstE (mpolyEncodeExps dstTsL)) ⋆
          (array64 srcC srcCs ⋆ array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆
           tailF)) mlL) with ⟨mA, mB, huA, hdA, hmA, hmB⟩
       refine sep_iff.mpr ⟨mA, mB, huA, hdA, ?_, hmB⟩
       unfold MpolyMergeInv
-      exact ⟨Nat.le_refl _, by omega,
-        Nat.le_refl _, by omega, by omega, hdLen, hdCsLen, hdE, hdU, hdDen,
-        mpolySliceWeakSorted_empty dstTsL left.toNat, fun hl _ => by omega,
+      exact ⟨Nat.le_refl _, hleftLeMid, Nat.le_refl _, hmidLeRight,
+        by rw [Nat.sub_self, Nat.sub_self, Nat.add_zero],
+        hdLen, hdCsLen, hdE, hdU, hdDen,
+        mpolySliceWeakSorted_empty dstTsL left.toNat, fun hl _ => absurd hl (Nat.lt_irrefl _),
         fun e => by
           rw [list_extract_empty, mpolyTermsCoeffAt_nil, Int.zero_add,
             ← mpolyTermsCoeffAt_append,
-            list_extract_split srcTs (by omega) (by omega)],
+            list_extract_split srcTs hleftLeMid hmidLeRight],
         hmA⟩
     exact hJ left mid left mlL ⟨dstTsL, dstCsL, rfl, rfl, hM0⟩
 
@@ -672,7 +684,7 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (het : eTail.length = cTail.length * P.nvars) (hesBytesLt : 4 * (alloc * P.nvars) < 2 ^ 64)
     (hD : ∀ k, dP k ↔ inRange p 40 k ∨ inRange cPtr (8 * alloc) k ∨
       inRange ePtr (4 * (alloc * P.nvars)) k)
-    (hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length)
+    (_hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length)
     (hnvNat : (BitVec.ofNat 64 P.nvars).toNat = P.nvars)
     (hsrcLen : srcTs.length = P.terms.length) (hsrcCsLen : srcCs.length = P.terms.length)
     (hsrcE : ∀ t ∈ srcTs, t.exp.length = P.nvars) (hsrcU : mpolyExpsU32 srcTs)
@@ -702,19 +714,23 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       array (t := i32) ePtr pEs ⋆
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆
       array64 tc tcCs ⋆ array (t := i32) te teEs ⋆ R) ml)
-    (hdci : BigInt.Denotes stl (srcCs[idx.toNat]'(by omega)) (srcTs[idx.toNat]'(by omega)).coeff)
-    (hsrcDrop : srcTs.drop idx.toNat = (srcTs[idx.toNat]'(by omega)) :: srcTs.drop (idx.toNat + 1))
+    (hdci : BigInt.Denotes stl (srcCs[idx.toNat]'(hsrcCsLen.symm ▸ hilt))
+      (srcTs[idx.toNat]'(hsrcLen.symm ▸ hilt)).coeff)
+    (hsrcDrop : srcTs.drop idx.toNat =
+      (srcTs[idx.toNat]'(hsrcLen.symm ▸ hilt)) :: srcTs.drop (idx.toNat + 1))
     (htrNext : (srcC = cPtr ∧ srcE = ePtr ∧
         pCs.drop (idx.toNat + 1) = srcCs.drop (idx.toNat + 1) ∧
         pEs.drop ((idx.toNat + 1) * P.nvars) =
           (mpolyEncodeExps srcTs).drop ((idx.toNat + 1) * P.nvars)) ∨
       (srcC = tc ∧ srcE = te ∧ tcCs = srcCs ∧ teEs = mpolyEncodeExps srcTs))
-    (htiNz : (srcTs[idx.toNat]'(by omega)).coeff ≠ 0)
+    (htiNz : (srcTs[idx.toNat]'(hsrcLen.symm ▸ hilt)).coeff ≠ 0)
     (hsame01 : same = 0#64 ∨ same = 1#64)
     (hsame1 : same = 1#64 → ∃ ho : 0 < out.toNat,
-      (outTs[out.toNat - 1]'(by omega)).exp = (srcTs[idx.toNat]'(by omega)).exp)
+      (outTs[out.toNat - 1]'(houtLen.symm ▸ Nat.sub_lt ho Nat.zero_lt_one)).exp =
+        (srcTs[idx.toNat]'(hsrcLen.symm ▸ hilt)).exp)
     (hsame0 : same = 0#64 → ∀ ho : 0 < out.toNat,
-      mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp (srcTs[idx.toNat]'(by omega)).exp = .gt)
+      mpolyExpCmp (outTs[out.toNat - 1]'(houtLen.symm ▸ Nat.sub_lt ho Nat.zero_lt_one)).exp
+        (srcTs[idx.toNat]'(hsrcLen.symm ▸ hilt)).exp = .gt)
     (hJCi : ∀ out' ml', sortCiJoinInv ctx pool arena p cPtr ePtr tc te srcC srcE st ar arF P
       alloc cTail eTail srcTs hsrcLen srcCs tcCs teEs dP R idx out' ml' → Jci (out', ()) ml')
     (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (m' : Mem 64),
@@ -724,52 +740,60 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (rc = 0#64 → (MpolyCtxPtrs ctx pool arena st' ar ⋆
         WithDom (FmpzMpolySlotCapNv p P.nvars alloc) dP ⋆ R) m' → Q (0#64, ()) m')) :
     wp Γ Q X (sortCombineSameExpr p (BitVec.ofNat 64 P.nvars) arena pool
-      (BitVec.ofNat 64 ar.top) srcE out idx (srcCs[idx.toNat]'(by omega)) (Jci, ()) same) ml := by
-  let ti := srcTs[idx.toNat]'(by omega)
-  let ci := srcCs[idx.toNat]'(by omega)
+      (BitVec.ofNat 64 ar.top) srcE out idx (srcCs[idx.toNat]'(hsrcCsLen.symm ▸ hilt))
+      (Jci, ()) same) ml := by
+  have hiSrcT : idx.toNat < srcTs.length := hsrcLen.symm ▸ hilt
+  have hiSrcC : idx.toNat < srcCs.length := hsrcCsLen.symm ▸ hilt
+  let ti := srcTs[idx.toNat]'hiSrcT
+  let ci := srcCs[idx.toNat]'hiSrcC
   have htiMem : ti ∈ srcTs := List.getElem_mem _
+  have hLenLeAl : P.terms.length ≤ alloc := hlen ▸ hal ▸ Nat.le_add_right _ _
+  have hLenLt56 : P.terms.length < 2 ^ 56 := Nat.lt_of_le_of_lt hLenLeAl hlt
   have hLenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
-    Nat.mul_le_mul_right P.nvars (by omega)
+    Nat.mul_le_mul_right P.nvars hLenLeAl
+  have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hLenNvLe) hesBytesLt
+  have houtLtLen : out.toNat < P.terms.length := Nat.lt_of_le_of_lt houtIdx hilt
   let ciJoinInv := sortCiJoinInv ctx pool arena p cPtr ePtr tc te srcC srcE st ar arF P
     alloc cTail eTail srcTs hsrcLen srcCs tcCs teEs dP R idx
   dsimp only [sortCombineSameExpr]
   fjoin_vars (inv := fun out' ml' => ciJoinInv out' ml')
-  · intro h; wp_unfold; apply hJCi; exact h
+  · intro h; fsteps_straight; apply hJCi; exact h
   fbranch hsameNz hsameZ
   · have hsameEq1 : same = 1#64 :=
       hsame01.elim (fun h => absurd h hsameNz) id
     obtain ⟨hoPos, hexpEq⟩ := hsame1 hsameEq1
-    have hom1 : (out - 1#64).toNat = out.toNat - 1 := by
-      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ out.toNat; omega)]
-      rfl
-    have hldP : loadVal ml i64 p = some cPtr :=
-      loadVal_cell64 (by fperm hmlC)
+    have hom1 : (out - 1#64).toNat = out.toNat - 1 := sort_bv64_sub1 hoPos
+    have hom1LtO : out.toNat - 1 < out.toNat := Nat.sub_lt hoPos Nat.zero_lt_one
+    have hom1LtP : out.toNat - 1 < pCs.length := hpCsLen.symm ▸ Nat.lt_trans hom1LtO houtLtLen
+    have hom1LtOut : out.toNat - 1 < outTs.length := houtLen.symm ▸ hom1LtO
+    have hldP : loadVal ml i64 p = some cPtr := loadVal_cell64 (fperm% hmlC)
     have hldPrev : loadVal ml i64 (cPtr + (out - 1#64) * 8#64) =
-        some (pCs[out.toNat - 1]'(by omega)) := by
+        some (pCs[out.toNat - 1]'hom1LtP) := by
       have h := array64_load_idx_mp (m := ml) (a := cPtr) (xs := pCs)
-        (i := out - 1#64) (by omega) (by fperm hmlC)
+        (i := out - 1#64) (hom1.symm ▸ hom1LtP) (fperm% hmlC)
       simpa [hom1] using h
-    let tPrev := outTs[out.toNat - 1]'(by omega)
-    have hdPrev : BigInt.Denotes stl (pCs[out.toNat - 1]'(by omega)) tPrev.coeff := by
+    let tPrev := outTs[out.toNat - 1]'hom1LtOut
+    have hdPrev : BigInt.Denotes stl (pCs[out.toNat - 1]'hom1LtP) tPrev.coeff := by
       have h := BigIntListDenotes.getElem hdenOut (out.toNat - 1)
-        (by simp [hpCsLen]; omega) (by simp [houtLen]; omega)
+        (by rw [List.length_take_of_le (hpCsLen.symm ▸ Nat.le_of_lt houtLtLen)]; exact hom1LtO)
+        (by rw [List.length_map]; exact hom1LtOut)
       simpa [List.getElem_take, List.getElem_map] using h
-    refine ⟨cPtr, hldP, pCs[out.toNat - 1]'(by omega), hldPrev, ?_⟩
+    refine ⟨cPtr, hldP, pCs[out.toNat - 1]'hom1LtP, hldPrev, ?_⟩
     refine wp_call_spec hAddOom ?_; dsimp only [vals, Arg.val]
-    refine ⟨stl, tPrev.coeff, ti.coeff, _, hwfL, hdPrev, hdci,
-      by fperm hmlC, ?_⟩
+    refine ⟨stl, tPrev.coeff, ti.coeff, _, hwfL, hdPrev, hdci, fperm% hmlC, ?_⟩
     dsimp only; intro sH stl1 ml1 hwf1 hExtL1 hsRes hml1
     have hExt01 := PoolState.Extends.trans hExtL hExtL1
     fbranch hsOom hsOk
     · obtain ⟨hstTop, hmFail⟩ := mpoly_sort_combine_pack_fail (m := ml1) hwfF hExtF
         hnvLt (by rw [← hlen]; exact hal) hlt het hesBytesLt hpCsLen htcCsLen
-        hpEsLen hteEsLen hConsF hD (by fperm hml1)
+        hpEsLen hteEsLen hConsF hD (fperm% hml1)
       exact ⟨hstTop, (hQ 0#64 stl1 _ (Or.inl rfl) hwf1 hExt01).2 rfl hmFail⟩
     · have hds : BigInt.Denotes stl1 sH (tPrev.coeff + ti.coeff) :=
         hsRes.elim (fun h => absurd h hsOk) id
       have hJAdd := hJ
       fjoin_vars (inv := fun out' ml' => ciJoinInv out' ml')
-      · intro h; wp_unfold; apply hJAdd; exact h
+      · intro h; fsteps_straight; apply hJAdd; exact h
       fbranch hsZ hsNz
       · have hsum0 : tPrev.coeff + ti.coeff = 0 :=
           (BigInt.Denotes.eq_one_iff hds).mp hsZ
@@ -777,16 +801,16 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           hExtL1 hoPos houtIdx hilt houtLen hpCsLen hsrcLen hcanOut hu32Out
           hdenOut hpEsPref hcoeffInv hsrcSorted hexpEq hsum0
         exact hJ (out - 1#64) ml1 ⟨stl1, outTs.dropLast, pCs, pEs, hwf1,
-          hExt01, by omega, by rw [hom1]; exact h1, hpCsLen, hpEsLen, h2, h3,
+          hExt01, hom1.symm ▸ Nat.le_trans (Nat.sub_le _ 1) (Nat.le_trans houtIdx (Nat.le_succ _)),
+          by rw [hom1]; exact h1, hpCsLen, hpEsLen, h2, h3,
           by rw [hom1]; exact h4, by rw [hom1]; exact h5, h6,
           fun ho1 hi1 => by simpa only [hom1] using h7 (by rw [← hom1]; exact ho1) hi1,
-          htrNext, by fperm hml1⟩
+          htrNext, fperm% hml1⟩
       · have hsumNz : tPrev.coeff + ti.coeff ≠ 0 :=
           fun h => hsNz ((BigInt.Denotes.eq_one_iff hds).mpr h)
-        have hldP1 : loadVal ml1 i64 p = some cPtr :=
-          loadVal_cell64 (by fperm hml1)
+        have hldP1 : loadVal ml1 i64 p = some cPtr := loadVal_cell64 (fperm% hml1)
         obtain ⟨hstS, hml2⟩ := array64_store_idx_mp (i := out - 1#64) (v := sH)
-          (by omega) (by fperm hml1 : (array64 cPtr pCs ⋆ _) ml1)
+          (hom1.symm ▸ hom1LtP) (fperm% hml1 : (array64 cPtr pCs ⋆ _) ml1)
         rw [hom1] at hml2
         obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := mpoly_combine_update_pure
           hExtL1 hoPos houtIdx hilt houtLen hpCsLen hsrcLen hcanOut hu32Out
@@ -803,21 +827,22 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · left; refine ⟨rfl, rfl, ?_, hdE⟩
             rw [← hdC]; apply List.ext_getElem (by simp)
             intro k _ _
-            simp [List.getElem_set_ne (by omega : out.toNat - 1 ≠ idx.toNat + 1 + k)]
+            have hne : out.toNat - 1 ≠ idx.toNat + 1 + k := Nat.ne_of_lt
+              (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hom1LtO houtIdx)
+                (Nat.le_trans (Nat.le_succ _) (Nat.le_add_right _ _)))
+            simp [List.getElem_set_ne hne]
           · exact Or.inr h
-        refine ⟨cPtr, hldP1, hstS, ?_⟩; wp_unfold
+        fsteps_straight; refine ⟨cPtr, hldP1, ?_⟩; fsteps_straight; refine ⟨hstS, ?_⟩
+        dsimp only [Arg.val]; fsteps_straight
         exact hJ out _ ⟨stl1, _, pCs.set (out.toNat - 1) sH,
-          pEs, hwf1, hExt01, by omega, h1, by simp [hpCsLen], hpEsLen, h2, h3,
-          h4, h5, h6, fun _ hi1 => h7 hi1, htrNext2, by fperm hml2⟩
+          pEs, hwf1, hExt01, Nat.le_trans houtIdx (Nat.le_succ _), h1, by simp [hpCsLen],
+          hpEsLen, h2, h3, h4, h5, h6, fun _ hi1 => h7 hi1, htrNext2, fperm% hml2⟩
   · have hsameEq0 : same = 0#64 := hsameZ
     have hgtPrev := hsame0 hsameEq0
-    have hldP : loadVal ml i64 p = some cPtr :=
-      loadVal_cell64 (by fperm hmlC)
+    have hldP : loadVal ml i64 p = some cPtr := loadVal_cell64 (fperm% hmlC)
     obtain ⟨hstC, hml1⟩ := array64_store_idx_mp (i := out) (v := ci)
-      (by omega) (by fperm hmlC : (array64 cPtr pCs ⋆ _) ml)
-    have ho1 : (out + 1#64).toNat = out.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega)]
+      (hpCsLen.symm ▸ houtLtLen) (fperm% hmlC : (array64 cPtr pCs ⋆ _) ml)
+    have ho1 : (out + 1#64).toNat = out.toNat + 1 := sort_bv64_add1 houtLtLen hLenLt56
     refine ⟨cPtr, hldP, hstC, ?_⟩
     refine wp_join0 (fun ml2 =>
       ∃ pEs' : List (BitVec 32),
@@ -841,7 +866,7 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          array64 tc tcCs ⋆ array (t := i32) te teEs ⋆ R) ml2)
       (fun _ ml2 hInv2 => ?_) (fun J3 hJ3 => ?_)
     · rcases hInv2 with ⟨pEs', hpEs'Len, hpEs'Pref, htrE, hml2⟩
-      simp only [Blocks.get]; wp_unfold
+      simp only [Blocks.get]; fsteps_straight
       have htrFull :
           (srcC = cPtr ∧ srcE = ePtr ∧
             (pCs.set out.toNat ci).drop (idx.toNat + 1) =
@@ -855,21 +880,23 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · left; refine ⟨rfl, rfl, ?_, hdE⟩
             rw [← hdC]; apply List.ext_getElem (by simp)
             intro k _ _
-            simp [List.getElem_set_ne (by omega : out.toNat ≠ idx.toNat + 1 + k)]
+            have hne : out.toNat ≠ idx.toNat + 1 + k := Nat.ne_of_lt
+              (Nat.lt_of_le_of_lt houtIdx (Nat.lt_of_lt_of_le (Nat.lt_succ_self _)
+                (Nat.le_add_right _ _)))
+            simp [List.getElem_set_ne hne]
           · exfalso
             rcases hpC : pCs with _ | ⟨c0, _⟩
-            · rw [hpC] at hpCsLen; simp at hpCsLen; omega
+            · rw [hpC] at hpCsLen; exact absurd (hpCsLen.symm ▸ hilt) (Nat.not_lt_zero _)
             rcases htC : tcCs with _ | ⟨t0, _⟩
-            · rw [htC] at htcCsLen; simp at htcCsLen; omega
+            · rw [htC] at htcCsLen; exact absurd (htcCsLen.symm ▸ hilt) (Nat.not_lt_zero _)
             have hmC' := hmlC; rw [hpC, htC] at hmC'
             simp only [array64_cons] at hmC'
             exact cell64_sep_ne (m := ml)
-              (by fperm hmC' : (cell64 srcC c0 ⋆ cell64 tc t0 ⋆ _) ml)
-              hEq
+              (fperm% hmC' : (cell64 srcC c0 ⋆ cell64 tc t0 ⋆ _) ml) hEq
         · exact Or.inr h
       refine hJ (out + 1#64) ml2 ⟨stl, outTs ++ [ti], pCs.set out.toNat ci,
-        pEs', hwfL, hExtL, by omega, by simp [houtLen, ho1], by simp [hpCsLen],
-        hpEs'Len,
+        pEs', hwfL, hExtL, ho1.symm ▸ Nat.succ_le_succ houtIdx, by simp [houtLen, ho1],
+        by simp [hpCsLen], hpEs'Len,
         mpolyIsCanonical_append_term hcanOut htiNz (hsrcE ti htiMem)
           (fun hne => by
             have ho : 0 < out.toNat := by
@@ -880,64 +907,47 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         rcases List.mem_append.mp hu with h1 | h2
         · exact hu32Out u h1
         · simp only [List.mem_singleton] at h2; subst h2; exact hsrcU ti htiMem
-      · rw [ho1, List.take_succ_eq_append_getElem (by simp [hpCsLen]; omega),
+      · rw [ho1, List.take_succ_eq_append_getElem (by simp [hpCsLen, houtLtLen]),
           List.getElem_set_self, list_take_set_of_le (Nat.le_refl _),
           List.map_append, List.map_cons, List.map_nil]
         exact BigIntListDenotes.append hdenOut ⟨hdci, trivial⟩
       · intro e; have hc := hcoeffInv e
         rw [hsrcDrop, mpolyTermsCoeffAt_cons] at hc
-        rw [mpolyTermsCoeffAt_append_singleton]; dsimp only [ti]; omega
+        rw [mpolyTermsCoeffAt_append_singleton, Int.add_assoc]; exact hc
       · intro _ hi1
         have hge2 := hsrcSorted idx.toNat (idx.toNat + 1) (Nat.zero_le _)
-          (Nat.lt_succ_self _) hi1 (by omega)
+          (Nat.lt_succ_self _) hi1 (hsrcLen.symm ▸ hi1)
         have h1 : ((outTs ++ [ti])[(out + 1#64).toNat - 1]'(by
             simp [houtLen, ho1])).exp = ti.exp := by
-          rw [List.getElem_append_right (by omega)]; simp [houtLen, ho1]
+          rw [List.getElem_append_right
+            (by rw [houtLen, ho1, Nat.add_sub_cancel]; exact Nat.le_refl _)]
+          simp [houtLen, ho1]
         rw [h1]; exact hge2
     · fbranch hnvPos hnvZero
       · have hnvGt0 : 0 < P.nvars := by rw [← hnvNat]; exact hnvPos
         have hldE : loadVal (storeMem ml i64 (cPtr + out * 8#64) ci)
-            i64 (p + 8#64) = some ePtr :=
-          loadVal_cell64 (by fperm hml1)
+            i64 (p + 8#64) = some ePtr := loadVal_cell64 (fperm% hml1)
         have hsumO : out.toNat * P.nvars + P.nvars = (out.toNat + 1) * P.nvars := by
           rw [Nat.add_mul, Nat.one_mul]
         have hsumI : idx.toNat * P.nvars + P.nvars = (idx.toNat + 1) * P.nvars := by
           rw [Nat.add_mul, Nat.one_mul]
-        have hbO : (out.toNat + 1) * P.nvars ≤ P.terms.length * P.nvars :=
-          Nat.mul_le_mul_right P.nvars (by omega)
-        have hbI : (idx.toNat + 1) * P.nvars ≤ P.terms.length * P.nvars :=
-          Nat.mul_le_mul_right P.nvars (by omega)
-        have hptrO : ePtr + out * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
-            ePtr + BitVec.ofNat 64 (4 * (out.toNat * P.nvars)) := by
-          congr 1; apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat,
-            show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega : out.toNat * P.nvars < 2 ^ 64),
-            Nat.mul_comm]
-        have hptrI : srcE + idx * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
-            srcE + BitVec.ofNat 64 (4 * (idx.toNat * P.nvars)) := by
-          congr 1; apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat,
-            show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega : idx.toNat * P.nvars < 2 ^ 64),
-            Nat.mul_comm]
-        refine ⟨ePtr, hldE, ?_⟩
-        wp_unfold; refine wp_call_spec hExpCopy ?_; dsimp only [vals, Arg.val]
+        have hptrO := sort_row_ptr (e := ePtr) hnvNat houtLtLen hbytesLt
+        have hptrI := sort_row_ptr (e := srcE) hnvNat hilt hbytesLt
+        fsteps_straight; refine ⟨ePtr, hldE, ?_⟩
+        fsteps_straight; refine wp_call_spec hExpCopy ?_; dsimp only [vals, Arg.val, lift2]
         rw [hptrO, hptrI]
         rcases hSrcTrack with ⟨hsrcC, hsrcE_, hdC, hdE⟩ | ⟨hsrcC, hsrcE_, htcEq, hteEq⟩
         · rw [hsrcE_]
           by_cases hoEqI : out.toNat = idx.toNat
           · right
             have hFoc := array32_slice_focus (a := ePtr) (xs := pEs)
-              (off := out.toNat * P.nvars) (len := P.nvars) (by rw [hpEsLen]; omega)
+              (off := out.toNat * P.nvars) (len := P.nvars) (hpEsLen.symm ▸ sort_row_le houtLtLen)
             have hmF := hml1; rw [hFoc] at hmF
             refine ⟨(pEs.drop (out.toNat * P.nvars)).take P.nvars, _,
-              by rw [hoEqI],
-              by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega), hnvNat],
-              by fperm hmF, ?_⟩
+              by rw [hoEqI], by rw [sort_len_td hpEsLen houtLtLen, hnvNat], fperm% hmF, ?_⟩
             have hrowTi : (pEs.drop (idx.toNat * P.nvars)).take P.nvars =
                 ti.exp.map (BitVec.ofNat 32) := by
-              rw [hdE]; have h := mpolyEncodeExps_row (eTail := []) hsrcE idx.toNat (by omega)
+              rw [hdE]; have h := mpolyEncodeExps_row (eTail := []) hsrcE idx.toNat hiSrcT
               simpa using h
             have hpEsPref' : pEs.take ((out.toNat + 1) * P.nvars) =
                 mpolyEncodeExps (outTs ++ [ti]) := by
@@ -947,7 +957,7 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (mpolyEncodeExps srcTs).drop ((idx.toNat + 1) * P.nvars) := by
               have h1 := congrArg (List.drop P.nvars) hdE
               simp only [List.drop_drop, hsumI] at h1; exact h1
-            intro ml2 hml2; wp_unfold
+            intro ml2 hml2; fsteps_straight
             have hml2' : ((array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (out.toNat * P.nvars)))
                   ((pEs.drop (out.toNat * P.nvars)).take P.nvars) ⋆
                 (array (t := i32) ePtr (pEs.take (out.toNat * P.nvars)) ⋆
@@ -962,51 +972,44 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                  array64 cPtr (pCs.set out.toNat ci) ⋆
                  array64 (cPtr + BitVec.ofNat 64 (8 * P.terms.length)) cTail ⋆
                  array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆
-                 array64 tc tcCs ⋆ array (t := i32) te teEs ⋆ R)) ml2 := by
-              fperm hml2
+                 array64 tc tcCs ⋆ array (t := i32) te teEs ⋆ R)) ml2 := fperm% hml2
             rw [← hFoc] at hml2'
-            exact hJ3 ml2 ⟨pEs, hpEsLen, hpEsPref', Or.inl ⟨hsrcC, hsrcE_, hdE'⟩,
-              by fperm hml2'⟩
+            exact hJ3 ml2 ⟨pEs, hpEsLen, hpEsPref', Or.inl ⟨hsrcC, hsrcE_, hdE'⟩, fperm% hml2'⟩
           · left
-            have hoLtI : out.toNat < idx.toNat := by omega
+            have hoLtI : out.toNat < idx.toNat := Nat.lt_of_le_of_ne houtIdx hoEqI
             have hoffLe : out.toNat * P.nvars + P.nvars ≤ idx.toNat * P.nvars := by
               rw [hsumO]; exact Nat.mul_le_mul_right P.nvars hoLtI
             have hFoc2 := array32_slice_focus2 (a := ePtr) (xs := pEs)
               (off1 := out.toNat * P.nvars) (off2 := idx.toNat * P.nvars)
-              (len := P.nvars) hoffLe (by rw [hpEsLen]; omega)
+              (len := P.nvars) hoffLe (hpEsLen.symm ▸ sort_row_le hilt)
             have hmF := hml1; rw [hFoc2] at hmF
             refine ⟨(pEs.drop (out.toNat * P.nvars)).take P.nvars,
               (pEs.drop (idx.toNat * P.nvars)).take P.nvars, _,
-              by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega), hnvNat],
-              by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega), hnvNat],
-              by fperm hmF, ?_⟩
-            intro ml2 hml2; wp_unfold
+              by rw [sort_len_td hpEsLen houtLtLen, hnvNat],
+              by rw [sort_len_td hpEsLen hilt, hnvNat], fperm% hmF, ?_⟩
+            intro ml2 hml2; fsteps_straight
             obtain ⟨pEs', hlen', hpref', hdE', hArr'⟩ :=
               mpoly_combine_exp_repack_inplace (m := ml2) hoLtI hilt hpEsLen hsrcE
-                hsrcLen hpEsPref hdE (by fperm hml2)
-            exact hJ3 ml2 ⟨pEs', hlen', hpref', Or.inl ⟨hsrcC, hsrcE_, hdE'⟩,
-              by fperm hArr'⟩
+                hsrcLen hpEsPref hdE (fperm% hml2)
+            exact hJ3 ml2 ⟨pEs', hlen', hpref', Or.inl ⟨hsrcC, hsrcE_, hdE'⟩, fperm% hArr'⟩
         · left
           rw [hsrcE_]
           have hFocP := array32_slice_focus (a := ePtr) (xs := pEs)
-            (off := out.toNat * P.nvars) (len := P.nvars) (by rw [hpEsLen]; omega)
+            (off := out.toNat * P.nvars) (len := P.nvars) (hpEsLen.symm ▸ sort_row_le houtLtLen)
           have hFocS := array32_slice_focus (a := te)
             (xs := mpolyEncodeExps srcTs) (off := idx.toNat * P.nvars)
-            (len := P.nvars) (by rw [hsrcEsLen]; omega)
+            (len := P.nvars) (hsrcEsLen.symm ▸ sort_row_le hilt)
           have hmF := hml1; rw [hteEq] at hmF; rw [hFocP, hFocS] at hmF
           refine ⟨(pEs.drop (out.toNat * P.nvars)).take P.nvars,
             ((mpolyEncodeExps srcTs).drop (idx.toNat * P.nvars)).take P.nvars, _,
-            by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega), hnvNat],
-            by rw [List.length_take_of_le (by rw [List.length_drop, hsrcEsLen]; omega), hnvNat],
-            by fperm hmF, ?_⟩
-          intro ml2 hml2; wp_unfold
+            by rw [sort_len_td hpEsLen houtLtLen, hnvNat],
+            by rw [sort_len_td hsrcEsLen hilt, hnvNat], fperm% hmF, ?_⟩
+          intro ml2 hml2; fsteps_straight
           obtain ⟨pEs', hlen', hpref', hArr'⟩ :=
             mpoly_combine_exp_repack_disj (m := ml2) houtIdx hilt hpEsLen hsrcE
-              hsrcLen hpEsPref (by fperm hml2)
+              hsrcLen hpEsPref (fperm% hml2)
           rw [← hteEq] at hArr'
-          exact hJ3 ml2 ⟨pEs', hlen', hpref',
-            Or.inr ⟨hsrcC, hsrcE_, htcEq, hteEq⟩,
-            by fperm hArr'⟩
+          exact hJ3 ml2 ⟨pEs', hlen', hpref', Or.inr ⟨hsrcC, hsrcE_, htcEq, hteEq⟩, fperm% hArr'⟩
       · have hnv0 : P.nvars = 0 := by
           have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by simpa using hnvZero
           rw [hnvNat] at this; exact this
@@ -1031,9 +1034,9 @@ private theorem sort_combine_same_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               List.eq_nil_of_length_eq_zero (by rw [hsrcEsLen, hnv0, Nat.mul_zero])
             simp [hpEs0, h1]
           · exact Or.inr h
+        fsteps_straight
         exact hJ3 (storeMem ml i64 (cPtr + out * 8#64) ci)
-          ⟨pEs, hpEsLen, by simp [hpEs0, henc0], htrE,
-           by fperm hml1⟩
+          ⟨pEs, hpEsLen, by simp [hpEs0, henc0], htrE, fperm% hml1⟩
 
 private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hAddOom : Γ.Has "bi_add" biAddOomSpec)
@@ -1083,8 +1086,12 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         WithDom (FmpzMpolySlotCapNv p P.nvars alloc) dP ⋆ R) m' → Q (0#64, ()) m')) :
     wp Γ Q X (sortCombineLoopExpr p (BitVec.ofNat 64 P.terms.length) (BitVec.ofNat 64 P.nvars)
       arena pool (BitVec.ofNat 64 ar.top) srcC srcE) ml := by
+  have hLenLeAl : P.terms.length ≤ alloc := hlen ▸ hal ▸ Nat.le_add_right _ _
+  have hLenLt56 : P.terms.length < 2 ^ 56 := Nat.lt_of_le_of_lt hLenLeAl hlt
   have hLenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
-    Nat.mul_le_mul_right P.nvars (by omega)
+    Nat.mul_le_mul_right P.nvars hLenLeAl
+  have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hLenNvLe) hesBytesLt
   dsimp only [sortCombineLoopExpr]
   fwhile_vars (μ := fun _ idx => P.terms.length - idx.toNat)
     (inv := fun out idx ml =>
@@ -1103,8 +1110,8 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (∀ e, mpolyTermsCoeffAt outTs e + mpolyTermsCoeffAt (srcTs.drop idx.toNat) e =
               mpolyTermsCoeffAt srcTs e) ∧
         (∀ (ho : 0 < out.toNat) (hi : idx.toNat < P.terms.length),
-          mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp
-            (srcTs[idx.toNat]'(by omega)).exp ≠ .lt) ∧
+          mpolyExpCmp (outTs[out.toNat - 1]'(houtLen.symm ▸ Nat.sub_lt ho Nat.zero_lt_one)).exp
+            (srcTs[idx.toNat]'(hsrcLen.symm ▸ hi)).exp ≠ .lt) ∧
         ((srcC = cPtr ∧ srcE = ePtr ∧
           pCs.drop idx.toNat = srcCs.drop idx.toNat ∧
           pEs.drop (idx.toNat * P.nvars) =
@@ -1126,32 +1133,32 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       hdenOut, hpEsPref, hcoeffInv, hlastGe, hSrcTrack, hmlC⟩
     fbranch hilt hige
     · rw [hlenNat] at hilt
-      have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      let ti := srcTs[idx.toNat]'(by omega)
-      let ci := srcCs[idx.toNat]'(by omega)
+      have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := sort_bv64_add1 hilt hLenLt56
+      have hiSrcT : idx.toNat < srcTs.length := hsrcLen.symm ▸ hilt
+      have hiSrcC : idx.toNat < srcCs.length := hsrcCsLen.symm ▸ hilt
+      have hiPCs : idx.toNat < pCs.length := hpCsLen.symm ▸ hilt
+      let ti := srcTs[idx.toNat]'hiSrcT
+      let ci := srcCs[idx.toNat]'hiSrcC
       have htiMem : ti ∈ srcTs := List.getElem_mem _
       have hdci : BigInt.Denotes stl ci ti.coeff := by
         have h := BigIntListDenotes.getElem (BigIntListDenotes.mono hExtL hsrcDen)
-          idx.toNat (by omega) (by simp; omega)
+          idx.toNat hiSrcC (by rw [List.length_map]; exact hiSrcT)
         simpa [List.getElem_map] using h
       have hldCi : loadVal ml i64 (srcC + idx * 8#64) = some ci := by
         rcases hSrcTrack with ⟨hsrcC, _, hdpC, _⟩ | ⟨hsrcC, _, htcEq, _⟩
         · rw [hsrcC]
           have h := array64_load_idx_mp (m := ml) (a := cPtr) (xs := pCs) (i := idx)
-            (by omega) (by fperm hmlC)
-          have heq : pCs[idx.toNat]'(by omega) = ci := by
+            hiPCs (fperm% hmlC)
+          have heq : pCs[idx.toNat]'hiPCs = ci := by
             have h1 := congrArg (·.head?) hdpC
-            rw [List.drop_eq_getElem_cons (by omega : idx.toNat < pCs.length),
-                List.drop_eq_getElem_cons (by omega : idx.toNat < srcCs.length)] at h1
+            rw [List.drop_eq_getElem_cons hiPCs, List.drop_eq_getElem_cons hiSrcC] at h1
             exact Option.some.inj h1
           rwa [heq] at h
         · rw [hsrcC]; rw [htcEq] at hmlC
           exact array64_load_idx_mp (m := ml) (a := tc) (xs := srcCs) (i := idx)
-            (by omega) (by fperm hmlC)
+            hiSrcC (fperm% hmlC)
       have hsrcDrop : srcTs.drop idx.toNat = ti :: srcTs.drop (idx.toNat + 1) :=
-        List.drop_eq_getElem_cons (by omega)
+        List.drop_eq_getElem_cons hiSrcT
       have htrNext :
           (srcC = cPtr ∧ srcE = ePtr ∧
             pCs.drop (idx.toNat + 1) = srcCs.drop (idx.toNat + 1) ∧
@@ -1174,14 +1181,13 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fjoin_vars (inv := fun out' ml' => ciJoinInv out' ml')
       · rintro ⟨stl', outTs', pCs', pEs', hwf', hExt', ho', hot', hpc', hpe',
           hcan', hu', hden', hpref', hcf', hlg', htr', hml'⟩
-        wp_unfold
-        exact hBack out' (idx + 1#64) ml' (by omega)
-          ⟨stl', outTs', pCs', tcCs, pEs', teEs, hwf', hExt', by omega, by omega, hot',
+        fsteps_straight
+        exact hBack out' (idx + 1#64) ml' (by rw [hi1]; exact sort_sub_dec hilt)
+          ⟨stl', outTs', pCs', tcCs, pEs', teEs, hwf', hExt', hi1.symm ▸ ho', hi1.symm ▸ hilt, hot',
            hpc', htcCsLen, hpe', hteEsLen, hcan', hu', hden', hpref',
            by rw [hi1]; exact hcf',
            fun ho hi => by simpa only [hi1] using hlg' ho (by rw [← hi1]; exact hi),
-           by rw [hi1]; exact htr',
-           hml'⟩
+           by rw [hi1]; exact htr', hml'⟩
       · have hJCi := hJ
         fbranch hciNz hciZ
         · have htiNz : ti.coeff ≠ 0 :=
@@ -1189,9 +1195,11 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           let samePred := fun (same : BitVec 64) (ml1 : Mem 64) =>
             ml1 = ml ∧ (same = 0#64 ∨ same = 1#64) ∧
             (same = 1#64 → ∃ ho : 0 < out.toNat,
-              (outTs[out.toNat - 1]'(by omega)).exp = ti.exp) ∧
+              (outTs[out.toNat - 1]'(houtLen.symm ▸ Nat.sub_lt ho Nat.zero_lt_one)).exp = ti.exp) ∧
             (same = 0#64 → ∀ ho : 0 < out.toNat,
-              mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp = .gt)
+              mpolyExpCmp
+                (outTs[out.toNat - 1]'(houtLen.symm ▸ Nat.sub_lt ho Nat.zero_lt_one)).exp
+                ti.exp = .gt)
           fjoin_vars (inv := fun same ml1 => samePred same ml1)
           · rintro ⟨hml1Eq, hsame01, hsame1, hsame0⟩; rw [hml1Eq]
             exact sort_combine_same_wp hAddOom hExpCopy hwfF hExtF hConsF hnvLt hlen hal hlt het
@@ -1202,80 +1210,82 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · have hJSame0 := hJ
             fbranch hoPos hoZ
             · have hoGt0 : 0 < out.toNat := by simpa using hoPos
+              have hom1LtO : out.toNat - 1 < out.toNat := Nat.sub_lt hoGt0 Nat.zero_lt_one
+              have hom1LtOut : out.toNat - 1 < outTs.length := houtLen.symm ▸ hom1LtO
+              have hom1LtLen : out.toNat - 1 < P.terms.length :=
+                Nat.lt_trans hom1LtO (Nat.lt_of_le_of_lt houtIdx hilt)
               fjoin_vars (inv := samePred)
-              · intro h; wp_unfold; apply hJSame0; exact h
+              · intro h; fsteps_straight; apply hJSame0; exact h
               · have hJSame1 := hJ
                 fbranch hnvZ hnvNz
                 · have hnv0 : P.nvars = 0 := by
                     have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by rw [hnvZ]; rfl
                     rw [hnvNat] at this; exact this
-                  have he1 : (outTs[out.toNat - 1]'(by omega)).exp = [] :=
+                  have he1 : (outTs[out.toNat - 1]'hom1LtOut).exp = [] :=
                     List.eq_nil_of_length_eq_zero
                       ((hcanOut.1 _ (List.getElem_mem _)).2.trans hnv0)
                   have he2 : ti.exp = [] :=
                     List.eq_nil_of_length_eq_zero ((hsrcE ti htiMem).trans hnv0)
+                  fsteps_straight
                   exact hJSame1 1#64 ml ⟨rfl, Or.inr rfl, fun _ => ⟨hoGt0, he1.trans he2.symm⟩,
                     fun h => absurd h (by decide)⟩
                 · fjoin_vars (inv := samePred)
-                  · intro h; wp_unfold; apply hJSame1; exact h
-                  · have hnvGt0 : 0 < P.nvars := by
-                      have : (BitVec.ofNat 64 P.nvars).toNat ≠ 0 := fun h => hnvNz (by
-                        apply BitVec.eq_of_toNat_eq; exact h)
-                      rw [hnvNat] at this; omega
-                    have hom1 : (out - (1 : BitVec 64)).toNat = out.toNat - 1 := by
-                      rw [BitVec.toNat_sub_of_le
-                          (by rw [BitVec.le_def]; change 1 ≤ out.toNat; omega)]
-                      rfl
+                  · intro h; fsteps_straight; apply hJSame1; exact h
+                  · have hnvGt0 : 0 < P.nvars := Nat.pos_of_ne_zero fun h =>
+                      hnvNz (BitVec.eq_of_toNat_eq (by rw [hnvNat]; exact h))
+                    have hom1 : (out - (1 : BitVec 64)).toNat = out.toNat - 1 :=
+                      sort_bv64_sub1 hoGt0
                     have hldE : loadVal ml i64 (p + 8#64) = some ePtr :=
-                      loadVal_cell64 (by fperm hmlC)
+                      loadVal_cell64 (fperm% hmlC)
                     have hsumO : (out.toNat - 1) * P.nvars + P.nvars = out.toNat * P.nvars := by
-                      calc (out.toNat - 1) * P.nvars + P.nvars = (out.toNat - 1 + 1) * P.nvars := by
-                            rw [Nat.add_mul, Nat.one_mul]
-                        _ = out.toNat * P.nvars := by congr 1; omega
-                    have hsumI : idx.toNat * P.nvars + P.nvars = (idx.toNat + 1) * P.nvars := by
-                      rw [Nat.add_mul, Nat.one_mul]
-                    have hbO : out.toNat * P.nvars ≤ P.terms.length * P.nvars :=
-                      Nat.mul_le_mul_right P.nvars (by omega)
-                    have hbI : (idx.toNat + 1) * P.nvars ≤ P.terms.length * P.nvars :=
-                      Nat.mul_le_mul_right P.nvars (by omega)
+                      rw [← Nat.add_one_mul, Nat.sub_add_cancel hoGt0]
                     have hptrO : ePtr +
-                      (out - (1 : BitVec 64)) * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
+                        (out - (1 : BitVec 64)) * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
                         ePtr + BitVec.ofNat 64 (4 * ((out.toNat - 1) * P.nvars)) := by
-                      congr 1; apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_mul, BitVec.toNat_mul, hom1, hnvNat,
-                        show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-                        Nat.mod_eq_of_lt (by omega : (out.toNat - 1) * P.nvars < 2 ^ 64),
-                        Nat.mul_comm]
-                    have hptrI : srcE + idx * BitVec.ofNat 64 P.nvars * (4 : BitVec 64) =
-                        srcE + BitVec.ofNat 64 (4 * (idx.toNat * P.nvars)) := by
-                      congr 1; apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat,
-                        show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-                        Nat.mod_eq_of_lt (by omega : idx.toNat * P.nvars < 2 ^ 64),
-                        Nat.mul_comm]
+                      have h := sort_row_ptr (e := ePtr) (idx := out - (1 : BitVec 64)) hnvNat
+                        (hom1.symm ▸ hom1LtLen) hbytesLt
+                      rwa [hom1] at h
+                    have hptrI := sort_row_ptr (e := srcE) hnvNat hilt hbytesLt
                     have hrowO : (pEs.drop ((out.toNat - 1) * P.nvars)).take P.nvars =
-                        (outTs[out.toNat - 1]'(by omega)).exp.map (BitVec.ofNat 32) := by
+                        (outTs[out.toNat - 1]'hom1LtOut).exp.map (BitVec.ofNat 32) := by
                       have h1 : (pEs.drop ((out.toNat - 1) * P.nvars)).take P.nvars =
                           ((pEs.take (out.toNat * P.nvars)).drop
                             ((out.toNat - 1) * P.nvars)).take P.nvars := by
-                        rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+                        rw [List.drop_take, List.take_take,
+                          Nat.min_eq_left (Nat.le_sub_of_add_le' (Nat.le_of_eq hsumO))]
                       rw [h1, hpEsPref]
                       have h2 := mpolyEncodeExps_row (eTail := []) (fun u hu => (hcanOut.1 u hu).2)
-                        (out.toNat - 1) (by rw [houtLen]; omega)
+                        (out.toNat - 1) hom1LtOut
                       simpa using h2
                     have hdecO :
                       ((pEs.drop ((out.toNat - 1) * P.nvars)).take P.nvars).map BitVec.toNat =
-                        (outTs[out.toNat - 1]'(by omega)).exp := by
+                        (outTs[out.toNat - 1]'hom1LtOut).exp := by
                       rw [hrowO]; exact bv32_map_ofNat_toNat (hu32Out _ (List.getElem_mem _))
                     have hdecTi :
                       (((mpolyEncodeExps srcTs).drop (idx.toNat * P.nvars)).take P.nvars).map
                         BitVec.toNat = ti.exp := by
-                      have h := mpolyEncodeExps_row (eTail := []) hsrcE idx.toNat (by omega)
+                      have h := mpolyEncodeExps_row (eTail := []) hsrcE idx.toNat hiSrcT
                       simp only [List.append_nil] at h; rw [h]
                       exact bv32_map_ofNat_toNat (hsrcU ti htiMem)
                     have hge := hlastGe hoGt0 hilt
-                    refine ⟨ePtr, hldE, ?_⟩
-                    wp_unfold; refine wp_call_spec hExpCmp ?_; dsimp only [vals, Arg.val]
+                    have hAfterCmp : ∀ (res : BitVec 64),
+                        res = ordToBv64 (mpolyExpCmp (outTs[out.toNat - 1]'hom1LtOut).exp ti.exp) →
+                        (res = 0#64 → J (1#64, ()) ml) ∧ (res ≠ 0#64 → J (0#64, ()) ml) := by
+                      intro res hres; subst hres; refine ⟨fun hceq => ?_, fun hcne => ?_⟩
+                      · exact hJ 1#64 ml ⟨rfl, Or.inr rfl,
+                          fun _ => ⟨hoGt0,
+                            (mpolyExpCmp_eq_iff _ _).mp ((ordToBv64_eq_zero_iff _).mp hceq)⟩,
+                          fun h => absurd h (by decide)⟩
+                      · have hne : mpolyExpCmp (outTs[out.toNat - 1]'hom1LtOut).exp ti.exp ≠ .eq :=
+                          fun h => hcne ((ordToBv64_eq_zero_iff _).mpr h)
+                        have hgt : mpolyExpCmp (outTs[out.toNat - 1]'hom1LtOut).exp ti.exp =
+                            .gt := by
+                          cases ho : mpolyExpCmp (outTs[out.toNat - 1]'hom1LtOut).exp ti.exp with
+                          | lt => exact absurd ho hge | eq => exact absurd ho hne | gt => rfl
+                        exact hJ 0#64 ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide),
+                          fun _ _ => hgt⟩
+                    fsteps_straight; refine ⟨ePtr, hldE, ?_⟩
+                    fsteps_straight; refine wp_call_spec hExpCmp ?_; dsimp only [vals, Arg.val]
                     change mpolyExpCmpSpec
                       (ePtr + (out - (1 : BitVec 64)) * BitVec.ofNat 64 P.nvars * (4 : BitVec 64),
                        srcE + idx * BitVec.ofNat 64 P.nvars * (4 : BitVec 64),
@@ -1287,102 +1297,77 @@ private theorem sort_combine_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         rw [hsumO]; exact Nat.mul_le_mul_right P.nvars houtIdx
                       have hFoc2 := array32_slice_focus2 (a := ePtr) (xs := pEs)
                         (off1 := (out.toNat - 1) * P.nvars) (off2 := idx.toNat * P.nvars)
-                        (len := P.nvars) hoffLe (by rw [hpEsLen]; omega)
+                        (len := P.nvars) hoffLe (hpEsLen.symm ▸ sort_row_le hilt)
                       have hmF := hmlC; rw [hFoc2] at hmF
                       refine ⟨(pEs.drop ((out.toNat - 1) * P.nvars)).take P.nvars,
                         (pEs.drop (idx.toNat * P.nvars)).take P.nvars, _,
-                        by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega),
-                              hnvNat],
-                        by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega),
-                              hnvNat],
-                        by fperm hmF, ?_⟩
+                        by rw [sort_len_td hpEsLen hom1LtLen, hnvNat],
+                        by rw [sort_len_td hpEsLen hilt, hnvNat], fperm% hmF, ?_⟩
                       rw [hdecO, hdE, hdecTi]
                       fbranch hceq hcne
-                      · exact hJ 1#64 ml ⟨rfl, Or.inr rfl,
-                          fun _ => ⟨hoGt0,
-                                (mpolyExpCmp_eq_iff _ _).mp ((ordToBv64_eq_zero_iff _).mp hceq)⟩,
-                          fun h => absurd h (by decide)⟩
-                      · have hne : mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp ≠ .eq :=
-                          fun h => hcne ((ordToBv64_eq_zero_iff _).mpr h)
-                        have hgt : mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp = .gt :=
-                          by
-                          cases ho : mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp with
-                          | lt => exact absurd ho hge | eq => exact absurd ho hne | gt => rfl
-                        exact hJ 0#64 ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide),
-                              fun _ _ => hgt⟩
+                      · fsteps_straight; exact (hAfterCmp _ rfl).1 hceq
+                      · fsteps_straight; exact (hAfterCmp _ rfl).2 hcne
                     · rw [hsrcE_]
                       have hFocP := array32_slice_focus (a := ePtr) (xs := pEs)
-                        (off := (out.toNat - 1) * P.nvars) (len := P.nvars) (by rw [hpEsLen]; omega)
+                        (off := (out.toNat - 1) * P.nvars) (len := P.nvars)
+                        (hpEsLen.symm ▸ sort_row_le hom1LtLen)
                       have hFocS := array32_slice_focus (a := te)
                         (xs := mpolyEncodeExps srcTs) (off := idx.toNat * P.nvars)
-                        (len := P.nvars) (by rw [hsrcEsLen]; omega)
+                        (len := P.nvars) (hsrcEsLen.symm ▸ sort_row_le hilt)
                       have hmF := hmlC; rw [hteEq] at hmF; rw [hFocP, hFocS] at hmF
                       refine ⟨(pEs.drop ((out.toNat - 1) * P.nvars)).take P.nvars,
                         ((mpolyEncodeExps srcTs).drop (idx.toNat * P.nvars)).take P.nvars, _,
-                        by rw [List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega),
-                              hnvNat],
-                        by rw [List.length_take_of_le (by rw [List.length_drop, hsrcEsLen]; omega),
-                              hnvNat],
-                        by fperm hmF, ?_⟩
+                        by rw [sort_len_td hpEsLen hom1LtLen, hnvNat],
+                        by rw [sort_len_td hsrcEsLen hilt, hnvNat], fperm% hmF, ?_⟩
                       rw [hdecO, hdecTi]
                       fbranch hceq hcne
-                      · exact hJ 1#64 ml ⟨rfl, Or.inr rfl,
-                          fun _ => ⟨hoGt0,
-                                (mpolyExpCmp_eq_iff _ _).mp ((ordToBv64_eq_zero_iff _).mp hceq)⟩,
-                          fun h => absurd h (by decide)⟩
-                      · have hne : mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp ≠ .eq :=
-                          fun h => hcne ((ordToBv64_eq_zero_iff _).mpr h)
-                        have hgt : mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp = .gt :=
-                          by
-                          cases ho : mpolyExpCmp (outTs[out.toNat - 1]'(by omega)).exp ti.exp with
-                          | lt => exact absurd ho hge | eq => exact absurd ho hne | gt => rfl
-                        exact hJ 0#64 ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide),
-                              fun _ _ => hgt⟩
-            · have hoEq0 : out.toNat = 0 := by
-                have : out.toNat ≤ 0 := by simpa using hoZ
-                omega
+                      · fsteps_straight; exact (hAfterCmp _ rfl).1 hceq
+                      · fsteps_straight; exact (hAfterCmp _ rfl).2 hcne
+            · have hoEq0 : out.toNat = 0 := Nat.eq_zero_of_le_zero (by simpa using hoZ)
+              fsteps_straight
               exact hJ 0#64 ml ⟨rfl, Or.inl rfl, fun h => absurd h (by decide),
-                fun _ ho => by omega⟩
+                fun _ ho => absurd (hoEq0 ▸ ho) (Nat.lt_irrefl _)⟩
         · have htiZ : ti.coeff = 0 := (BigInt.Denotes.eq_one_iff hdci).mp hciZ
-          refine hJ out ml ⟨stl, outTs, pCs, pEs, hwfL, hExtL, by omega, houtLen,
+          fsteps_straight
+          refine hJ out ml ⟨stl, outTs, pCs, pEs, hwfL, hExtL,
+            Nat.le_trans houtIdx (Nat.le_succ _), houtLen,
             hpCsLen, hpEsLen, hcanOut, hu32Out, hdenOut, hpEsPref, ?_, ?_, htrNext, hmlC⟩
           · intro e; have hc := hcoeffInv e
             rw [hsrcDrop, mpolyTermsCoeffAt_cons, htiZ] at hc
             by_cases he : ti.exp = e
-            · simp only [he, ↓reduceIte] at hc; omega
-            · simp only [he, ↓reduceIte] at hc; omega
+            · simp only [he, ↓reduceIte, Int.zero_add] at hc; exact hc
+            · simp only [he, ↓reduceIte, Int.zero_add] at hc; exact hc
           · intro ho hi1
             exact mpolyExpCmp_ne_lt_of_ge (mpolyExpCmp_ge_trans
               (mpolyExpCmp_ge_of_ne_lt (hlastGe ho hilt))
               (mpolyExpCmp_ge_of_ne_lt (hsrcSorted idx.toNat (idx.toNat + 1)
-                (Nat.zero_le _) (Nat.lt_succ_self _) hi1 (by omega))))
+                (Nat.zero_le _) (Nat.lt_succ_self _) hi1 (hsrcLen.symm ▸ hi1))))
     · rw [hlenNat] at hige
-      have hidxEq : idx.toNat = P.terms.length := by omega
+      have hidxEq : idx.toNat = P.terms.length := Nat.le_antisymm hidxLe hige
       have hcanonEq : ⟨P.nvars, outTs⟩ = mpolyCanon P := by
         apply mpolyCombine_eq_canon hcanOut hlenE
         intro e; have hc := hcoeffInv e
-        rw [hidxEq, List.drop_of_length_le (by omega), mpolyTermsCoeffAt_nil,
+        rw [hidxEq, List.drop_of_length_le (hsrcLen ▸ Nat.le_refl _), mpolyTermsCoeffAt_nil,
           Int.add_zero] at hc
         exact hc.trans (hsrcCoeff e)
       obtain ⟨hstL, hstTop, hmOk⟩ := mpoly_sort_combine_pack_ok hwfF hExtF hnvLt
-        (by rw [← hlen]; exact hal) hlt het hesBytesLt (by omega) houtLen hpCsLen
-        htcCsLen hpEsLen hteEsLen hcanOut hu32Out hdenOut hpEsPref hcanonEq hConsF hD
-        hmlC
+        (by rw [← hlen]; exact hal) hlt het hesBytesLt (hidxEq ▸ houtIdx) houtLen hpCsLen
+        htcCsLen hpEsLen hteEsLen hcanOut hu32Out hdenOut hpEsPref hcanonEq hConsF hD hmlC
       exact ⟨hstL, hstTop, (hQ 1#64 stl _ (Or.inr rfl) hwfL hExtL).1 rfl hmOk⟩
-  · wp_unfold
+  · fsteps_straight
     rcases hBufs with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
     · exact hJ 0#64 0#64 ml ⟨st, [], srcCs, dstCs, mpolyEncodeExps srcTs, dstEs, hwfSt,
         PoolState.Extends.refl st, Nat.le_refl 0, Nat.zero_le _, rfl, hsrcCsLen,
         hdstCsLen, hsrcEsLen, hdstEsLen, ⟨(fun _ h => by cases h), trivial⟩,
         (fun _ h => by cases h), (by simp [BigIntListDenotes]), (by simp [mpolyEncodeExps]),
         (fun e => by simp [mpolyTermsCoeffAt_nil]), (fun ho => by simp at ho),
-        Or.inl ⟨rfl, rfl, rfl, rfl⟩, by fperm hmlUnf⟩
+        Or.inl ⟨rfl, rfl, rfl, rfl⟩, fperm% hmlUnf⟩
     · exact hJ 0#64 0#64 ml ⟨st, [], dstCs, srcCs, dstEs, mpolyEncodeExps srcTs, hwfSt,
         PoolState.Extends.refl st, Nat.le_refl 0, Nat.zero_le _, rfl, hdstCsLen,
         hsrcCsLen, hdstEsLen, hsrcEsLen, ⟨(fun _ h => by cases h), trivial⟩,
         (fun _ h => by cases h), (by simp [BigIntListDenotes]), (by simp [mpolyEncodeExps]),
         (fun e => by simp [mpolyTermsCoeffAt_nil]), (fun ho => by simp at ho),
-        Or.inr ⟨rfl, rfl, rfl, rfl⟩, by fperm hmlUnf⟩
+        Or.inr ⟨rfl, rfl, rfl, rfl⟩, fperm% hmlUnf⟩
 
 /-- `fmpz_mpoly_sort_combine(ctx, p) -> {0, 1}`: bottom-up merge sort + combine + zero strip
 producing exact `mpolyCanon P` while reclaiming all scratch (`ar' = ar`, `dP' = dP`). -/
@@ -1398,16 +1383,17 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
       hden, hD, hflat⟩ := fmpzMpolyRawAtCap_withDom_unpack
     (by fperm hm : (WithDom (FmpzMpolyRawAtCap st p P alloc) dP ⋆
       (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) m)
-  have hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hLenLeAl : P.terms.length ≤ alloc := hlen ▸ hal ▸ Nat.le_add_right _ _
+  have hLenLt56 : P.terms.length < 2 ^ 56 := Nat.lt_of_le_of_lt hLenLeAl hlt
+  have hlenNat : (BitVec.ofNat 64 P.terms.length).toNat = P.terms.length := sort_bv64_lt56 hLenLt56
   have hnvNat : (BitVec.ofNat 64 P.nvars).toNat = P.nvars := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt]
   have hldLen : loadVal m i64 (p + 16#64) = some (BitVec.ofNat 64 P.terms.length) :=
-    loadVal_cell64 (by fperm hflat)
+    loadVal_cell64 (fperm% hflat)
   have hExpCopyDisj : Γ.Has "mpoly_exp_copy" mpolyExpCopyDisjSpec :=
     fun xs' m' Q' X' h => hExpCopy xs' m' Q' X' (Or.inl h)
   dsimp only [Func.wp, fmpz_mpoly_sort_combine, fmpz_mpoly_sort_combine_body]
-  wp_unfold; refine ⟨BitVec.ofNat 64 P.terms.length, hldLen, ?_⟩
+  fsteps_straight; refine ⟨BitVec.ofNat 64 P.terms.length, hldLen, ?_⟩
   fbranch hlen0 hlenNe0
   · have hnil : P.terms = [] := List.eq_nil_of_length_eq_zero (by
       have := congrArg BitVec.toNat hlen0; rw [hlenNat] at this; exact this)
@@ -1418,50 +1404,63 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
         (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) m :=
       fmpzMpolyAtCap_withDom_pack (p := p) (cPtr := cPtr) (ePtr := ePtr)
         (hs := hs) (cTail := cTail) (eTail := eTail) hcanP hu32 hnvLt hlen hal hlt het hden hD
-        (by fperm hflat)
-    exact (hQ 1#64 st m (Or.inr rfl) hwfSt (PoolState.Extends.refl st)).1 rfl
-      (by fperm hpack)
+        (fperm% hflat)
+    fsteps_straight
+    exact (hQ 1#64 st m (Or.inr rfl) hwfSt (PoolState.Extends.refl st)).1 rfl (fperm% hpack)
   · fbranch hlen1 hlenGe2
     · have h1 : P.terms.length = 1 := by
         have := congrArg BitVec.toNat hlen1; rw [hlenNat] at this; exact this
       obtain ⟨h0, t0, _, _, _, hldC, hld0, hzeroCase, hnzCase⟩ :=
         mpoly_sort_combine_wp_len01 hlenE hu32 hnvLt hlen hal hlt het hden hD hflat h1
+      fsteps_straight
       refine wp_join0 (fun m' =>
         (MpolyCtxPtrs ctx pool arena st ar ⋆
          WithDom (FmpzMpolyAtCap st p (mpolyCanon P) alloc) dP ⋆ R) m')
         (fun _ m' hm' => by
-          simp only [Blocks.get]; wp_unfold
+          simp only [Blocks.get]; fsteps_straight
           exact (hQ 1#64 st m' (Or.inr rfl) hwfSt (PoolState.Extends.refl st)).1 rfl hm')
         (fun J0 hJ0 => ?_)
-      refine ⟨cPtr, hldC, h0, hld0, ?_⟩
+      fsteps_straight; refine ⟨cPtr, hldC, ?_⟩; fsteps_straight; refine ⟨h0, hld0, ?_⟩
       fbranch h0z h0nz
-      · obtain ⟨hst, hm'⟩ := hzeroCase h0z; exact ⟨hst, hJ0 _ hm'⟩
-      · exact hJ0 m (hnzCase h0nz)
+      · obtain ⟨hst, hm'⟩ := hzeroCase h0z
+        fsteps_straight; refine ⟨hst, ?_⟩; dsimp only [Arg.val]; fsteps_straight; exact hJ0 _ hm'
+      · fsteps_straight; exact hJ0 m (hnzCase h0nz)
     · have hlen2 : 2 ≤ P.terms.length := by
         have hne0 : P.terms.length ≠ 0 := fun h => hlenNe0 (by rw [h]; rfl)
         have hne1 : P.terms.length ≠ 1 := fun h => hlenGe2 (by rw [h]; rfl)
-        omega
+        rcases hT : P.terms with _ | ⟨_, _ | ⟨_, _⟩⟩
+        · rw [hT] at hne0; exact absurd rfl hne0
+        · rw [hT] at hne1; exact absurd rfl hne1
+        · exact Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _))
       have hlenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
-        Nat.mul_le_mul_right P.nvars (by omega)
-      have hUnpCtx := mpolyCtxPtrs_unpack (by fperm hflat :
+        Nat.mul_le_mul_right P.nvars hLenLeAl
+      have hbytesLt : 4 * (P.terms.length * P.nvars) < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hlenNvLe) hesBytesLt
+      have h8lenLt : 8 * P.terms.length < 2 ^ 64 :=
+        Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hLenLt56 (by decide : 0 < 8)) (by decide)
+      have hUnpCtx := mpolyCtxPtrs_unpack (fperm% hflat :
         (MpolyCtxPtrs ctx pool arena st ar ⋆ _) m)
       have hldNv : loadVal m i64 (p + 32#64) = some (BitVec.ofNat 64 P.nvars) :=
-        loadVal_cell64 (by fperm hUnpCtx)
+        loadVal_cell64 (fperm% hUnpCtx)
       have hldAr : loadVal m i64 (ctx + 8#64) = some arena :=
-        loadVal_cell64 (by fperm hUnpCtx)
+        loadVal_cell64 (fperm% hUnpCtx)
       have hldPool : loadVal m i64 ctx = some pool :=
-        loadVal_cell64 (by fperm hUnpCtx)
+        loadVal_cell64 (fperm% hUnpCtx)
       have hldTop : loadVal m i64 (arena + 8#64) = some (BitVec.ofNat 64 ar.top) :=
         loadVal_cell64 (by unfold FlintArenaAt at hUnpCtx; fperm hUnpCtx)
       have hmFrm := arena_enter_frame (arenaPtr := arena) (ar := ar)
-        (by fperm hUnpCtx : (FlintArenaAt arena ar ⋆ _) m)
-      have h8len : (BitVec.ofNat 64 P.terms.length * (8 : BitVec 64)).toNat = 8 * P.terms.length :=
-        by
+        (fperm% hUnpCtx : (FlintArenaAt arena ar ⋆ _) m)
+      have h8len : (BitVec.ofNat 64 P.terms.length * (8 : BitVec 64)).toNat =
+          8 * P.terms.length := by
         rw [BitVec.toNat_mul, hlenNat, show (8 : BitVec 64).toNat = 8 from rfl,
-          Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
+          Nat.mul_comm, Nat.mod_eq_of_lt h8lenLt]
       have htcAl : ((if (BitVec.ofNat 64 P.terms.length * (8 : BitVec 64)).toNat = 0 then 8
           else (BitVec.ofNat 64 P.terms.length * (8 : BitVec 64)).toNat) + 7) / 8 * 8 =
-          8 * P.terms.length := by rw [h8len]; split <;> omega
+          8 * P.terms.length := by
+        have hnz : 8 * P.terms.length ≠ 0 := Nat.ne_of_gt
+          (Nat.mul_pos (by decide) (Nat.lt_of_lt_of_le (by decide) hlen2))
+        rw [h8len, ite_eq_right hnz, Nat.mul_add_div (by decide : 0 < 8),
+          show 7 / 8 = 0 from rfl, Nat.add_zero, Nat.mul_comm]
       have hFailRaw : ∀ m' : Mem 64,
           (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆
            FlintArenaAt arena ar ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
@@ -1472,26 +1471,27 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
            array (t := i32) ePtr (mpolyEncodeExps P.terms ++ eTail) ⋆ R) m' →
           Q (0#64, ()) m' := by
         intro m' hm'
-        have hCtx' := mpolyCtxPtrs_pack (by fperm hm' :
+        have hCtx' := mpolyCtxPtrs_pack (fperm% hm' :
           (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆
            FlintArenaAt arena ar ⋆ _) m')
         have hRaw' : (WithDom (FmpzMpolyRawAtCap st p P alloc) dP ⋆
             (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) m' :=
           fmpzMpolyRawAtCap_withDom_pack (p := p) (cPtr := cPtr) (ePtr := ePtr)
             (hs := hs) (cTail := cTail) (eTail := eTail) hlenE hu32 hnvLt hlen hal hlt het hden
-            hD (by fperm hCtx')
+            hD (fperm% hCtx')
         have hSl' := withDom_mono_pred (P' := FmpzMpolySlotCapNv p P.nvars alloc)
           (fun _ hr => ⟨P.terms.length, fmpzMpolyRawAtCap_to_bufAt hr⟩) hRaw'
-        exact (hQ 0#64 st m' (Or.inl rfl) hwfSt (PoolState.Extends.refl st)).2 rfl
-          (by fperm hSl')
-      refine ⟨BitVec.ofNat 64 P.nvars, hldNv, arena, hldAr, pool, hldPool,
-        BitVec.ofNat 64 ar.top, hldTop, ?_⟩
-      refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
-      refine ⟨ar.clearRetired, _, ArenaState.Wf.clearRetired hwfAr, by fperm hmFrm, ?_⟩
+        exact (hQ 0#64 st m' (Or.inl rfl) hwfSt (PoolState.Extends.refl st)).2 rfl (fperm% hSl')
+      fsteps_straight; refine ⟨BitVec.ofNat 64 P.nvars, hldNv, ?_⟩
+      fsteps_straight; refine ⟨arena, hldAr, ?_⟩
+      fsteps_straight; refine ⟨pool, hldPool, ?_⟩
+      fsteps_straight; refine ⟨BitVec.ofNat 64 ar.top, hldTop, ?_⟩
+      fsteps_straight; refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
+      refine ⟨ar.clearRetired, _, ArenaState.Wf.clearRetired hwfAr, fperm% hmFrm, ?_⟩
       dsimp only; intro tc m1 hAlloc1
       fbranch htc0 htcNz
       · rcases hAlloc1 with ⟨_, hm1⟩ | ⟨_, hne, _⟩
-        · apply hFailRaw m1
+        · fsteps_straight; apply hFailRaw m1
           unfold FlintArenaAt at hm1 ⊢; dsimp only [ArenaState.clearRetired] at hm1
           rw [memDom_empty] at hm1; fperm hm1
         · exact absurd htc0 hne
@@ -1503,8 +1503,8 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
             (inRange tc (8 * P.terms.length)) := by
           intro k; rw [htcEq]
           simp [ar1, ArenaState.clearRetired, ArenaState.bump, ArenaState.Delta]
-        obtain ⟨tcWs, htcWsLen, hm1A⟩ := region_to_array64_sep_mp (n := P.terms.length) (by omega)
-          (by fperm hm1 : (region tc (8 * P.terms.length) ⋆ _) m1)
+        obtain ⟨tcWs, htcWsLen, hm1A⟩ := region_to_array64_sep_mp (n := P.terms.length)
+          (Nat.le_of_lt h8lenLt) (fperm% hm1 : (region tc (8 * P.terms.length) ⋆ _) m1)
         fjoin_vars (inv := fun te m2 =>
           ∃ (arF : ArenaState) (teWs : List (BitVec 32)),
             arF.Wf ∧ ar.clearRetired.Extends arF ∧ teWs.length = P.terms.length * P.nvars ∧
@@ -1539,7 +1539,8 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
             unfold MpolySortTail; fperm hm2Sp
           generalize hTF : MpolySortTail ctx pool arena p cPtr ePtr st ar arF P.terms.length alloc
             P.nvars cTail eTail R = tailF at hm2Tail
-          refine ⟨cPtr, hldC2, ePtr, hldE2, ?_⟩
+          fsteps_straight; refine ⟨cPtr, hldC2, ?_⟩; fsteps_straight; refine ⟨ePtr, hldE2, ?_⟩
+          fsteps_straight
           fwhile_vars (μ := fun _ _ _ _ width => P.terms.length - width.toNat)
             (inv := fun srcC srcE dstC dstE width ml =>
               ∃ (srcTs : List MpolyTerm) (srcCs dstCs : List (BitVec 64)) (dstEs :
@@ -1731,7 +1732,7 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
                      by rw [mpolyEncodeExps_length hsrcE, hsrcLen], hdE, hdU, hdenFull, hcfFull,
                      hBufs.elim (fun ⟨h1, h2, h3, h4⟩ => Or.inr ⟨h3, h4, h1, h2⟩)
                        (fun ⟨h1, h2, h3, h4⟩ => Or.inl ⟨h3, h4, h1, h2⟩), by fperm hmlL⟩
-              · wp_unfold
+              · fsteps_straight
                 obtain ⟨hd0Len, hd0E, hd0U, hd0Enc⟩ :=
                   mpolyDecodeDummyTerms_props P.nvars P.terms.length dstEs hdstEsLen
                 exact hJ 0#64 ml ⟨0, mpolyDecodeDummyTerms P.nvars P.terms.length dstEs, dstCs,
@@ -1763,7 +1764,7 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
                 hlenE hnvLt hlen hal hlt het hesBytesLt hD hlenNat hnvNat hsrcLen hsrcCsLen
                 hdstCsLen hdstEsLen hsrcE hsrcU hsrcDen hsrcCoeff hsrcSorted hsrcEsLen hBufs
                 hmlUnf hQ
-          · wp_unfold
+          · fsteps_straight
             exact hJ cPtr ePtr tc te 1#64 m2 ⟨P.terms, hs, tcWs, teWs, Nat.le_refl 1, by decide,
               mpolyRunsSorted_one P.terms, rfl, hlen, htcWsLen, hteWsLen, hlenE, hu32, hden,
               fun _ => rfl, Or.inl ⟨rfl, rfl, rfl, rfl⟩, hm2Tail⟩
@@ -1771,42 +1772,45 @@ theorem fmpz_mpoly_sort_combine_wp (Γ : Env)
           · have hnvGt0 : 0 < P.nvars := by rw [← hnvNat]; exact hnvPos
             have h4lenNv : (BitVec.ofNat 64 P.terms.length * BitVec.ofNat 64 P.nvars *
                 (4 : BitVec 64)).toNat = 4 * (P.terms.length * P.nvars) := by
+              have hlnLt : P.terms.length * P.nvars < 2 ^ 64 :=
+                Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ (by decide : 0 < 4)) hbytesLt
               rw [BitVec.toNat_mul, BitVec.toNat_mul, hlenNat, hnvNat,
-                show (4 : BitVec 64).toNat = 4 from rfl,
-                Nat.mod_eq_of_lt (by omega : P.terms.length * P.nvars < 2 ^ 64),
-                Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-            have hteReqPos : 0 < 4 * (P.terms.length * P.nvars) := by
-              have h1 : 1 * 1 ≤ P.terms.length * P.nvars := Nat.mul_le_mul (by omega) hnvGt0
-              omega
+                show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt hlnLt,
+                Nat.mul_comm, Nat.mod_eq_of_lt hbytesLt]
+            have hteReqPos : 0 < 4 * (P.terms.length * P.nvars) :=
+              Nat.mul_pos (by decide) (Nat.mul_pos (Nat.lt_of_lt_of_le (by decide) hlen2) hnvGt0)
             have hteAlEq :
               ((if (BitVec.ofNat 64 P.terms.length * BitVec.ofNat 64 P.nvars *
                 (4 : BitVec 64)).toNat = 0 then 8 else (BitVec.ofNat 64 P.terms.length *
                 BitVec.ofNat 64 P.nvars * (4 : BitVec 64)).toNat) + 7) / 8 * 8 =
                 ((4 * (P.terms.length * P.nvars) + 7) / 8) * 8 := by
-              rw [h4lenNv]; split <;> omega
-            refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val, lift2]
-            refine ⟨ar1, _, hwf1, by fperm hm1A, ?_⟩
+              rw [h4lenNv, ite_eq_right (Nat.ne_of_gt hteReqPos)]
+            fsteps_straight; refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val, lift2]
+            refine ⟨ar1, _, hwf1, fperm% hm1A, ?_⟩
             dsimp only; intro te m2 hAlloc2
             fbranch hte0 hteNz
             · rcases hAlloc2 with ⟨_, hm2⟩ | ⟨_, hne, _⟩
-              · wp_unfold
+              · fsteps_straight
                 obtain ⟨hstTop, hmRel⟩ :=
                   mpoly_sort_release_frame (m := m2) (te := 0#64) (es := []) hwf1 hExt1
-                    (by rw [htcWsLen]; omega) (by decide)
+                    (by rw [htcWsLen]; exact Nat.le_of_lt h8lenLt) (by decide)
                     (by intro k; simpa [htcWsLen, inRange_zero] using hCons1 k)
                     (by rw [array_nil (a := 0#64)]; fperm hm2)
-                exact ⟨hstTop, hFailRaw _ (by fperm hmRel)⟩
+                refine ⟨hstTop, ?_⟩; dsimp only [Arg.val]; fsteps_straight
+                exact hFailRaw _ (fperm% hmRel)
               · exact absurd hte0 hne
             · rcases hAlloc2 with ⟨h0, _⟩ | ⟨hteEq, _, hteLe, hwf2b, hExt12b, hm2⟩
               · exact absurd h0 hteNz
               rw [hteAlEq] at hteLe hwf2b hExt12b hm2
               obtain ⟨ar2, teWs, hwf2, hExt02, hteWsLen, hCons02, hm2A⟩ :=
-                mpoly_sort_alloc_te_pack (m := m2) hlen2 hnvGt0 (by omega)
-                  hExt1 htcEq hteEq hwf2b hExt12b (by fperm hm2)
-              exact hJ te m2 ⟨ar2, teWs, hwf2, hExt02, hteWsLen, hCons02, by fperm hm2A⟩
+                mpoly_sort_alloc_te_pack (m := m2) hlen2 hnvGt0 hbytesLt
+                  hExt1 htcEq hteEq hwf2b hExt12b (fperm% hm2)
+              fsteps_straight
+              exact hJ te m2 ⟨ar2, teWs, hwf2, hExt02, hteWsLen, hCons02, fperm% hm2A⟩
           · have hnv0 : P.nvars = 0 := by
               have : (BitVec.ofNat 64 P.nvars).toNat = 0 := by simpa using hnvZero
               rw [hnvNat] at this; exact this
+            fsteps_straight
             exact hJ 0#64 m1 ⟨ar1, [], hwf1, hExt1, by simp [hnv0],
               by intro k; dsimp only; rw [hnv0, Nat.mul_zero, Nat.mul_zero, inRange_zero]
                  simpa using hCons1 k,
