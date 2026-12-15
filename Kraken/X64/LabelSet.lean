@@ -60,7 +60,7 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .movdqa d m | .padd _ d m | .pshufb d m | .pand d m | .pandn d m | .por d m | .pxor d m
   | .punpckl _ d m | .punpckh _ d m
   | .vmovdqu d m | .sha256rnds2 d m | .sha256msg1 d m
-  | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m | .movapd d m | .movs _ d m =>
+  | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m | .movapd d m | .movScalar _ d m =>
     d.usedLabels ++ m.usedLabels
   | .pshufd d m i | .palignr d m i | .pblendw d m i | .vpror _ d m i =>
     d.usedLabels ++ m.usedLabels ++ i.usedLabels

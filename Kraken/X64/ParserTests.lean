@@ -1191,7 +1191,8 @@ info: ⸨prog|
   Instr.avx .W64 .W128 (.movIn .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
 #guard ⸨instr| movq %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movq (.xmm .mm0) (.xmm .mm1))
 #guard ⸨instr| movd %xmm1, %eax ⸩ = Instr.avx .W64 .W128 (.movOut .W32 (.reg .eax) (.xmm .mm1))
-#guard ⸨instr| movsd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movs .W64 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
+#guard ⸨instr| movsd %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.movScalar .W64 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
 #guard ⸨instr| movsl ⸩ = Instr.regular .W64 .W32 (.movs false)
 #guard ⸨instr| movapd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movapd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
 

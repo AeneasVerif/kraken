@@ -991,7 +991,7 @@ match i with
   | .movIn _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
   | .movOut n dst src | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .movq dst src => next (s.setAvxLegacyReg dst (((s.zmms.get src).take 64).zeroExtend _))
-  | .movs fw dst src => s.movScalar fw dst src p next
+  | .movScalar fw dst src => s.movScalar fw dst src p next
   -- Scalar floating point, in the default environment (round to nearest even, exceptions masked)
   | .adds fw dst src => s.sseScalar fw fw dst src fw.add p next
   | .subs fw dst src => s.sseScalar fw fw dst src fw.sub p next

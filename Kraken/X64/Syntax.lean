@@ -309,7 +309,7 @@ inductive AvxOperation (w : AvxWidth)
   Floating-Point Value", "MOVSD—Move or Merge Scalar Double Precision Floating-Point Value"); not
   the string move `movsd` (SDM "MOVS/MOVSB/MOVSW/MOVSD/MOVSQ—Move Data From String to String"),
   which is `Operation.movs`. -/
-  | movs (fw : FloatWidth) (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+  | movScalar (fw : FloatWidth) (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   -- SSE and SSE2 scalar floating-point operations on the low 32 (`ss`) or 64 (`sd`) bits, which
   -- keep every other bit of the destination
   | adds (fw : FloatWidth) (_ : AvxReg .W128) (src : AvxRegOrMem .W128)

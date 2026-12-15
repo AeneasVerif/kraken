@@ -261,7 +261,7 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .movIn n dst src => s!"{movName n} {dst}, {src.toStr addr_w}"
   | .movOut n dst src => s!"{movName n} {dst.toStr addr_w}, {src}"
   | .movq dst src => s!"movq {dst}, {src}"
-  | .movs fw dst src =>
+  | .movScalar fw dst src =>
     s!"mov{scalarSuffix fw} {dst.scalarStr fw.toWidth addr_w}, {src.scalarStr fw.toWidth addr_w}"
   | .adds fw dst src => s!"add{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
   | .subs fw dst src => s!"sub{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"

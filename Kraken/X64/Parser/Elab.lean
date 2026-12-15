@@ -906,7 +906,7 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     mkAvxInstr (width? := some .W128) do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.movs) #[toExpr fw, dst, src]
+      mkAppWidth (mkConst ``AvxOperation.movScalar) #[toExpr fw, dst, src]
   | `(x64_instr| $op:x64_sse_scalar_op $src:x64_avx_operand, $dst:x64_avx_reg) =>
     let (stem, sfx) ← splitSuffixed op
     let fw ← withRef op <| evalScalarSuffix sfx
