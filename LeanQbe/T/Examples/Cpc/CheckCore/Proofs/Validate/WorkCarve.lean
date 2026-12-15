@@ -275,8 +275,7 @@ private theorem region_carve_cpcWork {workPtr : BitVec 64} {workLen : Nat}
   obtain ⟨st0, hmStB⟩ := CpcState.of_region_frame hm
   rw [← hfOff] at hmStB
   have hm1 : (region (workPtr + BitVec.ofNat 64 wl.factOff) (workLen - wl.factOff) ⋆
-      (bytes workPtr st0.toBytes ⋆ R)) m := by
-    framecalc using hmStB
+      (bytes workPtr st0.toBytes ⋆ R)) m := fperm% hmStB
   obtain ⟨factWs, hfactLen, hm2⟩ :=
     region_carve_array32_frame (cnt := cpcFactCap wl) (by omega) (by omega) hm1
   have hpSc : workPtr + BitVec.ofNat 64 wl.factOff + BitVec.ofNat 64 (4 * cpcFactCap wl) =
@@ -305,7 +304,7 @@ private theorem region_carve_cpcWork {workPtr : BitVec 64} {workLen : Nat}
   dsimp only [SetLens.toStateLens, Ws.Schema.toSetLens, Ws.Store.get, CpcWork.mkOf,
     List.map, Ws.sepL]
   rw [sep_emp]
-  framecalc using hm4
+  fperm hm4
 
 public theorem cpcWork_collapse_region {workPtr : BitVec 64} {workLen : Nat}
     {nProbNodes : Nat} {ch : CertHeader} {ws : CpcWork} {R : Mem 64 → Prop} {m : Mem 64}
@@ -641,8 +640,7 @@ public theorem cpc_check_step_prems_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hnPremMax : nPrem.toNat < 4294967295 := by simpa [noneId] using hnMax
-  have hmCert : (bytes certPtr cert ⋆ (array (t := i32) factBase factWords ⋆ R)) m := by
-    framecalc using hm
+  have hmCert : (bytes certPtr cert ⋆ (array (t := i32) factBase factWords ⋆ R)) m := fperm% hm
   unfold Func.wp cpc_check_step_prems_body
   sym =>
     fsteps_nogrp
@@ -695,8 +693,7 @@ public theorem cpc_check_step_prems_wp (Γ : Env)
                 have hpfLtS : pfN < stepIdx.toNat := by rwa [hpfBvNat] at hltB
                 have hpfLtF : pfN < factWords.length := Nat.lt_of_lt_of_le hpfLtS hsLe
                 have hmFact : (array (t := i32) factBase factWords ⋆
-                    (bytes certPtr cert ⋆ R)) m := by
-                  framecalc using hm
+                    (bytes certPtr cert ⋆ R)) m := fperm% hm
                 fsteps_straight
                 have haddrEq :
                     factBase + BitVec.setWidth 64 (BitVec.ofNat 32 pfN) * (4 : Val i64) =
@@ -791,7 +788,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
   clear hnwF
   -- Focus `ph` and `ch` once as opaque variables (`O(1)` loads!)
   have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ R)) m := by
-    framecalc using hm
+    fperm hm
   obtain ⟨ph, hphEq, hmPh⟩ : ∃ ph : CpcProbHdr, probHdrAt in0 = ph ∧
       (bytes in0Ptr ph.toBytes ⋆
         (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆
@@ -799,8 +796,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
     ⟨probHdrAt in0, rfl, bytes_focus_probHdr hpf.1 (by omega) hmIn0⟩
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr ph.toBytes ⋆ bytes (in0Ptr + 64#64) (in0.drop 64) ⋆
-       region workPtr workLen.toNat ⋆ R)) m := by
-    framecalc using hmPh
+       region workPtr workLen.toNat ⋆ R)) m := fperm% hmPh
   obtain ⟨ch, hchEq, hmCh⟩ : ∃ ch : CpcCertHdr, certHdrAt cert = ch ∧
       (bytes certPtr ch.toBytes ⋆
         (bytes (certPtr + 64#64) (cert.drop 64) ⋆
@@ -910,7 +906,7 @@ public theorem cpc_carve_work_wp (Γ : Env)
          bytes (certPtr + 64#64) (cert.drop 64) ⋆ R)))) m := by
     rw [bytes_prefix in0Ptr in0 64 hpf.1 (by omega), ← probHdrAt_toBytes hpf.1, hphEq,
       bytes_prefix certPtr cert 64 hcf.1 (by omega), ← certHdrAt_toBytes hcf.1, hchEq] at hm
-    framecalc using hm
+    fperm hm
   obtain ⟨ws0, hfact0, hscope0, hmark0, hmWs⟩ :=
     region_carve_cpcWork htotN32 hworkFit (by rwa [hwl]) hmReg
   rw [hwl] at hfact0 hmark0 hmWs
@@ -1041,11 +1037,10 @@ public theorem cpc_carve_work_wp (Γ : Env)
          ((bytes certPtr ch.toBytes ⋆ bytes (certPtr + 64#64) (cert.drop 64)) ⋆
           bytes workPtr stExpect.toBytes ⋆
           Ws.Rest (cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)).toSetLens.toStateLens
-            ws0 [.state] ⋆ R)) mSt := by
-      framecalc using hmWs
+            ws0 [.state] ⋆ R)) mSt := fperm% hmWs
     rw [← hphEq, probHdrAt_toBytes hpf.1, ← bytes_prefix in0Ptr in0 64 hpf.1 (by omega),
       ← hchEq, certHdrAt_toBytes hcf.1, ← bytes_prefix certPtr cert 64 hcf.1 (by omega)] at hre
-    framecalc using hre
+    fperm hre
   clear hmWs
   let ws1 : CpcWork := Ws.Store.set (S := cpcWorkSchema workPtr wl
     (workLen.toNat - wl.scratchOff)) ws0 .state stExpect
@@ -1132,6 +1127,6 @@ public theorem cpc_carve_work_wp (Γ : Env)
           hmTake,
           hAt⟩)
       hmWs3
-  framecalc using hmReady0
+  fperm hmReady0
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

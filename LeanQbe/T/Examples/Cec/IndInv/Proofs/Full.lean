@@ -115,11 +115,11 @@ public theorem aiger_indinv_check_bytes_wp (Γ : Env)
               refine hQ 0#64 (pre ++ encodeCecProbOf p ++ post) m1 (by simp; omega)
                 (Or.inr rfl) (fun h => absurd h (by decide)) ?_
               rw [← hJoin] at *
-              framecalc using hm1
+              fperm hm1
           · ftactic =>
               have hPostGt : 8 < post.length := by c0_grind
               obtain ⟨cw, padBs, tailBs, hCw, hRestLen, hmSplit, hRejoin⟩ :=
-                wc_cec_check_tail_split hPl hPp hLen hFit hPostGt (by framecalc using hm1 :
+                wc_cec_check_tail_split hPl hPp hLen hFit hPostGt (by fperm hm1 :
                   (bytesMem workPtr pre ⋆ bytesMem pp (encodeCecProbOf p) ⋆
                     bytesMem (pp + pl) post ⋆
                     (bytesMem aigPtr aigBs ⋆ bytesMem invPtr invBs ⋆ R)) m1)

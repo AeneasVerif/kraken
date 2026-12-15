@@ -343,10 +343,10 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
   refine ⟨isCert, in0, cert, R, hdag, hselfLt, hhm.elim, ?_⟩
   obtain ⟨Rboth, hmBoth⟩ := focus_probHdr_and_rawNodeRec hdag hselfLt hhm.elim
   have hmPh : (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-      (bytes (rawNodeAddr in0Ptr certPtr in0 cert selfId.toNat) nr.toBytes ⋆ Rboth)) m := by
-    framecalc using hmBoth
+      (bytes (rawNodeAddr in0Ptr certPtr in0 cert selfId.toNat) nr.toBytes ⋆ Rboth)) m :=
+    pred_cast (sep_assoc _ _ _) hmBoth
   have hmNode : (bytes (rawNodeAddr in0Ptr certPtr in0 cert selfId.toNat) nr.toBytes ⋆
-      (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rboth)) m := by framecalc using hmBoth
+      (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rboth)) m := pred_cast (sep_comm_l _ _ _) hmPh
   fsteps_straight; refine ld_opar nr hmNode (ld_opar nr hmNode ?_); fsteps_straight
   refine ld_pns hmPh (ld_sid nr hmNode ?_)
   fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val, lift2]; apply hSortPk
@@ -362,7 +362,8 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
     obtain ⟨Rsym, hmSymAll⟩ := rawDag_focus_sym hdag ha0Lt hhm.elim
     have hmSym : (bytes (rawSymAddr in0Ptr certPtr in0 cert nr.a0.toNat)
         (rawSymRec in0 cert nr.a0.toNat).toBytes ⋆
-        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' := by framecalc using hmSymAll
+        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' :=
+      pred_cast (sep_comm_l _ _ _) (pred_cast (sep_assoc _ _ _) hmSymAll)
     refine wp_join_state (ts := [i64]) (fun sa : BitVec 64 => (sa, ()))
       (fun sa m'' => m'' = m' ∧ sa = rawSymAddr in0Ptr certPtr in0 cert nr.a0.toNat)
       (fun _ sa m'' ⟨hm'', hsa⟩ => by
@@ -440,7 +441,8 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
       obtain ⟨Rsym, hmSymAll⟩ := rawDag_focus_sym hdag hselLt hhm.elim
       have hmSym : (bytes (rawSymAddr in0Ptr certPtr in0 cert selSym)
           (rawSymRec in0 cert selSym).toBytes ⋆
-          (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' := by framecalc using hmSymAll
+          (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' :=
+        pred_cast (sep_comm_l _ _ _) (pred_cast (sep_assoc _ _ _) hmSymAll)
       fsteps_straight
       refine wp_join_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
         (fun p m'' => m'' = m' ∧ p.1 = rawSymAddr in0Ptr certPtr in0 cert selSym ∧
@@ -643,10 +645,10 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
   refine ⟨isCert, in0, cert, R, hdag, hselfLt, hhm.elim, ?_⟩
   obtain ⟨Rboth, hmBoth⟩ := focus_probHdr_and_rawNodeRec hdag hselfLt hhm.elim
   have hmPh : (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-      (bytes (rawNodeAddr in0Ptr certPtr in0 cert selfId.toNat) nr.toBytes ⋆ Rboth)) m := by
-    framecalc using hmBoth
+      (bytes (rawNodeAddr in0Ptr certPtr in0 cert selfId.toNat) nr.toBytes ⋆ Rboth)) m :=
+    pred_cast (sep_assoc _ _ _) hmBoth
   have hmNode : (bytes (rawNodeAddr in0Ptr certPtr in0 cert selfId.toNat) nr.toBytes ⋆
-      (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rboth)) m := by framecalc using hmBoth
+      (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rboth)) m := pred_cast (sep_comm_l _ _ _) hmPh
   fsteps_straight; refine ld_opar nr hmNode (ld_opar nr hmNode ?_); fsteps_straight
   refine ld_pns hmPh (ld_sid nr hmNode ?_)
   fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val, lift2]; apply hSortPk
@@ -662,7 +664,8 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
     obtain ⟨Rsym, hmSymAll⟩ := rawDag_focus_sym hdag ha0Lt hhm.elim
     have hmSym : (bytes (rawSymAddr in0Ptr certPtr in0 cert nr.a0.toNat)
         (rawSymRec in0 cert nr.a0.toNat).toBytes ⋆
-        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' := by framecalc using hmSymAll
+        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' :=
+      pred_cast (sep_comm_l _ _ _) (pred_cast (sep_assoc _ _ _) hmSymAll)
     refine wp_join_state (ts := [i64]) (fun sa : BitVec 64 => (sa, ()))
       (fun sa m'' => m'' = m' ∧ sa = rawSymAddr in0Ptr certPtr in0 cert nr.a0.toNat)
       (fun _ sa m'' ⟨hm'', hsa⟩ => by
@@ -726,7 +729,8 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
     obtain ⟨Rsym, hmSymAll⟩ := rawDag_focus_sym hdag hsymLt hhm.elim
     have hmSym : (bytes (rawSymAddr in0Ptr certPtr in0 cert symId)
         (rawSymRec in0 cert symId).toBytes ⋆
-        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' := by framecalc using hmSymAll
+        (bytes in0Ptr (probHdrAt in0).toBytes ⋆ Rsym)) m' :=
+      pred_cast (sep_comm_l _ _ _) (pred_cast (sep_assoc _ _ _) hmSymAll)
     fsteps_straight
     refine wp_join_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
       (fun p m'' => m'' = m' ∧ p.1 = rawSymAddr in0Ptr certPtr in0 cert symId ∧

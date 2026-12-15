@@ -752,7 +752,7 @@ private theorem bv_merge_soa {p : BitVec 64} {cap : Nat} {soa1 soa2 : List (BitV
     := by
   have happ := array_append (t := i64) p soa1 soa2
   rw [show i64.bytes * soa1.length = 24 * cap by change 8 * _ = _; omega] at happ
-  rw [happ]; framecalc using hm
+  rw [happ]; fperm hm
 private def SPairM (scr : BitVec 64) (cap : Nat) (t0 t1 t2 t3 : BitVec 64) (s1 s2 : List (BitVec
   64)) (Rem R : Mem 64 → Prop) : Mem 64 → Prop := region scr 768 ⋆ array (t := i64) (scr + 768#64)
   [t0, t1, t2, t3] ⋆ region (scr + 800#64) 224 ⋆ array (t := i64) (scr + 1024#64) s1 ⋆ array (t :=
@@ -782,12 +782,12 @@ private theorem bv_carve_soa {scr : BitVec 64} {rS swLen cap : Nat} {R : Mem 64 
     (by omega)
   let TailReg : Mem 64 → Prop := region (scr + BitVec.ofNat 64 swLen) (rS - swLen)
   have hm0 : (region scr swLen ⋆ (TailReg ⋆ R)) m := by
-    rw [hsp0] at hm; dsimp only [TailReg]; framecalc using hm
+    rw [hsp0] at hm; dsimp only [TailReg]; fperm hm
   have hsp1 := region_split_eq (a := scr) (n1 := 768) (n2 := swLen - 768) (n := swLen) (by omega)
     (by omega)
   have hm1 : (region (scr + 768#64) (swLen - 768) ⋆ (region scr 768 ⋆ TailReg ⋆ R)) m := by
     rw [hsp1] at hm0; change (region scr 768 ⋆ region (scr + 768#64) _ ⋆ _) m at hm0
-    framecalc using hm0
+    fperm hm0
   obtain ⟨tmpWs, htmpL, hm2⟩ := region_carve_array64_frame (cnt := 4) (by omega) (by omega) hm1
   rcases tmpWs with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, _ | ⟨t3, _ | _⟩⟩⟩⟩ <;> try (simp at htmpL)
   rw [bvp_arr64_eq, show scr + 768#64 + BitVec.ofNat 64 (8 * 4) = scr + 800#64 by
@@ -800,14 +800,14 @@ private theorem bv_carve_soa {scr : BitVec 64} {rS swLen cap : Nat} {R : Mem 64 
     exact ptr_add_ofNat_assoc scr 800 224] at hsp2
   have hm3 : (region (scr + 1024#64) (swLen - 1024) ⋆ (region scr 768 ⋆ array (t := i64) (scr +
     768#64) [t0, t1, t2, t3] ⋆
-        region (scr + 800#64) 224 ⋆ TailReg ⋆ R)) m := by rw [hsp2] at hm2; framecalc using hm2
+        region (scr + 800#64) 224 ⋆ TailReg ⋆ R)) m := by rw [hsp2] at hm2; fperm hm2
   obtain ⟨soa1, hsoa1L, hm4⟩ := region_carve_array64_frame (cnt := 3 * cap) (by omega) (by omega)
     hm3
   rw [bvp_arr64_eq, show 8 * (3 * cap) = 24 * cap by omega] at hm4
   have hm4' : (region (scr + 1024#64 + BitVec.ofNat 64 (24 * cap)) (swLen - 1024 - 24 * cap) ⋆
     (array (t := i64) (scr + 1024#64) soa1 ⋆ region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0,
     t1, t2, t3] ⋆ region (scr + 800#64) 224 ⋆
-        TailReg ⋆ R)) m := by framecalc using hm4
+        TailReg ⋆ R)) m := fperm% hm4
   obtain ⟨soa2, hsoa2L, hm5⟩ := region_carve_array64_frame (cnt := 3 * cap) (by omega) (by omega)
     hm4'
   rw [bvp_arr64_eq, show 8 * (3 * cap) = 24 * cap by omega, ptr_add_ofNat_assoc,
@@ -840,13 +840,13 @@ private theorem bv_carve_soa {scr : BitVec 64} {rS swLen cap : Nat} {R : Mem 64 
       region_merge_of_sum rfl (show swLen + (rS - swLen) = rS by omega) (by omega)] at hE
     exact hE
   refine ⟨hfit1, hfit2, t0, t1, t2, t3, soa1, soa2, Rem, hsoa1L, hsoa2L,
-    by unfold SPairM; dsimp only [Rem]; framecalc using hm5, ?_, hmergeAll⟩
+    by unfold SPairM; dsimp only [Rem]; fperm hm5, ?_, hmergeAll⟩
   intro t0' t1' t2' t3' soa1' soa2' m' hs1' hs2' hm'
   refine hmergeAll t0' t1' t2' t3' (soa1' ++ soa2') m' (by simp [hs1', hs2']; omega) ?_
   have h1 := bv_merge_soa hs1' (m := m') (R := region scr 768 ⋆ array (t := i64) (scr + 768#64)
     [t0', t1', t2', t3'] ⋆ region (scr + 800#64) 224 ⋆ Rem ⋆ R)
-    (by unfold SPairM at hm'; framecalc using hm')
-  unfold SAllM; framecalc using h1
+    (by unfold SPairM at hm'; fperm hm')
+  unfold SAllM; fperm h1
 private theorem and_ff32 (x : BitVec 64) : (x &&& (255 : Val i64)).toNat < 2 ^ 32 := by
   rw [BitVec.toNat_and, show (255 : Val i64).toNat = 2 ^ 8 - 1 from rfl,
     Nat.and_two_pow_sub_one_eq_mod]; omega
@@ -875,7 +875,7 @@ private theorem arr64_sp2 (p : BitVec 64) (ws : List (BitVec 64)) (a b c : Nat) 
     exact congrArg (p + BitVec.ofNat 64 ·) (by change 8 * x + 8 * y = 8 * z; omega)
   rw [show (Ty.bytes i64) * a = 8 * a from rfl, hadd a (b - a) b (by omega),
     hadd a (b - a + (c - b)) c (by omega)]
-  funext m; exact propext ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+  funext m; exact propext ⟨fun hm => fperm% hm, fun hm => fperm% hm⟩
 private theorem evSop_app {w : Nat} (env : Nat → BitVec w) (xs ys : List (List BvTerm × List
     BvTerm)) : evalSop env (xs ++ ys) = evalSop env xs + evalSop env ys := by induction xs with
   | nil => simp [evalSop]
@@ -933,7 +933,7 @@ private theorem spairm_of_rloop {scr wPtr iPtr cPtr : BitVec 64} {wl : WorkLayou
     SPairM scr cB.toNat t0' t1' t2' al' sC soa2 Rem
       (bytes wPtr ws.state.toBytes ⋆ CpcRws wPtr wl ws ⋆ bytes iPtr in0 ⋆
         bytes cPtr cert ⋆ F) m := by
-  unfold SPairM; framecalc using hm
+  unfold SPairM; fperm hm
 private theorem rloop_of_spairm {scr wPtr iPtr cPtr : BitVec 64} {wl : WorkLayout}
     {cB : BitVec 64} {t0' t1' t2' al' : BitVec 64} {sC soa2 : List (BitVec 64)}
     {Rem F : Mem 64 → Prop} {in0 cert : List UInt8} {ws : CpcWork} {m : Mem 64}
@@ -945,7 +945,7 @@ private theorem rloop_of_spairm {scr wPtr iPtr cPtr : BitVec 64} {wl : WorkLayou
        region scr 768 ⋆ array (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆
        region (scr + 800#64) 224 ⋆ Rem ⋆ bytes wPtr ws.state.toBytes ⋆
        CpcRws wPtr wl ws ⋆ bytes iPtr in0 ⋆ F)) m := by
-  unfold SPairM at hm; framecalc using hm
+  unfold SPairM at hm; fperm hm
 private theorem bvp_wmem_unfold {iPtr cPtr wPtr wLen : BitVec 64} {in0 cert : List UInt8}
     {p : Prob} {c : Cert} {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : WMem iPtr cPtr wPtr wLen in0 cert p c ws F m) :
@@ -966,7 +966,7 @@ private theorem bvp_wmem_fold {iPtr cPtr wPtr wLen : BitVec 64} {in0 cert : List
        bytes iPtr in0 ⋆ bytes cPtr cert ⋆ F)) m) :
     WMem iPtr cPtr wPtr wLen in0 cert p c ws F m := by
   unfold WMem; rw [cpcWork_at_eq]
-  unfold CpcRws at hm; framecalc using hm
+  unfold CpcRws at hm; fperm hm
 private theorem bvp_spair_to_acc {iPtr cPtr wPtr scr : BitVec 64} {wl : WorkLayout}
     {cB : BitVec 64} {t0 t1 t2 t3 : BitVec 64} {soa1 soa2 : List (BitVec 64)}
     {Rem F : Mem 64 → Prop} {in0 cert : List UInt8} {ws : CpcWork} {m : Mem 64}
@@ -978,7 +978,7 @@ private theorem bvp_spair_to_acc {iPtr cPtr wPtr scr : BitVec 64} {wl : WorkLayo
       array (t := i64) (scr + 1024#64) soa1 ⋆
       (array (t := i64) (scr + 1024#64 + BitVec.ofNat 64 (24 * cB.toNat)) soa2 ⋆
        Rem ⋆ CpcRws wPtr wl ws ⋆ F)) m := by
-  unfold SPairM at hm; framecalc using hm
+  unfold SPairM at hm; fperm hm
 private theorem wp_soa_pre {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64} {wfMode : WfMode}
     {iPtr iL cPtr cL wPtr wLen : BitVec 64} {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c
     : Cert} {aS : Array SmtSort} {aSy : Array (SymKind × FunSig)} {aN : Array ValidNodeInfo} {ws :
@@ -1085,7 +1085,7 @@ private theorem wp_soa_acc1 {Γ : Env} {Q : Post [i64]} {X : XPost} {mA : Mem 64
   have hmTmpM : (array (t := i64) (scr + 768#64) [t0, t1v, t2v, t3v] ⋆ (region scr 768 ⋆
       region (scr + 800#64) 224 ⋆ array (t := i64) (scr + 1024#64) soa1 ⋆ array (t := i64)
         (scr + 1024#64 + BitVec.ofNat 64 (24 * cB.toNat)) soa2 ⋆ Rem ⋆ Rrest)) mA :=
-    by unfold SPairM at hmCarv; framecalc using hmCarv
+    by unfold SPairM at hmCarv; fperm hmCarv
   fsteps_straight; refine bvp_wp_st64 (scr + 768#64) 3 (by simp) hmTmpM (by dsimp [Arg.val, scr])
     fun m0 hm0 => ?_
   change (array (t := i64) (scr + 768#64) [t0, t1v, t2v, 0#64] ⋆ _) m0 at hm0
@@ -1095,7 +1095,7 @@ private theorem wp_soa_acc1 {Γ : Env} {Q : Post [i64]} {X : XPost} {mA : Mem 64
     array (t := i64) (scr + 768#64) [t0, t1v, t2v, 0#64] ⋆ region (scr + 800#64) 224 ⋆
     array (t := i64) (scr + 1024#64) soa1 ⋆ (array (t := i64)
       (scr + 1024#64 + BitVec.ofNat 64 (24 * cB.toNat)) soa2 ⋆ Rem ⋆ CpcRws wPtr wl ws ⋆ F)) m0 :=
-    by dsimp only [Rrest] at hm0; framecalc using hm0
+    by dsimp only [Rrest] at hm0; fperm hm0
   fsteps_straight; c0_hcall hAcc
   refine ⟨wfMode, iPtr, iL, cPtr, cL, wLen, in0, cert, p, rom, c, aS, aSy, aN, ws.state, vmO, w,
     t0, t1v, t2v, 0#64, soa1, _, hctx, hstEq, hw, hvmP, by rw [hpk.1]; exact hvmO, ht1Lt, ht1Sort,
@@ -1104,7 +1104,7 @@ private theorem wp_soa_acc1 {Γ : Env} {Q : Post [i64]} {X : XPost} {mA : Mem 64
   intro r1 t0' t1' t2' al' soa1' m1 hs1' hm1 haOk
   rw [hpk.2] at hs1'; dsimp (config := { zeta := false }) only
   have hm1Pair : SPairM scr cB.toNat t0' t1' t2' al' soa1' soa2 Rem Rrest m1 :=
-    by unfold SPairM; dsimp only [Rrest, scr]; framecalc using hm1
+    by unfold SPairM; dsimp only [Rrest, scr]; fperm hm1
   fguard_ok (hr0 m1 (repW (hUP t0' t1' t2' al' soa1' soa2 m1 hs1' hs2L hm1Pair))) => hr1Ne
   obtain ⟨hr1Al, _, hr1Le, hev1⟩ := haOk hr1Ne
   rw [hpk.2] at hr1Le
@@ -1132,7 +1132,7 @@ private theorem wp_soa_sz {Γ : Env} {Q : Post [i64]} {X : XPost} {mCur : Mem 64
   subst hsoaPtr; unfold SPairM at hmCur
   have hmSort : (array (t := i64) (scr + 1024#64) (sC ++ soa2) ⋆ (region scr 768 ⋆ array (t := i64)
     (scr + 768#64) [t0', t1', t2', al'] ⋆ region (scr + 800#64) 224 ⋆ Rem ⋆ Rrest)) mCur :=
-    bv_merge_soa hsoa1L (by framecalc using hmCur)
+    bv_merge_soa hsoa1L (fperm% hmCur)
   c0_hcall hSort
   refine ⟨sC ++ soa2, _, hmSort, by simp [hsoa1L, hs2L]; omega, haccLe, hc30, ?_⟩
   intro soaS m3 hsoaSL hperm hm3
@@ -1140,7 +1140,7 @@ private theorem wp_soa_sz {Γ : Env} {Q : Post [i64]} {X : XPost} {mCur : Mem 64
   c0_hcall hZero; refine ⟨soaS, w, _, hm3, by omega, haccLe, hc30, hw, hmE, ?_⟩
   intro rc h01 hzeroOk; dsimp only; fsteps_straight
   refine hDone rc m3 h01 (hUA t0' t1' t2' al' soaS m3 hsoaSL'
-    (by unfold SAllM; framecalc using hm3)) fun hrc1 env => ?_
+    (by unfold SAllM; fperm hm3)) fun hrc1 env => ?_
   have h0 := hzeroOk hrc1 env
   rwa [evalPoly_perm _ hperm, ts_app_l sC soa2 cB.toNat aB.toNat hsoa1L haccLe] at h0
 private def mkNSZ (scrV capV accV pPtr maskV : Val i64) : Expr Val Cont [i64] :=
@@ -1177,13 +1177,13 @@ private theorem wp_soa_nsz {Γ : Env} {Q : Post [i64]} {X : XPost} {m1 : Mem 64}
   have hmNeg : (bytes cPtr cert ⋆ array (t := i64) (scr + 1024#64) soa1' ⋆ (region scr 768 ⋆ array
     (t := i64) (scr + 768#64) [t0', t1', t2', al'] ⋆ region (scr + 800#64) 224 ⋆ array (t := i64)
     (scr + 1024#64 + BitVec.ofNat 64 (24 * cB.toNat)) soa2 ⋆ Rem ⋆ RnoC)) m1 :=
-    by framecalc using hm1
+    by fperm hm1
   fsteps_straight; c0_hcall hNeg
   refine ⟨cPtr, cert, pO, pWs, soa1', poly, _, hcF, hpP, hpB, hbo, hparse, hcP, hc30, hs1',
     haccLe, hfit2, hmNeg, ?_⟩
   intro r2 soa1'' m2 hs1'' hm2 hnOk; dsimp only
   have hm2P : SPairM scr cB.toNat t0' t1' t2' al' soa1'' soa2 Rem Rrest m2 :=
-    by unfold SPairM; rw [hR]; framecalc using hm2
+    by unfold SPairM; rw [hR]; fperm hm2
   fguard_ok (hr0 m2 (hUP t0' t1' t2' al' soa1'' soa2 m2 hs1'' hs2L hm2P)) => hr2Ne
   obtain ⟨_, hr2Le, hev2⟩ := hnOk hr2Ne
   fsteps_straight; refine wp_soa_sz hSort hZero hw hmE rfl hc30 hr2Le hs1'' hs2L hUA hm2P fun rc m3
@@ -1361,7 +1361,7 @@ public theorem cpc_bv_check_sop_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" cp
         (array (t := i64) bpPtr (bpWs.take posBv.toNat) ⋆ array (t := i64)
           (bpPtr + BitVec.ofNat 64 (8 * p3N)) (bpWs.drop p3N) ⋆ Rcert ⋆ Rloop)) ml := by
         have h1 := hmL; rw [hcertArr, hspArr] at h1; rw [ho1, ho2]
-        dsimp only [ws1, ws2]; framecalc using h1
+        dsimp only [ws1, ws2]; fperm h1
       fsteps_straight; c0_hcall hMulAcc
       refine ⟨ws1, ws2, sC, a, b, _, hmMul, haS, hbS,
         by dsimp only [ws1]; rw [List.length_take, List.length_drop]; omega,
@@ -1370,7 +1370,7 @@ public theorem cpc_bv_check_sop_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" cp
       intro rN soaN mN hsoaNL hmN hmOk
       have hmJ : (bytes cPtr cert ⋆ array (t := i64) (scr + 1024#64) soaN ⋆ Rloop) mN := by
         rw [ho1, ho2] at hmN; rw [hcertArr, hspArr]
-        dsimp only [ws1, ws2] at hmN; framecalc using hmN
+        dsimp only [ws1, ws2] at hmN; fperm hmN
       dsimp (config := { zeta := false }) only
       fguard_ok (hr0 mN (hUP t0' t1' t2' al' soaN soa2 mN (by rw [hsoaNL]; exact hsoaL) hs2L
           (spairm_of_rloop hmJ))) => hrNNe

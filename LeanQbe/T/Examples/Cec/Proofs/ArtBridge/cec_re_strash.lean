@@ -522,7 +522,8 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                               { bL with newW := newW3, ht := ht3 }
                                                               probBs hintsBs R)
                                                         · unfold rsNonSub; sep_perm
-                                                        · framecalc)
+                                                        · rename_i hm_s; fold_pk at hm_s
+                                                          fperm hm_s)
                         · tactic =>
                             exact hQ true sL bL ngL ml hexL
                               (by rw [hsL]; exact hPres1) hmL))

@@ -228,7 +228,7 @@ public theorem bmc_init_wp (Γ : Env) :
                   0#64).set_wit_ptr 0#64).set_wit_len 0#64).set_wit_pos
                     0#64).set_work_ptr d.work_ptr).set_work_cap d.work_cap := rfl
             rw [hEq]
-            framecalc
+            fperm
 
 /-! ## 4. `bmc_setup_wp` -/
 
@@ -454,8 +454,7 @@ public theorem bmc_setup_wp (Γ : Env) :
           s.work_cap.toNat - wcNeedBytes s :=
         bi_fitN_of_guard hNeed hNw hFit
       have hm1 : (region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆
-          (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m := by
-        fperm hm
+          (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m := by fperm hm
       obtain ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, hmC⟩ :=
         bmc_carve hFitN (bi_cap_sub_le_u64 hNw) hm1
       have hL32 : s.L.toNat < 2 ^ 32 := s.L.isLt

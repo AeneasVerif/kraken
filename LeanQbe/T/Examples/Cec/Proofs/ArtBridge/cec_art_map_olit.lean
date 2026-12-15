@@ -74,7 +74,7 @@ public theorem cec_art_map_olit_wp (Γ : Env) :
             fsteps
             tactic =>
               refine ⟨olit, Nat.zero_le _, hoLen, fun _ hk => absurd hk (Nat.not_lt_zero _), ?_⟩
-              framecalc)
+              fperm)
         (fun J (j, ()) ml ⟨olit', hjLe, hoLen', hdone, hml⟩ ih => by
           sym =>
             fsteps
@@ -93,7 +93,7 @@ public theorem cec_art_map_olit_wp (Γ : Env) :
                   · tactic =>
                       refine hQ false olit' ml hoLen' (fun h => by cases h) ?_
                       rw [cecCtxMem_eq_At]
-                      framecalc
+                      fperm
                   · tactic =>
                       rw [mo_bv32_add1_2w hwMax hjLt]
                       exact cec_sub_succ_lt hjLt
@@ -140,13 +140,13 @@ public theorem cec_art_map_olit_wp (Γ : Env) :
                           exact ⟨l', ol', hpl',
                             by rw [List.getElem?_set_ne (Ne.symm hkj)]; exact hol', hm'⟩
                       · rw [← hsetEq]
-                        framecalc
+                        subst_vars; fperm
             · tactic =>
                 have hjEq : j.toNat = 2 * w.toNat :=
                   cec_eq_of_le_not_lt hjLe (hn2w ▸ ‹¬ j.toNat < (2#32 * w).toNat›)
                 refine hQ true olit' ml hoLen' (fun _ => ⟨hpLen, hoLen', fun k hk =>
                   hdone k (hjEq.symm ▸ hk)⟩) ?_
                 rw [cecCtxMem_eq_At]
-                framecalc)
+                fperm)
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

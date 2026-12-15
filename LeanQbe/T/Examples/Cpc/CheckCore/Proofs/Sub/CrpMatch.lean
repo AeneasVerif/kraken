@@ -371,11 +371,11 @@ private theorem cpcWork_carve_scratch_u32 {workPtr : BitVec 64} {workLen nProbNo
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
     array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark
   have hmScr : (region stkBase rem ⋆ (bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m := by
-    dsimp only [stkBase, rem, Rmid]; framecalc using hm
+    dsimp only [stkBase, rem, Rmid]; fperm hm
   obtain ⟨stkWs, hstkLen, hmCarved⟩ :=
     region_carve_array32_frame (cnt := cap) (by dsimp [cap]; omega) (by omega) hmScr
   let Rtail := region (stkBase + BitVec.ofNat 64 (4 * cap)) (rem - 4 * cap)
-  refine ⟨stkWs, Rtail ⋆ Rmid, hstkLen, by dsimp only [Rtail]; framecalc using hmCarved,
+  refine ⟨stkWs, Rtail ⋆ Rmid, hstkLen, by dsimp only [Rtail]; fperm hmCarved,
     fun stkWs' m' hlen' hm' => ?_⟩
   have hmR2 : ((region stkBase (4 * cap) ⋆ Rtail) ⋆
       (bytes workPtr ws.state.toBytes ⋆ Rmid ⋆ F)) m' := by
@@ -387,7 +387,7 @@ private theorem cpcWork_carve_scratch_u32 {workPtr : BitVec 64} {workLen nProbNo
     (by omega)] at hmR2
   unfold CpcWork.At Ws.Schema.At Ws.At cpcWorkSchema
   dsimp only [SetLens.toStateLens, Ws.Schema.toSetLens, Ws.Store.get, List.map, Ws.sepL]
-  rw [sep_emp]; dsimp only [stkBase, rem, Rmid] at hmR2; framecalc using hmR2
+  rw [sep_emp]; dsimp only [stkBase, rem, Rmid] at hmR2; fperm hmR2
 private theorem unpack_packed_pair64 (c0 c1 : UInt32) :
     let ab : BitVec 64 := BitVec.setWidth 64 c0.toBitVec ||| (BitVec.setWidth 64 c1.toBitVec <<< 32)
     BitVec.setWidth 32 ab = c0.toBitVec ∧ BitVec.setWidth 32 (ab >>> 32) = c1.toBitVec ∧
@@ -1208,7 +1208,7 @@ private theorem wp_crp_match_rpn_neg {Γ : Env} {Q : Post [i64]} {X : XPost} {ml
   have hmBufsL : (cpcBufs true in0Ptr in0 certPtr cert ⋆
       (array (t := i32) (workPtr + BitVec.ofNat 64 scrOff) stkWs ⋆
        bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ F)) ml := by
-    unfold cpcBufs; simp only [↓reduceIte]; framecalc using hml
+    unfold cpcBufs; simp only [↓reduceIte]; fperm hml
   refine ⟨true, in0, cert, _, hdag, htidRaw, hmBufsL, ?_⟩
   obtain ⟨Rnode, hmNode⟩ := focus_rawNodeRec hdag htidRaw hmBufsL
   let nr := rawNodeRec in0 cert (stkWs[(sp - (1 : Val i64)).toNat]'hsp'Lt).toNat
@@ -1380,7 +1380,7 @@ private theorem wp_crp_match_rpn_bin {Γ : Env} {Q : Post [i64]} {X : XPost} {ml
         rw [hp] <;> decide
     have hmIn0CertL : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
         (array (t := i32) (workPtr + BitVec.ofNat 64 scrOff) stkWs ⋆
-         bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ F)) ml := by framecalc using hml
+         bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ F)) ml := fperm% hml
     refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes, _,
       hctx, htidLt, hwantLt16, hmIn0CertL, ?_⟩
     fguard_ok hret0 => habGoodB
@@ -1517,8 +1517,7 @@ private theorem wp_crp_match_rpn_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m
       rw [BitVec.toNat_shiftLeft, hnm1, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
     have hmCert0 : (bytes certPtr cert ⋆
         (array (t := i32) (workPtr + BitVec.ofNat 64 scrOff) stkWs0 ⋆
-         bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ bytes in0Ptr in0 ⋆ F)) m := by
-      framecalc using hmArr0
+         bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ bytes in0Ptr in0 ⋆ F)) m := fperm% hmArr0
     refine ⟨certPtr, cert, rpnOff, _, hrpnPtr, hcertFit, by rw [hnm1Shl]; omega, hmCert0, ?_⟩
     rw [hnm1Shl, auxRd64_slice_i64 hrpnBnd hrpnBytes (by omega)]
     fguard_ok herr0 => hlast3
@@ -1567,15 +1566,15 @@ public theorem cpc_crp_match_rpn_wp (Γ : Env) (hAux64 : Γ.Has "cpc_aux_rd64" c
       Q (0#64, ()) m' := fun stkWs' m' hlen' hm' => by
     have hm1 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs' ⋆
         bytes workPtr ws.state.toBytes ⋆ Rrest ⋆
-        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m' := by framecalc using hm'
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m' := fperm% hm'
     exact hQ 0#64 m' (Or.inl rfl) (by fperm (hRestore stkWs' m' (hlen'.trans hstk0Len) hm1))
       (fun h => absurd h (by decide))
   have hmSt : (bytes workPtr ws.state.toBytes ⋆
       (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs0 ⋆ Rrest ⋆
-       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by framecalc using hmCarved
+       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := fperm% hmCarved
   have hmArr0 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs0 ⋆
       (bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by
-    framecalc using hmCarved
+    fperm hmCarved
   have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
   have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
   have hstWLen : ws.state.work_len = workLen := by rw [hstEq]; rfl
@@ -1637,7 +1636,7 @@ public theorem cpc_crp_match_rpn_wp (Γ : Env) (hAux64 : Γ.Has "cpc_aux_rd64" c
           subst hsp0 hrpos0; change CrpStackSem _ _ _ _ _ _ 0 0 stkWs at hsem
           have hml1 : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs ⋆
               bytes workPtr ws.state.toBytes ⋆ Rrest ⋆
-              (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) ml := by framecalc using hml
+              (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) ml := fperm% hml
           exact hQ 1#64 ml (Or.inr rfl)
             (by fperm (hRestore stkWs ml (hstkLen.trans hstk0Len) hml1))
             (fun _ => crpRpnMatchesDag_of_sem_zero hnPos hsem)
@@ -1658,8 +1657,7 @@ public theorem cpc_crp_match_rpn_wp (Γ : Env) (hAux64 : Γ.Has "cpc_aux_rd64" c
             rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
           have hmCertL : (bytes certPtr cert ⋆
               (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs ⋆
-               bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ bytes in0Ptr in0 ⋆ F)) ml := by
-            framecalc using hml
+               bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ bytes in0Ptr in0 ⋆ F)) ml := fperm% hml
           refine ⟨certPtr, cert, rpnOff, _, hrpnPtr, hcertFit, by rw [hrposShl]; omega, hmCertL, ?_⟩
           rw [hrposShl, auxRd64_slice_i64 hrpnBnd hrpnBytes hrpos'Lt]
           rcases hstkOk _ hsp'Lt (by omega) with ⟨htidLt, htidSort⟩
@@ -1710,7 +1708,7 @@ public theorem cpc_crp_match_rpn_wp (Γ : Env) (hAux64 : Γ.Has "cpc_aux_rd64" c
                 have := (insts[(rpos - (1 : Val i64)).toNat]).isLt; omega
               have hmIn0CertL : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
                   (array (t := i32) (workPtr + BitVec.ofNat 64 wl.scratchOff) stkWs ⋆
-                   bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ F)) ml := by framecalc using hml
+                   bytes workPtr ws.state.toBytes ⋆ Rrest ⋆ F)) ml := fperm% hml
               refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes, _,
                 hctx, htidLt, harg56, hprofLe, htidSort, hmIn0CertL, fun rc hrc01 hrcOk => ?_⟩
               fguard_ok (hret0 stkWs ml hstkLen hml) => hrcNz

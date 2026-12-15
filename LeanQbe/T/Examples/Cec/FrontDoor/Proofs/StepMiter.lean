@@ -55,7 +55,7 @@ private theorem fdArenaMem_extract_ctx {s : FdCtxState} {cxPtr : BitVec 64}
     (hm : (fdArenaMem s cxPtr cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆ R) m) :
     ∃ Rctx, (fdCtxMem cxPtr s ⋆ Rctx) m := by
   unfold fdArenaMem at hm; dsimp only at hm
-  exact ⟨_, by framecalc using hm⟩
+  exact ⟨_, by fperm hm⟩
 
 private theorem fd_step_collapse_ret0_base {s : FdCtxState} {descPtr cxPtr : BitVec 64}
     {d : CecPairDescState} {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
@@ -607,8 +607,7 @@ private theorem fd_emit_pairs_tail_wp (Γ : Env)
   have hm4'' : (fdArenaMem s cxPtr cec2Bs4 (fdPiValList rm hdr0.I)
       (fdRemap1LatchList hdr0.I hdr0.L rm) lnxt0 out0 lnxt1 out1 ⋆
       (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
-       bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m4 := by
-    fperm hm4
+       bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m4 := by fperm hm4
   obtain ⟨workBs', hLen', hTake', hmRes⟩ := fd_arena_collapse_base hBase4 hWp hWc hm4''
   obtain ⟨Rctx, hmCtx⟩ := fdArenaMem_extract_ctx hm4''
   refine fd_ret_cec2_len_wp Γ Q X cxPtr s Rctx m4 hmCtx ?_
@@ -1322,16 +1321,14 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
     have hmDesc : (cecPairDescMem descPtr d ⋆
         (bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
           bytesMem d.rmap_ptr rmapBs ⋆ bytesMem hintsPtr hintsBs ⋆
-          bytesMem d.work_ptr workBs ⋆ R)) m := by
-      fperm hm
+          bytesMem d.work_ptr workBs ⋆ R)) m := by fperm hm
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
     rw [wp_load]; refine ⟨d.work_ptr, load_desc_u64 6 (by decide) 48 rfl hmDesc, ?_⟩
     rw [wp_let_add_eq, lift2_add64]; dsimp only [Arg.val]
     rw [wp_load]; refine ⟨d.work_cap, load_desc_u64 7 (by decide) 56 rfl hmDesc, ?_⟩
     have hmBuild : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
         bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
-        bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m := by
-      fperm hm
+        bytesMem d.work_ptr workBs ⋆ (bytesMem hintsPtr hintsBs ⋆ R)) m := by fperm hm
     apply wp_call_of_spec; apply hBuild
     dsimp only [vals, Arg.val]
     refine ⟨d, aig0Bs, aig1Bs, rmapBs, workBs, (bytesMem hintsPtr hintsBs ⋆ R),
@@ -1420,7 +1417,7 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
             (bytesMem (d.work_ptr + BitVec.ofNat 64 res.toNat) padBs ⋆
               cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
               bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆ R)) m1 := by
-          rw [hSplit1, hSplit2] at hm1; framecalc using hm1
+          rw [hSplit1, hSplit2] at hm1; fperm hm1
         apply wp_call_of_spec; apply hCheckBytes
         dsimp only [vals, Arg.val]
         refine ⟨probBs, hintsBs, scratchBs,
@@ -1454,15 +1451,13 @@ public theorem cec_check_pair_wp_of (buildSym : Sym)
               bytesMem (d.work_ptr + BitVec.ofNat 64 (align8Nat res.toNat)) scratchBs' ⋆
               (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
                 bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
-                bytesMem hintsPtr hintsBs ⋆ R)) m2 := by
-            framecalc using hm2
+                bytesMem hintsPtr hintsBs ⋆ R)) m2 := by fperm hm2
           rw [hJ1] at hmRe
           have hmMid : ((bytesMem d.work_ptr (probBs ++ padBs) ⋆
               bytesMem (d.work_ptr + BitVec.ofNat 64 (align8Nat res.toNat)) scratchBs') ⋆
               (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆
                 bytesMem d.aig1_ptr aig1Bs ⋆ bytesMem d.rmap_ptr rmapBs ⋆
-                bytesMem hintsPtr hintsBs ⋆ R)) m2 := by
-            framecalc using hmRe
+                bytesMem hintsPtr hintsBs ⋆ R)) m2 := by fperm hmRe
           rw [hJ] at hmMid; exact hmMid
         refine hQ resChk workBs'' m2 hWLen2 hResChk ?_ ?_ (by fperm hmJoin2)
         · intro hAcc

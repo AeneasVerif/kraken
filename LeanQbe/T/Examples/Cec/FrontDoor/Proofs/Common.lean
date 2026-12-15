@@ -582,7 +582,7 @@ public theorem cec2_slice_for_pair {workPtr dst : BitVec 64} {curCec2 : List UIn
         bytesMem dst mid0 := by
     rw [← hDst]
   rw [hSwap, hSwap0] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem cec2_rejoin_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
     {baseOff j : Nat} {m1 m0 : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
@@ -615,7 +615,7 @@ public theorem cec2_rejoin_pair {workPtr dst : BitVec 64} {curCec2 : List UInt8}
          bytesMem (workPtr + BitVec.ofNat 64 (baseOff + 8 * j + 8))
            (curCec2.drop (baseOff + 8 * j + 8)) ⋆ R)) m := by
     rw [← hJoin]; exact hm
-  framecalc using hFrame
+  fperm hFrame
 
 /-! ## 6. Shared `FdInitBase` Projection & Arena Collapse Helpers -/
 

@@ -248,7 +248,7 @@ public theorem cpcValidateProb_callSpec :
       rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
     have hm' : (bytes p0 b0 ⋆ arenaMem inRest) m := by
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; framecalc
+      simp only [bytes]; fperm hm
     apply cpcValidateModule_ok.wp_mem cpc_validate_prob_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_prob", [i64, i64], [i64], cpcValidateProbSpec, true⟩)
@@ -320,7 +320,7 @@ public theorem cpcValidateCert_callSpec :
       rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
     have hm' : (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest) m := by
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; framecalc
+      simp only [bytes]; fperm hm
     apply cpcValidateModule_ok.wp_mem cpc_validate_cert_mem
     refine Env.ofTable_of_mem
       (e := ⟨"cpc_validate_cert", [i64, i64, i64, i64], [i64], cpcValidateCertSpec, true⟩)
@@ -399,7 +399,7 @@ public theorem cpcValidateDag_callSpec (workLen : Nat := 65536) :
       rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
     have hmBytes : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-      simp only [bytes]; framecalc
+      simp only [bytes]; fperm hm
     have hwLenEq : (BitVec.ofNat 64 b2.length).toNat = workLen := by
       rw [hb2, cpc_bv64_ofNat_lt (by omega)]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆

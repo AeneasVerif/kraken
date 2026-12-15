@@ -286,7 +286,7 @@ private theorem wp_parse_hdr_tail {Γ : Env}
     obtain ⟨rawW, hrl, hrm⟩ := cecCtx_tail_collapse hcap hm'
     exact hQ false { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } bDummy m'
       (fun h => by cases h)
-      (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rawW, hrl, by framecalc using hrm⟩)
+      (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rawW, hrl, fperm% hrm⟩)
   apply wp_next_u32_prob hNext _ 12 (by omega) hm3 hpend h12
   · intro hmF
     dsimp only [Prod.fst]
@@ -350,7 +350,7 @@ private theorem wp_parse_hdr_tail {Γ : Env}
         hncAlign hncBd houtBd ?_
       rw [cecCtxMem_eq_At, ← toCecCtx_set_new_cap s5d newCap]
       dsimp only [s5d, s5]
-      framecalc
+      fperm
 
 /-- WP soundness proof for `cec_parse_problem`. -/
 public theorem cec_parse_problem_wp (Γ : Env)
@@ -387,7 +387,7 @@ public theorem cec_parse_problem_wp (Γ : Env)
     obtain ⟨rawW, hrl, hrm⟩ := cecCtx_tail_collapse hcap hm'
     exact hQ false { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 k' } bDummy m'
       (fun h => by cases h)
-      (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rawW, hrl, by framecalc using hrm⟩)
+      (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rawW, hrl, fperm% hrm⟩)
   have hpend := hstr0.2.2
   have hm0 : (cecCtxMem cxPtr { s with pos_ptr := s.prob_ptr + BitVec.ofNat 64 0 } ⋆
       bytesMem (cxPtr + BitVec.ofNat 64 cecCtxBytesNat) tailBs ⋆

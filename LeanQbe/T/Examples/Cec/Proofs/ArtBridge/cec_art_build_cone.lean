@@ -158,7 +158,7 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                   refine ⟨aigZ.set z.toNat 0#64, by rw [hz1]; exact Nat.succ_le_of_lt hzLt,
                     by simp [haigZLen], ?_⟩
                   subst_vars
-                  framecalc
+                  fperm
               · tactic =>
                   clear J ih hzLe
                   sym =>
@@ -417,7 +417,8 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                                        exact (unhideBox hInvBox).2.2.1),
                                                    by rw [hi1]; exact hstep.2⟩, ?_⟩
                                                 rw [← haigSetEq, ← hn2lSetEq, ← hl2nSetEq]
-                                                framecalc
+                                                rename_i hm_s; (iterate 3 fold_pk at hm_s)
+                                                fperm hm_s
                             · tactic =>
                                 have hiEq : i.toNat = nCone.toNat :=
                                   Nat.le_antisymm hiLe (Nat.le_of_not_lt ‹¬ i.toNat < nCone.toNat›)

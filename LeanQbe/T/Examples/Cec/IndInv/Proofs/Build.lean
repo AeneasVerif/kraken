@@ -115,7 +115,7 @@ private theorem ii_cec2_collapse {g : Aiger19} {ci : IndInv} {p : CecProb} {ix :
       BitVec.sub_add_cancel]
     congr 2; omega
   rw [ii_encode_eq hwf hp, bytesMem_append, bytesMem_append, hG, hO]
-  framecalc using hm
+  fperm hm
 
 private theorem ii_final_collapse {s : WcCtxState} {ix : IndInvCtxState} {g : Aiger19}
     {ci : IndInv} {p : CecProb} {val st : List UInt8} {pl : BitVec 64}
@@ -159,7 +159,7 @@ private theorem ii_final_collapse {s : WcCtxState} {ix : IndInvCtxState} {g : Ai
       (by
         unfold wcModelMem at hm
         dsimp only [restCec2]
-        framecalc using hm)
+        fperm hm)
     · simp [hBwf.latchNext_sz, hGL]
     · simp [hBwf.latchReset_sz, hGL]
     · simp [hGNb]
@@ -177,7 +177,7 @@ private theorem ii_final_collapse {s : WcCtxState} {ix : IndInvCtxState} {g : Ai
   have h3 := ii_cec2_collapse (m := m)
     (R := region (ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat)) (iiRestBytes s ix) ⋆
       bytesMem s.work_ptr pre ⋆ R)
-    hwf hp hCM ho0 (by framecalc using h2)
+    hwf hp hCM ho0 (by fperm h2)
   have hG0N : ix.gate0.toNat = s.work_ptr.toNat + wcNeedBytes s + 40 + 20 := by
     rw [hg0]; simp only [indInvCtxBytesNat]; c0_grind
   have hO0N : ix.out0.toNat =
@@ -186,13 +186,13 @@ private theorem ii_final_collapse {s : WcCtxState} {ix : IndInvCtxState} {g : Ai
   obtain ⟨post, hpost, h4⟩ := region_to_bytesMem_frame
     (a := ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat)) (n := iiRestBytes s ix) (m := m)
     (R := bytesMem (ix.gate0 - 20#64) (encodeCecProbOf p) ⋆ bytesMem s.work_ptr pre ⋆ R)
-    (by unfold iiRestBytes; omega) (by framecalc using h3)
+    (by unfold iiRestBytes; omega) (by fperm h3)
   have hEncL := ii_enc_length hwf hp
   have hPre : ix.gate0 - 20#64 = s.work_ptr + BitVec.ofNat 64 pre.length := by
     simp only [indInvCtxBytesNat] at hpre; c0_grind
   have hRest : ix.gate0 - 20#64 + pl = ix.out0 + BitVec.ofNat 64 (8 * ix.n_out.toNat) := by
     c0_grind
-  refine ⟨pre, post, hPre, by rw [hpl, hEncL], ?_, by rw [hRest]; framecalc using h4⟩
+  refine ⟨pre, post, hPre, by rw [hpl, hEncL], ?_, by rw [hRest]; fperm h4⟩
   rw [hpre, hEncL, hpost]; unfold iiRestBytes
   rw [hO0N, hNo]; simp only [indInvCtxBytesNat]; omega
 
@@ -325,8 +325,7 @@ private theorem ii_emit_all_finish {s : WcCtxState} {ix : IndInvCtxState} {g : A
   have hm2 : (bytesMem s.aig_ptr aigBs ⋆ bytesMem s.wit_ptr invBs ⋆
       (bytesMem workPtr (workBs.take (iiPad64 workPtr)) ⋆ bytesMem s.work_ptr pre1) ⋆
       bytesMem (ix.gate0 - 20#64) (encodeCecProbOf p) ⋆
-      bytesMem (ix.gate0 - 20#64 + pl) post ⋆ R) mF := by
-    framecalc using hm1
+      bytesMem (ix.gate0 - 20#64 + pl) post ⋆ R) mF := by fperm hm1
   rw [hPreJoin] at hm2
   exact ⟨g, ci, p, preAll, post, hParseG, hParseCi, hp, hplL, hppAll, by omega, hFitAll, hm2⟩
 
@@ -393,7 +392,7 @@ private theorem ii_gates_outs_rejoin {s3 : WcCtxState} {ix : IndInvCtxState} {g 
   rw [hIxProp] at hm8
   dsimp only [cr] at hGatesJoin hOutsJoin
   rw [← hGatesJoin, ← hOutsJoin]
-  framecalc using hm8
+  fperm hm8
 
 private theorem ii_setup_ctx_match {s3 : WcCtxState} {ix : IndInvCtxState}
     {g : Aiger19} {ci : IndInv}
@@ -504,7 +503,7 @@ private theorem ii_build_emit_3calls (Γ : Env)
     hInvLen, hInvFit, hClAux, by rw [hNd0, hIxNpi]; omega,
     by unfold IndInv.nPi at hIxNpi; omega,
     by rw [hNd0]; unfold IndInv.nPi IndInv.nGates IndInv.totalLits at *; omega,
-    hg2L, by rw [hNd0]; dsimp only [RFixed]; framecalc using hm5, ?_⟩
+    hg2L, by rw [hNd0]; dsimp only [RFixed]; fperm hm5, ?_⟩
   intro m6 hm6
   rw [hNd0, ← hGI3] at hm6 ⊢
   have hCurNd32 : (BitVec.ofNat 32 curRes.2.2).toNat = curRes.2.2 := by
@@ -522,7 +521,7 @@ private theorem ii_build_emit_3calls (Γ : Env)
     hGCons3, by rw [hGBad3, hIxProp]; exact hCiProp,
     by rw [hCurNd32, hCurM.2, hIxNpi]; omega,
     by rw [hCurNd32, hCurM.2]; unfold IndInv.nPi IndInv.nGates IndInv.totalLits at *; omega,
-    hg3L, ho0L, by rw [hCurNd32]; framecalc using hm6, ?_⟩
+    hg3L, ho0L, by rw [hCurNd32]; fperm hm6, ?_⟩
   intro m7 hm7
   rw [hCurNd32, ← hGCons3] at hm7 ⊢
   have hConsNd32 : (BitVec.ofNat 32 (curRes.2.2 + g.cons.size + 1)).toNat =
@@ -544,7 +543,7 @@ private theorem ii_build_emit_3calls (Γ : Env)
     by rw [hConsNd32, hCurM.2, hIxNpi]; omega,
     by rw [hConsNd32, hCurM.2]; unfold IndInv.nPi IndInv.nGates IndInv.totalLits at *; omega,
     by unfold IndInv.nOut at hIxNo; unfold cecMaxOut at hNoMax; omega, hg4L, ho1L,
-    by rw [hConsNd32]; framecalc using hm7, ?_⟩
+    by rw [hConsNd32]; fperm hm7, ?_⟩
   intro m8 hm8
   have hE1 : ({ toBitVec := (IndInv.curInvAux g.base.I (IndInv.nPi g + 1 + g.base.A) 1
       ci.clauses).2.1.toBitVec } : UInt32) = curRes.2.1 := rfl
@@ -556,7 +555,7 @@ private theorem ii_build_emit_3calls (Γ : Env)
     hGA1 hGA2 hGA3'
     (RF := wcCtxMem ctxAddr s3 ⋆ indInvCtxMem (iiTail s3) ix ⋆
       bytesMem s3.wit_ptr invBs ⋆ iiModelMem s3 g ⋆ RRest)
-    (m8 := m8) (by unfold iiModelMem wcModelMem; dsimp only [RFixed] at hm8; framecalc using hm8))
+    (m8 := m8) (by unfold iiModelMem wcModelMem; dsimp only [RFixed] at hm8; fperm hm8))
 
 /-! ## 4. `ii_build_wp` -/
 
@@ -590,9 +589,9 @@ public theorem ii_build_wp (Γ : Env)
     have hW' : w = workPtr + BitVec.ofNat 64 (workBs.take pad).length := by rw [hTakeL]; exact hW
     refine ⟨workBs.take pad ++ tail, by simp [hTakeL, hTailLen]; omega, ?_⟩
     have hm1 : ((bytesMem workPtr (workBs.take pad) ⋆ bytesMem w tail) ⋆
-        (bytesMem aigPtr aigBs ⋆ bytesMem invPtr invBs ⋆ R)) m' := by framecalc using hm'
+        (bytesMem aigPtr aigBs ⋆ bytesMem invPtr invBs ⋆ R)) m' := by fperm hm'
     rw [hW', ← bytesMem_append] at hm1
-    framecalc using hm1
+    fperm hm1
   sym =>
     fsteps_nogrp
     fcall hInit
@@ -600,7 +599,7 @@ public theorem ii_build_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         obtain ⟨workBs', hLen, hm0'⟩ := hInit0 ‹ctxAddr = 0#64›
-        exact hFinishRej m0 ⟨workBs', hLen, by framecalc using hm0'⟩
+        exact hFinishRej m0 ⟨workBs', hLen, by fperm hm0'⟩
     · ftactic =>
         obtain ⟨hPadCap, hCtxEq, _, hAigFit, hInvFit, hWorkFit,
           s0, hs0Ap, hs0Al, _, hs0Wp, hs0Wl, _, hs0Work, hs0Cap, hm0⟩ :=
@@ -622,7 +621,7 @@ public theorem ii_build_wp (Γ : Env)
           intro s m' hm' hsW hsC
           obtain ⟨tail', hTailL, hmW'⟩ := wcCtx_region_to_bytesMem (by omega) hm'
           rw [hsC] at hTailL; rw [hsW] at hmW'; dsimp only [RPre] at hmW'
-          exact hFinishRej m' (hJoinPad hPadLe hCtxEq hTailL (by framecalc using hmW'))
+          exact hFinishRej m' (hJoinPad hPadLe hCtxEq hTailL (by fperm hmW'))
         have hRejArena : ∀ {s : WcCtxState} {lnxt : List (BitVec 32)} {lrst : List UInt8}
             {bad cons ands : List (BitVec 32)} {val st : List UInt8} {m' : Mem 64},
             (wcArenaMem s lnxt lrst bad cons ands val st ⋆ (bytesMem aigPtr aigBs ⋆ RPre)) m' →
@@ -636,11 +635,11 @@ public theorem ii_build_wp (Γ : Env)
           intro s _ _ _ _ _ _ _ m' hm' hsW hsC hP h1 h2 h3 h4 h5 h6 h7
           obtain ⟨tail', hTailL, hmW'⟩ := wcArenaMem_to_bytesMem hP h1 h2 h3 h4 h5 h6 h7 hm'
           rw [hsC] at hTailL; rw [hsW] at hmW'; dsimp only [RPre] at hmW'
-          exact hFinishRej m' (hJoinPad hPadLe hCtxEq hTailL (by framecalc using hmW'))
+          exact hFinishRej m' (hJoinPad hPadLe hCtxEq hTailL (by fperm hmW'))
         have hm0' : (wcCtxMem ctxAddr s0 ⋆ bytesMem s0.aig_ptr aigBs ⋆
             (region (s0.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
               (s0.work_cap.toNat - wcCtxBytesNat) ⋆ RPre)) m0 := by
-          rw [hs0Ap, hs0Work, hWcapN]; dsimp only [RPre]; framecalc using hm0
+          rw [hs0Ap, hs0Work, hWcapN]; dsimp only [RPre]; fperm hm0
         clear hm0
         apply wp_call_of_spec; apply hHdr
         dsimp only [vals, Arg.val]
@@ -653,7 +652,7 @@ public theorem ii_build_wp (Γ : Env)
             fsteps_nogrp
             ftactic =>
               rw [hHF rfl] at hm1
-              exact hRejCtx (by rw [hs0Ap, hs0Work] at hm1; framecalc using hm1) hs0Work hWcapN
+              exact hRejCtx (by rw [hs0Ap, hs0Work] at hm1; rw [hs0Work]; fperm hm1) hs0Work hWcapN
         · obtain ⟨hdr, p1, hHdrP, hs1Eq, hMatch, hs1Pos⟩ := hHT rfl
           have hs1W : s1.work_ptr = ctxAddr := by rw [hs1Eq]; exact hs0Work
           have hs1C : s1.work_cap = s0.work_cap := by rw [hs1Eq]
@@ -666,7 +665,7 @@ public theorem ii_build_wp (Γ : Env)
               dsimp only [vals, Arg.val]
               refine ⟨s1, bytesMem aigPtr aigBs ⋆ RPre, hs1W.symm,
                 by rw [hs1C, hWcapN]; omega, by rw [hs1W, hs1C, ← hs0Work]; exact hSFit0, hS1MBd,
-                by rw [hs0Work, hs0Ap] at hm1; rw [hs1W, hs1C]; framecalc using hm1, ?_⟩
+                by rw [hs0Work, hs0Ap] at hm1; rw [hs1W, hs1C]; fperm hm1, ?_⟩
               intro okL m2 hLT hLF
               cases okL
               · sym =>
@@ -700,7 +699,7 @@ public theorem ii_build_wp (Γ : Env)
                       hs2W.symm, by rw [hs2Al, hAigLen], by rw [hs2Ap, hs2Al]; exact hAigFit,
                       by rw [hpPos, hs1Pos]; exact hHdrP, hMatch2,
                       hpL ▸ hLn0, hpL ▸ hLr0, hpNb ▸ hBd0, hpC ▸ hCn0, hpA ▸ hAn0, hVl2, hSt2,
-                      by rw [hs2Ap]; framecalc using hm2, ?_⟩
+                      by rw [hs2Ap]; fperm hm2, ?_⟩
                     intro okA s3 ln1 lr1 bd1 cn1 an1 m3 hLn1 hLr1 hBd1 hCn1 hAn1
                       ⟨pA, hs3Eq⟩ hAT hm3
                     rw [hs2Ap] at hm3
@@ -708,7 +707,7 @@ public theorem ii_build_wp (Γ : Env)
                     · sym =>
                         fsteps_nogrp
                         ftactic =>
-                          exact hRejArena (s := s3) (by framecalc using hm3)
+                          exact hRejArena (s := s3) (by fperm hm3)
                             (by rw [hs3Eq]; exact hs2W) (by rw [hs3Eq]; exact hs2C)
                             (by rw [hs3Eq]; exact hPtrs2)
                             (by rw [hs3Eq]; exact hLn1) (by rw [hs3Eq]; exact hLr1)
@@ -740,7 +739,7 @@ public theorem ii_build_wp (Γ : Env)
                       have hWFit3 : s3.work_ptr.toNat + s3.work_cap.toNat < 2 ^ 64 := by
                         rw [hs3W, hs3C, hCtxEq]; wnf_omega
                       have hm3u := wcArenaMem_unpack
-                        (by framecalc using hm3 :
+                        (by fperm hm3 :
                           (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
                             (bytesMem aigPtr aigBs ⋆ RPre)) m3)
                       rw [hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq, hs3W] at hm3u
@@ -756,7 +755,7 @@ public theorem ii_build_wp (Γ : Env)
                           region (iiTail s3) (s3.work_cap.toNat - wcNeedBytes s3) ⋆
                           RArena) m3 := by
                         rw [hs3Wp]; dsimp only [RArena, RPre, iiTail] at hm3u ⊢
-                        framecalc using hm3u
+                        fperm hm3u
                       clear hm3u hm3
                       sym =>
                         fsteps_nogrp
@@ -779,7 +778,7 @@ public theorem ii_build_wp (Γ : Env)
                                     unfold wcArenaMem
                                     unfold wcArenaPads wcArenaTail at hm4
                                     dsimp only [RPre]
-                                    framecalc using hm4)
+                                    fperm hm4)
                                   hs3W hs3C hPtrs3
                                   (by rw [wcU32List_length, hwfG.base_wf.latchNext_sz, hGL3])
                                   (by rw [wcRstBytes_length, hwfG.base_wf.latchReset_sz, hGL3])
@@ -861,7 +860,7 @@ public theorem ii_build_wp (Γ : Env)
                                      array (t := i32) ix.out0 (oJ.take 2) ⋆
                                      array (t := i32) (ix.out0 + 8#64) (oJ.drop 2) ⋆
                                      RRest)) m4 := by
-                                  dsimp only [RRest]; framecalc using hm4
+                                  dsimp only [RRest]; fperm hm4
                                 clear hm4
                                 apply wp_call_of_spec; apply hCopy
                                 dsimp only [vals, Arg.val]
@@ -900,7 +899,7 @@ public theorem ii_build_wp (Γ : Env)
                                           (by rw [hs3W, hCtxEq]) hs3C hWorkFit hVl3 hSt3 hplN
                                           (mF := m8) (by rw [hs3W, hs3Ap]
                                                          dsimp only [RRest, pad] at hm8J
-                                                         framecalc using hm8J)
+                                                         fperm hm8J)
                                         rw [hs3Ap, hs3Wp] at hFin
                                         exact hQ true (ix.gate0 - 20#64) _ m8
                                           (fun h => absurd h (by decide)) (fun _ => hFin)

@@ -90,12 +90,6 @@ private def dimTargetRest (s : CecCtxState)
   array64 s.new_aig newW ⋆ array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
     bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R
 
-@[local framecalc ←] private theorem bytes_append_fc (a : BitVec 64) (xs ys : List UInt8)
-    (hfit : FC.Later (xs.length + ys.length ≤ 2 ^ 64)) (m : Mem 64)
-    (h : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) m) :
-    bytes a (xs ++ ys) m :=
-  FC.bytes_append_imp a xs ys hfit m h
-
 private theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
     (base cur : BitVec 64) (pref : List UInt8) (lit : BitVec 32) (restLen : Nat)
@@ -126,12 +120,13 @@ private theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     tactic =>
       apply hk _
       rw [hcur] at hm ⊢
-      rw [ptr_add_ofNat_assoc]
-      change (bytes base (pref ++ encodeDimacsLit (litToDimacs (UInt32.ofBitVec lit))) ⋆
-        region (base + BitVec.ofNat 64 (pref.length +
-          (encodeDimacsLit (litToDimacs (UInt32.ofBitVec lit))).length)) restLen ⋆ R) _
-      rw [← ptr_add_ofNat_assoc]
-      framecalc using hm
+      have h1 : ((bytes base pref ⋆
+          bytes (base + BitVec.ofNat 64 pref.length)
+            (encodeDimacsLit (litToDimacs (UInt32.ofBitVec lit)))) ⋆
+          (region (base + BitVec.ofNat 64 pref.length +
+            BitVec.ofNat 64 (encodeDimacsLit (litToDimacs (UInt32.ofBitVec lit))).length)
+            restLen ⋆ R)) _ := fperm% hm
+      exact fperm% (FC.sep_imp_l (FC.bytes_append_imp base pref _ hpref_fit) h1)
 
 private theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
@@ -153,7 +148,11 @@ private theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     tactic =>
       apply hk _
       rw [hcur] at hm ⊢
-      framecalc using hm
+      have h1 : ((bytes base pref ⋆
+          bytes (base + BitVec.ofNat 64 pref.length) [asciiZero, asciiNewline]) ⋆
+          (region (base + BitVec.ofNat 64 pref.length + 2#64) restLen ⋆ R)) _ := fperm% hm
+      exact fperm%
+        (FC.sep_imp_l (FC.bytes_append_imp base pref [asciiZero, asciiNewline] hpref_fit) h1)
 
 private c0_subexpr! gateLoopSubExpr from cec_write_cone_dimacs_body at
   [ letSkip 2, group, body 0

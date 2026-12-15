@@ -301,7 +301,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
   have hm0 : (Eq ((toFdCtx s).toBytes.At cx) ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆
       bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m := by
     rw [hAr lnxt0, fdCtxMem_eq_At] at hm
-    framecalc using hm
+    fperm hm
   clear hm
   have hFinish : ∀ (curLnxt : List (BitVec 32)) m',
       (bytesMem s.aig0_ptr aig0Bs ⋆ array (t := i32) s.lnxt0 curLnxt ⋆
@@ -310,7 +310,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
         fdArenaMem s cx cec2Bs piVal r1Latch curLnxt out0 lnxt1 out1 ⋆ R) m' := by
     intro curLnxt m' hm'
     rw [hAr curLnxt, fdCtxMem_eq_At]
-    framecalc using hm'
+    fperm hm'
   sym =>
     fsteps_nogrp
     floop (p0 : BitVec 64) (_ok : Bool) (_cls : BitVec 32) (i : BitVec 32)
@@ -332,7 +332,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
       ftactic =>
         refine ⟨(lnxt0, #[], #[]), Nat.zero_le _, by simpa [hL0] using hL0Len, rfl, rfl,
           fun _ hk => by simp at hk, rfl, ?_⟩
-        framecalc using hm0
+        fperm hm0
     · fsteps_nogrp
       · tactic =>
           obtain ⟨hILt, hIBd⟩ := rst_idx_bd' ‹i < s.L0› hL0 hI0 hMaxM0' hSumM0
@@ -361,7 +361,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                    by rw [Array.size_push, hAccLr, hIAdd],
                    ?_,
                    by rw [hIAdd]; exact hPNext,
-                   by framecalc using hmPost⟩,
+                   by fperm hmPost⟩,
                   by rw [hIAdd]; exact hIDec⟩
                 intro k hk
                 dsimp only at *
@@ -377,10 +377,10 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                   simp [hk, Array.getElem_push, hAccLr, hkLt]
             · ftactic =>
                 exact hQ false curLnxt _ hLen' (fun h => by cases h)
-                  (hFinish curLnxt _ (by framecalc))
+                  (hFinish curLnxt _ (by fperm))
       · ftactic =>
           have hIEq : i.toNat = hdr0.L := rst_loop_end hI hL0 ‹¬ i < s.L0›
-          refine hQ true curLnxt _ hLen' (fun _ => ?_) (hFinish curLnxt _ (by framecalc))
+          refine hQ true curLnxt _ hLen' (fun _ => ?_) (hFinish curLnxt _ (by fperm))
           have hDone : parseLatchesAux aig0Bs hdr0.I hdr0.M hdr0.L 0 s.pos0.toNat #[] #[] =
               some (accLn, accLr, p0.toNat) := by
             rw [hParse, hIEq]; unfold parseLatchesAux; simp
@@ -767,7 +767,7 @@ private theorem fd19_check_resets_repack_in (s : FdCtxState) (cx : BitVec 64)
       Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
       bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m0 := by
   rw [hAr lnxt0', fdCtxMem_eq_At] at hm
-  framecalc using hm
+  fperm hm
 
 private theorem fd19_check_resets_repack_out (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs rmapBs cec2Bs : List UInt8)
@@ -784,7 +784,7 @@ private theorem fd19_check_resets_repack_out (s : FdCtxState) (cx : BitVec 64)
       bytesMem s.rmap_ptr rmapBs ⋆
       fdArenaMem s cx cec2Bs piVal r1Latch lnxt0' out0 lnxt1 out1 ⋆ R) m' := by
   rw [hAr lnxt0', fdCtxMem_eq_At]
-  framecalc using hm'
+  fperm hm'
 
 /-- FrameCalc V2 WP soundness for `fd19_check_resets`. -/
 public theorem fd19_check_resets_wp (Γ : Env)
@@ -828,7 +828,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
   refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
     hdr0, hdr1, rm,
     (bytesMem s.aig1_ptr aig1Bs ⋆ bytesMem s.rmap_ptr rmapBs ⋆ R),
-    hInit0, by framecalc using hm, ?_⟩
+    hInit0, by fperm hm, ?_⟩
   intro okScan lnxt0' m0 hL0Len' hScanT hmScan; dsimp only
   rw [wp_jnz]; constructor
   · intro hOkScan
@@ -839,7 +839,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
         Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
         bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m0 :=
       fd19_check_resets_repack_in s cx aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch
-        lnxt0' out0 lnxt1 out1 R R_ar hAr m0 (by framecalc using hmScan)
+        lnxt0' out0 lnxt1 out1 R R_ar hAr m0 (by fperm hmScan)
     have hFinish : ∀ m',
         (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
           Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
@@ -870,7 +870,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
       · fsteps_nogrp
         ftactic =>
           refine ⟨(#[], #[]), Nat.zero_le _, rfl, rfl, fun _ hk => by simp at hk, rfl,
-            by framecalc⟩
+            by fperm⟩
       · fsteps_nogrp
         · tactic =>
             obtain ⟨hJLt, hIBd⟩ := rst_idx_bd' ‹j < s.L1› hL1 hI1 hMaxM1' hSumM1
@@ -894,7 +894,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
                         · ftactic =>
                             have hRm0 : rmapBs.length = 0 := by
                               rw [← hRmL, ‹s.rmap_len = 0#64›]; rfl
-                            refine ⟨?_, by framecalc⟩
+                            refine ⟨?_, by fperm⟩
                             simp [fdRmapWord, hRm0]
                         · tactic =>
                             have hRmNe0 : rmapBs.length ≠ 0 := fun hz =>
@@ -915,7 +915,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
                                 Eq ((toFdCtx s).toBytes.At cx) ⋆
                                 bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
                               rw [bytesMem_slice s.rmap_ptr rmapBs hFit] at hm
-                              framecalc using hm
+                              fperm hm
                             have hPtrEq : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
                                 s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) :=
                               bv64_ptr_off_16_4 _ _
@@ -942,8 +942,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
                                         bytesMem (s.rmap_ptr + BitVec.ofNat 64
                                           (16 + 4 * j.toNat + 4))
                                           (rmapBs.drop (16 + 4 * j.toNat + 4))) ⋆
-                                      bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
-                                    framecalc using hmSl
+                                      bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by fperm hmSl
                                   rwa [← bytesMem_slice s.rmap_ptr rmapBs hFit] at hRec
                                 refine ⟨?_, hmBack⟩
                                 rw [fdRd32At_take4_drop rmapBs (16 + 4 * j.toNat),
@@ -1097,10 +1096,10 @@ public theorem fd19_check_resets_wp (Γ : Env)
                         by rw [hJAdd]; exact hJDec⟩
               · ftactic =>
                   exact hQ false lnxt0' _ hL0Len' (fun h => by cases h)
-                    (hFinish _ (by framecalc))
+                    (hFinish _ (by fperm))
         · ftactic =>
             have hJEq : j.toNat = hdr1.L := rst_loop_end hJ hL1 ‹¬ j < s.L1›
-            refine hQ true lnxt0' _ hL0Len' (fun _ => ?_) (hFinish _ (by framecalc))
+            refine hQ true lnxt0' _ hL0Len' (fun _ => ?_) (hFinish _ (by fperm))
             have hDone1 : parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat #[] #[] =
                 some (accLn1, accLr1, p1.toNat) := by
               rw [hParse1, hJEq]; unfold parseLatchesAux; simp
@@ -1108,7 +1107,7 @@ public theorem fd19_check_resets_wp (Γ : Env)
               by simpa [hJEq] using hCompat⟩
   · intro _
     rw [wp_ret]
-    exact hQ false lnxt0' m0 hL0Len' (fun h => by cases h) (by framecalc using hmScan)
+    exact hQ false lnxt0' m0 hL0Len' (fun h => by cases h) (by fperm hmScan)
 
 /-! ## 4. `fd19_init_ctx` Instantiation via Shared `fd_init_ctx_wp_of` -/
 

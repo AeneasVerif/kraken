@@ -452,7 +452,7 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                               · subst hue; exact List.getElem?_set_self hibL
                               · rw [List.getElem?_set_ne (Ne.symm hue)]
                                 exact st2.hall u (cec_lt_of_lt_succ_ne hu hue)
-                            · framecalc
+                            · rename_i hm_s _; fold_pk at hm_s; dsimp only; fperm hm_s
                     · ftactic =>
                         have hiEq2 : st2.i.toNat = s.orig_len.toNat :=
                           cec_eq_of_le_not_lt st2.hi_le ‹¬ st2.i.toNat < s.orig_len.toNat›

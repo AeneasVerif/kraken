@@ -44,7 +44,7 @@ public theorem cec_check_bytes_wp (Γ : Env)
   apply hInit
   simp only [vals, Arg.val]
   refine ⟨workBs, probBs, hintsBs, R, hworkLen, hprobLen, hhintsLen,
-    by framecalc using hm, ?_⟩
+    by fperm hm, ?_⟩
   intro ctxAddr m1 hSucc hFail
   sym =>
     fsteps_nogrp
@@ -53,7 +53,7 @@ public theorem cec_check_bytes_wp (Γ : Env)
         refine hQ cecReject64 workBs' m1 hwl' (Or.inr (Or.inr rfl))
           (fun h => by simp [cecReject64, cecAccept64] at h)
           (fun h => by simp [cecReject64, cecSat64] at h)
-          (by framecalc using hm1')
+          (fperm% hm1')
     · ftactic =>
         obtain ⟨s, b, orig, ng, outs, hctx, hwb, hwe, hpp, hhp, _, _, hex, hm1'⟩ :=
           hSucc (by assumption)
@@ -76,8 +76,8 @@ public theorem cec_check_bytes_wp (Γ : Env)
               subst hnil
               rw [← hwb, ← hpp]
               simp only [bytesMem_nil] at hm2' ⊢
-              framecalc using hm2'
+              fperm hm2'
             · rw [← hwb, ← hpp, ← hhp hemp]
-              framecalc using hm2'
+              fperm hm2'
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

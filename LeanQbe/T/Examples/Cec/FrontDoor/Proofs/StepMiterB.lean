@@ -586,7 +586,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
     · fsteps_nogrp
       ftactic =>
         refine ⟨(curPv, [], none), Nat.zero_le _, hLen, rfl, fun _ => rfl,
-          fun _ hc => by simp at hc, ?_, ?_, by framecalc using hm⟩
+          fun _ hc => by simp at hc, ?_, ?_, by fperm hm⟩
         · simpa [pcBase] using hPc
         · intro t ht; rw [hPvNone t ht]; simp [piConstLookup]
     · fsteps_nogrp
@@ -670,7 +670,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                 exact fd_piVal_set_next hPvL hPiLt hVal01 hFresh hPvPref
               · rw [bytesMem_slice s.rmap_ptr rmapBs (off := pcBase + 8 * k.toNat)
                   (len := 4) hOff1, ← hPtr1, ← hPtr2]
-                framecalc using hmPost
+                fperm hmPost
       · tactic =>
           have hkEq : k.toNat = rm.piConsts.length :=
             Nat.le_antisymm hK (Nat.le_of_not_lt
@@ -723,7 +723,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
   have hm0 : (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val piVal ⋆
       bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
       array (t := i32) s.remap1_latch r1Latch ⋆ Rrem) m := by
-    rw [hFr piVal r1Latch] at hm; framecalc using hm
+    rw [hFr piVal r1Latch] at hm; fperm hm
   have hQ' : ∀ (m' : Mem 64),
       (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
         array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
@@ -747,7 +747,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
     · fsteps_nogrp
       ftactic =>
         refine ⟨piVal, Nat.zero_le _, hPiLen, fun _ ht => absurd ht (Nat.not_lt_zero _), ?_⟩
-        rw [hRloop]; framecalc using hm0
+        rw [hRloop]; fperm hm0
     · fsteps_nogrp
       · ftactic =>
           rename_i curPv' hCurEq _ hmPost
@@ -756,7 +756,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
             bv32_add1_toNat (Nat.lt_of_le_of_lt (hI0 ▸ hiLt) s.I0.isLt)
           refine ⟨curPv', ⟨by rw [hIAdd]; exact Nat.succ_le_of_lt hiLt,
             by rw [hCurEq]; simp [hLen], ?_,
-            by framecalc using hmPost⟩, by rw [hIAdd]; exact cec_sub_succ_lt hiLt⟩
+            by fperm hmPost⟩, by rw [hIAdd]; exact cec_sub_succ_lt hiLt⟩
           intro t ht
           rw [hIAdd] at ht
           rw [hCurEq]
@@ -787,7 +787,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
               ftactic =>
                 refine ⟨r1Latch, Nat.zero_le _, hR1Len,
                   fun _ ht => absurd ht (Nat.not_lt_zero _), ?_⟩
-                rw [hRloop] at hm; framecalc using hm
+                rw [hRloop] at hm; fperm hm
             · fsteps_nogrp
               · ftactic =>
                   rename_i curR1' hR1Eq _ hmPost
@@ -799,7 +799,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                     rw [← hI0]; exact bv32_two_mul_add1 _ _
                   refine ⟨curR1', ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hjLt,
                     by rw [hR1Eq]; simp [hR1L], ?_,
-                    by framecalc using hmPost⟩, by rw [hJAdd]; exact cec_sub_succ_lt hjLt⟩
+                    by fperm hmPost⟩, by rw [hJAdd]; exact cec_sub_succ_lt hjLt⟩
                   intro t ht; rw [hJAdd] at ht; rw [hR1Eq]
                   exact fd_set_getD_eq (hR1L.symm ▸ hjLt) t ht hR1Pref hVal
               · tactic =>
@@ -847,7 +847,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
               ftactic =>
                 refine ⟨(r1Latch, #[]), Nat.zero_le _, rfl, hR1Len,
                   fun _ ht => absurd ht (Nat.not_lt_zero _), rfl, hEnt, ?_⟩
-                rw [hRloop] at hm; framecalc using hm
+                rw [hRloop] at hm; fperm hm
             · fsteps_nogrp
               · tactic =>
                   have hjLt : j.toNat < hdr1.L := hL1 ▸ BitVec.lt_def.mp ‹j < s.L1›
@@ -932,7 +932,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                               refine ⟨curR1',
                                 by rw [hCountStep, hwF]; simp [hFreeAdd, hFreeK],
                                 by rw [hR1Eq]; simp [hR1L], fun t ht => ?_,
-                                by framecalc using hmPost⟩
+                                by fperm hmPost⟩
                               rw [hR1Eq]
                               exact fd_set_getD_eq hjR1L t ht hR1Pref
                                 (by rw [hTarget, hwF]; simp)
@@ -958,7 +958,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                   fsteps_nogrp
                                   ftactic =>
                                     refine ⟨curR1', by rw [hCountStep, hbf, hFreeK]; simp,
-                                      hl', hp', by framecalc using hm'⟩
+                                      hl', hp', by fperm hm'⟩
                               · intro Js2 hJs2
                                 sym =>
                                   fsteps_nogrp
@@ -969,7 +969,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                         exact ‹(fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
                                           0).toBitVec = 4294967294#32›)
                                       refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
-                                        fun t ht => ?_, by framecalc using hmPost⟩
+                                        fun t ht => ?_, by fperm hmPost⟩
                                       rw [hR1Eq]
                                       exact fd_set_getD_eq hjR1L t ht hR1Pref
                                         (by rw [hTarget, hbf, hw0]; simp)
@@ -997,7 +997,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                         sym =>
                                           fsteps_nogrp
                                           ftactic => exact ⟨curR1', hl', hp',
-                                            by framecalc using hm'⟩
+                                            by fperm hm'⟩
                                       · intro Js3 hJs3
                                         sym =>
                                           fsteps_nogrp
@@ -1010,7 +1010,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                                     (rmapBs.drop (16 + 4 * j.toNat))
                                                     0).toBitVec = 4294967293#32›)
                                               refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
-                                                fun t ht => ?_, by framecalc using hmPost⟩
+                                                fun t ht => ?_, by fperm hmPost⟩
                                               rw [hR1Eq]
                                               exact fd_set_getD_eq hjR1L t ht hR1Pref
                                                 (by rw [hTarget, hbf, hb0, hw1]; simp)
@@ -1024,7 +1024,7 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                                               have hb1 : (w == rmapConst1) = false :=
                                                 beq_false_of_ne hwNe1
                                               refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
-                                                fun t ht => ?_, by framecalc using hmPost⟩
+                                                fun t ht => ?_, by fperm hmPost⟩
                                               rw [hR1Eq]
                                               exact fd_set_getD_eq hjR1L t ht hR1Pref
                                                 (by rw [hTarget, hbf, hb0, hb1]; simp [hwEq])

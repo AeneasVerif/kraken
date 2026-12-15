@@ -161,7 +161,7 @@ public theorem cec_check_bytes_hybrid_wp (Γ : Env)
                   simp only [vals, Arg.val]
                   refine ⟨s1, b, d, probBs, hintsBs, orig, ng, outs, memBase, memCap, R,
                     by dsimp only [s1]; rw [hctx, hwb], hex1, hle, ?_, ?_⟩
-                  · exact cbh_pack_post hctx hwb (by framecalc)
+                  · exact cbh_pack_post hctx hwb (by fperm)
                   · rintro res workBs' m2 hwl' hdom hacc hsat hm2'
                     sym =>
                       fsteps

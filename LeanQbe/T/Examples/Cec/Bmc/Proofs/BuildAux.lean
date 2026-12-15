@@ -202,7 +202,7 @@ public theorem bmc_final_collapse {s : WcCtxState} {b : BmcCtxState} {g : Aiger1
         (region (b.out0 + BitVec.ofNat 64 (8 * (k + 1))) (bmcRestBytes s b) ⋆ R)))))))) m := by
     unfold bmcModelMem wcModelMem at hm
     rw [show bmcPads s = wcArenaPads s from rfl] at hm
-    framecalc using hm
+    fperm hm
   have hReg := wcArenaPre_to_region hPtrs
     (by simp [hBwf.latchNext_sz, hGL]) (by simp [hBwf.latchReset_sz, hGL])
     (by simp [hGNb]) (by simp [hGC]) (by simp [hBwf.ands_sz, hGA]) hVal hSt hm0

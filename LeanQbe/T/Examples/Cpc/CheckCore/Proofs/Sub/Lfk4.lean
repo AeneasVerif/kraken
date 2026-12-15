@@ -142,7 +142,7 @@ private theorem sub_work_just_mem {p0 pC pW : BitVec 64} {in0 cert : List UInt8}
         (array (t := i32) (pW + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
           array (t := i32) (pW + BitVec.ofNat 64 wl.markOff) ws.mark ⋆ F)) m := by
   rw [cpcWork_at_eq]
-  exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+  exact ⟨fun h => fperm% h, fun h => fperm% h⟩
 
 private def lfkLoopStart (hs : List (Nat × Nat)) (posW : Nat) : Prop :=
   match hs with | [] => posW = 2 | (p, _) :: _ => p = 2
@@ -534,7 +534,7 @@ private theorem wp_sub_just_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : M
       hmIn, fun rJ mlJ hr01 hmJ' hrOk => ?_⟩
     have hmOut : SubWorkMemScr p0 pC pW in0 cert
         (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F mlJ := by
-      dsimp only [SubWorkMemScr]; rw [hScrEq]; framecalc using hmJ'
+      dsimp only [SubWorkMemScr]; rw [hScrEq]; fperm hmJ'
     refine hk rJ mlJ hyp hr01 hmOut hhypDec fun hr1 => ?_
     have hj := hrOk hr1; dsimp only at hj; rwa [hnvsLo, hnvsHi] at hj
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hfm)]
@@ -565,7 +565,7 @@ private theorem wp_sub_just_call {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : M
       hmIn, fun rJ mlJ hr01 hmJ' hrOk => ?_⟩
     have hmOut : SubWorkMemScr p0 pC pW in0 cert
         (computeWorkLayout p.header.nNodes.toNat c.header) ws ScrPred F mlJ := by
-      dsimp only [SubWorkMemScr]; rw [hScrEq]; rw [hnvsLo] at hmJ'; framecalc using hmJ'
+      dsimp only [SubWorkMemScr]; rw [hScrEq]; rw [hnvsLo] at hmJ'; fperm hmJ'
     refine hk rJ mlJ hyp hr01 hmOut hhypDec fun hr1 => ?_
     have hj := hrOk hr1; dsimp only at hj; rwa [hnvsLo, hnvsHi] at hj
 
