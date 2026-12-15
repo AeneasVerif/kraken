@@ -30,22 +30,14 @@ public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 # Quartz ↔ `Cec.Seq.RModule` ↔ Structural Netlist Compositional Bridge
   (`Quartz.Backend.QuartzRModule`)
 
-Connects typed `Quartz` sequential specifications (`QSeqModule`) directly into the shared
-`Cec.Seq.RModule` Reactive-Modules compositional shell alongside structural gate-level
-netlists (`Cec.Netlist.LoweredCircuit`), with zero edits to `Quartz/Syntax.lean` or
-`Quartz/Backend/{Flatten,QuartzCec}.lean` (`<= std3`, `0` sorry):
-- Reuses `Cec.Netlist.Hier.computeSubFieldMasks` directly on `compileQSeqToAigSeq` to
-  automatically extract verified per-field `awaitDep` matrices for any `QSeqModule`
-  (`aigerSeq_subFieldMasks_respectsField`, `RModule.ofQuartz`).
-- Lifts `LoweredCircuit` via `Hier.subFieldMasks_respectsField` (`RModule.ofLoweredNetlist`).
-- Proves `quartzSeq_refines_loweredNetlist` / `loweredNetlist_refines_quartzSeq` (leaf
-  Quartz ↔ structural netlist `RModule.Refines` from FRAIG CEC) and
-  `quartz_par_netlist_refines` (compositional equivalence of composed Quartz specs
-  `Q₁ ‖ Q₂` against composed structural gate-level netlists `N₁ ‖ N₂`, supporting
-  arbitrary nesting depth and bidirectional `valid`/`ready` handshakes!).
+Connects typed `Quartz` sequential specifications (`QSeqModule`) into `Cec.Seq.RModule`
+alongside structural gate-level netlists (`Cec.Netlist.LoweredCircuit`) (`<= std3`, `0` sorry).
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
 
 namespace LeanQbe.T.Examples.Quartz.Backend
 
@@ -68,54 +60,38 @@ def maskAwaitDep (nOutF nInF : Nat) (masks : Array Nat) : Fin nOutF → Fin nInF
 def PortLayout.cast {m n : Nat} (h : m = n) (pl : PortLayout m) : PortLayout n :=
   h ▸ pl
 
-private theorem aig_wf_of_aigerSeq_wf {g : AigerSeq} (hwf : g.Wf) : g.toAig.Wf := by
-  intro i hi
-  have hi' : i < g.ands.size := hi
-  have hw := hwf.ands_wf i hi'
-  exact ⟨hw.1, hw.2.1⟩
+end
 
-private theorem subsetMask_lor_l (a b : Nat) : SubsetMask a (a ||| b) := by
-  intro k hk
-  rw [Nat.testBit_or, hk, Bool.true_or]
+public section
 
-private theorem subsetMask_lor_r (a b : Nat) : SubsetMask b (a ||| b) := by
-  intro k hk
-  rw [Nat.testBit_or, hk, Bool.or_true]
+private theorem aig_wf_of_aigerSeq_wf {g : AigerSeq} (hwf : g.Wf) : g.toAig.Wf := fun i hi =>
+  let hw := hwf.ands_wf i hi
+  ⟨hw.1, hw.2.1⟩
 
 private theorem foldl_lor_sub (lits : Array UInt32) (nodeMasks : Array Nat)
-    (start width acc : Nat) :
-    ∀ k : Nat, k < width →
-      SubsetMask (nodeMasks.getD ((lits.getD (start + k) 0) >>> 1).toNat 0)
-        ((List.range width).foldl (fun a m =>
-          a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0) acc) := by
-  have hMono : ∀ (xs : List Nat) (a0 : Nat), SubsetMask a0
-      (xs.foldl (fun a m =>
-        a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0) a0) := by
-    intro xs
-    induction xs with
-    | nil => intro a0 _ h; exact h
+    (start width acc : Nat) (k : Nat) (hk : k < width) :
+    SubsetMask (nodeMasks.getD ((lits.getD (start + k) 0) >>> 1).toNat 0)
+      ((List.range width).foldl (fun a m =>
+        a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0) acc) := by
+  let step := fun a m => a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0
+  have hMono : ∀ (xs : List Nat) (a0 : Nat), SubsetMask a0 (xs.foldl step a0) := by
+    intro xs; induction xs with
+    | nil => intro _ _ h; exact h
     | cons x xs ih =>
-      intro a0 k hk
-      simp only [List.foldl_cons]
-      exact ih _ k (subsetMask_lor_l _ _ k hk)
-  have hMem : ∀ (xs : List Nat) (a0 : Nat) (k : Nat), k ∈ xs →
+      intro a0 b hb; exact ih _ b (by rw [Nat.testBit_or, hb, Bool.true_or])
+  have hMem : ∀ (xs : List Nat) (a0 : Nat), k ∈ xs →
       SubsetMask (nodeMasks.getD ((lits.getD (start + k) 0) >>> 1).toNat 0)
-        (xs.foldl (fun a m =>
-          a ||| nodeMasks.getD ((lits.getD (start + m) 0) >>> 1).toNat 0) a0) := by
-    intro xs
-    induction xs with
-    | nil => intro _ _ hk; cases hk
+        (xs.foldl step a0) := by
+    intro xs; induction xs with
+    | nil => intro _ h; cases h
     | cons x xs ih =>
-      intro a0 k hk
-      simp only [List.foldl_cons]
-      rcases List.mem_cons.mp hk with rfl | hmem
-      · intro b hb; exact hMono xs _ b (subsetMask_lor_r _ _ b hb)
-      · exact ih _ k hmem
-  intro k hk
-  exact hMem (List.range width) acc k (List.mem_range.mpr hk)
+      intro a0 h
+      rcases List.mem_cons.mp h with rfl | hmem
+      · intro b hb; exact hMono xs _ b (by rw [Nat.testBit_or, hb, Bool.or_true])
+      · exact ih _ hmem
+  exact hMem (List.range width) acc (List.mem_range.mpr hk)
 
-/-- Automatic soundness of `Hier.computeSubFieldMasks` on any well-formed `AigerSeq`:
-proves `RespectsFieldOutDeps` for `g.toSeqCircuit []` (`<= std3`)! -/
+/-- Automatic soundness of `Hier.computeSubFieldMasks` on any well-formed `AigerSeq`. -/
 theorem aigerSeq_subFieldMasks_respectsField {g : AigerSeq} (hwf : g.Wf)
     (inLayout : PortLayout g.I) (outLayout : PortLayout g.O) :
     let masks := computeSubFieldMasks g.toAig inLayout outLayout g.outs
@@ -125,10 +101,8 @@ theorem aigerSeq_subFieldMasks_respectsField {g : AigerSeq} (hwf : g.Wf)
   rw [FieldSpan.contains_iff] at hjCont
   let sp := outLayout.fields[gIdx]
   let k := j.val - sp.offset
-  have hkLt : k < sp.width := by
-    change sp.offset ≤ j.val ∧ j.val < sp.offset + sp.width at hjCont; omega
-  have hjEq : sp.offset + k = j.val := by
-    change sp.offset ≤ j.val ∧ j.val < sp.offset + sp.width at hjCont; omega
+  have hkLt : k < sp.width := Nat.sub_lt_left_of_lt_add hjCont.1 hjCont.2
+  have hjEq : sp.offset + k = j.val := Nat.add_sub_of_le hjCont.1
   let nodeMasks := computeAigFieldMasks g.toAig (subAtomField inLayout)
   have hSub0 := foldl_lor_sub g.outs nodeMasks sp.offset sp.width 0 k hkLt
   rw [hjEq] at hSub0
@@ -136,34 +110,43 @@ theorem aigerSeq_subFieldMasks_respectsField {g : AigerSeq} (hwf : g.Wf)
       (List.range sp.width).foldl (fun acc m =>
         acc ||| nodeMasks.getD ((g.outs.getD (sp.offset + m) 0) >>> 1).toNat 0) 0 := by
     dsimp only [masks, computeSubFieldMasks, nodeMasks, sp]
-    rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by simp [gIdx.isLt]),
-      Option.getD_some, Array.getElem_ofFn]
+    rw [array_ofFn_getD_lt _ _ gIdx.isLt]
   have hSub : SubsetMask (nodeMasks.getD ((g.outs.getD j.val 0) >>> 1).toNat 0)
-      (masks.getD gIdx.val 0) := by
-    rw [hMaskGet]; exact hSub0
+      (masks.getD gIdx.val 0) := hMaskGet.symm ▸ hSub0
   dsimp only [AigerSeq.toSeqCircuit, AigerSeq.evalLit, Bits.cast, Fin.cast]
   refine evalLit_agree_of_mask (aig_wf_of_aigerSeq_wf hwf) (subAtomField inLayout)
     (masks.getD gIdx.val 0) (AigerSeq.aigEnv inp₁ st) (AigerSeq.aigEnv inp₂ st) ?_
     (g.outs.getD j.val 0) hSub
-  intro a ha1 haA hMatch
+  intro a ha1 _ hMatch
   by_cases haIn : 1 ≤ a ∧ a - 1 < g.I
   · have hIf : subAtomField inLayout a = some (ownerField inLayout ⟨a - 1, haIn.2⟩).val := by
-      simp [subAtomField, haIn]
+      dsimp only [subAtomField]; simp only [haIn, and_self, ↓reduceDIte]
     rw [hIf] at hMatch
     let iBit : Fin g.I := ⟨a - 1, haIn.2⟩
-    let fIdx := ownerField inLayout iBit
-    have hTest : maskAwaitDep outLayout.fields.size inLayout.fields.size masks gIdx fIdx = true :=
-      hMatch
     have hBitEq : inp₁ iBit = inp₂ iBit :=
-      hAgree fIdx hTest iBit (ownerField_contains inLayout iBit)
-    have haLe : 1 ≤ a ∧ a ≤ g.I := ⟨ha1, by omega⟩
-    simp only [AigerSeq.aigEnv, haLe]
-    exact hBitEq
-  · have hNotLe : ¬ (1 ≤ a ∧ a ≤ g.I) := by omega
-    simp [AigerSeq.aigEnv, hNotLe]
+      hAgree (ownerField inLayout iBit) hMatch iBit (ownerField_contains inLayout iBit)
+    have haLe : 1 ≤ a ∧ a ≤ g.I :=
+      ⟨ha1, Nat.sub_add_cancel ha1 ▸ Nat.succ_le_of_lt haIn.2⟩
+    dsimp only [AigerSeq.aigEnv]; simp only [haLe, and_self, ↓reduceDIte]; exact hBitEq
+  · have hNotLe : ¬ (1 ≤ a ∧ a ≤ g.I) := fun h =>
+      haIn ⟨h.1, Nat.sub_one_lt_of_le (Nat.lt_of_lt_of_le Nat.zero_lt_one h.1) h.2⟩
+    dsimp only [AigerSeq.aigEnv]; simp only [hNotLe, ↓reduceDIte]
 
-/-- Automatic soundness of `Hier.computeSubFieldMasks` on `compileQSeqToAigSeq m = some g`,
-proving `RespectsFieldOutDeps` directly for `(flattenQSeq m).toSeqCircuit []` (`<= std3`)! -/
+private theorem respectsField_of_aiger_eq {nIn nReg nOut : Nat} {c : SeqCircuit}
+    (hCI : c.nIn = nIn) (hCO : c.nOut = nOut)
+    (g : AigerSeq) (hWf : g.Wf) (hI : g.I = nIn) (hL : g.L = nReg) (hO : g.O = nOut)
+    (hEq : g.toSeqCircuit [] = c)
+    (inL : PortLayout nIn) (outL : PortLayout nOut) :
+    let masks := computeSubFieldMasks g.toAig (PortLayout.cast hI.symm inL)
+      (PortLayout.cast hO.symm outL) g.outs
+    RespectsFieldOutDeps c (iface := ⟨nIn, nOut⟩) hCI hCO inL outL
+      (fun gIdx fIdx => (masks.getD gIdx.val 0).testBit fIdx.val) := by
+  rcases g with ⟨gI, gL, gO, gA, gLN, gLR, gOuts, gAnds⟩
+  dsimp only at hI hL hO hEq hWf
+  subst hI hL hO hEq
+  exact aigerSeq_subFieldMasks_respectsField hWf inL outL
+
+/-- Automatic soundness of `Hier.computeSubFieldMasks` on `compileQSeqToAigSeq m = some g`. -/
 theorem quartz_subFieldMasks_respectsField {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileQSeqToAigSeq m = some g)
@@ -174,26 +157,16 @@ theorem quartz_subFieldMasks_respectsField {In State Out : QType}
     let masks := computeSubFieldMasks g.toAig inLG outLG g.outs
     RespectsFieldOutDeps ((flattenQSeq m).toSeqCircuit [])
       (iface := ⟨[In.size].sum, [Out.size].sum⟩) rfl rfl inLayout outLayout
-      (fun gIdx fIdx => (masks.getD gIdx.val 0).testBit fIdx.val) := by
-  have hSnd := compileWordToAigSeq_sound (flattenQSeq m) (flattenQSeq_checkWf m hwf) hc
-  obtain ⟨hWfG, hI, hL, hO, _, hCirc⟩ := hSnd
-  have hEq := hCirc []
-  rcases g with ⟨gI, gL, gO, gA, gLN, gLR, gOuts, gAnds⟩
-  dsimp only at hI hL hO hEq hWfG
-  subst hI hL hO
-  have hRespG := aigerSeq_subFieldMasks_respectsField hWfG inLayout outLayout
-  simp only [AigerSeq.toSeqCircuit, WordModule.toSeqCircuit, SeqCircuit.mk.injEq,
-    true_and, heq_eq_eq] at hEq
-  rcases hEq with ⟨_, _, hOutF, _⟩
-  dsimp only [PortLayout.cast]
-  intro gIdx inp₁ inp₂ st hAg j hj
-  have h1 := congrFun (congrFun (congrFun hOutF inp₁) st) j
-  have h2 := congrFun (congrFun (congrFun hOutF inp₂) st) j
-  have hR := hRespG gIdx inp₁ inp₂ st hAg j hj
-  exact (h1.symm.trans hR).trans h2
+      (fun gIdx fIdx => (masks.getD gIdx.val 0).testBit fIdx.val) :=
+  let hSnd := compileWordToAigSeq_sound (flattenQSeq m) (flattenQSeq_checkWf m hwf) hc
+  respectsField_of_aiger_eq rfl rfl g hSnd.1 hSnd.2.1 hSnd.2.2.1 hSnd.2.2.2.1 (hSnd.2.2.2.2.2 [])
+    inLayout outLayout
 
-/-- Lift a compiled `QSeqModule` into `Cec.Seq.RModule`, reusing `Hier.computeSubFieldMasks`
-on `compileQSeqToAigSeq m = some g` to obtain its verified per-field `awaitDep` matrix! -/
+end
+
+@[expose] public section
+
+/-- Lift a compiled `QSeqModule` into `Cec.Seq.RModule` with AIG-extracted `awaitDep`. -/
 def RModule.ofQuartz {In State Out : QType} (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileQSeqToAigSeq m = some g)
     (inLayout : PortLayout [In.size].sum) (outLayout : PortLayout [Out.size].sum)
@@ -208,85 +181,17 @@ def RModule.ofQuartz {In State Out : QType} (m : QSeqModule In State Out) (hwf :
     (quartz_subFieldMasks_respectsField m hwf hc inLayout outLayout)
     guarantee
 
-/-- Lift a `QSeqModule` directly with a user-supplied `awaitDep` and `RespectsFieldOutDeps`
-(no AIG compilation required). -/
-def RModule.ofQuartzDirect {In State Out : QType} (m : QSeqModule In State Out)
-    (inLayout : PortLayout [In.size].sum) (outLayout : PortLayout [Out.size].sum)
-    (awaitDep : Fin outLayout.fields.size → Fin inLayout.fields.size → Bool)
-    (hResp : RespectsFieldOutDeps ((flattenQSeq m).toSeqCircuit [])
-      (iface := ⟨[In.size].sum, [Out.size].sum⟩) rfl rfl inLayout outLayout awaitDep)
-    (guarantee : Bits [In.size].sum → Bits [State.size].sum → Bits [Out.size].sum → Prop :=
-      fun _ _ _ => True) : RModule :=
-  RModule.ofSeqCircuit ((flattenQSeq m).toSeqCircuit []) inLayout outLayout awaitDep hResp guarantee
-
-/-- Lift a lowered structural gate-level netlist (`LoweredCircuit`) into `Cec.Seq.RModule`,
-reusing `Hier.computeSubFieldMasks` and `Hier.subFieldMasks_respectsField` directly! -/
-def RModule.ofLoweredNetlist (lc : LoweredCircuit) (hwf : lc.aig.Wf)
-    (inLayout : PortLayout lc.elabNet.piIds.size) (outLayout : PortLayout lc.elabNet.poSigs.size)
-    (guarantee : Bits lc.elabNet.piIds.size → Bits lc.elabNet.flops.size →
-      Bits lc.elabNet.poSigs.size → Prop := fun _ _ _ => True) : RModule :=
-  let masks := computeSubFieldMasks lc.aig inLayout outLayout lc.outLits
-  RModule.ofSeqCircuit lc.toSeqCircuit inLayout outLayout
-    (maskAwaitDep outLayout.fields.size inLayout.fields.size masks)
-    (by
-      have hResp := subFieldMasks_respectsField (nl := lc.elabNet) (g := lc.aig)
-        (nextLits := lc.nextLits) (outLits := lc.outLits) hwf
-        (iface := ⟨lc.elabNet.piIds.size, lc.elabNet.poSigs.size⟩) rfl rfl inLayout outLayout
-      intro gIdx inp₁ inp₂ st hAgree j hj
-      exact hResp gIdx inp₁ inp₂ st hAgree j hj)
-    guarantee
-
 /-- Lift a lowered structural netlist with an explicit `initOk` reset predicate into
-`Cec.Seq.SeqCircuit`. Legacy helper assuming external reset-compatibility; prefer
-`LoweredCircuit.toSeqCircuitHwInit` + `checkNetlistQuartzResetCompat` (S5-31). -/
+`Cec.Seq.SeqCircuit`. -/
 def loweredWithInitOk (lc : LoweredCircuit)
     (initOk : Bits lc.elabNet.flops.size → Prop) : SeqCircuit :=
   { lc.toSeqCircuit with initOk := initOk }
 
-/-- Hardware initial-state predicate induced directly by `lc.elabNet.inferredLatchResets`
-(closes S5-31: flops with async reset/preset start at their hardware reset bit; flops without
-async reset/preset remain unconstrained `.undef`). -/
-def loweredHwInitOk (lc : LoweredCircuit) : Bits lc.elabNet.flops.size → Prop :=
-  let resets := lc.elabNet.inferredLatchResets
-  fun s => ∀ j : Fin lc.elabNet.flops.size,
-    match resets.getD j.val .undef with
-    | .zero => s j = false
-    | .one => s j = true
-    | .undef => True
-
-/-- Convert `lc` to a `SeqCircuit` whose `initOk` is its actual hardware `inferredLatchResets`
-predicate (no synthetic `initOk` overwrite, closing S5-31). -/
-def loweredToSeqCircuitHwInit (lc : LoweredCircuit) : SeqCircuit :=
-  { lc.toSeqCircuit with initOk := loweredHwInitOk lc }
-
-/-- Lift `loweredToSeqCircuitHwInit lc` into `Cec.Seq.RModule` using AIG-extracted field masks
-and actual hardware latch reset behavior (`inferredLatchResets`, closing S5-31). -/
-def RModule.ofLoweredNetlistHwInit (lc : LoweredCircuit) (hwf : lc.aig.Wf)
-    (inLayout : PortLayout lc.elabNet.piIds.size) (outLayout : PortLayout lc.elabNet.poSigs.size)
-    (guarantee : Bits lc.elabNet.piIds.size → Bits lc.elabNet.flops.size →
-      Bits lc.elabNet.poSigs.size → Prop := fun _ _ _ => True) : RModule :=
-  let masks := computeSubFieldMasks lc.aig inLayout outLayout lc.outLits
-  RModule.ofSeqCircuit (loweredToSeqCircuitHwInit lc) inLayout outLayout
-    (maskAwaitDep outLayout.fields.size inLayout.fields.size masks)
-    (by
-      have hResp := subFieldMasks_respectsField (nl := lc.elabNet) (g := lc.aig)
-        (nextLits := lc.nextLits) (outLits := lc.outLits) hwf
-        (iface := ⟨lc.elabNet.piIds.size, lc.elabNet.poSigs.size⟩) rfl rfl inLayout outLayout
-      intro gIdx inp₁ inp₂ st hAgree j hj
-      exact hResp gIdx inp₁ inp₂ st hAgree j hj)
-    guarantee
-
-/-- Single-latch reset refinement check: if the gold Quartz latch requires `.zero` or `.one`,
-the hardware netlist latch MUST have the exact same asynchronous reset value (`.undef` or
-opposite polarity is rejected). -/
+/-- Single-latch reset refinement check against a gold Quartz `LatchReset`. -/
 def checkLatchResetRefines (rImpl rGold : LatchReset) : Bool :=
-  match rGold with
-  | .undef => true
-  | .zero => rImpl == .zero
-  | .one => rImpl == .one
+  LatchReset.casesOn rGold (rImpl == .zero) (rImpl == .one) true
 
-/-- Decidable hardware-vs-Quartz reset compatibility checker (closes S5-31): verifies that `lc`'s
-actual hardware `inferredLatchResets` refines `g.latchReset` bit-for-bit across all latches. -/
+/-- Decidable hardware-vs-Quartz reset compatibility checker across all latches. -/
 def checkNetlistQuartzResetCompat (g : AigerSeq) (lc : LoweredCircuit) : Bool :=
   (lc.elabNet.flops.size == g.L) &&
   (List.finRange lc.elabNet.flops.size).all fun j =>
@@ -303,12 +208,63 @@ def RModule.ofLoweredNetlistInit (lc : LoweredCircuit) (hwf : lc.aig.Wf)
   let masks := computeSubFieldMasks lc.aig inLayout outLayout lc.outLits
   RModule.ofSeqCircuit (loweredWithInitOk lc initOk) inLayout outLayout
     (maskAwaitDep outLayout.fields.size inLayout.fields.size masks)
-    (by
-      have hResp := subFieldMasks_respectsField (nl := lc.elabNet) (g := lc.aig)
-        (nextLits := lc.nextLits) (outLits := lc.outLits) hwf
-        (iface := ⟨lc.elabNet.piIds.size, lc.elabNet.poSigs.size⟩) rfl rfl inLayout outLayout
-      intro gIdx inp₁ inp₂ st hAgree j hj
-      exact hResp gIdx inp₁ inp₂ st hAgree j hj)
+    (subFieldMasks_respectsField (nl := lc.elabNet) (g := lc.aig)
+      (nextLits := lc.nextLits) (outLits := lc.outLits) hwf
+      (iface := ⟨lc.elabNet.piIds.size, lc.elabNet.poSigs.size⟩) rfl rfl inLayout outLayout)
+    guarantee
+
+end
+
+public section
+
+/-- Hardware initial-state predicate induced directly by `lc.elabNet.inferredLatchResets`. -/
+def loweredHwInitOk (lc : LoweredCircuit) : Bits lc.elabNet.flops.size → Prop :=
+  let resets := lc.elabNet.inferredLatchResets
+  fun s => ∀ j : Fin lc.elabNet.flops.size,
+    LatchReset.casesOn (resets.getD j.val .undef) (s j = false) (s j = true) True
+
+/-- Lift a `QSeqModule` directly with a user-supplied `awaitDep` and `RespectsFieldOutDeps`. -/
+def RModule.ofQuartzDirect {In State Out : QType} (m : QSeqModule In State Out)
+    (inLayout : PortLayout [In.size].sum) (outLayout : PortLayout [Out.size].sum)
+    (awaitDep : Fin outLayout.fields.size → Fin inLayout.fields.size → Bool)
+    (hResp : RespectsFieldOutDeps ((flattenQSeq m).toSeqCircuit [])
+      (iface := ⟨[In.size].sum, [Out.size].sum⟩) rfl rfl inLayout outLayout awaitDep)
+    (guarantee : Bits [In.size].sum → Bits [State.size].sum → Bits [Out.size].sum → Prop :=
+      fun _ _ _ => True) : RModule :=
+  RModule.ofSeqCircuit ((flattenQSeq m).toSeqCircuit []) inLayout outLayout awaitDep hResp guarantee
+
+/-- Lift a lowered structural gate-level netlist (`LoweredCircuit`) into `Cec.Seq.RModule`. -/
+def RModule.ofLoweredNetlist (lc : LoweredCircuit) (hwf : lc.aig.Wf)
+    (inLayout : PortLayout lc.elabNet.piIds.size) (outLayout : PortLayout lc.elabNet.poSigs.size)
+    (guarantee : Bits lc.elabNet.piIds.size → Bits lc.elabNet.flops.size →
+      Bits lc.elabNet.poSigs.size → Prop := fun _ _ _ => True) : RModule :=
+  let masks := computeSubFieldMasks lc.aig inLayout outLayout lc.outLits
+  RModule.ofSeqCircuit lc.toSeqCircuit inLayout outLayout
+    (maskAwaitDep outLayout.fields.size inLayout.fields.size masks)
+    (subFieldMasks_respectsField (nl := lc.elabNet) (g := lc.aig)
+      (nextLits := lc.nextLits) (outLits := lc.outLits) hwf
+      (iface := ⟨lc.elabNet.piIds.size, lc.elabNet.poSigs.size⟩) rfl rfl inLayout outLayout)
+    guarantee
+
+end
+
+@[expose] public section
+
+/-- Convert `lc` to a `SeqCircuit` whose `initOk` is its actual hardware `inferredLatchResets`. -/
+def loweredToSeqCircuitHwInit (lc : LoweredCircuit) : SeqCircuit :=
+  { lc.toSeqCircuit with initOk := loweredHwInitOk lc }
+
+/-- Lift `loweredToSeqCircuitHwInit lc` into `Cec.Seq.RModule` using AIG-extracted field masks. -/
+def RModule.ofLoweredNetlistHwInit (lc : LoweredCircuit) (hwf : lc.aig.Wf)
+    (inLayout : PortLayout lc.elabNet.piIds.size) (outLayout : PortLayout lc.elabNet.poSigs.size)
+    (guarantee : Bits lc.elabNet.piIds.size → Bits lc.elabNet.flops.size →
+      Bits lc.elabNet.poSigs.size → Prop := fun _ _ _ => True) : RModule :=
+  let masks := computeSubFieldMasks lc.aig inLayout outLayout lc.outLits
+  RModule.ofSeqCircuit (loweredToSeqCircuitHwInit lc) inLayout outLayout
+    (maskAwaitDep outLayout.fields.size inLayout.fields.size masks)
+    (subFieldMasks_respectsField (nl := lc.elabNet) (g := lc.aig)
+      (nextLits := lc.nextLits) (outLits := lc.outLits) hwf
+      (iface := ⟨lc.elabNet.piIds.size, lc.elabNet.poSigs.size⟩) rfl rfl inLayout outLayout)
     guarantee
 
 end
@@ -326,8 +282,26 @@ theorem ofQuartz_awaitDep_eq {In State Out : QType} (m : QSeqModule In State Out
     (gIdx : Fin outLayout.fields.size) (fIdx : Fin inLayout.fields.size) :
     (RModule.ofQuartz m hwf hc inLayout outLayout).awaitDep gIdx fIdx =
       ((computeSubFieldMasks g.toAig (PortLayout.cast hI.symm inLayout)
-          (PortLayout.cast hO.symm outLayout) g.outs).getD gIdx.val 0).testBit fIdx.val := by
+          (PortLayout.cast hO.symm outLayout) g.outs).getD gIdx.val 0).testBit fIdx.val :=
   rfl
+
+private theorem traceEquiv_replace_initOk {cG : SeqCircuit} {lc : LoweredCircuit}
+    {hIn : lc.elabNet.piIds.size = cG.nIn} {hOut : lc.elabNet.poSigs.size = cG.nOut}
+    {R : Bits cG.nReg → Bits lc.elabNet.flops.size → Prop}
+    (initOk : Bits lc.elabNet.flops.size → Prop)
+    (hTE : TraceEquiv cG lc.toSeqCircuit hIn hOut R) :
+    TraceEquiv cG { lc.toSeqCircuit with initOk := initOk } hIn hOut R := by
+  intro sG0 sI0 hIG _ hR tr trI hAG _ t
+  have hStEq : ∀ k, stateAt { lc.toSeqCircuit with initOk := initOk } sI0 trI k =
+      stateAt lc.toSeqCircuit sI0 trI k := by
+    intro k; induction k with
+    | zero => rfl
+    | succ k ih => rw [stateAt_succ, stateAt_succ, ih]
+  have hRunEq : (runTrace { lc.toSeqCircuit with initOk := initOk } sI0 trI t).2 =
+      (runTrace lc.toSeqCircuit sI0 trI t).2 := by
+    rw [runTrace_snd, runTrace_snd, hStEq t]
+  rw [hRunEq]
+  exact hTE sG0 sI0 hIG trivial hR tr hAG (fun _ => trivial) t
 
 /-- Lift a `TraceEquiv` between a Quartz `QSeqModule` and a lowered structural netlist
 (with matching initial-state predicate `initOk`) to `RModule.Refines` (`<= std3`). -/
@@ -349,32 +323,13 @@ theorem loweredNetlist_refines_quartz_of_traceEquiv {In State Out : QType}
       (RModule.ofQuartz m hwf hc inLQ outLQ)
       hIn hOut := by
   intro initN
-  have hTEN : TraceEquiv ((flattenQSeq m).toSeqCircuit []) (loweredWithInitOk lc initN) hIn hOut
-      (fun sG sI => Bits.cast hReg sI = sG) := by
-    intro sG0 sI0 hIG _ hR tr trI hAG hAI t
-    have hStEq : ∀ k, stateAt (loweredWithInitOk lc initN) sI0 trI k =
-        stateAt lc.toSeqCircuit sI0 trI k := by
-      intro k
-      induction k with
-      | zero => rfl
-      | succ k ih =>
-        simp only [stateAt_succ, ih]
-        rfl
-    have hRunEq : (runTrace (loweredWithInitOk lc initN) sI0 trI t).2 =
-        (runTrace lc.toSeqCircuit sI0 trI t).2 := by
-      simp only [runTrace_snd, hStEq t]
-      rfl
-    rw [hRunEq]
-    exact hTE sG0 sI0 hIG trivial hR tr hAG (fun _ => trivial) t
   unfold RModule.ofLoweredNetlistInit RModule.ofQuartz
-  exact RModule.ofSeqCircuit_refines_of_traceEquiv hTEN
-    (fun _ _ => by simp [WordModule.toSeqCircuit]) (fun _ _ => trivial)
+  exact RModule.ofSeqCircuit_refines_of_traceEquiv (traceEquiv_replace_initOk initN hTE)
+    (fun _ _ _ h => nomatch h) (fun _ _ => trivial)
     (fun sI0 hInitI => ⟨Bits.cast hReg sI0, hInitI, rfl⟩)
     inLN outLN _ _ inLQ outLQ _ _
 
-/-- Direct FRAIG-certified leaf bridge: if `verifyCecFraig` proves `m : QSeqModule` equivalent
-to `lowerNetlist vmod lib = .ok lc`, then `RModule.ofLoweredNetlistInit lc ⊑ RModule.ofQuartz m`
-(`<= std3`)! -/
+/-- Direct FRAIG-certified leaf bridge: `RModule.ofLoweredNetlistInit lc ⊑ RModule.ofQuartz m`. -/
 theorem loweredNetlist_refines_quartz_of_fraig {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileQSeqToAigSeq m = some g)
@@ -401,22 +356,17 @@ theorem loweredNetlist_refines_quartz_of_fraig {In State Out : QType}
     RModule.Refines
       (RModule.ofLoweredNetlistInit lc (lower_step_sound vmod lib lc hlow).1 initN inLN outLN)
       (RModule.ofQuartz m hwf hc inLQ outLQ)
-      hIn' hOut' := by
-  have hTE := (quartzSeq_traceEquiv_loweredNetlist m hwf hc hlow hIn hReg hOut
-    hOutSz hNextSz hchk fuel steps hver).2
-  exact loweredNetlist_refines_quartz_of_traceEquiv m hwf hc
+      hIn' hOut' :=
+  loweredNetlist_refines_quartz_of_traceEquiv m hwf hc
     (lower_step_sound vmod lib lc hlow).1
     (hIn.trans (sum_singleton In.size).symm)
     (hReg.trans (sum_singleton State.size).symm)
     (hOut.trans (sum_singleton Out.size).symm)
-    inLQ outLQ inLN outLN hTE
+    inLQ outLQ inLN outLN
+    (quartzSeq_traceEquiv_loweredNetlist m hwf hc hlow hIn hReg hOut
+      hOutSz hNextSz hchk fuel steps hver).2
 
-/-- **Compositional Quartz-vs-Netlist Refinement (`quartz_par_netlist_refines`, `<= std3`):**
-Given two Quartz reference modules `m₁, m₂` lifted via `RModule.ofQuartz` and two lowered
-structural gate-level netlists `lc₁, lc₂` lifted via `RModule.ofLoweredNetlistInit` with
-matching acyclic peer wiring (`ParWireMap`, `checkFieldAcyclic`), compositional leaf refinements
-lift directly to parallel system refinement `(N₁ ‖ N₂) ⊑ (Q₁ ‖ Q₂)` — with zero flattening and
-supporting bidirectional `valid`/`ready` false cycles! -/
+/-- Compositional Quartz-vs-Netlist refinement `(N₁ ‖ N₂) ⊑ (Q₁ ‖ Q₂)` (`<= std3`). -/
 theorem quartz_par_netlist_refines
     {In₁ State₁ Out₁ In₂ State₂ Out₂ : QType}
     (m₁ : QSeqModule In₁ State₁ Out₁) (hwf₁ : m₁.Wf)
@@ -472,9 +422,33 @@ theorem quartz_par_netlist_refines
 
 /-! ## 3. Hardware-Reset-Verified Quartz ↔ Netlist Refinement (`S5-31`, `<= std3`) -/
 
-/-- Soundness of `checkNetlistQuartzResetCompat`: when hardware `inferredLatchResets` matches
-the compiled Quartz `g.latchReset`, every hardware-valid initial state `lc.hwInitOk sI` is a
-valid initial state of `(flattenQSeq m).toSeqCircuit []` (no `initOk` overwrite!). -/
+private theorem resetCompat_of_aiger_eq {nReg : Nat} {c : SeqCircuit} (hCR : c.nReg = nReg)
+    (g : AigerSeq) (hL : g.L = nReg) (hEq : g.toSeqCircuit [] = c)
+    (lc : LoweredCircuit) (hReg : lc.elabNet.flops.size = nReg)
+    (hCompat : checkNetlistQuartzResetCompat g lc = true)
+    (sI : Bits lc.elabNet.flops.size) (hHw : loweredHwInitOk lc sI) :
+    c.initOk (Bits.cast (hReg.trans hCR.symm) sI) := by
+  subst hEq; subst hL
+  have hAll := ((Bool.and_eq_true _ _).mp hCompat).2
+  intro i
+  let j : Fin lc.elabNet.flops.size := ⟨i.val, hReg.symm ▸ i.isLt⟩
+  have hjCompat := List.all_eq_true.mp hAll j (List.mem_finRange j)
+  have hjHw := hHw j
+  change match g.latchReset.getD i.val .undef with
+    | .zero => sI j = false | .one => sI j = true | .undef => True
+  cases hG : g.latchReset.getD i.val .undef with
+  | undef => trivial
+  | zero =>
+    dsimp only [checkLatchResetRefines] at hjCompat
+    rw [hG] at hjCompat
+    rw [beq_iff_eq.mp hjCompat] at hjHw; exact hjHw
+  | one =>
+    dsimp only [checkLatchResetRefines] at hjCompat
+    rw [hG] at hjCompat
+    rw [beq_iff_eq.mp hjCompat] at hjHw; exact hjHw
+
+/-- Soundness of `checkNetlistQuartzResetCompat`: hardware-valid initial states satisfy the
+compiled Quartz initial-state predicate. -/
 theorem checkNetlistQuartzResetCompat_sound {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileQSeqToAigSeq m = some g)
@@ -482,48 +456,11 @@ theorem checkNetlistQuartzResetCompat_sound {In State Out : QType}
     (hReg : lc.elabNet.flops.size = [State.size].sum)
     (hCompat : checkNetlistQuartzResetCompat g lc = true) :
     ∀ sI : Bits lc.elabNet.flops.size,
-      loweredHwInitOk lc sI → ((flattenQSeq m).toSeqCircuit []).initOk (Bits.cast hReg sI) := by
-  have hSnd := compileWordToAigSeq_sound (flattenQSeq m) (flattenQSeq_checkWf m hwf) hc
-  obtain ⟨_, hI, hL, hO, _, hCirc⟩ := hSnd
-  have hEq := hCirc []
-  unfold checkNetlistQuartzResetCompat at hCompat
-  simp only [Bool.and_eq_true, beq_iff_eq] at hCompat
-  rcases hCompat with ⟨_, hAll⟩
-  rcases g with ⟨gI, gL, gO, gA, gLN, gLR, gOuts, gAnds⟩
-  dsimp only at hI hL hO hEq hAll
-  subst hI hL hO
-  simp only [AigerSeq.toSeqCircuit, WordModule.toSeqCircuit, SeqCircuit.mk.injEq,
-    true_and, heq_eq_eq] at hEq
-  rcases hEq with ⟨hInitEq, _, _, _⟩
-  intro sI hHw
-  have hInitS := congrFun hInitEq (Bits.cast hReg sI)
-  dsimp only [WordModule.toSeqCircuit]
-  rw [← hInitS]
-  intro i
-  let j : Fin lc.elabNet.flops.size := ⟨i.val, hReg.symm ▸ i.isLt⟩
-  have hjCompat := List.all_eq_true.mp hAll j (List.mem_finRange j)
-  have hjHw := hHw j
-  have hBit : Bits.cast hReg sI i = sI j := rfl
-  rw [hBit]
-  dsimp only [checkLatchResetRefines] at hjCompat
-  cases hG : gLR.getD i.val .undef with
-  | undef => trivial
-  | zero =>
-    rw [hG] at hjCompat
-    have hImpl : lc.elabNet.inferredLatchResets.getD j.val .undef = .zero :=
-      beq_iff_eq.mp hjCompat
-    rw [hImpl] at hjHw
-    exact hjHw
-  | one =>
-    rw [hG] at hjCompat
-    have hImpl : lc.elabNet.inferredLatchResets.getD j.val .undef = .one :=
-      beq_iff_eq.mp hjCompat
-    rw [hImpl] at hjHw
-    exact hjHw
+      loweredHwInitOk lc sI → ((flattenQSeq m).toSeqCircuit []).initOk (Bits.cast hReg sI) :=
+  let hSnd := compileWordToAigSeq_sound (flattenQSeq m) (flattenQSeq_checkWf m hwf) hc
+  resetCompat_of_aiger_eq rfl g hSnd.2.2.1 (hSnd.2.2.2.2.2 []) lc hReg hCompat
 
-/-- Negative soundness of `checkNetlistQuartzResetCompat`: any flop whose hardware reset is
-unconstrained (`.undef`) or mismatches a deterministic Quartz reset (`.zero`/`.one`) is
-rejected. -/
+/-- Negative soundness of `checkNetlistQuartzResetCompat`. -/
 theorem checkNetlistQuartzResetCompat_rejects_mismatch (g : AigerSeq) (lc : LoweredCircuit)
     (hBad : ∃ j : Fin lc.elabNet.flops.size,
       (g.latchReset.getD j.val .undef = .zero ∧
@@ -536,18 +473,14 @@ theorem checkNetlistQuartzResetCompat_rejects_mismatch (g : AigerSeq) (lc : Lowe
   cases hSz : (lc.elabNet.flops.size == g.L) with
   | false => rfl
   | true =>
-    simp only [Bool.true_and]
-    rw [List.all_eq_false]
+    rw [Bool.true_and, List.all_eq_false]
     refine ⟨j, List.mem_finRange j, ?_⟩
-    rcases hMis with ⟨hG, hNe⟩ | ⟨hG, hNe⟩
-    · cases hR : lc.elabNet.inferredLatchResets.getD j.val .undef <;>
-        simp_all [checkLatchResetRefines]
-    · cases hR : lc.elabNet.inferredLatchResets.getD j.val .undef <;>
-        simp_all [checkLatchResetRefines]
+    dsimp only [checkLatchResetRefines]
+    rcases hMis with ⟨hG, hNe⟩ | ⟨hG, hNe⟩ <;>
+      (rw [hG]; cases hR : lc.elabNet.inferredLatchResets.getD j.val .undef <;>
+        first | exact absurd hR hNe | decide)
 
-/-- Hardware-reset-verified leaf refinement (`S5-31`, `<= std3`): lifts `TraceEquiv` +
-`checkNetlistQuartzResetCompat` to `RModule.Refines` using `RModule.ofLoweredNetlistHwInit`
-with ZERO synthetic `initOk` overwrite! -/
+/-- Hardware-reset-verified leaf refinement (`S5-31`, `<= std3`). -/
 theorem loweredNetlistHwInit_refines_quartz_of_traceEquiv {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileQSeqToAigSeq m = some g)
@@ -565,33 +498,13 @@ theorem loweredNetlistHwInit_refines_quartz_of_traceEquiv {In State Out : QType}
       (RModule.ofQuartz m hwf hc inLQ outLQ)
       hIn hOut := by
   have hInitRef := checkNetlistQuartzResetCompat_sound m hwf hc hReg hCompat
-  have hTEN : TraceEquiv ((flattenQSeq m).toSeqCircuit []) (loweredToSeqCircuitHwInit lc) hIn hOut
-      (fun sG sI => Bits.cast hReg sI = sG) := by
-    intro sG0 sI0 hIG _ hR tr trI hAG hAI t
-    have hStEq : ∀ k, stateAt (loweredToSeqCircuitHwInit lc) sI0 trI k =
-        stateAt lc.toSeqCircuit sI0 trI k := by
-      intro k
-      induction k with
-      | zero => rfl
-      | succ k ih =>
-        simp only [stateAt_succ, ih]
-        rfl
-    have hRunEq : (runTrace (loweredToSeqCircuitHwInit lc) sI0 trI t).2 =
-        (runTrace lc.toSeqCircuit sI0 trI t).2 := by
-      simp only [runTrace_snd, hStEq t]
-      rfl
-    rw [hRunEq]
-    exact hTE sG0 sI0 hIG trivial hR tr hAG (fun _ => trivial) t
   unfold RModule.ofLoweredNetlistHwInit RModule.ofQuartz
-  exact RModule.ofSeqCircuit_refines_of_traceEquiv hTEN
-    (fun _ _ => by simp [WordModule.toSeqCircuit]) (fun _ _ => trivial)
+  exact RModule.ofSeqCircuit_refines_of_traceEquiv (traceEquiv_replace_initOk _ hTE)
+    (fun _ _ _ h => nomatch h) (fun _ _ => trivial)
     (fun sI0 hInitI => ⟨Bits.cast hReg sI0, hInitRef sI0 hInitI, rfl⟩)
     inLN outLN _ _ inLQ outLQ _ _
 
-/-- Direct FRAIG + hardware-reset-verified leaf bridge (`S5-31`, `<= std3`): verifies BOTH
-combinational/sequential step equivalence (`verifyCecFraig`) AND hardware latch reset
-compatibility (`checkNetlistQuartzResetCompat`), yielding
-`RModule.ofLoweredNetlistHwInit lc ⊑ RModule.ofQuartz m` with NO `initOk` bypass! -/
+/-- Direct FRAIG + hardware-reset-verified leaf bridge (`S5-31`, `<= std3`). -/
 theorem loweredNetlistHwInit_refines_quartz_of_fraig {In State Out : QType}
     (m : QSeqModule In State Out) (hwf : m.Wf)
     {g : AigerSeq} (hc : compileQSeqToAigSeq m = some g)
@@ -615,19 +528,17 @@ theorem loweredNetlistHwInit_refines_quartz_of_fraig {In State Out : QType}
     RModule.Refines
       (RModule.ofLoweredNetlistHwInit lc (lower_step_sound vmod lib lc hlow).1 inLN outLN)
       (RModule.ofQuartz m hwf hc inLQ outLQ)
-      hIn' hOut' := by
-  have hTE := (quartzSeq_traceEquiv_loweredNetlist m hwf hc hlow hIn hReg hOut
-    hOutSz hNextSz hchk fuel steps hver).2
-  exact loweredNetlistHwInit_refines_quartz_of_traceEquiv m hwf hc
+      hIn' hOut' :=
+  loweredNetlistHwInit_refines_quartz_of_traceEquiv m hwf hc
     (lower_step_sound vmod lib lc hlow).1
     (hIn.trans (sum_singleton In.size).symm)
     (hReg.trans (sum_singleton State.size).symm)
     (hOut.trans (sum_singleton Out.size).symm)
-    inLQ outLQ inLN outLN hCompat hTE
+    inLQ outLQ inLN outLN hCompat
+    (quartzSeq_traceEquiv_loweredNetlist m hwf hc hlow hIn hReg hOut
+      hOutSz hNextSz hchk fuel steps hver).2
 
-/-- **Hardware-Reset-Verified Compositional Quartz-vs-Netlist Refinement (`S5-31`, `<= std3`):**
-Lifts hardware-reset-checked leaf refinements `(N₁_hwInit ⊑ Q₁)` and `(N₂_hwInit ⊑ Q₂)`
-(with ZERO `initOk` overwrite!) to parallel composition `(N₁_hwInit ‖ N₂_hwInit) ⊑ (Q₁ ‖ Q₂)`. -/
+/-- Hardware-reset-verified compositional Quartz-vs-Netlist refinement (`S5-31`, `<= std3`). -/
 theorem quartz_par_netlistHwInit_refines
     {In₁ State₁ Out₁ In₂ State₂ Out₂ : QType}
     (m₁ : QSeqModule In₁ State₁ Out₁) (hwf₁ : m₁.Wf)
