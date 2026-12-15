@@ -90,7 +90,7 @@ private theorem qCsrSubsys_vexReset_zero_and_debugResetSync_preserved
   generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
   generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
   generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-  dsimp only [qDebugResetSync, mkSeq, stepDebugResetSync, qClockGate,
+  dsimp (config := { zeta := false }) only [qDebugResetSync, mkSeq, stepDebugResetSync, qClockGate,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QExpr.btrue, QExpr.bfalse]
@@ -115,22 +115,20 @@ private theorem qCramAxiSoc_vexReset_zero_and_debugResetSync_preserved
   dsimp only [QPath.get, QType.structGetAt] at hPos hRst hTrst hDbgOut
   subst hPos; subst hRst; subst hTrst; subst hDbgOut
   have hFactor :
+      let res := qCramAxiSoc.stepFn soc
+        ((1#1, tkAon, tkNeg, ()), 0#1, 1#1, dAw, dW, dBr, dAr, dRr, pRsp, m2W, m2R,
+         irqs, eMb, cuE, trim, 0#1, idleE, mbSr, ())
       ∃ csrIn : CsrSubsysIn.qtype.interp,
         qget(csrIn.ticks.tickAclk) = 1#1 ∧
         qget(csrIn.rst) = 0#1 ∧
         qget(csrIn.debugResetOut) = 0#1 ∧
-        qget((qCramAxiSoc.stepFn soc
-          ((1#1, tkAon, tkNeg, ()), 0#1, 1#1, dAw, dW, dBr, dAr, dRr, pRsp, m2W, m2R,
-           irqs, eMb, cuE, trim, 0#1, idleE, mbSr, ())).2 .vexReset) =
+        qget(res.2 .vexReset) =
           qget((qCsrSubsys.stepFn qget(soc.csrSubsys) csrIn).2 .vexReset) ∧
-        qget((qCramAxiSoc.stepFn soc
-          ((1#1, tkAon, tkNeg, ()), 0#1, 1#1, dAw, dW, dBr, dAr, dRr, pRsp, m2W, m2R,
-           irqs, eMb, cuE, trim, 0#1, idleE, mbSr, ())).2 .vexDebugReset) = 0#1 ∧
-        qget((qCramAxiSoc.stepFn soc
-          ((1#1, tkAon, tkNeg, ()), 0#1, 1#1, dAw, dW, dBr, dAr, dRr, pRsp, m2W, m2R,
-           irqs, eMb, cuE, trim, 0#1, idleE, mbSr, ())).1 .csrSubsys) =
+        qget(res.2 .vexDebugReset) = 0#1 ∧
+        qget(res.1 .csrSubsys) =
           (qCsrSubsys.stepFn qget(soc.csrSubsys) csrIn).1 := by
-    dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
+    dsimp (config := { zeta := false }) only [QSeqModule.stepFn, qCramAxiSoc, mkSeq,
+      cramAxiSocStepFn]
     repeat rw [FastWf.bindQFns_interp]
     generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
     generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
@@ -139,19 +137,15 @@ private theorem qCramAxiSoc_vexReset_zero_and_debugResetSync_preserved
     generalize (SramWrappers.qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
     generalize (CsrBus.csrBridgeFn QType.interp QType.interpFn).interp = brFn
     generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+    dsimp (config := { zeta := false }) only [QFns.interp, QEExpr.interp, QExpr.interp,
+      QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
       QType.default, QType.defaultStruct, QExpr.btrue, QExpr.bfalse]
     exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨csrIn, hA, hR, hD, hVexRst, hDbgRst, hCsrSt⟩ := hFactor
   have hCsr := qCsrSubsys_vexReset_zero_and_debugResetSync_preserved
     qget(soc.csrSubsys) csrIn hA hR hD hSync
-  refine ⟨hVexRst.trans hCsr.1, hDbgRst, ?_⟩
-  have hLift : ∀ (s1 : CramAxiSocState.interp) (c1 : CsrSubsysState.interp),
-      qget(s1.csrSubsys) = c1 → qget(c1.debugResetSync) = (0#1, 0#1, ()) →
-      qget(s1.csrSubsys.debugResetSync) = (0#1, 0#1, ()) := by
-    intro s1 c1 hEq hS; subst hEq; exact hS
-  exact hLift _ _ hCsrSt hCsr.2
+  exact ⟨hVexRst.trans hCsr.1, hDbgRst,
+    (congrArg (fun c : CsrSubsysState.interp => qget(c.debugResetSync)) hCsrSt).trans hCsr.2⟩
 
 /-- `qCramAxiSoc.stepFn` emits `vexDebugReset = 0#1` whenever `jtagTrstN = 1#1`. -/
 private theorem qCramAxiSoc_vexDebugReset_zero
@@ -171,12 +165,11 @@ private theorem qCramAxiSoc_vexDebugReset_zero
   generalize (SramWrappers.qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
   generalize (CsrBus.csrBridgeFn QType.interp QType.interpFn).interp = brFn
   generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+  dsimp (config := { zeta := false }) only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp,
+    QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QExpr.btrue, QExpr.bfalse]
   rfl
 
-set_option maxRecDepth 200000 in
 /-- Whole-chip single-step functional decomposition exposing `soc` next state and all public
 external/mailbox/M2/IBus outputs (`<= std3`). -/
 theorem baochip1x_step_full_decomp
@@ -196,52 +189,36 @@ theorem baochip1x_step_full_decomp
     qget(res.2 .m2Rready) = qget(socRes.2 .m2Rready) ∧
     qget(res.2 .mboxRam0) = qget(socRes.2 .mboxRam0) ∧
     qget(res.2 .mboxRam1) = qget(socRes.2 .mboxRam1) := by
-  rcases s with ⟨vexSt, sramSt, socSt, ⟨⟩⟩
-  rcases e with ⟨tks, tSe, ⟨rst, jTr, j, iRsp, iMon, pRsp, m2W, m2R, irqs, eMb, dU, dMm, trim,
-    ⟨aclk, trm, cB, cA, rB, rIT, rDT, rDD, qB, qIT, qDT, qDD, ⟨⟩⟩, mExt, ⟨⟩⟩, ⟨⟩⟩
+  rcases e with ⟨tks, tSe, func, ⟨⟩⟩
   dsimp only [QPath.get, QType.structGetAt] at hTk hS hCa
-  subst hTk; subst hS; subst hCa
-  match qB, qIT, qDT, qDD with
-  | .cons b0 (.cons b1 (.cons b2 (.cons b3 .nil))),
-    .cons i0 (.cons i1 (.cons i2 (.cons i3 .nil))),
-    .cons t0 (.cons t1 (.cons t2 (.cons t3 .nil))),
-    .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))) =>
-  let st0 : Baochip1xState.interp := (vexSt, sramSt, socSt, ())
-  let inp0 : Baochip1xIn.interp :=
-    (rst, jTr, j, iRsp, iMon, pRsp, m2W, m2R, irqs, eMb, dU, dMm, trim,
-      (aclk, trm, cB, 0#1, rB, rIT, rDT, rDD,
-        .cons b0 (.cons b1 (.cons b2 (.cons b3 .nil))),
-        .cons i0 (.cons i1 (.cons i2 (.cons i3 .nil))),
-        .cons t0 (.cons t1 (.cons t2 (.cons t3 .nil))),
-        .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))), ()), mExt, ())
-  change
-    let res := qBaochip1xSiliconWrap.stepFn st0 (ClockTicks5.allActive, 0#1, inp0, ())
-    let socRes := qCramAxiSoc.stepFn qget(st0.soc)
-      (socInOfBaochip1x st0 ClockTicks5.allActive inp0)
-    let vexRes := Core.qVexRiscvCore.stepFn qget(st0.vexCore)
-      (vexInOfBaochip1x st0 (ClockTicks5.allActive, 0#1, inp0, ()))
-    qget(res.1 .soc) = socRes.1 ∧ qget(res.2 .ibusCmd) = qget(vexRes.2 .ibusCmd) ∧
-    qget(res.2 .m2Aw) = qget(socRes.2 .m2Aw) ∧ qget(res.2 .m2W) = qget(socRes.2 .m2W) ∧
-    qget(res.2 .m2Bready) = qget(socRes.2 .m2Bready) ∧ qget(res.2 .m2Ar) = qget(socRes.2 .m2Ar) ∧
-    qget(res.2 .m2Rready) = qget(socRes.2 .m2Rready) ∧
-    qget(res.2 .mboxRam0) = qget(socRes.2 .mboxRam0) ∧
-    qget(res.2 .mboxRam1) = qget(socRes.2 .mboxRam1)
+  subst hTk; subst hS
   rw [qBaochip1xSiliconWrap_functional_transparent, qBaochip1x_stepFn_eq]
   dsimp only [baochip1xCoreStepFn]
   erw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
        FastWf.bindQFns_interp, FastWf.bindQFns_interp]
-  dsimp only [socInOfBaochip1x, vexInOfBaochip1x, st0, inp0, QSeqModule.stepFn, combEval]
+  dsimp only [socInOfBaochip1x, vexInOfBaochip1x, QSeqModule.stepFn, combEval]
   generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
   generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
   generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
   generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
   generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
+  rcases s with ⟨vexSt, sramSt, socSt, ⟨⟩⟩
+  rcases func with ⟨rst, jTr, j, iRsp, iMon, pRsp, m2W, m2R, irqs, eMb, dU, dMm, trim,
+    ⟨aclk, trm, cB, cA, rB, rIT, rDT, rDD, qB, qIT, qDT, qDD, ⟨⟩⟩, mExt, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hCa; subst hCa
+  match qB, qIT, qDT, qDD with
+  | .cons b0 (.cons b1 (.cons b2 (.cons b3 .nil))),
+    .cons i0 (.cons i1 (.cons i2 (.cons i3 .nil))),
+    .cons t0 (.cons t1 (.cons t2 (.cons t3 .nil))),
+    .cons d0 (.cons d1 (.cons d2 (.cons d3 .nil))) =>
   generalize Baochip1xState.default = dSt; rcases dSt with ⟨_, _, _, ⟨⟩⟩
   generalize VexCacheSramsStepIn.default = dCs; rcases dCs with ⟨_, _, _, _, ⟨⟩⟩
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
-    QType.defaultStruct, mkSocInFromMoore, mkVexInFromSocOut, ClockTicks5.allActive,
-    QVec.getD, QVec.replicate, QVec.modify]
+  generalize Baochip1xOut.default = dBo
+  rcases dBo with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  dsimp (config := { zeta := false }) only [QFns.interp, QEExpr.interp, QExpr.interp,
+    QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+    QType.default, QType.defaultStruct, mkSocInFromMoore, mkVexInFromSocOut,
+    ClockTicks5.allActive, QVec.getD, QVec.replicate, QVec.modify]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Single-step whole-chip extraction of `vexIn.rst = 0#1`, `vexIn.debugReset = 0#1`,
@@ -483,10 +460,10 @@ private theorem dbusAxiNext_idle_indep_ready
       dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
       simp only [BitVec.zero_and]
       rw [hBind _ _ _ _ rfl rfl]
-      dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
-        QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
-        DbusAxiState, DbusAxiStateRec.qtype, DbusRsp, DbusRspRec.qtype, qStepUpDown,
-        QExpr.btrue, QExpr.bfalse]
+      dsimp (config := { zeta := false }) only [QEExpr.interp, QExpr.interp, QUnop.interp,
+        QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
+        QType.defaultStruct, DbusAxiState, DbusAxiStateRec.qtype, DbusRsp, DbusRspRec.qtype,
+        qStepUpDown, QExpr.btrue, QExpr.bfalse]
       rw [stepM2sPipe_congr_args, stepS2mPipe_congr_args]
       dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
       simp only [quartz_simp, BitVec.zero_and, BitVec.and_zero,
@@ -614,36 +591,7 @@ private theorem stepCpuAclk_dbusAxi_congr
     Core.combEval Core.stepCpuAclk
       (cpu, (rst, resetVec, extIrq, ibusRsp, d2, sramRd, dbgM, tdo, ())) := by
   dsimp only [Core.combEval, Core.stepCpuAclk]
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
-  apply bindQFns_congr; intro _
+  iterate 30 (apply bindQFns_congr; intro _)
   rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp]
   have hDbus' : ∀ (cmdV : BitVec 1) (cmdP : DbusCmdPayload.interp),
       (DbusAxi.dbusAxiNext.body QType.interp QType.interpFn).interp
@@ -661,24 +609,9 @@ private theorem stepCpuAclk_dbusAxi_congr
   dsimp only [QPath.get, QType.structGetAt] at hDbus
   change (QEExpr.letE _ _ _).interp = (QEExpr.letE _ _ _).interp
   apply interp_eq_of_qeval_eq
-  apply qeval_letE_step_both
-  apply qeval_letE_step_both
-  apply qeval_letE_step_both
+  iterate 3 apply qeval_letE_step_both
   dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
-  (apply qeval_letE_congr_eq; · rfl); intro _
+  iterate 14 ((apply qeval_letE_congr_eq; · rfl); intro _)
   apply qeval_letE_step_both
   dsimp only [QExpr.interp, QPath.get, QType.structGetAt]
   repeat (first
@@ -868,8 +801,15 @@ theorem baochip1x_idle_fabric_step_coupled
       (feedRamsToVexCore rams.cache (feedVexCoreBusEnv env vexIn)) = vexRes ∧
     env.step (busCmdOfCoreOut vexRes.2) = env.step (busCmdOfChipOut res.2) := by
   extract_lets effIn res vexIn vexRes
-  rcases baochip1x_step_core_and_m2 st rams env wInp hClean with
-    ⟨_, _, _, hIbRsp, hIbCmd, hCbSt, hM2Aw, hM2W, _, hM2Ar, _, hDbEq, _, _, hAds⟩
+  have hCm := baochip1x_step_core_and_m2 st rams env wInp hClean
+  have hIbRsp := hCm.2.2.2.1
+  have hIbCmd := hCm.2.2.2.2.1
+  have hCbSt := hCm.2.2.2.2.2.1
+  have hM2Aw := hCm.2.2.2.2.2.2.1
+  have hM2W := hCm.2.2.2.2.2.2.2.1
+  have hM2Ar := hCm.2.2.2.2.2.2.2.2.2.1
+  have hDbEq := hCm.2.2.2.2.2.2.2.2.2.2.2.1
+  have hAds := hCm.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have hCleanVex := baochip1x_step_vex_clean_pins st rams env wInp hClean
   let socIn := socInOfBaochip1x st ClockTicks5.allActive qget(effIn.func)
   let cbIn := cbInOfSoc qget(st.soc) socIn

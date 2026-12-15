@@ -22,7 +22,6 @@ Definitions and standalone live unit lemmas live in `PipeInvBase` and are re-exp
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -288,14 +287,27 @@ private theorem fetchNext_s2Valid_of_s1OutRdy0
 private theorem stepCpuAclk_pipeView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (PipeStepView st inp) := by
   obtain ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
-  rcases v.hW1 with ⟨hAxiOut, hDcWbV, hDcComb, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩
-  rcases v.hW2 with ⟨hIcMmu, hIcRes, hIbusCls, hStitch, hDec, hIcFlush, hWbOut⟩
-  rcases v.hW3 with ⟨hWbCom, _, _, _, hArbOut, hJumpOut, _, _, hS1OutRdy, _, hForceDp, _, _⟩
-  rcases v.hJmpDet with ⟨hJ1, hJ21, _, hJ221, hJ2221, hJ2222⟩
-  rcases v.hW4Front with ⟨hFtN, hDecN, hIcN, hFIn, hDIn, hIcNextIn⟩
-  rcases v.hW4Pipe with ⟨hStgN, hStgArb, hStgDp, hRfN, _, _⟩
-  rcases v.hW4PrivMem with ⟨hCsrN, hCsrNextIn, hMmuN, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hDcN, hDcIn1, hDcIn21, _, _, _, _, _, _, hDcInFl, _, hAxiN, hAxiNextIn⟩
+  have hAxiOut := v.hW1.1; have hDcWbV := v.hW1.2.1; have hDcComb := v.hW1.2.2.1
+  have hCsrEarly := v.hW1.2.2.2.1; have hCsrEIn := v.hW1.2.2.2.2.1
+  have hMmuComb := v.hW1.2.2.2.2.2.1; have hMmuLIn := v.hW1.2.2.2.2.2.2
+  have hIcMmu := v.hW2.1; have hIcRes := v.hW2.2.1; have hIbusCls := v.hW2.2.2.1
+  have hStitch := v.hW2.2.2.2.1; have hDec := v.hW2.2.2.2.2.1
+  have hIcFlush := v.hW2.2.2.2.2.2.1; have hWbOut := v.hW2.2.2.2.2.2.2
+  have hWbCom := v.hW3.1; have hArbOut := v.hW3.2.2.2.2.1; have hJumpOut := v.hW3.2.2.2.2.2.1
+  have hS1OutRdy := v.hW3.2.2.2.2.2.2.2.2.1; have hForceDp := v.hW3.2.2.2.2.2.2.2.2.2.2.1
+  have hJ1 := v.hJmpDet.1; have hJ21 := v.hJmpDet.2.1; have hJ221 := v.hJmpDet.2.2.2.1
+  have hJ2221 := v.hJmpDet.2.2.2.2.1; have hJ2222 := v.hJmpDet.2.2.2.2.2
+  have hFtN := v.hW4Front.1; have hDecN := v.hW4Front.2.1; have hIcN := v.hW4Front.2.2.1
+  have hFIn := v.hW4Front.2.2.2.1; have hDIn := v.hW4Front.2.2.2.2.1
+  have hIcNextIn := v.hW4Front.2.2.2.2.2
+  have hStgN := v.hW4Pipe.1; have hStgArb := v.hW4Pipe.2.1; have hStgDp := v.hW4Pipe.2.2.1
+  have hRfN := v.hW4Pipe.2.2.2.1
+  have hPm := v.hW4PrivMem
+  have hCsrN := hPm.1; have hCsrNextIn := hPm.2.1; have hMmuN := hPm.2.2.1
+  have hPm16 := hPm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hDcN := hPm16.1; have hDcIn1 := hPm16.2.1; have hDcIn21 := hPm16.2.2.1
+  have hDcInFl := hPm16.2.2.2.2.2.2.2.2.2.1
+  have hAxiN := hPm16.2.2.2.2.2.2.2.2.2.2.2.1; have hAxiNextIn := hPm16.2.2.2.2.2.2.2.2.2.2.2.2
   have hWbCommitEq : v.wbCommit = coreWbCommit st := by
     rw [hWbCom]; dsimp only [coreWbCommit, QPath.get, QType.structGetAt]
     have hDc1 : v.dcComb = DataCache.dcacheWbCombMod.eval
@@ -583,13 +595,14 @@ private theorem pipeGhostInv_step_wave123 {img : ByteArray} {baseAddr : BitVec 3
       qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
       IsBareMModeRv32imInst qget((icDecode (cpuICache s.1)) .fetchData))
     (v : PipeStepView s.1 (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp))) : Wave123Facts v := by
-  have hEffRst : (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)).1 = 0#1 := by
-    rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; exact hNoRst
+  have hEffRst : (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)).1 = 0#1 := hNoRst
   have hEffDbg : DebugMooreQuiescent
-      (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)).2.2.2.2.2.2.1 := by
-    rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; exact hDbgIdle
-  obtain ⟨hCsrEv, hCsrESt, hCsrEWb, _, _, _⟩ := v.hCsrMmu
-  obtain ⟨hIcMiss, hIcRef, ⟨hIcErr, hIcMmuEx⟩, hIbusCls, hStitch, hDec, hIcFlush, _⟩ := v.hW2
+      (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)).2.2.2.2.2.2.1 := hDbgIdle
+  have hCsrEv := v.hCsrMmu.1; have hCsrESt := v.hCsrMmu.2.1; have hCsrEWb := v.hCsrMmu.2.2.1
+  have hIcMiss := v.hW2.1; have hIcRef := v.hW2.2.1
+  have hIcErr := v.hW2.2.2.1.1; have hIcMmuEx := v.hW2.2.2.1.2
+  have hIbusCls := v.hW2.2.2.2.1; have hStitch := v.hW2.2.2.2.2.1
+  have hDec := v.hW2.2.2.2.2.2.1; have hIcFlush := v.hW2.2.2.2.2.2.2.1
   have hWbNoFault : v.wbCommit.2.2.1 = 0#1 ∧ v.csrEarly.2.2.2.2.2.2.1 = 0#1 ∧
       (v.csrEIn.2.2.2.2.1.1 = 0#1 ∨ v.csrEIn.2.2.2.2.1.2.2.2.1 = EnvCtrl.none.toQ) := by
     cases hWG : g.wbG with
@@ -684,7 +697,9 @@ private theorem pipeGhostInv_step_wave123 {img : ByteArray} {baseAddr : BitVec 3
     exact ⟨hInstEq, by rw [hDec, hInstEq]; exact hRv.2.1, by
       rw [hIcFlush, hInstEq]; change (_ &&& DecodeSpecs.isFenceI (cpuICache s.1).1.1) = 0#1
       rw [hFi0]; simp⟩
-  obtain ⟨_, _, _, _, _, hDecFl, hDecSR, _, _, _, _, _, _, _, _, hWbFlN, hWbSR⟩ := v.hArb
+  have hArb5 := v.hArb.2.2.2.2.2
+  have hDecFl := hArb5.1; have hDecSR := hArb5.2.1
+  have hWbFlN := hArb5.2.2.2.2.2.2.2.2.2.2.1; have hWbSR := hArb5.2.2.2.2.2.2.2.2.2.2.2
   exact
     { effRst0 := hEffRst, wbBusExc0 := hWbNoFault.1, wbDcExc0 := hWbNoFault.2.1,
       anyTrap0 := hAnyTrap0, wbIsXret0 := hXret0, ibusExc0 := hIbusExc0, stitchVal := hStVal,
@@ -724,10 +739,18 @@ private theorem pipeStep_absPc_from_nonWb {img : ByteArray} {baseAddr : BitVec 3
     (hExcValids' : qget((cpuCsrTrap s'.1) .micro.excPipe.excValids) = 0#4) :
     absPc s'.1 = if (cpuStages s.1).2.1.1 = 1#1 then (cpuStages s.1).2.1.2.1
       else if (cpuStages s.1).1.1 = 1#1 then (cpuStages s.1).1.2.1 else (cpuDecomp s.1).1 := by
-  obtain ⟨_, _, _, _, hDecomp, _, hDStuck, hDRem, hDFire, hDJmpV, _, _, _, _, _, _, _, _,
-    hStages, hStgDpPc, _, _⟩ := v.hW4a
-  obtain ⟨hArbOut, hExHalt0, hExCtrlF, hMemHalt0, hDecV, _, _, hExHbo, hMemHbo, hMemFlIt, hMemFlN,
-    hMemSR, hWbHalt, hWbHbo, hWbFlIt, _, _⟩ := v.hArb
+  have hW4 := v.hW4a.2.2.2.2
+  have hDecomp := hW4.1; have hDStuck := hW4.2.2.1; have hDRem := hW4.2.2.2.1
+  have hDFire := hW4.2.2.2.2.1; have hDJmpV := hW4.2.2.2.2.2.1
+  have hW4s := hW4.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hStages := hW4s.1; have hStgDpPc := hW4s.2.1
+  have hArbOut := v.hArb.1; have hExHalt0 := v.hArb.2.1; have hExCtrlF := v.hArb.2.2.1
+  have hMemHalt0 := v.hArb.2.2.2.1; have hDecV := v.hArb.2.2.2.2.1
+  have hA7 := v.hArb.2.2.2.2.2.2.2
+  have hExHbo := hA7.1; have hMemHbo := hA7.2.1; have hMemFlIt := hA7.2.2.1
+  have hMemFlN := hA7.2.2.2.1; have hMemSR := hA7.2.2.2.2.1
+  have hWbHalt := hA7.2.2.2.2.2.1; have hWbHbo := hA7.2.2.2.2.2.2.1
+  have hWbFlIt := hA7.2.2.2.2.2.2.2.1
   let mkArbCtrl (ao : PipeArb.FourStageArbOut.interp) : StageRegs.StageArbCtrl.interp :=
     (v.stitch.2.2.2.2.2.1, ao.1.2.2.2.2.1, ao.2.1.2.2.2.1, ao.2.1.2.2.2.2.1, ao.2.1.2.1,
      ao.2.2.1.2.2.2.1, ao.2.2.1.2.2.2.2.1, ao.2.2.1.2.1, ao.2.2.2.1.2.2.2.1, ao.2.2.2.1.2.1,
@@ -855,20 +878,35 @@ theorem pipeGhostInv_preserve_bareMMode (img : ByteArray) (baseAddr : BitVec 32)
   have hCoreStep := hStep.1; have hCpuEq := hCoreStep.1; let effIn := feedCoreBusEnv env inp
   obtain ⟨v⟩ := stepCpuAclk_pipeView s.1 (feedRamsToCpuAclk s.2 effIn)
   have hW := pipeGhostInv_step_wave123 hInv hNoRst hDbgIdle (fun h1 h2 => (hDecRv32im h1 h2).1) v
-  obtain ⟨hCsrEv, hCsrESt, hCsrEWb, hMmuComb, hMmuLSt, hMmuLSatp⟩ := v.hCsrMmu
-  obtain ⟨_, _, _, hIbusCls, hStitch, hDec, _, _⟩ := v.hW2
-  obtain ⟨_, _, hJmpWb, _, hJmpMem, hJmpExPc, hJmpPredV, hJmpPredPc⟩ := v.hJmp
-  obtain ⟨hFetch, hFT2, hFJmpV, hFJmpPc, hDecomp, hDIc, _, _, hDFire, hDJmpV, hDJmpPc, hDInV,
-    hDS1, hDS2, hDS3, hDS4, hDS5, hDS6, hStages, _, hStgF0, hRegFile⟩ := v.hW4a
-  obtain ⟨hCsrTrap, hCRst, hCSt, hCEarly, hCMemBr, hCDec, hCExe, hMmuEq, hICache, hIcRst, hIcSt,
-    hIcTlb, hIcFl, hIcS2Keep, hDCache, hDcRst, hDcSt, hDcFl, _⟩ := v.hW4b
+  have hCsrEv := v.hCsrMmu.1; have hCsrESt := v.hCsrMmu.2.1; have hCsrEWb := v.hCsrMmu.2.2.1
+  have hMmuComb := v.hCsrMmu.2.2.2.1; have hMmuLSt := v.hCsrMmu.2.2.2.2.1
+  have hMmuLSatp := v.hCsrMmu.2.2.2.2.2
+  have hIbusCls := v.hW2.2.2.2.1; have hStitch := v.hW2.2.2.2.2.1; have hDec := v.hW2.2.2.2.2.2.1
+  have hJmpWb := v.hJmp.2.2.1; have hJmpMem := v.hJmp.2.2.2.2.1
+  have hJmpExPc := v.hJmp.2.2.2.2.2.1; have hJmpPredV := v.hJmp.2.2.2.2.2.2.1
+  have hJmpPredPc := v.hJmp.2.2.2.2.2.2.2
+  have hFetch := v.hW4a.1; have hFT2 := v.hW4a.2.1; have hFJmpV := v.hW4a.2.2.1
+  have hFJmpPc := v.hW4a.2.2.2.1; have hW4d := v.hW4a.2.2.2.2
+  have hDecomp := hW4d.1; have hDIc := hW4d.2.1; have hDFire := hW4d.2.2.2.2.1
+  have hDJmpV := hW4d.2.2.2.2.2.1; have hDJmpPc := hW4d.2.2.2.2.2.2.1
+  have hW4ds := hW4d.2.2.2.2.2.2.2
+  have hDInV := hW4ds.1; have hDS1 := hW4ds.2.1; have hDS2 := hW4ds.2.2.1
+  have hDS3 := hW4ds.2.2.2.1; have hDS4 := hW4ds.2.2.2.2.1; have hDS5 := hW4ds.2.2.2.2.2.1
+  have hDS6 := hW4ds.2.2.2.2.2.2.1; have hStages := hW4ds.2.2.2.2.2.2.2.1
+  have hStgF0 := hW4ds.2.2.2.2.2.2.2.2.2.1; have hRegFile := hW4ds.2.2.2.2.2.2.2.2.2.2
+  have hCsrTrap := v.hW4b.1; have hCRst := v.hW4b.2.1; have hCSt := v.hW4b.2.2.1
+  have hCEarly := v.hW4b.2.2.2.1; have hCMemBr := v.hW4b.2.2.2.2.1
+  have hCDec := v.hW4b.2.2.2.2.2.1; have hCExe := v.hW4b.2.2.2.2.2.2.1
+  have hW4m := v.hW4b.2.2.2.2.2.2.2
+  have hMmuEq := hW4m.1; have hICache := hW4m.2.1; have hIcRst := hW4m.2.2.1
+  have hIcSt := hW4m.2.2.2.1; have hIcTlb := hW4m.2.2.2.2.1; have hIcFl := hW4m.2.2.2.2.2.1
+  have hIcS2Keep := hW4m.2.2.2.2.2.2.1; have hDCache := hW4m.2.2.2.2.2.2.2.1
+  have hDcRst := hW4m.2.2.2.2.2.2.2.2.1; have hDcSt := hW4m.2.2.2.2.2.2.2.2.2.1
+  have hDcFl := hW4m.2.2.2.2.2.2.2.2.2.2.1
   have hCoreInv' := coreStep_preserves_coreInvConcrete s s' effIn hInv.bareMMode.coreInv
     (bv32_extract01_of_extract02 _ hInv.bareMMode.pcRegAligned).1
     (fun h => absurd (hInv.bareMMode.decompThrow2Zero.symm.trans h) (by decide))
-    hInv.bareMMode.aesMutex
-    (by have hD : effIn.2.2.2.2.2.2.1.1 = debugCoreCtrlZero := by
-          rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; exact hDbgIdle.1
-        rw [hD])
+    hInv.bareMMode.aesMutex (congrArg Prod.fst hDbgIdle.1)
     (fun hIdle => env.ibusRsp_props.2.2.1 (hIbusNoSpur hIdle)) env.ibusRsp_props.2.1
     hIcTagUniq' hDcTagUniq' hCoreStep
   have hAes' := (coreStep_preserves_aesZknInv s s' effIn hInv.bareMMode.aesMutex hCoreStep).1
@@ -937,11 +975,9 @@ theorem pipeGhostInv_preserve_bareMMode (img : ByteArray) (baseAddr : BitVec 32)
     (cpuICache s.1).1.1 (feedRamsToCpuAclk s.2 effIn).2.2.2.2.2.2.1.2.2.1.2.2.1
     hInv.bareMMode.decompBufZero hInv.bareMMode.decompThrow2Zero hInv.bareMMode.decodePcAligned
     (bv32_extract01_of_extract02 _ hInv.bareMMode.s2PcAligned).2
-    (by have hD : (feedRamsToCpuAclk s.2 effIn).2.2.2.2.2.2.1 = inp.2.2.2.2.2.2.1 := by
-          rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; rfl
-        have hF : inp.2.2.2.2.2.2.1.2.2.1.1 = 0#3 := hDbgIdle.2.1
-        have hI : inp.2.2.2.2.2.2.1.2.2.1.2.1 = 0#1 := hDbgIdle.2.2
-        rw [hStitch, hD, hF, hI])
+    (by have hF : (feedRamsToCpuAclk s.2 effIn).2.2.2.2.2.2.1.2.2.1.1 = 0#3 := hDbgIdle.2.1
+        have hI : (feedRamsToCpuAclk s.2 effIn).2.2.2.2.2.2.1.2.2.1.2.1 = 0#1 := hDbgIdle.2.2
+        rw [hStitch, hF, hI])
     ⟨hDIc, hDInV, hDS1, hDS2, hDS3, hDS4, hDS5, hDS6⟩
     (fun hIn1 => (hDecRv32im (hW.inVOk hIn1).1 (hW.inVOk hIn1).2.1).1.1)
     (fun hFire => by
@@ -1118,7 +1154,7 @@ theorem wb_commit_updates_arch_of_pipeGhostInv (img : ByteArray) (baseAddr : Bit
           (hWs.ctrlMatch.2.2.1.trans hMul1) (hMemEq.trans hMem0) hPtwWb0
         have hF3Lo : (cpuStages s.1).2.2.1.2.2.1.2.1.extractLsb' 0 2 = w.inst.extractLsb' 12 2 := by
           rw [show (cpuStages s.1).2.2.1.2.2.1.2.1 = w.inst.extractLsb' 12 3 from hWs.funct3Match]
-          apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 3 by omega]
+          apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, Nat.lt_trans hi (by decide : 2 < 3)]
         exact hRegsOfWb (fun _ => by
             rw [show v.wbOut = evalQFns RegFile.wbStageCombFn wbIn from hWbOut, hMul.1]
             dsimp only [wbIn]; rw [hF3Lo]; exact (hWs.mulDataMatch hMul1).2)
@@ -1222,8 +1258,11 @@ theorem wb_stutter_preserves_arch_of_pipeGhostInv (img : ByteArray) (baseAddr : 
   obtain ⟨v⟩ := stepCpuAclk_pipeView s.1 (feedRamsToCpuAclk s.2 effIn)
   have hW := pipeGhostInv_step_wave123 hInv hNoRst hDbgIdle hDecNoExc v
   have hWbOut := v.hW2.2.2.2.2.2.2.2
-  obtain ⟨_, _, _, _, hDecomp, _, _, hDRem, _, hDJmpV, hDJmpPc, _, _, _, _, _, _, _,
-    hStages, hStgDpPc, _, hRegFile⟩ := v.hW4a
+  have hW4 := v.hW4a.2.2.2.2
+  have hDecomp := hW4.1; have hDRem := hW4.2.2.2.1
+  have hDJmpV := hW4.2.2.2.2.2.1; have hDJmpPc := hW4.2.2.2.2.2.2.1
+  have hW4s := hW4.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hStages := hW4s.1; have hStgDpPc := hW4s.2.1; have hRegFile := hW4s.2.2.2
   have hFire0 : v.wbCommit.1 = 0#1 := v.hWbCommit.1.symm ▸ hStutter
   have hPtwWb0 : (cpuStages s.1).2.2.2.1.2.1 = 0#1 := hInv.bareMMode.ptwShareZero.2
   let wbIn : RegFile.WbStageIn.interp :=
