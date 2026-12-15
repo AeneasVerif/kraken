@@ -63,8 +63,7 @@ public theorem cleanExt_insert {mv : Nat} {baseAssign assign : Assignment}
   have hpos := bvAbs_pos hwlit
   have hi_lt : (bvAbs wlit).toNat < mv + 1 := by have := hwlit.2.2.1; wnf_omega
   have hidx_eq : (toLiteral wlit).1 = (bvAbs wlit).toNat := rfl
-  have ha0 : assignByte assign (bvAbs wlit).toNat = 0 := by
-    simp [assignByte, ← hidx_eq, hun]
+  have ha0 : assignByte assign (bvAbs wlit).toNat = 0 := by simp [assignByte, ← hidx_eq, hun]
   have hb0 : assignByte baseAssign (bvAbs wlit).toNat = 0 := by
     exact Classical.byContradiction fun hne => by
       obtain ⟨x, hx, hxeq⟩ := hclean.1 (bvAbs wlit).toNat hi_lt (by simpa [ha0] using Ne.symm hne)
@@ -124,8 +123,7 @@ public theorem partialBacktrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       dsimp only [Blocks.get_here]
       have hte_diff : te = te_base + BitVec.ofNat 64 (4 * extTrail.length) := by
         rw [hte, hteb, List.length_append, Nat.mul_add, BitVec.ofNat_add, BitVec.add_assoc]
-      have hlen_ext : 4 * extTrail.length < 2 ^ 64 := by
-        rw [List.length_append] at hlen; wnf_omega
+      have hlen_ext : 4 * extTrail.length < 2 ^ 64 := by rw [List.length_append] at hlen; wnf_omega
       have hi64 : 4 * i < 2 ^ 64 := by wnf_omega
       refine wp_ceql_jnz
         (fun heq => by
@@ -146,8 +144,7 @@ public theorem partialBacktrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         (by simp only [List.length_append] at hlen ⊢; wnf_omega) (by fperm hm')
       rw [List.getElem_append_left (by rw [List.length_append]; wnf_omega),
         List.getElem_append_right (by wnf_omega)] at hld
-      simp only [Nat.add_sub_cancel_left] at hld
-      rw [haddr]; frecipe wpLoad hld
+      simp only [Nat.add_sub_cancel_left] at hld; rw [haddr]; frecipe wpLoad hld
       sym =>
         fstep; fstep; fstep; fstep; fstep
         ftactic =>
@@ -189,8 +186,9 @@ public theorem backtrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     (cleanExt_of_trailCoversAssign (pstate_sep.mp hm).2.1) (by simpa using hm) fun m' hm' => by
       obtain ⟨_, _, _, hlen, hm1⟩ := pstate_sep.mp hm'
       simp only [List.length_nil, Nat.zero_add, List.nil_append] at hlen hm1
-      have hlen' : 4 * (trail ++ tf).length = 4 * N := by rw [hlen]
-      exact hk m' (by rw [← hlen']; framecalc using hm1)
+      have hreg : ∀ f, int4Array tb (trail ++ tf) f → region tb (4 * N) f :=
+        fun _ g => hlen ▸ int4Array_to_region (by rw [hlen]; omega) g
+      exact hk m' (by sep_frame hm1 using [hreg])
 
 public theorem assignedLit_pstate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vb tb te lit : BitVec 64} {mv N : Nat} {assign : Assignment}
@@ -319,7 +317,7 @@ public theorem rupPhase1_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
           ⟨Nat.zero_le _, hm, by simp only [List.drop_zero, assignBytes_empty, List.length_nil]⟩)
     (fun J ⟨i, te, assign, trail, tf⟩ m' ⟨hi, hm', hpure⟩ ih => by
       dsimp only at hi hm' hpure; dsimp only [Blocks.get_here]
-      refine wp_zeroTerm_jnz hi h32 hne0 (by framecalc using hm') (fun hlt => ?_) (fun heq => ?_)
+      refine wp_zeroTerm_jnz hi h32 hne0 (by fperm hm') (fun hlt => ?_) (fun heq => ?_)
       · have hlit := hvalid clits[i] (List.getElem_mem hlt)
         rw [List.drop_eq_getElem_cons hlt, rupPhase1Pure] at hpure
         dsimp only at hpure; rw [assignBytes_getD assign hlit] at hpure
@@ -393,7 +391,7 @@ public theorem rupInner_ext_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         hJ ⟨0, 0, te0, curAssign, extTrail0, curTf⟩ m ⟨Nat.zero_le _, hclean0, hm, rfl⟩)
     fun J ⟨i, unit, te, assign, extTrail, tf⟩ m' ⟨hi, hclean, hm', hpure⟩ ih => by
       dsimp only at hi hclean hm' hpure; dsimp only [Blocks.get_here]
-      refine wp_zeroTerm_jnz hi h32 hne0 (by framecalc using hm') (fun hlt => ?_) fun heq => ?_
+      refine wp_zeroTerm_jnz hi h32 hne0 (by fperm hm') (fun hlt => ?_) fun heq => ?_
       · have hlit := hvalid alits[i] (List.getElem_mem hlt)
         rw [List.drop_eq_getElem_cons hlt, rupInnerPure] at hpure
         dsimp only at hpure; rw [assignBytes_getD assign hlit] at hpure
@@ -529,11 +527,17 @@ public theorem pstate_rupRest_to_region {c : WorkCfg} {poolUsed poolRem : Nat}
       region c.tb c.tRaw ⋆ region c.tlim (c.tBytes - c.tRaw) ⋆
       region c.cb (8 * c.cap) ⋆ region c.pbase (4 * poolUsed) ⋆
       region pcur (4 * poolRem)) ⋆ F) m := by
-    have hm1 : ((byte1Array c.vb (assignBytes c.mv assign) ⋆ int4Array c.tb (trail ++ tf)) ⋆
-        (region c.pbase (4 * poolUsed) ⋆
-          (wsRupRest c pcur cur0 ptrs poolRem ⋆ F))) m := by
-      sep_frame hm0 using [hpu]
-    unfold wsRupRest at hm1; clear hm hm0; framecalc using hm1 [-FC.region_open]
+    have hhdr_r : ∀ f, word8Array c.hdr (c.hdrWords pcur cur0) f → region c.hdr 80 f :=
+      fun _ g => word8Array_to_region (by rw [hdrWords_length]; decide) g
+    have hvb_r : ∀ f, byte1Array c.vb (assignBytes c.mv assign) f → region c.vb (c.mv + 1) f :=
+      fun _ g => length_assignBytes c.mv assign ▸
+        byte1Array_to_region (by rw [length_assignBytes]; wnf_omega) g
+    have htb_r : ∀ f, int4Array c.tb (trail ++ tf) f → region c.tb c.tRaw f :=
+      fun _ g => (htraw.trans (congrArg (4 * ·) (List.length_append.trans hlen).symm)) ▸
+        int4Array_to_region (by rw [List.length_append, hlen]; wnf_omega) g
+    have hcb_r : ∀ f, word8Array c.cb ptrs f → region c.cb (8 * c.cap) f :=
+      fun _ g => hplen ▸ word8Array_to_region (by rw [hplen]; wnf_omega) g
+    sep_frame [wsRupRest] hm0 using [hpu, hhdr_r, hvb_r, htb_r, hcb_r]
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm_pu
   exact sep_iff.mpr ⟨m1, m2, hu, hd, workCfg_regions_to_activeBytes c hsum h1, h2⟩
 
@@ -548,7 +552,7 @@ public theorem backtrack_wsRupRest_to_ws {c : WorkCfg} {poolUsed poolRem : Nat}
     (WorkState c poolUsed poolRem cur0 ptrs table PoolUsed ⋆ F) m := by
   have htraw : c.tRaw = 4 * (c.mv + 1) := rfl
   refine workState_sep.mpr ⟨hsum, htbl, hpu, ?_⟩
-  unfold wsRupRest at hm; rw [htraw]; framecalc using hm
+  unfold wsRupRest at hm; rw [htraw]; fperm hm
 
 public theorem pstate_wsRupRest_prf {mv : Nat} {vb tb te : BitVec 64}
     {assign : Assignment} {trail tf : List (BitVec 64)} {tlen : Nat}
@@ -573,8 +577,8 @@ public theorem pstate_wsRupRest_to_exh {c : WorkCfg} {pcur cur0 te : BitVec 64}
   ⟨PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
     region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
     region c.tlim (c.tBytes - c.tRaw) ⋆ region pcur (4 * poolRem) ⋆ R,
-   by unfold wsRupRest at hm; framecalc using hm,
-   fun _ hm' => by unfold wsRupRest; framecalc using hm'⟩
+   by unfold wsRupRest at hm; fperm hm,
+   fun _ hm' => by unfold wsRupRest; fperm hm'⟩
 
 public theorem pstate_spec_to_wsRupRest {c : WorkCfg} {pcur cur0 te : BitVec 64}
     {assign : Assignment} {trail tf ptrs : List (BitVec 64)} {poolRem : Nat}
@@ -585,8 +589,7 @@ public theorem pstate_spec_to_wsRupRest {c : WorkCfg} {pcur cur0 te : BitVec 64}
       region c.tlim (c.tBytes - c.tRaw) ⋆ word8Array c.cb ptrs ⋆ PoolUsed ⋆
       region pcur (4 * poolRem) ⋆ R) m) :
     (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆
-      (wsRupRest c pcur cur0 ptrs poolRem ⋆ (Prf ⋆ R)))) m := by
-  unfold wsRupRest; framecalc using hm
+      (wsRupRest c pcur cur0 ptrs poolRem ⋆ (Prf ⋆ R)))) m := by unfold wsRupRest; fperm hm
 
 public theorem pstate_wsRupRest_to_spec {c : WorkCfg} {pcur cur0 te : BitVec 64}
     {assign : Assignment} {trail tf ptrs : List (BitVec 64)} {poolRem : Nat}
@@ -597,8 +600,7 @@ public theorem pstate_wsRupRest_to_spec {c : WorkCfg} {pcur cur0 te : BitVec 64}
       PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
       region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
       region c.tlim (c.tBytes - c.tRaw) ⋆ word8Array c.cb ptrs ⋆ PoolUsed ⋆
-      region pcur (4 * poolRem) ⋆ R) m := by
-  unfold wsRupRest at hm; framecalc using hm
+      region pcur (4 * poolRem) ⋆ R) m := by unfold wsRupRest at hm; fperm hm
 
 public theorem ws_to_tb_wsRupRest {c : WorkCfg} {pcur cur0 : BitVec 64}
     {ptrs : List (BitVec 64)} {poolRem : Nat} {PoolUsed Prf R : Mem 64 → Prop} {m : Mem 64}
@@ -610,7 +612,7 @@ public theorem ws_to_tb_wsRupRest {c : WorkCfg} {pcur cur0 : BitVec 64}
     (region c.tb (4 * (c.mv + 1)) ⋆ (byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
       (PoolUsed ⋆ (wsRupRest c pcur cur0 ptrs poolRem ⋆ (Prf ⋆ R))))) m := by
   have htraw : c.tRaw = 4 * (c.mv + 1) := rfl
-  unfold wsRupRest; rw [htraw] at hm; framecalc using hm
+  unfold wsRupRest; rw [htraw] at hm; fperm hm
 
 public theorem wp_cb_lookup_wsRupRest {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {c : WorkCfg} {pcur cur0 te : BitVec 64} {u bnd : Nat}
@@ -648,7 +650,7 @@ public theorem wp_cb_lookup_wsRupRest {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   have hld : loadVal m i64 (c.cb + BitVec.ofNat 64 (8 * (u / 2))) =
       some (ptrs[u / 2]'(hplen ▸ hcap)) := by
     obtain ⟨_, _, _, _, hm0⟩ := pstate_sep.mp hm; unfold wsRupRest at hm0
-    exact load_word8Array (hplen ▸ hcap) (by framecalc using hm0)
+    exact load_word8Array (hplen ▸ hcap) (by fperm hm0)
   refine wp_idx8_load (by wnf_omega) hld ?_
   cases ht : table[u / 2]'(htlen ▸ hcap) with
   | none =>

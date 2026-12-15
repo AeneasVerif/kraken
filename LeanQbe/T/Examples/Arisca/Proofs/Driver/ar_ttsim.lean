@@ -51,8 +51,7 @@ private def NodeMaskOk (g : Aig) (nleaf : Nat) (lnode : List (BitVec 32))
 
 private theorem nodeMaskOk_zero {g : Aig} {nleaf : Nat} {lnode : List (BitVec 32)}
     {lmask : List (BitVec 64)} {all : BitVec 64} :
-    NodeMaskOk g nleaf lnode lmask all 0 0#64 := fun _ ρ _ _ _ => by
-  rw [g.nodeVal_zero ρ]; simp
+    NodeMaskOk g nleaf lnode lmask all 0 0#64 := fun _ ρ _ _ _ => by rw [g.nodeVal_zero ρ]; simp
 
 private theorem nodeMaskOk_lnode {g : Aig} {nleaf j : Nat} {lnode : List (BitVec 32)}
     {lmask : List (BitVec 64)} {all : BitVec 64} (hj : j < nleaf) :
@@ -179,8 +178,7 @@ private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
       stkN0 stkP0 memoN0 memoV0 dense gsy gcl gch R Q) :
     wp Γ Q X (ttsimExit cx lit nleaf all s.memo_n s.memo_v nm) m := by
   have hm_a : (arCtxMem cx s ⋆ (aigArraysMem s aig olit ⋆
-      gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) m := by
-    framecalc using hm
+      gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) m := by fperm hm
   have ⟨hlens, hm_g⟩ := arCtxMem_iff_gate.mp hm_a
   dsimp only [arCtxGateMem] at hm_g
   have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask
@@ -365,10 +363,18 @@ private theorem ar_ttsim_after_entry {Γ : LeanQbe.T.Env}
       fsteps_nogrp
       · ftactic =>
           exact hQ false 0#64 stkN (stkP.set (spV - 1).toNat 1) memoN memoV _
-            hsn (by simp [hsp]) hmn hmv (fun h => by cases h) (by framecalc)
+            hsn (by simp [hsp]) hmn hmv (fun h => by cases h)
+              (by rename_i hm_s; fold_pk at hm_s
+                  unfold aigArraysMem gateScratchMem arrayPad
+                  rw [List.length_set, show (spV - 1).toNat = spV.toNat - 1 by wnf_omega]
+                  fperm [arrayPad] hm_s)
       · ftactic =>
           exact hQ false 0#64 stkN (stkP.set (spV - 1).toNat 1) memoN memoV _
-            hsn (by simp [hsp]) hmn hmv (fun h => by cases h) (by framecalc)
+            hsn (by simp [hsp]) hmn hmv (fun h => by cases h)
+              (by rename_i hm_s _; fold_pk at hm_s
+                  unfold aigArraysMem gateScratchMem arrayPad
+                  rw [List.length_set, show (spV - 1).toNat = spV.toNat - 1 by wnf_omega]
+                  fperm [arrayPad] hm_s)
       · ftactic =>
           have hnexp1 := bv32_add1_toNat (by omega : nexpV.toNat + 1 < 2 ^ 32)
           have hnexp_le64 : nexpV.toNat + 1 ≤ 64 := by c0_omega
@@ -390,12 +396,14 @@ private theorem ar_ttsim_after_entry {Γ : LeanQbe.T.Env}
               by rw [hnexp1, hspp2, hspp1]; omega,
               stkN2, stkP2, memoN, memoV,
               by simp [stkN2, hsn], by simp [stkP2, hsp], hmn, hmv, hmemo, ?_⟩
-            dsimp only [stkN2, stkP2]; framecalc
+            dsimp only [stkN2, stkP2]; rename_i hm_s; (iterate 5 fold_pk at hm_s)
+            unfold aigArraysMem gateScratchMem arrayPad
+            simp only [List.length_set, hspp1, show (spV - 1).toNat = spV.toNat - 1 by wnf_omega]
+            fperm [arrayPad] hm_s
       · ftactic =>
           let an := a0 >>> 1; let bn := b0 >>> 1
           have hms_a : (arCtxMem cx s ⋆ (aigArraysMem s aig olit ⋆
-              gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) ms := by
-            framecalc using hm
+              gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) ms := by fperm hm
           have ⟨hlens, hms_g⟩ := arCtxMem_iff_gate.mp hms_a
           dsimp only [arCtxGateMem] at hms_g
           have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask
@@ -533,7 +541,10 @@ private theorem ar_ttsim_after_entry {Γ : LeanQbe.T.Env}
                                                 stkN, stkP, memoN.set nmV.toNat nd,
                                                 memoV.set nmV.toNat (vaF &&& vbF),
                                                 hsn, hsp, by simp [hmn], by simp [hmv], ?_,
-                                                by framecalc⟩
+                                                by rename_i hm_s; (iterate 2 fold_pk at hm_s)
+                                                   unfold aigArraysMem gateScratchMem
+                                                     arrayPad
+                                                   rw [List.length_set]; fperm [arrayPad] hm_s⟩
                                               rw [hnmp1]
                                               refine ttMemoOk_set hmemo hmn_nm hmv_nm ?_
                                               rw [hvaF, hvbF, ha0_eq, hb0_eq, hentry]
@@ -628,8 +639,7 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
             sym => fsteps_nogrp; ftactic =>
               let nd := stkN[spV.toNat - 1]'hsn_sp_nat
               have hms_a : (arCtxMem cx s ⋆ (aigArraysMem s aig olit ⋆
-                  gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) ms := by
-                framecalc using hm
+                  gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R)) ms := by fperm hm
               have ⟨hlens, hms_g⟩ := arCtxMem_iff_gate.mp hms_a
               dsimp only [arCtxGateMem] at hms_g
               have hlnode_len := hlens.g_lnode
@@ -750,6 +760,12 @@ public theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
            stkN0.set 0 (lit >>> 1), stkP0.set 0 0, memoN0, memoV0,
            by simp, by simp, rfl, rfl,
            fun _ _ _ _ _ _ hk => absurd hk (Nat.not_lt_zero _), ?_⟩
-        framecalc
+        rename_i hm_s; (iterate 2 fold_pk at hm_s)
+        have hls : ArCtxLengthsOk s := by
+          obtain ⟨_, _, _, _, hctx, _⟩ := sep_iff.mp (by fperm hm : (arCtxMem cx s ⋆ _) _)
+          exact (arCtxMem_to_bytes_rule _ _ _ hctx).1
+        unfold aigArraysMem gateScratchMem arrayPad
+        rw [arCtxMem_eq_bytes hls]; simp only [List.length_set]
+        simp only [toArCtx_set_stk_n] at hm_s; fperm [arrayPad] hm_s
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

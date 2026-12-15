@@ -50,9 +50,7 @@ open LeanQbe.T.Examples.Arisca.Proofs.Parse
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
 private theorem tablesEndTop_ge776 (A O nNets nIn nOut : Nat) :
-    776 ≤ tablesEndTop A O nNets nIn nOut := by
-  dsimp only [tablesEndTop]
-  omega
+    776 ≤ tablesEndTop A O nNets nIn nOut := by dsimp only [tablesEndTop]; omega
 
 private theorem arena_unpack_sp0 {s0 s : ArCtxState} {top0 : Nat}
     {t : CmTabArrs} {d : CmDynArrs}
@@ -100,7 +98,7 @@ private theorem arena_unpack_sp0 {s0 s : ArCtxState} {top0 : Nat}
     show s.flipped = s0.flipped by rw [hs], show s.in_net = s0.in_net by rw [hs],
     show s.out_ref = s0.out_ref by rw [hs], show s.w = s0.w by rw [hs],
     show s.top = s0.top by rw [hs], show s.wlen = s0.wlen by rw [hs]]
-  funext m; apply propext; constructor <;> (intro h; framecalc using h [-FC.region_open])
+  funext m; apply propext; constructor <;> (intro h; fperm h)
 
 private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
     (hBuildSp0 : ∀ xs m Q X, arBuildSp0Spec xs m Q X → Γ "ar_build_sp0" [i64] [.bool] xs m Q X)
@@ -159,8 +157,7 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
       g_lnode := s1.g_lnode, g_vs := s1.g_vs,
       tc := s2.tc, tn := s2.tn, pc := s2.pc, ptop := s2.ptop, qn := s2.qn,
       ix := s2.ix, ix2 := s2.ix2, cur_rm := s2.cur_rm, cur_rl := s2.cur_rl,
-      cur_rh := s2.cur_rh, cur_rp := s2.cur_rp, cur_nr := s2.cur_nr } := by
-    rw [hs2, hs1]
+      cur_rh := s2.cur_rh, cur_rp := s2.cur_rp, cur_nr := s2.cur_nr } := by rw [hs2, hs1]
   let Rsp0 : Mem 64 → Prop :=
     array64 s0.aig t2.aig ⋆
     u32PadTail s0.olit t2.olit.length ⋆
@@ -180,9 +177,7 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
       array (t := i32) s2.olit t2.olit ⋆ array (t := i32) s2.rule_n t2.ruleN ⋆
       tMem s2 d2.tm0 d2.tm1 d2.ts0 d2.tl0 d2.th0 d2.ts1 d2.tl1 d2.th1 d2.pool0 d2.pool1 ⋆
       qMem s2 d2.qm d2.qs d2.ql d2.qh d2.ix d2.ix2 d2.bx d2.vqOff d2.vq d2.vqSkip ⋆
-      Rsp0) m2 := by
-    rw [arena_unpack_sp0 hs2_s0] at hm2
-    dsimp only [Rsp0]; framecalc using hm2
+      Rsp0) m2 := by rw [arena_unpack_sp0 hs2_s0] at hm2; dsimp only [Rsp0]; fperm hm2
   have hBind2 : BindRep s2 g t2.bindArr t2.inNetArr t2.outRefArr :=
     bindRep_rw hBind (by rw [hs2_s0]) (by rw [hs2_s0]) (by rw [hs2_s0]) (by rw [hs2_s0])
   have ⟨_, lol, _, _, lrn, _⟩ := htLen
@@ -197,8 +192,7 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
   have hs2_spec : s2.spec = s0.spec := by rw [hs2_s0]
   have hs2_modW : s2.modW = s0.modW := by
     simp only [ArCtxState.modW, hs2_spec, show s2.n_out = s0.n_out by rw [hs2_s0]]
-  unfold cmSp0Expr cmConesExpr cmGatesExpr
-  apply wp_call_of_spec
+  unfold cmSp0Expr cmConesExpr cmGatesExpr; apply wp_call_of_spec
   refine hBuildSp0 _ _ _ _ ⟨s2, g, t2.bindArr, t2.inNetArr, t2.outRefArr, t2.partnerArr,
     t2.olit, t2.ruleN,
     d2.tm0, d2.tm1, d2.ts0, d2.tl0, d2.th0, d2.ts1, d2.tl1, d2.th1, d2.pool0, d2.pool1,
@@ -227,14 +221,12 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
       pos := s3.pos, rs_n := s3.rs_n, rs_ptop := s3.rs_ptop,
       tc := s3.tc, tn := s3.tn, pc := s3.pc, ptop := s3.ptop, qn := s3.qn,
       ix := s3.ix, ix2 := s3.ix2, cur_rm := s3.cur_rm, cur_rl := s3.cur_rl,
-      cur_rh := s3.cur_rh, cur_rp := s3.cur_rp, cur_nr := s3.cur_nr } := by
-    rw [hs3_eq]
+      cur_rh := s3.cur_rh, cur_rp := s3.cur_rp, cur_nr := s3.cur_nr } := by rw [hs3_eq]
   have hs3_s1 : s3 = { s1 with
       pos := s3.pos, rs_n := s3.rs_n, rs_ptop := s3.rs_ptop,
       tc := s3.tc, tn := s3.tn, pc := s3.pc, ptop := s3.ptop, qn := s3.qn,
       ix := s3.ix, ix2 := s3.ix2, cur_rm := s3.cur_rm, cur_rl := s3.cur_rl,
-      cur_rh := s3.cur_rh, cur_rp := s3.cur_rp, cur_nr := s3.cur_nr } := by
-    rw [hs3_eq, hs2]
+      cur_rh := s3.cur_rh, cur_rp := s3.cur_rp, cur_nr := s3.cur_nr } := by rw [hs3_eq, hs2]
   have hs3_s0 : s3 = { s0 with
       pos := s3.pos, rs_n := s3.rs_n, rs_ptop := s3.rs_ptop,
       g_lmask := s1.g_lmask, g_tin := s1.g_tin, g_tto := s1.g_tto,
@@ -242,8 +234,7 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
       g_lnode := s1.g_lnode, g_vs := s1.g_vs,
       tc := s3.tc, tn := s3.tn, pc := s3.pc, ptop := s3.ptop, qn := s3.qn,
       ix := s3.ix, ix2 := s3.ix2, cur_rm := s3.cur_rm, cur_rl := s3.cur_rl,
-      cur_rh := s3.cur_rh, cur_rp := s3.cur_rp, cur_nr := s3.cur_nr } := by
-    rw [hs3_eq, hs2_s0]
+      cur_rh := s3.cur_rh, cur_rp := s3.cur_rp, cur_nr := s3.cur_nr } := by rw [hs3_eq, hs2_s0]
   have hixSw3 : (s3.ix = s0.ix ∧ s3.ix2 = s0.ix2) ∨ (s3.ix = s0.ix2 ∧ s3.ix2 = s0.ix) := by
     rcases hixSw2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rcases hixSw3' with ⟨h3, h4, _⟩ | ⟨h3, h4, _⟩
     · exact Or.inl ⟨h3.trans h1, h4.trans h2⟩
@@ -266,9 +257,8 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
      lrp_⟩
   have hm3_ar : (arCtxMem cx s3 ⋆ bytes s0.art artBytes ⋆ cmArenaMem s3 s0 top0 t2 d3 ⋆
       bytes aig aigBytes ⋆ R) m3 := by
-    rw [arena_unpack_sp0 hs3_s0]
-    dsimp only [Arg.val, Rsp0] at hm3
-    dsimp only [Rsp0, d3]; framecalc [-LeanQbe.T.FC.region_open]
+    rw [arena_unpack_sp0 hs3_s0]; dsimp only [Arg.val, Rsp0] at hm3
+    dsimp only [Rsp0, d3]; fperm hm3
   cases ok
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
     have hdGeom3 : DynGeom s3 top0 s0.qcap.toNat := by
@@ -283,9 +273,7 @@ private theorem main_sp0_phase (Γ : LeanQbe.T.Env)
           exact hb.top_le_wlen)
       htGeom3 hm3_ar))
   · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         obtain ⟨hSl3, hSort3, hSig3, hTot3, hEv3⟩ := hok3 rfl
         have hMm : wp Γ Q X (cmMainExpr cx aig aigLen art artLen) m3 :=
           main_main_loop_wp Γ hNW hBuildR hApply hCneg hb htLen hdLen3 hs1 hs3_s1 hixSw3
@@ -359,8 +347,8 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
     have hol' : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * aig.length) := by
       rw [hAigArr.aig_len]; exact hol
     have hcol := aigArraysPre_collapse (m := m) (R := arCtxMem cx s ⋆ bytes art artBytes ⋆ R)
-      hwFit htop' htle haig hol' (by framecalc)
-    exact hFail m ⟨s, by framecalc using hcol⟩
+      hwFit htop' htle haig hol' (by fperm hm)
+    exact hFail m ⟨s, by fperm hcol⟩
   generalize hRpre : (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
     bytes art artBytes ⋆ R) = Rpre
   have hm_open :
@@ -474,16 +462,12 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                           cmGrpHere, arisca_check_aig_body] at hC
                         exact hC
                 · intro J hJ
-                  sym =>
-                    fsteps
-                    ftactic =>
+                  sym => fsteps; ftactic =>
                       exact hJ s.A.toNat (0#32, ⟨⟩) m
                         ⟨rfl, Nat.zero_le _, Nat.sub_zero _,
                          fun j hj => absurd hj (Nat.not_lt_zero j)⟩
         · intro J hJ
-          sym =>
-            fsteps
-            ftactic =>
+          sym => fsteps; ftactic =>
               exact hJ s.O.toNat (0#32, ⟨⟩) m
                 ⟨rfl, Nat.zero_le _, Nat.sub_zero _,
                  fun j hj => absurd hj (Nat.not_lt_zero j)⟩
@@ -532,7 +516,7 @@ public theorem aig_check_preflight_parse_fail (Γ : LeanQbe.T.Env)
       _, _, _, _, _, _, _, _, _, _, _, hs2spec_w, _, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, hBind2, _⟩
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    exact FC.Head.head_wp_ret rfl (hFail m2 ⟨s', by framecalc using hm2⟩)
+    exact FC.Head.head_wp_ret rfl (hFail m2 ⟨s', by fperm hm2⟩)
   · exfalso; apply hNot; refine ⟨hAig.outs_wf, fun hne => ?_⟩
     have hne2 : s2.spec ≠ 2#32 := hs2spec_w ▸ hne
     have hi := hBind2.i_even hne2
@@ -579,7 +563,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
       lbd, lro, lrn, lpa, lfl, lin, lou, lsn, lsp, lmn, lmv, ldn, lgy, lgl, lgh,
       hfl0, hRep2, hm2⟩
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    exact FC.Head.head_wp_ret rfl (hQ false m2 (fun h => by cases h) ⟨s', by framecalc using hm2⟩)
+    exact FC.Head.head_wp_ret rfl (hQ false m2 (fun h => by cases h) ⟨s', by fperm hm2⟩)
   · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     let Rsetup : Mem 64 → Prop :=
       aigArraysMem s2 aig olit ⋆
@@ -589,7 +573,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
     have hm2_setup : (arCtxMem cx s2 ⋆
         region (s2.w + BitVec.ofNat 64 s2.top.toNat) (s2.top.toNat - s2.top.toNat) ⋆
         region (s2.w + s2.top) (s2.wlen.toNat - s2.top.toNat) ⋆ Rsetup) m2 := by
-      dsimp only [Rsetup]; rw [hs2art]; framecalc using hm2
+      dsimp only [Rsetup]; rw [hs2art, Nat.sub_self, region_zero]; fperm hm2
     apply wp_call_of_spec
     refine hSetupDyn (cx, ()) _ _ _ ⟨s2, s2.top.toNat, Rsetup,
       by rw [hs2w]; exact hs1wPos, by rw [hs2w, hs2wl]; exact hs1wFit,
@@ -612,7 +596,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
           gateScratchMem s2 stkN stkP memoN memoV dense gsy gcl gch ⋆
           region (s2.w + BitVec.ofNat 64 s2.top.toNat) (s2.wlen.toNat - s2.top.toNat) ⋆
           (arCtxMem cx s' ⋆ bytes s2.art artBytes ⋆ R)) m3 := by
-        dsimp only [Rsetup] at hm3; framecalc using hm3
+        dsimp only [Rsetup] at hm3; fperm hm3
       have hm3_t := tables_collapse_avail hs2tg
         (hs2top ▸ tablesEndTop_ge776 _ _ _ _ _) hs2tlen
         (by rw [hs2w, hs2wl]; exact hs1wFit)
@@ -620,7 +604,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
         lsn lsp lmn lmv ldn lgy lgl lgh hm3_col
       rw [hs2w, hs2wl, hs2art] at hm3_t
       exact FC.Head.head_wp_ret rfl
-        (hQ false m3 (fun h => by cases h) ⟨s', by framecalc using hm3_t⟩)
+        (hQ false m3 (fun h => by cases h) ⟨s', by fperm hm3_t⟩)
     · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
       have hs3w : s3.w = s1.w := by rw [hs3_eq, hs2w]
       have hs3wl : s3.wlen = s1.wlen := by rw [hs3_eq, hs2wl]
@@ -703,22 +687,20 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
           (conv => lhs; rw [hs3_eq]); rfl
         dsimp only [cmArenaMem, t0, d0, Rsetup] at hm3 ⊢
         rw [haig_eq, hnet_eq, hgs_eq, show s3.art = s2.art by rw [hs3_eq]]
-        rw [show s2.w = s3.w by rw [hs3_eq]] at hm3
-        framecalc using hm3
+        rw [show s2.w = s3.w by rw [hs3_eq]] at hm3; rw [FC.bytes_nil]; fperm hm3
       have hFail' : ∀ (s' : ArCtxState) (m' : Mem 64),
           (arCtxMem cx s' ⋆ region (s3.w + 776#64) (s3.wlen.toNat - 776) ⋆
             bytes 0#64 [] ⋆ bytes s3.art artBytes ⋆ R) m' → Q (false, ⟨⟩) m' := by
         intro s' m' hm'
-        rw [hs3w, hs3wl, hs3_art] at hm'
-        exact hQ false m' (fun h => by cases h) ⟨s', by framecalc using hm'⟩
+        rw [hs3w, hs3wl, hs3_art, FC.bytes_nil] at hm'
+        exact hQ false m' (fun h => by cases h) ⟨s', by fperm hm'⟩
       have hTrue' : ∀ (s' : ArCtxState) (m' : Mem 64),
           ariscaCircuitProp s3.spec g →
           (arCtxMem cx s' ⋆ region (s3.w + 776#64) (s3.wlen.toNat - 776) ⋆
             bytes 0#64 [] ⋆ bytes s3.art artBytes ⋆ R) m' → Q (true, ⟨⟩) m' := by
         intro s' m' hprop hm'
-        rw [hs3w, hs3wl, hs3_art] at hm'
-        rw [hspec_w3] at hprop
-        exact hQ true m' (fun _ => hprop) ⟨s', by framecalc using hm'⟩
+        rw [hs3w, hs3wl, hs3_art, FC.bytes_nil] at hm'
+        rw [hspec_w3] at hprop; exact hQ true m' (fun _ => hprop) ⟨s', by fperm hm'⟩
       have hGates : wp Γ Q X (cmGatesExpr cx 0#64 0#64 art artLen) m3 :=
         main_gates_loop_wp Γ hGate hb htLen hdLen hAig hBind3
           (by rw [show s3.pos = s2.pos by rw [hs3_eq], show s3.nw = s2.nw by rw [hs3_eq]]
@@ -776,9 +758,7 @@ public theorem arisca_check_aig_wp (Γ : LeanQbe.T.Env)
                   hBindC hsG_eq hsC_eq hixC hpcC htcC hposC hrsnC hrsptC hTotC hSyC hOkC hSortC
                   (fun ρ => by rw [← hbdC] at hRepC; exact hRepC ρ)
                   hmC hFail' hTrue'))
-      sym =>
-        fsteps_nogrp
-        ftactic =>
+      sym => fsteps_nogrp; ftactic =>
           unfold cmGatesExpr at hGates
           dsimp only [cmAig1, cmJnzF, cmStepB, cmLoad32, cmStep64, cmStep32, cmGrpHere,
             arisca_check_aig_body] at hGates

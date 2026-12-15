@@ -232,8 +232,7 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
   rcases hsA with ⟨h1, h2, h3, h4, h5, h6, h7⟩
   rw [hcur1, hcur2, hcur3, hcur4] at hmA
   rw [h1, h2, h3, rsMem_unpack, h4, h5, h6, h7, rs_split_at hoff_m hoff_l hoff_h]
-  simp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hmA ⊢
-  framecalc using hmA
+  simp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hmA ⊢; fperm hmA
 
 @[expose] public noncomputable def coneStepIgnore : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ())
@@ -340,8 +339,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
       array (t := i32) sL.rule_n ruleN ⋆ rsMem sL rsM rsL rsH rsPool ⋆
       aL.tMemOf sL ⋆ Rstore) mL := by
     rw [hsL_art, hsL_part] at hmL
-    simp only [Rstore, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmL ⊢
-    framecalc using hmL
+    simp only [Rstore, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmL ⊢; fperm hmL
   have hpt_pool : sL.ptop.toNat ≤ (if sL.pc.toNat = 0 then aL.pool0 else aL.pool1).length := by
     split <;> omega
   apply cone_wp_call; dsimp only [vals, Arg.val]
@@ -380,8 +378,7 @@ private theorem cone_store_step {Γ : LeanQbe.T.Env}
       (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq])
       (by rw [hs'_eq]) (by rw [hs'_eq]) (by rw [hs'_eq])
     simp only [Rstore, ConeArrs.tMemOf, ConeArrs.qMemOf] at hm' ⊢
-    rw [show s'.art = s.art by rw [hs'_s], show s'.partner = s.partner by rw [hs'_s], h3]
-    framecalc using hm'
+    rw [show s'.art = s.art by rw [hs'_s], show s'.partner = s.partner by rw [hs'_s], h3]; fperm hm'
   exact hQ okS s' ruleOff' ruleN' rsM' rsL' rsH' rsPool' aL m'
     (by rw [hs'_eq]; exact hpcL) (by rw [hs'_eq]; exact htcL)
     (by rw [hsL] at hrsn'; exact hrsn') (by rw [hsL] at hrspt'; exact hrspt')
@@ -513,8 +510,7 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
     rw [hs_art, hs_ro, hs_rn, rsMem_unpack, hs_rm, hs_rl, hs_rh, hs_rp,
       rs_split_at hoff_m hoff_l hoff_h] at hm
     simp only [Rapply, ConeArrs.tMemOf, ConeArrs.qMemOf] at hm ⊢
-    rw [hcur1, hcur2, hcur3, hcur4]
-    framecalc using hm
+    rw [hcur1, hcur2, hcur3, hcur4]; fperm hm
   apply cone_wp_call; dsimp only [vals, Arg.val]
   refine hApply _ _ _ _ ⟨sAp, aL.tm0, aL.tm1, aL.ts0, aL.tl0, aL.th0, aL.ts1, aL.tl1, aL.th1,
     aL.pool0, aL.pool1, aL.qm, aL.qs, aL.ql, aL.qh, aL.ix, aL.ix2, aL.bx, aL.vqOff, aL.vq,
@@ -701,8 +697,7 @@ private theorem cone_apply_v_wp {Γ : LeanQbe.T.Env}
       pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
       ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
       cur_rm := sAp.cur_rm, cur_rl := sAp.cur_rl, cur_rh := sAp.cur_rh,
-      cur_rp := sAp.cur_rp, cur_nr := sAp.cur_nr } := by
-    dsimp only [sAp]; rw [hsV_s]
+      cur_rp := sAp.cur_rp, cur_nr := sAp.cur_nr } := by dsimp only [sAp]; rw [hsV_s]
   have hValRepV : ∀ σ, Valid σ →
       RulesRep sV.modW σ sV ruleOff ruleN rsM rsL rsH rsPool := fun σ hV => by
     rw [show sV.modW = s.modW by rw [hsV_s]; rfl]
@@ -794,7 +789,9 @@ private theorem cone_repack_ap {cx : Val i64} {sV : ArCtxState}
   have hl' : ArCtxLengthsOk
       { sV with cur_rm := rm, cur_rl := rl, cur_rh := rh, cur_rp := rp, cur_nr := nr } := by
     simp only [arCtxLengthsOk_iff] at hl ⊢; exact hl
-  framecalc using hm
+  rw [toArCtx_set_cur_rm, toArCtx_set_cur_rl, toArCtx_set_cur_rh, toArCtx_set_cur_rp,
+    toArCtx_set_cur_nr, ← arCtxMem_eq_bytes hl'] at hm
+  fperm hm
 
 private theorem cone_step_v_wp {Γ : LeanQbe.T.Env}
     (hApply : Γ.Has "ar_apply" arApplySpec)
@@ -913,8 +910,7 @@ private theorem cone_step_v_wp {Γ : LeanQbe.T.Env}
   have hmV_step := cone_unpack_cur hmV'
   generalize hRstep : (bytes sV.art artBytes ⋆ array (t := i32) sV.partner partnerArr ⋆
     rsMem sV rsM rsL rsH rsPool ⋆ aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) = Rstep at hmV_step
-  clear hmV'
-  dsimp only [coneAfterNwExpr, coneFindJnz, coneLoopExpr, coneFindLoop, coneStepIgnore]
+  clear hmV'; dsimp only [coneAfterNwExpr, coneFindJnz, coneLoopExpr, coneFindLoop, coneStepIgnore]
   sym =>
     fsteps_nogrp
     · ftactic => exact hfailV mV sV (by cases sV; rfl) (hmV'_orig ())
@@ -945,12 +941,7 @@ private theorem cone_step_v_wp {Γ : LeanQbe.T.Env}
           hmasks hrpcap4g hTotWords hRsOk hRsSorted hValRep hixL hSlL hSortedL hSigL
           hTotL hSyL hv_lt hv_ne hoff_eq hcnt_eq hbd0 hoff_lt_m hoff_lt_l hoff_lt_h
           (by
-            rw [hRstep]
-            dsimp only [off, cnt]
-            first
-              | exact cone_repack_ap (by assumption) hsV_len
-              | (clear hRstep hsV_s hsV_eq hsL hRep0 hValRep hSlL hSortedL hSigL hTotL
-                   hSyL hPolyL hcap0 hlenL hrec hQ; framecalc))
+            rw [hRstep]; dsimp only [off, cnt]; exact cone_repack_ap (by assumption) hsV_len)
           (fun sA aA mA hpcA htcA htnA hptA hposA hsA_s hlenA hixA_s
             hSlA hSortedA hSigA hTotA hSyA hPolyA hmA => by
             apply FC.Head.head_wp_add rfl rfl
@@ -1086,8 +1077,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
                 array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆
                 aL.tMemOf sV ⋆ aL.qMemOf sV ⋆ R) mV := by
               rw [hsV_eq] at hmV ⊢
-              dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmV ⊢
-              fperm hmV
+              dsimp only [RnwL, ConeArrs.tMemOf, ConeArrs.qMemOf] at hmV ⊢; fperm hmV
             exact hQ false sV ruleOff ruleN rsM rsL rsH rsPool aL mV
               (by rw [hsV_eq]; exact hpcL) (by rw [hsV_eq]; exact htcL)
               (by rw [hsV_eq, hsL]; exact hrsn_le) (by rw [hsV_eq, hsL]; exact hrspt_le)
@@ -1112,8 +1102,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
                 pos := sV.pos, tc := sL.tc, tn := sL.tn, pc := sL.pc,
                 ptop := sL.ptop, qn := sL.qn, ix := sL.ix, ix2 := sL.ix2,
                 cur_rm := sL.cur_rm, cur_rl := sL.cur_rl, cur_rh := sL.cur_rh,
-                cur_rp := sL.cur_rp, cur_nr := sL.cur_nr } := by
-              rw [hsV_eq, hsL]
+                cur_rp := sL.cur_rp, cur_nr := sL.cur_nr } := by rw [hsV_eq, hsL]
             have hmV' : (arCtxMem cx sV ⋆ bytes sV.art artBytes ⋆
                 array (t := i32) sV.rule_off ruleOff ⋆ array (t := i32) sV.rule_n ruleN ⋆
                 array (t := i32) sV.partner partnerArr ⋆ rsMem sV rsM rsL rsH rsPool ⋆

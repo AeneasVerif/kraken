@@ -183,8 +183,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
   have hbj_arr' : wV.toNat + jV.toNat < outRefArr.length := by
     rw [hw_eq]; simpa [hbj_toNat] using hbj_arr
   have hbj_ol : (wV + jV).toNat < olit.length := by omega
-  have hbj_ol' : wV.toNat + jV.toNat < olit.length := by
-    rw [hw_eq]; simpa [hbj_toNat] using hbj_ol
+  have hbj_ol' : wV.toNat + jV.toNat < olit.length := by rw [hw_eq]; simpa [hbj_toNat] using hbj_ol
   have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := by
     have : jV.toNat + 1 < 2 ^ 32 := by have := wV.isLt; omega
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt this]
@@ -195,12 +194,10 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
   obtain ⟨RtA_opq, hmA_fast⟩ : ∃ RtA_opq : Mem 64 → Prop,
       (arCtxMem cx (Sp0LoopState s ptA qnA) ⋆ array (t := i32) s.out_ref outRefArr ⋆
        array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ RtA_opq) mA :=
-    ⟨_, by framecalc using hmA⟩
+    ⟨_, by fperm hmA⟩
   clear hmA
   delta sp0MiterBExpr
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_unroll_group fun J_endB hJ_endB => ?_
       refine wp_unroll_group fun J_thenB hJ_thenB => ?_
       have hToThenB :
@@ -228,9 +225,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                 (fun pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
                   hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1 hEv1 hm1 => by
                   have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
+                  sym => fsteps_nogrp; ftactic =>
                       try refine FC.Head.head_wp_jump rfl rfl ?_
                       refine hRecStep (jV + 1#32) pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
                         hjp1 hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1 hW1
@@ -294,9 +289,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                         hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1
                         hW1 hEv1 hm1 => by
                         have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
+                        sym => fsteps_nogrp; ftactic =>
                             refine sp0_call_addQ_wp Γ hAddQ 1 (2 * (rfB >>> (1 : Nat)).toNat) 0
                               rfl
                               (by dsimp only [Arg.val, lift2]
@@ -312,9 +305,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                                 hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2 hSorted2 hSig2
                                 hW2 hEv2 hm2 => by
                                 have mkHm2 : True → _ := fun _ => hm2; clear hm2
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
+                                sym => fsteps_nogrp; ftactic =>
                                     try refine FC.Head.head_wp_jump rfl rfl ?_
                                     refine hRecStep (jV + 1#32) pt2 qn2 pool0_2 pool1_2 qm2 qs2
                                       ql2 qh2 m2 hjp1 hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2
@@ -341,9 +332,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
                         hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1
                         hW1 hEv1 hm1 => by
                         have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
+                        sym => fsteps_nogrp; ftactic =>
                             try refine FC.Head.head_wp_jump rfl rfl ?_
                             refine hRecStep (jV + 1#32) pt1 qn1 pool0_1 pool1_1 qm1 qs1 ql1 qh1 m1
                               hjp1 hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1
@@ -360,9 +349,7 @@ private theorem sp0_miter_B_wp (Γ : T.Env)
               exact Nat.lt_of_lt_of_le (by simpa [rfB] using hrfB_lt) hruleN_len
             have hrfB_rn' :
                 ((outRefArr[wV.toNat + jV.toNat]'hbj_arr') >>> 1).toNat < ruleN.length := hrfB_rn
-            sym =>
-              fsteps_nogrp
-              ftactic =>
+            sym => fsteps_nogrp; ftactic =>
                 refine Or.inr ?_
                 have hncB : (olit.getD (w + jV.toNat) 0#32).toNat ≤ 1 := by
                   rw [getD_eq_getElem olit 0#32 (by omega)]
@@ -466,13 +453,12 @@ private theorem sp0_miter_A_wp (Γ : T.Env)
       JA xs mA) :
     wp Γ Q X (sp0MiterAExpr cx jV l0 h0 nl nh (outRefArr[jV.toNat]'hj_arr) (JA, ())) mL := by
   let rfA := outRefArr[jV.toNat]'hj_arr
-  have hrfA_eq : rfA = outRefArr.getD jV.toNat 0#32 :=
-    (getD_eq_getElem outRefArr 0#32 hj_arr).symm
+  have hrfA_eq : rfA = outRefArr.getD jV.toNat 0#32 := (getD_eq_getElem outRefArr 0#32 hj_arr).symm
   have mkHmL : True → _ := fun _ => hmL
   obtain ⟨RtL_opq, hmL_fast⟩ : ∃ RtL_opq : Mem 64 → Prop,
       (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.out_ref outRefArr ⋆
        array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ RtL_opq) mL :=
-    ⟨_, by framecalc using hmL⟩
+    ⟨_, by fperm hmL⟩
   clear hmL
   delta sp0MiterAExpr
   refine wp_unroll_group fun J_thenA hJ_thenA => ?_
@@ -501,9 +487,7 @@ private theorem sp0_miter_A_wp (Γ : T.Env)
               hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1 hSig1
               hW1 hEv1 hm1 => by
               have mkHm1 : True → _ := fun _ => hm1; clear hm1
-              sym =>
-                fsteps_nogrp
-                ftactic =>
+              sym => fsteps_nogrp; ftactic =>
                   try apply hJA
                   refine ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
                     hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1,
@@ -568,9 +552,7 @@ private theorem sp0_miter_A_wp (Γ : T.Env)
                     hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1
                     hSig1 hW1 hEv1 hm1 => by
                     have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                    sym => fsteps_nogrp; ftactic =>
                         refine sp0_call_addQ_wp Γ hAddQ 1
                           (2 * (rfA >>> (1 : Nat)).toNat) 0 rfl
                           (by dsimp only [Arg.val, lift2]
@@ -588,9 +570,7 @@ private theorem sp0_miter_A_wp (Γ : T.Env)
                             hpt2 hqn2 hp0_2 hp1_2 hqm2 hqs2 hql2 hqh2 hSl2
                             hSorted2 hSig2 hW2 hEv2 hm2 => by
                             have mkHm2 : True → _ := fun _ => hm2; clear hm2
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
+                            sym => fsteps_nogrp; ftactic =>
                                 try apply hJA
                                 refine ⟨pt2, qn2, pool0_2, pool1_2, qm2, qs2,
                                   ql2, qh2, hpt2, hqn2, hp0_2, hp1_2, hqm2, hqs2,
@@ -623,9 +603,7 @@ private theorem sp0_miter_A_wp (Γ : T.Env)
                     hpt1 hqn1 hp0_1 hp1_1 hqm1 hqs1 hql1 hqh1 hSl1 hSorted1
                     hSig1 hW1 hEv1 hm1 => by
                     have mkHm1 : True → _ := fun _ => hm1; clear hm1
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                    sym => fsteps_nogrp; ftactic =>
                         try apply hJA
                         refine ⟨pt1, qn1, pool0_1, pool1_1, qm1, qs1, ql1, qh1,
                           hpt1, hqn1, hp0_1, hp1_1, hqm1, hqs1, hql1, hqh1, hSl1,
@@ -643,16 +621,13 @@ private theorem sp0_miter_A_wp (Γ : T.Env)
           exact Nat.lt_of_lt_of_le (by simpa [rfA] using hrfA_lt) hruleN_len
         have hrfA_rn' :
             ((outRefArr[jV.toNat]'hj_arr) >>> 1).toNat < ruleN.length := hrfA_rn
-        sym =>
-          fsteps_nogrp
-          ftactic =>
+        sym => fsteps_nogrp; ftactic =>
             refine Or.inr ?_
             have hncA : (olit[jV.toNat]'hj_ol).toNat ≤ 1 := by assumption
             have hol := holit_eq jV.toNat (by omega)
             have helem : olit[jV.toNat]'hj_ol = olit.getD jV.toNat 0#32 :=
               (getD_eq_getElem olit 0#32 hj_ol).symm
-            have hle1 : (olit.getD jV.toNat 0#32).toNat ≤ 1 := by
-              rw [← helem]; exact hncA
+            have hle1 : (olit.getD jV.toNat 0#32).toNat ≤ 1 := by rw [← helem]; exact hncA
             omega
 
 /-! ## 2. `SPEC_MITER` Loop (`sp0_miter_loop_wp`) -/
@@ -760,8 +735,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
   let R0 := array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R
   let wV : BitVec 32 := s.n_out >>> (1 : Nat)
   have hev_out : g.outs.length % 2 = 0 := hBind.out_even hspec2
-  have hs_modW : w = g.outs.length / 2 := by
-    rw [hw]; simp [ArCtxState.modW, hspec2, hBind.out_eq]
+  have hs_modW : w = g.outs.length / 2 := by rw [hw]; simp [ArCtxState.modW, hspec2, hBind.out_eq]
   have hw_eq : wV.toNat = w := by
     dsimp only [wV]
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one, hBind.out_eq, hs_modW]
@@ -833,8 +807,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                 change coeff128 s.modW l0 h0 =
                   if jV.toNat < 128 then BitVec.ofNat s.modW (2 ^ jV.toNat)
                   else 0#(s.modW) at hlh0
-                simp only [show jV.toNat < 128 by omega, ite_true] at hlh0
-                rw [hw]; exact hlh0
+                simp only [show jV.toNat < 128 by omega, ite_true] at hlh0; rw [hw]; exact hlh0
               refine wp_call_of_spec _ _ (hCneg _ _ _ _
                 ⟨Sp0LoopState s pt qn, Rcp, hMasks,
                   by have hm := mkHmL trivial; dsimp only [Arg.val, Rcp]; fperm hm,
@@ -845,9 +818,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
               let rfA := outRefArr[jV.toNat]'hj_arr
               have hrfA_eq : rfA = outRefArr.getD jV.toNat 0#32 :=
                 (getD_eq_getElem outRefArr 0#32 hj_arr).symm
-              sym =>
-                fsteps_nogrp
-                ftactic =>
+              sym => fsteps_nogrp; ftactic =>
                   refine wp_join_group (fun (_ : Tup Val []) mA =>
                       ∃ (ptA qnA : Nat) (pool0A pool1A qmA : List (BitVec 32))
                         (qsA qlA qhA : List (BitVec 64)),
@@ -904,8 +875,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
               have hj_done : jV.toNat = w := by
                 have hc' : ¬ jV.toNat < s.n_out.toNat / 2 := by
                   simpa [Sp0LoopState, Nat.shiftRight_eq_div_pow] using ‹¬ jV.toNat < _›
-                rw [hs_modW, ← hBind.out_eq] at hj_le
-                omega
+                rw [hs_modW, ← hBind.out_eq] at hj_le; omega
               rw [hj_done] at hEv
               have hqn_tcap : qn ≤ s.tcap.toNat := by
                 have hqn32 : (BitVec.ofNat 32 qn).toNat = qn := by
@@ -918,8 +888,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                 hp0C hp1C hqmC hqsC hqlC hqhC hp0_len hp1_len hqm_len hqs_len hql_len hqh_len
                 hix_len hix2_len hix_eq (sp0TargetEval s.spec s.modW g) hMasks hBind hSl hSorted
                 hSig hW (fun ρ => by
-                  rw [← hw, hEv ρ]
-                  simp only [sp0TargetEval, hspec2, ↓reduceIte])
+                  rw [← hw, hEv ρ]; simp only [sp0TargetEval, hspec2, ↓reduceIte])
                 hqBack (mkHmL trivial) hExitQ
       · intro J1 hJ1
         refine FC.Head.head_wp_jump rfl rfl (hJ1 w (0#32, ⟨⟩) m

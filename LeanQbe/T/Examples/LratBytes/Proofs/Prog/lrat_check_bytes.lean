@@ -48,26 +48,6 @@ private theorem tableRel_init (mv cap : Nat) :
     TableRel mv cap (List.replicate cap 0) (List.replicate cap none) emp :=
   ⟨by simp, by simp, fun _ _ => by simp⟩
 
-private noncomputable def regB1 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
-  ∃ xs : List (BitVec 64), xs.length = n ∧ byte1Array a xs m
-
-private noncomputable def regW8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
-  ∃ xs : List (BitVec 64), xs.length = n ∧ word8Array a xs m
-
-@[local framecalc ←] private theorem regB1_of (a : BitVec 64) (n : Nat)
-    (hf : FC.Later (n ≤ 2 ^ 64)) (m : Mem 64) (h : region a n m) : regB1 a n m :=
-  region_to_byte1Array n hf h
-
-@[local framecalc ←] private theorem regW8_of (a : BitVec 64) (n : Nat)
-    (hf : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) : regW8 a n m :=
-  region_to_word8Array n hf h
-
-@[local framecalc →] private theorem regB1_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : regB1 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ byte1Array a xs m := h
-
-@[local framecalc →] private theorem regW8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : regW8 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ word8Array a xs m := h
-
 private noncomputable def wsMid (c : WorkCfg) : Mem 64 → Prop :=
   region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
   region c.tb c.tRaw ⋆ region c.tlim (c.tBytes - c.tRaw) ⋆ region c.pbase (4 * c.poolInts)
@@ -129,10 +109,17 @@ private theorem split_workspace (c : WorkCfg) (work_len : Nat)
       congr 2; unfold WorkCfg.activeBytes; wnf_omega
   have hrs : (Hdr ⋆ region c.vb (work_len - 80) ⋆ RRest) m := hm
   rw [← regionSeq_eq_region hcon hsum (by wnf_omega)] at hrs; dsimp only [rs, regionSeq] at hrs
-  have hregs : (regB1 c.vb (c.mv + 1) ⋆ regW8 c.cb c.cap ⋆ Hdr ⋆ wsMid c ⋆
-      region (c.hdr + BitVec.ofNat 64 c.activeBytes) (work_len - c.activeBytes) ⋆ RRest) m := by
-    unfold wsMid; framecalc using hrs [-FC.region_open]
-  unfold wsTailRest; framecalc using hregs [-FC.region_open]
+  have h1 : (region c.vb (c.mv + 1) ⋆ (region c.cb (8 * c.cap) ⋆
+      (Hdr ⋆ wsTailRest c work_len RRest))) m := by unfold wsTailRest wsMid; fperm hrs
+  have h1' := sep_mono (fun _ hx => region_to_byte1Array (c.mv + 1) (by wnf_omega) hx) h1
+  rw [sep_ex_l] at h1'; obtain ⟨vs0, h1'⟩ := h1'; rw [sep_pure_l] at h1'
+  obtain ⟨hvs, h1'⟩ := h1'
+  have h2 : (region c.cb (8 * c.cap) ⋆ (byte1Array c.vb vs0 ⋆
+      (Hdr ⋆ wsTailRest c work_len RRest))) m := by fperm h1'
+  have h2' := sep_mono (fun _ hx => region_to_word8Array c.cap (by wnf_omega) hx) h2
+  rw [sep_ex_l] at h2'; obtain ⟨cs0, h2'⟩ := h2'; rw [sep_pure_l] at h2'
+  obtain ⟨hcs, h2'⟩ := h2'
+  exact ⟨vs0, cs0, hvs, hcs, by fperm h2'⟩
 
 private theorem tailZ_to_workState (c : WorkCfg) (work_len : Nat)
     {cnf_ptr prf_ptr cur0 : BitVec 64} {cnfBytes prfBytes : List UInt8}
@@ -332,9 +319,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
             fsimp [lbCond, hnot_lt_fixed, hnot_cap_le_nc]
           clear hrem64 hfix64 hcb_le_rem hcap_le_chalf hm0 hm0_hdr hm1 hcollapse_init hnot_lt128
             hnot_lt_fixed hnot_cap_le_nc hbody_drop
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               rw [hcb_shl] at *; rw [hpool_and]
               obtain ⟨c, hc_hdr, hc_mv, hc_nc, hc_cap, hc_pool, hc_act_le⟩ :
                   ∃ c : WorkCfg, c.hdr = work_ptr ∧ c.mv = mv ∧ c.nc = nc ∧
@@ -383,9 +368,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                       ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, w2, w3, w4, w5,
                         w6, w7, w8, cur0⟩ := by dsimp only [hdrInit]; rw [hc_mv, hc_nc]
                   rw [hhdr_init, word8Array_wsState_eq_At] at hm_s0
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
+                  sym => fsteps_nogrp; ftactic =>
                       let RBody := region (c.hdr + BitVec.ofNat 64 c.activeBytes)
                         (work_len - c.activeBytes) ⋆ Eq (prfBytes.At prf_ptr) ⋆ R_mem
                       rename_i m_pre hm_pre
@@ -453,8 +436,7 @@ public theorem lrat_check_bytes_wp (Γ : Env)
                         rw [List.drop_of_length_le (by wnf_omega), List.append_nil] at hm_j
                         rw [wp_jump]; exact hJzcb_done _ (by fperm hm_j)
               · intro Jzv_done hJzv_done
-                have hmv64 : c.mv < 2 ^ 64 :=
-                  Nat.lt_trans c.hmv (by decide : dimacsBound < 2 ^ 64)
+                have hmv64 : c.mv < 2 ^ 64 := Nat.lt_trans c.hmv (by decide : dimacsBound < 2 ^ 64)
                 have hmv1_64 : c.mv + 1 < 2 ^ 64 :=
                   Nat.lt_trans (Nat.add_lt_add_right c.hmv 1)
                     (by decide : dimacsBound + 1 < 2 ^ 64)

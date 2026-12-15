@@ -102,12 +102,9 @@ private theorem merge_prod_load_hdr_wp (Γ : T.Env) {Q : Post []} {X : XPost}
   rcases bv32_lt2_cases hs_tc_lt with htcV | htcV <;>
     rcases bv32_lt2_cases hs_pc_lt with hpcV | hpcV <;>
     · have hP := hPost hmS0
-      rw [htcV, hpcV] at hP
-      rw [arCtxState_with_tc_pc sSort htcV hpcV] at hmS0
+      rw [htcV, hpcV] at hP; rw [arCtxState_with_tc_pc sSort htcV hpcV] at hmS0
       clear hPost
-      sym =>
-        fsteps_nogrp
-        ftactic =>
+      sym => fsteps_nogrp; ftactic =>
           apply_kernel_wp_change _
           exact hP
 
@@ -227,8 +224,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
   refine wp_join_group (fun (_ : Tup Val []) mQ => mQ = mC) ?_ ?_
   · rintro JQ ⟨⟩ mQ hmQ
     subst mQ
-    have hsubQ :=
-      strictIncBelow_cur_sub_bp hinc hbpC_nb hcurC_tn hloC hhiC
+    have hsubQ := strictIncBelow_cur_sub_bp hinc hbpC_nb hcurC_tn hloC hhiC
     have hoC_lt : oC.toNat < s.tcap.toNat := by wnf_omega
     have hoC_p1 : (oC + 1#32).toNat = oC.toNat + 1 :=
       bv32_succ_toNat (Nat.lt_of_le_of_lt hoC_lt (Nat.lt_trans htcap30 (by decide)))
@@ -242,9 +238,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
     have hoC_dh : oC.toNat < dThC.length := hdC4 ▸ Nat.lt_of_lt_of_le hoC_lt hdstTh_len
     rw [hRro, ← hSort_qm, ← hSort_qs, ← hSort_ql, ← hSort_qh]
       at hmC
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         change MergeProdInv s.tn.toNat s.tn.toNat s.qn.toNat
           nb.toNat k.toNat s.modW s.ptop.toNat srcPool srcTm qm
           ixS bx srcTl srcTh qlS qhS
@@ -267,19 +261,19 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
           getD_eq_getElem qlS 0#64 ha_qlS,
           getD_eq_getElem qhS 0#64 ha_qhS, hRro]
         rw [hSort_qm, hSort_qs, hSort_ql, hSort_qh] at hmC
-        framecalc
+        rename_i hm_s; (iterate 4 fold_pk at hm_s)
+        rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sSort ∧ _›).1]
+        rw [toArCtx_set_qm, show { sSort with qm := sSort.toArCtx.qm } = sSort from rfl] at hm_s
+        simp only [hSort_qm, hSort_qs, hSort_ql, hSort_qh] at hm_s; fperm hm_s
   · intro JQ hJQ
     sym =>
       peel_blocks; fstep; fstep
       · ftactic =>
-          have hcur_lt_tn : curC.toNat < s.tn.toNat := by
-            wnf_omega
+          have hcur_lt_tn : curC.toNat < s.tn.toNat := by wnf_omega
           have hcur_tm : curC.toNat < srcTm.length :=
             Nat.lt_of_lt_of_le hcur_lt_tn (le_trans htn_le hsrcTm_len)
           rw [hRro, ← hSort_ql, ← hSort_qh] at hmC
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               refine FC.Head.head_wp_call rfl (hMcmp _ _ _ _
                 ⟨s.pool.getD s.pc.toNat 0#64, srcPool,
                   (srcTm.getD curC.toNat 0#32).toNat,
@@ -324,8 +318,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                       symListAt srcPool
                         (qm.getD
                           (ixS.getD pi.toNat 0#32).toNat
-                          0#32).toNat := by
-                      rw [← ha_eq]; exact hcmp (by assumption)
+                          0#32).toNat := by rw [← ha_eq]; exact hcmp (by assumption)
                     refine wp_join_group (fun (_ : Tup Val []) mK =>
                         mK = mC ∧ ¬(bpC.toNat < nb.toNat ∧
                           (bx.getD bpC.toNat 0#32).toNat =
@@ -340,9 +333,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                         Nat.lt_of_lt_of_le ha_lt (le_trans hqn_le hqlS_cap)
                       have ha_qhS : a.toNat < qhS.length :=
                         Nat.lt_of_lt_of_le ha_lt (le_trans hqn_le hqhS_cap)
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
+                      sym => fsteps_nogrp; ftactic =>
                           refine FC.Head.head_wp_call rfl ?_
                           refine hCadd _ mC _ _
                             ⟨sSort,
@@ -397,8 +388,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                                 (qhS.getD
                                   (ixS.getD pi.toNat 0#32).toNat
                                   0#64) := by
-                            rw [hSort_nout] at hcadd
-                            simp only [Arg.val] at hcadd
+                            rw [hSort_nout] at hcadd; simp only [Arg.val] at hcadd
                             rw [getD_eq_getElem srcTl 0#64 hcur_tl,
                               getD_eq_getElem srcTh 0#64 hcur_th,
                               ← ha_eq,
@@ -452,9 +442,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                                   dThC ⋆ Rro) mO) ?_ ?_
                           · rintro JO ⟨oO, ⟨⟩⟩ mO ⟨hoO, hmO⟩
                             dsimp only at hoO hmO
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
+                            sym => fsteps_nogrp; ftactic =>
                                 change MergeProdInv s.tn.toNat
                                   s.tn.toNat s.qn.toNat nb.toNat
                                   k.toNat s.modW s.ptop.toNat
@@ -503,9 +491,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                               have hoC_dh :
                                   oC.toNat < dThC.length :=
                                 hdC4 ▸ Nat.lt_of_lt_of_le hoC_lt hdstTh_len
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
+                              sym => fsteps_nogrp; ftactic =>
                                   refine ⟨by simp only [hnz, ↓reduceIte]; exact hoC_p1, ?_⟩
                                   simp only [hnz, ↓reduceIte]
                                   rw [getD_eq_getElem srcTm 0#32
@@ -513,7 +499,12 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                                     getD_eq_getElem srcTs 0#64
                                       hcur_ts, hRro]
                                   rw [hSort_ql, hSort_qh] at hmC
-                                  framecalc
+                                  rename_i hm_s; (iterate 4 fold_pk at hm_s)
+                                  rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sSort ∧ _›).1]
+                                  rw [toArCtx_set_ql,
+                                    show { sSort with ql := sSort.toArCtx.ql } = sSort from rfl]
+                                    at hm_s
+                                  simp only [hSort_ql, hSort_qh] at hm_s; fperm hm_s
                             · intro Js hJs
                               sym =>
                                 fsteps_nogrp
@@ -529,15 +520,13 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                                       fun h => h.elim (fun h' => h' hl0) (fun h' => h' hh0)
                                     exact ⟨by simp only [hzero, ↓reduceIte], by
                                       simp only [hzero, ↓reduceIte, hRro]
-                                      rw [hSort_ql, hSort_qh] at hmC
-                                      fperm hmC⟩
+                                      rw [hSort_ql, hSort_qh] at hmC; fperm hmC⟩
                     · intro JK hJK
                       sym =>
                         peel_blocks; fstep; fstep
                         · ftactic =>
                             have hbp_lt :
-                                bpC.toNat < nb.toNat := by
-                              wnf_omega
+                                bpC.toNat < nb.toNat := by wnf_omega
                             have hbp_bx :
                                 bpC.toNat < bx.length := by wnf_omega
                             sym =>
@@ -555,8 +544,7 @@ private theorem merge_prod_q_step_wp (Γ : T.Env)
                         · fsteps_nogrp
                           ftactic =>
                             have hbp_ge :
-                                ¬ bpC.toNat < nb.toNat := by
-                              wnf_omega
+                                ¬ bpC.toNat < nb.toNat := by wnf_omega
                             exact ⟨rfl, fun ⟨h, _⟩ => hbp_ge h⟩
                 · ftactic => exact rfl
       · fsteps_nogrp
@@ -657,8 +645,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
     sym =>
       peel_blocks; fstep; fstep
       · ftactic =>
-          have hcurC_lt : curC.toNat < j.toNat := by
-            wnf_omega
+          have hcurC_lt : curC.toNat < j.toNat := by wnf_omega
           refine wp_join_group (fun (v : Tup Val [i32]) mE =>
               mE = mC ∧ curC.toNat ≤ v.1.toNat ∧ v.1.toNat ≤ j.toNat ∧
               (v.1.toNat < j.toNat →
@@ -666,8 +653,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
               (bpC.toNat < nb.toNat →
                 v.1.toNat ≤ (bx.getD bpC.toNat 0#32).toNat)) ?_ ?_
           · rintro JE ⟨e, ⟨⟩⟩ mE ⟨hmE, hcur_e, he_j, he_lt, he_hi⟩
-            subst mE
-            dsimp only at hcur_e he_j he_lt he_hi
+            subst mE; dsimp only at hcur_e he_j he_lt he_hi
             refine wp_loop_group (fun irem (v : Tup Val [i32, i32]) mI =>
                 irem = e.toNat - v.2.1.toNat ∧ curC.toNat ≤ v.2.1.toNat ∧
                 v.2.1.toNat ≤ e.toNat ∧
@@ -691,8 +677,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
               sym =>
                 peel_blocks; fstep; fstep
                 · ftactic =>
-                    have hiI_lt : iI.toNat < e.toNat := by
-                      wnf_omega
+                    have hiI_lt : iI.toNat < e.toNat := by wnf_omega
                     have hhiI1 : bpC.toNat < nb.toNat →
                         iI.toNat + 1 ≤ (bx.getD bpC.toNat 0#32).toNat := fun h => by
                       have := he_hi h; wnf_omega
@@ -729,9 +714,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                     have hoI_dh : oI.toNat < dThI.length :=
                       hdI4 ▸ Nat.lt_of_lt_of_le hoI_lt_cap hdstTh_len
                     rw [hRro] at hmI
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                    sym => fsteps_nogrp; ftactic =>
                         refine hrecI (e.toNat - (iI + 1#32).toNat)
                           (oI + 1#32, iI + 1#32, ⟨⟩) _
                           (by rw [hiI_p1]; wnf_omega)
@@ -745,7 +728,8 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                           (getD_eq_getElem srcTs 0#64 hiI_ts).symm
                           (getD_eq_getElem srcTl 0#64 hiI_tl).symm
                           (getD_eq_getElem srcTh 0#64 hiI_th).symm
-                          hoI_ds hoI_dl hoI_dh (by rw [hRro]; framecalc)
+                          hoI_ds hoI_dl hoI_dh
+                          (by rw [hRro]; rename_i hm_s; (iterate 4 fold_pk at hm_s); fperm hm_s)
                 · ftactic =>
                     have hi_eq : iI = e := BitVec.eq_of_toNat_eq
                       (by wnf_omega)
@@ -771,9 +755,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                            else bpC.toNat)) ?_ ?_
                     · rintro JN ⟨cur', bp', ⟨⟩⟩ mN ⟨hmN, hcur'_eq, hbp'_eq⟩
                       subst mN
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
+                      sym => fsteps_nogrp; ftactic =>
                           refine hrecC (j.toNat - cur'.toNat) (oI, cur', bp', ⟨⟩) mI
                             (by rw [hcur'_eq]; split <;> wnf_omega)
                             ⟨rfl, by rw [hcur'_eq]; split <;> wnf_omega,
@@ -786,8 +768,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            have hlt : iI.toNat < j.toNat := by
-                              wnf_omega
+                            have hlt : iI.toNat < j.toNat := by wnf_omega
                             have hbp_lt : bpC.toNat < nb.toNat := (he_lt hlt).1
                             have hep1 : (iI + 1#32).toNat = iI.toNat + 1 :=
                               bv32_succ_toNat (by have := j.isLt; wnf_omega)
@@ -796,14 +777,11 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                             exact ⟨rfl, by simp only [hlt, ↓reduceIte]; exact hep1,
                               by simp only [hlt, ↓reduceIte]; exact hbp1⟩
                         · ftactic =>
-                            have hnlt : ¬ iI.toNat < j.toNat := by
-                              wnf_omega
+                            have hnlt : ¬ iI.toNat < j.toNat := by wnf_omega
                             exact ⟨rfl, by simp only [hnlt, ↓reduceIte],
                               by simp only [hnlt, ↓reduceIte]⟩
             · intro JI hJI
-              sym =>
-                fsteps_nogrp
-                ftactic =>
+              sym => fsteps_nogrp; ftactic =>
                   exact hJI (e.toNat - curC.toNat) (oC, curC, ⟨⟩) mC
                     ⟨rfl, le_refl _, hcur_e, dTmC, dTsC, dTlC, dThC, hdC1, hdC2,
                       hdC3, hdC4, hpi_k, hbpC_nb, hcurC_tn, hoC_le, hloC, hhiC,
@@ -813,14 +791,12 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
             sym =>
               peel_blocks; fstep; fstep
               · ftactic =>
-                  have hbp_lt : bpC.toNat < nb.toNat := by
-                    wnf_omega
+                  have hbp_lt : bpC.toNat < nb.toNat := by wnf_omega
                   have hbp_bx : bpC.toNat < bx.length := by wnf_omega
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hbx_lt : (bx[bpC.toNat]'hbp_bx).toNat < j.toNat := by
-                          wnf_omega
+                        have hbx_lt : (bx[bpC.toNat]'hbp_bx).toNat < j.toNat := by wnf_omega
                         have hbx_eq : bx[bpC.toNat]'hbp_bx =
                             bx.getD bpC.toNat 0#32 :=
                           (getD_eq_getElem bx 0#32 hbp_bx).symm
@@ -829,14 +805,12 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                           fun _ => by rw [hbx_eq]; exact le_refl _⟩
                     · ftactic =>
                         have hbx_ge : j.toNat ≤ (bx.getD bpC.toNat 0#32).toNat := by
-                          rw [getD_eq_getElem bx 0#32 hbp_bx]
-                          wnf_omega
+                          rw [getD_eq_getElem bx 0#32 hbp_bx]; wnf_omega
                         exact ⟨rfl, le_of_lt hcurC_lt, le_refl _,
                           fun h => absurd h (Nat.lt_irrefl _), fun _ => hbx_ge⟩
               · fsteps_nogrp
                 ftactic =>
-                  have hbp_eq : bpC.toNat = nb.toNat := by
-                    wnf_omega
+                  have hbp_eq : bpC.toNat = nb.toNat := by wnf_omega
                   exact ⟨rfl, le_of_lt hcurC_lt, le_refl _,
                     fun h => absurd h (Nat.lt_irrefl _), fun h => by wnf_omega⟩
       · ftactic =>
@@ -858,8 +832,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                   Nat.lt_of_le_of_ne hpi_k fun h =>
                     hpi_ne (BitVec.eq_of_toNat_eq h)
                 obtain ⟨ha_eq, ha_lt, hqm_ptr⟩ := ha_spec hpi_lt
-                have hpip1 : (pi + 1#32).toNat = pi.toNat + 1 :=
-                  bv32_succ_toNat (by wnf_omega)
+                have hpip1 : (pi + 1#32).toNat = pi.toNat + 1 := bv32_succ_toNat (by wnf_omega)
                 refine wp_join_group (fun (v : Tup Val [i32, i32]) mN =>
                     MergeProdInv s.tn.toNat s.tn.toNat s.qn.toNat nb.toNat k.toNat
                       s.modW s.ptop.toNat srcPool srcTm qm ixS bx srcTl srcTh qlS
@@ -870,9 +843,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                       dstTm0.length dstTs0.length dstTl0.length dstTh0.length Rro
                       (pi + 1#32).toNat v.2.1.toNat bpC.toNat v.1.toNat mN) ?_ ?_
                 · rintro JN ⟨oN, curN, ⟨⟩⟩ mN hinvN
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
+                  sym => fsteps_nogrp; ftactic =>
                       exact hrecL ((k.toNat + 1) - (pi + 1#32).toNat)
                         (oN, curN, bpC, pi + 1#32, ⟨⟩) mN
                         (by rw [hpip1]; wnf_omega) ⟨rfl, hinvN⟩
@@ -887,9 +858,7 @@ private theorem merge_prod_cur_loop_wp (Γ : T.Env)
                     hdC1 hdC2 hdC3 hdC4 hbpC_nb hcurC_tn hoC_le hloC hhiC hOkC hSortedC hSigC
                     hwordsC hSrcTC hevalC hmC hJN
   · intro JC hJC
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         exact hJC (j.toNat - cur.toNat) (o, cur, bp, ⟨⟩) mL
           ⟨rfl, le_refl _, hcur_j, dTm, dTs, dTl, dTh, hd1, hd2, hd3, hd4,
             hpi_k, hbp_nb, hcur_tn, ho_le, hlo, hhi, hOk, hSorted, hSig,
@@ -1030,15 +999,12 @@ public theorem ar_merge_products_wp (Γ : T.Env)
     have hbp_eq : bp.toNat = nb.toNat := merge_bx_all_visited hinc hbp hhi
     have ho_sum : o.toNat ≤ (s.tn.toNat - nb.toNat) + s.qn.toNat := by wnf_omega
     rw [hRro] at hmE
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         rename_i hmF
         let sF : ArCtxState := { sSort with tc := sSort.tc ^^^ 1#32, tn := o }
         have hsF_ok : ArCtxLengthsOk sF := by
           have h := sep_has_pure_l (arCtxMem_has_lengths cx sSort) _ hmS_fold
-          simp only [arCtxLengthsOk_iff] at h ⊢
-          exact h
+          simp only [arCtxLengthsOk_iff] at h ⊢; exact h
         have hsF_ctx : (sSort.toArCtx.set_tc (s.tc ^^^ 1#32)).set_tn o = sF.toArCtx := by
           rw [← hSort_tc, toArCtx_set_tc, toArCtx_set_tn]
         rw [hsF_ctx, ← arCtxMem_eq_bytes hsF_ok] at hmF
@@ -1066,8 +1032,7 @@ public theorem ar_merge_products_wp (Γ : T.Env)
               nonBxTermSum s.modW σ srcPool srcTm srcTl srcTh bx nb.toNat s.tn.toNat +
                 polyEval s.modW σ srcPool qm ql qh s.qn.toNat := fun σ => by
           rw [heval σ, hq_eval σ]; rfl
-        have hsF_tc : sF.tc.toNat = 1 - s.tc.toNat := by
-          dsimp only [sF]; rw [hSort_tc]; exact hdidx
+        have hsF_tc : sF.tc.toNat = 1 - s.tc.toNat := by dsimp only [sF]; rw [hSort_tc]; exact hdidx
         have hsF_eq :
             sF = { s with tc := sF.tc, tn := sF.tn, ix := sF.ix, ix2 := sF.ix2 } := by
           dsimp only [sF]; rw [hsSort]
@@ -1163,8 +1128,7 @@ public theorem ar_merge_products_wp (Γ : T.Env)
                     BitVec.ofNat 64 (4 * (qm.getD v.1.toNat 0#32).toNat)) ∧
                 (pi.toNat = k.toNat → v.2.1 = s.tn)) ?_ ?_
             · rintro JA ⟨a, j, qmPtr, ⟨⟩⟩ mA ⟨hmA, hcur_j, hj_tn, ha_spec, hjk_spec⟩
-              dsimp only at hmA hcur_j hj_tn ha_spec hjk_spec
-              subst mA
+              dsimp only at hmA hcur_j hj_tn ha_spec hjk_spec; subst mA
               have mc : MergeCtx cx nb k s sSort srcPool srcTm dstTm0 qm ixS bx
                   srcTs srcTl srcTh dstTs0 dstTl0 dstTh0 qs qlS qhS restM R Rro :=
                 ⟨htn_le, hqn_le, htcap30, hqcap32, hcap_sum, hnb_tn, hnb_bx, hinc,
@@ -1189,15 +1153,12 @@ public theorem ar_merge_products_wp (Γ : T.Env)
               sym =>
                 peel_blocks; fstep; fstep
                 · ftactic =>
-                    have hpi_lt : pi.toNat < k.toNat := by
-                      wnf_omega
+                    have hpi_lt : pi.toNat < k.toNat := by wnf_omega
                     have hpi_ix : pi.toNat < ixS.length := by wnf_omega
                     have ha_lt : (ixS[pi.toNat]'hpi_ix).toNat < s.qn.toNat := by
                       rw [← getD_eq_getElem ixS 0#32 hpi_ix]; exact hix_lt pi.toNat hpi_lt
                     have ha_qm : (ixS[pi.toNat]'hpi_ix).toNat < qm.length := by wnf_omega
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                    sym => fsteps_nogrp; ftactic =>
                         refine FC.Head.head_wp_call rfl (hGallop _ _ _ _
                           ⟨srcTm, srcPool,
                             (qm.getD (ixS.getD pi.toNat 0#32).toNat 0#32).toNat,
@@ -1227,9 +1188,7 @@ public theorem ar_merge_products_wp (Γ : T.Env)
                                 rw [hRro] at hmL
                                 fperm hmL),
                             fun j hcur_j hj_tn => ?_⟩)
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
+                        sym => fsteps_nogrp; ftactic =>
                             simp only [Arg.val] at hcur_j hj_tn
                             refine ⟨rfl, hcur_j, hj_tn,
                               fun _ => ⟨(getD_eq_getElem ixS 0#32 hpi_ix).symm, ha_lt, ?_⟩,
@@ -1237,14 +1196,11 @@ public theorem ar_merge_products_wp (Γ : T.Env)
                             rw [getD_eq_getElem qm 0#32 ha_qm, bv64_sw_mul4_eq]
                 · fsteps_nogrp
                   ftactic =>
-                    have hpi_eq : pi.toNat = k.toNat := by
-                      wnf_omega
+                    have hpi_eq : pi.toNat = k.toNat := by wnf_omega
                     exact ⟨rfl, hcur_tn, le_refl _,
                       fun h => absurd h (by wnf_omega), fun _ => rfl⟩
     · intro JL hJL
-      sym =>
-        fsteps_nogrp
-        ftactic =>
+      sym => fsteps_nogrp; ftactic =>
           exact hJL (k.toNat + 1) (0#32, 0#32, 0#32, 0#32, ⟨⟩) mS ⟨rfl, dstTm0,
             dstTs0, dstTl0, dstTh0, rfl, rfl, rfl, rfl, Nat.zero_le _, Nat.zero_le _,
             Nat.zero_le _, Nat.zero_le _, fun _ hp => absurd hp (Nat.not_lt_zero _),
@@ -1255,6 +1211,6 @@ public theorem ar_merge_products_wp (Γ : T.Env)
             (fun _ h0 => absurd h0 (Nat.not_lt_zero _)),
             (fun _ => by
               simp only [nonBxRangeSum, polyEval, polyEvalRange, polyEvalIdxOf]; rfl),
-            by rw [hRro]; framecalc⟩
+            by rw [hRro]; fperm⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

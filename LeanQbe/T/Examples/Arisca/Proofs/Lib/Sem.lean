@@ -107,13 +107,11 @@ private theorem nat_xor_one_div_mod (x : Nat) :
       by_cases h0 : x % 2 = 0
       · simp only [h0, ↓reduceIte, Nat.testBit, Nat.shiftRight_eq_div_pow]
         have hd : (x + 1) / 2 ^ (i + 1) = x / 2 ^ (i + 1) := by
-          rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
-          congr 1; omega
+          rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]; congr 1; omega
         rw [hd]
       · simp only [h0, ↓reduceIte, Nat.testBit, Nat.shiftRight_eq_div_pow]
         have hd : (x - 1) / 2 ^ (i + 1) = x / 2 ^ (i + 1) := by
-          rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
-          congr 1; omega
+          rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]; congr 1; omega
         rw [hd]
   rw [hx]
   by_cases h0 : x % 2 = 0 <;> simp [h0] <;> omega
@@ -195,8 +193,7 @@ public theorem BindRep.outSum_eq {s : ArCtxState} {g : Aig}
       rw [nthN_eq_getD]
       simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_take,
         hk_out, ↓reduceIte, List.getElem?_eq_getElem hk_arr, Option.map_some, Option.getD_some]
-    rw [hnth, Nat.zero_add]
-    exact hb.out_sig ρ hk_out hne
+    rw [hnth, Nat.zero_add]; exact hb.out_sig ρ hk_out hne
 
 /-- Word-level input identity connecting half of C0 `in_net` (`0` or `n`) to `inWord`
 (`spec ≠ 2`). -/
@@ -232,8 +229,7 @@ public theorem BindRep.inSum_eq {s : ArCtxState} {g : Aig}
       simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_take,
         hk', ↓reduceIte, List.getElem?_drop, List.getElem?_eq_getElem hok,
         Option.map_some, Option.getD_some]
-    rw [hnth, Nat.zero_add]
-    exact hb.in_sig hns ρ (by omega)
+    rw [hnth, Nat.zero_add]; exact hb.in_sig hns ρ (by omega)
 
 /-- Output bit agreement for `SPEC_MITER` (`spec = 2`), covering both `AR_NONE` const outputs
 and bound outputs (`outA` / `outB`). -/
@@ -272,38 +268,30 @@ public theorem sp0TargetEval_zero_iff {s : ArCtxState} {g : Aig}
   · have hmod : s.modW = g.outs.length / 2 := by simp [ArCtxState.modW, hs2, hb.out_eq]
     have hev := hb.out_even hs2
     have hbd := hb.out_bounds
-    unfold ariscaCircuitProp
-    simp only [hs2, ↓reduceIte]
+    unfold ariscaCircuitProp; simp only [hs2, ↓reduceIte]
     refine ⟨hev, by omega, by omega, fun ρ => ?_⟩
     have hρ := h ρ
-    unfold sp0TargetEval at hρ
-    simp only [hs2, ↓reduceIte] at hρ
+    unfold sp0TargetEval at hρ; simp only [hs2, ↓reduceIte] at hρ
     have h0 : 0#(s.modW) = BitVec.ofNat s.modW (outSlice g ρ 0 s.modW) -
         BitVec.ofNat s.modW (outSlice g ρ s.modW s.modW) := hρ
     have h1 := congrArg (· + BitVec.ofNat s.modW (outSlice g ρ s.modW s.modW)) h0
-    simp only [BitVec.zero_add, BitVec.sub_add_cancel] at h1
-    rw [hmod] at h1
-    exact h1.symm
+    simp only [BitVec.zero_add, BitVec.sub_add_cancel] at h1; rw [hmod] at h1; exact h1.symm
   · have hmod : s.modW = g.outs.length := by simp [ArCtxState.modW, hs2, hb.out_eq]
     have hs01 : s.spec = 0#32 ∨ s.spec = 1#32 := by
       rcases hb.spec_bd with h0 | h1 | h2
       · exact Or.inl h0
       · exact Or.inr h1
       · exact absurd h2 hs2
-    unfold ariscaCircuitProp
-    simp only [hs2, ↓reduceIte]
+    unfold ariscaCircuitProp; simp only [hs2, ↓reduceIte]
     refine ⟨hs01, fun ρ => ?_⟩
     have hρ := h ρ
-    unfold sp0TargetEval at hρ
-    simp only [hs2, ↓reduceIte] at hρ
+    unfold sp0TargetEval at hρ; simp only [hs2, ↓reduceIte] at hρ
     have h0 : 0#(s.modW) = BitVec.ofNat s.modW (outWord g ρ) -
         BitVec.ofInt s.modW (inWord (decide (s.spec = 1#32)) (g.I / 2) ρ 0) *
           BitVec.ofInt s.modW (inWord (decide (s.spec = 1#32)) (g.I / 2) ρ (g.I / 2)) := hρ
     have h1 := congrArg (· + BitVec.ofInt s.modW (inWord (decide (s.spec = 1#32)) (g.I / 2) ρ 0) *
         BitVec.ofInt s.modW (inWord (decide (s.spec = 1#32)) (g.I / 2) ρ (g.I / 2))) h0
-    simp only [BitVec.zero_add, BitVec.sub_add_cancel] at h1
-    rw [hmod] at h1
-    exact h1.symm
+    simp only [BitVec.zero_add, BitVec.sub_add_cancel] at h1; rw [hmod] at h1; exact h1.symm
 
 /-! ## 5. Monomial, Polynomial & Permutation Lemmas -/
 
@@ -343,8 +331,7 @@ public theorem monoSorted_iff (pool : List (BitVec 32)) (off : Nat) :
     MonoSorted pool off ↔
       ∀ i j, i < j → j < (pool.getD off 0#32).toNat →
         (pool.getD (off + 1 + i) 0#32).toNat < (pool.getD (off + 1 + j) 0#32).toNat := by
-  unfold MonoSorted symListAt
-  rw [List.pairwise_iff_getElem]
+  unfold MonoSorted symListAt; rw [List.pairwise_iff_getElem]
   simp only [List.length_map, List.length_range, List.getElem_map, List.getElem_range]
   exact ⟨fun h i j hij hj => h i j (by omega) hj hij,
     fun h i j _ hj hij => h i j hij hj⟩
@@ -379,8 +366,7 @@ public theorem foldl_add_perm {α : Type} {w : Nat} (f : α → BitVec w) {l1 l2
   induction hp with
   | nil => rfl
   | cons x _ ih =>
-    simp only [List.foldl_cons, BitVec.zero_add]
-    rw [foldl_add_init, foldl_add_init f _ (f x), ih]
+    simp only [List.foldl_cons, BitVec.zero_add]; rw [foldl_add_init, foldl_add_init f _ (f x), ih]
   | swap x y l =>
     simp only [List.foldl_cons, BitVec.zero_add]
     rw [foldl_add_init, foldl_add_init f l (f x + f y), BitVec.add_comm (f x) (f y)]
@@ -468,10 +454,16 @@ public theorem region_pop_alloc_u8 {w : BitVec 64} {top rem : Nat} {m : Mem 64} 
        (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
         region (w + BitVec.ofNat 64 (align8 top + n))
           (rem - (align8 top - top + n)) ⋆ R)) m := by
-    framecalc
-  obtain ⟨xs, hlen, _⟩ := FC.sep_ex_l
+    have h1 := region_merge_eq (a := w + BitVec.ofNat 64 (align8 top)) (n1 := n)
+      (n2 := rem - (align8 top - top + n)) (n := rem - (align8 top - top)) (by omega) (by omega)
+    have h2 := region_merge_eq (a := w + BitVec.ofNat 64 top) (n1 := align8 top - top)
+      (n2 := rem - (align8 top - top)) (n := rem) (by omega) hle64
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add] at h1
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' hge] at h2
+    rw [← h2, ← h1] at h; fperm h
+  obtain ⟨xs, hlen, h2⟩ := FC.sep_ex_l
     (Q := fun xs => array (t := i8) (w + BitVec.ofNat 64 (align8 top)) xs)
     (fun _ hr => region_to_array_u8 n (by omega) hr) hsplit
-  exact ⟨xs, hlen, by clear h hsplit; framecalc [-LeanQbe.T.FC.region_open]⟩
+  exact ⟨xs, hlen, by fperm h2⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Lib

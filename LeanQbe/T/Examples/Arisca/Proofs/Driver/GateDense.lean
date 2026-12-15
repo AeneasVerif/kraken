@@ -260,7 +260,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
               hb6 hb7 hgsy hgcl hgch houts houts_ne hins hrow hVs
               hrsn hrspt hTot hRsOk hRsSorted hRep
               (by dsimp only [Dense8] at hmJ; rw [← hRest] at hmJ
-                  dsimp only [DenseRest, F_eval] at hmJ ⊢; framecalc using hmJ) ?_
+                  dsimp only [DenseRest, F_eval] at hmJ ⊢; fperm hmJ) ?_
             intro ok s' ro' rn' pa' gsy' gcl' gch' rm' rl' rh' rp' m'
               h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 hok hm'
             have hmg := dense_merge8 s.dense b0 b1 b2 b3 b4 b5 b6 b7 dRest
@@ -268,9 +268,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
             refine hQ ok s' ro' rn' pa' (b0 ++ b1 ++ b2 ++ b3 ++ b4 ++ b5 ++ b6 ++ b7 ++ dRest)
               gsy' gcl' gch' rm' rl' rh' rp' m'
               h1 h2 h3 h4 h5 h6 hmg.1 h7 h8 h9 h10 h11 h12 h13 hok ?_
-            rw [← hmg.2]
-            dsimp only [F_eval] at hm'
-            framecalc using hm'
+            rw [← hmg.2]; dsimp only [F_eval] at hm'; fperm hm'
           · intro J hJ
             let Rbase : Mem 64 → Prop := arCtxMem cx s ⋆ array64 (s.dense + 256#64) a2 ⋆ Rest
             sym =>
@@ -441,8 +439,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                                             Dense8 cx s Rest a0 a1 a2 c3_6 c4' c5 r6 a7 mQ)
                                             (fun Jq kq ⟨q, _⟩ mQ hrecQ
                                                 ⟨hq_le, hkq, r6, hr6, hmQ⟩ => by
-                                              subst hkq
-                                              clear hmN
+                                              subst hkq; clear hmN
                                               dsimp only [Dense8] at hmQ
                                               sym =>
                                                 fsteps
@@ -455,9 +452,8 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                                                       (by omega) ⟨by omega, rfl,
                                                         r6.set q.toNat (c3_6[q.toNat]'hq36),
                                                         by simp [hr6],
-                                                        by dsimp (config := {
-                                                             failIfUnchanged := false })
-                                                             only [Dense8]; framecalc⟩
+                                                        by rename_i hm_s; fold_pk at hm_s
+                                                           fperm [Dense8] hm_s⟩
                                                 · ftactic =>
                                                     exact dense_inv_last ha0 ha1 ha2 hc3_6 hc4' hc5
                                                       hr6 ha7 hmQ)
@@ -509,9 +505,8 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                                                       (a7 := c7_3.set 8 (c7_3[8]'hidx8 + (0 - 2)))
                                                       ha0 ha1 ha2 hc3 hc4' hc5 hc6_4
                                                       (by simp [hc7_3])
-                                                      (by dsimp (config := {
-                                                            failIfUnchanged := false })
-                                                            only [Dense8]; framecalc)
+                                                      (by rename_i hm_s; fold_pk at hm_s
+                                                          fperm [Dense8] hm_s)
                                               · ftactic =>
                                                   exact dense_inv_last ha0 ha1 ha2 hc3 hc4' hc5
                                                     hc6_4 ha7 (by dense_ac (hmI_s ()))
@@ -552,8 +547,7 @@ public theorem ar_do_gate_dense_wp {Γ : LeanQbe.T.Env}
                                           (a7 := b7_2.set 8 (b7_2[8]'hidx8 + (0 - 2)))
                                           ha0 ha1 ha2 hd3 hd4 hd5 hb6
                                           (by simp [hc7_2])
-                                          (by dsimp (config := { failIfUnchanged := false })
-                                                only [Dense8]; framecalc)
+                                          (by rename_i hm_s; fold_pk at hm_s; fperm [Dense8] hm_s)
       · intro _J2 _hJ2
         have hm1_s : Unit → _ := fun _ => hm1
         sym =>

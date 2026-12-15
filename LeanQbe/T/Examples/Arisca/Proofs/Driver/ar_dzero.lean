@@ -32,9 +32,7 @@ public theorem ar_dzero_wp (Γ : LeanQbe.T.Env) :
     ∀ xs m Q X, arDzeroSpec xs m Q X → Func.wp Γ ar_dzero_body xs m Q X := by
   rintro ⟨dPtr, ⟨⟩⟩ m Q X ⟨d0, R, hlen0, hm, hQ⟩
   unfold Func.wp ar_dzero_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_loop_inv (ts := [i32])
         (fun (i, ()) ml => ∃ d : List (BitVec 64),
           i.toNat ≤ 16 ∧ d.length = d0.length ∧ d.drop 16 = d0.drop 16 ∧
@@ -58,7 +56,7 @@ public theorem ar_dzero_wp (Γ : LeanQbe.T.Env) :
                 by_cases hki : k = i.toNat
                 · subst hki; exact d_getD_set_eq d 0#64 0#64 (by omega)
                 · rw [getD_set_ne d 0#64 0#64 hki]; exact hzero k (by omega)
-              · framecalc
+              · rename_i hm_s; fold_pk at hm_s; fperm hm_s
           · tactic =>
               have heq : i.toNat = 16 := by wnf_omega
               have hzero' : ∀ k < 16, d.getD k 0#64 = 0#64 := fun k hk => hzero k (heq ▸ hk)

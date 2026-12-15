@@ -35,25 +35,38 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Parse
 
-@[local framecalc ←] private theorem d2_reg64_in (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) :
-    SlabChain.reg64 a n m := SlabChain.reg64_of_region hfit h
-@[local framecalc ←] private theorem d2_regPad32_in (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (align8 (4 * n) ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 (4 * n)) m) : SlabChain.regPad32 a n m :=
-  SlabChain.regPad32_of_region hfit h
-@[local framecalc ←] private theorem d2_regPad8_in (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (align8 n ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 n) m) : SlabChain.regPad8 a n m := SlabChain.regPad8_of_region hfit h
-@[local framecalc →] private theorem d2_reg64_out (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m :=
-  SlabChain.reg64_elim h
-@[local framecalc →] private theorem d2_regPad32_out (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.regPad32 a n m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m := SlabChain.regPad32_elim h
-@[local framecalc →] private theorem d2_regPad8_out (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.regPad8 a n m) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m := SlabChain.regPad8_elim h
+private theorem d2_reg64_ex {a : BitVec 64} {n : Nat} (hf : 8 * n ≤ 2 ^ 64) (m : Mem 64)
+    (h : region a (8 * n) m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m :=
+  SlabChain.reg64_elim (SlabChain.reg64_of_region hf h)
+
+private theorem d2_regPad32_ex {a : BitVec 64} {n : Nat} (hf : align8 (4 * n) ≤ 2 ^ 64)
+    (m : Mem 64) (h : region a (align8 (4 * n)) m) :
+    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m :=
+  SlabChain.regPad32_elim (SlabChain.regPad32_of_region hf h)
+
+private theorem d2_regPad8_ex {a : BitVec 64} {n : Nat} (hf : align8 n ≤ 2 ^ 64) (m : Mem 64)
+    (h : region a (align8 n) m) :
+    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m :=
+  SlabChain.regPad8_elim (SlabChain.regPad8_of_region hf h)
+
+private theorem ex_snoc {α β : Type} {A : α → Prop} {P : α → Mem 64 → Prop}
+    {Q1 Q2 : Mem 64 → Prop} {P2 : List β → Mem 64 → Prop} {n : Nat}
+    (h1 : ∀ f, Q1 f → ∃ x : α, A x ∧ P x f)
+    (h2 : ∀ f, Q2 f → ∃ ys : List β, ys.length = n ∧ P2 ys f)
+    (m : Mem 64) (hm : (Q1 ⋆ Q2) m) :
+    ∃ p : α × List β, (A p.1 ∧ p.2.length = n) ∧ (P p.1 ⋆ P2 p.2) m := by
+  obtain ⟨a, b, hu, hd, ha, hb⟩ := sep_iff.mp hm
+  obtain ⟨x, hx, px⟩ := h1 a ha; obtain ⟨y, hy, py⟩ := h2 b hb
+  exact ⟨(x, y), ⟨hx, hy⟩, sep_iff.mpr ⟨a, b, hu, hd, px, py⟩⟩
+
+private theorem dyn_cap_bounds {top0 cap t : Nat} (ht : t = dynEndTop top0 cap)
+    (hfit : t < 2 ^ 64) :
+    4 * (12 * cap) = align8 (4 * (12 * cap)) ∧ align8 (4 * cap) ≤ 2 ^ 64 ∧ 8 * cap ≤ 2 ^ 64 ∧
+    align8 (4 * (12 * cap)) ≤ 2 ^ 64 ∧ align8 (4 * (cap + 1)) ≤ 2 ^ 64 ∧ align8 cap ≤ 2 ^ 64 := by
+  have hap : 4 * (12 * cap) = align8 (4 * (12 * cap)) := by unfold align8; omega
+  have hvo : align8 (4 * (cap + 1)) = align8 (4 * cap + 4) := by rw [Nat.mul_add]
+  dsimp only [dynEndTop] at ht
+  exact ⟨hap, by omega, by omega, by rw [← hap]; omega, by rw [hvo]; omega, by omega⟩
 
 private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
     a4 + (a8 + (a8 + (ap + (a4 + (a8 + (a8 + (a8 + (a4 + (a8 + (a8 + (a8 + (ap + (ap +
@@ -68,11 +81,9 @@ private theorem pack_rsMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) �
     ∃ (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)),
       rsM.length = cap ∧ rsL.length = cap ∧ rsH.length = cap ∧ rsPool.length = 12 * cap ∧
       rsMem s rsM rsL rsH rsPool m := by
-  have hregs : (SlabChain.regPad32 s.rs_m cap ⋆ SlabChain.reg64 s.rs_l cap ⋆
-      SlabChain.reg64 s.rs_h cap ⋆ SlabChain.regPad32 s.rs_pool (12 * cap)) m := by
-    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
-  clear hm
-  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  rcases ex_snoc (ex_snoc (ex_snoc (d2_regPad32_ex h4) (d2_reg64_ex h8)) (d2_reg64_ex h8))
+      (d2_regPad32_ex hp) m hm with ⟨⟨⟨⟨rsM, rsL⟩, rsH⟩, rsPool⟩, ⟨⟨⟨l1, l2⟩, l3⟩, l4⟩, ht⟩
+  exact ⟨rsM, rsL, rsH, rsPool, l1, l2, l3, l4, ht⟩
 
 private theorem pack_tMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
     (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64) {m : Mem 64}
@@ -88,15 +99,15 @@ private theorem pack_tMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) �
       th0.length = cap ∧ ts1.length = cap ∧ tl1.length = cap ∧ th1.length = cap ∧
       pool0.length = 12 * cap ∧ pool1.length = 12 * cap ∧
       tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 m := by
-  have hregs : (SlabChain.regPad32 (s.tm.getD 0 0#64) cap ⋆
-      SlabChain.reg64 (s.ts.getD 0 0#64) cap ⋆ SlabChain.reg64 (s.tl.getD 0 0#64) cap ⋆
-      SlabChain.reg64 (s.th.getD 0 0#64) cap ⋆ SlabChain.regPad32 (s.tm.getD 1 0#64) cap ⋆
-      SlabChain.reg64 (s.ts.getD 1 0#64) cap ⋆ SlabChain.reg64 (s.tl.getD 1 0#64) cap ⋆
-      SlabChain.reg64 (s.th.getD 1 0#64) cap ⋆ SlabChain.regPad32 (s.pool.getD 0 0#64) (12 * cap) ⋆
-      SlabChain.regPad32 (s.pool.getD 1 0#64) (12 * cap)) m := by
-    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
-  clear hm
-  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  have step := ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc
+    (d2_regPad32_ex h4) (d2_reg64_ex h8)) (d2_reg64_ex h8)) (d2_reg64_ex h8))
+    (d2_regPad32_ex h4)) (d2_reg64_ex h8)) (d2_reg64_ex h8)) (d2_reg64_ex h8))
+    (d2_regPad32_ex hp)) (d2_regPad32_ex hp) m hm
+  rcases step with
+    ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨tm0, ts0⟩, tl0⟩, th0⟩, tm1⟩, ts1⟩, tl1⟩, th1⟩, pool0⟩, pool1⟩,
+     ⟨⟨⟨⟨⟨⟨⟨⟨⟨l1, l2⟩, l3⟩, l4⟩, l5⟩, l6⟩, l7⟩, l8⟩, l9⟩, l10⟩, ht⟩
+  exact ⟨tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
+    l1, l5, l2, l3, l4, l6, l7, l8, l9, l10, by unfold tMem; fperm ht⟩
 
 private theorem pack_qMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
     (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64)
@@ -112,14 +123,15 @@ private theorem pack_qMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) �
       ix.length = cap ∧ ix2.length = cap ∧ bx.length = cap ∧ vqOff.length = cap + 1 ∧
       vq.length = 12 * cap ∧ vqSkip.length = cap ∧
       qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip m := by
-  have hregs : (SlabChain.regPad32 s.qm cap ⋆ SlabChain.reg64 s.qs cap ⋆
-      SlabChain.reg64 s.ql cap ⋆ SlabChain.reg64 s.qh cap ⋆ SlabChain.regPad32 s.ix cap ⋆
-      SlabChain.regPad32 s.ix2 cap ⋆ SlabChain.regPad32 s.bx cap ⋆
-      SlabChain.regPad32 s.vq_off (cap + 1) ⋆ SlabChain.regPad32 s.vq (12 * cap) ⋆
-      SlabChain.regPad8 s.vq_skip cap) m := by
-    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
-  clear hm
-  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  have step := ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc
+    (d2_regPad32_ex h4) (d2_reg64_ex h8)) (d2_reg64_ex h8)) (d2_reg64_ex h8))
+    (d2_regPad32_ex h4)) (d2_regPad32_ex h4)) (d2_regPad32_ex h4))
+    (d2_regPad32_ex hvo)) (d2_regPad32_ex hp)) (d2_regPad8_ex hvs) m hm
+  rcases step with
+    ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨qm, qs⟩, ql⟩, qh⟩, ix⟩, ix2⟩, bx⟩, vqOff⟩, vq⟩, vqSkip⟩,
+     ⟨⟨⟨⟨⟨⟨⟨⟨⟨l1, l2⟩, l3⟩, l4⟩, l5⟩, l6⟩, l7⟩, l8⟩, l9⟩, l10⟩, ht⟩
+  exact ⟨qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
+    l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, ht⟩
 
 private theorem pack_rMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
     (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64) {m : Mem 64}
@@ -132,12 +144,12 @@ private theorem pack_rMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) �
       rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧ rm2.length = cap ∧
       rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = 12 * cap ∧
       rMem s rm rl rh rm2 rl2 rh2 rpool m := by
-  have hregs : (SlabChain.regPad32 s.rm cap ⋆ SlabChain.reg64 s.rl cap ⋆
-      SlabChain.reg64 s.rh cap ⋆ SlabChain.regPad32 s.rm2 cap ⋆ SlabChain.reg64 s.rl2 cap ⋆
-      SlabChain.reg64 s.rh2 cap ⋆ SlabChain.regPad32 s.rpool (12 * cap)) m := by
-    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
-  clear hm
-  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  have step := ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc
+    (d2_regPad32_ex h4) (d2_reg64_ex h8)) (d2_reg64_ex h8)) (d2_regPad32_ex h4))
+    (d2_reg64_ex h8)) (d2_reg64_ex h8)) (d2_regPad32_ex hp) m hm
+  rcases step with ⟨⟨⟨⟨⟨⟨⟨rm, rl⟩, rh⟩, rm2⟩, rl2⟩, rh2⟩, rpool⟩,
+    ⟨⟨⟨⟨⟨⟨l1, l2⟩, l3⟩, l4⟩, l5⟩, l6⟩, l7⟩, ht⟩
+  exact ⟨rm, rl, rh, rm2, rl2, rh2, rpool, l1, l2, l3, l4, l5, l6, l7, ht⟩
 
 private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -189,10 +201,8 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
     , (s.rl2, a8), (s.rh2, a8), (s.rpool, ap) ]
   have hsum : (rs.map Prod.snd).sum = s.top.toNat - baseTop := by
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-    rw [dyn_segs_sum, hgeom.top_eq]
-    dsimp only [dynEndTop, a4, a8, ap, avo, avs]
-    rw [show align8 (4 * (cap + 1)) = align8 (4 * cap + 4) from by rw [Nat.mul_add]]
-    omega
+    rw [dyn_segs_sum, hgeom.top_eq]; dsimp only [dynEndTop, a4, a8, ap, avo, avs]
+    rw [show align8 (4 * (cap + 1)) = align8 (4 * cap + 4) from by rw [Nat.mul_add]]; omega
   have hcon : SlabChain.Contig (s0.w + BitVec.ofNat 64 baseTop) rs :=
     ⟨rfl, by rw [hgeom.rs_m_eq, hs_w, addr_add_ofNat, Nat.add_sub_cancel' htop0],
       hgeom.rs_l_eq, hgeom.rs_h_eq, hgeom.rs_pool_eq, hgeom.tm0_eq,
@@ -210,17 +220,10 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
     sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨m11, m12, hu1, hd1,
       sep_iff.mpr ⟨m111, m112, hu2, hd2, h111,
         SlabChain.region_to_regionSeq (s0.w + BitVec.ofNat 64 baseTop) rs hcon
-          (by rw [hsum]; omega) m112 (hsum ▸ h112)⟩, h12⟩, h2⟩
-  have hap : ap = align8 (4 * (12 * cap)) := by dsimp only [ap]; unfold align8; omega
-  dsimp only [rs, SlabChain.regionSeq] at hm_rs
-  rw [hap] at hm_rs
-  have htot := hgeom.top_eq; dsimp only [dynEndTop] at htot
-  have hvo : align8 (4 * (cap + 1)) = align8 (4 * cap + 4) := by rw [Nat.mul_add]
-  have hlt_a4 : a4 ≤ 2 ^ 64 := by dsimp only [a4]; omega
-  have hlt_a8 : a8 ≤ 2 ^ 64 := by dsimp only [a8]; omega
-  have hlt_ap : align8 (4 * (12 * cap)) ≤ 2 ^ 64 := by rw [← hap]; dsimp only [ap]; omega
-  have hlt_avo : align8 (4 * (cap + 1)) ≤ 2 ^ 64 := by rw [hvo]; omega
-  have hlt_avs : avs ≤ 2 ^ 64 := by dsimp only [avs]; omega
+          (hsum.symm ▸ Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt s.top.isLt))
+          m112 (hsum ▸ h112)⟩, h12⟩, h2⟩
+  obtain ⟨hap, hlt_a4, hlt_a8, hlt_ap, hlt_avo, hlt_avs⟩ := dyn_cap_bounds hgeom.top_eq s.top.isLt
+  dsimp only [rs, SlabChain.regionSeq, ap] at hm_rs; rw [hap] at hm_rs
   have hm_groups : (arCtxMem cx s ⋆
       (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
       ((region s.rs_m a4 ⋆ region s.rs_l a8 ⋆ region s.rs_h a8 ⋆
@@ -321,8 +324,7 @@ public theorem dyn_alloc_has (Γ : T.Env)
         (by
           have hst : toArCtxState (s.toArCtx.set_top newTop) = { s with top := newTop } := by
             rw [toArCtx_set_top, toArCtxState_toArCtx (by ar_ctx_lengths)]
-          rw [hst, ← hwl_eq]
-          fperm hm')
+          rw [hst, ← hwl_eq]; fperm hm')
 
 public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Nat}
     {R : Mem 64 → Prop} {m' : Mem 64}
@@ -333,7 +335,13 @@ public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Na
       region (s0.w + s'.top) (s0.wlen.toNat - s'.top.toNat) ⋆ R) m') :
     (arCtxMem cx s' ⋆
       region (s0.w + BitVec.ofNat 64 baseTop) (s0.wlen.toNat - baseTop) ⋆ R) m' := by
-  framecalc
+  let _ := hfit
+  have hmg := region_merge_eq (a := s0.w + BitVec.ofNat 64 baseTop)
+    (n1 := s'.top.toNat - baseTop) (n2 := s0.wlen.toNat - s'.top.toNat)
+    (n := s0.wlen.toNat - baseTop) ((Nat.add_comm _ _).trans (Nat.sub_add_sub_cancel htop hbase))
+    (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt s0.wlen.isLt))
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' hbase, BitVec.ofNat_toNat] at hmg
+  rw [← hmg]; fperm hm
 
 private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
     {rsM rsPool tm0 tm1 pool0 pool1 qm ixA ixB bx vqOff vq rm rm2 rpool : List (BitVec 32)}
@@ -397,8 +405,7 @@ private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
   have h4p : ∀ {xs : List (BitVec 32)}, xs.length = 12 * cap →
       Ty.bytes i32 * xs.length = 4 * (12 * cap) :=
     fun h => by simp [Ty.bytes, Ty.size, h]
-  have h4vo : Ty.bytes i32 * vqOff.length = 4 * (cap + 1) := by
-    simp [Ty.bytes, Ty.size, l22]
+  have h4vo : Ty.bytes i32 * vqOff.length = 4 * (cap + 1) := by simp [Ty.bytes, Ty.size, l22]
   have h1vs : Ty.bytes i8 * vqSkip.length = cap := by simp [Ty.bytes, Ty.size, l24]
   let segs : List SlabSeg :=
     [SlabSeg.ofArrayAlign8 i32 rsM (4 * cap) (h4c l1),
@@ -435,8 +442,7 @@ private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
   have htot : SlabChain.totalBytes segs = s.top.toNat - align8 top0 := by
     have hde : dynEndTop top0 cap = align8 top0 +
         (9 * align8 (4 * cap) + 15 * (8 * cap) + 5 * (4 * (12 * cap)) +
-         align8 (4 * cap + 4) + align8 cap) := by
-      simp only [dynEndTop, Nat.add_assoc]
+         align8 (4 * cap + 4) + align8 cap) := by simp only [dynEndTop, Nat.add_assoc]
     rw [htop, hde, Nat.add_sub_cancel_left]
     simp only [segs, SlabChain.totalBytes, SlabSeg.ofArrayAlign8, SlabSeg.ofArray,
       SlabSeg.ofArray64, hap, hvo, Nat.add_zero]

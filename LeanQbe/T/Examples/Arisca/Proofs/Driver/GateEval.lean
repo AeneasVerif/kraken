@@ -140,8 +140,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
           have hm1_bd := hMono1 i.toNat hi_lt
           rw [← hsO_gsy] at hm
           sym => fsteps_nogrp; ftactic =>
-            rename_i hm_raw; clear hm_raw
-            rw [hsO_gsy] at hm
+            rename_i hm_raw; clear hm_raw; rw [hsO_gsy] at hm
             let mlen := gY1[5 * i.toNat]'hmlen_lt
             have hmlen_eq : mlen = gY1.getD (5 * i.toNat) 0#32 :=
               (d_getD_eq_getElem gY1 0#32 hmlen_lt).symm
@@ -188,13 +187,11 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        rename_i hm_raw; clear hm_raw
-                        subst ‹one = true›
+                        rename_i hm_raw; clear hm_raw; subst ‹one = true›
                         have hc_mem : (arCtxMem cx sO ⋆ (arrayPad i32 s.gsy gY1 ⋆
                             array64 sO.gcl gL1 ⋆ array64 sO.gch gH1 ⋆ F)) mC :=
                           by fperm hm
-                        clear hm
-                        apply gate_wp_call; dsimp only [vals, Arg.val]
+                        clear hm; apply gate_wp_call; dsimp only [vals, Arg.val]
                         refine hCadd _ _ _ _ ⟨sO, _,
                           by rw [hsO_nout, hsO_mlo, hsO_mhi]; exact hmasks, hc_mem,
                           fun sl' sh' hadd => ?_⟩
@@ -209,8 +206,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                             (congrArg BitVec.toNat hmlen_eq)
                             (Or.inr (hend.resolve_left (by decide)))
                             (fun _ r hr => hOneT rfl r hr ρ hR) (fun h => by cases h)
-                          rw [← gate_polyEval_step (by omega) (hCur ρ hR), hmvl]
-                          rfl
+                          rw [← gate_polyEval_step (by omega) (hCur ρ hR), hmvl]; rfl
                     · ftactic =>
                         have honeF : one = false := by assumption
                         subst honeF
@@ -238,17 +234,14 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                           Nat.mod_eq_of_lt (by omega)]
                       have hx_sw :
                           (BitVec.setWidth 64 (5 * i) + BitVec.setWidth 64 k2).toNat <
-                            gY1.length := by
-                        rw [hx_idx_eq]; exact hx_lt_nat
+                            gY1.length := by rw [hx_idx_eq]; exact hx_lt_nat
                       rw [← hsO_gsy] at hm
                       sym => fsteps_nogrp; ftactic =>
-                        rename_i hm_raw; clear hm_raw
-                        rw [hsO_gsy] at hm
+                        rename_i hm_raw; clear hm_raw; rw [hsO_gsy] at hm
                         let x :=
                           gY1[(BitVec.setWidth 64 (5 * i) + BitVec.setWidth 64 k2).toNat]'hx_sw
                         have hx_eq : x = gY1.getD (5 * i.toNat + k2.toNat) 0#32 := by
-                          dsimp only [x]
-                          rw [← d_getD_eq_getElem gY1 0#32 hx_sw, hx_idx_eq]
+                          dsimp only [x]; rw [← d_getD_eq_getElem gY1 0#32 hx_sw, hx_idx_eq]
                         refine wp_loop_group (ts := [i32, .bool, i32]) (fun kj ⟨j, fv, val, _⟩ mJ =>
                           j.toNat ≤ nin.toNat ∧ kj = nin.toNat - j.toNat ∧ mC = mJ ∧
                           (fv = true → ∀ ρ, GateRowOk g bindArr nin nout s ρ t.toNat →
@@ -285,8 +278,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                                         array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆ F)) mC :=
                                       by fperm hm
                                     have ⟨_, hmJ_g⟩ := arCtxMem_iff_gate.mp hmJ_a
-                                    dsimp only [arCtxGateMem] at hmJ_g
-                                    clear hm hmJ_a
+                                    dsimp only [arCtxGateMem] at hmJ_g; clear hm hmJ_a
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => exact ⟨rfl, hFv⟩
@@ -324,9 +316,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                                     (val' ≠ 0#32 ↔ cSig g ρ bindArr x.toNat = true)))
                                   (fun _ ⟨fv', val', _⟩ mJ2 ⟨rfl, hFv'⟩ => by
                                     have hm_s : Unit → _ := fun _ => hm; clear hm
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
+                                    sym => fsteps_nogrp; ftactic =>
                                           clear hm_s
                                           have hk2p1 :=
                                             bv32_add1_toNat (by omega : k2.toNat + 1 < 2 ^ 32)
@@ -355,8 +345,7 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
                                         array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆ F)) mC :=
                                       by fperm hm
                                     have ⟨_, hmJ_g⟩ := arCtxMem_iff_gate.mp hmJ_a
-                                    dsimp only [arCtxGateMem] at hmJ_g
-                                    clear hm hmJ_a
+                                    dsimp only [arCtxGateMem] at hmJ_g; clear hm hmJ_a
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => exact ⟨rfl, hFv⟩
@@ -401,11 +390,8 @@ private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
           have hmC_a : (arCtxMem cx sO ⋆ (arrayPad i32 s.gsy gY1 ⋆ array64 s.gcl gL1 ⋆
               array64 s.gch gH1 ⋆ F)) mC := by fperm hm
           have ⟨_, hmC_g⟩ := arCtxMem_iff_gate.mp hmC_a
-          dsimp only [arCtxGateMem] at hmC_g
-          clear hm hmC_a
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          dsimp only [arCtxGateMem] at hmC_g; clear hm hmC_a
+          sym => fsteps_nogrp; ftactic =>
               intro ρ hR
               rw [← hi_eq, ← hCur ρ hR]
               have hsh0 : sh = 0#64 := by
@@ -529,8 +515,7 @@ private theorem ar_do_gate_partner_wp {Γ : LeanQbe.T.Env}
         arrayPad i32 s.gsy gY ⋆ array64 s.gcl gL ⋆ array64 s.gch gH ⋆
         array (t := i32) s.rule_off rO ⋆ array (t := i32) s.rule_n rN ⋆
         rsMem sO rM rL rH rP ⋆ F))) mO := by
-    rw [show sO.partner = s.partner by rw [hsO_eq]]
-    framecalc using hmO
+    rw [show sO.partner = s.partner by rw [hsO_eq]]; fperm hmO
   generalize hRpart : (array64 (s.dense + 768#64) d6 ⋆ array64 (s.dense + 896#64) d7 ⋆
     arrayPad i32 s.gsy gY ⋆ array64 s.gcl gL ⋆ array64 s.gch gH ⋆
     array (t := i32) s.rule_off rO ⋆ array (t := i32) s.rule_n rN ⋆
@@ -578,8 +563,7 @@ private theorem ar_do_gate_partner_wp {Γ : LeanQbe.T.Env}
           rw [hgo1_eq]; exact ho1_lt
         have ho0_sw :
             (BitVec.setWidth 64 (sO.g_outs[0]'(by rw [hgl_o]; decide))).toNat <
-              partnerArr.length := by
-          rw [bv64_sw_toNat]; exact ho0_idx
+              partnerArr.length := by rw [bv64_sw_toNat]; exact ho0_idx
         have ho1_sw :
             (BitVec.setWidth 64 (sO.g_outs[1]'(by rw [hgl_o]; decide))).toNat <
               (partnerArr.set
@@ -608,12 +592,11 @@ private theorem ar_do_gate_partner_wp {Γ : LeanQbe.T.Env}
               (arCtxMem cx sO ⋆ (array (t := i32) s.partner pa' ⋆ Rpart)) by
               subst hRpart; fperm]
             refine arCtxMem_iff_gate.mpr ⟨hsO_len, ?_⟩
-            rw [show s.partner = sO.partner by rw [hsO_eq]]
-            dsimp only [arCtxGateMem, pa', o0, o1]
+            rw [show s.partner = sO.partner by rw [hsO_eq]]; dsimp only [arCtxGateMem, pa', o0, o1]
             rw [← hgo0_eq, ← hgo1_eq,
                 ← bv64_sw_toNat (v := sO.g_outs[0]'(by rw [hgl_o]; decide)),
                 ← bv64_sw_toNat (v := sO.g_outs[1]'(by rw [hgl_o]; decide))]
-            framecalc
+            rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s
     · ftactic =>
         exact hQ true sO rO rN partnerArr gY gL gH rM rL rH rP mO
           hsnO hsptO hsO_eq hrO_l hrN_l rfl hgY_l hgL_l hgH_l
@@ -696,9 +679,8 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
       show sO.partner = s.partner by rw [hsO_eq],
       show sO.gsy = s.gsy by rw [hsO_eq], show sO.gcl = s.gcl by rw [hsO_eq],
       show sO.gch = s.gch by rw [hsO_eq], arrayPad_u32_unfold] at *
-    framecalc using hmC'
-  clear hmC'
-  apply gate_wp_call; dsimp only [vals, Arg.val]
+    fperm hmC'
+  clear hmC'; apply gate_wp_call; dsimp only [vals, Arg.val]
   refine hInstall _ _ _ _ ⟨sO, rO, rN, partnerArr, rM, rL, rH, rP, gY1, gL1,
     gH1, (array64 (s.dense + 768#64) d6 ⋆ array64 (s.dense + 896#64) d7 ⋆
       u32PadTail s.gsy gY1.length ⋆ F),
@@ -730,8 +712,7 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
     hmI,
     fun okI s1 rO1 rN1 rM1 rL1 rH1 rP1 m1 hsn1 hspt1 hs1_eq hrO1 hrN1
       hrM1 hrL1 hrH1 hrP1 hokI hm1 => ?_⟩
-  have hs1_base : s1 = { s with rs_n := s1.rs_n, rs_ptop := s1.rs_ptop } := by
-    rw [hs1_eq, hsO_eq]
+  have hs1_base : s1 = { s with rs_n := s1.rs_n, rs_ptop := s1.rs_ptop } := by rw [hs1_eq, hsO_eq]
   have hm1' : (arCtxMem cx s1 ⋆ array64 (s.dense + 768#64) d6 ⋆
       array64 (s.dense + 896#64) d7 ⋆ arrayPad i32 s.gsy gY1 ⋆
       array64 s.gcl gL1 ⋆ array64 s.gch gH1 ⋆
@@ -744,8 +725,7 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
       show s1.gsy = s.gsy by rw [hs1_base],
       show s1.gcl = s.gcl by rw [hs1_base],
       show s1.gch = s.gch by rw [hs1_base]] at hm1
-    rw [arrayPad_u32_unfold]
-    framecalc using hm1
+    rw [arrayPad_u32_unfold]; fperm hm1
   clear hm1 hmI
   cases hokI_b : okI
   · apply ar_wp_jnz_false rfl
@@ -762,8 +742,7 @@ private theorem gate_install_out_wp {Γ : LeanQbe.T.Env}
         x / 2 < s.n_nets.toNat := by
       intro ii hii x hx
       obtain ⟨j, hj4, rfl⟩ := (hMono1 ii hii).2.2 x hx
-      rw [show sO.g_vs = s.g_vs by rw [hsO_eq]]
-      exact hVs j hj4
+      rw [show sO.g_vs = s.g_vs by rw [hsO_eq]]; exact hVs j hj4
     exact hkTrue m1 ⟨s1, rO1, rN1, gY1, gL1, gH1, rM1, rL1, rH1, rP1,
       by rw [hsO_eq] at hsn1; exact hsn1,
       by rw [hsO_eq] at hspt1; exact hspt1,
@@ -940,8 +919,7 @@ private theorem ar_do_gate_after_dcanon_wp {Γ : LeanQbe.T.Env}
             array (t := i32) s.partner partnerArr ⋆
             rsMem sO rM rL rH rP ⋆ F) = Rinst at hmC'_a
           have ⟨_, hmC_g⟩ := arCtxMem_iff_gate.mp hmC'_a
-          dsimp only [arCtxGateMem] at hmC_g
-          clear hmC' hmC'_a hRinst
+          dsimp only [arCtxGateMem] at hmC_g; clear hmC' hmC'_a hRinst
           sym => fsteps_nogrp; ftactic =>
             clear hmC_g
             refine gate_install_out_wp hInstall ho_lt houts ho_out_idx hn16 hnn30
