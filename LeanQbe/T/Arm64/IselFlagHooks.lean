@@ -20,6 +20,7 @@ Implements the 5 `GprIsa` flag-reuse and `.gpr` branch-inversion hooks wired int
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
 
 public section
 
@@ -54,26 +55,22 @@ abbrev armCset64I (d : XReg) (c : ArmCond) : Instr :=
   else none
 
 /-- `ArmCond` corresponding to integer comparison `o` after `cmp a, b` (`SUBS`). -/
-@[expose] def armCmpCond : CmpOp → ArmCond
-  | .eq => .eq | .ne => .ne | .ult => .cc | .ule => .ls | .ugt => .hi
-  | .uge => .cs | .slt => .lt | .sle => .le | .sgt => .gt | .sge => .ge
+@[expose] def armCmpCond (o : CmpOp) : ArmCond :=
+  CmpOp.casesOn o .eq .ne .cc .ls .hi .cs .lt .le .gt .ge
 
 /-- True iff `o` is a signed integer comparison (`slt`/`sle`/`sgt`/`sge`). -/
-@[expose] def armIsSignedCmp : CmpOp → Bool
-  | .slt | .sle | .sgt | .sge => true
-  | _ => false
+@[expose] def armIsSignedCmp (o : CmpOp) : Bool :=
+  CmpOp.casesOn o false false false false false false true true true true
 
 /-- Immediate `cmp`/`cmn` instruction on `rx` vs `imm` (`SUBS_e` for 12-bit `imm`,
 `ADDS_e` (`CMN`) for non-zero negated 12-bit immediates, or `none` if literal load is needed). -/
 @[expose] def armCmpImmIns? {m : Nat} (w : RegWidth) (rx : XReg) (imm : BitVec m) :
     Option (List Instr) :=
-  match armImm12? imm with
-  | some ei => some [armIselInsI (.SUBS_e (xzr w) (.low (.reg rx) w) ei)]
-  | none =>
-    if imm == 0#m then none
-    else match armImm12? (-imm) with
-      | some ei => some [armIselInsI (.ADDS_e (xzr w) (.low (.reg rx) w) ei)]
-      | none => none
+  Option.casesOn (armImm12? imm)
+    (if imm == 0#m then none
+     else Option.casesOn (armImm12? (-imm)) none fun ei =>
+       some [armIselInsI (.ADDS_e (xzr w) (.low (.reg rx) w) ei)])
+    fun ei => some [armIselInsI (.SUBS_e (xzr w) (.low (.reg rx) w) ei)]
 
 /-- Specialized compare-against-zero lowering for `o` on `rx : XReg` (`UBFM` sign-bit test for
 `.slt`/`.sge` into `.gpr`, and 1-insn `ANDS_i` `#0xFF`/`#0xFFFF` for narrow `8`/`16`-bit equality
@@ -81,15 +78,10 @@ or `.gpr` `.ule`/`.ugt`). -/
 @[expose] def armZeroCmpIns? (o : CmpOp) (n : Nat) (rx : XReg)
     (dst : PDst Reg Empty ArmCond .bool) : Option (List Instr × FlagMask) :=
   let w := armWidthOf n
-  match o, dst with
-  | .slt, .gpr (.reg d) =>
-    some ([armIselInsI (.UBFM (zr d w) (zr rx w) (n - 1) (n - 1))], maskNone)
-  | .sge, .gpr (.reg d) =>
-    if n == 8 || n == 16 then
-      some ([armIselInsI (.UBFM (zr d .W32) (zr rx .W32) (n - 1) (n - 1)),
-             armIselInsI (.EOR_i (.low (.reg d) .W32) (zr d .W32) (.int64 1))], maskNone)
-    else none
-  | .eq, _ | .ne, _ =>
+  let onGpr (f : XReg → Option (List Instr × FlagMask)) :=
+    PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) dst
+      (fun r => XRegOrSp.casesOn r f none) (fun _ => none) (fun _ => none)
+  let onEqNe : Option (List Instr × FlagMask) :=
     if n == 8 || n == 16 then
       let ands := armIselInsI (.ANDS_i (xzr .W32) (zr rx .W32)
         (.int64 (if n == 8 then 0xFF else 0xFFFF)))
@@ -99,28 +91,34 @@ or `.gpr` `.ule`/`.ugt`). -/
       | .gpr (.reg d) => some ([ands, armCset64I d cond], maskNZCV)
       | .gpr .SP | .vec _ => none
     else none
-  | .ule, .gpr (.reg d) | .ugt, .gpr (.reg d) =>
+  let onUleUgt (c : ArmCond) := onGpr fun d =>
     if n == 8 || n == 16 then
       let ands := armIselInsI (.ANDS_i (xzr .W32) (zr rx .W32)
         (.int64 (if n == 8 then 0xFF else 0xFFFF)))
-      some ([ands, armCset64I d (if o == .ule then .eq else .ne)], maskNZCV)
+      some ([ands, armCset64I d c], maskNZCV)
     else none
-  | _, _ => none
+  let onSlt := onGpr fun d =>
+    some ([armIselInsI (.UBFM (zr d w) (zr rx w) (n - 1) (n - 1))], maskNone)
+  let onSge := onGpr fun d =>
+    if n == 8 || n == 16 then
+      some ([armIselInsI (.UBFM (zr d .W32) (zr rx .W32) (n - 1) (n - 1)),
+             armIselInsI (.EOR_i (.low (.reg d) .W32) (zr d .W32) (.int64 1))], maskNone)
+    else none
+  CmpOp.casesOn o onEqNe onEqNe none (onUleUgt .eq) (onUleUgt .ne) none onSlt none none onSge
 
 /-! ## 2. Exported `GprIsa` Flag-Reuse & `jnzGprInv?` Hooks -/
 
 /-- Bit-0 branch instruction `TBZ`/`TBNZ w_x, #0, l`. -/
 abbrev armJnzBit0I (inv : Bool) (x : XReg) (l : Sym) : Instr :=
-  match inv with
-  | true => armIselInsI (w := .W32) (.TBZ (zr x .W32) 0 (.label l))
-  | false => armIselInsI (w := .W32) (.TBNZ (zr x .W32) 0 (.label l))
+  Bool.casesOn inv
+    (armIselInsI (w := .W32) (.TBNZ (zr x .W32) 0 (.label l)))
+    (armIselInsI (w := .W32) (.TBZ (zr x .W32) 0 (.label l)))
 
 /-- Test low bit `0` of `.bool` register `r` via `tbz` (`inv = true`) or `tbnz` (`inv = false`),
 routing `.SP` via `.X16` (`Instr` builder). -/
 abbrev armJnzGprInvIns (r : Reg) (inv : Bool) (l : Sym) : List Instr × FlagMask :=
-  match r with
-  | .reg x => ([armJnzBit0I inv x l], maskNone)
-  | .SP => ([armIselMovToXI .X16 .SP, armJnzBit0I inv .X16 l], maskNone)
+  XRegOrSp.casesOn r (fun x => ([armJnzBit0I inv x l], maskNone))
+    ([armIselMovToXI .X16 .SP, armJnzBit0I inv .X16 l], maskNone)
 
 /-- Test low bit `0` of `.bool` register `r` via `tbz`/`tbnz` (routing `.SP` via `.X16`),
 preserving flags. -/
@@ -141,13 +139,31 @@ abbrev armJnzGprIns (r : Reg) (l : Sym) : List Instr × FlagMask :=
 @[expose] def armBoolFlagOut {sig : List Ty} (code : OpCode sig [.bool])
     (pas : Tup (PArg Reg Empty ArmCond) sig)
     (pd : PDst Reg Empty ArmCond .bool) : Option ArmCond :=
-  match pd with
-  | .gpr (.reg _) =>
-    match code, pas with
-    | .copy .bool, (.flag c, ()) => some c
-    | .not .bool, (.flag c, ()) => some (armNegCond c)
-    | _, _ => none
-  | _ => none
+  PDst.casesOn (motive := fun _ _ => Option ArmCond) pd
+    (fun r => XRegOrSp.casesOn r (fun _ =>
+      let onCopy (t : Ty) : Tup (PArg Reg Empty ArmCond) [t] → Option ArmCond :=
+        Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t] → Option ArmCond) t
+          (fun p => PArg.casesOn (motive := fun _ _ => Option ArmCond) p.1
+            (fun _ => none) (fun _ => none) some (fun _ => none))
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+      let onNot (t : Ty) : Tup (PArg Reg Empty ArmCond) [t] → Option ArmCond :=
+        Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t] → Option ArmCond) t
+          (fun p => PArg.casesOn (motive := fun _ _ => Option ArmCond) p.1
+            (fun _ => none) (fun _ => none) (fun c => some (armNegCond c)) (fun _ => none))
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+      let n0 {γ : Type} (_ : γ) : Option ArmCond := none
+      let n1 {α : Type} {γ : α → Type} (a : α) (_ : γ a) : Option ArmCond := none
+      let n2 {α β : Type} {γ : α → β → Type} (a : α) (b : β) (_ : γ a b) : Option ArmCond := none
+      let n3 {α β δ : Type} {γ : α → β → δ → Type} (a : α) (b : β) (c : δ) (_ : γ a b c) :
+          Option ArmCond := none
+      @OpCode.casesOn (fun s _ _ => Tup (PArg Reg Empty ArmCond) s → Option ArmCond)
+        sig [.bool] code
+        onCopy n1 n1 n1 n1 n1 n1 n1 onNot n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1
+        (fun _ _ _ _ => n0) n1 (fun _ _ _ => n0) n2 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1
+        n2 n2 (fun _ _ _ => n0) n2 n1 n2 n2 n0 n0 n0 n2 n1 n2 n3 n3 n2 n2
+        n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => n0) n2 n2 n2 n2 n2 n2 n1 n1 pas)
+      none)
+    (fun _ => none) (fun _ => none)
 
 /-- `some k` (`0 < k < n`) when `c == 1#n <<< k` (non-unit power of two). -/
 @[expose] def armCmpPow2? {n : Nat} (c : BitVec n) : Option Nat :=
@@ -156,16 +172,9 @@ abbrev armJnzGprIns (r : Reg) (l : Sym) : List Instr × FlagMask :=
 /-- `some (k, wantZero)` when unsigned comparison `o` of `va` against `cb` reduces to testing
 `(va &&& ~~~((1#n <<< k) - 1#n)) ==/!= 0` (`wantZero = true` for `== 0`, `false` for `!= 0`). -/
 @[expose] def armCmpRangeMask? (o : CmpOp) {n : Nat} (cb : BitVec n) : Option (Nat × Bool) :=
-  match o with
-  | .ult => (armCmpPow2? cb).map (·, true)
-  | .uge => (armCmpPow2? cb).map (·, false)
-  | .ule =>
-    if cb == ~~~0#n then none
-    else (armCmpPow2? (cb + 1#n)).map (·, true)
-  | .ugt =>
-    if cb == ~~~0#n then none
-    else (armCmpPow2? (cb + 1#n)).map (·, false)
-  | _ => none
+  let onP1 (wz : Bool) := if cb == ~~~0#n then none else (armCmpPow2? (cb + 1#n)).map (·, wz)
+  CmpOp.casesOn o none none ((armCmpPow2? cb).map (·, true)) (onP1 true) (onP1 false)
+    ((armCmpPow2? cb).map (·, false)) none none none none
 
 /-- `true` when `o` against `cb` at `n ∈ {32, 64}` uses a specialized non-`SUBS` lowering
 (1-insn `ADDS_s xzr, ra, ra` / `UBFM` for `ult`/`uge` vs `2^(n-1)`, or `ANDS_i + CSET` for
@@ -176,7 +185,9 @@ abbrev armJnzGprIns (r : Reg) (l : Sym) : List Instr × FlagMask :=
   else if (armCmpImmIns? (armWidthOf n) .X16 cb).isSome then false
   else
     ((o == .ult || o == .uge) && cb == (1#n <<< (n - 1))) ||
-    (match dst with | .gpr (.reg _) => (armCmpRangeMask? o cb).isSome | _ => false)
+    PDst.casesOn (motive := fun _ _ => Bool) dst
+      (fun r => XRegOrSp.casesOn r (fun _ => (armCmpRangeMask? o cb).isSome) false)
+      (fun _ => false) (fun _ => false)
 
 /-- Comparison operand order (`some true` = `va - vb`, `some false` = `vb - va`, `none` = full
 comparison flags not guaranteed) matching `armCmpOpIns` unconditionally. -/
@@ -187,25 +198,27 @@ comparison flags not guaranteed) matching `armCmpOpIns` unconditionally. -/
   else if (n == 8 || n == 16) && !armIsSignedCmp o then none
   else
     let lf? : Option Bool :=
-      match pa, pb with
-      | .gpr (.reg ra), .imm cb =>
-        if cb == 0#n && (!(n == 32 || n == 64) || (armZeroCmpIns? o n ra pd).isSome) then none
-        else if cb != 0#n && armCmpPow2Special o n cb pd then none
-        else some true
-      | .imm ca, .gpr (.reg rb) =>
-        if ca == 0#n then
-          if !(n == 32 || n == 64) || (armZeroCmpIns? o.swap n rb pd).isSome then none
-          else some false
-        else if n == 32 || n == 64 then
-          some (!(armCmpImmIns? (armWidthOf n) rb ca).isSome)
-        else some false
-      | .gpr (.reg _), .gpr (.reg _) => some true
-      | _, _ => none
+      PArg.casesOn (motive := fun t _ => (Val t → Option Bool) → Option Bool) pa
+        (fun r _ => XRegOrSp.casesOn r (fun ra =>
+          PArg.casesOn (motive := fun t _ => (Val t → Option Bool) → Option Bool) pb
+            (fun r2 _ => XRegOrSp.casesOn r2 (fun _ => some true) none)
+            (fun _ _ => none) (fun _ _ => none) (fun cb k => k cb) fun cb =>
+              if cb == 0#n && (!(n == 32 || n == 64) || (armZeroCmpIns? o n ra pd).isSome) then none
+              else if cb != 0#n && armCmpPow2Special o n cb pd then none
+              else some true) none)
+        (fun _ _ => none) (fun _ _ => none) (fun ca k => k ca) fun ca =>
+          PArg.casesOn (motive := fun _ _ => Option Bool) pb
+            (fun r2 => XRegOrSp.casesOn r2 (fun rb =>
+              if ca == 0#n then
+                if !(n == 32 || n == 64) || (armZeroCmpIns? o.swap n rb pd).isSome then none
+                else some false
+              else if n == 32 || n == 64 then some (!(armCmpImmIns? (armWidthOf n) rb ca).isSome)
+              else some false) none)
+            (fun _ => none) (fun _ => none) (fun _ => none)
     lf?.bind fun lf =>
-      let ok := match pd with
-        | .gpr (.reg _) => true
-        | .flag cf => cf == armCmpCond (if lf then o else o.swap)
-        | .gpr .SP | .vec _ => false
-      if ok then some lf else none
+      PDst.casesOn (motive := fun _ _ => Option Bool) pd
+        (fun r => XRegOrSp.casesOn r (fun _ => some lf) none)
+        (fun _ => none)
+        (fun cf => if cf == armCmpCond (if lf then o else o.swap) then some lf else none)
 
 end LeanQbe.T.Arm64

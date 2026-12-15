@@ -27,6 +27,10 @@ Implements `x64Gpr : GprIsa Reg64 RegMm CondCode Directive` over `LeanQbe.T.Amd6
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 public section
 
@@ -59,11 +63,8 @@ namespace LeanQbe.T.Amd64
   | _,  _ => none
 
 /-- Width-indexed register view of `r`. -/
-@[expose] def regW : (w : Width) → Reg64 → Reg w
-  | .W8,  r => b8 r
-  | .W16, r => h16 r
-  | .W32, r => d r
-  | .W64, r => q r
+@[expose] def regW (w : Width) (r : Reg64) : Reg w :=
+  Width.casesOn (motive := fun w => Reg w) w (b8 r) (h16 r) (d r) (q r)
 
 /-- `mov %rs, %rd` (64-bit) instruction. -/
 abbrev movI (rd rs : Reg64) : Instr :=
@@ -114,11 +115,11 @@ abbrev movzxWI (w : Width) (rd rs : Reg64) : Instr :=
   .imm (.int64 (Int64.ofBitVec (c.signExtend 64)))
 
 /-- Load a scalar `.bits w.bits` `PArg` into `rd` at width `w`, preserving status flags. -/
-@[expose] def argToBitsI (w : Width) (rd : Reg64) :
-    PArg Reg64 RegMm CondCode (.bits w.bits) → Option Instr
-  | .gpr rs => some (movWI w rd rs)
-  | .imm c  => some (moviI rd (c.setWidth 64))
-  | .vec _  => none
+@[expose] def argToBitsI (w : Width) (rd : Reg64)
+    (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) : Option Instr :=
+  PArg.casesOn (motive := fun t _ => (Val t → Option Instr) → Option Instr) pa
+    (fun rs _ => some (movWI w rd rs)) (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some (moviI rd (c.setWidth 64))
 
 /-- `setcc cc %rd_b` instruction sequence (preserves status flags; leaves bits `8..63` intact). -/
 @[expose] def setccOnlyIns (rd : Reg64) (cc : CondCode) : List Instr :=
@@ -137,11 +138,12 @@ abbrev movzxWI (w : Width) (rd rs : Reg64) : Instr :=
   emitClean (setccMoveIns rd cc)
 
 /-- Materialize `.bool` `PArg` into low 8 bits of `rd` (`0#8` or `1#8`), preserving flags. -/
-@[expose] def boolArgTo8I (rd : Reg64) : PArg Reg64 RegMm CondCode .bool → Option Instr
-  | .gpr rs  => some (x64InsI .W8 (.mov (.reg (b8 rd)) (.reg (b8 rs))))
-  | .imm b   => some (moviI rd (BitVec.ofNat 64 b.toNat))
-  | .flag cc => some (x64InsI .W8 (.setcc cc (.reg (b8 rd))))
-  | .vec _   => none
+@[expose] def boolArgTo8I (rd : Reg64) (pa : PArg Reg64 RegMm CondCode .bool) : Option Instr :=
+  PArg.casesOn (motive := fun t _ => (Val t → Option Instr) → Option Instr) pa
+    (fun rs _ => some (x64InsI .W8 (.mov (.reg (b8 rd)) (.reg (b8 rs)))))
+    (fun _ _ => none)
+    (fun cc _ => some (x64InsI .W8 (.setcc cc (.reg (b8 rd)))))
+    (fun b kk => kk b) fun b => some (moviI rd (BitVec.ofNat 64 b.toNat))
 
 /-- SIB scaled-index memory operand without base `[ri * scale + off]`. -/
 abbrev atIdx (ri : Reg64) (sc : AddrScale) (off : Int64) : AddrExpr :=
@@ -149,17 +151,18 @@ abbrev atIdx (ri : Reg64) (sc : AddrScale) (off : Int64) : AddrExpr :=
 
 /-- Lower `AddrArg Reg64` to prefix setup instructions, a Kraken `AddrExpr`, and a flag mask.
 Uses `.r10` if needed (leaving `.r11` free for store values). -/
-@[expose] def addrToExprIns : AddrArg Reg64 → List Instr × AddrExpr × FlagMask
-  | .baseDisp r off =>
-    if off == 0 then ([], atReg r, maskNone)
-    else if fitsImm32 off.toBitVec then ([], atDisp r off, maskNone)
-    else ([moviI .r10 off.toBitVec, x64InsI .W64 (.lea (q .r10) (atSIB r .r10 .s1 0))],
-          atReg .r10, maskNone)
-  | .baseIdxDisp rb ri sc off =>
-    if fitsImm32 off.toBitVec then ([], atSIB rb ri sc off, maskNone)
-    else ([moviI .r10 off.toBitVec, x64InsI .W64 (.lea (q .r10) (atSIB rb .r10 .s1 0))],
-          atSIB .r10 ri sc 0, maskNone)
-  | .imm addr => ([moviI .r10 addr], atReg .r10, maskNone)
+@[expose] def addrToExprIns (a : AddrArg Reg64) : List Instr × AddrExpr × FlagMask :=
+  AddrArg.casesOn a
+    (fun r off =>
+      if off == 0 then ([], atReg r, maskNone)
+      else if fitsImm32 off.toBitVec then ([], atDisp r off, maskNone)
+      else ([moviI .r10 off.toBitVec, x64InsI .W64 (.lea (q .r10) (atSIB r .r10 .s1 0))],
+            atReg .r10, maskNone))
+    (fun rb ri sc off =>
+      if fitsImm32 off.toBitVec then ([], atSIB rb ri sc off, maskNone)
+      else ([moviI .r10 off.toBitVec, x64InsI .W64 (.lea (q .r10) (atSIB rb .r10 .s1 0))],
+            atSIB .r10 ri sc 0, maskNone))
+    (fun addr => ([moviI .r10 addr], atReg .r10, maskNone))
 
 /-- Lower `AddrArg Reg64` to prefix setup directives, a Kraken `AddrExpr`, and a flag mask. -/
 @[expose] def addrToExpr (a : AddrArg Reg64) : List Directive × AddrExpr × FlagMask :=
@@ -168,33 +171,18 @@ Uses `.r10` if needed (leaving `.r11` free for store values). -/
 /-! ## 2. Condition codes and primitive operation builders -/
 
 /-- Map `LeanQbe.T.CmpOp` to Kraken `CondCode`. -/
-@[expose] def condOf : CmpOp → CondCode
-  | .eq  => .z
-  | .ne  => .nz
-  | .ult => .c
-  | .ule => .be
-  | .ugt => .a
-  | .uge => .nc
-  | .slt => .l
-  | .sle => .le
-  | .sgt => .g
-  | .sge => .ge
+@[expose] def condOf (o : CmpOp) : CondCode :=
+  CmpOp.casesOn o .z .nz .c .be .a .nc .l .le .g .ge
 
 /-- Binary ALU operation kind supported by `opBin`. -/
 inductive AluBinKind | add | sub | and | or | xor | mul
   deriving DecidableEq
 
-@[expose] def AluBinKind.isComm : AluBinKind → Bool
-  | .add | .and | .or | .xor | .mul => true
-  | .sub => false
+@[expose] def AluBinKind.isComm (k : AluBinKind) : Bool :=
+  AluBinKind.casesOn k true false true true true true
 
-@[expose] def AluBinKind.eval {n : Nat} : AluBinKind → BitVec n → BitVec n → BitVec n
-  | .add, a, b => a + b
-  | .sub, a, b => a - b
-  | .and, a, b => a &&& b
-  | .or,  a, b => a ||| b
-  | .xor, a, b => a ^^^ b
-  | .mul, a, b => a * b
+@[expose] def AluBinKind.eval {n : Nat} (k : AluBinKind) (a b : BitVec n) : BitVec n :=
+  AluBinKind.casesOn k (a + b) (a - b) (a &&& b) (a ||| b) (a ^^^ b) (a * b)
 
 /-- Width-polymorphic two-address instruction `dst := dst op src`.
 For `.mul` at `.W8`, emits `.W32` `imull` since x86-64 has no 2-operand `imulb`. -/
@@ -219,49 +207,37 @@ abbrev aluBinI (w : Width) (k : AluBinKind) (dst : Reg64) (src : Operand w) : In
 inductive ShiftKind | shl | lshr | ashr | rotl | rotr
   deriving DecidableEq
 
-@[expose] def ShiftKind.toOp {w : Width} : ShiftKind → Dst w → ShiftCountExpr → Operation w
-  | .shl  => .shl
-  | .lshr => .shr
-  | .ashr => .sar
-  | .rotl => .rol
-  | .rotr => .ror
+@[expose] def ShiftKind.toOp {w : Width} (sk : ShiftKind) :
+    Dst w → ShiftCountExpr → Operation w :=
+  ShiftKind.casesOn sk .shl .shr .sar .rol .ror
 
-@[expose] def ShiftKind.isRot : ShiftKind → Bool
-  | .rotl | .rotr => true
-  | _ => false
+@[expose] def ShiftKind.isRot (sk : ShiftKind) : Bool :=
+  ShiftKind.casesOn sk false false false true true
 
 /-- BMI2 flag-free 3-operand variable shift constructor for `shl`/`lshr`/`ashr`. -/
-@[expose] def ShiftKind.toBmi2Op? {w : Width} :
-    ShiftKind → Option (Reg w → RegOrMem w → Reg w → Operation w)
-  | .shl  => some .shlx
-  | .lshr => some .shrx
-  | .ashr => some .sarx
-  | _     => none
+@[expose] def ShiftKind.toBmi2Op? {w : Width} (sk : ShiftKind) :
+    Option (Reg w → RegOrMem w → Reg w → Operation w) :=
+  ShiftKind.casesOn sk (some .shlx) (some .shrx) (some .sarx) none none
 
 /-- Pure `BitVec` shift/rotate semantics parameterized by shift count `k`. -/
-@[expose] def ShiftKind.eval {n : Nat} : ShiftKind → BitVec n → Nat → BitVec n
-  | .shl,  x, k => x <<< k
-  | .lshr, x, k => x >>> k
-  | .ashr, x, k => x.sshiftRight k
-  | .rotl, x, k => x.rotateLeft k
-  | .rotr, x, k => x.rotateRight k
+@[expose] def ShiftKind.eval {n : Nat} (sk : ShiftKind) (x : BitVec n) (k : Nat) : BitVec n :=
+  ShiftKind.casesOn sk (x <<< k) (x >>> k) (x.sshiftRight k) (x.rotateLeft k) (x.rotateRight k)
 
 /-- Bit-counting operation kind supported by `opBitcnt`. -/
 inductive BitcntKind | clz | cls | ctz | popcnt
   deriving DecidableEq
 
 /-- Pure `BitVec` semantics of bit-counting operations. -/
-@[expose] def BitcntKind.eval (w : Width) : BitcntKind → BitVec w.bits → BitVec w.bits
-  | .clz,    x => x.clz
-  | .cls,    x => (if x.msb then (~~~x).clz else x.clz) - BitVec.ofNat w.bits 1
-  | .ctz,    x => x.reverse.clz
-  | .popcnt, x => x.cpop
+@[expose] def BitcntKind.eval (w : Width) (bk : BitcntKind) (x : BitVec w.bits) : BitVec w.bits :=
+  BitcntKind.casesOn bk x.clz
+    ((if x.msb then (~~~x).clz else x.clz) - BitVec.ofNat w.bits 1)
+    x.reverse.clz x.cpop
 
 /-- Mask `ecx` to `0..7` or `0..15` for variable `8`/`16`-bit shifts (Kraken masks by `0x1f`). -/
-@[expose] def shiftMaskRcxIns : Width → List Instr
-  | .W8  => [x64InsI .W32 (.and (.reg (d .rcx)) (.imm (.int64 7)))]
-  | .W16 => [x64InsI .W32 (.and (.reg (d .rcx)) (.imm (.int64 15)))]
-  | _    => []
+@[expose] def shiftMaskRcxIns (w : Width) : List Instr :=
+  Width.casesOn w
+    [x64InsI .W32 (.and (.reg (d .rcx)) (.imm (.int64 7)))]
+    [x64InsI .W32 (.and (.reg (d .rcx)) (.imm (.int64 15)))] [] []
 
 /-- Mask `ecx` to `0..7` or `0..15` for variable `8`/`16`-bit shifts. -/
 @[expose] def shiftMaskRcx (w : Width) : List Directive :=
@@ -273,103 +249,118 @@ inductive BitcntKind | clz | cls | ctz | popcnt
 @[expose]
 def opCopyBitsIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  match pa with
-  | .gpr rs => if rs == rd then some ([], maskNone) else some ([movWI w rd rs], maskNone)
-  | .imm c  => some ([moviI rd (c.setWidth 64)], maskNone)
-  | .vec _  => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun rs _ => if rs == rd then some ([], maskNone) else some ([movWI w rd rs], maskNone))
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some ([moviI rd (c.setWidth 64)], maskNone)
 
 /-- Lower `.copy .bool` into `pd`. -/
 @[expose] def opCopyBoolIns (pa : PArg Reg64 RegMm CondCode .bool)
     (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
-  match pd with
-  | .gpr rd =>
-    match pa with
-    | .gpr rs =>
-      if rs == rd then some ([], maskNone)
-      else some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs)))], maskNone)
-    | .imm b   => some ([moviI rd (BitVec.ofNat 64 b.toNat)], maskNone)
-    | .flag cc => some (setccOnlyIns rd cc, maskNone)
-    | .vec _   => none
-  | _ => none
+  PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pd
+    (fun rd => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) pa
+      (fun rs _ => if rs == rd then some ([], maskNone)
+        else some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs)))], maskNone))
+      (fun _ _ => none) (fun cc _ => some (setccOnlyIns rd cc, maskNone)) (fun b kk => kk b)
+      fun b => some ([moviI rd (BitVec.ofNat 64 b.toNat)], maskNone))
+    (fun _ => none) (fun _ => none)
 
 /-- In-place 8-bit boolean binary step `rd := rd op other`. -/
 @[expose] def boolBinSelfIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg64)
     (other : PArg Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
-  match other with
-  | .gpr rs => some ([x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 rs)))], maskAll)
-  | _ => do
-    let d2 ← boolArgTo8I .r10 other
-    some ([d2, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 .r10)))], maskAll)
+  let fb (o : PArg Reg64 RegMm CondCode .bool) :=
+    boolArgTo8I .r10 o >>= fun d2 =>
+      some ([d2, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 .r10)))], maskAll)
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) other
+    (fun rs _ => some ([x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 rs)))], maskAll))
+    (fun v _ => fb (.vec v)) (fun cc _ => fb (.flag cc)) (fun b kk => kk b)
+    fun b => fb (.imm b)
 
 /-- Direct 8-bit boolean binary lowering `rd := first op second` (`rd ∉ args`). -/
 @[expose] def boolBinDstIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg64)
-    (first second : PArg Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) := do
-  let d1 ← boolArgTo8I rd first
-  match second with
-  | .gpr rs => some ([d1, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 rs)))], maskAll)
-  | _ => do
-    let d2 ← boolArgTo8I .r10 second
-    some ([d1, d2, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 .r10)))], maskAll)
+    (first second : PArg Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
+  boolArgTo8I rd first >>= fun d1 =>
+    let fb (o : PArg Reg64 RegMm CondCode .bool) :=
+      boolArgTo8I .r10 o >>= fun d2 =>
+        some ([d1, d2, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 .r10)))], maskAll)
+    PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) second
+      (fun rs _ => some ([d1, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 rs)))], maskAll))
+      (fun v _ => fb (.vec v)) (fun cc _ => fb (.flag cc)) (fun b kk => kk b)
+      fun b => fb (.imm b)
 
 /-- Lower `.and`/`.or`/`.xor` on `.bool` into `pd` without redundant `.r11`/`movzx` roundtrips. -/
 @[expose] def opBoolBinIns (op : Bool → Bool → Bool) (insFn : Dst .W8 → Operand .W8 → Operation .W8)
     (pa pb : PArg Reg64 RegMm CondCode .bool) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
-  match pd with
-  | .gpr rd =>
-    match pa, pb with
-    | .imm a, .imm b => some ([moviI rd (BitVec.ofNat 64 (op a b).toNat)], maskNone)
-    | .gpr ra, _ =>
-      if ra == rd then boolBinSelfIns insFn rd pb
-      else match pb with
-      | .gpr rb =>
-        if rb == rd then boolBinSelfIns insFn rd pa
-        else boolBinDstIns insFn rd pa pb
-      | _ => boolBinDstIns insFn rd pb pa
-    | _, .gpr rb =>
-      if rb == rd then boolBinSelfIns insFn rd pa
-      else boolBinDstIns insFn rd pa pb
-    | _, _ => boolBinDstIns insFn rd pa pb
-  | _ => none
+  let R := Option (List Instr × FlagMask)
+  PDst.casesOn (motive := fun _ _ => R) pd (fun rd =>
+    let onNonGprA (a : PArg Reg64 RegMm CondCode .bool) : R :=
+      PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+        (fun rb _ => if rb == rd then boolBinSelfIns insFn rd a
+          else boolBinDstIns insFn rd a (.gpr rb))
+        (fun v _ => boolBinDstIns insFn rd a (.vec v))
+        (fun cc _ => boolBinDstIns insFn rd a (.flag cc))
+        (fun b kk => kk b) fun b => boolBinDstIns insFn rd a (.imm b)
+    PArg.casesOn (motive := fun t _ => (Val t → R) → R) pa
+      (fun ra _ => if ra == rd then boolBinSelfIns insFn rd pb else
+        PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+          (fun rb _ => if rb == rd then boolBinSelfIns insFn rd (.gpr ra)
+            else boolBinDstIns insFn rd (.gpr ra) (.gpr rb))
+          (fun v _ => boolBinDstIns insFn rd (.vec v) (.gpr ra))
+          (fun cc _ => boolBinDstIns insFn rd (.flag cc) (.gpr ra))
+          (fun b kk => kk b) fun b => boolBinDstIns insFn rd (.imm b) (.gpr ra))
+      (fun v _ => onNonGprA (.vec v)) (fun cc _ => onNonGprA (.flag cc)) (fun a kk => kk a) fun a =>
+        PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+          (fun rb _ => if rb == rd then boolBinSelfIns insFn rd (.imm a)
+            else boolBinDstIns insFn rd (.imm a) (.gpr rb))
+          (fun v _ => boolBinDstIns insFn rd (.imm a) (.vec v))
+          (fun cc _ => boolBinDstIns insFn rd (.imm a) (.flag cc))
+          (fun b kk => kk b) fun b => some ([moviI rd (BitVec.ofNat 64 (op a b).toNat)], maskNone))
+    (fun _ => none) (fun _ => none)
 
 /-- Lower `.not .bool` into `pd` (zero-insn flag invert or direct byte xor without `movzx`). -/
 @[expose] def opBoolNotIns (pa : PArg Reg64 RegMm CondCode .bool)
     (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
-  match pd with
-  | .flag ccDst =>
-    match pa with
-    | .flag ccSrc => if ccDst == x64NegCond ccSrc then some ([], maskNone) else none
-    | _ => none
-  | .gpr rd =>
-    match pa with
-    | .imm b   => some ([moviI rd (BitVec.ofNat 64 (!b).toNat)], maskNone)
-    | .flag cc => some (setccOnlyIns rd (x64NegCond cc), maskNone)
-    | .gpr rs  =>
-      let xor1 := x64InsI .W8 (.xor (.reg (b8 rd)) (.imm (.int64 1)))
-      if rs == rd then some ([xor1], maskAll)
-      else some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs))), xor1], maskAll)
-    | .vec _ => none
-  | _ => none
+  PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pd
+    (fun rd => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) pa
+      (fun rs _ =>
+        let xor1 := x64InsI .W8 (.xor (.reg (b8 rd)) (.imm (.int64 1)))
+        if rs == rd then some ([xor1], maskAll)
+        else some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs))), xor1], maskAll))
+      (fun _ _ => none) (fun cc _ => some (setccOnlyIns rd (x64NegCond cc), maskNone))
+      (fun b kk => kk b) fun b => some ([moviI rd (BitVec.ofNat 64 (!b).toNat)], maskNone))
+    (fun _ => none)
+    (fun ccDst => PArg.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pa
+      (fun _ => none) (fun _ => none)
+      (fun ccSrc => if ccDst == x64NegCond ccSrc then some ([], maskNone) else none)
+      (fun _ => none))
 
 /-- Lower `.neg (.bits w.bits)` into `rd`. -/
 @[expose] def opNegIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  match pa with
-  | .imm c  => some ([moviI rd ((-c).setWidth 64)], maskNone)
-  | .gpr rs =>
-    let pre := if rs == rd then [] else [movWI w rd rs]
-    some (pre ++ [x64InsI w (.neg (.reg (regW w rd)))], maskAll)
-  | .vec _  => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun rs _ =>
+      let pre := if rs == rd then [] else [movWI w rd rs]
+      some (pre ++ [x64InsI w (.neg (.reg (regW w rd)))], maskAll))
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some ([moviI rd ((-c).setWidth 64)], maskNone)
 
 /-- Lower `.not (.bits w.bits)` into `rd` (`not` leaves all status flags intact). -/
 @[expose] def opNotIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  match pa with
-  | .imm c  => some ([moviI rd ((~~~c).setWidth 64)], maskNone)
-  | .gpr rs =>
-    let pre := if rs == rd then [] else [movWI w rd rs]
-    some (pre ++ [x64InsI w (.not (.reg (regW w rd)))], maskNone)
-  | .vec _  => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun rs _ =>
+      let pre := if rs == rd then [] else [movWI w rd rs]
+      some (pre ++ [x64InsI w (.not (.reg (regW w rd)))], maskNone))
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some ([moviI rd ((~~~c).setWidth 64)], maskNone)
 
 /-- Non-destructive 3-address `lea` for `add`/`sub` reg+imm (`ra != rd`), using 32-bit `lea` for
 8/16-bit widths (`W8`/`W16`) and `w` for `W32`/`W64`. -/
@@ -445,16 +436,13 @@ and flag-free non-destructive 3-address `lea` for `add`/`sub` imm when `ra != rd
         match k, pa, pb with
         | .add, .gpr rb, .imm cb =>
           if off.toBitVec.setWidth w.bits == cb then
-            some ([x64InsI w (.lea (regW w rd) (atDisp rb off))], maskNone)
-          else none
+            some ([x64InsI w (.lea (regW w rd) (atDisp rb off))], maskNone) else none
         | .add, .imm ca, .gpr rb =>
           if off.toBitVec.setWidth w.bits == ca then
-            some ([x64InsI w (.lea (regW w rd) (atDisp rb off))], maskNone)
-          else none
+            some ([x64InsI w (.lea (regW w rd) (atDisp rb off))], maskNone) else none
         | .sub, .gpr rb, .imm cb =>
           if (-off.toBitVec).setWidth w.bits == cb then
-            some ([x64InsI w (.lea (regW w rd) (atDisp rb off))], maskNone)
-          else none
+            some ([x64InsI w (.lea (regW w rd) (atDisp rb off))], maskNone) else none
         | _, _, _ => none
       else none
     | _ => none
@@ -464,76 +452,71 @@ and flag-free non-destructive 3-address `lea` for `add`/`sub` imm when `ra != rd
       match k, pa, pb with
       | .sub, .gpr ra, .imm cb =>
         if cb == 1#w.bits then
-          let pre := if ra == rd then [] else [movWI w rd ra]
-          some (pre ++ [x64InsI w (.dec (.reg (regW w rd)))], maskDecInc)
+          some ((if ra == rd then [] else [movWI w rd ra]) ++ [x64InsI w (.dec (.reg (regW w rd)))],
+            maskDecInc)
         else if cb == -1#w.bits then
-          let pre := if ra == rd then [] else [movWI w rd ra]
-          some (pre ++ [x64InsI w (.inc (.reg (regW w rd)))], maskDecInc)
+          some ((if ra == rd then [] else [movWI w rd ra]) ++ [x64InsI w (.inc (.reg (regW w rd)))],
+            maskDecInc)
         else none
       | .add, .gpr ra, .imm cb =>
         if cb == 1#w.bits then
-          let pre := if ra == rd then [] else [movWI w rd ra]
-          some (pre ++ [x64InsI w (.inc (.reg (regW w rd)))], maskDecInc)
+          some ((if ra == rd then [] else [movWI w rd ra]) ++ [x64InsI w (.inc (.reg (regW w rd)))],
+            maskDecInc)
         else if cb == -1#w.bits then
-          let pre := if ra == rd then [] else [movWI w rd ra]
-          some (pre ++ [x64InsI w (.dec (.reg (regW w rd)))], maskDecInc)
+          some ((if ra == rd then [] else [movWI w rd ra]) ++ [x64InsI w (.dec (.reg (regW w rd)))],
+            maskDecInc)
         else none
       | .add, .imm ca, .gpr rb =>
         if ca == 1#w.bits then
-          let pre := if rb == rd then [] else [movWI w rd rb]
-          some (pre ++ [x64InsI w (.inc (.reg (regW w rd)))], maskDecInc)
+          some ((if rb == rd then [] else [movWI w rd rb]) ++ [x64InsI w (.inc (.reg (regW w rd)))],
+            maskDecInc)
         else none
       | _, _, _ => none
     | _ => none
-  match tryDisp with
-  | some res => some res
-  | none =>
-    match tryDecInc with
-    | some res => some res
-    | none =>
-      let regImm (ra : Reg64) (cb : BitVec w.bits) : List Instr × FlagMask :=
-        let pre := if ra == rd then [] else [movWI w rd ra]
-        if w != .W64 || fitsImm32 (cb.setWidth 64) then
-          (pre ++ [aluBinI w k rd (immBitsOp w cb)], maskAll)
-        else
-          ([moviI .r10 (cb.setWidth 64)] ++ pre ++ [aluBinI w k rd (.reg (regW w .r10))],
-           maskAll)
-      match pa, pb with
-      | .imm ca, .imm cb =>
-        some ([moviI rd ((k.eval ca cb).setWidth 64)], maskNone)
-      | .gpr ra, .gpr rb =>
-        if ra == rd then some ([aluBinI w k rd (.reg (regW w rb))], maskAll)
-        else if k.isComm && rb == rd then some ([aluBinI w k rd (.reg (regW w ra))], maskAll)
-        else if k == .sub && rb == rd then
-          some ([x64InsI w (.neg (.reg (regW w rd))),
-                 aluBinI w .add rd (.reg (regW w ra))], maskAll)
-        else match opBinLeaReg? w k ra rb rd with
-          | some res => some res
-          | none =>
-            if rb != rd then
-              some ([movWI w rd ra, aluBinI w k rd (.reg (regW w rb))], maskAll)
+  Option.casesOn tryDisp (Option.casesOn tryDecInc
+    (let regImm (ra : Reg64) (cb : BitVec w.bits) : List Instr × FlagMask :=
+      let pre := if ra == rd then [] else [movWI w rd ra]
+      if w != .W64 || fitsImm32 (cb.setWidth 64) then
+        (pre ++ [aluBinI w k rd (immBitsOp w cb)], maskAll)
+      else ([moviI .r10 (cb.setWidth 64)] ++ pre ++ [aluBinI w k rd (.reg (regW w .r10))], maskAll)
+     PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+         Option (List Instr × FlagMask)) pa
+      (fun ra _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb
+        (fun rb _ =>
+          if ra == rd then some ([aluBinI w k rd (.reg (regW w rb))], maskAll)
+          else if k.isComm && rb == rd then some ([aluBinI w k rd (.reg (regW w ra))], maskAll)
+          else if k == .sub && rb == rd then
+            some ([x64InsI w (.neg (.reg (regW w rd))),
+                   aluBinI w .add rd (.reg (regW w ra))], maskAll)
+          else Option.casesOn (opBinLeaReg? w k ra rb rd)
+            (if rb != rd then some ([movWI w rd ra, aluBinI w k rd (.reg (regW w rb))], maskAll)
+             else some ([movWI w .r11 ra, aluBinI w k .r11 (.reg (regW w rb)),
+                    movWI w rd .r11], maskAll)) some)
+        (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+          some ((opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd <|>
+            opBinAndMask? w k ra cb rd).getD (regImm ra cb)))
+      (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+            Option (List Instr × FlagMask)) pb
+          (fun rb _ =>
+            if k == .sub && ca == 0 then
+              let pre := if rb == rd then [] else [movWI w rd rb]
+              some (pre ++ [x64InsI w (.neg (.reg (regW w rd)))], maskAll)
+            else if k == .sub && ca == ~~~0#w.bits then
+              let pre := if rb == rd then [] else [movWI w rd rb]
+              some (pre ++ [x64InsI w (.not (.reg (regW w rd)))], maskNone)
+            else if k.isComm then
+              some ((opBinLeaImm? w k rb ca rd <|> opBinLeaMul? w k rb ca rd <|>
+                opBinAndMask? w k rb ca rd).getD (regImm rb ca))
+            else if rb != rd then
+              some ([moviI rd (ca.setWidth 64), aluBinI w .sub rd (.reg (regW w rb))], maskAll)
             else
-              some ([movWI w .r11 ra, aluBinI w k .r11 (.reg (regW w rb)),
-                     movWI w rd .r11], maskAll)
-      | .gpr ra, .imm cb =>
-        some ((opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd <|>
-               opBinAndMask? w k ra cb rd).getD (regImm ra cb))
-      | .imm ca, .gpr rb =>
-        if k == .sub && ca == 0 then
-          let pre := if rb == rd then [] else [movWI w rd rb]
-          some (pre ++ [x64InsI w (.neg (.reg (regW w rd)))], maskAll)
-        else if k == .sub && ca == ~~~0#w.bits then
-          let pre := if rb == rd then [] else [movWI w rd rb]
-          some (pre ++ [x64InsI w (.not (.reg (regW w rd)))], maskNone)
-        else if k.isComm then
-          some ((opBinLeaImm? w k rb ca rd <|> opBinLeaMul? w k rb ca rd <|>
-                 opBinAndMask? w k rb ca rd).getD (regImm rb ca))
-        else if rb != rd then
-          some ([moviI rd (ca.setWidth 64), aluBinI w .sub rd (.reg (regW w rb))], maskAll)
-        else
-          some ([moviI .r11 (ca.setWidth 64), aluBinI w .sub .r11 (.reg (regW w rb)),
-                 movWI w rd .r11], maskAll)
-      | _, _ => none
+              some ([moviI .r11 (ca.setWidth 64), aluBinI w .sub .r11 (.reg (regW w rb)),
+                     movWI w rd .r11], maskAll))
+          (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb)
+          fun cb => some ([moviI rd ((k.eval ca cb).setWidth 64)], maskNone))
+    some) some
 
 /-- Lower `.shl`/`.lshr`/`.ashr`/`.rotl`/`.rotr` on `.bits w.bits` into `rd`.
 For 32/64-bit, uses BMI2 flag-free `shlx`/`shrx`/`sarx` on variable shifts and `rorx` on
@@ -542,56 +525,57 @@ non-zero immediate rotates (`maskNone`); 8/16-bit and variable rotates use `%cl`
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   let isWide := w == .W32 || w == .W64
-  match pb with
-  | .imm cb =>
-    let cnt := cb.toNat % w.bits
-    if cnt == 0 then opCopyBitsIns w pa rd
-    else if isWide && sk.isRot then
-      let rotCnt := if sk == .rotl then w.bits - cnt else cnt
-      match pa with
-      | .gpr ra =>
-        some ([x64InsI w (.rorx (regW w rd) (.reg (regW w ra)) (.int64 (Int64.ofNat rotCnt)))],
-              maskNone)
-      | .imm ca => some ([moviI rd ((sk.eval ca cnt).setWidth 64)], maskNone)
-      | .vec _  => none
-    else
-      let fallback : Option (List Instr × FlagMask) := do
-        let setup ←
-          match pa with
-          | .gpr ra => some (if ra == rd then [] else [movWI w rd ra])
-          | .imm ca => some [moviI rd (ca.setWidth 64)]
-          | .vec _  => none
-        let clob := if sk.isRot then maskCF ||| maskOF else maskAll
-        some (setup ++
-                [x64InsI w (sk.toOp (.reg (regW w rd)) (.imm8 (.int64 (Int64.ofNat cnt))))],
-              clob)
-      if isWide && sk == .shl then
-        match pa, AddrScale.ofShift? cnt with
-        | .gpr ra, some sc =>
-          if ra != rd && ra != .rsp then
-            some ([x64InsI w (.lea (regW w rd) (atIdx ra sc 0))], maskNone)
-          else fallback
-        | _, _ => fallback
-      else fallback
-  | .gpr rb =>
-    if isWide && !sk.isRot then
-      match sk.toBmi2Op?, pa with
-      | some bmiOp, .gpr ra =>
-        some ([x64InsI w (bmiOp (regW w rd) (.reg (regW w ra)) (regW w rb))], maskNone)
-      | some bmiOp, .imm ca =>
-        some ([moviI .r11 (ca.setWidth 64),
-               x64InsI w (bmiOp (regW w rd) (.reg (regW w .r11)) (regW w rb))], maskNone)
-      | _, _ => none
-    else do
-      let d1 ← argToBitsI w .r11 pa
-      let mvRcx := if rb == .rcx then [] else [movWI w .rcx rb]
-      let mask := shiftMaskRcxIns w
-      let sh := x64InsI w (sk.toOp (.reg (regW w .r11)) .cl)
-      let clob :=
-        if w == .W8 || w == .W16 then maskAll else if sk.isRot then maskCF ||| maskOF else maskAll
-      some ([d1, movI .r10 .rcx] ++ mvRcx ++ mask ++ [sh, movI .rcx .r10, movWI w rd .r11],
-            clob)
-  | .vec _ => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pb
+    (fun rb _ =>
+      if isWide && !sk.isRot then
+        Option.casesOn (sk.toBmi2Op? (w := w)) none fun bmiOp =>
+          PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+              Option (List Instr × FlagMask)) pa
+            (fun ra _ => some ([x64InsI w (bmiOp (regW w rd) (.reg (regW w ra)) (regW w rb))],
+              maskNone))
+            (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca)
+            fun ca => some ([moviI .r11 (ca.setWidth 64),
+              x64InsI w (bmiOp (regW w rd) (.reg (regW w .r11)) (regW w rb))], maskNone)
+      else argToBitsI w .r11 pa >>= fun d1 =>
+        let mvRcx := if rb == .rcx then [] else [movWI w .rcx rb]
+        let mask := shiftMaskRcxIns w
+        let sh := x64InsI w (sk.toOp (.reg (regW w .r11)) .cl)
+        let clob :=
+          if w == .W8 || w == .W16 then maskAll else if sk.isRot then maskCF ||| maskOF else maskAll
+        some ([d1, movI .r10 .rcx] ++ mvRcx ++ mask ++ [sh, movI .rcx .r10, movWI w rd .r11], clob))
+    (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+      let cnt := cb.toNat % w.bits
+      if cnt == 0 then opCopyBitsIns w pa rd
+      else if isWide && sk.isRot then
+        let rotCnt := if sk == .rotl then w.bits - cnt else cnt
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+            Option (List Instr × FlagMask)) pa
+          (fun ra _ =>
+            some ([x64InsI w (.rorx (regW w rd) (.reg (regW w ra)) (.int64 (Int64.ofNat rotCnt)))],
+              maskNone))
+          (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca)
+          fun ca => some ([moviI rd ((sk.eval ca cnt).setWidth 64)], maskNone)
+      else
+        let fallback (a : PArg Reg64 RegMm CondCode (.bits w.bits)) :
+            Option (List Instr × FlagMask) := do
+          let setup ← match a with
+            | .gpr ra => some (if ra == rd then [] else [movWI w rd ra])
+            | .imm ca => some [moviI rd (ca.setWidth 64)]
+            | .vec _ => none
+          let clob := if sk.isRot then maskCF ||| maskOF else maskAll
+          some (setup ++
+            [x64InsI w (sk.toOp (.reg (regW w rd)) (.imm8 (.int64 (Int64.ofNat cnt))))], clob)
+        if isWide && sk == .shl then
+          PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+              Option (List Instr × FlagMask)) pa
+            (fun ra _ => Option.casesOn (AddrScale.ofShift? cnt) (fallback (.gpr ra)) fun sc =>
+              if ra != rd && ra != .rsp then
+                some ([x64InsI w (.lea (regW w rd) (atIdx ra sc 0))], maskNone)
+              else fallback (.gpr ra))
+            (fun v _ => fallback (.vec v)) (fun _ _ => none) (fun ca kk => kk ca)
+            fun ca => fallback (.imm ca)
+        else fallback pa
 
 /-- Lower `.clz`/`.cls`/`.ctz`/`.popcnt` on `.bits w.bits` into `rd` across `{8, 16, 32, 64}`.
 Constant-folds `.imm` inputs with `maskNone`; lowers `.gpr` inputs via `lzcnt`/`tzcnt`/`popcnt`
@@ -599,44 +583,40 @@ Constant-folds `.imm` inputs with `maskNone`; lowers `.gpr` inputs via `lzcnt`/`
 @[expose] def opBitcntIns (w : Width) (bk : BitcntKind)
     (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  match pa with
-  | .imm c => some ([moviI rd ((bk.eval w c).setWidth 64)], maskNone)
-  | .vec _ => none
-  | .gpr ra =>
-    let insn := match w, bk with
-      | .W32, .popcnt | .W64, .popcnt =>
-        [x64InsI w (.popcnt (regW w rd) (.reg (regW w ra)))]
-      | .W8, .popcnt | .W16, .popcnt =>
-        [movzxWI w rd ra, x64InsI .W32 (.popcnt (d rd) (.reg (d rd)))]
-      | .W32, .clz | .W64, .clz =>
-        [x64InsI w (.lzcnt (regW w rd) (.reg (regW w ra)))]
-      | .W8, .clz | .W16, .clz =>
-        [movzxWI w rd ra,
-         x64InsI .W32 (.lzcnt (d rd) (.reg (d rd))),
-         aluBinI .W32 .sub rd (immBitsOp .W32 (BitVec.ofNat 32 (32 - w.bits)))]
-      | .W32, .ctz | .W64, .ctz =>
-        [x64InsI w (.tzcnt (regW w rd) (.reg (regW w ra)))]
-      | .W8, .ctz | .W16, .ctz =>
-        [movzxWI w rd ra,
-         aluBinI .W32 .or rd (immBitsOp .W32 (BitVec.ofNat 32 (1 <<< w.bits))),
-         x64InsI .W32 (.tzcnt (d rd) (.reg (d rd)))]
-      | .W32, .cls | .W64, .cls =>
-        [movWI w .r11 ra,
-         x64InsI w (.sar (.reg (regW w .r11)) (.imm8 (.int64 (Int64.ofNat (w.bits - 1))))),
-         aluBinI w .xor .r11 (.reg (regW w ra)),
-         x64InsI w (.lzcnt (regW w rd) (.reg (regW w .r11))),
-         x64InsI w (.dec (.reg (regW w rd)))]
-      | .W8, .cls | .W16, .cls =>
-        let movsx := match w with
-          | .W8 => x64InsI .W32 (.movsx (.reg (d rd)) (.reg (b8 ra)))
-          | _   => x64InsI .W32 (.movsx (.reg (d rd)) (.reg (h16 ra)))
-        [movsx,
-         movlI .r11 rd,
-         x64InsI .W32 (.sar (.reg (d .r11)) (.imm8 (.int64 31))),
-         aluBinI .W32 .xor rd (.reg (d .r11)),
-         x64InsI .W32 (.lzcnt (d rd) (.reg (d rd))),
-         aluBinI .W32 .sub rd (immBitsOp .W32 (BitVec.ofNat 32 (33 - w.bits)))]
-    some (insn, maskAll)
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun ra _ =>
+      let narrow := w == .W8 || w == .W16
+      let insn : List Instr := BitcntKind.casesOn bk
+        (if narrow then
+          [movzxWI w rd ra, x64InsI .W32 (.lzcnt (d rd) (.reg (d rd))),
+           aluBinI .W32 .sub rd (immBitsOp .W32 (BitVec.ofNat 32 (32 - w.bits)))]
+        else [x64InsI w (.lzcnt (regW w rd) (.reg (regW w ra)))])
+        (if narrow then
+          let movsx := Width.casesOn w
+            (x64InsI .W32 (.movsx (.reg (d rd)) (.reg (b8 ra))))
+            (x64InsI .W32 (.movsx (.reg (d rd)) (.reg (h16 ra))))
+            (x64InsI .W32 (.movsx (.reg (d rd)) (.reg (h16 ra))))
+            (x64InsI .W32 (.movsx (.reg (d rd)) (.reg (h16 ra))))
+          [movsx, movlI .r11 rd, x64InsI .W32 (.sar (.reg (d .r11)) (.imm8 (.int64 31))),
+           aluBinI .W32 .xor rd (.reg (d .r11)), x64InsI .W32 (.lzcnt (d rd) (.reg (d rd))),
+           aluBinI .W32 .sub rd (immBitsOp .W32 (BitVec.ofNat 32 (33 - w.bits)))]
+        else
+          [movWI w .r11 ra,
+           x64InsI w (.sar (.reg (regW w .r11)) (.imm8 (.int64 (Int64.ofNat (w.bits - 1))))),
+           aluBinI w .xor .r11 (.reg (regW w ra)),
+           x64InsI w (.lzcnt (regW w rd) (.reg (regW w .r11))),
+           x64InsI w (.dec (.reg (regW w rd)))])
+        (if narrow then
+          [movzxWI w rd ra,
+           aluBinI .W32 .or rd (immBitsOp .W32 (BitVec.ofNat 32 (1 <<< w.bits))),
+           x64InsI .W32 (.tzcnt (d rd) (.reg (d rd)))]
+        else [x64InsI w (.tzcnt (regW w rd) (.reg (regW w ra)))])
+        (if narrow then [movzxWI w rd ra, x64InsI .W32 (.popcnt (d rd) (.reg (d rd)))]
+         else [x64InsI w (.popcnt (regW w rd) (.reg (regW w ra)))])
+      some (insn, maskAll))
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some ([moviI rd ((bk.eval w c).setWidth 64)], maskNone)
 
 /-- Lower `.udiv`/`.sdiv`/`.urem`/`.srem` on `.bits w.bits` into `rd`.
 Widths `8`/`16` are zero/sign-extended to `32` bits and run through 32-bit `divl`/`idivl`. -/
@@ -644,53 +624,48 @@ Widths `8`/`16` are zero/sign-extended to `32` bits and run through 32-bit `divl
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if rd == .r10 || rd == .r11 then none
-  else do
-    let extTo (t : Reg64) : PArg Reg64 RegMm CondCode (.bits w.bits) → Option Instr
-      | .gpr r =>
-        match w with
-        | .W8  => some (x64InsI .W32 (if isSigned then .movsx (.reg (d t)) (.reg (b8 r))
-                                      else .movzx (.reg (d t)) (.reg (b8 r))))
-        | .W16 => some (x64InsI .W32 (if isSigned then .movsx (.reg (d t)) (.reg (h16 r))
-                                      else .movzx (.reg (d t)) (.reg (h16 r))))
-        | .W32 => some (movlI t r)
-        | .W64 => some (movI t r)
-      | .imm c =>
-        let c64 := if isSigned then c.signExtend 64 else c.setWidth 64
-        some (moviI t c64)
-      | .vec _ => none
-    let da ← extTo .r10 pa
-    let db ← extTo .r11 pb
-    let core : List Instr :=
-      match w with
-      | .W64 =>
-        if isSigned then
-          [movI .rdx .rax, x64InsI .W64 (.sar (.reg (q .rdx)) (.imm8 (.int64 63))),
-           x64InsI .W64 (.idiv (.reg (q .r11)))]
-        else
-          [x64InsI .W32 (.xor (.reg (d .rdx)) (.reg (d .rdx))),
-           x64InsI .W64 (.div (.reg (q .r11)))]
-      | _ =>
+  else
+    let extTo (t : Reg64) (p : PArg Reg64 RegMm CondCode (.bits w.bits)) : Option Instr :=
+      PArg.casesOn (motive := fun t _ => (Val t → Option Instr) → Option Instr) p
+        (fun r _ => some (Width.casesOn w
+          (x64InsI .W32 (if isSigned then .movsx (.reg (d t)) (.reg (b8 r))
+                         else .movzx (.reg (d t)) (.reg (b8 r))))
+          (x64InsI .W32 (if isSigned then .movsx (.reg (d t)) (.reg (h16 r))
+                         else .movzx (.reg (d t)) (.reg (h16 r))))
+          (movlI t r) (movI t r)))
+        (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+        fun c => some (moviI t (if isSigned then c.signExtend 64 else c.setWidth 64))
+    extTo .r10 pa >>= fun da => extTo .r11 pb >>= fun db =>
+      let core32 : List Instr :=
         if isSigned then
           [movlI .rdx .rax, x64InsI .W32 (.sar (.reg (d .rdx)) (.imm8 (.int64 31))),
            x64InsI .W32 (.idiv (.reg (d .r11)))]
         else
           [x64InsI .W32 (.xor (.reg (d .rdx)) (.reg (d .rdx))),
            x64InsI .W32 (.div (.reg (d .r11)))]
-    let res : Reg64 := if isRem then .rdx else .rax
-    let mvRes (dst src : Reg64) : List Instr :=
-      if dst == src then []
-      else [if w == .W64 then movI dst src else movlI dst src]
-    let seq :=
-      if rd == .rax then
-        [da, db, movI .rax .r10, movI .r10 .rdx] ++ core ++ mvRes .rax res ++ [movI .rdx .r10]
-      else if rd == .rdx then
-        [da, db, movI .rdx .rax, movI .rax .r10, movI .r10 .rdx] ++ core ++
-          mvRes .rdx res ++ [movI .rax .r10]
-      else
-        [da, db, movI rd .rax, movI .rax .r10, movI .r10 .rdx] ++ core ++
-          [movI .r11 res, movI .rdx .r10, movI .rax rd,
-           if w == .W64 then movI rd .r11 else movlI rd .r11]
-    some (seq, maskAll)
+      let core64 : List Instr :=
+        if isSigned then
+          [movI .rdx .rax, x64InsI .W64 (.sar (.reg (q .rdx)) (.imm8 (.int64 63))),
+           x64InsI .W64 (.idiv (.reg (q .r11)))]
+        else
+          [x64InsI .W32 (.xor (.reg (d .rdx)) (.reg (d .rdx))),
+           x64InsI .W64 (.div (.reg (q .r11)))]
+      let core : List Instr := Width.casesOn w core32 core32 core32 core64
+      let res : Reg64 := if isRem then .rdx else .rax
+      let mvRes (dst src : Reg64) : List Instr :=
+        if dst == src then []
+        else [if w == .W64 then movI dst src else movlI dst src]
+      let seq :=
+        if rd == .rax then
+          [da, db, movI .rax .r10, movI .r10 .rdx] ++ core ++ mvRes .rax res ++ [movI .rdx .r10]
+        else if rd == .rdx then
+          [da, db, movI .rdx .rax, movI .rax .r10, movI .r10 .rdx] ++ core ++
+            mvRes .rdx res ++ [movI .rax .r10]
+        else
+          [da, db, movI rd .rax, movI .rax .r10, movI .r10 .rdx] ++ core ++
+            [movI .r11 res, movI .rdx .r10, movI .rax rd,
+             if w == .W64 then movI rd .r11 else movlI rd .r11]
+      some (seq, maskAll)
 
 /-- Emit `test %rx, %rx` when `cy == 0`, else `cmp $cy, %rx` (using `%r10` for 64-bit non-imm32). -/
 @[expose] def cmpRegImmIns (w : Width) (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
@@ -704,56 +679,67 @@ Widths `8`/`16` are zero/sign-extended to `32` bits and run through 32-bit `divl
 /-- Emit `cmp`/`test` setting flags for `a - b` at width `w`. -/
 @[expose] def cmpDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
     Option (List Instr) :=
-  match pa, pb with
-  | .gpr rx, .gpr ry => some [x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w ry)))]
-  | .gpr rx, .imm cy => some (cmpRegImmIns w rx cy)
-  | .imm cx, .gpr ry =>
-    some [moviI .r10 (cx.setWidth 64), x64InsI w (.cmp (.reg (regW w .r10)) (.reg (regW w ry)))]
-  | .imm cx, .imm cy =>
-    some [moviI .r11 (cx.setWidth 64), moviI .r10 (cy.setWidth 64),
-          x64InsI w (.cmp (.reg (regW w .r11)) (.reg (regW w .r10)))]
-  | _, _ => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+    (fun rx _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+        Option (List Instr)) pb
+      (fun ry _ => some [x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w ry)))])
+      (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy)
+      fun cy => some (cmpRegImmIns w rx cy))
+    (fun _ _ => none) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+        (fun ry _ => some [moviI .r10 (cx.setWidth 64),
+          x64InsI w (.cmp (.reg (regW w .r10)) (.reg (regW w ry)))])
+        (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+          some [moviI .r11 (cx.setWidth 64), moviI .r10 (cy.setWidth 64),
+                x64InsI w (.cmp (.reg (regW w .r11)) (.reg (regW w .r10)))]
 
 /-- Lower `.cmp co (.bits w.bits)` into either `.gpr rd` or `.flag cc`. -/
 @[expose] def opCmpIns (w : Width) (co : CmpOp)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
-  match pd with
-  | .gpr rd =>
-    match pa, pb with
-    | .imm cx, .imm cy =>
-      some ([moviI rd (BitVec.ofNat 64 (co.evalBits cx cy).toNat)], maskNone)
-    | .imm cx, .gpr ry =>
-      if w != .W64 || fitsImm32 (cx.setWidth 64) then
-        some (cmpRegImmIns w ry cx ++ setccOnlyIns rd (condOf co.swap), maskAll)
-      else
-        some ([moviI .r10 (cx.setWidth 64),
-               x64InsI w (.cmp (.reg (regW w .r10)) (.reg (regW w ry)))] ++
-              setccOnlyIns rd (condOf co), maskAll)
-    | _, _ => do
-      let c ← cmpDirectIns w pa pb
-      some (c ++ setccOnlyIns rd (condOf co), maskAll)
-  | .flag cc =>
-    match pa, pb with
-    | .imm cx, .gpr ry =>
-      if cc == condOf co.swap && (w != .W64 || fitsImm32 (cx.setWidth 64)) then
-        some (cmpRegImmIns w ry cx, maskAll)
-      else if cc == condOf co then
-        some ([moviI .r10 (cx.setWidth 64),
-               x64InsI w (.cmp (.reg (regW w .r10)) (.reg (regW w ry)))], maskAll)
-      else if cc == condOf co.swap then
-        some ([moviI .r10 (cx.setWidth 64),
-               x64InsI w (.cmp (.reg (regW w ry)) (.reg (regW w .r10)))], maskAll)
-      else none
-    | _, _ =>
-      if cc == condOf co then do
-        let c ← cmpDirectIns w pa pb
-        some (c, maskAll)
-      else if cc == condOf co.swap then do
-        let c ← cmpDirectIns w pb pa
-        some (c, maskAll)
-      else none
-  | .vec _ => none
+  PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pd
+    (fun rd =>
+      let fb (a b : PArg Reg64 RegMm CondCode (.bits w.bits)) :=
+        cmpDirectIns w a b >>= fun c => some (c ++ setccOnlyIns rd (condOf co), maskAll)
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pa
+        (fun rx _ => fb (.gpr rx) pb) (fun v _ => fb (.vec v) pb) (fun _ _ => none)
+        (fun cx kk => kk cx) fun cx =>
+          PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+              Option (List Instr × FlagMask)) pb
+            (fun ry _ =>
+              if w != .W64 || fitsImm32 (cx.setWidth 64) then
+                some (cmpRegImmIns w ry cx ++ setccOnlyIns rd (condOf co.swap), maskAll)
+              else
+                some ([moviI .r10 (cx.setWidth 64),
+                       x64InsI w (.cmp (.reg (regW w .r10)) (.reg (regW w ry)))] ++
+                      setccOnlyIns rd (condOf co), maskAll))
+            (fun v _ => fb (.imm cx) (.vec v)) (fun _ _ => none) (fun cy kk => kk cy)
+            fun cy => some ([moviI rd (BitVec.ofNat 64 (co.evalBits cx cy).toNat)], maskNone))
+    (fun _ => none)
+    (fun cc =>
+      let fb (a b : PArg Reg64 RegMm CondCode (.bits w.bits)) :=
+        if cc == condOf co then cmpDirectIns w a b >>= fun c => some (c, maskAll)
+        else if cc == condOf co.swap then cmpDirectIns w b a >>= fun c => some (c, maskAll)
+        else none
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pa
+        (fun rx _ => fb (.gpr rx) pb) (fun v _ => fb (.vec v) pb) (fun _ _ => none)
+        (fun cx kk => kk cx) fun cx =>
+          PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+              Option (List Instr × FlagMask)) pb
+            (fun ry _ =>
+              if cc == condOf co.swap && (w != .W64 || fitsImm32 (cx.setWidth 64)) then
+                some (cmpRegImmIns w ry cx, maskAll)
+              else if cc == condOf co then
+                some ([moviI .r10 (cx.setWidth 64),
+                       x64InsI w (.cmp (.reg (regW w .r10)) (.reg (regW w ry)))], maskAll)
+              else if cc == condOf co.swap then
+                some ([moviI .r10 (cx.setWidth 64),
+                       x64InsI w (.cmp (.reg (regW w ry)) (.reg (regW w .r10)))], maskAll)
+              else none)
+            (fun v _ => fb (.imm cx) (.vec v)) (fun _ _ => none) (fun cy kk => kk cy)
+            fun cy => fb (.imm cx) (.imm cy))
 
 /-- Flag-driven bitmask/constant select helper (`ca, cb ∈ {-1, 0, 1}`) avoiding scratch `.r10`
 loads (`sbb` for `CF`, `setcc + [movzx] + neg [+ or $1]` for general flags). Returns `none` when
@@ -821,97 +807,104 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
   let cw : Width := if w == .W64 then .W64 else .W32
   let cmov (cond : CondCode) (src : Reg64) : Instr :=
     x64InsI cw (.cmovcc cond (regW cw rd) (.reg (regW cw src)))
-  match pa, pb with
-  | .gpr ra, .gpr rb =>
-    if ra == rb then some (if ra == rd then [] else [movWI cw rd ra], maskNone)
-    else if rd == rb then some ([cmov cc ra], maskNone)
-    else if rd == ra then some ([cmov (x64NegCond cc) rb], maskNone)
-    else some ([movWI cw rd rb, cmov cc ra], maskNone)
-  | .gpr ra, .imm cb =>
-    if rd == ra then some ([moviI .r10 (cb.setWidth 64), cmov (x64NegCond cc) .r10], maskNone)
-    else some ([moviI rd (cb.setWidth 64), cmov cc ra], maskNone)
-  | .imm ca, .gpr rb =>
-    if rd == rb then some ([moviI .r10 (ca.setWidth 64), cmov cc .r10], maskNone)
-    else some ([moviI rd (ca.setWidth 64), cmov (x64NegCond cc) rb], maskNone)
-  | .imm ca, .imm cb =>
-    if ca == cb then some ([moviI rd (ca.setWidth 64)], maskNone)
-    else if ca == 1#w.bits && cb == 0#w.bits then some (setccMoveIns rd cc, maskNone)
-    else if ca == 0#w.bits && cb == 1#w.bits then some (setccMoveIns rd (x64NegCond cc), maskNone)
-    else match selectFlagMaskIns w cc ca cb rd with
-      | some res => some res
-      | none => some ([moviI rd (cb.setWidth 64), moviI .r10 (ca.setWidth 64), cmov cc .r10],
-          maskNone)
-  | _, _ => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun ra _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) pb
+      (fun rb _ =>
+        if ra == rb then some (if ra == rd then [] else [movWI cw rd ra], maskNone)
+        else if rd == rb then some ([cmov cc ra], maskNone)
+        else if rd == ra then some ([cmov (x64NegCond cc) rb], maskNone)
+        else some ([movWI cw rd rb, cmov cc ra], maskNone))
+      (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+        if rd == ra then some ([moviI .r10 (cb.setWidth 64), cmov (x64NegCond cc) .r10], maskNone)
+        else some ([moviI rd (cb.setWidth 64), cmov cc ra], maskNone))
+    (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb
+        (fun rb _ =>
+          if rd == rb then some ([moviI .r10 (ca.setWidth 64), cmov cc .r10], maskNone)
+          else some ([moviI rd (ca.setWidth 64), cmov (x64NegCond cc) rb], maskNone))
+        (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+          if ca == cb then some ([moviI rd (ca.setWidth 64)], maskNone)
+          else if ca == 1#w.bits && cb == 0#w.bits then some (setccMoveIns rd cc, maskNone)
+          else if ca == 0#w.bits && cb == 1#w.bits then
+            some (setccMoveIns rd (x64NegCond cc), maskNone)
+          else Option.casesOn (selectFlagMaskIns w cc ca cb rd)
+            (some ([moviI rd (cb.setWidth 64), moviI .r10 (ca.setWidth 64), cmov cc .r10],
+              maskNone)) some
 
 /-- Lower `.select (.bits w.bits)` (`cmovcc` / bitmask idioms, never branching). -/
 @[expose] def opSelectIns (w : Width) (pc : PArg Reg64 RegMm CondCode .bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  match pc with
-  | .imm b   => opCopyBitsIns w (if b then pa else pb) rd
-  | .flag cc => selectFlagSeqIns w cc pa pb rd
-  | .gpr rc  =>
-    let fast? := match pa, pb with
-      | .imm ca, .imm cb => selectGprMaskIns w rc ca cb rd
-      | _, _ => none
-    match fast? with
-    | some res => some res
-    | none =>
-      (selectFlagSeqIns w .nz pa pb rd).map fun (seq, _) =>
-        (x64InsI .W8 (.test (.reg (b8 rc)) (.reg (b8 rc))) :: seq, maskAll)
-  | .vec _   => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pc
+    (fun rc _ =>
+      let fast? : Option (List Instr × FlagMask) :=
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+            Option (List Instr × FlagMask)) pa
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+            PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+                Option (List Instr × FlagMask)) pb
+              (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb)
+              fun cb => selectGprMaskIns w rc ca cb rd
+      Option.casesOn fast?
+        ((selectFlagSeqIns w .nz pa pb rd).map fun p =>
+          (x64InsI .W8 (.test (.reg (b8 rc)) (.reg (b8 rc))) :: p.1, maskAll)) some)
+    (fun _ _ => none) (fun cc _ => selectFlagSeqIns w cc pa pb rd) (fun b kk => kk b)
+    fun b => opCopyBitsIns w (if b then pa else pb) rd
 
 /-- Lower `.ofBool` (`n ∈ {8, 16, 32, 64}`) into `rd` (zero-extending from low 8 bits). -/
 @[expose] def opOfBoolIns (pa : PArg Reg64 RegMm CondCode .bool) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
-  match pa with
-  | .gpr rs  => some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs)))], maskNone)
-  | .imm b   => some ([moviI rd (BitVec.ofNat 64 b.toNat)], maskNone)
-  | .flag cc => some (setccMoveIns rd cc, maskNone)
-  | .vec _   => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun rs _ => some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs)))], maskNone))
+    (fun _ _ => none) (fun cc _ => some (setccMoveIns rd cc, maskNone)) (fun b kk => kk b)
+    fun b => some ([moviI rd (BitVec.ofNat 64 b.toNat)], maskNone)
 
 /-- Lower `.zext m n` (`m < n`, `m, n ∈ {8, 16, 32, 64}`) into `rd`. -/
 @[expose] def opZextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (m + 1) n) then none
-  else
-    match pa with
-    | .imm c => some ([moviI rd (c.setWidth 64)], maskNone)
-    | .gpr r =>
-      match m with
+  else PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => match m with
       | 8  => some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 r)))], maskNone)
       | 16 => some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (h16 r)))], maskNone)
       | 32 => some ([movlI rd r], maskNone)
-      | _  => none
-    | .vec _ => none
+      | _  => none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some ([moviI rd (c.setWidth 64)], maskNone)
 
 /-- Lower `.sext m n` (`m < n`, `m, n ∈ {8, 16, 32, 64}`) into `rd`. -/
 @[expose] def opSextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (m + 1) n) then none
-  else
-    match pa with
-    | .imm c => some ([moviI rd ((c.signExtend n).setWidth 64)], maskNone)
-    | .gpr r =>
-      match m, n with
+  else PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => match m, n with
       | 8,  64 => some ([x64InsI .W64 (.movsx (.reg (q rd)) (.reg (b8 r)))], maskNone)
       | 8,  _  => some ([x64InsI .W32 (.movsx (.reg (d rd)) (.reg (b8 r)))], maskNone)
       | 16, 64 => some ([x64InsI .W64 (.movsx (.reg (q rd)) (.reg (h16 r)))], maskNone)
       | 16, _  => some ([x64InsI .W32 (.movsx (.reg (d rd)) (.reg (h16 r)))], maskNone)
       | 32, 64 => some ([x64InsI .W64 (.movsx (.reg (q rd)) (.reg (d r)))], maskNone)
-      | _,  _  => none
-    | .vec _ => none
+      | _,  _  => none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some ([moviI rd ((c.signExtend n).setWidth 64)], maskNone)
 
 /-- Lower `.trunc m n` (`n < m`, `m, n ∈ {8, 16, 32, 64}`) into `rd`. -/
 @[expose] def opTruncIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (n + 1) m) then none
   else
-    let res := fun (w : Width) =>
-      match pa with
-      | .imm c => some ([moviI rd ((c.setWidth n).setWidth 64)], maskNone)
-      | .gpr r => if r == rd then some ([], maskNone) else some ([movWI w rd r], maskNone)
-      | .vec _ => none
+    let res (w : Width) : Option (List Instr × FlagMask) :=
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pa
+        (fun r _ => if r == rd then some ([], maskNone) else some ([movWI w rd r], maskNone))
+        (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+        fun c => some ([moviI rd ((c.setWidth n).setWidth 64)], maskNone)
     match n with
     | 8  => res .W8
     | 16 => res .W16
@@ -943,33 +936,47 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
     Option (List Instr) :=
   let regImm (ra : Reg64) (cb : BitVec w.bits) : List Instr :=
     let pre := if ra == rd then [] else [movWI w rd ra]
-    if supportsImm && (w != .W64 || fitsImm32 (cb.setWidth 64)) then
-      pre ++ [mkImm rd cb]
-    else
-      [moviI .r10 (cb.setWidth 64)] ++ pre ++ [mkReg rd .r10]
-  match pa, pb with
-  | .gpr ra, .gpr rb =>
-    if ra == rd then some [mkReg rd rb]
-    else if isComm && rb == rd then some [mkReg rd ra]
-    else if rb != rd then some [movWI w rd ra, mkReg rd rb]
-    else some [movWI w .r11 ra, mkReg .r11 rb, movWI w rd .r11]
-  | .gpr ra, .imm cb => some (regImm ra cb)
-  | .imm ca, .gpr rb =>
-    if isComm then some (regImm rb ca)
-    else some [moviI .r11 (ca.setWidth 64), mkReg .r11 rb, movWI w rd .r11]
-  | .imm ca, .imm cb =>
-    some (moviI rd (ca.setWidth 64) :: regImm rd cb)
-  | _, _ => none
+    if supportsImm && (w != .W64 || fitsImm32 (cb.setWidth 64)) then pre ++ [mkImm rd cb]
+    else [moviI .r10 (cb.setWidth 64)] ++ pre ++ [mkReg rd .r10]
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+    (fun ra _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+        Option (List Instr)) pb
+      (fun rb _ =>
+        if ra == rd then some [mkReg rd rb]
+        else if isComm && rb == rd then some [mkReg rd ra]
+        else if rb != rd then some [movWI w rd ra, mkReg rd rb]
+        else some [movWI w .r11 ra, mkReg .r11 rb, movWI w rd .r11])
+      (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb => some (regImm ra cb))
+    (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+        (fun rb _ =>
+          if isComm then some (regImm rb ca)
+          else some [moviI .r11 (ca.setWidth 64), mkReg .r11 rb, movWI w rd .r11])
+        (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb)
+        fun cb => some (moviI rd (ca.setWidth 64) :: regImm rd cb)
+
+/-- Shared `adc -> add` / `sbb -> sub` rewriter when carry/borrow-in is `.imm false`. -/
+@[expose] def mapAdcSbbI (isSbb : Bool) (ins : Instr) : Instr :=
+  Instr.casesOn ins
+    (fun aw w op =>
+      let n1 {α : Type} (_ : α) : Option (Operation w) := none
+      let n2 {α β : Type} (_ : α) (_ : β) : Option (Operation w) := none
+      let n3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) : Option (Operation w) := none
+      let mapped : Option (Operation w) :=
+        @Operation.casesOn w (fun _ => Option (Operation w)) op
+          n2 (fun {_} _ _ => none) (fun {_} _ _ => none) n1 n1 n2 n3 n1 n1 n2 n2
+          (fun dst src => if isSbb then none else some (.add dst src))
+          n2 n2 n1 n1 n1 n2 (fun dst src => if isSbb then some (.sub dst src) else none)
+          n2 n1 n3 n1 n3 n1 n1 n2 n2 n1 n2 n2 n2 n2 n2 n3 n3
+          n2 n2 n2 n2 n1 n2 n2 n2 n2 n2 n2 n3 n3 n3 n3 none none n2 n1 n1 none n1 n2 n2
+      Option.casesOn mapped (.regular aw w op) (.regular aw w))
+    (fun aw w op => .avx aw w op)
 
 /-- Rewrite `adc` instructions to plain `add` (used when `addc` carry-in is `.imm false`). -/
-@[expose] def adcToAddI : Instr → Instr
-  | .regular aw w (.adc dst src) => .regular aw w (.add dst src)
-  | ins => ins
+@[expose] def adcToAddI (ins : Instr) : Instr := mapAdcSbbI false ins
 
 /-- Rewrite `sbb` instructions to plain `sub` (used when `subb` borrow-in is `.imm false`). -/
-@[expose] def sbbToSubI : Instr → Instr
-  | .regular aw w (.sbb dst src) => .regular aw w (.sub dst src)
-  | ins => ins
+@[expose] def sbbToSubI (ins : Instr) : Instr := mapAdcSbbI true ins
 
 /-- Lower `.addc w.bits` (`w ∈ {.W32, .W64}`), supporting `.default` (`add`/`adc`), `.adcx`,
 and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setup (`X3a`). -/
@@ -988,8 +995,7 @@ and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setu
         | .gpr rc  => some (setccMoveIns rc flagCc)
         | .vec _   => none
       let adcFallback : Option (List Instr × FlagMask) := do
-        let setupCf ←
-          match pc with
+        let setupCf ← match pc with
           | .flag .c   => some []
           | .flag cc   =>
             some [x64InsI .W8 (.setcc cc (.reg (b8 .r10))), x64InsI .W8 (.neg (.reg (b8 .r10)))]
@@ -1001,8 +1007,7 @@ and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setu
           | .vec _     => none
         let core ← carryCoreIns w true
           (fun dst src => x64InsI w (.adc (.reg (regW w dst)) (.reg (regW w src))))
-          (fun dst imm => x64InsI w (.adc (.reg (regW w dst)) (immBitsOp w imm)))
-          true pa pb rd
+          (fun dst imm => x64InsI w (.adc (.reg (regW w dst)) (immBitsOp w imm))) true pa pb rd
         let core' := match pc with | .imm false => core.map adcToAddI | _ => core
         let tail ← coutSeq .c
         some (setupCf ++ core' ++ tail, maskAll)
@@ -1012,8 +1017,7 @@ and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setu
         | .flag .c => do
           let core ← carryCoreIns w true
             (fun dst src => x64InsI w (.adcx (regW w dst) (.reg (regW w src))))
-            (fun dst _ => x64InsI w (.adcx (regW w dst) (.reg (regW w dst))))
-            false pa pb rd
+            (fun dst _ => x64InsI w (.adcx (regW w dst) (.reg (regW w dst)))) false pa pb rd
           let tail ← coutSeq .c
           some (core ++ tail, maskCF)
         | _ => adcFallback
@@ -1022,8 +1026,7 @@ and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setu
         | .flag .o => do
           let core ← carryCoreIns w true
             (fun dst src => x64InsI w (.adox (regW w dst) (.reg (regW w src))))
-            (fun dst _ => x64InsI w (.adox (regW w dst) (.reg (regW w dst))))
-            false pa pb rd
+            (fun dst _ => x64InsI w (.adox (regW w dst) (.reg (regW w dst)))) false pa pb rd
           let tail ← coutSeq .o
           some (core ++ tail, maskOF)
         | _ => adcFallback
@@ -1040,8 +1043,7 @@ and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setu
     let distinctDst : Bool := match db with | .gpr rb => rb != rd | _ => true
     if !distinctDst then none
     else do
-      let setupCf ←
-        match pc with
+      let setupCf ← match pc with
         | .flag .c   => some []
         | .flag cc   =>
           some [x64InsI .W8 (.setcc cc (.reg (b8 .r10))), x64InsI .W8 (.neg (.reg (b8 .r10)))]
@@ -1053,11 +1055,9 @@ and `.adox`. When `pc = .imm false`, emits plain `add` with zero flag-clear setu
         | .vec _     => none
       let core ← carryCoreIns w false
         (fun dst src => x64InsI w (.sbb (.reg (regW w dst)) (.reg (regW w src))))
-        (fun dst imm => x64InsI w (.sbb (.reg (regW w dst)) (immBitsOp w imm)))
-        true pa pb rd
+        (fun dst imm => x64InsI w (.sbb (.reg (regW w dst)) (immBitsOp w imm))) true pa pb rd
       let core' := match pc with | .imm false => core.map sbbToSubI | _ => core
-      let tail ←
-        match db with
+      let tail ← match db with
         | .flag .c => some []
         | .flag _  => none
         | .gpr rb  => some (setccMoveIns rb .c)
@@ -1075,60 +1075,63 @@ for GPR sources, and skipping `%rdx` save/restore when `%rdx` is a destination. 
     x64InsI w (.mulx (regW w rhi) (regW w rlo) (.reg (regW w src)))
   let saveRdx := if rlo == .rdx || rhi == .rdx then [] else [movI .r10 .rdx]
   let restRdx := if rlo == .rdx || rhi == .rdx then [] else [movI .rdx .r10]
-  match pa, pb with
-  | .gpr ra, .gpr rb =>
-    if ra == .rdx then some ([mulxOf rb], maskNone)
-    else if rb == .rdx then some ([mulxOf ra], maskNone)
-    else some (saveRdx ++ [movWI w .rdx rb, mulxOf ra] ++ restRdx, maskNone)
-  | .gpr ra, .imm cb =>
-    if ra == .rdx then some ([moviI .r11 (cb.setWidth 64), mulxOf .r11], maskNone)
-    else some (saveRdx ++ [moviI .rdx (cb.setWidth 64), mulxOf ra] ++ restRdx, maskNone)
-  | .imm ca, .gpr rb =>
-    if rb == .rdx then some ([moviI .r11 (ca.setWidth 64), mulxOf .r11], maskNone)
-    else some (saveRdx ++ [moviI .rdx (ca.setWidth 64), mulxOf rb] ++ restRdx, maskNone)
-  | .imm ca, .imm cb =>
-    let lo64 := (ca * cb).setWidth 64
-    let hi64 := (BitVec.ofNat w.bits (ca.toNat * cb.toNat / 2 ^ w.bits)).setWidth 64
-    some ([moviI rlo lo64, moviI rhi hi64], maskNone)
-  | _, _ => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun ra _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) pb
+      (fun rb _ =>
+        if ra == .rdx then some ([mulxOf rb], maskNone)
+        else if rb == .rdx then some ([mulxOf ra], maskNone)
+        else some (saveRdx ++ [movWI w .rdx rb, mulxOf ra] ++ restRdx, maskNone))
+      (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+        if ra == .rdx then some ([moviI .r11 (cb.setWidth 64), mulxOf .r11], maskNone)
+        else some (saveRdx ++ [moviI .rdx (cb.setWidth 64), mulxOf ra] ++ restRdx, maskNone))
+    (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb
+        (fun rb _ =>
+          if rb == .rdx then some ([moviI .r11 (ca.setWidth 64), mulxOf .r11], maskNone)
+          else some (saveRdx ++ [moviI .rdx (ca.setWidth 64), mulxOf rb] ++ restRdx, maskNone))
+        (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+          let lo64 := (ca * cb).setWidth 64
+          let hi64 := (BitVec.ofNat w.bits (ca.toNat * cb.toNat / 2 ^ w.bits)).setWidth 64
+          some ([moviI rlo lo64, moviI rhi hi64], maskNone)
 
 /-- Lower `.umulw w.bits` / `.smulw w.bits` (`w ∈ {.W32, .W64}`), supporting `.mulxFast`. -/
 @[expose] def opMulwIns (w : Width) (isSigned : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits))
     (dlo dhi : PDst Reg64 RegMm CondCode (.bits w.bits)) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
-  match dlo, dhi with
-  | .gpr rlo, .gpr rhi =>
-    if rlo == rhi then none
-    else if !isSigned && vh == .mulxFast then
-      opMulwFastIns w pa pb rlo rhi
-    else do
-      let da ← argToBitsI w .r10 pa
-      let db ← argToBitsI w .r11 pb
-      let mulDir := x64InsI w (if isSigned then .imul1 (.reg (regW w .r11))
-                                           else .mul (.reg (regW w .r11)))
-      let seq :=
-        if rlo == .rax && rhi == .rdx then
-          [da, db, movI .rax .r10, mulDir]
-        else if rlo == .rdx && rhi == .rax then
-          [da, db, movI .rax .r10, mulDir, movI .r10 .rax, movI .rax .rdx, movI .rdx .r10]
-        else if rlo == .rax then
-          [da, db, movI .rax .r10, movI .r10 .rdx, mulDir, movI rhi .rdx, movI .rdx .r10]
-        else if rhi == .rdx then
-          [da, db, movI rlo .rax, movI .rax .r10, mulDir,
-           movI .r10 rlo, movI rlo .rax, movI .rax .r10]
-        else if rlo == .rdx then
-          [da, db, movI rhi .rax, movI .rax .r10, mulDir,
-           movI .r10 rhi, movI rhi .rdx, movI .rdx .rax, movI .rax .r10]
-        else if rhi == .rax then
-          [da, db, movI rlo .rdx, movI .rax .r10, mulDir,
-           movI .r10 rlo, movI rlo .rax, movI .rax .rdx, movI .rdx .r10]
-        else
-          [da, db, movI rlo .rax, movI rhi .rdx, movI .rax .r10, mulDir,
-           movI .r10 rlo, movI rlo .rax, movI .rax .r10,
-           movI .r10 rhi, movI rhi .rdx, movI .rdx .r10]
-      some (seq, maskAll)
-  | _, _ => none
+  PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) dlo
+    (fun rlo => PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) dhi
+      (fun rhi =>
+        if rlo == rhi then none
+        else if !isSigned && vh == .mulxFast then opMulwFastIns w pa pb rlo rhi
+        else argToBitsI w .r10 pa >>= fun da => argToBitsI w .r11 pb >>= fun db =>
+          let mulDir := x64InsI w (if isSigned then .imul1 (.reg (regW w .r11))
+                                               else .mul (.reg (regW w .r11)))
+          let seq :=
+            if rlo == .rax && rhi == .rdx then [da, db, movI .rax .r10, mulDir]
+            else if rlo == .rdx && rhi == .rax then
+              [da, db, movI .rax .r10, mulDir, movI .r10 .rax, movI .rax .rdx, movI .rdx .r10]
+            else if rlo == .rax then
+              [da, db, movI .rax .r10, movI .r10 .rdx, mulDir, movI rhi .rdx, movI .rdx .r10]
+            else if rhi == .rdx then
+              [da, db, movI rlo .rax, movI .rax .r10, mulDir,
+               movI .r10 rlo, movI rlo .rax, movI .rax .r10]
+            else if rlo == .rdx then
+              [da, db, movI rhi .rax, movI .rax .r10, mulDir,
+               movI .r10 rhi, movI rhi .rdx, movI .rdx .rax, movI .rax .r10]
+            else if rhi == .rax then
+              [da, db, movI rlo .rdx, movI .rax .r10, mulDir,
+               movI .r10 rlo, movI rlo .rax, movI .rax .rdx, movI .rdx .r10]
+            else
+              [da, db, movI rlo .rax, movI rhi .rdx, movI .rax .r10, mulDir,
+               movI .r10 rlo, movI rlo .rax, movI .rax .r10,
+               movI .r10 rhi, movI rhi .rdx, movI .rdx .r10]
+          some (seq, maskAll))
+      (fun _ => none) (fun _ => none))
+    (fun _ => none) (fun _ => none)
 
 /-- Fast immediate-count `shrd`/`shld` sequence (`X4`): 1 insn when `dstArg == .gpr rd`,
 2 insns when `srcArg != .gpr rd` (zero scratch clobbers), 3 insns via `.r11` when
@@ -1139,18 +1142,21 @@ for GPR sources, and skipping `%rdx` save/restore when `%rdx` is a destination. 
   let mkSh (d s : Reg64) : Instr :=
     x64InsI w (if isRight then .shrd (.reg (regW w d)) (regW w s) cnt
                           else .shld (.reg (regW w d)) (regW w s) cnt)
-  match dstArg, srcArg with
-  | .gpr rDst, .gpr rSrc =>
-    if rDst == rd then [mkSh rd rSrc]
-    else if rSrc != rd then [movWI w rd rDst, mkSh rd rSrc]
-    else [movWI w .r11 rDst, mkSh .r11 rSrc, movWI w rd .r11]
-  | .imm cDst, .gpr rSrc =>
-    if rSrc != rd then [moviI rd (cDst.setWidth 64), mkSh rd rSrc]
-    else [moviI .r11 (cDst.setWidth 64), mkSh .r11 rSrc, movWI w rd .r11]
-  | .gpr rDst, .imm cSrc =>
-    let pre := if rDst == rd then [] else [movWI w rd rDst]
-    pre ++ [moviI .r10 (cSrc.setWidth 64), mkSh rd .r10]
-  | _, _ => [dDst, dSrc, mkSh .r11 .r10, movWI w rd .r11]
+  let fb := [dDst, dSrc, mkSh .r11 .r10, movWI w rd .r11]
+  PArg.casesOn (motive := fun t _ => (Val t → List Instr) → List Instr) dstArg
+    (fun rDst _ => PArg.casesOn (motive := fun t _ => (Val t → List Instr) → List Instr) srcArg
+      (fun rSrc _ =>
+        if rDst == rd then [mkSh rd rSrc]
+        else if rSrc != rd then [movWI w rd rDst, mkSh rd rSrc]
+        else [movWI w .r11 rDst, mkSh .r11 rSrc, movWI w rd .r11])
+      (fun _ _ => fb) (fun _ _ => fb) (fun cSrc kk => kk cSrc) fun cSrc =>
+        (if rDst == rd then [] else [movWI w rd rDst]) ++
+          [moviI .r10 (cSrc.setWidth 64), mkSh rd .r10])
+    (fun _ _ => fb) (fun _ _ => fb) (fun cDst kk => kk cDst) fun cDst =>
+      PArg.casesOn (motive := fun _ _ => List Instr) srcArg
+        (fun rSrc => if rSrc != rd then [moviI rd (cDst.setWidth 64), mkSh rd rSrc]
+          else [moviI .r11 (cDst.setWidth 64), mkSh .r11 rSrc, movWI w rd .r11])
+        (fun _ => fb) (fun _ => fb) (fun _ => fb)
 
 /-- Lower `.fshl w.bits` / `.fshr w.bits` (`w ∈ {.W32, .W64}`) via `shld`/`shrd`.
 Note `shld dst src` computes high bits of `(dst ++ src) <<< c`; `shrd dst src` computes low
@@ -1163,216 +1169,194 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
   let mkShift (cnt : ShiftCountExpr) : Instr :=
     x64InsI w (if isRight then .shrd (.reg (regW w .r11)) (regW w .r10) cnt
                           else .shld (.reg (regW w .r11)) (regW w .r10) cnt)
-  match pc with
-  | .imm c =>
-    let cnt := c.toNat % w.bits
-    if cnt == 0 then opCopyBitsIns w dstArg rd
-    else do
-      let dDst ← argToBitsI w .r11 dstArg
-      let dSrc ← argToBitsI w .r10 srcArg
-      let immCnt := ShiftCountExpr.imm8 (.int64 (Int64.ofNat cnt))
-      some (funnelImmSeq w isRight dstArg srcArg dDst dSrc immCnt rd, maskAll)
-  | .gpr rc => do
-    let dDst ← argToBitsI w .r11 dstArg
-    let dSrc ← argToBitsI w .r10 srcArg
-    let sh := mkShift .cl
-    if rd == .rcx then
-      let mvRcx := if rc == .rcx then [] else [movI .rcx rc]
-      some ([dDst, dSrc] ++ mvRcx ++ [sh, movWI w .rcx .r11], maskAll)
-    else if rc == rd then
-      some ([dDst, dSrc,
-             x64InsI .W64 (.xor (.reg (q .rcx)) (.reg (q rd))),
-             x64InsI .W64 (.xor (.reg (q rd)) (.reg (q .rcx))),
-             x64InsI .W64 (.xor (.reg (q .rcx)) (.reg (q rd))),
-             sh, movI .rcx rd, movWI w rd .r11], maskAll)
-    else
-      let mvRcx := if rc == .rcx then [] else [movI .rcx rc]
-      some ([dDst, dSrc, movI rd .rcx] ++ mvRcx ++ [sh, movI .rcx rd, movWI w rd .r11], maskAll)
-  | .vec _ => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pc
+    (fun rc _ => argToBitsI w .r11 dstArg >>= fun dDst => argToBitsI w .r10 srcArg >>= fun dSrc =>
+      let sh := mkShift .cl
+      if rd == .rcx then
+        let mvRcx := if rc == .rcx then [] else [movI .rcx rc]
+        some ([dDst, dSrc] ++ mvRcx ++ [sh, movWI w .rcx .r11], maskAll)
+      else if rc == rd then
+        some ([dDst, dSrc,
+               x64InsI .W64 (.xor (.reg (q .rcx)) (.reg (q rd))),
+               x64InsI .W64 (.xor (.reg (q rd)) (.reg (q .rcx))),
+               x64InsI .W64 (.xor (.reg (q .rcx)) (.reg (q rd))),
+               sh, movI .rcx rd, movWI w rd .r11], maskAll)
+      else
+        let mvRcx := if rc == .rcx then [] else [movI .rcx rc]
+        some ([dDst, dSrc, movI rd .rcx] ++ mvRcx ++ [sh, movI .rcx rd, movWI w rd .r11], maskAll))
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c) fun c =>
+      let cnt := c.toNat % w.bits
+      if cnt == 0 then opCopyBitsIns w dstArg rd
+      else argToBitsI w .r11 dstArg >>= fun dDst => argToBitsI w .r10 srcArg >>= fun dSrc =>
+        let immCnt := ShiftCountExpr.imm8 (.int64 (Int64.ofNat cnt))
+        some (funnelImmSeq w isRight dstArg srcArg dDst dSrc immCnt rd, maskAll)
 
 /-! ## 4. Top-level `supportsScalarOp`, `op`, `load`, `store`, and `x64Gpr` -/
 
 /-- Map IR `PrefetchHint` to Kraken x64 `PrefetchLevel`. -/
-@[expose] def x64PrefetchLevel : PrefetchHint → PrefetchLevel
-  | .t0 => .t0
-  | .t1 => .t1
+@[expose] def x64PrefetchLevel (h : PrefetchHint) : PrefetchLevel :=
+  PrefetchHint.casesOn h .t0 .t1
 
 /-- Pure `Bool` kernel-`rfl`-safe 1-for-1 scalar opcode predicate for `x64Gpr`. -/
 @[expose] def x64SupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
-  match sig, rs, code with
-  | _, _, .copy (.bits n) | _, _, .declassify (.bits n)
-  | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
-  | _, _, .neg (.bits n) | _, _, .and (.bits n) | _, _, .or (.bits n) | _, _, .xor (.bits n)
-  | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
-  | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .ofBool n
-  | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
-  | _, _, .clz n | _, _, .cls n | _, _, .ctz n | _, _, .popcnt n
-  | _, _, .cmp _ (.bits n) _ _ | _, _, .select (.bits n) => x64BitWidths.contains n
-  | _, _, .copy .bool | _, _, .declassify .bool | _, _, .and .bool | _, _, .or .bool
-  | _, _, .xor .bool | _, _, .not .bool => true
-  | _, _, .bswap (.bits n) => [16, 32, 64].contains n
-  | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n
-  | _, _, .fshl n | _, _, .fshr n => x64WideWidths.contains n
-  | _, _, .zext m n | _, _, .sext m n =>
-    x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (m + 1) n
-  | _, _, .trunc m n =>
-    x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (n + 1) m
-  | _, _, .bitcast (.bits m) (.bits n) _ =>
-    x64BitWidths.contains m && x64BitWidths.contains n
-  | _, _, .prefetch _ => true
-  | _, _, _ => false
+  let bw (n : Nat) := x64BitWidths.contains n
+  let ww (n : Nat) := x64WideWidths.contains n
+  let bitsOk (t : Ty) := Ty.casesOn t false bw (fun _ => false) (fun _ _ => false)
+  let boolOrBits (t : Ty) := Ty.casesOn t true bw (fun _ => false) (fun _ _ => false)
+  let f1 {α : Type} (_ : α) := false
+  let f2 {α β : Type} (_ : α) (_ : β) := false
+  let f3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) := false
+  @OpCode.casesOn (fun _ _ _ => Bool) sig rs code
+    boolOrBits bitsOk bitsOk bitsOk bitsOk boolOrBits boolOrBits boolOrBits boolOrBits f2
+    bitsOk bitsOk bitsOk bitsOk bitsOk ww ww
+    (fun t => Ty.casesOn t false (fun n => [16, 32, 64].contains n)
+      (fun _ => false) (fun _ _ => false))
+    bw bw f1 bw bw (fun _ t _ _ => bitsOk t) bitsOk (fun _ _ _ => false)
+    (fun m n => bw m && bw n && Nat.ble (m + 1) n)
+    (fun m n => bw m && bw n && Nat.ble (m + 1) n)
+    (fun m n => bw m && bw n && Nat.ble (n + 1) m)
+    bw ww ww ww ww bw bw bw bw f1 f1 f1 f1 f2 f2
+    (fun s d _ => Ty.casesOn s false (fun m => Ty.casesOn d false
+      (fun n => bw m && bw n) (fun _ => false) (fun _ _ => false))
+      (fun _ => false) (fun _ _ => false))
+    f2 f1 f2 f2 false false false f2 f1 f2 f3 f3 f2 f2
+    f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2
+    (fun _ => true) boolOrBits
 
 /-- Lower a scalar `OpCode` into an instruction list and its flag clobber mask. -/
-@[expose] def x64OpIns : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg64 RegMm CondCode) sig →
-    Tup (PDst Reg64 RegMm CondCode) rs → VariantHint → Option (List Instr × FlagMask)
-  | _, _, .copy (.bits n), (pa, ()), (.gpr rd, ()), _
-  | _, _, .declassify (.bits n), (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opCopyBitsIns w pa' rd
-  | _, _, .copy .bool, (pa, ()), (pd, ()), _
-  | _, _, .declassify .bool, (pa, ()), (pd, ()), _ => opCopyBoolIns pa pd
-  | _, _, .add (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
+@[expose] def x64OpIns {sig rs : List Ty} (code : OpCode sig rs)
+    (pas : Tup (PArg Reg64 RegMm CondCode) sig) (dsts : Tup (PDst Reg64 RegMm CondCode) rs)
+    (vh : VariantHint) : Option (List Instr × FlagMask) :=
+  let R := Option (List Instr × FlagMask)
+  let gprD {t : Ty} (pd : PDst Reg64 RegMm CondCode t) (f : Reg64 → R) : R :=
+    PDst.casesOn (motive := fun _ _ => R) pd f (fun _ => none) (fun _ => none)
+  let bw1 (n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits n))
+      (f : (w : Width) → PArg Reg64 RegMm CondCode (.bits w.bits) → R) :=
+    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa f
+  let bw2 (n : Nat) (pa pb : PArg Reg64 RegMm CondCode (.bits n))
+      (f : (w : Width) → PArg Reg64 RegMm CondCode (.bits w.bits) →
+        PArg Reg64 RegMm CondCode (.bits w.bits) → R) :=
     withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opBinIns w .add pa' pb' rd vh
-  | _, _, .sub (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opBinIns w .sub pa' pb' rd vh
-  | _, _, .mul (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opBinIns w .mul pa' pb' rd vh
-  | _, _, .and (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opBinIns w .and pa' pb' rd vh
-  | _, _, .or (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opBinIns w .or pa' pb' rd vh
-  | _, _, .xor (.bits n), (pa, pb, ()), (.gpr rd, ()), vh =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opBinIns w .xor pa' pb' rd vh
-  | _, _, .neg (.bits n), (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opNegIns w pa' rd
-  | _, _, .not (.bits n), (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opNotIns w pa' rd
-  | _, _, .and .bool, (pa, pb, ()), (pd, ()), _ => opBoolBinIns (· && ·) .and pa pb pd
-  | _, _, .or  .bool, (pa, pb, ()), (pd, ()), _ => opBoolBinIns (· || ·) .or  pa pb pd
-  | _, _, .xor .bool, (pa, pb, ()), (pd, ()), _ => opBoolBinIns (· ^^ ·) .xor pa pb pd
-  | _, _, .not .bool, (pa, ()), (pd, ()), _ => opBoolNotIns pa pd
-  | _, _, .shl  (.bits n), (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opShiftIns w .shl pa' pb' rd
-  | _, _, .lshr (.bits n), (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opShiftIns w .lshr pa' pb' rd
-  | _, _, .ashr (.bits n), (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opShiftIns w .ashr pa' pb' rd
-  | _, _, .rotl (.bits n), (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opShiftIns w .rotl pa' pb' rd
-  | _, _, .rotr (.bits n), (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opShiftIns w .rotr pa' pb' rd
-  | _, _, .fshl n, (pa, pb, pc, ()), (.gpr rd, ()), _ =>
+        PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb) fun w p => f w p.1 p.2
+  let onCopy (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t] → Tup (PDst Reg64 RegMm CondCode) [t] →
+      R :=
+    Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t
+      (fun pas dsts => opCopyBoolIns pas.1 dsts.1)
+      (fun n pas dsts => gprD dsts.1 fun rd => bw1 n pas.1 fun w pa' => opCopyBitsIns w pa' rd)
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onBin (k : AluBinKind) (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t, t] →
+      Tup (PDst Reg64 RegMm CondCode) [t] → R :=
+    Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t, t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t (fun _ _ => none)
+      (fun n pas dsts => gprD dsts.1 fun rd =>
+        bw2 n pas.1 pas.2.1 fun w a b => opBinIns w k a b rd vh)
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onBoolOrBin (op : Bool → Bool → Bool) (insFn : Dst .W8 → Operand .W8 → Operation .W8)
+      (k : AluBinKind) (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t, t] →
+      Tup (PDst Reg64 RegMm CondCode) [t] → R :=
+    Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t, t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t
+      (fun pas dsts => opBoolBinIns op insFn pas.1 pas.2.1 dsts.1)
+      (fun n pas dsts => gprD dsts.1 fun rd =>
+        bw2 n pas.1 pas.2.1 fun w a b => opBinIns w k a b rd vh)
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onShift (sk : ShiftKind) (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t, t] →
+      Tup (PDst Reg64 RegMm CondCode) [t] → R :=
+    Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t, t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t (fun _ _ => none)
+      (fun n pas dsts => gprD dsts.1 fun rd =>
+        bw2 n pas.1 pas.2.1 fun w a b => opShiftIns w sk a b rd)
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onBitcnt (bk : BitcntKind) (n : Nat) (pas : Tup (PArg Reg64 RegMm CondCode) [.bits n])
+      (dsts : Tup (PDst Reg64 RegMm CondCode) [.bits n]) :=
+    gprD dsts.1 fun rd => bw1 n pas.1 fun w pa' => opBitcntIns w bk pa' rd
+  let onDiv (sgn rem : Bool) (n : Nat) (pas : Tup (PArg Reg64 RegMm CondCode) [.bits n, .bits n])
+      (dsts : Tup (PDst Reg64 RegMm CondCode) [.bits n]) :=
+    gprD dsts.1 fun rd => bw2 n pas.1 pas.2.1 fun w a b => opDivIns w sgn rem a b rd
+  let onFunnel (isRight : Bool) (n : Nat)
+      (pas : Tup (PArg Reg64 RegMm CondCode) [.bits n, .bits n, .bits n])
+      (dsts : Tup (PDst Reg64 RegMm CondCode) [.bits n]) :=
+    gprD dsts.1 fun rd =>
+      withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
+          PArg Reg64 RegMm CondCode (.bits k) × PArg Reg64 RegMm CondCode (.bits k)) n
+        (pas.1, pas.2.1, pas.2.2.1) fun w p => opFunnelIns w isRight p.1 p.2.1 p.2.2 rd
+  let onMulw (sgn : Bool) (n : Nat) (pas : Tup (PArg Reg64 RegMm CondCode) [.bits n, .bits n])
+      (dsts : Tup (PDst Reg64 RegMm CondCode) [.bits n, .bits n]) :=
     withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb, pc)
-      fun w (pa', pb', pc') => opFunnelIns w false pa' pb' pc' rd
-  | _, _, .fshr n, (pa, pb, pc, ()), (.gpr rd, ()), _ =>
-    withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb, pc)
-      fun w (pa', pb', pc') => opFunnelIns w true pa' pb' pc' rd
-  | _, _, .bswap (.bits n), (pa, ()), (.gpr rd, ()), _ => opBswapIns n pa rd
-  | _, _, .clz n, (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opBitcntIns w .clz pa' rd
-  | _, _, .cls n, (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opBitcntIns w .cls pa' rd
-  | _, _, .ctz n, (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opBitcntIns w .ctz pa' rd
-  | _, _, .popcnt n, (pa, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      opBitcntIns w .popcnt pa' rd
-  | _, _, .cmp co (.bits n) _ h, (pa, pb, ()), (pd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') =>
-        opCmpIns w co pa' pb' (cast (congrArg (PDst Reg64 RegMm CondCode) h) pd)
-  | _, _, .select (.bits n), (pc, pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opSelectIns w pc pa' pb' rd
-  | _, _, .zext m n, (pa, ()), (.gpr rd, ()), _ => opZextIns m n pa rd
-  | _, _, .sext m n, (pa, ()), (.gpr rd, ()), _ => opSextIns m n pa rd
-  | _, _, .trunc m n, (pa, ()), (.gpr rd, ()), _ => opTruncIns m n pa rd
-  | _, _, .ofBool n, (pa, ()), (.gpr rd, ()), _ =>
-    if x64BitWidths.contains n then opOfBoolIns pa rd else none
-  | _, _, .addc n, (pa, pb, pc, ()), (dsum, dc, ()), vh =>
-    withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k) ×
-                                PDst Reg64 RegMm CondCode (.bits k)) n (pa, pb, dsum)
-      fun w (pa', pb', dsum') => opAddcIns w pa' pb' pc dsum' dc vh
-  | _, _, .subb n, (pa, pb, pc, ()), (ddiff, db, ()), _ =>
-    withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k) ×
-                                PDst Reg64 RegMm CondCode (.bits k)) n (pa, pb, ddiff)
-      fun w (pa', pb', ddiff') => opSubbIns w pa' pb' pc ddiff' db
-  | _, _, .umulw n, (pa, pb, ()), (dlo, dhi, ()), vh =>
-    withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k) ×
-                                PDst Reg64 RegMm CondCode (.bits k) ×
-                                PDst Reg64 RegMm CondCode (.bits k)) n (pa, pb, dlo, dhi)
-      fun w (pa', pb', dlo', dhi') => opMulwIns w false pa' pb' dlo' dhi' vh
-  | _, _, .smulw n, (pa, pb, ()), (dlo, dhi, ()), vh =>
-    withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                                PArg Reg64 RegMm CondCode (.bits k) ×
-                                PDst Reg64 RegMm CondCode (.bits k) ×
-                                PDst Reg64 RegMm CondCode (.bits k)) n (pa, pb, dlo, dhi)
-      fun w (pa', pb', dlo', dhi') => opMulwIns w true pa' pb' dlo' dhi' vh
-  | _, _, .udiv n, (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opDivIns w false false pa' pb' rd
-  | _, _, .sdiv n, (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opDivIns w true false pa' pb' rd
-  | _, _, .urem n, (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opDivIns w false true pa' pb' rd
-  | _, _, .srem n, (pa, pb, ()), (.gpr rd, ()), _ =>
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                            PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb)
-      fun w (pa', pb') => opDivIns w true true pa' pb' rd
-  | _, _, .bitcast (.bits m) (.bits n) _, (pa, ()), (.gpr rd, ()), _ =>
-    if x64BitWidths.contains n then
-      withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) m pa fun w pa' =>
-        opCopyBitsIns w pa' rd
-    else none
-  | _, _, .prefetch hint, (pa, ()), (), _ =>
-    let xh := x64PrefetchLevel hint
-    match pa with
-    | .gpr rs => some ([x64InsI .W64 (.prefetch xh (atReg rs))], maskNone)
-    | .imm c => some ([moviI .r11 c, x64InsI .W64 (.prefetch xh (atReg .r11))], maskNone)
-    | .vec _ => none
-  | _, _, _, _, _, _ => none
+        PArg Reg64 RegMm CondCode (.bits k) × PDst Reg64 RegMm CondCode (.bits k) ×
+        PDst Reg64 RegMm CondCode (.bits k)) n (pas.1, pas.2.1, dsts.1, dsts.2.1)
+      fun w p => opMulwIns w sgn p.1 p.2.1 p.2.2.1 p.2.2.2 vh
+  let n0 {γ δ : Type} (_ : γ) (_ : δ) : R := none
+  let n1 {α : Type} {γ δ : α → Type} (a : α) (_ : γ a) (_ : δ a) : R := none
+  let n2 {α β : Type} {γ δ : α → β → Type} (a : α) (b : β) (_ : γ a b) (_ : δ a b) : R := none
+  let n3 {α β ε : Type} {γ δ : α → β → ε → Type} (a : α) (b : β) (c : ε)
+      (_ : γ a b c) (_ : δ a b c) : R := none
+  @OpCode.casesOn (fun s r _ => Tup (PArg Reg64 RegMm CondCode) s →
+      Tup (PDst Reg64 RegMm CondCode) r → R) sig rs code
+    onCopy (onBin .add) (onBin .sub) (onBin .mul)
+    (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t (fun _ _ => none)
+      (fun n pas dsts => gprD dsts.1 fun rd => bw1 n pas.1 fun w pa' => opNegIns w pa' rd)
+      (fun _ _ _ => none) (fun _ _ _ _ => none))
+    (onBoolOrBin (· && ·) .and .and) (onBoolOrBin (· || ·) .or .or) (onBoolOrBin (· ^^ ·) .xor .xor)
+    (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t
+      (fun pas dsts => opBoolNotIns pas.1 dsts.1)
+      (fun n pas dsts => gprD dsts.1 fun rd => bw1 n pas.1 fun w pa' => opNotIns w pa' rd)
+      (fun _ _ _ => none) (fun _ _ _ _ => none))
+    n2 (onShift .shl) (onShift .lshr) (onShift .ashr) (onShift .rotl) (onShift .rotr)
+    (onFunnel false) (onFunnel true)
+    (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t (fun _ _ => none)
+      (fun n pas dsts => gprD dsts.1 (opBswapIns n pas.1))
+      (fun _ _ _ => none) (fun _ _ _ _ => none))
+    (onBitcnt .clz) (onBitcnt .cls) n1 (onBitcnt .ctz) (onBitcnt .popcnt)
+    (fun co t m h => Ty.casesOn (motive := fun t => (h : m = t.mask) →
+        Tup (PArg Reg64 RegMm CondCode) [t, t] → Tup (PDst Reg64 RegMm CondCode) [m] → R) t
+      (fun _ _ _ => none)
+      (fun n h pas dsts => bw2 n pas.1 pas.2.1 fun w a b =>
+        opCmpIns w co a b (cast (congrArg (PDst Reg64 RegMm CondCode) h) dsts.1))
+      (fun _ _ _ _ => none) (fun _ _ _ _ _ => none) h)
+    (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [.bool, t, t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → R) t (fun _ _ => none)
+      (fun n pas dsts => gprD dsts.1 fun rd => bw2 n pas.2.1 pas.2.2.1 fun w a b =>
+        opSelectIns w pas.1 a b rd)
+      (fun _ _ _ => none) (fun _ _ _ _ => none))
+    (fun _ _ _ => n0)
+    (fun m n pas dsts => gprD dsts.1 (opZextIns m n pas.1))
+    (fun m n pas dsts => gprD dsts.1 (opSextIns m n pas.1))
+    (fun m n pas dsts => gprD dsts.1 (opTruncIns m n pas.1))
+    (fun n pas dsts => gprD dsts.1 fun rd =>
+      if x64BitWidths.contains n then opOfBoolIns pas.1 rd else none)
+    (fun n pas dsts => withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
+        PArg Reg64 RegMm CondCode (.bits k) × PDst Reg64 RegMm CondCode (.bits k)) n
+      (pas.1, pas.2.1, dsts.1) fun w p => opAddcIns w p.1 p.2.1 pas.2.2.1 p.2.2 dsts.2.1 vh)
+    (fun n pas dsts => withWideWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
+        PArg Reg64 RegMm CondCode (.bits k) × PDst Reg64 RegMm CondCode (.bits k)) n
+      (pas.1, pas.2.1, dsts.1) fun w p => opSubbIns w p.1 p.2.1 pas.2.2.1 p.2.2 dsts.2.1)
+    (onMulw false) (onMulw true)
+    (onDiv false false) (onDiv true false) (onDiv false true) (onDiv true true)
+    n1 n1 n1 n1 n2 n2
+    (fun t u _ => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+        Tup (PDst Reg64 RegMm CondCode) [u] → R) t (fun _ _ => none)
+      (fun m pas dsts => Ty.casesOn (motive := fun u => Tup (PDst Reg64 RegMm CondCode) [u] → R) u
+        (fun _ => none)
+        (fun n dsts => gprD dsts.1 fun rd =>
+          if x64BitWidths.contains n then bw1 m pas.1 fun w pa' => opCopyBitsIns w pa' rd else none)
+        (fun _ _ => none) (fun _ _ _ => none) dsts)
+      (fun _ _ _ => none) (fun _ _ _ _ => none))
+    n2 n1 n2 n2 n0 n0 n0 n2 n1 n2 n3 n3 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => n0)
+    n2 n2 n2 n2 n2 n2
+    (fun hint pas _ =>
+      let xh := x64PrefetchLevel hint
+      PArg.casesOn (motive := fun t _ => (Val t → R) → R) pas.1
+        (fun rs _ => some ([x64InsI .W64 (.prefetch xh (atReg rs))], maskNone))
+        (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+        fun c => some ([moviI .r11 c, x64InsI .W64 (.prefetch xh (atReg .r11))], maskNone))
+    onCopy pas dsts
 
 /-- Lower a scalar `OpCode` into x64 directives and its flag clobber mask. -/
 @[expose] def x64Op {sig rs : List Ty} (code : OpCode sig rs)
@@ -1423,37 +1407,36 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
   emitCleanPair (x64LoadSextIns m n rd a)
 
 /-- Lower a scalar memory store of type `t` (instruction list). -/
-@[expose] def x64StoreIns : (t : Ty) → PArg Reg64 RegMm CondCode t → AddrArg Reg64 →
-    Option (List Instr × FlagMask)
-  | .bool, pa, a =>
-    if !x64AddrValid a then none else
-    let pre := (addrToExprIns a).1
-    let addr := (addrToExprIns a).2.1
-    let clob := (addrToExprIns a).2.2
-    match pa with
-    | .gpr r => some (pre ++ [x64InsI .W8 (.mov (.mem addr) (.reg (b8 r)))], clob)
-    | .imm b =>
-      some (pre ++ [x64InsI .W8 (.mov (.mem addr) (.imm (.int64 (Int64.ofNat b.toNat))))], clob)
-    | .flag cc =>
-      some (x64InsI .W8 (.setcc cc (.reg (b8 .r11))) ::
-            pre ++ [x64InsI .W8 (.mov (.mem addr) (.reg (b8 .r11)))], clob)
-    | .vec _ => none
-  | .bits n, pa, a =>
-    if !x64AddrValid a then none else
-    withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
-      let pre := (addrToExprIns a).1
-      let addr := (addrToExprIns a).2.1
+@[expose] def x64StoreIns (t : Ty) (pa : PArg Reg64 RegMm CondCode t) (a : AddrArg Reg64) :
+    Option (List Instr × FlagMask) :=
+  Ty.casesOn (motive := fun t => PArg Reg64 RegMm CondCode t → Option (List Instr × FlagMask)) t
+    (fun pa =>
+      if !x64AddrValid a then none else
+      let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
       let clob := (addrToExprIns a).2.2
-      match pa' with
-      | .gpr r => some (pre ++ [x64InsI w (.mov (.mem addr) (.reg (regW w r)))], clob)
-      | .imm c =>
-        if w != .W64 || fitsImm32 (c.setWidth 64) then
-          some (pre ++ [x64InsI w (.mov (.mem addr) (immBitsOp w c))], clob)
-        else
-          some (pre ++ [moviI .r11 (c.setWidth 64),
-                        x64InsI .W64 (.mov (.mem addr) (.reg (q .r11)))], clob)
-      | .vec _ => none
-  | _, _, _ => none
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pa
+        (fun r _ => some (pre ++ [x64InsI .W8 (.mov (.mem addr) (.reg (b8 r)))], clob))
+        (fun _ _ => none)
+        (fun cc _ => some (x64InsI .W8 (.setcc cc (.reg (b8 .r11))) ::
+          pre ++ [x64InsI .W8 (.mov (.mem addr) (.reg (b8 .r11)))], clob))
+        (fun b kk => kk b) fun b =>
+          some (pre ++ [x64InsI .W8 (.mov (.mem addr) (.imm (.int64 (Int64.ofNat b.toNat))))],
+            clob))
+    (fun n pa =>
+      if !x64AddrValid a then none else
+      withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
+        let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
+        let clob := (addrToExprIns a).2.2
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+            Option (List Instr × FlagMask)) pa'
+          (fun r _ => some (pre ++ [x64InsI w (.mov (.mem addr) (.reg (regW w r)))], clob))
+          (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c) fun c =>
+            if w != .W64 || fitsImm32 (c.setWidth 64) then
+              some (pre ++ [x64InsI w (.mov (.mem addr) (immBitsOp w c))], clob)
+            else some (pre ++ [moviI .r11 (c.setWidth 64),
+              x64InsI .W64 (.mov (.mem addr) (.reg (q .r11)))], clob))
+    (fun _ _ => none) (fun _ _ _ => none) pa
 
 /-- Lower a scalar memory store of type `t`. -/
 @[expose] def x64Store (t : Ty) (pa : PArg Reg64 RegMm CondCode t) (a : AddrArg Reg64) :
@@ -1474,39 +1457,43 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
       [x64InsI w (.test (.reg (regW w rx)) (immBitsOp w cy))]
     else if fitsUImm32 (cy.setWidth 64) then
       [x64InsI .W32 (.test (.reg (d rx)) (immBitsOp .W32 (cy.setWidth 32)))]
-    else
-      [moviI .r10 (cy.setWidth 64), x64InsI w (.test (.reg (regW w rx)) (.reg (regW w .r10)))]
-  match pa, pb with
-  | .gpr rx, .gpr ry => some [x64InsI w (.test (.reg (regW w rx)) (.reg (regW w ry)))]
-  | .gpr rx, .imm cy => some (regImm rx cy)
-  | .imm cx, .gpr ry => some (regImm ry cx)
-  | .imm cx, .imm cy =>
-    some [moviI .r11 (cx.setWidth 64), moviI .r10 (cy.setWidth 64),
+    else [moviI .r10 (cy.setWidth 64), x64InsI w (.test (.reg (regW w rx)) (.reg (regW w .r10)))]
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+    (fun rx _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+        Option (List Instr)) pb
+      (fun ry _ => some [x64InsI w (.test (.reg (regW w rx)) (.reg (regW w ry)))])
+      (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) fun cy => some (regImm rx cy))
+    (fun _ _ => none) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+        (fun ry _ => some (regImm ry cx)) (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy)
+        fun cy => some [moviI .r11 (cx.setWidth 64), moviI .r10 (cy.setWidth 64),
           x64InsI w (.test (.reg (regW w .r11)) (.reg (regW w .r10)))]
-  | _, _ => none
 
 /-- Lower fused `(pa &&& pb) ==/!= 0` bit-test (`neg = false` -> `== 0`, `true` -> `!= 0`). -/
 @[expose] def x64TestOpIns (n : Nat) (neg : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
-                          PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb) fun w (pa', pb') =>
+                          PArg Reg64 RegMm CondCode (.bits k)) n (pa, pb) fun w p =>
+    let pa' := p.1; let pb' := p.2
     let wantCc : CondCode := if neg then .nz else .z
-    match pd with
-    | .gpr rd =>
-      match pa', pb' with
-      | .imm cx, .imm cy =>
-        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (cx &&& cy) 0#w.bits
-        some ([moviI rd (BitVec.ofNat 64 res.toNat)], maskNone)
-      | _, _ => do
-        let t ← testDirectIns w pa' pb'
-        some (t ++ setccOnlyIns rd wantCc, maskAll)
-    | .flag cc =>
-      if cc == wantCc then do
-        let t ← testDirectIns w pa' pb'
-        some (t, maskAll)
-      else none
-    | .vec _ => none
+    PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pd
+      (fun rd =>
+        let fb (a b : PArg Reg64 RegMm CondCode (.bits w.bits)) :=
+          testDirectIns w a b >>= fun t => some (t ++ setccOnlyIns rd wantCc, maskAll)
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+            Option (List Instr × FlagMask)) pa'
+          (fun r _ => fb (.gpr r) pb') (fun v _ => fb (.vec v) pb') (fun _ _ => none)
+          (fun cx kk => kk cx) fun cx =>
+            PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+                Option (List Instr × FlagMask)) pb'
+              (fun r _ => fb (.imm cx) (.gpr r)) (fun v _ => fb (.imm cx) (.vec v))
+              (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+                let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (cx &&& cy) 0#w.bits
+                some ([moviI rd (BitVec.ofNat 64 res.toNat)], maskNone))
+      (fun _ => none)
+      (fun cc => if cc == wantCc then testDirectIns w pa' pb' >>= fun t => some (t, maskAll)
+        else none)
 
 /-- Lower fused `(pa &&& pb) ==/!= 0` bit-test into x64 directives. -/
 @[expose] def x64TestOp (n : Nat) (neg : Bool)
@@ -1518,21 +1505,17 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
 `swapped = true` -> `pb - [addr]`). Uses `.r11` for immediates (leaving `.r10` for `addr`). -/
 @[expose] def cmpMemCoreIns (w : Width) (addr : AddrExpr) (swapped : Bool)
     (pb : PArg Reg64 RegMm CondCode (.bits w.bits)) : Option (List Instr) :=
-  match pb with
-  | .gpr ry =>
-    if swapped then
-      some [x64InsI w (.cmp (.reg (regW w ry)) (.regOrMem (.mem addr)))]
-    else
-      some [x64InsI w (.cmp (.mem addr) (.reg (regW w ry)))]
-  | .imm cy =>
-    if swapped then
-      some [moviI .r11 (cy.setWidth 64),
-            x64InsI w (.cmp (.reg (regW w .r11)) (.regOrMem (.mem addr)))]
-    else if w != .W64 || fitsImm32 (cy.setWidth 64) then
-      some [x64InsI w (.cmp (.mem addr) (immBitsOp w cy))]
-    else
-      some [moviI .r11 (cy.setWidth 64), x64InsI w (.cmp (.mem addr) (.reg (regW w .r11)))]
-  | .vec _ => none
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+    (fun ry _ =>
+      if swapped then some [x64InsI w (.cmp (.reg (regW w ry)) (.regOrMem (.mem addr)))]
+      else some [x64InsI w (.cmp (.mem addr) (.reg (regW w ry)))])
+    (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+      if swapped then
+        some [moviI .r11 (cy.setWidth 64),
+              x64InsI w (.cmp (.reg (regW w .r11)) (.regOrMem (.mem addr)))]
+      else if w != .W64 || fitsImm32 (cy.setWidth 64) then
+        some [x64InsI w (.cmp (.mem addr) (immBitsOp w cy))]
+      else some [moviI .r11 (cy.setWidth 64), x64InsI w (.cmp (.mem addr) (.reg (regW w .r11)))]
 
 /-- Lower fused `co.evalBits (load (.bits n) a) pb` via memory-operand `cmp{b,w,l,q}`. -/
 @[expose] def x64CmpMemIns (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
@@ -1540,21 +1523,17 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
   withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pb fun w pb' =>
-    let pre := (addrToExprIns a).1
-    let addr := (addrToExprIns a).2.1
-    match pd with
-    | .gpr rd => do
-      let core ← cmpMemCoreIns w addr false pb'
-      some (pre ++ core ++ setccOnlyIns rd (condOf co), maskAll)
-    | .flag cc =>
-      if cc == condOf co then do
-        let core ← cmpMemCoreIns w addr false pb'
-        some (pre ++ core, maskAll)
-      else if cc == condOf co.swap then do
-        let core ← cmpMemCoreIns w addr true pb'
-        some (pre ++ core, maskAll)
-      else none
-    | .vec _ => none
+    let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
+    PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pd
+      (fun rd => cmpMemCoreIns w addr false pb' >>= fun core =>
+        some (pre ++ core ++ setccOnlyIns rd (condOf co), maskAll))
+      (fun _ => none)
+      (fun cc =>
+        if cc == condOf co then cmpMemCoreIns w addr false pb' >>= fun core =>
+          some (pre ++ core, maskAll)
+        else if cc == condOf co.swap then cmpMemCoreIns w addr true pb' >>= fun core =>
+          some (pre ++ core, maskAll)
+        else none)
 
 /-- Lower fused `co.evalBits (load (.bits n) a) pb` into x64 directives. -/
 @[expose] def x64CmpMem (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
@@ -1569,29 +1548,24 @@ def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Dire
   | k' + 1, found =>
     let b : BitVec 8 := (mask >>> (8 * k')).truncate 8
     if b == 0#8 then singleNonZeroByteGo mask k' found
-    else match found with
-      | none => singleNonZeroByteGo mask k' (some (k', b))
-      | some _ => none
+    else Option.casesOn found (singleNonZeroByteGo mask k' (some (k', b))) (fun _ => none)
 
 /-- If `mask` at width `w ∈ {.W16, .W32, .W64}` is non-zero in exactly one byte `k`,
 return `(k, byte_k)` so `test{w,l,q} $mask, [addr]` narrows to `testb $byte_k, k[addr]`. -/
 @[expose] def singleNonZeroByte? (w : Width) (mask : BitVec 64) : Option (Nat × BitVec 8) :=
-  match w with
-  | .W8 => none
-  | _ => singleNonZeroByteGo mask w.bytes none
+  Width.casesOn w none (singleNonZeroByteGo mask 2 none)
+    (singleNonZeroByteGo mask 4 none) (singleNonZeroByteGo mask 8 none)
 
 /-- Add small byte offset `k` to an `AddrArg Reg64` when displacement stays `fitsImm32`
 (keeping `.imm` forms as `none`). -/
 @[expose] def addAddrByteOff? (a : AddrArg Reg64) (k : Nat) : Option (AddrArg Reg64) :=
   let dk : BitVec 64 := BitVec.ofNat 64 k
-  match a with
-  | .baseDisp r d =>
-    let d' := d.toBitVec + dk
-    if fitsImm32 d' then some (.baseDisp r (Int64.ofBitVec d')) else none
-  | .baseIdxDisp rb ri sc d =>
-    let d' := d.toBitVec + dk
-    if fitsImm32 d' then some (.baseIdxDisp rb ri sc (Int64.ofBitVec d')) else none
-  | .imm _ => none
+  AddrArg.casesOn a
+    (fun r d => let d' := d.toBitVec + dk
+      if fitsImm32 d' then some (.baseDisp r (Int64.ofBitVec d')) else none)
+    (fun rb ri sc d => let d' := d.toBitVec + dk
+      if fitsImm32 d' then some (.baseIdxDisp rb ri sc (Int64.ofBitVec d')) else none)
+    (fun _ => none)
 
 /-- Lower fused `(load (.bits n) a &&& pb) ==/!= 0` via memory-operand `test{b,w,l,q}`.
 When `pb` is an immediate at `n ∈ {16, 32, 64}` with a single non-zero byte `b8` at offset `k`
@@ -1607,15 +1581,13 @@ and `addAddrByteOff? a k` stays `fitsImm32` and `x64AddrValid`, narrows to `test
         (singleNonZeroByte? w (cy.setWidth 64)).bind fun (k, b8) =>
           (addAddrByteOff? a k).bind fun a' =>
             if x64AddrValid a' then
-              let pre' := (addrToExprIns a').1
-              let addr' := (addrToExprIns a').2.1
+              let pre' := (addrToExprIns a').1; let addr' := (addrToExprIns a').2.1
               some (pre' ++ [x64InsI .W8 (.test (.mem addr') (immBitsOp .W8 b8))])
             else none
       | _ => none
     let emitted? : Option (List Instr) :=
       narrow? <|>
-        let pre := (addrToExprIns a).1
-        let addr := (addrToExprIns a).2.1
+        let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
         let core? : Option (List Instr) :=
           match pb' with
           | .gpr ry => some [x64InsI w (.test (.mem addr) (.reg (regW w ry)))]
@@ -1624,22 +1596,15 @@ and `addAddrByteOff? a k` stays `fitsImm32` and `x64AddrValid`, narrows to `test
               some [x64InsI w (.test (.mem addr) (immBitsOp w cy))]
             else if fitsUImm32 (cy.setWidth 64) then
               some [x64InsI .W32 (.test (.mem addr) (immBitsOp .W32 (cy.setWidth 32)))]
-            else
-              some [moviI .r11 (cy.setWidth 64),
-                x64InsI w (.test (.mem addr) (.reg (regW w .r11)))]
+            else some [moviI .r11 (cy.setWidth 64),
+              x64InsI w (.test (.mem addr) (.reg (regW w .r11)))]
           | .vec _ => none
         core?.map (pre ++ ·)
     let wantCc : CondCode := if neg then .nz else .z
-    match pd with
-    | .gpr rd => do
-      let ins ← emitted?
-      some (ins ++ setccOnlyIns rd wantCc, maskAll)
-    | .flag cc =>
-      if cc == wantCc then do
-        let ins ← emitted?
-        some (ins, maskAll)
-      else none
-    | .vec _ => none
+    PDst.casesOn (motive := fun _ _ => Option (List Instr × FlagMask)) pd
+      (fun rd => emitted? >>= fun ins => some (ins ++ setccOnlyIns rd wantCc, maskAll))
+      (fun _ => none)
+      (fun cc => if cc == wantCc then emitted? >>= fun ins => some (ins, maskAll) else none)
 
 /-- Lower fused `(load (.bits n) a &&& pb) ==/!= 0` into x64 directives. -/
 @[expose] def x64TestMem (n : Nat) (neg : Bool) (a : AddrArg Reg64)
@@ -1665,38 +1630,39 @@ has zero upper 32 bits. -/
   emitCleanPair (x64TestMemZextIdxIns n neg rb ri sc disp pb pd)
 
 /-- Map scalar binary arithmetic/logic `OpCode` to `AluBinKind`. -/
-@[expose] def x64AluMemKind? :
-    {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option AluBinKind
-  | _, .add (.bits _) => some .add
-  | _, .sub (.bits _) => some .sub
-  | _, .and (.bits _) => some .and
-  | _, .or  (.bits _) => some .or
-  | _, .xor (.bits _) => some .xor
-  | _, .mul (.bits _) => some .mul
-  | _, _ => none
+@[expose] def x64AluMemKind? {n : Nat}
+    (code : OpCode [.bits n, .bits n] [.bits n]) : Option AluBinKind :=
+  let onB (k : AluBinKind) (t : Ty) :=
+    Ty.casesOn t none (fun _ => some k) (fun _ => none) (fun _ _ => none)
+  let n1 {α : Type} (_ : α) : Option AluBinKind := none
+  let n2 {α β : Type} (_ : α) (_ : β) : Option AluBinKind := none
+  let n3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) : Option AluBinKind := none
+  @OpCode.casesOn (fun _ _ _ => Option AluBinKind) _ _ code
+    n1 (onB .add) (onB .sub) (onB .mul) n1 (onB .and) (onB .or) (onB .xor) n1 n2
+    n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => none) n1 (fun _ _ _ => none)
+    n2 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n2 n2 (fun _ _ _ => none)
+    n2 n1 n2 n2 none none none n2 n1 n2 n3 n3 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1
+    (fun _ _ _ _ => none) n2 n2 n2 n2 n2 n2 n1 n1
 
 /-- Lower binary op with one memory operand into `rd` (`memRhs = false` => `op mem pb`). -/
 @[expose] def x64AluMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs : Bool)
     (a : AddrArg Reg64) (pb : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
-  match x64AluMemKind? code with
-  | none => none
-  | some k =>
+  Option.casesOn (x64AluMemKind? code) none fun k =>
     if !(memRhs || k.isComm) || (k == .mul && n == 8) then none else
     withWidth (F := fun m => PArg Reg64 RegMm CondCode (.bits m)) n pb fun w pb' =>
-      let pre := (addrToExprIns a).1
-      let addr := (addrToExprIns a).2.1
+      let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
       let alu := aluBinI w k rd (.regOrMem (.mem addr))
-      match pb' with
-      | .gpr rs =>
-        if rs == rd then some (pre ++ [alu], maskAll)
-        else if a.regs.contains rd then none
-        else some ([movWI w rd rs] ++ pre ++ [alu], maskAll)
-      | .imm cb =>
-        if a.regs.contains rd then none
-        else some ([moviI rd (cb.setWidth 64)] ++ pre ++ [alu], maskAll)
-      | .vec _ => none
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb'
+        (fun rs _ =>
+          if rs == rd then some (pre ++ [alu], maskAll)
+          else if a.regs.contains rd then none
+          else some ([movWI w rd rs] ++ pre ++ [alu], maskAll))
+        (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+          if a.regs.contains rd then none
+          else some ([moviI rd (cb.setWidth 64)] ++ pre ++ [alu], maskAll)
 
 /-- Lower memory-operand binary ALU op into x64 directives. -/
 @[expose] def x64AluMem (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs : Bool)
@@ -1708,8 +1674,7 @@ has zero upper 32 bits. -/
 @[expose] def x64JnzMemIns (a : AddrArg Reg64) (inv : Bool) (l : Sym) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
-  let pre := (addrToExprIns a).1
-  let addr := (addrToExprIns a).2.1
+  let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
   let cc : CondCode := if inv then .z else .nz
   some (pre ++ [x64InsI .W8 (.cmp (.mem addr) (immBitsOp .W8 0#8)),
                 x64InsI .W64 (.jcc cc l)], maskAll)
@@ -1724,47 +1689,38 @@ inductive RmwKind | add | sub | and | or | xor
   deriving DecidableEq
 
 /-- Map `OpCode` to `RmwKind` for memory read-modify-write. -/
-@[expose] def x64RmwKind? : {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option RmwKind
-  | _, .add (.bits _) => some .add
-  | _, .sub (.bits _) => some .sub
-  | _, .and (.bits _) => some .and
-  | _, .or  (.bits _) => some .or
-  | _, .xor (.bits _) => some .xor
-  | _, _ => none
+@[expose] def x64RmwKind? {n : Nat}
+    (code : OpCode [.bits n, .bits n] [.bits n]) : Option RmwKind :=
+  Option.casesOn (x64AluMemKind? code) none fun k =>
+    AluBinKind.casesOn k (some .add) (some .sub) (some .and) (some .or) (some .xor) none
 
 /-- Memory-destination ALU instruction `[addr] := [addr] op src`. -/
 @[expose] def rmwMemI (w : Width) (k : RmwKind) (addr : AddrExpr) (src : Operand w) : Instr :=
-  match k with
-  | .add => x64InsI w (.add (.mem addr) src)
-  | .sub => x64InsI w (.sub (.mem addr) src)
-  | .and => x64InsI w (.and (.mem addr) src)
-  | .or  => x64InsI w (.or  (.mem addr) src)
-  | .xor => x64InsI w (.xor (.mem addr) src)
+  RmwKind.casesOn k
+    (x64InsI w (.add (.mem addr) src)) (x64InsI w (.sub (.mem addr) src))
+    (x64InsI w (.and (.mem addr) src)) (x64InsI w (.or  (.mem addr) src))
+    (x64InsI w (.xor (.mem addr) src))
 
 /-- Lower `[a] := code [a] pb` using `inc`/`dec` (for `±1`) or `add`/`sub`/`and`/`or`/`xor`. -/
 @[expose] def x64RmwMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
     (a : AddrArg Reg64) (pb : PArg Reg64 RegMm CondCode (.bits n)) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
-  match x64RmwKind? code with
-  | none => none
-  | some k =>
+  Option.casesOn (x64RmwKind? code) none fun k =>
     withWidth (F := fun m => PArg Reg64 RegMm CondCode (.bits m)) n pb fun w pb' =>
-      let pre := (addrToExprIns a).1
-      let addr := (addrToExprIns a).2.1
-      match pb' with
-      | .gpr ry => some (pre ++ [rmwMemI w k addr (.reg (regW w ry))], maskAll)
-      | .imm cy =>
-        if (k == .add && cy == 1#w.bits) || (k == .sub && cy == -1#w.bits) then
-          some (pre ++ [x64InsI w (.inc (.mem addr))], maskDecInc)
-        else if (k == .sub && cy == 1#w.bits) || (k == .add && cy == -1#w.bits) then
-          some (pre ++ [x64InsI w (.dec (.mem addr))], maskDecInc)
-        else if w != .W64 || fitsImm32 (cy.setWidth 64) then
-          some (pre ++ [rmwMemI w k addr (immBitsOp w cy)], maskAll)
-        else
-          some (pre ++ [moviI .r11 (cy.setWidth 64),
-                        rmwMemI w k addr (.reg (regW w .r11))], maskAll)
-      | .vec _ => none
+      let pre := (addrToExprIns a).1; let addr := (addrToExprIns a).2.1
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb'
+        (fun ry _ => some (pre ++ [rmwMemI w k addr (.reg (regW w ry))], maskAll))
+        (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+          if (k == .add && cy == 1#w.bits) || (k == .sub && cy == -1#w.bits) then
+            some (pre ++ [x64InsI w (.inc (.mem addr))], maskDecInc)
+          else if (k == .sub && cy == 1#w.bits) || (k == .add && cy == -1#w.bits) then
+            some (pre ++ [x64InsI w (.dec (.mem addr))], maskDecInc)
+          else if w != .W64 || fitsImm32 (cy.setWidth 64) then
+            some (pre ++ [rmwMemI w k addr (immBitsOp w cy)], maskAll)
+          else some (pre ++ [moviI .r11 (cy.setWidth 64),
+            rmwMemI w k addr (.reg (regW w .r11))], maskAll)
 
 /-- Lower fused memory RMW into x64 directives. -/
 @[expose] def x64RmwMem (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
@@ -1803,62 +1759,67 @@ guarding against `%rsp` as SIB index and `disp` outside signed 32-bit range. -/
 /-- Helper for `x64ZeroUpper32Op` once return type `[.bits 32]` and GPR dest `rd` are fixed. -/
 @[expose] def x64ZeroUpper32Bits32 {sig : List Ty} (code : OpCode sig [.bits 32])
     (pas : Tup (PArg Reg64 RegMm CondCode) sig) (rd : Reg64) : Bool :=
-  match code with
-  | .add _ | .sub _ | .mul _ | .and _ | .or _ | .xor _
-  | .neg _ | .not _ | .ofBool _ | .bswap _
-  | .clz _ | .cls _ | .ctz _ | .popcnt _
-  | .udiv _ | .sdiv _ | .urem _ | .srem _ => true
-  | .zext m _ | .sext m _ => m == 8 || m == 16
-  | .trunc m _ =>
-    m == 64 && match pas.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
-  | .shl _ | .lshr _ | .ashr _ | .rotl _ | .rotr _ =>
-    match pas.2.1 with | .imm cb => cb.toNat % 32 != 0 | .gpr _ => true | _ => false
-  | .fshl _ =>
-    match pas.2.2.1 with
-    | .gpr _ => true
-    | .imm cb =>
-      cb.toNat % 32 != 0 ||
-        match pas.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
-    | _ => false
-  | .fshr _ =>
-    match pas.2.2.1 with
-    | .gpr _ => true
-    | .imm cb =>
-      cb.toNat % 32 != 0 ||
-        match pas.2.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
-    | _ => false
-  | .select _ =>
-    match pas.1 with
-    | .imm b =>
-      match if b then pas.2.1 else pas.2.2.1 with
-      | .imm _ => true
-      | .gpr rs => rs != rd
-      | _ => false
-    | .flag _ | .gpr _ =>
-      match pas.2.1, pas.2.2.1 with
-      | .gpr ra, .gpr rb => !(ra == rb && ra == rd)
-      | _, _ => true
-    | _ => false
-  | .copy _ | .declassify _ => match pas.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
-  | .bitcast src _ _ =>
-    match src with
-    | .bits m =>
-      m == 32 && match pas.1 with | .imm _ => true | .gpr rs => rs != rd | _ => false
-    | _ => false
-  | _ => false
+  let writesRd32 (p : PArg Reg64 RegMm CondCode (.bits 32)) : Bool :=
+    match p with | .imm _ => true | .gpr rs => rs != rd | _ => false
+  let writesRdN {n : Nat} (p : PArg Reg64 RegMm CondCode (.bits n)) : Bool :=
+    match p with | .imm _ => true | .gpr rs => rs != rd | _ => false
+  let onSh (t : Ty) (h : [t] = [.bits 32]) (p : Tup (PArg Reg64 RegMm CondCode) [t, t]) : Bool :=
+    match ((List.cons.inj h).1 ▸ p.2.1 : PArg Reg64 RegMm CondCode (.bits 32)) with
+    | .imm cb => cb.toNat % 32 != 0 | .gpr _ => true | _ => false
+  let onFun (useSecond : Bool) (n : Nat) (_ : [Ty.bits n] = [Ty.bits 32])
+      (p : Tup (PArg Reg64 RegMm CondCode) [.bits n, .bits n, .bits n]) : Bool :=
+    PArg.casesOn (motive := fun t _ => (Val t → Bool) → Bool) p.2.2.1
+      (fun _ _ => true) (fun _ _ => false) (fun _ _ => false) (fun cb kk => kk cb)
+      fun cb => cb.toNat % 32 != 0 || writesRdN (if useSecond then p.2.1 else p.1)
+  let t1 {α : Type} {p : α → Prop} {γ : α → Type} (a : α) (_ : p a) (_ : γ a) := true
+  let f0 {p : Prop} {γ : Type} (_ : p) (_ : γ) := false
+  let f1 {α : Type} {p : α → Prop} {γ : α → Type} (a : α) (_ : p a) (_ : γ a) := false
+  let f2 {α β : Type} {p : α → β → Prop} {γ : α → β → Type} (a : α) (b : β)
+      (_ : p a b) (_ : γ a b) := false
+  let f3 {α β δ : Type} {p : α → β → δ → Prop} {γ : α → β → δ → Type} (a : α) (b : β) (c : δ)
+      (_ : p a b c) (_ : γ a b c) := false
+  @OpCode.casesOn (fun s r _ => r = [.bits 32] → Tup (PArg Reg64 RegMm CondCode) s → Bool)
+    sig [.bits 32] code
+    (fun _ h p => writesRd32 ((List.cons.inj h).1 ▸ p.1)) t1 t1 t1 t1 t1 t1 t1 t1 f2
+    onSh onSh onSh onSh onSh (onFun false) (onFun true) t1 t1 t1 f1 t1 t1 (fun _ _ _ _ => f0)
+    (fun _ h p =>
+      let ht := (List.cons.inj h).1
+      let pa : PArg Reg64 RegMm CondCode (.bits 32) := ht ▸ p.2.1
+      let pb : PArg Reg64 RegMm CondCode (.bits 32) := ht ▸ p.2.2.1
+      let onCond : Bool := PArg.casesOn (motive := fun _ _ => Bool) pa
+        (fun ra => PArg.casesOn (motive := fun _ _ => Bool) pb
+          (fun rb => !(ra == rb && ra == rd)) (fun _ => true) (fun _ => true) (fun _ => true))
+        (fun _ => true) (fun _ => true) (fun _ => true)
+      PArg.casesOn (motive := fun t _ => (Val t → Bool) → Bool) p.1
+        (fun _ _ => onCond) (fun _ _ => false) (fun _ _ => onCond) (fun b kk => kk b)
+        fun b => writesRd32 (if b then pa else pb))
+    (fun _ _ _ => f0) (fun m _ _ _ => m == 8 || m == 16) (fun m _ _ _ => m == 8 || m == 16)
+    (fun m _ _ p => m == 64 && writesRdN p.1) t1 f1 f1 f1 f1 t1 t1 t1 t1 f1 f1 f1 f1 f2 f2
+    (fun src _ _ _ p => Ty.casesOn (motive := fun s => PArg Reg64 RegMm CondCode s → Bool) src
+      (fun _ => false) (fun m pa => m == 32 && writesRdN pa)
+      (fun _ _ => false) (fun _ _ _ => false) p.1)
+    f2 f1 f2 f2 f0 f0 f0 f2 f1 f2 f3 f3 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => f0)
+    f2 f2 f2 f2 f2 f2 f1 (fun _ h p => writesRd32 ((List.cons.inj h).1 ▸ p.1)) rfl pas
 
 /-- `true` when `x64Op` writes `[.bits 32]` to `.gpr rd` with bits `32..63` guaranteed zero. -/
 @[expose] def x64ZeroUpper32Op {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg Reg64 RegMm CondCode) sig) (dsts : Tup (PDst Reg64 RegMm CondCode) rs) :
     Bool :=
-  match rs with
-  | [.bits w] =>
-    if hw : w = 32 then
-      match (hw ▸ dsts : Tup (PDst Reg64 RegMm CondCode) [.bits 32]) with
-      | (.gpr rd, ()) => x64ZeroUpper32Bits32 (hw ▸ code) pas rd
-      | _ => false
-    else false
-  | _ => false
+  List.casesOn (motive := fun r => OpCode sig r → Tup (PDst Reg64 RegMm CondCode) r → Bool) rs
+    (fun _ _ => false)
+    (fun t tl => List.casesOn (motive := fun tl => OpCode sig (t :: tl) →
+        Tup (PDst Reg64 RegMm CondCode) (t :: tl) → Bool) tl
+      (fun code dsts => Ty.casesOn (motive := fun t => OpCode sig [t] →
+          Tup (PDst Reg64 RegMm CondCode) [t] → Bool) t
+        (fun _ _ => false)
+        (fun w code dsts =>
+          if hw : w = 32 then
+            PDst.casesOn (motive := fun _ _ => Bool)
+              (hw ▸ dsts.1 : PDst Reg64 RegMm CondCode (.bits 32))
+              (fun rd => x64ZeroUpper32Bits32 (hw ▸ code) pas rd) (fun _ => false) (fun _ => false)
+          else false)
+        (fun _ _ _ => false) (fun _ _ _ _ => false) code dsts)
+      (fun _ _ _ _ => false)) code dsts
 
 /-- Polarity-aware GPR `jnz`: `testb %r, %r; jnz/jz sym`. -/
 @[expose] def x64JnzGpr (r : Reg64) (inv : Bool) (l : Sym) : List Directive × FlagMask :=
@@ -1870,9 +1831,9 @@ matches width sign bits (`8`/`16`/`32`/`64`) and bit 31 (`0x80000000`) within `6
 @[expose] def signTestWidth? (n : Nat) (mask : BitVec n) : Option Width :=
   withWidth (F := fun k => BitVec k) n mask fun w mask' =>
     if mask' == (1#w.bits <<< (w.bits - 1)) then some w
-    else match w, mask' with
-      | .W64, m => if m == 0x80000000#64 then some .W32 else none
-      | _, _ => none
+    else Width.casesOn (motive := fun w => BitVec w.bits → Option Width) w
+      (fun _ => none) (fun _ => none) (fun _ => none)
+      (fun m => if m == 0x80000000#64 then some .W32 else none) mask'
 
 /-- Lower fused `(r &&& mask) ==/!= 0` sign-bit branch (`neg = true` -> `!= 0` -> `js`, `false` ->
 `== 0` -> `jns`) via macro-fusable `test %r, %r; js/jns`. -/
@@ -1892,20 +1853,41 @@ matches width sign bits (`8`/`16`/`32`/`64`) and bit 31 (`0x80000000`) within `6
 @[expose] def x64BoolFlagOut {sig : List Ty} (code : OpCode sig [.bool])
     (pas : Tup (PArg Reg64 RegMm CondCode) sig) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option CondCode :=
-  match pd with
-  | .gpr _ =>
-    match code with
-    | .copy .bool => match pas with | (.flag cc, ()) => some cc | _ => none
-    | .not  .bool => match pas with
-      | (.flag cc, ()) => some (x64NegCond cc) | (.gpr _, ()) => some .nz | _ => none
-    | .and .bool | .or .bool | .xor .bool =>
-      match pas with
-      | (pa, pb, ()) =>
-        match pa, pb with
-        | .imm _, .imm _ | .vec _, _ | _, .vec _ => none
-        | _, _ => some .nz
-    | _ => none
-  | _ => none
+  PDst.casesOn (motive := fun _ _ => Option CondCode) pd
+    (fun _ =>
+      let onBin (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t, t] → Option CondCode :=
+        Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t, t] → Option CondCode) t
+          (fun p =>
+            let notVec (q : PArg Reg64 RegMm CondCode .bool) :=
+              PArg.casesOn (motive := fun _ _ => Option CondCode) q
+                (fun _ => some .nz) (fun _ => none) (fun _ => some .nz) (fun _ => some .nz)
+            PArg.casesOn (motive := fun _ _ => Option CondCode) p.1
+              (fun _ => notVec p.2.1) (fun _ => none) (fun _ => notVec p.2.1)
+              (fun _ => PArg.casesOn (motive := fun _ _ => Option CondCode) p.2.1
+                (fun _ => some .nz) (fun _ => none) (fun _ => some .nz) (fun _ => none)))
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+      let n0 {γ : Type} (_ : γ) : Option CondCode := none
+      let n1 {α : Type} {γ : α → Type} (a : α) (_ : γ a) : Option CondCode := none
+      let n2 {α β : Type} {γ : α → β → Type} (a : α) (b : β) (_ : γ a b) : Option CondCode := none
+      let n3 {α β δ : Type} {γ : α → β → δ → Type} (a : α) (b : β) (c : δ) (_ : γ a b c) :
+          Option CondCode := none
+      @OpCode.casesOn (fun s _ _ => Tup (PArg Reg64 RegMm CondCode) s → Option CondCode)
+        sig [.bool] code
+        (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+            Option CondCode) t
+          (fun p => PArg.casesOn (motive := fun _ _ => Option CondCode) p.1
+            (fun _ => none) (fun _ => none) some (fun _ => none))
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none))
+        n1 n1 n1 n1 onBin onBin onBin
+        (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+            Option CondCode) t
+          (fun p => PArg.casesOn (motive := fun _ _ => Option CondCode) p.1
+            (fun _ => some .nz) (fun _ => none) (fun cc => some (x64NegCond cc)) (fun _ => none))
+          (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none))
+        n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => n0) n1 (fun _ _ _ => n0) n2 n2 n2
+        n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n2 n2 (fun _ _ _ => n0) n2 n1 n2 n2 n0 n0 n0 n2 n1
+        n2 n3 n3 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => n0) n2 n2 n2 n2 n2 n2 n1 n1 pas)
+    (fun _ => none) (fun _ => none)
 
 /-- Operand order (`true` -> `lhs - rhs`, `false` -> `rhs - lhs`) whose compare flags survive
 `opCmpIns`. -/
@@ -1913,87 +1895,119 @@ matches width sign bits (`8`/`16`/`32`/`64`) and bit 31 (`0x80000000`) within `6
     (pa pb : PArg Reg64 RegMm CondCode (.bits w))
     (pd : PDst Reg64 RegMm CondCode .bool) : Option Bool :=
   if !x64BitWidths.contains w then none
-  else match pd with
-    | .gpr _ =>
-      match pa, pb with
-      | .imm _, .imm _ => none
-      | .imm cx, .gpr _ =>
-        some (!( !(w == 64) || fitsImm32 (cx.setWidth 64) ))
-      | .gpr _, .gpr _ | .gpr _, .imm _ => some true
-      | _, _ => none
-    | .flag cc =>
-      match pa, pb with
-      | .imm cx, .gpr _ =>
-        if cc == condOf co.swap && (!(w == 64) || fitsImm32 (cx.setWidth 64)) then some false
-        else if cc == condOf co then some true
-        else if cc == condOf co.swap then some false
-        else none
-      | .gpr _, .gpr _ | .gpr _, .imm _ | .imm _, .imm _ =>
-        if cc == condOf co then some true
-        else if cc == condOf co.swap then some false
-        else none
-      | _, _ => none
-    | .vec _ => none
+  else PDst.casesOn (motive := fun _ _ => Option Bool) pd
+    (fun _ => PArg.casesOn (motive := fun t _ => (Val t → Option Bool) → Option Bool) pa
+      (fun _ _ => PArg.casesOn (motive := fun _ _ => Option Bool) pb
+        (fun _ => some true) (fun _ => none) (fun _ => none) (fun _ => some true))
+      (fun _ _ => none) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+        PArg.casesOn (motive := fun _ _ => Option Bool) pb
+          (fun _ => some (!(!(w == 64) || fitsImm32 (cx.setWidth 64))))
+          (fun _ => none) (fun _ => none) (fun _ => none))
+    (fun _ => none)
+    (fun cc =>
+      let std : Option Bool :=
+        if cc == condOf co then some true else if cc == condOf co.swap then some false else none
+      PArg.casesOn (motive := fun t _ => (Val t → Option Bool) → Option Bool) pa
+        (fun _ _ => PArg.casesOn (motive := fun _ _ => Option Bool) pb
+          (fun _ => std) (fun _ => none) (fun _ => none) (fun _ => std))
+        (fun _ _ => none) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+          PArg.casesOn (motive := fun _ _ => Option Bool) pb
+            (fun _ =>
+              if cc == condOf co.swap && (!(w == 64) || fitsImm32 (cx.setWidth 64)) then some false
+              else std)
+            (fun _ => none) (fun _ => none) (fun _ => std))
 
 /-- ALU ops into `.gpr` that leave zero-comparison flags when `clob ≠ maskNone`
 (`some true` = `==`/`!=` only, `some false` = full signed/unsigned vs `0`). -/
 @[expose] def x64AluZeroOut {sig : List Ty} (w : Nat) (code : OpCode sig [.bits w])
     (pd : PDst Reg64 RegMm CondCode (.bits w)) : Option Bool :=
-  match pd with
-  | .gpr _ =>
-    match code with
-    | .add (.bits _) | .sub (.bits _) | .neg (.bits _) => some true
-    | .and (.bits _) | .or  (.bits _) | .xor (.bits _) => some false
-    | _ => none
-  | _ => none
+  PDst.casesOn (motive := fun _ _ => Option Bool) pd
+    (fun _ =>
+      let onB (b : Bool) (t : Ty) :=
+        Ty.casesOn t none (fun _ => some b) (fun _ => none) (fun _ _ => none)
+      let n1 {α : Type} (_ : α) : Option Bool := none
+      let n2 {α β : Type} (_ : α) (_ : β) : Option Bool := none
+      let n3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) : Option Bool := none
+      @OpCode.casesOn (fun _ _ _ => Option Bool) sig [.bits w] code
+        n1 (onB true) (onB true) n1 (onB true) (onB false) (onB false) (onB false) n1 n2
+        n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => none) n1 (fun _ _ _ => none)
+        n2 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n2 n2 (fun _ _ _ => none)
+        n2 n1 n2 n2 none none none n2 n1 n2 n3 n3 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1
+        (fun _ _ _ _ => none) n2 n2 n2 n2 n2 n2 n1 n1)
+    (fun _ => none) (fun _ => none)
 
 /-- Operand order (`true` -> `[a] - pb`, `false` -> `pb - [a]`) of `x64CmpMem`. -/
-@[expose] def x64CmpMemFlagsOut (co : CmpOp) : PDst Reg64 RegMm CondCode .bool → Option Bool
-  | .gpr _ => some true
-  | .flag cc =>
-    if cc == condOf co then some true
-    else if cc == condOf co.swap then some false
-    else none
-  | .vec _ => none
+@[expose] def x64CmpMemFlagsOut (co : CmpOp) (pd : PDst Reg64 RegMm CondCode .bool) : Option Bool :=
+  PDst.casesOn (motive := fun _ _ => Option Bool) pd
+    (fun _ => some true) (fun _ => none)
+    (fun cc => if cc == condOf co then some true else if cc == condOf co.swap then some false
+      else none)
 
 /-- `true` when `pas` consists solely of `.imm` arguments. -/
 @[expose] def x64HasAllImm : {sig : List Ty} → Tup (PArg Reg64 RegMm CondCode) sig → Bool
   | [], () => true
-  | _ :: _, (.imm _, pas) => x64HasAllImm pas
-  | _ :: _, (_, _) => false
+  | _ :: _, (p, pas) =>
+    PArg.casesOn (motive := fun _ _ => Bool) p
+      (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => x64HasAllImm pas)
 
 /-- Canonical 64-bit `AbiGprHolds` guarantee on `x64Gpr.op` outputs. -/
 @[expose] def x64ZeroExtOp {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg Reg64 RegMm CondCode) sig)
     (dsts : Tup (PDst Reg64 RegMm CondCode) rs) : Bool :=
   if x64ZeroUpper32Op code pas dsts then true
-  else match code, pas, dsts with
-    | .zext _ n, _, (.gpr _, ()) => x64BitWidths.contains n
-    | .ofBool n, _, (.gpr _, ()) => x64BitWidths.contains n
-    | .copy .bool, (pa, ()), (.gpr rd, ())
-    | .declassify .bool, (pa, ()), (.gpr rd, ()) =>
-      match pa with
-      | .imm _ => true
-      | .gpr r => r != rd
-      | _ => false
-    | .not .bool, pas', (.gpr _, ())
-    | .and .bool, pas', (.gpr _, ())
-    | .or .bool, pas', (.gpr _, ())
-    | .xor .bool, pas', (.gpr _, ()) => x64HasAllImm pas'
-    | _, _, _ => false
+  else
+    let gprD {t : Ty} (d : Tup (PDst Reg64 RegMm CondCode) [t]) (f : Reg64 → Bool) : Bool :=
+      PDst.casesOn (motive := fun _ _ => Bool) d.1 f (fun _ => false) (fun _ => false)
+    let onCopy (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → Bool :=
+      Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+          Tup (PDst Reg64 RegMm CondCode) [t] → Bool) t
+        (fun p d => gprD d fun rd => PArg.casesOn (motive := fun _ _ => Bool) p.1
+          (fun r => r != rd) (fun _ => false) (fun _ => false) (fun _ => true))
+        (fun _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ => false)
+    let onBool2 (t : Ty) : Tup (PArg Reg64 RegMm CondCode) [t, t] →
+        Tup (PDst Reg64 RegMm CondCode) [t] → Bool :=
+      Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t, t] →
+          Tup (PDst Reg64 RegMm CondCode) [t] → Bool) t
+        (fun p d => gprD d fun _ => x64HasAllImm p)
+        (fun _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ => false)
+    let f0 {γ δ : Type} (_ : γ) (_ : δ) := false
+    let f1 {α : Type} {γ δ : α → Type} (a : α) (_ : γ a) (_ : δ a) := false
+    let f2 {α β : Type} {γ δ : α → β → Type} (a : α) (b : β) (_ : γ a b) (_ : δ a b) := false
+    let f3 {α β ε : Type} {γ δ : α → β → ε → Type} (a : α) (b : β) (c : ε)
+        (_ : γ a b c) (_ : δ a b c) := false
+    @OpCode.casesOn (fun s r _ => Tup (PArg Reg64 RegMm CondCode) s →
+        Tup (PDst Reg64 RegMm CondCode) r → Bool) sig rs code
+      onCopy f1 f1 f1 f1 onBool2 onBool2 onBool2
+      (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg64 RegMm CondCode) [t] →
+          Tup (PDst Reg64 RegMm CondCode) [t] → Bool) t
+        (fun p d => gprD d fun _ => x64HasAllImm p)
+        (fun _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ => false))
+      f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => f0) f1 (fun _ _ _ => f0)
+      (fun _ n _ d => gprD d fun _ => x64BitWidths.contains n) f2 f2
+      (fun n _ d => gprD d fun _ => x64BitWidths.contains n)
+      f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 f2 (fun _ _ _ => f0) f2 f1 f2 f2 f0 f0 f0 f2 f1 f2
+      f3 f3 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => f0) f2 f2 f2 f2 f2 f2 f1 onCopy pas dsts
 
 /-- `true` when immediate `c64` at width `n` forces a scratch load in `code` on x86-64. -/
-@[expose] def x64PreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64 → Bool
-  | _, _, .copy _, _, _ | _, _, .declassify _, _, _ | _, _, .bitcast _ _ _, _, _
-  | _, _, .neg _, _, _ | _, _, .not _, _, _
-  | _, _, .zext _ _, _, _ | _, _, .sext _ _, _, _ | _, _, .trunc _ _, _, _
-  | _, _, .shl _, _, _ | _, _, .lshr _, _, _ | _, _, .ashr _, _, _
-  | _, _, .rotl _, _, _ | _, _, .rotr _, _, _
-  | _, _, .fshl _, _, _ | _, _, .fshr _, _, _ => false
-  | _, _, .and (.bits _), n, c64 =>
-    n == 64 && !fitsImm32 c64 && c64 != 0xff#64 && c64 != 0xffff#64 && c64 != 0xffffffff#64
-  | _, _, _, n, c64 =>
-    n == 64 && !fitsImm32 c64
+@[expose] def x64PreferRegImm {sig rs : List Ty} (code : OpCode sig rs) (n : Nat)
+    (c64 : BitVec 64) : Bool :=
+  let dflt := n == 64 && !fitsImm32 c64
+  let d1 {α : Type} (_ : α) := dflt
+  let d2 {α β : Type} (_ : α) (_ : β) := dflt
+  let d3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) := dflt
+  let f1 {α : Type} (_ : α) := false
+  let f2 {α β : Type} (_ : α) (_ : β) := false
+  @OpCode.casesOn (fun _ _ _ => Bool) sig rs code
+    f1 d1 d1 d1 f1
+    (fun t => Ty.casesOn t dflt
+      (fun _ => dflt && c64 != 0xff#64 && c64 != 0xffff#64 && c64 != 0xffffffff#64)
+      (fun _ => dflt) (fun _ _ => dflt))
+    d1 d1 f1 d2 f1 f1 f1 f1 f1 f1 f1 d1 d1 d1 d1 d1 d1
+    (fun _ _ _ _ => dflt) d1 (fun _ _ _ => dflt) f2 f2 f2 d1
+    d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d2 d2 (fun _ _ _ => false)
+    d2 d1 d2 d2 dflt dflt dflt d2 d1 d2 d3 d3 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1
+    (fun _ _ _ _ => dflt) d2 d2 d2 d2 d2 d2 d1 f1
 
 /-- `true` when `x64Store` loads 64-bit immediate `c64` via scratch `.r11`. -/
 @[expose] def x64PreferStoreRegImm (n : Nat) (c64 : BitVec 64) : Bool :=

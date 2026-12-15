@@ -24,6 +24,10 @@ Defines `LeanQbe.T.Arm64.armGpr : GprIsa Reg Empty ArmCond Directive` over `Lean
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 @[expose] public section
 
@@ -55,11 +59,9 @@ abbrev armAtIdx (rb idx : XReg) : AddrExpr :=
     off := .reg { reg := ⟨.W64, zr idx .W64⟩, ext := { type := .UXTX, amount := .E0 } } }
 
 /-- Memory extension shift amount for `AddrScale` at byte access size `scale`. -/
-def armMemExtendAmount (scale : Nat) : AddrScale → Option MemExtendAmount
-  | .s1 => some .E0
-  | .s2 => if scale == 2 then some .E1 else none
-  | .s4 => if scale == 4 then some .E2 else none
-  | .s8 => if scale == 8 then some .E3 else none
+def armMemExtendAmount (scale : Nat) (sc : AddrScale) : Option MemExtendAmount :=
+  AddrScale.casesOn sc (some .E0) (if scale == 2 then some .E1 else none)
+    (if scale == 4 then some .E2 else none) (if scale == 8 then some .E3 else none)
 
 /-- Arithmetic extension shift amount (`E0..E4`) for shift `sh ≤ 4`. -/
 def armExtendAmount? : Nat → Option ExtendAmount
@@ -71,8 +73,8 @@ def armExtendAmount? : Nat → Option ExtendAmount
   | _ => none
 
 /-- Arithmetic extension shift amount (`E0..E3`) for `AddrScale`. -/
-def armExtendAmount : AddrScale → ExtendAmount
-  | .s1 => .E0 | .s2 => .E1 | .s4 => .E2 | .s8 => .E3
+def armExtendAmount (sc : AddrScale) : ExtendAmount :=
+  AddrScale.casesOn sc .E0 .E1 .E2 .E3
 
 /-- Memory operand `[rb, ri, lsl #amt]` (`zextIdx = false`) or
 `[rb, w_ri, uxtw #amt]` (`zextIdx = true`). -/
@@ -81,14 +83,6 @@ abbrev armAtIdxExtScale (zextIdx : Bool) (rb ri : XReg) (amt : MemExtendAmount) 
     off := .reg
       { reg := if zextIdx then ⟨.W32, zr ri .W32⟩ else ⟨.W64, zr ri .W64⟩,
         ext := { type := if zextIdx then .UXTW else .UXTX, amount := amt } } }
-
-/-- Memory operand `[rb, ri, lsl #amt]`. -/
-abbrev armAtIdxScale (rb ri : XReg) (amt : MemExtendAmount) : AddrExpr :=
-  armAtIdxExtScale false rb ri amt
-
-/-- Memory operand `[rb, w_ri, uxtw #amt]`. -/
-abbrev armAtIdxZextScale (rb ri : XReg) (amt : MemExtendAmount) : AddrExpr :=
-  armAtIdxExtScale true rb ri amt
 
 /-- 64-bit extended-register add `ADD rd, rb, w_ri, uxtw #amt` (`Instr`). -/
 abbrev armAddUxtwI (d rb : Reg) (ri : XReg) (amt : ExtendAmount) : Instr :=
@@ -150,16 +144,12 @@ def armRepeatElement (pattern wBits E : Nat) : Nat :=
 
 /-- True iff `v` encodes a valid ARMv8-A logical bitmask immediate at width `w`. -/
 def armIsValidLogicalImm (w : RegWidth) (v : BitVec 64) : Bool :=
-  let vNat := match w with
-    | .W32 => v.toNat &&& 0xFFFFFFFF
-    | .W64 => v.toNat
+  let vNat : Nat := RegWidth.casesOn w (v.toNat &&& 0xFFFFFFFF) v.toNat
   let wBits := w.bits
   let maxVal := (1 <<< wBits) - 1
   if vNat == 0 || vNat == maxVal then false
   else
-    let sizes := match w with
-      | .W32 => [2, 4, 8, 16, 32]
-      | .W64 => [2, 4, 8, 16, 32, 64]
+    let sizes : List Nat := RegWidth.casesOn w [2, 4, 8, 16, 32] [2, 4, 8, 16, 32, 64]
     sizes.any fun E =>
       let pat := vNat &&& ((1 <<< E) - 1)
       vNat == armRepeatElement pat wBits E && armIsRotatedRunOfOnesAux pat E E
@@ -322,13 +312,13 @@ def armMovImmScr (scr : List (Reg × BitVec 64)) (tmp : XReg) (c64 : BitVec 64) 
   else (armMovImmI tmp c64, armSetScr scr tmp c64)
 
 /-- Scratch-aware `armArgInIns`, reusing `tmp` if already holding `c.setWidth 64`. -/
-def armArgInScr (scr : List (Reg × BitVec 64)) (tmp : XReg) {n : Nat} :
-    PArg Reg Empty ArmCond (.bits n) → Option (List Instr × XReg × List (Reg × BitVec 64))
-  | .gpr (.reg r) => some ([], r, scr)
-  | .gpr .SP => none
-  | .imm c =>
-    let (ins, scr') := armMovImmScr scr tmp (c.setWidth 64)
-    some (ins, tmp, scr')
+def armArgInScr (scr : List (Reg × BitVec 64)) (tmp : XReg) {n : Nat}
+    (pa : PArg Reg Empty ArmCond (.bits n)) : Option (List Instr × XReg × List (Reg × BitVec 64)) :=
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × XReg × List (Reg × BitVec 64))) →
+      Option (List Instr × XReg × List (Reg × BitVec 64))) pa
+    (fun r _ => XRegOrSp.casesOn r (fun r => some ([], r, scr)) none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => let (ins, scr') := armMovImmScr scr tmp (c.setWidth 64); some (ins, tmp, scr')
 
 /-- Load unsigned `n`-bit operand into `tmp` if immediate, or return its GP `XReg` (`Instr`). -/
 def armArgInIns {n : Nat} (tmp : XReg) (pa : PArg Reg Empty ArmCond (.bits n)) :
@@ -336,25 +326,23 @@ def armArgInIns {n : Nat} (tmp : XReg) (pa : PArg Reg Empty ArmCond (.bits n)) :
   (armArgInScr [] tmp pa).map fun (c, r, _) => (c, r)
 
 /-- Load a `.bool` operand into `tmp` if immediate/flag, or return its GP `XReg` (`Instr`). -/
-def armBoolArgInIns (tmp : XReg) : PArg Reg Empty ArmCond .bool → Option (List Instr × XReg)
-  | .gpr (.reg r) => some ([], r)
-  | .gpr .SP => none
-  | .imm b => some (armMovImmI tmp (BitVec.ofNat 64 b.toNat), tmp)
-  | .flag c => some ([armCset64I tmp c], tmp)
+def armBoolArgInIns (tmp : XReg) (pa : PArg Reg Empty ArmCond .bool) : Option (List Instr × XReg) :=
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × XReg)) →
+      Option (List Instr × XReg)) pa
+    (fun r _ => XRegOrSp.casesOn r (fun r => some ([], r)) none)
+    (fun _ _ => none) (fun c _ => some ([armCset64I tmp c], tmp)) (fun b kk => kk b)
+    fun b => some (armMovImmI tmp (BitVec.ofNat 64 b.toNat), tmp)
 
 /-- 12-bit immediate add/sub instruction, flipping sign via `ADD_e`/`SUB_e` for negative imms. -/
 def armAddSubImmI? {n : Nat} (isSub : Bool) (w : RegWidth) (d rx : XReg) (c : BitVec n) :
     Option Instr :=
-  match armImm12? c with
-  | some ei =>
-    some (armIselInsI (if isSub then .SUB_e (.low (.reg d) w) (.low (.reg rx) w) ei
-      else .ADD_e (.low (.reg d) w) (.low (.reg rx) w) ei))
-  | none =>
-    match armImm12? (-c) with
-    | some ei =>
+  Option.casesOn (armImm12? c)
+    (Option.casesOn (armImm12? (-c)) none fun ei =>
       some (armIselInsI (if isSub then .ADD_e (.low (.reg d) w) (.low (.reg rx) w) ei
-        else .SUB_e (.low (.reg d) w) (.low (.reg rx) w) ei))
-    | none => none
+        else .SUB_e (.low (.reg d) w) (.low (.reg rx) w) ei)))
+    fun ei =>
+      some (armIselInsI (if isSub then .SUB_e (.low (.reg d) w) (.low (.reg rx) w) ei
+        else .ADD_e (.low (.reg d) w) (.low (.reg rx) w) ei))
 
 /-- Logical immediate `n - 1` (`7`, `15`, `31`, or `63`) for shift/bit masks. -/
 def armShiftMaskConst (n : Nat) : ConstExpr :=
@@ -377,9 +365,9 @@ def armClearFlags : List Directive :=
 /-- `orr xd, xzr, xs` (`mov xd, xs`, zero-cycle register rename) for GP-to-GP moves;
 `add rd, rs, #0` when either operand is `.SP` (`Instr` builder). -/
 def armMovIns (rd rs : Reg) : List Instr :=
-  match rd, rs with
-  | .reg d, .reg s => [armIselInsI (w := .W64) (.ORR_s (zr d .W64) (xzr .W64) (sh s))]
-  | _, _ => [armIselInsI (w := .W64) (.ADD_e (.low rd .W64) (.low rs .W64) imm0)]
+  let fb := [armIselInsI (w := .W64) (.ADD_e (.low rd .W64) (.low rs .W64) imm0)]
+  XRegOrSp.casesOn rd (fun d => XRegOrSp.casesOn rs
+    (fun s => [armIselInsI (w := .W64) (.ORR_s (zr d .W64) (xzr .W64) (sh s))]) fb) fb
 
 /-- Move `rs` into `rd` (`orr`/`mov` for GP-to-GP, `add #0` for `.SP`), preserving all flags. -/
 def armMov (rd rs : Reg) : List Directive :=
@@ -387,9 +375,7 @@ def armMov (rd rs : Reg) : List Directive :=
 
 /-- Load 64-bit constant `c` into `rd` (`Instr` builder). -/
 def armMoviIns (rd : Reg) (c : BitVec 64) : List Instr :=
-  match rd with
-  | .reg d => armMovImmI d c
-  | .SP => armMovImmI .X16 c ++ [armIselMovToSpI .X16]
+  XRegOrSp.casesOn rd (fun d => armMovImmI d c) (armMovImmI .X16 c ++ [armIselMovToSpI .X16])
 
 /-- Load 64-bit constant `c` into `rd` (routing `.SP` via `.X16`), preserving all flags. -/
 def armMovi (rd : Reg) (c : BitVec 64) : List Directive :=
@@ -397,9 +383,7 @@ def armMovi (rd : Reg) (c : BitVec 64) : List Directive :=
 
 /-- Materialize flag condition `c` into `rd` (`Instr` builder). -/
 def armSetccIns (rd : Reg) (c : ArmCond) : List Instr :=
-  match rd with
-  | .reg d => [armCset64I d c]
-  | .SP => [armCset64I .X16 c, armIselMovToSpI .X16]
+  XRegOrSp.casesOn rd (fun d => [armCset64I d c]) [armCset64I .X16 c, armIselMovToSpI .X16]
 
 /-- Materialize flag condition `c` into `rd` (`0/1`, routing `.SP` via `.X16`), preserving flags. -/
 def armSetcc (rd : Reg) (c : ArmCond) : List Directive :=
@@ -432,12 +416,14 @@ def armFitsUnscaledOff (disp : Int64) : Bool :=
 /-- Return an `UnscaledAddrExpr` when `addr` is an unindexed immediate offset that does not fit
 a scaled unsigned offset at `scale` but fits `LDUR`/`STUR` (`[-256, 255]`). -/
 def armUnscaledAddr? (scale : Nat) (addr : AddrExpr) : Option UnscaledAddrExpr :=
-  match addr.off with
-  | .imm { imm := .int64 disp, index := none } =>
-    if !armFitsScaledOff scale disp && armFitsUnscaledOff disp then
-      some { base := addr.base, imm := .int64 disp }
-    else none
-  | _ => none
+  AddrOff.casesOn addr.off
+    (fun im => ConstExpr.casesOn im.imm (fun _ => none)
+      (fun disp => Option.casesOn im.index
+        (if !armFitsScaledOff scale disp && armFitsUnscaledOff disp then
+          some { base := addr.base, imm := .int64 disp } else none)
+        (fun _ => none))
+      none none (fun _ _ => none) (fun _ _ => none) (fun _ => none) (fun _ => none))
+    (fun _ => none)
 
 /-- True iff `[rb, ri, sc, disp]` lowers via `armSetupAddrIns` as a single hardware indexed
 addressing mode (`disp == 0` and `armMemExtendAmount scale sc` is `some`, zero `.X16`). -/
@@ -547,12 +533,10 @@ def armSetupAddrScr (scr : List (Reg × BitVec 64)) (scale : Nat) (a : AddrArg R
 def armSetupAddrZextScr2 (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (scale : Nat)
     (base idx : Reg) (sc : AddrScale) (disp : Int64) :
     Option (List Instr × AddrExpr × List (Reg × BitVec 64) × Option (ScrAddr Reg)) :=
-  match base, idx with
-  | .reg rb, .reg ri =>
+  XRegOrSp.casesOn base (fun rb => XRegOrSp.casesOn idx (fun ri =>
     if armAddrIdxValid scale sc disp then
       some (armSetupIdxDispAddrScr scr sa true scale rb ri sc disp)
-    else none
-  | _, _ => none
+    else none) none) none
 
 /-- Compute effective `AddrExpr` for `base + ((zext 32 64 idx) <<< sc.shift) + disp` (`Instr`). -/
 def armSetupAddrZextIns (scale : Nat) (base idx : Reg) (sc : AddrScale) (disp : Int64) :
@@ -617,10 +601,11 @@ def armStoreDirI (t : Ty) (s : XRegOrXzr) (addr : AddrExpr) : Option Instr :=
   | _ => none
 
 /-- Address validity gate for AArch64 scalar loads/stores at byte access size `scale`. -/
-def armAddrValid (scale : Nat) : AddrArg Reg → Bool
-  | .baseIdxDisp (.reg _) (.reg _) sc disp => armAddrIdxValid scale sc disp
-  | .baseIdxDisp .. => false
-  | _ => true
+def armAddrValid (scale : Nat) (a : AddrArg Reg) : Bool :=
+  AddrArg.casesOn a (fun _ _ => true)
+    (fun b i sc disp => XRegOrSp.casesOn b
+      (fun _ => XRegOrSp.casesOn i (fun _ => armAddrIdxValid scale sc disp) false) false)
+    (fun _ => true)
 
 /-- Single sign-extending load `Instr` (`ldrsb`/`ldrsh`/`ldrsw`, or `ldursb`/`ldursh`/`ldursw`
 for unscaled signed offsets in `[-256, 255]`) into 64-bit `x_d`. -/
@@ -642,14 +627,11 @@ def armLoadSextDirI (m : Nat) (d : XReg) (addr : AddrExpr) : Option Instr :=
 
 /-- Shared tail builder for `armLoadSextIns` and `armLoadSextZextIdxIns`. -/
 def armLoadSextTailIns (m : Nat) (rd : Reg) (setup : List Instr) (addr : AddrExpr) :
-    Option (List Instr × FlagMask) := do
-  match rd with
-  | .reg d =>
-    let dir ← armLoadSextDirI m d addr
-    some (setup ++ [dir], maskNone)
-  | .SP =>
-    let dir ← armLoadSextDirI m .X16 addr
-    some (setup ++ [dir, armIselMovToSpI .X16], maskNone)
+    Option (List Instr × FlagMask) :=
+  XRegOrSp.casesOn rd
+    (fun d => (armLoadSextDirI m d addr) >>= fun dir => some (setup ++ [dir], maskNone))
+    ((armLoadSextDirI m .X16 addr) >>= fun dir =>
+      some (setup ++ [dir, armIselMovToSpI .X16], maskNone))
 
 /-- Scratch-constant + scratch-address aware `armLoadSext` (`Instr` builder). -/
 def armLoadSextAddrScrIns (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
@@ -662,9 +644,8 @@ def armLoadSextAddrScrIns (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr 
     else
       let (setup, addr, scr1, sa1) := armSetupAddrScr2 scr sa scale a
       let (ci, cl) ← armLoadSextTailIns m rd setup addr
-      let (scrOut, saOut) := match rd with
-        | .reg _ => (scr1, sa1)
-        | .SP => (armKillScr [.reg .X16] scr1, none)
+      let (scrOut, saOut) := XRegOrSp.casesOn rd (fun _ => (scr1, sa1))
+        (armKillScr [.reg .X16] scr1, none)
       some (ci, cl, scrOut, saOut)
 
 /-- Scratch-constant + scratch-address aware `armLoadSext`. -/
@@ -682,9 +663,8 @@ def armLoadSextZextIdxAddrScrIns (scr : List (Reg × BitVec 64)) (sa : Option (S
     let scale ← armMemScale (.bits m)
     let (setup, addr, scr1, sa1) ← armSetupAddrZextScr2 scr sa scale base idx sc disp
     let (ci, cl) ← armLoadSextTailIns m rd setup addr
-    let (scrOut, saOut) := match rd with
-      | .reg _ => (scr1, sa1)
-      | .SP => (armKillScr [.reg .X16] scr1, none)
+    let (scrOut, saOut) := XRegOrSp.casesOn rd (fun _ => (scr1, sa1))
+      (armKillScr [.reg .X16] scr1, none)
     some (ci, cl, scrOut, saOut)
 
 /-- Scratch-constant + scratch-address aware `armLoadSextZextIdx`. -/
@@ -715,14 +695,11 @@ def armLoadSextZextIdx (m n : Nat) (rd base idx : Reg) (sc : AddrScale) (disp : 
 
 /-- Shared tail builder for `armLoadIns` and `armLoadZextIdxIns`. -/
 def armLoadTailIns (t : Ty) (rd : Reg) (setup : List Instr) (addr : AddrExpr) :
-    Option (List Instr × FlagMask) := do
-  match rd with
-  | .reg d =>
-    let dir ← armLoadDirI t d addr
-    some (setup ++ [dir], maskNone)
-  | .SP =>
-    let dir ← armLoadDirI t .X16 addr
-    some (setup ++ [dir, armIselMovToSpI .X16], maskNone)
+    Option (List Instr × FlagMask) :=
+  XRegOrSp.casesOn rd
+    (fun d => (armLoadDirI t d addr) >>= fun dir => some (setup ++ [dir], maskNone))
+    ((armLoadDirI t .X16 addr) >>= fun dir =>
+      some (setup ++ [dir, armIselMovToSpI .X16], maskNone))
 
 /-- Scratch-constant + scratch-address aware `armLoad` (`Instr` builder). -/
 def armLoadAddrScrIns (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (t : Ty)
@@ -733,9 +710,8 @@ def armLoadAddrScrIns (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)
   else
     let (setup, addr, scr1, sa1) := armSetupAddrScr2 scr sa scale a
     let (ci, cl) ← armLoadTailIns t rd setup addr
-    let (scrOut, saOut) := match rd with
-      | .reg _ => (scr1, sa1)
-      | .SP => (armKillScr [.reg .X16] scr1, none)
+    let (scrOut, saOut) := XRegOrSp.casesOn rd (fun _ => (scr1, sa1))
+      (armKillScr [.reg .X16] scr1, none)
     some (ci, cl, scrOut, saOut)
 
 /-- Scratch-constant + scratch-address aware `armLoad`. -/
@@ -751,9 +727,8 @@ def armLoadZextIdxAddrScrIns (scr : List (Reg × BitVec 64)) (sa : Option (ScrAd
   let scale ← armMemScale t
   let (setup, addr, scr1, sa1) ← armSetupAddrZextScr2 scr sa scale base idx sc disp
   let (ci, cl) ← armLoadTailIns t rd setup addr
-  let (scrOut, saOut) := match rd with
-    | .reg _ => (scr1, sa1)
-    | .SP => (armKillScr [.reg .X16] scr1, none)
+  let (scrOut, saOut) := XRegOrSp.casesOn rd (fun _ => (scr1, sa1))
+    (armKillScr [.reg .X16] scr1, none)
   some (ci, cl, scrOut, saOut)
 
 /-- Scratch-constant + scratch-address aware `armLoadZextIdx`. -/
@@ -804,23 +779,28 @@ def armLoadZextIdx (t : Ty) (rd base idx : Reg) (sc : AddrScale) (disp : Int64) 
   emitCleanPair (armLoadZextIdxIns t rd base idx sc disp)
 
 /-- Scratch-aware `armStoreValInIns`, reusing `.X17` across consecutive constant stores. -/
-def armStoreValInScr (scr : List (Reg × BitVec 64)) :
-    (t : Ty) → PArg Reg Empty ArmCond t → Option (List Instr × XRegOrXzr × List (Reg × BitVec 64))
-  | .bool, .gpr (.reg r) => some ([], .reg r, scr)
-  | .bool, .gpr .SP => some ([armIselMovToXI .X17 .SP], .reg .X17, armKillScr [.reg .X17] scr)
-  | .bool, .imm false => some ([], .XZR, scr)
-  | .bool, .imm true =>
-    let (c, scr') := armMovImmScr scr .X17 1#64
-    some (c, .reg .X17, scr')
-  | .bool, .flag c => some ([armCset64I .X17 c], .reg .X17, armKillScr [.reg .X17] scr)
-  | .bits _, .gpr (.reg r) => some ([], .reg r, scr)
-  | .bits _, .gpr .SP => some ([armIselMovToXI .X17 .SP], .reg .X17, armKillScr [.reg .X17] scr)
-  | .bits n, .imm c =>
-    if c == 0#n then some ([], .XZR, scr)
-    else
-      let (ci, scr') := armMovImmScr scr .X17 (c.setWidth 64)
-      some (ci, .reg .X17, scr')
-  | _, _ => none
+def armStoreValInScr (scr : List (Reg × BitVec 64)) (t : Ty)
+    (pa : PArg Reg Empty ArmCond t) : Option (List Instr × XRegOrXzr × List (Reg × BitVec 64)) :=
+  let spRes := some ([armIselMovToXI .X17 .SP], .reg .X17, armKillScr [.reg .X17] scr)
+  Ty.casesOn (motive := fun t => PArg Reg Empty ArmCond t →
+      Option (List Instr × XRegOrXzr × List (Reg × BitVec 64))) t
+    (fun pa => PArg.casesOn (motive := fun t _ => (Val t →
+        Option (List Instr × XRegOrXzr × List (Reg × BitVec 64))) →
+        Option (List Instr × XRegOrXzr × List (Reg × BitVec 64))) pa
+      (fun r _ => XRegOrSp.casesOn r (fun r => some ([], .reg r, scr)) spRes)
+      (fun _ _ => none)
+      (fun c _ => some ([armCset64I .X17 c], .reg .X17, armKillScr [.reg .X17] scr))
+      (fun b kk => kk b) fun b => Bool.casesOn b
+        (some ([], .XZR, scr))
+        (let (c, scr') := armMovImmScr scr .X17 1#64; some (c, .reg .X17, scr')))
+    (fun n pa => PArg.casesOn (motive := fun t _ => (Val t →
+        Option (List Instr × XRegOrXzr × List (Reg × BitVec 64))) →
+        Option (List Instr × XRegOrXzr × List (Reg × BitVec 64))) pa
+      (fun r _ => XRegOrSp.casesOn r (fun r => some ([], .reg r, scr)) spRes)
+      (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c) fun c =>
+        if c == 0#n then some ([], .XZR, scr)
+        else let (ci, scr') := armMovImmScr scr .X17 (c.setWidth 64); some (ci, .reg .X17, scr'))
+    (fun _ _ => none) (fun _ _ _ => none) pa
 
 /-- Materialize stored operand `pa` into `.X17` (or return its `XReg`/`.XZR`) (`Instr` builder). -/
 def armStoreValInIns (t : Ty) (pa : PArg Reg Empty ArmCond t) : Option (List Instr × XRegOrXzr) :=
@@ -925,160 +905,189 @@ def armBoolAndOrIns (isOr : Bool) (pa pb : PArg Reg Empty ArmCond .bool) (d : XR
     if c1 == c2 then [armCset64I d c1]
     else if c1 == armNegCond c2 then armMovImmI d (BitVec.ofNat 64 isOr.toNat)
     else armCset64I .X16 c1 :: andOrFlagGpr c2 .X16
-  let fallback : Option (List Instr × FlagMask) := do
-    let (ca, ra) ← armBoolArgInIns .X16 pa
-    let (cb, rb) ← armBoolArgInIns .X17 pb
-    let insDir := if isOr then binBool (.ORR_s (zr d .W32) (zr ra .W32) (sh rb))
-      else binBool (.AND_s (zr d .W32) (zr ra .W32) (sh rb))
-    some (ca ++ cb ++ [insDir], maskNone)
-  match pa with
-  | .gpr (.reg r) =>
-    match pb with
-    | .flag c => some (andOrFlagGpr c r, maskNone)
-    | .imm b =>
-      if b == isOr then some (armMovImmI d (BitVec.ofNat 64 isOr.toNat), maskNone)
-      else some ([binBool (.ORR_s (zr d .W32) (xzr .W32) (sh r))], maskNone)
-    | _ => fallback
-  | .flag c1 =>
-    match pb with
-    | .gpr (.reg r) => some (andOrFlagGpr c1 r, maskNone)
-    | .flag c2 => some (andOrFlags c1 c2, maskNone)
-    | .imm b =>
-      if b == isOr then some (armMovImmI d (BitVec.ofNat 64 isOr.toNat), maskNone)
-      else some ([armCset64I d c1], maskNone)
-    | _ => fallback
-  | .imm b =>
-    match pb with
-    | .gpr (.reg r) =>
-      if b == isOr then some (armMovImmI d (BitVec.ofNat 64 isOr.toNat), maskNone)
-      else some ([binBool (.ORR_s (zr d .W32) (xzr .W32) (sh r))], maskNone)
-    | .flag c =>
-      if b == isOr then some (armMovImmI d (BitVec.ofNat 64 isOr.toNat), maskNone)
-      else some ([armCset64I d c], maskNone)
-    | _ => fallback
-  | _ => fallback
+  let fb (a b : PArg Reg Empty ArmCond .bool) : Option (List Instr × FlagMask) :=
+    armBoolArgInIns .X16 a >>= fun p1 => armBoolArgInIns .X17 b >>= fun p2 =>
+      let insDir := if isOr then binBool (.ORR_s (zr d .W32) (zr p1.2 .W32) (sh p2.2))
+        else binBool (.AND_s (zr d .W32) (zr p1.2 .W32) (sh p2.2))
+      some (p1.1 ++ p2.1 ++ [insDir], maskNone)
+  let onRegImm (r : XReg) (b : Bool) :=
+    if b == isOr then some (armMovImmI d (BitVec.ofNat 64 isOr.toNat), maskNone)
+    else some ([binBool (.ORR_s (zr d .W32) (xzr .W32) (sh r))], maskNone)
+  let onFlagImm (c : ArmCond) (b : Bool) :=
+    if b == isOr then some (armMovImmI d (BitVec.ofNat 64 isOr.toNat), maskNone)
+    else some ([armCset64I d c], maskNone)
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r1 _ => XRegOrSp.casesOn r1 (fun r =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb
+        (fun r2 _ => fb (.gpr (.reg r)) (.gpr r2)) (fun v _ => Empty.elim v)
+        (fun c _ => some (andOrFlagGpr c r, maskNone)) (fun b kk => kk b) (onRegImm r))
+      (fb (.gpr .SP) pb))
+    (fun v _ => Empty.elim v)
+    (fun c1 _ => PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) pb
+      (fun r2 _ => XRegOrSp.casesOn r2 (fun r => some (andOrFlagGpr c1 r, maskNone))
+        (fb (.flag c1) (.gpr .SP)))
+      (fun v _ => Empty.elim v)
+      (fun c2 _ => some (andOrFlags c1 c2, maskNone)) (fun b kk => kk b) (onFlagImm c1))
+    (fun b kk => kk b) fun b =>
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pb
+        (fun r2 _ => XRegOrSp.casesOn r2 (fun r => onRegImm r b) (fb (.imm b) (.gpr .SP)))
+        (fun v _ => Empty.elim v)
+        (fun c _ => onFlagImm c b) (fun b2 kk => kk b2) (fun b2 => fb (.imm b) (.imm b2))
 
 /-- Builder for boolean `.xor` into GP register `d` (`Instr` builder). -/
 def armBoolXorIns (pa pb : PArg Reg Empty ArmCond .bool) (d : XReg) :
     Option (List Instr × FlagMask) :=
+  let R := Option (List Instr × FlagMask)
   let binBool (op : Operation .W32) := armIselInsI op
   let xorRegImm (r : XReg) (b : Bool) : List Instr :=
     if b then [binBool (.EOR_i (.low (.reg d) .W32) (zr r .W32) (.int64 1))]
     else [binBool (.ORR_s (zr d .W32) (xzr .W32) (sh r))]
-  let fallback : Option (List Instr × FlagMask) := do
-    let (ca, ra) ← armBoolArgInIns .X16 pa
-    let (cb, rb) ← armBoolArgInIns .X17 pb
-    some (ca ++ cb ++ [binBool (.EOR_s (zr d .W32) (zr ra .W32) (sh rb))], maskNone)
-  match pa with
-  | .gpr (.reg r) => match pb with | .imm b => some (xorRegImm r b, maskNone) | _ => fallback
-  | .flag c => match pb with
-    | .imm b => some ([armCset64I d (if b then armNegCond c else c)], maskNone)
-    | _ => fallback
-  | .imm b => match pb with
-    | .gpr (.reg r) => some (xorRegImm r b, maskNone)
-    | .flag c => some ([armCset64I d (if b then armNegCond c else c)], maskNone)
-    | _ => fallback
-  | _ => fallback
+  let xorFlagImm (c : ArmCond) (b : Bool) : R :=
+    some ([armCset64I d (if b then armNegCond c else c)], maskNone)
+  let fb (a b : PArg Reg Empty ArmCond .bool) : R :=
+    armBoolArgInIns .X16 a >>= fun p1 => armBoolArgInIns .X17 b >>= fun p2 =>
+      some (p1.1 ++ p2.1 ++ [binBool (.EOR_s (zr d .W32) (zr p1.2 .W32) (sh p2.2))], maskNone)
+  PArg.casesOn (motive := fun t _ => (Val t → R) → R) pa
+    (fun r1 _ => XRegOrSp.casesOn r1 (fun r =>
+      PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+        (fun r2 _ => fb (.gpr (.reg r)) (.gpr r2)) (fun v _ => Empty.elim v)
+        (fun c _ => fb (.gpr (.reg r)) (.flag c)) (fun b kk => kk b)
+        (fun b => some (xorRegImm r b, maskNone))) (fb (.gpr .SP) pb))
+    (fun v _ => Empty.elim v)
+    (fun c _ => PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+      (fun r2 _ => fb (.flag c) (.gpr r2)) (fun v _ => Empty.elim v)
+      (fun c2 _ => fb (.flag c) (.flag c2)) (fun b kk => kk b) (xorFlagImm c))
+    (fun b kk => kk b) fun b =>
+      PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+        (fun r2 _ => XRegOrSp.casesOn r2 (fun r => some (xorRegImm r b, maskNone))
+          (fb (.imm b) (.gpr .SP)))
+        (fun v _ => Empty.elim v)
+        (fun c _ => xorFlagImm c b) (fun b2 kk => kk b2) (fun b2 => fb (.imm b) (.imm b2))
 
 /-- Emit boolean `copy`, `and`, `or`, `xor`, or `not` into GP register `d` (`Instr` builder). -/
 def armBoolOpIns {sig : List Ty} (code : OpCode sig [.bool])
     (pas : Tup (PArg Reg Empty ArmCond) sig) (d : XReg) : Option (List Instr × FlagMask) :=
+  let R := Option (List Instr × FlagMask)
   let binBool (op : Operation .W32) := armIselInsI op
-  match code with
-  | .copy .bool => match pas.1 with
-    | .gpr (.reg r) => some ([binBool (.ORR_s (zr d .W32) (xzr .W32) (sh r))], maskNone)
-    | .imm b => some (armMovImmI d (BitVec.ofNat 64 b.toNat), maskNone)
-    | .flag c => some ([armCset64I d c], maskNone)
-    | _ => none
-  | .not .bool => match pas.1 with
-    | .imm b => some (armMovImmI d (BitVec.ofNat 64 (!b).toNat), maskNone)
-    | .flag c => some ([armCset64I d (armNegCond c)], maskNone)
-    | .gpr (.reg r) =>
-      some ([binBool (.EOR_i (.low (.reg d) .W32) (zr r .W32) (.int64 1))], maskNone)
-    | _ => none
-  | .and .bool => armBoolAndOrIns false pas.1 pas.2.1 d
-  | .or .bool => armBoolAndOrIns true pas.1 pas.2.1 d
-  | .xor .bool => armBoolXorIns pas.1 pas.2.1 d
-  | _ => none
+  let n0 {γ : Type} (_ : γ) : R := none
+  let n1 {α : Type} {γ : α → Type} (a : α) (_ : γ a) : R := none
+  let n2 {α β : Type} {γ : α → β → Type} (a : α) (b : β) (_ : γ a b) : R := none
+  let n3 {α β δ : Type} {γ : α → β → δ → Type} (a : α) (b : β) (c : δ) (_ : γ a b c) : R := none
+  let onBool1 (f : PArg Reg Empty ArmCond .bool → R) (t : Ty) :
+      Tup (PArg Reg Empty ArmCond) [t] → R :=
+    Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t] → R) t
+      (fun p => f p.1) (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+  let onBool2 (f : PArg Reg Empty ArmCond .bool → PArg Reg Empty ArmCond .bool → R) (t : Ty) :
+      Tup (PArg Reg Empty ArmCond) [t, t] → R :=
+    Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t, t] → R) t
+      (fun p => f p.1 p.2.1) (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+  @OpCode.casesOn (fun s _ _ => Tup (PArg Reg Empty ArmCond) s → R) sig [.bool] code
+    (onBool1 fun p => PArg.casesOn (motive := fun t _ => (Val t → R) → R) p
+      (fun r _ => XRegOrSp.casesOn r
+        (fun r => some ([binBool (.ORR_s (zr d .W32) (xzr .W32) (sh r))], maskNone)) none)
+      (fun _ _ => none) (fun c _ => some ([armCset64I d c], maskNone)) (fun b kk => kk b)
+      fun b => some (armMovImmI d (BitVec.ofNat 64 b.toNat), maskNone))
+    n1 n1 n1 n1
+    (onBool2 fun a b => armBoolAndOrIns false a b d)
+    (onBool2 fun a b => armBoolAndOrIns true a b d)
+    (onBool2 fun a b => armBoolXorIns a b d)
+    (onBool1 fun p => PArg.casesOn (motive := fun t _ => (Val t → R) → R) p
+      (fun r _ => XRegOrSp.casesOn r
+        (fun r => some ([binBool (.EOR_i (.low (.reg d) .W32) (zr r .W32) (.int64 1))], maskNone))
+        none)
+      (fun _ _ => none) (fun c _ => some ([armCset64I d (armNegCond c)], maskNone))
+      (fun b kk => kk b) fun b => some (armMovImmI d (BitVec.ofNat 64 (!b).toNat), maskNone))
+    n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => n0) n1 (fun _ _ _ => n0)
+    n2 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n1 n2 n2 (fun _ _ _ => n0) n2 n1 n2 n2
+    n0 n0 n0 n2 n1 n2 n3 n3 n2 n2 n1 n1 n1 n1 n1 n1 n1 n1 (fun _ _ _ _ => n0)
+    n2 n2 n2 n2 n2 n2 n1 n1 pas
 
 /-- Copy `n`-bit value (`n ∈ {8, 16, 32, 64}`) from `pa` into GP register `d` (`Instr` builder). -/
 def armCopyBitsIns (n : Nat) (pa : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
     Option (List Instr × FlagMask) :=
   let w := armWidthOf n
-  match pa with
-  | .gpr (.reg r) => some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone)
-  | .gpr .SP => none
-  | .imm c => some (armMovImmI d (c.setWidth 64), maskNone)
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => XRegOrSp.casesOn r
+      (fun r => some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone)) none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some (armMovImmI d (c.setWidth 64), maskNone)
 
 /-- Zero-extension `zext m n` (`Instr` builder). -/
 def armZextOpIns (m n : Nat) (pa : PArg Reg Empty ArmCond (.bits m)) (d : XReg) :
     Option (List Instr × FlagMask) :=
   if !([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble m n) then none
-  else match pa with
-    | .imm c => some (armMovImmI d ((c.setWidth n).setWidth 64), maskNone)
-    | .gpr .SP => none
-    | .gpr (.reg r) =>
+  else PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => XRegOrSp.casesOn r (fun r =>
       if m == 8 then some ([armIselInsI (.UBFM (zr d .W64) (zr r .W64) 0 7)], maskNone)
       else if m == 16 then some ([armIselInsI (.UBFM (zr d .W64) (zr r .W64) 0 15)], maskNone)
       else if m == 32 then some ([armIselInsI (.ORR_s (zr d .W32) (xzr .W32) (sh r))], maskNone)
-      else some ([armIselInsI (.ORR_s (zr d .W64) (xzr .W64) (sh r))], maskNone)
+      else some ([armIselInsI (.ORR_s (zr d .W64) (xzr .W64) (sh r))], maskNone)) none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some (armMovImmI d ((c.setWidth n).setWidth 64), maskNone)
 
 /-- Sign-extension `sext m n` (`Instr` builder). -/
 def armSextOpIns (m n : Nat) (pa : PArg Reg Empty ArmCond (.bits m)) (d : XReg) :
     Option (List Instr × FlagMask) :=
   if !([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble m n) then none
-  else match pa with
-    | .imm c => some (armMovImmI d ((c.signExtend n).setWidth 64), maskNone)
-    | .gpr .SP => none
-    | .gpr (.reg r) =>
+  else PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => XRegOrSp.casesOn r (fun r =>
       let w := armWidthOf n
       if m == 8 then some ([armIselInsI (.SBFM (zr d w) (zr r w) 0 7)], maskNone)
       else if m == 16 then some ([armIselInsI (.SBFM (zr d w) (zr r w) 0 15)], maskNone)
       else if m == 32 then some ([armIselInsI (.SBFM (zr d w) (zr r w) 0 31)], maskNone)
-      else some ([armIselInsI (.ORR_s (zr d .W64) (xzr .W64) (sh r))], maskNone)
+      else some ([armIselInsI (.ORR_s (zr d .W64) (xzr .W64) (sh r))], maskNone)) none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some (armMovImmI d ((c.signExtend n).setWidth 64), maskNone)
 
 /-- Truncation `trunc m n` (`Instr` builder). -/
 def armTruncOpIns (m n : Nat) (pa : PArg Reg Empty ArmCond (.bits m)) (d : XReg) :
     Option (List Instr × FlagMask) :=
   if !([8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble n m) then none
-  else match pa with
-    | .imm c => some (armMovImmI d ((c.setWidth n).setWidth 64), maskNone)
-    | .gpr .SP => none
-    | .gpr (.reg r) =>
-      let w := armWidthOf n
-      some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone)
+  else PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => XRegOrSp.casesOn r (fun r =>
+      let w := armWidthOf n; some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone)) none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => some (armMovImmI d ((c.setWidth n).setWidth 64), maskNone)
 
 /-- Materialize `.bool` operand as `0/1` in `n`-bit register `d` (`Instr` builder). -/
 def armOfBoolOpIns (n : Nat) (pa : PArg Reg Empty ArmCond .bool) (d : XReg) :
     Option (List Instr × FlagMask) :=
   if ![8, 16, 32, 64].contains n then none
-  else match pa with
-    | .gpr (.reg r) => some ([armIselInsI (.UBFM (zr d .W64) (zr r .W64) 0 7)], maskNone)
-    | .gpr .SP => none
-    | .imm b => some (armMovImmI d (BitVec.ofNat 64 b.toNat), maskNone)
-    | .flag c => some ([armCset64I d c], maskNone)
+  else PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+      Option (List Instr × FlagMask)) pa
+    (fun r _ => XRegOrSp.casesOn r
+      (fun r => some ([armIselInsI (.UBFM (zr d .W64) (zr r .W64) 0 7)], maskNone)) none)
+    (fun _ _ => none) (fun c _ => some ([armCset64I d c], maskNone)) (fun b kk => kk b)
+    fun b => some (armMovImmI d (BitVec.ofNat 64 b.toNat), maskNone)
 
 /-- Wrapping binary ALU ops (`add`, `sub`, `mul`, `and`, `or`, `xor`) at `[8, 16, 32, 64]`. -/
 inductive ArmBinK | add | sub | mul | and | or | xor
 
 abbrev armBinDirI (k : ArmBinK) (w : RegWidth) (d ra rb : XReg) : Instr :=
-  match k with
-  | .add => armIselInsI (.ADD_s (zr d w) (zr ra w) (sh rb))
-  | .sub => armIselInsI (.SUB_s (zr d w) (zr ra w) (sh rb))
-  | .mul => armIselInsI (.MADD (zr d w) (zr ra w) (zr rb w) (xzr w))
-  | .and => armIselInsI (.AND_s (zr d w) (zr ra w) (sh rb))
-  | .or => armIselInsI (.ORR_s (zr d w) (zr ra w) (sh rb))
-  | .xor => armIselInsI (.EOR_s (zr d w) (zr ra w) (sh rb))
+  ArmBinK.casesOn k
+    (armIselInsI (.ADD_s (zr d w) (zr ra w) (sh rb)))
+    (armIselInsI (.SUB_s (zr d w) (zr ra w) (sh rb)))
+    (armIselInsI (.MADD (zr d w) (zr ra w) (zr rb w) (xzr w)))
+    (armIselInsI (.AND_s (zr d w) (zr ra w) (sh rb)))
+    (armIselInsI (.ORR_s (zr d w) (zr ra w) (sh rb)))
+    (armIselInsI (.EOR_s (zr d w) (zr ra w) (sh rb)))
 
 abbrev armBinDir (k : ArmBinK) (w : RegWidth) (d ra rb : XReg) : Directive :=
   .instr (armBinDirI k w d ra rb)
 
 abbrev armLogicImmDirI (k : ArmBinK) (w : RegWidth) (d ra : XReg) (imm : Int64) : Option Instr :=
-  match k with
-  | .and => some (armIselInsI (.AND_i (.low (.reg d) w) (zr ra w) (.int64 imm)))
-  | .or => some (armIselInsI (.ORR_i (.low (.reg d) w) (zr ra w) (.int64 imm)))
-  | .xor => some (armIselInsI (.EOR_i (.low (.reg d) w) (zr ra w) (.int64 imm)))
-  | _ => none
+  ArmBinK.casesOn k none none none
+    (some (armIselInsI (.AND_i (.low (.reg d) w) (zr ra w) (.int64 imm))))
+    (some (armIselInsI (.ORR_i (.low (.reg d) w) (zr ra w) (.int64 imm))))
+    (some (armIselInsI (.EOR_i (.low (.reg d) w) (zr ra w) (.int64 imm))))
 
 /-- Shift amount `k < n` if `c == 1#n <<< k`. -/
 def armPow2Shift? {n : Nat} (c : BitVec n) : Option Nat :=
@@ -1107,20 +1116,14 @@ even multiplier `c == ((1#n <<< kAdd) + 1#n) <<< kShl` (e.g. `6, 10, 12, 18, 20,
 lowering `r * c` to `add d, r, r, lsl #kAdd; lsl d, d, #kShl` with zero scratch clobber. -/
 def armMulShiftAdd? {n : Nat} (c : BitVec n) : Option (Nat × Nat) :=
   if c == 0#n then none
-  else
-    match (List.range n).find? fun k => c.getLsbD k with
-    | some kShl =>
-      if kShl == 0 then none
-      else
-        match armPow2Plus1Shift? (c >>> kShl) with
-        | some kAdd =>
-          if Nat.blt (kAdd + kShl) n && ((((1#n <<< kAdd) + 1#n) <<< kShl) == c) then
-            some (kAdd, kShl)
-          else none
-        | none => none
-    | none => none
+  else Option.casesOn ((List.range n).find? fun k => c.getLsbD k) none fun kShl =>
+    if kShl == 0 then none
+    else Option.casesOn (armPow2Plus1Shift? (c >>> kShl)) none fun kAdd =>
+      if Nat.blt (kAdd + kShl) n && ((((1#n <<< kAdd) + 1#n) <<< kShl) == c) then
+        some (kAdd, kShl)
+      else none
 
-/-- Scratch-aware `armMulRegImmIns` avoiding `MADD` for `0`, `-1`, `±2^k`, `2^k ± 1`, `1 - 2^k`,
+/-- Scratch-aware `armMulRegImmScrIns` avoiding `MADD` for `0`, `-1`, `±2^k`, `2^k ± 1`, `1 - 2^k`,
 and popcount-2 shift-add constants `((1 <<< kAdd) + 1) <<< kShl`. -/
 def armMulRegImmScrIns (scr : List (Reg × BitVec 64)) {n : Nat} (w : RegWidth) (d r : XReg)
     (imm : BitVec n) : List Instr × List (Reg × BitVec 64) :=
@@ -1164,101 +1167,93 @@ def armMulRegImmIns {n : Nat} (w : RegWidth) (d r : XReg) (imm : BitVec n) : Lis
 /-- Scratch-aware `armBinOpIns`. -/
 def armBinOpScrIns (scr : List (Reg × BitVec 64)) (k : ArmBinK) (n : Nat)
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
-    Option (List Instr × FlagMask × List (Reg × BitVec 64)) := do
+    Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
   if ![8, 16, 32, 64].contains n then none
   else
     let w := armWidthOf n
-    match k, pa, pb with
-    | .add, .gpr (.reg ra), .imm cb =>
-      match armAddSubImmI? false w d ra cb with
-      | some dir => some ([dir], maskNone, scr)
-      | none =>
-        let (cb', rb, scr') ← armArgInScr scr .X17 pb
-        some (cb' ++ [armBinDirI k w d ra rb], maskNone, scr')
-    | .add, .imm ca, .gpr (.reg rb) =>
-      match armAddSubImmI? false w d rb ca with
-      | some dir => some ([dir], maskNone, scr)
-      | none =>
-        let (ca', ra, scr') ← armArgInScr scr .X16 pa
-        some (ca' ++ [armBinDirI k w d ra rb], maskNone, scr')
-    | .sub, .gpr (.reg ra), .imm cb =>
-      match armAddSubImmI? true w d ra cb with
-      | some dir => some ([dir], maskNone, scr)
-      | none =>
-        let (cb', rb, scr') ← armArgInScr scr .X17 pb
-        some (cb' ++ [armBinDirI k w d ra rb], maskNone, scr')
-    | .sub, .imm ca, .gpr (.reg rb) =>
-      if ca == 0#n then
-        some ([armIselInsI (.SUB_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-      else if ca == ~~~0#n then
-        some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-      else
-        let (ca', ra, scr') ← armArgInScr scr .X16 pa
-        some (ca' ++ [armBinDirI k w d ra rb], maskNone, scr')
-    | .mul, .gpr (.reg ra), .imm cb =>
-      let (ci, scr') := armMulRegImmScrIns scr w d ra cb
-      some (ci, maskNone, scr')
-    | .mul, .imm ca, .gpr (.reg rb) =>
-      let (ci, scr') := armMulRegImmScrIns scr w d rb ca
-      some (ci, maskNone, scr')
-    | .and, .gpr (.reg ra), .imm cb
-    | .or, .gpr (.reg ra), .imm cb
-    | .xor, .gpr (.reg ra), .imm cb =>
-      let c64 := cb.setWidth 64
-      if cb == 0#n then
-        match k with
-        | .and => some (armMovImmI d 0#64, maskNone, scr)
-        | _ => some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh ra))], maskNone, scr)
-      else if cb == ~~~0#n then
-        match k with
-        | .and => some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh ra))], maskNone, scr)
-        | .or => some (armMovImmI d c64, maskNone, scr)
-        | _ => some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh ra))], maskNone, scr)
+    let fb (a b : PArg Reg Empty ArmCond (.bits n)) :
+        Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
+      armArgInScr scr .X16 a >>= fun p1 => armArgInScr p1.2.2 .X17 b >>= fun p2 =>
+        some (p1.1 ++ p2.1 ++ [armBinDirI k w d p1.2.1 p2.2.1], maskNone, p2.2.2)
+    let onBitImm (r : XReg) (c : BitVec n) (isLhs : Bool) :=
+      let c64 := c.setWidth 64
+      if c == 0#n then
+        ArmBinK.casesOn k
+          (some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some (armMovImmI d 0#64, maskNone, scr))
+          (some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+      else if c == ~~~0#n then
+        ArmBinK.casesOn k
+          (some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh r))], maskNone, scr))
+          (some (armMovImmI d c64, maskNone, scr))
+          (some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh r))], maskNone, scr))
       else if armIsValidLogicalImm w c64 then
-        let dir ← armLogicImmDirI k w d ra (Int64.ofBitVec c64)
-        some ([dir], maskNone, scr)
-      else if (n == 8 || n == 16) && armIsValidLogicalImm .W32 (cb.signExtend 64) then
-        let dir ← armLogicImmDirI k .W32 d ra (Int64.ofBitVec (cb.signExtend 64))
-        some ([dir], maskNone, scr)
+        (armLogicImmDirI k w d r (Int64.ofBitVec c64)) >>= fun dir => some ([dir], maskNone, scr)
+      else if (n == 8 || n == 16) && armIsValidLogicalImm .W32 (c.signExtend 64) then
+        (armLogicImmDirI k .W32 d r (Int64.ofBitVec (c.signExtend 64))) >>= fun dir =>
+          some ([dir], maskNone, scr)
       else if (n == 8 || n == 16) &&
-          armIsValidLogicalImm .W32 (BitVec.ofNat 64 (armRepeatElement cb.toNat 32 n)) then
-        let dir ← armLogicImmDirI k .W32 d ra
-          (Int64.ofBitVec (BitVec.ofNat 64 (armRepeatElement cb.toNat 32 n)))
-        some ([dir], maskNone, scr)
+          armIsValidLogicalImm .W32 (BitVec.ofNat 64 (armRepeatElement c.toNat 32 n)) then
+        (armLogicImmDirI k .W32 d r
+          (Int64.ofBitVec (BitVec.ofNat 64 (armRepeatElement c.toNat 32 n)))) >>= fun dir =>
+          some ([dir], maskNone, scr)
+      else if isLhs then
+        (armArgInScr scr .X16 (.imm c)) >>= fun p =>
+          some (p.1 ++ [armBinDirI k w d p.2.1 r], maskNone, p.2.2)
       else
-        let (cb', rb, scr') ← armArgInScr scr .X17 pb
-        some (cb' ++ [armBinDirI k w d ra rb], maskNone, scr')
-    | .and, .imm ca, .gpr (.reg rb)
-    | .or, .imm ca, .gpr (.reg rb)
-    | .xor, .imm ca, .gpr (.reg rb) =>
-      let c64 := ca.setWidth 64
-      if ca == 0#n then
-        match k with
-        | .and => some (armMovImmI d 0#64, maskNone, scr)
-        | _ => some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-      else if ca == ~~~0#n then
-        match k with
-        | .and => some ([armIselInsI (.ORR_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-        | .or => some (armMovImmI d c64, maskNone, scr)
-        | _ => some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-      else if armIsValidLogicalImm w c64 then
-        let dir ← armLogicImmDirI k w d rb (Int64.ofBitVec c64)
-        some ([dir], maskNone, scr)
-      else if (n == 8 || n == 16) && armIsValidLogicalImm .W32 (ca.signExtend 64) then
-        let dir ← armLogicImmDirI k .W32 d rb (Int64.ofBitVec (ca.signExtend 64))
-        some ([dir], maskNone, scr)
-      else if (n == 8 || n == 16) &&
-          armIsValidLogicalImm .W32 (BitVec.ofNat 64 (armRepeatElement ca.toNat 32 n)) then
-        let dir ← armLogicImmDirI k .W32 d rb
-          (Int64.ofBitVec (BitVec.ofNat 64 (armRepeatElement ca.toNat 32 n)))
-        some ([dir], maskNone, scr)
-      else
-        let (ca', ra, scr') ← armArgInScr scr .X16 pa
-        some (ca' ++ [armBinDirI k w d ra rb], maskNone, scr')
-    | _, _, _ =>
-      let (ca, ra, scr1) ← armArgInScr scr .X16 pa
-      let (cb, rb, scr2) ← armArgInScr scr1 .X17 pb
-      some (ca ++ cb ++ [armBinDirI k w d ra rb], maskNone, scr2)
+        (armArgInScr scr .X17 (.imm c)) >>= fun p =>
+          some (p.1 ++ [armBinDirI k w d r p.2.1], maskNone, p.2.2)
+    let onPair (onRI : XReg → BitVec n → Option (List Instr × FlagMask × List (Reg × BitVec 64)))
+        (onIR : BitVec n → XReg → Option (List Instr × FlagMask × List (Reg × BitVec 64))) :=
+      PArg.casesOn (motive := fun t _ => (Val t →
+          Option (List Instr × FlagMask × List (Reg × BitVec 64))) →
+          Option (List Instr × FlagMask × List (Reg × BitVec 64))) pa
+        (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+          PArg.casesOn (motive := fun t _ => (Val t →
+              Option (List Instr × FlagMask × List (Reg × BitVec 64))) →
+              Option (List Instr × FlagMask × List (Reg × BitVec 64))) pb
+            (fun r2 _ => fb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v)
+            (fun _ _ => none) (fun cb kk => kk cb) (onRI ra))
+          (fb (.gpr .SP) pb))
+        (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+          PArg.casesOn (motive := fun t _ => (Val t →
+              Option (List Instr × FlagMask × List (Reg × BitVec 64))) →
+              Option (List Instr × FlagMask × List (Reg × BitVec 64))) pb
+            (fun r2 _ => XRegOrSp.casesOn r2 (onIR ca) (fb (.imm ca) (.gpr .SP)))
+            (fun v _ => Empty.elim v) (fun _ _ => none) (fun cb kk => kk cb)
+            fun cb => fb (.imm ca) (.imm cb)
+    let onBit := onPair (fun ra cb => onBitImm ra cb false) (fun ca rb => onBitImm rb ca true)
+    ArmBinK.casesOn k
+      (onPair
+        (fun ra cb => match armAddSubImmI? false w d ra cb with
+          | some dir => some ([dir], maskNone, scr)
+          | none => (armArgInScr scr .X17 (.imm cb)) >>= fun p =>
+            some (p.1 ++ [armBinDirI k w d ra p.2.1], maskNone, p.2.2))
+        (fun ca rb => match armAddSubImmI? false w d rb ca with
+          | some dir => some ([dir], maskNone, scr)
+          | none => (armArgInScr scr .X16 (.imm ca)) >>= fun p =>
+            some (p.1 ++ [armBinDirI k w d p.2.1 rb], maskNone, p.2.2)))
+      (onPair
+        (fun ra cb => match armAddSubImmI? true w d ra cb with
+          | some dir => some ([dir], maskNone, scr)
+          | none => (armArgInScr scr .X17 (.imm cb)) >>= fun p =>
+            some (p.1 ++ [armBinDirI k w d ra p.2.1], maskNone, p.2.2))
+        (fun ca rb =>
+          if ca == 0#n then some ([armIselInsI (.SUB_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
+          else if ca == ~~~0#n then
+            some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
+          else (armArgInScr scr .X16 (.imm ca)) >>= fun p =>
+            some (p.1 ++ [armBinDirI k w d p.2.1 rb], maskNone, p.2.2)))
+      (onPair
+        (fun ra cb => let p := armMulRegImmScrIns scr w d ra cb; some (p.1, maskNone, p.2))
+        (fun ca rb => let p := armMulRegImmScrIns scr w d rb ca; some (p.1, maskNone, p.2)))
+      onBit onBit onBit
 
 def armBinOpIns (k : ArmBinK) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
     Option (List Instr × FlagMask) :=
@@ -1320,49 +1315,50 @@ def armShiftOpIns (k : ArmShiftK) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bi
 
 /-- Rotates (`rotl`, `rotr`) at `[8, 16, 32, 64]` (`Instr` builder). -/
 def armRotOpIns (isLeft : Bool) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
-    (d : XReg) : Option (List Instr × FlagMask) := do
+    (d : XReg) : Option (List Instr × FlagMask) :=
+  let onRI (f : XReg → BitVec n → Option (List Instr × FlagMask))
+      (fb : PArg Reg Empty ArmCond (.bits n) → PArg Reg Empty ArmCond (.bits n) →
+        Option (List Instr × FlagMask)) :=
+    PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+        Option (List Instr × FlagMask)) pa
+      (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+            Option (List Instr × FlagMask)) pb
+          (fun r2 _ => fb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v) (fun _ _ => none)
+          (fun cb kk => kk cb) (f ra)) (fb (.gpr .SP) pb))
+      (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca => fb (.imm ca) pb
   if ![8, 16, 32, 64].contains n then none
   else if n == 32 || n == 64 then
     let w := armWidthOf n
-    match pa, pb with
-    | .gpr (.reg ra), .imm cb =>
+    onRI (fun ra cb =>
       let k := if isLeft then (n - cb.toNat % n) % n else cb.toNat % n
-      some ([armIselInsI (.EXTR (zr d w) (zr ra w) (zr ra w) k)], maskNone)
-    | _, _ =>
-      let (ca, ra) ← armArgInIns .X16 pa
-      let (cb, rb) ← armArgInIns .X17 pb
-      if isLeft then
-        some (ca ++ cb ++
-          [armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rb)),
-           armIselInsI (.RORV (zr d w) (zr ra w) (zr .X17 w))], maskNone)
-      else
-        some (ca ++ cb ++ [armIselInsI (.RORV (zr d w) (zr ra w) (zr rb w))], maskNone)
-  else
-    match pa, pb with
-    | .gpr (.reg ra), .imm cb =>
-      let k := if isLeft then (n - cb.toNat % n) % n else cb.toNat % n
-      if k == 0 then
-        some ([armIselInsI (.ORR_s (zr d .W32) (xzr .W32) (sh ra))], maskNone)
-      else
-        some ([armExt32I false n .X16 ra,
-               armIselInsI (.ORR_s (zr .X16 .W32) (zr .X16 .W32)
-                 { reg := zr .X16 .W32, amount := Int64.ofNat n, shift := .LSL }),
-               armIselInsI (.UBFM (zr d .W32) (zr .X16 .W32) k (k + n - 1))], maskNone)
-    | _, _ =>
-      let (ca, ra) ← armArgInIns .X16 pa
-      let (cb, rb) ← armArgInIns .X17 pb
-      let repA : List Instr :=
-        [armExt32I false n .X16 ra,
-         armIselInsI (.ORR_s (zr .X16 .W32) (zr .X16 .W32)
-           { reg := zr .X16 .W32, amount := Int64.ofNat n, shift := .LSL })]
-      let cntB : List Instr :=
+      some ([armIselInsI (.EXTR (zr d w) (zr ra w) (zr ra w) k)], maskNone))
+      fun a b => armArgInIns .X16 a >>= fun p1 => armArgInIns .X17 b >>= fun p2 =>
         if isLeft then
-          [armIselInsI (.SUB_s (zr .X17 .W32) (xzr .W32) (sh rb)),
-           armIselInsI (.AND_i (.low (.reg .X17) .W32) (zr .X17 .W32) (armShiftMaskConst n))]
-        else
-          [armIselInsI (.AND_i (.low (.reg .X17) .W32) (zr rb .W32) (armShiftMaskConst n))]
-      some (ca ++ cb ++ repA ++ cntB ++
-        [armIselInsI (.LSRV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))], maskNone)
+          some (p1.1 ++ p2.1 ++
+            [armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh p2.2)),
+             armIselInsI (.RORV (zr d w) (zr p1.2 w) (zr .X17 w))], maskNone)
+        else some (p1.1 ++ p2.1 ++ [armIselInsI (.RORV (zr d w) (zr p1.2 w) (zr p2.2 w))], maskNone)
+  else
+    onRI (fun ra cb =>
+      let k := if isLeft then (n - cb.toNat % n) % n else cb.toNat % n
+      if k == 0 then some ([armIselInsI (.ORR_s (zr d .W32) (xzr .W32) (sh ra))], maskNone)
+      else some ([armExt32I false n .X16 ra,
+        armIselInsI (.ORR_s (zr .X16 .W32) (zr .X16 .W32)
+          { reg := zr .X16 .W32, amount := Int64.ofNat n, shift := .LSL }),
+        armIselInsI (.UBFM (zr d .W32) (zr .X16 .W32) k (k + n - 1))], maskNone))
+      fun a b => armArgInIns .X16 a >>= fun p1 => armArgInIns .X17 b >>= fun p2 =>
+        let repA : List Instr :=
+          [armExt32I false n .X16 p1.2,
+           armIselInsI (.ORR_s (zr .X16 .W32) (zr .X16 .W32)
+             { reg := zr .X16 .W32, amount := Int64.ofNat n, shift := .LSL })]
+        let cntB : List Instr :=
+          if isLeft then
+            [armIselInsI (.SUB_s (zr .X17 .W32) (xzr .W32) (sh p2.2)),
+             armIselInsI (.AND_i (.low (.reg .X17) .W32) (zr .X17 .W32) (armShiftMaskConst n))]
+          else [armIselInsI (.AND_i (.low (.reg .X17) .W32) (zr p2.2 .W32) (armShiftMaskConst n))]
+        some (p1.1 ++ p2.1 ++ repA ++ cntB ++
+          [armIselInsI (.LSRV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))], maskNone)
 
 /-- Division/remainder (`udiv`, `sdiv`, `urem`, `srem`, `udiv0`, `sdiv0`) at `[8, 16, 32, 64]`. -/
 inductive ArmDivK | udiv | sdiv | urem | srem
@@ -1371,19 +1367,17 @@ def armDivRemOpIns (k : ArmDivK) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bit
     (d : XReg) : Option (List Instr × FlagMask) := do
   if ![8, 16, 32, 64].contains n then none
   else
-    let isSigned := match k with | .sdiv | .srem => true | .udiv | .urem => false
-    let isRem := match k with | .urem | .srem => true | .udiv | .sdiv => false
+    let isSigned : Bool := ArmDivK.casesOn (motive := fun _ => Bool) k false true false true
+    let isRem : Bool := ArmDivK.casesOn (motive := fun _ => Bool) k false false true true
     if n == 32 || n == 64 then
       let w := armWidthOf n
       match pa, pb with
       | .imm ca, .imm cb =>
         let res := if isRem then (if isSigned then ca.srem cb else ca % cb)
-                   else if cb == 0 then 0
-                   else if isSigned then ca.sdiv cb else ca / cb
+                   else if cb == 0 then 0 else if isSigned then ca.sdiv cb else ca / cb
         some (armMovImmI d (res.setWidth 64), maskNone)
       | _, _ =>
-        let (ca, ra) ← armArgInIns .X16 pa
-        let (cb, rb) ← armArgInIns .X17 pb
+        let (ca, ra) ← armArgInIns .X16 pa; let (cb, rb) ← armArgInIns .X17 pb
         if isRem then
           let t : XReg := match pb with | .gpr _ => .X17 | .imm _ => .X16
           let divD := if isSigned then armIselInsI (.SDIV (zr t w) (zr ra w) (zr rb w))
@@ -1395,8 +1389,7 @@ def armDivRemOpIns (k : ArmDivK) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bit
                       else armIselInsI (.UDIV (zr d w) (zr ra w) (zr rb w))
           some (ca ++ cb ++ [divD], maskNone)
     else
-      let (ca, ra) ← armArgInIns .X16 pa
-      let (cb, rb) ← armArgInIns .X17 pb
+      let (ca, ra) ← armArgInIns .X16 pa; let (cb, rb) ← armArgInIns .X17 pb
       let prep := [armExt32I isSigned n .X16 ra, armExt32I isSigned n .X17 rb]
       let divD := if isSigned then armIselInsI (.SDIV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))
                   else armIselInsI (.UDIV (zr d .W32) (zr .X16 .W32) (zr .X17 .W32))
@@ -1404,8 +1397,7 @@ def armDivRemOpIns (k : ArmDivK) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bit
         some (ca ++ cb ++ prep ++
           [divD, armIselInsI (.MSUB (zr d .W32) (zr d .W32) (zr .X17 .W32) (zr .X16 .W32))],
           maskNone)
-      else
-        some (ca ++ cb ++ prep ++ [divD], maskNone)
+      else some (ca ++ cb ++ prep ++ [divD], maskNone)
 
 /-- Narrow `8`/`16`-bit `ArmExtType` selector (`UXTB`/`SXTB`/`UXTH`/`SXTH`). -/
 def armExtOfNarrow (sgn : Bool) (n : Nat) : ArmExtType :=
@@ -1415,203 +1407,162 @@ def armExtOfNarrow (sgn : Bool) (n : Nat) : ArmExtType :=
 /-- Scratch-aware `armCmpOpIns`. -/
 def armCmpOpScrIns (scr : List (Reg × BitVec 64)) (o : CmpOp) (n : Nat)
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (dst : PDst Reg Empty ArmCond .bool) :
-    Option (List Instr × FlagMask × List (Reg × BitVec 64)) := do
+    Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
   if ![8, 16, 32, 64].contains n then none
   else
-    let finish (cmpCode : List Instr) (cond : ArmCond) (scrOut : List (Reg × BitVec 64)) :
-        Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
+    let R := Option (List Instr × FlagMask × List (Reg × BitVec 64))
+    let finish (cmpCode : List Instr) (cond : ArmCond) (scrOut : List (Reg × BitVec 64)) : R :=
       match dst with
       | .flag c => if c == cond then some (cmpCode, maskNZCV, scrOut) else none
       | .gpr (.reg d) => some (cmpCode ++ [armCset64I d cond], maskNZCV, scrOut)
       | .gpr .SP | .vec _ => none
-    match pa, pb with
-    | .gpr (.reg ra), .imm cb =>
-      if cb == 0#n then
-        match armZeroCmpIns? o n ra dst with
-        | some (ci, cl) => some (ci, cl, scr)
-        | none =>
-          if n == 32 || n == 64 then
-            match armCmpImmIns? (armWidthOf n) ra cb with
-            | some cmp => finish cmp (armCmpCond o) scr
-            | none => none
-          else if armIsSignedCmp o then
-            let cmn := armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
-              { reg := zr ra .W32, amount := Int64.ofNat (32 - n), shift := .LSL })
-            finish [cmn] (armCmpCond o) scr
-          else
-            let ext := armExt32I (armIsSignedCmp o) n .X16 ra
-            match armCmpImmIns? .W32 .X16 0#32 with
-            | some cmp => finish (ext :: cmp) (armCmpCond o) (armKillScr [.reg .X16] scr)
-            | none => none
-      else if n == 32 || n == 64 then
-        let w := armWidthOf n
-        match armCmpImmIns? w ra cb with
-        | some cmp => finish cmp (armCmpCond o) scr
-        | none =>
-          if (o == .ult || o == .uge) && cb == (1#n <<< (n - 1)) then
-            match o, dst with
-            | .uge, .gpr (.reg d) =>
-              some ([armIselInsI (.UBFM (zr d w) (zr ra w) (n - 1) (n - 1))], maskNone, scr)
-            | _, _ =>
-              finish [armIselInsI (.ADDS_s (xzr w) (zr ra w) (sh ra))] (armCmpCond o) scr
-          else
-            match dst, armCmpRangeMask? o cb with
-            | .gpr (.reg d), some (k, wantZero) =>
-              let hiMask := (~~~((1#n <<< k) - 1#n)).setWidth 64
-              some ([armIselInsI (.ANDS_i (xzr w) (zr ra w) (.int64 (Int64.ofBitVec hiMask))),
-                     armCset64I d (if wantZero then .eq else .ne)], maskNZCV, scr)
-            | _, _ =>
-              let (cb', rb, scr') ← armArgInScr scr .X17 pb
-              finish (cb' ++ [armIselInsI (.SUBS_s (xzr w) (zr ra w) (sh rb))])
-                (armCmpCond o) scr'
-      else
-        let sgn := armIsSignedCmp o
-        let c32 := if sgn then cb.signExtend 32 else cb.setWidth 32
-        let ext := armExt32I sgn n .X16 ra
-        let scr1 := armKillScr [.reg .X16] scr
-        match armCmpImmIns? .W32 .X16 c32 with
-        | some cmp => finish (ext :: cmp) (armCmpCond o) scr1
-        | none =>
-          let (ci17, scr2) := armMovImmScr scr1 .X17 (c32.setWidth 64)
-          finish (ext :: ci17 ++ [armIselInsI (.SUBS_s (xzr .W32) (zr .X16 .W32) (sh .X17))])
-            (armCmpCond o) scr2
-    | .imm ca, .gpr (.reg rb) =>
-      if ca == 0#n then
-        match armZeroCmpIns? o.swap n rb dst with
-        | some (ci, cl) => some (ci, cl, scr)
-        | none =>
-          if n == 32 || n == 64 then
-            match armCmpImmIns? (armWidthOf n) rb ca with
-            | some cmp => finish cmp (armCmpCond o.swap) scr
-            | none => none
-          else if armIsSignedCmp o then
-            let cmn := armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
-              { reg := zr rb .W32, amount := Int64.ofNat (32 - n), shift := .LSL })
-            finish [cmn] (armCmpCond o.swap) scr
-          else
-            let ext := armExt32I (armIsSignedCmp o) n .X16 rb
-            match armCmpImmIns? .W32 .X16 0#32 with
-            | some cmp => finish (ext :: cmp) (armCmpCond o.swap) (armKillScr [.reg .X16] scr)
-            | none => none
-      else if n == 32 || n == 64 then
-        let w := armWidthOf n
-        match armCmpImmIns? w rb ca with
-        | some cmp => finish cmp (armCmpCond o.swap) scr
-        | none =>
-          let (ca', ra, scr') ← armArgInScr scr .X16 pa
-          finish (ca' ++ [armIselInsI (.SUBS_s (xzr w) (zr ra w) (sh rb))]) (armCmpCond o) scr'
-      else
-        let sgn := armIsSignedCmp o
-        let c32 := if sgn then ca.signExtend 32 else ca.setWidth 32
-        let ext := armExt32I sgn n .X16 rb
-        let scr1 := armKillScr [.reg .X16] scr
-        match armCmpImmIns? .W32 .X16 c32 with
-        | some cmp => finish (ext :: cmp) (armCmpCond o.swap) scr1
-        | none =>
-          let (ci17, scr2) := armMovImmScr scr1 .X17 (c32.setWidth 64)
-          finish (ext :: ci17 ++ [armIselInsI (.SUBS_s (xzr .W32) (zr .X16 .W32) (sh .X17))])
-            (armCmpCond o.swap) scr2
-    | _, _ =>
-      let (ca, ra, scr1) ← armArgInScr scr .X16 pa
-      let (cb, rb, scr2) ← armArgInScr scr1 .X17 pb
-      if n == 32 || n == 64 then
-        let w := armWidthOf n
-        finish (ca ++ cb ++ [armIselInsI (.SUBS_s (xzr w) (zr ra w) (sh rb))]) (armCmpCond o) scr2
-      else
-        let sgn := armIsSignedCmp o
-        finish (ca ++ cb ++ [armExt32I sgn n .X16 ra,
-          armExtCmpInstrI .W32 .X16 rb (armExtOfNarrow sgn n) .E0])
-          (armCmpCond o) (armKillScr [.reg .X16] scr2)
+    let fb (a b : PArg Reg Empty ArmCond (.bits n)) : R :=
+      armArgInScr scr .X16 a >>= fun p1 => armArgInScr p1.2.2 .X17 b >>= fun p2 =>
+        if n == 32 || n == 64 then
+          let w := armWidthOf n
+          finish (p1.1 ++ p2.1 ++ [armIselInsI (.SUBS_s (xzr w) (zr p1.2.1 w) (sh p2.2.1))])
+            (armCmpCond o) p2.2.2
+        else
+          let sgn := armIsSignedCmp o
+          finish (p1.1 ++ p2.1 ++ [armExt32I sgn n .X16 p1.2.1,
+            armExtCmpInstrI .W32 .X16 p2.2.1 (armExtOfNarrow sgn n) .E0])
+            (armCmpCond o) (armKillScr [.reg .X16] p2.2.2)
+    let onZero (effO : CmpOp) (rx : XReg) (c : BitVec n) :=
+      match armZeroCmpIns? effO n rx dst with
+      | some (ci, cl) => some (ci, cl, scr)
+      | none =>
+        if n == 32 || n == 64 then
+          match armCmpImmIns? (armWidthOf n) rx c with
+          | some cmp => finish cmp (armCmpCond effO) scr | none => none
+        else if armIsSignedCmp o then
+          let cmn := armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
+            { reg := zr rx .W32, amount := Int64.ofNat (32 - n), shift := .LSL })
+          finish [cmn] (armCmpCond effO) scr
+        else
+          let ext := armExt32I (armIsSignedCmp o) n .X16 rx
+          match armCmpImmIns? .W32 .X16 0#32 with
+          | some cmp => finish (ext :: cmp) (armCmpCond effO) (armKillScr [.reg .X16] scr)
+          | none => none
+    let onNarrowImm (effO : CmpOp) (rx : XReg) (c : BitVec n) :=
+      let sgn := armIsSignedCmp o
+      let c32 := if sgn then c.signExtend 32 else c.setWidth 32
+      let ext := armExt32I sgn n .X16 rx
+      let scr1 := armKillScr [.reg .X16] scr
+      match armCmpImmIns? .W32 .X16 c32 with
+      | some cmp => finish (ext :: cmp) (armCmpCond effO) scr1
+      | none =>
+        let (ci17, scr2) := armMovImmScr scr1 .X17 (c32.setWidth 64)
+        finish (ext :: ci17 ++ [armIselInsI (.SUBS_s (xzr .W32) (zr .X16 .W32) (sh .X17))])
+          (armCmpCond effO) scr2
+    PArg.casesOn (motive := fun t _ => (Val t → R) → R) pa
+      (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+        PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+          (fun r2 _ => fb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v) (fun _ _ => none)
+          (fun cb kk => kk cb) fun cb =>
+            if cb == 0#n then onZero o ra cb
+            else if n == 32 || n == 64 then
+              let w := armWidthOf n
+              match armCmpImmIns? w ra cb with
+              | some cmp => finish cmp (armCmpCond o) scr
+              | none =>
+                if (o == .ult || o == .uge) && cb == (1#n <<< (n - 1)) then
+                  match o, dst with
+                  | .uge, .gpr (.reg d) =>
+                    some ([armIselInsI (.UBFM (zr d w) (zr ra w) (n - 1) (n - 1))], maskNone, scr)
+                  | _, _ =>
+                    finish [armIselInsI (.ADDS_s (xzr w) (zr ra w) (sh ra))] (armCmpCond o) scr
+                else
+                  match armCmpRangeMask? o cb, dst with
+                  | some (k, wantZero), .gpr (.reg d) =>
+                    let hiMask := (~~~((1#n <<< k) - 1#n)).setWidth 64
+                    some ([armIselInsI (.ANDS_i (xzr w) (zr ra w)
+                             (.int64 (Int64.ofBitVec hiMask))),
+                           armCset64I d (if wantZero then .eq else .ne)], maskNZCV, scr)
+                  | _, _ =>
+                    armArgInScr scr .X17 (.imm cb) >>= fun p =>
+                      finish (p.1 ++ [armIselInsI (.SUBS_s (xzr w) (zr ra w) (sh p.2.1))])
+                        (armCmpCond o) p.2.2
+            else onNarrowImm o ra cb)
+        (fb (.gpr .SP) pb))
+      (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+        PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+          (fun r2 _ => XRegOrSp.casesOn r2 (fun rb =>
+            if ca == 0#n then onZero o.swap rb ca
+            else if n == 32 || n == 64 then
+              let w := armWidthOf n
+              match armCmpImmIns? w rb ca with
+              | some cmp => finish cmp (armCmpCond o.swap) scr
+              | none =>
+                armArgInScr scr .X16 (.imm ca) >>= fun p =>
+                  finish (p.1 ++ [armIselInsI (.SUBS_s (xzr w) (zr p.2.1 w) (sh rb))])
+                    (armCmpCond o) p.2.2
+            else onNarrowImm o.swap rb ca) (fb (.imm ca) (.gpr .SP)))
+          (fun v _ => Empty.elim v) (fun _ _ => none) (fun cb kk => kk cb)
+          fun cb => fb (.imm ca) (.imm cb)
 
 /-- Integer comparisons `cmp o (.bits n)` targeting `.flag c` or `.gpr d` (`Instr` builder). -/
 def armCmpOpIns (o : CmpOp) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
     (dst : PDst Reg Empty ArmCond .bool) : Option (List Instr × FlagMask) :=
   (armCmpOpScrIns [] o n pa pb dst).map fun (c, cl, _) => (c, cl)
 
-/-- Scratch-aware `armSelectCondIns`. -/
+/-- Scratch-aware `armSelectCondScrIns`. -/
 def armSelectCondScrIns (scr : List (Reg × BitVec 64)) (n : Nat) (cond : ArmCond)
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
     Option (List Instr × List (Reg × BitVec 64)) :=
+  let R := Option (List Instr × List (Reg × BitVec 64))
   let w := armWidthOf n
   let mkSel (ra rb : XRegOrXzr) (op : Nat) (cnd : ArmCond) : Instr :=
-    match op with
-    | 0 => armIselInsI (.CSEL (zr d w) (.low ra w) (.low rb w) cnd.toKraken)
-    | 1 => armIselInsI (.CSINC (zr d w) (.low ra w) (.low rb w) cnd.toKraken)
-    | _ => armIselInsI (.CSINV (zr d w) (.low ra w) (.low rb w) cnd.toKraken)
+    if op == 0 then armIselInsI (.CSEL (zr d w) (.low ra w) (.low rb w) cnd.toKraken)
+    else if op == 1 then armIselInsI (.CSINC (zr d w) (.low ra w) (.low rb w) cnd.toKraken)
+    else armIselInsI (.CSINV (zr d w) (.low ra w) (.low rb w) cnd.toKraken)
   let mkNeg (rx : XReg) (cnd : ArmCond) : Instr :=
     armIselInsI (.CSNEG (zr d w) (zr rx w) (zr rx w) cnd.toKraken)
-  match pa, pb with
-  | .imm ca, .imm cb =>
-    if ca == cb then some (armMovImmI d (ca.setWidth 64), scr)
-    else if ca == 1#n && cb == 0#n then some ([mkSel .XZR .XZR 1 (armNegCond cond)], scr)
-    else if ca == 0#n && cb == 1#n then some ([mkSel .XZR .XZR 1 cond], scr)
-    else if ca == ~~~0#n && cb == 0#n then some ([mkSel .XZR .XZR 2 (armNegCond cond)], scr)
-    else if ca == 0#n && cb == ~~~0#n then some ([mkSel .XZR .XZR 2 cond], scr)
-    else if ca == -cb then
-      if Nat.ble cb.toNat ca.toNat then do
-        let (cb', rb, scr') ← armArgInScr scr .X17 pb
-        some (cb' ++ [mkNeg rb (armNegCond cond)], scr')
-      else do
-        let (ca', ra, scr') ← armArgInScr scr .X16 pa
-        some (ca' ++ [mkNeg ra cond], scr')
-    else if cb == 0#n then do
-      let (ca', ra, scr') ← armArgInScr scr .X16 pa
-      some (ca' ++ [mkSel (.reg ra) .XZR 0 cond], scr')
-    else if cb == 1#n then do
-      let (ca', ra, scr') ← armArgInScr scr .X16 pa
-      some (ca' ++ [mkSel (.reg ra) .XZR 1 cond], scr')
-    else if cb == ~~~0#n then do
-      let (ca', ra, scr') ← armArgInScr scr .X16 pa
-      some (ca' ++ [mkSel (.reg ra) .XZR 2 cond], scr')
-    else if ca == 0#n then do
-      let (cb', rb, scr') ← armArgInScr scr .X17 pb
-      some (cb' ++ [mkSel (.reg rb) .XZR 0 (armNegCond cond)], scr')
-    else if ca == 1#n then do
-      let (cb', rb, scr') ← armArgInScr scr .X17 pb
-      some (cb' ++ [mkSel (.reg rb) .XZR 1 (armNegCond cond)], scr')
-    else if ca == ~~~0#n then do
-      let (cb', rb, scr') ← armArgInScr scr .X17 pb
-      some (cb' ++ [mkSel (.reg rb) .XZR 2 (armNegCond cond)], scr')
-    else if cb == ca + 1#n then do
-      let (ca', ra, scr') ← armArgInScr scr .X16 pa
-      some (ca' ++ [mkSel (.reg ra) (.reg ra) 1 cond], scr')
-    else if ca == cb + 1#n then do
-      let (cb', rb, scr') ← armArgInScr scr .X17 pb
-      some (cb' ++ [mkSel (.reg rb) (.reg rb) 1 (armNegCond cond)], scr')
-    else if cb == ~~~ca then
-      if Nat.ble cb.toNat ca.toNat then do
-        let (cb', rb, scr') ← armArgInScr scr .X17 pb
-        some (cb' ++ [mkSel (.reg rb) (.reg rb) 2 (armNegCond cond)], scr')
-      else do
-        let (ca', ra, scr') ← armArgInScr scr .X16 pa
-        some (ca' ++ [mkSel (.reg ra) (.reg ra) 2 cond], scr')
-    else do
-      let (ca', ra, scr1) ← armArgInScr scr .X16 pa
-      let (cb', rb, scr2) ← armArgInScr scr1 .X17 pb
-      some (ca' ++ cb' ++ [mkSel (.reg ra) (.reg rb) 0 cond], scr2)
-  | .gpr (.reg ra), .imm cb =>
-    if cb == 0#n then some ([mkSel (.reg ra) .XZR 0 cond], scr)
-    else if cb == 1#n then some ([mkSel (.reg ra) .XZR 1 cond], scr)
-    else if cb == ~~~0#n then some ([mkSel (.reg ra) .XZR 2 cond], scr)
-    else do
-      let (cb', rb, scr') ← armArgInScr scr .X17 pb
-      some (cb' ++ [mkSel (.reg ra) (.reg rb) 0 cond], scr')
-  | .imm ca, .gpr (.reg rb) =>
-    if ca == 0#n then some ([mkSel (.reg rb) .XZR 0 (armNegCond cond)], scr)
-    else if ca == 1#n then some ([mkSel (.reg rb) .XZR 1 (armNegCond cond)], scr)
-    else if ca == ~~~0#n then some ([mkSel (.reg rb) .XZR 2 (armNegCond cond)], scr)
-    else do
-      let (ca', ra, scr') ← armArgInScr scr .X16 pa
-      some (ca' ++ [mkSel (.reg ra) (.reg rb) 0 cond], scr')
-  | _, _ => do
-    let (ca, ra, scr1) ← armArgInScr scr .X16 pa
-    let (cb, rb, scr2) ← armArgInScr scr1 .X17 pb
-    some (ca ++ cb ++ [mkSel (.reg ra) (.reg rb) 0 cond], scr2)
-
-/-- Conditional select lowering given live architectural `cond`. -/
-def armSelectCondIns (n : Nat) (cond : ArmCond) (pa pb : PArg Reg Empty ArmCond (.bits n))
-    (d : XReg) : Option (List Instr) :=
-  (armSelectCondScrIns [] n cond pa pb d).map Prod.fst
+  let fb (a b : PArg Reg Empty ArmCond (.bits n)) : R :=
+    armArgInScr scr .X16 a >>= fun p1 => armArgInScr p1.2.2 .X17 b >>= fun p2 =>
+      some (p1.1 ++ p2.1 ++ [mkSel (.reg p1.2.1) (.reg p2.2.1) 0 cond], p2.2.2)
+  let withA (ca : BitVec n) (f : XReg → Instr) :=
+    armArgInScr scr .X16 (.imm ca) >>= fun p => some (p.1 ++ [f p.2.1], p.2.2)
+  let withB (cb : BitVec n) (f : XReg → Instr) :=
+    armArgInScr scr .X17 (.imm cb) >>= fun p => some (p.1 ++ [f p.2.1], p.2.2)
+  PArg.casesOn (motive := fun t _ => (Val t → R) → R) pa
+    (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+      PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+        (fun r2 _ => fb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v) (fun _ _ => none)
+        (fun cb kk => kk cb) fun cb =>
+          if cb == 0#n then some ([mkSel (.reg ra) .XZR 0 cond], scr)
+          else if cb == 1#n then some ([mkSel (.reg ra) .XZR 1 cond], scr)
+          else if cb == ~~~0#n then some ([mkSel (.reg ra) .XZR 2 cond], scr)
+          else withB cb fun rb => mkSel (.reg ra) (.reg rb) 0 cond) (fb (.gpr .SP) pb))
+    (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+      PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+        (fun r2 _ => XRegOrSp.casesOn r2 (fun rb =>
+          if ca == 0#n then some ([mkSel (.reg rb) .XZR 0 (armNegCond cond)], scr)
+          else if ca == 1#n then some ([mkSel (.reg rb) .XZR 1 (armNegCond cond)], scr)
+          else if ca == ~~~0#n then some ([mkSel (.reg rb) .XZR 2 (armNegCond cond)], scr)
+          else withA ca fun ra => mkSel (.reg ra) (.reg rb) 0 cond) (fb (.imm ca) (.gpr .SP)))
+        (fun v _ => Empty.elim v) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+          if ca == cb then some (armMovImmI d (ca.setWidth 64), scr)
+          else if ca == 1#n && cb == 0#n then some ([mkSel .XZR .XZR 1 (armNegCond cond)], scr)
+          else if ca == 0#n && cb == 1#n then some ([mkSel .XZR .XZR 1 cond], scr)
+          else if ca == ~~~0#n && cb == 0#n then some ([mkSel .XZR .XZR 2 (armNegCond cond)], scr)
+          else if ca == 0#n && cb == ~~~0#n then some ([mkSel .XZR .XZR 2 cond], scr)
+          else if ca == -cb then
+            if Nat.ble cb.toNat ca.toNat then withB cb fun rb => mkNeg rb (armNegCond cond)
+            else withA ca fun ra => mkNeg ra cond
+          else if cb == 0#n then withA ca fun ra => mkSel (.reg ra) .XZR 0 cond
+          else if cb == 1#n then withA ca fun ra => mkSel (.reg ra) .XZR 1 cond
+          else if cb == ~~~0#n then withA ca fun ra => mkSel (.reg ra) .XZR 2 cond
+          else if ca == 0#n then withB cb fun rb => mkSel (.reg rb) .XZR 0 (armNegCond cond)
+          else if ca == 1#n then withB cb fun rb => mkSel (.reg rb) .XZR 1 (armNegCond cond)
+          else if ca == ~~~0#n then withB cb fun rb => mkSel (.reg rb) .XZR 2 (armNegCond cond)
+          else if cb == ca + 1#n then withA ca fun ra => mkSel (.reg ra) (.reg ra) 1 cond
+          else if ca == cb + 1#n then
+            withB cb fun rb => mkSel (.reg rb) (.reg rb) 1 (armNegCond cond)
+          else if cb == ~~~ca then
+            if Nat.ble cb.toNat ca.toNat then
+              withB cb fun rb => mkSel (.reg rb) (.reg rb) 2 (armNegCond cond)
+            else withA ca fun ra => mkSel (.reg ra) (.reg ra) 2 cond
+          else fb (.imm ca) (.imm cb)
 
 /-- Bitfield lowering (`UBFM`/`SBFM` = `UBFX`/`SBFX`/`UBFIZ`/`SBFIZ`) for `select (.bits n)`
 on a `.gpr` boolean condition selecting `(±2^k, 0)` or `(0, ±2^k)` (`k > 0`), preserving NZCV
@@ -1620,55 +1571,54 @@ def armSelectBoolGprFast? (scr : List (Reg × BitVec 64)) (n : Nat) (rc : XReg)
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
     Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
   let w := armWidthOf n
-  match pa, pb with
-  | .imm ca, .imm cb =>
-    if cb == 0#n then
-      match armPow2Shift? ca with
-      | some k =>
-        some ([armIselInsI (.UBFM (zr d w) (zr rc w) ((w.bits - k) % w.bits) 0)], maskNone, scr)
-      | none =>
-        match armPow2Shift? (-ca) with
-        | some k =>
-          some ([armIselInsI (.SBFM (zr d w) (zr rc w) ((w.bits - k) % w.bits) 0)], maskNone, scr)
-        | none => none
-    else if ca == 0#n then
-      match armPow2Shift? cb with
-      | some k =>
-        if k == 0 then none
-        else
-          some ([armIselInsI (.EOR_i (.low (.reg .X17) .W32) (zr rc .W32) (.int64 1)),
-                 armIselInsI (.UBFM (zr d w) (zr .X17 w) ((w.bits - k) % w.bits) 0)],
-                maskNone, armKillScr [.reg .X17] scr)
-      | none =>
-        match armPow2Shift? (-cb) with
-        | some k =>
-          if k == 0 then none
-          else
-            some ([armIselInsI (.EOR_i (.low (.reg .X17) .W32) (zr rc .W32) (.int64 1)),
-                   armIselInsI (.SBFM (zr d w) (zr .X17 w) ((w.bits - k) % w.bits) 0)],
+  PArg.casesOn (motive := fun t _ => (Val t →
+      Option (List Instr × FlagMask × List (Reg × BitVec 64))) →
+      Option (List Instr × FlagMask × List (Reg × BitVec 64))) pa
+    (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+      PArg.casesOn (motive := fun t _ => (Val t →
+          Option (List Instr × FlagMask × List (Reg × BitVec 64))) →
+          Option (List Instr × FlagMask × List (Reg × BitVec 64))) pb
+        (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+          if cb == 0#n then
+            Option.casesOn (armPow2Shift? ca)
+              (Option.casesOn (armPow2Shift? (-ca)) none fun k =>
+                some ([armIselInsI (.SBFM (zr d w) (zr rc w) ((w.bits - k) % w.bits) 0)],
+                  maskNone, scr))
+              fun k =>
+                some ([armIselInsI (.UBFM (zr d w) (zr rc w) ((w.bits - k) % w.bits) 0)],
+                  maskNone, scr)
+          else if ca == 0#n then
+            Option.casesOn (armPow2Shift? cb)
+              (Option.casesOn (armPow2Shift? (-cb)) none fun k =>
+                if k == 0 then none
+                else some ([armIselInsI (.EOR_i (.low (.reg .X17) .W32) (zr rc .W32) (.int64 1)),
+                  armIselInsI (.SBFM (zr d w) (zr .X17 w) ((w.bits - k) % w.bits) 0)],
+                  maskNone, armKillScr [.reg .X17] scr))
+              fun k =>
+                if k == 0 then none
+                else some ([armIselInsI (.EOR_i (.low (.reg .X17) .W32) (zr rc .W32) (.int64 1)),
+                  armIselInsI (.UBFM (zr d w) (zr .X17 w) ((w.bits - k) % w.bits) 0)],
                   maskNone, armKillScr [.reg .X17] scr)
-        | none => none
-    else none
-  | _, _ => none
+          else none
 
 /-- Scratch-aware `armSelectOpIns`. -/
 def armSelectOpScrIns (scr : List (Reg × BitVec 64)) (n : Nat)
     (pc : PArg Reg Empty ArmCond .bool) (pa pb : PArg Reg Empty ArmCond (.bits n))
-    (d : XReg) : Option (List Instr × FlagMask × List (Reg × BitVec 64)) := do
+    (d : XReg) : Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
   if ![8, 16, 32, 64].contains n then none
-  else match pc with
-    | .imm true => (armCopyBitsIns n pa d).map fun (c, cl) => (c, cl, scr)
-    | .imm false => (armCopyBitsIns n pb d).map fun (c, cl) => (c, cl, scr)
-    | .flag cond =>
-      let (sel, scr') ← armSelectCondScrIns scr n cond pa pb d
-      some (sel, maskNone, scr')
-    | .gpr (.reg rc) =>
-      match armSelectBoolGprFast? scr n rc pa pb d with
-      | some res => some res
-      | none =>
-        let (sel, scr') ← armSelectCondScrIns scr n .ne pa pb d
-        some (armIselInsI (.ANDS_i (xzr .W32) (zr rc .W32) (.int64 1)) :: sel, maskNZCV, scr')
-    | .gpr .SP => none
+  else PArg.casesOn (motive := fun t _ => (Val t →
+      Option (List Instr × FlagMask × List (Reg × BitVec 64))) →
+      Option (List Instr × FlagMask × List (Reg × BitVec 64))) pc
+    (fun r _ => XRegOrSp.casesOn r (fun rc =>
+      Option.casesOn (armSelectBoolGprFast? scr n rc pa pb d)
+        ((armSelectCondScrIns scr n .ne pa pb d) >>= fun p =>
+          some (armIselInsI (.ANDS_i (xzr .W32) (zr rc .W32) (.int64 1)) :: p.1, maskNZCV, p.2))
+        some) none)
+    (fun _ _ => none)
+    (fun cond _ => (armSelectCondScrIns scr n cond pa pb d) >>= fun p => some (p.1, maskNone, p.2))
+    (fun b kk => kk b) fun b => Bool.casesOn b
+      ((armCopyBitsIns n pb d).map fun p => (p.1, p.2, scr))
+      ((armCopyBitsIns n pa d).map fun p => (p.1, p.2, scr))
 
 /-- Branchless `CSEL`/`CSINC`/`CSINV` conditional select at `[8, 16, 32, 64]` (`Instr` builder). -/
 def armSelectOpIns (n : Nat) (pc : PArg Reg Empty ArmCond .bool)
@@ -1677,18 +1627,18 @@ def armSelectOpIns (n : Nat) (pc : PArg Reg Empty ArmCond .bool)
   (armSelectOpScrIns [] n pc pa pb d).map fun (c, cl, _) => (c, cl)
 
 /-- Materialize `pa` into `RegOrZr w`, using `xzr w` directly for `0#n` without scratch loads. -/
-def armArgInZrIns {n : Nat} (tmp : XReg) (w : RegWidth) :
-    PArg Reg Empty ArmCond (.bits n) → Option (List Instr × RegOrZr w)
-  | .gpr (.reg r) => some ([], zr r w)
-  | .gpr .SP => none
-  | .imm c =>
-    if c == 0#n then some ([], xzr w)
-    else some (armMovImmI tmp (c.setWidth 64), zr tmp w)
+def armArgInZrIns {n : Nat} (tmp : XReg) (w : RegWidth)
+    (pa : PArg Reg Empty ArmCond (.bits n)) : Option (List Instr × RegOrZr w) :=
+  PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × RegOrZr w)) →
+      Option (List Instr × RegOrZr w)) pa
+    (fun r _ => XRegOrSp.casesOn r (fun r => some ([], zr r w)) none)
+    (fun _ _ => none) (fun _ _ => none) (fun c kk => kk c)
+    fun c => if c == 0#n then some ([], xzr w) else some (armMovImmI tmp (c.setWidth 64), zr tmp w)
 
 /-- Carry addition `addc n` at `[32, 64]` (`Instr` builder). -/
 def armAddcOpIns (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
     (cin : PArg Reg Empty ArmCond .bool) (d : XReg) (cout : PDst Reg Empty ArmCond .bool)
-    (vh : VariantHint) : Option (List Instr × FlagMask) := do
+    (vh : VariantHint) : Option (List Instr × FlagMask) :=
   if !(n == 32 || n == 64) || vh != .default then none
   else
     let w := armWidthOf n
@@ -1696,95 +1646,83 @@ def armAddcOpIns (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
       | .flag .cs => some []
       | .gpr (.reg dc) => if dc == d then none else some [armCset64I dc .cs]
       | _ => none
-    let p ← post
-    let main : Option (List Instr) := match cin with
-      | .flag .cs => do
-        let (ca, ra) ← armArgInZrIns .X16 w pa
-        let (cb, rb) ← armArgInZrIns .X17 w pb
-        some (ca ++ cb ++ [armIselInsI (.ADCS (zr d w) ra rb)])
-      | .imm false =>
-        match pa, pb with
-        | .gpr (.reg ra), .imm cb =>
-          match armImm12? cb with
-          | some ei => some [armIselInsI (.ADDS_e (zr d w) (.low (.reg ra) w) ei)]
-          | none => do
-            let (cb', rb) ← armArgInZrIns .X17 w pb
-            some (cb' ++ [armIselInsI (.ADDS_s (zr d w) (zr ra w)
-              { reg := rb, amount := 0, shift := .LSL })])
-        | .imm ca, .gpr (.reg rb) =>
-          match armImm12? ca with
-          | some ei => some [armIselInsI (.ADDS_e (zr d w) (.low (.reg rb) w) ei)]
-          | none => do
-            let (ca', ra) ← armArgInZrIns .X16 w pa
-            some (ca' ++ [armIselInsI (.ADDS_s (zr d w) ra (sh rb))])
-        | _, _ => do
-          let (ca, ra) ← armArgInZrIns .X16 w pa
-          let (cb, rb) ← armArgInZrIns .X17 w pb
-          some (ca ++ cb ++ [armIselInsI (.ADDS_s (zr d w) ra
-            { reg := rb, amount := 0, shift := .LSL })])
-      | .imm true =>
-        match pa, pb with
-        | .gpr (.reg ra), .imm cb =>
-          if cb == 0#n then
-            some [armIselInsI (.ADDS_e (zr d w) (.low (.reg ra) w)
-              (.imm { imm := .int64 1, shift := .S0 }))]
-          else do
-            let (cb', rb) ← armArgInZrIns .X17 w pb
-            some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                    { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-              cb' ++ [armIselInsI (.ADCS (zr d w) (zr ra w) rb)])
-        | .imm ca, .gpr (.reg rb) =>
-          if ca == 0#n then
-            some [armIselInsI (.ADDS_e (zr d w) (.low (.reg rb) w)
-              (.imm { imm := .int64 1, shift := .S0 }))]
-          else do
-            let (ca', ra) ← armArgInZrIns .X16 w pa
-            some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                    { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-              ca' ++ [armIselInsI (.ADCS (zr d w) ra (zr rb w))])
-        | _, _ => do
-          let (ca, ra) ← armArgInZrIns .X16 w pa
-          let (cb, rb) ← armArgInZrIns .X17 w pb
-          some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                  { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-            ca ++ cb ++ [armIselInsI (.ADCS (zr d w) ra rb)])
-      | .gpr (.reg rc) =>
-        match pa, pb with
-        | .gpr (.reg ra), .imm cb =>
-          if cb == 0#n then
-            some [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                  armIselInsI (.ADDS_s (zr d w) (zr ra w) (sh .X16))]
-          else do
-            let (cb', rb) ← armArgInZrIns .X17 w pb
-            some ([armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                   armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
-                     (.imm { imm := .int64 1, shift := .S0 }))] ++
-              cb' ++ [armIselInsI (.ADCS (zr d w) (zr ra w) rb)])
-        | .imm ca, .gpr (.reg rb) =>
-          if ca == 0#n then
-            some [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                  armIselInsI (.ADDS_s (zr d w) (zr rb w) (sh .X16))]
-          else do
-            let (ca', ra) ← armArgInZrIns .X16 w pa
-            some ([armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                   armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
-                     (.imm { imm := .int64 1, shift := .S0 }))] ++
-              ca' ++ [armIselInsI (.ADCS (zr d w) ra (zr rb w))])
-        | _, _ => do
-          let (ca, ra) ← armArgInZrIns .X16 w pa
-          let (cb, rb) ← armArgInZrIns .X17 w pb
-          some ([armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                 armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
-                   (.imm { imm := .int64 1, shift := .S0 }))] ++
-            ca ++ cb ++ [armIselInsI (.ADCS (zr d w) ra rb)])
-      | _ => none
-    let m ← main
-    some (m ++ p, maskNZCV)
+    post >>= fun p =>
+      let withPre (pre : List Instr) (onZero : XReg → List Instr) : Option (List Instr) :=
+        let mfb (a b : PArg Reg Empty ArmCond (.bits n)) : Option (List Instr) :=
+          armArgInZrIns .X16 w a >>= fun p1 => armArgInZrIns .X17 w b >>= fun p2 =>
+            some (pre ++ p1.1 ++ p2.1 ++ [armIselInsI (.ADCS (zr d w) p1.2 p2.2)])
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+          (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+            PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                Option (List Instr)) pb
+              (fun r2 _ => mfb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v)
+              (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+                if cb == 0#n then some (onZero ra)
+                else armArgInZrIns .X17 w (.imm cb) >>= fun p2 =>
+                  some (pre ++ p2.1 ++ [armIselInsI (.ADCS (zr d w) (zr ra w) p2.2)]))
+            (mfb (.gpr .SP) pb))
+          (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+            PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                Option (List Instr)) pb
+              (fun r2 _ => XRegOrSp.casesOn r2 (fun rb =>
+                if ca == 0#n then some (onZero rb)
+                else armArgInZrIns .X16 w (.imm ca) >>= fun p1 =>
+                  some (pre ++ p1.1 ++ [armIselInsI (.ADCS (zr d w) p1.2 (zr rb w))]))
+                (mfb (.imm ca) (.gpr .SP)))
+              (fun v _ => Empty.elim v) (fun _ _ => none) (fun cb kk => kk cb)
+              fun cb => mfb (.imm ca) (.imm cb)
+      let main : Option (List Instr) :=
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) cin
+          (fun r _ => XRegOrSp.casesOn r (fun rc =>
+            let and1 := armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1))
+            let sub1 := armIselInsI (.SUBS_e (xzr .W32) (.low (.reg .X16) .W32)
+              (.imm { imm := .int64 1, shift := .S0 }))
+            withPre [and1, sub1] fun r => [and1, armIselInsI (.ADDS_s (zr d w) (zr r w) (sh .X16))])
+            none)
+          (fun _ _ => none)
+          (fun cf _ => if cf == .cs then
+              armArgInZrIns .X16 w pa >>= fun p1 => armArgInZrIns .X17 w pb >>= fun p2 =>
+                some (p1.1 ++ p2.1 ++ [armIselInsI (.ADCS (zr d w) p1.2 p2.2)])
+            else none)
+          (fun b kk => kk b) fun b => Bool.casesOn b
+            (let mfb (a b : PArg Reg Empty ArmCond (.bits n)) : Option (List Instr) :=
+              armArgInZrIns .X16 w a >>= fun p1 => armArgInZrIns .X17 w b >>= fun p2 =>
+                some (p1.1 ++ p2.1 ++ [armIselInsI (.ADDS_s (zr d w) p1.2
+                  { reg := p2.2, amount := 0, shift := .LSL })])
+             PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                 Option (List Instr)) pa
+              (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+                PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                    Option (List Instr)) pb
+                  (fun r2 _ => mfb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v)
+                  (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+                    match armImm12? cb with
+                    | some ei => some [armIselInsI (.ADDS_e (zr d w) (.low (.reg ra) w) ei)]
+                    | none => armArgInZrIns .X17 w (.imm cb) >>= fun p2 =>
+                        some (p2.1 ++ [armIselInsI (.ADDS_s (zr d w) (zr ra w)
+                          { reg := p2.2, amount := 0, shift := .LSL })]))
+                (mfb (.gpr .SP) pb))
+              (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+                PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                    Option (List Instr)) pb
+                  (fun r2 _ => XRegOrSp.casesOn r2 (fun rb =>
+                    match armImm12? ca with
+                    | some ei => some [armIselInsI (.ADDS_e (zr d w) (.low (.reg rb) w) ei)]
+                    | none => armArgInZrIns .X16 w (.imm ca) >>= fun p1 =>
+                        some (p1.1 ++ [armIselInsI (.ADDS_s (zr d w) p1.2 (sh rb))]))
+                    (mfb (.imm ca) (.gpr .SP)))
+                  (fun v _ => Empty.elim v) (fun _ _ => none) (fun cb kk => kk cb)
+                  fun cb => mfb (.imm ca) (.imm cb))
+            (withPre [armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
+                { reg := xzr .W32, amount := 0, shift := .LSL })]
+              fun r => [armIselInsI (.ADDS_e (zr d w) (.low (.reg r) w)
+                (.imm { imm := .int64 1, shift := .S0 }))])
+      main >>= fun m => some (m ++ p, maskNZCV)
 
 /-- Borrow subtraction `subb n` at `[32, 64]` (`Instr` builder). -/
 def armSubbOpIns (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
     (bin : PArg Reg Empty ArmCond .bool) (d : XReg) (bout : PDst Reg Empty ArmCond .bool)
-    (vh : VariantHint) : Option (List Instr × FlagMask) := do
+    (vh : VariantHint) : Option (List Instr × FlagMask) :=
   if !(n == 32 || n == 64) || vh != .default then none
   else
     let w := armWidthOf n
@@ -1792,63 +1730,60 @@ def armSubbOpIns (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
       | .flag .cc => some []
       | .gpr (.reg dc) => if dc == d then none else some [armCset64I dc .cc]
       | _ => none
-    let p ← post
-    let main : Option (List Instr) := match bin with
-      | .flag .cc => do
-        let (ca, ra) ← armArgInZrIns .X16 w pa
-        let (cb, rb) ← armArgInZrIns .X17 w pb
-        some (ca ++ cb ++ [armIselInsI (.SBCS (zr d w) ra rb)])
-      | .imm false =>
-        match pa, pb with
-        | .gpr (.reg ra), .imm cb =>
-          match armImm12? cb with
-          | some ei => some [armIselInsI (.SUBS_e (zr d w) (.low (.reg ra) w) ei)]
-          | none => do
-            let (cb', rb) ← armArgInZrIns .X17 w pb
-            some (cb' ++ [armIselInsI (.SUBS_s (zr d w) (zr ra w)
-              { reg := rb, amount := 0, shift := .LSL })])
-        | _, _ => do
-          let (ca, ra) ← armArgInZrIns .X16 w pa
-          let (cb, rb) ← armArgInZrIns .X17 w pb
-          some (ca ++ cb ++ [armIselInsI (.SUBS_s (zr d w) ra
-            { reg := rb, amount := 0, shift := .LSL })])
-      | .imm true =>
-        match pa, pb with
-        | .gpr (.reg ra), .imm cb =>
-          if cb == 0#n then
-            some [armIselInsI (.SUBS_e (zr d w) (.low (.reg ra) w)
-              (.imm { imm := .int64 1, shift := .S0 }))]
-          else do
-            let (cb', rb) ← armArgInZrIns .X17 w pb
-            some ([armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
-                    { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-              cb' ++ [armIselInsI (.SBCS (zr d w) (zr ra w) rb)])
-        | _, _ => do
-          let (ca, ra) ← armArgInZrIns .X16 w pa
-          let (cb, rb) ← armArgInZrIns .X17 w pb
-          some ([armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
-                  { reg := xzr .W32, amount := 0, shift := .LSL })] ++
-            ca ++ cb ++ [armIselInsI (.SBCS (zr d w) ra rb)])
-      | .gpr (.reg rc) =>
-        match pa, pb with
-        | .gpr (.reg ra), .imm cb =>
-          if cb == 0#n then
-            some [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
-                  armIselInsI (.SUBS_s (zr d w) (zr ra w) (sh .X16))]
-          else do
-            let (cb', rb) ← armArgInZrIns .X17 w pb
-            some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                    { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })] ++
-              cb' ++ [armIselInsI (.SBCS (zr d w) (zr ra w) rb)])
-        | _, _ => do
-          let (ca, ra) ← armArgInZrIns .X16 w pa
-          let (cb, rb) ← armArgInZrIns .X17 w pb
-          some ([armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
-                  { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })] ++
-            ca ++ cb ++ [armIselInsI (.SBCS (zr d w) ra rb)])
-      | _ => none
-    let m ← main
-    some (m ++ p, maskNZCV)
+    post >>= fun p =>
+      let withPre (pre : List Instr) (onZero : XReg → List Instr) : Option (List Instr) :=
+        let mfb (a b : PArg Reg Empty ArmCond (.bits n)) : Option (List Instr) :=
+          armArgInZrIns .X16 w a >>= fun p1 => armArgInZrIns .X17 w b >>= fun p2 =>
+            some (pre ++ p1.1 ++ p2.1 ++ [armIselInsI (.SBCS (zr d w) p1.2 p2.2)])
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+          (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+            PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                Option (List Instr)) pb
+              (fun r2 _ => mfb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v)
+              (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+                if cb == 0#n then some (onZero ra)
+                else armArgInZrIns .X17 w (.imm cb) >>= fun p2 =>
+                  some (pre ++ p2.1 ++ [armIselInsI (.SBCS (zr d w) (zr ra w) p2.2)]))
+            (mfb (.gpr .SP) pb))
+          (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca)
+          fun ca => mfb (.imm ca) pb
+      let main : Option (List Instr) :=
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) bin
+          (fun r _ => XRegOrSp.casesOn r (fun rc => withPre
+            [armIselInsI (.SUBS_s (xzr .W32) (xzr .W32)
+              { reg := zr rc .W32, amount := Int64.ofNat 31, shift := .LSL })]
+            fun ra => [armIselInsI (.AND_i (.low (.reg .X16) .W32) (zr rc .W32) (.int64 1)),
+              armIselInsI (.SUBS_s (zr d w) (zr ra w) (sh .X16))]) none)
+          (fun _ _ => none)
+          (fun cf _ => if cf == .cc then
+              armArgInZrIns .X16 w pa >>= fun p1 => armArgInZrIns .X17 w pb >>= fun p2 =>
+                some (p1.1 ++ p2.1 ++ [armIselInsI (.SBCS (zr d w) p1.2 p2.2)])
+            else none)
+          (fun b kk => kk b) fun b => Bool.casesOn b
+            (let mfb (a b : PArg Reg Empty ArmCond (.bits n)) : Option (List Instr) :=
+              armArgInZrIns .X16 w a >>= fun p1 => armArgInZrIns .X17 w b >>= fun p2 =>
+                some (p1.1 ++ p2.1 ++ [armIselInsI (.SUBS_s (zr d w) p1.2
+                  { reg := p2.2, amount := 0, shift := .LSL })])
+             PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                 Option (List Instr)) pa
+              (fun r1 _ => XRegOrSp.casesOn r1 (fun ra =>
+                PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) →
+                    Option (List Instr)) pb
+                  (fun r2 _ => mfb (.gpr (.reg ra)) (.gpr r2)) (fun v _ => Empty.elim v)
+                  (fun _ _ => none) (fun cb kk => kk cb) fun cb =>
+                    match armImm12? cb with
+                    | some ei => some [armIselInsI (.SUBS_e (zr d w) (.low (.reg ra) w) ei)]
+                    | none => armArgInZrIns .X17 w (.imm cb) >>= fun p2 =>
+                        some (p2.1 ++ [armIselInsI (.SUBS_s (zr d w) (zr ra w)
+                          { reg := p2.2, amount := 0, shift := .LSL })]))
+                (mfb (.gpr .SP) pb))
+              (fun v _ => Empty.elim v) (fun _ _ => none) (fun ca kk => kk ca) fun ca =>
+                mfb (.imm ca) pb)
+            (withPre [armIselInsI (.ADDS_s (xzr .W32) (xzr .W32)
+                { reg := xzr .W32, amount := 0, shift := .LSL })]
+              fun ra => [armIselInsI (.SUBS_e (zr d w) (.low (.reg ra) w)
+                (.imm { imm := .int64 1, shift := .S0 }))])
+      main >>= fun m => some (m ++ p, maskNZCV)
 
 /-- Full double-width multiplication `umulw` / `smulw` at `[32, 64]` (`Instr` builder). -/
 def armMulwOpIns (isSigned : Bool) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
@@ -1878,72 +1813,68 @@ def armMulwOpIns (isSigned : Bool) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.b
 
 /-- Funnel shifts `fshl` / `fshr` at `[32, 64]` (`Instr` builder). -/
 def armFunnelOpIns (isLeft : Bool) (n : Nat) (pa pb pc : PArg Reg Empty ArmCond (.bits n))
-    (d : XReg) : Option (List Instr × FlagMask) := do
+    (d : XReg) : Option (List Instr × FlagMask) :=
   if !(n == 32 || n == 64) then none
   else
     let w := armWidthOf n
-    let (ca, ra) ← armArgInIns .X16 pa
-    let (cb, rb) ← armArgInIns .X17 pb
-    match pc with
-    | .imm cc =>
-      let k := cc.toNat % n
-      if isLeft then
-        if k == 0 then
-          some (ca ++ [armIselInsI (.ORR_s (zr d w) (xzr w) (sh ra))], maskNone)
-        else
-          some (ca ++ cb ++ [armIselInsI (.EXTR (zr d w) (zr ra w) (zr rb w) (n - k))], maskNone)
-      else
-        some (ca ++ cb ++ [armIselInsI (.EXTR (zr d w) (zr ra w) (zr rb w) k)], maskNone)
-    | .gpr (.reg rc) =>
-      let tst := armIselInsI (.ANDS_i (xzr w) (zr rc w) (armShiftMaskConst n))
-      let body : List Instr := match pa, pb with
-        | .imm _, .imm _ =>
+    armArgInIns .X16 pa >>= fun p1 => armArgInIns .X17 pb >>= fun p2 =>
+      let (ca, ra) := p1; let (cb, rb) := p2
+      PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr × FlagMask)) →
+          Option (List Instr × FlagMask)) pc
+        (fun r _ => XRegOrSp.casesOn r (fun rc =>
+          let tst := armIselInsI (.ANDS_i (xzr w) (zr rc w) (armShiftMaskConst n))
+          let onGprB : List Instr :=
+            if isLeft then
+              [tst, armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rc)),
+               armIselInsI (.LSRV (zr .X17 w) (zr rb w) (zr .X17 w)),
+               armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr rc w)),
+               armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
+               armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
+            else
+              [tst, armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rc)),
+               armIselInsI (.LSLV (zr .X17 w) (zr ra w) (zr .X17 w)),
+               armIselInsI (.LSRV (zr .X16 w) (zr rb w) (zr rc w)),
+               armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
+               armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
+          let onImmB : List Instr :=
+            if isLeft then
+              [tst, armIselInsI (.SUB_s (zr .X16 w) (xzr w) (sh rc)),
+               armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr .X16 w)),
+               armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr rc w)),
+               armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
+               armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
+            else
+              [tst, armIselInsI (.SUB_s (zr .X16 w) (xzr w) (sh rc)),
+               armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr .X16 w)),
+               armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr rc w)),
+               armIselInsI (.ORR_s (zr .X16 w) (zr .X17 w) (sh .X16)),
+               armIselInsI (.CSEL (zr d w) (zr .X17 w) (zr .X16 w) .EQ)]
+          let onBothImm : List Instr :=
+            if isLeft then
+              [tst, armIselInsI (.LSLV (zr .X16 w) (zr .X16 w) (zr rc w)),
+               armIselInsI (.SUB_s (zr d w) (xzr w) (sh rc)),
+               armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr d w)),
+               armIselInsI (.ORR_s (zr d w) (zr .X16 w) (sh .X17)),
+               armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr d w) .EQ)]
+            else
+              [tst, armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr rc w)),
+               armIselInsI (.SUB_s (zr d w) (xzr w) (sh rc)),
+               armIselInsI (.LSLV (zr .X16 w) (zr .X16 w) (zr d w)),
+               armIselInsI (.ORR_s (zr d w) (zr .X17 w) (sh .X16)),
+               armIselInsI (.CSEL (zr d w) (zr .X17 w) (zr d w) .EQ)]
+          let body : List Instr :=
+            PArg.casesOn (motive := fun _ _ => List Instr) pb
+              (fun _ => onGprB) (fun _ => onGprB) (fun _ => onGprB)
+              (fun _ => PArg.casesOn (motive := fun _ _ => List Instr) pa
+                (fun _ => onImmB) (fun _ => onImmB) (fun _ => onImmB) (fun _ => onBothImm))
+          some (ca ++ cb ++ body, maskNZCV)) none)
+        (fun _ _ => none) (fun _ _ => none) (fun cc kk => kk cc) fun cc =>
+          let k := cc.toNat % n
           if isLeft then
-            [tst,
-             armIselInsI (.LSLV (zr .X16 w) (zr .X16 w) (zr rc w)),
-             armIselInsI (.SUB_s (zr d w) (xzr w) (sh rc)),
-             armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr d w)),
-             armIselInsI (.ORR_s (zr d w) (zr .X16 w) (sh .X17)),
-             armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr d w) .EQ)]
-          else
-            [tst,
-             armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr rc w)),
-             armIselInsI (.SUB_s (zr d w) (xzr w) (sh rc)),
-             armIselInsI (.LSLV (zr .X16 w) (zr .X16 w) (zr d w)),
-             armIselInsI (.ORR_s (zr d w) (zr .X17 w) (sh .X16)),
-             armIselInsI (.CSEL (zr d w) (zr .X17 w) (zr d w) .EQ)]
-        | _, .gpr _ =>
-          if isLeft then
-            [tst,
-             armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rc)),
-             armIselInsI (.LSRV (zr .X17 w) (zr rb w) (zr .X17 w)),
-             armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr rc w)),
-             armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
-             armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
-          else
-            [tst,
-             armIselInsI (.SUB_s (zr .X17 w) (xzr w) (sh rc)),
-             armIselInsI (.LSLV (zr .X17 w) (zr ra w) (zr .X17 w)),
-             armIselInsI (.LSRV (zr .X16 w) (zr rb w) (zr rc w)),
-             armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
-             armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
-        | _, .imm _ =>
-          if isLeft then
-            [tst,
-             armIselInsI (.SUB_s (zr .X16 w) (xzr w) (sh rc)),
-             armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr .X16 w)),
-             armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr rc w)),
-             armIselInsI (.ORR_s (zr .X17 w) (zr .X16 w) (sh .X17)),
-             armIselInsI (.CSEL (zr d w) (zr .X16 w) (zr .X17 w) .EQ)]
-          else
-            [tst,
-             armIselInsI (.SUB_s (zr .X16 w) (xzr w) (sh rc)),
-             armIselInsI (.LSLV (zr .X16 w) (zr ra w) (zr .X16 w)),
-             armIselInsI (.LSRV (zr .X17 w) (zr .X17 w) (zr rc w)),
-             armIselInsI (.ORR_s (zr .X16 w) (zr .X17 w) (sh .X16)),
-             armIselInsI (.CSEL (zr d w) (zr .X17 w) (zr .X16 w) .EQ)]
-      some (ca ++ cb ++ body, maskNZCV)
-    | .gpr .SP => none
+            if k == 0 then some (ca ++ [armIselInsI (.ORR_s (zr d w) (xzr w) (sh ra))], maskNone)
+            else some (ca ++ cb ++ [armIselInsI (.EXTR (zr d w) (zr ra w) (zr rb w) (n - k))],
+              maskNone)
+          else some (ca ++ cb ++ [armIselInsI (.EXTR (zr d w) (zr ra w) (zr rb w) k)], maskNone)
 
 /-- Emit `ANDS` setting flags for `va &&& vb` at `[8, 16, 32, 64]` without clobbering GPRs
 other than `.X16`/`.X17`. -/
@@ -1958,21 +1889,21 @@ def armTestDirectIns (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n)) :
       else if cy == ~~~0#n then
         some [armIselInsI (.ANDS_s (xzr w) (zr rx w) (sh rx))]
       else if cy == 0#n then
-        some [armIselInsI (.ANDS_s (xzr w) (xzr w)
-          { reg := xzr w, amount := 0, shift := .LSL })]
-      else do
-        let (cb, ry) ← armArgInIns .X17 (.imm cy)
-        some (cb ++ [armIselInsI (.ANDS_s (xzr w) (zr rx w) (sh ry))])
-    match pa, pb with
-    | .gpr (.reg rx), .gpr (.reg ry) =>
-      some [armIselInsI (.ANDS_s (xzr w) (zr rx w) (sh ry))]
-    | .gpr (.reg rx), .imm cy => regImm rx cy
-    | .imm cx, .gpr (.reg ry) => regImm ry cx
-    | .imm _, .imm _ => do
-      let (ca, rx) ← armArgInIns .X16 pa
-      let (cb, ry) ← armArgInIns .X17 pb
-      some (ca ++ cb ++ [armIselInsI (.ANDS_s (xzr w) (zr rx w) (sh ry))])
-    | _, _ => none
+        some [armIselInsI (.ANDS_s (xzr w) (xzr w) { reg := xzr w, amount := 0, shift := .LSL })]
+      else armArgInIns .X17 (.imm cy) >>= fun p =>
+        some (p.1 ++ [armIselInsI (.ANDS_s (xzr w) (zr rx w) (sh p.2))])
+    PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+      (fun r1 _ => XRegOrSp.casesOn r1 (fun rx =>
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+          (fun r2 _ => XRegOrSp.casesOn r2
+            (fun ry => some [armIselInsI (.ANDS_s (xzr w) (zr rx w) (sh ry))]) none)
+          (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) (regImm rx)) none)
+      (fun _ _ => none) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+          (fun r2 _ => XRegOrSp.casesOn r2 (fun ry => regImm ry cx) none)
+          (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+            armArgInIns .X16 (.imm cx) >>= fun p1 => armArgInIns .X17 (.imm cy) >>= fun p2 =>
+              some (p1.1 ++ p2.1 ++ [armIselInsI (.ANDS_s (xzr w) (zr p1.2 w) (sh p2.2))])
   else
     let regImm816 (rx : XReg) (cy : BitVec n) : Option (List Instr) :=
       let c64 := cy.setWidth 64
@@ -1981,19 +1912,20 @@ def armTestDirectIns (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n)) :
       else if cy == 0#n then
         some [armIselInsI (.ANDS_s (xzr .W32) (xzr .W32)
           { reg := xzr .W32, amount := 0, shift := .LSL })]
-      else
-        some (armMovImmI .X17 c64 ++
-          [armIselInsI (.ANDS_s (xzr .W32) (zr rx .W32) (sh .X17))])
-    match pa, pb with
-    | .gpr (.reg rx), .gpr (.reg ry) =>
-      some [armExt32I false n .X16 rx,
-        armIselInsI (.ANDS_s (xzr .W32) (zr .X16 .W32) (sh ry))]
-    | .gpr (.reg rx), .imm cy => regImm816 rx cy
-    | .imm cx, .gpr (.reg ry) => regImm816 ry cx
-    | .imm cx, .imm cy =>
-      some (armMovImmI .X16 (cx.setWidth 64) ++ armMovImmI .X17 (cy.setWidth 64) ++
-        [armIselInsI (.ANDS_s (xzr .W32) (zr .X16 .W32) (sh .X17))])
-    | _, _ => none
+      else some (armMovImmI .X17 c64 ++
+        [armIselInsI (.ANDS_s (xzr .W32) (zr rx .W32) (sh .X17))])
+    PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pa
+      (fun r1 _ => XRegOrSp.casesOn r1 (fun rx =>
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+          (fun r2 _ => XRegOrSp.casesOn r2 (fun ry => some [armExt32I false n .X16 rx,
+            armIselInsI (.ANDS_s (xzr .W32) (zr .X16 .W32) (sh ry))]) none)
+          (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) (regImm816 rx)) none)
+      (fun _ _ => none) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+        PArg.casesOn (motive := fun t _ => (Val t → Option (List Instr)) → Option (List Instr)) pb
+          (fun r2 _ => XRegOrSp.casesOn r2 (fun ry => regImm816 ry cx) none)
+          (fun _ _ => none) (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+            some (armMovImmI .X16 (cx.setWidth 64) ++ armMovImmI .X17 (cy.setWidth 64) ++
+              [armIselInsI (.ANDS_s (xzr .W32) (zr .X16 .W32) (sh .X17))])
 
 /-- Return bit index `k < n` iff `mask == 1#n <<< k`. -/
 def armSingleBit? (n : Nat) (mask : BitVec n) : Option Nat :=
@@ -2006,37 +1938,35 @@ def armTestOpIns (n : Nat) (neg : Bool) (pa pb : PArg Reg Empty ArmCond (.bits n
     (pd : PDst Reg Empty ArmCond .bool) : Option (List Instr × FlagMask) :=
   if ![8, 16, 32, 64].contains n then none
   else
+    let R := Option (List Instr × FlagMask)
     let wantCond : ArmCond := if neg then .ne else .eq
     let w := armWidthOf n
-    match pd with
-    | .gpr (.reg d) =>
-      match pa, pb with
-      | .imm cx, .imm cy =>
-        let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (cx &&& cy) 0#n
-        some (armMovImmI d (BitVec.ofNat 64 res.toNat), maskNone)
-      | .gpr (.reg rx), .imm cy =>
-        match if neg then armSingleBit? n cy else none with
-        | some 0 => some ([armIselInsI (.ANDS_i (zr d w) (zr rx w) (.int64 1))], maskNZCV)
-        | some k => some ([armIselInsI (.UBFM (zr d w) (zr rx w) k k)], maskNone)
-        | none => do
-          let tst ← armTestDirectIns n pa pb
-          some (tst ++ [armCset64I d wantCond], maskNZCV)
-      | .imm cx, .gpr (.reg ry) =>
-        match if neg then armSingleBit? n cx else none with
-        | some 0 => some ([armIselInsI (.ANDS_i (zr d w) (zr ry w) (.int64 1))], maskNZCV)
-        | some k => some ([armIselInsI (.UBFM (zr d w) (zr ry w) k k)], maskNone)
-        | none => do
-          let tst ← armTestDirectIns n pa pb
-          some (tst ++ [armCset64I d wantCond], maskNZCV)
-      | _, _ => do
-        let tst ← armTestDirectIns n pa pb
-        some (tst ++ [armCset64I d wantCond], maskNZCV)
-    | .flag c =>
-      if c == wantCond then do
-        let tst ← armTestDirectIns n pa pb
-        some (tst, maskNZCV)
-      else none
-    | .gpr .SP | .vec _ => none
+    PDst.casesOn (motive := fun _ _ => R) pd
+      (fun r => XRegOrSp.casesOn r (fun d =>
+        let fb (a b : PArg Reg Empty ArmCond (.bits n)) : R :=
+          armTestDirectIns n a b >>= fun tst => some (tst ++ [armCset64I d wantCond], maskNZCV)
+        let onBit (rx : XReg) (c : BitVec n) (a b : PArg Reg Empty ArmCond (.bits n)) :=
+          match if neg then armSingleBit? n c else none with
+          | some 0 => some ([armIselInsI (.ANDS_i (zr d w) (zr rx w) (.int64 1))], maskNZCV)
+          | some k => some ([armIselInsI (.UBFM (zr d w) (zr rx w) k k)], maskNone)
+          | none => fb a b
+        PArg.casesOn (motive := fun t _ => (Val t → R) → R) pa
+          (fun r1 _ => XRegOrSp.casesOn r1 (fun rx =>
+            PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+              (fun r2 _ => fb (.gpr (.reg rx)) (.gpr r2)) (fun v _ => Empty.elim v)
+              (fun _ _ => none) (fun cy kk => kk cy)
+              fun cy => onBit rx cy (.gpr (.reg rx)) (.imm cy))
+            (fb (.gpr .SP) pb))
+          (fun v _ => Empty.elim v) (fun _ _ => none) (fun cx kk => kk cx) fun cx =>
+            PArg.casesOn (motive := fun t _ => (Val t → R) → R) pb
+              (fun r2 _ => XRegOrSp.casesOn r2
+                (fun ry => onBit ry cx (.imm cx) (.gpr (.reg ry))) (fb (.imm cx) (.gpr .SP)))
+              (fun v _ => Empty.elim v) (fun _ _ => none) (fun cy kk => kk cy) fun cy =>
+                let res := (if neg then CmpOp.ne else CmpOp.eq).evalBits (cx &&& cy) 0#n
+                some (armMovImmI d (BitVec.ofNat 64 res.toNat), maskNone)) none)
+      (fun _ => none)
+      (fun c => if c == wantCond then
+        armTestDirectIns n pa pb >>= fun tst => some (tst, maskNZCV) else none)
 
 /-- Lower fused `(pa &&& pb) ==/!= 0` bit-test into AArch64 directives. -/
 def armTestOp (n : Nat) (neg : Bool) (pa pb : PArg Reg Empty ArmCond (.bits n))
@@ -2058,16 +1988,14 @@ for signed `< 0`/`>= 0`). -/
 def armCmpZeroJccIns (co : CmpOp) (n : Nat) (r : Reg) (l : Sym) :
     Option (List Instr × FlagMask) :=
   if ![8, 16, 32, 64].contains n then none
-  else match r with
-    | .SP => none
-    | .reg x =>
-      let w := armWidthOf n
-      match co with
-      | .eq | .ule => some (armCmpZeroCbIns false n x l, maskNone)
-      | .ne | .ugt => some (armCmpZeroCbIns true n x l, maskNone)
-      | .slt => some ([armIselInsI (w := w) (.TBNZ (zr x w) (n - 1) (.label l))], maskNone)
-      | .sge => some ([armIselInsI (w := w) (.TBZ (zr x w) (n - 1) (.label l))], maskNone)
-      | _ => none
+  else XRegOrSp.casesOn r (fun x =>
+    let w := armWidthOf n
+    let eq := some (armCmpZeroCbIns false n x l, maskNone)
+    let ne := some (armCmpZeroCbIns true n x l, maskNone)
+    CmpOp.casesOn co eq ne none eq ne none
+      (some ([armIselInsI (w := w) (.TBNZ (zr x w) (n - 1) (.label l))], maskNone))
+      none none
+      (some ([armIselInsI (w := w) (.TBZ (zr x w) (n - 1) (.label l))], maskNone))) none
 
 /-- Lower fused compare-against-zero branch into AArch64 directives. -/
 def armCmpZeroJcc (co : CmpOp) (n : Nat) (r : Reg) (l : Sym) :
@@ -2080,26 +2008,23 @@ at `32`/`64` bits. -/
 def armTestJccIns (neg : Bool) (n : Nat) (r : Reg) (mask : BitVec n) (l : Sym) :
     Option (List Instr × FlagMask) :=
   if ![8, 16, 32, 64].contains n then none
-  else match r with
-    | .SP => none
-    | .reg x =>
-      match armSingleBit? n mask with
-      | some k =>
+  else XRegOrSp.casesOn r (fun x =>
+    Option.casesOn (armSingleBit? n mask)
+      (if n == 64 && mask == BitVec.ofNat n 0xFFFFFFFF then
+        let op : Operation .W32 :=
+          if neg then .CBNZ (zr x .W32) (.label l) else .CBZ (zr x .W32) (.label l)
+        some ([armIselInsI (w := .W32) op], maskNone)
+      else if (n == 32 || n == 64) && mask == ~~~0#n then
+        let w := armWidthOf n
+        let op : Operation w :=
+          if neg then .CBNZ (zr x w) (.label l) else .CBZ (zr x w) (.label l)
+        some ([armIselInsI (w := w) op], maskNone)
+      else none)
+      fun k =>
         let w := armWidthOf n
         let op : Operation w :=
           if neg then .TBNZ (zr x w) k (.label l) else .TBZ (zr x w) k (.label l)
-        some ([armIselInsI (w := w) op], maskNone)
-      | none =>
-        if n == 64 && mask == BitVec.ofNat n 0xFFFFFFFF then
-          let op : Operation .W32 :=
-            if neg then .CBNZ (zr x .W32) (.label l) else .CBZ (zr x .W32) (.label l)
-          some ([armIselInsI (w := .W32) op], maskNone)
-        else if (n == 32 || n == 64) && mask == ~~~0#n then
-          let w := armWidthOf n
-          let op : Operation w :=
-            if neg then .CBNZ (zr x w) (.label l) else .CBZ (zr x w) (.label l)
-          some ([armIselInsI (w := w) op], maskNone)
-        else none
+        some ([armIselInsI (w := w) op], maskNone)) none
 
 /-- Lower fused single-bit `(r &&& mask) ==/!= 0` branch into AArch64 directives. -/
 def armTestJcc (neg : Bool) (n : Nat) (r : Reg) (mask : BitVec n) (l : Sym) :
@@ -2110,22 +2035,21 @@ def armTestJcc (neg : Bool) (n : Nat) (r : Reg) (mask : BitVec n) (l : Sym) :
 
 /-- Emit only the high product of `umulw`/`smulw` when `lo` is dead (`Instr` builder). -/
 def armMulHiIns (isSigned : Bool) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
-    (rd : Reg) : Option (List Instr × FlagMask) := do
+    (rd : Reg) : Option (List Instr × FlagMask) :=
   if !(n == 32 || n == 64) then none
-  else
-    let dhi ← match rd with | .reg d => some d | .SP => none
-    let (ca, ra) ← armArgInIns .X16 pa
-    let (cb, rb) ← armArgInIns .X17 pb
-    if n == 32 then
-      let mul64 :=
-        if isSigned then armIselInsI (.SMADDL (zr .X16 .W64) (zr ra .W32) (zr rb .W32) (xzr .W64))
-        else armIselInsI (.UMADDL (zr .X16 .W64) (zr ra .W32) (zr rb .W32) (xzr .W64))
-      some (ca ++ cb ++ [mul64, armIselInsI (.UBFM (zr dhi .W64) (zr .X16 .W64) 32 63)], maskNone)
-    else
-      let mulH :=
-        if isSigned then armIselInsI (.SMULH (zr dhi .W64) (zr ra .W64) (zr rb .W64))
-        else armIselInsI (.UMULH (zr dhi .W64) (zr ra .W64) (zr rb .W64))
-      some (ca ++ cb ++ [mulH], maskNone)
+  else XRegOrSp.casesOn rd some none >>= fun dhi =>
+    (armArgInIns .X16 pa) >>= fun p1 => (armArgInIns .X17 pb) >>= fun p2 =>
+      let (ca, ra) := p1; let (cb, rb) := p2
+      if n == 32 then
+        let mul64 :=
+          if isSigned then armIselInsI (.SMADDL (zr .X16 .W64) (zr ra .W32) (zr rb .W32) (xzr .W64))
+          else armIselInsI (.UMADDL (zr .X16 .W64) (zr ra .W32) (zr rb .W32) (xzr .W64))
+        some (ca ++ cb ++ [mul64, armIselInsI (.UBFM (zr dhi .W64) (zr .X16 .W64) 32 63)], maskNone)
+      else
+        let mulH :=
+          if isSigned then armIselInsI (.SMULH (zr dhi .W64) (zr ra .W64) (zr rb .W64))
+          else armIselInsI (.UMULH (zr dhi .W64) (zr ra .W64) (zr rb .W64))
+        some (ca ++ cb ++ [mulH], maskNone)
 
 /-- High-half multiply (`umulh`/`smulh`, or `umaddl`/`smaddl .X16` + `lsr #32`). -/
 def armMulHi (isSigned : Bool) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits n))
@@ -2135,86 +2059,119 @@ def armMulHi (isSigned : Bool) (n : Nat) (pa pb : PArg Reg Empty ArmCond (.bits 
 /-- `true` when `pas` contains no `.gpr _` argument. -/
 def armHasNoGprArg : {sig : List Ty} → Tup (PArg Reg Empty ArmCond) sig → Bool
   | [], () => true
-  | _ :: _, (.gpr _, _) => false
-  | _ :: _, (_, pas) => armHasNoGprArg pas
+  | _ :: _, (p, pas) =>
+    PArg.casesOn (motive := fun _ _ => Bool) p
+      (fun _ => false) (fun _ => armHasNoGprArg pas)
+      (fun _ => armHasNoGprArg pas) (fun _ => armHasNoGprArg pas)
 
 /-- Canonical 64-bit `AbiGprHolds` guarantee on `armGpr.op` outputs (`OPT-10a`). -/
 def armZeroExtOp {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg Reg Empty ArmCond) sig) (dsts : Tup (PDst Reg Empty ArmCond) rs) : Bool :=
-  let dstOk : Bool := match rs, dsts with
-    | [_], (.gpr (.reg _), ()) => true
-    | _, _ => false
+  let dstOk : Bool :=
+    List.casesOn (motive := fun r => Tup (PDst Reg Empty ArmCond) r → Bool) rs (fun _ => false)
+      (fun t tl => List.casesOn (motive := fun tl => Tup (PDst Reg Empty ArmCond) (t :: tl) → Bool)
+        tl (fun d => PDst.casesOn (motive := fun _ _ => Bool) d.1
+          (fun r => XRegOrSp.casesOn r (fun _ => true) false) (fun _ => false) (fun _ => false))
+        (fun _ _ _ => false)) dsts
   if !dstOk then false
-  else match code with
-    | .zext _ n => [8, 16, 32, 64].contains n
-    | .ofBool n => [8, 16, 32, 64].contains n
-    | .cmp _ (.bits _) .bool _ => true
-    | .copy .bool | .not .bool | .xor .bool => armHasNoGprArg pas
-    | .and .bool =>
-      armHasNoGprArg pas ||
-      match pas with | (.imm false, _, ()) | (_, .imm false, ()) => true | _ => false
-    | .or .bool =>
-      armHasNoGprArg pas ||
-      match pas with | (.imm true, _, ()) | (_, .imm true, ()) => true | _ => false
-    | .copy (.bits n) => n == 32 || ((n == 8 || n == 16) && armHasNoGprArg pas)
-    | .trunc _ n => n == 32 || ((n == 8 || n == 16) && armHasNoGprArg pas)
-    | .lshr (.bits n) => [8, 16, 32].contains n
-    | .and (.bits n) =>
-      n == 32 ||
-      ((n == 8 || n == 16) && match pas with
-        | (.gpr (.reg _), .imm cb, ()) =>
-          cb == 0#n || (cb != ~~~0#n && armIsValidLogicalImm .W32 (cb.setWidth 64))
-        | (.imm ca, .gpr (.reg _), ()) =>
-          ca == 0#n || (ca != ~~~0#n && armIsValidLogicalImm .W32 (ca.setWidth 64))
-        | _ => false)
-    | _ => match rs with
-      | [.bits n] => n == 32
-      | _ => false
+  else
+    let rsIs32 : Bool := List.casesOn rs false fun t tl => List.casesOn tl
+      (Ty.casesOn t false (fun n => n == 32) (fun _ => false) (fun _ _ => false))
+      (fun _ _ => false)
+    let fb {γ : Type} (_ : γ) : Bool := rsIs32
+    let f1 {α : Type} {γ : α → Type} (a : α) (_ : γ a) : Bool := rsIs32
+    let f2 {α β : Type} {γ : α → β → Type} (a : α) (b : β) (_ : γ a b) : Bool := rsIs32
+    let f3 {α β δ : Type} {γ : α → β → δ → Type} (a : α) (b : β) (c : δ) (_ : γ a b c) :
+        Bool := rsIs32
+    let bw (n : Nat) := [8, 16, 32, 64].contains n
+    let isImmBool (want : Bool) (p : PArg Reg Empty ArmCond .bool) : Bool :=
+      PArg.casesOn (motive := fun t _ => (Val t → Bool) → Bool) p
+        (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun b kk => kk b) (· == want)
+    let onAnd (t : Ty) : Tup (PArg Reg Empty ArmCond) [t, t] → Bool :=
+      Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t, t] → Bool) t
+        (fun p => armHasNoGprArg p || isImmBool false p.1 || isImmBool false p.2.1)
+        (fun n p => n == 32 || ((n == 8 || n == 16) &&
+          PArg.casesOn (motive := fun t _ => (Val t → Bool) → Bool) p.1
+            (fun r1 _ => XRegOrSp.casesOn r1 (fun _ =>
+              PArg.casesOn (motive := fun t _ => (Val t → Bool) → Bool) p.2.1
+                (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun cb kk => kk cb)
+                fun cb => cb == 0#n || (cb != ~~~0#n && armIsValidLogicalImm .W32 (cb.setWidth 64)))
+              false)
+            (fun _ _ => false) (fun _ _ => false) (fun ca kk => kk ca) fun ca =>
+              PArg.casesOn (motive := fun _ _ => Bool) p.2.1
+                (fun r2 => XRegOrSp.casesOn r2
+                  (fun _ => ca == 0#n ||
+                    (ca != ~~~0#n && armIsValidLogicalImm .W32 (ca.setWidth 64)))
+                  false)
+                (fun _ => false) (fun _ => false) (fun _ => false)))
+        (fun _ _ => rsIs32) (fun _ _ _ => rsIs32)
+    @OpCode.casesOn (fun s _ _ => Tup (PArg Reg Empty ArmCond) s → Bool) sig rs code
+      (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t] → Bool) t
+        (fun p => armHasNoGprArg p)
+        (fun n p => n == 32 || ((n == 8 || n == 16) && armHasNoGprArg p))
+        (fun _ _ => rsIs32) (fun _ _ _ => rsIs32))
+      f1 f1 f1 f1 onAnd
+      (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t, t] → Bool) t
+        (fun p => armHasNoGprArg p || isImmBool true p.1 || isImmBool true p.2.1)
+        (fun _ _ => rsIs32) (fun _ _ => rsIs32) (fun _ _ _ => rsIs32))
+      (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t, t] → Bool) t
+        (fun p => armHasNoGprArg p) (fun _ _ => rsIs32) (fun _ _ => rsIs32) (fun _ _ _ => rsIs32))
+      (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t] → Bool) t
+        (fun p => armHasNoGprArg p) (fun _ _ => rsIs32) (fun _ _ => rsIs32) (fun _ _ _ => rsIs32))
+      f2 f1
+      (fun t => Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t, t] → Bool) t
+        (fun _ => rsIs32) (fun n _ => [8, 16, 32].contains n)
+        (fun _ _ => rsIs32) (fun _ _ _ => rsIs32))
+      f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ t m _ => Ty.casesOn (motive := fun t => Tup (PArg Reg Empty ArmCond) [t, t] → Bool) t
+        (fun _ => rsIs32)
+        (fun _ _ => Ty.casesOn m true (fun _ => rsIs32) (fun _ => rsIs32) (fun _ _ => rsIs32))
+        (fun _ _ => rsIs32) (fun _ _ _ => rsIs32))
+      f1 (fun _ _ _ => fb) (fun _ n _ => bw n) f2
+      (fun _ n p => n == 32 || ((n == 8 || n == 16) && armHasNoGprArg p)) (fun n _ => bw n)
+      f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 f2 (fun _ _ _ => fb) f2 f1 f2 f2 fb fb fb
+      f2 f1 f2 f3 f3 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => fb) f2 f2 f2 f2 f2 f2 f1 f1 pas
 
 /-- `true` when immediate `c64` at width `n` forces scratch literal load in `code` (`OPT-7c`). -/
-def armPreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64 → Bool
-  | _, _, .add (.bits _), n, c64 =>
-    if ![8, 16, 32, 64].contains n then false
-    else (armAddSubImmI? false (armWidthOf n) .X16 .X16 (c64.setWidth n)).isNone
-  | _, _, .sub (.bits _), n, c64 =>
-    if ![8, 16, 32, 64].contains n then false
-    else
-      let cw : BitVec n := c64.setWidth n
-      cw != 0#n && cw != ~~~0#n && (armAddSubImmI? true (armWidthOf n) .X16 .X16 cw).isNone
-  | _, _, .cmp o (.bits _), n, c64 =>
-    if n == 8 || n == 16 then
-      let sgn := armIsSignedCmp o
-      let cb : BitVec n := c64.setWidth n
-      let c32 := if sgn then cb.signExtend 32 else cb.setWidth 32
-      c32 != 0#32 && (armCmpImmIns? .W32 .X16 c32).isNone
-    else if n == 32 || n == 64 then
-      let cw : BitVec n := c64.setWidth n
-      cw != 0#n && (armCmpImmIns? (armWidthOf n) .X16 cw).isNone &&
-        !((o == .ult || o == .uge) && cw == (1#n <<< (n - 1)))
-    else false
-  | _, _, .and (.bits _), n, c64
-  | _, _, .or (.bits _), n, c64
-  | _, _, .xor (.bits _), n, c64 =>
-    let w := armWidthOf n
-    let cw : BitVec n := c64.setWidth n
-    let c64' := cw.setWidth 64
-    cw != 0#n && cw != ~~~0#n &&
-      !armIsValidLogicalImm w c64' &&
+def armPreferRegImm {sig rs : List Ty} (code : OpCode sig rs) (n : Nat) (c64 : BitVec 64) : Bool :=
+  let onBits (b : Bool) (t : Ty) :=
+    Ty.casesOn t false (fun _ => b) (fun _ => false) (fun _ _ => false)
+  let cw : BitVec n := c64.setWidth n
+  let bitPref : Bool :=
+    let w := armWidthOf n; let c64' := cw.setWidth 64
+    cw != 0#n && cw != ~~~0#n && !armIsValidLogicalImm w c64' &&
       !((n == 8 || n == 16) && armIsValidLogicalImm .W32 (cw.signExtend 64)) &&
       !((n == 8 || n == 16) &&
         armIsValidLogicalImm .W32 (BitVec.ofNat 64 (armRepeatElement cw.toNat 32 n)))
-  | _, _, .select (.bits _), n, c64 =>
-    let cw : BitVec n := c64.setWidth n
-    cw != 0#n && cw != 1#n && cw != ~~~0#n
-  | _, _, .mul (.bits _), n, c64 =>
-    let cw : BitVec n := c64.setWidth n
+  let mulPref : Bool :=
     let isLea61012 : Bool := !Nat.blt n 4 && (cw == 6#n || cw == 10#n || cw == 12#n)
     cw != 0#n && cw != ~~~0#n && (armPow2Shift? cw).isNone && (armPow2Plus1Shift? cw).isNone &&
       (armMulNegPow2? cw).isNone && (armMulOneMinusPow2? cw).isNone && !isLea61012
-  | _, _, .udiv _, _, _ | _, _, .sdiv _, _, _ | _, _, .urem _, _, _ | _, _, .srem _, _, _
-  | _, _, .udiv0 _, _, _ | _, _, .sdiv0 _, _, _ | _, _, .urem0 _, _, _ | _, _, .srem0 _, _, _ =>
-    true
-  | _, _, _, _, _ => false
+  let f1 {α : Type} (_ : α) := false
+  let f2 {α β : Type} (_ : α) (_ : β) := false
+  let f3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) := false
+  let t1 {α : Type} (_ : α) := true
+  @OpCode.casesOn (fun _ _ _ => Bool) sig rs code
+    f1
+    (onBits (if ![8, 16, 32, 64].contains n then false
+      else (armAddSubImmI? false (armWidthOf n) .X16 .X16 cw).isNone))
+    (onBits (if ![8, 16, 32, 64].contains n then false
+      else cw != 0#n && cw != ~~~0#n && (armAddSubImmI? true (armWidthOf n) .X16 .X16 cw).isNone))
+    (onBits mulPref) f1
+    (onBits bitPref) (onBits bitPref) (onBits bitPref) f1 f2
+    f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+    (fun o t _ _ => onBits (
+      if n == 8 || n == 16 then
+        let c32 := if armIsSignedCmp o then cw.signExtend 32 else cw.setWidth 32
+        c32 != 0#32 && (armCmpImmIns? .W32 .X16 c32).isNone
+      else if n == 32 || n == 64 then
+        cw != 0#n && (armCmpImmIns? (armWidthOf n) .X16 cw).isNone &&
+          !((o == .ult || o == .uge) && cw == (1#n <<< (n - 1)))
+      else false) t)
+    (onBits (cw != 0#n && cw != 1#n && cw != ~~~0#n))
+    (fun _ _ _ => false) f2 f2 f2 f1 f1 f1 f1 f1 t1 t1 t1 t1 t1 t1 t1 t1
+    f2 f2 (fun _ _ _ => false) f2 f1 f2 f2 false false false f2 f1 f2 f3 f3 f2 f2
+    f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 f1
 
 /-- Prefer live GPR over materializing non-zero immediate in `.X17` for stores (`OPT-7c`). -/
 def armPreferStoreRegImm (n : Nat) (c64 : BitVec 64) : Bool :=
@@ -2226,9 +2183,15 @@ shift LHS (argument `0`, e.g. `1 <<< x`, which otherwise needs a `MOV` into `.X1
 lowers `1#n` directly via 1-insn `CSINC` with `XZR` (zero `MOV #1`). -/
 def armPreferRegImmArg {sig rs : List Ty} (code : OpCode sig rs) (idx n : Nat)
     (c64 : BitVec 64) : Bool :=
+  let onSh (t : Ty) := Ty.casesOn t false (fun _ => idx == 0) (fun _ => false) (fun _ _ => false)
+  let f1 {α : Type} (_ : α) := false
+  let f2 {α β : Type} (_ : α) (_ : β) := false
+  let f3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) := false
   armPreferRegImm code n c64 ||
-    match sig, rs, code with
-    | _, _, .shl (.bits _) | _, _, .lshr (.bits _) | _, _, .ashr (.bits _) => idx == 0
-    | _, _, _ => false
+    @OpCode.casesOn (fun _ _ _ => Bool) sig rs code
+      f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 onSh onSh onSh f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f1 (fun _ _ _ => false) f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      f1 f1 f1 f1 f2 f2 (fun _ _ _ => false) f2 f1 f2 f2 false false false f2 f1 f2 f3 f3 f2 f2
+      f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 f1
 
 end LeanQbe.T.Arm64
