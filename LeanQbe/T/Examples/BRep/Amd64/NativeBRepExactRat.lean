@@ -13,12 +13,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Cert
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Lit
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Sk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Sk1
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk0
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk1
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk2
-import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk3
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -27,9 +22,6 @@ meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Cert
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Meta
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Lit
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk0
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk1
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk2
-meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Chk3
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -37,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `brepExactRatX64Cert`: sharded SysV x86-64 `LinkedCert` over all `47` functions
-  of `brepExactRatUnit.mod` (`10` parallel `Seg*` shards).
+  of `brepExactRatUnit.mod` (`10` slices in `2` `SBatch*` batches).
 * `brepExactRatImg`: kernel-validated relocation-free code image assembled from `6`
   multi-file `ImageCheck` shards exporting `21` symbol(s).
 * `@[native_realization] brepExactRatReal : Realization byteSem brepExactRatUnit`
@@ -58,7 +50,6 @@ x64_chain_image brepExactRatImg := brepExactRatX64Cert.code
   from [ds0, ds1, ds2, ds3, ds4, ds5]
   with [chk0, chk1, chk2, chk3, chk4, chk5]
   using brepExactRatMeta
-  (sorted := brepExactRatMetaSorted)
   proof brepExactRatCode_eq_flatten
 
 public theorem brepExactRat_abiClean : abiClean brepExactRatX64Cert.code = true := by

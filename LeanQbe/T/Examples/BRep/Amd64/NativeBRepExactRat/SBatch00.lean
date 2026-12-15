@@ -12,10 +12,11 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.Bounds
 
 /-!
-# `BRepExactRat` SysV x86-64 Cert Shard `Seg09` (`[46..47)`, `1` fns)
+# `BRepExactRat` SysV x86-64 Cert Batch `SBatch00` (`00..02`, `[0..10)`, `10` fns)
 -/
 
 set_option autoImplicit false
@@ -24,11 +25,20 @@ namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat
 
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.BRep.Build.ExactRat
+open scoped LeanQbe.T
+
+seg_cert! cert00 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice0
+  (hints := live) (ext := ext0) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true)
 
 set_option maxRecDepth 2048 in
-open scoped LeanQbe.T in
-seg_cert! cert09 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice9
-  (hints := hints9) (ext := ext9) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+seg_cert! cert01 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice1
+  (hints := live) (ext := ext1) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert02 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice2
+  (hints := live) (ext := ext2) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
   (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat

@@ -7,23 +7,15 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg00
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg01
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg02
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg03
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg04
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg05
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg06
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg07
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg08
-public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Seg09
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.SBatch01
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeBRepPureGprFull.Cert`)
 
 Assembles `brepPureGprFullArm64Cert : LinkedCert armTarget ... brepPureGprFullMod [] [] 0 2048`
-over all `43` functions from `10` parallel `Seg*` shards via
+over all `43` functions from `10` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 
