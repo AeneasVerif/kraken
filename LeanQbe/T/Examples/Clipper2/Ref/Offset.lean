@@ -34,7 +34,7 @@ def VecQ.dot (u v : VecQ) : Rat := u.x * v.x + u.y * v.y
 def VecQ.normSq (u : VecQ) : Rat := u.x * u.x + u.y * u.y
 def VecQ.perpCCW (u : VecQ) : VecQ := ⟨-u.y, u.x⟩
 
-/-- Exact rational translation of `ClipperOffset::DoMiter` (`clipper.offset.cpp:258-271`). -/
+/-- Exact rational translation of `ClipperOffset::DoMiter` (`clipper.offset.cpp:665-689`). -/
 def doMiterQ (v nk nj : VecQ) (delta : Rat) : VecQ :=
   let cosA := nk.dot nj
   let q := delta / (cosA + 1)
@@ -60,10 +60,10 @@ def inscribedChordRight (u0 : VecQ) (R c s : Rat) : VecQ :=
 
 /--
   FIX O3 (Issue #1110 + constant-delta `Bevel`): Semantics of cleaning an individual hole
-  contour under its own fill rule (`FillRule::Negative` + `ReverseSolution(true)` when
-  `!isReversed`, or `FillRule::Positive` + `ReverseSolution(false)` when `isReversed`).
-  Eliminates spurious opposite-sign (solid-signed) backtrack loops from shrinking or
-  over-shrunk holes.
+  contour under `FillRule::Negative` + `ReverseSolution(true)` (in `PolyClipping/Clipper2`
+  3.0.0, `OffsetPolygon` reverses `path_out` first when `group.is_reversed`, so cleaned holes
+  always carry negative winding `-1` on `{w < 0}` and `0` elsewhere; `isReversed = true`
+  models the isomorphic pre-reversal sign convention).
 -/
 def cleanHoleWinding (isReversed : Bool) (w : Int) : Int :=
   if !isReversed then
@@ -71,7 +71,7 @@ def cleanHoleWinding (isReversed : Bool) (w : Int) : Int :=
   else
     if w > 0 then 1 else 0
 
-/-- Final fill predicate in `ExecuteInternal`: `Positive` if `!isReversed`, else `Negative`. -/
+/-- Final fill predicate (`Positive` after `OffsetPolygon` orientation normalization). -/
 def isFilledOffset (isReversed : Bool) (w : Int) : Bool :=
   if !isReversed then decide (w > 0) else decide (w < 0)
 

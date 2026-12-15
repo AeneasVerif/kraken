@@ -104,13 +104,16 @@ LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.cleanHoleWinding_inside_outer_iff
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.issue1110_uncleaned_leaks_fixed_clean
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.validInput_outerCoversHole_masks_positive_loop
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.validInput_outerCoversAllHoles_zero_outer_safe
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.bevelConstDelta_holeLoop_leaks_and_cleaned_safe
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.roundConstDelta_holeLoop_protrudes_within_arcTol
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.issue1087_zcbOrig_suppresses
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.zcbFixed_spec
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.zcbFixed_invoked_on_coincident_xy
 
 # Minkowski quads orientation, precision guard, C export wire-format & arc_tolerance scaling, NearCollinear
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.minkQuad_area2_exact
+LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.orientMinkQuad_nonneg
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.orientMinkQuad_pos
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.minkowskiQuads_all_valid
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.createCPaths64_header_len_exact

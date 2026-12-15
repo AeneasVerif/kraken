@@ -280,12 +280,11 @@ def roundRat (q : Rat) : Int :=
   else -((2 * (-q.num) + d) / (2 * d))
 
 /--
-  FIX C3 (Issues #1084, #1095): `GetLineIntersectPt` for `Point64` with:
-  1. Nearest-integer rounding of the offset `t * dx1`, `t * dy1` added to `ln1a` (instead of
-     truncating `ln1a.x + t * dx1` toward zero, which loses bits > 2^53 and causes 1-unit off
-     errors like #1095's 24669913 vs 24669914), AND
-  2. Exact axis-aligned boundary pinning when `ln2` is vertical (`ln2a.x == ln2b.x`) or
-     horizontal (`ln2a.y == ln2b.y`) and `0 < t < 1`.
+  Exact rational core model of `GetLineIntersectPt` for `Point64` combined with `RectClip`
+  axis-edge pinning (`clipper.rectclip.cpp:GetSegmentIntersection`, Fix R1 / #1095):
+  1. Evaluates `t` in exact `ℚ` with nearest-integer rounding `roundRat` (prior to IEEE `double`
+     rounding above `±10^15` and `733d8da` near-endpoint snapping on segments `≥ 8` units);
+  2. Pins `ix`/`iy` onto axis-aligned `ln2` (matching `RectClip`'s `GetSegmentIntersection`).
 -/
 def getLineIntersectPt64 (ln1a ln1b ln2a ln2b : Point64) : Option Point64 :=
   let dx1 := ln1b.x - ln1a.x

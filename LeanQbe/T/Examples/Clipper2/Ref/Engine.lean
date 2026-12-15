@@ -8,9 +8,18 @@ public import LeanQbe.T.Examples.Clipper2.Ref.Core
 
 
 /-!
-  LeanQbe.T.Examples.Clipper2.Ref.Engine: Faithful Lean 4 reference model of the core algorithms
-  and invariants of `CPP/Clipper2Lib/src/clipper.engine.cpp` (with minimal fixes E1–E6 and
-  PolyClipping/Clipper2 `#24`, `#25`, `#27`, `#28`).
+  LeanQbe.T.Examples.Clipper2.Ref.Engine: Lean 4 reference models of the core algorithms
+  and invariants of `CPP/Clipper2Lib/src/clipper.engine.cpp`:
+  - Sections 1, 5, and 8 (`isContributingClosed`, `swapRightAndCheckJoin`, `ringBBoxDisjoint`,
+    `edgeWind2`/`ringWind2`, `dedupMinima`, `div3Floor`/`crossCentroid3`,
+    `isValidAelOrderZeroTurn`, `perpDistSqQ`) model `PolyClipping/Clipper2` 3.0.0+ directly
+    (PolyClipping issues 24, 25, 27, 28, Angus issues 1084/1085, and E2 rounded-crossing bounds).
+  - Sections 2, 3, 4, 6, 7 (`isExactXLess`, `needsSlopeSwap`, `canJoinCollinearEdges`,
+    `doSplitDecision`, `checkSplitOwnerWF`) retain exact-predicate / `AngusJohnson/Clipper2`
+    models (where `PolyClipping/Clipper2` 3.0.0 uses integer `curr_x` in `MergeSelRange`,
+    `prev->bot == e->bot` in `UpdateEdgeIntoAEL`, `pt == e.bot` exact collinearity + `0.25/0.35`
+    at rounded crossings, `IsTwistARegion` in `CleanCollinear`, and `skip_owner` in
+    `CheckSplitOwner`).
 -/
 
 set_option autoImplicit false
@@ -285,7 +294,8 @@ def ringBBoxDisjoint (ring : List Point64) (l r t b : Int) : Bool :=
 
 /--
   Exact integer-scaled leftward-ray winding contribution of edge `(a, b)` at half-unit
-  query point `q = (q2.x / 2, q2.y / 2)` (matching `AddEdgeWinding` in `IsTwistARegion`).
+  query point `q = (q2.x / 2, q2.y / 2)` (topologically equivalent on closed rings to C++
+  `AddEdgeWinding`'s rightward-ray rule in `IsTwistARegion`).
 -/
 def edgeWind2 (a b q2 : Point64) : Int :=
   let side := (b.x - a.x) * (q2.y - 2 * a.y) - (b.y - a.y) * (q2.x - 2 * a.x)
