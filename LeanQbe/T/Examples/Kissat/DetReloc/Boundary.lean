@@ -317,7 +317,7 @@ private theorem scalar_fail_sub2_eq
     refine ⟨ma, hma, ?_⟩
     have hm' : (Eq ma ⋆ (bytes inPtr cnfBytes ⋆ Eq (tail.At (hdr_addr + 1152#64)))) m :=
       sep_iff.mpr ⟨ma, mb, hu, hdj_ab, rfl, hmb⟩
-    framecalc using hm'
+    fperm! hm'
   obtain ⟨m_h1, hmh1_sep, hm1_re⟩ := pack_hdr hm1
   obtain ⟨m_h2, hmh2_sep, hm2_re⟩ := pack_hdr hm2
   have hfit_h1152_le : hdr_addr.toNat + 1152 ≤ 2 ^ 64 := Nat.le_of_lt hfit_h1152
@@ -381,8 +381,8 @@ private theorem scalar_fail_sub2_eq
           Nat.mod_eq_of_lt (by omega)]
       rwa [ha_eq] at hsep
     have hm_re : (bytes inPtr cnfBytes ⋆ ((bytes workPtr ext ⋆ bytes hdr_addr hd.toBytes) ⋆
-        bytes (hdr_addr + 1152#64) tail)) (m_tail.union (ext.At workPtr)) := by
-      framecalc using hm_all
+        bytes (hdr_addr + 1152#64) tail)) (m_tail.union (ext.At workPtr)) :=
+      fperm!% hm_all
     rw [← happ1, ← happ2] at hm_re
     exact hm_re
   let wOut₁ := ext ++ hd1.toBytes ++ tail

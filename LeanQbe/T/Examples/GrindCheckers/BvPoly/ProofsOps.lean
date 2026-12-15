@@ -824,7 +824,7 @@ public theorem bvpoly_mul_row_wp (Γ : Env) :
                     Nat.add_comm (3 * j.toNat) 3]
                 have hr := mul_row_step_post hws'l h3cap h2pos hpt2Eq hn2Eq houtCap hcapLt
                   hjLt houtEq hmAValid hmBValid heval hpk0
-                exact ⟨pk, hr.1, hr.2.1, hr.2.2.1, hr.2.2.2, by framecalc⟩
+                exact ⟨pk, hr.1, hr.2.1, hr.2.2.1, hr.2.2.2, by fperm!⟩
             · tactic =>
                 have hjEq : j.toNat = ws2[0].toNat := by wnf_omega
                 have houtEq' : out.toNat = out0.toNat + pt2.length := by
@@ -1005,7 +1005,7 @@ public theorem bvpoly_mul_acc_wp (Γ : Env)
                      array (t := i64) (p1 + BitVec.ofNat 64 (8 * (4 + 3 * i.toNat)))
                        (ws1.drop (4 + 3 * i.toNat)) ⋆ R)) ml := by
                   rw [hsp1] at hml
-                  framecalc using hml
+                  fperm! hml
                 have h3eq : ((ws1.drop (1 + 3 * i.toNat)).take 3).length = 3 := by
                   rw [List.length_take, List.length_drop, Nat.min_eq_left]
                   exact Nat.le_sub_of_add_le' (h4eq ▸ h4le)
@@ -1020,20 +1020,15 @@ public theorem bvpoly_mul_acc_wp (Γ : Env)
                     sym =>
                       fsteps
                       · tactic =>
-                          have hmlBack : (array (t := i64) p1 ws1 ⋆ array (t := i64) p2 ws2 ⋆
-                              array (t := i64) work ws'' ⋆ R) ml' := by
-                            rw [hsp1]; framecalc using hmlOut
-                          exact hQ 0xFFFFFFFFFFFFFFFF#64 ws'' ml' (hws''l.trans hws'l) hmlBack
-                            (fun h => absurd rfl h)
+                          exact hQ 0xFFFFFFFFFFFFFFFF#64 ws'' ml' (hws''l.trans hws'l)
+                            (by rw [hsp1]; fperm! hmlOut) (fun h => absurd rfl h)
                       · tactic => rw [hi1]; exact Nat.sub_succ_lt_self _ _ hiLt1
                       · tactic =>
                           obtain ⟨hout'Eq, hrowEval⟩ := hrowOk hc
-                          have hmlBack : (array (t := i64) p1 ws1 ⋆ array (t := i64) p2 ws2 ⋆
-                              array (t := i64) work ws'' ⋆ R) ml' := by
-                            rw [hsp1]; framecalc using hmlOut
                           have hs := mul_acc_step_post h1pos hpt1Eq hn1Eq (hws''l.trans hws'l)
                             hiLt1 hi1 hout'Eq houtEq hn2Eq hrowEval hevalOut
-                          exact ⟨ws'', hs.1, hs.2.1, hs.2.2.1, hs.2.2.2, hmlBack⟩
+                          exact ⟨ws'', hs.1, hs.2.1, hs.2.2.1, hs.2.2.2,
+                            by rw [hsp1]; fperm! hmlOut⟩
             · tactic =>
                 have hiEq : i.toNat = ws1[0].toNat := by wnf_omega
                 rw [hiEq] at houtEq

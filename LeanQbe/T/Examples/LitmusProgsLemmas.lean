@@ -98,15 +98,27 @@ theorem callincModule_acyclic : callincModule.checkAcyclic = true := by t_kernel
 theorem twiceModule_acyclic   : twiceModule.checkAcyclic   = true := by t_kernel_rfl
 theorem sumcallModule_acyclic : sumcallModule.checkAcyclic = true := by t_kernel_rfl
 
-private theorem jnz_ofNat {k : Nat} (hk : k < 2 ^ 32) {P Q : Prop}
-    (hp : ∀ k', k = k' + 1 → P) (hq : k = 0 → Q) :
-    (¬ (BitVec.ofNat 64 k).setWidth 32 = 0 → P) ∧ ((BitVec.ofNat 64 k).setWidth 32 = 0 → Q) := by
-  cases k with
-  | zero => exact ⟨fun h => absurd (by decide) h, fun _ => hq rfl⟩
-  | succ k' =>
-    exact ⟨fun _ => hp k' rfl, fun h => by
-      have h' : ((BitVec.ofNat 64 (k' + 1)).setWidth 32).toNat = 0 := congrArg BitVec.toNat h
-      simp [Nat.mod_eq_of_lt (by omega : k' + 1 < 4294967296)] at h'⟩
+private theorem wp_jnz_truthy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a : BitVec 64} {e₁ e₂ : Expr Val Cont rs}
+    (ht : Truthy a → wp Γ Q X e₁ m) (hf : ¬ Truthy a → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (.var a, ())) fun t =>
+      .let_ (Op.mk (.cmp .ne i32 .bool rfl) (.var t.1, .imm 0, ())) fun c =>
+        .jnz (.var c.1) e₁ e₂) m := by
+  rw [wp_let_trunc_eq, wp_let_cmp_eq, wp_jnz]
+  dsimp only [Arg.val_var, Arg.val_imm, OpCode.ne, liftCmp, cast_eq]; rw [evalBits_ne_bne]
+  exact ⟨fun h => ht (bne_iff_ne.mp h), fun h => hf (fun hn => hn (bne_eq_false_iff_eq.mp h))⟩
+private theorem wp_jnz_ofNat {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {k : Nat} {e₁ e₂ : Expr Val Cont rs} (hk : k < 2 ^ 32)
+    (hp : ∀ k', k = k' + 1 → wp Γ Q X e₁ m) (hq : k = 0 → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.trunc 64 32) (.var (BitVec.ofNat 64 k), ())) fun t =>
+      .let_ (Op.mk (.cmp .ne i32 .bool rfl) (.var t.1, .imm 0, ())) fun c =>
+        .jnz (.var c.1) e₁ e₂) m :=
+  wp_jnz_truthy (fun h => by cases k with | zero => exact absurd rfl h | succ k' => exact hp k' rfl)
+    (fun h => by
+      cases k with | zero => exact hq rfl | succ k' =>
+      exfalso; apply h; intro h0
+      have h' := congrArg BitVec.toNat h0
+      simp [Nat.mod_eq_of_lt (by omega : k' + 1 < 4294967296)] at h')
 private theorem bv64_succ (k : Nat) : BitVec.ofNat 64 (k + 1) = BitVec.ofNat 64 k + 1 := by grind
 private theorem bv64_sub (k : Nat) : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 k := by grind
 private theorem countdown_loop {Γ : Env} {rs tsRest : List Ty} {Q : Post rs} {X : XPost}
@@ -118,7 +130,7 @@ private theorem countdown_loop {Γ : Env} {rs tsRest : List Ty} {Q : Post rs} {X
       J (BitVec.ofNat 64 k', rest') m) →
       wp Γ Q X (Blocks.get (bodies (J, ())) .here (BitVec.ofNat 64 k, rest)) m)
     (hentry : ∀ J : Cont (i64 :: tsRest), J (n, rest₀) m → wp Γ Q X (entry (J, ())) m := by
-      intro _ hJ; wp_unfold; exact hJ) :
+      intro _ hJ; exact hJ) :
     wp Γ Q X (.group (sig := [i64 :: tsRest]) bodies entry) m :=
   wp_while_state_pure (fun p : Nat × Tup Val tsRest => (BitVec.ofNat 64 p.1, p.2)) Prod.fst
     (fun p => p.1 ≤ n.toNat ∧ Inv p.1 p.2)
@@ -127,19 +139,22 @@ private theorem countdown_loop {Γ : Env} {rs tsRest : List Ty} {Q : Post rs} {X
       hback (k', rest') hlt ⟨by omega, hinv'⟩)
 theorem tracer_spec (Γ : Env) :
     ∀ args m Q X, tracerContract args m Q X → Func.spec Γ tracer.body args m Q X := by
-  rintro ⟨a, b, p, ⟨⟩⟩ m Q X ⟨v0, R, hm, hQ⟩; dsimp only [Func.spec, Func.wp, tracer]; wp_unfold
+  rintro ⟨a, b, p, ⟨⟩⟩ m Q X ⟨v0, R, hm, hQ⟩; dsimp only [Func.spec, Func.wp, tracer]
+  rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
   have ⟨hok, hm'⟩ := store_cell64 (a + b) hm; exact ⟨hok, hQ _ hm'⟩
 theorem ifelse_spec (Γ : Env) :
     ∀ args m Q X, ifelseContract args m Q X → Func.spec Γ ifelse.body args m Q X := by
-  rintro ⟨a, b, ⟨⟩⟩ m Q X ⟨ht, hf⟩; dsimp only [Func.spec, Func.wp, ifelse]; wp_unfold
-  exact ⟨ht, fun h => hf (by simp [Truthy, h])⟩
+  rintro ⟨a, b, ⟨⟩⟩ m Q X ⟨ht, hf⟩; dsimp only [Func.spec, Func.wp, ifelse]
+  exact wp_jnz_truthy (fun h => by rw [wp_let_add_eq]; exact ht h)
+    (fun h => by rw [wp_let_sub_eq]; exact hf h)
 theorem sumto_spec (Γ : Env) :
     ∀ args m Q X, sumtoContract args m Q X → Func.spec Γ sumto.body args m Q X := by
   rintro ⟨n, ⟨⟩⟩ m Q X ⟨hn, hQ⟩; dsimp only [Func.spec, Func.wp, sumto]
   refine countdown_loop n (fun k xs => xs.1 + tri k = tri n.toNat) (0#64, ()) (by simp) ?_
-  intro J k ⟨s, ⟨⟩⟩ hk hs hlt; dsimp only [Blocks.get_here] at *; wp_unfold
-  refine jnz_ofNat (by omega) (fun k' hkk => ?_) (fun h0 => ?_)
-  · subst hkk; rw [bv64_sub]; exact hlt k' _ (by omega) (by dsimp only; rw [← hs, tri]; ac_rfl)
+  intro J k ⟨s, ⟨⟩⟩ hk hs hlt; dsimp only [Blocks.get_here] at *
+  refine wp_jnz_ofNat (by omega) (fun k' hkk => ?_) (fun h0 => ?_)
+  · subst hkk; rw [wp_let_add_eq, wp_let_sub_eq]; dsimp only [wp, vals, Arg.val, lift2]
+    rw [bv64_sub]; exact hlt k' _ (by omega) (by dsimp only; rw [← hs, tri]; ac_rfl)
   · subst h0; rwa [show s = tri n.toNat by simpa [tri] using hs]
 theorem evenodd_spec (Γ : Env) :
     ∀ args m Q X, evenoddContract args m Q X → Func.spec Γ evenodd.body args m Q X := by
@@ -151,30 +166,33 @@ theorem evenodd_spec (Γ : Env) :
   intro k hk; induction k with
   | zero =>
     refine ⟨fun _ => hE _ _ ?_, fun _ => hO _ _ ?_⟩ <;>
-      (wp_unfold; refine jnz_ofNat (by omega) (fun _ h => by cases h) fun _ => ?_) <;>
+      (refine wp_jnz_ofNat (k := 0) (by decide) (fun _ h => by omega) fun _ => ?_) <;>
       first | simpa [show n.toNat % 2 = 0 from by omega] using hQ
             | simpa [show n.toNat % 2 ≠ 0 from by omega] using hQ
   | succ k' ih =>
     obtain ⟨ihE, ihO⟩ := ih (by omega)
     refine ⟨fun _ => hE _ _ ?_, fun _ => hO _ _ ?_⟩ <;>
-      (wp_unfold; refine jnz_ofNat (by omega) (fun _ h => ?_) fun h => by cases h) <;>
-      (cases h; rw [bv64_sub]; first | exact ihO (by omega) | exact ihE (by omega))
+      (refine wp_jnz_ofNat (k := k' + 1) (by omega) (fun _ h => ?_) fun h => by omega) <;>
+      (cases Nat.succ.inj h; rw [wp_let_sub_eq]; dsimp only [wp, vals, Arg.val, lift2]
+       rw [bv64_sub]; first | exact ihO (by omega) | exact ihE (by omega))
 theorem nested_spec (Γ : Env) :
     ∀ args m Q X, nestedContract args m Q X → Func.spec Γ nested.body args m Q X := by
   rintro ⟨n, m, k, ⟨⟩⟩ mem Q X ⟨hn, hm, hQ⟩; dsimp only [Func.spec, Func.wp, nested]
   refine countdown_loop n (fun oi xs => xs.1 + m * (BitVec.ofNat 64 oi * k + tri oi) =
     m * (n * k + tri n.toNat)) (0#64, ()) (by simp) ?_
-  intro Jo oi ⟨t, ⟨⟩⟩ hoi ht hltO; dsimp only [Blocks.get_here] at *; wp_unfold
-  refine jnz_ofNat (by omega) (fun oi' hoi' => ?_) (fun h0 => ?_)
+  intro Jo oi ⟨t, ⟨⟩⟩ hoi ht hltO; dsimp only [Blocks.get_here] at *
+  refine wp_jnz_ofNat (by omega) (fun oi' hoi' => ?_) (fun h0 => ?_)
   · subst hoi'
     refine countdown_loop m (fun oj xs => xs.1 + BitVec.ofNat 64 oj *
       (k + BitVec.ofNat 64 (oi' + 1)) = t + m * (k + BitVec.ofNat 64 (oi' + 1))) (t, ())
       (by simp) fun Ji oj ⟨u, ⟨⟩⟩ hoj hu hltI => by
-      dsimp only [Blocks.get_here] at *; wp_unfold
-      refine jnz_ofNat (by omega) (fun oj' hoj' => ?_) (fun hj0 => ?_)
-      · subst hoj'; rw [bv64_sub]
+      dsimp only [Blocks.get_here] at *
+      refine wp_jnz_ofNat (by omega) (fun oj' hoj' => ?_) (fun hj0 => ?_)
+      · subst hoj'; rw [wp_let_add_eq, wp_let_add_eq, wp_let_sub_eq]
+        dsimp only [wp, vals, Arg.val, lift2]; rw [bv64_sub]
         exact hltI oj' _ (by omega) (by dsimp only; rw [← hu, bv64_succ oj']; grind)
-      · subst hj0; rw [bv64_sub]; exact hltO oi' _ (by omega) (by
+      · subst hj0; rw [wp_let_sub_eq]; dsimp only [wp, vals, Arg.val, lift2]; rw [bv64_sub]
+        exact hltO oi' _ (by omega) (by
           dsimp only
           rw [show u = t + m * (k + BitVec.ofNat 64 (oi' + 1)) by simpa using hu, ← ht, tri]
           simp only [bv64_succ oi', BitVec.mul_add, BitVec.add_mul, BitVec.add_assoc]; ac_rfl)
@@ -185,35 +203,37 @@ theorem swap_spec (Γ : Env) :
   refine countdown_loop n (fun k xs => (n.toNat % 2 = k % 2 → xs.1 = a ∧ xs.2.1 = b) ∧
       (n.toNat % 2 ≠ k % 2 → xs.1 = b ∧ xs.2.1 = a))
     (a, b, ()) ⟨fun _ => ⟨rfl, rfl⟩, fun h => absurd rfl h⟩ ?_
-  intro J k ⟨x, y, ⟨⟩⟩ hk ⟨heq, hne⟩ hlt; dsimp only [Blocks.get_here] at *; wp_unfold
-  refine jnz_ofNat (by omega) (fun k' hkk => ?_) (fun h0 => ?_)
-  · subst hkk; rw [bv64_sub]
+  intro J k ⟨x, y, ⟨⟩⟩ hk ⟨heq, hne⟩ hlt; dsimp only [Blocks.get_here] at *
+  refine wp_jnz_ofNat (by omega) (fun k' hkk => ?_) (fun h0 => ?_)
+  · subst hkk; rw [wp_let_sub_eq]; dsimp only [wp, vals, Arg.val, lift2]; rw [bv64_sub]
     exact hlt k' _ (by omega) ⟨fun _ => (hne (by omega)).symm, fun _ => (heq (by omega)).symm⟩
   · subst h0; by_cases hpar : n.toNat % 2 = 0
     · simpa [hpar, (heq (by omega)).1] using hQ
     · simpa [hpar, (hne (by omega)).1] using hQ
 theorem inc_spec (Γ : Env) :
     ∀ args m Q X, incContract args m Q X → Func.spec Γ inc.body args m Q X := by
-  rintro ⟨a, ⟨⟩⟩ m Q X hQ; dsimp only [Func.spec, Func.wp, inc]; wp_unfold; exact hQ
+  rintro ⟨a, ⟨⟩⟩ m Q X hQ; dsimp only [Func.spec, Func.wp, inc]; rw [wp_let_add_eq]; exact hQ
 theorem callinc_spec (Γ : Env)
     (hinc : ∀ args m Q X, incContract args m Q X → Γ "inc" [i64] [i64] args m Q X) :
     ∀ args m Q X, callincContract args m Q X → Func.spec Γ callinc.body args m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ m Q X hQ; dsimp only [Func.spec, Func.wp, callinc]
   refine wp_call_of_spec _ _ (hinc _ m _ _ ?_)
-  dsimp only [incContract, vals, Arg.val_var]; wp_unfold; exact hQ
+  dsimp only [incContract, vals, Arg.val_var]; rw [wp_let_add_eq]; exact hQ
 theorem check_spec (Γ : Env) :
     ∀ args m Q X, checkContract args m Q X → Func.spec Γ check.body args m Q X := by
-  rintro ⟨a, ⟨⟩⟩ m Q X ⟨hQ, hX⟩; dsimp only [Func.spec, Func.wp, check]; wp_unfold
-  exact ⟨hQ, fun h => hX (by simp [Truthy, h])⟩
+  rintro ⟨a, ⟨⟩⟩ m Q X ⟨hQ, hX⟩; dsimp only [Func.spec, Func.wp, check]
+  exact wp_jnz_truthy hQ hX
 theorem twice_spec (Γ : Env)
     (hcheck : ∀ args m Q X, checkContract args m Q X → Γ "check" [i64] [i64] args m Q X) :
     ∀ args m Q X, twiceContract args m Q X → Func.spec Γ twice.body args m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ m Q X ⟨hQ, hXa, hXb⟩; dsimp only [Func.spec, Func.wp, twice]
   refine wp_call_of_spec _ _ (hcheck _ m _ _ ⟨fun ha => ?_, hXa⟩)
-  refine wp_call_of_spec _ _ (hcheck _ m _ _ ⟨fun hb => ?_, hXb ha⟩); wp_unfold; exact hQ ha hb
+  refine wp_call_of_spec _ _ (hcheck _ m _ _ ⟨fun hb => ?_, hXb ha⟩)
+  dsimp only; rw [wp_let_add_eq]; exact hQ ha hb
 theorem spill10_spec (Γ : Env) :
     ∀ args m Q X, spill10Contract args m Q X → Func.spec Γ spill10.body args m Q X := by
-  rintro ⟨a, b, ⟨⟩⟩ m Q X hQ; dsimp only [Func.spec, Func.wp, spill10]; wp_unfold
+  rintro ⟨a, b, ⟨⟩⟩ m Q X hQ; dsimp only [Func.spec, Func.wp, spill10]
+  simp only [wp_let_add_eq, wp_let_xor_eq, Arg.val_var, Arg.val_imm, lift2]
   simpa [spill10Contract, spill10Val] using hQ
 theorem sumcall_spec (Γ : Env)
     (hinc : ∀ args m Q X, incContract args m Q X → Γ "inc" [i64] [i64] args m Q X) :
@@ -221,11 +241,12 @@ theorem sumcall_spec (Γ : Env)
   rintro ⟨n, b, ⟨⟩⟩ m Q X ⟨hn, hQ⟩; dsimp only [Func.spec, Func.wp, sumcall]
   refine countdown_loop n (fun k xs => xs.1 + tri k + BitVec.ofNat 64 k = tri n.toNat + n)
     (0#64, ()) (by simp) ?_
-  intro J k ⟨s, ⟨⟩⟩ hk hs hlt; dsimp only [Blocks.get_here] at *; wp_unfold
-  refine jnz_ofNat (by omega) (fun k' hkk => ?_) fun h0 => by
+  intro J k ⟨s, ⟨⟩⟩ hk hs hlt; dsimp only [Blocks.get_here] at *
+  refine wp_jnz_ofNat (by omega) (fun k' hkk => ?_) fun h0 => by
     subst h0; rwa [show s = tri n.toNat + n by simpa [tri] using hs]
   subst hkk; refine wp_call_of_spec _ _ (hinc _ m _ _ ?_)
-  dsimp only [incContract, vals, Arg.val_var]; wp_unfold; rw [bv64_sub]
+  dsimp only [incContract, vals, Arg.val_var]; rw [wp_let_add_eq, wp_let_sub_eq]
+  dsimp only [wp, vals, Arg.val, lift2]; rw [bv64_sub]
   exact hlt k' _ (by omega) (by dsimp only; rw [← hs, tri, bv64_succ k']; ac_rfl)
 theorem litmusEnv_sound : ∀ fn ∈ allFns, ∀ xs m Q X,
     litmusEnv fn.name fn.as fn.rs xs m Q X → Func.wp litmusEnv fn.body xs m Q X := by

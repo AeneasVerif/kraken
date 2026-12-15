@@ -114,7 +114,7 @@ private theorem bvpoly_check_words_wp (Γ : Env)
         hw6]; exact Nat.le_of_lt h6cap2Lt)
     rw [hstAddr, List.take_left' hw6, List.drop_left' hw6] at hsp
     rw [hsp]
-    framecalc using hm'
+    fperm! hm'
   have habort : ∀ (w6 : List (BitVec 64)) (a b : BitVec 64) (ml' : Mem 64),
       w6.length = 6 * cap.toNat →
       (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆ array (t := i64) work w6 ⋆
@@ -200,29 +200,29 @@ private theorem bvpoly_check_words_wp (Γ : Env)
           array (t := i64) (work + 6#64 * cap * 8#64) [acc0, 6#64] ⋆
           (array (t := i64) cert cs ⋆ R)) m0' := by
         rw [hsp0] at hmpk0
-        framecalc using hmpk0
+        fperm! hmpk0
       have htk0Len : (ws0.take (6 * cap.toNat)).length = 6 * cap.toNat := by
         rw [List.length_take, hws0Cap, Nat.min_eq_left (Nat.le_add_right _ 2)]
       sym =>
         fcall hAP using hml0'
         rename_i rL wsL accL posL mlL hwsLl hrL01 hLhsOk
         fsteps_nogrp
-        · tactic => exact habort wsL accL posL mlL (hwsLl.trans htk0Len) (by framecalc using hm)
+        · tactic => exact habort wsL accL posL mlL (hwsLl.trans htk0Len) (fperm!% hm)
         fcall hAP
         rename_i rR wsR accR posR mlR hwsRl hrR01 hRhsOk
         fsteps_nogrp
         · tactic =>
             exact habort wsR accR posR mlR (hwsRl.trans (hwsLl.trans htk0Len))
-              (by framecalc using hm)
+              (fperm!% hm)
         fcall hAH
         rename_i rH wsH accH posH mlH hwsHl hrH01 hHypOk
         fsteps_nogrp
         · tactic =>
             exact habort wsH accH posH mlH (hwsHl.trans (hwsRl.trans (hwsLl.trans htk0Len)))
-              (by framecalc using hm)
+              (fperm!% hm)
         · tactic =>
             exact habort wsH accH posH mlH (hwsHl.trans (hwsRl.trans (hwsLl.trans htk0Len)))
-              (by framecalc using hm)
+              (fperm!% hm)
         fcall hST
         rename_i wsS mlS hwsSl hpermS
         fsteps_nogrp
@@ -243,7 +243,7 @@ private theorem bvpoly_check_words_wp (Γ : Env)
           rw [hposEnd] at hparseH
           obtain ⟨ws', hws'l, hmOut⟩ := hrejoin wsS accH posH mlS
             (hwsSl.trans (hwsHl.trans (hwsRl.trans (hwsLl.trans htk0Len))))
-            (by framecalc using hm)
+            (fperm!% hm)
           refine hQ rZero ws' mlS hws'l hrZero01 hmOut (fun hr1 => ?_)
           let probParsed : BvPolyProb :=
             ⟨w, (ps.getD 2 0#64).toNat, lhsProds, rhsProds, hyps⟩
@@ -371,7 +371,7 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
           rw [Common.array64_eq_bytes prob ps hpsFit, Common.array64_eq_bytes cert cs hcsFit,
               Common.array64_eq_bytes work ws hwsFit, hpsB64, hcsB64, hwsB64]
           rw [hwbSplit] at hm
-          framecalc using hm
+          fperm! hm
         have hpw : (plen >>> (3 : BitVec 64)).toNat = ps.length := by
           rw [Common.toNat_shr3, hpl, hpsLen]
         have hcw : (clen >>> (3 : BitVec 64)).toNat = cs.length := by
@@ -400,7 +400,7 @@ public theorem bvpoly_check_bytes_wp (Γ : Env)
               rw [hwb'Eq, ← hpsB64, ← Common.array64_eq_bytes prob ps hpsFit,
                   ← hcsB64, ← Common.array64_eq_bytes cert cs hcsFit]
               simp only [array64_eq_array]
-              framecalc
+              fperm!
             refine hQ r wb' ml' hwb'Len hr01 hmOut (fun hr1 => ?_)
             obtain ⟨p, hp, hv⟩ := hvalid hr1
             exact ⟨ps, p, hpsBytes, hp, hv⟩
