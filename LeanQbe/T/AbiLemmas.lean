@@ -28,15 +28,14 @@ open Std Std.ExtHashMap
 
 /-! ## 1. 64-bit stack alignment, `Int64`, and `Nat.blt` arithmetic -/
 
-theorem Nat.blt_iff_lt (a b : Nat) : Nat.blt a b = true ↔ a < b := by
-  simp [Nat.blt, Nat.ble_eq, Nat.lt_iff_add_one_le]
+theorem Nat.blt_iff_lt (a b : Nat) : Nat.blt a b = true ↔ a < b :=
+  (Iff.of_eq Nat.ble_eq).trans Nat.lt_iff_add_one_le.symm
 
 theorem Int64_toBitVec_ofNat (o : Nat) : (Int64.ofNat o).toBitVec = BitVec.ofNat 64 o := rfl
 
 theorem ofInt_toInt_ofNat (o : Nat) :
     BitVec.ofInt 64 (Int64.ofNat o).toInt = BitVec.ofNat 64 o := by
-  rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]
-  rfl
+  rw [← Int64.toInt_toBitVec, BitVec.ofInt_toInt]; rfl
 
 theorem ofInt_toInt_ofBitVec (x : BitVec 64) :
     BitVec.ofInt 64 (Int64.ofBitVec x).toInt = x := by
@@ -51,34 +50,39 @@ theorem ofInt_toInt_add_toNat (a b : BitVec 64) :
   rw [BitVec.ofInt_add, BitVec.ofInt_toInt, BitVec.ofInt_natCast, BitVec.ofNat_toNat,
     BitVec.setWidth_eq]
 
+private theorem dvd16_pow64 : (16 : Nat) ∣ 2 ^ 64 := ⟨2 ^ 60, rfl⟩
+
+private theorem ofNat64_mod16 (n : Nat) : (BitVec.ofNat 64 n).toNat % 16 = n % 16 := by
+  rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n dvd16_pow64]
+
 theorem aligned16_sub {sp : BitVec 64} {n : Nat}
     (hsp : sp.toNat % 16 = 0) (hn : n % 16 = 0) :
     (sp - BitVec.ofNat 64 n).toNat % 16 = 0 := by
-  have h16 : (16 : Nat) ∣ 2 ^ 64 := by decide
-  have hmod : (BitVec.ofNat 64 n).toNat % 16 = 0 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n h16, hn]
-  have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
-  have hn_lt : (BitVec.ofNat 64 n).toNat < 2 ^ 64 := BitVec.isLt _
-  rw [BitVec.toNat_sub]; omega
+  rw [BitVec.toNat_sub, Nat.mod_mod_of_dvd _ dvd16_pow64]
+  exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (Nat.dvd_sub dvd16_pow64
+    (Nat.dvd_of_mod_eq_zero ((ofNat64_mod16 n).trans hn))) (Nat.dvd_of_mod_eq_zero hsp))
 
 theorem aligned16_add {sp : BitVec 64} {n : Nat}
     (hsp : sp.toNat % 16 = 0) (hn : n % 16 = 0) :
     (sp + BitVec.ofNat 64 n).toNat % 16 = 0 := by
-  have h16 : (16 : Nat) ∣ 2 ^ 64 := by decide
-  have hmod : (BitVec.ofNat 64 n).toNat % 16 = 0 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n h16, hn]
-  rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ h16]; omega
+  rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ dvd16_pow64, Nat.add_mod, hsp, ofNat64_mod16, hn]
 
 theorem aligned16_add8_sub {sp : BitVec 64} {n : Nat}
     (hsp : (sp + 8#64).toNat % 16 = 0) (hn : n % 16 = 8) :
     (sp - BitVec.ofNat 64 n).toNat % 16 = 0 := by
-  have h16 : (16 : Nat) ∣ 2 ^ 64 := by decide
-  have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
-  have hn_lt : (BitVec.ofNat 64 n).toNat < 2 ^ 64 := BitVec.isLt _
-  have hmod : (BitVec.ofNat 64 n).toNat % 16 = 8 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n h16, hn]
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ h16] at hsp
-  rw [BitVec.toNat_sub]; omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ dvd16_pow64] at hsp
+  have hx := (ofNat64_mod16 n).trans hn
+  have hdv_x : 16 ∣ (BitVec.ofNat 64 n).toNat + 8 :=
+    Nat.dvd_of_mod_eq_zero (by rw [Nat.add_mod, hx])
+  have hdv_s : 16 ∣ 2 ^ 64 + (sp.toNat + 8) :=
+    Nat.dvd_add dvd16_pow64 (Nat.dvd_of_mod_eq_zero hsp)
+  have hle : (BitVec.ofNat 64 n).toNat ≤ 2 ^ 64 := Nat.le_of_lt (BitVec.isLt _)
+  have heq : 2 ^ 64 - (BitVec.ofNat 64 n).toNat + sp.toNat =
+      2 ^ 64 + (sp.toNat + 8) - ((BitVec.ofNat 64 n).toNat + 8) := by
+    rw [← Nat.sub_sub, ← Nat.add_assoc, Nat.sub_right_comm, Nat.add_sub_cancel,
+      Nat.sub_add_comm hle]
+  rw [BitVec.toNat_sub, Nat.mod_mod_of_dvd _ dvd16_pow64, heq]
+  exact Nat.mod_eq_zero_of_dvd (Nat.dvd_sub hdv_s hdv_x)
 
 theorem aligned16_add8_sub_call {sp : BitVec 64} {n : Nat}
     (hsp : (sp + 8#64).toNat % 16 = 0) (hn : n % 16 = 8) :
@@ -90,18 +94,16 @@ theorem aligned16_add8_sub_call {sp : BitVec 64} {n : Nat}
 theorem abiGprHolds_bool_of_gprHolds {w : BitVec 64} {b : Bool} (h : GprHolds w .bool b) :
     AbiGprHolds ((w.setWidth 8).setWidth 64) .bool b := by
   dsimp only [GprHolds] at h; dsimp only [AbiGprHolds]; rw [h]
-  cases b <;> decide
+  cases b <;> rfl
 
 theorem abiGprHolds_bits_of_gprHolds {n : Nat} {w : BitVec 64} {v : BitVec n}
     (h : GprHolds w (.bits n) v) :
-    AbiGprHolds ((w.setWidth n).setWidth 64) (.bits n) v := by
-  dsimp only [GprHolds] at h
-  exact ⟨h.1, by rw [h.2]⟩
+    AbiGprHolds ((w.setWidth n).setWidth 64) (.bits n) v :=
+  ⟨h.1, by dsimp only [GprHolds] at h; rw [h.2]⟩
 
 theorem abiGprHolds_bits64_of_gprHolds {w v : BitVec 64} (h : GprHolds w (.bits 64) v) :
-    AbiGprHolds w (.bits 64) v := by
-  dsimp only [GprHolds] at h
-  exact ⟨h.1, by simpa using h.2⟩
+    AbiGprHolds w (.bits 64) v :=
+  ⟨h.1, by dsimp only [GprHolds] at h; rw [BitVec.setWidth_eq] at h; exact h.2⟩
 
 /-! ## 3. `region`, `cell64`, and `array64` splitting/combining -/
 
@@ -110,12 +112,7 @@ theorem cell64_region {a v : BitVec 64} {f : Mem 64} (h : cell64 a v f) : region
 
 theorem toBytes8_ofInt_ofBytes {bs : List UInt8} (hl : bs.length = 8) :
     Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes bs)).toInt = bs := by
-  rw [← Int.toBytes_emod]
-  have h1 : ((BitVec.ofInt 64 (Int.ofBytes bs)).toInt).take (8 * 8) =
-      (Int.ofBytes bs).take (8 * 8) := by
-    grind
-  rw [h1, Int.toBytes_emod, ← hl]
-  exact Int.toBytes_ofBytes_all bs
+  rw [BitVec.toInt_ofInt]; exact Int.toBytes_bmod_ofBytes 8 bs hl
 
 theorem region_cell64 {a : BitVec 64} {f : Mem 64} :
     region a 8 f ↔ ∃ v, cell64 a v f :=
@@ -134,23 +131,27 @@ theorem region_split3 {a : BitVec 64} {n1 n2 n3 : Nat} (h : n1 + n2 + n3 ≤ 2 ^
     region a (n1 + n2 + n3) =
       (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
         region (a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2) n3) := by
-  rw [region_split h, region_split (by omega), ptr_add_ofNat]
+  rw [region_split h, region_split (Nat.le_trans (Nat.le_add_right _ _) h), ptr_add_ofNat]
 
 theorem region_frame_split {a : BitVec 64} {slots frame : Nat}
     (hle : slots ≤ frame) (hF : frame ≤ 2 ^ 64) :
     region a frame = (region a slots ⋆ region (a + BitVec.ofNat 64 slots) (frame - slots)) := by
-  have he : frame = slots + (frame - slots) := by omega
-  conv => lhs; rw [he]
-  exact region_split (by omega)
+  have he : slots + (frame - slots) = frame := Nat.add_sub_of_le hle
+  have h0 := region_split (a := a) (he.symm ▸ hF)
+  rwa [he] at h0
 
 theorem region_frame_split_ra {a : BitVec 64} {slots frame : Nat}
     (hle : slots + 8 ≤ frame) (hF : frame ≤ 2 ^ 64) :
     region a frame =
       (region a slots ⋆ (region (a + BitVec.ofNat 64 slots) 8 ⋆
         region (a + BitVec.ofNat 64 slots + 8#64) (frame - slots - 8))) := by
-  have he : frame = slots + (8 + (frame - slots - 8)) := by omega
-  conv => lhs; rw [he]
-  rw [region_split (by omega), region_split (by omega)]
+  have h1 : 8 + (frame - slots - 8) = frame - slots :=
+    Nat.add_sub_of_le (Nat.le_sub_of_add_le' hle)
+  have h2 : slots + (8 + (frame - slots - 8)) = frame := by
+    rw [h1, Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right _ _) hle)]
+  have h0 := region_split (a := a) (h2.symm ▸ hF)
+  rw [h2] at h0
+  rw [h0, region_split (Nat.le_trans (Nat.le_add_left _ slots) (h2.symm ▸ hF))]
 
 theorem array64_region {a : BitVec 64} {xs : List (BitVec 64)} {f : Mem 64}
     (hxs : 8 * xs.length ≤ 2 ^ 64) (h : array64 a xs f) :
@@ -158,10 +159,12 @@ theorem array64_region {a : BitVec 64} {xs : List (BitVec 64)} {f : Mem 64}
   induction xs generalizing a f with
   | nil => show region a 0 f; rw [region_zero]; exact h
   | cons v vs ih =>
-    have hlen : (v :: vs).length = vs.length + 1 := List.length_cons
-    have e : 8 * (v :: vs).length = 8 + 8 * vs.length := by omega
-    rw [e, region_split (by omega)]
-    exact sep_mono (fun _ => cell64_region) (sep_mono_r (fun _ => ih (by omega)) h)
+    have e : 8 * (v :: vs).length = 8 + 8 * vs.length := by
+      rw [List.length_cons, Nat.mul_succ, Nat.add_comm]
+    have hle : 8 + 8 * vs.length ≤ 2 ^ 64 := e ▸ hxs
+    rw [e, region_split hle]
+    exact sep_mono (fun _ => cell64_region)
+      (sep_mono_r (fun _ => ih (Nat.le_trans (Nat.le_add_left _ _) hle)) h)
 
 theorem region_array64 {a : BitVec 64} {n : Nat} {f : Mem 64}
     (hn : 8 * n ≤ 2 ^ 64) (h : region a (8 * n) f) :
@@ -169,12 +172,13 @@ theorem region_array64 {a : BitVec 64} {n : Nat} {f : Mem 64}
   induction n generalizing a f with
   | zero => exact ⟨[], rfl, by rw [region_zero] at h; exact h⟩
   | succ n ih =>
-    have e : 8 * (n + 1) = 8 + 8 * n := by omega
-    rw [e, region_split (by omega)] at h
+    have e : 8 * (n + 1) = 8 + 8 * n := by rw [Nat.mul_succ, Nat.add_comm]
+    have hle : 8 + 8 * n ≤ 2 ^ 64 := e ▸ hn
+    rw [e, region_split hle] at h
     obtain ⟨f1, f2, hu, hd, h1, h2⟩ := sep_iff.mp h
     obtain ⟨v, hv⟩ := region_cell64.mp h1
-    obtain ⟨σ, hl, hσ⟩ := ih (by omega) h2
-    exact ⟨v :: σ, by simp [hl], sep_iff.mpr ⟨f1, f2, hu, hd, hv, hσ⟩⟩
+    obtain ⟨σ, hl, hσ⟩ := ih (Nat.le_trans (Nat.le_add_left _ _) hle) h2
+    exact ⟨v :: σ, congrArg Nat.succ hl, sep_iff.mpr ⟨f1, f2, hu, hd, hv, hσ⟩⟩
 
 /-! ## 4. Target stack footprints and function contract helpers -/
 
@@ -188,8 +192,8 @@ theorem entry_exit {sp : BitVec 64} {ra : T.mach.Addr} {n : Nat}
   intro h
   obtain ⟨f1, f2, rfl, hd, ⟨bs1, hl1, rfl⟩, hra⟩ := sep_iff.mp h
   obtain ⟨bs2, hl2, rfl⟩ := T.frameSpec.retAddr_region _ _ _ hra
-  refine ⟨bs1 ++ bs2, by simp [hl1, hl2], ?_⟩
-  have hsep := Mem.At_append_sep bs1 bs2 (sp - BitVec.ofNat 64 n) (by omega)
+  refine ⟨bs1 ++ bs2, by rw [List.length_append, hl1, hl2], ?_⟩
+  have hsep := Mem.At_append_sep bs1 bs2 (sp - BitVec.ofNat 64 n) (hl1.symm ▸ hl2.symm ▸ hn)
   rw [hl1, BitVec.sub_add_cancel] at hsep
   exact ((congrFun hsep _).mpr (sep_iff.mpr ⟨_, _, rfl, hd, rfl, rfl⟩)).symm
 
@@ -198,7 +202,9 @@ theorem retAddr_of_entry' {m : Mem 64} {sp : BitVec 64} {ra : T.mach.Addr} {n : 
     (T.frameSpec.RetAddr sp ra ⋆ (Eq m ⋆ region (sp - BitVec.ofNat 64 n) n ⋆ R)) M := by
   have e : (Eq m ⋆ T.Entry sp ra n ⋆ R) =
       (T.frameSpec.RetAddr sp ra ⋆ (Eq m ⋆ region (sp - BitVec.ofNat 64 n) n ⋆ R)) := by
-    dsimp only [Entry]; ac_rfl
+    dsimp only [Entry]
+    rw [sep_comm (region _ _), ← sep_assoc (Eq m), sep_comm (Eq m), sep_assoc,
+      sep_assoc (T.frameSpec.RetAddr sp ra), ← sep_assoc (Eq m)]
   exact e ▸ h
 
 theorem retAddr_of_entry {m : Mem 64} {sp : BitVec 64} {ra : T.mach.Addr} {n : Nat}
@@ -228,54 +234,55 @@ theorem FnSpec.mono_exit {h : T.mach.Host} {sym : Sym} {as bs : List Ty}
     (hf : T.FnSpec h sym spec n nX) (hX : nX' ≤ nX) : T.FnSpec h sym spec n nX' := by
   intro args m Q X hspec s ra R ha hr hsp hmem
   refine eventually_weaken _ _ _ _ ?_ (hf args m Q X hspec s ra R ha hr hsp hmem)
-  grind
+  rintro st (h1 | ⟨sym', cs, xs, m', h1, h2, h3, h4, h5, ra', n'', F, hn'', hr'⟩)
+  · exact Or.inl h1
+  · exact Or.inr ⟨sym', cs, xs, m', h1, h2, h3, h4, h5, ra', n'', F, Nat.le_trans hX hn'', hr'⟩
+
+private theorem sep_pull_mid (A B C D : Mem 64 → Prop) :
+    (A ⋆ (B ⋆ C) ⋆ D) = (A ⋆ C ⋆ (B ⋆ D)) := by
+  rw [← sep_assoc A B C, sep_comm (A ⋆ B) C, ← sep_assoc C A B, sep_comm C A, sep_assoc (A ⋆ C)]
+
+private theorem sub_add_sub_of_le (sp : BitVec 64) {n n' : Nat} (hn : n ≤ n') :
+    sp - BitVec.ofNat 64 n' + BitVec.ofNat 64 (n' - n) = sp - BitVec.ofNat 64 n := by
+  have h1 : BitVec.ofNat 64 n + BitVec.ofNat 64 (n' - n) = BitVec.ofNat 64 n' := by
+    rw [← BitVec.ofNat_add, Nat.add_sub_of_le hn]
+  rw [← h1, BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.sub_eq_add_neg, ← BitVec.add_assoc,
+    BitVec.add_assoc (sp + -_), BitVec.add_comm (-_), ← BitVec.sub_eq_add_neg sp,
+    ← BitVec.sub_eq_add_neg, BitVec.sub_self, BitVec.add_zero]
 
 theorem FnSpec.mono_stack {h : T.mach.Host} {sym : Sym} {as bs : List Ty}
     {spec : Spec as bs} {n n' nX : Nat}
     (hf : T.FnSpec h sym spec n nX) (hn : n ≤ n') (hn' : n' + T.frame.raBytes ≤ 2 ^ 64) :
     T.FnSpec h sym spec n' nX := by
   intro args m Q X hspec s ra R ha hr hsp hmem
-  have eaddr : T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n' + BitVec.ofNat 64 (n' - n) =
-      T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n := by
-    grind
-  have hsplit : region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') n' =
-      (region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n) ⋆
-        region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n) n) := by
-    have := region_split (a := T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n')
-      (n1 := n' - n) (n2 := n) (by omega)
-    grind
-  have hmem' : (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆
-      (region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n) ⋆ R)) := by
-    have : (Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n' ⋆ R) =
-        (Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆
-          (region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n) ⋆ R)) := by
-      dsimp only [Target.Entry]; rw [hsplit]; ac_rfl
-    exact this ▸ hmem
+  let sp := T.mach.getGpr s T.frame.sp
+  let pad := region (sp - BitVec.ofNat 64 n') (n' - n)
+  have eaddr := sub_add_sub_of_le sp hn
+  have hsplit : region (sp - BitVec.ofNat 64 n') n' =
+      (pad ⋆ region (sp - BitVec.ofNat 64 n) n) := by
+    have h0 := region_split (a := sp - BitVec.ofNat 64 n')
+      ((Nat.sub_add_cancel hn).symm ▸ Nat.le_trans (Nat.le_add_right n' _) hn')
+    rwa [Nat.sub_add_cancel hn, eaddr] at h0
+  have hmem' : (T.mach.mem s =⋆ Eq m ⋆ T.Entry sp ra n ⋆ (pad ⋆ R)) :=
+    (show (Eq m ⋆ T.Entry sp ra n' ⋆ R) = (Eq m ⋆ T.Entry sp ra n ⋆ (pad ⋆ R)) by
+      dsimp only [Target.Entry]; rw [hsplit, sep_assoc pad, sep_pull_mid]) ▸ hmem
   refine eventually_weaken _ _ _ _ ?_ (hf args m Q X hspec s ra _ ha hr hsp hmem')
   rintro st (⟨hpc, rets, m', hQ, hrets, hres, hm⟩ |
     ⟨sym', cs, xs, m', hX', hd, hpc, has, hsp', ra', n'', F, hn'', hb'', hra', hm⟩)
   · refine Or.inl ⟨hpc, rets, m', hQ, hrets, hres, ?_⟩
-    have hsplit' : T.Exit (T.mach.getGpr s T.frame.sp) n' =
-        (region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n) ⋆
-          T.Exit (T.mach.getGpr s T.frame.sp) n) := by
-      dsimp only [Target.Exit]
-      have := region_split (a := T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n')
-        (n1 := n' - n) (n2 := n + T.frame.raBytes) (by omega)
-      grind
-    have : (Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n' ⋆ R) =
-        (Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆
-          (region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n) ⋆ R)) := by
-      rw [hsplit']; ac_rfl
-    exact this ▸ hm
-  · refine Or.inr ⟨sym', cs, xs, m', hX', hd, hpc, has, hsp', ra', n'',
-      F ⋆ region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n),
+    have heq : n' - n + (n + T.frame.raBytes) = n' + T.frame.raBytes := by
+      rw [← Nat.add_assoc, Nat.sub_add_cancel hn]
+    have hsplit' : T.Exit sp n' = (pad ⋆ T.Exit sp n) := by
+      have h0 := region_split (a := sp - BitVec.ofNat 64 n') (heq.symm ▸ hn')
+      rwa [heq, eaddr] at h0
+    exact (show (Eq m' ⋆ T.Exit sp n' ⋆ R) = (Eq m' ⋆ T.Exit sp n ⋆ (pad ⋆ R)) by
+      rw [hsplit', sep_pull_mid]) ▸ hm
+  · refine Or.inr ⟨sym', cs, xs, m', hX', hd, hpc, has, hsp', ra', n'', F ⋆ pad,
       hn'', hb'', hra', ?_⟩
-    have : (Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n'' ⋆ F ⋆
-          (region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n) ⋆ R)) =
-        (Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n'' ⋆
-          (F ⋆ region (T.mach.getGpr s T.frame.sp - BitVec.ofNat 64 n') (n' - n)) ⋆ R) := by
-      ac_rfl
-    exact this ▸ hm
+    exact (show (Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n'' ⋆ F ⋆
+          (pad ⋆ R)) =
+        (Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n'' ⋆ (F ⋆ pad) ⋆ R) by
+      rw [← sep_assoc (_ ⋆ F), sep_assoc (_ ⋆ T.Entry _ _ _)]) ▸ hm
 
 theorem link {h : T.mach.Host} (Γ : Env) (sig : Sym → List Ty × List Ty)
     (bound : Sym → Nat) (nX : Nat) :
@@ -289,18 +296,19 @@ theorem link {h : T.mach.Host} (Γ : Env) (sig : Sym → List Ty × List Ty)
       T.FnSpec h g (Γ g (sig g).1 (sig g).2) (bound g) nX := by
     intro k
     induction k with
-    | zero => intro _ g hg; simp at hg
+    | zero => intro _ _ hg; exact nomatch hg
     | succ k ih =>
       intro hk g hg
-      have hk' : k < fs.length := by omega
-      rw [List.take_add_one, List.getElem?_eq_getElem hk'] at hg
-      simp only [Option.toList_some, List.mem_append, List.mem_singleton] at hg
+      have hk' : k < fs.length := Nat.lt_of_succ_le hk
+      rw [List.take_add_one, List.getElem?_eq_getElem hk', Option.toList_some,
+        List.mem_append, List.mem_singleton] at hg
       rcases hg with hg | rfl
-      · exact ih (by omega) g hg
+      · exact ih (Nat.le_of_lt hk') g hg
       · exact hstep (fs.take k) fs[k] (fs.drop (k + 1))
-          (by rw [← List.drop_eq_getElem_cons hk', List.take_append_drop]) (ih (by omega))
+          (by rw [← List.drop_eq_getElem_cons hk', List.take_append_drop])
+          (ih (Nat.le_of_lt hk'))
   intro f hf
-  exact key fs.length (Nat.le_refl _) f (by simpa using hf)
+  exact key fs.length (Nat.le_refl _) f (List.take_length ▸ hf)
 
 end Target
 
