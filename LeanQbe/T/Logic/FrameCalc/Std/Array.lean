@@ -22,6 +22,10 @@ Generic array-focusing procedure `FC.Array.proc` parameterised by `FC.Array.Kind
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 @[expose] public section
 
@@ -54,8 +58,8 @@ theorem IsArray.split {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 
         (arr a (xs.take (off / n)) ⋆
           arr (a + BitVec.ofNat 64 (off + n)) (xs.drop (off / n + 1)))) := by
   conv => lhs; rw [← List.take_append_drop (off / n) xs, List.drop_eq_getElem_cons hk]
-  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
-  have h1 : n * (off / n) = off := by have := Nat.div_add_mod off n; omega
+  rw [h.append, h.cons, List.length_take_of_le (Nat.le_of_lt hk), sep_comm_l]
+  have h1 : n * (off / n) = off := by rw [← Nat.add_zero (n * (off / n)), ← hm, Nat.div_add_mod]
   rw [h1, BitVec.add_assoc, ← BitVec.ofNat_add]
 
 theorem IsArray.split_replace {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
@@ -67,8 +71,8 @@ theorem IsArray.split_replace {α : Type} {n : Nat} {elem : BitVec 64 → α →
         (arr a (xs.take (off / n)) ⋆
           arr (a + BitVec.ofNat 64 (off + n)) (xs.drop (off / n + 1)))) := by
   simp only [List.set_eq_take_append_cons_drop, hk, ↓reduceIte]
-  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
-  have h1 : n * (off / n) = off := by have := Nat.div_add_mod off n; omega
+  rw [h.append, h.cons, List.length_take_of_le (Nat.le_of_lt hk), sep_comm_l]
+  have h1 : n * (off / n) = off := by rw [← Nat.add_zero (n * (off / n)), ← hm, Nat.div_add_mod]
   rw [h1, BitVec.add_assoc, ← BitVec.ofNat_add]
 
 theorem IsArray.split_mul {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
@@ -79,7 +83,7 @@ theorem IsArray.split_mul {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem
         (arr a (xs.take k) ⋆
           arr (a + BitVec.ofNat 64 (n * k + n)) (xs.drop (k + 1)))) := by
   conv => lhs; rw [← List.take_append_drop k xs, List.drop_eq_getElem_cons hk]
-  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
+  rw [h.append, h.cons, List.length_take_of_le (Nat.le_of_lt hk), sep_comm_l]
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 theorem IsArray.split_replace_mul {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
@@ -90,7 +94,7 @@ theorem IsArray.split_replace_mul {α : Type} {n : Nat} {elem : BitVec 64 → α
         (arr a (xs.take k) ⋆
           arr (a + BitVec.ofNat 64 (n * k + n)) (xs.drop (k + 1)))) := by
   simp only [List.set_eq_take_append_cons_drop, hk, ↓reduceIte]
-  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
+  rw [h.append, h.cons, List.length_take_of_le (Nat.le_of_lt hk), sep_comm_l]
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 theorem IsArray.slice_replace {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
@@ -101,8 +105,9 @@ theorem IsArray.slice_replace {α : Type} {n : Nat} {elem : BitVec 64 → α →
       (arr (a + BitVec.ofNat 64 off) ys ⋆
         (arr a (xs.take (off / n)) ⋆
           arr (a + BitVec.ofNat 64 (off + n * len)) (xs.drop (off / n + len)))) := by
-  have h1 : n * (off / n) = off := by have := Nat.div_add_mod off n; omega
-  have hlen1 : (xs.take (off / n)).length = off / n := List.length_take_of_le (by omega)
+  have h1 : n * (off / n) = off := by rw [← Nat.add_zero (n * (off / n)), ← hm, Nat.div_add_mod]
+  have hlen1 : (xs.take (off / n)).length = off / n :=
+    List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ _) hk)
   rw [List.append_assoc, h.append, h.append, hlen1, hy, h1]
   rw [← sep_assoc, sep_comm (arr a (xs.take (off / n))), sep_assoc,
     BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -119,7 +124,7 @@ theorem IsArray.slice {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 
       xs = xs.take (off / n) ++ (xs.drop (off / n)).take len ++ xs.drop (off / n + len) := by
     rw [List.append_assoc, ← List.drop_drop, List.take_append_drop, List.take_append_drop]
   have hlen : ((xs.drop (off / n)).take len).length = len :=
-    List.length_take_of_le (by simp only [List.length_drop]; omega)
+    List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hk)
   conv => lhs; rw [hsplit]
   exact h.slice_replace a xs ((xs.drop (off / n)).take len) off len hm hk hlen
 
@@ -145,25 +150,6 @@ theorem IsArray.split_replace_mul_at {α : Type} {n : Nat} {elem : BitVec 64 →
   rw [haddr]
   exact h.split_replace_mul b xs v k hk
 
-theorem IsArray.slice_mul_at {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
-    {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
-    (b a : BitVec 64) (xs : List α) (k len : Nat)
-    (haddr : a = b + BitVec.ofNat 64 (n * k)) (hk : k + len ≤ xs.length) :
-    arr b xs =
-      (arr a ((xs.drop k).take len) ⋆
-        (arr b (xs.take k) ⋆
-          arr (b + BitVec.ofNat 64 (n * k + n * len)) (xs.drop (k + len)))) := by
-  rw [haddr]
-  have hsplit : xs = xs.take k ++ (xs.drop k).take len ++ xs.drop (k + len) := by
-    rw [List.append_assoc, ← List.drop_drop, List.take_append_drop, List.take_append_drop]
-  have hlen1 : (xs.take k).length = k := List.length_take_of_le (by omega)
-  have hlen2 : ((xs.drop k).take len).length = len :=
-    List.length_take_of_le (by simp only [List.length_drop]; omega)
-  conv => lhs; rw [hsplit]
-  rw [List.append_assoc, h.append, h.append, hlen1, hlen2]
-  rw [← sep_assoc, sep_comm (arr b (xs.take k)), sep_assoc,
-    BitVec.add_assoc, ← BitVec.ofNat_add]
-
 theorem IsArray.slice_replace_mul_at {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
     {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
     (b a : BitVec 64) (xs ys : List α) (k len : Nat)
@@ -173,10 +159,26 @@ theorem IsArray.slice_replace_mul_at {α : Type} {n : Nat} {elem : BitVec 64 →
         (arr b (xs.take k) ⋆
           arr (b + BitVec.ofNat 64 (n * k + n * len)) (xs.drop (k + len)))) := by
   rw [haddr]
-  have hlen1 : (xs.take k).length = k := List.length_take_of_le (by omega)
+  have hlen1 : (xs.take k).length = k :=
+    List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ _) hk)
   rw [List.append_assoc, h.append, h.append, hlen1, hy]
   rw [← sep_assoc, sep_comm (arr b (xs.take k)), sep_assoc,
     BitVec.add_assoc, ← BitVec.ofNat_add]
+
+theorem IsArray.slice_mul_at {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
+    {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
+    (b a : BitVec 64) (xs : List α) (k len : Nat)
+    (haddr : a = b + BitVec.ofNat 64 (n * k)) (hk : k + len ≤ xs.length) :
+    arr b xs =
+      (arr a ((xs.drop k).take len) ⋆
+        (arr b (xs.take k) ⋆
+          arr (b + BitVec.ofNat 64 (n * k + n * len)) (xs.drop (k + len)))) := by
+  have hsplit : xs = xs.take k ++ (xs.drop k).take len ++ xs.drop (k + len) := by
+    rw [List.append_assoc, ← List.drop_drop, List.take_append_drop, List.take_append_drop]
+  have hlen2 : ((xs.drop k).take len).length = len :=
+    List.length_take_of_le (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' hk)
+  conv => lhs; rw [hsplit]
+  exact h.slice_replace_mul_at b a xs ((xs.drop k).take len) k len haddr hk hlen2
 
 attribute [framecalc] LeanQbe.T.array64_nil LeanQbe.T.array64_cons
 
@@ -205,7 +207,39 @@ structure View where
 /-- Recognises the array atoms of one family. -/
 abbrev Kind := Expr → MetaM (Option View)
 
-private def twoArgApp? (fn e : Expr) : MetaM (Option (Expr × Expr)) := do
+@[noinline] private def isArrayNm (s : String) : Name :=
+  Name.mkStr5 "LeanQbe" "T" "FC" "IsArray" s
+
+@[noinline] private def natBinE (op hInst inst : Name) (a b : Expr) : Expr :=
+  let n := mkConst ``Nat
+  mkApp6 (mkConst op [.zero, .zero, .zero]) n n n
+    (mkApp2 (mkConst hInst [.zero]) n (mkConst inst)) a b
+
+@[noinline] private def natRelE (op inst : Name) (a b : Expr) : Expr :=
+  mkApp4 (mkConst op [.zero]) (mkConst ``Nat) (mkConst inst) a b
+
+@[noinline] private def natEqE (a b : Expr) : Expr :=
+  mkApp3 (mkConst ``Eq [.one]) (mkConst ``Nat) a b
+
+private def natAddE (a b : Expr) : Expr := natBinE ``HAdd.hAdd ``instHAdd ``instAddNat a b
+private def natMulE (a b : Expr) : Expr := natBinE ``HMul.hMul ``instHMul ``instMulNat a b
+private def natDivE (a b : Expr) : Expr := natBinE ``HDiv.hDiv ``instHDiv ``Nat.instDiv a b
+private def natModE (a b : Expr) : Expr := natBinE ``HMod.hMod ``instHMod ``Nat.instMod a b
+private def natLtE (a b : Expr) : Expr := natRelE ``LT.lt ``instLTNat a b
+private def natLeE (a b : Expr) : Expr := natRelE ``LE.le ``instLENat a b
+
+@[noinline] private def ctxListLen (xs : Expr) : FC.GrindContextM Expr :=
+  FC.withCtx (mkAppM ``List.length #[xs])
+
+@[noinline] private def blockedGuard (c : Expr) (tag : String := "guard") : FC.ProcResult :=
+  .blocked #[m!"{c} ({tag})"]
+
+@[noinline] private def natLitEq (e : Expr) (n : Nat) : Bool :=
+  match FC.natLit? e with
+  | some v => v == n
+  | none => false
+
+@[noinline] private def twoArgApp? (fn e : Expr) : MetaM (Option (Expr × Expr)) := do
   unless e.isApp && e.appFn!.isApp do return none
   let f := e.appFn!.appFn!
   if f == fn || (← withNewMCtxDepth (withReducible (isDefEq f fn))) then
@@ -226,178 +260,175 @@ private def scaledEqLen? (ys lhs rhs : Expr) : Option Expr :=
     else none
   else none
 
+private partial def findTargetLenGo (ys : Expr) (tys : Array Expr) (i : Nat) : Option Expr :=
+  if h : i < tys.size then
+    match tys[i].eq? with
+    | some (_, l, r) =>
+      match scaledEqLen? ys l r <|> scaledEqLen? ys r l with
+      | some len => some len
+      | none => findTargetLenGo ys tys (i + 1)
+    | none => findTargetLenGo ys tys (i + 1)
+  else none
+
 /-- The length a target array slice asks for: its own length, or a direct/scaled coupled pending
 goal (`?ys.length = k` or `c * ?ys.length = c * k`). -/
 def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   let ys ← instantiateMVars ys
-  unless ys.hasExprMVar do return some (← mkAppM ``List.length #[ys])
-  for ty in ← FC.pendingMentioning ys do
-    if let some (_, l, r) := ty.eq? then
-      if let some len := scaledEqLen? ys l r <|> scaledEqLen? ys r l then
-        return some len
-  return none
+  unless ys.hasExprMVar do return some (← ctxListLen ys)
+  return findTargetLenGo ys (← FC.pendingMentioning ys) 0
 
 private def listEq (a b : Expr) : MetaM Bool :=
   if a == b then pure true else withReducible (isDefEq a b)
 
-private def matchRest (view : View) (k delta xs pre suf : Expr) : MetaM Bool := do
+@[noinline] private def matchRest (view : View) (k delta xs pre suf : Expr) : MetaM Bool := do
   let some (_, preXs) ← twoArgApp? view.arr pre | return false
   let some (_, sufXs) ← twoArgApp? view.arr suf | return false
   unless ← listEq preXs (← mkAppM ``List.take #[k, xs]) do return false
-  listEq sufXs (← mkAppM ``List.drop #[← mkAppM ``HAdd.hAdd #[k, delta], xs])
+  listEq sufXs (← mkAppM ``List.drop #[natAddE k delta, xs])
 
-private def focusElemMul (view : View) (off k : Expr) :
-    FC.GrindContextM FC.ProcResult := do
-  let b := view.addr
-  let xs := view.list
-  let c2 ← FC.withCtx do mkAppM ``LT.lt #[k, ← mkAppM ``List.length #[xs]]
-  let some pLt ← FC.discharge? c2 | return .blocked #[m!"{c2} (guard)"]
-  let eq ← FC.withCtx (mkAppM ``LeanQbe.T.FC.IsArray.split_mul
-    #[view.isArray, b, xs, k, pLt])
-  let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
+@[noinline] private def foldFocus (memTy : Expr) (view : View) (k delta : Expr) (isSlice : Bool)
+    (replaceThm : Name) (preArgs postArgs : Array Expr) : FC.Fold := fun outs => do
+  if h : outs.size = 3 then
+    let some (_, v') ← twoArgApp? (if isSlice then view.arr else view.elem)
+      (outs[0]'(h ▸ Nat.zero_lt_succ 2)) | return none
+    unless ← matchRest view k delta view.list
+        (outs[1]'(h ▸ Nat.succ_lt_succ (Nat.zero_lt_succ 1)))
+        (outs[2]'(h ▸ Nat.lt_succ_self 2)) do return none
+    let (args, extra) ←
+      if isSlice then
+        let hy ← mkFreshExprMVar (natEqE (← mkAppM ``List.length #[v']) delta)
+        pure (((preArgs.push v') ++ postArgs).push hy, #[hy])
+      else
+        pure ((preArgs.push v') ++ postArgs, #[])
+    let eqR ← mkAppM replaceThm args
+    let some (_, lhs, rhs) := (← inferType eqR).eq? | return none
+    return some (lhs, ← FC.eqImp memTy rhs eqR, extra)
+  return none
+
+@[noinline] private def finishFocus (view : View) (a? : Option Expr) (k delta : Expr)
+    (isSlice : Bool) (splitS replS : String) (postArgs : Array Expr)
+    (desc : MessageData) : FC.GrindContextM FC.ProcResult := do
+  let preArgs := match a? with
+    | some a => #[view.isArray, view.addr, a, view.list]
+    | none => #[view.isArray, view.addr, view.list]
+  let some (eq, rhs) ← FC.withCtx do
+      let eq ← mkAppM (isArrayNm splitS) (preArgs ++ postArgs)
+      let some (_, _, rhs) := (← inferType eq).eq? | return none
+      return some (eq, rhs)
+    | return .noProgress
   let sc ← FC.getSC
-  let fold : FC.Fold := fun outs => do
-    let #[mid, pre, suf] := outs | return none
-    let some (_, v') ← twoArgApp? view.elem mid | return none
-    unless ← matchRest view k (mkNatLit 1) xs pre suf do return none
-    let eq ← mkAppM ``LeanQbe.T.FC.IsArray.split_replace_mul
-      #[view.isArray, b, xs, v', k, pLt]
-    let some (_, lhs, rhs) := (← inferType eq).eq? | return none
-    return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[])
-  return .rewrite rhs eq m!"array element at offset {off}" fold
+  return .rewrite rhs eq desc
+    (foldFocus sc.memTy view k delta isSlice (isArrayNm replS) preArgs postArgs)
 
-private def scaledBvToNatIdx? (n : Nat) (off : Expr) (allowBv64 : Bool := false) :
-    Option Expr :=
-  let isWidthOk (wE : Expr) : Bool :=
-    match FC.natLit? wE with
-    | some 32 => true
-    | some 64 => allowBv64
-    | _ => false
-  if n == 1 && off.isAppOfArity ``BitVec.toNat 2 && isWidthOk off.appFn!.appArg! then
-    some off
-  else if off.isAppOfArity ``HMul.hMul 6 && FC.natLit? (off.getArg! 4) == some n then
-    let k := off.getArg! 5
-    if k.isAppOfArity ``BitVec.toNat 2 && isWidthOk k.appFn!.appArg! then
-      some k
-    else none
-  else none
+@[noinline] private def finishBound (view : View) (a? : Option Expr) (k delta : Expr)
+    (isSlice : Bool) (splitS replS : String) (postPrefix : Array Expr) (c2 : Expr)
+    (desc : MessageData) (proveAddrEq? : Option (FC.GrindContextM (Option Expr)) := none)
+    (guardMsg? : Option MessageData := none) : FC.GrindContextM FC.ProcResult := do
+  let some pBound ← FC.discharge? c2 |
+    return match guardMsg? with
+      | some msg => .blocked #[msg]
+      | none => blockedGuard c2
+  let postArgs ← match proveAddrEq? with
+    | some proveAddrEq =>
+      let some haddr ← proveAddrEq | return .noProgress
+      pure ((postPrefix.push haddr).push pBound)
+    | none => pure (postPrefix.push pBound)
+  finishFocus view a? k delta isSlice splitS replS postArgs desc
 
-private def focusElem (view : View) (off : Expr) (pMod : Expr) :
+@[noinline] private def skipConsHead? (xs idx minPast : Expr) : FC.GrindContextM Bool := do
+  if !xs.isAppOf ``List.cons then return false
+  if (FC.natLit? idx).isSome then return true
+  if (← FC.discharge? (natEqE idx (mkNatLit 0))).isSome then return true
+  return (← FC.discharge? (natLeE minPast idx)).isSome
+
+@[noinline] private def finishSlice (view : View) (a? : Option Expr) (idx k len : Expr)
+    (splitS replS : String) (postPrefix : Array Expr) (desc : MessageData)
+    (proveAddrEq? : Option (FC.GrindContextM (Option Expr)) := none)
+    (sliceBounds : Bool := false) (c1? : Option Expr := none) :
     FC.GrindContextM FC.ProcResult := do
-  let b := view.addr
-  let xs := view.list
-  let nE := mkNatLit view.elemBytes
-  let k ← FC.withCtx (mkAppM ``HDiv.hDiv #[off, nE])
-  let c2 ← FC.withCtx do mkAppM ``LT.lt #[k, ← mkAppM ``List.length #[xs]]
-  let some pLt ← FC.discharge? c2 | return .blocked #[m!"{c2} (guard)"]
-  let eq ← FC.withCtx (mkAppM ``LeanQbe.T.FC.IsArray.split
-    #[view.isArray, b, xs, off, pMod, pLt])
-  let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
-  let sc ← FC.getSC
-  let fold : FC.Fold := fun outs => do
-    let #[mid, pre, suf] := outs | return none
-    let some (_, v') ← twoArgApp? view.elem mid | return none
-    unless ← matchRest view k (mkNatLit 1) xs pre suf do return none
-    let eq ← mkAppM ``LeanQbe.T.FC.IsArray.split_replace
-      #[view.isArray, b, xs, v', off, pMod, pLt]
-    let some (_, lhs, rhs) := (← inferType eq).eq? | return none
-    return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[])
-  return .rewrite rhs eq m!"array element at offset {off}" fold
+  let xsLen ← ctxListLen view.list
+  if natLitEq idx 0 then
+    if len == xsLen then return .noProgress
+    if (← FC.discharge? (natEqE len xsLen)).isSome then return .noProgress
+  let post0 ← match c1? with
+    | some c1 =>
+      let some pMod ← FC.discharge? c1 | return blockedGuard c1
+      pure (postPrefix.push pMod)
+    | none => pure postPrefix
+  let c2 := natLeE (natAddE k len) xsLen
+  finishBound view a? k len true splitS replS post0 c2 desc proveAddrEq?
+    (if sliceBounds then some m!"{c2} (slice bounds)" else none)
 
-private def focusSliceBody (view : View) (b xs a len : Expr) :
-    FC.GrindContextM FC.ProcResult := do
-  let some off ← FC.Addr.offsetChecked? b a | return .noProgress
-  let isZero := FC.natLit? off == some 0
-  let xsLen ← FC.withCtx (mkAppM ``List.length #[xs])
-  if isZero && len == xsLen then return .noProgress
-  if isZero then
-    if (← FC.discharge? (← FC.withCtx (mkEq len xsLen))).isSome then return .noProgress
-  let nE := mkNatLit view.elemBytes
-  let k ← FC.withCtx (mkAppM ``HDiv.hDiv #[off, nE])
-  let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
-  let c2 ← FC.withCtx do mkAppM ``LE.le #[← FC.withCtx (mkAppM ``HAdd.hAdd #[k, len]), xsLen]
-  let some pMod ← FC.discharge? c1 | return .blocked #[m!"{c1} (guard)"]
-  let some pLe ← FC.discharge? c2 | return .blocked #[m!"{c2} (guard)"]
-  let eq ← FC.withCtx (mkAppM ``LeanQbe.T.FC.IsArray.slice
-    #[view.isArray, b, xs, off, len, pMod, pLe])
-  let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
-  let sc ← FC.getSC
-  let fold : FC.Fold := fun outs => do
-    let #[mid, pre, suf] := outs | return none
-    let some (_, ys') ← twoArgApp? view.arr mid | return none
-    unless ← matchRest view k len xs pre suf do return none
-    let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
-    let eq ← mkAppM ``LeanQbe.T.FC.IsArray.slice_replace
-      #[view.isArray, b, xs, ys', off, len, pMod, pLe, hy]
-    let some (_, lhs, rhs) := (← inferType eq).eq? | return none
-    return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
-  return .rewrite rhs eq m!"array slice at offset {off}, len {len}" fold
+@[noinline] private def canonIndex (b a : Expr) (n : Nat) :
+    FC.GrindContextM FC.Addr.FocusIndexResult := do
+  (← FC.Addr.canonFocusIndexHookRef.get) b a n
 
-private def focusSliceCanon (view : View) (b xs a len : Expr) :
-    FC.GrindContextM FC.ProcResult := do
-  match ← (← FC.Addr.canonFocusIndexHookRef.get) b a view.elemBytes with
-  | .notCandidate => return .noProgress
-  | .blocked _ msg => return .blocked #[msg]
-  | .winner k proveAddrEq =>
-    let isZero := FC.natLit? k == some 0
-    let xsLen ← FC.withCtx (mkAppM ``List.length #[xs])
-    if isZero && len == xsLen then return .noProgress
-    if isZero then
-      if (← FC.discharge? (← FC.withCtx (mkEq len xsLen))).isSome then return .noProgress
-    let c2 ← FC.withCtx do mkAppM ``LE.le #[← FC.withCtx (mkAppM ``HAdd.hAdd #[k, len]), xsLen]
-    let some pLe ← FC.discharge? c2 | return .blocked #[m!"{c2} (slice bounds)"]
-    let some haddr ← proveAddrEq | return .noProgress
-    let eq ← FC.withCtx (mkAppM ``LeanQbe.T.FC.IsArray.slice_mul_at
-      #[view.isArray, b, a, xs, k, len, haddr, pLe])
-    let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
-    let sc ← FC.getSC
-    let fold : FC.Fold := fun outs => do
-      let #[mid, pre, suf] := outs | return none
-      let some (_, ys') ← twoArgApp? view.arr mid | return none
-      unless ← matchRest view k len xs pre suf do return none
-      let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
-      let eq ← mkAppM ``LeanQbe.T.FC.IsArray.slice_replace_mul_at
-        #[view.isArray, b, a, xs, ys', k, len, haddr, pLe, hy]
-      let some (_, lhs, rhs) := (← inferType eq).eq? | return none
-      return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
-    return .rewrite rhs eq m!"canonical array slice [{k} .. +{len}]" fold
-
-private def focusSlice (view : View) (a ys : Expr) : FC.GrindContextM FC.ProcResult :=
-    FC.withSolverCaller .array do
-  let b := view.addr
-  let xs := view.list
-  let some len ← targetLen? ys | return .noProgress
-  let doCanon := FC.framecalc.canonAddr.get (← getOptions)
+@[noinline] private def runWithPruneCheck (tag : String) (b a : Expr)
+    (act : FC.GrindContextM FC.ProcResult) : FC.GrindContextM FC.ProcResult := do
   let mayOwnAddr ← FC.addrMayOwnAddrHookRef.get
   unless ← mayOwnAddr b a do
     if framecalc.addr.pruneCheck.get (← getOptions) then
       let st0 ← get
       let b0 : Lean.Elab.Tactic.Grind.SavedState ←
         (saveState : Lean.Elab.Tactic.Grind.GrindTacticM _)
-      let res ← if doCanon then focusSliceCanon view b xs a len else focusSliceBody view b xs a len
+      let res ← act
       FC.rollbackTo st0 b0
       if let .rewrite .. := res then
-        FC.recordFalsePrune m!"Array.focusSlice pruned {b} vs {a} but succeeded"
+        FC.recordFalsePrune m!"{tag} pruned {b} vs {a} but succeeded"
     return .noProgress
-  if doCanon then focusSliceCanon view b xs a len else focusSliceBody view b xs a len
+  act
 
-private def procElemBody (view : View) (n : Nat) (b xs a : Expr) (bs? : Option Expr) :
+private def isBvToNatWidth (e : Expr) (allowBv64 : Bool) : Bool :=
+  if e.isAppOfArity ``BitVec.toNat 2 then
+    match FC.natLit? e.appFn!.appArg! with
+    | some 32 => true
+    | some 64 => allowBv64
+    | _ => false
+  else false
+
+private def scaledBvToNatIdx? (n : Nat) (off : Expr) (allowBv64 : Bool := false) :
+    Option Expr :=
+  if n == 1 && isBvToNatWidth off allowBv64 then some off
+  else if off.isAppOfArity ``HMul.hMul 6 && natLitEq off.appFn!.appArg! n then
+    let k := off.appArg!
+    if isBvToNatWidth k allowBv64 then some k else none
+  else none
+
+private def focusElem (view : View) (off pMod : Expr) : FC.GrindContextM FC.ProcResult := do
+  let k := natDivE off (mkNatLit view.elemBytes)
+  finishBound view none k (mkNatLit 1) false "split" "split_replace" #[off, pMod]
+    (natLtE k (← ctxListLen view.list)) m!"array element at offset {off}"
+
+private def focusSliceBody (view : View) (a len : Expr) : FC.GrindContextM FC.ProcResult := do
+  let some off ← FC.Addr.offsetChecked? view.addr a | return .noProgress
+  let nE := mkNatLit view.elemBytes
+  let k := natDivE off nE
+  let c1 := natEqE (natModE off nE) (mkNatLit 0)
+  finishSlice view none off k len "slice" "slice_replace" #[off, len]
+    m!"array slice at offset {off}, len {len}" none false (some c1)
+
+private def focusSliceCanon (view : View) (a len : Expr) : FC.GrindContextM FC.ProcResult := do
+  match ← canonIndex view.addr a view.elemBytes with
+  | .notCandidate => return .noProgress
+  | .blocked _ msg => return .blocked #[msg]
+  | .winner k proveAddrEq =>
+    finishSlice view (some a) k k len "slice_mul_at" "slice_replace_mul_at" #[k, len]
+      m!"canonical array slice [{k} .. +{len}]" (some proveAddrEq) true
+
+private def procElemBody (view : View) (a : Expr) (bs? : Option Expr) :
     FC.GrindContextM FC.ProcResult := do
-  let some off ← FC.Addr.offsetChecked? b a | return .noProgress
+  let n := view.elemBytes
+  let some off ← FC.Addr.offsetChecked? view.addr a | return .noProgress
   let nE := mkNatLit n
   -- A `cons`-prefixed list at a literal offset or a provably past-head offset (`n ≤ off`) is
   -- left to the `cons` equation, which peels the head cell and refolds to `c :: ...`,
   -- whereas focusing would hide the head inside `xs[k]` and `take`/`drop`.
-  if xs.isAppOf ``List.cons then
-    if (FC.natLit? off).isSome then return .noProgress
-    if (← FC.discharge? (← FC.withCtx (mkEq off (mkNatLit 0)))).isSome then
-      return .noProgress
-    if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
-      return .noProgress
+  if ← skipConsHead? view.list off nE then return .noProgress
   let allowBv64 := FC.framecalc.normIdx.get (← getOptions)
   if let some k := scaledBvToNatIdx? n off allowBv64 then
-    return ← focusElemMul view off k
-  let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
+    return ← finishBound view none k (mkNatLit 1) false "split_mul" "split_replace_mul" #[k]
+      (natLtE k (← ctxListLen view.list)) m!"array element at offset {off}"
+  let c1 := natEqE (natModE off nE) (mkNatLit 0)
   if let some pMod ← FC.discharge? c1 then
     return ← focusElem view off pMod
   if let some bs := bs? then
@@ -405,83 +436,52 @@ private def procElemBody (view : View) (n : Nat) (b xs a : Expr) (bs? : Option E
       -- An inner-element byte read requires `len < n`; when `len ≥ n`, `off % n + len ≤ n`
       -- either reduces to `off % n = 0` (already failed above) or is impossible.
       if (FC.natLit? len).all (· < n) then
-        let cIn ← FC.withCtx do
-          mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
-        if (← FC.discharge? cIn).isSome then
-          let elemOff ← FC.withCtx do
-            match FC.natLit? off with
-            | some offN => pure (mkNatLit (n * (offN / n)))
-            | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
-          let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
+        if (← FC.discharge? (natLeE (natAddE (natModE off nE) len) nE)).isSome then
+          let elemOff := match FC.natLit? off with
+            | some offN => mkNatLit (n * (offN / n))
+            | none => natMulE nE (natDivE off nE)
+          let c1' := natEqE (natModE elemOff nE) (mkNatLit 0)
           if let some pMod ← FC.discharge? c1' then
             return ← focusElem view elemOff pMod
-  return .blocked #[m!"{c1} (guard)"]
+  return blockedGuard c1
 
-private def focusElemCanon (view : View) (n : Nat) (b xs a : Expr) (bs? : Option Expr) :
+private def focusElemCanon (view : View) (a : Expr) (bs? : Option Expr) :
     FC.GrindContextM FC.ProcResult := do
-  match ← (← FC.Addr.canonFocusIndexHookRef.get) b a n with
+  match ← canonIndex view.addr a view.elemBytes with
   | .notCandidate => return .noProgress
   | .blocked rem msg =>
     if rem > 0 && bs?.isSome then
-      match ← procElemBody view n b xs a bs? with
+      match ← procElemBody view a bs? with
       | .rewrite d p desc f => return .rewrite d p desc f
       | _ => return .blocked #[msg]
     return .blocked #[msg]
   | .winner k proveAddrEq =>
-    if xs.isAppOf ``List.cons then
-      if (FC.natLit? k).isSome then return .noProgress
-      if (← FC.discharge? (← FC.withCtx (mkEq k (mkNatLit 0)))).isSome then return .noProgress
-      if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[mkNatLit 1, k]))).isSome then
-        return .noProgress
-    let c2 ← FC.withCtx do mkAppM ``LT.lt #[k, ← mkAppM ``List.length #[xs]]
-    let some pLt ← FC.discharge? c2 | return .blocked #[m!"{c2} (index {k} bounds)"]
-    let some haddr ← proveAddrEq | return .noProgress
-    let eq ← FC.withCtx (mkAppM ``LeanQbe.T.FC.IsArray.split_mul_at
-      #[view.isArray, b, a, xs, k, haddr, pLt])
-    let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
-    let sc ← FC.getSC
-    let fold : FC.Fold := fun outs => do
-      let #[mid, pre, suf] := outs | return none
-      let some (_, v') ← twoArgApp? view.elem mid | return none
-      unless ← matchRest view k (mkNatLit 1) xs pre suf do return none
-      let eq ← mkAppM ``LeanQbe.T.FC.IsArray.split_replace_mul_at
-        #[view.isArray, b, a, xs, v', k, haddr, pLt]
-      let some (_, lhs, rhs) := (← inferType eq).eq? | return none
-      return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[])
-    return .rewrite rhs eq m!"canonical array element [{k}]" fold
+    if ← skipConsHead? view.list k (mkNatLit 1) then return .noProgress
+    let c2 := natLtE k (← ctxListLen view.list)
+    finishBound view (some a) k (mkNatLit 1) false "split_mul_at" "split_replace_mul_at" #[k] c2
+      m!"canonical array element [{k}]" (some proveAddrEq) (some m!"{c2} (index {k} bounds)")
 
 /-- Generic source procedure for an array family described by `kind`. Focuses an element for an
 element target or a `bytes` target inside an element, or a slice for an array target. -/
 def proc (kind : Kind) : FC.FrameProc := fun inp => FC.withSolverCaller .array do
-  let some view ← FC.withCtx (kind inp.src) | return .noProgress
-  let n := view.elemBytes
-  if n == 0 then return .noProgress
-  let b := view.addr
-  let xs := view.list
-  let tgt ← instantiateMVars inp.tgt
-  let elemTgt? : Option (Expr × Option Expr) ← FC.withCtx do
-    if let some (a, _) ← twoArgApp? view.elem tgt then return some (a, none)
-    if let some (a, bs) := FC.Bytes.bytesView? tgt then return some (a, some bs)
-    return none
-  if let some (a, bs?) := elemTgt? then
-    let doCanon := FC.framecalc.canonAddr.get (← getOptions)
-    let mayOwnAddr ← FC.addrMayOwnAddrHookRef.get
-    unless ← mayOwnAddr b a do
-      if framecalc.addr.pruneCheck.get (← getOptions) then
-        let st0 ← get
-        let b0 : Lean.Elab.Tactic.Grind.SavedState ←
-          (saveState : Lean.Elab.Tactic.Grind.GrindTacticM _)
-        let res ← if doCanon then focusElemCanon view n b xs a bs?
-          else procElemBody view n b xs a bs?
-        FC.rollbackTo st0 b0
-        if let .rewrite .. := res then
-          FC.recordFalsePrune m!"Array.proc pruned {b} vs {a} but succeeded"
-      return .noProgress
-    return ← if doCanon then focusElemCanon view n b xs a bs?
-      else procElemBody view n b xs a bs?
-  if let some (a, ys) ← FC.withCtx (twoArgApp? view.arr tgt) then
-    return ← focusSlice view a ys
-  return .noProgress
+  let some (view, isElem, a, extra?) ← FC.withCtx do
+      let some view ← kind inp.src | return none
+      if view.elemBytes == 0 then return none
+      let tgt ← instantiateMVars inp.tgt
+      if let some (a, _) ← twoArgApp? view.elem tgt then return some (view, true, a, none)
+      if let some (a, bs) := FC.Bytes.bytesView? tgt then return some (view, true, a, some bs)
+      if let some (a, ys) ← twoArgApp? view.arr tgt then return some (view, false, a, some ys)
+      return none
+    | return .noProgress
+  let doCanon := FC.framecalc.canonAddr.get (← getOptions)
+  if isElem then
+    runWithPruneCheck "Array.proc" view.addr a <|
+      if doCanon then focusElemCanon view a extra? else procElemBody view a extra?
+  else
+    let some ys := extra? | return .noProgress
+    let some len ← targetLen? ys | return .noProgress
+    runWithPruneCheck "Array.focusSlice" view.addr a <|
+      if doCanon then focusSliceCanon view a len else focusSliceBody view a len
 
 def array64Kind : Kind := fun e => do
   unless e.isAppOfArity ``LeanQbe.T.array64 2 do return none
