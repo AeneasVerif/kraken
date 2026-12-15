@@ -1149,12 +1149,14 @@ private theorem carryOpZGo_holdsZ {G : VCtx} {nv n0 : Nat} {st : SymState T.toIs
 private theorem carryOpZGo_isZ_cases {I : Isa} {st : SymState I} {n0 : Nat}
     (cin : Arg VNat .bool) (pa pb : PArg I.Reg I.VReg I.Cond (.bits n0))
     (pcin : PArg I.Reg I.VReg I.Cond .bool) :
-    let f : I.Reg → Bool := match (match cin, pcin with
-        | .var xc, .gpr rc =>
+    let zCin? : Option I.Reg := Arg.casesOn cin
+      (fun xc => PArg.casesOn (motive := fun _ _ => Option I.Reg) pcin
+        (fun rc =>
           if holdsVarGprZ I st.regs xc rc && !(pa.gprs.contains rc) && !(pb.gprs.contains rc) then
-            some rc else none
-        | _, _ => none) with
-      | some rc => (· == rc) | none => fun _ => false
+            some rc else none)
+        (fun _ => none) (fun _ => none) (fun _ => none))
+      (fun _ => none)
+    let f : I.Reg → Bool := Option.casesOn zCin? (fun _ => false) fun rc => (· == rc)
     (f = fun _ => false) ∨
       ∃ xc rc, cin = .var xc ∧ pcin = .gpr rc ∧ f = (· == rc) ∧
         holdsVarGprZ I st.regs xc rc = true ∧
