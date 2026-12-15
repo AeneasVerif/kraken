@@ -14,9 +14,8 @@ public import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.FlatLemmas
@@ -130,7 +129,7 @@ public theorem sha384Fi_spec6At :
         ((BitVec.ofNat 64 n).toNat -
           ((fiModeOut384 hdr.p0.toBitVec hdr.p1.toBitVec in1 bs2).length +
             fiModeWorkLen384 hdr.p0.toBitVec)) ⋆ emp,
-    sep_ac hm'⟩
+    fperm% hm'⟩
 
 /-- Build a fuel-free `Verified6` bundle for `sha384_fi_exec` from runtime compilation `hc`. -/
 @[expose] public def sha384Fi_verified6 {P : Prog}
@@ -269,14 +268,10 @@ private theorem arena_unpack_1_2 {ins : NativeInputs} (hdom : sha384HashDom ins 
       have h1 := list_len0_le_sum (xs := ins.toList) (by rw [Array.length_toList]; omega)
       have hlen0 : b0.length ≤ maxNativeArenaBytes := by
         rw [hb0]; change (ins.toList[0]'(by rw [Array.length_toList]; omega)).length ≤ _; omega
-      have hm0 : (Eq ((List.replicate 48 0).At pOut) ⋆ (Eq ((List.replicate sha384HashWorkBytes
-          0).At pWk) ⋆ (Eq (b0.At p0) ⋆ arenaMem inRest))) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm; exact sep_ac hm
-      have hr2 := sep_eq_rep_to_region (sep_ac (sep_eq_rep_to_region hm0) :
-        (Eq ((List.replicate sha384HashWorkBytes 0).At pWk) ⋆ (region pOut 48 ⋆ Eq (b0.At p0) ⋆
-          arenaMem inRest)) m)
+      dsimp only [arenaMem] at hm; rw [hOut, hWk] at hm
+      fsep_apply! [sep_eq_rep_to_region] at hm
       exact ⟨p0, b0, inRest, pOut, bOut, pWk, bWk, rfl, rfl, hlen0, ⟨by omega, hb0⟩, hOut, hWk,
-        sep_ac hr2⟩
+        fperm% hm⟩
     · simp at hscrLen2
 
 private theorem arena_unpack_2_2 {ins : NativeInputs} (hdom : hmacSha384Dom ins = true)
@@ -313,14 +308,10 @@ private theorem arena_unpack_2_2 {ins : NativeInputs} (hdom : hmacSha384Dom ins 
         rw [hb0]; change (ins.toList[0]'(by rw [Array.length_toList]; omega)).length ≤ _; omega
       have hlen1 : b1.length ≤ maxNativeArenaBytes := by
         rw [hb1]; change (ins.toList[1]'(by rw [Array.length_toList]; omega)).length ≤ _; omega
-      have hm0 : (Eq ((List.replicate 48 0).At pOut) ⋆ (Eq ((List.replicate hmacSha384WorkBytes
-          0).At pWk) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest))) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm; exact sep_ac hm
-      have hr2 := sep_eq_rep_to_region (sep_ac (sep_eq_rep_to_region hm0) :
-        (Eq ((List.replicate hmacSha384WorkBytes 0).At pWk) ⋆ (region pOut 48 ⋆ Eq (b0.At p0) ⋆
-          Eq (b1.At p1) ⋆ arenaMem inRest)) m)
+      dsimp only [arenaMem] at hm; rw [hOut, hWk] at hm
+      fsep_apply! [sep_eq_rep_to_region] at hm
       exact ⟨p0, b0, p1, b1, inRest, pOut, bOut, pWk, bWk, rfl, rfl, hlen0, hlen1,
-        ⟨by omega, hb0, hb1⟩, hOut, hWk, sep_ac hr2⟩
+        ⟨by omega, hb0, hb1⟩, hOut, hWk, fperm% hm⟩
     · simp at hscrLen2
 
 private theorem arenaReadsOuts_first2 {m' : Mem 64} {pOut pWk : BitVec 64}
@@ -344,7 +335,7 @@ public theorem sha384Hash_callSpec :
   dsimp only [sha384HashAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, sha384HashSpec]
   rw [ite_eq_left hok]
-  refine ⟨b0, arenaMem inRest, hbv.symm, sep_ac hm', fun m' hmOut => ?_⟩
+  refine ⟨b0, arenaMem inRest, hbv.symm, fperm% hm', fun m' hmOut => ?_⟩
   have hlen : (sha384 b0).length = 48 := sha384_length b0
   rw [sep_assoc, sep_assoc] at hmOut
   exact ⟨#[sha384 b0], arenaReadsOuts_first2 hlen hmOut, rfl, rfl, hlen, fun _ => by simp [hb0]⟩
@@ -374,7 +365,7 @@ private theorem hmacLike384_callSpec (fnNm : Sym)
   dsimp only [hmacSha384Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   rw [ite_eq_left ⟨hok0, hok1⟩]
-  refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hm', fun m' hmOut => ?_⟩
+  refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hm', fun m' hmOut => ?_⟩
   have hlen := hspecLen b0 b1; rw [sep_assoc, sep_assoc, sep_assoc] at hmOut
   exact ⟨#[specFn b0 b1], arenaReadsOuts_first2 hlen hmOut, rfl, rfl, hlen,
     fun _ => by simp [hb0, hb1]⟩
@@ -428,16 +419,13 @@ public theorem hmacSha384Verify_callSpec :
           rw [hb1]; change (ins.toList[1]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
         obtain ⟨hbv2, hok2⟩ := bv_len_of_le_arena b2 (by
           rw [hb2]; change (ins.toList[2]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
-        have hm0 : (Eq ((List.replicate hmacSha384VerifyWorkBytes 0).At pWk) ⋆
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp, hWk] at hm; exact sep_ac hm
-        have hr1 := sep_eq_rep_to_region hm0
+        dsimp only [arenaMem] at hm; rw [hWk] at hm; fsep_apply [sep_eq_rep_to_region] at hm
         dsimp only [sha384Unit, hmacSha384VerifyAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine (sha384Mod_ok.2 (sha384Mod.fns.take 17) hmacSha384VerifyFn
           (sha384Mod.fns.drop 18) rfl).2.2 _ m _ _ (sha384Env_has_verify _ m _ _ ?_)
         dsimp only [hmacSha384VerifySpec]; rw [ite_eq_left ⟨hok1, hok2⟩]
-        refine ⟨b0, b1, b2, arenaMem inRest, hb0Len, hbv1, hbv2, sep_ac hr1, fun m' _ => ?_⟩
+        refine ⟨b0, b1, b2, arenaMem inRest, hb0Len, hbv1, hbv2, fperm% hm, fun m' _ => ?_⟩
         exact ⟨#[], ArenaReadsOuts.empty, rfl, fun _ => by simp [hb0, hb1, hb2]⟩
       · simp at hscr1
 
@@ -492,16 +480,13 @@ public theorem hkdfExpandSha384_callSpec (okmLen : Nat) :
         have hvExp : hkdfExpandValid384 (UInt64.ofNat okmLen).toBitVec
             (BitVec.ofNat 64 b0.length) (BitVec.ofNat 64 b1.length) :=
           ⟨hbvL.symm ▸ hokmMax, Nat.zero_le _, hok0, hok1⟩
-        have hm0 : (Eq ((List.replicate (okmLen + hkdfExpandWorkBytes384) 0).At pOut) ⋆
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp, hOut] at hm; exact sep_ac hm
-        have hr1 := sep_eq_rep_to_region hm0
+        dsimp only [arenaMem] at hm; rw [hOut] at hm; fsep_apply [sep_eq_rep_to_region] at hm
         dsimp only [sha384Unit, hkdfExpandSha384Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine (sha384Mod_ok.2 (sha384Mod.fns.take 19) hkdfExpandSha384Fn
           (sha384Mod.fns.drop 20) rfl).2.2 _ m _ _ (sha384Env_has_expand _ m _ _ ?_)
         dsimp only [hkdfExpandSha384Spec]; rw [ite_eq_left hvExp, hbvL]
-        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hr1, fun m' hmOut => ?_⟩
+        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hm, fun m' hmOut => ?_⟩
         have hlenO : (hkdfExpandSha384 b0 b1 okmLen).length = okmLen :=
           hkdfExpandSha384_length b0 b1 okmLen hokmMax
         rw [sep_assoc, sep_assoc, sep_assoc] at hmOut

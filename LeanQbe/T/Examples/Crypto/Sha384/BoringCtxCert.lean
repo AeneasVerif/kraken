@@ -9,8 +9,7 @@ public import LeanQbe.T.Examples.Crypto.Sha384.Cert
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 
 /-!
 # Arch-Free Portable Native Certificates for `BoringCtx` (`Sha384.BoringCtxCert`)
@@ -137,18 +136,14 @@ public theorem bsslSha384Oneshot_callSpec :
       have h1 := blist_len0_le_sum (xs := ins.toList) (by rw [Array.length_toList]; omega)
       obtain ⟨hbv, hok⟩ := bbv_len_of_le_arena b0 (by
         rw [hb0]; change (ins.toList[0]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
-      have hm0 : (Eq ((List.replicate 48 0).At pOut) ⋆ (Eq ((List.replicate
-          bsslSha384OneshotWorkBytes 0).At pWk) ⋆ (Eq (b0.At p0) ⋆ arenaMem inRest))) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hWk] at hm; exact sep_ac hm
-      have hr2 := bsep_rep_to_region (sep_ac (bsep_rep_to_region hm0) :
-        (Eq ((List.replicate bsslSha384OneshotWorkBytes 0).At pWk) ⋆
-          (region pOut 48 ⋆ Eq (b0.At p0) ⋆ arenaMem inRest)) m)
+      dsimp only [arenaMem] at hm; rw [hOut, hWk] at hm
+      fsep_apply! [bsep_rep_to_region] at hm
       refine (boringSha384Mod_ok.2 (boringSha384Mod.fns.take 21) bsslSha384OneshotFn
         (boringSha384Mod.fns.drop 22) rfl).2.2 _ m _ _ (boringSha384Env_has_oneshot _ m _ _ ?_)
       dsimp only [bsslSha384OneshotAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, bsslSha384OneshotSpec]
       rw [ite_eq_left hok]
-      refine ⟨b0, arenaMem inRest, hbv.symm, sep_ac hr2, fun m' hmOut => ?_⟩
+      refine ⟨b0, arenaMem inRest, hbv.symm, fperm% hm, fun m' hmOut => ?_⟩
       have hlen : (sha384 b0).length = 48 := sha384_length b0
       rw [sep_assoc, sep_assoc] at hmOut
       exact ⟨#[sha384 b0], barenaReads_first2 hlen hmOut, rfl, rfl, hlen, fun _ => by simp [hb0]⟩
@@ -190,13 +185,8 @@ public theorem bsslHkdfExtractSha384_callSpec :
         rw [hb0]; change (ins.toList[0]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
       obtain ⟨hbv1, hok1⟩ := bbv_len_of_le_arena b1 (by
         rw [hb1]; change (ins.toList[1]'(by rw [Array.length_toList]; omega)).length ≤ _; omega)
-      have hm0 : (Eq ((List.replicate (48 + hmacSha384WorkBytes) 0).At pOut) ⋆
-          (Eq ((List.replicate 8 0).At pLen) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆
-            arenaMem inRest))) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp, hOut, hLen] at hm; exact sep_ac hm
-      have hr2 := bsep_rep_to_region (sep_ac (bsep_rep_to_region hm0) :
-        (Eq ((List.replicate 8 0).At pLen) ⋆ (region pOut (48 + hmacSha384WorkBytes) ⋆
-          Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m)
+      dsimp only [arenaMem] at hm; rw [hOut, hLen] at hm
+      fsep_apply! [bsep_rep_to_region] at hm
       refine (boringSha384Mod_ok.2 (boringSha384Mod.fns.take 22) bsslHkdfExtractSha384Fn
         (boringSha384Mod.fns.drop 23) rfl).2.2 _ m _ _ (boringSha384Env_has_extract _ m _ _ ?_)
       dsimp only [bsslHkdfExtractSha384Abi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
@@ -205,17 +195,14 @@ public theorem bsslHkdfExtractSha384_callSpec :
       rw [ite_eq_left ⟨hok1, hok0⟩]
       by_cases hpLen : pLen = 0#64
       · simp only [hpLen, ↓reduceIte]
-        have hmEmp : (emp ⋆ (region pOut (48 + hmacSha384WorkBytes) ⋆ bytes p0 b0 ⋆
-            bytes p1 b1 ⋆ (region pLen 8 ⋆ arenaMem inRest))) m := by
-          rw [sep_comm, sep_emp]; exact sep_ac hr2
-        refine ⟨b0, b1, region pLen 8 ⋆ arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hmEmp,
+        refine ⟨b0, b1, region pLen 8 ⋆ arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hm,
           fun m' hmOut => ?_⟩
         have hlen : (hkdfExtractSha384 b1 b0).length = 48 := hkdfExtractSha384_length b1 b0
         rw [sep_assoc, sep_assoc, sep_assoc, sep_assoc] at hmOut
         exact ⟨#[hkdfExtractSha384 b1 b0], barenaReads_first2 hlen hmOut, rfl, rfl, hlen,
           fun _ => by simp [hb0, hb1]⟩
       · simp only [hpLen, ↓reduceIte]
-        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hr2, fun m' hmOut => ?_⟩
+        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hm, fun m' hmOut => ?_⟩
         have hlen : (hkdfExtractSha384 b1 b0).length = 48 := hkdfExtractSha384_length b1 b0
         rw [sep_assoc, sep_assoc, sep_assoc, sep_assoc] at hmOut
         exact ⟨#[hkdfExtractSha384 b1 b0], barenaReads_first2 hlen hmOut, rfl, rfl, hlen,
@@ -266,17 +253,14 @@ public theorem bsslHkdfExpandSha384_callSpec (okmLen : Nat) :
         have hvExp : hkdfExpandValid384 (UInt64.ofNat okmLen).toBitVec
             (BitVec.ofNat 64 b0.length) (BitVec.ofNat 64 b1.length) :=
           ⟨hbvL.symm ▸ hokmMax, Nat.zero_le _, hok0, hok1⟩
-        have hm0 : (Eq ((List.replicate (okmLen + hkdfExpandWorkBytes384) 0).At pOut) ⋆
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp, hOut] at hm; exact sep_ac hm
-        have hr1 := bsep_rep_to_region hm0
+        dsimp only [arenaMem] at hm; rw [hOut] at hm; fsep_apply [bsep_rep_to_region] at hm
         dsimp only [boringSha384Unit, hkdfExpandSha384Abi, NativeAbi.ofArgs, nativeArgs,
           evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
           Option.getD_some]
         refine (boringSha384Mod_ok.2 (boringSha384Mod.fns.take 23) bsslHkdfExpandSha384Fn
           (boringSha384Mod.fns.drop 24) rfl).2.2 _ m _ _ (boringSha384Env_has_expand _ m _ _ ?_)
         dsimp only [hkdfExpandSha384Spec]; rw [ite_eq_left hvExp, hbvL]
-        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hr1, fun m' hmOut => ?_⟩
+        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, fperm% hm, fun m' hmOut => ?_⟩
         have hlenO : (hkdfExpandSha384 b0 b1 okmLen).length = okmLen :=
           hkdfExpandSha384_length b0 b1 okmLen hokmMax
         rw [sep_assoc, sep_assoc, sep_assoc] at hmOut

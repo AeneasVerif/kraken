@@ -9,10 +9,9 @@ public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.SemExt.CT
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.OpsLemmas
-import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 
 /-!
@@ -37,39 +36,6 @@ open LeanQbe.T.Examples.Crypto.Sha512 LeanQbe.T.Examples.Crypto.Sha512.Spec
 open LeanQbe.T.Examples.Crypto.Sha384.Spec Std.ExtHashMap
 
 /-! ## 1. Region & Structural `ObsSem.ct` Combinators -/
-
-private theorem sep_swap2 {A B C : Mem 64 → Prop} :
-    ∀ m, (A ⋆ (B ⋆ C)) m → (B ⋆ (A ⋆ C)) m := fun _ h => by
-  rw [← sep_assoc, sep_comm A B, sep_assoc] at h; exact h
-private theorem sep_lift {X P Q : Mem 64 → Prop} (f : ∀ m, P m → Q m) :
-    ∀ m, (X ⋆ P) m → (X ⋆ Q) m := fun _ hm => sep_mono_r f hm
-private theorem s0 {A B C : Mem 64 → Prop} :
-    ∀ m, (A ⋆ (B ⋆ C)) m → (B ⋆ (A ⋆ C)) m := sep_swap2
-private theorem s1 {X A B C : Mem 64 → Prop} :
-    ∀ m, (X ⋆ (A ⋆ (B ⋆ C))) m → (X ⋆ (B ⋆ (A ⋆ C))) m := sep_lift s0
-private theorem s2 {X0 X1 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (A ⋆ (B ⋆ C)))) m → (X0 ⋆ (X1 ⋆ (B ⋆ (A ⋆ C)))) m := sep_lift s1
-private theorem s3 {X0 X1 X2 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (A ⋆ (B ⋆ C))))) m → (X0 ⋆ (X1 ⋆ (X2 ⋆ (B ⋆ (A ⋆ C))))) m := sep_lift s2
-private theorem s4 {X0 X1 X2 X3 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (A ⋆ (B ⋆ C)))))) m →
-      (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (B ⋆ (A ⋆ C)))))) m := sep_lift s3
-private theorem s5 {X0 X1 X2 X3 X4 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (A ⋆ (B ⋆ C))))))) m →
-      (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (B ⋆ (A ⋆ C))))))) m := sep_lift s4
-private theorem s6 {X0 X1 X2 X3 X4 X5 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (A ⋆ (B ⋆ C)))))))) m →
-      (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (B ⋆ (A ⋆ C)))))))) m := sep_lift s5
-private theorem s7 {X0 X1 X2 X3 X4 X5 X6 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (A ⋆ (B ⋆ C))))))))) m →
-      (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (B ⋆ (A ⋆ C))))))))) m := sep_lift s6
-private theorem s8 {X0 X1 X2 X3 X4 X5 X6 X7 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (X7 ⋆ (A ⋆ (B ⋆ C)))))))))) m →
-      (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (X7 ⋆ (B ⋆ (A ⋆ C)))))))))) m := sep_lift s7
-private theorem s9 {X0 X1 X2 X3 X4 X5 X6 X7 X8 A B C : Mem 64 → Prop} :
-    ∀ m, (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (X7 ⋆ (X8 ⋆ (A ⋆ (B ⋆ C))))))))))) m →
-      (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (X7 ⋆ (X8 ⋆ (B ⋆ (A ⋆ C))))))))))) m :=
-  sep_lift s8
 
 private theorem load_reg_u8 {a : BitVec 64} {len i : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hi : i < len) (hle : len ≤ 2 ^ 64) (hm : (region a len ⋆ R) m) :
@@ -189,7 +155,7 @@ private theorem wpGen_ct_copyBytes {Γ : WpEnvG LeakTrace} {rs : List Ty}
     64 i), .store i8 (dst + BitVec.ofNat 64 i)]) hm ?_ hk
   rintro J i m' _ hi hm' rfl hJ; t_ct_unfold_raw
   have ⟨v, hv⟩ := load_reg_u8 (a := src) (len := slen) (i := i) (R := region dst dlen ⋆ R)
-    (by omega) hsle (sep_ac hm')
+    (by omega) hsle (fperm% hm')
   have hst := store_reg_u8 v (a := dst) (len := dlen) (i := i) (R := region src slen ⋆ R)
     (by omega) hdle (by rw [← sep_assoc]; exact hm')
   exact ⟨v, hv, hst.1, bv64_ofNat_add_one i ▸ hJ _ _ (by rw [sep_assoc]; exact hst.2)
@@ -653,7 +619,7 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
   dsimp only [Func.wpGen, sha512CompressWFn, sha512CompressWLeak]; t_ct_unfold_raw
   obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7⟩ :=
     load8_region_bits (b := 8) (by decide) (by decide) st
-      (sep_ac hm : (region st 64 ⋆ (region blk 128 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R)) m)
+      (fperm% hm : (region st 64 ⋆ (region blk 128 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R)) m)
   refine ⟨h0, hl0, h1, hl1, h2, hl2, h3, hl3, h4, hl4, h5, hl5, h6, hl6, h7, hl7, ?_⟩
   let body1 : Nat → LeakTrace := fun i => [.load i64 (blk + BitVec.ofNat 64 (8 * i)),
     .store i64 (wk + BitVec.ofNat 64 (8 * i)), .load i64 (kptr + BitVec.ofNat 64 (8 * i))]
@@ -671,7 +637,7 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
         tr'' = tr1 ++ doWhileLeak 16 64 body2) ?_ ?_
     · rintro D ⟨a', b', c', d', e', f', g', h', ⟨⟩⟩ m'' tr'' ⟨hm'', htr''⟩; t_ct_unfold_raw
       have s := store8_region_bits (b := 8) (by decide) (by decide) st (h0 + a') (h1 + b')
-        (h2 + c') (h3 + d') (h4 + e') (h5 + f') (h6 + g') (h7 + h') (sep_ac hm'' :
+        (h2 + c') (h3 + d') (h4 + e') (h5 + f') (h6 + g') (h7 + h') (fperm% hm'' :
           (region st 64 ⋆ (region blk 128 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R)) m'')
       have htr_fin : tr1 ++ doWhileLeak 16 64 body2 ++ [.store i64 st] ++ [.store i64 (st + 8)] ++
           [.store i64 (st + 16)] ++ [.store i64 (st + 24)] ++ [.store i64 (st + 32)] ++
@@ -680,7 +646,7 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
         dsimp only [tr1, tr0, sha512CompressWLeak, stores8]
         simp only [List.append_assoc, List.map_cons, List.map_nil]; rfl
       exact ⟨s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2.1, s.2.2.2.2.2.2.1,
-        s.2.2.2.2.2.2.2.1, htr'' ▸ htr_fin ▸ hk _ (sep_ac s.2.2.2.2.2.2.2.2)⟩
+        s.2.2.2.2.2.2.2.1, htr'' ▸ htr_fin ▸ hk _ (fperm% s.2.2.2.2.2.2.2.2)⟩
     · intro Jd2 hJd2
       refine wpGen_ct_loop_group (fun n (idx, _, _, _, _, _, _, _, _, ()) m'' tr'' => 1 ≤ n ∧
           n ≤ 64 ∧ idx = BitVec.ofNat 64 (80 - n) ∧ (region st 64 ⋆ region blk 128 ⋆
@@ -692,7 +658,7 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
           have := Nat.mod_lt (i + k) (by decide : 0 < 16); omega
         let hldW k := load_reg_u64 (a := wk) (len := 128) (off := 8 * ((i + k) % 16))
           (R := region st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ R) (hm16 k) (by decide)
-          (sep_ac hm'')
+          (fperm% hm'')
         have hr0 : (BitVec.ofNat 64 i &&& (15 : BitVec 64)) <<< (BitVec.toNat (3 : BitVec 64) % 64)
             = BitVec.ofNat 64 (8 * (i % 16)) := by simpa using bv64_ring_mod16 i 0
         rw [hidx, hr0]; have ⟨w0, hw0⟩ : ∃ v, loadVal m'' i64 (wk + BitVec.ofNat 64 (8 * (i % 16)))
@@ -705,15 +671,16 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
         let wnew := w0 + (w1.rotateRight 1 ^^^ w1.rotateRight 8 ^^^ (w1 >>> 7)) + w9 +
           (w14.rotateRight 19 ^^^ w14.rotateRight 61 ^^^ (w14 >>> 6))
         have hst := store_reg_u64 wnew (a := wk) (len := 128) (off := 8 * (i % 16)) (R := region
-          st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ R) (hm16 0) (by decide) (sep_ac hm'')
+          st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ R) (hm16 0) (by decide) (fperm% hm'')
         rw [bv64_shl3_eq]; have ⟨kt, hkt⟩ := load_reg_u64 (a := kptr) (len := 640) (off := 8 * i)
           (R := region st 64 ⋆ region blk 128 ⋆ region wk 128 ⋆ R) (by omega) (by decide)
-          (sep_ac hst.2)
+          (fperm% hst.2)
         refine ⟨w0, hw0, w1, hw1, w9, hw9, w14, hw14, hst.1, kt, hkt,
           wpGen_ct_round1K _ _ _ _ _ _ _ _ kt wnew _ fun _ _ _ _ _ _ _ _ => ?_⟩
         exact wpGen_ct_doWhile8_step (start := 16) (count := 64) (body := body2) (Inv := region st
           64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) hn1 hn64 (by decide) rfl
-          (sep_ac hst.2) (by rw [htr'']; simp only [body2, List.append_assoc]; rfl) ih hJd2
+          (fperm% hst.2 : (region st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) _)
+          (by rw [htr'']; simp only [body2, List.append_assoc]; rfl) ih hJd2
       · intro J2 hJ2; t_ct_unfold_raw; exact hJ2 64 (16#64, _, _, _, _, _, _, _, _, ()) m' tr1
           ⟨by decide, Nat.le_refl _, rfl, hm', by simp [iterLeak]⟩
   · intro Jd1 hJd1
@@ -724,16 +691,16 @@ public theorem sha512CompressW_ct (Γ : WpEnvG LeakTrace) {st blk kptr wk : BitV
     · intro J1 n (idx, a, b, c, d, e, f, g, h, ()) m' tr' ih ⟨hn1, hn16, hidx, hm', htr'⟩
       t_ct_unfold_raw; let i := 16 - n; rw [hidx, bv64_shl3_eq]
       have ⟨rv, hrv⟩ := load_reg_u64 (a := blk) (len := 128) (off := 8 * i) (R := region st 64 ⋆
-        region kptr 640 ⋆ region wk 128 ⋆ R) (by omega) (by decide) (sep_ac hm')
+        region kptr 640 ⋆ region wk 128 ⋆ R) (by omega) (by decide) (fperm% hm')
       have hst := store_reg_u64 (bswapBits rv) (a := wk) (len := 128) (off := 8 * i) (R := region
-        st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ R) (by omega) (by decide) (sep_ac hm')
+        st 64 ⋆ region blk 128 ⋆ region kptr 640 ⋆ R) (by omega) (by decide) (fperm% hm')
       have ⟨kt, hkt⟩ := load_reg_u64 (a := kptr) (len := 640) (off := 8 * i) (R := region st 64 ⋆
-        region blk 128 ⋆ region wk 128 ⋆ R) (by omega) (by decide) (sep_ac hst.2)
+        region blk 128 ⋆ region wk 128 ⋆ R) (by omega) (by decide) (fperm% hst.2)
       refine ⟨rv, hrv, hst.1, kt, hkt,
         wpGen_ct_round1K _ _ _ _ _ _ _ _ kt _ _ fun _ _ _ _ _ _ _ _ => ?_⟩
       exact wpGen_ct_doWhile8_step (start := 0) (count := 16) (body := body1) (Inv := region st 64
         ⋆ region blk 128 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) hn1 hn16 (by decide) rfl
-        (sep_ac hst.2) (by rw [htr']; simp only [body1, List.append_assoc]; rfl) ih hJd1
+        (fperm% hst.2) (by rw [htr']; simp only [body1, List.append_assoc]; rfl) ih hJd1
     · intro J1 hJ1; t_ct_unfold_raw; exact hJ1 16 (0#64, _, _, _, _, _, _, _, _, ()) m _
         ⟨by decide, Nat.le_refl _, by simp, hm, by simp [tr0, loads8, iterLeak, List.append_assoc,
           BitVec.ofNat_eq_ofNat]⟩
@@ -760,12 +727,12 @@ public theorem sha512CompressBlocks_ct : ∀ xs m tr Q X, sha512CompressBlocksCt
         (by omega) hdle] at hsp
       refine ctCompressW_call st ptr kptr wk (region data (128 * i) ⋆ region (data + BitVec.ofNat 64
           (128 * i + 128)) (dataLen - 128 * i - 128) ⋆ R)
-        (by rw [hptr, show nBlocks.toNat - n = i from rfl]; exact sep_ac hsp)
+        (by rw [hptr, show nBlocks.toNat - n = i from rfl]; exact fperm% hsp)
         fun m1 hm1 => by
           rw [hptr, show nBlocks.toNat - n = i from rfl] at hm1
           have hum : (region st 64 ⋆ (region data (128 * i) ⋆ region (data + BitVec.ofNat 64
             (128 * i)) 128 ⋆ region (data + BitVec.ofNat 64 (128 * i + 128)) (dataLen - 128 * i -
-            128)) ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) m1 := sep_ac hm1
+            128)) ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) m1 := fperm% hm1
           rw [← region_slice data (off := 128 * i) (slice := 128) (len := dataLen) (by omega) hdle]
             at hum; t_ct_unfold_raw
           have hsub : nBlocks.toNat - (nBlocks.toNat - (i + 1)) = i + 1 := by omega
@@ -794,15 +761,15 @@ private theorem sha512FinalizeTail_ct_emit {st tail kptr wk vhi vlo p112 p120 : 
   subst hp112 hp120; t_ct_unfold_raw
   have h112 := store_reg_u64 vhi (a := wk + 128) (len := 128) (off := 112) (R := region tail
     tailLen ⋆ region st 64 ⋆ region wk 128 ⋆ region kptr 640 ⋆ R)
-      (by decide) (by decide) (sep_ac hm)
+      (by decide) (by decide) (fperm% hm)
   have h120 := store_reg_u64 vlo (a := wk + 128) (len := 128) (off := 120) (R := region tail
     tailLen ⋆ region st 64 ⋆ region wk 128 ⋆ region kptr 640 ⋆ R) (by decide) (by decide) h112.2
   refine ⟨h112.1, h120.1, ctCompressW_call st (wk + 128) kptr wk (region tail tailLen ⋆ R)
-    (sep_ac h120.2) fun m' hm' => by
+    (fperm% h120.2) fun m' hm' => by
       t_ct_unfold_raw; have hmg := sep_region_merge (a := wk) (n1 := 128) (n2 := 128) (by decide)
-        (sep_ac hm' : (region wk 128 ⋆ region (wk + 128) 128 ⋆
+        (fperm% hm' : (region wk 128 ⋆ region (wk + 128) 128 ⋆
           (region st 64 ⋆ region tail tailLen ⋆ region kptr 640 ⋆ R)) m')
-      simpa [List.append_assoc] using htr m' (sep_ac hmg)⟩
+      simpa [List.append_assoc] using htr m' (fperm% hmg)⟩
 
 public theorem sha512FinalizeTail_ct : ∀ xs m tr Q X, sha512FinalizeTailCtSpec xs m tr Q X →
     Func.wpGen ObsSem.ct sha384CtEnv sha512FinalizeTailFn.body xs m tr Q X := by
@@ -811,28 +778,28 @@ public theorem sha512FinalizeTail_ct : ∀ xs m tr Q X, sha512FinalizeTailCtSpec
   have hm0 := hm; rw [show finalizeWorkBytes = 128 + 128 from rfl, region_split (by decide),
     show BitVec.ofNat 64 128 = (128 : BitVec 64) from rfl] at hm0
   refine wpGen_ct_zeroU64 (wk + 128) 16#64 (len := 128) (R := region st 64 ⋆ region tail tailLen ⋆
-      region kptr 640 ⋆ region wk 128 ⋆ R) (by decide) (by decide) (sep_ac hm0)
+      region kptr 640 ⋆ region wk 128 ⋆ R) (by decide) (by decide) (fperm% hm0)
     fun m1 hm1 => wpGen_ct_copyBytes (wk + 128) tail len (dlen := 128) (slen := tailLen)
       (R := region st 64 ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) (by omega) hfit (by decide) htlen
-      (sep_ac hm1) fun m2 hm2 => by
+      (fperm% hm1) fun m2 hm2 => by
     t_ct_unfold_raw
     have hst80 := store_reg_u8 (128 : BitVec 8) (a := wk + 128) (len := 128) (i := len.toNat)
       (R := region tail tailLen ⋆ region st 64 ⋆ region wk 128 ⋆ region kptr 640 ⋆ R) hlen128
-      (by decide) (sep_ac hm2)
-    rw [BitVec.ofNat_toNat] at hst80
+      (by decide) (fperm% hm2)
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hst80
     have hult := bv64_ult_const (x := len) (c := 112) (by decide); dsimp only [CmpOp.evalBits]
     refine ⟨hst80.1, fun hlt => ?_, fun hge => ?_⟩
     · have hlt112 := hult.1 hlt; have hlt' : len.ult 112#64 = true := hlt
       exact sha512FinalizeTail_ct_emit (tail := tail) (tailLen := tailLen) (R := R) rfl rfl
-        (sep_ac hst80.2) fun m' hm' => by
+        (fperm% hst80.2) fun m' hm' => by
           simpa [sha512FinalizeTailLeak, hlt', hlt112, List.append_assoc] using hQ m' hm'
     · have hge112 : ¬ len.toNat < 112 := by have := hult.2 hge; omega
       have hge' : len.ult 112#64 = false := hge
-      refine ctCompressW_call st (wk + 128) kptr wk (region tail tailLen ⋆ R) (sep_ac hst80.2)
+      refine ctCompressW_call st (wk + 128) kptr wk (region tail tailLen ⋆ R) (fperm% hst80.2)
         fun m3 hm3 => wpGen_ct_zeroU64 (wk + 128) 14#64 (len := 128) (R := region st 64 ⋆
         region tail tailLen ⋆ region kptr 640 ⋆ region wk 128 ⋆ R) (by decide) (by decide)
-        (sep_ac hm3) fun m4 hm4 => sha512FinalizeTail_ct_emit (tail := tail)
-          (tailLen := tailLen) (R := R) rfl rfl (sep_ac hm4) fun m' hm' => by
+        (fperm% hm3) fun m4 hm4 => sha512FinalizeTail_ct_emit (tail := tail)
+          (tailLen := tailLen) (R := R) rfl rfl (fperm% hm4) fun m' hm' => by
             simpa [sha512FinalizeTailLeak, hge112, hge', List.append_assoc] using hQ m' hm'
 
 public theorem sha384InitIv_ct (Γ : WpEnvG LeakTrace) :
@@ -863,10 +830,10 @@ public theorem sha384StoreBe_ct (Γ : WpEnvG LeakTrace) :
   rintro J i m' _ hi hm' rfl hJ; t_ct_unfold_raw; rw [bv64_shl3_eq]
   rw [show (6#64 : BitVec 64).toNat = 6 by decide] at hi
   have ⟨v, hv⟩ := load_reg_u64 (a := st) (len := 64) (off := 8 * i) (R := region out 48 ⋆ R)
-    (by omega) (by decide) (sep_ac hm')
+    (by omega) (by decide) (fperm% hm')
   have hst := store_reg_u64 (bswapBits v) (a := out) (len := 48) (off := 8 * i)
-    (R := region st 64 ⋆ R) (by omega) (by decide) (sep_ac hm')
-  exact ⟨v, hv, hst.1, bv64_ofNat_add_one i ▸ hJ _ _ (sep_ac hst.2) (by simp [List.append_assoc])⟩
+    (R := region st 64 ⋆ R) (by omega) (by decide) (fperm% hm')
+  exact ⟨v, hv, hst.1, bv64_ofNat_add_one i ▸ hJ _ _ (fperm% hst.2) (by simp [List.append_assoc])⟩
 
 public theorem ctEq48_ct (Γ : WpEnvG LeakTrace) :
     ∀ xs m tr Q X, ctEq48CtSpec xs m tr Q X →
@@ -874,9 +841,9 @@ public theorem ctEq48_ct (Γ : WpEnvG LeakTrace) :
   rintro ⟨pa, pb, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wpGen, ctEq48Fn]; t_ct_unfold_raw
   have ldA (k : Nat) (hk : k < 6) := load_reg_u64 (a := pa) (len := 48) (off := 8 * k)
-    (R := region pb 48 ⋆ R) (by omega) (by decide) (sep_ac hm)
+    (R := region pb 48 ⋆ R) (by omega) (by decide) (fperm% hm)
   have ldB (k : Nat) (hk : k < 6) := load_reg_u64 (a := pb) (len := 48) (off := 8 * k)
-    (R := region pa 48 ⋆ R) (by omega) (by decide) (sep_ac hm)
+    (R := region pa 48 ⋆ R) (by omega) (by decide) (fperm% hm)
   have la0 := ldA 0 (by decide)
   rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at la0
   have lb0 := ldB 0 (by decide)
@@ -936,7 +903,7 @@ public theorem sha384CopyBytes_ct (Γ : WpEnvG LeakTrace) :
         t_ct_unfold_raw; exact hL) ?_
     rintro B L i mL trL hi hmL hstep; t_ct_unfold_raw
     have ⟨v, hv⟩ := load_reg_u8 (a := src) (len := slen) (i := i) (R := region dst dlen ⋆ R)
-      (by omega) hsle (sep_ac hmL)
+      (by omega) hsle (fperm% hmL)
     have hst := store_reg_u8 v (a := dst) (len := dlen) (i := i) (R := region src slen ⋆ R)
       (by omega) hdle (by rw [← sep_assoc]; exact hmL)
     exact ⟨v, hv, hst.1, hstep _ _ (by rw [sep_assoc]; exact hst.2) (by simp [List.append_assoc])⟩
@@ -957,10 +924,10 @@ public theorem sha384XorPad128_ct (Γ : WpEnvG LeakTrace) :
   rintro J i m' _ hi hm' rfl hJ; t_ct_unfold_raw; rw [bv64_shl3_eq]
   rw [show (16#64 : BitVec 64).toNat = 16 by decide] at hi
   have ⟨v, hv⟩ := load_reg_u64 (a := src) (len := 128) (off := 8 * i) (R := region dst 128 ⋆ R)
-    (by omega) (by decide) (sep_ac hm')
+    (by omega) (by decide) (fperm% hm')
   have hst := store_reg_u64 (v ^^^ pw) (a := dst) (len := 128) (off := 8 * i)
-    (R := region src 128 ⋆ R) (by omega) (by decide) (sep_ac hm')
-  exact ⟨v, hv, hst.1, bv64_ofNat_add_one i ▸ hJ _ _ (sep_ac hst.2) (by simp [List.append_assoc])⟩
+    (R := region src 128 ⋆ R) (by omega) (by decide) (fperm% hm')
+  exact ⟨v, hv, hst.1, bv64_ofNat_add_one i ▸ hJ _ _ (fperm% hst.2) (by simp [List.append_assoc])⟩
 
 /-! ## 4. Streaming Context, One-Shot SHA-384, HMAC-SHA384, & HKDF-SHA384 `ObsSem.ct` Proofs -/
 
@@ -1006,13 +973,13 @@ public theorem sha384CtxUpdate_ct : ∀ xs m tr Q X, sha384CtxUpdateCtSpec xs m 
       by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; rfl] at hmA'
     have hnb : 128 * (lenA >>> 7 : BitVec 64).toNat ≤ slenA := by rw [hq]; omega
     refine ctCompressBlocks_call ctx datA (lenA >>> 7) kptr (ctx + 192) hnb hsleA
-      (region (ctx + 64) 128 ⋆ RA) (sep_ac hmA') fun m1 hm1 => ?_
+      (region (ctx + 64) 128 ⋆ RA) (fperm% hmA') fun m1 hm1 => ?_
     have hspD := sep_region_split (a := datA) (n1 := 128 * (lenA.toNat / 128))
       (n2 := slenA - 128 * (lenA.toNat / 128))
       (R := region ctx 64 ⋆ region (ctx + 64) 128 ⋆ region kptr 640 ⋆
         region (ctx + 192) 128 ⋆ RA) (by omega)
       (by rw [show 128 * (lenA.toNat / 128) + (slenA - 128 * (lenA.toNat / 128)) = slenA by omega]
-          exact sep_ac hm1)
+          exact fperm% hm1)
     have hremLe : (lenA &&& 127#64).toNat ≤ slenA - 128 * (lenA.toNat / 128) := by
       rw [show (127#64 : BitVec 64) = 127 from rfl, hrem]
       have := Nat.div_add_mod lenA.toNat 128; omega
@@ -1032,23 +999,22 @@ public theorem sha384CtxUpdate_ct : ∀ xs m tr Q X, sha384CtxUpdateCtSpec xs m 
           exact Nat.le_of_lt (Nat.mod_lt _ (by decide))) hremLe (by decide) (by omega)
       (region ctx 64 ⋆ region datA (128 * (lenA.toNat / 128)) ⋆ region kptr 640 ⋆
         region (ctx + 192) 128 ⋆ RA)
-      (by rw [htailEq]; simp only [sep_assoc] at hspD ⊢
-          exact s2 _ (s0 _ (s1 _ (s2 _ (s0 _ hspD)))))
+      (by rw [htailEq]; exact fperm% hspD)
       fun m2 hm2 => ?_
     t_ct_unfold_raw; rw [htotEq]
     have hm2_d := sep_region_merge (a := datA) (n1 := 128 * (lenA.toNat / 128))
       (n2 := slenA - 128 * (lenA.toNat / 128))
       (R := region ctx 64 ⋆ region (ctx + 64) 128 ⋆ region kptr 640 ⋆
-        region (ctx + 192) 128 ⋆ RA) (by omega) (by rw [← htailEq]; exact sep_ac hm2)
+        region (ctx + 192) 128 ⋆ RA) (by omega) (by rw [← htailEq]; exact fperm% hm2)
     rw [show 128 * (lenA.toNat / 128) + (slenA - 128 * (lenA.toNat / 128)) = slenA
       by omega] at hm2_d
     have hm2_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
       (R := region ctx 64 ⋆ region datA slenA ⋆ region kptr 640 ⋆ RA) (by decide)
       (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
-            rw [BitVec.add_assoc]; rfl]; exact sep_ac hm2_d)
+            rw [BitVec.add_assoc]; rfl]; exact fperm% hm2_d)
     have hm2_c2 := sep_region_merge (a := ctx) (n1 := 64) (n2 := 256)
       (R := region datA slenA ⋆ region kptr 640 ⋆ RA) (by decide)
-      (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm2_c; exact sep_ac hm2_c)
+      (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm2_c; exact fperm% hm2_c)
     have htr : trA ++ [LeakEvent.call "sha512_compress_blocks"] ++ sha512CompressBlocksLeak ctx
         datA (lenA >>> (7 : Nat)) kptr (ctx + 192) ++ [LeakEvent.call "sha384_copy_bytes"] ++
         sha384CopyBytesLeak (ctx + 64) (datA + (lenA >>> (7 : Nat) <<< (7 : Nat))) (lenA &&&
@@ -1063,7 +1029,7 @@ public theorem sha384CtxUpdate_ct : ∀ xs m tr Q X, sha384CtxUpdateCtSpec xs m 
         dsimp only [sha384CtxUpdateLeak, sha384CtxAlignLeak]
         rw [ite_eq_right h0, ite_eq_right h0, ite_eq_left hc]
         simp only [List.cons_append, List.nil_append, List.append_assoc]
-    have hQ2 := hQA m2 (sep_ac hm2_c2)
+    have hQ2 := hQA m2 (fperm% hm2_c2)
     rw [← htr] at hQ2
     simpa only [List.append_assoc] using hQ2
   · intro J hJ; t_ct_unfold_raw; dsimp only [CmpOp.evalBits]
@@ -1100,37 +1066,34 @@ public theorem sha384CtxUpdate_ct : ∀ xs m tr Q X, sha384CtxUpdateCtSpec xs m 
           (slen := slen) (by omega) hneedLe (by omega) hsle
           (region ctx 64 ⋆ region (ctx + 64) blen.toNat ⋆ region kptr 640 ⋆
             region (ctx + 192) 128 ⋆ R)
-          (by simp only [sep_assoc] at hm_sp ⊢
-              exact s4 _ (s1 _ (s2 _ (s3 _ (s0 _ (s1 _ hm_sp)))))) fun m1 hm1 => ?_
+          (fperm% hm_sp) fun m1 hm1 => ?_
         have hm1_m := sep_region_merge (a := ctx + 64) (n1 := blen.toNat) (n2 := 128 - blen.toNat)
           (R := region ctx 64 ⋆ region data slen ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)
-          (by omega) (by
-            rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; simp only [sep_assoc] at hm1 ⊢
-            exact s2 _ (s0 _ (s1 _ (s2 _ hm1))))
+          (by omega) (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; exact fperm% hm1)
         rw [show blen.toNat + (128 - blen.toNat) = 128 by omega] at hm1_m
         refine ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region data slen ⋆ R)
-          (by simp only [sep_assoc] at hm1_m ⊢; exact s3 _ (s2 _ (s0 _ hm1_m))) fun m2 hm2 => ?_
+          (fperm% hm1_m) fun m2 hm2 => ?_
         t_ct_unfold_raw
         have hm2_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
           (R := region ctx 64 ⋆ region data slen ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
-                rw [BitVec.add_assoc]; rfl]; exact sep_ac hm2)
+                rw [BitVec.add_assoc]; rfl]; exact fperm% hm2)
         have hm2_c2 := sep_region_merge (a := ctx) (n1 := 64) (n2 := 256)
           (R := region data slen ⋆ region kptr 640 ⋆ R) (by decide)
-          (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm2_c; exact sep_ac hm2_c)
+          (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm2_c; exact fperm% hm2_c)
         have hdatSp := sep_region_split (a := data) (n1 := need.toNat) (n2 := slen - need.toNat)
           (R := region ctx 320 ⋆ region kptr 640 ⋆ R) (by omega)
-          (by rw [show need.toNat + (slen - need.toNat) = slen by omega]; exact sep_ac hm2_c2)
+          (by rw [show need.toNat + (slen - need.toNat) = slen by omega]; exact fperm% hm2_c2)
         rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hdatSp
         refine hJ (total + need, data + need, len - need, ()) m2 _ ⟨slen - need.toNat,
           region data need.toNat ⋆ R, (by rw [BitVec.toNat_sub_of_le (BitVec.ule_iff_le.mp hcan)]
-                                          omega), by omega, sep_ac hdatSp, fun m' hm' => ?_, ?_, ?_,
+                                          omega), by omega, fperm% hdatSp, fun m' hm' => ?_, ?_, ?_,
           (by rw [BitVec.add_assoc, BitVec.add_comm need, BitVec.sub_add_cancel])⟩
         · have hm'_d := sep_region_merge (a := data) (n1 := need.toNat) (n2 := slen - need.toNat)
             (R := region ctx 320 ⋆ region kptr 640 ⋆ R) (by omega)
-            (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; exact sep_ac hm')
+            (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; exact fperm% hm')
           rw [show need.toNat + (slen - need.toNat) = slen by omega] at hm'_d
-          exact hQ m' (sep_ac hm'_d)
+          exact hQ m' (fperm% hm'_d)
         · dsimp only [blen, need] at hcan ⊢; rw [hb, hcan, ite_eq_right h0]
           simp only [List.cons_append, List.nil_append, List.append_assoc]
         · rw [ite_eq_right h0]; exact ⟨hcan, rfl, rfl⟩
@@ -1143,28 +1106,24 @@ public theorem sha384CtxUpdate_ct : ∀ xs m tr Q X, sha384CtxUpdateCtSpec xs m 
           (slen := slen) (by omega) hle (by omega) hsle
           (region ctx 64 ⋆ region (ctx + 64) blen.toNat ⋆ region kptr 640 ⋆
             region (ctx + 192) 128 ⋆ R)
-          (by simp only [sep_assoc] at hm_sp ⊢
-              exact s4 _ (s1 _ (s2 _ (s3 _ (s0 _ (s1 _ hm_sp)))))) fun m1 hm1 => ?_
+          (fperm% hm_sp) fun m1 hm1 => ?_
         t_ct_unfold_raw
         have hm1_m := sep_region_merge (a := ctx + 64) (n1 := blen.toNat) (n2 := 128 - blen.toNat)
           (R := region ctx 64 ⋆ region data slen ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)
-          (by omega) (by
-            rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; simp only [sep_assoc] at hm1 ⊢
-            exact s2 _ (s0 _ (s1 _ (s2 _ hm1))))
+          (by omega) (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; exact fperm% hm1)
         rw [show blen.toNat + (128 - blen.toNat) = 128 by omega] at hm1_m
         have hm1_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
           (R := region ctx 64 ⋆ region data slen ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
                 rw [BitVec.add_assoc]; rfl]
-              simp only [sep_assoc] at hm1_m ⊢; exact s1 _ (s2 _ (s3 _ hm1_m)))
+              exact fperm% hm1_m)
         have hm1_c2 := sep_region_merge (a := ctx) (n1 := 64) (n2 := 256)
           (R := region data slen ⋆ region kptr 640 ⋆ R) (by decide)
-          (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm1_c
-              simp only [sep_assoc] at hm1_c ⊢; exact s0 _ hm1_c)
+          (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm1_c; exact fperm% hm1_c)
         dsimp only [sha384CtxUpdateLeak] at hQ; rw [ite_eq_right h0, ite_eq_right hcan] at hQ
         rw [hb, hcanF]
         simpa only [blen, need, List.cons_append, List.nil_append, List.append_assoc] using
-          hQ m1 (sep_ac hm1_c2)
+          hQ m1 (fperm% hm1_c2)
 
 public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr Q X →
     Func.wpGen ObsSem.ct sha384CtEnv sha384CtxFinalFn.body xs m tr Q X := by
@@ -1179,8 +1138,8 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
     by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; rfl] at hm_sp
   have hst80 := store_reg_u8 128#8 (a := ctx + 64) (len := 128) (i := blen.toNat)
     (R := region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)
-    hblenLt (by decide) (sep_ac hm_sp)
-  rw [BitVec.ofNat_toNat] at hst80
+    hblenLt (by decide) (fperm% hm_sp)
+  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hst80
   have hult := bv64_ult_const (x := blen) (c := 112) (by decide); dsimp only [CmpOp.evalBits]
   refine ⟨hst80.1, fun hlt => ?_, fun hge => ?_⟩
   · have hlt112 : blen.toNat < 112 := hult.1 hlt
@@ -1197,12 +1156,12 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
     refine ctMemzero384_call (ctx + 64 + blen + 1) (111#64 - blen) hzLen
       (region (ctx + 64) (blen.toNat + 1) ⋆ region (ctx + 64 + BitVec.ofNat 64 112) 16 ⋆
         region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)
-      (by simp only [sep_assoc] at hm_z ⊢; exact s0 _ hm_z) fun m1 hm1 => ?_
+      (fperm% hm_z) fun m1 hm1 => ?_
     have hm1_m : (region (ctx + 64) 128 ⋆ (region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆
         region (ctx + 192) 128 ⋆ R)) m1 := by
       have hm1' : (((region (ctx + 64) (blen.toNat + 1) ⋆ region (ctx + 64 + blen + 1)
           (111 - blen.toNat)) ⋆ region (ctx + 64 + BitVec.ofNat 64 112) 16) ⋆ (region ctx 64 ⋆
-          region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)) m1 := sep_ac hm1
+          region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)) m1 := fperm% hm1
       rw [← hspZ, ← hsp16] at hm1'; exact hm1'
     t_ct_unfold_raw
     have h112 := store_reg_u64 (bswapBits (total >>> 61)) (a := ctx + 64) (len := 128) (off := 112)
@@ -1212,23 +1171,25 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
       (R := region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)
       (by decide) (by decide) h112.2
     refine ⟨h112.1, h120.1, ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region out 48 ⋆ R)
-      (sep_ac h120.2) fun m2 hm2 => ctStoreBe384_call out ctx (region (ctx + 64) 128 ⋆
-      region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R) (sep_ac hm2) fun m3 hm3 => by
+      (fperm% h120.2 : (region ctx 64 ⋆ region (ctx + 64) 128 ⋆ region kptr 640 ⋆
+        region (ctx + 192) 128 ⋆ (region out 48 ⋆ R)) _) fun m2 hm2 =>
+      ctStoreBe384_call out ctx (region (ctx + 64) 128 ⋆
+      region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R) (fperm% hm2) fun m3 hm3 => by
         have hm3_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
           (R := region out 48 ⋆ region ctx 64 ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
-                rw [BitVec.add_assoc]; rfl]; exact sep_ac hm3)
+                rw [BitVec.add_assoc]; rfl]; exact fperm% hm3)
         have hm3_c2 := sep_region_merge (a := ctx) (n1 := 64) (n2 := 256)
           (R := region out 48 ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + BitVec.ofNat 64 64 = ctx + 64 from rfl]
-              rw [show (128 + 128 : Nat) = 256 from rfl] at hm3_c; exact sep_ac hm3_c)
+              rw [show (128 + 128 : Nat) = 256 from rfl] at hm3_c; exact fperm% hm3_c)
         rw [show (64 + 256 : Nat) = 320 from rfl] at hm3_c2
         exact ctMemzero384_call ctx 320#64 (n := 320) (by decide)
-          (region out 48 ⋆ region kptr 640 ⋆ R) (sep_ac hm3_c2) fun m4 hm4 => by
+          (region out 48 ⋆ region kptr 640 ⋆ R) (fperm% hm3_c2) fun m4 hm4 => by
           t_ct_unfold_raw; dsimp only [sha384CtxFinalLeak] at hQ; rw [ite_eq_left hlt112] at hQ
           rw [hlt, show (127 : BitVec 64) = 127#64 from rfl]
           simpa only [blen, List.cons_append, List.nil_append, List.append_assoc] using
-            hQ m4 (sep_ac hm4)⟩
+            hQ m4 (fperm% hm4)⟩
   · have hge112 : ¬ blen.toNat < 112 := by have := hult.2 hge; omega
     have hspZ := region_split (a := ctx + 64) (n1 := blen.toNat + 1) (n2 := 127 - blen.toNat)
       (by omega)
@@ -1240,28 +1201,27 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
       rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def]; omega)]; rfl
     refine ctMemzero384_call (ctx + 64 + blen + 1) (127#64 - blen) hzLen
       (region (ctx + 64) (blen.toNat + 1) ⋆ region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆
-        region (ctx + 192) 128 ⋆ R) (by simp only [sep_assoc] at hm_z ⊢; exact s0 _ hm_z)
+        region (ctx + 192) 128 ⋆ R) (fperm% hm_z)
       fun m1 hm1 => ?_
     have hm1_m : (region (ctx + 64) 128 ⋆ (region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆
         region (ctx + 192) 128 ⋆ R)) m1 := by
       have hm1' : ((region (ctx + 64) (blen.toNat + 1) ⋆ region (ctx + 64 + blen + 1)
           (127 - blen.toNat)) ⋆ (region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆
-            region (ctx + 192) 128 ⋆ R)) m1 := sep_ac hm1
+            region (ctx + 192) 128 ⋆ R)) m1 := fperm% hm1
       rw [← hspZ] at hm1'; exact hm1'
-    refine ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region out 48 ⋆ R) (sep_ac hm1_m)
+    refine ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region out 48 ⋆ R) (fperm% hm1_m)
       fun m2 hm2 => ?_
     have hsp112 := region_split (a := ctx + 64) (n1 := 112) (n2 := 16) (by decide)
     rw [show 112 + 16 = 128 by decide, show BitVec.ofNat 64 112 = 112#64 from rfl] at hsp112
     have hm2' := hm2; rw [hsp112] at hm2'
     refine ctMemzero384_call (ctx + 64) 112#64 (n := 112) (by decide)
       (region (ctx + 64 + 112#64) 16 ⋆ region ctx 64 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆
-        region out 48 ⋆ R) (by
-          simp only [sep_assoc] at hm2' ⊢; exact s1 _ (s0 _ hm2')) fun m3 hm3 => ?_
+        region out 48 ⋆ R) (fperm% hm2') fun m3 hm3 => ?_
     have hm3_m : (region (ctx + 64) 128 ⋆ (region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆
         region (ctx + 192) 128 ⋆ R)) m3 := by
       have hm3' : ((region (ctx + 64) 112 ⋆ region (ctx + 64 + 112#64) 16) ⋆
-          (region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)) m3 := by
-        simp only [sep_assoc] at hm3 ⊢; exact s3 _ (s4 _ hm3)
+          (region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)) m3 :=
+        fperm% hm3
       rw [← hsp112] at hm3'; exact hm3'
     t_ct_unfold_raw
     have h112 := store_reg_u64 (bswapBits (total >>> 61)) (a := ctx + 64) (len := 128) (off := 112)
@@ -1271,23 +1231,25 @@ public theorem sha384CtxFinal_ct : ∀ xs m tr Q X, sha384CtxFinalCtSpec xs m tr
       (R := region ctx 64 ⋆ region out 48 ⋆ region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R)
       (by decide) (by decide) h112.2
     refine ⟨h112.1, h120.1, ctCompressW_call ctx (ctx + 64) kptr (ctx + 192) (region out 48 ⋆ R)
-      (sep_ac h120.2) fun m4 hm4 => ctStoreBe384_call out ctx (region (ctx + 64) 128 ⋆
-      region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R) (sep_ac hm4) fun m5 hm5 => by
+      (fperm% h120.2 : (region ctx 64 ⋆ region (ctx + 64) 128 ⋆ region kptr 640 ⋆
+        region (ctx + 192) 128 ⋆ (region out 48 ⋆ R)) _) fun m4 hm4 =>
+      ctStoreBe384_call out ctx (region (ctx + 64) 128 ⋆
+      region kptr 640 ⋆ region (ctx + 192) 128 ⋆ R) (fperm% hm4) fun m5 hm5 => by
         have hm5_c := sep_region_merge (a := ctx + 64) (n1 := 128) (n2 := 128)
           (R := region out 48 ⋆ region ctx 64 ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + 64 + BitVec.ofNat 64 128 = ctx + 192 from by
-                rw [BitVec.add_assoc]; rfl]; exact sep_ac hm5)
+                rw [BitVec.add_assoc]; rfl]; exact fperm% hm5)
         have hm5_c2 := sep_region_merge (a := ctx) (n1 := 64) (n2 := 256)
           (R := region out 48 ⋆ region kptr 640 ⋆ R) (by decide)
           (by rw [show ctx + BitVec.ofNat 64 64 = ctx + 64 from rfl]
-              rw [show (128 + 128 : Nat) = 256 from rfl] at hm5_c; exact sep_ac hm5_c)
+              rw [show (128 + 128 : Nat) = 256 from rfl] at hm5_c; exact fperm% hm5_c)
         rw [show (64 + 256 : Nat) = 320 from rfl] at hm5_c2
         exact ctMemzero384_call ctx 320#64 (n := 320) (by decide)
-          (region out 48 ⋆ region kptr 640 ⋆ R) (sep_ac hm5_c2) fun m6 hm6 => by
+          (region out 48 ⋆ region kptr 640 ⋆ R) (fperm% hm5_c2) fun m6 hm6 => by
           t_ct_unfold_raw; dsimp only [sha384CtxFinalLeak] at hQ; rw [ite_eq_right hge112] at hQ
           rw [hge, show (127 : BitVec 64) = 127#64 from rfl]
           simpa only [blen, List.cons_append, List.nil_append, List.append_assoc] using
-            hQ m6 (sep_ac hm6)⟩
+            hQ m6 (fperm% hm6)⟩
 
 private theorem wpGen_ct_stream384_tail {st wk256 out msg mlen kptr : BitVec 64}
     (add128 : Bool) {R : Mem 64 → Prop} {k : Expr Val (ContG LeakTrace) [i64]} {m : Mem 64}
@@ -1320,18 +1282,18 @@ private theorem wpGen_ct_stream384_tail {st wk256 out msg mlen kptr : BitVec 64}
   have hnb : 128 * (mlen >>> (7 : Nat) : BitVec 64).toNat ≤ mlen.toNat := by
     rw [hq]; exact Nat.mul_div_le _ _
   refine ctCompressBlocks_call st msg (mlen >>> (7 : Nat)) kptr wk256 hnb
-    (Nat.le_of_lt mlen.isLt) (region (wk256 + 128) 128 ⋆ region out 48 ⋆ R) (sep_ac hsp)
+    (Nat.le_of_lt mlen.isLt) (region (wk256 + 128) 128 ⋆ region out 48 ⋆ R) (fperm% hsp)
     fun m1 hm1 => ?_
   have hm1_w := sep_region_merge (a := wk256) (n1 := 128) (n2 := 128)
     (R := region st 64 ⋆ region msg mlen.toNat ⋆ region kptr 640 ⋆ region out 48 ⋆ R)
-    (by decide) (by rw [show wk256 + BitVec.ofNat 64 128 = wk256 + 128 from rfl]; exact sep_ac hm1)
+    (by decide) (by rw [show wk256 + BitVec.ofNat 64 128 = wk256 + 128 from rfl]; exact fperm% hm1)
   have hdiv : 128 * (mlen.toNat / 128) + mlen.toNat % 128 = mlen.toNat := by
     have := Nat.div_add_mod mlen.toNat 128; omega
   have hsp_t := sep_region_split (a := msg) (n1 := 128 * (mlen.toNat / 128))
-    (n2 := mlen.toNat % 128) (R := region wk256 256 ⋆ region st 64 ⋆ region kptr 640 ⋆
+    (n2 := mlen.toNat % 128) (m := m1) (R := region wk256 256 ⋆ region st 64 ⋆ region kptr 640 ⋆
       region out 48 ⋆ R) (by omega)
-    (by rw [show (128 + 128 : Nat) = 256 from rfl] at hm1_w
-        rw [hdiv]; exact sep_ac hm1_w)
+    (by rw [show (128 + 128 : Nat) = 256 from rfl, ← hdiv] at hm1_w
+        exact fperm% hm1_w)
   have hfin : ∀ tot, wpGen ObsSem.ct sha384CtEnv Q X
       (.call "sha512_finalize_tail" (as := [i64, i64, i64, i64, i64, i64]) (bs := [])
         (.var st, .var (msg + (mlen &&& ~~~127#64)), .var (mlen &&& 127#64), .var tot, .var kptr,
@@ -1353,14 +1315,14 @@ private theorem wpGen_ct_stream384_tail {st wk256 out msg mlen kptr : BitVec 64}
       refine ⟨mlen.toNat % 128, region msg (128 * (mlen.toNat / 128)) ⋆ region out 48 ⋆ R,
         by rw [hrem]; exact Nat.le_refl _, by rw [hrem]; exact Nat.mod_lt _ (by decide), by omega,
         ?_, fun m2 hm2 => ⟨hal ▸ hm2, by simp [List.append_assoc]⟩⟩
-      rw [hal, show finalizeWorkBytes = 256 from rfl]; exact sep_ac hsp_t
+      rw [hal, show finalizeWorkBytes = 256 from rfl]; exact fperm% hsp_t
     · rintro ⟨⟩ m2 _ ⟨hm2, rfl⟩
       have hmg_m : (region out 48 ⋆ region st 64 ⋆ region wk256 256 ⋆ (region msg (128 *
           (mlen.toNat / 128)) ⋆ region (msg + BitVec.ofNat 64 (128 * (mlen.toNat / 128)))
-          (mlen.toNat % 128)) ⋆ region kptr 640 ⋆ R) m2 := by rw [← hal]; exact sep_ac hm2
+          (mlen.toNat % 128)) ⋆ region kptr 640 ⋆ R) m2 := by rw [← hal]; exact fperm% hm2
       rw [← region_split (by omega), hdiv] at hmg_m
       exact ctStoreBe384_call out st (region msg mlen.toNat ⋆ region kptr 640 ⋆ region wk256 256 ⋆
-        R) (sep_ac hmg_m) fun m3 hm3 => by simpa only [List.append_assoc] using hk m3 (sep_ac hm3)
+        R) (fperm% hmg_m) fun m3 hm3 => by simpa only [List.append_assoc] using hk m3 (fperm% hm3)
   cases add128
   · t_ct_unfold_raw; exact hfin _
   · simp only [ite_true]; t_ct_unfold_raw; exact hfin _
@@ -1414,16 +1376,16 @@ public theorem sha384HashK_ct : ∀ xs m tr Q X, sha384HashKCtSpec xs m tr Q X �
   have hm0 := hm; rw [show (320 : Nat) = 64 + 256 from rfl, region_split (by decide),
     show BitVec.ofNat 64 64 = 64#64 from rfl] at hm0; rw [hlt]
   refine ctInitIv384_call wk (region (wk + 64) 256 ⋆ region out 48 ⋆ region msg mlen.toNat ⋆
-      region kptr 640 ⋆ R) (sep_ac hm0) fun m1 hm1 => by
+      region kptr 640 ⋆ R) (fperm% hm0) fun m1 hm1 => by
     t_ct_unfold_raw
     rw [show (mlen >>> (BitVec.toNat (7 : BitVec 64) % 64)) = mlen >>> (7 : Nat) from rfl,
       show (mlen &&& ~~~127) = (mlen &&& ~~~127#64) from rfl,
       show (mlen &&& 127) = (mlen &&& 127#64) from rfl]
     exact wpGen_ct_stream384_tail false Q X hmok (st := wk) (wk256 := wk + 64) (out := out)
-      (msg := msg) (kptr := kptr) (R := R) (sep_ac hm1) fun m2 hm2 => by
+      (msg := msg) (kptr := kptr) (R := R) (fperm% hm1) fun m2 hm2 => by
         t_ct_unfold_raw
         have hmg : (region out 48 ⋆ region msg mlen.toNat ⋆ region kptr 640 ⋆
-          (region wk 64 ⋆ region (wk + 64) 256) ⋆ R) m2 := sep_ac hm2
+          (region wk 64 ⋆ region (wk + 64) 256) ⋆ R) m2 := fperm% hm2
         rw [show (64 : BitVec 64) = BitVec.ofNat 64 64 from rfl, ← region_split (by decide)] at hmg
         have htrEq :
             ((tr ++ [.branch false] ++ [.call "sha384_init_iv"] ++ sha384InitIvLeak wk) ++
@@ -1452,7 +1414,7 @@ public theorem sha384Hash_ct : ∀ xs m tr Q X, sha384HashCtSpec xs m tr Q X →
   have hm0 := hm; rw [show sha384HashWorkBytes = 640 + 320 from rfl, region_split (by decide),
     show BitVec.ofNat 64 640 = 640#64 from rfl] at hm0; rw [hlt]
   refine ctInitK_call wk (region (wk + 640) 320 ⋆ region out 48 ⋆ region msg mlen.toNat ⋆ R)
-      (sep_ac hm0) fun m1 hm1 => by
+      (fperm% hm0) fun m1 hm1 => by
     t_ct_unfold_raw
     refine wpGen_ct_call_has (fun r m2 tr2 => r = (1#64, ()) ∧ (region out 48 ⋆
         region msg mlen.toNat ⋆ region wk 640 ⋆ region (wk + 640) 320 ⋆ R) m2 ∧
@@ -1461,23 +1423,23 @@ public theorem sha384Hash_ct : ∀ xs m tr Q X, sha384HashCtSpec xs m tr Q X →
     · rw [show sha384CtEnv.call "sha384_hash_k" [i64, i64, i64, i64, i64] [i64] = sha384HashKCtSpec
         from rfl]
       dsimp only [sha384HashKCtSpec, ctSpecCond, vals, Arg.val]; rw [ite_eq_left hmok]
-      exact ⟨R, sep_ac hm1, fun m2 hm2 => ⟨rfl, hm2, by
+      exact ⟨R, fperm% hm1, fun m2 hm2 => ⟨rfl, hm2, by
         simp only [List.cons_append, List.nil_append, List.append_assoc]⟩⟩
     · rintro _ m2 _ ⟨rfl, hm2, rfl⟩
       have hmg : (region out 48 ⋆ region msg mlen.toNat ⋆ (region wk 640 ⋆ region (wk +
-        BitVec.ofNat 64 640) 320) ⋆ R) m2 := sep_ac hm2
+        BitVec.ofNat 64 640) 320) ⋆ R) m2 := fperm% hm2
       rw [← region_split (by decide)] at hmg
       refine ctMemzero384_call wk 960#64 (n := sha384HashWorkBytes) (by decide)
-        (region out 48 ⋆ region msg mlen.toNat ⋆ R) (sep_ac hmg) fun m3 hm3 => by
+        (region out 48 ⋆ region msg mlen.toNat ⋆ R) (fperm% hmg) fun m3 hm3 => by
           t_ct_unfold_raw; dsimp only [sha384HashLeak] at hQ; rw [ite_eq_left hmok] at hQ
-          simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m3 (sep_ac hm3)
+          simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m3 (fperm% hm3)
 
 public theorem hmacNormKey384_ct : ∀ xs m tr Q X, hmacNormKey384CtSpec xs m tr Q X →
     Func.wpGen ObsSem.ct sha384CtEnv hmacNormKey384Fn.body xs m tr Q X := by
   rintro ⟨kblk, key, klen, kptr, wk, ⟨⟩⟩ m tr Q X ⟨hkok, R, hm, hQ⟩
   dsimp only [Func.wpGen, hmacNormKey384Fn, hmacNormKey384Leak]
   refine ctMemzero384_call kblk 128#64 (n := 128) (by decide) (region key klen.toNat ⋆
-      region kptr 640 ⋆ region wk 320 ⋆ R) (sep_ac hm) fun m1 hm1 => ?_
+      region kptr 640 ⋆ region wk 320 ⋆ R) (fperm% hm) fun m1 hm1 => ?_
   t_ct_unfold_raw; have hugt := bv64_ult_const (x := klen) (c := 128) (by decide)
   dsimp only [CmpOp.evalBits]; refine ⟨fun hgt => ?_, fun hle => ?_⟩
   · have hkgt : 128 < klen.toNat := by
@@ -1492,11 +1454,11 @@ public theorem hmacNormKey384_ct : ∀ xs m tr Q X, hmacNormKey384CtSpec xs m tr
     · rw [show sha384CtEnv.call "sha384_hash_k" [i64, i64, i64, i64, i64] [i64] = sha384HashKCtSpec
         from rfl]
       dsimp only [sha384HashKCtSpec, ctSpecCond, vals, Arg.val]; rw [ite_eq_left hkok]
-      exact ⟨region (kblk + 48#64) 80 ⋆ R, sep_ac hm1', fun m2 hm2 => ⟨hm2, by
+      exact ⟨region (kblk + 48#64) 80 ⋆ R, fperm% hm1', fun m2 hm2 => ⟨hm2, by
         simp only [hgt, List.cons_append, List.nil_append, List.append_assoc]⟩⟩
     · rintro _ m2 _ ⟨hm2, rfl⟩; t_ct_unfold_raw
       have hmg : ((region kblk 48 ⋆ region (kblk + BitVec.ofNat 64 48) 80) ⋆ region key klen.toNat
-        ⋆ region kptr 640 ⋆ region wk 320 ⋆ R) m2 := sep_ac hm2
+        ⋆ region kptr 640 ⋆ region wk 320 ⋆ R) m2 := fperm% hm2
       rw [← hsp] at hmg
       dsimp only [hmacNormKey384Leak] at hQ; rw [ite_eq_left hkgt] at hQ
       simpa only [List.append_assoc] using hQ m2 hmg
@@ -1505,10 +1467,10 @@ public theorem hmacNormKey384_ct : ∀ xs m tr Q X, hmacNormKey384CtSpec xs m tr
       rw [BitVec.ult, BitVec.toNat_ofNat] at this; simp at this; omega
     refine ctCopyBytes384_call kblk key klen (dlen := 128) (slen := klen.toNat) (by omega)
       (Nat.le_refl _) (by decide) (Nat.le_of_lt klen.isLt) (region kptr 640 ⋆ region wk 320 ⋆ R)
-      (sep_ac hm1) fun m2 hm2 => by
+      (fperm% hm1) fun m2 hm2 => by
         t_ct_unfold_raw; dsimp only [hmacNormKey384Leak] at hQ; rw [ite_eq_right hkLe] at hQ
         rw [hle]
-        simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m2 (sep_ac hm2)
+        simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m2 (fperm% hm2)
 
 private theorem ctCtxUpdate384_call {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
     (ctx : BitVec 64) (totalArg : Arg Val i64) (data : BitVec 64) (lenArg : Arg Val i64)
@@ -1536,24 +1498,24 @@ public theorem hmacOuterHash384_ct : ∀ xs m tr Q X, hmacOuterHash384CtSpec xs 
   dsimp only [Func.wpGen, hmacOuterHash384Fn, hmacOuterHash384Leak]
   have hm0 := hm; rw [show (320 : Nat) = 64 + 256 from rfl, region_split (by decide)] at hm0
   refine ctInitIv384_call ctx (region (ctx + BitVec.ofNat 64 64) 256 ⋆ region out 48 ⋆ region opad
-      128 ⋆ region idig 48 ⋆ region kptr 640 ⋆ R) (sep_ac hm0) fun m1 hm1 => ?_
+      128 ⋆ region idig 48 ⋆ region kptr 640 ⋆ R) (fperm% hm0) fun m1 hm1 => ?_
   have hm1_c := sep_region_merge (a := ctx) (n1 := 64) (n2 := 256)
     (R := region out 48 ⋆ region opad 128 ⋆ region idig 48 ⋆ region kptr 640 ⋆ R)
-    (by decide) (sep_ac hm1)
+    (by decide) (fperm% hm1)
   rw [show (64 + 256 : Nat) = 320 from rfl] at hm1_c
   refine ctCtxUpdate384_call ctx (.imm 0) opad (.imm 128) kptr rfl rfl (slen := 128) (by decide)
-    (by decide) (region out 48 ⋆ region idig 48 ⋆ R) (sep_ac hm1_c) fun m2 hm2 => ?_
+    (by decide) (region out 48 ⋆ region idig 48 ⋆ R) (fperm% hm1_c) fun m2 hm2 => ?_
   refine ctCtxUpdate384_call ctx (.var (0#64 + 128#64)) idig (.imm 48) kptr rfl rfl (slen := 48)
-    (by decide) (by decide) (region out 48 ⋆ region opad 128 ⋆ R) (sep_ac hm2) fun m3 hm3 => ?_
+    (by decide) (by decide) (region out 48 ⋆ region opad 128 ⋆ R) (fperm% hm2) fun m3 hm3 => ?_
   refine ctSpec_call (P := region out 48 ⋆ region ctx 320 ⋆ region kptr 640)
     (R := region opad 128 ⋆ region idig 48 ⋆ R) (l := sha384CtxFinalLeak out ctx (0#64 + 128#64
-      + 48#64) kptr) (fun _ _ h => h) (sep_ac hm3) fun m4 hm4 => by
+      + 48#64) kptr) (fun _ _ h => h) (fperm% hm3) fun m4 hm4 => by
     t_ct_unfold_raw; dsimp only [hmacOuterHash384Leak] at hQ
     rw [show (0#64 + 128#64 + 48#64 : BitVec 64) = 176#64 from rfl,
       show (0#64 + 128#64 : BitVec 64) = 128#64 from rfl,
       show (0 : BitVec 64) = 0#64 from rfl, show (128 : BitVec 64) = 128#64 from rfl,
       show (48 : BitVec 64) = 48#64 from rfl]
-    simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m4 (sep_ac hm4)
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m4 (fperm% hm4)
 
 private theorem hmacSha384_ct_xor_iv_comp (wk pw : BitVec 64) {R0 : Mem 64 → Prop}
     {k : Expr Val (ContG LeakTrace) [i64]} {m : Mem 64} {tr : LeakTrace} (Q : PostG LeakTrace [i64])
@@ -1574,13 +1536,13 @@ private theorem hmacSha384_ct_xor_iv_comp (wk pw : BitVec 64) {R0 : Mem 64 → P
       rw [BitVec.add_assoc]; rfl] at hs; exact hs
   have hm0 := hm; rw [h704] at hm0
   refine ctXorPad128_call (wk + 832) (wk + 960) pw (region wk 640 ⋆ region (wk + 640) 64 ⋆
-      region (wk + 704) 128 ⋆ R0) (sep_ac hm0) fun m1 hm1 =>
+      region (wk + 704) 128 ⋆ R0) (fperm% hm0) fun m1 hm1 =>
     ctInitIv384_call (wk + 640) (region wk 640 ⋆ region (wk + 704) 128 ⋆ region (wk + 832) 128 ⋆
-      region (wk + 960) 128 ⋆ R0) (sep_ac hm1) fun m2 hm2 =>
-    ctCompressW_call (wk + 640) (wk + 832) wk (wk + 704) (region (wk + 960) 128 ⋆ R0) (sep_ac hm2)
+      region (wk + 960) 128 ⋆ R0) (fperm% hm1) fun m2 hm2 =>
+    ctCompressW_call (wk + 640) (wk + 832) wk (wk + 704) (region (wk + 960) 128 ⋆ R0) (fperm% hm2)
       fun m3 hm3 => by
         have hm3' : (region wk 640 ⋆ region (wk + 640) 64 ⋆ region (wk + 704) 256 ⋆
-            region (wk + 960) 128 ⋆ R0) m3 := by rw [h704]; exact sep_ac hm3
+            region (wk + 960) 128 ⋆ R0) m3 := by rw [h704]; exact fperm% hm3
         simpa only [List.append_assoc] using hk m3 hm3'
 
 public theorem hmacSha384_ct : ∀ xs m tr Q X, hmacSha384CtSpec xs m tr Q X →
@@ -1606,14 +1568,14 @@ public theorem hmacSha384_ct : ∀ xs m tr Q X, hmacSha384CtSpec xs m tr Q X →
   have hm0 := hm; rw [Detail.region_hmacWorkBytes384 wk] at hm0; rw [hklt, hmlt]
   refine ctInitK_call wk (region (wk + 640) 64 ⋆ region (wk + 704) 256 ⋆ region (wk + 960) 128 ⋆
       region (wk + 1088) 48 ⋆ region (wk + 1136) 16 ⋆ region out 48 ⋆ region key klen.toNat ⋆
-      region msg mlen.toNat ⋆ R) (sep_ac hm0) fun m1 hm1 => ?_
+      region msg mlen.toNat ⋆ R) (fperm% hm0) fun m1 hm1 => ?_
   t_ct_unfold_raw
   have hm1_m := sep_region_merge (a := wk + 640) (n1 := 64) (n2 := 256)
     (R := region wk 640 ⋆ region (wk + 960) 128 ⋆ region (wk + 1088) 48 ⋆
       region (wk + 1136) 16 ⋆ region out 48 ⋆ region key klen.toNat ⋆ region msg mlen.toNat ⋆ R)
     (by decide) (by
       rw [show wk + 640 + BitVec.ofNat 64 64 = wk + 704 from by rw [BitVec.add_assoc]; rfl]
-      simp only [sep_assoc] at hm1 ⊢; exact s1 _ (s0 _ hm1))
+      exact fperm% hm1)
   rw [show 64 + 256 = 320 by decide] at hm1_m
   refine wpGen_ct_call_has (fun _ m2 tr2 => (region (wk + 960) 128 ⋆ region key klen.toNat ⋆
       region wk 640 ⋆ region (wk + 640) 320 ⋆ region (wk + 1088) 48 ⋆ region (wk + 1136) 16 ⋆
@@ -1624,41 +1586,25 @@ public theorem hmacSha384_ct : ∀ xs m tr Q X, hmacSha384CtSpec xs m tr Q X →
       from rfl]
     dsimp only [hmacNormKey384CtSpec, ctSpec, vals, Arg.val]
     exact ⟨hkok, region (wk + 1088) 48 ⋆ region (wk + 1136) 16 ⋆ region out 48 ⋆
-      region msg mlen.toNat ⋆ R, (by
-        simp only [sep_assoc] at hm1_m ⊢
-        have a1 := s0 _ (s1 _ hm1_m)
-        have a2 := s1 _ (s2 _ (s3 _ (s4 _ (s5 _ a1))))
-        exact s2 _ a2), fun m2 hm2 => ⟨(by simp only [sep_assoc] at hm2 ⊢; exact hm2), by
-          simp only [List.cons_append, List.nil_append, List.append_assoc]⟩⟩
+      region msg mlen.toNat ⋆ R, fperm% hm1_m, fun m2 hm2 => ⟨fperm% hm2, by
+        simp only [List.cons_append, List.nil_append, List.append_assoc]⟩⟩
   · rintro ⟨⟩ m2 _ ⟨hm2, rfl⟩
     have hm2_sp := sep_region_split (a := wk + 640) (n1 := 64) (n2 := 256)
       (R := region (wk + 960) 128 ⋆ region key klen.toNat ⋆ region wk 640 ⋆
         region (wk + 1088) 48 ⋆ region (wk + 1136) 16 ⋆ region out 48 ⋆ region msg mlen.toNat ⋆ R)
-      (by decide) (by
-        rw [show (64 + 256 : Nat) = 320 from rfl]
-        simp only [sep_assoc] at hm2 ⊢; exact s0 _ (s1 _ (s2 _ hm2)))
+      (by decide) (by rw [show (64 + 256 : Nat) = 320 from rfl]; exact fperm% hm2)
     rw [show wk + 640 + BitVec.ofNat 64 64 = wk + 704 from by
       rw [BitVec.add_assoc]; rfl] at hm2_sp
     let Rrr := region (wk + 1136) 16 ⋆ region key klen.toNat ⋆ R
     let R0 := region (wk + 1088) 48 ⋆ region out 48 ⋆ region msg mlen.toNat ⋆ Rrr
-    refine hmacSha384_ct_xor_iv_comp wk ipadWord64 Q X (R0 := R0) (by
-      dsimp only [R0, Rrr]; simp only [sep_assoc] at hm2_sp ⊢
-      have b1 := s0 _ (s1 _ (s2 _ (s3 _ hm2_sp)))
-      have b2 := s7 _ (s6 _ (s5 _ (s4 _ b1)))
-      exact s6 _ (s5 _ b2)) fun m5 hm5 => ?_
+    refine hmacSha384_ct_xor_iv_comp wk ipadWord64 Q X (R0 := R0)
+      (by dsimp only [R0, Rrr]; exact fperm% hm2_sp) fun m5 hm5 => ?_
     let R1 := region (wk + 960) 128 ⋆ region out 48 ⋆ Rrr
     refine wpGen_ct_stream384_steps true Q X hmok (st := wk + 640) (wk256 := wk + 704)
-      (out := wk + 1088) (msg := msg) (kptr := wk) (R := R1) (by
-        dsimp only [R0, R1, Rrr] at hm5 ⊢; simp only [sep_assoc] at hm5 ⊢
-        have c1 := s0 _ (s1 _ hm5)
-        have c2 := s1 _ (s2 _ (s3 _ c1))
-        have c3 := s2 _ c2
-        exact s3 _ (s4 _ (s5 _ c3))) fun m6 hm6 => ?_
-    refine hmacSha384_ct_xor_iv_comp wk opadWord64 Q X (R0 := R0) (by
-      dsimp only [R1, R0, Rrr] at hm6 ⊢; simp only [sep_assoc] at hm6 ⊢
-      have d1 := s3 _ (s2 _ (s1 _ (s0 _ hm6)))
-      have d2 := s5 _ (s4 _ (s3 _ (s2 _ (s1 _ (s0 _ d1)))))
-      exact s3 _ d2) fun m9 hm9 => ?_
+      (out := wk + 1088) (msg := msg) (kptr := wk) (R := R1)
+      (by dsimp only [R0, R1, Rrr] at hm5 ⊢; exact fperm% hm5) fun m6 hm6 => ?_
+    refine hmacSha384_ct_xor_iv_comp wk opadWord64 Q X (R0 := R0)
+      (by dsimp only [R1, R0, Rrr] at hm6 ⊢; exact fperm% hm6) fun m9 hm9 => ?_
     refine wpGen_ct_call_has (fun _ m10 tr10 => (region (wk + 640) 64 ⋆ region (wk + 1088) 48 ⋆
         region wk 640 ⋆ region (wk + 704) finalizeWorkBytes ⋆ (region (wk + 960) 128 ⋆
           region out 48 ⋆ region msg mlen.toNat ⋆ Rrr)) m10 ∧ tr10 = tr ++ [.branch false,
@@ -1680,25 +1626,16 @@ public theorem hmacSha384_ct : ∀ xs m tr Q X, hmacSha384CtSpec xs m tr Q X →
       dsimp only [sha512FinalizeTailCtSpec, vals, Arg.val]
       rw [show finalizeWorkBytes = 256 from rfl]
       exact ⟨48, region (wk + 960) 128 ⋆ region out 48 ⋆ region msg mlen.toNat ⋆ Rrr,
-        by decide, by decide, by decide, (by
-          dsimp only [R0, Rrr] at hm9 ⊢; simp only [sep_assoc] at hm9 ⊢
-          exact s1 _ (s2 _ (s3 _ (s0 _ hm9)))),
+        by decide, by decide, by decide, (by dsimp only [R0, Rrr] at hm9 ⊢; exact fperm% hm9),
         fun m10 hm10 => ⟨hm10, by rw [show (48 : BitVec 64) = 48#64 from rfl]⟩⟩
     · rintro ⟨⟩ m10 tr10 ⟨hm10, htr10⟩
       refine ctStoreBe384_call out (wk + 640) (region (wk + 1088) 48 ⋆ region wk 640 ⋆
-          region (wk + 704) 256 ⋆ region (wk + 960) 128 ⋆ region msg mlen.toNat ⋆ Rrr) (by
-            rw [show finalizeWorkBytes = 256 from rfl] at hm10
-            simp only [sep_assoc] at hm10 ⊢; exact s0 _ (s1 _ (s2 _ (s3 _ (s4 _ hm10)))))
+          region (wk + 704) 256 ⋆ region (wk + 960) 128 ⋆ region msg mlen.toNat ⋆ Rrr)
+          (by rw [show finalizeWorkBytes = 256 from rfl] at hm10; exact fperm% hm10)
           fun m11 hm11 => ?_
       have hm11_wk : (region wk hmacSha384WorkBytes ⋆ (region out 48 ⋆ region key klen.toNat ⋆
           region msg mlen.toNat ⋆ R)) m11 := by
-        rw [Detail.region_hmacWorkBytes384 wk]
-        dsimp only [Rrr] at hm11; simp only [sep_assoc] at hm11 ⊢
-        have f1 := s5 _ (s4 _ (s3 _ (s2 _ (s1 _ (s0 _ hm11)))))
-        have f2 := s7 _ (s6 _ (s5 _ f1))
-        have f3 := s0 _ (s1 _ f2)
-        have f4 := s3 _ (s2 _ f3)
-        exact s5 _ f4
+        rw [Detail.region_hmacWorkBytes384 wk]; dsimp only [Rrr] at hm11; exact fperm% hm11
       refine ctMemzero384_call wk 1152#64 (n := hmacSha384WorkBytes) (by decide)
         (region out 48 ⋆ region key klen.toNat ⋆ region msg mlen.toNat ⋆ R) hm11_wk
         fun m12 hm12 => by
@@ -1706,7 +1643,7 @@ public theorem hmacSha384_ct : ∀ xs m tr Q X, hmacSha384CtSpec xs m tr Q X →
           rw [ite_eq_left hkok, ite_eq_left hmok] at hQ
           rw [show (1 : BitVec 64) = 1#64 from rfl]
           simpa only [List.cons_append, List.nil_append, List.append_assoc] using
-            hQ m12 (sep_ac hm12)
+            hQ m12 (fperm% hm12)
 
 public theorem hmacSha384Verify_ct : ∀ xs m tr Q X, hmacSha384VerifyCtSpec xs m tr Q X →
     Func.wpGen ObsSem.ct sha384CtEnv hmacSha384VerifyFn.body xs m tr Q X := by
@@ -1724,7 +1661,7 @@ public theorem hmacSha384Verify_ct : ∀ xs m tr Q X, hmacSha384VerifyCtSpec xs 
     · rw [show sha384CtEnv.call "hmac_sha384" [i64, i64, i64, i64, i64, i64] [i64] =
           hmacSha384CtSpec from rfl]
       dsimp only [hmacSha384CtSpec, ctSpecCond, vals, Arg.val]; rw [ite_eq_left hok]
-      exact ⟨region tag 48 ⋆ R, sep_ac hm_sp,
+      exact ⟨region tag 48 ⋆ R, fperm% hm_sp,
         fun m1 hm1 => ⟨rfl, hm1, by simp [List.append_assoc]⟩⟩
     · rintro _ m1 _ ⟨rfl, hm1, rfl⟩; t_ct_unfold_raw
       refine ⟨fun h => absurd h (by decide), fun h => ?_⟩
@@ -1736,20 +1673,20 @@ public theorem hmacSha384Verify_ct : ∀ xs m tr Q X, hmacSha384VerifyCtSpec xs 
       · rw [show sha384CtEnv.call "ct_eq48" [i64, i64] [i64] = ctEq48CtSpec from rfl]
         dsimp only [ctEq48CtSpec, vals, Arg.val]
         exact ⟨region key klen.toNat ⋆ region msg mlen.toNat ⋆
-          region (wk + 48) hmacSha384WorkBytes ⋆ R, sep_ac hm1,
+          region (wk + 48) hmacSha384WorkBytes ⋆ R, fperm% hm1,
           fun r m2 hm2 => ⟨hm2, by
             simp only [List.cons_append, List.nil_append, List.append_assoc]⟩⟩
       · rintro ⟨eqv, ⟨⟩⟩ m2 _ ⟨hm2, rfl⟩
         refine ctMemzero384_call wk 48#64 (n := 48) (by decide) (region tag 48 ⋆ region key
             klen.toNat ⋆ region msg mlen.toNat ⋆ region (wk + 48) hmacSha384WorkBytes ⋆ R)
-            (sep_ac hm2) fun m3 hm3 => ?_
+            (fperm% hm2) fun m3 hm3 => ?_
         t_ct_unfold_raw
         have hm3_m : (region tag 48 ⋆ region key klen.toNat ⋆ region msg mlen.toNat ⋆
             (region wk 48 ⋆ region (wk + BitVec.ofNat 64 48) hmacSha384WorkBytes) ⋆ R) m3 :=
-          sep_ac hm3
+          fperm% hm3
         rw [← region_split (by decide)] at hm3_m
         dsimp only [hmacSha384VerifyLeak] at hQ; rw [ite_eq_left hok] at hQ
-        simpa only [List.append_assoc] using hQ eqv m3 (sep_ac hm3_m)
+        simpa only [List.append_assoc] using hQ eqv m3 (fperm% hm3_m)
   · rw [ite_eq_right hok] at hpre
     refine wpGen_ct_call_has (fun (r : Tup Val [i64]) m1 tr1 => r = (0#64, ()) ∧ m1 = m ∧ tr1 = tr
         ++ [.call "hmac_sha384"] ++ hmacSha384Leak wk key klen msg mlen (wk + 48)) ?_ ?_
@@ -1826,14 +1763,14 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
       refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
       rw [BitVec.add_zero]
       refine ctMemzero384_arg_call outWs 1360#64 (n := hkdfExpandWorkBytes384) (by decide)
-        (region prk prkLen.toNat ⋆ region info infoLen.toNat ⋆ R) ?_ (sep_ac hm)
+        (region prk prkLen.toNat ⋆ region info infoLen.toNat ⋆ R) ?_ (fperm% hm)
         fun m1 hm1 => ?_
       · rfl
       · t_ct_unfold_raw; dsimp only [hkdfExpandSha384Leak] at hQ
         rw [ite_eq_right hn12, ite_eq_right (fun hn => hn (hpu.2.mp hpl)),
           ite_eq_right (fun hn => hn (hiu.2.mp hil)), ite_eq_left rfl, BitVec.add_zero] at hQ
         rw [show (1 : BitVec 64) = 1#64 from rfl]
-        simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m1 (sep_ac hm1)
+        simpa only [List.cons_append, List.nil_append, List.append_assoc] using hQ m1 (fperm% hm1)
     · have hbL0 : decide (okmLen = (0 : BitVec 64)) = false := decide_eq_false hL0
       have hLpos : 0 < okmLen.toNat := by
         have : okmLen.toNat ≠ 0 := fun hz => hL0 (BitVec.eq_of_toNat_eq (by simpa using hz)); omega
@@ -1850,7 +1787,7 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
           region (ws + 1088) 128 ⋆ region (ws + 1216) 48 ⋆ region (ws + 1264) 48 ⋆
           region (ws + 1312) 1 ⋆ region (ws + 1313) 47 ⋆ region prk prkLen.toNat ⋆
           region info infoLen.toNat ⋆ R)
-        (by simp only [sep_assoc] at hm_sp ⊢; exact s0 _ hm_sp) fun m1 hm1 => ?_
+        (fperm% hm_sp) fun m1 hm1 => ?_
       refine wpGen_ct_call_has (fun _ m2 tr2 => (region outWs L ⋆ region ws 640 ⋆ region (ws + 640)
           320 ⋆ region (ws + 960) 128 ⋆ region (ws + 1088) 128 ⋆ region (ws + 1216) 48 ⋆
           region (ws + 1264) 48 ⋆ region (ws + 1312) 1 ⋆ region (ws + 1313) 47 ⋆
@@ -1862,18 +1799,10 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
         dsimp only [hmacNormKey384CtSpec, ctSpec, vals, Arg.val]; dsimp only [ws] at hm1 ⊢
         refine ⟨hvalid.2.2.1, region outWs L ⋆ region (ws + 1088) 128 ⋆ region (ws + 1216) 48 ⋆
           region (ws + 1264) 48 ⋆ region (ws + 1312) 1 ⋆ region (ws + 1313) 47 ⋆
-          region info infoLen.toNat ⋆ R, (by
-            dsimp only [ws]; simp only [sep_assoc] at hm1 ⊢
-            have a1 := s0 _ (s1 _ (s2 _ hm1))
-            have a2 := s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _ (s7 _ (s8 _ a1)))))))
-            exact s3 _ a2),
-          fun m2 hm2 => ⟨(by
-            dsimp only [ws] at hm2 ⊢; simp only [sep_assoc] at hm2 ⊢
-            have b1 := s0 _ (s1 _ (s2 _ (s3 _ hm2)))
-            have b2 := s3 _ (s2 _ (s1 _ b1))
-            exact s8 _ (s7 _ (s6 _ (s5 _ (s4 _ (s3 _ (s2 _ (s1 _ b2)))))))), by
-              dsimp only [trBase]
-              simp only [List.cons_append, List.nil_append, List.append_assoc]⟩⟩
+          region info infoLen.toNat ⋆ R, (by dsimp only [ws]; exact fperm% hm1),
+          fun m2 hm2 => ⟨(by dsimp only [ws] at hm2 ⊢; exact fperm% hm2), by
+            dsimp only [trBase]
+            simp only [List.cons_append, List.nil_append, List.append_assoc]⟩⟩
       · rintro ⟨⟩ m2 _ ⟨hm2, rfl⟩
         let trL0 := trBase ++ [.call "sha512_init_k"] ++ sha512InitKLeak ws ++
           [.call "hmac_norm_key384"] ++ hmacNormKey384Leak (ws + 960) prk prkLen ws (ws + 640)
@@ -1891,12 +1820,10 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
           dsimp only [Blocks.get_here]
           have hmE' : (region ws hkdfExpandWorkBytes384 ⋆ region outWs L ⋆ region prk prkLen.toNat ⋆
               region info infoLen.toNat ⋆ R) mEnd := by
-            dsimp only [InvReg] at hmE; simp only [sep_assoc] at hmE
-            rw [Detail.split_work1360 ws]; simp only [sep_assoc]
-            exact s7 _ (s6 _ (s5 _ (s4 _ (s3 _ (s2 _ (s1 _ (s0 _ hmE)))))))
+            dsimp only [InvReg] at hmE; rw [Detail.split_work1360 ws]; exact fperm% hmE
           refine ctMemzero384_arg_call ws 1360#64 (n := hkdfExpandWorkBytes384) (by decide)
               (region outWs L ⋆ region prk prkLen.toNat ⋆ region info infoLen.toNat ⋆ R) ?_
-              (by simp only [sep_assoc] at hmE' ⊢; exact hmE') fun mF hmF => ?_
+              (fperm% hmE') fun mF hmF => ?_
           · rfl
           · t_ct_unfold_raw; rw [htrE]
             dsimp only [hkdfExpandSha384Leak] at hQ
@@ -1904,8 +1831,7 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
               ite_eq_right (fun hn => hn (hiu.2.mp hil)), ite_eq_right hL0] at hQ
             rw [show (1 : BitVec 64) = 1#64 from rfl]; dsimp only [ws] at hQ ⊢
             simpa only [trL0, trBase, bodyFn, nBlocks, L, ws, List.cons_append, List.nil_append,
-              List.append_assoc] using hQ mF (by
-                simp only [sep_assoc] at hmF; rw [hsp]; simp only [sep_assoc]; exact s0 _ hmF))
+              List.append_assoc] using hQ mF (by rw [hsp]; exact fperm% hmF))
           ?_ (fun B Loop _ hL => by
             t_ct_unfold_raw; exact hL nBlocks (0#64, 0#64, 0#64, ()) m2 _ ⟨hnPos, Nat.le_refl _,
               by rw [Nat.sub_self], by rw [Nat.sub_self, Nat.mul_zero],
@@ -1918,91 +1844,66 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
         have hiLt : i < nBlocks := by omega
         have h48i : 48 * i < L := by dsimp [nBlocks] at hiLt; omega
         let Rtail := region (ws + 1313) 47 ⋆ region prk prkLen.toNat ⋆ R
-        have hmL0 : (region outWs L ⋆ region ws 640 ⋆ region (ws + 640) 320 ⋆
-            region (ws + 960) 128 ⋆ region (ws + 1088) 128 ⋆ region (ws + 1216) 48 ⋆
-            region (ws + 1264) 48 ⋆ region (ws + 1312) 1 ⋆ region info infoLen.toNat ⋆
-            Rtail) mL := by
-          dsimp only [InvReg] at hmL; dsimp only [Rtail]; simp only [sep_assoc] at hmL ⊢
-          exact s8 _ (s9 _ hmL)
-        simp only [sep_assoc] at hmL0
         have hst80 := store_reg_u8 (BitVec.setWidth 8 (BitVec.ofNat 64 i + 1)) (a := ws + 1312)
           (len := 1) (i := 0) (R := region outWs L ⋆ region ws 640 ⋆ region (ws + 640) 320 ⋆
             region (ws + 960) 128 ⋆ region (ws + 1088) 128 ⋆ region (ws + 1216) 48 ⋆
             region (ws + 1264) 48 ⋆ region info infoLen.toNat ⋆ Rtail) (by decide) (by decide)
-          (by simp only [sep_assoc]; exact s0 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _ hmL0)))))))
+          (by dsimp only [InvReg] at hmL; dsimp only [Rtail]; exact fperm% hmL)
         rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hst80
-        have hst80_r := hst80.2; simp only [sep_assoc] at hst80_r
         refine ⟨hst80.1, ?_⟩
         refine ctXorPad128_call (ws + 1088) (ws + 960) ipadWord64 (region (ws + 1312) 1 ⋆
             region outWs L ⋆ region ws 640 ⋆ region (ws + 640) 320 ⋆ region (ws + 1216) 48 ⋆
             region (ws + 1264) 48 ⋆ region info infoLen.toNat ⋆ Rtail)
-          (by simp only [sep_assoc]
-              exact s1 _ (s2 _ (s3 _ (s4 _ (s0 _ (s1 _ (s2 _ (s3 _ (s4 _ hst80_r)))))))))
-          fun m3 hm3 => ?_
+          (fperm% hst80.2) fun m3 hm3 => ?_
         have hspCtx := region_split (a := ws + 640) (n1 := 64) (n2 := 256) (by decide)
         rw [show 64 + 256 = 320 by decide] at hspCtx; have hm3' := hm3; rw [hspCtx] at hm3'
-        simp only [sep_assoc] at hm3'
         refine ctInitIv384_call (ws + 640) (region (ws + 1088) 128 ⋆ region (ws + 960) 128 ⋆
             region (ws + 1312) 1 ⋆ region outWs L ⋆ region ws 640 ⋆
             region (ws + 640 + BitVec.ofNat 64 64) 256 ⋆ region (ws + 1216) 48 ⋆
             region (ws + 1264) 48 ⋆ region info infoLen.toNat ⋆ Rtail)
-          (by simp only [sep_assoc]; exact s0 _ (s1 _ (s2 _ (s3 _ (s4 _ hm3'))))) fun m4 hm4 => ?_
-        simp only [sep_assoc] at hm4
+          (fperm% hm3') fun m4 hm4 => ?_
         have hm4_c := sep_region_merge (a := ws + 640) (n1 := 64) (n2 := 256)
           (R := region (ws + 1088) 128 ⋆ region (ws + 960) 128 ⋆ region (ws + 1312) 1 ⋆
             region outWs L ⋆ region ws 640 ⋆ region (ws + 1216) 48 ⋆ region (ws + 1264) 48 ⋆
-            region info infoLen.toNat ⋆ Rtail) (by decide)
-          (by simp only [sep_assoc]; exact s1 _ (s2 _ (s3 _ (s4 _ (s5 _ hm4)))))
-        rw [show (64 + 256 : Nat) = 320 from rfl] at hm4_c; simp only [sep_assoc] at hm4_c
+            region info infoLen.toNat ⋆ Rtail) (by decide) (fperm% hm4)
+        rw [show (64 + 256 : Nat) = 320 from rfl] at hm4_c
         let plBv := BitVec.ofNat 64 (if i = 0 then 0 else 48)
         refine ctCtxUpdate384_call (ws + 640) (.imm 0) (ws + 1088) (.imm 128) ws
           (total := 0#64) (len := 128#64) rfl rfl (slen := 128) (by decide) (by decide)
           (region (ws + 960) 128 ⋆ region (ws + 1312) 1 ⋆ region outWs L ⋆
             region (ws + 1216) 48 ⋆ region (ws + 1264) 48 ⋆ region info infoLen.toNat ⋆ Rtail)
-          (by simp only [sep_assoc]; exact s2 _ (s3 _ (s4 _ hm4_c))) fun m5 hm5 =>
+          (fperm% hm4_c) fun m5 hm5 =>
           ctCtxUpdate384_call (ws + 640) (.var (0#64 + 128#64)) (ws + 1216) (.var plBv) ws rfl rfl
             (slen := 48) (by dsimp [plBv]; split <;> decide) (by decide)
             (region (ws + 1088) 128 ⋆ region (ws + 960) 128 ⋆ region (ws + 1312) 1 ⋆
               region outWs L ⋆ region (ws + 1264) 48 ⋆ region info infoLen.toNat ⋆ Rtail)
-            (by simp only [sep_assoc] at hm5 ⊢
-                exact s2 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ hm5)))))) fun m6 hm6 =>
+            (fperm% hm5) fun m6 hm6 =>
           ctCtxUpdate384_call (ws + 640) (.var (0#64 + 128#64 + plBv)) info (.var infoLen) ws
             rfl rfl (slen := infoLen.toNat) (Nat.le_refl _) (Nat.le_of_lt infoLen.isLt)
             (region (ws + 1216) 48 ⋆ region (ws + 1088) 128 ⋆ region (ws + 960) 128 ⋆
               region (ws + 1312) 1 ⋆ region outWs L ⋆ region (ws + 1264) 48 ⋆ Rtail)
-            (by simp only [sep_assoc] at hm6 ⊢
-                exact s2 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _ (s7 _ hm6)))))))) fun m7 hm7 =>
+            (fperm% hm6) fun m7 hm7 =>
           ctCtxUpdate384_call (ws + 640) (.var (0#64 + 128#64 + plBv + infoLen)) (ws + 1312)
             (.imm 1) ws rfl (len := 1#64) rfl (slen := 1) (by decide) (by decide)
             (region info infoLen.toNat ⋆ region (ws + 1216) 48 ⋆ region (ws + 1088) 128 ⋆
               region (ws + 960) 128 ⋆ region outWs L ⋆ region (ws + 1264) 48 ⋆ Rtail)
-            (by simp only [sep_assoc] at hm7 ⊢
-                exact s2 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ hm7)))))) fun m8 hm8 =>
+            (fperm% hm7) fun m8 hm8 =>
           ctSpec_call (P := region (ws + 1264) 48 ⋆ region (ws + 640) 320 ⋆ region ws 640)
             (R := region (ws + 1312) 1 ⋆ region info infoLen.toNat ⋆ region (ws + 1216) 48 ⋆
               region (ws + 1088) 128 ⋆ region (ws + 960) 128 ⋆ region outWs L ⋆ Rtail)
             (l := sha384CtxFinalLeak (ws + 1264) (ws + 640) (0#64 + 128#64 + plBv + infoLen + 1#64)
-              ws) (fun _ _ h => h)
-            (by simp only [sep_assoc] at hm8 ⊢
-                exact s2 _ (s0 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _ (s7 _ hm8)))))))))
+              ws) (fun _ _ h => h) (fperm% hm8)
             fun m9 hm9 =>
           ctXorPad128_call (ws + 1088) (ws + 960) opadWord64 (region (ws + 1264) 48 ⋆
               region (ws + 640) 320 ⋆ region ws 640 ⋆ region (ws + 1312) 1 ⋆
               region info infoLen.toNat ⋆ region (ws + 1216) 48 ⋆ region outWs L ⋆ Rtail)
-            (by simp only [sep_assoc] at hm9 ⊢
-                exact s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _ (s0 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _
-                  hm9))))))))))))
-            fun m10 hm10 =>
+            (fperm% hm9) fun m10 hm10 =>
           ctSpec_call (P := region (ws + 1216) 48 ⋆ region (ws + 1088) 128 ⋆ region (ws + 1264) 48
               ⋆ region ws 640 ⋆ region (ws + 640) 320)
             (R := region (ws + 960) 128 ⋆ region (ws + 1312) 1 ⋆ region info infoLen.toNat ⋆
               region outWs L ⋆ Rtail)
             (l := hmacOuterHash384Leak (ws + 1216) (ws + 1088) (ws + 1264) ws (ws + 640))
-            (fun _ _ h => h)
-            (by simp only [sep_assoc] at hm10 ⊢
-                exact s4 _ (s3 _ (s4 _ (s2 _ (s0 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _
-                  hm10)))))))))))
-            fun m11 hm11 => by
+            (fun _ _ h => h) (fperm% hm10) fun m11 hm11 => by
           t_ct_unfold_raw; let takeLen := min 48 (L - 48 * i)
           have hremBv : okmLen - BitVec.ofNat 64 (48 * i) = BitVec.ofNat 64 (L - 48 * i) := by
             rw [show okmLen = BitVec.ofNat 64 L from BitVec.eq_of_toNat_eq (by simp [L]),
@@ -2027,9 +1928,7 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
             (n2 := L - 48 * i - takeLen) (by dsimp [takeLen]; omega)
           rw [show 48 * i + (L - 48 * i) = L by omega] at hspOut
           rw [show takeLen + (L - 48 * i - takeLen) = L - 48 * i by dsimp [takeLen]; omega] at hspTk
-          simp only [sep_assoc] at hm11
-          have hm11' := s0 _ (s1 _ (s2 _ (s3 _ (s4 _ (s5 _ (s6 _ (s7 _ hm11)))))))
-          rw [hspOut, hspTk] at hm11'; simp only [sep_assoc] at hm11'
+          have hm11' := hm11; rw [hspOut, hspTk] at hm11'
           refine ctCopyBytes384_call (outWs + BitVec.ofNat 64 (48 * i)) (ws + 1216)
             (BitVec.ofNat 64 takeLen) (dlen := takeLen) (slen := 48)
             (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [takeLen]; omega)]
@@ -2040,15 +1939,10 @@ public theorem hkdfExpandSha384_ct : ∀ xs m tr Q X, hkdfExpandSha384CtSpec xs 
               takeLen) (L - 48 * i - takeLen) ⋆ region (ws + 1088) 128 ⋆ region (ws + 1264) 48 ⋆
               region ws 640 ⋆ region (ws + 640) 320 ⋆ region (ws + 960) 128 ⋆
               region (ws + 1312) 1 ⋆ region info infoLen.toNat ⋆ Rtail)
-            (by simp only [sep_assoc]; exact s1 _ (s2 _ (s0 _ hm11'))) fun m12 hm12 => ?_
-          t_ct_unfold_raw; simp only [sep_assoc] at hm12
+            (fperm% hm11') fun m12 hm12 => ?_
+          t_ct_unfold_raw
           have hm12_m : InvReg m12 := by
-            have hm12a := s0 _ (s2 _ (s1 _ hm12))
-            rw [← sep_assoc (region (outWs + BitVec.ofNat 64 (48 * i)) takeLen), ← hspTk,
-              ← sep_assoc (region outWs (48 * i)), ← hspOut] at hm12a
-            have hm12b := s4 _ (s3 _ (s4 _ (s5 _ (s2 _ (s3 _ (s4 _ (s1 _ (s2 _ (s3 _ hm12a)))))))))
-            dsimp only [InvReg]; dsimp only [Rtail] at hm12b
-            simp only [sep_assoc] at hm12b ⊢; exact s9 _ (s8 _ hm12b)
+            dsimp only [InvReg]; rw [hspOut, hspTk]; dsimp only [Rtail] at hm12; exact fperm% hm12
           rw [bv64_add_nat (48 * i) takeLen (by dsimp [takeLen]; omega),
             show BitVec.ofNat 64 i + 1 = BitVec.ofNat 64 (i + 1) from (BitVec.ofNat_add i 1).symm,
             show CmpOp.ult.evalBits (BitVec.ofNat 64 (48 * i + takeLen)) okmLen =
