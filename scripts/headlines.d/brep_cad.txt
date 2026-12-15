@@ -58,6 +58,16 @@ LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bez
 LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.bezier_c1_join_sound
 LeanQbe.T.Examples.BRep.Proofs.BezierCertMath LeanQbe.T.Examples.BRep.Proofs.lathe_pinch_guard_sound
 LeanQbe.T.Examples.BRep.Proofs.BezierCertWp LeanQbe.T.Examples.BRep.Proofs.brepBezierCertUnit
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcel2dAngleLt_trans
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelTwins_next_prev_bijective
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelCycles_exact_partition
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelCyclicOrder_star_injective
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.euler_preserved_coplanar_seam_delete
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelSeamSplice_preserves_twins_and_next
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelCoplanarMerge_preserves_set2
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelFaceCycles_bounded_bijection
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp LeanQbe.T.Examples.BRep.Proofs.brepDcel2DCertMod_ok
+LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp LeanQbe.T.Examples.BRep.Proofs.brepDcel2DUnit
 
 # Phase 3a Universal Arb-Filtered Qqbar Geometry & Knife-Edge Curvature-Jet Sector Ordering
 # (all 23 fns + 349-fn brepQqbarGeomUnit carry in-file #assert_std3; headlines below are audit_axioms --strict-std3 bad=0)
@@ -113,3 +123,5 @@ LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert LeanQbe.T.Examples.BRep.Amd
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert.brepProfilesCertReal
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertReal
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert.brepBezierCertReal
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D.brepDcel2DReal

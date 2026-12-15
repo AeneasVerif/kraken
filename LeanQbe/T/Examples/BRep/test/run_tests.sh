@@ -81,6 +81,16 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
   -o "$BUILD_DIR/verified_superpowers_certs_test"
 "$BUILD_DIR/verified_superpowers_certs_test"
 
+echo "=== 2c. Emitting & running Phase-3b 2D Line+Conic DCEL verified x86-64 suite (11 symbols) ==="
+DCEL_S="$BUILD_DIR/verified_brep_dcel2d_x64.S"
+DCEL_O="$BUILD_DIR/verified_brep_dcel2d_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepCertsAsm.lean --target dcel2d_cert --out "$DCEL_S")
+gcc -c "$DCEL_S" -o "$DCEL_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror \
+  "$SCRIPT_DIR/verified_dcel2d_test.c" "$DCEL_O" \
+  -o "$BUILD_DIR/verified_dcel2d_test"
+"$BUILD_DIR/verified_dcel2d_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
 "$BUILD_DIR/freecad_adapter_test"
