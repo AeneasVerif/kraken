@@ -27,6 +27,10 @@ Also provides a generic `Sym.Simp` location driver (`FC.SymSimp.simpAtLocationSy
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 public meta section
 
@@ -70,14 +74,49 @@ namespace FC.SymSimp
 
 open Lean Meta Elab Tactic
 
+@[noinline] private def instExpr (e : Expr) : MetaM Expr :=
+  instantiateMVars e
+
+@[noinline] private def findHypFVar (tacName : String) (mvarId : MVarId) (hStx : Syntax) :
+    MetaM FVarId := do
+  let some decl := (← mvarId.getDecl).lctx.findFromUserName? hStx.getId
+    | throw (.error (← getRef) m!"{tacName}: unknown hypothesis `{hStx}`")
+  return decl.fvarId
+
+private partial def collectWildcardHypsGo (lctx : LocalContext) (fvars : Array FVarId) (i : Nat)
+    (acc : Array FVarId) : MetaM (Array FVarId) := do
+  if h : i < fvars.size then
+    let fid := fvars[i]
+    let acc' ← match lctx.find? fid with
+      | some d =>
+        if !d.isImplementationDetail && !d.isAuxDecl && !d.hasValue && (← isProp d.type) then
+          let ty ← instExpr d.type
+          if ← FC.isSpatialHyp ty then pure acc else pure (acc.push fid)
+        else pure acc
+      | none => pure acc
+    collectWildcardHypsGo lctx fvars (i + 1) acc'
+  else return acc
+
+@[noinline] private def collectWildcardHyps : MetaM (Array FVarId) := do
+  let lctx ← getLCtx
+  collectWildcardHypsGo lctx lctx.getFVarIds 0 #[]
+
+@[noinline] private partial def applySubstFrom (subst : FVarSubst) (ids : Array FVarId)
+    (j : Nat) : Array FVarId :=
+  if h : j < ids.size then
+    let ids' := match subst.get ids[j] with
+      | .fvar newId => ids.set j newId
+      | _ => ids
+    applySubstFrom subst ids' (j + 1)
+  else ids
+
 /-- Simplify one local hypothesis `fvarId` on `mvarId` using `simpExpr`, returning the updated
 goal, `FVarSubst` (when `replaceLocalDecl` reallocated subsequent `FVarId`s), and diagnostics. -/
-def simpHypOn {δ : Type} (mvarId : MVarId) (fvarId : FVarId)
+@[noinline, nospecialize] def simpHypOn {δ : Type} (mvarId : MVarId) (fvarId : FVarId)
     (simpExpr : MVarId → Expr → Sym.SymM (Expr × Option Expr × Array δ)) :
     Sym.SymM (MVarId × FVarSubst × Array δ) := mvarId.withContext do
-  let some decl := (← getLCtx).find? fvarId
-    | return (mvarId, {}, #[])
-  let ty ← instantiateMVars decl.type
+  let some decl := (← getLCtx).find? fvarId | return (mvarId, {}, #[])
+  let ty ← instExpr decl.type
   let (ty', pf?, diags) ← simpExpr mvarId ty
   match pf? with
   | none => return (mvarId, {}, diags)
@@ -86,19 +125,34 @@ def simpHypOn {δ : Type} (mvarId : MVarId) (fvarId : FVarId)
     return (res.mvarId, res.subst, diags)
 
 /-- Simplify the target of `mvarId` using `simpExpr`, accumulating diagnostics. -/
-def simpTargetOn {δ : Type} (mvarId : MVarId)
+@[noinline, nospecialize] def simpTargetOn {δ : Type} (mvarId : MVarId)
     (simpExpr : MVarId → Expr → Sym.SymM (Expr × Option Expr × Array δ)) :
     Sym.SymM (MVarId × Array δ) := mvarId.withContext do
-  let decl ← mvarId.getDecl
-  let ty ← instantiateMVars decl.type
+  let ty ← instExpr (← mvarId.getType)
   let (ty', pf?, diags) ← simpExpr mvarId ty
   match pf? with
   | none => return (mvarId, diags)
   | some hEq =>
-    let mvarNew ← mkFreshExprSyntheticOpaqueMVar ty' decl.userName
-    let u ← getLevel ty
-    mvarId.assign (mkApp4 (mkConst ``Eq.mpr [u]) ty ty' hEq mvarNew)
-    return (mvarNew.mvarId!, diags)
+    return (← mvarId.replaceTargetEq ty' hEq, diags)
+
+private partial def simpTargetsLoop {δ : Type} (tacName : String) (hyps : Array Syntax)
+    (simpExpr : MVarId → Expr → Sym.SymM (Expr × Option Expr × Array δ))
+    (i : Nat) (cur : MVarId) (allDiags : Array δ) : Sym.SymM (MVarId × Array δ) := do
+  if h : i < hyps.size then
+    let fvarId ← findHypFVar tacName cur hyps[i]
+    let (cur', _, ds) ← simpHypOn cur fvarId simpExpr
+    simpTargetsLoop tacName hyps simpExpr (i + 1) cur' (allDiags ++ ds)
+  else return (cur, allDiags)
+
+private partial def simpWildcardLoop {δ : Type}
+    (simpExpr : MVarId → Expr → Sym.SymM (Expr × Option Expr × Array δ))
+    (fvarIds : Array FVarId) (i : Nat) (cur : MVarId) (allDiags : Array δ) :
+    Sym.SymM (MVarId × Array δ) := do
+  if h : i < fvarIds.size then
+    let (cur', subst, ds) ← simpHypOn cur fvarIds[i] simpExpr
+    let fvarIds' := if cur' != cur then applySubstFrom subst fvarIds (i + 1) else fvarIds
+    simpWildcardLoop simpExpr fvarIds' (i + 1) cur' (allDiags ++ ds)
+  else return (cur, allDiags)
 
 /-- Generic `Sym.Simp` location driver (`⊢`, `at h ...`, `at *`) usable by `wnf`, `upd_nf`, and
 other normalizers in both `TacticM` and `GrindTacticM` (`sym =>`).
@@ -107,47 +161,21 @@ Passes the current `MVarId` to `simpExpr` on every step so context-dependent dis
 refresh local bounds/E-graphs after earlier hypotheses are rewritten, and threads
 `AssertAfterResult.subst` through remaining wildcard `FVarId`s so `replaceLocalDecl` never leaves
 stale `FVarId`s. -/
-def simpAtLocationSym {δ : Type} (tacName : String) (mvarId : MVarId) (loc : Location)
-    (simpExpr : MVarId → Expr → Sym.SymM (Expr × Option Expr × Array δ)) :
+@[noinline, nospecialize] def simpAtLocationSym {δ : Type} (tacName : String) (mvarId : MVarId)
+    (loc : Location) (simpExpr : MVarId → Expr → Sym.SymM (Expr × Option Expr × Array δ)) :
     Sym.SymM (MVarId × Array δ) := do
-  let mut cur := mvarId
-  let mut allDiags : Array δ := #[]
   match loc with
   | .targets hyps simplifyTarget =>
-    for hStx in hyps do
-      let fvarId ← cur.withContext do
-        let some decl := (← getLCtx).findFromUserName? hStx.getId
-          | throwError "{tacName}: unknown hypothesis `{hStx}`"
-        pure decl.fvarId
-      let (cur', _, ds) ← simpHypOn cur fvarId simpExpr
-      cur := cur'
-      allDiags := allDiags ++ ds
+    let (cur, allDiags) ← simpTargetsLoop tacName hyps simpExpr 0 mvarId #[]
     if simplifyTarget then
       let (cur', ds) ← simpTargetOn cur simpExpr
-      cur := cur'
-      allDiags := allDiags ++ ds
+      return (cur', allDiags ++ ds)
+    return (cur, allDiags)
   | .wildcard =>
-    let mut fvarIds ← cur.withContext do
-      let mut ids := #[]
-      for d in (← getLCtx) do
-        if !d.isImplementationDetail && !d.isAuxDecl && !d.hasValue && (← isProp d.type) then
-          let ty ← instantiateMVars d.type
-          if ← FC.isSpatialHyp ty then continue
-          ids := ids.push d.fvarId
-      return ids
-    for i in [:fvarIds.size] do
-      let fid := fvarIds[i]!
-      let (cur', subst, ds) ← simpHypOn cur fid simpExpr
-      if cur' != cur then
-        for j in [i + 1 : fvarIds.size] do
-          if let .fvar newId := subst.get fvarIds[j]! then
-            fvarIds := fvarIds.set! j newId
-      cur := cur'
-      allDiags := allDiags ++ ds
+    let fvarIds ← mvarId.withContext (collectWildcardHyps : Sym.SymM _)
+    let (cur, allDiags) ← simpWildcardLoop simpExpr fvarIds 0 mvarId #[]
     let (cur', ds) ← simpTargetOn cur simpExpr
-    cur := cur'
-    allDiags := allDiags ++ ds
-  return (cur, allDiags)
+    return (cur', allDiags ++ ds)
 
 end FC.SymSimp
 
@@ -208,7 +236,7 @@ theorem nat_or_eq_add_of_mod_lt {k a b : Nat} (ha : a % 2 ^ k = 0) (hb : b < 2 ^
   have hdiv : (a + b) >>> k = a / 2 ^ k := by
     rw [Nat.shiftRight_eq_div_pow]
     have h1 : a + b = b + 2 ^ k * (a / 2 ^ k) := by
-      have := Nat.div_add_mod a (2 ^ k); omega
+      rw [Nat.add_comm, ← Nat.add_zero (2 ^ k * (a / 2 ^ k)), ← ha, Nat.div_add_mod]
     rw [h1, Nat.add_mul_div_left _ _ (Nat.two_pow_pos k), Nat.div_eq_of_lt hb, Nat.zero_add]
   have hmod : (a + b) % 2 ^ k = b := by
     rw [Nat.add_mod, ha, Nat.zero_add, Nat.mod_mod, Nat.mod_eq_of_lt hb]
@@ -217,21 +245,21 @@ theorem nat_or_eq_add_of_mod_lt {k a b : Nat} (ha : a % 2 ^ k = 0) (hb : b < 2 ^
   rw [Nat.testBit_or]
   by_cases hik : i < k
   · have ha_bit : a.testBit i = false := by
-      conv => lhs; rw [ha_eq]
-      rw [Nat.testBit_shiftLeft]; simp [Nat.not_le_of_lt hik]
+      rw [ha_eq, Nat.testBit_shiftLeft, decide_eq_false (Nat.not_le_of_lt hik), Bool.false_and]
     have hsum_bit : (a + b).testBit i = b.testBit i := by
       have hm := congrArg (fun x => x.testBit i) hmod
-      simpa [Nat.testBit_mod_two_pow, hik] using hm
-    simp [ha_bit, hsum_bit]
+      rw [Nat.testBit_mod_two_pow, decide_eq_true hik, Bool.true_and] at hm
+      exact hm
+    rw [ha_bit, Bool.false_or, hsum_bit]
   · have hge : k ≤ i := Nat.le_of_not_lt hik
     have hb_bit : b.testBit i = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) hge))
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right Nat.zero_lt_two hge))
     have ha_bit : a.testBit i = (a / 2 ^ k).testBit (i - k) := by
       conv => lhs; rw [ha_eq]
-      rw [Nat.testBit_shiftLeft]; simp [hge]
+      rw [Nat.testBit_shiftLeft, decide_eq_true hge, Bool.true_and]
     have hsum_bit : (a + b).testBit i = (a / 2 ^ k).testBit (i - k) := by
       rw [← hdiv, Nat.testBit_shiftRight, Nat.add_sub_cancel' hge]
-    simp [hb_bit, ha_bit, hsum_bit]
+    rw [ha_bit, hb_bit, Bool.or_false, hsum_bit]
 
 theorem nat_or_eq_add_of_lt_mod {k a b : Nat} (ha : a < 2 ^ k) (hb : b % 2 ^ k = 0) :
     a ||| b = a + b := by
@@ -269,7 +297,7 @@ theorem nat_and_high_mask {a m w k : Nat} (ha : a < 2 ^ w) (hm : m = 2 ^ w - 2 ^
     a &&& m = a - a % 2 ^ k := by
   subst hm
   by_cases hkw : w ≤ k
-  · have hpow : 2 ^ w ≤ 2 ^ k := Nat.pow_le_pow_right (by decide) hkw
+  · have hpow : 2 ^ w ≤ 2 ^ k := Nat.pow_le_pow_right Nat.zero_lt_two hkw
     have hsub : 2 ^ w - 2 ^ k = 0 := Nat.sub_eq_zero_of_le hpow
     have hmod : a % 2 ^ k = a := Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le ha hpow)
     simp [hsub, hmod]
@@ -280,22 +308,23 @@ theorem nat_and_high_mask {a m w k : Nat} (ha : a < 2 ^ w) (hm : m = 2 ^ w - 2 ^
       rw [Nat.shiftLeft_eq, Nat.mul_comm, Nat.mul_sub_left_distrib, Nat.mul_one, ← hw_eq]
     have hrhs_eq : a - a % 2 ^ k = (a >>> k) <<< k := by
       rw [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mul_comm]
-      have hdm := Nat.div_add_mod a (2 ^ k)
-      omega
+      exact Nat.sub_eq_of_eq_add (Nat.div_add_mod a (2 ^ k)).symm
     rw [hm_eq, hrhs_eq]
     apply Nat.eq_of_testBit_eq
     intro i
     rw [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_shiftLeft]
     by_cases hik : k ≤ i
-    · simp only [hik, decide_true, Bool.true_and]
-      rw [Nat.testBit_shiftRight, show k + (i - k) = i by omega, Nat.testBit_two_pow_sub_one]
+    · rw [decide_eq_true hik, Bool.true_and, Bool.true_and, Nat.testBit_shiftRight,
+        Nat.add_sub_of_le hik, Nat.testBit_two_pow_sub_one]
       by_cases hiw : i - k < w - k
-      · simp [hiw]
-      · simp only [hiw, decide_false, Bool.and_false]
-        have hwi : w ≤ i := by omega
+      · rw [decide_eq_true hiw, Bool.and_true]
+      · rw [decide_eq_false hiw, Bool.and_false]
+        have hwi : w ≤ i := by
+          have hadd := Nat.add_le_add_left (Nat.le_of_not_lt hiw) k
+          rwa [Nat.add_sub_of_le (Nat.le_of_lt hlt), Nat.add_sub_of_le hik] at hadd
         exact (Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) hwi))).symm
-    · simp [hik]
+          (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right Nat.zero_lt_two hwi))).symm
+    · rw [decide_eq_false hik, Bool.false_and, Bool.false_and, Bool.and_false]
 
 theorem bv_neg_two_pow_eq_not_sub_one (w k : Nat) :
     -(BitVec.ofNat w (2 ^ k)) = ~~~(BitVec.ofNat w (2 ^ k - 1)) := by
@@ -314,20 +343,24 @@ theorem nat_xor_one_cases (a : Nat) :
     cases i with
     | zero => simp [Nat.testBit_zero, Nat.mul_mod_right]
     | succ i =>
+      have hdiv1 : (2 * q + 1) / 2 = q := by rw [Nat.mul_add_div Nat.zero_lt_two]; rfl
       rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ,
-        show (2 * q) / 2 = q by omega, show (2 * q + 1) / 2 = q by omega,
-        show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit, Bool.xor_false]
+        Nat.mul_div_right q Nat.zero_lt_two, hdiv1,
+        show (1 : Nat) / 2 = 0 from rfl, Nat.zero_testBit, Bool.xor_false]
   rcases Nat.mod_two_eq_zero_or_one a with h0 | h1
   · left
-    have hq : a = 2 * (a / 2) := by omega
+    have hq : a = 2 * (a / 2) := by
+      rw [← Nat.add_zero (2 * (a / 2)), ← h0, Nat.div_add_mod]
     refine ⟨h0, ?_⟩
     conv => lhs; rw [hq]
-    rw [heven]; omega
+    rw [heven, ← hq]
   · right
-    have hq : a = 2 * (a / 2) + 1 := by omega
+    have hq : a = 2 * (a / 2) + 1 := by rw [← h1, Nat.div_add_mod]
     refine ⟨h1, ?_⟩
     conv => lhs; rw [hq]
-    rw [← heven (a / 2), Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]; omega
+    rw [← heven (a / 2), Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+    conv => rhs; rw [hq]
+    rw [Nat.add_sub_cancel]
 
 theorem nat_uint16_toNat_le (x : UInt16) : x.toNat ≤ 65535 :=
   Nat.le_sub_one_of_lt x.toBitVec.isLt
