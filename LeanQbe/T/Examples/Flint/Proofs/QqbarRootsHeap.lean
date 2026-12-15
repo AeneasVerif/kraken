@@ -148,59 +148,59 @@ theorem qqbarCtxPtrs_load_poly {ctx poly arb pool arena scr : BitVec 64} {st : P
     {ar : ArenaState} {cap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (QqbarCtxPtrs ctx poly arb pool arena st ar scr cap ⋆ R) m) :
     loadVal m i64 ctx = some poly := by
-  obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm; exact loadVal_cell64 (by framecalc using hu)
+  obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm; exact loadVal_cell64 (fperm% hu)
 
 theorem qqbarCtxPtrs_load_arb {ctx poly arb pool arena scr : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (QqbarCtxPtrs ctx poly arb pool arena st ar scr cap ⋆ R) m) :
     loadVal m i64 (ctx + 8#64) = some arb := by
-  obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm; exact loadVal_cell64 (by framecalc using hu)
+  obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm; exact loadVal_cell64 (fperm% hu)
 
 theorem qqbarCtxPtrs_load_pool {ctx poly arb pool arena scr : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (QqbarCtxPtrs ctx poly arb pool arena st ar scr cap ⋆ R) m) :
     loadVal m i64 poly = some pool ∧ loadVal m i64 arb = some pool := by
   obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm
-  exact ⟨loadVal_cell64 (by framecalc using hu), loadVal_cell64 (by framecalc using hu)⟩
+  exact ⟨loadVal_cell64 (fperm% hu), loadVal_cell64 (fperm% hu)⟩
 
 theorem qqbarCtxPtrs_load_arena {ctx poly arb pool arena scr : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (QqbarCtxPtrs ctx poly arb pool arena st ar scr cap ⋆ R) m) :
     loadVal m i64 (poly + 8#64) = some arena := by
-  obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm; exact loadVal_cell64 (by framecalc using hu)
+  obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm; exact loadVal_cell64 (fperm% hu)
 
 theorem qqbarCtxPtrs_load_arena_top {ctx poly arb pool arena scr : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (QqbarCtxPtrs ctx poly arb pool arena st ar scr cap ⋆ R) m) :
     loadVal m i64 (arena + 8#64) = some (BitVec.ofNat 64 ar.top) := by
   obtain ⟨_, _, _, hu⟩ := qqbarCtxPtrs_unpack hm
-  unfold FlintArenaAt at hu; exact loadVal_cell64 (by framecalc using hu)
+  unfold FlintArenaAt at hu; exact loadVal_cell64 (fperm% hu)
 
 theorem flintPolyCtxPtrs_load_pool {ctx pool arena : BitVec 64} {st : PoolState}
     {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ R) m) :
     loadVal m i64 ctx = some pool := by
-  unfold FlintPolyCtxPtrs at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold FlintPolyCtxPtrs at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem flintPolyCtxPtrs_load_arena {ctx pool arena : BitVec 64} {st : PoolState}
     {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ R) m) :
     loadVal m i64 (ctx + 8#64) = some arena := by
-  unfold FlintPolyCtxPtrs at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold FlintPolyCtxPtrs at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem flintPolyCtxPtrs_load_arena_top {ctx pool arena : BitVec 64} {st : PoolState}
     {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ R) m) :
     loadVal m i64 (arena + 8#64) = some (BitVec.ofNat 64 ar.top) := by
-  unfold FlintPolyCtxPtrs FlintArenaAt at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold FlintPolyCtxPtrs FlintArenaAt at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem flintPolyCtxPtrs_enter_frame {ctx pool arena : BitVec 64} {st : PoolState}
     {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ R) m) :
     (FlintPolyCtxPtrs ctx pool arena st ar.clearRetired ⋆ MemDom ar.retired ⋆ R) m := by
   unfold FlintPolyCtxPtrs at hm ⊢
-  have he := arena_enter_frame (by framecalc using hm : (FlintArenaAt arena ar ⋆ _) m)
-  framecalc using he
+  have he := arena_enter_frame (fperm% hm : (FlintArenaAt arena ar ⋆ _) m)
+  fperm he
 
 theorem flintPolyCtxPtrs_release_frame {ctx pool arena : BitVec 64} {st : PoolState}
     {ar0 arF : ArenaState} {dDead : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -214,8 +214,8 @@ theorem flintPolyCtxPtrs_release_frame {ctx pool arena : BitVec 64} {st : PoolSt
       (storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar0.top)) := by
   unfold FlintPolyCtxPtrs at hm ⊢
   obtain ⟨hok, hm1⟩ := arena_release_frame hwfF hbuf hcap htop hcover
-    (by framecalc using hm : (FlintArenaAt arena arF ⋆ MemDom dDead ⋆ MemDom ar0.retired ⋆ _) m)
-  exact ⟨hok, by framecalc using hm1⟩
+    (fperm% hm : (FlintArenaAt arena arF ⋆ MemDom dDead ⋆ MemDom ar0.retired ⋆ _) m)
+  exact ⟨hok, fperm% hm1⟩
 
 theorem arbCtxPtrs_restore_same {ctx pool scr : BitVec 64} {st : PoolState} {cap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -238,10 +238,10 @@ theorem region_to_bigRatSlotsAtR :
     have hsum : 16 + 16 * n = 16 * (n + 1) := by omega
     rw [← hsum, region_split (by omega)] at hm
     have h1 := sep_mono (P' := BigRat.Slot p) (fun _ h => q_region16_to_bigRatSlot h)
-      (by framecalc using hm : (region p 16 ⋆ _) m)
+      (fperm% hm : (region p 16 ⋆ _) m)
     have h2 := region_to_bigRatSlotsAtR n (p + 16#64) (by omega)
-      (by framecalc using h1 : (region (p + 16#64) (16 * n) ⋆ _) m)
-    unfold BigRatSlotsAt; framecalc using h2
+      (fperm% h1 : (region (p + 16#64) (16 * n) ⋆ _) m)
+    unfold BigRatSlotsAt; fperm h2
 
 theorem bigRatSlotsAt_to_regionR :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -250,11 +250,11 @@ theorem bigRatSlotsAt_to_regionR :
   | n + 1, p, R, m, hfit, hm => by
     unfold BigRatSlotsAt at hm
     have h1 := sep_mono (P' := region p 16) (fun _ h => q_bigRatSlot_to_region16 h)
-      (by framecalc using hm : (BigRat.Slot p ⋆ _) m)
+      (fperm% hm : (BigRat.Slot p ⋆ _) m)
     have h2 := bigRatSlotsAt_to_regionR n (p + 16#64) (by omega)
-      (by framecalc using h1 : (BigRatSlotsAt (p + 16#64) n ⋆ _) m)
+      (fperm% h1 : (BigRatSlotsAt (p + 16#64) n ⋆ _) m)
     have hsum : 16 + 16 * n = 16 * (n + 1) := by omega
-    rw [← hsum]; exact region_merge_step (a := 16) (b := 16 * n) (by omega) (by framecalc using h2)
+    rw [← hsum]; exact region_merge_step (a := 16) (b := 16 * n) (by omega) (fperm% h2)
 
 theorem region_to_acbSlotsAt :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -264,10 +264,10 @@ theorem region_to_acbSlotsAt :
     have hsum : 80 + 80 * n = 80 * (n + 1) := by omega
     rw [← hsum, region_split (by omega)] at hm
     have h1 := sep_mono (P' := AcbSlot p) (fun _ h => q_region80_to_acbSlot h)
-      (by framecalc using hm : (region p 80 ⋆ _) m)
+      (fperm% hm : (region p 80 ⋆ _) m)
     have h2 := region_to_acbSlotsAt n (p + 80#64) (by omega)
-      (by framecalc using h1 : (region (p + 80#64) (80 * n) ⋆ _) m)
-    unfold AcbSlotsAt; framecalc using h2
+      (fperm% h1 : (region (p + 80#64) (80 * n) ⋆ _) m)
+    unfold AcbSlotsAt; fperm h2
 
 theorem acbSlotsAt_to_region :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -276,11 +276,11 @@ theorem acbSlotsAt_to_region :
   | n + 1, p, R, m, hfit, hm => by
     unfold AcbSlotsAt at hm
     have h1 := sep_mono (P' := region p 80) (fun _ h => q_acbSlot_to_region80 h)
-      (by framecalc using hm : (AcbSlot p ⋆ _) m)
+      (fperm% hm : (AcbSlot p ⋆ _) m)
     have h2 := acbSlotsAt_to_region n (p + 80#64) (by omega)
-      (by framecalc using h1 : (AcbSlotsAt (p + 80#64) n ⋆ _) m)
+      (fperm% h1 : (AcbSlotsAt (p + 80#64) n ⋆ _) m)
     have hsum : 80 + 80 * n = 80 * (n + 1) := by omega
-    rw [← hsum]; exact region_merge_step (a := 80) (b := 80 * n) (by omega) (by framecalc using h2)
+    rw [← hsum]; exact region_merge_step (a := 80) (b := 80 * n) (by omega) (fperm% h2)
 
 theorem region_to_qqbarIsoIntervalSlotsAt :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -289,15 +289,15 @@ theorem region_to_qqbarIsoIntervalSlotsAt :
   | n + 1, p, R, m, hfit, hm => by
     have hsum : 32 + 32 * n = 32 * (n + 1) := by omega
     rw [← hsum, region_split (by omega)] at hm
-    have h32 : (region p (16 + 16) ⋆ (region (p + 32#64) (32 * n) ⋆ R)) m := by framecalc using hm
+    have h32 : (region p (16 + 16) ⋆ (region (p + 32#64) (32 * n) ⋆ R)) m := fperm% hm
     rw [region_split (by decide)] at h32
     have h1 := sep_mono (P' := BigRat.Slot p) (fun _ h => q_region16_to_bigRatSlot h)
-      (by framecalc using h32 : (region p 16 ⋆ _) m)
+      (fperm% h32 : (region p 16 ⋆ _) m)
     have h2 := sep_mono (P' := BigRat.Slot (p + 16#64)) (fun _ h => q_region16_to_bigRatSlot h)
-      (by framecalc using h1 : (region (p + 16#64) 16 ⋆ _) m)
+      (fperm% h1 : (region (p + 16#64) 16 ⋆ _) m)
     have h3 := region_to_qqbarIsoIntervalSlotsAt n (p + 32#64) (by omega)
-      (by framecalc using h2 : (region (p + 32#64) (32 * n) ⋆ _) m)
-    unfold QqbarIsoIntervalSlotsAt; framecalc using h3
+      (fperm% h2 : (region (p + 32#64) (32 * n) ⋆ _) m)
+    unfold QqbarIsoIntervalSlotsAt; fperm h3
 
 theorem qqbarIsoIntervalSlotsAt_to_region :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -306,15 +306,15 @@ theorem qqbarIsoIntervalSlotsAt_to_region :
   | n + 1, p, R, m, hfit, hm => by
     unfold QqbarIsoIntervalSlotsAt at hm
     have h1 := sep_mono (P' := region p 16) (fun _ h => q_bigRatSlot_to_region16 h)
-      (by framecalc using hm : (BigRat.Slot p ⋆ _) m)
+      (fperm% hm : (BigRat.Slot p ⋆ _) m)
     have h2 := sep_mono (P' := region (p + 16#64) 16) (fun _ h => q_bigRatSlot_to_region16 h)
-      (by framecalc using h1 : (BigRat.Slot (p + 16#64) ⋆ _) m)
+      (fperm% h1 : (BigRat.Slot (p + 16#64) ⋆ _) m)
     have h3 := region_merge_step (a := 16) (b := 16) (by decide)
-      (by framecalc using h2 : (region p 16 ⋆ region (p + 16#64) 16 ⋆ _) m)
+      (fperm% h2 : (region p 16 ⋆ region (p + 16#64) 16 ⋆ _) m)
     have h4 := qqbarIsoIntervalSlotsAt_to_region n (p + 32#64) (by omega)
-      (by framecalc using h3 : (QqbarIsoIntervalSlotsAt (p + 32#64) n ⋆ _) m)
+      (fperm% h3 : (QqbarIsoIntervalSlotsAt (p + 32#64) n ⋆ _) m)
     have hsum : 32 + 32 * n = 32 * (n + 1) := by omega
-    rw [← hsum]; exact region_merge_step (a := 32) (b := 32 * n) (by omega) (by framecalc using h4)
+    rw [← hsum]; exact region_merge_step (a := 32) (b := 32 * n) (by omega) (fperm% h4)
 
 theorem region_to_fmpzPolyHdrSlotsAt :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -324,10 +324,10 @@ theorem region_to_fmpzPolyHdrSlotsAt :
     have hsum : 24 + 24 * n = 24 * (n + 1) := by omega
     rw [← hsum, region_split (by omega)] at hm
     have h1 := sep_mono (P' := FmpzPolyHdrSlot p) (fun _ h => q_region24_to_fmpzPolyHdrSlot h)
-      (by framecalc using hm : (region p 24 ⋆ _) m)
+      (fperm% hm : (region p 24 ⋆ _) m)
     have h2 := region_to_fmpzPolyHdrSlotsAt n (p + 24#64) (by omega)
-      (by framecalc using h1 : (region (p + 24#64) (24 * n) ⋆ _) m)
-    unfold FmpzPolyHdrSlotsAt; framecalc using h2
+      (fperm% h1 : (region (p + 24#64) (24 * n) ⋆ _) m)
+    unfold FmpzPolyHdrSlotsAt; fperm h2
 
 theorem fmpzPolyHdrSlotsAt_to_region :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
@@ -336,11 +336,11 @@ theorem fmpzPolyHdrSlotsAt_to_region :
   | n + 1, p, R, m, hfit, hm => by
     unfold FmpzPolyHdrSlotsAt at hm
     have h1 := sep_mono (P' := region p 24) (fun _ h => arfSlot_to_region24 h)
-      (by framecalc using hm : (FmpzPolyHdrSlot p ⋆ _) m)
+      (fperm% hm : (FmpzPolyHdrSlot p ⋆ _) m)
     have h2 := fmpzPolyHdrSlotsAt_to_region n (p + 24#64) (by omega)
-      (by framecalc using h1 : (FmpzPolyHdrSlotsAt (p + 24#64) n ⋆ _) m)
+      (fperm% h1 : (FmpzPolyHdrSlotsAt (p + 24#64) n ⋆ _) m)
     have hsum : 24 + 24 * n = 24 * (n + 1) := by omega
-    rw [← hsum]; exact region_merge_step (a := 24) (b := 24 * n) (by omega) (by framecalc using h2)
+    rw [← hsum]; exact region_merge_step (a := 24) (b := 24 * n) (by omega) (fperm% h2)
 
 theorem acbArrayAt_to_slots :
     ∀ {st : PoolState} {p : BitVec 64} {vs : List AcbVal} {m : Mem 64},
@@ -394,7 +394,7 @@ theorem fmpzPolyArrayAt_append_one {st : PoolState} :
       (FmpzPolyArrayAt st p (Ps ++ [Q]) ⋆ R) m
   | [], p, Q, R, m => by
     simp only [FmpzPolyArrayAt, List.length_nil, Nat.mul_zero, BitVec.add_zero, List.nil_append]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | P :: rest, p, Q, R, m => by
     simp only [FmpzPolyArrayAt, List.length_cons, List.cons_append]
     have ih := fmpzPolyArrayAt_append_one (st := st) rest (p + 24#64) Q
@@ -402,11 +402,7 @@ theorem fmpzPolyArrayAt_append_one {st : PoolState} :
     have hptr : p + 24#64 + BitVec.ofNat 64 (24 * rest.length) =
         p + BitVec.ofNat 64 (24 * (rest.length + 1)) := bv64_stride_step p 24 rest.length
     rw [hptr] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem fmpzPolyArrayAt_split_at {st : PoolState} :
     ∀ (Ps : List FmpzPoly) (p : BitVec 64) (i : Nat) (hi : i < Ps.length)
@@ -419,23 +415,19 @@ theorem fmpzPolyArrayAt_split_at {st : PoolState} :
   | P :: rest, p, 0, _, R, m => by
     simp only [List.take_zero, FmpzPolyArrayAt, Nat.mul_zero, BitVec.add_zero,
       List.getElem_cons_zero, Nat.zero_add, Nat.mul_one, List.drop_succ_cons, List.drop_zero]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | P :: rest, p, i + 1, hi, R, m => by
     simp only [FmpzPolyArrayAt, List.take_succ_cons, List.getElem_cons_succ, List.drop_succ_cons]
     have ih := fmpzPolyArrayAt_split_at (st := st) rest (p + 24#64) i (by simp at hi; omega)
       (R := FmpzPolyAt st p P ⋆ R) (m := m)
     rw [bv64_stride_step p 24 i, bv64_stride_step p 24 (i + 1)] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem fmpzPolyHdrSlotsAt_split_one (p : BitVec 64) (n : Nat) {R : Mem 64 → Prop} {m : Mem 64} :
     (FmpzPolyHdrSlotsAt p (n + 1) ⋆ R) m ↔
     (FmpzPolyHdrSlot p ⋆ FmpzPolyHdrSlotsAt (p + 24#64) n ⋆ R) m := by
   change ((FmpzPolyHdrSlot p ⋆ FmpzPolyHdrSlotsAt (p + 24#64) n) ⋆ R) m ↔ _
-  exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+  exact ⟨fun h => fperm% h, fun h => fperm% h⟩
 
 theorem acbSlotsAt_split_at :
     ∀ (n : Nat) (p : BitVec 64) (i : Nat), i < n → ∀ {R : Mem 64 → Prop} {m : Mem 64},
@@ -446,18 +438,14 @@ theorem acbSlotsAt_split_at :
   | n + 1, p, 0, _, R, m => by
     simp only [AcbSlotsAt, Nat.mul_zero, BitVec.add_zero, Nat.zero_add,
       Nat.mul_one, Nat.sub_zero, Nat.add_sub_cancel]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | n + 1, p, i + 1, hi, R, m => by
     simp only [AcbSlotsAt]
     have ih := acbSlotsAt_split_at n (p + 80#64) i (by omega) (R := AcbSlot p ⋆ R) (m := m)
     rw [bv64_stride_step p 80 i, bv64_stride_step p 80 (i + 1)] at ih
     have hsub : n - i - 1 = n + 1 - (i + 1) - 1 := by omega
     rw [hsub] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem acbArrayAt_append_one {st : PoolState} :
     ∀ (vs : List AcbVal) (p : BitVec 64) (v : AcbVal) {R : Mem 64 → Prop} {m : Mem 64},
@@ -466,16 +454,12 @@ theorem acbArrayAt_append_one {st : PoolState} :
   | [], p, v, R, m => by
     simp only [AcbArrayAt, List.length_nil, Nat.mul_zero, BitVec.add_zero,
       List.nil_append]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | u :: rest, p, v, R, m => by
     simp only [AcbArrayAt, List.length_cons, List.cons_append]
     have ih := acbArrayAt_append_one (st := st) rest (p + 80#64) v (R := AcbAt st p u ⋆ R) (m := m)
     rw [bv64_stride_step p 80 rest.length] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem acbArrayAt_split_at {st : PoolState} :
     ∀ (vs : List AcbVal) (p : BitVec 64) (i : Nat) (hi : i < vs.length)
@@ -488,17 +472,13 @@ theorem acbArrayAt_split_at {st : PoolState} :
   | u :: rest, p, 0, _, R, m => by
     simp only [List.take_zero, AcbArrayAt, Nat.mul_zero, BitVec.add_zero,
       List.getElem_cons_zero, Nat.zero_add, Nat.mul_one, List.drop_succ_cons, List.drop_zero]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | u :: rest, p, i + 1, hi, R, m => by
     simp only [AcbArrayAt, List.take_succ_cons, List.getElem_cons_succ, List.drop_succ_cons]
     have ih := acbArrayAt_split_at (st := st) rest (p + 80#64) i (by simp at hi; omega)
       (R := AcbAt st p u ⋆ R) (m := m)
     rw [bv64_stride_step p 80 i, bv64_stride_step p 80 (i + 1)] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem acbArrayAt_set_at {st : PoolState} {vs : List AcbVal} {p : BitVec 64} {i : Nat}
     {hi : i < vs.length} {v' : AcbVal} {R : Mem 64 → Prop} {m : Mem 64}
@@ -528,17 +508,13 @@ theorem qqbarIsoIntervalArrayAt_append_one {st : PoolState} :
   | [], p, iv, R, m => by
     simp only [QqbarIsoIntervalArrayAt, List.length_nil, Nat.mul_zero, BitVec.add_zero,
       List.nil_append]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | (a, b) :: rest, p, iv, R, m => by
     simp only [QqbarIsoIntervalArrayAt, List.length_cons, List.cons_append]
     have ih := qqbarIsoIntervalArrayAt_append_one (st := st) rest (p + 32#64) iv
       (R := QqbarIsoIntervalAt st p a b ⋆ R) (m := m)
     rw [bv64_stride_step p 32 rest.length] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem qqbarIsoIntervalArrayAt_split_at {st : PoolState} :
     ∀ (ivs : List (Rat × Rat)) (p : BitVec 64) (i : Nat) (hi : i < ivs.length)
@@ -551,18 +527,14 @@ theorem qqbarIsoIntervalArrayAt_split_at {st : PoolState} :
   | (a, b) :: rest, p, 0, _, R, m => by
     simp only [List.take_zero, QqbarIsoIntervalArrayAt, Nat.mul_zero, BitVec.add_zero,
       List.getElem_cons_zero, Nat.zero_add, Nat.mul_one, List.drop_succ_cons, List.drop_zero]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | (a, b) :: rest, p, i + 1, hi, R, m => by
     simp only [QqbarIsoIntervalArrayAt, List.take_succ_cons, List.getElem_cons_succ,
       List.drop_succ_cons]
     have ih := qqbarIsoIntervalArrayAt_split_at (st := st) rest (p + 32#64) i (by simp at hi; omega)
       (R := QqbarIsoIntervalAt st p a b ⋆ R) (m := m)
     rw [bv64_stride_step p 32 i, bv64_stride_step p 32 (i + 1)] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem qqbarIsoArrayAt_append_one {st : PoolState} :
     ∀ (rs : List (FmpzPoly × CComplex)) (p : BitVec 64) (r : FmpzPoly × CComplex)
@@ -573,17 +545,13 @@ theorem qqbarIsoArrayAt_append_one {st : PoolState} :
   | [], p, r, R, m => by
     simp only [QqbarIsoArrayAt, List.length_nil, Nat.mul_zero, BitVec.add_zero,
       List.nil_append]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | (P, z) :: rest, p, r, R, m => by
     simp only [QqbarIsoArrayAt, List.length_cons, List.cons_append]
     have ih := qqbarIsoArrayAt_append_one (st := st) rest (p + 104#64) r
       (R := QqbarIsoAt st p P z ⋆ R) (m := m)
     rw [bv64_stride_step p 104 rest.length] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem qqbarIsoArrayAt_split_adj {st : PoolState} :
     ∀ (rs : List (FmpzPoly × CComplex)) (p : BitVec 64) (i : Nat) (hi : i + 1 < rs.length)
@@ -602,7 +570,7 @@ theorem qqbarIsoArrayAt_split_adj {st : PoolState} :
     have h208 : p + 104#64 + 104#64 = p + BitVec.ofNat 64 (104 * 2) := by
       rw [BitVec.add_assoc]; rfl
     rw [h208]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | (P0, z0) :: (P1, z1) :: rest, p, i + 1, hi, R, m => by
     have ih := qqbarIsoArrayAt_split_adj (st := st) ((P1, z1) :: rest) (p + 104#64) i
       (by simp at hi ⊢; omega) (R := QqbarIsoAt st p P0 z0 ⋆ R) (m := m)
@@ -618,11 +586,7 @@ theorem qqbarIsoArrayAt_split_adj {st : PoolState} :
           (((P1, z1) :: rest)[i + 1]'(by simp at hi ⊢; omega)).2) ⋆
        QqbarIsoArrayAt st (p + BitVec.ofNat 64 (104 * (i + 1 + 2)))
          (((P1, z1) :: rest).drop (i + 2)) ⋆ R) m
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem qqbarAnySlotsAt_append (p : BitVec 64) :
     ∀ (n1 n2 : Nat) {R : Mem 64 → Prop} {m : Mem 64},
@@ -630,16 +594,12 @@ theorem qqbarAnySlotsAt_append (p : BitVec 64) :
       (QqbarAnySlotsAt p (n1 + n2) ⋆ R) m
   | 0, n2, R, m => by
     simp only [QqbarAnySlotsAt, Nat.mul_zero, BitVec.add_zero, Nat.zero_add]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | n1 + 1, n2, R, m => by
     simp only [QqbarAnySlotsAt, Nat.add_right_comm n1 1 n2]
     have ih := qqbarAnySlotsAt_append (p + 104#64) n1 n2 (R := QqbarAnySlot p ⋆ R) (m := m)
     rw [bv64_stride_step p 104 n1] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem qqbarIsoIntervalSlotsAt_append (p : BitVec 64) :
     ∀ (n1 n2 : Nat) {R : Mem 64 → Prop} {m : Mem 64},
@@ -649,17 +609,13 @@ theorem qqbarIsoIntervalSlotsAt_append (p : BitVec 64) :
   | 0, n2, R, m => by
     simp only [QqbarIsoIntervalSlotsAt, Nat.mul_zero, BitVec.add_zero,
       Nat.zero_add]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | n1 + 1, n2, R, m => by
     simp only [QqbarIsoIntervalSlotsAt, Nat.add_right_comm n1 1 n2]
     have ih := qqbarIsoIntervalSlotsAt_append (p + 32#64) n1 n2
       (R := (BigRat.Slot p ⋆ BigRat.Slot (p + 16#64)) ⋆ R) (m := m)
     rw [bv64_stride_step p 32 n1] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 theorem acbSlotsAt_append (p : BitVec 64) :
     ∀ (n1 n2 : Nat) {R : Mem 64 → Prop} {m : Mem 64},
@@ -667,16 +623,12 @@ theorem acbSlotsAt_append (p : BitVec 64) :
       (AcbSlotsAt p (n1 + n2) ⋆ R) m
   | 0, n2, R, m => by
     simp only [AcbSlotsAt, Nat.mul_zero, BitVec.add_zero, Nat.zero_add]
-    exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+    exact ⟨fun h => fperm% h, fun h => fperm% h⟩
   | n1 + 1, n2, R, m => by
     simp only [AcbSlotsAt, Nat.add_right_comm n1 1 n2]
     have ih := acbSlotsAt_append (p + 80#64) n1 n2 (R := AcbSlot p ⋆ R) (m := m)
     rw [bv64_stride_step p 80 n1] at ih
-    exact ⟨fun h => by
-      have h1 := ih.mp (by framecalc using h)
-      framecalc using h1, fun h => by
-      have h1 := ih.mpr (by framecalc using h)
-      framecalc using h1⟩
+    exact ⟨fun h => fperm% (ih.mp (fperm% h)), fun h => fperm% (ih.mpr (fperm% h))⟩
 
 /-! ## 5. `BigRat` / `Arb` / `FmpqPoly` Helpers -/
 
@@ -688,14 +640,14 @@ theorem bigRatAtRat_unpack {st : PoolState} {p : BitVec 64} {q : Rat}
   obtain ⟨m1, m2, hu, hd, ⟨hn, hden, hsep, hdn, hdd⟩, hm2⟩ := sep_iff.mp hm
   have h12 : ((cell64 p hn ⋆ cell64 (p + 8#64) hden) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hsep, hm2⟩
-  exact ⟨hn, hden, hdn, hdd, by framecalc using h12⟩
+  exact ⟨hn, hden, hdn, hdd, fperm% h12⟩
 
 theorem bigRatAtRat_pack {st : PoolState} {p hn hd : BitVec 64} {q : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hdn : BigInt.Denotes st hn q.num) (hdd : BigInt.Denotes st hd (q.den : Int))
     (hm : (cell64 p hn ⋆ cell64 (p + 8#64) hd ⋆ R) m) :
     (BigRat.AtRat st p q ⋆ R) m := by
-  have h0 : ((cell64 p hn ⋆ cell64 (p + 8#64) hd) ⋆ R) m := by framecalc using hm
+  have h0 : ((cell64 p hn ⋆ cell64 (p + 8#64) hd) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd', h1, h2⟩ := sep_iff.mp h0
   exact sep_iff.mpr ⟨m1, m2, hu, hd', ⟨hn, hd, h1, hdn, hdd⟩, h2⟩
 
@@ -714,7 +666,7 @@ theorem bigRatSlot_unpack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   obtain ⟨m1, m2, hu, hd, ⟨w0, w1, hsep⟩, hm2⟩ := sep_iff.mp hm
   have h12 : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hsep, hm2⟩
-  exact ⟨w0, w1, by framecalc using h12⟩
+  exact ⟨w0, w1, fperm% h12⟩
 
 theorem rootsBigRatBinPre_disj {st : PoolState} {outPtr aPtr bPtr : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -723,25 +675,25 @@ theorem rootsBigRatBinPre_disj {st : PoolState} {outPtr aPtr bPtr : BitVec 64} {
     (RootsBigRatBinPre st outPtr aPtr bPtr qa qb ⋆ R) m := by
   have h1 : outPtr ≠ aPtr := by
     intro heq; subst heq
-    obtain ⟨w0, _, hs⟩ := bigRatSlot_unpack (by framecalc using hm : (BigRat.Slot outPtr ⋆ _) m)
+    obtain ⟨w0, _, hs⟩ := bigRatSlot_unpack (fperm% hm : (BigRat.Slot outPtr ⋆ _) m)
     obtain ⟨hn, _, _, _, ha⟩ :=
-      bigRatAtRat_unpack (by framecalc using hs : (BigRat.AtRat st outPtr qa ⋆ _) m)
-    exact cell64_sep_ne (by framecalc using ha : (cell64 outPtr w0 ⋆ cell64 outPtr hn ⋆ _) m) rfl
+      bigRatAtRat_unpack (fperm% hs : (BigRat.AtRat st outPtr qa ⋆ _) m)
+    exact cell64_sep_ne (fperm% ha : (cell64 outPtr w0 ⋆ cell64 outPtr hn ⋆ _) m) rfl
   have h2 : outPtr ≠ bPtr := by
     intro heq; subst heq
-    obtain ⟨w0, _, hs⟩ := bigRatSlot_unpack (by framecalc using hm : (BigRat.Slot outPtr ⋆ _) m)
+    obtain ⟨w0, _, hs⟩ := bigRatSlot_unpack (fperm% hm : (BigRat.Slot outPtr ⋆ _) m)
     obtain ⟨hn, _, _, _, hb⟩ :=
-      bigRatAtRat_unpack (by framecalc using hs : (BigRat.AtRat st outPtr qb ⋆ _) m)
-    exact cell64_sep_ne (by framecalc using hb : (cell64 outPtr w0 ⋆ cell64 outPtr hn ⋆ _) m) rfl
+      bigRatAtRat_unpack (fperm% hs : (BigRat.AtRat st outPtr qb ⋆ _) m)
+    exact cell64_sep_ne (fperm% hb : (cell64 outPtr w0 ⋆ cell64 outPtr hn ⋆ _) m) rfl
   have h3 : aPtr ≠ bPtr := by
     intro heq; subst heq
     obtain ⟨hn1, _, _, _, ha⟩ :=
-      bigRatAtRat_unpack (by framecalc using hm : (BigRat.AtRat st aPtr qa ⋆ _) m)
+      bigRatAtRat_unpack (fperm% hm : (BigRat.AtRat st aPtr qa ⋆ _) m)
     obtain ⟨hn2, _, _, _, hb⟩ :=
-      bigRatAtRat_unpack (by framecalc using ha : (BigRat.AtRat st aPtr qb ⋆ _) m)
-    exact cell64_sep_ne (by framecalc using hb : (cell64 aPtr hn1 ⋆ cell64 aPtr hn2 ⋆ _) m) rfl
+      bigRatAtRat_unpack (fperm% ha : (BigRat.AtRat st aPtr qb ⋆ _) m)
+    exact cell64_sep_ne (fperm% hb : (cell64 aPtr hn1 ⋆ cell64 aPtr hn2 ⋆ _) m) rfl
   refine ⟨h1, h2, h3, ?_⟩
-  unfold RootsBigRatBinPre; simp only [h1, h2, h3, ↓reduceIte]; framecalc using hm
+  unfold RootsBigRatBinPre; simp only [h1, h2, h3, ↓reduceIte]; fperm hm
 
 theorem rootsBigRatBinPre_inplaceL {st : PoolState} {outPtr bPtr : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -750,11 +702,11 @@ theorem rootsBigRatBinPre_inplaceL {st : PoolState} {outPtr bPtr : BitVec 64} {q
   have hne : outPtr ≠ bPtr := by
     intro heq; subst heq
     obtain ⟨hn1, _, _, _, ha⟩ :=
-      bigRatAtRat_unpack (by framecalc using hm : (BigRat.AtRat st outPtr qa ⋆ _) m)
+      bigRatAtRat_unpack (fperm% hm : (BigRat.AtRat st outPtr qa ⋆ _) m)
     obtain ⟨hn2, _, _, _, hb⟩ :=
-      bigRatAtRat_unpack (by framecalc using ha : (BigRat.AtRat st outPtr qb ⋆ _) m)
-    exact cell64_sep_ne (by framecalc using hb : (cell64 outPtr hn1 ⋆ cell64 outPtr hn2 ⋆ _) m) rfl
-  refine ⟨hne, ?_⟩; unfold RootsBigRatBinPre; simp only [hne, ↓reduceIte]; framecalc using hm
+      bigRatAtRat_unpack (fperm% ha : (BigRat.AtRat st outPtr qb ⋆ _) m)
+    exact cell64_sep_ne (fperm% hb : (cell64 outPtr hn1 ⋆ cell64 outPtr hn2 ⋆ _) m) rfl
+  refine ⟨hne, ?_⟩; unfold RootsBigRatBinPre; simp only [hne, ↓reduceIte]; fperm hm
 
 theorem rootsBigRatBinPre_inplaceR {st : PoolState} {outPtr aPtr : BitVec 64} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -763,11 +715,11 @@ theorem rootsBigRatBinPre_inplaceR {st : PoolState} {outPtr aPtr : BitVec 64} {q
   have hne : outPtr ≠ aPtr := by
     intro heq; subst heq
     obtain ⟨hn1, _, _, _, ha⟩ :=
-      bigRatAtRat_unpack (by framecalc using hm : (BigRat.AtRat st outPtr qb ⋆ _) m)
+      bigRatAtRat_unpack (fperm% hm : (BigRat.AtRat st outPtr qb ⋆ _) m)
     obtain ⟨hn2, _, _, _, hb⟩ :=
-      bigRatAtRat_unpack (by framecalc using ha : (BigRat.AtRat st outPtr qa ⋆ _) m)
-    exact cell64_sep_ne (by framecalc using hb : (cell64 outPtr hn1 ⋆ cell64 outPtr hn2 ⋆ _) m) rfl
-  refine ⟨hne, ?_⟩; unfold RootsBigRatBinPre; simp only [hne, ↓reduceIte]; framecalc using hm
+      bigRatAtRat_unpack (fperm% ha : (BigRat.AtRat st outPtr qa ⋆ _) m)
+    exact cell64_sep_ne (fperm% hb : (cell64 outPtr hn1 ⋆ cell64 outPtr hn2 ⋆ _) m) rfl
+  refine ⟨hne, ?_⟩; unfold RootsBigRatBinPre; simp only [hne, ↓reduceIte]; fperm hm
 
 theorem arbAt_zero_rad_repack {st : PoolState} {p : BitVec 64} {mv : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -802,7 +754,7 @@ theorem fmpqPolyAt_unpackR {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
       cell64 (p + 24#64) (BitVec.ofNat 64 (hs.length + tail.length)) ⋆
       array64 cPtr (hs ++ tail)) ⋆ R) m := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
   exact ⟨cs, den, cPtr, hden, hs, tail, hdpos, hnorm, hnil, hgcd, hP, hlen, hlt, hdenL, hdd,
-    by framecalc using h12⟩
+    fperm% h12⟩
 
 theorem fmpqPolyAt_pack {st : PoolState} {p cPtr hd : BitVec 64} {P : FmpqPoly}
     {cs : FmpzPoly} {den : Nat} {hs tail : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -819,7 +771,7 @@ theorem fmpqPolyAt_pack {st : PoolState} {p cPtr hd : BitVec 64} {P : FmpqPoly}
   have h0 : ((cell64 p cPtr ⋆ cell64 (p + 8#64) hd ⋆
       cell64 (p + 16#64) (BitVec.ofNat 64 cs.length) ⋆
       cell64 (p + 24#64) (BitVec.ofNat 64 (hs.length + tail.length)) ⋆
-      array64 cPtr (hs ++ tail)) ⋆ R) m := by framecalc using hm
+      array64 cPtr (hs ++ tail)) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd', hm1, hm2⟩ := sep_iff.mp h0
   exact sep_iff.mpr ⟨m1, m2, hu, hd',
     ⟨cs, den, hdpos, hnorm, hnil, hgcd, hP, cPtr, hd, hs, tail, by omega, hlen, hlt, hdenL, hdd,
