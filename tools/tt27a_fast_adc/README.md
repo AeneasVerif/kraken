@@ -14,9 +14,17 @@ A reconfigurable **4× time-interleaved 10-bit / 8-bit asynchronous MOM-CDAC SAR
 tools/tt27a_fast_adc/
 ├── README.md                                  # Architecture, verified Rev4 metrics, caveats, and reproduction guide
 ├── docs/
-│   └── tt27a_fast_adc_signoff_report.md       # Full Rev4 pre-silicon signoff report & SHA-256 provenance
+│   ├── tt27a_fast_adc_signoff_report.md       # Full Rev4 pre-silicon signoff report & SHA-256 provenance
+│   └── tt27a_eval_pcb_design.md               # Companion 4-layer eval PCB spec, PCB-SIM & 132-item azonenberg checklist audit
+├── eval_pcb/
+│   ├── gen_tt27a_eval_kicad.py                # Procedural KiCad 8 multi-sheet schematic, BOM, stackup & flat S-expr ERC (+5/5 muts)
+│   ├── gen_tt27a_eval_pcb.py                  # Procedural 4-layer 100x70 mm KiCad 8 PCB layout & 19-gate DRC (+6/6 muts)
+│   ├── verify_tt27a_pcb_sim.py                # 6-block live ngspice-47 board-level verification (inlet, VDPWR, PDN, VREF, balun, ATEST)
+│   ├── audit_azonenberg_checklist.py          # Automated 132/132-item azonenberg/pcb-checklist auditor
+│   ├── generate_pcb_fig.py                    # Regenerate-on-demand 4-panel PCB layout & SPICE audit figure
+│   └── tt27a_eval_carrier/                    # Openable KiCad 8 project/schematics/4L PCB (<=100 KiB each), BOM, stackup, ERC/DRC/audit JSONs
 ├── scripts/
-│   ├── reproduce_all.sh                       # Portable end-to-end runner (--quick/--spice/--pnr/--layout/--rcpex/--rtl/--figures/--all)
+│   ├── reproduce_all.sh                       # Portable end-to-end runner (--quick/--spice/--pnr/--layout/--rcpex/--rtl/--pcb/--figures/--all)
 │   ├── verify_reproducibility.py              # 9-gate hygiene, JSON integrity, & isolated STAGING_FILES clone smoke auditor
 │   └── tt27a_adc_bringup.py                   # Turnkey FT232H & live Icarus RTL co-sim (IverilogPipeTransport) SPI bring-up CLI
 ├── spice/
@@ -74,6 +82,7 @@ Every metric below is taken verbatim from its primary JSON artifact under `sim/r
 | **4× Simultaneous RC-PEX Bank** | 5-macro (`4× SAR + support`) RC-PEX + explicit Rev4 top-level M3/M4 bus R | `100 MS/s` 10b low-Z (`25 Ω`): `3.68 mW`, `40.83 mV` `VREF` droop (`34.44 mV` at decap), `4/4` EOC, ALL 4 slices warmed-up via `ph_armed` (`max |err| = 12.16 mV`); `100 MS/s` 10b TT `ua[]` (`400 Ω`): `3.67 mW`, `100.0 mV` droop (`77.7 mVpp` ripple via `Xmp_damp` PMOS triode), `4/4` EOC; `112 MS/s` 8b low-Z: `3.53 mW`, `4/4` EOC (`max |err| = 18.27 mV`) |
 | **Digital Backend + SRAM** | LibreLane (`v15_rev4`, `307.2×295.2 µm`) + 3-corner `±5%` OCV OpenSTA + SDF GLS | Real **`RM_IHPSG13_1P_256x16_c2_bm_bist`** SRAM (`256×10b` or `512×8b` packed) + per-slice `s_eoc[0..3]`-clocked 12b shadow capture & toggle CDC; **`0` KLayout DRC / TrDRC / antenna / `TopMetal1`**; **`0` setup / hold / recovery / removal / cap / slew viols** at `12.0 ns` (`clk` Fmax `86.22 / 134.55 / 201.52 MHz`, `ext_clk` pass-through `1.209 / 0.759 / 0.488 ns <= 2.50 ns`, `eoc_clk_0..3` `-max 34.0 / -min 1.0` setup `+0.740..+0.857 ns` / hold `+0.242..+0.591 ns`, CDC datapath `5.60 / 3.55 / 2.32 ns <= 10.0 ns`; `20` CTS `max_fanout` warnings); **3/3 `-Tmax`/`-Ttyp`/`-Tmin` Icarus SDF GLS PASS (`2,795` stdcells, `5,881` `IOPATH`s, `6,001` scalar interconnects, `0` SDF errors, verifying 5 ns short-pulse EOC + track wipe)**; `analog_support_dig` (`v4_rev4`) closes `500 MHz` `ro_fast` (`+1.307/+1.511/+1.628 ns`), generated `250 MHz ro_d2` (`+3.257/+3.478/+3.610 ns`), `125 MHz ro_clk` (`+6.814/+7.209/+7.435 ns`) & `125 MHz` `ext_clk` (`+6.082/+6.432/+6.643 ns`) with `0` viols |
 | **Standby Leakage (`ena = 0`)** | Rev4 Magic RC-PEX (`sg13_hv_nmos` MOSCAP + `Xmp_damp`) | Analog support settled idle: **`0.04518 µA`** (`I_DD = 44.79 nA`, `I_ref = 0.39 nA`, `TT 27 °C`); full 5-macro (`4× SAR + support`) settled idle: **`0.478 µA < 1.0 µA`** (`TT 27 °C`) / **`41.40 µA`** (`FF 125 °C`) |
+| **Companion 4-Layer Eval PCB** | KiCad 8 ERC/DRC + live `ngspice-47` PCB-SIM + `azonenberg/pcb-checklist` | `100 × 70 mm` 4L RO4350B / Isola 370HR ENIG Rev 1.1 (`102,395 B <= 100 KiB`, `89` populated BOM parts `$71.17` + `1` DNP bare-pad `TP1`, `0` opens/shorts incl. NC/FID/pad-pad, `0.1534 mm` min Cu clr, `0.0408 mm` Dijkstra `UA0/UA1` diff skew, `11` L2/L3 keepouts incl. full-length SMA antipads, `T1` core cutout & `MH1–MH4` inner keepouts, `0` chirality/silkscreen collisions, `21/21` DRC, `7/7` ERC + `8/8` DRC mutations); `7/7` PCB-SIM blocks (`-12 V` blocked `34 pA`, local-`SNS` `VDPWR=1.1974 V` / `1.0775 V`, `JP2`-open `1.5 s` startup `0` overshoot / `4.782 mV` sleep shunt, `VD_PG`-gated `0.0 mV` back-powering, `|Z_PDN|<=0.105 Ω`, `0.9000 V` `VREF` `PM=88.1° / min=37.4°` at real `R_O=90 Ω`, `50 Ω` `TC1-1T+` balun+AAF `20.8 MHz` & `BAT54SDW` clamp `<=1.22 V` / `0 mV` `VDPWR` pump, `ATEST` `30.5 MHz`, `J6` `100 MHz +10 dBm` AC-coupled clock); **`132/132` `azonenberg/pcb-checklist`** (`108 PASS`, `17 N/A`, `7 PRE_FAB_SIGNOFF`, **`0 FAIL`**) — see [`docs/tt27a_eval_pcb_design.md`](docs/tt27a_eval_pcb_design.md) |
 
 ---
 
@@ -170,8 +179,11 @@ python3 scripts/verify_reproducibility.py
 python3 scripts/tt27a_adc_bringup.py --self-test
 python3 scripts/tt27a_adc_bringup.py --backend ftdi --spi-hz 4000000
 
+# Companion 4-layer KiCad 8 evaluation PCB generation, ERC/DRC, live ngspice-47 PCB-SIM & 132-item checklist audit (~25 s):
+./scripts/reproduce_all.sh --pcb
+
 # Stage-by-stage or full end-to-end rebuild (note: --rtl and --layout require --pnr outputs first):
-./scripts/reproduce_all.sh --pnr --layout --rcpex --rtl --figures --quick
+./scripts/reproduce_all.sh --pnr --layout --rcpex --rtl --pcb --figures --quick
 ./scripts/reproduce_all.sh --all
 ```
 
@@ -195,11 +207,15 @@ python3 scripts/tt27a_adc_bringup.py --backend ftdi --spi-hz 4000000
 | `layout/analog_support_build_summary.json` | `$EDA_SHELL klayout -zz -r layout/build_analog_support_hybrid.py` |
 | `layout/tt27a_top_summary.json` + `layout/tt_um_tt27a_fast_adc.lef` | `$EDA_SHELL klayout -zz -r layout/build_tt27a_top.py` |
 | `layout/tt27a_top_connectivity.json` | `$EDA_SHELL klayout -zz -r layout/verify_tt27a_top_connectivity.py` |
+| `eval_pcb/tt27a_eval_carrier/tt27a_eval_erc_report.json` + `tt27a_eval_stackup.json` + `tt27a_eval_bom.csv` + `*.kicad_sch` | `$PYTHON_AMS eval_pcb/gen_tt27a_eval_kicad.py` |
+| `eval_pcb/tt27a_eval_carrier/tt27a_eval_carrier.kicad_pcb` + `tt27a_eval_drc_report.json` | `$PYTHON_AMS eval_pcb/gen_tt27a_eval_pcb.py` |
+| `sim/results/tt27a_eval_pcb_sim.json` | `$PYTHON_AMS eval_pcb/verify_tt27a_pcb_sim.py` |
+| `eval_pcb/tt27a_eval_carrier/azonenberg_checklist_audit.json` | `$PYTHON_AMS eval_pcb/audit_azonenberg_checklist.py` |
 
-Detailed engineering signoff analysis and SHA-256 provenance are in [`docs/tt27a_fast_adc_signoff_report.md`](docs/tt27a_fast_adc_signoff_report.md).
+Detailed engineering signoff analysis and SHA-256 provenance are in [`docs/tt27a_fast_adc_signoff_report.md`](docs/tt27a_fast_adc_signoff_report.md) and [`docs/tt27a_eval_pcb_design.md`](docs/tt27a_eval_pcb_design.md).
 
 ---
 
 ## 6. AI-Assistance Disclosure (`CONTRIBUTING.md`)
 
-Portions of the Verilog RTL (`rtl/`, `pnr/{sar_logic_slice,analog_support_dig}/`), SPICE netlists (`spice/`), KLayout procedural layout builders (`layout/`), verification and plotting scripts (`sim/`, `scripts/`), and this documentation (`README.md`, `docs/tt27a_fast_adc_signoff_report.md`) were drafted and iterated with AI assistance (Jetski with Google Gemini models, including independent adversarial review passes) under human direction. All electrical, physical, timing, and software claims in this package were mechanically verified by executing local open-source EDA tools (`ngspice-47`, `Verilator 5.044`, `Icarus Verilog 13.0`, `LibreLane 3.0.17` / `OpenROAD` / `OpenSTA 2.7.0`, `Magic 8.3.623` RC-PEX, `KLayout 0.30.7` maximal DRC / antenna / density / flat LVS / `LayoutToNetlist`, and `precheck_pin_check.py`) against the `ihp-sg13cmos5l` foundry PDK.
+Portions of the Verilog RTL (`rtl/`, `pnr/{sar_logic_slice,analog_support_dig}/`), SPICE netlists (`spice/`), KLayout procedural layout builders (`layout/`), procedural KiCad 8 evaluation PCB generators and verifiers (`eval_pcb/`), verification and plotting scripts (`sim/`, `scripts/`), and this documentation (`README.md`, `docs/tt27a_fast_adc_signoff_report.md`, `docs/tt27a_eval_pcb_design.md`) were drafted and iterated with AI assistance (Jetski with Google Gemini models, including independent adversarial review passes) under human direction. All electrical, physical, timing, and software claims in this package were mechanically verified by executing local open-source EDA tools (`ngspice-47`, `Verilator 5.044`, `Icarus Verilog 13.0`, `LibreLane 3.0.17` / `OpenROAD` / `OpenSTA 2.7.0`, `Magic 8.3.623` RC-PEX, `KLayout 0.30.7` maximal DRC / antenna / density / flat LVS / `LayoutToNetlist`, and `precheck_pin_check.py`) against the `ihp-sg13cmos5l` foundry PDK.

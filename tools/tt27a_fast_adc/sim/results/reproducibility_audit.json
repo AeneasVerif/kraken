@@ -1,20 +1,20 @@
 {
   "schema_version": "1.0-rev4-reproducibility-audit",
   "generator_script": "scripts/verify_reproducibility.py",
-  "elapsed_s": 5.83,
+  "elapsed_s": 69.26,
   "summary": {
-    "total_checks": 9,
-    "passed_checks": 9,
+    "total_checks": 10,
+    "passed_checks": 10,
     "failed_checks": []
   },
   "checks": {
     "staging_files_text_only_and_under_100kib": {
       "pass": true,
-      "staged_file_count": 63,
+      "staged_file_count": 84,
       "limit_bytes": 102400,
       "largest_file": {
-        "file": "layout/build_tt27a_top.py",
-        "bytes": 64357
+        "file": "eval_pcb/tt27a_eval_carrier/tt27a_eval_carrier.kicad_pcb",
+        "bytes": 102395
       },
       "missing": [],
       "oversize": [],
@@ -23,7 +23,7 @@
     },
     "python_ast_parse_and_shebang": {
       "pass": true,
-      "checked_count": 24,
+      "checked_count": 31,
       "syntax_errors": [],
       "missing_shebang": []
     },
@@ -35,20 +35,20 @@
     },
     "primary_jsons_zero_nan_and_all_pass_true": {
       "pass": true,
-      "primary_json_count": 15,
-      "total_true_pass_flags_verified": 48,
+      "primary_json_count": 20,
+      "total_true_pass_flags_verified": 64,
       "parse_errors": [],
       "nan_inf_hits": [],
       "false_pass_flags": []
     },
     "primary_json_generator_lineage": {
       "pass": true,
-      "mapped_primary_jsons": 15,
+      "mapped_primary_jsons": 20,
       "missing_or_unstaged_generators": []
     },
     "zero_hardcoded_home_paths_and_uuids": {
       "pass": true,
-      "scanned_staged_files": 63,
+      "scanned_staged_files": 84,
       "home_path_hits": [],
       "uuid_hits": []
     },
@@ -56,14 +56,15 @@
       "pass": true,
       "checked_docs": [
         "README.md",
-        "docs/tt27a_fast_adc_signoff_report.md"
+        "docs/tt27a_fast_adc_signoff_report.md",
+        "docs/tt27a_eval_pcb_design.md"
       ],
       "banned_hits": []
     },
     "live_portability_smoke_quick": {
       "pass": true,
       "exit_code": 0,
-      "elapsed_s": 2.84,
+      "elapsed_s": 3.83,
       "output_tail": [
         "=== [QUICK 4/5] Live Host-SPI Co-Simulation Self-Test ===",
         "    \"ana_atest_sel\": 0,",
@@ -73,16 +74,16 @@
         "  \"all_pass\": true",
         "}",
         "=== [QUICK 5/5] Script Syntax & Primary JSON Integrity Check ===",
-        "[QUICK] Verified 16 JSONs (0 NaN/Inf) and 24 Python scripts.",
+        "[QUICK] Verified 22 JSONs (0 NaN/Inf) and 40 Python scripts.",
         "=== [QUICK] ALL PORTABILITY SMOKE CHECKS PASSED ==="
       ]
     },
     "isolated_staging_clone_smoke_quick": {
       "pass": true,
-      "copied_staged_files": 63,
+      "copied_staged_files": 84,
       "consistency_all_checks_pass": true,
       "exit_code": 0,
-      "elapsed_s": 2.81,
+      "elapsed_s": 65.12,
       "output_tail": [
         "=== [QUICK 4/5] Live Host-SPI Co-Simulation Self-Test ===",
         "    \"ana_atest_sel\": 0,",
@@ -92,12 +93,52 @@
         "  \"all_pass\": true",
         "}",
         "=== [QUICK 5/5] Script Syntax & Primary JSON Integrity Check ===",
-        "[QUICK] Verified 16 JSONs (0 NaN/Inf) and 24 Python scripts.",
+        "[QUICK] Verified 21 JSONs (0 NaN/Inf) and 31 Python scripts.",
         "=== [QUICK] ALL PORTABILITY SMOKE CHECKS PASSED ==="
+      ]
+    },
+    "isolated_staging_clone_smoke_pcb_no_pdk": {
+      "pass": true,
+      "pdk_root_disabled": true,
+      "exit_code": 0,
+      "elapsed_s": 61.71,
+      "output_tail": [
+        "[TT27A-EVAL-SCH] comps=90 pins=325 nets=65 single_pin=0 unconn=0 bom=$71.17 max_sch=78717B muts=7/7 all_pass=True",
+        "[TT27A-EVAL-PCB] boost=['UI0', 'H_VEN', 'UI3'] bytes=102395B (<=102400) fps=90+10 nets=65 segs=510 vias=153 opens=0 shorts=0 min_clr=0.1534mm diff_skew=0.0408mm silk_vios=0 muts=8/8 all_pass=True",
+        "[PCB-SIM] ** ngspice-47 : Circuit level simulation program | blocks=7/7 | all_pass=True | json=17679B",
+        "[AZONENBERG-AUDIT] total=132 (sch=60, lay=72) | PASS=108 N/A=17 PRE_FAB=7 FAIL=0 | bytes=49323B | all_pass=True"
       ]
     }
   },
   "primary_json_manifest": {
+    "eval_pcb/tt27a_eval_carrier/azonenberg_checklist_audit.json": {
+      "bytes": 49323,
+      "sha256": "d7e221f4f2a34bcef39def4b1b0301bc5e85e7462a9a41020966ec2dfba05df1",
+      "true_pass_flags": 1,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "eval_pcb/tt27a_eval_carrier/tt27a_eval_drc_report.json": {
+      "bytes": 3043,
+      "sha256": "89daffb8f30f1d40171e60beadba7fea6b6e3ede94b6472632cafffc2a10d4d1",
+      "true_pass_flags": 3,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "eval_pcb/tt27a_eval_carrier/tt27a_eval_erc_report.json": {
+      "bytes": 4994,
+      "sha256": "18732bcc91cdc7e308edce70d72b755843b6b9954711d6a428b4164263b180f2",
+      "true_pass_flags": 3,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "eval_pcb/tt27a_eval_carrier/tt27a_eval_stackup.json": {
+      "bytes": 5107,
+      "sha256": "878983deae95a4df504777db69cb68e76228c9ac986d26b125fc4a568da694c8",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
     "layout/analog_support_build_summary.json": {
       "bytes": 289,
       "sha256": "5eb1bc37cb91e871a12d85eebc0a18ae82d473afb412d0627683ceb5f366cbec",
@@ -127,9 +168,9 @@
       "nan_inf_count": 0
     },
     "sim/results/doc_rtl_cdl_consistency.json": {
-      "bytes": 2533,
-      "sha256": "6e62f7de6c9c29b4806c82acfa7f50662fa480bc96aa25d0ca0391206301dbf2",
-      "true_pass_flags": 8,
+      "bytes": 3118,
+      "sha256": "6595f3cc95a5bb98ad31316dd44aa1b9f2cb81ebb0b5345b77df69c639e2157b",
+      "true_pass_flags": 9,
       "false_pass_flags": 0,
       "nan_inf_count": 0
     },
@@ -200,6 +241,13 @@
       "bytes": 987,
       "sha256": "bfc081e1f9c5c32f16a35a7abc7acf6dcd75c153048e8e0bfdb549eb03213f79",
       "true_pass_flags": 2,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/tt27a_eval_pcb_sim.json": {
+      "bytes": 17679,
+      "sha256": "422e00f3c19552c6da9f0708b4a926b037fef1b264f50075ff6dc793da49739c",
+      "true_pass_flags": 8,
       "false_pass_flags": 0,
       "nan_inf_count": 0
     }

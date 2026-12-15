@@ -9,6 +9,7 @@
 #   ./scripts/reproduce_all.sh --rtl      # Verilator lint + Icarus RTL + 3-corner OpenSTA + 3-corner SDF GLS + bring-up co-sim
 #   ./scripts/reproduce_all.sh --layout   # Rebuild SAR slice, analog support & TT27a 4x2 top + DRC/LVS/Precheck/RC-PEX
 #   ./scripts/reproduce_all.sh --rcpex    # Post-layout real Magic RC-PEX PVT, FFTs, high-fin BW, 32-code ETS & 4x bank
+#   ./scripts/reproduce_all.sh --pcb      # Regenerate 4-layer KiCad 8 eval PCB, ERC/DRC, live ngspice PCB-SIM & 132-item checklist audit
 #   ./scripts/reproduce_all.sh --figures  # Regenerate all analytical matplotlib & KLayout layout PNG figures
 #   ./scripts/reproduce_all.sh --all      # Run every stage end-to-end
 set -euo pipefail
@@ -110,12 +111,13 @@ Options (may be combined):
   --rtl      Verilator lint, Icarus RTL regression, 3-corner OpenSTA & SDF GLS, bring-up CLI.
   --layout   Build SAR slice, analog support & TT27a 4x2 top + DRC, antenna, LVS, Precheck & PEX.
   --rcpex    Run all real Magic RC-PEX verification suites (PVT, FFTs, high-fin BW, ETS, 4x bank).
+  --pcb      Regenerate KiCad 8 eval PCB schematics/BOM/layout, ERC/DRC, live ngspice PCB-SIM & 132-item azonenberg checklist audit.
   --figures  Regenerate analytical matplotlib figures and KLayout GDS renders into docs/img/.
   --all      Execute all stages end-to-end.
 EOF
 }
 
-DO_QUICK=0; DO_SPICE=0; DO_PNR=0; DO_RTL=0; DO_LAYOUT=0; DO_RCPEX=0; DO_FIGURES=0
+DO_QUICK=0; DO_SPICE=0; DO_PNR=0; DO_RTL=0; DO_LAYOUT=0; DO_RCPEX=0; DO_PCB=0; DO_FIGURES=0
 [ $# -eq 0 ] && { usage; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -125,8 +127,9 @@ while [ $# -gt 0 ]; do
     --rtl)     DO_RTL=1 ;;
     --layout)  DO_LAYOUT=1 ;;
     --rcpex)   DO_RCPEX=1 ;;
+    --pcb)     DO_PCB=1 ;;
     --figures) DO_FIGURES=1 ;;
-    --all)     DO_SPICE=1; DO_PNR=1; DO_LAYOUT=1; DO_RCPEX=1; DO_RTL=1; DO_FIGURES=1; DO_QUICK=1 ;;
+    --all)     DO_SPICE=1; DO_PNR=1; DO_LAYOUT=1; DO_RCPEX=1; DO_RTL=1; DO_PCB=1; DO_FIGURES=1; DO_QUICK=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -218,7 +221,7 @@ def finite(x):
     if isinstance(x, list): return all(finite(v) for v in x)
     return True
 
-jsons = sorted((root / "sim/results").glob("*.json")) + [
+jsons = sorted((root / "sim/results").glob("*.json")) + sorted((root / "eval_pcb/tt27a_eval_carrier").glob("*.json")) + [
     root / "layout/sar_slice_build_summary.json",
     root / "layout/analog_support_build_summary.json",
     root / "layout/tt27a_top_summary.json",
@@ -372,11 +375,26 @@ run_rcpex() {
   "$PYTHON_AMS" sim/m3_verify_4x_rcpex_bank.py
 }
 
+check_pcb_env() {
+  # PCB generation, DRC, ngspice PCB-SIM, and 132-item checklist audit require ONLY Python + ngspice (zero IC PDK dependency!).
+  command -v "$PYTHON_AMS" >/dev/null 2>&1 || { echo "ERROR: Python not found ($PYTHON_AMS)" >&2; exit 1; }
+  command -v "$NGSPICE"    >/dev/null 2>&1 || { echo "ERROR: ngspice not found ($NGSPICE)" >&2; exit 1; }
+}
+
+run_pcb() {
+  check_pcb_env
+  NGSPICE_BIN="$NGSPICE" "$PYTHON_AMS" eval_pcb/gen_tt27a_eval_kicad.py
+  "$PYTHON_AMS" eval_pcb/gen_tt27a_eval_pcb.py
+  NGSPICE_BIN="$NGSPICE" "$PYTHON_AMS" eval_pcb/verify_tt27a_pcb_sim.py
+  "$PYTHON_AMS" eval_pcb/audit_azonenberg_checklist.py
+}
+
 run_figures() {
   check_env
   export FIG_OUT_DIR="${FIG_OUT_DIR:-$ROOT_DIR/docs/img}"
   mkdir -p "$FIG_OUT_DIR"
   "$PYTHON_AMS" sim/generate_report_figures.py
+  "$PYTHON_AMS" eval_pcb/generate_pcb_fig.py --out "$FIG_OUT_DIR/fig8_tt27a_eval_pcb_sim_layout.png"
   run_eda klayout -zz -r layout/render_layouts.py
 }
 
@@ -385,5 +403,6 @@ if [ "$DO_PNR"     -eq 1 ]; then run_pnr; fi
 if [ "$DO_LAYOUT"  -eq 1 ]; then run_layout; fi
 if [ "$DO_RCPEX"   -eq 1 ]; then run_rcpex; fi
 if [ "$DO_RTL"     -eq 1 ]; then run_rtl; fi
+if [ "$DO_PCB"     -eq 1 ]; then run_pcb; fi
 if [ "$DO_FIGURES" -eq 1 ]; then run_figures; fi
 if [ "$DO_QUICK"   -eq 1 ]; then run_quick; fi

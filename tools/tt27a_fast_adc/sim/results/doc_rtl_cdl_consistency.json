@@ -71,10 +71,27 @@
         "m4_ams_smoke_signoff.json",
         "m4_rtl_pnr_gls_signoff.json",
         "m5_bringup_cosim_signoff.json",
-        "reproducibility_audit.json"
+        "reproducibility_audit.json",
+        "tt27a_eval_pcb_sim.json"
       ]
     },
-    "mutation_self_test_7_of_7": {
+    "companion_eval_pcb_erc_drc_sim_checklist": {
+      "pass": true,
+      "erc_all_pass": true,
+      "drc_all_pass": true,
+      "pcb_bytes": 102395,
+      "pcb_sim_all_pass": true,
+      "checklist_counts": {
+        "total_items": 132,
+        "schematic_items": 60,
+        "layout_items": 72,
+        "PASS": 108,
+        "N/A": 17,
+        "PRE_FAB_SIGNOFF": 7,
+        "FAIL": 0
+      }
+    },
+    "mutation_self_test_9_of_9": {
       "pass": true,
       "mutations": {
         "wrong_chip_id_readme": {
@@ -96,6 +113,12 @@
           "caught": true
         },
         "dropped_m4_obs_lef": {
+          "caught": true
+        },
+        "broken_pcb_drc_caught": {
+          "caught": true
+        },
+        "wrong_pcb_balun_doc_caught": {
           "caught": true
         }
       }
