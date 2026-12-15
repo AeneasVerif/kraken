@@ -5,8 +5,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Examples.ChaChaProg
-import LeanQbe.T.Logic.FrameCalc.Tactic
-meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 
 /-!
 # ChaCha20 Block on 128-bit `v4i32` Rows
@@ -177,7 +176,7 @@ theorem vecQrK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem
   rcases s with ⟨⟨⟨a0, a1⟩, ⟨a2, a3⟩⟩, ⟨⟨b0, b1⟩, ⟨b2, b3⟩⟩,
     ⟨⟨c0, c1⟩, ⟨c2, c3⟩⟩, ⟨⟨d0, d1⟩, ⟨d2, d3⟩⟩⟩
   unfold vecQrK
-  wp_unfold
+  simp only [wp_let_add_eq, wp_let_xor_eq, wp_let_rotl_eq, Arg.val_var, Arg.val_imm, lift2]
   simpa [rfcColumnRound, quarterRound, mkRow] using hk
 
 theorem doubleRoundK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -188,8 +187,7 @@ theorem doubleRoundK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   unfold doubleRoundK
   refine vecQrK_spec s _ ?_
   dsimp only
-  wp_unfold
-  simp only [show simd128Ok v4i32 = true from rfl, ↓reduceIte]
+  simp only [wp_let_shufd_eq, Arg.val_var, show simd128Ok v4i32 = true from rfl, ↓reduceIte]
   rw [shufd_v4i32_39, shufd_v4i32_4e, shufd_v4i32_93]
   refine vecQrK_spec
     ⟨(rfcColumnRound s).r0,
@@ -201,8 +199,7 @@ theorem doubleRoundK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
        (rfcColumnRound s).r3.1.2 (rfcColumnRound s).r3.2.1⟩
     _ ?_
   dsimp only
-  wp_unfold
-  simp only [show simd128Ok v4i32 = true from rfl, ↓reduceIte]
+  simp only [wp_let_shufd_eq, Arg.val_var, show simd128Ok v4i32 = true from rfl, ↓reduceIte]
   rw [shufd_v4i32_93, shufd_v4i32_4e, shufd_v4i32_39]
   simpa [rfcInnerBlock, rfcDiagonalRound, rfcColumnRound, mkRow] using hk
 
@@ -211,16 +208,18 @@ theorem chacha20Block_correct (Γ : Env) :
   rintro ⟨out, inp, ⟨⟩⟩ m Q X ⟨init, old, R, hold, hm, hQ⟩
   rcases old with _ | ⟨o0, _ | ⟨o1, _ | ⟨o2, _ | ⟨o3, _ | _⟩⟩⟩⟩ <;> simp at hold
   dsimp only [Func.spec, Func.wp, chacha20Block]
-  wp_unfold
   have hb : v4i32.bytes ≤ 2 ^ 64 := by decide
   have hmInp : (array (t := v4i32) inp init.toRows ⋆
-      (array (t := v4i32) out [o0, o1, o2, o3] ⋆ R)) m := by fperm hm
+      (array (t := v4i32) out [o0, o1, o2, o3] ⋆ R)) m := fperm% hm
   refine ⟨init.r0, by simpa [State.toRows, Ty.bytes, Ty.size]
     using loadVal_array (i := 0) hb (by simp [State.toRows]) hmInp, ?_⟩
+  rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
   refine ⟨init.r1, by simpa [State.toRows, Ty.bytes, Ty.size]
     using loadVal_array (i := 1) hb (by simp [State.toRows]) hmInp, ?_⟩
+  rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
   refine ⟨init.r2, by simpa [State.toRows, Ty.bytes, Ty.size]
     using loadVal_array (i := 2) hb (by simp [State.toRows]) hmInp, ?_⟩
+  rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
   refine ⟨init.r3, by simpa [State.toRows, Ty.bytes, Ty.size]
     using loadVal_array (i := 3) hb (by simp [State.toRows]) hmInp, ?_⟩
   refine wp_loop_break_group
@@ -233,19 +232,22 @@ theorem chacha20Block_correct (Γ : Env) :
   · intro _ ⟨f0, f1, f2, f3, ⟨⟩⟩ m' ⟨hm', hst⟩
     subst hm'
     dsimp only [Blocks.get_here]
-    wp_unfold
+    simp only [wp_let_add_eq, Arg.val_var, lift2]
     have hfin : State.mk (rowAdd f0 init.r0) (rowAdd f1 init.r1)
                          (rowAdd f2 init.r2) (rowAdd f3 init.r3) = rfcChaCha20Core init := by
       show State.add ⟨f0, f1, f2, f3⟩ init = (rfcRounds 10 init).add init
       rw [hst]
     have hmOut : (array (t := v4i32) out [o0, o1, o2, o3] ⋆
-        (array (t := v4i32) inp init.toRows ⋆ R)) m' := by fperm hm
+        (array (t := v4i32) inp init.toRows ⋆ R)) m' := fperm% hm
     obtain ⟨ok0, hm0⟩ := store_array (i := 0) (rowAdd f0 init.r0) hb (by simp) hmOut
     refine ⟨by simpa [Ty.bytes, Ty.size] using ok0, ?_⟩
+    rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
     obtain ⟨ok1, hm1⟩ := store_array (i := 1) (rowAdd f1 init.r1) hb (by simp) hm0
     refine ⟨by simpa [Ty.bytes, Ty.size, rowAdd, mkRow] using ok1, ?_⟩
+    rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
     obtain ⟨ok2, hm2⟩ := store_array (i := 2) (rowAdd f2 init.r2) hb (by simp) hm1
     refine ⟨by simpa [Ty.bytes, Ty.size, rowAdd, mkRow] using ok2, ?_⟩
+    rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
     obtain ⟨ok3, hm3⟩ := store_array (i := 3) (rowAdd f3 init.r3) hb (by simp) hm2
     refine ⟨by simpa [Ty.bytes, Ty.size, rowAdd, mkRow] using ok3, hQ _ ?_⟩
     have hrows : [rowAdd f0 init.r0, rowAdd f1 init.r1,
@@ -258,24 +260,23 @@ theorem chacha20Block_correct (Γ : Env) :
     dsimp only [Blocks.get_here]
     refine doubleRoundK_spec ⟨r0, r1, r2, r3⟩ _ ?_
     dsimp only
-    wp_unfold
+    rw [wp_let_sub_eq, wp_let_cmp_eq]
     subst hcnt
     have hsub : BitVec.ofNat 32 n - (1 : BitVec 32) = BitVec.ofNat 32 (n - 1) := by
       bv_omega
-    rw [hsub]
+    dsimp only [Arg.val_var, Arg.val_imm, OpCode.ne, lift2, liftCmp, cast_eq]
+    rw [evalBits_ne_bne, hsub]
     have hrnd' : rfcRounds (n - 1) (rfcInnerBlock ⟨r0, r1, r2, r3⟩) = rfcRounds 10 init := by
       cases n with
       | zero => omega
       | succ k => simpa [rfcRounds] using hrnd
     refine ⟨fun hne => ?_, fun heq => ?_⟩
-    · have hne0 : n - 1 ≠ 0 := by
-        intro h0; apply hne; rw [h0]; rfl
+    · have hne0 : n - 1 ≠ 0 := by intro h0; simp [h0] at hne
       exact hL (n - 1) _ m' (by omega) ⟨rfl, by omega, by omega, rfl, hrnd'⟩
-    · have h0 : n - 1 = 0 := by bv_omega
+    · have h0 : n - 1 = 0 := by simp at heq; bv_omega
       rw [h0, rfcRounds] at hrnd'
       exact hB _ m' ⟨rfl, hrnd'⟩
   · intro _ L _ hL
-    wp_unfold
     exact hL 10 (init.r0, init.r1, init.r2, init.r3, (10 : BitVec 32), ()) m
       ⟨rfl, by decide, by decide, rfl, rfl⟩
 

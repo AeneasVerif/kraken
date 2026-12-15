@@ -520,8 +520,7 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
     have hm2 : (((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs) ⋆
         (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad)) ⋆ R) m :=
       sep_iff.mpr ⟨m_l, m_r, hu_o, hd_o, hm1, h_r⟩
-    unfold SearchPrepMem
-    framecalc using hm2
+    fperm! [SearchPrepMem] hm2
   obtain ⟨F_cur, hw⟩ := hsp
   have hsub : Spec.Parse.parseArrs ⊆ Spec.Search.preprocessArrs := by decide
   have hpnd : Spec.Parse.parseArrs.Nodup := by decide

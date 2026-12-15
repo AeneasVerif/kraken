@@ -523,7 +523,7 @@ public theorem bvpoly_init_acc_wp (Γ : Env) :
           rw [pk_h, pk1_h, ← List.set_cons_succ, ← List.set_cons_succ,
               Nat.sub_add_cancel hcapPos,
               Nat.sub_add_cancel (Nat.mul_pos (by decide : 0 < 2) hcapPos), ← h0]
-        refine hQ 1#64 (1#64 :: pk) _ hlen hcapPos (fun w hw env => ?_) (by framecalc)
+        refine hQ 1#64 (1#64 :: pk) _ hlen hcapPos (fun w hw env => ?_) (by fperm!)
         have hm1' : mode.toNat = 1 := by wnf_omega
         simp only [hm1', ↓reduceIte]
         have h1 : termsSlice (1#64 :: pk) cap.toNat 0 (1#64).toNat = [⟨1#64, 0#64, 0#64⟩] := by
@@ -586,11 +586,11 @@ public theorem bvpoly_acc_pairs_wp (Γ : Env)
           · fcall hPE
             rename_i p1End hp1End
             fsteps_nogrp
-            · tactic => exact hzeroRet wsL ml hwsLl (by framecalc)
+            · tactic => exact hzeroRet wsL ml hwsLl (by fperm!)
             · fcall hPE
               rename_i p2End hp2End
               fsteps_nogrp
-              · tactic => exact hzeroRet wsL ml hwsLl (by framecalc)
+              · tactic => exact hzeroRet wsL ml hwsLl (by fperm!)
               · ftactic =>
                   rename_i hjLt hp1Ne
                   obtain ⟨hpposLt, hp1Le, hpposLt1, polyA, hpolyA⟩ := hp1End hp1Ne
@@ -609,7 +609,7 @@ public theorem bvpoly_acc_pairs_wp (Γ : Env)
                          (ps.drop p2End.toNat) ⋆
                        array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)) ml := by
                     rw [hsp] at hml
-                    framecalc using hml
+                    fperm! hml
                   have hpaS := parsePolyAt_slice_len hpolyA
                   have hpbS := parsePolyAt_slice_len hpolyB
                   have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt
@@ -626,21 +626,14 @@ public theorem bvpoly_acc_pairs_wp (Γ : Env)
                       sym =>
                         fsteps
                         · tactic =>
-                            have hmlBack : (array (t := i64) prob ps ⋆ array (t := i64) work wsL' ⋆
-                                array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)
-                                ml' := by
-                              rw [hsp]; framecalc using hmlOut
-                            exact hzeroRet wsL' ml' (hwsL'l.trans hwsLl) hmlBack
+                            exact hzeroRet wsL' ml' (hwsL'l.trans hwsLl)
+                              (by rw [hsp]; fperm! hmlOut)
                         · tactic => rw [hj1]; exact Nat.sub_succ_lt_self _ _ hjLt
                         · tactic =>
                             obtain ⟨_, haccCap', haccEval⟩ := haccOk hc
-                            have hmlBack : (array (t := i64) prob ps ⋆ array (t := i64) work wsL' ⋆
-                                array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)
-                                ml' := by
-                              rw [hsp]; framecalc using hmlOut
                             refine ⟨wsL', done ++ [(polyA, polyB)], hwsL'l.trans hwsLl,
                               haccCap', hj1 ▸ hjLt, hp2Le, ?_, fun w hw env => ?_,
-                              hmlBack⟩
+                              by rw [hsp]; fperm! hmlOut⟩
                             · rw [hj1]
                               exact parsePairsAt_add ps j.toNat 1 stPos.toNat hparse (by
                                 simp only [parsePairsAt, Option.bind_eq_bind, hpolyA, hpolyB,
@@ -651,7 +644,7 @@ public theorem bvpoly_acc_pairs_wp (Γ : Env)
             tactic =>
               have hjEq : j.toNat = count.toNat := by wnf_omega
               rw [hjEq] at hparse
-              refine hQ 1#64 wsL accL ppos _ hwsLl (Or.inr rfl) (by framecalc) (fun _ =>
+              refine hQ 1#64 wsL accL ppos _ hwsLl (Or.inr rfl) (by fperm!) (fun _ =>
                 ⟨haccCap, hpposLe, done, hparse, heval⟩)
 
 /-- `bvpoly_acc_hyps` satisfies `accHypsSpec`. -/
@@ -701,11 +694,11 @@ public theorem bvpoly_acc_hyps_wp (Γ : Env)
           · fcall hPE
             rename_i pEnd hpEnd
             fsteps_nogrp
-            · tactic => exact hzeroRet wsH ml hwsHl (by framecalc)
+            · tactic => exact hzeroRet wsH ml hwsHl (by fperm!)
             · fcall hPE
               rename_i cEnd hcEnd
               fsteps_nogrp
-              · tactic => exact hzeroRet wsH ml hwsHl (by framecalc)
+              · tactic => exact hzeroRet wsH ml hwsHl (by fperm!)
               · ftactic =>
                   rename_i hjLt hpNe
                   obtain ⟨hpposLt, hpLe, hpposLt1, polyP, hpolyP⟩ := hpEnd hpNe
@@ -731,7 +724,7 @@ public theorem bvpoly_acc_hyps_wp (Γ : Env)
                          (cs.drop cEnd.toNat) ⋆
                        array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)) ml := by
                     rw [hspP, hspC] at hml
-                    framecalc using hml
+                    fperm! hml
                   have hpqS := parsePolyAt_slice_len hpolyQ
                   have hppS := parsePolyAt_slice_len hpolyP
                   have hj1 : (jH + 1).toNat = jH.toNat + 1 := bv64_add1_of_lt hjLt
@@ -750,23 +743,14 @@ public theorem bvpoly_acc_hyps_wp (Γ : Env)
                       sym =>
                         fsteps
                         · tactic =>
-                            have hmlBack : (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆
-                                array (t := i64) work wsH' ⋆
-                                array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)
-                                ml' := by
-                              rw [hspP, hspC]; framecalc using hmlOut
-                            exact hzeroRet wsH' ml' (hwsH'l.trans hwsHl) hmlBack
+                            exact hzeroRet wsH' ml' (hwsH'l.trans hwsHl)
+                              (by rw [hspP, hspC]; fperm! hmlOut)
                         · tactic => rw [hj1]; exact Nat.sub_succ_lt_self _ _ hjLt'
                         · tactic =>
                             obtain ⟨_, haccCap', haccEval⟩ := haccOk hc
-                            have hmlBack : (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆
-                                array (t := i64) work wsH' ⋆
-                                array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)
-                                ml' := by
-                              rw [hspP, hspC]; framecalc using hmlOut
                             refine ⟨wsH', done ++ [polyP], hwsH'l.trans hwsHl,
                               haccCap', hj1 ▸ hjLt', hpLe, hcLe, ?_,
-                              fun w hw env hhz => ?_, hmlBack⟩
+                              fun w hw env hhz => ?_, by rw [hspP, hspC]; fperm! hmlOut⟩
                             · rw [hj1]
                               exact parsePolysAt_add ps jH.toNat 1 stPos.toNat hparse (by
                                 simp only [parsePolysAt, Option.bind_eq_bind, hpolyP,
@@ -782,7 +766,7 @@ public theorem bvpoly_acc_hyps_wp (Γ : Env)
               rw [← getD0_eq_getElem ps 5 hps5] at hc
               have hjEq : jH.toNat = (ps.getD 5 0#64).toNat := by wnf_omega
               rw [hjEq] at hparse
-              refine hQ 1#64 wsH accH pposH _ hwsHl (Or.inr rfl) (by framecalc) (fun _ =>
+              refine hQ 1#64 wsH accH pposH _ hwsHl (Or.inr rfl) (by fperm!) (fun _ =>
                 ⟨haccCap, hpposLe, done, hparse, heval⟩)
 
 end LeanQbe.T.Examples.GrindCheckers.BvPoly

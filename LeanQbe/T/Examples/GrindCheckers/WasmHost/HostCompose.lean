@@ -333,12 +333,8 @@ public theorem grindWasm_spec6At {wm : WModule} {checkerMod : Module} {checkerEn
   refine Spec6At.ofAllAddrs (AddrOk := fun _ _ _ => True) ⟨rfl, rfl⟩
     (fun _ _ _ _ => trivial) ?_
   intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ _ _ _ hm
-  have hreg : (region po' n ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m := by
-    framecalc using hm
-  obtain ⟨wb, hwbl, hmWb⟩ := region_sep_elim hreg
-  have hm3 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb ⋆ emp) m := by
-    change (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ Eq (wb.At po') ⋆ emp) m
-    framecalc using hmWb
+  obtain ⟨wb, hwbl, hmWb⟩ := region_sep_elim (fperm!% hm : (region po' n ⋆ _) m)
+  have hm3 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb ⋆ emp) m := fperm!% hmWb
   exact grindWasmEntry_ofModule_wp H
     (Q := fun r m' => GrindWasmFiPost PostProp bs1 bs2 n r.1 m')
     ⟨bs1, bs2, wb, emp, hm3,

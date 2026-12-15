@@ -238,14 +238,10 @@ private theorem reassemble_work_bytes {workPtr memBase : BitVec 64}
     refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, trivial⟩ <;> wnf_omega
   have hsum : (rs.map Prod.snd).sum = workLen := by simp [rs]; omega
   have hmSeq : (SliceCarve.regionSeq rs ⋆ R) m := by
-    have h1 := cell64_to_region (by framecalc using hm : (cell64 workPtr v0 ⋆ _) m)
-    have h2 := cell64_to_region (by framecalc using h1 : (cell64 (workPtr + 8#64) v1 ⋆ _) m)
-    have h3 := cell64_to_region (by framecalc using h2 : (cell64 (workPtr + 16#64) v2 ⋆ _) m)
-    have h4 := bytes_to_region_sep (by framecalc using h3 :
-      (bytes (workPtr + 32#64 + BitVec.ofNat 64 wasmCap) wChk ⋆ _) m)
-    rw [hchkLen] at h4
+    fsep_apply! [cell64_to_region, bytes_to_region_sep] at hm
+    rw [hchkLen] at hm
     dsimp only [rs, SliceCarve.regionSeq_cons, SliceCarve.regionSeq_nil]
-    framecalc using h4
+    fperm! hm
   exact region_to_bytes_len (SliceCarve.region_merge_many hcon hsum hwl hmSeq)
 
 /-! ## 3. Polymorphic TOCTOU WP Proof (`grind_wasm_host_wp`) -/
@@ -306,32 +302,15 @@ private theorem grind_wasm_host_post_checker
       availBv - wasmCapBv, ()) m1 Q X
   refine hChecker _ m1 Q X
     ⟨pb, cb, wChk, R_chk,
-      by dsimp only [R_chk]; framecalc using hm_cb,
+      by dsimp only [R_chk]; fperm! hm_cb,
       hplen, hcbLen.symm, hchkLenBv, hplt, by omega, by omega,
       fun rc wChk' m2 hwChk' hm2 hpost => ?_⟩
-  have hm_cb_r := bytes_to_region_sep
-    (by framecalc using hm2 : (bytes (memBase + certOffBv) cb ⋆ _) m2)
+  have hm_cb_r := bytes_to_region_sep (fperm!% hm2 : (bytes (memBase + certOffBv) cb ⋆ _) m2)
   rw [hcbLen] at hm_cb_r
-  have hm_w3 :
-      ((region memBase certOffBv.toNat ⋆
-        region (memBase + certOffBv) clen64.toNat ⋆
-        region (memBase + certOffBv + clen64)
-          (wasmCapBv.toNat - certOffBv.toNat - clen64.toNat)) ⋆
-       (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-        cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-        bytes (memBase + wasmCapBv) wChk' ⋆ bytes probPtr pb ⋆
-        bytes auxPtr ab ⋆ R)) m2 := by
-    framecalc using hm_cb_r
-  rw [← hwasm_sp3] at hm_w3
-  have hbvCap : BitVec.ofNat 64 wasmCapBv.toNat = wasmCapBv := bv64_ofNat_toNat wasmCapBv
   obtain ⟨wb', hwb', hm_fin⟩ := reassemble_work_bytes (avail := wb.length - 32)
     (workLen := wb.length) hmb (by omega) hwcLe (by omega) (hwChk'.trans hwChkLen)
-    (by simpa [hbvCap] using (by framecalc using hm_w3 :
-      (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-       cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-       region memBase wasmCapBv.toNat ⋆ bytes (memBase + wasmCapBv) wChk' ⋆
-       (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m2))
-  exact hQ rc wb' m2 hwb' (by framecalc using hm_fin) hpost
+    (by rw [bv64_ofNat_toNat, hwasm_sp3]; fperm! hm_cb_r)
+  exact hQ rc wb' m2 hwb' (fperm!% hm_fin) hpost
 
 private def guestPostCont
     (probPtr probLen workPtr memBase wasmCapBv certOffBv maxCertBv availBv : BitVec 64) :
@@ -404,12 +383,8 @@ private theorem grind_wasm_host_post_guest
     have hbvCap : BitVec.ofNat 64 wasmCapBv.toNat = wasmCapBv := bv64_ofNat_toNat wasmCapBv
     obtain ⟨wb', hwb', hm'⟩ := reassemble_work_bytes (avail := wb.length - 32)
       (workLen := wb.length) hmb (by omega) hwcLe (by omega) hwChkLen
-      (by simpa [hbvCap] using (by framecalc using hsep1 :
-        (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) memLen2 ⋆
-         cell64 (workPtr + 16#64) wasmCapBv ⋆ region (workPtr + 24#64) 8 ⋆
-         region memBase wasmCapBv.toNat ⋆ bytes (memBase + wasmCapBv) wChk ⋆
-         (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R)) m1))
-    exact hQ 0#64 wb' m1 hwb' (by framecalc using hm') (fun h => absurd h (by decide))
+      (by rw [hbvCap]; fperm! hsep1)
+    exact hQ 0#64 wb' m1 hwb' (fperm!% hm') (fun h => absurd h (by decide))
   sym =>
     fsteps_nogrp
     · tactic => exact hRet0Post
@@ -438,11 +413,11 @@ private theorem grind_wasm_host_post_guest
           sep_perm
         rw [hwasm_sp3] at hsep1
         obtain ⟨cb, hcbLen, hm_cb⟩ := region_to_bytes_len
-          (by framecalc using hsep1 : (region (memBase + certOffBv) clen64.toNat ⋆ _) m1)
+          (fperm!% hsep1 : (region (memBase + certOffBv) clen64.toNat ⋆ _) m1)
         exact grind_wasm_host_post_checker Γ PostProp Q X hChecker probPtr probLen auxPtr workPtr
           memBase wasmCapBv memLen2 certOffBv clen64 availBv pb ab cb wChk wb R m1
           hplen hplt hwlt hwl131 havail hwcLe hwcCap hco_cl_le hwChkLen hcbLen hmb hwasm_sp3
-          (by framecalc using hm_cb) hQ
+          (fperm!% hm_cb) hQ
 
 private theorem grind_wasm_host_else
     (Γ : Env) (PostProp : List UInt8 → Prop) (Q : Post [i64]) (X : XPost)
@@ -495,7 +470,7 @@ private theorem grind_wasm_host_else
           probPtr probLen auxPtr workPtr memBase availBv wasmCapBv
           certOffBv maxCertBv memLen2 status remFuel certLen pb ab wChk
           wb R m1 hplen hplt hwlt hwl131 hmb havail hwcLe hwcCap hcoLt
-          hwChkLen hlen_ge hlen_le (by framecalc using hsep1) hQ
+          hwChkLen hlen_ge hlen_le (fperm!% hsep1) hQ
 
 private theorem grind_wasm_host_copy_loop
     (Γ : Env) (Q : Post [i64]) (X : XPost)
@@ -547,22 +522,10 @@ private theorem grind_wasm_host_copy_loop
       fsteps_nogrp
       · tactic =>
           have hm_init_r := cell64_to_region
-            (by framecalc using hm_l : (cell64 (memBase + 1016#64) 0#64 ⋆ _) ml)
+            (fperm!% hm_l : (cell64 (memBase + 1016#64) 0#64 ⋆ _) ml)
           have hm_len_r := cell64_to_region
-            (by framecalc using hm_init_r : (cell64 (memBase + 16384#64) probLen ⋆ _) ml)
-          have hm_wasm_full :
-              ((region memBase 1016 ⋆ region (memBase + 1016#64) 8 ⋆
-                region (memBase + 1024#64) 15360 ⋆ region (memBase + 16384#64) 8 ⋆
-                region (memBase + 16392#64) pb.length ⋆
-                region (memBase + 16392#64 + probLen) (wasmCapBv.toNat - 16392 - pb.length)) ⋆
-               (cell64 workPtr memBase ⋆ cell64 (workPtr + 8#64) wasmCapBv ⋆
-                cell64 (workPtr + 16#64) wasmCapBv ⋆ bytes probPtr pb ⋆ R_tail)) ml := by
-            framecalc using hm_len_r
-          rw [← hwm_split] at hm_wasm_full
-          have hInv : WasmMemInv true workPtr memBase wasmCapBv wasmCapBv
-              (bytes probPtr pb ⋆ R_tail) ml :=
-            ⟨Nat.le_refl _, by framecalc using hm_wasm_full⟩
-          exact hElse ml hInv
+            (fperm!% hm_init_r : (cell64 (memBase + 16384#64) probLen ⋆ _) ml)
+          exact hElse ml ⟨Nat.le_refl _, by rw [hwm_split]; fperm! hm_len_r⟩
   | succ rem' ih =>
     intro iBv ml hi hm_l
     apply hJloop.1 (iBv, ()) ml
@@ -572,7 +535,7 @@ private theorem grind_wasm_host_copy_loop
           rename_i bs hbs _ _ _ hpk hmPost
           have hmReg := bytes_to_region_sep hmPost
           rw [hpk, hbs.1] at hmReg
-          exact ih (iBv + 1#64) _ (by wnf_omega) (by framecalc using hmReg)
+          exact ih (iBv + 1#64) _ (by wnf_omega) (fperm!% hmReg)
 
 private theorem grind_wasm_host_carve_work
     (workPtr wasmCapBv : BitVec 64) (wb : List UInt8) (R_pab : Mem 64 → Prop) (m : Mem 64)
@@ -600,15 +563,13 @@ private theorem grind_wasm_host_carve_work
   have hsumWork : (rsWork.map Prod.snd).sum = wb.length := by simp [rsWork]; omega
   have hm_parts := SliceCarve.region_split_many hconWork hsumWork (by omega) hm_wreg
   dsimp only [rsWork, SliceCarve.regionSeq_cons, SliceCarve.regionSeq_nil] at hm_parts
-  obtain ⟨v0, hm_v0⟩ := region_to_cell64 (by framecalc using hm_parts : (region workPtr 8 ⋆ _) m)
-  obtain ⟨v1, hm_v1⟩ := region_to_cell64
-    (by framecalc using hm_v0 : (region (workPtr + 8#64) 8 ⋆ _) m)
-  obtain ⟨v2, hm_v2⟩ := region_to_cell64
-    (by framecalc using hm_v1 : (region (workPtr + 16#64) 8 ⋆ _) m)
+  obtain ⟨v0, hm_v0⟩ := region_to_cell64 (fperm!% hm_parts : (region workPtr 8 ⋆ _) m)
+  obtain ⟨v1, hm_v1⟩ := region_to_cell64 (fperm!% hm_v0 : (region (workPtr + 8#64) 8 ⋆ _) m)
+  obtain ⟨v2, hm_v2⟩ := region_to_cell64 (fperm!% hm_v1 : (region (workPtr + 16#64) 8 ⋆ _) m)
   obtain ⟨wChk, hwChkLen, hm_chk⟩ := region_to_bytes_len
-    (by framecalc using hm_v2 :
+    (fperm!% hm_v2 :
       (region (workPtr + 32#64 + wasmCapBv) (wb.length - 32 - wasmCapBv.toNat) ⋆ _) m)
-  exact ⟨v0, v1, v2, wChk, hwChkLen, by framecalc using hm_chk⟩
+  exact ⟨v0, v1, v2, wChk, hwChkLen, fperm!% hm_chk⟩
 
 private theorem grind_wasm_host_carve_wasm
     (probLen memBase wasmCapBv : BitVec 64) (pb : List UInt8) (R_outer : Mem 64 → Prop)
@@ -651,11 +612,10 @@ private theorem grind_wasm_host_carve_wasm
     rw [h1, h2, h3, h4]
     sep_perm
   rw [hwm_split] at hm
-  obtain ⟨vInit, hm_init⟩ := region_to_cell64
-    (by framecalc using hm : (region (memBase + 1016#64) 8 ⋆ _) m)
+  obtain ⟨vInit, hm_init⟩ := region_to_cell64 (fperm!% hm : (region (memBase + 1016#64) 8 ⋆ _) m)
   obtain ⟨vLen, hm_len⟩ := region_to_cell64
-    (by framecalc using hm_init : (region (memBase + 16384#64) 8 ⋆ _) m)
-  exact ⟨vInit, vLen, hwm_split, by framecalc using hm_len⟩
+    (fperm!% hm_init : (region (memBase + 16384#64) 8 ⋆ _) m)
+  exact ⟨vInit, vLen, hwm_split, fperm!% hm_len⟩
 
 private theorem grind_wasm_host_stores
     (Γ : Env) (PostProp : List UInt8 → Prop) (Q : Post [i64]) (X : XPost)
@@ -733,13 +693,13 @@ private theorem grind_wasm_host_stores
   let R_pab : Mem 64 → Prop := bytes probPtr pb ⋆ bytes auxPtr ab ⋆ R
   obtain ⟨v0, v1, v2, wChk, hwChkLen, hm_cw⟩ :=
     grind_wasm_host_carve_work workPtr wasmCapBv wb R_pab m
-      (by dsimp only [R_pab]; framecalc using hm) hwlt hwcLe hwc131
+      (by dsimp only [R_pab]; fperm! hm) hwlt hwcLe hwc131
   let R_outer : Mem 64 → Prop :=
     cell64 workPtr v0 ⋆ cell64 (workPtr + 8#64) v1 ⋆ cell64 (workPtr + 16#64) v2 ⋆
       region (workPtr + 24#64) 8 ⋆ bytes (memBase + wasmCapBv) wChk ⋆ R_pab
   obtain ⟨vInit, vLen, hwm_split, hm_wasm⟩ :=
     grind_wasm_host_carve_wasm probLen memBase wasmCapBv pb R_outer m
-      (by dsimp only [R_outer, memBase]; framecalc using hm_cw) hplen hwc131 hwcCap hplCap
+      (by dsimp only [R_outer, memBase]; fperm! hm_cw) hplen hwc131 hwcCap hplCap
   let R_tail : Mem 64 → Prop :=
     region (workPtr + 24#64) 8 ⋆ bytes (memBase + wasmCapBv) wChk ⋆ bytes auxPtr ab ⋆ R
   let R_rest : Mem 64 → Prop :=
@@ -751,7 +711,7 @@ private theorem grind_wasm_host_stores
       cell64 (workPtr + 16#64) v2 ⋆ cell64 (memBase + 1016#64) vInit ⋆
       cell64 (memBase + 16384#64) vLen ⋆ R_rest) m := by
     dsimp only [R_rest, R_tail, R_outer, R_pab] at hm_wasm ⊢
-    framecalc using hm_wasm
+    fperm! hm_wasm
   sym =>
     fsteps_nogrp
     tactic =>
@@ -760,7 +720,7 @@ private theorem grind_wasm_host_stores
       refine grind_wasm_host_copy_loop Γ Q X probPtr probLen workPtr
         memBase wasmCapBv pb R_tail Jloop _ hJloop hplen hplt hwm_split ?_
         pb.length 0#64 _ (by simp)
-        (by dsimp only [R_rest, R_tail] at hm4 ⊢; framecalc using hm4)
+        (by dsimp only [R_rest, R_tail] at hm4 ⊢; fperm! hm4)
       intro ml hInv
       exact grind_wasm_host_else Γ PostProp Q X hGuest hChecker
         probPtr probLen auxPtr workPtr memBase availBv wasmCapBv

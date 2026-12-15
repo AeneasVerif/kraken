@@ -95,17 +95,16 @@ private theorem searchArrs_subset_all : searchArrs ⊆ ArrayFieldTag.all := by d
 
 private theorem det_fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (Eq (h.At hp) ⋆ R) m) : loadVal m i64 hp = some h.d.mv := by
-  have htake : h.toBytes.take 32 = h.d.toBytes := FullHdr.slice_d h
-  have hlen : h.toBytes.length = 1152 := FullHdr.toBytes_length h
-  have hsep := Mem.At_append_sep (h.toBytes.take 32) (h.toBytes.drop 32) hp (by simp [hlen])
-  rw [List.take_append_drop, htake, KissatDimacs.toBytes_length] at hsep
-  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m := by
-    fperm (sep_mono (P' := Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (h.toBytes.drop 32))
-      (fun _ ht => (congrFun hsep _).mp ht) hm)
-  have hcell : ∃ F : Mem 64 → Prop, (cell64 hp h.d.mv ⋆ F) m := by
-    framecalc using hm_d
-  obtain ⟨_, hF⟩ := hcell
-  exact loadVal_cell64 hF
+  have hl : h.toBytes.length = 1152 := FullHdr.toBytes_length h
+  have hmv : h.toBytes.take 8 = Int.toBytes 8 h.d.mv.toInt := by
+    rw [show h.toBytes.take 8 = (h.toBytes.take 32).take 8 by rw [List.take_take]; rfl,
+      FullHdr.slice_d]
+    simpa using KissatDimacs.slice_mv h.d
+  have hsep := Mem.At_append_sep (h.toBytes.take 8) (h.toBytes.drop 8) hp (by simp [hl])
+  rw [List.take_append_drop, hmv] at hsep
+  change (Eq (h.toBytes.At hp) ⋆ R) m at hm
+  rw [hsep] at hm
+  simpa using loadVal_toBytes_bits (n := 64) (a := hp) (x := h.d.mv.toInt) (by decide) (fperm% hm)
 
 private theorem det_searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' : ArrVals}
     (heq : ∀ a ∈ preprocessArrs, vs' a = vs a) (hsp : SearchSparseInv F0 h vs) :
@@ -164,7 +163,7 @@ private theorem det_seeded_merge_prep {hp : BitVec 64} {h' : FullHdr} {ext' : Li
     rw [hset_in, hset_rest] at hm
     rw [ArrSet.carve preprocessArrs preprocessArrs_subset_all
       ArrayFieldTag.all_nodup preprocessArrs_nodup]
-    framecalc using hm
+    fperm! hm
 
 private theorem det_seeded_call_preprocess {Γ : Env}
     {Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop} (hOk : CompactOkFrame Ok)
@@ -395,7 +394,7 @@ private theorem solve_bytes_l30_det_wp {Γ : Env} {ρ₁ : Placement}
           dsimp only [hp]
           rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
           simp only [arrAtom] at hm
-          framecalc using hm
+          fperm! hm
         c0_hcall hExtend
         refine ⟨h1, vs1.values, vs1.flags, vs1.extend_stk,
           bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
@@ -427,11 +426,12 @@ private theorem solve_bytes_l30_det_wp {Γ : Env} {ρ₁ : Placement}
           have he : vs2.extend_stk = vs1.extend_stk := rfl
           rw [hv, hf, he]
           dsimp only [hp]
-          framecalc using hm2
+          fperm! hm2
         clear hm2
         have hvl2 : vs2.values.length = expectedArrLen h1 .values :=
           hl2 .values (ArrayFieldTag.mem_all _)
         let h_mv := (h1.set_d_mv h0.d.mv).set_bva_cap (h1.max_vars - h0.d.mv)
+        ffocus [Eq (h1.At hp)] at hm2_all as (F_tail, hF_tail)
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -494,10 +494,11 @@ private theorem solve_bytes_l30_det_wp {Γ : Env} {ρ₁ : Placement}
                         ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
                         Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m_x :=
                     sep_mono2 hhdr_split (fun _ hv => sep_mono hval_b hv) m_x hm_x
-                  framecalc using hm'
+                  fperm! hm'
                 refine hconv _ ?_
+                funfocus F_tail at *
                 dsimp only [hp, h_mv]
-                framecalc
+                fperm!
               intro rchk d' m_chk hrchk hm_chk
               dsimp only [hp] at hm_chk
               have hval_load :
@@ -505,7 +506,7 @@ private theorem solve_bytes_l30_det_wp {Γ : Env} {ρ₁ : Placement}
                     (work_ptr + BitVec.ofNat 64 (alignPad work_ptr + 2368)) = some h1.values := by
                 have hcell_chk : ∃ F : Mem 64 → Prop,
                     (cell64 (hp + 64#64) h1.values ⋆ F) m_chk := by
-                  dsimp only [hp]; framecalc using hm_chk
+                  dsimp only [hp]; fperm! hm_chk
                 obtain ⟨_, hFc⟩ := hcell_chk
                 have ha_eq : hp + 64#64 =
                     work_ptr + BitVec.ofNat 64 (alignPad work_ptr + 2368) := by
@@ -517,46 +518,16 @@ private theorem solve_bytes_l30_det_wp {Γ : Env} {ρ₁ : Placement}
                   array64 (hp - 2304#64) ext1 ⋆
                   ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
                   Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R) m_chk := by
-                have hreg1120 : ∀ m_r,
-                    (region (hp + 32#64) 32 ⋆ cell64 (hp + 64#64) h1.values ⋆
-                      region (hp + 72#64) 1080) m_r →
-                    region (hp + 32#64) 1120 m_r := by
-                  intro m_r hr_m
-                  have hc_reg : ∀ mc, cell64 (hp + 64#64) h1.values mc →
-                      region (hp + 64#64) 8 mc := by
-                    intro mc hmc
-                    unfold cell64 at hmc
-                    have hlen8 : (Int.toBytes 8 h1.values.toInt).length = 8 :=
-                      Int.toBytes_length _ _
-                    exact hlen8 ▸ bytes_to_region hmc
-                  have hr12 : ∀ mr',
-                      (region (hp + 32#64) 32 ⋆ cell64 (hp + 64#64) h1.values) mr' →
-                      (region (hp + 32#64) 32 ⋆ region (hp + 64#64) 8) mr' :=
-                    fun m' hm' =>
-                      sep_mono2 (P1 := region (hp + 32#64) 32) (fun _ h => h) hc_reg m' hm'
-                  have hr2' : ((region (hp + 32#64) 32 ⋆ region (hp + 64#64) 8) ⋆
-                      region (hp + 72#64) 1080) m_r :=
-                    sep_mono hr12 hr_m
-                  have hmrg1 : (region (hp + 32#64) 32 ⋆ region (hp + 64#64) 8) =
-                      region (hp + 32#64) 40 := by
-                    have hsp := region_split (a := hp + 32#64) (n1 := 32) (n2 := 8) (by decide)
-                    rw [show hp + 64#64 = (hp + 32#64) + 32#64 by bv_omega, ← hsp]
-                  have hmrg2 : (region (hp + 32#64) 40 ⋆ region (hp + 72#64) 1080) =
-                      region (hp + 32#64) 1120 := by
-                    have hsp := region_split (a := hp + 32#64) (n1 := 40) (n2 := 1080) (by decide)
-                    rw [show hp + 72#64 = (hp + 32#64) + 40#64 by bv_omega, ← hsp]
-                  rw [hmrg1, hmrg2] at hr2'
-                  exact hr2'
-                have hm_chk' : ((region (hp + 32#64) 32 ⋆ cell64 (hp + 64#64) h1.values ⋆
-                      region (hp + 72#64) 1080) ⋆
-                    (bytes cnf_ptr cnfBytes ⋆ Eq (d'.At hp) ⋆
-                      bytes h1.values (vs2.values.map UInt8.ofBitVec) ⋆
-                      array64 (hp - 2304#64) ext1 ⋆
-                      ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
-                      Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m_chk := by
-                  dsimp only [hp] at *; framecalc using hm_chk
-                have hm_chk_reg' := sep_mono hreg1120 hm_chk'
-                framecalc using hm_chk_reg'
+                have hc8 : ∀ mc, cell64 (hp + 64#64) h1.values mc → region (hp + 64#64) 8 mc :=
+                  fun _ h => Int.toBytes_length 8 h1.values.toInt ▸ bytes_to_region h
+                have hsp1 := region_split (a := hp + 32#64) (n1 := 40) (n2 := 1080) (by decide)
+                have hsp2 := region_split (a := hp + 32#64) (n1 := 32) (n2 := 8) (by decide)
+                rw [show (40 + 1080 : Nat) = 1120 from rfl,
+                  show (hp + 32#64) + BitVec.ofNat 64 40 = hp + 72#64 by bv_omega] at hsp1
+                rw [show (32 + 8 : Nat) = 40 from rfl,
+                  show (hp + 32#64) + BitVec.ofNat 64 32 = hp + 64#64 by bv_omega] at hsp2
+                rw [hsp1, hsp2]; dsimp only [hp] at *
+                fsep_apply [hc8] at hm_chk; fperm hm_chk
               have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m_chk :=
                 restore_work_region_from_vals hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 hreg
                   (by dsimp only [hp] at hm_chk_reg; exact hm_chk_reg)
@@ -598,8 +569,9 @@ private theorem solve_bytes_l30_det_wp {Γ : Env} {ρ₁ : Placement}
                   simp_all) ?_
               refine restore_work_region_from_hdr (hh := h_mv)
                 hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 hreg ?_
+              rw [hF_tail] at *
               dsimp only [h_mv]
-              framecalc
+              fperm!
     · ftactic =>
         exact hk_done.1 r m hr
           (fun eq20 =>
@@ -642,7 +614,7 @@ private theorem solve_bytes_post_prep_det_wp {Γ : Env}
     · ftactic =>
         have heq10 : pp = 10#64 := by assumption
         exact ⟨h2, ext2, vs2, hm62, hcomp2, hb2, hl2, .inr (.inl rfl),
-          fun h => absurd h (by decide), fun _ => h10_2 heq10, (by framecalc using hm2)⟩
+          fun h => absurd h (by decide), fun _ => h10_2 heq10, (fperm!% hm2)⟩
     · ftactic =>
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
           (detL30Inv cnf_ptr work_ptr cnfBytes h0 cnf Pad R) ?_ ?_
@@ -678,16 +650,16 @@ private theorem solve_bytes_post_prep_det_wp {Γ : Env}
                       fun rs h3 ext3 vs3 m3 hm63 hcomp3 hb3 hl3 hrs h20_3 h10_3 hm3 => ?_
                     · dsimp only [h2_rng]
                       rw [← ArrSet.congr_hdr (h := h2) (h' := h2_rng) rfl]
-                      framecalc
+                      fperm!
                     · sym =>
                         fsteps_nogrp
                         ftactic =>
                           exact ⟨h3, ext3, vs3, hm63, hcomp3, hb3, hl3, hrs, h20_3, h10_3,
-                            (by framecalc using hm3)⟩
+                            (fperm!% hm3)⟩
             · ftactic =>
                 exact ⟨h2, ext2, vs2, hm62, hcomp2, hb2, hl2, .inl rfl,
                   fun h => absurd h (by decide), fun h => absurd h (by decide),
-                  (by framecalc using hm2)⟩
+                  (fperm!% hm2)⟩
 
 private theorem solve_bytes_post_parse_det_wp {Γ : Env} {ρ₁ : Placement}
     {Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop} (hOk : CompactOkFrame Ok)
@@ -752,9 +724,9 @@ private theorem solve_bytes_post_parse_det_wp {Γ : Env} {ρ₁ : Placement}
   clear hk
   rw [wp_load]
   dsimp only [Arg.val]
-  refine ⟨h1.d.mv, det_fullHdr_load_mv (by framecalc using hm1), ?_⟩
+  refine ⟨h1.d.mv, det_fullHdr_load_mv (fperm!% hm1), ?_⟩
   refine det_seeded_call_preprocess hOk Pad hPrep (R := region work_ptr (alignPad work_ptr) ⋆ R)
-    hok1 hm61 hcomp1 hb1 hl1 hsp1 hlvl1 (by framecalc using hm1)
+    hok1 hm61 hcomp1 hb1 hl1 hsp1 hlvl1 (fperm!% hm1)
     fun pp h2 ext2 vs2 m2 hok2 hm62 hcomp2 hb2 hl2 hpp h20_2 h1_2 h10_2 hm2 => ?_
   sym =>
     fsteps_nogrp
@@ -765,7 +737,7 @@ private theorem solve_bytes_post_parse_det_wp {Γ : Env} {ρ₁ : Placement}
             Ref.shiftDownCnf_unsat (parseDimacs_cnfVarsPos hparse) (h20_2 heq20)⟩)
           (fun _ h10 => absurd h10 (by decide)) ?_
         exact restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad) hwlen hfit_w hmd0 hm62
-          hcomp2 hb2 hl2 (fun mb hmb => hreg mb (by framecalc using hmb)) (by framecalc using hm2)
+          hcomp2 hb2 hl2 (fun mb hmb => hreg mb (fperm!% hmb)) (fperm!% hm2)
     · ftactic =>
         refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
           (detL30Inv cnf_ptr work_ptr cnfBytes h0 cnf Pad R) ?_ ?_
@@ -773,10 +745,10 @@ private theorem solve_bytes_post_parse_det_wp {Γ : Env} {ρ₁ : Placement}
           rw [hmv_eq]
           exact solve_bytes_l30_det_wp (Pad := swpSchedRegion h0 ⋆ Pad) hExtend hCheck hAll0
             hfit_cnf hw_fit64 hfit_w hwlen hmd0 hb0 hparse hm63 hcomp3 hb3 hl3 hrv h20_3 h10_3
-            (fun mb hmb => hreg mb (by framecalc using hmb)) (by framecalc using hm_j) hk_done.1
+            (fun mb hmb => hreg mb (fperm!% hmb)) (fperm!% hm_j) hk_done.1
         · intro J hJ
           exact solve_bytes_post_prep_det_wp hOk Pad hSearch hok2 hm62 hcomp2 hb2 hl2 hpp
-            (by assumption) h1_2 h10_2 (by framecalc using hm2) hJ
+            (by assumption) h1_2 h10_2 (fperm!% hm2) hJ
 
 /-! ## 3. Public Relocation-Aware Post-Init Pipeline -/
 
@@ -902,7 +874,7 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
         fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by sep_perm)
     unfold SearchPrepMem
     dsimp only [hp]
-    framecalc using hm'
+    fperm! hm'
   c0_hcall hParseBody
   refine ⟨h0, ext0, vs0, cnf_ptr, cnfBytes, j, region work_ptr (alignPad work_ptr) ⋆ R,
     hInCnf, rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
@@ -962,8 +934,8 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
           · cases h10
         · dsimp only [hp] at hm1_all
           exact restore_work_region_from_hdr (Pad := swpSchedRegion h0 ⋆ Pad) hwlen hfit_w hmd0
-            hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (by framecalc using hmb))
-            (by framecalc using hm1_all)
+            hm61 hcomp1 hb1 hl1' (fun mb hmb => hreg mb (fperm!% hmb))
+            (fperm!% hm1_all)
     · ftactic =>
         have heq1 : pb = 1#64 := by assumption
         have hno_unit : Solver.UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → False :=
@@ -988,7 +960,7 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
         have hmv_eq : h1.d.mv = h0.d.mv := by simpa using congrArg FullHdrCfg.mv hce1
         exact solve_bytes_post_parse_det_wp hOk Pad hPrep hSearch hExtend hCheck hAll0 hfit_cnf
           hw_fit64 hfit_w hwlen hmd0 hb0 hparse hmv_eq hok1 hm61 hcomp1 hb1 hl1' hsp1' hlvl1 hreg
-          (by framecalc using hm1_all) hk_nu.1
+          (fperm!% hm1_all) hk_nu.1
 
 /-! ## 4. Bridge From `InitStateHdrOk` to `solve_bytes_after_init_det_wp` -/
 
@@ -1053,7 +1025,7 @@ private theorem det_init_arrs_mem_to_arrSet {hd : FullHdr} {avail : Nat}
     sep_emp, arrAtom, detInitVsOfDynArrs, i8, i32, array64_eq_array] at hm ⊢
   dsimp only [Spec.Internal.initPad, Spec.Internal.initPadBytes, Spec.Internal.initPadU32A,
     Spec.Internal.initPadU32B, Spec.Internal.initPadU32C]
-  framecalc using hm
+  fperm! hm
 
 private theorem det_init_arr_regions_to_init_regs {hd : FullHdr} {avail : Nat}
     (hmd : hd.min_depth.toNat = Spec.Internal.fullMinDepthOf hd.max_vars.toNat)
@@ -1077,7 +1049,7 @@ private theorem det_init_arr_regions_to_init_regs {hd : FullHdr} {avail : Nat}
     Nat.mul_comm hd.wcap.toNat 4, Nat.mul_comm hd.red_cap.toNat 4,
     Nat.mul_comm hd.extend_cap.toNat 4, Nat.mul_comm hd.scratch_cap.toNat 4] at hm
   dsimp only [Proofs.Internal.initArrsRegionsMem, Spec.Internal.initPad] at hm ⊢
-  framecalc using hm
+  fperm! hm
 
 private theorem det_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail : Nat}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {j : Nat} {rest : List UInt8}
@@ -1350,12 +1322,12 @@ public theorem det_init_workspace_to_after_init_wp {Γ : Env} {ρ₁ : Placement
           Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304)) m_body := by
       dsimp only [Spec.Internal.initPad, Pad] at hbdy ⊢
       rw [hswp_eq] at hbdy
-      framecalc using hbdy
+      fperm hbdy
     have hbdy1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
         (ArrRegionSet h0 ArrayFieldTag.all ⋆
           Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304))) m_body := by
       have hwb : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
-      rw [← hwb]; framecalc using hbdy0
+      rw [← hwb]; fperm hbdy0
     have hm1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
         region (hp + 1152#64) (((wlen - alignPad work_ptr) - 2304) - 1152)) m_body :=
       sep_mono_r
@@ -1378,7 +1350,7 @@ public theorem det_init_workspace_to_after_init_wp {Γ : Env} {ρ₁ : Placement
         (n2 := (wlen - alignPad work_ptr) - 2304) (by omega)
       rwa [← hsum2] at hsp
     rw [hsp_wb, hsp_hp]
-    framecalc using hm1
+    fperm hm1
   have hm_out : (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
       ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆
       (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m' := by
@@ -1388,7 +1360,7 @@ public theorem det_init_workspace_to_after_init_wp {Γ : Env} {ρ₁ : Placement
         (bytes cnf_ptr cnfBytes ⋆ array64 work_base ext0 ⋆ Eq (h0.At hp) ⋆
           (region work_ptr (alignPad work_ptr) ⋆ R))) m' := by
       dsimp only [work_base, hp]
-      framecalc using hm'
+      fperm hm'
     have hm2' : ((ArrSet h0 ArrayFieldTag.all vs0 ⋆
           Spec.Internal.initPad h0 ((wlen - alignPad work_ptr) - 2304)) ⋆
         (bytes cnf_ptr cnfBytes ⋆ array64 work_base ext0 ⋆ Eq (h0.At hp) ⋆
@@ -1396,7 +1368,7 @@ public theorem det_init_workspace_to_after_init_wp {Γ : Env} {ρ₁ : Placement
       sep_mono (fun _ hx => det_init_arrs_mem_to_arrSet a hx) hm1'
     dsimp only [Spec.Internal.initPad] at hm2'
     dsimp only [Pad]; rw [hswp_eq]
-    framecalc using hm2'
+    fperm hm2'
   exact solve_bytes_after_init_det_wp hOk_c Pad (hParseBody Pad) (hPrep Pad) (hSearch Pad)
     hExtend hCheck hInCnf hAll0 hfit_cnf hw_fit64 hfit_w hwlen hhp_ne ⟨hAll0, hSwp0⟩ hm60 hsb0
     hmd_le hlen0 (det_init_sparse_inv_empty hsOk a) hsOk.parse_ok hsOk.j_le hsOk.drop_eq
