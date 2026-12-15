@@ -28,8 +28,39 @@ open LeanQbe.T.Amd64
 
 /-! ## 1. AST Bounds & `okGuardsFull` -/
 
+private theorem add_succ_comm4 (a b : Nat) : a + (b + 1) = a + 1 + b := by
+  rw [Nat.add_comm b 1, ← Nat.add_assoc]
+private theorem add_assoc_swap4 (a b c : Nat) : a + b + c = b + (a + c) := by
+  rw [Nat.add_comm a b, Nat.add_assoc]
+private theorem add_1_eq4 (a b : Nat) : a + b + 1 = 1 + a + b := by
+  rw [Nat.add_comm _ 1, ← Nat.add_assoc]
+private theorem add_1_jnz4 (a b c : Nat) : a + (b + c) + 1 = 1 + a + b + c := by
+  rw [Nat.add_comm _ 1, ← Nat.add_assoc, ← Nat.add_assoc]
+private theorem add_1_grp4 (a b c : Nat) : a + (b + c) + 1 = 1 + b + a + c := by
+  rw [Nat.add_comm _ 1, ← Nat.add_assoc, ← Nat.add_assoc, Nat.add_assoc 1 a b,
+    Nat.add_comm a b, ← Nat.add_assoc]
+private theorem add_sub1_eq4 (a b : Nat) : a - 1 - b = a - (b + 1) := by
+  rw [Nat.sub_sub, Nat.add_comm]
+private theorem le_sub1_of_add1_le4 {a b : Nat} (h : a + 1 ≤ b) : a ≤ b - 1 :=
+  Nat.le_sub_of_add_le h
+private theorem lt_of_add_lt_left4 {a b c d : Nat} (h : a + (b + c) < d) : a + b < d :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_right b c) a) h
+private theorem lt_of_add_lt_right4 {a b c d : Nat} (h : a + (b + c) < d) : a + c < d :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_left c b) a) h
+private theorem lt_of_add_add_lt4 {a b c d : Nat} (h : a + (b + c) < d) : a + b + c < d := by
+  rwa [Nat.add_assoc]
+private theorem lt_of_add_le_lt4 {a b c d : Nat} (h1 : b ≤ c) (h2 : a + c < d) : a + b < d :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_left h1 a) h2
+private theorem u32_ne_zero_of_pos4 {x : UInt32} (h : 0 < x.toNat) : x ≠ 0 :=
+  fun hz => Nat.ne_of_gt h (by rw [hz]; rfl)
+
 theorem nodeCount0_pos (n : TFlat0) : 0 < nodeCount0 n := by
-  cases n <;> dsimp only [nodeCount0] <;> omega
+  cases n <;> dsimp only [nodeCount0]
+  all_goals
+    first
+    | exact Nat.zero_lt_one
+    | exact Nat.add_pos_left Nat.zero_lt_one _
+    | exact Nat.add_pos_left (Nat.add_pos_left Nat.zero_lt_one _) _
 
 /-- Total AST node count over a worklist of `TFlat0` nodes. -/
 @[expose] def workNodeCount0 : List TFlat0 → Nat
@@ -39,8 +70,8 @@ theorem nodeCount0_pos (n : TFlat0) : 0 < nodeCount0 n := by
 theorem workNodeCount0_append (xs ys : List TFlat0) :
     workNodeCount0 (xs ++ ys) = workNodeCount0 xs + workNodeCount0 ys := by
   induction xs with
-  | nil => dsimp only [List.nil_append, workNodeCount0]; omega
-  | cons x xs ih => dsimp only [List.cons_append, workNodeCount0]; rw [ih]; omega
+  | nil => exact (Nat.zero_add _).symm
+  | cons x xs ih => dsimp only [List.cons_append, workNodeCount0]; rw [ih, Nat.add_assoc]
 
 theorem workNodeCount0_map_snd (bs : List (List Ty0 × TFlat0)) :
     workNodeCount0 (bs.map Prod.snd) = blocksNodeCount0 bs := by
@@ -126,8 +157,8 @@ end
 theorem workBinderCount0_append (xs ys : List TFlat0) :
     workBinderCount0 (xs ++ ys) = workBinderCount0 xs + workBinderCount0 ys := by
   induction xs with
-  | nil => dsimp only [List.nil_append, workBinderCount0]; omega
-  | cons x xs ih => dsimp only [List.cons_append, workBinderCount0]; rw [ih]; omega
+  | nil => exact (Nat.zero_add _).symm
+  | cons x xs ih => dsimp only [List.cons_append, workBinderCount0]; rw [ih, Nat.add_assoc]
 
 theorem workMaxJumpArity0_append (xs ys : List TFlat0) :
     workMaxJumpArity0 (xs ++ ys) = max (workMaxJumpArity0 xs) (workMaxJumpArity0 ys) := by
@@ -150,8 +181,8 @@ theorem workMaxJumpArity0_map_snd (bs : List (List Ty0 × TFlat0)) :
 theorem workArgCount0_append (xs ys : List TFlat0) :
     workArgCount0 (xs ++ ys) = workArgCount0 xs + workArgCount0 ys := by
   induction xs with
-  | nil => dsimp only [List.nil_append, workArgCount0]; omega
-  | cons x xs ih => dsimp only [List.cons_append, workArgCount0]; rw [ih]; omega
+  | nil => exact (Nat.zero_add _).symm
+  | cons x xs ih => dsimp only [List.cons_append, workArgCount0]; rw [ih, Nat.add_assoc]
 
 /-- Decidable `UInt32` overflow-safety bounds for variables, slots, scopes, labels, and uses. -/
 @[expose] def TFlatFn0.boundsFitU32 (fn : TFlatFn0) : Bool :=
@@ -211,6 +242,15 @@ theorem u32_sub1_toNat {x : UInt32} (hx : 0 < x.toNat) :
 theorem u32_add1_toNat {x : UInt32} (hx : x.toNat + 1 < 2 ^ 32) :
     (x + 1).toNat = x.toNat + 1 := by
   rw [UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt hx]
+
+private theorem u32_sub1_eq_of_succ4 {x : UInt32} {m : Nat} (h : x.toNat = m + 1) :
+    (x - 1).toNat = m := by
+  rw [u32_sub1_toNat (h ▸ Nat.zero_lt_succ m), h]; exact Nat.add_sub_cancel m 1
+
+private theorem u32_add_ofNat_lt4 {a : UInt32} {m : Nat} (h : a.toNat + m < 2 ^ 32) :
+    (a + UInt32.ofNat m).toNat = a.toNat + m := by
+  rw [UInt32.toNat_add, u32_toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h), Nat.mod_eq_of_lt h]
 
 theorem u32_add_zero (a : UInt32) : a + UInt32.ofNat 0 = a := by
   apply u32_ext_toNat
@@ -317,13 +357,10 @@ theorem preRunAux0_succ {fuel : UInt32} (hf : fuel ≠ 0) (nextSc : UInt32) (st 
         (preStepPush0 cur (preNoteNode0 cur.scope cur.venv cur.node st) nextSc rest).nextScope
         (preStepPush0 cur (preNoteNode0 cur.scope cur.venv cur.node st) nextSc rest).st
         (preStepPush0 cur (preNoteNode0 cur.scope cur.venv cur.node st) nextSc rest).work := by
-  have hpos : 0 < fuel.toNat := by
-    rcases Nat.eq_zero_or_pos fuel.toNat with hz | hp
-    · exact absurd (u32_ext_toNat hz) hf
-    · exact hp
+  have hpos : 0 < fuel.toNat :=
+    (Nat.eq_zero_or_pos fuel.toNat).elim (fun hz => absurd (u32_ext_toNat hz) hf) id
   obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hpos)
-  have hsub : (fuel - 1).toNat = m := by rw [u32_sub1_toNat hpos, hm]; omega
-  dsimp only [preRunAux0]; rw [hm, hsub]; rfl
+  dsimp only [preRunAux0]; rw [hm, u32_sub1_eq_of_succ4 hm]; rfl
 
 theorem regaRunAux0_succ {fuel : UInt32} (hf : fuel ≠ 0) (esc : Array Nat) (st : RegaSt0)
     (ctrl : CtrlSt0) (cur : RegaTask0) (rest : List RegaTask0) :
@@ -332,13 +369,10 @@ theorem regaRunAux0_succ {fuel : UInt32} (hf : fuel ≠ 0) (esc : Array Nat) (st
         (regaStep0 esc cur (regaPrependLbl0 cur st ctrl) ctrl rest).st
         (regaStep0 esc cur (regaPrependLbl0 cur st ctrl) ctrl rest).ctrl
         (regaStep0 esc cur (regaPrependLbl0 cur st ctrl) ctrl rest).work := by
-  have hpos : 0 < fuel.toNat := by
-    rcases Nat.eq_zero_or_pos fuel.toNat with hz | hp
-    · exact absurd (u32_ext_toNat hz) hf
-    · exact hp
+  have hpos : 0 < fuel.toNat :=
+    (Nat.eq_zero_or_pos fuel.toNat).elim (fun hz => absurd (u32_ext_toNat hz) hf) id
   obtain ⟨m, hm⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hpos)
-  have hsub : (fuel - 1).toNat = m := by rw [u32_sub1_toNat hpos, hm]; omega
-  dsimp only [regaRunAux0]; rw [hm, hsub]; rfl
+  dsimp only [regaRunAux0]; rw [hm, u32_sub1_eq_of_succ4 hm]; rfl
 
 theorem preRunAux0_snd_eq_preWorkLoop0 (fuel nextSc : UInt32) (st : PreSt0)
     (work : List PreItem0) :
@@ -351,16 +385,14 @@ theorem preRunAux0_snd_eq_preWorkLoop0 (fuel nextSc : UInt32) (st : PreSt0)
   | ind m ih =>
     intro fuel nextSc st work hfuel
     rw [preWorkLoop0.eq_def]
-    split
-    · subst_vars; rfl
-    · rename_i hne
+    by_cases hne : fuel = 0
+    · subst hne; simp only [↓reduceDIte]; rfl
+    · simp only [hne, ↓reduceDIte]
       cases work with
       | nil => rw [preRunAux0_nil]
       | cons cur rest =>
-        rw [preRunAux0_succ hne]
-        dsimp only
-        have hlt : (fuel - 1).toNat < m := hfuel ▸ u32Sub1Lt0 fuel hne
-        exact ih (fuel - 1).toNat hlt (fuel - 1) _ _ _ rfl
+        rw [preRunAux0_succ hne]; dsimp only
+        exact ih (fuel - 1).toNat (hfuel ▸ u32Sub1Lt0 fuel hne) (fuel - 1) _ _ _ rfl
 
 theorem regaRunAux0_fst_eq_regaWorkLoop0 (fuel : UInt32) (esc : Array Nat) (st : RegaSt0)
     (ctrl : CtrlSt0) (work : List RegaTask0) :
@@ -374,16 +406,14 @@ theorem regaRunAux0_fst_eq_regaWorkLoop0 (fuel : UInt32) (esc : Array Nat) (st :
   | ind m ih =>
     intro fuel st ctrl work hfuel
     rw [regaWorkLoop0.eq_def]
-    split
-    · subst_vars; rfl
-    · rename_i hne
+    by_cases hne : fuel = 0
+    · subst hne; simp only [↓reduceDIte]; rfl
+    · simp only [hne, ↓reduceDIte]
       cases work with
       | nil => rw [regaRunAux0_nil]
       | cons cur rest =>
-        rw [regaRunAux0_succ hne]
-        dsimp only
-        have hlt : (fuel - 1).toNat < m := hfuel ▸ u32Sub1Lt0 fuel hne
-        exact ih (fuel - 1).toNat hlt (fuel - 1) _ _ _ rfl
+        rw [regaRunAux0_succ hne]; dsimp only
+        exact ih (fuel - 1).toNat (hfuel ▸ u32Sub1Lt0 fuel hne) (fuel - 1) _ _ _ rfl
 
 theorem preWorkNodeCount0_children (cur : PreItem0) (st1 : PreSt0) (nextSc : UInt32)
     (rest : List PreItem0) :
@@ -395,63 +425,45 @@ theorem preWorkNodeCount0_children (cur : PreItem0) (st1 : PreSt0) (nextSc : UIn
         blocksNodeCount0 bs + workNodeCount0 (w.map PreItem0.node) := by
     intro bs
     induction bs with
-    | nil =>
-      intro _ _ _ _
-      dsimp only [prePushGroup0, blocksNodeCount0]
-      exact (Nat.zero_add _).symm
+    | nil => intro _ _ _ _; exact (Nat.zero_add _).symm
     | cons p bs ih =>
-      intro venv st s w
-      rcases p with ⟨pts, b⟩
+      intro venv st s w; rcases p with ⟨pts, b⟩
       dsimp only [prePushGroup0, prePushOne0]
-      rw [ih, List.map_cons]
-      dsimp only [workNodeCount0, blocksNodeCount0]
-      omega
+      rw [ih, List.map_cons]; dsimp only [workNodeCount0, blocksNodeCount0]
+      exact (add_assoc_swap4 ..).symm
   have henq_cnt : ∀ (staged w : List PreItem0),
       workNodeCount0 ((preEnqueueGroup0 staged w).map PreItem0.node) =
         workNodeCount0 (staged.map PreItem0.node) + workNodeCount0 (w.map PreItem0.node) := by
     intro staged
     induction staged with
-    | nil =>
-      intro w
-      rw [List.map_nil]
-      dsimp only [preEnqueueGroup0, workNodeCount0]
-      exact (Nat.zero_add _).symm
+    | nil => intro w; exact (Nat.zero_add _).symm
     | cons item restS ih =>
-      intro w
-      dsimp only [preEnqueueGroup0]
-      rw [ih, List.map_cons, List.map_cons]
-      dsimp only [workNodeCount0]
-      omega
+      intro w; dsimp only [preEnqueueGroup0]
+      rw [ih, List.map_cons, List.map_cons]; dsimp only [workNodeCount0]
+      exact (add_assoc_swap4 ..).symm
   rcases cur with ⟨nd, venv, scope⟩
   dsimp only [preStepPush0]
   cases nd with
   | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-    dsimp only [isTerm0]
-    simp only [↓reduceIte]
-    rw [List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]; omega
+    change workNodeCount0 (rest.map PreItem0.node) + 1 =
+      1 + workNodeCount0 (rest.map PreItem0.node)
+    exact Nat.add_comm _ 1
   | jnz _ t e =>
-    dsimp only [isTerm0]
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [isTerm0]; simp only [Bool.false_eq_true, ↓reduceIte]
     dsimp only [preStepJnz0]
     rw [List.map_cons, List.map_cons, List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]; omega
+    dsimp only [workNodeCount0, nodeCount0]; exact add_1_grp4 ..
   | group bodies k =>
-    dsimp only [isTerm0]
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [isTerm0]; simp only [Bool.false_eq_true, ↓reduceIte]
     dsimp only [preStepGroup0]
-    rw [List.map_cons, List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]
+    rw [List.map_cons, List.map_cons]; dsimp only [workNodeCount0, nodeCount0]
     rw [henq_cnt, hgrp_cnt, List.map_nil]
-    dsimp only [workNodeCount0]
-    omega
+    dsimp only [workNodeCount0]; rw [Nat.add_zero]
+    exact add_1_grp4 ..
   | let1 _ _ k | let2Umulw64 _ _ k | load _ _ k | store _ _ _ k | call _ _ _ _ k =>
-    dsimp only [isTerm0]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [preStepLin0, preLinFinish0, linK0]
-    rw [List.map_cons, List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]
-    omega
+    change nodeCount0 k + workNodeCount0 (rest.map PreItem0.node) + 1 =
+      1 + nodeCount0 k + workNodeCount0 (rest.map PreItem0.node)
+    exact add_1_eq4 ..
 
 private theorem preStepPush0_append (cur : PreItem0) (st1 : PreSt0) (nextSc : UInt32)
     (w₁ w₂ : List PreItem0) :
@@ -464,28 +476,15 @@ private theorem preStepPush0_append (cur : PreItem0) (st1 : PreSt0) (nextSc : UI
     induction staged with
     | nil => intro _ _; rfl
     | cons item restS ih =>
-      intro w₁ w₂
-      dsimp only [preEnqueueGroup0]
-      rw [← List.cons_append]
-      exact ih (item :: w₁) w₂
-  dsimp only [preStepPush0]
-  cases cur.node with
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-    dsimp only [isTerm0]; simp only [↓reduceIte]
-  | jnz _ t e =>
-    dsimp only [isTerm0]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [preStepJnz0]; rfl
+      intro w₁ w₂; dsimp only [preEnqueueGroup0]
+      rw [← List.cons_append]; exact ih (item :: w₁) w₂
+  rcases cur with ⟨nd, venv, scope⟩
+  cases nd with
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt | jnz _ _ _
+  | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ => rfl
   | group bodies k =>
-    dsimp only [isTerm0]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [preStepGroup0]
-    rw [henq]
-    rfl
-  | let1 _ _ k | let2Umulw64 _ _ k | load _ _ k | store _ _ _ k | call _ _ _ _ k =>
-    dsimp only [isTerm0]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [preStepLin0, preLinFinish0]; rfl
+    dsimp only [preStepPush0, isTerm0, preStepGroup0]
+    simp only [Bool.false_eq_true, ↓reduceIte]; rw [henq]; rfl
 
 theorem preRunAux0_split_and_fuel :
     ∀ (N : Nat) (fuel fuel₁ nextSc : UInt32) (st : PreSt0) (w₁ w₂ : List PreItem0),
@@ -500,28 +499,26 @@ theorem preRunAux0_split_and_fuel :
     intro fuel fuel₁ nextSc st w₁ w₂ hN hle hle₁
     cases w₁ with
     | nil =>
-      subst hN
-      rw [List.map_nil]
-      dsimp only [workNodeCount0]
+      subst hN; rw [List.map_nil]; dsimp only [workNodeCount0]
       rw [Nat.sub_zero, List.nil_append, preRunAux0_nil, UInt32.ofNat_toNat]
     | cons cur rest =>
-      have hpos_N : 0 < N := by
-        rw [← hN, List.map_cons]; dsimp only [workNodeCount0]
-        have := nodeCount0_pos cur.node; omega
-      have hf_ne : fuel ≠ 0 := fun hz => by
-        have := congrArg UInt32.toNat hz; simp only [UInt32.toNat_zero] at this; omega
-      have hf₁_ne : fuel₁ ≠ 0 := fun hz => by
-        have := congrArg UInt32.toNat hz; simp only [UInt32.toNat_zero] at this; omega
-      have hsub : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat (by omega)
-      have hsub₁ : (fuel₁ - 1).toNat = fuel₁.toNat - 1 := u32_sub1_toNat (by omega)
+      have hpos_N : 0 < N := hN ▸ Nat.add_pos_left (nodeCount0_pos cur.node) _
+      have hf_pos : 0 < fuel.toNat := Nat.lt_of_lt_of_le hpos_N hle
+      have hf₁_pos : 0 < fuel₁.toNat := Nat.lt_of_lt_of_le hpos_N hle₁
+      have hf_ne : fuel ≠ 0 := u32_ne_zero_of_pos4 hf_pos
+      have hf₁_ne : fuel₁ ≠ 0 := u32_ne_zero_of_pos4 hf₁_pos
+      have hsub : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat hf_pos
+      have hsub₁ : (fuel₁ - 1).toNat = fuel₁.toNat - 1 := u32_sub1_toNat hf₁_pos
       let st1 := preNoteNode0 cur.scope cur.venv cur.node st
       let out := preStepPush0 cur st1 nextSc rest
-      have hcnt : workNodeCount0 (out.work.map PreItem0.node) + 1 = N := by
-        rw [← hN]
-        simpa only [out, List.map_cons] using preWorkNodeCount0_children cur st1 nextSc rest
-      have hlt : workNodeCount0 (out.work.map PreItem0.node) < N := by omega
+      have hcnt : workNodeCount0 (out.work.map PreItem0.node) + 1 = N :=
+        (preWorkNodeCount0_children cur st1 nextSc rest).trans hN
+      have hlt : workNodeCount0 (out.work.map PreItem0.node) < N :=
+        hcnt ▸ Nat.lt_succ_self _
       have h_ih := ih (workNodeCount0 (out.work.map PreItem0.node)) hlt (fuel - 1) (fuel₁ - 1)
-        out.nextScope out.st out.work w₂ rfl (by omega) (by omega)
+        out.nextScope out.st out.work w₂ rfl
+        (hsub ▸ le_sub1_of_add1_le4 (hcnt.symm ▸ hle))
+        (hsub₁ ▸ le_sub1_of_add1_le4 (hcnt.symm ▸ hle₁))
       have h1 : preRunAux0 fuel nextSc st ((cur :: rest) ++ w₂) =
           preRunAux0 (fuel - 1) out.nextScope out.st (out.work ++ w₂) := by
         rw [List.cons_append, preRunAux0_succ hf_ne, preStepPush0_append cur st1 nextSc rest w₂]
@@ -530,9 +527,7 @@ theorem preRunAux0_split_and_fuel :
         preRunAux0_succ hf₁_ne nextSc st cur rest
       rw [h1, h_ih, ← h2]
       congr 1
-      have hmeq : (fuel - 1).toNat - workNodeCount0 (out.work.map PreItem0.node) =
-          fuel.toNat - N := by omega
-      rw [hmeq]
+      rw [hsub, add_sub1_eq4, hcnt]
 
 theorem preRunAux0_fuel_indep {f₁ f₂ nextSc : UInt32} {st : PreSt0} {w : List PreItem0}
     (hf₁ : workNodeCount0 (w.map PreItem0.node) ≤ f₁.toNat)
@@ -560,16 +555,12 @@ private theorem regaStep0_append (esc : Array Nat) (cur : RegaTask0) (st0 : Rega
       let ls := regaStep0 esc cur st0 ctrl w₁
       LoopStep0.mk ls.st ls.ctrl (ls.work ++ w₂) := by
   rcases cur with ⟨lbl, nd, venv, lenv, free, nextSlot⟩
-  dsimp only [regaStep0]
   cases nd with
-  | jnz c t e => rfl
+  | jnz _ _ _ | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _
+  | call _ _ _ _ _ | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => rfl
   | group bodies k =>
-    dsimp only [stepGroupFinish0, groupEnqCont0]
-    rw [regaEnqueueGroup0_append]
-    rfl
-  | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ => rfl
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-    simp [regaStepCtrl0]
+    dsimp only [regaStep0, stepGroupFinish0, groupEnqCont0]
+    rw [regaEnqueueGroup0_append]; rfl
 
 theorem regaWorkNodeCount0_children (esc : Array Nat) (cur : RegaTask0) (st0 : RegaSt0)
     (ctrl : CtrlSt0) (rest : List RegaTask0) :
@@ -581,50 +572,41 @@ theorem regaWorkNodeCount0_children (esc : Array Nat) (cur : RegaTask0) (st0 : R
         blocksNodeCount0 bodies + workNodeCount0 (gp.metas.map GroupMeta0.body) := by
     intro bodies
     induction bodies with
-    | nil =>
-      intro _ _; dsimp only [regaPrepGroup0, blocksNodeCount0]; exact (Nat.zero_add _).symm
+    | nil => intro _ _; exact (Nat.zero_add _).symm
     | cons p restB ih =>
       intro venv gp; rcases p with ⟨pts, b⟩
       dsimp only [regaPrepGroup0, prepOneBlock0, prepFinishBlock0]
-      rw [ih, List.map_cons]
-      dsimp only [workNodeCount0, blocksNodeCount0]; omega
+      rw [ih, List.map_cons]; dsimp only [workNodeCount0, blocksNodeCount0]
+      exact (add_assoc_swap4 ..).symm
   have heq : ∀ metas lenv' free nxt w,
       workNodeCount0 ((regaEnqueueGroup0 metas lenv' free nxt w).map RegaTask0.node) =
         workNodeCount0 (metas.map GroupMeta0.body) + workNodeCount0 (w.map RegaTask0.node) := by
     intro metas
     induction metas with
-    | nil =>
-      intro _ _ _ _
-      rw [List.map_nil]
-      dsimp only [regaEnqueueGroup0, workNodeCount0]
-      exact (Nat.zero_add _).symm
+    | nil => intro _ _ _ _; exact (Nat.zero_add _).symm
     | cons gm restM ih =>
-      intro lenv' free nxt w
-      dsimp only [regaEnqueueGroup0]
-      rw [ih, List.map_cons, List.map_cons]
-      dsimp only [workNodeCount0]; omega
+      intro lenv' free nxt w; dsimp only [regaEnqueueGroup0]
+      rw [ih, List.map_cons, List.map_cons]; dsimp only [workNodeCount0]
+      exact (add_assoc_swap4 ..).symm
   rcases cur with ⟨lbl, nd, venv, lenv, free, nextSlot⟩
-  dsimp only [regaStep0]
   cases nd with
   | jnz c t e =>
-    dsimp only [stepJnzPush0]
+    dsimp only [regaStep0, stepJnzPush0]
     rw [List.map_cons, List.map_cons, List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]; omega
+    dsimp only [workNodeCount0, nodeCount0]; exact add_1_grp4 ..
   | group bodies k =>
-    dsimp only [stepGroupFinish0, groupEnqCont0, stepGroupPrep0]
-    rw [List.map_cons, List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]
-    rw [heq, hprep, List.map_nil]
-    dsimp only [workNodeCount0, Nat.add_zero]
-    omega
+    dsimp only [regaStep0, stepGroupFinish0, groupEnqCont0, stepGroupPrep0]
+    rw [List.map_cons, List.map_cons]; dsimp only [workNodeCount0, nodeCount0]
+    rw [heq, hprep, List.map_nil]; dsimp only [workNodeCount0]; rw [Nat.add_zero]
+    exact add_1_grp4 ..
   | let1 _ _ k | let2Umulw64 _ _ k | load _ _ k | store _ _ _ k | call _ _ _ _ k =>
-    dsimp only [stepLinear0, stepLinBindPush0, linBindPush0, linK0]
-    rw [List.map_cons, List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]; omega
+    change nodeCount0 k + workNodeCount0 (rest.map RegaTask0.node) + 1 =
+      1 + nodeCount0 k + workNodeCount0 (rest.map RegaTask0.node)
+    exact add_1_eq4 ..
   | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt =>
-    dsimp only [regaStepCtrl0]
-    rw [List.map_cons]
-    dsimp only [workNodeCount0, nodeCount0]; omega
+    change workNodeCount0 (rest.map RegaTask0.node) + 1 =
+      1 + workNodeCount0 (rest.map RegaTask0.node)
+    exact Nat.add_comm _ 1
 
 theorem regaRunAux0_split_and_fuel :
     ∀ (N : Nat) (fuel fuel₁ : UInt32) (esc : Array Nat) (st : RegaSt0) (ctrl : CtrlSt0)
@@ -640,28 +622,26 @@ theorem regaRunAux0_split_and_fuel :
     intro fuel fuel₁ esc st ctrl w₁ w₂ hN hle hle₁
     cases w₁ with
     | nil =>
-      subst hN
-      rw [List.map_nil]
-      dsimp only [workNodeCount0]
+      subst hN; rw [List.map_nil]; dsimp only [workNodeCount0]
       rw [Nat.sub_zero, List.nil_append, regaRunAux0_nil, UInt32.ofNat_toNat]
     | cons cur rest =>
-      have hpos_N : 0 < N := by
-        rw [← hN, List.map_cons]; dsimp only [workNodeCount0]
-        have := nodeCount0_pos cur.node; omega
-      have hf_ne : fuel ≠ 0 := fun hz => by
-        have := congrArg UInt32.toNat hz; simp only [UInt32.toNat_zero] at this; omega
-      have hf₁_ne : fuel₁ ≠ 0 := fun hz => by
-        have := congrArg UInt32.toNat hz; simp only [UInt32.toNat_zero] at this; omega
-      have hsub : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat (by omega)
-      have hsub₁ : (fuel₁ - 1).toNat = fuel₁.toNat - 1 := u32_sub1_toNat (by omega)
+      have hpos_N : 0 < N := hN ▸ Nat.add_pos_left (nodeCount0_pos cur.node) _
+      have hf_pos : 0 < fuel.toNat := Nat.lt_of_lt_of_le hpos_N hle
+      have hf₁_pos : 0 < fuel₁.toNat := Nat.lt_of_lt_of_le hpos_N hle₁
+      have hf_ne : fuel ≠ 0 := u32_ne_zero_of_pos4 hf_pos
+      have hf₁_ne : fuel₁ ≠ 0 := u32_ne_zero_of_pos4 hf₁_pos
+      have hsub : (fuel - 1).toNat = fuel.toNat - 1 := u32_sub1_toNat hf_pos
+      have hsub₁ : (fuel₁ - 1).toNat = fuel₁.toNat - 1 := u32_sub1_toNat hf₁_pos
       let st0 := regaPrependLbl0 cur st ctrl
       let ls := regaStep0 esc cur st0 ctrl rest
-      have hcnt : workNodeCount0 (ls.work.map RegaTask0.node) + 1 = N := by
-        rw [← hN]
-        simpa only [ls, List.map_cons] using regaWorkNodeCount0_children esc cur st0 ctrl rest
-      have hlt : workNodeCount0 (ls.work.map RegaTask0.node) < N := by omega
+      have hcnt : workNodeCount0 (ls.work.map RegaTask0.node) + 1 = N :=
+        (regaWorkNodeCount0_children esc cur st0 ctrl rest).trans hN
+      have hlt : workNodeCount0 (ls.work.map RegaTask0.node) < N :=
+        hcnt ▸ Nat.lt_succ_self _
       have h_ih := ih (workNodeCount0 (ls.work.map RegaTask0.node)) hlt (fuel - 1) (fuel₁ - 1)
-        esc ls.st ls.ctrl ls.work w₂ rfl (by omega) (by omega)
+        esc ls.st ls.ctrl ls.work w₂ rfl
+        (hsub ▸ le_sub1_of_add1_le4 (hcnt.symm ▸ hle))
+        (hsub₁ ▸ le_sub1_of_add1_le4 (hcnt.symm ▸ hle₁))
       have h1 : regaRunAux0 fuel esc st ctrl ((cur :: rest) ++ w₂) =
           regaRunAux0 (fuel - 1) esc ls.st ls.ctrl (ls.work ++ w₂) := by
         rw [List.cons_append, regaRunAux0_succ hf_ne, regaStep0_append esc cur st0 ctrl rest w₂]
@@ -670,9 +650,7 @@ theorem regaRunAux0_split_and_fuel :
         regaRunAux0_succ hf₁_ne esc st ctrl cur rest
       rw [h1, h_ih, ← h2]
       congr 1
-      have hmeq : (fuel - 1).toNat - workNodeCount0 (ls.work.map RegaTask0.node) =
-          fuel.toNat - N := by omega
-      rw [hmeq]
+      rw [hsub, add_sub1_eq4, hcnt]
 
 theorem bindOneSlot0_revDirs (esc : Array Nat) (reg : Reg64) (st : RegaSt0)
     (free : List UInt32) (nxt : UInt32) :
@@ -726,9 +704,9 @@ theorem bindRetsN0_revDirs (esc : Array Nat) :
     cases bl.st; simp
   | succ m ih =>
     intro rem idx bl hrem
-    have hpos : 0 < rem.toNat := by omega
-    have hrne : rem ≠ 0 := fun hz => by simp [hz] at hpos
-    have hsub : (rem - 1).toNat = m := by rw [u32_sub1_toNat hpos, hrem]; omega
+    have hpos : 0 < rem.toNat := hrem ▸ Nat.zero_lt_succ m
+    have hrne : rem ≠ 0 := u32_ne_zero_of_pos4 hpos
+    have hsub : (rem - 1).toNat = m := u32_sub1_eq_of_succ4 hrem
     dsimp only
     rw [bindRetsN0_succ esc hrne bl, bindRetsN0_succ esc hrne]
     let bo := bindOneSlot0 esc (abiRegAt0 true idx) bl.st bl.free bl.nxt
@@ -859,7 +837,8 @@ private theorem regaStep0_revDirs_append (esc : Array Nat) (cur : RegaTask0) (st
           revDirs :=
             (regaPrependLbl0 cur { s with revDirs := [] } ctrl).revDirs ++ s.revDirs } := by
     intro s; dsimp only [regaPrependLbl0]
-    split <;> simp
+    by_cases h0 : cur.lblId = 0 <;>
+      simp only [h0, ↓reduceIte, List.nil_append, List.singleton_append]
   rw [hpre st]
   let p0 := regaPrependLbl0 cur { st with revDirs := [] } ctrl
   rcases cur with ⟨lbl, nd, venv, lenv, free, nextSlot⟩
@@ -923,38 +902,15 @@ private theorem regaStep0_revDirs_append (esc : Array Nat) (cur : RegaTask0) (st
     dsimp only at hp'
     rw [hp']
     exact ⟨rfl, rfl, rfl⟩
-  | let1 op args k =>
-    exact stepLinear0_revDirs_append esc
-      ⟨lbl, .let1 op args k, venv, lenv, free, nextSlot⟩ p0 st.revDirs ctrl rest
-  | let2Umulw64 a b k =>
-    exact stepLinear0_revDirs_append esc
-      ⟨lbl, .let2Umulw64 a b k, venv, lenv, free, nextSlot⟩ p0 st.revDirs ctrl rest
-  | load t addr k =>
-    exact stepLinear0_revDirs_append esc
-      ⟨lbl, .load t addr k, venv, lenv, free, nextSlot⟩ p0 st.revDirs ctrl rest
-  | store t val addr k =>
-    exact stepLinear0_revDirs_append esc
-      ⟨lbl, .store t val addr k, venv, lenv, free, nextSlot⟩ p0 st.revDirs ctrl rest
-  | call fn as rs args k =>
-    exact stepLinear0_revDirs_append esc
-      ⟨lbl, .call fn as rs args k, venv, lenv, free, nextSlot⟩ p0 st.revDirs ctrl rest
-  | tailCall fnSym as args =>
+  | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ | store _ _ _ _ | call _ _ _ _ _ =>
+    exact stepLinear0_revDirs_append esc ⟨lbl, _, venv, lenv, free, nextSlot⟩
+      p0 st.revDirs ctrl rest
+  | tailCall _ as args | exit _ as args =>
     dsimp only [regaStepCtrl0, stepTail0]
     obtain ⟨hla1, _⟩ := loadRegArgs0_acc ⟨false, true, venv, p0.vslot⟩ as args 0
       (p0.revDirs ++ st.revDirs)
     obtain ⟨hla0, _⟩ := loadRegArgs0_acc ⟨false, true, venv, p0.vslot⟩ as args 0 p0.revDirs
-    have hla : loadRegArgs0 ⟨false, true, venv, p0.vslot⟩ as args 0
-        (p0.revDirs ++ st.revDirs) =
-        loadRegArgs0 ⟨false, true, venv, p0.vslot⟩ as args 0 p0.revDirs ++ st.revDirs := by
-      rw [hla1, hla0, List.append_assoc]
-    rw [hla]; exact ⟨rfl, rfl, rfl⟩
-  | exit fnSym as args =>
-    dsimp only [regaStepCtrl0, stepTail0]
-    obtain ⟨hla1, _⟩ := loadRegArgs0_acc ⟨false, true, venv, p0.vslot⟩ as args 0
-      (p0.revDirs ++ st.revDirs)
-    obtain ⟨hla0, _⟩ := loadRegArgs0_acc ⟨false, true, venv, p0.vslot⟩ as args 0 p0.revDirs
-    have hla : loadRegArgs0 ⟨false, true, venv, p0.vslot⟩ as args 0
-        (p0.revDirs ++ st.revDirs) =
+    have hla : loadRegArgs0 ⟨false, true, venv, p0.vslot⟩ as args 0 (p0.revDirs ++ st.revDirs) =
         loadRegArgs0 ⟨false, true, venv, p0.vslot⟩ as args 0 p0.revDirs ++ st.revDirs := by
       rw [hla1, hla0, List.append_assoc]
     rw [hla]; exact ⟨rfl, rfl, rfl⟩
@@ -1119,31 +1075,32 @@ theorem arrSetU0_getD (arr : Array Nat) (i v : UInt32) (hi : i.toNat < arr.size)
       rw [Array.size_setIfInBounds]; exact hj
     simp only [hj, hlt, ↓reduceDIte]
     change (arr.setIfInBounds i.toNat v.toNat)[j] = if j = i.toNat then v.toNat else arr[j]
-    rw [Array.getElem_setIfInBounds]
-    · split <;> rename_i heq
-      · subst heq; simp
-      · simp [Ne.symm heq]
-    · exact hj
+    rw [Array.getElem_setIfInBounds hj]
+    by_cases heq : i.toNat = j
+    · subst heq; simp only [↓reduceIte]
+    · simp only [heq, Ne.symm heq, ↓reduceIte]
   · have hge : ¬ j < (arr.setIfInBounds i.toNat v.toNat).size := by
       rw [Array.size_setIfInBounds]; exact hj
     simp only [hj, hge, ↓reduceDIte]
     have hne : j ≠ i.toNat := fun h => hj (h ▸ hi)
-    simp [hne]
+    simp only [hne, ↓reduceIte]
 
 theorem arrPush_getD {α : Type} (arr : Array α) (x d : α) (j : Nat) :
     (arr.push x).getD j d =
       if j < arr.size then arr.getD j d else if j = arr.size then x else d := by
   dsimp only [Array.getD]
   by_cases hj : j < arr.size
-  · have hlt : j < (arr.push x).size := by rw [Array.size_push]; omega
+  · have hlt : j < (arr.push x).size := by rw [Array.size_push]; exact Nat.lt_succ_of_lt hj
     simp only [hj, hlt, ↓reduceDIte]
     exact Array.getElem_push_lt hj
   · by_cases heq : j = arr.size
     · subst heq
-      have hlt : arr.size < (arr.push x).size := by rw [Array.size_push]; omega
+      have hlt : arr.size < (arr.push x).size := by rw [Array.size_push]; exact Nat.lt_succ_self _
       simp only [Nat.lt_irrefl, hlt, ↓reduceDIte]
       exact Array.getElem_push_eq
-    · have hge : ¬ j < (arr.push x).size := by rw [Array.size_push]; omega
+    · have hge : ¬ j < (arr.push x).size := by
+        rw [Array.size_push]
+        exact fun h => (Nat.lt_succ_iff_lt_or_eq.mp h).elim hj heq
       simp only [hj, heq, hge, ↓reduceDIte, ite_false]
 
 /-- Functional `venv` extension matching `preBindLoop0`, `bindRetsN0`, `bindBlockParams0`,
@@ -1158,8 +1115,7 @@ theorem pushFreshVids0_length (n : Nat) (nxt : UInt32) (venv : List UInt32) :
   | zero => rfl
   | succ m ih =>
     dsimp only [pushFreshVids0]
-    rw [ih, List.length_cons]
-    omega
+    rw [ih, List.length_cons, ← add_succ_comm4]
 
 theorem mem_pushFreshVids0 :
     ∀ (n : Nat) (nxt : UInt32) (venv : List UInt32) (v : UInt32),
@@ -1223,74 +1179,66 @@ theorem preBindLoop0_spec :
   | zero =>
     intro n scope venv st hn hlt hs1 hs2 hs3
     have hn0 : n = 0 := UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hn)
-    subst hn0
-    dsimp only
-    rw [preBindLoop0_zero]
+    subst hn0; dsimp only; rw [preBindLoop0_zero]
     dsimp only [pushFreshVids0]; rw [Nat.add_zero]
-    refine ⟨rfl, rfl, hs1, hs2, hs3, fun v => ?_, fun v => ?_, fun v => ?_⟩
-    · by_cases hv : v < st.nextVid.toNat
-      · simp [hv]
+    have hget0 : ∀ (arr : Array Nat), arr.size = st.nextVid.toNat → ∀ v,
+        arr.getD v 0 = if v < st.nextVid.toNat then arr.getD v 0 else 0 := fun arr hs v => by
+      by_cases hv : v < st.nextVid.toNat
       · simp only [hv, ↓reduceIte]
-        dsimp only [Array.getD]; simp [show ¬ v < st.defScope.size by omega]
-    · by_cases hv : v < st.nextVid.toNat
-      · simp [hv]
-      · simp only [hv, ↓reduceIte]
-        dsimp only [Array.getD]; simp [show ¬ v < st.uses.size by omega]
-    · by_cases hv : v < st.nextVid.toNat
-      · simp [hv]
-      · simp only [hv, ↓reduceIte]
-        dsimp only [Array.getD]; simp [show ¬ v < st.escaped.size by omega]
+      · simp only [hv, ↓reduceIte]; dsimp only [Array.getD]; simp only [hs.symm ▸ hv, ↓reduceDIte]
+    refine ⟨rfl, rfl, hs1, hs2, hs3, fun v => ?_, hget0 _ hs2, hget0 _ hs3⟩
+    by_cases hv : v < st.nextVid.toNat
+    · simp only [hv, ↓reduceIte]
+    · simp only [hv, ↓reduceIte]; dsimp only [Array.getD]; simp only [hs1.symm ▸ hv, ↓reduceDIte]
   | succ m ih =>
     intro n scope venv st hn hlt hs1 hs2 hs3
-    have hn_ne : n ≠ 0 := fun h => by subst h; simp at hn
-    have hn1 : (n - 1).toNat = m := by rw [u32_sub1_toNat (by omega), hn]; omega
-    have hnv : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 := u32_add1_toNat (by omega)
-    dsimp only
-    rw [preBindLoop0_succ hn_ne]
-    dsimp only [pushFreshVids0]
+    have hn_ne : n ≠ 0 := u32_ne_zero_of_pos4 (hn ▸ Nat.zero_lt_succ m)
+    have hn1 : (n - 1).toNat = m := u32_sub1_eq_of_succ4 hn
+    have hnv : (st.nextVid + 1).toNat = st.nextVid.toNat + 1 :=
+      u32_add1_toNat (Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le m)) _) hlt)
+    dsimp only; rw [preBindLoop0_succ hn_ne]; dsimp only [pushFreshVids0]
     let st' : PreSt0 :=
-      { nextVid := st.nextVid + 1
-        defScope := st.defScope.push scope.toNat
-        uses := st.uses.push 0
-        escaped := st.escaped.push 0 }
+      { nextVid := st.nextVid + 1, defScope := st.defScope.push scope.toNat,
+        uses := st.uses.push 0, escaped := st.escaped.push 0 }
     have hs1' : st'.defScope.size = st'.nextVid.toNat := by
-      simp [st', Array.size_push, hs1, hnv]
+      dsimp only [st']; rw [Array.size_push, hs1, hnv]
     have hs2' : st'.uses.size = st'.nextVid.toNat := by
-      simp [st', Array.size_push, hs2, hnv]
+      dsimp only [st']; rw [Array.size_push, hs2, hnv]
     have hs3' : st'.escaped.size = st'.nextVid.toNat := by
-      simp [st', Array.size_push, hs3, hnv]
-    have h_ih := ih (n - 1) scope (st.nextVid :: venv) st' hn1 (by rw [hnv]; omega) hs1' hs2' hs3'
+      dsimp only [st']; rw [Array.size_push, hs3, hnv]
+    have hlt' : st'.nextVid.toNat + m < 2 ^ 32 := by
+      dsimp only [st']; rw [hnv, ← add_succ_comm4]; exact hlt
+    have h_ih := ih (n - 1) scope (st.nextVid :: venv) st' hn1 hlt' hs1' hs2' hs3'
     dsimp only at h_ih
-    refine ⟨h_ih.1, ?_, ?_, ?_, ?_, fun v => ?_, fun v => ?_, fun v => ?_⟩
-    · rw [h_ih.2.1, hnv]; omega
-    · rw [h_ih.2.2.1, hnv]; omega
-    · rw [h_ih.2.2.2.1, hnv]; omega
-    · rw [h_ih.2.2.2.2.1, hnv]; omega
-    · rw [h_ih.2.2.2.2.2.1 v, hnv]
-      dsimp only [st']
-      rw [arrPush_getD st.defScope scope.toNat 0 v, hs1]
+    have hstep0 : ∀ (arr : Array Nat) (f : Nat → Nat), arr.size = st.nextVid.toNat →
+        (∀ v, f v = if v < st.nextVid.toNat + 1 then (arr.push 0).getD v 0 else 0) →
+        ∀ v, f v = if v < st.nextVid.toNat then arr.getD v 0 else 0 := fun arr f hs hf v => by
+      rw [hf v, arrPush_getD arr 0 0 v, hs]
       by_cases hv1 : v < st.nextVid.toNat
-      · simp [hv1, show v < st.nextVid.toNat + 1 by omega]
+      · simp only [hv1, Nat.lt_succ_of_lt hv1, ↓reduceIte]
       · by_cases hv2 : v = st.nextVid.toNat
-        · subst hv2; simp [show st.nextVid.toNat < st.nextVid.toNat + (m + 1) by omega]
-        · have hv3 : ¬ v < st.nextVid.toNat + 1 := by omega
-          simp [hv1, hv3, show st.nextVid.toNat + 1 + m = st.nextVid.toNat + (m + 1) by omega]
-    · rw [h_ih.2.2.2.2.2.2.1 v, hnv]
-      dsimp only [st']
-      rw [arrPush_getD st.uses 0 0 v, hs2]
-      by_cases hv1 : v < st.nextVid.toNat
-      · simp [hv1, show v < st.nextVid.toNat + 1 by omega]
-      · by_cases hv2 : v = st.nextVid.toNat
-        · subst hv2; simp
-        · simp [hv1, show ¬ v < st.nextVid.toNat + 1 by omega]
-    · rw [h_ih.2.2.2.2.2.2.2 v, hnv]
-      dsimp only [st']
-      rw [arrPush_getD st.escaped 0 0 v, hs3]
-      by_cases hv1 : v < st.nextVid.toNat
-      · simp [hv1, show v < st.nextVid.toNat + 1 by omega]
-      · by_cases hv2 : v = st.nextVid.toNat
-        · subst hv2; simp
-        · simp [hv1, show ¬ v < st.nextVid.toNat + 1 by omega]
+        · subst hv2; simp only [Nat.lt_irrefl, Nat.lt_succ_self, ↓reduceIte]
+        · have hv3 : ¬ v < st.nextVid.toNat + 1 :=
+            fun h => (Nat.lt_succ_iff_lt_or_eq.mp h).elim hv1 hv2
+          simp only [hv1, hv3, ↓reduceIte]
+    refine ⟨h_ih.1,
+      by rw [h_ih.2.1, hnv, ← add_succ_comm4], by rw [h_ih.2.2.1, hnv, ← add_succ_comm4],
+      by rw [h_ih.2.2.2.1, hnv, ← add_succ_comm4], by rw [h_ih.2.2.2.2.1, hnv, ← add_succ_comm4],
+      fun v => ?_,
+      hstep0 st.uses _ hs2 (fun v => hnv ▸ h_ih.2.2.2.2.2.2.1 v),
+      hstep0 st.escaped _ hs3 (fun v => hnv ▸ h_ih.2.2.2.2.2.2.2 v)⟩
+    rw [h_ih.2.2.2.2.2.1 v, hnv]; dsimp only [st']
+    rw [arrPush_getD st.defScope scope.toNat 0 v, hs1, ← add_succ_comm4]
+    by_cases hv1 : v < st.nextVid.toNat
+    · simp only [hv1, Nat.lt_succ_of_lt hv1, ↓reduceIte]
+    · by_cases hv2 : v = st.nextVid.toNat
+      · subst hv2
+        simp only [Nat.lt_irrefl, Nat.lt_succ_self, Nat.lt_add_of_pos_right (Nat.zero_lt_succ m),
+          ↓reduceIte]
+      · have hv3 : ¬ v < st.nextVid.toNat + 1 :=
+          fun h => (Nat.lt_succ_iff_lt_or_eq.mp h).elim hv1 hv2
+        simp only [hv1, hv3, ↓reduceIte]
 
 theorem bindEntryArgs0_venv :
     ∀ (ts : List Ty0) (i : UInt32) (venv : List UInt32) (st : RegaSt0),
@@ -1350,82 +1298,66 @@ theorem bindBlockParams0_venv :
         (nextVid + UInt32.ofNat bs.length) k
   | node => nodeArgsUses0 vid venv node
 
-theorem nodeArgsUses0_le_argCount0 (vid : UInt32) (venv : List UInt32) (n : TFlat0) :
-    nodeArgsUses0 vid venv n ≤ argCount0 n := by
-  have ha : ∀ a, argUses0 vid venv a ≤ 1 := fun a => by
-    cases a with
-    | var idx => dsimp only [argUses0]; split <;> omega
-    | immBool _ | immBits _ _ => simp [argUses0]
-  have has : ∀ args, argsUses0 vid venv args ≤ args.length := fun args => by
-    induction args with
-    | nil => exact Nat.le_refl 0
-    | cons a rest ih => dsimp only [argsUses0, List.length_cons]; have := ha a; omega
-  cases n with
-  | let1 _ args k => have := has args; dsimp only [nodeArgsUses0, argCount0]; omega
-  | let2Umulw64 a b k =>
-    have := ha a; have := ha b; dsimp only [nodeArgsUses0, argCount0]; omega
-  | load _ addr k => have := ha addr; dsimp only [nodeArgsUses0, argCount0]; omega
-  | store _ v a k =>
-    have := ha v; have := ha a; dsimp only [nodeArgsUses0, argCount0]; omega
-  | call _ _ _ args k => have := has args; dsimp only [nodeArgsUses0, argCount0]; omega
-  | tailCall _ _ args | jump _ args | ret args | exit _ _ args =>
-    dsimp only [nodeArgsUses0, argCount0]; exact has args
-  | jnz c _ _ => have := ha c; dsimp only [nodeArgsUses0, argCount0]; omega
-  | hlt | group _ _ => exact Nat.zero_le _
+private theorem argUses0_le_one4 (vid : UInt32) (venv : List UInt32) (a : Arg0) :
+    argUses0 vid venv a ≤ 1 := by
+  cases a with
+  | var idx =>
+    dsimp only [argUses0]
+    by_cases h : listGetU32 venv idx = vid <;> simp only [h, ↓reduceIte]
+    · exact Nat.le_refl 1
+    · exact Nat.zero_le 1
+  | immBool _ | immBits _ _ => exact Nat.zero_le 1
 
 private theorem argsUses0_le_length (vid : UInt32) (venv : List UInt32) :
     ∀ (args : List Arg0), argsUses0 vid venv args ≤ args.length
   | [] => Nat.le_refl 0
   | a :: rest => by
-    have ha : argUses0 vid venv a ≤ 1 := by
-      cases a <;> simp [argUses0] <;> try split <;> omega
-    have hr := argsUses0_le_length vid venv rest
     dsimp only [argsUses0, List.length_cons]
-    omega
+    rw [Nat.add_comm _ 1]
+    exact Nat.add_le_add (argUses0_le_one4 vid venv a) (argsUses0_le_length vid venv rest)
+
+theorem nodeArgsUses0_le_argCount0 (vid : UInt32) (venv : List UInt32) (n : TFlat0) :
+    nodeArgsUses0 vid venv n ≤ argCount0 n := by
+  cases n with
+  | let1 _ args k | call _ _ _ args k =>
+    exact Nat.le_trans (argsUses0_le_length vid venv args) (Nat.le_add_right _ _)
+  | let2Umulw64 a b k | store _ a b k =>
+    exact Nat.le_trans (Nat.add_le_add (argUses0_le_one4 vid venv a) (argUses0_le_one4 vid venv b))
+      (Nat.le_add_right _ _)
+  | load _ addr k =>
+    exact Nat.le_trans (argUses0_le_one4 vid venv addr) (Nat.le_add_right _ _)
+  | tailCall _ _ args | jump _ args | ret args | exit _ _ args =>
+    exact argsUses0_le_length vid venv args
+  | jnz c t e =>
+    exact Nat.le_trans (argUses0_le_one4 vid venv c)
+      (Nat.le_trans (Nat.le_add_right 1 _) (Nat.le_add_right _ _))
+  | hlt | group _ _ => exact Nat.zero_le _
 
 theorem spineUses0_le_argCount0 :
     ∀ (vid : UInt32) (venv : List UInt32) (nextVid : UInt32) (n : TFlat0),
       spineUses0 vid venv nextVid n ≤ argCount0 n
-  | vid, venv, nv, .let1 _ args k => by
-    dsimp only [spineUses0, argCount0]
-    have h1 := argsUses0_le_length vid venv args
-    have h2 := spineUses0_le_argCount0 vid (pushFreshVids0 1 nv venv) (nv + 1) k
-    omega
-  | vid, venv, nv, .let2Umulw64 a b k => by
-    dsimp only [spineUses0, argCount0]
-    have ha : argUses0 vid venv a ≤ 1 := by
-      cases a <;> simp [argUses0] <;> try split <;> omega
-    have hb : argUses0 vid venv b ≤ 1 := by
-      cases b <;> simp [argUses0] <;> try split <;> omega
-    have h2 := spineUses0_le_argCount0 vid (pushFreshVids0 2 nv venv) (nv + 2) k
-    omega
-  | vid, venv, nv, .load _ addr k => by
-    dsimp only [spineUses0, argCount0]
-    have ha : argUses0 vid venv addr ≤ 1 := by
-      cases addr <;> simp [argUses0] <;> try split <;> omega
-    have h2 := spineUses0_le_argCount0 vid (pushFreshVids0 1 nv venv) (nv + 1) k
-    omega
-  | vid, venv, nv, .store _ v addr k => by
-    dsimp only [spineUses0, argCount0]
-    have hv : argUses0 vid venv v ≤ 1 := by
-      cases v <;> simp [argUses0] <;> try split <;> omega
-    have ha : argUses0 vid venv addr ≤ 1 := by
-      cases addr <;> simp [argUses0] <;> try split <;> omega
-    have h2 := spineUses0_le_argCount0 vid venv nv k
-    omega
-  | vid, venv, nv, .call _ _ bs args k => by
-    dsimp only [spineUses0, argCount0]
-    have h1 := argsUses0_le_length vid venv args
-    have h2 := spineUses0_le_argCount0 vid (pushFreshVids0 bs.length nv venv)
-      (nv + UInt32.ofNat bs.length) k
-    omega
-  | vid, venv, _, .tailCall fnSym as args => nodeArgsUses0_le_argCount0 vid venv _
-  | vid, venv, _, .jump j args => nodeArgsUses0_le_argCount0 vid venv _
-  | vid, venv, _, .ret args => nodeArgsUses0_le_argCount0 vid venv _
-  | vid, venv, _, .exit fnSym as args => nodeArgsUses0_le_argCount0 vid venv _
-  | vid, venv, _, .jnz c t e => nodeArgsUses0_le_argCount0 vid venv _
-  | vid, venv, _, .hlt => Nat.zero_le _
-  | vid, venv, _, .group _ _ => Nat.zero_le _
+  | vid, venv, nv, .let1 _ args k =>
+    Nat.add_le_add (argsUses0_le_length vid venv args)
+      (spineUses0_le_argCount0 vid (pushFreshVids0 1 nv venv) (nv + 1) k)
+  | vid, venv, nv, .let2Umulw64 a b k =>
+    Nat.add_le_add
+      (Nat.add_le_add (argUses0_le_one4 vid venv a) (argUses0_le_one4 vid venv b))
+      (spineUses0_le_argCount0 vid (pushFreshVids0 2 nv venv) (nv + 2) k)
+  | vid, venv, nv, .load _ addr k =>
+    Nat.add_le_add (argUses0_le_one4 vid venv addr)
+      (spineUses0_le_argCount0 vid (pushFreshVids0 1 nv venv) (nv + 1) k)
+  | vid, venv, nv, .store _ v addr k =>
+    Nat.add_le_add
+      (Nat.add_le_add (argUses0_le_one4 vid venv v) (argUses0_le_one4 vid venv addr))
+      (spineUses0_le_argCount0 vid venv nv k)
+  | vid, venv, nv, .call _ _ bs args k =>
+    Nat.add_le_add (argsUses0_le_length vid venv args)
+      (spineUses0_le_argCount0 vid (pushFreshVids0 bs.length nv venv)
+        (nv + UInt32.ofNat bs.length) k)
+  | vid, venv, _, .tailCall _ _ _ | vid, venv, _, .jump _ _ | vid, venv, _, .ret _
+  | vid, venv, _, .exit _ _ _ | vid, venv, _, .jnz _ _ _ =>
+    nodeArgsUses0_le_argCount0 vid venv _
+  | _, _, _, .hlt | _, _, _, .group _ _ => Nat.zero_le _
 
 /-- True iff all `.var idx` operands directly referenced by `n` satisfy `idx.toNat < venvLen`. -/
 @[expose] def nodeArgsInVenv0 (venvLen : Nat) : TFlat0 → Prop
@@ -1462,63 +1394,73 @@ private theorem checkArgs0_lt {venvT : List Ty0} {ts : List Ty0} {args : List Ar
   obtain ⟨hlen, hall⟩ := checkArgs0_spec h
   intro a ha idx he; subst he
   obtain ⟨k, hk, hget⟩ := List.mem_iff_getElem.mp ha
-  exact checkArg0_lt (hall k (by omega) hk) idx hget
+  exact checkArg0_lt (hall k (hlen.symm ▸ hk) hk) idx hget
 
 private theorem checkOp0_lt {venvT : List Ty0} {op : OpCode0} {args : List Arg0}
     (h : checkOp0 venvT op args = true) :
     ∀ a ∈ args, ∀ idx, a = .var idx → idx.toNat < venvT.length := by
+  have h1 : ∀ {t a}, checkArg0 venvT t a = true →
+      ∀ x ∈ [a], ∀ idx, x = .var idx → idx.toNat < venvT.length := fun hc x hx idx he =>
+    checkArg0_lt hc idx ((List.mem_singleton.mp hx).symm.trans he)
+  have h2 : ∀ {t1 t2 a b}, checkArg0 venvT t1 a = true → checkArg0 venvT t2 b = true →
+      ∀ x ∈ [a, b], ∀ idx, x = .var idx → idx.toNat < venvT.length := fun hca hcb x hx idx he =>
+    (List.mem_cons.mp hx).elim (fun h => checkArg0_lt hca idx (h.symm.trans he))
+      (h1 hcb x · idx he)
   cases op with
   | un u t =>
-    cases u <;> cases t <;> dsimp only [checkOp0, checkOpArith0] at h <;> try cases h
-    all_goals
-      rcases args with _ | ⟨a, _ | _⟩ <;> try contradiction
-      intro x hx idx heq; simp only [List.mem_singleton] at hx; subst hx
-      exact checkArg0_lt h idx heq
+    cases u with
+    | copy | not =>
+      rcases args with _ | ⟨a, _ | _⟩
+      · cases h
+      · exact h1 h
+      · cases h
+    | neg =>
+      cases t with
+      | bool => cases h
+      | b8 | b16 | b32 | b64 =>
+        rcases args with _ | ⟨a, _ | _⟩
+        · cases h
+        · exact h1 h
+        · cases h
   | bin b t =>
     dsimp only [checkOp0, checkOpArith0, checkBinOp0] at h
-    rcases args with _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩ <;> try contradiction
-    simp only [Bool.and_eq_true] at h
-    intro x hx idx heq
-    rcases List.mem_cons.mp hx with rfl | hx'
-    · exact checkArg0_lt h.1.2 idx heq
-    · simp only [List.mem_singleton] at hx'; subst hx'
-      exact checkArg0_lt h.2 idx heq
+    rcases args with _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩
+    · cases h
+    · cases h
+    · rw [Bool.and_eq_true, Bool.and_eq_true] at h; exact h2 h.1.2 h.2
+    · cases h
   | select t =>
     dsimp only [checkOp0, checkOpArith0] at h
-    rcases args with _ | ⟨c, _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩⟩ <;> try contradiction
-    simp only [Bool.and_eq_true] at h
-    intro x hx idx heq
-    rcases List.mem_cons.mp hx with rfl | hx1
-    · exact checkArg0_lt h.1.1 idx heq
-    · rcases List.mem_cons.mp hx1 with rfl | hx2
-      · exact checkArg0_lt h.1.2 idx heq
-      · simp only [List.mem_singleton] at hx2; subst hx2
-        exact checkArg0_lt h.2 idx heq
+    rcases args with _ | ⟨c, _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩⟩
+    · cases h
+    · cases h
+    · cases h
+    · rw [Bool.and_eq_true, Bool.and_eq_true] at h
+      intro x hx idx he
+      exact (List.mem_cons.mp hx).elim (fun hx1 => checkArg0_lt h.1.1 idx (hx1.symm.trans he))
+        (h2 h.1.2 h.2 x · idx he)
+    · cases h
   | cmp _ t =>
     dsimp only [checkOp0] at h
-    rcases args with _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩ <;> try contradiction
-    simp only [Bool.and_eq_true] at h
-    intro x hx idx heq
-    rcases List.mem_cons.mp hx with rfl | hx'
-    · exact checkArg0_lt h.1.2 idx heq
-    · simp only [List.mem_singleton] at hx'; subst hx'
-      exact checkArg0_lt h.2 idx heq
+    rcases args with _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩
+    · cases h
+    · cases h
+    · rw [Bool.and_eq_true, Bool.and_eq_true] at h; exact h2 h.1.2 h.2
+    · cases h
   | conv c m n =>
     dsimp only [checkOp0, checkConv0] at h
-    rcases args with _ | ⟨a, _ | _⟩ <;> try contradiction
-    simp only [Bool.and_eq_true] at h
-    intro x hx idx heq; simp only [List.mem_singleton] at hx; subst hx
-    exact checkArg0_lt h.2 idx heq
+    rcases args with _ | ⟨a, _ | _⟩
+    · cases h
+    · rw [Bool.and_eq_true] at h; exact h1 h.2
+    · cases h
   | div _ w =>
     dsimp only [checkOp0] at h
-    rcases args with _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩ <;> try contradiction
-    simp only [Bool.and_eq_true] at h
-    intro x hx idx heq
-    rcases List.mem_cons.mp hx with rfl | hx'
-    · exact checkArg0_lt h.1 idx heq
-    · simp only [List.mem_singleton] at hx'; subst hx'
-      exact checkArg0_lt h.2 idx heq
-  | umulw64 => simp [checkOp0] at h
+    rcases args with _ | ⟨a, _ | ⟨bArg, _ | _⟩⟩
+    · cases h
+    · cases h
+    · rw [Bool.and_eq_true] at h; exact h2 h.1 h.2
+    · cases h
+  | umulw64 => cases h
 
 theorem wfNode0_nodeArgsInVenv0 {ctx : LegalCtx0} {venvT : List Ty0} {lenvT : List (List Ty0)}
     {n : TFlat0} (hwf : WfNode0 ctx venvT lenvT n) : nodeArgsInVenv0 venvT.length n := by
@@ -1542,6 +1484,55 @@ theorem listGetD_mem {α : Type} :
   | _ :: xs, _ + 1, _, hi =>
     List.mem_cons_of_mem _ (listGetD_mem (xs := xs) (Nat.lt_of_succ_lt_succ hi))
 
+private abbrev PreNotePost4 (scope : UInt32) (st st1 : PreSt0) (delta : Nat → Nat) : Prop :=
+  st1.nextVid = st.nextVid ∧ st1.defScope = st.defScope ∧
+  st1.uses.size = st.nextVid.toNat ∧ st1.escaped.size = st.nextVid.toNat ∧
+  (∀ v < st.nextVid.toNat, st1.escaped.getD v 0 = 0 ∨ st1.escaped.getD v 0 = 1) ∧
+  (∀ v < st.nextVid.toNat,
+    if st.defScope.getD v 0 = scope.toNat then
+      st1.uses.getD v 0 = st.uses.getD v 0 + delta v ∧ st1.escaped.getD v 0 = st.escaped.getD v 0
+    else
+      st1.uses.getD v 0 = st.uses.getD v 0 ∧
+      st1.escaped.getD v 0 = if 0 < delta v then 1 else st.escaped.getD v 0)
+
+private theorem preNotePost4_refl (scope : UInt32) (st : PreSt0)
+    (hs2 : st.uses.size = st.nextVid.toNat) (hs3 : st.escaped.size = st.nextVid.toNat)
+    (hesc : ∀ v < st.nextVid.toNat, st.escaped.getD v 0 = 0 ∨ st.escaped.getD v 0 = 1) :
+    PreNotePost4 scope st st (fun _ => 0) :=
+  ⟨rfl, rfl, hs2, hs3, hesc, fun v _ => by
+    by_cases h : st.defScope.getD v 0 = scope.toNat <;> simp only [h, ↓reduceIte]
+    · exact ⟨rfl, trivial⟩
+    · exact ⟨trivial, rfl⟩⟩
+
+private theorem preNotePost4_comp {scope : UInt32} {st st1 st2 : PreSt0} {d1 d2 : Nat → Nat}
+    (h1 : PreNotePost4 scope st st1 d1) (h2 : PreNotePost4 scope st1 st2 d2) :
+    PreNotePost4 scope st st2 (fun v => d1 v + d2 v) := by
+  refine ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h1.1 ▸ h2.2.2.1, h1.1 ▸ h2.2.2.2.1,
+    fun v hv => h2.2.2.2.2.1 v (h1.1.symm ▸ hv), fun v hv => ?_⟩
+  have hi := h2.2.2.2.2.2 v (h1.1.symm ▸ hv)
+  have h1v := h1.2.2.2.2.2 v hv
+  rw [h1.2.1] at hi
+  by_cases heqs : st.defScope.getD v 0 = scope.toNat
+  · simp only [heqs, ↓reduceIte] at hi h1v ⊢
+    exact ⟨by rw [hi.1, h1v.1, Nat.add_assoc], hi.2.trans h1v.2⟩
+  · simp only [heqs, ↓reduceIte] at hi h1v ⊢
+    refine ⟨hi.1.trans h1v.1, ?_⟩
+    rw [hi.2, h1v.2]
+    rcases Nat.eq_zero_or_pos (d1 v) with h10 | h1p <;>
+      rcases Nat.eq_zero_or_pos (d2 v) with h20 | h2p
+    · simp only [h10, h20, Nat.add_zero, Nat.lt_irrefl, ↓reduceIte]
+    · simp only [h10, Nat.zero_add, h2p, ↓reduceIte]
+    · simp only [h20, Nat.add_zero, h1p, Nat.lt_irrefl, ↓reduceIte]
+    · simp only [h2p, Nat.add_pos_left h1p, ↓reduceIte]
+
+private theorem preNotePost4_uses_le {scope : UInt32} {st st1 : PreSt0} {d : Nat → Nat}
+    (h1 : PreNotePost4 scope st st1 d) {v : Nat} (hv : v < st.nextVid.toNat) :
+    st1.uses.getD v 0 ≤ st.uses.getD v 0 + d v := by
+  have hspec := h1.2.2.2.2.2 v hv
+  by_cases heqs : st.defScope.getD v 0 = scope.toNat
+  · simp only [heqs, ↓reduceIte] at hspec; exact hspec.1 ▸ Nat.le_refl _
+  · simp only [heqs, ↓reduceIte] at hspec; exact hspec.1 ▸ Nat.le_add_right _ _
+
 private theorem preNoteArg0_spec (scope : UInt32) (venv : List UInt32) (st : PreSt0) (a : Arg0)
     (_hs1 : st.defScope.size = st.nextVid.toNat) (hs2 : st.uses.size = st.nextVid.toNat)
     (hs3 : st.escaped.size = st.nextVid.toNat)
@@ -1550,21 +1541,10 @@ private theorem preNoteArg0_spec (scope : UInt32) (venv : List UInt32) (st : Pre
     (hmax : ∀ v < st.nextVid.toNat, st.uses.getD v 0 + 1 < 2 ^ 32)
     (hds : ∀ v < st.nextVid.toNat, st.defScope.getD v 0 < 2 ^ 32)
     (hesc : ∀ v < st.nextVid.toNat, st.escaped.getD v 0 = 0 ∨ st.escaped.getD v 0 = 1) :
-    let st1 := preNoteArg0 scope venv st a
-    st1.nextVid = st.nextVid ∧ st1.defScope = st.defScope ∧
-    st1.uses.size = st.nextVid.toNat ∧ st1.escaped.size = st.nextVid.toNat ∧
-    (∀ v < st.nextVid.toNat, st1.escaped.getD v 0 = 0 ∨ st1.escaped.getD v 0 = 1) ∧
-    (∀ v < st.nextVid.toNat,
-      if st.defScope.getD v 0 = scope.toNat then
-        st1.uses.getD v 0 = st.uses.getD v 0 + argUses0 (UInt32.ofNat v) venv a ∧
-        st1.escaped.getD v 0 = st.escaped.getD v 0
-      else
-        st1.uses.getD v 0 = st.uses.getD v 0 ∧
-        st1.escaped.getD v 0 =
-          if 0 < argUses0 (UInt32.ofNat v) venv a then 1 else st.escaped.getD v 0) := by
+    PreNotePost4 scope st (preNoteArg0 scope venv st a)
+      (fun v => argUses0 (UInt32.ofNat v) venv a) := by
   cases a with
-  | immBool _ | immBits _ _ =>
-    refine ⟨rfl, rfl, hs2, hs3, hesc, fun v _ => by split <;> exact ⟨rfl, rfl⟩⟩
+  | immBool _ | immBits _ _ => exact preNotePost4_refl scope st hs2 hs3 hesc
   | var idx =>
     dsimp only [preNoteArg0]
     let vid := listGetU32 venv idx
@@ -1575,73 +1555,55 @@ private theorem preNoteArg0_spec (scope : UInt32) (venv : List UInt32) (st : Pre
     have hds_eq : (arrGetU0 st.defScope vid).toNat = st.defScope.getD vid.toNat 0 :=
       arrGetU0_of_lt st.defScope vid (hds vid.toNat hvid_lt)
     have heq_iff : (arrGetU0 st.defScope vid = scope) ↔
-        st.defScope.getD vid.toNat 0 = scope.toNat := by
-      constructor
-      · intro h; rw [← hds_eq, h]
-      · intro h; apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-        simpa [hds_eq] using h
+        st.defScope.getD vid.toNat 0 = scope.toNat :=
+      ⟨fun h => by rw [← hds_eq, h],
+       fun h => u32_ext_toNat (hds_eq.trans h)⟩
+    have hv_iff : ∀ v < st.nextVid.toNat, (v = vid.toNat) ↔ (vid = UInt32.ofNat v) :=
+      fun v hv => ⟨fun h => h ▸ UInt32.ofNat_toNat.symm, fun h => by
+        have ht := congrArg UInt32.toNat h
+        rw [UInt32.toNat_ofNat_of_lt' (Nat.lt_trans hv (UInt32.toNat_lt st.nextVid))] at ht
+        exact ht.symm⟩
     by_cases heqs : arrGetU0 st.defScope vid = scope
-    · simp only [vid] at heqs ⊢
-      simp only [heqs, ↓reduceIte]
+    · simp only [vid] at heqs ⊢; simp only [heqs, ↓reduceIte]
       have hu_lt : (arrGetU0 st.uses vid + 1).toNat = st.uses.getD vid.toNat 0 + 1 := by
         have h0 := arrGetU0_of_lt st.uses vid (Nat.lt_trans (Nat.lt_succ_self _)
           (hmax vid.toNat hvid_lt))
         rw [UInt32.toNat_add, UInt32.toNat_one, h0, Nat.mod_eq_of_lt (hmax vid.toNat hvid_lt)]
-      refine ⟨trivial, trivial, by rw [arrSetU0_size, hs2], hs3, hesc, fun v hv => ?_⟩
+      refine ⟨rfl, rfl, by rw [arrSetU0_size, hs2], hs3, hesc, fun v hv => ?_⟩
       rw [arrSetU0_getD st.uses vid _ (hs2 ▸ hvid_lt) v]
-      have hv_eq : (v = vid.toNat) ↔ (vid = UInt32.ofNat v) := by
-        constructor
-        · rintro rfl; exact UInt32.ofNat_toNat.symm
-        · intro h; have := congrArg UInt32.toNat h; rw [UInt32.toNat_ofNat_of_lt'
-            (Nat.lt_trans hv (UInt32.toNat_lt st.nextVid))] at this; exact this.symm
-      split
-      · by_cases hvv : v = vid.toNat
+      dsimp only [argUses0]
+      by_cases hvs : st.defScope.getD v 0 = scope.toNat
+      · simp only [hvs, ↓reduceIte]
+        by_cases hvv : v = vid.toNat
         · subst hvv
-          have hvid_e : listGetU32 venv idx = UInt32.ofNat vid.toNat :=
-            UInt32.ofNat_toNat.symm
-          simp only [↓reduceIte, argUses0, hvid_e]
-          exact ⟨by rw [← hvid_e]; exact hu_lt, trivial⟩
-        · have hvid_ne : vid ≠ UInt32.ofNat v := fun h => hvv (hv_eq.mpr h)
-          have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := hvid_ne
-          simp only [hvv, ↓reduceIte, argUses0, hne_g, Nat.add_zero]
-          exact ⟨trivial, trivial⟩
-      · rename_i hvs
-        have hvv : v ≠ vid.toNat := fun h => hvs (h ▸ heq_iff.mp heqs)
-        have hvid_ne : vid ≠ UInt32.ofNat v := fun h => hvv (hv_eq.mpr h)
-        have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := hvid_ne
-        simp only [hvv, ↓reduceIte, argUses0, hne_g, Nat.lt_irrefl]
-        exact ⟨trivial, trivial⟩
+          have hvid_e : listGetU32 venv idx = UInt32.ofNat vid.toNat := UInt32.ofNat_toNat.symm
+          simp only [hvid_e, ↓reduceIte]; exact ⟨by rw [← hvid_e]; exact hu_lt, trivial⟩
+        · have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := fun h => hvv ((hv_iff v hv).mpr h)
+          simp only [hvv, hne_g, ↓reduceIte, Nat.add_zero]; exact ⟨trivial, trivial⟩
+      · have hvv : v ≠ vid.toNat := fun h => hvs (h ▸ heq_iff.mp heqs)
+        have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := fun h => hvv ((hv_iff v hv).mpr h)
+        simp only [hvs, hvv, hne_g, ↓reduceIte, Nat.lt_irrefl]; exact ⟨trivial, trivial⟩
     · have hne_s : st.defScope.getD vid.toNat 0 ≠ scope.toNat := fun h => heqs (heq_iff.mpr h)
-      simp only [vid] at heqs ⊢
-      simp only [heqs, ↓reduceIte]
-      refine ⟨trivial, trivial, hs2, by rw [arrSetU0_size, hs3], fun v hv => ?_, fun v hv => ?_⟩
+      simp only [vid] at heqs ⊢; simp only [heqs, ↓reduceIte]
+      refine ⟨rfl, rfl, hs2, by rw [arrSetU0_size, hs3], fun v hv => ?_, fun v hv => ?_⟩
       · rw [arrSetU0_getD st.escaped vid 1 (hs3 ▸ hvid_lt) v]
-        split
-        · exact Or.inr rfl
-        · exact hesc v hv
+        by_cases hvv : v = vid.toNat
+        · simp only [hvv, ↓reduceIte]; exact Or.inr rfl
+        · simp only [hvv, ↓reduceIte]; exact hesc v hv
       · rw [arrSetU0_getD st.escaped vid 1 (hs3 ▸ hvid_lt) v]
-        have hv_eq : (v = vid.toNat) ↔ (vid = UInt32.ofNat v) := by
-          constructor
-          · rintro rfl; exact UInt32.ofNat_toNat.symm
-          · intro h; have := congrArg UInt32.toNat h; rw [UInt32.toNat_ofNat_of_lt'
-              (Nat.lt_trans hv (UInt32.toNat_lt st.nextVid))] at this; exact this.symm
-        split
-        · rename_i hvs
-          have hvv : v ≠ vid.toNat := fun h => hne_s (h ▸ hvs)
-          have hvid_ne : vid ≠ UInt32.ofNat v := fun h => hvv (hv_eq.mpr h)
-          have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := hvid_ne
-          simp only [hvv, ↓reduceIte, argUses0, hne_g, Nat.add_zero]
-          exact ⟨trivial, trivial⟩
-        · by_cases hvv : v = vid.toNat
+        dsimp only [argUses0]
+        by_cases hvs : st.defScope.getD v 0 = scope.toNat
+        · have hvv : v ≠ vid.toNat := fun h => hne_s (h ▸ hvs)
+          have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := fun h => hvv ((hv_iff v hv).mpr h)
+          simp only [hvs, hvv, hne_g, ↓reduceIte, Nat.add_zero]; exact ⟨trivial, trivial⟩
+        · simp only [hvs, ↓reduceIte]
+          by_cases hvv : v = vid.toNat
           · subst hvv
-            have hvid_e : listGetU32 venv idx = UInt32.ofNat vid.toNat :=
-              UInt32.ofNat_toNat.symm
-            simp only [↓reduceIte, argUses0, hvid_e, UInt32.toNat_one, Nat.zero_lt_one]
+            have hvid_e : listGetU32 venv idx = UInt32.ofNat vid.toNat := UInt32.ofNat_toNat.symm
+            simp only [hvid_e, ↓reduceIte, UInt32.toNat_one, Nat.zero_lt_one]
             exact ⟨trivial, trivial⟩
-          · have hvid_ne : vid ≠ UInt32.ofNat v := fun h => hvv (hv_eq.mpr h)
-            have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := hvid_ne
-            simp only [hvv, ↓reduceIte, argUses0, hne_g, Nat.lt_irrefl]
-            exact ⟨trivial, trivial⟩
+          · have hne_g : listGetU32 venv idx ≠ UInt32.ofNat v := fun h => hvv ((hv_iff v hv).mpr h)
+            simp only [hvv, hne_g, ↓reduceIte, Nat.lt_irrefl]; exact ⟨trivial, trivial⟩
 
 private theorem preNoteArgs0_spec (scope : UInt32) (venv : List UInt32) :
     ∀ (args : List Arg0) (st : PreSt0),
@@ -1652,67 +1614,25 @@ private theorem preNoteArgs0_spec (scope : UInt32) (venv : List UInt32) :
       (∀ v < st.nextVid.toNat, st.uses.getD v 0 + args.length < 2 ^ 32) →
       (∀ v < st.nextVid.toNat, st.defScope.getD v 0 < 2 ^ 32) →
       (∀ v < st.nextVid.toNat, st.escaped.getD v 0 = 0 ∨ st.escaped.getD v 0 = 1) →
-      let st1 := preNoteArgs0 scope venv st args
-      st1.nextVid = st.nextVid ∧ st1.defScope = st.defScope ∧
-      st1.uses.size = st.nextVid.toNat ∧ st1.escaped.size = st.nextVid.toNat ∧
-      (∀ v < st.nextVid.toNat, st1.escaped.getD v 0 = 0 ∨ st1.escaped.getD v 0 = 1) ∧
-      (∀ v < st.nextVid.toNat,
-        if st.defScope.getD v 0 = scope.toNat then
-          st1.uses.getD v 0 = st.uses.getD v 0 + argsUses0 (UInt32.ofNat v) venv args ∧
-          st1.escaped.getD v 0 = st.escaped.getD v 0
-        else
-          st1.uses.getD v 0 = st.uses.getD v 0 ∧
-          st1.escaped.getD v 0 =
-            if 0 < argsUses0 (UInt32.ofNat v) venv args then 1 else st.escaped.getD v 0)
-  | [], st, _, hs2, hs3, _, _, _, _, hesc =>
-    ⟨rfl, rfl, hs2, hs3, hesc, fun v _ => by split <;> exact ⟨rfl, rfl⟩⟩
+      PreNotePost4 scope st (preNoteArgs0 scope venv st args)
+        (fun v => argsUses0 (UInt32.ofNat v) venv args)
+  | [], st, _, hs2, hs3, _, _, _, _, hesc => preNotePost4_refl scope st hs2 hs3 hesc
   | a :: rest, st, hs1, hs2, hs3, hvenv, ha, hmax, hds, hesc => by
     dsimp only [preNoteArgs0]
     have h1 := preNoteArg0_spec scope venv st a hs1 hs2 hs3 hvenv (ha a List.mem_cons_self)
-      (fun v hv => by have := hmax v hv; simp only [List.length_cons] at this; omega) hds hesc
-    dsimp only at h1
+      (fun v hv => lt_of_add_le_lt4 (Nat.succ_le_succ (Nat.zero_le _)) (hmax v hv)) hds hesc
     let st1 := preNoteArg0 scope venv st a
     have hmax1 : ∀ v < st1.nextVid.toNat, st1.uses.getD v 0 + rest.length < 2 ^ 32 := by
-      intro v hv; dsimp only [st1] at hv ⊢; rw [h1.1] at hv
-      have hspec := h1.2.2.2.2.2 v hv
-      have hau : argUses0 (UInt32.ofNat v) venv a ≤ 1 := by
-        cases a with
-        | var _ => dsimp only [argUses0]; split <;> omega
-        | immBool _ | immBits _ _ => simp [argUses0]
-      split at hspec
-      · rw [hspec.1]; have := hmax v hv; simp only [List.length_cons] at this; omega
-      · rw [hspec.1]; have := hmax v hv; simp only [List.length_cons] at this; omega
-    have ih := preNoteArgs0_spec scope venv rest st1 (by dsimp only [st1]; rw [h1.1, h1.2.1, hs1])
-      (by dsimp only [st1]; rw [h1.1, h1.2.2.1]) (by dsimp only [st1]; rw [h1.1, h1.2.2.2.1])
-      (by dsimp only [st1]; rw [h1.1]; exact hvenv)
-      (fun b hb => ha b (List.mem_cons_of_mem _ hb)) hmax1
-      (by dsimp only [st1]; rw [h1.1, h1.2.1]; exact hds)
+      intro v hv; have hv0 : v < st.nextVid.toNat := h1.1 ▸ hv
+      have hle := Nat.add_le_add_right (Nat.le_trans (preNotePost4_uses_le h1 hv0)
+        (Nat.add_le_add_left (argUses0_le_one4 _ venv a) _)) rest.length
+      rw [Nat.add_assoc, Nat.add_comm 1 rest.length] at hle
+      exact Nat.lt_of_le_of_lt hle (hmax v hv0)
+    have ih := preNoteArgs0_spec scope venv rest st1 (h1.1.symm ▸ h1.2.1.symm ▸ hs1)
+      (h1.1.symm ▸ h1.2.2.1) (h1.1.symm ▸ h1.2.2.2.1) (h1.1.symm ▸ hvenv)
+      (fun b hb => ha b (List.mem_cons_of_mem _ hb)) hmax1 (h1.1.symm ▸ h1.2.1.symm ▸ hds)
       (fun v hv => h1.2.2.2.2.1 v (h1.1 ▸ hv))
-    refine ⟨ih.1.trans h1.1, ih.2.1.trans h1.2.1, by rw [h1.1] at ih; exact ih.2.2.1,
-      by rw [h1.1] at ih; exact ih.2.2.2.1, by rw [h1.1] at ih; exact ih.2.2.2.2.1, fun v hv => ?_⟩
-    have hi := ih.2.2.2.2.2 v (h1.1.symm ▸ hv)
-    have h1v := h1.2.2.2.2.2 v hv
-    rw [h1.2.1] at hi
-    dsimp only [argsUses0]
-    by_cases heqs : st.defScope.getD v 0 = scope.toNat
-    · simp only [heqs, ↓reduceIte] at hi h1v ⊢
-      refine ⟨?_, ?_⟩
-      · rw [hi.1, h1v.1]; omega
-      · rw [hi.2, h1v.2]
-    · simp only [heqs, ↓reduceIte] at hi h1v ⊢
-      refine ⟨hi.1.trans h1v.1, ?_⟩
-      rw [hi.2, h1v.2]
-      by_cases ha1 : 0 < argUses0 (UInt32.ofNat v) venv a <;>
-        by_cases hr1 : 0 < argsUses0 (UInt32.ofNat v) venv rest
-      · simp [hr1, show 0 < argUses0 (UInt32.ofNat v) venv a +
-          argsUses0 (UInt32.ofNat v) venv rest by omega]
-      · have hr0 : argsUses0 (UInt32.ofNat v) venv rest = 0 := by omega
-        simp [ha1, hr0]
-      · have ha0 : argUses0 (UInt32.ofNat v) venv a = 0 := by omega
-        simp [hr1, ha0]
-      · have ha0 : argUses0 (UInt32.ofNat v) venv a = 0 := by omega
-        have hr0 : argsUses0 (UInt32.ofNat v) venv rest = 0 := by omega
-        simp [ha0, hr0]
+    exact preNotePost4_comp h1 ih
 
 theorem preNoteNode0_spec (scope : UInt32) (venv : List UInt32) (node : TFlat0) (st : PreSt0)
     (hs1 : st.defScope.size = st.nextVid.toNat) (hs2 : st.uses.size = st.nextVid.toNat)
@@ -1738,84 +1658,38 @@ theorem preNoteNode0_spec (scope : UInt32) (venv : List UInt32) (node : TFlat0) 
       (∀ idx, a = .var idx → idx.toNat < venv.length) →
       (∀ idx, b = .var idx → idx.toNat < venv.length) →
       (∀ v < st.nextVid.toNat, st.uses.getD v 0 + (2 + nRest) < 2 ^ 32) →
-      let st1 := preNoteArg0 scope venv (preNoteArg0 scope venv st a) b
-      st1.nextVid = st.nextVid ∧ st1.defScope = st.defScope ∧
-      st1.uses.size = st.nextVid.toNat ∧ st1.escaped.size = st.nextVid.toNat ∧
-      (∀ v < st.nextVid.toNat, st1.escaped.getD v 0 = 0 ∨ st1.escaped.getD v 0 = 1) ∧
-      (∀ v < st.nextVid.toNat,
-        if st.defScope.getD v 0 = scope.toNat then
-          st1.uses.getD v 0 = st.uses.getD v 0 +
-            (argUses0 (UInt32.ofNat v) venv a + argUses0 (UInt32.ofNat v) venv b) ∧
-          st1.escaped.getD v 0 = st.escaped.getD v 0
-        else
-          st1.uses.getD v 0 = st.uses.getD v 0 ∧
-          st1.escaped.getD v 0 =
-            if 0 < argUses0 (UInt32.ofNat v) venv a + argUses0 (UInt32.ofNat v) venv b then 1
-            else st.escaped.getD v 0) := by
+      PreNotePost4 scope st (preNoteArg0 scope venv (preNoteArg0 scope venv st a) b)
+        (fun v => argUses0 (UInt32.ofNat v) venv a + argUses0 (UInt32.ofNat v) venv b) := by
     intro a b nRest ha hb hm
     have h1 := preNoteArg0_spec scope venv st a hs1 hs2 hs3 hvenv ha
-      (fun v hv => by have := hm v hv; omega) hds hesc
-    dsimp only at h1
+      (fun v hv => lt_of_add_le_lt4 (Nat.le_trans (by decide : 1 ≤ 2) (Nat.le_add_right 2 nRest))
+        (hm v hv)) hds hesc
     let stA := preNoteArg0 scope venv st a
     have hmA : ∀ v < stA.nextVid.toNat, stA.uses.getD v 0 + 1 < 2 ^ 32 := by
-      intro v hv; dsimp only [stA] at hv ⊢; rw [h1.1] at hv
-      have hspec := h1.2.2.2.2.2 v hv
-      have hau : argUses0 (UInt32.ofNat v) venv a ≤ 1 := by
-        cases a with
-        | var _ => dsimp only [argUses0]; split <;> omega
-        | immBool _ | immBits _ _ => simp [argUses0]
-      split at hspec <;> { rw [hspec.1]; have := hm v hv; omega }
-    have h2 := preNoteArg0_spec scope venv stA b (by dsimp only [stA]; rw [h1.1, h1.2.1, hs1])
-      (by dsimp only [stA]; rw [h1.1, h1.2.2.1]) (by dsimp only [stA]; rw [h1.1, h1.2.2.2.1])
-      (by dsimp only [stA]; rw [h1.1]; exact hvenv)
-      hb hmA (by dsimp only [stA]; rw [h1.1, h1.2.1]; exact hds)
-      (fun v hv => h1.2.2.2.2.1 v (h1.1 ▸ hv))
-    refine ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, by rw [h1.1] at h2; exact h2.2.2.1,
-      by rw [h1.1] at h2; exact h2.2.2.2.1, by rw [h1.1] at h2; exact h2.2.2.2.2.1, fun v hv => ?_⟩
-    have hi := h2.2.2.2.2.2 v (h1.1.symm ▸ hv)
-    have h1v := h1.2.2.2.2.2 v hv
-    rw [h1.2.1] at hi
-    by_cases heqs : st.defScope.getD v 0 = scope.toNat
-    · simp only [heqs, ↓reduceIte] at hi h1v ⊢
-      refine ⟨by rw [hi.1, h1v.1]; omega, hi.2.trans h1v.2⟩
-    · simp only [heqs, ↓reduceIte] at hi h1v ⊢
-      refine ⟨hi.1.trans h1v.1, ?_⟩
-      rw [hi.2, h1v.2]
-      by_cases ha1 : 0 < argUses0 (UInt32.ofNat v) venv a <;>
-        by_cases hb1 : 0 < argUses0 (UInt32.ofNat v) venv b
-      · simp [hb1, show 0 < argUses0 (UInt32.ofNat v) venv a +
-          argUses0 (UInt32.ofNat v) venv b by omega]
-      · have hb0 : argUses0 (UInt32.ofNat v) venv b = 0 := by omega
-        simp [ha1, hb0]
-      · have ha0 : argUses0 (UInt32.ofNat v) venv a = 0 := by omega
-        simp [hb1, ha0]
-      · have ha0 : argUses0 (UInt32.ofNat v) venv a = 0 := by omega
-        have hb0 : argUses0 (UInt32.ofNat v) venv b = 0 := by omega
-        simp [ha0, hb0]
+      intro v hv; have hv0 : v < st.nextVid.toNat := h1.1 ▸ hv
+      have hle := Nat.add_le_add_right (Nat.le_trans (preNotePost4_uses_le h1 hv0)
+        (Nat.add_le_add_left (argUses0_le_one4 _ venv a) _)) 1
+      rw [Nat.add_assoc] at hle
+      exact Nat.lt_of_le_of_lt hle (lt_of_add_lt_left4 (hm v hv0))
+    have h2 := preNoteArg0_spec scope venv stA b (h1.1.symm ▸ h1.2.1.symm ▸ hs1)
+      (h1.1.symm ▸ h1.2.2.1) (h1.1.symm ▸ h1.2.2.2.1) (h1.1.symm ▸ hvenv) hb hmA
+      (h1.1.symm ▸ h1.2.1.symm ▸ hds) (fun v hv => h1.2.2.2.2.1 v (h1.1 ▸ hv))
+    exact preNotePost4_comp h1 h2
   cases node with
-  | let1 _ args k =>
+  | let1 _ args k | call _ _ _ args k =>
     exact preNoteArgs0_spec scope venv args st hs1 hs2 hs3 hvenv hargs
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; omega) hds hesc
-  | let2Umulw64 a b k =>
-    exact twoArgs a b (argCount0 k) hargs.1 hargs.2
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; omega)
+      (fun v hv => lt_of_add_lt_left4 (hmax v hv)) hds hesc
+  | let2Umulw64 a b k | store _ a b k =>
+    exact twoArgs a b (argCount0 k) hargs.1 hargs.2 (fun v hv => hmax v hv)
   | load _ addr k =>
     exact preNoteArg0_spec scope venv st addr hs1 hs2 hs3 hvenv hargs
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; omega) hds hesc
-  | store _ val addr k =>
-    exact twoArgs val addr (argCount0 k) hargs.1 hargs.2
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; omega)
-  | call _ _ _ args k =>
-    exact preNoteArgs0_spec scope venv args st hs1 hs2 hs3 hvenv hargs
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; omega) hds hesc
+      (fun v hv => lt_of_add_lt_left4 (hmax v hv)) hds hesc
   | tailCall _ _ args | jump _ args | ret args | exit _ _ args =>
-    exact preNoteArgs0_spec scope venv args st hs1 hs2 hs3 hvenv hargs
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; exact this) hds hesc
+    exact preNoteArgs0_spec scope venv args st hs1 hs2 hs3 hvenv hargs hmax hds hesc
   | jnz c t e =>
     exact preNoteArg0_spec scope venv st c hs1 hs2 hs3 hvenv hargs
-      (fun v hv => by have := hmax v hv; dsimp only [argCount0] at this; omega) hds hesc
-  | hlt | group _ _ =>
-    refine ⟨rfl, rfl, hs2, hs3, hesc, fun v _ => by split <;> exact ⟨rfl, rfl⟩⟩
+      (fun v hv => lt_of_add_lt_left4 (lt_of_add_lt_left4 (hmax v hv))) hds hesc
+  | hlt | group _ _ => exact preNotePost4_refl scope st hs2 hs3 hesc
 
 /-- Equivalence of `venv₁`/`venv₂` wrt whether each slot resolves to `vid`. -/
 @[expose] def AgreeBelow0 (vid : UInt32) (venv₁ venv₂ : List UInt32) : Prop :=
@@ -1834,7 +1708,7 @@ private theorem agreeBelow0_cons {vid x y : UInt32} {xs ys : List UInt32}
     dsimp only [List.getD]
     exact ⟨fun e => absurd e.symm hx, fun e => absurd e.symm hy⟩
   | succ k =>
-    have hlt_k : k < 2 ^ 32 := Nat.lt_trans (by omega) (UInt32.toNat_lt idx)
+    have hlt_k : k < 2 ^ 32 := Nat.lt_trans (hk ▸ Nat.lt_succ_self k) (UInt32.toNat_lt idx)
     have hk' := h (UInt32.ofNat k)
     rw [listGetU32_eq_listGetD, listGetU32_eq_listGetD, u32_toNat_ofNat,
       Nat.mod_eq_of_lt hlt_k] at hk'
@@ -1850,33 +1724,49 @@ theorem agreeBelow0_pushFreshVids0 :
   | 0, _, _, _, _, _, _, _, _, _, h => h
   | m + 1, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, h => by
     dsimp only [pushFreshVids0]
-    have hne1 : vid ≠ nv₁ := fun e => by subst e; exact Nat.lt_irrefl _ h1
-    have hne2 : vid ≠ nv₂ := fun e => by subst e; exact Nat.lt_irrefl _ h2
-    have hnv1 : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat (by omega)
-    have hnv2 : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat (by omega)
+    have hne1 : vid ≠ nv₁ := fun e => Nat.lt_irrefl _ (e ▸ h1)
+    have hne2 : vid ≠ nv₂ := fun e => Nat.lt_irrefl _ (e ▸ h2)
+    have hnv1 : (nv₁ + 1).toNat = nv₁.toNat + 1 :=
+      u32_add1_toNat (lt_of_add_le_lt4 (Nat.succ_le_succ (Nat.zero_le m)) hb1)
+    have hnv2 : (nv₂ + 1).toNat = nv₂.toNat + 1 :=
+      u32_add1_toNat (lt_of_add_le_lt4 (Nat.succ_le_succ (Nat.zero_le m)) hb2)
     exact agreeBelow0_pushFreshVids0 m vid (nv₁ + 1) (nv₂ + 1) (nv₁ :: v₁) (nv₂ :: v₂)
-      (by omega) (by omega) (by omega) (by omega) (agreeBelow0_cons hne1 hne2 h)
+      (hnv1 ▸ Nat.lt_succ_of_lt h1) (hnv2 ▸ Nat.lt_succ_of_lt h2)
+      (by rw [hnv1, ← add_succ_comm4]; exact hb1) (by rw [hnv2, ← add_succ_comm4]; exact hb2)
+      (agreeBelow0_cons hne1 hne2 h)
 
 private theorem nodeArgsUses0_congr {vid : UInt32} {v₁ v₂ : List UInt32}
     (h : AgreeBelow0 vid v₁ v₂) (n : TFlat0) :
     nodeArgsUses0 vid v₁ n = nodeArgsUses0 vid v₂ n := by
   have ha : ∀ a, argUses0 vid v₁ a = argUses0 vid v₂ a := fun a => by
     cases a with
-    | var idx => simp only [argUses0, h idx]
+    | var idx => dsimp only [argUses0]; simp only [h idx]
     | immBool _ | immBits _ _ => rfl
   have has : ∀ args, argsUses0 vid v₁ args = argsUses0 vid v₂ args := fun args => by
     induction args with
     | nil => rfl
     | cons a rest ih => dsimp only [argsUses0]; rw [ha a, ih]
   cases n with
-  | let1 _ args _ => exact has args
-  | let2Umulw64 a b _ => dsimp only [nodeArgsUses0]; rw [ha a, ha b]
-  | load _ addr _ => exact ha addr
-  | store _ val addr _ => dsimp only [nodeArgsUses0]; rw [ha val, ha addr]
-  | call _ _ _ args _ => exact has args
-  | tailCall _ _ args | jump _ args | ret args | exit _ _ args => exact has args
-  | jnz c _ _ => exact ha c
+  | let1 _ args _ | call _ _ _ args _ | tailCall _ _ args | jump _ args
+  | ret args | exit _ _ args => exact has args
+  | let2Umulw64 a b _ | store _ a b _ => dsimp only [nodeArgsUses0]; rw [ha a, ha b]
+  | load _ addr _ | jnz addr _ _ => exact ha addr
   | hlt | group _ _ => rfl
+
+private theorem spineUses0_step_prep4 {c bc : Nat} {vid nv₁ nv₂ : UInt32} {v₁ v₂ : List UInt32}
+    (h1 : vid.toNat < nv₁.toNat) (h2 : vid.toNat < nv₂.toNat)
+    (hb1 : nv₁.toNat + (c + bc) < 2 ^ 32) (hb2 : nv₂.toNat + (c + bc) < 2 ^ 32)
+    (hag : AgreeBelow0 vid v₁ v₂) :
+    vid.toNat < (nv₁ + UInt32.ofNat c).toNat ∧ vid.toNat < (nv₂ + UInt32.ofNat c).toNat ∧
+    (nv₁ + UInt32.ofNat c).toNat + bc < 2 ^ 32 ∧ (nv₂ + UInt32.ofNat c).toNat + bc < 2 ^ 32 ∧
+    AgreeBelow0 vid (pushFreshVids0 c nv₁ v₁) (pushFreshVids0 c nv₂ v₂) := by
+  have h1c := u32_add_ofNat_lt4 (lt_of_add_lt_left4 hb1)
+  have h2c := u32_add_ofNat_lt4 (lt_of_add_lt_left4 hb2)
+  exact ⟨h1c ▸ Nat.lt_of_lt_of_le h1 (Nat.le_add_right _ _),
+    h2c ▸ Nat.lt_of_lt_of_le h2 (Nat.le_add_right _ _),
+    h1c ▸ lt_of_add_add_lt4 hb1, h2c ▸ lt_of_add_add_lt4 hb2,
+    agreeBelow0_pushFreshVids0 c vid nv₁ nv₂ v₁ v₂ h1 h2
+      (lt_of_add_lt_left4 hb1) (lt_of_add_lt_left4 hb2) hag⟩
 
 theorem spineUses0_congr :
     ∀ (n : TFlat0) (vid nv₁ nv₂ : UInt32) (v₁ v₂ : List UInt32),
@@ -1885,69 +1775,36 @@ theorem spineUses0_congr :
       AgreeBelow0 vid v₁ v₂ →
       spineUses0 vid v₁ nv₁ n = spineUses0 vid v₂ nv₂ n
   | .let1 op args k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
-    dsimp only [binderCount0] at hb1 hb2
-    dsimp only [spineUses0]
-    have hu := nodeArgsUses0_congr hag (.let1 op args k)
-    dsimp only [nodeArgsUses0] at hu
-    have hag' := agreeBelow0_pushFreshVids0 1 vid nv₁ nv₂ v₁ v₂ h1 h2 (by omega) (by omega) hag
-    have h1' : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat (by omega)
-    have h2' : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat (by omega)
-    have ihk := spineUses0_congr k vid (nv₁ + 1) (nv₂ + 1) _ _
-      (by omega) (by omega) (by omega) (by omega) hag'
-    rw [hu, ihk]
+    have hu := nodeArgsUses0_congr hag (.let1 op args k); dsimp only [nodeArgsUses0] at hu
+    obtain ⟨k1, k2, kb1, kb2, khag⟩ := spineUses0_step_prep4 (c := 1) h1 h2 hb1 hb2 hag
+    dsimp only [spineUses0]; rw [hu]
+    exact congrArg (_ + ·) (spineUses0_congr k vid (nv₁ + 1) (nv₂ + 1) _ _ k1 k2 kb1 kb2 khag)
   | .let2Umulw64 a b k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
-    dsimp only [binderCount0] at hb1 hb2
-    dsimp only [spineUses0]
-    have hu := nodeArgsUses0_congr hag (.let2Umulw64 a b k)
-    dsimp only [nodeArgsUses0] at hu
-    have hag' := agreeBelow0_pushFreshVids0 2 vid nv₁ nv₂ v₁ v₂ h1 h2 (by omega) (by omega) hag
-    have h2_1 : (nv₁ + 2).toNat = nv₁.toNat + 2 := by
-      rw [UInt32.toNat_add, show (2 : UInt32).toNat = 2 by decide, Nat.mod_eq_of_lt (by omega)]
-    have h2_2 : (nv₂ + 2).toNat = nv₂.toNat + 2 := by
-      rw [UInt32.toNat_add, show (2 : UInt32).toNat = 2 by decide, Nat.mod_eq_of_lt (by omega)]
-    have ihk := spineUses0_congr k vid (nv₁ + 2) (nv₂ + 2) _ _
-      (by omega) (by omega) (by omega) (by omega) hag'
-    rw [hu, ihk]
+    have hu := nodeArgsUses0_congr hag (.let2Umulw64 a b k); dsimp only [nodeArgsUses0] at hu
+    obtain ⟨k1, k2, kb1, kb2, khag⟩ := spineUses0_step_prep4 (c := 2) h1 h2 hb1 hb2 hag
+    dsimp only [spineUses0]; rw [hu]
+    exact congrArg (_ + ·) (spineUses0_congr k vid (nv₁ + 2) (nv₂ + 2) _ _ k1 k2 kb1 kb2 khag)
   | .load t addr k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
-    dsimp only [binderCount0] at hb1 hb2
-    dsimp only [spineUses0]
-    have hu := nodeArgsUses0_congr hag (.load t addr k)
-    dsimp only [nodeArgsUses0] at hu
-    have hag' := agreeBelow0_pushFreshVids0 1 vid nv₁ nv₂ v₁ v₂ h1 h2 (by omega) (by omega) hag
-    have h1' : (nv₁ + 1).toNat = nv₁.toNat + 1 := u32_add1_toNat (by omega)
-    have h2' : (nv₂ + 1).toNat = nv₂.toNat + 1 := u32_add1_toNat (by omega)
-    have ihk := spineUses0_congr k vid (nv₁ + 1) (nv₂ + 1) _ _
-      (by omega) (by omega) (by omega) (by omega) hag'
-    rw [hu, ihk]
+    have hu := nodeArgsUses0_congr hag (.load t addr k); dsimp only [nodeArgsUses0] at hu
+    obtain ⟨k1, k2, kb1, kb2, khag⟩ := spineUses0_step_prep4 (c := 1) h1 h2 hb1 hb2 hag
+    dsimp only [spineUses0]; rw [hu]
+    exact congrArg (_ + ·) (spineUses0_congr k vid (nv₁ + 1) (nv₂ + 1) _ _ k1 k2 kb1 kb2 khag)
   | .store t val addr k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
-    dsimp only [binderCount0] at hb1 hb2
+    have hu := nodeArgsUses0_congr hag (.store t val addr k); dsimp only [nodeArgsUses0] at hu
     dsimp only [spineUses0]
-    have hu := nodeArgsUses0_congr hag (.store t val addr k)
-    dsimp only [nodeArgsUses0] at hu
     rw [hu, spineUses0_congr k vid nv₁ nv₂ v₁ v₂ h1 h2 hb1 hb2 hag]
   | .call fnSym as bs args k, vid, nv₁, nv₂, v₁, v₂, h1, h2, hb1, hb2, hag => by
-    dsimp only [binderCount0] at hb1 hb2
+    have hu := nodeArgsUses0_congr hag (.call fnSym as bs args k); dsimp only [nodeArgsUses0] at hu
+    obtain ⟨k1, k2, kb1, kb2, khag⟩ := spineUses0_step_prep4 (c := bs.length) h1 h2 hb1 hb2 hag
     dsimp only [spineUses0]
-    have hu := nodeArgsUses0_congr hag (.call fnSym as bs args k)
-    dsimp only [nodeArgsUses0] at hu
-    have hag' := agreeBelow0_pushFreshVids0 bs.length vid nv₁ nv₂ v₁ v₂ h1 h2
-      (by omega) (by omega) hag
-    have hb1' : (nv₁ + UInt32.ofNat bs.length).toNat = nv₁.toNat + bs.length := by
-      rw [UInt32.toNat_add, u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-    have hb2' : (nv₂ + UInt32.ofNat bs.length).toNat = nv₂.toNat + bs.length := by
-      rw [UInt32.toNat_add, u32_toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-    have ihk := spineUses0_congr k vid (nv₁ + UInt32.ofNat bs.length) (nv₂ + UInt32.ofNat bs.length)
-      _ _ (by omega) (by omega) (by omega) (by omega) hag'
-    rw [hu, ihk]
-  | .tailCall _ _ _, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
-  | .jump _ _, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
-  | .ret _, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
-  | .exit _ _ _, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
-  | .jnz _ _ _, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
-  | .hlt, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
-  | .group _ _, vid, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+    rw [hu, spineUses0_congr k vid _ _ _ _ k1 k2 kb1 kb2 khag]
+  | .tailCall _ _ _, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+  | .jump _ _, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+  | .ret _, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+  | .exit _ _ _, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+  | .jnz _ _ _, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+  | .hlt, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
+  | .group _ _, _, _, _, _, _, _, _, _, _, hag => nodeArgsUses0_congr hag _
 termination_by n => sizeOf n
 
 /-- Structural validity predicate for one `PreItem0` at state `nextVid`. -/
@@ -1986,10 +1843,8 @@ theorem workPreNodeCount0_ge_len :
     ∀ (work : List PreItem0), work.length ≤ workNodeCount0 (work.map PreItem0.node)
   | [] => Nat.le_refl 0
   | p :: rest => by
-    have := nodeCount0_pos p.node
-    have := workPreNodeCount0_ge_len rest
-    rw [List.length_cons, List.map_cons]; dsimp only [workNodeCount0]
-    omega
+    rw [List.length_cons, List.map_cons, Nat.add_comm _ 1]
+    exact Nat.add_le_add (nodeCount0_pos p.node) (workPreNodeCount0_ge_len rest)
 
 theorem sameScopeSpineSum0_eq_zero {vid : UInt32} {ds : Nat} {nxt : UInt32} :
     ∀ {work : List PreItem0},
@@ -2011,13 +1866,15 @@ theorem sameScopeSpineSum0_congr_nv {vid : UInt32} {ds : Nat} {nv₁ nv₂ : UIn
   | p :: rest, h1, hle, hb => by
     rw [List.map_cons] at hb; dsimp only [workBinderCount0] at hb
     dsimp only [sameScopeSpineSum0]
-    have hr := sameScopeSpineSum0_congr_nv (ds := ds) (work := rest) h1 hle (by omega)
+    have hr := sameScopeSpineSum0_congr_nv (ds := ds) (work := rest) h1 hle (lt_of_add_lt_right4 hb)
     rw [hr]
-    split
-    · have hs := spineUses0_congr p.node vid nv₂ nv₁ p.venv p.venv (by omega) h1
-        (by omega) (by omega) (agreeBelow0_refl vid p.venv)
-      rw [hs]
-    · rfl
+    by_cases hds : ds = p.scope.toNat
+    · simp only [hds, ↓reduceIte]
+      have hb2p := lt_of_add_lt_left4 hb
+      have hb1p := Nat.lt_of_le_of_lt (Nat.add_le_add_right hle _) hb2p
+      rw [spineUses0_congr p.node vid nv₂ nv₁ p.venv p.venv (Nat.lt_of_lt_of_le h1 hle) h1
+        hb2p hb1p (agreeBelow0_refl vid p.venv)]
+    · simp only [hds, ↓reduceIte]
 
 theorem blocksSigLensFitU32_mem {bodies : List (List Ty0 × TFlat0)}
     (h : blocksSigLensFitU32 bodies = true) {pts : List Ty0} {b : TFlat0} (hm : (pts, b) ∈ bodies) :
@@ -2077,8 +1934,7 @@ theorem pushTypes_length : ∀ (ts acc : List Ty0),
   | [], acc => rfl
   | t :: rest, acc => by
     dsimp only [pushTypes]
-    rw [pushTypes_length rest (t :: acc), List.length_cons, List.length_cons]
-    omega
+    rw [pushTypes_length rest (t :: acc), List.length_cons, List.length_cons, ← add_succ_comm4]
 
 theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
     {node : TFlat0} (hwf : WfNode0 ctx vT lT node)
@@ -2098,84 +1954,60 @@ theorem wfNode0_lin_inv {ctx : LegalCtx0} {vT : List Ty0} {lT : List (List Ty0)}
   | let1 op args k =>
     cases hwf with
     | let1 _ hk =>
-      dsimp only [TFlat0.sigLensFitU32] at hfit
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit,
-        let1_noNegBool hnb,
-        by dsimp only [linK0, linCnt0, binderCount0]; simp only [UInt32.toNat_one]; omega,
-        by dsimp only [linK0, argCount0]; omega,
-        by dsimp only [linK0, nodeCount0]; omega, rfl⟩
+      dsimp only [linCnt0, legalNextVenv0, linK0, binderCount0, argCount0, nodeCount0,
+        maxJumpArity0]
+      exact ⟨by decide, List.length_cons, hk, hfit, let1_noNegBool hnb,
+        Nat.add_comm _ 1, Nat.le_add_left _ _, Nat.add_comm _ 1, rfl⟩
   | let2Umulw64 a b k =>
     cases hwf with
     | let2Umulw64 _ _ hk =>
-      dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.noNegBool] at hnb
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hnb,
-        by dsimp only [linK0, linCnt0, binderCount0]
-           rw [show (2 : UInt32).toNat = 2 from rfl]; omega,
-        by dsimp only [linK0, argCount0]; omega,
-        by dsimp only [linK0, nodeCount0]; omega, rfl⟩
+      dsimp only [linCnt0, legalNextVenv0, linK0, binderCount0, argCount0, nodeCount0,
+        maxJumpArity0]
+      exact ⟨by decide, by rw [List.length_cons, List.length_cons]; rfl, hk, hfit, hnb,
+        Nat.add_comm _ 2, Nat.le_add_left _ _, Nat.add_comm _ 1, rfl⟩
   | load t addr k =>
     cases hwf with
     | load _ hk =>
-      dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.noNegBool] at hnb
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hnb,
-        by dsimp only [linK0, linCnt0, binderCount0]; simp only [UInt32.toNat_one]; omega,
-        by dsimp only [linK0, argCount0]; omega,
-        by dsimp only [linK0, nodeCount0]; omega, rfl⟩
+      dsimp only [linCnt0, legalNextVenv0, linK0, binderCount0, argCount0, nodeCount0,
+        maxJumpArity0]
+      exact ⟨by decide, List.length_cons, hk, hfit, hnb,
+        Nat.add_comm _ 1, Nat.le_add_left _ _, Nat.add_comm _ 1, rfl⟩
   | store t val addr k =>
     cases hwf with
     | store _ _ hk =>
-      dsimp only [TFlat0.sigLensFitU32] at hfit
-      dsimp only [TFlat0.noNegBool] at hnb
-      refine ⟨by simp [linCnt0], by simp [legalNextVenv0, linCnt0], hk, hfit, hnb,
-        by dsimp only [linK0, linCnt0, binderCount0]; rw [UInt32.toNat_zero, Nat.add_zero],
-        by dsimp only [linK0, argCount0]; omega,
-        by dsimp only [linK0, nodeCount0]; omega, rfl⟩
+      dsimp only [linCnt0, legalNextVenv0, linK0, binderCount0, argCount0, nodeCount0,
+        maxJumpArity0]
+      exact ⟨by decide, rfl, hk, hfit, hnb,
+        Nat.add_zero _, Nat.le_add_left _ _, Nat.add_comm _ 1, rfl⟩
   | call fnSym as bs args k =>
     cases hwf with
     | call _ _ _ _ hk =>
       dsimp only [TFlat0.sigLensFitU32, listLenFitsU32] at hfit
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hfit
-      dsimp only [TFlat0.noNegBool] at hnb
+      rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at hfit
       have hcnt : (tyLenU0 bs 0).toNat = bs.length := tyLenU0_eq_of_lt hfit.1.2
-      have hvlen : (legalNextVenv0 (.call fnSym as bs args k) vT).length =
-          vT.length + bs.length := by
-        dsimp only [legalNextVenv0]
-        rw [pushTys0_eq_pushTypes, pushTypes_length]
-      refine ⟨by simpa only [linCnt0, hcnt] using hfit.1.2, ?_, hk, hfit.2, hnb, ?_, ?_, ?_,
-        rfl⟩
-      · simpa only [linCnt0, hcnt] using hvlen
-      · dsimp only [linK0, linCnt0, binderCount0]; rw [hcnt]; omega
-      · dsimp only [linK0, argCount0]; omega
-      · dsimp only [linK0, nodeCount0]; omega
+      dsimp only [linCnt0, legalNextVenv0, linK0, binderCount0, argCount0, nodeCount0,
+        maxJumpArity0]
+      rw [hcnt]
+      exact ⟨hfit.1.2, by rw [pushTys0_eq_pushTypes, pushTypes_length], hk, hfit.2, hnb,
+        Nat.add_comm _ _, Nat.le_add_left _ _, Nat.add_comm _ 1, rfl⟩
   | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
   | group _ _ => exact absurd rfl (hng _ _)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
 
 theorem nodeArgsUses0_add_linK0_le (vid : UInt32) (venv : List UInt32)
     {n : TFlat0} (hlin : isTerm0 n = false)
     (hnj : ∀ c t e, n ≠ .jnz c t e) (hng : ∀ bs k, n ≠ .group bs k) :
     nodeArgsUses0 vid venv n + argCount0 (linK0 n) ≤ argCount0 n := by
-  have hau : ∀ a, argUses0 vid venv a ≤ 1 := fun a => by
-    cases a with
-    | var _ => dsimp only [argUses0]; split <;> omega
-    | immBool _ | immBits _ _ => simp [argUses0]
-  have has : ∀ args, argsUses0 vid venv args ≤ args.length := fun xs => by
-    induction xs with
-    | nil => exact Nat.le_refl 0
-    | cons a rs ihs => dsimp only [argsUses0, List.length_cons]; have := hau a; omega
   cases n with
-  | let1 _ args k => have := has args; dsimp only [nodeArgsUses0, linK0, argCount0]; omega
-  | let2Umulw64 a b k =>
-    have := hau a; have := hau b; dsimp only [nodeArgsUses0, linK0, argCount0]; omega
-  | load _ addr k => have := hau addr; dsimp only [nodeArgsUses0, linK0, argCount0]; omega
-  | store _ v a k =>
-    have := hau v; have := hau a; dsimp only [nodeArgsUses0, linK0, argCount0]; omega
-  | call _ _ _ args k => have := has args; dsimp only [nodeArgsUses0, linK0, argCount0]; omega
+  | let1 _ args k | call _ _ _ args k =>
+    exact Nat.add_le_add_right (argsUses0_le_length vid venv args) _
+  | let2Umulw64 a b k | store _ a b k =>
+    exact Nat.add_le_add_right
+      (Nat.add_le_add (argUses0_le_one4 vid venv a) (argUses0_le_one4 vid venv b)) _
+  | load _ addr k => exact Nat.add_le_add_right (argUses0_le_one4 vid venv addr) _
   | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
   | group _ _ => exact absurd rfl (hng _ _)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
 
 theorem spineUses0_lin (vid : UInt32) (venv : List UInt32) (nv : UInt32)
     {n : TFlat0} (hlin : isTerm0 n = false)
@@ -2186,20 +2018,17 @@ theorem spineUses0_lin (vid : UInt32) (venv : List UInt32) (nv : UInt32)
         spineUses0 vid (pushFreshVids0 (linCnt0 n).toNat nv venv)
           (nv + UInt32.ofNat (linCnt0 n).toNat) (linK0 n) := by
   cases n with
-  | let1 _ _ _ => rfl
-  | let2Umulw64 _ _ _ => rfl
-  | load _ _ _ => rfl
+  | let1 _ _ _ | let2Umulw64 _ _ _ | load _ _ _ => rfl
   | store _ _ _ _ =>
     dsimp only [spineUses0, linCnt0, linK0, nodeArgsUses0, pushFreshVids0]
-    rw [UInt32.toNat_zero, u32_add_zero]
-    rfl
+    rw [UInt32.toNat_zero, u32_add_zero]; rfl
   | call _ _ bs _ _ =>
     dsimp only [TFlat0.sigLensFitU32, listLenFitsU32] at hfit
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hfit
+    rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at hfit
     dsimp only [spineUses0, linCnt0, linK0, nodeArgsUses0]
     rw [tyLenU0_eq_of_lt hfit.1.2]
   | jnz _ _ _ => exact absurd rfl (hnj _ _ _)
   | group _ _ => exact absurd rfl (hng _ _)
-  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => simp [isTerm0] at hlin
+  | tailCall _ _ _ | jump _ _ | ret _ | exit _ _ _ | hlt => cases hlin
 
 end LeanQbe.T.Bootstrap0
