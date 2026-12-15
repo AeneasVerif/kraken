@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.AigRefLemmas
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.CopyWiden
 import LeanQbe.T.Native.Std3Guard

@@ -99,22 +99,8 @@ PURITY_FORBIDDEN_DECL_RE = re.compile(
 PURITY_REF_FORBIDDEN_IMP_RE = re.compile(
     r"(?:^|\.)(?:Kraken|Frontend\.C0|T\.Logic|Src|Spec|Proof)(?:\.|$)"
 )
-# Pre-existing `theorem` declarations in `Bitblast/Ref/*` (1 file, shrink-only).
-PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {
-    f"LeanQbe/T/Examples/Bitblast/Ref/{mod}.lean": frozenset(names.split())
-    for mod, names in (
-        (
-            "Aig",
-            "extends_rfl extends_trans initVals_size foldl_stepVal_size evalNodes_size "
-            "foldl_stepVal_getElem_lt foldl_stepVal_prefix evalNodes_extend evalNode_extend "
-            "lsr1_lt_of_lt_two_mul evalLit_extend_node evalLit_extend evalNode_zero "
-            "evalNode_atom arr_take_size arr_take_getElem evalNode_take_eq evalLit_take_eq "
-            "take_succ_toList evalNode_gate evalLit_zero evalLit_one u32_xor1_lsr1 "
-            "u32_xor1_and1 evalLit_xor_one pushNode_extends pushNode_wf pushNode_evalLit "
-            "SliceDenotes.extend",
-        ),
-    )
-}
+# Exact per-file `[P-Ref]` grandfathered theorems (`0` files grandfathered repo-wide).
+PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {}
 PURITY_SPEC_DEPS_RE = re.compile(
     r"^(?:(?:public|private|protected|noncomputable|unsafe|partial|local|"
     r"scoped|meta|nonrec)\s+)*(?:def|abbrev)\s+deps\b"
