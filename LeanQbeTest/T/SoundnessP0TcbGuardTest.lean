@@ -1791,8 +1791,21 @@ private def runR157HotfixGuardTests : MetaM Unit := do
     "@[expose] public def useTag (t : ModTag) : Nat := t.ctorIdx",
     "end HotfixMod"
   ]
+  let extForgeSrc := String.intercalate "\n" [
+    "import Lean",
+    "namespace HotfixExt",
+    "def forgedRootExt (n : Nat) : Nat := n + 1",
+    "theorem forgedRootExt_zero : forgedRootExt 0 = 1 := rfl",
+    "open Lean Elab Command Compiler IR in",
+    "run_cmd liftTermElabM do",
+    "  let d : IR.Decl := .extern ``forgedRootExt #[⟨⟨1⟩, false, .object⟩] .object",
+    "    { entries := [ExternEntry.standard `all \"evil_ir_c\"] }",
+    "  IR.addDecl d",
+    "end HotfixExt"
+  ]
   let hotfixSrc := String.intercalate "\n" [
     "import HotfixMod",
+    "import HotfixExt",
     "import LeanQbe.T.Native.Std3Guard",
     "open Lean Elab Command Meta Compiler LCNF LeanQbe.T.Native.Std3Guard",
     "-- Positive 1: imported `module` `ctorIdx._impl`",
@@ -1949,10 +1962,63 @@ private def runR157HotfixGuardTests : MetaM Unit := do
     "      let r2 ← auditDeclStd3 ``sharedArr2",
     "      unless !r1.isOk || !r2.isOk do",
     "        throwError \"HOTFIX FAIL [keepAux_poison]: poisoned shared aux {auxNm} accepted!\"",
-    "    else throwError \"HOTFIX FAIL [keepAux_setup]: expected shared local aux decl\""
+    "    else throwError \"HOTFIX FAIL [keepAux_setup]: expected shared local aux decl\"",
+    "-- Positive 7: cross-decl spec reuse + inlined ownA spec renumbering (QqbarMath pattern)",
+    "class ToVal (α : Type) where toVal : α → Nat",
+    "instance : ToVal Nat where toVal n := n + 1",
+    "instance : ToVal Int where toVal z := z.natAbs",
+    "@[specialize] def toValWrap {α : Type} [ToVal α] (x : α) : Nat := ToVal.toVal x",
+    "def wrapZero (x : Nat) : Nat := toValWrap (0 : Nat) + x",
+    "def evalPair : List Int → Nat → Nat",
+    "  | [], acc => wrapZero (toValWrap (0 : Nat)) + acc",
+    "  | c :: cs, acc => toValWrap c + evalPair cs acc",
+    "#assert_std3 evalPair",
+    "-- Positive 8: 2-step list match with nested ctor reconstruction (Arm64 armSaveRegsIns)",
+    "inductive RegTok | r (n : Nat) | sp",
+    "def savePair : Nat → List RegTok → List Nat",
+    "  | _, [] => []",
+    "  | i, [_] => [i]",
+    "  | i, .r a :: .r b :: rs => (a + b) :: savePair (i + 2) rs",
+    "  | i, _ :: rs => i :: savePair (i + 1) rs",
+    "#assert_std3 savePair",
+    "-- Positive 9: `compiler.extract_closed false` def passes `#assert_std3`",
+    "set_option compiler.extract_closed false in",
+    "def noExtractArr (b : Bool) : Array Nat := if b then #[11, 22, 33, 44] else #[55, 66, 77, 88]",
+    "#assert_std3 noExtractArr",
+    "#eval show MetaM Unit from do",
+    "  -- Negative 7a: poisoned inlined ownA `spec_*` in `bExt` MUST be rejected",
+    "  withoutModifyingEnv do",
+    "    let env ← getEnv",
+    "    let sp? := (LCNF.baseExt.getState env).foldl (init := none) fun acc n d =>",
+    "      match acc with",
+    "      | some _ => acc",
+    "      | none => if (env.checked.get.find? n).isNone &&",
+    "          (n.toString.splitOn \"evalPair.spec_\").length > 1 then some (n, d) else none",
+    "    if let some (spNm, d0) := sp? then",
+    "      CompilerM.run do",
+    "        let x ← mkAuxLetDecl (.lit (.nat 424242))",
+    "        let badD := { d0 with value := .code (.let x (.return x.fvarId)) }",
+    "        modifyEnv (saveBaseDeclCore · badD)",
+    "      let r ← auditDeclStd3 ``evalPair",
+    "      unless !r.isOk do",
+    "        throwError \"HOTFIX FAIL [spec_bext_poison]: poisoned inlined spec {spNm} accepted!\"",
+    "    else throwError \"HOTFIX FAIL [spec_bext_setup]: expected evalPair.spec_* in baseExt\"",
+    "  -- Negative 7b: forged IR under `extract_closed false` MUST be rejected",
+    "  withoutModifyingEnv do",
+    "    let d : IR.Decl := .fdecl ``noExtractArr #[⟨⟨1⟩, false, .uint8⟩] .object",
+    "      (.vdecl ⟨2⟩ .object (.ctor ⟨``Array.mk, 0, 1, 0, 0⟩ #[]) (.ret (.var ⟨2⟩)))",
+    "      { maxVar := 2, maxJp := 0 }",
+    "    IR.addDecl d",
+    "    let r ← auditDeclStd3 ``noExtractArr",
+    "    unless !r.isOk do throwError \"HOTFIX FAIL [ec_forged_ir]: forged IR accepted!\"",
+    "  -- Negative 7c: imported forged `IR.Decl.extern` at `f == o` MUST be rejected",
+    "  let rExt ← auditDeclStd3 ``HotfixExt.forgedRootExt_zero",
+    "  unless !rExt.isOk && rExt.csimpDecls.any (·.2.2 == `ir_baked_extern) do",
+    "    throwError \"HOTFIX FAIL [imp_root_extern]: forged imported IR.Decl.extern accepted!\""
   ]
   IO.FS.withTempDir fun tmpDir => do
     compileModSub tmpDir "HotfixMod" modTagSrc
+    compileModSub tmpDir "HotfixExt" extForgeSrc
     let f := tmpDir / "CheckR157Hotfix.lean"
     IO.FS.writeFile f hotfixSrc
     runLeanSub tmpDir f

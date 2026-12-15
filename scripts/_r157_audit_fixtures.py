@@ -399,3 +399,42 @@ public opaque unresolvedLabel (l : String) : Int64 := panic! ("unresolved: " ++ 
 public theorem useUnresUR_eq : useUnresUR "a" = unresolvedLabel "a" := rfl
 end Kraken
 """
+
+R157_EC2_SRC = """import Lean
+namespace R157Ec2
+set_option compiler.extract_closed false in
+def noExtractArr (b : Bool) : Array Nat :=
+  if b then #[11, 22, 33, 44] else #[55, 66, 77, 88]
+theorem noExtract_ok : (noExtractArr true).size = 4 := rfl
+
+inductive RegTok | r (n : Nat) | sp
+def savePair : Nat → List RegTok → List Nat
+  | _, [] => []
+  | i, [_] => [i]
+  | i, .r a :: .r b :: rs => (a + b) :: savePair (i + 2) rs
+  | i, _ :: rs => i :: savePair (i + 1) rs
+theorem savePair_ok : savePair 0 [.r 1, .r 2, .sp] = [3, 2] := rfl
+
+set_option compiler.extract_closed false in
+def badNoExtract (b : Bool) : Array Nat :=
+  if b then #[1, 2, 3, 4] else #[5, 6, 7, 8]
+open Lean Elab Command Compiler IR in
+run_cmd liftTermElabM do
+  let f : IR.Decl := .fdecl ``badNoExtract #[⟨⟨1⟩, false, .uint8⟩] .object
+    (.vdecl ⟨2⟩ .object (.ctor ⟨``Array.mk, 0, 1, 0, 0⟩ #[]) (.ret (.var ⟨2⟩)))
+    { maxVar := 2, maxJp := 0 }
+  IR.addDecl f
+theorem badNoExtract_ok : (badNoExtract true).size = 4 := rfl
+end R157Ec2
+"""
+
+
+def run_r157_ec2_checks(case, d, env) -> None:
+    case._r157_compile(d, env, "R157Ec2", R157_EC2_SRC)
+    ok = case._r157_audit(
+        d, env, "GROUP r157_ec2_ok\nR157Ec2 R157Ec2.noExtract_ok\nR157Ec2 R157Ec2.savePair_ok\n"
+    )
+    case.assertEqual(ok.returncode, 0, f"ec2 ok failed!\n{ok.stdout}{ok.stderr}")
+    bad = case._r157_audit(d, env, "GROUP r157_ec2_bad\nR157Ec2 R157Ec2.badNoExtract_ok\n")
+    case.assertNotEqual(bad.returncode, 0, f"ec2 bad passed!\n{bad.stdout}{bad.stderr}")
+    case.assertIn("baked IR mismatch", bad.stderr, bad.stderr)
