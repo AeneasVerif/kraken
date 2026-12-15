@@ -9,8 +9,6 @@ public import LeanQbe.T.Examples.Quartz.Backend.ModularFlatten
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.Cert
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Examples.Cec.Seq.AigGrind
-import LeanQbe.T.Examples.Quartz.Grind
 
 /-!
 # Semantic Soundness & `QSeqModule` Composition for `check_mod_word_miter`
@@ -34,13 +32,10 @@ open LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
-open LeanQbe.T.Examples.Cec.Seq.AigGrind
 open LeanQbe.T.Examples.Cec.ShardCoverNative
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
-open LeanQbe.T.Examples.Quartz.Grind
-open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind LeanQbe.T.Examples.Quartz.Grind
 
 public section
 
@@ -121,21 +116,29 @@ public section
       (rdU32At pkgBs (opOff + 8)).toNat = inW ∧ (rdU32At pkgBs (opOff + 12)).toNat = outW ∧
       (rdU32At pkgBs (opOff + 16)).toNat = argSlot
 
+private theorem add1_comm (a b : Nat) : a + 1 + b = a + (b + 1) :=
+  (Nat.add_assoc a 1 b).trans (congrArg (a + ·) (Nat.add_comm 1 b))
+private theorem add4_mul (p i : Nat) : p + 4 + 4 * i = p + 4 * (i + 1) := by
+  rw [Nat.mul_succ, Nat.add_comm (4 * i) 4, ← Nat.add_assoc]
+
 theorem rd32Stream_drop {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ bs.length) :
     rd32Stream (bs.drop pos) = some (rdU32At bs pos, bs.drop (pos + 4)) := by
-  have h0 : pos < bs.length := by omega
-  have h1 : pos + 1 < bs.length := by omega
-  have h2 : pos + 2 < bs.length := by omega
-  have h3 : pos + 3 < bs.length := by omega
+  have h0 : pos < bs.length := Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 4)) h
+  have h1 : pos + 1 < bs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 1 < 4) pos) h
+  have h2 : pos + 2 < bs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 2 < 4) pos) h
+  have h3 : pos + 3 < bs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 3 < 4) pos) h
   have hd : bs.drop pos =
       bs[pos] :: bs[pos + 1] :: bs[pos + 2] :: bs[pos + 3] :: bs.drop (pos + 4) := by
     rw [List.drop_eq_getElem_cons h0, List.drop_eq_getElem_cons h1,
       List.drop_eq_getElem_cons h2, List.drop_eq_getElem_cons h3]
-  rw [hd]; simp [rd32Stream, rdU32At, h]
+  rw [hd]; dsimp only [rd32Stream, rdU32At]; rw [dite_eq_left h]
 
 theorem rdNat32Stream_drop {bs : List UInt8} {pos : Nat} (h : pos + 4 ≤ bs.length) :
     rdNat32Stream (bs.drop pos) = some ((rdU32At bs pos).toNat, bs.drop (pos + 4)) := by
-  simp [rdNat32Stream, rd32Stream_drop h]
+  dsimp only [rdNat32Stream]; rw [rd32Stream_drop h]
 
 private theorem testBit_add_shl32 (lo hi j : Nat) (hlo : lo < 2 ^ 32) :
     (lo + (hi <<< 32)).testBit j = if j < 32 then lo.testBit j else hi.testBit (j - 32) := by
@@ -175,10 +178,17 @@ theorem u32LimbsToNat_testBit :
         | succ m =>
             have hne : ((w >>> UInt32.ofNat j) &&& 1) ≠ 0 := fun h => by
               have := congrArg UInt32.toNat h; rw [hShift, htb] at this; simp at this
-            have hm1 : m = 0 := by omega
+            have hm1 : m = 0 := Nat.lt_one_iff.mp (Nat.lt_of_succ_lt_succ (by
+              have hlt := Nat.mod_lt (w.toNat / 2 ^ j) (by decide : 0 < 2)
+              rwa [htb] at hlt))
             subst hm1; simp [hne]
-      · have hd : j / 32 = (j - 32) / 32 + 1 := by omega
-        have hm : j % 32 = (j - 32) % 32 := by omega
+      · have hge : 32 ≤ j := Nat.not_lt.mp hj
+        have hd : j / 32 = (j - 32) / 32 + 1 := by
+          conv => lhs; rw [← Nat.sub_add_cancel hge]
+          exact Nat.add_div_right _ (by decide)
+        have hm : j % 32 = (j - 32) % 32 := by
+          conv => lhs; rw [← Nat.sub_add_cancel hge]
+          exact Nat.add_mod_right _ _
         simp only [hj, ↓reduceIte, u32LimbsToNat_testBit rest (j - 32), hd, hm,
           List.length_cons, Nat.add_lt_add_iff_right, List.getD_cons_succ]
 
@@ -188,20 +198,111 @@ theorem rdU32LimbsStream_drop :
       rdU32LimbsStream k (bs.drop pos) acc =
         some (acc.reverse ++ (List.range k).map (fun i => rdU32At bs (pos + 4 * i)),
               bs.drop (pos + 4 * k))
-  | 0, bs, pos, acc, _ => by simp [rdU32LimbsStream]
+  | 0, bs, pos, acc, _ => by
+      dsimp only [rdU32LimbsStream]
+      simp only [Nat.mul_zero, Nat.add_zero, List.range_zero, List.map_nil, List.append_nil]
   | k + 1, bs, pos, acc, h => by
       dsimp only [rdU32LimbsStream]
-      rw [rd32Stream_drop (by omega)]
-      dsimp only
-      rw [rdU32LimbsStream_drop k bs (pos + 4) _ (by omega)]
+      have h4 : pos + 4 ≤ bs.length :=
+        Nat.le_trans (Nat.add_le_add_left (Nat.le_mul_of_pos_right 4 (Nat.zero_lt_succ k)) pos) h
+      rw [rd32Stream_drop h4]; dsimp only
+      rw [rdU32LimbsStream_drop k bs (pos + 4) _ (add4_mul pos k ▸ h)]
       simp only [Option.some.injEq, Prod.mk.injEq, List.reverse_cons, List.append_assoc,
-        List.singleton_append, show pos + 4 + 4 * k = pos + 4 * (k + 1) by omega, and_true]
+        List.singleton_append, add4_mul pos k, and_true]
       have hMap : rdU32At bs pos :: (List.range k).map (fun i => rdU32At bs (pos + 4 + 4 * i)) =
           (List.range (k + 1)).map (fun i => rdU32At bs (pos + 4 * i)) := by
         rw [List.range_succ_eq_map, List.map_cons, List.map_map, List.cons.injEq]
-        refine ⟨by simp, List.map_congr_left fun i _ => ?_⟩
-        dsimp [Function.comp]; congr 1; omega
+        refine ⟨by rw [Nat.mul_zero, Nat.add_zero], List.map_congr_left fun i _ => ?_⟩
+        dsimp only [Function.comp]; rw [add4_mul pos i]
       exact congrArg (acc.reverse ++ ·) hMap
+
+private theorem rdNat32_some_drop {bs : List UInt8} {pos v : Nat} {r : List UInt8}
+    (hr : rdNat32Stream (bs.drop pos) = some (v, r)) :
+    pos + 4 ≤ bs.length ∧ v = (rdU32At bs pos).toNat ∧ r = bs.drop (pos + 4) := by
+  by_cases hle : pos + 4 ≤ bs.length
+  · rw [rdNat32Stream_drop hle] at hr; obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
+    exact ⟨hle, rfl, rfl⟩
+  · exfalso
+    have hlt : (bs.drop pos).length < 4 := by
+      rw [List.length_drop]
+      by_cases hp : pos ≤ bs.length
+      · exact Nat.sub_lt_left_of_lt_add hp (Nat.not_le.mp hle)
+      · rw [Nat.sub_eq_zero_of_le (Nat.le_of_lt (Nat.not_le.mp hp))]; decide
+    rcases hd : bs.drop pos with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ <;>
+      (first | (rw [hd] at hr; cases hr; done) |
+        (rw [hd] at hlt; exact absurd hlt (Nat.not_lt.mpr (Nat.le_add_left 4 _))))
+
+private theorem rdU32Limbs_some_drop {bs : List UInt8} {k pos : Nat} {ls : List UInt32}
+    {r : List UInt8} (hpos : pos ≤ bs.length)
+    (hr : rdU32LimbsStream k (bs.drop pos) [] = some (ls, r)) :
+    pos + 4 * k ≤ bs.length ∧
+    ls = (List.range k).map (fun i => rdU32At bs (pos + 4 * i)) ∧
+    r = bs.drop (pos + 4 * k) := by
+  by_cases hle : pos + 4 * k ≤ bs.length
+  · rw [rdU32LimbsStream_drop k bs pos [] hle] at hr
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr); exact ⟨hle, rfl, rfl⟩
+  · exfalso
+    have hlen : ∀ (m : Nat) (bs' : List UInt8) (acc : List UInt32) (res : List UInt32 × List UInt8),
+        rdU32LimbsStream m bs' acc = some res → 4 * m ≤ bs'.length := by
+      intro m; induction m with
+      | zero => intro _ _ _ _; exact Nat.zero_le _
+      | succ m ih =>
+          intro bs' acc res hm
+          rcases bs' with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, tl⟩⟩⟩⟩ <;>
+            (first | cases hm |
+              (dsimp only [rdU32LimbsStream, rd32Stream] at hm
+               have htl := ih tl _ res hm
+               change 4 * (m + 1) ≤ tl.length + 1 + 1 + 1 + 1
+               rw [Nat.mul_succ, Nat.add_assoc _ 1 1, Nat.add_assoc _ 2 1, Nat.add_assoc _ 3 1]
+               exact Nat.add_le_add_right htl 4))
+    have h4k := hlen k (bs.drop pos) [] (ls, r) hr; rw [List.length_drop] at h4k
+    exact hle (Nat.add_sub_of_le hpos ▸ Nat.add_le_add_left h4k pos)
+
+private theorem parse3_drop {bs : List UInt8} {o : Nat} {op : ModWordOp} {rest : List UInt8}
+    {f : (Nat × List UInt8) → (Nat × List UInt8) → (Nat × List UInt8) → ModWordOp}
+    (h : (Option.bind (rdNat32Stream (bs.drop (o + 4))) fun x =>
+          Option.bind (rdNat32Stream x.2) fun y =>
+          Option.bind (rdNat32Stream y.2) fun z => some (f x y z, z.2)) = some (op, rest)) :
+    o + 16 ≤ bs.length ∧ rest = bs.drop (o + 16) ∧
+      op = f ((rdU32At bs (o + 4)).toNat, bs.drop (o + 8))
+             ((rdU32At bs (o + 8)).toNat, bs.drop (o + 12))
+             ((rdU32At bs (o + 12)).toNat, bs.drop (o + 16)) := by
+  rcases h2 : rdNat32Stream (bs.drop (o + 4)) with _ | ⟨a, r2⟩; · rw [h2] at h; cases h
+  rw [h2, Option.bind_some] at h
+  obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h2; rw [Nat.add_assoc o 4 4] at h
+  rcases h3 : rdNat32Stream (bs.drop (o + 8)) with _ | ⟨b, r3⟩; · rw [h3] at h; cases h
+  rw [h3, Option.bind_some] at h
+  obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h3; rw [Nat.add_assoc o 8 4] at h
+  rcases h4 : rdNat32Stream (bs.drop (o + 12)) with _ | ⟨c, r4⟩; · rw [h4] at h; cases h
+  rw [h4, Option.bind_some] at h
+  obtain ⟨hle, rfl, rfl⟩ := rdNat32_some_drop h4; rw [Nat.add_assoc o 12 4] at h; cases h
+  exact ⟨Nat.add_assoc o 12 4 ▸ hle, rfl, rfl⟩
+
+private theorem parse4_drop {bs : List UInt8} {o : Nat} {op : ModWordOp} {rest : List UInt8}
+    {f : (Nat × List UInt8) → (Nat × List UInt8) → (Nat × List UInt8) → (Nat × List UInt8) →
+      ModWordOp}
+    (h : (Option.bind (rdNat32Stream (bs.drop (o + 4))) fun x =>
+          Option.bind (rdNat32Stream x.2) fun y =>
+          Option.bind (rdNat32Stream y.2) fun z =>
+          Option.bind (rdNat32Stream z.2) fun u => some (f x y z u, u.2)) = some (op, rest)) :
+    o + 20 ≤ bs.length ∧ rest = bs.drop (o + 20) ∧
+      op = f ((rdU32At bs (o + 4)).toNat, bs.drop (o + 8))
+             ((rdU32At bs (o + 8)).toNat, bs.drop (o + 12))
+             ((rdU32At bs (o + 12)).toNat, bs.drop (o + 16))
+             ((rdU32At bs (o + 16)).toNat, bs.drop (o + 20)) := by
+  rcases h2 : rdNat32Stream (bs.drop (o + 4)) with _ | ⟨a, r2⟩; · rw [h2] at h; cases h
+  rw [h2, Option.bind_some] at h
+  obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h2; rw [Nat.add_assoc o 4 4] at h
+  rcases h3 : rdNat32Stream (bs.drop (o + 8)) with _ | ⟨b, r3⟩; · rw [h3] at h; cases h
+  rw [h3, Option.bind_some] at h
+  obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h3; rw [Nat.add_assoc o 8 4] at h
+  rcases h4 : rdNat32Stream (bs.drop (o + 12)) with _ | ⟨c, r4⟩; · rw [h4] at h; cases h
+  rw [h4, Option.bind_some] at h
+  obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h4; rw [Nat.add_assoc o 12 4] at h
+  rcases h5 : rdNat32Stream (bs.drop (o + 16)) with _ | ⟨d, r5⟩; · rw [h5] at h; cases h
+  rw [h5, Option.bind_some] at h
+  obtain ⟨hle, rfl, rfl⟩ := rdNat32_some_drop h5; rw [Nat.add_assoc o 16 4] at h; cases h
+  exact ⟨Nat.add_assoc o 16 4 ▸ hle, rfl, rfl⟩
 
 /-- Correspondence between a `ModWordOp` parsed from `pkgBs.drop opOff` and `ModOpMatches`. -/
 theorem parseModWordOp_drop_eq {pkgBs : List UInt8} {opOff : Nat} {op : ModWordOp}
@@ -212,129 +313,63 @@ theorem parseModWordOp_drop_eq {pkgBs : List UInt8} {opOff : Nat} {op : ModWordO
     opOff + w2agOpBytes tag p0 ≤ pkgBs.length ∧
     rest = pkgBs.drop (opOff + w2agOpBytes tag p0) ∧
     ModOpMatches pkgBs opOff op := by
-  have hStep : ∀ {pos : Nat} {v : Nat} {r : List UInt8},
-      rdNat32Stream (pkgBs.drop pos) = some (v, r) →
-      pos + 4 ≤ pkgBs.length ∧ v = (rdU32At pkgBs pos).toNat ∧ r = pkgBs.drop (pos + 4) := by
-    intro pos v r hr
-    by_cases hle : pos + 4 ≤ pkgBs.length
-    · rw [rdNat32Stream_drop hle] at hr
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
-      exact ⟨hle, rfl, rfl⟩
-    · have hlt : (pkgBs.drop pos).length < 4 := by simp; omega
-      rcases hd : pkgBs.drop pos with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩ <;>
-        simp [rdNat32Stream, rd32Stream, hd] at hr hlt <;> omega
-  have hLimbs : ∀ {k pos : Nat} {ls : List UInt32} {r : List UInt8},
-      pos ≤ pkgBs.length →
-      rdU32LimbsStream k (pkgBs.drop pos) [] = some (ls, r) →
-      pos + 4 * k ≤ pkgBs.length ∧
-      ls = (List.range k).map (fun i => rdU32At pkgBs (pos + 4 * i)) ∧
-      r = pkgBs.drop (pos + 4 * k) := by
-    intro k pos ls r hpos hr
-    by_cases hle : pos + 4 * k ≤ pkgBs.length
-    · rw [rdU32LimbsStream_drop k pkgBs pos [] hle] at hr
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
-      exact ⟨hle, rfl, rfl⟩
-    · exfalso
-      have hlen : ∀ (m : Nat) (bs' : List UInt8) (acc : List UInt32)
-          (res : List UInt32 × List UInt8),
-          rdU32LimbsStream m bs' acc = some res → 4 * m ≤ bs'.length := by
-        intro m; induction m with
-        | zero => intro _ _ _ _; omega
-        | succ m ih =>
-            intro bs' acc res hm
-            rcases bs' with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, tl⟩⟩⟩⟩ <;>
-              simp [rdU32LimbsStream, rd32Stream] at hm
-            have := ih tl _ res hm; simp; omega
-      have := hlen k (pkgBs.drop pos) [] (ls, r) hr
-      simp at this; omega
-  unfold parseModWordOp at h
-  rcases h1 : rdNat32Stream (pkgBs.drop opOff) with _ | ⟨tag, r1⟩
-  · simp [h1] at h
-  rw [h1] at h; dsimp only [Bind.bind, Option.bind] at h
-  obtain ⟨_, rfl, rfl⟩ := hStep h1
+  unfold parseModWordOp at h; dsimp only [Bind.bind] at h
+  rcases h1 : rdNat32Stream (pkgBs.drop opOff) with _ | ⟨tag, r1⟩; · rw [h1] at h; cases h
+  rw [h1, Option.bind_some] at h
+  obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h1
   match hTag : (rdU32At pkgBs opOff).toNat with
   | 0 =>
-      rw [hTag] at h
-      rcases h2 : rdNat32Stream (pkgBs.drop (opOff + 4)) with _ | ⟨w, r2⟩
-      · rw [h2] at h; cases h
-      rw [h2] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h2
-      rcases h3 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4)) with _ | ⟨nL, r3⟩
-      · rw [h3] at h; cases h
-      rw [h3] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨hle3, rfl, rfl⟩ := hStep h3
-      by_cases hNL : ((rdU32At pkgBs (opOff + 4 + 4)).toNat !=
+      rw [hTag] at h; simp only at h
+      rcases h2 : rdNat32Stream (pkgBs.drop (opOff + 4)) with _ | ⟨w, r2⟩; · rw [h2] at h; cases h
+      rw [h2, Option.bind_some] at h
+      obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h2; rw [Nat.add_assoc opOff 4 4] at h
+      rcases h3 : rdNat32Stream (pkgBs.drop (opOff + 8)) with _ | ⟨nL, r3⟩; · rw [h3] at h; cases h
+      rw [h3, Option.bind_some] at h
+      obtain ⟨hle3, rfl, rfl⟩ := rdNat32_some_drop h3
+      have hle12 : opOff + 12 ≤ pkgBs.length := Nat.add_assoc opOff 8 4 ▸ hle3
+      rw [Nat.add_assoc opOff 8 4] at h
+      by_cases hNL : ((rdU32At pkgBs (opOff + 8)).toNat !=
           ((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32) = true
       · rw [ite_eq_left hNL] at h; cases h
       · rw [ite_eq_right hNL] at h
-        have hNLEq : (rdU32At pkgBs (opOff + 4 + 4)).toNat =
+        have hNLEq : (rdU32At pkgBs (opOff + 8)).toNat =
             ((rdU32At pkgBs (opOff + 4)).toNat + 31) / 32 := by simpa using hNL
-        rcases h4 : rdU32LimbsStream (rdU32At pkgBs (opOff + 4 + 4)).toNat
-            (pkgBs.drop (opOff + 4 + 4 + 4)) [] with _ | ⟨ls, r4⟩
+        rcases h4 : rdU32LimbsStream (rdU32At pkgBs (opOff + 8)).toNat
+            (pkgBs.drop (opOff + 12)) [] with _ | ⟨ls, r4⟩
         · rw [h4] at h; cases h
-        rw [h4] at h; dsimp only [Bind.bind, Option.bind] at h
-        obtain ⟨hle4, rfl, rfl⟩ := hLimbs (by omega) h4
-        cases h
+        rw [h4, Option.bind_some] at h
+        obtain ⟨hle4, rfl, rfl⟩ := rdU32Limbs_some_drop hle12 h4; cases h
         have hB : w2agOpBytes 0 (rdU32At pkgBs (opOff + 4)).toNat =
-            12 + 4 * (rdU32At pkgBs (opOff + 4 + 4)).toNat := by
-          rw [hNLEq]; rfl
-        refine ⟨by rw [hB]; omega, by rw [hB]; congr 1; omega,
-          hTag, rfl, by simpa [show opOff + 8 = opOff + 4 + 4 by omega] using hNLEq, fun j hj => ?_⟩
+            12 + 4 * (rdU32At pkgBs (opOff + 8)).toNat := by rw [hNLEq]; rfl
+        refine ⟨by rw [hB, ← Nat.add_assoc]; exact hle4,
+          by rw [hB, ← Nat.add_assoc], hTag, rfl, hNLEq, fun j hj => ?_⟩
         rw [BitVec.getLsbD_ofNat, decide_eq_true hj, Bool.true_and, u32LimbsToNat_testBit]
-        have hjDiv : j / 32 < (rdU32At pkgBs (opOff + 4 + 4)).toNat := by omega
+        have hjDiv : j / 32 < (rdU32At pkgBs (opOff + 8)).toNat := by
+          show j / 32 + 1 ≤ _; rw [hNLEq, ← Nat.add_div_right j (by decide : 0 < 32)]
+          exact Nat.div_le_div_right (Nat.add_assoc j 1 31 ▸ Nat.add_le_add_right hj 31)
         have hjMap : j / 32 <
-            ((List.range (rdU32At pkgBs (opOff + 4 + 4)).toNat).map
-              (fun i => rdU32At pkgBs (opOff + 4 + 4 + 4 + 4 * i))).length := by
-          simpa using hjDiv
+            ((List.range (rdU32At pkgBs (opOff + 8)).toNat).map
+              (fun i => rdU32At pkgBs (opOff + 12 + 4 * i))).length := by
+          rwa [List.length_map, List.length_range]
         simp only [hjMap, ↓reduceIte]
         rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hjMap,
-          Option.getD_some, List.getElem_map, List.getElem_range,
-          show opOff + 4 + 4 + 4 + 4 * (j / 32) = opOff + 12 + 4 * (j / 32) by omega]
+          Option.getD_some, List.getElem_map, List.getElem_range]
   | 1 =>
-      rw [hTag] at h
-      rcases h2 : rdNat32Stream (pkgBs.drop (opOff + 4)) with _ | ⟨w, r2⟩
-      · rw [h2] at h; cases h
-      rw [h2] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h2
-      rcases h3 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4)) with _ | ⟨a, r3⟩
-      · rw [h3] at h; cases h
-      rw [h3] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨hle3, rfl, rfl⟩ := hStep h3
-      cases h
-      exact ⟨by change opOff + 12 ≤ _; omega, rfl,
-        hTag, rfl, by simp [show opOff + 8 = opOff + 4 + 4 by omega]⟩
+      rw [hTag] at h; simp only at h
+      rcases h2 : rdNat32Stream (pkgBs.drop (opOff + 4)) with _ | ⟨w, r2⟩; · rw [h2] at h; cases h
+      rw [h2, Option.bind_some] at h
+      obtain ⟨_, rfl, rfl⟩ := rdNat32_some_drop h2; rw [Nat.add_assoc opOff 4 4] at h
+      rcases h3 : rdNat32Stream (pkgBs.drop (opOff + 8)) with _ | ⟨a, r3⟩; · rw [h3] at h; cases h
+      rw [h3, Option.bind_some] at h
+      obtain ⟨hle3, rfl, rfl⟩ := rdNat32_some_drop h3; cases h
+      exact ⟨Nat.add_assoc opOff 8 4 ▸ hle3, Nat.add_assoc opOff 8 4 ▸ rfl, hTag, rfl, rfl⟩
   | 2 | 3 | 4 | 5 | 6 | 7 | 11 | 12 | 13 | 16 | 17 | 18 =>
-      rw [hTag] at h
-      rcases h2 : rdNat32Stream (pkgBs.drop (opOff + 4)) with _ | ⟨p0, r2⟩
-      · rw [h2] at h; cases h
-      rw [h2] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h2
-      rcases h3 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4)) with _ | ⟨p1, r3⟩
-      · rw [h3] at h; cases h
-      rw [h3] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h3
-      rcases h4 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4 + 4)) with _ | ⟨p2, r4⟩
-      · rw [h4] at h; cases h
-      rw [h4] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨hle4, rfl, rfl⟩ := hStep h4
-      cases h
-      exact ⟨by change opOff + 16 ≤ _; omega, rfl,
-        hTag, rfl, by simp [show opOff + 8 = opOff + 4 + 4 by omega],
-        by simp [show opOff + 12 = opOff + 4 + 4 + 4 by omega]⟩
+      rw [hTag] at h; simp only at h
+      obtain ⟨h16, rfl, rfl⟩ := parse3_drop h; exact ⟨h16, rfl, hTag, rfl, rfl, rfl⟩
   | 8 | 9 | 10 | 14 | 15 | 19 | 20 =>
-      rw [hTag] at h
-      rcases h2 : rdNat32Stream (pkgBs.drop (opOff + 4)) with _ | ⟨p0, r2⟩
-      · rw [h2] at h; cases h
-      rw [h2] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h2
-      rcases h3 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4)) with _ | ⟨p1, r3⟩
-      · rw [h3] at h; cases h
-      rw [h3] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h3
-      rcases h4 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4 + 4)) with _ | ⟨p2, r4⟩
-      · rw [h4] at h; cases h
-      rw [h4] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨_, rfl, rfl⟩ := hStep h4
-      rcases h5 : rdNat32Stream (pkgBs.drop (opOff + 4 + 4 + 4 + 4)) with _ | ⟨p3, r5⟩
-      · rw [h5] at h; cases h
-      rw [h5] at h; dsimp only [Bind.bind, Option.bind] at h; obtain ⟨hle5, rfl, rfl⟩ := hStep h5
-      cases h
-      exact ⟨by change opOff + 20 ≤ _; omega, rfl,
-        hTag, rfl, by simp [show opOff + 8 = opOff + 4 + 4 by omega],
-        by simp [show opOff + 12 = opOff + 4 + 4 + 4 by omega],
-        by simp [show opOff + 16 = opOff + 4 + 4 + 4 + 4 by omega]⟩
-  | _ + 21 =>
-      rw [hTag] at h; cases h
+      rw [hTag] at h; simp only at h
+      obtain ⟨h20, rfl, rfl⟩ := parse4_drop h; exact ⟨h20, rfl, hTag, rfl, rfl, rfl, rfl⟩
+  | _ + 21 => rw [hTag] at h; cases h
 
 /-! ## 4. Top-Level Semantic Postcondition (`ModWordMiterOk`) & Soundness Proof (`<= std3`) -/
 
@@ -374,17 +409,17 @@ private theorem evalSlot_of_prev {g : Aig} {ρ : Nat → Bool}
     {env : Array (Σ w : Nat, BitVec w)}
     (hEnvSz : env.size = lim)
     (hPrev : ∀ i (hi : i < lim),
-      mwwSlotWidth witBs nFns nFrames (slotBase + i) = (env[i]'(by omega)).1 ∧
-      ∀ j < (env[i]'(by omega)).1,
+      mwwSlotWidth witBs nFns nFrames (slotBase + i) = (env[i]'(hEnvSz.symm ▸ hi)).1 ∧
+      ∀ j < (env[i]'(hEnvSz.symm ▸ hi)).1,
         g.evalLit ρ (mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + i) j) =
-          (env[i]'(by omega)).2.getLsbD j)
+          (env[i]'(hEnvSz.symm ▸ hi)).2.getLsbD j)
     (hu : u < lim) (hw : mwwSlotWidth witBs nFns nFrames (slotBase + u) = w) :
     ∀ j < w,
       g.evalLit ρ (mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j) =
         (lookupBv env w u).getLsbD j := by
   intro j hj
   have hp := hPrev u hu
-  have huE : u < env.size := by omega
+  have huE : u < env.size := hEnvSz.symm ▸ hu
   generalize hx : env[u]'huE = entry at hp
   rcases entry with ⟨w', v⟩
   dsimp only at hp
@@ -395,43 +430,57 @@ private theorem evalSlot_of_prev {g : Aig} {ρ : Nat → Bool}
   rw [hL]
   exact hp.2 j hj
 
+private theorem getLsbD_xor_msb {w : Nat} (hw : 0 < w) (x : BitVec w) {i : Nat} (hi : i < w) :
+    (x ^^^ (1#w <<< (w - 1))).getLsbD i = if i == w - 1 then !x.getLsbD i else x.getLsbD i := by
+  rw [BitVec.getLsbD_xor, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
+  by_cases htop : i = w - 1
+  · subst htop; simp [hi, hw, Nat.sub_self]
+  · have hlt : i < w - 1 := Nat.lt_of_le_of_ne (Nat.le_sub_one_of_lt hi) htop
+    simp [hi, htop, hlt]
+
 private theorem slt_eq_ult_flipMsb_mw {w : Nat} (hw : 0 < w) (a b : BitVec w) :
     (a ^^^ (1#w <<< (w - 1))).ult (b ^^^ (1#w <<< (w - 1))) = a.slt b := by
-  have hflipBit (x : BitVec w) (i : Nat) (hi : i < w) :
-      (x ^^^ (1#w <<< (w - 1))).getLsbD i = if i == w - 1 then !x.getLsbD i else x.getLsbD i := by
-    quartz_bv_grind
+  have hw1 : (w - 1) + 1 = w := Nat.sub_add_cancel hw
+  have h2p : 2 ^ w = 2 * 2 ^ (w - 1) := by conv => lhs; rw [← hw1, Nat.pow_succ, Nat.mul_comm]
   have h2pow : (2 : Int) ^ w = 2 * (2 : Int) ^ (w - 1) := by
-    have hw1 : w = (w - 1) + 1 := by omega
-    conv => lhs; rw [hw1, Int.pow_succ]
-    omega
+    conv => lhs; rw [← hw1, Int.pow_succ, Int.mul_comm]
   have hsplit (x : BitVec w) :
       x.toNat = (if x.msb then 2 ^ (w - 1) else 0) + (x.setWidth (w - 1)).toNat := by
-    have h2p : 2 ^ w = 2 * 2 ^ (w - 1) := by
-      have hw1 : w = (w - 1) + 1 := by omega
-      conv => lhs; rw [hw1, Nat.pow_succ]
-      omega
     have hx := x.isLt; have hdm := Nat.div_add_mod x.toNat (2 ^ (w - 1))
     rw [BitVec.msb_eq_getLsbD_last, BitVec.toNat_setWidth]
     change x.toNat =
       (if x.toNat.testBit (w - 1) then 2 ^ (w - 1) else 0) + x.toNat % 2 ^ (w - 1)
     rw [Nat.testBit_eq_decide_div_mod_eq]
     by_cases hge : 2 ^ (w - 1) ≤ x.toNat
-    · have hq : x.toNat / 2 ^ (w - 1) = 1 := Nat.div_eq_of_lt_le (by omega) (by omega)
-      rw [hq] at hdm ⊢; simp; omega
-    · have hq : x.toNat / 2 ^ (w - 1) = 0 := Nat.div_eq_of_lt (by omega)
-      rw [hq] at hdm ⊢; simp; omega
+    · have hq : x.toNat / 2 ^ (w - 1) = 1 :=
+        Nat.div_eq_of_lt_le (Nat.one_mul _ ▸ hge) (by rw [← h2p]; exact hx)
+      rw [hq, Nat.mul_one] at hdm; rw [hq]; exact hdm.symm
+    · have hq : x.toNat / 2 ^ (w - 1) = 0 := Nat.div_eq_of_lt (Nat.not_le.mp hge)
+      rw [hq, Nat.mul_zero, Nat.zero_add] at hdm; rw [hq]
+      exact hdm.symm.trans (Nat.zero_add _).symm
   have hrel (x : BitVec w) :
       ((x ^^^ (1#w <<< (w - 1))).toNat : Int) = x.toInt + (2 : Int) ^ (w - 1) := by
     let y := x ^^^ (1#w <<< (w - 1))
-    have hlo : y.setWidth (w - 1) = x.setWidth (w - 1) := by quartz_bv_grind
+    have hlo : y.setWidth (w - 1) = x.setWidth (w - 1) := by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
+        Bool.true_and, getLsbD_xor_msb hw x (Nat.lt_of_lt_of_le hi (Nat.sub_le w 1))]
+      simp only [beq_eq_false_iff_ne.mpr (Nat.ne_of_lt hi), Bool.false_eq_true, ↓reduceIte]
     have hmsb : y.msb = !x.msb := by
       rw [BitVec.msb_eq_getLsbD_last, BitVec.msb_eq_getLsbD_last]
-      simpa [y] using hflipBit x (w - 1) (by omega)
+      simpa [y] using getLsbD_xor_msb hw x (Nat.sub_lt hw Nat.zero_lt_one)
     rw [BitVec.toInt_eq_msb_cond, hsplit y, hlo, hmsb, hsplit x]
-    cases x.msb <;> simp <;> push_cast <;> omega
+    cases x.msb
+    · simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, Nat.zero_add, Int.natCast_add,
+        Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl, Int.add_comm]
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Nat.zero_add, Int.natCast_add,
+        Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl]
+      rw [h2pow, Int.two_mul, ← Int.sub_sub, Int.add_comm ((2 : Int) ^ (w - 1)),
+        Int.add_sub_cancel, Int.sub_add_cancel]
   unfold BitVec.ult BitVec.slt
-  have := hrel a; have := hrel b
-  exact decide_eq_decide.mpr (by omega)
+  exact decide_eq_decide.mpr
+    ⟨fun h => Int.lt_of_add_lt_add_right (hrel a ▸ hrel b ▸ Int.ofNat_lt.mpr h),
+     fun h => Int.ofNat_lt.mp (hrel a ▸ hrel b ▸ Int.add_lt_add_right h _)⟩
 
 private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
     {pkgBs witBs : List UInt8}
@@ -439,10 +488,10 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
     {op : WordOp} {env : Array (Σ w : Nat, BitVec w)}
     (hEnvSz : env.size = 1 + s)
     (hPrev : ∀ u (hu : u < 1 + s),
-      mwwSlotWidth witBs nFns nFrames (slotBase + u) = (env[u]'(by omega)).1 ∧
-      ∀ j < (env[u]'(by omega)).1,
+      mwwSlotWidth witBs nFns nFrames (slotBase + u) = (env[u]'(hEnvSz.symm ▸ hu)).1 ∧
+      ∀ j < (env[u]'(hEnvSz.symm ▸ hu)).1,
         g.evalLit ρ (mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j) =
-          (env[u]'(by omega)).2.getLsbD j)
+          (env[u]'(hEnvSz.symm ▸ hu)).2.getLsbD j)
     (hMatch : ModOpMatches pkgBs opOff (.prim op))
     (hWit : ModOpWitOk g pkgBs witBs nFns nFrames nTotalSlots nSlotLits nAux
       fnIdx fr slotBase s opOff) :
@@ -456,69 +505,51 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         (lookupBv env w u).getLsbD j :=
     fun hu hw => evalSlot_of_prev hEnvSz hPrev hu hw
   dsimp only [ModOpWitOk] at hWit
-  have hSlotEq : slotBase + (1 + s) = slotBase + 1 + s := by omega
+  have hSlotEq : slotBase + (1 + s) = slotBase + 1 + s := (Nat.add_assoc _ _ _).symm
   cases op with
   | const w val =>
-      rcases hMatch with ⟨ht, hp0, _, hbits⟩
-      rw [ht] at hWit
-      rcases hWit with ⟨_, _, houtW, _, hEq⟩
-      simp only [hp0] at houtW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
-      change _ = val.getLsbD j
+      rcases hMatch with ⟨ht, hp0, _, hbits⟩; rw [ht] at hWit
+      rcases hWit with ⟨_, _, houtW, _, hEq⟩; simp only [hp0] at houtW hEq
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj; change _ = val.getLsbD j
       rw [← hSlotEq, hEq j hj, hbits j hj]
       cases (((rdU32At pkgBs (opOff + 12 + 4 * (j / 32)) >>> UInt32.ofNat (j % 32)) &&& 1) != 0) <;>
         simp [Aig.evalLit_zero, Aig.evalLit_one]
   | not w a =>
-      rcases hMatch with ⟨ht, hp0, hp1⟩
-      rw [ht] at hWit
-      rcases hWit with ⟨_, _, houtW, haLt, haW, hEq⟩
-      simp only [hp0, hp1] at houtW haLt haW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      rcases hMatch with ⟨ht, hp0, hp1⟩; rw [ht] at hWit
+      rcases hWit with ⟨_, _, houtW, haLt, haW, hEq⟩; simp only [hp0, hp1] at houtW haLt haW hEq
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       rw [← hSlotEq, hEq j hj, Aig.evalLit_xor_one, hOpLookup haLt haW j hj]
       change (!(lookupBv env w a).getLsbD j) = (~~~(lookupBv env w a)).getLsbD j
       rw [BitVec.getLsbD_not, decide_eq_true hj, Bool.true_and]
   | and w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, hEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       rw [← hSlotEq, (checkAndLit_sound hwf (hEq j hj)).2 ρ,
         hOpLookup haLt haW j hj, hOpLookup hbLt hbW j hj]
-      change _ = (lookupBv env w a &&& lookupBv env w b).getLsbD j
-      rw [BitVec.getLsbD_and]
+      change _ = (lookupBv env w a &&& lookupBv env w b).getLsbD j; rw [BitVec.getLsbD_and]
   | or w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, hEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       rw [← hSlotEq, (checkOrLit_sound hwf (hEq j hj)).2 ρ,
         hOpLookup haLt haW j hj, hOpLookup hbLt hbW j hj]
-      change _ = (lookupBv env w a ||| lookupBv env w b).getLsbD j
-      rw [BitVec.getLsbD_or]
+      change _ = (lookupBv env w a ||| lookupBv env w b).getLsbD j; rw [BitVec.getLsbD_or]
   | xor w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       rw [← hSlotEq, (checkXorLit_sound hwf (hEq j hj)).2 ρ,
         hOpLookup haLt haW j hj, hOpLookup hbLt hbW j hj]
-      change _ = (lookupBv env w a ^^^ lookupBv env w b).getLsbD j
-      rw [BitVec.getLsbD_xor]
+      change _ = (lookupBv env w a ^^^ lookupBv env w b).getLsbD j; rw [BitVec.getLsbD_xor]
   | add w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hFa⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hFa
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       let carryLit (k : Nat) : UInt32 :=
         if k = 0 then 0 else mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits
           (mwwSlotAux witBs nFns nFrames (slotBase + 1 + s) + (8 * (k - 1) + 7))
@@ -526,15 +557,12 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         (fun k hk => ⟨_, _, _, _, _, _, _, by simpa [carryLit] using hFa k hk⟩)
         ρ (lookupBv env w a) (lookupBv env w b) (hOpLookup haLt haW) (hOpLookup hbLt hbW)
       rw [← hSlotEq, hChain.2 j hj]
-      change _ = (lookupBv env w a + lookupBv env w b).getLsbD j
-      simp
+      change _ = (lookupBv env w a + lookupBv env w b).getLsbD j; simp
   | sub w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hFa⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hFa
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       let carryLit (k : Nat) : UInt32 :=
         if k = 0 then 1 else mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits
           (mwwSlotAux witBs nFns nFrames (slotBase + 1 + s) + (8 * (k - 1) + 7))
@@ -552,13 +580,11 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         rw [hw1, BitVec.sub_eq_add_neg, BitVec.neg_eq_not_add, BitVec.add_assoc]
       rw [← hSlotEq, hChain.2 j hj, hSub]; rfl
   | mul w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, hMul⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hMul
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
-      have hwPos : 0 < w := by omega
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
+      have hwPos : 0 < w := Nat.lt_of_le_of_lt (Nat.zero_le j) hj
       rcases hMul hwPos with ⟨_, hAcc0, hStages, hOutEq⟩
       let ax0 := mwwSlotAux witBs nFns nFrames (slotBase + 1 + s)
       let axL (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
@@ -583,9 +609,10 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
                have hT1 : termLit 1 j' = axL (3 * w + j') := by simp [termLit]
                rw [hA0, hA1, hT1]
                exact ⟨_, _, _, _, _, _, _, by simpa [axL, ax0] using hfa⟩
-             · have hkNe0 : k ≠ 0 := by omega
-               have hkNe : k - 1 ≠ 0 := by omega
-               have hsub : k - 1 - 1 = k - 2 := by omega
+             · have hkNe0 : k ≠ 0 := Nat.ne_of_gt hk1
+               have hkNe : k - 1 ≠ 0 :=
+                 Nat.sub_ne_zero_of_lt (Nat.lt_of_le_of_ne hk1 (Ne.symm hk1'))
+               have hsub : k - 1 - 1 = k - 2 := Nat.sub_sub k 1 1
                have hAP : accLit (k - 1) j' = axL (3 * w + 12 * w * (k - 2) + 3 * w + j') := by
                  simp [accLit, hkNe, hsub]
                have hAC : accLit k j' = axL (3 * w + 12 * w * (k - 1) + 3 * w + j') := by
@@ -598,83 +625,70 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
       change _ = (lookupBv env w a * lookupBv env w b).getLsbD j
       by_cases hw1 : w = 1
       · subst hw1; simpa [accLit, axL, ax0] using hFinal
-      · have hwNe : w - 1 ≠ 0 := by omega
-        have hsub : w - 1 - 1 = w - 2 := by omega
+      · have hwNe : w - 1 ≠ 0 :=
+          Nat.sub_ne_zero_of_lt (Nat.lt_of_le_of_ne hwPos (Ne.symm hw1))
+        have hsub : w - 1 - 1 = w - 2 := Nat.sub_sub w 1 1
         have hEqF : accLit (w - 1) j = axL (3 * w + 12 * w * (w - 2) + 3 * w + j) := by
           simp [accLit, hwNe, hsub]
         rw [hEqF] at hFinal; simpa [axL, ax0, hw1] using hFinal
   | shl w nw a sh =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, hw24, _, haLt, hsLt, haW, hsW, _, hStg, hOutEq⟩
       simp only [hp0, hp1, hp2, hp3] at houtW hw24 haLt hsLt haW hsW hStg hOutEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       let ax0 := mwwSlotAux witBs nFns nFrames (slotBase + 1 + s)
       let axL (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
-      let stageLit (p j' : Nat) : UInt32 :=
+      let stL (p j' : Nat) : UInt32 :=
         if p = 0 then mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + a) j'
         else axL (3 * w * (p - 1) + j')
       have hChain := shiftChain_sound hwf (kind := 0) hw24
         (sLit := fun p => mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + sh) p)
-        (stageLit := stageLit)
-        (fun p hp j' hj' => ⟨_, _, by simpa [stageLit, axL, ax0] using hStg p hp j' hj'⟩)
-        ρ (lookupBv env w a) (lookupBv env nw sh)
-        (fun j' hj' => hOpLookup haLt haW j' hj') (hOpLookup hsLt hsW)
-      rw [← hSlotEq, hOutEq j hj]
-      change _ = (lookupBv env w a <<< lookupBv env nw sh).getLsbD j
-      simpa [stageLit, axL, ax0] using hChain j hj
+        (stageLit := stL)
+        (fun p hp j' hj' => ⟨_, _, by simpa [stL, axL, ax0] using hStg p hp j' hj'⟩)
+        ρ (lookupBv env w a) (lookupBv env nw sh) (hOpLookup haLt haW) (hOpLookup hsLt hsW)
+      rw [← hSlotEq, hOutEq j hj]; change _ = (lookupBv env w a <<< lookupBv env nw sh).getLsbD j
+      simpa [stL, axL, ax0] using hChain j hj
   | lshr w nw a sh =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, hw24, _, haLt, hsLt, haW, hsW, _, hStg, hOutEq⟩
       simp only [hp0, hp1, hp2, hp3] at houtW hw24 haLt hsLt haW hsW hStg hOutEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       let ax0 := mwwSlotAux witBs nFns nFrames (slotBase + 1 + s)
       let axL (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
-      let stageLit (p j' : Nat) : UInt32 :=
+      let stL (p j' : Nat) : UInt32 :=
         if p = 0 then mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + a) j'
         else axL (3 * w * (p - 1) + j')
       have hChain := shiftChain_sound hwf (kind := 1) hw24
         (sLit := fun p => mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + sh) p)
-        (stageLit := stageLit)
-        (fun p hp j' hj' => ⟨_, _, by simpa [stageLit, axL, ax0] using hStg p hp j' hj'⟩)
-        ρ (lookupBv env w a) (lookupBv env nw sh)
-        (fun j' hj' => hOpLookup haLt haW j' hj') (hOpLookup hsLt hsW)
-      rw [← hSlotEq, hOutEq j hj]
-      change _ = (lookupBv env w a >>> lookupBv env nw sh).getLsbD j
-      simpa [stageLit, axL, ax0] using hChain j hj
+        (stageLit := stL)
+        (fun p hp j' hj' => ⟨_, _, by simpa [stL, axL, ax0] using hStg p hp j' hj'⟩)
+        ρ (lookupBv env w a) (lookupBv env nw sh) (hOpLookup haLt haW) (hOpLookup hsLt hsW)
+      rw [← hSlotEq, hOutEq j hj]; change _ = (lookupBv env w a >>> lookupBv env nw sh).getLsbD j
+      simpa [stL, axL, ax0] using hChain j hj
   | ashr w nw a sh =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, hw24, _, haLt, hsLt, haW, hsW, _, hStg, hOutEq⟩
       simp only [hp0, hp1, hp2, hp3] at houtW hw24 haLt hsLt haW hsW hStg hOutEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       let ax0 := mwwSlotAux witBs nFns nFrames (slotBase + 1 + s)
       let axL (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
-      let stageLit (p j' : Nat) : UInt32 :=
+      let stL (p j' : Nat) : UInt32 :=
         if p = 0 then mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + a) j'
         else axL (3 * w * (p - 1) + j')
       have hChain := shiftChain_sound hwf (kind := 2) hw24
         (sLit := fun p => mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + sh) p)
-        (stageLit := stageLit)
-        (fun p hp j' hj' => ⟨_, _, by simpa [stageLit, axL, ax0] using hStg p hp j' hj'⟩)
-        ρ (lookupBv env w a) (lookupBv env nw sh)
-        (fun j' hj' => hOpLookup haLt haW j' hj') (hOpLookup hsLt hsW)
+        (stageLit := stL)
+        (fun p hp j' hj' => ⟨_, _, by simpa [stL, axL, ax0] using hStg p hp j' hj'⟩)
+        ρ (lookupBv env w a) (lookupBv env nw sh) (hOpLookup haLt haW) (hOpLookup hsLt hsW)
       rw [← hSlotEq, hOutEq j hj]
       change _ = (BitVec.sshiftRight' (lookupBv env w a) (lookupBv env nw sh)).getLsbD j
-      simpa [stageLit, axL, ax0] using hChain j hj
+      simpa [stL, axL, ax0] using hChain j hj
   | eq w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hStp, hOutEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hStp hOutEq
       refine ⟨houtW, fun j hj => ?_⟩
-      change j < 1 at hj
-      have hj0 : j = 0 := by omega
-      subst hj0
+      change j < 1 at hj; have hj0 : j = 0 := Nat.lt_one_iff.mp hj; subst hj0
       let ax0 := mwwSlotAux witBs nFns nFrames (slotBase + 1 + s)
       let axL (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
       let accLit (k : Nat) : UInt32 := if k = 0 then 1 else axL (4 * (k - 1) + 3)
@@ -683,29 +697,21 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         ρ (lookupBv env w a) (lookupBv env w b) (hOpLookup haLt haW) (hOpLookup hbLt hbW)
       rw [← hSlotEq, hOutEq]
       have hEq : g.evalLit ρ (accLit w) = (lookupBv env w a == lookupBv env w b) := hChain
-      dsimp only [accLit, axL, ax0] at hEq
-      rw [hEq]
+      dsimp only [accLit, axL, ax0] at hEq; rw [hEq]
       change _ = (if lookupBv env w a == lookupBv env w b then 1#1 else 0#1).getLsbD 0
-      by_cases he : (lookupBv env w a == lookupBv env w b) = true
-      · rw [he]; simp
-      · have hf : (lookupBv env w a == lookupBv env w b) = false := Bool.eq_false_iff.mpr he
-        rw [hf]; simp
+      cases (lookupBv env w a == lookupBv env w b) <;> simp
   | ult w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hFa, hOutEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hFa hOutEq
       refine ⟨houtW, fun j hj => ?_⟩
-      change j < 1 at hj
-      have hj0 : j = 0 := by omega
-      subst hj0
+      change j < 1 at hj; have hj0 : j = 0 := Nat.lt_one_iff.mp hj; subst hj0
       rw [← hSlotEq, hOutEq]
       change _ = (if lookupBv env w a < lookupBv env w b then 1#1 else 0#1).getLsbD 0
       by_cases hw0 : w = 0
       · subst hw0
-        have ha0 : lookupBv env 0 a = 0#0 := Subsingleton.elim _ _
-        have hb0 : lookupBv env 0 b = 0#0 := Subsingleton.elim _ _
-        simp [ha0, hb0, Aig.evalLit_zero]
+        simp [Subsingleton.elim (lookupBv env 0 a) 0#0,
+          Subsingleton.elim (lookupBv env 0 b) 0#0, Aig.evalLit_zero]
       · simp only [hw0, ↓reduceIte, Aig.evalLit_xor_one]
         let ax0 := mwwSlotAux witBs nFns nFrames (slotBase + 1 + s)
         let axL (k : Nat) := mwwAuxLit witBs nFns nFrames nTotalSlots nSlotLits (ax0 + k)
@@ -717,33 +723,25 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         have hCar : g.evalLit ρ (axL (9 * (w - 1) + 8)) =
             BitVec.carry w (lookupBv env w a) (~~~(lookupBv env w b)) true := by
           simpa [carryLit, hw0] using hChain.1
-        rw [hCar]
-        have hultEq : (!BitVec.carry w (lookupBv env w a) (~~~(lookupBv env w b)) true) =
-            (lookupBv env w a).ult (lookupBv env w b) := (BitVec.ult_eq_not_carry ..).symm
-        change (!BitVec.carry w (lookupBv env w a) (~~~(lookupBv env w b)) true) = _
-        rw [hultEq]
+        rw [hCar]; change (!BitVec.carry w (lookupBv env w a) (~~~(lookupBv env w b)) true) = _
+        rw [(BitVec.ult_eq_not_carry ..).symm]
         by_cases hlt : lookupBv env w a < lookupBv env w b
-        · have hlt' : (lookupBv env w a).toNat < (lookupBv env w b).toNat := BitVec.lt_def.mp hlt
-          simp [BitVec.ult, hlt, hlt']
+        · have hlt' := BitVec.lt_def.mp hlt; simp [BitVec.ult, hlt, hlt']
         · have hlt' : ¬ (lookupBv env w a).toNat < (lookupBv env w b).toNat :=
             fun h => hlt (BitVec.lt_def.mpr h)
           simp [BitVec.ult, hlt, hlt']
   | slt w a b =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, hbLt, haW, hbW, _, hFa, hOutEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt hbLt haW hbW hFa hOutEq
       refine ⟨houtW, fun j hj => ?_⟩
-      change j < 1 at hj
-      have hj0 : j = 0 := by omega
-      subst hj0
+      change j < 1 at hj; have hj0 : j = 0 := Nat.lt_one_iff.mp hj; subst hj0
       rw [← hSlotEq, hOutEq]
       change _ = (if BitVec.slt (lookupBv env w a) (lookupBv env w b) then 1#1 else 0#1).getLsbD 0
       by_cases hw0 : w = 0
       · subst hw0
-        have ha0 : lookupBv env 0 a = 0#0 := Subsingleton.elim _ _
-        have hb0 : lookupBv env 0 b = 0#0 := Subsingleton.elim _ _
-        simp [ha0, hb0, Aig.evalLit_zero]
+        simp [Subsingleton.elim (lookupBv env 0 a) 0#0,
+          Subsingleton.elim (lookupBv env 0 b) 0#0, Aig.evalLit_zero]
       · simp only [hw0, ↓reduceIte, Aig.evalLit_xor_one]
         let vaF : BitVec w := lookupBv env w a ^^^ (1#w <<< (w - 1))
         let vbF : BitVec w := lookupBv env w b ^^^ (1#w <<< (w - 1))
@@ -756,28 +754,24 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         let bFLit (k : Nat) : UInt32 :=
           (if k == w - 1 then mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + b) k ^^^ 1
            else mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + b) k) ^^^ 1
-        have hFlip (x : BitVec w) (k : Nat) (hk : k < w) :
-            (x ^^^ (1#w <<< (w - 1))).getLsbD k =
-              if k == w - 1 then !x.getLsbD k else x.getLsbD k := by quartz_bv_grind
+        have hFlip := getLsbD_xor_msb (Nat.pos_of_ne_zero hw0)
         have hChain := addChain_sound hwf (w := w) (cin0 := true)
           (aLit := aFLit) (bLit := bFLit) (carryLit := carryLit) rfl
           (fun k hk => ⟨_, _, _, _, _, _, _, by
             simpa [carryLit, aFLit, bFLit, axL, ax0] using hFa k hk⟩)
           ρ vaF (~~~vbF)
           (fun k hk => by
-            dsimp only [aFLit, vaF]; rw [hFlip _ k hk]
+            dsimp only [aFLit, vaF]; rw [hFlip _ hk]
             by_cases htop : (k == w - 1) = true
             · simp [htop, Aig.evalLit_xor_one, hOpLookup haLt haW k hk]
             · simp [htop, hOpLookup haLt haW k hk])
           (fun k hk => by
             dsimp only [bFLit, vbF]
-            rw [BitVec.getLsbD_not, decide_eq_true hk, Bool.true_and, hFlip _ k hk]
-            by_cases htop : (k == w - 1) = true
-            · simp [htop, Aig.evalLit_xor_one, hOpLookup hbLt hbW k hk]
-            · simp [htop, Aig.evalLit_xor_one, hOpLookup hbLt hbW k hk])
+            rw [BitVec.getLsbD_not, decide_eq_true hk, Bool.true_and, hFlip _ hk]
+            by_cases htop : (k == w - 1) = true <;>
+              simp [htop, Aig.evalLit_xor_one, hOpLookup hbLt hbW k hk])
         have hCar : g.evalLit ρ (axL (9 * (w - 1) + 8)) =
-            BitVec.carry w vaF (~~~vbF) true := by
-          simpa [carryLit, hw0] using hChain.1
+            BitVec.carry w vaF (~~~vbF) true := by simpa [carryLit, hw0] using hChain.1
         rw [hCar]
         have hultEq : (!BitVec.carry w vaF (~~~vbF) true) = vaF.ult vbF :=
           (BitVec.ult_eq_not_carry ..).symm
@@ -785,69 +779,60 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
         rw [hultEq, slt_eq_ult_flipMsb_mw (Nat.pos_of_ne_zero hw0)]
         cases BitVec.slt (lookupBv env w a) (lookupBv env w b) <;> simp
   | extract aw lo len a =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, haW, hEq⟩
       simp only [hp0, hp1, hp2, hp3] at houtW haLt haW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < len at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < len at hj
       change _ = ((lookupBv env aw a).extractLsb' lo len).getLsbD j
       rw [← hSlotEq, hEq j hj, BitVec.getLsbD_extractLsb', decide_eq_true hj, Bool.true_and]
       by_cases hlt : lo + j < aw
       · simp [hlt, hOpLookup haLt haW (lo + j) hlt]
       · simp only [hlt, ↓reduceIte, Aig.evalLit_zero]
-        exact (BitVec.getLsbD_of_ge (lookupBv env aw a) (lo + j) (by omega)).symm
+        exact (BitVec.getLsbD_of_ge (lookupBv env aw a) (lo + j) (Nat.not_lt.mp hlt)).symm
   | concat w1 w2 hi lo =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, hhiLt, hloLt, hhiW, hloW, hEq⟩
       simp only [hp0, hp1, hp2, hp3] at houtW hhiLt hloLt hhiW hloW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w1 + w2 at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w1 + w2 at hj
       change _ = (lookupBv env w1 hi ++ lookupBv env w2 lo).getLsbD j
       rw [← hSlotEq, hEq j hj, BitVec.getLsbD_append]
       by_cases hlt : j < w2
       · simp [hlt, hOpLookup hloLt hloW j hlt]
-      · simp [hlt, hOpLookup hhiLt hhiW (j - w2) (by omega)]
+      · simp [hlt, hOpLookup hhiLt hhiW (j - w2)
+          (Nat.sub_lt_left_of_lt_add (Nat.not_lt.mp hlt) (Nat.add_comm w1 w2 ▸ hj))]
   | zext aw w' a =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, haW, hEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt haW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w' at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w' at hj
       change _ = ((lookupBv env aw a).setWidth w').getLsbD j
       rw [← hSlotEq, hEq j hj, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and]
       by_cases hlt : j < aw
       · simp [hlt, hOpLookup haLt haW j hlt]
       · simp only [hlt, ↓reduceIte, Aig.evalLit_zero]
-        exact (BitVec.getLsbD_of_ge (lookupBv env aw a) j (by omega)).symm
+        exact (BitVec.getLsbD_of_ge (lookupBv env aw a) j (Nat.not_lt.mp hlt)).symm
   | sext aw w' a =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, haW, hEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt haW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w' at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w' at hj
       change _ = ((lookupBv env aw a).signExtend w').getLsbD j
       rw [← hSlotEq, hEq j hj, BitVec.getLsbD_signExtend, decide_eq_true hj, Bool.true_and]
       by_cases hlt : j < aw
       · simp [hlt, hOpLookup haLt haW j hlt]
       · simp only [hlt, ↓reduceIte]
         by_cases haw0 : 0 < aw
-        · simp only [haw0, ↓reduceIte, hOpLookup haLt haW (aw - 1) (by omega)]
+        · simp only [haw0, ↓reduceIte,
+            hOpLookup haLt haW (aw - 1) (Nat.sub_lt haw0 Nat.zero_lt_one)]
           rw [BitVec.msb_eq_getLsbD_last]
-        · have h0 : aw = 0 := by omega
-          subst h0
+        · have h0 : aw = 0 := Nat.eq_zero_of_not_pos haw0; subst h0
           have ha0 : lookupBv env 0 a = 0#0 := Subsingleton.elim _ _
           simp [ha0, Aig.evalLit_zero]
   | rep ew n a =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, haLt, haW, hEq⟩
       simp only [hp0, hp1, hp2] at houtW haLt haW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < ew * n at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < ew * n at hj
       change _ = (BitVec.replicate n (lookupBv env ew a)).getLsbD j
       have hewPos : 0 < ew := by
         cases ew with | zero => simp at hj | succ _ => exact Nat.zero_lt_succ _
@@ -855,12 +840,10 @@ private theorem evalModPrimOp_of_wit {g : Aig} (hwf : g.Wf) {ρ : Nat → Bool}
       simp only [hewPos, ↓reduceIte, hOpLookup haLt haW (j % ew) (Nat.mod_lt j hewPos)]
       rw [BitVec.getLsbD_replicate]; simp [hj]
   | ite w c t f =>
-      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
-      rw [ht] at hWit
+      rcases hMatch with ⟨ht, hp0, hp1, hp2, hp3⟩; rw [ht] at hWit
       rcases hWit with ⟨_, _, houtW, hcLt, htLt, hfLt, hcW, htW, hfW, _, hEq⟩
       simp only [hp0, hp1, hp2, hp3] at houtW hcLt htLt hfLt hcW htW hfW hEq
-      refine ⟨houtW, fun j hj => ?_⟩
-      change j < w at hj
+      refine ⟨houtW, fun j hj => ?_⟩; change j < w at hj
       rw [← hSlotEq, (checkIteLit_sound hwf (hEq j hj)).2 ρ,
         hOpLookup hcLt hcW 0 (by decide), hOpLookup htLt htW j hj, hOpLookup hfLt hfW j hj]
       change _ = (if lookupBv env 1 c == 1#1 then lookupBv env w t else lookupBv env w f).getLsbD j
@@ -874,7 +857,8 @@ private theorem parseModWordOpsAux_drop_eq :
       parseModWordOpsAux k (pkgBs.drop pos) acc = some res →
       ∃ endOff, pos ≤ endOff ∧ endOff ≤ pkgBs.length ∧ res.2 = pkgBs.drop endOff ∧
       ∃ hSz : res.1.size = acc.size + k,
-      (∀ i (hi : i < acc.size), res.1[i]'(by omega) = acc[i]'hi) ∧
+      (∀ i (hi : i < acc.size),
+        res.1[i]'(hSz.symm ▸ Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)) = acc[i]'hi) ∧
       ∀ (g : Aig) (witBs : List UInt8)
         (nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase s0 : Nat),
         FrameOpsWitOk g pkgBs witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase
@@ -883,37 +867,39 @@ private theorem parseModWordOpsAux_drop_eq :
           ∃ opOff,
             ModOpWitOk g pkgBs witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase
               (s0 + j) opOff ∧
-            ModOpMatches pkgBs opOff (res.1[acc.size + j]'(by omega))
+            ModOpMatches pkgBs opOff (res.1[acc.size + j]'(hSz.symm ▸ Nat.add_lt_add_left hj _))
   | 0, pkgBs, pos, hpos, acc, res, h => by
-      simp only [parseModWordOpsAux, Option.some.injEq] at h
-      subst h
-      exact ⟨pos, Nat.le_refl _, hpos, rfl, Nat.add_zero acc.size |>.symm, fun _ _ => rfl,
+      dsimp only [parseModWordOpsAux] at h; cases h
+      exact ⟨pos, Nat.le_refl _, hpos, rfl, (Nat.add_zero acc.size).symm, fun _ _ => rfl,
         fun _ _ _ _ _ _ _ _ _ _ _ _ j hj => nomatch hj⟩
   | k + 1, pkgBs, pos, _, acc, res, h => by
       dsimp only [parseModWordOpsAux] at h
       rcases hop : parseModWordOp (pkgBs.drop pos) with _ | ⟨op, rest⟩
-      · simp [hop] at h
+      · rw [hop] at h; cases h
       rw [hop] at h
       obtain ⟨hPosLe, rfl, hOpM⟩ := parseModWordOp_drop_eq hop
       obtain ⟨endOff, hLe1, hLe2, hDropEnd, hSz, hPref, hRest⟩ :=
         parseModWordOpsAux_drop_eq k pkgBs _ hPosLe (acc.push op) res h
-      refine ⟨endOff, by omega, hLe2, hDropEnd, by simp [hSz]; omega, fun i hi => by
-        rw [hPref i (by simp; omega), Array.getElem_push_lt hi],
+      have hSz' : res.1.size = acc.size + (k + 1) := by rw [hSz, Array.size_push, add1_comm]
+      refine ⟨endOff, Nat.le_trans (Nat.le_add_right _ _) hLe1, hLe2, hDropEnd, hSz',
+        fun i hi => by
+          rw [hPref i (by rw [Array.size_push]; exact Nat.lt_succ_of_lt hi),
+            Array.getElem_push_lt hi],
         fun g witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase s0 hF j hj => ?_⟩
       rcases hF with ⟨hHead, hTail⟩
       cases j with
       | zero =>
-          refine ⟨pos, by simpa using hHead, ?_⟩
-          have heq : res.1[acc.size + 0]'(by simp [hSz]; omega) = op := by
-            have := hPref acc.size (by simp)
-            simpa using this
+          refine ⟨pos, by simpa only [Nat.add_zero] using hHead, ?_⟩
+          have heq : res.1[acc.size + 0]'(hSz'.symm ▸ Nat.add_lt_add_left hj _) = op := by
+            have hp := hPref acc.size (by rw [Array.size_push]; exact Nat.lt_succ_self acc.size)
+            rw [Array.getElem_push_eq] at hp; simpa only [Nat.add_zero] using hp
           rw [heq]; exact hOpM
       | succ j' =>
           have hStep := hRest g witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase
-            (s0 + 1) hTail j' (by omega)
+            (s0 + 1) hTail j' (Nat.lt_of_succ_lt_succ hj)
           rcases hStep with ⟨opOff', hWit', hM'⟩
-          refine ⟨opOff', by simpa [show s0 + 1 + j' = s0 + (j' + 1) by omega] using hWit', ?_⟩
-          simpa [Array.size_push, show acc.size + 1 + j' = acc.size + (j' + 1) by omega] using hM'
+          refine ⟨opOff', by simpa only [add1_comm s0 j'] using hWit', ?_⟩
+          simpa only [Array.size_push, add1_comm acc.size j'] using hM'
 
 private theorem parseModWordFn_drop_eq {pkgBs : List UInt8} {fOff fEnd : Nat}
     {fn : ModWordFn} {rest : List UInt8}
@@ -935,48 +921,49 @@ private theorem parseModWordFn_drop_eq {pkgBs : List UInt8} {fOff fEnd : Nat}
             j opOff ∧
           ModOpMatches pkgBs opOff (fn.stmts[j]'hj) := by
   rcases hSpan with ⟨h16, hEndLe, hSp⟩
+  have h16L : fOff + 16 ≤ pkgBs.length := Nat.le_trans h16 hEndLe
   unfold parseModWordFn at hParse
-  rw [rdNat32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  rw [rdNat32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  rw [rdNat32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  rw [rdNat32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  have h8 : fOff + 4 + 4 = fOff + 8 := by omega
-  have h12 : fOff + 4 + 4 + 4 = fOff + 12 := by omega
-  have h16e : fOff + 4 + 4 + 4 + 4 = fOff + 16 := by omega
-  rw [h16e, h12, h8] at hParse
+  rw [rdNat32Stream_drop (Nat.le_trans (Nat.add_le_add_left (by decide : 4 ≤ 16) fOff) h16L)]
+    at hParse; dsimp only [Bind.bind, Option.bind] at hParse
+  rw [rdNat32Stream_drop (Nat.add_assoc fOff 4 4 ▸
+    Nat.le_trans (Nat.add_le_add_left (by decide : 8 ≤ 16) fOff) h16L), Nat.add_assoc fOff 4 4]
+    at hParse; dsimp only [Bind.bind, Option.bind] at hParse
+  rw [rdNat32Stream_drop (Nat.add_assoc fOff 8 4 ▸
+    Nat.le_trans (Nat.add_le_add_left (by decide : 12 ≤ 16) fOff) h16L), Nat.add_assoc fOff 8 4]
+    at hParse; dsimp only [Bind.bind, Option.bind] at hParse
+  rw [rdNat32Stream_drop (Nat.add_assoc fOff 12 4 ▸ h16L), Nat.add_assoc fOff 12 4]
+    at hParse; dsimp only [Bind.bind, Option.bind] at hParse
   simp only [Array.mkEmpty_eq] at hParse
   rcases hops : parseModWordOpsAux (rdU32At pkgBs (fOff + 12)).toNat
       (pkgBs.drop (fOff + 16)) #[] with _ | ⟨stmts, rEnd⟩
-  · simp [hops] at hParse
+  · rw [hops] at hParse; cases hParse
   rw [hops] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  simp only [Option.some.injEq, Prod.mk.injEq] at hParse
-  rcases hParse with ⟨rfl, rfl⟩
+  cases hParse
   have hEndEq : ∀ (k pos : Nat) (acc : Array ModWordOp) (res : Array ModWordOp × List UInt8),
       W2agOpsSpan pkgBs k pos fEnd → parseModWordOpsAux k (pkgBs.drop pos) acc = some res →
       res.2 = pkgBs.drop fEnd := by
     intro k; induction k with
     | zero =>
         intro pos acc res hS hP
-        simp only [W2agOpsSpan] at hS; subst hS
-        simp only [parseModWordOpsAux, Option.some.injEq] at hP
-        rw [← hP]
+        dsimp only [W2agOpsSpan] at hS; subst hS
+        dsimp only [parseModWordOpsAux] at hP; cases hP; rfl
     | succ k ih =>
         intro pos acc res hS hP
         rcases hS with ⟨_, _, _, _, hTail⟩
         dsimp only [parseModWordOpsAux] at hP
         rcases h1 : parseModWordOp (pkgBs.drop pos) with _ | ⟨op, r1⟩
-        · simp [h1] at hP
+        · rw [h1] at hP; cases hP
         rw [h1] at hP
         obtain ⟨_, rfl, _⟩ := parseModWordOp_drop_eq h1
         exact ih _ _ res hTail hP
-  obtain ⟨_, _, _, _, hSz, _, hOps⟩ :=
-    parseModWordOpsAux_drop_eq _ pkgBs (fOff + 16) (by omega) _ _ hops
-  have hSz' : stmts.size = (rdU32At pkgBs (fOff + 12)).toNat := by simpa using hSz
+  obtain ⟨_, _, _, _, hSz, _, hOps⟩ := parseModWordOpsAux_drop_eq _ pkgBs (fOff + 16) h16L _ _ hops
+  have hSz' : stmts.size = (rdU32At pkgBs (fOff + 12)).toNat := by
+    simpa only [Array.size_empty, Nat.zero_add] using hSz
   refine ⟨hEndEq _ _ _ _ hSp hops, rfl, rfl, rfl, hSz',
     fun g witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase hF j hj => ?_⟩
-  have := hOps g witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase 0
+  have hO := hOps g witBs nFns nFrames nTotalSlots nSlotLits nAux fnIdx fr slotBase 0
     (hSz' ▸ hF) j (hSz' ▸ hj)
-  simpa using this
+  simpa only [Nat.zero_add, Array.size_empty] using hO
 
 private theorem parseModWordPkg_fns_match {pkgBs witBs : List UInt8} {pkg : ModWordPkg}
     (hWitLen : 12 ≤ pkgBs.length)
@@ -1003,18 +990,18 @@ private theorem parseModWordPkg_fns_match {pkgBs witBs : List UInt8} {pkg : ModW
   let nFns := (rdU32At witBs 4).toNat
   unfold parseModWordPkg at hParse
   have hP0 : pkgBs = pkgBs.drop 0 := rfl
-  rw [hP0] at hParse
-  rw [rd32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  rw [rd32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
-  rw [rdNat32Stream_drop (by omega)] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
+  rw [hP0, rd32Stream_drop (Nat.le_trans (by decide) hWitLen)] at hParse
+  dsimp only [Bind.bind, Option.bind] at hParse
+  rw [rd32Stream_drop (Nat.le_trans (by decide) hWitLen)] at hParse
+  dsimp only [Bind.bind, Option.bind] at hParse
+  rw [rdNat32Stream_drop hWitLen] at hParse
+  dsimp only [Bind.bind, Option.bind] at hParse
   split at hParse
   · cases hParse
-  have h8 : 0 + 4 + 4 = 8 := by omega
-  have h12 : 0 + 4 + 4 + 4 = 12 := by omega
-  rw [h12, h8, hNFnsEq] at hParse
+  rw [hNFnsEq] at hParse
   simp only [Array.mkEmpty_eq] at hParse
   rcases hpf : parseModWordFnsAux nFns (pkgBs.drop 12) #[] with _ | ⟨fns, r4⟩
-  · rw [hpf] at hParse; simp at hParse
+  · rw [hpf] at hParse; cases hParse
   rw [hpf] at hParse; dsimp only [Bind.bind, Option.bind] at hParse
   split at hParse
   · cases Option.some.inj hParse
@@ -1023,11 +1010,13 @@ private theorem parseModWordPkg_fns_match {pkgBs witBs : List UInt8} {pkg : ModW
         parseModWordFnsAux rem (pkgBs.drop (rdU32At witBs (mwwFnMetaOff + 8 * idx)).toNat) acc =
           some (fns, r4) →
         ∃ hFnsSz : fns.size = nFns,
-        (∀ i (hi : i < idx), fns[i]'(by omega) = acc[i]'(by omega)) ∧
+        (∀ i (hi : i < idx),
+          fns[i]'(hFnsSz.symm ▸ hSum ▸ Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _)) =
+          acc[i]'(hAcc.symm ▸ hi)) ∧
         ∀ k (hk : k < rem),
           let f := idx + k
           let fOff := (rdU32At witBs (mwwFnMetaOff + 8 * f)).toNat
-          let fn := fns[f]'(by omega)
+          let fn := fns[f]'(hFnsSz.symm ▸ hSum ▸ Nat.add_lt_add_left hk idx)
           fn.inW = (rdU32At pkgBs fOff).toNat ∧
           fn.outW = (rdU32At pkgBs (fOff + 4)).toNat ∧
           fn.outSlot = (rdU32At pkgBs (fOff + 8)).toNat ∧
@@ -1043,55 +1032,55 @@ private theorem parseModWordPkg_fns_match {pkgBs witBs : List UInt8} {pkg : ModW
       intro rem; induction rem with
       | zero =>
           intro idx acc hSum hAcc hP
-          simp only [parseModWordFnsAux, Option.some.injEq, Prod.mk.injEq] at hP
-          rcases hP with ⟨rfl, rfl⟩
-          exact ⟨by omega, fun _ _ => rfl, fun k hk => nomatch hk⟩
+          dsimp only [parseModWordFnsAux] at hP; cases hP
+          exact ⟨hAcc.trans (Nat.add_zero idx ▸ hSum), fun _ _ => rfl, fun _ hk => nomatch hk⟩
       | succ rem' ih =>
           intro idx acc hSum hAcc hP
           dsimp only [parseModWordFnsAux] at hP
           rcases hf1 : parseModWordFn
               (pkgBs.drop (rdU32At witBs (mwwFnMetaOff + 8 * idx)).toNat) with _ | ⟨fn1, r1⟩
-          · simp [hf1] at hP
+          · rw [hf1] at hP; cases hP
           rw [hf1] at hP
-          have hFI := hFnsAll idx (by omega)
+          have hIdxLt : idx < nFns := hSum ▸ Nat.lt_add_of_pos_right (Nat.zero_lt_succ rem')
+          have hFI := hFnsAll idx hIdxLt
           obtain ⟨rfl, hInW, hOutW, hOutS, hStSz, hOps⟩ :=
             parseModWordFn_drop_eq ⟨hFI.1, hFI.2.1, hFI.2.2.2.2.2.2⟩ hf1
           by_cases hRem0 : rem' = 0
           · subst hRem0
-            simp only [parseModWordFnsAux, Option.some.injEq, Prod.mk.injEq] at hP
-            rcases hP with ⟨rfl, rfl⟩
-            refine ⟨by simp [hAcc]; omega, fun i hi => Array.getElem_push_lt (by omega),
-              fun k hk => ?_⟩
-            have hk0 : k = 0 := by omega
-            subst hk0
-            have heq : (acc.push fn1)[idx]'(by simp [hAcc]) = fn1 := by
-              simp [show idx = acc.size by omega]
-            dsimp only
-            simp only [Nat.add_zero]
-            generalize hfEq : (acc.push fn1)[idx]'(by simp [hAcc]) = fnTarget
+            dsimp only [parseModWordFnsAux] at hP; cases hP
+            refine ⟨by rw [Array.size_push, hAcc]; exact hSum,
+              fun i hi => Array.getElem_push_lt (hAcc.symm ▸ hi), fun k hk => ?_⟩
+            have hk0 : k = 0 := Nat.lt_one_iff.mp hk; subst hk0
+            have heq : (acc.push fn1)[idx]'(by rw [Array.size_push, hAcc]; exact Nat.lt_succ_self _)
+                = fn1 := by simp only [hAcc.symm, Array.getElem_push_eq]
+            dsimp only; simp only [Nat.add_zero]
+            generalize hfEq : (acc.push fn1)[idx]'_ = fnTarget
             rw [hfEq] at heq; subst heq
             exact ⟨hInW, hOutW, hOutS, hStSz, fun g => hOps g witBs⟩
-          · have hNextOff := hFI.2.2.1 (by omega)
+          · have hNextOff := hFI.2.2.1 (by
+              change idx + 1 < nFns; rw [← hSum]
+              exact Nat.add_lt_add_left (Nat.succ_lt_succ (Nat.pos_of_ne_zero hRem0)) idx)
             rw [← hNextOff] at hP
             obtain ⟨hFsz, hPref, hRest⟩ :=
-              ih (idx + 1) (acc.push fn1) (by omega) (by simp [hAcc]) hP
+              ih (idx + 1) (acc.push fn1) (add1_comm idx rem' ▸ hSum)
+                (by rw [Array.size_push, hAcc]) hP
             refine ⟨hFsz, fun i hi => by
-              rw [hPref i (by omega), Array.getElem_push_lt (by omega)], fun k hk => ?_⟩
+              rw [hPref i (Nat.lt_succ_of_lt hi), Array.getElem_push_lt (hAcc.symm ▸ hi)],
+              fun k hk => ?_⟩
             cases k with
             | zero =>
-                have heq : fns[idx]'(by omega) = fn1 :=
-                  (hPref idx (by omega)).trans (by simp [show idx = acc.size by omega])
-                dsimp only
-                simp only [Nat.add_zero]
-                generalize hfEq : fns[idx]'(by omega) = fnTarget
+                have heq : fns[idx]'(hFsz.symm ▸ hIdxLt) = fn1 :=
+                  (hPref idx (Nat.lt_succ_self idx)).trans (by
+                    simp only [hAcc.symm, Array.getElem_push_eq])
+                dsimp only; simp only [Nat.add_zero]
+                generalize hfEq : fns[idx]'_ = fnTarget
                 rw [hfEq] at heq; subst heq
                 exact ⟨hInW, hOutW, hOutS, hStSz, fun g => hOps g witBs⟩
             | succ k' =>
-                simpa [show idx + 1 + k' = idx + (k' + 1) by omega] using hRest k' (by omega)
-    obtain ⟨hFsz, _, hAll⟩ := hAux nFns 0 #[] (Nat.zero_add nFns) rfl
-      (by simpa [hOff0] using hpf)
+                simpa only [add1_comm idx k'] using hRest k' (Nat.lt_of_succ_lt_succ hk)
+    obtain ⟨hFsz, _, hAll⟩ := hAux nFns 0 #[] (Nat.zero_add nFns) rfl (by simpa [hOff0] using hpf)
     refine ⟨hFsz, fun f hf => ?_⟩
-    simpa using hAll f (by dsimp only at hf; omega)
+    simpa only [Nat.zero_add] using hAll f (hFsz ▸ hf)
   · cases hParse
 
 /-- **Main Pure-Lean Modular Soundness Theorem (`modWordMiterRaw_sound`, `<= std3`):**
@@ -1115,14 +1104,10 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
   intro pkg origProb hPkgParse hCecParse
   have hCL := parseCecProb_layout hCecParse
   rcases hMwwWf with ⟨hP12, _, _, _, _, _, _, hNFnsEq, hFnsPos, _, hFrPos, _, _, _, _, hOutSum, _⟩
-  let nFns := (rdU32At witBs 4).toNat
-  let nFrames := (rdU32At witBs 8).toNat
-  let nTotalSlots := (rdU32At witBs 12).toNat
-  let nSlotLits := (rdU32At witBs 16).toNat
-  let nAux := (rdU32At witBs 20).toNat
-  let nConnPo := (rdU32At witBs 24).toNat
-  let nFlop := (rdU32At witBs 28).toNat
-  let rootStateW := (rdU32At witBs 32).toNat
+  let nFns := (rdU32At witBs 4).toNat; let nFrames := (rdU32At witBs 8).toNat
+  let nTotalSlots := (rdU32At witBs 12).toNat; let nSlotLits := (rdU32At witBs 16).toNat
+  let nAux := (rdU32At witBs 20).toNat; let nConnPo := (rdU32At witBs 24).toNat
+  let nFlop := (rdU32At witBs 28).toNat; let rootStateW := (rdU32At witBs 32).toNat
   let rootOutW := (rdU32At witBs 36).toNat
   obtain ⟨hPkgSz, hPkgFns⟩ := parseModWordPkg_fns_match hP12 hPkgTable hNFnsEq hPkgParse
   have hFramesProb : ∀ fr < nFrames,
@@ -1166,17 +1151,17 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
       have hStepInv : ∀ k ≤ fn.stmts.size,
           ∃ hEnvSz : (envAt k).size = 1 + k,
           ∀ u (hu : u < 1 + k),
-            mwwSlotWidth witBs nFns nFrames (slotBase + u) = ((envAt k)[u]'(by omega)).1 ∧
-            ∀ j < ((envAt k)[u]'(by omega)).1,
+            mwwSlotWidth witBs nFns nFrames (slotBase + u) = ((envAt k)[u]'(hEnvSz.symm ▸ hu)).1 ∧
+            ∀ j < ((envAt k)[u]'(hEnvSz.symm ▸ hu)).1,
               origProb.orig.evalLit ρ
                 (mwwSlotLit witBs nFns nFrames nTotalSlots (slotBase + u) j) =
-              ((envAt k)[u]'(by omega)).2.getLsbD j := by
+              ((envAt k)[u]'(hEnvSz.symm ▸ hu)).2.getLsbD j := by
         intro k
         induction k with
         | zero =>
             intro _
             refine ⟨rfl, fun u hu => ?_⟩
-            have hu0 : u = 0 := by omega
+            have hu0 : u = 0 := Nat.lt_one_iff.mp hu
             subst hu0
             refine ⟨by rw [Nat.add_zero, hInWEq, ← hFIn]; rfl, fun j hj => ?_⟩
             have hj' : j < fn.inW := hj
@@ -1188,8 +1173,8 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
             rw [getLsbD_bvOfFn _ j hj']
         | succ k ihk =>
             intro hk
-            obtain ⟨hPrevSz, hPrevOk⟩ := ihk (by omega)
-            have hkLt : k < fn.stmts.size := by omega
+            obtain ⟨hPrevSz, hPrevOk⟩ := ihk (Nat.le_of_succ_le hk)
+            have hkLt : k < fn.stmts.size := hk
             have hTake : fn.stmts.toList.take (k + 1) =
                 fn.stmts.toList.take k ++ [fn.stmts[k]'hkLt] := by
               rw [List.take_succ_eq_append_getElem (by simpa using hkLt)]; simp
@@ -1206,22 +1191,25 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
                     (envAt k).push ⟨wop.outWidth, evalWordOp (envAt k) wop⟩ := by
                   rw [hEnvStep, hOp]; rfl
                 have hNextSz : (envAt (k + 1)).size = 1 + (k + 1) := by
-                  rw [hEnvPush, Array.size_push, hPrevSz]; omega
+                  rw [hEnvPush, Array.size_push, hPrevSz, Nat.add_assoc]
                 refine ⟨hNextSz, fun u hu => ?_⟩
                 by_cases hult : u < 1 + k
                 · have hPrevU := hPrevOk u hult
-                  have hGet : (envAt (k + 1))[u]'(by omega) = (envAt k)[u]'(by omega) := by
-                    simp only [hEnvPush]; exact Array.getElem_push_lt (by omega)
+                  have hGet : (envAt (k + 1))[u]'(hNextSz.symm ▸ hu) =
+                      (envAt k)[u]'(hPrevSz.symm ▸ hult) := by
+                    simp only [hEnvPush]; exact Array.getElem_push_lt (hPrevSz.symm ▸ hult)
                   rw [hGet]; exact hPrevU
-                · have hueq : u = 1 + k := by omega
+                · have hueq : u = 1 + k :=
+                    Nat.le_antisymm (Nat.le_of_lt_succ (by rwa [← Nat.add_assoc] at hu))
+                      (Nat.not_lt.mp hult)
                   subst hueq
-                  have hpush : (envAt (k + 1))[1 + k]'(by omega) =
+                  have hpush : (envAt (k + 1))[1 + k]'(hNextSz.symm ▸ hu) =
                       ⟨wop.outWidth, evalWordOp (envAt k) wop⟩ := by
                     simp only [hEnvPush]
                     have hIdx : 1 + k = (envAt k).size := hPrevSz.symm
                     simp only [hIdx, Array.getElem_push_eq]
                   rw [hpush]
-                  simpa [show slotBase + (1 + k) = slotBase + 1 + k by omega] using hPrim
+                  simpa only [← Nat.add_assoc] using hPrim
             | call calleeIdx cInW cOutW argSlot =>
                 rw [hOp] at hOpMatch
                 rcases hOpMatch with ⟨ht, hp0, hp1, hp2, hp3⟩
@@ -1232,7 +1220,7 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
                 simp only [hp0, hp1, hp2] at hCalLt hChFnEq hCInEq hCOutEq hOutWEq
                 simp only [hp0, hp1, hp2, hp3] at hArgLt hArgWEq hInCopy hOutCopy
                 let childFr := mwwSlotAux witBs nFns nFrames (slotBase + 1 + k)
-                have hChFnLt : calleeIdx < pkg.fns.size := by omega
+                have hChFnLt : calleeIdx < pkg.fns.size := hPkgSz.symm ▸ Nat.lt_trans hCalLt hFnLt
                 have hChGetD : pkg.fns.getD calleeIdx default = pkg.fns[calleeIdx]'hChFnLt := by
                   rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hChFnLt,
                     Option.getD_some]
@@ -1245,7 +1233,7 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
                     (rdU32At pkgBs
                       ((rdU32At witBs (mwwFnMetaOff + 8 * calleeIdx)).toNat + 8)).toNat := by
                   rw [hChGetD, hChM.2.2.1]
-                have hChSound := ih childFr hChLt (by omega) ρ
+                have hChSound := ih childFr hChLt (Nat.lt_trans hChLt hfr) ρ
                 dsimp only at hChSound
                 rw [hChFnEq] at hChSound
                 have hArgLookup := evalSlot_of_prev hPrevSz hPrevOk hArgLt hArgWEq
@@ -1256,7 +1244,7 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
                     (lookupBv (envAt k) cInW argSlot).setWidth
                       (pkg.fns.getD calleeIdx default).inW := by
                   apply BitVec.eq_of_getLsbD_eq; intro j hj
-                  rw [getLsbD_bvOfFn _ _ hj, hInCopy j (by omega), hArgLookup j (by omega),
+                  rw [getLsbD_bvOfFn _ _ hj, hInCopy j (hChInW ▸ hj), hArgLookup j (hChInW ▸ hj),
                     BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and]
                 have hCallVal : ∀ j < cOutW,
                     origProb.orig.evalLit ρ
@@ -1267,7 +1255,7 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
                   rw [hOutCopy j hj, ← hChOutS, hChSound j (hChOutW ▸ hj), hInBvEq]
                   unfold ModWordPkg.evalFnW evalC
                   simp only [hCalLt, ↓reduceDIte]
-                  rw [BitVec.getLsbD_setWidth, decide_eq_true (by omega), Bool.true_and,
+                  rw [BitVec.getLsbD_setWidth, decide_eq_true (hChOutW.symm ▸ hj), Bool.true_and,
                     BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and]
                   congr 1; congr 1
                   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -1280,24 +1268,25 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
                       else 0#cOutW⟩ := by
                   rw [hEnvStep, hOp]; rfl
                 have hNextSz : (envAt (k + 1)).size = 1 + (k + 1) := by
-                  rw [hEnvPush, Array.size_push, hPrevSz]; omega
+                  rw [hEnvPush, Array.size_push, hPrevSz, Nat.add_assoc]
                 refine ⟨hNextSz, fun u hu => ?_⟩
                 by_cases hult : u < 1 + k
                 · have hPrevU := hPrevOk u hult
-                  have hGet : (envAt (k + 1))[u]'(by omega) = (envAt k)[u]'(by omega) := by
-                    simp only [hEnvPush]; exact Array.getElem_push_lt (by omega)
+                  have hGet : (envAt (k + 1))[u]'(hNextSz.symm ▸ hu) =
+                      (envAt k)[u]'(hPrevSz.symm ▸ hult) := by
+                    simp only [hEnvPush]; exact Array.getElem_push_lt (hPrevSz.symm ▸ hult)
                   rw [hGet]; exact hPrevU
-                · have hueq : u = 1 + k := by omega
+                · have hueq : u = 1 + k :=
+                    Nat.le_antisymm (Nat.le_of_lt_succ (by rwa [← Nat.add_assoc] at hu))
+                      (Nat.not_lt.mp hult)
                   subst hueq
-                  have hpush : (envAt (k + 1))[1 + k]'(by omega) =
+                  have hpush : (envAt (k + 1))[1 + k]'(hNextSz.symm ▸ hu) =
                       ⟨cOutW, (evalC calleeIdx ((lookupBv (envAt k) cInW argSlot).setWidth
                         (pkg.fns.getD calleeIdx default).inW)).setWidth cOutW⟩ := by
                     simp only [hEnvPush]
                     have hIdx : 1 + k = (envAt k).size := hPrevSz.symm
                     simp only [hIdx, Array.getElem_push_eq, hCalLt, ↓reduceIte]
-                  refine ⟨by
-                      rw [hpush]
-                      simpa [show slotBase + (1 + k) = slotBase + 1 + k by omega] using hOutWEq,
+                  refine ⟨by rw [hpush]; simpa only [← Nat.add_assoc] using hOutWEq,
                     fun j hj => ?_⟩
                   rw [hpush] at hj ⊢
                   exact hCallVal j hj
@@ -1339,7 +1328,7 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
       rw [hEvalFn, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and, hGetD]
       exact hEvBit j hj'
   rcases hRootIo with ⟨hRootFnIdx, hRootOutEq, _, hRootInBd, hPoEq, hRmapEq⟩
-  have hRootLtPkg : nFns - 1 < pkg.fns.size := by rw [hPkgSz]; omega
+  have hRootLtPkg : nFns - 1 < pkg.fns.size := hPkgSz.symm ▸ Nat.sub_lt hFnsPos Nat.zero_lt_one
   have hRootGetD : pkg.fns.getD (nFns - 1) default = pkg.fns[nFns - 1]'hRootLtPkg := by
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hRootLtPkg, Option.getD_some]
   have hRootM := hPkgFns (nFns - 1) hRootLtPkg
@@ -1356,22 +1345,26 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
   refine ⟨hCL.orig_wf, by rw [hPkgSz]; exact hFnsPos, hRootOutW, hOrigOutsLen,
     fun k hk => by rw [← hCL.nPi_eq]; exact hRootInBd k (hRootInW ▸ hk),
     fun j hj => (hPoEq j hj).1, fun u hu => (hRmapEq u hu).1, fun ρ => ?_⟩
-  have hRootEv := hFrameSound (nFrames - 1) (by omega) ρ
+  have hRootEv := hFrameSound (nFrames - 1) (Nat.sub_lt hFrPos Nat.zero_lt_one) ρ
   dsimp only at hRootEv
   rw [hRootFnIdx, ← hPkgSz] at hRootEv
   refine ⟨fun j hj => ?_, fun u hu => ?_⟩
   · have hPj := hPoEq j hj
-    have hOutJ := hCL.outs_eq j (by omega)
-    have hGetDJ : origProb.outs.getD j (0, 0) = origProb.outs[j]'(by omega) := by
-      simp [List.getD_eq_getElem?_getD, show j < origProb.outs.length by omega]
+    have hjLen : j < origProb.outs.length :=
+      hOrigOutsLen.symm ▸ Nat.lt_of_lt_of_le hj (Nat.le_add_right _ _)
+    have hOutJ := hCL.outs_eq j hjLen
+    have hGetDJ : origProb.outs.getD j (0, 0) = origProb.outs[j]'hjLen := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hjLen, Option.getD_some]
     rw [hGetDJ, hOutJ]; dsimp only
     rw [← hCL.nGates_eq, hPj.2, ← hRootOutS]
-    exact hRootEv (mwwPoIdxAt witBs j) (by rw [hRootOutW]; omega)
+    exact hRootEv (mwwPoIdxAt witBs j)
+      (hRootOutW.symm ▸ Nat.lt_of_lt_of_le hPj.1 (Nat.le_add_left _ _))
   · have hRu := hRmapEq u hu
-    have hOutU := hCL.outs_eq (nConnPo + u) (by omega)
-    have hGetDU :
-        origProb.outs.getD (nConnPo + u) (0, 0) = origProb.outs[nConnPo + u]'(by omega) := by
-      simp [List.getD_eq_getElem?_getD, show nConnPo + u < origProb.outs.length by omega]
+    have huLen : nConnPo + u < origProb.outs.length :=
+      hOrigOutsLen.symm ▸ Nat.add_lt_add_left hu nConnPo
+    have hOutU := hCL.outs_eq (nConnPo + u) huLen
+    have hGetDU : origProb.outs.getD (nConnPo + u) (0, 0) = origProb.outs[nConnPo + u]'huLen := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem huLen, Option.getD_some]
     rw [hGetDU, hOutU]; dsimp only
     rw [← hCL.nGates_eq, hRu.2]
     have hBit : origProb.orig.evalLit ρ
@@ -1384,7 +1377,8 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
           (pkg.fns.getD (pkg.fns.size - 1) default).outW
           (bvOfFn fun k => origProb.orig.evalLit ρ (mwwRootInLit witBs k.val))).getLsbD
           (rootOutW + (mwwRmapWordAt witBs u >>> 1).toNat) :=
-      hRootEv (rootOutW + (mwwRmapWordAt witBs u >>> 1).toNat) (by rw [hRootOutW]; omega)
+      hRootEv (rootOutW + (mwwRmapWordAt witBs u >>> 1).toNat)
+        (hRootOutW.symm ▸ Nat.add_comm rootOutW rootStateW ▸ Nat.add_lt_add_left hRu.1 rootOutW)
     rw [← hRootOutS]
     cases hInv : ((mwwRmapWordAt witBs u &&& 1) == 0)
     · have h1 : (mwwRmapWordAt witBs u &&& 1) = 1 := by
@@ -1395,7 +1389,7 @@ theorem modWordMiterRaw_sound {pkgBs cecBs witBs : List UInt8}
         apply UInt32.toNat_inj.mp
         have hne0 : (mwwRmapWordAt witBs u &&& 1).toNat ≠ 0 := fun hz =>
           hne (UInt32.toNat_inj.mp hz)
-        rw [show (1 : UInt32).toNat = 1 from rfl]; omega
+        exact Nat.le_antisymm (Nat.le_of_lt_succ hlt) (Nat.pos_of_ne_zero hne0)
       rw [h1, Aig.evalLit_xor_one, hBit]; simp [rootOutW]
     · have h0 : (mwwRmapWordAt witBs u &&& 1) = 0 := by simpa using hInv
       rw [h0, show ∀ x : UInt32, x ^^^ 0 = x from fun x =>
@@ -1451,7 +1445,7 @@ theorem qSeq_eq_origProb_left_of_modWordOk {In State Out : QType}
       State.pack st ++ In.pack inp := by
     apply BitVec.eq_of_getLsbD_eq; intro k hk
     rw [BitVec.getLsbD_setWidth, decide_eq_true hk, Bool.true_and,
-      getLsbD_bvOfFn _ _ (by omega), hRootIn k hk]
+      getLsbD_bvOfFn _ _ (hInW.symm ▸ hk), hRootIn k hk]
   have hRootBv :
       ∀ b < State.size + Out.size,
         (pkg.evalFnW (pkg.fns.size - 1)
@@ -1462,21 +1456,25 @@ theorem qSeq_eq_origProb_left_of_modWordOk {In State Out : QType}
     intro b hb
     rw [← hStep, ← hInBv]
     unfold ModWordPkg.evalFnW
-    rw [BitVec.getLsbD_setWidth, decide_eq_true (by omega), Bool.true_and,
+    rw [BitVec.getLsbD_setWidth, decide_eq_true (hOutWEq.symm ▸ hb), Bool.true_and,
       BitVec.getLsbD_setWidth, decide_eq_true hb, Bool.true_and]
     congr 1; congr 1
     apply BitVec.eq_of_getLsbD_eq; intro k hk
     rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth,
       decide_eq_true (by simpa [Array.getD_eq_getD_getElem?] using hk),
-      decide_eq_true (by omega)]
+      decide_eq_true (hInW ▸ hk)]
     rfl
   refine ⟨hOrigWf, hOutsLen, fun j hj => ?_, fun u hu => ?_⟩
   · have hpLt : mwwPoIdxAt witBs j < Out.size := hOutW ▸ hPoBd j hj
-    rw [hPoEv j hj, hRootBv _ (by omega), BitVec.getLsbD_append]
+    rw [hPoEv j hj, hRootBv _ (Nat.lt_of_lt_of_le hpLt (Nat.le_add_left _ _)),
+      BitVec.getLsbD_append]
     simp [hpLt, QSeqModule.stepFn]
   · have hgLt : (mwwRmapWordAt witBs u >>> 1).toNat < State.size := hStateW ▸ hRmBd u hu
-    rw [hFlopEv u hu, hOutW, hRootBv _ (by omega), BitVec.getLsbD_append]
-    have hNotLt : ¬ Out.size + (mwwRmapWordAt witBs u >>> 1).toNat < Out.size := by omega
+    rw [hFlopEv u hu, hOutW,
+      hRootBv _ (Nat.add_comm Out.size State.size ▸ Nat.add_lt_add_left hgLt Out.size),
+      BitVec.getLsbD_append]
+    have hNotLt : ¬ Out.size + (mwwRmapWordAt witBs u >>> 1).toNat < Out.size :=
+      Nat.not_lt.mpr (Nat.le_add_right _ _)
     simp only [hNotLt, ↓reduceIte, QSeqModule.stepFn]
     simp
 
