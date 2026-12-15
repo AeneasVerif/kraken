@@ -50,7 +50,33 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.El0psMathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
-/-! ## 1. Pure Helpers: BitVec, `i8` Row Slicing, CS Enclosure, & Kelley Sum Invariants -/
+/-! ## 1. Pure Helpers: Nat Micro-Kit, BitVec, `i8` Row Slicing, CS Enclosure, & Kelley -/
+
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+private theorem n_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h1) h2
+private theorem n_sub_succ_lt {a b : Nat} (h : b < a) : a - (b + 1) < a - b :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self b)
+private theorem n_add_lt {a b c d : Nat} (hb : b < c) (h : decide (a + c ≤ d) = true) : a + b < d :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb a) (d_true h)
+private theorem n_le_align8 (p : Nat) : p ≤ bwenAlign8 p := by
+  unfold bwenAlign8
+  have h1 : p + (p + 7) % 8 ≤ 8 * ((p + 7) / 8) + (p + 7) % 8 := by
+    rw [Nat.div_add_mod]
+    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt _ (d_true rfl))) p
+  rw [Nat.mul_comm] at h1; exact Nat.le_of_add_le_add_right h1
+private theorem list_row_take_len {α : Type} {xs : List α} {rows cols r : Nat}
+    (hlen : xs.length = rows * cols) (hr : r < rows) :
+    ((xs.drop (r * cols)).take cols).length = cols := by
+  rw [List.length_take, List.length_drop, hlen]
+  exact Nat.min_eq_left (Nat.le_sub_of_add_le' (Nat.succ_mul r cols ▸ Nat.mul_le_mul_right cols hr))
+private theorem n_lt4_cases {a : Nat} (h : a < 4) : a = 0 ∨ a = 1 ∨ a = 2 ∨ a = 3 := by
+  match a with
+  | 0 => exact Or.inl rfl
+  | 1 => exact Or.inr (Or.inl rfl)
+  | 2 => exact Or.inr (Or.inr (Or.inl rfl))
+  | 3 => exact Or.inr (Or.inr (Or.inr rfl))
+  | _ + 4 => exact absurd h (Nat.not_lt_of_ge (Nat.le_add_left 4 _))
 
 private theorem wp_join_group_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
@@ -64,7 +90,9 @@ private theorem wp_join_group_eb {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X :
 private theorem bv8_eq_of_setWidth32_eq {a b : BitVec 8}
     (h : BitVec.setWidth 32 a = BitVec.setWidth 32 b) : a = b := by
   apply BitVec.eq_of_toNat_eq; have h1 := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_setWidth] at h1; omega
+  simp only [BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (d_true rfl : 2 ^ 8 < 2 ^ 32)),
+    Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (d_true rfl : 2 ^ 8 < 2 ^ 32))] at h1; exact h1
 
 private theorem bv8_ne_of_setWidth32_ne {a b : BitVec 8}
     (h : BitVec.setWidth 32 a ≠ BitVec.setWidth 32 b) : a ≠ b :=
@@ -72,15 +100,15 @@ private theorem bv8_ne_of_setWidth32_ne {a b : BitVec 8}
 
 private theorem rat_abs_sub_le {a b e : Rat} (h : Rat.abs (a - b) ≤ e) :
     a - e ≤ b ∧ b ≤ a + e := by
-  unfold Rat.abs at h; split at h <;> grind
+  rw [rat_abs_eq] at h
+  by_cases h0 : (0 : Rat) ≤ a - b
+  · rw [ite_eq_left h0] at h; grind
+  · rw [ite_eq_right h0] at h; grind
 
 private theorem i8_row_take_len {bs : List (BitVec 8)} {rows stride r : Nat}
     (hlen : bs.length = rows * stride) (hr : r < rows) :
-    ((bs.drop (r * stride)).take stride).length = stride := by
-  simp only [List.length_take, List.length_drop, hlen]
-  have h1 : r * stride + stride = (r + 1) * stride := (Nat.succ_mul r stride).symm
-  have h2 : (r + 1) * stride ≤ rows * stride := Nat.mul_le_mul_right stride hr
-  omega
+    ((bs.drop (r * stride)).take stride).length = stride :=
+  list_row_take_len hlen hr
 
 private theorem i8_row_take_getD {bs : List (BitVec 8)} {r stride j : Nat} (hj : j < stride) :
     ((bs.drop (r * stride)).take stride).getD j 0#8 = bs.getD (r * stride + j) 0#8 := by
@@ -128,7 +156,8 @@ private theorem mc_dot_norm_enc {P : UnifiedProb} {ps : BwenL0C1ProbStruct}
     P.xtVec (fun i : Fin P.n =>
       f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)) jF ≤ f64ValRat dHi := by
   have hn1 := hVal.hn1
-  have herrF : f64IsFinite errHi = true := herrFPos (by omega)
+  have hpsPos : 0 < ps.n.toNat := hPn.symm ▸ hn1
+  have herrF : f64IsFinite errHi = true := herrFPos hpsPos
   rcases hCs with ⟨_, _, nuHi, denLo, _, _, hnu, hden, hdenP, hcoeff, heta⟩
   let θt : RVec P.n := fun i => f64ValRat (sb0.tileThetaWs.getD (tN * P.n + i.val) 0#64)
   have hfn : ∀ (n' : Nat) (hnE : n' = P.n),
@@ -147,7 +176,7 @@ private theorem mc_dot_norm_enc {P : UnifiedProb} {ps : BwenL0C1ProbStruct}
       funext fun i => by rw [col_take_getD i.isLt]
     dsimp only; rw [hxE, hbE]; exact ⟨hcnJNorm, htauNorm, rfl⟩
   obtain ⟨hcaN', hcbN', hdotE⟩ := hfn ps.n.toNat hPn
-  have hres := hposD (by omega) cnJ tauHi nuHi denLo st0.nCoeffHi st0.etaN
+  have hres := hposD hpsPos cnJ tauHi nuHi denLo st0.nCoeffHi st0.etaN
     hcnJNN htau0 hcaN' hcbN' (by rw [hPn]; exact hnu) hden hdenP hcoeff
     (by rw [hPn]; exact heta) (herrBd herrF)
   rwa [hdotE] at hres
@@ -189,7 +218,7 @@ private theorem mc_dot4_batch_slot_ok {P : UnifiedProb} {pb : L0C1ProbBufs} {sb0
               | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64))) ≤
           f64ValRat errHi) :
     Dot4SlotOk P pb sb0 jF t (out'.getD (t - t0) 0#64) := by
-  let k4 : Fin 4 := ⟨t - t0, by omega⟩
+  let k4 : Fin 4 := ⟨t - t0, Nat.sub_lt_left_of_lt_add htLo (Nat.add_comm t0 4 ▸ htHi)⟩
   dsimp only [Dot4SlotOk]
   intro hsF ca cb nuHi denLo coeffHi etaN errHi hca0 hcb0 hcaN hcbN hnu hden hdenP hco heta herr
   have hpost := (hDot4Post k4 hsF).2 ca cb nuHi denLo coeffHi etaN errHi hca0 hcb0
@@ -221,7 +250,7 @@ private theorem mc_dot4_batch_slot_ok {P : UnifiedProb} {pb : L0C1ProbBufs} {sb0
         f64ValRat (((pb.xWs.drop (jF.val * P.n)).take P.n).getD i.val 0#64)) =
         (fun i : Fin P.n => f64ValRat (pb.xWs.getD (jF.val * P.n + i.val) 0#64)) :=
       funext fun i => by rw [col_take_getD i.isLt]
-    have hk4Eq : k4.val = t - t0 := rfl
+    have htEq : t = t0 + k4.val := (Nat.add_sub_of_le htLo).symm
     have hbE : (fun i : Fin P.n => f64ValRat ((match k4.val with
         | 0 => (sb0.tileThetaWs.drop (t0 * P.n)).take P.n
         | 1 => (sb0.tileThetaWs.drop ((t0 + 1) * P.n)).take P.n
@@ -229,12 +258,8 @@ private theorem mc_dot4_batch_slot_ok {P : UnifiedProb} {pb : L0C1ProbBufs} {sb0
         | _ => (sb0.tileThetaWs.drop ((t0 + 3) * P.n)).take P.n).getD i.val 0#64)) =
         (fun i : Fin P.n => f64ValRat (sb0.tileThetaWs.getD (t * P.n + i.val) 0#64)) := by
       funext i
-      have hd : k4.val = 0 ∨ k4.val = 1 ∨ k4.val = 2 ∨ k4.val = 3 := by omega
-      rcases hd with h | h | h | h
-      · simp only [h]; rw [col_take_getD i.isLt, show t = t0 by omega]
-      · simp only [h]; rw [col_take_getD i.isLt, show t = t0 + 1 by omega]
-      · simp only [h]; rw [col_take_getD i.isLt, show t = t0 + 2 by omega]
-      · simp only [h]; rw [col_take_getD i.isLt, show t = t0 + 3 by omega]
+      rcases n_lt4_cases k4.isLt with h | h | h | h <;>
+        (simp only [h]; rw [col_take_getD i.isLt, htEq, h]; try rw [Nat.add_zero])
     rw [hxE, hbE] at hUse; exact hUse hcaN hcbN
   exact hfn n' hPn fun h1 h2 =>
     hpost h1 h2 (by rw [hPn]; exact hnu) hden hdenP hco (by rw [hPn]; exact heta) herr
@@ -284,7 +309,7 @@ private def McCutSumInv (P : UnifiedProb) (T : Nat) (w : Fin T → Rat) (θ : Fi
 private theorem mcCutSumInv_init (P : UnifiedProb) (T : Nat) (w : Fin T → Rat)
     (θ : Fin T → RVec P.n) (jF : Fin P.p) :
     McCutSumInv P T w θ jF 0 0#64 := by
-  refine ⟨by decide, fun _ => 0, fun _ h => by omega, ?_⟩
+  refine ⟨by decide, fun _ => 0, fun _ h => absurd h (Nat.not_lt_zero _), ?_⟩
   unfold rangeSum
   have hz : (fun s : Fin T => if (0 ≤ s.val ∧ s.val < 0) then w s * 0 else 0) = fun _ => 0 :=
     funext fun _ => by simp
@@ -308,10 +333,10 @@ private theorem mcCutSumInv_step {P : UnifiedProb} {T t : Nat} {w : Fin T → Ra
   · by_cases hst : s.val = t
     · have hsf : s = ⟨t, ht⟩ := Fin.ext hst; subst hsf
       dsimp only [cT']; simp only [↓reduceIte]; exact hCjBd
-    · dsimp only [cT']; simp only [hst, ↓reduceIte]; exact hcT s (by omega)
+    · dsimp only [cT']; simp only [hst, ↓reduceIte]; exact hcT s (n_lt_succ_ne hs hst)
   · rw [rangeSum_step (Nat.zero_le t) ht]
     rw [rangeSum_congr_lt (g := fun s : Fin T => w s * cT s) (fun s hs => by
-      dsimp only [cT']; simp [show s.val ≠ t by omega])]
+      dsimp only [cT']; simp [Nat.ne_of_lt hs])]
     dsimp only [cT']; simp only [↓reduceIte]; grind
 
 private theorem mcCutSumInv_done {P : UnifiedProb} {T : Nat} {w : Fin T → Rat}
@@ -341,7 +366,7 @@ private def McCjScanInv (P : UnifiedProb) (nd : L0C1Node P.p) (T : Nat)
 private theorem mcCjScanInv_init (P : UnifiedProb) (nd : L0C1Node P.p) (T : Nat)
     (w : Fin T → Rat) (θ : Fin T → RVec P.n) (cjWs : List (BitVec 64)) :
     McCjScanInv P nd T w θ 0 cjWs :=
-  fun _ hk => by omega
+  fun _ hk => absurd hk (Nat.not_lt_zero _)
 
 private theorem mcCjScanInv_skip_fixed0 {P : UnifiedProb} {nd : L0C1Node P.p} {T j : Nat}
     {w : Fin T → Rat} {θ : Fin T → RVec P.n} {cjWs : List (BitVec 64)}
@@ -351,8 +376,8 @@ private theorem mcCjScanInv_skip_fixed0 {P : UnifiedProb} {nd : L0C1Node P.p} {T
   intro k hk hne
   by_cases hkj : k.val = j
   · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf; exact absurd hf0 hne
-  · rw [list_set_getD_eq _ _ _ _ _ (by omega)]; simp only [hkj, ↓reduceIte]
-    exact hprev k (by omega) hne
+  · rw [list_set_getD_eq _ _ _ _ _ (hcjL ▸ hj)]; simp only [hkj, ↓reduceIte]
+    exact hprev k (n_lt_succ_ne hk hkj) hne
 
 private theorem mcCjScanInv_step_active {P : UnifiedProb} {nd : L0C1Node P.p} {T j : Nat}
     {w : Fin T → Rat} {θ : Fin T → RVec P.n} {cjWs : List (BitVec 64)} {barC : BitVec 64}
@@ -361,11 +386,11 @@ private theorem mcCjScanInv_step_active {P : UnifiedProb} {nd : L0C1Node P.p} {T
     (hDone : McCutSumInv P T w θ ⟨j, hj⟩ T barC) :
     McCjScanInv P nd T w θ (j + 1) (cjWs.set j barC) := by
   intro k hk hne
-  rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+  rw [list_set_getD_eq _ _ _ _ _ (hcjL ▸ hj)]
   by_cases hkj : k.val = j
   · have hkf : k = ⟨j, hj⟩ := Fin.ext hkj; subst hkf
     simp only [↓reduceIte]; exact mcCutSumInv_done hDone
-  · simp only [hkj, ↓reduceIte]; exact hprev k (by omega) hne
+  · simp only [hkj, ↓reduceIte]; exact hprev k (n_lt_succ_ne hk hkj) hne
 
 /-! ## 2. Compact 12-Cell State Split & Packing -/
 
@@ -409,8 +434,17 @@ private theorem mcStCells_split_tmp (stPtr : BitVec 64) (st : BwenL0C1StateStruc
     (errC tlo thi : BitVec 64) :
     mcStCells stPtr st errC tlo thi =
       (cell64 (stPtr + 40#64) tlo ⋆ cell64 (stPtr + 48#64) thi ⋆ mcStNoTmp stPtr st errC) := by
-  funext m; unfold mcStCells mcStNoTmp
-  exact propext ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+  unfold mcStCells mcStNoTmp; sep_perm!
+
+private theorem array64_chunk_off (p off off' : BitVec 64) (xs ys : List (BitVec 64))
+    (h : off + BitVec.ofNat 64 (8 * xs.length) = off') :
+    array64 (p + off) (xs ++ ys) = (array64 (p + off) xs ⋆ array64 (p + off') ys) := by
+  rw [array64_append, BitVec.add_assoc, h]
+
+private theorem array64_cons_off (p off off' x : BitVec 64) (xs : List (BitVec 64))
+    (h : off + 8 = off') :
+    array64 (p + off) (x :: xs) = (cell64 (p + off) x ⋆ array64 (p + off') xs) := by
+  rw [array64_cons, BitVec.add_assoc, h]
 
 private theorem l0c1StMem_split_mc (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st =
@@ -418,100 +452,28 @@ private theorem l0c1StMem_split_mc (stPtr : BitVec 64) (st : BwenL0C1StateStruct
   unfold BwenL0C1StateMem mcStCells mcStShield Shield
   rw [l0c1StList_eq]; unfold l0c1StList
   let a0 := [st.cert.certified, st.cert.D_lo, st.cert.P_hi, st.cert.gap_hi]
-  let a1 := [st.cert.err_code, st.cert.tmp_lo, st.cert.tmp_hi]
   let a2 := [st.pPoolPHi, st.pPoolBeta, st.pWork2n]
-  let a3 := [st.pColNormHi, st.pColNormOk, st.pStackAssign]
   let a4 := [st.pStackMm, st.pTileAssign]
-  let a5 := [st.pTileTheta, st.pTileF64]
   let a6 := [st.pTileU64, st.pTileClG, st.pTileMpMax, st.pTileMpCnt]
-  let a7 := [st.pCjBuf]
   let a8 := [st.pTmpBeta, st.flags, st.cardK, st.poolM, st.maxDepth, st.nComps, st.nEvents]
-  let a9 := [st.stride]
   let a10 := [st.poolLen]
-  let a11 := [st.sp]
   let a12 := [st.tileCnt, st.curPos, st.leavesChecked, st.deltaMin, st.nCoeffHi]
-  let a13 := [st.etaN]
   let a14 := [st.minDLo]
-  let pL := a0 ++ a1 ++ a2 ++ a3 ++ a4 ++ a5 ++ a6 ++ a7
-  let pR := a8 ++ a9 ++ a10 ++ a11 ++ a12 ++ a13 ++ a14
-  have hpL : pL.length = 22 := rfl
-  change array64 stPtr (pL ++ pR) = _
-  rw [array64_append, hpL]
-  have hLeft : array64 stPtr pL =
-      (array64 stPtr a0 ⋆ cell64 (stPtr + 32#64) st.cert.err_code ⋆
-        cell64 (stPtr + 40#64) st.cert.tmp_lo ⋆ cell64 (stPtr + 48#64) st.cert.tmp_hi ⋆
-        array64 (stPtr + 56#64) a2 ⋆ cell64 (stPtr + 80#64) st.pColNormHi ⋆
-        cell64 (stPtr + 88#64) st.pColNormOk ⋆ cell64 (stPtr + 96#64) st.pStackAssign ⋆
-        array64 (stPtr + 104#64) a4 ⋆ cell64 (stPtr + 120#64) st.pTileTheta ⋆
-        cell64 (stPtr + 128#64) st.pTileF64 ⋆ array64 (stPtr + 136#64) a6 ⋆
-        cell64 (stPtr + 168#64) st.pCjBuf) := by
-    dsimp only [pL]; repeat rw [array64_append]
-    have hl : a0.length = 4 ∧ a1.length = 3 ∧ a2.length = 3 ∧ a3.length = 3 ∧ a4.length = 2 ∧
-        a5.length = 2 ∧ a6.length = 4 := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    simp only [List.length_append, hl]
-    have hc1 : array64 (stPtr + BitVec.ofNat 64 (8 * 4)) a1 =
-        (cell64 (stPtr + 32#64) st.cert.err_code ⋆ cell64 (stPtr + 40#64) st.cert.tmp_lo ⋆
-          cell64 (stPtr + 48#64) st.cert.tmp_hi) := by
-      change (cell64 (stPtr + 32#64) st.cert.err_code ⋆
-        (cell64 (stPtr + 32#64 + 8#64) st.cert.tmp_lo ⋆
-          (cell64 (stPtr + 32#64 + 8#64 + 8#64) st.cert.tmp_hi ⋆ emp))) = _
-      rw [sep_emp, show stPtr + 32#64 + 8#64 = stPtr + 40#64 by rw [BitVec.add_assoc]; rfl,
-        show stPtr + 40#64 + 8#64 = stPtr + 48#64 by rw [BitVec.add_assoc]; rfl, sep_assoc]
-    have hc3 : array64 (stPtr + BitVec.ofNat 64 (8 * (4 + 3 + 3))) a3 =
-        (cell64 (stPtr + 80#64) st.pColNormHi ⋆ cell64 (stPtr + 88#64) st.pColNormOk ⋆
-          cell64 (stPtr + 96#64) st.pStackAssign) := by
-      change (cell64 (stPtr + 80#64) st.pColNormHi ⋆
-        (cell64 (stPtr + 80#64 + 8#64) st.pColNormOk ⋆
-          (cell64 (stPtr + 80#64 + 8#64 + 8#64) st.pStackAssign ⋆ emp))) = _
-      rw [sep_emp, show stPtr + 80#64 + 8#64 = stPtr + 88#64 by rw [BitVec.add_assoc]; rfl,
-        show stPtr + 88#64 + 8#64 = stPtr + 96#64 by rw [BitVec.add_assoc]; rfl, sep_assoc]
-    have hc5 : array64 (stPtr + BitVec.ofNat 64 (8 * (4 + 3 + 3 + 3 + 2))) a5 =
-        (cell64 (stPtr + 120#64) st.pTileTheta ⋆ cell64 (stPtr + 128#64) st.pTileF64) := by
-      change (cell64 (stPtr + 120#64) st.pTileTheta ⋆
-        (cell64 (stPtr + 120#64 + 8#64) st.pTileF64 ⋆ emp)) = _
-      rw [sep_emp, show stPtr + 120#64 + 8#64 = stPtr + 128#64 by rw [BitVec.add_assoc]; rfl]
-    have hc7 : array64 (stPtr + BitVec.ofNat 64 (8 * (4 + 3 + 3 + 3 + 2 + 2 + 4))) a7 =
-        cell64 (stPtr + 168#64) st.pCjBuf := by
-      change (cell64 (stPtr + 168#64) st.pCjBuf ⋆ emp) = _; rw [sep_emp]
-    rw [hc1, hc3, hc5, hc7]
-    change (array64 stPtr a0 ⋆ _ ⋆ array64 (stPtr + 56#64) a2 ⋆ _ ⋆ array64 (stPtr + 104#64) a4 ⋆
-      _ ⋆ array64 (stPtr + 136#64) a6 ⋆ _) = _
-    funext m; exact propext ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
-  have hRight : array64 (stPtr + BitVec.ofNat 64 (8 * 22)) pR =
-      (array64 (stPtr + 176#64) a8 ⋆ cell64 (stPtr + 232#64) st.stride ⋆
-        array64 (stPtr + 240#64) a10 ⋆ cell64 (stPtr + 248#64) st.sp ⋆
-        array64 (stPtr + 256#64) a12 ⋆ cell64 (stPtr + 296#64) st.etaN ⋆
-        array64 (stPtr + 304#64) a14) := by
-    dsimp only [pR]; repeat rw [array64_append]
-    have hr : a8.length = 7 ∧ a9.length = 1 ∧ a10.length = 1 ∧ a11.length = 1 ∧
-        a12.length = 5 ∧ a13.length = 1 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    simp only [List.length_append, hr]
-    have hbase : stPtr + BitVec.ofNat 64 (8 * 22) = stPtr + 176#64 := rfl
-    rw [hbase]
-    have hc9 : array64 (stPtr + 176#64 + BitVec.ofNat 64 (8 * 7)) a9 =
-        cell64 (stPtr + 232#64) st.stride := by
-      rw [show stPtr + 176#64 + BitVec.ofNat 64 (8 * 7) = stPtr + 232#64 by
-        rw [BitVec.add_assoc]; rfl]
-      change (cell64 (stPtr + 232#64) st.stride ⋆ emp) = _; rw [sep_emp]
-    have hc11 : array64 (stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1 + 1))) a11 =
-        cell64 (stPtr + 248#64) st.sp := by
-      rw [show stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1 + 1)) = stPtr + 248#64 by
-        rw [BitVec.add_assoc]; rfl]
-      change (cell64 (stPtr + 248#64) st.sp ⋆ emp) = _; rw [sep_emp]
-    have hc13 : array64 (stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1 + 1 + 1 + 5))) a13 =
-        cell64 (stPtr + 296#64) st.etaN := by
-      rw [show stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1 + 1 + 1 + 5)) = stPtr + 296#64 by
-        rw [BitVec.add_assoc]; rfl]
-      change (cell64 (stPtr + 296#64) st.etaN ⋆ emp) = _; rw [sep_emp]
-    rw [hc9, hc11, hc13,
-      show stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1)) = stPtr + 240#64 by
-        rw [BitVec.add_assoc]; rfl,
-      show stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1 + 1 + 1)) = stPtr + 256#64 by
-        rw [BitVec.add_assoc]; rfl,
-      show stPtr + 176#64 + BitVec.ofNat 64 (8 * (7 + 1 + 1 + 1 + 5 + 1)) = stPtr + 304#64 by
-        rw [BitVec.add_assoc]; rfl]
-  rw [hLeft, hRight]
-  funext m; exact propext ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+  change array64 stPtr (a0 ++ st.cert.err_code :: st.cert.tmp_lo :: st.cert.tmp_hi ::
+    (a2 ++ st.pColNormHi :: st.pColNormOk :: st.pStackAssign :: (a4 ++ st.pTileTheta ::
+    st.pTileF64 :: (a6 ++ st.pCjBuf :: (a8 ++ st.stride :: (a10 ++ st.sp :: (a12 ++
+    st.etaN :: a14))))))) = _
+  rw [array64_append, show BitVec.ofNat 64 (8 * a0.length) = 32#64 from rfl,
+    array64_cons_off stPtr 32#64 40#64 _ _ rfl, array64_cons_off stPtr 40#64 48#64 _ _ rfl,
+    array64_cons_off stPtr 48#64 56#64 _ _ rfl, array64_chunk_off stPtr 56#64 80#64 a2 _ rfl,
+    array64_cons_off stPtr 80#64 88#64 _ _ rfl, array64_cons_off stPtr 88#64 96#64 _ _ rfl,
+    array64_cons_off stPtr 96#64 104#64 _ _ rfl, array64_chunk_off stPtr 104#64 120#64 a4 _ rfl,
+    array64_cons_off stPtr 120#64 128#64 _ _ rfl, array64_cons_off stPtr 128#64 136#64 _ _ rfl,
+    array64_chunk_off stPtr 136#64 168#64 a6 _ rfl, array64_cons_off stPtr 168#64 176#64 _ _ rfl,
+    array64_chunk_off stPtr 176#64 232#64 a8 _ rfl, array64_cons_off stPtr 232#64 240#64 _ _ rfl,
+    array64_chunk_off stPtr 240#64 248#64 a10 _ rfl, array64_cons_off stPtr 248#64 256#64 _ _ rfl,
+    array64_chunk_off stPtr 256#64 296#64 a12 _ rfl, array64_cons_off stPtr 296#64 304#64 _ _ rfl]
+  sep_perm!
 
 private theorem l0c1StMem_join_mc (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
     (errC tlo thi : BitVec 64) :
@@ -528,8 +490,7 @@ private theorem mc_pack_prob {probPtr : BitVec 64} {ps : BwenL0C1ProbStruct} {pb
       Shield (array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
         array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs)) m0 ↔
     L0C1ProbMem probPtr ps pb m0 := by
-  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords Shield
-  exact ⟨fun h => by framecalc using h, fun h => by framecalc using h⟩
+  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords Shield; sep_perm!
 
 private abbrev mcMem (probPtr stPtr topPtr errC tlo thi : BitVec 64)
     (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs)
@@ -594,7 +555,7 @@ private theorem mc_pack_all {probPtr stPtr errC tlo thi : BitVec 64}
   unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
   rw [← l0c1StMem_join_mc stPtr st0 errC tlo thi, hSaSplit]
   dsimp only [mcMem] at hm'; unfold Shield at hm'
-  framecalc using hm'
+  fperm hm'
 
 /-! ## 3. Sub-Expressions & Inner `while (t < T)` Cut-Accumulation Loop WP -/
 
@@ -680,18 +641,18 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun (_, kBV, ()) _ => tBV.toNat - kBV.toNat)
     (fun Jt hJt => by
       sym => fsteps; tactic =>
-        exact ⟨tlo1, thi1, hm2, by omega, mcCutSumInv_init P tBV.toNat w θ jF⟩)
+        exact ⟨tlo1, thi1, hm2, Nat.zero_le _, mcCutSumInv_init P tBV.toNat w θ jF⟩)
     (fun Jt (barC, kBV, ()) m3 ⟨tlo3, thi3, hm3, hkLe, hSum⟩ ihT => ?_)
   by_cases hkDone : tBV.toNat ≤ kBV.toNat
   · -- Exit `while (t < T)` (`t == T`): store `st->cj_buf[j] = bar_c` and jump to `Jnext`!
-    have hkEq : kBV.toNat = tBV.toNat := by omega
+    have hkEq : kBV.toNat = tBV.toNat := Nat.le_antisymm hkLe hkDone
     sym => fsteps; tactic =>
-      exact hDone tlo3 thi3 barC _ (by framecalc) (by rw [hkEq] at hSum; exact hSum)
+      exact hDone tlo3 thi3 barC _ (by fperm!) (by rw [hkEq] at hSum; exact hSum)
   · -- Body of `while (t < T)` (`kBV.toNat < tBV.toNat`)
-    have hkLt : kBV.toNat < tBV.toNat := by omega
-    have hk16 : kBV.toNat < l0c1TileB := by unfold l0c1TileB; omega
-    have hk16' : kBV.toNat < 16 := by omega
-    have hk1 := bv64_add1_toNat kBV (by omega)
+    have hkLt : kBV.toNat < tBV.toNat := Nat.lt_of_not_ge hkDone
+    have hk16 : kBV.toNat < l0c1TileB := Nat.lt_of_lt_of_le hkLt hTLe
+    have hk16' : kBV.toNat < 16 := hk16
+    have hk1 := bv64_add1_toNat kBV (Nat.lt_trans (Nat.succ_lt_succ hk16') (d_true rfl))
     let kF : Fin tBV.toNat := ⟨kBV.toNat, hkLt⟩
     obtain ⟨_, _, _, _, _, tauHi, htauF, htau0, htauNorm, htauCt⟩ := hCuts kF
     sym =>
@@ -701,9 +662,11 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       fcall hAddHi; rename_i errHi hErrHi
       fsteps_nogrp
       ftactic =>
-        have hctEq : tf2[kBV.toNat + 48]'(by omega) = sb0.tileF64Ws.getD (48 + kBV.toNat) 0#64 := by
-          rw [getElem_eq_getD tf2 0#64 (j := 48 + kBV.toNat) (by omega) (by omega),
-            hKeep112 _ (by omega)]
+        have hk48Lt : kBV.toNat + 48 < tf2.length :=
+          htf2L ▸ Nat.add_comm 48 kBV.toNat ▸ n_add_lt hk16' rfl
+        have hctEq : tf2[kBV.toNat + 48]'hk48Lt = sb0.tileF64Ws.getD (48 + kBV.toNat) 0#64 := by
+          rw [getElem_eq_getD tf2 0#64 (j := 48 + kBV.toNat) hk48Lt (Nat.add_comm _ _),
+            hKeep112 _ (n_add_lt hk16' rfl)]
         have herrBd : f64IsFinite errHi = true →
             f64ValRat st0.nCoeffHi * (f64ValRat cnJ * f64ValRat tauHi) + f64ValRat st0.etaN ≤
               f64ValRat errHi := by
@@ -729,7 +692,7 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have hJe : J () m3 := by
                   apply hJ () m3; sym => fsteps_nogrp; tactic =>
                     exact hErrRet 5#64 tlo3 thi3 cnHi1 tf2 cjJ cnOk1 _ hcnHiL hcnOkL htf2L hcjL
-                      hKeep112 (by framecalc)
+                      hKeep112 (by fperm)
                 clear hJ
                 sym =>
                   fsteps_nogrp
@@ -738,9 +701,11 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   fsteps
                   tactic =>
                     refine ⟨tlo3, thi3, hm3, fun hvLoF hvHiF => ?_⟩
-                    have hsEq : tf2[kBV.toNat + 112]'(by omega) =
+                    have hk112Lt : kBV.toNat + 112 < tf2.length :=
+                      htf2L ▸ Nat.add_comm 112 kBV.toNat ▸ n_add_lt hk16' rfl
+                    have hsEq : tf2[kBV.toNat + 112]'hk112Lt =
                         tf2.getD (112 + kBV.toNat) 0#64 :=
-                      getElem_eq_getD tf2 0#64 (by omega) (by omega)
+                      getElem_eq_getD tf2 0#64 hk112Lt (Nat.add_comm _ _)
                     have hsF : f64IsFinite (tf2.getD (112 + kBV.toNat) 0#64) = true := by
                       rw [← hsEq]; exact (f64IsFinite_iff_expMask _).mpr (by assumption)
                     have herrF : f64IsFinite errHi = true :=
@@ -754,14 +719,8 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have hthRowSplit := array64_row_split_16 (base := st0.pTileTheta)
                   hsbWf.2.2.2.2.2.2.2.2.1 hk16 hPn hnM
                 let thRow := (sb0.tileThetaWs.drop (kBV.toNat * P.n)).take P.n
-                have hthRowL : thRow.length = P.n := by
-                  simp only [thRow, List.length_take, List.length_drop,
-                    hsbWf.2.2.2.2.2.2.2.2.1]
-                  have h1 : kBV.toNat * P.n + P.n = (kBV.toNat + 1) * P.n :=
-                    (Nat.succ_mul _ _).symm
-                  have h2 : (kBV.toNat + 1) * P.n ≤ l0c1TileB * P.n :=
-                    Nat.mul_le_mul_right P.n hk16
-                  omega
+                have hthRowL : thRow.length = P.n :=
+                  list_row_take_len hsbWf.2.2.2.2.2.2.2.2.1 hk16
                 let RdotN : Mem 64 → Prop :=
                   array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
                     ps.pRho, ps.pLo, ps.pHi] ⋆ array64 ps.pX pb.xWs ⋆ RprobRest ⋆
@@ -776,8 +735,7 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   (hDotNorm (ps.pX + jBV * ps.n * 8#64, st0.pTileTheta + kBV * ps.n * 8#64,
                     ps.n, errHi, stPtr + 40#64, stPtr + 48#64, ()) m3 _ X
                     ⟨xCol, thRow, tlo3, thi3, RdotN,
-                      by
-                        dsimp only [RdotN, mcStNoTmp]; framecalc using hm3,
+                      by dsimp only [RdotN, mcStNoTmp]; fperm hm3,
                       fun mR hmR => ⟨by
                         dsimp only [RdotN] at hmR; rw [hXColSplit] at hmR; dsimp only [xCol]
                         exact ⟨array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
@@ -789,7 +747,7 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           array64 st0.pColNormHi cnHi1 ⋆ array (t := i8) st0.pColNormOk cnOk1 ⋆
                           array (t := i8) topPtr topRow ⋆
                           array64 st0.pTileTheta sb0.tileThetaWs ⋆ array64 st0.pTileF64 tf2 ⋆
-                          array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R, by framecalc using hmR⟩,
+                          array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R, fperm% hmR⟩,
                         by
                         dsimp only [RdotN] at hmR; rw [hthRowSplit] at hmR; dsimp only [thRow]
                         exact ⟨array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
@@ -801,18 +759,18 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                            array64 (st0.pTileTheta + BitVec.ofNat 64 (8 * (kBV.toNat * P.n + P.n)))
                              (sb0.tileThetaWs.drop (kBV.toNat * P.n + P.n))) ⋆
                           array64 st0.pTileF64 tf2 ⋆ array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R,
-                          by framecalc using hmR⟩⟩,
-                      by omega, by omega, by unfold bwenMaxDim at hnM; omega,
+                          fperm% hmR⟩⟩,
+                      hxColL.trans hPn.symm, hthRowL.trans hPn.symm,
+                      Nat.lt_of_le_of_lt (hPn ▸ hnM) (d_true rfl),
                       fun okD dLo dHi mD hmD hokD => ?_⟩)
                 have hmD' : mcMem probPtr stPtr topPtr st0.cert.err_code dLo dHi ps pb st0 sb0
                     cnHi1 tf2 cjJ cnOk1 topRow RprobRest RsbSh R mD := by
-                  dsimp only [mcMem, RdotN] at hmD ⊢; rw [mcStCells_split_tmp]
-                  framecalc using hmD
+                  dsimp only [mcMem, RdotN] at hmD ⊢; rw [mcStCells_split_tmp]; fperm hmD
                 clear hmD
                 cases okD
                 · sym => fsteps; tactic =>
                     exact hErrRet 5#64 dLo dHi cnHi1 tf2 cjJ cnOk1 _ hcnHiL hcnOkL htf2L hcjL
-                      hKeep112 (by framecalc)
+                      hKeep112 (by fperm)
                 obtain ⟨_, _, _, _, hposD, herrFPos⟩ := hokD rfl
                 sym =>
                   fsteps
@@ -834,7 +792,7 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have h1 : ((array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
                       ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
                       array64 ps.pX pb.xWs ⋆ RprobRest) ⋆ Rconj) mV := by
-                    dsimp only [Rconj, mcMem] at hmV ⊢; unfold Shield; framecalc using hmV
+                    dsimp only [Rconj, mcMem] at hmV ⊢; unfold Shield; fperm hmV
                   obtain ⟨m1, m2', rfl, hsp, hm1', hm2'⟩ := sep_iff.mp h1
                   exact sep_iff.mpr ⟨m1, m2', rfl, hsp, (hPackProb m1).mp hm1', hm2'⟩,
                 hVal, fun cjT hCjPost => ?_⟩)
@@ -844,7 +802,7 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fcall hMulHi; rename_i prodT hProdT
               fcall hAddHi; rename_i barCN hBarCN
               fsteps_nogrp
-              · tactic => rw [hk1]; omega
+              · tactic => rw [hk1]; exact n_sub_succ_lt hkLt
               · tactic =>
                   have hcjF : f64IsFinite cjT = true :=
                     (f64IsFinite_iff_expMask cjT).mpr (by assumption)
@@ -855,22 +813,24 @@ private theorem mc_fill_cj_tloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hCjBd : ∀ z : Rat, loSat (P.lo jF) z → hiSat (P.hi jF) z →
                       P.xtVec (θ kF) jF * z ≤ P.penCoord jF z + f64ValRat cjT :=
                     fun z hlo hhi => hCjBdRaw (P.xtVec (θ kF) jF) z hLoLe hHiGe hlo hhi
-                  have hwEq : tf2[kBV.toNat + 64]'(by omega) =
+                  have hk64Lt : kBV.toNat + 64 < tf2.length :=
+                    htf2L ▸ Nat.add_comm 64 kBV.toNat ▸ n_add_lt hk16' rfl
+                  have hwEq : tf2[kBV.toNat + 64]'hk64Lt =
                       sb0.tileF64Ws.getD (64 + kBV.toNat) 0#64 := by
-                    rw [getElem_eq_getD tf2 0#64 (j := 64 + kBV.toNat) (by omega) (by omega),
-                      hKeep112 _ (by omega)]
-                  refine ⟨tloV, thiV, hmV, by rw [hk1]; omega, ?_⟩
+                    rw [getElem_eq_getD tf2 0#64 (j := 64 + kBV.toNat) hk64Lt (Nat.add_comm _ _),
+                      hKeep112 _ (n_add_lt hk16' rfl)]
+                  refine ⟨tloV, thiV, hmV, hk1 ▸ hkLt, ?_⟩
                   rw [hk1]
                   exact mcCutSumInv_step hkLt hSum hCjBd hbarNF hBarCN
                     (fun hpf => by have hm := (hProdT hpf).2.2; rwa [hwEq] at hm)
               · -- `!iv_is_finite(bar_c)`: `err_code = 5`, return false
                 tactic =>
                   exact hErrRet 5#64 tloV thiV cnHi1 tf2 cjJ cnOk1 _ hcnHiL hcnOkL htf2L hcjL
-                    hKeep112 (by framecalc)
+                    hKeep112 (by fperm)
             · -- `!iv_is_finite(cj_t)`: `err_code = 4`, return false
               tactic =>
                 exact hErrRet 4#64 tloV thiV cnHi1 tf2 cjJ cnOk1 _ hcnHiL hcnOkL htf2L hcjL
-                  hKeep112 (by framecalc)
+                  hKeep112 (by fperm)
 
 /-! ## 4. Active-Coordinate Body (`col_norm_ok` Cache + `l0c1_dot4_tile` Loop + `t`-Loop) -/
 
@@ -962,22 +922,22 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hmNormPre : (cell64 (stPtr + 40#64) tloJ ⋆ cell64 (stPtr + 48#64) thiJ ⋆
               array64 (ps.pX + jBV * ps.n * 8#64) xCol ⋆ Rnorm) mJ := by
             rw [hXColSplit] at hmJ
-            dsimp only [xCol, Rnorm, mcStNoTmp]; framecalc using hmJ
+            dsimp only [xCol, Rnorm, mcStNoTmp]; fperm hmJ
           refine head_wp_call
             (vs := (ps.pX + jBV * ps.n * 8#64, ps.n, stPtr + 40#64, stPtr + 48#64, ())) rfl
             (hNorm (ps.pX + jBV * ps.n * 8#64, ps.n, stPtr + 40#64, stPtr + 48#64, ()) mJ _ X
               ⟨xCol, tloJ, thiJ, Rnorm, hmNormPre,
-                by omega, by unfold bwenMaxDim at hnM; omega,
+                hxColL.trans hPn.symm, Nat.lt_of_le_of_lt (hPn ▸ hnM) (d_true rfl),
                 fun okN nLo nHi mN hmN hokN => ?_⟩)
           have hmN' : mcMem probPtr stPtr topPtr st0.cert.err_code nLo nHi ps pb st0 sb0
               cnHiJ tfJ cjJ cnOkJ topRow RprobRest RsbSh R mN := by
             dsimp only [mcMem, Rnorm, xCol] at hmN ⊢
-            rw [hXColSplit, mcStCells_split_tmp]; framecalc using hmN
+            rw [hXColSplit, mcStCells_split_tmp]; fperm hmN
           clear hmN hmNormPre
           cases okN
           · sym => fsteps; tactic =>
               exact hErrRet 1#64 nLo nHi cnHiJ tfJ cjJ cnOkJ _ hcnHiJL hcnOkJL htfJL hcjJL
-                hKeep112J (by framecalc)
+                hKeep112J (by fperm)
           obtain ⟨_, hnHiF, _, hxColFin, _, hNormGe⟩ := hokN rfl
           sym =>
             fsteps_nogrp
@@ -989,7 +949,7 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 obtain ⟨_, _, hcnNN, hcnSq⟩ := hCnHi hcnF
                 have hxAllFin : ∀ i : Fin P.n,
                     f64IsFinite (pb.xWs.getD (jBV.toNat * P.n + i.val) 0#64) = true := by
-                  intro i; have h := hxColFin ⟨i.val, by omega⟩
+                  intro i; have h := hxColFin ⟨i.val, hPn.symm ▸ i.isLt⟩
                   dsimp only [xCol] at h; rw [col_take_getD i.isLt] at h; exact h
                 have hColNorm : normSq (P.col jF) ≤ ratSq (f64ValRat cnHi) := by
                   have hEq : normSq (fun i : Fin ps.n.toNat =>
@@ -1003,24 +963,25 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       dsimp only [xCol]; rw [col_take_getD i.isLt, hVal.hxVal i jF (hxAllFin i)]
                     exact hfn ps.n.toNat hPn
                   rw [hEq] at hNormGe; exact Rat.le_trans hNormGe hcnSq
+                have hjOk : jBV.toNat < cnOkJ.length :=
+                  hcnOkJL ▸ Nat.lt_of_lt_of_le hjLt hStrGeP
                 refine ⟨nLo, nHi, cnHiJ.set jBV.toNat cnHi, cnOkJ.set jBV.toNat 1#8,
-                  by framecalc, by simp [hcnHiJL], by simp [hcnOkJL], ?_, ?_⟩
+                  by subst_vars; fperm!, by simp [hcnHiJL], by simp [hcnOkJL], ?_, ?_⟩
                 · intro k hok
-                  rw [list_set_getD_eq _ _ _ _ _ (by omega)] at hok
-                  rw [list_set_getD_eq _ _ _ _ _ (by omega)]
+                  rw [list_set_getD_eq _ _ _ _ _ hjOk] at hok
+                  rw [list_set_getD_eq _ _ _ _ _ (hcnHiJL ▸ hjLt)]
                   by_cases hkj : k.val = jBV.toNat
                   · have hkf : k = jF := Fin.ext hkj; subst hkf
                     simp only [jF, ↓reduceIte]; exact ⟨hcnF, hcnNN, hxAllFin, hColNorm⟩
                   · simp only [hkj, ↓reduceIte] at hok ⊢; exact hCnJ k hok
-                · rw [list_set_getD_eq _ _ _ _ _ (by omega)]
-                  simp only [↓reduceIte]; decide
+                · rw [list_set_getD_eq _ _ _ _ _ hjOk]; simp only [↓reduceIte]; decide
             · tactic =>
                 exact hErrRet 1#64 nLo nHi cnHiJ tfJ cjJ cnOkJ _ hcnHiJL hcnOkJL htfJL hcjJL
-                  hKeep112J (by framecalc)
+                  hKeep112J (by fperm)
       · -- `col_norm_ok[j] != 0`: already cached!
         tactic =>
           have hne : cnOkJ.getD jBV.toNat 0#8 ≠ 0#8 := by
-            rw [← getElem_eq_getD cnOkJ 0#8 (by omega) rfl]
+            rw [← getElem_eq_getD cnOkJ 0#8 (hcnOkJL ▸ Nat.lt_of_lt_of_le hjLt hStrGeP) rfl]
             exact bv8_ne_of_setWidth32_ne (by assumption)
           exact ⟨tloJ, thiJ, cnHiJ, cnOkJ, hmJ, hcnHiJL, hcnOkJL, hCnJ, hne⟩
   -- Join after Phase 1: `cn_j` cached and valid!
@@ -1043,16 +1004,19 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (fun (t0BV, ()) _ => tBV.toNat - t0BV.toNat)
         (fun J2 hJ2 => by
           sym => fsteps; tactic =>
-            exact ⟨tfJ, hm1, htfJL, by omega, hKeep112J, fun _ ht => by omega⟩)
+            exact ⟨tfJ, hm1, htfJL, Nat.zero_le _, hKeep112J,
+              fun _ ht => absurd ht (Nat.not_lt_zero _)⟩)
         (fun J2 (t0BV, ()) m2 ⟨tf2, hm2, htf2L, ht0Le, hKeep112, hDotsOk⟩ ih2 => ?_)
+      have ht04Lt64 : t0BV.toNat + 4 < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.le_trans ht0Le hTLe) 4) (d_true rfl)
       have ht0Add4 : (t0BV + 4#64).toNat = t0BV.toNat + 4 := by
-        rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; unfold l0c1TileB at *; omega
+        rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt ht04Lt64]
       by_cases ht0Done : tBV.toNat < t0BV.toNat + 4
       · -- Exit Phase 2 (`t0 + 4 > T`): delegate to `mc_fill_cj_tloop_wp`!
         sym =>
           fsteps_nogrp
           ftactic =>
-            rw [getElem_eq_getD cnHi1 0#64 (by omega) rfl]
+            rw [getElem_eq_getD cnHi1 0#64 (hcnHiL ▸ hjLt) rfl]
             fsplit_wp (mc_fill_cj_tloop_wp hAddHi hSubLo hMulHi hDotNorm hConj
               hVal hsbWf hCs hPrep hjLt hPn hnM hXColSplit hcnHiL hcnOkL htf2L hcjJL
               hcnJNN hxJFin hcnJNorm hxVecEq hKeep112 hDotsOk hm2 hPackProb hErrRet
@@ -1060,19 +1024,17 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 hAfter tlo' thi' barC cnHi1 tf2 cnOk1 m' hm' hcnHiL hcnOkL htf2L hKeep112
                   hCn1 hSum))
       · -- Body of Phase 2 (`t0 + 4 <= T`): call `l0c1_dot4_tile`!
-        have ht04 : t0BV.toNat + 4 ≤ tBV.toNat := by omega
-        have ht04_16 : t0BV.toNat + 4 ≤ l0c1TileB := by omega
-        have ht0Add : (t0BV + 4).toNat = t0BV.toNat + 4 := by
-          have h4BV : ((4 : BitVec 64)).toNat = 4 := rfl
-          rw [BitVec.toNat_add, h4BV]
-          exact Nat.mod_eq_of_lt (by unfold l0c1TileB at *; omega)
+        have ht04 : t0BV.toNat + 4 ≤ tBV.toNat := Nat.le_of_not_lt ht0Done
+        have ht04_16 : t0BV.toNat + 4 ≤ l0c1TileB := Nat.le_trans ht04 hTLe
+        have ht0Add : (t0BV + 4).toNat = t0BV.toNat + 4 := ht0Add4
+        have ht0128 : 112 + t0BV.toNat + 4 ≤ 128 :=
+          Nat.add_assoc 112 t0BV.toNat 4 ▸ Nat.add_le_add_left ht04_16 112
         sym =>
           fsteps_nogrp
           ftactic =>
             have hTh4 := array64_tile4_split (base := st0.pTileTheta)
               hsbWf.2.2.2.2.2.2.2.2.1 ht04_16 hPn hnM
-            have hTf4 := array64_slice4_split (base := st0.pTileF64) htf2L
-              (by unfold l0c1TileB at *; omega)
+            have hTf4 := array64_slice4_split (base := st0.pTileF64) htf2L ht04_16
             let th0 := (sb0.tileThetaWs.drop (t0BV.toNat * P.n)).take P.n
             let th1 := (sb0.tileThetaWs.drop ((t0BV.toNat + 1) * P.n)).take P.n
             let th2 := (sb0.tileThetaWs.drop ((t0BV.toNat + 2) * P.n)).take P.n
@@ -1101,7 +1063,7 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (hDot4 (ps.pX + jBV * ps.n * 8#64, st0.pTileTheta + t0BV * ps.n * 8#64,
                 ps.n, ps.n, st0.pTileF64 + (112#64 + t0BV) * 8#64, ()) m2 _ X
                 ⟨xCol, th0, th1, th2, th3, out0, Rdot4,
-                  by rw [hTf4] at hm2; dsimp only [out0, Rdot4]; framecalc using hm2,
+                  by rw [hTf4] at hm2; dsimp only [out0, Rdot4]; fperm hm2,
                   fun mR hmR => ⟨by
                     dsimp only [Rdot4] at hmR; rw [hXColSplit] at hmR; dsimp only [xCol]
                     exact ⟨array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
@@ -1116,7 +1078,7 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (array64 st0.pTileF64 (tf2.take (112 + t0BV.toNat)) ⋆
                        array64 (st0.pTileF64 + BitVec.ofNat 64 (8 * (112 + t0BV.toNat + 4)))
                          (tf2.drop (112 + t0BV.toNat + 4))) ⋆
-                      array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R, by framecalc using hmR⟩,
+                      array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R, fperm% hmR⟩,
                     by
                     dsimp only [Rdot4] at hmR; rw [hTh4.2.2.2.2] at hmR
                     dsimp only [th0, th1, th2, th3]
@@ -1131,37 +1093,45 @@ private theorem mc_fill_cj_active_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (array64 st0.pTileF64 (tf2.take (112 + t0BV.toNat)) ⋆
                        array64 (st0.pTileF64 + BitVec.ofNat 64 (8 * (112 + t0BV.toNat + 4)))
                          (tf2.drop (112 + t0BV.toNat + 4))) ⋆
-                      array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R, by framecalc using hmR⟩⟩,
-                  rfl, by omega, by rw [hTh4.1, hPn], by rw [hTh4.2.1, hPn],
+                      array64 st0.pCjBuf cjJ ⋆ RsbSh ⋆ R, fperm% hmR⟩⟩,
+                  rfl, hxColL.trans hPn.symm, by rw [hTh4.1, hPn], by rw [hTh4.2.1, hPn],
                   by rw [hTh4.2.2.1, hPn], by rw [hTh4.2.2.2.1, hPn],
-                  by simp [out0, htf2L]; unfold l0c1TileB at *; omega,
-                  by omega, by unfold bwenMaxDim at hnM; omega,
+                  by rw [List.length_take, List.length_drop, htf2L]
+                     exact Nat.min_eq_left (Nat.le_sub_of_add_le' ht0128),
+                  hPn.symm ▸ hn1, Nat.lt_of_le_of_lt (hPn ▸ hnM) (d_true rfl),
                   fun out' mD4 houtL hmD4 hDot4Post => ?_⟩)
-            have hRej := array64_slice4_rejoin (base := st0.pTileF64) htf2L houtL
-              (by unfold l0c1TileB at *; omega)
+            have hRej := array64_slice4_rejoin (base := st0.pTileF64) htf2L houtL ht04_16
             let tf2' := tf2.take (112 + t0BV.toNat) ++ out' ++ tf2.drop (112 + t0BV.toNat + 4)
             have hm2' : mcMem probPtr stPtr topPtr st0.cert.err_code tlo1 thi1 ps pb st0 sb0
                 cnHi1 tf2' cjJ cnOk1 topRow RprobRest RsbSh R mD4 := by
               dsimp only [mcMem, Rdot4, tf2'] at hmD4 ⊢
-              rw [← hRej.2.2]; framecalc using hmD4
+              rw [← hRej.2.2]; fperm hmD4
             sym =>
               fsteps
-              · tactic => rw [ht0Add]; omega
               · tactic =>
-                  refine ⟨tf2', hm2', hRej.1, by rw [ht0Add]; omega, fun k hk => ?_,
-                    fun t ht => ?_⟩
-                  · rw [hRej.2.1 k (by omega)]
-                    simp [show ¬(112 + t0BV.toNat ≤ k ∧ k < 112 + t0BV.toNat + 4) by omega]
+                  rw [ht0Add]
+                  exact Nat.sub_lt_sub_left
+                    (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (d_true rfl)) ht04)
+                    (Nat.lt_add_of_pos_right (d_true rfl))
+              · tactic =>
+                  refine ⟨tf2', hm2', hRej.1, ht0Add ▸ ht04, fun k hk => ?_, fun t ht => ?_⟩
+                  · rw [hRej.2.1 k (Nat.lt_trans hk (d_true rfl))]
+                    simp [show ¬(112 + t0BV.toNat ≤ k ∧ k < 112 + t0BV.toNat + 4) from
+                      fun h => Nat.not_le_of_lt hk (Nat.le_trans (Nat.le_add_right _ _) h.1)]
                     exact hKeep112 k hk
                   · rw [ht0Add] at ht
-                    rw [hRej.2.1 (112 + t) (by unfold l0c1TileB at *; omega)]
+                    rw [hRej.2.1 (112 + t)
+                      (n_add_lt (Nat.lt_of_lt_of_le ht ht04_16) rfl)]
                     by_cases hlt : t < t0BV.toNat
-                    · rw [ite_eq_right (by omega)]; exact hDotsOk t hlt
-                    · have hin : 112 + t0BV.toNat ≤ 112 + t ∧
-                          112 + t < 112 + t0BV.toNat + 4 := by omega
-                      rw [ite_eq_left hin,
-                        show 112 + t - (112 + t0BV.toNat) = t - t0BV.toNat by omega]
-                      exact mc_dot4_batch_slot_ok hPn (by omega) (by omega) hDot4Post
+                    · rw [ite_eq_right
+                        (fun h => Nat.not_lt_of_ge (Nat.le_of_add_le_add_left h.1) hlt)]
+                      exact hDotsOk t hlt
+                    · have hge : t0BV.toNat ≤ t := Nat.le_of_not_lt hlt
+                      have hin : 112 + t0BV.toNat ≤ 112 + t ∧ 112 + t < 112 + t0BV.toNat + 4 :=
+                        ⟨Nat.add_le_add_left hge 112,
+                          Nat.add_assoc 112 t0BV.toNat 4 ▸ Nat.add_lt_add_left ht 112⟩
+                      rw [ite_eq_left hin, Nat.add_sub_add_left]
+                      exact mc_dot4_batch_slot_ok hPn hge ht hDot4Post
 
 /-! ## 5. Main Theorem: `l0c1_mc_fill_cj_wp` -/
 
@@ -1185,27 +1155,33 @@ theorem l0c1_mc_fill_cj_wp (Γ : Env)
   have hPn := hVal.hn; have hPp := hVal.hp
   have hnM := hVal.hnM; have hpM := hVal.hpM
   have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
-  have hStrGeP : P.p ≤ bwenAlign8 P.p := by unfold bwenAlign8; omega
+  have hStrGeP : P.p ≤ bwenAlign8 P.p := n_le_align8 P.p
   have hProdStack : st0.maxDepth.toNat * bwenAlign8 P.p < 2 ^ 40 := by
-    unfold bwenAlign8 l0c1MaxP at *
-    have h1 : st0.maxDepth.toNat ≤ 16386 := by omega
-    have h2 : (P.p + 7) / 8 * 8 ≤ 16392 := by omega
-    have := Nat.mul_le_mul h1 h2; omega
+    have h1 : st0.maxDepth.toNat ≤ 16386 := Nat.le_trans hmdLe (Nat.add_le_add_right hpM 2)
+    have h2 : bwenAlign8 P.p ≤ 16392 := by
+      unfold bwenAlign8
+      exact Nat.le_trans
+        (Nat.mul_le_mul_right 8 (Nat.div_le_div_right (c := 8) (Nat.add_le_add_right hpM 7)))
+        (d_true rfl)
+    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul h1 h2) (d_true rfl)
   have hspm1 : (st0.sp - 1#64).toNat = st0.sp.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; simp; omega)]; simp
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64 : BitVec 64).toNat ≤ _ from hsp1))]
+    rfl
+  have hspSubLt : (st0.sp - 1#64).toNat < st0.maxDepth.toNat :=
+    hspm1 ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hsp1 (d_true rfl)) hspLe
   have hSaSplit := array_i8_row_split (base := st0.pStackAssign) (bs := sb0.stackAssignBs)
     (rBV := st0.sp - 1#64) (sBV := st0.stride)
-    hsbWf.2.2.2.2.2.1 (by omega) hStrEq hProdStack
+    hsbWf.2.2.2.2.2.1 hspSubLt hStrEq hProdStack
   let topPtr := st0.pStackAssign + (st0.sp - 1#64) * st0.stride
   let topRow := (sb0.stackAssignBs.drop ((st0.sp - 1#64).toNat * bwenAlign8 P.p)).take
     (bwenAlign8 P.p)
   have htopL : topRow.length = bwenAlign8 P.p :=
-    i8_row_take_len hsbWf.2.2.2.2.2.1 (by omega)
+    i8_row_take_len hsbWf.2.2.2.2.2.1 hspSubLt
   let ndTop := decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
     (st0.sp.toNat - 1)
   have hTopGetD : ∀ k : Fin P.p, topRow.getD k.val 0#8 = ndTop.raw k := by
     intro k; dsimp only [topRow, ndTop, decodeL0C1Node]
-    rw [i8_row_take_getD (by omega), hspm1, hStrEq]
+    rw [i8_row_take_getD (Nat.lt_of_lt_of_le k.isLt hStrGeP), hspm1, hStrEq]
   let w : Fin tBV.toNat → Rat := fun s => f64ValRat (sb0.tileF64Ws.getD (64 + s.val) 0#64)
   let θ : Fin tBV.toNat → RVec P.n := fun s i =>
     f64ValRat (sb0.tileThetaWs.getD (s.val * P.n + i.val) 0#64)
@@ -1240,7 +1216,7 @@ theorem l0c1_mc_fill_cj_wp (Γ : Env)
     exact hQ false
       { st0 with cert := { st0.cert with err_code := errC, tmp_lo := tlo, tmp_hi := thi } }
       { sb0 with colNormHiWs := cnHi, colNormOkBs := cnOk, tileF64Ws := tf, cjWs := cj }
-      m' hPtSelf rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (hK112 0 (by omega))
+      m' hPtSelf rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (hK112 0 (d_true rfl))
       (mc_mk_wf hsbWf h1 h2 h3 h4) (mc_pack_all (P := P) hSaSplit hm') (fun h => nomatch h)
   have hmU : mcMem probPtr stPtr topPtr st0.cert.err_code st0.cert.tmp_lo st0.cert.tmp_hi
       ps pb st0 sb0 sb0.colNormHiWs sb0.tileF64Ws sb0.cjWs sb0.colNormOkBs topRow
@@ -1248,7 +1224,7 @@ theorem l0c1_mc_fill_cj_wp (Γ : Env)
     unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hm
     rw [l0c1StMem_split_mc, hSaSplit] at hm
     dsimp only [mcMem, topPtr, topRow, RprobRest, RsbSh]; unfold Shield
-    framecalc using hm
+    fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -1270,26 +1246,27 @@ theorem l0c1_mc_fill_cj_wp (Γ : Env)
             exact ⟨st0.cert.tmp_lo, st0.cert.tmp_hi, sb0.colNormHiWs, sb0.tileF64Ws, sb0.cjWs,
               sb0.colNormOkBs, hmU, hsbWf.2.2.2.1, hsbWf.2.2.2.2.1,
               hsbWf.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              by omega, fun _ _ => rfl, hCn0, mcCjScanInv_init P ndTop tBV.toNat w θ sb0.cjWs⟩)
+              Nat.zero_le _, fun _ _ => rfl, hCn0, mcCjScanInv_init P ndTop tBV.toNat w θ sb0.cjWs⟩)
         (fun J0 (jBV, ()) mJ ⟨tloJ, thiJ, cnHiJ, tfJ, cjJ, cnOkJ, hmJ, hcnHiJL, hcnOkJL,
           htfJL, hcjJL, hjLe, hKeep112J, hCnJ, hScanJ⟩ ihJ => ?_)
       by_cases hjDone : P.p ≤ jBV.toNat
       · -- Exit outer `while (j < p)` (`j == p`): construct `CachedDualBound` & return `true`!
-        have hjEq : jBV.toNat = P.p := by omega
+        have hjEq : jBV.toNat = P.p := Nat.le_antisymm hjLe hjDone
         sym => fsteps; tactic =>
           refine hQ true
             { st0 with cert := { st0.cert with tmp_lo := tloJ, tmp_hi := thiJ } }
             { sb0 with colNormHiWs := cnHiJ, colNormOkBs := cnOkJ, tileF64Ws := tfJ, cjWs := cjJ }
-            mJ hPtSelf rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (hKeep112J 0 (by omega))
+            mJ hPtSelf rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (hKeep112J 0 (d_true rfl))
             (mc_mk_wf hsbWf hcnHiJL hcnOkJL htfJL hcjJL)
             (mc_pack_all (P := P) hSaSplit hmJ) fun _ => ⟨hCnJ, ?_⟩
           rcases hPrep with ⟨_, _, hCuts, hw1, hfitF, hfitLe⟩
-          dsimp only; rw [hKeep112J 0 (by omega)]
+          dsimp only; rw [hKeep112J 0 (d_true rfl)]
           exact cachedDualBound_of_kelley_multicut (fun t => (hCuts t).2.1) hw1 hfitF hfitLe
             (fun k hne => hScanJ k (by rw [hjEq]; exact k.isLt) hne)
       · -- Body of outer `while (j < p)` (`j < p`)
-        have hjLt : jBV.toNat < P.p := by omega
-        have hj1 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+        have hjLt : jBV.toNat < P.p := Nat.lt_of_not_ge hjDone
+        have hj1 := bv64_add1_toNat jBV
+          (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_lt_of_le hjLt hpM)) (d_true rfl))
         sym =>
           fsteps_nogrp
           fstep
@@ -1308,10 +1285,10 @@ theorem l0c1_mc_fill_cj_wp (Γ : Env)
               apply hJ () m'
               sym =>
                 fsteps_nogrp
-                · tactic => rw [hj1]; omega
+                · tactic => rw [hj1]; exact n_sub_succ_lt hjLt
                 · tactic =>
                     exact ⟨tlo', thi', cnHi', tf', cj', cnOk', hm', h1, h2, h3, h4,
-                      by rw [hj1]; omega, hK, hCn, by rw [hj1]; exact hSc⟩
+                      hj1 ▸ hjLt, hK, hCn, by rw [hj1]; exact hSc⟩
             clear hJ
             sym =>
               fsteps_nogrp
@@ -1319,10 +1296,10 @@ theorem l0c1_mc_fill_cj_wp (Γ : Env)
                 tactic =>
                   have hf0 : ndTop.raw ⟨jBV.toNat, hjLt⟩ = 1#8 := by
                     rw [← hTopGetD ⟨jBV.toNat, hjLt⟩,
-                      ← getElem_eq_getD topRow 0#8 (by omega) rfl]
+                      ← getElem_eq_getD topRow 0#8 (htopL ▸ Nat.lt_of_lt_of_le hjLt hStrGeP) rfl]
                     exact bv8_eq_of_setWidth32_eq (b := 1#8) (by assumption)
                   exact hJnext tloJ thiJ cnHiJ tfJ (cjJ.set jBV.toNat 0#64) cnOkJ _
-                    (by framecalc) hcnHiJL hcnOkJL htfJL (by simp [hcjJL]) hKeep112J hCnJ
+                    (by fperm!) hcnHiJL hcnOkJL htfJL (by simp [hcjJL]) hKeep112J hCnJ
                     (mcCjScanInv_skip_fixed0 hjLt hcjJL hf0 hScanJ)
               · -- `top[j] != L0C1_FIXED0`: delegate to `mc_fill_cj_active_wp`!
                 ftactic =>
