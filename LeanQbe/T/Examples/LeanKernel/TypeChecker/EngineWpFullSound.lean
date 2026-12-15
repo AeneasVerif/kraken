@@ -25,13 +25,14 @@ Architecture-free (`0` ISA imports, `XPost := False` / polymorphic `X`, `<= std3
    - `lkTcFull_infer_sound_hasType` (`lk_tc_infer.body` -> `TcInferPost` / `HasType` & `TrTyping`),
    - `lkTcFull_isDefEq_sound` (`lk_tc_is_def_eq.body` -> `SpecVEnv.IsDefEq`),
    - `lkTcFull_check_sound` (`lk_tc_check.body` -> `TcInferPost` / `HasType` & `TrTyping`, with
-     **ZERO** typing precondition on untrusted input `eE`!),
+     **ZERO** typing precondition on untrusted input `eE`, explicit `den.lps lp lps` linking, and
+     restoration of the previous `tc->lparams` pointer `inv Δ lpsOld k m'`!),
    - plus all `7` additional bridges (`ensureSort`, `ensureType`, `isProp`, `proofIrrel`,
      `unitLike`, `reduceRecursor`, `.mvar` rejection).
 2. **Mutual-Induction Callee-Soundness Discharge & Candid Legacy Analysis**:
    - `TcFullCicCalleeSound` & `lkTcFull_calleeSound_discharge`: discharges ALL `14` cyclic
-     TypeChecker callees + all lower-layer externs inside `Env.ofModuleRec lkTcFullRecMod` directly
-     from `lkTcFullCic_ind` (ZERO cyclic functions assumed!).
+     TypeChecker callees + `lk_tc_accel_dispatch` inside `Env.ofModuleRec lkTcFullRecMod` directly
+     from `lkTcFullCic_ind`.
    - `lkTcFull_legacy_inferCore_P_obstruction`: candidly proves why Wave 4c's legacy
      `EngineWpCore2.TcCicCalleeSound.inferCore_sound` (whose universal quantifier `∀ P : Mem 64 →
      Prop` allows pinning `tc->fuel` across `lean__tc_infer_type_core`) cannot hold on any live
@@ -42,18 +43,26 @@ Architecture-free (`0` ISA imports, `XPost := False` / polymorphic `X`, `<= std3
      `lkTcFullWithLiveEnv Ψ Γrem` (calling compiled LIVE `lk_tc_accel_dispatch.body`!), plus
      `lkTcFull_liveAccel_topSpec_of_jitWpBackend` and master certificate `LkTcFullCicCert`!
 
-### Candid Statement of Assumed Lower-Layer Representation Invariants
-All `102/102` cyclic TypeChecker engine functions (`Recursor`, `Whnf`, `Infer`, `DefEq`) are
-proved from their compiled `c0++1` bodies via `lkTcFullRecMod_sound_rec` and well-founded mutual
-induction (`lkTcFullCic_ind`). The theorems in this file depend transparently ONLY on:
-- `hmE : TcEnvMeta env` (standard declarative CIC metatheory on `SpecVEnv`: `Closed`,
-  `type_uniq`, `type_valid`, `pi_inv`/`app_inv`/`lam_inv`, `tr_defeq`),
-- `hs : TcLowerCicInv ... Γext` (lower-layer `Core`/`Env`/`LocalCtx`/`Runtime`/`State`/
-  `AccelHook` externs in `lkTcFullRecMod.externs` and `TypeCheckerState` memory layout),
-- `hdI : TcLowerDeepInv ... Γext` and `hdE : TcLowerDefEqInv ... Γext` (lower-layer
-  `Core`/`Env`/`LocalCtx`/vector/name/level-list data-structure realization inside multi-binder
-  and spine-collection loops; every cyclic TypeChecker callee is passed explicitly and discharged
-  by `lkTcFullCic_ind`!).
+### Candid Statement of Scope & Assumed Boundaries
+- **Part 1 (`EngineWpFullRec.lean`)** closes **100% (`102/102`)** of the cyclic TypeChecker engine
+  (`Recursor`, `Whnf`, `Infer`, `DefEq`) at the C0/FrameCalc `ModuleRecOk` level (plus `336`-fn
+  LIVE `LiveAccelWp` = `438` total certified functions, `0` internal externs).
+- **Part 2 (`lkTcFullCic_ind` and this file)** eliminates the cyclic
+  `EngineWpCore2.TcCicCalleeSound` hypothesis by well-founded mutual induction on `(fuel, rank)`
+  across ALL cyclic back-edges, parameterized transparently over:
+  - `hmE : TcEnvMeta env lkenv den.expr` (standard declarative CIC metatheory on `SpecVEnv`:
+    `Closed`, `CtxWF`-guarded `defeq_cast`, `pi_inv`, `tr_defeq`),
+  - `hs : TcLowerCicInv env lkenv tc inv den M Γext` (pruned lower-layer `Core`/`Env`/`LocalCtx`/
+    `Runtime`/`State`/`AccelHook` externs in `lkTcFullRecMod.externs` and `TypeCheckerState`
+    memory layout, with disjoint cache addresses and linked `den.{expr,level,lit,lps,name,nat}`),
+  - `hdI : TcLowerDeepInv env lkenv tc inv den Γext` and
+    `hdE : TcLowerDefEqInv env lkenv tc inv den Γext` (explicit per-function non-recursive
+    single-step loop-body relational contracts for the enumerated inner loop helpers in
+    `Infer`/`Whnf`/`Recursor`/`DefEq`, with EVERY cyclic TypeChecker callee passed explicitly over
+    `∀ {Γc}, ExtSub Γext Γc` and discharged by `lkTcFullCic_ind`!).
+- Non-vacuity of the ENTIRE Part 2 bundle `(TcEnvMeta, TcLowerCicInv, TcLowerDeepInv,
+  TcLowerDefEqInv, inv)` is proved constructively on concrete finite `Mem 64` byte images in
+  `EngineWpFullWitness.lean`!
 -/
 
 set_option autoImplicit false
@@ -140,20 +149,21 @@ public section
 
 /-- **Top-Level Theorem 1 (`lkTcFull_whnf_sound_isDefEq`, ZERO `TcCicCalleeSound`!):**
 Executing compiled `lk_tc_whnf.body` inside the closed `102/102` cyclic TypeChecker module
-`Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext` preserves `inv Δ k` and guarantees
+`Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext` preserves `inv Δ lps k` and guarantees
 that any non-zero return `r` denotes `r'` with `SpecVEnv.IsDefEq lps.length Δ.toVCtx e' r' A`! -/
-theorem lkTcFull_whnf_sound_isDefEq {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {e' A : VExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+theorem lkTcFull_whnf_sound_isDefEq {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {e' A : VExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' A) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_whnf.body (tc, e, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+      (fun (r, ()) m' => inv Δ lps k m' ∧
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A)) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkWhnf_ok (Nat.le_refl k) hm hd heT
@@ -161,41 +171,43 @@ theorem lkTcFull_whnf_sound_isDefEq {env lkenv lps tc inv denE denU M wr Γext}
 
 /-- **Top-Level Theorem 2 (`lkTcFull_infer_sound_hasType`, ZERO `TcCicCalleeSound`!):**
 Executing compiled `lk_tc_infer.body` (`infer_only = true`) inside the closed `102/102` cyclic
-TypeChecker module on a well-typed expression (`TcInferPre ... true eE`) preserves `inv Δ k` and
-guarantees that any non-zero return `r` satisfies `TcInferPost` (`VEnv.HasType e' r'`,
+TypeChecker module on a well-typed expression (`TcInferPre ... true eE`) preserves `inv Δ lps k`
+and guarantees that any non-zero return `r` satisfies `TcInferPost` (`VEnv.HasType e' r'`,
 `VEnv.HasType r' (.sort u)`, `TcCheckRule`, and `TrTyping`)! -/
-theorem lkTcFull_infer_sound_hasType {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {eE : LkExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
+theorem lkTcFull_infer_sound_hasType {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {eE : LkExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_infer.body (tc, e, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r)) X :=
+      (fun (r, ()) m' => inv Δ lps k m' ∧
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r)) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkInfer_ok (Nat.le_refl k) hm hd hpre
       fun _ _ hm' h => ⟨hm', h⟩)
 
 /-- **Top-Level Theorem 3 (`lkTcFull_isDefEq_sound`, ZERO `TcCicCalleeSound`!):**
 Executing compiled `lk_tc_is_def_eq.body` inside the closed `102/102` cyclic TypeChecker module
-preserves `inv Δ k` and guarantees that returning `LK_TC_TRUE` (`1#32`) implies
+preserves `inv Δ lps k` and guarantees that returning `LK_TC_TRUE` (`1#32`) implies
 `SpecVEnv.IsDefEq lps.length Δ.toVCtx t' s' A`! -/
-theorem lkTcFull_isDefEq_sound {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {t s : BitVec 64} {t' s' A : VExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem lkTcFull_isDefEq_sound {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {t s : BitVec 64} {t' s' A : VExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_is_def_eq.body (tc, t, s, ()) m
-      (fun (res, ()) m' => inv Δ k m' ∧
+      (fun (res, ()) m' => inv Δ lps k m' ∧
         (res = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A)) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkIsDefEq_ok (Nat.le_refl k) hm hdt hds htT hsT
@@ -203,55 +215,61 @@ theorem lkTcFull_isDefEq_sound {env lkenv lps tc inv denE denU M wr Γext}
 
 /-- **Top-Level Theorem 4 (`lkTcFull_check_sound`, ZERO `TcCicCalleeSound`, UNTRUSTED `eE`!):**
 Executing compiled `lk_tc_check.body` (`infer_only = false`) inside the closed `102/102` cyclic
-TypeChecker module on ANY untrusted expression `eE` (**NO** typing assumption on `eE`!) preserves
-`inv Δ k` (restoring `tc->lparams`) and guarantees that any non-zero return `r` satisfies
-`TcInferPost` (`VEnv.HasType e' r'`, `VEnv.HasType r' (.sort u)`, `TcCheckRule`, and `TrTyping`)! -/
-theorem lkTcFull_check_sound {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e lp : BitVec 64} {eE : LkExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e eE) :
+TypeChecker module on ANY untrusted expression `eE` (**NO** typing assumption on `eE`!) with
+universe-parameter list `lp` denoting `lps` (`den.lps lp lps`) preserves `inv Δ lpsOld k`
+(saving and restoring the previous `tc->lparams` pointer!) and guarantees that any non-zero return
+`r` satisfies `TcInferPost` (`VEnv.HasType e' r'`, `VEnv.HasType r' (.sort u)`, `TcCheckRule`, and
+`TrTyping`) under `lps`! -/
+theorem lkTcFull_check_sound {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lpsOld lps : List LkName} {e lp : BitVec 64} {eE : LkExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lpsOld k m) (hd : den.expr e eE) (hdlp : den.lps lp lps) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_check.body (tc, e, lp, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r)) X :=
+      (fun (r, ()) m' => inv Δ lpsOld k m' ∧
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r)) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
-    ((lkTcFullCic_ind hmE hs hdI hdE k).lkCheck_ok (Nat.le_refl k) hm hd
+    ((lkTcFullCic_ind hmE hs hdI hdE k).lkCheck_ok (Nat.le_refl k) hm hd hdlp
       fun _ _ hm' h => ⟨hm', h⟩)
 
 /-! ## 2. All 7 Additional Closed `102`-Fn Semantic Bridges (Replacing `EngineWpCore2`) -/
 
-theorem lkTcFull_ensureSort_sound_hasType {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e s : BitVec 64} {x' e' : VExpr} {w : VLevel} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+theorem lkTcFull_ensureSort_sound_hasType {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e s : BitVec 64} {x' e' : VExpr} {w : VLevel}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (hx : env.HasType lps.length Δ.toVCtx x' e')
     (heT : env.HasType lps.length Δ.toVCtx e' (.sort w)) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_ensure_sort_core.body (tc, e, s, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → ∃ u', u'.WF lps.length ∧ denVOf env lkenv lps denE Δ r (.sort u') ∧
+      (fun (r, ()) m' => inv Δ lps k m' ∧
+        (r ≠ 0#64 → ∃ u', u'.WF lps.length ∧ denVOf env lkenv lps den.expr Δ r (.sort u') ∧
           env.HasType lps.length Δ.toVCtx x' (.sort u'))) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkEnsureSortCore_ok (Nat.le_refl k) hm hd heT
       fun _ _ hm' h => ⟨hm', fun hr =>
-        let ⟨u', hwf, hdu, hdeq⟩ := h hr; ⟨u', hwf, hdu, VEnv.HasType.defeq hdeq hx⟩⟩)
+        let ⟨uE, u', hduE, huL, hdeq⟩ := h hr
+        ⟨u', lkLevelToVLevel_wf huL, ⟨.sort uE, hduE, .sort huL⟩, VEnv.HasType.defeq hdeq hx⟩⟩)
 
-theorem lkTcFull_ensureType_sound_hasType {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {eE : LkExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
+theorem lkTcFull_ensureType_sound_hasType {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {eE : LkExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_ensure_type.body (tc, e, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
+      (fun (r, ()) m' => inv Δ lps k m' ∧
         (r ≠ 0#64 → ∃ e' u', TrExprS env lkenv lps Δ eE e' ∧
           env.HasType lps.length Δ.toVCtx e' (.sort u'))) X := by
   have hmem : lk_tc_ensure_type ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlistS
@@ -267,35 +285,37 @@ theorem lkTcFull_ensureType_sound_hasType {env lkenv lps tc inv denE denU M wr �
       (lkTcFullCic_ind hmE hs hdI hdE k).ensureType_ok (Nat.le_refl k) hm hd hpre
         fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem lkTcFull_isProp_sound_prop {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {eE : LkExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
+theorem lkTcFull_isProp_sound_prop {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {eE : LkExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_is_prop.body (tc, e, ()) m
-      (fun (res, ()) m' => inv Δ k m' ∧
+      (fun (res, ()) m' => inv Δ lps k m' ∧
         (res = 1#32 → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
           env.HasType lps.length Δ.toVCtx e' (.sort .zero))) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkIsProp_ok (Nat.le_refl k) hm hd hpre
       fun _ _ hm' h => ⟨hm', h⟩)
 
-theorem lkTcFull_isDefEqProofIrrel_sound {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {t s : BitVec 64} {tE sE : LkExpr} {t' s' A : VExpr}
-    {m : Mem 64} {X : XPost} (hm : inv Δ k m) (hdt : denE t tE) (hds : denE s sE)
+theorem lkTcFull_isDefEqProofIrrel_sound {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {t s : BitVec 64} {tE sE : LkExpr}
+    {t' s' A : VExpr} {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hdt : den.expr t tE) (hds : den.expr s sE)
     (htrT : TrExprS env lkenv lps Δ tE t') (htrS : TrExprS env lkenv lps Δ sE s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_is_def_eq_proof_irrel.body (tc, t, s, ()) m
-      (fun (res, ()) m' => inv Δ k m' ∧
+      (fun (res, ()) m' => inv Δ lps k m' ∧
         (res = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A)) X := by
   have hmem : lk_tc_is_def_eq_proof_irrel ∈ lkTcCoreRecFns := by
     dsimp only [lkTcCoreRecFns]; mlistS
@@ -311,19 +331,20 @@ theorem lkTcFull_isDefEqProofIrrel_sound {env lkenv lps tc inv denE denU M wr Γ
       (lkTcFullCic_ind hmE hs hdI hdE k).isDefEqProofIrrel_ok (Nat.le_refl k) hm hdt hds
         htrT htrS htT hsT fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem lkTcFull_isDefEqUnitLike_sound {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {t s : BitVec 64} {tE sE : LkExpr} {t' s' A : VExpr}
-    {m : Mem 64} {X : XPost} (hm : inv Δ k m) (hdt : denE t tE) (hds : denE s sE)
+theorem lkTcFull_isDefEqUnitLike_sound {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {t s : BitVec 64} {tE sE : LkExpr}
+    {t' s' A : VExpr} {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hdt : den.expr t tE) (hds : den.expr s sE)
     (htrT : TrExprS env lkenv lps Δ tE t') (htrS : TrExprS env lkenv lps Δ sE s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_is_def_eq_unit_like.body (tc, t, s, ()) m
-      (fun (res, ()) m' => inv Δ k m' ∧
+      (fun (res, ()) m' => inv Δ lps k m' ∧
         (res = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A)) X := by
   have hmem : lk_tc_is_def_eq_unit_like ∈ lkTcCoreRecFns := by
     dsimp only [lkTcCoreRecFns]; mlistS
@@ -339,35 +360,36 @@ theorem lkTcFull_isDefEqUnitLike_sound {env lkenv lps tc inv denE denU M wr Γex
       (lkTcFullCic_ind hmE hs hdI hdE k).isDefEqUnitLike_ok (Nat.le_refl k) hm hdt hds
         htrT htrS htT hsT fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem lkTcFull_reduceRecursor_sound_isDefEq {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {cr cp : BitVec 32} {e' A : VExpr}
-    {m : Mem 64} {X : XPost} (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+theorem lkTcFull_reduceRecursor_sound_isDefEq {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {cr cp : BitVec 32} {e' A : VExpr}
+    {m : Mem 64} {X : XPost} (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' A) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_reduce_recursor.body (tc, e, cr, cp, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+      (fun (r, ()) m' => inv Δ lps k m' ∧
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A)) X :=
   sound_fn_xpost (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     (rank9_lkReduceRecursor hs hdI (lkTcFullCic_ind hmE hs hdI hdE k) (Nat.le_refl k) hm hd heT
       fun _ _ hm' h => ⟨hm', h⟩)
 
 /-- `.mvar` rejection directly on closed `102`-fn `Env.ofModuleRec lkTcFullRecMod`! -/
-theorem lkTcFull_inferTypeCore_mvar_rejected {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {io : BitVec 32} {id : LkName} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e (.mvar id))
+theorem lkTcFull_inferTypeCore_mvar_rejected {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {io : BitVec 32} {id : LkName}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : den.expr e (.mvar id))
     (hpre : TcInferPre env lkenv lps Δ (decide (io ≠ 0#32)) (.mvar id)) :
     Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
       lk_tc_infer_type_core.body (tc, e, io, ()) m
-      (fun (r, ()) m' => r = 0#64 ∧ inv Δ k m') X ∧
+      (fun (r, ()) m' => r = 0#64 ∧ inv Δ lps k m') X ∧
     (∀ ty, ¬ TcCheckRule env lkenv lps Δ (.mvar id) ty) := by
   refine ⟨?_, fun _ => tc_check_mvar_rejected⟩
   have hmem : lk_tc_infer_type_core ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlistS
@@ -391,11 +413,12 @@ theorem lkTcFull_inferTypeCore_mvar_rejected {env lkenv lps tc inv denE denU M w
 /-! ## 3. Mutual-Induction Callee-Soundness Discharge & Candid Legacy Obstruction -/
 
 /-- Fuel-aware, bidirectional-precondition-honest successor to `EngineWpCore2.TcCicCalleeSound`:
-bundles ALL `14` cyclic TypeChecker callees plus all lower-layer externs inside `Γ`. Every single
-cyclic callee is discharged from `lkTcFullCic_ind` (ZERO cyclic functions assumed!). -/
+bundles ALL `14` cyclic TypeChecker callees plus `lk_tc_accel_dispatch` inside `Γ`, discharged
+directly from `lkTcFullCic_ind` (parameterized over `TcEnvMeta`, `TcLowerCicInv`, `TcLowerDeepInv`,
+and `TcLowerDefEqInv`). -/
 structure TcFullCicCalleeSound (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName) (Δ : VLCtx)
     (tc : BitVec 64) (inv : Nat → Mem 64 → Prop)
-    (denE : BitVec 64 → LkExpr → Prop) (denU : BitVec 64 → VLevel → Prop) (Γ : Env) : Prop where
+    (denE : BitVec 64 → LkExpr → Prop) (Γ : Env) : Prop where
   inferCore_sound : ∀ k rt e io eE m (Q : Post tExpE),
     inv k m → denE e eE → TcInferPre env lkenv lps Δ io eE →
     (∀ ok r err m', inv k m' →
@@ -492,13 +515,13 @@ structure TcFullCicCalleeSound (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkNa
 /-- **Mutual-Induction Discharge of ALL `14` Cyclic Callees (`lkTcFull_calleeSound_discharge`):**
 Constructs `TcFullCicCalleeSound` on the closed `102/102` cyclic environment
 `Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext` directly from `lkTcFullCic_ind`! -/
-theorem lkTcFull_calleeSound_discharge {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (Δ : VLCtx) :
-    TcFullCicCalleeSound env lkenv lps Δ tc (fun k => inv Δ k) denE denU
+theorem lkTcFull_calleeSound_discharge {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (Δ : VLCtx) (lps : List LkName) :
+    TcFullCicCalleeSound env lkenv lps Δ tc (fun k => inv Δ lps k) den.expr
       (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext) where
   inferCore_sound := fun k _ _ _ _ _ _ hm hd hpre hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lean__tc_infer_type_core)
@@ -511,11 +534,17 @@ theorem lkTcFull_calleeSound_discharge {env lkenv lps tc inv denE denU M wr Γex
   ensureSortCore_sound := fun k _ _ _ _ _ _ _ hm hd heT hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lean__tc_ensure_sort_core)
       (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS))
-      ((lkTcFullCic_ind hmE hs hdI hdE k).ensureSortCore_ok (Nat.le_refl k) hm hd heT hQ)
+      ((lkTcFullCic_ind hmE hs hdI hdE k).ensureSortCore_ok (Nat.le_refl k) hm hd heT
+        fun ok r err m' hm' h => hQ ok r err m' hm' fun hok =>
+          let ⟨uE, u', hduE, huL, hdeq⟩ := h hok
+          ⟨u', lkLevelToVLevel_wf huL, ⟨.sort uE, hduE, .sort huL⟩, hdeq⟩)
   ensureSort_sound := fun k _ _ _ _ _ _ _ hm hd heT hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lean__tc_ensure_sort)
       (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS))
-      ((lkTcFullCic_ind hmE hs hdI hdE k).ensureSort_ok (Nat.le_refl k) hm hd heT hQ)
+      ((lkTcFullCic_ind hmE hs hdI hdE k).ensureSort_ok (Nat.le_refl k) hm hd heT
+        fun ok r err m' hm' h => hQ ok r err m' hm' fun hok =>
+          let ⟨uE, u', hduE, huL, hdeq⟩ := h hok
+          ⟨u', lkLevelToVLevel_wf huL, ⟨.sort uE, hduE, .sort huL⟩, hdeq⟩)
   isProp_sound := fun k _ _ _ _ hm hd hpre hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lk_tc_is_prop)
       (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS))
@@ -560,7 +589,7 @@ theorem lkTcFull_calleeSound_discharge {env lkenv lps tc inv denE denU M wr Γex
       (rank7_inductRec hdI (lkTcFullCic_ind hmE hs hdI hdE k) (Nat.le_refl k) hm hd heT hQ)
   accel_sound := fun k e e' A m Q hm hd heT hQ =>
     lkTcFullRec_ofModuleRec_ext (ex := Extern.mk "lk_tc_accel_dispatch" t2 t1)
-      (ext_mem_by_anyS _ (by decide)) (hs.accel_sound Δ k e e' A m Q hm hd heT hQ)
+      (ext_mem_by_anyS _ (by decide)) (hs.accel_sound Δ lps k e e' A m Q hm hd heT hQ)
 
 /-- **Candid Legacy Obstruction (`lkTcFull_legacy_inferCore_P_obstruction`):**
 Proves why Wave 4c's legacy `EngineWpCore2.TcCicCalleeSound.inferCore_sound` (whose universal
@@ -596,17 +625,18 @@ theorem lkTcFull_legacy_inferCore_P_obstruction {tc fl rd maxRd : BitVec 64}
 
 /-- Unified `438`-fn (`102` cyclic TypeChecker + `336` LIVE `LiveAccelWp`) `whnf` soundness! -/
 theorem lkTcFullWithLive_whnf_sound_isDefEq {ro : RoState} {Ψ : CodeSpecEnv} {Γrem : Env}
-    {env lkenv lps tc inv denE denU M wr}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {e' A : VExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+    {env lkenv tc inv den M}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdI : TcLowerDeepInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdE : TcLowerDefEqInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {e' A : VExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' A) :
     Func.wpRoInd ro (lkTcFullWithLiveEnv Ψ Γrem) Ψ lk_tc_whnf.body (tc, e, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+      (fun (r, ()) m' => inv Δ lps k m' ∧
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A)) X :=
   sound_fn_withLive (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkWhnf_ok (Nat.le_refl k) hm hd heT
@@ -614,54 +644,57 @@ theorem lkTcFullWithLive_whnf_sound_isDefEq {ro : RoState} {Ψ : CodeSpecEnv} {�
 
 /-- Unified `438`-fn (`102` cyclic TypeChecker + `336` LIVE `LiveAccelWp`) `infer` soundness! -/
 theorem lkTcFullWithLive_infer_sound_hasType {ro : RoState} {Ψ : CodeSpecEnv} {Γrem : Env}
-    {env lkenv lps tc inv denE denU M wr}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    {k : Nat} {Δ : VLCtx} {e : BitVec 64} {eE : LkExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
+    {env lkenv tc inv den M}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdI : TcLowerDeepInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdE : TcLowerDefEqInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {e : BitVec 64} {eE : LkExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE) :
     Func.wpRoInd ro (lkTcFullWithLiveEnv Ψ Γrem) Ψ lk_tc_infer.body (tc, e, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r)) X :=
+      (fun (r, ()) m' => inv Δ lps k m' ∧
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r)) X :=
   sound_fn_withLive (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkInfer_ok (Nat.le_refl k) hm hd hpre
       fun _ _ hm' h => ⟨hm', h⟩)
 
 /-- Unified `438`-fn (`102` cyclic TypeChecker + `336` LIVE `LiveAccelWp`) `is_def_eq` soundness! -/
 theorem lkTcFullWithLive_isDefEq_sound {ro : RoState} {Ψ : CodeSpecEnv} {Γrem : Env}
-    {env lkenv lps tc inv denE denU M wr}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    {k : Nat} {Δ : VLCtx} {t s : BitVec 64} {t' s' A : VExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+    {env lkenv tc inv den M}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdI : TcLowerDeepInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdE : TcLowerDefEqInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    {k : Nat} {Δ : VLCtx} {lps : List LkName} {t s : BitVec 64} {t' s' A : VExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) :
     Func.wpRoInd ro (lkTcFullWithLiveEnv Ψ Γrem) Ψ lk_tc_is_def_eq.body (tc, t, s, ()) m
-      (fun (res, ()) m' => inv Δ k m' ∧
+      (fun (res, ()) m' => inv Δ lps k m' ∧
         (res = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A)) X :=
   sound_fn_withLive (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
     ((lkTcFullCic_ind hmE hs hdI hdE k).lkIsDefEq_ok (Nat.le_refl k) hm hdt hds htT hsT
       fun _ _ hm' h => ⟨hm', h⟩)
 
 /-- Unified `438`-fn (`102` cyclic TypeChecker + `336` LIVE `LiveAccelWp`) `check` soundness
-(untrusted `eE`, ZERO typing precondition)! -/
+(untrusted `eE`, ZERO typing precondition, `den.lps lp lps` linked, `lparams` restored)! -/
 theorem lkTcFullWithLive_check_sound {ro : RoState} {Ψ : CodeSpecEnv} {Γrem : Env}
-    {env lkenv lps tc inv denE denU M wr}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE (lkTcFullLiveExtEnv Ψ Γrem))
-    {k : Nat} {Δ : VLCtx} {e lp : BitVec 64} {eE : LkExpr} {m : Mem 64} {X : XPost}
-    (hm : inv Δ k m) (hd : denE e eE) :
+    {env lkenv tc inv den M}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdI : TcLowerDeepInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    (hdE : TcLowerDefEqInv env lkenv tc inv den (lkTcFullLiveExtEnv Ψ Γrem))
+    {k : Nat} {Δ : VLCtx} {lpsOld lps : List LkName} {e lp : BitVec 64} {eE : LkExpr}
+    {m : Mem 64} {X : XPost}
+    (hm : inv Δ lpsOld k m) (hd : den.expr e eE) (hdlp : den.lps lp lps) :
     Func.wpRoInd ro (lkTcFullWithLiveEnv Ψ Γrem) Ψ lk_tc_check.body (tc, e, lp, ()) m
-      (fun (r, ()) m' => inv Δ k m' ∧
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r)) X :=
+      (fun (r, ()) m' => inv Δ lpsOld k m' ∧
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r)) X :=
   sound_fn_withLive (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)) X
-    ((lkTcFullCic_ind hmE hs hdI hdE k).lkCheck_ok (Nat.le_refl k) hm hd
+    ((lkTcFullCic_ind hmE hs hdI hdE k).lkCheck_ok (Nat.le_refl k) hm hd hdlp
       fun _ _ hm' h => ⟨hm', h⟩)
 
 /-- Mode-V `JitWpBackend` -> `LkWhnfAccelTopSpec` bridge paired with unified `438`-fn
@@ -679,52 +712,52 @@ discharge `lkTcFull_calleeSound_discharge`, and all four clean top-level soundne
 (`whnf`, `infer`, `isDefEq`, `check`) with ZERO `TcCicCalleeSound` hypothesis! -/
 structure LkTcFullCicCert : Prop where
   rec_cert : LkTcFullRecCert
-  whnf_sound : ∀ {env lkenv lps tc inv denE denU M wr Γext},
-    TcEnvMeta env → TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext →
-    TcLowerDeepInv env lkenv lps tc inv denE Γext →
-    TcLowerDefEqInv env lkenv lps tc inv denE Γext →
-    ∀ {k Δ e e' A m X}, inv Δ k m → denVOf env lkenv lps denE Δ e e' →
+  whnf_sound : ∀ {env lkenv tc inv den M Γext},
+    TcEnvMeta env lkenv den.expr → TcLowerCicInv env lkenv tc inv den M Γext →
+    TcLowerDeepInv env lkenv tc inv den Γext →
+    TcLowerDefEqInv env lkenv tc inv den Γext →
+    ∀ {k Δ lps e e' A m X}, inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
       env.HasType lps.length Δ.toVCtx e' A →
       Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
         lk_tc_whnf.body (tc, e, ()) m
-        (fun (r, ()) m' => inv Δ k m' ∧
-          (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+        (fun (r, ()) m' => inv Δ lps k m' ∧
+          (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
             env.IsDefEq lps.length Δ.toVCtx e' r' A)) X
-  infer_sound : ∀ {env lkenv lps tc inv denE denU M wr Γext},
-    TcEnvMeta env → TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext →
-    TcLowerDeepInv env lkenv lps tc inv denE Γext →
-    TcLowerDefEqInv env lkenv lps tc inv denE Γext →
-    ∀ {k Δ e eE m X}, inv Δ k m → denE e eE → TcInferPre env lkenv lps Δ true eE →
+  infer_sound : ∀ {env lkenv tc inv den M Γext},
+    TcEnvMeta env lkenv den.expr → TcLowerCicInv env lkenv tc inv den M Γext →
+    TcLowerDeepInv env lkenv tc inv den Γext →
+    TcLowerDefEqInv env lkenv tc inv den Γext →
+    ∀ {k Δ lps e eE m X}, inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ true eE →
       Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
         lk_tc_infer.body (tc, e, ()) m
-        (fun (r, ()) m' => inv Δ k m' ∧
-          (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r)) X
-  isDefEq_sound : ∀ {env lkenv lps tc inv denE denU M wr Γext},
-    TcEnvMeta env → TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext →
-    TcLowerDeepInv env lkenv lps tc inv denE Γext →
-    TcLowerDefEqInv env lkenv lps tc inv denE Γext →
-    ∀ {k Δ t s t' s' A m X}, inv Δ k m →
-      denVOf env lkenv lps denE Δ t t' → denVOf env lkenv lps denE Δ s s' →
+        (fun (r, ()) m' => inv Δ lps k m' ∧
+          (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r)) X
+  isDefEq_sound : ∀ {env lkenv tc inv den M Γext},
+    TcEnvMeta env lkenv den.expr → TcLowerCicInv env lkenv tc inv den M Γext →
+    TcLowerDeepInv env lkenv tc inv den Γext →
+    TcLowerDefEqInv env lkenv tc inv den Γext →
+    ∀ {k Δ lps t s t' s' A m X}, inv Δ lps k m →
+      denVOf env lkenv lps den.expr Δ t t' → denVOf env lkenv lps den.expr Δ s s' →
       env.HasType lps.length Δ.toVCtx t' A →
       (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
       Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
         lk_tc_is_def_eq.body (tc, t, s, ()) m
-        (fun (res, ()) m' => inv Δ k m' ∧
+        (fun (res, ()) m' => inv Δ lps k m' ∧
           (res = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A)) X
-  check_sound : ∀ {env lkenv lps tc inv denE denU M wr Γext},
-    TcEnvMeta env → TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext →
-    TcLowerDeepInv env lkenv lps tc inv denE Γext →
-    TcLowerDefEqInv env lkenv lps tc inv denE Γext →
-    ∀ {k Δ e lp eE m X}, inv Δ k m → denE e eE →
+  check_sound : ∀ {env lkenv tc inv den M Γext},
+    TcEnvMeta env lkenv den.expr → TcLowerCicInv env lkenv tc inv den M Γext →
+    TcLowerDeepInv env lkenv tc inv den Γext →
+    TcLowerDefEqInv env lkenv tc inv den Γext →
+    ∀ {k Δ lpsOld lps e lp eE m X}, inv Δ lpsOld k m → den.expr e eE → den.lps lp lps →
       Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
         lk_tc_check.body (tc, e, lp, ()) m
-        (fun (r, ()) m' => inv Δ k m' ∧
-          (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r)) X
-  callee_discharge : ∀ {env lkenv lps tc inv denE denU M wr Γext},
-    TcEnvMeta env → TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext →
-    TcLowerDeepInv env lkenv lps tc inv denE Γext →
-    TcLowerDefEqInv env lkenv lps tc inv denE Γext →
-    ∀ Δ, TcFullCicCalleeSound env lkenv lps Δ tc (fun k => inv Δ k) denE denU
+        (fun (r, ()) m' => inv Δ lpsOld k m' ∧
+          (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r)) X
+  callee_discharge : ∀ {env lkenv tc inv den M Γext},
+    TcEnvMeta env lkenv den.expr → TcLowerCicInv env lkenv tc inv den M Γext →
+    TcLowerDeepInv env lkenv tc inv den Γext →
+    TcLowerDefEqInv env lkenv tc inv den Γext →
+    ∀ Δ lps, TcFullCicCalleeSound env lkenv lps Δ tc (fun k => inv Δ lps k) den.expr
       (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv Γext) Γext)
   live_top_spec : ∀ ns emptyLctxCheck,
     (∀ env, LkEmptyLctxCheckContract ns env (emptyLctxCheck env)) →

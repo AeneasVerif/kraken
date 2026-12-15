@@ -25,19 +25,23 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Strict arch-free (`0` X64/Arm64 imports, `<= std3`, `0` `sorry`, `0` custom axioms) verification
 test for `EngineWpFullRec`, `EngineWpFullCic`, `EngineWpFullCic2`, `EngineWpFullCic3`,
 `EngineWpFullSound`, and `EngineWpFullWitness`:
-1. Compile-time arch-isolation gate (`checkEnvNoArm` + `checkEnvNoX64`), proving zero ISA imports
-   leak into any `LeanKernel/TypeChecker/EngineWpFull*` module.
-2. `#assert_std3` audit on EVERY exported theorem, certificate (`lkTcFullRecCert`,
-   `lkTcFullCicCert`), mutual-induction proof (`lkTcFullCic_ind`), callee-soundness discharge
-   (`lkTcFull_calleeSound_discharge`), all 4 top-level theorems (`lkTcFull_whnf_sound_isDefEq`,
-   `lkTcFull_infer_sound_hasType`, `lkTcFull_isDefEq_sound`, `lkTcFull_check_sound` with ZERO
-   `TcCicCalleeSound` hypothesis), and all 3 concrete finite-`Mem 64` non-vacuity witnesses.
-3. Explicit type-level and witness checks confirming:
-   - `lkTcFullRecMod.fns.length = 102`, `externs.length = 115`, `checkCyclic = true`,
-     `0` internal externs, `100%` coverage of `Recursor ++ Whnf ++ Infer ++ DefEq`,
-   - Direct `438`-fn (`102` cyclic + `336` LIVE `LiveAccelWp`) composition,
-   - All 3 concrete finite-`Mem 64` cyclic & live-accel witnesses directly instantiating
-     `lkTcFullWithLive_wpRoInd_ok` and `lkTcFullRecMod_sound_rec`.
+
+### Candid Scope Summary
+- **Part 1 (`EngineWpFullRec`)** closes 100% (`102/102`) of the cyclic TypeChecker engine at the
+  C0/FrameCalc `ModuleRecOk` level (plus `336`-fn LIVE `LiveAccelWp` = `438` total certified
+  functions, `0` internal externs).
+- **Part 2 (`EngineWpFullCic{,2,3}`, `EngineWpFullSound`)** eliminates Wave 4c's cyclic
+  `EngineWpCore2.TcCicCalleeSound` hypothesis by well-founded mutual induction on `(fuel, rank)`
+  (`lkTcFullCic_ind`), parameterized explicitly over `TcEnvMeta`, `TcLowerCicInv` (pruned to ONLY
+  used fields, disjoint cache addresses, linked `den.{expr,level,lit,lps,name,nat}`), and
+  per-function non-recursive loop-body relational contracts in `TcLowerDeepInv` and
+  `TcLowerDefEqInv` for the enumerated inner loop helpers (with ALL cyclic callees discharged!).
+- **Part 3 (`EngineWpFullWitness`)** provides concrete finite-`Mem 64` non-vacuity witnesses for
+  BOTH Part 1 (`438`-fn LIVE accel + cyclic `infer_lambda` + 12-fn cyclic `check_app_defeq`) AND
+  Part 2 (zero-hypothesis constructive inhabitants of `TcEnvMeta`, `TcLowerCicInv`,
+  `TcLowerDeepInv`, `TcLowerDefEqInv`, and `nvP2Inv .empty [] 5 m0` on `Spec.Cert.envEq`, directly
+  instantiating `lkTcFull_whnf_sound_isDefEq`, `lkTcFull_isDefEq_sound`, and
+  `lkTcFull_check_sound`!).
 -/
 
 set_option autoImplicit false
@@ -118,10 +122,18 @@ end
 #assert_std3 lkTcFull_liveAccel_topSpec_of_jitWpBackend
 #assert_std3 lkTcFullCicCert
 
--- Part 3 (`EngineWpFullWitness`)
+-- Part 3 (`EngineWpFullWitness` — Part 1 & Part 2 Concrete Non-Vacuity Witnesses)
 #assert_std3 nv_full_defeq_whnf_live_accel
 #assert_std3 nv_full_infer_lambda_cyclic
 #assert_std3 nv_full_check_app_defeq_cyclic
+#assert_std3 nvP2_mem_init
+#assert_std3 nvP2_envMeta
+#assert_std3 nvP2_lowerCicInv
+#assert_std3 nvP2_lowerDeepInv
+#assert_std3 nvP2_lowerDefEqInv
+#assert_std3 nv_part2_whnf_sound_envEq
+#assert_std3 nv_part2_isDefEq_sound_envEq
+#assert_std3 nv_part2_check_sound_envEq
 
 /-! ## 3. Structural Module Checks, Mutual-Induction Bridges, & Concrete Witnesses -/
 
@@ -193,12 +205,34 @@ theorem test_witness3_check_app_defeq_cyclic (X : XPost) :
         r = nvFullResApp ∧ nvFullMemInv 0#32 nvFullLpOld 0#64 1#64 0#64 0#64 m') X :=
   nv_full_check_app_defeq_cyclic X
 
+theorem test_witness4_part2_nonvacuity_envEq (X : XPost) :
+    nvP2Inv .empty [] 5 ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc) ∧
+    Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv nvP2Γ) nvP2Γ)
+      lk_tc_whnf.body (nvFullTc, nvP2Sort0, ())
+      ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc)
+      (fun (r, ()) m' => nvP2Inv .empty [] 5 m' ∧
+        (r ≠ 0#64 → ∃ r', denVOf envEq nvP2LkEnv [] nvP2Den.expr .empty r r' ∧
+          envEq.IsDefEq 0 [] (.sort .zero) r' (.sort (.succ .zero)))) X ∧
+    Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv nvP2Γ) nvP2Γ)
+      lk_tc_is_def_eq.body (nvFullTc, nvP2Sort0, nvP2Sort0, ())
+      ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc)
+      (fun (res, ()) m' => nvP2Inv .empty [] 5 m' ∧
+        (res = 1#32 → envEq.IsDefEq 0 [] (.sort .zero) (.sort .zero) (.sort (.succ .zero)))) X ∧
+    Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv nvP2Γ) nvP2Γ)
+      lk_tc_check.body (nvFullTc, nvP2Sort0, nvFullLpNew, ())
+      ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc)
+      (fun (r, ()) m' => nvP2Inv .empty [] 5 m' ∧
+        (r ≠ 0#64 → TcInferPost envEq nvP2LkEnv [] nvP2Den.expr .empty (.sort .zero) r)) X :=
+  ⟨nvP2_mem_init, nv_part2_whnf_sound_envEq X, nv_part2_isDefEq_sound_envEq X,
+   nv_part2_check_sound_envEq X⟩
+
 #assert_std3 test_fullRec_mod_structure
 #assert_std3 test_fullRec_live438_composition
 #assert_std3 test_fullCic_topSpec_bridge
 #assert_std3 test_witness1_defeq_whnf_live_accel
 #assert_std3 test_witness2_infer_lambda_cyclic
 #assert_std3 test_witness3_check_app_defeq_cyclic
+#assert_std3 test_witness4_part2_nonvacuity_envEq
 
 meta section
 #eval show IO Unit from do

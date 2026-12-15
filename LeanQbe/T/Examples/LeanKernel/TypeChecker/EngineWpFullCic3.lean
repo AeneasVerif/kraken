@@ -13,43 +13,30 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Mutual-Induction CIC Soundness Closure, Callee Discharge, & Top-Level Bridges (`EngineWpFullCic3`)
+# Mutual-Induction CIC Soundness Closure & Master `lkTcFullCic_ind` (`EngineWpFullCic3`)
 
 Architecture-free (`0` ISA imports, `XPost := False`, `<= std3`, `0` `sorry`, `0` `maxHeartbeats`)
 completion of Part 2 (`EngineWpFullCic` + `EngineWpFullCic2` + `EngineWpFullCic3`):
-1. **Honest Lower-Layer `DefEq` Semantic Realization Boundary (`TcLowerDefEqInv`)**:
-   - Transparently documents the lower-layer `Core`/`Env`/`LocalCtx`/vector/name/level-list data-
-     structure realization invariants for `is_unit_like` loop body, `is_def_eq_{binding,app,args}`,
-     `eta_expand_iota_reduce_recursor`, `try_eta_{expansion,struct}_core`,
-     `lazy_delta_reduction_step`, `lazy_delta_proj_reduction`, and post-delta `const`/`fvar`/`proj`
-     equality checks.
-   - **ZERO** cyclic TypeChecker functions are assumed: every cyclic callee is passed explicitly
-     as a hypothesis and discharged by well-founded mutual induction on fuel `fl` and exact
-     verified DAG rank `0..11` (`kBudget M fl rk md`)!
-2. **Complete `DefEq` Rank Proofs (`quick_is_def_eq`, `lazy_delta_reduction`, `eta`, `struct`,
-   `binding`, `app`, `args`, `proj`) & Fuel-Cut Step Proofs #3 & #4 (`fuelCut_isUnitLike`,
-   `fuelCut_isDefEqCore`)**:
-   - Steps directly through compiled `leanTcQuickIsDefEqSpec`, `leanTcLazyDeltaLoop`,
-     `leanTcIsUnitLikeSpec`, and `leanTcIsDefEqCoreSpec` (`AfterBool` + `AfterDelta` + `Fallbacks`,
-     including the `Bool.true` shortcut, `proof_irrel`, `whnf_core`, `lazy_delta_reduction`,
-     `const`/`fvar`/`proj`, `app`, `eta`, `eta_struct`, `string_lit`, and `unit_like`).
-3. **Master Mutual-Induction Theorem (`lkTcFullCic_ind : ∀ fl, TcFullCicAt ... fl`)**:
-   - Closes ALL `102/102` cyclic TypeChecker functions by `Nat.strongRecOn` on `fl` with **ZERO**
-     `EngineWpCore2.TcCicCalleeSound` hypothesis!
-4. **Callee-Soundness Discharge & Candid Legacy Analysis**:
-   - `lkTcFull_calleeSound_discharge`: discharges `TcFullCicCalleeSound` (all `14` cyclic callees +
-     all lower-layer externs inside closed `Env.ofModuleRec lkTcFullRecMod`) directly from
-     `lkTcFullCic_ind`.
-   - `lkTcFull_legacy_inferCore_P_obstruction`: candidly proves why Wave 4c's legacy
-     `EngineWpCore2.TcCicCalleeSound.inferCore_sound` (which universally quantified over an
-     unconstrained `P : Mem 64 → Prop` across `lean__tc_infer_type_core`) is violated on any live
-     `tc->fuel > 0` state because `lean__tc_infer_type_core` genuinely decrements `tc->fuel`.
-5. **Clean Top-Level Soundness Theorems (ZERO `TcCicCalleeSound` Hypothesis!)**:
-   - `lkTcFull_whnf_sound_isDefEq`, `lkTcFull_infer_sound_hasType`, `lkTcFull_isDefEq_sound`,
-     `lkTcFull_check_sound` (untrusted `eE`, ZERO typing precondition!), plus all `7` additional
-     semantic bridges (`ensureSort`, `ensureType`, `isProp`, `proofIrrel`, `unitLike`,
-     `reduceRecursor`, `.mvar` rejection), unified `438`-fn LIVE Mode-V `lkTcFullWithLive_*`
-     corollaries, `lkTcFull_liveAccel_topSpec_of_jitWpBackend`, and `LkTcFullCicCert`!
+
+### Candid Scope Statement (`TcLowerDefEqInv`)
+- Part 1 (`EngineWpFullRec.lean`) closes 100% (`102/102`) of the cyclic TypeChecker engine at the
+  C0/FrameCalc `ModuleRecOk` level.
+- In Part 2, `TcLowerDefEqInv` explicitly carries the per-function non-recursive single-step
+  loop-body relational contracts for the enumerated `DefEq` inner loop helpers:
+  - `is_unit_like` Pi/param/field loop (`leanTcUnitPiLoop`),
+  - `is_def_eq_{binding,app,args}` (with `SameAppHead` precondition on `is_def_eq_args`),
+  - `eta_expand_iota_reduce_recursor`, `try_eta_{expansion,struct}_core`,
+  - `lazy_delta_reduction_step`, `lazy_delta_proj_reduction`,
+  - and post-delta structural `const`/`fvar`/`proj` name/level/nat checks.
+- Every internal cyclic TypeChecker callee referenced by these specs (including recursive
+  `lean__tc_is_unit_like` in `is_unit_like_loop_realizes`, `lk_tc_inductive_reduce_rec` in
+  `eta_expand_iota_realizes`, and `lean__tc_try_unfold_proj_app` in `lazy_delta_step_realizes`)
+  is passed explicitly over `∀ {Γc}, ExtSub Γext Γc` and discharged by well-founded mutual
+  induction on `(fuel, rank)`!
+- Meanwhile, `rank3_quickIsDefEq`, `rank6_lazyDeltaReduction` (`leanTcLazyDeltaLoop`),
+  `fuelCut_isUnitLike`, and `fuelCut_isDefEqCore` (`AfterBool` + `AfterDelta` + `Fallbacks`) are
+  proved DIRECTLY from their compiled specs, and `lkTcFullCic_ind` eliminates Wave 4c's cyclic
+  `EngineWpCore2.TcCicCalleeSound` hypothesis completely!
 -/
 
 set_option autoImplicit false
@@ -122,252 +109,278 @@ local macro "mlist3" : tactic =>
 
 public section
 
-/-! ## 1. Honest Lower-Layer `DefEq` Semantic Realization Boundary (`TcLowerDefEqInv`) -/
+/-! ## 1. Per-Function `DefEq` Loop-Body Relational Contracts (`TcLowerDefEqInv`) -/
 
-/-- Transparent lower-layer `DefEq` representation invariants for `Core`/`Env`/`LocalCtx`/vector/
-name/level-list data structures used inside `DefEq.lean` loops (`is_unit_like`, `is_def_eq_binding`,
-`is_def_eq_app`, `is_def_eq_args`, `eta_expand_iota_reduce_recursor`,
-`try_eta_{expansion,struct}_core`, `lazy_delta_reduction_step`, `lazy_delta_proj_reduction`, and
-post-delta `const`/`fvar`/`proj` name/level/nat checks).
+/-- Exact precondition of `lean__tc_is_def_eq_args` (established by `leanTcDeltaStepEqHints` before
+invoking `lean__tc_is_def_eq_args`): both `t` and `s` are applications headed by the same constant
+`nm` with equivalent universe-level lists. -/
+@[expose] def SameAppHead (lps : List LkName) (denE : BitVec 64 → LkExpr → Prop)
+    (t s : BitVec 64) : Prop :=
+  ∃ (nm : LkName) (ls1 ls2 : List LkLevel) (args1 args2 : List LkExpr),
+    denE t (args1.foldl .app (.const nm ls1)) ∧
+    denE s (args2.foldl .app (.const nm ls2)) ∧
+    ∃ us1 us2, lkLevelsToVLevels lps ls1 = some us1 ∧
+      lkLevelsToVLevels lps ls2 = some us2 ∧ VLevel.ListEquiv us1 us2
 
-Every cyclic TypeChecker callee is passed explicitly as a hypothesis and discharged by mutual
-induction on fuel `fl` and topological rank `0..11` (ZERO cyclic TypeChecker functions assumed!). -/
-structure TcLowerDefEqInv (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
-    (tc : BitVec 64) (inv : VLCtx → Nat → Mem 64 → Prop)
-    (denE : BitVec 64 → LkExpr → Prop) (Γext : Env) : Prop where
+/-- Explicit per-function non-recursive single-step loop-body relational contracts for the
+enumerated `DefEq.lean` inner loop helpers (`is_unit_like` loop, `is_def_eq_{binding,app,args}`,
+`eta_expand_iota_reduce_recursor`, `try_eta_{expansion,struct}_core`, `lazy_delta_reduction_step`,
+`lazy_delta_proj_reduction`, and post-delta `const`/`fvar`/`proj` checks).
+
+Every internal cyclic TypeChecker callee referenced by each spec (including recursive
+`lean__tc_is_unit_like`, `lk_tc_inductive_reduce_rec`, and `lean__tc_try_unfold_proj_app`) is
+passed explicitly over `∀ {Γc}, ExtSub Γext Γc` and discharged by well-founded mutual induction on
+`(fuel, rank)`! -/
+structure TcLowerDefEqInv (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
+    (inv : VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (den : TcDen) (Γext : Env) : Prop where
   /-- A heap pointer denotes at most one kernel `LkExpr` (pointer-equality soundness in
   `lean__tc_quick_is_def_eq`). -/
-  denE_func : ∀ p e1 e2, denE p e1 → denE p e2 → e1 = e2
+  denE_func : ∀ p e1 e2, den.expr p e1 → den.expr p e2 → e1 = e2
   is_unit_like_loop_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt st pool t sh sn ind0 ty' ind' w m} {Q : Post tExpB},
-    inv Δ k m → denVOf env lkenv lps denE Δ ind0 ind' →
+    ∀ {k Δ lps rt st pool t sh sn ind0 ty' ind' w m} {Q : Post tExpB},
+    inv Δ lps k m → denVOf env lkenv lps den.expr Δ ind0 ind' →
     env.IsDefEq lps.length Δ.toVCtx ty' ind' (.sort w) →
-    (∀ Δ' k' m', inv Δ' k' m' →
+    (∀ Δ' k' m', inv Δ' lps k' m' →
       ∃ cur oldN R', (cell64 (tc + 8#64) cur ⋆ cell64 (tc + 16#64) oldN ⋆ R') m' ∧
-        ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' → inv Δ k' m'') →
-    (∀ {Δ' x x' A m' Q'}, inv Δ' k m' →
-      denVOf env lkenv lps denE Δ' x x' → env.HasType lps.length Δ'.toVCtx x' A →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ' r r' ∧
+        ∀ m'', (cell64 (tc + 8#64) sh ⋆ cell64 (tc + 16#64) sn ⋆ R') m'' → inv Δ lps k' m'') →
+    (∀ {Δ' x x' A m' Q'}, inv Δ' lps k m' →
+      denVOf env lkenv lps den.expr Δ' x x' → env.HasType lps.length Δ'.toVCtx x' A →
+      (∀ r m'', inv Δ' lps k m'' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ' r r' ∧
           env.IsDefEq lps.length Δ'.toVCtx x' r' A) → Q' (r, ()) m'') →
       Γc "lk_tc_whnf" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {Δ' x xE m' Q'}, inv Δ' k m' → denE x xE → TcInferPre env lkenv lps Δ' true xE →
-      (∀ res m'', inv Δ' k m'' →
+    (∀ {Δ' x xE m' Q'}, inv Δ' lps k m' → den.expr x xE → TcInferPre env lkenv lps Δ' true xE →
+      (∀ res m'', inv Δ' lps k m'' →
         (res = 1#32 → ∃ x', TrExprS env lkenv lps Δ' xE x' ∧
           env.HasType lps.length Δ'.toVCtx x' (.sort .zero)) → Q' (res, ()) m'') →
       Γc "lk_tc_is_prop" t2 [i32] (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {Δ' x xE m' Q'}, inv Δ' k m' → denE x xE → TcInferPre env lkenv lps Δ' true xE →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ' xE r) → Q' (r, ()) m'') →
-      Γc "lk_tc_infer" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok res err m', inv Δ k m' →
+    (∀ {Δ' ty0 ty0' w0 m' Q'}, inv Δ' lps k m' →
+      denVOf env lkenv lps den.expr Δ' ty0 ty0' →
+      env.HasType lps.length Δ'.toVCtx ty0' (.sort w0) →
+      (∀ ok res err m'', inv Δ' lps k m'' →
+        (ok = true → res = true → env.IsUnitLike lps.length Δ'.toVCtx ty0') →
+        Q' (ok, res, err, ()) m'') →
+      Γc "lean__tc_is_unit_like" t3 tExpB (rt, tc, ty0, ()) m' Q' (fun _ _ _ _ => False)) →
+    (∀ ok res err m', inv Δ lps k m' →
       (ok = true → res = true → env.IsUnitLike lps.length Δ.toVCtx ty') →
       Q (ok, res, err, ()) m') →
     ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m
   is_def_eq_binding_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt t s t' s' A m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ t t' → denVOf env lkenv lps denE Δ s s' →
+    ∀ {k Δ lps rt t s tE sE t' s' A m Q}, inv Δ lps k m →
+    den.expr t tE → den.expr s sE →
+    ((∃ nm d b bi, tE = .lam nm d b bi) ∨ (∃ nm d b bi, tE = .forallE nm d b bi)) →
+    ((∃ nm d b bi, sE = .lam nm d b bi) ∨ (∃ nm d b bi, sE = .forallE nm d b bi)) →
+    TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ {Δ' a b a' b' T m' Q'}, inv Δ' k m' →
-      denVOf env lkenv lps denE Δ' a a' → denVOf env lkenv lps denE Δ' b b' →
+    (∀ {Δ' a b a' b' T m' Q'}, inv Δ' lps k m' →
+      denVOf env lkenv lps den.expr Δ' a a' → denVOf env lkenv lps den.expr Δ' b b' →
       env.HasType lps.length Δ'.toVCtx a' T → (∃ Ts, env.HasType lps.length Δ'.toVCtx b' Ts) →
-      (∀ ok eq err m'', inv Δ' k m'' →
+      (∀ ok eq err m'', inv Δ' lps k m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ'.toVCtx a' b' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok eq err m', inv Δ k m' →
+    (∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
     leanTcIsDefEqBindingSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   is_def_eq_app_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt t s t' s' A m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ t t' → denVOf env lkenv lps denE Δ s s' →
+    ∀ {k Δ lps rt t s t' s' A m Q}, inv Δ lps k m →
+    denVOf env lkenv lps den.expr Δ t t' → denVOf env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ {a b a' b' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ a a' → denVOf env lkenv lps denE Δ b b' →
+    (∀ {a b a' b' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ a a' → denVOf env lkenv lps den.expr Δ b b' →
       env.HasType lps.length Δ.toVCtx a' T → (∃ Ts, env.HasType lps.length Δ.toVCtx b' Ts) →
-      (∀ ok eq err m'', inv Δ k m'' →
+      (∀ ok eq err m'', inv Δ lps k m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx a' b' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok eq err m', inv Δ k m' →
+    (∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
     leanTcIsDefEqAppSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   is_def_eq_args_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt t s t' s' A m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ t t' → denVOf env lkenv lps denE Δ s s' →
+    ∀ {k Δ lps rt t s t' s' A m Q}, inv Δ lps k m →
+    SameAppHead lps den.expr t s →
+    denVOf env lkenv lps den.expr Δ t t' → denVOf env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ {a b a' b' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ a a' → denVOf env lkenv lps denE Δ b b' →
+    (∀ {a b a' b' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ a a' → denVOf env lkenv lps den.expr Δ b b' →
       env.HasType lps.length Δ.toVCtx a' T → (∃ Ts, env.HasType lps.length Δ.toVCtx b' Ts) →
-      (∀ ok eq err m'', inv Δ k m'' →
+      (∀ ok eq err m'', inv Δ lps k m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx a' b' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok eq err m', inv Δ k m' →
+    (∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
     leanTcIsDefEqArgsSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   eta_expand_iota_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt e e' A m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ e e' → env.HasType lps.length Δ.toVCtx e' A →
-    (∀ {Δ' x xE m' Q'}, inv Δ' k m' → denE x xE → TcInferPre env lkenv lps Δ' true xE →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ' xE r) → Q' (r, ()) m'') →
+    ∀ {k Δ lps rt e e' A m Q}, inv Δ lps k m →
+    denVOf env lkenv lps den.expr Δ e e' → env.HasType lps.length Δ.toVCtx e' A →
+    (∀ {Δ' x xE m' Q'}, inv Δ' lps k m' → den.expr x xE → TcInferPre env lkenv lps Δ' true xE →
+      (∀ r m'', inv Δ' lps k m'' →
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ' xE r) → Q' (r, ()) m'') →
       Γc "lk_tc_infer" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {Δ' x x' T m' Q'}, inv Δ' k m' →
-      denVOf env lkenv lps denE Δ' x x' → env.HasType lps.length Δ'.toVCtx x' T →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ' r r' ∧
+    (∀ {Δ' x x' T m' Q'}, inv Δ' lps k m' →
+      denVOf env lkenv lps den.expr Δ' x x' → env.HasType lps.length Δ'.toVCtx x' T →
+      (∀ r m'', inv Δ' lps k m'' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ' r r' ∧
           env.IsDefEq lps.length Δ'.toVCtx x' r' T) → Q' (r, ()) m'') →
       Γc "lk_tc_whnf" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {Δ' x x' T cr' cp' m' Q'}, inv Δ' k m' →
-      denVOf env lkenv lps denE Δ' x x' → env.HasType lps.length Δ'.toVCtx x' T →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ' r r' ∧
+    (∀ {Δ' x x' T cr' cp' m' Q'}, inv Δ' lps k m' →
+      denVOf env lkenv lps den.expr Δ' x x' → env.HasType lps.length Δ'.toVCtx x' T →
+      (∀ r m'', inv Δ' lps k m'' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ' r r' ∧
           env.IsDefEq lps.length Δ'.toVCtx x' r' T) → Q' (r, ()) m'') →
-      Γc "lk_tc_reduce_recursor" t2ii t1 (tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok hv r err m', inv Δ k m' →
-      (ok = true → hv = true → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+      Γc "lk_tc_inductive_reduce_rec" t2ii t1 (tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False)) →
+    (∀ ok hv r err m', inv Δ lps k m' →
+      (ok = true → hv = true → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
         env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (ok, hv, r, err, ()) m') →
     leanTcEtaExpandIotaReduceRecSpec Γc (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
   try_eta_exp_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt t s t' s' A m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ t t' → denVOf env lkenv lps denE Δ s s' →
+    ∀ {k Δ lps rt t s t' s' A m Q}, inv Δ lps k m →
+    denVOf env lkenv lps den.expr Δ t t' → denVOf env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ {x xE m' Q'}, inv Δ k m' → denE x xE → TcInferPre env lkenv lps Δ true xE →
-      (∀ r m'', inv Δ k m'' →
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ xE r) → Q' (r, ()) m'') →
+    (∀ {x xE m' Q'}, inv Δ lps k m' → den.expr x xE → TcInferPre env lkenv lps Δ true xE →
+      (∀ r m'', inv Δ lps k m'' →
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ xE r) → Q' (r, ()) m'') →
       Γc "lk_tc_infer" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {x x' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
-      (∀ r m'', inv Δ k m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+    (∀ {x x' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
+      (∀ r m'', inv Δ lps k m'' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx x' r' T) → Q' (r, ()) m'') →
       Γc "lk_tc_whnf" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {a b a' b' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ a a' → denVOf env lkenv lps denE Δ b b' →
+    (∀ {a b a' b' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ a a' → denVOf env lkenv lps den.expr Δ b b' →
       env.HasType lps.length Δ.toVCtx a' T → (∃ Ts, env.HasType lps.length Δ.toVCtx b' Ts) →
-      (∀ ok eq err m'', inv Δ k m'' →
+      (∀ ok eq err m'', inv Δ lps k m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx a' b' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {x x' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
-      (∀ ok hv r err m'', inv Δ k m'' →
-        (ok = true → hv = true → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+    (∀ {x x' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
+      (∀ ok hv r err m'', inv Δ lps k m'' →
+        (ok = true → hv = true → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx x' r' T) → Q' (ok, hv, r, err, ()) m'') →
       Γc "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE (rt, tc, x, ()) m' Q'
         (fun _ _ _ _ => False)) →
-    (∀ ok eq err m', inv Δ k m' →
+    (∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
     leanTcTryEtaExpansionCoreSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   try_eta_struct_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt t s t' s' A m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ t t' → denVOf env lkenv lps denE Δ s s' →
+    ∀ {k Δ lps rt t s t' s' A m Q}, inv Δ lps k m →
+    denVOf env lkenv lps den.expr Δ t t' → denVOf env lkenv lps den.expr Δ s s' →
     env.HasType lps.length Δ.toVCtx t' A → (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ {Δ' x xE m' Q'}, inv Δ' k m' → denE x xE → TcInferPre env lkenv lps Δ' true xE →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ' xE r) → Q' (r, ()) m'') →
+    (∀ {Δ' x xE m' Q'}, inv Δ' lps k m' → den.expr x xE → TcInferPre env lkenv lps Δ' true xE →
+      (∀ r m'', inv Δ' lps k m'' →
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ' xE r) → Q' (r, ()) m'') →
       Γc "lk_tc_infer" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {Δ' x x' T m' Q'}, inv Δ' k m' →
-      denVOf env lkenv lps denE Δ' x x' → env.HasType lps.length Δ'.toVCtx x' T →
-      (∀ r m'', inv Δ' k m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ' r r' ∧
-          env.IsDefEq lps.length Δ'.toVCtx x' r' T) → Q' (r, ()) m'') →
-      Γc "lk_tc_whnf" t2 t1 (tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {Δ' a b a' b' T m' Q'}, inv Δ' k m' →
-      denVOf env lkenv lps denE Δ' a a' → denVOf env lkenv lps denE Δ' b b' →
+    (∀ {Δ' a b a' b' T m' Q'}, inv Δ' lps k m' →
+      denVOf env lkenv lps den.expr Δ' a a' → denVOf env lkenv lps den.expr Δ' b b' →
       env.HasType lps.length Δ'.toVCtx a' T → (∃ Ts, env.HasType lps.length Δ'.toVCtx b' Ts) →
-      (∀ ok eq err m'', inv Δ' k m'' →
+      (∀ ok eq err m'', inv Δ' lps k m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ'.toVCtx a' b' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok eq err m', inv Δ k m' →
+    (∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') →
     leanTcTryEtaStructCoreSpec Γc (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   lazy_delta_step_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt a b a' b' A Ts m Q}, inv Δ k m →
-    denVOf env lkenv lps denE Δ a a' → denVOf env lkenv lps denE Δ b b' →
+    ∀ {k Δ lps rt a b a' b' A Ts m Q}, inv Δ lps k m →
+    denVOf env lkenv lps den.expr Δ a a' → denVOf env lkenv lps den.expr Δ b b' →
     env.HasType lps.length Δ.toVCtx a' A → env.HasType lps.length Δ.toVCtx b' Ts →
-    (∀ {x y x' y' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ x x' → denVOf env lkenv lps denE Δ y y' →
+    (∀ {x y x' y' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ x x' → denVOf env lkenv lps den.expr Δ y y' →
       env.HasType lps.length Δ.toVCtx x' T → (∃ Ty, env.HasType lps.length Δ.toVCtx y' Ty) →
-      (∀ ok r err m'', inv Δ k m'' →
+      (∀ ok r err m'', inv Δ lps k m'' →
         (ok = true → r = 1#32 → env.IsDefEq lps.length Δ.toVCtx x' y' T) →
         Q' (ok, r, err, ()) m'') →
       Γc "lean__tc_quick_is_def_eq" t4 tExpU (rt, tc, x, y, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {x x' T cr' cp' m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
-      (∀ r m'', inv Δ k m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+    (∀ {x x' T cr' cp' m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
+      (∀ r m'', inv Δ lps k m'' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx x' r' T) → Q' (r, ()) m'') →
       Γc "lk_tc_whnf_core" t2ii t1 (tc, x, cr', cp', ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {x y x' y' T m' Q'}, inv Δ k m' →
-      denVOf env lkenv lps denE Δ x x' → denVOf env lkenv lps denE Δ y y' →
+    (∀ {x y x' y' T m' Q'}, inv Δ lps k m' →
+      SameAppHead lps den.expr x y →
+      denVOf env lkenv lps den.expr Δ x x' → denVOf env lkenv lps den.expr Δ y y' →
       env.HasType lps.length Δ.toVCtx x' T → (∃ Ty, env.HasType lps.length Δ.toVCtx y' Ty) →
-      (∀ ok eq err m'', inv Δ k m'' →
+      (∀ ok eq err m'', inv Δ lps k m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx x' y' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq_args" t4 tExpB (rt, tc, x, y, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ a1 b1 st err m', inv Δ k m' →
+    (∀ {x x' T m' Q'}, inv Δ lps k m' →
+      denVOf env lkenv lps den.expr Δ x x' → env.HasType lps.length Δ.toVCtx x' T →
+      (∀ ok hv r err m'', inv Δ lps k m'' →
+        (ok = true → hv = true → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
+          env.IsDefEq lps.length Δ.toVCtx x' r' T) → Q' (ok, hv, r, err, ()) m'') →
+      Γc "lean__tc_try_unfold_proj_app" t3 tExpOE (rt, tc, x, ()) m' Q' (fun _ _ _ _ => False)) →
+    (∀ a1 b1 st err m', inv Δ lps k m' →
       (err = 0#32 →
         (st = 2#32 → env.IsDefEq lps.length Δ.toVCtx a' b' A) ∧
         (st ≠ 2#32 → st ≠ 3#32 →
-          ∃ a1' b1', denVOf env lkenv lps denE Δ a1 a1' ∧ denVOf env lkenv lps denE Δ b1 b1' ∧
+          ∃ a1' b1', denVOf env lkenv lps den.expr Δ a1 a1' ∧
+            denVOf env lkenv lps den.expr Δ b1 b1' ∧
             env.IsDefEq lps.length Δ.toVCtx a' a1' A ∧
             env.IsDefEq lps.length Δ.toVCtx b' b1' Ts)) →
       Q (a1, b1, st, err, ()) m') →
     leanTcLazyDeltaReductionStepSpec Γc (rt, tc, a, b, ()) m Q (fun _ _ _ _ => False)
   lazy_delta_proj_realizes : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ rt te se sn idx snN idxN teE seE tN' sN' A Ts m Q}, inv Δ k m →
-    denE te teE → denE se seE →
+    ∀ {k Δ lps rt te se sn idx snN idxN teE seE tN' sN' A Ts m Q}, inv Δ lps k m →
+    den.expr te teE → den.expr se seE → den.name sn snN → den.nat idx idxN →
     TrExprS env lkenv lps Δ (.proj snN idxN teE) tN' →
     TrExprS env lkenv lps Δ (.proj snN idxN seE) sN' →
     env.HasType lps.length Δ.toVCtx tN' A → env.HasType lps.length Δ.toVCtx sN' Ts →
-    (∀ {k' a b a' b' T1 T2 m' Q'}, k' ≤ k → inv Δ k' m' →
-      denVOf env lkenv lps denE Δ a a' → denVOf env lkenv lps denE Δ b b' →
+    (∀ {k' a b a' b' T1 T2 m' Q'}, k' ≤ k → inv Δ lps k' m' →
+      denVOf env lkenv lps den.expr Δ a a' → denVOf env lkenv lps den.expr Δ b b' →
       env.HasType lps.length Δ.toVCtx a' T1 → env.HasType lps.length Δ.toVCtx b' T2 →
-      (∀ a1 b1 st err m'', inv Δ k' m'' →
+      (∀ a1 b1 st err m'', inv Δ lps k' m'' →
         (err = 0#32 →
           (st = 2#32 → env.IsDefEq lps.length Δ.toVCtx a' b' T1) ∧
           (st ≠ 2#32 → st ≠ 3#32 →
-            ∃ a1' b1', denVOf env lkenv lps denE Δ a1 a1' ∧ denVOf env lkenv lps denE Δ b1 b1' ∧
+            ∃ a1' b1', denVOf env lkenv lps den.expr Δ a1 a1' ∧
+              denVOf env lkenv lps den.expr Δ b1 b1' ∧
               env.IsDefEq lps.length Δ.toVCtx a' a1' T1 ∧
               env.IsDefEq lps.length Δ.toVCtx b' b1' T2)) →
         Q' (a1, b1, st, err, ()) m'') →
       Γc "lean__tc_lazy_delta_reduction_step" t4 tDeltaRes (rt, tc, a, b, ()) m' Q'
         (fun _ _ _ _ => False)) →
-    (∀ {k' c sn0 idx0 c' T m' Q'}, k' ≤ k → inv Δ k' m' →
-      denVOf env lkenv lps denE Δ c c' → env.HasType lps.length Δ.toVCtx c' T →
-      (∀ r m'', inv Δ k' m'' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
-          env.IsDefEq lps.length Δ.toVCtx c' r' T) → Q' (r, ()) m'') →
+    (∀ {k' c sn0 idx0 snN0 idxN0 inner' innerTy c' proj' projTy T m' Q'}, k' ≤ k →
+      inv Δ lps k' m' →
+      denVOf env lkenv lps den.expr Δ c c' → den.name sn0 snN0 → idx0.toNat = idxN0 →
+      env.IsDefEq lps.length Δ.toVCtx inner' c' innerTy →
+      TrProj env lkenv lps.length Δ.toVCtx snN0 idxN0 inner' innerTy proj' projTy →
+      env.HasType lps.length Δ.toVCtx proj' T →
+      (∀ r m'', inv Δ lps k' m'' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
+          env.IsDefEq lps.length Δ.toVCtx proj' r' T) → Q' (r, ()) m'') →
       Γc "lk_tc_reduce_proj_core" t4 t1 (tc, c, sn0, idx0, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ {k' a b a' b' T m' Q'}, k' ≤ k → inv Δ k' m' →
-      denVOf env lkenv lps denE Δ a a' → denVOf env lkenv lps denE Δ b b' →
+    (∀ {k' a b a' b' T m' Q'}, k' ≤ k → inv Δ lps k' m' →
+      denVOf env lkenv lps den.expr Δ a a' → denVOf env lkenv lps den.expr Δ b b' →
       env.HasType lps.length Δ.toVCtx a' T → (∃ Ty, env.HasType lps.length Δ.toVCtx b' Ty) →
-      (∀ ok eq err m'', inv Δ k' m'' →
+      (∀ ok eq err m'', inv Δ lps k' m'' →
         (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx a' b' T) →
         Q' (ok, eq, err, ()) m'') →
       Γc "lean__tc_is_def_eq_core" t4 tExpB (rt, tc, a, b, ()) m' Q' (fun _ _ _ _ => False)) →
-    (∀ ok eq err m', inv Δ k m' →
+    (∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx tN' sN' A) →
       Q (ok, eq, err, ()) m') →
     leanTcLazyDeltaProjReductionSpec Γc (rt, tc, te, se, sn, idx, ()) m Q (fun _ _ _ _ => False)
   -- Post-delta structural `const`/`fvar`/`proj` name, level-list, & nat equality representation
   const_after_delta_ok : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ pool tN sN n1 l1 n2 l2 tN' sN' A m} {onErr : BitVec 32 → Mem 64 → Prop}
+    ∀ {k Δ lps pool tN sN n1 l1 n2 l2 tN' sN' A m} {onErr : BitVec 32 → Mem 64 → Prop}
       {onNoName onNoLvl onEq : Mem 64 → Prop},
-    inv Δ k m → denE tN (.const n1 l1) → denE sN (.const n2 l2) →
+    inv Δ lps k m → den.expr tN (.const n1 l1) → den.expr sN (.const n2 l2) →
     TrExprS env lkenv lps Δ (.const n1 l1) tN' → TrExprS env lkenv lps Δ (.const n2 l2) sN' →
     env.HasType lps.length Δ.toVCtx tN' A → (∃ Ts, env.HasType lps.length Δ.toVCtx sN' Ts) →
-    (∀ ec m', inv Δ k m' → onErr ec m') → (∀ m', inv Δ k m' → onNoName m') →
-    (∀ m', inv Δ k m' → onNoLvl m') →
-    (∀ m', inv Δ k m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A → onEq m') →
+    (∀ ec m', inv Δ lps k m' → onErr ec m') → (∀ m', inv Δ lps k m' → onNoName m') →
+    (∀ m', inv Δ lps k m' → onNoLvl m') →
+    (∀ m', inv Δ lps k m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A → onEq m') →
     cGet Γc tN 0#32 (fun tn => cGet Γc sN 0#32 (fun sn =>
       mNameEq Γc pool tn sn (fun neq m3 =>
         if neq = false then onNoName m3
@@ -375,21 +388,21 @@ structure TcLowerDefEqInv (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
           mTcLevelListEquiv Γc tc tl sl onErr (fun leq m4 =>
             if leq = true then onEq m4 else onNoLvl m4))) m3))) m
   fvar_after_delta_ok : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ pool tN sN id1 id2 tN' sN' A m} {onNo onEq : Mem 64 → Prop},
-    inv Δ k m → denE tN (.fvar id1) → denE sN (.fvar id2) →
+    ∀ {k Δ lps pool tN sN id1 id2 tN' sN' A m} {onNo onEq : Mem 64 → Prop},
+    inv Δ lps k m → den.expr tN (.fvar id1) → den.expr sN (.fvar id2) →
     TrExprS env lkenv lps Δ (.fvar id1) tN' → TrExprS env lkenv lps Δ (.fvar id2) sN' →
     env.HasType lps.length Δ.toVCtx tN' A →
-    (∀ m', inv Δ k m' → onNo m') →
-    (∀ m', inv Δ k m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A → onEq m') →
+    (∀ m', inv Δ lps k m' → onNo m') →
+    (∀ m', inv Δ lps k m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A → onEq m') →
     cGet Γc tN 0#32 (fun tn => cGet Γc sN 0#32 (fun sn =>
       mNameEq Γc pool tn sn (fun neq m4 => if neq = true then onEq m4 else onNo m4))) m
   proj_match_after_delta_ok : ∀ {Γc : Env}, ExtSub Γext Γc →
-    ∀ {k Δ pool tN sN sn1 i1 teE sn2 i2 seE m} {onNo : Mem 64 → Prop}
+    ∀ {k Δ lps pool tN sN sn1 i1 teE sn2 i2 seE m} {onNo : Mem 64 → Prop}
       {onMatch : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop},
-    inv Δ k m → denE tN (.proj sn1 i1 teE) → denE sN (.proj sn2 i2 seE) →
-    (∀ m', inv Δ k m' → onNo m') →
-    (∀ te se sn2P ti2P m', inv Δ k m' → denE te teE → denE se seE →
-      sn1 = sn2 → i1 = i2 → onMatch te se sn2P ti2P m') →
+    inv Δ lps k m → den.expr tN (.proj sn1 i1 teE) → den.expr sN (.proj sn2 i2 seE) →
+    (∀ m', inv Δ lps k m' → onNo m') →
+    (∀ te se sn2P ti2P m', inv Δ lps k m' → den.expr te teE → den.expr se seE →
+      den.name sn2P sn1 → den.nat ti2P i1 → sn1 = sn2 → i1 = i2 → onMatch te se sn2P ti2P m') →
     cGet Γc tN 0#32 (fun tn => cGet Γc sN 0#32 (fun sn =>
       mNameEq Γc pool tn sn (fun neq m4 =>
         if neq = false then onNo m4
@@ -402,13 +415,13 @@ structure TcLowerDefEqInv (env : SpecVEnv) (lkenv : LkEnv) (lps : List LkName)
 
 /-! ## 2. C-ABI Wrapper Rank Proofs & `tcFullCicAt_of_cut` Assembly -/
 
-theorem rank2_lkInfer {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hcut : TcFuelCutAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ e eE m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denE e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r) → Q (r, ()) m') :
+theorem rank2_lkInfer {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    {k Δ lps e eE m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
+    (hQ : ∀ r m', inv Δ lps k m' →
+      (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_infer" t2 t1
       (tc, e, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lk_tc_infer ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlist3
@@ -422,12 +435,13 @@ theorem rank2_lkInfer {env lkenv lps tc inv denE denU M wr Γext fl}
     _ rfl hm hQ fun rt =>
       rank1_infer hcut hk hm hd hpre fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank2_lkCheck {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hcut : TcFuelCutAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ e lp eE m Q} (hk : k ≤ fl) (hm : inv Δ k m) (hd : denE e eE)
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r) → Q (r, ()) m') :
+theorem rank2_lkCheck {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    {k Δ lpsOld lps e lp eE m Q} (hk : k ≤ fl) (hm : inv Δ lpsOld k m)
+    (hd : den.expr e eE) (hdlp : den.lps lp lps)
+    (hQ : ∀ r m', inv Δ lpsOld k m' →
+      (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_check" t3 t1
       (tc, e, lp, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lk_tc_check ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlist3
@@ -439,16 +453,16 @@ theorem rank2_lkCheck {env lkenv lps tc inv denE denU M wr Γext fl}
   dsimp only [lkTcCoreStepEnv, lkTcCheckSpec]
   exact fullWrapExpE hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_check hmemL
     _ rfl hm hQ fun rt =>
-      rank1_check hs hcut hk hm hd fun _ _ _ _ hm' hr => ⟨hm', hr⟩
+      rank1_check hs hcut hk hm hd hdlp fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank2_lkWhnfCore {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hcut : TcFuelCutAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ e cr cp e' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+theorem rank2_lkWhnfCore {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    {k Δ lps e cr cp e' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' A)
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+    (hQ : ∀ r m', inv Δ lps k m' →
+      (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
         env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_whnf_core" t2ii t1
       (tc, e, cr, cp, ()) m Q (fun _ _ _ _ => False) := by
@@ -464,15 +478,15 @@ theorem rank2_lkWhnfCore {env lkenv lps tc inv denE denU M wr Γext fl}
       rank1_whnfCore hcut hk hm hd heT fun _ _ _ _ hm' hr =>
         ⟨hm', fun hok => let ⟨_, _, _, r', hdr, hdeq⟩ := hr hok; ⟨r', hdr, hdeq⟩⟩
 
-theorem rank2_lkIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hcut : TcFuelCutAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem rank2_lkIsDefEq {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    {k Δ lps t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ res m', inv Δ k m' →
+    (hQ : ∀ res m', inv Δ lps k m' →
       (res = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A) → Q (res, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_is_def_eq" t3 [i32]
       (tc, t, s, ()) m Q (fun _ _ _ _ => False) := by
@@ -487,21 +501,21 @@ theorem rank2_lkIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
     _ rfl hm hQ fun rt =>
       rank1_isDefEq hs hcut hk hm hdt hds htT hsT fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank4_lkEnsureSortCore {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hes : ∀ {k Δ rt e e' s w m Q}, k ≤ fl →
-      inv Δ k m → denVOf env lkenv lps denE Δ e e' →
+theorem rank4_lkEnsureSortCore {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hes : ∀ {k Δ lps rt e e' s w m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
       env.HasType lps.length Δ.toVCtx e' (.sort w) →
-      (∀ ok r err m', inv Δ k m' →
-        (ok = true → ∃ u', u'.WF lps.length ∧ denVOf env lkenv lps denE Δ r (.sort u') ∧
+      (∀ ok r err m', inv Δ lps k m' →
+        (ok = true → ∃ uE u', den.expr r (.sort uE) ∧ lkLevelToVLevel lps uE = some u' ∧
           env.IsDefEq lps.length Δ.toVCtx e' (.sort u') (.sort w)) → Q (ok, r, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 3 0) "lean__tc_ensure_sort_core" t4 tExpE
         (rt, tc, e, s, ()) m Q (fun _ _ _ _ => False))
-    {k Δ e e' s w m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+    {k Δ lps e e' s w m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' (.sort w))
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → ∃ u', u'.WF lps.length ∧ denVOf env lkenv lps denE Δ r (.sort u') ∧
+    (hQ : ∀ r m', inv Δ lps k m' →
+      (r ≠ 0#64 → ∃ uE u', den.expr r (.sort uE) ∧ lkLevelToVLevel lps uE = some u' ∧
         env.IsDefEq lps.length Δ.toVCtx e' (.sort u') (.sort w)) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 4 0) "lk_tc_ensure_sort_core" t3 t1
       (tc, e, s, ()) m Q (fun _ _ _ _ => False) := by
@@ -515,21 +529,25 @@ theorem rank4_lkEnsureSortCore {env lkenv lps tc inv denE denU M wr Γext fl}
   exact fullWrapExpE hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_ensure_sort_core
     hmemL _ rfl hm hQ fun rt => hes hk hm hd heT fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank4_lkEnsurePiCore {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hep : ∀ {k Δ rt e e' s w m Q}, k ≤ fl →
-      inv Δ k m → denVOf env lkenv lps denE Δ e e' →
+theorem rank4_lkEnsurePiCore {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hep : ∀ {k Δ lps rt e e' s w m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
       env.HasType lps.length Δ.toVCtx e' (.sort w) →
-      (∀ ok r err m', inv Δ k m' →
-        (ok = true → ∃ A B, denVOf env lkenv lps denE Δ r (.forallE A B) ∧
+      (∀ ok r err m', inv Δ lps k m' →
+        (ok = true → ∃ nm domE bodyE bi A B,
+          den.expr r (.forallE nm domE bodyE bi) ∧
+          TrExprS env lkenv lps Δ (.forallE nm domE bodyE bi) (.forallE A B) ∧
           env.IsDefEq lps.length Δ.toVCtx e' (.forallE A B) (.sort w)) → Q (ok, r, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 3 0) "lean__tc_ensure_pi_core" t4 tExpE
         (rt, tc, e, s, ()) m Q (fun _ _ _ _ => False))
-    {k Δ e e' s w m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+    {k Δ lps e e' s w m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' (.sort w))
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → ∃ A B, denVOf env lkenv lps denE Δ r (.forallE A B) ∧
+    (hQ : ∀ r m', inv Δ lps k m' →
+      (r ≠ 0#64 → ∃ nm domE bodyE bi A B,
+        den.expr r (.forallE nm domE bodyE bi) ∧
+        TrExprS env lkenv lps Δ (.forallE nm domE bodyE bi) (.forallE A B) ∧
         env.IsDefEq lps.length Δ.toVCtx e' (.forallE A B) (.sort w)) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 4 0) "lk_tc_ensure_pi_core" t3 t1
       (tc, e, s, ()) m Q (fun _ _ _ _ => False) := by
@@ -543,18 +561,18 @@ theorem rank4_lkEnsurePiCore {env lkenv lps tc inv denE denU M wr Γext fl}
   exact fullWrapExpE hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_ensure_pi_core
     hmemL _ rfl hm hQ fun rt => hep hk hm hd heT fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank6_lkIsProp {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hprop : ∀ {k Δ rt e eE m Q}, k ≤ fl →
-      inv Δ k m → denE e eE → TcInferPre env lkenv lps Δ true eE →
-      (∀ ok res err m', inv Δ k m' →
+theorem rank6_lkIsProp {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hprop : ∀ {k Δ lps rt e eE m Q}, k ≤ fl →
+      inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ true eE →
+      (∀ ok res err m', inv Δ lps k m' →
         (ok = true → res = true → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
           env.HasType lps.length Δ.toVCtx e' (.sort .zero)) → Q (ok, res, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 5 0) "lean__tc_is_prop" t3 tExpB
         (rt, tc, e, ()) m Q (fun _ _ _ _ => False))
-    {k Δ e eE m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denE e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
-    (hQ : ∀ res m', inv Δ k m' →
+    {k Δ lps e eE m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
+    (hQ : ∀ res m', inv Δ lps k m' →
       (res = 1#32 → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
         env.HasType lps.length Δ.toVCtx e' (.sort .zero)) → Q (res, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 6 0) "lk_tc_is_prop" t2 [i32]
@@ -569,16 +587,19 @@ theorem rank6_lkIsProp {env lkenv lps tc inv denE denU M wr Γext fl}
   exact fullWrapExpB hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_is_prop hmemL
     _ rfl hm hQ fun rt => hprop hk hm hd hpre fun _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank4_lkReduceProjCore {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ c sn idx c' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ c c')
-    (hcT : env.HasType lps.length Δ.toVCtx c' A)
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
-        env.IsDefEq lps.length Δ.toVCtx c' r' A) → Q (r, ()) m') :
+theorem rank4_lkReduceProjCore {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps c sn idx snN idxN inner' innerTy c' proj' projTy A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ c c')
+    (hsn : den.name sn snN) (hidx : idx.toNat = idxN)
+    (hdeqC : env.IsDefEq lps.length Δ.toVCtx inner' c' innerTy)
+    (htrP : TrProj env lkenv lps.length Δ.toVCtx snN idxN inner' innerTy proj' projTy)
+    (hprojT : env.HasType lps.length Δ.toVCtx proj' A)
+    (hQ : ∀ r m', inv Δ lps k m' →
+      (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
+        env.IsDefEq lps.length Δ.toVCtx proj' r' A) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 4 0) "lk_tc_reduce_proj_core" t4 t1
       (tc, c, sn, idx, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lk_tc_reduce_proj_core ∈ lkTcWhnfRemFns := by dsimp only [lkTcWhnfRemFns]; mlist3
@@ -590,17 +611,18 @@ theorem rank4_lkReduceProjCore {env lkenv lps tc inv denE denU M wr Γext fl}
   dsimp only [lkTcWhnfRemStepEnv, lkTcReduceProjCoreSpec]
   exact fullWrapExpOE hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_reduce_proj_core
     hmemL _ rfl hm hQ fun rt =>
-      rank3_reduceProjCore hs hdI hfull hk hm hd hcT fun _ _ _ _ _ hm' hr => ⟨hm', hr⟩
+      rank3_reduceProjCore hs hdI hfull hk hm hd hsn hidx hdeqC htrP hprojT
+        fun _ _ _ _ _ hm' hr => ⟨hm', hr⟩
 
-theorem rank5_lkReduceNat {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ e e' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+theorem rank5_lkReduceNat {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps e e' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' A)
-    (hQ : ∀ r m', inv Δ k m' →
-      (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+    (hQ : ∀ r m', inv Δ lps k m' →
+      (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
         env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (r, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 5 0) "lk_tc_reduce_nat" t2 t1
       (tc, e, ()) m Q (fun _ _ _ _ => False) := by
@@ -617,83 +639,87 @@ theorem rank5_lkReduceNat {env lkenv lps tc inv denE denU M wr Γext fl}
 
 /-- Assemble ALL Ranks `1..7` of `TcFullCicAt fl` from `TcFuelCutAt fl` and `∀ fl' < fl,
 TcFullCicAt fl'` in exact topological order! -/
-theorem tcFullCicAt_of_cut {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hcut : TcFuelCutAt env lkenv lps tc inv denE M Γext fl)
-    (hprev : ∀ fl' < fl, TcFullCicAt env lkenv lps tc inv denE M Γext fl') :
-    TcFullCicAt env lkenv lps tc inv denE M Γext fl := by
-  have hredNat : ∀ {fl' k' Δ rt e e' A m Q}, fl' < fl → k' ≤ fl' →
-      inv Δ k' m → denVOf env lkenv lps denE Δ e e' → env.HasType lps.length Δ.toVCtx e' A →
-      (∀ ok hv v err m', inv Δ k' m' →
-        (ok = true → hv = true → ∃ r', denVOf env lkenv lps denE Δ v r' ∧
+theorem tcFullCicAt_of_cut {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    (hprev : ∀ fl' < fl, TcFullCicAt env lkenv tc inv den M Γext fl') :
+    TcFullCicAt env lkenv tc inv den M Γext fl := by
+  have hredNat : ∀ {fl' k' Δ lps rt e e' A m Q}, fl' < fl → k' ≤ fl' →
+      inv Δ lps k' m → denVOf env lkenv lps den.expr Δ e e' →
+      env.HasType lps.length Δ.toVCtx e' A →
+      (∀ ok hv v err m', inv Δ lps k' m' →
+        (ok = true → hv = true → ∃ r', denVOf env lkenv lps den.expr Δ v r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (ok, hv, v, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k' 4 0) "lean__tc_reduce_nat" t3 tExpOE
         (rt, tc, e, ()) m Q (fun _ _ _ _ => False) :=
     fun hfl' hk' hm hd heT hQ => rank4_reduceNat hs hdI (hprev _ hfl') hk' hm hd heT hQ
-  have hWhnf : ∀ {k Δ rt e eE e' A m Q}, k ≤ fl →
-      inv Δ k m → denE e eE → TrExprS env lkenv lps Δ eE e' →
+  have hWhnf : ∀ {k Δ lps rt e eE e' A m Q}, k ≤ fl →
+      inv Δ lps k m → den.expr e eE → TrExprS env lkenv lps Δ eE e' →
       env.HasType lps.length Δ.toVCtx e' A →
-      (∀ ok r err m', inv Δ k m' →
-        (ok = true → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+      (∀ ok r err m', inv Δ lps k m' →
+        (ok = true → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (ok, r, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 2 (lkMDataDepth eE)) "lean__tc_whnf" t3 tExpE
         (rt, tc, e, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hdE htrE heT hQ => rank2_whnf hs hcut hprev hredNat hk hm hdE htrE heT hQ
-  have hLkWhnf : ∀ {k Δ e e' A m Q}, k ≤ fl →
-      inv Δ k m → denVOf env lkenv lps denE Δ e e' → env.HasType lps.length Δ.toVCtx e' A →
-      (∀ r m', inv Δ k m' →
-        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+  have hLkWhnf : ∀ {k Δ lps e e' A m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
+      env.HasType lps.length Δ.toVCtx e' A →
+      (∀ r m', inv Δ lps k m' →
+        (r ≠ 0#64 → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (r, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 3 0) "lk_tc_whnf" t2 t1
         (tc, e, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hd heT hQ => rank3_lkWhnf hs hWhnf hk hm hd heT hQ
-  have hEnsSortCore : ∀ {k Δ rt e e' s w m Q}, k ≤ fl →
-      inv Δ k m → denVOf env lkenv lps denE Δ e e' →
+  have hEnsSortCore : ∀ {k Δ lps rt e e' s w m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
       env.HasType lps.length Δ.toVCtx e' (.sort w) →
-      (∀ ok r err m', inv Δ k m' →
-        (ok = true → ∃ u', u'.WF lps.length ∧ denVOf env lkenv lps denE Δ r (.sort u') ∧
+      (∀ ok r err m', inv Δ lps k m' →
+        (ok = true → ∃ uE u', den.expr r (.sort uE) ∧ lkLevelToVLevel lps uE = some u' ∧
           env.IsDefEq lps.length Δ.toVCtx e' (.sort u') (.sort w)) → Q (ok, r, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 3 0) "lean__tc_ensure_sort_core" t4 tExpE
         (rt, tc, e, s, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hd heT hQ => rank3_ensureSortCore hs hWhnf hk hm hd heT hQ
-  have hEnsPiCore : ∀ {k Δ rt e e' s w m Q}, k ≤ fl →
-      inv Δ k m → denVOf env lkenv lps denE Δ e e' →
+  have hEnsPiCore : ∀ {k Δ lps rt e e' s w m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
       env.HasType lps.length Δ.toVCtx e' (.sort w) →
-      (∀ ok r err m', inv Δ k m' →
-        (ok = true → ∃ A B, denVOf env lkenv lps denE Δ r (.forallE A B) ∧
+      (∀ ok r err m', inv Δ lps k m' →
+        (ok = true → ∃ nm domE bodyE bi A B,
+          den.expr r (.forallE nm domE bodyE bi) ∧
+          TrExprS env lkenv lps Δ (.forallE nm domE bodyE bi) (.forallE A B) ∧
           env.IsDefEq lps.length Δ.toVCtx e' (.forallE A B) (.sort w)) → Q (ok, r, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 3 0) "lean__tc_ensure_pi_core" t4 tExpE
         (rt, tc, e, s, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hd heT hQ => rank3_ensurePiCore hs hWhnf hk hm hd heT hQ
-  have hLkInf : ∀ {k Δ e eE m Q}, k ≤ fl →
-      inv Δ k m → denE e eE → TcInferPre env lkenv lps Δ true eE →
-      (∀ r m', inv Δ k m' →
-        (r ≠ 0#64 → TcInferPost env lkenv lps denE Δ eE r) → Q (r, ()) m') →
+  have hLkInf : ∀ {k Δ lps e eE m Q}, k ≤ fl →
+      inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ true eE →
+      (∀ r m', inv Δ lps k m' →
+        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r) → Q (r, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_infer" t2 t1
         (tc, e, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hd hpre hQ => rank2_lkInfer hs hcut hk hm hd hpre hQ
-  have hEnsSort : ∀ {k Δ rt e e' s w m Q}, k ≤ fl →
-      inv Δ k m → denVOf env lkenv lps denE Δ e e' →
+  have hEnsSort : ∀ {k Δ lps rt e e' s w m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ e e' →
       env.HasType lps.length Δ.toVCtx e' (.sort w) →
-      (∀ ok r err m', inv Δ k m' →
-        (ok = true → ∃ u', u'.WF lps.length ∧ denVOf env lkenv lps denE Δ r (.sort u') ∧
+      (∀ ok r err m', inv Δ lps k m' →
+        (ok = true → ∃ uE u', den.expr r (.sort uE) ∧ lkLevelToVLevel lps uE = some u' ∧
           env.IsDefEq lps.length Δ.toVCtx e' (.sort u') (.sort w)) → Q (ok, r, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 4 0) "lean__tc_ensure_sort" t4 tExpE
         (rt, tc, e, s, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hd heT hQ => rank4_ensureSort hEnsSortCore hk hm hd heT hQ
-  have hIsProp : ∀ {k Δ rt e eE m Q}, k ≤ fl →
-      inv Δ k m → denE e eE → TcInferPre env lkenv lps Δ true eE →
-      (∀ ok res err m', inv Δ k m' →
+  have hIsProp : ∀ {k Δ lps rt e eE m Q}, k ≤ fl →
+      inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ true eE →
+      (∀ ok res err m', inv Δ lps k m' →
         (ok = true → res = true → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
           env.HasType lps.length Δ.toVCtx e' (.sort .zero)) → Q (ok, res, err, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 5 0) "lean__tc_is_prop" t3 tExpB
         (rt, tc, e, ()) m Q (fun _ _ _ _ => False) :=
     fun hk hm hd hpre hQ => rank5_isProp hs hLkInf hEnsSort hk hm hd hpre hQ
-  have hLkProp : ∀ {k Δ e eE m Q}, k ≤ fl →
-      inv Δ k m → denE e eE → TcInferPre env lkenv lps Δ true eE →
-      (∀ res m', inv Δ k m' →
+  have hLkProp : ∀ {k Δ lps e eE m Q}, k ≤ fl →
+      inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ true eE →
+      (∀ res m', inv Δ lps k m' →
         (res = 1#32 → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
           env.HasType lps.length Δ.toVCtx e' (.sort .zero)) → Q (res, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 6 0) "lk_tc_is_prop" t2 [i32]
@@ -703,13 +729,13 @@ theorem tcFullCicAt_of_cut {env lkenv lps tc inv denE denU M wr Γext fl}
     { cut := hcut
       whnfCore_ok := fun hk hm hd heT hQ => rank1_whnfCore hcut hk hm hd heT hQ
       infer_ok := fun hk hm hd hpre hQ => rank1_infer hcut hk hm hd hpre hQ
-      check_ok := fun hk hm hd hQ => rank1_check hs hcut hk hm hd hQ
+      check_ok := fun hk hm hd hdlp hQ => rank1_check hs hcut hk hm hd hdlp hQ
       isDefEq_ok := fun hk hm hdt hds htT hsT hQ => rank1_isDefEq hs hcut hk hm hdt hds htT hsT hQ
       isDefEqOffset_ok := fun hk hm hdt hds htT hsT hQ =>
         rank1_isDefEqOffset hmE hs hcut hk hm hdt hds htT hsT hQ
       inferLit_ok := fun hk hm hd hQ => rank1_inferLit hs hk hm hd hQ
       lkInfer_ok := hLkInf
-      lkCheck_ok := fun hk hm hd hQ => rank2_lkCheck hs hcut hk hm hd hQ
+      lkCheck_ok := fun hk hm hd hdlp hQ => rank2_lkCheck hs hcut hk hm hd hdlp hQ
       lkWhnfCore_ok := fun hk hm hd heT hQ => rank2_lkWhnfCore hs hcut hk hm hd heT hQ
       lkIsDefEq_ok := fun hk hm hdt hds htT hsT hQ =>
         rank2_lkIsDefEq hs hcut hk hm hdt hds htT hsT hQ
@@ -742,15 +768,17 @@ theorem tcFullCicAt_of_cut {env lkenv lps tc inv denE denU M wr Γext fl}
 
 /-! ## 3. `DefEq` Rank Proofs (`2..11`) & Fuel-Cut Step Proofs #3 & #4 -/
 
-theorem rank2_isDefEqBinding {env lkenv lps tc inv denE M Γext fl}
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem rank2_isDefEqBinding {env lkenv tc inv den M Γext fl}
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt t s tE sE t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdtE : den.expr t tE) (hdsE : den.expr s sE)
+    (htB : (∃ nm d b bi, tE = .lam nm d b bi) ∨ (∃ nm d b bi, tE = .forallE nm d b bi))
+    (hsB : (∃ nm d b bi, sE = .lam nm d b bi) ∨ (∃ nm d b bi, sE = .forallE nm d b bi))
+    (htrT : TrExprS env lkenv lps Δ tE t') (htrS : TrExprS env lkenv lps Δ sE s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lean__tc_is_def_eq_binding" t4 tExpB
@@ -763,20 +791,21 @@ theorem rank2_isDefEqBinding {env lkenv lps tc inv denE M Γext fl}
   rw [show kBudget M k 2 0 = (kBudget M k 2 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_is_def_eq_binding) hmem ?_
   dsimp only [lkTcDefEqExtStepEnv, lean__tc_is_def_eq_binding]
-  exact hdE.is_def_eq_binding_realizes (extSub_stepPrev Γext _) hm hdt hds htT hsT
+  exact hdE.is_def_eq_binding_realizes (extSub_stepPrev Γext _) hm hdtE hdsE htB hsB
+    htrT htrS htT hsT
     (fun hm' ha hb haT hbT hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemD
         (hfull.isDefEq_ok hk hm' ha hb haT hbT hQ')) hQ
 
-theorem rank2_isDefEqApp {env lkenv lps tc inv denE M Γext fl}
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem rank2_isDefEqApp {env lkenv tc inv den M Γext fl}
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lean__tc_is_def_eq_app" t4 tExpB
@@ -794,15 +823,16 @@ theorem rank2_isDefEqApp {env lkenv lps tc inv denE M Γext fl}
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemD
         (hfull.isDefEq_ok hk hm' ha hb haT hbT hQ')) hQ
 
-theorem rank2_isDefEqArgs {env lkenv lps tc inv denE M Γext fl}
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem rank2_isDefEqArgs {env lkenv tc inv den M Γext fl}
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hsame : SameAppHead lps den.expr t s)
+    (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 2 0) "lean__tc_is_def_eq_args" t4 tExpB
@@ -815,30 +845,32 @@ theorem rank2_isDefEqArgs {env lkenv lps tc inv denE M Γext fl}
   rw [show kBudget M k 2 0 = (kBudget M k 2 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_core_intro (fn := lean__tc_is_def_eq_args) hmem ?_
   dsimp only [lkTcCoreStepEnv, lean__tc_is_def_eq_args]
-  exact hdE.is_def_eq_args_realizes (extSub_stepPrev Γext _) hm hdt hds htT hsT
+  exact hdE.is_def_eq_args_realizes (extSub_stepPrev Γext _) hm hsame hdt hds htT hsT
     (fun hm' ha hb haT hbT hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemD
         (hfull.isDefEq_ok hk hm' ha hb haT hbT hQ')) hQ
 
 /-- Direct proof of `lean__tc_quick_is_def_eq` (Rank `3`) stepping through EVERY branch of
-compiled `leanTcQuickIsDefEqSpec`: pointer equality, `lk_expr_eqv`, `lk_expr_pset_contains`,
-`lam`/`forallE` (`lean__tc_is_def_eq_binding`), `Sort` (`VEnv.IsDefEq.sortDF`), `mdata`
-(`tc_whnf_mdata_sound` + `lean__tc_is_def_eq`), `lit` (`lk_lit_eq`), and `UNDEF` (`2#32`)! -/
-theorem rank3_quickIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+compiled `leanTcQuickIsDefEqSpec`: pointer equality, `lk_expr_eqv`, disjoint `st + 160#64`
+`lk_expr_pset_contains`, `lam`/`forallE` (`lean__tc_is_def_eq_binding`), `Sort`
+(`VEnv.IsDefEq.sortDF` via `den.level`), `mdata` (`tc_whnf_mdata_sound` + `lean__tc_is_def_eq`),
+`lit` (linked `lk_lit_eq` via `den.lit`), and `UNDEF` (`2#32`)! -/
+theorem rank3_quickIsDefEq {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok r err m', inv Δ k m' →
+    (hQ : ∀ ok r err m', inv Δ lps k m' →
       (ok = true → r = 1#32 → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, r, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 3 0) "lean__tc_quick_is_def_eq" t4 tExpU
       (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False) := by
+  have hwf := hs.inv_ctx_wf Δ lps k m hm
   have hmem : lean__tc_quick_is_def_eq ∈ lkTcCoreRecFns := by
     dsimp only [lkTcCoreRecFns]; mlist3
   have hmemB : lean__tc_is_def_eq_binding ∈ lkTcFullRecMod.fns :=
@@ -855,11 +887,11 @@ theorem rank3_quickIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
     obtain ⟨tE, hdTE, htrT⟩ := hdt
     obtain ⟨sE, hdSE, htrS⟩ := hds
     have heqE : tE = sE := hdE.denE_func t tE sE hdTE hdSE
-    exact hQ true 1#32 0#32 m hm fun _ _ => hmE.tr_defeq htrT (heqE ▸ htrS) htT
+    exact hQ true 1#32 0#32 m hm fun _ _ => hmE.tr_defeq hwf hdTE htrT (heqE ▸ htrS) htT
   · rw [ite_eq_right hts]
-    obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ k m hm
+    obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ lps k m hm
     refine ⟨st, R1, h1, pool, R3, h3, ?_⟩
-    ecall3 hs.exprEqv_ok Δ k rt pool t s m _ hm fun eqv m1 hm1 heqv => ?_; dsimp only
+    ecall3 hs.exprEqv_ok Δ lps k rt pool t s m _ hm fun eqv m1 hm1 heqv => ?_; dsimp only
     by_cases he2 : eqv = 2#32
     · rw [ite_eq_left he2]
       exact fullFail_inv hs hm1 fun ec m2 hm2 => hQ false 0#32 ec m2 hm2 fun hc => by cases hc
@@ -867,25 +899,35 @@ theorem rank3_quickIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
       · rw [ite_eq_left he0]
         exact hQ true 1#32 0#32 m1 hm1 fun _ _ => heqv he2 he0 t' s' A hdt hds htT
       · rw [ite_eq_right he0]; dsimp only [leanTcQuickAfterEqv]
-        obtain ⟨st2, R1', h1', _, _, _, pool2, R3', h3', _, _, _, _⟩ := hs.inv_ptrs Δ k m1 hm1
+        obtain ⟨st2, R1', h1', _, _, _, pool2, R3', h3', _, _, _, _⟩ := hs.inv_ptrs Δ lps k m1 hm1
         refine ⟨st2, R1', h1', pool2, R3', h3', ?_⟩
-        ecall3 hs.psetContains_defEq_sound Δ k rt pool2 (st2 + 160#64) t s t' s' A m1 _ hm1
-          hdt hds htT fun sc m2 hm2 hsc => ?_; dsimp only
+        ecall3 hs.psetContains_defEq_sound Δ lps k rt pool2 st2 t s t' s' A m1 _ hm1
+          ⟨R1', h1'⟩ hdt hds htT fun sc m2 hm2 hsc => ?_; dsimp only
         by_cases hsc2 : sc = 2#32
         · rw [ite_eq_left hsc2]
           exact fullFail_inv hs hm2 fun ec m3 hm3 => hQ false 0#32 ec m3 hm3 fun hc => by cases hc
         · rw [ite_eq_right hsc2]; by_cases hsc0 : sc ≠ 0#32
           · rw [ite_eq_left hsc0]; exact hQ true 1#32 0#32 m2 hm2 fun _ _ => hsc hsc2 hsc0
           · rw [ite_eq_right hsc0]
-            ecall3 hs.tag_ok Δ k t m2 _ hm2 fun tk m3 hm3 ht3 _ _ ht10 _ _ _ _ _ _ _ _ => ?_
-            ecall3 hs.tag_ok Δ k s m3 _ hm3 fun sk m4 hm4 hs3 _ _ hs10 _ _ _ _ _ _ _ _ => ?_
+            ecall3 hs.tag_ok Δ lps k t m2 _ hm2
+              fun tk m3 hm3 ht3 ht10 ht6 ht7 _ _ _ _ _ ht9 _ => ?_
+            ecall3 hs.tag_ok Δ lps k s m3 _ hm3
+              fun sk m4 hm4 hs3 hs10 hs6 hs7 _ _ _ _ _ hs9 _ => ?_
             dsimp only
             by_cases hks : tk = sk
             · rw [ite_eq_left hks]; subst hks
+              obtain ⟨tE, hdTE, htrT⟩ := hdt
+              obtain ⟨sE, hdSE, htrS⟩ := hds
               by_cases hlam : tk = 6#32 ∨ tk = 7#32
               · rw [ite_eq_left hlam]
+                have htB : (∃ nm d b bi, tE = .lam nm d b bi) ∨
+                    (∃ nm d b bi, tE = .forallE nm d b bi) :=
+                  hlam.elim (fun h6 => Or.inl (ht6 h6 tE hdTE)) (fun h7 => Or.inr (ht7 h7 tE hdTE))
+                have hsB : (∃ nm d b bi, sE = .lam nm d b bi) ∨
+                    (∃ nm d b bi, sE = .forallE nm d b bi) :=
+                  hlam.elim (fun h6 => Or.inl (hs6 h6 sE hdSE)) (fun h7 => Or.inr (hs7 h7 sE hdSE))
                 refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemB
-                  (rank2_isDefEqBinding hdE hfull hk hm4 hdt hds htT hsT
+                  (rank2_isDefEqBinding hdE hfull hk hm4 hdTE hdSE htB hsB htrT htrS htT hsT
                     fun ok r err m5 hm5 hr => ?_); dsimp only
                 cases ok
                 · simp only [↓reduceIte]
@@ -897,45 +939,48 @@ theorem rank3_quickIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
                     · exact hr rfl rfl
               · rw [ite_eq_right hlam]; by_cases h3' : tk = 3#32
                 · rw [ite_eq_left h3']
-                  obtain ⟨u1', hu1Eq, hwf1⟩ := ht3 h3' t' hdt
-                  obtain ⟨u2', hu2Eq, hwf2⟩ := hs3 h3' s' hds
-                  obtain ⟨st3, Rs3, hms3, _, _, _, pool3, Rp3, hmp3, _, _, _, _⟩ :=
-                    hs.inv_ptrs Δ k m4 hm4
-                  refine ⟨st3, Rs3, hms3, pool3, Rp3, hmp3, ?_⟩
-                  ecall3 hs.ctorGet_ok Δ k t 0#32 m4 _ hm4
-                    fun u1 m5 hm5 hdu1 _ _ _ _ _ _ _ _ _ _ _ _ => ?_
-                  ecall3 hs.ctorGet_ok Δ k s 0#32 m5 _ hm5
-                    fun u2 m6 hm6 hdu2 _ _ _ _ _ _ _ _ _ _ _ _ => ?_
-                  ecall3 hs.levelEquiv_ok Δ k rt pool3 u1 u2 m6 _ hm6 fun r m7 hm7 hle => ?_
-                  dsimp only
-                  by_cases hr2 : r = 2#32
-                  · rw [ite_eq_left hr2]
-                    exact fullFail_inv hs hm7 fun ec m8 hm8 =>
-                      hQ false 0#32 ec m8 hm8 fun hc => by cases hc
-                  · rw [ite_eq_right hr2]
-                    refine hQ true (if r ≠ 0#32 then 1#32 else 0#32) 0#32 m7 hm7 fun _ h1' => ?_
-                    by_cases hr0 : r ≠ 0#32
-                    · have hdu1' := hdu1 rfl u1' (hu1Eq ▸ hdt)
-                      have hdu2' := hdu2 rfl u2' (hu2Eq ▸ hds)
-                      have hdf : env.IsDefEq lps.length Δ.toVCtx (.sort u1') (.sort u2')
-                          (.sort (.succ u1')) :=
-                        VEnv.IsDefEq.sortDF hwf1 hwf2 (hle hr2 hr0 u1' u2' hdu1' hdu2')
-                      rw [hu1Eq, hu2Eq]
-                      exact hmE.defeq_cast hdf (hu1Eq ▸ htT)
-                    · rw [ite_eq_right hr0] at h1'; cases h1'
+                  obtain ⟨u1E, rfl⟩ := ht3 h3' tE hdTE
+                  obtain ⟨u2E, rfl⟩ := hs3 h3' sE hdSE
+                  cases htrT with
+                  | sort hu1L =>
+                    cases htrS with
+                    | sort hu2L =>
+                      have hwf1 := lkLevelToVLevel_wf hu1L
+                      have hwf2 := lkLevelToVLevel_wf hu2L
+                      obtain ⟨st3, Rs3, hms3, _, _, _, pool3, Rp3, hmp3, _, _, _, _⟩ :=
+                        hs.inv_ptrs Δ lps k m4 hm4
+                      refine ⟨st3, Rs3, hms3, pool3, Rp3, hmp3, ?_⟩
+                      ecall3 hs.ctorGet_ok Δ lps k t 0#32 m4 _ hm4
+                        fun u1 m5 hm5 hdu1 _ _ _ _ _ _ _ _ _ _ _ => ?_
+                      ecall3 hs.ctorGet_ok Δ lps k s 0#32 m5 _ hm5
+                        fun u2 m6 hm6 hdu2 _ _ _ _ _ _ _ _ _ _ _ => ?_
+                      ecall3 hs.levelEquiv_ok Δ lps k rt pool3 u1 u2 m6 _ hm6 fun r m7 hm7 hle => ?_
+                      dsimp only
+                      by_cases hr2 : r = 2#32
+                      · rw [ite_eq_left hr2]
+                        exact fullFail_inv hs hm7 fun ec m8 hm8 =>
+                          hQ false 0#32 ec m8 hm8 fun hc => by cases hc
+                      · rw [ite_eq_right hr2]
+                        refine hQ true (if r ≠ 0#32 then 1#32 else 0#32) 0#32 m7 hm7 fun _ h1' => ?_
+                        by_cases hr0 : r ≠ 0#32
+                        · have hdu1' : denUOf lps den.level u1 _ := ⟨u1E, hdu1 rfl u1E hdTE, hu1L⟩
+                          have hdu2' : denUOf lps den.level u2 _ := ⟨u2E, hdu2 rfl u2E hdSE, hu2L⟩
+                          have hdf := VEnv.IsDefEq.sortDF (env := env) (Γ := Δ.toVCtx)
+                            hwf1 hwf2 (hle hr2 hr0 _ _ hdu1' hdu2')
+                          exact hmE.defeq_cast hwf ⟨_, hdTE, .sort hu1L⟩ ⟨_, hdSE, .sort hu2L⟩
+                            hdf htT
+                        · rw [ite_eq_right hr0] at h1'; cases h1'
                 · rw [ite_eq_right h3']; by_cases h10 : tk = 10#32
                   · rw [ite_eq_left h10]
-                    obtain ⟨tE, hdTE, htrT⟩ := hdt
-                    obtain ⟨sE, hdSE, htrS⟩ := hds
                     obtain ⟨md1, ch1, rfl⟩ := ht10 h10 tE hdTE
                     obtain ⟨md2, ch2, rfl⟩ := hs10 h10 sE hdSE
-                    ecall3 hs.ctorGet_ok Δ k t 1#32 m4 _ hm4
-                      fun t1 m5 hm5 _ _ hch1 _ _ _ _ _ _ _ _ _ _ => ?_
-                    ecall3 hs.ctorGet_ok Δ k s 1#32 m5 _ hm5
-                      fun s1 m6 hm6 _ _ hch2 _ _ _ _ _ _ _ _ _ _ => ?_
-                    have hdt1 : denVOf env lkenv lps denE Δ t1 t' :=
+                    ecall3 hs.ctorGet_ok Δ lps k t 1#32 m4 _ hm4
+                      fun t1 m5 hm5 _ _ hch1 _ _ _ _ _ _ _ _ _ => ?_
+                    ecall3 hs.ctorGet_ok Δ lps k s 1#32 m5 _ hm5
+                      fun s1 m6 hm6 _ _ hch2 _ _ _ _ _ _ _ _ _ => ?_
+                    have hdt1 : denVOf env lkenv lps den.expr Δ t1 t' :=
                       ⟨ch1, hch1 rfl md1 ch1 hdTE, tc_whnf_mdata_sound htrT⟩
-                    have hds1 : denVOf env lkenv lps denE Δ s1 s' :=
+                    have hds1 : denVOf env lkenv lps den.expr Δ s1 s' :=
                       ⟨ch2, hch2 rfl md2 ch2 hdSE, tc_whnf_mdata_sound htrS⟩
                     refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemD
                       (hfull.isDefEq_ok hk hm6 hdt1 hds1 htT hsT fun ok r err m7 hm7 hr => ?_)
@@ -949,32 +994,37 @@ theorem rank3_quickIsDefEq {env lkenv lps tc inv denE denU M wr Γext fl}
                         · exact hr rfl rfl
                   · rw [ite_eq_right h10]; by_cases h9 : tk = 9#32
                     · rw [ite_eq_left h9]
+                      obtain ⟨v1, rfl⟩ := ht9 h9 tE hdTE
+                      obtain ⟨v2, rfl⟩ := hs9 h9 sE hdSE
+                      cases htrT
+                      cases htrS
                       obtain ⟨st3, Rs3, hms3, _, _, _, pool3, Rp3, hmp3, _, _, _, _⟩ :=
-                        hs.inv_ptrs Δ k m4 hm4
+                        hs.inv_ptrs Δ lps k m4 hm4
                       refine ⟨st3, Rs3, hms3, pool3, Rp3, hmp3, ?_⟩
-                      ecall3 hs.ctorGet_ok Δ k t 0#32 m4 _ hm4
-                        fun l1 m5 hm5 _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
-                      ecall3 hs.ctorGet_ok Δ k s 0#32 m5 _ hm5
-                        fun l2 m6 hm6 _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
-                      ecall3 hs.litEq_ok Δ k pool3 l1 l2 m6 _ hm6 fun leq m7 hm7 hle => ?_
+                      ecall3 hs.ctorGet_ok Δ lps k t 0#32 m4 _ hm4
+                        fun l1 m5 hm5 _ hdl1 _ _ _ _ _ _ _ _ _ _ => ?_
+                      ecall3 hs.ctorGet_ok Δ lps k s 0#32 m5 _ hm5
+                        fun l2 m6 hm6 _ hdl2 _ _ _ _ _ _ _ _ _ _ => ?_
+                      ecall3 hs.litEq_ok Δ lps k pool3 l1 l2 v1 v2 m6 _ hm6
+                        (hdl1 rfl v1 hdTE) (hdl2 rfl v2 hdSE) fun leq m7 hm7 hle => ?_
                       dsimp only
                       refine hQ true (if leq ≠ 0#32 then 1#32 else 0#32) 0#32 m7 hm7 fun _ h1' => ?_
                       by_cases hl0 : leq ≠ 0#32
-                      · exact hle hl0 t s t' s' A hdt hds htT
+                      · have hveq := hle hl0; subst hveq; exact htT
                       · rw [ite_eq_right hl0] at h1'; cases h1'
                     · rw [ite_eq_right h9]; exact hQ true 2#32 0#32 m4 hm4 fun _ hc => by cases hc
             · rw [ite_eq_right hks]; exact hQ true 2#32 0#32 m4 hm4 fun _ hc => by cases hc
 
-theorem rank10_etaExpandIota {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt e e' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ e e')
+theorem rank10_etaExpandIota {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt e e' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ e e')
     (heT : env.HasType lps.length Δ.toVCtx e' A)
-    (hQ : ∀ ok hv r err m', inv Δ k m' →
-      (ok = true → hv = true → ∃ r', denVOf env lkenv lps denE Δ r r' ∧
+    (hQ : ∀ ok hv r err m', inv Δ lps k m' →
+      (ok = true → hv = true → ∃ r', denVOf env lkenv lps den.expr Δ r r' ∧
         env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (ok, hv, r, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 10 0) "lean__tc_eta_expand_iota_reduce_recursor" t3 tExpOE
       (rt, tc, e, ()) m Q (fun _ _ _ _ => False) := by
@@ -984,8 +1034,8 @@ theorem rank10_etaExpandIota {env lkenv lps tc inv denE denU M wr Γext fl}
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hmemW : lk_tc_whnf ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
-  have hmemR : lk_tc_reduce_recursor ∈ lkTcFullRecMod.fns :=
-    lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
+  have hmemR : lk_tc_inductive_reduce_rec ∈ lkTcFullRecMod.fns :=
+    lkTcFullRecMod_mem_recRem (by dsimp only [lkTcRecursorRemFns]; mlist3)
   have hpos := kBudget_pos M k 10 0
   rw [show kBudget M k 10 0 = (kBudget M k 10 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_eta_expand_iota_reduce_recursor) hmem ?_
@@ -999,19 +1049,19 @@ theorem rank10_etaExpandIota {env lkenv lps tc inv denE denU M wr Γext fl}
         (hfull.lkWhnf_ok hk hm' hd' hT' hQ'))
     (fun hm' hd' hT' hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemR
-        (rank9_lkReduceRecursor hs hdI hfull hk hm' hd' hT' hQ')) hQ
+        (rank8_lkInductiveReduceRec hs hdI hfull hk hm' hd' hT' hQ')) hQ
 
-theorem rank11_tryEtaExpansion {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem rank11_tryEtaExpansion {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 11 0) "lean__tc_try_eta_expansion_core" t4 tExpB
@@ -1044,15 +1094,15 @@ theorem rank11_tryEtaExpansion {env lkenv lps tc inv denE denU M wr Γext fl}
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemE
         (rank10_etaExpandIota hs hdI hdE hfull hk hm' hd' hT' hQ')) hQ
 
-theorem rank5_tryEtaStruct {env lkenv lps tc inv denE M Γext fl}
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem rank5_tryEtaStruct {env lkenv tc inv den M Γext fl}
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 5 0) "lean__tc_try_eta_struct_core" t4 tExpB
@@ -1060,8 +1110,6 @@ theorem rank5_tryEtaStruct {env lkenv lps tc inv denE M Γext fl}
   have hmem : lean__tc_try_eta_struct_core ∈ lkTcDefEqExtFns := by
     dsimp only [lkTcDefEqExtFns]; mlist3
   have hmemI : lk_tc_infer ∈ lkTcFullRecMod.fns :=
-    lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
-  have hmemW : lk_tc_whnf ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hmemD : lean__tc_is_def_eq ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
@@ -1073,28 +1121,26 @@ theorem rank5_tryEtaStruct {env lkenv lps tc inv denE M Γext fl}
     (fun hm' hd' hpre hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemI
         (hfull.lkInfer_ok hk hm' hd' hpre hQ'))
-    (fun hm' hd' hT' hQ' =>
-      lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemW
-        (hfull.lkWhnf_ok hk hm' hd' hT' hQ'))
     (fun hm' ha hb haT hbT hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemD
         (hfull.isDefEq_ok hk hm' ha hb haT hbT hQ')) hQ
 
-theorem rank4_lazyDeltaStep {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt a b a' b' A Ts m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hda : denVOf env lkenv lps denE Δ a a')
-    (hdb : denVOf env lkenv lps denE Δ b b')
+theorem rank4_lazyDeltaStep {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt a b a' b' A Ts m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hda : denVOf env lkenv lps den.expr Δ a a')
+    (hdb : denVOf env lkenv lps den.expr Δ b b')
     (haT : env.HasType lps.length Δ.toVCtx a' A)
     (hbT : env.HasType lps.length Δ.toVCtx b' Ts)
-    (hQ : ∀ a1 b1 st err m', inv Δ k m' →
+    (hQ : ∀ a1 b1 st err m', inv Δ lps k m' →
       (err = 0#32 →
         (st = 2#32 → env.IsDefEq lps.length Δ.toVCtx a' b' A) ∧
         (st ≠ 2#32 → st ≠ 3#32 →
-          ∃ a1' b1', denVOf env lkenv lps denE Δ a1 a1' ∧ denVOf env lkenv lps denE Δ b1 b1' ∧
+          ∃ a1' b1', denVOf env lkenv lps den.expr Δ a1 a1' ∧
+            denVOf env lkenv lps den.expr Δ b1 b1' ∧
             env.IsDefEq lps.length Δ.toVCtx a' a1' A ∧
             env.IsDefEq lps.length Δ.toVCtx b' b1' Ts)) →
       Q (a1, b1, st, err, ()) m') :
@@ -1108,6 +1154,8 @@ theorem rank4_lazyDeltaStep {env lkenv lps tc inv denE denU M wr Γext fl}
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hmemA : lean__tc_is_def_eq_args ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
+  have hmemU : lean__tc_try_unfold_proj_app ∈ lkTcFullRecMod.fns :=
+    lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hpos := kBudget_pos M k 4 0
   rw [show kBudget M k 4 0 = (kBudget M k 4 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_lazy_delta_reduction_step) hmem ?_
@@ -1119,23 +1167,27 @@ theorem rank4_lazyDeltaStep {env lkenv lps tc inv denE denU M wr Γext fl}
     (fun hm' hx hxT hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemW
         (hfull.lkWhnfCore_ok hk hm' hx hxT hQ'))
-    (fun hm' hx hy hxT hyT hQ' =>
+    (fun hm' hsame hx hy hxT hyT hQ' =>
       lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemA
-        (rank2_isDefEqArgs hdE hfull hk hm' hx hy hxT hyT hQ')) hQ
+        (rank2_isDefEqArgs hdE hfull hk hm' hsame hx hy hxT hyT hQ'))
+    (fun hm' hx hxT hQ' =>
+      lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemU
+        (hfull.tryUnfoldProjApp_ok hk hm' hx hxT hQ')) hQ
 
-theorem rank5_lazyDeltaProj {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt te se sn idx snN idxN teE seE tN' sN' A Ts m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdte : denE te teE) (hdse : denE se seE)
+theorem rank5_lazyDeltaProj {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt te se sn idx snN idxN teE seE tN' sN' A Ts m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdte : den.expr te teE) (hdse : den.expr se seE)
+    (hsn : den.name sn snN) (hidx : den.nat idx idxN)
     (htrT : TrExprS env lkenv lps Δ (.proj snN idxN teE) tN')
     (htrS : TrExprS env lkenv lps Δ (.proj snN idxN seE) sN')
     (htT : env.HasType lps.length Δ.toVCtx tN' A)
     (hsT : env.HasType lps.length Δ.toVCtx sN' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx tN' sN' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 5 0) "lean__tc_lazy_delta_proj_reduction" t6 tExpB
@@ -1160,37 +1212,42 @@ theorem rank5_lazyDeltaProj {env lkenv lps tc inv denE denU M wr Γext fl}
     rcases Nat.eq_or_lt_of_le hk' with rfl | hlt
     · exact kBudget_sub1_rank (by omega) (Nat.zero_le M)
     · exact kBudget_sub1_fuel hlt (by omega) (Nat.zero_le M)
-  exact hdE.lazy_delta_proj_realizes (extSub_stepPrev Γext _) hm hdte hdse htrT htrS htT hsT
+  exact hdE.lazy_delta_proj_realizes (extSub_stepPrev Γext _) hm hdte hdse hsn hidx
+    htrT htrS htT hsT
     (fun hk' hm' ha hb haT hbT hQ' =>
       lkTcFullStepPrev_fn (hltS hk') hmemS
         (rank4_lazyDeltaStep hmE hs hdE hfull (Nat.le_trans hk' hk) hm' ha hb haT hbT hQ'))
-    (fun hk' hm' hc hcT hQ' =>
+    (fun hk' hm' hc hsn0 hidx0 hdeqC htrP hprojT hQ' =>
       lkTcFullStepPrev_fn (hltS hk') hmemP
-        (rank4_lkReduceProjCore hs hdI hfull (Nat.le_trans hk' hk) hm' hc hcT hQ'))
+        (rank4_lkReduceProjCore hs hdI hfull (Nat.le_trans hk' hk) hm' hc hsn0 hidx0 hdeqC htrP
+          hprojT hQ'))
     (fun hk' hm' ha hb haT hbT hQ' =>
       lkTcFullStepPrev_fn (hltD hk') hmemD
         (hfull.cut.isDefEqCore_ok (Nat.le_trans hk' hk) hm' ha hb haT hbT hQ')) hQ
 
-private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {Δ rt a0' b0' A Ts Q} (kOut k : Nat) (hkOut : kOut ≤ fl) (hk : k ≤ kOut)
-    (hQ : ∀ a1 b1 st err m', inv Δ kOut m' →
+private theorem lazyDeltaLoop_sound_aux {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {Δ lps rt b0 a0' b0' A Ts Q} (hdb0 : denVOf env lkenv lps den.expr Δ b0 b0')
+    (kOut k : Nat) (hkOut : kOut ≤ fl) (hk : k ≤ kOut)
+    (hQ : ∀ a1 b1 st err m', inv Δ lps kOut m' →
       (err = 0#32 →
         (st = 1#32 → env.IsDefEq lps.length Δ.toVCtx a0' b0' A) ∧
         (st = 2#32 →
-          ∃ a1' b1', denVOf env lkenv lps denE Δ a1 a1' ∧ denVOf env lkenv lps denE Δ b1 b1' ∧
+          ∃ a1' b1', denVOf env lkenv lps den.expr Δ a1 a1' ∧
+            denVOf env lkenv lps den.expr Δ b1 b1' ∧
             env.IsDefEq lps.length Δ.toVCtx a0' a1' A ∧
             env.IsDefEq lps.length Δ.toVCtx b0' b1' Ts)) →
       Q (a1, b1, st, err, ()) m')
-    (a b : BitVec 64) (a' b' : VExpr) (m : Mem 64) (hm : inv Δ k m)
-    (hda : denVOf env lkenv lps denE Δ a a') (hdb : denVOf env lkenv lps denE Δ b b')
+    (a b : BitVec 64) (a' b' : VExpr) (m : Mem 64) (hm : inv Δ lps k m)
+    (hda : denVOf env lkenv lps den.expr Δ a a') (hdb : denVOf env lkenv lps den.expr Δ b b')
     (hdeqA : env.IsDefEq lps.length Δ.toVCtx a0' a' A)
     (hdeqB : env.IsDefEq lps.length Δ.toVCtx b0' b' Ts) :
     leanTcLazyDeltaLoop (lkTcFullStepPrev Γext (kBudget M kOut 6 0 - 1)) rt tc Q (k + 1) a b m := by
+  have hwf := hs.inv_ctx_wf Δ lps k m hm
   have haT : env.HasType lps.length Δ.toVCtx a' A := hdeqA.refl_r
   have hbT : env.HasType lps.length Δ.toVCtx b' Ts := hdeqB.refl_r
   have hmemOff : lean__tc_is_def_eq_offset ∈ lkTcFullRecMod.fns :=
@@ -1202,7 +1259,7 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
   have hmemStep : lean__tc_lazy_delta_reduction_step ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_defEqExt (by dsimp only [lkTcDefEqExtFns]; mlist3)
   dsimp only [leanTcLazyDeltaLoop]
-  obtain ⟨flV, Rfl, hmfl, hfle, hupd⟩ := hs.inv_fuel Δ k m hm
+  obtain ⟨flV, Rfl, hmfl, hfle, hupd⟩ := hs.inv_fuel Δ lps k m hm
   refine ⟨flV, Rfl, hmfl, ?_⟩
   by_cases hfl0 : flV = 0#64
   · rw [ite_eq_left hfl0]
@@ -1219,10 +1276,10 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
       have hk'lt : k' < kOut := by omega
       have hk'le : k' ≤ kOut := Nat.le_of_lt hk'lt
       have hk'fl : k' ≤ fl := Nat.le_trans hk'le hkOut
-      have hm1' : inv Δ k' m1 := hs.inv_mono (by omega) (hupd hfl0 m1 hm1)
+      have hm1' : inv Δ lps k' m1 := hs.inv_mono (by omega) (hupd hfl0 m1 hm1)
       have hbf : ∀ {rk'}, rk' ≤ 11 → kBudget M k' rk' 0 ≤ kBudget M kOut 6 0 - 1 := fun {rk'} hrk =>
         kBudget_sub1_fuel hk'lt hrk (Nat.zero_le M)
-      have hretErr : ∀ x y ec m', inv Δ k' m' →
+      have hretErr : ∀ x y ec m', inv Δ lps k' m' →
           cDec1N (lkTcFullStepPrev Γext (kBudget M kOut 6 0 - 1)) rt 4
             (fun m'' => Q (x, y, 3#32, ec, ()) m'') m' := fun x y ec m' hm' =>
         fullDec1N_inv hs 4 hm' fun m'' hm'' =>
@@ -1242,7 +1299,7 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
               else if st = 3#32 then
                 cDec1N Γp rt 4 (cDec1N Γp rt 2 (fun m'' => Q (a', b', 0#32, 0#32, ()) m'')) m3
               else cDec1N Γp rt 2 (leanTcLazyDeltaLoop Γp rt tc Q (k' + 1) a' b') m3) m2) m'
-      have hdoStep : ∀ m', inv Δ k' m' → doStepB m' := fun m' hm' => by
+      have hdoStep : ∀ m', inv Δ lps k' m' → doStepB m' := fun m' hm' => by
         dsimp only [doStepB, Γp]
         refine cCall_fullRec_fn (hbf (by omega)) hmemStep
           (rank4_lazyDeltaStep hmE hs hdE hfull hk'fl hm' hda hdb haT hbT
@@ -1267,7 +1324,7 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
             · rw [ite_eq_left hs2]
               have hEqAB : env.IsDefEq lps.length Δ.toVCtx a' b' A := hEq2 hs2
               have hB0B : env.IsDefEq lps.length Δ.toVCtx b' b0' A :=
-                hmE.defeq_cast (.symm hdeqB) hEqAB.refl_r
+                hmE.defeq_cast hwf hdb hdb0 (.symm hdeqB) hEqAB.refl_r
               exact fullDec1N_inv hs 4 hm3 fun m4 hm4 => fullDec1N_inv hs 2 hm4 fun m5 hm5 =>
                 hQ a1 b1 1#32 0#32 m5 (hs.inv_mono hk'le hm5) fun _ =>
                   ⟨fun _ => .trans hdeqA (.trans hEqAB hB0B), fun hc => by cases hc⟩
@@ -1279,7 +1336,7 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
               · rw [ite_eq_right hs3]
                 obtain ⟨a1', b1', hda1, hdb1, hdaEq, hdbEq⟩ := hCont hs2 hs3
                 exact fullDec1N_inv hs 2 hm3 fun m4 hm4 =>
-                  lazyDeltaLoop_sound_aux hmE hs hdI hdE hfull kOut k' hkOut hk'le hQ
+                  lazyDeltaLoop_sound_aux hmE hs hdI hdE hfull hdb0 kOut k' hkOut hk'le hQ
                     a1 b1 a1' b1' m4 hm4 hda1 hdb1 (.trans hdeqA hdaEq) (.trans hdeqB hdbEq)
       let tryNatB (m' : Mem 64) : Prop :=
         cCall1 Γp "lk_tc_reduce_nat" t2 i64 (tc, a, ()) (fun tvRaw =>
@@ -1306,7 +1363,7 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
                   else cDec1N Γp rt 4
                     (cDec Γp rt tv
                       (fun m'' => Q (a, b, if eq then 1#32 else 0#32, 0#32, ()) m'')) m2))) m'
-      have htryNat : ∀ m', inv Δ k' m' → tryNatB m' := fun m' hm' => by
+      have htryNat : ∀ m', inv Δ lps k' m' → tryNatB m' := fun m' hm' => by
         dsimp only [tryNatB, Γp]
         refine cCall_fullRec_fn (hbf (by omega)) hmemNat
           (rank5_lkReduceNat hs hdI hfull hk'fl hm' hda haT fun tvRaw m2 hm2 htv => ?_)
@@ -1323,18 +1380,19 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
           cases ok
           · simp only [↓reduceIte]
             exact fullDec1N_inv hs 4 hm4 fun m5 hm5 => by
-              ecall3 hs.dec_ok Δ k' rt svRaw m5 _ hm5 fun _ m6 hm6 =>
+              ecall3 hs.dec_ok Δ lps k' rt svRaw m5 _ hm5 fun _ m6 hm6 =>
                 hQ a b 3#32 err m6 (hs.inv_mono hk'le hm6) fun _ =>
                   ⟨fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
           · simp only [Bool.true_eq_false, ↓reduceIte]
             exact fullDec1N_inv hs 4 hm4 fun m5 hm5 => by
-              ecall3 hs.dec_ok Δ k' rt svRaw m5 _ hm5 fun _ m6 hm6 =>
+              ecall3 hs.dec_ok Δ lps k' rt svRaw m5 _ hm5 fun _ m6 hm6 =>
                 hQ a b (if eq then 1#32 else 0#32) 0#32 m6 (hs.inv_mono hk'le hm6) fun _ =>
                   ⟨fun h1 => by
                     cases eq
                     · cases h1
                     · have hAsv := heq rfl rfl
-                      have hB0sv := hmE.defeq_cast (.symm (.trans hdeqB hdeqSv)) hAsv.refl_r
+                      have hB0sv := hmE.defeq_cast hwf hdsv hdb0
+                        (.symm (.trans hdeqB hdeqSv)) hAsv.refl_r
                       exact .trans hdeqA (.trans hAsv hB0sv),
                    fun h2 => by cases eq <;> cases h2⟩
         · obtain ⟨tv', hdtv, hdeqTv⟩ := htv htv0
@@ -1344,18 +1402,18 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
           cases ok
           · simp only [↓reduceIte]
             exact fullDec1N_inv hs 4 hm3 fun m4 hm4 => by
-              ecall3 hs.dec_ok Δ k' rt tvRaw m4 _ hm4 fun _ m5 hm5 =>
+              ecall3 hs.dec_ok Δ lps k' rt tvRaw m4 _ hm4 fun _ m5 hm5 =>
                 hQ a b 3#32 err m5 (hs.inv_mono hk'le hm5) fun _ =>
                   ⟨fun hc => absurd hc (by decide), fun hc => absurd hc (by decide)⟩
           · simp only [Bool.true_eq_false, ↓reduceIte]
             exact fullDec1N_inv hs 4 hm3 fun m4 hm4 => by
-              ecall3 hs.dec_ok Δ k' rt tvRaw m4 _ hm4 fun _ m5 hm5 =>
+              ecall3 hs.dec_ok Δ lps k' rt tvRaw m4 _ hm4 fun _ m5 hm5 =>
                 hQ a b (if eq then 1#32 else 0#32) 0#32 m5 (hs.inv_mono hk'le hm5) fun _ =>
                   ⟨fun h1 => by
                     cases eq
                     · cases h1
                     · have hTvb := heq rfl rfl
-                      have hB0b := hmE.defeq_cast (.symm hdeqB) hTvb.refl_r
+                      have hB0b := hmE.defeq_cast hwf hdb hdb0 (.symm hdeqB) hTvb.refl_r
                       exact .trans hdeqA (.trans hdeqTv (.trans hTvb hB0b)),
                    fun h2 => by cases eq <;> cases h2⟩
       refine cCall_fullRec_fn (hbf (by omega)) hmemOff
@@ -1369,14 +1427,15 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
             hQ a b rOff 0#32 m3 (hs.inv_mono hk'le hm3) fun _ =>
               ⟨fun h1 => by
                 have hEqAB := hrOff rfl h1
-                exact .trans hdeqA (.trans hEqAB (hmE.defeq_cast (.symm hdeqB) hEqAB.refl_r)),
+                exact .trans hdeqA
+                  (.trans hEqAB (hmE.defeq_cast hwf hdb hdb0 (.symm hdeqB) hEqAB.refl_r)),
                fun h2 => absurd h2 hne2⟩
         · rw [ite_eq_right hne2]
-          ecall3 hs.hasFvar_ok Δ k' a m2 _ hm2 fun (hfa, ()) m3 hm3 => ?_; dsimp only
-          have hchkEager : ∀ m4, inv Δ k' m4 →
+          ecall3 hs.hasFvar_ok Δ lps k' a m2 _ hm2 fun (hfa, ()) m3 hm3 => ?_; dsimp only
+          have hchkEager : ∀ m4, inv Δ lps k' m4 →
               mRd32 (tc + 36#64) (fun er m5 =>
                 if er ≠ 0#32 then tryNatB m5 else doStepB m5) m4 := fun m4 hm4 => by
-            obtain ⟨er, Rer, hmer, _⟩ := hs.inv_eager Δ k' m4 hm4
+            obtain ⟨er, Rer, hmer, _⟩ := hs.inv_eager Δ lps k' m4 hm4
             refine ⟨er, Rer, hmer, ?_⟩; dsimp only
             by_cases her : er ≠ 0#32
             · rw [ite_eq_left her]; exact htryNat m4 hm4
@@ -1384,28 +1443,29 @@ private theorem lazyDeltaLoop_sound_aux {env lkenv lps tc inv denE denU M wr Γe
           by_cases hfa0 : hfa ≠ 0#32
           · rw [ite_eq_left hfa0]; exact hchkEager m3 hm3
           · rw [ite_eq_right hfa0]
-            ecall3 hs.hasFvar_ok Δ k' b m3 _ hm3 fun (hfb, ()) m4 hm4 => ?_; dsimp only
+            ecall3 hs.hasFvar_ok Δ lps k' b m3 _ hm3 fun (hfb, ()) m4 hm4 => ?_; dsimp only
             by_cases hfb0 : hfb ≠ 0#32
             · rw [ite_eq_left hfb0]; exact hchkEager m4 hm4
             · rw [ite_eq_right hfb0]; exact htryNat m4 hm4
 termination_by k
 
-theorem rank6_lazyDeltaReduction {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hfull : TcFullCicAt env lkenv lps tc inv denE M Γext fl)
-    {k Δ rt a0 b0 a0' b0' A Ts m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hda : denVOf env lkenv lps denE Δ a0 a0')
-    (hdb : denVOf env lkenv lps denE Δ b0 b0')
+theorem rank6_lazyDeltaReduction {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hfull : TcFullCicAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt a0 b0 a0' b0' A Ts m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hda : denVOf env lkenv lps den.expr Δ a0 a0')
+    (hdb : denVOf env lkenv lps den.expr Δ b0 b0')
     (haT : env.HasType lps.length Δ.toVCtx a0' A)
     (hbT : env.HasType lps.length Δ.toVCtx b0' Ts)
-    (hQ : ∀ a1 b1 st err m', inv Δ k m' →
+    (hQ : ∀ a1 b1 st err m', inv Δ lps k m' →
       (err = 0#32 →
         (st = 1#32 → env.IsDefEq lps.length Δ.toVCtx a0' b0' A) ∧
         (st = 2#32 →
-          ∃ a1' b1', denVOf env lkenv lps denE Δ a1 a1' ∧ denVOf env lkenv lps denE Δ b1 b1' ∧
+          ∃ a1' b1', denVOf env lkenv lps den.expr Δ a1 a1' ∧
+            denVOf env lkenv lps den.expr Δ b1 b1' ∧
             env.IsDefEq lps.length Δ.toVCtx a0' a1' A ∧
             env.IsDefEq lps.length Δ.toVCtx b0' b1' Ts)) →
       Q (a1, b1, st, err, ()) m') :
@@ -1417,54 +1477,55 @@ theorem rank6_lazyDeltaReduction {env lkenv lps tc inv denE denU M wr Γext fl}
   rw [show kBudget M k 6 0 = (kBudget M k 6 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_lazy_delta_reduction) hmem ?_
   dsimp only [lkTcDefEqExtStepEnv, lean__tc_lazy_delta_reduction, leanTcLazyDeltaReductionSpec]
-  exact ⟨k + 1, lazyDeltaLoop_sound_aux hmE hs hdI hdE hfull k k hk (Nat.le_refl k) hQ
+  exact ⟨k + 1, lazyDeltaLoop_sound_aux hmE hs hdI hdE hfull hdb k k hk (Nat.le_refl k) hQ
     a0 b0 a0' b0' m hm hda hdb haT hbT⟩
 
 /-- **Rank-0 `fuelCut` Step Proof #3 (`lean__tc_is_unit_like`):**
 - At `k = 0`: `scopedRecDepthEnter` rejects `flV = 0#64` immediately (`ok = false`).
 - At `k = f + 1`: `scopedRecDepthEnter` strictly decrements `tc->fuel` to `≤ f`, runs
-  `lk_tc_whnf` and `leanTcUnitPiLoop` using `hprev f`, and restores `lctx` + `rec_depth`! -/
-theorem fuelCut_isUnitLike {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hprev : ∀ fl' < fl, TcFullCicAt env lkenv lps tc inv denE M Γext fl')
-    {k Δ rt ty ty' w m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hd : denVOf env lkenv lps denE Δ ty ty')
+  `lk_tc_whnf` and `leanTcUnitPiLoop` (passing recursive `lean__tc_is_unit_like` at `f < f + 1`
+  alongside `lk_tc_whnf` and `lk_tc_is_prop` via `hprev f`!), and restores `lctx` + `rec_depth`! -/
+theorem fuelCut_isUnitLike {env lkenv tc inv den M Γext fl}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hprev : ∀ fl' < fl, TcFullCicAt env lkenv tc inv den M Γext fl')
+    {k Δ lps rt ty ty' w m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : denVOf env lkenv lps den.expr Δ ty ty')
     (htyT : env.HasType lps.length Δ.toVCtx ty' (.sort w))
-    (hQ : ∀ ok res err m', inv Δ k m' →
+    (hQ : ∀ ok res err m', inv Δ lps k m' →
       (ok = true → res = true → env.IsUnitLike lps.length Δ.toVCtx ty') →
       Q (ok, res, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_is_unit_like" t3 tExpB
       (rt, tc, ty, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lean__tc_is_unit_like ∈ lkTcDefEqExtFns := by
     dsimp only [lkTcDefEqExtFns]; mlist3
+  have hmemU : lean__tc_is_unit_like ∈ lkTcFullRecMod.fns :=
+    lkTcFullRecMod_mem_defEqExt hmem
   have hmemW : lk_tc_whnf ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hmemP : lk_tc_is_prop ∈ lkTcFullRecMod.fns :=
-    lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
-  have hmemI : lk_tc_infer ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hpos := kBudget_pos M k 0 0
   rw [show kBudget M k 0 0 = (kBudget M k 0 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_is_unit_like) hmem ?_
   dsimp only [lkTcDefEqExtStepEnv, lean__tc_is_unit_like, leanTcIsUnitLikeSpec, scopedRecDepthEnter]
-  obtain ⟨err0, Re0, hme0⟩ := hs.inv_err Δ k m hm
+  obtain ⟨err0, Re0, hme0⟩ := hs.inv_err Δ lps k m hm
   refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
   by_cases herr0 : err0 ≠ 0#32
   · rw [ite_eq_left herr0]
     exact fullErrCode_inv hs hm fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc
   · rw [ite_eq_right herr0]
-    obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec Δ k m hm
+    obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec Δ lps k m hm
     refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
     by_cases hult : rd.ult maxRd = false
     · rw [ite_eq_left hult]
-      ecall3 hs.setErr_ok Δ k 14#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
+      ecall3 hs.setErr_ok Δ lps k 14#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
         fullErrCode_inv hs hm1 fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc
     · rw [ite_eq_right hult]
       have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
       by_cases hfl0 : flV = 0#64
       · rw [ite_eq_left hfl0]
-        ecall3 hs.setErr_ok Δ k 17#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
+        ecall3 hs.setErr_ok Δ lps k 17#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
           fullErrCode_inv hs hm1 fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc
       · rw [ite_eq_right hfl0]; intro m0 hm0
         have hflpos : 0 < flV.toNat := by
@@ -1474,13 +1535,13 @@ theorem fuelCut_isUnitLike {env lkenv lps tc inv denE denU M wr Γext fl}
         | succ f =>
           have hff : f < fl := by omega
           have hpf := hprev f hff
-          have hm0f : inv Δ f m0 := hs.inv_mono (by omega) (hokR hultT hfl0 m0 hm0)
-          obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ f m0 hm0f
+          have hm0f : inv Δ lps f m0 := hs.inv_mono (by omega) (hokR hultT hfl0 m0 hm0)
+          obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ lps f m0 hm0f
           refine ⟨st, R1, h1, pool, R3, h3, ?_⟩
           dsimp only [mScopedLctxEnter]
-          obtain ⟨sh, sn, Rl, hml, hrestL⟩ := hs.inv_lctx_save Δ f m0 hm0f
+          obtain ⟨sh, sn, Rl, hml, hrestL⟩ := hs.inv_lctx_save Δ lps f m0 hm0f
           refine ⟨sh, sn, Rl, hml, ?_⟩
-          ecall3 hs.inc_ok Δ f sh m0 _ hm0f fun m1 hm1 => ?_
+          ecall3 hs.inc_ok Δ lps f sh m0 _ hm0f fun m1 hm1 => ?_
           have hbf3 := kBudget_sub1_fuel (M := M) (fl' := f) (fl := f + 1)
             (rk' := 3) (rk := 0) (md' := 0) (md := 0) (Nat.lt_succ_self f) (by omega)
             (Nat.zero_le M)
@@ -1490,7 +1551,7 @@ theorem fuelCut_isUnitLike {env lkenv lps tc inv denE denU M wr Γext fl}
           · dsimp only [mScopedLctxExit]
             obtain ⟨cur, oldN, R', hmr', hrest'⟩ := hrestL Δ f m3 hm3
             refine ⟨cur, oldN, R', hmr', fun m4 hm4 => ?_⟩
-            ecall3 hs.dec_ok Δ f rt cur m4 _ (hrest' m4 hm4) fun _ m5 hm5 =>
+            ecall3 hs.dec_ok Δ lps f rt cur m4 _ (hrest' m4 hm4) fun _ m5 hm5 =>
               fullRecDepthExit_inv hs hm5 fun m6 hm6 =>
                 hQ false false ec m6 (hs.inv_mono (Nat.le_succ f) hm6) fun hc => by cases hc
           · obtain ⟨ind', hdInd, hdeqInd⟩ := hind hraw
@@ -1500,17 +1561,17 @@ theorem fuelCut_isUnitLike {env lkenv lps tc inv denE denU M wr Γext fl}
               (fun hm' hd' hpre' hQ' =>
                 lkTcFullStepPrev_fn (kBudget_sub1_fuel (Nat.lt_succ_self f) (by omega)
                   (Nat.zero_le M)) hmemP (hpf.lkIsProp_ok (Nat.le_refl f) hm' hd' hpre' hQ'))
-              (fun hm' hd' hpre' hQ' =>
+              (fun hm' hd' hT' hQ' =>
                 lkTcFullStepPrev_fn (kBudget_sub1_fuel (Nat.lt_succ_self f) (by omega)
-                  (Nat.zero_le M)) hmemI (hpf.lkInfer_ok (Nat.le_refl f) hm' hd' hpre' hQ'))
+                  (Nat.zero_le M)) hmemU (hpf.cut.isUnitLike_ok (Nat.le_refl f) hm' hd' hT' hQ'))
               (fun ok res err m' hm' hok =>
                 hQ ok res err m' (hs.inv_mono (Nat.le_succ f) hm') hok)
 
-private theorem defEqCoreClean_ok {env lkenv lps tc inv denE denU M wr Γext f}
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    {Δ rt tN sN t' s' A Q res m} (hm : inv Δ f m)
+private theorem defEqCoreClean_ok {env lkenv tc inv den M Γext f}
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    {Δ lps rt tN sN t' s' A Q res m} (hm : inv Δ lps f m)
     (hres : res.1 = true → res.2.1 = true → env.IsDefEq lps.length Δ.toVCtx t' s' A)
-    (hQ : ∀ ok eq err m', inv Δ (f + 1) m' →
+    (hQ : ∀ ok eq err m', inv Δ lps (f + 1) m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     leanTcDefEqCoreClean (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
@@ -1518,27 +1579,30 @@ private theorem defEqCoreClean_ok {env lkenv lps tc inv denE denU M wr Γext f}
   rcases res with ⟨ok, eq, err, ⟨⟩⟩
   dsimp only [leanTcDefEqCoreClean]
   refine fullDec1N_inv hs 2 hm fun m1 hm1 => ?_
-  ecall3 hs.dec_ok Δ f rt tN m1 _ hm1 fun _ m2 hm2 => ?_
-  ecall3 hs.dec_ok Δ f rt sN m2 _ hm2 fun _ m3 hm3 => ?_
+  ecall3 hs.dec_ok Δ lps f rt tN m1 _ hm1 fun _ m2 hm2 => ?_
+  ecall3 hs.dec_ok Δ lps f rt sN m2 _ hm2 fun _ m3 hm3 => ?_
   refine fullDec1N_inv hs 2 hm3 fun m4 hm4 => ?_
   exact fullRecDepthExit_inv hs hm4 fun m5 hm5 =>
     hQ ok eq err m5 (hs.inv_mono (Nat.le_succ f) hm5) hres
 
-private theorem defEqCoreFallbacks_ok {env lkenv lps tc inv denE denU M wr Γext f}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hpf : TcFullCicAt env lkenv lps tc inv denE M Γext f)
-    {Δ rt tN sN t' s' tN' sN' A Ts Q m} (hm : inv Δ f m)
-    (hdtN : denVOf env lkenv lps denE Δ tN tN') (hdsN : denVOf env lkenv lps denE Δ sN sN')
+private theorem defEqCoreFallbacks_ok {env lkenv tc inv den M Γext f}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hpf : TcFullCicAt env lkenv tc inv den M Γext f)
+    {Δ lps rt s0 tN sN t' s' tN' sN' A Ts Q m} (hm : inv Δ lps f m)
+    (hds0 : denVOf env lkenv lps den.expr Δ s0 s')
+    (hdtN : denVOf env lkenv lps den.expr Δ tN tN')
+    (hdsN : denVOf env lkenv lps den.expr Δ sN sN')
     (hdeqT : env.IsDefEq lps.length Δ.toVCtx t' tN' A)
     (hdeqS : env.IsDefEq lps.length Δ.toVCtx s' sN' Ts)
-    (hQ : ∀ ok eq err m', inv Δ (f + 1) m' →
+    (hQ : ∀ ok eq err m', inv Δ lps (f + 1) m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     leanTcDefEqCoreFallbacks (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
       rt tc tN sN Q m := by
+  have hwf := hs.inv_ctx_wf Δ lps f m hm
   have hbf : ∀ {rk'}, rk' ≤ 11 → kBudget M f rk' 0 ≤ kBudget M (f + 1) 0 0 - 1 := fun {rk'} hrk =>
     kBudget_sub1_fuel (Nat.lt_succ_self f) hrk (Nat.zero_le M)
   have hmemWC : lk_tc_whnf_core ∈ lkTcFullRecMod.fns :=
@@ -1555,18 +1619,18 @@ private theorem defEqCoreFallbacks_ok {env lkenv lps tc inv denE denU M wr Γext
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hmemUL : lean__tc_is_def_eq_unit_like ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
-  have hclErr : ∀ ec m', inv Δ f m' →
+  have hclErr : ∀ ec m', inv Δ lps f m' →
       leanTcDefEqCoreClean (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) rt tc tN sN Q
         (false, false, ec, ()) m' :=
     fun ec m' hm' => defEqCoreClean_ok hs hm' (fun hc => by cases hc) hQ
-  have hclOk : ∀ m', inv Δ f m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A →
+  have hclOk : ∀ m', inv Δ lps f m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A →
       leanTcDefEqCoreClean (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) rt tc tN sN Q
         (true, true, 0#32, ()) m' := fun m' hm' hNS =>
     defEqCoreClean_ok hs hm' (fun _ _ =>
-      .trans hdeqT (.trans hNS (hmE.defeq_cast (.symm hdeqS) hNS.refl_r))) hQ
+      .trans hdeqT (.trans hNS (hmE.defeq_cast hwf hdsN hds0 (.symm hdeqS) hNS.refl_r))) hQ
   have hsymm : env.IsDefEq lps.length Δ.toVCtx sN' tN' Ts →
       env.IsDefEq lps.length Δ.toVCtx tN' sN' A := fun h =>
-    hmE.defeq_cast (.symm h) hdeqT.refl_r
+    hmE.defeq_cast hwf hdtN hdsN (.symm h) hdeqT.refl_r
   dsimp only [leanTcDefEqCoreFallbacks]
   refine cCall_fullRec_fn (hbf (by omega)) hmemWC
     (hpf.lkWhnfCore_ok (Nat.le_refl f) hm hdtN hdeqT.refl_r fun tNNRaw m1 hm1 htNN => ?_)
@@ -1575,22 +1639,22 @@ private theorem defEqCoreFallbacks_ok {env lkenv lps tc inv denE denU M wr Γext
   refine cCall_fullRec_fn (hbf (by omega)) hmemWC
     (hpf.lkWhnfCore_ok (Nat.le_refl f) hm1 hdsN hdeqS.refl_r fun sNNRaw m2 hm2 hsNN => ?_)
   refine fullAdoptTcRes_inv hs hm2 (fun ec m' hm' => by
-    ecall3 hs.dec_ok Δ f rt tNNRaw m' _ hm' fun _ m3 hm3 => hclErr ec m3 hm3) fun hs0 => ?_
+    ecall3 hs.dec_ok Δ lps f rt tNNRaw m' _ hm' fun _ m3 hm3 => hclErr ec m3 hm3) fun hs0 => ?_
   obtain ⟨sNN', hdsNN, hdeqSNN⟩ := hsNN hs0
   by_cases hchg : tNNRaw ≠ tN ∨ sNNRaw ≠ sN
   · rw [ite_eq_left hchg]
     refine cCall_fullRec_fn (hbf (by omega)) hmemDC
       (hpf.cut.isDefEqCore_ok (Nat.le_refl f) hm2 hdtNN hdsNN hdeqTNN.refl_r ⟨_, hdeqSNN.refl_r⟩
         fun ok eq err m3 hm3 heq => ?_)
-    ecall3 hs.dec_ok Δ f rt sNNRaw m3 _ hm3 fun _ m4 hm4 => ?_
-    ecall3 hs.dec_ok Δ f rt tNNRaw m4 _ hm4 fun _ m5 hm5 =>
+    ecall3 hs.dec_ok Δ lps f rt sNNRaw m3 _ hm3 fun _ m4 hm4 => ?_
+    ecall3 hs.dec_ok Δ lps f rt tNNRaw m4 _ hm4 fun _ m5 hm5 =>
       defEqCoreClean_ok hs hm5 (fun hok heqT => by
         have hEq := heq hok heqT
-        have hS := hmE.defeq_cast (.symm (.trans hdeqS hdeqSNN)) hEq.refl_r
+        have hS := hmE.defeq_cast hwf hdsNN hds0 (.symm (.trans hdeqS hdeqSNN)) hEq.refl_r
         exact .trans hdeqT (.trans hdeqTNN (.trans hEq hS))) hQ
   · rw [ite_eq_right hchg]
-    ecall3 hs.dec_ok Δ f rt sNNRaw m2 _ hm2 fun _ m3 hm3 => ?_
-    ecall3 hs.dec_ok Δ f rt tNNRaw m3 _ hm3 fun _ m4 hm4 => ?_
+    ecall3 hs.dec_ok Δ lps f rt sNNRaw m2 _ hm2 fun _ m3 hm3 => ?_
+    ecall3 hs.dec_ok Δ lps f rt tNNRaw m3 _ hm3 fun _ m4 hm4 => ?_
     refine cCall_fullRec_fn (hbf (by omega)) hmemApp
       (rank2_isDefEqApp hdE hpf (Nat.le_refl f) hm4 hdtN hdsN hdeqT.refl_r ⟨_, hdeqS.refl_r⟩
         fun ok1 a1 err1 m5 hm5 ha1 => ?_); dsimp only
@@ -1636,8 +1700,8 @@ private theorem defEqCoreFallbacks_ok {env lkenv lps tc inv denE denU M wr Γext
                           · rw [ite_eq_left hsl1ne]
                             exact defEqCoreClean_ok hs hm10 (fun _ hdec => by
                               have hNS := hsl1 rfl (of_decide_eq_true hdec)
-                              exact .trans hdeqT
-                                (.trans hNS (hmE.defeq_cast (.symm hdeqS) hNS.refl_r))) hQ
+                              exact .trans hdeqT (.trans hNS
+                                (hmE.defeq_cast hwf hdsN hds0 (.symm hdeqS) hNS.refl_r))) hQ
                           · rw [ite_eq_right hsl1ne]
                             refine cCall_fullRec_fn (hbf (by omega)) hmemStr
                               (hpf.tryStrLitExp_ok (Nat.le_refl f) hm10 hdsN hdtN hdeqS.refl_r
@@ -1649,8 +1713,8 @@ private theorem defEqCoreFallbacks_ok {env lkenv lps tc inv denE denU M wr Γext
                               · rw [ite_eq_left hsl2ne]
                                 exact defEqCoreClean_ok hs hm11 (fun _ hdec => by
                                   have hNS := hsymm (hsl2 rfl (of_decide_eq_true hdec))
-                                  exact .trans hdeqT
-                                    (.trans hNS (hmE.defeq_cast (.symm hdeqS) hNS.refl_r))) hQ
+                                  exact .trans hdeqT (.trans hNS
+                                    (hmE.defeq_cast hwf hdsN hds0 (.symm hdeqS) hNS.refl_r))) hQ
                               · rw [ite_eq_right hsl2ne]
                                 obtain ⟨tNE, hdTNE, htrTN⟩ := hdtN
                                 obtain ⟨sNE, hdSNE, htrSN⟩ := hdsN
@@ -1660,52 +1724,56 @@ private theorem defEqCoreFallbacks_ok {env lkenv lps tc inv denE denU M wr Γext
                                     fun ok8 ul err8 m12 hm12 hul => ?_)
                                 exact defEqCoreClean_ok hs hm12 (fun hok hu => by
                                   have hNS := hul hok hu
-                                  exact .trans hdeqT
-                                    (.trans hNS (hmE.defeq_cast (.symm hdeqS) hNS.refl_r))) hQ
+                                  exact .trans hdeqT (.trans hNS
+                                    (hmE.defeq_cast hwf ⟨sNE, hdSNE, htrSN⟩ hds0
+                                      (.symm hdeqS) hNS.refl_r))) hQ
                       · simp only [↓reduceIte]; exact hclOk m9 hm9 (hsymm (hes2 rfl rfl))
                   · simp only [↓reduceIte]; exact hclOk m8 hm8 (hes1 rfl rfl)
               · simp only [↓reduceIte]; exact hclOk m7 hm7 (hsymm (he2 rfl rfl))
           · simp only [↓reduceIte]; exact hclOk m6 hm6 (he1 rfl rfl)
       · simp only [↓reduceIte]; exact hclOk m5 hm5 (ha1 rfl rfl)
 
-private theorem defEqCoreAfterDelta_ok {env lkenv lps tc inv denE denU M wr Γext f}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hpf : TcFullCicAt env lkenv lps tc inv denE M Γext f)
-    {Δ rt tN sN t' s' tN' sN' A Ts Q m} (hm : inv Δ f m)
-    (hdtN : denVOf env lkenv lps denE Δ tN tN') (hdsN : denVOf env lkenv lps denE Δ sN sN')
+private theorem defEqCoreAfterDelta_ok {env lkenv tc inv den M Γext f}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hpf : TcFullCicAt env lkenv tc inv den M Γext f)
+    {Δ lps rt s0 tN sN t' s' tN' sN' A Ts Q m} (hm : inv Δ lps f m)
+    (hds0 : denVOf env lkenv lps den.expr Δ s0 s')
+    (hdtN : denVOf env lkenv lps den.expr Δ tN tN')
+    (hdsN : denVOf env lkenv lps den.expr Δ sN sN')
     (hdeqT : env.IsDefEq lps.length Δ.toVCtx t' tN' A)
     (hdeqS : env.IsDefEq lps.length Δ.toVCtx s' sN' Ts)
-    (hQ : ∀ ok eq err m', inv Δ (f + 1) m' →
+    (hQ : ∀ ok eq err m', inv Δ lps (f + 1) m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     leanTcDefEqCoreAfterDelta (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
       rt tc tN sN Q m := by
+  have hwf := hs.inv_ctx_wf Δ lps f m hm
   obtain ⟨tNE, hdTNE, htrTN⟩ := hdtN
   obtain ⟨sNE, hdSNE, htrSN⟩ := hdsN
-  have hdtN' : denVOf env lkenv lps denE Δ tN tN' := ⟨tNE, hdTNE, htrTN⟩
-  have hdsN' : denVOf env lkenv lps denE Δ sN sN' := ⟨sNE, hdSNE, htrSN⟩
+  have hdtN' : denVOf env lkenv lps den.expr Δ tN tN' := ⟨tNE, hdTNE, htrTN⟩
+  have hdsN' : denVOf env lkenv lps den.expr Δ sN sN' := ⟨sNE, hdSNE, htrSN⟩
   have hbf5 : kBudget M f 5 0 ≤ kBudget M (f + 1) 0 0 - 1 :=
     kBudget_sub1_fuel (Nat.lt_succ_self f) (by omega) (Nat.zero_le M)
   have hmemProj : lean__tc_lazy_delta_proj_reduction ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_defEqExt (by dsimp only [lkTcDefEqExtFns]; mlist3)
-  have hclErr : ∀ ec m', inv Δ f m' →
+  have hclErr : ∀ ec m', inv Δ lps f m' →
       leanTcDefEqCoreClean (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) rt tc tN sN Q
         (false, false, ec, ()) m' :=
     fun ec m' hm' => defEqCoreClean_ok hs hm' (fun hc => by cases hc) hQ
-  have hclOk : ∀ m', inv Δ f m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A →
+  have hclOk : ∀ m', inv Δ lps f m' → env.IsDefEq lps.length Δ.toVCtx tN' sN' A →
       leanTcDefEqCoreClean (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) rt tc tN sN Q
         (true, true, 0#32, ()) m' := fun m' hm' hNS =>
     defEqCoreClean_ok hs hm' (fun _ _ =>
-      .trans hdeqT (.trans hNS (hmE.defeq_cast (.symm hdeqS) hNS.refl_r))) hQ
-  have hfb : ∀ m', inv Δ f m' →
+      .trans hdeqT (.trans hNS (hmE.defeq_cast hwf hdsN' hds0 (.symm hdeqS) hNS.refl_r))) hQ
+  have hfb : ∀ m', inv Δ lps f m' →
       leanTcDefEqCoreFallbacks (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
         rt tc tN sN Q m' := fun m' hm' =>
-    defEqCoreFallbacks_ok hmE hs hdI hdE hpf hm' hdtN' hdsN' hdeqT hdeqS hQ
+    defEqCoreFallbacks_ok hmE hs hdI hdE hpf hm' hds0 hdtN' hdsN' hdeqT hdeqS hQ
   dsimp only [leanTcDefEqCoreAfterDelta]
-  obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ f m hm
+  obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ lps f m hm
   refine ⟨st, R1, h1, pool, R3, h3, ?_⟩
   let Γp := lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)
   let chkProjB (m1 : Mem 64) : Prop :=
@@ -1728,25 +1796,26 @@ private theorem defEqCoreAfterDelta_ok {env lkenv lps tc inv denE denU M wr Γex
                       else if pr = true then
                         leanTcDefEqCoreClean Γp rt tc tN sN Q (true, true, 0#32, ()) m6
                       else leanTcDefEqCoreFallbacks Γp rt tc tN sN Q m6))))) m5))) m4))) m3) m2) m1
-  have hchkProj : ∀ m1, inv Δ f m1 → chkProjB m1 := fun m1 hm1 => by
+  have hchkProj : ∀ m1, inv Δ lps f m1 → chkProjB m1 := fun m1 hm1 => by
     dsimp only [chkProjB, Γp]
-    ecall3 hs.tag_ok Δ f tN m1 _ hm1 fun tt m2 hm2 _ _ _ _ _ _ _ _ ht11 _ _ _ => ?_; dsimp only
+    ecall3 hs.tag_ok Δ lps f tN m1 _ hm1 fun tt m2 hm2 _ _ _ _ _ _ ht11 _ _ _ _ => ?_; dsimp only
     by_cases htt : tt ≠ 11#32
     · rw [ite_eq_left htt]; exact hfb m2 hm2
     · rw [ite_eq_right htt]
       have httEq : tt = 11#32 := Decidable.of_not_not htt
       obtain ⟨sn1, i1, teE, htPEq⟩ := ht11 httEq tNE hdTNE
-      ecall3 hs.tag_ok Δ f sN m2 _ hm2 fun ts m3 hm3 _ _ _ _ _ _ _ _ hs11 _ _ _ => ?_; dsimp only
+      ecall3 hs.tag_ok Δ lps f sN m2 _ hm2 fun ts m3 hm3 _ _ _ _ _ _ hs11 _ _ _ _ => ?_; dsimp only
       by_cases hts : ts ≠ 11#32
       · rw [ite_eq_left hts]; exact hfb m3 hm3
       · rw [ite_eq_right hts]
         have htsEq : ts = 11#32 := Decidable.of_not_not hts
         obtain ⟨sn2, i2, seE, hsPEq⟩ := hs11 htsEq sNE hdSNE
         refine hdE.proj_match_after_delta_ok (extSub_stepPrev Γext _) hm3
-          (htPEq ▸ hdTNE) (hsPEq ▸ hdSNE) hfb fun te se sn2P ti2P m4 hm4 hdte hdse hsn hi => ?_
+          (htPEq ▸ hdTNE) (hsPEq ▸ hdSNE) hfb
+          fun te se sn2P ti2P m4 hm4 hdte hdse hsnP htiP hsn hi => ?_
         subst hsn; subst hi
         refine cCall_fullRec_fn hbf5 hmemProj
-          (rank5_lazyDeltaProj hmE hs hdI hdE hpf (Nat.le_refl f) hm4 hdte hdse
+          (rank5_lazyDeltaProj hmE hs hdI hdE hpf (Nat.le_refl f) hm4 hdte hdse hsnP htiP
             (htPEq ▸ htrTN) (hsPEq ▸ htrSN) hdeqT.refl_r hdeqS.refl_r
             fun ok pr err m5 hm5 hpr => ?_); dsimp only
         cases ok
@@ -1763,14 +1832,14 @@ private theorem defEqCoreAfterDelta_ok {env lkenv lps tc inv denE denU M wr Γex
           mNameEq Γp pool tn sn (fun neq m4 =>
             if neq = true then leanTcDefEqCoreClean Γp rt tc tN sN Q (true, true, 0#32, ()) m4
             else chkProjB m4))) m3) m2) m1
-  have hchkFvar : ∀ m1, inv Δ f m1 → chkFvarB m1 := fun m1 hm1 => by
+  have hchkFvar : ∀ m1, inv Δ lps f m1 → chkFvarB m1 := fun m1 hm1 => by
     dsimp only [chkFvarB, Γp]
-    ecall3 hs.tag_ok Δ f tN m1 _ hm1 fun tt m2 hm2 _ _ _ _ _ _ _ _ _ _ ht1 _ => ?_; dsimp only
+    ecall3 hs.tag_ok Δ lps f tN m1 _ hm1 fun tt m2 hm2 _ _ _ _ _ _ _ _ ht1 _ _ => ?_; dsimp only
     by_cases htt : tt ≠ 1#32
     · rw [ite_eq_left htt]; exact hchkProj m2 hm2
     · rw [ite_eq_right htt]
       obtain ⟨id1, htFEq⟩ := ht1 (Decidable.of_not_not htt) tNE hdTNE
-      ecall3 hs.tag_ok Δ f sN m2 _ hm2 fun ts m3 hm3 _ _ _ _ _ _ _ _ _ _ hs1 _ => ?_; dsimp only
+      ecall3 hs.tag_ok Δ lps f sN m2 _ hm2 fun ts m3 hm3 _ _ _ _ _ _ _ _ hs1 _ _ => ?_; dsimp only
       by_cases hts : ts ≠ 1#32
       · rw [ite_eq_left hts]; exact hchkProj m3 hm3
       · rw [ite_eq_right hts]
@@ -1778,12 +1847,12 @@ private theorem defEqCoreAfterDelta_ok {env lkenv lps tc inv denE denU M wr Γex
         exact hdE.fvar_after_delta_ok (extSub_stepPrev Γext _) hm3
           (htFEq ▸ hdTNE) (hsFEq ▸ hdSNE) (htFEq ▸ htrTN) (hsFEq ▸ htrSN) hdeqT.refl_r
           hchkProj hclOk
-  ecall3 hs.tag_ok Δ f tN m _ hm fun tt m1 hm1 _ _ _ _ _ _ _ _ _ ht4 _ _ => ?_; dsimp only
+  ecall3 hs.tag_ok Δ lps f tN m _ hm fun tt m1 hm1 _ _ _ _ _ _ _ ht4 _ _ _ => ?_; dsimp only
   by_cases htt : tt ≠ 4#32
   · rw [ite_eq_left htt]; exact hchkFvar m1 hm1
   · rw [ite_eq_right htt]
     obtain ⟨n1, l1, htCEq⟩ := ht4 (Decidable.of_not_not htt) tNE hdTNE
-    ecall3 hs.tag_ok Δ f sN m1 _ hm1 fun ts m2 hm2 _ _ _ _ _ _ _ _ _ hs4 _ _ => ?_; dsimp only
+    ecall3 hs.tag_ok Δ lps f sN m1 _ hm1 fun ts m2 hm2 _ _ _ _ _ _ _ hs4 _ _ _ => ?_; dsimp only
     by_cases hts : ts ≠ 4#32
     · rw [ite_eq_left hts]; exact hchkFvar m2 hm2
     · rw [ite_eq_right hts]
@@ -1792,20 +1861,22 @@ private theorem defEqCoreAfterDelta_ok {env lkenv lps tc inv denE denU M wr Γex
         (htCEq ▸ hdTNE) (hsCEq ▸ hdSNE) (htCEq ▸ htrTN) (hsCEq ▸ htrSN)
         hdeqT.refl_r ⟨_, hdeqS.refl_r⟩ hclErr hchkFvar hfb hclOk
 
-private theorem defEqCoreAfterBool_ok {env lkenv lps tc inv denE denU M wr Γext f}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hpf : TcFullCicAt env lkenv lps tc inv denE M Γext f)
-    {Δ rt t s tE sE t' s' A Ts Q m} (hm : inv Δ f m)
-    (hdtE : denE t tE) (hdsE : denE s sE)
+private theorem defEqCoreAfterBool_ok {env lkenv tc inv den M Γext f}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hpf : TcFullCicAt env lkenv tc inv den M Γext f)
+    {Δ lps rt t s tE sE t' s' A Ts Q m} (hm : inv Δ lps f m)
+    (hdtE : den.expr t tE) (hdsE : den.expr s sE)
     (htrT : TrExprS env lkenv lps Δ tE t') (htrS : TrExprS env lkenv lps Δ sE s')
     (htT : env.HasType lps.length Δ.toVCtx t' A) (hsT : env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ (f + 1) m' →
+    (hQ : ∀ ok eq err m', inv Δ lps (f + 1) m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     leanTcDefEqCoreAfterBool (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1)) rt tc t s Q m := by
+  have hwf := hs.inv_ctx_wf Δ lps f m hm
+  have hds0 : denVOf env lkenv lps den.expr Δ s s' := ⟨sE, hdsE, htrS⟩
   have hbf : ∀ {rk'}, rk' ≤ 11 → kBudget M f rk' 0 ≤ kBudget M (f + 1) 0 0 - 1 := fun {rk'} hrk =>
     kBudget_sub1_fuel (Nat.lt_succ_self f) hrk (Nat.zero_le M)
   have hmemPI : lean__tc_is_def_eq_proof_irrel ∈ lkTcFullRecMod.fns :=
@@ -1816,7 +1887,7 @@ private theorem defEqCoreAfterBool_ok {env lkenv lps tc inv denE denU M wr Γext
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlist3)
   have hmemLD : lean__tc_lazy_delta_reduction ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_defEqExt (by dsimp only [lkTcDefEqExtFns]; mlist3)
-  have hexit : ∀ ok eq err m', inv Δ f m' →
+  have hexit : ∀ ok eq err m', inv Δ lps f m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       scopedRecDepthExit tc (fun m'' => Q (ok, eq, err, ()) m'') m' := fun ok eq err m' hm' hr =>
     fullRecDepthExit_inv hs hm' fun m'' hm'' =>
@@ -1839,12 +1910,12 @@ private theorem defEqCoreAfterBool_ok {env lkenv lps tc inv denE denU M wr Γext
         fun hc => by cases hc) fun ht0 => ?_
       obtain ⟨tN0', hdtN0, hdeqT0⟩ := htN0 ht0
       refine cCall_fullRec_fn (hbf (by omega)) hmemWC
-        (hpf.lkWhnfCore_ok (Nat.le_refl f) hm2 ⟨sE, hdsE, htrS⟩ hsT fun sN0Raw m3 hm3 hsN0 => ?_)
+        (hpf.lkWhnfCore_ok (Nat.le_refl f) hm2 hds0 hsT fun sN0Raw m3 hm3 hsN0 => ?_)
       refine fullAdoptTcRes_inv hs hm3 (fun ec m' hm' => by
-        ecall3 hs.dec_ok Δ f rt tN0Raw m' _ hm' fun _ m4 hm4 =>
+        ecall3 hs.dec_ok Δ lps f rt tN0Raw m' _ hm' fun _ m4 hm4 =>
           hexit false false ec m4 hm4 fun hc => by cases hc) fun hs0 => ?_
       obtain ⟨sN0', hdsN0, hdeqS0⟩ := hsN0 hs0
-      have hdoDelta : ∀ m4, inv Δ f m4 →
+      have hdoDelta : ∀ m4, inv Δ lps f m4 →
           cCall (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
             "lean__tc_lazy_delta_reduction" t4 tDeltaRes (rt, tc, tN0Raw, sN0Raw, ())
             (fun (tN, sN, dSt, dErr, ()) m5 =>
@@ -1870,10 +1941,11 @@ private theorem defEqCoreAfterBool_ok {env lkenv lps tc inv denE denU M wr Γext
           · rw [ite_eq_left hd2]
             exact defEqCoreClean_ok hs hm6 (fun _ hdec => by
               have hEq0 := hEq1 (of_decide_eq_true hdec)
-              exact .trans hdeqT0 (.trans hEq0 (hmE.defeq_cast (.symm hdeqS0) hEq0.refl_r))) hQ
+              exact .trans hdeqT0
+                (.trans hEq0 (hmE.defeq_cast hwf hdsN0 hds0 (.symm hdeqS0) hEq0.refl_r))) hQ
           · rw [ite_eq_right hd2]
             obtain ⟨tN', sN', hdtN, hdsN, hdeqTN, hdeqSN⟩ := hDef2 (Decidable.of_not_not hd2)
-            exact defEqCoreAfterDelta_ok hmE hs hdI hdE hpf hm6 hdtN hdsN
+            exact defEqCoreAfterDelta_ok hmE hs hdI hdE hpf hm6 hds0 hdtN hdsN
               (.trans hdeqT0 hdeqTN) (.trans hdeqS0 hdeqSN) hQ
       by_cases hchg : tN0Raw ≠ t ∨ sN0Raw ≠ s
       · rw [ite_eq_left hchg]
@@ -1882,19 +1954,20 @@ private theorem defEqCoreAfterBool_ok {env lkenv lps tc inv denE denU M wr Γext
             ⟨_, hdeqS0.refl_r⟩ fun okQ qr errQ m4 hm4 hqr => ?_); dsimp only
         cases okQ
         · simp only [↓reduceIte]
-          ecall3 hs.dec_ok Δ f rt tN0Raw m4 _ hm4 fun _ m5 hm5 => ?_
-          ecall3 hs.dec_ok Δ f rt sN0Raw m5 _ hm5 fun _ m6 hm6 =>
+          ecall3 hs.dec_ok Δ lps f rt tN0Raw m4 _ hm4 fun _ m5 hm5 => ?_
+          ecall3 hs.dec_ok Δ lps f rt sN0Raw m5 _ hm5 fun _ m6 hm6 =>
             fullDec1N_inv hs 2 hm6 fun m7 hm7 =>
               hexit false false errQ m7 hm7 fun hc => by cases hc
         · simp only [Bool.true_eq_false, ↓reduceIte]
           by_cases hq2 : qr ≠ 2#32
           · rw [ite_eq_left hq2]
-            ecall3 hs.dec_ok Δ f rt tN0Raw m4 _ hm4 fun _ m5 hm5 => ?_
-            ecall3 hs.dec_ok Δ f rt sN0Raw m5 _ hm5 fun _ m6 hm6 =>
+            ecall3 hs.dec_ok Δ lps f rt tN0Raw m4 _ hm4 fun _ m5 hm5 => ?_
+            ecall3 hs.dec_ok Δ lps f rt sN0Raw m5 _ hm5 fun _ m6 hm6 =>
               fullDec1N_inv hs 2 hm6 fun m7 hm7 =>
                 hexit true (decide (qr = 1#32)) 0#32 m7 hm7 fun _ hdec => by
                   have hEq0 := hqr rfl (of_decide_eq_true hdec)
-                  exact .trans hdeqT0 (.trans hEq0 (hmE.defeq_cast (.symm hdeqS0) hEq0.refl_r))
+                  exact .trans hdeqT0
+                    (.trans hEq0 (hmE.defeq_cast hwf hdsN0 hds0 (.symm hdeqS0) hEq0.refl_r))
           · rw [ite_eq_right hq2]; exact hdoDelta m4 hm4
       · rw [ite_eq_right hchg]; exact hdoDelta m3 hm3
 
@@ -1904,18 +1977,18 @@ private theorem defEqCoreAfterBool_ok {env lkenv lps tc inv denE denU M wr Γext
   `lk_tc_sync_env`, `lean__tc_quick_is_def_eq`, the `Bool.true` eager-reduce shortcut (via
   `lk_tc_whnf`), and `leanTcDefEqCoreAfterBool` (`proof_irrel` -> `whnf_core` -> `lazy_delta` ->
   `const`/`fvar`/`proj` -> `app`/`eta`/`eta_struct`/`string_lit`/`unit_like`) using `hprev f`! -/
-theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext)
-    (hprev : ∀ fl' < fl, TcFullCicAt env lkenv lps tc inv denE M Γext fl')
-    {k Δ rt t s t' s' A m Q} (hk : k ≤ fl)
-    (hm : inv Δ k m) (hdt : denVOf env lkenv lps denE Δ t t')
-    (hds : denVOf env lkenv lps denE Δ s s')
+theorem fuelCut_isDefEqCore {env lkenv tc inv den M Γext fl}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext)
+    (hprev : ∀ fl' < fl, TcFullCicAt env lkenv tc inv den M Γext fl')
+    {k Δ lps rt t s t' s' A m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hdt : denVOf env lkenv lps den.expr Δ t t')
+    (hds : denVOf env lkenv lps den.expr Δ s s')
     (htT : env.HasType lps.length Δ.toVCtx t' A)
     (hsT : ∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts)
-    (hQ : ∀ ok eq err m', inv Δ k m' →
+    (hQ : ∀ ok eq err m', inv Δ lps k m' →
       (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, eq, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_is_def_eq_core" t4 tExpB
@@ -1923,8 +1996,8 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
   obtain ⟨tE, hdtE, htrT⟩ := hdt
   obtain ⟨sE, hdsE, htrS⟩ := hds
   obtain ⟨Ts, hsTs⟩ := hsT
-  have hdtV : denVOf env lkenv lps denE Δ t t' := ⟨tE, hdtE, htrT⟩
-  have hdsV : denVOf env lkenv lps denE Δ s s' := ⟨sE, hdsE, htrS⟩
+  have hdtV : denVOf env lkenv lps den.expr Δ t t' := ⟨tE, hdtE, htrT⟩
+  have hdsV : denVOf env lkenv lps den.expr Δ s s' := ⟨sE, hdsE, htrS⟩
   have hmem : lean__tc_is_def_eq_core ∈ lkTcDefEqExtFns := by
     dsimp only [lkTcDefEqExtFns]; mlist3
   have hmemQ : lean__tc_quick_is_def_eq ∈ lkTcFullRecMod.fns :=
@@ -1936,23 +2009,23 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
   refine lkTcFullRecEnv_defEqExt_intro (fn := lean__tc_is_def_eq_core) hmem ?_
   dsimp only [lkTcDefEqExtStepEnv, lean__tc_is_def_eq_core, leanTcIsDefEqCoreSpec,
     scopedRecDepthEnter]
-  obtain ⟨err0, Re0, hme0⟩ := hs.inv_err Δ k m hm
+  obtain ⟨err0, Re0, hme0⟩ := hs.inv_err Δ lps k m hm
   refine ⟨err0, Re0, hme0, ?_⟩; dsimp only
   by_cases herr0 : err0 ≠ 0#32
   · rw [ite_eq_left herr0]
     exact fullErrCode_inv hs hm fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc
   · rw [ite_eq_right herr0]
-    obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec Δ k m hm
+    obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec Δ lps k m hm
     refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
     by_cases hult : rd.ult maxRd = false
     · rw [ite_eq_left hult]
-      ecall3 hs.setErr_ok Δ k 14#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
+      ecall3 hs.setErr_ok Δ lps k 14#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
         fullErrCode_inv hs hm1 fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc
     · rw [ite_eq_right hult]
       have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
       by_cases hfl0 : flV = 0#64
       · rw [ite_eq_left hfl0]
-        ecall3 hs.setErr_ok Δ k 17#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
+        ecall3 hs.setErr_ok Δ lps k 17#32 0#64 0#64 0#64 m _ hm fun m1 hm1 =>
           fullErrCode_inv hs hm1 fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc
       · rw [ite_eq_right hfl0]; intro m0 hm0
         have hflpos : 0 < flV.toNat := by
@@ -1962,19 +2035,19 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
         | succ f =>
           have hff : f < fl := by omega
           have hpf := hprev f hff
-          have hm0f : inv Δ f m0 := hs.inv_mono (by omega) (hokR hultT hfl0 m0 hm0)
+          have hm0f : inv Δ lps f m0 := hs.inv_mono (by omega) (hokR hultT hfl0 m0 hm0)
           have hbf3 : kBudget M f 3 0 ≤ kBudget M (f + 1) 0 0 - 1 :=
             kBudget_sub1_fuel (Nat.lt_succ_self f) (by omega) (Nat.zero_le M)
-          have hexit : ∀ ok eq err m', inv Δ f m' →
+          have hexit : ∀ ok eq err m', inv Δ lps f m' →
               (ok = true → eq = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
               scopedRecDepthExit tc (fun m'' => Q (ok, eq, err, ()) m'') m' :=
             fun ok eq err m' hm' hr => fullRecDepthExit_inv hs hm' fun m'' hm'' =>
               hQ ok eq err m'' (hs.inv_mono (Nat.le_succ f) hm'') hr
-          have hafterBool : ∀ m', inv Δ f m' →
+          have hafterBool : ∀ m', inv Δ lps f m' →
               leanTcDefEqCoreAfterBool (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
                 rt tc t s Q m' := fun m' hm' =>
             defEqCoreAfterBool_ok hmE hs hdI hdE hpf hm' hdtE hdsE htrT htrS htT hsTs hQ
-          ecall3 hs.syncEnv_ok Δ f m0 _ hm0f fun m1 hm1 => ?_
+          ecall3 hs.syncEnv_ok Δ lps f m0 _ hm0f fun m1 hm1 _ => ?_
           refine cCall_fullRec_fn hbf3 hmemQ
             (rank3_quickIsDefEq hmE hs hdE hpf (Nat.le_refl f) hm1 hdtV hdsV htT ⟨_, hsTs⟩
               fun ok r err m2 hm2 hr => ?_); dsimp only
@@ -1986,7 +2059,7 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
               exact hexit true (decide (r = 1#32)) 0#32 m2 hm2 fun _ hdec =>
                 hr rfl (of_decide_eq_true hdec)
             · rw [ite_eq_right hr2]
-              have hchkBool : ∀ m3, inv Δ f m3 →
+              have hchkBool : ∀ m3, inv Δ lps f m3 →
                   cCall1 (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
                     "lk_tc_is_bool_true" t1 i32 (s, ()) (fun bs m4 =>
                       if bs = 0#32 then
@@ -2008,7 +2081,7 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
                                   (leanTcDefEqCoreAfterBool
                                     (lkTcFullStepPrev Γext (kBudget M (f + 1) 0 0 - 1))
                                     rt tc t s Q) m5))) m4) m3 := fun m3 hm3 => by
-                ecall3 hs.isBoolTrue_sound Δ f s m3 _ hm3 fun bs m4 hm4 hbs => ?_; dsimp only
+                ecall3 hs.isBoolTrue_sound Δ lps f s m3 _ hm3 fun bs m4 hm4 hbs => ?_; dsimp only
                 by_cases hbs0 : bs = 0#32
                 · rw [ite_eq_left hbs0]; exact hafterBool m4 hm4
                 · rw [ite_eq_right hbs0]
@@ -2019,20 +2092,20 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
                     (fun ec m' hm' => hexit false false ec m' hm' fun hc => by cases hc)
                     fun hwt0 => ?_
                   obtain ⟨wt', hdwt, hdeqWt⟩ := hwt hwt0
-                  ecall3 hs.isBoolTrue_sound Δ f wtRaw m5 _ hm5 fun bwt m6 hm6 hbwt => ?_
+                  ecall3 hs.isBoolTrue_sound Δ lps f wtRaw m5 _ hm5 fun bwt m6 hm6 hbwt => ?_
                   dsimp only
                   by_cases hbwt0 : bwt ≠ 0#32
                   · rw [ite_eq_left hbwt0]
                     have hwtTrue : wt' = vBoolCtor true := hbwt hbwt0 wt' hdwt
-                    ecall3 hs.dec_ok Δ f rt wtRaw m6 _ hm6 fun _ m7 hm7 =>
+                    ecall3 hs.dec_ok Δ lps f rt wtRaw m6 _ hm6 fun _ m7 hm7 =>
                       hexit true true 0#32 m7 hm7 fun _ _ => by
                         rw [hsTrue, ← hwtTrue]; exact hdeqWt
                   · rw [ite_eq_right hbwt0]
-                    ecall3 hs.dec_ok Δ f rt wtRaw m6 _ hm6 fun _ m7 hm7 => hafterBool m7 hm7
-              ecall3 hs.hasFvar_ok Δ f t m2 _ hm2 fun (hfv, ()) m3 hm3 => ?_; dsimp only
+                    ecall3 hs.dec_ok Δ lps f rt wtRaw m6 _ hm6 fun _ m7 hm7 => hafterBool m7 hm7
+              ecall3 hs.hasFvar_ok Δ lps f t m2 _ hm2 fun (hfv, ()) m3 hm3 => ?_; dsimp only
               by_cases hfv0 : hfv ≠ 0#32
               · rw [ite_eq_left hfv0]
-                obtain ⟨er, Rer, hmer, _⟩ := hs.inv_eager Δ f m3 hm3
+                obtain ⟨er, Rer, hmer, _⟩ := hs.inv_eager Δ lps f m3 hm3
                 refine ⟨er, Rer, hmer, ?_⟩; dsimp only
                 by_cases her : er ≠ 0#32
                 · rw [ite_eq_left her]; exact hchkBool m3 hm3
@@ -2042,20 +2115,20 @@ theorem fuelCut_isDefEqCore {env lkenv lps tc inv denE denU M wr Γext fl}
 /-! ## 4. Master Well-Founded Mutual Induction (`lkTcFullCic_ind`, ZERO `TcCicCalleeSound`!) -/
 
 /-- **Master Well-Founded Mutual Induction (`lkTcFullCic_ind`):**
-Discharges ALL `102/102` cyclic TypeChecker engine functions inside the unified cyclic module
-`lkTcFullRecMod` for EVERY fuel bound `fl : Nat` by strong induction on `fl` (`Nat.strongRecOn`)
-and exact topological DAG rank `0..11` — with **ZERO** `EngineWpCore2.TcCicCalleeSound`
-hypothesis! -/
-theorem lkTcFullCic_ind {env lkenv lps tc inv denE denU M wr Γext}
-    (hmE : TcEnvMeta env)
-    (hs : TcLowerCicInv env lkenv lps tc inv denE denU M wr Γext)
-    (hdI : TcLowerDeepInv env lkenv lps tc inv denE Γext)
-    (hdE : TcLowerDefEqInv env lkenv lps tc inv denE Γext) :
-    ∀ fl : Nat, TcFullCicAt env lkenv lps tc inv denE M Γext fl := by
+Eliminates Wave 4c's cyclic `EngineWpCore2.TcCicCalleeSound` hypothesis across the unified
+`102/102` cyclic module `lkTcFullRecMod` for EVERY fuel bound `fl : Nat` by strong induction on
+`fl` (`Nat.strongRecOn`) and exact topological DAG rank `0..11`, parameterized transparently over
+`TcEnvMeta`, `TcLowerCicInv`, `TcLowerDeepInv`, and `TcLowerDefEqInv`! -/
+theorem lkTcFullCic_ind {env lkenv tc inv den M Γext}
+    (hmE : TcEnvMeta env lkenv den.expr)
+    (hs : TcLowerCicInv env lkenv tc inv den M Γext)
+    (hdI : TcLowerDeepInv env lkenv tc inv den Γext)
+    (hdE : TcLowerDefEqInv env lkenv tc inv den Γext) :
+    ∀ fl : Nat, TcFullCicAt env lkenv tc inv den M Γext fl := by
   intro fl
   induction fl using Nat.strongRecOn with
   | ind fl ih =>
-    have hcut : TcFuelCutAt env lkenv lps tc inv denE M Γext fl :=
+    have hcut : TcFuelCutAt env lkenv tc inv den M Γext fl :=
       { inferTypeCore_ok := fun hk hm hd hpre hQ =>
           fuelCut_inferTypeCore hmE hs hdI ih hk hm hd hpre hQ
         whnfCoreCached_ok := fun hk hm hd heT hQ =>

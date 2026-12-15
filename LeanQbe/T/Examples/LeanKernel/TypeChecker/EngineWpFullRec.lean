@@ -34,8 +34,9 @@ unification of ALL `102/102` `c0++1` TypeChecker engine functions (`Recursor` `1
 `EngineWpWhnf`'s `10` + `EngineWpRecursor`'s `8` + `EngineWpDefEq3`'s `20`) into ONE closed cyclic
 module `lkTcFullRecMod`:
 1. **`lkTcFullRecMod` (`102` fns, `115` lower-layer acyclic externs, `0` internal externs)**:
-   - `lkTcFullRecFns_length` (`102`), `lkTcFullRecFns_mem_iff` (exact coverage of `Recursor ++ Whnf
-     ++ Infer ++ DefEq`), `lkTcFullRecExterns_no_internal` (ZERO `lean__tc_*` or engine externs).
+   - `lkTcFullRecFns_length` (`102`), `lkTcFullRecFns_covers_engine_names` (exact coverage of
+     `Recursor ++ Whnf ++ Infer ++ DefEq`), `lkTcFullRecExterns_no_internal` (ZERO `lean__tc_*`
+     or engine externs).
    - `lkTcFullRecMod_checkCyclic : checkCyclic lkTcFullRecMod = true` (`t_kernel_rfl`),
      `lkTcFullRecMod_fns_wf`.
 2. **Sequential `envFold` `lkTcFullStepEnv` (zero giant string-literal matches!)**:

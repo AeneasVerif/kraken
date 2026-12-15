@@ -5,7 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullRec
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullSound
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWitness
+public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
 import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapLib
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -17,32 +19,34 @@ meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 
 /-!
-# Concrete Finite-`Mem 64` Non-Vacuity Witnesses for Unified `438`-Fn `EngineWpFullRec`
+# Concrete Finite-`Mem 64` Non-Vacuity Witnesses for Parts 1, 2, & 3 (`EngineWpFullWitness`)
 
 Architecture-free (`0` ISA imports, `XPost := False` / polymorphic `X`, `<= std3`) concrete
-finite-`Mem 64` non-vacuity witnesses directly instantiating `lkTcFullWithLive_wpRoInd_ok` and
-`lkTcFullRecMod_sound_rec` on explicit byte images `(...).At ...` (zero abstract `Mem 64`
-hypotheses, zero mock single-function environments):
+finite-`Mem 64` non-vacuity witnesses directly instantiating `lkTcFullWithLive_wpRoInd_ok`,
+`lkTcFullRecMod_sound_rec`, AND Part 2's top-level CIC soundness theorems
+(`lkTcFull_whnf_sound_isDefEq`, `lkTcFull_isDefEq_sound`, `lkTcFull_check_sound`) on explicit byte
+images `(...).At ...` (zero abstract `Mem 64` hypotheses, zero mock single-function environments):
 
-1. **`nv_full_defeq_whnf_live_accel`**: unified `438`-fn `lkTcFullWithLiveEnv nvLivePsiHit
-   nvFullDefEqRemΓ` on explicit `(w1MemBytes.At 0#64)` (`tc->hooks = nvLiveHooks ≠ 0#64`):
-   `c0_mheap_init` -> `c0_mheap_add_region` -> `lk_tc_is_def_eq` -> `lean__tc_is_def_eq` ->
-   `lean__tc_is_def_eq_core` -> (`lean__tc_quick_is_def_eq` = `2#32`, `lk_expr_has_fvar`,
-   compiled `lk_tc_is_bool_true`, `lk_tc_whnf` -> `lean__tc_whnf` -> **LIVE
-   `lk_tc_accel_dispatch`** returning `nvLiveRes = Bool.true`, `lk_tc_is_bool_true`, `lk_dec`) ->
-   `lk_expr_pset_insert` -> `1#32`, checking `hits = 1`, `in_accel_hook = 0`, `rec_depth: 0->1->0`,
-   `fuel: 5->4`, and `AllocMap.empty`!
-2. **`nv_full_infer_lambda_cyclic`**: `lkTcFullRecMod_sound_rec` on explicit
-   `(nvFullMemBytes 0 0 0 5 0 0).At nvFullTc` (cyclic `Core -> InferRem -> Core`):
-   `lk_tc_infer` -> `lean__tc_infer` -> `lean__tc_infer_type_core` (`tag = 6#32`) ->
-   `lean__tc_infer_lambda` (2-binder loop writing `nvFullFv0`, `nvFullFv1`) -> recursive back-edge
-   to `lean__tc_infer_type_core` (`tag = 3#32` `Sort`) -> `lk_lctx_mk_pi` -> `nvFullResPi`!
-3. **`nv_full_check_app_defeq_cyclic`**: `lkTcFullRecMod_sound_rec` on explicit
-   `(nvFullMemBytes 0 nvFullLpOld 0 5 0 0).At nvFullTc` (12-fn cyclic chain):
-   `lk_tc_check` (`lparams` save/update/restore) -> `lean__tc_check` -> `lean__tc_infer_type_core`
-   -> `lean__tc_infer_app` (`ScopedEagerReduce`) -> `lean__tc_infer_fvar` + `lk_tc_ensure_pi_core`
-   -> `lean__tc_ensure_pi_core` + `lk_tc_is_def_eq` -> `lean__tc_is_def_eq` ->
-   `lean__tc_is_def_eq_core` -> `lean__tc_quick_is_def_eq` (`1#32`) -> `nvFullResApp`!
+1. **`nv_full_defeq_whnf_live_accel`** (Part 1 + `LiveAccelWp` `438`-fn witness): unified `438`-fn
+   `lkTcFullWithLiveEnv nvLivePsiHit nvFullDefEqRemΓ` on explicit `(w1MemBytes.At 0#64)`
+   (`tc->hooks = nvLiveHooks ≠ 0#64`), exercising `lk_tc_is_def_eq` -> `lean__tc_is_def_eq_core` ->
+   `lk_tc_whnf` -> **LIVE `lk_tc_accel_dispatch`** returning `Bool.true` -> `1#32`!
+2. **`nv_full_infer_lambda_cyclic`** (Part 1 cyclic `Core -> InferRem -> Core`):
+   `lkTcFullRecMod_sound_rec` on explicit `(nvFullMemBytes 0 0 0 5 0 0).At nvFullTc`!
+3. **`nv_full_check_app_defeq_cyclic`** (Part 1 12-fn cyclic `Core -> InferRem -> DefEqExt`):
+   `lkTcFullRecMod_sound_rec` on explicit `(nvFullMemBytes 0 nvFullLpOld 0 5 0 0).At nvFullTc`!
+4. **Part 2 Concrete Non-Vacuity Witnesses (`nv_part2_whnf_sound_envEq`,
+   `nv_part2_isDefEq_sound_envEq`, `nv_part2_check_sound_envEq`, ZERO hypotheses, `0` sorry,
+   `<= std3`)**:
+   - Constructively inhabits `(TcEnvMeta, TcLowerCicInv, TcLowerDeepInv, TcLowerDefEqInv)` on
+     concrete `WFStd3` `Spec.Cert.envEq` (`nv_eq_wfStd3`) and concrete 168-byte finite heap image
+     `m0 := (nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc` satisfying
+     `nvP2Inv .empty [] 5 m0`, with genuine disjoint cache addresses (`st + 40/64` infer caches vs
+     `st + 88/112` whnf caches vs `st + 160` defeq cache) and genuinely inhabited
+     `den.{expr,level,lit,lps,name,nat}`!
+   - Directly instantiates `lkTcFull_whnf_sound_isDefEq`, `lkTcFull_isDefEq_sound`, and
+     `lkTcFull_check_sound` on that concrete inhabitant and concrete finite `m0 : Mem 64`, proving
+     mathematically that the entire Part 2 hypothesis bundle is jointly satisfiable (`¬ False`)!
 -/
 
 set_option autoImplicit false
@@ -58,6 +62,7 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel
 open LeanQbe.T.Examples.LeanKernel.Core.Spec LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 open LeanQbe.T.Examples.LeanKernel.Env.Spec LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 open LeanQbe.T.Examples.LeanKernel.Env.CertSegs LeanQbe.T.Examples.LeanKernel.Env.Cert
+open LeanQbe.T.Examples.LeanKernel.Spec LeanQbe.T.Examples.LeanKernel.Spec.Cert
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec LeanQbe.T.Examples.LeanKernel.TypeChecker.State
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Whnf LeanQbe.T.Examples.LeanKernel.TypeChecker.Infer
@@ -68,10 +73,18 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpState2
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpCore2
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpInfer
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpWhnf
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpRecursor
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq2
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpDefEq3
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.LiveAccelWitness
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullRec
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic2
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullCic3
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineWpFullSound
 open scoped LeanQbe.T.FC
 
 -- Architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -1375,13 +1388,673 @@ theorem nv_full_check_app_defeq_cyclic (X : XPost) :
 
 end
 
-/-! ## 6. `#assert_std3` Guard Bundle Covering All 3 Concrete Witnesses -/
+/-! ## 6. Concrete Part 2 Non-Vacuity Witness (`envEq`, ZERO Hypotheses, `<= std3`) -/
+
+public section
+
+/-- Concrete empty `LkEnv` (`constants = []`, `quotInit = false`, `trustLevel = 0`) for Part 2. -/
+@[expose] def nvP2LkEnv : LkEnv := {}
+
+/-- Concrete non-zero heap addresses for Part 2's `envEq` witness (`Sort 0`, `Level.zero`,
+`Level.succ .zero`, `NatLit 0`, `Name.anonymous`, `Nat 0`). -/
+@[expose] def nvP2Sort0 : BitVec 64 := 0x6000#64
+@[expose] def nvP2Lvl0  : BitVec 64 := 0x6010#64
+@[expose] def nvP2Lvl1  : BitVec 64 := 0x6020#64
+@[expose] def nvP2Lit0  : BitVec 64 := 0x6030#64
+@[expose] def nvP2Nm0   : BitVec 64 := 0x6040#64
+@[expose] def nvP2Nat0  : BitVec 64 := 0x6050#64
+
+/-- Concrete `TcDen` genuinely inhabiting ALL `6` pointer-to-AST representation predicates
+(`expr`, `level`, `lit`, `lps`, `name`, `nat`) on concrete addresses. -/
+@[expose] def nvP2Den : TcDen where
+  expr p eE := p = nvP2Sort0 ∧ eE = .sort .zero
+  level p uE := (p = nvP2Lvl0 ∧ uE = .zero) ∨ (p = nvP2Lvl1 ∧ uE = .succ .zero)
+  lit p l := p = nvP2Lit0 ∧ l = .natVal 0
+  lps p xs := (p = nvFullLpOld ∧ xs = []) ∨ (p = nvFullLpNew ∧ xs = [])
+  name p nm := p = nvP2Nm0 ∧ nm = .anonymous
+  nat p n := p = nvP2Nat0 ∧ n = 0
+
+/-- Padding around `tc + 104#64` (`hooks = 0#64`) inside `nvFullMemBytes`. -/
+@[expose] def nvP2Pad : Mem 64 → Prop :=
+  bytes (nvFullTc + 24#64) (List.replicate 12 0) ⋆
+  bytes (nvFullTc + 76#64) (List.replicate 28 0) ⋆
+  bytes (nvFullTc + 112#64) (List.replicate 16 0)
+
+/-- Concrete 168-byte `TypeChecker` + `TcState` heap layout exposing `tc + 104#64` (`hooks = 0`). -/
+@[expose] def nvP2MemInv (er : BitVec 32) (lp rd fl : BitVec 64) (m : Mem 64) : Prop :=
+  (cell64 nvFullTc nvFullSt ⋆ cell64 (nvFullTc + 8#64) 1#64 ⋆
+   cell64 (nvFullTc + 16#64) 0#64 ⋆ cell (t := i32) (nvFullTc + 36#64) er ⋆
+   cell64 (nvFullTc + 40#64) lp ⋆ cell64 (nvFullTc + 48#64) rd ⋆
+   cell64 (nvFullTc + 56#64) 100#64 ⋆ cell64 (nvFullTc + 64#64) fl ⋆
+   cell (t := i32) (nvFullTc + 72#64) 0#32 ⋆ cell64 (nvFullTc + 104#64) 0#64 ⋆
+   cell64 nvFullSt nvFullRt ⋆ cell64 (nvFullSt + 8#64) nvFullPool ⋆
+   cell64 (nvFullSt + 16#64) nvFullEnv ⋆
+   cell64 nvFullBuf 0#64 ⋆ cell64 (nvFullBuf + 8#64) 0#64 ⋆ nvP2Pad) m
+
+/-- Concrete Part 2 state invariant `inv : VLCtx → List LkName → Nat → Mem 64 → Prop` tracking
+`Δ = .empty`, `lps = []`, valid `lp ∈ {nvFullLpOld, nvFullLpNew}`, and `fl.toNat ≤ k`. -/
+@[expose] def nvP2Inv (Δ : VLCtx) (lps : List LkName) (k : Nat) (m : Mem 64) : Prop :=
+  Δ = .empty ∧ lps = [] ∧
+  ∃ er lp rd fl, (lp = nvFullLpOld ∨ lp = nvFullLpNew) ∧ fl.toNat ≤ k ∧
+    nvP2MemInv er lp rd fl m
+
+/-- Concrete lower-layer external environment for Part 2 non-vacuity on `envEq`:
+- **Disjoint caches**: `lk_expr_map_find` returns genuine WHNF cache hit `nvP2Sort0` on
+  `nvFullSt + 88#64` / `nvFullSt + 112#64`, while returning cache miss `0#64` on Infer caches
+  `nvFullSt + 40#64` / `nvFullSt + 64#64`; `lk_expr_pset_contains` returns positive hit `1#32` on
+  `nvFullSt + 160#64` for `(nvP2Sort0, nvP2Sort0)` and `0#32` elsewhere!
+- **Linked representation externs**: `lk_obj_tag` (`3#32`), `lk_ctor_get`
+  (`nvP2Sort0.0 = nvP2Lvl0`), `lk_level_normalizes_to_zero`, `lk_level_is_equivalent`,
+  `lk_tc_check_level`, `lk_level_mk_succ` (`nvP2Lvl0 ↦ nvP2Lvl1`), `lk_expr_mk_sort`
+  (`nvP2Lvl0 ↦ nvP2Sort0`), `lk_lit_eq` (`nvP2Lit0`), `lk_tc_to_proj_idx` (`nvP2Nat0 ↦ 0#64`). -/
+@[expose] def nvP2Γ : Env := fun f as bs xs m Q _ =>
+  match f, as, bs with
+  | "lk_inc", [.bits 64], [] => Q () m
+  | "lk_dec", [.bits 64, .bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_tc_set_err", [.bits 64, .bits 32, .bits 64, .bits 64, .bits 64], [] => Q () m
+  | "lk_tc_sync_env", [.bits 64], [] => Q () m
+  | "lk_expr_has_loose_bvars", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_expr_has_fvar", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_expr_map_insert", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      Q (0#32, ()) m
+  | "lk_expr_pset_insert", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      Q (0#32, ()) m
+  | "lk_lctx_is_let_fvar", [.bits 64, .bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_tc_is_eager_reduce", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_env_is_quot_init", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_tc_to_proj_idx", [.bits 64], [.bits 64] =>
+      Q (if xs.1 = nvP2Nat0 then 0#64 else 0xFFFFFFFFFFFFFFFF#64, ()) m
+  | "lk_nat_size_in_bytes", [.bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_tc_check_nat_size", [.bits 64, .bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_is_str_oflist_app", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_expr_get_app_fn", [.bits 64], [.bits 64] => Q (xs.1, ()) m
+  | "lk_expr_get_app_num_args", [.bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_tc_u64_vec_free", [.bits 64, .bits 64], [] => Q () m
+  | "lk_tc_is_delta", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_induct_val_has_eta", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_obj_tag", [.bits 64], [.bits 32] => Q (3#32, ()) m
+  | "lk_ctor_get", [.bits 64, .bits 32], [.bits 64] =>
+      Q (if xs.1 = nvP2Sort0 ∧ xs.2.1 = 0#32 then nvP2Lvl0 else 0#64, ()) m
+  | "lk_level_normalizes_to_zero", [.bits 64, .bits 64], [.bits 32] =>
+      Q (if xs.2.1 = nvP2Lvl0 then 1#32 else 0#32, ()) m
+  | "lk_level_is_equivalent", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      Q (if xs.2.2.1 = xs.2.2.2.1 then 1#32 else 0#32, ()) m
+  | "lk_tc_check_level", [.bits 64, .bits 64], [.bits 32] => Q (1#32, ()) m
+  | "lk_level_mk_succ", [.bits 64, .bits 64], [.bits 64] =>
+      Q (if xs.2.1 = nvP2Lvl0 then nvP2Lvl1 else 0#64, ()) m
+  | "lk_expr_mk_sort", [.bits 64, .bits 64], [.bits 64] =>
+      Q (if xs.2.1 = nvP2Lvl0 then nvP2Sort0 else 0#64, ()) m
+  | "lk_expr_eqv", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      Q (if xs.2.2.1 = nvP2Sort0 ∧ xs.2.2.2.1 = nvP2Sort0 then 1#32 else 0#32, ()) m
+  | "lk_lit_eq", [.bits 64, .bits 64, .bits 64], [.bits 32] =>
+      Q (if xs.2.1 = nvP2Lit0 ∧ xs.2.2.1 = nvP2Lit0 then 1#32 else 0#32, ()) m
+  | "lk_lit_type", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_lctx_find_decl_fvar", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_lctx_whnf_fvar", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_expr_map_find", [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      Q (if (xs.2.2.1 = nvFullSt + 88#64 ∨ xs.2.2.1 = nvFullSt + 112#64) ∧
+            xs.2.2.2.1 = nvP2Sort0
+         then nvP2Sort0 else 0#64, ()) m
+  | "lk_expr_pset_contains", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      Q (if xs.2.2.1 = nvFullSt + 160#64 ∧ xs.2.2.2.1 = nvP2Sort0 ∧
+            xs.2.2.2.2.1 = nvP2Sort0
+         then 1#32 else 0#32, ()) m
+  | "lk_tc_unfold_definition", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_tc_accel_dispatch", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_tc_is_bool_true", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_tc_is_nat_zero", [.bits 64], [.bits 32] => Q (0#32, ()) m
+  | "lk_tc_is_nat_succ", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_str_lit_to_ctor", [.bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | "lk_expr_instantiate1", [.bits 64, .bits 64, .bits 64], [.bits 64] => Q (0#64, ()) m
+  | _, _, _ => False
+
+end
+
+private theorem nvP2_mem_bytes (er : BitVec 32) (lp rd fl : BitVec 64) :
+    nvP2MemInv er lp rd fl ((nvFullMemBytes er lp rd fl 0#64 0#64).At nvFullTc) := by
+  have h52 : List.replicate 52 (0 : UInt8) =
+      List.replicate 28 0 ++ (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ List.replicate 16 0) := by
+    decide
+  have hm :=
+    at_step (w1TripleBytes_len _ _ _) rfl (by lfit) (w1_at_triple nvFullTc nvFullSt 1#64 0#64) <|
+    stepZ 12 (by decide : nvFullTc + 24#64 + 12#64 = nvFullTc + 36#64) (by lfit) <|
+    step32 er (by decide : nvFullTc + 36#64 + 4#64 = nvFullTc + 40#64) (by lfit) <|
+    at_step (w1QuadBytes_len _ _ _ _) (by decide : nvFullTc + 40#64 + 32#64 = nvFullTc + 72#64)
+      (by lfit) (w1_at_quad (nvFullTc + 40#64) lp rd 100#64 fl) <|
+    step32 0#32 (by decide : nvFullTc + 72#64 + 4#64 = nvFullTc + 76#64) (by lfit) <|
+    stepZ 28 (by decide : nvFullTc + 76#64 + 28#64 = nvFullTc + 104#64) (by lfit) <|
+    step64 0#64 (by decide : nvFullTc + 104#64 + 8#64 = nvFullTc + 112#64) (by lfit) <|
+    stepZ 16 (by decide : nvFullTc + 112#64 + 16#64 = nvFullSt) (by lfit) <|
+    at_step (w1TripleBytes_len _ _ _) (by decide : nvFullSt + 24#64 = nvFullBuf) (by lfit)
+      (w1_at_triple nvFullSt nvFullRt nvFullPool nvFullEnv) <|
+    step64 0#64 rfl (by lfit) (at_c64 _ 0#64)
+  simp only [show nvFullTc + 40#64 + 8#64 = nvFullTc + 48#64 by decide,
+    show nvFullTc + 40#64 + 16#64 = nvFullTc + 56#64 by decide,
+    show nvFullTc + 40#64 + 24#64 = nvFullTc + 64#64 by decide] at hm
+  unfold nvFullMemBytes; rw [h52]
+  simp only [List.append_assoc] at hm ⊢
+  unfold nvP2MemInv nvP2Pad; fperm hm
+
+private theorem nvP2_st_eq {er : BitVec 32} {lp rd fl st : BitVec 64} {R1 : Mem 64 → Prop}
+    {m : Mem 64} (hm : nvP2MemInv er lp rd fl m) (hst : (cell64 nvFullTc st ⋆ R1) m) :
+    st = nvFullSt := by
+  have h1 := loadVal_cell64 (a := nvFullTc) (v := nvFullSt)
+    (R := cell64 (nvFullTc + 8#64) 1#64 ⋆ cell64 (nvFullTc + 16#64) 0#64 ⋆
+      cell (t := i32) (nvFullTc + 36#64) er ⋆ cell64 (nvFullTc + 40#64) lp ⋆
+      cell64 (nvFullTc + 48#64) rd ⋆ cell64 (nvFullTc + 56#64) 100#64 ⋆
+      cell64 (nvFullTc + 64#64) fl ⋆ cell (t := i32) (nvFullTc + 72#64) 0#32 ⋆
+      cell64 (nvFullTc + 104#64) 0#64 ⋆ cell64 nvFullSt nvFullRt ⋆
+      cell64 (nvFullSt + 8#64) nvFullPool ⋆ cell64 (nvFullSt + 16#64) nvFullEnv ⋆
+      cell64 nvFullBuf 0#64 ⋆ cell64 (nvFullBuf + 8#64) 0#64 ⋆ nvP2Pad)
+    (by unfold nvP2MemInv at hm; fperm hm)
+  have h2 := loadVal_cell64 hst
+  rw [h1] at h2; exact (Option.some.inj h2).symm
+
+private theorem nvP2_denV_sort0 {lps : List LkName} {Δ : VLCtx} {p : BitVec 64} {v : VExpr}
+    (h : denVOf envEq nvP2LkEnv lps nvP2Den.expr Δ p v) :
+    p = nvP2Sort0 ∧ v = .sort .zero := by
+  rcases h with ⟨eE, ⟨rfl, rfl⟩, htr⟩
+  cases htr with
+  | sort hl => cases hl; exact ⟨rfl, rfl⟩
+
+private theorem nvP2_bv_sub1_toNat {fl : BitVec 64} (hfl : fl ≠ 0#64) :
+    (fl - 1#64).toNat = fl.toNat - 1 := by
+  have hne : fl.toNat ≠ 0 := fun hz => hfl (BitVec.eq_of_toNat_eq hz)
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp only [BitVec.toNat_ofNat]; omega))]
+  simp only [BitVec.toNat_ofNat]
+
+private theorem p2_call {Γc : Env} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
+    {m : Mem 64} {cont : Post bs} (h : Γc f as bs xs m cont (fun _ _ _ _ => False)) :
+    cCall Γc f as bs xs cont m :=
+  ⟨cont, h, fun _ _ hq => hq⟩
+
+private theorem p2_ext {Γc : Env} (hext : ExtSub nvP2Γ Γc) {f : Sym} {as bs : List Ty}
+    (hex : Extern.mk f as bs ∈ lkTcFullRecMod.externs) {xs : Tup Val as} {m : Mem 64}
+    {cont : Post bs} {res : Tup Val bs}
+    (heq : nvP2Γ f as bs xs m cont (fun _ _ _ _ => False) = cont res m)
+    (h : cont res m) :
+    cCall Γc f as bs xs cont m :=
+  p2_call (hext (Extern.mk f as bs) hex xs m cont (fun _ _ _ _ => False) (heq.mpr h))
+
+private theorem p2_ext0 {Γc : Env} (hext : ExtSub nvP2Γ Γc) {f : Sym} {as : List Ty}
+    (hex : Extern.mk f as [] ∈ lkTcFullRecMod.externs) {xs : Tup Val as} {m : Mem 64}
+    {cont : Post []}
+    (heq : nvP2Γ f as [] xs m cont (fun _ _ _ _ => False) = cont () m)
+    (h : cont () m) :
+    cCall Γc f as [] xs cont m :=
+  p2_ext hext (res := ()) hex heq h
+
+private theorem p2_dec {Γc : Env} (hext : ExtSub nvP2Γ Γc) {rt e : BitVec 64} {m : Mem 64}
+    {k : Mem 64 → Prop} (h : k m) :
+    cDec Γc rt e k m :=
+  p2_ext hext (res := (0#32, ())) (by exmem) rfl h
+
+public section
+
+/-- Concrete 168-byte initial memory satisfies `nvP2Inv .empty [] 5`. -/
+theorem nvP2_mem_init :
+    nvP2Inv .empty [] 5 ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc) :=
+  ⟨rfl, rfl, 0#32, nvFullLpOld, 0#64, 5#64, Or.inl rfl, by decide,
+    nvP2_mem_bytes 0#32 nvFullLpOld 0#64 5#64⟩
+
+/-- Constructive, zero-hypothesis inhabitant of `TcEnvMeta` on `Spec.Cert.envEq` (`nv_eq_wfStd3`).
+-/
+theorem nvP2_envMeta : TcEnvMeta envEq nvP2LkEnv nvP2Den.expr where
+  closed := nv_eq_wf.closed
+  defeq_cast := fun _ h1 h2 _ ht => by
+    obtain ⟨_, rfl⟩ := nvP2_denV_sort0 h1
+    obtain ⟨_, rfl⟩ := nvP2_denV_sort0 h2
+    exact ht
+  pi_inv := fun _ h _ => by
+    obtain ⟨_, hc⟩ := nvP2_denV_sort0 h; cases hc
+  tr_defeq := fun _ hd h1 h2 ht => by
+    rcases hd with ⟨rfl, rfl⟩
+    cases h1 with
+    | sort hl1 =>
+      cases h2 with
+      | sort hl2 => cases hl1; cases hl2; exact ht
+
+/-- Constructive, zero-hypothesis inhabitant of `TcLowerCicInv` on `envEq`, `nvP2Inv`, `nvP2Den`,
+and `nvP2Γ` (with genuine disjoint WHNF/Infer/DefEq caches and genuine `den.{expr,level,lit,lps,
+name,nat}`). -/
+theorem nvP2_lowerCicInv :
+    TcLowerCicInv envEq nvP2LkEnv nvFullTc nvP2Inv nvP2Den 0 nvP2Γ where
+  inv_mono := fun hle ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hm⟩ =>
+    ⟨hΔ, hl, er, lp, rd, fl, hlp, Nat.le_trans hfl hle, hm⟩
+  inv_ctx_wf := fun _ _ _ _ ⟨hΔ, _, _⟩ => by subst hΔ; exact .nil
+  inv_ptrs := fun _ _ _ _ ⟨_, _, er, lp, rd, fl, _, _, hm⟩ => by
+    unfold nvP2MemInv at hm
+    refine ⟨nvFullSt, _, by framecalc using hm,
+      nvFullRt, _, by framecalc using hm,
+      nvFullPool, _, by framecalc using hm,
+      nvFullEnv, _, by framecalc using hm, trivial⟩
+  inv_err := fun _ _ _ _ ⟨_, _, er, lp, rd, fl, _, _, hm⟩ => by
+    unfold nvP2MemInv at hm; exact ⟨0#32, _, by framecalc using hm⟩
+  inv_hooks := fun _ _ _ _ ⟨_, _, er, lp, rd, fl, _, _, hm⟩ => by
+    unfold nvP2MemInv at hm; exact ⟨0#64, _, by framecalc using hm⟩
+  inv_eager := fun _ _ _ _ ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hm⟩ => by
+    unfold nvP2MemInv at hm
+    refine ⟨er, _, by framecalc using hm, fun v m' hm' =>
+      ⟨hΔ, hl, v, lp, rd, fl, hlp, hfl, by unfold nvP2MemInv; fperm hm'⟩⟩
+  inv_lparams := fun _ _ lpsNew lp _ _ ⟨hΔ, hl, er, prevLp, rd, fl, hprev, hfl, hm⟩ hdlp => by
+    have hlp : (lp = nvFullLpOld ∨ lp = nvFullLpNew) ∧ lpsNew = [] := by
+      rcases hdlp with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact ⟨Or.inl rfl, rfl⟩
+      · exact ⟨Or.inr rfl, rfl⟩
+    unfold nvP2MemInv at hm
+    refine ⟨prevLp, _, by framecalc using hm,
+      fun m1 hm1 => ⟨hΔ, hlp.2, er, lp, rd, fl, hlp.1, hfl, by unfold nvP2MemInv; fperm hm1⟩,
+      fun k' m2 ⟨hΔ2, _, er2, curLp, rd2, fl2, _, hfl2, hm2⟩ => by
+        unfold nvP2MemInv at hm2
+        exact ⟨curLp, _, by framecalc using hm2, fun m3 hm3 =>
+          ⟨hΔ2, hl, er2, prevLp, rd2, fl2, hprev, hfl2, by unfold nvP2MemInv; fperm hm3⟩⟩⟩
+  inv_fuel := fun _ _ _ _ ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hm⟩ => by
+    unfold nvP2MemInv at hm
+    refine ⟨fl, _, by framecalc using hm, hfl, fun hfl0 m' hm' =>
+      ⟨hΔ, hl, er, lp, rd, fl - 1#64, hlp, by rw [nvP2_bv_sub1_toNat hfl0]; exact Nat.le_refl _,
+        by unfold nvP2MemInv; fperm hm'⟩⟩
+  inv_rec := fun _ _ _ _ ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hm⟩ => by
+    unfold nvP2MemInv at hm
+    refine ⟨rd, 100#64, fl, _, by framecalc using hm, hfl, fun _ hfl0 m1 hm1 =>
+      ⟨hΔ, hl, er, lp, rd + 1#64, fl - 1#64, hlp,
+        by rw [nvP2_bv_sub1_toNat hfl0]; exact Nat.le_refl _,
+        by unfold nvP2MemInv; fperm hm1⟩⟩
+  inv_rec_exit := fun _ _ _ _ ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hm⟩ => by
+    unfold nvP2MemInv at hm
+    refine ⟨rd, _, by framecalc using hm, fun m' hm' =>
+      ⟨hΔ, hl, er, lp, rd - 1#64, fl, hlp, hfl, by unfold nvP2MemInv; fperm hm'⟩⟩
+  inv_lctx_save := fun _ _ _ _ ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hm⟩ => by
+    unfold nvP2MemInv at hm
+    refine ⟨1#64, 0#64, _, by framecalc using hm,
+      fun _ k' m' ⟨_, hl', er', lp', rd', fl', hlp', hfl', hm'⟩ => by
+        unfold nvP2MemInv at hm'
+        exact ⟨1#64, 0#64, _, by framecalc using hm', fun m'' hm'' =>
+          ⟨hΔ, hl', er', lp', rd', fl', hlp', hfl', by unfold nvP2MemInv; fperm hm''⟩⟩⟩
+  inc_ok := fun _ _ _ _ _ _ hm hQ => hQ _ hm
+  dec_ok := fun _ _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  setErr_ok := fun _ _ _ _ _ _ _ _ _ hm hQ => hQ _ hm
+  syncEnv_ok := fun _ _ _ _ _ hm hQ => hQ _ hm fun _ h => h
+  hasLooseBvars_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  hasFvar_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  mapInsert_ok := fun _ _ _ _ _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  psetInsert_ok := fun _ _ _ _ _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  isLetFvar_ok := fun _ _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  isEagerReduce_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  isQuotInit_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm fun hc => (hc rfl).elim
+  toProjIdx_ok := fun _ _ _ idxNat n _ _ hm hnat hQ => by
+    rcases hnat with ⟨rfl, rfl⟩
+    exact hQ _ _ hm fun _ => by simp
+  natSizeInBytes_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  checkNatSize_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  isStrOfList_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  getAppFn_ok := fun _ _ _ _ _ _ hm hQ => hQ _ _ hm
+  denE_mdata_le := fun _ _ ⟨_, h⟩ => by rw [h]; exact Nat.le_refl 0
+  tag_ok := fun _ _ _ _ _ _ hm hQ =>
+    hQ 3#32 _ hm (fun _ _ ⟨_, h⟩ => ⟨.zero, h⟩)
+      (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
+      (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
+      (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
+      (fun _ _ => Or.inl (Or.inr (Or.inl rfl)))
+  ctorGet_ok := fun _ _ _ o idx _ _ hm hQ =>
+    hQ _ _ hm
+      (fun h0 _ ⟨ho, he⟩ => by subst h0; subst ho; cases he; exact Or.inl ⟨rfl, rfl⟩)
+      (fun _ _ ⟨_, hc⟩ => by cases hc) (fun _ _ _ ⟨_, hc⟩ => by cases hc)
+      (fun _ _ _ ⟨_, hc⟩ => by cases hc) (fun _ _ _ ⟨_, hc⟩ => by cases hc)
+      (fun _ _ _ _ _ ⟨_, hc⟩ => by cases hc) (fun _ _ _ _ _ ⟨_, hc⟩ => by cases hc)
+      (fun _ _ _ _ _ _ ⟨_, hc⟩ => by cases hc) (fun _ _ _ _ _ _ ⟨_, hc⟩ => by cases hc)
+      (fun _ _ _ _ ⟨_, hc⟩ => by cases hc) (fun _ _ _ _ ⟨_, hc⟩ => by cases hc)
+      (fun _ _ _ _ ⟨_, hc⟩ => by cases hc)
+  normZero_ok := fun _ _ _ _ u _ _ hm hQ =>
+    hQ _ _ hm fun _ hne u' ⟨uE, hdu, hl⟩ => by
+      by_cases hu0 : u = nvP2Lvl0
+      · subst hu0; rcases hdu with ⟨_, rfl⟩ | ⟨hc, _⟩
+        · cases hl; exact fun _ => rfl
+        · exact absurd hc (by decide)
+      · rw [ite_eq_right hu0] at hne; exact (hne rfl).elim
+  levelEquiv_ok := fun _ _ _ _ _ u1 u2 _ _ hm hQ =>
+    hQ _ _ hm fun _ hne l1 l2 ⟨u1E, h1, hl1⟩ ⟨u2E, h2, hl2⟩ => by
+      by_cases heq : u1 = u2
+      · subst heq
+        rcases h1 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases h2 with ⟨h', rfl⟩ | ⟨h', rfl⟩
+        · cases hl1; cases hl2; exact VLevel.equiv_refl _
+        · exact absurd h' (by decide)
+        · exact absurd h' (by decide)
+        · cases hl1; cases hl2; exact VLevel.equiv_refl _
+      · rw [ite_eq_right heq] at hne; exact (hne rfl).elim
+  checkLevel_ok := fun _ _ _ _ uE _ _ hm hdu hQ =>
+    hQ 1#32 _ hm fun _ => by
+      rcases hdu with ⟨_, rfl⟩ | ⟨_, rfl⟩
+      · exact ⟨.zero, rfl⟩
+      · exact ⟨.succ .zero, rfl⟩
+  levelMkSucc_ok := fun _ _ _ _ u uE _ _ hm hdu hQ => by
+    dsimp only [nvP2Γ]
+    exact hQ _ _ hm fun hne => by
+      rcases hdu with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact Or.inr ⟨rfl, rfl⟩
+      · rw [ite_eq_right (by decide : nvP2Lvl1 ≠ nvP2Lvl0)] at hne; exact (hne rfl).elim
+  exprMkSort_ok := fun _ _ _ _ u uE _ _ hm hdu hQ => by
+    dsimp only [nvP2Γ]
+    exact hQ _ _ hm fun hne => by
+      rcases hdu with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl⟩
+      · rw [ite_eq_right (by decide : nvP2Lvl1 ≠ nvP2Lvl0)] at hne; exact (hne rfl).elim
+  exprEqv_ok := fun _ _ _ _ _ a b _ _ hm hQ =>
+    hQ _ _ hm fun _ _ a' b' A ha hb haT => by
+      obtain ⟨_, rfl⟩ := nvP2_denV_sort0 ha
+      obtain ⟨_, rfl⟩ := nvP2_denV_sort0 hb
+      exact haT
+  litEq_ok := fun _ _ _ _ l1 l2 v1 v2 _ _ hm h1 h2 hQ => by
+    rcases h1 with ⟨rfl, rfl⟩; rcases h2 with ⟨rfl, rfl⟩
+    exact hQ 1#32 _ hm fun _ => rfl
+  litType_ok := fun _ _ _ _ _ _ _ _ hm _ hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  lctxFindDeclFvar_ok := fun _ _ _ _ _ _ hm hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  lctxWhnfFvar_ok := fun _ _ _ _ _ _ hm hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  mapFind_whnf_sound := fun _ _ _ _ _ st mp e e' A m Q hm ⟨_, hst⟩ hmp hd heT hQ => by
+    rcases hm with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    have hsteq : st = nvFullSt := nvP2_st_eq hmem hst; subst hsteq
+    obtain ⟨rfl, rfl⟩ := nvP2_denV_sort0 hd
+    have hcond : (mp = nvFullSt + 88#64 ∨ mp = nvFullSt + 112#64) ∧ nvP2Sort0 = nvP2Sort0 :=
+      ⟨hmp, rfl⟩
+    change Q (if (mp = nvFullSt + 88#64 ∨ mp = nvFullSt + 112#64) ∧ nvP2Sort0 = nvP2Sort0
+      then nvP2Sort0 else 0#64, ()) m
+    rw [ite_eq_left hcond]
+    exact hQ nvP2Sort0 m ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩ fun _ _ => ⟨.sort .zero, hd, heT⟩
+  mapFind_infer_sound := fun _ _ _ _ _ st io e _ m Q hm ⟨_, hst⟩ _ _ hQ => by
+    rcases hm with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    have hsteq : st = nvFullSt := nvP2_st_eq hmem hst; subst hsteq
+    cases io
+    · change Q (if (nvFullSt + 40#64 = nvFullSt + 88#64 ∨ nvFullSt + 40#64 = nvFullSt + 112#64) ∧
+          e = nvP2Sort0 then nvP2Sort0 else 0#64, ()) m
+      rw [ite_eq_right (by intro hc; exact absurd hc.1 (by decide))]
+      exact hQ 0#64 m ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩ fun _ h0 => (h0 rfl).elim
+    · change Q (if (nvFullSt + 64#64 = nvFullSt + 88#64 ∨ nvFullSt + 64#64 = nvFullSt + 112#64) ∧
+          e = nvP2Sort0 then nvP2Sort0 else 0#64, ()) m
+      rw [ite_eq_right (by intro hc; exact absurd hc.1 (by decide))]
+      exact hQ 0#64 m ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩ fun _ h0 => (h0 rfl).elim
+  psetContains_defEq_sound := fun _ _ _ _ _ st a b a' b' A _ _ hm ⟨_, hst⟩ ha hb haT hQ => by
+    rcases hm with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    have hsteq : st = nvFullSt := nvP2_st_eq hmem hst; subst hsteq
+    obtain ⟨rfl, rfl⟩ := nvP2_denV_sort0 ha
+    obtain ⟨rfl, rfl⟩ := nvP2_denV_sort0 hb
+    exact hQ _ _ ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩ fun _ _ => haT
+  unfoldDef_sound := fun _ _ _ _ _ _ _ _ hm _ _ hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  accel_sound := fun _ _ _ _ _ _ _ _ hm _ _ hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  isBoolTrue_sound := fun _ _ _ _ _ _ hm hQ => hQ 0#32 _ hm fun h0 => (h0 rfl).elim
+  isNatZero_sound := fun _ _ _ _ _ _ hm hQ => hQ 0#32 _ hm fun h0 => (h0 rfl).elim
+  isNatSucc_sound := fun _ _ _ _ _ _ hm hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  strLitToCtor_sound := fun _ _ _ _ _ _ _ hm hQ => hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+
+/-- Constructive, zero-hypothesis inhabitant of `TcLowerDeepInv` on `envEq`, `nvP2Inv`, `nvP2Den`,
+and `nvP2Γ`, genuinely stepping through `leanTcReduceNatSpec`, `leanTcMkNullaryCnstrSpec`,
+`leanTcExpandEtaStructSpec`, `leanTcToCnstrWhenKSpec`, `leanTcToCnstrWhenStructureSpec`, and
+`leanTcInductiveReduceRecSpec`! -/
+theorem nvP2_lowerDeepInv :
+    TcLowerDeepInv envEq nvP2LkEnv nvFullTc nvP2Inv nvP2Den nvP2Γ where
+  infer_const_realizes := fun _ => fun _ hd => by cases hd.2
+  infer_lambda_realizes := fun _ => fun _ hd => by cases hd.2
+  infer_pi_realizes := fun _ => fun _ hd => by cases hd.2
+  infer_app_io_realizes := fun _ => fun _ hd => by cases hd.2
+  infer_let_realizes := fun _ => fun _ hd => by cases hd.2
+  infer_proj_realizes := fun _ => fun _ hd => by cases hd.2
+  inst1_app_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ _ _ _ _ _ hQ =>
+    hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  inst1_let_sound := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm _ _ _ _ hQ =>
+    hQ 0#64 _ hm fun h0 => (h0 rfl).elim
+  reduce_proj_core_realizes := fun _ => fun _ _ _ _ _ htrP => by
+    rcases htrP with ⟨_, _, _, _, _, _, _, _, _, hfind, _⟩; cases hfind
+  reduce_bin_nat_op_realizes := fun _ => fun _ hd => by cases hd.2
+  reduce_pow_realizes := fun _ => fun _ hd => by cases hd.2
+  reduce_shiftLeft_realizes := fun _ => fun _ hd => by cases hd.2
+  reduce_bin_nat_pred_realizes := fun _ => fun _ hd => by cases hd.2
+  reduce_nat_realizes := fun hext => fun hm _ _ _ _ _ _ _ hQ => by
+    dsimp only [leanTcReduceNatSpec]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+    exact hQ true false 0#64 0#32 _ hm fun _ hc => by cases hc
+  whnf_core_app_realizes := fun _ => fun _ hd => by cases hd.2
+  quot_rec_realizes := fun _ => fun _ _ _ hq => by cases hq
+  mk_nullary_cnstr_realizes := fun hext => fun hm hd _ hQ => by
+    obtain ⟨hty, _⟩ := nvP2_denV_sort0 hd
+    dsimp only [leanTcMkNullaryCnstrSpec, collectAppArgsSpec]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left rfl, hty, ite_eq_right (by decide : nvP2Sort0 ≠ 0#64)]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+    refine p2_ext0 hext (by exmem) rfl ?_
+    exact hQ true false 0#64 0#32 _ hm fun _ hc => by cases hc
+  expand_eta_struct_realizes := fun hext => fun hm hdTy hdE _ heT hQ => by
+    obtain ⟨hty, _⟩ := nvP2_denV_sort0 hdTy
+    dsimp only [leanTcExpandEtaStructSpec, collectAppArgsSpec, recEtaAfterCollect]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left rfl, hty, ite_eq_right (by decide : nvP2Sort0 ≠ 0#64)]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+    refine p2_ext0 hext (by exmem) rfl ?_; refine p2_ext0 hext (by exmem) rfl ?_
+    exact hQ true _ 0#32 _ hm fun _ => ⟨_, hdE, heT⟩
+  to_cnstr_when_K_realizes := fun hext => fun {k Δ lps rt iv np e flags e' A m Q}
+      hm hd heT _ hInf hWhnf hWhnfC _ hQ => by
+    dsimp only [leanTcToCnstrWhenKSpec, recInferExt, mAdoptTcRes, mRd32]
+    obtain ⟨eE, hdE, htrE⟩ := hd
+    have hdV : denVOf envEq nvP2LkEnv lps nvP2Den.expr Δ e e' := ⟨eE, hdE, htrE⟩
+    refine p2_call (hInf hm hdE (fun _ => ⟨_, _, htrE, heT⟩) fun rawTy m1 hm1 hty => ?_)
+    rcases hm1 with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    have hm1' : nvP2Inv Δ lps k m1 := ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    unfold nvP2MemInv at hmem
+    refine ⟨0#32, _, by framecalc using hmem, ?_⟩; dsimp only
+    rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+    by_cases hr0 : rawTy = 0#64
+    · rw [ite_eq_left hr0]; dsimp only [mTcFailOom, mTcFail, mRd32]
+      refine p2_ext0 hext (by exmem) rfl ?_
+      refine ⟨0#32, _, by framecalc using hmem, ?_⟩
+      exact hQ false 0#64 _ m1 hm1' fun hc => by cases hc
+    · rw [ite_eq_right hr0]
+      obtain ⟨rE, _, r', u, hdrE, _, _, htrR, _, hrSort⟩ := hty hr0
+      have hafterApp : ∀ appType m2, nvP2Inv Δ lps k m2 →
+          recKAfterAppType _ rt nvFullTc iv np e rawTy appType Q m2 := fun appType m2 hm2 => by
+        dsimp only [recKAfterAppType, recIsInductConst]
+        refine p2_ext hext (by exmem) rfl ?_; refine p2_ext hext (by exmem) rfl ?_; dsimp only
+        rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+        refine p2_ext0 hext (by exmem) rfl ?_; refine p2_dec hext ?_
+        refine p2_dec hext ?_
+        exact hQ true _ 0#32 m2 hm2 fun _ => ⟨_, hdV, heT⟩
+      have hadoptW : ∀ rawW m2, nvP2Inv Δ lps k m2 →
+          mAdoptTcRes _ rt nvFullTc rawW
+            (fun ec => cDec _ rt rawTy (fun m' => Q (false, 0#64, ec, ()) m'))
+            (fun appType => recKAfterAppType _ rt nvFullTc iv np e rawTy appType Q) m2 :=
+        fun rawW m2 hm2 => by
+          rcases hm2 with ⟨hΔ2, hl2, er2, lp2, rd2, fl2, hlp2, hfl2, hmem2⟩
+          have hm2' : nvP2Inv Δ lps k m2 := ⟨hΔ2, hl2, er2, lp2, rd2, fl2, hlp2, hfl2, hmem2⟩
+          unfold nvP2MemInv at hmem2
+          dsimp only [mAdoptTcRes, mRd32]
+          refine ⟨0#32, _, by framecalc using hmem2, ?_⟩
+          rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+          by_cases hw0 : rawW = 0#64
+          · rw [ite_eq_left hw0]; dsimp only [mTcFailOom, mTcFail, mRd32]
+            refine p2_ext0 hext (by exmem) rfl ?_
+            refine ⟨0#32, _, by framecalc using hmem2, ?_⟩
+            refine p2_dec hext ?_
+            exact hQ false 0#64 _ m2 hm2' fun hc => by cases hc
+          · rw [ite_eq_right hw0]; exact hafterApp rawW m2 hm2'
+      dsimp only [recWhnfMajor]
+      by_cases hfl1 : (flags &&& 1#32) ≠ 0#32
+      · rw [ite_eq_left hfl1]
+        exact p2_call (hWhnfC hm1' ⟨rE, hdrE, htrR⟩ hrSort fun rawW m2 hm2 _ =>
+          hadoptW rawW m2 hm2)
+      · rw [ite_eq_right hfl1]
+        exact p2_call (hWhnf hm1' ⟨rE, hdrE, htrR⟩ hrSort fun rawW m2 hm2 _ =>
+          hadoptW rawW m2 hm2)
+  to_cnstr_when_structure_realizes := fun hext => fun hm hd heT _ _ _ _ hQ => by
+    dsimp only [leanTcToCnstrWhenStructureSpec]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left rfl]; refine p2_ext0 hext (by exmem) rfl ?_
+    exact hQ true _ 0#32 _ hm fun _ => ⟨_, hd, heT⟩
+  induct_rec_realizes := fun hext => fun hm _ _ _ _ _ _ _ _ hQ => by
+    dsimp only [leanTcInductiveReduceRecSpec]
+    refine p2_ext hext (by exmem) rfl ?_; refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+    exact hQ true false 0#64 0#32 _ hm fun _ hc => by cases hc
+
+/-- Constructive, zero-hypothesis inhabitant of `TcLowerDefEqInv` on `envEq`, `nvP2Inv`, `nvP2Den`,
+and `nvP2Γ`, genuinely stepping through `leanTcUnitPiLoop`, `leanTcIsDefEqAppSpec`,
+`leanTcEtaExpandIotaReduceRecSpec`, `leanTcTryEtaExpansionCoreSpec`, `leanTcTryEtaStructCoreSpec`,
+and `leanTcLazyDeltaReductionStepSpec`! -/
+theorem nvP2_lowerDefEqInv :
+    TcLowerDefEqInv envEq nvP2LkEnv nvFullTc nvP2Inv nvP2Den nvP2Γ where
+  denE_func := fun _ _ _ ⟨_, h1⟩ ⟨_, h2⟩ => h1.trans h2.symm
+  is_unit_like_loop_realizes := fun hext => fun hm hd _ hrestL _ _ _ hQ => by
+    obtain ⟨hind, _⟩ := nvP2_denV_sort0 hd
+    refine ⟨1, ?_⟩
+    dsimp only [leanTcUnitPiLoop, leanTcUnitAfterPi, collectAppArgsSpec, leanTcUnitClean,
+      mScopedLctxExit, scopedRecDepthExit, mUpd64]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_right (by decide : (3#32 : BitVec 32) ≠ 7#32)]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left rfl, hind, ite_eq_right (by decide : nvP2Sort0 ≠ 0#64)]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+    refine p2_ext0 hext (by exmem) rfl ?_; refine p2_dec hext ?_
+    obtain ⟨cur, oldN, R', hmr', hrest'⟩ := hrestL _ _ _ hm
+    refine ⟨cur, oldN, R', hmr', fun m1 hm1 => ?_⟩
+    have hm1' := hrest' m1 hm1
+    refine p2_dec hext ?_
+    rcases hm1' with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    unfold nvP2MemInv at hmem
+    refine ⟨rd, _, by framecalc using hmem, fun m2 hm2 =>
+      hQ true false 0#32 m2 ⟨hΔ, hl, er, lp, rd - 1#64, fl, hlp, hfl,
+        by unfold nvP2MemInv; fperm hm2⟩ fun _ hc => by cases hc⟩
+  is_def_eq_binding_realizes := fun _ => fun _ hdt _ htB => by
+    rcases hdt with ⟨_, hsort⟩
+    rcases htB with ⟨_, _, _, _, hc⟩ | ⟨_, _, _, _, hc⟩ <;> rw [hsort] at hc <;> cases hc
+  is_def_eq_app_realizes := fun hext => fun hm _ _ _ _ _ hQ => by
+    dsimp only [leanTcIsDefEqAppSpec]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 5#32)]
+    exact hQ true false 0#32 _ hm fun _ hc => by cases hc
+  is_def_eq_args_realizes := fun _ => fun _ hsame => by
+    rcases hsame with ⟨nm, ls1, _, args1, _, ⟨_, hfold⟩, _⟩
+    cases args1 with
+    | nil => cases hfold
+    | cons a rest =>
+      have hne : ∀ (h x : LkExpr) (xs : List LkExpr),
+          xs.foldl LkExpr.app (LkExpr.app h x) ≠ LkExpr.sort .zero := by
+        intro h x xs; induction xs generalizing h x with
+        | nil => intro hc; cases hc
+        | cons y xs' ih => exact ih (LkExpr.app h x) y
+      exact (hne (.const nm ls1) a rest hfold).elim
+  eta_expand_iota_realizes := fun hext => fun hm hd _ _ _ _ hQ => by
+    obtain ⟨he, _⟩ := nvP2_denV_sort0 hd
+    rcases hm with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    have hm' : nvP2Inv _ _ _ _ := ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    unfold nvP2MemInv at hmem
+    dsimp only [leanTcEtaExpandIotaReduceRecSpec, mRd64, collectAppArgsSpec]
+    refine ⟨nvFullSt, _, by framecalc using hmem, ?_⟩
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left rfl, he, ite_eq_right (by decide : nvP2Sort0 ≠ 0#64)]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+    refine p2_ext0 hext (by exmem) rfl ?_
+    exact hQ true false 0#64 0#32 _ hm' fun _ hc => by cases hc
+  try_eta_exp_realizes := fun hext => fun hm hdt hds htT hsT _ _ hDefEq hEta hQ => by
+    obtain ⟨_, htEq⟩ := nvP2_denV_sort0 hdt
+    obtain ⟨_, hsEq⟩ := nvP2_denV_sort0 hds
+    obtain ⟨Ts, hsTs⟩ := hsT
+    dsimp only [leanTcTryEtaExpansionCoreSpec, leanTcTryEtaExpFallback]
+    refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_right (by decide : (3#32 : BitVec 32) ≠ 6#32)]
+    refine p2_call (hEta hm hds hsTs fun ok hv ns err m1 hm1 hns => ?_); dsimp only
+    cases ok
+    · simp only [↓reduceIte]; exact hQ false false err m1 hm1 fun hc => by cases hc
+    · simp only [Bool.true_eq_false, ↓reduceIte]; cases hv
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        exact hQ true false 0#32 m1 hm1 fun _ hc => by cases hc
+      · simp only [↓reduceIte]
+        obtain ⟨r', hdr', hdeqR⟩ := hns rfl rfl
+        refine p2_call (hDefEq hm1 hdt hdr' htT ⟨_, hdeqR.refl_r⟩ fun okD eqD errD m2 hm2 _ => ?_)
+        refine p2_dec hext ?_
+        exact hQ okD eqD errD m2 hm2 fun _ _ => by rw [htEq, hsEq]; rw [htEq] at htT; exact htT
+  try_eta_struct_realizes := fun hext => fun hm _ _ _ _ _ _ hQ => by
+    dsimp only [leanTcTryEtaStructCoreSpec]
+    refine p2_ext hext (by exmem) rfl ?_; refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left (by decide : (3#32 : BitVec 32) ≠ 4#32)]
+    exact hQ true false 0#32 _ hm fun _ hc => by cases hc
+  lazy_delta_step_realizes := fun hext => fun hm hda hdb haT hbT _ _ _ _ hQ => by
+    rcases hm with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    have hm' : nvP2Inv _ _ _ _ := ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
+    unfold nvP2MemInv at hmem
+    dsimp only [leanTcLazyDeltaReductionStepSpec, mTcStPool, mRd64, cDec1N]
+    refine ⟨nvFullSt, _, by framecalc using hmem,
+      nvFullPool, _, by framecalc using hmem, ?_⟩
+    refine p2_ext hext (by exmem) rfl ?_; refine p2_ext hext (by exmem) rfl ?_; dsimp only
+    rw [ite_eq_left ⟨rfl, rfl⟩]
+    refine p2_dec hext ?_; refine p2_dec hext ?_
+    refine p2_dec hext ?_; refine p2_dec hext ?_
+    exact hQ _ _ 1#32 0#32 _ hm' fun _ =>
+      ⟨fun hc => absurd hc (by decide), fun _ _ => ⟨_, _, hda, hdb, haT, hbT⟩⟩
+  lazy_delta_proj_realizes := fun _ => fun _ _ _ _ _ htrT => by
+    cases htrT with
+    | proj _ _ htrP => rcases htrP with ⟨_, _, _, _, _, _, _, _, _, hfind, _⟩; cases hfind
+  const_after_delta_ok := fun _ => fun _ hd => by cases hd.2
+  fvar_after_delta_ok := fun _ => fun _ hd => by cases hd.2
+  proj_match_after_delta_ok := fun _ => fun _ hd => by cases hd.2
+
+/-- **Concrete Part 2 Non-Vacuity Witness 4A (`nv_part2_whnf_sound_envEq`, ZERO Hypotheses!):**
+Directly instantiates `lkTcFull_whnf_sound_isDefEq` on concrete `WFStd3` `Spec.Cert.envEq`,
+concrete `(nvP2_envMeta, nvP2_lowerCicInv, nvP2_lowerDeepInv, nvP2_lowerDefEqInv)` (with genuine
+disjoint WHNF/Infer/DefEq caches and genuinely inhabited `den.{expr,level,lit,lps,name,nat}`), and
+concrete 168-byte finite heap image `(nvFullMemBytes 0 nvFullLpOld 0 5 0 0).At nvFullTc`! -/
+theorem nv_part2_whnf_sound_envEq (X : XPost) :
+    Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv nvP2Γ) nvP2Γ)
+      lk_tc_whnf.body (nvFullTc, nvP2Sort0, ())
+      ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc)
+      (fun (r, ()) m' => nvP2Inv .empty [] 5 m' ∧
+        (r ≠ 0#64 → ∃ r', denVOf envEq nvP2LkEnv [] nvP2Den.expr .empty r r' ∧
+          envEq.IsDefEq 0 [] (.sort .zero) r' (.sort (.succ .zero)))) X :=
+  lkTcFull_whnf_sound_isDefEq nvP2_envMeta nvP2_lowerCicInv nvP2_lowerDeepInv nvP2_lowerDefEqInv
+    nvP2_mem_init ⟨.sort .zero, ⟨rfl, rfl⟩, .sort rfl⟩ (VEnv.HasType.sort trivial)
+
+/-- **Concrete Part 2 Non-Vacuity Witness 4B (`nv_part2_isDefEq_sound_envEq`, ZERO Hypotheses!):**
+Directly instantiates `lkTcFull_isDefEq_sound` on concrete `WFStd3` `Spec.Cert.envEq` and concrete
+168-byte finite heap image `(nvFullMemBytes 0 nvFullLpOld 0 5 0 0).At nvFullTc`! -/
+theorem nv_part2_isDefEq_sound_envEq (X : XPost) :
+    Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv nvP2Γ) nvP2Γ)
+      lk_tc_is_def_eq.body (nvFullTc, nvP2Sort0, nvP2Sort0, ())
+      ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc)
+      (fun (res, ()) m' => nvP2Inv .empty [] 5 m' ∧
+        (res = 1#32 → envEq.IsDefEq 0 [] (.sort .zero) (.sort .zero) (.sort (.succ .zero)))) X :=
+  lkTcFull_isDefEq_sound nvP2_envMeta nvP2_lowerCicInv nvP2_lowerDeepInv nvP2_lowerDefEqInv
+    nvP2_mem_init ⟨.sort .zero, ⟨rfl, rfl⟩, .sort rfl⟩ ⟨.sort .zero, ⟨rfl, rfl⟩, .sort rfl⟩
+    (VEnv.HasType.sort trivial) ⟨_, VEnv.HasType.sort trivial⟩
+
+/-- **Concrete Part 2 Non-Vacuity Witness 4C (`nv_part2_check_sound_envEq`, ZERO Hypotheses!):**
+Directly instantiates `lkTcFull_check_sound` on concrete `WFStd3` `Spec.Cert.envEq`, concrete
+168-byte finite heap image `(nvFullMemBytes 0 nvFullLpOld 0 5 0 0).At nvFullTc`, untrusted input
+`nvP2Sort0`, and linked `nvFullLpNew` (`nvP2Den.lps nvFullLpNew []`)! -/
+theorem nv_part2_check_sound_envEq (X : XPost) :
+    Func.wp (Env.ofModuleRec lkTcFullRecMod (lkTcFullRecEnv nvP2Γ) nvP2Γ)
+      lk_tc_check.body (nvFullTc, nvP2Sort0, nvFullLpNew, ())
+      ((nvFullMemBytes 0#32 nvFullLpOld 0#64 5#64 0#64 0#64).At nvFullTc)
+      (fun (r, ()) m' => nvP2Inv .empty [] 5 m' ∧
+        (r ≠ 0#64 → TcInferPost envEq nvP2LkEnv [] nvP2Den.expr .empty (.sort .zero) r)) X :=
+  lkTcFull_check_sound nvP2_envMeta nvP2_lowerCicInv nvP2_lowerDeepInv nvP2_lowerDefEqInv
+    nvP2_mem_init ⟨rfl, rfl⟩ (Or.inr ⟨rfl, rfl⟩)
+
+end
+
+/-! ## 7. `#assert_std3` Guard Bundle Covering All Concrete Part 1 & Part 2 Witnesses -/
 
 private theorem lkTcFullWitness_std3_bundle : True := by
   let _ := @nv_full_defeq_whnf_live_accel
   let _ := @nv_full_infer_lambda_cyclic
   let _ := @nv_full_check_app_defeq_cyclic
   let _ := @nv_full_mem_inv
+  let _ := @nvP2_mem_init
+  let _ := @nvP2_envMeta
+  let _ := @nvP2_lowerCicInv
+  let _ := @nvP2_lowerDeepInv
+  let _ := @nvP2_lowerDefEqInv
+  let _ := @nv_part2_whnf_sound_envEq
+  let _ := @nv_part2_isDefEq_sound_envEq
+  let _ := @nv_part2_check_sound_envEq
   trivial
 
 #assert_std3 lkTcFullWitness_std3_bundle
