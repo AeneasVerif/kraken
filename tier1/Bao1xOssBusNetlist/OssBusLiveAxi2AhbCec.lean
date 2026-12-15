@@ -4,23 +4,30 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Bao1xOssBusNetlist.OssBusChanCommon
+public import Bao1xOssBusNetlist.OssBusZeroGap
 import Tier1.Host.CecX64
 import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+import LeanQbe.T.Amd64.Examples.NativeWordAig
+import LeanQbe.T.Amd64.Examples.NativeElabAig
+import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.PostKit
 meta import Tier1.Host.CecX64
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
-meta import Bao1xOssBusNetlist.OssBusChanCommon
+meta import LeanQbe.T.Amd64.Examples.NativeWordAig
+meta import LeanQbe.T.Amd64.Examples.NativeElabAig
+meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
+meta import Bao1xOssBusNetlist.OssBusZeroGap
 
 /-!
-# Opt-In Live x86-64 JIT Gate-Level CEC: `axi2ahb_gl.v` (`2,428` FF)
+# Opt-In Live Zero-Gap x86-64 JIT CEC: `axi2ahb_gl.v` (`2,428` FF)
 
-Certifies Yosys `0.65` synthesized `axi2ahb_gl.v` (`2,428` FF, `122` POs) against
-`OssBus.Axi2Ahb.qAxi2Ahb` (`2,428` FF) using verified x86-64 `NativeHmacHkdf.sha256HashProc` +
-`Tier1.Host.CecX64` (`cecProc`), plus 1-bit negative-control mutant (`rc = 10` SAT) and inline
-axiom audit (`imgs = 2`, `flat = 0`, strictly `<= std3` + pinned `_native_obs`).
+Certifies Yosys `0.65` synthesized `axi2ahb_gl.v` (`2,428` FF, including the `prgen_fifo`
+`ptrOut == 31` priority-mux fallthrough) against `OssBus.Axi2Ahb.qAxi2Ahb` via all 5 verified
+x86-64 JIT images (`NativeHmacHkdf`, `NativeWordAig`, `NativeElabAig`, `NativeVerilogSpan`,
+`Tier1.Host.CecX64`; `imgs = 5`, `flat = 0`, ZERO open hypotheses, strictly `<= std3` + pinned
+`_native_obs`) plus structurally linked 1-bit negative-control mutant (`rc = 10` SAT).
 -/
 
 set_option autoImplicit false
@@ -32,19 +39,26 @@ namespace Bao1xOssBusNetlist.OssBusLiveAxi2AhbCec
 
 open Lean Lean.Meta
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.Netlist
+open LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Artifacts
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.Axi2Ahb
 open Bao1xOssBusNetlist.OssBusChanCommon
+open Bao1xOssBusNetlist.OssBusWordPkgs
+open Bao1xOssBusNetlist.OssBusZeroGap
 open JitCecCore
 
 meta section
 
 private def liveNs : Name := `Bao1xOssBusNetlist.OssBusLiveAxi2AhbCec.Live
 
-private def buildAxi2AhbRMap (qMap : Std.HashMap (String × Nat) Nat)
-    (stPaths : Array (List String × Nat)) : Except String RMap := do
-  let mut es : Array RMapEntry := Array.mkEmpty stPaths.size
-  for (gp, gb) in stPaths do
+private def buildAxi2AhbBijectiveRMap (rpt : ClockTraceReport) : Except String RMap := do
+  let qMap := buildQBitMap rpt
+  let stPaths := flattenLeafBitPathsArr Axi2AhbState.qtype
+  let nFF := rpt.flops.length
+  let mut invArr : Array Nat := Array.replicate nFF stPaths.size
+  for g in [0:stPaths.size] do
+    let (gp, gb) := stPaths[g]!
     let key : String × Nat := match gp with
       | ["cmd", "read"] => ("axi2ahb_cmd.read", 0)
       | ["cmd", "cmdEmpty"] => ("axi2ahb_cmd.cmd_empty", 0)
@@ -83,7 +97,13 @@ private def buildAxi2AhbRMap (qMap : Std.HashMap (String × Nat) Nat)
       | ["rd", "dataFifo", "fullMask"] => ("axi2ahb_rd_fifo.data_fifo.full_mask", gb)
       | ["rd", "dataFifo", "fifo", idx] => (s!"axi2ahb_rd_fifo.data_fifo.fifo[{idx}]", gb)
       | _ => ("?", gb)
-    es := es.push (← lookupFlop qMap key)
+    let some u := qMap.get? key | .error s!"axi2ahb missing flop `{key.1}[{key.2}]`"
+    invArr := invArr.set! u g
+  let mut es : Array RMapEntry := Array.mkEmpty nFF
+  for u in [0:nFF] do
+    let g := invArr[u]!
+    if g ≥ stPaths.size then .error s!"axi2ahb unmapped flop {u}"
+    es := es.push (.goldBit g false)
   .ok { entries := es, piConsts := [] }
 
 end
@@ -92,32 +112,30 @@ public section
 
 set_option maxHeartbeats 700000 in
 run_meta do
-  certifyLargeChannelX64 liveNs "axi2ahb" axi2AhbSynthPin.fileName "axi2ahb" false
+  certifyBijectiveZeroGapNativeX64 liveNs "axi2ahb" axi2AhbSynthPin.fileName "axi2ahb" false
     (mkConst ``Axi2AhbIn.qtype) (mkConst ``Axi2AhbState.qtype) (mkConst ``Axi2AhbOut.qtype)
-    (mkConst ``qAxi2Ahb) (mkConst ``qAxi2Ahb_wf) qAxi2Ahb
+    (mkConst ``qAxi2Ahb) (mkConst ``qAxi2Ahb_wf) (mkConst ``axi2AhbCert) ``pkgAxi2Ahb
+    qAxi2Ahb axi2AhbCert
     (fun _ _ => .error "no ticks")
     (fun pNm b =>
       if pNm == "clk" then .ok none
       else if pNm == "reset" then .ok (some (["rst"], 0))
       else .ok (some ([pNm.toLower], b)))
     (fun gp gb => match gp with | [nm] => .ok (nm.toUpper, gb) | _ => .error "po")
-    buildAxi2AhbRMap
-
-end
-
-#print axioms Live.axi2ahb_sha256_verified
-#print axioms Live.axi2ahb_miter_equiv
-#print axioms Live.axi2ahb_netlist_equiv
-#print axioms Live.axi2ahb_mutant_nonequiv
+    buildAxi2AhbBijectiveRMap true
 
 run_meta do
+  let prf ← mkAppM ``And.intro
+    #[mkConst ``Live.axi2ahb_zero_gap_verified, mkConst ``Live.axi2ahb_mutant_nonequiv]
+  let bundleNm := liveNs ++ `axi2ahb_all_verified
+  let _ ← addThmC bundleNm (← inferType prf) prf
   let imgs ← LeanQbe.Attest.loadedImages
   let fms ← LeanQbe.Attest.loadedFlatModules
-  unless imgs == 2 && fms == 0 do
-    throwError "OssBusLiveAxi2AhbCec: expected imgs=2, flat=0, got ({imgs},{fms})"
-  auditStd3PlusNativeObs
-    [ ``Live.axi2ahb_sha256_verified, ``Live.axi2ahb_miter_equiv
-    , ``Live.axi2ahb_netlist_equiv, ``Live.axi2ahb_mutant_nonequiv ] 1
-  IO.println s!"OssBusLiveAxi2AhbCec AXIOM AUDIT OK: imgs={imgs}, flat={fms}, 4/4 <= std3 + obs"
+  unless imgs == 5 && fms == 0 do
+    throwError "OssBusLiveAxi2AhbCec: expected imgs=5, flat=0, got ({imgs},{fms})"
+  auditStd3PlusNativeObs [bundleNm] 7
+  IO.println s!"OssBusLiveAxi2AhbCec AXIOM AUDIT OK: imgs={imgs}, flat={fms}, 1/1+mut <= std3 + obs"
+
+end
 
 end Bao1xOssBusNetlist.OssBusLiveAxi2AhbCec

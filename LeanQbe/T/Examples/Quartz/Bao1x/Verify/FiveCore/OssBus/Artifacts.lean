@@ -24,7 +24,7 @@ VexRiscv ↔ BIO interconnect in `github.com/baochip/*`:
   (`83`/`91` FF).
 
 No Verilog/SystemVerilog files are committed to this repository; live Tier-1 CEC targets locate
-the Yosys-0.65-synthesized netlists via `BAOCHIP_OSS_BUS_DIR` and verify sizes and SHA-256
+the Yosys-0.65-synthesized netlists via `BAOCHIP_OSS_BUS_NETLIST_DIR` and verify sizes and SHA-256
 digests against the pins recorded here.
 -/
 
@@ -45,7 +45,7 @@ structure OssRepoPin where
   deriving DecidableEq, Repr
 
 /-- Environment variable pointing to the directory containing Yosys-synthesized `*_gl.v` files. -/
-@[expose] def ossBusEnvDirVar : String := "BAOCHIP_OSS_BUS_DIR"
+@[expose] def ossBusEnvDirVar : String := "BAOCHIP_OSS_BUS_NETLIST_DIR"
 
 /-- Exact Yosys synthesizer version and SHA used to produce all pinned gate-level netlists. -/
 @[expose] def yosysVersionPin : String :=

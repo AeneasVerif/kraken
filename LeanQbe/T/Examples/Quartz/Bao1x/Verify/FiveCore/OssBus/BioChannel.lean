@@ -129,7 +129,8 @@ quartz_struct! OssBioChanSysDomState where
 quartz_struct! OssAxi2AhbCmdState where
   read      : BitVec 1
   cmdEmpty  : BitVec 1
-  cmdAddr24 : BitVec 24
+  cmdAddr23 : BitVec 23
+  cmdSize0  : BitVec 1
   cmdRead   : BitVec 1
   cmdErr    : BitVec 1
 quartz_struct! OssAxi2AhbCtrlState where
@@ -233,8 +234,9 @@ Yosys `0.65` synthesized flop vector `OssBioChanState` (`2,607` FF). -/
           , rvalid := rm.m_axil_rvalid_reg }
       , cmd :=
           { read := st.a2a.cmd.read, cmdEmpty := st.a2a.cmd.cmdEmpty
-          , cmdAddr24 := st.a2a.cmd.cmdAddr.extractLsb' 0 24, cmdRead := st.a2a.cmd.cmdRead
-          , cmdErr := st.a2a.cmd.cmdErr }
+          , cmdAddr23 := st.a2a.cmd.cmdAddr.extractLsb' 1 23
+          , cmdSize0 := st.a2a.cmd.cmdSize.extractLsb' 0 1
+          , cmdRead := st.a2a.cmd.cmdRead, cmdErr := st.a2a.cmd.cmdErr }
       , ctrl :=
           { cmdCounter := st.a2a.ctrl.cmdCounter, rdataPhase := st.a2a.ctrl.rdataPhase
           , wdataPhase := st.a2a.ctrl.wdataPhase, htrans := st.a2a.ctrl.htrans
@@ -269,6 +271,7 @@ Yosys `0.65` synthesized flop vector `OssBioChanState` (`2,607` FF). -/
   st.cdc.rd.mDom.m_axil_rresp_reg.extractLsb' 0 1 = 0#1 ∧
   st.a2a.cmd.cmdId = 0#4 ∧ st.a2a.cmd.cmdLen = 0#4 ∧
   st.a2a.cmd.cmdSize.extractLsb' 1 1 = 0#1 ∧
+  st.a2a.cmd.cmdAddr.extractLsb' 0 1 = st.a2a.cmd.cmdErr ∧
   st.a2a.ctrl.hburst = 0#3 ∧ st.a2a.ctrl.hsize.extractLsb' 1 1 = 0#1 ∧
   st.a2a.wr.bid = 0#4 ∧ st.apb.pstrbLo.extractLsb' 2 1 = 0#1
 
@@ -612,6 +615,7 @@ theorem bioChannel_reset_reaches_inv (base : BitVec 24) (st0 : BioChanState)
   have hDeadA2a :
       r3.1.a2a.cmd.cmdId = 0#4 ∧ r3.1.a2a.cmd.cmdLen = 0#4 ∧
       r3.1.a2a.cmd.cmdSize.extractLsb' 1 1 = 0#1 ∧
+      r3.1.a2a.cmd.cmdAddr.extractLsb' 0 1 = r3.1.a2a.cmd.cmdErr ∧
       r3.1.a2a.ctrl.hburst = 0#3 ∧ r3.1.a2a.ctrl.hsize.extractLsb' 1 1 = 0#1 ∧
       r3.1.a2a.wr.bid = 0#4 := by
     rw [hR3a2a, stepAxi2Ahb_eq_spec]
@@ -628,7 +632,7 @@ theorem bioChannel_reset_reaches_inv (base : BitVec 24) (st0 : BioChanState)
   · exact ⟨hCdcInv.1.1, hCdcInv.2.1, hDeadCdc.1, hDeadCdc.2.1, hDeadCdc.2.2.1, hDeadCdc.2.2.2.1,
       hDeadCdc.2.2.2.2.1, hDeadCdc.2.2.2.2.2.1, hDeadCdc.2.2.2.2.2.2.1, hDeadCdc.2.2.2.2.2.2.2,
       hDeadA2a.1, hDeadA2a.2.1, hDeadA2a.2.2.1, hDeadA2a.2.2.2.1, hDeadA2a.2.2.2.2.1,
-      hDeadA2a.2.2.2.2.2, by rw [hR3apb]; decide⟩
+      hDeadA2a.2.2.2.2.2.1, hDeadA2a.2.2.2.2.2.2, by rw [hR3apb]; decide⟩
 
 /-- Lower 24-bit `AHB2APB` base address for each of the 9 BIO APB ports in `AmbaBus.BioPort`
 (`0x124000`, `0x125000..0x128000`, `0x129000..0x12C000`). -/
