@@ -355,8 +355,8 @@ private theorem decodeMag_sound {bs : List UInt8} {v : Option Rat}
       injection hdec with hv
       rw [eq_At_16_eq_cells p hl] at hm
       refine ⟨decodeWord64LE (bs.take 8), decodeWord64LE (bs.drop 8),
-        loadVal_cell (by decide) (by framecalc using hm),
-        loadVal_cell (by decide) (by framecalc using hm),
+        loadVal_cell64 (fperm% hm),
+        loadVal_cell64 (fperm% hm),
         magWordWfBool_sound hwf, hv⟩
     · cases hdec
   · cases hdec
@@ -402,7 +402,7 @@ private theorem arfAt_emptyPool_to_bytes24 {p : BitVec 64} {q : Rat} {m : Mem 64
     have hsep0 := Mem.At_append_sep b0 (b1 ++ b2) p (by simp [hl0, hl1, hl2])
     rw [hl0, hsep1] at hsep0
     have hcells' : (Eq (b0.At p) ⋆ (Eq (b1.At (p + 8#64)) ⋆ Eq (b2.At (p + 16#64)))) m := by
-      framecalc using hcells
+      unfold cell64 at hcells; fperm hcells
     rw [← hsep0] at hcells'
     simpa [bs, List.append_assoc] using hcells'
   have ht0 : bs.take 8 = b0 := by
@@ -603,7 +603,7 @@ theorem arfSetFmpz_callSpec (z : Int) (hz : isInlineInt z) :
         have hm1 : (Eq (s0.2.At s0.1) ⋆ arenaMem inBufs) m := by
           have hm0 : (arenaMem inBufs ⋆ (Eq (s0.2.At s0.1) ⋆ emp)) m := by
             simpa [arenaMem] using hm
-          framecalc using hm0
+          fperm hm0
         rw [eq_At_24_eq_cells s0.1 hs0Len] at hm1
         exact sep_mono (fun _ h => ⟨_, _, _, h⟩) hm1
       have hvalEq : (encodeInline z).toNat.toUInt64.toBitVec = encodeInline z := by
@@ -671,8 +671,8 @@ theorem magCmp_callSpec :
                   (Eq (ins[0].At b0.1) ⋆ (Eq (ins[1].At b1.1) ⋆ arenaMem rest2 ⋆ emp)) m := by
                 rw [← hb0, ← hb1]; simpa [arenaMem, sep_assoc] using hm
               have hm1 :
-                  (Eq (ins[1].At b1.1) ⋆ (Eq (ins[0].At b0.1) ⋆ arenaMem rest2 ⋆ emp)) m := by
-                framecalc using hm0
+                  (Eq (ins[1].At b1.1) ⋆ (Eq (ins[0].At b0.1) ⋆ arenaMem rest2 ⋆ emp)) m :=
+                fperm% hm0
               obtain ⟨xm, xe, hxm, hxe, hwfX, hvalX⟩ := decodeMag_sound hdx b0.1 hm0
               obtain ⟨ym, ye, hym, hye, hwfY, hvalY⟩ := decodeMag_sound hdy b1.1 hm1
               exact hHas (b0.1, b1.1, ()) m _ _ ⟨xm, xe, ym, ye, hxm, hxe, hym, hye, hwfX, hwfY,

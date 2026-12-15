@@ -57,14 +57,12 @@ private theorem magSlot_store_pair {p : BitVec 64} (man exp : BitVec 64)
   obtain ⟨m1, m2, hu, hd, ⟨w0, w1, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  have hflat : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ R)) m := by framecalc using h0
+  have hflat : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ R)) m := fperm% h0
   obtain ⟨hok0, hm1'⟩ := store_cell64 man hflat
-  have hrot : (cell64 (p + 8#64) w1 ⋆ (cell64 p man ⋆ R)) (storeMem m i64 p man) := by
-    framecalc using hm1'
+  have hrot : (cell64 (p + 8#64) w1 ⋆ (cell64 p man ⋆ R)) (storeMem m i64 p man) := fperm% hm1'
   obtain ⟨hok1, hm2'⟩ := store_cell64 exp hrot
   have hback : ((cell64 p man ⋆ cell64 (p + 8#64) exp) ⋆ R)
-      (storeMem (storeMem m i64 p man) i64 (p + 8#64) exp) := by
-    framecalc using hm2'
+      (storeMem (storeMem m i64 p man) i64 (p + 8#64) exp) := fperm% hm2'
   obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hback
   exact ⟨hok0, hok1, sep_iff.mpr ⟨ma, mb, hua, hda, ⟨man, exp, hwf, rfl, hma⟩, hmb⟩⟩
 
@@ -86,9 +84,9 @@ private theorem magAt_load_pair {p : BitVec 64} {v : Option Rat} {R : Mem 64 →
   obtain ⟨m1, m2, hu, hd, ⟨man, exp, hwf, hval, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p man ⋆ cell64 (p + 8#64) exp) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  have hflat : (cell64 p man ⋆ (cell64 (p + 8#64) exp ⋆ R)) m := by framecalc using h0
+  have hflat : (cell64 p man ⋆ (cell64 (p + 8#64) exp ⋆ R)) m := fperm% h0
   have hld0 : loadVal m i64 p = some man := loadVal_cell64 hflat
-  have hrot : (cell64 (p + 8#64) exp ⋆ (cell64 p man ⋆ R)) m := by framecalc using hflat
+  have hrot : (cell64 (p + 8#64) exp ⋆ (cell64 p man ⋆ R)) m := fperm% hflat
   have hld1 : loadVal m i64 (p + 8#64) = some exp := loadVal_cell64 hrot
   have hslot : (MagSlot p ⋆ R) m := sep_iff.mpr ⟨m1, m2, hu, hd, ⟨man, exp, hm1⟩, hm2⟩
   exact ⟨man, exp, hwf, hval, hld0, hld1, hslot⟩
@@ -125,6 +123,25 @@ private theorem magExpBound_eq : magExpBound = 0x0400000000000000 := rfl
 private theorem magLimbMin_eq : magLimbMin = 0x20000000 := rfl
 private theorem magLimbTop_eq : magLimbTop = 0x40000000 := rfl
 private theorem magInfMan_toNat_eq : magInfMan.toNat = 0xFFFFFFFF := rfl
+
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem wp_mag_store_imm_imm_ret {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
+    {p man exp : BitVec 64}
+    (hok0 : storeOk m i64 p)
+    (hok1 : storeOk (storeMem m i64 p man) i64 (p + 8#64))
+    (hQ : Q () (storeMem (storeMem m i64 p man) i64 (p + 8#64) exp)) :
+    wp Γ Q X
+      (Expr.store (t := i64) (Arg.imm man) (Arg.var p)
+        (Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p, Arg.imm 8, ()) }
+          fun p1 => Expr.store (t := i64) (Arg.imm exp) (Arg.var p1.fst) (Expr.ret ()))) m := by
+  rw [wp_store]; refine ⟨hok0, ?_⟩
+  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
+  rw [wp_store]; refine ⟨hok1, ?_⟩
+  rw [wp_ret]; exact hQ
 
 private theorem wp_mag_store_ret {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {p man exp : BitVec 64}
@@ -191,29 +208,29 @@ theorem mag_zero_wp (Γ : Env) :
     ∀ xs m Q X, magZeroSpec xs m Q X → Func.wp Γ mag_zero.body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wp, mag_zero, mag_zero_body]
-  wp_unfold
+  fsteps_straight
   obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair 0#64 0#64 magWord_wf_zero hm
   rw [magWord_val_zero] at hm'
-  exact ⟨hok0, hok1, hQ _ hm'⟩
+  exact wp_mag_store_imm_imm_ret hok0 hok1 (hQ _ hm')
 
 theorem mag_one_wp (Γ : Env) :
     ∀ xs m Q X, magOneSpec xs m Q X → Func.wp Γ mag_one.body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wp, mag_one, mag_one_body]
-  wp_unfold
+  fsteps_straight
   obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair (BitVec.ofNat 64 magLimbMin) 1#64
     magWord_wf_one hm
   rw [magWord_val_one] at hm'
-  exact ⟨hok0, hok1, hQ _ hm'⟩
+  exact wp_mag_store_imm_ret hok0 hok1 (hQ _ hm')
 
 theorem mag_inf_wp (Γ : Env) :
     ∀ xs m Q X, magInfSpec xs m Q X → Func.wp Γ mag_inf.body xs m Q X := by
   rintro ⟨x, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wp, mag_inf, mag_inf_body]
-  wp_unfold
+  fsteps_straight
   obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair magInfMan 0#64 magWord_wf_inf hm
   rw [magWord_val_inf] at hm'
-  exact ⟨hok0, hok1, hQ _ hm'⟩
+  exact wp_mag_store_imm_imm_ret hok0 hok1 (hQ _ hm')
 
 theorem mag_is_zero_wp (Γ : Env) :
     ∀ xs m Q X, magIsZeroSpec xs m Q X → Func.wp Γ mag_is_zero.body xs m Q X := by
@@ -223,15 +240,14 @@ theorem mag_is_zero_wp (Γ : Env) :
   dsimp only [Func.wp, mag_is_zero, mag_is_zero_body]
   refine wp_join_group (fun st m' => m = m' ∧ st.1 = if v = some 0 then 1#64 else 0#64) ?_ ?_
   · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-    dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rwa [hr]
+    dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rwa [hr]
   · intro J hJ
-    refine ⟨man, hld0, ?_⟩
-    wp_unfold
-    refine ⟨fun hz => ?_, fun hnz => ?_⟩
+    refine wp_ld hld0 ?_
+    fguard => hz hnz
     · have hv : v = some 0 := hval ▸ hiff.mpr hz
-      exact hJ _ m ⟨rfl, by simp [hv]⟩
+      fsteps_straight; exact hJ _ m ⟨rfl, by simp [hv]⟩
     · have hv : v ≠ some 0 := fun h => hnz (hiff.mp (hval.trans h))
-      exact hJ _ m ⟨rfl, by simp [hv]⟩
+      fsteps_straight; exact hJ _ m ⟨rfl, by simp [hv]⟩
 
 theorem mag_is_inf_wp (Γ : Env) :
     ∀ xs m Q X, magIsInfSpec xs m Q X → Func.wp Γ mag_is_inf.body xs m Q X := by
@@ -241,15 +257,14 @@ theorem mag_is_inf_wp (Γ : Env) :
   dsimp only [Func.wp, mag_is_inf, mag_is_inf_body]
   refine wp_join_group (fun st m' => m = m' ∧ st.1 = if v = none then 1#64 else 0#64) ?_ ?_
   · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-    dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rwa [hr]
+    dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rwa [hr]
   · intro J hJ
-    refine ⟨man, hld0, ?_⟩
-    wp_unfold
-    refine ⟨fun hi => ?_, fun hni => ?_⟩
+    refine wp_ld hld0 ?_
+    fguard => hi hni
     · have hv : v = none := hval ▸ hiff.mpr hi
-      exact hJ _ m ⟨rfl, by simp [hv]⟩
+      fsteps_straight; exact hJ _ m ⟨rfl, by simp [hv]⟩
     · have hv : v ≠ none := fun h => hni (hiff.mp (hval.trans h))
-      exact hJ _ m ⟨rfl, by simp [hv]⟩
+      fsteps_straight; exact hJ _ m ⟨rfl, by simp [hv]⟩
 
 theorem mag_is_finite_wp (Γ : Env) :
     ∀ xs m Q X, magIsFiniteSpec xs m Q X → Func.wp Γ mag_is_finite.body xs m Q X := by
@@ -259,25 +274,22 @@ theorem mag_is_finite_wp (Γ : Env) :
   dsimp only [Func.wp, mag_is_finite, mag_is_finite_body]
   refine wp_join_group (fun st m' => m = m' ∧ st.1 = if v ≠ none then 1#64 else 0#64) ?_ ?_
   · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-    dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rwa [hr]
+    dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rwa [hr]
   · intro J hJ
-    refine ⟨man, hld0, ?_⟩
-    wp_unfold
-    refine ⟨fun hne => ?_, fun heq => ?_⟩
+    refine wp_ld hld0 ?_
+    fguard => hne heq
     · have hv : v ≠ none := fun h => hne (hiff.mp (hval.trans h))
-      exact hJ _ m ⟨rfl, by simp [hv]⟩
+      fsteps_straight; exact hJ _ m ⟨rfl, by simp [hv]⟩
     · have hv : v = none := hval ▸ hiff.mpr heq
-      exact hJ _ m ⟨rfl, by simp [hv]⟩
+      fsteps_straight; exact hJ _ m ⟨rfl, by simp [hv]⟩
 
 theorem mag_set_wp (Γ : Env) :
     ∀ xs m Q X, magSetSpec xs m Q X → Func.wp Γ mag_set.body xs m Q X := by
   rintro ⟨res, x, ⟨⟩⟩ m Q X ⟨xm, xe, R, hld0, hld1, hwf, hm, hQ⟩
   dsimp only [Func.wp, mag_set, mag_set_body]
-  refine ⟨xm, hld0, ?_⟩
-  wp_unfold
-  refine ⟨xe, hld1, ?_⟩
+  refine wp_ld hld0 ?_; fsteps_straight; refine wp_ld hld1 ?_
   obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair xm xe hwf hm
-  exact ⟨hok0, hok1, hQ _ hm'⟩
+  exact wp_mag_store_ret hok0 hok1 (hQ _ hm')
 
 theorem mag_norm_u64_up_wp (Γ : Env)
     (hZero : Γ.Has "mag_zero" magZeroSpec)
@@ -285,12 +297,11 @@ theorem mag_norm_u64_up_wp (Γ : Env)
     ∀ xs m Q X, magNormU64UpSpec xs m Q X → Func.wp Γ mag_norm_u64_up.body xs m Q X := by
   rintro ⟨res, x, esh, ⟨⟩⟩ m Q X ⟨R, heshLo, heshHi, hm, hQ⟩
   dsimp only [Func.wp, mag_norm_u64_up, mag_norm_u64_up_body]
-  wp_unfold
-  refine ⟨fun hx0 => ?_, fun hxnz => ?_⟩
+  fguard => hx0 hxnz
   · subst hx0
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (res, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     refine hQ (some 0) m' ?_ (fun _ => rfl) hm'
     show dyadicVal ((0#64 : BitVec 64).toNat : Int) esh.toInt ≤ 0
     rw [show ((0#64 : BitVec 64).toNat : Int) = 0 by decide, dyadicVal_zero_mant]
@@ -306,35 +317,31 @@ theorem mag_norm_u64_up_wp (Γ : Env)
       m = m' ∧ magLimbMin ≤ st.2.1.toNat ∧ st.2.1.toNat < magLimbTop ∧
       esh.toInt + (bits : Int) ≤ st.1.toInt ∧ st.1.toInt ≤ esh.toInt + (bits : Int) + 1 ∧
       dyadicVal (x.toNat : Int) esh.toInt ≤ dyadicVal (st.2.1.toNat : Int) (st.1.toInt - 30)
+    fsteps_straight
     refine wp_join_group Inv ?_ ?_
     · rintro _ ⟨ev, mv, ⟨⟩⟩ m' ⟨rfl, hmLo, hmHi, heLo, heHi, hle⟩
       dsimp only [Blocks.get_here] at hmLo hmHi heLo heHi hle ⊢
-      wp_unfold
-      refine ⟨fun hgt => ?_, fun hleMax => ?_⟩
+      fsteps_straight; fbranch hgt hleMax
       · apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hInf (res, ()) m _ X ⟨R, hm, fun m1 hm1 => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         exact hQ none m1 (magLe_none _) (fun h => absurd h hxnz) hm1
-      · refine ⟨fun hlt => ?_, fun hgeMin => ?_⟩
-        · have hltI : ev.toInt < -magExpBound := by
-            have := bv64_slt_iff.mp hlt; rwa [val_neg_bound_toInt] at this
+      · fsteps_straight; fbranch hlt hgeMin
+        · have hltI : ev.toInt < -magExpBound := by rwa [val_neg_bound_toInt] at hlt
           obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair (536870912 : BitVec 64)
             ((0 : BitVec 64) - 288230376151711744) magLimbMin_wf_underflow hm
-          refine ⟨hok0, hok1, hQ _ _ ?_ (fun h => absurd h hxnz) hm'⟩
+          refine wp_mag_store_imm_ret hok0 hok1 (hQ _ _ ?_ (fun h => absurd h hxnz) hm')
           rw [magLimbMin_val_underflow]
           exact magNormUp_underflow_le hcb.2.2.2.1 heLo hltI
-        · have heMax : ev.toInt ≤ magExpBound := by
-            have := bv64_slt_false_iff.mp hleMax; rwa [val_bound_toInt] at this
-          have heMin : -magExpBound ≤ ev.toInt := by
-            have := bv64_slt_false_iff.mp hgeMin; rwa [val_neg_bound_toInt] at this
+        · have heMax : ev.toInt ≤ magExpBound := hleMax
+          have heMin : -magExpBound ≤ ev.toInt := by rwa [val_neg_bound_toInt] at hgeMin
           obtain ⟨hwf, hval⟩ := magWord_wf_val_of_norm hmLo hmHi heMin heMax
           obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair mv ev hwf hm
-          refine ⟨hok0, hok1, hQ _ _ ?_ (fun h => absurd h hxnz) hm'⟩
+          refine wp_mag_store_ret hok0 hok1 (hQ _ _ ?_ (fun h => absurd h hxnz) hm')
           rw [hval]; exact hle
-    · intro J hJ; wp_unfold
-      refine ⟨fun hle30 => ?_, fun hgt30 => ?_⟩
-      · have hb30 : bits ≤ 30 := by
-          have := bv64_ule_iff.mp hle30; rwa [hbitsB] at this
+    · intro J hJ
+      fsteps_straight; fbranch hle30 hgt30
+      · have hb30 : bits ≤ 30 := by rwa [hbitsB] at hle30
         have hsh : ((30 : BitVec 64) - (64 - x.clz)).toNat = 30 - bits := by
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; rw [hbitsB]; exact hb30), hbitsB]; rfl
         have hpow : 2 ^ bits * 2 ^ (30 - bits) = magLimbTop := by
@@ -348,6 +355,7 @@ theorem mag_norm_u64_up_wp (Γ : Env)
         have hmEq : (x <<< (((30 : BitVec 64) - (64 - x.clz)).toNat % 64)).toNat =
             x.toNat * 2 ^ (30 - bits) := by
           rw [hsh, Nat.mod_eq_of_lt (by omega)]; exact bv64_shl_toNat_eq hfit
+        fsteps_straight
         refine hJ _ m ⟨rfl, ?_, ?_, by dsimp only; omega, by dsimp only; omega, ?_⟩
         · dsimp only; rw [hmEq, ← hpowLo]; exact Nat.mul_le_mul_right _ hcb.2.2.1
         · dsimp only; rw [hmEq, ← hpow]
@@ -357,8 +365,7 @@ theorem mag_norm_u64_up_wp (Γ : Env)
           rw [show esh.toInt + (bits : Int) - 30 = esh.toInt - ((30 - bits : Nat) : Int) by omega,
             hshEq]
           exact Rat.le_refl
-      · have hbGt : 30 < bits := by
-          have := bv64_ule_false_iff.mp hgt30; rwa [hbitsB] at this
+      · have hbGt : 30 < bits := by rwa [hbitsB] at hgt30
         let sh : Nat := bits - 30
         have hshB : ((64 : BitVec 64) - x.clz - 30).toNat = sh := by
           rw [BitVec.toNat_sub_of_le
@@ -380,10 +387,11 @@ theorem mag_norm_u64_up_wp (Γ : Env)
             x.toNat % 2 ^ sh :=
           (bv64_and_mask_toNat (x := x) (sh := (64 : BitVec 64) - x.clz - 30) (by omega)).trans
             (by rw [hshB])
+        fsteps_straight
         refine wp_join_group Inv ?_ ?_
-        · rintro _ st m' hInv; dsimp only [Blocks.get_here]; wp_unfold; exact hJ st m' hInv
-        · intro J1 hJ1; wp_unfold
-          refine ⟨fun hremNz => ?_, fun hrem0 => ?_⟩
+        · rintro _ st m' hInv; dsimp only [Blocks.get_here]; fsteps_straight; exact hJ st m' hInv
+        · intro J1 hJ1
+          fsteps_straight; fbranch hremNz hrem0
           · have hmodNz : x.toNat % 2 ^ sh ≠ 0 := by
               intro h0; exact hremNz (BitVec.eq_of_toNat_eq (by rw [hremEq, h0]; rfl))
             have hm1Eq : ((x >>> (((64 : BitVec 64) - x.clz - 30).toNat % 64)) + 1).toNat =
@@ -399,20 +407,20 @@ theorem mag_norm_u64_up_wp (Γ : Env)
                 (esh.toInt + (bits : Int) - 30)
               rw [show esh.toInt + (bits : Int) - 30 - (sh : Int) = esh.toInt by omega] at h2
               exact h2 ▸ h1
+            fsteps_straight
             refine wp_join_group Inv ?_ ?_
-            · rintro _ st m' hInv; dsimp only [Blocks.get_here]; wp_unfold; exact hJ1 st m' hInv
-            · intro J2 hJ2; wp_unfold
-              refine ⟨fun hgeTop => ?_, fun hltTop => ?_⟩
+            · rintro _ st m' hInv; dsimp only [Blocks.get_here]; fsteps_straight
+              exact hJ1 st m' hInv
+            · intro J2 hJ2
+              fsteps_straight; fbranch hgeTop hltTop
               · have hmEqTop : x.toNat / 2 ^ sh + 1 = magLimbTop := by
-                  have hge : magLimbTop ≤ x.toNat / 2 ^ sh + 1 := by
-                    have := bv64_ule_iff.mp hgeTop; rw [hm1Eq] at this; exact this
-                  omega
-                have he1I :
-                    (esh + ((64 : BitVec 64) - x.clz) +
-                      BitVec.signExtend 64 (1 : BitVec 32)).toInt =
+                  rw [hm1Eq] at hgeTop; change 1073741824 ≤ x.toNat / 2 ^ sh + 1 at hgeTop
+                  have := magLimbTop_eq; omega
+                have hs1 : (1#64 : BitVec 64).toInt = 1 := rfl
+                have he1I : (esh + ((64 : BitVec 64) - x.clz) + 1#64).toInt =
                     esh.toInt + (bits : Int) + 1 := by
-                  have hs1 : (BitVec.signExtend 64 (1 : BitVec 32)).toInt = 1 := by decide
                   rw [bv64_toInt_add_small (by omega) (by omega), he0I, hs1]
+                fsteps_straight
                 refine hJ2 _ m ⟨rfl, by dsimp only; decide, by dsimp only; decide,
                   by dsimp only; omega, by dsimp only; omega, ?_⟩
                 dsimp only; rw [he1I]
@@ -425,14 +433,15 @@ theorem mag_norm_u64_up_wp (Γ : Env)
                     (esh.toInt + (bits : Int) + 1 - 30) - (1 : Nat) by omega]
                   exact dyadicVal_shift_left magLimbMin 1 _
                 rw [hmEqTop] at hle1; exact hshift ▸ hle1
-              · have hmLtTop : x.toNat / 2 ^ sh + 1 < magLimbTop := by
-                  have := bv64_ule_false_iff.mp hltTop; rwa [hm1Eq] at this
+              · have hmLtTop : x.toNat / 2 ^ sh + 1 < magLimbTop := by rwa [hm1Eq] at hltTop
+                fsteps_straight
                 refine hJ2 _ m ⟨rfl, by dsimp only; omega, by dsimp only; omega,
                   by dsimp only; omega, by dsimp only; omega, ?_⟩
                 dsimp only; rwa [hm1Eq, he0I]
           · have hmod0 : x.toNat % 2 ^ sh = 0 := by
               have h0 := congrArg BitVec.toNat hrem0
               rw [hremEq] at h0; exact h0
+            fsteps_straight
             refine hJ1 _ m ⟨rfl, by dsimp only; omega, by dsimp only; omega,
               by dsimp only; omega, by dsimp only; omega, ?_⟩
             dsimp only; rw [hm0Eq, he0I]
@@ -453,12 +462,11 @@ theorem mag_norm_u64_down_wp (Γ : Env)
     ∀ xs m Q X, magNormU64DownSpec xs m Q X → Func.wp Γ mag_norm_u64_down.body xs m Q X := by
   rintro ⟨res, x, esh, ⟨⟩⟩ m Q X ⟨R, heshLo, heshHi, hm, hQ⟩
   dsimp only [Func.wp, mag_norm_u64_down, mag_norm_u64_down_body]
-  wp_unfold
-  refine ⟨fun hx0 => ?_, fun hxnz => ?_⟩
+  fguard => hx0 hxnz
   · subst hx0
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (res, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     refine hQ (some 0) m' ?_ hm'
     show 0 ≤ dyadicVal ((0#64 : BitVec 64).toNat : Int) esh.toInt
     rw [show ((0#64 : BitVec 64).toNat : Int) = 0 by decide, dyadicVal_zero_mant]
@@ -470,39 +478,36 @@ theorem mag_norm_u64_down_wp (Γ : Env)
       (bv64_toInt_eq_toNat_of_lt (by omega)).trans (by rw [hbitsB])
     have he0I : (esh + ((64 : BitVec 64) - x.clz)).toInt = esh.toInt + (bits : Int) := by
       rw [bv64_toInt_add_small (by omega) (by omega), hbitsI]
+    fsteps_straight
     refine wp_join_group (fun st m' =>
       m = m' ∧ magLimbMin ≤ st.1.toNat ∧ st.1.toNat < magLimbTop ∧
       dyadicVal (st.1.toNat : Int) (esh.toInt + (bits : Int) - 30) ≤
         dyadicVal (x.toNat : Int) esh.toInt) ?_ ?_
     · rintro _ ⟨mv, ⟨⟩⟩ m' ⟨rfl, hmLo, hmHi, hle⟩
       dsimp only [Blocks.get_here] at hmLo hmHi hle ⊢
-      wp_unfold
-      refine ⟨fun hlt => ?_, fun hgeMin => ?_⟩
+      fsteps_straight; fbranch hlt hgeMin
       · apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hZero (res, ()) m _ X ⟨R, hm, fun m1 hm1 => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         exact hQ (some 0) m1 (dyadicVal_nonneg (by omega) _) hm1
-      · refine ⟨fun hgt => ?_, fun hleMax => ?_⟩
-        · have hgtI : magExpBound < esh.toInt + (bits : Int) := by
-            have := bv64_slt_iff.mp hgt; rwa [val_bound_toInt, he0I] at this
+      · fsteps_straight; fbranch hgt hleMax
+        · have hgtI : magExpBound < esh.toInt + (bits : Int) := by rwa [he0I] at hgt
           obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair (1073741823 : BitVec 64)
             (288230376151711744 : BitVec 64) magLimbMax_wf_overflow hm
-          refine ⟨hok0, hok1, hQ _ _ ?_ hm'⟩
+          refine wp_mag_store_imm_imm_ret hok0 hok1 (hQ _ _ ?_ hm')
           rw [magLimbMax_val_overflow]
           exact magNormDown_overflow_le hcb.2.2.1 hcb.1 hgtI
-        · have heMax : (esh + ((64 : BitVec 64) - x.clz)).toInt ≤ magExpBound := by
-            have := bv64_slt_false_iff.mp hleMax; rwa [val_bound_toInt] at this
+        · have heMax : (esh + ((64 : BitVec 64) - x.clz)).toInt ≤ magExpBound := hleMax
           have heMin : -magExpBound ≤ (esh + ((64 : BitVec 64) - x.clz)).toInt := by
-            have := bv64_slt_false_iff.mp hgeMin; rwa [val_neg_bound_toInt] at this
+            rwa [val_neg_bound_toInt] at hgeMin
           obtain ⟨hwf, hval⟩ := magWord_wf_val_of_norm hmLo hmHi heMin heMax
           obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair mv (esh + ((64 : BitVec 64) - x.clz))
             hwf hm
-          refine ⟨hok0, hok1, hQ _ _ ?_ hm'⟩
+          refine wp_mag_store_ret hok0 hok1 (hQ _ _ ?_ hm')
           rw [hval, he0I]; exact hle
-    · intro J hJ; wp_unfold
-      refine ⟨fun hle30 => ?_, fun hgt30 => ?_⟩
-      · have hb30 : bits ≤ 30 := by
-          have := bv64_ule_iff.mp hle30; rwa [hbitsB] at this
+    · intro J hJ
+      fsteps_straight; fbranch hle30 hgt30
+      · have hb30 : bits ≤ 30 := by rwa [hbitsB] at hle30
         have hsh : ((30 : BitVec 64) - (64 - x.clz)).toNat = 30 - bits := by
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; rw [hbitsB]; exact hb30), hbitsB]; rfl
         have hpow : 2 ^ bits * 2 ^ (30 - bits) = magLimbTop := by
@@ -516,6 +521,7 @@ theorem mag_norm_u64_down_wp (Γ : Env)
         have hmEq : (x <<< (((30 : BitVec 64) - (64 - x.clz)).toNat % 64)).toNat =
             x.toNat * 2 ^ (30 - bits) := by
           rw [hsh, Nat.mod_eq_of_lt (by omega)]; exact bv64_shl_toNat_eq hfit
+        fsteps_straight
         refine hJ _ m ⟨rfl, ?_, ?_, ?_⟩
         · dsimp only; rw [hmEq, ← hpowLo]; exact Nat.mul_le_mul_right _ hcb.2.2.1
         · dsimp only; rw [hmEq, ← hpow]
@@ -525,8 +531,7 @@ theorem mag_norm_u64_down_wp (Γ : Env)
           rw [show esh.toInt + (bits : Int) - 30 = esh.toInt - ((30 - bits : Nat) : Int) by omega,
             hshEq]
           exact Rat.le_refl
-      · have hbGt : 30 < bits := by
-          have := bv64_ule_false_iff.mp hgt30; rwa [hbitsB] at this
+      · have hbGt : 30 < bits := by rwa [hbitsB] at hgt30
         let sh : Nat := bits - 30
         have hshB : ((64 : BitVec 64) - x.clz - 30).toNat = sh := by
           rw [BitVec.toNat_sub_of_le
@@ -543,6 +548,7 @@ theorem mag_norm_u64_down_wp (Γ : Env)
           rw [Nat.le_div_iff_mul_le (Nat.two_pow_pos sh), hpowLo]; exact hcb.2.2.1
         have hm0Hi : x.toNat / 2 ^ sh < magLimbTop := by
           rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos sh), hpowHi]; exact hcb.2.2.2.1
+        fsteps_straight
         refine hJ _ m ⟨rfl, by dsimp only; omega, by dsimp only; omega, ?_⟩
         dsimp only; rw [hm0Eq]
         have hfl := nat_div_pow2_floor_le x.toNat sh
@@ -558,11 +564,11 @@ theorem mag_set_ui_wp (Γ : Env)
     ∀ xs m Q X, magSetUiSpec xs m Q X → Func.wp Γ mag_set_ui.body xs m Q X := by
   rintro ⟨res, x, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wp, mag_set_ui, mag_set_ui_body]
-  wp_unfold
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hNorm (res, x, BitVec.signExtend 64 0#32, ()) m _ X
     ⟨R, by decide, by decide, hm, fun v m' hle hz hm' => ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   rw [show (BitVec.signExtend 64 0#32).toInt = 0 by decide,
     dyadicVal_zero_exp, Rat.intCast_natCast] at hle
   exact hQ v m' hle hz hm'
@@ -574,38 +580,40 @@ theorem mag_set_ui_2exp_si_wp (Γ : Env)
     ∀ xs m Q X, magSetUi2ExpSiSpec xs m Q X → Func.wp Γ mag_set_ui_2exp_si.body xs m Q X := by
   rintro ⟨res, x, e, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wp, mag_set_ui_2exp_si, mag_set_ui_2exp_si_body]
-  wp_unfold
-  refine ⟨fun hx0 => ?_, fun hxnz => ?_⟩
+  fguard => hx0 hxnz
   · subst hx0
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (res, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     refine hQ (some 0) m' ?_ (fun _ => rfl) hm'
     show dyadicVal ((0#64 : BitVec 64).toNat : Int) e.toInt ≤ 0
     rw [show ((0#64 : BitVec 64).toNat : Int) = 0 by decide, dyadicVal_zero_mant]
     exact Rat.le_refl
-  · refine ⟨fun hgt => ?_, fun hleMax => ?_⟩
+  · fsteps_straight; fbranch hgt hleMax
     · apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hInf (res, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       exact hQ none m' (magLe_none _) (fun h => absurd h hxnz) hm'
-    · refine ⟨fun hlt => ?_, fun hgeMin => ?_⟩
+    · fsteps_straight; fbranch hlt hgeMin
       · have hltI : e.toInt < -magExpBound - 64 := by
-          have := bv64_slt_iff.mp hlt; rwa [val_neg_bound64_toInt] at this
+          change e.toInt < ((0 : BitVec 64) - 288230376151711744 -
+            BitVec.signExtend 64 (64 : BitVec 32)).toInt at hlt
+          rwa [val_neg_bound64_toInt] at hlt
         obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair (536870912 : BitVec 64)
           ((0 : BitVec 64) - 288230376151711744) magLimbMin_wf_underflow hm
-        refine ⟨hok0, hok1, hQ _ _ ?_ (fun h => absurd h hxnz) hm'⟩
+        refine wp_mag_store_imm_ret hok0 hok1 (hQ _ _ ?_ (fun h => absurd h hxnz) hm')
         rw [magLimbMin_val_underflow]
         exact magSetUi2Exp_underflow_le x.isLt hltI
-      · have heMax : e.toInt ≤ magExpBound := by
-          have := bv64_slt_false_iff.mp hleMax; rwa [val_bound_toInt] at this
+      · have heMax : e.toInt ≤ magExpBound := hleMax
         have heMin : -magExpBound - 64 ≤ e.toInt := by
-          have := bv64_slt_false_iff.mp hgeMin; rwa [val_neg_bound64_toInt] at this
+          change ((0 : BitVec 64) - 288230376151711744 -
+            BitVec.signExtend 64 (64 : BitVec 32)).toInt ≤ e.toInt at hgeMin
+          rwa [val_neg_bound64_toInt] at hgeMin
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hNorm (res, x, e, ()) m _ X
           ⟨R, by have := magExpBound_eq; omega, by have := magExpBound_eq; omega, hm,
             fun v m' hle hz hm' => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         exact hQ v m' hle hz hm'
 
 theorem mag_set_ui_lower_wp (Γ : Env)
@@ -613,11 +621,11 @@ theorem mag_set_ui_lower_wp (Γ : Env)
     ∀ xs m Q X, magSetUiLowerSpec xs m Q X → Func.wp Γ mag_set_ui_lower.body xs m Q X := by
   rintro ⟨res, x, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wp, mag_set_ui_lower, mag_set_ui_lower_body]
-  wp_unfold
+  fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hNorm (res, x, BitVec.signExtend 64 0#32, ()) m _ X
     ⟨R, by decide, by decide, hm, fun v m' hle hm' => ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   rw [show (BitVec.signExtend 64 0#32).toInt = 0 by decide,
     dyadicVal_zero_exp, Rat.intCast_natCast] at hle
   exact hQ v m' hle hm'
@@ -685,79 +693,70 @@ theorem mag_cmp_wp (Γ : Env) :
   have hcb := magCmpVal_bounds (MagWord.val xm xe) (MagWord.val ym ye)
   have hsext := bv64_sext32_ofInt_eq (magCmpVal (MagWord.val xm xe) (MagWord.val ym ye)) hcb.1 hcb.2
   dsimp only [Func.wp, mag_cmp, mag_cmp_body]
-  refine ⟨xm, hldx0, ?_⟩
-  refine ⟨ym, hldy0, ?_⟩
-  wp_unfold
-  refine ⟨fun hxInf => ?_, fun hxNInf => ?_⟩
+  refine wp_ld hldx0 ?_; fsteps_straight; refine wp_ld hldy0 ?_
+  fguard => hxInf hxNInf
   · have hvx := magWord_val_of_inf xe hxInf
     refine wp_join_group (fun st m' =>
       m = m' ∧ st.1 = BitVec.ofInt 32 (magCmpVal (MagWord.val xm xe) (MagWord.val ym ye))) ?_ ?_
     · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-      dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rw [hr, hsext]; exact hQ
-    · intro J hJ; wp_unfold
-      refine ⟨fun hyInf => ?_, fun hyNInf => ?_⟩
+      dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rw [hr, hsext]; exact hQ
+    · intro J hJ
+      fguard => hyInf hyNInf
       · have hvy := magWord_val_of_inf ye hyInf
-        exact hJ _ m ⟨rfl, by rw [hvx, hvy]; decide⟩
+        fsteps_straight; exact hJ _ m ⟨rfl, by rw [hvx, hvy]; decide⟩
       · have hvy : MagWord.val ym ye ≠ none := fun h => hyNInf ((magWord_val_is_inf_iff hwfy).mp h)
         cases hvyE : MagWord.val ym ye with
         | none => exact absurd hvyE hvy
-        | some qy => exact hJ _ m ⟨rfl, by rw [hvx, hvyE]; simp [magCmpVal]⟩
+        | some qy => fsteps_straight; exact hJ _ m ⟨rfl, by rw [hvx, hvyE]; simp [magCmpVal]⟩
   · have hvxN : MagWord.val xm xe ≠ none := fun h => hxNInf ((magWord_val_is_inf_iff hwfx).mp h)
-    refine ⟨fun hyInf => ?_, fun hyNInf => ?_⟩
+    fguard => hyInf hyNInf
     · have hvy := magWord_val_of_inf ye hyInf
       cases hvxE : MagWord.val xm xe with
       | none => exact absurd hvxE hvxN
-      | some qx => rw [hvxE, hvy] at hQ; exact hQ
-    · refine ⟨fun hx0 => ?_, fun hxNz => ?_⟩
+      | some qx => fsteps_straight; rw [hvxE, hvy] at hQ; exact hQ
+    · fguard => hx0 hxNz
       · have hvx := magWord_val_of_zero xe hx0
         refine wp_join_group (fun st m' =>
           m = m' ∧ st.1 = BitVec.ofInt 32 (magCmpVal (MagWord.val xm xe) (MagWord.val ym ye))) ?_ ?_
         · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-          dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rw [hr, hsext]; exact hQ
-        · intro J hJ; wp_unfold
-          refine ⟨fun hy0 => ?_, fun hyNz => ?_⟩
+          dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rw [hr, hsext]; exact hQ
+        · intro J hJ
+          fguard => hy0 hyNz
           · have hvy := magWord_val_of_zero ye hy0
-            exact hJ _ m ⟨rfl, by rw [hvx, hvy]; decide⟩
+            fsteps_straight; exact hJ _ m ⟨rfl, by rw [hvx, hvy]; decide⟩
           · obtain ⟨hyl, hyh, _, _, hvy⟩ := magWord_norm_of_ne hwfy hyNInf hyNz
             have hpos := magVal_pos_of_norm (exp := ye) hyl hyh
-            exact hJ _ m ⟨rfl, by rw [hvx, hvy]; simp [magCmpVal, hpos]⟩
+            fsteps_straight; exact hJ _ m ⟨rfl, by rw [hvx, hvy]; simp [magCmpVal, hpos]⟩
       · obtain ⟨hxl, hxh, _, _, hvx⟩ := magWord_norm_of_ne hwfx hxNInf hxNz
-        refine ⟨fun hy0 => ?_, fun hyNz => ?_⟩
+        fguard => hy0 hyNz
         · have hvy := magWord_val_of_zero ye hy0
           have hpos := magVal_pos_of_norm (exp := xe) hxl hxh
           have hnlt : ¬ dyadicVal (xm.toNat : Int) (xe.toInt - 30) < 0 :=
             rat_not_lt_zero_of_pos hpos
-          rw [hvx, hvy] at hQ; simp only [magCmpVal, hnlt, hpos, ↓reduceIte] at hQ; exact hQ
+          fsteps_straight; rw [hvx, hvy] at hQ; simp only [magCmpVal, hnlt, hpos, ↓reduceIte] at hQ
+          exact hQ
         · obtain ⟨hyl, hyh, _, _, hvy⟩ := magWord_norm_of_ne hwfy hyNInf hyNz
           have hcmp := magCmpVal_fin_eq (xe := xe.toInt) (ye := ye.toInt) hxl hxh hyl hyh
-          refine ⟨xe, hldx1, ?_⟩
-          refine ⟨ye, hldy1, ?_⟩
-          refine ⟨fun hltE => ?_, fun hgeE => ?_⟩
-          · have h1 := bv64_slt_iff.mp hltE
-            rw [hvx, hvy, hcmp] at hQ; simp only [h1, ↓reduceIte] at hQ; exact hQ
-          · have h1 := bv64_slt_false_iff.mp hgeE
-            refine ⟨xe, hldx1, ?_⟩
-            refine ⟨ye, hldy1, ?_⟩
-            refine ⟨fun hgtE => ?_, fun hleE => ?_⟩
-            · have h2 := bv64_slt_iff.mp hgtE
-              have hn1 : ¬ xe.toInt < ye.toInt := by omega
-              rw [hvx, hvy, hcmp] at hQ; simp only [hn1, h2, ↓reduceIte] at hQ; exact hQ
-            · have h2 := bv64_slt_false_iff.mp hleE
-              have hn1 : ¬ xe.toInt < ye.toInt := by omega
+          fsteps_straight; refine wp_ld hldx1 ?_; fsteps_straight; refine wp_ld hldy1 ?_
+          fsteps_straight; fbranch hltE hgeE
+          · fsteps_straight; rw [hvx, hvy, hcmp] at hQ; simp only [hltE, ↓reduceIte] at hQ; exact hQ
+          · fsteps_straight; refine wp_ld hldx1 ?_; fsteps_straight; refine wp_ld hldy1 ?_
+            fsteps_straight; fbranch hgtE hleE
+            · have hn1 : ¬ xe.toInt < ye.toInt := by omega
+              fsteps_straight; rw [hvx, hvy, hcmp] at hQ; simp only [hn1, hgtE, ↓reduceIte] at hQ
+              exact hQ
+            · have hn1 : ¬ xe.toInt < ye.toInt := by omega
               have hn2 : ¬ ye.toInt < xe.toInt := by omega
-              refine ⟨fun hltM => ?_, fun hgeM => ?_⟩
-              · have h3 := bv64_ult_iff.mp hltM
-                rw [hvx, hvy, hcmp] at hQ; simp only [hn1, hn2, h3, ↓reduceIte] at hQ; exact hQ
-              · have h3 := bv64_ult_false_iff.mp hgeM
-                have hn3 : ¬ xm.toNat < ym.toNat := by omega
-                refine ⟨fun hgtM => ?_, fun hleM => ?_⟩
-                · have h4 := bv64_ult_iff.mp hgtM
-                  rw [hvx, hvy, hcmp] at hQ; simp only [hn1, hn2, hn3, h4, ↓reduceIte] at hQ
-                  exact hQ
-                · have h4 := bv64_ult_false_iff.mp hleM
-                  have hn4 : ¬ ym.toNat < xm.toNat := by omega
-                  rw [hvx, hvy, hcmp] at hQ; simp only [hn1, hn2, hn3, hn4, ↓reduceIte] at hQ
-                  exact hQ
+              fsteps_straight; fbranch hltM hgeM
+              · fsteps_straight; rw [hvx, hvy, hcmp] at hQ
+                simp only [hn1, hn2, hltM, ↓reduceIte] at hQ; exact hQ
+              · have hn3 : ¬ xm.toNat < ym.toNat := by omega
+                fsteps_straight; fbranch hgtM hleM
+                · fsteps_straight; rw [hvx, hvy, hcmp] at hQ
+                  simp only [hn1, hn2, hn3, hgtM, ↓reduceIte] at hQ; exact hQ
+                · have hn4 : ¬ ym.toNat < xm.toNat := by omega
+                  fsteps_straight; rw [hvx, hvy, hcmp] at hQ
+                  simp only [hn1, hn2, hn3, hn4, ↓reduceIte] at hQ; exact hQ
 
 theorem mag_max_wp (Γ : Env)
     (hCmp : Γ.Has "mag_cmp" magCmpSpec)
@@ -766,28 +765,24 @@ theorem mag_max_wp (Γ : Env)
   rintro ⟨z, x, y, ⟨⟩⟩ m Q X ⟨xm, xe, ym, ye, R, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, hm, hQ⟩
   dsimp only [Func.wp, mag_max, mag_max_body]
   refine wp_join_group (fun _ m' => Q () m') ?_ ?_
-  · rintro _ ⟨⟩ m' hq; dsimp only [Blocks.get_here]; wp_unfold; exact hq
+  · rintro _ ⟨⟩ m' hq; dsimp only [Blocks.get_here]; fsteps_straight; exact hq
   · intro J hJ
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hCmp (x, y, ()) m _ X ⟨xm, xe, ym, ye, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, ?_⟩
-    dsimp only; wp_unfold
+    dsimp only
     have hcI := magCmpVal_toInt_ofInt (MagWord.val xm xe) (MagWord.val ym ye)
-    refine ⟨fun hge => ?_, fun hlt => ?_⟩
+    fsteps_straight; fbranch hge hlt
     · have hle : magLe (MagWord.val ym ye) (MagWord.val xm xe) := by
-        have h1 := bv64_sle_iff.mp hge
-        rw [hcI, show (BitVec.signExtend 64 (0 : BitVec 32)).toInt = 0 by decide] at h1
-        exact (magCmpVal_nonneg_iff _ _).mp h1
+        rw [hcI] at hge; exact (magCmpVal_nonneg_iff _ _).mp hge
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hSet (z, x, ()) m _ X ⟨xm, xe, R, hldx0, hldx1, hwfx, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       exact hJ () m' (hQ _ m' (magLe_refl _) hle (Or.inl rfl) hm')
     · have hle : magLe (MagWord.val xm xe) (MagWord.val ym ye) := by
-        have h1 := bv64_sle_false_iff.mp hlt
-        rw [hcI, show (BitVec.signExtend 64 (0 : BitVec 32)).toInt = 0 by decide] at h1
-        exact (magCmpVal_nonpos_iff _ _).mp (by omega)
+        rw [hcI] at hlt; exact (magCmpVal_nonpos_iff _ _).mp (by omega)
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hSet (z, y, ()) m _ X ⟨ym, ye, R, hldy0, hldy1, hwfy, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       exact hJ () m' (hQ _ m' hle (magLe_refl _) (Or.inr rfl) hm')
 
 theorem mag_min_wp (Γ : Env)
@@ -797,28 +792,24 @@ theorem mag_min_wp (Γ : Env)
   rintro ⟨z, x, y, ⟨⟩⟩ m Q X ⟨xm, xe, ym, ye, R, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, hm, hQ⟩
   dsimp only [Func.wp, mag_min, mag_min_body]
   refine wp_join_group (fun _ m' => Q () m') ?_ ?_
-  · rintro _ ⟨⟩ m' hq; dsimp only [Blocks.get_here]; wp_unfold; exact hq
+  · rintro _ ⟨⟩ m' hq; dsimp only [Blocks.get_here]; fsteps_straight; exact hq
   · intro J hJ
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hCmp (x, y, ()) m _ X ⟨xm, xe, ym, ye, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, ?_⟩
-    dsimp only; wp_unfold
+    dsimp only
     have hcI := magCmpVal_toInt_ofInt (MagWord.val xm xe) (MagWord.val ym ye)
-    refine ⟨fun hle0 => ?_, fun hgt0 => ?_⟩
+    fsteps_straight; fbranch hle0 hgt0
     · have hle : magLe (MagWord.val xm xe) (MagWord.val ym ye) := by
-        have h1 := bv64_sle_iff.mp hle0
-        rw [hcI, show (BitVec.signExtend 64 (0 : BitVec 32)).toInt = 0 by decide] at h1
-        exact (magCmpVal_nonpos_iff _ _).mp h1
+        rw [hcI] at hle0; exact (magCmpVal_nonpos_iff _ _).mp hle0
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hSet (z, x, ()) m _ X ⟨xm, xe, R, hldx0, hldx1, hwfx, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       exact hJ () m' (hQ _ m' (magLe_refl _) hle (Or.inl rfl) hm')
     · have hle : magLe (MagWord.val ym ye) (MagWord.val xm xe) := by
-        have h1 := bv64_sle_false_iff.mp hgt0
-        rw [hcI, show (BitVec.signExtend 64 (0 : BitVec 32)).toInt = 0 by decide] at h1
-        exact (magCmpVal_nonneg_iff _ _).mp (by omega)
+        rw [hcI] at hgt0; exact (magCmpVal_nonneg_iff _ _).mp (by omega)
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hSet (z, y, ()) m _ X ⟨ym, ye, R, hldy0, hldy1, hwfy, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       exact hJ () m' (hQ _ m' hle (magLe_refl _) (Or.inr rfl) hm')
 
 private theorem mag_mul_2exp_si_neg_branch {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
@@ -897,14 +888,14 @@ theorem mag_mul_2exp_si_wp (Γ : Env)
   · have hvx := magWord_val_of_zero xe hx0
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     exact hQ _ m' (by rw [hvx]; simp [magMul2ExpOpt, magLe]) hm'
   · rw [wp_let_cmp_eq, wp_jnz]
     simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
     refine ⟨fun _ => ?_, fun hxNInf => ?_⟩
     · apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       exact hQ none m' (magLe_none _) hm'
     · obtain ⟨hxl, hxh, hxeLo, hxeHi, hvx⟩ := magWord_norm_of_ne hwf hxNInf hxNz
       rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]
@@ -920,7 +911,7 @@ theorem mag_mul_2exp_si_wp (Γ : Env)
         refine ⟨fun _ => ?_, fun hle => ?_⟩
         · apply wp_call_of_spec; dsimp only [vals, Arg.val]
           refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-          dsimp only; wp_unfold; exact hQ none m' (magLe_none _) hm'
+          dsimp only; fsteps_straight; exact hQ none m' (magLe_none _) hm'
         · rw [cast_eq] at hle; dsimp only [Arg.val, liftCmp] at hle
           rw [evalBits_sgt_eq] at hle
           have hle : e.toInt ≤ magExpBound - xe.toInt := by
@@ -964,7 +955,7 @@ theorem mag_add_raw_wp (Γ : Env)
       fun _ => Expr.ret ()) m := by
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold; exact hQ none m' (magLe_none _) hm'
+    dsimp only; fsteps_straight; exact hQ none m' (magLe_none _) hm'
   refine wp_join_group (fun _ m' => m = m') ?_ ?_
   · rintro _ ⟨⟩ m' rfl; dsimp only [Blocks.get_here]; exact doInf
   · intro Jinf hJinf
@@ -1004,11 +995,10 @@ theorem mag_add_raw_wp (Γ : Env)
         · rintro _ ⟨ax, aex, ay, aey, ⟨⟩⟩ m'
             ⟨rfl, haxL, haxH, haeL, haeH, hayL, hayH, hbeL, hbeH, hge, haddEq⟩
           dsimp only [Blocks.get_here] at haxL haxH haeL haeH hayL hayH hbeL hbeH hge haddEq ⊢
-          wp_unfold
           obtain ⟨hdiffN, hdiffI⟩ := bv64_exp_diff_toNat haeL haeH hbeL hbeH hge
-          refine ⟨fun hge30 => ?_, fun hlt30 => ?_⟩
+          fsteps_straight; fbranch hge30 hlt30
           · have hd30 : 30 ≤ aex.toInt - aey.toInt := by
-              have := bv64_ule_iff.mp hge30; change 30 ≤ (aex - aey).toNat at this; omega
+              change 30 ≤ (aex - aey).toNat at hge30; omega
             have hleBig := mag_add_large_diff_le (xm := ax.toNat) hayH hd30
             have hm1N : (ax + 1).toNat = ax.toNat + 1 := by
               rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
@@ -1018,92 +1008,94 @@ theorem mag_add_raw_wp (Γ : Env)
               -magExpBound ≤ st.2.1.toInt ∧ st.2.1.toInt ≤ magExpBound + 1 ∧
               dyadicVal ((ax.toNat + 1 : Nat) : Int) (aex.toInt - 30) ≤
                 dyadicVal (st.1.toNat : Int) (st.2.1.toInt - 30)
+            fsteps_straight
             refine wp_join_group BigInv ?_ ?_
             · rintro _ ⟨mv, ev, ⟨⟩⟩ m'' ⟨rfl, hml, hmh, hel, heh, hleM⟩
               dsimp only [Blocks.get_here] at hml hmh hel heh hleM ⊢
-              wp_unfold
-              refine ⟨fun _ => doInf, fun hleMax => ?_⟩
-              have heMax : ev.toInt ≤ magExpBound := by
-                have := bv64_slt_false_iff.mp hleMax; rwa [val_bound_toInt] at this
+              fsteps_straight; fbranch _hgt hleMax
+              · exact doInf
+              have heMax : ev.toInt ≤ magExpBound := hleMax
               obtain ⟨hwf', hval'⟩ := magWord_wf_val_of_norm hml hmh hel heMax
               obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair mv ev hwf' hm
-              refine ⟨hok0, hok1, hQ _ _ ?_ hm'⟩
+              refine wp_mag_store_ret hok0 hok1 (hQ _ _ ?_ hm')
               rw [haddEq, hval']; exact Rat.le_trans hleBig hleM
-            · intro Jb hJb; wp_unfold
-              refine ⟨fun htop => ?_, fun hntop => ?_⟩
+            · intro Jb hJb
+              fsteps_straight; fbranch htop hntop
               · have heqTop : ax.toNat + 1 = magLimbTop := by
-                  have h1 := bv64_ule_iff.mp htop; rw [hm1N] at h1
-                  have := magLimbTop_eq; change 1073741824 ≤ ax.toNat + 1 at h1; omega
-                have he1I : (aex + BitVec.signExtend 64 (1 : BitVec 32)).toInt =
-                    aex.toInt + 1 := by
-                  rw [bv64_toInt_add_small
-                    (by rw [bv64_sext32_1_toInt]; have := magExpBound_eq; omega)
-                    (by rw [bv64_sext32_1_toInt]; have := magExpBound_eq; omega),
-                    bv64_sext32_1_toInt]
+                  rw [hm1N] at htop; change 1073741824 ≤ ax.toNat + 1 at htop
+                  have := magLimbTop_eq; omega
+                have hs1 : (1#64 : BitVec 64).toInt = 1 := rfl
+                have he1I : (aex + 1#64).toInt = aex.toInt + 1 := by
+                  rw [bv64_toInt_add_small (by have := magExpBound_eq; omega)
+                    (by have := magExpBound_eq; omega), hs1]
+                fsteps_straight
                 refine hJb _ m ⟨rfl, by dsimp only; decide, by dsimp only; decide,
                   by dsimp only; omega, by dsimp only; omega, ?_⟩
                 dsimp only; rw [he1I, heqTop]
                 have hmn : (536870912 : BitVec 64).toNat = magLimbMin := by decide
                 rw [hmn, mag_add_carry_shift aex.toInt]; exact Rat.le_refl
-              · have hltTop : ax.toNat + 1 < magLimbTop := by
-                  have := bv64_ule_false_iff.mp hntop; rwa [hm1N] at this
+              · have hltTop : ax.toNat + 1 < magLimbTop := by rwa [hm1N] at hntop
+                fsteps_straight
                 refine hJb _ m ⟨rfl, by dsimp only; omega, by dsimp only; omega,
                   by dsimp only; omega, by dsimp only; omega, ?_⟩
                 dsimp only; rw [hm1N]; exact Rat.le_refl
-          · have hdLt : (aex - aey).toNat < 30 := bv64_ule_false_iff.mp hlt30
+          · have hdLt : (aex - aey).toNat < 30 := hlt30
             let d : Nat := (aex - aey).toNat
             have hyeEq : aey.toInt = aex.toInt - (d : Int) := by omega
+            fsteps_straight
             refine wp_join_group (fun st m'' =>
               m = m'' ∧ (st.1 ≠ 0#64 ↔ ay.toNat % 2 ^ d ≠ 0)) ?_ ?_
             · rintro _ ⟨yrem, ⟨⟩⟩ m'' ⟨rfl, hyremIff⟩
               dsimp only [Blocks.get_here] at hyremIff ⊢
-              wp_unfold
+              fsteps_straight
               refine wp_join_group (fun st m3 =>
                 m = m3 ∧ st.1.toNat = if ay.toNat % 2 ^ d ≠ 0 then 1 else 0) ?_ ?_
               · rintro _ ⟨inc, ⟨⟩⟩ m3 ⟨rfl, hincEq⟩
                 dsimp only [Blocks.get_here] at hincEq ⊢
-                wp_unfold
+                fsteps_straight
                 apply wp_call_of_spec; dsimp only [vals, Arg.val]
                 have hsumN := mag_sum_small_toNat haxH hayH hdLt hincEq
                 obtain ⟨heshEq, heshLo, heshHi⟩ := bv64_exp_sub30_bounds haeL haeH
+                have h30 : BitVec.signExtend 64 (30 : BitVec 32) = 30#64 := by decide
+                rw [h30] at heshEq heshLo heshHi
                 refine hNorm _ m _ X ⟨R, heshLo, heshHi, hm, fun vz m' hle _ hm' => ?_⟩
-                dsimp only; wp_unfold
+                dsimp only; fsteps_straight
                 refine hQ vz m' ?_ hm'
                 rw [haddEq]
                 refine magLe_trans ?_ hle
                 simp only [magLe, hsumN, heshEq]
                 exact mag_add_small_diff_le hyeEq
-              · intro Ji hJi; wp_unfold
-                refine ⟨fun hnz => hJi _ m ⟨rfl, by
-                  have h1 := hyremIff.mp hnz; simp [h1]⟩,
-                  fun hz => hJi _ m ⟨rfl, by
-                  have h1 : ay.toNat % 2 ^ d = 0 := by
-                    by_cases hne : ay.toNat % 2 ^ d = 0
-                    · exact hne
-                    · exact absurd hz (hyremIff.mpr hne)
-                  simp [h1]⟩⟩
-            · intro Jr hJr; wp_unfold
-              refine ⟨fun hd0 => ?_, fun hdNz => ?_⟩
+              · intro Ji hJi; fsteps_straight; fbranch hnz hz
+                · fsteps_straight; exact hJi _ m ⟨rfl, by have h1 := hyremIff.mp hnz; simp [h1]⟩
+                · fsteps_straight
+                  exact hJi _ m ⟨rfl, by
+                    have h1 : ay.toNat % 2 ^ d = 0 := by
+                      by_cases hne : ay.toNat % 2 ^ d = 0
+                      · exact hne
+                      · exact absurd hz (hyremIff.mpr hne)
+                    simp [h1]⟩
+            · intro Jr hJr
+              fsteps_straight; fbranch hd0 hdNz
               · have hd0N : d = 0 := by
                   have := congrArg BitVec.toNat hd0; simpa [d] using this
-                exact hJr _ m ⟨rfl, by simp [hd0N, Nat.mod_one]⟩
+                fsteps_straight; exact hJr _ m ⟨rfl, by simp [hd0N, Nat.mod_one]⟩
               · have hremN : (ay &&& (((1 : BitVec 64) <<< (d % 64)) - 1)).toNat =
                     ay.toNat % 2 ^ d :=
                   bv64_and_mask_toNat (x := ay) (sh := aex - aey) (by omega)
-                refine hJr _ m ⟨rfl, ?_⟩
+                fsteps_straight; refine hJr _ m ⟨rfl, ?_⟩
                 dsimp only
                 constructor
                 · intro hnz h0; exact hnz (BitVec.eq_of_toNat_eq (by rw [hremN, h0]; rfl))
                 · intro hnz h0; exact hnz (by have := congrArg BitVec.toNat h0; rw [hremN] at this
                                               exact this)
-        · intro Js hJs; wp_unfold
-          refine ⟨fun hlt => ?_, fun hge => ?_⟩
-          · have hltI := bv64_slt_iff.mp hlt
+        · intro Js hJs
+          fsteps_straight; fbranch hlt hge
+          · fsteps_straight
             refine hJs _ m
               ⟨rfl, hyl, hyh, hyeLo, hyeHi, hxl, hxh, hxeLo, hxeHi, by dsimp only; omega, ?_⟩
             rw [mag_add_comm_opt, hvx, hvy]; rfl
-          · have hgeI := bv64_slt_false_iff.mp hge
-            refine hJs _ m ⟨rfl, hxl, hxh, hxeLo, hxeHi, hyl, hyh, hyeLo, hyeHi, hgeI, ?_⟩
+          · fsteps_straight
+            refine hJs _ m ⟨rfl, hxl, hxh, hxeLo, hxeHi, hyl, hyh, hyeLo, hyeHi, hge, ?_⟩
             rw [hvx, hvy]; rfl
 
 theorem mag_add_wp (Γ : Env)
@@ -1111,13 +1103,11 @@ theorem mag_add_wp (Γ : Env)
     ∀ xs m Q X, magAddSpec xs m Q X → Func.wp Γ mag_add.body xs m Q X := by
   rintro ⟨z, x, y, ⟨⟩⟩ m Q X ⟨xm, xe, ym, ye, R, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, hm, hQ⟩
   dsimp only [Func.wp, mag_add, mag_add_body]
-  refine ⟨xm, hldx0, ?_⟩; wp_unfold
-  refine ⟨xe, hldx1, ?_⟩
-  refine ⟨ym, hldy0, ?_⟩
-  refine ⟨ye, hldy1, ?_⟩
+  refine wp_ld hldx0 ?_; fsteps_straight; refine wp_ld hldx1 ?_; fsteps_straight
+  refine wp_ld hldy0 ?_; fsteps_straight; refine wp_ld hldy1 ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hRaw (z, xm, xe, ym, ye, ()) m _ X ⟨R, hwfx, hwfy, hm, fun vz m' hle hm' => ?_⟩
-  dsimp only; wp_unfold; exact hQ vz m' hle hm'
+  dsimp only; fsteps_straight; exact hQ vz m' hle hm'
 
 theorem mag_add_ui_2exp_si_wp (Γ : Env)
     (hSet : Γ.Has "mag_set_ui_2exp_si" magSetUi2ExpSiSpec)
@@ -1125,17 +1115,15 @@ theorem mag_add_ui_2exp_si_wp (Γ : Env)
     ∀ xs m Q X, magAddUi2ExpSiSpec xs m Q X → Func.wp Γ mag_add_ui_2exp_si.body xs m Q X := by
   rintro ⟨z, x, c, e, ⟨⟩⟩ m Q X ⟨xm, xe, R, hld0, hld1, hwfx, hm, hQ⟩
   dsimp only [Func.wp, mag_add_ui_2exp_si, mag_add_ui_2exp_si_body]
-  refine ⟨xm, hld0, ?_⟩; wp_unfold
-  refine ⟨xe, hld1, ?_⟩
+  refine wp_ld hld0 ?_; fsteps_straight; refine wp_ld hld1 ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hSet (z, c, e, ()) m _ X ⟨R, hm, fun vy m1 hleY _ hm1 => ?_⟩
   dsimp only
   obtain ⟨ym, ye, hwfy, hvy, hldy0, hldy1, hslot1⟩ := magAt_load_pair hm1
-  refine ⟨ym, hldy0, ?_⟩; wp_unfold
-  refine ⟨ye, hldy1, ?_⟩
+  refine wp_ld hldy0 ?_; fsteps_straight; refine wp_ld hldy1 ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hRaw (z, xm, xe, ym, ye, ()) m1 _ X ⟨R, hwfx, hwfy, hslot1, fun vz m2 hleZ hm2 => ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   rw [hvy] at hleZ
   exact hQ vz m2 (magLe_trans (magAddOpt_mono_right hleY) hleZ) hm2
 
@@ -1151,7 +1139,7 @@ theorem mag_sub_lower_raw_wp (Γ : Env)
         fun _ => Expr.ret ()) m := fun hle => by
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold; exact hQ (some 0) m' hle hm'
+    dsimp only; fsteps_straight; exact hQ (some 0) m' hle hm'
   rw [wp_let_cmp_eq, wp_jnz]
   simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
   refine ⟨fun hyInf => ?_, fun hyNInf => ?_⟩
@@ -1164,7 +1152,7 @@ theorem mag_sub_lower_raw_wp (Γ : Env)
       have hvyN : MagWord.val ym ye ≠ none := fun h => hyNInf ((magWord_val_is_inf_iff hwfy).mp h)
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       cases hvyE : MagWord.val ym ye with
       | none => exact absurd hvyE hvyN
       | some qy => exact hQ none m' (by rw [hvx, hvyE]; simp [magSubLowerOpt, magLe]) hm'
@@ -1203,26 +1191,28 @@ theorem mag_sub_lower_raw_wp (Γ : Env)
             refine wp_join_group (fun _ m' => m = m' ∧ ye.toInt ≤ xe.toInt) ?_ ?_
             · rintro _ ⟨⟩ m' ⟨rfl, hgeEI⟩
               dsimp only [Blocks.get_here]
-              wp_unfold
               obtain ⟨hdiffN, hdiffI⟩ := bv64_exp_diff_toNat hxeLo hxeHi hyeLo hyeHi hgeEI
               obtain ⟨heshEq, heshLo, heshHi⟩ := bv64_exp_sub30_bounds hxeLo hxeHi
-              refine ⟨fun hge30 => ?_, fun hlt30 => ?_⟩
+              rw [show BitVec.signExtend 64 (30 : BitVec 32) = 30#64 by decide]
+                at heshEq heshLo heshHi
+              fsteps_straight; fbranch hge30 hlt30
               · have hd30 : 30 ≤ xe.toInt - ye.toInt := by
-                  have := bv64_ule_iff.mp hge30; change 30 ≤ (xe - ye).toNat at this; omega
-                apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                  change 30 ≤ (xe - ye).toNat at hge30; omega
+                fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]
                 have hxmSub : (xm - 1).toNat = xm.toNat - 1 := by
                   rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; have := magLimbMin_eq
                                                  change 1 ≤ xm.toNat; omega)]; rfl
                 refine hNorm _ m _ X ⟨R, heshLo, heshHi, hm, fun vz m' hle hm' => ?_⟩
-                dsimp only; wp_unfold
+                dsimp only; fsteps_straight
                 refine hQ vz m' (magLe_trans hle ?_) hm'
                 rw [hvx, hvy]; simp only [magSubLowerOpt, magLe, hxmSub, heshEq]
                 have hsub := mag_sub_large_diff_ge (xm := xm.toNat)
                   (by have := magLimbMin_eq; omega) hyh hd30
                 exact Rat.le_trans hsub (rat_le_max_right 0 _)
-              · have hdLt : (xe - ye).toNat < 30 := bv64_ule_false_iff.mp hlt30
+              · have hdLt : (xe - ye).toNat < 30 := hlt30
                 let d : Nat := (xe - ye).toNat
                 have hyeEq : ye.toInt = xe.toInt - (d : Int) := by omega
+                fsteps_straight
                 refine wp_join_group (fun st m' =>
                   m = m' ∧ (st.1 ≠ 0#64 ↔ ym.toNat % 2 ^ d ≠ 0)) ?_ ?_
                 · rintro _ ⟨yrem, ⟨⟩⟩ m' ⟨rfl, hyremIff⟩
@@ -1231,65 +1221,66 @@ theorem mag_sub_lower_raw_wp (Γ : Env)
                     m = m'' ∧ st.1.toNat = if ym.toNat % 2 ^ d ≠ 0 then 1 else 0) ?_ ?_
                   · rintro _ ⟨inc, ⟨⟩⟩ m'' ⟨rfl, hincEq⟩
                     dsimp only [Blocks.get_here] at hincEq ⊢
-                    wp_unfold
                     have hyupN := mag_yup_small_toNat hyh hdLt hincEq
-                    refine ⟨fun _ => doZero hzeroLe, fun hgtUp => ?_⟩
+                    fsteps_straight; fbranch _hle hgtUp
+                    · exact doZero hzeroLe
                     have hltUp : ym.toNat / 2 ^ d + (if ym.toNat % 2 ^ d ≠ 0 then 1 else 0) <
-                        xm.toNat := by
-                      have := bv64_ule_false_iff.mp hgtUp; rwa [hyupN] at this
+                        xm.toNat := by rwa [hyupN] at hgtUp
                     have hdiffM : (xm - ((ym >>> (d % 64)) + inc)).toNat =
                         xm.toNat -
                           (ym.toNat / 2 ^ d + if ym.toNat % 2 ^ d ≠ 0 then 1 else 0) := by
                       rw [BitVec.toNat_sub_of_le
                         (by rw [BitVec.le_def, hyupN]; exact Nat.le_of_lt hltUp), hyupN]
-                    apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                    fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]
                     refine hNorm _ m _ X ⟨R, heshLo, heshHi, hm, fun vz m' hle hm' => ?_⟩
-                    dsimp only; wp_unfold
+                    dsimp only; fsteps_straight
                     refine hQ vz m' (magLe_trans hle ?_) hm'
                     rw [hvx, hvy]; simp only [magSubLowerOpt, magLe, heshEq]
-                    change dyadicVal (((xm - ((ym >>> (d % 64)) + inc)).toNat : Nat) : Int) _ ≤ _
-                    rw [hdiffM]
+                    rw [show (xm - (ym >>> (d % 64) + inc)).toNat =
+                      xm.toNat - (ym.toNat / 2 ^ d + if ym.toNat % 2 ^ d ≠ 0 then 1 else 0)
+                      from hdiffM]
                     have hsub := mag_sub_small_diff_ge (xm := xm.toNat) (ym := ym.toNat) hyeEq
                       (by omega)
                     exact Rat.le_trans hsub (rat_le_max_right 0 _)
-                  · intro Ji hJi; wp_unfold
-                    refine ⟨fun hnz => hJi _ m ⟨rfl, by have h1 := hyremIff.mp hnz; simp [h1]⟩,
-                      fun hz => hJi _ m ⟨rfl, by
+                  · intro Ji hJi; fguard => hnz hz
+                    · fsteps_straight; exact hJi _ m ⟨rfl, by have h1 := hyremIff.mp hnz; simp [h1]⟩
+                    · fsteps_straight
+                      exact hJi _ m ⟨rfl, by
                         have h1 : ym.toNat % 2 ^ d = 0 := by
                           by_cases hne : ym.toNat % 2 ^ d = 0
                           · exact hne
                           · exact absurd hz (hyremIff.mpr hne)
-                        simp [h1]⟩⟩
-                · intro Jr hJr; wp_unfold
-                  refine ⟨fun hd0 => ?_, fun hdNz => ?_⟩
+                        simp [h1]⟩
+                · intro Jr hJr
+                  fguard => hd0 hdNz
                   · have hd0N : d = 0 := by
                       have := congrArg BitVec.toNat hd0; simpa [d] using this
-                    exact hJr _ m ⟨rfl, by simp [hd0N, Nat.mod_one]⟩
+                    fsteps_straight; exact hJr _ m ⟨rfl, by simp [hd0N, Nat.mod_one]⟩
                   · have hremN : (ym &&& (((1 : BitVec 64) <<< (d % 64)) - 1)).toNat =
                         ym.toNat % 2 ^ d :=
                       bv64_and_mask_toNat (x := ym) (sh := xe - ye) (by omega)
-                    refine hJr _ m ⟨rfl, ?_⟩
+                    fsteps_straight; refine hJr _ m ⟨rfl, ?_⟩
                     dsimp only
                     constructor
                     · intro hnz h0; exact hnz (BitVec.eq_of_toNat_eq (by rw [hremN, h0]; rfl))
                     · intro hnz h0; exact hnz (by have := congrArg BitVec.toNat h0
                                                   rw [hremN] at this; exact this)
-            · intro Jc hJc; wp_unfold
-              refine ⟨fun _ => ?_, fun _ => hJc () m ⟨rfl, hgeEI⟩⟩
-              refine ⟨fun _ => hJz () m rfl, fun _ => hJc () m ⟨rfl, hgeEI⟩⟩
+            · intro Jc hJc
+              fguard => _ _
+              · fguard_ok (hJz () m rfl) => _
+                fsteps_straight; exact hJc () m ⟨rfl, hgeEI⟩
+              · fsteps_straight; exact hJc () m ⟨rfl, hgeEI⟩
 
 theorem mag_sub_lower_wp (Γ : Env)
     (hRaw : Γ.Has "mag_sub_lower_raw" magSubLowerRawSpec) :
     ∀ xs m Q X, magSubLowerSpec xs m Q X → Func.wp Γ mag_sub_lower.body xs m Q X := by
   rintro ⟨z, x, y, ⟨⟩⟩ m Q X ⟨xm, xe, ym, ye, R, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, hm, hQ⟩
   dsimp only [Func.wp, mag_sub_lower, mag_sub_lower_body]
-  refine ⟨xm, hldx0, ?_⟩; wp_unfold
-  refine ⟨xe, hldx1, ?_⟩
-  refine ⟨ym, hldy0, ?_⟩
-  refine ⟨ye, hldy1, ?_⟩
+  refine wp_ld hldx0 ?_; fsteps_straight; refine wp_ld hldx1 ?_; fsteps_straight
+  refine wp_ld hldy0 ?_; fsteps_straight; refine wp_ld hldy1 ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hRaw (z, xm, xe, ym, ye, ()) m _ X ⟨R, hwfx, hwfy, hm, fun vz m' hle hm' => ?_⟩
-  dsimp only; wp_unfold; exact hQ vz m' hle hm'
+  dsimp only; fsteps_straight; exact hQ vz m' hle hm'
 
 theorem mag_mul_raw_wp (Γ : Env)
     (hZero : Γ.Has "mag_zero" magZeroSpec)
@@ -1303,33 +1294,34 @@ theorem mag_mul_raw_wp (Γ : Env)
         fun _ => Expr.ret ()) m := fun hle => by
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold; exact hQ (some 0) m' hle hm'
+    dsimp only; fsteps_straight; exact hQ (some 0) m' hle hm'
   let doInf : wp Γ Q X (Expr.call (as := [i64]) (rs := []) "mag_inf" (Arg.var z, ())
       fun _ => Expr.ret ()) m := by
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold; exact hQ none m' (magLe_none _) hm'
+    dsimp only; fsteps_straight; exact hQ none m' (magLe_none _) hm'
   refine wp_join_group (fun _ m' => m = m' ∧ (xm = 0#64 ∨ ym = 0#64)) ?_ ?_
   · rintro _ ⟨⟩ m' ⟨rfl, h0⟩; dsimp only [Blocks.get_here]
     apply doZero
     rcases h0 with hx0 | hy0
     · rw [magWord_val_of_zero xe hx0]; cases MagWord.val ym ye <;> simp [magMulOpt, magLe]
     · rw [magWord_val_of_zero ye hy0]; cases MagWord.val xm xe <;> simp [magMulOpt, magLe]
-  · intro Jz hJz; wp_unfold
-    refine ⟨fun hx0 => hJz () m ⟨rfl, Or.inl hx0⟩, fun hxNz => ?_⟩
-    refine ⟨fun hy0 => hJz () m ⟨rfl, Or.inr hy0⟩, fun hyNz => ?_⟩
+  · intro Jz hJz
+    fguard_ok (hJz () m ⟨rfl, Or.inl hc⟩) => hxNz
+    fguard_ok (hJz () m ⟨rfl, Or.inr hc⟩) => hyNz
     refine wp_join_group (fun _ m' => m = m') ?_ ?_
     · rintro _ ⟨⟩ m' rfl; dsimp only [Blocks.get_here]; exact doInf
-    · intro Ji hJi; wp_unfold
-      refine ⟨fun _ => hJi () m rfl, fun hxNInf => ?_⟩
-      refine ⟨fun _ => hJi () m rfl, fun hyNInf => ?_⟩
+    · intro Ji hJi
+      fguard_ok (hJi () m rfl) => hxNInf
+      fguard_ok (hJi () m rfl) => hyNInf
       obtain ⟨hxl, hxh, hxeLo, hxeHi, hvx⟩ := magWord_norm_of_ne hwfx hxNInf hxNz
       obtain ⟨hyl, hyh, hyeLo, hyeHi, hvy⟩ := magWord_norm_of_ne hwfy hyNInf hyNz
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]
+      fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]
       have hprodN := mag_mul_prod_toNat hxh hyh
       obtain ⟨heshI, heshLo, heshHi⟩ := bv64_exp_add_sub60_bounds hxeLo hxeHi hyeLo hyeHi
+      rw [show BitVec.signExtend 64 (60 : BitVec 32) = 60#64 by decide] at heshI heshLo heshHi
       refine hNorm _ m _ X ⟨R, heshLo, heshHi, hm, fun vz m' hle _ hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       refine hQ vz m' ?_ hm'
       rw [hvx, hvy]; simp only [magMulOpt]
       rw [dyadicVal_mul, show (xe.toInt - 30) + (ye.toInt - 30) = xe.toInt + ye.toInt - 60 by omega]
@@ -1341,13 +1333,11 @@ theorem mag_mul_wp (Γ : Env)
     ∀ xs m Q X, magMulSpec xs m Q X → Func.wp Γ mag_mul.body xs m Q X := by
   rintro ⟨z, x, y, ⟨⟩⟩ m Q X ⟨xm, xe, ym, ye, R, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, hm, hQ⟩
   dsimp only [Func.wp, mag_mul, mag_mul_body]
-  refine ⟨xm, hldx0, ?_⟩; wp_unfold
-  refine ⟨xe, hldx1, ?_⟩
-  refine ⟨ym, hldy0, ?_⟩
-  refine ⟨ye, hldy1, ?_⟩
+  refine wp_ld hldx0 ?_; fsteps_straight; refine wp_ld hldx1 ?_; fsteps_straight
+  refine wp_ld hldy0 ?_; fsteps_straight; refine wp_ld hldy1 ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hRaw (z, xm, xe, ym, ye, ()) m _ X ⟨R, hwfx, hwfy, hm, fun vz m' hle hm' => ?_⟩
-  dsimp only; wp_unfold; exact hQ vz m' hle hm'
+  dsimp only; fsteps_straight; exact hQ vz m' hle hm'
 
 theorem mag_div_raw_wp (Γ : Env)
     (hZero : Γ.Has "mag_zero" magZeroSpec)
@@ -1360,18 +1350,18 @@ theorem mag_div_raw_wp (Γ : Env)
       fun _ => Expr.ret ()) m := by
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold; exact hQ none m' (magLe_none _) hm'
+    dsimp only; fsteps_straight; exact hQ none m' (magLe_none _) hm'
   let doZero : magLe (magDivOpt (MagWord.val xm xe) (MagWord.val ym ye)) (some 0) →
       wp Γ Q X (Expr.call (as := [i64]) (rs := []) "mag_zero" (Arg.var z, ())
         fun _ => Expr.ret ()) m := fun hle => by
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold; exact hQ (some 0) m' hle hm'
+    dsimp only; fsteps_straight; exact hQ (some 0) m' hle hm'
   refine wp_join_group (fun _ m' => m = m') ?_ ?_
   · rintro _ ⟨⟩ m' rfl; dsimp only [Blocks.get_here]; exact doInf
-  · intro Ji hJi; wp_unfold
-    refine ⟨fun _ => hJi () m rfl, fun hxNInf => ?_⟩
-    refine ⟨fun _ => hJi () m rfl, fun hyNz => ?_⟩
+  · intro Ji hJi
+    fguard_ok (hJi () m rfl) => hxNInf
+    fguard_ok (hJi () m rfl) => hyNz
     refine wp_join_group (fun _ m' => m = m' ∧ (xm = 0#64 ∨ ym = magInfMan)) ?_ ?_
     · rintro _ ⟨⟩ m' ⟨rfl, h0⟩; dsimp only [Blocks.get_here]
       apply doZero
@@ -1387,25 +1377,24 @@ theorem mag_div_raw_wp (Γ : Env)
         cases hvxE : MagWord.val xm xe with
         | none => exact absurd hvxE (fun h => hxNInf ((magWord_val_is_inf_iff hwfx).mp h))
         | some _ => simp [magDivOpt, magLe]
-    · intro Jz hJz; wp_unfold
-      refine ⟨fun hx0 => hJz () m ⟨rfl, Or.inl hx0⟩, fun hxNz => ?_⟩
-      refine ⟨fun hyInf => hJz () m ⟨rfl, Or.inr hyInf⟩, fun hyNInf => ?_⟩
+    · intro Jz hJz
+      fguard_ok (hJz () m ⟨rfl, Or.inl hc⟩) => hxNz
+      fguard_ok (hJz () m ⟨rfl, Or.inr hc⟩) => hyNInf
       obtain ⟨hxl, hxh, hxeLo, hxeHi, hvx⟩ := magWord_norm_of_ne hwfx hxNInf hxNz
       obtain ⟨hyl, hyh, hyeLo, hyeHi, hvy⟩ := magWord_norm_of_ne hwfy hyNInf hyNz
       obtain ⟨hymPos, hnumN, hqLt⟩ := mag_div_num_and_q_bounds hxh hyl
-      rw [wp_let_udiv_eq]; refine ⟨hyNz, ?_⟩
-      rw [wp_let_urem_eq]; refine ⟨hyNz, ?_⟩
-      dsimp only [Arg.val]
+      fsteps_straight
       refine wp_join_group (fun st m' =>
         m = m' ∧ st.1.toNat = xm.toNat * 2 ^ 31 / ym.toNat +
           if (xm.toNat * 2 ^ 31) % ym.toNat ≠ 0 then 1 else 0) ?_ ?_
       · rintro _ ⟨qv, ⟨⟩⟩ m' ⟨rfl, hqEq⟩
         dsimp only [Blocks.get_here] at hqEq ⊢
-        wp_unfold
+        fsteps_straight
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         obtain ⟨heshI, heshLo, heshHi⟩ := bv64_exp_sub_sub31_bounds hxeLo hxeHi hyeLo hyeHi
+        rw [show BitVec.signExtend 64 (31 : BitVec 32) = 31#64 by decide] at heshI heshLo heshHi
         refine hNorm _ m _ X ⟨R, heshLo, heshHi, hm, fun vz m'' hle _ hm'' => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         refine hQ vz m'' ?_ hm''
         have hposY := magVal_pos_of_norm (exp := ye) hyl hyh
         have hneY : dyadicVal (ym.toNat : Int) (ye.toInt - 30) ≠ 0 := Rat.ne_of_gt hposY
@@ -1413,7 +1402,7 @@ theorem mag_div_raw_wp (Γ : Env)
         refine magLe_trans ?_ hle
         simp only [magLe, hqEq, heshI]
         exact mag_div_fin_le hymPos
-      · intro Jq hJq; wp_unfold
+      · intro Jq hJq
         have hremEq : ((xm <<< 31) % ym).toNat = (xm.toNat * 2 ^ 31) % ym.toNat := by
           rw [BitVec.toNat_umod]
           change (xm <<< ((31 : BitVec 64).toNat % 64)).toNat % ym.toNat = _
@@ -1422,17 +1411,17 @@ theorem mag_div_raw_wp (Γ : Env)
           rw [BitVec.toNat_udiv]
           change (xm <<< ((31 : BitVec 64).toNat % 64)).toNat / ym.toNat = _
           rw [hnumN]
-        refine ⟨fun hrNz => ?_, fun hr0 => ?_⟩
+        fguard => hrNz hr0
         · have hmodNz : (xm.toNat * 2 ^ 31) % ym.toNat ≠ 0 := by
             intro h0; exact hrNz (BitVec.eq_of_toNat_eq (by rw [hremEq, h0]; rfl))
-          refine hJq _ m ⟨rfl, ?_⟩
+          fsteps_straight; refine hJq _ m ⟨rfl, ?_⟩
           dsimp only
           rw [BitVec.toNat_add, hq0Eq, show (1 : BitVec 64).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by omega)]
           simp [hmodNz]
         · have hmod0 : (xm.toNat * 2 ^ 31) % ym.toNat = 0 := by
             have h0 := congrArg BitVec.toNat hr0; rw [hremEq] at h0; exact h0
-          refine hJq _ m ⟨rfl, ?_⟩
+          fsteps_straight; refine hJq _ m ⟨rfl, ?_⟩
           dsimp only; rw [hq0Eq]; simp [hmod0]
 
 theorem mag_div_wp (Γ : Env)
@@ -1440,13 +1429,11 @@ theorem mag_div_wp (Γ : Env)
     ∀ xs m Q X, magDivSpec xs m Q X → Func.wp Γ mag_div.body xs m Q X := by
   rintro ⟨z, x, y, ⟨⟩⟩ m Q X ⟨xm, xe, ym, ye, R, hldx0, hldx1, hldy0, hldy1, hwfx, hwfy, hm, hQ⟩
   dsimp only [Func.wp, mag_div, mag_div_body]
-  refine ⟨xm, hldx0, ?_⟩; wp_unfold
-  refine ⟨xe, hldx1, ?_⟩
-  refine ⟨ym, hldy0, ?_⟩
-  refine ⟨ye, hldy1, ?_⟩
+  refine wp_ld hldx0 ?_; fsteps_straight; refine wp_ld hldx1 ?_; fsteps_straight
+  refine wp_ld hldy0 ?_; fsteps_straight; refine wp_ld hldy1 ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hRaw (z, xm, xe, ym, ye, ()) m _ X ⟨R, hwfx, hwfy, hm, fun vz m' hle hm' => ?_⟩
-  dsimp only; wp_unfold; exact hQ vz m' hle hm'
+  dsimp only; fsteps_straight; exact hQ vz m' hle hm'
 
 /-! ## 3. Square Root, Power, Geometric Series, & Closed `flintMagMod_ok` (`5` Fns) -/
 
@@ -1471,7 +1458,7 @@ theorem mag_isqrt_ceil_wp (Γ : Env) :
     · have hltN : nc.toNat < r1.toNat := bv64_ult_iff.mp hlt1
       obtain ⟨hncNe, hnxtPos⟩ := mag_isqrt_loop1_step huLo huHi hncPos (by omega)
       rw [wp_let_udiv_eq]; refine ⟨hncNe, ?_⟩
-      dsimp only [Arg.val]; wp_unfold
+      dsimp only [Arg.val]; fsteps_straight
       exact hBack1 nc.toNat (nc, (nc + u / nc) >>> ((1 : BitVec 64).toNat % 64), ()) m
         (by dsimp only; omega) ⟨rfl, hncPos, by dsimp only; omega, hnxtPos, rfl⟩
     · refine wp_loop_group (fun k st ml =>
@@ -1485,7 +1472,7 @@ theorem mag_isqrt_ceil_wp (Γ : Env) :
         · have hleN : (r2.toNat + 1) * (r2.toNat + 1) ≤ u.toNat := by
             have := bv64_ule_iff.mp hle2; rwa [hsqN] at this
           have hp1Lt := mag_isqrt_loop2_lt huHi hleN
-          wp_unfold
+          fsteps_straight
           exact hBack2 (2 ^ 31 - (r2 + 1).toNat) (r2 + 1, ()) m (by dsimp only; omega)
             ⟨rfl, by dsimp only; omega, rfl⟩
         · have hr2Gt : u.toNat < (r2.toNat + 1) * (r2.toNat + 1) := by
@@ -1505,7 +1492,7 @@ theorem mag_isqrt_ceil_wp (Γ : Env) :
               have hsubN : (r3 - 1).toNat = r3.toNat - 1 := by
                 rw [BitVec.toNat_sub_of_le
                   (by rw [BitVec.le_def]; change 1 ≤ r3.toNat; omega)]; rfl
-              wp_unfold
+              fsteps_straight
               refine hBack3 (r3 - 1).toNat (r3 - 1, ()) m (by dsimp only; omega)
                 ⟨rfl, by dsimp only; omega, ?_, rfl⟩
               dsimp only; rw [hsubN, Nat.sub_add_cancel hr3Pos]; exact hgtN
@@ -1517,20 +1504,19 @@ theorem mag_isqrt_ceil_wp (Γ : Env) :
                 (st.1.toNat - 1) * (st.1.toNat - 1) < u.toNat ∧ st.1.toNat < 2 ^ 31) ?_ ?_
               · rintro _ ⟨s, ⟨⟩⟩ m4 ⟨rfl, hsGe, hsPrev, hsLt⟩
                 dsimp only [Blocks.get_here] at hsGe hsPrev hsLt ⊢
-                wp_unfold; exact hQ s ⟨hsGe, hsPrev, hsLt⟩
-              · intro Jf hJf; wp_unfold
-                refine ⟨fun hlt => ?_, fun hge => ?_⟩
-                · have hltN : r3.toNat * r3.toNat < u.toNat := by
-                    have := bv64_ult_iff.mp hlt; rwa [hsq3N] at this
+                fsteps_straight; exact hQ s ⟨hsGe, hsPrev, hsLt⟩
+              · intro Jf hJf
+                fguard => hlt hge
+                · have hltN : r3.toNat * r3.toNat < u.toNat := by rwa [hsq3N] at hlt
                   have hr3Bound := mag_isqrt_final_lt_bound huHi hr3Lt hltN
                   have hr3p1 : (r3 + 1).toNat = r3.toNat + 1 :=
                     (mag_isqrt_loop2_sq hr3Le).1
-                  refine hJf _ m ⟨rfl, ?_, ?_, ?_⟩
+                  fsteps_straight; refine hJf _ m ⟨rfl, ?_, ?_, ?_⟩
                   · dsimp only; rw [hr3p1]; omega
                   · dsimp only; rw [hr3p1, Nat.add_sub_cancel]; exact hltN
                   · dsimp only; rw [hr3p1]; exact hr3Bound
-                · have hgeN : u.toNat ≤ r3.toNat * r3.toNat := by
-                    have := bv64_ult_false_iff.mp hge; rwa [hsq3N] at this
+                · have hgeN : u.toNat ≤ r3.toNat * r3.toNat := by rwa [hsq3N] at hge
+                  fsteps_straight
                   exact hJf _ m ⟨rfl, hgeN, mag_isqrt_final_ge_prev huLo hr3SqLe hgeN, hr3Lt⟩
           · intro J3 hJ3; rw [wp_jump]
             exact hJ3 r2.toNat (r2, ()) m ⟨rfl, hr2Le, hr2Gt, rfl⟩
@@ -1558,14 +1544,14 @@ theorem mag_sqrt_wp (Γ : Env)
   · have hvx := magWord_val_of_zero xe hx0
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hZero (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     exact hQ (some 0) m' (by rw [hvx]; simp [magSqrtUpper]) hm'
   · rw [wp_let_cmp_eq, wp_jnz]
     simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
     refine ⟨fun _ => ?_, fun hxNInf => ?_⟩
     · apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold; exact hQ none m' (by simp [magSqrtUpper]) hm'
+      dsimp only; fsteps_straight; exact hQ none m' (by simp [magSqrtUpper]) hm'
     · obtain ⟨hxl, hxh, hxeLo, hxeHi, hvx⟩ := magWord_norm_of_ne hwf hxNInf hxNz
       rw [wp_let_sext_eq]
       rw [wp_let_sub_eq, wp_let_and_eq]
@@ -1586,11 +1572,12 @@ theorem mag_sqrt_wp (Γ : Env)
         dsimp only [Blocks.get_here] at huLo huHi hkLo hkHi hsqOk ⊢
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hIsqrt (uv, ()) m _ X ⟨huLo, huHi, fun s hs => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         obtain ⟨hk15, hkLo15, hkHi15⟩ := bv64_exp_sub15_bounds hkLo hkHi
+        rw [show BitVec.signExtend 64 (15 : BitVec 32) = 15#64 by decide] at hk15 hkLo15 hkHi15
         refine hNorm _ m _ X ⟨R, hkLo15, hkHi15, hm, fun vz m'' hle _ hm'' => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         refine hQ vz m'' ?_ hm''
         cases vz with
         | none => simp [magSqrtUpper]
@@ -1598,36 +1585,27 @@ theorem mag_sqrt_wp (Γ : Env)
           rw [hvx]; simp only [magSqrtUpper]; simp only [magLe, hk15] at hle
           exact Rat.le_trans (hsqOk s.toNat hs.1)
             (mag_sqrt_sq_mono (dyadicVal_nonneg (by omega) _) hle)
-      · intro J hJ; wp_unfold
-        refine ⟨fun heven => ?_, fun hodd => ?_⟩
-        · rw [wp_let_sdiv_eq]; refine ⟨sdivDefined_two e2, ?_⟩
-          dsimp only [Arg.val]; wp_unfold
-          have hkEq : 2 * (e2.sdiv (BitVec.signExtend 64 (2 : BitVec 32))).toInt =
-              xe.toInt - 30 := by
-            rw [bv64_sext32_2]; exact (bv64_sdiv2_even he2B heven).trans he2I
+      · intro J hJ
+        fsteps_straight; fbranch heven hodd
+        · fsteps_straight
+          have hkEq : 2 * (e2.sdiv 2#64).toInt = xe.toInt - 30 :=
+            (bv64_sdiv2_even he2B heven).trans he2I
           obtain ⟨huEq, huLo, huHi⟩ := mag_sqrt_u_even hxl hxh
-          have hkLoE : -(2 ^ 59 : Int) ≤
-              (e2.sdiv (BitVec.signExtend 64 (2 : BitVec 32))).toInt := by
+          have hkLoE : -(2 ^ 59 : Int) ≤ (e2.sdiv 2#64).toInt := by
             have := magExpBound_eq; omega
-          have hkHiE : (e2.sdiv (BitVec.signExtend 64 (2 : BitVec 32))).toInt ≤
-              (2 ^ 59 : Int) := by
+          have hkHiE : (e2.sdiv 2#64).toInt ≤ (2 ^ 59 : Int) := by
             have := magExpBound_eq; omega
           refine hJ _ m ⟨rfl, huLo, huHi, hkLoE, hkHiE, fun s hs => ?_⟩
           dsimp only at hs ⊢
           rw [show (30 : Nat) = ((30 : BitVec 64).toNat % 64) from rfl, huEq] at hs
           exact mag_sqrt_upper_of_sq (odd := false) hkEq hs
-        · rw [wp_let_sdiv_eq]
-          refine ⟨sdivDefined_two (e2 - BitVec.signExtend 64 (1 : BitVec 32)), ?_⟩
-          dsimp only [Arg.val]; wp_unfold
-          have hkEq : 2 * ((e2 - BitVec.signExtend 64 (1 : BitVec 32)).sdiv
-              (BitVec.signExtend 64 (2 : BitVec 32))).toInt + 1 = xe.toInt - 30 := by
-            rw [bv64_sext32_1, bv64_sext32_2]; exact (bv64_sdiv2_odd he2B hodd).trans he2I
+        · fsteps_straight
+          have hkEq : 2 * ((e2 - 1#64).sdiv 2#64).toInt + 1 = xe.toInt - 30 :=
+            (bv64_sdiv2_odd he2B hodd).trans he2I
           obtain ⟨huEq, huLo, huHi⟩ := mag_sqrt_u_odd hxl hxh
-          have hkLoO : -(2 ^ 59 : Int) ≤ ((e2 - BitVec.signExtend 64 (1 : BitVec 32)).sdiv
-              (BitVec.signExtend 64 (2 : BitVec 32))).toInt := by
+          have hkLoO : -(2 ^ 59 : Int) ≤ ((e2 - 1#64).sdiv 2#64).toInt := by
             have := magExpBound_eq; omega
-          have hkHiO : ((e2 - BitVec.signExtend 64 (1 : BitVec 32)).sdiv
-              (BitVec.signExtend 64 (2 : BitVec 32))).toInt ≤ (2 ^ 59 : Int) := by
+          have hkHiO : ((e2 - 1#64).sdiv 2#64).toInt ≤ (2 ^ 59 : Int) := by
             have := magExpBound_eq; omega
           refine hJ _ m ⟨rfl, huLo, huHi, hkLoO, hkHiO, fun s hs => ?_⟩
           dsimp only at hs ⊢
@@ -1648,7 +1626,7 @@ theorem mag_pow_ui_raw_wp (Γ : Env)
   · have he0N : e.toNat = 0 := by have := congrArg BitVec.toNat he0; exact this
     apply wp_call_of_spec; dsimp only [vals, Arg.val]
     refine hOne (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-    dsimp only; wp_unfold
+    dsimp only; fsteps_straight
     exact hQ (some 1) m' (by rw [he0N]; simp [magPowOpt, magLe]) hm'
   · rw [wp_let_cmp_eq, wp_jnz]
     simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
@@ -1657,7 +1635,7 @@ theorem mag_pow_ui_raw_wp (Γ : Env)
       have hePos : e.toNat ≠ 0 := fun h => heNz (BitVec.eq_of_toNat_eq h)
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hZero (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       refine hQ (some 0) m' ?_ hm'
       rw [hvx]; simp only [magPowOpt, hePos, ↓reduceIte, magLe]
       cases h : e.toNat with
@@ -1668,7 +1646,7 @@ theorem mag_pow_ui_raw_wp (Γ : Env)
       refine ⟨fun hxInf => ?_, fun hxNInf => ?_⟩
       · apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         exact hQ none m' (magLe_none _) hm'
       · rw [wp_let_sext_eq]
         -- while (e != 0): loop state tuple in decl order (er, am, ae, bm, be)
@@ -1814,7 +1792,7 @@ theorem mag_pow_ui_wp (Γ : Env)
   refine ⟨xe, hld1, ?_⟩
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hRaw (z, xm, xe, e, ()) m _ X ⟨R, hwfx, hm, fun vz m' hle hm' => ?_⟩
-  dsimp only; wp_unfold; exact hQ vz m' hle hm'
+  dsimp only; fsteps_straight; exact hQ vz m' hle hm'
 
 theorem mag_geom_series_wp (Γ : Env)
     (hZero : Γ.Has "mag_zero" magZeroSpec)
@@ -1835,7 +1813,7 @@ theorem mag_geom_series_wp (Γ : Env)
   refine ⟨fun hx0 => ?_, fun hxNz => ?_⟩
   · have hvx := magWord_val_of_zero xe hx0
     refine wp_join_group (fun _ m' => Q () m') ?_ ?_
-    · rintro _ ⟨⟩ m' hq; dsimp only [Blocks.get_here]; wp_unfold; exact hq
+    · rintro _ ⟨⟩ m' hq; dsimp only [Blocks.get_here]; fsteps_straight; exact hq
     · intro J0 hJ0
       rw [wp_let_cmp_eq, wp_jnz]
       simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
@@ -1855,7 +1833,7 @@ theorem mag_geom_series_wp (Γ : Env)
       dsimp only [Blocks.get_here]
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hInf (res, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
-      dsimp only; wp_unfold; exact hQ none m' (magLe_none _) hm'
+      dsimp only; fsteps_straight; exact hQ none m' (magLe_none _) hm'
     · intro Ji hJi
       rw [wp_let_cmp_eq, wp_jnz]
       simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
@@ -1892,7 +1870,7 @@ theorem mag_geom_series_wp (Γ : Env)
       refine ⟨fun hdm0 => ?_, fun hdmNz => ?_⟩
       · apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hInf (res, ()) m1 _ X ⟨R, hslot1, fun m2 hm2 => ?_⟩
-        dsimp only; wp_unfold; exact hQ none m2 (magLe_none _) hm2
+        dsimp only; fsteps_straight; exact hQ none m2 (magLe_none _) hm2
       · rw [hval1, hvx] at hleD
         have hdVal : ∃ qd : Rat, vd = some qd ∧ 0 < qd ∧
             qd ≤ 1 - dyadicVal (xm.toNat : Int) (xe.toInt - 30) := by
@@ -1923,7 +1901,7 @@ theorem mag_geom_series_wp (Γ : Env)
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine hDiv (res, nm, ne, dm, de, ()) m2 _ X
           ⟨R, hwfN, hwfD, hslot2, fun vz m3 hleZ hm3 => ?_⟩
-        dsimp only; wp_unfold
+        dsimp only; fsteps_straight
         refine hQ vz m3 ?_ hm3
         rw [hvx]; simp only [magGeomOpt, hxNe0, hxLt1, ↓reduceIte]
         rw [hvn, hvd, hvdS] at hleZ

@@ -2036,14 +2036,9 @@ public theorem biPoolAt_dom {pool : BitVec 64} {st : PoolState} {m : Mem 64}
           (fun _ h => sep_dom (fun _ => cell64_dom) (fun _ => cell64_dom) h)
           (fun _ => cell64_dom) h)
         (fun _ => cell64_dom) h)
-      (fun _ => array64_dom)
-      (by framecalc using h :
-        ((((cell64 pool st.limbsPtr ⋆ cell64 (pool + 8#64) (BitVec.ofNat 64 st.len)) ⋆
-           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length)) ⋆
-          cell64 (pool + 24#64) st.scratchPtr) ⋆
-         array64 st.limbsPtr st.limbs) _))
+      (fun _ => array64_dom) h)
     (fun _ h => sep_dom (fun _ => cell64_dom) (fun _ => array64_dom) h)
-    (by framecalc using hm :
+    (fperm% hm :
       (((((cell64 pool st.limbsPtr ⋆ cell64 (pool + 8#64) (BitVec.ofNat 64 st.len)) ⋆
           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length)) ⋆
          cell64 (pool + 24#64) st.scratchPtr) ⋆
@@ -2070,7 +2065,7 @@ public theorem acbCtxPtrs_dom {ctx pool scr : BitVec 64} {st : PoolState} {cap :
     (fun _ h => sep_dom (fun _ h => sep_dom (fun _ => cell64_dom) (fun _ => cell64_dom) h)
       (fun _ => cell64_dom) h)
     (fun _ h => sep_dom (fun _ => biPoolAt_dom) (fun _ => region_dom) h)
-    (by framecalc using hm :
+    (fperm% hm :
       (((cell64 ctx pool ⋆ cell64 (ctx + 8#64) scr) ⋆
         cell64 (ctx + 16#64) (BitVec.ofNat 64 cap)) ⋆
        (BiPool.At pool st ⋆ region scr cap)) m) k
@@ -2126,27 +2121,27 @@ public theorem biPoolAt_eq_both {mW mC1 mC2 : Mem 64} {pool : BitVec 64}
     (h2 : (BiPool.At pool st2 ⋆ R2) (mW.union mC2)) : st1 = st2 := by
   unfold BiPool.At BiPool.LimbsAt at h1 h2
   have hlp : st1.limbsPtr = st2.limbsPtr :=
-    cell64_eq_both hd1 hd2 h12 (a := pool) (by framecalc using h1) (by framecalc using h2)
+    cell64_eq_both hd1 hd2 h12 (a := pool) (fperm% h1) (fperm% h2)
   have hlen : st1.len = st2.len :=
     bv64_ofNat_inj_lt58 (by have := hwf1.1; have := hwf1.2.1; omega)
       (by have := hwf2.1; have := hwf2.2.1; omega)
       (cell64_eq_both hd1 hd2 h12 (a := pool + 8#64)
-        (by framecalc using h1) (by framecalc using h2))
+        (fperm% h1) (fperm% h2))
   have hll : st1.limbs.length = st2.limbs.length :=
     bv64_ofNat_inj_lt58 hwf1.2.1 hwf2.2.1
       (cell64_eq_both hd1 hd2 h12 (a := pool + 16#64)
-        (by framecalc using h1) (by framecalc using h2))
+        (fperm% h1) (fperm% h2))
   have hsp : st1.scratchPtr = st2.scratchPtr :=
     cell64_eq_both hd1 hd2 h12 (a := pool + 24#64)
-      (by framecalc using h1) (by framecalc using h2)
+      (fperm% h1) (fperm% h2)
   have hsl : st1.scratch.length = st2.scratch.length :=
     bv64_ofNat_inj_lt58 hwf1.2.2 hwf2.2.2
       (cell64_eq_both hd1 hd2 h12 (a := pool + 32#64)
-        (by framecalc using h1) (by framecalc using h2))
+        (fperm% h1) (fperm% h2))
   have hl : st1.limbs = st2.limbs :=
-    array64_eq_both hd1 hd2 h12 hll (by framecalc using h1) (by rw [hlp]; framecalc using h2)
+    array64_eq_both hd1 hd2 h12 hll (fperm% h1) (by rw [hlp]; fperm h2)
   have hs : st1.scratch = st2.scratch :=
-    array64_eq_both hd1 hd2 h12 hsl (by framecalc using h1) (by rw [hsp]; framecalc using h2)
+    array64_eq_both hd1 hd2 h12 hsl (fperm% h1) (by rw [hsp]; fperm h2)
   cases st1; cases st2; simp only at hlp hlen hsp hl hs; subst hlp hlen hsp hl hs; rfl
 
 public theorem acbCtxPtrs_eq_both {mW mC1 mC2 : Mem 64}
@@ -2159,16 +2154,16 @@ public theorem acbCtxPtrs_eq_both {mW mC1 mC2 : Mem 64}
     pool1 = pool2 ∧ scr1 = scr2 ∧ cap1 = cap2 ∧ st1 = st2 := by
   unfold AcbCtxPtrs at h1 h2
   have hp : pool1 = pool2 :=
-    cell64_eq_both hd1 hd2 h12 (a := ctx) (by framecalc using h1) (by framecalc using h2)
+    cell64_eq_both hd1 hd2 h12 (a := ctx) (fperm% h1) (fperm% h2)
   have hs : scr1 = scr2 :=
-    cell64_eq_both hd1 hd2 h12 (a := ctx + 8#64) (by framecalc using h1) (by framecalc using h2)
+    cell64_eq_both hd1 hd2 h12 (a := ctx + 8#64) (fperm% h1) (fperm% h2)
   have hc : cap1 = cap2 :=
     bv64_ofNat_inj_lt58 hc1 hc2
       (cell64_eq_both hd1 hd2 h12 (a := ctx + 16#64)
-        (by framecalc using h1) (by framecalc using h2))
+        (fperm% h1) (fperm% h2))
   subst hp
   have hst : st1 = st2 :=
-    biPoolAt_eq_both hd1 hd2 h12 hwf1 hwf2 (by framecalc using h1) (by framecalc using h2)
+    biPoolAt_eq_both hd1 hd2 h12 hwf1 hwf2 (fperm% h1) (fperm% h2)
   exact ⟨rfl, hs, hc, hst⟩
 
 public theorem arbCtxPtrs_eq_both {mW mC1 mC2 : Mem 64}
@@ -2268,11 +2263,11 @@ public theorem arbReads_of_arbAt_self {st : PoolState} {p : BitVec 64} {v : ArbV
     (hm : ArbAt st p v m) : ArbReads st m p v := by
   have hme : (ArbAt st p v ⋆ emp) m := by rwa [sep_emp]
   obtain ⟨mv, rv, hr, hu⟩ := arbAt_unpack hme
-  obtain ⟨man, exp, sp, hwf, hc⟩ := arfAt_unpack (by framecalc using hu : (ArfAt st p mv ⋆ _) m)
+  obtain ⟨man, exp, sp, hwf, hc⟩ := arfAt_unpack (fperm% hu : (ArfAt st p mv ⋆ _) m)
   have hrf : ArfReads st m p mv :=
-    ⟨man, exp, sp, hwf, loadVal_cell64 (by framecalc using hc),
-      loadVal_cell64 (by framecalc using hc), loadVal_cell64 (by framecalc using hc)⟩
-  have hrm : MagReads m (p + 24#64) rv := ⟨ArfAt st p mv ⋆ emp, by framecalc using hu⟩
+    ⟨man, exp, sp, hwf, loadVal_cell64 (fperm% hc),
+      loadVal_cell64 (fperm% hc), loadVal_cell64 (fperm% hc)⟩
+  have hrm : MagReads m (p + 24#64) rv := ⟨ArfAt st p mv ⋆ emp, fperm% hu⟩
   cases v with
   | ball _ => exact ⟨mv, rv, hr, hrf, hrm⟩
   | indet => exact ⟨mv, rv, hr, hrf, hrm⟩
@@ -2295,11 +2290,11 @@ public theorem arfAt_eq_both {mW mC1 mC2 : Mem 64} {st : PoolState} {p : BitVec 
     v1 = v2 := by
   obtain ⟨m1, e1, s1, w1, hc1⟩ := arfAt_unpack h1
   obtain ⟨m2, e2, s2, w2, hc2⟩ := arfAt_unpack h2
-  have hm := cell64_eq_both hd1 hd2 h12 (a := p) (by framecalc using hc1) (by framecalc using hc2)
+  have hm := cell64_eq_both hd1 hd2 h12 (a := p) (fperm% hc1) (fperm% hc2)
   have he := cell64_eq_both hd1 hd2 h12 (a := p + 8#64)
-    (by framecalc using hc1) (by framecalc using hc2)
+    (fperm% hc1) (fperm% hc2)
   have hs := cell64_eq_both hd1 hd2 h12 (a := p + 16#64)
-    (by framecalc using hc1) (by framecalc using hc2)
+    (fperm% hc1) (fperm% hc2)
   subst hm; subst he; subst hs
   exact arfWord_wf_unique w1 w2
 
@@ -2310,8 +2305,8 @@ public theorem acbAt_eq_both {mW mC1 mC2 : Mem 64} {st : PoolState} {p : BitVec 
     v1 = v2 := by
   have hu1 := acbAt_unpack h1; have hu2 := acbAt_unpack h2
   exact Prod.ext
-    (arbAt_eq_both hd1 hd2 h12 (by framecalc using hu1) (by framecalc using hu2))
-    (arbAt_eq_both hd1 hd2 h12 (by framecalc using hu1) (by framecalc using hu2))
+    (arbAt_eq_both hd1 hd2 h12 (fperm% hu1) (fperm% hu2))
+    (arbAt_eq_both hd1 hd2 h12 (fperm% hu1) (fperm% hu2))
 
 /-! ## 3. Free-Block & Disjointness Builders (`free_blocks_of_cover`, `caArbCtx_free_blocks`) -/
 

@@ -81,8 +81,8 @@ theorem arbAt_unpack {st : PoolState} {p : BitVec 64} {v : ArbVal}
   have h0 : ((ArfAt st p mv ⋆ MagAt (p + 24#64) rv) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
   cases v with
-  | ball b => exact ⟨mv, rv, hrel, by framecalc using h0⟩
-  | indet => exact ⟨mv, rv, hrel, by framecalc using h0⟩
+  | ball b => exact ⟨mv, rv, hrel, fperm% h0⟩
+  | indet => exact ⟨mv, rv, hrel, fperm% h0⟩
 
 theorem arbAt_pack {st : PoolState} {p : BitVec 64} {v : ArbVal} {mv : ArfVal} {rv : Option Rat}
     (hrel : match v with
@@ -91,7 +91,7 @@ theorem arbAt_pack {st : PoolState} {p : BitVec 64} {v : ArbVal} {mv : ArfVal} {
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArfAt st p mv ⋆ MagAt (p + 24#64) rv ⋆ R) m) :
     (ArbAt st p v ⋆ R) m := by
-  have h0 : ((ArfAt st p mv ⋆ MagAt (p + 24#64) rv) ⋆ R) m := by framecalc using hm
+  have h0 : ((ArfAt st p mv ⋆ MagAt (p + 24#64) rv) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h0
   cases v with
   | ball b => exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨mv, rv, hrel, hm1⟩, hm2⟩
@@ -119,11 +119,11 @@ theorem arbSlot_unpack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArbSlot p ⋆ R) m) : (ArfSlot p ⋆ MagSlot (p + 24#64) ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hm
   have h0 : ((ArfSlot p ⋆ MagSlot (p + 24#64)) ⋆ R) m := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  framecalc using h0
+  fperm h0
 
 theorem arbSlot_pack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArfSlot p ⋆ MagSlot (p + 24#64) ⋆ R) m) : (ArbSlot p ⋆ R) m := by
-  have h0 : ((ArfSlot p ⋆ MagSlot (p + 24#64)) ⋆ R) m := by framecalc using hm
+  have h0 : ((ArfSlot p ⋆ MagSlot (p + 24#64)) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h0
   exact sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
 
@@ -133,13 +133,13 @@ theorem acbAt_unpack {st : PoolState} {p : BitVec 64} {v : AcbVal}
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hm
   have h0 : ((ArbAt st p v.1 ⋆ ArbAt st (p + 40#64) v.2) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  framecalc using h0
+  fperm h0
 
 theorem acbAt_pack {st : PoolState} {p : BitVec 64} {v1 v2 : ArbVal}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArbAt st p v1 ⋆ ArbAt st (p + 40#64) v2 ⋆ R) m) :
     (AcbAt st p (v1, v2) ⋆ R) m := by
-  have h0 : ((ArbAt st p v1 ⋆ ArbAt st (p + 40#64) v2) ⋆ R) m := by framecalc using hm
+  have h0 : ((ArbAt st p v1 ⋆ ArbAt st (p + 40#64) v2) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h0
   exact sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
 
@@ -156,11 +156,11 @@ theorem acbSlot_unpack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (AcbSlot p ⋆ R) m) : (ArbSlot p ⋆ ArbSlot (p + 40#64) ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hm
   have h0 : ((ArbSlot p ⋆ ArbSlot (p + 40#64)) ⋆ R) m := sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  framecalc using h0
+  fperm h0
 
 theorem acbSlot_pack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (ArbSlot p ⋆ ArbSlot (p + 40#64) ⋆ R) m) : (AcbSlot p ⋆ R) m := by
-  have h0 : ((ArbSlot p ⋆ ArbSlot (p + 40#64)) ⋆ R) m := by framecalc using hm
+  have h0 : ((ArbSlot p ⋆ ArbSlot (p + 40#64)) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h0
   exact sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
 
@@ -209,45 +209,45 @@ theorem region_carve_arb {p : BitVec 64} {n : Nat} (hn : 40 + n ≤ 2 ^ 64)
     (ArbSlot p ⋆ region (p + 40#64) n ⋆ R) m := by
   rw [region_split hn] at hm
   have h1 := sep_mono (P' := ArbSlot p) (fun _ h => region40_to_arbSlot h)
-    (by framecalc using hm : (region p 40 ⋆ (region (p + 40#64) n ⋆ R)) m)
-  framecalc using h1
+    (fperm% hm : (region p 40 ⋆ (region (p + 40#64) n ⋆ R)) m)
+  fperm h1
 
 theorem region_collapse_arb {p : BitVec 64} {n : Nat} (hn : 40 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbSlot p ⋆ region (p + 40#64) n ⋆ R) m) :
     (region p (40 + n) ⋆ R) m := by
   have h1 := arbSlot_to_region40_sep
-    (by framecalc using hm : (ArbSlot p ⋆ (region (p + 40#64) n ⋆ R)) m)
-  exact region_merge_step (a := 40) (b := n) hn (by framecalc using h1)
+    (fperm% hm : (ArbSlot p ⋆ (region (p + 40#64) n ⋆ R)) m)
+  exact region_merge_step (a := 40) (b := n) hn (fperm% h1)
 
 theorem region_carve_acb {p : BitVec 64} {n : Nat} (hn : 80 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p (80 + n) ⋆ R) m) :
     (AcbSlot p ⋆ region (p + 80#64) n ⋆ R) m := by
   rw [region_split hn] at hm
   have h1 := sep_mono (P' := AcbSlot p) (fun _ h => region80_to_acbSlot h)
-    (by framecalc using hm : (region p 80 ⋆ (region (p + 80#64) n ⋆ R)) m)
-  framecalc using h1
+    (fperm% hm : (region p 80 ⋆ (region (p + 80#64) n ⋆ R)) m)
+  fperm h1
 
 theorem region_collapse_acb {p : BitVec 64} {n : Nat} (hn : 80 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (AcbSlot p ⋆ region (p + 80#64) n ⋆ R) m) :
     (region p (80 + n) ⋆ R) m := by
   have h1 := acbSlot_to_region80_sep
-    (by framecalc using hm : (AcbSlot p ⋆ (region (p + 80#64) n ⋆ R)) m)
-  exact region_merge_step (a := 80) (b := n) hn (by framecalc using h1)
+    (fperm% hm : (AcbSlot p ⋆ (region (p + 80#64) n ⋆ R)) m)
+  exact region_merge_step (a := 80) (b := n) hn (fperm% h1)
 
 theorem region_carve_mag {p : BitVec 64} {n : Nat} (hn : 16 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p (16 + n) ⋆ R) m) :
     (MagSlot p ⋆ region (p + 16#64) n ⋆ R) m := by
   rw [region_split hn] at hm
   have h1 := sep_mono (P' := MagSlot p) (fun _ h => region16_to_magSlot h)
-    (by framecalc using hm : (region p 16 ⋆ (region (p + 16#64) n ⋆ R)) m)
-  framecalc using h1
+    (fperm% hm : (region p 16 ⋆ (region (p + 16#64) n ⋆ R)) m)
+  fperm h1
 
 theorem region_collapse_mag {p : BitVec 64} {n : Nat} (hn : 16 + n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (MagSlot p ⋆ region (p + 16#64) n ⋆ R) m) :
     (region p (16 + n) ⋆ R) m := by
   have h1 := magSlot_to_region16_sep
-    (by framecalc using hm : (MagSlot p ⋆ (region (p + 16#64) n ⋆ R)) m)
-  exact region_merge_step (a := 16) (b := n) hn (by framecalc using h1)
+    (fperm% hm : (MagSlot p ⋆ (region (p + 16#64) n ⋆ R)) m)
+  exact region_merge_step (a := 16) (b := n) hn (fperm% h1)
 
 theorem magAt_nonneg {p : BitVec 64} {q : Rat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (MagAt p (some q) ⋆ R) m) : 0 ≤ q := by
@@ -263,11 +263,11 @@ theorem wp_mag_set_at {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "mag_set"
       (Arg.var res, Arg.var x, ()) k) m := by
   obtain ⟨xm, xe, hwx, hvx, hldx0, hldx1, _⟩ :=
-    magAt_load_pair_ops (by framecalc using hm : (MagAt x vx ⋆ _) m)
+    magAt_load_pair_ops (fperm% hm : (MagAt x vx ⋆ _) m)
   refine wp_call_spec hMagSet ?_; dsimp only [vals, Arg.val]
-  refine ⟨xm, xe, MagAt x vx ⋆ R, hldx0, hldx1, hwx, by framecalc using hm, fun m' hm' => ?_⟩
+  refine ⟨xm, xe, MagAt x vx ⋆ R, hldx0, hldx1, hwx, fperm% hm, fun m' hm' => ?_⟩
   rw [hvx] at hm'
-  exact hk m' (by framecalc using hm')
+  exact hk m' (fperm% hm')
 
 theorem wp_mag_sqrt_inplace {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {z : BitVec 64} {vz : Option Rat} {R : Mem 64 → Prop} {m : Mem 64}

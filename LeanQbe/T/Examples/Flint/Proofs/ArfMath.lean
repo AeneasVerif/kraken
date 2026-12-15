@@ -1711,20 +1711,20 @@ theorem arfSlot_store_triple {st : PoolState} {p mant exp spec : BitVec 64} {v :
   have h0 : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆ R)) m := by
     have ht : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2) ⋆ R) m :=
       sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-    framecalc using ht
+    fperm ht
   obtain ⟨hok0, hm1'⟩ := store_cell64 mant h0
   have h1 : (cell64 (p + 8#64) w1 ⋆ (cell64 p mant ⋆ cell64 (p + 16#64) w2 ⋆ R))
-      (storeMem m i64 p mant) := by framecalc using hm1'
+      (storeMem m i64 p mant) := fperm% hm1'
   obtain ⟨hok1, hm2'⟩ := store_cell64 exp h1
   have h2 : (cell64 (p + 16#64) w2 ⋆ (cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ R))
-      (storeMem (storeMem m i64 p mant) i64 (p + 8#64) exp) := by framecalc using hm2'
+      (storeMem (storeMem m i64 p mant) i64 (p + 8#64) exp) := fperm% hm2'
   obtain ⟨hok2, hm3'⟩ := store_cell64 spec h2
   have hback : ((cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec) ⋆ R)
-      (storeMem (storeMem (storeMem m i64 p mant) i64 (p + 8#64) exp) i64 (p + 16#64) spec) := by
-    framecalc using hm3'
+      (storeMem (storeMem (storeMem m i64 p mant) i64 (p + 8#64) exp) i64 (p + 16#64) spec) :=
+    fperm% hm3'
   have hld : loadVal
       (storeMem (storeMem (storeMem m i64 p mant) i64 (p + 8#64) exp) i64 (p + 16#64) spec)
-      i64 p = some mant := loadVal_cell64 (by framecalc using hback)
+      i64 p = some mant := loadVal_cell64 (fperm% hback)
   obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp hback
   exact ⟨hok0, hok1, hok2, sep_iff.mpr ⟨ma, mb, hua, hda, ⟨mant, exp, spec, hwf, hma⟩, hmb⟩, hld⟩
 
@@ -1739,9 +1739,9 @@ theorem arfAt_load_triple {st : PoolState} {p : BitVec 64} {v : ArfVal}
   obtain ⟨m1, m2, hu, hd, ⟨mant, exp, spec, hwf, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  have hld0 : loadVal m i64 p = some mant := loadVal_cell64 (by framecalc using h0)
-  have hld1 : loadVal m i64 (p + 8#64) = some exp := loadVal_cell64 (by framecalc using h0)
-  have hld2 : loadVal m i64 (p + 16#64) = some spec := loadVal_cell64 (by framecalc using h0)
+  have hld0 : loadVal m i64 p = some mant := loadVal_cell64 (fperm% h0)
+  have hld1 : loadVal m i64 (p + 8#64) = some exp := loadVal_cell64 (fperm% h0)
+  have hld2 : loadVal m i64 (p + 16#64) = some spec := loadVal_cell64 (fperm% h0)
   exact ⟨mant, exp, spec, hwf, hld0, hld1, hld2,
     sep_iff.mpr ⟨m1, m2, hu, hd, ⟨mant, exp, spec, hm1⟩, hm2⟩⟩
 
@@ -1829,8 +1829,7 @@ theorem region24_to_arfSlot {p : BitVec 64} {m : Mem 64} (hm : region p 24 m) :
 theorem arfSlot_to_region24 {p : BitVec 64} {m : Mem 64} (hm : ArfSlot p m) :
     region p 24 m := by
   obtain ⟨w0, w1, w2, h⟩ := hm
-  have h' : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2)) m := by
-    framecalc using h
+  have h' : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2)) m := fperm% h
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp h'
   have hp16 : p + 16#64 = p + 8#64 + 8#64 := by rw [BitVec.add_assoc]; congr 1
   rw [hp16] at h2
@@ -1990,14 +1989,13 @@ theorem arfAt_unpack {st : PoolState} {p : BitVec 64} {v : ArfVal}
   obtain ⟨m1, m2, hu, hd, ⟨mant, exp, spec, hwf, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  exact ⟨mant, exp, spec, hwf, by framecalc using h0⟩
+  exact ⟨mant, exp, spec, hwf, fperm% h0⟩
 
 theorem arfAt_pack {st : PoolState} {p mant exp spec : BitVec 64} {v : ArfVal}
     (hwf : ArfWord.Wf st mant exp spec v) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec ⋆ R) m) :
     (ArfAt st p v ⋆ R) m := by
-  have h0 : ((cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec) ⋆ R) m := by
-    framecalc using hm
+  have h0 : ((cell64 p mant ⋆ cell64 (p + 8#64) exp ⋆ cell64 (p + 16#64) spec) ⋆ R) m := fperm% hm
   obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h0
   exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨mant, exp, spec, hwf, hm1⟩, hm2⟩
 
@@ -2008,7 +2006,7 @@ theorem arfSlot_unpack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   obtain ⟨m1, m2, hu, hd, ⟨w0, w1, w2, hm1⟩, hm2⟩ := sep_iff.mp hm
   have h0 : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2) ⋆ R) m :=
     sep_iff.mpr ⟨m1, m2, hu, hd, hm1, hm2⟩
-  exact ⟨w0, w1, w2, by framecalc using h0⟩
+  exact ⟨w0, w1, w2, fperm% h0⟩
 
 theorem arf_top64_rem_ne_zero_iff (top sticky : BitVec 64) :
     (((top &&& 0x3FFFFFFFF#64) ||| sticky) ≠ 0#64) ↔

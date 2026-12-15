@@ -45,6 +45,21 @@ open LeanQbe.T.Examples.Flint.Src.NmodVec
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
+private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
+
 /-! ## Private Array, List, & Address Helpers -/
 
 private theorem ptr_add_mul8_fl (p i : BitVec 64) :
@@ -254,13 +269,13 @@ theorem nmod_init_wp (Γ : Env)
   have hc := clz64_eq_nmodNorm hnPos
   have hdEq : (n <<< n.clz).toNat = n.toNat * 2 ^ n.clz.toNat := bv64_shl_toNat hc.2.2.2
   dsimp only [Func.wp, nmod_init, nmod_init_body]
-  wp_unfold
+  fsteps_straight
   have hst0 := store_array64 (a := modPtr) (xs := old) (i := 0) (v := n) (by omega) hm
-  refine ⟨by simpa using hst0.1, ?_⟩
+  refine wp_st (by simpa using hst0.1) ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   rw [bv64_shl_mod64_n hc.2.1]
   refine hInv _ _ _ X ⟨by rw [hdEq]; exact hc.2.2.1, ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   have hmb := mollerInv_bounds hc.2.2.1 hc.2.2.2
   let ninv := BitVec.ofNat 64 (mollerInv (n <<< n.clz).toNat)
   have hst0m : (array64 modPtr (old.set 0 n) ⋆ R) (storeMem m i64 modPtr n) := by
@@ -270,10 +285,10 @@ theorem nmod_init_wp (Γ : Env)
   have hst1o : storeOk (storeMem m i64 modPtr n) i64 (modPtr + 8#64) := hst1.1
   have hst1m : (array64 modPtr ((old.set 0 n).set 1 ninv) ⋆ R)
       (storeMem (storeMem m i64 modPtr n) i64 (modPtr + 8#64) ninv) := hst1.2
-  refine ⟨hst1o, ?_⟩
+  refine wp_st hst1o ?_; fsteps_straight
   have hst2 := store_array64 (a := modPtr) (xs := (old.set 0 n).set 1 ninv) (i := 2) (v := n.clz)
     (by simp [holdLen]) hst1m
-  refine ⟨hst2.1, ?_⟩
+  refine wp_st hst2.1 ?_; fsteps_straight
   have hlist : ((old.set 0 n).set 1 ninv).set 2 n.clz = [n, ninv, n.clz] :=
     list_len3_set012 holdLen n ninv n.clz
   have hinvEq : ninv.toNat = mollerInv (n.toNat * 2 ^ nmodNorm n.toNat) := by
@@ -293,42 +308,36 @@ theorem nmod_add_wp (Γ : Env) :
   rintro ⟨a, b, modPtr, ⟨⟩⟩ m Q X ⟨n, R, ha, hb, hm, hQ⟩
   obtain ⟨ninv, norm, _, hmArr⟩ := nmodCtx_unpack hm
   dsimp only [Func.wp, nmod_add, nmod_add_body]
-  refine ⟨n, array64_load_0 hmArr, ?_⟩
-  wp_unfold
+  refine wp_ld (array64_load_0 hmArr) ?_; fsteps_straight
   refine wp_join_group (fun st m' =>
     m = m' ∧ st.1 = BitVec.ofNat 64 (nmodAddRef a.toNat b.toNat n.toNat)) ?_ ?_
   · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-    dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rwa [hr]
-  · intro J hJ; wp_unfold
+    dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rwa [hr]
+  · intro J hJ
     have hAdd := nmod_add_bv64 ha hb
-    refine ⟨fun hge => ?_, fun hlt => ?_⟩
-    · have hle : n - b ≤ a := by rw [BitVec.le_def]; simpa [BitVec.ule] using hge
-      simp only [hle, ↓reduceIte] at hAdd
-      exact hJ _ m ⟨rfl, hAdd⟩
-    · have hnle : ¬ n - b ≤ a := by rw [BitVec.le_def]; simpa [BitVec.ule] using hlt
-      simp only [hnle, ↓reduceIte] at hAdd
-      exact hJ _ m ⟨rfl, hAdd⟩
+    fguard => hge hlt
+    · have hle : n - b ≤ a := BitVec.le_def.mpr hge
+      simp only [hle, ↓reduceIte] at hAdd; fsteps_straight; exact hJ _ m ⟨rfl, hAdd⟩
+    · have hnle : ¬ n - b ≤ a := fun h => by have := BitVec.le_def.mp h; omega
+      simp only [hnle, ↓reduceIte] at hAdd; fsteps_straight; exact hJ _ m ⟨rfl, hAdd⟩
 
 theorem nmod_sub_wp (Γ : Env) :
     ∀ xs m Q X, nmodSubSpec xs m Q X → Func.wp Γ nmod_sub.body xs m Q X := by
   rintro ⟨a, b, modPtr, ⟨⟩⟩ m Q X ⟨n, R, ha, hb, hm, hQ⟩
   obtain ⟨ninv, norm, _, hmArr⟩ := nmodCtx_unpack hm
   dsimp only [Func.wp, nmod_sub, nmod_sub_body]
-  refine ⟨n, array64_load_0 hmArr, ?_⟩
-  wp_unfold
+  refine wp_ld (array64_load_0 hmArr) ?_; fsteps_straight
   refine wp_join_group (fun st m' =>
     m = m' ∧ st.1 = BitVec.ofNat 64 (nmodSubRef a.toNat b.toNat n.toNat)) ?_ ?_
   · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-    dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rwa [hr]
-  · intro J hJ; wp_unfold
+    dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rwa [hr]
+  · intro J hJ
     have hSub := nmod_sub_bv64 ha hb
-    refine ⟨fun hge => ?_, fun hlt => ?_⟩
-    · have hle : b ≤ a := by rw [BitVec.le_def]; simpa [BitVec.ule] using hge
-      simp only [hle, ↓reduceIte] at hSub
-      exact hJ _ m ⟨rfl, hSub⟩
-    · have hnle : ¬ b ≤ a := by rw [BitVec.le_def]; simpa [BitVec.ule] using hlt
-      simp only [hnle, ↓reduceIte] at hSub
-      exact hJ _ m ⟨rfl, hSub⟩
+    fguard => hge hlt
+    · have hle : b ≤ a := BitVec.le_def.mpr hge
+      simp only [hle, ↓reduceIte] at hSub; fsteps_straight; exact hJ _ m ⟨rfl, hSub⟩
+    · have hnle : ¬ b ≤ a := fun h => by have := BitVec.le_def.mp h; omega
+      simp only [hnle, ↓reduceIte] at hSub; fsteps_straight; exact hJ _ m ⟨rfl, hSub⟩
 
 theorem nmod_neg_wp (Γ : Env) :
     ∀ xs m Q X, nmodNegSpec xs m Q X → Func.wp Γ nmod_neg.body xs m Q X := by
@@ -338,17 +347,13 @@ theorem nmod_neg_wp (Γ : Env) :
   refine wp_join_group (fun st m' =>
     m = m' ∧ st.1 = BitVec.ofNat 64 (nmodNegRef a.toNat n.toNat)) ?_ ?_
   · rintro _ ⟨r, ⟨⟩⟩ m' ⟨rfl, hr⟩
-    dsimp only [Blocks.get_here] at hr ⊢; wp_unfold; rwa [hr]
-  · intro J hJ; wp_unfold
+    dsimp only [Blocks.get_here] at hr ⊢; fsteps_straight; rwa [hr]
+  · intro J hJ
     have hNeg := nmod_neg_bv64 ha
-    refine ⟨fun hz => ?_, fun hnz => ?_⟩
-    · have hz' : a = 0#64 := hz
-      subst hz'; simp only [↓reduceIte] at hNeg
-      exact hJ _ m ⟨rfl, hNeg⟩
-    · refine ⟨n, array64_load_0 hmArr, ?_⟩
-      have hnz' : a ≠ 0#64 := hnz
-      simp only [hnz', ↓reduceIte] at hNeg
-      exact hJ _ m ⟨rfl, hNeg⟩
+    fguard => hz hnz
+    · subst hz; simp only [↓reduceIte] at hNeg; fsteps_straight; exact hJ _ m ⟨rfl, hNeg⟩
+    · refine wp_ld (array64_load_0 hmArr) ?_; fsteps_straight
+      simp only [hnz, ↓reduceIte] at hNeg; exact hJ _ m ⟨rfl, hNeg⟩
 
 theorem nmod_mul_wp (Γ : Env)
     (hMul : Γ.Has "n_mulmod2_preinv_norm" nMulmod2PreinvNormSpec) :
@@ -356,12 +361,12 @@ theorem nmod_mul_wp (Γ : Env)
   rintro ⟨a, b, modPtr, ⟨⟩⟩ m Q X ⟨n, R, ha, hb, hm, hQ⟩
   obtain ⟨ninv, norm, hP, hmArr⟩ := nmodCtx_unpack hm
   dsimp only [Func.wp, nmod_mul, nmod_mul_body]
-  refine ⟨n, array64_load_0 hmArr, ?_⟩
-  refine ⟨ninv, array64_load_1 hmArr, ?_⟩
-  refine ⟨norm, array64_load_2 hmArr, ?_⟩
+  refine wp_ld (array64_load_0 hmArr) ?_; fsteps_straight
+  refine wp_ld (array64_load_1 hmArr) ?_; fsteps_straight
+  refine wp_ld (array64_load_2 hmArr) ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hMul _ m _ X ⟨hP, ha, hb, ?_⟩
-  dsimp only; wp_unfold; exact hQ
+  dsimp only; fsteps_straight; exact hQ
 
 theorem nmod_pow_ui_wp (Γ : Env)
     (hPow : Γ.Has "n_powmod2_ui_preinv_norm" nPowmod2UiPreinvNormSpec) :
@@ -369,41 +374,40 @@ theorem nmod_pow_ui_wp (Γ : Env)
   rintro ⟨a, exp, modPtr, ⟨⟩⟩ m Q X ⟨n, R, ha, hm, hQ⟩
   obtain ⟨ninv, norm, hP, hmArr⟩ := nmodCtx_unpack hm
   dsimp only [Func.wp, nmod_pow_ui, nmod_pow_ui_body]
-  refine ⟨n, array64_load_0 hmArr, ?_⟩
-  refine ⟨ninv, array64_load_1 hmArr, ?_⟩
-  refine ⟨norm, array64_load_2 hmArr, ?_⟩
+  refine wp_ld (array64_load_0 hmArr) ?_; fsteps_straight
+  refine wp_ld (array64_load_1 hmArr) ?_; fsteps_straight
+  refine wp_ld (array64_load_2 hmArr) ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hPow _ m _ X ⟨hP, ha, ?_⟩
-  dsimp only; wp_unfold; exact hQ
+  dsimp only; fsteps_straight; exact hQ
 
 theorem nmod_inv_checked_wp (Γ : Env)
     (hGcd : Γ.Has "n_gcdinv" nGcdinvSpec) :
     ∀ xs m Q X, nmodInvCheckedSpec xs m Q X → Func.wp Γ nmod_inv_checked.body xs m Q X := by
   rintro ⟨invPtr, a, modPtr, ⟨⟩⟩ m Q X ⟨oldInv, n, R, ha, hm, hQ⟩
   obtain ⟨ninv, norm, hP, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := cell (t := i64) invPtr oldInv ⋆ R) (by framecalc using hm)
+    (R := cell (t := i64) invPtr oldInv ⋆ R) (fperm% hm)
   dsimp only [Func.wp, nmod_inv_checked, nmod_inv_checked_body]
-  refine ⟨n, array64_load_0 hmLoad, ?_⟩
+  refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
-  refine hGcd _ m _ X ⟨oldInv, NmodCtxAt modPtr n ⋆ R, hP.1, ha, by framecalc using hm, ?_⟩
+  refine hGcd _ m _ X ⟨oldInv, NmodCtxAt modPtr n ⋆ R, hP.1, ha, fperm% hm, ?_⟩
   intro s m' hsLt hsBez hm'
-  dsimp only; wp_unfold
+  dsimp only
   have hgcdLt : Nat.gcd a.toNat n.toNat < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.gcd_le_right a.toNat hP.1) n.isLt
-  refine ⟨fun hne1 => ?_, fun heq1 => ?_⟩
-  · have hgcdNe1 : Nat.gcd a.toNat n.toNat ≠ 1 := by
-      intro h1; exact hne1 (by rw [h1]; rfl)
+  fguard => hne1 heq1
+  · have hgcdNe1 : Nat.gcd a.toNat n.toNat ≠ 1 := fun h1 => hne1 (by rw [h1])
     obtain ⟨hok, hm''⟩ := store_cell 0#64 (by decide) hm'
-    refine ⟨hok, ?_⟩
+    refine wp_st_imm hok ?_; fsteps_straight
     exact hQ 0#64 0#64 _ (Or.inl rfl)
       ⟨fun h => absurd h (by decide), fun h => absurd h hgcdNe1⟩
-      (fun h => absurd h (by decide)) (fun _ => rfl) (by framecalc using hm'')
+      (fun h => absurd h (by decide)) (fun _ => rfl) (fperm% hm'')
   · have hgcdEq1 : Nat.gcd a.toNat n.toNat = 1 := by
       have h1 := congrArg BitVec.toNat heq1
       rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgcdLt] at h1
-    rw [hgcdEq1] at hsBez
+    rw [hgcdEq1] at hsBez; fsteps_straight
     exact hQ 1#64 s m' (Or.inr rfl) ⟨fun _ => hgcdEq1, fun _ => rfl⟩
-      (fun _ => ⟨hsLt, hsBez⟩) (fun h => absurd h (by decide)) (by framecalc using hm')
+      (fun _ => ⟨hsLt, hsBez⟩) (fun h => absurd h (by decide)) (fperm% hm')
 
 /-! ## 2. `src/nmod_vec/` WP Proofs (`7` Functions) -/
 
@@ -412,9 +416,9 @@ theorem nmod_vec_add_wp (Γ : Env) :
   rintro ⟨resPtr, v1Ptr, v2Ptr, len, modPtr, ⟨⟩⟩ m Q X
     ⟨dst, v1, v2, n, R, hlenD, hlen1, hlen2, hv1Lt, hv2Lt, hm, hQ⟩
   obtain ⟨ninv, norm, _, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := array64 resPtr dst ⋆ array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ R) (by framecalc using hm)
+    (R := array64 resPtr dst ⋆ array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ R) (fperm% hm)
   dsimp only [Func.wp, _nmod_vec_add, _nmod_vec_add_body]
-  refine ⟨n, array64_load_0 hmLoad, ?_⟩
+  refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
   refine wp_loop_group (fun k st ml =>
     let i := st.1
     i.toNat ≤ len.toNat ∧ k = len.toNat - i.toNat ∧
@@ -424,24 +428,21 @@ theorem nmod_vec_add_wp (Γ : Env) :
       NmodCtxAt modPtr n ⋆ R) ml) ?_ ?_
   · rintro J _ ⟨i, ⟨⟩⟩ ml hBack ⟨hiLe, rfl, hml⟩
     dsimp only [Blocks.get_here] at hiLe hml ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hi1 : i.toNat < v1.length := by omega
+    fguard => hiLt hge
+    · have hi1 : i.toNat < v1.length := by omega
       have hi2 : i.toNat < v2.length := by omega
       have hLd1 : loadVal ml i64 (v1Ptr + i * 8) = some (v1[i.toNat]'hi1) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (by framecalc using hml)
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (fperm% hml)
       have hLd2 : loadVal ml i64 (v2Ptr + i * 8) = some (v2[i.toNat]'hi2) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (by framecalc using hml)
-      refine ⟨v1[i.toNat]'hi1, hLd1, ?_⟩
-      refine ⟨v2[i.toNat]'hi2, hLd2, ?_⟩
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (fperm% hml)
+      fsteps_straight; refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_; fsteps_straight
       have haLt : (v1[i.toNat]'hi1).toNat < n.toNat := hv1Lt _ (mem_take_of_lt hiLt hlen1)
       have hbLt : (v2[i.toNat]'hi2).toNat < n.toNat := hv2Lt _ (mem_take_of_lt hiLt hlen2)
       let resVal := BitVec.ofNat 64 (((v1[i.toNat]'hi1).toNat + (v2[i.toNat]'hi2).toNat) % n.toNat)
       refine wp_join_group (fun st m' => ml = m' ∧ st.1 = resVal) ?_ ?_
       · rintro _ ⟨rv, ⟨⟩⟩ m' ⟨rfl, hrv⟩
         dsimp only [Blocks.get_here] at hrv ⊢
-        wp_unfold
+        fsteps_straight
         let pfx := natToWords (nmodVecAddRef n.toNat (wordsToNat (v1.take i.toNat))
           (wordsToNat (v2.take i.toNat)))
         have hpfxLen : pfx.length = i.toNat := by
@@ -454,9 +455,9 @@ theorem nmod_vec_add_wp (Γ : Env) :
         have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
           (i := i.toNat) (v := rv)
           (R := array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ NmodCtxAt modPtr n ⋆ R)
-          (by omega) (by framecalc using hml)
+          (by omega) (fperm% hml)
         rw [← ptr_add_mul8_fl] at hst
-        refine ⟨hst.1, ?_⟩
+        refine wp_st hst.1 ?_; fsteps_straight
         have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
             natToWords (nmodVecAddRef n.toNat (wordsToNat (v1.take (i.toNat + 1)))
               (wordsToNat (v2.take (i.toNat + 1)))) ++ dst.drop (i.toNat + 1) := by
@@ -469,21 +470,18 @@ theorem nmod_vec_add_wp (Γ : Env) :
         have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
         refine hBack (len.toNat - (i + 1#64).toNat) (i + 1#64, ()) _
           (by dsimp only; omega) ⟨by dsimp only; omega, rfl, ?_⟩
-        dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; framecalc using hm'
-      · intro Jr hJr; wp_unfold
+        dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; fperm hm'
+      · intro Jr hJr
         have hAdd := nmod_add_bv64 haLt hbLt
-        refine ⟨fun hge => ?_, fun hlt' => ?_⟩
-        · have hle : n - v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := by
-            rw [BitVec.le_def]; simpa [BitVec.ule] using hge
-          simp only [hle, ↓reduceIte] at hAdd; exact hJr _ ml ⟨rfl, hAdd⟩
-        · have hnle : ¬ n - v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := by
-            rw [BitVec.le_def]; simpa [BitVec.ule] using hlt'
-          simp only [hnle, ↓reduceIte] at hAdd; exact hJr _ ml ⟨rfl, hAdd⟩
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
-      rw [hiEq] at hml; exact hQ ml hml
-  · intro J hJ; wp_unfold
+        fguard => hge' hlt'
+        · have hle : n - v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := BitVec.le_def.mpr hge'
+          simp only [hle, ↓reduceIte] at hAdd; fsteps_straight; exact hJr _ ml ⟨rfl, hAdd⟩
+        · have hnle : ¬ n - v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := fun h => by
+            have := BitVec.le_def.mp h; omega
+          simp only [hnle, ↓reduceIte] at hAdd; fsteps_straight; exact hJr _ ml ⟨rfl, hAdd⟩
+    · have hiEq : i.toNat = len.toNat := by omega
+      rw [hiEq] at hml; fsteps_straight; exact hQ ml hml
+  · intro J hJ; fsteps_straight
     refine hJ len.toNat (0#64, ()) m ⟨by simp, by simp, ?_⟩
     simpa [wordsToNat, nmodVecAddRef, natToWords] using hm
 
@@ -492,9 +490,9 @@ theorem nmod_vec_sub_wp (Γ : Env) :
   rintro ⟨resPtr, v1Ptr, v2Ptr, len, modPtr, ⟨⟩⟩ m Q X
     ⟨dst, v1, v2, n, R, hlenD, hlen1, hlen2, hv1Lt, hv2Lt, hm, hQ⟩
   obtain ⟨ninv, norm, _, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := array64 resPtr dst ⋆ array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ R) (by framecalc using hm)
+    (R := array64 resPtr dst ⋆ array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ R) (fperm% hm)
   dsimp only [Func.wp, _nmod_vec_sub, _nmod_vec_sub_body]
-  refine ⟨n, array64_load_0 hmLoad, ?_⟩
+  refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
   refine wp_loop_group (fun k st ml =>
     let i := st.1
     i.toNat ≤ len.toNat ∧ k = len.toNat - i.toNat ∧
@@ -504,17 +502,14 @@ theorem nmod_vec_sub_wp (Γ : Env) :
       NmodCtxAt modPtr n ⋆ R) ml) ?_ ?_
   · rintro J _ ⟨i, ⟨⟩⟩ ml hBack ⟨hiLe, rfl, hml⟩
     dsimp only [Blocks.get_here] at hiLe hml ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hi1 : i.toNat < v1.length := by omega
+    fguard => hiLt hge
+    · have hi1 : i.toNat < v1.length := by omega
       have hi2 : i.toNat < v2.length := by omega
       have hLd1 : loadVal ml i64 (v1Ptr + i * 8) = some (v1[i.toNat]'hi1) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (by framecalc using hml)
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (fperm% hml)
       have hLd2 : loadVal ml i64 (v2Ptr + i * 8) = some (v2[i.toNat]'hi2) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (by framecalc using hml)
-      refine ⟨v1[i.toNat]'hi1, hLd1, ?_⟩
-      refine ⟨v2[i.toNat]'hi2, hLd2, ?_⟩
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (fperm% hml)
+      fsteps_straight; refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_; fsteps_straight
       have haLt : (v1[i.toNat]'hi1).toNat < n.toNat := hv1Lt _ (mem_take_of_lt hiLt hlen1)
       have hbLt : (v2[i.toNat]'hi2).toNat < n.toNat := hv2Lt _ (mem_take_of_lt hiLt hlen2)
       let resVal := BitVec.ofNat 64
@@ -522,7 +517,7 @@ theorem nmod_vec_sub_wp (Γ : Env) :
       refine wp_join_group (fun st m' => ml = m' ∧ st.1 = resVal) ?_ ?_
       · rintro _ ⟨rv, ⟨⟩⟩ m' ⟨rfl, hrv⟩
         dsimp only [Blocks.get_here] at hrv ⊢
-        wp_unfold
+        fsteps_straight
         let pfx := natToWords (nmodVecSubRef n.toNat (wordsToNat (v1.take i.toNat))
           (wordsToNat (v2.take i.toNat)))
         have hpfxLen : pfx.length = i.toNat := by
@@ -535,9 +530,9 @@ theorem nmod_vec_sub_wp (Γ : Env) :
         have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
           (i := i.toNat) (v := rv)
           (R := array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ NmodCtxAt modPtr n ⋆ R)
-          (by omega) (by framecalc using hml)
+          (by omega) (fperm% hml)
         rw [← ptr_add_mul8_fl] at hst
-        refine ⟨hst.1, ?_⟩
+        refine wp_st hst.1 ?_; fsteps_straight
         have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
             natToWords (nmodVecSubRef n.toNat (wordsToNat (v1.take (i.toNat + 1)))
               (wordsToNat (v2.take (i.toNat + 1)))) ++ dst.drop (i.toNat + 1) := by
@@ -550,21 +545,18 @@ theorem nmod_vec_sub_wp (Γ : Env) :
         have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
         refine hBack (len.toNat - (i + 1#64).toNat) (i + 1#64, ()) _
           (by dsimp only; omega) ⟨by dsimp only; omega, rfl, ?_⟩
-        dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; framecalc using hm'
-      · intro Jr hJr; wp_unfold
+        dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; fperm hm'
+      · intro Jr hJr
         have hSub := nmod_sub_bv64 haLt hbLt
-        refine ⟨fun hge => ?_, fun hlt' => ?_⟩
-        · have hle : v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := by
-            rw [BitVec.le_def]; simpa [BitVec.ule] using hge
-          simp only [hle, ↓reduceIte] at hSub; exact hJr _ ml ⟨rfl, hSub⟩
-        · have hnle : ¬ v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := by
-            rw [BitVec.le_def]; simpa [BitVec.ule] using hlt'
-          simp only [hnle, ↓reduceIte] at hSub; exact hJr _ ml ⟨rfl, hSub⟩
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
-      rw [hiEq] at hml; exact hQ ml hml
-  · intro J hJ; wp_unfold
+        fguard => hge' hlt'
+        · have hle : v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := BitVec.le_def.mpr hge'
+          simp only [hle, ↓reduceIte] at hSub; fsteps_straight; exact hJr _ ml ⟨rfl, hSub⟩
+        · have hnle : ¬ v2[i.toNat]'hi2 ≤ v1[i.toNat]'hi1 := fun h => by
+            have := BitVec.le_def.mp h; omega
+          simp only [hnle, ↓reduceIte] at hSub; fsteps_straight; exact hJr _ ml ⟨rfl, hSub⟩
+    · have hiEq : i.toNat = len.toNat := by omega
+      rw [hiEq] at hml; fsteps_straight; exact hQ ml hml
+  · intro J hJ; fsteps_straight
     refine hJ len.toNat (0#64, ()) m ⟨by simp, by simp, ?_⟩
     simpa [wordsToNat, nmodVecSubRef, natToWords] using hm
 
@@ -572,9 +564,9 @@ theorem nmod_vec_neg_wp (Γ : Env) :
     ∀ xs m Q X, nmodVecNegSpec xs m Q X → Func.wp Γ _nmod_vec_neg.body xs m Q X := by
   rintro ⟨resPtr, vPtr, len, modPtr, ⟨⟩⟩ m Q X ⟨dst, v, n, R, hlenD, hlenV, hvLt, hm, hQ⟩
   obtain ⟨ninv, norm, _, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := array64 resPtr dst ⋆ array64 vPtr v ⋆ R) (by framecalc using hm)
+    (R := array64 resPtr dst ⋆ array64 vPtr v ⋆ R) (fperm% hm)
   dsimp only [Func.wp, _nmod_vec_neg, _nmod_vec_neg_body]
-  refine ⟨n, array64_load_0 hmLoad, ?_⟩
+  refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
   refine wp_loop_group (fun k st ml =>
     let i := st.1
     i.toNat ≤ len.toNat ∧ k = len.toNat - i.toNat ∧
@@ -582,19 +574,17 @@ theorem nmod_vec_neg_wp (Γ : Env) :
     (array64 resPtr cur ⋆ array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R) ml) ?_ ?_
   · rintro J _ ⟨i, ⟨⟩⟩ ml hBack ⟨hiLe, rfl, hml⟩
     dsimp only [Blocks.get_here] at hiLe hml ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hiV : i.toNat < v.length := by omega
+    fguard => hiLt hge
+    · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal ml i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (by framecalc using hml)
-      refine ⟨v[i.toNat]'hiV, hLd, ?_⟩
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (fperm% hml)
+      fsteps_straight; refine wp_ld hLd ?_; fsteps_straight
       have haLt : (v[i.toNat]'hiV).toNat < n.toNat := hvLt _ (mem_take_of_lt hiLt hlenV)
       let resVal := BitVec.ofNat 64 (nmodNegRef (v[i.toNat]'hiV).toNat n.toNat)
       refine wp_join_group (fun st m' => ml = m' ∧ st.1 = resVal) ?_ ?_
       · rintro _ ⟨rv, ⟨⟩⟩ m' ⟨rfl, hrv⟩
         dsimp only [Blocks.get_here] at hrv ⊢
-        wp_unfold
+        fsteps_straight
         let pfx := natToWords (nmodVecNegRef n.toNat (wordsToNat (v.take i.toNat)))
         have hpfxLen : pfx.length = i.toNat := by
           dsimp only [pfx, natToWords]
@@ -603,9 +593,9 @@ theorem nmod_vec_neg_wp (Γ : Env) :
           rw [List.length_append, hpfxLen, List.length_drop]; omega
         have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
           (i := i.toNat) (v := rv) (R := array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R)
-          (by omega) (by framecalc using hml)
+          (by omega) (fperm% hml)
         rw [← ptr_add_mul8_fl] at hst
-        refine ⟨hst.1, ?_⟩
+        refine wp_st hst.1 ?_; fsteps_straight
         have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
             natToWords (nmodVecNegRef n.toNat (wordsToNat (v.take (i.toNat + 1)))) ++
               dst.drop (i.toNat + 1) := by
@@ -616,21 +606,17 @@ theorem nmod_vec_neg_wp (Γ : Env) :
         have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
         refine hBack (len.toNat - (i + 1#64).toNat) (i + 1#64, ()) _
           (by dsimp only; omega) ⟨by dsimp only; omega, rfl, ?_⟩
-        dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; framecalc using hm'
-      · intro Jr hJr; wp_unfold
+        dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; fperm hm'
+      · intro Jr hJr
         have hNeg := nmod_neg_bv64 haLt
-        refine ⟨fun hz => ?_, fun hnz => ?_⟩
-        · have hz' : v[i.toNat]'hiV = 0#64 := hz
-          have h0 : BitVec.ofNat 64 (nmodNegRef (v[i.toNat]'hiV).toNat n.toNat) = 0#64 := by
-            rw [← hNeg]; simp only [hz', ↓reduceIte]
-          exact hJr _ ml ⟨rfl, h0.symm⟩
-        · have hnz' : v[i.toNat]'hiV ≠ 0#64 := hnz
-          simp only [hnz', ↓reduceIte] at hNeg; exact hJr _ ml ⟨rfl, hNeg⟩
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
-      rw [hiEq] at hml; exact hQ ml hml
-  · intro J hJ; wp_unfold
+        fguard => hz hnz
+        · have h0 : BitVec.ofNat 64 (nmodNegRef (v[i.toNat]'hiV).toNat n.toNat) = 0#64 := by
+            rw [← hNeg]; simp only [hz, ↓reduceIte]
+          fsteps_straight; exact hJr _ ml ⟨rfl, h0.symm⟩
+        · simp only [hnz, ↓reduceIte] at hNeg; fsteps_straight; exact hJr _ ml ⟨rfl, hNeg⟩
+    · have hiEq : i.toNat = len.toNat := by omega
+      rw [hiEq] at hml; fsteps_straight; exact hQ ml hml
+  · intro J hJ; fsteps_straight
     refine hJ len.toNat (0#64, ()) m ⟨by simp, by simp, ?_⟩
     simpa [wordsToNat, nmodVecNegRef, natToWords] using hm
 
@@ -640,11 +626,11 @@ theorem nmod_vec_scalar_mul_nmod_wp (Γ : Env)
       Func.wp Γ _nmod_vec_scalar_mul_nmod.body xs m Q X := by
   rintro ⟨resPtr, vPtr, len, c, modPtr, ⟨⟩⟩ m Q X ⟨dst, v, n, R, hlenD, hlenV, hcLt, hvLt, hm, hQ⟩
   obtain ⟨ninv, norm, hP, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := array64 resPtr dst ⋆ array64 vPtr v ⋆ R) (by framecalc using hm)
+    (R := array64 resPtr dst ⋆ array64 vPtr v ⋆ R) (fperm% hm)
   dsimp only [Func.wp, _nmod_vec_scalar_mul_nmod, _nmod_vec_scalar_mul_nmod_body]
-  refine ⟨n, array64_load_0 hmLoad, ?_⟩
-  refine ⟨ninv, array64_load_1 hmLoad, ?_⟩
-  refine ⟨norm, array64_load_2 hmLoad, ?_⟩
+  refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
+  refine wp_ld (array64_load_1 hmLoad) ?_; fsteps_straight
+  refine wp_ld (array64_load_2 hmLoad) ?_; fsteps_straight
   refine wp_loop_group (fun k st ml =>
     let i := st.1
     i.toNat ≤ len.toNat ∧ k = len.toNat - i.toNat ∧
@@ -653,17 +639,15 @@ theorem nmod_vec_scalar_mul_nmod_wp (Γ : Env)
     (array64 resPtr cur ⋆ array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R) ml) ?_ ?_
   · rintro J _ ⟨i, ⟨⟩⟩ ml hBack ⟨hiLe, rfl, hml⟩
     dsimp only [Blocks.get_here] at hiLe hml ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hiV : i.toNat < v.length := by omega
+    fguard => hiLt hge
+    · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal ml i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (by framecalc using hml)
-      refine ⟨v[i.toNat]'hiV, hLd, ?_⟩
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (fperm% hml)
+      fsteps_straight; refine wp_ld hLd ?_; fsteps_straight
       have haLt : (v[i.toNat]'hiV).toNat < n.toNat := hvLt _ (mem_take_of_lt hiLt hlenV)
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hMul _ ml _ X ⟨hP, haLt, hcLt, ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       let rv := BitVec.ofNat 64 (((v[i.toNat]'hiV).toNat * c.toNat) % n.toNat)
       let pfx := natToWords (nmodVecScalarMulRef n.toNat c.toNat (wordsToNat (v.take i.toNat)))
       have hpfxLen : pfx.length = i.toNat := by
@@ -673,9 +657,9 @@ theorem nmod_vec_scalar_mul_nmod_wp (Γ : Env)
         rw [List.length_append, hpfxLen, List.length_drop]; omega
       have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
         (i := i.toNat) (v := rv) (R := array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R)
-        (by omega) (by framecalc using hml)
+        (by omega) (fperm% hml)
       rw [← ptr_add_mul8_fl] at hst
-      refine ⟨hst.1, ?_⟩
+      refine wp_st hst.1 ?_; fsteps_straight
       have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
           natToWords (nmodVecScalarMulRef n.toNat c.toNat (wordsToNat (v.take (i.toNat + 1)))) ++
             dst.drop (i.toNat + 1) := by
@@ -686,12 +670,10 @@ theorem nmod_vec_scalar_mul_nmod_wp (Γ : Env)
       have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
       refine hBack (len.toNat - (i + 1#64).toNat) (i + 1#64, ()) _
         (by dsimp only; omega) ⟨by dsimp only; omega, rfl, ?_⟩
-      dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; framecalc using hm'
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
-      rw [hiEq] at hml; exact hQ ml hml
-  · intro J hJ; wp_unfold
+      dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; fperm hm'
+    · have hiEq : i.toNat = len.toNat := by omega
+      rw [hiEq] at hml; fsteps_straight; exact hQ ml hml
+  · intro J hJ; fsteps_straight
     refine hJ len.toNat (0#64, ()) m ⟨by simp, by simp, ?_⟩
     simpa [wordsToNat, nmodVecScalarMulRef, natToWords] using hm
 
@@ -703,11 +685,11 @@ theorem nmod_vec_scalar_mul_nmod_shoup_wp (Γ : Env)
   rintro ⟨resPtr, vPtr, len, c, modPtr, ⟨⟩⟩ m Q X
     ⟨dst, v, n, R, hlenD, hlenV, hnLe, hcLt, hm, hQ⟩
   obtain ⟨ninv, norm, hP, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := array64 resPtr dst ⋆ array64 vPtr v ⋆ R) (by framecalc using hm)
+    (R := array64 resPtr dst ⋆ array64 vPtr v ⋆ R) (fperm% hm)
   dsimp only [Func.wp, _nmod_vec_scalar_mul_nmod_shoup, _nmod_vec_scalar_mul_nmod_shoup_body]
-  refine ⟨n, array64_load_0 hmLoad, ?_⟩
-  refine ⟨ninv, array64_load_1 hmLoad, ?_⟩
-  refine ⟨norm, array64_load_2 hmLoad, ?_⟩
+  refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
+  refine wp_ld (array64_load_1 hmLoad) ?_; fsteps_straight
+  refine wp_ld (array64_load_2 hmLoad) ?_; fsteps_straight
   apply wp_call_of_spec; dsimp only [vals, Arg.val]
   refine hPre _ m _ X ⟨hP, hcLt, ?_⟩
   dsimp only
@@ -727,16 +709,14 @@ theorem nmod_vec_scalar_mul_nmod_shoup_wp (Γ : Env)
     (array64 resPtr cur ⋆ array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R) ml) ?_ ?_
   · rintro J _ ⟨i, ⟨⟩⟩ ml hBack ⟨hiLe, rfl, hml⟩
     dsimp only [Blocks.get_here] at hiLe hml ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hiV : i.toNat < v.length := by omega
+    fguard => hiLt hge
+    · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal ml i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (by framecalc using hml)
-      refine ⟨v[i.toNat]'hiV, hLd, ?_⟩
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV (fperm% hml)
+      fsteps_straight; refine wp_ld hLd ?_; fsteps_straight
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hShoup _ ml _ X ⟨hP.1, hnLe, hcLt, hcPreTo, ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       let rv := BitVec.ofNat 64 ((c.toNat * (v[i.toNat]'hiV).toNat) % n.toNat)
       let pfx := natToWords (nmodVecScalarMulRef n.toNat c.toNat (wordsToNat (v.take i.toNat)))
       have hpfxLen : pfx.length = i.toNat := by
@@ -746,9 +726,9 @@ theorem nmod_vec_scalar_mul_nmod_shoup_wp (Γ : Env)
         rw [List.length_append, hpfxLen, List.length_drop]; omega
       have hst := store_array64 (m := ml) (a := resPtr) (xs := pfx ++ dst.drop i.toNat)
         (i := i.toNat) (v := rv) (R := array64 vPtr v ⋆ NmodCtxAt modPtr n ⋆ R)
-        (by omega) (by framecalc using hml)
+        (by omega) (fperm% hml)
       rw [← ptr_add_mul8_fl] at hst
-      refine ⟨hst.1, ?_⟩
+      refine wp_st hst.1 ?_; fsteps_straight
       have hsetEq : (pfx ++ dst.drop i.toNat).set i.toNat rv =
           natToWords (nmodVecScalarMulRef n.toNat c.toNat (wordsToNat (v.take (i.toNat + 1)))) ++
             dst.drop (i.toNat + 1) := by
@@ -760,12 +740,10 @@ theorem nmod_vec_scalar_mul_nmod_shoup_wp (Γ : Env)
       have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
       refine hBack (len.toNat - (i + 1#64).toNat) (i + 1#64, ()) _
         (by dsimp only; omega) ⟨by dsimp only; omega, rfl, ?_⟩
-      dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; framecalc using hm'
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
-      rw [hiEq] at hml; exact hQ ml hml
-  · intro J hJ; wp_unfold
+      dsimp only; rw [hi1To, ← hsetEq]; have hm' := hst.2; fperm hm'
+    · have hiEq : i.toNat = len.toNat := by omega
+      rw [hiEq] at hml; fsteps_straight; exact hQ ml hml
+  · intro J hJ; fsteps_straight
     refine hJ len.toNat (0#64, ()) m ⟨by simp, by simp, ?_⟩
     simpa [wordsToNat, nmodVecScalarMulRef, natToWords] using hm
 
@@ -775,7 +753,7 @@ theorem nmod_vec_dot_wp (Γ : Env)
     ∀ xs m Q X, nmodVecDotSpec xs m Q X → Func.wp Γ _nmod_vec_dot.body xs m Q X := by
   rintro ⟨v1Ptr, v2Ptr, len, modPtr, ⟨⟩⟩ m Q X ⟨v1, v2, n, R, hlen1, hlen2, hm, hQ⟩
   obtain ⟨ninv, norm, hP, hmLoad⟩ := nmodCtx_unpack (m := m)
-    (R := array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ R) (by framecalc using hm)
+    (R := array64 v1Ptr v1 ⋆ array64 v2Ptr v2 ⋆ R) (fperm% hm)
   dsimp only [Func.wp, _nmod_vec_dot, _nmod_vec_dot_body]
   refine wp_loop_group (fun k st ml =>
     let s0 := st.1; let s1 := st.2.1; let s2 := st.2.2.1; let i := st.2.2.2.1
@@ -784,17 +762,14 @@ theorem nmod_vec_dot_wp (Γ : Env)
       rawVecDot (wordsToNat (v1.take i.toNat)) (wordsToNat (v2.take i.toNat))) ?_ ?_
   · rintro J _ ⟨s0, s1, s2, i, ⟨⟩⟩ ml hBack ⟨rfl, hiLe, rfl, hsum⟩
     dsimp only [Blocks.get_here] at hiLe hsum ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hi1 : i.toNat < v1.length := by omega
+    fguard => hiLt hge
+    · have hi1 : i.toNat < v1.length := by omega
       have hi2 : i.toNat < v2.length := by omega
       have hLd1 : loadVal m i64 (v1Ptr + i * 8) = some (v1[i.toNat]'hi1) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (by framecalc using hm)
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi1 (fperm% hm)
       have hLd2 : loadVal m i64 (v2Ptr + i * 8) = some (v2[i.toNat]'hi2) := by
-        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (by framecalc using hm)
-      refine ⟨v1[i.toNat]'hi1, hLd1, ?_⟩
-      refine ⟨v2[i.toNat]'hi2, hLd2, ?_⟩
+        rw [ptr_add_mul8_fl]; exact loadVal_array64 hi2 (fperm% hm)
+      fsteps_straight; refine wp_ld hLd1 ?_; fsteps_straight; refine wp_ld hLd2 ?_
       refine wp_umulw_mk _ _ _ fun plo phi hmul => ?_
       dsimp only [Arg.val] at hmul
       refine wp_addc_mk _ _ _ _ fun t0 c0 ha0 => ?_
@@ -805,7 +780,7 @@ theorem nmod_vec_dot_wp (Γ : Env)
         m = m' ∧ st.1 = if c1 then 1#64 else 0#64) ?_ ?_
       · rintro _ ⟨c1v, ⟨⟩⟩ m' ⟨rfl, hc1v⟩
         dsimp only [Blocks.get_here] at hc1v ⊢
-        wp_unfold
+        fsteps_straight
         have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
         have hdotNext : rawVecDot (wordsToNat (v1.take (i.toNat + 1)))
             (wordsToNat (v2.take (i.toNat + 1))) =
@@ -848,15 +823,14 @@ theorem nmod_vec_dot_wp (Γ : Env)
         refine hBack (len.toNat - (i + 1#64).toNat) (t0, t1, s2 + c1v, i + 1#64, ()) m
           (by dsimp only; omega) ⟨rfl, by dsimp only; omega, rfl, ?_⟩
         dsimp only; rw [hs2To, hi1To]; exact h192sum
-      · intro Jc hJc; wp_unfold
-        exact ⟨fun hT => hJc _ m ⟨rfl, by simp [hT]⟩, fun hF => hJc _ m ⟨rfl, by simp [hF]⟩⟩
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
+      · intro Jc hJc; fguard => hT hF
+        · fsteps_straight; exact hJc _ m ⟨rfl, by simp [hT]⟩
+        · fsteps_straight; exact hJc _ m ⟨rfl, by simp [hF]⟩
+    · have hiEq : i.toNat = len.toNat := by omega
       rw [hiEq] at hsum
-      refine ⟨n, array64_load_0 hmLoad, ?_⟩
-      refine ⟨ninv, array64_load_1 hmLoad, ?_⟩
-      refine ⟨norm, array64_load_2 hmLoad, ?_⟩
+      refine wp_ld (array64_load_0 hmLoad) ?_; fsteps_straight
+      refine wp_ld (array64_load_1 hmLoad) ?_; fsteps_straight
+      refine wp_ld (array64_load_2 hmLoad) ?_; fsteps_straight
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hMod _ m _ X ⟨hP, ?_⟩
       dsimp only
@@ -877,10 +851,10 @@ theorem nmod_vec_dot_wp (Γ : Env)
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hP.1) n.isLt), hr2To]
       apply wp_call_of_spec; dsimp only [vals, Arg.val]
       refine hLl _ m _ X ⟨hP, hr1Lt, ?_⟩
-      dsimp only; wp_unfold
+      dsimp only; fsteps_straight
       rw [hr1To, mod_3limb_chain, hsum]
       exact hQ
-  · intro J hJ; wp_unfold
+  · intro J hJ; fsteps_straight
     refine hJ len.toNat (0#64, 0#64, 0#64, 0#64, ()) m
       ⟨rfl, by simp, by simp, by simp [wordsToNat, rawVecDot]⟩
 
@@ -894,22 +868,18 @@ theorem flint_vec_lt_wp (Γ : Env) :
     ∀ x ∈ v.take i.toNat, x.toNat < n.toNat) ?_ ?_
   · rintro J _ ⟨i, ⟨⟩⟩ ml hBack ⟨rfl, hiLe, rfl, hpre⟩
     dsimp only [Blocks.get_here] at hiLe hpre ⊢
-    wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hiLt : i.toNat < len.toNat := by simpa [BitVec.ult] using hlt
-      have hiV : i.toNat < v.length := by omega
+    fguard => hiLt hge
+    · have hiV : i.toNat < v.length := by omega
       have hLd : loadVal m i64 (vPtr + i * 8) = some (v[i.toNat]'hiV) := by
         rw [ptr_add_mul8_fl]; exact loadVal_array64 hiV hm
-      refine ⟨v[i.toNat]'hiV, hLd, ?_⟩
-      refine ⟨fun hgeN => ?_, fun hltN => ?_⟩
+      fsteps_straight; refine wp_ld hLd ?_
+      fguard => hgeN hok
       · have hfail : ¬ (∀ x ∈ v.take len.toNat, x.toNat < n.toNat) := by
-          intro hall
-          have h1 := hall _ (mem_take_of_lt hiLt hlen)
-          have h2 : n.toNat ≤ (v[i.toNat]'hiV).toNat := by simpa [BitVec.ule] using hgeN
-          omega
+          intro hall; have h1 := hall _ (mem_take_of_lt hiLt hlen); omega
+        fsteps_straight
         exact hQ 0#64 (Or.inl rfl) ⟨fun h => absurd h (by decide), fun h => absurd h hfail⟩
-      · have hok : (v[i.toNat]'hiV).toNat < n.toNat := by simpa [BitVec.ule] using hltN
-        have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
+      · have hi1To : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_lt hiLt
+        fsteps_straight
         refine hBack (len.toNat - (i + 1#64).toNat) (i + 1#64, ()) m
           (by dsimp only; omega) ⟨rfl, by dsimp only; omega, rfl, ?_⟩
         dsimp only; rw [hi1To, List.take_succ_eq_append_getElem hiV]
@@ -917,12 +887,10 @@ theorem flint_vec_lt_wp (Γ : Env) :
         rcases List.mem_append.mp hx with hp | hs
         · exact hpre x hp
         · simp only [List.mem_singleton] at hs; subst hs; exact hok
-    · have hiEq : i.toNat = len.toNat := by
-        have hgeN : len.toNat ≤ i.toNat := by simpa [BitVec.ult] using hge
-        omega
-      rw [hiEq] at hpre
+    · have hiEq : i.toNat = len.toNat := by omega
+      rw [hiEq] at hpre; fsteps_straight
       exact hQ 1#64 (Or.inr rfl) ⟨fun _ => hpre, fun _ => rfl⟩
-  · intro J hJ; wp_unfold
+  · intro J hJ; fsteps_straight
     exact hJ len.toNat (0#64, ()) m ⟨rfl, by simp, by simp, by intro _ hx; simp at hx⟩
 
 end
