@@ -64,6 +64,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.StepExportMath
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportUnit
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportValidateWp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportWp
+public import LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3
 public import LeanQbe.T.Examples.BRep.Proofs.Tier0BaseWp
 public import LeanQbe.T.Examples.BRep.Proofs.Tier0BoxWp
 public import LeanQbe.T.Examples.BRep.Proofs.Tier0Fb64AddMulWp
@@ -129,6 +130,7 @@ public import LeanQbe.T.Examples.BRep.Ref.PointInFace
 public import LeanQbe.T.Examples.BRep.Ref.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Ref.Set3
 public import LeanQbe.T.Examples.BRep.Ref.ShellExport
+public import LeanQbe.T.Examples.BRep.Ref.SuperpowersSet3
 public import LeanQbe.T.Examples.BRep.Ref.Tier0
 public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange

@@ -13,7 +13,7 @@ This directory strictly separates the **formally verified kernel** from the **un
 geometric producer/driver**:
 
 ### A. Formally Verified LeanQbe Core (Zero `sorry`, `<= std3` `#assert_std3` on Every Public Theorem)
-- **141 / 141 verified Extended C0 functions across 17 modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: **78** core B-Rep functions across modules 1–11 + **10** `NumFieldPrim` functions in module 12 + **19** Phase-2 Superpowers certificate checkers across modules 13–15 + **11** Phase-3b 2D Line+Conic DCEL arrangement & coplanar cap-merge certifiers in module 16 + **23** Phase-3a `QqbarGeom` universal algebraic geometry predicates in module 17; plus pure-math module 18 `CayleyArcSnapMath`):
+- **141 / 141 verified Extended C0 functions across 17 modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: **78** core B-Rep functions across modules 1–11 + **10** `NumFieldPrim` functions in module 12 + **19** Phase-2 Superpowers certificate checkers across modules 13–15 + **11** Phase-3b 2D Line+Conic DCEL arrangement & coplanar cap-merge certifiers in module 16 + **23** Phase-3a `QqbarGeom` universal algebraic geometry predicates in module 17; plus pure-math modules 18 `CayleyArcSnapMath` and 19 `SuperpowersSet3`):
   1. `Tier0` (`18` fns, closed `brepTier0Unit`): IEEE-754 order-key bijection, `BrepIvBox3`, `14-DOP`,
      `BrepFb64` interval arithmetic + centered-form implicit disjointness, exact 128-bit `orient2d_i128`.
   2. `PoolTransfer` (`10` fns, `brepPoolTransferSegCert`): zero-leak cross-`BiPool` deep copy across
@@ -94,6 +94,28 @@ geometric producer/driver**:
       `cayley_arc_cert_exact_sound`), global 2-Lipschitz and combined `(cx, cy, R, t)` snap deviation
       bounds (`cayleyArcPt_snap_component_bound`), and strict CCW sweep-order preservation
       (`cayley_sweep_ccw_pos`) backing Cayley rational arc snapping in `brep_profiles_extrude.inc`.
+  19. `SuperpowersSet3` (`Ref/SuperpowersSet3.lean`, `Proofs/SuperpowersSet3.lean`, **85**
+      `#assert_std3` pure mathematical theorems, `<= std3`, `0 sorry`, `0 maxHeartbeats`, `0` C0
+      edits): lifts local Superpowers certificate checkers (`ProfilesCertMath`, `MinkowskiCertMath`,
+      `Tier0Math`, `CertCheckV2` / `MasterBridgeBvh`) into exact $\mathbb{R}^3$ (`CReal³`) `Set3`
+      semantics:
+      - *Transforms, Mirror, & PolarArray:* orthogonal `Mat3Real` isometry algebra (`R^T R = I →
+        R R^T = I ∧ det(R) = ±1`), preservation of `Interior`/`Closure`/`Boundary`/`IsRegularClosed`
+        and commutation with `RegUnion`/`RegInter`/`RegDiff`, Householder `MirrorSet3` involution &
+        `det = -1` orientation flip, cyclic closure & regularity of `PolarArraySet3`, and direct
+        `SetEq3` bridges (`profiles_transform_cert_sound_set3`, `profiles_mirror_cert_sound_set3`,
+        `profiles_polar_array_cert_sound_set3`).
+      - *Minkowski Rounding & Shelling:* exact `MinkDilateSet3` / `MinkErodeSet3` / `ShellSet3`
+        monotonicity, opening/closing sandwiches, duality, exact box erosion `SetEq3`
+        (`minkBounds_erode_box_setEq3`), outward-offset + $G^1$ seam rounding sandwich
+        (`minkowski_round_cert_sandwich_set3`: $A \subseteq C \subseteq A \oplus B_r$), and
+        guaranteed Euclidean shelling wall thickness (`minkowski_shell_cert_wall_thickness_set3`:
+        $\forall p \in K,\; \forall q \notin \mathrm{Int}(A),\; \|p - q\|^2 \ge t^2$).
+      - *Zero-OCCT Analytical 2D HLR:* exact visibility predicate `HlrVisible2D`, division-free
+        Kay-Kajiya slab & pure `u64` order-key ray-box exclusion (`ivBox3_ray_disjoint`), `CReal`
+        Dedekind-bisection ray-boundary connectivity (`ray_interior_hit_implies_boundary_hit`), and
+        verified BVH visibility/occlusion bridges (`hlr_bvh_ray_disjoint_implies_visible`,
+        `hlr_bvh_witness_hit_implies_occluded`).
 - **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,QqbarGeomUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
@@ -204,9 +226,11 @@ geometric producer/driver**:
   Green's-theorem 2D projected silhouette areas (with nested-hole subtraction and adaptive thin-wall interior
   probing), and exports standalone SVG (`31/31` PASS in `test/brep_hlr_test.c`, including all `14/14`
   `T60–T62` periodic-sliver cases at max `rel_err = 3.50e-09` with `0` wrapped periodic arcs, plus 6
-  adversarial edge-case regressions and `0` ASan/UBSan/LSan findings). Because HLR is a 2D view-projection
-  consumer, its 2D curve output is outside the formal Lean soundness claim, while all input 3D Boolean
-  solids remain checked live by `brep_cert_check`.
+  adversarial edge-case regressions and `0` ASan/UBSan/LSan findings). While the C11 2D curve
+  extraction & SVG projection pipeline remains unverified C11, the exact 3D hidden-line visibility
+  semantics (`HlrVisible2D`) and BVH ray-box/ray-face visibility & occlusion soundness bridges are
+  formally proved in `Ref/SuperpowersSet3.lean` and `Proofs/SuperpowersSet3.lean`, and all input
+  3D Boolean solids remain checked live by `brep_cert_check`.
 - `runtime/brep_freeform.{h,c}` (`brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`) is an **unverified**
   clean-room pure-C11, zero-OCCT freeform & feature solid-modeling library covering all five remaining Dune 3D
   ops: (1) `brep_chamfer_edges` (`GroupChamfer`: symmetric/asymmetric planar edge chamfers, connected chains,
@@ -270,7 +294,7 @@ geometric producer/driver**:
 
 ## 2. Directory Layout & Per-Subdirectory Licensing Model
 
-- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`141/141` fns across `17` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom`, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`).
+- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`141/141` fns across `17` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom`, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath` & `SuperpowersSet3`).
 - `Build/`, `Amd64/`, `Arm64/`: Strategy-A / Prefix-Reuse Strategy-A+ co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,StepExport,MinkowskiCert,ProfilesCert,BezierCert,Dcel2D,RurNfp}`, `NativeValidMap2DCert`).
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
 - `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
