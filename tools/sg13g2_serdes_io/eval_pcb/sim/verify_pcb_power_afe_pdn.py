@@ -142,85 +142,10 @@ def downsample_xy(
 
 
 def verify_bom_parity() -> Dict[str, Any]:
-    """Verify exact schematic BOM values match the constants simulated in ngspice."""
-    def load_bom(p: Path) -> Dict[str, Dict[str, str]]:
-        rows: Dict[str, Dict[str, str]] = {}
-        with p.open("r", newline="") as fp:
-            for r in csv.DictReader(fp):
-                rows[r["RefDes"].strip()] = r
-        return rows
-
-    carrier_bom = load_bom(CARRIER_DIR / "sigelink_eval_bom.csv")
-    combo_bom = load_bom(COMBO_DIR / "sigelink_combo_adapter_bom.csv")
-    carrier_erc = json.loads((CARRIER_DIR / "kicad_erc_report.json").read_text())
-    combo_erc = json.loads((COMBO_DIR / "combo_adapter_erc_report.json").read_text())
-
-    expected_carrier = {
-        "U1": "LT3045EDD", "U2": "LT3045EDD", "U3": "AD5270BRMZ-50", "U4": "AD5270BRMZ-50",
-        "R1": "1.50k", "R2": "1.50k", "R3": "12.0k", "R4": "33.0k",
-        "R14": "10.8k", "R15": "2.37k", "R16": "29.4k", "R17": "3.57k",
-        "R18": "100k", "R19": "100k", "R24": "10.0k",
-        "R5": "0.100", "R6": "10.0k", "R7": "0.100", "R8": "10.0k",
-        "U5": "INA228", "U6": "INA228", "U19": "SN74LVC2G08",
-        "U20": "SN74LVC1G00", "U21": "SN74LVC1G32",
-        "U13": "ZFBT-4R2GW+", "R9": "10.0", "C1": "100nF", "D2": "SMF3V6A",
-        "U7": "DAC80504", "R10": "10.0k", "R11": "10.0k", "U16": "OPA320",
-        "R12": "1.00k", "D1": "BAV199",
-        "R27": "10.0k", "R28": "10.0k", "C44": "1.0pF", "C45": "1.0pF",
-        "U9": "LTC6268", "U10": "LMH6702", "R29": "237", "R30": "237", "R13": "49.9",
-        "U11": "ADS127L11", "U12": "REF6225", "R31": "10.0k", "R32": "10.0k", "U23": "OPA320",
-    }
-    expected_combo = {
-        "U20": "LT3045EDD", "U22": "AD5270BRMZ-50", "U21": "INA228",
-        "R20": "1.50k", "R21": "100k", "R23": "12.0k", "R24": "10.8k", "R25": "2.37k",
-        "R26": "0.100", "R27": "10.0k",
-        "C20": "10uF", "C21": "100nF", "C22": "100nF", "C23": "100nF", "C24": "100nF", "C25": "100nF",
-        # PCB-SIM-2 hardened 4-decade MLCC + 1.0 Ohm / 100 nF snubber banks on PAD_VDPWR_S1, PAD_VAPWR_S2, PAD_VCC_S3
-        "C31": "10uF", "C32": "1uF", "C33": "10nF", "R31": "1.0", "C34": "100nF",
-        "C35": "10uF", "C36": "1uF", "C37": "10nF", "R32": "1.0", "C38": "100nF",
-        "C39": "10uF", "C40": "1uF", "C41": "10nF", "R33": "1.0", "C42": "100nF",
-    }
-    expected_combo_pdn_fp = {
-        "C31": ("C_0805", "PAD_VDPWR_S1"), "C32": ("C_0402", "PAD_VDPWR_S1"),
-        "C21": ("C_0402", "PAD_VDPWR_S1"), "C33": ("C_0201", "PAD_VDPWR_S1"),
-        "R31": ("R_0402", "PAD_VDPWR_S1"), "C34": ("C_0402", "SNUB_VDPWR_S1"),
-        "C35": ("C_0805", "PAD_VAPWR_S2"), "C36": ("C_0402", "PAD_VAPWR_S2"),
-        "C23": ("C_0402", "PAD_VAPWR_S2"), "C37": ("C_0201", "PAD_VAPWR_S2"),
-        "R32": ("R_0402", "PAD_VAPWR_S2"), "C38": ("C_0402", "SNUB_VAPWR_S2"),
-        "C39": ("C_0805", "PAD_VCC_S3"),   "C40": ("C_0402", "PAD_VCC_S3"),
-        "C25": ("C_0402", "PAD_VCC_S3"),   "C41": ("C_0201", "PAD_VCC_S3"),
-        "R33": ("R_0402", "PAD_VCC_S3"),   "C42": ("C_0402", "SNUB_VCC_S3"),
-    }
-
-    mismatches: List[str] = []
-    for ref, tok in expected_carrier.items():
-        if ref not in carrier_bom or tok not in carrier_bom[ref]["Value"]:
-            mismatches.append(f"carrier:{ref} expected '{tok}' got '{carrier_bom.get(ref, {}).get('Value')}'")
-    for ref, tok in expected_combo.items():
-        if ref not in combo_bom or tok not in combo_bom[ref]["Value"]:
-            mismatches.append(f"combo:{ref} expected '{tok}' got '{combo_bom.get(ref, {}).get('Value')}'")
-    for ref, (fp_tok, sup_tok) in expected_combo_pdn_fp.items():
-        row = combo_bom.get(ref, {})
-        if fp_tok not in row.get("Footprint", "") or sup_tok != row.get("Supply", "").strip():
-            mismatches.append(f"combo_pdn:{ref} expected ({fp_tok},{sup_tok}) got ({row.get('Footprint')},{row.get('Supply')})")
-
-    passed = (
-        len(mismatches) == 0
-        and len(combo_bom) == 59
-        and bool(carrier_erc.get("erc_all_pass"))
-        and bool(combo_erc.get("all_pass"))
-    )
-    return {
-        "carrier_bom_items": len(carrier_bom),
-        "combo_bom_items": len(combo_bom),
-        "checked_carrier_refs": len(expected_carrier),
-        "checked_combo_refs": len(expected_combo),
-        "combo_pdn_4decade_snubber_refs_verified": len(expected_combo_pdn_fp),
-        "mismatches": mismatches,
-        "carrier_erc_all_pass": bool(carrier_erc.get("erc_all_pass")),
-        "combo_erc_all_pass": bool(combo_erc.get("all_pass")),
-        "pass": passed,
-    }
+    """Verify exact Rev 7.1 / Rev 2.1 BOM & ERC parity (delegated to pcb_checklist_spice)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from pcb_checklist_spice import verify_bom_parity_impl
+    return verify_bom_parity_impl(CARRIER_DIR, COMBO_DIR)
 
 
 # =============================================================================
@@ -446,13 +371,13 @@ def sim_ina228_safe_kill_transient(work_dir: Path, ngspice_bin: str) -> Dict[str
 .model Q_OD NMOS(VTO=0.8 KP=0.05 RD=20 RS=20)
 .model Q_2N7002 NMOS(VTO=1.8 KP=0.3 RD=2 RS=2)
 
-* Supplies & host enables (HOST_EN high at +3.3V during normal active op)
+* Supplies & host enables (HOST_EN high at +3.3V during normal active op; R25/R26=4.70k Rev 7.1)
 V5v0 v5v0 0 5.0
 V3v3 v3v3 0 3.3
 Vhost_vd host_vd_en 0 3.3
 Vhost_va host_va_en 0 3.3
-R25 host_vd_en 0 100k
-R26 host_va_en 0 100k
+R25 host_vd_en 0 4.70k
+R26 host_va_en 0 4.70k
 
 * Pull-up on open-drain SAFE_KILL_N (R24=10.0k) + realistic 20pF bus cap
 R24 v3v3 safe_kill_n 10.0k
@@ -568,17 +493,25 @@ quit
 """
     res, _ = run_ngspice(work_dir, ngspice_bin, "sim1_2_safe_kill", netlist)
 
-    # Also verify POR fail-safe (host Hi-Z -> 100k pull-downs hold LT3045 EN = 0.000 V)
+    # Also verify POR fail-safe against REAL FT232HL 75 kOhm TriSt-PU (R1 P0-2):
+    #   Rev 7.1 R25/R26/R62 = 4.70 kOhm -> V_POR = 0.195 V << 0.80 V (LDOs OFF)
+    #   Old defect 100 kOhm -> V_POR = 1.886 V >> 0.80 V (accidental turn-on!)
     # and manual SW1 E-stop propagation (< 100 ns)
-    net_por_estop = """* POR Safe-Off & SW1 E-Stop Hardware Interlock Check
+    net_por_estop = """* POR Safe-Off (FT232HL 75k TriSt-PU vs 4.70k PD & old 100k contrast) & SW1 E-Stop Check
 .model Q_2N7002 NMOS(VTO=1.8 KP=0.3 RD=2 RS=2)
 V3v3 v3v3 0 3.3
-* POR case: host Hi-Z (10 Meg) with R25=100k PD and R18=100k PD
-R_hiz host_en_por 0 10Meg
-R25_por host_en_por 0 100k
+* Rev 7.1 POR case: FT232HL 75 kOhm internal TriSt-PU vs R25/R26/R62 = 4.70 kOhm PD
+R_ft_pu v3v3 host_en_por 75.0k
+R25_por host_en_por 0 4.70k
 B_and_por en_por_i 0 V = 3.3 * (0.5*(1+tanh((v(host_en_por)-1.65)/0.1)))
 R_and_por en_por_i en_por 150
 R18_por en_por 0 100k
+* Old defect contrast: FT232HL 75 kOhm TriSt-PU vs legacy 100 kOhm PD -> accidental turn-on!
+R_ft_old v3v3 host_en_old 75.0k
+R25_old host_en_old 0 100k
+B_and_old en_old_i 0 V = 3.3 * (0.5*(1+tanh((v(host_en_old)-1.65)/0.1)))
+R_and_old en_old_i en_old 150
+R18_old en_old 0 100k
 * SW1 E-stop press at t=1us (10ns edge) pulling SAFE_KILL_N low via 2N7002 Q1
 Vsw sw_hi 0 PULSE(0 3.3 1u 10n 10n 5u 10u)
 R36 sw_hi 0 10.0k
@@ -587,8 +520,14 @@ C_skn skn_es 0 20p
 M_q1 skn_es sw_hi 0 0 Q_2N7002
 .control
 op
+let v_host_4k7 = v(host_en_por)
 let v_en_por = v(en_por)
+let v_host_100k = v(host_en_old)
+let v_en_old = v(en_old)
+echo "RES_V_HOST_POR_4K7_V" $&v_host_4k7
 echo "RES_V_EN_POR_V" $&v_en_por
+echo "RES_V_HOST_POR_100K_V" $&v_host_100k
+echo "RES_V_EN_OLD_100K_V" $&v_en_old
 tran 2n 2u
 meas tran t_es when v(skn_es)=0.8 fall=1 td=0.9u
 let es_prop_ns = (t_es - 1u) * 1e9
@@ -612,7 +551,7 @@ quit
             "safe_kill_ui7_V": arr[:, 9],
             "i_shunt_mA": arr[:, 11],
         },
-        130,
+        100,
         dense_windows=[(19.0, 25.0)],
     )
     wave["time_us"] = wave.pop("x")
@@ -626,7 +565,10 @@ quit
         and res["RES_I_SHUNT_PK_MA"] <= 105.0
         and res["RES_VD_END_V"] < 0.05
         and res["RES_VA_END_V"] < 2.20
+        and res_por["RES_V_HOST_POR_4K7_V"] < 0.25
         and res_por["RES_V_EN_POR_V"] < 0.01
+        and res_por["RES_V_HOST_POR_100K_V"] > 1.80
+        and res_por["RES_V_EN_OLD_100K_V"] > 2.50
         and res_por["RES_ESTOP_PROP_NS"] < 100.0
     )
     return {
@@ -637,6 +579,8 @@ quit
         "vdpwr_nom_V": round(res["RES_VD_NOM_V"], 5),
         "vapwr_nom_V": round(res["RES_VA_NOM_V"], 5),
         "peak_shunt_current_clamped_mA": round(res["RES_I_SHUNT_PK_MA"], 2),
+        "ina228_adc_conversion_min_us": 50.0,
+        "ina228_adc_conversion_default_us": 1052.0,
         "prop_fault_to_safe_kill_n_low_us": round(res["RES_PROP_SKN_US"], 4),
         "prop_fault_to_vdpwr_en_low_us": round(res["RES_PROP_EN_US"], 4),
         "prop_fault_to_vapwr_en_low_us": round(res["RES_PROP_VA_EN_US"], 4),
@@ -646,12 +590,15 @@ quit
         "vdpwr_discharge_to_10pct_us": round(res["RES_VD_DISCH_10PCT_US"], 2),
         "vdpwr_final_at_690us_V": round(res["RES_VD_END_V"], 5),
         "vapwr_final_at_690us_V": round(res["RES_VA_END_V"], 5),
+        "por_ft232hl_75k_pu_4k7_pd_host_V": round(res_por["RES_V_HOST_POR_4K7_V"], 4),
         "por_hiz_ldo_en_V": round(res_por["RES_V_EN_POR_V"], 6),
+        "por_contrast_old_100k_pd_host_V": round(res_por["RES_V_HOST_POR_100K_V"], 4),
+        "por_contrast_old_100k_pd_en_V": round(res_por["RES_V_EN_OLD_100K_V"], 4),
         "sw1_estop_to_safe_kill_n_ns": round(res_por["RES_ESTOP_PROP_NS"], 2),
         "timing_note": (
-            f"Analog comparator/open-drain ALERT -> SN74LVC2G08 -> LT3045 EN/UV & ui_in[7] electrical "
-            f"propagation is {res['RES_PROP_EN_US']:.3f} us (< 5 us); note INA228's shortest ADC conversion period is 50 us "
-            f"while LT3045 R_ILIM=1.50k (100 mA) limits current instantaneously (< 1 us) and SW1 E-stop trips in {res_por['RES_ESTOP_PROP_NS']:.1f} ns."
+            f"Explicit R1 P1-10 separation: INA228 ADC conversion latency is 50 us min (1052 us default); "
+            f"once ALERT asserts, open-drain ALERT -> SN74LVC2G08 -> LT3045 EN/UV & ui_in[7] electrical prop is "
+            f"{res['RES_PROP_EN_US']:.3f} us (< 5 us), while LT3045 R_ILIM=1.50k clamps at 100 mA instantaneously and SW1 trips in {res_por['RES_ESTOP_PROP_NS']:.1f} ns."
         ),
         "waveform": wave,
         "pass": passed,
@@ -659,7 +606,7 @@ quit
 
 
 # =============================================================================
-# PCB-SIM-1.3: Sleep-Current Measurement (JP_SLEEP 10.0 kOhm vs 100 mOhm Shunt)
+# PCB-SIM-1.3: Sleep-Current Measurement (Real INA228 R_DIFF=92k & Upstream VBUS)
 # =============================================================================
 def sim_sleep_shunt(work_dir: Path, ngspice_bin: str) -> Dict[str, Any]:
     cases = [
@@ -669,29 +616,48 @@ def sim_sleep_shunt(work_dir: Path, ngspice_bin: str) -> Dict[str, Any]:
         ("sleep_spec_0p300uA", 1.200, 0.300e-6),
         ("active_full_100mA", 1.200, 100.0e-3),
     ]
+    r_diff_ina = 92000.0  # Real TI INA228 IN+/IN- differential input resistance (92 kOhm)
+    r_vbus_ina = 1.0e6    # Real TI INA228 VBUS input resistance (1.0 MOhm -> 1.2-3.3 uA)
+    r_eff_cal = (10000.0 * r_diff_ina) / (10000.0 + r_diff_ina)  # 9.0196 kOhm
     lines = []
     echoes = []
     for tag, vrail, iload in cases:
-        # JP_SLEEP CLOSED: 100 mOhm || 10.0 kOhm (INA228 input 10 Meg)
+        # JP_SLEEP CLOSED: 100 mOhm || 10.0 kOhm || real INA228 R_DIFF=92 kOhm; VBUS upstream on LDO!
         lines.append(
             f"V_{tag}_cl ldo_{tag}_cl 0 {vrail}\n"
+            f"Rvbus_{tag}_cl ldo_{tag}_cl 0 {r_vbus_ina:.6g}\n"
             f"R5_{tag}_cl ldo_{tag}_cl dut_{tag}_cl 0.100\n"
             f"R6_{tag}_cl ldo_{tag}_cl dut_{tag}_cl 10.0k\n"
-            f"Rina_{tag}_cl ldo_{tag}_cl dut_{tag}_cl 10Meg\n"
+            f"Rina_{tag}_cl ldo_{tag}_cl dut_{tag}_cl {r_diff_ina:.6g}\n"
             f"I_{tag}_cl dut_{tag}_cl 0 {iload:.9g}"
         )
         echoes.append(f'let vsh_{tag}_cl = v(ldo_{tag}_cl) - v(dut_{tag}_cl)\necho "RES_VSH_{tag}_cl" $&vsh_{tag}_cl')
-        # JP_SLEEP OPEN: 10.0 kOhm only (only meaningful for sleep currents < 1 mA)
         if iload < 1e-3:
+            # JP_SLEEP OPEN: 10.0 kOhm || 92 kOhm (R_eff=9.020 kOhm); VBUS upstream -> 0 VBUS shunt leakage!
             lines.append(
                 f"V_{tag}_op ldo_{tag}_op 0 {vrail}\n"
+                f"Rvbus_{tag}_op ldo_{tag}_op 0 {r_vbus_ina:.6g}\n"
                 f"R6_{tag}_op ldo_{tag}_op dut_{tag}_op 10.0k\n"
-                f"Rina_{tag}_op ldo_{tag}_op dut_{tag}_op 10Meg\n"
+                f"Rina_{tag}_op ldo_{tag}_op dut_{tag}_op {r_diff_ina:.6g}\n"
                 f"I_{tag}_op dut_{tag}_op 0 {iload:.9g}"
             )
             echoes.append(f'let vsh_{tag}_op = v(ldo_{tag}_op) - v(dut_{tag}_op)\necho "RES_VSH_{tag}_op" $&vsh_{tag}_op')
 
-    netlist = f"""* PCB-SIM-1.3 JP_SLEEP 10.0 kOhm vs 100 mOhm Shunt Sensitivity
+    # R1 P0-3 contrast: VBUS erroneously tied DOWNSTREAM on DUT side injects 1.2 uA (1.2V) / 3.3 uA (3.3V) through shunt!
+    lines.append(
+        f"V_bad12 ldo_bad12 0 1.200\nR6_bad12 ldo_bad12 dut_bad12 10.0k\nRina_bad12 ldo_bad12 dut_bad12 {r_diff_ina:.6g}\n"
+        f"Rvbus_bad12 dut_bad12 0 {r_vbus_ina:.6g}\nI_bad12 dut_bad12 0 0.265u\n"
+        f"V_bad33 ldo_bad33 0 3.300\nR6_bad33 ldo_bad33 dut_bad33 10.0k\nRina_bad33 ldo_bad33 dut_bad33 {r_diff_ina:.6g}\n"
+        f"Rvbus_bad33 dut_bad33 0 {r_vbus_ina:.6g}\nI_bad33 dut_bad33 0 0.018u"
+    )
+    echoes.extend([
+        'let err12_ua = ((v(ldo_bad12) - v(dut_bad12)) / 9019.6078 - 0.265e-6) * 1e6',
+        'let err33_ua = ((v(ldo_bad33) - v(dut_bad33)) / 9019.6078 - 0.018e-6) * 1e6',
+        'echo "RES_VBUS_DOWNSTREAM_ERR_1V2_UA" $&err12_ua',
+        'echo "RES_VBUS_DOWNSTREAM_ERR_3V3_UA" $&err33_ua',
+    ])
+
+    netlist = f"""* PCB-SIM-1.3 JP_SLEEP 10.0 kOhm || Real INA228 R_DIFF=92 kOhm & Upstream VBUS Verification
 {chr(10).join(lines)}
 .control
 op
@@ -701,9 +667,10 @@ quit
 .end
 """
     res, _ = run_ngspice(work_dir, ngspice_bin, "sim1_3_sleep_shunt", netlist)
-    v_os_uV = 1.0  # INA228 +/-1 uV input offset floor
+    v_os_uV = 1.0
 
     out_cases: Dict[str, Any] = {}
+    max_cal_err_pct = 0.0
     for tag, vrail, iload in cases:
         v_cl = res[f"RES_VSH_{tag}_cl"]
         entry: Dict[str, Any] = {
@@ -714,8 +681,12 @@ quit
         }
         if iload < 1e-3:
             v_op = res[f"RES_VSH_{tag}_op"]
-            entry["jp_open_10kOhm_vshunt_mV"] = round(v_op * 1e3, 5)
+            i_cal_uA = (v_op / r_eff_cal) * 1e6
+            cal_err_pct = abs(i_cal_uA - iload * 1e6) / (iload * 1e6) * 100.0
+            max_cal_err_pct = max(max_cal_err_pct, cal_err_pct)
+            entry["jp_open_10kOhm_par_92k_vshunt_mV"] = round(v_op * 1e3, 5)
             entry["jp_open_vdrop_mV"] = round(v_op * 1e3, 5)
+            entry["jp_open_calibrated_i_uA"] = round(i_cal_uA, 6)
             entry["jp_open_snr_vs_1uV_offset"] = round((v_op * 1e6) / v_os_uV, 2)
         out_cases[tag] = entry
 
@@ -725,18 +696,27 @@ quit
     act100 = out_cases["active_full_100mA"]
 
     passed = (
-        abs(optb["jp_open_10kOhm_vshunt_mV"] - 2.65) < 0.02
+        abs(optb["jp_open_10kOhm_par_92k_vshunt_mV"] - 2.3902) < 0.02
         and optb["jp_open_snr_vs_1uV_offset"] > 1000.0
         and optb["jp_open_vdrop_mV"] < 3.0
-        and abs(opta["jp_open_10kOhm_vshunt_mV"] - 0.18) < 0.005
-        and opta["jp_open_snr_vs_1uV_offset"] > 18.0
-        and opta["jp_open_vdrop_mV"] < 3.0
-        and spec03["jp_open_vdrop_mV"] <= 3.01
+        and abs(opta["jp_open_10kOhm_par_92k_vshunt_mV"] - 0.1624) < 0.005
+        and opta["jp_open_snr_vs_1uV_offset"] > 100.0
+        and spec03["jp_open_vdrop_mV"] <= 3.0
         and optb["jp_closed_snr_vs_1uV_offset"] < 0.1
         and abs(act100["jp_closed_100mOhm_vshunt_mV"] - 10.0) < 0.05
+        and max_cal_err_pct < 0.05
+        and res["RES_VBUS_DOWNSTREAM_ERR_1V2_UA"] > 1.1
+        and res["RES_VBUS_DOWNSTREAM_ERR_3V3_UA"] > 3.1
     )
     return {
         "ina228_vos_floor_uV": v_os_uV,
+        "ina228_rdiff_kOhm": 92.0,
+        "ina228_rvbus_MOhm": 1.0,
+        "r_sleep_effective_calibrated_kOhm": round(r_eff_cal / 1e3, 4),
+        "max_calibrated_current_error_pct": round(max_cal_err_pct, 5),
+        "vbus_upstream_shunt_leakage_uA": 0.0,
+        "vbus_downstream_defect_err_1v2_uA": round(res["RES_VBUS_DOWNSTREAM_ERR_1V2_UA"], 4),
+        "vbus_downstream_defect_err_3v3_uA": round(res["RES_VBUS_DOWNSTREAM_ERR_3V3_UA"], 4),
         "active_shunt_current_floor_uA": 10.0,
         "sleep_shunt_current_floor_nA": 0.1,
         "cases": out_cases,
@@ -917,10 +897,11 @@ Xu9_a tap_a buf_a buf_a vp5 0 LTC6268_MACRO
 Xu10_a buf_a fb_a drv_a vp5 vn5 LMH6702_MACRO
 R29_a drv_a fb_a 237
 R30_a fb_a 0 237
-R13_a drv_a sma2_a 49.9
+R13_a drv_a c79_a 49.9
+C79_a c79_a sma2_a 100n
 Rscope_a sma2_a 0 50.0
 
-* --- Path B: Full chain including realistic 400 Ohm / 5 pF TT mux source ---
+* --- Path B: Full chain including realistic 400 Ohm / 5 pF TT mux source + C79=100nF AC block ---
 Vin_b src_b 0 DC 0.60 AC 1
 Rmux_b src_b ua1_b 400
 Cmux_b ua1_b 0 5.0p
@@ -932,24 +913,28 @@ Xu9_b tap_b buf_b buf_b vp5 0 LTC6268_MACRO
 Xu10_b buf_b fb_b drv_b vp5 vn5 LMH6702_MACRO
 R29_b drv_b fb_b 237
 R30_b fb_b 0 237
-R13_b drv_b sma2_b 49.9
+R13_b drv_b c79_b 49.9
+C79_b c79_b sma2_b 100n
 Rscope_b sma2_b 0 50.0
 
 .control
+op
+let sma2_dc_mv = abs(v(sma2_a)) * 1e3
+echo "RES_SMA2_DC_MV" $&sma2_dc_mv
 ac dec 40 100k 2G
 let g_afe_db = db(v(sma2_a))
 let g_mux_db = db(v(sma2_b))
-meas ac afe_dc find g_afe_db at=100k
+meas ac afe_dc find g_afe_db at=1Meg
 meas ac afe_31m find g_afe_db at=31.25Meg
 meas ac afe_125m find g_afe_db at=125Meg
-meas ac afe_max max g_afe_db from=100k to=2G
+meas ac afe_max max g_afe_db from=1Meg to=2G
 let afe_m3 = afe_dc - 3.0
-meas ac afe_bw_hz when g_afe_db=afe_m3 fall=1
-meas ac mux_dc find g_mux_db at=100k
+meas ac afe_bw_hz when g_afe_db=afe_m3 fall=1 td=1Meg
+meas ac mux_dc find g_mux_db at=1Meg
 meas ac mux_31m find g_mux_db at=31.25Meg
 meas ac mux_125m find g_mux_db at=125Meg
 let mux_m3 = mux_dc - 3.0
-meas ac mux_bw_hz when g_mux_db=mux_m3 fall=1
+meas ac mux_bw_hz when g_mux_db=mux_m3 fall=1 td=1Meg
 let afe_peak_db = afe_max - afe_dc
 echo "RES_AFE_DC_DB" $&afe_dc
 echo "RES_AFE_31M_DB" $&afe_31m
@@ -1001,7 +986,8 @@ Xu10 buf fb drv_m vp5 vn5 LMH6702_MACRO
 V_u10m drv_m drv 0
 R29 drv fb 237
 R30 fb 0 237
-R13 drv sma2 49.9
+R13 drv c79_t 49.9
+C79 c79_t sma2 100n
 Rscope sma2 0 50.0
 .control
 tran {dt_ns}n {t_stop_ns}n
@@ -1056,7 +1042,7 @@ Xu9_stp in_stp out_stp out_stp vp5 0 LTC6268_MACRO
 * (b) Direct 3.30 Vpp sine centered at 2.50 V into LTC6268 follower (324.0 V/us demand)
 Vsin_direct in_dir 0 SIN(2.50 1.65 31.25Meg)
 Xu9_dir in_dir out_dir out_dir vp5 0 LTC6268_MACRO
-* (c) 2:1-tapped 3.30 Vpp (0..3.30V unipolar IO swing) -> LTC6268 -> LMH6702 -> 49.9R -> 50R SMA2
+* (c) R1 P1-2: UO_DIV_MON 3.30 Vpp (0..3.30V unipolar CMOS) -> JP8 -> 2:1 tap -> U9 -> U10 -> 49.9R + C79=100nF -> 50R SMA2
 Vsin_io in_io 0 SIN(1.65 1.65 31.25Meg)
 R27_s in_io tap_s 10.0k
 C44_s in_io tap_s 1.0p
@@ -1066,9 +1052,13 @@ Xu9_s tap_s buf_s buf_s vp5 0 LTC6268_MACRO
 Xu10_s buf_s fb_s drv_s vp5 vn5 LMH6702_MACRO
 R29_s drv_s fb_s 237
 R30_s fb_s 0 237
-R13_s drv_s sma2_s 49.9
+R13_s drv_s c79_s 49.9
+C79_s c79_s sma2_s 100n
 Rscope_s sma2_s 0 50.0
 .control
+op
+let sma2_uo_dc_mv = abs(v(sma2_s)) * 1e3
+echo "RES_SMA2_UO_DC_MV" $&sma2_uo_dc_mv
 tran 0.05n 128n
 let sr_stp = deriv(v(out_stp)) * 1e-6
 let sr_dir = abs(deriv(v(out_dir))) * 1e-6
@@ -1077,13 +1067,17 @@ meas tran in_pp pp v(in_dir) from=64n to=128n
 meas tran out_dir_pp pp v(out_dir) from=64n to=128n
 meas tran sr_dir_pk max sr_dir from=64n to=128n
 meas tran drv_s_max max v(drv_s) from=64n to=128n
+meas tran drv_s_min min v(drv_s) from=64n to=128n
 meas tran sma2_s_pp pp v(sma2_s) from=64n to=128n
+meas tran sma2_s_avg avg v(sma2_s) from=64n to=128n
 echo "RES_SR_MAX_CAP_VUS" $&sr_max_cap
 echo "RES_IN_PP_V" $&in_pp
 echo "RES_OUTDIR_PP_V" $&out_dir_pp
 echo "RES_SR_DIR_PK_VUS" $&sr_dir_pk
 echo "RES_DRV_S_MAX_V" $&drv_s_max
+echo "RES_DRV_S_MIN_V" $&drv_s_min
 echo "RES_SMA2_S_PP_V" $&sma2_s_pp
+echo "RES_SMA2_S_AVG_MV" $&sma2_s_avg
 quit
 .endc
 .end
@@ -1132,9 +1126,15 @@ quit
         and res_sr["RES_SR_DIR_PK_VUS"] >= 320.0
         and abs(res_sr["RES_OUTDIR_PP_V"] - 3.30) < 0.05
         and res_sr["RES_DRV_S_MAX_V"] < 3.50
+        and res_sr["RES_DRV_S_MIN_V"] > -0.20
+        and res_ac["RES_SMA2_DC_MV"] < 1e-3
+        and res_sr["RES_SMA2_UO_DC_MV"] < 1e-3
+        and abs(res_sr["RES_SMA2_S_AVG_MV"] * 1e3) < 5.0
     )
     return {
         "ac_bandwidth": {
+            "c79_ac_coupling_nF": 100.0,
+            "sma2_dc_offset_into_50ohm_mV": round(res_ac["RES_SMA2_DC_MV"], 6),
             "afe_chain_dc_gain_dB": round(res_ac["RES_AFE_DC_DB"], 3),
             "afe_chain_31p25MHz_gain_dB": round(res_ac["RES_AFE_31M_DB"], 3),
             "afe_chain_125MHz_gain_dB": round(res_ac["RES_AFE_125M_DB"], 3),
@@ -1183,7 +1183,11 @@ quit
             "measured_ltc6268_sine_slew_V_per_us": round(res_sr["RES_SR_DIR_PK_VUS"], 1),
             "ltc6268_direct_vpp_V": round(res_sr["RES_OUTDIR_PP_V"], 4),
             "lmh6702_tapped_unipolar_max_V": round(res_sr["RES_DRV_S_MAX_V"], 4),
+            "lmh6702_tapped_unipolar_min_V": round(res_sr["RES_DRV_S_MIN_V"], 4),
             "sma2_tapped_vpp_V": round(res_sr["RES_SMA2_S_PP_V"], 4),
+            "sma2_ac_coupled_dc_mV": round(res_sr["RES_SMA2_UO_DC_MV"], 6),
+            "sma2_ac_coupled_mean_mV": round(res_sr["RES_SMA2_S_AVG_MV"] * 1e3, 3),
+            "uo_div_mon_zero_clipping": bool(res_sr["RES_DRV_S_MAX_V"] < 3.50 and res_sr["RES_DRV_S_MIN_V"] > -0.20),
             "headroom_pct": round((res_sr["RES_SR_MAX_CAP_VUS"] / (math.pi * 31.25 * 3.30) - 1.0) * 100.0, 2),
         },
         "pass": passed,
@@ -1427,10 +1431,15 @@ quit
     res_psrr, _ = run_ngspice(work_dir, ngspice_bin, "sim1_6b_psrr", net_psrr)
 
     # Also run transient inductive-kick test (45 mA -> 1 mA load dump & 45 -> 18 mA active step through ZFBT-4R2GW+ choke)
-    net_kick = """* PCB-SIM-1.6C ZFBT-4R2GW+ Inductive Load-Dump Kick (Unsnubbered vs R9/C1 Snubber vs BOM + SMF3V6A TVS)
+    # and Littelfuse SMF3.3A (VRWM=3.3 V, BV=3.65 V) reverse-standoff leakage check at 3.30 V
+    net_kick = """* PCB-SIM-1.6C ZFBT-4R2GW+ Inductive Load-Dump Kick (Unsnubbered vs R9/C1 Snubber vs BOM + SMF3.3A TVS)
 .options method=trap reltol=1e-3
-.model D_SMF3V6A D(IS=1e-12 N=1.2 RS=0.5 BV=3.95 IBV=1m CJO=150p)
+.model D_SMF3P3A D(IS=5e-10 N=1.2 RS=0.45 BV=3.65 IBV=1m CJO=150p)
 Vpre pre 0 3.45
+* (0) DC reverse-standoff leakage verification of Littelfuse SMF3.3A at VRWM = 3.30 V
+V_lk33 lk_src 0 3.30
+V_lk_m lk_src lk_k 0
+D2_lk 0 lk_k D_SMF3P3A
 * (1) Unsnubbered path (JP_PSRR_DECAP OPEN, RF port open, 45mA -> 1mA in 100ns)
 Lbt_ns pre n_ns 100u
 Rbt_ns n_ns vap_ns 4.5
@@ -1443,12 +1452,12 @@ R9 vap_sn sn_m 10.0
 C1 sn_m 0 100n
 Ctvs_sn vap_sn 0 150p
 Ild_sn vap_sn 0 PULSE(45m 1m 5u 100n 100n 40u 100u)
-* (3) Full BOM Snubber R9=10.0 Ohm + C1=100 nF + D2 SMF3V6A TVS (45mA -> 1mA)
+* (3) Full BOM Snubber R9=10.0 Ohm + C1=100 nF + D2 SMF3.3A TVS (45mA -> 1mA)
 Lbt_tv pre n_tv 100u
 Rbt_tv n_tv vap_tv 4.5
 R9_tv vap_tv sn_tv 10.0
 C1_tv sn_tv 0 100n
-D2_tv 0 vap_tv D_SMF3V6A
+D2_tv 0 vap_tv D_SMF3P3A
 Ild_tv vap_tv 0 PULSE(45m 1m 5u 100n 100n 40u 100u)
 * (4) Active Test 9a load step (45mA -> 18mA OptA LDO idle) with BOM snubber + 50R VNA
 Lbt_ac pre n_ac 100u
@@ -1460,6 +1469,9 @@ Rrf_ac rf_ac 0 50.0
 Ctvs_ac vap_ac 0 150p
 Ild_ac vap_ac 0 PULSE(45m 18m 5u 100n 100n 40u 100u)
 .control
+op
+let d2_lk_ua = abs(i(V_lk_m)) * 1e6
+echo "RES_D2_LEAK_3V3_UA" $&d2_lk_ua
 tran 20n 50u
 meas tran vns_pk max v(vap_ns) from=4u to=50u
 meas tran vsn_pk max v(vap_sn) from=4u to=50u
@@ -1496,9 +1508,10 @@ quit
         and res_psrr["RES_SN_DC_PEAK_DB"] < 2.0
         and res_psrr["RES_SN_MB_PEAK_DB"] < 2.0
         and res_psrr["RES_Z_SN_PK_OHM"] < 0.35 * res_psrr["RES_Z_NS_PK_OHM"]
+        and res_kick["RES_D2_LEAK_3V3_UA"] <= 5.0
         and res_kick["RES_NS_KICK_PK_V"] > 20.0
         and res_kick["RES_SN_KICK_PK_V"] < 5.0
-        and res_kick["RES_TVS_KICK_PK_V"] < 4.15
+        and res_kick["RES_TVS_KICK_PK_V"] < 3.95
         and res_kick["RES_ACT_STEP_PK_V"] < 3.90
         and res_psrr["RES_P_KERR_MAX_100M_DB"] < 1.0
         and res_psrr["RES_P_FLAW_ERR_10K_DB"] > 10.0
@@ -1519,6 +1532,12 @@ quit
         "psrr_biastee_and_kelvin": {
             "biastee_model": "ZFBT-4R2GW+ (100uH choke, 4.5 Ohm DCR, 100nF RF cap)",
             "snubber": {"R9_ohm": 10.0, "C1_nF": 100.0},
+            "d2_tvs": {
+                "mpn": "SMF3.3A",
+                "vrwm_V": 3.30,
+                "bv_V": 3.65,
+                "leakage_at_3p30V_uA": round(res_kick["RES_D2_LEAK_3V3_UA"], 6),
+            },
             "dcr_drop_at_48mA_mV": round(res_psrr["RES_DCR_DROP_48MA_MV"], 1),
             "vapwr_dut_compensated_dc_V": round(res_psrr["RES_VAP_DUT_DC_V"], 4),
             "dcr_drop_at_100mA_mV": 450.0,
@@ -2050,6 +2069,15 @@ def main() -> int:
     ngspice_bin = find_ngspice()
     ngspice_ver = get_ngspice_version(ngspice_bin)
 
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from pcb_checklist_spice import (
+        sim_combo_site3_u24_kill_gate,
+        sim_inlet_protection,
+        sim_lt3045_pgfb_fast_startup,
+        sim_miso_isolator_and_clk_schmitt,
+        sim_ref6225_and_ads127l11_aaf,
+    )
+
     bom_audit = verify_bom_parity()
     with tempfile.TemporaryDirectory(prefix="sigelink_pcb_sim_") as tmp:
         wdir = Path(tmp)
@@ -2059,18 +2087,25 @@ def main() -> int:
         sim1_4 = sim_dac80504_ua4_limiter(wdir, ngspice_bin)
         sim1_5 = sim_ua1_wideband_chain(wdir, ngspice_bin)
         sim1_6 = sim_ads127l11_and_psrr_injection(wdir, ngspice_bin)
+        sim1_7 = sim_lt3045_pgfb_fast_startup(wdir, ngspice_bin, run_ngspice, read_wrdata, downsample_xy)
+        sim1_8 = sim_inlet_protection(wdir, ngspice_bin, run_ngspice, read_wrdata, downsample_xy)
+        sim1_9 = sim_ref6225_and_ads127l11_aaf(wdir, ngspice_bin, run_ngspice, read_wrdata, downsample_xy)
+        sim1_10 = sim_combo_site3_u24_kill_gate(wdir, ngspice_bin, run_ngspice, read_wrdata, downsample_xy)
+        sim1_11 = sim_miso_isolator_and_clk_schmitt(wdir, ngspice_bin, run_ngspice, read_wrdata, downsample_xy)
         sim2 = sim_pdn_and_cob_transients(wdir, ngspice_bin)
 
     pcb_sim_1_pass = all([
         bom_audit["pass"], sim1_1["pass"], sim1_2["pass"], sim1_3["pass"],
         sim1_4["pass"], sim1_5["pass"], sim1_6["pass"],
+        sim1_7["pass"], sim1_8["pass"], sim1_9["pass"], sim1_10["pass"], sim1_11["pass"],
     ])
     all_pass = bool(pcb_sim_1_pass and sim2["pass"])
 
     report = {
-        "schema_version": "1.0-eval-pcb-sim-power-afe-pdn",
-        "title": "SiGeLink-Ultra Eval Motherboard & 4-Site Combo COB Mezzanine — Live ngspice-47 Power, Safety, Thermal, AFE & PDN Signoff",
+        "schema_version": "2.1-eval-pcb-sim-power-afe-pdn",
+        "title": "SiGeLink-Ultra Eval Motherboard (Rev 7.1) & 4-Site Combo COB Mezzanine (Rev 2.1) — Live ngspice-47 Signoff",
         "generator_script": "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+        "companion_script": "eval_pcb/sim/pcb_checklist_spice.py",
         "simulator": ngspice_ver,
         "elapsed_s": round(time.monotonic() - t0, 2),
         "bom_schematic_parity": bom_audit,
@@ -2081,6 +2116,11 @@ def main() -> int:
             "dac80504_ua4_limiter_bav199": sim1_4,
             "ua1_wideband_readout_ltc6268_lmh6702": sim1_5,
             "ads127l11_and_psrr_biastee_kelvin": sim1_6,
+            "lt3045_pgfb_fast_startup_release": sim1_7,
+            "inlet_protection_ptc_pmos_tvs": sim1_8,
+            "ref6225_esr_and_ads127l11_aaf": sim1_9,
+            "combo_site3_u24_kill_gate": sim1_10,
+            "miso_isolator_and_sma1_schmitt": sim1_11,
             "pass": pcb_sim_1_pass,
         },
         "pcb_sim_2_board_to_die_pdn": sim2,
@@ -2116,8 +2156,9 @@ def main() -> int:
         f"Ipk={sim1_2['peak_shunt_current_clamped_mA']:.1f}mA"
     )
     print(
-        f"  SIM-1.3 JP_SLEEP:   PASS={sim1_3['pass']} | OptB(0.265uA)={sim1_3['cases']['optB_site1_pex_0p265uA']['jp_open_10kOhm_vshunt_mV']:.3f}mV "
-        f"OptA(0.018uA)={sim1_3['cases']['optA_site2_pex_0p018uA']['jp_open_10kOhm_vshunt_mV']:.3f}mV"
+        f"  SIM-1.3 JP_SLEEP:   PASS={sim1_3['pass']} | Reff={sim1_3['r_sleep_effective_calibrated_kOhm']:.3f}k "
+        f"OptB(0.265uA)={sim1_3['cases']['optB_site1_pex_0p265uA']['jp_open_10kOhm_par_92k_vshunt_mV']:.3f}mV "
+        f"OptA(0.018uA)={sim1_3['cases']['optA_site2_pex_0p018uA']['jp_open_10kOhm_par_92k_vshunt_mV']:.3f}mV"
     )
     print(
         f"  SIM-1.4 DAC ua[4]:  PASS={sim1_4['pass']} | FS_2.5V->{sim1_4['v_ua4_at_dac_rail_2p500V_V']:.6f}V "
@@ -2132,9 +2173,34 @@ def main() -> int:
     print(
         f"  SIM-1.6 ADC/PSRR:   PASS={sim1_6['pass']} | max|Vdiff|={sim1_6['ads127l11_span']['max_abs_vdiff_0_to_3p30V_V']:.3f}V "
         f"dc_pk={sim1_6['psrr_biastee_and_kelvin']['dc_supply_peaking_snubbered_45mA_dB']:.2f}dB "
-        f"kick_snub={sim1_6['psrr_biastee_and_kelvin']['load_dump_45mA_to_1mA_peak_snubbered_V']:.2f}V "
+        f"d2_lk={sim1_6['psrr_biastee_and_kelvin']['d2_tvs']['leakage_at_3p30V_uA']:.4f}uA "
         f"kick_tvs={sim1_6['psrr_biastee_and_kelvin']['load_dump_45mA_to_1mA_peak_snubber_plus_tvs_V']:.2f}V "
         f"kelv_err={sim1_6['psrr_biastee_and_kelvin']['kelvin_max_error_10kHz_to_100MHz_dB']:.3f}dB"
+    )
+    print(
+        f"  SIM-1.7 PGFB/FS:    PASS={sim1_7['pass']} | 1.2V_trip={sim1_7['rails_1v2_u1_u20']['v_pg_trip_sim_V']:.3f}V "
+        f"3.3V_trip={sim1_7['rail_3v3_u2']['v_pg_trip_sim_V']:.3f}V "
+        f"PGFB=GND_OV={sim1_7['defective_pgfb_gnd_contrast_1v2']['v_out_runaway_light_load_V']:.2f}V"
+    )
+    print(
+        f"  SIM-1.8 Inlet Prot: PASS={sim1_8['pass']} | fwd={sim1_8['forward_5V_500mA']['v_in_5v0_V']:.4f}V "
+        f"(dV={sim1_8['forward_5V_500mA']['total_v_drop_mV']:.1f}mV) rev={sim1_8['reverse_minus5V_insertion']['abs_v_5v0_in_mV']:.4f}mV/"
+        f"{sim1_8['reverse_minus5V_insertion']['reverse_current_uA']:.4f}uA surge_clamp={sim1_8['surge_12V_10us_transient']['clamped_peak_V']:.2f}V"
+    )
+    print(
+        f"  SIM-1.9 REF/AAF:    PASS={sim1_9['pass']} | AAF_fc={sim1_9['ads127l11_anti_alias_filter']['fc_minus3dB_MHz']:.3f}MHz "
+        f"t_24b={sim1_9['ads127l11_anti_alias_filter']['step_2p5V_settle_to_0p5lsb_24bit_us']:.3f}us "
+        f"REF_ESR={sim1_9['ref6225_output_cap_esr_stability']['total_esr_mOhm']:.0f}mOhm"
+    )
+    print(
+        f"  SIM-1.10 S3 U24:    PASS={sim1_10['pass']} | t_EN={sim1_10['prop_fault_to_vcc_s3_en_low_us']:.3f}us "
+        f"OV={sim1_10['vcc_s3_overshoot_mV']:.3f}mV POR_4k7={sim1_10['por_ft232hl_75k_pu_vs_4k7_pd_req_V']:.3f}V"
+    )
+    print(
+        f"  SIM-1.11 MISO/CLK:  PASS={sim1_11['pass']} | U25_iso={sim1_11['u25_miso_tristate_isolator']['cs_hi_asic_0V_host_miso_V']:.3f}V "
+        f"(old={sim1_11['u25_miso_tristate_isolator']['old_direct_no_u25_stuck_low_mV']:.1f}mV) "
+        f"U26_clk={sim1_11['u26_sma1_ref_clk_schmitt']['ref_clk_out_min_V']:.2f}..{sim1_11['u26_sma1_ref_clk_schmitt']['ref_clk_out_max_V']:.2f}V "
+        f"sub_inj={sim1_11['u26_sma1_ref_clk_schmitt']['substrate_diode_injection_uA']:.4f}uA"
     )
     print(f"  SIM-2   PDN/COB:    PASS={sim2['pass']}")
     for sk, sv in sim2["sites"].items():

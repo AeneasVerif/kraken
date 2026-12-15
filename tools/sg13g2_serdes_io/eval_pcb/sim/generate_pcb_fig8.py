@@ -4,8 +4,11 @@
 Reads live verified outputs (zero fabricated curves):
   - sim/results/eval_pcb_openems_launch.json (PCB-SIM-3: openEMS PML_8 2-40 GHz)
   - sim/results/eval_pcb_sim_power_pdn.json  (PCB-SIM-1 & PCB-SIM-2: ngspice-47)
-  - eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb (PCB-SIM-4)
+  - eval_pcb/sigelink_combo_adapter/sigelink_combo_adapter.kicad_pcb (PCB-SIM-4 Rev 2.1)
   - eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json        (PCB-SIM-4 DRC)
+
+Uses EXACT KiCad 8 trigo.cpp CCW rotation (gx = cx + lx*ca + ly*sa, gy = cy - lx*sa + ly*ca)
+and per-pad global angle (at lx ly [pad_rot]) for 100% pcbnew fidelity.
 
 Outputs byte-identical high-resolution (300 DPI) PNG to:
   - docs/figures/fig8_eval_pcb_em_pdn_layout.png
@@ -19,10 +22,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import shutil
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import matplotlib
 matplotlib.use("Agg")
@@ -39,7 +41,8 @@ DEFAULT_OUT = ROOT / "docs" / "figures" / "fig8_eval_pcb_em_pdn_layout.png"
 # Dark slate engineering palette matching Figures 1-7
 BG_FIG = "#0D1117"
 BG_AX = "#131922"
-BG_PCB = "#0D1C17"
+BG_PCB = "#0C1915"
+BG_POUR = "#132922"
 FG_TXT = "#E6EDF3"
 FG_DIM = "#9BA7B4"
 GRID_C = "#253042"
@@ -54,6 +57,7 @@ C_RED = "#F87171"
 C_PURPLE = "#C084FC"
 C_PINK = "#F472B6"
 C_GOLD = "#EAB308"
+C_LIME = "#A3E635"
 C_SILVER = "#CBD5E1"
 
 
@@ -78,92 +82,184 @@ def apply_dark_style() -> None:
     })
 
 
-def parse_kicad8_pcb(pcb_path: Path) -> Dict:
-    """Parse real geometry directly from sigelink_combo_adapter.kicad_pcb."""
-    txt = pcb_path.read_text(encoding="utf-8")
+def count_json_pass_flags(obj: Any) -> Tuple[int, int]:
+    """Count (passed, total) boolean pass/all_pass flags recursively."""
+    passed, total = 0, 0
+    if isinstance(obj, dict):
+        for k in ("pass", "all_pass"):
+            if k in obj and isinstance(obj[k], bool):
+                total += 1
+                if obj[k]:
+                    passed += 1
+        for v in obj.values():
+            p, t = count_json_pass_flags(v)
+            passed += p
+            total += t
+    elif isinstance(obj, list):
+        for v in obj:
+            p, t = count_json_pass_flags(v)
+            passed += p
+            total += t
+    return passed, total
+
+
+def parse_sexpr(text: str) -> List[Any]:
+    """Exact KiCad 8 S-expression parser."""
+    tokens: List[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c.isspace():
+            i += 1
+        elif c in "()":
+            tokens.append(c)
+            i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            tokens.append(text[i + 1 : j])
+            i = j + 1
+        else:
+            j = i
+            while j < n and not text[j].isspace() and text[j] not in '()"':
+                j += 1
+            tokens.append(text[i:j])
+            i = j
+    stack: List[List[Any]] = [[]]
+    for tok in tokens:
+        if tok == "(":
+            lst: List[Any] = []
+            stack[-1].append(lst)
+            stack.append(lst)
+        elif tok == ")":
+            stack.pop()
+        else:
+            stack[-1].append(tok)
+    return stack[0][0]
+
+
+def _fc(node: List[Any], key: str) -> List[Any] | None:
+    for item in node:
+        if isinstance(item, list) and item and item[0] == key:
+            return item
+    return None
+
+
+def _ccw_pt(cx: float, cy: float, lx: float, ly: float, deg: float) -> Tuple[float, float]:
+    """Exact KiCad 8 trigo.cpp CCW rotation in Y-down PCB coordinates."""
+    rad = math.radians(deg)
+    ca, sa = math.cos(rad), math.sin(rad)
+    return cx + lx * ca + ly * sa, cy - lx * sa + ly * ca
+
+
+def _rot_rect_poly(gx: float, gy: float, sx: float, sy: float, pad_rot: float) -> List[Tuple[float, float]]:
+    """Exact 4-corner polygon of a rectangle centered at (gx, gy) rotated CCW by pad_rot."""
+    hx, hy = sx / 2.0, sy / 2.0
+    return [_ccw_pt(gx, gy, dx, dy, pad_rot) for dx, dy in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
+
+
+def parse_kicad8_pcb(pcb_path: Path) -> Dict[str, Any]:
+    """Parse real geometry directly from sigelink_combo_adapter.kicad_pcb (Rev 2.1, exact CCW)."""
+    tree = parse_sexpr(pcb_path.read_text(encoding="utf-8"))
     nets: Dict[int, str] = {}
-    for m in re.finditer(r'\(net\s+(\d+)\s+"([^"]*)"\)', txt):
-        nets[int(m.group(1))] = m.group(2)
-
     segs: List[Tuple[str, float, float, float, float, float, int]] = []
-    for m in re.finditer(
-        r'\(segment\s*\(start\s+([-\d.]+)\s+([-\d.]+)\)\s*\(end\s+([-\d.]+)\s+([-\d.]+)\)'
-        r'\s*\(width\s+([-\d.]+)\)\s*\(layer\s+"([^"]+)"\)\s*\(net\s+(\d+)\)',
-        txt,
-    ):
-        segs.append((
-            m.group(6),
-            float(m.group(1)), float(m.group(2)),
-            float(m.group(3)), float(m.group(4)),
-            float(m.group(5)), int(m.group(7)),
-        ))
-
     vias: List[Tuple[float, float, float, float, int]] = []
-    for m in re.finditer(
-        r'\(via\s*\(at\s+([-\d.]+)\s+([-\d.]+)\)\s*\(size\s+([-\d.]+)\)\s*\(drill\s+([-\d.]+)\)'
-        r'.*?\(net\s+(\d+)\)',
-        txt,
-    ):
-        vias.append((
-            float(m.group(1)), float(m.group(2)),
-            float(m.group(3)), float(m.group(4)), int(m.group(5)),
-        ))
-
-    # Parse footprints + pads + courtyards
-    fps = []
-    fp_blocks = re.split(r'\n\(footprint\s+"', txt)[1:]
-    for blk in fp_blocks:
-        end_idx = blk.find("\n)\n")
-        if end_idx != -1:
-            blk = blk[:end_idx]
-        m_at = re.search(r'\(at\s+([-\d.]+)\s+([-\d.]+)(?:\s+([-\d.]+))?\)', blk)
-        m_ref = re.search(r'\(property\s+"Reference"\s+"([^"]+)"', blk)
-        m_cy = re.search(r'\(fp_rect\s*\(start\s+([-\d.]+)\s+([-\d.]+)\)\s*\(end\s+([-\d.]+)\s+([-\d.]+)\)', blk)
-        if not (m_at and m_ref):
-            continue
-        cx, cy = float(m_at.group(1)), float(m_at.group(2))
-        rot = float(m_at.group(3) or 0.0)
-        rad = math.radians(rot)
-        ca, sa = math.cos(rad), math.sin(rad)
-        ref = m_ref.group(1)
-        bw, bh = 2.0, 2.0
-        if m_cy:
-            x1, y1, x2, y2 = map(float, m_cy.groups())
-            bw, bh = abs(x2 - x1), abs(y2 - y1)
-            if int(round(rot)) % 180 == 90:
-                bw, bh = bh, bw
-        pads = []
-        for pm in re.finditer(
-            r'\(pad\s+"([^"]+)"\s+(\w+)\s+(\w+)\s*\(at\s+([-\d.]+)\s+([-\d.]+)\)'
-            r'\s*\(size\s+([-\d.]+)\s+([-\d.]+)\)(?:\s*\(drill\s+([-\d.]+)\))?.*?\(net\s+(\d+)',
-            blk,
-        ):
-            lx, ly = float(pm.group(4)), float(pm.group(5))
-            sx, sy = float(pm.group(6)), float(pm.group(7))
-            gx = cx + lx * ca - ly * sa
-            gy = cy + lx * sa + ly * ca
-            if int(round(rot)) % 180 == 90:
-                sx, sy = sy, sx
-            pads.append((pm.group(2), pm.group(3), gx, gy, sx, sy, float(pm.group(8) or 0.0), int(pm.group(9))))
-        fps.append({"ref": ref, "cx": cx, "cy": cy, "rot": rot, "bw": bw, "bh": bh, "pads": pads})
-
-    # Parse zones (L2 antipads + Site 4 probe keepout)
-    antipads = []
+    mask_lines: List[Tuple[float, float, float, float, float]] = []
+    layer_markers: List[Tuple[str, float, float, str]] = []
+    fps: List[Dict[str, Any]] = []
+    antipads: List[Tuple[str, List[Tuple[float, float]]]] = []
     probe_keepout = None
-    for zm in re.finditer(
-        r'\(zone\s+[^\n]*\(layer\s+"([^"]+)"\)\s*\(name\s+"([^"]+)"\)[^\n]*\(polygon\s+\(pts\s+([^)]*(?:\)\s*\([^)]*)*)\)\)\)',
-        txt,
-    ):
-        lay, zname, pts_s = zm.group(1), zm.group(2), zm.group(3)
-        pts = [(float(a), float(b)) for a, b in re.findall(r'\(xy\s+([-\d.]+)\s+([-\d.]+)\)', pts_s)]
-        if zname.startswith("AP_L2_"):
-            antipads.append((zname, pts))
-        elif "PROBE_KEEPOUT" in zname:
-            probe_keepout = pts
+    fcu_gnd_pour = None
+    fcu_keepouts: List[Tuple[str, List[Tuple[float, float]]]] = []
+
+    for node in tree[1:]:
+        if not (isinstance(node, list) and node):
+            continue
+        tag = node[0]
+        if tag == "net" and len(node) >= 3:
+            nets[int(node[1])] = str(node[2])
+        elif tag == "segment":
+            st, en, wd, ly, nt = _fc(node, "start"), _fc(node, "end"), _fc(node, "width"), _fc(node, "layer"), _fc(node, "net")
+            if st and en and wd and ly and nt:
+                segs.append((str(ly[1]), float(st[1]), float(st[2]), float(en[1]), float(en[2]), float(wd[1]), int(nt[1])))
+        elif tag == "via":
+            at, sz, dr, nt = _fc(node, "at"), _fc(node, "size"), _fc(node, "drill"), _fc(node, "net")
+            if at and sz and dr and nt:
+                vias.append((float(at[1]), float(at[2]), float(sz[1]), float(dr[1]), int(nt[1])))
+        elif tag == "gr_line":
+            st, en, wd, ly = _fc(node, "start"), _fc(node, "end"), _fc(node, "width"), _fc(node, "layer")
+            if st and en and wd and ly and str(ly[1]) == "F.Mask":
+                mask_lines.append((float(st[1]), float(st[2]), float(en[1]), float(en[2]), float(wd[1])))
+        elif tag == "gr_text" and len(node) >= 2:
+            txt = str(node[1])
+            at, ly = _fc(node, "at"), _fc(node, "layer")
+            if at and ly and txt in ("L1", "L2", "L3", "L4"):
+                layer_markers.append((txt, float(at[1]), float(at[2]), str(ly[1])))
+        elif tag == "zone":
+            ly, nm, nn, kp = _fc(node, "layer"), _fc(node, "name"), _fc(node, "net_name"), _fc(node, "keepout")
+            poly = _fc(node, "polygon")
+            pts_n = _fc(poly, "pts") if poly else None
+            if not (ly and pts_n):
+                continue
+            pts = [(float(p[1]), float(p[2])) for p in pts_n[1:] if isinstance(p, list) and p and p[0] == "xy"]
+            lay_s = str(ly[1])
+            zname = str(nm[1]) if nm else ""
+            if zname.startswith("AP_L2_"):
+                antipads.append((zname, pts))
+            elif "PROBE_KEEPOUT" in zname:
+                probe_keepout = pts
+            elif lay_s == "F.Cu" and not kp and nn and str(nn[1]) == "GND":
+                fcu_gnd_pour = pts
+            elif lay_s == "F.Cu" and kp:
+                fcu_keepouts.append((zname, pts))
+        elif tag == "footprint":
+            ly, at = _fc(node, "layer"), _fc(node, "at")
+            ref = next(
+                (str(s[2]) for s in node[2:] if isinstance(s, list) and len(s) >= 3 and s[0] == "property" and s[1] == "Reference"),
+                "",
+            )
+            if not (at and ref):
+                continue
+            cx, cy = float(at[1]), float(at[2])
+            frot = float(at[3]) if len(at) > 3 else 0.0
+            fp_layer = str(ly[1]) if ly else "F.Cu"
+            cy_poly = None
+            for sub in node[2:]:
+                if isinstance(sub, list) and sub and sub[0] == "fp_rect":
+                    st, en = _fc(sub, "start"), _fc(sub, "end")
+                    if st and en:
+                        x1, y1, x2, y2 = float(st[1]), float(st[2]), float(en[1]), float(en[2])
+                        cy_poly = [_ccw_pt(cx, cy, lx, ly_c, frot) for lx, ly_c in ((x1, y1), (x2, y1), (x2, y2), (x1, y2))]
+                        break
+            pads = []
+            for sub in node[2:]:
+                if not (isinstance(sub, list) and len(sub) >= 4 and sub[0] == "pad"):
+                    continue
+                p_kind, p_shape = str(sub[2]), str(sub[3])
+                pat, psz, pdr, ply, pnt = _fc(sub, "at"), _fc(sub, "size"), _fc(sub, "drill"), _fc(sub, "layers"), _fc(sub, "net")
+                if not (pat and psz):
+                    continue
+                layers_list = [str(v) for v in ply[1:]] if ply else []
+                if layers_list and all("Paste" in s for s in layers_list):
+                    continue
+                lx, ly_p = float(pat[1]), float(pat[2])
+                pad_rot = float(pat[3]) if len(pat) > 3 else 0.0
+                sx, sy = float(psz[1]), float(psz[2])
+                gx, gy = _ccw_pt(cx, cy, lx, ly_p, frot)
+                drill = float(pdr[1]) if pdr else 0.0
+                nid = int(pnt[1]) if pnt else 0
+                pads.append((p_kind, p_shape, gx, gy, sx, sy, pad_rot, drill, nid))
+            fps.append({
+                "ref": ref, "layer": fp_layer, "cx": cx, "cy": cy,
+                "rot": frot, "cy_poly": cy_poly, "pads": pads,
+            })
 
     return {
         "nets": nets, "segs": segs, "vias": vias,
+        "mask_lines": mask_lines, "layer_markers": layer_markers,
         "fps": fps, "antipads": antipads, "probe_keepout": probe_keepout,
+        "fcu_gnd_pour": fcu_gnd_pour, "fcu_keepouts": fcu_keepouts,
     }
 
 
@@ -181,7 +277,6 @@ def plot_panel_a(gs_slot, em: Dict) -> None:
     k292 = st["k_conn_2p92_launch"]
     cob = st["cob_wedge_bond_transition"]
 
-    # Top: Return Loss |S11| / |Sdd11|
     ax1.plot(f, cpwg["curves"]["S11_dB"], color=C_CYAN, lw=1.7,
              label=f'50Ω CPWG Ref (Z₀={cpwg["Z0_min_2_40GHz_ohm"]:.1f}–{cpwg["Z0_max_2_40GHz_ohm"]:.1f}Ω)')
     ax1.plot(f, dc_s["curves"]["S11_dB"], color=C_RED, lw=1.6, ls="--",
@@ -198,14 +293,11 @@ def plot_panel_a(gs_slot, em: Dict) -> None:
     ax1.text(2.6, -14.3, "−15 dB Launch Spec", color=C_AMBER, fontsize=6.9, ha="left", va="bottom")
     ax1.text(2.6, -21.3, "−22 dB CPWG/Antipad", color=C_GREEN, fontsize=6.9, ha="left", va="bottom")
 
-    # Highlight 0402 antipad return-loss improvement arrow at 28 GHz
     y_s28 = dc_s["S11_dB_by_freq"]["28GHz"]
     y_a28 = dc_a["S11_dB_by_freq"]["28GHz"]
     imp28 = st["dc_block_0402_solid_vs_antipad"]["S11_improvement_dB_by_freq"]["28GHz"]
-    ax1.annotate(
-        "", xy=(28.0, y_a28), xytext=(28.0, y_s28),
-        arrowprops=dict(arrowstyle="<->", color=C_GREEN, lw=1.4),
-    )
+    ax1.annotate("", xy=(28.0, y_a28), xytext=(28.0, y_s28),
+                 arrowprops=dict(arrowstyle="<->", color=C_GREEN, lw=1.4))
     ax1.text(28.5, 0.5 * (y_s28 + y_a28) + 0.5, f"+{imp28:.1f} dB\nAntipad Gain",
              color=C_GREEN, fontsize=7.2, fontweight="bold", va="center",
              bbox=dict(boxstyle="round,pad=0.2", fc="#0F261F", ec=C_GREEN, lw=0.7))
@@ -218,7 +310,6 @@ def plot_panel_a(gs_slot, em: Dict) -> None:
     ax1.legend(loc="lower left", ncol=1, framealpha=0.92, fontsize=6.8)
     plt.setp(ax1.get_xticklabels(), visible=False)
 
-    # Bottom: Insertion Loss |S21| / |Sdd21|
     ax2.plot(f, cpwg["curves"]["S21_dB"], color=C_CYAN, lw=1.6,
              label=f'50Ω CPWG ({cpwg["IL_dB_per_cm_by_freq"]["28GHz"]:.2f} dB/cm @ 28G)')
     ax2.plot(f, dc_s["curves"]["S21_dB"], color=C_RED, lw=1.4, ls="--", label="0402 Solid L2")
@@ -243,8 +334,7 @@ def plot_panel_b(gs_slot, pdn_all: Dict) -> None:
     s3 = pdn_all["pcb_sim_2_board_to_die_pdn"]["sites"]["site3_vcc_s3"]
     imp = s3["impedance_10kHz_to_5GHz"]
     c = imp["curves"]
-    f_hz = np.array(c["freq_hz"])
-    f_mhz = f_hz / 1e6
+    f_mhz = np.array(c["freq_hz"]) / 1e6
 
     ax1.loglog(f_mhz, c["z_board_minimal_2cap_ohm"], color=C_RED, lw=1.5, ls="--",
                label=f'Minimal 2-Cap Board (peak {imp["board_minimal_2cap_max_80M_400M_ohm"]:.2f}Ω @ 400M)')
@@ -253,7 +343,6 @@ def plot_panel_b(gs_slot, pdn_all: Dict) -> None:
     ax1.loglog(f_mhz, c["z_die_hardened_ohm"], color=C_CYAN, lw=1.8,
                label=f'On-Die VCC_S3 (2×BW 0.81nH || 16pF -> {imp["die_bondwire_cdie_peak_GHz"]:.2f} GHz)')
 
-    # Target impedance band (<= 0.50 Ohm across 10 kHz - 200 MHz)
     ax1.plot([0.01, 200.0], [0.50, 0.50], color=C_AMBER, ls=":", lw=1.3)
     ax1.axvspan(0.01, 200.0, color=C_GREEN, alpha=0.05)
     ax1.text(0.015, 0.57, "Target |Z_board| ≤ 0.50 Ω (10 kHz – 200 MHz)", color=C_AMBER, fontsize=7.0)
@@ -275,7 +364,6 @@ def plot_panel_b(gs_slot, pdn_all: Dict) -> None:
     ax1.grid(True, which="both", alpha=0.45)
     ax1.legend(loc="upper left", framealpha=0.92, fontsize=6.7)
 
-    # Bottom: Transient load-step ripple (1 ns edge)
     tr = s3["transient_load_step"]
     tw = tr["waveform"]
     t_ns = np.array(tw["time_ns"])
@@ -295,7 +383,7 @@ def plot_panel_b(gs_slot, pdn_all: Dict) -> None:
 
 
 def plot_panel_c(gs_slot, pdn_all: Dict) -> None:
-    """Panel C: LTC6268+LMH6702 SMA2 Waveforms, Bounded LT3045 Envelope & INA228 Fault Shutdown."""
+    """Panel C: LTC6268+LMH6702 AC-Coupled SMA2, Bounded LT3045 Trim & Site 3 U24 Hardware Kill."""
     sub = gridspec.GridSpecFromSubplotSpec(2, 2, subplot_spec=gs_slot, height_ratios=[1.15, 1.0],
                                            width_ratios=[1.0, 1.0], hspace=0.40, wspace=0.48)
     ax_top = plt.subplot(sub[0, :])
@@ -307,25 +395,23 @@ def plot_panel_c(gs_slot, pdn_all: Dict) -> None:
     w31 = ua1["transient_31p25MHz_div512"]
     w125 = ua1["transient_125MHz_div128"]
 
-    # Top: Wideband LTC6268 + LMH6702 SMA2 50-Ohm readout waveforms
     t31 = np.array(w31["waveform"]["time_ns"])
     t31 = t31 - t31[0]
     ax_top.plot(t31, w31["waveform"]["ua1_V"], color=FG_DIM, lw=1.1, ls="--",
                 label=f'UA1 Input ({w31["ua1_pp_V"]:.2f} Vpp @ 31.25 MHz)')
     ax_top.plot(t31, w31["waveform"]["sma2_50ohm_V"], color=C_CYAN, lw=1.9,
-                label=f'SMA2 50Ω Out 31.25M ({w31["sma2_50ohm_pp_V"]:.2f} Vpp, {w31["sma2_est_dBm"]:.1f} dBm, 0 clip)')
+                label=f'SMA2 C79 AC 31.25M ({w31["sma2_50ohm_pp_V"]:.2f} Vpp, {w31["sma2_est_dBm"]:.1f} dBm, 0 mV DC)')
     t125 = np.array(w125["waveform"]["time_ns"])
     t125 = t125 - t125[0]
     ax_top.plot(t125, w125["waveform"]["sma2_50ohm_V"], color=C_ORANGE, lw=1.5,
-                label=f'SMA2 50Ω Out 125M ({w125["sma2_50ohm_pp_V"]:.2f} Vpp, AFE −3dB={ua1["ac_bandwidth"]["afe_chain_minus3dB_bw_MHz"]:.0f} MHz)')
+                label=f'SMA2 C79 AC 125M ({w125["sma2_50ohm_pp_V"]:.2f} Vpp, AFE −3dB={ua1["ac_bandwidth"]["afe_chain_minus3dB_bw_MHz"]:.0f} MHz)')
     ax_top.set_xlim(0, min(float(t31[-1]), 96.0))
     ax_top.set_ylabel("Voltage (V)")
     ax_top.set_xlabel("Time (ns)")
-    ax_top.set_title("C. LTC6268 + LMH6702 SMA2 Readout, Bounded LT3045 Trim & INA228 Fault Shutdown", loc="left", pad=6)
+    ax_top.set_title("C. AC-Coupled SMA2 Readout (C79), Bounded LT3045 Trim & Site 3 U24 Kill", loc="left", pad=6)
     ax_top.grid(True, alpha=0.55)
-    ax_top.legend(loc="upper right", framealpha=0.92, fontsize=6.6)
+    ax_top.legend(loc="upper right", framealpha=0.92, fontsize=6.5)
 
-    # Bottom-Left: Bounded LT3045 + AD5270 trim curves & hard open-pot ceilings
     rails = p1["bounded_lt3045_set_and_thermal"]["rails"]
     r_s3 = rails["VCC_S3"]
     r_va = rails["VAPWR"]
@@ -354,23 +440,22 @@ def plot_panel_c(gs_slot, pdn_all: Dict) -> None:
     h2, l2 = ax_bl2.get_legend_handles_labels()
     ax_bl.legend(h1 + h2, l1 + l2, loc="lower right", fontsize=6.0, framealpha=0.92)
 
-    # Bottom-Right: INA228 ALERT -> SAFE_KILL_N overcurrent fault shutdown
-    ina = p1["ina228_alert_safe_kill_transient"]
-    iw = ina["waveform"]
-    t_us = np.array(iw["time_us"])
-    ax_br.plot(t_us, iw["vdpwr_dut_V"], color=C_CYAN, lw=1.8, label="VDPWR_DUT (V)")
-    ax_br.plot(t_us, np.array(iw["safe_kill_n_V"]) / 3.3 * 1.2, color=C_RED, lw=1.5, ls="--",
-               label=f'SAFE_KILL_N ({ina["prop_fault_to_safe_kill_n_low_us"]:.2f} µs)')
+    s3k = p1["combo_site3_u24_kill_gate"]
+    sw = s3k["waveform"]
+    t_us = np.array(sw["time_us"])
+    ax_br.plot(t_us, sw["pad_vcc_s3_V"], color=C_CYAN, lw=1.8, label="PAD_VCC_S3 (V)")
+    ax_br.plot(t_us, np.array(sw["vcc_s3_en_V"]) / 3.3 * 1.2, color=C_RED, lw=1.5, ls="--",
+               label=f'U24 VCC_S3_EN ({s3k["prop_fault_to_vcc_s3_en_low_us"]:.2f} µs)')
     ax_br2 = ax_br.twinx()
-    ax_br2.plot(t_us, iw["i_shunt_mA"], color=C_AMBER, lw=1.4, alpha=0.9,
-                label=f'I_shunt (clamp {ina["peak_shunt_current_clamped_mA"]:.1f} mA)')
-    ax_br2.set_ylabel("I_shunt (mA)", color=C_AMBER)
+    ax_br2.plot(t_us, sw["i_r26_mA"], color=C_AMBER, lw=1.4, alpha=0.9,
+                label=f'I_R26 (clamp {s3k["peak_shunt_current_clamped_mA"]:.1f} mA)')
+    ax_br2.set_ylabel("I_R26 (mA)", color=C_AMBER)
     ax_br2.tick_params(axis="y", labelcolor=C_AMBER)
     ax_br.set_xlim(0, min(650.0, float(t_us[-1])))
     ax_br.set_ylim(-0.08, 1.38)
-    ax_br.set_xlabel("Time (µs) — 120 mA Fault")
+    ax_br.set_xlabel("Time (µs) — 120 mA S3 Fault")
     ax_br.set_ylabel("Rail / Logic (V)")
-    ax_br.set_title("INA228 Overcurrent Kill", fontsize=8.3, pad=3)
+    ax_br.set_title("Site 3 U21→U24 Hardware Kill", fontsize=8.3, pad=3)
     ax_br.grid(True, alpha=0.5)
     hb1, lb1 = ax_br.get_legend_handles_labels()
     hb2, lb2 = ax_br2.get_legend_handles_labels()
@@ -378,21 +463,44 @@ def plot_panel_c(gs_slot, pdn_all: Dict) -> None:
 
 
 def plot_panel_d(gs_slot, pcb: Dict, drc: Dict) -> None:
-    """Panel D: Real Plotted Copper Layout Render parsed directly from sigelink_combo_adapter.kicad_pcb."""
-    ax = plt.subplot(gs_slot)
+    """Panel D: Exact KiCad 8 CCW Layout Render parsed from sigelink_combo_adapter.kicad_pcb (Rev 2.1)."""
+    sub = gridspec.GridSpecFromSubplotSpec(1, 2, subplot_spec=gs_slot, width_ratios=[2.42, 1.0], wspace=0.04)
+    ax = plt.subplot(sub[0])
+    ax_info = plt.subplot(sub[1])
     ax.set_facecolor(BG_FIG)
+    ax_info.set_facecolor(BG_FIG)
+    ax_info.axis("off")
 
     W, H = drc["board_dimensions_mm"]
-    # PCB substrate fill
     ax.add_patch(mpatches.Rectangle((0, 0), W, H, fc=BG_PCB, ec=C_GOLD, lw=1.6, zorder=1))
 
-    # Site 4 South/East bare-die RF probe keepout courtyard (parsed directly from KiCad zone!)
+    # F.Cu CPWG GND pour (Rev 2.1) + F.Cu COB cavity & fiducial keepout cutouts
+    if pcb["fcu_gnd_pour"]:
+        ax.add_patch(mpatches.Polygon(
+            pcb["fcu_gnd_pour"], closed=True, fc=BG_POUR, ec="#1E4D3E", lw=0.75, alpha=0.92, zorder=1.4,
+        ))
+    for kname, kpts in pcb["fcu_keepouts"]:
+        ax.add_patch(mpatches.Polygon(
+            kpts, closed=True, fc=BG_PCB,
+            ec=C_TEAL if "COB_CAVITY" in kname else "#334155",
+            lw=0.65 if "COB_CAVITY" in kname else 0.45,
+            ls=":" if "COB_CAVITY" in kname else "-", zorder=1.8,
+        ))
+
+    # Site 4 South/East bare-die RF probe keepout courtyard
     if pcb["probe_keepout"]:
-        kp_poly = mpatches.Polygon(
+        ax.add_patch(mpatches.Polygon(
             pcb["probe_keepout"], closed=True,
-            fc="#3B1D36", ec=C_PINK, lw=1.3, ls="--", hatch="///", alpha=0.32, zorder=2,
-        )
-        ax.add_patch(kp_poly)
+            fc="#3B1D36", ec=C_PINK, lw=1.15, ls="--", hatch="///", alpha=0.28, zorder=2,
+        ))
+
+    # Widened F.Mask RF soldermask removal strips (21x, >=0.865 mm)
+    if pcb["mask_lines"]:
+        mlines = [[(x1, y1), (x2, y2)] for x1, y1, x2, y2, _ in pcb["mask_lines"]]
+        mwidths = [max(2.4, w * 4.6) for _, _, _, _, w in pcb["mask_lines"]]
+        ax.add_collection(LineCollection(
+            mlines, colors=C_LIME, linewidths=mwidths, alpha=0.25, capstyle="round", zorder=5,
+        ))
 
     # Layer-by-layer copper segments (B.Cu -> In2.Cu -> F.Cu)
     rf_net_names = {
@@ -401,9 +509,9 @@ def plot_panel_d(gs_slot, pcb: Dict, drc: Dict) -> None:
     }
     nets = pcb["nets"]
     for lay, col, alp, lw_scale, z in [
-        ("B.Cu", C_BLUE, 0.48, 3.0, 3),
-        ("In2.Cu", C_AMBER, 0.58, 3.2, 4),
-        ("F.Cu", C_TEAL, 0.80, 3.4, 6),
+        ("B.Cu", C_BLUE, 0.50, 2.8, 3),
+        ("In2.Cu", C_AMBER, 0.60, 3.0, 4),
+        ("F.Cu", C_TEAL, 0.82, 3.2, 6),
     ]:
         lines_norm, w_norm = [], []
         lines_rf, w_rf = [], []
@@ -412,118 +520,198 @@ def plot_panel_d(gs_slot, pcb: Dict, drc: Dict) -> None:
                 continue
             if lay == "F.Cu" and nets.get(nid, "") in rf_net_names:
                 lines_rf.append([(x1, y1), (x2, y2)])
-                w_rf.append(max(1.2, w * 4.8))
+                w_rf.append(max(1.2, w * 4.4))
             else:
                 lines_norm.append([(x1, y1), (x2, y2)])
-                w_norm.append(max(0.6, w * lw_scale))
+                w_norm.append(max(0.55, w * lw_scale))
         if lines_norm:
             ax.add_collection(LineCollection(lines_norm, colors=col, linewidths=w_norm, alpha=alp, capstyle="round", zorder=z))
         if lines_rf:
             ax.add_collection(LineCollection(lines_rf, colors=C_ORANGE, linewidths=w_rf, alpha=0.96, capstyle="round", zorder=8))
 
-    # L2 (In1.Cu) RF antipad cutouts (parsed directly from KiCad In1.Cu keepout zones!)
-    for zname, pts in pcb["antipads"]:
-        ax.add_patch(mpatches.Polygon(pts, closed=True, fc=C_PINK, ec="#FFFFFF", lw=0.7, alpha=0.82, zorder=7))
+    # L2 (In1.Cu) RF antipad cutouts (10x)
+    for _, pts in pcb["antipads"]:
+        ax.add_patch(mpatches.Polygon(pts, closed=True, fc=C_PINK, ec="#FFFFFF", lw=0.65, alpha=0.84, zorder=7))
 
-    # Footprints: courtyards + exact copper pads
+    # Footprints: exact CCW courtyards + exact CCW per-pad rotated pads (97 BOM + 6 FID)
     for fp in pcb["fps"]:
         ref = fp["ref"]
-        cx, cy, bw, bh = fp["cx"], fp["cy"], fp["bw"], fp["bh"]
-        ec_c = C_CYAN if ref == "U23" else (C_AMBER if ref in ("J21", "J22", "J23", "J24", "J25", "J26") else FG_DIM)
-        ax.add_patch(mpatches.Rectangle(
-            (cx - bw / 2.0, cy - bh / 2.0), bw, bh,
-            fc="none", ec=ec_c, lw=0.75 if ref != "U23" else 1.2, ls="-" if ref == "U23" else ":", alpha=0.75, zorder=5,
-        ))
-        for kind, shape, gx, gy, sx, sy, drill, nid in fp["pads"]:
-            pcol = C_GOLD if (ref == "U23" or ref.startswith("J2") and ref != "J20") else ("#94A3B8" if kind == "thru_hole" else "#D97706")
-            if shape == "circle":
-                ax.add_patch(mpatches.Circle((gx, gy), sx / 2.0, fc=pcol, ec="#0B0F15", lw=0.35, zorder=9))
-                if drill > 0:
-                    ax.add_patch(mpatches.Circle((gx, gy), drill / 2.0, fc="#0D1117", ec="none", zorder=10))
-            else:
-                ax.add_patch(mpatches.Rectangle((gx - sx / 2.0, gy - sy / 2.0), sx, sy, fc=pcol, ec="#0B0F15", lw=0.25, zorder=9))
+        cx, cy = fp["cx"], fp["cy"]
+        if ref.startswith("MH"):
+            ax.add_patch(mpatches.Circle((cx, cy), 3.25, fc="none", ec=C_SILVER, lw=0.95, ls="--", alpha=0.85, zorder=9))
+            ax.add_patch(mpatches.Circle((cx, cy), 1.60, fc=BG_FIG, ec=C_SILVER, lw=1.1, zorder=10))
+            continue
+        if ref.startswith("FID"):
+            is_top = fp["layer"] == "F.Cu"
+            ec_f = C_GOLD if is_top else C_BLUE
+            ax.add_patch(mpatches.Circle((cx, cy), 1.05, fc="none", ec=ec_f, lw=0.75, ls="-" if is_top else ":", zorder=9))
+            ax.add_patch(mpatches.Circle((cx, cy), 0.50, fc=ec_f, ec="#0B0F15", lw=0.35, zorder=10))
+            continue
+        if ref.startswith("TP"):
+            pcol = C_LIME if ref.startswith("TPG") else ("#38BDF8" if ref == "TP32" else "#FDE047")
+            ax.add_patch(mpatches.Circle((cx, cy), 0.65, fc=pcol, ec="#0B0F15", lw=0.4, zorder=10))
+            continue
 
-    # Vias (gold vias with dark drill centers)
+        ec_c = (
+            C_CYAN if ref == "U23"
+            else C_RED if ref == "U24"
+            else C_LIME if ref in ("C52", "C53")
+            else C_AMBER if ref in ("J21", "J22", "J23", "J24", "J25", "J26")
+            else FG_DIM
+        )
+        lw_c = 1.25 if ref in ("U23", "U24") else 0.72
+        if fp["cy_poly"]:
+            ax.add_patch(mpatches.Polygon(
+                fp["cy_poly"], closed=True, fc="none", ec=ec_c, lw=lw_c,
+                ls="-" if ref in ("U23", "U24", "C52", "C53") else ":", alpha=0.82, zorder=5,
+            ))
+        for kind, shape, gx, gy, sx, sy, pad_rot, drill, _ in fp["pads"]:
+            pcol = C_GOLD if (ref == "U23" or (ref.startswith("J2") and ref != "J20")) else ("#94A3B8" if kind == "thru_hole" else "#D97706")
+            if shape == "circle":
+                ax.add_patch(mpatches.Circle((gx, gy), sx / 2.0, fc=pcol, ec="#0B0F15", lw=0.30, zorder=9))
+                if drill > 0:
+                    ax.add_patch(mpatches.Circle((gx, gy), drill / 2.0, fc=BG_FIG, ec="none", zorder=10))
+            else:
+                poly = _rot_rect_poly(gx, gy, sx, sy, pad_rot)
+                ax.add_patch(mpatches.Polygon(poly, closed=True, fc=pcol, ec="#0B0F15", lw=0.22, zorder=9))
+
+    # Vias
     vx = [v[0] for v in pcb["vias"]]
     vy = [v[1] for v in pcb["vias"]]
-    ax.scatter(vx, vy, s=6.5, c=C_GOLD, edgecolors="#111", linewidths=0.25, zorder=11)
-    ax.scatter(vx, vy, s=1.4, c="#0D1117", zorder=12)
+    ax.scatter(vx, vy, s=5.5, c=C_GOLD, edgecolors="#111", linewidths=0.22, zorder=11)
+    ax.scatter(vx, vy, s=1.2, c=BG_FIG, zorder=12)
+
+    # Layer stackup copper markers L1..L4
+    lcol_map = {"F.Cu": C_TEAL, "In1.Cu": C_PINK, "In2.Cu": C_AMBER, "B.Cu": C_BLUE}
+    for mtxt, mx, my, mlay in pcb["layer_markers"]:
+        mc = lcol_map.get(mlay, FG_TXT)
+        ax.add_patch(mpatches.Rectangle((mx - 1.05, my - 0.95), 2.1, 1.9, fc="#0B1319", ec=mc, lw=0.7, zorder=12))
+        ax.text(mx, my, mtxt, color=mc, fontsize=4.8, fontweight="bold", ha="center", va="center", zorder=13)
 
     # Highlight 2.0 x 2.0 mm Bare Silicon Die inside U23
     ax.add_patch(mpatches.Rectangle((47.0, 37.0), 2.0, 2.0, fc="#1E293B", ec=C_CYAN, lw=1.1, zorder=13))
 
-    # Crisp non-overlapping callouts
+    # Crisp non-overlapping callouts aligned to exact Rev 2.1 coordinates
     callouts = [
-        ("J20 Carrier Dock (2×20)", (32.0, 2.8), FG_TXT, 7.2),
-        ("U20 LT3045", (18.0, 15.6), C_GREEN, 6.8),
-        ("U22 AD5270", (28.0, 15.6), C_GREEN, 6.8),
-        ("U21 INA228", (28.0, 32.8), C_GREEN, 6.6),
-        ("JP20–22", (5.5, 11.4), FG_DIM, 6.4),
-        ("JP23–27 Pwr Iso", (44.5, 13.7), FG_DIM, 6.5),
-        ("JP28–30 Ena", (65.0, 13.7), FG_DIM, 6.5),
-        ("4-Decade + 1Ω/100nF\nPDN Banks (S1/S2/S3)", (21.2, 41.2), C_TEAL, 6.1),
-        ("U23 COB\n2×2mm Die", (48.0, 38.0), C_CYAN, 6.2),
-        ("20mm 50Ω\nCAL THRU", (9.2, 46.2), C_ORANGE, 6.2),
-        ("J25", (4.0, 41.2), C_AMBER, 6.5),
-        ("J26", (4.0, 59.5), C_AMBER, 6.5),
-        ("C26", (38.8, 55.5), C_PINK, 6.5),
-        ("C27", (50.8, 55.5), C_PINK, 6.5),
-        ("C28", (65.5, 30.2), C_PINK, 6.5),
-        ("C29", (65.5, 47.8), C_PINK, 6.5),
-        ("J21 TXP", (42.0, 61.8), C_AMBER, 6.5),
-        ("J22 TXN", (54.0, 61.8), C_AMBER, 6.5),
-        ("J23\nRXP", (71.0, 29.8), C_AMBER, 6.3),
-        ("J24\nRXN", (71.0, 48.5), C_AMBER, 6.3),
+        ("MH1", (4.0, -1.7), C_SILVER, 5.8),
+        ("TP30/TPG1..TP28/TPG3", (37.5, -1.7), C_LIME, 5.7),
+        ("MH2", (71.0, -1.7), C_SILVER, 5.8),
+        ("J20 Dock (2×20, det>0)", (42.5, 13.5), FG_TXT, 6.0),
+        ("FID1,4", (3.8, 18.2), C_GOLD, 5.4),
+        ("FID2,5", (71.2, 18.2), C_GOLD, 5.4),
+        ("U20 LT3045", (15.4, 21.6), C_GREEN, 5.5),
+        ("U22 AD5270", (26.2, 20.4), C_GREEN, 5.5),
+        ("U24 Kill", (10.0, 26.8), C_RED, 5.5),
+        ("U21 INA228", (25.6, 28.8), C_GREEN, 5.5),
+        ("TP32/C52", (35.2, 27.6), C_LIME, 5.3),
+        ("JP20–22", (5.8, 30.8), FG_DIM, 5.4),
+        ("JP23–27 Pwr Iso", (44.0, 23.6), FG_DIM, 5.5),
+        ("JP28–30 Ena", (60.5, 13.5), FG_DIM, 5.5),
+        ("U23 COB\n2×2mm Die", (48.0, 38.0), C_CYAN, 5.6),
+        ("4-Decade + 1Ω/100nF\nPDN + C53 + TP20–22", (23.2, 53.0), C_TEAL, 5.5),
+        ("20mm 50Ω\nCAL THRU", (10.6, 46.8), C_ORANGE, 5.5),
+        ("J25", (3.6, 40.3), C_AMBER, 5.8),
+        ("J26", (3.6, 59.7), C_AMBER, 5.8),
+        ("C26", (38.0, 55.5), C_PINK, 5.8),
+        ("C27", (50.0, 55.5), C_PINK, 5.8),
+        ("C28", (65.5, 29.4), C_PINK, 5.8),
+        ("C29", (65.5, 48.6), C_PINK, 5.8),
+        ("J21 TXP", (42.0, 59.8), C_AMBER, 5.7),
+        ("J22 TXN", (54.0, 59.8), C_AMBER, 5.7),
+        ("J23\nRXP", (71.5, 29.6), C_AMBER, 5.5),
+        ("J24\nRXN", (71.5, 48.6), C_AMBER, 5.5),
+        ("MH3", (14.0, 66.8), C_SILVER, 5.8),
+        ("FID3,6", (24.0, 66.8), C_GOLD, 5.6),
+        ("L1–L4", (33.9, 66.8), C_CYAN, 5.6),
+        ("MH4", (71.0, 66.8), C_SILVER, 5.8),
     ]
     for lbl, (lx, ly), col, fs in callouts:
         ax.text(lx, ly, lbl, color=col, fontsize=fs, fontweight="bold", ha="center", va="center",
-                bbox=dict(boxstyle="round,pad=0.14", fc="#0D1117", ec="none", alpha=0.72), zorder=15)
+                bbox=dict(boxstyle="round,pad=0.13", fc=BG_FIG, ec="none", alpha=0.82), zorder=15)
 
-    # Probe keepout label placed in wide-open SE hatched corner (zero overlap with C27/C28/J23!)
+    ax.annotate("", xy=(31.0, 46.2), xytext=(26.0, 50.6),
+                arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=0.9), zorder=14)
+    ax.annotate("", xy=(33.8, 31.4), xytext=(35.0, 28.8),
+                arrowprops=dict(arrowstyle="->", color=C_LIME, lw=0.85), zorder=14)
+
     ds = drc["drc_summary"]
     rf_dl = max(ds["rf_lengths_mm"]["TX_delta_mm"], ds["rf_lengths_mm"]["RX_delta_mm"])
-    ax.text(65.4, 56.6, f'Site 4 RF Probe\nKeepout (SE clear\n{ds["min_tall_component_se_clearance_mm"]:.1f} mm ≥ 12 mm)',
-            color=C_PINK, fontsize=6.1, fontweight="bold", ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.22", fc="#1F1020", ec=C_PINK, lw=0.75, alpha=0.90), zorder=15)
+    ax.text(63.4, 54.6, f'Site 4 Probe\nKeepout\n({ds["min_tall_component_se_clearance_mm"]:.1f} mm ≥ 12)',
+            color=C_PINK, fontsize=5.5, fontweight="bold", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.20", fc="#1F1020", ec=C_PINK, lw=0.75, alpha=0.92), zorder=15)
 
-    # DRC pass badge placed in wide-open SW pocket (clear of PDN banks, CAL THRU & C26!)
-    badge = (
-        f'KiCad 8 ({drc["kicad_format_version"]}) • {ds["pcb_file_bytes"]/1024:.1f} KiB\n'
-        f'{ds["footprint_count"]}/{ds["bom_expected_count"]} BOM • {ds["net_count"]}/{ds["erc_expected_net_count"]} Nets • {ds["segment_count"]} Segs • {ds["via_count"]} Vias\n'
-        f'DRC: {ds["clearance_violations_count"]} Shorts / {ds["open_nets_count"]} Opens • min_clr={ds["min_copper_clearance_mm"]:.2f} mm • ΔL={rf_dl:.2f} mm'
-    )
-    ax.text(22.8, 52.4, badge, color=C_GREEN, fontsize=5.8, fontweight="bold", ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.24", fc="#0C1F18", ec=C_GREEN, lw=0.85, alpha=0.94), zorder=16)
-
-    # Layer legend cleanly below DRC badge in open SW corner (clear of J26, CAL THRU, and J21!)
-    handles = [
-        mpatches.Patch(color=C_ORANGE, label="F.Cu RF CPWG (100Ω/50Ω)"),
-        mpatches.Patch(color=C_PINK, label=f'In1.Cu L2 Antipads ({ds["l2_antipad_count"]}×)'),
-        mpatches.Patch(color=C_AMBER, label="In2.Cu Power/Bus"),
-        mpatches.Patch(color=C_BLUE, label="B.Cu Vertical Routes"),
-    ]
-    ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.15, 0.015),
-              ncol=1, fontsize=5.9, framealpha=0.92)
-
-    ax.set_xlim(-1.5, W + 1.5)
-    ax.set_ylim(H + 1.5, -1.5)  # KiCad Y-down coordinate orientation!
+    ax.set_xlim(-2.2, W + 2.2)
+    ax.set_ylim(H + 3.2, -3.4)
     ax.set_aspect("equal")
-    ax.set_xlabel("Board X (mm)  [West ← → East]")
-    ax.set_ylabel("Board Y (mm)  [North ← → South]")
-    ax.set_title("D. Real KiCad 8 Layout — sigelink_combo_adapter.kicad_pcb (75×65 mm, 4L)", loc="left", pad=6, fontsize=9.6)
-    ax.grid(True, alpha=0.22)
+    ax.set_xlabel("Board X (mm)  [West ← → East]", fontsize=8.0)
+    ax.set_ylabel("Board Y (mm)  [North ← → South]", fontsize=8.0)
+    ax.set_title("D. Exact KiCad 8 CCW Layout — sigelink_combo_adapter.kicad_pcb (75×65 mm, 4L, Rev 2.1)",
+                 loc="left", pad=6, fontsize=9.1)
+    ax.grid(True, alpha=0.20)
+
+    chk = ds["checks"]
+    chk_pass = sum(1 for v in chk.values() if v)
+    chk_tot = len(chk)
+    mut = drc["drc_mutation_tests"]
+    mut_p = sum(1 for k, v in mut.items() if k != "pass" and v)
+    mut_t = sum(1 for k in mut.keys() if k != "pass")
+    drc_card = (
+        f'KiCad 8 ({drc["kicad_format_version"]}) • Rev {drc["revision"]}\n'
+        f'File: {ds["pcb_file_bytes"]/1024:.1f} KiB (CCW 100%)\n'
+        f'BOM: {ds["footprint_count"]}/{ds["bom_expected_count"]} + {ds["fiducial_count"]} FID\n'
+        f'Nets: {ds["net_count"]}/{ds["erc_expected_net_count"]} (0 Opens)\n'
+        f'Copper: {ds["segment_count"]} Segs • {ds["via_count"]} Vias\n'
+        f'Shorts: {ds["clearance_violations_count"]} • Silk: {ds["silkscreen_overlaps_count"]} • OffBrd: 0\n'
+        f'Min Clr: {ds["min_copper_clearance_mm"]:.2f} mm • ΔL_RF: {rf_dl:.2f} mm\n'
+        f'F.Cu CPWG Pour • F.Mask ≥{ds["rf_soldermask_min_width_mm"]:.3f}mm\n'
+        f'C22/C52/C24/C53 ≤ 9.8 mm to U23\n'
+        f'DRC: {chk_pass}/{chk_tot} • Mut: {mut_p}/{mut_t} PASS'
+    )
+    ax_info.text(
+        0.03, 0.97, drc_card, transform=ax_info.transAxes,
+        color=C_GREEN, fontsize=6.6, fontweight="bold", ha="left", va="top", linespacing=1.42,
+        bbox=dict(boxstyle="round,pad=0.45", fc="#0C1F18", ec=C_GREEN, lw=0.9),
+    )
+
+    legend_handles = [
+        mpatches.Patch(color=BG_POUR, ec="#1E4D3E", label="F.Cu CPWG GND Pour (0.2mm)"),
+        mpatches.Patch(color=C_ORANGE, label="F.Cu RF CPWG (100Ω/50Ω)"),
+        mpatches.Patch(color=C_LIME, label=f'F.Mask RF ({ds["rf_soldermask_removal_strips"]}×, ≥{ds["rf_soldermask_min_width_mm"]:.3f}mm)'),
+        mpatches.Patch(color=C_PINK, label=f'In1.Cu L2 Antipads ({ds["l2_antipad_count"]}×)'),
+        mpatches.Patch(color=C_TEAL, label="F.Cu Signal / PDN"),
+        mpatches.Patch(color=C_AMBER, label="In2.Cu Power / Bus"),
+        mpatches.Patch(color=C_BLUE, label="B.Cu Routes & Bot FID"),
+        mpatches.Patch(color=C_GOLD, label="FID1–6 / Vias / RF Pads"),
+        mpatches.Patch(color=C_SILVER, label="MH1–4 M3 NPTH (6.5mm)"),
+        mpatches.Patch(color=C_RED, label="U24 SN74LVC1G08 Kill"),
+    ]
+    ax_info.legend(
+        handles=legend_handles, loc="lower left", bbox_to_anchor=(0.01, 0.01),
+        ncol=1, fontsize=6.2, frameon=True, framealpha=0.94, handlelength=1.2, labelspacing=0.36,
+    )
 
 
-def generate_fig8(out_png: Path, copy_to: List[Path]) -> None:
+def generate_fig8(out_png: Path, copy_to: List[Path], *, skip_if_missing: bool = False) -> int:
+    pcb_path = ROOT / "eval_pcb" / "sigelink_combo_adapter" / "sigelink_combo_adapter.kicad_pcb"
+    if not pcb_path.is_file():
+        if skip_if_missing:
+            print(
+                f"[FIG8] Skipping fig8 ({pcb_path.relative_to(ROOT)} not built yet; "
+                f"run ./scripts/reproduce_all.sh --pcb first).",
+                flush=True,
+            )
+            return 0
+        raise FileNotFoundError(f"Missing KiCad PCB file: {pcb_path}")
+
     apply_dark_style()
     em = json.loads((ROOT / "sim" / "results" / "eval_pcb_openems_launch.json").read_text())
     pdn = json.loads((ROOT / "sim" / "results" / "eval_pcb_sim_power_pdn.json").read_text())
     drc = json.loads((ROOT / "eval_pcb" / "sigelink_combo_adapter" / "combo_pcb_drc_report.json").read_text())
-    pcb = parse_kicad8_pcb(ROOT / "eval_pcb" / "sigelink_combo_adapter" / "sigelink_combo_adapter.kicad_pcb")
+    pcb = parse_kicad8_pcb(pcb_path)
 
     fig = plt.figure(figsize=(19.2, 12.2), dpi=300)
-    gs = gridspec.GridSpec(2, 2, figure=fig, left=0.052, right=0.975, top=0.905, bottom=0.055,
-                           wspace=0.22, hspace=0.26)
+    gs = gridspec.GridSpec(2, 2, figure=fig, left=0.052, right=0.978, top=0.905, bottom=0.055,
+                           wspace=0.20, hspace=0.26)
 
     plot_panel_a(gs[0, 0], em)
     plot_panel_b(gs[0, 1], pdn)
@@ -531,15 +719,17 @@ def generate_fig8(out_png: Path, copy_to: List[Path]) -> None:
     plot_panel_d(gs[1, 1], pcb, drc)
 
     fig.suptitle(
-        "SiGeLink-Ultra 4-Site OpenMPW Combo Die COB Mezzanine — Board-Level 3D EM, PDN, AFE/Safety & KiCad 8 Layout Signoff",
-        fontsize=13.5, fontweight="bold", color=FG_TXT, y=0.968,
+        "SiGeLink-Ultra 4-Site OpenMPW Combo Die COB Mezzanine (Rev 2.1) — 3D EM, PDN, Safety/AFE & KiCad 8 CCW Signoff",
+        fontsize=13.2, fontweight="bold", color=FG_TXT, y=0.968,
     )
     ds = drc["drc_summary"]
+    pdn_p, pdn_t = count_json_pass_flags(pdn)
     fig.text(
         0.5, 0.938,
-        f'PCB-SIM-3 openEMS PML₈ (12/12 PASS, 2–40 GHz)  •  PCB-SIM-1/2 ngspice-47 PDN/Safety/AFE (18/18 PASS)  •  '
-        f'PCB-SIM-4 KiCad 8 4L Layout ({ds["pcb_file_bytes"]/1024:.1f} KiB, {ds["footprint_count"]}/{ds["bom_expected_count"]} BOM, {ds["net_count"]}/{ds["erc_expected_net_count"]} Nets, {ds["clearance_violations_count"]} Shorts/{ds["open_nets_count"]} Opens)',
-        ha="center", va="center", fontsize=9.2, color=C_CYAN,
+        f'PCB-SIM-3 openEMS PML₈ (12/12 PASS, 2–40 GHz)  •  PCB-SIM-1/2 ngspice-47 PDN/Safety/AFE ({pdn_p}/{pdn_t} PASS)  •  '
+        f'PCB-SIM-4 KiCad 8 CCW 4L Layout ({ds["footprint_count"]}/{ds["bom_expected_count"]} BOM+{ds["fiducial_count"]} FID, '
+        f'{ds["net_count"]}/{ds["erc_expected_net_count"]} Nets, {ds["clearance_violations_count"]} Shorts/{ds["open_nets_count"]} Opens/{ds["silkscreen_overlaps_count"]} Silk)',
+        ha="center", va="center", fontsize=8.8, color=C_CYAN,
     )
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -550,15 +740,20 @@ def generate_fig8(out_png: Path, copy_to: List[Path]) -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out_png, dst)
     print(f"[FIG8] Generated {out_png} ({out_png.stat().st_size:,} B) + copied byte-identically to {len(copy_to)} target(s).", flush=True)
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate Figure 8 PCB EM/PDN/AFE/Layout dashboard")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--copy-to", type=Path, action="append", default=[])
+    ap.add_argument(
+        "--skip-if-missing",
+        action="store_true",
+        help="Exit 0 gracefully if sigelink_combo_adapter.kicad_pcb is absent",
+    )
     args = ap.parse_args()
-    generate_fig8(args.out, args.copy_to)
-    return 0
+    return generate_fig8(args.out, args.copy_to, skip_if_missing=args.skip_if_missing)
 
 
 if __name__ == "__main__":

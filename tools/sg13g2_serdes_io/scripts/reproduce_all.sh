@@ -3,11 +3,11 @@
 # Zero hardcoded user home directories or conversation UUIDs.
 #
 # Usage:
-#   ./scripts/reproduce_all.sh --quick        # Fast portability, consistency, SPICE device & RTL lint smoke
+#   ./scripts/reproduce_all.sh --quick        # Fast portability, consistency, 132-item PCB checklist, SPICE device & RTL lint smoke
 #   ./scripts/reproduce_all.sh --combo        # 4-Site 2.0x2.0 mm OpenMPW Combo Die (Site 3 PnR/analog/RC-PEX, Site 4, combo top, adapter & fig7)
-#   ./scripts/reproduce_all.sh --pcb          # Eval Carrier + Combo Mezzanine KiCad 8 ERC/PCB DRC, PCB-SIM-1..4 (ngspice+openEMS), bringup CLI & fig8
-#   ./scripts/reproduce_all.sh --figures      # Regenerate overview/layout PNGs (fig1-8 + 3x3 Combo layer audit; skips unbuilt GDS panels gracefully)
-#   ./scripts/reproduce_all.sh --figures-fast # Fast (<10 s) JSON-only PNG regeneration on a text-only clone (fig1, fig2, fig6, fig8)
+#   ./scripts/reproduce_all.sh --pcb          # Eval Carrier + Combo Mezzanine KiCad 8 ERC/PCB DRC, PCB-SIM-1..4 (ngspice+openEMS), 132-item checklist, bringup CLI & fig8/fig9
+#   ./scripts/reproduce_all.sh --figures      # Regenerate overview/layout PNGs (fig1-9 + 3x3 Combo layer audit; skips unbuilt GDS/.kicad_pcb panels gracefully)
+#   ./scripts/reproduce_all.sh --figures-fast # Fast (<10 s) JSON-only PNG regeneration on a text-only clone (fig1, fig2, fig6; fig8/fig9 if .kicad_pcb present)
 #   ./scripts/reproduce_all.sh --spice        # All ngspice-47 analog/RF, FFE, SI polish, ESD, canary & MC/PDA JSONs
 #   ./scripts/reproduce_all.sh --em           # 3D openEMS FDTD single-structure & coil-coupling extraction
 #   ./scripts/reproduce_all.sh --rtl          # Verilator RTL + LibreLane OpenSTA audit + 3-corner post-PnR GLS
@@ -95,18 +95,19 @@ Usage: ./scripts/reproduce_all.sh [OPTIONS]
 
 Options (may be combined):
   --quick        Fast sanity check: tool/PDK check, doc<->RTL<->CDL consistency,
-                 Python/Bash syntax check, JSON NaN/Inf check, ngspice device smoke,
-                 and Verilator RTL lint across all 4 digital cores (~5-10 s).
+                 132-item azonenberg/pcb-checklist (8/8 mutations), Python/Bash syntax,
+                 JSON NaN/Inf check, ngspice device smoke, and Verilator RTL lint (~10 s).
   --combo        Rebuild & sign off the 4-Site 2.0x2.0 mm IHP OpenMPW Combo Die:
                  Site 3 PnR + analog + real RC-PEX, Site 4 coupons, filled 2x2 mm
                  combo top (DRC/Density/Fill/LVS/3-site AMS), KiCad 8 adapter & fig7.
-  --pcb          Regenerate KiCad 8 carrier + Combo mezzanine schematics & .kicad_pcb,
-                 run PCB-SIM-1/2 (ngspice power/AFE/PDN), PCB-SIM-3 (3D openEMS 2-40 GHz),
-                 live 3-site sigelink_bringup.py RTL co-sim, and fig8.
-  --figures      Regenerate fig1..fig8 + 3x3 Combo Die layer audit PNGs (automatically
-                 skips GDS-backed panels if GDSII has not been built yet).
+  --pcb          Regenerate KiCad 8 Carrier + Combo schematics & full .kicad_pcb layouts,
+                 run PCB-SIM-1/2 (23/23 ngspice), PCB-SIM-3 (12/12 3D openEMS 2-40 GHz),
+                 live 3-site sigelink_bringup.py RTL co-sim (1,010 xfers), 132-item
+                 azonenberg/pcb-checklist (8/8 mutations), and fig8 + fig9.
+  --figures      Regenerate fig1..fig9 + 3x3 Combo Die layer audit PNGs (automatically
+                 skips GDS/.kicad_pcb panels if binaries have not been built yet).
   --figures-fast Fast (<10 s) text-only-clone regeneration of JSON-backed PNGs
-                 (fig1, fig2, fig6, fig8) requiring zero GDSII build steps.
+                 (fig1, fig2, fig6; plus fig8/fig9 when .kicad_pcb files are built).
   --spice        Regenerate all ngspice-47 analog/RF signoff JSONs (post_em, MC/PDA,
                  TX FFE, Rev 6.3 SI polish, ESD/div16, Rev 4 canary, Opt B 1.2V, Rev 3).
   --em           Regenerate 3D openEMS FDTD EM models & coil-to-coil coupling JSONs.
@@ -198,16 +199,19 @@ check_pdk_and_tools() {
 }
 
 run_quick() {
-  echo "=== [QUICK 1/5] Environment & PDK Check ==="
+  echo "=== [QUICK 1/6] Environment & PDK Check ==="
   check_pdk_and_tools
 
-  echo "=== [QUICK 2/5] Doc <-> RTL <-> CDL <-> Eval-PCB Consistency & Mutation Gate ==="
+  echo "=== [QUICK 2/6] Doc <-> RTL <-> CDL <-> Eval-PCB Consistency & Mutation Gate ==="
   "$PYTHON_AMS" sim/verify_doc_rtl_cdl_consistency.py --run-mutation-tests
 
-  echo "=== [QUICK 3/5] Live ngspice-47 IHP SG13G2 Foundry Device Smoke ==="
+  echo "=== [QUICK 3/6] 132-Item azonenberg/pcb-checklist Audit & 8/8 Mutation Gate ==="
+  "$PYTHON_AMS" eval_pcb/verify_azonenberg_checklist.py --no-write --run-mutation-tests
+
+  echo "=== [QUICK 4/6] Live ngspice-47 IHP SG13G2 Foundry Device Smoke ==="
   "$PYTHON_AMS" sim/char_devices.py | tail -n 18
 
-  echo "=== [QUICK 4/5] Verilator RTL Lint (Flagship v3.1, Option A, Option B, Site 3 Unchained) ==="
+  echo "=== [QUICK 5/6] Verilator RTL Lint (Flagship v3.1, Option A, Option B, Site 3 Unchained) ==="
   run_eda verilator --lint-only \
     -Wno-DECLFILENAME -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
     -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY \
@@ -227,7 +231,7 @@ run_quick() {
   run_eda verilator --lint-only -Wall \
     rtl/tt_um_sigelink_unchained_dig.v
 
-  echo "=== [QUICK 5/5] Active Script Syntax & Primary JSON Integrity Check ==="
+  echo "=== [QUICK 6/6] Active Script Syntax & Primary JSON Integrity Check ==="
   bash -n scripts/reproduce_all.sh
   bash -n layout/run_rev4_signoff.sh
   "$PYTHON_AMS" - "$ROOT_DIR" <<'PYEOF'
@@ -240,10 +244,12 @@ primary_jsons = [
     "layout/openmpw_combo/combo_site3_signoff.json",
     "layout/openmpw_combo/site4_coupons_signoff.json",
     "sim/results/site3_unchained_signoff.json",
+    "eval_pcb/sigelink_eval_carrier/carrier_pcb_drc_report.json",
     "eval_pcb/sigelink_combo_adapter/combo_adapter_erc_report.json",
     "eval_pcb/sigelink_combo_adapter/combo_pcb_drc_report.json",
     "sim/results/eval_pcb_sim_power_pdn.json",
     "sim/results/eval_pcb_openems_launch.json",
+    "sim/results/azonenberg_pcb_checklist_signoff.json",
     "sim/results/post_em_signoff.json",
     "sim/results/tx_ffe_dac_signoff.json",
     "sim/results/rev63_si_polish.json",
@@ -292,12 +298,22 @@ for rel in primary_jsons + reference_jsons:
 py_mods = [
     "scripts/verify_reproducibility.py",
     "scripts/sigelink_bringup.py",
+    "eval_pcb/pcb_dock_spec.py",
+    "eval_pcb/eval_carrier_bom_spec.py",
     "eval_pcb/gen_eval_kicad.py",
+    "eval_pcb/eval_carrier_pcb_drc.py",
+    "eval_pcb/gen_eval_pcb_layout.py",
+    "eval_pcb/gen_eval_bringup_signoff.py",
     "eval_pcb/gen_combo_adapter_kicad.py",
+    "eval_pcb/combo_pcb_drc.py",
     "eval_pcb/gen_combo_pcb_layout.py",
+    "eval_pcb/azonenberg_pcb_parser.py",
+    "eval_pcb/verify_azonenberg_checklist.py",
     "eval_pcb/sim/verify_pcb_power_afe_pdn.py",
+    "eval_pcb/sim/pcb_checklist_spice.py",
     "eval_pcb/sim/run_openems_pcb_launch.py",
     "eval_pcb/sim/generate_pcb_fig8.py",
+    "eval_pcb/sim/generate_carrier_pcb_fig9.py",
     "sim/verify_post_em_signoff.py",
     "sim/verify_tx_ffe_dac_signoff.py",
     "sim/verify_rev63_si_polish.py",
@@ -388,7 +404,7 @@ run_combo() {
   echo "=== [COMBO 5/7] Site 3 Full Real BiCMOS RC-PEX, Slew, DCC & SOA Signoff ==="
   "$PYTHON_AMS" sim/verify_site3_unchained_rcpex.py
 
-  echo "=== [COMBO 6/7] 4-Site Combo Die KiCad 8 COB/RF Adapter + 4/4 ERC Mutations ==="
+  echo "=== [COMBO 6/7] 4-Site Combo Die KiCad 8 COB/RF Adapter + 6/6 ERC Mutations ==="
   "$PYTHON_AMS" eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter
 
   echo "=== [COMBO 7/7] Figure 7 (Real KLayout Combo Die GDS + Site 3 RC-PEX) ==="
@@ -427,20 +443,25 @@ run_layout() {
 
 run_pcb() {
   check_pdk_and_tools
-  echo "=== [PCB 1/7] KiCad 8 Eval Carrier Schematic & Netlist ERC ==="
+  echo "=== [PCB 1/9] KiCad 8 Eval Carrier Schematic & Netlist ERC (Rev 7.1, 4/4 Muts) ==="
   "$PYTHON_AMS" eval_pcb/gen_eval_kicad.py
-  echo "=== [PCB 2/7] KiCad 8 35-Port Combo Die COB Mezzanine Schematic & ERC ==="
+  echo "=== [PCB 2/9] KiCad 8 35-Port Combo Die COB Mezzanine Schematic & ERC (Rev 2.1, 6/6 Muts) ==="
   "$PYTHON_AMS" eval_pcb/gen_combo_adapter_kicad.py eval_pcb/sigelink_combo_adapter
-  echo "=== [PCB 3/7] PCB-SIM-4: KiCad 8 .kicad_pcb Layout & Geometric Copper DRC ==="
+  echo "=== [PCB 3/9] Carrier KiCad 8 .kicad_pcb Layout & Geometric Copper DRC (25/25 + 4/4 Muts) ==="
+  "$PYTHON_AMS" eval_pcb/gen_eval_pcb_layout.py
+  echo "=== [PCB 4/9] Combo KiCad 8 .kicad_pcb Layout & Geometric Copper DRC (32/32 + 7/7 Muts) ==="
   "$PYTHON_AMS" eval_pcb/gen_combo_pcb_layout.py
-  echo "=== [PCB 4/7] PCB-SIM-1/2: Live ngspice-47 Power, Protection, AFE & PDN Co-Sim ==="
+  echo "=== [PCB 5/9] PCB-SIM-1/2: Live ngspice-47 Power, Protection, AFE & PDN Co-Sim (23/23) ==="
   "$PYTHON_AMS" eval_pcb/sim/verify_pcb_power_afe_pdn.py
-  echo "=== [PCB 5/7] PCB-SIM-3: Live 3D openEMS PML_8 (2-40 GHz RO4350B & COB Launches) ==="
+  echo "=== [PCB 6/9] PCB-SIM-3: Live 3D openEMS PML_8 (12/12, 2-40 GHz RO4350B & COB Launches) ==="
   "$PYTHON_EM" eval_pcb/sim/run_openems_pcb_launch.py
-  echo "=== [PCB 6/7] Live Multi-Site Bring-Up CLI RTL Co-Sim (0x22C4 / 0x22C2 / 0x22C8) ==="
-  "$PYTHON_AMS" scripts/sigelink_bringup.py --verify-rtlsim --rtlsim-target all
-  echo "=== [PCB 7/7] Figure 8 (3D EM + PDN + AFE + KiCad 8 Copper Render) ==="
+  echo "=== [PCB 7/9] Live 3-Site Bring-Up CLI RTL Co-Sim (1,010 SPI Xfers) & Signoff JSON ==="
+  "$PYTHON_AMS" eval_pcb/gen_eval_bringup_signoff.py
+  echo "=== [PCB 8/9] 132-Item azonenberg/pcb-checklist Full-PCB Audit (8/8 Mutations) ==="
+  "$PYTHON_AMS" eval_pcb/verify_azonenberg_checklist.py --run-mutation-tests
+  echo "=== [PCB 9/9] Figures 8 & 9 (Combo EM/PDN/Layout + Carrier 4L KiCad 8 Render) ==="
   "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py
+  "$PYTHON_AMS" eval_pcb/sim/generate_carrier_pcb_fig9.py
 }
 
 run_figures() {
@@ -455,14 +476,16 @@ run_figures() {
   else
     echo "[FIGURES] Skipping fig7 & 3x3 layer render (run --combo first to generate combo GDSII)."
   fi
-  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py
+  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py --skip-if-missing
+  "$PYTHON_AMS" eval_pcb/sim/generate_carrier_pcb_fig9.py --skip-if-missing
 }
 
 run_figures_fast() {
   echo "=== [FIGURES-FAST] Regenerating JSON-Backed Overview & PCB Figures (Text-Only Clone) ==="
   [ -f "sim/results/reproducibility_audit.json" ] || "$PYTHON_AMS" scripts/verify_reproducibility.py
   "$PYTHON_AMS" sim/generate_rev64_figures.py --json-only
-  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py
+  "$PYTHON_AMS" eval_pcb/sim/generate_pcb_fig8.py --skip-if-missing
+  "$PYTHON_AMS" eval_pcb/sim/generate_carrier_pcb_fig9.py --skip-if-missing
 }
 
 run_si() {
