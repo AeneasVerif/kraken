@@ -27,10 +27,6 @@ Verifies `bwen_vsolv_primal_lower` (`bwen_verified_solver.h:190-375`) with zero 
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
-set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.Solver.PrimalLower
 
@@ -63,7 +59,7 @@ private theorem primalFitRow_rump_lower_step {nnz : Nat} (hnnz1 : 1 ≤ nnz)
     (hrAbsF : f64IsFinite rAbsLo = true) :
     0 ≤ f64ValRat rAbsLo → ratSq (f64ValRat rAbsLo) ≤ ratSq exactR := by
   obtain ⟨ku_hi, two_ku_hi, denom_lo, hdenPos, hku, h2ku, hden, hcoeff, heta⟩ :=
-    hCoeffs (by omega)
+    hCoeffs (Nat.lt_of_lt_of_le (by decide) hnnz1)
   obtain ⟨_, herrF, hrabsLe⟩ := hrabs hrAbsF
   obtain ⟨hcaF, hetaF, herrLe⟩ := herr herrF
   obtain ⟨hcoeffF, _, hcaLe⟩ := hca hcaF
@@ -121,8 +117,16 @@ private theorem primalFit_lower_zero {P : UnifiedProb} {β : RVec P.p} :
 
 private theorem penCoord_l1_nonneg (P : UnifiedProb) (β : RVec P.p) (c : Fin P.p) :
     0 ≤ P.lamPos c * ratPosPart (β c) + P.lamNeg c * ratNegPart (β c) := by
-  have hp : 0 ≤ ratPosPart (β c) := by unfold ratPosPart; split <;> grind
-  have hn : 0 ≤ ratNegPart (β c) := by unfold ratNegPart; split <;> grind
+  have hp : 0 ≤ ratPosPart (β c) := by
+    unfold ratPosPart
+    by_cases h : 0 ≤ β c
+    · simp only [h]; exact h
+    · simp only [h, ↓reduceIte]; exact Rat.le_refl
+  have hn : 0 ≤ ratNegPart (β c) := by
+    unfold ratNegPart
+    by_cases h : β c ≤ 0
+    · simp only [h]; grind
+    · simp only [h, ↓reduceIte]; exact Rat.le_refl
   have h1 := Rat.mul_nonneg (P.hlamPos c) hp
   have h2 := Rat.mul_nonneg (P.hlamNeg c) hn
   grind
@@ -427,8 +431,8 @@ private c0_subexpr! plGrpPenSub from plGrpInnerSub at
 
 private def PlMem (probPtr betaPtr work2nPtr aPtr : BitVec 64)
     (ps : BwenProbStruct) (pb : ProbBufs) (betaWs rWs aWs : List (BitVec 64))
-    (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
-  (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
       ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
     array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
     array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
@@ -437,7 +441,252 @@ private def PlMem (probPtr betaPtr work2nPtr aPtr : BitVec 64)
      else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
           array (t := i32) ps.pGroupKind pb.gKindWs ⋆
           array64 ps.pGroupW pb.gWws) ⋆
-    array64 betaPtr betaWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R) m
+    array64 betaPtr betaWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R
+
+private theorem list_lt {α : Type} {xs : List α} (n : Nat) {i : Nat}
+    (hlen : xs.length = n) (hi : i < n) : i < xs.length := hlen ▸ hi
+
+private theorem bv64_addr_idx (base j : BitVec 64) :
+    base + j * 8#64 = base + BitVec.ofNat 64 (8 * j.toNat) :=
+  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
+
+private theorem bv64_addr_idx4 (base j : BitVec 64) :
+    base + j * 4#64 = base + BitVec.ofNat 64 (4 * j.toNat) :=
+  congrArg (base + ·) (by apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm])
+
+private theorem bv64_addr_x_idx (pX j n k : BitVec 64) :
+    pX + j * n * 8#64 + k * 8#64 =
+      pX + BitVec.ofNat 64 (8 * (j.toNat * n.toNat + k.toNat)) := by
+  rw [BitVec.add_assoc, BitVec.ofNat_mul, BitVec.ofNat_add, BitVec.ofNat_mul,
+    BitVec.ofNat_toNat, BitVec.ofNat_toNat, BitVec.ofNat_toNat,
+    BitVec.setWidth_eq, BitVec.setWidth_eq, BitVec.setWidth_eq,
+    BitVec.mul_add, BitVec.mul_comm 8#64 (j * n), BitVec.mul_comm 8#64 k]
+
+private theorem x_idx_lt {j k n p len : Nat} (hlen : len = n * p) (hj : j < p) (hk : k < n) :
+    j * n + k < len := by
+  rw [hlen, Nat.mul_comm n p]
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk (j * n))
+    (Nat.le_trans (Nat.le_of_eq (Nat.succ_mul j n).symm) (Nat.mul_le_mul_right n hj))
+
+private theorem store_array64_f64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
+    (v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
+    (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
+    storeOk m f64 (a + BitVec.ofNat 64 (8 * i)) ∧
+      (array64 a (xs.set i v) ⋆ R) (storeMem m f64 (a + BitVec.ofNat 64 (8 * i)) v) :=
+  store_array64 v hi h
+
+private theorem plMem_grp_pos {probPtr betaPtr work2nPtr aPtr : BitVec 64}
+    {ps : BwenProbStruct} {pb : ProbBufs} {betaWs rWs aWs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (hne : ps.nGroups ≠ 0#64) :
+    (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
+      array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆
+      array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
+      array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
+      (array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
+        array (t := i32) ps.pGroupKind pb.gKindWs ⋆
+        array64 ps.pGroupW pb.gWws) ⋆
+      array64 betaPtr betaWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R) m := by
+  unfold PlMem at hm; simp only [hne, ↓reduceIte] at hm; exact hm
+
+private theorem wp_pl_ld_prob {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (i : Nat) (v : BitVec 64) {a : Arg Val i64} {k : Val i64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = probPtr + BitVec.ofNat 64 (8 * i)) (hi : i < 13)
+    (hv : ([ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho,
+      ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] :
+        List (BitVec 64))[i]'(list_lt 13 rfl hi) = v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load i64 a k) m :=
+  ⟨v, hv ▸ ha ▸ loadVal_array64 (list_lt 13 rfl hi) (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_beta {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = betaPtr + j * 8#64) (hj : j.toNat < betaWs.length)
+    (hk : wp Γ Q X (k (betaWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨betaWs[j.toNat]'hj,
+    (ha.trans (bv64_addr_idx betaPtr j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_lo {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pLo + j * 8#64) (hj : j.toNat < pb.loWs.length)
+    (hk : wp Γ Q X (k (pb.loWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.loWs[j.toNat]'hj,
+    (ha.trans (bv64_addr_idx ps.pLo j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_hi {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pHi + j * 8#64) (hj : j.toNat < pb.hiWs.length)
+    (hk : wp Γ Q X (k (pb.hiWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.hiWs[j.toNat]'hj,
+    (ha.trans (bv64_addr_idx ps.pHi j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_y {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (i : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pY + i * 8#64) (hi : i.toNat < pb.yWs.length)
+    (hk : wp Γ Q X (k (pb.yWs[i.toNat]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.yWs[i.toNat]'hi,
+    (ha.trans (bv64_addr_idx ps.pY i)) ▸ loadVal_array64 hi (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_lp {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pLamPos + j * 8#64) (hj : j.toNat < pb.lpWs.length)
+    (hk : wp Γ Q X (k (pb.lpWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.lpWs[j.toNat]'hj,
+    (ha.trans (bv64_addr_idx ps.pLamPos j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_ln {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pLamNeg + j * 8#64) (hj : j.toNat < pb.lnWs.length)
+    (hk : wp Γ Q X (k (pb.lnWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.lnWs[j.toNat]'hj,
+    (ha.trans (bv64_addr_idx ps.pLamNeg j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_rho {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pRho + j * 8#64) (hj : j.toNat < pb.rhoWs.length)
+    (hk : wp Γ Q X (k (pb.rhoWs[j.toNat]'hj)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.rhoWs[j.toNat]'hj,
+    (ha.trans (bv64_addr_idx ps.pRho j)) ▸ loadVal_array64 hj (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_x {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (j kt : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = ps.pX + j * ps.n * 8#64 + kt * 8#64)
+    (hidx : j.toNat * ps.n.toNat + kt.toNat < pb.xWs.length)
+    (hk : wp Γ Q X (k (pb.xWs[j.toNat * ps.n.toNat + kt.toNat]'hidx)) m) :
+    wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.xWs[j.toNat * ps.n.toNat + kt.toNat]'hidx,
+    (ha.trans (bv64_addr_x_idx ps.pX j ps.n kt)) ▸ loadVal_array64 hidx (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_r {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (i : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = work2nPtr + i * 8#64) (hi : i.toNat < rWs.length)
+    (hk : wp Γ Q X (k (rWs[i.toNat]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨rWs[i.toNat]'hi,
+    (ha.trans (bv64_addr_idx work2nPtr i)) ▸ loadVal_array64 hi (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_ld_a {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (i : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = aPtr + i * 8#64) (hi : i.toNat < aWs.length)
+    (hk : wp Γ Q X (k (aWs[i.toNat]'hi)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨aWs[i.toNat]'hi,
+    (ha.trans (bv64_addr_idx aPtr i)) ▸ loadVal_array64 hi (fperm% [PlMem] hm), hk⟩
+
+private theorem wp_pl_st_r {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (i : BitVec 64) {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = work2nPtr + i * 8#64) (hi : i.toNat < rWs.length)
+    (hk : ∀ m', PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs (rWs.set i.toNat v.val) aWs R m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := f64) v a cont) m :=
+  let haddr := ha.trans (bv64_addr_idx work2nPtr i)
+  let ⟨hok, hst⟩ := store_array64_f64 (a := work2nPtr) v.val hi (fperm% [PlMem] hm)
+  ⟨haddr ▸ hok, hk _ (fperm% [PlMem] (haddr ▸ hst))⟩
+
+private theorem wp_pl_st_a {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (i : BitVec 64) {v : Arg Val f64} {a : Arg Val i64} {cont : Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (ha : a.val = aPtr + i * 8#64) (hi : i.toNat < aWs.length)
+    (hk : ∀ m', PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs (aWs.set i.toNat v.val) R m' →
+      wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := f64) v a cont) m :=
+  let haddr := ha.trans (bv64_addr_idx aPtr i)
+  let ⟨hok, hst⟩ := store_array64_f64 (a := aPtr) v.val hi (fperm% [PlMem] hm)
+  ⟨haddr ▸ hok, hk _ (fperm% [PlMem] (haddr ▸ hst))⟩
+
+private theorem wp_pl_ld_gPtr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (idx : BitVec 64) {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (hne : ps.nGroups ≠ 0#64) (ha : a.val = ps.pGroupPtr + idx * 4#64)
+    (hi : idx.toNat < pb.gPtrWs.length)
+    (hk : wp Γ Q X (k (pb.gPtrWs[idx.toNat]'hi)) m) : wp Γ Q X (.load i32 a k) m :=
+  ⟨pb.gPtrWs[idx.toNat]'hi,
+    (ha.trans (bv64_addr_idx4 ps.pGroupPtr idx)) ▸
+      loadVal_array (t := i32) (by decide) hi (fperm% (plMem_grp_pos hm hne)), hk⟩
+
+private theorem wp_pl_ld_gKind {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (g : BitVec 64) {a : Arg Val i64} {k : Val i32 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (hne : ps.nGroups ≠ 0#64) (ha : a.val = ps.pGroupKind + g * 4#64)
+    (hg : g.toNat < pb.gKindWs.length)
+    (hk : wp Γ Q X (k (pb.gKindWs[g.toNat]'hg)) m) : wp Γ Q X (.load i32 a k) m :=
+  ⟨pb.gKindWs[g.toNat]'hg,
+    (ha.trans (bv64_addr_idx4 ps.pGroupKind g)) ▸
+      loadVal_array (t := i32) (by decide) hg (fperm% (plMem_grp_pos hm hne)), hk⟩
+
+private theorem wp_pl_ld_gW {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {probPtr betaPtr work2nPtr aPtr : BitVec 64} {ps : BwenProbStruct} {pb : ProbBufs}
+    {betaWs rWs aWs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (g : BitVec 64) {a : Arg Val i64} {k : Val f64 → Expr Val Cont rs}
+    (hm : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m)
+    (hne : ps.nGroups ≠ 0#64) (ha : a.val = ps.pGroupW + g * 8#64)
+    (hg : g.toNat < pb.gWws.length)
+    (hk : wp Γ Q X (k (pb.gWws[g.toNat]'hg)) m) : wp Γ Q X (.load f64 a k) m :=
+  ⟨pb.gWws[g.toNat]'hg,
+    (ha.trans (bv64_addr_idx ps.pGroupW g)) ▸
+      loadVal_array64 hg (fperm% (plMem_grp_pos hm hne)), hk⟩
+
+private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {c : Arg Val .bool} {t e : Expr Val Cont rs}
+    (ht : c.val = true → wp Γ Q X t m) (he : c.val = false → wp Γ Q X e m) :
+    wp Γ Q X (.jnz c t e) m :=
+  ⟨ht, he⟩
+
+private theorem lt_pow64_of_le_dim {n : Nat} (h : n ≤ bwenMaxDim) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by decide)
+
+private theorem lt_pow64_sub1_of_lt_dim {j n : Nat} (hj : j < n) (hn : n ≤ bwenMaxDim) :
+    j + 1 < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.le_trans hj hn) (by decide)
+
+private theorem nat_sub_succ_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a :=
+  Nat.sub_lt_sub_left h (Nat.lt_succ_self a)
+
+private theorem eq_of_le_of_not_ult {j n : BitVec 64} {N : Nat}
+    (hN : n.toNat = N) (hjLe : j.toNat ≤ N) (hF : decide (j.toNat < n.toNat) = false) :
+    j.toNat = N :=
+  Nat.le_antisymm hjLe (Nat.not_lt.mp (hN ▸ (decide_eq_false_iff_not.mp hF)))
 
 private theorem pl_grp_pen_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {reg_lo g gw j5a regC l1Lo l2sqLo : BitVec 64} {kd : BitVec 32}
@@ -479,88 +728,105 @@ private theorem pl_grp_pen_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         rangeSum (P.g0 gF) (P.g1 gF) (fun c => ratSq (β c)) ≤ ratSq s_g →
         f64ValRat regAfter ≤ f64ValRat reg_lo + P.blockPen gF β s_g
   have hBlkSkip : P_blk regC := primalGroupBlock_lower_skip gF hregC
-  refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1)
-    (fun Jb hJb => ?_) (fun _ (regAfter, ()) hBlk => ?_)
-  · refine wp_join0_same_eb True (fun Je hJe => ?_) (fun _ _ => ?_)
-    · sym =>
-        fsteps_nogrp
-        · fcall hMulLo; rename_i l1Sq hl1Sq
-          ftactic =>
-            refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1) (fun _ hJt1 => ?_)
-              (fun _ (x, ()) hx => by peel_blocks; exact hJb (x, ()) hx)
-            sym =>
-              fsteps_nogrp
-              · fcall hMulLo; rename_i gwL1Sq hgwL1Sq
-                ftactic =>
-                  refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1)
-                    (fun _ hJt2 => ?_)
-                    (fun _ (x, ()) hx => by peel_blocks; exact hJt1 (x, ()) hx)
-                  sym =>
-                    fsteps_nogrp
-                    · fcall hMulLo; rename_i halfGw hhalfGw
-                      ftactic =>
-                        refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1)
-                          (fun _ hJt3 => ?_)
-                          (fun _ (x, ()) hx => by peel_blocks; exact hJt2 (x, ()) hx)
-                        sym =>
-                          fsteps_nogrp
-                          · fcall hAddLo; rename_i regAfter haddA
-                            fsteps
-                            tactic =>
-                              have hkd1 : kd = 1#32 := by assumption
-                              exact primalGroupBlock_lower_elitist gF (hElIff.mp hkd1) hgwV
-                                hregC hl1C.2.1 hl1C.2.2 hl1Sq hgwL1Sq hhalfGw haddA
-                          · tactic => exact hBlkSkip
-                          · tactic => exact hBlkSkip
-                    · tactic => exact hBlkSkip
-                    · tactic => exact hBlkSkip
-              · tactic => exact hBlkSkip
-              · tactic => exact hBlkSkip
-        · tactic => trivial
-        · tactic => trivial
-        · tactic => trivial
-    peel_blocks
-    refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1) (fun Jb' hJb' => ?_)
-      (fun _ (x, ()) hx => by peel_blocks; exact hJb (x, ()) hx)
-    sym =>
-      fsteps_nogrp
-      · fcall hSqrtLo; rename_i sqBit hsqBit
-        ftactic =>
-          refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1) (fun _ hJt1 => ?_)
-            (fun _ (x, ()) hx => by peel_blocks; exact hJb' (x, ()) hx)
-          sym =>
-            fsteps_nogrp
-            · fcall hMulLo; rename_i gwSq hgwSq
-              ftactic =>
-                refine wp_join_same_eb (ts := [f64]) (fun xs => P_blk xs.1)
-                  (fun _ hJt2 => ?_)
-                  (fun _ (x, ()) hx => by peel_blocks; exact hJt1 (x, ()) hx)
-                sym =>
-                  fsteps_nogrp
-                  · fcall hAddLo; rename_i regAfter haddA
-                    fsteps
-                    tactic =>
-                      have hkd2 : kd = 2#32 := by assumption
-                      exact primalGroupBlock_lower_sgl gF (hSglIff.mp hkd2) hgwV hregC
-                        hl2C.2.2 hsqBit hgwSq haddA
-                  · tactic => exact hBlkSkip
-                  · tactic => exact hBlkSkip
-            · tactic => exact hBlkSkip
-            · tactic => exact hBlkSkip
-      · tactic => exact hBlkSkip
-      · tactic => exact hBlkSkip
-      · tactic => exact hBlkSkip
-  -- Check `iv_is_finite(regAfter)` and re-enter Loop 5
-  sym =>
-    fsteps
-    · tactic => exact (bv64_measure_sub1 hgLt hEffLt64).2.2
-    · tactic =>
-        have hAF : f64IsFinite regAfter = true :=
-          (f64IsFinite_iff_expMask regAfter).mpr (by assumption)
-        obtain ⟨hg1, hg1Le, _⟩ := bv64_measure_sub1 hgLt hEffLt64
-        exact ⟨hg1Le, hAF, hg1.symm ▸ primalLoop5_lower_step hgLt hregInv (hBlk hAF)⟩
+  refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+    (fun _ (regAfter, ()) hBlk => ?_) (fun Jb hJb => ?_)
+  · -- Check `iv_is_finite(regAfter)` and re-enter Loop 5
+    fsteps_straight
+    refine wp_jnz_split (fun hFinB => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+    fsteps_straight
+    have hAF : f64IsFinite regAfter = true :=
+      (f64IsFinite_iff_expMask regAfter).mpr (bne_iff_ne.mp hFinB)
+    obtain ⟨hg1, hg1Le, hmeas⟩ := bv64_measure_sub1 hgLt hEffLt64
+    exact ih5 _ hmeas ⟨hg1Le, hAF, hg1.symm ▸ primalLoop5_lower_step hgLt hregInv (hBlk hAF)⟩
+  · refine wp_join0_same True (fun _ _ => ?_) (fun Je hJe => ?_)
+    · -- `else if (kd == 2 && gw > 0 && l2sq_lo > 0)`
+      fsteps_straight
+      refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+        (fun _ (x, ()) hx => by fsteps_straight; exact hJb (x, ()) hx) (fun Jb' hJb' => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun hkd2B => ?_)
+        (fun _ => by fsteps_straight; exact hJb' (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJb' (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJb' (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine head_wp_call rfl (hSqrtLo _ _ _ X fun sqBit hsqBit => ?_)
+      fsteps_straight
+      refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+        (fun _ (x, ()) hx => by fsteps_straight; exact hJb' (x, ()) hx) (fun _ hJt1 => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt1 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt1 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine head_wp_call rfl (hMulLo _ _ _ X fun gwSq hgwSq => ?_)
+      fsteps_straight
+      refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+        (fun _ (x, ()) hx => by fsteps_straight; exact hJt1 (x, ()) hx) (fun _ hJt2 => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt2 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt2 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine head_wp_call rfl (hAddLo _ _ _ X fun regAfter haddA => ?_)
+      fsteps_straight
+      exact hJt2 (regAfter, ())
+        (primalGroupBlock_lower_sgl gF (hSglIff.mp (beq_iff_eq.mp hkd2B)) hgwV hregC
+          hl2C.2.2 hsqBit hgwSq haddA)
+    · -- `if (kd == 1 && gw > 0 && l1_lo > 0)`
+      fsteps_straight
+      refine wp_jnz_split (fun hkd1B => ?_) (fun _ => by fsteps_straight; exact hJe trivial)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hJe trivial)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hJe trivial)
+      fsteps_straight
+      refine head_wp_call rfl (hMulLo _ _ _ X fun l1Sq hl1Sq => ?_)
+      fsteps_straight
+      refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+        (fun _ (x, ()) hx => by fsteps_straight; exact hJb (x, ()) hx) (fun _ hJt1 => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt1 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt1 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine head_wp_call rfl (hMulLo _ _ _ X fun gwL1Sq hgwL1Sq => ?_)
+      fsteps_straight
+      refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+        (fun _ (x, ()) hx => by fsteps_straight; exact hJt1 (x, ()) hx) (fun _ hJt2 => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt2 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt2 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine head_wp_call rfl (hMulLo _ _ _ X fun halfGw hhalfGw => ?_)
+      fsteps_straight
+      refine wp_join_same (ts := [f64]) (fun xs => P_blk xs.1)
+        (fun _ (x, ()) hx => by fsteps_straight; exact hJt2 (x, ()) hx) (fun _ hJt3 => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt3 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine wp_jnz_split (fun _ => ?_)
+        (fun _ => by fsteps_straight; exact hJt3 (regC, ()) hBlkSkip)
+      fsteps_straight
+      refine head_wp_call rfl (hAddLo _ _ _ X fun regAfter haddA => ?_)
+      fsteps_straight
+      exact hJt3 (regAfter, ())
+        (primalGroupBlock_lower_elitist gF (hElIff.mp (beq_iff_eq.mp hkd1B)) hgwV
+          hregC hl1C.2.1 hl1C.2.2 hl1Sq hgwL1Sq hhalfGw haddA)
 
-set_option maxHeartbeats 350000 in
 private theorem pl_grp_inner_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr reg_lo g g0 g1 gw : BitVec 64} {kd : BitVec 32}
     {ps : BwenProbStruct} {pb : ProbBufs} {P : UnifiedProb}
@@ -600,14 +866,10 @@ private theorem pl_grp_inner_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   rcases hVal with ⟨_, _, _, _, _, _, _, _, _, _, _,
     _, _, hlpL, hlnL, hrhoL, _, _, _, _, _, hC, _, _⟩
-  have hpM : P.p ≤ bwenMaxDim := P.hp.2
-  have hMaxDim : bwenMaxDim = 1048576 := rfl
-  have hPpLt64 : P.p < 2 ^ 64 := by omega
-  have hEffLt64 : P.effNg < 2 ^ 64 := primal_effNg_lt64 P
+  have hPpLt64 : P.p < 2 ^ 64 := lt_pow64_of_le_dim P.hp.2
   let gF : Fin P.effNg := ⟨g.toNat, hgLt⟩
   have hg01 : P.g0 gF < P.g1 gF := P.hgPtrMono gF
   have hg1p : P.g1 gF ≤ P.p := P.g1_le_p gF
-  dsimp only [PlMem] at hm4
   refine wp_loop_inv_same (ts := [i64, f64, f64, f64])
     (fun (j5a, regC, l1Lo, l2sqLo, ()) =>
       P.g0 gF ≤ j5a.toNat ∧ j5a.toNat ≤ P.g1 gF ∧
@@ -620,205 +882,260 @@ private theorem pl_grp_inner_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         f64ValRat l2sqLo ≤ rangeSum (P.g0 gF) j5a.toNat (fun c => ratSq (β c))))
     (fun (j5a, _, _, _, ()) => P.g1 gF - j5a.toNat)
     (fun J5a hJ5a => ?_) (fun J5a (j5a, regC, l1Lo, l2sqLo, ()) hinv5a ih5a => ?_)
-  · sym =>
-      fsteps
-      tactic =>
-        refine ⟨by rw [hg0Eq]; exact Nat.le_refl _, by rw [hg0Eq]; exact Nat.le_of_lt hg01,
-          hregLoF, by rw [hg0Eq, rangeSum_empty]; grind, ?_, ?_⟩
-        · refine ⟨f64IsFinite_zero, ?_, ?_⟩
-          · change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl
-          · change f64ValRat 0#64 ≤ rangeSum (P.g0 gF) g0.toNat _
-            rw [hg0Eq, rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl
-        · refine ⟨f64IsFinite_zero, ?_, ?_⟩
-          · change 0 ≤ f64ValRat 0#64; rw [f64ValRat_zero]; exact Rat.le_refl
-          · change f64ValRat 0#64 ≤ rangeSum (P.g0 gF) g0.toNat _
-            rw [hg0Eq, rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl
-  rcases hinv5a with ⟨hj5aGe, hj5aLe, hregCF, hregC, hl1C, hl2C⟩
-  sym =>
-    fsteps_nogrp
-    · -- Loop 5a body: Join A (`l1`), Join B (`rho`), Join C (`l1/l2sq`)
-      ftactic =>
-        have hj5aLt : j5a.toNat < P.g1 gF := hg1Eq ▸ (by assumption)
-        have hj5aP : j5a.toNat < P.p := Nat.lt_of_lt_of_le hj5aLt hg1p
-        let cF : Fin P.p := ⟨j5a.toNat, hj5aP⟩
-        have hgb : betaWs[j5a.toNat]'(hbetaL.symm ▸ hj5aP) = betaWs.getD j5a.toNat 0#64 :=
-          getElem_eq_getD betaWs 0#64 (hbetaL.symm ▸ hj5aP) rfl
-        have hbjF : f64IsFinite (betaWs[j5a.toNat]'(hbetaL.symm ▸ hj5aP)) = true := by
-          rw [hgb]; exact hBetaFin cF
-        have hbjV : f64ValRat (betaWs[j5a.toNat]'(hbetaL.symm ▸ hj5aP)) = β cF := by rw [hgb]
-        have hC_j := hC cF
-        let P_reg1 (reg1 : BitVec 64) : Prop :=
-          f64IsFinite reg1 = true →
-            f64ValRat reg1 ≤ f64ValRat regC +
-              (P.lamPos cF * ratPosPart (β cF) + P.lamNeg cF * ratNegPart (β cF))
-        have hReg1Skip : P_reg1 regC := primalCoordL1_lower_skip cF
-        -- Join A: `lam_pos` / `lam_neg`
-        refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg1 xs.1)
-          (fun Jr1 hJr1 => ?_) (fun _ (reg1, ()) hreg1 => ?_)
-        · refine wp_join0_same_eb True (fun Je1 hJe1 => ?_) (fun _ _ => ?_)
-          · sym =>
-              fsteps_nogrp
-              · fcall hMulLo; rename_i prod hprod
-                ftactic =>
-                  refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg1 xs.1) (fun _ hJt => ?_)
-                    (fun _ (x, ()) hx => by peel_blocks; exact hJr1 (x, ()) hx)
-                  sym =>
-                    fsteps_nogrp
-                    · fcall hAddLo; rename_i reg1 hadd1
-                      fsteps
-                      tactic =>
-                        have hlpV : f64ValRat (pb.lpWs[j5a.toNat]'(hlpL.symm ▸ hj5aP)) =
-                            P.lamPos cF := by
-                          rw [getElem_eq_getD pb.lpWs 0#64 (hlpL.symm ▸ hj5aP) rfl]; exact hC_j.2.1
-                        have hbPos : 0 < f64ValRat (betaWs[j5a.toNat]'(hbetaL.symm ▸ hj5aP)) :=
-                          (fcmpLeaf_gt_zero_iff hbjF).mp (by assumption)
-                        exact primalCoordL1_lower_pos cF hbPos hbjV hlpV hprod hadd1
-                    · tactic => exact hReg1Skip
-                    · tactic => exact hReg1Skip
-              · tactic => trivial
-              · tactic => trivial
-          peel_blocks
-          refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg1 xs.1) (fun Jr1' hJr1' => ?_)
-            (fun _ (x, ()) hx => by peel_blocks; exact hJr1 (x, ()) hx)
-          sym =>
-            fsteps_nogrp
-            · fcall hMulLo; rename_i prod hprod
-              ftactic =>
-                refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg1 xs.1) (fun _ hJt => ?_)
-                  (fun _ (x, ()) hx => by peel_blocks; exact hJr1' (x, ()) hx)
-                sym =>
-                  fsteps_nogrp
-                  · fcall hAddLo; rename_i reg1 hadd1
-                    fsteps
-                    tactic =>
-                      have hlnV : f64ValRat (pb.lnWs[j5a.toNat]'(hlnL.symm ▸ hj5aP)) =
-                          P.lamNeg cF := by
-                        rw [getElem_eq_getD pb.lnWs 0#64 (hlnL.symm ▸ hj5aP) rfl]
-                        exact hC_j.2.2.2.1
-                      have hbNeg : f64ValRat (betaWs[j5a.toNat]'(hbetaL.symm ▸ hj5aP)) < 0 :=
-                        (fcmpLeaf_lt_zero_iff hbjF).mp (by assumption)
-                      exact primalCoordL1_lower_neg cF hbNeg hbjV hlnV hprod hadd1
-                  · tactic => exact hReg1Skip
-                  · tactic => exact hReg1Skip
-            · tactic => exact hReg1Skip
-            · tactic => exact hReg1Skip
-        -- Join B: `rho[j] > 0.0 && bj != 0.0`
-        peel_blocks
+  · fsteps_straight
+    refine hJ5a (g0, reg_lo, 0#64, 0#64, ()) ⟨hg0Eq ▸ Nat.le_refl _,
+      hg0Eq ▸ Nat.le_of_lt hg01, hregLoF, by rw [hg0Eq, rangeSum_empty]; grind, ?_, ?_⟩
+    · exact ⟨f64IsFinite_zero, by rw [f64ValRat_zero]; exact Rat.le_refl,
+        by rw [hg0Eq, rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl⟩
+    · exact ⟨f64IsFinite_zero, by rw [f64ValRat_zero]; exact Rat.le_refl,
+        by rw [hg0Eq, rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl⟩
+  · rcases hinv5a with ⟨hj5aGe, hj5aLe, hregCF, hregC, hl1C, hl2C⟩
+    fsteps_straight
+    refine wp_jnz_split (fun hLtB => ?_) (fun hGeB => ?_)
+    · -- Loop 5a body (`j5a < g1`)
+      have hj5aLt : j5a.toNat < P.g1 gF := hg1Eq ▸ (decide_eq_true_iff.mp hLtB)
+      have hj5aP : j5a.toNat < P.p := Nat.lt_of_lt_of_le hj5aLt hg1p
+      let cF : Fin P.p := ⟨j5a.toNat, hj5aP⟩
+      have hjb : j5a.toNat < betaWs.length := hbetaL.symm ▸ hj5aP
+      have hjlp : j5a.toNat < pb.lpWs.length := hlpL.symm ▸ hj5aP
+      have hjln : j5a.toNat < pb.lnWs.length := hlnL.symm ▸ hj5aP
+      have hjrho : j5a.toNat < pb.rhoWs.length := hrhoL.symm ▸ hj5aP
+      have hgb : betaWs[j5a.toNat]'hjb = betaWs.getD j5a.toNat 0#64 :=
+        getElem_eq_getD betaWs 0#64 hjb rfl
+      have hbjF : f64IsFinite (betaWs[j5a.toNat]'hjb) = true := hgb ▸ hBetaFin cF
+      have hbjV : f64ValRat (betaWs[j5a.toNat]'hjb) = β cF := by rw [hgb]
+      have hC_j := hC cF
+      let P_reg1 (reg1 : BitVec 64) : Prop :=
+        f64IsFinite reg1 = true →
+          f64ValRat reg1 ≤ f64ValRat regC +
+            (P.lamPos cF * ratPosPart (β cF) + P.lamNeg cF * ratNegPart (β cF))
+      have hReg1Skip : P_reg1 regC := primalCoordL1_lower_skip cF
+      fsteps_straight
+      refine wp_pl_ld_beta j5a hm4 rfl hjb ?_
+      fsteps_straight
+      -- Join A: `lam_pos` / `lam_neg`
+      refine wp_join_same (ts := [f64]) (fun xs => P_reg1 xs.1)
+        (fun _ (reg1, ()) hreg1 => ?_) (fun Jr1 hJr1 => ?_)
+      · -- Join B: `rho[j] > 0.0 && bj != 0.0`
         let P_reg2 (reg2 : BitVec 64) : Prop :=
           f64IsFinite reg2 = true → f64IsFinite reg1 = true ∧
             f64ValRat reg2 ≤ f64ValRat reg1 + (P.rho cF / 2) * ratSq (β cF)
         have hReg2Skip : P_reg2 reg1 := primalCoordRho_lower_skip cF
-        refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg2 xs.1)
-          (fun Jr2 hJr2 => ?_) (fun _ (reg2, ()) hreg2 => ?_)
-        · sym =>
-            fsteps_nogrp
-            · fcall hMulLo; rename_i b2 hb2
-              ftactic =>
-                refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg2 xs.1) (fun _ hJt1 => ?_)
-                  (fun _ (x, ()) hx => by peel_blocks; exact hJr2 (x, ()) hx)
-                sym =>
-                  fsteps_nogrp
-                  · fcall hMulLo; rename_i rb2 hrb2
-                    ftactic =>
-                      refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg2 xs.1)
-                        (fun _ hJt2 => ?_)
-                        (fun _ (x, ()) hx => by peel_blocks; exact hJt1 (x, ()) hx)
-                      sym =>
-                        fsteps_nogrp
-                        · fcall hMulLo; rename_i halfRb2 hhalfRb2
-                          ftactic =>
-                            refine wp_join_same_eb (ts := [f64]) (fun xs => P_reg2 xs.1)
-                              (fun _ hJt3 => ?_)
-                              (fun _ (x, ()) hx => by peel_blocks; exact hJt2 (x, ()) hx)
-                            sym =>
-                              fsteps_nogrp
-                              · fcall hAddLo; rename_i reg2 hadd2
-                                fsteps
-                                tactic =>
-                                  have hrhoV : f64ValRat (pb.rhoWs[j5a.toNat]'(by omega)) =
-                                      P.rho cF := by
-                                    rw [getElem_eq_getD pb.rhoWs 0#64 (by omega) rfl]
-                                    exact hC_j.2.2.2.2.2.1
-                                  exact primalCoordRho_lower_pos cF hbjV hrhoV hb2 hrb2 hhalfRb2
-                                    hadd2
-                              · tactic => exact hReg2Skip
-                              · tactic => exact hReg2Skip
-                        · tactic => exact hReg2Skip
-                        · tactic => exact hReg2Skip
-                  · tactic => exact hReg2Skip
-                  · tactic => exact hReg2Skip
-            · tactic => exact hReg2Skip
-            · tactic => exact hReg2Skip
-        -- Join C: `l1_lo` / `l2sq_lo`
-        peel_blocks
-        dsimp only at hreg2
-        let P_l1 (l1' : BitVec 64) : Prop :=
-          f64IsFinite l1' = true ∧ 0 ≤ f64ValRat l1' ∧
-          f64ValRat l1' ≤ rangeSum (P.g0 gF) (j5a.toNat + 1) (fun c => (β c).abs)
-        let P_l2 (l2' : BitVec 64) : Prop :=
-          f64IsFinite l2' = true ∧ 0 ≤ f64ValRat l2' ∧
-          f64ValRat l2' ≤ rangeSum (P.g0 gF) (j5a.toNat + 1) (fun c => ratSq (β c))
-        have hl1Skip : P_l1 l1Lo := primalL1_lower_skip_step hj5aGe hj5aP hl1C
-        have hl2Skip : P_l2 l2sqLo := primalL2_lower_skip_step hj5aGe hj5aP hl2C
-        refine wp_join_same_eb (ts := [f64, f64]) (fun xs => P_l1 xs.1 ∧ P_l2 xs.2.1)
-          (fun Jc hJc => ?_) (fun _ (l1', l2sq', ()) ⟨hl1', hl2'⟩ => ?_)
-        · refine wp_join0_same_eb True (fun Je2 hJe2 => ?_) (fun _ _ => ?_)
-          · sym =>
-              fsteps_nogrp
-              · fcall hAddLo; rename_i nl1 hnl1
-                ftactic =>
-                  refine wp_join_same_eb (ts := [f64]) (fun xs => P_l1 xs.1) (fun _ hJt => ?_)
-                    (fun _ (x, ()) hx => by peel_blocks; exact hJc (x, l2sqLo, ()) ⟨hx, hl2Skip⟩)
-                  sym =>
-                    fsteps
-                    tactic =>
-                      have hnl1F : f64IsFinite nl1 = true :=
-                        (f64IsFinite_iff_expMask nl1).mpr (by assumption)
-                      have hnl1Pos : 0 < f64ValRat nl1 :=
-                        (fcmpLeaf_gt_zero_iff hnl1F).mp (by assumption)
-                      exact primalL1_lower_acc_step hj5aGe hj5aP hbjV hl1C.2.2 hnl1 hnl1F hnl1Pos
-              · tactic => trivial
-              · tactic => trivial
-          peel_blocks
-          refine wp_join_same_eb (ts := [f64]) (fun xs => P_l2 xs.1) (fun Jc' hJc' => ?_)
-            (fun _ (x, ()) hx => by peel_blocks; exact hJc (l1Lo, x, ()) ⟨hl1Skip, hx⟩)
-          sym =>
-            fsteps_nogrp
-            fcall hMulLo; rename_i b2 hb2
-            ftactic =>
-              refine wp_join_same_eb (ts := [f64]) (fun xs => P_l2 xs.1) (fun _ hJt1 => ?_)
-                (fun _ (x, ()) hx => by peel_blocks; exact hJc' (x, ()) hx)
-              sym =>
-                fsteps_nogrp
-                fcall hAddLo; rename_i nl2 hnl2
-                ftactic =>
-                  refine wp_join_same_eb (ts := [f64]) (fun xs => P_l2 xs.1) (fun _ hJt2 => ?_)
-                    (fun _ (x, ()) hx => by peel_blocks; exact hJt1 (x, ()) hx)
-                  sym =>
-                    fsteps
-                    tactic =>
-                      have hnl2F : f64IsFinite nl2 = true :=
-                        (f64IsFinite_iff_expMask nl2).mpr (by assumption)
-                      have hnl2Pos : 0 < f64ValRat nl2 :=
-                        (fcmpLeaf_gt_zero_iff hnl2F).mp (by assumption)
-                      exact primalL2_lower_acc_step hj5aGe hj5aP hbjV hl2C.2.2 hb2 hnl2 hnl2F
-                        hnl2Pos
-        -- Check `iv_is_finite(reg2)` and re-enter Loop 5a
-        sym =>
-          fsteps
-          · tactic =>
-              exact (bv64_measure_sub1 hj5aLt (Nat.lt_of_le_of_lt hg1p hPpLt64)).2.2
-          · tactic =>
-              have h2F : f64IsFinite reg2 = true :=
-                (f64IsFinite_iff_expMask reg2).mpr (by assumption)
-              obtain ⟨h1, h1Le, _⟩ := bv64_measure_sub1 hj5aLt (Nat.lt_of_le_of_lt hg1p hPpLt64)
-              exact ⟨h1.symm ▸ Nat.le_succ_of_le hj5aGe, h1Le, h2F,
-                h1.symm ▸ primalLoop5a_lower_step hj5aGe hj5aP hregC hreg1 hreg2 h2F,
-                h1.symm ▸ hl1', h1.symm ▸ hl2'⟩
-    -- Exit Loop 5a (`j5a = g1`): group penalty!
-    ftactic =>
-      have hj5aNot : ¬j5a.toNat < P.g1 gF := hg1Eq ▸ (by assumption)
-      have hj5aEq : j5a.toNat = P.g1 gF := nat_eq_of_le_not_lt hj5aLe hj5aNot
+        fsteps_straight
+        refine wp_join_same (ts := [f64]) (fun xs => P_reg2 xs.1)
+          (fun _ (reg2, ()) hreg2 => ?_) (fun Jr2 hJr2 => ?_)
+        · -- Join C: `l1_lo` / `l2sq_lo`
+          let P_l1 (l1' : BitVec 64) : Prop :=
+            f64IsFinite l1' = true ∧ 0 ≤ f64ValRat l1' ∧
+            f64ValRat l1' ≤ rangeSum (P.g0 gF) (j5a.toNat + 1) (fun c => (β c).abs)
+          let P_l2 (l2' : BitVec 64) : Prop :=
+            f64IsFinite l2' = true ∧ 0 ≤ f64ValRat l2' ∧
+            f64ValRat l2' ≤ rangeSum (P.g0 gF) (j5a.toNat + 1) (fun c => ratSq (β c))
+          have hl1Skip : P_l1 l1Lo := primalL1_lower_skip_step hj5aGe hj5aP hl1C
+          have hl2Skip : P_l2 l2sqLo := primalL2_lower_skip_step hj5aGe hj5aP hl2C
+          fsteps_straight
+          refine wp_join_same (ts := [f64, f64]) (fun xs => P_l1 xs.1 ∧ P_l2 xs.2.1)
+            (fun _ (l1', l2sq', ()) ⟨hl1', hl2'⟩ => ?_) (fun Jc hJc => ?_)
+          · -- Check `iv_is_finite(reg2)` and re-enter Loop 5a
+            fsteps_straight
+            refine wp_jnz_split (fun hFinB => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+            fsteps_straight
+            have h2F : f64IsFinite reg2 = true :=
+              (f64IsFinite_iff_expMask reg2).mpr (bne_iff_ne.mp hFinB)
+            obtain ⟨h1, h1Le, hmeas⟩ := bv64_measure_sub1 hj5aLt (Nat.lt_of_le_of_lt hg1p hPpLt64)
+            exact ih5a _ hmeas ⟨h1.symm ▸ Nat.le_succ_of_le hj5aGe, h1Le, h2F,
+              h1.symm ▸ primalLoop5a_lower_step hj5aGe hj5aP hregC hreg1 hreg2 h2F,
+              h1.symm ▸ hl1', h1.symm ▸ hl2'⟩
+          · refine wp_join0_same True (fun _ _ => ?_) (fun Je2 hJe2 => ?_)
+            · -- `else if (kd == 2 && gw > 0)`
+              fsteps_straight
+              refine wp_join_same (ts := [f64]) (fun xs => P_l2 xs.1)
+                (fun _ (x, ()) hx => by fsteps_straight; exact hJc (l1Lo, x, ()) ⟨hl1Skip, hx⟩)
+                (fun Jc' hJc' => ?_)
+              fsteps_straight
+              refine wp_jnz_split (fun _ => ?_)
+                (fun _ => by fsteps_straight; exact hJc' (l2sqLo, ()) hl2Skip)
+              fsteps_straight
+              refine wp_jnz_split (fun _ => ?_)
+                (fun _ => by fsteps_straight; exact hJc' (l2sqLo, ()) hl2Skip)
+              fsteps_straight
+              refine head_wp_call rfl (hMulLo _ _ _ X fun b2 hb2 => ?_)
+              fsteps_straight
+              refine wp_join_same (ts := [f64]) (fun xs => P_l2 xs.1)
+                (fun _ (x, ()) hx => by fsteps_straight; exact hJc' (x, ()) hx) (fun _ hJt1 => ?_)
+              fsteps_straight
+              refine wp_jnz_split (fun _ => ?_)
+                (fun _ => by fsteps_straight; exact hJt1 (l2sqLo, ()) hl2Skip)
+              fsteps_straight
+              refine wp_jnz_split (fun _ => ?_)
+                (fun _ => by fsteps_straight; exact hJt1 (l2sqLo, ()) hl2Skip)
+              fsteps_straight
+              refine head_wp_call rfl (hAddLo _ _ _ X fun nl2 hnl2 => ?_)
+              fsteps_straight
+              refine wp_join_same (ts := [f64]) (fun xs => P_l2 xs.1)
+                (fun _ (x, ()) hx => by fsteps_straight; exact hJt1 (x, ()) hx) (fun _ hJt2 => ?_)
+              fsteps_straight
+              refine wp_jnz_split (fun hFinB => ?_)
+                (fun _ => by fsteps_straight; exact hJt2 (l2sqLo, ()) hl2Skip)
+              fsteps_straight
+              refine wp_jnz_split (fun hGtB => ?_)
+                (fun _ => by fsteps_straight; exact hJt2 (l2sqLo, ()) hl2Skip)
+              fsteps_straight
+              have hnl2F : f64IsFinite nl2 = true :=
+                (f64IsFinite_iff_expMask nl2).mpr (bne_iff_ne.mp hFinB)
+              have hnl2Pos : 0 < f64ValRat nl2 := (fcmpLeaf_gt_zero_iff hnl2F).mp hGtB
+              exact hJt2 (nl2, ())
+                (primalL2_lower_acc_step hj5aGe hj5aP hbjV hl2C.2.2 hb2 hnl2 hnl2F hnl2Pos)
+            · -- `if (kd == 1 && gw > 0)`
+              fsteps_straight
+              refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hJe2 trivial)
+              fsteps_straight
+              refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hJe2 trivial)
+              fsteps_straight
+              refine head_wp_call rfl (hAddLo _ _ _ X fun nl1 hnl1 => ?_)
+              fsteps_straight
+              refine wp_join_same (ts := [f64]) (fun xs => P_l1 xs.1)
+                (fun _ (x, ()) hx => by fsteps_straight; exact hJc (x, l2sqLo, ()) ⟨hx, hl2Skip⟩)
+                (fun _ hJt => ?_)
+              fsteps_straight
+              refine wp_jnz_split (fun hFinB => ?_)
+                (fun _ => by fsteps_straight; exact hJt (l1Lo, ()) hl1Skip)
+              fsteps_straight
+              refine wp_jnz_split (fun hGtB => ?_)
+                (fun _ => by fsteps_straight; exact hJt (l1Lo, ()) hl1Skip)
+              fsteps_straight
+              have hnl1F : f64IsFinite nl1 = true :=
+                (f64IsFinite_iff_expMask nl1).mpr (bne_iff_ne.mp hFinB)
+              have hnl1Pos : 0 < f64ValRat nl1 := (fcmpLeaf_gt_zero_iff hnl1F).mp hGtB
+              exact hJt (nl1, ())
+                (primalL1_lower_acc_step hj5aGe hj5aP hbjV hl1C.2.2 hnl1 hnl1F hnl1Pos)
+        · -- Join B entry: `rho[j] > 0.0 && bj != 0.0`
+          fsteps_straight
+          refine wp_pl_ld_prob 7 ps.pRho hm4 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_rho j5a hm4 rfl hjrho ?_
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJr2 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJr2 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine head_wp_call rfl (hMulLo _ _ _ X fun b2 hb2 => ?_)
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_reg2 xs.1)
+            (fun _ (x, ()) hx => by fsteps_straight; exact hJr2 (x, ()) hx) (fun _ hJt1 => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt1 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt1 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine wp_pl_ld_prob 7 ps.pRho hm4 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_rho j5a hm4 rfl hjrho ?_
+          fsteps_straight
+          refine head_wp_call rfl (hMulLo _ _ _ X fun rb2 hrb2 => ?_)
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_reg2 xs.1)
+            (fun _ (x, ()) hx => by fsteps_straight; exact hJt1 (x, ()) hx) (fun _ hJt2 => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt2 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt2 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine head_wp_call rfl (hMulLo _ _ _ X fun halfRb2 hhalfRb2 => ?_)
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_reg2 xs.1)
+            (fun _ (x, ()) hx => by fsteps_straight; exact hJt2 (x, ()) hx) (fun _ hJt3 => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt3 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt3 (reg1, ()) hReg2Skip)
+          fsteps_straight
+          refine head_wp_call rfl (hAddLo _ _ _ X fun reg2 hadd2 => ?_)
+          fsteps_straight
+          have hrhoV : f64ValRat (pb.rhoWs[j5a.toNat]'hjrho) = P.rho cF := by
+            rw [getElem_eq_getD pb.rhoWs 0#64 hjrho rfl]; exact hC_j.2.2.2.2.2.1
+          exact hJt3 (reg2, ()) (primalCoordRho_lower_pos cF hbjV hrhoV hb2 hrb2 hhalfRb2 hadd2)
+      · -- Join A entry: `if (bj > 0 && lp > 0) ... else if (bj < 0 && ln > 0) ...`
+        refine wp_join0_same True (fun _ _ => ?_) (fun Je1 hJe1 => ?_)
+        · -- `else if (bj < 0 && ln > 0)`
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_reg1 xs.1)
+            (fun _ (x, ()) hx => by fsteps_straight; exact hJr1 (x, ()) hx) (fun Jr1' hJr1' => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun hbLtB => ?_)
+            (fun _ => by fsteps_straight; exact hJr1' (regC, ()) hReg1Skip)
+          fsteps_straight
+          refine wp_pl_ld_prob 6 ps.pLamNeg hm4 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_ln j5a hm4 rfl hjln ?_
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJr1' (regC, ()) hReg1Skip)
+          fsteps_straight
+          refine wp_pl_ld_prob 6 ps.pLamNeg hm4 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_ln j5a hm4 rfl hjln ?_
+          fsteps_straight
+          refine head_wp_call rfl (hMulLo _ _ _ X fun prod hprod => ?_)
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_reg1 xs.1)
+            (fun _ (x, ()) hx => by fsteps_straight; exact hJr1' (x, ()) hx) (fun _ hJt => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt (regC, ()) hReg1Skip)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt (regC, ()) hReg1Skip)
+          fsteps_straight
+          refine head_wp_call rfl (hAddLo _ _ _ X fun reg1 hadd1 => ?_)
+          fsteps_straight
+          have hlnV : f64ValRat (pb.lnWs[j5a.toNat]'hjln) = P.lamNeg cF := by
+            rw [getElem_eq_getD pb.lnWs 0#64 hjln rfl]; exact hC_j.2.2.2.1
+          have hbNeg : f64ValRat (betaWs[j5a.toNat]'hjb) < 0 :=
+            (fcmpLeaf_lt_zero_iff hbjF).mp hbLtB
+          exact hJt (reg1, ()) (primalCoordL1_lower_neg cF hbNeg hbjV hlnV hprod hadd1)
+        · -- `if (bj > 0 && lp > 0)`
+          fsteps_straight
+          refine wp_jnz_split (fun hbGtB => ?_) (fun _ => by fsteps_straight; exact hJe1 trivial)
+          fsteps_straight
+          refine wp_pl_ld_prob 5 ps.pLamPos hm4 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_lp j5a hm4 rfl hjlp ?_
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hJe1 trivial)
+          fsteps_straight
+          refine wp_pl_ld_prob 5 ps.pLamPos hm4 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_lp j5a hm4 rfl hjlp ?_
+          fsteps_straight
+          refine head_wp_call rfl (hMulLo _ _ _ X fun prod hprod => ?_)
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_reg1 xs.1)
+            (fun _ (x, ()) hx => by fsteps_straight; exact hJr1 (x, ()) hx) (fun _ hJt => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt (regC, ()) hReg1Skip)
+          fsteps_straight
+          refine wp_jnz_split (fun _ => ?_)
+            (fun _ => by fsteps_straight; exact hJt (regC, ()) hReg1Skip)
+          fsteps_straight
+          refine head_wp_call rfl (hAddLo _ _ _ X fun reg1 hadd1 => ?_)
+          fsteps_straight
+          have hlpV : f64ValRat (pb.lpWs[j5a.toNat]'hjlp) = P.lamPos cF := by
+            rw [getElem_eq_getD pb.lpWs 0#64 hjlp rfl]; exact hC_j.2.1
+          have hbPos : 0 < f64ValRat (betaWs[j5a.toNat]'hjb) :=
+            (fcmpLeaf_gt_zero_iff hbjF).mp hbGtB
+          exact hJt (reg1, ()) (primalCoordL1_lower_pos cF hbPos hbjV hlpV hprod hadd1)
+    · -- Exit Loop 5a (`j5a = g1`): group penalty!
+      have hj5aEq : j5a.toNat = P.g1 gF := eq_of_le_of_not_ult hg1Eq hj5aLe hGeB
       rw [hj5aEq] at hregC hl1C hl2C
       dsimp only
       fsplit_wp (pl_grp_pen_wp hAddLo hMulLo hSqrtLo hQ_ninf hgLt hkdDec hgwV hregC hl1C hl2C
@@ -854,182 +1171,200 @@ private theorem pl_reg_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
   have hVal0 := hVal
   rcases hVal with ⟨_, hPp, hPng, _, _, _, _, _, _, _, _,
     _, _, _, _, _, _, _, hgL, _, _, _, hGpos, hGzero⟩
-  have hm4u := hm4; dsimp only [PlMem] at hm4u
-  sym =>
-    fcall hMulLo; rename_i fit_lo hfitLo
-    fsteps_nogrp
-    · ftactic =>
-        have hfitF0 : f64IsFinite fit_lo = true :=
-          (f64IsFinite_iff_expMask fit_lo).mpr (by assumption)
-        -- Join `fit_lo'` after `if (fit_lo < 0.0) fit_lo = 0.0`
-        refine wp_join_same_eb (ts := [f64])
-          (fun xs => f64IsFinite xs.1 = true ∧ f64ValRat xs.1 ≤ (1 / 2) * normSq (P.res β))
-          (fun Jf hJf => ?_) (fun _ (fit_lo', ()) ⟨_, hFitBd⟩ => ?_)
-        · sym =>
-            fsteps
-            · tactic => exact ⟨f64IsFinite_zero, primalFit_lower_zero⟩
-            · tactic => exact ⟨hfitF0, primalFit_lower_finish hr2Inv hfitLo hfitF0⟩
-        -- Join for `ng = bwen_eff_n_groups(prob)`
-        peel_blocks
-        refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.effNg)
-          (fun Jng hJng => ?_) (fun _ (ng, ()) hngEq => ?_)
-        · sym =>
-            fsteps
-            · tactic =>
-                have h0 : ps.nGroups = 0#64 := by assumption
-                have hP0 : P.ng = 0 := by rw [← hPng, h0]; rfl
-                simp only [hP0, beq_self_eq_true, ↓reduceIte]; rfl
-            · tactic =>
-                have hne : ps.nGroups ≠ 0#64 := by assumption
-                have hPne : (P.ng == 0) = false :=
-                  beq_false_of_ne fun h => hne (BitVec.eq_of_toNat_eq (hPng.trans h))
-                simp only [hPne, Bool.false_eq_true, ↓reduceIte]
-                exact hPng
-        -- Loop 5: `while (g < ng)` over blocks
-        peel_blocks; dsimp only at hngEq
-        refine wp_loop_inv_same (ts := [i64, f64, i64])
-          (fun (_, reg_lo, g, ()) => g.toNat ≤ P.effNg ∧
-            f64IsFinite reg_lo = true ∧
-            ∀ sβ : Fin P.effNg → Rat, P.NormBounds β sβ →
-              f64ValRat reg_lo ≤
-                finSum (fun k : Fin P.effNg =>
-                  if k.val < g.toNat then P.blockPen k β (sβ k) else 0))
-          (fun (_, _, g, ()) => P.effNg - g.toNat)
-          (fun J5 hJ5 => ?_) (fun J5 (j5, reg_lo, g, ()) hinv5 ih5 => ?_)
-        · sym =>
-            fsteps
-            tactic =>
-              refine ⟨Nat.zero_le _, f64IsFinite_zero, fun sβ _ => ?_⟩
-              change f64ValRat 0#64 ≤ finSum (fun k : Fin P.effNg =>
-                if k.val < 0 then P.blockPen k β (sβ k) else 0)
-              rw [f64ValRat_zero, finSum_congr (g := fun _ => (0 : Rat)) (fun _ => by simp),
-                finSum_zero]
-              exact Rat.le_refl
-        rcases hinv5 with ⟨hgLe, hregLoF, hregInv⟩
-        sym =>
-          fsteps_nogrp
-          · -- Loop 5 body (`g < ng`): 4 group getters + Loop 5a + block penalty
-            ftactic =>
-              have hgLt : g.toNat < P.effNg := by
-                unfold UnifiedProb.effNg; rw [← hngEq]; assumption
-              let gF : Fin P.effNg := ⟨g.toNat, hgLt⟩
-              have hngPosIff : ps.nGroups ≠ 0#64 → 0 < P.ng := fun hne => by
-                have : ps.nGroups.toNat ≠ 0 := fun h => hne (BitVec.eq_of_toNat_eq h); omega
-              have hng0Iff : ps.nGroups = 0#64 → P.ng = 0 := fun h0 => by rw [← hPng, h0]; rfl
-              have hEffLt : ps.nGroups ≠ 0#64 → g.toNat < P.ng := fun hne => by
-                have hPngPos := hngPosIff hne
-                have h := hgLt; unfold UnifiedProb.effNg at h
-                have hneB : (P.ng == 0) = false := beq_false_of_ne (by omega)
-                simp only [hneB, Bool.false_eq_true, ↓reduceIte] at h; exact h
-              -- Getter 1: `g0 = bwen_grp_start(prob, g)`
-              refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.g0 gF)
-                (fun Jg0 hJg0 => ?_) (fun _ (g0, ()) hg0Eq => ?_)
-              · by_cases hng0 : ps.nGroups = 0#64
-                · sym =>
-                    fsteps
-                    tactic =>
-                      have hP0 := hng0Iff hng0
-                      have hg0Val : gF.val = 0 := by
-                        have := gF.isLt; unfold UnifiedProb.effNg at this
-                        simp only [hP0, beq_self_eq_true, ↓reduceIte] at this; omega
-                      have hEq0 : gF.castSucc = ⟨0, Nat.zero_lt_succ _⟩ :=
-                        Fin.ext (by simp [hg0Val])
-                      unfold UnifiedProb.g0; rw [hEq0, (hGzero hP0).1]; rfl
-                · have hPngPos := hngPosIff hng0
-                  have ⟨hgpL, _, _⟩ := hgL hPngPos
-                  have hgLtNg := hEffLt hng0
-                  have hm4g := hm4u; clear hm4u; simp only [hng0, ↓reduceIte] at hm4g
-                  sym =>
-                    fsteps
-                    tactic =>
-                      rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32
-                        (i := g.toNat) (j := g.toNat) (by omega) rfl]
-                      exact (hGpos hPngPos).1 gF.castSucc
-              -- Getter 2: `g1 = bwen_grp_end(prob, g)`
-              peel_blocks; dsimp only at hg0Eq
-              refine wp_join_same_eb (ts := [i64]) (fun xs => xs.1.toNat = P.g1 gF)
-                (fun Jg1 hJg1 => ?_) (fun _ (g1, ()) hg1Eq => ?_)
-              · by_cases hng0 : ps.nGroups = 0#64
-                · sym =>
-                    fsteps
-                    tactic =>
-                      have hP0 := hng0Iff hng0
-                      have hg0Val : gF.val = 0 := by
-                        have := gF.isLt; unfold UnifiedProb.effNg at this
-                        simp only [hP0, beq_self_eq_true, ↓reduceIte] at this; omega
-                      have hEqS : gF.succ = ⟨P.effNg, Nat.lt_succ_self _⟩ := by
-                        apply Fin.ext; unfold UnifiedProb.effNg
-                        simp only [Fin.val_succ, hg0Val, hP0, beq_self_eq_true, ↓reduceIte]
-                      unfold UnifiedProb.g1; rw [hEqS, (hGzero hP0).2.1, hPp]
-                · have hPngPos := hngPosIff hng0
-                  have ⟨hgpL, _, _⟩ := hgL hPngPos
-                  have hgLtNg := hEffLt hng0
-                  have hm4g := hm4u; clear hm4u; simp only [hng0, ↓reduceIte] at hm4g
-                  sym =>
-                    fsteps
-                    tactic =>
-                      rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32
-                        (i := g.toNat + 1) (j := g.toNat + 1) (by omega) rfl]
-                      exact (hGpos hPngPos).1 gF.succ
-              -- Getter 3: `kd = bwen_grp_kind(prob, g)`
-              peel_blocks; dsimp only at hg1Eq
-              refine wp_join_same_eb (ts := [i32])
+  fsteps_straight
+  refine head_wp_call rfl (hMulLo _ _ _ X fun fit_lo hfitLo => ?_)
+  fsteps_straight
+  refine wp_jnz_split (fun hFitFinB => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+  have hfitF0 : f64IsFinite fit_lo = true :=
+    (f64IsFinite_iff_expMask fit_lo).mpr (bne_iff_ne.mp hFitFinB)
+  fsteps_straight
+  -- Join `fit_lo'` after `if (fit_lo < 0.0) fit_lo = 0.0`
+  refine wp_join_same (ts := [f64])
+    (fun xs => f64IsFinite xs.1 = true ∧ f64ValRat xs.1 ≤ (1 / 2) * normSq (P.res β))
+    (fun _ (fit_lo', ()) ⟨_, hFitBd⟩ => ?_) (fun Jf hJf => ?_)
+  · -- Join for `ng = bwen_eff_n_groups(prob)`
+    fsteps_straight
+    refine wp_join_same (ts := [i64]) (fun xs => xs.1.toNat = P.effNg)
+      (fun _ (ng, ()) hngEq => ?_) (fun Jng hJng => ?_)
+    · -- Loop 5: `while (g < ng)` over blocks
+      fsteps_straight
+      refine wp_loop_inv_same (ts := [i64, f64, i64])
+        (fun (_, reg_lo, g, ()) => g.toNat ≤ P.effNg ∧
+          f64IsFinite reg_lo = true ∧
+          ∀ sβ : Fin P.effNg → Rat, P.NormBounds β sβ →
+            f64ValRat reg_lo ≤
+              finSum (fun k : Fin P.effNg =>
+                if k.val < g.toNat then P.blockPen k β (sβ k) else 0))
+        (fun (_, _, g, ()) => P.effNg - g.toNat)
+        (fun J5 hJ5 => ?_) (fun J5 (j5, reg_lo, g, ()) hinv5 ih5 => ?_)
+      · fsteps_straight
+        refine hJ5 (j3, 0#64, 0#64, ()) ⟨Nat.zero_le _, f64IsFinite_zero, fun sβ _ => ?_⟩
+        rw [f64ValRat_zero, finSum_congr (g := fun _ => (0 : Rat)) (fun _ => by simp), finSum_zero]
+        exact Rat.le_refl
+      · rcases hinv5 with ⟨hgLe, hregLoF, hregInv⟩
+        fsteps_straight
+        refine wp_jnz_split (fun hLtB => ?_) (fun hGeB => ?_)
+        · -- Loop 5 body (`g < ng`): 4 group getters + Loop 5a + block penalty
+          have hgLt : g.toNat < P.effNg := hngEq ▸ (decide_eq_true_iff.mp hLtB)
+          let gF : Fin P.effNg := ⟨g.toNat, hgLt⟩
+          have hngPosIff : ps.nGroups ≠ 0#64 → 0 < P.ng := fun hne =>
+            Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq (hPng.trans h0))
+          have hng0Iff : ps.nGroups = 0#64 → P.ng = 0 := fun h0 => by rw [← hPng, h0]; rfl
+          have hEffLt : ps.nGroups ≠ 0#64 → g.toNat < P.ng := fun hne => by
+            have h := hgLt; unfold UnifiedProb.effNg at h
+            have hneB : (P.ng == 0) = false := beq_false_of_ne (Nat.ne_of_gt (hngPosIff hne))
+            simp only [hneB, Bool.false_eq_true, ↓reduceIte] at h; exact h
+          have hg0OfP0 : P.ng = 0 → gF.val = 0 := fun hP0 => by
+            have h := gF.isLt; unfold UnifiedProb.effNg at h
+            simp only [hP0, beq_self_eq_true, ↓reduceIte] at h
+            exact Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ h)
+          fsteps_straight
+          -- Getter 1: `g0 = bwen_grp_start(prob, g)`
+          refine wp_join_same (ts := [i64]) (fun xs => xs.1.toNat = P.g0 gF)
+            (fun _ (g0, ()) hg0Eq => ?_) (fun Jg0 hJg0 => ?_)
+          · -- Getter 2: `g1 = bwen_grp_end(prob, g)`
+            fsteps_straight
+            refine wp_join_same (ts := [i64]) (fun xs => xs.1.toNat = P.g1 gF)
+              (fun _ (g1, ()) hg1Eq => ?_) (fun Jg1 hJg1 => ?_)
+            · -- Getter 3: `kd = bwen_grp_kind(prob, g)`
+              fsteps_straight
+              refine wp_join_same (ts := [i32])
                 (fun xs => decodeBlockKind xs.1.toNat = some (P.gKind gF))
-                (fun Jkd hJkd => ?_) (fun _ (kd, ()) hkdDec => ?_)
-              · by_cases hng0 : ps.nGroups = 0#64
-                · sym =>
-                    fsteps
-                    tactic => have hP0 := hng0Iff hng0; rw [((hGzero hP0).2.2 gF).1]; rfl
-                · have hPngPos := hngPosIff hng0
-                  have ⟨_, hgkL, _⟩ := hgL hPngPos
-                  have hgLtNg := hEffLt hng0
-                  have hm4g := hm4u; clear hm4u; simp only [hng0, ↓reduceIte] at hm4g
-                  sym =>
-                    fsteps
-                    tactic =>
-                      rw [getElem_eq_getD pb.gKindWs 0#32 (i := g.toNat) (j := g.toNat) (by omega)
-                        rfl]
-                      exact ((hGpos hPngPos).2 gF).1
-              -- Getter 4: `gw = bwen_grp_weight(prob, g)`
-              peel_blocks; dsimp only at hkdDec
-              refine wp_join_same_eb (ts := [f64])
-                (fun xs => f64IsFinite xs.1 = true ∧ f64ValRat xs.1 = P.gWeight gF)
-                (fun Jgw hJgw => ?_) (fun _ (gw, ()) ⟨_, hgwV⟩ => ?_)
-              · by_cases hng0 : ps.nGroups = 0#64
-                · sym =>
-                    fsteps
-                    tactic =>
-                      have hP0 := hng0Iff hng0
-                      refine ⟨f64IsFinite_zero, ?_⟩
-                      change f64ValRat 0#64 = P.gWeight gF
-                      rw [f64ValRat_zero, ((hGzero hP0).2.2 gF).2]
-                · have hPngPos := hngPosIff hng0
-                  have ⟨_, _, hgwL⟩ := hgL hPngPos
-                  have hgLtNg := hEffLt hng0
-                  have hm4g := hm4u; clear hm4u; simp only [hng0, ↓reduceIte] at hm4g
-                  sym =>
-                    fsteps
-                    tactic =>
-                      rw [getElem_eq_getD pb.gWws 0#64 (i := g.toNat) (j := g.toNat) (by omega) rfl]
-                      exact ⟨((hGpos hPngPos).2 gF).2.1, ((hGpos hPngPos).2 gF).2.2⟩
-              -- Loop 5a + group penalty
-              peel_blocks; dsimp only at hgwV ⊢
-              fsplit_wp (pl_grp_inner_wp hAddLo hMulLo hSqrtLo hVal0 hbetaL hBetaFin hm4
-                hQ_ninf hgLt hg0Eq hg1Eq hkdDec hgwV hregLoF hregInv ih5)
-          -- Exit Loop 5 (`g = ng`): `P_lo = f64_add_lo(fit_lo', reg_lo)`
-          fcall hAddLo; rename_i pLo hpLo
-          fsteps
-          · tactic =>
-              have hpLoF : f64IsFinite pLo = true :=
-                (f64IsFinite_iff_expMask pLo).mpr (by assumption)
-              have hgNot : ¬g.toNat < P.effNg := by
-                unfold UnifiedProb.effNg; rw [← hngEq]; assumption
-              have hgEq : g.toNat = P.effNg := nat_eq_of_le_not_lt hgLe hgNot
-              rw [hgEq] at hregInv
-              exact hRetFin rWs3 aWs3 pLo _ hrL3 haL3 (by dsimp only [PlMem]; framecalc)
-                ⟨hBetaFin, hBoxFeas, primalFinal_lower_obj hFitBd hregInv hpLo hpLoF⟩
-          · tactic => exact hQ_ninf
-    · tactic => exact hQ_ninf
+                (fun _ (kd, ()) hkdDec => ?_) (fun Jkd hJkd => ?_)
+              · -- Getter 4: `gw = bwen_grp_weight(prob, g)`
+                fsteps_straight
+                refine wp_join_same (ts := [f64])
+                  (fun xs => f64IsFinite xs.1 = true ∧ f64ValRat xs.1 = P.gWeight gF)
+                  (fun _ (gw, ()) ⟨_, hgwV⟩ => ?_) (fun Jgw hJgw => ?_)
+                · fsteps_straight
+                  dsimp only at hgwV ⊢
+                  fsplit_wp (pl_grp_inner_wp hAddLo hMulLo hSqrtLo hVal0 hbetaL hBetaFin hm4
+                    hQ_ninf hgLt hg0Eq hg1Eq hkdDec hgwV hregLoF hregInv ih5)
+                · fsteps_straight
+                  refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
+                  fsteps_straight
+                  refine wp_jnz_split (fun h0B => ?_) (fun hNeB => ?_)
+                  · fsteps_straight
+                    have hP0 := hng0Iff (beq_iff_eq.mp h0B)
+                    exact hJgw (0#64, ()) ⟨f64IsFinite_zero, by
+                      rw [f64ValRat_zero, ((hGzero hP0).2.2 gF).2]⟩
+                  · have hne : ps.nGroups ≠ 0#64 := beq_eq_false_iff_ne.mp hNeB
+                    have hPngPos := hngPosIff hne
+                    have hgwL := (hgL hPngPos).2.2
+                    have hgW : g.toNat < pb.gWws.length := hgwL.symm ▸ hEffLt hne
+                    fsteps_straight
+                    refine wp_pl_ld_prob 12 ps.pGroupW hm4 rfl (by decide) rfl ?_
+                    fsteps_straight
+                    refine wp_pl_ld_gW g hm4 hne rfl hgW ?_
+                    fsteps_straight
+                    exact hJgw _ (by
+                      rw [getElem_eq_getD pb.gWws 0#64 hgW rfl]
+                      exact ⟨((hGpos hPngPos).2 gF).2.1, ((hGpos hPngPos).2 gF).2.2⟩)
+              · fsteps_straight
+                refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
+                fsteps_straight
+                refine wp_jnz_split (fun h0B => ?_) (fun hNeB => ?_)
+                · fsteps_straight
+                  have hP0 := hng0Iff (beq_iff_eq.mp h0B)
+                  exact hJkd (0#32, ()) (by rw [((hGzero hP0).2.2 gF).1]; rfl)
+                · have hne : ps.nGroups ≠ 0#64 := beq_eq_false_iff_ne.mp hNeB
+                  have hPngPos := hngPosIff hne
+                  have hgkL := (hgL hPngPos).2.1
+                  have hgK : g.toNat < pb.gKindWs.length := hgkL.symm ▸ hEffLt hne
+                  fsteps_straight
+                  refine wp_pl_ld_prob 11 ps.pGroupKind hm4 rfl (by decide) rfl ?_
+                  fsteps_straight
+                  refine wp_pl_ld_gKind g hm4 hne rfl hgK ?_
+                  fsteps_straight
+                  exact hJkd _ (by
+                    rw [getElem_eq_getD pb.gKindWs 0#32 hgK rfl]; exact ((hGpos hPngPos).2 gF).1)
+            · fsteps_straight
+              refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
+              fsteps_straight
+              refine wp_jnz_split (fun h0B => ?_) (fun hNeB => ?_)
+              · fsteps_straight
+                refine wp_pl_ld_prob 1 ps.p hm4 rfl (by decide) rfl ?_
+                fsteps_straight
+                have hP0 := hng0Iff (beq_iff_eq.mp h0B)
+                have hEqS : gF.succ = ⟨P.effNg, Nat.lt_succ_self _⟩ := by
+                  apply Fin.ext; unfold UnifiedProb.effNg
+                  simp only [Fin.val_succ, hg0OfP0 hP0, hP0, beq_self_eq_true, ↓reduceIte]
+                exact hJg1 (ps.p, ()) (by unfold UnifiedProb.g1; rw [hEqS, (hGzero hP0).2.1, hPp])
+              · have hne : ps.nGroups ≠ 0#64 := beq_eq_false_iff_ne.mp hNeB
+                have hPngPos := hngPosIff hne
+                have hgpL := (hgL hPngPos).1
+                have hgLtNg := hEffLt hne
+                have hg1ToNat : (g + 1#64).toNat = g.toNat + 1 :=
+                  bv64_add1_toNat g
+                    (lt_pow64_sub1_of_lt_dim (Nat.lt_of_lt_of_le hgLtNg P.hng) P.hp.2)
+                have hgP1 : (g + 1#64).toNat < pb.gPtrWs.length :=
+                  hg1ToNat.symm ▸ hgpL.symm ▸ Nat.add_lt_add_right hgLtNg 1
+                fsteps_straight
+                refine wp_pl_ld_prob 10 ps.pGroupPtr hm4 rfl (by decide) rfl ?_
+                fsteps_straight
+                refine wp_pl_ld_gPtr (g + 1#64) hm4 hne rfl hgP1 ?_
+                fsteps_straight
+                exact hJg1 _ (by
+                  rw [setWidth64_toNat_32,
+                    getElem_eq_getD pb.gPtrWs 0#32 hgP1 hg1ToNat]
+                  exact (hGpos hPngPos).1 gF.succ)
+          · fsteps_straight
+            refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
+            fsteps_straight
+            refine wp_jnz_split (fun h0B => ?_) (fun hNeB => ?_)
+            · fsteps_straight
+              have hP0 := hng0Iff (beq_iff_eq.mp h0B)
+              have hEq0 : gF.castSucc = ⟨0, Nat.zero_lt_succ _⟩ := Fin.ext (by simp [hg0OfP0 hP0])
+              exact hJg0 (0#64, ()) (by unfold UnifiedProb.g0; rw [hEq0, (hGzero hP0).1]; rfl)
+            · have hne : ps.nGroups ≠ 0#64 := beq_eq_false_iff_ne.mp hNeB
+              have hPngPos := hngPosIff hne
+              have hgpL := (hgL hPngPos).1
+              have hgP0 : g.toNat < pb.gPtrWs.length :=
+                hgpL.symm ▸ Nat.lt_succ_of_lt (hEffLt hne)
+              fsteps_straight
+              refine wp_pl_ld_prob 10 ps.pGroupPtr hm4 rfl (by decide) rfl ?_
+              fsteps_straight
+              refine wp_pl_ld_gPtr g hm4 hne rfl hgP0 ?_
+              fsteps_straight
+              exact hJg0 _ (by
+                rw [setWidth64_toNat_32, getElem_eq_getD pb.gPtrWs 0#32 hgP0 rfl]
+                exact (hGpos hPngPos).1 gF.castSucc)
+        · -- Exit Loop 5 (`g = ng`): `P_lo = f64_add_lo(fit_lo', reg_lo)`
+          have hgEq : g.toNat = P.effNg := eq_of_le_of_not_ult hngEq hgLe hGeB
+          fsteps_straight
+          refine head_wp_call rfl (hAddLo _ _ _ X fun pLo hpLo => ?_)
+          fsteps_straight
+          refine wp_jnz_split (fun hFinB => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+          fsteps_straight
+          have hpLoF : f64IsFinite pLo = true :=
+            (f64IsFinite_iff_expMask pLo).mpr (bne_iff_ne.mp hFinB)
+          rw [hgEq] at hregInv
+          exact hRetFin rWs3 aWs3 pLo m3 hrL3 haL3 hm4
+            ⟨hBetaFin, hBoxFeas, primalFinal_lower_obj hFitBd hregInv hpLo hpLoF⟩
+    · -- Entry of `ng = bwen_eff_n_groups(prob)`
+      fsteps_straight
+      refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
+      fsteps_straight
+      refine wp_jnz_split (fun h0B => ?_) (fun hNeB => ?_)
+      · fsteps_straight
+        have hP0 : P.ng = 0 := by rw [← hPng, beq_iff_eq.mp h0B]; rfl
+        exact hJng (1#64, ()) (by
+          unfold UnifiedProb.effNg; simp only [hP0, beq_self_eq_true, ↓reduceIte]; rfl)
+      · fsteps_straight
+        refine wp_pl_ld_prob 2 ps.nGroups hm4 rfl (by decide) rfl ?_
+        fsteps_straight
+        have hne : ps.nGroups ≠ 0#64 := beq_eq_false_iff_ne.mp hNeB
+        have hPne : (P.ng == 0) = false :=
+          beq_false_of_ne fun h => hne (BitVec.eq_of_toNat_eq (hPng.trans h))
+        exact hJng (ps.nGroups, ()) (by
+          unfold UnifiedProb.effNg; simp only [hPne, Bool.false_eq_true, ↓reduceIte]; exact hPng)
+  · -- Entry of `if (fit_lo < 0.0) fit_lo = 0.0`
+    fsteps_straight
+    refine wp_jnz_split
+      (fun _ => by fsteps_straight; exact hJf (0#64, ()) ⟨f64IsFinite_zero, primalFit_lower_zero⟩)
+      (fun _ => by
+        fsteps_straight
+        exact hJf (fit_lo, ()) ⟨hfitF0, primalFit_lower_finish hr2Inv hfitLo hfitF0⟩)
 
 private theorem pl_fit_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr j3 nnz : BitVec 64}
@@ -1062,181 +1397,188 @@ private theorem pl_fit_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
   unfold plFitSub
   let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
   have hPn : ps.n.toNat = P.n := hVal.1
-  have hnM : P.n ≤ bwenMaxDim := P.hn.2
-  have hpM : P.p ≤ bwenMaxDim := P.hp.2
-  have hMaxDim : bwenMaxDim = 1048576 := rfl
-  have hPnLt64 : P.n < 2 ^ 64 := by omega
+  have hPnLt64 : P.n < 2 ^ 64 := lt_pow64_of_le_dim P.hn.2
   have hnnzLeP : nnz.toNat ≤ P.p := hOutFull.2.1
   have hrL3 : rWs3.length = P.n := hOutFull.2.2.1
   have haL3 : aWs3.length = P.n := hOutFull.2.2.2.1
-  have hnnzMax : nnz.toNat + 1 < 2 ^ 51 := by omega
-  have hm4u := hm4; dsimp only [PlMem] at hm4u
+  have hnnzLeDim : nnz.toNat ≤ bwenMaxDim := Nat.le_trans hnnzLeP P.hp.2
+  have hnnzMax : nnz.toNat + 1 < 2 ^ 51 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_right hnnzLeDim 1) (by decide)
+  have hnnzAdd1 : (nnz + 1#64).toNat = nnz.toNat + 1 :=
+    bv64_add1_toNat nnz (Nat.lt_of_le_of_lt (Nat.add_le_add_right hnnzLeDim 1) (by decide))
   -- Join after `if (nnz > 0ULL)` receiving `(coeff_hi, eta_term_hi)`
-  refine wp_join_same_eb (ts := [f64, f64])
+  refine wp_join_same (ts := [f64, f64])
     (fun xs => PrimalRumpCoeffs nnz.toNat xs.1 xs.2.1)
-    (fun Jc hJc => ?_) (fun _ (coeff_hi, eta_term_hi, ()) hCoeffs => ?_)
+    (fun _ (coeff_hi, eta_term_hi, ()) hCoeffs => ?_) (fun Jc hJc => ?_)
+  · -- Loop 4: `while (i < n)` accumulating `r2_lo`
+    fsteps_straight
+    refine wp_loop_inv_same (ts := [i64, f64])
+      (fun (i4, r2_lo, ()) => i4.toNat ≤ P.n ∧ f64IsFinite r2_lo = true ∧
+        f64ValRat r2_lo ≤ rangeSum 0 i4.toNat (fun k => ratSq (P.res β k)))
+      (fun (i4, _, ()) => P.n - i4.toNat)
+      (fun J4 hJ4 => ?_) (fun J4 (i4, r2_lo, ()) hinv4 ih4 => ?_)
+    · fsteps_straight
+      refine hJ4 (0#64, 0#64, ()) ⟨Nat.zero_le _, f64IsFinite_zero, ?_⟩
+      change f64ValRat 0#64 ≤ rangeSum 0 0 _
+      rw [rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl
+    · rcases hinv4 with ⟨hi4Le, hr2F, hr2Inv⟩
+      fsteps_straight
+      refine wp_jnz_split (fun hLtB => ?_) (fun hGeB => ?_)
+      · -- Loop 4 body (`i4 < n`)
+        have hi4Lt : i4.toNat < P.n := hPn ▸ (decide_eq_true_iff.mp hLtB)
+        have hir : i4.toNat < rWs3.length := hrL3.symm ▸ hi4Lt
+        have hia : i4.toNat < aWs3.length := haL3.symm ▸ hi4Lt
+        fsteps_straight
+        refine wp_pl_ld_r i4 hm4 rfl hir ?_
+        fsteps_straight
+        refine wp_pl_ld_a i4 hm4 rfl hia ?_
+        fsteps_straight
+        refine wp_join0_same True (fun _ _ => by fsteps_straight; exact hQ_ninf) (fun J hJ => ?_)
+        fsteps_straight
+        refine wp_jnz_split (fun hriFinB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+        fsteps_straight
+        refine wp_jnz_split (fun haiFinB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+        have hriF : f64IsFinite (rWs3[i4.toNat]'hir) = true :=
+          (f64IsFinite_iff_expMask _).mpr (bne_iff_ne.mp hriFinB)
+        have haiF : f64IsFinite (aWs3[i4.toNat]'hia) = true :=
+          (f64IsFinite_iff_expMask _).mpr (bne_iff_ne.mp haiFinB)
+        have hgr : rWs3[i4.toNat]'hir = rWs3.getD i4.toNat 0#64 :=
+          getElem_eq_getD rWs3 0#64 hir rfl
+        have hga : aWs3[i4.toNat]'hia = aWs3.getD i4.toNat 0#64 :=
+          getElem_eq_getD aWs3 0#64 hia rfl
+        have hRowI := primalResRowState_at_full hOutFull ⟨i4.toNat, hi4Lt⟩
+        rw [← hgr, ← hga] at hRowI
+        fsteps_straight
+        -- Join `r_abs_lo` after `if (nnz > 0ULL)`
+        refine wp_join_same (ts := [f64])
+          (fun xs => f64IsFinite xs.1 = true ∧
+            (0 ≤ f64ValRat xs.1 →
+              ratSq (f64ValRat xs.1) ≤ ratSq (P.res β ⟨i4.toNat, hi4Lt⟩)))
+          (fun _ (rAbsLo, ()) ⟨hrAbsF, hrAbsBd⟩ => ?_) (fun Jr hJr => ?_)
+        · -- Join `r2_lo'` after `if (r_abs_lo > 0.0)`
+          let P_r2 (r2' : BitVec 64) : Prop :=
+            f64IsFinite r2' = true ∧
+            f64ValRat r2' ≤ rangeSum 0 (i4.toNat + 1) (fun k => ratSq (P.res β k))
+          have hSkipR2 : P_r2 r2_lo := ⟨hr2F, primalFit_acc_skip_step hi4Lt hr2Inv⟩
+          fsteps_straight
+          refine wp_join_same (ts := [f64]) (fun xs => P_r2 xs.1)
+            (fun _ (r2', ()) hr2' => ?_) (fun Jr2 hJr2 => ?_)
+          · fsteps_straight
+            obtain ⟨hi1, hi1Le, hmeas⟩ := bv64_measure_sub1 hi4Lt hPnLt64
+            exact ih4 _ hmeas ⟨hi1Le, hr2'.1, hi1.symm ▸ hr2'.2⟩
+          · fsteps_straight
+            refine wp_jnz_split (fun hrAbsGtB => ?_)
+              (fun _ => by fsteps_straight; exact hJr2 (r2_lo, ()) hSkipR2)
+            have hrAbsPos : 0 < f64ValRat rAbsLo := (fcmpLeaf_gt_zero_iff hrAbsF).mp hrAbsGtB
+            fsteps_straight
+            refine head_wp_call rfl (hMulLo _ _ _ X fun sqLo hsqLo => ?_)
+            fsteps_straight
+            refine wp_join_same (ts := [f64]) (fun xs => P_r2 xs.1)
+              (fun _ (x, ()) hx => by fsteps_straight; exact hJr2 (x, ()) hx) (fun _ hJt1 => ?_)
+            fsteps_straight
+            refine wp_jnz_split (fun _ => ?_)
+              (fun _ => by fsteps_straight; exact hJt1 (r2_lo, ()) hSkipR2)
+            fsteps_straight
+            refine wp_jnz_split (fun _ => ?_)
+              (fun _ => by fsteps_straight; exact hJt1 (r2_lo, ()) hSkipR2)
+            fsteps_straight
+            refine head_wp_call rfl (hAddLo _ _ _ X fun r2New hr2New => ?_)
+            fsteps_straight
+            refine wp_jnz_split (fun hr2NewFinB => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+            have hr2NewF : f64IsFinite r2New = true :=
+              (f64IsFinite_iff_expMask r2New).mpr (bne_iff_ne.mp hr2NewFinB)
+            fsteps_straight
+            refine wp_join_same (ts := [f64]) (fun xs => P_r2 xs.1)
+              (fun _ (x, ()) hx => by fsteps_straight; exact hJt1 (x, ()) hx) (fun _ hJt2 => ?_)
+            fsteps_straight
+            refine wp_jnz_split
+              (fun _ => by
+                fsteps_straight; exact hJt2 (0#64, ()) ⟨f64IsFinite_zero, primalFit_acc_zero_step⟩)
+              (fun _ => by
+                fsteps_straight
+                exact hJt2 (r2New, ()) ⟨hr2NewF, primalFit_acc_lower_step hi4Lt hr2Inv hrAbsBd
+                  hrAbsPos hsqLo hr2New hr2NewF⟩)
+        · fsteps_straight
+          refine wp_jnz_split (fun hPosB => ?_) (fun hZeroB => ?_)
+          · have hnnzPos : 1 ≤ nnz.toNat := decide_eq_true_iff.mp hPosB
+            fsteps_straight
+            refine head_wp_call rfl (hMulHi _ _ _ X fun ca hca => ?_)
+            fsteps_straight
+            refine head_wp_call rfl (hAddHi _ _ _ X fun errI herrI => ?_)
+            fsteps_straight
+            refine wp_jnz_split (fun _ => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+            fsteps_straight
+            refine head_wp_call rfl (hSubLo _ _ _ X fun rAbsLo hrAbsLo => ?_)
+            fsteps_straight
+            refine wp_jnz_split (fun hrAbsFinB => ?_) (fun _ => by fsteps_straight; exact hQ_ninf)
+            fsteps_straight
+            have hrAbsF : f64IsFinite rAbsLo = true :=
+              (f64IsFinite_iff_expMask rAbsLo).mpr (bne_iff_ne.mp hrAbsFinB)
+            exact hJr (rAbsLo, ()) ⟨hrAbsF, primalFitRow_rump_lower_step hnnzPos hnnzMax
+              hRowI hCoeffs hriF haiF hca herrI hrAbsLo hrAbsF⟩
+          · fsteps_straight
+            have hnnz0 : nnz.toNat = 0 :=
+              Nat.eq_zero_of_le_zero (Nat.not_lt.mp (decide_eq_false_iff_not.mp hZeroB))
+            have hEq0 := primalResRowState_zero_eq (hnnz0 ▸ hRowI) hriF haiF
+            refine hJr _ ⟨by rwa [f64IsFinite_fabs], fun _ => ?_⟩
+            dsimp only [ivAbsMask] at hEq0
+            rw [hEq0.2.2]; exact Rat.le_refl
+      · -- Exit Loop 4 (`i4 = P.n`): `fit_lo` + Loop 5
+        have hi4Eq : i4.toNat = P.n := eq_of_le_of_not_ult hPn hi4Le hGeB
+        rw [hi4Eq] at hr2Inv
+        dsimp only
+        fsplit_wp (pl_reg_wp hAddLo hMulLo hSqrtLo hVal hbetaL hrL3 haL3 hBetaFin hBoxFeas
+          hr2Inv hm4 hQ_ninf hRetFin)
   · -- Entry: compute `coeff_hi`, `eta_term_hi` when `nnz > 0ULL`
-    sym =>
-      fsteps_nogrp
-      · fcall hMulHi; rename_i ku_hi hkuHi
-        fcall hMulHi; rename_i two_ku_hi h2kuHi
-        fcall hSubLo; rename_i denom_lo hdenLo
-        fsteps_nogrp
-        fstep
-        ftactic =>
-          have hNonfinC : J () m3 := by
-            apply hJ () m3
-            sym => fsteps; tactic => exact hQ_ninf
-          clear hJ
-          sym =>
-            fsteps_nogrp
-            fcall hDivHi; rename_i coeff_hi hcoeffHi
-            fsteps_nogrp
-            fcall hMulHi; rename_i eta_term_hi hetaHi
-            fsteps
-            tactic =>
-              have hdenF : f64IsFinite denom_lo = true :=
-                (f64IsFinite_iff_expMask denom_lo).mpr (by assumption)
-              have hdenPos : 0 < f64ValRat denom_lo :=
-                (fcmpLeaf_gt_zero_iff hdenF).mp (by assumption)
-              obtain ⟨_, h2kuF, hdenLe⟩ := hdenLo hdenF
-              obtain ⟨_, hkuF, h2kuLe⟩ := h2kuHi h2kuF
-              obtain ⟨_, _, hkuLe⟩ := hkuHi hkuF
-              have hkfExact := uitofp64_exact_lt_2_53 (nnz.toNat + 1) (by omega)
-              have hnnzExact := uitofp64_exact_lt_2_53 nnz.toNat (by omega)
-              change f64ValRat denom_lo ≤
-                f64ValRat 0x3FF0000000000000#64 - f64ValRat two_ku_hi at hdenLe
-              change f64ValRat 0x4000000000000000#64 * f64ValRat ku_hi ≤
-                f64ValRat two_ku_hi at h2kuLe
-              rw [f64ValRat_one] at hdenLe; rw [f64ValRat_two] at h2kuLe
-              change f64ValRat (f64OfInt ((nnz.toNat + 1 : Nat) : Int)) *
-                f64ValRat 0x3CA0000000000000#64 ≤ f64ValRat ku_hi at hkuLe
-              rw [hkfExact.2, f64ValRat_u64] at hkuLe
-              intro _
-              refine ⟨ku_hi, two_ku_hi, denom_lo, hdenPos, hkuLe, h2kuLe, hdenLe,
-                fun hcF => (hcoeffHi hcF).2.2.2, fun heF => ?_⟩
-              have heLe := (hetaHi heF).2.2
-              change f64ValRat (f64OfInt (nnz.toNat : Int)) *
-                f64ValRat 1#64 ≤ f64ValRat eta_term_hi at heLe
-              rw [hnnzExact.2, f64ValRat_ivEta] at heLe
-              exact heLe
-      · tactic =>
-          have h0n : (0 : BitVec 64).toNat = 0 := rfl
-          have hnnz0 : nnz.toNat = 0 := by omega
-          intro h; exact absurd h (by omega)
-  -- Loop 4: `while (i < n)` accumulating `r2_lo`
-  peel_blocks
-  refine wp_loop_inv_same (ts := [i64, f64])
-    (fun (i4, r2_lo, ()) => i4.toNat ≤ P.n ∧ f64IsFinite r2_lo = true ∧
-      f64ValRat r2_lo ≤ rangeSum 0 i4.toNat (fun k => ratSq (P.res β k)))
-    (fun (i4, _, ()) => P.n - i4.toNat)
-    (fun J4 hJ4 => ?_) (fun J4 (i4, r2_lo, ()) hinv4 ih4 => ?_)
-  · sym =>
-      fsteps
-      tactic =>
-        refine ⟨Nat.zero_le _, f64IsFinite_zero, ?_⟩
-        change f64ValRat 0#64 ≤ rangeSum 0 0 _
-        rw [rangeSum_empty, f64ValRat_zero]; exact Rat.le_refl
-  rcases hinv4 with ⟨hi4Le, hr2F, hr2Inv⟩
-  sym =>
-    fsteps_nogrp
-    · -- Loop 4 body: `!iv_is_finite(ri) || !iv_is_finite(ai)`
-      fstep
-      ftactic =>
-        have hi4Lt : i4.toNat < P.n := by omega
-        have hNonfinJ : J () m3 := by
-          apply hJ () m3
-          sym => fsteps; tactic => exact hQ_ninf
-        clear hJ
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            have hriF : f64IsFinite (rWs3[i4.toNat]'(by omega)) = true :=
-              (f64IsFinite_iff_expMask _).mpr (by assumption)
-            have haiF : f64IsFinite (aWs3[i4.toNat]'(by omega)) = true :=
-              (f64IsFinite_iff_expMask _).mpr (by assumption)
-            have hgr : rWs3[i4.toNat]'(by omega) = rWs3.getD i4.toNat 0#64 :=
-              getElem_eq_getD rWs3 0#64 (by omega) rfl
-            have hga : aWs3[i4.toNat]'(by omega) = aWs3.getD i4.toNat 0#64 :=
-              getElem_eq_getD aWs3 0#64 (by omega) rfl
-            have hRowI := primalResRowState_at_full hOutFull ⟨i4.toNat, hi4Lt⟩
-            rw [← hgr, ← hga] at hRowI
-            -- Join `r_abs_lo` after `if (nnz > 0ULL)`
-            refine wp_join_same_eb (ts := [f64])
-              (fun xs => f64IsFinite xs.1 = true ∧
-                (0 ≤ f64ValRat xs.1 →
-                  ratSq (f64ValRat xs.1) ≤ ratSq (P.res β ⟨i4.toNat, hi4Lt⟩)))
-              (fun Jr hJr => ?_) (fun _ (rAbsLo, ()) ⟨hrAbsF, hrAbsBd⟩ => ?_)
-            · sym =>
-                fsteps_nogrp
-                · fcall hMulHi; rename_i ca hca
-                  fcall hAddHi; rename_i errI herrI
-                  fsteps_nogrp
-                  · fcall hSubLo; rename_i rAbsLo hrAbsLo
-                    fsteps
-                    · tactic =>
-                        have h0n : (0 : BitVec 64).toNat = 0 := rfl
-                        have hnnzPos : 1 ≤ nnz.toNat := by omega
-                        have hrAbsF : f64IsFinite rAbsLo = true :=
-                          (f64IsFinite_iff_expMask rAbsLo).mpr (by assumption)
-                        exact ⟨hrAbsF, primalFitRow_rump_lower_step hnnzPos hnnzMax
-                          hRowI hCoeffs hriF haiF hca herrI hrAbsLo hrAbsF⟩
-                    · tactic => exact hQ_ninf
-                  · tactic => exact hQ_ninf
-                · tactic =>
-                    have h0n : (0 : BitVec 64).toNat = 0 := rfl
-                    have hnnz0 : nnz.toNat = 0 := by omega
-                    have hEq0 := primalResRowState_zero_eq (hnnz0 ▸ hRowI) hriF haiF
-                    refine ⟨by rwa [f64IsFinite_fabs], fun _ => ?_⟩
-                    dsimp only [ivAbsMask] at hEq0
-                    rw [hEq0.2.2]; exact Rat.le_refl
-            -- Join `r2_lo'` after `if (r_abs_lo > 0.0)`
-            peel_blocks
-            let P_r2 (r2' : BitVec 64) : Prop :=
-              f64IsFinite r2' = true ∧
-              f64ValRat r2' ≤ rangeSum 0 (i4.toNat + 1) (fun k => ratSq (P.res β k))
-            have hSkipR2 : P_r2 r2_lo := ⟨hr2F, primalFit_acc_skip_step hi4Lt hr2Inv⟩
-            refine wp_join_same_eb (ts := [f64]) (fun xs => P_r2 xs.1)
-              (fun Jr2 hJr2 => ?_) (fun _ (r2', ()) hr2' => ?_)
-            · sym =>
-                fsteps_nogrp
-                fcall hMulLo; rename_i sqLo hsqLo
-                ftactic =>
-                  have hrAbsPos : 0 < f64ValRat rAbsLo :=
-                    (fcmpLeaf_gt_zero_iff hrAbsF).mp (by assumption)
-                  refine wp_join_same_eb (ts := [f64]) (fun xs => P_r2 xs.1) (fun _ hJt1 => ?_)
-                    (fun _ (x, ()) hx => by peel_blocks; exact hJr2 (x, ()) hx)
-                  sym =>
-                    fsteps_nogrp
-                    fcall hAddLo; rename_i r2New hr2New
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hr2NewF : f64IsFinite r2New = true :=
-                          (f64IsFinite_iff_expMask r2New).mpr (by assumption)
-                        refine wp_join_same_eb (ts := [f64]) (fun xs => P_r2 xs.1)
-                          (fun _ hJt2 => ?_)
-                          (fun _ (x, ()) hx => by peel_blocks; exact hJt1 (x, ()) hx)
-                        sym =>
-                          fsteps
-                          · tactic => exact ⟨f64IsFinite_zero, primalFit_acc_zero_step⟩
-                          · tactic =>
-                              exact ⟨hr2NewF, primalFit_acc_lower_step hi4Lt hr2Inv hrAbsBd
-                                hrAbsPos hsqLo hr2New hr2NewF⟩
-                    · tactic => exact hQ_ninf
-            sym =>
-              fsteps
-              · tactic => exact (bv64_measure_sub1 hi4Lt hPnLt64).2.2
-              · tactic =>
-                  obtain ⟨hi1, hi1Le, _⟩ := bv64_measure_sub1 hi4Lt hPnLt64
-                  exact ⟨hi1Le, hr2'.1, hi1.symm ▸ hr2'.2⟩
-    -- Exit Loop 4 (`i4 = P.n`): `fit_lo` + Loop 5
-    ftactic =>
-      have hi4Not : ¬i4.toNat < P.n := hPn ▸ (by assumption)
-      have hi4Eq : i4.toNat = P.n := nat_eq_of_le_not_lt hi4Le hi4Not
-      rw [hi4Eq] at hr2Inv
-      dsimp only
-      fsplit_wp (pl_reg_wp hAddLo hMulLo hSqrtLo hVal hbetaL hrL3 haL3 hBetaFin hBoxFeas
-        hr2Inv hm4 hQ_ninf hRetFin)
+    fsteps_straight
+    refine wp_jnz_split (fun _ => ?_) (fun hZeroB => ?_)
+    · fsteps_straight
+      refine head_wp_call rfl (hMulHi _ _ _ X fun ku_hi hkuHi => ?_)
+      fsteps_straight
+      refine head_wp_call rfl (hMulHi _ _ _ X fun two_ku_hi h2kuHi => ?_)
+      fsteps_straight
+      refine head_wp_call rfl (hSubLo _ _ _ X fun denom_lo hdenLo => ?_)
+      fsteps_straight
+      refine wp_join0_same True (fun _ _ => by fsteps_straight; exact hQ_ninf) (fun J hJ => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun hdenFinB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+      fsteps_straight
+      refine wp_jnz_split (fun hdenGtB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+      fsteps_straight
+      refine head_wp_call rfl (hDivHi _ _ _ X fun coeff_hi hcoeffHi => ?_)
+      fsteps_straight
+      refine head_wp_call rfl (hMulHi _ _ _ X fun eta_term_hi hetaHi => ?_)
+      fsteps_straight
+      have hdenF : f64IsFinite denom_lo = true :=
+        (f64IsFinite_iff_expMask denom_lo).mpr (bne_iff_ne.mp hdenFinB)
+      have hdenPos : 0 < f64ValRat denom_lo := (fcmpLeaf_gt_zero_iff hdenF).mp hdenGtB
+      obtain ⟨_, h2kuF, hdenLe⟩ := hdenLo hdenF
+      obtain ⟨_, hkuF, h2kuLe⟩ := h2kuHi h2kuF
+      obtain ⟨_, _, hkuLe⟩ := hkuHi hkuF
+      have hkfExact := uitofp64_exact_lt_2_53 (nnz.toNat + 1)
+        (Nat.lt_of_lt_of_le hnnzMax (by decide))
+      have hnnzExact := uitofp64_exact_lt_2_53 nnz.toNat
+        (Nat.lt_of_le_of_lt hnnzLeDim (by decide))
+      change f64ValRat denom_lo ≤
+        f64ValRat 0x3FF0000000000000#64 - f64ValRat two_ku_hi at hdenLe
+      change f64ValRat 0x4000000000000000#64 * f64ValRat ku_hi ≤ f64ValRat two_ku_hi at h2kuLe
+      change f64ValRat (f64OfInt ((nnz + 1#64).toNat : Int)) *
+        f64ValRat 0x3CA0000000000000#64 ≤ f64ValRat ku_hi at hkuLe
+      rw [f64ValRat_one] at hdenLe
+      rw [f64ValRat_two] at h2kuLe
+      rw [hnnzAdd1, hkfExact.2, f64ValRat_u64] at hkuLe
+      refine hJc (coeff_hi, eta_term_hi, ()) fun _ =>
+        ⟨ku_hi, two_ku_hi, denom_lo, hdenPos, hkuLe, h2kuLe, hdenLe,
+          fun hcF => (hcoeffHi hcF).2.2.2, fun heF => ?_⟩
+      have heLe := (hetaHi heF).2.2
+      change f64ValRat (f64OfInt (nnz.toNat : Int)) *
+        f64ValRat 1#64 ≤ f64ValRat eta_term_hi at heLe
+      rw [hnnzExact.2, f64ValRat_ivEta] at heLe
+      exact heLe
+    · fsteps_straight
+      have hnnz0 : nnz.toNat = 0 :=
+        Nat.eq_zero_of_le_zero (Nat.not_lt.mp (decide_eq_false_iff_not.mp hZeroB))
+      exact hJc (0#64, 0#64, ()) fun h => absurd (hnnz0 ▸ h) (Nat.lt_irrefl 0)
 
 private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr betaPtr work2nPtr aPtr : BitVec 64}
@@ -1273,190 +1615,120 @@ private theorem pl_res_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
   have hVal0 := hVal
   rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _,
     hxL, _, _, _, _, _, _, _, hX, _, _, _, _⟩
-  have hnM : P.n ≤ bwenMaxDim := P.hn.2
-  have hpM : P.p ≤ bwenMaxDim := P.hp.2
-  have hMaxDim : bwenMaxDim = 1048576 := rfl
-  have hPnLt64 : P.n < 2 ^ 64 := by omega
-  let grpMem : Mem 64 → Prop :=
-    if ps.nGroups = 0#64 then emp
-    else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-         array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-         array64 ps.pGroupW pb.gWws
-  obtain ⟨R_l3, hRl3Def⟩ : ∃ R_l3 : Mem 64 → Prop,
-      R_l3 = (array64 ps.pY pb.yWs ⋆
-        array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
-        array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
-        grpMem ⋆ R) := ⟨_, rfl⟩
-  have hmL3 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
-        ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr,
-        ps.pGroupKind, ps.pGroupW] ⋆
-      array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
-      array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R_l3) ml := by
-    dsimp only [PlMem] at hml; rw [hRl3Def]; exact sep_cast hml (by dsimp only [grpMem]; fperm)
-  clear hml
+  have hPnLt64 : P.n < 2 ^ 64 := lt_pow64_of_le_dim P.hn.2
   refine wp_loop_inv_mu (ts := [i64, i64])
     (fun (j3, nnz, ()) m3 =>
       ∃ rWs3 aWs3 : List (BitVec 64),
         PrimalResOuterInv P β j3.toNat nnz.toNat rWs3 aWs3 ∧
-        (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
-            ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind,
-            ps.pGroupW] ⋆
-          array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
-          array64 work2nPtr rWs3 ⋆ array64 aPtr aWs3 ⋆ R_l3) m3)
+        PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs3 aWs3 R m3)
     (fun (j3, _, ()) => P.p - j3.toNat)
     (fun J3 hJ3 => ?_) (fun J3 (j3, nnz, ()) m3 hinv3 ih3 => ?_)
-  · sym => fsteps; tactic => exact ⟨rWs, aWs, hInitAll, hmL3⟩
-  clear hmL3
-  rcases hinv3 with ⟨rWs3, aWs3, hOut3, hm3⟩
-  have hjLe3 : j3.toNat ≤ P.p := hOut3.1
-  have hnnzLe3 : nnz.toNat ≤ j3.toNat := hOut3.2.1
-  have hrL3 : rWs3.length = P.n := hOut3.2.2.1
-  have haL3 : aWs3.length = P.n := hOut3.2.2.2.1
-  sym =>
-    fsteps_nogrp
-    · -- Loop 3 body: join point after `if (bj != 0.0)`
-      fstep
-      ftactic =>
-        have hjLt3 : j3.toNat < P.p := by omega
-        have hJcolOk : ∀ (nnz' : BitVec 64) (rWs' aWs' : List (BitVec 64)) (m' : Mem 64),
-            PrimalResOuterInv P β (j3.toNat + 1) nnz'.toNat rWs' aWs' →
-            (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
-                ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
-                ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
-              array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
-              array64 work2nPtr rWs' ⋆ array64 aPtr aWs' ⋆ R_l3) m' →
-            J (nnz', ()) m' := by
-          intro nnz' rWs' aWs' m' hOutNext hmNext
-          apply hJ (nnz', ()) m'
-          sym =>
-            fsteps
-            · tactic => have hj1 := bv64_add1_toNat j3 (by omega); rw [hj1]; omega
-            · tactic =>
-                have hj1 := bv64_add1_toNat j3 (by omega)
-                exact ⟨rWs', aWs', hj1.symm ▸ hOutNext, hmNext⟩
-        clear hJ
-        sym =>
-          fsteps_nogrp
-          · -- Branch `bj != 0.0`: single-way inner row loop `while (k < n)`
-            ftactic =>
-              have hnnz1 : (nnz + 1#64).toNat = nnz.toNat + 1 := bv64_add1_toNat nnz (by omega)
-              let xjOff : Nat := j3.toNat * P.n
-              have hxjMul : (j3 * ps.n).toNat = xjOff := by
-                rw [BitVec.toNat_mul, hPn]
-                have h1 := Nat.mul_le_mul (show j3.toNat ≤ 1048576 by omega)
-                  (show P.n ≤ 1048576 by omega)
-                exact Nat.mod_eq_of_lt (by omega)
-              have hxjAddr : ps.pX + BitVec.ofNat 64 (8 * xjOff) =
-                  ps.pX + (j3 * ps.n) * 8#64 :=
-                (addr_mul8 ps.pX (j3 * ps.n) xjOff hxjMul).symm
-              have hxjBound : xjOff + P.n ≤ pb.xWs.length := by
-                dsimp only [xjOff]
-                have h1 : (j3.toNat + 1) * P.n ≤ P.p * P.n :=
-                  Nat.mul_le_mul_right P.n (by omega)
-                rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm P.p P.n] at h1; omega
-              obtain ⟨xjWs, hxjWsDef⟩ : ∃ xjWs : List (BitVec 64),
-                  xjWs = (pb.xWs.drop xjOff).take P.n := ⟨_, rfl⟩
-              have hxjWsL : xjWs.length = P.n := by rw [hxjWsDef]; simp; omega
-              obtain ⟨Rxj, hRxjDef⟩ : ∃ Rxj : Mem 64 → Prop,
-                  Rxj = (array64 ps.pX (pb.xWs.take xjOff) ⋆
-                    array64 (ps.pX + BitVec.ofNat 64 (8 * (xjOff + P.n)))
-                      (pb.xWs.drop (xjOff + P.n))) := ⟨_, rfl⟩
-              have hSliceEq : array64 ps.pX pb.xWs =
-                  (array64 (ps.pX + (j3 * ps.n) * 8#64) xjWs ⋆ Rxj) := by
-                rw [hxjWsDef, hRxjDef,
-                  array64_slice_out ps.pX pb.xWs xjOff P.n hxjBound, hxjAddr]
-              obtain ⟨R_in, hRinDef⟩ : ∃ R_in : Mem 64 → Prop,
-                  R_in = (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY,
-                      ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
-                      ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
-                    Rxj ⋆ array64 betaPtr betaWs ⋆ R_l3) := ⟨_, rfl⟩
-              have hmIn0 : (array64 (ps.pX + (j3 * ps.n) * 8#64) xjWs ⋆
-                  array64 work2nPtr rWs3 ⋆ array64 aPtr aWs3 ⋆ R_in) m3 := by
-                rw [hSliceEq] at hm3; rw [hRinDef]; exact sep_cast hm3 (by fperm)
-              clear hm3
-              generalize hxjPtrDef :
-                ps.pX + (j3 * ps.n) * 8#64 = xjPtr at hSliceEq hmIn0 ⊢
-              have hxjGet : ∀ (idx : Nat) (hi : idx < P.n),
-                  f64ValRat (xjWs[idx]'(by omega)) = P.X ⟨idx, hi⟩ ⟨j3.toNat, hjLt3⟩ := by
-                intro idx hi
-                have hget : xjWs[idx]'(by omega) = pb.xWs.getD (xjOff + idx) 0#64 := by
-                  simp only [hxjWsDef, List.getElem_take, List.getElem_drop]
-                  exact getElem_eq_getD pb.xWs 0#64 (by omega) rfl
-                rw [hget]; exact (hX ⟨idx, hi⟩ ⟨j3.toNat, hjLt3⟩).2
-              have hgbj : f64ValRat (betaWs[j3.toNat]'(by omega)) = β ⟨j3.toNat, hjLt3⟩ := by
-                rw [getElem_eq_getD betaWs 0#64 (by omega) rfl]
-              refine wp_loop_inv_mu (ts := [i64])
-                (fun (kt, ()) m3b =>
-                  kt.toNat ≤ P.n ∧
-                  ∃ rWt aWt : List (BitVec 64),
-                    PrimalResColInnerInv P β j3.toNat nnz.toNat kt.toNat rWt aWt ∧
-                    (array64 xjPtr xjWs ⋆
-                      array64 work2nPtr rWt ⋆ array64 aPtr aWt ⋆ R_in) m3b)
-                (fun (kt, ()) => P.n - kt.toNat)
-                (fun J3b hJ3b => ?_) (fun J3b (kt, ()) m3b hinv3b ih3b => ?_)
-              · sym =>
-                  fsteps
-                  tactic =>
-                    exact ⟨Nat.zero_le _, rWs3, aWs3, primalResColInnerInv_of_outer hOut3, hmIn0⟩
-              clear hmIn0
-              rcases hinv3b with ⟨hktLe, rWt, aWt, hColT, hm3b⟩
-              have hrWtL : rWt.length = P.n := hColT.1
-              have haWtL : aWt.length = P.n := hColT.2.1
-              sym =>
-                fsteps_nogrp
-                · tactic =>
-                    have hktLt : kt.toNat < P.n := hPn ▸ (by assumption)
-                    exact (bv64_measure_sub1 hktLt hPnLt64).2.2
-                · tactic =>
-                    rename_i pk hpk rk hrk _ pr hpr _ _ hak _ pa hpa _ hmFin
-                    have hktLt : kt.toNat < P.n := hPn ▸ (by assumption)
-                    obtain ⟨hkt1, hkt1Le, _⟩ := bv64_measure_sub1 hktLt hPnLt64
-                    have hgr := getElem_eq_getD rWt 0#64
-                      (i := kt.toNat) (j := kt.toNat) (hrWtL.symm ▸ hktLt) rfl
-                    have hga := getElem_eq_getD aWt 0#64
-                      (i := kt.toNat) (j := kt.toNat) (haWtL.symm ▸ hktLt) rfl
-                    rw [hgr] at hrk; rw [hga] at hak
-                    have hStep1 := primalResColInnerInv_step1 hjLt3 hktLt hColT
-                      (hxjGet kt.toNat hktLt) hgbj hpk hrk hak
-                    subst hpr hpa
-                    exact ⟨hkt1Le, _, _, hkt1.symm ▸ hStep1, sep_cast hmFin (by fperm)⟩
-                -- Exit inner loop (`kt = P.n`): rejoin outer Loop 3
-                tactic =>
-                  have hktNot : ¬kt.toNat < P.n := hPn ▸ (by assumption)
-                  have hktEq : kt.toNat = P.n := nat_eq_of_le_not_lt hktLe hktNot
-                  have hDone := primalResOuterInv_of_col_done hjLt3 hnnzLe3 (hktEq ▸ hColT)
-                  have hmBack : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX,
-                        ps.pY, ps.pLamPos, ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi,
-                        ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
-                      array64 ps.pX pb.xWs ⋆ array64 betaPtr betaWs ⋆
-                      array64 work2nPtr rWt ⋆ array64 aPtr aWt ⋆ R_l3) m3b := by
-                    rw [hSliceEq]; rw [hRinDef] at hm3b; exact sep_cast hm3b (by fperm)
-                  exact hJcolOk (nnz + 1#64) rWt aWt m3b (hnnz1.symm ▸ hDone) hmBack
-          · -- Branch `bj == 0.0`: zero column, `β j = 0`, `nnz` unchanged
-            tactic =>
-              have hbjF := hBetaFin ⟨j3.toNat, hjLt3⟩
-              have hgb : betaWs[j3.toNat]'(by omega) = betaWs.getD j3.toNat 0#64 :=
-                getElem_eq_getD betaWs 0#64 (by omega) rfl
-              have hbj0 : β ⟨j3.toNat, hjLt3⟩ = 0 := by
-                by_cases h0 : β ⟨j3.toNat, hjLt3⟩ = 0
-                · exact h0
-                · exfalso
-                  have h1 := (fcmpLeaf_ne_zero_iff hbjF).mpr h0
-                  have hcf : fcmpLeaf .ne .d (betaWs[j3.toNat]'(by omega))
-                      0#64 = false := by assumption
-                  rw [hgb] at hcf
-                  exact Bool.false_ne_true (hcf.symm.trans h1)
-              exact hJcolOk nnz rWs3 aWs3 m3 (primalResOuterInv_step_zero hjLt3 hOut3 hbj0) hm3
-    -- Exit Loop 3 (`j3 = P.p`): Rump coefficients + Loop 4 + Loop 5
-    ftactic =>
-      have hj3Eq : j3.toNat = P.p := by omega
+  · fsteps_straight
+    exact hJ3 (0#64, 0#64, ()) ml ⟨rWs, aWs, hInitAll, hml⟩
+  · clear hml
+    rcases hinv3 with ⟨rWs3, aWs3, hOut3, hm3⟩
+    have hjLe3 : j3.toNat ≤ P.p := hOut3.1
+    have hnnzLe3 : nnz.toNat ≤ j3.toNat := hOut3.2.1
+    have hrL3 : rWs3.length = P.n := hOut3.2.2.1
+    have haL3 : aWs3.length = P.n := hOut3.2.2.2.1
+    fsteps_straight
+    refine wp_jnz_split (fun hLtB => ?_) (fun hGeB => ?_)
+    · -- Loop 3 body (`j3 < p`)
+      have hjLt3 : j3.toNat < P.p := hPp ▸ (decide_eq_true_iff.mp hLtB)
+      have hjb3 : j3.toNat < betaWs.length := hbetaL.symm ▸ hjLt3
+      have hj1 : (j3 + 1#64).toNat = j3.toNat + 1 :=
+        bv64_add1_toNat j3 (lt_pow64_sub1_of_lt_dim hjLt3 P.hp.2)
+      fsteps_straight
+      refine wp_pl_ld_beta j3 hm3 rfl hjb3 ?_
+      fsteps_straight
+      refine wp_join_group (ts := [i64])
+        (fun (nnz', ()) m' => ∃ rWs' aWs' : List (BitVec 64),
+          PrimalResOuterInv P β (j3.toNat + 1) nnz'.toNat rWs' aWs' ∧
+          PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs' aWs' R m')
+        (fun _ (nnz', ()) m' ⟨rWs', aWs', hOutNext, hmNext⟩ => ?_) (fun J hJ => ?_)
+      · fsteps_straight
+        exact ih3 (j3 + 1#64, nnz', ()) m' (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt3)
+          ⟨rWs', aWs', hj1.symm ▸ hOutNext, hmNext⟩
+      · fsteps_straight
+        refine wp_jnz_split (fun _ => ?_) (fun hEq0B => ?_)
+        · -- Branch `bj != 0.0`: single-way inner row loop `while (k < n)`
+          have hnnz1 : (nnz + 1#64).toNat = nnz.toNat + 1 :=
+            bv64_add1_toNat nnz (lt_pow64_sub1_of_lt_dim (Nat.lt_of_le_of_lt hnnzLe3 hjLt3) P.hp.2)
+          have hgbj : f64ValRat (betaWs[j3.toNat]'hjb3) = β ⟨j3.toNat, hjLt3⟩ := by
+            rw [getElem_eq_getD betaWs 0#64 hjb3 rfl]
+          fsteps_straight
+          refine wp_pl_ld_prob 3 ps.pX hm3 rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_loop_inv_mu (ts := [i64])
+            (fun (kt, ()) m3b =>
+              kt.toNat ≤ P.n ∧
+              ∃ rWt aWt : List (BitVec 64),
+                PrimalResColInnerInv P β j3.toNat nnz.toNat kt.toNat rWt aWt ∧
+                PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWt aWt R m3b)
+            (fun (kt, ()) => P.n - kt.toNat)
+            (fun J3b hJ3b => ?_) (fun J3b (kt, ()) m3b hinv3b ih3b => ?_)
+          · fsteps_straight
+            exact hJ3b (0#64, ()) m3 ⟨Nat.zero_le _, rWs3, aWs3,
+              primalResColInnerInv_of_outer hOut3, hm3⟩
+          · clear hm3
+            rcases hinv3b with ⟨hktLe, rWt, aWt, hColT, hm3b⟩
+            have hrWtL : rWt.length = P.n := hColT.1
+            have haWtL : aWt.length = P.n := hColT.2.1
+            fsteps_straight
+            refine wp_jnz_split (fun hktLtB => ?_) (fun hktGeB => ?_)
+            · have hktLt : kt.toNat < P.n := hPn ▸ (decide_eq_true_iff.mp hktLtB)
+              have hxIdx : j3.toNat * ps.n.toNat + kt.toNat < pb.xWs.length :=
+                hPn.symm ▸ x_idx_lt hxL hjLt3 hktLt
+              have hktR : kt.toNat < rWt.length := hrWtL.symm ▸ hktLt
+              have hktA : kt.toNat < aWt.length := haWtL.symm ▸ hktLt
+              fsteps_straight
+              refine wp_pl_ld_x j3 kt hm3b rfl hxIdx ?_
+              fsteps_straight
+              rename_i pk hpk
+              refine wp_pl_ld_r kt hm3b rfl hktR ?_
+              fsteps_straight
+              rename_i rk hrk
+              refine wp_pl_st_r kt hm3b rfl hktR fun m3c hm3c => ?_
+              fsteps_straight
+              refine wp_pl_ld_a kt hm3c rfl hktA ?_
+              fsteps_straight
+              rename_i ak hak
+              refine wp_pl_st_a kt hm3c rfl hktA fun m3d hm3d => ?_
+              fsteps_straight
+              obtain ⟨hkt1, hkt1Le, hmeas⟩ := bv64_measure_sub1 hktLt hPnLt64
+              have hgr := getElem_eq_getD rWt 0#64 hktR rfl
+              have hga := getElem_eq_getD aWt 0#64 hktA rfl
+              have hgx : f64ValRat (pb.xWs[j3.toNat * ps.n.toNat + kt.toNat]'hxIdx) =
+                  P.X ⟨kt.toNat, hktLt⟩ ⟨j3.toNat, hjLt3⟩ := by
+                rw [getElem_eq_getD pb.xWs 0#64 hxIdx (by rw [hPn])]
+                exact (hX ⟨kt.toNat, hktLt⟩ ⟨j3.toNat, hjLt3⟩).2
+              rw [hgr] at hrk; rw [hga] at hak
+              have hStep1 := primalResColInnerInv_step1 hjLt3 hktLt hColT hgx hgbj hpk hrk hak
+              exact ih3b (kt + 1#64, ()) m3d hmeas ⟨hkt1Le, _, _, hkt1.symm ▸ hStep1, hm3d⟩
+            · have hktEq : kt.toNat = P.n := eq_of_le_of_not_ult hPn hktLe hktGeB
+              have hDone := primalResOuterInv_of_col_done hjLt3 hnnzLe3 (hktEq ▸ hColT)
+              fsteps_straight
+              exact hJ (nnz + 1#64, ()) m3b ⟨rWt, aWt, hnnz1.symm ▸ hDone, hm3b⟩
+        · -- Branch `bj == 0.0`
+          fsteps_straight
+          have hbjF := hBetaFin ⟨j3.toNat, hjLt3⟩
+          have hgb : betaWs[j3.toNat]'hjb3 = betaWs.getD j3.toNat 0#64 :=
+            getElem_eq_getD betaWs 0#64 hjb3 rfl
+          have hbj0 : β ⟨j3.toNat, hjLt3⟩ = 0 := by
+            by_cases h0 : β ⟨j3.toNat, hjLt3⟩ = 0
+            · exact h0
+            · exfalso
+              have h1 := (fcmpLeaf_ne_zero_iff hbjF).mpr h0
+              rw [hgb] at hEq0B
+              exact Bool.false_ne_true (hEq0B.symm.trans h1)
+          exact hJ (nnz, ()) m3 ⟨rWs3, aWs3, primalResOuterInv_step_zero hjLt3 hOut3 hbj0, hm3⟩
+    · -- Exit Loop 3 (`j3 = P.p`): Rump coefficients + Loop 4 + Loop 5
+      have hj3Eq : j3.toNat = P.p := eq_of_le_of_not_ult hPp hjLe3 hGeB
       have hOutFull : PrimalResOuterInv P β P.p nnz.toNat rWs3 aWs3 := hj3Eq ▸ hOut3
-      have hm4 : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs3 aWs3 R m3 := by
-        rw [hRl3Def] at hm3; dsimp only [PlMem]; exact sep_cast hm3 (by dsimp only [grpMem]; fperm)
-      have hQ_ninf : Q (0xFFF0000000000000#64, ()) m3 := hRetNInf rWs3 aWs3 m3 hrL3 haL3 hm4
+      have hQ_ninf : Q (0xFFF0000000000000#64, ()) m3 := hRetNInf rWs3 aWs3 m3 hrL3 haL3 hm3
       dsimp only
       fsplit_wp (pl_fit_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
-        hBetaFin hBoxFeas hOutFull hm4 hQ_ninf hRetFin)
+        hBetaFin hBoxFeas hOutFull hm3 hQ_ninf hRetFin)
 
 /-- `bwen_vsolv_primal_lower` satisfies `bwenVsolvPrimalLowerSpec` with zero `sorry`. -/
 public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
@@ -1476,174 +1748,172 @@ public theorem bwen_vsolv_primal_lower_wp (Γ : Env)
   have hVal0 := hVal
   rcases hVal with ⟨hPn, hPp, _, _, _, _, _, _, _, _, _,
     _, hyL, _, _, _, hloL, hhiL, _, _, hY, hC, _, _⟩
-  have hnM : P.n ≤ bwenMaxDim := P.hn.2
-  have hpM : P.p ≤ bwenMaxDim := P.hp.2
-  have hMaxDim : bwenMaxDim = 1048576 := rfl
+  have h2nLe : P.n ≤ w2nWs.length := by
+    rw [hw2nL, Nat.two_mul]; exact Nat.le_add_right P.n P.n
   let rWs0 : List (BitVec 64) := w2nWs.take P.n
   let aWs0 : List (BitVec 64) := w2nWs.drop P.n
-  have hrWs0L : rWs0.length = P.n := List.length_take_of_le (by omega)
-  have haWs0L : aWs0.length = P.n := by simp [aWs0, hw2nL]; omega
-  let grpMem : Mem 64 → Prop :=
-    if ps.nGroups = 0#64 then emp
-    else array (t := i32) ps.pGroupPtr pb.gPtrWs ⋆
-         array (t := i32) ps.pGroupKind pb.gKindWs ⋆
-         array64 ps.pGroupW pb.gWws
+  have hrWs0L : rWs0.length = P.n := List.length_take_of_le h2nLe
+  have haWs0L : aWs0.length = P.n := by
+    rw [List.length_drop, hw2nL, Nat.two_mul, Nat.add_sub_cancel]
   have hmUnf0 : PlMem probPtr betaPtr work2nPtr (work2nPtr + ps.n * 8#64) ps pb
       betaWs rWs0 aWs0 R mem := by
     unfold ProbMem BwenProbMem BwenProbStruct.toWords at hm
-    rw [array64_split_at work2nPtr w2nWs P.n (by omega),
+    rw [array64_split_at work2nPtr w2nWs P.n h2nLe,
       (addr_mul8 work2nPtr ps.n P.n hPn).symm] at hm
-    dsimp only [PlMem]; exact sep_cast hm (by dsimp only [rWs0, aWs0]; fperm)
+    exact fperm% [PlMem] hm
   clear hm
-  dsimp only [PlMem] at hmUnf0
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      generalize haPtrDef : work2nPtr + ps.n * 8#64 = aPtr at hmUnf0 ⊢
-      have haPtrEq : work2nPtr + BitVec.ofNat 64 (8 * P.n) = aPtr :=
-        (addr_mul8 work2nPtr ps.n P.n hPn).symm.trans haPtrDef
-      have hmUnf := hmUnf0; clear hmUnf0
-      have hRetNInf : ∀ (rWs aWs : List (BitVec 64)) (m' : Mem 64),
-          rWs.length = P.n → aWs.length = P.n →
-          PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m' →
-          Q (ivNInfBits, ()) m' := by
-        intro rWs aWs m' hrL haL hm'
-        refine hQ ivNInfBits (rWs ++ aWs) m' (by simp [hrL, haL]; omega) ?_
-          (fun h => by rw [f64IsFinite_ninf] at h; cases h)
-        unfold ProbMem BwenProbMem BwenProbStruct.toWords
-        dsimp only [PlMem] at hm'
-        rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by fperm)
-      have hRetFin : ∀ (rWs aWs : List (BitVec 64)) (pLo : BitVec 64) (m' : Mem 64),
-          rWs.length = P.n → aWs.length = P.n →
-          PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m' →
-          ((∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
-            P.BoxFeas β ∧
-            ∀ sβ : Fin P.effNg → Rat, P.NormBounds β sβ → f64ValRat pLo ≤ P.unifiedObj β sβ) →
-          Q (pLo, ()) m' := by
-        intro rWs aWs pLo m' hrL haL hm' hres
-        refine hQ pLo (rWs ++ aWs) m' (by simp [hrL, haL]; omega) ?_ (fun _ => hres)
-        unfold ProbMem BwenProbMem BwenProbStruct.toWords
-        dsimp only [PlMem] at hm'
-        rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
-        exact sep_cast hm' (by fperm)
-      -- Loop 1: verify finiteness + box feasibility of `beta[0..p)`
-      refine wp_loop_inv_same (ts := [i64])
-        (fun (j, ()) => j.toNat ≤ P.p ∧
-          ∀ c : Fin P.p, c.val < j.toNat →
-            f64IsFinite (betaWs.getD c.val 0#64) = true ∧
-            loSat (P.lo c) (β c) ∧ hiSat (P.hi c) (β c))
-        (fun (j, ()) => P.p - j.toNat)
-        (fun Jb hJb => ?_) (fun Jb (j, ()) hinvB ihB => ?_)
-      · sym => fsteps; tactic => exact ⟨Nat.zero_le _, fun _ h => by simp at h⟩
-      rcases hinvB with ⟨hjLe, hfeas⟩
-      sym =>
-        fsteps_nogrp
-        · -- Loop 1 body: `if (!iv_is_finite(bj) || !(lo <= bj && bj <= hi))`
-          fstep
-          ftactic =>
-            have hjLt : j.toNat < P.p := by omega
-            have hRetJ : J () mem := by
-              apply hJ () mem
-              sym =>
-                fsteps
-                tactic =>
-                  dsimp only [ivNInfBits] at hRetNInf
-                  exact hRetNInf rWs0 aWs0 _ hrWs0L haWs0L (by dsimp only [PlMem]; framecalc)
-            clear hJ
-            sym =>
-              fsteps
-              · tactic => have hj1 := bv64_add1_toNat j (by omega); rw [hj1]; omega
-              · tactic =>
-                  have hj1 := bv64_add1_toNat j (by omega)
-                  refine ⟨by rw [hj1]; omega, fun c hc => ?_⟩
-                  rw [hj1] at hc
-                  by_cases hcj : c.val = j.toNat
-                  · have hcEq : c = ⟨j.toNat, hjLt⟩ := Fin.ext hcj; subst hcEq
-                    have hgb : betaWs[j.toNat]'(by omega) = betaWs.getD j.toNat 0#64 :=
-                      getElem_eq_getD betaWs 0#64 (by omega) rfl
-                    have hglo : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
-                      getElem_eq_getD pb.loWs 0#64 (by omega) rfl
-                    have hghi : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
-                      getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
-                    have hbf : f64IsFinite (betaWs.getD j.toNat 0#64) = true := by
-                      rw [← hgb]; exact (f64IsFinite_iff_expMask _).mpr (by assumption)
-                    have hlo : loSat (P.lo ⟨j.toNat, hjLt⟩) (β ⟨j.toNat, hjLt⟩) := by
-                      have hle : fcmpLeaf .le .d (pb.loWs.getD j.toNat 0#64)
-                          (betaWs.getD j.toNat 0#64) = true := by rw [← hglo, ← hgb]; assumption
-                      exact loSat_of_fcmp_le (hC ⟨j.toNat, hjLt⟩).2.2.2.2.2.2.1 hbf hle
-                    have hhi : hiSat (P.hi ⟨j.toNat, hjLt⟩) (β ⟨j.toNat, hjLt⟩) := by
-                      have hle : fcmpLeaf .le .d (betaWs.getD j.toNat 0#64)
-                          (pb.hiWs.getD j.toNat 0#64) = true := by rw [← hghi, ← hgb]; assumption
-                      exact hiSat_of_fcmp_le (hC ⟨j.toNat, hjLt⟩).2.2.2.2.2.2.2 hbf hle
-                    exact ⟨hbf, hlo, hhi⟩
-                  · exact hfeas c (by omega)
-        -- Exit Loop 1 (`j = P.p`): Loop 2 initializes `r_hat[i] = y[i]`, `abs_hat[i] = |y[i]|`
-        ftactic =>
-          have hBoxFeas : P.BoxFeas β := fun c => (hfeas c (by omega)).2
-          have hBetaFin : ∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true :=
-            fun c => (hfeas c (by omega)).1
-          obtain ⟨R_l2, hRl2Def⟩ : ∃ R_l2 : Mem 64 → Prop,
-              R_l2 = (array64 ps.pX pb.xWs ⋆
-                array64 ps.pLamPos pb.lpWs ⋆ array64 ps.pLamNeg pb.lnWs ⋆
-                array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆
-                grpMem ⋆ array64 betaPtr betaWs ⋆ R) := ⟨_, rfl⟩
-          have hmL2 : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
-                ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
-              array64 ps.pY pb.yWs ⋆ array64 work2nPtr rWs0 ⋆ array64 aPtr aWs0 ⋆ R_l2) mem := by
-            rw [hRl2Def]; exact sep_cast hmUnf (by dsimp only [grpMem]; fperm)
-          clear hmUnf
-          refine wp_loop_inv_mu (ts := [i64])
-            (fun (i, ()) ml => i.toNat ≤ P.n ∧
-              ∃ rWs aWs : List (BitVec 64),
-                rWs.length = P.n ∧ aWs.length = P.n ∧
-                (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
-                    ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi, ps.pGroupPtr, ps.pGroupKind,
-                    ps.pGroupW] ⋆
-                  array64 ps.pY pb.yWs ⋆ array64 work2nPtr rWs ⋆ array64 aPtr aWs ⋆ R_l2) ml ∧
-                ∀ k : Fin P.n, k.val < i.toNat →
-                  rWs.getD k.val 0#64 = pb.yWs.getD k.val 0#64 ∧
-                  aWs.getD k.val 0#64 = (pb.yWs.getD k.val 0#64) &&& ivAbsMask)
-            (fun (i, ()) => P.n - i.toNat)
-            (fun J2 hJ2 => ?_) (fun J2 (i, ()) ml hinv2 ih2 => ?_)
-          · sym =>
-              fsteps
-              tactic =>
-                exact ⟨Nat.zero_le _, rWs0, aWs0, hrWs0L, haWs0L, hmL2, fun _ h => by simp at h⟩
-          clear hmL2
-          rcases hinv2 with ⟨hiLe, rWs, aWs, hrL, haL, hml, hinit⟩
-          sym =>
-            fsteps_nogrp
-            · tactic => have hiLt : i.toNat < P.n := by omega
-                        have hi1 := bv64_add1_toNat i (by omega); rw [hi1]; omega
-            · tactic =>
-                have hiLt : i.toNat < P.n := by omega
-                have hi1 := bv64_add1_toNat i (by omega)
-                refine ⟨by rw [hi1]; omega,
-                  rWs.set i.toNat (pb.yWs[i.toNat]'(by omega)),
-                  aWs.set i.toNat ((pb.yWs[i.toNat]'(by omega)) &&& ivAbsMask),
-                  by simp [hrL], by simp [haL],
-                  by dsimp only [ivAbsMask]; framecalc, fun k hk => ?_⟩
-                rw [hi1] at hk
-                by_cases hki : k.val = i.toNat
-                · rw [hki, getD_set_self rWs i.toNat _ 0#64 (by omega),
-                    getD_set_self aWs i.toNat _ 0#64 (by omega),
-                    getElem_eq_getD pb.yWs 0#64 (by omega) rfl]
-                  exact ⟨rfl, rfl⟩
-                · rw [getD_set_ne rWs i.toNat k.val _ 0#64 hki,
-                    getD_set_ne aWs i.toNat k.val _ 0#64 hki]
-                  exact hinit k (by omega)
-            -- Exit Loop 2 (`i = P.n`): enter Loop 3 (`j < p`)
-            ftactic =>
-              have hInitAll : PrimalResOuterInv P β 0 0 rWs aWs :=
-                primalResOuterInv_of_init hrL haL (fun k => (hY k).2)
-                  (fun k => hinit k (by omega))
-              have hmlP : PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R ml := by
-                rw [hRl2Def] at hml; dsimp only [PlMem]
-                exact sep_cast hml (by dsimp only [grpMem]; fperm)
-              dsimp only
-              fsplit_wp (pl_res_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
-                hBetaFin hBoxFeas hInitAll hmlP hRetNInf hRetFin)
+  fsteps_straight
+  refine wp_pl_ld_prob 0 ps.n hmUnf0 (BitVec.add_zero probPtr).symm (by decide) rfl ?_
+  fsteps_straight
+  refine wp_pl_ld_prob 1 ps.p hmUnf0 rfl (by decide) rfl ?_
+  fsteps_straight
+  generalize haPtrDef : work2nPtr + ps.n * 8#64 = aPtr at hmUnf0 ⊢
+  have haPtrEq : work2nPtr + BitVec.ofNat 64 (8 * P.n) = aPtr :=
+    (addr_mul8 work2nPtr ps.n P.n hPn).symm.trans haPtrDef
+  have hRetNInf : ∀ (rWs aWs : List (BitVec 64)) (m' : Mem 64),
+      rWs.length = P.n → aWs.length = P.n →
+      PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m' →
+      Q (ivNInfBits, ()) m' := by
+    intro rWs aWs m' hrL haL hm'
+    refine hQ ivNInfBits (rWs ++ aWs) m'
+      (by rw [List.length_append, hrL, haL, Nat.two_mul]) ?_
+      (fun h => by rw [f64IsFinite_ninf] at h; cases h)
+    unfold ProbMem BwenProbMem BwenProbStruct.toWords
+    rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
+    exact fperm% [PlMem] hm'
+  have hRetFin : ∀ (rWs aWs : List (BitVec 64)) (pLo : BitVec 64) (m' : Mem 64),
+      rWs.length = P.n → aWs.length = P.n →
+      PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R m' →
+      ((∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+        P.BoxFeas β ∧
+        ∀ sβ : Fin P.effNg → Rat, P.NormBounds β sβ → f64ValRat pLo ≤ P.unifiedObj β sβ) →
+      Q (pLo, ()) m' := by
+    intro rWs aWs pLo m' hrL haL hm' hres
+    refine hQ pLo (rWs ++ aWs) m'
+      (by rw [List.length_append, hrL, haL, Nat.two_mul]) ?_ (fun _ => hres)
+    unfold ProbMem BwenProbMem BwenProbStruct.toWords
+    rw [array64_append work2nPtr rWs aWs, hrL, haPtrEq]
+    exact fperm% [PlMem] hm'
+  -- Loop 1: verify finiteness + box feasibility of `beta[0..p)`
+  refine wp_loop_inv_same (ts := [i64])
+    (fun (j, ()) => j.toNat ≤ P.p ∧
+      ∀ c : Fin P.p, c.val < j.toNat →
+        f64IsFinite (betaWs.getD c.val 0#64) = true ∧
+        loSat (P.lo c) (β c) ∧ hiSat (P.hi c) (β c))
+    (fun (j, ()) => P.p - j.toNat)
+    (fun Jb hJb => ?_) (fun Jb (j, ()) hinvB ihB => ?_)
+  · fsteps_straight
+    exact hJb (0#64, ()) ⟨Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩
+  · rcases hinvB with ⟨hjLe, hfeas⟩
+    fsteps_straight
+    refine wp_jnz_split (fun hLtB => ?_) (fun hGeB => ?_)
+    · -- Loop 1 body: `if (!iv_is_finite(bj) || !(lo <= bj && bj <= hi))`
+      have hjLt : j.toNat < P.p := hPp ▸ (decide_eq_true_iff.mp hLtB)
+      have hjb : j.toNat < betaWs.length := hbetaL.symm ▸ hjLt
+      have hjlo : j.toNat < pb.loWs.length := hloL.symm ▸ hjLt
+      have hjhi : j.toNat < pb.hiWs.length := hhiL.symm ▸ hjLt
+      fsteps_straight
+      refine wp_pl_ld_beta j hmUnf0 rfl hjb ?_
+      fsteps_straight
+      refine wp_join0_same True
+        (fun _ _ => by fsteps_straight; exact hRetNInf rWs0 aWs0 mem hrWs0L haWs0L hmUnf0)
+        (fun J hJ => ?_)
+      fsteps_straight
+      refine wp_jnz_split (fun hFinB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+      fsteps_straight
+      refine wp_pl_ld_prob 8 ps.pLo hmUnf0 rfl (by decide) rfl ?_
+      fsteps_straight
+      refine wp_pl_ld_lo j hmUnf0 rfl hjlo ?_
+      fsteps_straight
+      refine wp_jnz_split (fun hLoLeB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+      fsteps_straight
+      refine wp_pl_ld_prob 9 ps.pHi hmUnf0 rfl (by decide) rfl ?_
+      fsteps_straight
+      refine wp_pl_ld_hi j hmUnf0 rfl hjhi ?_
+      fsteps_straight
+      refine wp_jnz_split (fun hHiLeB => ?_) (fun _ => by fsteps_straight; exact hJ trivial)
+      fsteps_straight
+      have hj1 : (j + 1#64).toNat = j.toNat + 1 :=
+        bv64_add1_toNat j (lt_pow64_sub1_of_lt_dim hjLt P.hp.2)
+      refine ihB (j + 1#64, ()) (by dsimp only; rw [hj1]; exact nat_sub_succ_lt hjLt)
+        ⟨by rw [hj1]; exact hjLt, fun c hc => ?_⟩
+      rw [hj1] at hc
+      by_cases hcj : c.val = j.toNat
+      · have hcEq : c = ⟨j.toNat, hjLt⟩ := Fin.ext hcj; subst hcEq
+        have hgb : betaWs[j.toNat]'hjb = betaWs.getD j.toNat 0#64 :=
+          getElem_eq_getD betaWs 0#64 hjb rfl
+        have hglo : pb.loWs[j.toNat]'hjlo = pb.loWs.getD j.toNat 0#64 :=
+          getElem_eq_getD pb.loWs 0#64 hjlo rfl
+        have hghi : pb.hiWs[j.toNat]'hjhi = pb.hiWs.getD j.toNat 0#64 :=
+          getElem_eq_getD pb.hiWs 0#64 hjhi rfl
+        have hbf : f64IsFinite (betaWs.getD j.toNat 0#64) = true :=
+          hgb ▸ (f64IsFinite_iff_expMask _).mpr (bne_iff_ne.mp hFinB)
+        have hlo : loSat (P.lo ⟨j.toNat, hjLt⟩) (β ⟨j.toNat, hjLt⟩) :=
+          loSat_of_fcmp_le (hC ⟨j.toNat, hjLt⟩).2.2.2.2.2.2.1 hbf (hglo ▸ hgb ▸ hLoLeB)
+        have hhi : hiSat (P.hi ⟨j.toNat, hjLt⟩) (β ⟨j.toNat, hjLt⟩) :=
+          hiSat_of_fcmp_le (hC ⟨j.toNat, hjLt⟩).2.2.2.2.2.2.2 hbf (hghi ▸ hgb ▸ hHiLeB)
+        exact ⟨hbf, hlo, hhi⟩
+      · exact hfeas c (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hc) hcj)
+    · -- Exit Loop 1 (`j = P.p`): Loop 2 initializes `r_hat[i] = y[i]`, `abs_hat[i] = |y[i]|`
+      have hjEq : j.toNat = P.p := eq_of_le_of_not_ult hPp hjLe hGeB
+      have hBoxFeas : P.BoxFeas β := fun c => (hfeas c (by rw [hjEq]; exact c.isLt)).2
+      have hBetaFin : ∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true :=
+        fun c => (hfeas c (by rw [hjEq]; exact c.isLt)).1
+      fsteps_straight
+      refine wp_loop_inv_mu (ts := [i64])
+        (fun (i, ()) ml => i.toNat ≤ P.n ∧
+          ∃ rWs aWs : List (BitVec 64),
+            rWs.length = P.n ∧ aWs.length = P.n ∧
+            PlMem probPtr betaPtr work2nPtr aPtr ps pb betaWs rWs aWs R ml ∧
+            ∀ k : Fin P.n, k.val < i.toNat →
+              rWs.getD k.val 0#64 = pb.yWs.getD k.val 0#64 ∧
+              aWs.getD k.val 0#64 = (pb.yWs.getD k.val 0#64) &&& ivAbsMask)
+        (fun (i, ()) => P.n - i.toNat)
+        (fun J2 hJ2 => ?_) (fun J2 (i, ()) ml hinv2 ih2 => ?_)
+      · fsteps_straight
+        exact hJ2 (0#64, ()) mem ⟨Nat.zero_le _, rWs0, aWs0, hrWs0L, haWs0L, hmUnf0,
+          fun _ h => absurd h (Nat.not_lt_zero _)⟩
+      · clear hmUnf0
+        rcases hinv2 with ⟨hiLe, rWs, aWs, hrL, haL, hml, hinit⟩
+        fsteps_straight
+        refine wp_jnz_split (fun hLt2B => ?_) (fun hGe2B => ?_)
+        · have hiLt : i.toNat < P.n := hPn ▸ (decide_eq_true_iff.mp hLt2B)
+          have hiy : i.toNat < pb.yWs.length := hyL.symm ▸ hiLt
+          have hir : i.toNat < rWs.length := hrL.symm ▸ hiLt
+          have hia : i.toNat < aWs.length := haL.symm ▸ hiLt
+          fsteps_straight
+          refine wp_pl_ld_prob 4 ps.pY hml rfl (by decide) rfl ?_
+          fsteps_straight
+          refine wp_pl_ld_y i hml rfl hiy ?_
+          fsteps_straight
+          refine wp_pl_st_r i hml rfl hir fun ml1 hml1 => ?_
+          fsteps_straight
+          refine wp_pl_st_a i hml1 rfl hia fun ml2 hml2 => ?_
+          fsteps_straight
+          have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
+            bv64_add1_toNat i (lt_pow64_sub1_of_lt_dim hiLt P.hn.2)
+          refine ih2 (i + 1#64, ()) ml2 (by dsimp only; rw [hi1]; exact nat_sub_succ_lt hiLt)
+            ⟨by rw [hi1]; exact hiLt,
+              rWs.set i.toNat (pb.yWs[i.toNat]'hiy),
+              aWs.set i.toNat ((pb.yWs[i.toNat]'hiy) &&& ivAbsMask),
+              (List.length_set).trans hrL, (List.length_set).trans haL, hml2, fun k hk => ?_⟩
+          rw [hi1] at hk
+          by_cases hki : k.val = i.toNat
+          · rw [hki, getD_set_self rWs i.toNat _ 0#64 hir,
+              getD_set_self aWs i.toNat _ 0#64 hia,
+              getElem_eq_getD pb.yWs 0#64 hiy rfl]
+            exact ⟨rfl, rfl⟩
+          · rw [getD_set_ne rWs i.toNat k.val _ 0#64 hki,
+              getD_set_ne aWs i.toNat k.val _ 0#64 hki]
+            exact hinit k (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hk) hki)
+        · -- Exit Loop 2 (`i = P.n`): enter Loop 3 (`j < p`)
+          have hiEq : i.toNat = P.n := eq_of_le_of_not_ult hPn hiLe hGe2B
+          have hInitAll : PrimalResOuterInv P β 0 0 rWs aWs :=
+            primalResOuterInv_of_init hrL haL (fun k => (hY k).2)
+              (fun k => hinit k (by rw [hiEq]; exact k.isLt))
+          dsimp only
+          fsplit_wp (pl_res_wp hAddLo hAddHi hSubLo hMulLo hMulHi hDivHi hSqrtLo hVal0 hbetaL
+            hBetaFin hBoxFeas hInitAll hml hRetNInf hRetFin)
 
 #assert_std3 bwen_vsolv_primal_lower_wp
 
