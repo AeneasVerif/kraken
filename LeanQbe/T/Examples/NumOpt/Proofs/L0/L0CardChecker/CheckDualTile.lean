@@ -492,7 +492,6 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (ht1 : (tBV + 1#64).toNat = tBV.toNat + 1)
     (hlcEq : lc.toNat = st0.leavesChecked.toNat + tBV.toNat)
     (hlcInc : (lc + 1#64).toNat = lc.toNat + 1)
-    (hmdOk : lc.toNat > 0 → f64IsFinite md = true)
     (hDoneOk : ∀ (k : Nat) (hk : k < tileLeaves.length), k < tBV.toNat →
       let lf := tileLeaves[k]'hk
       ∀ β : RVec P.p, L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
@@ -580,8 +579,6 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           array64 stJ.pTileMpCnt sbJ.tileMpCntWs ⋆ RfinSh) m' ∧
         ys.1.toNat ≤ st0.tileCnt.toNat ∧
         lc'.toNat = st0.leavesChecked.toNat + ys.1.toNat ∧
-        (lc'.toNat > 0 → f64IsFinite md' = true) ∧
-        (ys.1.toNat > 0 → lc'.toNat > 0 ∧ f64IsFinite md' = true) ∧
         ∀ (k : Nat) (hk : k < tileLeaves.length), k < ys.1.toNat →
           let lf := tileLeaves[k]'hk
           ∀ β : RVec P.p, L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
@@ -685,21 +682,20 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         sym =>
           fsteps_nogrp; fstep
           ftactic =>
-            have hJnext : ∀ (md' : BitVec 64) (m' : Mem 64), f64IsFinite md' = true →
+            have hJnext : ∀ (md' : BitVec 64) (m' : Mem 64),
                 (cdtStCells stPtr stJ stJ.cert.err_code stJ.tileCnt lc md' ⋆
                   array64 stJ.pTileF64 sbJ.tileF64Ws ⋆ array64 stJ.pTileU64 sbJ.tileU64Ws ⋆
                   array64 stJ.pTileClG sbJ.tileClGWs ⋆ array64 stJ.pTileMpMax sbJ.tileMpMaxWs ⋆
                   array64 stJ.pTileMpCnt sbJ.tileMpCntWs ⋆ RfinSh) m' →
                 J () m' := by
-              intro md' m' hmd'F hm'
+              intro md' m' hm'
               apply hJ () m'
               sym =>
                 fsteps_nogrp
                 · tactic => rw [ht1']; omega
                 · tactic =>
                     exact ⟨lc + 1#64, md', by framecalc, by rw [ht1']; omega,
-                     by rw [hlcInc, ht1']; omega, fun _ => hmd'F,
-                     fun _ => ⟨by rw [hlcInc]; omega, hmd'F⟩,
+                     by rw [hlcInc, ht1']; omega,
                      fun k hk hktLt => by
                        rw [ht1'] at hktLt
                        by_cases hkt : k = tBV.toNat
@@ -711,15 +707,11 @@ private theorem cdt_fin_dlo_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               ftactic =>
                 have hJset : J () mT := by
                   apply hJ () mT; sym => fsteps_nogrp; tactic =>
-                    exact hJnext dLo _ hdLoF (by framecalc)
+                    exact hJnext dLo _ (by framecalc)
                 clear hJ
                 sym =>
                   fsteps_nogrp
-                  tactic =>
-                    have hlcPos : lc.toNat > 0 := by
-                      have hne : lc ≠ 0#64 := by assumption
-                      have : lc.toNat ≠ 0 := fun h => hne (BitVec.eq_of_toNat_eq h); omega
-                    exact hJnext md mT (hmdOk hlcPos) hmT
+                  tactic => exact hJnext md mT hmT
 
 
 
@@ -1201,7 +1193,6 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (ht1 : (tBV + 1#64).toNat = tBV.toNat + 1)
     (hlcEq : lc.toNat = st0.leavesChecked.toNat + tBV.toNat)
     (hlcInc : (lc + 1#64).toNat = lc.toNat + 1)
-    (hmdOk : lc.toNat > 0 → f64IsFinite md = true)
     (hDoneOk : ∀ (k : Nat) (hk : k < tileLeaves.length), k < tBV.toNat →
       let lf := tileLeaves[k]'hk
       ∀ β : RVec P.p, L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
@@ -1280,8 +1271,6 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (∃ (lc' md' : BitVec 64), cdtFinMem stPtr stJ sbJ stJ.cert.err_code lc' md' RfinSh m' ∧
         ys.1.toNat ≤ st0.tileCnt.toNat ∧
         lc'.toNat = st0.leavesChecked.toNat + ys.1.toNat ∧
-        (lc'.toNat > 0 → f64IsFinite md' = true) ∧
-        (ys.1.toNat > 0 → lc'.toNat > 0 ∧ f64IsFinite md' = true) ∧
         ∀ (k : Nat) (hk : k < tileLeaves.length), k < ys.1.toNat →
           let lf := tileLeaves[k]'hk
           ∀ β : RVec P.p, L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
@@ -1375,7 +1364,7 @@ private theorem cdt_fin_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               exact cdt_mm_zero_inv hmm0 (by rw [hbnGet0]; exact hbn0) hConj1'
       fsplit_wp (cdt_fin_dlo_wp hAddLo hSubLo (has_f64SubHi_of_pos hSubHiPos) hValid hStrEq htolF
         hTileM hLeafOk
-        _hPtJ _htcJ hTaJ hTuJ hTfKeep0 hWfJ hmT htLt ht16 ht1 hlcEq hlcInc hmdOk hDoneOk
+        _hPtJ _htcJ hTaJ hTuJ hTfKeep0 hWfJ hmT htLt ht16 ht1 hlcEq hlcInc hDoneOk
         hdfLe hflLe hC hmode hMpFinal hBn2 hCh2 hErrFin iht)
 
 private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -1394,7 +1383,6 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hbLe16' : st0.tileCnt.toNat ≤ 16)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (htolF : f64IsFinite tolBit = true) (_htolNN : 0 ≤ f64ValRat tolBit)
-    (hMinD0 : st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true)
     (hLcWrap : st0.leavesChecked.toNat + st0.tileCnt.toNat < 2 ^ 60)
     (hTileM : TileBufMatches P.n P.p st0.stride.toNat sb0 st0.tileCnt.toNat tileLeaves)
     (hValid : L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId)
@@ -1406,7 +1394,7 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPtJ : L0C1PtEq stJ st0) (hplJ : stJ.poolLen = st0.poolLen)
     (hspJ : stJ.sp = st0.sp) (htcJ : stJ.tileCnt = st0.tileCnt)
     (hcurJ : stJ.curPos = st0.curPos) (hlcJ : stJ.leavesChecked = st0.leavesChecked)
-    (hmdJ : stJ.minDLo = st0.minDLo)
+    (_hmdJ : stJ.minDLo = st0.minDLo)
     (hPhiJ : sbJ.poolPHiWs = sb0.poolPHiWs) (hBetaJ : sbJ.poolBetaWs = sb0.poolBetaWs)
     (hSaJ : sbJ.stackAssignBs = sb0.stackAssignBs) (hSmJ : sbJ.stackMmWs = sb0.stackMmWs)
     (hTaJ : sbJ.tileAssignBs = sb0.tileAssignBs) (hTuJ : sbJ.tileU64Ws = sb0.tileU64Ws)
@@ -1427,8 +1415,6 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (ok = true → st'.tileCnt = 0#64 ∧
         st'.leavesChecked.toNat = st0.leavesChecked.toNat + st0.tileCnt.toNat ∧
         ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
-        (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
-        (0 < st0.tileCnt.toNat → st'.leavesChecked.toNat > 0 ∧ f64IsFinite st'.minDLo = true) ∧
         ∀ lf ∈ tileLeaves, ∀ β : RVec P.p,
           L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β →
           L0C1NodeConsistent lf.nd β → lf.cut - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit) →
@@ -1484,8 +1470,6 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               array64 stJ.pTileMpCnt sbJ.tileMpCntWs ⋆ RfinSh) mT ∧
             tBV.toNat ≤ st0.tileCnt.toNat ∧
             lc.toNat = st0.leavesChecked.toNat + tBV.toNat ∧
-            (lc.toNat > 0 → f64IsFinite md = true) ∧
-            (tBV.toNat > 0 → lc.toNat > 0 ∧ f64IsFinite md = true) ∧
             ∀ (k : Nat) (hk : k < tileLeaves.length), k < tBV.toNat →
               let lf := tileLeaves[k]'hk
               ∀ β : RVec P.p, L0C1Feas P st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId β
@@ -1496,8 +1480,8 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (fun Jt hJt => by
           sym => fsteps; tactic =>
             exact ⟨stJ.leavesChecked, stJ.minDLo, hmJFin, by omega, by rw [hlcJ, h0BV]; omega,
-              by rw [hlcJ, hmdJ]; exact hMinD0, fun h => by omega, fun _ _ hk => by omega⟩)
-        (fun Jt (tBV, ()) mT ⟨lc, md, hmT, htLe, hlcEq, hmdOk, hposOk, hDoneOk⟩ iht => ?_)
+              fun _ _ hk => by omega⟩)
+        (fun Jt (tBV, ()) mT ⟨lc, md, hmT, htLe, hlcEq, hDoneOk⟩ iht => ?_)
       by_cases htDone : st0.tileCnt.toNat ≤ tBV.toNat
       · -- Exit finalization loop (`t == b_cnt`): `st->tile_cnt = 0; return true;`
         have htEq : tBV.toNat = st0.tileCnt.toNat := by omega
@@ -1508,8 +1492,7 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               { stJ with tileCnt := 0#64, leavesChecked := lc, minDLo := md }
             refine hQ true stFin sbJ _ hPtJ hplJ hspJ hcurJ hPhiJ hBetaJ hSaJ hSmJ hWfJ
               (hPackFin stJ.cert.err_code 0#64 lc md _ (by framecalc))
-              fun _ => ⟨rfl, by dsimp only [stFin]; omega, hCnJ, hmdOk, fun _ =>
-                hposOk (by omega), fun lf hmem => ?_⟩
+              fun _ => ⟨rfl, by dsimp only [stFin]; omega, hCnJ, fun lf hmem => ?_⟩
             rcases List.getElem_of_mem hmem with ⟨k, hk, rfl⟩
             exact hDoneOk k hk (by rw [hTileM.2.1] at hk; omega)
       · -- Body (`t < b_cnt`): cluster-max loop + mp-group loop + `d_lo` / `gap_hi ≤ tol`!
@@ -1693,7 +1676,7 @@ private theorem cdt_fin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               congr 1; omega
             have hTail := cdt_fin_tail_wp (X :=
               X) hAddLo hAddHi hSubLo hSubHiPos hValid hStrEq htolF hCompD hTileM hLeafOk
-              hPtJ htcJ hTaJ hTuJ hTfKeep0 hWfJ hmT htLt ht16 ht1 hlcEq hlcInc hmdOk hDoneOk
+              hPtJ htcJ hTaJ hTuJ hTfKeep0 hWfJ hmT htLt ht16 ht1 hlcEq hlcInc hDoneOk
               hdfLe hflLe hbn0 hC hmode hmp rfl hbnEqT hConj1 hErrFin iht
             fsplit_wp hTail
 
@@ -1710,7 +1693,7 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
       Func.wp Γ l0c1_check_dual_tile_body xs m Q X := by
   rintro ⟨probPtr, lam0Ptr, compPtr, stPtr, tolBit, ⟨⟩⟩ mem Q X
     ⟨ps, pb, P, lam0Ws, compWs, st0, sb0, tileLeaves, R, hm, hRo, hVal, hlam0L, hcompL,
-     hsbWf, hStrEq, hKLe, hM1, hMM, hplenLe, htolF, htolNN, hCs, hCn0, hMinD0, hLcWrap, hTileM,
+     hsbWf, hStrEq, hKLe, hM1, hMM, hplenLe, htolF, htolNN, hCs, hCn0, hLcWrap, hTileM,
      ⟨hValid, hlam0Fin, hLeafOk⟩, hQ⟩
   unfold Func.wp l0c1_check_dual_tile_body
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
@@ -1742,8 +1725,7 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
       fsteps_nogrp
       tactic =>
         refine hQ true st0 sb0 mem hPtSelf rfl rfl rfl rfl rfl rfl rfl hsbWf hm fun _ =>
-          ⟨hCnt0, by rw [hCnt0]; simp, hCn0, hMinD0, fun hpos =>
-            by rw [hCnt0] at hpos; simp at hpos,
+          ⟨hCnt0, by rw [hCnt0]; simp, hCn0,
             fun lf hmem => by rw [htlNil] at hmem; cases hmem⟩
   -- Non-empty tile: `1 ≤ b_cnt ≤ 16`
   have hbPos : 0 < st0.tileCnt.toNat := by
@@ -1853,7 +1835,7 @@ theorem l0c1_check_dual_tile_wp (Γ : Env)
               fstep; fstep
               ftactic =>
                 fsplit_wp (cdt_fin_wp hAddLo hAddHi hSubLo hSubHiPos hPp hpM hp16k h0BV
-                  hbPos hbLe16 hbLe16' hStrEq htolF htolNN hMinD0 hLcWrap hTileM hValid hLeafOk
+                  hbPos hbLe16 hbLe16' hStrEq htolF htolNN hLcWrap hTileM hValid hLeafOk
                   hCompDEq hPtJ hplJ hspJ htcJ hcurJ hlcJ hmdJ hPhiJ hBetaJ hSaJ hSmJ hTaJ hTuJ
                   (fun t ht => ⟨(hTfKeepJ t ht).1.trans (hMu1 t ht).1,
                     (hTfKeepJ t ht).2.1.trans (hMu1 t ht).2⟩)

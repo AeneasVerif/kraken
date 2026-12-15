@@ -438,6 +438,7 @@ public theorem spectral_cond_l0c1_rashomon_e2e_archimedean {R : Type u} [Archime
     (hpBytes : bytes64 pws = pb) (hdecP : decodeProbWords pws = some P)
     (hcBytes : bytes64 cws = cb) (hl0Bytes : bytes64 l0Cws = l0CertBs)
     (hpoolM : poolM = l0c1PoolM (l0Cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (l0Cws.getD 3 0#64) = false)
     (hSc : BwenSpectralApplyWitness pb cb wbSc)
     (hL0 : BwenL0CardCheckerBytesWitness ((wbSc.drop spcOutHdrBytes).take pb.length) l0CertBs wbL0)
     (S : SpectralStack P.n)
@@ -523,8 +524,9 @@ public theorem spectral_cond_l0c1_rashomon_e2e_archimedean {R : Type u} [Archime
   subst hl0CEq
   have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
   subst hMEq
+  have hNoShF : l0c1IsSharded flagsBit = false := by rwa [← hFlagsW]
   obtain ⟨hpHiB, hpBetaB, _, _, _, _, _, hValidPt, _, hInv⟩ := hForP Ptilde hdecPt
-  have hr := l0c1_empty_to_rashomon_opt hInv
+  have hr := l0c1_empty_to_rashomon_opt (l0c1_poolInv_unsharded hFlagsW hNoShF hInv)
   have hTolEq : l0TolBit = l0Cws'.getD 2 0#64 := hTolW.symm
   have hFlagsEq : flagsBit = l0Cws'.getD 3 0#64 := hFlagsW.symm
   have hKEq : kBit = l0Cws'.getD 4 0#64 := hKW.symm

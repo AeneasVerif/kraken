@@ -362,10 +362,18 @@ static bool test_hostile_tampering_v8(void) {
     return true;
   };
 
-  { auto c = base.cert; wr_u64(c, 0, 0xDEADBEEFULL); if (!check_reject("bad_magic", c)) return false; }
+  {
+    auto c = base.cert;
+    wr_u64(c, 0, 0xDEADBEEFULL);
+    if (!check_reject("bad_magic", c)) return false;
+  }
   { auto c = base.cert; c.resize(c.size() - 8); if (!check_reject("truncated", c)) return false; }
   { auto c = base.cert; c.resize(c.size() + 8, 0); if (!check_reject("trailing", c)) return false; }
-  { auto c = base.cert; wr_u64(c, 56, rd_u64(c.data(), 56) - 1ULL); if (!check_reject("missing_ev", c)) return false; }
+  {
+    auto c = base.cert;
+    wr_u64(c, 56, rd_u64(c.data(), 56) - 1ULL);
+    if (!check_reject("missing_ev", c)) return false;
+  }
   { auto c = base.cert; wr_f64(c, 16, -1e-6); if (!check_reject("neg_tol", c)) return false; }
   {
     auto c = base.cert; u64 *cw = (u64 *)c.data(); size_t nw = c.size() / 8;
@@ -679,8 +687,100 @@ static bool test_hostile_tampering_v8(void) {
         return false;
       }
     }
+    /* H31-H35: EVEX-512 Verbatim OP_FRONTIER_DEFER (tag 16) + SHARD_INIT (0x20) */
+    {
+      auto run_sh_v8 = [&](const std::vector<u64> &w, bool has_obbt) -> u64 {
+        std::vector<u8> c(w.size() * 8);
+        std::memcpy(c.data(), w.data(), c.size());
+        u64 wn = l0c1_work_bytes(n8, p6, 1ULL, 8ULL) + (has_obbt ? p6 * 8ULL : 0ULL);
+        std::vector<u8> wk(wn + 64ULL, 0x55);
+        return bwen_l0_card_check_v8_bytes(pbuf6.data(), pbuf6.size(), c.data(), c.size(),
+                                           wk.data(), wn);
+      };
+      auto mk_sh_hdr_v8 = [&](std::vector<u64> &w, u64 fl_extra, u64 nev) -> size_t {
+        w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+        f64 tol = 1e-4; std::memcpy(&w[2], &tol, 8);
+        w[3] = fl_extra | (1ULL << 8ULL) | (8ULL << 16ULL);
+        w[4] = 2ULL; w[5] = 0ULL; w[6] = 0ULL; w[7] = nev;
+        return 8 + p6;
+      };
+      /* Positive: SHARD_INIT + OP_FRONTIER_DEFER -> MUST ACCEPT (rc == 1) */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + 4, 0);
+        size_t o = mk_sh_hdr_v8(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER, 2ULL);
+        u8 ass[8] = {L0C1_FIXED1, L0C1_FIXED0, L0C1_UNDEC, L0C1_UNDEC,
+                     L0C1_UNDEC, L0C1_UNDEC, 0u, 0u};
+        w[o] = 0ULL; std::memcpy(&w[o + 1], ass, 8); o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        std::memcpy(&w[o + 3], ass, 8);
+        if (run_sh_v8(w, false) != 1ULL) {
+          std::printf("FAIL v8_positive_shard_init_defer rejected\n"); return false;
+        }
+      }
+      /* H31: OP_FRONTIER_DEFER without SHARD_DEFER flag -> REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr_v8(w, 0ULL, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh_v8(w, false) != 0ULL) {
+          std::printf("FAIL v8_H31 defer_without_flag accepted\n"); return false;
+        }
+      }
+      /* H32: OP_FRONTIER_DEFER wrong verbatim assign -> REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr_v8(w, L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL; w[o + 3] = 2ULL;
+        if (run_sh_v8(w, false) != 0ULL) {
+          std::printf("FAIL v8_H32 defer_wrong_assign accepted\n"); return false;
+        }
+      }
+      /* H33: SHARD_INIT non-zero padding -> REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + 4, 0);
+        size_t o = mk_sh_hdr_v8(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = 0ULL; w[o + 1] = (1ULL << 48ULL); o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 2ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh_v8(w, false) != 0ULL) {
+          std::printf("FAIL v8_H33 shard_init_nonzero_pad accepted\n"); return false;
+        }
+      }
+      /* H34: SHARD_INIT + OP_OBBT_TIGHTEN DUAL_XJ -> REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 2 + 4 + (3 + n8) + 4, 0);
+        size_t o = mk_sh_hdr_v8(w, L0C1_FLAG_SHARD_INIT | L0C1_FLAG_SHARD_DEFER | L0C1_FLAG_OBBT,
+                                3ULL);
+        w[o] = 0ULL; w[o + 1] = 0ULL; o += 2;
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_OBBT_TIGHTEN; w[o + 1] = L0C1_OBBT_DUAL_XJ; w[o + 2] = 0ULL; o += 3 + n8;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 2ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh_v8(w, true) != 0ULL) {
+          std::printf("FAIL v8_H34 shard_init_obbt_dual_xj accepted\n"); return false;
+        }
+      }
+      /* H35: Reserved flag bit 0x40 -> REJECT */
+      {
+        std::vector<u64> w(8 + p6 + 4 + 4, 0);
+        size_t o = mk_sh_hdr_v8(w, 0x40ULL | L0C1_FLAG_SHARD_DEFER, 2ULL);
+        w[o] = L0C1_OP_SPARSE_BETA; w[o + 1] = 1ULL; w[o + 2] = 0ULL;
+        f64 b0 = 0.5; std::memcpy(&w[o + 3], &b0, 8); o += 4;
+        w[o] = L0C1_OP_FRONTIER_DEFER; w[o + 1] = 1ULL; w[o + 2] = 0ULL; w[o + 3] = 0ULL;
+        if (run_sh_v8(w, false) != 0ULL) {
+          std::printf("FAIL v8_H35 reserved_bit_0x40 accepted\n"); return false;
+        }
+      }
+    }
   }
-  std::printf("PASS hostile_tampering_v8 (30/30 OBBT + EL0PS + BWF1 attacks rejected rc=0)\n");
+  std::printf("PASS hostile_tampering_v8 (35/35 OBBT + EL0PS + BWF1 + SHARD attacks rejected)\n");
   return true;
 }
 

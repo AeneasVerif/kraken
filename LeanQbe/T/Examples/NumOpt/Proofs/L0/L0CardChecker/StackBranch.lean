@@ -388,7 +388,7 @@ private theorem branch_comp_d_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {pBV compPtr certWPtr clenW stPtr c0Ptr c1Ptr bvBV jFin : BitVec 64}
     {P : UnifiedProb} {lam0 : RVec P.p} {compWs certWs : List (BitVec 64)}
     {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {tileLeaves : List (L0C1TileLeaf P.p)}
-    {tol : Rat} {R Rbufs RsaRest : Mem 64 → Prop} {mInit : Mem 64}
+    {tol : Rat} {extra : RVec P.p → Prop} {R Rbufs RsaRest : Mem 64 → Prop} {mInit : Mem 64}
     {r0Init r1 r0' r1' : List (BitVec 8)} {mm' : List (BitVec 64)}
     (hRo : L0C1StepRo st0.flags compPtr certWPtr compWs certWs R)
     (hpEq : pBV.toNat = P.p) (_hpM : P.p ≤ l0c1MaxP) (hp16k : P.p ≤ 16384)
@@ -424,7 +424,7 @@ private theorem branch_comp_d_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1) ::
           decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
-            1)) tileLeaves)
+            1)) tileLeaves extra)
     (hRsaRest : RsaRest = Shield (array (t :=
       i8) st0.pStackAssign (sb0.stackAssignBs.take ((st0.sp.toNat - 1) * bwenAlign8 P.p)) ⋆
       array (t := i8) (st0.pStackAssign + BitVec.ofNat 64 (st0.sp.toNat * bwenAlign8 P.p +
@@ -476,12 +476,14 @@ private theorem branch_comp_d_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + l0c1OpBodyWords P.n P.p certWs 2#64
+          st0.curPos.toNat ∧
         let compId : Fin P.p → Nat := fun j =>
           if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
           st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat) tol
           (decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs st'.sp.toNat)
-            tileLeaves) →
+            tileLeaves extra) →
       Q (ok, ()) m') :
     wp Γ Q X (branchCompDSub pBV compPtr stPtr bvBV c1Ptr jFin) mInit := by
   unfold branchCompDSub
@@ -541,7 +543,8 @@ private theorem branch_comp_d_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             rfl rfl rfl rfl rfl rfl rfl rfl (hMkWf saFin mm' hRej.1 hmm'L)
             (hPackF _ (by framecalc))
             fun _ => ⟨by dsimp only [stFin]; rw [hcur1]; omega,
-              by dsimp only [stFin]; rw [hcur1]; omega, ?_⟩
+              by dsimp only [stFin]; rw [hcur1]; omega,
+              by dsimp only [stFin]; rw [hcur1]; simp [l0c1OpBodyWords], ?_⟩
           -- Connect `decodeL0C1Stack ... (sp + 1)` to `c1 :: c0 :: restStack` via
           -- `l0c1_poolInv_branch`!
           have hStFin : decodeL0C1Stack P.p stFin.stride.toNat saFin mm' stFin.sp.toNat =
@@ -760,7 +763,7 @@ theorem l0c1_step_branch_wp (Γ : Env) :
     ∀ xs m Q X, l0c1StepBranchSpec xs m Q X →
       Func.wp Γ l0c1_step_branch_body xs m Q X := by
   rintro ⟨pBV, compPtr, certWPtr, clenW, stPtr, ⟨⟩⟩ mem Q X
-    ⟨P, lam0, compWs, certWs, st0, sb0, tileLeaves, tol, R, hm, hRo, hpEq, hp1, hpM,
+    ⟨P, lam0, compWs, certWs, st0, sb0, tileLeaves, tol, extra, R, hm, hRo, hpEq, hp1, hpM,
      hcompL, hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, hTileM, hInv0, hQ⟩
   have hp16k : P.p ≤ 16384 := by unfold l0c1MaxP at hpM; exact hpM
   unfold Func.wp l0c1_step_branch_body

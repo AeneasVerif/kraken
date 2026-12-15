@@ -1039,30 +1039,83 @@ theorem l0c1_screen_fix0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitV
 
 /-! ## 3. `L0C1PoolInv` Transitions & End-of-Replay Rashomon / Min-Effect Theorems -/
 
+theorem l0c1_poolInv_init_node {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
+    {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat} {initNd : L0C1Node P.p}
+    {extra : RVec P.p → Prop}
+    (hwf : L0C1NodeWf flags compId initNd)
+    (hcov : ∀ β : RVec P.p, L0C1NodeConsistent initNd β ∨ extra β) :
+    L0C1PoolInv P lam0 flags K dmin compId M TopMPool.empty tol [initNd] [] extra := by
+  refine ⟨⟨Nat.zero_le _, (fun _ h => by cases h), (fun _ _ h => by cases h),
+      (fun _ _ _ h => by cases h)⟩,
+    (fun nd hnd => by simp only [List.mem_singleton] at hnd; subst hnd; exact hwf),
+    (fun _ h => by cases h), (fun β _ => ?_)⟩
+  rcases hcov β with hcons | hex
+  · exact Or.inr (Or.inl ⟨initNd, List.mem_singleton.mpr rfl, hcons⟩)
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
+
 theorem l0c1_poolInv_init (P : UnifiedProb) (lam0 : RVec P.p) (flags : BitVec 64)
     (K : Nat) (dmin : Rat) (compId : Fin P.p → Nat) (M : Nat) (tol : Rat) :
     L0C1PoolInv P lam0 flags K dmin compId M TopMPool.empty tol [l0c1RootNode P.p] [] := by
-  refine ⟨⟨Nat.zero_le _, (fun _ h => by cases h), (fun _ _ h => by cases h),
-      (fun _ _ _ h => by cases h)⟩,
-    (fun nd hnd => ?_), (fun _ h => by cases h), (fun β _ => ?_)⟩
-  · simp only [List.mem_singleton] at hnd; subst hnd
-    refine ⟨fun _ => Or.inl rfl, fun _ g _ _ h1 _ => False.elim ((bv8_3_add_ne g).1 h1.symm)⟩
-  · refine Or.inr (Or.inl ⟨l0c1RootNode P.p, List.mem_singleton.mpr rfl,
-      (fun _ h => by cases h), (fun _ h => by cases h), fun g h => ?_⟩)
+  refine l0c1_poolInv_init_node ?_ fun β => Or.inl ?_
+  · exact ⟨fun _ => Or.inl rfl, fun _ g _ _ h1 _ => False.elim ((bv8_3_add_ne g).1 h1.symm)⟩
+  · refine ⟨(fun _ h => by cases h), (fun _ h => by cases h), fun g h => ?_⟩
     have hz : (((0#64 : BitVec 64) >>> g.val) &&& 1#64) = 0#64 := by
       apply BitVec.eq_of_toNat_eq; simp
     dsimp only [l0c1RootNode] at h; rw [hz] at h; cases h
 
+theorem l0c1_poolInv_defer {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
+    {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
+    {pool : TopMPool P.p} {nd : L0C1Node P.p} {rest : List (L0C1Node P.p)}
+    {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) [] extra)
+    (hdef : ∀ β : RVec P.p, L0C1NodeConsistent nd β → extra β) :
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest [] extra := by
+  refine ⟨hinv.1, fun x hx => hinv.2.1 x (List.mem_cons_of_mem _ hx),
+    (fun _ h => by cases h), fun β hβ => ?_⟩
+  rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | ⟨_, hm, _⟩ | h4 | hex
+  · exact Or.inl h1
+  · simp only [List.mem_cons] at hx
+    rcases hx with rfl | hr
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (hdef β hcons))))
+    · exact Or.inr (Or.inl ⟨x, hr, hcons⟩)
+  · cases hm
+  · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
+
+theorem l0c1_poolInv_unsharded {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
+    {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
+    {pool : TopMPool P.p} {cws : List (BitVec 64)}
+    (hflags : cws.getD 3 0#64 = flags)
+    (hno : l0c1IsSharded flags = false)
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol [] []
+      (l0c1FrontierExtra P.n P.p cws)) :
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol [] [] := by
+  have ⟨hnoD, hnoI⟩ : l0c1HasShardDefer flags = false ∧ l0c1HasShardInit flags = false := by
+    unfold l0c1IsSharded at hno
+    cases hd : l0c1HasShardDefer flags <;> cases hi : l0c1HasShardInit flags <;>
+      simp [hd, hi] at hno ⊢
+  refine ⟨hinv.1, hinv.2.1, hinv.2.2.1, fun β hβ => ?_⟩
+  rcases hinv.2.2.2 β hβ with h1 | h2 | h3 | h4 | hex
+  · exact Or.inl h1
+  · exact Or.inr (Or.inl h2)
+  · exact Or.inr (Or.inr (Or.inl h3))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+  · exfalso
+    unfold l0c1FrontierExtra at hex
+    rw [hflags, hnoI, hnoD] at hex
+    rcases hex with ⟨h, _⟩ | ⟨h, _⟩ <;> cases h
+
 theorem l0c1_poolInv_flush_tile {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {stack : List (L0C1Node P.p)} {tile : List (L0C1TileLeaf P.p)}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol stack tile)
+    {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol stack tile extra)
     (hchk : ∀ lf ∈ tile, ∀ β : RVec P.p,
       L0C1Feas P flags K dmin compId β → L0C1NodeConsistent lf.nd β →
       lf.cut - unifiedL0Obj P lam0 β ≤ tol) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol stack [] := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol stack [] extra := by
   refine ⟨hinv.1, hinv.2.1, (fun _ h => by cases h), fun β hβ => ?_⟩
-  rcases hinv.2.2.2 β hβ with hp | hs | ⟨lf, hlf, hcons⟩ | hcut
+  rcases hinv.2.2.2 β hβ with hp | hs | ⟨lf, hlf, hcons⟩ | hcut | hex
   · exact Or.inl hp
   · exact Or.inr (Or.inl hs)
   · have hgap := hchk lf hlf β hβ hcons
@@ -1072,7 +1125,7 @@ theorem l0c1_poolInv_flush_tile {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
       have hlv' := hlv.2.2.2; rw [hk] at hlv'
       rcases hlv' with ⟨hfull, hMpos, hcutEq⟩
       rw [hcutEq] at hgap
-      exact Or.inr (Or.inr (Or.inr ⟨hfull, hMpos, hgap⟩))
+      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hfull, hMpos, hgap⟩)))
     | closeLeaf a =>
       have hlv' := hlv.2.2.2; rw [hk] at hlv'
       rcases hlv' with ⟨ha, _, hcutEq, hleaf, hconsA⟩
@@ -1082,7 +1135,8 @@ theorem l0c1_poolInv_flush_tile {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
         · exact ⟨fun h => absurd h (hcons.2.1 j hf1), fun h => absurd h (hconsA.2.1 j hf1)⟩
       rw [hcutEq] at hgap
       exact Or.inl ⟨a, ha, hsupp, hgap⟩
-  · exact Or.inr (Or.inr (Or.inr hcut))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl hcut)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 private theorem l0c1_fin_pigeonhole_lt : ∀ {M k : Nat}, k < M → ∀ g : Fin M → Fin k,
     ∃ i j : Fin M, i ≠ j ∧ g i = g j
@@ -1135,15 +1189,17 @@ theorem l0c1_empty_to_rashomon_opt {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
       pool.len = M) := by
   refine ⟨hinv.1, ?_, ?_, ?_⟩
   · intro β hβ hnot
-    rcases hinv.2.2.2 β hβ with ⟨a, ha, hs, _⟩ | ⟨_, hm, _⟩ | ⟨_, hm, _⟩ | ⟨hfull, hMpos, hcut⟩
+    rcases hinv.2.2.2 β hβ with ⟨a, ha, hs, _⟩ | ⟨_, hm, _⟩ | ⟨_, hm, _⟩ | ⟨hfull, hMpos, hcut⟩ | hf
     · exact False.elim (hnot a ha hs)
     · cases hm
     · cases hm
     · have hobj := (hinv.1.2.1 (M - 1) (by omega)).2
       exact ⟨hfull, hMpos, hcut, by grind⟩
+    · exact False.elim hf
   · intro a ha β hβ hsupp
     have hobj := (hinv.1.2.1 a ha).2
-    rcases hinv.2.2.2 β hβ with ⟨b, hb, hsb, hgap⟩ | ⟨_, hm, _⟩ | ⟨_, hm, _⟩ | ⟨hfull, hMpos, hcut⟩
+    rcases hinv.2.2.2 β hβ with
+      ⟨b, hb, hsb, hgap⟩ | ⟨_, hm, _⟩ | ⟨_, hm, _⟩ | ⟨hfull, hMpos, hcut⟩ | hf
     · have hab : a = b := by
         by_cases h : a = b
         · exact h
@@ -1153,6 +1209,7 @@ theorem l0c1_empty_to_rashomon_opt {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
     · cases hm
     · have hsort := hinv.1.2.2.2 a (M - 1) (by omega) (by omega)
       exact ⟨by grind, by grind⟩
+    · exact False.elim hf
   · intro f hf hdist
     have hle := hinv.1.1
     by_cases heq : pool.len = M
@@ -1162,11 +1219,12 @@ theorem l0c1_empty_to_rashomon_opt {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
       have hmap : ∀ i : Fin M, ∃ a : Fin pool.len, suppEq (f i) (pool.beta a.val) := by
         intro i
         rcases hinv.2.2.2 (f i) (hf i) with
-          ⟨a, ha, hs, _⟩ | ⟨_, hm, _⟩ | ⟨_, hm, _⟩ | ⟨hfull, _, _⟩
+          ⟨a, ha, hs, _⟩ | ⟨_, hm, _⟩ | ⟨_, hm, _⟩ | ⟨hfull, _, _⟩ | hfx
         · exact ⟨⟨a, ha⟩, hs⟩
         · cases hm
         · cases hm
         · omega
+        · exact False.elim hfx
       let g : Fin M → Fin pool.len := fun i => Classical.choose (hmap i)
       have hg : ∀ i : Fin M, suppEq (f i) (pool.beta (g i).val) :=
         fun i => Classical.choose_spec (hmap i)
@@ -1236,7 +1294,10 @@ end
 #assert_std3 validatedL0C1Prob_eq_decodeProbWords
 #assert_std3 l0c1_node_weak_duality
 #assert_std3 l0c1_screen_fix0_sound
+#assert_std3 l0c1_poolInv_init_node
 #assert_std3 l0c1_poolInv_init
+#assert_std3 l0c1_poolInv_defer
+#assert_std3 l0c1_poolInv_unsharded
 #assert_std3 l0c1_poolInv_flush_tile
 #assert_std3 l0c1_empty_to_rashomon_opt
 #assert_std3 l0c1_empty_to_global_opt

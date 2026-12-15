@@ -451,7 +451,7 @@ private theorem infeas_tag6_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0 : RVec P.p} {compId : Fin P.p → Nat}
     {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs}
-    {tileLeaves : List (L0C1TileLeaf P.p)} {tolR : Rat}
+    {tileLeaves : List (L0C1TileLeaf P.p)} {tolR : Rat} {extra : RVec P.p → Prop}
     {topInit : List (BitVec 8)} {mc2 : List (BitVec 64)}
     {R RprobSh RsbSh RsaRest : Mem 64 → Prop} {m2 : Mem 64}
     (hpM : P.p ≤ l0c1MaxP) (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
@@ -483,7 +483,7 @@ private theorem infeas_tag6_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tolR
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1) ::
         decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
-          1)) tileLeaves)
+          1)) tileLeaves extra)
     (hk1Eq : k1.toNat = finCount (fun k : Fin P.p =>
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
         1)).raw k == 2#8))
@@ -537,7 +537,7 @@ private theorem infeas_tag6_loop3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId st0.poolM.toNat
           (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tolR
           (decodeL0C1Stack P.p st0.stride.toNat sb'.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-            tileLeaves) →
+            tileLeaves extra) →
       Q (ok, ()) m') :
     wp Γ Q X (infeasTag6Loop3Sub stPtr st0.cardK exactKB (sb0.stackMmWs.getD (st0.sp.toNat -
       1) 0#64) k1 nUnd boxInf) m2 := by
@@ -709,7 +709,7 @@ private theorem infeas_tag6_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0 : RVec P.p} {compId : Fin P.p → Nat}
     {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs}
-    {tileLeaves : List (L0C1TileLeaf P.p)} {tolR : Rat}
+    {tileLeaves : List (L0C1TileLeaf P.p)} {tolR : Rat} {extra : RVec P.p → Prop}
     {topInit : List (BitVec 8)} {mc1 : List (BitVec 64)}
     {R RprobSh RsbSh RsaRest : Mem 64 → Prop} {m1 : Mem 64}
     (hVal : ValidatedL0C1Prob ps pb P)
@@ -752,7 +752,7 @@ private theorem infeas_tag6_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tolR
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1) ::
         decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
-          1)) tileLeaves)
+          1)) tileLeaves extra)
     (hPack : ∀ (errC sp' : BitVec 64) (sa' : List (BitVec 8)) (mc' : List (BitVec 64)) (m' :
       Mem 64),
       (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
@@ -790,7 +790,7 @@ private theorem infeas_tag6_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId st0.poolM.toNat
           (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tolR
           (decodeL0C1Stack P.p st0.stride.toNat sb'.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-            tileLeaves) →
+            tileLeaves extra) →
       Q (ok, ()) m') :
     wp Γ Q X (infeasTag6Loop2Sub probPtr stPtr ps.p st0.cardK exactKB minEffB topPtr
       (sb0.stackMmWs.getD (st0.sp.toNat - 1) 0#64)) m1 := by
@@ -1011,7 +1011,7 @@ private theorem l0c1_step_infeas_tag6_wp (Γ : Env)
     (hpre : l0c1StepInfeasCollapseSpec (probPtr, 6#64, stPtr, ()) mem Q X) :
     Func.wp Γ l0c1_step_infeas_collapse_body (probPtr, 6#64, stPtr, ()) mem Q X := by
   rcases hpre with
-    ⟨ps, pb, P, lam0, compId, st0, sb0, tileLeaves, tol, R, hm, _hTag, hVal, hsbWf, hStrEq,
+    ⟨ps, pb, P, lam0, compId, st0, sb0, tileLeaves, tol, extra, R, hm, _hTag, hVal, hsbWf, hStrEq,
      hspLe, hmdLe, hKLe, hMinEff, hTileM, hInv0, hQ⟩
   unfold Func.wp l0c1_step_infeas_collapse_body
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
@@ -1205,7 +1205,7 @@ private theorem l0c1_step_infeas_tag6_wp (Γ : Env)
                     st0.poolM.toNat
                     (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
                     (decodeL0C1Stack P.p st0.stride.toNat sb'.stackAssignBs sb0.stackMmWs
-                      st'.sp.toNat) tileLeaves) →
+                      st'.sp.toNat) tileLeaves extra) →
                 Q (ok, ()) m' := by
               intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 hwf hm'
                 hInv'
@@ -1226,7 +1226,7 @@ private theorem l0c1_step_infeas_tag7_wp (Γ : Env)
     (hpre : l0c1StepInfeasCollapseSpec (probPtr, 7#64, stPtr, ()) mem Q X) :
     Func.wp Γ l0c1_step_infeas_collapse_body (probPtr, 7#64, stPtr, ()) mem Q X := by
   rcases hpre with
-    ⟨ps, pb, P, lam0, compId, st0, sb0, tileLeaves, tol, R, hm, _hTag, hVal, hsbWf, hStrEq,
+    ⟨ps, pb, P, lam0, compId, st0, sb0, tileLeaves, tol, extra, R, hm, _hTag, hVal, hsbWf, hStrEq,
      hspLe, hmdLe, hKLe, hMinEff, hTileM, hInv0, hQ⟩
   unfold Func.wp l0c1_step_infeas_collapse_body
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
@@ -1550,7 +1550,7 @@ private theorem l0c1_step_infeas_tag8_wp (Γ : Env)
     (hpre : l0c1StepInfeasCollapseSpec (probPtr, 8#64, stPtr, ()) mem Q X) :
     Func.wp Γ l0c1_step_infeas_collapse_body (probPtr, 8#64, stPtr, ()) mem Q X := by
   rcases hpre with
-    ⟨ps, pb, P, lam0, compId, st0, sb0, tileLeaves, tol, R, hm, _hTag, hVal, hsbWf, hStrEq,
+    ⟨ps, pb, P, lam0, compId, st0, sb0, tileLeaves, tol, extra, R, hm, _hTag, hVal, hsbWf, hStrEq,
      hspLe, hmdLe, hKLe, hMinEff, hTileM, hInv0, hQ⟩
   unfold Func.wp l0c1_step_infeas_collapse_body
   let pool := decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat
@@ -1877,7 +1877,7 @@ theorem l0c1_step_infeas_collapse_wp (Γ : Env) :
       Func.wp Γ l0c1_step_infeas_collapse_body xs m Q X := by
   rintro ⟨probPtr, tag, stPtr, ⟨⟩⟩ mem Q X hpre
   have hTag : tag = 6#64 ∨ tag = 7#64 ∨ tag = 8#64 := by
-    rcases hpre with ⟨_, _, _, _, _, _, _, _, _, _, _, hT, _⟩; exact hT
+    rcases hpre with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hT, _⟩; exact hT
   rcases hTag with rfl | rfl | rfl
   · exact l0c1_step_infeas_tag6_wp Γ probPtr stPtr mem Q X hpre
   · exact l0c1_step_infeas_tag7_wp Γ probPtr stPtr mem Q X hpre

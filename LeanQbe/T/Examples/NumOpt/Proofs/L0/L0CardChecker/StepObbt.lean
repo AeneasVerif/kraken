@@ -636,7 +636,7 @@ private theorem obbt_tighten_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec)
     {probPtr stPtr clenW pos2 rHi : BitVec 64} {useDual : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
-    {lam0Ws compWs : List (BitVec 64)} {θ : RVec P.n}
+    {lam0Ws compWs certWs : List (BitVec 64)} {θ : RVec P.n}
     {st0 st1 : BwenL0C1StateStruct} {sb0 sb1 : L0C1Bufs} {R : Mem 64 → Prop} {mR : Mem 64}
     (hVal : ValidatedL0C1Prob ps pb P)
     (hObbt : l0c1HasObbt st0.flags = true)
@@ -645,10 +645,13 @@ private theorem obbt_tighten_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hXAllNN : ∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j)
     (hsp1 : st0.sp = 1#64) (htc0 : st0.tileCnt = 0#64) (hlc0 : st0.leavesChecked = 0#64)
     (hplM : st0.poolLen = st0.poolM)
-    (hsaAll0 : ∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8)
-    (hsm0 : sb0.stackMmWs.getD 0 0#64 = 0#64)
+    (hNoShard : l0c1HasShardInit st0.flags = false →
+      (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
+      sb0.stackMmWs.getD 0 0#64 = 0#64)
     (hcpEnd : st0.curPos.toNat ≤ (pos2 + if useDual then ps.n else 0#64).toNat ∧
-      (pos2 + if useDual then ps.n else 0#64).toNat ≤ clenW.toNat)
+      (pos2 + if useDual then ps.n else 0#64).toNat ≤ clenW.toNat ∧
+      (pos2 + if useDual then ps.n else 0#64).toNat =
+        st0.curPos.toNat + l0c1OpBodyWords P.n P.p certWs 15#64 st0.curPos.toNat)
     (hPt1 : L0C1PtEq st1 st0)
     (hpl1 : st1.poolLen = st0.poolLen) (hsp1' : st1.sp = st0.sp) (htc1 : st1.tileCnt = 0#64)
     (hlc1 : st1.leavesChecked = 0#64) (hmd1' : st1.minDLo = st0.minDLo)
@@ -684,9 +687,12 @@ private theorem obbt_tighten_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         l0c1HasObbt st0.flags = true ∧
         st0.sp = 1#64 ∧ st0.tileCnt = 0#64 ∧ st0.leavesChecked = 0#64 ∧
         st0.poolLen = st0.poolM ∧
-        (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
-        sb0.stackMmWs.getD 0 0#64 = 0#64 ∧
+        (l0c1HasShardInit st0.flags = false →
+          (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
+          sb0.stackMmWs.getD 0 0#64 = 0#64) ∧
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + l0c1OpBodyWords P.n P.p certWs 15#64
+          st0.curPos.toNat ∧
         ColNormCacheOk P pb' sb'.colNormHiWs sb'.colNormOkBs ∧
         ∃ (hi' : Fin P.p → Option Rat) (hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true),
           ValidatedL0C1Prob ps pb' (unifiedProbWithHi P hi' hbox') ∧
@@ -827,7 +833,7 @@ private theorem obbt_tighten_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (hPack1 st1.cert.err_code tloJ thiJ curEnd hiWsJ cnHiJ cnOkJ m' hm') ?_
           intro _
           obtain ⟨hi', hbox', hVal', hhiLe', hSound'⟩ := obbtTightenInv_finish hVal hTightJ
-          exact ⟨hObbt, hsp1, htc0, hlc0, hplM, hsaAll0, hsm0, hcpEnd.1, hcpEnd.2,
+          exact ⟨hObbt, hsp1, htc0, hlc0, hplM, hNoShard, hcpEnd.1, hcpEnd.2.1, hcpEnd.2.2,
             hCnJ, hi', hbox', hVal', hhiLe', hSound'⟩
         cases useDual
         · sym => fsteps; tactic => exact hEnd _ (by framecalc)
@@ -939,7 +945,9 @@ private theorem obbt_tighten_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · tactic =>
               exact hFail1 1#64 cn2Lo cn2Hi hiWsJ cnHiJ cnOkJ _ hhiJL hcnHiJL hcnOkJL (by framecalc)
 
-private c0_subexpr! obbtModeSub from l0c1_step_obbt_body at [to_loop 1, body 0, to_jnz 1, jnzF]
+private c0_subexpr! obbtModeSub from l0c1_step_obbt_body at
+  [to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_jnz 1, jnzF, to_jnz 1, jnzF, to_group 1, body 0]
 
 private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
@@ -971,8 +979,9 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hXAllNN : ∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j)
     (hsp1 : st0.sp = 1#64) (htc0 : st0.tileCnt = 0#64) (hlc0 : st0.leavesChecked = 0#64)
     (hplM : st0.poolLen = st0.poolM)
-    (hsaAll0 : ∀ k : Fin P.p, sb0.stackAssignBs.getD k.val 0#8 = 0#8)
-    (hsm0 : sb0.stackMmWs.getD 0 0#64 = 0#64)
+    (hNoShard : l0c1HasShardInit st0.flags = false →
+      (∀ k : Fin P.p, sb0.stackAssignBs.getD k.val 0#8 = 0#8) ∧
+      sb0.stackMmWs.getD 0 0#64 = 0#64)
     (hpos2Le : st0.curPos.toNat + 2 ≤ certWs.length)
     (hVP : L0C1ValidProb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
       st0.nComps.toNat
@@ -995,9 +1004,12 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         l0c1HasObbt st0.flags = true ∧
         st0.sp = 1#64 ∧ st0.tileCnt = 0#64 ∧ st0.leavesChecked = 0#64 ∧
         st0.poolLen = st0.poolM ∧
-        (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
-        sb0.stackMmWs.getD 0 0#64 = 0#64 ∧
+        (l0c1HasShardInit st0.flags = false →
+          (∀ j : Fin P.p, sb0.stackAssignBs.getD j.val 0#8 = 0#8) ∧
+          sb0.stackMmWs.getD 0 0#64 = 0#64) ∧
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + l0c1OpBodyWords P.n P.p certWs 15#64
+          st0.curPos.toNat ∧
         ColNormCacheOk P pb' sb'.colNormHiWs sb'.colNormOkBs ∧
         ∃ (hi' : Fin P.p → Option Rat) (hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true),
           ValidatedL0C1Prob ps pb' (unifiedProbWithHi P hi' hbox') ∧
@@ -1010,8 +1022,8 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             unifiedL0Obj P lam0 β ≤ f64ValRat (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) →
             ∀ j : Fin P.p, hiSat (hi' j) (β j)) →
       Q (ok, ()) m') :
-    wp Γ Q X (obbtModeSub probPtr lam0Ptr compPtr certWPtr clenW stPtr st0.curPos ps.n ps.p)
-      mJ := by
+    wp Γ Q X (obbtModeSub probPtr lam0Ptr compPtr certWPtr clenW stPtr st0.curPos ps.n ps.p
+      (l0c1HasShardInit st0.flags)) mJ := by
   unfold obbtModeSub
   have hPn := hVal.hn; have hnM := hVal.hnM
   have hPtSelf := l0c1PtEq_refl st0
@@ -1094,15 +1106,19 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hmuNN : 0 ≤ f64ValRat muBV := f64Ge_zero_of_cmp hmuF (by assumption)
           let useDual : Bool := (modeBV == 0#64)
           refine wp_join_same (ts := [])
-            (fun () => pos2.toNat + (if useDual then P.n else 0) ≤ certWs.length)
-            (fun _ () hPosEndLe => ?_)
+            (fun () => (useDual = true → l0c1HasShardInit st0.flags = false) ∧
+              pos2.toNat + (if useDual then P.n else 0) ≤ certWs.length)
+            (fun _ () ⟨hDualNoSh, hPosEndLe⟩ => ?_)
             (fun Jlen hJlen => by
               sym =>
-                fsteps_nogrp
+                fsteps
+                · tactic => exact hPackCertErr 8#64 _ (by framecalc)
                 · tactic => exact hPackCertErr 8#64 _ (by framecalc)
                 · tactic =>
                     have hdu : useDual = true := by
                       dsimp only [useDual]; simp only [beq_iff_eq]; assumption
+                    have hns : l0c1HasShardInit st0.flags = false := by assumption
+                    refine ⟨fun _ => hns, ?_⟩
                     simp only [hdu, ↓reduceIte]
                     have hle : (st0.curPos.toNat + 2 + ps.n.toNat) % 2 ^ 64 ≤ clenW.toNat := by
                       assumption
@@ -1111,6 +1127,7 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · tactic =>
                     have hdu : useDual = false := by
                       dsimp only [useDual]; simp only [beq_eq_false_iff_ne]; assumption
+                    refine ⟨fun h => Bool.noConfusion (hdu.symm.trans h), ?_⟩
                     simp only [hdu, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
                     rw [hcp2]; omega)
           have hEndToNat : (pos2 + if useDual then ps.n else 0#64).toNat =
@@ -1119,12 +1136,24 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · simp
             · rw [BitVec.toNat_add, hPn, hcp2,
                 Nat.mod_eq_of_lt (by unfold bwenMaxDim at hnM; omega)]
+          have hModeGet : modeBV = certWs.getD st0.curPos.toNat 0#64 :=
+            getElem_eq_getD certWs 0#64 (by omega) rfl
           have hcpEnd : st0.curPos.toNat ≤ (pos2 + if useDual then ps.n else 0#64).toNat ∧
-              (pos2 + if useDual then ps.n else 0#64).toNat ≤ clenW.toNat := by
+              (pos2 + if useDual then ps.n else 0#64).toNat ≤ clenW.toNat ∧
+              (pos2 + if useDual then ps.n else 0#64).toNat =
+                st0.curPos.toNat + l0c1OpBodyWords P.n P.p certWs 15#64 st0.curPos.toNat := by
             rw [hEndToNat, hclenEq]
+            have hOp15 : l0c1OpBodyWords P.n P.p certWs 15#64 st0.curPos.toNat =
+                2 + if certWs.getD st0.curPos.toNat 0#64 = 0#64 then P.n else 0 := by
+              simp [l0c1OpBodyWords]
+            rw [hOp15, ← hModeGet]
             cases hdu : useDual <;> simp only [hdu, Bool.false_eq_true, ↓reduceIte] at hPosEndLe ⊢
-            · rw [hcp2] at hPosEndLe ⊢; omega
-            · rw [hcp2] at hPosEndLe ⊢; omega
+            · have hne : modeBV ≠ 0#64 := by
+                dsimp only [useDual] at hdu; exact beq_eq_false_iff_ne.mp hdu
+              simp only [hne, ↓reduceIte]; rw [hcp2] at hPosEndLe ⊢; omega
+            · have heq : modeBV = 0#64 := by
+                dsimp only [useDual] at hdu; exact beq_iff_eq.mp hdu
+              simp only [heq, ↓reduceIte]; rw [hcp2] at hPosEndLe ⊢; omega
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -1182,7 +1211,7 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     fsteps_nogrp
                     ftactic =>
                       fsplit_wp (obbt_tighten_loop_wp hAddHi hSubHi hMulHi hDivHi hSqrtHi hDot
-                        hNorm hVal hObbt hObbtPtr hLoAll0 hXAllNN hsp1 htc0 hlc0 hplM hsaAll0 hsm0
+                        hNorm hVal hObbt hObbtPtr hLoAll0 hXAllNN hsp1 htc0 hlc0 hplM hNoShard
                         hcpEnd hPt1 hpl1 hsp1' htc1 hlc1 hmd1' hph1 hpb1 hsa1 hsm1 hwf1 hm1 hCn1
                         hrNN hDotLo1 hSph1 hQ))
                 (fun Jr hJr => ?_)
@@ -1232,6 +1261,7 @@ private theorem obbt_mode_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   exact array64_slice_ro hRw hPosEndLe
                 have hpCutF : f64IsFinite (sb0.poolPHiWs.getD (st0.poolM.toNat - 1) 0#64) = true :=
                   (hPoolFin (st0.poolM.toNat - 1) (by rw [hplM]; omega)).1
+                obtain ⟨hsaAll0, hsm0⟩ := hNoShard (hDualNoSh hdu)
                 sym =>
                   fsteps_nogrp
                   ftactic =>
@@ -1357,45 +1387,66 @@ public theorem l0c1_step_obbt_wp (Γ : Env)
           have hsp1 : st0.sp = 1#64 := by assumption
           have htc0 : st0.tileCnt = 0#64 := by assumption
           have hlc0 : st0.leavesChecked = 0#64 := by assumption
-          have hsm0 : sb0.stackMmWs.getD 0 0#64 = 0#64 := by
-            rw [← getElem_eq_getD sb0.stackMmWs 0#64 (i := 0) (by omega) rfl]; assumption
           have hplM : st0.poolLen = st0.poolM := by assumption
           have hpos2Le : st0.curPos.toNat + 2 ≤ certWs.length := by omega
           obtain ⟨hObbtPtr, hLoAll0, hXAllNN⟩ := hObbtHyp hObbt
           have h0BV : ((0 : BitVec 64)).toNat = 0 := rfl
-          refine wp_loop_inv (ts := [i64])
-            (fun (jBV, ()) mJ =>
-              mJ = m ∧ jBV.toNat ≤ P.p ∧
-              ∀ k : Fin P.p, k.val < jBV.toNat → sb0.stackAssignBs.getD k.val 0#8 = 0#8)
-            (fun (jBV, ()) _ => P.p - jBV.toNat)
-            (fun J1 hJ1 => by sym => fsteps; tactic => exact ⟨rfl, by omega, fun _ h => by omega⟩)
-            (fun J1 (jBV, ()) mJ ⟨hmEq, hjLe, hsaSo⟩ ih1 => ?_)
-          subst hmEq
-          by_cases hjDone : P.p ≤ jBV.toNat
-          · have hsaAll0 : ∀ k : Fin P.p, sb0.stackAssignBs.getD k.val 0#8 = 0#8 :=
-              fun k => hsaSo k (by omega)
-            sym =>
-              fstep; fstep; fstep
+          have hShEq : ((st0.flags &&& 32) != 0) = l0c1HasShardInit st0.flags := rfl
+          refine wp_join_same (ts := [i64])
+            (fun _ => l0c1HasShardInit st0.flags = false →
+              (∀ k : Fin P.p, sb0.stackAssignBs.getD k.val 0#8 = 0#8) ∧
+              sb0.stackMmWs.getD 0 0#64 = 0#64)
+            (fun _ _ hNoShard => by
+              simp only [Blocks.get]; rw [hShEq]
+              fsplit_wp (obbt_mode_wp hAddHi hSubHi hMulHi hDivHi hSqrtHi hDot hNorm
+                hDualRad hRo hVal hlamL hcompL hclenEq hclen58 hsbWf hStrEq hKLe hM1 hMM hmd1 hmdLe
+                hCs hCn0 hPoolFin hObbt hObbtPtr hLoAll0 hXAllNN hsp1 htc0 hlc0 hplM hNoShard
+                hpos2Le hVP hlamFin hm hQ))
+            (fun Jsh hJsh => ?_)
+          sym =>
+            fsteps_nogrp
+            · -- `is_shard = true`: vacuously satisfies `l0c1HasShardInit st0.flags = false → ...`
+              tactic =>
+                intro hns
+                have hnz : (st0.flags &&& 32#64) ≠ 0#64 := by assumption
+                unfold l0c1HasShardInit l0c1FlagShardInit at hns
+                simp only [bne_eq_false_iff_eq] at hns
+                exact absurd hns hnz
+            · -- `!is_shard`, `stack_mm[0] != 0`: reject
+              tactic => exact hPackInit 8#64 _ (by framecalc)
+            · -- `!is_shard`, `stack_mm[0] == 0`: check `∀ j < p, stack_assign[j] == 0`
               ftactic =>
-                fsplit_wp (obbt_mode_wp hAddHi hSubHi hMulHi hDivHi hSqrtHi hDot hNorm hDualRad
-                  hRo hVal hlamL hcompL hclenEq hclen58 hsbWf hStrEq hKLe hM1 hMM hmd1 hmdLe hCs
-                  hCn0 hPoolFin hObbt hObbtPtr hLoAll0 hXAllNN hsp1 htc0 hlc0 hplM hsaAll0 hsm0
-                  hpos2Le hVP hlamFin hm hQ)
-          · have hjLt1 : jBV.toNat < P.p := by omega
-            have hj11 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
-            sym =>
-              fsteps_nogrp
-              · tactic => exact hPackInit 8#64 _ (by framecalc)
-              · tactic => rw [hj11]; omega
-              · tactic =>
-                  have h0j : sb0.stackAssignBs.getD jBV.toNat 0#8 = 0#8 := by
-                    rw [← getElem_eq_getD sb0.stackAssignBs 0#8 (i := jBV.toNat) (by omega) rfl]
-                    exact bv8_eq_of_setWidth32_eq (b := 0#8) (by assumption)
-                  refine ⟨rfl, by rw [hj11]; omega, fun k hk => ?_⟩
-                  rw [hj11] at hk
-                  by_cases hkj : k.val = jBV.toNat
-                  · rw [hkj]; exact h0j
-                  · exact hsaSo k (by omega)
+                  have hsm0 : sb0.stackMmWs.getD 0 0#64 = 0#64 := by
+                    rw [← getElem_eq_getD sb0.stackMmWs 0#64 (i := 0) (by omega) rfl]; assumption
+                  refine wp_loop_inv (ts := [i64])
+                    (fun (jBV, ()) mJ =>
+                      mJ = m ∧ jBV.toNat ≤ P.p ∧
+                      ∀ k : Fin P.p, k.val < jBV.toNat → sb0.stackAssignBs.getD k.val 0#8 = 0#8)
+                    (fun (jBV, ()) _ => P.p - jBV.toNat)
+                    (fun J1 hJ1 => by
+                      sym => fsteps; tactic => exact ⟨rfl, by omega, fun _ h => by omega⟩)
+                    (fun J1 (jBV, ()) mJ ⟨hmEq, hjLe, hsaSo⟩ ih1 => ?_)
+                  subst hmEq
+                  by_cases hjDone : P.p ≤ jBV.toNat
+                  · have hsaAll0 : ∀ k : Fin P.p, sb0.stackAssignBs.getD k.val 0#8 = 0#8 :=
+                      fun k => hsaSo k (by omega)
+                    sym => fsteps; tactic => exact fun _ => ⟨hsaAll0, hsm0⟩
+                  · have hjLt1 : jBV.toNat < P.p := by omega
+                    have hj11 := bv64_add1_toNat jBV (by unfold l0c1MaxP at hpM; omega)
+                    sym =>
+                      fsteps_nogrp
+                      · tactic => exact hPackInit 8#64 _ (by framecalc)
+                      · tactic => rw [hj11]; omega
+                      · tactic =>
+                          have h0j : sb0.stackAssignBs.getD jBV.toNat 0#8 = 0#8 := by
+                            rw [← getElem_eq_getD sb0.stackAssignBs 0#8 (i := jBV.toNat)
+                              (by omega) rfl]
+                            exact bv8_eq_of_setWidth32_eq (b := 0#8) (by assumption)
+                          refine ⟨rfl, by rw [hj11]; omega, fun k hk => ?_⟩
+                          rw [hj11] at hk
+                          by_cases hkj : k.val = jBV.toNat
+                          · rw [hkj]; exact h0j
+                          · exact hsaSo k (by omega)
 
 #assert_std3 l0c1_step_obbt_wp
 

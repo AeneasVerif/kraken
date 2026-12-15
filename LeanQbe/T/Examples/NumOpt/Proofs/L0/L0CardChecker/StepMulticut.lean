@@ -187,19 +187,19 @@ private theorem mc_stack_cons {p stride sp : Nat} {sa : List (BitVec 8)} {sm : L
 
 private theorem mc_prune_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {nComps K M : Nat} {dmin : Rat} {compId : Fin P.p → Nat}
-    {ndTop : L0C1Node P.p} {rest : List (L0C1Node P.p)}
+    {ndTop : L0C1Node P.p} {rest : List (L0C1Node P.p)} {extra : RVec P.p → Prop}
     {poolPHiWs poolBetaWs tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs : List (BitVec 64)}
     {fitBit muB dLoBit tolBit : BitVec 64}
     (hVal : L0C1ValidProb P lam0 flags nComps compId)
     (hM1 : 1 ≤ M) (hmuNN : 0 ≤ f64ValRat muB)
     (hInv : L0C1PoolInv P lam0 flags K dmin compId M
-      (decodePool P.p poolPHiWs poolBetaWs M) (f64ValRat tolBit) (ndTop :: rest) [])
+      (decodePool P.p poolPHiWs poolBetaWs M) (f64ValRat tolBit) (ndTop :: rest) [] extra)
     (hCb : CachedDualBound P lam0 ndTop fitBit cjWs)
     (hEval : EvalCjTopPost P lam0 flags nComps K M compId ndTop poolPHiWs fitBit muB dLoBit
       tfWs clgWs mmaxWs mcntWs cjWs tmpBetaWs)
     (hGapLe : f64ValRat (tfWs.getD 1 0#64) ≤ f64ValRat tolBit) :
     L0C1PoolInv P lam0 flags K dmin compId M
-      (decodePool P.p poolPHiWs poolBetaWs M) (f64ValRat tolBit) rest [] := by
+      (decodePool P.p poolPHiWs poolBetaWs M) (f64ValRat tolBit) rest [] extra := by
   have hwf : L0C1NodeWf flags compId ndTop := hInv.2.1 ndTop List.mem_cons_self
   have hpoolLen : (decodePool P.p poolPHiWs poolBetaWs M).len = M := by
     simp [decodePool, TopMPool.len]
@@ -263,7 +263,8 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {isScr : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
-    {st0 st3 : BwenL0C1StateStruct} {sb0 sb3 : L0C1Bufs} {R : Mem 64 → Prop} {m3 : Mem 64}
+    {st0 st3 : BwenL0C1StateStruct} {sb0 sb3 : L0C1Bufs} {extra : RVec P.p → Prop}
+    {R : Mem 64 → Prop} {m3 : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hVal : ValidatedL0C1Prob ps pb P) (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
     (hlam0L : lam0Ws.length = P.p)
@@ -276,7 +277,6 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
     (hplEq : st0.poolLen = st0.poolM) (hspPos : 0 < st0.sp.toNat)
     (hspLe : st0.sp.toNat ≤ st0.maxDepth.toNat) (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
-    (hMinD0 : st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true)
     (hLcWrap : st0.leavesChecked.toNat + 1 < 2 ^ 60)
     (hValid : L0C1ValidProb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
       st0.nComps.toNat
@@ -292,7 +292,7 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       certWPtr + BitVec.ofNat 64 (8 * (pos1.toNat + tBV.toNat)))
     (hPt30 : L0C1PtEq st3 st0) (hpl30 : st3.poolLen = st0.poolLen)
     (hsp30 : st3.sp = st0.sp) (htc30 : st3.tileCnt = 0#64)
-    (hlc30 : st3.leavesChecked = st0.leavesChecked) (hmd30 : st3.minDLo = st0.minDLo)
+    (hlc30 : st3.leavesChecked = st0.leavesChecked) (_hmd30 : st3.minDLo = st0.minDLo)
     (hPhi30 : sb3.poolPHiWs = sb0.poolPHiWs) (hBeta30 : sb3.poolBetaWs = sb0.poolBetaWs)
     (hSa30 : sb3.stackAssignBs = sb0.stackAssignBs) (hSm30 : sb3.stackMmWs = sb0.stackMmWs)
     (hWf30 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb3)
@@ -303,7 +303,7 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat)
       (f64ValRat (certWs.getD 2 0#64))
-      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [])
+      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [] extra)
     (hCb3 : CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
       (sb3.tileF64Ws.getD 0 0#64) sb3.cjWs)
@@ -321,9 +321,9 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = pos1.toNat + tBV.toNat + nFix.toNat + tBV.toNat * P.n ∧
         ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
         st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
-        (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
         let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
         let compId : Fin P.p → Nat := fun k =>
           if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -331,7 +331,7 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
           st'.sp.toNat
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] ∧
+          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] extra ∧
         (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
           0 < st'.sp.toNat ∧
           CachedDualBound P lam0
@@ -360,17 +360,17 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stE sbE ⋆ R) mE ∧
         ColNormCacheOk P pb sbE.colNormHiWs sbE.colNormOkBs ∧
         stE.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
-        (stE.leavesChecked.toNat > 0 → f64IsFinite stE.minDLo = true) ∧
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
           st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
           (f64ValRat (certWs.getD 2 0#64))
-          (decodeL0C1Stack P.p stE.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) [] ∧
+          (decodeL0C1Stack P.p stE.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat)
+          [] extra ∧
         (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
           0 < stE.sp.toNat ∧
           CachedDualBound P lam0
             (decodeL0C1Node P.p stE.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
             (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs))
-    (fun _ () mE ⟨stE, sbE, hPtE, hplE, htcE, hspE, hPhiE, hBetaE, hWfE, hmE, hCnE, hlcE, hmdE,
+    (fun _ () mE ⟨stE, sbE, hPtE, hplE, htcE, hspE, hPhiE, hBetaE, hWfE, hmE, hCnE, hlcE,
       hInvE, hCbE⟩ => by
       have hmEs : (mcStCells stPtr stE stE.cert.err_code stE.sp stE.curPos stE.leavesChecked
           stE.minDLo ⋆ Shield (L0C1ProbMem probPtr ps pb ⋆
@@ -389,7 +389,8 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let stF := { stE with curPos := pos1 + tBV + nFix + tBV * ps.n }
         refine hQ true stF sbE _ hPtE hplE htcE hspE hPhiE hBetaE hWfE ?_ fun _ =>
           ⟨by dsimp only [stF]; rw [hEndNat]; omega,
-           by dsimp only [stF]; rw [hEndNat]; omega, hCnE, hlcE, hmdE, hInvE, hCbE⟩
+           by dsimp only [stF]; rw [hEndNat]; omega,
+           by dsimp only [stF]; exact hEndNat, hCnE, hlcE, hInvE, hCbE⟩
         unfold L0C1StateMem
         rw [show BwenL0C1StateMem stPtr stF = mcStCells stPtr stE stE.cert.err_code stE.sp
           (pos1 + tBV + nFix + tBV * ps.n) stE.leavesChecked stE.minDLo from
@@ -446,7 +447,7 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolM.toNat)
               (f64ValRat (certWs.getD 2 0#64))
               (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs
-                (st0.sp.toNat - 1)) [] := by
+                (st0.sp.toNat - 1)) [] extra := by
             have hcons := mc_stack_cons (p := P.p) (stride := st0.stride.toNat)
               (sa := sb0.stackAssignBs) (sm := sb0.stackMmWs) hspPos
             rw [hplEq, hcons] at hInv0
@@ -461,10 +462,9 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           refine wp_join_group (ts := [])
             (fun () mM =>
               ∃ md' : BitVec 64,
-                f64IsFinite md' = true ∧
                 (mcStCells stPtr st3 st3.cert.err_code st3.sp st3.curPos
                   st3.leavesChecked md' ⋆ array64 st3.pTileF64 sb3.tileF64Ws ⋆ Rsh3) mM)
-            (fun _ () mM ⟨md', hmd'F, hmM⟩ => by
+            (fun _ () mM ⟨md', hmM⟩ => by
               sym => fsteps_nogrp; tactic =>
                 refine ⟨{ st3 with sp := st3.sp - 1#64,
                                    leavesChecked := st3.leavesChecked + 1#64,
@@ -472,26 +472,20 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   by dsimp only; rw [hspm1]; omega, hPhi30, hBeta30, hWf30,
                   hPack3 st3.cert.err_code (st3.sp - 1#64) (st3.leavesChecked + 1#64) md' _
                     (by framecalc),
-                  hCn3, by dsimp only; rw [hlc1]; omega, fun _ => hmd'F,
+                  hCn3, by dsimp only; rw [hlc1]; omega,
                   by dsimp only; rw [hPhi30, hBeta30, hpl30, hplEq, hStr3, hSa30, hSm30, hspm1]
                      exact hInvPop,
                   fun h => absurd h hTagNe⟩)
             (fun Jm hJm => ?_)
           refine wp_join_same (ts := []) (fun () => True)
             (fun _ () _ => by
-              sym => fsteps_nogrp; tactic => exact ⟨st3.cert.D_lo, hdLoF, by framecalc⟩)
+              sym => fsteps_nogrp; tactic => exact ⟨st3.cert.D_lo, by framecalc⟩)
             (fun Jset hJset => ?_)
           sym =>
             fsteps_nogrp
             · tactic => trivial
             · tactic => trivial
-            · tactic =>
-                have hlcPos : st0.leavesChecked.toNat > 0 := by
-                  have hne : st3.leavesChecked ≠ 0#64 := by assumption
-                  rw [hlc30] at hne
-                  have : st0.leavesChecked.toNat ≠ 0 := fun h => hne (BitVec.eq_of_toNat_eq h)
-                  omega
-                exact ⟨st3.minDLo, by rw [hmd30]; exact hMinD0 hlcPos, by framecalc⟩
+            · tactic => exact ⟨st3.minDLo, by framecalc⟩
       · -- `gap <= tol` false: `err_code = 6`, return `false`!
         tactic =>
           exact hQ false { st3 with cert := { st3.cert with err_code := 6#64 } } sb3 _
@@ -535,7 +529,7 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (vs := (ps.p, lam0Ptr, compPtr, certWPtr + pos1 * 8#64 + tBV * 8#64, nFix, stPtr, ())) rfl
         (hApplyScr _ _ _ _
           ⟨P, lam0Ws, compWs, (certWs.drop (pos1.toNat + tBV.toNat)).take nFix.toNat,
-            st3, sb3, f64ValRat (certWs.getD 2 0#64), Rscr, by dsimp only [Rscr]; framecalc,
+            st3, sb3, f64ValRat (certWs.getD 2 0#64), extra, Rscr, by dsimp only [Rscr]; framecalc,
             hRoScr, hPp, hVal.hp1, hpM, hlam0L, by rw [hFl3]; exact hcompL,
             by simp; omega, hnFixLe, by rw [hM3, hMd3]; exact hWf30,
             by rw [hStr3]; exact hStrEq, by rw [hK3]; exact hKLe, by rw [hM3]; exact hM1,
@@ -570,7 +564,6 @@ private theorem mc_post_eval_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           by rw [hsp4, hsp30]; exact hspLe, hPhi4.trans hPhi30, hBeta4.trans hBeta30,
           hWf40, hm4', by rw [hCnH4, hCnO4]; exact hCn3,
           by rw [hlc4, hlc30]; omega,
-          by rw [hlc4, hlc30, hmd4, hmd30]; exact hMinD0,
           by rw [hFl3, hK3, hDm3, hM3] at hInv4; exact hInv4,
           fun _ => ⟨by rw [hsp4, hsp30]; exact hspPos, hCb4⟩⟩
       · intro h; cases h
@@ -585,7 +578,8 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {isScr : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
-    {st0 st2 : BwenL0C1StateStruct} {sb0 sb2 : L0C1Bufs} {R : Mem 64 → Prop} {m2 : Mem 64}
+    {st0 st2 : BwenL0C1StateStruct} {sb0 sb2 : L0C1Bufs} {extra : RVec P.p → Prop}
+    {R : Mem 64 → Prop} {m2 : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hVal : ValidatedL0C1Prob ps pb P) (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
     (hlam0L : lam0Ws.length = P.p)
@@ -598,7 +592,6 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
     (hplEq : st0.poolLen = st0.poolM) (hspPos : 0 < st0.sp.toNat)
     (hspLe : st0.sp.toNat ≤ st0.maxDepth.toNat) (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
-    (hMinD0 : st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true)
     (hLcWrap : st0.leavesChecked.toNat + 1 < 2 ^ 60)
     (hPoolFin : PoolWordsFinite P.p st0.poolLen.toNat sb0.poolPHiWs sb0.poolBetaWs)
     (hValid : L0C1ValidProb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
@@ -627,7 +620,7 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat)
       (f64ValRat (certWs.getD 2 0#64))
-      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [])
+      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [] extra)
     (hCb2 : CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (decodeL0C1Node P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1))
       (sb2.tileF64Ws.getD 0 0#64) sb2.cjWs)
@@ -639,9 +632,9 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = pos1.toNat + tBV.toNat + nFix.toNat + tBV.toNat * P.n ∧
         ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
         st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
-        (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
         let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
         let compId : Fin P.p → Nat := fun k =>
           if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -649,7 +642,7 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
           st'.sp.toNat
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] ∧
+          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] extra ∧
         (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
           0 < st'.sp.toNat ∧
           CachedDualBound P lam0
@@ -740,7 +733,7 @@ private theorem mc_after_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   rw [← hTf03] at hEval3
   apply wp_jnz_true
   fsplit_wp (mc_post_eval_wp hApplyScr hRo hVal hPp hpM hlam0L hcompL hclenEq hHdr hclen58
-    htolF htolNN hStrEq hKLe hM1 hMM hplEq hspPos hspLe hmdLe hMinD0 hLcWrap hValid
+    htolF htolNN hStrEq hKLe hM1 hMM hplEq hspPos hspLe hmdLe hLcWrap hValid
     hlam0Fin hIsScrEq hmuF hmuNN hnFixLe hPosGe hEndNat hEndFit hFixPtr hPt30 hpl30 hsp30
     htc30 hlc30 hmd30 hPhi30 hBeta30 hSa30 hSm30 hWf30 hCn3 hm3 hInv0 hCb3 hEval3 hQ)
 
@@ -755,7 +748,8 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {isScr : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {R : Mem 64 → Prop} {m0 : Mem 64}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {extra : RVec P.p → Prop}
+    {R : Mem 64 → Prop} {m0 : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hVal : ValidatedL0C1Prob ps pb P)
     (hPn : ps.n.toNat = P.n) (hPp : ps.p.toNat = P.p) (hnM : P.n ≤ bwenMaxDim)
@@ -770,7 +764,6 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hplEq : st0.poolLen = st0.poolM) (hspPos : 0 < st0.sp.toNat)
     (hspLe : st0.sp.toNat ≤ st0.maxDepth.toNat) (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
     (htc0 : st0.tileCnt = 0#64)
-    (hMinD0 : st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true)
     (hLcWrap : st0.leavesChecked.toNat + 1 < 2 ^ 60)
     (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
     (hCn0 : ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs)
@@ -786,7 +779,7 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat)
       (f64ValRat (certWs.getD 2 0#64))
-      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [])
+      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [] extra)
     (hIsScrEq : isScr = (certWs.getD (st0.curPos.toNat - 1) 0#64 == 14#64))
     (hmuF : f64IsFinite muB = true) (hmuNN : 0 ≤ f64ValRat muB)
     (hT1 : 1 ≤ tBV.toNat) (hT16 : tBV.toNat ≤ l0c1TileB)
@@ -800,9 +793,9 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = pos1.toNat + tBV.toNat + nFix.toNat + tBV.toNat * P.n ∧
         ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
         st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
-        (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
         let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
         let compId : Fin P.p → Nat := fun k =>
           if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -810,7 +803,7 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
           st'.sp.toNat
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] ∧
+          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] extra ∧
         (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
           0 < st'.sp.toNat ∧
           CachedDualBound P lam0
@@ -925,7 +918,7 @@ private theorem mc_calls_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       rwa [hStr1, hSa1, hSm1, hsp1] at hCb2'
     apply wp_jnz_true
     exact mc_after_fill_wp hEvalCj hApplyScr hRo hVal hPp hpM hlam0L hcompL hclenEq
-      hHdr hclen58 htolF htolNN hStrEq hKLe hM1 hMM hplEq hspPos hspLe hmdLe hMinD0 hLcWrap
+      hHdr hclen58 htolF htolNN hStrEq hKLe hM1 hMM hplEq hspPos hspLe hmdLe hLcWrap
       hPoolFin hValid hlam0Fin hIsScrEq hmuF hmuNN hnFixLe hPosGe hEndNat hEndFit hFixPtr
       hPt20 (hpl2.trans hpl1) (hsp2.trans hsp1) ((htc2.trans htc1).trans htc0)
       (hlc2.trans hlc1) (hmd2.trans hmd1) (hPhi2.trans hPhi1) (hBeta2.trans hBeta1)
@@ -943,7 +936,8 @@ private theorem mc_guard3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {isScr : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {R Rsh0 : Mem 64 → Prop} {mem : Mem 64}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {extra : RVec P.p → Prop}
+    {R Rsh0 : Mem 64 → Prop} {mem : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hVal : ValidatedL0C1Prob ps pb P)
     (hPn : ps.n.toNat = P.n) (hPp : ps.p.toNat = P.p) (hnM : P.n ≤ bwenMaxDim)
@@ -958,7 +952,6 @@ private theorem mc_guard3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hplEq : st0.poolLen = st0.poolM) (hspPos : 0 < st0.sp.toNat)
     (hspLe : st0.sp.toNat ≤ st0.maxDepth.toNat) (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
     (htc0 : st0.tileCnt = 0#64)
-    (hMinD0 : st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true)
     (hLcWrap : st0.leavesChecked.toNat + 1 < 2 ^ 60)
     (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
     (hCn0 : ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs)
@@ -978,11 +971,14 @@ private theorem mc_guard3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat)
       (f64ValRat (certWs.getD 2 0#64))
-      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [])
+      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [] extra)
     (hIsScrEq : isScr = (certWs.getD (st0.curPos.toNat - 1) 0#64 == 14#64))
     (hPosHdr : (st0.curPos + hdrW).toNat = st0.curPos.toNat + hdrW.toNat)
     (hPosHdrLe : st0.curPos.toNat + hdrW.toNat ≤ certWs.length)
     (hnFix0 : isScr = false → nFix = 0#64)
+    (htEq : tBV = certWs.getD (st0.curPos.toNat + 1) 0#64)
+    (hnFixT : isScr = true → nFix = certWs.getD (st0.curPos.toNat + 2) 0#64)
+    (hHdrT : isScr = true → hdrW = 3#64) (hHdrF : isScr = false → hdrW = 2#64)
     (hErr0 : ∀ (errC : BitVec 64) (m' : Mem 64),
       (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
         ps.pRho, ps.pLo, ps.pHi] ⋆
@@ -996,9 +992,13 @@ private theorem mc_guard3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        ((certWs.getD (st0.curPos.toNat - 1) 0#64 = 13#64 ∨
+          certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64) →
+          st'.curPos.toNat = st0.curPos.toNat +
+            l0c1OpBodyWords P.n P.p certWs (certWs.getD (st0.curPos.toNat - 1) 0#64)
+              st0.curPos.toNat) ∧
         ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
         st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
-        (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
         let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
         let compId : Fin P.p → Nat := fun k =>
           if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -1006,7 +1006,7 @@ private theorem mc_guard3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
           st'.sp.toNat
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] ∧
+          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] extra ∧
         (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
           0 < st'.sp.toNat ∧
           CachedDualBound P lam0
@@ -1076,10 +1076,52 @@ private theorem mc_guard3_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [hPosHdr]; omega
                 have hEndFit : (st0.curPos + hdrW).toNat + tBV.toNat + nFix.toNat +
                     tBV.toNat * P.n ≤ certWs.length := by rw [hPosHdr, ← hPn]; omega
+                have hQMc : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs)
+                    (m' : Mem 64),
+                    L0C1PtEq st' st0 → st'.poolLen = st0.poolLen → st'.tileCnt = 0#64 →
+                    st'.sp.toNat ≤ st0.maxDepth.toNat →
+                    sb'.poolPHiWs = sb0.poolPHiWs → sb'.poolBetaWs = sb0.poolBetaWs →
+                    L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+                    (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+                    (ok = true →
+                      st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+                      st'.curPos.toNat = (st0.curPos + hdrW).toNat + tBV.toNat + nFix.toNat +
+                        tBV.toNat * P.n ∧
+                      ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
+                      st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
+                      let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+                      let compId : Fin P.p → Nat := fun k =>
+                        if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+                      let pool := decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat
+                      let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs
+                        sb'.stackMmWs st'.sp.toNat
+                      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+                        st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] extra ∧
+                      (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
+                        0 < st'.sp.toNat ∧
+                        CachedDualBound P lam0
+                          (decodeL0C1Node P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
+                            (st'.sp.toNat - 1))
+                          (sb'.tileF64Ws.getD 0 0#64) sb'.cjWs)) →
+                    Q (ok, ()) m' := by
+                  intro ok st' sb' m' h1 h2 h3 h4 h5 h6 hwf hm' hok
+                  refine hQ ok st' sb' m' h1 h2 h3 h4 h5 h6 hwf hm' fun ht => ?_
+                  obtain ⟨c1, c2, cEq, c3, c4, c5, c6⟩ := hok ht
+                  refine ⟨c1, c2, fun htag => ?_, c3, c4, c5, c6⟩
+                  rcases htag with h13 | h14
+                  · have hsF : isScr = false := by rw [hIsScrEq, h13]; decide
+                    rw [hPosHdr, hHdrF hsF, hnFix0 hsF, htEq] at cEq
+                    have h2n : (2#64 : BitVec 64).toNat = 2 := rfl
+                    have h0n : (0#64 : BitVec 64).toNat = 0 := rfl
+                    rw [h13, cEq, h2n, h0n]; simp [l0c1OpBodyWords]; omega
+                  · have hsT : isScr = true := by rw [hIsScrEq, h14]; decide
+                    rw [hPosHdr, hHdrT hsT, hnFixT hsT, htEq] at cEq
+                    have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
+                    rw [h14, cEq, h3n]; simp [l0c1OpBodyWords]; omega
                 fsplit_wp (mc_calls_wp hMcPrep hMcFill hEvalCj hApplyScr hRo hVal hPn hPp hnM hpM
                   hlam0L hcompL hclenEq hHdr hclen58 htolF htolNN hStrEq hKLe hM1 hMM hplEq hspPos
-                  hspLe hmdLe htc0 hMinD0 hLcWrap hCs hCn0 hPoolFin hValid hlam0Fin hWf0 hm0 hInv0
-                  hIsScrEq hmuF hmuNN hT1 hT16 hnFixLe hPosGe hEndFit hQ)
+                  hspLe hmdLe htc0 hLcWrap hCs hCn0 hPoolFin hValid hlam0Fin hWf0 hm0 hInv0
+                  hIsScrEq hmuF hmuNN hT1 hT16 hnFixLe hPosGe hEndFit hQMc)
       · tactic => trivial
       · tactic => trivial
 
@@ -1093,7 +1135,8 @@ private theorem mc_after_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {probPtr lam0Ptr compPtr certWPtr clenW stPtr hdrW : BitVec 64} {isScr : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
-    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {R Rsh0 Rw0 : Mem 64 → Prop} {mem : Mem 64}
+    {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs} {extra : RVec P.p → Prop}
+    {R Rsh0 Rw0 : Mem 64 → Prop} {mem : Mem 64}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hmRw0 : (array64 certWPtr certWs ⋆ Rw0) mem)
     (hVal : ValidatedL0C1Prob ps pb P)
@@ -1109,7 +1152,6 @@ private theorem mc_after_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hplEq : st0.poolLen = st0.poolM) (hspPos : 0 < st0.sp.toNat)
     (hspLe : st0.sp.toNat ≤ st0.maxDepth.toNat) (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
     (htc0 : st0.tileCnt = 0#64)
-    (hMinD0 : st0.leavesChecked.toNat > 0 → f64IsFinite st0.minDLo = true)
     (hLcWrap : st0.leavesChecked.toNat + 1 < 2 ^ 60)
     (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
     (hCn0 : ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs)
@@ -1129,7 +1171,7 @@ private theorem mc_after_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
       st0.poolM.toNat (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat)
       (f64ValRat (certWs.getD 2 0#64))
-      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [])
+      (decodeL0C1Stack P.p st0.stride.toNat sb0.stackAssignBs sb0.stackMmWs st0.sp.toNat) [] extra)
     (hIsScrEq : isScr = (certWs.getD (st0.curPos.toNat - 1) 0#64 == 14#64))
     (hHdrT : isScr = true → hdrW = 3#64) (hHdrF : isScr = false → hdrW = 2#64)
     (hErr0 : ∀ (errC : BitVec 64) (m' : Mem 64),
@@ -1145,9 +1187,13 @@ private theorem mc_after_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        ((certWs.getD (st0.curPos.toNat - 1) 0#64 = 13#64 ∨
+          certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64) →
+          st'.curPos.toNat = st0.curPos.toNat +
+            l0c1OpBodyWords P.n P.p certWs (certWs.getD (st0.curPos.toNat - 1) 0#64)
+              st0.curPos.toNat) ∧
         ColNormCacheOk P pb sb'.colNormHiWs sb'.colNormOkBs ∧
         st'.leavesChecked.toNat ≤ st0.leavesChecked.toNat + 1 ∧
-        (st'.leavesChecked.toNat > 0 → f64IsFinite st'.minDLo = true) ∧
         let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
         let compId : Fin P.p → Nat := fun k =>
           if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -1155,7 +1201,7 @@ private theorem mc_after_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let stack' := decodeL0C1Stack P.p st'.stride.toNat sb'.stackAssignBs sb'.stackMmWs
           st'.sp.toNat
         L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] ∧
+          st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) stack' [] extra ∧
         (certWs.getD (st0.curPos.toNat - 1) 0#64 = 14#64 →
           0 < st'.sp.toNat ∧
           CachedDualBound P lam0
@@ -1186,19 +1232,27 @@ private theorem mc_after_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           bv64_add_toNat_of_lt (by omega)
         sym => fsteps_nogrp; ftactic =>
           refine wp_join_same (ts := [i64])
-            (fun (nFix, ()) => isScr = false → nFix = 0#64)
-            (fun _ (nFix, ()) hnFix0 => ?_)
+            (fun (nFix, ()) => (isScr = false → nFix = 0#64) ∧
+              (isScr = true → nFix = certWs.getD (st0.curPos.toNat + 2) 0#64))
+            (fun _ (nFix, ()) ⟨hnFix0, hnFixT⟩ => ?_)
             (fun Jn hJn => by
               cases hS : isScr
-              · sym => fsteps_nogrp; tactic => intro _; rfl
+              · sym => fsteps_nogrp; tactic =>
+                  exact ⟨fun _ => rfl, fun h => Bool.noConfusion (hS.symm.trans h)⟩
               · have h3 := hHdrT hS; rw [h3] at hPosHdrLe
                 have h3n : (3#64 : BitVec 64).toNat = 3 := rfl
                 have hlt2 : st0.curPos.toNat + 2 < certWs.length := by omega
-                sym => fsteps_nogrp; tactic => intro h; exact Bool.noConfusion (hS.symm.trans h))
+                sym => fsteps_nogrp; tactic =>
+                  exact ⟨fun h => Bool.noConfusion (hS.symm.trans h),
+                    fun _ => getElem_eq_getD certWs 0#64 hlt2 rfl⟩)
+          have htEq : certWs[st0.curPos.toNat + 1]'(by omega) =
+              certWs.getD (st0.curPos.toNat + 1) 0#64 :=
+            getElem_eq_getD certWs 0#64 (by omega) rfl
           fsplit_wp (mc_guard3_wp hMcPrep hMcFill hEvalCj hApplyScr hRo hVal hPn hPp hnM
             hpM hlam0L hcompL hclenEq hHdr hclen58 htolF htolNN hStrEq hKLe hM1 hMM
-            hplEq hspPos hspLe hmdLe htc0 hMinD0 hLcWrap hCs hCn0 hPoolFin hValid
-            hlam0Fin hWf0 hm0 hmS hInv0 hIsScrEq hPosHdr hPosHdrLe hnFix0 hErr0 hQ)
+            hplEq hspPos hspLe hmdLe htc0 hLcWrap hCs hCn0 hPoolFin hValid
+            hlam0Fin hWf0 hm0 hmS hInv0 hIsScrEq hPosHdr hPosHdrLe hnFix0 htEq hnFixT hHdrT hHdrF
+            hErr0 hQ)
 
 /-! ## 6. Main Theorem `l0c1_step_multicut_wp` -/
 
@@ -1211,9 +1265,9 @@ public theorem l0c1_step_multicut_wp (Γ : Env)
     ∀ xs m Q X, l0c1StepMulticutSpec xs m Q X →
       Func.wp Γ l0c1_step_multicut_body xs m Q X := by
   rintro ⟨probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ⟨⟩⟩ mem Q X
-    ⟨ps, pb, P, lam0Ws, compWs, certWs, st0, sb0, R, hm0, hRo, hVal, hlam0L, hcompL,
+    ⟨ps, pb, P, lam0Ws, compWs, certWs, st0, sb0, extra, R, hm0, hRo, hVal, hlam0L, hcompL,
      hclenEq, hHdr, hclen58, hcurLe, htolF, htolNN, hWf0, hStrEq, hKLe, hM1, hMM, hplLe,
-     hspLe, hmdLe, htc0, hMinD0, hLcWrap, hCs, hCn0, hPoolFin, ⟨hValid, hlam0Fin, hInv0⟩, hQ⟩
+     hspLe, hmdLe, htc0, hLcWrap, hCs, hCn0, hPoolFin, ⟨hValid, hlam0Fin, hInv0⟩, hQ⟩
   unfold Func.wp l0c1_step_multicut_body
   have hPn := hVal.hn; have hPp := hVal.hp; have hnM := hVal.hnM; have hpM := hVal.hpM
   have hPtSelf := l0c1PtEq_refl st0
@@ -1282,7 +1336,7 @@ public theorem l0c1_step_multicut_wp (Γ : Env)
               (fun _ (hdrW, ()) ⟨hHdrT, hHdrF⟩ =>
                 mc_after_hdr_wp hMcPrep hMcFill hEvalCj hApplyScr hRo hmRw0 hVal hPn hPp hnM hpM
                   hlam0L hcompL hclenEq hHdr hclen58 hcurLe htolF htolNN hStrEq hKLe hM1 hMM hplEq
-                  hspPos hspLe hmdLe htc0 hMinD0 hLcWrap hCs hCn0 hPoolFin hValid hlam0Fin hWf0 hm0
+                  hspPos hspLe hmdLe htc0 hLcWrap hCs hCn0 hPoolFin hValid hlam0Fin hWf0 hm0
                   hmS hInv0 hIsScrEq hHdrT hHdrF hErr0 hQ)
               (fun Jh hJh => by
                 sym =>

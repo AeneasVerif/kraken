@@ -285,8 +285,9 @@ private theorem l0c1_removeAt_getD {α : Type} (d : α) :
 theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {oldPool newPool : TopMPool P.p} {stack : List (L0C1Node P.p)} {e : TopMEntry P.p}
+    {extra : RVec P.p → Prop}
     (hM : 0 < M)
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M oldPool tol stack [])
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M oldPool tol stack [] extra)
     (hfeas : L0C1Feas P flags K dmin compId e.beta)
     (hobj : unifiedL0Obj P lam0 e.beta ≤ e.pHi)
     (hstep :
@@ -299,7 +300,7 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
       ((∀ idx < oldPool.len, ¬ suppEq e.beta (oldPool.beta idx)) ∧
         (oldPool.len < M ∨ (oldPool.len = M ∧ e.pHi < oldPool.pHi (M - 1))) ∧
         newPool = poolInsertDistinct M oldPool e)) :
-    L0C1PoolInv P lam0 flags K dmin compId M newPool tol stack [] := by
+    L0C1PoolInv P lam0 flags K dmin compId M newPool tol stack [] extra := by
   have ⟨hpwD, hpwS⟩ := l0c1_poolValid_to_pairwise hinv.1
   have hmemOld : ∀ x ∈ oldPool.entries, L0C1Feas P flags K dmin compId x.beta ∧
       unifiedL0Obj P lam0 x.beta ≤ x.pHi := by
@@ -354,7 +355,7 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
           1) (defaultTopMEntry P.p)).pHi ≤ _
         rw [← hgb]; exact hinv.1.2.2.2 b (M - 1) (by unfold TopMPool.len at hfull; omega) (by omega)
     refine ⟨hval', hinv.2.1, (fun _ hm => by cases hm), fun β hβ => ?_⟩
-    rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨hfull, hMp, hcut⟩
+    rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨hfull, hMp, hcut⟩ | hex
     · by_cases hai : a = idx
       · subst hai
         have hmemE : e ∈ (poolUpdateSameSupp oldPool a e).entries :=
@@ -380,9 +381,10 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
           rw [hgb]; exact hgap
     · exact Or.inr (Or.inl hst)
     · cases hm
-    · right; right; right
+    · right; right; right; left
       have := hlast_le hfull
       exact ⟨by rw [hnewLen, hfull], hMp, by grind⟩
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
   · have hneAll : ∀ x ∈ oldPool.entries, ¬ suppEq e.beta x.beta := by
       intro x hx
       rcases l0c1_exists_getD_of_mem oldPool.entries (defaultTopMEntry P.p) hx with ⟨i, hi, rfl⟩
@@ -404,7 +406,7 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
         List.take_of_length_le (by
           rw [l0c1_insertSorted_length]; unfold TopMPool.len at hltM;
           omega)
-      rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨hfull, _, _⟩
+      rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨hfull, _, _⟩ | hex
       · have hmemA : oldPool.entries.getD a (defaultTopMEntry P.p) ∈
             (poolInsertDistinct M oldPool e).entries := by
           unfold poolInsertDistinct; rw [htake]
@@ -420,6 +422,7 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
       · exact Or.inr (Or.inl hst)
       · cases hm
       · omega
+      · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
     · have hnewLen : (poolInsertDistinct M oldPool e).len = M := by
         unfold poolInsertDistinct TopMPool.len
         rw [List.length_take, l0c1_insertSorted_length]; unfold TopMPool.len at hfull; omega
@@ -440,7 +443,7 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
           rw [← hgb]; exact hinv.1.2.2.2 b (M -
             1) (by unfold TopMPool.len at hfull; omega) (by omega)
       have htk := l0c1_insertSorted_take_exact e oldPool.entries hpwS M hM hfull hltLast
-      rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨_, hMp, hcut⟩
+      rcases hinv.2.2.2 β hβ with ⟨a, ha, hsa, hgap⟩ | hst | ⟨_, hm, _⟩ | ⟨_, hMp, hcut⟩ | hex
       · rcases htk.2 _ (l0c1_getD_mem_of_lt _ _ ha) with hkept | hevict
         · rcases l0c1_exists_getD_of_mem (poolInsertDistinct M oldPool e).entries
             (defaultTopMEntry P.p) hkept with ⟨b, hb, hgb⟩
@@ -451,14 +454,15 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
           · change ((poolInsertDistinct M oldPool e).entries.getD b (defaultTopMEntry P.p)).pHi -
               _ ≤ _
             rw [hgb]; exact hgap
-        · right; right; right
+        · right; right; right; left
           exact ⟨hnewLen, hM, by
             have h1 : oldPool.pHi (M - 1) ≤ oldPool.pHi a := hevict
             grind⟩
       · exact Or.inr (Or.inl hst)
       · cases hm
-      · right; right; right
+      · right; right; right; left
         exact ⟨hnewLen, hMp, by grind⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-! ## 2. Branch, SOS1, Infeasibility, Collapse, Buffer-Leaf, & Screen Transitions -/
 
@@ -466,8 +470,8 @@ theorem l0c1_poolInv_pool_insert {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
 theorem l0c1_poolInv_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd c0 c1 : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)} {bv : Fin P.p}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {bv : Fin P.p} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hbv : nd.raw bv = 0#8)
     (hc0m : c0.mm = nd.mm) (hc1m : c1.mm = nd.mm)
     (hc0r : ∀ j : Fin P.p, c0.raw j = if j = bv then 1#8 else nd.raw j)
@@ -477,7 +481,7 @@ theorem l0c1_poolInv_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 
       else nd.raw j)
     (hsib : l0c1HasCompDist flags = true → ∀ j : Fin P.p, j ≠ bv → compId j = compId bv →
       nd.raw j ≠ 2#8 ∧ ∀ g : Fin 64, nd.raw j ≠ BitVec.ofNat 8 (3 + g.val)) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (c1 :: c0 :: rest) tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (c1 :: c0 :: rest) tile extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   have hwf0 : L0C1NodeWf flags compId c0 := by
     refine ⟨fun j => ?_, fun hcd g j₁ j₂ h1 h2 => ?_⟩
@@ -515,7 +519,7 @@ theorem l0c1_poolInv_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 
     · exact hwf1
     · exact hwf0
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -559,14 +563,15 @@ theorem l0c1_poolInv_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 
             · exact hj0
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr), hcons⟩)
     · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `OP_SOS1_BRANCH` preservation of `L0C1PoolInv`. -/
 theorem l0c1_poolInv_sos1_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd c0 c1 : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)} {g : Fin 64} {S : Fin P.p → Bool}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {g : Fin 64} {S : Fin P.p → Bool} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hgFree : ((nd.mm >>> g.val) &&& 1#64) = 0#64)
     (hSUndec : ∀ j : Fin P.p, S j = true → nd.raw j = 0#8)
     (hSComp : l0c1HasCompDist flags = true →
@@ -574,7 +579,7 @@ theorem l0c1_poolInv_sos1_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     (hc0m : c0.mm = nd.mm) (hc1m : c1.mm = nd.mm ||| (1#64 <<< g.val))
     (hc0r : ∀ j : Fin P.p, c0.raw j = if S j then 1#8 else nd.raw j)
     (hc1r : ∀ j : Fin P.p, c1.raw j = if S j then BitVec.ofNat 8 (3 + g.val) else nd.raw j) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (c1 :: c0 :: rest) tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (c1 :: c0 :: rest) tile extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   have hbitOr : ∀ g' : Fin 64,
       (((nd.mm ||| (1#64 <<< g.val)) >>> g'.val) &&& 1#64) = 1#64 ↔
@@ -658,7 +663,7 @@ theorem l0c1_poolInv_sos1_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     · exact hwf1
     · exact hwf0
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -699,14 +704,15 @@ theorem l0c1_poolInv_sos1_branch {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
             simp [hSf, hj0]
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr), hcons⟩)
     · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `OP_SOS1_SPLIT` preservation of `L0C1PoolInv`. -/
 theorem l0c1_poolInv_sos1_split {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd c0 c1 : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)} {g : Fin 64} {S : Fin P.p → Bool}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {g : Fin 64} {S : Fin P.p → Bool} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hgAct : ((nd.mm >>> g.val) &&& 1#64) = 1#64)
     (hSInG : ∀ j : Fin P.p, S j = true → nd.raw j = BitVec.ofNat 8 (3 + g.val))
     (hc0m : c0.mm = nd.mm) (hc1m : c1.mm = nd.mm)
@@ -716,7 +722,7 @@ theorem l0c1_poolInv_sos1_split {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
       else if nd.raw j = BitVec.ofNat 8 (3 + g.val) then
         (if l0c1HasCompDist flags then 1#8 else 0#8)
       else nd.raw j) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (c1 :: c0 :: rest) tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (c1 :: c0 :: rest) tile extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   have hwf0 : L0C1NodeWf flags compId c0 := by
     refine ⟨fun j => ?_, fun hcd g' j₁ j₂ h1 h2 => ?_⟩
@@ -753,7 +759,7 @@ theorem l0c1_poolInv_sos1_split {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
     · exact hwf1
     · exact hwf0
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -811,20 +817,21 @@ theorem l0c1_poolInv_sos1_split {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bit
             simp [hSf, hj0]
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr), hcons⟩)
     · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `OP_SOS1_SINGLETON` preservation of `L0C1PoolInv`. -/
 theorem l0c1_poolInv_sos1_singleton {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd nd' : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)} {g : Fin 64} {idx : Fin P.p}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {g : Fin 64} {idx : Fin P.p} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hgAct : ((nd.mm >>> g.val) &&& 1#64) = 1#64)
     (hidx : nd.raw idx = BitVec.ofNat 8 (3 + g.val))
     (huniq : ∀ j : Fin P.p, j ≠ idx → nd.raw j ≠ BitVec.ofNat 8 (3 + g.val))
     (hm' : nd'.mm = nd.mm &&& ~~~(1#64 <<< g.val))
     (hr' : ∀ j : Fin P.p, nd'.raw j = if j = idx then 2#8 else nd.raw j) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) tile extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   have hbitAnd : ∀ g' : Fin 64,
       (((nd.mm &&& ~~~(1#64 <<< g.val)) >>> g'.val) &&& 1#64) = 1#64 ↔
@@ -885,7 +892,7 @@ theorem l0c1_poolInv_sos1_singleton {P : UnifiedProb} {lam0 : RVec P.p} {flags :
     rcases hx with rfl | hr
     · exact hwf'
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -907,7 +914,8 @@ theorem l0c1_poolInv_sos1_singleton {P : UnifiedProb} {lam0 : RVec P.p} {flags :
           exact ⟨j0, by rw [hr' j0]; simp [hne, hj0], hnz0⟩
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ hr, hcons⟩)
     · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- Support upper bound: `supportCount β ≤ k1 + n_und` for any `β` consistent with `nd`. -/
 theorem l0c1_supportCount_le_k1_add_und {p : Nat} {nd : L0C1Node p} {β : RVec p}
@@ -940,31 +948,32 @@ theorem l0c1_supportCount_le_k1_add_und {p : Nat} {nd : L0C1Node p} {β : RVec p
 theorem l0c1_poolInv_infeas {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hinf : ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β → ¬ L0C1NodeConsistent nd β) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest tile extra := by
   refine ⟨hinv.1, fun x hx => hinv.2.1 x (List.mem_cons_of_mem _ hx), hinv.2.2.1, fun β hβ => ?_⟩
-  rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
   · exact Or.inl h1
   · simp only [List.mem_cons] at hx
     rcases hx with rfl | hr
     · exact False.elim (hinf β hβ hcons)
     · exact Or.inr (Or.inl ⟨x, hr, hcons⟩)
   · exact Or.inr (Or.inr (Or.inl h3))
-  · exact Or.inr (Or.inr (Or.inr h4))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `OP_COLLAPSE0` preservation of `L0C1PoolInv`. -/
 theorem l0c1_poolInv_collapse0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd nd' : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hfull : finCount (fun j : Fin P.p => nd.raw j == 2#8) +
       finCount (fun g : Fin 64 => bit64Test nd.mm g.val) = K)
     (hm' : nd'.mm = nd.mm)
     (hr' : ∀ j : Fin P.p, nd'.raw j = if nd.raw j = 0#8 then 1#8 else nd.raw j) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) tile extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   have hwf' : L0C1NodeWf flags compId nd' := by
     refine ⟨fun j => ?_, fun hcd g j₁ j₂ h1 h2 => ?_⟩
@@ -982,7 +991,7 @@ theorem l0c1_poolInv_collapse0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitV
     rcases hx with rfl | hr
     · exact hwf'
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -1042,21 +1051,22 @@ theorem l0c1_poolInv_collapse0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitV
           exact ⟨j0, by rw [hr' j0, ite_eq_right hne0]; exact hj0, hnz0⟩
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ hr, hcons⟩)
     · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `OP_COLLAPSE1` preservation of `L0C1PoolInv`. -/
 theorem l0c1_poolInv_collapse1 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd nd' : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hex : l0c1HasExactK flags = true)
     (hnoMp : ∀ j : Fin P.p, nd.raw j = 0#8 ∨ nd.raw j = 1#8 ∨ nd.raw j = 2#8)
     (hfull : finCount (fun j : Fin P.p => nd.raw j == 2#8) +
       finCount (fun j : Fin P.p => nd.raw j == 0#8) = K)
     (hm' : nd'.mm = 0#64)
     (hr' : ∀ j : Fin P.p, nd'.raw j = if nd.raw j = 0#8 then 2#8 else nd.raw j) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) tile := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) tile extra := by
   have hwf' : L0C1NodeWf flags compId nd' := by
     refine ⟨fun j => ?_, fun _ g j₁ _ h1 _ => ?_⟩
     · rw [hr' j]; rcases hnoMp j with h0 | h1 | h2
@@ -1074,7 +1084,7 @@ theorem l0c1_poolInv_collapse1 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitV
     rcases hx with rfl | hr
     · exact hwf'
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | h3 | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -1149,24 +1159,25 @@ theorem l0c1_poolInv_collapse1 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitV
         · intro g hg; rw [hm'] at hg; simp at hg
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ hr, hcons⟩)
     · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- Buffering top-of-stack node into `tile` preserves `L0C1PoolInv`. -/
 theorem l0c1_poolInv_buffer_leaf {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {tile : List (L0C1TileLeaf P.p)} {lf : L0C1TileLeaf P.p}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile)
+    {tile : List (L0C1TileLeaf P.p)} {lf : L0C1TileLeaf P.p} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) tile extra)
     (hnd : lf.nd = nd)
     (hlv : L0C1TileLeafValid M K pool lf) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest (tile ++ [lf]) := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest (tile ++ [lf]) extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   refine ⟨hinv.1, fun x hx => hinv.2.1 x (List.mem_cons_of_mem _ hx), ?_, fun β hβ => ?_⟩
   · intro x hx; simp only [List.mem_append, List.mem_singleton] at hx
     rcases hx with ht | rfl
     · exact hinv.2.2.1 x ht
     · exact ⟨hnd ▸ hwf, hlv⟩
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | ⟨x, hx, hcons⟩ | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | ⟨x, hx, hcons⟩ | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
@@ -1174,14 +1185,15 @@ theorem l0c1_poolInv_buffer_leaf {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
           hnd ▸ hcons⟩))
       · exact Or.inr (Or.inl ⟨x, hr, hcons⟩)
     · exact Or.inr (Or.inr (Or.inl ⟨x, List.mem_append_left _ hx, hcons⟩))
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `OP_SCREEN` preservation of `L0C1PoolInv` (bulk `FIXED0` screening on stack top). -/
 theorem l0c1_poolInv_screen_fix0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {nd nd' : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    {S : Fin P.p → Bool}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) [])
+    {S : Fin P.p → Bool} {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd :: rest) [] extra)
     (hfull : pool.len = M) (hM : 0 < M)
     (hSUndec : ∀ j : Fin P.p, S j = true → nd.raw j = 0#8)
     (hm' : nd'.mm = nd.mm)
@@ -1189,7 +1201,7 @@ theorem l0c1_poolInv_screen_fix0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     (hscr : ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β → L0C1NodeConsistent nd β →
       (∃ j : Fin P.p, S j = true ∧ β j ≠ 0) →
       pool.pHi (M - 1) - unifiedL0Obj P lam0 β ≤ tol) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) [] := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (nd' :: rest) [] extra := by
   have hwf := hinv.2.1 nd (List.mem_cons_self ..)
   have hwf' : L0C1NodeWf flags compId nd' := by
     refine ⟨fun j => ?_, fun hcd g j₁ j₂ h1 h2 => ?_⟩
@@ -1207,12 +1219,12 @@ theorem l0c1_poolInv_screen_fix0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
     rcases hx with rfl | hr
     · exact hwf'
     · exact hinv.2.1 x (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | ⟨_, hm, _⟩ | h4
+  · rcases hinv.2.2.2 β hβ with h1 | ⟨x, hx, hcons⟩ | ⟨_, hm, _⟩ | h4 | hex
     · exact Or.inl h1
     · simp only [List.mem_cons] at hx
       rcases hx with rfl | hr
       · by_cases hex : ∃ j : Fin P.p, S j = true ∧ β j ≠ 0
-        · exact Or.inr (Or.inr (Or.inr ⟨hfull, hM, hscr β hβ hcons hex⟩))
+        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hfull, hM, hscr β hβ hcons hex⟩)))
         · right; left; refine ⟨nd', List.mem_cons_self .., ?_, ?_, ?_⟩
           · intro j hj; rw [hr' j] at hj; split at hj
             · rename_i hSj; exact Classical.byContradiction fun hnz => hex ⟨j, hSj, hnz⟩
@@ -1229,7 +1241,8 @@ theorem l0c1_poolInv_screen_fix0 {P : UnifiedProb} {lam0 : RVec P.p} {flags : Bi
             exact ⟨j0, by rw [hr' j0]; simp [hSf, hj0], hnz0⟩
       · exact Or.inr (Or.inl ⟨x, List.mem_cons_of_mem _ hr, hcons⟩)
     · cases hm
-    · exact Or.inr (Or.inr (Or.inr h4))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 end
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command ASan + UBSan + -Wall -Wextra -Werror runner for all 17 NumOpt C0++/C++17 test suites.
+# One-command ASan + UBSan + -Wall -Wextra -Werror runner for all 18 NumOpt C0++/C++17 test suites.
 # Usage: bash LeanQbe/T/Examples/NumOpt/test/run_tests.sh [--quick]
 set -euo pipefail
 
@@ -59,6 +59,7 @@ TESTS=(
   test_l0_card_checker
   test_l0_card_checker_avx512
   test_l0_card_fast
+  test_l0_card_par
   test_l0_card_verified
   test_spectral_uq_varpro
 )
@@ -84,7 +85,7 @@ for t in "${TESTS[@]}"; do
       ;;
   esac
   case "$t" in
-    test_bwen_shard|test_bwen_dual_shard|test_bwen_dual_shard_avx512)
+    test_bwen_shard|test_bwen_dual_shard|test_bwen_dual_shard_avx512|test_l0_card_par)
       extra_libs+=(-lpthread)
       ;;
     test_mixed_prec)

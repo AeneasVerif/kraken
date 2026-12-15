@@ -26,6 +26,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeasBuffer
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtDualRadius
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StepObbt
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ShardFrontier
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ReplayStream
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytes
 import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
@@ -72,6 +73,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeasBuffer
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtDualRadius
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepObbt
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ShardFrontier
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ReplayStream
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytes
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardCheckerAvx512.Specs
@@ -137,6 +139,10 @@ public theorem l0CardCheckerAvx512Cert :
   has_spec hStepObbt : "l0c1_step_obbt", l0c1StepObbtSpec from hMid in l0CardCheckerSpecs
   has_spec hCertUnseenX : "l0c1_certify_unseen_x", l0c1CertifyUnseenXSpec
     from hMid in l0CardCheckerSpecs
+  has_spec hInitRoot : "l0c1_init_root_node", l0c1InitRootNodeSpec
+    from hMid in l0CardCheckerSpecs
+  has_spec hDefer : "l0c1_step_frontier_defer", l0c1StepFrontierDeferSpec
+    from hMid in l0CardCheckerSpecs
   has_spec hReplay : "l0c1_replay_stream", l0c1ReplayStreamSpec from hMid in l0CardCheckerSpecs
   has_spec hCheck : "bwen_l0_card_check_bytes", bwenL0CardCheckBytesSpec
     from hMid in l0CardCheckerSpecs
@@ -173,8 +179,10 @@ public theorem l0CardCheckerAvx512Cert :
     SpecEntry.Impl.of (l0c1_step_obbt_wp Γ hAddHi hSubHi hMulHi hDivHi hSqrtHi
       hDot hNorm hObbtDualRad),
     SpecEntry.Impl.of (l0c1_certify_unseen_x_wp Γ hNorm),
+    SpecEntry.Impl.of (l0c1_init_root_node_wp Γ),
+    SpecEntry.Impl.of (l0c1_step_frontier_defer_wp Γ),
     SpecEntry.Impl.of (l0c1_replay_stream_wp Γ hSparse hPoolIns hCheckTile hScreen
-      hMulticut hBranch hSos1 hInfCol hBufLeaf hStepObbt),
+      hMulticut hBranch hSos1 hInfCol hBufLeaf hStepObbt hInitRoot hDefer),
     SpecEntry.Impl.of (bwen_l0_card_check_bytes_wp Γ hSubLo hSubHi hMulHi hDivHi
       hWorkBytes hParse hValidate hObbtNonneg hReplay hCertUnseenX),
     SpecEntry.Impl.of (bwen_l0_card_check_v8_bytes_wp Γ hCheck),
