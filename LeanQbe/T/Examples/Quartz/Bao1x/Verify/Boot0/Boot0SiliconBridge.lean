@@ -92,6 +92,21 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.SiliconDatasheetTheorems
 
 /-! ## 1. Power-On Reset to `BOOT0_START` on Live Quartz & `11,548`-FF Silicon -/
 
+private theorem qvec4_eta {α : Type} (v : QVec α 4) :
+    CoreBridge.qvec4OfFn (CoreBridge.qvec4Get v) = v := by
+  match v with
+  | .cons _ (.cons _ (.cons _ (.cons _ .nil))) => rfl
+
+private theorem vexCore_stepFn_cpuAclk_eq (st : VexCoreState.interp) (inp : VexCoreIn.interp)
+    (hAclk : inp.1.2.2.1 = 1#1) :
+    (Core.qVexRiscvCore.stepFn st inp).1.1 =
+      (CoreBridge.cpuAclkStepFn st.1
+        (inp.2.1, inp.2.2.2.1, inp.2.2.2.2.1, inp.2.2.2.2.2.2.1,
+         inp.2.2.2.2.2.2.2.1, inp.2.2.2.2.2.2.2.2.1,
+         combEval Debug.debugAclkMooreOut st.2.1, st.2.2.2.1.1, ())).1 := by
+  change (if inp.1.2.2.1 != 0#1 then _ else _) = _
+  rw [hAclk]; rfl
+
 /-- Exact Baochip-1x hardware reset-vector bit concatenation
 (`0x180#10 ++ 0#8 ++ 0#14 = BOOT0_START`), matching `SocUnitsSpecs.resetStatus_captures_on_rst`
 at `trim = 0#8`. -/
@@ -106,7 +121,6 @@ private theorem resetVec_concat_assoc (trim : BitVec 8) :
       ((0x180#10 ++ trim) ++ 0#14 : BitVec 32) := by
   revert trim; decide
 
-set_option maxRecDepth 200000 in
 /-- Single-step `qCramAxiSoc` output projection for `externalResetVector` and `vexReset`
 (without unfolding child bodies). -/
 public theorem qCramAxiSoc_step_reset_outputs
@@ -114,58 +128,9 @@ public theorem qCramAxiSoc_step_reset_outputs
     let _out := (qCramAxiSoc.stepFn st inp).2
     qget(_out.externalResetVector) = ((0x180#10 ++ qget(inp.trimmingReset)) ++ 0#14) ∧
     (qget(inp.rst) = 1#1 → qget(_out.vexReset) = 1#1) := by
-  have hCsrRst : ∀ (cs : CsrSubsysState.interp) (ci : CsrSubsysIn.qtype.interp),
-      qget(ci.rst) = 1#1 → qget((qCsrSubsys.stepFn cs ci).2 .vexReset) = 1#1 := by
-    intro cs ci hR
-    rcases ci with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
-      ⟨wfi, ibR, dbR, dbW, pbR, pbW, ⟨⟩⟩, ⟨⟩⟩
-    dsimp only [QPath.get, QType.structGetAt] at hR
-    subst hR
-    dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
-    repeat rw [FastWf.bindQFns_interp]
-    generalize (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
-    generalize (irqClusterFn QType.interp QType.interpFn).interp = irqClustFn
-    generalize (mailboxSubsysFn QType.interp QType.interpFn).interp = mboxFn
-    generalize (ticktimerSusresStepFn QType.interp QType.interpFn).interp = ttSrFn
-    generalize (qCramsocTimer.step QType.interp QType.interpFn).interp = timerFn
-    generalize (qD11cTime.step QType.interp QType.interpFn).interp = d11Fn
-    generalize (qCoreUser.step QType.interp QType.interpFn).interp = coreUserFn
-    generalize (qIdleSleep.step QType.interp QType.interpFn).interp = idleSleepFn
-    generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
-    generalize (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
-    generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-    dsimp only [QFns.interp]
-    rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
-    generalize (orIrqReadBanks _ 20).interp = irqOr16
-    rw [QEExpr.interp]
-    generalize (QExpr.binop QBinop.or _ _).interp = datR
-    dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt]
-    exact bv1_one_or _
-  have hSocWire :
-      let out := (qCramAxiSoc.stepFn st inp).2
-      qget(out.externalResetVector) =
-        (BitVec.cast (by decide : 10 + (8 + 14) = 32)
-          (0x180#10 ++ (qget(inp.trimmingReset) ++ 0#14)) : BitVec 32) ∧
-      ∃ csrIn : CsrSubsysIn.qtype.interp,
-        qget(csrIn.rst) = qget(inp.rst) ∧
-        qget(out.vexReset) = qget((qCsrSubsys.stepFn st.2.2.2.2.2.2.1 csrIn).2 .vexReset) := by
-    dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-    repeat rw [FastWf.bindQFns_interp]
-    generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-    generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
-    generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
-    generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
-    generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
-    generalize (csrBridgeFn QType.interp QType.interpFn).interp = brFn
-    generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct]
-    exact ⟨rfl, _, rfl, rfl⟩
-  refine ⟨hSocWire.1.trans (resetVec_concat_assoc _), fun hR => ?_⟩
-  obtain ⟨csrIn, hCiRst, hVexEq⟩ := hSocWire.2
-  rw [hVexEq]
-  exact hCsrRst st.2.2.2.2.2.2.1 csrIn (hCiRst.trans hR)
+  refine ⟨resetVec_concat_assoc _, fun hR => ?_⟩
+  change qget(inp.rst) ||| _ = 1#1
+  rw [hR]; exact bv1_one_or _
 
 -- O(N) `stepCpuAclk` reset PC & CSR projection via shared `CoreCpuStepView.stepCpuAclk_canonView`
 private def StepCpuAclkResetGoal (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
@@ -189,12 +154,9 @@ private theorem stepCpuAclk_decompose_reset
     (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     StepCpuAclkResetGoal st inp (CoreBridge.cpuAclkStepFn st inp).1 := by
   obtain ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
-  rcases v.hW1 with ⟨_, _, _, hCsrEarly, _, _, _⟩
-  rcases v.hW4Front with ⟨hFtN, hDecN, _, _, _, _⟩
-  rcases v.hW4Pipe with ⟨hStgN, _⟩
-  rcases v.hW4PrivMem with ⟨hCsrN, hCsrIn, _⟩
-  rw [hCsrIn, hCsrEarly] at hCsrN
-  exact ⟨⟨v.fIn, hFtN⟩, ⟨v.dIn, hDecN⟩, ⟨v.stgArb, v.stgDp, hStgN⟩,
+  have hCsrN := v.hW4PrivMem.1
+  rw [v.hW4PrivMem.2.1, v.hW1.2.2.2.1] at hCsrN
+  exact ⟨⟨v.fIn, v.hW4Front.1⟩, ⟨v.dIn, v.hW4Front.2.1⟩, ⟨v.stgArb, v.stgDp, v.hW4Pipe.1⟩,
     ⟨v.csrEIn, v.csrRmw, _, _, _, _, _, _, hCsrN⟩⟩
 
 private theorem cpuAclkStepFn_reset_to_boot0
@@ -219,47 +181,24 @@ private theorem cpuAclkStepFn_reset_to_boot0
     , dcacheData  := fun w =>
         { mem := fun _ => 0#32, rdReg := qvec4Get qget(inp.sramRd.dcache.dataWays) w } }
   have hFeedId : CoreBridge.feedRamsToCpuAclk dummyRams inp = inp := by
-    dsimp only [dummyRams]
-    rcases inp with ⟨r, rv, irq, ib, db, ⟨icB, icT, ⟨dcD, dcT, ⟨⟩⟩, ⟨⟩⟩, dbg, tdo, ⟨⟩⟩
-    match icB, icT, dcD, dcT with
-    | .cons _ (.cons _ (.cons _ (.cons _ .nil))),
-      .cons _ (.cons _ (.cons _ (.cons _ .nil))),
-      .cons _ (.cons _ (.cons _ (.cons _ .nil))),
-      .cons _ (.cons _ (.cons _ (.cons _ .nil))) =>
-      dsimp only [CoreBridge.feedRamsToCpuAclk, CoreBridge.qvec4OfFn, CoreBridge.qvec4Get,
-        QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
-      rfl
+    dsimp only [CoreBridge.feedRamsToCpuAclk, dummyRams, QPath.get, QPath.upd, QPath.plug,
+      QType.structGetAt, QType.structUpdAt]
+    rw [qvec4_eta, qvec4_eta, qvec4_eta, qvec4_eta]; rfl
   obtain ⟨s', hStep⟩ := CoreBridge.coreWithRamsStep_exists_next (st, dummyRams) inp
   have hCoreRst :=
     (CoreInvConcrete.coreWithRamsStep_reset_establishes (st, dummyRams) s' inp hStep hRst).1
-  have hS'1 : s'.1 = (CoreBridge.cpuAclkStepFn st inp).1 := by
-    rw [hStep.1, hFeedId]
+  have hS'1 : s'.1 = (CoreBridge.cpuAclkStepFn st inp).1 := by rw [hStep.1, hFeedId]
   rw [hS'1] at hCoreRst
-  obtain ⟨⟨fIn, hFt⟩, ⟨dIn, hDec⟩, ⟨arb, dp, hStg⟩,
-    ⟨csrEIn, rmw, ctrl, extIrq, dec, exe, wb, dbg, hCsr⟩⟩ :=
-    stepCpuAclk_decompose_reset st inp
-  rw [hRst] at hFt hDec hStg hCsr
+  rcases stepCpuAclk_decompose_reset st inp with
+    ⟨⟨fIn, hFt⟩, ⟨dIn, hDec⟩, _, ⟨csrEIn, rmw, ctrl, extIrq, dec, exe, wb, dbg, hCsr⟩⟩
+  rw [hRst] at hFt hDec hCsr
   rw [hVec] at hFt hDec
-  clear hStep hS'1 hFeedId dummyRams hStg arb dp
+  clear hStep hS'1 hFeedId dummyRams
   generalize (CoreBridge.cpuAclkStepFn st inp).1 = cpuN at hCoreRst hFt hDec hCsr ⊢
   have hPcReg : (Fetch.FetchStateRec.ofQ (cpuFetch cpuN)).pcReg = BOOT0_START := by
-    rw [hFt]
-    dsimp only [QSeqModule.stepFn, Fetch.qFetchStep, mkSeq, Fetch.fetchNext,
-      Fetch.FetchStateRec.ofQ, Fetch.FetchState, Fetch.FetchStateRec.qtype,
-      Fetch.FetchModIn, Fetch.FetchModInRec.qtype, QExpr.bfalse,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp]
-    rfl
+    rw [hFt]; rfl
   have hDecPc : (Fetch.DecompStateRec.ofQ (cpuDecomp cpuN)).decodePc = BOOT0_START := by
-    rw [hDec]
-    dsimp only [QSeqModule.stepFn, Fetch.qDecompStep, mkSeq, Fetch.decompNext,
-      Fetch.DecompStateRec.ofQ, Fetch.DecompState, Fetch.DecompStateRec.qtype,
-      Fetch.DecompModIn, Fetch.DecompModInRec.qtype, QExpr.bfalse,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-      QType.default, QType.defaultStruct, QType.interp]
-    rfl
+    rw [hDec]; rfl
   have hC := csrTrap_reset_establishes (cpuCsrTrap st)
     (CsrTrap.csrTrapEarlyMod.eval csrEIn) rmw ctrl extIrq dec exe wb dbg
   have hExcVal : qget(cpuN.csrTrap.micro.excPipe.excValids) = 0#4 := by
@@ -274,37 +213,22 @@ private theorem cpuAclkStepFn_reset_to_boot0
     have hMemV : qget(cpuN.stages.mem.valid) = 0#1 := hCoreRst.2.2.1.2.1
     have hWbV : qget(cpuN.stages.wb.valid) = 0#1 := hCoreRst.2.2.1.2.2.1
     have hDPc : qget(cpuN.decomp.decodePc) = BOOT0_START := hDecPc
-    simp [hWbV, hMemV, hExV, hHadExc, hExcVal, hDPc]
+    simp only [hWbV, hMemV, hExV, hHadExc, hExcVal, hDPc]; rfl
   have hPriv : (CoreBridge.absCsrFile qget(cpuN.csrTrap.file)).privilege = .M := by
     have hp : (cpuCsrTrap cpuN).1.1 = PrivMode.machine.toQ := by rw [hCsr]; exact hC.1
     change CoreBridge.absPriv (cpuCsrTrap cpuN).1.1 = .M
     rw [hp]; rfl
   have hSatp : (CoreBridge.absCsrFile qget(cpuN.csrTrap.file)).satp = 0#32 := by
-    have hs : (cpuCsrTrap cpuN).1.2.2.1 = (0#1, 0#9, 0#22, ()) := by
-      rw [hCsr]; exact hC.2.2.1
-    change (CoreBridge.absCsrFile (cpuCsrTrap cpuN).1).satp = 0#32
-    rcases hFile : (cpuCsrTrap cpuN).1 with
-      ⟨p, ⟨mpp, spp, mieB, mpie, sieB, spie, mxr, sum, mprv, ⟨⟩⟩, satp, med,
-       ⟨mtB, mtM, mepc, mcI, mcC, mtv, mscr, ⟨⟩⟩,
-       ⟨stB, stM, sepc, scI, scC, stv, sscr, ⟨⟩⟩,
-       ⟨ep, mm, sm, mid, mi3, mp3, si3, sp4, ⟨⟩⟩,
-       ⟨mb, me, ⟨⟩⟩, mcyc, minst, ⟨⟩⟩
-    rw [hFile] at hs; dsimp only at hs; subst hs
-    dsimp only [CoreBridge.absCsrFile]; decide
+    have hs : (cpuCsrTrap cpuN).1.2.2.1 = (0#1, 0#9, 0#22, ()) := by rw [hCsr]; exact hC.2.2.1
+    change ((cpuCsrTrap cpuN).1.2.2.1.1 ++ (cpuCsrTrap cpuN).1.2.2.1.2.1) ++
+      (cpuCsrTrap cpuN).1.2.2.1.2.2.1 = 0#32
+    rw [hs]; rfl
   have hMtvec : (CoreBridge.absCsrFile qget(cpuN.csrTrap.file)).mtvec = BOOT0_START := by
-    have hb : (cpuCsrTrap cpuN).1.2.2.2.2.1.1 = 0x18000000#30 := by
-      rw [hCsr]; exact hC.2.2.2.2.1
-    have hm : (cpuCsrTrap cpuN).1.2.2.2.2.1.2.1 = 0#2 := by
-      rw [hCsr]; exact hC.2.2.2.2.2.1
-    change (CoreBridge.absCsrFile (cpuCsrTrap cpuN).1).mtvec = BOOT0_START
-    rcases hFile : (cpuCsrTrap cpuN).1 with
-      ⟨p, ⟨mpp, spp, mieB, mpie, sieB, spie, mxr, sum, mprv, ⟨⟩⟩, ⟨sm0, sa0, sp0, ⟨⟩⟩, med,
-       ⟨mtB, mtM, mepc, mcI, mcC, mtv, mscr, ⟨⟩⟩,
-       ⟨stB, stM, sepc, scI, scC, stv, sscr, ⟨⟩⟩,
-       ⟨ep, mm, sm, mid, mi3, mp3, si3, sp4, ⟨⟩⟩,
-       ⟨mb, me, ⟨⟩⟩, mcyc, minst, ⟨⟩⟩
-    rw [hFile] at hb hm; dsimp only at hb hm; subst hb; subst hm
-    dsimp only [CoreBridge.absCsrFile]; decide
+    have hb : (cpuCsrTrap cpuN).1.2.2.2.2.1.1 = 0x18000000#30 := by rw [hCsr]; exact hC.2.2.2.2.1
+    have hm : (cpuCsrTrap cpuN).1.2.2.2.2.1.2.1 = 0#2 := by rw [hCsr]; exact hC.2.2.2.2.2.1
+    change CoreBridge.packTrapVec
+      (cpuCsrTrap cpuN).1.2.2.2.2.1.1 (cpuCsrTrap cpuN).1.2.2.2.2.1.2.1 = BOOT0_START
+    rw [hb, hm]; rfl
   exact ⟨hPcReg, hDecPc, hAbsPc, hPriv, hSatp, hMtvec, hCoreRst,
     fun rams => CoreInvConcrete.coreInvConcrete_of_resetState (cpuN, rams) hCoreRst⟩
 
@@ -343,47 +267,35 @@ public theorem qBaochip1xSiliconWrap_reset_to_boot0
   have hVexRst : qget((qCramAxiSoc.stepFn (socOf q) sIn).2 .vexReset) = 1#1 :=
     hSocRstOut.2 hSInRst
   let vexIn := vexInOfBaochip1x q wInp
-  have hVexEq := CoreBridge.qVexRiscvCore_stepFn_eq q.1 vexIn
-  have hVexAclk : vexIn.1.2.2.1 = 1#1 := hAclk
-  have hVexInRst : vexIn.2.1 = 1#1 := hVexRst
-  have hVexInVec : vexIn.2.2.2.1 = BOOT0_START := hExtVec
   have hCpuNextEq :
       qget((qBaochip1xSiliconWrap.stepFn q wInp).1 .vexCore.cpuAclk) =
         (CoreBridge.cpuAclkStepFn q.1.1
           (vexIn.2.1, vexIn.2.2.2.1, vexIn.2.2.2.2.1, vexIn.2.2.2.2.2.2.1,
            vexIn.2.2.2.2.2.2.2.1, vexIn.2.2.2.2.2.2.2.2.1,
-           combEval Debug.debugAclkMooreOut q.1.2.1, q.1.2.2.2.1.1, ())).1 := by
-    change (qBaochip1xSiliconWrap.stepFn q wInp).1.1.1 = _
-    rw [hSoc.1]
-    change (Core.qVexRiscvCore.stepFn q.1 vexIn).1.1 = _
-    rcases hQ1 : q.1 with ⟨cpuSt, dbgSt, tckP, tckN, ⟨⟩⟩
-    rcases hVI : vexIn with ⟨⟨tP, tN, tA, ⟨⟩⟩, vr, vdr, vrv, virq, vj, vib, vdb, vsr, ⟨⟩⟩
-    rw [hQ1, hVI] at hVexEq
-    rw [hVI] at hVexAclk; dsimp only at hVexAclk; subst hVexAclk
-    dsimp only at hVexEq
-    rw [hVexEq]; rfl
+           combEval Debug.debugAclkMooreOut q.1.2.1, q.1.2.2.2.1.1, ())).1 :=
+    (congrArg Prod.fst hSoc.1).trans (vexCore_stepFn_cpuAclk_eq q.1 vexIn hAclk)
   have hCpuRst := cpuAclkStepFn_reset_to_boot0 q.1.1
     (vexIn.2.1, vexIn.2.2.2.1, vexIn.2.2.2.2.1, vexIn.2.2.2.2.2.2.1,
      vexIn.2.2.2.2.2.2.2.1, vexIn.2.2.2.2.2.2.2.2.1,
      combEval Debug.debugAclkMooreOut q.1.2.1, q.1.2.2.2.1.1, ())
-    hVexInRst hVexInVec
-  obtain ⟨_, _, csrIn, _, _, hCsrRst, hCsrAclk, _, _, _, _, hAd0', hAd1', hFd', hCsr', _, _⟩ :=
-    qCramAxiSoc_step_decompose (socOf q) sIn
+    hVexRst hExtVec
+  rcases qCramAxiSoc_step_decompose (socOf q) sIn with ⟨_, _, csrIn, hS⟩
+  have hS2 := hS.2.2.2.2.2.2.2.2
   have hBothAd : BothAdaptersHwInv (qBaochip1xSiliconWrap.stepFn q wInp).1 := by
     have hDefRd : AdapterRdMRreadyInv AxiAxilAdapterState.qtype.default.1 := by
       intro h; change 0#1 = 1#1 at h; exact absurd h (by decide)
     have hDefWr : AdapterWrStateIsArch AxiAxilAdapterState.qtype.default.2.1 := trivial
     refine ⟨?_, ?_, ?_, ?_⟩
-    · dsimp only [adapter0Of]; rw [hSoc.2.1, hAd0', hSInRst]; exact hDefRd
-    · dsimp only [adapter0Of]; rw [hSoc.2.1, hAd0', hSInRst]; exact hDefWr
-    · dsimp only [adapter1Of]; rw [hSoc.2.1, hAd1', hSInRst]; exact hDefRd
-    · dsimp only [adapter1Of]; rw [hSoc.2.1, hAd1', hSInRst]; exact hDefWr
+    · dsimp only [adapter0Of]; rw [hSoc.2.1, hS2.1, hSInRst]; exact hDefRd
+    · dsimp only [adapter0Of]; rw [hSoc.2.1, hS2.1, hSInRst]; exact hDefWr
+    · dsimp only [adapter1Of]; rw [hSoc.2.1, hS2.2.1, hSInRst]; exact hDefRd
+    · dsimp only [adapter1Of]; rw [hSoc.2.1, hS2.2.1, hSInRst]; exact hDefWr
   have hBridge : CsrBridgeHwInv (csrBridgeOf (qBaochip1xSiliconWrap.stepFn q wInp).1) := by
-    obtain ⟨csrDatR, _, _, hBr', _⟩ := qCsrSubsys_step_decompose (csrOf q) csrIn
+    rcases qCsrSubsys_step_decompose (csrOf q) csrIn with ⟨csrDatR, _, _, hC⟩
     dsimp only [csrBridgeOf, csrOf]
-    rw [hSoc.2.1, hCsr', hBr', hCsrAclk.trans hSInAclk]
-    simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte]
-    have hRst1 : qget(csrIn.rst) = 1#1 := hCsrRst.trans hSInRst
+    rw [hSoc.2.1, hS2.2.2.2.1, hC.1, hS.2.2.2.1.trans hSInAclk]
+    simp only [bv1_one_ne_zero, ↓reduceIte]
+    have hRst1 : qget(csrIn.rst) = 1#1 := hS.2.2.1.trans hSInRst
     have hBrRt : (csrOf q).1 = CsrBridgeState.toQ (csrBridgeOf q) :=
       (CsrBridgeState.toQ_ofQ _).symm
     have hInEq : (qget(csrIn.rst), (csrOf q).1, qget(csrIn.csrBus), csrDatR, ()) =
@@ -395,16 +307,12 @@ public theorem qBaochip1xSiliconWrap_reset_to_boot0
     dsimp only [CsrBridgeStepOut.ofQ] at hPres
     rwa [← hInEq] at hPres
   have hFd0 : (fdreOf (qBaochip1xSiliconWrap.stepFn q wInp).1).1 = 0#1 := by
-    dsimp only [fdreOf]; rw [hSoc.2.1, hFd', hSInRst]; rfl
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hBothAd, hBridge, hFd0⟩
-  · rw [hCpuNextEq]; exact hCpuRst.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.2.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.2.2.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.2.2.2.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.2.2.2.2.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.2.2.2.2.2.1
-  · rw [hCpuNextEq]; exact hCpuRst.2.2.2.2.2.2.2
+    dsimp only [fdreOf]; rw [hSoc.2.1, hS2.2.2.1, hSInRst]; rfl
+  dsimp only
+  generalize qget((qBaochip1xSiliconWrap.stepFn q wInp).1 .vexCore.cpuAclk) = cpu' at hCpuNextEq ⊢
+  rw [hCpuNextEq]
+  exact ⟨hCpuRst.1, hCpuRst.2.1, hCpuRst.2.2.1, hCpuRst.2.2.2.1, hCpuRst.2.2.2.2.1,
+    hCpuRst.2.2.2.2.2.1, hCpuRst.2.2.2.2.2.2.1, hCpuRst.2.2.2.2.2.2.2, hBothAd, hBridge, hFd0⟩
 
 /-- **Theorem 4 (`baochip1xSilicon_reset_to_boot0_entry`, `<= std3`):**
 Lifted directly via `Baochip1xSiliconCorrectness` to ANY certified `11,548`-FF Baochip-1x silicon
@@ -459,7 +367,7 @@ public theorem baochip1xSilicon_reset_to_boot0_entry
     fun t ht => by
       cases t with
       | zero => exact hPins0
-      | succ _ => omega
+      | succ n => exact absurd ht (Nat.not_lt_of_ge (Nat.succ_le_succ (Nat.zero_le n)))
   obtain ⟨_, hStRel, _⟩ := hEq inputs ramTrace 1 rfl hPins1
   have hUnp1 : unpackSiliconState bij invBit (siliconStateAt siliconStep a0 effIn 1) =
       (qBaochip1xSiliconWrap.stepFn q0 (effIn 0)).1 :=
@@ -623,7 +531,6 @@ public theorem pAxiReadHandshakeAt_feedChipRams18
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
   exact Iff.rfl
 
-set_option maxRecDepth 200000 in
 /-- Complete 5-channel Moore output projection of external M0 `p_axi_*` pins directly from
 `qBaochip1xSiliconWrap`: on every cycle, `SiliconOut.pAxi{Aw,W,Bready,Ar,Rready}` match
 `adapter0.wr.{mAw,mW,mBready}` and `adapter0.rd.{mAr,mRready}` verbatim. -/
@@ -641,61 +548,7 @@ public theorem qBaochip1xSiliconWrap_pAxi_all_pins
   rw [siliconOutPAxiAw_projSiliconOut, siliconOutPAxiW_projSiliconOut,
       siliconOutPAxiBready_projSiliconOut, siliconOutPAxiAr_projSiliconOut,
       siliconOutPAxiRready_projSiliconOut, qBaochip1xSiliconWrap_out_eq]
-  have hSocPAxi : ∀ (socSt : CramAxiSocState.interp) (socIn : CramAxiSocIn.interp),
-      let sOut := (qCramAxiSoc.stepFn socSt socIn).2
-      qget(sOut.pAxiReq.aw)     = qget(socSt.adapter0.wr.mAw) ∧
-      qget(sOut.pAxiReq.w)      = qget(socSt.adapter0.wr.mW) ∧
-      qget(sOut.pAxiReq.bready) = qget(socSt.adapter0.wr.mBready) ∧
-      qget(sOut.pAxiReq.ar)     = qget(socSt.adapter0.rd.mAr) ∧
-      qget(sOut.pAxiReq.rready) = qget(socSt.adapter0.rd.mRready) := by
-    intro socSt socIn
-    dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-    repeat rw [FastWf.bindQFns_interp]
-    generalize (qAxiCrossbar.step QType.interp QType.interpFn).interp = cbFn
-    generalize (crossbarAsyncRstFn QType.interp QType.interpFn).interp = cbAsyncFn
-    generalize (qAxiAxilAdapter.step QType.interp QType.interpFn).interp = adFn
-    generalize (qFdreCosim.step QType.interp QType.interpFn).interp = fdFn
-    generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
-    generalize (csrBridgeFn QType.interp QType.interpFn).interp = brFn
-    generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, adapterCombOut]
-    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  have hOutWire :
-      ∃ socIn : CramAxiSocIn.interp,
-        qget(((baochip1xCoreStepFn QType.interp QType.interpFn).interp
-          (q, (qget(wInp.ticks), qget(wInp.func)))).2 .pAxiReq) =
-        qget((qCramAxiSoc.stepFn (socOf q) socIn).2 .pAxiReq) := by
-    dsimp only [baochip1xCoreStepFn, socOf, QSeqModule.stepFn]
-    repeat rw [FastWf.bindQFns_interp]
-    generalize (DbusAxi.dbusAxiFullOut.body QType.interp QType.interpFn).interp = fAxi
-    generalize (Debug.debugAclkMooreOut.body QType.interp QType.interpFn).interp = fDbg
-    generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
-    generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
-    generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
-      QType.defaultStruct, Baochip1xOut, Baochip1xOutRec.qtype,
-      CramAxiSocOut, CramAxiSocOutRec.qtype]
-    exact ⟨_, rfl⟩
-  obtain ⟨socIn, hReqEq⟩ := hOutWire
-  have hP := hSocPAxi (socOf q) socIn
-  generalize ((baochip1xCoreStepFn QType.interp QType.interpFn).interp
-    (q, (qget(wInp.ticks), qget(wInp.func)))).2 = bOut at hReqEq ⊢
-  generalize (qCramAxiSoc.stepFn (socOf q) socIn).2 = sOut at hReqEq hP
-  have hAw : qget(bOut.pAxiReq.aw) = qget(sOut.pAxiReq.aw) :=
-    congrArg (fun x : CramAxiSoc.AxiLiteReq.qtype.interp => x.1) hReqEq
-  have hW : qget(bOut.pAxiReq.w) = qget(sOut.pAxiReq.w) :=
-    congrArg (fun x : CramAxiSoc.AxiLiteReq.qtype.interp => x.2.1) hReqEq
-  have hBr : qget(bOut.pAxiReq.bready) = qget(sOut.pAxiReq.bready) :=
-    congrArg (fun x : CramAxiSoc.AxiLiteReq.qtype.interp => x.2.2.1) hReqEq
-  have hAr : qget(bOut.pAxiReq.ar) = qget(sOut.pAxiReq.ar) :=
-    congrArg (fun x : CramAxiSoc.AxiLiteReq.qtype.interp => x.2.2.2.1) hReqEq
-  have hRr : qget(bOut.pAxiReq.rready) = qget(sOut.pAxiReq.rready) :=
-    congrArg (fun x : CramAxiSoc.AxiLiteReq.qtype.interp => x.2.2.2.2.1) hReqEq
-  rw [hAw, hW, hBr, hAr, hRr]
-  exact ⟨congrArg projSiliconAxiLiteAddr hP.1, hP.2.1, hP.2.2.1,
-    congrArg projSiliconAxiLiteAddr hP.2.2.2.1, hP.2.2.2.2⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Moore output projection of external M0 `p_axi_*` write pins (`AW`, `W`, `Bready`) directly
 from `qBaochip1xSiliconWrap` to `adapter0.wr`. -/
@@ -926,17 +779,21 @@ public theorem baochip1xSilicon_pAxi_handshakes_adapter0
     unfold pAxiWriteHandshakeAt pAxiAwHandshakeAt pAxiWHandshakeAt pAxiBHandshakeAt
     rw [hAw, hW, hBr]
     dsimp only [projSiliconAxiLiteAddr, QPath.get, QType.structGetAt]
-    exact ⟨fun ⟨h1, h2, ⟨a1, a2, a3⟩, ⟨w1, w2, w3, w4⟩, ⟨b1, b2, b3⟩⟩ =>
-             ⟨h1, h2, a1, a2, a3, w1, w2, w3, w4, b1, b2, b3⟩,
-           fun ⟨h1, h2, a1, a2, a3, w1, w2, w3, w4, b1, b2, b3⟩ =>
-             ⟨h1, h2, ⟨a1, a2, a3⟩, ⟨w1, w2, w3, w4⟩, ⟨b1, b2, b3⟩⟩⟩
+    exact ⟨fun h => ⟨h.1, h.2.1, h.2.2.1.1, h.2.2.1.2.1, h.2.2.1.2.2,
+              h.2.2.2.1.1, h.2.2.2.1.2.1, h.2.2.2.1.2.2.1, h.2.2.2.1.2.2.2,
+              h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩,
+           fun h => ⟨h.1, h.2.1, ⟨h.2.2.1, h.2.2.2.1, h.2.2.2.2.1⟩,
+              ⟨h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1⟩,
+              ⟨h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2⟩⟩⟩
   · have hAr := (hM0 tAr hArLt).2.2.2.1
     have hRr := (hM0 tR hRLt).2.2.2.2
     unfold pAxiReadHandshakeAt pAxiArHandshakeAt pAxiRHandshakeAt
     rw [hAr, hRr]
     dsimp only [projSiliconAxiLiteAddr, QPath.get, QType.structGetAt]
-    exact ⟨fun ⟨h1, ⟨a1, a2, a3⟩, ⟨r1, r2, r3, r4⟩⟩ => ⟨h1, a1, a2, a3, r1, r2, r3, r4⟩,
-           fun ⟨h1, a1, a2, a3, r1, r2, r3, r4⟩ => ⟨h1, ⟨a1, a2, a3⟩, ⟨r1, r2, r3, r4⟩⟩⟩
+    exact ⟨fun h => ⟨h.1, h.2.1.1, h.2.1.2.1, h.2.1.2.2,
+              h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩,
+           fun h => ⟨h.1, ⟨h.2.1, h.2.2.1, h.2.2.2.1⟩,
+              ⟨h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩⟩⟩
 
 /-! ## 4. Axiom Hygiene Audit (`<= std3`, zero `sorry`, zero `native_decide`, zero `bv_decide`) -/
 

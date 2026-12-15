@@ -96,6 +96,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 
 /-! ## 0. Physical Output Pin Accessors & Single-Step Subsystem Extractors (`<= std3`) -/
 
+private theorem ite_prop {α : Type} {P : α → Prop} {c : Bool} {a b : α}
+    (ha : P a) (hb : P b) : P (if c then a else b) := by
+  cases c <;> assumption
+
 -- Re-export canonical `unpackSiliconState` from `Baochip1xCorrectnessSpec`.
 export _root_.LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec (unpackSiliconState)
 
@@ -208,9 +212,9 @@ theorem transfer_state_inv_silicon
     (fun q0 inP ramP hPinsP _ hInit => by
       have hQ0 : Inv (q0 ()) := by
         by_cases hk : 0 < k
-        · simpa [hk, QSeqModule.stateAt] using hInit
-        · have hk0 : k = 0 := by omega
-          subst hk0; simpa [QSeqModule.stateAt] using hInit
+        · simp only [hk, ↓reduceDIte] at hInit; exact hInit
+        · have hk0 : k = 0 := Nat.eq_zero_of_not_pos hk
+          subst hk0; simp only [Nat.lt_irrefl, ↓reduceDIte] at hInit; exact hInit
       have hAll : ∀ t ≤ k, Inv
           (qBaochip1xSiliconWrap.stateAt (q0 ())
             (fun j => feedChipRams18 (ramP () j) (inP () j)) t) := by
@@ -220,7 +224,7 @@ theorem transfer_state_inv_silicon
         | succ n ih =>
           intro hle
           exact hStep _ _ ((siliconFunctionalPins_feedChipRams18 _ _).mpr
-            (hPinsP () n (by omega))) (ih (by omega))
+            (hPinsP () n (Nat.lt_of_succ_le hle))) (ih (Nat.le_of_succ_le hle))
       exact ⟨fun t => hAll t.val (Nat.le_of_lt t.isLt), hAll k (Nat.le_refl k)⟩)
     (fun _ => a0) (fun _ => inputs) (fun _ => ramTrace)
     (fun _ t ht => hPins t ht) (fun _ => hRun)
@@ -234,13 +238,13 @@ theorem transfer_state_inv_silicon
       else
         Inv (unpackSiliconState bij invBit (siliconStateAt siliconStep a0 eff k)) := by
     by_cases hk : 0 < k
-    · simpa [hk, siliconStateAt] using hInit
-    · have hk0 : k = 0 := by omega
-      subst hk0; simpa [siliconStateAt] using hInit
+    · simp only [hk, ↓reduceDIte]; exact hInit
+    · have hk0 : k = 0 := Nat.eq_zero_of_not_pos hk
+      subst hk0; simp only [Nat.lt_irrefl, ↓reduceDIte]; exact hInit
   have ⟨hSteps, hFin⟩ := hTr hInit'
   by_cases hlt : t < k
   · exact hSteps ⟨t, hlt⟩
-  · have heq : t = k := by omega
+  · have heq : t = k := Nat.le_antisymm hle (Nat.le_of_not_lt hlt)
     subst heq; exact hFin
 
 /-- Single-step whole-chip SoC & VexCore projection: when `testSe = 0#1` and `cmAtpg = 0#1`,
@@ -266,7 +270,6 @@ theorem qBaochip1xSiliconWrap_step_soc
   have ⟨hVex, hSoc, hOut⟩ := qBaochip1xSiliconWrap_step_decompose q wInp hSe hAtpg
   refine ⟨hVex, hSoc, ?_, ?_, ?_, ?_⟩ <;> (rw [hOut]; rfl)
 
-set_option maxRecDepth 200000 in
 /-- Single-step whole-chip `qCramAxiSoc` decomposition exposing the exact sub-steps of
 `adapter0`, `adapter1`, `fdreCosim`, and `csrSubsys` (plus `coreuserVex` and `sleepReq` outputs)
 without unfolding any child bodies. -/
@@ -315,11 +318,8 @@ theorem qCramAxiSoc_step_decompose
   generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
   generalize (csrBridgeFn QType.interp QType.interpFn).interp = brFn
   generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
   exact ⟨_, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-set_option maxRecDepth 200000 in
 /-- Unified single-step `qCsrSubsys` decomposition returning all 5 subsystem projections
 (`CsrBridge`, `MailboxSubsys`, `CoreUser`, `IdleSleep`, and `CramsocTimer`/`D11cTime`) in a single
 `qCsrSubsys` unfolding (`<= std3`). -/
@@ -354,8 +354,6 @@ theorem qCsrSubsys_step_decompose
       qget(_resOut.sleepReq) = idleRes.2 ∧
       res.1.2.2.2.2.1 = (if tkAclk != 0#1 then timerRes.1 else st.2.2.2.2.1) ∧
       res.1.2.2.2.2.2.1 = d11Res.1 := by
-  rcases inp with ⟨⟨tkAclk, tkAon, ⟨⟩⟩, rst, bus, irqBs, mbS, cuS, trim, dbgOut,
-    ⟨wfi, ibR, dbR, dbW, pbR, pbW, ⟨⟩⟩, ⟨⟩⟩
   dsimp only [QSeqModule.stepFn, qCsrSubsys, mkSeq]
   repeat rw [FastWf.bindQFns_interp]
   generalize (csrBridgeFn QType.interp QType.interpFn).interp = bridgeFn
@@ -369,12 +367,7 @@ theorem qCsrSubsys_step_decompose
   generalize (qResetStatus.step QType.interp QType.interpFn).interp = rstStatFn
   generalize (qDebugResetSync.step QType.interp QType.interpFn).interp = dbgRstFn
   generalize (qCsrWtest.step QType.interp QType.interpFn).interp = wtestFn
-  dsimp only [QFns.interp]
-  rw [QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp, QEExpr.interp]
-  generalize (orIrqReadBanks _ 20).interp = irqOr16
-  rw [QEExpr.interp]
-  generalize (QExpr.binop QBinop.or _ _).interp = datR
-  exact ⟨datR, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨_, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## 0b. Peripheral Step Helper Lemmas (`<= std3`) -/
 
@@ -397,30 +390,15 @@ private theorem qCoreUser_step_out_and_codeword
     qget(_resOut.coreuserVex) = (CoreUserState.ofQ st).pipe.coreuserVex ∧
     ((CoreUserState.ofQ res.1).pipe.coreuserVex = 0#8 ∨
       CoreUserCodeword (CoreUserState.ofQ res.1).pipe.coreuserVex) := by
-  rcases st with ⟨csr, ⟨lut, users, fb, ⟨⟩⟩, ⟨en1, inv1, cv, vm, crd, mrd, ⟨⟩⟩, rb, ⟨⟩⟩
-  rcases inp with ⟨rst, txn, ⟨prot, asid, priv, defU, defMm, ⟨⟩⟩, ⟨⟩⟩
+  rcases inp with ⟨rst, txn, side, ⟨⟩⟩
   refine ⟨rfl, ?_⟩
   rcases bv1_cases rst with rfl | rfl
-  · right
-    dsimp only [QSeqModule.stepFn, qCoreUser, mkSeq, stepCoreUser, CoreUserState.ofQ,
-      CoreUserPipeState.ofQ]
-    generalize QType.default CoreUserState.qtype = defCu
-    rcases defCu with ⟨_, _, _, _, ⟨⟩⟩
-    generalize QType.default CoreUserPipeState.qtype = defPipe
-    rcases defPipe with ⟨_, _, _, _, _, _, ⟨⟩⟩
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
-    simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
-    exact encodeCoreUser_ite_codeword _
+  · right; exact encodeCoreUser_ite_codeword _
   · left; rfl
 
 private theorem qFdreCosim_sticky_one (rst ce : BitVec 1) (hRst : rst = 0#1) :
     (qFdreCosim.stepFn (1#1, ()) (rst, ce, 1#1, ())).1 = (1#1, ()) := by
-  subst hRst
-  dsimp only [QSeqModule.stepFn, qFdreCosim, mkSeq,
-    QFns.interp, QEExpr.interp, QExpr.interp, QBinop.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt]
-  rcases bv1_cases ce with rfl | rfl <;> rfl
+  subst hRst; rcases bv1_cases ce with rfl | rfl <;> rfl
 
 private theorem mailboxSubsysFn_preserves_hwInv
     (st : MailboxSubsysState.interp) (inp : MailboxStepIn.qtype.interp)
@@ -439,40 +417,28 @@ private theorem mailboxSubsysFn_preserves_hwInv
     (stepSyncFifoCore (.var arg.1) (.var arg.2.1) (.var arg.2.2.1) (.var arg.2.2.2.1)).interp
   have hStepGen : ∀ (aF : AbortFsmStepIn.qtype.interp → AbortFsmStepOut.qtype.interp)
       (fF : SyncFifoStepIn.qtype.interp → SyncFifoStepOut.qtype.interp),
-      ∃ (rst mAb mRAb cAb cRAb fRst txWe txRe rxWe rxRe : BitVec 1),
+      ∃ (mAb mRAb cAb cRAb fRst1 fRst2 txWe txRe rxWe rxRe : BitVec 1),
         let st' := (stepMailboxSubsysBody aF fF (.var inp.1) (.var st) (.var inp.2.1)
           (.var inp.2.2.1)).interp.1
-        st'.1.2.2.1 = (fF (fRst, txWe, txRe, st.1.2.2.1, ())).1 ∧
-        st'.1.2.2.2.1 = (fF (fRst, rxWe, rxRe, st.1.2.2.2.1, ())).1 ∧
-        st'.1.1.2.2.1 = (aF (rst, mAb, mRAb, st.1.1.2.2.1, ())).1 ∧
-        st'.2.1.1.2.2.1 = (aF (rst, cAb, cRAb, st.2.1.1.2.2.1, ())).1 := by
-    intro aF fF
-    dsimp only [stepMailboxSubsysBody, stepMboxEndpoint,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
-    exact ⟨_, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
+        st'.1.2.2.1 = (fF (fRst1, txWe, txRe, st.1.2.2.1, ())).1 ∧
+        st'.1.2.2.2.1 = (fF (fRst2, rxWe, rxRe, st.1.2.2.2.1, ())).1 ∧
+        st'.1.1.2.2.1 = (aF (inp.1, mAb, mRAb, st.1.1.2.2.1, ())).1 ∧
+        st'.2.1.1.2.2.1 = (aF (inp.1, cAb, cRAb, st.2.1.1.2.2.1, ())).1 :=
+    fun _ _ => ⟨_, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
   have hUnf : ((mailboxSubsysFn QType.interp QType.interpFn).interp (st, inp)).1 =
       (stepMailboxSubsysBody abortFn fifoFn (.var inp.1) (.var st) (.var inp.2.1)
         (.var inp.2.2.1)).interp.1 := rfl
-  obtain ⟨rst, mAb, mRAb, cAb, cRAb, fRst, txWe, txRe, rxWe, rxRe,
-    heTx, heRx, heMb, heMc⟩ := hStepGen abortFn fifoFn
-  have hTxRt : SyncFifoState.toQ (SyncFifoState.ofQ st.1.2.2.1) = st.1.2.2.1 :=
-    SyncFifoState.toQ_ofQ _
-  have hRxRt : SyncFifoState.toQ (SyncFifoState.ofQ st.1.2.2.2.1) = st.1.2.2.2.1 :=
-    SyncFifoState.toQ_ofQ _
-  have hMbRt : AbortFsmState.toQ (AbortFsmState.ofQ st.1.1.2.2.1) = st.1.1.2.2.1 :=
-    AbortFsmState.toQ_ofQ _
-  have hMcRt : AbortFsmState.toQ (AbortFsmState.ofQ st.2.1.1.2.2.1) = st.2.1.1.2.2.1 :=
-    AbortFsmState.toQ_ofQ _
-  have hPresTx := (syncFifo_hwInv_preserved fRst txWe txRe (SyncFifoState.ofQ st.1.2.2.1) hTx).1
-  have hPresRx := (syncFifo_hwInv_preserved fRst rxWe rxRe (SyncFifoState.ofQ st.1.2.2.2.1) hRx).1
-  have hPresMb := abortFsm_hwInv_preserved rst mAb mRAb (AbortFsmState.ofQ st.1.1.2.2.1) hMb
-  have hPresMc := abortFsm_hwInv_preserved rst cAb cRAb (AbortFsmState.ofQ st.2.1.1.2.2.1) hMc
+  rcases hStepGen abortFn fifoFn with
+    ⟨mAb, mRAb, cAb, cRAb, fRst1, fRst2, txWe, txRe, rxWe, rxRe, hEqs⟩
+  have hPresTx := (syncFifo_hwInv_preserved fRst1 txWe txRe (SyncFifoState.ofQ st.1.2.2.1) hTx).1
+  have hPresRx := (syncFifo_hwInv_preserved fRst2 rxWe rxRe (SyncFifoState.ofQ st.1.2.2.2.1) hRx).1
+  have hPresMb := abortFsm_hwInv_preserved inp.1 mAb mRAb (AbortFsmState.ofQ st.1.1.2.2.1) hMb
+  have hPresMc := abortFsm_hwInv_preserved inp.1 cAb cRAb (AbortFsmState.ofQ st.2.1.1.2.2.1) hMc
   dsimp only [SyncFifoStepOut.ofQ, AbortFsmStepOut.ofQ] at hPresTx hPresRx hPresMb hPresMc
-  rw [hTxRt] at hPresTx; rw [hRxRt] at hPresRx
-  rw [hMbRt] at hPresMb; rw [hMcRt] at hPresMc
+  rw [SyncFifoState.toQ_ofQ] at hPresTx hPresRx
+  rw [AbortFsmState.toQ_ofQ] at hPresMb hPresMc
   dsimp only
-  rw [hUnf, heTx, heRx, heMb, heMc]
+  rw [hUnf, hEqs.1, hEqs.2.1, hEqs.2.2.1, hEqs.2.2.2]
   exact ⟨hPresTx, hPresRx, hPresMb, hPresMc⟩
 
 private theorem mboxInternalCmds_no_rdw
@@ -485,34 +451,18 @@ private theorem mboxInternalCmds_no_rdw
       ramWrAddr (ramCmdWr txCmd) ≠ ramRdAddr (ramCmdRd txCmd)) ∧
     (ramWrEn (ramCmdWr rxCmd) = 1#1 → ramRdEn (ramCmdRd rxCmd) = 1#1 →
       ramWrAddr (ramCmdWr rxCmd) ≠ ramRdAddr (ramCmdRd rxCmd)) := by
-  have hAnd1 : ∀ a b : BitVec 1, (a &&& b) = 1#1 → a = 1#1 ∧ b = 1#1 := by
-    intro a b h
-    rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> simp_all
   have hNeOfBne : ∀ (x y : BitVec 11), BitVec.ofBool (x != y) = 1#1 → x ≠ y := by
-    intro x y h hEq
-    subst hEq; simp at h
+    intro x y h hEq; subst hEq; simp at h
   have hFifoNe : ∀ (f : SyncFifoState), SyncFifoHwInv f →
-      f.level ≠ 0#11 → f.level ≠ 1024#11 → f.produce ≠ f.consume := by
-    intro f ⟨hLe, hMod⟩ h0 hF
-    exact (syncFifo_no_rdw 0#1 0#1 0#1 f hMod hLe h0 hF).1
+      f.level ≠ 0#11 → f.level ≠ 1024#11 → f.produce ≠ f.consume :=
+    fun f ⟨hLe, hMod⟩ h0 hF => (syncFifo_no_rdw 0#1 0#1 0#1 f hMod hLe h0 hF).1
   dsimp only [mboxInternalCmds, mboxInternalCmdsFrom, ramWrEn, ramRdEn, ramWrAddr, ramRdAddr,
     ramCmdWr, ramCmdRd]
-  constructor
-  · intro hWr hRd
-    have hWr1 := (hAnd1 _ _ hWr).1
-    have hTxW := (hAnd1 _ _ hWr1).2
-    have hTxNeF : (SyncFifoState.ofQ qget(socSt.csrSubsys.mailbox.mailbox.txFifo)).level ≠
-        1024#11 := hNeOfBne _ _ hTxW
-    have hTxNe0 : (SyncFifoState.ofQ qget(socSt.csrSubsys.mailbox.mailbox.txFifo)).level ≠
-        0#11 := hNeOfBne _ _ (hAnd1 _ _ hRd).1
-    exact hFifoNe _ hTx hTxNe0 hTxNeF
-  · intro hWr hRd
-    have hRxW := (hAnd1 _ _ (hAnd1 _ _ hWr).1).1
-    have hRxNeF : (SyncFifoState.ofQ qget(socSt.csrSubsys.mailbox.mailbox.rxFifo)).level ≠
-        1024#11 := hNeOfBne _ _ hRxW
-    have hRxNe0 : (SyncFifoState.ofQ qget(socSt.csrSubsys.mailbox.mailbox.rxFifo)).level ≠
-        0#11 := hNeOfBne _ _ (hAnd1 _ _ hRd).1
-    exact hFifoNe _ hRx hRxNe0 hRxNeF
+  refine ⟨fun hWr hRd => ?_, fun hWr hRd => ?_⟩
+  · exact hFifoNe _ hTx (hNeOfBne _ _ ((bv1_and_eq_one _ _).mp hRd).1)
+      (hNeOfBne _ _ ((bv1_and_eq_one _ _).mp ((bv1_and_eq_one _ _).mp hWr).1).2)
+  · exact hFifoNe _ hRx (hNeOfBne _ _ ((bv1_and_eq_one _ _).mp hRd).1)
+      (hNeOfBne _ _ ((bv1_and_eq_one _ _).mp ((bv1_and_eq_one _ _).mp hWr).1).1)
 
 private theorem idleSleep_timeout_le64_step
     (st : IdleSleepState) (inp : IdleSleepIn)
@@ -520,46 +470,13 @@ private theorem idleSleep_timeout_le64_step
     let st' := IdleSleepState.ofQ
       (qIdleSleep.stepFn (IdleSleepState.toQ st) (IdleSleepIn.toQ inp)).1
     st'.timeout.activeTimeout.toNat ≤ 64 := by
-  rcases bv1_cases inp.rst with hRst | hRst
-  · rcases bv1_cases inp.tickAclk with hTk | hTk
-    · rcases st with ⟨⟨cnt, ibA, dbRA, dbWA, pbRA, pbWA⟩, noIrq⟩
-      rcases inp with ⟨rst, tkAclk, tkAon, wfi, irq30, irq23, ibR, dbR, dbW, pbR, pbW⟩
-      dsimp only at hRst hTk hLe
-      subst hRst; subst hTk
-      dsimp only [QSeqModule.stepFn, qIdleSleep, mkSeq, stepIdleSleep,
-        stepBurstRdMon, stepLiteRdMon, stepWrMon, qStepSrLatch, nextNoIrqPending,
-        IdleSleepIn.toQ, IdleSleepState.toQ, IdleSleepState.ofQ,
-        ActiveTimeoutState.toQ, ActiveTimeoutState.ofQ,
-        IdleSleepIn.qtype, IdleSleepState.qtype, ActiveTimeoutState.qtype,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp]
-      simpa using hLe
-    · exact (idleSleep_timeout_spec st inp hRst hTk).2.2.2 hLe
-  · rcases st with ⟨⟨cnt, ibA, dbRA, dbWA, pbRA, pbWA⟩, noIrq⟩
-    rcases inp with ⟨rst, tkAclk, tkAon, wfi, irq30, irq23, ibR, dbR, dbW, pbR, pbW⟩
-    dsimp only at hRst hLe
-    subst hRst
+  cases inp with
+  | mk rst tkAclk tkAon wfi irq30 extIrq ibusR dbusR dbusW pbusR pbusW =>
     rcases bv1_cases tkAclk with rfl | rfl
-    · dsimp only [QSeqModule.stepFn, qIdleSleep, mkSeq, stepIdleSleep,
-        stepBurstRdMon, stepLiteRdMon, stepWrMon, qStepSrLatch, nextNoIrqPending,
-        IdleSleepIn.toQ, IdleSleepState.toQ, IdleSleepState.ofQ,
-        ActiveTimeoutState.toQ, ActiveTimeoutState.ofQ,
-        IdleSleepIn.qtype, IdleSleepState.qtype, ActiveTimeoutState.qtype,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp]
-      simpa using hLe
-    · dsimp only [QSeqModule.stepFn, qIdleSleep, mkSeq, stepIdleSleep,
-        stepBurstRdMon, stepLiteRdMon, stepWrMon, qStepSrLatch, nextNoIrqPending,
-        IdleSleepIn.toQ, IdleSleepState.toQ, IdleSleepState.ofQ,
-        ActiveTimeoutState.toQ, ActiveTimeoutState.ofQ,
-        IdleSleepIn.qtype, IdleSleepState.qtype, ActiveTimeoutState.qtype,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-        QType.default, QType.defaultStruct, QType.interp]
-      simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte]
-      decide
+    · exact hLe
+    · rcases bv1_cases rst with rfl | rfl
+      · exact (idleSleep_timeout_spec st _ rfl rfl).2.2.2 hLe
+      · exact Nat.zero_le 64
 
 /-! ## Part 1 — 2-Trace Silicon Security Noninterference & Isolation (`<= std3`) -/
 
@@ -617,10 +534,11 @@ theorem silicon_two_trace_atpg_noninterference
     | zero => intro _; exact hQInitFunc
     | succ n ih =>
       intro hle
-      have hlt : n < k := by omega
+      have hlt : n < k := Nat.lt_of_succ_le hle
       have hPn : SiliconFunctionalPins (effIn n) :=
         (siliconFunctionalPins_feedChipRams18 (ramTrace n) (inputs n)).mpr (hPins n hlt)
-      exact (qBaochip1xSiliconWrap_atpg_obs_irrelevant _ _ (effIn n) hPn (ih (by omega))).2
+      exact (qBaochip1xSiliconWrap_atpg_obs_irrelevant _ _ (effIn n) hPn
+        (ih (Nat.le_of_succ_le hle))).2
   have hQOut : ∀ t < k,
       qBaochip1xSiliconWrap.outAt q0₁ effIn t = qBaochip1xSiliconWrap.outAt q0₂ effIn t := by
     intro t hlt
@@ -708,16 +626,14 @@ theorem silicon_two_trace_coreuser_hamming_separation
         have hPn := (siliconFunctionalPins_feedChipRams18 (ramP i t.val) (inP i t.val)).mpr
           (hPinsP i t.val t.isLt)
         have hSoc := qBaochip1xSiliconWrap_step_soc curQ curIn hPn.1 hPn.2.2.2.2.1
-        obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, _, hCv, _⟩ :=
-          qCramAxiSoc_step_decompose (socOf curQ)
-            (socInOfBaochip1x curQ qget(curIn.ticks) qget(curIn.func))
-        obtain ⟨csrDatR, _, _, _, _, _, hCuOut, _, _, _, _⟩ :=
-          qCsrSubsys_step_decompose (csrOf curQ) csrIn
+        rcases qCramAxiSoc_step_decompose (socOf curQ)
+          (socInOfBaochip1x curQ qget(curIn.ticks) qget(curIn.func)) with ⟨_, _, csrIn, hS⟩
+        rcases qCsrSubsys_step_decompose (csrOf curQ) csrIn with ⟨csrDatR, _, _, hC⟩
         let brO := (csrBridgeFn QType.interp QType.interpFn).interp
           (qget(csrIn.rst), (csrOf curQ).1, qget(csrIn.csrBus), csrDatR, ())
         have hCu := qCoreUser_step_out_and_codeword (csrOf curQ).2.2.2.2.2.2.1
           (qget(csrIn.rst), qget(brO.txn), qget(csrIn.coreUserSide), ())
-        rw [hSoc.2.2.1, hCv, hCuOut, hCu.1]
+        rw [hSoc.2.2.1, hS.2.2.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.1, hCu.1]
       have h0 := hPinEq false
       have h1 := hPinEq true
       refine ⟨h0, h1, fun u0 u1 hne he0 he1 => ?_⟩
@@ -786,8 +702,8 @@ theorem silicon_coreuser_sticky_lock_on_silicon
     | zero => intro _; exact ⟨hLockQ0, rfl, rfl, rfl⟩
     | succ n ih =>
       intro hle
-      have hlt : n < k := by omega
-      obtain ⟨hLn, hCam, hEn, hInv⟩ := ih (by omega)
+      have hlt : n < k := Nat.lt_of_succ_le hle
+      obtain ⟨hLn, hCam, hEn, hInv⟩ := ih (Nat.le_of_succ_le hle)
       let curIn := effIn n
       have hPn := (siliconFunctionalPins_feedChipRams18 (ramTrace n) (inputs n)).mpr (hPins n hlt)
       have hRst : qget(curIn.func.rst) = 0#1 := hNoRst n hlt
@@ -795,56 +711,53 @@ theorem silicon_coreuser_sticky_lock_on_silicon
         curIn hPn.1 hPn.2.2.2.2.1
       let sIn := socInOfBaochip1x (qBaochip1xSiliconWrap.stateAt q0 effIn n)
         qget(curIn.ticks) qget(curIn.func)
-      obtain ⟨_, _, csrIn, _, _, hCsrRst, _, _, hCsrProt, _, _,
-        _, _, hFd', hCsr', _, _⟩ :=
-        qCramAxiSoc_step_decompose (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) sIn
+      rcases qCramAxiSoc_step_decompose (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) sIn
+        with ⟨_, _, csrIn, hS⟩
+      have hS2 := hS.2.2.2.2.2.2.2.2
       have hSocInRst : qget(sIn.rst) = 0#1 := hRst
-      obtain ⟨csrDatR, _, _, _, _, hCu', _, _, _, _, _⟩ :=
-        qCsrSubsys_step_decompose (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) csrIn
+      rcases qCsrSubsys_step_decompose (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) csrIn
+        with ⟨csrDatR, _, _, hC⟩
       have hFdEq : fdreOf (qBaochip1xSiliconWrap.stateAt q0 effIn (n + 1)) = (1#1, ()) := by
         dsimp only [QSeqModule.stateAt, fdreOf]
-        rw [hSoc.2.1, hFd', hSocInRst]
-        simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
+        rw [hSoc.2.1, hS2.2.2.1, hSocInRst]
+        simp only [bv1_zero_ne_zero, Bool.false_eq_true, ↓reduceIte]
         have hFdCur : (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)).2.2.2.1 = (1#1, ()) := by
           rcases h : (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)).2.2.2.1 with ⟨fq, ⟨⟩⟩
-          dsimp only [fdreOf] at hLn
-          rw [h] at hLn
-          change fq = 1#1 at hLn
-          subst hLn; rfl
+          dsimp only [fdreOf] at hLn; rw [h] at hLn
+          change fq = 1#1 at hLn; subst hLn; rfl
         rw [hFdCur]
-        by_cases hTk : (qget(sIn.ticks.tickAclkPos) != 0#1) = true
-        · simp only [hTk, ↓reduceIte]
-          exact qFdreCosim_sticky_one 0#1 _ rfl
-        · simp only [hTk]; rfl
+        exact ite_prop (P := fun x : FdreState.qtype.interp => x = (1#1, ()))
+          (qFdreCosim_sticky_one 0#1 _ rfl) rfl
       have hCuStep :
           let cu' := coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn (n + 1))
           let cu := coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)
           cu'.cam = cu.cam ∧ cu'.pipe.enable1 = cu.pipe.enable1 ∧
           cu'.pipe.invertPriv1 = cu.pipe.invertPriv1 := by
         dsimp only [QSeqModule.stateAt, coreUserOf, csrOf]
-        rw [hSoc.2.1, hCsr', hCu']
-        split
-        · have hRst0 : qget(csrIn.rst) = 0#1 := hCsrRst.trans hSocInRst
-          have hProt1 : (CoreUserSideIn.ofQ qget(csrIn.coreUserSide)).protect = 1#1 :=
-            hCsrProt.trans hLn
-          have hCuRt : (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)).2.2.2.2.2.2.1 =
-              CoreUserState.toQ (coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) :=
-            (CoreUserState.toQ_ofQ _).symm
-          let brO := (csrBridgeFn QType.interp QType.interpFn).interp
-            (qget(csrIn.rst), (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)).1,
-             qget(csrIn.csrBus), csrDatR, ())
-          have hInEq : (qget(csrIn.rst), qget(brO.txn), qget(csrIn.coreUserSide), ()) =
-            CoreUserIn.toQ { rst := 0#1, txn := CsrTxn.ofQ qget(brO.txn),
-                             side := CoreUserSideIn.ofQ qget(csrIn.coreUserSide) } := by
-            rw [hRst0]
-            dsimp only [CoreUserIn.toQ]
-            rw [CsrTxn.toQ_ofQ, CoreUserSideIn.toQ_ofQ]
-          have hFrz := coreUser_protect_freezes_cam
-            (coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn n))
-            (CsrTxn.ofQ qget(brO.txn)) (CoreUserSideIn.ofQ qget(csrIn.coreUserSide)) hProt1
-          rw [← hCuRt, ← hInEq] at hFrz
-          exact hFrz
-        · exact ⟨rfl, rfl, rfl⟩
+        rw [hSoc.2.1, hS2.2.2.2.1, hC.2.2.1]
+        refine ite_prop (P := fun x =>
+          let cu' := CoreUserState.ofQ x
+          let cu := coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)
+          cu'.cam = cu.cam ∧ cu'.pipe.enable1 = cu.pipe.enable1 ∧
+          cu'.pipe.invertPriv1 = cu.pipe.invertPriv1) ?_ ⟨rfl, rfl, rfl⟩
+        have hRst0 : qget(csrIn.rst) = 0#1 := hS.2.2.1.trans hSocInRst
+        have hProt1 : (CoreUserSideIn.ofQ qget(csrIn.coreUserSide)).protect = 1#1 :=
+          hS.2.2.2.2.2.1.trans hLn
+        have hCuRt : (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)).2.2.2.2.2.2.1 =
+            CoreUserState.toQ (coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)) :=
+          (CoreUserState.toQ_ofQ _).symm
+        let brO := (csrBridgeFn QType.interp QType.interpFn).interp
+          (qget(csrIn.rst), (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn n)).1,
+           qget(csrIn.csrBus), csrDatR, ())
+        have hInEq : (qget(csrIn.rst), qget(brO.txn), qget(csrIn.coreUserSide), ()) =
+          CoreUserIn.toQ { rst := 0#1, txn := CsrTxn.ofQ qget(brO.txn),
+                           side := CoreUserSideIn.ofQ qget(csrIn.coreUserSide) } := by
+          rw [hRst0]; dsimp only [CoreUserIn.toQ]; rw [CsrTxn.toQ_ofQ, CoreUserSideIn.toQ_ofQ]
+        have hFrz := coreUser_protect_freezes_cam
+          (coreUserOf (qBaochip1xSiliconWrap.stateAt q0 effIn n))
+          (CsrTxn.ofQ qget(brO.txn)) (CoreUserSideIn.ofQ qget(csrIn.coreUserSide)) hProt1
+        rw [← hCuRt, ← hInEq] at hFrz
+        exact hFrz
       refine ⟨by rw [hFdEq], hCuStep.1.trans hCam, hCuStep.2.1.trans hEn,
         hCuStep.2.2.trans hInv⟩
   refine ⟨fun t hle => ?_, fun t hlt => ?_⟩
@@ -854,30 +767,30 @@ theorem silicon_coreuser_sticky_lock_on_silicon
     rw [hUnp, hUnp0]
     exact hInd t hle
   · have hUnp := unpack_unapplyRMap_of_statesRelated bij invBit (hStRel t (Nat.le_of_lt hlt))
-    have hUnp1 := unpack_unapplyRMap_of_statesRelated bij invBit (hStRel (t + 1) (by omega))
+    have hUnp1 := unpack_unapplyRMap_of_statesRelated bij invBit
+      (hStRel (t + 1) (Nat.succ_le_of_lt hlt))
     dsimp only [unpackSiliconState]
     rw [← hOutEq t hlt, hUnp, hUnp1, siliconOutCoreuserVex_projSiliconOut]
     let curQ := qBaochip1xSiliconWrap.stateAt q0 effIn t
     let curIn := effIn t
     have hPn := (siliconFunctionalPins_feedChipRams18 (ramTrace t) (inputs t)).mpr (hPins t hlt)
     have hSoc := qBaochip1xSiliconWrap_step_soc curQ curIn hPn.1 hPn.2.2.2.2.1
-    obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', hCv, _⟩ :=
-      qCramAxiSoc_step_decompose (socOf curQ)
-        (socInOfBaochip1x curQ qget(curIn.ticks) qget(curIn.func))
-    obtain ⟨csrDatR, _, _, _, _, hCu', hCuOut, _, _, _, _⟩ :=
-      qCsrSubsys_step_decompose (csrOf curQ) csrIn
+    rcases qCramAxiSoc_step_decompose (socOf curQ)
+      (socInOfBaochip1x curQ qget(curIn.ticks) qget(curIn.func)) with ⟨_, _, csrIn, hS⟩
+    have hS2 := hS.2.2.2.2.2.2.2.2
+    rcases qCsrSubsys_step_decompose (csrOf curQ) csrIn with ⟨csrDatR, _, _, hC⟩
     let brO := (csrBridgeFn QType.interp QType.interpFn).interp
       (qget(csrIn.rst), (csrOf curQ).1, qget(csrIn.csrBus), csrDatR, ())
     have hCu := qCoreUser_step_out_and_codeword (csrOf curQ).2.2.2.2.2.2.1
       (qget(csrIn.rst), qget(brO.txn), qget(csrIn.coreUserSide), ())
-    refine ⟨by dsimp only [QSeqModule.outAt]; rw [hSoc.2.2.1, hCv, hCuOut, hCu.1], ?_⟩
+    refine ⟨by dsimp only [QSeqModule.outAt]; rw [hSoc.2.2.1, hS2.2.2.2.2.1, hC.2.2.2.1, hCu.1], ?_⟩
     dsimp only [QSeqModule.stateAt, coreUserOf, csrOf]
-    rw [hSoc.2.1, hCsr', hCu']
-    split
-    · rcases hCu.2 with h0 | hCw
-      · exact Or.inl h0
-      · exact Or.inr (Or.inl hCw)
-    · exact Or.inr (Or.inr rfl)
+    rw [hSoc.2.1, hS2.2.2.2.1, hC.2.2.1]
+    exact ite_prop (P := fun x =>
+      (CoreUserState.ofQ x).pipe.coreuserVex = 0#8 ∨
+      CoreUserCodeword (CoreUserState.ofQ x).pipe.coreuserVex ∨
+      (CoreUserState.ofQ x).pipe.coreuserVex = (coreUserOf curQ).pipe.coreuserVex)
+      (hCu.2.elim Or.inl (fun hCw => Or.inr (Or.inl hCw))) (Or.inr (Or.inr rfl))
 
 /-- **Theorem 4 (`silicon_jtag_debug_idle_isolation`):**
 Multi-cycle `412`-FF JTAG/Debug decoupling directly on `(siliconStep ⊗ ChipRams18)`:
@@ -927,9 +840,9 @@ theorem silicon_jtag_debug_idle_isolation
   | zero => intro _; exact hIdle0
   | succ n ih =>
     intro hle
-    have hlt : n < k := by omega
-    have hIdleN := ih (by omega)
-    have hRelN := hStRel n (by omega)
+    have hlt : n < k := Nat.lt_of_succ_le hle
+    have hIdleN := ih (Nat.le_of_succ_le hle)
+    have hRelN := hStRel n (Nat.le_of_succ_le hle)
     have hRelN1 := hStRel (n + 1) hle
     have hUnpN : unpackSiliconState bij invBit (siliconStateAt siliconStep a0 effIn n) =
         qBaochip1xSiliconWrap.stateAt q0 effIn n :=
@@ -994,36 +907,31 @@ theorem silicon_axi_adapters_invariants
   refine transfer_state_inv_silicon hCert BothAdaptersHwInv ?_ a0 inputs ramTrace k hPins hRun
   intro q wInp hP ⟨h0R, h0W, h1R, h1W⟩
   have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
-  obtain ⟨ad0In, ad1In, _, _, _, _, _, _, _, _, _, hAd0', hAd1', _, _, _, _⟩ :=
-    qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
+  rcases qCramAxiSoc_step_decompose (socOf q)
+    (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func)) with ⟨ad0In, ad1In, _, hS⟩
+  have hS2 := hS.2.2.2.2.2.2.2.2
   have hDefRd : AdapterRdMRreadyInv AxiAxilAdapterState.qtype.default.1 := by
     intro h; change 0#1 = 1#1 at h; exact absurd h (by decide)
   have hDefWr : AdapterWrStateIsArch AxiAxilAdapterState.qtype.default.2.1 := trivial
   refine ⟨?_, ?_, ?_, ?_⟩
-  · dsimp only [adapter0Of]; rw [hSoc.2.1, hAd0']
-    split
-    · exact hDefRd
-    · split
-      · exact adapter_rd_mRready_inv_preserved _ ad0In h0R
-      · exact h0R
-  · dsimp only [adapter0Of]; rw [hSoc.2.1, hAd0']
-    split
-    · exact hDefWr
-    · split
-      · exact adapter_wr_state_isArch _ ad0In h0W
-      · exact h0W
-  · dsimp only [adapter1Of]; rw [hSoc.2.1, hAd1']
-    split
-    · exact hDefRd
-    · split
-      · exact adapter_rd_mRready_inv_preserved _ ad1In h1R
-      · exact h1R
-  · dsimp only [adapter1Of]; rw [hSoc.2.1, hAd1']
-    split
-    · exact hDefWr
-    · split
-      · exact adapter_wr_state_isArch _ ad1In h1W
-      · exact h1W
+  · dsimp only [adapter0Of]; rw [hSoc.2.1, hS2.1]
+    exact ite_prop (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterRdMRreadyInv x.1) hDefRd
+      (ite_prop (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterRdMRreadyInv x.1)
+        (adapter_rd_mRready_inv_preserved _ ad0In h0R) h0R)
+  · dsimp only [adapter0Of]; rw [hSoc.2.1, hS2.1]
+    exact ite_prop (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterWrStateIsArch x.2.1)
+      hDefWr (ite_prop
+        (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterWrStateIsArch x.2.1)
+        (adapter_wr_state_isArch _ ad0In h0W) h0W)
+  · dsimp only [adapter1Of]; rw [hSoc.2.1, hS2.2.1]
+    exact ite_prop (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterRdMRreadyInv x.1) hDefRd
+      (ite_prop (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterRdMRreadyInv x.1)
+        (adapter_rd_mRready_inv_preserved _ ad1In h1R) h1R)
+  · dsimp only [adapter1Of]; rw [hSoc.2.1, hS2.2.1]
+    exact ite_prop (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterWrStateIsArch x.2.1)
+      hDefWr (ite_prop
+        (P := fun x : AxiAxilAdapterState.qtype.interp => AdapterWrStateIsArch x.2.1)
+        (adapter_wr_state_isArch _ ad1In h1W) h1W)
 
 /-- **Theorem 6 (`silicon_csr_bridge_hwInv_and_aw_ar_mutex`):**
 Direct `I = Unit` instantiation of `Baochip1xSiliconCorrectness.transfer_hyperproperty`
@@ -1058,26 +966,22 @@ theorem silicon_csr_bridge_hwInv_and_aw_ar_mutex
     a0 inputs ramTrace k hPins hRun
   intro q wInp hP hInv
   have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
-  obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', _, _⟩ :=
-    qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-  obtain ⟨csrDatR, _, _, hBr', _, _, _, _, _, _, _⟩ :=
-    qCsrSubsys_step_decompose (csrOf q) csrIn
+  rcases qCramAxiSoc_step_decompose (socOf q)
+    (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func)) with ⟨_, _, csrIn, hS⟩
+  rcases qCsrSubsys_step_decompose (csrOf q) csrIn with ⟨csrDatR, _, _, hC⟩
   dsimp only [csrBridgeOf, csrOf]
-  rw [hSoc.2.1, hCsr', hBr']
-  split
-  · have hBrRt : (csrOf q).1 = CsrBridgeState.toQ (csrBridgeOf q) :=
-      (CsrBridgeState.toQ_ofQ _).symm
-    have hInEq : (qget(csrIn.rst), (csrOf q).1, qget(csrIn.csrBus), csrDatR, ()) =
-        CsrBridgeStepIn.toQ { rst := qget(csrIn.rst), st := csrBridgeOf q,
-                              bus := CsrBusCore.ofQ qget(csrIn.csrBus), datR := csrDatR } := by
-      rw [hBrRt]
-      dsimp only [CsrBridgeStepIn.toQ]
-      rw [CsrBusCore.toQ_ofQ]
-    have hPres := csrBridge_hwInv_preserved qget(csrIn.rst) (csrBridgeOf q)
-      (CsrBusCore.ofQ qget(csrIn.csrBus)) csrDatR hInv
-    dsimp only [CsrBridgeStepOut.ofQ] at hPres
-    rwa [← hInEq] at hPres
-  · exact hInv
+  rw [hSoc.2.1, hS.2.2.2.2.2.2.2.2.2.2.2.1, hC.1]
+  refine ite_prop (P := fun x => CsrBridgeHwInv (CsrBridgeState.ofQ x)) ?_ hInv
+  have hBrRt : (csrOf q).1 = CsrBridgeState.toQ (csrBridgeOf q) :=
+    (CsrBridgeState.toQ_ofQ _).symm
+  have hInEq : (qget(csrIn.rst), (csrOf q).1, qget(csrIn.csrBus), csrDatR, ()) =
+      CsrBridgeStepIn.toQ { rst := qget(csrIn.rst), st := csrBridgeOf q,
+                            bus := CsrBusCore.ofQ qget(csrIn.csrBus), datR := csrDatR } := by
+    rw [hBrRt]; dsimp only [CsrBridgeStepIn.toQ]; rw [CsrBusCore.toQ_ofQ]
+  have hPres := csrBridge_hwInv_preserved qget(csrIn.rst) (csrBridgeOf q)
+    (CsrBusCore.ofQ qget(csrIn.csrBus)) csrDatR hInv
+  dsimp only [CsrBridgeStepOut.ofQ] at hPres
+  rwa [← hInEq] at hPres
 
 /-- **Theorem 7 (`silicon_mailbox_fifo_abort_invariants_and_no_rdw`):**
 Direct `I = Unit` instantiation of `Baochip1xSiliconCorrectness.transfer_hyperproperty`
@@ -1114,15 +1018,17 @@ theorem silicon_mailbox_fifo_abort_invariants_and_no_rdw
       MailboxAllHwInv (qBaochip1xSiliconWrap.stepFn q wInp).1 := by
     intro q wInp hP ⟨hTx, hRx, hMb, hMc⟩
     have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
-    obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', _, _⟩ :=
-      qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    obtain ⟨_, _, _, _, hMb', _, _, _, _, _, _⟩ :=
-      qCsrSubsys_step_decompose (csrOf q) csrIn
+    rcases qCramAxiSoc_step_decompose (socOf q)
+      (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func)) with ⟨_, _, csrIn, hS⟩
+    rcases qCsrSubsys_step_decompose (csrOf q) csrIn with ⟨_, _, _, hC⟩
     dsimp only [MailboxAllHwInv, txFifoOf, rxFifoOf, mbAbortFsmOf, mcAbortFsmOf, mailboxOf, csrOf]
-    rw [hSoc.2.1, hCsr', hMb']
-    split
-    · exact mailboxSubsysFn_preserves_hwInv _ _ hTx hRx hMb hMc
-    · exact ⟨hTx, hRx, hMb, hMc⟩
+    rw [hSoc.2.1, hS.2.2.2.2.2.2.2.2.2.2.2.1, hC.2.1]
+    exact ite_prop (P := fun x : MailboxSubsysState.interp =>
+      SyncFifoHwInv (SyncFifoState.ofQ x.1.2.2.1) ∧
+      SyncFifoHwInv (SyncFifoState.ofQ x.1.2.2.2.1) ∧
+      AbortFsmHwInv (AbortFsmState.ofQ x.1.1.2.2.1) ∧
+      AbortFsmHwInv (AbortFsmState.ofQ x.2.1.1.2.2.1))
+      (mailboxSubsysFn_preserves_hwInv _ _ hTx hRx hMb hMc) ⟨hTx, hRx, hMb, hMc⟩
   have hCmdNoRdw : ∀ (q : Baochip1xState.interp) (wInp : Baochip1xSiliconWrapIn.interp),
       SiliconFunctionalPins wInp → MailboxAllHwInv q →
       ∀ c : Fin 2,
@@ -1246,12 +1152,11 @@ theorem silicon_idleSleep_sleepReq_and_timeout_inv
       (idleSleepOf (qBaochip1xSiliconWrap.stepFn q wInp).1).timeout.activeTimeout.toNat ≤ 64 := by
     intro q wInp hP hLe
     have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
-    obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, hCsr', _, _⟩ :=
-      qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    obtain ⟨_, irq30, extIrq23_0, _, _, _, _, hIdle', _, _, _⟩ :=
-      qCsrSubsys_step_decompose (csrOf q) csrIn
+    rcases qCramAxiSoc_step_decompose (socOf q)
+      (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func)) with ⟨_, _, csrIn, hS⟩
+    rcases qCsrSubsys_step_decompose (csrOf q) csrIn with ⟨_, irq30, extIrq23_0, hC⟩
     dsimp only [idleSleepOf, csrOf]
-    rw [hSoc.2.1, hCsr', hIdle']
+    rw [hSoc.2.1, hS.2.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.1]
     let im := qget(csrIn.idleMon)
     let idleIn : IdleSleepIn.qtype.interp :=
       (qget(csrIn.rst), qget(csrIn.ticks.tickAclk), qget(csrIn.ticks.tickAon),
@@ -1267,11 +1172,10 @@ theorem silicon_idleSleep_sleepReq_and_timeout_inv
     intro q wInp hP hReq
     rw [siliconOutSleepReq_projSiliconOut] at hReq
     have hSoc := qBaochip1xSiliconWrap_step_soc q wInp hP.1 hP.2.2.2.2.1
-    obtain ⟨_, _, csrIn, _, _, _, _, _, _, _, _, _, _, _, _, _, hSlp⟩ :=
-      qCramAxiSoc_step_decompose (socOf q) (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func))
-    obtain ⟨_, irq30, extIrq23_0, _, _, _, _, _, hCsrSlp, _, _⟩ :=
-      qCsrSubsys_step_decompose (csrOf q) csrIn
-    rw [hSoc.2.2.2.1, hSlp, hCsrSlp] at hReq
+    rcases qCramAxiSoc_step_decompose (socOf q)
+      (socInOfBaochip1x q qget(wInp.ticks) qget(wInp.func)) with ⟨_, _, csrIn, hS⟩
+    rcases qCsrSubsys_step_decompose (csrOf q) csrIn with ⟨_, irq30, extIrq23_0, hC⟩
+    rw [hSoc.2.2.2.1, hS.2.2.2.2.2.2.2.2.2.2.2.2.2, hC.2.2.2.2.2.1] at hReq
     let im := qget(csrIn.idleMon)
     let idleIn : IdleSleepIn.qtype.interp :=
       (qget(csrIn.rst), qget(csrIn.ticks.tickAclk), qget(csrIn.ticks.tickAon),
@@ -1346,7 +1250,8 @@ theorem silicon_cramsocTimer_and_d11ctime_spec
   obtain ⟨q0, _, hEq⟩ := hCert.multiClockChip18Equiv a0 (ramTrace 0)
   obtain ⟨_, hStRel, _⟩ := hEq inputs ramTrace k rfl hPins
   have hUnp := unpack_unapplyRMap_of_statesRelated bij invBit (hStRel t (Nat.le_of_lt hlt))
-  have hUnp1 := unpack_unapplyRMap_of_statesRelated bij invBit (hStRel (t + 1) (by omega))
+  have hUnp1 := unpack_unapplyRMap_of_statesRelated bij invBit
+    (hStRel (t + 1) (Nat.succ_le_of_lt hlt))
   dsimp only [unpackSiliconState]
   rw [hUnp, hUnp1]
   let curIn := effIn t
@@ -1355,20 +1260,21 @@ theorem silicon_cramsocTimer_and_d11ctime_spec
     curIn hPn.1 hPn.2.2.2.2.1
   let sIn := socInOfBaochip1x (qBaochip1xSiliconWrap.stateAt q0 effIn t)
     qget(curIn.ticks) qget(curIn.func)
-  obtain ⟨_, _, csrIn, _, _, hCsrRst, hCsrAclk, hCsrAon, _, _, _, _, _, _, hCsr', _, _⟩ :=
-    qCramAxiSoc_step_decompose (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) sIn
-  obtain ⟨csrDatR, _, _, _, _, _, _, _, _, hTm', hD11'⟩ :=
-    qCsrSubsys_step_decompose (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) csrIn
-  have hRst0 : qget(csrIn.rst) = 0#1 := hCsrRst.trans hNoRst
+  rcases qCramAxiSoc_step_decompose (socOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) sIn
+    with ⟨_, _, csrIn, hS⟩
+  have hCsr' := hS.2.2.2.2.2.2.2.2.2.2.2.1
+  rcases qCsrSubsys_step_decompose (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) csrIn
+    with ⟨csrDatR, _, _, hC⟩
+  have hRst0 : qget(csrIn.rst) = 0#1 := hS.2.2.1.trans hNoRst
   let brO := (csrBridgeFn QType.interp QType.interpFn).interp
     (qget(csrIn.rst), (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)).1,
      qget(csrIn.csrBus), csrDatR, ())
   constructor
   · intro hAclk1
-    have hTk1 : qget(csrIn.ticks.tickAclk) = 1#1 := hCsrAclk.trans hAclk1
+    have hTk1 : qget(csrIn.ticks.tickAclk) = 1#1 := hS.2.2.2.1.trans hAclk1
     dsimp only [QSeqModule.stateAt, cramsocTimerOf, csrOf]
-    rw [hSoc.2.1, hCsr', hTm', hTk1]
-    simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte]
+    rw [hSoc.2.1, hCsr', hC.2.2.2.2.2.2.1, hTk1]
+    simp only [bv1_one_ne_zero, ↓reduceIte]
     have hTmRt : (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)).2.2.2.2.1 =
         CramsocTimerState.toQ (cramsocTimerOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) :=
       (CramsocTimerState.toQ_ofQ _).symm
@@ -1382,9 +1288,9 @@ theorem silicon_cramsocTimer_and_d11ctime_spec
     rw [← hTmRt, ← hInEq] at hCd hSn
     exact ⟨hCd.1, hCd.2.1, hCd.2.2, hSn.2.1⟩
   · intro hAon1
-    have hTkAon1 : qget(csrIn.ticks.tickAon) = 1#1 := hCsrAon.trans hAon1
+    have hTkAon1 : qget(csrIn.ticks.tickAon) = 1#1 := hS.2.2.2.2.1.trans hAon1
     dsimp only [QSeqModule.stateAt, d11cTimeOf, csrOf]
-    rw [hSoc.2.1, hCsr', hD11']
+    rw [hSoc.2.1, hCsr', hC.2.2.2.2.2.2.2]
     have hDRt : (csrOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)).2.2.2.2.2.1 =
         D11cTimeState.toQ (d11cTimeOf (qBaochip1xSiliconWrap.stateAt q0 effIn t)) :=
       (D11cTimeState.toQ_ofQ _).symm
