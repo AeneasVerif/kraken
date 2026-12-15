@@ -31,26 +31,18 @@ Concrete `Mem 64` non-vacuity witnesses (`<= std3`, `XPost := False`) live in
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Internal.Sat
-open Kraken
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
-open LeanQbe.T.Examples.LratBytes
+open Std.Internal.Sat Kraken LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding isDimacsWs isDimacsDigit dimacsBound
   skipWsCommentsAux skipWsComments skipWs skipWs1 parseDigitsAux parseNat
   parseHeader parseClauseAux parseClause parseClauses parseDimacs
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Dense
-open LeanQbe.T.Examples.Kissat.Spec.Compact
-open LeanQbe.T.Examples.Kissat.Spec.Search
-open LeanQbe.T.Examples.Kissat.ExportCnfFmt
-open LeanQbe.T.Examples.Kissat.ExportCnfState
+open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Compact LeanQbe.T.Examples.Kissat.Spec.Search
+open LeanQbe.T.Examples.Kissat.ExportCnfFmt LeanQbe.T.Examples.Kissat.ExportCnfState
 open LeanQbe.T.Examples.Kissat.ExportCnfEntry
 open scoped LeanQbe.T.FC
 
@@ -151,9 +143,8 @@ private theorem simplify_export_after_mem_init
         (bytes cnf_ptr cnfBytes ⋆
           exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
           bytes out_ptr buf ⋆ R)) m1 := by
-      refine sep_mono hto ?_
-      framecalc using hm1'
-    framecalc using hsplit
+      refine sep_mono hto (fperm% hm1')
+    fperm hsplit
   refine fullM6MemInitExactSpec_of rfl hcfit hwb_fit hreg_bv (fun m2 hm2 hfail => ?_)
     (fun h0 ext0 vs0 j rest Pad m2 hhp_nz hm6 hsb0 hmd0 hlen0 hsp0 hph0 hj_le hrest0
       hcv0 hdcur0 hal0 _hwl0 hte0 hprop0 hcl0 _hfuel0 hoom0 hinc0 hprb0 hvals0 hwvec0
@@ -185,9 +176,8 @@ private theorem simplify_export_after_mem_init
           (bytes cnf_ptr cnfBytes ⋆
             exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
             bytes out_ptr buf ⋆ R)) m2 := by
-        refine sep_mono hmerge ?_
-        framecalc using hm2
-      framecalc using hm
+        refine sep_mono hmerge (fperm% hm2)
+      fperm hm
     exact hk0 m2 (hQ 0#64 [] 0 m2 (Or.inl rfl) (by decide) (fun _ => ⟨Or.inl rfl, hm2_rec⟩)
       (fun h => absurd rfl h) (fun mv nc i0 _ _ _ _ hfx0 hi0 hph0 _ _ =>
         absurd ⟨mv, nc, i0, hph0, hi0, hfx0⟩ hno_ok))
@@ -206,7 +196,7 @@ private theorem simplify_export_after_mem_init
       rfl, hcfit, hj_le, hph_lrat, hm6, hsb0, Proofs.Full.arrLensOk_sub hsub hlen0,
       hsp0, hcv0, hdcur0, hcl0, hte0, hprop0, hal0, hoom0, hprb0, hinc0, hvals0, hwvec0,
       hout_ne, hout_al, hout_fit, hcap, hout_nz, hout_fit2,
-      by dsimp only [SearchPrepMem]; framecalc using hm2,
+      fperm% [SearchPrepMem] hm2,
       fun r h' ext' vs' outBytes written m3 hm6' hcmp' hsb' hlen' hr3 hwr_lt h0' h1' hut3 => ?_⟩
     let vs_all := Proofs.Full.patchArr preprocessArrs vs' vs0
     have hlen_all : ArrLensOk h' ArrayFieldTag.all vs_all := fun a _ => by
@@ -240,10 +230,8 @@ private theorem simplify_export_after_mem_init
               ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0) ⋆
             (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
               swpSchedRegion h' ⋆ Pad ⋆
-              region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R))) m' := by
-          framecalc using hm'
-        have hm'_1 := sep_mono hmerge_arr hm'_0
-        framecalc using hm'_1
+              region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R))) m' := fperm% hm'
+        exact fperm% (sep_mono hmerge_arr hm'_0)
       have hreg' : ∀ m_body,
           (region (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr) +
               BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
@@ -255,12 +243,11 @@ private theorem simplify_export_after_mem_init
             (wlen - fullAlignPad work_ptr) m_body := fun m_body hb => by
         simpa [fullM6WorkBase, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by unfold fullAlignPad Proofs.Search.alignPad at *; omega :
-            wlen - fullAlignPad work_ptr < 2 ^ 64)] using hreg m_body (by framecalc using hb)
+            wlen - fullAlignPad work_ptr < 2 ^ 64)] using hreg m_body (fperm% [fullM6WorkBase] hb)
       have hm'_0swp : (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' ArrayFieldTag.all vs_all ⋆ (swpSchedRegion h0 ⋆ Pad) ⋆
           region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R)) m' := by
-        rw [hcmp'.swpSchedRegion_eq] at hm'_p
-        framecalc using hm'_p
+        rw [hcmp'.swpSchedRegion_eq] at hm'_p; fperm hm'_p
       have hrestored := Proofs.Search.restore_work_region_from_hdr
         (wlen := wlen) (hh := h') (Pad := swpSchedRegion h0 ⋆ Pad)
         (by omega) (by
@@ -268,7 +255,7 @@ private theorem simplify_export_after_mem_init
           unfold fullAlignPad Proofs.Search.alignPad at *
           omega)
         hmd0 hm6' hcmp' hsb' hlen_all hreg' hm'_0swp
-      framecalc using hrestored
+      fperm hrestored
     refine hQl r m3 (hQ r outBytes written m3 hr3 hwr_lt
       (fun hz => by
         obtain ⟨hz0, hm3⟩ := h0' hz
@@ -340,8 +327,8 @@ theorem kissat_simplify_export_bytes_wp (Γ : Env)
         (fun _ m1 hm1' => ?_) (fun _ _ => by
           sym =>
           fsteps_nogrp
-          · ftactic => framecalc
-          · ftactic => framecalc)
+          · ftactic => fperm! [exportOutMem]
+          · ftactic => fperm! [exportOutMem])
       fguard_split hc => exact absurd hc (h_noovf hout_fit2)
       fguard_split hc => exact hret0_old m1 hm1' (Or.inr (Or.inr (Or.inl hc)))
       fguard_split hc => exact hret0_old m1 hm1' (Or.inl hc)

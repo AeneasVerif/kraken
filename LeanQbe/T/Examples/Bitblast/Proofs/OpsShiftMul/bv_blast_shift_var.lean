@@ -21,15 +21,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
@@ -322,7 +318,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
         exact hJ_in (0, hdrP, gP, awP, htP, lpP) mP
           ⟨Nat.zero_le _, hfrP, hextP, haigP, hoomP, hlenP, hlpP_len, hpreP, hwfP, hevP,
             fun _ h0 => absurd h0 (Nat.not_lt_zero _),
-            fun _ _ _ _ h0 => absurd h0 (Nat.not_lt_zero _), by framecalc⟩
+            fun _ _ _ _ h0 => absurd h0 (Nat.not_lt_zero _), by fperm⟩
   · intro J_in ⟨j, hdrJ, gJ, awJ, htJ, lpJ⟩ mJ hinvJ ih_in
     have hj_w := hinvJ.1
     have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -380,7 +376,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
                   fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_condJ,
                     by rw [haigJ.aig_len_eq]; exact hsbit_bd,
                     by rw [hout_ag, haigJ.aig_len_eq]; exact hwf_outJ j hj_lt⟩,
-                  by framecalc, ?_⟩
+                  by fperm, ?_⟩
                 intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
                 have hfr0N := hfrJ.trans hfrN.mono
                 have hext0N := Aig.extends_trans hextJ hextN
@@ -394,6 +390,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
                         rw [hlenN, hl2_eq]
                       have hrel_bd : (hdr0.lits_len + w).toNat ≤ hdrN.lits_len.toNat := by
                         rw [hl1_eq, hlenN_n]; c0_grind
+                      rename_i pk hpk _ _
                       fcall hRel
                       sym =>
                         fsteps
@@ -412,13 +409,8 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
                                 ← List.getD_eq_getElem?_getD]
                               exact hpreJ q hq)
                             hoom_ne (by
-                              dsimp only
-                              rw [show array (t := i32) hdrN.lits_ptr
-                                    (lpJ.set (hdr0.lits_len.toNat + w.toNat + j) ret) =
-                                  array (t := i32) hdr0.lits_ptr
-                                    (lpJ.set (hdr0.lits_len.toNat + w.toNat + j) ret) from
-                                congrArg (array (t := i32) · _) hfr0N.lits_ptr, ← htmpj_sw]
-                              framecalc) hQ
+                              dsimp only; simp only [ite_eq_left hrel_bd] at hm
+                              rw [← hfr0N.lits_ptr, hpk] at hm; fperm hm) hQ
                   · ftactic =>
                       have hoomN0 : hdrN.oom = 0#32 := by c0_grind
                       obtain ⟨hret_bd, hret_ev⟩ := hevN hoomN0
@@ -432,7 +424,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
                       exact ih_in (j + 1, hdrN, gN, awN, htN, _) _ (by dsimp only; c0_grind)
                         ⟨by c0_grind, hfr0N, hext0N, haigN, hoomN0, hlenN, hstep.1, hstep.2.1,
                           hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2.1, hstep.2.2.2.2.2,
-                          by rw [← htmpj_sw]; framecalc⟩
+                          by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm'⟩
           · intro J_sb hJ_sb
             exact shiftVar_sbit_wp hcap0 hfit1 hw_pos hp2_lt hj_lt hj32 hdist hlpJ_len hfrJ
               hwf_outJ hev_outJ hmJ fun s hb he => hJ_sb s mJ ⟨hb, he, rfl⟩
@@ -451,7 +443,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
             Or.inl (by rw [hl1_eq]; exact Nat.le_refl _)
           refine wp_call_of_spec _ _ (hCopy _ _ _ _ ?_); try simp only [vals, Arg.val]
           refine ⟨hdrJ, lpJ, array64 hdrJ.aig_ptr awJ ⋆ array (t := i32) hdrJ.ht_ptr htJ ⋆ R,
-            hlt_cap, hdst_bd, hsrc_bd, hdisj, by rw [hfrJ.lits_ptr]; framecalc, ?_⟩
+            hlt_cap, hdst_bd, hsrc_bd, hdisj, by rw [hfrJ.lits_ptr]; fperm, ?_⟩
           intro lpN mN hlpN_len houtN hinN hmN
           sym =>
             fsteps
@@ -459,7 +451,7 @@ private theorem shiftVar_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mP : 
               exact ⟨hdrJ, gJ, awJ, htJ, lpN, shiftInnerInv_to_phase2 hp_lt hp_lt32
                 ⟨Nat.le_refl _, hfrJ, hextJ, haigJ, hoomJ, hlenJ, hlpJ_len, hpreJ, hwf_outJ,
                   hev_outJ, hwf_tmpJ, hev_tmpJ, hmJ⟩
-                hlpN_len houtN (by rw [hl1_eq] at hinN; exact hinN) (by framecalc)⟩
+                hlpN_len houtN (by rw [hl1_eq] at hinN; exact hinN) (by fperm)⟩
 
 private theorem shiftVar_phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m2 : Mem 64}
     (hAlloc : Γ.Has "bv_lits_alloc" bvLitsAllocSpec)
@@ -528,7 +520,7 @@ private theorem shiftVar_phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m2 :
             ftactic =>
               exact hJ_w (0, { hdr0 with lits_len := hdr0.lits_len + w + w }, g0, aw0, ht0, lp1) _
                 ⟨Nat.zero_le _, by decide, hfr2, shift1_aig_le_self g0, haig2, hoom0, rfl,
-                  hlp1_len, fun q hq => hout1 q (Or.inl hq), hwfc1, hev1, by framecalc⟩
+                  hlp1_len, fun q hq => hout1 q (Or.inl hq), hwfc1, hev1, by fperm⟩
         · intro J_w ⟨p, hdrP, gP, awP, htP, lpP⟩ mP hinvP ih_w
           have hp_nw := hinvP.1
           have hp32_tn : (BitVec.ofNat 32 p).toNat = p := by
@@ -552,11 +544,7 @@ private theorem shiftVar_phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m2 :
               ftactic =>
                 simp only [ite_eq_left hrel_bd] at hm
                 exact hJ_fin (p, { hdrR with lits_len := hdr0.lits_len + w }, gR, awR, htR, lpR)
-                  _ (shiftStageInv_of_rel hpwR hinvR (by
-                    rw [show array (t := i32) hdr0.lits_ptr lpR =
-                        array (t := i32) hdrR.lits_ptr lpR from
-                      congrArg (array (t := i32) · lpR) hinvR.2.2.1.lits_ptr.symm]
-                    framecalc))
+                  _ (shiftStageInv_of_rel hpwR hinvR (by rw [← hinvR.2.2.1.lits_ptr]; fperm))
           · intro J_rel hJ_rel
             rcases hinvP with ⟨_, hp_32, hfrP, hextP, haigP, hoomP, hlenP, hlpP_len, hpreP, hwfP,
               hevP, hmP⟩
@@ -659,7 +647,7 @@ private theorem shiftVar_phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m2 :
             exact shiftVar_oom_close hfr3 (shift1_aig_le_self g0) haig3 hlp1_len
               (by dsimp only; rw [hl1_eq]; c0_grind) (by dsimp only; rw [hl1_eq]; c0_grind)
               (fun q hq => hout1 q (Or.inl hq)) (show (1#32 : BitVec 32) ≠ 0#32 from by decide)
-              (by framecalc) hQ
+              (by simp only [ite_self] at hm; fperm hm) hQ
 
 private theorem shiftVar_fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mK : Mem 64}
     (hIte : Γ.Has "bv_aig_ite" bvAigIteSpec)
@@ -721,7 +709,7 @@ private theorem shiftVar_fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mK : M
                   hwf_fl, hwf_sE, hany_fin, hev_fl, fun ρ va vb i hi hva hvb => by
                     rw [ite_eq_right (by c0_grind), ← evalPoolSlice_getLsbD hi,
                       heval_sE ρ va vb hva hvb],
-                  by framecalc⟩
+                  by fperm⟩
         · intro J_fl ⟨j, hdrL, gL, awL, htL, lpL⟩ mL hinvL ih_fl
           have hj_w := hinvL.1
           have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -750,7 +738,7 @@ private theorem shiftVar_fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mK : M
                       fun _ => ⟨by rw [haigL.aig_len_eq]; exact hwf_ahL,
                         by rw [haigL.aig_len_eq]; exact hwf_flL,
                         by rw [hout_ag, haigL.aig_len_eq]; exact hwf_sL j hj_lt⟩,
-                      by framecalc, ?_⟩
+                      by fperm, ?_⟩
                     intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
                     have hfr0N := hfrL.trans hfrN.mono
                     have hext0N := Aig.extends_trans hextL hextN
@@ -768,7 +756,9 @@ private theorem shiftVar_fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mK : M
                               rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
                                 ← List.getD_eq_getElem?_getD]
                               exact hpreL q hq)
-                            hoom_ne (by rw [hfr0N.lits_ptr, ← houtj_sw]; framecalc) hQ
+                            hoom_ne (by
+                              rename_i m' pk hpk _ hm'; rw [hfr0N.lits_ptr]
+                              rw [hpk] at hm'; fperm hm') hQ
                       · ftactic =>
                           have hoomN0 : hdrN.oom = 0#32 := by c0_grind
                           obtain ⟨hret_bd, hret_ev⟩ := hevN hoomN0
@@ -782,7 +772,8 @@ private theorem shiftVar_fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mK : M
                             ⟨by c0_grind, hfr0N, hext0N, haigN, hoomN0, hlenN, hstep.1, hstep.2.1,
                               hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2.1, hstep.2.2.2.2.2.1,
                               hstep.2.2.2.2.2.2.1, hstep.2.2.2.2.2.2.2,
-                              by rw [← houtj_sw]; framecalc⟩
+                              by rename_i m' pk hpk _ hm'
+                                 rw [hpk] at hm'; fperm hm'⟩
             · ftactic =>
                 have hj_eq : j = w.toNat := by c0_grind
                 subst hj_eq
@@ -851,8 +842,7 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hp0_lt : p0 < nw.toNat := by
-            rw [Nat.mod_eq_of_lt hp0_32] at hc; exact hc
+          have hp0_lt : p0 < nw.toNat := by rw [Nat.mod_eq_of_lt hp0_32] at hc; exact hc
           have hpw : w.toNat ≤ 2 ^ p0 := hpw0 hp0_lt
           refine wp_while_state (α := Nat × BitVec 32 × BVHdrState × Aig × List (BitVec 64) ×
               List (BitVec 32))
@@ -868,7 +858,7 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
                   ⟨Nat.le_refl _, hp0_nw, fun h1 => absurd h1 (by decide), hfrS, hextS, haigS,
                     hoomS, hlenS, SliceLitsWf.zero_shr1 gS, hwfS,
                     fun ρ _ _ => by rw [evalLit_ofBv_zero, anyOrBool_le _ (Nat.le_refl _)],
-                    hevS, by framecalc⟩
+                    hevS, by fperm⟩
           · intro J_or ⟨k, ah, hdrK, gK, awK, htK⟩ mK hinvK ih_or
             have hk_nw := hinvK.2.1
             have hk32 : (BitVec.ofNat 32 k).toNat = k := by
@@ -927,12 +917,11 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
                           array (t := i32) hdr0.lits_ptr lpS ⋆ R, haigK,
                           fun _ => ⟨by rw [haigK.aig_len_eq]; exact hwf_ah,
                             by rw [hlp_bk, haigK.aig_len_eq]; exact hwf_bk⟩,
-                          by framecalc, ?_⟩
+                          by fperm, ?_⟩
                         intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
                         have hfr0N := hfrK.trans hfrN.mono
                         have hext0N := Aig.extends_trans hextK hextN
-                        have hlenN : hdrN.lits_len = hdr0.lits_len + w :=
-                          hfrN.lits_len.trans hlenK
+                        have hlenN : hdrN.lits_len = hdr0.lits_len + w := hfrN.lits_len.trans hlenK
                         sym =>
                           fsteps
                           · ftactic =>
@@ -940,7 +929,7 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
                               exact shiftVar_oom_close hfr0N hext0N haigN hlpS_len
                                 (by rw [hlenN, hl1_eq]; c0_grind)
                                 (by rw [hlenN, hl1_eq, hfr0N.lits_cap]; c0_grind)
-                                hpreS hoom_ne (by rw [hfr0N.lits_ptr]; framecalc) hQ
+                                hpreS hoom_ne (by rw [hfr0N.lits_ptr]; fperm) hQ
                           · ftactic =>
                               have hoomN0 : hdrN.oom = 0#32 := by c0_grind
                               obtain ⟨hret_bd, hret_ev⟩ := hevN hoomN0
@@ -952,7 +941,7 @@ private theorem shiftVar_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : M
                                   hfrK hextK hlenK hwf_sK heval_ah heval_sK hfrN hextN
                                   haigN hoomN0 hret_bd
                                   (fun ρ => by dsimp only at hret_ev ⊢; rw [hret_ev ρ, hlp_bk])
-                                  hwfb0 (by rw [hcap0]; c0_grind) (by framecalc))
+                                  hwfb0 (by rw [hcap0]; c0_grind) (by fperm))
                 · ftactic =>
                     have hah1_eq : ah = 1#32 := by c0_grind
                     exact ⟨rfl, Or.inr hah1_eq⟩

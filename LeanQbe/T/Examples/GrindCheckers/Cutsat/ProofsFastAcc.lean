@@ -22,8 +22,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
-open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
@@ -105,6 +104,43 @@ private theorem acc128_add_neg_step (a0 a1 a2 a3 plo phi : BitVec 64)
   fsimp [acc128Simp]
   omega
 
+private theorem bv64_signed_mul_cases (w a : BitVec 64)
+    (hneW : w ≠ 0x8000000000000000#64) (hneA : a ≠ 0x8000000000000000#64) :
+    let wneg := w >>> 63#64; let aneg := a >>> 63#64
+    let wmag := if wneg ≠ 0#64 then 0#64 - w else w
+    let amag := if aneg ≠ 0#64 then 0#64 - a else a
+    ((wneg ^^^ aneg) * 2#64 = 0#64 ∨ (wneg ^^^ aneg) * 2#64 = 2#64) ∧
+    w.toInt * a.toInt =
+      if (wneg ^^^ aneg) * 2#64 = 0#64 then Int.ofNat (wmag.toNat * amag.toNat)
+      else -Int.ofNat (wmag.toNat * amag.toNat) := by
+  have ⟨hwNeg, _, hwInt⟩ := bv64_signed_mag w hneW
+  have ⟨haNeg, _, haInt⟩ := bv64_signed_mag a hneA
+  dsimp only; rw [hwInt, haInt]
+  have h1ne0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
+  have h2ne0 : (2#64 : BitVec 64) ≠ 0#64 := by decide
+  rcases hwNeg with h1 | h1 <;> rcases haNeg with h2 | h2
+  · rw [h1, h2]
+    refine ⟨Or.inl (by decide), ?_⟩
+    simp only [↓reduceIte, ne_eq, not_true_eq_false,
+      show (0#64 ^^^ 0#64 : BitVec 64) * 2#64 = 0#64 by decide]
+    rfl
+  · rw [h1, h2]
+    refine ⟨Or.inr (by decide), ?_⟩
+    simp only [↓reduceIte, h1ne0, ne_eq, not_true_eq_false, not_false_eq_true,
+      show (0#64 ^^^ 1#64 : BitVec 64) * 2#64 = 2#64 by decide, h2ne0, Int.mul_neg]
+    rfl
+  · rw [h1, h2]
+    refine ⟨Or.inr (by decide), ?_⟩
+    simp only [↓reduceIte, h1ne0, ne_eq, not_true_eq_false, not_false_eq_true,
+      show (1#64 ^^^ 0#64 : BitVec 64) * 2#64 = 2#64 by decide, h2ne0, Int.neg_mul]
+    rfl
+  · rw [h1, h2]
+    refine ⟨Or.inl (by decide), ?_⟩
+    simp only [↓reduceIte, h1ne0, ne_eq, not_false_eq_true,
+      show (1#64 ^^^ 1#64 : BitVec 64) * 2#64 = 0#64 by decide, Int.neg_mul, Int.mul_neg,
+      Int.neg_neg]
+    rfl
+
 /-- WP proof for `lia_acc128_mul_add(acc, w, a)`. -/
 public theorem lia_acc128_mul_add_wp (Γ : Env) :
     ∀ xs m Q X, liaAcc128MulAddSpec xs m Q X → Func.wp Γ lia_acc128_mul_add_body xs m Q X := by
@@ -118,8 +154,6 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
     · tactic =>
         rename_i hneW
         have hneA : a ≠ 0x8000000000000000#64 := hc
-        have ⟨hwNeg, _, hwInt⟩ := bv64_signed_mag w hneW
-        have ⟨haNeg, _, haInt⟩ := bv64_signed_mag a hneA
         let wneg := w >>> 63#64
         let wmag := if wneg ≠ 0#64 then 0#64 - w else w
         let aneg := a >>> 63#64
@@ -130,35 +164,7 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
           refine wp_join_tup _ _ (fun p m2 => p.1 = amag ∧ m = m2) ?_ ?_
           · rintro ⟨am, ⟨⟩⟩ m2 ⟨ham, hm2⟩
             dsimp only at ham; rcases ham with rfl; rcases hm2 with rfl
-            have hslot : (wneg ^^^ aneg) * 2#64 = 0#64 ∨ (wneg ^^^ aneg) * 2#64 = 2#64 := by
-              rcases hwNeg with h1 | h1 <;> rcases haNeg with h2 | h2 <;>
-                simp [wneg, aneg, h1, h2]
-            have hmul : w.toInt * a.toInt =
-                if (wneg ^^^ aneg) * 2#64 = 0#64 then Int.ofNat (wmag.toNat * amag.toNat)
-                else -Int.ofNat (wmag.toNat * amag.toNat) := by
-              have h2ne0 : (2#64 : BitVec 64) ≠ 0#64 := by decide
-              have h1ne0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
-              rcases hwNeg with h1 | h1 <;> rcases haNeg with h2 | h2
-              · have hwI : w.toInt = Int.ofNat wmag.toNat := by
-                  simp [wmag, wneg, h1] at hwInt ⊢; exact hwInt
-                have haI : a.toInt = Int.ofNat amag.toNat := by
-                  simp [amag, aneg, h2] at haInt ⊢; exact haInt
-                rw [hwI, haI]; simp [wneg, aneg, h1, h2]
-              · have hwI : w.toInt = Int.ofNat wmag.toNat := by
-                  simp [wmag, wneg, h1] at hwInt ⊢; exact hwInt
-                have haI : a.toInt = -Int.ofNat amag.toNat := by
-                  simp [amag, aneg, h2, h1ne0] at haInt ⊢; exact haInt
-                rw [hwI, haI]; simp [wneg, aneg, h1, h2, h2ne0, Int.mul_neg]
-              · have hwI : w.toInt = -Int.ofNat wmag.toNat := by
-                  simp [wmag, wneg, h1, h1ne0] at hwInt ⊢; exact hwInt
-                have haI : a.toInt = Int.ofNat amag.toNat := by
-                  simp [amag, aneg, h2] at haInt ⊢; exact haInt
-                rw [hwI, haI]; simp [wneg, aneg, h1, h2, h2ne0, Int.neg_mul]
-              · have hwI : w.toInt = -Int.ofNat wmag.toNat := by
-                  simp [wmag, wneg, h1, h1ne0] at hwInt ⊢; exact hwInt
-                have haI : a.toInt = -Int.ofNat amag.toNat := by
-                  simp [amag, aneg, h2, h1ne0] at haInt ⊢; exact haInt
-                rw [hwI, haI]; simp [wneg, aneg, h1, h2, Int.neg_mul_neg]
+            have ⟨hslot, hmul⟩ := bv64_signed_mul_cases w a hneW hneA
             have hmulSplit : (wmag * amag).toNat + 2 ^ 64 *
                 (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)).toNat =
                 wmag.toNat * amag.toNat := by
@@ -182,7 +188,7 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                           exact hQ 0#64 [a0, a1, a2, a3] m (Or.inl rfl) rfl hm
                             (fun h => absurd h (by decide))
                       · tactic =>
-                          refine hQ 1#64 _ _ (Or.inr rfl) rfl (by framecalc) (fun _ => ?_)
+                          refine hQ 1#64 _ _ (Or.inr rfl) rfl (by fperm) (fun _ => ?_)
                           have hnc2 : decide (2 ^ 64 ≤ a1.toNat +
                               (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)).toNat +
                               Bool.toNat (decide (2 ^ 64 ≤ a0.toNat + (wmag * amag).toNat + 0))) =
@@ -194,7 +200,7 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                             (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)) hnc2
                           rw [hmulSplit] at hres
                           rw [show w.toInt * a.toInt = Int.ofNat (wmag.toNat * amag.toNat) by
-                            simpa [h0] using hmul]
+                            rw [hmul, ite_eq_left h0]]
                           exact hres
             · have hslot' : (w >>> OfNat.ofNat 63 ^^^ a >>> (BitVec.toNat
                   (OfNat.ofNat 63 : BitVec 64) % 64)) * 2 = 2#64 := by
@@ -209,7 +215,7 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                           exact hQ 0#64 [a0, a1, a2, a3] m (Or.inl rfl) rfl hm
                             (fun h => absurd h (by decide))
                       · tactic =>
-                          refine hQ 1#64 _ _ (Or.inr rfl) rfl (by framecalc) (fun _ => ?_)
+                          refine hQ 1#64 _ _ (Or.inr rfl) rfl (by fperm) (fun _ => ?_)
                           have hnc2 : decide (2 ^ 64 ≤ a3.toNat +
                               (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)).toNat +
                               Bool.toNat (decide (2 ^ 64 ≤ a2.toNat + (wmag * amag).toNat + 0))) =
@@ -221,7 +227,7 @@ public theorem lia_acc128_mul_add_wp (Γ : Env) :
                             (BitVec.ofNat 64 (wmag.toNat * amag.toNat / 2 ^ 64)) hnc2
                           rw [hmulSplit] at hres
                           rw [show w.toInt * a.toInt = -Int.ofNat (wmag.toNat * amag.toNat) by
-                            simpa [h2, show (2#64 : BitVec 64) ≠ 0#64 by decide] using hmul]
+                            rw [hmul, ite_eq_right (by rw [h2]; decide)]]
                           exact hres
           · intro Ja hJa
             sym =>

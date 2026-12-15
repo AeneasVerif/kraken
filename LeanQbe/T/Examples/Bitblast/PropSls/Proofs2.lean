@@ -28,19 +28,12 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.PropSls
 
-open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.FC
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Validate
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Rewrite
-open LeanQbe.T.Examples.Bitblast.PropSls.Host
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Rewrite LeanQbe.T.Examples.Bitblast.PropSls.Host
 
 @[expose] public def evCopyBytesSpec : Spec [i64, i64, i64] [] :=
   fun ⟨dst, src, n, ⟨⟩⟩ mem Q _ =>
@@ -56,8 +49,7 @@ open LeanQbe.T.Examples.Bitblast.PropSls.Host
 private theorem toBytes_bv8 (b : UInt8) :
     Int.toBytes 1 (BitVec.ofNat 8 b.toNat).toInt = [b] := by
   have hlt := b.toNat_lt
-  have hbv : BitVec.ofNat 8 b.toNat = b.toBitVec := by
-    apply BitVec.eq_of_toNat_eq; simp
+  have hbv : BitVec.ofNat 8 b.toNat = b.toBitVec := by apply BitVec.eq_of_toNat_eq; simp
   rw [hbv]
   simp only [Int.toBytes]
   congr 1
@@ -158,7 +150,7 @@ public theorem ev_copy_bytes_wp (Γ : Env) :
         have hld : ld = BitVec.ofNat 8 (ss[i.toNat]'hiss).toNat :=
           ofInt8_ofBytes_take1 ss i.toNat hiss
         have htb := toBytes_bv8 (ss[i.toNat]'hiss)
-        refine ⟨pk, by omega, by rw [hi1]; omega, ?_, by framecalc⟩
+        refine ⟨pk, by omega, by rw [hi1]; omega, ?_, by fperm⟩
         rw [hi1, hpkeq, hld, htb]
         have htake_drop : (ds'.take i.toNat ++ [ss[i.toNat]'hiss] ++
             ds'.drop (i.toNat + 1)).take (i.toNat + 1) =
@@ -216,8 +208,7 @@ public theorem ev_validate_bvp1_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-            have hklt : k.toNat < nv := by
-              change k.toNat < u32At bs 2; rw [← hnv_toNat]; wnf_omega
+            have hklt : k.toNat < nv := by change k.toNat < u32At bs 2; rw [← hnv_toNat]; wnf_omega
             refine wp_ev_rd32 hRd hm (vars_off_bv k).2 (by omega) hlen ?_
             sym =>
               fsteps
@@ -234,8 +225,7 @@ public theorem ev_validate_bvp1_wp (Γ : Env)
                 · subst hjk; exact hvw64
                 · exact hvars j (by omega)
           · ftactic =>
-            have hkeq : k.toNat = nv := by
-              change k.toNat = u32At bs 2; rw [← hnv_toNat]; wnf_omega
+            have hkeq : k.toNat = nv := by change k.toNat = u32At bs 2; rw [← hnv_toNat]; wnf_omega
             have hvarsAll : ∀ j < nv, u32At bs (8 + 2 * j + 1) ≤ 64 := hkeq ▸ hvars
             have hnw_toNat : (8 + (BitVec.setWidth 64 (BitVec.ofNat 32 nv) <<< (1 : Nat)) +
                 BitVec.setWidth 64 (BitVec.ofNat 32 nc) : BitVec 64).toNat = nodesOff nv nc := by
@@ -276,8 +266,7 @@ public theorem ev_validate_bvp1_wp (Γ : Env)
                     · tactic => exact hfalse
                     · tactic => rw [hi1]; omega
                     · tactic =>
-                      have hw64 : u32At bs (nodesOff nv nc + 5 * i.toNat + 1) ≤ 64 := by
-                        wnf_omega
+                      have hw64 : u32At bs (nodesOff nv nc + 5 * i.toNat + 1) ≤ 64 := by wnf_omega
                       refine ⟨rfl, by rw [hi1]; omega, fun j hj hop => ?_⟩
                       rw [hi1] at hj
                       by_cases hji : j = i.toNat
@@ -412,7 +401,7 @@ public theorem ev_load_bvm1_wp (Γ : Env)
                                           rw [BitVec.toNat_add, hnw_eq',
                                             Nat.mod_eq_of_lt (by omega)]
                                         refine ⟨pk, by omega, by rw [hk1]; omega,
-                                          by rw [hpos1]; omega, ?_, by framecalc⟩
+                                          by rw [hpos1]; omega, ?_, by fperm⟩
                                         rw [hk1, hpkeq]
                                         exact bvm1_set_masked (by omega) v2 hmasked
                                   · intro J2 hJ2

@@ -24,15 +24,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
-open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Wasm
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC LeanQbe.T.Wasm
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
+open LeanQbe.T.Examples.Bitblast.Src.ArtSolver LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 
 open scoped LeanQbe.T.C0Grind
 
@@ -50,7 +46,7 @@ private abbrev bv_native_pad_bv := bv64_pad8_bv
 
 private theorem bv_native_split_work {P R : Mem 64 → Prop} {workPtr pad : BitVec 64}
     {workCapNat : Nat} {m : Mem 64}
-    (_hpad : pad.toNat + 32 ≤ workCapNat) (_hcap_64 : workCapNat ≤ 2 ^ 64)
+    (hpad : pad.toNat + 32 ≤ workCapNat) (hcap_64 : workCapNat ≤ 2 ^ 64)
     (hm : (P ⋆ region workPtr workCapNat ⋆ R) m) :
     ∃ x0 x1 x2 x3 : BitVec 64,
       (P ⋆ (cell64 (workPtr + pad) x0 ⋆
@@ -59,12 +55,29 @@ private theorem bv_native_split_work {P R : Mem 64 → Prop} {workPtr pad : BitV
         cell64 (workPtr + pad + 24#64) x3) ⋆
         region (workPtr + pad + 32#64) (workCapNat - pad.toNat - 32) ⋆
         region workPtr pad.toNat ⋆ R) m := by
-  rw [show pad = BitVec.ofNat 64 pad.toNat by simp]
-  framecalc
+  have htot : workCapNat =
+      pad.toNat + (8 + (8 + (8 + (8 + (workCapNat - pad.toNat - 32))))) := by omega
+  rw [htot] at hm
+  repeat rw [region_split (by omega)] at hm
+  rw [show workPtr + BitVec.ofNat 64 pad.toNat = workPtr + pad by simp,
+    BitVec.add_assoc (workPtr + pad), show (8#64 + 8#64 : BitVec 64) = 16#64 from rfl,
+    BitVec.add_assoc (workPtr + pad), show (16#64 + 8#64 : BitVec 64) = 24#64 from rfl,
+    BitVec.add_assoc (workPtr + pad), show (24#64 + 8#64 : BitVec 64) = 32#64 from rfl] at hm
+  obtain ⟨x0, h0⟩ := sep_ex_l.mp (sep_mono (P := region (workPtr + pad) 8)
+    (fun _ => region_to_cell_bits (b := 8)) (by fperm hm))
+  obtain ⟨x1, h1⟩ := sep_ex_l.mp (sep_mono (P := region (workPtr + pad + 8#64) 8)
+    (fun _ => region_to_cell_bits (b := 8)) (by fperm h0))
+  obtain ⟨x2, h2⟩ := sep_ex_l.mp (sep_mono (P := region (workPtr + pad + 16#64) 8)
+    (fun _ => region_to_cell_bits (b := 8)) (by fperm h1))
+  obtain ⟨x3, h3⟩ := sep_ex_l.mp (sep_mono (P := region (workPtr + pad + 24#64) 8)
+    (fun _ => region_to_cell_bits (b := 8)) (by fperm h2))
+  have hc64 : ∀ a v, cell (t := .bits 64) a v = cell64 a v := fun _ _ => rfl
+  rw [hc64, hc64, hc64, hc64] at h3
+  exact ⟨x0, x1, x2, x3, by fperm h3⟩
 
 private theorem bv_native_restore_work {P R : Mem 64 → Prop} {workPtr pad : BitVec 64}
     {workCapNat : Nat} {x0 x1 x2 x3 : BitVec 64} {m : Mem 64}
-    (_hpad : pad.toNat + 32 ≤ workCapNat) (_hcap_64 : workCapNat ≤ 2 ^ 64)
+    (hpad : pad.toNat + 32 ≤ workCapNat) (hcap_64 : workCapNat ≤ 2 ^ 64)
     (hm : WasmMemInv true (workPtr + pad) x0 x1 x2
       (P ⋆ region (workPtr + pad + (32 : BitVec 64)) (workCapNat - pad.toNat - 32) ⋆
         (region workPtr pad.toNat ⋆ cell64 (workPtr + pad + 24#64) x3 ⋆ R)) m) :
@@ -72,9 +85,21 @@ private theorem bv_native_restore_work {P R : Mem 64 → Prop} {workPtr pad : Bi
   unfold WasmMemInv at hm
   simp only [↓reduceIte] at hm
   obtain ⟨_, hmem⟩ := hm
-  rw [show pad = BitVec.ofNat 64 pad.toNat by simp,
-    show (32 : BitVec 64) = 32#64 from rfl] at hmem
-  framecalc using hmem
+  have hr0 := sep_mono (P := cell64 (workPtr + pad) x0)
+    (fun _ => cell_to_region (b := 8)) (by fperm hmem)
+  have hr1 := sep_mono (P := cell64 (workPtr + pad + 8#64) x1)
+    (fun _ => cell_to_region (b := 8)) (by fperm hr0)
+  have hr2 := sep_mono (P := cell64 (workPtr + pad + 16#64) x2)
+    (fun _ => cell_to_region (b := 8)) (by fperm hr1)
+  have hr3 := sep_mono (P := cell64 (workPtr + pad + 24#64) x3)
+    (fun _ => cell_to_region (b := 8)) (by fperm hr2)
+  rw [show workCapNat = pad.toNat + (8 + (8 + (8 + (8 + (workCapNat - pad.toNat - 32))))) by omega]
+  repeat rw [region_split (by omega)]
+  rw [show workPtr + BitVec.ofNat 64 pad.toNat = workPtr + pad by simp]
+  simp only [BitVec.add_assoc, show (8#64 + 8#64 : BitVec 64) = 16#64 from rfl,
+    show (16#64 + 8#64 : BitVec 64) = 24#64 from rfl,
+    show (24#64 + 8#64 : BitVec 64) = 32#64 from rfl]
+  fperm! hr3
 
 /-- `Γ`-parametric FrameCalc WP soundness proof for `bv_solve_bytes_arisca_native` against
 `bvSolveBytesAriscaNativeSpec`. -/
@@ -165,7 +190,7 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                             region workPtr pad.toNat ⋆ bytes progPtr progBytes ⋆
                                             region wmemPtr wmemCap.toNat ⋆ R) mem := by
                                           dsimp only [workBase]
-                                          framecalc using hm1 [-FC.region_open]
+                                          fperm hm1
                                         have hle1 : pad ≤ workCap := BitVec.le_def.mpr (by c0_grind)
                                         have hle2 : 32#64 ≤ avail := by
                                           dsimp only [avail]
@@ -192,6 +217,9 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                                 (fun x => x) (fun _ ml => ml = mem) ?_ ?_
                                               · rintro J2 fuel ml2 hml2
                                                 subst ml2
+                                                ffocus [cell64 workBase x0,
+                                                  cell64 (workBase + 8#64) x1,
+                                                  cell64 (workBase + 16#64) x2] at hm2 as Frest
                                                 sym =>
                                                   fsteps
                                                   ftactic =>
@@ -203,8 +231,9 @@ public theorem bv_solve_bytes_arisca_native_wp (Γ : Env)
                                                           dsimp only [vals, Arg.val,
                                                             Prod.fst, Prod.snd]
                                                           rw [hav_eq]
+                                                          funfocus Frest at *
                                                           dsimp only [workBase, avail, pad] at *
-                                                          framecalc [-FC.region_open]⟩,
+                                                          fperm!⟩,
                                                         fun ret m' h20 ⟨memLen', _, hwmem'⟩ => ?_⟩)
                                                     dsimp only [wp, vals, Arg.val,
                                                       Prod.fst, Prod.snd] at hwmem' ⊢

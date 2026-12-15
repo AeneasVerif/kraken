@@ -25,12 +25,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
-open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
@@ -60,7 +57,7 @@ public theorem bv_blast_ite_slice_wp (Γ : Env) (hΓ_ok : Γ.Has "bv_slice_ok" b
             exfalso; rcases hfail with hne | hbad
             · exact hne h0
             · exact hbad ⟨hlcap0, hlptr, ht, hf⟩)
-          (fun _ => ⟨rfl, rfl⟩) (fun h => by simp at h) (by framecalc)
+          (fun _ => ⟨rfl, rfl⟩) (fun h => by simp at h) (by fperm [BVHdrState.set_oom])
   · intro J hJ
     sym =>
       fsteps_nogrp

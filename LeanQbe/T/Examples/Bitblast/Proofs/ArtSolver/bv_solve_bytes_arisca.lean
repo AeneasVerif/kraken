@@ -28,34 +28,19 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
-open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Wasm
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC LeanQbe.T.Wasm
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Validate
-open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Arisca
-open LeanQbe.T.Examples.Arisca.Spec
-open LeanQbe.T.Examples.Arisca.Spec.Module
+open LeanQbe.T.Examples.Bitblast.Src LeanQbe.T.Examples.Bitblast.Src.ArtSolver
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Module
 open LeanQbe.T.Examples.Arisca.Proofs.Module
 
 open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Local Memory / `WasmMemInv` Framing & Bridge Helpers -/
-
-@[local framecalc] private theorem arAigDescMem_fc_eq
-    (p aigPtr olitPtr : BitVec 64) (M I A O : BitVec 32) :
-    arAigDescMem p aigPtr olitPtr M I A O =
-      (cell64 p aigPtr ⋆ cell64 (p + 8#64) olitPtr ⋆
-       cell (t := i32) (p + 16#64) M ⋆ cell (t := i32) (p + 20#64) I ⋆
-       cell (t := i32) (p + 24#64) A ⋆ cell (t := i32) (p + 28#64) O) := rfl
 
 private def wasmHostFrame (vmCtx memBase memLen memCap : BitVec 64) : Mem 64 → Prop :=
   cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆ cell64 (vmCtx + 16#64) memCap ⋆
@@ -80,7 +65,9 @@ private theorem ba_split_pad {P R : Mem 64 → Prop} {workPtr : BitVec 64}
     (hm : (P ⋆ region workPtr workCapNat ⋆ R) m) :
     (P ⋆ (region (workPtr + BitVec.ofNat 64 padNat) (workCapNat - padNat) ⋆
       region workPtr padNat) ⋆ R) m := by
-  framecalc
+  rw [show workCapNat = padNat + (workCapNat - padNat) by c0_grind,
+    region_split (by c0_grind)] at hm
+  fperm hm
 
 private theorem ba_restore_pad {P R : Mem 64 → Prop} {workPtr : BitVec 64}
     {workCapNat padNat : Nat} {m : Mem 64} (hpad : padNat ≤ workCapNat)
@@ -88,7 +75,10 @@ private theorem ba_restore_pad {P R : Mem 64 → Prop} {workPtr : BitVec 64}
     (hm : (P ⋆ (region (workPtr + BitVec.ofNat 64 padNat) (workCapNat - padNat) ⋆
       region workPtr padNat) ⋆ R) m) :
     (P ⋆ region workPtr workCapNat ⋆ R) m := by
-  framecalc
+  have h1 : ((region workPtr padNat ⋆
+      region (workPtr + BitVec.ofNat 64 padNat) (workCapNat - padNat)) ⋆ P ⋆ R) m := by fperm hm
+  rw [region_merge_eq (n := workCapNat) (by c0_grind) hcap_64] at h1
+  fperm h1
 
 private theorem ba_collapse_maxbb_reject {P R : Mem 64 → Prop}
     {workPtr workBase maxBb : BitVec 64} {avail padNat workCapNat : Nat} {m : Mem 64}
@@ -612,7 +602,9 @@ private theorem ba_hm_max_split {workPtr workBase maxBb : BitVec 64}
       (region (workBase + maxBb) (avail - maxBb.toNat) ⋆
         region workPtr padNat ⋆ Rw)) mem := by
   rw [show workBase + maxBb = workBase + BitVec.ofNat 64 maxBb.toNat by simp]
-  framecalc
+  rw [show avail = maxBb.toNat + (avail - maxBb.toNat) by c0_grind,
+    region_split (by c0_grind)] at hm_pad
+  fperm hm_pad
 
 private theorem ba_read_u32_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     {progPtr : BitVec 64} {progBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -783,8 +775,7 @@ private theorem ba_fill_olit_step {Γ : Env} {Q : Post [i64]} {X : XPost}
   rcases hnd_lhs with ⟨hlhs_lits, _, hA_den⟩
   rcases hnd_rhs with ⟨hrhs_lits, _, hB_den⟩
   have haig_len_eq : hdr'.aig_len.toNat = g'.A + 1 + g'.nodes.size := hinv'.aig_inv.aig_len_eq
-  have haig_le_aw : hdr'.aig_len.toNat ≤ aw'.length :=
-    haig_len_eq ▸ hinv'.aig_inv.aig_len_le_cap
+  have haig_le_aw : hdr'.aig_len.toNat ≤ aw'.length := haig_len_eq ▸ hinv'.aig_inv.aig_len_le_cap
   obtain ⟨olit0, aigP0, olitP0, M0, I0, A0, O0, holit0_len, hm_ar⟩ :=
     ba_blast_to_arisca_mem hub_le_max hmax_le hbb_ge halign_le hdesc_eq rfl rfl rfl
       haig_le_aw hw128 hwb_fit hm2_in
@@ -1082,7 +1073,7 @@ private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                               simp only [BitVec.ofNat_eq_ofNat] at *
                                               try rw [hinv'.ws_ok.hdr_aig] at *
                                               try rw [hcfg_wb]
-                                              framecalc [-FC.region_open])
+                                              fperm! [arAigDescMem])
                                           (fun _ _ h => by
                                             dsimp only [wp, vals, Arg.val, Prod.fst, Prod.snd]
                                             exact h)

@@ -21,15 +21,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
@@ -87,7 +83,7 @@ private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 6
           ⟨Nat.zero_le _, hfrC, hextC, haigC, hoomC, hlenC, hlpC_len, hpreC, hwf_xcC, hwfC,
             fun ρ va i hi hva => by
               rw [ite_eq_right (by c0_grind), ← evalPoolSlice_getLsbD hi, hevC ρ va hva],
-            by framecalc⟩
+            by fperm⟩
   · intro J_j ⟨j, hdrJ, gJ, awJ, htJ, lpJ⟩ mJ hinvJ ih_j
     have hj_w := hinvJ.1
     have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -126,7 +122,7 @@ private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 6
                   fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_xcJ,
                     by rw [haigJ.aig_len_eq]; exact hwf_cb,
                     by rw [hout_ag, haigJ.aig_len_eq]; exact hwf_sJ j hj_lt⟩,
-                  by framecalc, ?_⟩
+                  by fperm, ?_⟩
                 intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
                 have hfr0N := hfrJ.trans hfrN.mono
                 have hext0N := Aig.extends_trans hextJ hextN
@@ -143,7 +139,9 @@ private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 6
                           rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by c0_grind),
                             ← List.getD_eq_getElem?_getD]
                           exact hpreJ q hq)
-                        hoom_ne (by rw [hfr0N.lits_ptr, ← houtj_sw]; framecalc) hQ
+                        hoom_ne (by
+                          rename_i m' pk hpk _ hm'; rw [hfr0N.lits_ptr]
+                          rw [hpk] at hm'; fperm hm') hQ
                   · ftactic =>
                       have hoomN0 : hdrN.oom = 0#32 := by c0_grind
                       obtain ⟨hret_bd, hret_ev⟩ := hevN hoomN0
@@ -156,13 +154,12 @@ private theorem clz_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mC : Mem 6
                       exact ih_j (j + 1, hdrN, gN, awN, htN, _) _ (by dsimp only; c0_grind)
                         ⟨by c0_grind, hfr0N, hext0N, haigN, hoomN0, hlenN, hstep.1, hstep.2.1,
                           hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2,
-                          by rw [← houtj_sw]; framecalc⟩
+                          by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm'⟩
           · intro J_cb hJ_cb
             sym =>
               fsteps
               · ftactic =>
-                  have hj32_lt : BitVec.ofNat 32 j < 32#32 := by
-                    rw [BitVec.lt_def, hj32]; c0_grind
+                  have hj32_lt : BitVec.ofNat 32 j < 32#32 := by rw [BitVec.lt_def, hj32]; c0_grind
                   have hmod : (BitVec.ofNat 32 j).toNat % 32 = (BitVec.ofNat 32 j).toNat :=
                     Nat.mod_eq_of_lt (BitVec.lt_def.mp hj32_lt)
                   exact ⟨by dsimp only [cbit]; rw [ite_eq_left hj32_lt, hmod]; rfl, rfl⟩
@@ -249,7 +246,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
                                 ftactic =>
                                   exact hJ_i (0, lp0) mA
                                     ⟨Nat.zero_le _, rfl, fun _ _ => rfl, fun _ hk => by c0_grind,
-                                      fun _ _ hk => by c0_grind, by framecalc⟩
+                                      fun _ _ hk => by c0_grind, by fperm⟩
                             · intro J_i ⟨j, lpJ⟩ mJ hinvJ ih_i
                               have hj_w := hinvJ.1
                               have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -283,7 +280,8 @@ public theorem bv_blast_clz_wp (Γ : Env)
                                           exact ih_i (j + 1, _) _ (by dsimp only; c0_grind)
                                             ⟨by c0_grind, hstep.1, hstep.2.1, hstep.2.2.1,
                                               hstep.2.2.2,
-                                              by rw [← houtj_sw]; framecalc⟩
+                                              by rename_i m' pk hpk _ hm'
+                                                 rw [hpk] at hm'; fperm hm'⟩
                                     · intro J_cb hJ_cb
                                       sym =>
                                         fsteps
@@ -324,7 +322,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
                                               mul2_aigInv_with_lits_len haig0 (hdr0.lits_len + w),
                                               hoom0, rfl, hlpJ_len, hpreJ,
                                               fun k hk => hwf_prevJ k hk, fun ρ va _ => ?_,
-                                              by framecalc⟩
+                                              by fperm⟩
                                           apply BitVec.eq_of_getLsbD_eq
                                           intro i hi
                                           rw [evalPoolSlice_getLsbD hi, hev_prevJ ρ i hi,
@@ -403,7 +401,7 @@ public theorem bv_blast_clz_wp (Γ : Env)
                                                   hcap0 (by c0_grind) hpreC hoomC hlenC hwfC
                                                   (fun ρ va hva => by
                                                     rw [hevC ρ va hva, clzAux_eq_clz va])
-                                                  (by rw [hfrC.lits_ptr]; framecalc) hQ
+                                                  (by rw [hfrC.lits_ptr]; fperm) hQ
                 · rw [ite_eq_right (fun ⟨_, _, h3⟩ => hfit1 h3)]
                   rw [ite_eq_right (show ¬ hdr0.oom ≠ 0#32 from fun h => h hoom0)]
                   intro mA hmA

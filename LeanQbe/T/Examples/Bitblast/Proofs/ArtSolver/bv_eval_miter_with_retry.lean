@@ -23,19 +23,12 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
-open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Driver
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
@@ -90,7 +83,9 @@ private theorem retry_split_bb {progPtr workBase maxBbAvail bb : BitVec 64}
     (bytes progPtr progBytes ⋆ region workBase bb.toNat ⋆
       (region (workBase + bb) (maxBbAvail.toNat - bb.toNat) ⋆ R)) m := by
   rw [show workBase + bb = workBase + BitVec.ofNat 64 bb.toNat by simp]
-  framecalc
+  rw [show maxBbAvail.toNat = bb.toNat + (maxBbAvail.toNat - bb.toNat) by c0_grind,
+    region_split (by c0_grind)] at hm
+  fperm hm
 
 /-- FrameCalc WP soundness proof for `bv_eval_miter_with_retry` against
 `bvEvalMiterWithRetrySpec`. -/
@@ -147,7 +142,14 @@ public theorem bv_eval_miter_with_retry_wp (Γ : Env)
                             rw [hzi1]; c0_grind
                         · ftactic =>
                             obtain ⟨hzi_lt, hzi1⟩ := bv64_add1_of_lt128 hc
-                            exact ⟨by rw [hzi1]; c0_grind, by framecalc⟩
+                            exact ⟨by rw [hzi1]; c0_grind,
+                              by
+                                rename_i bs hbs _ pk _ hpkLen hm'
+                                have hr : (region workBase pk.length ⋆
+                                    (bytes progPtr progBytes ⋆ R)) _ :=
+                                  sep_mono (P := bytes workBase pk)
+                                    (fun _ h => bytes_to_region h) (by fperm hm')
+                                rw [hpkLen, hbs.1] at hr; fperm hr⟩
                         · ftactic =>
                             clear hc
                             have hm_split := retry_split_bb hbb_le hmax_64 hmz

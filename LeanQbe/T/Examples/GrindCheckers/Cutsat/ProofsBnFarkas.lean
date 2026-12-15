@@ -27,10 +27,8 @@ namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
 open Std Std.ExtHashMap
 open Int.Internal.Linear (Context)
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
-open LeanQbe.T.LeanLCNF.Runtime.Ref
-open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
-open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
@@ -463,8 +461,7 @@ public theorem bn_cert_hdr2 (cs ms1 : List (BitVec 64)) (cwords : BitVec 64)
     ((ms1[80 / 8]'(by omega) + 1#64) * 8#64).toNat / 8 = off + 1 ∧
     (ms1[80 / 8]'(by omega)).toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = off ∧
     ((ms1[80 / 8]'(by omega)).toNat + 1) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = off + 1 := by
-  have h10 : ms1[80 / 8]'(by omega) = ms1.getD 10 0#64 :=
-    (getD0_eq_getElem ms1 10 (by omega)).symm
+  have h10 : ms1[80 / 8]'(by omega) = ms1.getD 10 0#64 := (getD0_eq_getElem ms1 10 (by omega)).symm
   have h2 : BitVec.toNat (OfNat.ofNat 2 : BitVec 64) = 2 := rfl
   rw [h2, h10] at hnot
   have hlt : (ms1.getD 10 0#64).toNat < 2 ^ 58 := by omega
@@ -771,7 +768,7 @@ public theorem sbn_mul_acc_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             hAccSlWf, hwWf, sbnSlotWf_slice_of fs aOff cfg.maxLimbs cfg.ss hssEq hfaBnd
               (hfWf (1 + s.toNat) (by wnf_omega)),
             by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
-            by wnf_omega, (by framecalc using hmSplit), ?_⟩
+            by wnf_omega, fperm!% hmSplit, ?_⟩
           intro ret accSl' t0' t1' m' hret haccSl'Len ht0' ht1' hm' hok
           let as' := asS.take accOff ++ accSl' ++ asS.drop (accOff + cfg.astr)
           have has'Len : as'.length = asS.length :=
@@ -870,7 +867,7 @@ public theorem sbn_finish_slot_call {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [hcapBv]; exact accBnWf_slice_of asJ accOff cfg.cap cfg.astr hastrEq hsaBnd hAccWf
         refine ⟨accSl, oSl, t0F, _, by wnf_omega, by wnf_omega, by wnf_omega, hAccSlWf,
           by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
-          (by framecalc using hmSplit), ?_⟩
+          fperm!% hmSplit, ?_⟩
         intro ret oSl' t0' m' hret hoSl'Len ht0' hm' hok
         have hmRe := bn_splice_fact_rejoin_acc (m := m') (fSl' := oSl') (R := array64 tmp0 t0' ⋆ R)
           hsaBnd hfoBnd (by wnf_omega) haccAddr hoAddr (by fperm hm')
@@ -1243,8 +1240,7 @@ private theorem lia_farkas_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost
                 getD0_set_self _ _ _ (by simp only [List.length_set]; wnf_omega)])
             (by rw [hpk3Eq, getD0_set_self _ _ _ (by simp only [List.length_set]; wnf_omega)])
         clear hmf1 hmf2 hmJ
-        have hpk3LenF : pk3.length = cfg.maxFacts * cfg.fstr := by
-          rw [hpk3, hpk2, hpk1, hfsLen]
+        have hpk3LenF : pk3.length = cfg.maxFacts * cfg.fstr := by rw [hpk3, hpk2, hpk1, hfsLen]
         refine bn_finish_s_loop (fs0 := fs) (m4 := mf3) cfg (kW := outKind)
           (fun u => accBnVal asJ (u * cfg.astr) cfg.cap) (R := R)
           hmsJLen hpk3LenF hfsLen ht0JLen ht1JLen hpk3Pres hpk3Kind hpk3Slot0

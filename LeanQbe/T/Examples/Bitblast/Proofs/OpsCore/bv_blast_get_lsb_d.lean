@@ -21,10 +21,8 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
 
@@ -46,7 +44,8 @@ public theorem bv_blast_get_lsb_d_wp (Γ : Env)
           have hfr : hdr.AigFrame hdr' := Modifies.set_oom _ hdr 1#32
           exact hQ 0#32 hdr' _ hfr rfl (fun _ => by simp [hdr'])
             (fun h0 hs => False.elim (hfail ⟨h0, hs⟩))
-            (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) (by framecalc))
+            (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl)
+            (by fperm [BVHdrState.set_oom]))
     (fun J hJ => by
       sym =>
         fsteps_nogrp

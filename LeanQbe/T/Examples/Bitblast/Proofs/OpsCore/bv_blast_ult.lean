@@ -23,12 +23,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src.OpsCore
 
 open scoped LeanQbe.T.C0Grind
 
@@ -231,7 +228,7 @@ public theorem bv_blast_ult_wp (Γ : Env)
                           refine ⟨st.hdr, st.g, st.aigW, st.htS,
                               array (t := i32) st.hdr.lits_ptr lits0 ⋆ R, hinv.2.2.2.2.2.1,
                               fun _ => ⟨ha_lt, hbn_lt, hinv.2.2.2.2.2.2.1⟩,
-                              by framecalc, ?_⟩
+                              by fperm hml, ?_⟩
                           intro nc hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 _ hm1
                           dsimp only
                           sym =>
@@ -239,7 +236,7 @@ public theorem bv_blast_ult_wp (Γ : Env)
                             · tactic =>
                                 exact ult_oom_exit hlt (hinv.2.1.trans hfr1) hinv.2.2.2.1 hinv.2.1
                                   hinv.2.2.1 hinv.2.2.2.2.1 hgg1 hsz1 hinv1 hc hok1
-                                  (by have _ := hfr1.lits_ptr; framecalc) hQ
+                                  (by rw [hfr1.lits_ptr]; fperm hm1) hQ
                             · ftactic =>
                                 have ho1 : hdr1.oom = 0#32 := hc
                                 obtain ⟨_, hnc_lt, hnc_ev⟩ := hpost1 ho1

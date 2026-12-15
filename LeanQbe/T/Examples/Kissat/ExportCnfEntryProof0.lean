@@ -19,7 +19,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -38,27 +37,18 @@ Shared DIMACS helpers, `KissatExportOut` layout predicate, `FullM6Hdr` workspace
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Internal.Sat
-open Kraken
-open Kraken.Bedrock2.Test
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Kissat
+open Std.Internal.Sat Kraken Kraken.Bedrock2.Test LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding isDimacsWs isDimacsDigit dimacsBound
   skipWsCommentsAux skipWsComments skipWs skipWs1 parseDigitsAux parseNat
   parseHeader parseClauseAux parseClause parseClauses parseDimacs
-open LeanQbe.T.Examples.Kissat.Spec
-open LeanQbe.T.Examples.Kissat.Spec.Dense
-open LeanQbe.T.Examples.Kissat.Spec.Compact
-open LeanQbe.T.Examples.Kissat.Spec.Search
-open LeanQbe.T.Examples.Kissat.ExportCnfFmt
-open LeanQbe.T.Examples.Kissat.ExportCnfState
+open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Compact LeanQbe.T.Examples.Kissat.Spec.Search
+open LeanQbe.T.Examples.Kissat.ExportCnfFmt LeanQbe.T.Examples.Kissat.ExportCnfState
 open LeanQbe.T.Examples.Kissat.ExportCnfEntry
 open scoped LeanQbe.T.FC
 
@@ -73,12 +63,10 @@ abbrev fullAlignPad := Proofs.Search.alignPad
 abbrev fullM6HdrTotalBytes : Nat := Proofs.Search.m6HdrTotalBytes
 
 /-- Canonical ASCII contradiction DIMACS bytes `"p cnf 0 1\n0\n"` (`12` bytes). -/
-def unsatDimacsBytes : List UInt8 :=
-  emitDimacsHdrBytes 0 1 ++ [asciiZero, asciiNewline]
+def unsatDimacsBytes : List UInt8 := emitDimacsHdrBytes 0 1 ++ [asciiZero, asciiNewline]
 
 /-- Canonical ASCII empty-SAT DIMACS bytes `"p cnf 0 0\n"` (`10` bytes). -/
-def satEmptyDimacsBytes : List UInt8 :=
-  emitDimacsHdrBytes 0 0
+def satEmptyDimacsBytes : List UInt8 := emitDimacsHdrBytes 0 0
 
 /-- 24-byte `KissatExportOut` struct `{ u64 out_ptr; u64 out_cap; u64 out_len; }`. -/
 def exportOutMem (outDesc outPtr outCap outLen : BitVec 64) : Mem 64 → Prop :=
@@ -115,11 +103,9 @@ theorem region_work_to_m6_workBase {work_ptr : BitVec 64} {wlen : Nat} {m : Mem 
   have heq : fullAlignPad work_ptr + (wlen - fullAlignPad work_ptr) = wlen := by omega
   exact (congrFun (region_merge_eq heq hfit) m).mpr hm
 
-theorem unsatDimacsBytes_len : unsatDimacsBytes.length = 12 := by
-  decide
+theorem unsatDimacsBytes_len : unsatDimacsBytes.length = 12 := by decide
 
-theorem unsatDimacsBytes_eq_emit : unsatDimacsBytes = emitDimacsBytes 0 [[]] := by
-  decide
+theorem unsatDimacsBytes_eq_emit : unsatDimacsBytes = emitDimacsBytes 0 [[]] := by decide
 
 theorem parseDimacs_unsatDimacsBytes :
     parseDimacs unsatDimacsBytes = some (kissatCnfToDimacs [[]]) := by
@@ -135,11 +121,9 @@ theorem unsatDimacsCnf_unsat : (kissatCnfToDimacs [[]]).Unsat := by
   rw [heq, CNF.eval_add, CNF.eval_empty, CNF.Clause.eval_empty]
   rfl
 
-theorem satEmptyDimacsBytes_len : satEmptyDimacsBytes.length = 10 := by
-  decide
+theorem satEmptyDimacsBytes_len : satEmptyDimacsBytes.length = 10 := by decide
 
-theorem satEmptyDimacsBytes_eq_emit : satEmptyDimacsBytes = emitDimacsBytes 0 [] := by
-  decide
+theorem satEmptyDimacsBytes_eq_emit : satEmptyDimacsBytes = emitDimacsBytes 0 [] := by decide
 
 theorem parseDimacs_satEmptyDimacsBytes :
     parseDimacs satEmptyDimacsBytes = some (kissatCnfToDimacs []) := by
@@ -254,8 +238,7 @@ theorem exportStateBytes_inconsistent_eq {h : FullHdr} {vs : ArrVals}
   have hL : (if h.inconsistent ≠ 0#64 then [[]] else
       exportTrailUnitClauses h vs ++ exportBinClauses h vs ++ exportArenaClauses h vs) = [[]] :=
     ite_eq_left hinc
-  have hM : (if h.inconsistent ≠ 0#64 then 0 else h.cur_vars.toNat) = 0 :=
-    ite_eq_left hinc
+  have hM : (if h.inconsistent ≠ 0#64 then 0 else h.cur_vars.toNat) = 0 := ite_eq_left hinc
   rw [hL, hM, ← unsatDimacsBytes_eq_emit]
 
 end
@@ -580,13 +563,12 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
   · ftactic =>
       have hne : is_unsat ≠ 0#64 := ‹_›
       rw [ite_eq_left hne, unsatDimacsBytes_len]
-      intro _; exact ⟨rfl, by framecalc⟩
+      intro _; exact ⟨rfl, by fperm!⟩
   · ftactic =>
       have hne : is_unsat ≠ 0#64 := ‹_›
       rw [ite_eq_left hne, unsatDimacsBytes_len]
       intro hge
-      have hlt : buf.length < 12 :=
-        (bv64_ofNat_lt_iff hcap (by decide)).mp (by simpa using hc)
+      have hlt : buf.length < 12 := (bv64_ofNat_lt_iff hcap (by decide)).mp (by simpa using hc)
       exact absurd hlt (by omega)
   · ftactic =>
       have hne : is_unsat ≠ 0#64 := ‹_›
@@ -595,7 +577,7 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
         rw [Nat.mod_eq_of_lt hcap, show BitVec.toNat (12 : BitVec 64) = 12 by decide] at hnc
         exact Nat.le_of_not_lt hnc
       refine wp_call_of_spec _ _ (hHdr _ _ _ _ ⟨out, buf, 0, 0#64, 1#64,
-        cell64 out_len_ptr 12#64 ⋆ R, rfl, hcap, by decide, by framecalc, fun m2 _ hm2 => ?_⟩)
+        cell64 out_len_ptr 12#64 ⋆ R, rfl, hcap, by decide, by fperm!, fun m2 _ hm2 => ?_⟩)
       dsimp only at hm2 ⊢
       rw [show BitVec.toNat (0#64 : BitVec 64) = 0 by decide,
           show BitVec.toNat (1#64 : BitVec 64) = 1 by decide] at hm2
@@ -606,7 +588,7 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
             show (1#64 : BitVec 64).toNat = 1 by decide,
             show (emitDimacsHdrBytes 0 1).length = 10 by decide]; rfl,
         by rw [writeSlice_length]; exact hcap,
-        by decide, by framecalc using hm2, fun m3 _ hm3 => ?_⟩)
+        by decide, fperm!% hm2, fun m3 _ hm3 => ?_⟩)
       dsimp only at hm3 ⊢
       rw [show BitVec.toNat (48#64 : BitVec 64) = 48 by decide] at hm3
       refine wp_call_of_spec _ _ (hByte _ _ _ _ ⟨out,
@@ -614,7 +596,7 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
         11, 10#64, cell64 out_len_ptr 12#64 ⋆ R,
         by simp only [writeSlice_length]; rfl,
         by simp only [writeSlice_length]; exact hcap,
-        by decide, by framecalc using hm3, fun m4 _ hm4 => ?_⟩)
+        by decide, fperm!% hm3, fun m4 _ hm4 => ?_⟩)
       dsimp only at hm4 ⊢
       have hws1 : writeSlice (writeSlice (writeSlice buf 0 (emitDimacsHdrBytes 0 1)) 10 [48])
           11 [10] = unsatDimacsBytes ++ buf.drop 12 := by
@@ -632,17 +614,16 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
       · ftactic => rw [ite_eq_left hne, unsatDimacsBytes_len]; intro hlt; omega
       · ftactic =>
           rw [ite_eq_left hne, ite_eq_left hne, unsatDimacsBytes_len]
-          intro _; exact ⟨rfl, by framecalc⟩
+          intro _; exact ⟨rfl, by fperm!⟩
   · ftactic =>
       have hze : is_unsat = 0#64 := ‹_›
       rw [ite_eq_right (fun h => absurd hze h), satEmptyDimacsBytes_len]
-      intro _; exact ⟨rfl, by framecalc⟩
+      intro _; exact ⟨rfl, by fperm!⟩
   · ftactic =>
       have hze : is_unsat = 0#64 := ‹_›
       rw [ite_eq_right (fun h => absurd hze h), satEmptyDimacsBytes_len]
       intro hge
-      have hlt : buf.length < 10 :=
-        (bv64_ofNat_lt_iff hcap (by decide)).mp (by simpa using hc)
+      have hlt : buf.length < 10 := (bv64_ofNat_lt_iff hcap (by decide)).mp (by simpa using hc)
       exact absurd hlt (by omega)
   · ftactic =>
       have hze : is_unsat = 0#64 := ‹_›
@@ -651,7 +632,7 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
         rw [Nat.mod_eq_of_lt hcap, show BitVec.toNat (10 : BitVec 64) = 10 by decide] at hnc
         exact Nat.le_of_not_lt hnc
       refine wp_call_of_spec _ _ (hHdr _ _ _ _ ⟨out, buf, 0, 0#64, 0#64,
-        cell64 out_len_ptr 10#64 ⋆ R, rfl, hcap, by decide, by framecalc, fun m2 _ hm2 => ?_⟩)
+        cell64 out_len_ptr 10#64 ⋆ R, rfl, hcap, by decide, by fperm!, fun m2 _ hm2 => ?_⟩)
       dsimp only at hm2 ⊢
       have hws : writeSlice buf 0 (emitDimacsHdrBytes 0 0) =
           satEmptyDimacsBytes ++ buf.drop 10 := by
@@ -669,7 +650,7 @@ theorem kissat_emit_trivial_cnf_bytes_wp (Γ : Env)
       · ftactic =>
           rw [ite_eq_right (fun h => absurd hze h), ite_eq_right (fun h => absurd hze h),
             satEmptyDimacsBytes_len]
-          intro _; exact ⟨rfl, by framecalc⟩
+          intro _; exact ⟨rfl, by fperm!⟩
 
 private theorem call_emit_triv {Γ : Env}
     (hTriv : ∀ a m Q X, kissatEmitTrivialCnfBytesSpec a m Q X →
@@ -707,12 +688,12 @@ private theorem call_emit_triv {Γ : Env}
   refine wp_call_of_spec _ _ (hTriv _ _ _ _ ⟨out_ptr, outDesc + 16#64, old_len, is_unsat, buf,
     bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h ext vs ⋆ cell64 outDesc out_ptr ⋆
       cell64 (outDesc + 8#64) (BitVec.ofNat 64 buf.length) ⋆ R,
-    rfl, hcap, by dsimp only [SearchPrepMem] at hm ⊢; framecalc using hm,
+    rfl, hcap, fperm!% hm,
     fun r m' h0 h1 => ?_⟩)
   sym =>
   fsteps_nogrp
-  · ftactic => intro hlt; obtain ⟨hr0, hm0⟩ := h0 hlt; exact ⟨hr0, by framecalc using hm0⟩
-  · ftactic => intro hle; obtain ⟨hr1, hm1⟩ := h1 hle; exact ⟨hr1, by framecalc using hm1⟩
+  · ftactic => intro hlt; obtain ⟨hr0, hm0⟩ := h0 hlt; exact ⟨hr0, fperm!% [exportOutMem] hm0⟩
+  · ftactic => intro hle; obtain ⟨hr1, hm1⟩ := h1 hle; exact ⟨hr1, fperm!% [exportOutMem] hm1⟩
 
 private theorem searchHdrBounds_of_cfg {h h' : FullHdr} (hcf : h.CfgEq h')
     (hb : SearchHdrBounds h) (hd : DenseHdrBounds h')
@@ -871,14 +852,14 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
         have hnot_ut := hnot_ut_of (by decide) hpz
         subst hpz
         exact hQ 0#64 h1 ext1 vs1 [] 0 m1 hpst.m6 hcmp1 hsb1 hlen1
-          (Or.inl rfl) (by decide) (fun _ => ⟨Or.inl rfl, by framecalc using hm1_full⟩)
+          (Or.inl rfl) (by decide) (fun _ => ⟨Or.inl rfl, fperm!% [exportOutMem] hm1_full⟩)
           (fun h => absurd rfl h) (fun hu _ => absurd hu hnot_ut)
     · ftactic =>
         have hp20 : pb = 20#64 := ‹_›
         obtain ⟨F0, hparse0, hunsat0⟩ := hpst.r20_unsat hp20
         refine call_emit_triv hTriv hcap (hp := hp) (h := h1) (ext := ext1) (vs := vs1)
           (cnf_ptr := cnf_ptr) (cnfBytes := cnfBytes) (old_len := 0#64) (R := R)
-          (by dsimp only [SearchPrepMem]; framecalc using hm1_full) fun r m2 ha hb => ?_
+          (fperm!% hm1_full) fun r m2 ha hb => ?_
         have hne1 : (1#64 : BitVec 64) ≠ 0#64 := by decide
         by_cases hlt12 : buf.length < 12
         · obtain ⟨rfl, hm2'⟩ := ha (by simpa [hne1, unsatDimacsBytes_len] using hlt12)
@@ -943,7 +924,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
         refine wp_call_of_spec _ _ (hPre _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
         refine fullM6PreprocessSpec_of
-          hpst.m6 hsb1 hlen1 hsp1 hcl1 (by dsimp only [SearchPrepMem]; framecalc using hm1_full)
+          hpst.m6 hsb1 hlen1 hsp1 hcl1 (fperm!% [SearchPrepMem] hm1_full)
           fun pp h2 ext2 vs2 m2 hm6_2 hcmp2 hsb2 hlen2 hpp _ h20p h1p _ hm2 => ?_
         dsimp only at hm2 ⊢
         have hcmp12 : CompactCfgCompat h h2 := hcmp1.trans hcmp2
@@ -953,7 +934,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
             have hunsat0 : cnfIn.Unsat := shiftDownCnf_unsat hcnf_pos (h20p ‹_›)
             refine call_emit_triv hTriv hcap (hp := hp) (h := h2) (ext := ext2) (vs := vs2)
               (cnf_ptr := cnf_ptr) (cnfBytes := cnfBytes) (old_len := 0#64) (R := R)
-              (by dsimp only [SearchPrepMem]; framecalc using hm2) fun r m3 ha hb => ?_
+              (fperm!% [SearchPrepMem] hm2) fun r m3 ha hb => ?_
             have hne1 : (1#64 : BitVec 64) ≠ 0#64 := by decide
             by_cases hlt12 : buf.length < 12
             · obtain ⟨rfl, hm3'⟩ := ha (by simpa [hne1, unsatDimacsBytes_len] using hlt12)
@@ -976,7 +957,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
         · ftactic =>
             refine call_emit_triv hTriv hcap (hp := hp) (h := h2) (ext := ext2) (vs := vs2)
               (cnf_ptr := cnf_ptr) (cnfBytes := cnfBytes) (old_len := 0#64) (R := R)
-              (by dsimp only [SearchPrepMem]; framecalc using hm2) fun r m3 ha hb => ?_
+              (fperm!% [SearchPrepMem] hm2) fun r m3 ha hb => ?_
             have hze0 : ¬ ((0#64 : BitVec 64) ≠ 0#64) := fun h => h rfl
             by_cases hlt10 : buf.length < 10
             · obtain ⟨rfl, hm3'⟩ := ha (by simpa [hze0, satEmptyDimacsBytes_len] using hlt10)
@@ -998,7 +979,8 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                 (fun hu _ => absurd hu hnot_ut)
         · ftactic =>
             exact hQ 0#64 h2 ext2 vs2 [] 0 m2 hm6_2 hcmp12 hsb2 hlen2
-              (Or.inl rfl) (by decide) (fun _ => ⟨Or.inl rfl, by framecalc using hm2⟩)
+              (Or.inl rfl) (by decide)
+              (fun _ => ⟨Or.inl rfl, fperm!% [SearchPrepMem, exportOutMem] hm2⟩)
               (fun h => absurd rfl h) (fun hu _ => absurd hu hnot_ut)
         · ftactic =>
             obtain ⟨hsp2, hcl2⟩ := h1p ‹pp = 1#64›
@@ -1010,12 +992,11 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
               swpSchedRegion h2 ⋆ bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext2 ⋆
                 cell64 outDesc out_ptr ⋆ cell64 (outDesc + 8#64) (BitVec.ofNat 64 buf.length) ⋆
                 R,
-              rfl, hcap, hsb2.dense, hlen2, hw2.witness, by framecalc using hm2,
+              rfl, hcap, hsb2.dense, hlen2, hw2.witness, fperm!% hm2,
               fun ok h3 vs3 outBytes written m3 hcfg3 hb3 hlen3 hw3 hl03 hnoop3 _ hinc3 _ _ _ _ _ _
                 hok hwr_lt hok0 hok1 => ?_⟩
             obtain ⟨hh3, _⟩ := hnoop3 hcl2
-            have hswp3 : swpSchedRegion h2 = swpSchedRegion h3 :=
-              congrArg swpSchedRegion hh3.symm
+            have hswp3 : swpSchedRegion h2 = swpSchedRegion h3 := congrArg swpSchedRegion hh3.symm
             have hsb3 : SearchHdrBounds h3 := hh3 ▸ hsb2
             have hcmp13 : CompactCfgCompat h h3 := hh3 ▸ hcmp12
             sym =>
@@ -1040,16 +1021,14 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         refine ⟨0, by decide, Or.inl rfl, ?_⟩
-                        try dsimp only [SearchPrepMem]
-                        rw [← hswp3]; framecalc
+                        rw [← hswp3]; fperm! [SearchPrepMem, exportOutMem]
                     · ftactic =>
                         have hlt_w : buf.length < written := by
                           have hnc : ¬ written % 2 ^ 64 ≤ buf.length % 2 ^ 64 := ‹_›
                           rw [Nat.mod_eq_of_lt hwr_lt, Nat.mod_eq_of_lt hcap] at hnc
                           exact Nat.lt_of_not_ge hnc
                         refine ⟨written, hwr_lt, Or.inr hlt_w, ?_⟩
-                        try dsimp only [SearchPrepMem]
-                        rw [← hswp3]; framecalc)
+                        rw [← hswp3]; fperm! [SearchPrepMem, exportOutMem])
             · ftactic =>
                 have hok_eq1 : ok = 1#64 := hok.elim (fun h0 => absurd h0 ‹ok ≠ 0#64›) id
                 obtain ⟨hout_eq, hwr_eq, hwr_le, ⟨cnfOut, hpOut, _, huOut⟩, hm3'⟩ := hok1 hok_eq1
@@ -1071,8 +1050,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                         ⟨cnfIn, cnfOut, hparse_in, hpOut, hu_dim⟩,
                         fun _ => ⟨hout_unsat, cnfIn, hparse_in, hunsat0⟩,
                         fun h => absurd h (by decide),
-                        by try dsimp only [SearchPrepMem]
-                           rw [← hswp3]; framecalc using hm3'⟩)
+                        by rw [← hswp3]; fperm! [SearchPrepMem, exportOutMem] hm3'⟩)
                       (fun hu _ => absurd hu hnot_ut)
                 · ftactic =>
                     exact hQ 1#64 h3 ext2 vs3 outBytes written _ hm6_2 hcmp13 hsb3 hlen3
@@ -1080,8 +1058,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                       (fun _ => ⟨hwr_pos, hwr_le, hwr_eq.symm,
                         ⟨cnfIn, cnfOut, hparse_in, hpOut, hu_dim⟩,
                         fun h => absurd h (by decide), fun h => absurd h (by decide),
-                        by try dsimp only [SearchPrepMem]
-                           rw [← hswp3]; framecalc using hm3'⟩)
+                        by rw [← hswp3]; fperm! [SearchPrepMem, exportOutMem] hm3'⟩)
                       (fun hu _ => absurd hu hnot_ut)
 
 end

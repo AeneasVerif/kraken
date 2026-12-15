@@ -21,12 +21,9 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
 open scoped LeanQbe.T.C0Grind
@@ -71,7 +68,7 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
       apply wp_call_of_spec; apply hWriteDec
       try dsimp only [bvWriteDecSpec, vals, Arg.val, Prod.fst, Prod.snd]
       refine ⟨_, by change (p + 6#64).toNat + bs_mv.length < 2 ^ 64; c0_grind,
-        by change (region (p + 6#64) bs_mv.length ⋆ _) _; framecalc, fun m2 hm2 => ?_⟩
+        by change (region (p + 6#64) bs_mv.length ⋆ _) _; fperm!, fun m2 hm2 => ?_⟩
       try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm2 ⊢
     fsteps
     ftactic =>
@@ -80,7 +77,7 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
       refine ⟨_, by change (p + 6#64 + BitVec.ofNat 64 bs_mv.length + 1#64).toNat +
           bs_nc.length < 2 ^ 64; c0_grind,
         by change (region (p + 6#64 + BitVec.ofNat 64 bs_mv.length + 1#64) bs_nc.length ⋆ _) _
-           framecalc,
+           fperm!,
         fun m3 hm3 => ?_⟩
       try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm3 ⊢
     fsteps
@@ -95,6 +92,16 @@ public theorem bv_write_dimacs_hdr_wp (Γ : Env)
           show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ptr_add_ofNat]
         c0_grind
       rw [hp_fin]; apply hQ
-    framecalc
+      have hlist : dimacsHeaderPrefix ++ bs_mv ++ [asciiSpace] ++ bs_nc ++ [asciiNewline] =
+          [asciiP] ++ ([asciiSpace] ++ ([asciiC] ++ ([asciiN] ++ ([asciiF] ++
+            ([asciiSpace] ++ (bs_mv ++ ([asciiSpace] ++ (bs_nc ++ [asciiNewline])))))))) := by
+        simp only [dimacsHeaderPrefix, List.append_assoc]; rfl
+      change (bytes p (dimacsHeaderPrefix ++ bs_mv ++ [asciiSpace] ++ bs_nc ++ [asciiNewline]) ⋆ R)
+        _
+      rw [hlist]
+      repeat rw [bytes_append_split _ _ _ _ rfl (by simp; c0_grind)]
+      simp only [List.length_singleton, show (6 : BitVec 64) = BitVec.ofNat 64 6 from rfl,
+        show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ptr_add_ofNat, Nat.reduceAdd] at *
+      fperm!
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

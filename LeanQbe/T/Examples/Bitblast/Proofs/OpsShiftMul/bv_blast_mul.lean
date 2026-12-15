@@ -22,15 +22,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
@@ -91,8 +87,7 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
     wp Γ Q X (mulIteSub h w hdr0.lits_len hdr0.lits_ptr (hdr0.lits_len + w) ys
       (J_rel, ()) (hdr0.lits_len + w + w) added) mA := by
   dsimp only [mulIteSub]
-  have hadded_n : added.toNat = hdr0.lits_len.toNat + w.toNat + w.toNat := by
-    rw [hadded_eq, hl2_eq]
+  have hadded_n : added.toNat = hdr0.lits_len.toNat + w.toNat + w.toNat := by rw [hadded_eq, hl2_eq]
   refine wp_while_state (ts := [i32])
     (α := Nat × BVHdrState × Aig × List (BitVec 64) × List (BitVec 32) × List (BitVec 32))
     (fun (j, _) => (BitVec.ofNat 32 j, ())) (fun (j, _) => w.toNat - j)
@@ -138,7 +133,7 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
                 fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_ysJ,
                   by rw [hadd_ag, haigJ.aig_len_eq]; exact hwf_addJ j hj_lt,
                   by rw [hout_ag, haigJ.aig_len_eq]; exact hwf_outJ j hj_lt⟩,
-                by framecalc, ?_⟩
+                by fperm, ?_⟩
               intro ret hdrN gN awN htN mN hfrN hextN _ haigN hoomN _ hevN hmN
               have hfr0N := hfrJ.trans hfrN.mono
               have hext0N := Aig.extends_trans hextJ hextN
@@ -153,6 +148,7 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
                         Nat.mod_eq_of_lt (by have := hdr0.lits_cap.isLt; c0_grind)]
                     have hrel_bd : (hdr0.lits_len + w).toNat ≤ hdrN.lits_len.toNat := by
                       rw [hl1_eq, hlenN_n]; c0_grind
+                    rename_i pk hpk _ _
                     fcall hRel
                     sym =>
                       fsteps
@@ -170,13 +166,8 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
                             exact hpreJ q hq)
                           hoom_ne
                           (by
-                            dsimp only
-                            rw [show array (t := i32) hdrN.lits_ptr
-                                  (lpJ.set (hdr0.lits_len.toNat + j) ret) =
-                                array (t := i32) hdr0.lits_ptr
-                                  (lpJ.set (hdr0.lits_len.toNat + j) ret) from
-                                congrArg (array (t := i32) · _) hfr0N.lits_ptr, ← houtj_sw]
-                            framecalc)
+                            dsimp only; simp only [ite_eq_left hrel_bd] at hm
+                            rw [← hfr0N.lits_ptr, hpk] at hm; fperm hm)
                           hQ
                 · ftactic =>
                     have hoomN0 : hdrN.oom = 0#32 := by c0_grind
@@ -190,7 +181,8 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
                     exact ih_j (j + 1, hdrN, gN, awN, htN, _) _ (by dsimp only; c0_grind)
                       ⟨by c0_grind, hfr0N, hext0N, haigN, hoomN0, hlenN, hstep.1, hstep.2.1,
                         hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2.1, hstep.2.2.2.2.2.1,
-                        hstep.2.2.2.2.2.2, by rw [← houtj_sw]; framecalc⟩
+                        hstep.2.2.2.2.2.2,
+                        by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm'⟩
       · ftactic =>
           have hj_eq : j = w.toNat := by c0_grind
           subst hj_eq
@@ -211,7 +203,7 @@ private theorem mul_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mA : Mem 64}
                   hwf_addJ, hwf_outJ, hev_addJ, hbefJ, hmJ⟩
               refine ⟨{ hdrJ with lits_len := hdr0.lits_len + w + w }, gJ, awJ, htJ, lpJ, ?_⟩
               apply hdone
-              framecalc
+              simp only [ite_eq_left hrel_bd] at hm; fperm hm
 
 private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64}
     (hMark : Γ.Has "bv_lits_mark" bvLitsMarkSpec)
@@ -259,7 +251,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
             by_cases hq0 : q < hdr0.lits_len.toNat
             · exact Or.inl (hpreS q hq0)
             · exact Or.inr ⟨by c0_grind, hq⟩,
-          hpreS, hwfS, hevS, fun _ hk => by c0_grind, by framecalc⟩
+          hpreS, hwfS, hevS, fun _ hk => by c0_grind, by fperm⟩
   · intro J_z ⟨j, lpZ⟩ mZ hinvZ ih_z
     have hj_s := hinvZ.1
     have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -291,7 +283,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                     · exact Or.inl (hstep.2.1 q hq0)
                     · exact Or.inr ⟨by c0_grind, hq⟩,
                   hstep.2.1, hstep.2.2.1, hstep.2.2.2.1, hstep.2.2.2.2,
-                  by rw [← hshj_sw]; framecalc⟩
+                  by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm'⟩
       · ftactic =>
           have hj_eq : j = s := by
             have hge : ¬ BitVec.ofNat 32 j < BitVec.ofNat 32 s := by c0_grind
@@ -307,7 +299,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
               fsteps
               ftactic =>
                 exact hJ_c (s, lpZ) mZ ⟨Nat.le_refl _, by c0_grind, hlpZ_len, hpreZ, hwfZ, hevZ,
-                  hzerosZ, fun _ h1 h2 => by c0_grind, by framecalc⟩
+                  hzerosZ, fun _ h1 h2 => by c0_grind, by fperm⟩
           · intro J_c ⟨j, lpC⟩ mC hinvC ih_c
             have hj_w := hinvC.2.1
             have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -331,8 +323,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                     rw [hl1_eq, hlpC_len, hcap0]; c0_grind
                   have _ : hdr0.lits_len.toNat + w.toNat + j < lpC.length := by
                     rw [hlpC_len, hcap0]; c0_grind
-                  have _ : aOff.toNat + (j - s) < lpC.length := by
-                    rw [hlpC_len, hcap0]; c0_grind
+                  have _ : aOff.toNat + (j - s) < lpC.length := by rw [hlpC_len, hcap0]; c0_grind
                   sym =>
                     fsteps
                     ftactic =>
@@ -342,9 +333,9 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                       exact ih_c (j + 1, _) _ (by dsimp only; c0_grind)
                         ⟨by c0_grind, by c0_grind, hstep.1, hstep.2.1, hstep.2.2.1, hstep.2.2.2.1,
                           hstep.2.2.2.2.1, hstep.2.2.2.2.2, by
-                            rw [← hshj_sw, ← hasub_sw, ops_getD_eq_getElem lpC 0#32
-                              (by rw [hasub_sw, hlpC_len, hcap0]; c0_grind)]
-                            framecalc⟩
+                            rw [ops_getD_eq_getElem lpC 0#32
+                              (by rw [hlpC_len, hcap0]; c0_grind)]
+                            rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm'⟩
               · ftactic =>
                   have hj_eq : j = w.toNat := by c0_grind
                   subst j
@@ -371,7 +362,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                     (by rw [hlpC_len, hcap0, hfrS.lits_cap]),
                     fun _ => ⟨hoomS, rfl, hsl_out, hsl_sh⟩,
                     fun _ _ _ _ => ⟨hwfC, by rw [hl1_eq]; exact hsh_pair.1⟩,
-                    by rw [hfrS.lits_ptr]; framecalc, ?_⟩
+                    by rw [hfrS.lits_ptr]; fperm, ?_⟩
                   intro ret hdrA gA awA htA lpA mA hfrA hextA haigA hlpA hlenA1 hlenA2 hpreA
                     _ hoomA hokA hmA
                   have hfr0A := hfrS.trans hfrA
@@ -393,7 +384,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                               (by dsimp only; rw [hl1_eq, hfr0A.lits_cap]; c0_grind)
                               (fun q hq => (hpreA q (by rw [hlenS, hl2_eq]; c0_grind)).trans
                                 (hpreC q hq))
-                              hoom_ne (by framecalc) hQ
+                              hoom_ne (by simp only [ite_eq_left hrel_bd] at hm; fperm hm) hQ
                     · ftactic =>
                         have hoomA0 : hdrA.oom = 0#32 := by c0_grind
                         obtain ⟨_, _, _, _, hret_eq, hlenA, hwf_add, hsemA⟩ := hokA hoomA0
@@ -437,7 +428,7 @@ private theorem mul_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {mS : Mem 64
                               (fun k hk => hpreA_out (hdr0.lits_len.toNat + k) (by c0_grind))
                               (hwfC.extend hextA),
                             fun ρ va vb hva hvb => ?_, fun ρ va vb i hi hva hvb => ?_,
-                            by rw [hfr0A.lits_ptr] at hmA; framecalc⟩
+                            by rw [hfr0A.lits_ptr] at hmA; fperm hmA⟩
                           · have ha_den : SliceDenotes gS ρ
                                 (litsSlice lpC hdr0.lits_len.toNat w.toNat)
                                 (va.mulRec vb (s - 1)) :=
@@ -537,8 +528,7 @@ private theorem mul_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m0 : Mem 64
                           hevS, hmS⟩
                         (fun jn mR hinvR => hJ_next jn mR hinvR) hQ
                   · ftactic =>
-                      have hys0 : lp0.getD (bOff.toNat + s) 0#32 = 0#32 :=
-                        hbs_ag.symm.trans hc
+                      have hys0 : lp0.getD (bOff.toNat + s) 0#32 = 0#32 := hbs_ag.symm.trans hc
                       exact ⟨hdrS, gS, awS, htS, lpS, by
                         refine ⟨by c0_grind, by c0_grind, hfrS, hextS, haigS, hoomS, hlenS,
                           hlpS_len,
@@ -566,10 +556,7 @@ private theorem mul_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m0 : Mem 64
                 hcap0 (by c0_grind) hpreS hoomS rfl hwfS
                 (fun ρ va vb hva hvb => by
                   rw [hevS ρ va vb hva hvb, mul_eq_mulRec_last va vb (by c0_grind)])
-                (by
-                  rw [show array (t := i32) hdrS.lits_ptr lpS = array (t := i32) hdr0.lits_ptr lpS
-                    from congrArg (array (t := i32) · lpS) hfrR.lits_ptr]
-                  framecalc) hQ
+                (by simp only [ite_eq_left hrel_bd] at hm; rw [← hfrR.lits_ptr] at hm; fperm hm) hQ
 
 /-- FrameCalc WP soundness proof for `bv_blast_mul` against `bvBlastMulSpec`. -/
 public theorem bv_blast_mul_wp (Γ : Env)
@@ -645,7 +632,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                 hcap0 (by c0_grind) (fun _ _ => rfl) hoom0 rfl (fun _ hk => by
                                   c0_grind)
                                 (fun _ _ _ _ _ => BitVec.eq_of_getLsbD_eq fun i hi => by c0_grind)
-                                (by framecalc) hQ
+                                (by fperm) hQ
                           · ftactic =>
                               have hw_pos : 0 < w.toNat := by c0_grind
                               have hb0_lt : bOff.toNat < lp0.length := by rw [hcap0]; c0_grind
@@ -678,7 +665,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                             hoom0, rfl, rfl, fun _ _ => rfl,
                                             by rw [hb0_ag]; exact hwfb0 0 hw_pos,
                                             fun _ hk => by c0_grind, fun _ _ _ _ hk => by c0_grind,
-                                            by framecalc⟩
+                                            by fperm⟩
                                   · intro J_i ⟨j, hdrJ, gJ, awJ, htJ, lpJ⟩ mJ hinvJ ih_i
                                     have hj_w := hinvJ.1
                                     have hj32 : (BitVec.ofNat 32 j).toNat = j := by
@@ -721,7 +708,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                                 array (t := i32) hdr0.lits_ptr lpJ ⋆ R, haigJ,
                                                 fun _ => ⟨by rw [haigJ.aig_len_eq]; exact hwf_y0J,
                                                   by rw [haj_ag, haigJ.aig_len_eq]; exact hwf_aj⟩,
-                                                by framecalc, ?_⟩
+                                                by fperm, ?_⟩
                                               intro ret hdrN gN awN htN mN hfrN hextN _ haigN
                                                 hoomN _ hevN hmN
                                               have hfr0N := hfrJ.trans hfrN.mono
@@ -745,8 +732,9 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                                           ← List.getD_eq_getElem?_getD]
                                                         exact hpreJ q hq)
                                                       hoom_ne (by
-                                                        rw [hfr0N.lits_ptr, ← houtj_sw]
-                                                        framecalc)
+                                                        rw [hfr0N.lits_ptr]
+                                                        rename_i m' pk hpk _ hm'
+                                                        rw [hpk] at hm'; fperm hm')
                                                       hQ
                                                 · ftactic =>
                                                     have hoomN0 : hdrN.oom = 0#32 := by c0_grind
@@ -766,7 +754,9 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                                       ⟨by c0_grind, hfr0N, hext0N, haigN, hoomN0,
                                                         hlenN, hstep.1, hstep.2.1, hstep.2.2.1,
                                                         hstep.2.2.2.1, hstep.2.2.2.2,
-                                                        by rw [← houtj_sw]; framecalc⟩
+                                                        by rename_i m' pk hpk _ hm'
+                                                           rw [hpk] at hm'
+                                                           fperm hm'⟩
                                       · ftactic =>
                                           have hj_eq : j = w.toNat := by c0_grind
                                           subst j
@@ -805,7 +795,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                                 c0_grind
                                               rcases ha with ha0 | ha1 <;>
                                                 rcases hb with hb0 | hb1 <;> simp [*])
-                                            (by rw [hfrJ.lits_ptr]; framecalc) hQ
+                                            (by rw [hfrJ.lits_ptr]; fperm) hQ
                                       · ftactic =>
                                           have hj_eq : j = w.toNat := by c0_grind
                                           subst j
@@ -853,7 +843,7 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                                     mul2_aigInv_with_lits_len haigJ
                                                       (hdr0.lits_len + w + w),
                                                     hoomJ, rfl, hlpJ_len, hpreJ, hwf_outJ,
-                                                    hev_outJ, by framecalc⟩
+                                                    hev_outJ, by fperm⟩
                                                   hQ
                                           · rw [ite_eq_right (fun ⟨_, _, h3⟩ => hfit2 h3)]
                                             rw [ite_eq_right
@@ -886,13 +876,8 @@ public theorem bv_blast_mul_wp (Γ : Env)
                                                         c0_grind)
                                                       hpreJ hoom_ne
                                                       (by
-                                                        dsimp only
-                                                        rw [show array (t := i32) hdrJ.lits_ptr
-                                                              lpJ =
-                                                            array (t := i32) hdr0.lits_ptr lpJ from
-                                                          congrArg (array (t := i32) · lpJ)
-                                                            hfrJ.lits_ptr]
-                                                        framecalc) hQ
+                                                        dsimp only; simp only [ite_self] at hm
+                                                        rw [← hfrJ.lits_ptr] at hm; fperm hm) hQ
                       · rw [ite_eq_right (fun ⟨_, _, h3⟩ => hfit1 h3)]
                         rw [ite_eq_right (show ¬ hdr0.oom ≠ 0#32 from fun h => h hoom0)]
                         intro mA hmA

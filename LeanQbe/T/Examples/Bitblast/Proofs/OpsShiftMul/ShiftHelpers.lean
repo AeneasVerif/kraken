@@ -19,15 +19,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
 
@@ -632,7 +628,7 @@ public theorem shiftStageInv_tail_done {aOff w bOff nw op : BitVec 32}
   rcases hinv with ⟨hp0_nw, _, _, hfrS, hextS, haigS, hoomS, hlenS, hlpS_len, hpreS, hwfS, hevS,
     hmS⟩
   refine ⟨hdrS, gS, awS, htS, lpS, hfrS, hextS, haigS, hoomS, hlenS, hlpS_len, hpreS, hwfS,
-    fun ρ va vb hva hvb => ?_, by rw [hfrS.lits_ptr]; framecalc⟩
+    fun ρ va vb hva hvb => ?_, by rw [hfrS.lits_ptr]; fperm hmS⟩
   rw [hevS ρ va vb hva hvb]
   exact bvShiftCur_eq_sem_of_no_hi va vb hp0_nw
     (by rw [hp0_eq]; exact anyOrBool_le _ (Nat.le_refl _))
@@ -654,7 +650,7 @@ public theorem shiftOrInv_noHi_done {aOff w bOff nw op : BitVec 32}
       gE.evalLit ρ (UInt32.ofBitVec 0#32) = anyOrBool (fun i => vb.getLsbD i) p0 nw.toNat :=
     shiftVar_any_fin_eval hdone hk_hi heval_ahE
   refine ⟨hdrE, gE, awE, htE, lpS, hfrE, hextE, haigE, hoomE, hlenE, hlpS_len, hpreS, hwf_sE,
-    fun ρ va vb hva hvb => ?_, by rw [hfrE.lits_ptr]; framecalc⟩
+    fun ρ va vb hva hvb => ?_, by rw [hfrE.lits_ptr]; fperm hmE⟩
   have hno : anyOrBool (fun i => vb.getLsbD i) p0 nw.toNat = false := by
     rw [← hany ρ vb hvb, evalLit_ofBv_zero]
   rw [heval_sE ρ va vb hva hvb, bvShiftCur_eq_sem_of_no_hi va vb hp0_nw hno]
@@ -711,7 +707,7 @@ public theorem shiftFillInv_done {aOff w bOff nw op : BitVec 32}
     hbefL, hmL⟩
   refine ⟨hdrL, gL, awL, htL, lpL, hfrL, hextL, haigL, hoomL, hlenL, hlpL_len, hpreL, hwf_sL,
     fun ρ va vb hva hvb => BitVec.eq_of_getLsbD_eq fun i hi => ?_,
-    by rw [hfrL.lits_ptr]; framecalc⟩
+    by rw [hfrL.lits_ptr]; fperm hmL⟩
   rw [evalPoolSlice_getLsbD hi, hbefL ρ va vb i hi hva hvb, ite_eq_left hi]
 
 public theorem shiftInnerInv_to_phase2 {aOff w bOff nw op : BitVec 32}
@@ -768,7 +764,7 @@ public theorem shiftStageInv_of_rel {aOff w bOff nw op : BitVec 32}
   have hfrS : hdr0.OpsFrame { hdrR with lits_len := hdr0.lits_len + w } :=
     hfrR.with_lits_len (hdr0.lits_len + w)
   exact ⟨hp_nwR, by c0_grind, hpwR, hfrS, hextR, shift1_aigInv_with_lits_len haigR _,
-    hoomR, rfl, hlpR_len, hpreR, hwfR, hevR, by framecalc⟩
+    hoomR, rfl, hlpR_len, hpreR, hwfR, hevR, by fperm hmS⟩
 
 public theorem shiftVar_sbit_zero_lit {op : BitVec 32} {g0 gJ : Aig} {lp0 : List (BitVec 32)}
     {aOff bOff w : BitVec 32} {nw p j : Nat}

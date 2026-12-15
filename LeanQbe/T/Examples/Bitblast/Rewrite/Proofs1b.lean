@@ -26,15 +26,10 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 
-open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.FC
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Rewrite.Program
 
 public section
@@ -598,8 +593,7 @@ private theorem outDagInv_append_node {cfg : RwCfg} {s : RwState}
     rw [list_getD_set_ne (by omega), list_getD_set_eq (by simp; omega)]
   have hndNew4 : outNd'.getD (5 * s.nn + 4) 0#32 = c := by
     simp only [outNd']; exact list_getD_set_eq (by simp; omega)
-  have hnmSame : s'.ndMap.get? s.nn = some ndVal :=
-    radixTree_get?_insert_same s.ndMap ndVal hnn_u32
+  have hnmSame : s'.ndMap.get? s.nn = some ndVal := radixTree_get?_insert_same s.ndMap ndVal hnn_u32
   have hnmOld : ∀ i < s.nn, s'.ndMap.get? i = s.ndMap.get? i := fun i hi =>
     radixTree_get?_insert_ne s.ndMap ndVal hnn_u32 (by unfold u32Bound; omega) (by omega)
   have hExt : OutDagExt s s' :=
@@ -725,7 +719,7 @@ public theorem rw_emit_raw_wp (Γ : Env) :
                   have hmS : (RwMem cfg sNew ⋆ R) m9 := by
                     unfold RwMem rwStWords; dsimp only [sNew]
                     rw [pk7h, pk6h, pk5h, pk4h, pk3h, pk2h, pk1h, pk0h, hnn1_32, hnn1] at hm9
-                    framecalc using hm9
+                    fperm hm9
                   exact hQ (BitVec.setWidth 32 (BitVec.ofNat 64 s.nn)) sNew m9 hInv' hExt' hmS
                     (fun _ => ⟨by dsimp only [sNew]; rw [hres32]; wnf_omega,
                       by rw [hres32]; exact hnm'⟩)
@@ -811,8 +805,7 @@ private theorem outDagInv_push_cw {cfg : RwCfg} {s : RwState}
   intro nw lo hi outCw' cwMap' s'
   have hcwCapLt := hCfg.cwCapLt
   have hcwLen := hInv.outCwLen
-  have hnw_cases : nw = 0 ∨ nw = 1 ∨ nw = 2 := by
-    have : nw = (w + 31) / 32 := rfl; omega
+  have hnw_cases : nw = 0 ∨ nw = 1 ∨ nw = 2 := by have : nw = (w + 31) / 32 := rfl; omega
   have hlo_toNat : lo.toNat = v.toNat % 2 ^ 32 := by
     simp only [lo, BitVec.toNat_setWidth, BitVec.toNat_and]
     have hff : (0xFFFFFFFF#64).toNat = 2 ^ 32 - 1 := rfl
@@ -1002,8 +995,7 @@ public theorem rw_emit_const64_wp (Γ : Env)
         dsimp (config := { zeta := false }) only [rwMask64Spec]
         let m := mask64 w.toNat
         let v := val &&& m
-        obtain ⟨hnw64, hnc64, hnc_add, hnc32, hcw1_eq⟩ :=
-          emit_const64_arith w hw64 hncLe hcwCapLt
+        obtain ⟨hnw64, hnc64, hnc_add, hnc32, hcw1_eq⟩ := emit_const64_arith w hw64 hncLe hcwCapLt
         unfold RwMem rwStWords at hm
         sym =>
           fsteps_nogrp
@@ -1063,12 +1055,11 @@ public theorem rw_emit_const64_wp (Γ : Env)
                     ftactic =>
                       rename_i mJ3 hmJ3
                       rcases hBox with ⟨hCfg, hInv, hQ⟩
-                      obtain ⟨hInv1, hExt1, hwf1, hdec1⟩ :=
-                        outDagInv_push_cw hCfg hInv hw64 v hroom
+                      obtain ⟨hInv1, hExt1, hwf1, hdec1⟩ := outDagInv_push_cw hCfg hInv hw64 v hroom
                       have hmS1 : (RwMem cfg s1 ⋆ R) mJ3 := by
                         unfold RwMem rwStWords; dsimp only [s1]
                         rw [← hnc_bv]
-                        framecalc using hmJ3
+                        fperm hmJ3
                       refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 1#32, w,
                         BitVec.setWidth 32 (BitVec.ofNat 64 s.nc), 0#32, 0#32, ()) mJ3 _ X ?_)
                       refine ⟨cfg, s1, .bv w.toNat (.const (BitVec.ofNat w.toNat v.toNat)), R,
@@ -1128,7 +1119,7 @@ public theorem rw_emit_const64_wp (Γ : Env)
                                   have hm3' : (RwMem cfg s3 ⋆ R) m3 := by
                                     unfold RwMem rwStWords; dsimp only [s3]
                                     rw [pk1h, pk0h] at hm3
-                                    framecalc using hm3
+                                    fperm hm3
                                   refine hBox2.hQ idx s3 m3 hInv3 (hExt12.trans hExt3) hm3' ?_
                                   intro _
                                   refine ⟨hw64, hidx_lt, .const (BitVec.ofNat w.toNat v.toNat),
@@ -1150,7 +1141,7 @@ public theorem rw_emit_const64_wp (Γ : Env)
                         rw [pk_h] at hm2
                         simp only [outCw2, outCw1, hnw2, show (2 : Nat) ≠ 0 by decide,
                           show (2 : Nat) ≠ 1 by decide, ↓reduceIte] at hm2 ⊢
-                        framecalc using hm2
+                        fperm hm2
                     · ftactic =>
                         have hnw_lt2 : nw = 0 ∨ nw = 1 := by
                           have hlt : ¬ BitVec.toNat (2 : BitVec 64) ≤
@@ -1175,7 +1166,7 @@ public theorem rw_emit_const64_wp (Γ : Env)
                       rw [pk_h] at hm1
                       unfold rwStWords
                       simp only [outCw1, hnw1, ↓reduceIte]
-                      framecalc using hm1
+                      fperm hm1
                   · ftactic =>
                       have hnw0 : nw = 0 := by
                         have hlt : ¬ BitVec.toNat (1 : BitVec 64) ≤
@@ -1185,7 +1176,7 @@ public theorem rw_emit_const64_wp (Γ : Env)
                       apply hJ1 ()
                       unfold rwStWords
                       simp only [outCw1, hnw0, ↓reduceIte]
-                      framecalc using hm
+                      fperm hm
 
 public theorem rw_emit_bconst_wp (Γ : Env)
     (hRaw : Γ.Has "rw_emit_raw" rwEmitRawSpec) :
@@ -1330,7 +1321,7 @@ public theorem rw_finish_bv_wp (Γ : Env)
                               array (t := i64) cfg.ok1Ptr (s.ok1.set idx.toNat o) ⋆
                               array (t := i32) cfg.htPtr s.ht ⋆ R) m'
                             unfold rwStWords
-                            framecalc using hm'
+                            fperm hm'
                           exact hJ () m' ⟨sFin, hInv', hExt', hm_fin, he0_get⟩
             · ftactic =>
                 exact hJ () mem ⟨s, hBox.hInv, OutDagExt.refl s, hm, he0_get⟩
@@ -1466,10 +1457,8 @@ public theorem rw_is_neg_of_wp (Γ : Env)
         have hadd_ev := hadd_eval rfl
         generalize hua_eq : s.outNd[5 * u.toNat + 2]'hnd2 = ua
         generalize hub_eq : s.outNd[5 * u.toNat + 3]'hnd3 = ubb
-        have hua_nat : ua.toNat = ndW s.outNd (5 * u.toNat + 2) :=
-          (ndW_eq_of_getElem hua_eq).symm
-        have hub_nat : ubb.toNat = ndW s.outNd (5 * u.toNat + 3) :=
-          (ndW_eq_of_getElem hub_eq).symm
+        have hua_nat : ua.toNat = ndW s.outNd (5 * u.toNat + 2) := (ndW_eq_of_getElem hua_eq).symm
+        have hub_nat : ubb.toNat = ndW s.outNd (5 * u.toNat + 3) := (ndW_eq_of_getElem hub_eq).symm
         have hua_lt' : ua.toNat < s.nn := by rw [hua_nat]; exact Nat.lt_trans hua_lt hu
         have hub_lt' : ubb.toNat < s.nn := by rw [hub_nat]; exact Nat.lt_trans hub_lt hu
         have hgua' : s.ndMap.get? ua.toNat = some (.bv w.toNat eua) := by rwa [hua_nat]

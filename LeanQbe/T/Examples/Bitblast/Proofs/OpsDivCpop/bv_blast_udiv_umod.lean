@@ -26,12 +26,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
-open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
@@ -518,8 +515,7 @@ private theorem udiv_sub_ite_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           hpres4 hoom2_iff hbound2 hite_val hmem4
         clear hmem3
         have hlen4_init := hlen4.trans (hlen3.trans hlen2_init)
-        have hlptr2 : hdr2.lits_ptr = hdr0.lits_ptr := by
-          rw [hf2.lits_ptr, hf1.lits_ptr, hlptr]
+        have hlptr2 : hdr2.lits_ptr = hdr0.lits_ptr := by rw [hf2.lits_ptr, hf1.lits_ptr, hlptr]
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -607,8 +603,7 @@ private theorem udiv_main_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   try dsimp only at hs_le hframe hle hnodes hinv hoom hlen_eq
   try dsimp only at hlen_lp hpres0 hwfq hwfr hdiv_inv hms
   have hstep32 := bv32_ofNat_toNat (j := step) (by c0_grind)
-  have hlptr : hdr.lits_ptr = hdr0.lits_ptr := by
-    rw [hframe.lits_ptr, hfEq.lits_ptr, hf05.lits_ptr]
+  have hlptr : hdr.lits_ptr = hdr0.lits_ptr := by rw [hframe.lits_ptr, hfEq.lits_ptr, hf05.lits_ptr]
   have hlen5_eq := congrArg BitVec.toNat hfEq.lits_len
   sym =>
     fsteps_nogrp
@@ -623,6 +618,7 @@ private theorem udiv_main_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hrp0_lt : rp_off.toNat < lp.length := by c0_grind
       fsteps_nogrp
       ftactic =>
+        rename_i pk hpk _ hm' _
         have hwn_g : lp[(n_off + (w - (1 : BitVec 32) - BitVec.ofNat 32 step)).toNat] =
             lp.getD (n_off.toNat + (w.toNat - 1 - step)) 0#32 := by
           rw [getElem_eq_getD lp 0#32 hwn_lt, hwn_i]
@@ -632,7 +628,12 @@ private theorem udiv_main_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           (fun st => w.toNat - st.1) (udivShiftRpInv h w r_off rp_off hdr aw ht lp1 R) ?_ ?_
         · intro Jrp hJrp
           exact hJrp (1, lp1) _ ⟨Nat.le_refl _, hw_pos, rfl, fun _ _ => rfl,
-            fun _ h1 h2 => by c0_grind, by dsimp [lp1]; rw [← hwn_g]; framecalc⟩
+            fun _ h1 h2 => by c0_grind,
+            by
+              have hv : lp[n_off.toNat + (w.toNat - 1 - step)]'(hwn_i ▸ hwn_lt) =
+                  lp.getD (n_off.toNat + (w.toNat - 1 - step)) 0#32 :=
+                getElem_eq_getD lp 0#32 (hwn_i ▸ hwn_lt)
+              dsimp [lp1]; rw [hpk, hv] at hm'; fperm hm'⟩
         · rintro Jrp ⟨k, lpr⟩ mr ⟨hk1, hk_le, hr_len, hr_pres, hr_sh, hr_m⟩ hIHrp
           clear hms
           try dsimp only at hk1 hk_le hr_len hr_pres hr_sh hr_m
@@ -646,8 +647,7 @@ private theorem udiv_main_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     hk1 hk_lt (by c0_grind) (by c0_grind)
                     (by simp [lp1] at hr_len; c0_grind) (by simp [lp1] at hr_len; c0_grind)
                 have hrpk_c : rp_off.toNat + k < lpr.length := hrpk ▸ hrpk_lt
-                have hrk1_c : r_off.toNat + k - 1 < lpr.length := by
-                  simp [lp1] at hr_len; c0_grind
+                have hrk1_c : r_off.toNat + k - 1 < lpr.length := by simp [lp1] at hr_len; c0_grind
               fsteps_nogrp
               ftactic =>
                 erw [bv32_ofNat_add1 (by c0_grind)]

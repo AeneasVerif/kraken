@@ -25,12 +25,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Internal.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
-open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Ref.Tseitin LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Tseitin LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Src
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 open scoped LeanQbe.T.C0Grind
@@ -65,7 +64,9 @@ public theorem wp_writeLitGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   change (bytes base (pref ++ encodeDimacsLit (litToDimacs { toBitVec := lit })) ⋆
     region (base + BitVec.ofNat 64 (pref.length +
       (encodeDimacsLit (litToDimacs { toBitVec := lit })).length)) restLen ⋆ R) m'
-  rw [← ptr_add_ofNat]; framecalc using hm'
+  rw [bytes_append_split base pref _ pref.length rfl (by rw [List.length_append]; exact hpref_fit),
+    ← ptr_add_ofNat]
+  fperm hm'
 
 public theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteEnd : Γ.Has "bv_write_clause_end" bvWriteClauseEndSpec)
@@ -84,7 +85,9 @@ public theorem wp_writeEndGrow {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   try dsimp only [bvWriteClauseEndSpec, vals, Arg.val, Prod.fst, Prod.snd]
   refine ⟨_, by c0_grind, by fperm hm, fun m' hm' => ?_⟩
   try dsimp only [vals, Arg.val, Prod.fst, Prod.snd] at hm' ⊢
-  apply hk m'; rw [hcur] at hm' ⊢; framecalc using hm'
+  apply hk m'; rw [hcur] at hm' ⊢
+  rw [bytes_append_split base pref _ pref.length rfl (by rw [List.length_append]; exact hpref_fit)]
+  fperm hm'
 
 public theorem wp_writeClause1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hWriteLit : Γ.Has "bv_write_lit" bvWriteLitSpec)
