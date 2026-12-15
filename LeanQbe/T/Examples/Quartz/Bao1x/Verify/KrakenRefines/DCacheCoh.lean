@@ -31,7 +31,6 @@ and 4-way DCache tag uniqueness across live `CoreBusStep`:
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -57,64 +56,82 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
   BitVec.cast (by decide : 27 + 3 + 2 = 32)
     ((pa.extractLsb' 5 27 ++ BitVec.ofNat 3 b) ++ 0#2)
 
+private theorem dc_extract_append_eq {w s a b : Nat} (x : BitVec w) :
+    x.extractLsb' (s + b) a ++ x.extractLsb' s b = x.extractLsb' s (a + b) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
+  by_cases h : i < b
+  · simp [h]
+  · have hle := Nat.le_of_not_lt h
+    have hlt : i - b < a := by rw [Nat.sub_lt_iff_lt_add hle]; exact hi
+    simp [h, hlt, Nat.add_assoc, Nat.add_sub_of_le hle]
+
 private theorem dcLineBase_wordAlign32 (pa : BitVec 32) :
     wordAlign32 (dcLineBase pa) = dcLineBase pa := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [wordAlign32, dcLineBase, BitVec.getLsbD_and, BitVec.getLsbD_cast,
     BitVec.getLsbD_append]
   by_cases h2 : i < 2
-  · simp [show i < 5 by omega]
+  · simp [Nat.lt_trans h2 (by decide : 2 < 5)]
   · have h32 : ∀ j : Fin 32, (0xfffffffc : Nat).testBit j.val = decide (2 ≤ j.val) := by decide
     have hmask : (0xfffffffc#32 : BitVec 32).getLsbD i = true := by
       simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and]
-      simpa [show 2 ≤ i by omega] using h32 ⟨i, hi⟩
+      simpa [Nat.le_of_not_lt h2] using h32 ⟨i, hi⟩
     simp [hmask]
 
 private theorem dcBeatAddr_zero (pa : BitVec 32) : dcBeatAddr pa 0 = dcLineBase pa := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [dcBeatAddr, dcLineBase, BitVec.getLsbD_cast, BitVec.getLsbD_append,
-    BitVec.getLsbD_extractLsb', BitVec.getLsbD_ofNat]
-  by_cases h2 : i < 2
-  · simp [h2, show i < 5 by omega]
-  · by_cases h5 : i < 5
-    · simp [h2, h5, show i - 2 < 3 by omega]
-    · simp [h2, h5, show ¬(i - 2 < 3) by omega, show i - 2 - 3 = i - 5 by omega]
+  apply BitVec.eq_of_toNat_eq
+  simp only [dcBeatAddr, dcLineBase, BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat,
+    BitVec.toNat_ofNat, show (0 : Nat) % 2 ^ 3 = 0 by decide, Nat.add_zero, Nat.mul_assoc]
 
 private theorem dcBeatAddr_toNat (pa : BitVec 32) {k : Nat} (hk : k < 8) :
     (dcBeatAddr pa k).toNat = 32 * (pa.toNat / 32) + 4 * k := by
-  have hpa := pa.isLt
+  have hlt : pa.toNat / 32 < 2 ^ 27 :=
+    Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq pa.isLt (by decide))
   simp only [dcBeatAddr, BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat,
     BitVec.extractLsb'_toNat, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow,
     show (2 : Nat) ^ 5 = 32 by decide, show (2 : Nat) ^ 3 = 8 by decide,
-    show (2 : Nat) ^ 2 = 4 by decide, show (0 : Nat) % 4 = 0 by decide, Nat.mod_eq_of_lt hk,
-    Nat.mod_eq_of_lt (show pa.toNat / 32 < 2 ^ 27 by omega)]; omega
+    show (2 : Nat) ^ 2 = 4 by decide, show (0 : Nat) % 4 = 0 by decide, Nat.add_zero,
+    Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt hlt]
+  rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_comm (pa.toNat / 32), Nat.mul_comm k]
 
 private theorem dcBeatAddr_add4 (pa : BitVec 32) {k : Nat} (hk : k < 7) :
     dcBeatAddr pa k + 4#32 = dcBeatAddr pa (k + 1) := by
-  apply BitVec.eq_of_toNat_eq; have hpa := pa.isLt
-  rw [BitVec.toNat_add, dcBeatAddr_toNat pa (by omega), dcBeatAddr_toNat pa (by omega)]
-  simp only [BitVec.toNat_ofNat]; omega
+  apply BitVec.eq_of_toNat_eq
+  have hk8 : k < 8 := Nat.lt_trans hk (by decide)
+  have hk18 : k + 1 < 8 := Nat.succ_lt_succ hk
+  rw [BitVec.toNat_add, dcBeatAddr_toNat pa hk8, dcBeatAddr_toNat pa hk18]
+  simp only [BitVec.toNat_ofNat, show (4 : Nat) % 2 ^ 32 = 4 by decide]
+  have hlt : 32 * (pa.toNat / 32) + 4 * k + 4 < 2 ^ 32 := by
+    have h1 := Nat.mul_le_mul_left 32 (Nat.le_pred_of_lt
+      (Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq pa.isLt (by decide : 2 ^ 32 = 32 * 2 ^ 27))))
+    have h2 := Nat.mul_le_mul_left 4 (Nat.le_pred_of_lt hk)
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add h1 h2) 4) (by decide)
+  rw [Nat.mod_eq_of_lt hlt, Nat.mul_add, Nat.add_assoc]
 
 private theorem dcBeatAddr_eq_tag_set (pa : BitVec 32) (w : BitVec 3) :
     BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32)
       (((pa.extractLsb' 12 20 ++ pa.extractLsb' 5 7) ++ w) ++ 0#2) = dcBeatAddr pa w.toNat := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [dcBeatAddr, BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
-    BitVec.getLsbD_ofNat]
-  by_cases h2 : i < 2
-  · simp [h2]
-  · by_cases h5 : i < 5
-    · simp [h2, show i - 2 < 3 by omega, BitVec.getLsbD]
-    · by_cases h12 : i < 12
-      · simp [h2, show ¬(i - 2 < 3) by omega, show i - 2 - 3 < 7 by omega,
-          show i - 2 - 3 < 27 by omega]
-      · simp [h2, show ¬(i - 2 < 3) by omega, show ¬(i - 2 - 3 < 7) by omega,
-          show i - 2 - 3 < 27 by omega, show i - 2 - 3 - 7 < 20 by omega,
-          show 12 + (i - 2 - 3 - 7) = 5 + (i - 2 - 3) by omega]
+  dsimp only [dcBeatAddr]
+  have h1 : pa.extractLsb' 12 20 ++ pa.extractLsb' 5 7 = pa.extractLsb' 5 27 :=
+    dc_extract_append_eq (s := 5) (a := 20) (b := 7) pa
+  have h2 : BitVec.ofNat 3 w.toNat = w :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt w.isLt])
+  rw [h1, h2]
 
 private theorem dcBeatAddr_inM2 {pa : BitVec 32} (h : InM2Addr pa) {k : Nat} (hk : k < 8) :
     InM2Addr (dcBeatAddr pa k) := by
-  rcases h with ⟨hLo, hHi⟩; rw [InM2Addr, dcBeatAddr_toNat pa hk]; exact ⟨by omega, by omega⟩
+  rcases h with ⟨hLo, hHi⟩; rw [InM2Addr, dcBeatAddr_toNat pa hk]
+  have h1 : 0x60000000 ≤ 32 * (pa.toNat / 32) := by
+    have hdiv := Nat.div_le_div_right (c := 32) hLo
+    exact Nat.le_trans (by decide : 0x60000000 ≤ 32 * (0x60000000 / 32))
+      (Nat.mul_le_mul_left 32 hdiv)
+  have h2 : 32 * (pa.toNat / 32) + 4 * k < 0x80000000 := by
+    have hdiv : pa.toNat / 32 < 0x80000000 / 32 := Nat.div_lt_of_lt_mul hHi
+    have hm := Nat.mul_le_mul_left 32 (Nat.le_pred_of_lt hdiv)
+    have hk' := Nat.mul_le_mul_left 4 (Nat.le_pred_of_lt hk)
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add hm hk') (by decide)
+  exact ⟨Nat.le_trans h1 (Nat.le_add_right _ _), h2⟩
 
 theorem tag_set_word_eq_wordAlign32 (pa : BitVec 32) :
     BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32)
@@ -122,34 +139,54 @@ theorem tag_set_word_eq_wordAlign32 (pa : BitVec 32) :
     wordAlign32 pa := by
   apply BitVec.eq_of_toNat_eq
   rw [dcBeatAddr_eq_tag_set, dcBeatAddr_toNat pa (pa.extractLsb' 2 3).isLt, wordAlign32_toNat]
-  simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]; omega
+  simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow,
+    show (2 : Nat) ^ 2 = 4 by decide, show (2 : Nat) ^ 3 = 8 by decide]
+  calc 32 * (pa.toNat / 32) + 4 * (pa.toNat / 4 % 8)
+    _ = 4 * (8 * (pa.toNat / 4 / 8) + pa.toNat / 4 % 8) := by
+        rw [Nat.div_div_eq_div_mul, Nat.mul_add, ← Nat.mul_assoc]
+    _ = 4 * (pa.toNat / 4) := by rw [Nat.div_add_mod]
 
 private theorem tag_set_word_toNat_mod4 (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
     (BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32) (((tag ++ set) ++ w) ++ 0#2)).toNat % 4 = 0 := by
-  simp only [BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat, BitVec.toNat_ofNat]; omega
+  simp only [BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat, BitVec.toNat_ofNat,
+    show (2 : Nat) ^ 2 = 4 by decide, show (0 : Nat) % 4 = 0 by decide, Nat.add_zero]
+  exact Nat.mul_mod_left _ 4
 
 private theorem tag_set_word_parts (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
     let a : BitVec 32 := BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32) (((tag ++ set) ++ w) ++ 0#2)
-    a.extractLsb' 12 20 = tag ∧ a.extractLsb' 5 7 = set ∧ a.extractLsb' 2 3 = w := by
-  refine ⟨?_, ?_, ?_⟩ <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi <;>
-    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_cast, BitVec.getLsbD_append]
-  · simp [hi, show ¬(12 + i < 2) by omega, show ¬(12 + i - 2 < 3) by omega,
-      show ¬(12 + i - 2 - 3 < 7) by omega, show 12 + i - 2 - 3 - 7 = i by omega]
-  · simp [hi, show ¬(5 + i < 2) by omega, show ¬(5 + i - 2 < 3) by omega,
-      show 5 + i - 2 - 3 = i by omega]
-  · simp [hi, show ¬(2 + i < 2) by omega, show 2 + i - 2 = i by omega]
+    a.extractLsb' 12 20 = tag ∧ a.extractLsb' 5 7 = set ∧ a.extractLsb' 2 3 = w :=
+  ⟨by simp only [BitVec.extractLsb'_cast, BitVec.extractLsb'_append_eq_of_le (by decide : 2 ≤ 12),
+        BitVec.extractLsb'_append_eq_of_le (by decide : 3 ≤ 10), BitVec.extractLsb'_append_eq_left],
+   by simp only [BitVec.extractLsb'_cast, BitVec.extractLsb'_append_eq_of_le (by decide : 2 ≤ 5),
+        BitVec.extractLsb'_append_eq_of_le (by decide : 3 ≤ 3), Nat.sub_self,
+        BitVec.extractLsb'_append_eq_right],
+   by simp only [BitVec.extractLsb'_cast, BitVec.extractLsb'_append_eq_of_le (by decide : 2 ≤ 2),
+        Nat.sub_self, BitVec.extractLsb'_append_eq_right]⟩
 
 private theorem readWord32_writeMasked32_fullWord (mem : PhysMem) (a1 a2 val : BitVec 32)
     (h1 : a1.toNat % 4 = 0) (h2 : a2.toNat % 4 = 0) :
     (mem.writeMasked32 a1 val 0xF#4).readWord32 a2 =
       if a2 = a1 then val else mem.readWord32 a2 := by
+  have hMod : ∀ (a : BitVec 32) (k : Nat), a.toNat % 4 = 0 → k < 4 →
+      (a + BitVec.ofNat 32 k).toNat = a.toNat + k := fun a k ha hk => by
+    have hlt : a.toNat + k < 2 ^ 32 := by
+      have hdiv : a.toNat / 4 < 2 ^ 30 :=
+        Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq a.isLt (by decide))
+      have ha4 : a.toNat = 4 * (a.toNat / 4) := by
+        have := Nat.div_add_mod a.toNat 4; rw [ha, Nat.add_zero] at this; exact this.symm
+      rw [ha4]
+      exact Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.mul_le_mul_left 4 (Nat.le_pred_of_lt hdiv))
+        (Nat.le_pred_of_lt hk)) (by decide)
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hk (by decide)),
+      Nat.mod_eq_of_lt hlt]
   by_cases heq : a2 = a1
   · subst heq; simp only [↓reduceIte]
     unfold PhysMem.readWord32 PhysMem.writeMasked32 PhysMem.writeByte
     have hNe : ∀ (j k : Nat), j < 4 → k < 4 → j ≠ k →
         a2 + BitVec.ofNat 32 j ≠ a2 + BitVec.ofNat 32 k := fun j k hj hk hjk hEq => by
-      have hn := congrArg BitVec.toNat hEq; have ha := a2.isLt
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hn; omega
+      have hn := congrArg BitVec.toNat hEq
+      rw [hMod a2 j h2 hj, hMod a2 k h2 hk] at hn
+      exact hjk (Nat.add_left_cancel hn)
     have h0 : ∀ k : Nat, k < 4 → 0 ≠ k → a2 ≠ a2 + BitVec.ofNat 32 k := fun k hk hne h =>
       hNe 0 k (by decide) hk hne (by rw [BitVec.add_zero]; exact h)
     simp only [show (0xF#4 : BitVec 4).getLsbD 0 = true by decide,
@@ -159,22 +196,31 @@ private theorem readWord32_writeMasked32_fullWord (mem : PhysMem) (a1 a2 val : B
       h0 1 (by decide) (by decide), h0 2 (by decide) (by decide), h0 3 (by decide) (by decide),
       hNe 1 2 (by decide) (by decide) (by decide), hNe 1 3 (by decide) (by decide) (by decide),
       hNe 2 3 (by decide) (by decide) (by decide)]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']; grind
+    rw [dc_extract_append_eq (s := 16) (a := 8) (b := 8) val,
+      dc_extract_append_eq (s := 8) (a := 16) (b := 8) val,
+      dc_extract_append_eq (s := 0) (a := 24) (b := 8) val, BitVec.extractLsb'_eq_self]
   · simp only [heq, ↓reduceIte]; apply readWord32_congr; intro j hj
     apply PhysMem.writeMasked32_disjoint_byte; intro k hk _ hEq
     apply heq; apply BitVec.eq_of_toNat_eq
-    have hn := congrArg BitVec.toNat hEq; have ha1 := a1.isLt; have ha2 := a2.isLt
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hn; omega
+    have hn := congrArg BitVec.toNat hEq
+    rw [hMod a2 j h2 hj, hMod a1 k h1 hk] at hn
+    have hd : (a2.toNat + j) / 4 = (a1.toNat + k) / 4 := congrArg (· / 4) hn
+    have hdiv : ∀ (a m : Nat), a % 4 = 0 → m < 4 → (a + m) / 4 = a / 4 := fun a m ha hm => by
+      have ha4 : a = 4 * (a / 4) := by
+        have := Nat.div_add_mod a 4; rw [ha, Nat.add_zero] at this; exact this.symm
+      calc (a + m) / 4 = (4 * (a / 4) + m) / 4 := by rw [← ha4]
+        _ = a / 4 + m / 4 := Nat.mul_add_div (by decide : 0 < 4) _ _
+        _ = a / 4 := by rw [Nat.div_eq_of_lt hm, Nat.add_zero]
+    rw [hdiv a2.toNat j h2 hj, hdiv a1.toNat k h1 hk] at hd
+    have h24 : a2.toNat = 4 * (a2.toNat / 4) := by
+      have := Nat.div_add_mod a2.toNat 4; rw [h2, Nat.add_zero] at this; exact this.symm
+    have h14 : a1.toNat = 4 * (a1.toNat / 4) := by
+      have := Nat.div_add_mod a1.toNat 4; rw [h1, Nat.add_zero] at this; exact this.symm
+    rw [h24, h14, hd]
 
 private theorem isOneHot4_extract_unique {x : BitVec 4} (hOh : isOneHot4 x) {w1 w2 : Fin 4}
     (h1 : x.extractLsb' w1.val 1 = 1#1) (h2 : x.extractLsb' w2.val 1 = 1#1) : w1 = w2 := by
-  rcases hOh with rfl | rfl | rfl | rfl <;>
-    rcases w1 with ⟨i1, hi1⟩ <;> rcases w2 with ⟨i2, hi2⟩ <;>
-    match i1, hi1, i2, hi2 with
-    | 0, _, 0, _ | 1, _, 1, _ | 2, _, 2, _ | 3, _, 3, _ => rfl
-    | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _ | 1, _, 0, _ | 1, _, 2, _ | 1, _, 3, _
-    | 2, _, 0, _ | 2, _, 1, _ | 2, _, 3, _ | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ => simp at h1 h2
+  unfold isOneHot4 at hOh; revert x w1 w2 hOh h1 h2; decide
 
 theorem qIntAlu_addSub (bwCtrl : BitVec 2) (srcOut : AluBranchShift.SrcOut.qtype.interp) :
     evalQFns AluBranchShift.intAluFn (AluCtrl.addSub.toQ, bwCtrl, srcOut, ()) = srcOut.2.2.1 := rfl
@@ -429,14 +475,23 @@ Projected directly from the canonical shared `CoreCpuStepView.stepCpuAclk_canonV
 private theorem stepCpuAclk_dcacheView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (DCacheStepView st inp) := by
   let ⟨v⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
-  obtain ⟨hAxiOut, hDcWbValid, hDcComb, hCsrEarly, hCsrEIn, hMmuComb, hMmuLIn⟩ := v.hW1
-  obtain ⟨_, hExAlu, _⟩ := v.hDp2
-  obtain ⟨hWbCommit, _, _, _, hArbOut, _, _, _, _, _, hForceDp, hPtwShare, _⟩ := v.hW3
+  have hAxiOut := v.hW1.1; have hDcWbValid := v.hW1.2.1; have hDcComb := v.hW1.2.2.1
+  have hCsrEarly := v.hW1.2.2.2.1; have hCsrEIn := v.hW1.2.2.2.2.1
+  have hMmuComb := v.hW1.2.2.2.2.2.1; have hMmuLIn := v.hW1.2.2.2.2.2.2
+  have hExAlu := v.hDp2.2.1
+  have hWbCommit := v.hW3.1; have hArbOut := v.hW3.2.2.2.2.1
+  have hForceDp := v.hW3.2.2.2.2.2.2.2.2.2.2.1; have hPtwShare := v.hW3.2.2.2.2.2.2.2.2.2.2.2.1
   have hArbIn := v.hArbDet
-  obtain ⟨hStages, hStgArb, hStgDp, _⟩ := v.hW4Pipe
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hDcNext, hDc1, hDc2, hDc3, hDc4, hDc5,
-    _, hDc6, hDc7, hDc8, hDc9, hAxiNext, hAxiNextIn⟩ := v.hW4PrivMem
-  obtain ⟨_, _, _, _, _, _, hCoreAxi, _, _, hCoreDc⟩ := v.hCoreOut
+  have hStages := v.hW4Pipe.1; have hStgArb := v.hW4Pipe.2.1; have hStgDp := v.hW4Pipe.2.2.1
+  have hPm16 := v.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hDcNext := hPm16.1; have hDc1 := hPm16.2.1; have hDc2 := hPm16.2.2.1
+  have hDc3 := hPm16.2.2.2.1; have hDc4 := hPm16.2.2.2.2.1; have hDc5 := hPm16.2.2.2.2.2.1
+  have hDc6 := hPm16.2.2.2.2.2.2.2.1; have hDc7 := hPm16.2.2.2.2.2.2.2.2.1
+  have hDc8 := hPm16.2.2.2.2.2.2.2.2.2.1; have hDc9 := hPm16.2.2.2.2.2.2.2.2.2.2.1
+  have hAxiNext := hPm16.2.2.2.2.2.2.2.2.2.2.2.1
+  have hAxiNextIn := hPm16.2.2.2.2.2.2.2.2.2.2.2.2
+  have hCoreAxi := v.hCoreOut.2.2.2.2.2.2.1
+  have hCoreDc := v.hCoreOut.2.2.2.2.2.2.2.2.2
   exact ⟨{
     axiOut := v.axiOut, dcWbValid := v.dcWbValid, dcComb := v.dcComb, csrEIn := v.csrEIn
     csrEarly := v.csrEarly, mmuLIn := v.mmuLIn, mmuComb := v.mmuComb, srcOut := v.srcOut
@@ -571,29 +626,29 @@ private theorem dbusAxi_busEnv_step_exact
       (rV = 1#1 → rRm ≠ 0#8 → rd.1 = 1#1 ∧ rd.2.2.2.1 = rRm - 1#8 ∧
         rd.2.2.1 = rAd + 4#32 ∧ rd.2.1 = extN.readWord32 (rAd + 4#32)) := fun extN =>
     ⟨fun h0 => by simp [h0], fun h1 h0 => by simp [h1, h0], fun h1 hNe => by simp [h1, hNe]⟩
-  dsimp only [QCombModule.eval, DbusAxi.dbusAxiFullOut, DbusAxi.dbusAxiNext, mkCombE,
-    DbusAxi.dbusAxiFullOutBody, DbusAxi.dbusAxiNextBody, DbusAxi.haltWhen, DbusAxi.stepFork2,
-    DbusAxi.stepM2sPipe, DbusAxi.stepS2mPipe, applyPendingDbusWrites, applyDbusCmdStage,
-    Bao1xBusEnvState.step, DbusAxi.DbusAxiState, DbusAxi.DbusAxiStateRec.qtype,
-    DbusAxi.DbusCmdStage, DbusAxi.DbusCmdStageRec.qtype, DbusAxi.DbusCmdPayload,
-    DbusAxi.DbusCmdPayloadRec.qtype, DbusAxi.DbusAxiOut, DbusAxi.DbusAxiOutRec.qtype,
-    AxiSlaveAddrChan.qtype, AxiWChan.qtype, AxiWPayload.qtype, AxiBurst.incr, AxiResp.okay,
-    DbusAxi.DbusAxiIn, DbusAxi.DbusAxiInRec.qtype,
-    DbusAxi.Fork2StepOut, DbusAxi.Fork2StepOutRec.qtype, DbusAxi.DbusRsp, DbusAxi.DbusRspRec.qtype,
-    QExpr.btrue, QExpr.bfalse,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
+  dsimp (config := { zeta := false }) only [QCombModule.eval, DbusAxi.dbusAxiFullOut,
+    DbusAxi.dbusAxiNext, mkCombE, DbusAxi.dbusAxiFullOutBody, DbusAxi.dbusAxiNextBody,
+    DbusAxi.haltWhen, DbusAxi.stepFork2, DbusAxi.stepM2sPipe, DbusAxi.stepS2mPipe,
+    applyPendingDbusWrites, applyDbusCmdStage, Bao1xBusEnvState.step,
+    DbusAxi.DbusAxiState, DbusAxi.DbusAxiStateRec.qtype, DbusAxi.DbusCmdStage,
+    DbusAxi.DbusCmdStageRec.qtype, DbusAxi.DbusCmdPayload, DbusAxi.DbusCmdPayloadRec.qtype,
+    DbusAxi.DbusAxiOut, DbusAxi.DbusAxiOutRec.qtype, AxiSlaveAddrChan.qtype, AxiWChan.qtype,
+    AxiWPayload.qtype, AxiBurst.incr, AxiResp.okay, DbusAxi.DbusAxiIn, DbusAxi.DbusAxiInRec.qtype,
+    DbusAxi.Fork2StepOut, DbusAxi.Fork2StepOutRec.qtype, DbusAxi.DbusRsp,
+    DbusAxi.DbusRspRec.qtype, QExpr.btrue, QExpr.bfalse, QFns.interp, QEExpr.interp, QExpr.interp,
+    QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+    QType.default, QType.defaultStruct, QType.interp]
   rcases bv1_cases sV with rfl | rfl
   · rcases bv1_cases bV with rfl | rfl <;>
-    rcases bv1_cases cmdValid with rfl | rfl <;> rcases bv1_cases cmdWr with rfl | rfl <;>
-      (dbus_simp_step;
-       refine ⟨trivial, trivial, by decide, trivial, by simp, trivial, by decide, trivial,
-         fun _ => ⟨trivial, fun _ => ⟨trivial, trivial, trivial, trivial⟩, trivial, hRdNoAr _⟩,
-         fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
+    · dsimp only; dbus_simp_step
+      refine ⟨trivial, trivial, by decide, trivial, by simp,
+        trivial, by decide, trivial,
+        fun _ => ⟨trivial, fun _ => ⟨trivial, trivial, trivial, trivial⟩, trivial, hRdNoAr _⟩,
+        fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
   · rcases bv1_cases sWr with rfl | rfl
     · have hCmd0 : cmdValid = 0#1 := hNoCmdOnRead rfl rfl; subst hCmd0
       rcases bv1_cases bV with rfl | rfl
-      · dbus_simp_step
+      · dsimp only; dbus_simp_step
         refine ⟨trivial, trivial, by decide, trivial, by simp, trivial, by decide, trivial,
           fun h => by rcases h with h | h <;> exact absurd h (by decide),
           fun _ _ h => absurd h (by decide), fun _ _ _ => ⟨trivial, trivial, fun hR0 => by
@@ -601,17 +656,17 @@ private theorem dbusAxi_busEnv_step_exact
             by_cases h5 : sSz = 5#3
             · subst h5; simp
             · simp [beq_false_of_ne h5]⟩⟩
-      · dbus_simp_step
+      · dsimp only; dbus_simp_step
         refine ⟨trivial, trivial, by decide, trivial, by simp, trivial, by decide, trivial,
           fun h => by rcases h with h | h <;> exact absurd h (by decide),
           fun _ _ _ => ⟨rfl, trivial, fun hR0 => by simp [hR0]⟩,
           fun _ _ h => absurd h (by decide)⟩
     · rcases bv1_cases bV with rfl | rfl <;>
-      rcases bv1_cases cmdValid with rfl | rfl <;> rcases bv1_cases cmdWr with rfl | rfl <;>
-        (dbus_simp_step;
-         refine ⟨trivial, trivial, by decide, trivial, by simp, trivial, by decide, trivial,
-           fun _ => ⟨trivial, fun _ => ⟨trivial, trivial, trivial, trivial⟩, trivial, hRdNoAr _⟩,
-           fun _ h => absurd h (by decide), fun _ h => absurd h (by decide)⟩)
+      · dsimp only; dbus_simp_step
+        refine ⟨trivial, trivial, by decide, trivial, by simp,
+          trivial, by decide, trivial,
+          fun _ => ⟨trivial, fun _ => ⟨trivial, trivial, trivial, trivial⟩, trivial, hRdNoAr _⟩,
+          fun _ h => absurd h (by decide), fun _ h => absurd h (by decide)⟩
 
 private theorem extract_zero_four (w : Fin 4) : (0#4 : BitVec 4).extractLsb' w.val 1 = 0#1 := by
   rcases w with ⟨wi, hwi⟩; match wi, hwi with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
@@ -748,15 +803,13 @@ private theorem dcacheNext_step_spec (dcIn : DataCache.DCacheNextIn.interp)
         tagWordAddr (BitVec.cast (by decide : 20 + 2 = 22)
           (phys.extractLsb' 12 20 ++ BitVec.cast (by decide : 1 + 1 = 2) (e ++ 1#1))) =
             phys.extractLsb' 12 20 := fun e =>
-      ⟨by apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp only [tagWordValid, BitVec.getLsbD_extractLsb', BitVec.getLsbD_cast,
-            BitVec.getLsbD_append]; grind,
-       by apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp only [tagWordError, BitVec.getLsbD_extractLsb', BitVec.getLsbD_cast,
-            BitVec.getLsbD_append]; grind,
-       by apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp only [tagWordAddr, BitVec.getLsbD_extractLsb', BitVec.getLsbD_cast,
-            BitVec.getLsbD_append]; grind⟩
+      ⟨by simp only [tagWordValid, BitVec.extractLsb'_cast,
+            BitVec.extractLsb'_append_eq_of_add_le (by decide : 0 + 1 ≤ 2),
+            BitVec.extractLsb'_append_eq_right],
+       by simp only [tagWordError, BitVec.extractLsb'_cast,
+            BitVec.extractLsb'_append_eq_of_add_le (by decide : 1 + 1 ≤ 2),
+            BitVec.extractLsb'_append_eq_left],
+       by simp only [tagWordAddr, BitVec.extractLsb'_cast, BitVec.extractLsb'_append_eq_left]⟩
     rw [qvec4Get_modify4]
     rcases w with ⟨wi, hwi⟩
     match wi, hwi with
@@ -909,23 +962,16 @@ private theorem dcacheWbComb_invalid_full (inp : DataCache.DCacheWbCombIn.interp
 
 private theorem wbCommit_redo_zero (inp : PipeArb.WbCommitIn.interp)
     (hDcr : inp.2.2.2.2.2.1 = 0#1) : (PipeArb.wbCommitEval.eval inp).2.1 = 0#1 := by
-  rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
+  rcases inp with ⟨wv, wme, _, _, _, dcr, _, _, _, _, ⟨⟩⟩
   dsimp only at hDcr; subst hDcr
-  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
-    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
-  simp
+  exact (show ∀ a b : BitVec 1, (a &&& b) &&& 0#1 = 0#1 by decide) wv wme
+
 private theorem wbCommit_stuck_zero (inp : PipeArb.WbCommitIn.interp)
     (hWds : inp.2.2.1 = 0#1) (hDch : inp.2.2.2.2.2.2.1 = 0#1) :
     (PipeArb.wbCommitEval.eval inp).2.2.2.1 = 0#1 := by
-  rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
+  rcases inp with ⟨wv, wme, wds, _, _, _, dch, _, _, _, ⟨⟩⟩
   dsimp only at hWds hDch; subst hWds hDch
-  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
-    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
-  simp
+  exact (show ∀ a b : BitVec 1, 0#1 &&& ((a &&& b) ||| 0#1) = 0#1 by decide) wv wme
 
 
 /-! ## 4. Modular Preservation Helpers & Main `dcacheBusInv_preserve` -/
@@ -1774,13 +1820,11 @@ theorem dcacheBusInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
   let effIn := feedCoreBusEnv env inp
   let fullIn := feedRamsToCpuAclk s.2 effIn
   obtain ⟨v⟩ := stepCpuAclk_dcacheView s.1 fullIn
-  have hEffRst : fullIn.1 = 0#1 := by rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; exact hNoRst
-  have hDbusIn : fullIn.2.2.2.2.1 = env.dbusAxiRsp := by
-    rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; rfl
+  have hEffRst : fullIn.1 = 0#1 := hNoRst
+  have hDbusIn : fullIn.2.2.2.2.1 = env.dbusAxiRsp := rfl
   have hSramRd : fullIn.2.2.2.2.2.1.2.2.1 =
       (qvec4OfFn (fun w => (s.2.dcacheData w).rdReg),
-       qvec4OfFn (fun w => (s.2.dcacheTags w).rdReg), ()) := by
-    rcases inp with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩; rfl
+       qvec4OfFn (fun w => (s.2.dcacheTags w).rdReg), ()) := rfl
   have hLast1 : v.dcComb.2.1.2.2.2.2.2.2.2.1 = 1#1 := by rw [v.hW1.2.2.2]; rfl
   have hAxOut : qget((cpuAclkStepFn s.1 fullIn).2 .dbusAxi) =
       DbusAxi.dbusAxiFullOut.eval (cpuDbusAxi s.1) := v.hW1.2.1.trans v.hW1.1

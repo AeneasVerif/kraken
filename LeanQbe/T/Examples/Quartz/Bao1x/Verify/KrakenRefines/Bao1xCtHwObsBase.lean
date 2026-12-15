@@ -38,7 +38,6 @@ netlists `(siliconStep, rmap, invBit)`):
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -698,43 +697,111 @@ theorem dbusAxiFullOut_pubEq {a₁ a₂ : DbusAxi.DbusAxiState.interp}
       qget(o₁.axiAr.size) = qget(o₂.axiAr.size) ∧
       qget(o₁.axiAr.id) = qget(o₂.axiAr.id)) ∧
     qget(o₁.axiRReady) = qget(o₂.axiRReady) := by
-  rcases a₁ with ⟨⟨mv1, ⟨mwr1, mad1, mda1, mmk1, msz1, mls1, ⟨⟩⟩, ⟨⟩⟩,
-                  ⟨sv1, ⟨swr1, sad1, sda1, smk1, ssz1, sls1, ⟨⟩⟩, ⟨⟩⟩,
+  rcases a₁ with ⟨⟨mv1, mp1, ⟨⟩⟩, ⟨sv1, ⟨swr1, sad1, sda1, smk1, ssz1, sls1, ⟨⟩⟩, ⟨⟩⟩,
                   pw1, ib1, fa1, fd1, ⟨rv1, re1, rd1, ⟨⟩⟩, ⟨⟩⟩
-  rcases a₂ with ⟨⟨mv2, ⟨mwr2, mad2, mda2, mmk2, msz2, mls2, ⟨⟩⟩, ⟨⟩⟩,
-                  ⟨sv2, ⟨swr2, sad2, sda2, smk2, ssz2, sls2, ⟨⟩⟩, ⟨⟩⟩,
+  rcases a₂ with ⟨⟨mv2, mp2, ⟨⟩⟩, ⟨sv2, ⟨swr2, sad2, sda2, smk2, ssz2, sls2, ⟨⟩⟩, ⟨⟩⟩,
                   pw2, ib2, fa2, fd2, ⟨rv2, re2, rd2, ⟨⟩⟩, ⟨⟩⟩
   rcases hPub with ⟨hMv, _, hSv, hSp, hPw, hIb, hFa, hFd, hRv, hRe⟩
   dsimp only [DbusAxi.DbusAxiStateRec.ofQ, DbusAxi.DbusCmdStageRec.ofQ,
     DbusAxi.DbusCmdPayloadRec.ofQ, DbusAxi.DbusRspRec.ofQ, DbusCmdPayloadPubEq] at *
   subst hMv; subst hSv; subst hPw; subst hIb; subst hFa; subst hFd; subst hRv; subst hRe
+  dsimp (config := { zeta := false }) only [DbusAxi.dbusAxiFullOut, QCombModule.eval, mkCombE,
+    DbusAxi.dbusAxiFullOutBody, DbusAxi.haltWhen, DbusAxi.DbusAxiState,
+    DbusAxi.DbusAxiStateRec.qtype, DbusAxi.DbusAxiOut, DbusAxi.DbusAxiOutRec.qtype,
+    DbusAxi.DbusCmdStage, DbusAxi.DbusCmdStageRec.qtype, DbusAxi.DbusCmdPayload,
+    DbusAxi.DbusCmdPayloadRec.qtype, DbusAxi.DbusRsp, DbusAxi.DbusRspRec.qtype,
+    AxiSlaveAddrChan.qtype, AxiWChan.qtype, AxiWPayload.qtype, AxiBurst.toQ,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
+    QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue, QExpr.bfalse,
+    QType.default, QType.defaultStruct]
   rcases bv1_cases sv1 with rfl | rfl
-  · dsimp only [DbusAxi.dbusAxiFullOut, QCombModule.eval, mkCombE, DbusAxi.dbusAxiFullOutBody,
-      DbusAxi.haltWhen, DbusAxi.DbusAxiState, DbusAxi.DbusAxiStateRec.qtype,
-      DbusAxi.DbusAxiOut, DbusAxi.DbusAxiOutRec.qtype,
-      DbusAxi.DbusCmdStage, DbusAxi.DbusCmdStageRec.qtype,
-      DbusAxi.DbusCmdPayload, DbusAxi.DbusCmdPayloadRec.qtype,
-      DbusAxi.DbusRsp, DbusAxi.DbusRspRec.qtype, AxiSlaveAddrChan.qtype, AxiWChan.qtype,
-      AxiWPayload.qtype, AxiBurst.toQ,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
-      QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue, QExpr.bfalse,
-      QType.default, QType.defaultStruct]
-    refine ⟨rfl, rfl, rfl, by simp, fun h => by simp at h, by simp, fun h => by simp at h,
+  · refine ⟨rfl, rfl, rfl, by simp, fun h => by simp at h, by simp, fun h => by simp at h,
       rfl, by simp, fun h => by simp at h, rfl⟩
   · obtain ⟨hWr, hAd, hMk, hSz, hLs⟩ := hSp rfl
     subst hWr; subst hAd; subst hMk; subst hSz; subst hLs
-    dsimp only [DbusAxi.dbusAxiFullOut, QCombModule.eval, mkCombE, DbusAxi.dbusAxiFullOutBody,
-      DbusAxi.haltWhen, DbusAxi.DbusAxiState, DbusAxi.DbusAxiStateRec.qtype,
-      DbusAxi.DbusAxiOut, DbusAxi.DbusAxiOutRec.qtype,
-      DbusAxi.DbusCmdStage, DbusAxi.DbusCmdStageRec.qtype,
-      DbusAxi.DbusCmdPayload, DbusAxi.DbusCmdPayloadRec.qtype,
-      DbusAxi.DbusRsp, DbusAxi.DbusRspRec.qtype, AxiSlaveAddrChan.qtype, AxiWChan.qtype,
-      AxiWPayload.qtype, AxiBurst.toQ,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
-      QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue, QExpr.bfalse,
-      QType.default, QType.defaultStruct]
     exact ⟨rfl, rfl, rfl, rfl, fun _ => ⟨rfl, rfl, rfl, rfl⟩, rfl, fun _ => ⟨rfl, rfl⟩,
       rfl, rfl, fun _ => ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+
+private theorem stepM2sPipe_pubEq (rst cmdV s2mRdy : BitVec 1)
+    (c₁ c₂ : DbusAxi.DbusCmdPayload.interp) (m₁ m₂ : DbusAxi.DbusCmdStage.interp)
+    (hMv : m₁.1 = m₂.1)
+    (hMp : m₁.1 = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ m₁.2.1)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ m₂.2.1))
+    (hCp : cmdV = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ c₁)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ c₂)) :
+    let r₁ := (DbusAxi.stepM2sPipe (var := QType.interp) (fn := QType.interpFn)
+      (.var rst) (.var cmdV) (.var s2mRdy) (.var c₁) (.var m₁)).interp
+    let r₂ := (DbusAxi.stepM2sPipe (var := QType.interp) (fn := QType.interpFn)
+      (.var rst) (.var cmdV) (.var s2mRdy) (.var c₂) (.var m₂)).interp
+    r₁.1 = r₂.1 ∧ (r₁.1 = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ r₁.2.1)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ r₂.2.1)) := by
+  rcases m₁ with ⟨mv1, mp1, ⟨⟩⟩; rcases m₂ with ⟨mv2, mp2, ⟨⟩⟩
+  dsimp only at hMv hMp; subst hMv
+  rcases bv1_cases mv1 with rfl | rfl
+  · refine ⟨rfl, fun hV => ?_⟩
+    have hC1 : cmdV = 1#1 := by
+      rcases bv1_cases cmdV with rfl | rfl
+      · exfalso
+        have h0 : (BitVec.ofBool (rst == 0#1) &&& ((0#1 ||| 0#1) &&&
+            BitVec.ofBool (s2mRdy == 0#1))) = 0#1 := by simp
+        exact absurd (h0.symm.trans hV) (by decide)
+      · rfl
+    exact hCp hC1
+  · exact ⟨rfl, fun _ => hMp rfl⟩
+
+private theorem stepS2mPipe_pubEq (rst cmdV bF s2mRdy : BitVec 1)
+    (c₁ c₂ : DbusAxi.DbusCmdPayload.interp)
+    (m₁ m₂ s₁ s₂ : DbusAxi.DbusCmdStage.interp)
+    (hRdy : s2mRdy = (BitVec.ofBool (s₁.1 == 0#1) ||| bF))
+    (hMv : m₁.1 = m₂.1)
+    (hMp : m₁.1 = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ m₁.2.1)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ m₂.2.1))
+    (hSv : s₁.1 = s₂.1)
+    (hSp : s₁.1 = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ s₁.2.1)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ s₂.2.1))
+    (hCp : cmdV = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ c₁)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ c₂)) :
+    let r₁ := (DbusAxi.stepS2mPipe (var := QType.interp) (fn := QType.interpFn)
+      (.var rst) (.var cmdV) (.var bF) (.var s2mRdy) (.var c₁) (.var m₁) (.var s₁)).interp
+    let r₂ := (DbusAxi.stepS2mPipe (var := QType.interp) (fn := QType.interpFn)
+      (.var rst) (.var cmdV) (.var bF) (.var s2mRdy) (.var c₂) (.var m₂) (.var s₂)).interp
+    r₁.1 = r₂.1 ∧ (r₁.1 = 1#1 →
+      DbusCmdPayloadPubEq (DbusAxi.DbusCmdPayloadRec.ofQ r₁.2.1)
+                          (DbusAxi.DbusCmdPayloadRec.ofQ r₂.2.1)) := by
+  rcases m₁ with ⟨mv1, mp1, ⟨⟩⟩; rcases m₂ with ⟨mv2, mp2, ⟨⟩⟩
+  rcases s₁ with ⟨sv1, sp1, ⟨⟩⟩; rcases s₂ with ⟨sv2, sp2, ⟨⟩⟩
+  dsimp only at hRdy hMv hMp hSv hSp; subst hMv; subst hSv
+  refine ⟨rfl, fun hV => ?_⟩
+  rcases bv1_cases s2mRdy with rfl | rfl
+  · have hS1 : sv1 = 1#1 := by
+      rcases bv1_cases sv1 with rfl | rfl
+      · exfalso; rw [show BitVec.ofBool (0#1 == 0#1) = 1#1 by decide, bv1_one_or] at hRdy
+        exact absurd hRdy (by decide)
+      · rfl
+    exact hSp hS1
+  · rcases bv1_cases mv1 with rfl | rfl
+    · have hC1 : cmdV = 1#1 := by
+        rcases bv1_cases cmdV with rfl | rfl
+        · exfalso
+          have hHold : (sv1 &&& BitVec.ofBool (bF == 0#1)) = 0#1 := by
+            rcases bv1_cases sv1 with rfl | rfl
+            · exact bv1_zero_and _
+            · rcases bv1_cases bF with rfl | rfl
+              · exact absurd hRdy (by decide)
+              · decide
+          have h0 : (BitVec.ofBool (rst == 0#1) &&& ((0#1 ||| 0#1) |||
+              (sv1 &&& BitVec.ofBool (bF == 0#1)))) = 0#1 := by
+            rw [hHold]; simp
+          exact absurd (h0.symm.trans hV) (by decide)
+        · rfl
+      exact hCp hC1
+    · exact hMp rfl
 
 /-- `DbusAxi.dbusAxiNext` preserves `DbusAxiPubEq` under matching public command/bus inputs
 (independent of write/read data words and invalid command payloads). -/
@@ -750,87 +817,109 @@ theorem dbusAxiNext_pubEq {a₁ a₂ : DbusAxi.DbusAxiState.interp}
         (rst, (a₁, (cmdV, p₁, 1#1, 1#1, bV, 1#1, rV, rResp, rData₁, ()))))
       (DbusAxi.dbusAxiNext.eval
         (rst, (a₂, (cmdV, p₂, 1#1, 1#1, bV, 1#1, rV, rResp, rData₂, ())))) := by
-  rcases a₁ with ⟨⟨mv1, ⟨mwr1, mad1, mda1, mmk1, msz1, mls1, ⟨⟩⟩, ⟨⟩⟩,
-                  ⟨sv1, ⟨swr1, sad1, sda1, smk1, ssz1, sls1, ⟨⟩⟩, ⟨⟩⟩,
+  rcases a₁ with ⟨m1, ⟨sv1, ⟨swr1, sad1, sda1, smk1, ssz1, sls1, ⟨⟩⟩, ⟨⟩⟩,
                   pw1, ib1, fa1, fd1, ⟨rv1, re1, rd1, ⟨⟩⟩, ⟨⟩⟩
-  rcases a₂ with ⟨⟨mv2, ⟨mwr2, mad2, mda2, mmk2, msz2, mls2, ⟨⟩⟩, ⟨⟩⟩,
-                  ⟨sv2, ⟨swr2, sad2, sda2, smk2, ssz2, sls2, ⟨⟩⟩, ⟨⟩⟩,
+  rcases a₂ with ⟨m2, ⟨sv2, ⟨swr2, sad2, sda2, smk2, ssz2, sls2, ⟨⟩⟩, ⟨⟩⟩,
                   pw2, ib2, fa2, fd2, ⟨rv2, re2, rd2, ⟨⟩⟩, ⟨⟩⟩
-  rcases p₁ with ⟨cwr1, cad1, cda1, cmk1, csz1, cls1, ⟨⟩⟩
-  rcases p₂ with ⟨cwr2, cad2, cda2, cmk2, csz2, cls2, ⟨⟩⟩
   rcases hPub with ⟨hMv, hMp, hSv, hSp, hPw, hIb, hFa, hFd, hRv, hRe⟩
   dsimp only [DbusAxi.DbusAxiStateRec.ofQ, DbusAxi.DbusCmdStageRec.ofQ,
-    DbusAxi.DbusCmdPayloadRec.ofQ, DbusAxi.DbusRspRec.ofQ, DbusCmdPayloadPubEq] at *
-  subst hMv; subst hSv; subst hPw; subst hIb; subst hFa; subst hFd; subst hRv; subst hRe
-  dsimp only [DbusAxiPubEq, DbusAxi.dbusAxiNext, QCombModule.eval, mkCombE, DbusAxi.dbusAxiNextBody,
-    DbusAxi.haltWhen, DbusAxi.stepFork2, DbusAxi.stepM2sPipe, DbusAxi.stepS2mPipe, qStepUpDown,
-    DbusAxi.DbusAxiState, DbusAxi.DbusAxiStateRec.qtype, DbusAxi.DbusAxiIn,
-    DbusAxi.DbusAxiInRec.qtype, DbusAxi.DbusCmdStage, DbusAxi.DbusCmdStageRec.qtype,
-    DbusAxi.DbusCmdPayload, DbusAxi.DbusCmdPayloadRec.qtype, DbusAxi.DbusRsp,
-    DbusAxi.DbusRspRec.qtype, DbusAxi.Fork2StepOut, DbusAxi.Fork2StepOutRec.qtype,
-    DbusAxi.DbusAxiStateRec.ofQ, DbusAxi.DbusCmdStageRec.ofQ, DbusAxi.DbusCmdPayloadRec.ofQ,
-    DbusAxi.DbusRspRec.ofQ, DbusCmdPayloadPubEq, QPath.get, QPath.upd, QType.structGetAt,
-    QType.structUpdAt, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct, Soc.AxiTypes.AxiResp.toQ]
-  rcases bv1_cases mv1 with rfl | rfl <;> rcases bv1_cases sv1 with rfl | rfl <;>
-    rcases bv1_cases cmdV with rfl | rfl
-  · refine ⟨by simp [bv1_or_one], fun h => by simp [bv1_or_one] at h,
-      by simp [bv1_or_one], fun h => by simp [bv1_or_one] at h,
-      by simp [bv1_or_one], by simp [bv1_or_one], by simp [bv1_or_one],
-      by simp [bv1_or_one], rfl, rfl⟩
-  · obtain ⟨hcw, hca, hcm, hcs, hcl⟩ := hCmdP rfl
-    subst hcw; subst hca; subst hcm; subst hcs; subst hcl
-    refine ⟨by simp [bv1_or_one], fun h => by simp [bv1_or_one] at h,
-      by simp [bv1_or_one], fun _ => by simp [bv1_or_one],
-      by simp [bv1_or_one], by simp [bv1_or_one], by simp [bv1_or_one],
-      by simp [bv1_or_one], rfl, rfl⟩
-  · obtain ⟨hsw, hsa, hsm, hss, hsl⟩ := hSp rfl
-    subst hsw; subst hsa; subst hsm; subst hss; subst hsl
-    refine ⟨by simp [bv1_or_one], fun h => by simp [bv1_or_one] at h,
-      by simp [bv1_or_one], fun h => by
-        rcases bv1_cases (BitVec.ofBool ((if swr1 = 0#1 then
-          BitVec.ofBool (BitVec.ofBool (pw1 == 0#3) == 0#1)
-          else BitVec.ofBool (pw1 == 7#3)) == 0#1)) with hC | hC <;>
-          simp [bv1_or_one, hC] at h ⊢,
-      by simp [bv1_or_one], by simp [bv1_or_one], by simp [bv1_or_one],
-      by simp [bv1_or_one], rfl, rfl⟩
-  · obtain ⟨hsw, hsa, hsm, hss, hsl⟩ := hSp rfl
-    obtain ⟨hcw, hca, hcm, hcs, hcl⟩ := hCmdP rfl
-    subst hsw; subst hsa; subst hsm; subst hss; subst hsl
-    subst hcw; subst hca; subst hcm; subst hcs; subst hcl
-    refine ⟨rfl, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, fun _ => by
-      simp [apply_ite Prod.fst, apply_ite Prod.snd],
-      rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · obtain ⟨hmw, hma, hmm, hms, hml⟩ := hMp rfl
-    subst hmw; subst hma; subst hmm; subst hms; subst hml
-    refine ⟨by simp [bv1_or_one], fun h => by simp [bv1_or_one] at h,
-      by simp [bv1_or_one], fun _ => by simp [bv1_or_one],
-      by simp [bv1_or_one], by simp [bv1_or_one], by simp [bv1_or_one],
-      by simp [bv1_or_one], rfl, rfl⟩
-  · obtain ⟨hmw, hma, hmm, hms, hml⟩ := hMp rfl
-    obtain ⟨hcw, hca, hcm, hcs, hcl⟩ := hCmdP rfl
-    subst hmw; subst hma; subst hmm; subst hms; subst hml
-    subst hcw; subst hca; subst hcm; subst hcs; subst hcl
-    refine ⟨by simp [bv1_or_one], fun _ => by simp,
-      by simp [bv1_or_one], fun _ => by simp [bv1_or_one],
-      by simp [bv1_or_one], by simp [bv1_or_one], by simp [bv1_or_one],
-      by simp [bv1_or_one], rfl, rfl⟩
-  · obtain ⟨hmw, hma, hmm, hms, hml⟩ := hMp rfl
-    obtain ⟨hsw, hsa, hsm, hss, hsl⟩ := hSp rfl
-    subst hmw; subst hma; subst hmm; subst hms; subst hml
-    subst hsw; subst hsa; subst hsm; subst hss; subst hsl
-    refine ⟨rfl, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, fun _ => by
-      simp [apply_ite Prod.fst, apply_ite Prod.snd],
-      rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · obtain ⟨hmw, hma, hmm, hms, hml⟩ := hMp rfl
-    obtain ⟨hsw, hsa, hsm, hss, hsl⟩ := hSp rfl
-    obtain ⟨hcw, hca, hcm, hcs, hcl⟩ := hCmdP rfl
-    subst hmw; subst hma; subst hmm; subst hms; subst hml
-    subst hsw; subst hsa; subst hsm; subst hss; subst hsl
-    subst hcw; subst hca; subst hcm; subst hcs; subst hcl
-    refine ⟨rfl, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, fun _ => by
-      simp [apply_ite Prod.fst, apply_ite Prod.snd],
-      rfl, rfl, rfl, rfl, rfl, rfl⟩
+    DbusAxi.DbusCmdPayloadRec.ofQ, DbusAxi.DbusRspRec.ofQ] at hMv hMp hSv hSp hPw hIb hFa hFd
+  dsimp only [DbusAxi.DbusAxiStateRec.ofQ, DbusAxi.DbusRspRec.ofQ] at hRv hRe
+  subst hSv; subst hPw; subst hIb; subst hFa; subst hFd; subst hRv; subst hRe
+  have hM2sCongr : ∀ (eR eV eRdy : QExpr QType.interp QType.interpFn .bool)
+      (eP : QExpr QType.interp QType.interpFn DbusAxi.DbusCmdPayload)
+      (eM : QExpr QType.interp QType.interpFn DbusAxi.DbusCmdStage),
+      (DbusAxi.stepM2sPipe (var := QType.interp) (fn := QType.interpFn) eR eV eRdy eP eM).interp =
+      (DbusAxi.stepM2sPipe (var := QType.interp) (fn := QType.interpFn)
+        (.var eR.interp) (.var eV.interp) (.var eRdy.interp)
+        (.var eP.interp) (.var eM.interp)).interp := fun _ _ _ _ _ => rfl
+  have hS2mCongr : ∀ (eR eV eF eRdy : QExpr QType.interp QType.interpFn .bool)
+      (eP : QExpr QType.interp QType.interpFn DbusAxi.DbusCmdPayload)
+      (eM eS : QExpr QType.interp QType.interpFn DbusAxi.DbusCmdStage),
+      (DbusAxi.stepS2mPipe (var := QType.interp) (fn := QType.interpFn)
+        eR eV eF eRdy eP eM eS).interp =
+      (DbusAxi.stepS2mPipe (var := QType.interp) (fn := QType.interpFn)
+        (.var eR.interp) (.var eV.interp) (.var eF.interp) (.var eRdy.interp)
+        (.var eP.interp) (.var eM.interp) (.var eS.interp)).interp := fun _ _ _ _ _ _ _ => rfl
+  have hAux : ∀ (swr sls : BitVec 1) (sad sda : BitVec 32) (smk : BitVec 4) (ssz : BitVec 3)
+      (m : DbusAxi.DbusCmdStage.interp) (p : DbusAxi.DbusCmdPayload.interp)
+      (rd rData : BitVec 32),
+      let canI := sv1 &&& BitVec.ofBool ((if (swr != 0#1) = true then BitVec.ofBool (pw1 == 7#3)
+        else BitVec.ofBool (BitVec.ofBool (pw1 == 0#3) == 0#1)) == 0#1)
+      let s2mR := BitVec.ofBool (sv1 == 0#1) ||| canI
+      DbusAxi.dbusAxiNext.eval
+        (rst, ((m, (sv1, (swr, sad, sda, smk, ssz, sls, PUnit.unit), PUnit.unit),
+          pw1, ib1, fa1, fd1, (rv1, re1, rd, PUnit.unit), PUnit.unit),
+          (cmdV, p, 1#1, 1#1, bV, 1#1, rV, rResp, rData, ()))) =
+      ((DbusAxi.stepM2sPipe (var := QType.interp) (fn := QType.interpFn)
+          (.var rst) (.var cmdV) (.var s2mR) (.var p) (.var m)).interp,
+       (DbusAxi.stepS2mPipe (var := QType.interp) (fn := QType.interpFn)
+          (.var rst) (.var cmdV) (.var canI) (.var s2mR) (.var p) (.var m)
+          (.var (sv1, (swr, sad, sda, smk, ssz, sls, PUnit.unit), PUnit.unit))).interp,
+       if (rst != 0#1) = true then 0#3
+       else (qStepUpDown (var := QType.interp) (fn := QType.interpFn)
+         (.var pw1) (.var (canI &&& swr)) (.var bV)).interp,
+       BitVec.ofBool (rst == 0#1) &&& ((ib1 ||| (canI &&& fa1)) &&&
+         BitVec.ofBool ((canI &&& (fa1 &&& sls)) == 0#1)),
+       1#1, 1#1,
+       (BitVec.ofBool (rst == 0#1) &&& rV,
+        BitVec.ofBool (BitVec.ofBool (rResp == Soc.AxiTypes.AxiResp.okay.toQ) == 0#1),
+        rData, ()), ()) := by
+    intro swr sls sad sda smk ssz m p rd rData
+    extract_lets canI s2mR
+    dsimp (config := { zeta := false }) only [DbusAxi.dbusAxiNext, QCombModule.eval, mkCombE,
+      DbusAxi.dbusAxiNextBody, DbusAxi.haltWhen, DbusAxi.stepFork2,
+      DbusAxi.DbusAxiState, DbusAxi.DbusAxiStateRec.qtype, DbusAxi.DbusRsp,
+      DbusAxi.DbusRspRec.qtype, DbusAxi.Fork2StepOut, DbusAxi.Fork2StepOutRec.qtype,
+      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
+      QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue, QExpr.bfalse,
+      QType.default, QType.defaultStruct]
+    rw [hM2sCongr, hS2mCongr]
+    dsimp only [canI, s2mR, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get,
+      QType.structGetAt]
+    rcases bv1_cases swr with rfl | rfl
+    · have h0 : (0#1 != 0#1) = false := by decide
+      refine Prod.ext (by simp only [h0, Bool.false_eq_true, ↓reduceIte, bv1_or_one, bv1_and_one])
+        (Prod.ext (by simp only [h0, Bool.false_eq_true, ↓reduceIte, bv1_or_one, bv1_and_one])
+          (Prod.ext (by simp only [h0, Bool.false_eq_true, ↓reduceIte, bv1_or_one, bv1_and_one])
+            (Prod.ext (by simp only [h0, Bool.false_eq_true, ↓reduceIte, bv1_or_one, bv1_and_one])
+              (Prod.ext (by simp only [h0, Bool.false_eq_true, ↓reduceIte, bv1_or_one, bv1_and_one,
+                  bv1_one_or])
+                (Prod.ext (by simp only [h0, Bool.false_eq_true, ↓reduceIte, bv1_or_one,
+                  bv1_and_one, bv1_one_or]) rfl)))))
+    · have h1 : (1#1 != 0#1) = true := by decide
+      refine Prod.ext (by simp only [h1, ↓reduceIte, bv1_or_one, bv1_and_one])
+        (Prod.ext (by simp only [h1, ↓reduceIte, bv1_or_one, bv1_and_one])
+          (Prod.ext (by simp only [h1, ↓reduceIte, bv1_or_one, bv1_and_one])
+            (Prod.ext (by simp only [h1, ↓reduceIte, bv1_or_one, bv1_and_one])
+              (Prod.ext (by simp only [h1, ↓reduceIte, bv1_or_one, bv1_and_one, bv1_one_or])
+                (Prod.ext (by simp only [h1, ↓reduceIte, bv1_or_one, bv1_and_one, bv1_one_or])
+                  rfl)))))
+  rw [hAux swr1 sls1 sad1 sda1 smk1 ssz1 m1 p₁ rd1 rData₁,
+      hAux swr2 sls2 sad2 sda2 smk2 ssz2 m2 p₂ rd2 rData₂]
+  dsimp only [DbusAxiPubEq, DbusAxi.DbusAxiStateRec.ofQ, DbusAxi.DbusCmdStageRec.ofQ,
+    DbusAxi.DbusRspRec.ofQ]
+  rcases bv1_cases sv1 with rfl | rfl
+  · simp only [bv1_zero_and]
+    have hM := stepM2sPipe_pubEq rst cmdV (BitVec.ofBool (0#1 == 0#1) ||| 0#1) p₁ p₂ m1 m2
+      hMv hMp hCmdP
+    have hS := stepS2mPipe_pubEq rst cmdV 0#1 (BitVec.ofBool (0#1 == 0#1) ||| 0#1) p₁ p₂ m1 m2
+      (0#1, (swr1, sad1, sda1, smk1, ssz1, sls1, PUnit.unit), PUnit.unit)
+      (0#1, (swr2, sad2, sda2, smk2, ssz2, sls2, PUnit.unit), PUnit.unit)
+      rfl hMv hMp rfl (fun h => absurd (show 0#1 = 1#1 from h) (by decide)) hCmdP
+    exact ⟨hM.1, hM.2, hS.1, hS.2, trivial, trivial, trivial, trivial, trivial, trivial⟩
+  · obtain ⟨hWr, hAd, hMk, hSz, hLs⟩ := hSp rfl
+    dsimp only [DbusCmdPayloadPubEq] at hWr hAd hMk hSz hLs
+    subst hWr; subst hLs
+    let canI := 1#1 &&& BitVec.ofBool ((if (swr1 != 0#1) = true then BitVec.ofBool (pw1 == 7#3)
+      else BitVec.ofBool (BitVec.ofBool (pw1 == 0#3) == 0#1)) == 0#1)
+    let s2mR := BitVec.ofBool (1#1 == 0#1) ||| canI
+    have hM := stepM2sPipe_pubEq rst cmdV s2mR p₁ p₂ m1 m2 hMv hMp hCmdP
+    have hS := stepS2mPipe_pubEq rst cmdV canI s2mR p₁ p₂ m1 m2
+      (1#1, (swr1, sad1, sda1, smk1, ssz1, sls1, PUnit.unit), PUnit.unit)
+      (1#1, (swr1, sad2, sda2, smk2, ssz2, sls1, PUnit.unit), PUnit.unit)
+      rfl hMv hMp rfl (fun _ => ⟨rfl, hAd, hMk, hSz, rfl⟩) hCmdP
+    exact ⟨hM.1, hM.2, hS.1, hS.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- `DataCache.dcacheWbCombMod` data-independence: matching `DCacheCtrlPubEq` (and matching
 `stageBMmu`/`DCacheStageBPubEq` when `dcWbValid = 1#1`) produces identical control outputs,
@@ -886,37 +975,28 @@ theorem dcacheWbComb_pubEq
   dsimp only [DataCache.dcacheWbCombMod, QCombModule.eval, DataCache.dcacheWbCombFn, QFns.interp]
   generalize (fun y => (Lsu.amoAluBody (var := QType.interp) (fn := QType.interpFn)
     (QExpr.var y)).interp) = fAmo
-  dsimp only [DataCache.dcacheWbCombBody, Mmu.dtlbFault, DataCache.DataCacheState,
-    DataCache.DataCacheStateRec.qtype, DataCache.DCacheWbCombIn, DataCache.DCacheWbCombInRec.qtype,
-    DataCache.DCacheWbCombOut, DataCache.DCacheWbCombOutRec.qtype,
-    DataCache.DCacheStageB, DataCache.DCacheStageBRec.qtype,
-    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
-    DataCache.DCacheMmuRsp, DataCache.DCacheMmuRspRec.qtype,
-    DataCache.DCacheCpuOut, DataCache.DCacheCpuOutRec.qtype,
-    DataCache.DCacheMemCmdOut, DataCache.DCacheMemCmdOutRec.qtype,
-    DataCache.DCacheWbInternal, DataCache.DCacheWbInternalRec.qtype,
-    Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype, Lsu.AmoAluIn, Lsu.AmoAluInRec.qtype,
-    Mmu.DtlbFaultOut.qtype,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
-    QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue, QExpr.bfalse, QType.default,
-    QType.defaultStruct]
+  dsimp (config := { zeta := false }) only [DataCache.dcacheWbCombBody, Mmu.dtlbFault,
+    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype, DataCache.DCacheWbCombIn,
+    DataCache.DCacheWbCombInRec.qtype, DataCache.DCacheWbCombOut,
+    DataCache.DCacheWbCombOutRec.qtype, DataCache.DCacheStageB, DataCache.DCacheStageBRec.qtype,
+    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype, DataCache.DCacheMmuRsp,
+    DataCache.DCacheMmuRspRec.qtype, DataCache.DCacheCpuOut, DataCache.DCacheCpuOutRec.qtype,
+    DataCache.DCacheMemCmdOut, DataCache.DCacheMemCmdOutRec.qtype, DataCache.DCacheWbInternal,
+    DataCache.DCacheWbInternalRec.qtype, Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype,
+    Mmu.DtlbFaultOut.qtype, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue,
+    QExpr.bfalse, QType.default, QType.defaultStruct]
   rcases bv1_cases dcWbValid with rfl | rfl
   · refine ⟨rfl, rfl, by simp [bv1_one_or], rfl, by simp, rfl, by simp, by simp, by simp, by simp,
       fun h => absurd h (by decide)⟩
   · obtain ⟨hMmu, hRq, hTe, hCl, hUn, hWh, hMk⟩ := hStageB rfl
-    rcases sM1 with ⟨pa1, io1, pg1, ar_1, aw_1, ex1, rf1, ⟨⟩⟩
-    rcases sM2 with ⟨pa2, io2, pg2, ar_2, aw_2, ex2, rf2, ⟨⟩⟩
-    dsimp only [DataCache.DCacheMmuRspRec.ofQ] at hMmu
-    have hMmu' : pa1 = pa2 ∧ io1 = io2 ∧ pg1 = pg2 ∧ ar_1 = ar_2 ∧ aw_1 = aw_2 ∧
-        ex1 = ex2 ∧ rf1 = rf2 := by
-      cases hMmu; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMmu'
-    rcases rq1 with ⟨q1, q2, q3, q4, q5, q6, ⟨⟩⟩
-    rcases rq2 with ⟨p1, p2, p3, p4, p5, p6, ⟨⟩⟩
-    have hRq' : q1 = p1 ∧ q2 = p2 ∧ q3 = p3 ∧ q4 = p4 ∧ q5 = p5 ∧ q6 = p6 := by
-      cases hRq; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hRq'
-    subst hTe; subst hCl; subst hUn; subst hWh; subst hMk
+    have hMmu' : sM1 = sM2 := by
+      rcases sM1 with ⟨_, _, _, _, _, _, _, ⟨⟩⟩; rcases sM2 with ⟨_, _, _, _, _, _, _, ⟨⟩⟩
+      cases hMmu; rfl
+    have hRq' : rq1 = rq2 := by
+      rcases rq1 with ⟨_, _, _, _, _, _, ⟨⟩⟩; rcases rq2 with ⟨_, _, _, _, _, _, ⟨⟩⟩
+      cases hRq; rfl
+    subst hMmu'; subst hRq'; subst hTe; subst hCl; subst hUn; subst hWh; subst hMk
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
@@ -962,22 +1042,19 @@ private theorem dcacheNext_ctrl_eval
     c.loaderError = (BitVec.ofBool ((rst ||| ((lv1 &&& memRspV) &&&
       BitVec.ofBool (lc1 == 7#3))) == 0#1) &&& (((lv1 &&& memRspV) &&& memRspE) ||| le1)) ∧
     c.loaderValidPrev = lv1 := by
-  dsimp only [DataCache.dcacheNextMod, QCombModule.eval, DataCache.dcacheNextFn,
-    DataCache.dcacheNextBody, CacheCommon.stepFlushCounter, CacheCommon.beatStep,
-    CacheCommon.beatLast, CacheCommon.victimStep, CacheCommon.dcacheCfg]
+  dsimp (config := { zeta := false }) only [DataCache.dcacheNextMod, QCombModule.eval,
+    DataCache.dcacheNextFn, DataCache.dcacheNextBody, CacheCommon.stepFlushCounter,
+    CacheCommon.beatStep, CacheCommon.beatLast, CacheCommon.victimStep, CacheCommon.dcacheCfg]
   simp only [↓reduceIte]
-  dsimp only [DataCache.DataCacheStateRec.ofQ, DataCache.DCacheCtrlRec.ofQ,
-    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
-    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype,
-    DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
-    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
-    DataCache.DCacheStageB, DataCache.DCacheStageBRec.qtype,
-    DataCache.DCacheWbInternal, DataCache.DCacheWbInternalRec.qtype,
-    DataCache.DCacheExecIn, DataCache.DCacheExecInRec.qtype,
-    DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype,
-    DataCache.DCacheWbCtrlIn, DataCache.DCacheWbCtrlInRec.qtype,
-    DataCache.DCacheFlushMemIn, DataCache.DCacheFlushMemInRec.qtype,
-    Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype,
+  dsimp (config := { zeta := false }) only [DataCache.DataCacheStateRec.ofQ,
+    DataCache.DCacheCtrlRec.ofQ, DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
+    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut,
+    DataCache.DCacheNextOutRec.qtype, DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
+    DataCache.DCacheStageB, DataCache.DCacheStageBRec.qtype, DataCache.DCacheWbInternal,
+    DataCache.DCacheWbInternalRec.qtype, DataCache.DCacheExecIn, DataCache.DCacheExecInRec.qtype,
+    DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype, DataCache.DCacheWbCtrlIn,
+    DataCache.DCacheWbCtrlInRec.qtype, DataCache.DCacheFlushMemIn,
+    DataCache.DCacheFlushMemInRec.qtype, Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct]
@@ -1022,14 +1099,14 @@ private theorem dcacheNext_tagCmds_eval
             ((ldrDone &&& tw.extractLsb' 3 1, 0#0, ta, td, ()),
              (exValid &&& BitVec.ofBool (memStuck == 0#1), exA.extractLsb' 5 7, ()), ())
             QVec.nil))) := by
-  dsimp only [DataCache.dcacheNextMod, QCombModule.eval, DataCache.dcacheNextFn,
-    DataCache.dcacheNextBody, CacheCommon.stepFlushCounter, CacheCommon.beatLast,
-    CacheCommon.dcacheCfg, CacheCommon.mkWayRamFanout4, DataCache.DCacheNextIn,
-    DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
-    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype, DataCache.DCacheCtrl,
-    DataCache.DCacheCtrlRec.qtype, DataCache.DCacheMmuRsp, DataCache.DCacheMmuRspRec.qtype,
-    DataCache.DCacheExecIn, DataCache.DCacheExecInRec.qtype, DataCache.DCacheMemIn,
-    DataCache.DCacheMemInRec.qtype, DataCache.DCacheFlushMemIn,
+  dsimp (config := { zeta := false }) only [DataCache.dcacheNextMod, QCombModule.eval,
+    DataCache.dcacheNextFn, DataCache.dcacheNextBody, CacheCommon.stepFlushCounter,
+    CacheCommon.beatLast, CacheCommon.dcacheCfg, CacheCommon.mkWayRamFanout4,
+    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut,
+    DataCache.DCacheNextOutRec.qtype, DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
+    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype, DataCache.DCacheMmuRsp,
+    DataCache.DCacheMmuRspRec.qtype, DataCache.DCacheExecIn, DataCache.DCacheExecInRec.qtype,
+    DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype, DataCache.DCacheFlushMemIn,
     DataCache.DCacheFlushMemInRec.qtype, DataCache.DCacheSramCmds,
     DataCache.DCacheSramCmdsRec.qtype, QPath.get, QPath.upd, QType.structGetAt,
     QType.structUpdAt, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
@@ -1075,16 +1152,16 @@ private theorem dcacheNext_stageA_eval
              0#1) = true) then (if ((lv1 &&& memRspV) != 0#1) = true then lw1 else wh)
            else 0#4, ())
          else sA) := by
-  dsimp only [DataCache.dcacheNextMod, QCombModule.eval, DataCache.dcacheNextFn,
-    DataCache.dcacheNextBody, DataCache.DataCacheStateRec.ofQ, DataCache.DCacheNextIn,
-    DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
-    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype, DataCache.DCacheStageA,
-    DataCache.DCacheStageARec.qtype, DataCache.DCacheStageB, DataCache.DCacheStageBRec.qtype,
-    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype, DataCache.DCacheMmuRsp,
-    DataCache.DCacheMmuRspRec.qtype, DataCache.DCacheWbInternal,
-    DataCache.DCacheWbInternalRec.qtype, DataCache.DCacheExecIn,
-    DataCache.DCacheExecInRec.qtype, DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype,
-    DataCache.DCacheWbCtrlIn, DataCache.DCacheWbCtrlInRec.qtype, DataCache.DCacheFlushMemIn,
+  dsimp (config := { zeta := false }) only [DataCache.dcacheNextMod, QCombModule.eval,
+    DataCache.dcacheNextFn, DataCache.dcacheNextBody, DataCache.DataCacheStateRec.ofQ,
+    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut,
+    DataCache.DCacheNextOutRec.qtype, DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
+    DataCache.DCacheStageA, DataCache.DCacheStageARec.qtype, DataCache.DCacheStageB,
+    DataCache.DCacheStageBRec.qtype, DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
+    DataCache.DCacheMmuRsp, DataCache.DCacheMmuRspRec.qtype, DataCache.DCacheWbInternal,
+    DataCache.DCacheWbInternalRec.qtype, DataCache.DCacheExecIn, DataCache.DCacheExecInRec.qtype,
+    DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype, DataCache.DCacheWbCtrlIn,
+    DataCache.DCacheWbCtrlInRec.qtype, DataCache.DCacheFlushMemIn,
     DataCache.DCacheFlushMemInRec.qtype, Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
     QExpr.interp, QUnop.interp, QBinop.interp, QExpr.btrue, QExpr.bfalse, QType.default,
@@ -1114,11 +1191,11 @@ private theorem dcacheNext_stageBMmu_eval
         (if ((BitVec.ofBool (wbStuck == 0#1) &&&
               BitVec.ofBool ((slv1 ||| lv1) == 0#1)) != 0#1) = true
          then mR else sM) := by
-  dsimp only [DataCache.dcacheNextMod, QCombModule.eval, DataCache.dcacheNextFn,
-    DataCache.dcacheNextBody, DataCache.DataCacheStateRec.ofQ, DataCache.DCacheNextIn,
-    DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
-    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype, DataCache.DCacheCtrl,
-    DataCache.DCacheCtrlRec.qtype, DataCache.DCacheWbInternal,
+  dsimp (config := { zeta := false }) only [DataCache.dcacheNextMod, QCombModule.eval,
+    DataCache.dcacheNextFn, DataCache.dcacheNextBody, DataCache.DataCacheStateRec.ofQ,
+    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut,
+    DataCache.DCacheNextOutRec.qtype, DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
+    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype, DataCache.DCacheWbInternal,
     DataCache.DCacheWbInternalRec.qtype, DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype,
     DataCache.DCacheWbCtrlIn, DataCache.DCacheWbCtrlInRec.qtype,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QFns.interp, QEExpr.interp,
@@ -1169,16 +1246,15 @@ private theorem dcacheNext_stageB_eval
             (.var (memA.extractLsb' 0 2)) (.var sA.1.2.1)).interp
           (dW, sA.1, te4, sACols, unal, wh4, sA.2.1, ())
         else (w_, rq, te, cl, un, wh, mk, ())) := by
-  dsimp only [DataCache.dcacheNextMod, QCombModule.eval, DataCache.dcacheNextFn,
-    DataCache.dcacheNextBody, DataCache.DataCacheStateRec.ofQ, DataCache.DCacheNextIn,
-    DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
-    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype, DataCache.DCacheStageA,
-    DataCache.DCacheStageARec.qtype, DataCache.DCacheStageB, DataCache.DCacheStageBRec.qtype,
-    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype, DataCache.DCacheMmuRsp,
-    DataCache.DCacheMmuRspRec.qtype, DataCache.DCacheWbInternal,
-    DataCache.DCacheWbInternalRec.qtype,
-    DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype, DataCache.DCacheWbCtrlIn,
-    DataCache.DCacheWbCtrlInRec.qtype, DataCache.DCacheFlushMemIn,
+  dsimp (config := { zeta := false }) only [DataCache.dcacheNextMod, QCombModule.eval,
+    DataCache.dcacheNextFn, DataCache.dcacheNextBody, DataCache.DataCacheStateRec.ofQ,
+    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype, DataCache.DCacheNextOut,
+    DataCache.DCacheNextOutRec.qtype, DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
+    DataCache.DCacheStageA, DataCache.DCacheStageARec.qtype, DataCache.DCacheStageB,
+    DataCache.DCacheStageBRec.qtype, DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
+    DataCache.DCacheMmuRsp, DataCache.DCacheMmuRspRec.qtype, DataCache.DCacheWbInternal,
+    DataCache.DCacheWbInternalRec.qtype, DataCache.DCacheMemIn, DataCache.DCacheMemInRec.qtype,
+    DataCache.DCacheWbCtrlIn, DataCache.DCacheWbCtrlInRec.qtype, DataCache.DCacheFlushMemIn,
     DataCache.DCacheFlushMemInRec.qtype, DataCache.DCacheSramRdIn,
     DataCache.DCacheSramRdInRec.qtype, Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype,
     CacheCommon.victimWayMask4, CacheCommon.dcacheCfg, QPath.get, QPath.upd, QType.structGetAt,
@@ -1187,346 +1263,6 @@ private theorem dcacheNext_stageB_eval
   rfl
 
 public section
-
-/-- `DataCache.dcacheNextMod` data-independence (post-flush bare M-mode):
-preserves `DCacheCtrlPubEq`, produces identical `dcacheTags` SRAM commands, preserves `stageA`
-agreement when `ex` is a memory op (or held), and preserves `stageBMmu`/`DCacheStageBPubEq`
-whenever `wb'` is a memory op or `loaderValid' = 1#1`. -/
-private theorem dcacheNext_pubEq
-    {dc₁ dc₂ : DataCache.DataCacheState.interp}
-    (hCtrl : DCacheCtrlPubEq (DataCache.DataCacheStateRec.ofQ dc₁).ctrl
-                             (DataCache.DataCacheStateRec.ofQ dc₂).ctrl)
-    (hFlDone : (DataCache.DataCacheStateRec.ofQ dc₁).ctrl.flusherCounter.extractLsb' 7 1 = 1#1)
-    (rst exValid memValid memStuck wbValid wbStuck wbFire memCmdRdy memRspV memRspE : BitVec 1)
-    (exReq : Lsu.LsuDcReq.interp)
-    (exAddrLo₁ exAddrLo₂ memAddrLo₁ memAddrLo₂ : BitVec 12)
-    (mmuRsp₁ mmuRsp₂ : DataCache.DCacheMmuRsp.interp)
-    (wbStD₁ wbStD₂ rspD₁ rspD₂ : BitVec 32)
-    (wbComb₁ wbComb₂ : DataCache.DCacheWbInternal.interp)
-    (dWays₁ dWays₂ : QVec (BitVec 32) 4) (tWays : QVec (BitVec 22) 4)
-    (hWbComb : wbComb₁.2.2.1 = wbComb₂.2.2.1 ∧ wbComb₁.2.2.2.2.2.1 = wbComb₂.2.2.2.2.2.1 ∧
-               wbComb₁.2.2.2.2.2.2.1 = wbComb₂.2.2.2.2.2.2.1 ∧
-               (wbComb₁.2.2.1 = 1#1 → wbValid = 1#1) ∧
-               (wbValid = 1#1 → wbComb₁.2.1 = wbComb₂.2.1 ∧
-                 wbComb₁.2.2.2.1 = wbComb₂.2.2.2.1 ∧ wbComb₁.2.2.2.2.1 = wbComb₂.2.2.2.2.1))
-    (hExAddr : exValid = 1#1 → exAddrLo₁ = exAddrLo₂)
-    (hMem : memValid = 1#1 →
-      (DataCache.DataCacheStateRec.ofQ dc₁).stageA =
-        (DataCache.DataCacheStateRec.ofQ dc₂).stageA ∧
-      memAddrLo₁ = memAddrLo₂ ∧ mmuRsp₁ = mmuRsp₂)
-    (hWbMmu : wbValid = 1#1 ∨ (DataCache.DataCacheStateRec.ofQ dc₁).ctrl.loaderValid = 1#1 →
-      (DataCache.DataCacheStateRec.ofQ dc₁).stageBMmu =
-        (DataCache.DataCacheStateRec.ofQ dc₂).stageBMmu)
-    (hWbStageB : wbValid = 1#1 →
-      DCacheStageBPubEq (DataCache.DataCacheStateRec.ofQ dc₁).stageB
-                        (DataCache.DataCacheStateRec.ofQ dc₂).stageB)
-    (flLine₁ flLine₂ : BitVec 7) (flSingle : BitVec 1) :
-    let in₁ : DataCache.DCacheNextIn.interp :=
-      (rst, dc₁, wbComb₁, (exValid, exAddrLo₁, exReq, ()),
-       (memValid, memStuck, memAddrLo₁, mmuRsp₁, ()),
-       (wbValid, wbStuck, wbFire, wbStD₁, ()),
-       (0#1, flSingle, flLine₁, memCmdRdy, memRspV, rspD₁, memRspE, ()), (dWays₁, tWays, ()), ())
-    let in₂ : DataCache.DCacheNextIn.interp :=
-      (rst, dc₂, wbComb₂, (exValid, exAddrLo₂, exReq, ()),
-       (memValid, memStuck, memAddrLo₂, mmuRsp₂, ()),
-       (wbValid, wbStuck, wbFire, wbStD₂, ()),
-       (0#1, flSingle, flLine₂, memCmdRdy, memRspV, rspD₂, memRspE, ()), (dWays₂, tWays, ()), ())
-    let r₁ := DataCache.dcacheNextMod.eval in₁
-    let r₂ := DataCache.dcacheNextMod.eval in₂
-    DCacheCtrlPubEq (DataCache.DataCacheStateRec.ofQ r₁.1).ctrl
-                    (DataCache.DataCacheStateRec.ofQ r₂.1).ctrl ∧
-    (∀ w : Fin 4, RamCmdPubEq (qvec4Get r₁.2.1.2.1 w) (qvec4Get r₂.2.1.2.1 w)) ∧
-    (((memStuck = 0#1 ∧ exValid = 1#1) ∨ (memStuck = 1#1 ∧ memValid = 1#1)) →
-      (DataCache.DataCacheStateRec.ofQ r₁.1).stageA =
-        (DataCache.DataCacheStateRec.ofQ r₂.1).stageA) ∧
-    (((wbStuck = 0#1 ∧ memValid = 1#1) ∨ (wbStuck = 1#1 ∧ wbValid = 1#1) ∨
-      (DataCache.DataCacheStateRec.ofQ r₁.1).ctrl.loaderValid = 1#1) →
-      (DataCache.DataCacheStateRec.ofQ r₁.1).stageBMmu =
-        (DataCache.DataCacheStateRec.ofQ r₂.1).stageBMmu) ∧
-    (((wbStuck = 0#1 ∧ memValid = 1#1) ∨ (wbStuck = 1#1 ∧ wbValid = 1#1)) →
-      DCacheStageBPubEq (DataCache.DataCacheStateRec.ofQ r₁.1).stageB
-                        (DataCache.DataCacheStateRec.ofQ r₂.1).stageB) := by
-  rcases dc₁ with ⟨sA1, sM1, ⟨w1, rq1, te1, cl1, un1, wh1, mk1, ⟨⟩⟩,
-                   ⟨ar1, av1, fw1, fc1, fs1, lr1, ms1, lv1, lc1, lw1, le1, lp1, ⟨⟩⟩, ⟨⟩⟩
-  rcases dc₂ with ⟨sA2, sM2, ⟨w2, rq2, te2, cl2, un2, wh2, mk2, ⟨⟩⟩,
-                   ⟨ar2, av2, fw2, fc2, fs2, lr2, ms2, lv2, lc2, lw2, le2, lp2, ⟨⟩⟩, ⟨⟩⟩
-  rcases wbComb₁ with ⟨amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ⟨⟩⟩
-  rcases wbComb₂ with ⟨amo2, abf2, slv2, amw2, scf2, mcv2, crd2, ⟨⟩⟩
-  rcases hCtrl with ⟨hAv, hFw, hFc, hFs, hLr, hMs, hLv, hLc, hLw, hLe, hLp⟩
-  rcases hWbComb with ⟨hSlv, hMcv, hCrd, hSlvWb, hWbC⟩
-  dsimp only [DataCache.DataCacheStateRec.ofQ, DataCache.DCacheCtrlRec.ofQ,
-    DataCache.DCacheStageBRec.ofQ, DataCache.DCacheMmuRspRec.ofQ, DCacheStageBPubEq]
-    at hAv hFw hFc hFs hLr hMs hLv hLc hLw hLe hLp hSlv hMcv hCrd hSlvWb hWbC
-      hFlDone hMem hWbMmu hWbStageB
-  subst hAv; subst hFw; subst hFc; subst hFs; subst hLr; subst hMs
-  subst hLv; subst hLc; subst hLw; subst hLe; subst hLp
-  subst hSlv; subst hMcv; subst hCrd
-  have hFlAct0 : BitVec.ofBool (fc1.extractLsb' 7 1 == 0#1) = 0#1 := by rw [hFlDone]; decide
-  have hDW :
-      let refillWr := lv1 &&& memRspV
-      let cWr1 := wbValid &&& (BitVec.ofBool (sM1.2.1 == 0#1) &&& (rq1.1 &&&
-        (BitVec.ofBool (BitVec.ofBool (wh1 == 0#4) == 0#1) &&& (BitVec.ofBool (amw1 == 0#1) &&&
-          (BitVec.ofBool (scf1 == 0#1) &&& BitVec.ofBool (abf1 == 0#1))))))
-      let cWr2 := wbValid &&& (BitVec.ofBool (sM2.2.1 == 0#1) &&& (rq2.1 &&&
-        (BitVec.ofBool (BitVec.ofBool (wh2 == 0#4) == 0#1) &&& (BitVec.ofBool (amw2 == 0#1) &&&
-          (BitVec.ofBool (scf2 == 0#1) &&& BitVec.ofBool (abf2 == 0#1))))))
-      (refillWr ||| cWr1) = (refillWr ||| cWr2) ∧
-      ((refillWr ||| cWr1) = 1#1 →
-        (if (refillWr != 0#1) = true then lw1 else wh1) =
-          (if (refillWr != 0#1) = true then lw1 else wh2) ∧
-        (if (refillWr != 0#1) = true then
-          BitVec.cast (by decide : 7 + 3 = 10) (sM1.1.extractLsb' 5 7 ++ lc1)
-          else sM1.1.extractLsb' 2 10) =
-        (if (refillWr != 0#1) = true then
-          BitVec.cast (by decide : 7 + 3 = 10) (sM2.1.extractLsb' 5 7 ++ lc1)
-          else sM2.1.extractLsb' 2 10) ∧
-        (if (refillWr != 0#1) = true then 0xF#4 else mk1) =
-          (if (refillWr != 0#1) = true then 0xF#4 else mk2)) := by
-    rcases bv1_cases wbValid with rfl | rfl
-    · refine ⟨by simp, fun h => ?_⟩
-      have hRef1 : (lv1 &&& memRspV) = 1#1 := by simpa using h
-      have hLv1 : lv1 = 1#1 := ((bv1_and_eq_one_iff _ _).mp hRef1).1
-      have hM := hWbMmu (Or.inr hLv1)
-      have hPa : sM1.1 = sM2.1 := congrArg DataCache.DCacheMmuRspRec.physicalAddress hM
-      simp [hRef1, hPa]
-    · have hM := hWbMmu (Or.inl rfl)
-      obtain ⟨hRq, _, _, _, hWh, hMk⟩ := hWbStageB rfl
-      obtain ⟨hAbf, hAmw, hScf⟩ := hWbC rfl
-      have hPa : sM1.1 = sM2.1 := congrArg DataCache.DCacheMmuRspRec.physicalAddress hM
-      have hIo : sM1.2.1 = sM2.2.1 := congrArg DataCache.DCacheMmuRspRec.isIoAccess hM
-      have hWr : rq1.1 = rq2.1 := congrArg Lsu.LsuDcReqRec.wr hRq
-      subst hAbf; subst hAmw; subst hScf; subst hWh; subst hMk
-      simp [hPa, hIo, hWr]
-  have hWrCol : ∀ (addr : BitVec 10) (mask : BitVec 4),
-      let refillWr := lv1 &&& memRspV
-      let cWr1 := wbValid &&& (BitVec.ofBool (sM1.2.1 == 0#1) &&& (rq1.1 &&&
-        (BitVec.ofBool (BitVec.ofBool (wh1 == 0#4) == 0#1) &&& (BitVec.ofBool (amw1 == 0#1) &&&
-          (BitVec.ofBool (scf1 == 0#1) &&& BitVec.ofBool (abf1 == 0#1))))))
-      let cWr2 := wbValid &&& (BitVec.ofBool (sM2.2.1 == 0#1) &&& (rq2.1 &&&
-        (BitVec.ofBool (BitVec.ofBool (wh2 == 0#4) == 0#1) &&& (BitVec.ofBool (amw2 == 0#1) &&&
-          (BitVec.ofBool (scf2 == 0#1) &&& BitVec.ofBool (abf2 == 0#1))))))
-      let wv1 := refillWr ||| cWr1; let wv2 := refillWr ||| cWr2
-      let ww1 := if (refillWr != 0#1) = true then lw1 else wh1
-      let ww2 := if (refillWr != 0#1) = true then lw1 else wh2
-      let wa1 := if (refillWr != 0#1) = true then
-          BitVec.cast (by decide : 7 + 3 = 10) (sM1.1.extractLsb' 5 7 ++ lc1)
-          else sM1.1.extractLsb' 2 10
-      let wa2 := if (refillWr != 0#1) = true then
-          BitVec.cast (by decide : 7 + 3 = 10) (sM2.1.extractLsb' 5 7 ++ lc1)
-          else sM2.1.extractLsb' 2 10
-      let wm1 := if (refillWr != 0#1) = true then 0xF#4 else mk1
-      let wm2 := if (refillWr != 0#1) = true then 0xF#4 else mk2
-      (if ((wv1 &&& (BitVec.ofBool (wa1 == addr) &&&
-            BitVec.ofBool (BitVec.ofBool ((mask &&& wm1) == 0#4) == 0#1))) != 0#1) = true
-        then ww1 else 0#4) =
-      (if ((wv2 &&& (BitVec.ofBool (wa2 == addr) &&&
-            BitVec.ofBool (BitVec.ofBool ((mask &&& wm2) == 0#4) == 0#1))) != 0#1) = true
-        then ww2 else 0#4) := by
-    intro addr mask
-    dsimp only
-    rcases hDW with ⟨hWv, hWp⟩
-    rw [← hWv]
-    rcases bv1_cases ((lv1 &&& memRspV) ||| (wbValid &&& (BitVec.ofBool (sM1.2.1 == 0#1) &&&
-      (rq1.1 &&& (BitVec.ofBool (BitVec.ofBool (wh1 == 0#4) == 0#1) &&&
-        (BitVec.ofBool (amw1 == 0#1) &&&
-        (BitVec.ofBool (scf1 == 0#1) &&& BitVec.ofBool (abf1 == 0#1)))))))) with h0 | h1
-    · rw [h0]; simp
-    · obtain ⟨hW, hA, hM⟩ := hWp h1
-      rw [h1, hW, hA, hM]
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · -- 1. `DCacheCtrlPubEq`
-    have hLrSc :
-        (if ((wbValid &&& (wbFire &&& BitVec.ofBool (abf1 == 0#1))) != 0#1) = true then
-          BitVec.ofBool (rq1.1 == 0#1) &&& (rq1.2.2.1 ||| lr1) else lr1) =
-        (if ((wbValid &&& (wbFire &&& BitVec.ofBool (abf2 == 0#1))) != 0#1) = true then
-          BitVec.ofBool (rq2.1 == 0#1) &&& (rq2.2.2.1 ||| lr1) else lr1) := by
-      rcases bv1_cases wbValid with rfl | rfl
-      · simp
-      · obtain ⟨hRq, _⟩ := hWbStageB rfl
-        obtain ⟨hAbf, _⟩ := hWbC rfl
-        have h1 : rq1.1 = rq2.1 := congrArg Lsu.LsuDcReqRec.wr hRq
-        have h2 : rq1.2.2.1 = rq2.2.2.1 := congrArg Lsu.LsuDcReqRec.isLrsc hRq
-        rw [hAbf, h1, h2]
-    have h1 := dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays
-      sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1
-      (amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ()) exAddrLo₁ memAddrLo₁ mmuRsp₁
-      wbStD₁ rspD₁ flLine₁ dWays₁
-    have h2 := dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays
-      sA2 sM2 (w2, rq2, te2, cl2, un2, wh2, mk2, ()) ar2
-      (amo2, abf2, slv1, amw2, scf2, mcv1, crd1, ()) exAddrLo₂ memAddrLo₂ mmuRsp₂
-      wbStD₂ rspD₂ flLine₂ dWays₂
-    dsimp only [DCacheCtrlPubEq]
-    refine ⟨h1.1.trans h2.1.symm, h1.2.1.trans h2.2.1.symm,
-      h1.2.2.1.trans h2.2.2.1.symm,
-      h1.2.2.2.1.trans h2.2.2.2.1.symm,
-      h1.2.2.2.2.1.trans (by rw [hLrSc]; exact h2.2.2.2.2.1.symm),
-      h1.2.2.2.2.2.1.trans h2.2.2.2.2.2.1.symm,
-      h1.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.1.symm,
-      h1.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.1.symm,
-      h1.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.1.symm,
-      h1.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.1.symm,
-      h1.2.2.2.2.2.2.2.2.2.2.trans h2.2.2.2.2.2.2.2.2.2.2.symm⟩
-  · -- 2. `RamCmdPubEq` on all 4 `dcacheTags` SRAM commands
-    intro w
-    have hTagEn : ∀ (b : BitVec 1),
-        (((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)) |||
-          (BitVec.ofBool (fc1.extractLsb' 7 1 == 0#1) &&& b)) =
-        ((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)) := by
-      intro b; rw [hFlAct0]; simp
-    have hWay : ∀ (j : Nat),
-        let ldrDone := (lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)
-        let tw := if (ldrDone != 0#1) = true then lw1 else 0xF#4
-        let ta1 := if (ldrDone != 0#1) = true then sM1.1.extractLsb' 5 7 else fc1.extractLsb' 0 7
-        let ta2 := if (ldrDone != 0#1) = true then sM2.1.extractLsb' 5 7 else fc1.extractLsb' 0 7
-        let td1 := BitVec.cast (by decide : 20 + (1 + 1) = 22) (sM1.1.extractLsb' 12 20 ++
-          BitVec.cast (by decide : 1 + 1 = 2) ((le1 ||| (memRspV &&& memRspE)) ++ ldrDone))
-        let td2 := BitVec.cast (by decide : 20 + (1 + 1) = 22) (sM2.1.extractLsb' 12 20 ++
-          BitVec.cast (by decide : 1 + 1 = 2) ((le1 ||| (memRspV &&& memRspE)) ++ ldrDone))
-        RamCmdPubEq
-          ((ldrDone &&& tw.extractLsb' j 1, 0#0, ta1, td1, ()),
-           (exValid &&& BitVec.ofBool (memStuck == 0#1), exAddrLo₁.extractLsb' 5 7, ()), ())
-          ((ldrDone &&& tw.extractLsb' j 1, 0#0, ta2, td2, ()),
-           (exValid &&& BitVec.ofBool (memStuck == 0#1), exAddrLo₂.extractLsb' 5 7, ()), ()) := by
-      intro j
-      refine ⟨rfl, fun hWr => ?_, rfl, fun hRd => ?_⟩
-      · have hLdr : ((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)) = 1#1 :=
-          ((bv1_and_eq_one_iff _ _).mp hWr).1
-        have hLv1 : lv1 = 1#1 := ((bv1_and_eq_one_iff _ _).mp
-          ((bv1_and_eq_one_iff _ _).mp hLdr).1).1
-        have hM := hWbMmu (Or.inr hLv1)
-        have hPa : sM1.1 = sM2.1 := congrArg DataCache.DCacheMmuRspRec.physicalAddress hM
-        exact ⟨rfl, by
-          change (if (((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)) != 0#1) = true
-                  then sM1.1.extractLsb' 5 7 else fc1.extractLsb' 0 7) =
-                 (if (((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)) != 0#1) = true
-                  then sM2.1.extractLsb' 5 7 else fc1.extractLsb' 0 7)
-          rw [hPa], by
-          change BitVec.cast (by decide : 20 + (1 + 1) = 22) (sM1.1.extractLsb' 12 20 ++
-              BitVec.cast (by decide : 1 + 1 = 2) ((le1 ||| (memRspV &&& memRspE)) ++
-                ((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)))) =
-            BitVec.cast (by decide : 20 + (1 + 1) = 22) (sM2.1.extractLsb' 12 20 ++
-              BitVec.cast (by decide : 1 + 1 = 2) ((le1 ||| (memRspV &&& memRspE)) ++
-                ((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3))))
-          rw [hPa]⟩
-      · have hEx1 : exValid = 1#1 := ((bv1_and_eq_one_iff _ _).mp hRd).1
-        exact congrArg (fun a : BitVec 12 => a.extractLsb' 5 7) (hExAddr hEx1)
-    rw [dcacheNext_tagCmds_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-          memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle
-          tWays hFlAct0 sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1
-          (amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ()) exAddrLo₁ memAddrLo₁ mmuRsp₁
-          wbStD₁ rspD₁ flLine₁ dWays₁,
-        dcacheNext_tagCmds_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-          memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle
-          tWays hFlAct0 sA2 sM2 (w2, rq2, te2, cl2, un2, wh2, mk2, ()) ar2
-          (amo2, abf2, slv1, amw2, scf2, mcv1, crd1, ()) exAddrLo₂ memAddrLo₂ mmuRsp₂
-          wbStD₂ rspD₂ flLine₂ dWays₂]
-    rcases w with ⟨wv, hw⟩
-    match wv, hw with
-    | 0, _ => exact hWay 0
-    | 1, _ => exact hWay 1
-    | 2, _ => exact hWay 2
-    | 3, _ => exact hWay 3
-  · -- 3. `stageA` agreement
-    intro hCase
-    have hA1 := dcacheNext_stageA_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
-      flSingle tWays sA1 sM1 w1 rq1 te1 cl1 un1 wh1 mk1 ar1 amo1 abf1 amw1 scf1 exAddrLo₁
-      memAddrLo₁ mmuRsp₁ wbStD₁ rspD₁ flLine₁ dWays₁
-    have hA2 := dcacheNext_stageA_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
-      flSingle tWays sA2 sM2 w2 rq2 te2 cl2 un2 wh2 mk2 ar2 amo2 abf2 amw2 scf2 exAddrLo₂
-      memAddrLo₂ mmuRsp₂ wbStD₂ rspD₂ flLine₂ dWays₂
-    rw [hA1, hA2]
-    rcases hCase with ⟨hMs0, hEx1⟩ | ⟨hMs1, hMem1⟩
-    · subst hMs0
-      have hEa := hExAddr hEx1
-      subst hEa
-      have hCol := hWrCol (exAddrLo₁.extractLsb' 2 10)
-        ((if (exReq.2.1.extractLsb' 1 1 != 0#1) = true then 15#4
-          else if (exReq.2.1.extractLsb' 0 1 != 0#1) = true then 3#4 else 1#4) <<<
-          (BitVec.setWidth 4 (exAddrLo₁.extractLsb' 0 2)).toNat)
-      simp only [show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide, ↓reduceIte, hCol]
-    · subst hMs1
-      simp only [show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide,
-        Bool.false_eq_true, ↓reduceIte]
-      exact (hMem hMem1).1
-  · -- 4. `stageBMmu` agreement
-    have hM1 := dcacheNext_stageBMmu_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
-      flSingle tWays sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1 amo1 abf1 amw1 scf1
-      exAddrLo₁ memAddrLo₁ mmuRsp₁ wbStD₁ rspD₁ flLine₁ dWays₁
-    have hM2 := dcacheNext_stageBMmu_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
-      flSingle tWays sA2 sM2 (w2, rq2, te2, cl2, un2, wh2, mk2, ()) ar2 amo2 abf2 amw2 scf2
-      exAddrLo₂ memAddrLo₂ mmuRsp₂ wbStD₂ rspD₂ flLine₂ dWays₂
-    intro hCase
-    refine hM1.trans (Eq.trans ?_ hM2.symm)
-    rcases hCase with ⟨hWs0, hMem1⟩ | ⟨hWs1, hWb1⟩ | hLdr'
-    · subst hWs0
-      obtain ⟨_, _, hMm⟩ := hMem hMem1
-      subst hMm
-      rcases bv1_cases (slv1 ||| lv1) with h0 | h1
-      · rw [h0]; simp
-      · have hM := hWbMmu (by
-          rcases bv1_cases lv1 with hL0 | hL1
-          · rw [hL0, bv1_or_zero] at h1; exact Or.inl (hSlvWb h1)
-          · exact Or.inr hL1)
-        rw [h1]
-        simp only [show (BitVec.ofBool (0#1 == 0#1) &&& BitVec.ofBool (1#1 == 0#1) != 0#1) = false
-          by decide, Bool.false_eq_true, ↓reduceIte]
-        exact hM
-    · subst hWs1
-      simp only [show (BitVec.ofBool (1#1 == 0#1) &&& BitVec.ofBool ((slv1 ||| lv1) == 0#1) != 0#1)
-        = false by rcases bv1_cases (slv1 ||| lv1) with h | h <;> simp [h],
-        Bool.false_eq_true, ↓reduceIte]
-      exact hWbMmu (Or.inl hWb1)
-    · have hDef := (dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-        memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays
-        sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1
-        (amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ()) exAddrLo₁ memAddrLo₁ mmuRsp₁
-        wbStD₁ rspD₁ flLine₁ dWays₁).2.2.2.2.2.2.1
-      have hLdr'' : (BitVec.ofBool ((rst ||| ((lv1 &&& memRspV) &&&
-          BitVec.ofBool (lc1 == 7#3))) == 0#1) &&& (slv1 ||| lv1)) = 1#1 := hDef.symm.trans hLdr'
-      have hOr1 : (slv1 ||| lv1) = 1#1 := ((bv1_and_eq_one_iff _ _).mp hLdr'').2
-      have hM := hWbMmu (by
-        rcases bv1_cases lv1 with hL0 | hL1
-        · rw [hL0, bv1_or_zero] at hOr1; exact Or.inl (hSlvWb hOr1)
-        · exact Or.inr hL1)
-      rw [hOr1]
-      simp only [show (BitVec.ofBool (wbStuck == 0#1) &&& BitVec.ofBool (1#1 == 0#1) != 0#1)
-        = false by rcases bv1_cases wbStuck with rfl | rfl <;> decide,
-        Bool.false_eq_true, ↓reduceIte]
-      exact hM
-  · -- 5. `DCacheStageBPubEq stageB` agreement
-    have hB1 := dcacheNext_stageB_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
-      flSingle tWays sA1 sM1 w1 rq1 te1 cl1 un1 wh1 mk1 ar1 amo1 abf1 amw1 scf1
-      exAddrLo₁ memAddrLo₁ mmuRsp₁ wbStD₁ rspD₁ flLine₁ dWays₁
-    have hB2 := dcacheNext_stageB_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
-      flSingle tWays sA2 sM2 w2 rq2 te2 cl2 un2 wh2 mk2 ar2 amo2 abf2 amw2 scf2
-      exAddrLo₂ memAddrLo₂ mmuRsp₂ wbStD₂ rspD₂ flLine₂ dWays₂
-    intro hCase
-    rw [hB1, hB2]
-    rcases hCase with ⟨hWs0, hMem1⟩ | ⟨hWs1, hWb1⟩
-    · subst hWs0
-      obtain ⟨hSa, hMa, hMm⟩ := hMem hMem1
-      subst hMa; subst hMm
-      have hSaEq : sA1 = sA2 := by
-        have h := congrArg DataCache.DCacheStageARec.toQ hSa
-        simpa [DataCache.DCacheStageARec.toQ_ofQ] using h
-      subst hSaEq
-      rcases sA1 with ⟨aRq1, aMk1, aCl1, ⟨⟩⟩
-      have hCol := hWrCol (memAddrLo₁.extractLsb' 2 10) aMk1
-      simp only [show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide, ↓reduceIte]
-      dsimp only [DCacheStageBPubEq, DataCache.DCacheStageBRec.ofQ]
-      exact ⟨rfl, rfl, congrArg (aCl1 ||| ·) hCol, rfl, rfl, rfl⟩
-    · subst hWs1
-      simp only [show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide,
-        Bool.false_eq_true, ↓reduceIte]
-      exact hWbStageB hWb1
 
 /-- Write-only `RamCmd` agreement (`wr_en`, and `(wr_mask, wr_addr, wr_data)` when `wr_en = 1#1`):
 preserves `(SyncRamState).mem` unconditionally, even when `rd_addr` differs! -/
@@ -1573,110 +1309,6 @@ theorem syncRamStep_rdReg_eq_of_cmdPubEq {a d m : Nat} {expandMask : BitVec m �
         obtain ⟨_, hWa, _⟩ := hWp hw1
         exact hHz ⟨hw1, hRa'.trans (ha2.trans hWa.symm)⟩
       rw [hr1_1 h1e hHz, hr1_2 (hRe.symm.trans h1e) hHz2, hMem, hRa']
-
-end
-
-private theorem dcacheNext_sameDc_diff_ex_tWays
-    (rst exValid memValid memStuck wbValid wbStuck wbFire memCmdRdy memRspV memRspE : BitVec 1)
-    (dc : DataCache.DataCacheState.interp)
-    (hFlDone : (DataCache.DataCacheStateRec.ofQ dc).ctrl.flusherCounter.extractLsb' 7 1 = 1#1)
-    (wbc : DataCache.DCacheWbInternal.interp)
-    (exReq : Lsu.LsuDcReq.interp) (exA₁ exA₂ memA : BitVec 12)
-    (mmuRsp : DataCache.DCacheMmuRsp.interp) (wbStD rspD : BitVec 32)
-    (flSingle : BitVec 1) (flLine : BitVec 7)
-    (dWays : QVec (BitVec 32) 4) (tWays₁ tWays₂ : QVec (BitVec 22) 4) :
-    let inA : DataCache.DCacheNextIn.interp :=
-      (rst, dc, wbc, (exValid, exA₁, exReq, ()), (memValid, memStuck, memA, mmuRsp, ()),
-       (wbValid, wbStuck, wbFire, wbStD, ()),
-       (0#1, flSingle, flLine, memCmdRdy, memRspV, rspD, memRspE, ()), (dWays, tWays₁, ()), ())
-    let inB : DataCache.DCacheNextIn.interp :=
-      (rst, dc, wbc, (exValid, exA₂, exReq, ()), (memValid, memStuck, memA, mmuRsp, ()),
-       (wbValid, wbStuck, wbFire, wbStD, ()),
-       (0#1, flSingle, flLine, memCmdRdy, memRspV, rspD, memRspE, ()), (dWays, tWays₂, ()), ())
-    let rA := DataCache.dcacheNextMod.eval inA
-    let rB := DataCache.dcacheNextMod.eval inB
-    DCacheCtrlPubEq (DataCache.DataCacheStateRec.ofQ rA.1).ctrl
-                    (DataCache.DataCacheStateRec.ofQ rB.1).ctrl ∧
-    (∀ w : Fin 4, RamCmdWrEq (qvec4Get rA.2.1.2.1 w) (qvec4Get rB.2.1.2.1 w)) ∧
-    ((exValid = 1#1 → exA₁ = exA₂) →
-      ∀ w : Fin 4, RamCmdPubEq (qvec4Get rA.2.1.2.1 w) (qvec4Get rB.2.1.2.1 w)) ∧
-    ((exA₁ = exA₂ ∨ memStuck = 1#1) →
-      (DataCache.DataCacheStateRec.ofQ rA.1).stageA =
-        (DataCache.DataCacheStateRec.ofQ rB.1).stageA) ∧
-    (DataCache.DataCacheStateRec.ofQ rA.1).stageBMmu =
-      (DataCache.DataCacheStateRec.ofQ rB.1).stageBMmu ∧
-    ((tWays₁ = tWays₂ ∨ wbStuck = 1#1) →
-      (DataCache.DataCacheStateRec.ofQ rA.1).stageB =
-        (DataCache.DataCacheStateRec.ofQ rB.1).stageB) := by
-  rcases dc with ⟨sA, sM, ⟨w_, rq, te, cl, un, wh, mk, ⟨⟩⟩,
-                  ⟨ar, av, fw, fc, fs, lr, ms, lv, lc, lw, le, lp, ⟨⟩⟩, ⟨⟩⟩
-  rcases wbc with ⟨amo, abf, slv, amw, scf, mcv, crd, ⟨⟩⟩
-  have hFlAct0 : BitVec.ofBool (fc.extractLsb' 7 1 == 0#1) = 0#1 := by
-    have hF : fc.extractLsb' 7 1 = 1#1 := hFlDone; rw [hF]; decide
-  have hC1 := dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp flSingle tWays₁
-    sA sM (w_, rq, te, cl, un, wh, mk, ()) ar (amo, abf, slv, amw, scf, mcv, crd, ())
-    exA₁ memA mmuRsp wbStD rspD flLine dWays
-  have hC2 := dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp flSingle tWays₂
-    sA sM (w_, rq, te, cl, un, wh, mk, ()) ar (amo, abf, slv, amw, scf, mcv, crd, ())
-    exA₂ memA mmuRsp wbStD rspD flLine dWays
-  have hT1 := dcacheNext_tagCmds_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp flSingle tWays₁ hFlAct0
-    sA sM (w_, rq, te, cl, un, wh, mk, ()) ar (amo, abf, slv, amw, scf, mcv, crd, ())
-    exA₁ memA mmuRsp wbStD rspD flLine dWays
-  have hT2 := dcacheNext_tagCmds_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp flSingle tWays₂ hFlAct0
-    sA sM (w_, rq, te, cl, un, wh, mk, ()) ar (amo, abf, slv, amw, scf, mcv, crd, ())
-    exA₂ memA mmuRsp wbStD rspD flLine dWays
-  have hA1 := dcacheNext_stageA_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp slv mcv crd flSingle tWays₁
-    sA sM w_ rq te cl un wh mk ar amo abf amw scf exA₁ memA mmuRsp wbStD rspD flLine dWays
-  have hA2 := dcacheNext_stageA_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp slv mcv crd flSingle tWays₂
-    sA sM w_ rq te cl un wh mk ar amo abf amw scf exA₂ memA mmuRsp wbStD rspD flLine dWays
-  have hM1 := dcacheNext_stageBMmu_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp slv mcv crd flSingle tWays₁
-    sA sM (w_, rq, te, cl, un, wh, mk, ()) ar amo abf amw scf
-    exA₁ memA mmuRsp wbStD rspD flLine dWays
-  have hM2 := dcacheNext_stageBMmu_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp slv mcv crd flSingle tWays₂
-    sA sM (w_, rq, te, cl, un, wh, mk, ()) ar amo abf amw scf
-    exA₂ memA mmuRsp wbStD rspD flLine dWays
-  have hB1 := dcacheNext_stageB_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp slv mcv crd flSingle tWays₁
-    sA sM w_ rq te cl un wh mk ar amo abf amw scf exA₁ memA mmuRsp wbStD rspD flLine dWays
-  have hB2 := dcacheNext_stageB_eval rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq av fw fc fs lr ms lv lc lw le lp slv mcv crd flSingle tWays₂
-    sA sM w_ rq te cl un wh mk ar amo abf amw scf exA₂ memA mmuRsp wbStD rspD flLine dWays
-  dsimp only
-  refine ⟨⟨hC1.1.trans hC2.1.symm, hC1.2.1.trans hC2.2.1.symm, hC1.2.2.1.trans hC2.2.2.1.symm,
-      hC1.2.2.2.1.trans hC2.2.2.2.1.symm, hC1.2.2.2.2.1.trans hC2.2.2.2.2.1.symm,
-      hC1.2.2.2.2.2.1.trans hC2.2.2.2.2.2.1.symm,
-      hC1.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.1.symm,
-      hC1.2.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.2.1.symm,
-      hC1.2.2.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.2.2.1.symm,
-      hC1.2.2.2.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.2.2.2.1.symm,
-      hC1.2.2.2.2.2.2.2.2.2.2.trans hC2.2.2.2.2.2.2.2.2.2.2.symm⟩,
-    fun w => ?_, fun hEx w => ?_, fun hOr => ?_, hM1.trans hM2.symm, fun hOr => ?_⟩
-  · rw [hT1, hT2]
-    rcases fin4_cases w with rfl | rfl | rfl | rfl <;> exact ⟨rfl, fun _ => ⟨rfl, rfl, rfl⟩⟩
-  · rw [hT1, hT2]
-    have hRd : exValid &&& BitVec.ofBool (memStuck == 0#1) = 1#1 →
-        exA₁.extractLsb' 5 7 = exA₂.extractLsb' 5 7 := fun h =>
-      congrArg (BitVec.extractLsb' 5 7) (hEx ((bv1_and_eq_one_iff _ _).mp h).1)
-    rcases fin4_cases w with rfl | rfl | rfl | rfl <;>
-      exact ⟨rfl, fun _ => ⟨rfl, rfl, rfl⟩, rfl, hRd⟩
-  · rw [hA1, hA2]
-    rcases hOr with rfl | rfl
-    · rfl
-    · simp
-  · rw [hB1, hB2]
-    rcases hOr with rfl | rfl
-    · rfl
-    · simp
-
-public section
 
 /-- `DataCache.dcacheNextMod` with speculative-shadow tolerance. -/
 theorem dcacheNext_pubEq_ns
@@ -1737,42 +1369,254 @@ theorem dcacheNext_pubEq_ns
     (((wbStuck = 0#1 ∧ memValid = 1#1) ∨ (wbStuck = 1#1 ∧ wbValid = 1#1)) →
       DCacheStageBPubEq (DataCache.DataCacheStateRec.ofQ r₁.1).stageB
                         (DataCache.DataCacheStateRec.ofQ r₂.1).stageB) := by
-  have hMid := dcacheNext_pubEq hCtrl hFlDone rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE exReq exAddrLo₁ exAddrLo₁ memAddrLo₁ memAddrLo₂ mmuRsp₁ mmuRsp₂
-    wbStD₁ wbStD₂ rspD₁ rspD₂ wbComb₁ wbComb₂ dWays₁ dWays₂ tWays₁ hWbComb (fun _ => rfl)
-    hMem hWbMmu hWbStageB flLine₁ flLine₂ flSingle
-  have hFlDone₂ :
-      (DataCache.DataCacheStateRec.ofQ dc₂).ctrl.flusherCounter.extractLsb' 7 1 = 1#1 := by
-    rw [← hCtrl.2.2.1]; exact hFlDone
-  have hDiff := dcacheNext_sameDc_diff_ex_tWays rst exValid memValid memStuck wbValid wbStuck wbFire
-    memCmdRdy memRspV memRspE dc₂ hFlDone₂ wbComb₂ exReq exAddrLo₁ exAddrLo₂ memAddrLo₂ mmuRsp₂
-    wbStD₂ rspD₂ flSingle flLine₂ dWays₂ tWays₁ tWays₂
-  obtain ⟨c1, d1⟩ := hMid; obtain ⟨c2, d2⟩ := hDiff
-  refine ⟨⟨c1.1.trans c2.1, c1.2.1.trans c2.2.1, c1.2.2.1.trans c2.2.2.1,
-      c1.2.2.2.1.trans c2.2.2.2.1, c1.2.2.2.2.1.trans c2.2.2.2.2.1,
-      c1.2.2.2.2.2.1.trans c2.2.2.2.2.2.1, c1.2.2.2.2.2.2.1.trans c2.2.2.2.2.2.2.1,
-      c1.2.2.2.2.2.2.2.1.trans c2.2.2.2.2.2.2.2.1,
-      c1.2.2.2.2.2.2.2.2.1.trans c2.2.2.2.2.2.2.2.2.1,
-      c1.2.2.2.2.2.2.2.2.2.1.trans c2.2.2.2.2.2.2.2.2.2.1,
-      c1.2.2.2.2.2.2.2.2.2.2.trans c2.2.2.2.2.2.2.2.2.2.2⟩,
-    fun w => ?_, fun hEx w => ?_, fun hOr => ?_,
-    fun hOr => (d1.2.2.1 hOr).trans d2.2.2.2.1, fun hOr => ?_⟩
-  · have h1 := d1.1 w; have h2 := d2.1 w
-    exact ⟨h1.1.trans h2.1, fun hW => by
-      obtain ⟨a1, b1, e1⟩ := h1.2.1 hW; obtain ⟨a2, b2, e2⟩ := h2.2 (h1.1.symm.trans hW)
-      exact ⟨a1.trans a2, b1.trans b2, e1.trans e2⟩⟩
-  · have h1 := d1.1 w; have h2 := d2.2.1 hEx w
-    exact ⟨h1.1.trans h2.1, fun hW => by
-      obtain ⟨a1, b1, e1⟩ := h1.2.1 hW; obtain ⟨a2, b2, e2⟩ := h2.2.1 (h1.1.symm.trans hW)
-      exact ⟨a1.trans a2, b1.trans b2, e1.trans e2⟩,
-      h1.2.2.1.trans h2.2.2.1, fun hR => (h1.2.2.2 hR).trans (h2.2.2.2 (h1.2.2.1.symm.trans hR))⟩
-  · rcases hOr with ⟨hMs0, hEv1, hExEq⟩ | ⟨hMs1, hMv1⟩
-    · exact (d1.2.1 (Or.inl ⟨hMs0, hEv1⟩)).trans (d2.2.2.1 (Or.inl hExEq))
-    · exact (d1.2.1 (Or.inr ⟨hMs1, hMv1⟩)).trans (d2.2.2.1 (Or.inr hMs1))
-  · have h1 := d1.2.2.2 hOr
-    rcases hOr with ⟨_, hMv1⟩ | ⟨hWs1, _⟩
-    · rw [← d2.2.2.2.2 (Or.inl (hTagWays hMv1))]; exact h1
-    · rw [← d2.2.2.2.2 (Or.inr hWs1)]; exact h1
+  rcases dc₁ with ⟨sA1, sM1, ⟨w1, rq1, te1, cl1, un1, wh1, mk1, ⟨⟩⟩,
+                   ⟨ar1, av1, fw1, fc1, fs1, lr1, ms1, lv1, lc1, lw1, le1, lp1, ⟨⟩⟩, ⟨⟩⟩
+  rcases dc₂ with ⟨sA2, sM2, ⟨w2, rq2, te2, cl2, un2, wh2, mk2, ⟨⟩⟩,
+                   ⟨ar2, av2, fw2, fc2, fs2, lr2, ms2, lv2, lc2, lw2, le2, lp2, ⟨⟩⟩, ⟨⟩⟩
+  rcases wbComb₁ with ⟨amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ⟨⟩⟩
+  rcases wbComb₂ with ⟨amo2, abf2, slv2, amw2, scf2, mcv2, crd2, ⟨⟩⟩
+  rcases hCtrl with ⟨hAv, hFw, hFc, hFs, hLr, hMs, hLv, hLc, hLw, hLe, hLp⟩
+  rcases hWbComb with ⟨hSlv, hMcv, hCrd, hSlvWb, hWbC⟩
+  dsimp only [DataCache.DataCacheStateRec.ofQ, DataCache.DCacheCtrlRec.ofQ,
+    DataCache.DCacheStageBRec.ofQ, DataCache.DCacheMmuRspRec.ofQ, DCacheStageBPubEq]
+    at hAv hFw hFc hFs hLr hMs hLv hLc hLw hLe hLp hSlv hMcv hCrd hSlvWb hWbC
+      hFlDone hMem hWbMmu hWbStageB
+  subst hAv; subst hFw; subst hFc; subst hFs; subst hLr; subst hMs
+  subst hLv; subst hLc; subst hLw; subst hLe; subst hLp
+  subst hSlv; subst hMcv; subst hCrd
+  have hFlAct0 : BitVec.ofBool (fc1.extractLsb' 7 1 == 0#1) = 0#1 := by rw [hFlDone]; decide
+  have hDW :
+      let refillWr := lv1 &&& memRspV
+      let cWr1 := wbValid &&& (BitVec.ofBool (sM1.2.1 == 0#1) &&& (rq1.1 &&&
+        (BitVec.ofBool (BitVec.ofBool (wh1 == 0#4) == 0#1) &&& (BitVec.ofBool (amw1 == 0#1) &&&
+          (BitVec.ofBool (scf1 == 0#1) &&& BitVec.ofBool (abf1 == 0#1))))))
+      let cWr2 := wbValid &&& (BitVec.ofBool (sM2.2.1 == 0#1) &&& (rq2.1 &&&
+        (BitVec.ofBool (BitVec.ofBool (wh2 == 0#4) == 0#1) &&& (BitVec.ofBool (amw2 == 0#1) &&&
+          (BitVec.ofBool (scf2 == 0#1) &&& BitVec.ofBool (abf2 == 0#1))))))
+      (refillWr ||| cWr1) = (refillWr ||| cWr2) ∧
+      ((refillWr ||| cWr1) = 1#1 →
+        (if (refillWr != 0#1) = true then lw1 else wh1) =
+          (if (refillWr != 0#1) = true then lw1 else wh2) ∧
+        (if (refillWr != 0#1) = true then
+          BitVec.cast (by decide : 7 + 3 = 10) (sM1.1.extractLsb' 5 7 ++ lc1)
+          else sM1.1.extractLsb' 2 10) =
+        (if (refillWr != 0#1) = true then
+          BitVec.cast (by decide : 7 + 3 = 10) (sM2.1.extractLsb' 5 7 ++ lc1)
+          else sM2.1.extractLsb' 2 10) ∧
+        (if (refillWr != 0#1) = true then 0xF#4 else mk1) =
+          (if (refillWr != 0#1) = true then 0xF#4 else mk2)) := by
+    rcases bv1_cases wbValid with rfl | rfl
+    · refine ⟨by simp, fun h => ?_⟩
+      have hRef1 : (lv1 &&& memRspV) = 1#1 := by simpa using h
+      have hLv1 : lv1 = 1#1 := ((bv1_and_eq_one_iff _ _).mp hRef1).1
+      have hPa : sM1.1 = sM2.1 :=
+        congrArg DataCache.DCacheMmuRspRec.physicalAddress (hWbMmu (Or.inr hLv1))
+      simp [hRef1, hPa]
+    · have hM := hWbMmu (Or.inl rfl)
+      obtain ⟨hRq, _, _, _, hWh, hMk⟩ := hWbStageB rfl
+      obtain ⟨hAbf, hAmw, hScf⟩ := hWbC rfl
+      have hPa : sM1.1 = sM2.1 := congrArg DataCache.DCacheMmuRspRec.physicalAddress hM
+      have hIo : sM1.2.1 = sM2.2.1 := congrArg DataCache.DCacheMmuRspRec.isIoAccess hM
+      have hWr : rq1.1 = rq2.1 := congrArg Lsu.LsuDcReqRec.wr hRq
+      subst hAbf; subst hAmw; subst hScf; subst hWh; subst hMk
+      simp [hPa, hIo, hWr]
+  have hWrCol : ∀ (addr : BitVec 10) (mask : BitVec 4),
+      let refillWr := lv1 &&& memRspV
+      let cWr1 := wbValid &&& (BitVec.ofBool (sM1.2.1 == 0#1) &&& (rq1.1 &&&
+        (BitVec.ofBool (BitVec.ofBool (wh1 == 0#4) == 0#1) &&& (BitVec.ofBool (amw1 == 0#1) &&&
+          (BitVec.ofBool (scf1 == 0#1) &&& BitVec.ofBool (abf1 == 0#1))))))
+      let cWr2 := wbValid &&& (BitVec.ofBool (sM2.2.1 == 0#1) &&& (rq2.1 &&&
+        (BitVec.ofBool (BitVec.ofBool (wh2 == 0#4) == 0#1) &&& (BitVec.ofBool (amw2 == 0#1) &&&
+          (BitVec.ofBool (scf2 == 0#1) &&& BitVec.ofBool (abf2 == 0#1))))))
+      let wv1 := refillWr ||| cWr1; let wv2 := refillWr ||| cWr2
+      let ww1 := if (refillWr != 0#1) = true then lw1 else wh1
+      let ww2 := if (refillWr != 0#1) = true then lw1 else wh2
+      let wa1 := if (refillWr != 0#1) = true then
+          BitVec.cast (by decide : 7 + 3 = 10) (sM1.1.extractLsb' 5 7 ++ lc1)
+          else sM1.1.extractLsb' 2 10
+      let wa2 := if (refillWr != 0#1) = true then
+          BitVec.cast (by decide : 7 + 3 = 10) (sM2.1.extractLsb' 5 7 ++ lc1)
+          else sM2.1.extractLsb' 2 10
+      let wm1 := if (refillWr != 0#1) = true then 0xF#4 else mk1
+      let wm2 := if (refillWr != 0#1) = true then 0xF#4 else mk2
+      (if ((wv1 &&& (BitVec.ofBool (wa1 == addr) &&&
+            BitVec.ofBool (BitVec.ofBool ((mask &&& wm1) == 0#4) == 0#1))) != 0#1) = true
+        then ww1 else 0#4) =
+      (if ((wv2 &&& (BitVec.ofBool (wa2 == addr) &&&
+            BitVec.ofBool (BitVec.ofBool ((mask &&& wm2) == 0#4) == 0#1))) != 0#1) = true
+        then ww2 else 0#4) := by
+    intro addr mask; dsimp only; rcases hDW with ⟨hWv, hWp⟩; rw [← hWv]
+    rcases bv1_cases ((lv1 &&& memRspV) ||| (wbValid &&& (BitVec.ofBool (sM1.2.1 == 0#1) &&&
+      (rq1.1 &&& (BitVec.ofBool (BitVec.ofBool (wh1 == 0#4) == 0#1) &&&
+        (BitVec.ofBool (amw1 == 0#1) &&&
+        (BitVec.ofBool (scf1 == 0#1) &&& BitVec.ofBool (abf1 == 0#1)))))))) with h0 | h1
+    · rw [h0]; simp
+    · obtain ⟨hW, hA, hM⟩ := hWp h1; rw [h1, hW, hA, hM]
+  have hC1 := dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+    memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays₁
+    sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1
+    (amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ()) exAddrLo₁ memAddrLo₁ mmuRsp₁
+    wbStD₁ rspD₁ flLine₁ dWays₁
+  have hC2 := dcacheNext_ctrl_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+    memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays₂
+    sA2 sM2 (w2, rq2, te2, cl2, un2, wh2, mk2, ()) ar2
+    (amo2, abf2, slv1, amw2, scf2, mcv1, crd1, ()) exAddrLo₂ memAddrLo₂ mmuRsp₂
+    wbStD₂ rspD₂ flLine₂ dWays₂
+  have hT1 := dcacheNext_tagCmds_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+    memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays₁
+    hFlAct0 sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1
+    (amo1, abf1, slv1, amw1, scf1, mcv1, crd1, ()) exAddrLo₁ memAddrLo₁ mmuRsp₁
+    wbStD₁ rspD₁ flLine₁ dWays₁
+  have hT2 := dcacheNext_tagCmds_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+    memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 flSingle tWays₂
+    hFlAct0 sA2 sM2 (w2, rq2, te2, cl2, un2, wh2, mk2, ()) ar2
+    (amo2, abf2, slv1, amw2, scf2, mcv1, crd1, ()) exAddrLo₂ memAddrLo₂ mmuRsp₂
+    wbStD₂ rspD₂ flLine₂ dWays₂
+  have hWayWr : ∀ (j : Nat),
+      let ldrDone := (lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)
+      let tw := if (ldrDone != 0#1) = true then lw1 else 0xF#4
+      let ta1 := if (ldrDone != 0#1) = true then sM1.1.extractLsb' 5 7 else fc1.extractLsb' 0 7
+      let ta2 := if (ldrDone != 0#1) = true then sM2.1.extractLsb' 5 7 else fc1.extractLsb' 0 7
+      let td1 := BitVec.cast (by decide : 20 + (1 + 1) = 22) (sM1.1.extractLsb' 12 20 ++
+        BitVec.cast (by decide : 1 + 1 = 2) ((le1 ||| (memRspV &&& memRspE)) ++ ldrDone))
+      let td2 := BitVec.cast (by decide : 20 + (1 + 1) = 22) (sM2.1.extractLsb' 12 20 ++
+        BitVec.cast (by decide : 1 + 1 = 2) ((le1 ||| (memRspV &&& memRspE)) ++ ldrDone))
+      RamCmdWrEq
+        ((ldrDone &&& tw.extractLsb' j 1, 0#0, ta1, td1, ()),
+         (exValid &&& BitVec.ofBool (memStuck == 0#1), exAddrLo₁.extractLsb' 5 7, ()), ())
+        ((ldrDone &&& tw.extractLsb' j 1, 0#0, ta2, td2, ()),
+         (exValid &&& BitVec.ofBool (memStuck == 0#1), exAddrLo₂.extractLsb' 5 7, ()), ()) := by
+    intro j; extract_lets ldrDone tw ta1 ta2 td1 td2
+    refine ⟨rfl, fun hWr => ?_⟩
+    have hLdr : ((lv1 &&& memRspV) &&& BitVec.ofBool (lc1 == 7#3)) = 1#1 :=
+      ((bv1_and_eq_one_iff _ _).mp hWr).1
+    have hLv1 : lv1 = 1#1 := ((bv1_and_eq_one_iff _ _).mp ((bv1_and_eq_one_iff _ _).mp hLdr).1).1
+    have hPa : sM1.1 = sM2.1 :=
+      congrArg DataCache.DCacheMmuRspRec.physicalAddress (hWbMmu (Or.inr hLv1))
+    exact ⟨rfl,
+      by dsimp only [ramCmdWr, ramWrAddr, QPath.get, QType.structGetAt, ta1, ta2]; rw [hPa],
+      by dsimp only [ramCmdWr, ramWrData, QPath.get, QType.structGetAt, td1, td2]; rw [hPa]⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have hLrSc :
+        (if ((wbValid &&& (wbFire &&& BitVec.ofBool (abf1 == 0#1))) != 0#1) = true then
+          BitVec.ofBool (rq1.1 == 0#1) &&& (rq1.2.2.1 ||| lr1) else lr1) =
+        (if ((wbValid &&& (wbFire &&& BitVec.ofBool (abf2 == 0#1))) != 0#1) = true then
+          BitVec.ofBool (rq2.1 == 0#1) &&& (rq2.2.2.1 ||| lr1) else lr1) := by
+      rcases bv1_cases wbValid with rfl | rfl
+      · simp
+      · obtain ⟨hRq, _⟩ := hWbStageB rfl; obtain ⟨hAbf, _⟩ := hWbC rfl
+        have h1 : rq1.1 = rq2.1 := congrArg Lsu.LsuDcReqRec.wr hRq
+        have h2 : rq1.2.2.1 = rq2.2.2.1 := congrArg Lsu.LsuDcReqRec.isLrsc hRq
+        rw [hAbf, h1, h2]
+    dsimp only [DCacheCtrlPubEq]
+    exact ⟨hC1.1.trans hC2.1.symm, hC1.2.1.trans hC2.2.1.symm, hC1.2.2.1.trans hC2.2.2.1.symm,
+      hC1.2.2.2.1.trans hC2.2.2.2.1.symm,
+      hC1.2.2.2.2.1.trans (by rw [hLrSc]; exact hC2.2.2.2.2.1.symm),
+      hC1.2.2.2.2.2.1.trans hC2.2.2.2.2.2.1.symm,
+      hC1.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.1.symm,
+      hC1.2.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.2.1.symm,
+      hC1.2.2.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.2.2.1.symm,
+      hC1.2.2.2.2.2.2.2.2.2.1.trans hC2.2.2.2.2.2.2.2.2.2.1.symm,
+      hC1.2.2.2.2.2.2.2.2.2.2.trans hC2.2.2.2.2.2.2.2.2.2.2.symm⟩
+  · intro w; rw [hT1, hT2]
+    rcases fin4_cases w with rfl | rfl | rfl | rfl
+    · exact hWayWr 0
+    · exact hWayWr 1
+    · exact hWayWr 2
+    · exact hWayWr 3
+  · intro hExAddr w; rw [hT1, hT2]
+    have hRd : exValid &&& BitVec.ofBool (memStuck == 0#1) = 1#1 →
+        exAddrLo₁.extractLsb' 5 7 = exAddrLo₂.extractLsb' 5 7 := fun h =>
+      congrArg (BitVec.extractLsb' 5 7) (hExAddr ((bv1_and_eq_one_iff _ _).mp h).1)
+    rcases fin4_cases w with rfl | rfl | rfl | rfl
+    · exact ⟨(hWayWr 0).1, (hWayWr 0).2, rfl, hRd⟩
+    · exact ⟨(hWayWr 1).1, (hWayWr 1).2, rfl, hRd⟩
+    · exact ⟨(hWayWr 2).1, (hWayWr 2).2, rfl, hRd⟩
+    · exact ⟨(hWayWr 3).1, (hWayWr 3).2, rfl, hRd⟩
+  · intro hCase
+    rw [dcacheNext_stageA_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+          memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
+          flSingle tWays₁ sA1 sM1 w1 rq1 te1 cl1 un1 wh1 mk1 ar1 amo1 abf1 amw1 scf1 exAddrLo₁
+          memAddrLo₁ mmuRsp₁ wbStD₁ rspD₁ flLine₁ dWays₁,
+        dcacheNext_stageA_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+          memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
+          flSingle tWays₂ sA2 sM2 w2 rq2 te2 cl2 un2 wh2 mk2 ar2 amo2 abf2 amw2 scf2 exAddrLo₂
+          memAddrLo₂ mmuRsp₂ wbStD₂ rspD₂ flLine₂ dWays₂]
+    rcases hCase with ⟨hMs0, _, hExEq⟩ | ⟨hMs1, hMem1⟩
+    · subst hMs0; subst hExEq
+      have hCol := hWrCol (exAddrLo₁.extractLsb' 2 10)
+        ((if (exReq.2.1.extractLsb' 1 1 != 0#1) = true then 15#4
+          else if (exReq.2.1.extractLsb' 0 1 != 0#1) = true then 3#4 else 1#4) <<<
+          (BitVec.setWidth 4 (exAddrLo₁.extractLsb' 0 2)).toNat)
+      simp only [show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide, ↓reduceIte, hCol]
+    · subst hMs1
+      simp only [show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]
+      exact (hMem hMem1).1
+  · intro hCase
+    have hM1 := dcacheNext_stageBMmu_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
+      flSingle tWays₁ sA1 sM1 (w1, rq1, te1, cl1, un1, wh1, mk1, ()) ar1 amo1 abf1 amw1 scf1
+      exAddrLo₁ memAddrLo₁ mmuRsp₁ wbStD₁ rspD₁ flLine₁ dWays₁
+    have hM2 := dcacheNext_stageBMmu_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+      memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
+      flSingle tWays₂ sA2 sM2 (w2, rq2, te2, cl2, un2, wh2, mk2, ()) ar2 amo2 abf2 amw2 scf2
+      exAddrLo₂ memAddrLo₂ mmuRsp₂ wbStD₂ rspD₂ flLine₂ dWays₂
+    refine hM1.trans (Eq.trans ?_ hM2.symm)
+    rcases hCase with ⟨hWs0, hMem1⟩ | ⟨hWs1, hWb1⟩ | hLdr'
+    · subst hWs0; obtain ⟨_, _, hMm⟩ := hMem hMem1; subst hMm
+      rcases bv1_cases (slv1 ||| lv1) with h0 | h1
+      · rw [h0]; simp
+      · have hM := hWbMmu (by
+          rcases bv1_cases lv1 with hL0 | hL1
+          · rw [hL0, bv1_or_zero] at h1; exact Or.inl (hSlvWb h1)
+          · exact Or.inr hL1)
+        rw [h1]
+        simp only [show (BitVec.ofBool (0#1 == 0#1) &&& BitVec.ofBool (1#1 == 0#1) != 0#1) = false
+          by decide, Bool.false_eq_true, ↓reduceIte]
+        exact hM
+    · subst hWs1
+      simp only [show (BitVec.ofBool (1#1 == 0#1) &&& BitVec.ofBool ((slv1 ||| lv1) == 0#1) != 0#1)
+        = false by rcases bv1_cases (slv1 ||| lv1) with h | h <;> simp [h],
+        Bool.false_eq_true, ↓reduceIte]
+      exact hWbMmu (Or.inl hWb1)
+    · have hLdr'' : (BitVec.ofBool ((rst ||| ((lv1 &&& memRspV) &&&
+          BitVec.ofBool (lc1 == 7#3))) == 0#1) &&& (slv1 ||| lv1)) = 1#1 :=
+        hC1.2.2.2.2.2.2.1.symm.trans hLdr'
+      have hOr1 : (slv1 ||| lv1) = 1#1 := ((bv1_and_eq_one_iff _ _).mp hLdr'').2
+      have hM := hWbMmu (by
+        rcases bv1_cases lv1 with hL0 | hL1
+        · rw [hL0, bv1_or_zero] at hOr1; exact Or.inl (hSlvWb hOr1)
+        · exact Or.inr hL1)
+      rw [hOr1]
+      simp only [show (BitVec.ofBool (wbStuck == 0#1) &&& BitVec.ofBool (1#1 == 0#1) != 0#1)
+        = false by rcases bv1_cases wbStuck with rfl | rfl <;> decide,
+        Bool.false_eq_true, ↓reduceIte]
+      exact hM
+  · intro hCase
+    rw [dcacheNext_stageB_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+          memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
+          flSingle tWays₁ sA1 sM1 w1 rq1 te1 cl1 un1 wh1 mk1 ar1 amo1 abf1 amw1 scf1
+          exAddrLo₁ memAddrLo₁ mmuRsp₁ wbStD₁ rspD₁ flLine₁ dWays₁,
+        dcacheNext_stageB_eval rst exValid memValid memStuck wbValid wbStuck wbFire
+          memCmdRdy memRspV memRspE exReq av1 fw1 fc1 fs1 lr1 ms1 lv1 lc1 lw1 le1 lp1 slv1 mcv1 crd1
+          flSingle tWays₂ sA2 sM2 w2 rq2 te2 cl2 un2 wh2 mk2 ar2 amo2 abf2 amw2 scf2
+          exAddrLo₂ memAddrLo₂ mmuRsp₂ wbStD₂ rspD₂ flLine₂ dWays₂]
+    rcases hCase with ⟨hWs0, hMem1⟩ | ⟨hWs1, hWb1⟩
+    · subst hWs0; obtain ⟨hSa, hMa, hMm⟩ := hMem hMem1; have hTw := hTagWays hMem1
+      subst hMa; subst hMm; subst hTw
+      have hSaEq : sA1 = sA2 := by
+        have h := congrArg DataCache.DCacheStageARec.toQ hSa
+        simpa [DataCache.DCacheStageARec.toQ_ofQ] using h
+      subst hSaEq; rcases sA1 with ⟨aRq1, aMk1, aCl1, ⟨⟩⟩
+      have hCol := hWrCol (memAddrLo₁.extractLsb' 2 10) aMk1
+      simp only [show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide, ↓reduceIte]
+      dsimp only [DCacheStageBPubEq, DataCache.DCacheStageBRec.ofQ]
+      exact ⟨rfl, rfl, congrArg (aCl1 ||| ·) hCol, rfl, rfl, rfl⟩
+    · subst hWs1
+      simp only [show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]
+      exact hWbStageB hWb1
 
 end
 
@@ -1836,10 +1680,10 @@ private theorem stageRegsStep_tuple_eval
       (rst, (dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ()),
        (decPc, decInst, decIsRvc, decCtrl, rs1, rs2, alu, brDo, brHi, sh, sd, mRf,
         0#1, ptwAddr, dcRef, mmuClr, ()), ())).1 = (exN, memN, wbN, pshN, ()) := by
-  dsimp only [QSeqModule.stepFn, StageRegs.qStageRegsStep, mkSeq, StageRegs.stageRegsNext,
-    PipeArb.qPipeValid, StageRegs.PipeStagesState, StageRegs.PipeStagesStateRec.qtype,
-    StageRegs.ExStage, StageRegs.ExStageRec.qtype, StageRegs.MemStage,
-    StageRegs.MemStageRec.qtype, StageRegs.WbStage, StageRegs.WbStageRec.qtype,
+  dsimp (config := { zeta := false }) only [QSeqModule.stepFn, StageRegs.qStageRegsStep, mkSeq,
+    StageRegs.stageRegsNext, PipeArb.qPipeValid, StageRegs.PipeStagesState,
+    StageRegs.PipeStagesStateRec.qtype, StageRegs.ExStage, StageRegs.ExStageRec.qtype,
+    StageRegs.MemStage, StageRegs.MemStageRec.qtype, StageRegs.WbStage, StageRegs.WbStageRec.qtype,
     StageRegs.PtwDbusShare, StageRegs.PtwDbusShareRec.qtype, StageRegs.StageArbCtrl,
     StageRegs.StageArbCtrlRec.qtype, StageRegs.StageDatapathIn, StageRegs.StageDatapathInRec.qtype,
     StageRegs.StageRegsStepIn, StageRegs.StageRegsStepInRec.qtype, StageRegs.MemInstFields,
@@ -1854,183 +1698,6 @@ private theorem stageRegsStep_tuple_eval
         (by rcases bv1_cases wS with rfl | rfl <;> rcases bv1_cases wE with rfl | rfl <;> rfl)
         (by rcases bv1_cases wS with rfl | rfl <;> rfl)))
         (Prod.ext rfl rfl)))
-
-public section
-
-/-- `StageRegs.qStageRegsStep` preserves `StageRegsPubEq` under matching arbitration,
-public instruction/PC/control inputs, and conditional branch/memory-address agreement. -/
-private theorem stageRegsNext_pubEq
-    {st₁ st₂ : StageRegs.PipeStagesState.interp}
-    (hPub : StageRegsPubEq st₁ st₂)
-    (rst : BitVec 1) (arb : StageRegs.StageArbCtrl.interp)
-    (decPc decInst : BitVec 32) (decIsRvc : BitVec 1) (decCtrl : StageRegs.ExCtrl.interp)
-    (rs1₁ rs1₂ rs2₁ rs2₂ alu₁ alu₂ sh₁ sh₂ sd₁ sd₂ mRf₁ mRf₂ : BitVec 32)
-    (brDo₁ brDo₂ : BitVec 1) (brHi₁ brHi₂ : BitVec 31)
-    (ptwAddr : BitVec 32) (dcRef mmuClr : BitVec 1)
-    (hExBr : (StageRegs.PipeStagesStateRec.ofQ st₁).ex.valid = 1#1 →
-      brDo₁ = brDo₂ ∧ (brDo₁ = 1#1 → brHi₁ = brHi₂))
-    (hExAlu : (StageRegs.PipeStagesStateRec.ofQ st₁).ex.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ st₁).ex.ctrl.mem.wb.memEn = 1#1 → alu₁ = alu₂)
-    (hMemRf : (StageRegs.PipeStagesStateRec.ofQ st₁).mem.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ st₁).mem.ctrl.wb.memEn = 1#1 → mRf₁ = mRf₂) :
-    let dp₁ : StageRegs.StageDatapathIn.interp :=
-      (decPc, decInst, decIsRvc, decCtrl, rs1₁, rs2₁, alu₁, brDo₁, brHi₁, sh₁, sd₁, mRf₁,
-       0#1, ptwAddr, dcRef, mmuClr, ())
-    let dp₂ : StageRegs.StageDatapathIn.interp :=
-      (decPc, decInst, decIsRvc, decCtrl, rs1₂, rs2₂, alu₂, brDo₂, brHi₂, sh₂, sd₂, mRf₂,
-       0#1, ptwAddr, dcRef, mmuClr, ())
-    StageRegsPubEq
-      (StageRegs.qStageRegsStep.stepFn st₁ (rst, arb, dp₁, ())).1
-      (StageRegs.qStageRegsStep.stepFn st₂ (rst, arb, dp₂, ())).1 := by
-  rcases st₁ with ⟨⟨ev1, ep1, ei1, er1, ec1, ers1_1, ers2_1, ⟨⟩⟩,
-                   ⟨mv1, mp1, mi1, mc1, mrs1_1, mbd1, mrf1, msd1, msh1, mbh1, ⟨⟩⟩,
-                   ⟨wv1, wp1, wi1, wc1, wrf1, wsd1, ⟨⟩⟩, psh1, ⟨⟩⟩
-  rcases st₂ with ⟨⟨ev2, ep2, ei2, er2, ec2, ers1_2, ers2_2, ⟨⟩⟩,
-                   ⟨mv2, mp2, mi2, mc2, mrs1_2, mbd2, mrf2, msd2, msh2, mbh2, ⟨⟩⟩,
-                   ⟨wv2, wp2, wi2, wc2, wrf2, wsd2, ⟨⟩⟩, psh2, ⟨⟩⟩
-  rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
-  rcases hPub with ⟨⟨hEv, hEp, hEi, hEr, hEc⟩, ⟨hMv, hMp, hMi, hMc, hMbr, hMrf⟩,
-    ⟨hWv, hWp, hWi, hWc, hWrf⟩, hPsh⟩
-  dsimp only [StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ] at *
-  subst hEv; subst hEp; subst hEi; subst hEr
-  have hEc' : ec1 = ec2 := by
-    have := congrArg StageRegs.ExCtrlRec.toQ hEc
-    simpa [StageRegs.ExCtrlRec.toQ_ofQ] using this
-  subst hEc'; subst hMv; subst hMp
-  have hMi' : mi1 = mi2 := by
-    have := congrArg StageRegs.MemInstFieldsRec.toQ hMi
-    simpa [StageRegs.MemInstFieldsRec.toQ_ofQ] using this
-  have hMc' : mc1 = mc2 := by
-    have := congrArg StageRegs.MemCtrlRec.toQ hMc
-    simpa [StageRegs.MemCtrlRec.toQ_ofQ] using this
-  subst hMi'; subst hMc'; subst hWv; subst hWp
-  have hWi' : wi1 = wi2 := by
-    have := congrArg StageRegs.WbInstFieldsRec.toQ hWi
-    simpa [StageRegs.WbInstFieldsRec.toQ_ofQ] using this
-  have hWc' : wc1 = wc2 := by
-    have := congrArg StageRegs.WbCtrlRec.toQ hWc
-    simpa [StageRegs.WbCtrlRec.toQ_ofQ] using this
-  have hPsh' : psh1 = psh2 := by
-    rcases psh1 with ⟨pm1, pw1, ⟨⟩⟩; rcases psh2 with ⟨pm2, pw2, ⟨⟩⟩
-    cases hPsh; rfl
-  subst hWi'; subst hWc'; subst hPsh'
-  rcases ec1 with ⟨⟨⟨e1, e2, e3, e4, e5, e6, e7, ⟨⟩⟩, e8, e9, e10, e11, ⟨⟩⟩, erest⟩
-  rw [stageRegsStep_tuple_eval rst dV dM exS exM exR mS mM mR wS wR wE decPc decInst decIsRvc
-        decCtrl ptwAddr dcRef mmuClr ev1 ep1 ei1 er1 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 erest
-        mv1 mp1 mi1 mc1 wv1 wp1 wi1 wc1 psh1
-        ers1_1 ers2_1 mrs1_1 mrf1 msd1 msh1 wrf1 wsd1 rs1₁ rs2₁ alu₁ sh₁ sd₁ mRf₁
-        mbd1 brDo₁ mbh1 brHi₁,
-      stageRegsStep_tuple_eval rst dV dM exS exM exR mS mM mR wS wR wE decPc decInst decIsRvc
-        decCtrl ptwAddr dcRef mmuClr ev1 ep1 ei1 er1 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 erest
-        mv1 mp1 mi1 mc1 wv1 wp1 wi1 wc1 psh1
-        ers1_2 ers2_2 mrs1_2 mrf2 msd2 msh2 wrf2 wsd2 rs1₂ rs2₂ alu₂ sh₂ sd₂ mRf₂
-        mbd2 brDo₂ mbh2 brHi₂]
-  dsimp only [StageRegsPubEq, StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ]
-  refine ⟨⟨rfl, by rcases bv1_cases exS with rfl | rfl <;> rfl,
-    by rcases bv1_cases exS with rfl | rfl <;> rfl,
-    by rcases bv1_cases exS with rfl | rfl <;> rfl,
-    by rcases bv1_cases exS with rfl | rfl <;> rfl⟩,
-    ⟨rfl, by rcases bv1_cases mS with rfl | rfl <;> rfl,
-     by rcases bv1_cases mS with rfl | rfl <;> rfl,
-     by rcases bv1_cases mS with rfl | rfl <;> rfl, ?_, ?_⟩,
-    ⟨rfl, rfl, by rcases bv1_cases wS with rfl | rfl <;> rfl,
-     by rcases bv1_cases wS with rfl | rfl <;> rfl, ?_⟩, rfl⟩
-  · intro hMv'
-    rcases bv1_cases rst with rfl | rfl
-    · rcases bv1_cases mS with rfl | rfl
-      · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-          show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide] at hMv' ⊢
-        obtain ⟨hBd, hBh⟩ := hExBr ((bv1_and_eq_one_iff _ _).mp hMv').1
-        exact ⟨hBd, hBh⟩
-      · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-          show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide] at hMv' ⊢
-        exact hMbr ((bv1_and_eq_one_iff _ _).mp hMv').2
-    · simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte] at hMv'
-      exact absurd hMv' (by decide)
-  · intro hMv' hMen'
-    rcases bv1_cases rst with rfl | rfl
-    · rcases bv1_cases mS with rfl | rfl
-      · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-          show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide] at hMv' hMen' ⊢
-        exact hExAlu ((bv1_and_eq_one_iff _ _).mp hMv').1 hMen'
-      · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-          show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide] at hMv' hMen' ⊢
-        exact hMrf ((bv1_and_eq_one_iff _ _).mp hMv').2 hMen'
-    · simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte] at hMv'
-      exact absurd hMv' (by decide)
-  · intro hWv' hWen'
-    rcases bv1_cases rst with rfl | rfl
-    · rcases bv1_cases wS with rfl | rfl
-      · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-          show (BitVec.ofBool (0#1 == 0#1) != 0#1) = true by decide] at hWv' hWen' ⊢
-        exact hMemRf ((bv1_and_eq_one_iff _ _).mp hWv').1 hWen'
-      · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte,
-          show (BitVec.ofBool (1#1 == 0#1) != 0#1) = false by decide] at hWv' hWen' ⊢
-        exact hWrf ((bv1_and_eq_one_iff _ _).mp hWv').2 hWen'
-    · simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte] at hWv'
-      exact absurd hWv' (by decide)
-
-end
-
-private theorem stageRegsPubEq_trans {a b c : StageRegs.PipeStagesState.interp}
-    (h1 : StageRegsPubEq a b) (h2 : StageRegsPubEq b c) : StageRegsPubEq a c :=
-  ⟨⟨h1.1.1.trans h2.1.1, h1.1.2.1.trans h2.1.2.1, h1.1.2.2.1.trans h2.1.2.2.1,
-    h1.1.2.2.2.1.trans h2.1.2.2.2.1, h1.1.2.2.2.2.trans h2.1.2.2.2.2⟩,
-   ⟨h1.2.1.1.trans h2.2.1.1, h1.2.1.2.1.trans h2.2.1.2.1, h1.2.1.2.2.1.trans h2.2.1.2.2.1,
-    h1.2.1.2.2.2.1.trans h2.2.1.2.2.2.1,
-    fun hV => by
-      have p1 := h1.2.1.2.2.2.2.1 hV
-      have p2 := h2.2.1.2.2.2.2.1 (h1.2.1.1.symm.trans hV)
-      exact ⟨p1.1.trans p2.1, fun hB => (p1.2 hB).trans (p2.2 (p1.1.symm.trans hB))⟩,
-    fun hV hM => (h1.2.1.2.2.2.2.2 hV hM).trans
-      (h2.2.1.2.2.2.2.2 (h1.2.1.1.symm.trans hV) (by rw [← h1.2.1.2.2.2.1]; exact hM))⟩,
-   ⟨h1.2.2.1.1.trans h2.2.2.1.1, h1.2.2.1.2.1.trans h2.2.2.1.2.1,
-    h1.2.2.1.2.2.1.trans h2.2.2.1.2.2.1, h1.2.2.1.2.2.2.1.trans h2.2.2.1.2.2.2.1,
-    fun hV hM => (h1.2.2.1.2.2.2.2 hV hM).trans
-      (h2.2.2.1.2.2.2.2 (h1.2.2.1.1.symm.trans hV) (by rw [← h1.2.2.1.2.2.2.1]; exact hM))⟩,
-   h1.2.2.2.trans h2.2.2.2⟩
-
-private theorem stageRegsNext_exM0_indep
-    (st : StageRegs.PipeStagesState.interp)
-    (rst dV dM exS exR mS mM mR wS wR wE : BitVec 1)
-    (decPc decInst : BitVec 32) (decIsRvc : BitVec 1) (decCtrl : StageRegs.ExCtrl.interp)
-    (rs1 rs2 sh sd mRf ptwAddr : BitVec 32) (dcRef mmuClr : BitVec 1)
-    (a1 a2 : BitVec 32) (b1 b2 : BitVec 1) (h1 h2 : BitVec 31) :
-    let arb : StageRegs.StageArbCtrl.interp := (dV, dM, exS, 0#1, exR, mS, mM, mR, wS, wR, wE, ())
-    let r1 := (StageRegs.qStageRegsStep.stepFn st
-      (rst, arb, (decPc, decInst, decIsRvc, decCtrl, rs1, rs2, a1, b1, h1, sh, sd, mRf,
-       0#1, ptwAddr, dcRef, mmuClr, ()), ())).1
-    let r2 := (StageRegs.qStageRegsStep.stepFn st
-      (rst, arb, (decPc, decInst, decIsRvc, decCtrl, rs1, rs2, a2, b2, h2, sh, sd, mRf,
-       0#1, ptwAddr, dcRef, mmuClr, ()), ())).1
-    StageRegsPubEq r1 r2 := by
-  rcases st with ⟨⟨ev, ep, ei, er,
-                    ⟨⟨⟨e1, e2, e3, e4, e5, e6, e7, ⟨⟩⟩, e8, e9, e10, e11, ⟨⟩⟩, erest⟩,
-                    ers1, ers2, ⟨⟩⟩,
-                  ⟨mv, mp, mi, mc, mrs1, mbd, mrf, msd, msh, mbh, ⟨⟩⟩,
-                  ⟨wv, wp, wi, wc, wrf, wsd, ⟨⟩⟩, psh, ⟨⟩⟩
-  change StageRegsPubEq _ _
-  rw [stageRegsStep_tuple_eval rst dV dM exS 0#1 exR mS mM mR wS wR wE decPc decInst decIsRvc
-        decCtrl ptwAddr dcRef mmuClr ev ep ei er e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 erest
-        mv mp mi mc wv wp wi wc psh ers1 ers2 mrs1 mrf msd msh wrf wsd rs1 rs2 a1 sh sd mRf
-        mbd b1 mbh h1,
-      stageRegsStep_tuple_eval rst dV dM exS 0#1 exR mS mM mR wS wR wE decPc decInst decIsRvc
-        decCtrl ptwAddr dcRef mmuClr ev ep ei er e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 erest
-        mv mp mi mc wv wp wi wc psh ers1 ers2 mrs1 mrf msd msh wrf wsd rs1 rs2 a2 sh sd mRf
-        mbd b2 mbh h2]
-  dsimp only [StageRegsPubEq, StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ]
-  rcases bv1_cases mS with rfl | rfl
-  · refine ⟨⟨rfl, rfl, rfl, rfl, rfl⟩,
-      ⟨rfl, rfl, rfl, rfl,
-       fun hV => by rcases bv1_cases rst with rfl | rfl <;> simp at hV,
-       fun hV _ => by rcases bv1_cases rst with rfl | rfl <;> simp at hV⟩,
-      ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩, rfl⟩
-  · refine ⟨⟨rfl, rfl, rfl, rfl, rfl⟩,
-      ⟨rfl, rfl, rfl, rfl, fun _ => ⟨rfl, fun _ => rfl⟩, fun _ _ => rfl⟩,
-      ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩, rfl⟩
 
 public section
 
@@ -2060,19 +1727,78 @@ theorem stageRegsNext_pubEq_ns
     StageRegsPubEq
       (StageRegs.qStageRegsStep.stepFn st₁ (rst, arb, dp₁, ())).1
       (StageRegs.qStageRegsStep.stepFn st₂ (rst, arb, dp₂, ())).1 := by
+  rcases st₁ with ⟨⟨ev1, ep1, ei1, er1, ec1, ers1_1, ers2_1, ⟨⟩⟩,
+                   ⟨mv1, mp1, mi1, mc1, mrs1_1, mbd1, mrf1, msd1, msh1, mbh1, ⟨⟩⟩,
+                   ⟨wv1, wp1, wi1, wc1, wrf1, wsd1, ⟨⟩⟩, psh1, ⟨⟩⟩
+  rcases st₂ with ⟨⟨ev2, ep2, ei2, er2, ec2, ers1_2, ers2_2, ⟨⟩⟩,
+                   ⟨mv2, mp2, mi2, mc2, mrs1_2, mbd2, mrf2, msd2, msh2, mbh2, ⟨⟩⟩,
+                   ⟨wv2, wp2, wi2, wc2, wrf2, wsd2, ⟨⟩⟩, psh2, ⟨⟩⟩
   rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
-  rcases bv1_cases exM with rfl | rfl
-  · exact stageRegsPubEq_trans
-      (stageRegsNext_pubEq hPub rst (dV, dM, exS, 0#1, exR, mS, mM, mR, wS, wR, wE, ())
-        decPc decInst decIsRvc decCtrl rs1₁ rs1₂ rs2₁ rs2₂ alu₁ alu₁ sh₁ sh₂ sd₁ sd₂ mRf₁ mRf₂
-        brDo₁ brDo₁ brHi₁ brHi₁ ptwAddr dcRef mmuClr
-        (fun _ => ⟨rfl, fun _ => rfl⟩) (fun _ _ => rfl) hMemRf)
-      (stageRegsNext_exM0_indep st₂ rst dV dM exS exR mS mM mR wS wR wE
-        decPc decInst decIsRvc decCtrl rs1₂ rs2₂ sh₂ sd₂ mRf₂ ptwAddr dcRef mmuClr
-        alu₁ alu₂ brDo₁ brDo₂ brHi₁ brHi₂)
-  · exact stageRegsNext_pubEq hPub rst (dV, dM, exS, 1#1, exR, mS, mM, mR, wS, wR, wE, ())
-      decPc decInst decIsRvc decCtrl rs1₁ rs1₂ rs2₁ rs2₂ alu₁ alu₂ sh₁ sh₂ sd₁ sd₂ mRf₁ mRf₂
-      brDo₁ brDo₂ brHi₁ brHi₂ ptwAddr dcRef mmuClr (hExBr rfl) (hExAlu rfl) hMemRf
+  rcases hPub with ⟨⟨hEv, hEp, hEi, hEr, hEc⟩, ⟨hMv, hMp, hMi, hMc, hMbr, hMrf⟩,
+    ⟨hWv, hWp, hWi, hWc, hWrf⟩, hPsh⟩
+  dsimp only [StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
+    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ] at *
+  subst hEv; subst hEp; subst hEi; subst hEr
+  have hEc' : ec1 = ec2 := by
+    simpa [StageRegs.ExCtrlRec.toQ_ofQ] using congrArg StageRegs.ExCtrlRec.toQ hEc
+  have hMi' : mi1 = mi2 := by
+    simpa [StageRegs.MemInstFieldsRec.toQ_ofQ] using congrArg StageRegs.MemInstFieldsRec.toQ hMi
+  have hMc' : mc1 = mc2 := by
+    simpa [StageRegs.MemCtrlRec.toQ_ofQ] using congrArg StageRegs.MemCtrlRec.toQ hMc
+  have hWi' : wi1 = wi2 := by
+    simpa [StageRegs.WbInstFieldsRec.toQ_ofQ] using congrArg StageRegs.WbInstFieldsRec.toQ hWi
+  have hWc' : wc1 = wc2 := by
+    simpa [StageRegs.WbCtrlRec.toQ_ofQ] using congrArg StageRegs.WbCtrlRec.toQ hWc
+  have hPsh' : psh1 = psh2 := by
+    rcases psh1 with ⟨pm1, pw1, ⟨⟩⟩; rcases psh2 with ⟨pm2, pw2, ⟨⟩⟩; cases hPsh; rfl
+  subst hEc' hMv hMp hMi' hMc' hWv hWp hWi' hWc' hPsh'
+  rcases ec1 with ⟨⟨⟨e1, e2, e3, e4, e5, e6, e7, ⟨⟩⟩, e8, e9, e10, e11, ⟨⟩⟩, erest⟩
+  rw [stageRegsStep_tuple_eval rst dV dM exS exM exR mS mM mR wS wR wE decPc decInst decIsRvc
+        decCtrl ptwAddr dcRef mmuClr ev1 ep1 ei1 er1 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 erest
+        mv1 mp1 mi1 mc1 wv1 wp1 wi1 wc1 psh1
+        ers1_1 ers2_1 mrs1_1 mrf1 msd1 msh1 wrf1 wsd1 rs1₁ rs2₁ alu₁ sh₁ sd₁ mRf₁
+        mbd1 brDo₁ mbh1 brHi₁,
+      stageRegsStep_tuple_eval rst dV dM exS exM exR mS mM mR wS wR wE decPc decInst decIsRvc
+        decCtrl ptwAddr dcRef mmuClr ev1 ep1 ei1 er1 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 erest
+        mv1 mp1 mi1 mc1 wv1 wp1 wi1 wc1 psh1
+        ers1_2 ers2_2 mrs1_2 mrf2 msd2 msh2 wrf2 wsd2 rs1₂ rs2₂ alu₂ sh₂ sd₂ mRf₂
+        mbd2 brDo₂ mbh2 brHi₂]
+  dsimp only [StageRegsPubEq, StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
+    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ]
+  have h0f : (0#1 != 0#1) = false := by decide
+  have h1t : (1#1 != 0#1) = true := by decide
+  have hb0 : (BitVec.ofBool (0#1 == 0#1) != 0#1) = true := by decide
+  have hb1 : (BitVec.ofBool (1#1 == 0#1) != 0#1) = false := by decide
+  refine ⟨⟨rfl, by rcases bv1_cases exS with rfl | rfl <;> rfl,
+    by rcases bv1_cases exS with rfl | rfl <;> rfl,
+    by rcases bv1_cases exS with rfl | rfl <;> rfl,
+    by rcases bv1_cases exS with rfl | rfl <;> rfl⟩,
+    ⟨rfl, by rcases bv1_cases mS with rfl | rfl <;> rfl,
+     by rcases bv1_cases mS with rfl | rfl <;> rfl,
+     by rcases bv1_cases mS with rfl | rfl <;> rfl, ?_, ?_⟩,
+    ⟨rfl, rfl, by rcases bv1_cases wS with rfl | rfl <;> rfl,
+     by rcases bv1_cases wS with rfl | rfl <;> rfl, ?_⟩, rfl⟩
+  · intro hMv'; rcases bv1_cases rst with rfl | rfl
+    · rcases bv1_cases mS with rfl | rfl
+      · simp only [h0f, Bool.false_eq_true, ↓reduceIte, hb0] at hMv' ⊢
+        obtain ⟨hEv1, hExM1⟩ := (bv1_and_eq_one_iff _ _).mp hMv'; exact hExBr hExM1 hEv1
+      · simp only [h0f, Bool.false_eq_true, ↓reduceIte, hb1] at hMv' ⊢
+        exact hMbr ((bv1_and_eq_one_iff _ _).mp hMv').2
+    · simp only [h1t, ↓reduceIte] at hMv'; exact absurd hMv' (by decide)
+  · intro hMv' hMen'; rcases bv1_cases rst with rfl | rfl
+    · rcases bv1_cases mS with rfl | rfl
+      · simp only [h0f, Bool.false_eq_true, ↓reduceIte, hb0] at hMv' hMen' ⊢
+        obtain ⟨hEv1, hExM1⟩ := (bv1_and_eq_one_iff _ _).mp hMv'; exact hExAlu hExM1 hEv1 hMen'
+      · simp only [h0f, Bool.false_eq_true, ↓reduceIte, hb1] at hMv' hMen' ⊢
+        exact hMrf ((bv1_and_eq_one_iff _ _).mp hMv').2 hMen'
+    · simp only [h1t, ↓reduceIte] at hMv'; exact absurd hMv' (by decide)
+  · intro hWv' hWen'; rcases bv1_cases rst with rfl | rfl
+    · rcases bv1_cases wS with rfl | rfl
+      · simp only [h0f, Bool.false_eq_true, ↓reduceIte, hb0] at hWv' hWen' ⊢
+        exact hMemRf ((bv1_and_eq_one_iff _ _).mp hWv').1 hWen'
+      · simp only [h0f, Bool.false_eq_true, ↓reduceIte, hb1] at hWv' hWen' ⊢
+        exact hWrf ((bv1_and_eq_one_iff _ _).mp hWv').2 hWen'
+    · simp only [h1t, ↓reduceIte] at hWv'; exact absurd hWv' (by decide)
 
 /-- `CsrTrap.csrTrapEarlyMod` data-independence: when `wb.isValid && wb.memEnable = 0#1`,
 `dcacheMmuException`, `dcacheAccessError`, and `dcacheUnaligned` are completely masked out. -/
@@ -2149,21 +1875,25 @@ theorem csrTrapNext_pubEq
       a).interp) = fDec
     generalize (fun i => (CsrTrap.irqArbBody (var := QType.interp) (fn := QType.interpFn)
       i).interp) = fArb
-    rcases hC with rfl | rfl <;> rcases hW with rfl | ⟨rfl, rfl, rfl⟩ <;>
-    · dsimp only [CsrTrap.csrTrapNextBody, CsrTrap.updateTrapRegs, CsrTrap.updStatusIe,
-        CsrTrap.updStatusPie, CsrTrap.updCounter64, CsrTrap.csrWr, CsrTrap.csrWr2,
-        CsrTrap.CsrTrapNextIn, CsrTrap.CsrTrapNextInRec.qtype,
-        CsrTrap.CsrTrapEarlyOut, CsrTrap.CsrTrapEarlyOutRec.qtype,
-        CsrTrap.CsrRmwOut, CsrTrap.CsrRmwOutRec.qtype,
-        CsrTrap.CsrExecuteNextIn, CsrTrap.CsrExecuteNextInRec.qtype,
-        CsrTrap.CsrWbNextIn, CsrTrap.CsrWbNextInRec.qtype,
-        QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-        QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QExpr.btrue, QExpr.bfalse]
-      simp only [↓reduceIte, Bool.false_eq_true]
-      dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get]
-      simp only [↓reduceIte,
-        bv1_zero_and, bv1_and_zero, bv1_zero_or, bv1_or_zero,
-        show (0#1 != 0#1) = false by decide, Bool.false_eq_true]; rfl
+    dsimp only [CsrTrap.csrTrapNextBody, CsrTrap.updateTrapRegs, CsrTrap.updStatusIe,
+      CsrTrap.updStatusPie, CsrTrap.updCounter64, CsrTrap.csrWr, CsrTrap.csrWr2,
+      CsrTrap.CsrTrapNextIn, CsrTrap.CsrTrapNextInRec.qtype, CsrTrap.CsrTrapEarlyOut,
+      CsrTrap.CsrTrapEarlyOutRec.qtype, CsrTrap.CsrRmwOut, CsrTrap.CsrRmwOutRec.qtype,
+      CsrTrap.CsrExecuteNextIn, CsrTrap.CsrExecuteNextInRec.qtype, CsrTrap.CsrWbNextIn,
+      CsrTrap.CsrWbNextInRec.qtype, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp,
+      QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QExpr.btrue,
+      QExpr.bfalse]
+    simp only [↓reduceIte, Bool.false_eq_true]
+    dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get]
+    rcases hC with rfl | rfl <;> rcases hW with rfl | ⟨rfl, rfl, rfl⟩
+    · simp only [bv1_zero_and, bv1_zero_or, show (0#1 != 0#1) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]; rfl
+    · simp only [bv1_zero_and, show (0#1 != 0#1) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]; rfl
+    · simp only [bv1_zero_and, bv1_and_zero, bv1_zero_or, show (0#1 != 0#1) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]; rfl
+    · simp only [bv1_zero_and, bv1_and_zero, show (0#1 != 0#1) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]; rfl
   exact hUnf exV exIsCsr wbDcE wdata₁ wdata₂ badAddr₁ badAddr₂ dcMmu₁ dcMmu₂ dcUna₁ dcUna₂
     (by rcases bv1_cases exV with rfl | rfl; exact Or.inl rfl; exact Or.inr (hNoCsr rfl))
     (by rcases bv1_cases wbDcE with rfl | rfl; exact Or.inl rfl; exact Or.inr (hWbExc rfl))
@@ -2309,13 +2039,14 @@ theorem mmuNext_pubEq
     dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
       QType.structGetAt, QType.structUpdAt, Mmu.UpdWayIn.qtype, QType.default, QType.defaultStruct]
     exact hW0 (BitVec.ofNat 3 k) x
+  dsimp (config := { zeta := false }) only [Mmu.stepPtwBody, Mmu.sv32PtwArb, Mmu.MmuState.qtype,
+    Mmu.PtwStateRec.qtype, Mmu.StepPtwIn.qtype, Mmu.StepPtwOut.qtype, Mmu.UpdateBankIn.qtype,
+    Mmu.MmuLateIn.qtype, Mmu.PtwRsp.qtype, PtwState.toQ, Mmu.mkRefillEntBody, QFns.interp,
+    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QExpr.btrue, QExpr.bfalse, QType.default,
+    QType.defaultStruct]
   rcases bv1_cases rst with rfl | rfl <;>
-  · dsimp only [Mmu.stepPtwBody, Mmu.sv32PtwArb, Mmu.MmuState.qtype, Mmu.PtwStateRec.qtype,
-      Mmu.StepPtwIn.qtype, Mmu.StepPtwOut.qtype, Mmu.UpdateBankIn.qtype, Mmu.MmuLateIn.qtype,
-      Mmu.PtwRsp.qtype, PtwState.toQ, Mmu.mkRefillEntBody, QFns.interp, QEExpr.interp,
-      QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd, QType.structGetAt,
-      QType.structUpdAt, QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct]
-    simp only [bv1_zero_and, bv1_and_zero, bv1_zero_or, bv1_or_zero,
+  · simp only [bv1_zero_and, bv1_and_zero, bv1_zero_or, bv1_or_zero,
       show (0#3 == 0#3) = true by decide, show (0#3 == 2#3) = false by decide,
       show (0#1 != 0#1) = false by decide, show (1#1 != 0#1) = true by decide,
       show (0#1 == 0#1) = true by decide, show (1#1 == 0#1) = false by decide,

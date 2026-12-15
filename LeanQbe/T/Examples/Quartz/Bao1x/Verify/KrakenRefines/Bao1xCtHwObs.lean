@@ -37,7 +37,6 @@ theorems on Baochip-1x (`Core.stepCpuAclk`, `CoreBusStep`, `VexCoreBusStep`):
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -630,23 +629,23 @@ private theorem bareMMode_mmuLookup_idle
   have hCsrE := v.hW1.2.2.2.2.1
   have hSatpE : v.csrEarly.2.1.1.1 = 0#1 := by
     rw [hCsrE]
-    dsimp only [QCombModule.eval, CsrTrap.csrTrapEarlyMod, CsrTrap.csrTrapEarlyFn, QFns.interp,
-      CsrTrap.csrTrapEarlyBody, CsrTrap.CsrTrapEarlyIn, CsrTrap.CsrTrapEarlyInRec.qtype,
-      CsrTrap.CsrTrapEarlyOut, CsrTrap.CsrTrapEarlyOutRec.qtype, CsrTrap.CsrTrapState,
-      CsrTrap.CsrTrapStateRec.qtype, CsrTrap.CsrFile, CsrTrap.CsrFileRec.qtype,
-      CsrTrap.SatpState, CsrTrap.SatpStateRec.qtype, MmuCsrView, MmuCsrViewRec.qtype,
-      MmuSatp, MmuSatpRec.qtype, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
-      QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+    dsimp (config := { zeta := false }) only [QCombModule.eval, CsrTrap.csrTrapEarlyMod,
+      CsrTrap.csrTrapEarlyFn, QFns.interp, CsrTrap.csrTrapEarlyBody, CsrTrap.CsrTrapEarlyIn,
+      CsrTrap.CsrTrapEarlyInRec.qtype, CsrTrap.CsrTrapEarlyOut, CsrTrap.CsrTrapEarlyOutRec.qtype,
+      CsrTrap.CsrTrapState, CsrTrap.CsrTrapStateRec.qtype, CsrTrap.CsrFile,
+      CsrTrap.CsrFileRec.qtype, CsrTrap.SatpState, CsrTrap.SatpStateRec.qtype, MmuCsrView,
+      MmuCsrViewRec.qtype, MmuSatp, MmuSatpRec.qtype, QEExpr.interp, QExpr.interp, QPath.get,
+      QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
     exact hSatp0
   rw [hMmu, hSatpE, hGod0]
   rcases hM : cpuMmu s.1 with ⟨it, dt, ⟨ps, po, v1, v0, p1, p0, rsp, ⟨⟩⟩, ⟨⟩⟩
   have hPs0 : ps = 0#3 := by rw [hM] at hPtw0; exact hPtw0
   subst hPs0
-  dsimp only [QCombModule.eval, Mmu.mmuLookup, Mmu.mmuLookupBody, mkCombE,
-    Mmu.MmuLookupIn.qtype, Mmu.MmuLookupOut.qtype, Mmu.MmuState.qtype, Mmu.PtwStateRec.qtype,
-    Mmu.MmuCsrCtrl.qtype, Mmu.itlbRsp, Mmu.ItlbOut.qtype, Mmu.dtlbRsp, Mmu.DtlbOut.qtype,
-    Mmu.sv32Translate, Mmu.Sv32TransRes.qtype, PtwState.toQ, PrivMode.toQ, QFns.interp,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+  dsimp (config := { zeta := false }) only [QCombModule.eval, Mmu.mmuLookup, Mmu.mmuLookupBody,
+    mkCombE, Mmu.MmuLookupIn.qtype, Mmu.MmuLookupOut.qtype, Mmu.MmuState.qtype,
+    Mmu.PtwStateRec.qtype, Mmu.MmuCsrCtrl.qtype, Mmu.itlbRsp, Mmu.ItlbOut.qtype, Mmu.dtlbRsp,
+    Mmu.DtlbOut.qtype, Mmu.sv32Translate, Mmu.Sv32TransRes.qtype, PtwState.toQ, PrivMode.toQ,
+    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
   exact ⟨by decide, by simp, by simp⟩
 
@@ -658,10 +657,11 @@ theorem wbCommitEval_pubEq
     (hFault : (wbV &&& wbMen) = 1#1 → a1 = a2 ∧ m1 = m2 ∧ u1 = u2) :
     PipeArb.wbCommitEval.eval (wbV, wbMen, ptwW, rfWe, envC, dcRedo, dcHalt, a1, m1, u1, ()) =
     PipeArb.wbCommitEval.eval (wbV, wbMen, ptwW, rfWe, envC, dcRedo, dcHalt, a2, m2, u2, ()) := by
-  dsimp only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE, PipeArb.wbCommitBody,
-    PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit, PipeArb.WbCommitRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  dsimp (config := { zeta := false }) only [QCombModule.eval, PipeArb.wbCommitEval, mkCombE,
+    PipeArb.wbCommitBody, PipeArb.WbCommitIn, PipeArb.WbCommitInRec.qtype, PipeArb.WbCommit,
+    PipeArb.WbCommitRec.qtype, QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp,
+    QBinop.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
+    QType.defaultStruct]
   rcases bv1_cases (wbV &&& wbMen) with h0 | h1
   · rcases bv1_cases wbV with rfl | rfl <;> rcases bv1_cases wbMen with rfl | rfl
     · simp; rfl
@@ -718,9 +718,6 @@ private theorem coreTimingObs_eq_of_ctView
   have hIbCmd : qget((cpuAclkStepFn st₁ inp₁).2 .ibusCmd) =
                 qget((cpuAclkStepFn st₂ inp₂).2 .ibusCmd) := by
     rw [v₁.hW2.2.2.1, v₂.hW2.2.2.1, hIb]
-  have hAxi1 := v₁.hW1.2.1; have hAxi2 := v₂.hW1.2.1
-  have hCom1 := ctView_wbCommit_eq_coreWbCommit v₁
-  have hCom2 := ctView_wbCommit_eq_coreWbCommit v₂
   have hAwEq :
       (if qget(v₁.axiOut.axiAw.valid) == 1#1 then qget(v₁.axiOut.axiAw.addr) else 0#32) =
       (if qget(v₂.axiOut.axiAw.valid) == 1#1 then qget(v₂.axiOut.axiAw.addr) else 0#32) ∧
@@ -754,37 +751,24 @@ private theorem coreTimingObs_eq_of_ctView
     · obtain ⟨hA, hL, hS⟩ := hArP h1; simp [h1, hA, hL, hS]
   have hObsEqOf : ∀ (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) (v : CtStepView st inp),
       coreTimingObsOfCoreOut st (cpuAclkStepFn st inp).2 =
-        { ibusCmdValid := qget((cpuAclkStepFn st inp).2 .ibusCmd).1
-        , ibusCmdAddr  := qget((cpuAclkStepFn st inp).2 .ibusCmd).2.1
-        , ibusCmdSize  := qget((cpuAclkStepFn st inp).2 .ibusCmd).2.2.1
-        , dbusAwValid  := qget(v.axiOut.axiAw.valid)
-        , dbusAwAddr   :=
-            if qget(v.axiOut.axiAw.valid) == 1#1 then qget(v.axiOut.axiAw.addr) else 0#32
-        , dbusAwLen    :=
-            if qget(v.axiOut.axiAw.valid) == 1#1 then qget(v.axiOut.axiAw.len) else 0#8
-        , dbusAwSize   :=
-            if qget(v.axiOut.axiAw.valid) == 1#1 then qget(v.axiOut.axiAw.size) else 0#3
-        , dbusWValid   := qget(v.axiOut.axiW.valid)
-        , dbusWStrb    :=
-            if qget(v.axiOut.axiW.valid) == 1#1 then qget(v.axiOut.axiW.payload.strb) else 0#4
-        , dbusWLast    :=
-            if qget(v.axiOut.axiW.valid) == 1#1 then qget(v.axiOut.axiW.payload.last) else 0#1
-        , dbusArValid  := qget(v.axiOut.axiAr.valid)
-        , dbusArAddr   :=
-            if qget(v.axiOut.axiAr.valid) == 1#1 then qget(v.axiOut.axiAr.addr) else 0#32
-        , dbusArLen    :=
-            if qget(v.axiOut.axiAr.valid) == 1#1 then qget(v.axiOut.axiAr.len) else 0#8
-        , dbusArSize   :=
-            if qget(v.axiOut.axiAr.valid) == 1#1 then qget(v.axiOut.axiAr.size) else 0#3
-        , dbusRReady   := qget(v.axiOut.axiRReady)
-        , dbusBReady   := qget(v.axiOut.axiBReady)
-        , wbFire       := v.wbCommit.1
-        , wbPc         := (StageRegs.PipeStagesStateRec.ofQ (cpuStages st)).wb.pc } :=
-    fun st inp v => by
+        let ib := qget((cpuAclkStepFn st inp).2 .ibusCmd); let ax := v.axiOut
+        let awV := qget(ax.axiAw.valid); let wV := qget(ax.axiW.valid)
+        let arV := qget(ax.axiAr.valid)
+        ⟨ib.1, ib.2.1, ib.2.2.1, awV,
+          if awV == 1#1 then qget(ax.axiAw.addr) else 0#32,
+          if awV == 1#1 then qget(ax.axiAw.len) else 0#8,
+          if awV == 1#1 then qget(ax.axiAw.size) else 0#3,
+          wV, if wV == 1#1 then qget(ax.axiW.payload.strb) else 0#4,
+          if wV == 1#1 then qget(ax.axiW.payload.last) else 0#1,
+          arV, if arV == 1#1 then qget(ax.axiAr.addr) else 0#32,
+          if arV == 1#1 then qget(ax.axiAr.len) else 0#8,
+          if arV == 1#1 then qget(ax.axiAr.size) else 0#3,
+          qget(ax.axiRReady), qget(ax.axiBReady), v.wbCommit.1,
+          (StageRegs.PipeStagesStateRec.ofQ (cpuStages st)).wb.pc⟩ := fun st inp v => by
     rw [← v.hW1.2.1, ctView_wbCommit_eq_coreWbCommit v]; rfl
-  rw [hObsEqOf st₁ inp₁ v₁, hObsEqOf st₂ inp₂ v₂, hIbCmd,
-      hAwEq.1, hAwEq.2.1, hAwEq.2.2, hAwV, hWEq.1, hWEq.2, hWV,
-      hArEq.1, hArEq.2.1, hArEq.2.2, hArV, hRr, hBr, hWbCom, hWbPc]
+  rw [hObsEqOf st₁ inp₁ v₁, hObsEqOf st₂ inp₂ v₂]; dsimp only
+  rw [hIbCmd, hAwEq.1, hAwEq.2.1, hAwEq.2.2, hAwV, hWEq.1, hWEq.2, hWV,
+    hArEq.1, hArEq.2.1, hArEq.2.2, hArV, hRr, hBr, hWbCom, hWbPc]
 
 private theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
     (dcWbValid memCmdReady memRspValid memRspError : BitVec 1) (stD rspD : BitVec 32) :
@@ -792,25 +776,10 @@ private theorem dcacheWbComb_valid_of_cmd (dc : DataCache.DataCacheState.interp)
       (dc, dcWbValid, stD, memCmdReady, memRspValid, rspD, memRspError, ())
     (o.2.1.1 = 1#1 → dcWbValid = 1#1) ∧ (o.2.2.1.2.2.1 = 1#1 → dcWbValid = 1#1) := by
   rcases bv1_cases dcWbValid with rfl | rfl
-  · rcases dc with ⟨sA, sM, ⟨w, rq, te, cl, un, wh, mk, ⟨⟩⟩,
-                    ⟨ar, av, fw, fc, fs, lr, ms, lv, lc, lw, le, lp, ⟨⟩⟩, ⟨⟩⟩
-    dsimp only [DataCache.dcacheWbCombMod, QCombModule.eval, DataCache.dcacheWbCombFn, QFns.interp]
-    generalize (fun y => (Lsu.amoAluBody (var := QType.interp) (fn := QType.interpFn)
-      (QExpr.var y)).interp) = fAmo
-    dsimp only [DataCache.dcacheWbCombBody, Mmu.dtlbFault, DataCache.DataCacheState,
-      DataCache.DataCacheStateRec.qtype, DataCache.DCacheWbCombIn,
-      DataCache.DCacheWbCombInRec.qtype, DataCache.DCacheWbCombOut,
-      DataCache.DCacheWbCombOutRec.qtype, DataCache.DCacheStageB,
-      DataCache.DCacheStageBRec.qtype, DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
-      DataCache.DCacheMmuRsp, DataCache.DCacheMmuRspRec.qtype,
-      DataCache.DCacheCpuOut, DataCache.DCacheCpuOutRec.qtype,
-      DataCache.DCacheMemCmdOut, DataCache.DCacheMemCmdOutRec.qtype,
-      DataCache.DCacheWbInternal, DataCache.DCacheWbInternalRec.qtype,
-      Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype, Lsu.AmoAluIn, Lsu.AmoAluInRec.qtype,
-      Mmu.DtlbFaultOut.qtype, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-      QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QExpr.btrue, QExpr.bfalse, QType.default, QType.defaultStruct]
-    exact ⟨fun h => by simp at h, fun h => by simp at h⟩
+  · exact ⟨fun h => by
+        change (0#1 &&& _) = 1#1 at h; rw [bv1_zero_and] at h; exact absurd h (by decide),
+      fun h => by
+        change (0#1 &&& _) = 1#1 at h; rw [bv1_zero_and] at h; exact absurd h (by decide)⟩
   · exact ⟨fun _ => rfl, fun _ => rfl⟩
 
 private theorem jumpArb_pubEq
@@ -899,9 +868,9 @@ private theorem mmuNext_ptwRspValid_zero
   generalize (fun a => (Mmu.updateBankBody (var := QType.interp) (fn := QType.interpFn)
     (fun b => (Mmu.updWayBody (var := QType.interp) (fn := QType.interpFn) (QExpr.var b)).interp)
     (QExpr.var a)).interp) = fBank
-  dsimp only [Mmu.stepPtwBody, Mmu.sv32PtwArb, Mmu.MmuState.qtype, Mmu.PtwStateRec.qtype,
-    Mmu.StepPtwIn.qtype, Mmu.StepPtwOut.qtype, Mmu.MmuLateIn.qtype, Mmu.PtwRsp.qtype,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+  dsimp (config := { zeta := false }) only [Mmu.stepPtwBody, Mmu.sv32PtwArb, Mmu.MmuState.qtype,
+    Mmu.PtwStateRec.qtype, Mmu.StepPtwIn.qtype, Mmu.StepPtwOut.qtype, Mmu.MmuLateIn.qtype,
+    Mmu.PtwRsp.qtype, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
   exact bv1_and_zero _
 
@@ -938,59 +907,25 @@ private theorem stageRegsNext_memEn_origin_ns
      (StageRegs.PipeStagesStateRec.ofQ st').wb.ctrl.memEn = 1#1 →
      (arb.2.2.2.2.2.2.2.2.1 = 0#1 ∧ (st.2.1.1 &&& st.2.1.2.2.2.1.1.2.2.2.1) = 1#1) ∨
      (arb.2.2.2.2.2.2.2.2.1 = 1#1 ∧ (st.2.2.1.1 &&& st.2.2.1.2.2.2.1.2.2.2.1) = 1#1)) := by
-  rcases st with ⟨⟨ev, ep, ei, er,
-                     ⟨⟨⟨e1, e2, e3, e4, e5, e6, e7, ⟨⟩⟩, e8, e9, e10, e11, ⟨⟩⟩, erest⟩,
-                   ers1, ers2, ⟨⟩⟩,
-                  ⟨mv, mp, mi, ⟨⟨m1, m2, m3, m4, m5, m6, m7, ⟨⟩⟩, m8, m9, m10, m11, ⟨⟩⟩,
-                   mrs1, mbd, mrf, msd, msh, mbh, ⟨⟩⟩,
-                  ⟨wv, wp, wi, ⟨w1, w2, w3, w4, w5, w6, w7, ⟨⟩⟩, wrf, wsd, ⟨⟩⟩, psh, ⟨⟩⟩
+  rcases st with ⟨⟨ev, ep, ei, er, ⟨⟨⟨e1, e2, e3, e4, e5, e6, e7, ⟨⟩⟩, eM⟩, eR⟩, ers1, ers2, ⟨⟩⟩,
+                  mem, wb, psh, ⟨⟩⟩
   rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
-  rcases dp with ⟨dp1, dp2, dp3, dp4, dp5, dp6, dp7, dp8, dp9, dp10, dp11, dp12,
-                  dp13, dp14, dp15, dp16, ⟨⟩⟩
-  let ec : StageRegs.ExCtrlRec.qtype.interp :=
-    (((e1, e2, e3, e4, e5, e6, e7, ()), e8, e9, e10, e11, ()), erest)
-  let mc : StageRegs.MemCtrlRec.qtype.interp :=
-    ((m1, m2, m3, m4, m5, m6, m7, ()), m8, m9, m10, m11, ())
-  let wc : StageRegs.WbCtrlRec.qtype.interp := (w1, w2, w3, w4, w5, w6, w7, ())
+  let st0 : StageRegs.PipeStagesState.interp :=
+    ((ev, ep, ei, er, (((e1, e2, e3, e4, e5, e6, e7, ()), eM), eR), ers1, ers2, ()),
+     mem, wb, psh, ())
+  let st' := (StageRegs.qStageRegsStep.stepFn st0
+    (0#1, (dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ()), dp, ())).1
   have hM :
-      ((StageRegs.PipeStagesStateRec.ofQ
-        (StageRegs.qStageRegsStep.stepFn
-          ((ev, ep, ei, er, ec, ers1, ers2, ()),
-           (mv, mp, mi, mc, mrs1, mbd, mrf, msd, msh, mbh, ()),
-           (wv, wp, wi, wc, wrf, wsd, ()), psh, ())
-          (0#1, (dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ()),
-           (dp1, dp2, dp3, dp4, dp5, dp6, dp7, dp8, dp9, dp10, dp11, dp12,
-            dp13, dp14, dp15, dp16, ()), ())).1).mem.valid,
-       (StageRegs.PipeStagesStateRec.ofQ
-        (StageRegs.qStageRegsStep.stepFn
-          ((ev, ep, ei, er, ec, ers1, ers2, ()),
-           (mv, mp, mi, mc, mrs1, mbd, mrf, msd, msh, mbh, ()),
-           (wv, wp, wi, wc, wrf, wsd, ()), psh, ())
-          (0#1, (dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ()),
-           (dp1, dp2, dp3, dp4, dp5, dp6, dp7, dp8, dp9, dp10, dp11, dp12,
-            dp13, dp14, dp15, dp16, ()), ())).1).mem.ctrl.wb.memEn) =
-      (if (mS != 0#1) = true then (BitVec.ofBool (mR == 0#1) &&& mv, m4)
+      ((StageRegs.PipeStagesStateRec.ofQ st').mem.valid,
+       (StageRegs.PipeStagesStateRec.ofQ st').mem.ctrl.wb.memEn) =
+      (if (mS != 0#1) = true then (BitVec.ofBool (mR == 0#1) &&& mem.1, mem.2.2.2.1.1.2.2.2.1)
        else (ev &&& exM, e4)) := by
     rcases bv1_cases mS with rfl | rfl <;> rfl
   have hW :
-      ((StageRegs.PipeStagesStateRec.ofQ
-        (StageRegs.qStageRegsStep.stepFn
-          ((ev, ep, ei, er, ec, ers1, ers2, ()),
-           (mv, mp, mi, mc, mrs1, mbd, mrf, msd, msh, mbh, ()),
-           (wv, wp, wi, wc, wrf, wsd, ()), psh, ())
-          (0#1, (dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ()),
-           (dp1, dp2, dp3, dp4, dp5, dp6, dp7, dp8, dp9, dp10, dp11, dp12,
-            dp13, dp14, dp15, dp16, ()), ())).1).wb.valid,
-       (StageRegs.PipeStagesStateRec.ofQ
-        (StageRegs.qStageRegsStep.stepFn
-          ((ev, ep, ei, er, ec, ers1, ers2, ()),
-           (mv, mp, mi, mc, mrs1, mbd, mrf, msd, msh, mbh, ()),
-           (wv, wp, wi, wc, wrf, wsd, ()), psh, ())
-          (0#1, (dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ()),
-           (dp1, dp2, dp3, dp4, dp5, dp6, dp7, dp8, dp9, dp10, dp11, dp12,
-            dp13, dp14, dp15, dp16, ()), ())).1).wb.ctrl.memEn) =
-      (if (wS != 0#1) = true then (BitVec.ofBool (wR == 0#1) &&& wv, w4)
-       else (mv &&& mM, m4)) := by
+      ((StageRegs.PipeStagesStateRec.ofQ st').wb.valid,
+       (StageRegs.PipeStagesStateRec.ofQ st').wb.ctrl.memEn) =
+      (if (wS != 0#1) = true then (BitVec.ofBool (wR == 0#1) &&& wb.1, wb.2.2.2.1.2.2.2.1)
+       else (mem.1 &&& mM, mem.2.2.2.1.1.2.2.2.1)) := by
     rcases bv1_cases wS with rfl | rfl <;> rfl
   constructor
   · intro hMv hMm
@@ -1033,6 +968,31 @@ private theorem busCmdOfCoreOut_axi_eq {o : VexCoreOut.interp} {ax : DbusAxi.Dbu
     c.arId = qget(ax.axiAr.id) ∧ c.rReady = qget(ax.axiRReady) := by
   subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private theorem mmuNext_pubEq_of_eqs {m₁ m₂ : Mmu.MmuState.qtype.interp}
+    (hPub : MmuPubEq m₁ m₂) (hPtw0 : qget(m₁.ptw.state) = 0#3)
+    (hRsp0 : qget(m₁.ptw.rsp.valid) = 0#1) (rst : BitVec 1)
+    (comb₁ comb₂ : Mmu.MmuLookupOut.qtype.interp)
+    (hRef0 : comb₁.1.2.2.2.1 = 0#1 ∧ comb₁.2.1.2.2.2.2.2.1 = 0#1 ∧
+             comb₂.1.2.2.2.1 = 0#1 ∧ comb₂.2.1.2.2.2.2.2.1 = 0#1)
+    (l₁ l₂ : Mmu.MmuLateIn.qtype.interp)
+    (h1 : l₁.1 = l₂.1) (h2 : l₁.2.1 = l₂.2.1) (h3 : l₁.2.2.1 = l₂.2.2.1)
+    (h4 : l₁.2.2.2.1 = l₂.2.2.2.1) (h5 : l₁.2.2.2.2.1 = l₂.2.2.2.2.1)
+    (h6 : l₁.2.2.2.2.2.1 = l₂.2.2.2.2.2.1) (h7 : l₁.2.2.2.2.2.2.1 = l₂.2.2.2.2.2.2.1)
+    (h8 : l₁.2.2.2.2.2.2.2.1 = l₂.2.2.2.2.2.2.2.1)
+    (h9 : l₁.2.2.2.2.2.2.2.2.1 = l₂.2.2.2.2.2.2.2.2.1)
+    (h10 : l₁.2.2.2.2.2.2.2.2.2.1 = l₂.2.2.2.2.2.2.2.2.2.1)
+    (h11 : l₁.2.2.2.2.2.2.2.2.2.2.1 = l₂.2.2.2.2.2.2.2.2.2.2.1)
+    (hm1 : l₁.2.2.2.2.2.2.2.2.2.2.2.2.1.1 = 0#1)
+    (hm2 : l₂.2.2.2.2.2.2.2.2.2.2.2.2.1.1 = 0#1) :
+    MmuPubEq (Mmu.mmuNext.eval (rst, (m₁, (comb₁, l₁))))
+             (Mmu.mmuNext.eval (rst, (m₂, (comb₂, l₂)))) := by
+  rcases l₁ with ⟨a1, b1, c1, d1, e1, f1, g1, h1', i1, j1, k1, l1, ⟨m1, n1, o1, p1, ⟨⟩⟩, ⟨⟩⟩
+  rcases l₂ with ⟨a2, b2, c2, d2, e2, f2, g2, h2', i2, j2, k2, l2, ⟨m2, n2, o2, p2, ⟨⟩⟩, ⟨⟩⟩
+  dsimp only at h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hm1 hm2
+  subst h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hm1 hm2
+  exact mmuNext_pubEq hPub hPtw0 hRsp0 rst comb₁ comb₂ hRef0
+    a1 b1 c1 d1 e1 f1 g1 h1' i1 j1 k1 l1 l2 n1 n2 o1 o2 p1 p2
+
 private theorem coreBusStep_mmuNext_ns
     {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams} {eff₁ eff₂ : Core.CpuAclkIn.interp}
     (v₁ : CtStepView s₁.1 eff₁) (v₂ : CtStepView s₂.1 eff₂)
@@ -1062,33 +1022,24 @@ private theorem coreBusStep_mmuNext_ns
     MmuPubEq (cpuMmu s₁'.1) (cpuMmu s₂'.1) ∧
     qget((cpuMmu s₁'.1) .ptw.rsp.valid) = 0#1 := by
   have hM1 := v₁.hW4PrivMem.2.2.2; have hM2 := v₂.hW4PrivMem.2.2.2
-  rcases h1 : v₁.mmuLateIn with ⟨a1, b1, c1, d1, e1, f1, g1, h1', i1, j1, k1, l1,
-    ⟨m1, n1, o1, p1, ⟨⟩⟩, ⟨⟩⟩
-  rcases h2 : v₂.mmuLateIn with ⟨a2, b2, c2, d2, e2, f2, g2, h2', i2, j2, k2, l2,
-    ⟨m2, n2, o2, p2, ⟨⟩⟩, ⟨⟩⟩
-  rw [h1] at hM1; rw [h2] at hM2; dsimp only at hM1 hM2
-  have hA : a1 = a2 := by rw [hM1.1, hM2.1, hExCtrlQ, hExV, hArbOut, hCsrEq, hCsrE, hExInst]
-  have hB : b1 = b2 := by rw [hM1.2.1, hM2.2.1, hCsrE]
-  have hC : c1 = c2 := by rw [hM1.2.2.1, hM2.2.2.1, hCsrEq]
-  have hD : d1 = d2 := by rw [hM1.2.2.2.1, hM2.2.2.2.1, hArbOut]
-  have hE : e1 = e2 := by rw [hM1.2.2.2.2.1, hM2.2.2.2.2.1, hExV]
-  have hF : f1 = f2 := by rw [hM1.2.2.2.2.2.1, hM2.2.2.2.2.2.1, hMemV]
-  have hG : g1 = g2 := by rw [hM1.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.1, hMemCtrlQ]
-  have hH : h1' = h2' := by rw [hM1.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.1, hWbV]
-  have hI : i1 = i2 := by rw [hM1.2.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.2.1, hDcExRef]
-  have hJ : j1 = j2 := by rw [hM1.2.2.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.2.2.1, hFetchEq]
-  have hK : k1 = k2 := by rw [hM1.2.2.2.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.2.2.2.1, hFetchEq]
-  have hm1 : m1 = 0#1 := hM1.2.2.2.2.2.2.2.2.2.2.2.1 hPtwShW0
-  have hm2 : m2 = 0#1 := hM2.2.2.2.2.2.2.2.2.2.2.2.1 hPtwShW0₂
-  subst hA; subst hB; subst hC; subst hD; subst hE; subst hF
-  subst hG; subst hH; subst hI; subst hJ; subst hK; subst hm1; subst hm2
   refine ⟨?_, ?_⟩
-  · rw [hCpu₁, hCpu₂, v₁.hW4PrivMem.2.2.1, v₂.hW4PrivMem.2.2.1, hEffRst, h1, h2]
-    exact mmuNext_pubEq hMmuEq hPtwIdle hPtwRsp0 _ v₁.mmuComb v₂.mmuComb
-      ⟨hMmuIdle₁.2.1, hMmuIdle₁.2.2, hMmuIdle₂.2.1, hMmuIdle₂.2.2⟩
-      a1 b1 c1 d1 e1 f1 g1 h1' i1 j1 k1 l1 l2 n1 n2 o1 o2 p1 p2
+  · rw [hCpu₁, hCpu₂, v₁.hW4PrivMem.2.2.1, v₂.hW4PrivMem.2.2.1, hEffRst]
+    exact mmuNext_pubEq_of_eqs hMmuEq hPtwIdle hPtwRsp0 _ v₁.mmuComb v₂.mmuComb
+      ⟨hMmuIdle₁.2.1, hMmuIdle₁.2.2, hMmuIdle₂.2.1, hMmuIdle₂.2.2⟩ v₁.mmuLateIn v₂.mmuLateIn
+      (by rw [hM1.1, hM2.1, hExCtrlQ, hExV, hArbOut, hCsrEq, hCsrE, hExInst])
+      (by rw [hM1.2.1, hM2.2.1, hCsrE])
+      (by rw [hM1.2.2.1, hM2.2.2.1, hCsrEq])
+      (by rw [hM1.2.2.2.1, hM2.2.2.2.1, hArbOut])
+      (by rw [hM1.2.2.2.2.1, hM2.2.2.2.2.1, hExV])
+      (by rw [hM1.2.2.2.2.2.1, hM2.2.2.2.2.2.1, hMemV])
+      (by rw [hM1.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.1, hMemCtrlQ])
+      (by rw [hM1.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.1, hWbV])
+      (by rw [hM1.2.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.2.1, hDcExRef])
+      (by rw [hM1.2.2.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.2.2.1, hFetchEq])
+      (by rw [hM1.2.2.2.2.2.2.2.2.2.2.1, hM2.2.2.2.2.2.2.2.2.2.2.1, hFetchEq])
+      (hM1.2.2.2.2.2.2.2.2.2.2.2.1 hPtwShW0) (hM2.2.2.2.2.2.2.2.2.2.2.2.1 hPtwShW0₂)
   · rw [hCpu₁, v₁.hW4PrivMem.2.2.1]
-    exact mmuNext_ptwRspValid_zero _ _ _ _ (by rw [h1])
+    exact mmuNext_ptwRspValid_zero _ _ _ _ (hM1.2.2.2.2.2.2.2.2.2.2.2.1 hPtwShW0)
 
 private theorem coreBusStep_dcacheTags_srams_ns
     {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams} {eff₁ eff₂ : Core.CpuAclkIn.interp}
@@ -1276,13 +1227,11 @@ private theorem coreBusStep_dcacheAndSrams_ns
         (cpuStages s₁.1).1.2.2.2.2.2.1.extractLsb' 5 7, v₁.axiOut.1, v₁.axiOut.2.1.1,
         v₁.axiOut.2.1.2.2.1, v₁.axiOut.2.1.2.1, ()),
       (eff₁.2.2.2.2.2.1.2.2.1.1, eff₁.2.2.2.2.2.1.2.2.1.2.1, ()), ()) := by
-    have hD1 := v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-    rcases hDi : v₁.dcIn with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩
-    rw [hDi] at hD1
-    rcases hD1 with ⟨_, _, ha, hb, hc, hd, he, hf, hg, hh, _⟩
-    dsimp only at ha hb hc hd he hf hg hh
-    rw [ha, hEffRst₁, hb, hc, hd hForceDp₁.1 hForceDp₁.2, he, hf, hg, hFm0, hh]
-    rcases eff₁.2.2.2.2.2.1.2.2.1 with ⟨dw, tw, ⟨⟩⟩; rfl
+    have hD1 := v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    exact Prod.ext (hD1.1.trans hEffRst₁) (Prod.ext hD1.2.1 (Prod.ext hD1.2.2.1
+      (Prod.ext (hD1.2.2.2.1 hForceDp₁.1 hForceDp₁.2) (Prod.ext hD1.2.2.2.2.1
+        (Prod.ext hD1.2.2.2.2.2.1 (Prod.ext (by rw [hD1.2.2.2.2.2.2.1, hFm0])
+          (Prod.ext (by rw [hD1.2.2.2.2.2.2.2.1]; exact Prod.ext rfl (Prod.ext rfl rfl)) rfl)))))))
   have hDcIn2 : v₂.dcIn = (0#1, cpuDCache s₂.1, v₂.dcComb.2.2.1,
       (((cpuStages s₁.1).1.1 &&& (cpuStages s₁.1).1.2.2.2.2.1.1.1.2.2.2.1),
         v₂.srcOut.2.2.1.extractLsb' 0 12,
@@ -1305,15 +1254,15 @@ private theorem coreBusStep_dcacheAndSrams_ns
         (cpuStages s₂.1).1.2.2.2.2.2.1.extractLsb' 5 7, v₁.axiOut.1, v₁.axiOut.2.1.1,
         v₂.axiOut.2.1.2.2.1, v₁.axiOut.2.1.2.1, ()),
       (eff₂.2.2.2.2.2.1.2.2.1.1, eff₂.2.2.2.2.2.1.2.2.1.2.1, ()), ()) := by
-    have hD2 := v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-    rcases hDi : v₂.dcIn with ⟨a, b, c, d, e, f, g, h, ⟨⟩⟩
-    rw [hDi] at hD2
-    rcases hD2 with ⟨_, _, ha, hb, hc, hd, he, hf, hg, hh, _⟩
-    dsimp only at ha hb hc hd he hf hg hh
-    rw [ha, hEffRst₂, hb, hc, hd hForceDp₂.1 hForceDp₂.2, he, hf, hg, hh,
-        ← hExV, ← hExCtrlQ, ← hExInst, ← hMemV, ← hMemCtrlQ, ← hPtwShQ, ← hArbOut,
-        ← hDcWbV, ← hWbCom, ← hAxiRdy, ← hAxiRspV, ← hAxiRspE, hFm0]
-    rcases eff₂.2.2.2.2.2.1.2.2.1 with ⟨dw, tw, ⟨⟩⟩; rfl
+    have hD2 := v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    exact Prod.ext (hD2.1.trans hEffRst₂) (Prod.ext hD2.2.1 (Prod.ext hD2.2.2.1
+      (Prod.ext (by rw [hD2.2.2.2.1 hForceDp₂.1 hForceDp₂.2, ← hExV, ← hExCtrlQ, ← hExInst])
+        (Prod.ext (by rw [hD2.2.2.2.2.1, ← hMemV, ← hMemCtrlQ, ← hPtwShQ, ← hArbOut])
+          (Prod.ext (by rw [hD2.2.2.2.2.2.1, ← hDcWbV, ← hArbOut, ← hWbCom])
+            (Prod.ext (by rw [hD2.2.2.2.2.2.2.1, ← hExV, ← hExCtrlQ, ← hExInst, ← hAxiRdy,
+                ← hAxiRspV, ← hAxiRspE, hFm0])
+              (Prod.ext (by rw [hD2.2.2.2.2.2.2.2.1]; exact Prod.ext rfl (Prod.ext rfl rfl))
+                rfl)))))))
   let mMmu1 : DataCache.DCacheMmuRsp.interp :=
     (BitVec.cast (by decide : 20 + 12 = 32)
       (v₁.mmuComb.2.1.2.2.2.2.2.2.1 ++ (cpuStages s₁.1).2.1.2.2.2.2.2.2.1.extractLsb' 0 12),
@@ -1397,7 +1346,6 @@ private theorem coreBusStep_dcacheAndSrams_ns
         DCacheStageBPubEq (DataCache.DataCacheStateRec.ofQ r₁.1).stageB
                           (DataCache.DataCacheStateRec.ofQ r₂.1).stageB))
     hDcIn1.symm hDcIn2.symm hDcRes
-  obtain ⟨hDcCtrlN, hDcTagWrN, hDcTagPubN, hDcStAN, hDcMmuN, hDcStBN⟩ := hDcRes'
   have hOrig := stageRegsNext_memEn_origin_ns (cpuStages s₁.1) v₁.stgArb v₁.stgDp
   have hStgN1 : cpuStages s₁'.1 = (StageRegs.qStageRegsStep.stepFn (cpuStages s₁.1)
       (0#1, v₁.stgArb, v₁.stgDp, ())).1 := by rw [hCpu₁, v₁.hW4Pipe.1, hEffRst₁]
@@ -1406,23 +1354,23 @@ private theorem coreBusStep_dcacheAndSrams_ns
   have hDcSt2 : cpuDCache s₂'.1 = (DataCache.dcacheNextMod.eval v₂.dcIn).1 := by
     rw [hCpu₂, v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
   refine ⟨?_, coreBusStep_dcacheTags_srams_ns v₁ v₂ hRams₁ hRams₂ hRdw hDcTagsMem hDcTagsRd hStgN1
-    hDcTagWrN hDcTagPubN
+    hDcRes'.2.1 hDcRes'.2.2.1
     (congrArg (fun d : DataCache.DCacheNextIn.interp => d.2.2.2.1.1) hDcIn1)
     (congrArg (fun d : DataCache.DCacheNextIn.interp => d.2.2.2.2.1.2.1) hDcIn1)
     (congrArg (fun d : DataCache.DCacheNextIn.interp => d.2.2.2.2.1.2.1) hDcIn2)
     hExAddrNS⟩
   rw [hDcSt1, hDcSt2]
-  refine ⟨hDcCtrlN, ?_, ?_, ?_⟩
+  refine ⟨hDcRes'.1, ?_, ?_, ?_⟩
   · intro hMv hMm
     rw [hStgN1] at hMv hMm
     have hO := hOrig.1 hMv hMm; rw [v₁.hW4Pipe.2.1] at hO
-    apply hDcStAN
+    apply hDcRes'.2.2.2.1
     rcases hO with ⟨hMs0, hExM1, hEx1⟩ | ⟨hMs1, hM1⟩
     · obtain ⟨hEv1, hEm1⟩ := (bv1_and_eq_one_iff _ _).mp hEx1
       exact Or.inl ⟨hMs0, hEx1, by rw [hExAddrNS hExM1 hEv1 hEm1]⟩
     · exact Or.inr ⟨hMs1, by rw [hPtwShM0, bv1_or_zero]; exact hM1⟩
   · intro hOr
-    apply hDcMmuN
+    apply hDcRes'.2.2.2.2.1
     rcases hOr with ⟨hWv, hWm⟩ | hL
     · rw [hStgN1] at hWv hWm
       have hO := hOrig.2 hWv hWm; rw [v₁.hW4Pipe.2.1] at hO
@@ -1433,7 +1381,7 @@ private theorem coreBusStep_dcacheAndSrams_ns
   · intro hWv hWm
     rw [hStgN1] at hWv hWm
     have hO := hOrig.2 hWv hWm; rw [v₁.hW4Pipe.2.1] at hO
-    apply hDcStBN
+    apply hDcRes'.2.2.2.2.2
     rcases hO with ⟨hS, hM⟩ | ⟨hS, hW⟩
     · exact Or.inl ⟨hS, by rw [hPtwShM0, bv1_or_zero]; exact hM⟩
     · exact Or.inr ⟨hS, by rw [hDcWbEq]; exact hW⟩
@@ -1529,66 +1477,68 @@ private theorem coreBusStep_lockstep_wave123
         mem.ctrl.shiftCtrl = ShiftCtrl.disable.toQ)
     (v₁ : CtStepView s₁.1 (feedRamsToCpuAclk s₁.2 (feedCoreBusEnv env₁ inp₁)))
     (v₂ : CtStepView s₂.1 (feedRamsToCpuAclk s₂.2 (feedCoreBusEnv env₂ inp₂))) :
-    v₁.axiOut.1 = v₂.axiOut.1 ∧ v₁.axiOut.2.1.1 = v₂.axiOut.2.1.1 ∧
-    v₁.axiOut.2.1.2.1 = v₂.axiOut.2.1.2.1 ∧
-    qget(v₁.axiOut.axiAw.valid) = qget(v₂.axiOut.axiAw.valid) ∧
-    (qget(v₁.axiOut.axiAw.valid) = 1#1 →
-      qget(v₁.axiOut.axiAw.addr) = qget(v₂.axiOut.axiAw.addr) ∧
-      qget(v₁.axiOut.axiAw.len) = qget(v₂.axiOut.axiAw.len) ∧
-      qget(v₁.axiOut.axiAw.size) = qget(v₂.axiOut.axiAw.size) ∧
-      qget(v₁.axiOut.axiAw.id) = qget(v₂.axiOut.axiAw.id)) ∧
-    qget(v₁.axiOut.axiW.valid) = qget(v₂.axiOut.axiW.valid) ∧
-    (qget(v₁.axiOut.axiW.valid) = 1#1 →
-      qget(v₁.axiOut.axiW.payload.strb) = qget(v₂.axiOut.axiW.payload.strb) ∧
-      qget(v₁.axiOut.axiW.payload.last) = qget(v₂.axiOut.axiW.payload.last)) ∧
-    qget(v₁.axiOut.axiBReady) = qget(v₂.axiOut.axiBReady) ∧
-    qget(v₁.axiOut.axiAr.valid) = qget(v₂.axiOut.axiAr.valid) ∧
-    (qget(v₁.axiOut.axiAr.valid) = 1#1 →
-      qget(v₁.axiOut.axiAr.addr) = qget(v₂.axiOut.axiAr.addr) ∧
-      qget(v₁.axiOut.axiAr.len) = qget(v₂.axiOut.axiAr.len) ∧
-      qget(v₁.axiOut.axiAr.size) = qget(v₂.axiOut.axiAr.size) ∧
-      qget(v₁.axiOut.axiAr.id) = qget(v₂.axiOut.axiAr.id)) ∧
-    qget(v₁.axiOut.axiRReady) = qget(v₂.axiOut.axiRReady) ∧
-    v₁.dcWbValid = v₂.dcWbValid ∧
-    v₁.dcWbValid = ((cpuStages s₁.1).2.2.1.1 &&& (cpuStages s₁.1).2.2.1.2.2.2.1.2.2.2.1) ∧
-    v₁.dcComb.1.2.1 = v₂.dcComb.1.2.1 ∧
-    v₁.dcComb.2.1.1 = v₂.dcComb.2.1.1 ∧
-    v₁.dcComb.2.2.1.2.2.1 = v₂.dcComb.2.2.1.2.2.1 ∧
-    v₁.dcComb.2.2.1.2.2.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.2.2.1 ∧
-    v₁.dcComb.2.2.1.2.2.2.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.2.2.2.1 ∧
-    (v₁.dcWbValid = 1#1 →
-      v₁.dcComb.1.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.1 ∧
-      v₁.dcComb.1.2.2.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.2.2.1 ∧
-      v₁.dcComb.1.2.2.2.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.2.2.2.1 ∧
-      v₁.dcComb.1.2.2.2.2.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.2.2.2.2.1 ∧
-      v₁.dcComb.2.1.2.1 = v₂.dcComb.2.1.2.1 ∧
-      v₁.dcComb.2.1.2.2.1 = v₂.dcComb.2.1.2.2.1 ∧
-      v₁.dcComb.2.1.2.2.2.1 = v₂.dcComb.2.1.2.2.2.1 ∧
-      v₁.dcComb.2.1.2.2.2.2.2.1 = v₂.dcComb.2.1.2.2.2.2.2.1 ∧
-      v₁.dcComb.2.1.2.2.2.2.2.2.1 = v₂.dcComb.2.1.2.2.2.2.2.2.1 ∧
-      v₁.dcComb.2.1.2.2.2.2.2.2.2.1 = v₂.dcComb.2.1.2.2.2.2.2.2.2.1 ∧
-      v₁.dcComb.2.2.1.2.1 = v₂.dcComb.2.2.1.2.1 ∧
-      v₁.dcComb.2.2.1.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.1 ∧
-      v₁.dcComb.2.2.1.2.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.2.1) ∧
-    v₁.csrEarly = v₂.csrEarly ∧
-    v₁.mmuComb.2.2.1 = v₂.mmuComb.2.2.1 ∧
-    ((cpuStages s₁.1).2.1.2.2.2.2.2.2.1.extractLsb' 12 20 =
-      (cpuStages s₂.1).2.1.2.2.2.2.2.2.1.extractLsb' 12 20 → v₁.mmuComb.2.1 = v₂.mmuComb.2.1) ∧
-    (v₁.mmuComb.2.2.2.1 = 0#1 ∧ v₁.mmuComb.1.2.2.2.1 = 0#1 ∧
-      v₁.mmuComb.2.1.2.2.2.2.2.1 = 0#1) ∧
-    (v₂.mmuComb.2.2.2.1 = 0#1 ∧ v₂.mmuComb.1.2.2.2.1 = 0#1 ∧
-      v₂.mmuComb.2.1.2.2.2.2.2.1 = 0#1) ∧
-    v₁.icMmu = v₂.icMmu ∧ v₁.icRes = v₂.icRes ∧ v₁.ibusCls = v₂.ibusCls ∧
-    v₁.stitch = v₂.stitch ∧ v₁.dec = v₂.dec ∧ v₁.icFlush = v₂.icFlush ∧
-    v₁.wbOut.2.2.2.2.1 = v₂.wbOut.2.2.2.2.1 ∧
-    ((StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.ctrl.wb.memEn = 1#1 →
-      v₁.memRfComb = v₂.memRfComb) ∧
-    v₁.wbCommit = v₂.wbCommit ∧
-    ((cpuStages s₁.1).2.1.1 &&& (cpuStages s₁.1).2.1.2.2.2.2.2.1) =
-      ((cpuStages s₂.1).2.1.1 &&& (cpuStages s₂.1).2.1.2.2.2.2.2.1) ∧
-    v₁.arbIn = v₂.arbIn ∧ v₁.arbOut = v₂.arbOut ∧
-    v₁.jumpOut = v₂.jumpOut ∧ v₁.pcSel = v₂.pcSel := by
+    (v₁.axiOut.1 = v₂.axiOut.1 ∧ v₁.axiOut.2.1.1 = v₂.axiOut.2.1.1 ∧
+     v₁.axiOut.2.1.2.1 = v₂.axiOut.2.1.2.1 ∧
+     qget(v₁.axiOut.axiAw.valid) = qget(v₂.axiOut.axiAw.valid) ∧
+     (qget(v₁.axiOut.axiAw.valid) = 1#1 →
+       qget(v₁.axiOut.axiAw.addr) = qget(v₂.axiOut.axiAw.addr) ∧
+       qget(v₁.axiOut.axiAw.len) = qget(v₂.axiOut.axiAw.len) ∧
+       qget(v₁.axiOut.axiAw.size) = qget(v₂.axiOut.axiAw.size) ∧
+       qget(v₁.axiOut.axiAw.id) = qget(v₂.axiOut.axiAw.id)) ∧
+     qget(v₁.axiOut.axiW.valid) = qget(v₂.axiOut.axiW.valid) ∧
+     (qget(v₁.axiOut.axiW.valid) = 1#1 →
+       qget(v₁.axiOut.axiW.payload.strb) = qget(v₂.axiOut.axiW.payload.strb) ∧
+       qget(v₁.axiOut.axiW.payload.last) = qget(v₂.axiOut.axiW.payload.last)) ∧
+     qget(v₁.axiOut.axiBReady) = qget(v₂.axiOut.axiBReady) ∧
+     qget(v₁.axiOut.axiAr.valid) = qget(v₂.axiOut.axiAr.valid) ∧
+     (qget(v₁.axiOut.axiAr.valid) = 1#1 →
+       qget(v₁.axiOut.axiAr.addr) = qget(v₂.axiOut.axiAr.addr) ∧
+       qget(v₁.axiOut.axiAr.len) = qget(v₂.axiOut.axiAr.len) ∧
+       qget(v₁.axiOut.axiAr.size) = qget(v₂.axiOut.axiAr.size) ∧
+       qget(v₁.axiOut.axiAr.id) = qget(v₂.axiOut.axiAr.id)) ∧
+     qget(v₁.axiOut.axiRReady) = qget(v₂.axiOut.axiRReady)) ∧
+    (v₁.dcWbValid = v₂.dcWbValid ∧
+     v₁.dcWbValid = ((cpuStages s₁.1).2.2.1.1 &&& (cpuStages s₁.1).2.2.1.2.2.2.1.2.2.2.1) ∧
+     v₁.dcComb.1.2.1 = v₂.dcComb.1.2.1 ∧ v₁.dcComb.2.1.1 = v₂.dcComb.2.1.1 ∧
+     v₁.dcComb.2.2.1.2.2.1 = v₂.dcComb.2.2.1.2.2.1 ∧
+     v₁.dcComb.2.2.1.2.2.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.2.2.1 ∧
+     v₁.dcComb.2.2.1.2.2.2.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.2.2.2.1 ∧
+     (v₁.dcWbValid = 1#1 →
+       v₁.dcComb.1.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.1 ∧
+       v₁.dcComb.1.2.2.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.2.2.1 ∧
+       v₁.dcComb.1.2.2.2.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.2.2.2.1 ∧
+       v₁.dcComb.1.2.2.2.2.2.2.2.2.1 = v₂.dcComb.1.2.2.2.2.2.2.2.2.1 ∧
+       v₁.dcComb.2.1.2.1 = v₂.dcComb.2.1.2.1 ∧ v₁.dcComb.2.1.2.2.1 = v₂.dcComb.2.1.2.2.1 ∧
+       v₁.dcComb.2.1.2.2.2.1 = v₂.dcComb.2.1.2.2.2.1 ∧
+       v₁.dcComb.2.1.2.2.2.2.2.1 = v₂.dcComb.2.1.2.2.2.2.2.1 ∧
+       v₁.dcComb.2.1.2.2.2.2.2.2.1 = v₂.dcComb.2.1.2.2.2.2.2.2.1 ∧
+       v₁.dcComb.2.1.2.2.2.2.2.2.2.1 = v₂.dcComb.2.1.2.2.2.2.2.2.2.1 ∧
+       v₁.dcComb.2.2.1.2.1 = v₂.dcComb.2.2.1.2.1 ∧
+       v₁.dcComb.2.2.1.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.1 ∧
+       v₁.dcComb.2.2.1.2.2.2.2.1 = v₂.dcComb.2.2.1.2.2.2.2.1)) ∧
+    (v₁.csrEarly = v₂.csrEarly ∧ v₁.mmuComb.2.2.1 = v₂.mmuComb.2.2.1 ∧
+     ((cpuStages s₁.1).2.1.2.2.2.2.2.2.1.extractLsb' 12 20 =
+       (cpuStages s₂.1).2.1.2.2.2.2.2.2.1.extractLsb' 12 20 → v₁.mmuComb.2.1 = v₂.mmuComb.2.1) ∧
+     (v₁.mmuComb.2.2.2.1 = 0#1 ∧ v₁.mmuComb.1.2.2.2.1 = 0#1 ∧
+       v₁.mmuComb.2.1.2.2.2.2.2.1 = 0#1) ∧
+     (v₂.mmuComb.2.2.2.1 = 0#1 ∧ v₂.mmuComb.1.2.2.2.1 = 0#1 ∧
+       v₂.mmuComb.2.1.2.2.2.2.2.1 = 0#1) ∧
+     v₁.icMmu = v₂.icMmu ∧ v₁.icRes = v₂.icRes ∧ v₁.ibusCls = v₂.ibusCls ∧
+     v₁.stitch = v₂.stitch ∧ v₁.dec = v₂.dec ∧ v₁.icFlush = v₂.icFlush ∧
+     v₁.wbOut.2.2.2.2.1 = v₂.wbOut.2.2.2.2.1 ∧
+     ((StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.valid = 1#1 →
+       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).mem.ctrl.wb.memEn = 1#1 →
+       v₁.memRfComb = v₂.memRfComb) ∧
+     v₁.wbCommit = v₂.wbCommit) ∧
+    (((cpuStages s₁.1).2.1.1 &&& (cpuStages s₁.1).2.1.2.2.2.2.2.1) =
+       ((cpuStages s₂.1).2.1.1 &&& (cpuStages s₂.1).2.1.2.2.2.2.2.1) ∧
+     v₁.arbIn = v₂.arbIn ∧ v₁.arbOut = v₂.arbOut ∧
+     v₁.jumpOut = v₂.jumpOut ∧ v₁.pcSel = v₂.pcSel) ∧
+    ((cpuStages s₁.1).1.2.2.2.2.1 = (cpuStages s₂.1).1.2.2.2.2.1 ∧
+     (cpuStages s₁.1).2.1.2.2.2.1 = (cpuStages s₂.1).2.1.2.2.2.1 ∧
+     (cpuStages s₁.1).2.2.1.2.2.1 = (cpuStages s₂.1).2.2.1.2.2.1 ∧
+     (cpuStages s₁.1).2.2.1.2.2.2.1 = (cpuStages s₂.1).2.2.1.2.2.2.1 ∧
+     (cpuStages s₁.1).2.2.2.1 = (cpuStages s₂.1).2.2.2.1) := by
   let eff₁ := feedRamsToCpuAclk s₁.2 (feedCoreBusEnv env₁ inp₁)
   let eff₂ := feedRamsToCpuAclk s₂.2 (feedCoreBusEnv env₂ inp₂)
   have hEffRst : eff₁.1 = eff₂.1 := hRst₁.trans hRst₂.symm
@@ -1649,7 +1599,6 @@ private theorem coreBusStep_lockstep_wave123
   have hPtwShW0 : (cpuStages s₁.1).2.2.2.1.2.1 = 0#1 := hBare₁.ptwShareZero.2
   have hAxiO := dbusAxiFullOut_pubEq hPub.dbusAxiEq
   rw [← v₁.hW1.1, ← v₂.hW1.1] at hAxiO
-  obtain ⟨hAxiRdy, hAxiRspV, hAxiRspE, hAwV, hAwP, hWV, hWP, hBr, hArV, hArP, hRr⟩ := hAxiO
   have hDcWbV : v₁.dcWbValid = v₂.dcWbValid := by
     rw [v₁.hW1.2.2.1, v₂.hW1.2.2.1, hWbV, hWbCtrlQ, hPtwShQ]
   have hDcWbEq : v₁.dcWbValid = ((cpuStages s₁.1).2.2.1.1 &&&
@@ -1664,13 +1613,12 @@ private theorem coreBusStep_lockstep_wave123
       exact ⟨hPub.dcacheEq.2.2.1 (Or.inl hWb1), hPub.dcacheEq.2.2.2 hWb1.1 hWb1.2⟩)
     (cpuStages s₁.1).2.2.1.2.2.2.2.2.1 (cpuStages s₂.1).2.2.1.2.2.2.2.2.1
     v₁.axiOut.2.1.2.2.1 v₂.axiOut.2.1.2.2.1
-  rw [← v₁.hW1.2.2.2.1, hDcWbV, hAxiRdy, hAxiRspV, hAxiRspE, ← v₂.hW1.2.2.2.1] at hDcC
-  obtain ⟨hDcExHalt, hDcExRef, hDcWbHalt, hDcWbExcl, hDcRedo, hDcFlRdy,
-    hDcMemV, hDcSlv, hDcMcv, hDcCrd, hDcWbP⟩ := hDcC
+  rw [← v₁.hW1.2.2.2.1, hDcWbV, hAxiO.1, hAxiO.2.1, hAxiO.2.2.1, ← v₂.hW1.2.2.2.1] at hDcC
+  have hDcWbP := hDcC.2.2.2.2.2.2.2.2.2.2
   rw [← hDcWbV] at hDcWbP
   have hCsrE : v₁.csrEarly = v₂.csrEarly := by
     rw [v₁.hW1.2.2.2.2.1, v₂.hW1.2.2.2.2.1, hPub.csrTrapEq, hEffDbg, hExV, hExCtrlQ,
-        hWbV, hWbCtrlQ, hDcRedo, hWbInstQ]
+        hWbV, hWbCtrlQ, hDcC.2.2.2.2.1, hWbInstQ]
     exact csrTrapEarly_pubEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h1 => by
       have hV : v₁.dcWbValid = 1#1 := by rw [hDcWbEq, hWbV, hWbCtrlQ]; exact h1
       have hP := hDcWbP hV
@@ -1699,10 +1647,9 @@ private theorem coreBusStep_lockstep_wave123
       (cpuDCache s₂.1).1.1.1, (cpuStages s₂.1).2.1.2.2.2.2.2.2.1.extractLsb' 12 20, ()) := by
     rw [v₂.hW1.2.2.2.2.2, ← hCsrE, hSatp0, hEffGod0₂, hPub.csrTrapEq, hPub.fetchEq, hPtwShQ]
   rw [← hMmuL1, ← hMmuL2] at hMmuL
-  obtain ⟨hItlb, hPtwAddr, hPtwV, hDtlb⟩ := hMmuL
   have hMmuIdle₁ := bareMMode_mmuLookup_idle hBare₁ hEffGod0₁ v₁
   have hMmuIdle₂ := bareMMode_mmuLookup_idle hBare₂ hEffGod0₂ v₂
-  have hIcMmu : v₁.icMmu = v₂.icMmu := by rw [v₁.hW2.1, v₂.hW2.1, hItlb, hPub.fetchEq]
+  have hIcMmu : v₁.icMmu = v₂.icMmu := by rw [v₁.hW2.1, v₂.hW2.1, hMmuL.1, hPub.fetchEq]
   have hIcRes : v₁.icRes = v₂.icRes := by
     rw [v₁.hW2.2.1, v₂.hW2.2.1, hPub.icacheEq, hPub.fetchEq, hIcMmu, hEffSramIb, hEffSramIt]
   have hIbCls : v₁.ibusCls = v₂.ibusCls := by
@@ -1714,7 +1661,7 @@ private theorem coreBusStep_lockstep_wave123
     rw [v₁.hW2.2.2.2.2.2.2.1, v₂.hW2.2.2.2.2.2.2.1, hStitch]
   have hWbFire : v₁.wbOut.2.2.2.2.1 = v₂.wbOut.2.2.2.2.1 := by
     rw [v₁.hW2.2.2.2.2.2.2.2, v₂.hW2.2.2.2.2.2.2.2, hWbV, hWbInstQ, hWbCtrlQ,
-        hDcWbExcl, hDcRedo, hPtwShQ, hDcWbHalt]
+        hDcC.2.2.2.1, hDcC.2.2.2.2.1, hPtwShQ, hDcC.2.2.1]
     exact (wbStageComb_ctrl_pubEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       (fun h1 => by
         have hV : v₁.dcWbValid = 1#1 := by rw [hDcWbEq, hWbV, hWbCtrlQ]; exact h1
@@ -1729,7 +1676,7 @@ private theorem coreBusStep_lockstep_wave123
         memResultMuxFn_memEn_eq, memResultMuxFn_memEn_eq]
     exact hMemRf hV hM
   have hWbCom : v₁.wbCommit = v₂.wbCommit := by
-    rw [v₁.hW3.1, v₂.hW3.1, hWbVR, hWbCtrlR, hPtwShQ, hDcRedo, hDcWbHalt]
+    rw [v₁.hW3.1, v₂.hW3.1, hWbVR, hWbCtrlR, hPtwShQ, hDcC.2.2.2.2.1, hDcC.2.2.1]
     exact wbCommitEval_pubEq _ _ _ _ _ _ _ _ _ _ _ _ _ (fun h1 => by
       have hV : v₁.dcWbValid = 1#1 := by rw [hDcWbEq, hWbV, hWbCtrlQ]; exact h1
       have hP := hDcWbP hV
@@ -1751,20 +1698,16 @@ private theorem coreBusStep_lockstep_wave123
     · rw [h0, hMemV.symm.trans h0]; simp
     · rw [h1, hMemV.symm.trans h1, (hMemBr h1).1]
   have hArbIn : v₁.arbIn = v₂.arbIn := by
-    rw [v₁.hArbDet, v₂.hArbDet, hEffRst, hStitch, hMmuPs, hMmuPo, hDec, hEffDbg, hPtwV,
+    rw [v₁.hArbDet, v₂.hArbDet, hEffRst, hStitch, hMmuPs, hMmuPo, hDec, hEffDbg, hMmuL.2.2.1,
         hRs1Hz, hRs2Hz, hExV, hExCtrlQ, hPub.csrTrapEq, hCsrE, hExInst, hWbCom, hMemBrDo, hMemV,
-        hMemCtrlQ, hDcExHalt, hDcExRef, hDcFlRdy, hWbV, hIbCls, hDivDone]
+        hMemCtrlQ, hDcC.1, hDcC.2.1, hDcC.2.2.2.2.2.1, hWbV, hIbCls, hDivDone]
   have hArbOut : v₁.arbOut = v₂.arbOut := by rw [v₁.hW3.2.2.2.1, v₂.hW3.2.2.2.1, hArbIn]
   have hJmpOut : v₁.jumpOut = v₂.jumpOut := by
     rw [v₁.hW3.2.2.2.2.1, v₂.hW3.2.2.2.2.1]
     refine jumpArb_pubEq v₁.jumpIn v₂.jumpIn ?_ ?_ ?_ ?_ ?_ ?_
     · rw [v₁.hJmpDet.1, v₂.hJmpDet.1, hWbCom, hWbPc]
-    · rcases h1 : v₁.jumpIn.2.1 with ⟨a1, b1, ⟨⟩⟩
-      rcases h2 : v₂.jumpIn.2.1 with ⟨a2, b2, ⟨⟩⟩
-      have hA1 := v₁.hJmpDet.2.1; have hA2 := v₂.hJmpDet.2.1
-      have hB1 := v₁.hJmpDet.2.2.1; have hB2 := v₂.hJmpDet.2.2.1
-      rw [h1] at hA1 hB1; rw [h2] at hA2 hB2; dsimp only at hA1 hA2 hB1 hB2
-      rw [hA1, hA2, hB1, hB2, hCsrE, hPub.csrTrapEq]
+    · exact Prod.ext (by rw [v₁.hJmpDet.2.1, v₂.hJmpDet.2.1, hCsrE])
+        (Prod.ext (by rw [v₁.hJmpDet.2.2.1, v₂.hJmpDet.2.2.1, hCsrE, hPub.csrTrapEq]) rfl)
     · rw [v₁.hJmpDet.2.2.2.1, v₂.hJmpDet.2.2.2.1]; exact hMemBrDo
     · intro hBrV
       rw [v₁.hJmpDet.2.2.2.1] at hBrV
@@ -1776,10 +1719,13 @@ private theorem coreBusStep_lockstep_wave123
     · rw [v₁.hJmpDet.2.2.2.2.2, v₂.hJmpDet.2.2.2.2.2, hStitch, hDec, hPub.decompEq]
   have hPcSel : v₁.pcSel = v₂.pcSel := by
     rw [v₁.hW3.2.2.2.2.2, v₂.hW3.2.2.2.2.2, hPub.fetchEq, hPub.decompEq, hIbCls, hJmpOut]
-  exact ⟨hAxiRdy, hAxiRspV, hAxiRspE, hAwV, hAwP, hWV, hWP, hBr, hArV, hArP, hRr,
-    hDcWbV, hDcWbEq, hDcExRef, hDcMemV, hDcSlv, hDcMcv, hDcCrd, hDcWbP, hCsrE, hPtwAddr, hDtlb,
-    hMmuIdle₁, hMmuIdle₂, hIcMmu, hIcRes, hIbCls, hStitch, hDec, hIcFl, hWbFire, hMemRfEq,
-    hWbCom, hMemBrDo, hArbIn, hArbOut, hJmpOut, hPcSel⟩
+  exact ⟨hAxiO,
+    ⟨hDcWbV, hDcWbEq, hDcC.2.1, hDcC.2.2.2.2.2.2.1, hDcC.2.2.2.2.2.2.2.1,
+     hDcC.2.2.2.2.2.2.2.2.1, hDcC.2.2.2.2.2.2.2.2.2.1, hDcWbP⟩,
+    ⟨hCsrE, hMmuL.2.1, hMmuL.2.2.2, hMmuIdle₁, hMmuIdle₂, hIcMmu, hIcRes, hIbCls, hStitch,
+     hDec, hIcFl, hWbFire, hMemRfEq, hWbCom⟩,
+    ⟨hMemBrDo, hArbIn, hArbOut, hJmpOut, hPcSel⟩,
+    ⟨hExCtrlQ, hMemCtrlQ, hWbInstQ, hWbCtrlQ, hPtwShQ⟩⟩
 
 private theorem coreBusStep_lockstep_core
     {s₁ s₁' s₂ s₂' : CoreBridge.CoreWithRams}
@@ -1844,17 +1790,15 @@ private theorem coreBusStep_lockstep_core
         ex₂.ctrl.src2ForceZero, ex₂.ctrl.srcLessUns, ex₂.ctrl.srcUseSubLess, ())
       ex₁.valid = 1#1 → ex₁.ctrl.mem.wb.memEn = 1#1 → src₁.2.2.1 = src₂.2.2.1) →
      s₁'.2.dcacheTags = s₂'.2.dcacheTags) := by
-  rcases hStep₁ with ⟨⟨hCpu₁, hRams₁⟩, hEnv₁⟩
-  rcases hStep₂ with ⟨⟨hCpu₂, hRams₂⟩, hEnv₂⟩
+  have hCpu₁ := hStep₁.1.1; have hRams₁ := hStep₁.1.2; have hEnv₁ := hStep₁.2
+  have hCpu₂ := hStep₂.1.1; have hRams₂ := hStep₂.1.2; have hEnv₂ := hStep₂.2
   let eff₁ := feedRamsToCpuAclk s₁.2 (feedCoreBusEnv env₁ inp₁)
   let eff₂ := feedRamsToCpuAclk s₂.2 (feedCoreBusEnv env₂ inp₂)
   obtain ⟨v₁⟩ := stepCpuAclk_ctView s₁.1 eff₁
   obtain ⟨v₂⟩ := stepCpuAclk_ctView s₂.1 eff₂
-  obtain ⟨hAxiRdy, hAxiRspV, hAxiRspE, hAwV, hAwP, hWV, hWP, hBr, hArV, hArP, hRr,
-    hDcWbV, hDcWbEq, hDcExRef, hDcMemV, hDcSlv, hDcMcv, hDcCrd, hDcWbP, hCsrE, hPtwAddr, hDtlb,
-    hMmuIdle₁, hMmuIdle₂, hIcMmu, hIcRes, hIbCls, hStitch, hDec, hIcFl, hWbFire, hMemRfEq,
-    hWbCom, hMemBrDo, hArbIn, hArbOut, hJmpOut, hPcSel⟩ :=
-    coreBusStep_lockstep_wave123 hPub hBare₁ hBare₂ hRst₁ hRst₂ hDbg hGod0 hMemBare v₁ v₂
+  have w := coreBusStep_lockstep_wave123 hPub hBare₁ hBare₂ hRst₁ hRst₂ hDbg hGod0 hMemBare v₁ v₂
+  have wAx := w.1; have wDc := w.2.1; have wM := w.2.2.1
+  have wAr := w.2.2.2.1; have wQ := w.2.2.2.2
   have hEffRst : eff₁.1 = eff₂.1 := hRst₁.trans hRst₂.symm
   have hEffRv : eff₁.2.1 = eff₂.2.1 := hRv
   have hEffIrq : eff₁.2.2.1 = eff₂.2.2.1 := hIrq
@@ -1875,40 +1819,18 @@ private theorem coreBusStep_lockstep_core
                   (StageRegs.ExStageRec.ofQ (cpuStages s₂.1).1).ctrl := hStg.1.2.2.2.2
   have hExV : (cpuStages s₁.1).1.1 = (cpuStages s₂.1).1.1 := hStg.1.1
   have hExInst : (cpuStages s₁.1).1.2.2.1 = (cpuStages s₂.1).1.2.2.1 := hStg.1.2.2.1
-  have hExCtrlQ : (cpuStages s₁.1).1.2.2.2.2.1 = (cpuStages s₂.1).1.2.2.2.2.1 := by
-    have := congrArg StageRegs.ExCtrlRec.toQ hExCtrlR
-    simpa [StageRegs.ExStageRec.ofQ, StageRegs.ExCtrlRec.toQ_ofQ] using this
   have hMemV : (cpuStages s₁.1).2.1.1 = (cpuStages s₂.1).2.1.1 := hStg.2.1.1
-  have hMemInstR : (StageRegs.MemStageRec.ofQ (cpuStages s₁.1).2.1).inst =
-                   (StageRegs.MemStageRec.ofQ (cpuStages s₂.1).2.1).inst := hStg.2.1.2.2.1
-  have hMemCtrlR : (StageRegs.MemStageRec.ofQ (cpuStages s₁.1).2.1).ctrl =
-                   (StageRegs.MemStageRec.ofQ (cpuStages s₂.1).2.1).ctrl := hStg.2.1.2.2.2.1
   have hMemInstQ : (cpuStages s₁.1).2.1.2.2.1 = (cpuStages s₂.1).2.1.2.2.1 := by
-    have := congrArg StageRegs.MemInstFieldsRec.toQ hMemInstR
-    simpa [StageRegs.MemStageRec.ofQ, StageRegs.MemInstFieldsRec.toQ_ofQ] using this
-  have hMemCtrlQ : (cpuStages s₁.1).2.1.2.2.2.1 = (cpuStages s₂.1).2.1.2.2.2.1 := by
-    have := congrArg StageRegs.MemCtrlRec.toQ hMemCtrlR
-    simpa [StageRegs.MemStageRec.ofQ, StageRegs.MemCtrlRec.toQ_ofQ] using this
+    have := congrArg StageRegs.MemInstFieldsRec.toQ hStg.2.1.2.2.1
+    simpa [StageRegs.PipeStagesStateRec.ofQ, StageRegs.MemStageRec.ofQ,
+      StageRegs.MemInstFieldsRec.toQ_ofQ] using this
   have hMemRf : (cpuStages s₁.1).2.1.1 = 1#1 → (cpuStages s₁.1).2.1.2.2.2.1.1.2.2.2.1 = 1#1 →
       (cpuStages s₁.1).2.1.2.2.2.2.2.2.1 = (cpuStages s₂.1).2.1.2.2.2.2.2.2.1 :=
     hStg.2.1.2.2.2.2.2
   have hWbV : (cpuStages s₁.1).2.2.1.1 = (cpuStages s₂.1).2.2.1.1 := hStg.2.2.1.1
   have hWbPc : (cpuStages s₁.1).2.2.1.2.1 = (cpuStages s₂.1).2.2.1.2.1 := hStg.2.2.1.2.1
-  have hWbInstR : (StageRegs.WbStageRec.ofQ (cpuStages s₁.1).2.2.1).inst =
-                  (StageRegs.WbStageRec.ofQ (cpuStages s₂.1).2.2.1).inst := hStg.2.2.1.2.2.1
-  have hWbCtrlR : (StageRegs.WbStageRec.ofQ (cpuStages s₁.1).2.2.1).ctrl =
-                  (StageRegs.WbStageRec.ofQ (cpuStages s₂.1).2.2.1).ctrl := hStg.2.2.1.2.2.2.1
-  have hWbInstQ : (cpuStages s₁.1).2.2.1.2.2.1 = (cpuStages s₂.1).2.2.1.2.2.1 := by
-    have := congrArg StageRegs.WbInstFieldsRec.toQ hWbInstR
-    simpa [StageRegs.WbStageRec.ofQ, StageRegs.WbInstFieldsRec.toQ_ofQ] using this
-  have hWbCtrlQ : (cpuStages s₁.1).2.2.1.2.2.2.1 = (cpuStages s₂.1).2.2.1.2.2.2.1 := by
-    have := congrArg StageRegs.WbCtrlRec.toQ hWbCtrlR
-    simpa [StageRegs.WbStageRec.ofQ, StageRegs.WbCtrlRec.toQ_ofQ] using this
   have hWbRf : (cpuStages s₁.1).2.2.1.1 = 1#1 → (cpuStages s₁.1).2.2.1.2.2.2.1.2.2.2.1 = 1#1 →
       (cpuStages s₁.1).2.2.1.2.2.2.2.1 = (cpuStages s₂.1).2.2.1.2.2.2.2.1 := hStg.2.2.1.2.2.2.2
-  have hPtwShQ : (cpuStages s₁.1).2.2.2.1 = (cpuStages s₂.1).2.2.2.1 :=
-    Prod.ext (congrArg StageRegs.PtwDbusShareRec.mem hStg.2.2.2)
-      (Prod.ext (congrArg StageRegs.PtwDbusShareRec.wb hStg.2.2.2) rfl)
   have hPtwShM0 : (cpuStages s₁.1).2.2.2.1.1 = 0#1 := hBare₁.ptwShareZero.1
   have hPtwShW0 : (cpuStages s₁.1).2.2.2.1.2.1 = 0#1 := hBare₁.ptwShareZero.2
   have hPtwShW0₂ : (cpuStages s₂.1).2.2.2.1.2.1 = 0#1 := hBare₂.ptwShareZero.2
@@ -1948,17 +1870,18 @@ private theorem coreBusStep_lockstep_core
       exact (hExLeakNS (hExMovNS hMov)).2 hV hInc
   have hFetchN : cpuFetch s₁'.1 = cpuFetch s₂'.1 := by
     rw [hCpu₁, hCpu₂, v₁.hW4Front.1, v₂.hW4Front.1, v₁.hW4Front.2.2.2.2.2.1,
-        v₂.hW4Front.2.2.2.2.2.1, hPub.fetchEq, hEffRst, hEffRv, hIcRes, hIcFl, hPub.decompEq,
-        hArbOut, hStitch, hIbCls, hMmuPs, hMmuPo, hWbCom, hPub.csrTrapEq, hCsrE,
-        hArbIn, hEffDbg, hJmpOut]
+        v₂.hW4Front.2.2.2.2.2.1, hPub.fetchEq, hEffRst, hEffRv, wM.2.2.2.2.2.2.1,
+        wM.2.2.2.2.2.2.2.2.2.2.1, hPub.decompEq, wAr.2.2.1, wM.2.2.2.2.2.2.2.2.1,
+        wM.2.2.2.2.2.2.2.1, hMmuPs, hMmuPo, wM.2.2.2.2.2.2.2.2.2.2.2.2.2, hPub.csrTrapEq,
+        wM.1, wAr.2.1, hEffDbg, wAr.2.2.2.1]
   have hDecompN : cpuDecomp s₁'.1 = cpuDecomp s₂'.1 := by
     rw [hCpu₁, hCpu₂, v₁.hW4Front.2.1, v₂.hW4Front.2.1, hPub.decompEq, hEffRst, hEffRv,
-        v₁.hW4Front.2.2.2.2.2.2.1, v₂.hW4Front.2.2.2.2.2.2.1, hIcRes, hArbOut, hArbIn,
-        hJmpOut, hIbCls, hStitch]
+        v₁.hW4Front.2.2.2.2.2.2.1, v₂.hW4Front.2.2.2.2.2.2.1, wM.2.2.2.2.2.2.1, wAr.2.2.1,
+        wAr.2.1, wAr.2.2.2.1, wM.2.2.2.2.2.2.2.1, wM.2.2.2.2.2.2.2.2.1]
   have hIcNextIn : v₁.icNextIn = v₂.icNextIn := by
     rw [v₁.hW4Front.2.2.2.2.2.2.2, v₂.hW4Front.2.2.2.2.2.2.2, hEffRst, hPub.icacheEq,
-        hIcRes, hIcMmu, hIcFl, hPcSel, hPub.fetchEq, hArbOut, hArbIn, hStitch, hIbCls,
-        hMmuPs, hMmuPo, hEffIbRsp]
+        wM.2.2.2.2.2.2.1, wM.2.2.2.2.2.1, wM.2.2.2.2.2.2.2.2.2.2.1, wAr.2.2.2.2, hPub.fetchEq,
+        wAr.2.2.1, wAr.2.1, wM.2.2.2.2.2.2.2.2.1, wM.2.2.2.2.2.2.2.1, hMmuPs, hMmuPo, hEffIbRsp]
   have hICacheN : cpuICache s₁'.1 = cpuICache s₂'.1 := by
     rw [hCpu₁, hCpu₂, v₁.hW4Front.2.2.1, v₂.hW4Front.2.2.1, hIcNextIn]
   have hIcBankCmd : qget((cpuAclkStepFn s₁.1 eff₁).2 .sramCmd.icacheBanks) =
@@ -1967,39 +1890,42 @@ private theorem coreBusStep_lockstep_core
   have hIcTagCmd : qget((cpuAclkStepFn s₁.1 eff₁).2 .sramCmd.icacheTags) =
                    qget((cpuAclkStepFn s₂.1 eff₂).2 .sramCmd.icacheTags) := by
     rw [v₁.hW4Front.2.2.2.2.1, v₂.hW4Front.2.2.2.2.1, hIcNextIn]
-  have hForceDp₁ : v₁.forceDp = 0#1 ∧ v₁.ptwShare = 0#1 := v₁.hW4Pipe.2.2.2.1 hMmuIdle₁.1
-  have hForceDp₂ : v₂.forceDp = 0#1 ∧ v₂.ptwShare = 0#1 := v₂.hW4Pipe.2.2.2.1 hMmuIdle₂.1
+  have hForceDp₁ : v₁.forceDp = 0#1 ∧ v₁.ptwShare = 0#1 := v₁.hW4Pipe.2.2.2.1 wM.2.2.2.1.1
+  have hForceDp₂ : v₂.forceDp = 0#1 ∧ v₂.ptwShare = 0#1 := v₂.hW4Pipe.2.2.2.1 wM.2.2.2.2.1.1
   have hMmuClr₁ : v₁.mmuClr = 0#1 := v₁.hW4Pipe.2.2.2.2.1 hPtwShW0
   have hMmuClr₂ : v₂.mmuClr = 0#1 := v₂.hW4Pipe.2.2.2.2.1 hPtwShW0₂
   have hStgArb : v₁.stgArb = v₂.stgArb := by
-    rw [v₁.hW4Pipe.2.1, v₂.hW4Pipe.2.1, hStitch, hArbOut, hWbCom, hPub.csrTrapEq]
+    rw [v₁.hW4Pipe.2.1, v₂.hW4Pipe.2.1, wM.2.2.2.2.2.2.2.2.1, wAr.2.2.1,
+        wM.2.2.2.2.2.2.2.2.2.2.2.2.2, hPub.csrTrapEq]
   have hStagesN : StageRegsPubEq (cpuStages s₁'.1) (cpuStages s₂'.1) := by
     rw [hCpu₁, hCpu₂, v₁.hW4Pipe.1, v₂.hW4Pipe.1, hEffRst, hStgArb,
-        v₁.hW4Pipe.2.2.1, v₂.hW4Pipe.2.2.1, hPub.decompEq, hStitch, hDec, hEffDbg,
-        hForceDp₁.1, hForceDp₂.1, hPtwAddr, hDcExRef, hMmuClr₁, hMmuClr₂]
+        v₁.hW4Pipe.2.2.1, v₂.hW4Pipe.2.2.1, hPub.decompEq, wM.2.2.2.2.2.2.2.2.1,
+        wM.2.2.2.2.2.2.2.2.2.1, hEffDbg, hForceDp₁.1, hForceDp₂.1, wM.2.1, wDc.2.2.1,
+        hMmuClr₁, hMmuClr₂]
     exact stageRegsNext_pubEq_ns hPub.stagesEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (by rw [← hStgArb]; exact hExBrEqNS) (by rw [← hStgArb]; exact hExAluEqNS) hMemRfEq
+      (by rw [← hStgArb]; exact hExBrEqNS) (by rw [← hStgArb]; exact hExAluEqNS)
+      wM.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hRegFileN : RegFilePubEq (cpuRegFile s₁'.1) (cpuRegFile s₂'.1) := by
     rw [hCpu₁, hCpu₂, v₁.hW4Pipe.2.2.2.2.2.1, v₂.hW4Pipe.2.2.2.2.2.1,
-        hEffRst, hWbInstQ, hWbFire]
+        hEffRst, wQ.2.2.1, wM.2.2.2.2.2.2.2.2.2.2.2.1]
     exact regFileNext_pubEq hPub.regFileEq _ _ _ _ _
   have hMulDivN : MulDivPubEq (cpuMulDiv s₁'.1) (cpuMulDiv s₂'.1) := by
     rw [hCpu₁, hCpu₂, v₁.hW4Pipe.2.2.2.2.2.2, v₂.hW4Pipe.2.2.2.2.2.2,
-        hEffRst, hArbOut, hMemV, hMemCtrlQ, hMemInstQ, hExCtrlQ, hExInst, hWbInstQ]
+        hEffRst, wAr.2.2.1, hMemV, wQ.2.1, hMemInstQ, wQ.1, hExInst, wQ.2.2.1]
     exact mulDiv_pubEq hPub.mulDivEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   have hCsrNextN : cpuCsrTrap s₁'.1 = cpuCsrTrap s₂'.1 := by
     rw [hCpu₁, hCpu₂, v₁.hW4PrivMem.1, v₂.hW4PrivMem.1,
-        v₁.hW4PrivMem.2.1, v₂.hW4PrivMem.2.1, hEffRst, hPub.csrTrapEq, hCsrE,
-        hArbOut, hMemBrDo, hArbIn, hEffIrq, hStitch, hDec, hIcRes,
-        hPub.fetchEq, hExV, hExCtrlQ, hExInst, hWbV, hWbCtrlQ, hWbPc, hEffDbg]
+        v₁.hW4PrivMem.2.1, v₂.hW4PrivMem.2.1, hEffRst, hPub.csrTrapEq, wM.1,
+        wAr.2.2.1, wAr.1, wAr.2.1, hEffIrq, wM.2.2.2.2.2.2.2.2.1, wM.2.2.2.2.2.2.2.2.2.1,
+        wM.2.2.2.2.2.2.1, hPub.fetchEq, hExV, wQ.1, hExInst, hWbV, wQ.2.2.2.1, hWbPc, hEffDbg]
     exact csrTrapNext_pubEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (fun hV => by rw [← hExCtrlQ]; exact (hExBare (hExV.trans hV)).1)
+      (fun hV => by rw [← wQ.1]; exact (hExBare (hExV.trans hV)).1)
       (fun hWbDcExc => by
         have hWb1 : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).wb.valid = 1#1 ∧
             (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁.1)).wb.ctrl.memEn = 1#1 := by
-          rw [← hCsrE, v₁.hW1.2.2.2.2.1] at hWbDcExc
-          dsimp only [QCombModule.eval, CsrTrap.csrTrapEarlyMod, CsrTrap.csrTrapEarlyFn,
-            QFns.interp, CsrTrap.csrTrapEarlyBody, CsrTrap.CsrTrapEarlyIn,
+          rw [← wM.1, v₁.hW1.2.2.2.2.1] at hWbDcExc
+          dsimp (config := { zeta := false }) only [QCombModule.eval, CsrTrap.csrTrapEarlyMod,
+            CsrTrap.csrTrapEarlyFn, QFns.interp, CsrTrap.csrTrapEarlyBody, CsrTrap.CsrTrapEarlyIn,
             CsrTrap.CsrTrapEarlyInRec.qtype, CsrTrap.CsrTrapEarlyOut,
             CsrTrap.CsrTrapEarlyOutRec.qtype, CsrTrap.CsrTrapState,
             CsrTrap.CsrTrapStateRec.qtype, QEExpr.interp, QExpr.interp, QUnop.interp,
@@ -2007,47 +1933,52 @@ private theorem coreBusStep_lockstep_core
           have hA := (bv1_and_eq_one_iff _ _).mp hWbDcExc
           exact ⟨hA.1, ((bv1_and_eq_one_iff _ _).mp hA.2).1⟩
         have hV : v₁.dcWbValid = 1#1 := by
-          rw [hDcWbEq]; exact (bv1_and_eq_one_iff _ _).mpr hWb1
-        have hP := hDcWbP hV
+          rw [wDc.2.1]; exact (bv1_and_eq_one_iff _ _).mpr hWb1
+        have hP := wDc.2.2.2.2.2.2.2 hV
         exact ⟨hWbRf hWb1.1 hWb1.2, hP.2.1, hP.2.2.1⟩)
-  obtain ⟨hMmuN, hPtwRsp0'⟩ := coreBusStep_mmuNext_ns v₁ v₂ hCpu₁ hCpu₂ hEffRst hPub.mmuEq
-    hBare₁.ptwIdle hPtwRsp0 hPub.fetchEq hPub.csrTrapEq hCsrE hArbOut hExV hExInst hExCtrlQ
-    hMemV hMemCtrlQ hWbV hDcExRef hPtwShW0 hPtwShW0₂ hMmuIdle₁ hMmuIdle₂
-  obtain ⟨hDCacheN, hDcTagsMemN, hDcTagsRdN, hDcTagsFullN⟩ :=
+  have hMmuRes := coreBusStep_mmuNext_ns v₁ v₂ hCpu₁ hCpu₂ hEffRst hPub.mmuEq
+    hBare₁.ptwIdle hPtwRsp0 hPub.fetchEq hPub.csrTrapEq wM.1 wAr.2.2.1 hExV hExInst wQ.1
+    hMemV wQ.2.1 hWbV wDc.2.2.1 hPtwShW0 hPtwShW0₂ wM.2.2.2.1 wM.2.2.2.2.1
+  have hDcRes :=
     coreBusStep_dcacheAndSrams_ns v₁ v₂ hCpu₁ hCpu₂
       hRams₁ hRams₂ hRdw hRst₁ hRst₂ rfl rfl hPub.dcacheEq hPub.dcacheTagsMemEq
-      hPub.dcacheTagsRdEq hBare₁.dcFlushDone hExV hExInst hExCtrlQ hMemV hMemCtrlQ hMemRf
-      hPtwShQ hPtwShM0 hAxiRdy hAxiRspV hAxiRspE hDcWbV hDcWbEq hDcSlv hDcMcv hDcCrd
-      (fun hV => let hP := hDcWbP hV; ⟨hP.2.2.2.2.2.2.2.2.2.2.1,
+      hPub.dcacheTagsRdEq hBare₁.dcFlushDone hExV hExInst wQ.1 hMemV wQ.2.1 hMemRf
+      wQ.2.2.2.2 hPtwShM0 wAx.1 wAx.2.1 wAx.2.2.1 wDc.1 wDc.2.1 wDc.2.2.2.2.1 wDc.2.2.2.2.2.1
+      wDc.2.2.2.2.2.2.1
+      (fun hV => let hP := wDc.2.2.2.2.2.2.2 hV; ⟨hP.2.2.2.2.2.2.2.2.2.2.1,
         hP.2.2.2.2.2.2.2.2.2.2.2.1, hP.2.2.2.2.2.2.2.2.2.2.2.2⟩)
-      hDtlb hWbCom hArbOut hForceDp₁ hForceDp₂ (fun hV => (hExBare hV).2.1)
+      wM.2.2.1 wM.2.2.2.2.2.2.2.2.2.2.2.2.2 wAr.2.2.1 hForceDp₁ hForceDp₂
+      (fun hV => (hExBare hV).2.1)
       (fun hM hV hMe => by rw [v₁.hDp2.1, v₂.hDp2.1]; exact (hExLeakNS (hExMovNS hM)).1 hV hMe)
   have hDbusAxiN : DbusAxiPubEq (cpuDbusAxi s₁'.1) (cpuDbusAxi s₂'.1) := by
     rw [hCpu₁, hCpu₂, v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
         v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
         v₁.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
         v₂.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
-        hEffRst, hDcMemV, hEffBV, hEffRV]
+        hEffRst, wDc.2.2.2.1, hEffBV, hEffRV]
     exact dbusAxiNext_pubEq hPub.dbusAxiEq _ _ _ _ _ _ _
       (fun hV => by
-        rw [← hDcMemV, v₁.hW1.2.2.2.1] at hV
+        rw [← wDc.2.2.2.1, v₁.hW1.2.2.2.1] at hV
         have hW1 := (dcacheWbComb_valid_of_cmd _ _ _ _ _ _ _).1 hV
-        have hP := hDcWbP hW1
+        have hP := wDc.2.2.2.2.2.2.2 hW1
         exact ⟨hP.2.2.2.2.1, hP.2.2.2.2.2.2.1, hP.2.2.2.2.2.2.2.1,
                hP.2.2.2.2.2.2.2.2.1, hP.2.2.2.2.2.2.2.2.2.1⟩) _ _
-  obtain ⟨hIcBanksN, hIcTagsN, hBusEnvN⟩ := coreBusStep_icacheRamsAndBusEnv_ns v₁ v₂
+  have hIcBus := coreBusStep_icacheRamsAndBusEnv_ns v₁ v₂
     hPub.icacheBanksEq hPub.icacheTagsEq hPub.busEnvEq hRams₁ hRams₂ hRdw hEnv₁ hEnv₂
-    hIcRes hIcBankCmd hIcTagCmd hAwV hAwP hWV hBr hArV hArP hRr
+    wM.2.2.2.2.2.2.1 hIcBankCmd hIcTagCmd wAx.2.2.2.1 wAx.2.2.2.2.1 wAx.2.2.2.2.2.1
+    wAx.2.2.2.2.2.2.2.1 wAx.2.2.2.2.2.2.2.2.1 wAx.2.2.2.2.2.2.2.2.2.1 wAx.2.2.2.2.2.2.2.2.2.2
   have hObsEq : coreTimingObsOfCoreOut s₁.1 (cpuAclkStepFn s₁.1 eff₁).2 =
                 coreTimingObsOfCoreOut s₂.1 (cpuAclkStepFn s₂.1 eff₂).2 :=
-    coreTimingObs_eq_of_ctView v₁ v₂ hIcRes hAwV
-      (fun h => let p := hAwP h; ⟨p.1, p.2.1, p.2.2.1⟩)
-      hWV hWP hBr hArV (fun h => let p := hArP h; ⟨p.1, p.2.1, p.2.2.1⟩)
-      hRr hWbCom hWbPc
-  exact ⟨⟨hFetchN, hDecompN, hStagesN, hRegFileN, hMulDivN, hCsrNextN, hMmuN,
-          hICacheN, hDCacheN, hDbusAxiN, hIcBanksN, hIcTagsN, hDcTagsMemN, hDcTagsRdN, hBusEnvN⟩,
-         hPtwRsp0', hObsEq,
-         fun hTagsEq hAll => hDcTagsFullN hTagsEq (fun hV hM => by
+    coreTimingObs_eq_of_ctView v₁ v₂ wM.2.2.2.2.2.2.1 wAx.2.2.2.1
+      (fun h => let p := wAx.2.2.2.2.1 h; ⟨p.1, p.2.1, p.2.2.1⟩)
+      wAx.2.2.2.2.2.1 wAx.2.2.2.2.2.2.1 wAx.2.2.2.2.2.2.2.1 wAx.2.2.2.2.2.2.2.2.1
+      (fun h => let p := wAx.2.2.2.2.2.2.2.2.2.1 h; ⟨p.1, p.2.1, p.2.2.1⟩)
+      wAx.2.2.2.2.2.2.2.2.2.2 wM.2.2.2.2.2.2.2.2.2.2.2.2.2 hWbPc
+  exact ⟨⟨hFetchN, hDecompN, hStagesN, hRegFileN, hMulDivN, hCsrNextN, hMmuRes.1,
+          hICacheN, hDcRes.1, hDbusAxiN, hIcBus.1, hIcBus.2.1, hDcRes.2.1, hDcRes.2.2.1,
+          hIcBus.2.2⟩,
+         hMmuRes.2, hObsEq,
+         fun hTagsEq hAll => hDcRes.2.2.2 hTagsEq (fun hV hM => by
            rw [v₁.hDp2.1, v₂.hDp2.1]; exact hAll hV hM)⟩
 
 public section
