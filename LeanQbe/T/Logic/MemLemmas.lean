@@ -397,10 +397,8 @@ theorem loadVal_bits_of_cell64 {n : Nat} {a v64 : BitVec 64} {R : Mem 64 → Pro
     conv => lhs; rw [hsplit]
     have ha := Mem.At_append_sep (Int.toBytes b v64.toInt) (bs.drop b) a hlen
     simpa [Int.toBytes_length] using ha
-  have hm' : (Eq ((Int.toBytes b v64.toInt).At a) ⋆
-      (Eq ((bs.drop b).At (a + BitVec.ofNat 64 b)) ⋆ R)) m := by
-    rw [heq] at h; exact sep_cast h (by ac_rfl)
-  rw [loadVal_toBytes_bits hbw hm', ← ofInt_setWidth_le hnle, BitVec.ofInt_toInt]
+  rw [heq, sep_assoc] at h
+  rw [loadVal_toBytes_bits hbw h, ← ofInt_setWidth_le hnle, BitVec.ofInt_toInt]
 
 /-! ## Framing `T.loadVal`, `T.storeOk`, `T.storeMem` over `(Eq m ⋆ F) M` -/
 

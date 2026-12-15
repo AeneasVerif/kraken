@@ -6,10 +6,6 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.Region
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # `framecalc` standard module: `SliceCarve`
@@ -26,12 +22,10 @@ variable-stride `regionSeq` splitting/merging (`<= std3`):
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.FC.SliceCarve
 
 open Std Std.ExtHashMap LeanQbe.T
-open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 
 /-! ## 1. Generic N-Slice Fixed-Stride `array (t := i32)` & `array64` Carve / Collapse -/
@@ -68,10 +62,11 @@ public theorem region_carve_array32_n {p : BitVec 64} {k cnt rem : Nat}
   | succ k ih =>
     have hmul : (k + 1) * (4 * cnt) = 4 * cnt + k * (4 * cnt) := by
       rw [Nat.succ_mul, Nat.add_comm]
-    have hstep : 4 * cnt ≤ rem := by omega
+    have hstep : 4 * cnt ≤ rem := Nat.le_trans (Nat.le_add_right _ _) (hmul ▸ h)
     obtain ⟨ws, hws, hm1⟩ := region_carve_array32_frame hstep hrem hm
-    have hk_rem : k * (4 * cnt) ≤ rem - 4 * cnt := by omega
-    obtain ⟨rest, hrest_len, hrest_mem, hm2⟩ := ih hk_rem (by omega) hm1
+    have hk_rem : k * (4 * cnt) ≤ rem - 4 * cnt := Nat.le_sub_of_add_le' (hmul ▸ h)
+    obtain ⟨rest, hrest_len, hrest_mem, hm2⟩ :=
+      ih hk_rem (Nat.le_trans (Nat.sub_le _ _) hrem) hm1
     refine ⟨ws :: rest, by simp [hrest_len], ?_, ?_⟩
     · intro w hw
       rcases List.mem_cons.mp hw with rfl | htail
@@ -84,7 +79,7 @@ public theorem region_carve_array32_n {p : BitVec 64} {k cnt rem : Nat}
         rw [Nat.sub_sub, hmul]
       rw [hptr, hsub] at hm2
       simp only [array32Slices_cons]
-      framecalc using hm2
+      rwa [← sep_assoc, sep_comm _ (array (t := i32) p ws), ← sep_assoc] at hm2
 
 public theorem array32Slices_collapse_region {p : BitVec 64} {cnt rem : Nat}
     {wss : List (List (BitVec 32))}
@@ -103,32 +98,22 @@ public theorem array32Slices_collapse_region {p : BitVec 64} {cnt rem : Nat}
     have hws_len : ws.length = cnt := hlens ws (.head _)
     have hrest_lens : ∀ w ∈ rest, w.length = cnt := fun w hw => hlens w (.tail _ hw)
     have hmul : (rest.length + 1) * (4 * cnt) = 4 * cnt + rest.length * (4 * cnt) := by
-      rw [Nat.succ_mul]; omega
+      rw [Nat.succ_mul, Nat.add_comm]
+    have hsum : 4 * cnt + (rest.length * (4 * cnt) + rem) =
+        (rest.length + 1) * (4 * cnt) + rem := by
+      rw [hmul, Nat.add_assoc]
+    have hfit' : 4 * cnt + (rest.length * (4 * cnt) + rem) ≤ 2 ^ 64 := hsum.symm ▸ hfit
     have hptr : p + BitVec.ofNat 64 ((rest.length + 1) * (4 * cnt)) =
         p + BitVec.ofNat 64 (4 * cnt) + BitVec.ofNat 64 (rest.length * (4 * cnt)) := by
       rw [hmul, ← ptr_add_ofNat_assoc]
     rw [hptr] at hm
-    have hmA : (array (t := i32) p ws ⋆
-        (array32Slices (p + BitVec.ofNat 64 (4 * cnt)) cnt rest ⋆
-          region (p + BitVec.ofNat 64 (4 * cnt) + BitVec.ofNat 64 (rest.length * (4 * cnt))) rem ⋆
-          R)) m := by
-      framecalc using hm
-    have hmB : (region p (4 * cnt) ⋆
-        (array32Slices (p + BitVec.ofNat 64 (4 * cnt)) cnt rest ⋆
-          region (p + BitVec.ofNat 64 (4 * cnt) + BitVec.ofNat 64 (rest.length * (4 * cnt))) rem ⋆
-          R)) m :=
-      sep_mono (fun _ h => array_i32_to_region_len hws_len (by omega) h) hmA
-    have hmC : (array32Slices (p + BitVec.ofNat 64 (4 * cnt)) cnt rest ⋆
-        region (p + BitVec.ofNat 64 (4 * cnt) + BitVec.ofNat 64 (rest.length * (4 * cnt))) rem ⋆
-        (region p (4 * cnt) ⋆ R)) m := by
-      framecalc using hmB
-    have hmD := ih hrest_lens (by omega) hmC
-    have hmE : ((region p (4 * cnt) ⋆
-        region (p + BitVec.ofNat 64 (4 * cnt)) (rest.length * (4 * cnt) + rem)) ⋆ R) m := by
-      framecalc using hmD
-    rw [region_merge_of_sum rfl (by omega : 4 * cnt + (rest.length * (4 * cnt) + rem) =
-      (rest.length + 1) * (4 * cnt) + rem) (by omega)] at hmE
-    exact hmE
+    have h4fit : 4 * cnt ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ _) hfit'
+    have hm1 := sep_mono (fun _ => sep_mono (fun _ => sep_mono
+      (fun _ => array_i32_to_region_len hws_len h4fit))) hm
+    rw [sep_assoc (region p _), sep_comm (region p _), sep_assoc] at hm1
+    have hmD := ih hrest_lens (Nat.le_trans (Nat.le_add_left _ _) hfit') hm1
+    rw [← sep_assoc, sep_comm _ (region p _)] at hmD
+    rwa [region_merge_of_sum rfl hsum hfit] at hmD
 
 /-- Sep-star of `k` contiguous `cnt`-word `i64` slices starting at `base`. -/
 @[expose] public def array64Slices (base : BitVec 64) (cnt : Nat) :
@@ -161,10 +146,11 @@ public theorem region_carve_array64_n {p : BitVec 64} {k cnt rem : Nat}
   | succ k ih =>
     have hmul : (k + 1) * (8 * cnt) = 8 * cnt + k * (8 * cnt) := by
       rw [Nat.succ_mul, Nat.add_comm]
-    have hstep : 8 * cnt ≤ rem := by omega
+    have hstep : 8 * cnt ≤ rem := Nat.le_trans (Nat.le_add_right _ _) (hmul ▸ h)
     obtain ⟨ws, hws, hm1⟩ := region_carve_array64_frame hstep hrem hm
-    have hk_rem : k * (8 * cnt) ≤ rem - 8 * cnt := by omega
-    obtain ⟨rest, hrest_len, hrest_mem, hm2⟩ := ih hk_rem (by omega) hm1
+    have hk_rem : k * (8 * cnt) ≤ rem - 8 * cnt := Nat.le_sub_of_add_le' (hmul ▸ h)
+    obtain ⟨rest, hrest_len, hrest_mem, hm2⟩ :=
+      ih hk_rem (Nat.le_trans (Nat.sub_le _ _) hrem) hm1
     refine ⟨ws :: rest, by simp [hrest_len], ?_, ?_⟩
     · intro w hw
       rcases List.mem_cons.mp hw with rfl | htail
@@ -177,7 +163,7 @@ public theorem region_carve_array64_n {p : BitVec 64} {k cnt rem : Nat}
         rw [Nat.sub_sub, hmul]
       rw [hptr, hsub] at hm2
       simp only [array64Slices_cons]
-      framecalc using hm2
+      rwa [← sep_assoc, sep_comm _ (array64 p ws), ← sep_assoc] at hm2
 
 public theorem array64Slices_collapse_region {p : BitVec 64} {cnt rem : Nat}
     {wss : List (List (BitVec 64))}
@@ -196,32 +182,22 @@ public theorem array64Slices_collapse_region {p : BitVec 64} {cnt rem : Nat}
     have hws_len : ws.length = cnt := hlens ws (.head _)
     have hrest_lens : ∀ w ∈ rest, w.length = cnt := fun w hw => hlens w (.tail _ hw)
     have hmul : (rest.length + 1) * (8 * cnt) = 8 * cnt + rest.length * (8 * cnt) := by
-      rw [Nat.succ_mul]; omega
+      rw [Nat.succ_mul, Nat.add_comm]
+    have hsum : 8 * cnt + (rest.length * (8 * cnt) + rem) =
+        (rest.length + 1) * (8 * cnt) + rem := by
+      rw [hmul, Nat.add_assoc]
+    have hfit' : 8 * cnt + (rest.length * (8 * cnt) + rem) ≤ 2 ^ 64 := hsum.symm ▸ hfit
     have hptr : p + BitVec.ofNat 64 ((rest.length + 1) * (8 * cnt)) =
         p + BitVec.ofNat 64 (8 * cnt) + BitVec.ofNat 64 (rest.length * (8 * cnt)) := by
       rw [hmul, ← ptr_add_ofNat_assoc]
     rw [hptr] at hm
-    have hmA : (array64 p ws ⋆
-        (array64Slices (p + BitVec.ofNat 64 (8 * cnt)) cnt rest ⋆
-          region (p + BitVec.ofNat 64 (8 * cnt) + BitVec.ofNat 64 (rest.length * (8 * cnt))) rem ⋆
-          R)) m := by
-      framecalc using hm
-    have hmB : (region p (8 * cnt) ⋆
-        (array64Slices (p + BitVec.ofNat 64 (8 * cnt)) cnt rest ⋆
-          region (p + BitVec.ofNat 64 (8 * cnt) + BitVec.ofNat 64 (rest.length * (8 * cnt))) rem ⋆
-          R)) m :=
-      sep_mono (fun _ h => array64_to_region_len hws_len (by omega) h) hmA
-    have hmC : (array64Slices (p + BitVec.ofNat 64 (8 * cnt)) cnt rest ⋆
-        region (p + BitVec.ofNat 64 (8 * cnt) + BitVec.ofNat 64 (rest.length * (8 * cnt))) rem ⋆
-        (region p (8 * cnt) ⋆ R)) m := by
-      framecalc using hmB
-    have hmD := ih hrest_lens (by omega) hmC
-    have hmE : ((region p (8 * cnt) ⋆
-        region (p + BitVec.ofNat 64 (8 * cnt)) (rest.length * (8 * cnt) + rem)) ⋆ R) m := by
-      framecalc using hmD
-    rw [region_merge_of_sum rfl (by omega : 8 * cnt + (rest.length * (8 * cnt) + rem) =
-      (rest.length + 1) * (8 * cnt) + rem) (by omega)] at hmE
-    exact hmE
+    have h8fit : 8 * cnt ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ _) hfit'
+    have hm1 := sep_mono (fun _ => sep_mono (fun _ => sep_mono
+      (fun _ => array64_to_region_len hws_len h8fit))) hm
+    rw [sep_assoc (region p _), sep_comm (region p _), sep_assoc] at hm1
+    have hmD := ih hrest_lens (Nat.le_trans (Nat.le_add_left _ _) hfit') hm1
+    rw [← sep_assoc, sep_comm _ (region p _)] at hmD
+    rwa [region_merge_of_sum rfl hsum hfit] at hmD
 
 /-! ## 2. Concrete 7-Slice Workspace Carve & 6-Slice+Tail / 7-Slice Collapse Helpers -/
 
@@ -243,16 +219,15 @@ public theorem region_carve_array32_7 {p : BitVec 64} {cnt rem : Nat}
   rcases wss with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | _⟩⟩⟩⟩⟩⟩⟩ <;>
     try (simp at hlen; done)
   refine ⟨w0, w1, w2, w3, w4, w5, w6,
-    hmem w0 (by simp), hmem w1 (by simp), hmem w2 (by simp), hmem w3 (by simp),
-    hmem w4 (by simp), hmem w5 (by simp), hmem w6 (by simp), ?_⟩
-  simp only [array32Slices_cons, array32Slices_nil, ptr_add_ofNat_assoc] at hmS
-  have hp2 : 4 * cnt + 4 * cnt = 2 * (4 * cnt) := by omega
-  have hp3 : 2 * (4 * cnt) + 4 * cnt = 3 * (4 * cnt) := by omega
-  have hp4 : 3 * (4 * cnt) + 4 * cnt = 4 * (4 * cnt) := by omega
-  have hp5 : 4 * (4 * cnt) + 4 * cnt = 5 * (4 * cnt) := by omega
-  have hp6 : 5 * (4 * cnt) + 4 * cnt = 6 * (4 * cnt) := by omega
-  rw [hp2, hp3, hp4, hp5, hp6] at hmS
-  framecalc using hmS
+    hmem w0 (.head _), hmem w1 (.tail _ (.head _)), hmem w2 (.tail _ (.tail _ (.head _))),
+    hmem w3 (.tail _ (.tail _ (.tail _ (.head _)))),
+    hmem w4 (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))),
+    hmem w5 (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))),
+    hmem w6 (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))), ?_⟩
+  simp only [array32Slices_cons, array32Slices_nil, ptr_add_ofNat_assoc, sep_emp,
+    ← sep_assoc] at hmS
+  rwa [← Nat.two_mul, ← Nat.succ_mul 2, ← Nat.succ_mul 3, ← Nat.succ_mul 4,
+    ← Nat.succ_mul 5] at hmS
 
 public theorem region_collapse_array32_6_tail {p : BitVec 64} {cnt tailRem : Nat}
     {w1 w2 w3 w4 w5 w6 : List (BitVec 32)}
@@ -275,15 +250,9 @@ public theorem region_collapse_array32_6_tail {p : BitVec 64} {cnt tailRem : Nat
     rcases hws with rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
   have hmS : (array32Slices q cnt [w1, w2, w3, w4, w5, w6] ⋆
       region (q + BitVec.ofNat 64 (6 * (4 * cnt))) tailRem ⋆ R) m := by
-    simp only [q, array32Slices_cons, array32Slices_nil, ptr_add_ofNat_assoc]
-    have hp2 : 4 * cnt + 4 * cnt = 2 * (4 * cnt) := by omega
-    have hp3 : 2 * (4 * cnt) + 4 * cnt = 3 * (4 * cnt) := by omega
-    have hp4 : 3 * (4 * cnt) + 4 * cnt = 4 * (4 * cnt) := by omega
-    have hp5 : 4 * (4 * cnt) + 4 * cnt = 5 * (4 * cnt) := by omega
-    have hp6 : 5 * (4 * cnt) + 4 * cnt = 6 * (4 * cnt) := by omega
-    have hp7 : 4 * cnt + 6 * (4 * cnt) = 7 * (4 * cnt) := by omega
-    rw [hp2, hp3, hp4, hp5, hp6, hp7]
-    framecalc using hm
+    simp only [q, array32Slices_cons, array32Slices_nil, ptr_add_ofNat_assoc, sep_emp, ← sep_assoc]
+    rwa [← Nat.two_mul, ← Nat.succ_mul 2, ← Nat.succ_mul 3, ← Nat.succ_mul 4,
+      ← Nat.succ_mul 5, Nat.add_comm (4 * cnt) (6 * (4 * cnt)), ← Nat.succ_mul 6]
   exact array32Slices_collapse_region (wss := [w1, w2, w3, w4, w5, w6]) hlens hfit hmS
 
 public theorem region_collapse_array32_7 {p : BitVec 64} {cnt tailRem : Nat}
@@ -307,14 +276,8 @@ public theorem region_collapse_array32_7 {p : BitVec 64} {cnt tailRem : Nat}
     rcases hws with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
   have hmS : (array32Slices p cnt [w0, w1, w2, w3, w4, w5, w6] ⋆
       region (p + BitVec.ofNat 64 (7 * (4 * cnt))) tailRem ⋆ R) m := by
-    simp only [array32Slices_cons, array32Slices_nil, ptr_add_ofNat_assoc]
-    have hp2 : 4 * cnt + 4 * cnt = 2 * (4 * cnt) := by omega
-    have hp3 : 2 * (4 * cnt) + 4 * cnt = 3 * (4 * cnt) := by omega
-    have hp4 : 3 * (4 * cnt) + 4 * cnt = 4 * (4 * cnt) := by omega
-    have hp5 : 4 * (4 * cnt) + 4 * cnt = 5 * (4 * cnt) := by omega
-    have hp6 : 5 * (4 * cnt) + 4 * cnt = 6 * (4 * cnt) := by omega
-    rw [hp2, hp3, hp4, hp5, hp6]
-    framecalc using hm
+    simp only [array32Slices_cons, array32Slices_nil, ptr_add_ofNat_assoc, sep_emp, ← sep_assoc]
+    rwa [← Nat.two_mul, ← Nat.succ_mul 2, ← Nat.succ_mul 3, ← Nat.succ_mul 4, ← Nat.succ_mul 5]
   exact array32Slices_collapse_region (wss := [w0, w1, w2, w3, w4, w5, w6]) hlens hfit hmS
 
 /-! ## 3. Generic 3-Way `region` Window Carving / Re-Merging -/
@@ -327,11 +290,14 @@ public theorem region_carve_window {base : BitVec 64} {off len cap : Nat}
     (region (base + BitVec.ofNat 64 off) len ⋆
       (region base off ⋆
         region (base + BitVec.ofNat 64 (off + len)) (cap - (off + len)) ⋆ R)) m := by
-  rw [region_split_eq (n1 := off) (n2 := cap - off) (by omega) hcap,
+  have h1 : off + (cap - off) = cap := Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right _ _) hfit)
+  have h2 : len + (cap - (off + len)) = cap - off := by
+    rw [← Nat.sub_sub, Nat.add_sub_of_le (Nat.le_sub_of_add_le' hfit)]
+  rw [region_split_eq (n1 := off) (n2 := cap - off) h1 hcap,
     region_split_eq (a := base + BitVec.ofNat 64 off) (n1 := len)
-      (n2 := cap - (off + len)) (by omega) (by omega),
+      (n2 := cap - (off + len)) h2 (Nat.le_trans (Nat.sub_le _ _) hcap),
     ptr_add_ofNat_assoc] at hm
-  framecalc using hm
+  rwa [sep_comm_l (region base off), sep_assoc] at hm
 
 /-- Re-merge a `[off, off + len)` `region` window back into `(region base cap ⋆ R) m`. -/
 public theorem region_merge_window {base : BitVec 64} {off len cap : Nat}
@@ -341,15 +307,13 @@ public theorem region_merge_window {base : BitVec 64} {off len cap : Nat}
       (region base off ⋆
         region (base + BitVec.ofNat 64 (off + len)) (cap - (off + len)) ⋆ R)) m) :
     (region base cap ⋆ R) m := by
-  have hm1 : ((region (base + BitVec.ofNat 64 off) len ⋆
-      region (base + BitVec.ofNat 64 off + BitVec.ofNat 64 len) (cap - (off + len))) ⋆
-      (region base off ⋆ R)) m := by
-    rw [ptr_add_ofNat_assoc]
-    framecalc using hm
-  rw [region_merge_of_sum rfl (by omega : len + (cap - (off + len)) = cap - off) (by omega)] at hm1
-  have hm2 : ((region base off ⋆ region (base + BitVec.ofNat 64 off) (cap - off)) ⋆ R) m := by
-    framecalc using hm1
-  rwa [region_merge_of_sum rfl (by omega : off + (cap - off) = cap) hcap] at hm2
+  have h1 : off + (cap - off) = cap := Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right _ _) hfit)
+  have h2 : len + (cap - (off + len)) = cap - off := by
+    rw [← Nat.sub_sub, Nat.add_sub_of_le (Nat.le_sub_of_add_le' hfit)]
+  rw [← sep_assoc, sep_comm_l, ← ptr_add_ofNat_assoc,
+    region_merge_of_sum rfl h2 (Nat.le_trans (Nat.sub_le _ _) hcap),
+    region_merge_of_sum rfl h1 hcap] at hm
+  exact hm
 
 /-! ## 4. Variable-Stride Contiguous `regionSeq` Splitting & Merging -/
 
@@ -375,21 +339,18 @@ public theorem region_merge_window {base : BitVec 64} {off len cap : Nat}
     (rs : List (BitVec 64 × Nat)) :
     Contig a ((b, n) :: rs) = (b = a ∧ Contig (b + BitVec.ofNat 64 n) rs) := rfl
 
-private theorem emp_eq_region_zero (a : BitVec 64) : (emp : Mem 64 → Prop) = region a 0 :=
-  funext fun m => propext ⟨region_zero_of_emp a 0 rfl m, region_len0 a 0 rfl m⟩
-
 /-- Exact propositional equality between a contiguous `regionSeq` and a single merged `region`. -/
 public theorem regionSeq_eq_region {a : BitVec 64} {rs : List (BitVec 64 × Nat)} {total : Nat}
     (hcon : Contig a rs) (hsum : (rs.map Prod.snd).sum = total) (hfit : total ≤ 2 ^ 64) :
     regionSeq rs = region a total := by
   subst hsum
   induction rs generalizing a with
-  | nil => exact emp_eq_region_zero a
+  | nil => exact region_zero.symm
   | cons p rest ih =>
     rcases p with ⟨b, n⟩
     rcases hcon with ⟨rfl, hrest⟩
     simp only [regionSeq_cons, List.map_cons, List.sum_cons] at hfit ⊢
-    rw [ih hrest (by omega)]
+    rw [ih hrest (Nat.le_trans (Nat.le_add_left _ _) hfit)]
     exact region_merge_eq rfl hfit
 
 /-- Split `(region a total ⋆ R) m` into a variable-stride contiguous `(regionSeq rs ⋆ R) m`. -/
