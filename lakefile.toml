@@ -199,6 +199,7 @@ globs = [
   "LeanQbe.T.Arm64.IselLemmas31",
   "LeanQbe.T.Arm64.IselLemmas31a",
   "LeanQbe.T.Arm64.IselLemmas4",
+  "LeanQbe.T.Arm64.IselLemmas4Base",
   "LeanQbe.T.Arm64.IselNarrow",
   "LeanQbe.T.Arm64.IselNarrowLemmas",
   "LeanQbe.T.Arm64.IselPair",
