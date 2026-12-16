@@ -313,7 +313,7 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
 `identityAlloc` if the heuristic fails validation). -/
 @[expose] public def chooseSlotFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (liveIn : Array (Array Bool)) : Option (AllocOut × Bool) :=
-  let fallback : Option (AllocOut × Bool) :=
+  let fallback (_ : Unit) : Option (AllocOut × Bool) :=
     let idOut := identityAlloc fn slice
     if checkFnSlotAlloc fns fn idOut.newNumSlots slice liveIn idOut.cmap idOut.pre idOut.pcMap then
       some (idOut, false)
@@ -323,8 +323,8 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     if checkFnSlotAlloc fns fn out.newNumSlots slice liveIn out.cmap out.pre out.pcMap then
       let chg := out.pre.size < slice.size || out.newNumSlots < fn.numSlots || out.pre != slice
       some (out, chg)
-    else fallback
-  | none => fallback
+    else fallback ()
+  | none => fallback ()
 
 /-- Validate and select per-function slot allocation with per-function fail-safe fallback. -/
 @[expose] public def buildAllSlotFns (P : Prog) (i : Nat) (acc : Array FnSliceBuild) (tot : Nat)

@@ -833,7 +833,7 @@ short-circuit guarded diamond. -/
   | fuel + 1, next, .jnz c t e =>
     let fallback (_ : Unit) :=
       .jnz (iout c) (ifOptShort bId b0 fuel next t) (ifOptShort bId b0 fuel next e)
-    (tryShortJnz bId b0 next c t e).getD (fallback ())
+    Option.casesOn (tryShortJnz bId b0 next c t e) (fallback ()) id
   | _ + 1, _, .jump j args =>
     Option.casesOn (unwrapJLabel j) .hlt fun l => .jump l (tupIOut args)
   | _ + 1, _, .ret vs => .ret (tupIOut vs)
@@ -1139,7 +1139,8 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
   | .jnz c t e =>
     let fallback (_ : Unit) :=
       .jnz (iout c) (ifOptWith bitsOnly depth next t) (ifOptWith bitsOnly depth next e)
-    if bitsOnly then (tryJnzDiamond bitsOnly next c t e).getD (fallback ()) else fallback ()
+    if bitsOnly then Option.casesOn (tryJnzDiamond bitsOnly next c t e) (fallback ()) id
+    else fallback ()
   | .jump j args =>
     Option.casesOn (unwrapJLabel j) .hlt fun l => .jump l (tupIOut args)
   | .ret vs => .ret (tupIOut vs)
@@ -1154,9 +1155,10 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
       | [ts] =>
         .group (sig := [ts])
           (fun Js => ifOptBWith true (depth + 1) next (bodies (tagLabels depth Js)))
-          (fun Js => (tryShortGroup depth next (bodies (tagLabels depth Js))
-            (k (tagLabels depth Js))).getD
-            (ifOptWith true (depth + 1) next (k (tagLabels depth Js))))
+          (fun Js =>
+            Option.casesOn (tryShortGroup depth next (bodies (tagLabels depth Js))
+              (k (tagLabels depth Js)))
+              (ifOptWith true (depth + 1) next (k (tagLabels depth Js))) id)
       | _ :: _ :: rest =>
         .group
           (fun Js => ifOptBWith true (depth + rest.length + 2) next (bodies (tagLabels depth Js)))
