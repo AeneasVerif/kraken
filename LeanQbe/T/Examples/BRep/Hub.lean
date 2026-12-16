@@ -54,6 +54,12 @@ public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimWp
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldWp
 public import LeanQbe.T.Examples.BRep.Proofs.PointInFaceWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalShWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp
 public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferBiWp
 public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferMpolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferPolyWp
@@ -159,6 +165,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace
+public import LeanQbe.T.Examples.BRep.Ref.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Ref.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Ref.QuadricSsi
 public import LeanQbe.T.Examples.BRep.Ref.Set3
@@ -179,6 +186,7 @@ public import LeanQbe.T.Examples.BRep.Spec.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Spec.NumField
 public import LeanQbe.T.Examples.BRep.Spec.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Spec.PointInFace
+public import LeanQbe.T.Examples.BRep.Spec.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Spec.PoolTransfer
 public import LeanQbe.T.Examples.BRep.Spec.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Spec.QqbarGeom
@@ -207,6 +215,7 @@ public import LeanQbe.T.Examples.BRep.Src.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Src.NumField
 public import LeanQbe.T.Examples.BRep.Src.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Src.PointInFace
+public import LeanQbe.T.Examples.BRep.Src.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Src.PoolTransfer
 public import LeanQbe.T.Examples.BRep.Src.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Src.PureGprFull
