@@ -193,7 +193,7 @@ extern void lean_finalize_thread(void);
 
 __attribute__((weak)) extern lean_object* lk_phoas_jit_eval_qbe3wp_expr(
     lean_object*, int, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*,
-    LkPhoasJitCode*, LkPhoasJit3BufResult*, char*, size_t);
+    lean_object*, LkPhoasJitCode*, LkPhoasJit3BufResult*, char*, size_t);
 
 } /* extern "C" */
 
@@ -1994,7 +1994,8 @@ static lean_object* lk_add_decl_impl(
       LkFkAccelHooks hooks;
       lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
       our_rc = lk_fk_add_decl_lim(
-          &tc_st_buf, imp_decl, do_check, (uint64_t)max_rec_depth, fuel_lim, &hooks);
+          &tc_st_buf, imp_decl, do_check, (uint64_t)max_rec_depth, fuel_lim,
+          use_nested ? nullptr : &hooks);
       if (our_rc == 15u /* OOM */ && pool.add_next_slab()) {
         lk_fk_tc_state_destroy(&tc_st_buf);
         lk_fk_env_destroy(rt, &lk_env_buf);
@@ -2322,7 +2323,8 @@ static lean_object* lk_kernel_tc_impl(
     LkFkAccelCtx actx = { kenv_own.m_obj, &lk_env_buf, &tls };
     LkFkAccelHooks hooks;
     lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
-    lk_tc_init(&tc_buf, &tc_st_buf, 1u /* LK_SAFETY_SAFE */, 16384ULL, 0ULL, &hooks);
+    lk_tc_init(&tc_buf, &tc_st_buf, 1u /* LK_SAFETY_SAFE */, 16384ULL, 0ULL,
+               use_nested ? nullptr : &hooks);
 
     bool imp_ok = lk_import_lctx_into_tc(rt, (uint8_t*)&tc_buf + 8u, lctx_own.m_obj);
     uint64_t imp1 = imp_ok ? lk_fk_import_obj(rt, (uint64_t)(uintptr_t)e1_own.m_obj) : 0ULL;

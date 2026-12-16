@@ -10,6 +10,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -57,7 +58,11 @@ struct PodBuf {
   bool reserve(size_t n) noexcept {
     if (n <= cap) return true;
     size_t nc = cap ? cap * 2u : 16u;
-    while (nc < n) nc *= 2u;
+    while (nc < n) {
+      if (nc > (SIZE_MAX / 2u)) { nc = n; break; }
+      nc *= 2u;
+    }
+    if (nc > SIZE_MAX / sizeof(T)) return false;
     T* next = static_cast<T*>(realloc(ptr, nc * sizeof(T)));
     if (!next) return false;
     ptr = next;
@@ -72,11 +77,6 @@ struct PodBuf {
   bool push(T v) noexcept {
     if (!reserve(len + 1u)) return false;
     ptr[len++] = v;
-    return true;
-  }
-  bool assign(const T* src, size_t n) noexcept {
-    if (!resize(n)) return false;
-    if (n > 0u) memcpy(ptr, src, n * sizeof(T));
     return true;
   }
   void clear() noexcept { len = 0u; }
@@ -124,7 +124,6 @@ struct StrBuf {
     len = 0u;
     return append(s, strlen(s));
   }
-  const char* c_str() const noexcept { return ptr ? ptr : ""; }
   bool eq_cstr(const char* s) const noexcept {
     size_t n = strlen(s);
     return len == n && (n == 0u || memcmp(ptr, s, n) == 0);
@@ -155,15 +154,27 @@ extern lean_object* lean_alloc_mpz(LkRawMpz* z);
 namespace {
 
 constexpr size_t kMaxCodeBytes = (size_t)1ULL << 40;
-constexpr size_t kMaxArenaBytes = (size_t)1ULL << 40;
+constexpr size_t kQbe3MaxBytes = (size_t)LK_QBE3_MAX_BYTES; /* 64 GiB = Qbe3Wp.qbe3MaxBytes */
+constexpr size_t kMaxGmpEncodeBytes = (size_t)0x3FFFFFFF8ULL; /* < 16 GiB - 8 (int _mp_size) */
 constexpr size_t kMaxLookupEntries = 256u;
 constexpr uint64_t kMaxAddr63 = 1ULL << 63;
 
 using LeanInitFn = lean_object* (*)(uint8_t);
-using LeanGateEnvFn = lean_object* (*)(lean_object*, lean_object*);
-using LeanCompileDirectFn = lean_object* (*)(lean_object*, lean_object*);
+using LeanGateEnvFn = lean_object* (*)(lean_object*, lean_object*, uint8_t, uint64_t);
+using LeanGateQbe3Fn = lean_object* (*)(
+    lean_object*, lean_object*, lean_object*, lean_object*, uint64_t);
+using LeanCompileDirectFn = lean_object* (*)(lean_object*, lean_object*, uint8_t);
 using NativeCall6Fn = uint64_t (*)(
     uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+
+static uint8_t read_opt_level() noexcept {
+  const char* v = getenv("LK_PHOAS_JIT_OPT");
+  if (!v || v[0] == '\0') return 0u; /* OptConfig.o0 default (>500x faster JIT compile) */
+  if (strcmp(v, "o0") == 0 || strcmp(v, "O0") == 0 || strcmp(v, "0") == 0) return 0u;
+  if (strcmp(v, "o1") == 0 || strcmp(v, "O1") == 0 || strcmp(v, "1") == 0) return 1u;
+  if (strcmp(v, "o2") == 0 || strcmp(v, "O2") == 0 || strcmp(v, "2") == 0) return 2u;
+  return 0u;
+}
 
 struct MutexGuard {
   pthread_mutex_t* mu;
@@ -204,8 +215,23 @@ static uint64_t fnv1a_64(const uint8_t* data, size_t len) noexcept {
   return h;
 }
 
-static inline size_t arena_stride(size_t n) noexcept {
+/* Overflow-safe arena stride (caller MUST validate `n <= kQbe3MaxBytes` first!). */
+static inline size_t arena_stride_checked(size_t n) noexcept {
   return ((n / 4096u) + 1u) * 4096u;
+}
+
+/* P1-2: Validate `b0 + b1 + b2 <= kQbe3MaxBytes` BEFORE computing page-aligned strides. */
+static bool validate_qbe3_lengths(
+    size_t b0_len, size_t b1_len, size_t b2_len,
+    size_t& s0, size_t& s1, size_t& s2, size_t& total) noexcept {
+  if (b0_len > kQbe3MaxBytes) return false;
+  if (b1_len > kQbe3MaxBytes - b0_len) return false;
+  if (b2_len > kQbe3MaxBytes - b0_len - b1_len) return false;
+  s0 = arena_stride_checked(b0_len);
+  s1 = arena_stride_checked(b1_len);
+  s2 = arena_stride_checked(b2_len);
+  total = s0 + s1 + s2;
+  return total > 0u && total <= kQbe3MaxBytes + 3u * 4096u;
 }
 
 static bool lean_name_to_str(lean_object* nm, StrBuf& out, int depth = 0) noexcept {
@@ -269,7 +295,8 @@ static lean_object* mk_nat_lit_u64(uint64_t v) {
   return mk_nat_lit_expr(mk_nat_u64(v));
 }
 
-/* Encode `bytes[0..len)` as length-sentineled `Nat` (`littleEndian(bytes) + 2^(8*len)`). */
+/* Encode `bytes[0..len)` as length-sentineled `Nat` (`littleEndian(bytes) + 2^(8*len)`).
+ * P1-2 / P2-6: bounds `len <= kMaxGmpEncodeBytes` and NULL-checks `__gmpz_realloc`. */
 static lean_object* encode_bytes_to_nat_lit(const uint8_t* bytes, size_t len) {
   if (len <= 7u) {
     uint64_t val = 1ULL << (8u * len);
@@ -278,9 +305,12 @@ static lean_object* encode_bytes_to_nat_lit(const uint8_t* bytes, size_t len) {
     }
     return mk_nat_lit_u64(val);
   }
+  if (len > kMaxGmpEncodeBytes) return nullptr;
   size_t nlimbs = (len + 8u) / 8u;
+  if (nlimbs > static_cast<size_t>(INT32_MAX)) return nullptr;
   MpzGuard mg;
   uint64_t* limbs = static_cast<uint64_t*>(__gmpz_realloc(&mg.z, static_cast<long>(nlimbs)));
+  if (!limbs) return nullptr;
   memset(limbs, 0, nlimbs * sizeof(uint64_t));
   memcpy(limbs, bytes, len);
   reinterpret_cast<uint8_t*>(limbs)[len] = 1u;
@@ -315,6 +345,12 @@ static lean_object* mk_app4(
   return lean_expr_mk_app(mk_app3(f, a, b, c), d);
 }
 
+static lean_object* mk_app5(
+    lean_object* f, lean_object* a, lean_object* b, lean_object* c, lean_object* d,
+    lean_object* e) {
+  return lean_expr_mk_app(mk_app4(f, a, b, c, d), e);
+}
+
 static lean_object* strip_mdata(lean_object* e) noexcept {
   while (e && !lean_is_scalar(e) && lean_obj_tag(e) == 10u) {
     e = lean_ctor_get(e, 1u);
@@ -322,11 +358,26 @@ static lean_object* strip_mdata(lean_object* e) noexcept {
   return e;
 }
 
+static bool lvls_is_single_zero(lean_object* lvls) noexcept {
+  if (!lvls || lean_is_scalar(lvls) || lean_obj_tag(lvls) != 1u /* List.cons */) return false;
+  lean_object* hd = lean_ctor_get(lvls, 0u);
+  lean_object* tl = lean_ctor_get(lvls, 1u);
+  return hd == lean_box(0) /* Level.zero */ && tl == lean_box(0) /* List.nil */;
+}
+
 static bool expr_is_const_named(
     lean_object* e, const char* want, bool require_no_lvls = false) noexcept {
   e = strip_mdata(e);
   if (!e || lean_is_scalar(e) || lean_obj_tag(e) != 4u) return false;
   if (require_no_lvls && lean_ctor_get(e, 1u) != lean_box(0)) return false;
+  StrBuf got;
+  return lean_name_to_str(lean_ctor_get(e, 0u), got) && got.eq_cstr(want);
+}
+
+static bool expr_is_const_lvl0(lean_object* e, const char* want) noexcept {
+  e = strip_mdata(e);
+  if (!e || lean_is_scalar(e) || lean_obj_tag(e) != 4u) return false;
+  if (!lvls_is_single_zero(lean_ctor_get(e, 1u))) return false;
   StrBuf got;
   return lean_name_to_str(lean_ctor_get(e, 0u), got) && got.eq_cstr(want);
 }
@@ -346,22 +397,51 @@ static lean_object* get_app_fn_args(lean_object* e, PodBuf<lean_object*>& args) 
   return e;
 }
 
-static lean_object* expr_as_nat_obj(lean_object* e) noexcept {
+/* Raw `Expr.lit (.natVal n)` extractor (returns BORROWED Nat object, or NULL). */
+static lean_object* expr_as_raw_nat_lit(lean_object* e) noexcept {
   e = strip_mdata(e);
-  if (!e || lean_is_scalar(e)) return nullptr;
-  if (lean_obj_tag(e) == 9u) {
-    lean_object* lit = lean_ctor_get(e, 0u);
-    if (!lit || lean_is_scalar(lit) || lean_obj_tag(lit) != 0u) return nullptr;
-    return lean_ctor_get(lit, 0u);
-  }
+  if (!e || lean_is_scalar(e) || lean_obj_tag(e) != 9u) return nullptr;
+  lean_object* lit = lean_ctor_get(e, 0u);
+  if (!lit || lean_is_scalar(lit) || lean_obj_tag(lit) != 0u) return nullptr;
+  return lean_ctor_get(lit, 0u);
+}
+
+/* Exact structural equality of two Lean `Nat` objects (scalar or GMP MPZ). */
+static bool nat_obj_eq(lean_object* a, lean_object* b) noexcept {
+  if (a == b) return true;
+  if (!a || !b) return false;
+  bool sa = lean_is_scalar(a);
+  bool sb = lean_is_scalar(b);
+  if (sa && sb) return lean_unbox(a) == lean_unbox(b);
+  if (sa != sb) return false;
+  if (lean_obj_tag(a) != LeanMPZ || lean_obj_tag(b) != LeanMPZ) return false;
+  const LkRawMpz* ma = reinterpret_cast<const LkRawMpz*>(
+      reinterpret_cast<const uint8_t*>(a) + sizeof(lean_object));
+  const LkRawMpz* mb = reinterpret_cast<const LkRawMpz*>(
+      reinterpret_cast<const uint8_t*>(b) + sizeof(lean_object));
+  if (ma->_mp_size != mb->_mp_size || ma->_mp_size < 0) return false;
+  size_t nl = static_cast<size_t>(ma->_mp_size);
+  return nl == 0u || memcmp(ma->_mp_d, mb->_mp_d, nl * sizeof(uint64_t)) == 0;
+}
+
+/* P0-3: Accept ONLY raw `Expr.lit (.natVal n)`, `Nat.zero`, or exact canonical
+ * `OfNat.ofNat.{0} Nat (Lit n) (instOfNatNat (Lit n))` with matching literals. */
+static lean_object* expr_as_nat_obj(lean_object* e) noexcept {
+  if (lean_object* raw = expr_as_raw_nat_lit(e)) return raw;
   if (expr_is_const_named(e, "Nat.zero", true)) return lean_box(0);
   PodBuf<lean_object*> args;
   lean_object* fn = get_app_fn_args(e, args);
-  if (fn && args.len == 3u && expr_is_const_named(fn, "OfNat.ofNat") &&
-      expr_is_const_named(args.ptr[0], "Nat", true)) {
-    return expr_as_nat_obj(args.ptr[1]);
-  }
-  return nullptr;
+  if (!fn || args.len != 3u) return nullptr;
+  if (!expr_is_const_lvl0(fn, "OfNat.ofNat")) return nullptr;
+  if (!expr_is_const_named(args.ptr[0], "Nat", true)) return nullptr;
+  lean_object* n1 = expr_as_raw_nat_lit(args.ptr[1]);
+  if (!n1) return nullptr;
+  PodBuf<lean_object*> iargs;
+  lean_object* ifn = get_app_fn_args(args.ptr[2], iargs);
+  if (!ifn || iargs.len != 1u || !expr_is_const_named(ifn, "instOfNatNat", true)) return nullptr;
+  lean_object* n2 = expr_as_raw_nat_lit(iargs.ptr[0]);
+  if (!n2 || !nat_obj_eq(n1, n2)) return nullptr;
+  return n1;
 }
 
 static bool nat_obj_to_u64(lean_object* n, uint64_t& out) noexcept {
@@ -425,26 +505,39 @@ struct CompactBufInput {
   }
 };
 
+/* P0-3: Accept ONLY canonical `UInt8.ofNat <nat>`, exact canonical
+ * `OfNat.ofNat.{0} UInt8 (Lit n) (UInt8.instOfNat (Lit n))` (`n < 256`), or
+ * `UInt8.ofBitVec (BitVec.ofNat 8 <nat>)`. Reject any custom `OfNat` instance! */
 static bool extract_u8_expr(lean_object* e, uint8_t& out) noexcept {
   PodBuf<lean_object*> args;
   lean_object* fn = get_app_fn_args(e, args);
   if (!fn) return false;
-  if (expr_is_const_named(fn, "UInt8.ofNat") && args.len == 1u) {
+  if (expr_is_const_named(fn, "UInt8.ofNat", true) && args.len == 1u) {
     uint64_t v = 0;
     if (!nat_obj_to_u64(expr_as_nat_obj(args.ptr[0]), v)) return false;
     out = static_cast<uint8_t>(v & 0xFFu);
     return true;
   }
-  if (expr_is_const_named(fn, "OfNat.ofNat") && args.len == 3u) {
+  if (expr_is_const_lvl0(fn, "OfNat.ofNat") && args.len == 3u) {
+    if (!expr_is_const_named(args.ptr[0], "UInt8", true)) return false;
+    lean_object* n1 = expr_as_raw_nat_lit(args.ptr[1]);
+    if (!n1) return false;
+    PodBuf<lean_object*> iargs;
+    lean_object* ifn = get_app_fn_args(args.ptr[2], iargs);
+    if (!ifn || iargs.len != 1u || !expr_is_const_named(ifn, "UInt8.instOfNat", true)) {
+      return false;
+    }
+    lean_object* n2 = expr_as_raw_nat_lit(iargs.ptr[0]);
+    if (!n2 || !nat_obj_eq(n1, n2)) return false;
     uint64_t v = 0;
-    if (!nat_obj_to_u64(expr_as_nat_obj(args.ptr[1]), v)) return false;
-    out = static_cast<uint8_t>(v & 0xFFu);
+    if (!nat_obj_to_u64(n1, v) || v >= 256ULL) return false;
+    out = static_cast<uint8_t>(v);
     return true;
   }
-  if (expr_is_const_named(fn, "UInt8.mk") && args.len == 1u) {
+  if (expr_is_const_named(fn, "UInt8.ofBitVec", true) && args.len == 1u) {
     PodBuf<lean_object*> bargs;
     lean_object* bfn = get_app_fn_args(args.ptr[0], bargs);
-    if (bfn && expr_is_const_named(bfn, "BitVec.ofNat") && bargs.len == 2u) {
+    if (bfn && expr_is_const_named(bfn, "BitVec.ofNat", true) && bargs.len == 2u) {
       uint64_t w = 0, v = 0;
       if (!nat_obj_to_u64(expr_as_nat_obj(bargs.ptr[0]), w) || w != 8ULL) return false;
       if (!nat_obj_to_u64(expr_as_nat_obj(bargs.ptr[1]), v)) return false;
@@ -462,14 +555,14 @@ static bool decode_compact_bytearray_expr(lean_object* e, CompactBufInput& out) 
   lean_object* fn = get_app_fn_args(e, args);
   if (!fn) return false;
 
-  if (args.len == 0u && expr_is_const_named(fn, "ByteArray.empty")) {
+  if (args.len == 0u && expr_is_const_named(fn, "ByteArray.empty", true)) {
     out.total_len = 0u;
     out.pfx_len = 0u;
     return true;
   }
   if (args.len == 1u && expr_is_const_named(fn, "LeanQbe.T.Native.zeroByteArray", true)) {
     uint64_t n = 0;
-    if (!nat_obj_to_u64(expr_as_nat_obj(args.ptr[0]), n) || n >= kMaxArenaBytes) return false;
+    if (!nat_obj_to_u64(expr_as_nat_obj(args.ptr[0]), n) || n > kQbe3MaxBytes) return false;
     out.total_len = static_cast<size_t>(n);
     out.pfx_len = 0u;
     return true;
@@ -478,7 +571,7 @@ static bool decode_compact_bytearray_expr(lean_object* e, CompactBufInput& out) 
     uint64_t pfx_len = 0, total_len = 0;
     if (!nat_obj_to_u64(expr_as_nat_obj(args.ptr[0]), pfx_len)) return false;
     if (!nat_obj_to_u64(expr_as_nat_obj(args.ptr[2]), total_len)) return false;
-    if (pfx_len > total_len || total_len >= kMaxArenaBytes) return false;
+    if (pfx_len > total_len || total_len > kQbe3MaxBytes) return false;
     DecodedNatBytes dec;
     if (!decode_sentineled_nat(expr_as_nat_obj(args.ptr[1]), dec)) return false;
     if (dec.len != static_cast<size_t>(pfx_len)) return false;
@@ -499,7 +592,7 @@ static bool decode_compact_bytearray_expr(lean_object* e, CompactBufInput& out) 
       return false;
     }
     uint64_t len = 0;
-    if (!nat_obj_to_u64(expr_as_nat_obj(sargs.ptr[0]), len) || len >= kMaxArenaBytes) return false;
+    if (!nat_obj_to_u64(expr_as_nat_obj(sargs.ptr[0]), len) || len > kQbe3MaxBytes) return false;
     DecodedNatBytes dec;
     if (!decode_sentineled_nat(expr_as_nat_obj(sargs.ptr[1]), dec)) return false;
     if (dec.len != static_cast<size_t>(len)) return false;
@@ -514,7 +607,7 @@ static bool decode_compact_bytearray_expr(lean_object* e, CompactBufInput& out) 
   if (args.len == 1u && expr_is_const_named(fn, "LeanQbe.T.Native.decodeByteArray", true)) {
     DecodedNatBytes dec;
     if (!decode_sentineled_nat(expr_as_nat_obj(args.ptr[0]), dec)) return false;
-    if (dec.len >= kMaxArenaBytes) return false;
+    if (dec.len > kQbe3MaxBytes) return false;
     out.total_len = dec.len;
     out.pfx_len = dec.len;
     out.scalar_storage = dec.scalar_storage;
@@ -523,19 +616,25 @@ static bool decode_compact_bytearray_expr(lean_object* e, CompactBufInput& out) 
         : dec.ptr;
     return true;
   }
-  if (args.len == 1u && expr_is_const_named(fn, "ByteArray.mk")) {
+  if (args.len == 1u && expr_is_const_named(fn, "ByteArray.mk", true)) {
     PodBuf<lean_object*> aargs;
     lean_object* afn = get_app_fn_args(args.ptr[0], aargs);
-    if (!afn || aargs.len != 2u || !expr_is_const_named(afn, "Array.mk")) return false;
+    if (!afn || aargs.len != 2u || !expr_is_const_lvl0(afn, "Array.mk")) return false;
+    if (!expr_is_const_named(aargs.ptr[0], "UInt8", true)) return false;
     lean_object* cur = aargs.ptr[1];
     PodBuf<lean_object*> largs;
     for (;;) {
       lean_object* lfn = get_app_fn_args(cur, largs);
       if (!lfn) return false;
-      if (largs.len == 1u && expr_is_const_named(lfn, "List.nil")) break;
-      if (largs.len == 3u && expr_is_const_named(lfn, "List.cons")) {
+      if (largs.len == 1u && expr_is_const_lvl0(lfn, "List.nil")) {
+        if (!expr_is_const_named(largs.ptr[0], "UInt8", true)) return false;
+        break;
+      }
+      if (largs.len == 3u && expr_is_const_lvl0(lfn, "List.cons")) {
+        if (!expr_is_const_named(largs.ptr[0], "UInt8", true)) return false;
         uint8_t b = 0;
         if (!extract_u8_expr(largs.ptr[1], b) || !out.owned_bytes.push(b)) return false;
+        if (out.owned_bytes.len > kQbe3MaxBytes) return false;
         cur = largs.ptr[2];
         continue;
       }
@@ -555,33 +654,116 @@ struct MappedCodeBlob {
   uint8_t* bytes = nullptr;
 };
 
-struct LookupEntry {
+/* P1-1: Strict 4-pointer + quotInit environment stamp for cache keying. */
+struct KEnvStamp {
   lean_object* header_obj = nullptr;
   lean_object* exts_obj   = nullptr;
+  lean_object* map1_obj   = nullptr;
   lean_object* map2_obj   = nullptr;
-  bool         imported_clean = false;
+  uint8_t      quot_init  = 0u;
+
+  bool eq(const KEnvStamp& o) const noexcept {
+    return header_obj == o.header_obj && exts_obj == o.exts_obj &&
+        map1_obj == o.map1_obj && map2_obj == o.map2_obj && quot_init == o.quot_init;
+  }
+  bool eq_imported(const KEnvStamp& o) const noexcept {
+    return header_obj == o.header_obj &&
+        map1_obj == o.map1_obj && quot_init == o.quot_init;
+  }
+  void inc_all() noexcept {
+    if (header_obj) lean_inc(header_obj);
+    if (exts_obj)   lean_inc(exts_obj);
+    if (map1_obj)   lean_inc(map1_obj);
+    if (map2_obj)   lean_inc(map2_obj);
+  }
+  void dec_all() noexcept {
+    if (header_obj) { lean_dec(header_obj); header_obj = nullptr; }
+    if (exts_obj)   { lean_dec(exts_obj);   exts_obj = nullptr; }
+    if (map1_obj)   { lean_dec(map1_obj);   map1_obj = nullptr; }
+    if (map2_obj)   { lean_dec(map2_obj);   map2_obj = nullptr; }
+    quot_init = 0u;
+  }
+};
+
+struct LookupEntry {
+  KEnvStamp    stamp{};
+  uint8_t      req_qbe3 = 0u;
+  uint8_t      opt_level = 0u;
   StrBuf       mod_name;
   StrBuf       fn_name;
   LkPhoasJitCode code{};
 };
+
+/* P1-1: Monotonic `map₁` identity UIDs held with `lean_inc` to prevent pointer-reuse ABA.
+ * Keyed on immutable `(header_obj, map1_obj, quot_init)` so normal `addDecl`s in a file reuse
+ * `envPinnedCache`/`std3VerifiedCache` while Lean's `importStamp?` checks extension mutations. */
+struct Map1IdEntry {
+  lean_object* header_obj = nullptr;
+  lean_object* map1_obj   = nullptr;
+  uint8_t      quot_init  = 0u;
+  uint64_t     uid        = 0ULL;
+};
+
+constexpr size_t kMaxMap1Ids = 64u;
+static Map1IdEntry g_map1_ids[kMaxMap1Ids];
+static size_t g_map1_id_len = 0u;
+static uint64_t g_next_map1_uid = 1ULL;
+
+static void release_map1_entry(Map1IdEntry& e) noexcept {
+  if (e.header_obj) { lean_dec(e.header_obj); e.header_obj = nullptr; }
+  if (e.map1_obj)   { lean_dec(e.map1_obj);   e.map1_obj = nullptr; }
+  e.quot_init = 0u;
+  e.uid = 0ULL;
+}
+
+static uint64_t get_or_assign_map1_uid_locked(const KEnvStamp& st) noexcept {
+  for (size_t i = 0u; i < g_map1_id_len; i++) {
+    const Map1IdEntry& e = g_map1_ids[i];
+    if (e.header_obj == st.header_obj && e.map1_obj == st.map1_obj &&
+        e.quot_init == st.quot_init) {
+      return e.uid;
+    }
+  }
+  if (g_map1_id_len >= kMaxMap1Ids) {
+    release_map1_entry(g_map1_ids[0]);
+    for (size_t i = 1u; i < g_map1_id_len; i++) {
+      g_map1_ids[i - 1u] = g_map1_ids[i];
+    }
+    g_map1_id_len--;
+  }
+  uint64_t uid = g_next_map1_uid++;
+  if (uid == 0ULL) uid = g_next_map1_uid++;
+  Map1IdEntry& ent = g_map1_ids[g_map1_id_len++];
+  ent.header_obj = st.header_obj;
+  ent.map1_obj = st.map1_obj;
+  ent.quot_init = st.quot_init;
+  ent.uid = uid;
+  lean_inc(ent.header_obj);
+  lean_inc(ent.map1_obj);
+  return uid;
+}
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_qbe3_arena_mtx = PTHREAD_MUTEX_INITIALIZER;
 static void* g_so_handle = nullptr;
 static LeanGateEnvFn g_gate_elab_fn = nullptr;
 static LeanGateEnvFn g_gate_kernel_fn = nullptr;
+static LeanGateQbe3Fn g_gate_qbe3_elab_fn = nullptr;
+static LeanGateQbe3Fn g_gate_qbe3_kernel_fn = nullptr;
 static LeanCompileDirectFn g_compile_direct_fn = nullptr;
 static bool g_initialized = false;
 
 static PodBuf<MappedCodeBlob> g_code_blobs;
+/* Tier-1: Exact `(caller kenv stamp, req_qbe3, mod, fn)` lookup cache (non-hwp callers). */
 static LookupEntry g_lookup_cache[kMaxLookupEntries];
 static size_t g_lookup_len = 0u;
+/* Tier-1b: Post-gate `(ir_env kenv stamp, mod, fn)` compiled-code cache (always runs gate!). */
+static LookupEntry g_ir_code_cache[kMaxLookupEntries];
+static size_t g_ir_code_len = 0u;
 static LkPhoasJitStats g_stats{};
 
 static void release_lookup_entry(LookupEntry& e) noexcept {
-  if (e.header_obj) { lean_dec(e.header_obj); e.header_obj = nullptr; }
-  if (e.exts_obj)   { lean_dec(e.exts_obj);   e.exts_obj = nullptr; }
-  if (e.map2_obj)   { lean_dec(e.map2_obj);   e.map2_obj = nullptr; }
+  e.stamp.dec_all();
   e.mod_name = StrBuf{};
   e.fn_name = StrBuf{};
 }
@@ -624,6 +806,7 @@ static int init_locked(const char* so_path, char* err_buf, size_t err_cap) {
   const char* kInits[] = {
     "runtime_initialize_LeanQbe_LeanQbe_T_Amd64_Native_QbePhoasJitBridge",
     "meta_initialize_LeanQbe_LeanQbe_T_Native_Std3GuardElab",
+    "runtime_initialize_LeanQbe_LeanQbe_T_Native_QbePhoasJitBridgeElab",
     "meta_initialize_LeanQbe_LeanQbe_T_Native_QbePhoasJitBridgeElab",
     "meta_initialize_LeanQbe_LeanQbe_T_Amd64_Native_QbePhoasJitBridge",
   };
@@ -636,8 +819,10 @@ static int init_locked(const char* so_path, char* err_buf, size_t err_cap) {
 
   void* sym_elab = dlsym(handle, "lk_phoas_jit_gate_elab_env_x64");
   void* sym_kern = dlsym(handle, "lk_phoas_jit_gate_kernel_env_x64");
+  void* sym_q3_e = dlsym(handle, "lk_phoas_jit_gate_qbe3wp_env_x64");
+  void* sym_q3_k = dlsym(handle, "lk_phoas_jit_gate_qbe3wp_kenv_x64");
   void* sym_dir  = dlsym(handle, "lk_phoas_jit_compile_direct_x64");
-  if (!sym_elab || !sym_kern || !sym_dir) {
+  if (!sym_elab || !sym_kern || !sym_q3_e || !sym_q3_k || !sym_dir) {
     set_err(err_buf, err_cap, "missing exported compiler bridge symbols in '%s'", path);
     dlclose(handle);
     return LK_PHOAS_JIT_ERR_INIT;
@@ -646,24 +831,26 @@ static int init_locked(const char* so_path, char* err_buf, size_t err_cap) {
   g_so_handle = handle;
   g_gate_elab_fn = reinterpret_cast<LeanGateEnvFn>(sym_elab);
   g_gate_kernel_fn = reinterpret_cast<LeanGateEnvFn>(sym_kern);
+  g_gate_qbe3_elab_fn = reinterpret_cast<LeanGateQbe3Fn>(sym_q3_e);
+  g_gate_qbe3_kernel_fn = reinterpret_cast<LeanGateQbe3Fn>(sym_q3_k);
   g_compile_direct_fn = reinterpret_cast<LeanCompileDirectFn>(sym_dir);
   g_initialized = true;
   return LK_PHOAS_JIT_OK;
 }
 
-static bool extract_kenv_stamp(
-    lean_object* kenv,
-    lean_object*& out_header,
-    lean_object*& out_exts,
-    lean_object*& out_map2) noexcept {
+static bool extract_kenv_stamp(lean_object* kenv, KEnvStamp& out) noexcept {
+  out = KEnvStamp{};
   if (!kenv || lean_is_scalar(kenv)) return false;
-  if (lean_ctor_num_objs(kenv) < 8u) return false;
+  unsigned nobjs = lean_ctor_num_objs(kenv);
+  if (nobjs < 8u) return false;
   lean_object* consts = lean_ctor_get(kenv, 0u);
   if (!consts || lean_is_scalar(consts) || lean_ctor_num_objs(consts) < 2u) return false;
-  out_map2 = lean_ctor_get(consts, 1u);
-  out_exts = lean_ctor_get(kenv, 3u);
-  out_header = lean_ctor_get(kenv, 7u);
-  return out_header != nullptr && out_exts != nullptr && out_map2 != nullptr;
+  out.map1_obj = lean_ctor_get(consts, 0u);
+  out.map2_obj = lean_ctor_get(consts, 1u);
+  out.exts_obj = lean_ctor_get(kenv, 3u);
+  out.header_obj = lean_ctor_get(kenv, 7u);
+  out.quot_init = lean_ctor_get_uint8(kenv, nobjs * sizeof(void*));
+  return out.header_obj && out.exts_obj && out.map1_obj && out.map2_obj;
 }
 
 static int mmap_code_wx_locked(
@@ -748,6 +935,44 @@ static bool page_all_zero(const uint8_t* p, size_t n) noexcept {
   return true;
 }
 
+/* P0-4: Inspect `/proc/self/pagemap` checking `(entry & ((1ULL << 63) | (1ULL << 62))) != 0`
+ * (page present in RAM OR paged out to swap!). An untouched anonymous demand-zero page has
+ * BOTH bit 63 = 0 AND bit 62 = 0. Fails safe (marks all pages touched) on any error/short read. */
+static void read_pagemap_touched(
+    const uint8_t* mapped_ptr, size_t num_pages, PodBuf<uint8_t>& touched) noexcept {
+  memset(touched.ptr, 1, num_pages);
+  int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  PodBuf<uint64_t> entries;
+  if (!entries.resize(num_pages)) {
+    close(fd);
+    return;
+  }
+  uintptr_t vpn = reinterpret_cast<uintptr_t>(mapped_ptr) / 4096u;
+  off_t base_off = static_cast<off_t>(vpn * sizeof(uint64_t));
+  size_t need = num_pages * sizeof(uint64_t);
+  size_t got = 0u;
+  uint8_t* dst = reinterpret_cast<uint8_t*>(entries.ptr);
+  while (got < need) {
+    ssize_t r = pread(fd, dst + got, need - got, base_off + static_cast<off_t>(got));
+    if (r < 0) {
+      if (errno == EINTR) continue;
+      close(fd);
+      return;
+    }
+    if (r == 0) {
+      close(fd);
+      return; /* short read -> fail-safe full scan */
+    }
+    got += static_cast<size_t>(r);
+  }
+  close(fd);
+  constexpr uint64_t kPresentOrSwapped = (1ULL << 63) | (1ULL << 62);
+  for (size_t pg = 0u; pg < num_pages; pg++) {
+    touched.ptr[pg] = ((entries.ptr[pg] & kPresentOrSwapped) != 0ULL) ? 1u : 0u;
+  }
+}
+
 static lean_object* encode_arena_buf_to_expr(
     const uint8_t* mapped_ptr,
     const CompactBufInput& inp) {
@@ -758,11 +983,9 @@ static lean_object* encode_arena_buf_to_expr(
   }
 
   const size_t num_pages = (len + 4095u) / 4096u;
-  PodBuf<unsigned char> res_vec;
-  if (!res_vec.resize(num_pages)) return nullptr;
-  if (mincore(const_cast<uint8_t*>(mapped_ptr), num_pages * 4096u, res_vec.ptr) != 0) {
-    memset(res_vec.ptr, 1, num_pages);
-  }
+  PodBuf<uint8_t> touched;
+  if (!touched.resize(num_pages)) return nullptr;
+  read_pagemap_touched(mapped_ptr, num_pages, touched);
 
   bool unchanged = true;
   const uint8_t* in_pfx = inp.data();
@@ -770,11 +993,11 @@ static lean_object* encode_arena_buf_to_expr(
   for (size_t pg = 0u; pg < num_pages && unchanged; pg++) {
     size_t off = pg * 4096u;
     size_t chunk = (len - off < 4096u) ? (len - off) : 4096u;
-    bool resident = (res_vec.ptr[pg] & 1u) != 0u;
+    bool may_be_nz = (touched.ptr[pg] != 0u);
     if (off >= pfx_len) {
-      if (resident && !page_all_zero(mapped_ptr + off, chunk)) unchanged = false;
+      if (may_be_nz && !page_all_zero(mapped_ptr + off, chunk)) unchanged = false;
     } else if (off + chunk <= pfx_len) {
-      if (!resident) {
+      if (!may_be_nz) {
         if (!page_all_zero(in_pfx + off, chunk)) unchanged = false;
       } else {
         if (memcmp(mapped_ptr + off, in_pfx + off, chunk) != 0) unchanged = false;
@@ -782,7 +1005,7 @@ static lean_object* encode_arena_buf_to_expr(
     } else {
       size_t head = pfx_len - off;
       size_t tail = chunk - head;
-      if (!resident) {
+      if (!may_be_nz) {
         if (!page_all_zero(in_pfx + off, head)) unchanged = false;
       } else {
         if (memcmp(mapped_ptr + off, in_pfx + off, head) != 0 ||
@@ -799,7 +1022,7 @@ static lean_object* encode_arena_buf_to_expr(
 
   size_t nz = 0u;
   for (size_t pg = num_pages; pg > 0u; pg--) {
-    if ((res_vec.ptr[pg - 1u] & 1u) == 0u) continue;
+    if (touched.ptr[pg - 1u] == 0u) continue;
     size_t off = (pg - 1u) * 4096u;
     size_t hi = (len < off + 4096u) ? len : (off + 4096u);
     for (size_t k = hi; k > off; k--) {
@@ -855,20 +1078,48 @@ static lean_object* mk_qbe3_result_expr(
   return mk_app4(prod_mk_c, u64_ty, ty_ba3, rc_expr, p012);
 }
 
-} /* namespace */
-
-extern "C" {
-
-int lk_phoas_jit_init(const char* so_path, char* err_buf, size_t err_cap) {
-  MutexGuard lk(&g_mu);
-  return init_locked(so_path, err_buf, err_cap);
+static void cache_insert_locked(
+    LookupEntry* tbl, size_t& tbl_len,
+    const KEnvStamp& st, uint8_t req_qbe3, uint8_t opt_level,
+    const StrBuf& mod_str, const StrBuf& fn_str, const LkPhoasJitCode& code) noexcept {
+  for (size_t i = 0u; i < tbl_len; i++) {
+    if (tbl[i].stamp.eq(st) && tbl[i].req_qbe3 == req_qbe3 && tbl[i].opt_level == opt_level &&
+        tbl[i].mod_name.eq(mod_str) && tbl[i].fn_name.eq(fn_str)) {
+      tbl[i].code = code;
+      return;
+    }
+  }
+  if (tbl_len >= kMaxLookupEntries) {
+    release_lookup_entry(tbl[0]);
+    for (size_t i = 1u; i < tbl_len; i++) {
+      tbl[i - 1u] = static_cast<LookupEntry&&>(tbl[i]);
+    }
+    tbl_len--;
+  }
+  LookupEntry& ent = tbl[tbl_len++];
+  ent = LookupEntry{};
+  ent.stamp = st;
+  ent.stamp.inc_all();
+  ent.req_qbe3 = req_qbe3;
+  ent.opt_level = opt_level;
+  (void)ent.mod_name.append(mod_str.ptr, mod_str.len);
+  (void)ent.fn_name.append(fn_str.ptr, fn_str.len);
+  ent.code = code;
 }
 
-int lk_phoas_jit_compile_and_load(
+/* Shared compile-and-load core:
+ * - When `hwp_expr == NULL`: uses Tier-1 exact 4-pointer env cache, then runs `gate_env`.
+ * - When `hwp_expr != NULL`: ALWAYS runs `gate_qbe3wp` (P0-1 `hwp` std3 proof gate +
+ *   P0-2 `EnvPinned`/`Quot.init` + P0-5 full-closure IR check!), then checks Tier-1b post-gate
+ *   IR-env code cache so compiled x86-64 machine code is still reused across `addDecl`s! */
+static int compile_and_load_core(
     lean_object* env,
     int is_kernel_env,
     lean_object* mod_const_name,
     const char* fn_name,
+    uint8_t req_qbe3,
+    lean_object* hwp_expr,
+    lean_object* exp_ty_expr,
     LkPhoasJitCode* out_code,
     char* err_buf,
     size_t err_cap) {
@@ -897,10 +1148,10 @@ int lk_phoas_jit_compile_and_load(
     kenv_borrow = kenv_owned;
   }
 
-  lean_object* hdr_obj = nullptr;
-  lean_object* exts_obj = nullptr;
-  lean_object* map2_obj = nullptr;
-  bool have_stamp = extract_kenv_stamp(kenv_borrow, hdr_obj, exts_obj, map2_obj);
+  KEnvStamp caller_stamp{};
+  bool have_stamp = extract_kenv_stamp(kenv_borrow, caller_stamp);
+  uint8_t opt_level = read_opt_level();
+  uint64_t map1_uid = 0ULL;
 
   {
     MutexGuard lk(&g_mu);
@@ -913,11 +1164,14 @@ int lk_phoas_jit_compile_and_load(
     }
 
     if (have_stamp) {
+      map1_uid = get_or_assign_map1_uid_locked(caller_stamp);
+    }
+
+    if (!hwp_expr && have_stamp) {
       for (size_t i = 0u; i < g_lookup_len; i++) {
         const LookupEntry& e = g_lookup_cache[i];
-        if (e.header_obj == hdr_obj && e.exts_obj == exts_obj &&
-            (e.imported_clean || e.map2_obj == map2_obj) &&
-            e.mod_name.eq(mod_str) && e.fn_name.eq(fn_str)) {
+        if (e.stamp.eq(caller_stamp) && (e.req_qbe3 >= req_qbe3) &&
+            e.opt_level == opt_level && e.mod_name.eq(mod_str) && e.fn_name.eq(fn_str)) {
           *out_code = e.code;
           out_code->cache_hit = 1u;
           g_stats.cache_hits++;
@@ -926,28 +1180,35 @@ int lk_phoas_jit_compile_and_load(
         }
       }
     }
-    g_stats.cache_misses++;
   }
 
-  /* Cold path:
-   *  1. `Std3Guard` gate + IR environment preparation (`0` unsafe in Lean!).
-   *  2. Compiled evaluation of verified `mod_const_name : LeanQbe.T.Module` via `lean_eval_const`.
-   *  3. Compiled `FlatModule.ofModule` -> verified LeanQbe compiler + `Spill.hints` ->
-   *     verified x86-64 assembler (`lk_phoas_jit_compile_direct_x64`). */
+  /* Run Lean gate (`EnvPinned` + `Quot.init` + optional P0-1 `hwp` std3 proof gate +
+   * `Std3Guard` on `mod` + P0-5 full-closure IR check). */
   uint64_t t_comp0 = monotonic_ns();
-  lean_inc(env);
-  lean_inc(mod_const_name);
-  LeanGateEnvFn gate_fn = is_kernel_env ? g_gate_kernel_fn : g_gate_elab_fn;
-  lean_object* gate_io = gate_fn(env, mod_const_name);
+  lean_object* gate_io = nullptr;
+  if (hwp_expr != nullptr) {
+    lean_inc(env);
+    lean_inc(mod_const_name);
+    lean_inc(hwp_expr);
+    lean_inc(exp_ty_expr);
+    LeanGateQbe3Fn gfn = is_kernel_env ? g_gate_qbe3_kernel_fn : g_gate_qbe3_elab_fn;
+    gate_io = gfn(env, mod_const_name, hwp_expr, exp_ty_expr, map1_uid);
+  } else {
+    lean_inc(env);
+    lean_inc(mod_const_name);
+    LeanGateEnvFn gfn = is_kernel_env ? g_gate_kernel_fn : g_gate_elab_fn;
+    gate_io = gfn(env, mod_const_name, req_qbe3, map1_uid);
+  }
 
   if (!gate_io || lean_io_result_is_error(gate_io)) {
     uint64_t compile_dt = monotonic_ns() - t_comp0;
     {
       MutexGuard lk(&g_mu);
+      g_stats.cache_misses++;
       g_stats.compile_errors++;
       g_stats.total_compile_ns += compile_dt;
     }
-    set_err(err_buf, err_cap, "Lean Std3Guard gate returned IO error");
+    set_err(err_buf, err_cap, "Lean Std3Guard/EnvPinned gate returned IO error");
     if (gate_io) lean_dec_ref(gate_io);
     if (kenv_owned) lean_dec(kenv_owned);
     return LK_PHOAS_JIT_ERR_GATE;
@@ -958,13 +1219,14 @@ int lk_phoas_jit_compile_and_load(
     uint64_t compile_dt = monotonic_ns() - t_comp0;
     {
       MutexGuard lk(&g_mu);
+      g_stats.cache_misses++;
       g_stats.compile_errors++;
       g_stats.total_compile_ns += compile_dt;
     }
     if (!lean_is_scalar(gate_exc) && lean_obj_tag(gate_exc) == 0u) {
       set_err(err_buf, err_cap, "%s", lean_string_cstr(lean_ctor_get(gate_exc, 0u)));
     } else {
-      set_err(err_buf, err_cap, "Lean Std3Guard gate returned malformed Except");
+      set_err(err_buf, err_cap, "Lean Std3Guard/EnvPinned gate returned malformed Except");
     }
     lean_dec_ref(gate_io);
     if (kenv_owned) lean_dec(kenv_owned);
@@ -975,7 +1237,44 @@ int lk_phoas_jit_compile_and_load(
   lean_object* ir_env = lean_ctor_get(gate_pair, 0u);
   lean_object* gate_tail = lean_ctor_get(gate_pair, 1u);
   lean_object* eval_const_name = lean_ctor_get(gate_tail, 0u);
-  size_t gate_flags = lean_usize_of_nat(lean_ctor_get(gate_tail, 1u));
+  lean_object* gate_flags_obj = lean_ctor_get(gate_tail, 1u);
+  size_t gate_flags = lean_usize_of_nat(gate_flags_obj);
+  uint8_t ir_imp_clean = ((gate_flags & 2u) != 0u) ? 1u : 0u;
+  lean_inc(ir_env);
+  lean_object* ir_kenv = lean_elab_environment_to_kernel_env(ir_env);
+  KEnvStamp ir_stamp{};
+  bool have_ir_stamp = extract_kenv_stamp(ir_kenv, ir_stamp);
+
+  /* Tier-1b post-gate code cache: gate + hwp proof check ALREADY PASSED; reuse compiled
+   * x86-64 machine code if `ir_env` matches (ignoring unrelated local `map₂` theorems ONLY
+   * when `gate_flags & 2` certified `modConst` is purely imported with zero `map₂` shadows). */
+  if (have_ir_stamp) {
+    MutexGuard lk(&g_mu);
+    for (size_t i = 0u; i < g_ir_code_len; i++) {
+      const LookupEntry& e = g_ir_code_cache[i];
+      bool stamp_ok = (ir_imp_clean && e.req_qbe3 != 0u)
+          ? e.stamp.eq_imported(ir_stamp)
+          : e.stamp.eq(ir_stamp);
+      if (stamp_ok && e.opt_level == opt_level &&
+          e.mod_name.eq(mod_str) && e.fn_name.eq(fn_str)) {
+        *out_code = e.code;
+        out_code->cache_hit = 1u;
+        g_stats.cache_hits++;
+        if (!hwp_expr && have_stamp) {
+          cache_insert_locked(g_lookup_cache, g_lookup_len, caller_stamp, req_qbe3, opt_level,
+                              mod_str, fn_str, e.code);
+        }
+        lean_dec(ir_kenv);
+        lean_dec_ref(gate_io);
+        if (kenv_owned) lean_dec(kenv_owned);
+        return LK_PHOAS_JIT_OK;
+      }
+    }
+    g_stats.cache_misses++;
+  } else {
+    MutexGuard lk(&g_mu);
+    g_stats.cache_misses++;
+  }
 
   lean_object* eval_exc = lean_eval_const(ir_env, l_Lean_Options_empty, eval_const_name);
   lean_dec_ref(gate_io);
@@ -993,6 +1292,7 @@ int lk_phoas_jit_compile_and_load(
       set_err(err_buf, err_cap, "phoas-jit: evalConst returned malformed Except");
     }
     if (eval_exc) lean_dec_ref(eval_exc);
+    lean_dec(ir_kenv);
     if (kenv_owned) lean_dec(kenv_owned);
     return LK_PHOAS_JIT_ERR_GATE;
   }
@@ -1002,7 +1302,7 @@ int lk_phoas_jit_compile_and_load(
   lean_dec_ref(eval_exc);
 
   lean_object* fn_obj = lean_mk_string(fn_name);
-  lean_object* exc = g_compile_direct_fn(mod_val, fn_obj);
+  lean_object* exc = g_compile_direct_fn(mod_val, fn_obj, opt_level);
   uint64_t compile_dt = monotonic_ns() - t_comp0;
 
   if (!exc || lean_is_scalar(exc) || lean_obj_tag(exc) != 1u) {
@@ -1017,6 +1317,7 @@ int lk_phoas_jit_compile_and_load(
       set_err(err_buf, err_cap, "Lean compiler/assembler bridge returned malformed Except");
     }
     if (exc) lean_dec_ref(exc);
+    lean_dec(ir_kenv);
     if (kenv_owned) lean_dec(kenv_owned);
     return LK_PHOAS_JIT_ERR_GATE;
   }
@@ -1033,7 +1334,7 @@ int lk_phoas_jit_compile_and_load(
   size_t text_len = lean_sarray_size(text_ba);
   size_t entry_off = lean_usize_of_nat(entry_nat);
   size_t arity = lean_usize_of_nat(arity_nat);
-  size_t flags = lean_usize_of_nat(flags_nat) | gate_flags;
+  size_t flags = lean_usize_of_nat(flags_nat);
 
   if (entry_off >= text_len || arity > 6u) {
     {
@@ -1044,6 +1345,7 @@ int lk_phoas_jit_compile_and_load(
     set_err(err_buf, err_cap, "bad entry offset (%zu >= %zu) or arity (%zu)",
             entry_off, text_len, arity);
     lean_dec_ref(exc);
+    lean_dec(ir_kenv);
     if (kenv_owned) lean_dec(kenv_owned);
     return LK_PHOAS_JIT_ERR_GATE;
   }
@@ -1058,6 +1360,7 @@ int lk_phoas_jit_compile_and_load(
     if (mmap_rc != LK_PHOAS_JIT_OK) {
       g_stats.compile_errors++;
       lean_dec_ref(exc);
+      lean_dec(ir_kenv);
       if (kenv_owned) lean_dec(kenv_owned);
       return mmap_rc;
     }
@@ -1069,36 +1372,43 @@ int lk_phoas_jit_compile_and_load(
     code.is_3bytearray = static_cast<uint8_t>((flags & 1u) != 0u ? 1u : 0u);
     code.cache_hit = 0u;
 
-    if (have_stamp) {
-      bool imported_clean = (flags & 2u) != 0u;
-      if (g_lookup_len >= kMaxLookupEntries) {
-        release_lookup_entry(g_lookup_cache[0]);
-        for (size_t i = 1u; i < g_lookup_len; i++) {
-          g_lookup_cache[i - 1u] = static_cast<LookupEntry&&>(g_lookup_cache[i]);
-        }
-        g_lookup_len--;
-      }
-      LookupEntry& ent = g_lookup_cache[g_lookup_len++];
-      ent = LookupEntry{};
-      ent.header_obj = hdr_obj;
-      ent.exts_obj = exts_obj;
-      lean_inc(hdr_obj);
-      lean_inc(exts_obj);
-      ent.imported_clean = imported_clean;
-      if (!imported_clean) {
-        ent.map2_obj = map2_obj;
-        lean_inc(map2_obj);
-      }
-      ent.mod_name = static_cast<StrBuf&&>(mod_str);
-      ent.fn_name = static_cast<StrBuf&&>(fn_str);
-      ent.code = code;
+    if (have_ir_stamp) {
+      cache_insert_locked(g_ir_code_cache, g_ir_code_len, ir_stamp, ir_imp_clean, opt_level,
+                          mod_str, fn_str, code);
+    }
+    if (!hwp_expr && have_stamp) {
+      cache_insert_locked(g_lookup_cache, g_lookup_len, caller_stamp, req_qbe3, opt_level,
+                          mod_str, fn_str, code);
     }
   }
 
   lean_dec_ref(exc);
+  lean_dec(ir_kenv);
   if (kenv_owned) lean_dec(kenv_owned);
   *out_code = code;
   return LK_PHOAS_JIT_OK;
+}
+
+} /* namespace */
+
+extern "C" {
+
+int lk_phoas_jit_init(const char* so_path, char* err_buf, size_t err_cap) {
+  MutexGuard lk(&g_mu);
+  return init_locked(so_path, err_buf, err_cap);
+}
+
+int lk_phoas_jit_compile_and_load(
+    lean_object* env,
+    int is_kernel_env,
+    lean_object* mod_const_name,
+    const char* fn_name,
+    LkPhoasJitCode* out_code,
+    char* err_buf,
+    size_t err_cap) {
+  return compile_and_load_core(
+      env, is_kernel_env, mod_const_name, fn_name, 0u /* core pins */,
+      nullptr, nullptr, out_code, err_buf, err_cap);
 }
 
 int lk_phoas_jit_call_3ba(
@@ -1123,14 +1433,11 @@ int lk_phoas_jit_call_3ba(
     return LK_PHOAS_JIT_ERR_ARGS;
   }
 
-  size_t s0 = arena_stride(b0_len);
-  size_t s1 = arena_stride(b1_len);
-  size_t s2 = arena_stride(b2_len);
-  if (s0 > kMaxArenaBytes || s1 > kMaxArenaBytes - s0 || s2 > kMaxArenaBytes - s0 - s1) {
-    set_err(err_buf, err_cap, "3-ByteArray call arena exceeds 2^40 bytes");
+  size_t s0 = 0u, s1 = 0u, s2 = 0u, total = 0u;
+  if (!validate_qbe3_lengths(b0_len, b1_len, b2_len, s0, s1, s2, total)) {
+    set_err(err_buf, err_cap, "3-ByteArray buffers exceed qbe3MaxBytes (64 GiB)");
     return LK_PHOAS_JIT_ERR_ARENA;
   }
-  size_t total = s0 + s1 + s2;
 
   MutexGuard arena_lk(&g_qbe3_arena_mtx);
   void* want_va = reinterpret_cast<void*>(static_cast<uintptr_t>(LK_QBE3_BASE_ADDR));
@@ -1206,12 +1513,13 @@ lean_object* lk_phoas_jit_eval_qbe3wp_expr(
     lean_object* b0_expr,
     lean_object* b1_expr,
     lean_object* b2_expr,
+    lean_object* hwp_expr,
     LkPhoasJitCode* out_code,
     LkPhoasJit3BufResult* out_res,
     char* err_buf,
     size_t err_cap) {
-  if (!env || !mod_expr || !fn_expr || !b0_expr || !b1_expr || !b2_expr) {
-    set_err(err_buf, err_cap, "qbe3wp: NULL argument");
+  if (!env || !mod_expr || !fn_expr || !b0_expr || !b1_expr || !b2_expr || !hwp_expr) {
+    set_err(err_buf, err_cap, "qbe3wp: NULL argument (hwp_expr required)");
     return nullptr;
   }
   lean_object* me = strip_mdata(mod_expr);
@@ -1238,28 +1546,38 @@ lean_object* lk_phoas_jit_eval_qbe3wp_expr(
   if (!decode_compact_bytearray_expr(b0_expr, inps[0]) ||
       !decode_compact_bytearray_expr(b1_expr, inps[1]) ||
       !decode_compact_bytearray_expr(b2_expr, inps[2])) {
-    set_err(err_buf, err_cap, "qbe3wp: unrecognized or invalid compact ByteArray input Expr");
+    set_err(err_buf, err_cap, "qbe3wp: unrecognized or non-canonical ByteArray input Expr");
     return nullptr;
   }
 
+  size_t s0 = 0u, s1 = 0u, s2 = 0u, total = 0u;
+  if (!validate_qbe3_lengths(
+          inps[0].total_len, inps[1].total_len, inps[2].total_len, s0, s1, s2, total)) {
+    set_err(err_buf, err_cap, "qbe3wp: input buffers exceed qbe3MaxBytes (64 GiB)");
+    return nullptr;
+  }
+
+  /* Build expected proof type `Qbe3WpSingleton mod fn b0 b1 b2` for P0-1 std3 proof gate. */
+  lean_inc(mod_expr);
+  lean_inc(fn_expr);
+  lean_inc(b0_expr);
+  lean_inc(b1_expr);
+  lean_inc(b2_expr);
+  lean_object* exp_ty_expr = mk_app5(
+      mk_const_expr0("LeanQbe.T.Native.Qbe3WpSingleton"),
+      mod_expr, fn_expr, b0_expr, b1_expr, b2_expr);
+
   LkPhoasJitCode code{};
-  int rc = lk_phoas_jit_compile_and_load(
-      env, is_kernel_env, mod_name, fn_name, &code, err_buf, err_cap);
+  int rc = compile_and_load_core(
+      env, is_kernel_env, mod_name, fn_name, 1u /* full Qbe3Wp pins */,
+      hwp_expr, exp_ty_expr, &code, err_buf, err_cap);
+  lean_dec(exp_ty_expr);
   if (rc != LK_PHOAS_JIT_OK) return nullptr;
   if (!code.is_3bytearray || code.arity != 6u) {
     set_err(err_buf, err_cap, "qbe3wp: entry '%s' is not 3-ByteArray 6-arg", fn_name);
     return nullptr;
   }
   if (out_code) *out_code = code;
-
-  size_t s0 = arena_stride(inps[0].total_len);
-  size_t s1 = arena_stride(inps[1].total_len);
-  size_t s2 = arena_stride(inps[2].total_len);
-  if (s0 > kMaxArenaBytes || s1 > kMaxArenaBytes - s0 || s2 > kMaxArenaBytes - s0 - s1) {
-    set_err(err_buf, err_cap, "qbe3wp: arena exceeds 2^40 bytes");
-    return nullptr;
-  }
-  size_t total = s0 + s1 + s2;
 
   lean_object* out_expr = nullptr;
   uint64_t exec_ns = 0ULL;
@@ -1360,6 +1678,14 @@ void lk_phoas_jit_clear_lookup_cache(void) {
     release_lookup_entry(g_lookup_cache[i]);
   }
   g_lookup_len = 0u;
+  for (size_t i = 0u; i < g_ir_code_len; i++) {
+    release_lookup_entry(g_ir_code_cache[i]);
+  }
+  g_ir_code_len = 0u;
+  for (size_t i = 0u; i < g_map1_id_len; i++) {
+    release_map1_entry(g_map1_ids[i]);
+  }
+  g_map1_id_len = 0u;
 }
 
 } /* extern "C" */

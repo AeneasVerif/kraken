@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
+public import LeanQbe.T.Native.Qbe3Wp
+public import LeanQbe.T.Examples.Native.LratBytes
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -99,6 +101,38 @@ def threeBufMixRef (b0 b1 b2 : ByteArray) : UInt64 × ByteArray × ByteArray × 
     o2 := o2.set! i x2
     acc := acc + x0.toUInt64 + 3 * x1.toUInt64 + 7 * x2.toUInt64
   pure (acc, o0, o1, o2)
+
+/-- Real `<= std3` `Qbe3WpSingleton` witness for `lrat_check_bytes` with a 64 MiB
+`zeroByteArray` scratch buffer (zero `sorry`, zero axioms). -/
+theorem lratQbe3WpSingleton64M :
+    LeanQbe.T.Native.Qbe3WpSingleton
+      LeanQbe.T.Examples.LratBytes.lratBytesModule "lrat_check_bytes"
+      (LeanQbe.T.Native.SizedBytes.mk 19
+        5936190566935643506623957880416748114196766832).toByteArray
+      (LeanQbe.T.Native.decodeByteArray 281492190135905)
+      (LeanQbe.T.Native.zeroByteArray 67108864) :=
+  LeanQbe.T.Native.qbe3WpSingleton_of_in2Scr1
+    (P := LeanQbe.T.Examples.Native.LratBytes.lratProc 67108864)
+    (w := 67108864) (outsSpec := #[])
+    rfl (by decide) rfl
+    (LeanQbe.T.Native.SizedBytes.mk 19
+      5936190566935643506623957880416748114196766832).toByteArray
+    (LeanQbe.T.Native.decodeByteArray 281492190135905)
+    (by
+      dsimp only [LeanQbe.T.Examples.Native.LratBytes.lratProc,
+        LeanQbe.T.Examples.Native.LratBytes.lratDom, LeanQbe.T.Native.nativeArenaDom,
+        LeanQbe.T.Native.NativeAbi.guardDom, LeanQbe.T.Examples.Native.LratBytes.lratAbi,
+        LeanQbe.T.Native.NativeAbi.ofArgs]
+      simp only [List.map_cons, List.map_nil, LeanQbe.T.Native.SizedBytes.toByteArray_data_toList,
+        LeanQbe.T.Native.SizedBytes.toList_length, LeanQbe.T.Native.decodeByteArray_data_toList,
+        LeanQbe.T.Native.decodeBytes_length]
+      decide)
+    (by
+      simp only [LeanQbe.T.Native.sizedBytes_toByteArray_size,
+        LeanQbe.T.Native.decodeByteArray_size]
+      decide)
+
+#assert_std3 lratQbe3WpSingleton64M
 
 end LeanQbe.T.Examples.Native.ThreeBufMix
 

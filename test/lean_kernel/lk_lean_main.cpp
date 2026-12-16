@@ -6,6 +6,7 @@
 // ABI coupling so `build_full_kernel_toolchain.sh --with-lean` can relink `libleanshared.so`
 // against our 5 verified LeanQbe ELF64 kernel `.o` objects via `ld.lld --wrap=`.
 
+#include <cstddef>
 #include <getopt.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -118,7 +119,7 @@ static bool consume_unit_io(lean_object* res) {
 
 extern "C" __attribute__((visibility("default")))
 int lean_main(int argc, char** argv) {
-  uint8_t init_storage[64] = {0};
+  alignas(std::max_align_t) uint8_t init_storage[64] = {0};
   lk_lean_initializer_ctor(init_storage);
 
   if (!consume_unit_io(lean_init_search_path())) {
@@ -166,7 +167,7 @@ int lean_main(int argc, char** argv) {
 
   lean_inc(opts);
   uint32_t num_threads = lean_shell_options_get_num_threads(opts);
-  uint8_t tm_storage[64] = {0};
+  alignas(std::max_align_t) uint8_t tm_storage[64] = {0};
   lk_lean_scoped_tm_ctor(tm_storage, num_threads);
 
   /* Build `List String` of remaining positional arguments `argv[optind..argc-1]`. */

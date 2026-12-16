@@ -1,24 +1,24 @@
 // Compiled PHOAS-to-Native x86-64 JIT Compiler + Assembler C-ABI Bridge.
 //
 // Exposes a self-contained C-ABI surface for `lk_full_kernel_shim.cpp` (and standalone /
-// inside-`bin/lean` callers) implementing the frozen Trigger-1 `Qbe3Wp` contract:
+// inside-`bin/lean` callers) implementing the frozen `Qbe3Wp` contract with full security gates:
 //   1. Lazily loads `libleanqbe_phoas_jit.so` (`RTLD_NOW | RTLD_LOCAL`) and runs ONLY the
-//      post-initialization-safe `runtime_initialize_*` + bridge `meta_initialize_*` entrypoints
-//      (zero env-extension/attribute registration, zero symbol collisions inside `bin/lean`).
-//   2. Gates `mod_const_name : LeanQbe.T.Module` on `<= std3` + `0` user `@[extern]` /
-//      `@[implemented_by]` / `@[csimp]` via `Std3GuardElab` (with two-tier in-process caching).
+//      post-initialization-safe `runtime_initialize_*` + bridge `meta_initialize_*` entrypoints.
+//   2. Enforces `Quot.init` + `EnvPinned` module-origin & canonical `ConstantInfo` verification
+//      plus `Std3GuardElab` gating on both `mod` (including full-closure IR verification on
+//      reloaded `isMeta := true` environments) and `hwp` (`arg 5`, rejecting `sorryAx` and any
+//      non-std3 axiom).
 //   3. Evaluates `mod_const_name` in compiled Lean -> compiled `FlatModule.ofModule` (zero
 //      kernel `whnf`) -> verified LeanQbe compiler + `Spill.hints` -> verified x86-64 assembler.
 //   4. W^X-maps (`mmap(RW) -> memcpy -> mprotect(RX) -> clear_cache -> readback`) the machine
-//      code and caches immutable `(Code, entry_off)` handles by `(env_stamp, mod, fn)` +
-//      content-addressed code hash.
-//   5. Executes the canonical 3-ByteArray Mode-V signature
-//      `(b0_ptr, b0_len, b1_ptr, b1_len, b2_ptr, b2_len) -> (rc, b0', b1', b2')` in the exact
-//      deterministic fixed-VA private arena (`0x1000000000ULL`, `MAP_FIXED_NOREPLACE`,
-//      mutex-guarded `g_qbe3_arena_mtx`, `arenaStride(n) = ((n / 4096) + 1) * 4096`).
-//   6. Provides `lk_phoas_jit_eval_qbe3wp_expr` implementing the compact O(1) Kernel `ByteArray`
-//      `Expr` input/output protocol (`zeroByteArray`, `paddedByteArray`, `SizedBytes.toByteArray`,
-//      `decodeByteArray`, `ByteArray.empty`, `ByteArray.mk`) with `mincore` zero-fault readback.
+//      code and caches immutable `(Code, entry_off)` handles by exact 4-pointer env identity +
+//      post-gate IR env identity + content-addressed code hash.
+//   5. Executes `(b0_ptr, b0_len, b1_ptr, b1_len, b2_ptr, b2_len) -> (rc, b0', b1', b2')` in the
+//      exact deterministic fixed-VA private arena (`0x1000000000ULL`, `MAP_FIXED_NOREPLACE`,
+//      mutex-guarded `g_qbe3_arena_mtx`, `b0+b1+b2 <= qbe3MaxBytes = 0x1000000000ULL`).
+//   6. Provides `lk_phoas_jit_eval_qbe3wp_expr` implementing strict canonical compact O(1) Kernel
+//      `ByteArray` `Expr` decoding and `/proc/self/pagemap` (present|swapped, fail-safe full-scan
+//      fallback) zero-fault output encoding.
 
 #pragma once
 
@@ -31,15 +31,16 @@ extern "C" {
 #endif
 
 #define LK_QBE3_BASE_ADDR 0x1000000000ULL
+#define LK_QBE3_MAX_BYTES 0x1000000000ULL
 
 enum LkPhoasJitStatus {
   LK_PHOAS_JIT_OK        = 0,
   LK_PHOAS_JIT_ERR_INIT  = 1, /* shared lib not found / dlopen / init failed */
   LK_PHOAS_JIT_ERR_ARGS  = 2, /* invalid null pointer / oversized buffer / bad arity */
-  LK_PHOAS_JIT_ERR_GATE  = 3, /* Std3Guard / type / eval / compiler / assembler failure */
+  LK_PHOAS_JIT_ERR_GATE  = 3, /* EnvPinned / Std3Guard / hwp / eval / compiler / asm failure */
   LK_PHOAS_JIT_ERR_MMAP  = 4, /* W^X mmap / mprotect(RX) / readback failure */
   LK_PHOAS_JIT_ERR_SIG   = 5, /* entry signature mismatch (e.g. not 3-ByteArray 6-arg) */
-  LK_PHOAS_JIT_ERR_ARENA = 6  /* fixed-VA 0x1000000000ULL arena mmap failed */
+  LK_PHOAS_JIT_ERR_ARENA = 6  /* fixed-VA 0x1000000000ULL arena mmap or size cap failed */
 };
 
 /* Immutable W^X-mapped (`PROT_READ | PROT_EXEC`) x86-64 native code handle. */
@@ -99,7 +100,7 @@ int lk_phoas_jit_call_3ba(
     char* err_buf,
     size_t err_cap);
 
-/* One-shot compile-or-hit + execute for 3-ByteArray Mode-V triggers. */
+/* One-shot compile-or-hit + execute for 3-ByteArray calls. */
 int lk_phoas_jit_run_3ba(
     lean_object* env,
     int is_kernel_env,
@@ -113,16 +114,13 @@ int lk_phoas_jit_run_3ba(
     char* err_buf,
     size_t err_cap);
 
-/* Trigger-1 `Qbe3Wp` compact O(1) Kernel `Expr` runner:
- *   - `kenv`       : BORROWED `Lean.Kernel.Environment` (`is_kernel_env = 1`) or
- *                    `Lean.Environment` (`is_kernel_env = 0`)
- *   - `mod_expr`   : BORROWED `Expr` (expected `.const modConst []`)
- *   - `fn_expr`    : BORROWED `Expr` (expected `.lit (.strVal fnName)`)
- *   - `b0/1/2_expr`: BORROWED `Expr`s (`zeroByteArray`, `paddedByteArray`,
- *                    `SizedBytes.toByteArray`, `decodeByteArray`, `ByteArray.empty`,
- *                    `ByteArray.mk (Array.mk [...])`)
+/* Full `Qbe3Wp` Mode-V compact O(1) Kernel `Expr` runner:
+ *   - Enforces P0-1 (`hwp` `<= std3` proof gate), P0-2 (`Quot.init` + full `EnvPinned`),
+ *     P0-3 (strict canonical `OfNat` decoding), P0-4 (`/proc/self/pagemap` present|swapped),
+ *     P0-5 (full-closure IR verification), P1-1 (strict cache keys), and P1-2 (`qbe3MaxBytes`).
+ *   - All Lean object arguments are BORROWED.
+ *   - `hwp_expr` MUST be non-NULL (proof of `Qbe3WpSingleton mod fn b0 b1 b2`).
  *   - Returns an OWNED Lean `Expr` for `Prod.mk (UInt64.ofNat rc) (Prod.mk b0' (Prod.mk b1' b2'))`
- *     using zero-fault `mincore` identity reuse / `zeroByteArray` / `paddedByteArray`,
  *     or NULL on any fail-closed rejection! */
 lean_object* lk_phoas_jit_eval_qbe3wp_expr(
     lean_object* env,
@@ -132,6 +130,7 @@ lean_object* lk_phoas_jit_eval_qbe3wp_expr(
     lean_object* b0_expr,
     lean_object* b1_expr,
     lean_object* b2_expr,
+    lean_object* hwp_expr,
     LkPhoasJitCode* out_code,
     LkPhoasJit3BufResult* out_res,
     char* err_buf,
@@ -150,7 +149,7 @@ int lk_phoas_jit_call6(
 /* Query bridge telemetry counters. */
 void lk_phoas_jit_get_stats(LkPhoasJitStats* out_stats);
 
-/* Clear the Tier-1 lookup cache (keeps immutable W^X `mmap` code pages alive). */
+/* Clear the Tier-1 / Tier-1b lookup caches (keeps immutable W^X `mmap` code pages alive). */
 void lk_phoas_jit_clear_lookup_cache(void);
 
 #ifdef __cplusplus

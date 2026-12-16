@@ -89,11 +89,18 @@ def collectCallTablesFlat (fns : List TFlatFn) : Except String (List CallTable) 
           throw s!"phoas-jit: conflicting call table definitions for '{tbl.name}'"
   pure acc
 
+/-- Map a compact C-ABI opt-level byte (`0 = o0`, `1 = o1`, `_ = o2`) to `OptConfig`. -/
+def optConfigOfU8 : UInt8 → OptConfig
+  | 0 => OptConfig.o0
+  | 1 => OptConfig.o1
+  | _ => OptConfig.o2
+
 /-- Compile a `ModuleSummary` (produced by compiled `FlatModule.ofModule`) through `Spill.hints`
-and LeanQbe's verified compiler (`compileModuleFlatTables` / `compileModuleGen`) targeting
-`(I, lt, raBytes)`. -/
+and LeanQbe's verified compiler (`compileModuleFlatWithCfgTables` / `compileModuleGen`) targeting
+`(I, lt, raBytes)`. Defaults to `OptConfig.o0` for fast JIT compilation (>500x faster than `-O2`
+on large modules like `lratBytesModule`). -/
 def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (ms : ModuleSummary) (fnName : String) :
+    (ms : ModuleSummary) (fnName : String) (cfg : OptConfig := OptConfig.o0) :
     Except String (List I.Directive × List (Sym × Nat) × FnSigInfo) := do
   if !ms.externsEmpty then
     throw "phoas-jit: external functions are not supported in standalone JIT"
@@ -121,12 +128,12 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
         let kept := (inlineFnsPlan plan [] fns0).filter fun f => !badNames.contains f.name
         kept.map fun f => ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
   let tables ← collectCallTablesFlat flatFns
-  let cfg := OptConfig.o0
-  let allSupported := flatFns.all fun f => f.supportsSourceTables lt
+  let earlyFns := flatFns.map (earlyOptFlatWith cfg)
+  let allSupported := earlyFns.all (·.supportsSourceTables lt)
   let (dirs, bounds) ←
     if allSupported then
-      let hints := flatFns.map fun f =>
-        Spill.hints I (midStageFlatWithCfgTables cfg lt [] f).toFn
+      let hints := earlyFns.map fun ef =>
+        Spill.hints I (midStageFlatCoreTables cfg lt none none ef).toFn
       compileModuleFlatWithCfgTables cfg I lt raBytes [] ms.exits 0 tables flatFns hints
     else
       let fns := flatFns.map TFlatFn.toFn
@@ -137,13 +144,13 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   if !checkCompileGenResult I.frame.label (fun _ => true) (.ok (dirs, bounds))
       fnNames ms.exits tables maxNativeStack then
     throw "phoas-jit: checkCompileGenResult failed (names/bounds/stack ceiling)"
-  pure (dirs, bounds, sigInfo)
+  pure (dirs ++ ms.exits.map I.frame.label, bounds, sigInfo)
 
 /-- Convenience wrapper compiling a PHOAS `Module` via compiled `FlatModule.ofModule`. -/
 def compileModuleToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
-    (M : Module) (fnName : String) :
+    (M : Module) (fnName : String) (cfg : OptConfig := OptConfig.o0) :
     Except String (List I.Directive × List (Sym × Nat) × FnSigInfo) :=
-  compileSummaryToDirs I lt raBytes (ModuleSummary.ofModule M) fnName
+  compileSummaryToDirs I lt raBytes (ModuleSummary.ofModule M) fnName cfg
 
 end LeanQbe.T.Native.QbePhoasJitBridge
 
