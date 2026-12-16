@@ -1,0 +1,140 @@
+# One per line: <module to import> <fully qualified constant>.
+# Extended standalone Crypto Cert bundles (R186-P1-2): CBS/CBB, SHA-256 112B CTX, SHA-512 208B CTX,
+# SHA-384 CT noninterference, TLS 1.3 key-schedule/record-layer Cert, and AES-GCM Spec/CoreProofs/ModuleOk.
+# All 114 headlines below are live-verified `audit_axioms --strict-std3` (0 unsafe, <= std3, bad=0).
+#
+# Deferred in-file `#assert_std3` exclusions (not registered here because `audit_axioms --strict-std3` fails):
+# - `Crypto.AesGcm.Cert` (54/72): 34 CT decls transitively reach `_unsafe_rec` in held
+#   `Crypto.AesBitsliced.{aesMidRoundsLeak,ghashOuterLeak,gf128InnerLeak}`; 12 Open decls hit
+#   `@[csimp] / IR mismatch` in `Crypto.AesGcm.aesGcmOpenAbi`; 8 Seal/Unit decls blocked on `AesGcm.Cert` build.
+#   The 18 clean functional/WF/`ModuleOk` headlines are registered via `AesGcm.{Spec,CoreProofs,Proofs}` below.
+# - `Crypto.Sha384.BoringCtxCert` (11/11): `@[csimp] baked IR mismatch` in `Crypto.Sha384.boringSha384SpecTbl`.
+# - `Crypto.Sha384.Cert` (27/33): `@[csimp] baked IR mismatch` in `Crypto.Sha384.sha384SpecTbl`.
+# - `Crypto.Tls13.Cert` (5/49): `tls13KeySched384{Mod_ok,Unit,_callSpec,Proc,_realized_sound}` hit
+#   `@[csimp] baked IR mismatch` in `Crypto.Tls13.tls13KeySched384SpecTbl`.
+
+# Crypto.CbsCbb.Cert (7/7)
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbMod_ok
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbUnit
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbRoundtripProc
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbRoundtrip_callSpec
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbRoundtrip_realized_sound
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbRoundtrip_realized_exists_returns
+LeanQbe.T.Examples.Crypto.CbsCbb.Cert LeanQbe.T.Examples.Crypto.CbsCbb.cbsCbbRoundtrip_realized_consistent
+
+# Crypto.Sha256.CtxCert (9/9)
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256Ctx_sizeof_eq
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.k256RodataBytes_words
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256CtxMod_doitSafe
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256CtxMod_ok
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256CtxMod_ct_ok
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256Bssl_wp_and_ct
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256CtxUnit
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256Bssl_callSpec
+LeanQbe.T.Examples.Crypto.Sha256.CtxCert LeanQbe.T.Examples.Crypto.Sha256.sha256BsslReal_exists_returns
+
+# Crypto.Sha512.CtxCert (30/30)
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512Ctx_sizeof_eq
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.k512RodataDef_alignOk
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.k512RodataDef_length
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.k512RodataVals_eq_K512
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_rodataWf
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_rodataPic
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_ok
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_doitSafe
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxMod_ct_ok
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxUnit
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.opensslCleanse_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxInit_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.hkdfExtractSha512Ctx_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.hkdfExtractSha512Ctx_noninterference
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxStoreBeN_ct
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxStoreBeN_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxStoreBeN_noninterference
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxStoreBeNCtSpec_nonvacuous
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxUpdate208_ct
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxUpdate208_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxUpdate208_noninterference
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxUpdate208CtSpec_nonvacuous
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFinal208_ct
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFinal208_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFinal208_noninterference
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha512CtxFinal208CtSpec_nonvacuous
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha384CtxFinal208_ct
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha384CtxFinal208_isCT
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha384CtxFinal208_noninterference
+LeanQbe.T.Examples.Crypto.Sha512.CtxCert LeanQbe.T.Examples.Crypto.Sha512.Ctx.sha384CtxFinal208CtSpec_nonvacuous
+
+# Crypto.Sha384.Cert (6/33; 27 sha384SpecTbl IR-mismatch decls deferred)
+LeanQbe.T.Examples.Crypto.Sha384.Cert LeanQbe.T.Examples.Crypto.Sha384.sha384Mod_doitSafe
+LeanQbe.T.Examples.Crypto.Sha384.Cert LeanQbe.T.Examples.Crypto.Sha384.sha384Hash_noninterference
+LeanQbe.T.Examples.Crypto.Sha384.Cert LeanQbe.T.Examples.Crypto.Sha384.hmacSha384_noninterference
+LeanQbe.T.Examples.Crypto.Sha384.Cert LeanQbe.T.Examples.Crypto.Sha384.hmacSha384Verify_noninterference
+LeanQbe.T.Examples.Crypto.Sha384.Cert LeanQbe.T.Examples.Crypto.Sha384.hkdfExtractSha384_noninterference
+LeanQbe.T.Examples.Crypto.Sha384.Cert LeanQbe.T.Examples.Crypto.Sha384.hkdfExpandSha384_noninterference
+
+# Crypto.Tls13.Cert (44/49; 5 tls13KeySched384SpecTbl IR-mismatch decls deferred)
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13UnpadScanCT_eq_unpad
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpen_seal_roundtrip
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpen_tamper_tag_reject
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256Mod_acyclic
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched384Mod_acyclic
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAesMod_acyclic
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAes256Mod_acyclic
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordChaChaMod_acyclic
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256Mod_doitSafe
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched384Mod_doitSafe
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAesMod_doitSafe
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAes256Mod_doitSafe
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordChaChaMod_doitSafe
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13EncodeHkdfLabel_wp
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13MakeNonce_wp
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13MakeNonce_isCT
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13BuildRecordAad_wp
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13BuildRecordAad_isCT
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13UnpadInnerCt_wp
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13UnpadInnerCt_isCT
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13UnpadInnerCt_noninterference
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256Mod_ok
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAesMod_ok
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAes256Mod_ok
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordChaChaMod_ok
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256Unit
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAesUnit
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordAes256Unit
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordChaChaUnit
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256_callSpec
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordSeal_callSpec
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpen_callSpec
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordSealAes128Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpenAes128Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordSealAes256Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpenAes256Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordSealChaCha20Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpenChaCha20Proc
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13KeySched256_realized_sound
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordSeal_realized_sound
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.tls13RecordOpen_realized_sound
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.realization_tls13Record_roundtrip
+LeanQbe.T.Examples.Crypto.Tls13.Cert LeanQbe.T.Examples.Crypto.Tls13.realization_tls13Record_tamper_reject
+
+# Crypto.AesGcm.{Spec,CoreProofs,Proofs} (18/72 clean non-CT/non-Open decls; AesGcm.Cert deferred)
+LeanQbe.T.Examples.Crypto.AesGcm.Spec LeanQbe.T.Examples.Crypto.AesGcm.aes128Gcm_open_seal_roundtrip
+LeanQbe.T.Examples.Crypto.AesGcm.Spec LeanQbe.T.Examples.Crypto.AesGcm.aes256Gcm_open_seal_roundtrip
+LeanQbe.T.Examples.Crypto.AesGcm.Spec LeanQbe.T.Examples.Crypto.AesGcm.aes128Gcm_open_tamper_reject
+LeanQbe.T.Examples.Crypto.AesGcm.Spec LeanQbe.T.Examples.Crypto.AesGcm.aes256Gcm_open_tamper_reject
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.aesGcmMod_acyclic
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.aesGcmMod_doitSafe
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmCtEq16Fn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmMemzeroFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmCtMaskBytesFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmGhashStepFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmGhashFeedFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmGctrCoreFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.gcmTagCoreFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.aes128GcmSealFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.aes128GcmOpenFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.aes256GcmSealFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.CoreProofs LeanQbe.T.Examples.Crypto.AesGcm.aes256GcmOpenFn_wf
+LeanQbe.T.Examples.Crypto.AesGcm.Proofs LeanQbe.T.Examples.Crypto.AesGcm.aesGcmMod_ok
