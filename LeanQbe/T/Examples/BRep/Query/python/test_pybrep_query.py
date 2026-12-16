@@ -1254,6 +1254,9 @@ class TestV03Workplane3DAndMultiPartAssembly(unittest.TestCase):
             reps = asm.export_step(step_asm)
             self.assertEqual(len(reps), 2)
             self.assertTrue(all(r.ok for r in reps))
+            if pq.backend_info()["verified_x64_images"].get("step_verify"):
+                v_asm = pq.verify_step_file_x64(step_asm, strict=True)
+                self.assertTrue(v_asm.ok and v_asm.step_verified_x64 and v_asm.x64_err_code == 0)
         # P2-5: Assembly clones pose=None parts, so caller-owned `flange` stays alive until caller closes it.
         try:
             self.assertGreater(flange.stats().n_faces, 0)

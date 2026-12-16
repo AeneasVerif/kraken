@@ -1947,7 +1947,12 @@ void STEPExporter::write(const std::filesystem::path &path) const
         throw std::runtime_error("STEPExporter::write: no MANIFOLD_SOLID_BREP entities produced");
 
     const std::string aname = brep_common::sanitize_step_string(m_impl->assy_name.c_str());
-    std::ofstream out(path, std::ios::trunc);
+    const std::string out_p = path_to_string(path);
+    std::vector<char> tmp_buf(out_p.size() + 64u, '\0');
+    const bool use_tmp = brep_step_make_temp_path(out_p.c_str(), tmp_buf.data(), tmp_buf.size());
+    const std::filesystem::path write_path = use_tmp ? std::filesystem::path(tmp_buf.data()) : path;
+    const std::string write_p = use_tmp ? std::string(tmp_buf.data()) : out_p;
+    std::ofstream out(write_path, std::ios::binary | std::ios::trunc);
     if (!out)
         throw std::runtime_error("STEPExporter::write: cannot open output STEP file");
     out.imbue(std::locale::classic());
@@ -1984,16 +1989,26 @@ void STEPExporter::write(const std::filesystem::path &path) const
     out << "ENDSEC;\nEND-ISO-10303-21;\n";
     out.flush();
     out.close();
-    if (!out.good())
+    if (!out.good()) {
+        std::error_code ec;
+        std::filesystem::remove(write_path, ec);
         throw std::runtime_error("STEPExporter::write: write error");
+    }
     if (brep_step_v2_verify_x64_available()) {
         BrepStepVerifyReport vrep;
-        const std::string out_p = path_to_string(path);
-        if (brep_verify_step_file_x64(nullptr, out_p.c_str(), BREP_STEPV_FLAG_STRICT, &vrep) != BREP_OK || !vrep.ok) {
+        if (brep_verify_step_file_x64(nullptr, write_p.c_str(), BREP_STEPV_FLAG_STRICT, &vrep) != BREP_OK || !vrep.ok) {
             std::error_code ec;
-            std::filesystem::remove(path, ec);
+            std::filesystem::remove(write_path, ec);
             throw std::runtime_error(std::string("STEPExporter::write: NativeBRepStepVerify --strict failed: ")
                                      + vrep.fail_reason);
+        }
+    }
+    if (use_tmp) {
+        std::error_code ec;
+        std::filesystem::rename(write_path, path, ec);
+        if (ec) {
+            std::filesystem::remove(write_path, ec);
+            throw std::runtime_error("STEPExporter::write: atomic rename failed");
         }
     }
 }

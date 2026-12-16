@@ -1015,12 +1015,13 @@ typedef struct {
     char fail_reason[256];
     u64  x64_err_code;   /* NativeBRepStepVerify err_code (0 on BREP_OK) */
     u32  x64_verified;   /* 1 iff live verified x86-64 NativeBRepStepVerify returned BREP_OK */
-    u32  used_export_v2; /* 1 iff emitted via live verified x86-64 NativeBRepStepExport v2 */
+    u32  used_export_v2; /* reserved; caller-populated by bridge wrappers (0 from brep_verify_step_*) */
 } BrepStepVerifyReport;
 _Static_assert(offsetof(BrepStepVerifyReport, x64_err_code) == 304, "BrepStepVerifyReport.x64_err_code");
 _Static_assert(sizeof(BrepStepVerifyReport) == 320, "BrepStepVerifyReport must be 320 bytes");
 
 bool brep_fmt_step_real(char *buf, size_t n, double v);
+bool brep_step_make_temp_path(const char *path, char *out, size_t out_sz);
 bool brep_step_v2_export_x64_available(void);
 bool brep_step_v2_verify_x64_available(void);
 void brep_step_v2_global_stats(u64 *export_v2_calls, u64 *verify_x64_calls);

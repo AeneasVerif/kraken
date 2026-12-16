@@ -878,8 +878,12 @@ struct RatBrep {
     // B_SPLINE_SURFACE_WITH_KNOTS, PLANE, CYLINDRICAL_SURFACE, CONICAL_SURFACE, strict Part 21:2002 REALs,
     // and mandatory post-export live `NativeBRepStepVerify --strict` gate!
     bool exportStepAP214(const char *path) const {
-        if (!path || faces.empty()) return false;
-        FILE *fp = std::fopen(path, "w");
+        if (!path || path[0] == '\0' || faces.empty()) return false;
+        size_t tlen = std::strlen(path) + 64u;
+        std::vector<char> tmp_buf(tlen, '\0');
+        bool use_tmp = brep_step_make_temp_path(path, tmp_buf.data(), tmp_buf.size());
+        const char *write_path = use_tmp ? tmp_buf.data() : path;
+        FILE *fp = std::fopen(write_path, "wb");
         if (!fp) return false;
 
         bool ok = true;
@@ -891,10 +895,25 @@ struct RatBrep {
             }
             return std::string(b);
         };
+        auto esc_step = [](const char *s) -> std::string {
+            if (!s || !*s) return "rat_patch.step";
+            const char *base = std::strrchr(s, '/');
+            const char *src = (base && base[1] != '\0') ? (base + 1) : s;
+            std::string out;
+            for (const char *p = src; *p != '\0' && out.size() < 200u; ++p) {
+                unsigned char ch = static_cast<unsigned char>(*p);
+                if (ch < 32u || ch >= 127u) continue;
+                if (ch == '\'') out += "''";
+                else out.push_back(static_cast<char>(ch));
+            }
+            return out.empty() ? std::string("rat_patch.step") : out;
+        };
+        const std::string safe_fname = esc_step(path);
 
         std::fprintf(fp, "ISO-10303-21;\nHEADER;\n");
         std::fprintf(fp, "FILE_DESCRIPTION(('LeanQbe Exact Rational B-Rep STEP AP214'),'2;1');\n");
-        std::fprintf(fp, "FILE_NAME('%s','2026-12-16T00:00:00',('leanqbe'),(''),'','','');\n", path);
+        std::fprintf(fp, "FILE_NAME('%s','2026-12-16T00:00:00',('leanqbe'),(''),'','','');\n",
+                     safe_fname.c_str());
         std::fprintf(fp, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n");
         std::fprintf(fp, "ENDSEC;\nDATA;\n");
 
@@ -1142,15 +1161,19 @@ struct RatBrep {
         if (std::ferror(fp) != 0) ok = false;
         if (std::fclose(fp) != 0) ok = false;
         if (!ok) {
-            std::remove(path);
+            std::remove(write_path);
             return false;
         }
         if (brep_step_v2_verify_x64_available()) {
             BrepStepVerifyReport vrep;
-            if (brep_verify_step_file_x64(nullptr, path, BREP_STEPV_FLAG_STRICT, &vrep) != BREP_OK || !vrep.ok) {
-                std::remove(path);
+            if (brep_verify_step_file_x64(nullptr, write_path, BREP_STEPV_FLAG_STRICT, &vrep) != BREP_OK || !vrep.ok) {
+                std::remove(write_path);
                 return false;
             }
+        }
+        if (use_tmp && std::rename(write_path, path) != 0) {
+            std::remove(write_path);
+            return false;
         }
         return true;
     }

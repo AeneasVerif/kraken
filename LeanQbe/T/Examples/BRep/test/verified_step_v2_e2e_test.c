@@ -25,6 +25,7 @@
 #include "brep_freeform.h"
 
 #include <inttypes.h>
+#include <locale.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -675,6 +676,169 @@ static void test_adversarial_tampers(BrepCtx *ctx, const char *m12a_path) {
     free(m12a_txt);
 }
 
+/* ============================================================================
+ * Part 7: R2 Adversarial Review Regressions (P1-1..P1-4 + P2-6)
+ * ============================================================================ */
+
+static void test_r2_regressions(BrepCtx *ctx) {
+    printf("\n=== [7/7] R2 Adversarial Review Regressions (P1-1..P1-4 + P2-6) ===\n");
+
+    /* P1-1: LC_NUMERIC=de_DE.utf8 decimal-comma locale safety on non-integer solids */
+    {
+        const char *applied = setlocale(LC_NUMERIC, "de_DE.utf8");
+        if (!applied) applied = setlocale(LC_NUMERIC, "de_DE.UTF-8");
+        if (!applied) applied = setlocale(LC_NUMERIC, "fr_FR.utf8");
+        if (applied) {
+            char b[64];
+            bool fmt_ok = brep_fmt_step_real(b, sizeof(b), 5.5) && strcmp(b, "5.5") == 0;
+            BrepShell cyl;
+            BrepNfElem cx, cy, z0, z1, r, c1, s0;
+            nfe_init(&cx, 1u); nfe_init(&cy, 1u); nfe_init(&z0, 1u); nfe_init(&z1, 1u);
+            nfe_init(&r, 1u); nfe_init(&c1, 1u); nfe_init(&s0, 1u);
+            nfe_set_i64(&cx, 1u, 5, 4);   /* 1.25 */
+            nfe_set_i64(&cy, 1u, -11, 4); /* -2.75 */
+            nfe_set_i64(&z0, 1u, 0, 1);
+            nfe_set_i64(&z1, 1u, 21, 2);  /* 10.5 */
+            nfe_set_i64(&r, 1u, 11, 2);   /* 5.5 */
+            nfe_set_i64(&c1, 1u, 1, 1);
+            nfe_set_i64(&s0, 1u, 0, 1);
+            u64 crc = brep_make_cyl_z_nf(&cyl, BREP_NF_Q, cx, cy, z0, z1, r, c1, s0);
+            char lpath[512];
+            snprintf(lpath, sizeof(lpath), "%s/p6_p1_1_locale_cyl.step", g_step_dir);
+            u64 erc = (crc == BREP_OK) ? brep_export_step_ap214(&cyl, lpath, "p1_1_locale_cyl") : crc;
+
+            /* Also verify brep_minkowski_export_step_ap214 under de_DE.utf8 (non-integer r=1.5) */
+            BrepShell rbox;
+            u64 mrc1 = brep_minkowski_make_rounded_box_i64(&rbox, 0, 0, 0, 10, 10, 10, 3, 2);
+            char mpath[512];
+            snprintf(mpath, sizeof(mpath), "%s/p6_p1_1_locale_mink.step", g_step_dir);
+            u64 merc = (mrc1 == BREP_OK) ? brep_minkowski_export_step_ap214(&rbox, mpath, "p1_1_locale_mink") : mrc1;
+
+            /* Restore C locale before checking / printing */
+            setlocale(LC_NUMERIC, "C");
+
+            BrepStepVerifyReport vrep1, vrep2;
+            u64 vrc1 = (erc == BREP_OK)
+                ? brep_verify_step_file_x64(ctx, lpath, BREP_STEPV_FLAG_STRICT, &vrep1)
+                : BREP_ERR_CERT_FAIL;
+            u64 vrc2 = (merc == BREP_OK)
+                ? brep_verify_step_file_x64(ctx, mpath, BREP_STEPV_FLAG_STRICT, &vrep2)
+                : BREP_ERR_CERT_FAIL;
+            check(fmt_ok && crc == BREP_OK && erc == BREP_OK && vrc1 == BREP_OK && vrep1.ok &&
+                  vrep1.x64_err_code == 0ULL,
+                  "P1-1 LC_NUMERIC=de_DE.utf8 cylinder (r=5.5, h=10.5) passes NativeBRepStepVerify --strict");
+            check(mrc1 == BREP_OK && merc == BREP_OK && vrc2 == BREP_OK && vrep2.ok &&
+                  vrep2.x64_err_code == 0ULL,
+                  "P1-1 LC_NUMERIC=de_DE.utf8 Minkowski rounded box (r=1.5) passes NativeBRepStepVerify --strict");
+
+            remove(lpath);
+            remove(mpath);
+            if (crc == BREP_OK) brep_shell_free(&cyl);
+            if (mrc1 == BREP_OK) brep_shell_free(&rbox);
+            nfe_clear(&cx); nfe_clear(&cy); nfe_clear(&z0); nfe_clear(&z1);
+            nfe_clear(&r); nfe_clear(&c1); nfe_clear(&s0);
+        } else {
+            check(false, "P1-1 comma decimal locale (de_DE.utf8) unavailable");
+        }
+    }
+
+    /* P1-2: Corrupted half-edge loop in v2-eligible box MUST fail closed with BREP_ERR_CERT_FAIL
+     * and leave NO .step file on disk! */
+    {
+        BrepShell bad_box;
+        check(brep_make_box_i64(&bad_box, 0, 0, 0, 10, 10, 10) == BREP_OK, "P1-2 build box for loop corruption");
+        bad_box.hes[0].dst_geom_vert = bad_box.hes[0].src_geom_vert;
+        char bpath[512];
+        snprintf(bpath, sizeof(bpath), "%s/_p1_2_corrupt_loop.step", g_step_dir);
+        remove(bpath);
+        u64 rc = brep_export_step_ap214(&bad_box, bpath, "p1_2_bad_box");
+        FILE *chk = fopen(bpath, "rb");
+        bool no_file = (chk == NULL);
+        if (chk) { fclose(chk); remove(bpath); }
+        if (!g_weak_fallback_mode) {
+            check(rc == BREP_ERR_CERT_FAIL && no_file,
+                  "P1-2 corrupted half-edge loop fails closed (BREP_ERR_CERT_FAIL) with no .step on disk");
+        } else {
+            check(rc == BREP_OK || no_file,
+                  "P1-2 weak-fallback corrupted loop leaves no partial file on failure");
+        }
+        brep_shell_free(&bad_box);
+    }
+
+    /* P1-3: Atomic temp-file write preserves pre-existing valid file when export fails closed
+     * (both pre-write degenerate rejection AND post-write NativeBRepStepVerify --strict failure!) */
+    {
+        char spath[512];
+        snprintf(spath, sizeof(spath), "%s/_p1_3_sentinel.step", g_step_dir);
+        const char *sentinel = "PRE_EXISTING_VALID_STEP_SENTINEL\n";
+        check(write_file_text(spath, sentinel, strlen(sentinel)), "P1-3 create pre-existing sentinel file");
+        BrepShell empty_sh;
+        brep_shell_init(&empty_sh, BREP_NF_Q);
+        u64 rc_m = brep_minkowski_export_step_ap214(&empty_sh, spath, "empty");
+        BrepFreeformSolid empty_ff;
+        brep_freeform_solid_init(&empty_ff, BREP_NF_Q);
+        u64 rc_f = brep_freeform_solid_export_step_ap214(&empty_ff, spath, "empty");
+        /* Post-write strict gate rejection on Minkowski temp file (corrupted half-edge -> err 309) */
+        u64 rc_m_bad = BREP_ERR_CERT_FAIL;
+        if (!g_weak_fallback_mode) {
+            BrepShell bad_mink;
+            if (brep_make_box_i64(&bad_mink, 0, 0, 0, 10, 10, 10) == BREP_OK) {
+                bad_mink.hes[0].dst_geom_vert = bad_mink.hes[0].src_geom_vert;
+                rc_m_bad = brep_minkowski_export_step_ap214(&bad_mink, spath, "bad_mink");
+                brep_shell_free(&bad_mink);
+            }
+        }
+        size_t slen = 0u;
+        char *after = read_file_text(spath, &slen);
+        bool preserved = (after != NULL && strcmp(after, sentinel) == 0);
+        free(after);
+        remove(spath);
+        brep_shell_free(&empty_sh);
+        brep_freeform_solid_free(&empty_ff);
+        check(rc_m != BREP_OK && rc_f != BREP_OK && rc_m_bad != BREP_OK && preserved,
+              "P1-3 failed exports (incl. post-write strict reject) preserve pre-existing target file");
+    }
+
+    /* P1-4: Out-of-bounds next_he in step_emit_c11_mem fails closed with zero OOB reads */
+    {
+        BrepShell cyl;
+        BrepNfElem cx, cy, z0, z1, r, c1, s0;
+        nfe_init(&cx, 1u); nfe_init(&cy, 1u); nfe_init(&z0, 1u); nfe_init(&z1, 1u);
+        nfe_init(&r, 1u); nfe_init(&c1, 1u); nfe_init(&s0, 1u);
+        nfe_set_i64(&cx, 1u, 0, 1); nfe_set_i64(&cy, 1u, 0, 1);
+        nfe_set_i64(&z0, 1u, 0, 1); nfe_set_i64(&z1, 1u, 10, 1);
+        nfe_set_i64(&r, 1u, 5, 1);  nfe_set_i64(&c1, 1u, 1, 1); nfe_set_i64(&s0, 1u, 0, 1);
+        check(brep_make_cyl_z_nf(&cyl, BREP_NF_Q, cx, cy, z0, z1, r, c1, s0) == BREP_OK,
+              "P1-4 build cylinder for OOB next_he guard test");
+        u32 saved_next = cyl.hes[0].next_he;
+        cyl.hes[0].next_he = cyl.n_hes + 99u;
+        char opath[512];
+        snprintf(opath, sizeof(opath), "%s/_p1_4_oob_next_he.step", g_step_dir);
+        remove(opath);
+        u64 orc = brep_export_step_ap214(&cyl, opath, "p1_4_oob");
+        FILE *ochk = fopen(opath, "rb");
+        bool no_ofile = (ochk == NULL);
+        if (ochk) { fclose(ochk); remove(opath); }
+        check(orc != BREP_OK && no_ofile,
+              "P1-4 OOB next_he in step_emit_c11_mem fails closed safely with no .step on disk");
+        cyl.hes[0].next_he = saved_next;
+        brep_shell_free(&cyl);
+        nfe_clear(&cx); nfe_clear(&cy); nfe_clear(&z0); nfe_clear(&z1);
+        nfe_clear(&r); nfe_clear(&c1); nfe_clear(&s0);
+    }
+
+    /* P2-6: Weak-link envelope fallback accepts CRLF and no-trailing-LF STEP endings */
+    if (g_weak_fallback_mode) {
+        const char *crlf = "ISO-10303-21;\r\nHEADER;\r\nDATA;\r\nENDSEC;\r\nEND-ISO-10303-21;\r\n";
+        const char *nolf = "ISO-10303-21;\nHEADER;\nDATA;\nENDSEC;\nEND-ISO-10303-21;";
+        BrepStepVerifyReport r1, r2;
+        u64 rc1 = brep_verify_step_bytes_x64(ctx, (const u8 *)crlf, strlen(crlf), 1ULL, &r1);
+        u64 rc2 = brep_verify_step_bytes_x64(ctx, (const u8 *)nolf, strlen(nolf), 1ULL, &r2);
+        check(rc1 == BREP_OK && r1.ok && rc2 == BREP_OK && r2.ok,
+              "P2-6 weak-link fallback accepts CRLF and no-trailing-LF STEP files");
+    }
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--step-dir") == 0 && i + 1 < argc) {
@@ -704,6 +868,7 @@ int main(int argc, char **argv) {
     test_minkowski_hollow(&ctx, m12a_path, sizeof(m12a_path));
     test_freeform_loft_pipe(&ctx);
     test_adversarial_tampers(&ctx, m12a_path);
+    test_r2_regressions(&ctx);
 
     if (!g_weak_fallback_mode) {
         u64 g_exp = 0ULL, g_ver = 0ULL;

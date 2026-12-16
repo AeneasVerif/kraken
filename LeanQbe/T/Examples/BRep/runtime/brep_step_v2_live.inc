@@ -12,8 +12,11 @@
  *      watertight planar/polyhedral shells (AP214 Ed.3 `flags=0` & AP242 `flags=1`),
  *      using exact GCD-reduced integer-micron edge/plane frames for zero angular drift.
  *   3. Hardened C11 ISO 10303-21:2002 AP214 Ed.3 / AP242 in-memory emitter for curved
- *      quadric, hyperboloid (`SURFACE_OF_REVOLUTION`), cavity, irrational, and sub-micron
- *      shells — 100% strict Part 21:2002 REAL & ASCII-sorted complex entity conformance.
+ *      quadric, hyperboloid (`SURFACE_OF_REVOLUTION`), irrational, and sub-micron shells
+ *      (emitting one `MANIFOLD_SOLID_BREP` per closed sheet; `BREP_WITH_VOIDS` hollow
+ *      cavities with AIC 514 `WR5` `ORIENTED_CLOSED_SHELL .F.` are emitted by
+ *      `brep_minkowski_export_step_{ap214,ap242}`) — 100% strict Part 21:2002 REAL &
+ *      ASCII-sorted complex entity conformance.
  *   4. Mandatory in-memory & on-disk self-verification via live verified x86-64
  *      `NativeBRepStepVerify --strict` (`flags=1`), failing closed on any conformance error,
  *      with graceful weak-link fallback when external callers omit `step_verify.o`.
@@ -114,6 +117,7 @@ bool brep_fmt_step_real(char *buf, size_t n, double v) {
     size_t e_idx = len;
     bool has_dot = false;
     for (size_t i = 0u; i < len; i++) {
+        if (tmp[i] == ',') tmp[i] = '.';
         if (tmp[i] == 'e') tmp[i] = 'E';
         if (tmp[i] == 'E' && e_idx == len) e_idx = i;
         if (tmp[i] == '.') has_dot = true;
@@ -251,18 +255,31 @@ static void step_sanitize_str(const char *src, const char *fallback, char *dst, 
     }
 }
 
+static inline unsigned long step_get_pid_ul(void) {
+#if defined(_WIN32)
+    return (unsigned long)_getpid();
+#else
+    return (unsigned long)getpid();
+#endif
+}
+
+bool brep_step_make_temp_path(const char *path, char *out, size_t out_sz) {
+    if (!path || path[0] == '\0' || !out || out_sz < 16u) return false;
+    if (strncmp(path, "/dev/", 5u) == 0) return false;
+    u64 seq = __atomic_fetch_add(&g_step_atomic_seq, 1ULL, __ATOMIC_RELAXED) + 1ULL;
+    unsigned long pid = step_get_pid_ul();
+    int wn = snprintf(out, out_sz, "%s.tmp.%lu.%llu", path, pid, (unsigned long long)seq);
+    return (wn > 0 && (size_t)wn < out_sz);
+}
+
 static u64 step_write_file_atomic(const char *path, const u8 *buf, size_t len) {
     if (!path || !buf || len == 0u) return BREP_ERR_DEGENERATE;
     /* Use atomic same-directory temp + rename unless writing to a /dev/ pseudo-device. */
     if (strncmp(path, "/dev/", 5u) != 0) {
-        size_t plen = strlen(path);
-        u64 seq = __atomic_fetch_add(&g_step_atomic_seq, 1ULL, __ATOMIC_RELAXED) + 1ULL;
-        size_t tlen = plen + 64u;
+        size_t tlen = strlen(path) + 64u;
         char *tmp_path = (char *)malloc(tlen);
         if (tmp_path) {
-            int wn = snprintf(tmp_path, tlen, "%s.tmp.%llu.%lx", path,
-                              (unsigned long long)seq, (unsigned long)(uintptr_t)buf);
-            if (wn > 0 && (size_t)wn < tlen) {
+            if (brep_step_make_temp_path(path, tmp_path, tlen)) {
                 FILE *tf = fopen(tmp_path, "wb");
                 if (tf) {
                     bool wok = (fwrite(buf, 1u, len, tf) == len) && (ferror(tf) == 0);
@@ -362,10 +379,17 @@ u64 brep_verify_step_bytes_x64(BrepCtx *ctx, const u8 *buf, size_t len,
 
     (void)ctx;
     (void)strict_flags;
-    /* Graceful fallback when `verified_brep_step_verify_x64.o` is not linked */
-    bool env_ok = (len >= 40u &&
+    /* Graceful fallback when `verified_brep_step_verify_x64.o` is not linked:
+     * trim trailing ASCII whitespace (CRLF / LF / spaces) before checking END-ISO-10303-21;. */
+    size_t trim_end = len;
+    while (trim_end > 0u &&
+           (buf[trim_end - 1u] == '\n' || buf[trim_end - 1u] == '\r' ||
+            buf[trim_end - 1u] == ' '  || buf[trim_end - 1u] == '\t')) {
+        trim_end--;
+    }
+    bool env_ok = (trim_end >= 40u &&
                    memcmp(buf, "ISO-10303-21;", 13u) == 0 &&
-                   memcmp(buf + len - 18u, "END-ISO-10303-21;\n", 18u) == 0);
+                   memcmp(buf + trim_end - 17u, "END-ISO-10303-21;", 17u) == 0);
     if (rep) {
         rep->ok = env_ok;
         rep->x64_verified = 0u;
@@ -532,7 +556,8 @@ static u64 step_v2_try_export_x64(BrepCtx *ctx, const BrepShell *sh, u64 flags,
         return BREP_ERR_UNSUPPORTED;
     }
 
-    /* Check sheet preconditions: no cavity sheets (needs BREP_WITH_VOIDS) and >= 1 face/sheet */
+    /* Check sheet preconditions: skip cavity sheets (handled as BREP_WITH_VOIDS by
+     * brep_minkowski_export_step_{ap214,ap242}) and require >= 1 face per sheet. */
     u32 *sheet_fcnt = (u32 *)calloc(sh->n_sheets, sizeof(u32));
     if (!sheet_fcnt) return BREP_ERR_OOM;
     for (u32 s = 0u; s < sh->n_sheets; s++) {
@@ -1039,7 +1064,7 @@ static u64 step_emit_c11_mem(const BrepShell *sh, const char *path,
 
         u32 sp_cp = next_id++, sp_ax = next_id++, sp_ref = next_id++, sp_ax2 = next_id++;
         u32 surf_id = 0u;
-        char tmp[160];
+        char tmp[256];
         ok = step_bb_append_pt3(sb, sp_cp, "", o[0], o[1], o[2]) &&
              step_bb_append_dir3(sb, sp_ax, ax[0], ax[1], ax[2]) &&
              step_bb_append_dir3(sb, sp_ref, e1[0], e1[1], e1[2]);
@@ -1136,7 +1161,8 @@ static u64 step_emit_c11_mem(const BrepShell *sh, const char *path,
             u32 *oe_ids = (u32 *)xcalloc(oe_cap, sizeof(u32));
             u32 cur = h, guard = 0u;
             bool is_hole = (sh->hes[h].loop_idx > 0u);
-            while (!he_vis[cur] && guard++ <= sh->n_hes && ok) {
+            bool loop_closed = false;
+            while (cur < sh->n_hes && !he_vis[cur] && guard++ <= sh->n_hes && ok) {
                 he_vis[cur] = 1u;
                 u32 gcid = sh->hes[cur].geom_curve_id;
                 if (gcid < sh->n_gcurves && gc_ec[gcid] != 0u) {
@@ -1154,8 +1180,16 @@ static u64 step_emit_c11_mem(const BrepShell *sh, const char *path,
                     oe_ids[n_oe++] = oe_id;
                 }
                 cur = sh->hes[cur].next_he;
-                if (cur == h) break;
+                if (cur >= sh->n_hes) {
+                    ok = false;
+                    break;
+                }
+                if (cur == h) {
+                    loop_closed = true;
+                    break;
+                }
             }
+            if (!loop_closed) ok = false;
             if (ok && n_oe > 0u) {
                 u32 el_id = next_id++;
                 int ln = snprintf(tmp, sizeof(tmp), "#%u=EDGE_LOOP('',(", el_id);
@@ -1179,6 +1213,7 @@ static u64 step_emit_c11_mem(const BrepShell *sh, const char *path,
             }
             free(oe_ids);
         }
+        if (n_fb == 0u) ok = false;
         if (ok) {
             face_af[fi] = next_id++;
             int an = snprintf(tmp, sizeof(tmp), "#%u=ADVANCED_FACE('af_%u',(", face_af[fi], fi);
@@ -1284,7 +1319,7 @@ u64 brep_export_step_verified_v2(BrepCtx *ctx, const BrepShell *sh,
         free(v2_buf);
         return wrc;
     }
-    if (v2_rc == BREP_ERR_OOM) return BREP_ERR_OOM;
+    if (v2_rc == BREP_ERR_OOM || v2_rc == BREP_ERR_CERT_FAIL) return v2_rc;
 
     /* General path: hardened C11 ISO 10303-21:2002 AP214 Ed.3 / AP242 emitter
      * + mandatory live verified x86-64 `NativeBRepStepVerify --strict` gate! */

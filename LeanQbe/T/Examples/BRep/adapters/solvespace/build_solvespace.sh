@@ -98,8 +98,6 @@ fi
 PURE_OBJ="$OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
 RAT_OBJ="$OBJ_DIR/verified_brep_exact_rat_x64.o"
 SLVS2_OBJ="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"
-STEP_EXP_OBJ="$OBJ_DIR/verified_brep_step_export_x64.o"
-STEP_VER_OBJ="$OBJ_DIR/verified_brep_step_verify_x64.o"
 if [[ ! -f "$PURE_OBJ" || ! -f "$RAT_OBJ" || ! -f "$SLVS2_OBJ" ]]; then
     echo "ERROR: Expected all three verified x86-64 objects in $OBJ_DIR:" >&2
     echo "  - $PURE_OBJ" >&2

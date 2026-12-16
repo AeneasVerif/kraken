@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 /* ============================================================================
  * PART 0: LIVE VERIFIED X86-64 TELEMETRY & SAFE C11 FALLBACK WRAPPERS

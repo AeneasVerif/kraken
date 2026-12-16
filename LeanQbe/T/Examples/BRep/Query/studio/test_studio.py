@@ -145,13 +145,18 @@ class MockSolid:
         assert segs_per_quad >= 4
         return self._mesh
 
-    def export_step_bytes(self) -> tuple[bytes, MockStepReport]:
+    def export_step_bytes(self, *, schema: str = "ap214") -> tuple[bytes, MockStepReport]:
+        schema_line = (
+            "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));\n"
+            if schema == "ap242"
+            else "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n"
+        )
         step_text = (
             "ISO-10303-21;\n"
             "HEADER;\n"
             f"FILE_DESCRIPTION(('LeanQbe Exact B-Rep {self._step_tag}'),'2;1');\n"
-            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\n"
-            "ENDSEC;\n"
+            + schema_line
+            + "ENDSEC;\n"
             "DATA;\n"
             "#10=ADVANCED_BREP_SHAPE_REPRESENTATION('solid',(#20),#30);\n"
             "ENDSEC;\n"
@@ -929,6 +934,30 @@ class StudioMockSecurityAndApiTest(unittest.TestCase):
         self.assertIn("step_verified_x64", meta242)
         self.assertIn("step_export_v2_used", meta242)
         self.assertIn("ISO-10303-21;", meta242["step_text"])
+        self.assertIn("AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF", meta242["step_text"])
+
+        # Legacy mock without schema= kwarg fails closed with HTTP 422 on schema=ap242
+        class _LegacyNoSchemaSolid(MockSolid):
+            def export_step_bytes(self) -> tuple[bytes, MockStepReport]:  # type: ignore[override]
+                return super().export_step_bytes(schema="ap214")
+
+        orig_build = self.mock.build_model
+        def _legacy_build(mid: str, p_val: Any) -> tuple[MockSolid, dict[str, Any]]:
+            s, m = orig_build(mid, p_val)
+            ls = _LegacyNoSchemaSolid(s._stats, s._mesh, s._step_tag, s.minpoly_fallback)
+            s.close()
+            self.mock.created_solids.append(ls)
+            return ls, m
+        self.mock.build_model = _legacy_build  # type: ignore[method-assign]
+        try:
+            st_leg, _, body_leg = _http_get(
+                self.srv.bound_port,
+                "/api/export.step?model=tight_clearance&p=1/10000000&schema=ap242",
+            )
+            self.assertEqual(st_leg, 422)
+            self.assertFalse(json.loads(body_leg.decode("utf-8"))["ok"])
+        finally:
+            self.mock.build_model = orig_build  # type: ignore[method-assign]
 
         # Unsupported schema fails closed with HTTP 422 JSON
         status, _, bad_sc = _http_get(

@@ -21,6 +21,7 @@ import ctypes
 import math
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -1786,7 +1787,25 @@ class Assembly:
                 raise RuntimeError(f"Part {name!r} failed watertight STEP verification: {rep.fail_reason}")
             part_steps.append((name, raw))
             reports.append(rep)
-        return _merge_ap214_step_parts(part_steps, assembly_name=self.name), reports
+        merged = _merge_ap214_step_parts(part_steps, assembly_name=self.name)
+        binfo = pq.backend_info()
+        if binfo.get("verified_x64_images", {}).get("step_verify"):
+            fd, tmp_name = tempfile.mkstemp(prefix="pybrep_asm_", suffix=".step")
+            os.close(fd)
+            try:
+                Path(tmp_name).write_bytes(merged)
+                vrep = pq.verify_step_file_x64(tmp_name, strict=True)
+                if not vrep.ok or not vrep.step_verified_x64:
+                    raise RuntimeError(
+                        f"Merged Assembly STEP failed live NativeBRepStepVerify --strict "
+                        f"(err={vrep.x64_err_code}): {vrep.fail_reason}"
+                    )
+            finally:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+        return merged, reports
 
     def export_step(self, path: str | os.PathLike[str]) -> list[pq.StepReport]:
         """Write a compound ISO-10303-21 AP214 STEP file containing all independent solids."""

@@ -96,6 +96,7 @@ static void mink_step_fmt_real(double v, char *buf, size_t sz) {
     size_t e_idx = len;
     bool has_dot = false;
     for (size_t i = 0u; i < len; i++) {
+        if (tmp[i] == ',') tmp[i] = '.';
         if (tmp[i] == 'e') tmp[i] = 'E';
         if (tmp[i] == 'E' && e_idx == len) e_idx = i;
         if (tmp[i] == '.') has_dot = true;
@@ -1465,9 +1466,18 @@ static u32 mink_step_emit_edge_geom(FILE *fp, u32 *next_id, u32 ctx2d_id,
 
 static u64 mink_export_step_impl(const BrepShell *sh, const char *path,
                                  const char *model_name, bool is_ap242) {
-    if (!sh || !path || sh->n_faces == 0u || sh->n_sheets == 0u) return BREP_ERR_DEGENERATE;
-    FILE *fp = fopen(path, "w");
-    if (!fp) return BREP_ERR_OOM;
+    if (!sh || !path || path[0] == '\0' || sh->n_faces == 0u || sh->n_sheets == 0u) {
+        return BREP_ERR_DEGENERATE;
+    }
+    size_t tlen = strlen(path) + 64u;
+    char *tmp_path = (char *)malloc(tlen);
+    bool use_tmp = (tmp_path != NULL && brep_step_make_temp_path(path, tmp_path, tlen));
+    const char *write_path = use_tmp ? tmp_path : path;
+    FILE *fp = fopen(write_path, "wb");
+    if (!fp) {
+        free(tmp_path);
+        return BREP_ERR_OOM;
+    }
 
     char safe_name[128];
     mink_step_sanitize_str(model_name, safe_name, sizeof(safe_name));
@@ -1775,21 +1785,33 @@ static u64 mink_export_step_impl(const BrepShell *sh, const char *path,
     fprintf(fp, "#10=ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#11", safe_name);
     for (u32 k = 0u; k < n_solids; k++) fprintf(fp, ",#%u", solid_ids[k]);
     fprintf(fp, "),#15);\nENDSEC;\nEND-ISO-10303-21;\n");
-    fclose(fp);
+    bool write_ok = (ferror(fp) == 0);
+    if (fclose(fp) != 0) write_ok = false;
 
     free(solid_ids); free(sheet_cs); free(sh_vol); free(sh_min); free(sh_max);
     free(sh_is_cav); free(sh_parent); free(he_vis); free(face_af);
     free(te_ec); free(gc_ec); free(face_sf); free(gv_cp); free(gv_vp);
     free(gv_used); free(gc_f0); free(gc_f1);
-    if (n_solids == 0u) return BREP_ERR_DEGENERATE;
+    if (!write_ok || n_solids == 0u) {
+        remove(write_path);
+        free(tmp_path);
+        return !write_ok ? BREP_ERR_OOM : BREP_ERR_DEGENERATE;
+    }
     if (brep_step_v2_verify_x64_available()) {
         BrepStepVerifyReport vrep;
-        u64 vrc = brep_verify_step_file_x64(NULL, path, BREP_STEPV_FLAG_STRICT, &vrep);
+        u64 vrc = brep_verify_step_file_x64(NULL, write_path, BREP_STEPV_FLAG_STRICT, &vrep);
         if (vrc != BREP_OK || !vrep.ok) {
-            remove(path);
+            remove(write_path);
+            free(tmp_path);
             return BREP_ERR_CERT_FAIL;
         }
     }
+    if (use_tmp && rename(tmp_path, path) != 0) {
+        remove(tmp_path);
+        free(tmp_path);
+        return BREP_ERR_OOM;
+    }
+    free(tmp_path);
     return BREP_OK;
 }
 

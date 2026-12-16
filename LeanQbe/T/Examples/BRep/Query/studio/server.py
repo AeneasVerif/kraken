@@ -1465,6 +1465,17 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                     try:
                         step_bytes, report = solid.export_step_bytes(schema=raw_schema)
                     except TypeError:
+                        if raw_schema != "ap214":
+                            self._send_json(
+                                HTTPStatus.UNPROCESSABLE_ENTITY,
+                                {
+                                    "ok": False,
+                                    "model_id": model_id,
+                                    "schema": raw_schema,
+                                    "error": f"Active backend does not support STEP schema '{raw_schema}'",
+                                },
+                            )
+                            return
                         step_bytes, report = solid.export_step_bytes()
                 finally:
                     solid.close()
