@@ -267,6 +267,9 @@ extern uint64_t leanqbe_brep_pbt_sh_split_poly_hom(BrepPbtCtx *ctx, const BrepPb
 extern uint64_t leanqbe_brep_pbt_check_bsp_wf(const BrepPbtBspNode *nodes, uint64_t n_nodes,
                                               const BrepPbtHomPlane *planes,
                                               uint64_t n_planes) BREP_PBT_WEAK_ATTR;
+/* Precondition: `in_poly->flipped == 0` and `bsp->planes[in_poly->plane_id]` is outward-oriented
+ * (matching the input solid's exterior normal); DIFF automatically sets `flipped = 1` on kept
+ * cavity walls from `src_solid == 1`. */
 extern uint64_t leanqbe_brep_pbt_filter_poly_in_bsp(BrepPbtCtx *ctx, const BrepPbtBspView *bsp,
                                                     const BrepPbtPoly *in_poly, uint64_t op,
                                                     BrepPbtPolyBuf *out_buf) BREP_PBT_WEAK_ATTR;

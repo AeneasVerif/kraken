@@ -219,10 +219,10 @@ fi
 
 echo "=== 4b3. Running Track T1 NativeBRepPolyBoolTotal live brep_boolean_exec runtime suite (strong + weak link + FreeCAD STEP) ==="
 mkdir -p "$BUILD_DIR/pbt_step"
-gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_PBT_TEST_RUNTIME -DBREP_LINK_VERIFIED_X64 \
-  -DBREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL -I"$BREP_ROOT/runtime" \
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_PBT_TEST_RUNTIME -DBREP_PBT_TEST_HAS_MINK_STEP \
+  -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/verified_poly_bool_total_test.c" "$BUILD_DIR/brep_exact_core.o" \
-  "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$PBT_O" \
+  "$BUILD_DIR/brep_minkowski.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$PBT_O" \
   -o "$BUILD_DIR/verified_poly_bool_total_runtime_test" -lm
 "$BUILD_DIR/verified_poly_bool_total_runtime_test" --step-dir "$BUILD_DIR/pbt_step"
 if command -v freecadcmd >/dev/null 2>&1; then

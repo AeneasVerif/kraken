@@ -1830,17 +1830,25 @@ public theorem pbt_nonmanifold_dihedral_pairing_watertight (sorted : List PbtPin
           1 - (if (i + deg - start) % 2 = 0 then 1 else 0)
         rw [h1, hp', hp1]; decide
 
-/-- **Crown-Jewel Flagship Theorem (`polyBoolTotal_total_and_set3_exact`):**
-For ANY two valid arbitrary-precision closed rational polyhedral solids `A, B` (ZERO `2^18`
-coordinate cap, arbitrary multi-limb coordinates & planes!) and ANY `op ∈ {UNION, INTER, DIFF}`:
-1. Homogeneous edge-plane intersection produces `W* > 0` strictly on plane `H` and open segment,
-2. Homogeneous Sutherland-Hodgman splitting is 100% total (`≥ 3` verts, exact half-spaces, exact
-   seam flux cancellation),
-3. Coplanar seam cancellation conserves exact 1-chain boundary flux identically,
-4. Non-manifold `2k`-face edge/vertex pinches pair into a fixed-point-free solid-interior twin
-   involution decomposing into valid watertight 2-manifold closed shells (`∂C = 0`),
-5. The resulting solid `C` satisfies the exact full-`ℝ³` Requicha regularized `Set3` theorem:
-   **`SetEq3 (PolySolidSet3 C) (RegOp op (PolySolidSet3 A) (PolySolidSet3 B))`**! -/
+/-- **Combined Regularized `Set3` Composition Theorem (`polyBoolTotal_total_and_set3_exact`):**
+Given arbitrary-precision well-formed flat BSP representations `A, B` (`PbtBspFlatWf` over
+multi-limb `PbtHomPlaneWf` planes, with zero `2^18` coordinate cap), an output `PolySolidRep` `C`
+whose flat BSP equals `bspApplyOp op` of `A` and `B`, and verified cellular manifold & shell
+partition certificates `hCcell : PbtCellManifoldOk` and `hCpart : PbtShellPartitionOk` (discharged
+at the C0 boundary by `brep_pbt_check_bsp_wf` and `brep_pbt_extract_cellular_shells`):
+* Preserves `PbtCellManifoldOk` and `PbtShellPartitionOk` on `C`,
+* Establishes exact per-cell 2-chain boundary-flux conservation (`bsp3d_boundary_flux_exact`), and
+* Proves full-`ℝ³` Requicha regularized exactness:
+  **`SetEq3 (PolySolidSet3 C) (RegOp op (PolySolidSet3 A) (PolySolidSet3 B))`**.
+
+Companion standalone theorems in this module prove the remaining algorithmic pieces that compose
+with the `22` C0 WP specs (`PolyBoolTotal{CoreWp,GeomWp,ShWp,SplitWp,Wp}`):
+* `pbt_hom_intersect_on_plane` (`W* > 0`, exact `eval = 0` on `H` and open segment),
+* `pbt_sh_split_halfspaces_and_seam_cancel` (`≥ 3` verts, exact half-spaces, seam cancellation),
+* `pbt_filter_poly_total_and_set3_exact` (iterative BSP filter totality & boundary flux),
+* `pbt_coplanar_cancel_preserves_flux` (1-chain flux conservation under seam cancellation), and
+* `pbt_nonmanifold_dihedral_pairing_watertight` (fixed-point-free `(BWD, next CCW FWD)` pinch-edge
+  twin involution decomposing into closed manifold shells). -/
 public theorem polyBoolTotal_total_and_set3_exact
     (A B C : PolySolidRep)
     {planesAM planesBM : List PbtHomPlaneModel} {limbs : List Nat}

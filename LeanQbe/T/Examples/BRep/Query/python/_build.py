@@ -741,6 +741,8 @@ def ensure_bridge_library(
         BREP_RUNTIME_DIR / "brep_tier0_proto.h",
         BREP_RUNTIME_DIR / "brep_bsp3d_proto.h",
         BREP_RUNTIME_DIR / "brep_bsp3d_fastpath.inc",
+        BREP_RUNTIME_DIR / "brep_poly_bool_total_proto.h",
+        BREP_RUNTIME_DIR / "brep_poly_bool_total_live.inc",
         BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
         BREP_RUNTIME_DIR / "brep_step_v2_live.inc",
         BREP_RUNTIME_DIR / "brep_exact_core.h",

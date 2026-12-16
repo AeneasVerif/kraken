@@ -32,10 +32,16 @@
  *     cleanly decomposing a shared-edge pinched two-cube solid into 2 watertight shells;
  *   - Adversarial capacity (rc = 5) and malformed-input (rc = 6) fail-closed guarantees.
  */
+#if defined(BREP_PBT_TEST_RUNTIME)
 #define BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL 1
-#ifdef BREP_PBT_TEST_RUNTIME
+#include "brep_exact_core.h"
+#ifdef BREP_PBT_TEST_HAS_MINK_STEP
+#include "brep_minkowski.h"
+#endif
+#elif defined(BREP_PBT_TEST_WEAK_LINK)
 #include "brep_exact_core.h"
 #else
+#define BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL 1
 #include "brep_poly_bool_total_proto.h"
 #define BREP_OK            1ULL
 #define BREP_ERR_CAPACITY  5ULL
@@ -66,6 +72,7 @@ static int g_checks = 0;
  * Arena & Homogeneous Geometry Helpers
  * ============================================================================ */
 
+#ifndef BREP_PBT_TEST_WEAK_LINK
 static BrepPbtNum pbt_push_i64(BrepPbtArena *a, int64_t v) {
     BrepPbtNum n = { a->len, 0ULL, 0ULL, 0ULL };
     if (v == 0LL) return n;
@@ -617,8 +624,9 @@ static void test_pinch_edge_and_cellular_shells(void) {
     CHECK(leanqbe_brep_pbt_extract_cellular_shells(hes, 24ULL, 8ULL, face_shell, queue, &n_shells) ==
           BREP_ERR_CERT_FAIL);
 }
+#endif /* !BREP_PBT_TEST_WEAK_LINK */
 
-#ifdef BREP_PBT_TEST_RUNTIME
+#if defined(BREP_PBT_TEST_RUNTIME) || defined(BREP_PBT_TEST_WEAK_LINK)
 static BrepBigRat mk_rat_i64(i64 n, i64 d) {
     BrepBigRat r;
     br_init(&r);
@@ -635,12 +643,225 @@ static void make_big_box(BrepShell *sh, i64 x0, i64 y0, i64 z0,
     br_clear(&rx1); br_clear(&ry1); br_clear(&rz1);
 }
 
-static void test_live_runtime_integration(void) {
+static u32 count_cross_shell_twins(const BrepShell *sh) {
+    u32 bad = 0u;
+    for (u32 h = 0u; h < sh->n_hes; h++) {
+        u32 tw = sh->hes[h].twin_he;
+        if (tw >= sh->n_hes) { bad++; continue; }
+        u32 s0 = sh->faces[sh->hes[h].face_id].sheet_id;
+        u32 s1 = sh->faces[sh->hes[tw].face_id].sheet_id;
+        if (s0 != s1) bad++;
+    }
+    return bad;
+}
+#endif
+
+#ifdef BREP_PBT_TEST_WEAK_LINK
+static void test_weak_link_fallback(void) {
+    /* [P2-2] Without verified_brep_poly_bool_total_x64.o linked, weak symbols resolve to NULL:
+     * brep_pbt_x64_available() MUST return false cleanly with 0 NULL-pointer crashes,
+     * and brep_boolean_exec on edge-pinch cubes STILL produces 2 disjoint sheets & 0 cross twins! */
+    CHECK(!brep_pbt_x64_available());
+    BrepCtx ctx;
+    CHECK(brep_ctx_init(&ctx, 0ULL) == BREP_OK);
+    BrepShell shA, shB, shC;
+    make_big_box(&shA, 0, 0, 0, 1, 1, 1, 1);
+    make_big_box(&shB, 1, 1, 0, 2, 2, 1, 1);
+    BrepBoolWitness wit;
+    brep_shell_init(&shC, BREP_NF_Q);
+    brep_witness_init(&wit);
+    CHECK(!brep_boolean_exec_poly_bool_total(&ctx, &shC, &wit, &shA, &shB, BREP_OP_UNION));
+    CHECK(ctx.x64_stats.pbt_calls == 0ULL);
+    brep_witness_free(&wit);
+    brep_shell_free(&shC);
+
+    CHECK(brep_boolean_exec(&ctx, &shC, &wit, &shA, &shB, BREP_OP_UNION) == BREP_OK);
+    CHECK(shC.n_sheets == 2u);
+    CHECK(count_cross_shell_twins(&shC) == 0u);
+    CHECK(fabs(brep_shell_exact_volume(&shC) - 2.0) < 1e-9);
+    BrepCertReport rep;
+    CHECK(brep_cert_check(&ctx, &rep, &wit, &shC, &shA, &shB) == BREP_OK);
+    brep_witness_free(&wit);
+    brep_shell_free(&shC);
+    brep_shell_free(&shA);
+    brep_shell_free(&shB);
+}
+#endif
+
+#ifdef BREP_PBT_TEST_RUNTIME
+typedef struct {
+    char   name[64];
+    char   path[512];
+    double expected_vol;
+    int    expected_solids;
+    double rel_tol;
+    bool   bop_check;
+} PbtStepCase;
+
+static PbtStepCase g_pbt_steps[32];
+static int g_n_pbt_steps = 0;
+
+static u32 count_substr_in_file(const char *path, const char *needle) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return 0u;
+    fseek(fp, 0, SEEK_END);
+    long sz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (sz <= 0) { fclose(fp); return 0u; }
+    char *buf = (char *)malloc((size_t)sz + 1u);
+    if (!buf) { fclose(fp); return 0u; }
+    size_t nr = fread(buf, 1, (size_t)sz, fp);
+    fclose(fp);
+    buf[nr] = '\0';
+    u32 cnt = 0u;
+    const char *p = buf;
+    size_t nlen = strlen(needle);
+    while ((p = strstr(p, needle)) != NULL) { cnt++; p += nlen; }
+    free(buf);
+    return cnt;
+}
+
+static void record_step_case(const BrepShell *sh, const char *step_dir, const char *name,
+                             double exp_vol, int exp_solids, double rel_tol,
+                             bool use_void_exp, bool bop_check) {
+    if (!step_dir || step_dir[0] == '\0') return;
+    char spath[512];
+    snprintf(spath, sizeof(spath), "%s/%s.step", step_dir, name);
+#ifdef BREP_PBT_TEST_HAS_MINK_STEP
+    if (use_void_exp) {
+        CHECK(brep_minkowski_export_step_ap214(sh, spath, name) == BREP_OK);
+    } else {
+        CHECK(brep_export_step_ap214(sh, spath, name) == BREP_OK);
+    }
+#else
+    (void)use_void_exp;
+    CHECK(brep_export_step_ap214(sh, spath, name) == BREP_OK);
+#endif
+    BrepStepVerifyReport srep;
+    CHECK(brep_verify_step_watertight(spath, sh, &srep) == BREP_OK && srep.ok);
+    if (!use_void_exp) {
+        CHECK(count_substr_in_file(spath, "MANIFOLD_SOLID_BREP(") == (u32)exp_solids);
+    } else {
+        CHECK(count_substr_in_file(spath, "BREP_WITH_VOIDS(") == 1u);
+    }
+    if (g_n_pbt_steps < 32) {
+        PbtStepCase *sc = &g_pbt_steps[g_n_pbt_steps++];
+        snprintf(sc->name, sizeof(sc->name), "%s", name);
+        snprintf(sc->path, sizeof(sc->path), "%s", spath);
+        sc->expected_vol = exp_vol;
+        sc->expected_solids = exp_solids;
+        sc->rel_tol = rel_tol;
+        sc->bop_check = bop_check;
+    }
+}
+
+static void write_pbt_manifest(const char *step_dir) {
+    if (!step_dir || step_dir[0] == '\0' || g_n_pbt_steps == 0) return;
+    char mpath[512];
+    snprintf(mpath, sizeof(mpath), "%s/manifest.json", step_dir);
+    FILE *fp = fopen(mpath, "w");
+    CHECK(fp != NULL);
+    fprintf(fp, "{\n  \"cases\": [\n");
+    for (int i = 0; i < g_n_pbt_steps; i++) {
+        fprintf(fp,
+                "    {\"name\": \"%s\", \"path\": \"%s\", \"expected_volume\": %.12g, "
+                "\"expected_solids\": %d, \"rel_tol\": %.3g, \"bop_check\": %s}%s\n",
+                g_pbt_steps[i].name, g_pbt_steps[i].path, g_pbt_steps[i].expected_vol,
+                g_pbt_steps[i].expected_solids, g_pbt_steps[i].rel_tol,
+                g_pbt_steps[i].bop_check ? "true" : "false",
+                (i + 1 < g_n_pbt_steps) ? "," : "");
+    }
+    fprintf(fp, "  ]\n}\n");
+    fclose(fp);
+}
+
+static void uv_loop_signed_area2_rat(BrepBigRat *out, const BrepUvLoop *lp) {
+    br_set_i64(out, 0, 1);
+    BrepBigRat t0, t1;
+    br_init(&t0); br_init(&t1);
+    for (u32 i = 0u; i < lp->n_segs; i++) {
+        const BrepUvSeg *e = &lp->segs[i];
+        br_mul(&t0, &e->u0.val.c[0], &e->v1.val.c[0]);
+        br_mul(&t1, &e->u1.val.c[0], &e->v0.val.c[0]);
+        br_sub(&t0, &t0, &t1);
+        br_add(out, out, &t0);
+    }
+    br_clear(&t0); br_clear(&t1);
+}
+
+static void make_scaled_tri_prism(BrepShell *sh, const BrepBigRat *S,
+                                  i64 x0n, i64 x0d, i64 y0n, i64 y0d,
+                                  i64 x1n, i64 x1d, i64 y1n, i64 y1d,
+                                  i64 x2n, i64 x2d, i64 y2n, i64 y2d,
+                                  i64 z0n, i64 z0d, i64 z1n, i64 z1d) {
+    BrepBigRat xs[3], ys[3], z0, z1, f;
+    br_init(&f); br_init(&z0); br_init(&z1);
+    const i64 xn[3] = { x0n, x1n, x2n }, xd[3] = { x0d, x1d, x2d };
+    const i64 yn[3] = { y0n, y1n, y2n }, yd[3] = { y0d, y1d, y2d };
+    for (int i = 0; i < 3; i++) {
+        br_init(&xs[i]); br_init(&ys[i]);
+        br_set_i64(&f, xn[i], xd[i]); br_mul(&xs[i], S, &f);
+        br_set_i64(&f, yn[i], yd[i]); br_mul(&ys[i], S, &f);
+    }
+    br_set_i64(&f, z0n, z0d); br_mul(&z0, S, &f);
+    br_set_i64(&f, z1n, z1d); br_mul(&z1, S, &f);
+    CHECK(brep_make_extruded_poly_z_rat(sh, xs, ys, 3u, z0, z1) == BREP_OK);
+    for (int i = 0; i < 3; i++) { br_clear(&xs[i]); br_clear(&ys[i]); }
+    br_clear(&z0); br_clear(&z1); br_clear(&f);
+}
+
+static void run_chained_4step_oblique(BrepCtx *ctx, const BrepBigRat *S,
+                                      const char *step_dir, const char *step_name) {
+    BrepBigRat z0 = mk_rat_i64(0, 1);
+    BrepShell cur;
+    CHECK(brep_make_box_rat(&cur, z0, z0, z0, *S, *S, *S) == BREP_OK);
+    br_clear(&z0);
+
+    BrepShell cuts[4];
+    /* 4 pairwise interior-disjoint oblique cuts (non-axis planes x+y, y-x, x+y, 2x-3y):
+     *   Cut 0: (+X,+Y) triangle (1/2,1),(1,1/2),(1,1), z in [0,1]   -> -1/8 S^3
+     *   Cut 1: (-X,+Y) triangle (0,1/2),(0,1),(1/2,1), z in [0,1]   -> -1/8 S^3
+     *   Cut 2: (-X,-Y) triangle (0,0),(1/2,0),(0,1/2), z in [0,1/2] -> -1/16 S^3
+     *   Cut 3: (+X,-Y) triangle (1/2,0),(1,0),(1,1/3), z in [1/4,1] -> -1/16 S^3
+     * Final exact volume = (5/8) * S^3 = 0.625 * S^3! */
+    make_scaled_tri_prism(&cuts[0], S, 1,2, 1,1,  1,1, 1,2,  1,1, 1,1,  0,1, 1,1);
+    make_scaled_tri_prism(&cuts[1], S, 0,1, 1,2,  1,2, 1,1,  0,1, 1,1,  0,1, 1,1);
+    make_scaled_tri_prism(&cuts[2], S, 0,1, 0,1,  1,2, 0,1,  0,1, 1,2,  0,1, 1,2);
+    make_scaled_tri_prism(&cuts[3], S, 1,2, 0,1,  1,1, 0,1,  1,1, 1,3,  1,4, 1,1);
+
+    for (int k = 0; k < 4; k++) {
+        u64 pbt_before = ctx->x64_stats.pbt_calls;
+        BrepShell nxt;
+        BrepBoolWitness wit;
+        brep_shell_init(&nxt, BREP_NF_Q);
+        brep_witness_init(&wit);
+        CHECK(brep_boolean_exec_poly_bool_total(ctx, &nxt, &wit, &cur, &cuts[k],
+                                                BREP_OP_DIFFERENCE));
+        CHECK(ctx->x64_stats.pbt_calls > pbt_before);
+        CHECK(count_cross_shell_twins(&nxt) == 0u);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(ctx, &rep, &wit, &nxt, &cur, &cuts[k]) == BREP_OK);
+        brep_witness_free(&wit);
+        brep_shell_free(&cur);
+        brep_shell_free(&cuts[k]);
+        cur = nxt;
+    }
+
+    double sd = br_to_double(S);
+    double exp_vol = 0.625 * sd * sd * sd;
+    double got_vol = brep_shell_exact_volume(&cur);
+    CHECK(fabs(got_vol - exp_vol) / exp_vol < 1e-11);
+    CHECK(cur.n_sheets == 1u);
+    if (step_name) record_step_case(&cur, step_dir, step_name, exp_vol, 1, 1e-5, false, true);
+    brep_shell_free(&cur);
+}
+
+static void test_live_runtime_integration(const char *step_dir) {
     CHECK(brep_pbt_x64_available());
     BrepCtx ctx;
     CHECK(brep_ctx_init(&ctx, 0ULL) == BREP_OK);
 
-    /* 1. Scale-10^12 (>> 2^18 NativeBRepBsp3D cap!) overlapping boxes via brep_boolean_exec */
+    /* R1. Scale-10^12 (>> 2^18 NativeBRepBsp3D cap!) overlapping boxes via brep_boolean_exec */
     const i64 S = 1000000000000LL;
     const i64 H = 500000000000LL;
     BrepShell shA, shB;
@@ -655,6 +876,7 @@ static void test_live_runtime_integration(void) {
         BrepBoolWitness wit;
         CHECK(brep_boolean_exec(&ctx, &shC, &wit, &shA, &shB, ops[k]) == BREP_OK);
         CHECK(ctx.x64_stats.pbt_calls > pbt_before);
+        CHECK(count_cross_shell_twins(&shC) == 0u);
         double vol = brep_shell_exact_volume(&shC);
         CHECK(fabs(vol - expect_vol[k]) / expect_vol[k] < 1e-12);
         BrepCertReport rep;
@@ -663,7 +885,7 @@ static void test_live_runtime_integration(void) {
         brep_shell_free(&shC);
     }
 
-    /* 2. Coplanar flush scale-10^12 union -> merged 6-face watertight box of vol 2e36 */
+    /* R2. Coplanar flush scale-10^12 union -> merged 6-face watertight box of vol 2e36 */
     BrepShell shF;
     make_big_box(&shF, S, 0LL, 0LL, 2LL * S, S, S, 1LL);
     {
@@ -673,13 +895,14 @@ static void test_live_runtime_integration(void) {
         CHECK(brep_boolean_exec(&ctx, &shU, &wit, &shA, &shF, BREP_OP_UNION) == BREP_OK);
         CHECK(ctx.x64_stats.pbt_calls > pbt_before);
         CHECK(shU.n_faces == 6u);
-        double vol = brep_shell_exact_volume(&shU);
-        CHECK(fabs(vol - 2.0e36) / 2.0e36 < 1e-12);
+        CHECK(fabs(brep_shell_exact_volume(&shU) - 2.0e36) / 2.0e36 < 1e-12);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &shU, &shA, &shF) == BREP_OK);
         brep_witness_free(&wit);
         brep_shell_free(&shU);
     }
 
-    /* 3. Scale-10^12 A \ A = empty solid (0 faces) */
+    /* R3. Scale-10^12 A \ A = empty solid (0 faces) */
     {
         u64 pbt_before = ctx.x64_stats.pbt_calls;
         BrepShell shE;
@@ -687,11 +910,12 @@ static void test_live_runtime_integration(void) {
         CHECK(brep_boolean_exec(&ctx, &shE, &wit, &shA, &shA, BREP_OP_DIFFERENCE) == BREP_OK);
         CHECK(ctx.x64_stats.pbt_calls > pbt_before);
         CHECK(shE.n_faces == 0u);
+        CHECK(shE.n_sheets == 0u);
         brep_witness_free(&wit);
         brep_shell_free(&shE);
     }
 
-    /* 4. Huge-denominator rational boxes (den = 1000000007 >> 2^18) routed live through PBT! */
+    /* R4. Huge-denominator rational boxes (den = 1000000007 >> 2^18) routed live through PBT! */
     BrepShell shR1, shR2;
     const i64 P = 1000000007LL;
     make_big_box(&shR1, 1LL, 1LL, 0LL, P + 1LL, P + 1LL, P, P);
@@ -702,8 +926,10 @@ static void test_live_runtime_integration(void) {
         BrepBoolWitness wit;
         CHECK(brep_boolean_exec(&ctx, &shI, &wit, &shR1, &shR2, BREP_OP_INTERSECTION) == BREP_OK);
         CHECK(ctx.x64_stats.pbt_calls > pbt_before);
-        double vol = brep_shell_exact_volume(&shI);
-        CHECK(fabs(vol - 0.25) < 1e-7);
+        CHECK(fabs(brep_shell_exact_volume(&shI) - 0.25) < 1e-7);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &shI, &shR1, &shR2) == BREP_OK);
+        record_step_case(&shI, step_dir, "pbt_large_den_inter", 0.25, 1, 1e-4, false, true);
         brep_witness_free(&wit);
         brep_shell_free(&shI);
     }
@@ -713,22 +939,293 @@ static void test_live_runtime_integration(void) {
     brep_shell_free(&shA);
     brep_shell_free(&shB);
 
+    /* R5 [P0-3]. Edge-pinch union [0,1]^3 U [1,2]x[1,2]x[0,1]: MUST yield n_sheets == 2,
+     * 0 cross-shell twins, brep_cert_check == BREP_OK, AND 2 valid MANIFOLD_SOLID_BREPs in STEP! */
+    {
+        BrepShell c1, c2, cu;
+        make_big_box(&c1, 0, 0, 0, 1, 1, 1, 1);
+        make_big_box(&c2, 1, 1, 0, 2, 2, 1, 1);
+        BrepBoolWitness wit;
+        brep_shell_init(&cu, BREP_NF_Q); brep_witness_init(&wit);
+        u64 pbt_before = ctx.x64_stats.pbt_calls;
+        CHECK(brep_boolean_exec_poly_bool_total(&ctx, &cu, &wit, &c1, &c2, BREP_OP_UNION));
+        CHECK(ctx.x64_stats.pbt_calls > pbt_before);
+        CHECK(cu.n_sheets == 2u);
+        CHECK(count_cross_shell_twins(&cu) == 0u);
+        CHECK(fabs(brep_shell_exact_volume(&cu) - 2.0) < 1e-9);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &cu, &c1, &c2) == BREP_OK);
+        /* Compound of 2 kissing solids: each individual solid is BRepCheck+BOPCheck=OK, while
+         * compound-level OCCT BOPCheck flags inter-solid edge contact by design. */
+        record_step_case(&cu, step_dir, "pbt_edge_pinch_union", 2.0, 2, 1e-5, false, false);
+        brep_witness_free(&wit);
+        brep_shell_free(&cu);
+
+        /* Also verify via top-level brep_boolean_exec */
+        CHECK(brep_boolean_exec(&ctx, &cu, &wit, &c1, &c2, BREP_OP_UNION) == BREP_OK);
+        CHECK(cu.n_sheets == 2u);
+        CHECK(count_cross_shell_twins(&cu) == 0u);
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &cu, &c1, &c2) == BREP_OK);
+        brep_witness_free(&wit);
+        brep_shell_free(&cu);
+        brep_shell_free(&c1); brep_shell_free(&c2);
+    }
+
+    /* R6 [P0-3]. Vertex-pinch union [0,1]^3 U [1,2]^3: n_sheets == 2, 0 cross-shell twins */
+    {
+        BrepShell c1, c2, cu;
+        make_big_box(&c1, 0, 0, 0, 1, 1, 1, 1);
+        make_big_box(&c2, 1, 1, 1, 2, 2, 2, 1);
+        BrepBoolWitness wit;
+        brep_shell_init(&cu, BREP_NF_Q); brep_witness_init(&wit);
+        CHECK(brep_boolean_exec_poly_bool_total(&ctx, &cu, &wit, &c1, &c2, BREP_OP_UNION));
+        CHECK(cu.n_sheets == 2u);
+        CHECK(count_cross_shell_twins(&cu) == 0u);
+        CHECK(fabs(brep_shell_exact_volume(&cu) - 2.0) < 1e-9);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &cu, &c1, &c2) == BREP_OK);
+        record_step_case(&cu, step_dir, "pbt_vertex_pinch_union", 2.0, 2, 1e-5, false, false);
+        brep_witness_free(&wit);
+        brep_shell_free(&cu);
+        brep_shell_free(&c1); brep_shell_free(&c2);
+    }
+
+    /* R7. Hollow nested void [0,10]^3 \ [2,8]^3 -> vol 784, n_sheets == 2, BREP_WITH_VOIDS STEP */
+    {
+        BrepShell outer, inner, hol;
+        make_big_box(&outer, 0, 0, 0, 10, 10, 10, 1);
+        make_big_box(&inner, 2, 2, 2,  8,  8,  8, 1);
+        BrepBoolWitness wit;
+        brep_shell_init(&hol, BREP_NF_Q); brep_witness_init(&wit);
+        CHECK(brep_boolean_exec_poly_bool_total(&ctx, &hol, &wit, &outer, &inner,
+                                                BREP_OP_DIFFERENCE));
+        CHECK(hol.n_sheets == 2u);
+        CHECK(count_cross_shell_twins(&hol) == 0u);
+        CHECK(fabs(brep_shell_exact_volume(&hol) - 784.0) < 1e-9);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &hol, &outer, &inner) == BREP_OK);
+#ifdef BREP_PBT_TEST_HAS_MINK_STEP
+        record_step_case(&hol, step_dir, "pbt_hollow_void", 784.0, 1, 1e-5, true, true);
+#endif
+        brep_witness_free(&wit);
+        brep_shell_free(&hol);
+        brep_shell_free(&outer); brep_shell_free(&inner);
+    }
+
+    /* R8. 10^-9 exact sliver ([0,1]^3 \ [0, 1 - 10^-9]x[0,1]^2) + FreeCAD 10^-3 thin-wall STEP */
+    {
+        const i64 G = 1000000000LL;
+        BrepShell b1, b2, slv;
+        make_big_box(&b1, 0, 0, 0, G, G, G, G);
+        make_big_box(&b2, 0, 0, 0, G - 1LL, G, G, G);
+        BrepBoolWitness wit;
+        u64 pbt_before = ctx.x64_stats.pbt_calls;
+        CHECK(brep_boolean_exec(&ctx, &slv, &wit, &b1, &b2, BREP_OP_DIFFERENCE) == BREP_OK);
+        CHECK(ctx.x64_stats.pbt_calls > pbt_before);
+        /* Double-precision Gauss-Green on [1-1e-9, 1] subtracts O(1) terms (1 ULP ~ 1.1e-16);
+         * check double volume within 1e-15 AND exact rational vertex thickness == 1/10^9! */
+        CHECK(fabs(brep_shell_exact_volume(&slv) - 1e-9) < 1e-15);
+        CHECK(slv.n_faces == 6u);
+        BrepBigRat xmin, xmax, dx, exp_dx;
+        br_init(&xmin); br_init(&xmax); br_init(&dx); br_init(&exp_dx);
+        br_set_i64(&exp_dx, 1, G);
+        bool have_x = false;
+        for (u32 vi = 0u; vi < slv.n_gverts; vi++) {
+            CHECK(slv.gverts[vi].x.is_nf);
+            const BrepBigRat *vx = &slv.gverts[vi].x.val.c[0];
+            if (!have_x) { br_copy(&xmin, vx); br_copy(&xmax, vx); have_x = true; }
+            else {
+                if (br_cmp(vx, &xmin) < 0) br_copy(&xmin, vx);
+                if (br_cmp(vx, &xmax) > 0) br_copy(&xmax, vx);
+            }
+        }
+        CHECK(have_x);
+        br_sub(&dx, &xmax, &xmin);
+        CHECK(br_cmp(&dx, &exp_dx) == 0);
+        br_clear(&xmin); br_clear(&xmax); br_clear(&dx); br_clear(&exp_dx);
+        BrepCertReport rep;
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &slv, &b1, &b2) == BREP_OK);
+        brep_witness_free(&wit); brep_shell_free(&slv);
+        brep_shell_free(&b1); brep_shell_free(&b2);
+
+        /* Thin 1e-3 mm sliver box (above OCCT 1e-7 confusion tol) exported to FreeCAD STEP */
+        BrepShell s1, s2, s_out;
+        make_big_box(&s1, 0, 0, 0, 1000, 1000, 1000, 1000);
+        make_big_box(&s2, 0, 0, 0,  999, 1000, 1000, 1000);
+        brep_shell_init(&s_out, BREP_NF_Q); brep_witness_init(&wit);
+        CHECK(brep_boolean_exec_poly_bool_total(&ctx, &s_out, &wit, &s1, &s2, BREP_OP_DIFFERENCE));
+        CHECK(fabs(brep_shell_exact_volume(&s_out) - 1e-3) < 1e-12);
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &s_out, &s1, &s2) == BREP_OK);
+        record_step_case(&s_out, step_dir, "pbt_thin_sliver", 1e-3, 1, 1e-3, false, true);
+        brep_witness_free(&wit); brep_shell_free(&s_out);
+        brep_shell_free(&s1); brep_shell_free(&s2);
+    }
+
+    /* R9 [P1-2]. Chained 4-step oblique >2^64 (3-limb S = 2^66) cuts + mm-scale FreeCAD STEP */
+    {
+        BrepBigRat s3l, p33;
+        br_init(&s3l); br_init(&p33);
+        br_set_i64(&p33, 1LL << 33, 1);
+        br_mul(&s3l, &p33, &p33); /* 2^66 = 73786976294838206464 (3 base-2^32 limbs!) */
+        CHECK(s3l.num.len == 3u);
+        run_chained_4step_oblique(&ctx, &s3l, NULL, NULL);
+        br_clear(&s3l); br_clear(&p33);
+
+        /* Large-coord scale 10^6 mm STEP + 16 mm chained 4-step oblique cuts STEP */
+        BrepBigRat s16 = mk_rat_i64(16, 1);
+        run_chained_4step_oblique(&ctx, &s16, step_dir, "pbt_chained_4step_oblique");
+        br_clear(&s16);
+
+        BrepShell lb1, lb2, lbu;
+        make_big_box(&lb1, 0, 0, 0, 1000000, 1000000, 1000000, 1);
+        make_big_box(&lb2, 500000, 500000, 0, 1500000, 1500000, 1000000, 1);
+        BrepBoolWitness wit; BrepCertReport rep;
+        CHECK(brep_boolean_exec(&ctx, &lbu, &wit, &lb1, &lb2, BREP_OP_UNION) == BREP_OK);
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &lbu, &lb1, &lb2) == BREP_OK);
+        record_step_case(&lbu, step_dir, "pbt_large_coord_1e6_union", 1.75e18, 1, 1e-4, false, true);
+        brep_witness_free(&wit); brep_shell_free(&lbu);
+        brep_shell_free(&lb1); brep_shell_free(&lb2);
+    }
+
+    /* R10 [P1-1]. Unsorted 2-hole plate: force loops[1] (umax=2) BEFORE loops[2] (umax=6) */
+    {
+        BrepShell plate, h1, h2, p1, p2, cut, out;
+        make_big_box(&plate, 0, 0, 0, 10, 10, 2, 1);
+        make_big_box(&h1, 1, 2, -1, 2, 8, 3, 1); /* u_max = 2, vol = 12 */
+        make_big_box(&h2, 4, 2, -1, 6, 8, 3, 1); /* u_max = 6, vol = 24 */
+        BrepBoolWitness w1, w2, w3; BrepCertReport rep;
+        CHECK(brep_boolean_exec(&ctx, &p1, &w1, &plate, &h1, BREP_OP_DIFFERENCE) == BREP_OK);
+        CHECK(brep_boolean_exec(&ctx, &p2, &w2, &p1, &h2, BREP_OP_DIFFERENCE) == BREP_OK);
+        brep_witness_free(&w1); brep_witness_free(&w2);
+        brep_shell_free(&plate); brep_shell_free(&h1); brep_shell_free(&h2); brep_shell_free(&p1);
+
+        /* Explicitly enforce unsorted hole order: loops[1] max_u < loops[2] max_u! */
+        u32 n_2hole_faces = 0u;
+        for (u32 fi = 0u; fi < p2.n_faces; fi++) {
+            BrepFace *f = &p2.faces[fi];
+            if (f->n_loops == 3u) {
+                n_2hole_faces++;
+                BrepBigRat umax1, umax2;
+                br_init(&umax1); br_init(&umax2);
+                br_copy(&umax1, &f->loops[1].segs[0].u0.val.c[0]);
+                for (u32 i = 1u; i < f->loops[1].n_segs; i++)
+                    if (br_cmp(&f->loops[1].segs[i].u0.val.c[0], &umax1) > 0)
+                        br_copy(&umax1, &f->loops[1].segs[i].u0.val.c[0]);
+                br_copy(&umax2, &f->loops[2].segs[0].u0.val.c[0]);
+                for (u32 i = 1u; i < f->loops[2].n_segs; i++)
+                    if (br_cmp(&f->loops[2].segs[i].u0.val.c[0], &umax2) > 0)
+                        br_copy(&umax2, &f->loops[2].segs[i].u0.val.c[0]);
+                if (br_cmp(&umax1, &umax2) > 0) {
+                    BrepUvLoop tmp_lp = f->loops[1];
+                    f->loops[1] = f->loops[2];
+                    f->loops[2] = tmp_lp;
+                }
+                br_clear(&umax1); br_clear(&umax2);
+            }
+        }
+        CHECK(n_2hole_faces == 2u);
+        CHECK(brep_shell_finalize(&p2) == BREP_OK);
+
+        make_big_box(&cut, 0, 0, 0, 10, 5, 2, 1); /* removes y in [0, 5] -> half of plate = 82! */
+        brep_shell_init(&out, BREP_NF_Q); brep_witness_init(&w3);
+        CHECK(brep_boolean_exec_poly_bool_total(&ctx, &out, &w3, &p2, &cut, BREP_OP_DIFFERENCE));
+        CHECK(fabs(brep_shell_exact_volume(&out) - 82.0) < 1e-9);
+        CHECK(brep_cert_check(&ctx, &rep, &w3, &out, &p2, &cut) == BREP_OK);
+        record_step_case(&out, step_dir, "pbt_unsorted_2hole_plate", 82.0, 1, 1e-5, false, true);
+        brep_witness_free(&w3); brep_shell_free(&out);
+        brep_shell_free(&p2); brep_shell_free(&cut);
+    }
+
+    /* R11 [P0-2]. Inverted input shell MUST be rejected fail-closed with 0 pbt_calls! */
+    {
+        BrepShell invA, bB, outC;
+        make_big_box(&invA, 1, 1, 1, 3, 3, 3, 1);
+        make_big_box(&bB, 2, 2, 2, 4, 4, 4, 1);
+        CHECK(brep_corrupt_invert_shell(&invA) == BREP_OK);
+        BrepBoolWitness wit;
+        brep_shell_init(&outC, BREP_NF_Q); brep_witness_init(&wit);
+        u64 pbt_before = ctx.x64_stats.pbt_calls;
+        CHECK(!brep_boolean_exec_poly_bool_total(&ctx, &outC, &wit, &invA, &bB, BREP_OP_UNION));
+        CHECK(ctx.x64_stats.pbt_calls == pbt_before);
+        CHECK(!brep_boolean_exec_poly_bool_total(&ctx, &outC, &wit, &bB, &invA, BREP_OP_UNION));
+        CHECK(ctx.x64_stats.pbt_calls == pbt_before);
+        brep_witness_free(&wit); brep_shell_free(&outC);
+        brep_shell_free(&invA); brep_shell_free(&bB);
+    }
+
+    /* R12 [P0-4]. Split-root coplanar child_pos witness completeness: non-convex L-shape + box
+     * whose coplanar face spans both child_neg and child_pos subtrees -> exact parent UV area sum! */
+    {
+        const i64 lxs[6] = { 0, 4, 4, 2, 2, 0 };
+        const i64 lys[6] = { 0, 0, 2, 2, 4, 4 };
+        BrepShell lsh, bx, out;
+        CHECK(brep_make_extruded_poly_z_i64(&lsh, lxs, lys, 6u, 0, 2) == BREP_OK); /* vol 24 */
+        make_big_box(&bx, 0, 1, 0, 4, 3, 2, 1); /* vol 16; overlap [0,2]x[1,3] + [2,4]x[1,2] = 12 */
+        BrepBoolWitness wit; BrepCertReport rep;
+        brep_shell_init(&out, BREP_NF_Q); brep_witness_init(&wit);
+        CHECK(brep_boolean_exec_poly_bool_total(&ctx, &out, &wit, &lsh, &bx, BREP_OP_UNION));
+        CHECK(fabs(brep_shell_exact_volume(&out) - 28.0) < 1e-9);
+        CHECK(brep_cert_check(&ctx, &rep, &wit, &out, &lsh, &bx) == BREP_OK);
+
+        /* Verify exact parent UV area conservation across ALL faces of shA and shB! */
+        const BrepShell *shs[2] = { &lsh, &bx };
+        for (u32 side = 0u; side < 2u; side++) {
+            const BrepShell *src = shs[side];
+            for (u32 fi = 0u; fi < src->n_faces; fi++) {
+                BrepBigRat orig_a2, sum_a2, tmp_a2;
+                br_init(&orig_a2); br_init(&sum_a2); br_init(&tmp_a2);
+                br_set_i64(&orig_a2, 0, 1); br_set_i64(&sum_a2, 0, 1);
+                for (u32 l = 0u; l < src->faces[fi].n_loops; l++) {
+                    uv_loop_signed_area2_rat(&tmp_a2, &src->faces[fi].loops[l]);
+                    br_add(&orig_a2, &orig_a2, &tmp_a2);
+                }
+                for (u32 si = 0u; si < wit.n_subfaces; si++) {
+                    const BrepSubFaceWit *sw = &wit.subfaces[si];
+                    if (sw->origin_shell != side || sw->origin_face != fi) continue;
+                    uv_loop_signed_area2_rat(&tmp_a2, &sw->loops[0]);
+                    CHECK(tmp_a2.num.sign > 0);
+                    br_add(&sum_a2, &sum_a2, &tmp_a2);
+                }
+                CHECK(br_cmp(&sum_a2, &orig_a2) == 0);
+                br_clear(&orig_a2); br_clear(&sum_a2); br_clear(&tmp_a2);
+            }
+        }
+        record_step_case(&out, step_dir, "pbt_coplanar_lshape_union", 28.0, 1, 1e-5, false, true);
+        brep_witness_free(&wit); brep_shell_free(&out);
+        brep_shell_free(&lsh); brep_shell_free(&bx);
+    }
+
+    write_pbt_manifest(step_dir);
+
     char sbuf[512];
     brep_x64_stats_snprint(&ctx.x64_stats, sbuf, sizeof(sbuf));
     printf("  [live runtime] %s\n", sbuf);
 }
 #endif
 
-int main(void) {
+int main(int argc, char **argv) {
+    const char *step_dir = NULL;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--step-dir") == 0) step_dir = argv[++i];
+    }
+#ifdef BREP_PBT_TEST_WEAK_LINK
+    (void)step_dir;
+    test_weak_link_fallback();
+    printf("PASS: verified_poly_bool_total_weaklink_test (%d checks, 0 NULL-call crashes)\n",
+           g_checks);
+#else
     test_bigint_core();
     test_homogeneous_geom();
     test_sh_split_and_seam_cancel();
     test_total_bsp_booleans();
     test_pinch_edge_and_cellular_shells();
 #ifdef BREP_PBT_TEST_RUNTIME
-    test_live_runtime_integration();
+    test_live_runtime_integration(step_dir);
+#else
+    (void)step_dir;
 #endif
     printf("PASS: verified_poly_bool_total_test (%d live verified x86-64 checks, 15/15 exports)\n",
            g_checks);
+#endif
     return 0;
 }
