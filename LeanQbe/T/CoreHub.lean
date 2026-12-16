@@ -497,6 +497,8 @@ public import LeanQbe.T.Native.NatBytesCore
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Qbe3Wp
 public import LeanQbe.T.Native.Qbe3WpByteSemCommon
+public import LeanQbe.T.Native.Qbe3WpDetFloatMod
+public import LeanQbe.T.Native.Qbe3WpDetFloatRange
 public import LeanQbe.T.Native.Qbe3WpFloatDet
 public import LeanQbe.T.Native.Qbe3WpWrap
 public import LeanQbe.T.Native.QbePhoasJitBridge
