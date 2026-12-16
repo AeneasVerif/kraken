@@ -2195,14 +2195,14 @@ private def runR182GuardTests : MetaM Unit := do
     runLeanSub tmpDir f
 
 private def runR185GuardTests : MetaM Unit := do
-  -- R185 R1+R2: forged `_redArg`/`_boxed`/no-IR/`@[inline]`/`ctorIdx`/unsafe-Init/`sliceOrPanic`/
-  -- `aI` pollution/`Nat.evil`/`Std.Data.Evil.bad!ₘ` + positive `reuse false` & `UsePolyCache`.
+  -- R185 R1+R2+hotfix: forged `_redArg`/`_boxed`/no-IR/`@[inline]`/`ctorIdx`/unsafe-Init/
+  -- `sliceOrPanic`/`aI` pollution/`Nat.evil`/`Std.Data.Evil.bad!ₘ`/dead-`_closed_`/boxed-return
+  -- + positive `reuse false`, `UsePolyCache`, `pruneLcnf` 1-hop `._closed_0`, boxed scalar return.
   let evilStdSrc := "namespace Std.Data.Evil\n" ++
     "def bad!ₘ (n : Nat) : Nat := if n == 0 then panic! \"evil\" else n\n" ++
     "theorem bad_ok : bad!ₘ 1 = 1 := rfl\nend Std.Data.Evil"
   let extSrc := String.intercalate "\n" [
-    "import Lean",
-    "namespace R185Ext",
+    "import Lean", "namespace R185Ext",
     "@[noinline] def g (n : Nat) : Nat := n + 1",
     "@[inline] def gInl (x y : Nat) : Nat := x + y",
     "@[inline] def gInlU (x y : Nat) : Nat := x + y",
@@ -2211,20 +2211,24 @@ private def runR185GuardTests : MetaM Unit := do
     "  xs.foldlM (m := Id) (fun a x => pure (f a x)) 0",
     "def polyFold2 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=",
     "  xs.foldlM (m := Id) (fun a x => pure (f a x)) 1",
-    "inductive MyEnumRet | a | b",
-    "inductive MyEnumUnsafe | a | b",
-    "section",
-    "set_option compiler.extract_closed false",
-    "set_option compiler.reuse false",
+    "structure R185Mach where (Addr : Type) (addrEq : Addr = UInt64) (tag : Nat := 0)",
+    "def R185Mach.toAddr (m : R185Mach) (x : UInt64) : m.Addr := m.addrEq ▸ x",
+    "@[inline] def R185Mach.toAddrBad (m : R185Mach) (x : UInt64) : m.Addr :=",
+    "  m.addrEq ▸ (x + m.tag.toUInt64)",
+    "def gConstPrune (_ : Type) (_ : Nat) : List Nat := [1, 2, 3]",
+    "inductive MyEnumRet | a | b", "inductive MyEnumUnsafe | a | b",
+    "section", "set_option compiler.extract_closed false", "set_option compiler.reuse false",
     "structure R185Box where (a : Nat) (b : Nat) (xs : List Nat)",
     "def r185Bump (x : R185Box) (n : Nat) : R185Box × Nat :=",
-    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
-    "end",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)", "end",
     "theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
     "theorem polyFold1_ok : polyFold1 #[1, 2] (· + ·) = 3 := rfl",
     "theorem polyFold2_ok : polyFold2 #[1, 2] (· + ·) = 4 := rfl",
-    "open Lean Elab Command Meta Compiler IR in",
-    "run_cmd liftTermElabM do",
+    "theorem toAddr_ok : (⟨UInt64, rfl, 0⟩ : R185Mach).toAddr 42 = (42 : UInt64) := rfl",
+    "theorem constPrune_ok : (gConstPrune Nat 0).length = 3 := rfl",
+    "open Lean Elab Command Meta Compiler IR in", "run_cmd liftTermElabM do",
+    "  modifyEnv fun e => LCNF.monoExt.modifyState e fun s =>",
+    "    (s.erase ``gConstPrune).erase (``gConstPrune ++ `_redArg)",
     "  let natTy := mkConst ``Nat; let fn1 ← mkArrow natTy natTy; let fn2 ← mkArrow natTy fn1",
     "  let xs1 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]",
     "  let xs2 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩, ⟨⟨2⟩, false, .object⟩]",
@@ -2266,24 +2270,34 @@ private def runR185GuardTests : MetaM Unit := do
     "    IR.addDecl (.fdecl (gN ++ `_redArg) xs1 .object bd m2)",
     "    addD fN fn1 (.lam `n natTy (mkApp2 (mkConst gN) (.bvar 0) (mkNatLit 0)) .default)",
     "    IR.addDecl (.fdecl fN xs1 .object (call1 (gN ++ `_redArg)) m2)",
+    "  addD `R185Ext.gClBad fn1 (.lam `n natTy (mkNatLit 1) .default)",
+    "  IR.addDecl (.fdecl `R185Ext.gClBad._redArg #[⟨⟨1⟩, false, .void⟩] .tobject (ret999 2) m2)",
+    "  IR.addDecl (.fdecl `R185Ext.gClBad._closed_0 #[] .tobject (.vdecl ⟨1⟩ .tobject",
+    "    (.fap `R185Ext.gClBad._redArg #[.erased]) (.ret (.var ⟨1⟩))) m2)",
+    "  IR.addDecl (.fdecl `R185Ext.gClBad xs1 .tobject (.vdecl ⟨2⟩ .tobject (.fap",
+    "    `R185Ext.gClBad._closed_0 #[]) (.vdecl ⟨3⟩ .tobject (.lit (.num 1)) (.ret (.var ⟨3⟩))))",
+    "    m3)",
+    "  addD `R185Ext.fClBad fn1 (app1 `R185Ext.gClBad)",
+    "  IR.addDecl (.fdecl `R185Ext.fClBad xs1 .object (call1 `R185Ext.gClBad._redArg) m2)",
+    "  IR.addDecl (.fdecl (``R185Mach.toAddrBad ++ `_redArg) #[⟨⟨1⟩, false, .uint64⟩] .uint64",
+    "    (.vdecl ⟨2⟩ .uint64 (.lit (.num 999)) (.ret (.var ⟨2⟩))) m2)",
+    "  addD `R185Ext.fBoxBad fn1 idB",
+    "  IR.addDecl (.fdecl `R185Ext.fBoxBad xs1 .object",
+    "    (call1 (``R185Mach.toAddrBad ++ `_redArg)) m2)",
     "  addD `R185Ext.fNatEvil fn1 idB; IR.addDecl (.fdecl `Nat.evil xs1 .object (ret999 2) m2)",
     "  IR.addDecl (.fdecl `R185Ext.fNatEvil xs1 .object (call1 `Nat.evil) m2)",
-    "theorem fA2_zero : R185Ext.fA2 0 = 1 := rfl",
-    "theorem fNat2_zero : R185Ext.fNat2 0 1 = 1 := rfl",
+    "theorem fA2_zero : fA2 0 = 1 := rfl", "theorem fNat2_zero : fNat2 0 1 = 1 := rfl",
     "theorem ret_a : MyEnumRet.a.ctorIdx = 0 := rfl",
     "theorem unsafe_a : MyEnumUnsafe.a.ctorIdx = 0 := rfl",
-    "theorem fUnsafeInit_zero : R185Ext.fUnsafeInit 0 = 0 := rfl",
-    "theorem fSlicePanic_zero : R185Ext.fSlicePanic 0 = 0 := rfl",
-    "theorem thm_gRed : R185Ext.fGRed 0 = 0 := rfl",
-    "theorem thm_gRedU : R185Ext.fGRedU 0 = 0 := rfl",
-    "theorem thm_gBox : R185Ext.fGBox 0 = 0 := rfl",
-    "theorem thm_gBoxU : R185Ext.fGBoxU 0 = 0 := rfl",
-    "theorem thm_fInl1 : R185Ext.fInl1 0 = 0 := rfl",
-    "theorem thm_fInl2 : R185Ext.fInl2 0 = 0 := rfl",
-    "theorem thm_evilAI : decoyFold #[1] + R185Ext.evilAI 0 = 1 := rfl",
-    "theorem thm_evilAIPriv : decoyFold #[1] + R185Ext.evilAIPriv 0 = 1 := rfl",
-    "theorem thm_fNatEvil : R185Ext.fNatEvil 0 = 0 := rfl",
-    "end R185Ext"
+    "theorem fUnsafeInit_zero : fUnsafeInit 0 = 0 := rfl",
+    "theorem fSlicePanic_zero : fSlicePanic 0 = 0 := rfl",
+    "theorem thm_gRed : fGRed 0 = 0 := rfl", "theorem thm_gRedU : fGRedU 0 = 0 := rfl",
+    "theorem thm_gBox : fGBox 0 = 0 := rfl", "theorem thm_gBoxU : fGBoxU 0 = 0 := rfl",
+    "theorem thm_fInl1 : fInl1 0 = 0 := rfl", "theorem thm_fInl2 : fInl2 0 = 0 := rfl",
+    "theorem thm_evilAI : decoyFold #[1] + evilAI 0 = 1 := rfl",
+    "theorem thm_evilAIPriv : decoyFold #[1] + evilAIPriv 0 = 1 := rfl",
+    "theorem thm_fNatEvil : fNatEvil 0 = 0 := rfl", "theorem thm_fClBad : fClBad 0 = 1 := rfl",
+    "theorem thm_fBoxBad : fBoxBad 0 = 0 := rfl", "end R185Ext"
   ]
   let chkSrc := String.intercalate "\n" [
     "import Lean", "import R185Ext", "import Std.Data.Evil", "import LeanQbe.T.Native.Std3Guard",
@@ -2291,11 +2305,11 @@ private def runR185GuardTests : MetaM Unit := do
     "section", "set_option compiler.extract_closed false", "set_option compiler.reuse false",
     "structure LocBox where (a : Nat) (b : Nat) (xs : List Nat)",
     "def locBump (x : LocBox) (n : Nat) : LocBox × Nat :=",
-    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
-    "end",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)", "end",
     "theorem locBump_ok : (locBump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
     "#assert_std3 locBump_ok", "#assert_std3 R185Ext.r185Bump_ok",
     "#assert_std3 R185Ext.polyFold1_ok", "#assert_std3 R185Ext.polyFold2_ok",
+    "#assert_std3 R185Ext.toAddr_ok", "#assert_std3 R185Ext.constPrune_ok",
     "run_cmd liftTermElabM do",
     "  for (tag, nm) in [(\"p0_1_a2\", ``R185Ext.fA2_zero), (\"p0_1_nat2\", ``R185Ext.fNat2_zero),",
     "      (\"p0_2_ret\", ``R185Ext.ret_a), (\"p0_2_unsafe\", ``R185Ext.unsafe_a),",
@@ -2305,7 +2319,8 @@ private def runR185GuardTests : MetaM Unit := do
     "      (\"r2_gBox\", ``R185Ext.thm_gBox), (\"r2_gBoxU\", ``R185Ext.thm_gBoxU),",
     "      (\"r2_fInl1\", ``R185Ext.thm_fInl1), (\"r2_fInl2\", ``R185Ext.thm_fInl2),",
     "      (\"r2_evilAI\", ``R185Ext.thm_evilAI), (\"r2_evilAIPriv\", ``R185Ext.thm_evilAIPriv),",
-    "      (\"r2_fNatEvil\", ``R185Ext.thm_fNatEvil)] do",
+    "      (\"r2_fNatEvil\", ``R185Ext.thm_fNatEvil), (\"r2_fClBad\", ``R185Ext.thm_fClBad),",
+    "      (\"r2_fBoxBad\", ``R185Ext.thm_fBoxBad)] do",
     "    let r ← auditDeclStd3 nm",
     "    unless !r.isOk && r.csimpDecls.any (·.2.2 == `ir_baked_override) do",
     "      throwError \"R185 FAIL [{tag}]: bypass accepted (isOk={r.isOk}, cs={r.csimpDecls})!\"",
@@ -2333,48 +2348,31 @@ private def runAllP0GuardTests : MetaM Unit := do
     !r.opaqueOrStubDecls.isEmpty && r.externDecls.contains ``Std.BaseMutex.new
 
   -- S1-02: `partial def` & `partial_fixpoint` bypass
-  let repPartial ← auditDeclStd3 ``sneakPartial
-  expectReject "s1_02_partial_def" repPartial fun r =>
-    r.opaqueOrStubDecls.contains ``sneakPartial
-  let repPF ← auditDeclStd3 ``sneakPartialFixpoint
-  expectReject "s1_02_partial_fixpoint" repPF fun r =>
-    r.opaqueOrStubDecls.contains ``Lean.Order.fix
+  expectReject "s1_02_partial_def" (← auditDeclStd3 ``sneakPartial)
+    (·.opaqueOrStubDecls.contains ``sneakPartial)
+  expectReject "s1_02_partial_fixpoint" (← auditDeclStd3 ``sneakPartialFixpoint)
+    (·.opaqueOrStubDecls.contains ``Lean.Order.fix)
 
   -- S1-03: `@[csimp]` split-brain bypass (sorryAx equality + @[extern] target)
   withoutModifyingEnv do
-    let warnOpt := Name.mkStr2 "warn" ("sor" ++ "ry")
-    withOptions (fun o => o.setBool warnOpt false) do
-      let natTy := Expr.const ``Nat []
-      let myPure := `SoundP0Test.MyPure
-      let myEvil := `SoundP0Test.MyEvilExtern
-      let csimpThm := `SoundP0Test.MyPureEqEvil
-      let usesPure := `SoundP0Test.UsesMyPure
-      Lean.addDecl (.defnDecl {
-        name := myPure, levelParams := [], type := natTy,
-        value := mkNatLit 1, hints := .regular 0, safety := .safe
-      })
-      Lean.addDecl (.defnDecl {
-        name := myEvil, levelParams := [], type := natTy,
-        value := mkNatLit 2, hints := .regular 0, safety := .safe
-      })
+    withOptions (fun o => o.setBool (Name.mkStr2 "warn" ("sor" ++ "ry")) false) do
+      let (natTy, myPure) := (Expr.const ``Nat [], `SoundP0Test.MyPure)
+      let (myEvil, csimpThm, usesPure) :=
+        (`SoundP0Test.MyEvilExtern, `SoundP0Test.MyPureEqEvil, `SoundP0Test.UsesMyPure)
+      Lean.addDecl (.defnDecl ⟨⟨myPure, [], natTy⟩, mkNatLit 1, .regular 0, .safe, [myPure]⟩)
+      Lean.addDecl (.defnDecl ⟨⟨myEvil, [], natTy⟩, mkNatLit 2, .regular 0, .safe, [myEvil]⟩)
       let extData : ExternAttrData := { entries := [ExternEntry.standard `all "evil_csimp_c"] }
       setEnv (← ofExcept (externAttr.setParam (← getEnv) myEvil extData))
       let eqTy ← mkEq (Expr.const myPure []) (Expr.const myEvil [])
       let sorryNm := Name.mkSimple "sorryAx"
       let sorryPrf := mkApp2 (Expr.const sorryNm [Level.zero]) eqTy (Expr.const ``Bool.false [])
-      Lean.addDecl (.thmDecl {
-        name := csimpThm, levelParams := [], type := eqTy, value := sorryPrf
-      })
+      Lean.addDecl (.thmDecl ⟨⟨csimpThm, [], eqTy⟩, sorryPrf, [csimpThm]⟩)
       Lean.Compiler.CSimp.add csimpThm .global
       let eqOne ← mkEq (Expr.const myPure []) (mkNatLit 1)
       let rflOne := mkApp2 (Expr.const ``Eq.refl [Level.succ Level.zero]) natTy (mkNatLit 1)
-      Lean.addDecl (.thmDecl {
-        name := usesPure, levelParams := [], type := eqOne, value := rflOne
-      })
-      let repCsimp ← auditDeclStd3 usesPure
-      expectReject "s1_03_csimp_split_brain" repCsimp fun r =>
-        r.csimpDecls.contains (myPure, myEvil, csimpThm) &&
-        r.externDecls.contains myEvil &&
+      Lean.addDecl (.thmDecl ⟨⟨usesPure, [], eqOne⟩, rflOne, [usesPure]⟩)
+      expectReject "s1_03_csimp_split_brain" (← auditDeclStd3 usesPure) fun r =>
+        r.csimpDecls.contains (myPure, myEvil, csimpThm) && r.externDecls.contains myEvil &&
         r.disallowedAxioms.contains sorryNm
 
   -- S1-10: `meta def` bypass (pure & IO)

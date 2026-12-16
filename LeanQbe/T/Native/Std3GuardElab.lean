@@ -53,16 +53,15 @@ local macro "isTrustedOpaqueName%" : term => `(fun (iI : Name → Bool) (m? : Na
  `Substring.Raw.Internal,`String.Pos.Raw.Internal].contains (match (c : Name) with
   | .str q _ | .num q _ => q | _ => .anonymous)))))
 local macro "classifySpecialImpl%" : term => `(fun (iI : Name → Bool) (m? : Name → Option Name) c
-  (imp : Name) => let p m d := ((Name.mkSimple "_private" ++ m).num 0) ++ d
- let (w, l, b) := (`Init.WFExtrinsicFix,`Init.Data.List.Attach,`Std.Tactic.BVDecide)
- let inM m := #[c, imp].all (m? · == some m); if c == ``List.attachWith && imp == p l
- `List.attachWithImpl && iI l && inM l then 1 else if iI w && inM w &&
- #[(``WellFounded.extrinsicFix, p w `WellFounded.opaqueFix), (``WellFounded.extrinsicFix₂, p w
- `WellFounded.opaqueFix₂), (``WellFounded.extrinsicFix₃, ``WellFounded.opaqueFix₃)].contains (c,imp)
- then 2 else if (#[`var,`const,`extract,`bin,`un,`append,`replicate,`shiftLeft,`shiftRight,`casesOn,
- `arithShiftRight].map (b++`BVExpr++·) ++ #[`literal,`const,`not,`gate,`ite,`casesOn].map (b ++
- `BVLogicalExpr++·)).contains c && imp == Name.str c "_override" && inM (b++`Bitblast.BVExpr.Basic)
- then (3 : UInt8) else 0)
+ (imp : Name) => let (p, w, l, b) := (fun m d => ((Name.mkSimple "_private"++m).num 0)++d,
+ `Init.WFExtrinsicFix,`Init.Data.List.Attach,`Std.Tactic.BVDecide); let inM m := #[c,imp].all (m?
+ · == some m); if c == ``List.attachWith && imp == p l `List.attachWithImpl && iI l && inM l then 1
+ else if iI w && inM w && #[(``WellFounded.extrinsicFix,p w `WellFounded.opaqueFix),
+ (``WellFounded.extrinsicFix₂,p w `WellFounded.opaqueFix₂),(``WellFounded.extrinsicFix₃,
+ ``WellFounded.opaqueFix₃)].contains (c,imp) then 2 else if (#[`var,`const,`extract,`bin,`un,
+ `append,`replicate,`shiftLeft,`shiftRight,`casesOn,`arithShiftRight].map (b++`BVExpr++·) ++
+ #[`literal,`const,`not,`gate,`ite,`casesOn].map (b++`BVLogicalExpr++·)).contains c && imp ==
+ Name.str c "_override" && inM (b++`Bitblast.BVExpr.Basic) then (3 : UInt8) else 0)
 
 public section
 def allowedStd3Axioms : Array Name := allowedStd3Axioms%
@@ -149,13 +148,13 @@ private def getPriv (pe : Env) (ps0 : PS) (m : Name) := do { let fM (ps : PS) :=
  !ps.isEmpty then ps.pop.push s else if ps.size < 2 then ps.push s else ps[1]?.elim #[s] (#[·, s]));
  return some s } else { return none } }); return s?.elim (ps0, none) fun s => (if ps0.any (·.1==s.1)
  then ps0 else ps0.push s, some s) }
-private def isOp e c (i : CInfo) := (i matches .opaqueInfo _) || getOriginalConstKind? e c ==
- some .opaque
+private def gOK := getOriginalConstKind?
+private def isOp e c (i : CInfo) := (i matches .opaqueInfo _) || gOK e c == some .opaque
 private def resolveN (e : Env) (iI : NS) (ps : PS) eI c :=
  let fP i (p : Env × _) := ((cK p.1).find? c).map ((i, p.1, cK p.1, p.2, ·))
  if eI > 0 then pure (ps, ps.findSome? fun (g, p) => if g == eI then fP eI p else none) else do {
  let ce := cK e; if let some ci := ce.find? c then { if !isInitM iI e c && ci.isAxiom &&
- getOriginalConstKind? e c != some (ConstantKind.ofConstantInfo ci) then { if let some m := modOf? e
+ gOK e c != some (ConstantKind.ofConstantInfo ci) then { if let some m := modOf? e
  c then { if let (ps', some (i, p)) ← getPriv e ps m then { return (ps', some ((fP i p).getD (0, e,
  ce, {}, ci))) } } }; return (ps, some (0, e, ce, {}, ci)) }; let rec pm : Name → Option Name
  | .str p s => if p==privateHeader then some (.mkSimple s) else (pm p).map (.str · s) | _ => none;
@@ -167,25 +166,23 @@ private def isTrOp (s : NS) (e : Env) wf c (ci : CInfo) := !ci.isUnsafe && (gIB 
 private def isTrInitIB (iI : NS) (pe : Env) (ce : KEnv) (cfg : Std3Config) c imp (ci : CInfo) :=
  cfg.allowInitRuntime && !ci.isUnsafe && !isOp pe c ci && !isImp c && isInitM iI pe c && go 32 imp
  (({} : NS).insert c) where go : Nat → Name → NS → Bool
- | 0, _, _ => false | k+1, cur, sn => (ce.find? cur).any fun cCi => !sn.contains cur && isInitM iI
-  pe cur && !isImp cur && (!isOp pe cur cCi || isTrOp iI pe false cur cCi) && (gIB pe cur).elim true
-  (go k · (sn.insert cur))
+ | 0, _, _ => false | k+1, x, s => (ce.find? x).any fun v => !s.contains x && isInitM iI pe x &&
+  !isImp x && (!isOp pe x v || isTrOp iI pe false x v) && (gIB pe x).elim true (go k · (s.insert x))
 private def peelLams | 0, e => some e | k+1, Expr.lam _ _ b _ => peelLams k b | _, _ => none
 private def isCtorIdxImpl (pe : Env) (ce : KEnv) (c imp : Name) (ci : CInfo) : Bool := match c, ci
  with | .str ind "ctorIdx", .defnInfo cv => (match ce.find? ind, ce.find? imp with
-  | some (.inductInfo iv), some (.defnInfo iv2) => let (lp, mI, p, n, k, ar) := (iv.levelParams, gM
-   pe ind, iv.numParams, iv.numIndices, iv.numCtors, iv.numParams + iv.numIndices + 1); (match
-   peelLams ar cv.value, peelLams ar iv2.value with
-   | some cB, some (.app (.app (.const tf [_]) indTy) (.bvar 0)) => let as := cB.getAppArgs; imp ==
-    .str c "_impl" && !iv.isUnsafe && k != 1 && cv.safety == .safe && !isExtern pe c && isProtected
-    pe c && isProtected pe imp && gM pe c == mI && gM pe imp == mI && cv.levelParams == lp &&
-    cB.getAppFn == .const (mkCasesOnName ind) (Level.one :: lp.map Level.param) && as.size==ar+1+k
-    && as[ar]! == .bvar 0 && (rL p).all (fun i => as[i]! == .bvar (n+p-i)) && (rL n).all (fun j =>
-    as[p+1+j]! == .bvar (n-j)) && (rL k).all (fun i => (iv.ctors[i]?.bind ce.find?).any fun x => if
-    let .ctorInfo v := x then peelLams v.numFields as[ar+1+i]! == some (.lit (.natVal i)) else
-    false) && !isExtern pe imp && (gIB pe imp).isNone && iv2.levelParams == lp && iv2.type ==
-    cv.type && iv2.safety == .unsafe && iv2.hints == .opaque && tf == ``getObjTagNat &&
-    indTy.getAppFn.constName? == some ind | _, _ => false) | _, _ => false) | _, _ => false
+  | some (.inductInfo iv), some (.defnInfo iv2) => let (lp, mI, p, n, k) := (iv.levelParams, gM pe
+   ind, iv.numParams, iv.numIndices, iv.numCtors); let ar := p+n+1; if let (some cB, some (.app
+   (.app (.const tf [_]) indTy) (.bvar 0))) := (peelLams ar cv.value, peelLams ar iv2.value) then
+   let as := cB.getAppArgs; imp == .str c "_impl" && !iv.isUnsafe && k != 1 && cv.safety == .safe &&
+   !isExtern pe c && isProtected pe c && isProtected pe imp && gM pe c == mI && gM pe imp == mI &&
+   cv.levelParams == lp && cB.getAppFn == .const (mkCasesOnName ind) (Level.one :: lp.map
+   Level.param) && as.size==ar+1+k && as[ar]! == .bvar 0 && (rL p).all (fun i => as[i]! == .bvar
+   (n+p-i)) && (rL n).all (fun j => as[p+1+j]! == .bvar (n-j)) && (rL k).all (fun i => (iv.ctors[i]?
+   |>.bind ce.find?).any fun x => if let .ctorInfo v := x then peelLams v.numFields as[ar+1+i]! ==
+   some (.lit (.natVal i)) else false) && !isExtern pe imp && (gIB pe imp).isNone && iv2.levelParams
+   == lp && iv2.type == cv.type && iv2.safety == .unsafe && iv2.hints == .opaque && tf ==
+   ``getObjTagNat && indTy.getAppFn.constName? == some ind else false | _,_ => false) | _,_ => false
 private def isExtraImpl (iI : NS) (pe : Env) (ce : KEnv) (cfg : Std3Config) c imp (ci : CInfo) :=
  isCtorIdxImpl pe ce c imp ci || (cfg.allowInitRuntime && !ci.isUnsafe && !isExtern pe c && !isOp pe
  c ci && !isExtern pe imp && (gIB pe imp).isNone &&
@@ -277,19 +274,31 @@ private def withRuF {α} (ok : α → Bool) (e : Env) c (f : Options → CoreM (
 private def irOwnM (e : Env) (b n : Name) : Bool := (fIR e b).isSome && match gM e b, gM e n with
  | some mb, some mn => mb == mn && (fIR e n).isSome && !(IR.getDecls e).any (·.name == n)
  | none, none => (IR.getDecls e).any (·.name == n) | _, _ => false
+private partial def unboxRet (rR : IR.IRType) : IR.FnBody → Option IR.FnBody
+ | .vdecl v _ (.box t w) (.ret (.var z)) => if v==z && t==rR then some (.ret (.var w)) else none
+ | .jdecl j p u k => do some (.jdecl j p (← unboxRet rR u) (← unboxRet rR k))
+ | .case n x t as => .case n x t <$> as.mapM fun a => a.setBody <$> unboxRet rR a.body
+ | .ret _ => none | b@(.jmp ..) | b@(.unreachable) => some b | b => b.setBody <$> unboxRet rR b.body
 private def redArgOk (iI : NS) (e : Env) (b : Name) : Bool :=
  let r := b ++ `_redArg; let (mB, mR) := (gD e mExt b, gD e mExt r)
  let aOk (x y : Array IR.Param) := y.size<x.size || (y.size==1 && y[0]!.ty matches .erased|.void)
- let inl := mB.any (·.inlineAttr? == some .inline)
- let mC := inl && mR.isSome && mB.any fun d => if let .code c := d.value then (lcnfConsts c
-  #[]).contains r else false
+ let (inl, mC) := (mB.any (·.inlineAttr? == some .inline), mR.isSome && mB.any fun d => if let
+  .code c := d.value then d.inlineAttr? == some .inline && (lcnfConsts c #[]).contains r else false)
  let k (x : Array IR.Param) b := ((rL x.size).filter (jpOrd false x b).contains).toArray.map (x[·]!)
  let eqB xB bB xR bR := (IR.addParamsRename ∅ (k xB bB) (k xR bR)).any (IR.FnBody.alphaEqv · bB bR)
  let nt : IR.IRType → IR.IRType | .object => .tobject | t => t
+ let c1 q rB rR := (if let .str p s := q then p==b && s.startsWith "_closed_" else false) &&
+  irOwnM e b q && if let some (.fdecl _ #[] r0 (.vdecl x _ (.fap f xs) (.ret (.var z))) _) := fIR e
+  q then f==r && x==z && xs.all (· == .erased) && nt rB == nt r0 && nt r0 == nt rR else false
+ let clOk rB rR : IR.FnBody → Bool
+  | .vdecl x _ (.fap q #[]) (.inc y _ _ _ (.ret (.var z))) => x==y && y==z && c1 q rB rR
+  | .vdecl x _ (.fap q #[]) (.ret (.var z)) => x==z && c1 q rB rR | _ => false
  irOwnM e b r && match fIR e b, fIR e r with
  | some (.fdecl _ xB rB bB _), some (.fdecl _ xR rR bR _) => aOk xB xR && (mC || (mB.isNone &&
-   mR.isNone && (irScan false bB).1 == #[r]) || (inl && nt rB == nt rR && eqB xB (irStrip (fun _ =>
-   false) bB).1 xR (irStrip (fun _ => false) bR).1))
+   mR.isNone && ((irScan false bB).1 == #[r] || clOk rB rR bB)) || (inl &&
+   (let (b1, b2) := ((irStrip (fun _ => false) bB).1, (irStrip (fun _ => false) bR).1)
+    if nt rB == nt rR then eqB xB b1 xR b2 else (rB matches .object|.tobject) && rR.isScalar &&
+     (unboxRet rR b1).any (eqB xB · xR b2))))
  | some (.extern _ xB _ _), some (.fdecl _ xR _ _ _) => isInitM iI e b && aOk xB xR && mC
  | some (.fdecl _ xB _ _ _), some (.extern _ xR _ { entries := [.opaque] }) => aOk xB xR && mC
  | some (.extern _ xB _ { entries := [.opaque] }), some (.extern _ xR _ { entries := [.opaque] }) =>
@@ -338,12 +347,11 @@ private def runLcnf (src : Sum Name (Bool × Array (LCNF.Decl .pure))) : CoreM (
  (ps : Array LCNF.Pass) (xs : Array (LCNF.Decl iP)) : LCNF.CompilerM (Array (LCNF.Decl oP)) := (fun
  st => st.1.withAssertPurity oP (· ▸ st.2)) <$> ps.foldlM (init := (⟨iP, xs⟩ : (p : LCNF.Purity) ×
  Array (LCNF.Decl p))) fun s p => (⟨_, ·⟩) <$> LCNF.withPhase p.phase (s.1.withAssertPurity
- p.phase.toPurity (p.run <| · ▸ s.2)); let (m, pP) := (LCNF.builtinPassManager, runP .pure .pure);
- let (ds, tail) ← (match src with
- | .inl c => do pure (← pP (m.basePasses++m.monoPasses) (LCNF.markRecDecls #[← LCNF.toDecl c]),
-  m.monoPassesNoLambda)
+ p.phase.toPurity (p.run <| · ▸ s.2)); let (m, pP) := (LCNF.builtinPassManager, runP .pure .pure)
+ let nl := m.monoPassesNoLambda; let (ds, tail) ← (match src with
+ | .inl c => do pure (← pP (m.basePasses++m.monoPasses) (LCNF.markRecDecls #[← LCNF.toDecl c]), nl)
  | .inr (true, d0) => do { let ds ← LCNF.cleanup d0; ds.forM (·.saveBase); pure (← pP (#[LCNF.simp,
-  LCNF.toMono]++m.monoPasses) ds, m.monoPassesNoLambda) }
+  LCNF.toMono]++m.monoPasses) ds, nl) }
  | .inr (false, d0) => do { let ds ← LCNF.cleanup d0; ds.forM (·.saveMono); pure (ds, if ds.all (fun
   d => match d.name with | .str _ s => s.startsWith "_closed_" | _ => false) then #[LCNF.toImpure]
   else #[LCNF.extractClosed, LCNF.toImpure]) }); (← LCNF.splitScc ds).foldlM (init := {}) fun r scc
@@ -460,20 +468,20 @@ private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := s
   (runLcnf (.inr (isB, #[d0]))); pure (ir2.contains m && (irSubEq pe m false (fIR pe) ir2 #[(m,
   m)]).isSome, ir2) } } catch _ => { pure (false, {}) } }) then { return (some
   s!"@[csimp] / IR mismatch in {m}") } } }; return none }
+private def cM (e : Expr) := e.consumeMData
 private def isErE (e : Expr) : MetaM Bool := (inferType e >>= fun t => pure t.isSort <||> isProp t
  <||> isTypeFormerType t) <|> pure false
 private partial def compExpr (dI : Nat) (g : IO.Ref (HashMap (Nat × Expr) Bool)) (l : IO.Ref
-  (HashMap Expr (NS × FV))) (e : Expr) : MetaM (NS × FV) := do { let e :=
- e.consumeMData.headBeta.consumeMData; if e matches .lit _ | .sort _ | .forallE .. then
- { return ({}, {}) }; let (gM, lM) := (← g.get, ← l.get); if let some r := ((e.constName?.bind fun
- n => gM[(dI, e)]?.map fun k => (if k then ({} : NS).insert n else {}, {})) <|> lM[e]?) then
- { return r }; let (go, ck) := (compExpr dI g l, fun (m : MetaM Bool) => m <|> pure false); let mS
- {α} [BEq α] [Hashable α] (a b : HashSet α) := if a.size < b.size then a.fold (·.insert ·) b else
- b.fold (·.insert ·) a; let mrg (a b : NS × FV) := (mS a.1 b.1, mS a.2 b.2); let fA (xs : Array
- Expr) := xs.foldlM (init := ({}, {})) fun a x => mrg a <$> go x; let pR (ev : Env) i (s : Expr) :=
- (fun s => (s.getAppFn.constName?.bind ev.find?).bind fun ci => if let .ctorInfo v := ci then
- s.getAppArgs[v.numParams + i]? else none) s.headBeta; let er ← isErE e; let r ← (if er then pure
- ({}, {}) else match e with
+  (HashMap Expr (NS × FV))) (e : Expr) : MetaM (NS × FV) := do { let e := cM (cM e).headBeta; if e
+ matches .lit _ | .sort _ | .forallE .. then { return ({}, {}) }; let (gM, lM) := (← g.get,
+ ← l.get); if let some r := ((e.constName?.bind fun n => gM[(dI, e)]?.map fun k => (if k then
+ ({} : NS).insert n else {}, {})) <|> lM[e]?) then { return r }; let (go, ck) := (compExpr dI g l,
+ fun (m : MetaM Bool) => m <|> pure false); let mS {α} [BEq α] [Hashable α] (a b : HashSet α) :=
+ if a.size < b.size then a.fold (·.insert ·) b else b.fold (·.insert ·) a; let mrg (a b : NS × FV)
+ := (mS a.1 b.1, mS a.2 b.2); let fA (xs : Array Expr) := xs.foldlM (init := ({}, {})) fun a x =>
+ mrg a <$> go x; let pR (ev : Env) i (s : Expr) := (fun s => (s.getAppFn.constName?.bind ev.find?
+ ).bind fun ci => if let .ctorInfo v := ci then s.getAppArgs[v.numParams + i]? else none) s.headBeta
+ let er ← isErE e; let r ← (if er then pure ({}, {}) else match e with
  | .const n _ => pure (({} : NS).insert n, {}) | .proj _ i s => do go <| (pR (← getEnv) i s).getD s
  | .lam n t b bi => withLocalDecl n bi t fun f => (go (b.instantiate1 f) >>= fun (c, fv) => do
    mrg (c, fv.erase f.fvarId!) <$> fA (if ← ck (isProp t) then #[] else t.getAppArgs))
@@ -483,8 +491,8 @@ private partial def compExpr (dI : Nat) (g : IO.Ref (HashMap (Nat × Expr) Bool)
    ((f.constName?.bind ev.getProjectionFnInfo?).bind fun pi => (as[pi.numParams]?.bind (pR ev
    pi.i)).map (mkAppN · as[pi.numParams + 1:])) then go e' else fA <| ((if as.size < 6 then none
    else if f.constName?.any #[``Eq.rec,``Eq.ndrec].contains then some 3 else if f.constName?.any
-   #[``Eq.recOn,``Eq.ndrecOn,``Eq.casesOn].contains then some 5 else none).elim (#[f] ++ as)
-   (fun k => #[as[k]!] ++ as[6:])) }
+   #[``Eq.recOn,``Eq.ndrecOn,``Eq.casesOn].contains then some 5 else none).elim (#[f]++as) fun k =>
+   #[as[k]!] ++ as[6:]) }
  | .fvar i => pure ({}, ({} : FV).insert i) | _ => pure ({}, {})); (if e.isConst then g.modify
   (·.insert (dI, e) !er) else l.modify (·.insert e r)); return r }
 private def okInitIR (c : Std3Config) (iI : NS) (e : Env) (ce : KEnv) (skP : Bool) n :=
@@ -501,17 +509,16 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI iS : NS) (ps : PS) (c
  := if nw == 0 then 0 else (rs.size + nw - 1) / nw; let isAux (n : Name) := if let .str _ s := n
  then #["_closed_","_lam_","_elam_","_boxed_const_"].any (s.startsWith ·) else false; let fD u j (e
  : Env) := (cK e).find? u >>= fun | .defnInfo d => some (j, e, d) | _ => none; let runSl (i0 : Array
- (Name × Name × Name)) (sl : Array (Nat × Env × KEnv × Name)) : CoreM (Array (Name × Name × Name))
- := withoutModifyingEnv do { let (gC, msR) := (← IO.mkRef {}, ← IO.mkRef ({} : HashMap Nat
- Meta.State)); let mut (cs, ccM) := (i0, ({} : HashMap (Nat × Name) (Array Name))); for (i, cE, cC,
- o) in sl do { let isPS : Name → Bool := isPartialPanicSiteName% iI.contains iS.contains (modOf?
- cE); let (hC, isPI, okI) := (fun n => (cC.find? n).isSome, fun n => isInitM iI cE n || (i > 0 &&
- isInitM iI pe n), fun n => okInitIR cfg iI cE cC (isPS o) n || (i > 0 && okInitIR cfg iI pe peC
- (isPS o) n)); let mut (stk, iV, cnd) : Array _ × NS × Array _ := (#[o, o++`_redArg, o++`_boxed
- ].filter (fun n => n == o || (fIR cE n).isSome), {}, #[]); while !stk.isEmpty do { let f :=
- stk.back!; stk := stk.pop; if iV.contains f then { continue }; iV := iV.insert f; if (f ==
- o++`_redArg && !redArgOk iI cE o) || (f == o++`_boxed && !irOwnM cE o f) then { cs := pU cs (o, f,
- `ir_baked_override) }; match fIR cE f with
+ (Name × Name × Name)) (sl : Array (Nat × Env × KEnv × Name)) : CoreM _ := withoutModifyingEnv do {
+ let (gC, msR) := (← IO.mkRef {}, ← IO.mkRef ({} : HashMap Nat Meta.State)); let mut (cs, ccM) :=
+ (i0, ({} : HashMap (Nat × Name) (Array Name))); for (i, cE, cC, o) in sl do { let isPS : Name →
+ Bool := isPartialPanicSiteName% iI.contains iS.contains (modOf? cE); let (hC, isPI, okI) := (fun n
+ => (cC.find? n).isSome, fun n => isInitM iI cE n || (i > 0 && isInitM iI pe n), fun n => okInitIR
+ cfg iI cE cC (isPS o) n || (i > 0 && okInitIR cfg iI pe peC (isPS o) n)); let mut (stk, iV, cnd) :
+ Array _ × NS × Array _ := (#[o, o++`_redArg, o++`_boxed].filter (fun n => n == o || (fIR cE
+ n).isSome), {}, #[]); while !stk.isEmpty do { let f := stk.back!; stk := stk.pop; if iV.contains f
+ then { continue }; iV := iV.insert f; if (f == o++`_redArg && !redArgOk iI cE o) || (f ==
+ o++`_boxed && !irOwnM cE o f) then { cs := pU cs (o, f, `ir_baked_override) }; match fIR cE f with
  | some d@(.fdecl _ _ _ b _) => { if (LCNF.getSigCore? cE sExt f).any (!sigOk · (some d)) then
   { cs := pU cs (o, f, `lcnf_bad_sig) }; for cal in (irScan false b).1 do { let bA := match cal with
    | .str (.str b "_redArg") "_boxed" => hC b && !(irOwnM cE b cal && redArgOk iI cE b)
@@ -531,23 +538,23 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI iS : NS) (ps : PS) (c
   (f != o || (!isExtern cE o && !isInitM iI cE o)) then { cs := pU cs (o, f, `ir_baked_extern) }
   else if f != o && !okI w then { cnd := cnd.push (w, f, `ir_baked_extern) } }
  | none => { if f != o then { cs := pU cs (o, f, `ir_baked_override) } } }; if cnd.isEmpty then
-  { continue }; let mut (cV, cS, qI) : NS × Array Name × Nat := (({} : NS).insert o, #[o], 0); for
-  (t, cal, tag) in cnd do { while !cV.contains t && qI < cS.size do { let u := cS[qI]!; qI := qI +
-  1; if let some (dI, dE, dv) := fD u i cE <|> (if i == 0 then ps.findSome? (fun (g, p) => fD u g
-  p.1) else none) then { let mut ds := ccM[(dI, u)]?.getD #[]; if !ccM.contains (dI, u) then {
-  setEnv (dE.setExporting false); let s0 := (← msR.get)[dI]?.getD {}; let ((r, _), s1) ←
-  (Meta.MetaM.run (compExpr dI gC (← IO.mkRef {}) dv.value) {} s0); msR.modify (·.insert dI s1); ds
-  := r.toArray; ccM := ccM.insert (dI, u) ds }; for d in ds ++ dv.all.toArray do { if !cV.contains d
-  then { cV := cV.insert d; if !isInitM iI cE d then { cS := cS.push d } } } } }; let okIB := isPI t
-  && !isImp t && Id.run do { let mut (iv, iq) := (({} : NS), cV.fold (fun a d => if isPI d then
-  a.push d else a) #[]); while !iq.isEmpty do { let b := iq.back!; iq := iq.pop; if iv.contains b
-  then { continue }; iv := iv.insert b; if (gIB cE b).any (fun imp => (imp == t || ((privatePrefix?
-  t).isSome && gM cE t == gM cE imp && (privateToUserName t).getPrefix == imp)) && (cC.find? b).any
-  (isTrInitIB iI cE cC cfg b imp ·)) then { return true }; if let some v := (cC.find? b).bind
-  (·.value? true) then { iq := v.foldConsts iq fun d s => if isPI d && !iv.contains d then s.push d
-  else s } }; return false }; unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat
-  && cV.any (· matches .str _ "ctorIdx" | .str _ "casesOn")) || ((isPanicLeaf% t || t ==
-  ``mkPanicMessageWithDecl) && cV.any isPS) || okIB)) || (if let .str b s := t then (s == "_impl" ||
+  { continue }; let mut (cV, cS, qI) := (({} : NS).insert o, #[o], 0); for (t, cal, tag) in cnd do
+  { while !cV.contains t && qI < cS.size do { let u := cS[qI]!; qI := qI + 1; if let some (dI, dE,
+  dv) := fD u i cE <|> (if i == 0 then ps.findSome? fun (g, p) => fD u g p.1 else none) then { let
+  mut ds := ccM[(dI, u)]?.getD #[]; if !ccM.contains (dI, u) then { setEnv (dE.setExporting false);
+  let ((r, _), s1) ← (Meta.MetaM.run (compExpr dI gC (← IO.mkRef {}) dv.value) {} ((← msR.get)[dI]?
+  |>.getD {})); msR.modify (·.insert dI s1); ds := r.toArray; ccM := ccM.insert (dI, u) ds }; for d
+  in ds ++ dv.all.toArray do { if !cV.contains d then { cV := cV.insert d; if !isInitM iI cE d then
+  { cS := cS.push d } } } } }; let okIB := isPI t && !isImp t && Id.run do { let mut (iv, iq) :=
+  (({} : NS), cV.fold (fun a d => if isPI d then a.push d else a) #[]); while !iq.isEmpty do { let b
+  := iq.back!; iq:=iq.pop; if iv.contains b then { continue }; iv := iv.insert b; if (gIB cE b).any
+  (fun imp => (imp==t || ((privatePrefix? t).isSome && gM cE t==gM cE imp && (privateToUserName
+  t).getPrefix == imp)) && (cC.find? b).any (isTrInitIB iI cE cC cfg b imp ·)) then { return true };
+  if let some v := (cC.find? b).bind (·.value? true) then { iq := v.foldConsts iq fun d s => if isPI
+  d && !iv.contains d then s.push d else s } }; return false }; unless cV.contains t ||
+  (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any (· matches .str _ "ctorIdx" | .str _
+  "casesOn")) || ((isPanicLeaf% t || t == ``mkPanicMessageWithDecl) && cV.any isPS) || okIB)) ||
+  (if let .str b s := t then (s == "_impl" ||
   s == "_override") && gIB cE b == some t && cV.contains b && (cC.find? b).any (isExtraImpl iI cE cC
   cfg b t ·) else false) do { cs := pU cs (o, cal, tag) } } }; return cs }; if nw <= 1 then (runSl
   c0 rs) else ((Array.range nw).mapM fun k => BaseIO.asTask do ((runSl #[] (rs.extract (k*sz) (min
@@ -555,15 +562,13 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI iS : NS) (ps : PS) (c
   match tk.get with | .ok (a, _) => pure (a.foldl pU cs) | .error ex => throwError "{ex}") }
 private def axWalk (e : Env) (s : Name) (v0 a0 : NS) (u0 : Array Name) := Id.run do { let ce := cK e
  let mut (v, q, a, u) := (v0, #[s], a0, u0); while !q.isEmpty do { let d := q.back!; q := q.pop; if
- v.contains d then { continue } else { v := v.insert d }; if let some ci := ce.find? d then { if
- ci.isAxiom && (gM e d).isSome && getOriginalConstKind? e d != some (ConstantKind.ofConstantInfo ci)
- then { u := pU u d } else if ci.isAxiom then { a := a.insert d }; let p x (r : Array Name) := if
- v.contains x then r else r.push x; let t := (ci.value? true).elim (ci.type.foldConsts q p)
- (·.foldConsts (ci.type.foldConsts q p) p); q := if let .inductInfo iv := ci then iv.ctors.foldl
- (fun r x => p x r) t else t } }; return (v, a, u) }
+ v.contains d then { continue }; v := v.insert d; if let some ci := ce.find? d then { if ci.isAxiom
+ && (gM e d).isSome && gOK e d != some (ConstantKind.ofConstantInfo ci) then { u := pU u d } else if
+ ci.isAxiom then { a := a.insert d }; let p x (r : Array Name) := if v.contains x then r else
+ r.push x; let t0 := ci.type.foldConsts q p; let t := (ci.value? true).elim t0 (·.foldConsts t0 p);
+ q := if let .inductInfo iv := ci then iv.ctors.foldl (flip p) t else t } }; return (v, a, u) }
 private def findEqDef? (e : Env) c := let p := c++`eq_def; if e.contains p then some p else
  (modOf? e c).bind fun m => (some <| ((Name.mkSimple "_private"++m).num 0)++p).filter e.contains
-private def cM (e : Expr) := e.consumeMData
 private def appFA (e : Expr) := (e.getAppFn.consumeMData, e.getAppArgs)
 private def hdC? (e : Expr) := e.getAppFn.consumeMData.constName?
 private def kEqM (a b : Expr) : MetaM Bool := (fun e l => (Kernel.isDefEq e l a b).toOption ==
@@ -656,14 +661,12 @@ private def stepWfL (e : Expr) (fS? : Option FV := none) : Option Expr := let (n
  if fS?.isNone && e.isHeadBetaTarget then some (cM e.headBeta) else match e with
  | .proj ``PSigma i s => if !noF s then none else let (f,a) := appFA (hbAll s); if f.constName? ==
    some ``PSigma.mk && a.size == 4 then some (cM a[2+i]!) else none
- | .app .. => let (f, a) := appFA e; (match f.constName? with
-   | some ``PSigma.casesOn => if a.size>=5 && noF a[3]! then let (mf, ma) := appFA (hbAll a[3]!); if
-      mf.constName?==some ``PSigma.mk && ma.size==4 then some (mkAppN (mkApp2 a[4]! ma[2]! ma[3]!)
-      a[5:]) else none else none
-   | some ``PSum.casesOn => if a.size>=6 && noF a[3]! && okB a[4]! && okB a[5]! then
-      let (mf, ma) := appFA (hbAll a[3]!); if mf.constName?==some ``PSum.inl && ma.size==3 then
-       some (mkAppN (mkApp a[4]! ma[2]!) a[6:]) else if mf.constName?==some ``PSum.inr && ma.size==3
-       then some (mkAppN (mkApp a[5]! ma[2]!) a[6:]) else none else none | _ => none) | _ => none
+ | .app .. => let (f, a) := appFA e; if a.size >= 5 && noF a[3]! then let (m, z) := appFA (hbAll
+   a[3]!); if f.isConstOf ``PSigma.casesOn && m.isConstOf ``PSigma.mk && z.size == 4 then some
+   (mkAppN (mkApp2 a[4]! z[2]! z[3]!) a[5:]) else if f.isConstOf ``PSum.casesOn && a.size >= 6 &&
+   okB a[4]! && okB a[5]! && z.size == 3 then (if m.isConstOf ``PSum.inl then some (mkAppN (mkApp
+   a[4]! z[2]!) a[6:]) else if m.isConstOf ``PSum.inr then some (mkAppN (mkApp a[5]! z[2]!) a[6:])
+   else none) else none else none | _ => none
 private def stepWf1C (env : Env) (fS : FV) (e : Expr) : Option Expr := do { let ((f, a), is1C) :=
  (appFA e, fun ind => if let some (.inductInfo v) := env.find? ind then if v.numCtors==1 && !v.isRec
  && v.numIndices==0 then some v else none else none); let cn ← f.constName?; let (ind, mj, mi, rst)
@@ -783,8 +786,8 @@ private partial def solveK (d : Nat) (g : MVarId) (pref : Array FVarId) : MetaM 
  then { return false }; let d' := d - 1; let tryC (g0 : MVarId) f := (some <$> g0.cases f) <|> pure
  none; let tryS k (a : MetaM (Option (Array CasesSubgoal))) : MetaM Bool := do { let mc ← getMCtx;
  if let some s ← a then { if ← s.allM (fun x => solveK k x.mvarId (x.fields.filterMap (·.fvarId?)))
- then { return true } }; setMCtx mc; pure false }; let rec fSp (e : Expr) : MetaM (Option Expr) :=
- do { let w ← wA e; return ← (match (appFA w).1 with
+ then { return true } }; setMCtx mc; pure false }; let t2 f := tryS (min d' 2) (tryC g f); let rec
+ fSp (e : Expr) : MetaM (Option Expr) := do { let w ← wA e; return ← (match (appFA w).1 with
  | .proj _ _ s => fSp s | fn => pure <| (fn.constName?.bind ev.find?).bind fun
    | .recInfo rv => (appFA w).2[rv.getMajorIdx]?.map fun m => let m := cM m; if m.isAppOfArity
      ``Decidable.decide 2 then let d0 := cM m.appArg!; if d0.isAppOfArity ``Decidable.intro 3 then
@@ -797,13 +800,12 @@ private partial def solveK (d : Nat) (g : MVarId) (pref : Array FVarId) : MetaM 
  #[{ expr := se }] >>= fun | (#[f], g1) => some <$> g1.cases f | _ => pure none) <|> pure none; if ←
  tryS d' (if sb.isFVar then tryC g sb.fvarId! else (g.withContext do { mkEq (← wA l) (← wA r) }) >>=
  g.change >>= fun g' => gC g' >>= fun r? => if r?.isSome then pure r? else gC g) then { return true
- }; if !sb.isFVar then { if ← (collectFVars {} se).fvarIds.reverse.anyM (tryS (min d' 2) <| tryC g
- ·) then { return true } } } }; (← g.withContext do { let mut (o, g1) := (pref.foldl pU #[], (#[] :
- Array FVarId)); for d in ← getLCtx do { if !d.isImplementationDetail && !o.contains d.fvarId then {
- if let some (.inductInfo iv) := (hdC? (← whnf d.type)).bind ev.find? then { if !iv.isRec &&
- iv.numCtors != 1 then { o := o.push d.fvarId } else if #[``Unit,``PUnit,``Prod,``PProd,``Sigma,
- ``PSigma].contains iv.name then { g1 := g1.push d.fvarId } } } }; pure (o ++ g1) }).anyM (tryS (min
- d' 2) <| tryC g ·) }
+ }; if !sb.isFVar then { if ← (collectFVars {} se).fvarIds.reverse.anyM t2 then { return true } } }
+ }; (← g.withContext do { let mut (o, g1) := (pref.foldl pU #[], (#[] : Array FVarId)); for d in ←
+ getLCtx do { if !d.isImplementationDetail && !o.contains d.fvarId then { if let some (.inductInfo
+ iv) := (hdC? (← whnf d.type)).bind ev.find? then { if !iv.isRec && iv.numCtors != 1 then { o :=
+ o.push d.fvarId } else if #[``Unit,``PUnit,``Prod,``PProd,``Sigma,``PSigma].contains iv.name then
+ { g1 := g1.push d.fvarId } } } }; pure (o ++ g1) }).anyM t2 }
 private def chkUR1 (cE : Env) (c : Name) (dv uv : DefinitionVal) : CoreM (Option (Array Name)) := do
  { if !uv.value.getUsedConstants.all (isUnsafeRecName? · |>.all dv.all.contains) then { return none
  }; let uS := uv.value.replace fun e => (e.constName?.bind isUnsafeRecName?).bind fun b => if
@@ -889,14 +891,13 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) 
   else cE) d) then { cs := pU cs (c, d, t) } } }; let (skP, ur) := (al && isPartialPanicSiteName%
   iI.contains iS.contains (modOf? cE) c, c ++ `_unsafe_rec); let (uC?, uP?, sm) := (cC.find? ur, (cK
   pe).find? ur, fun e => gM e ur == gM e c); if let some uci := (uC? <|> uP?) then { let okU :=
-  uC?.isSome && !(cI > 0 && uP?.isSome && ((gM pe ur).isNone || !sm pe)) && ((iM && sm cE) || (match
-  ci, uci with
- | .defnInfo dv, .defnInfo uv => (dv.safety == .safe && uv.safety == .partial && uv.hints ==
-  .opaque && sm cE && uv.levelParams == dv.levelParams && uv.type == dv.type && uv.all ==
-  dv.all.map (·++`_unsafe_rec) && !isExtern cE ur && !isMarkedMeta cE ur && (gIB cE ur).isNone &&
+  uC?.isSome && !(cI>0 && uP?.isSome && ((gM pe ur).isNone || !sm pe)) && ((iM && sm cE) || (if let
+  (.defnInfo dv, .defnInfo uv) := (ci, uci) then (dv.safety == .safe && uv.safety == .partial &&
+  uv.hints == .opaque && sm cE && uv.levelParams == dv.levelParams && uv.type == dv.type && uv.all
+  == dv.all.map (·++`_unsafe_rec) && !isExtern cE ur && !isMarkedMeta cE ur && (gIB cE ur).isNone &&
   !uv.value.hasFVar && !uv.value.hasMVar && !uv.value.hasLevelMVar && !hasULP uv.levelParams
   uv.value && ((Elab.Structural.eqnInfoExt.find? cE c).isSome || (Elab.WF.eqnInfoExt.find? cE
-  c).isSome)) | _, _ => false)); if !okU then { opq := (if opq.contains c then opq else pU opq ur) }
+  c).isSome)) else false)); if !okU then { opq := (if opq.contains c then opq else pU opq ur) }
   else if !iM then { if let (.defnInfo dv, .defnInfo uv) := (ci, uci) then { let mut (urR, urI) ←
   (if cI > 0 && ((cK pe).find? c).isSome && ((cK pe).find? ur).isSome then (·, 0) <$> chkUR1 pe c
   dv uv else pure (none, cI)); if urR.isNone then { urR ← chkUR1 cE c dv uv; urI := cI }; if
@@ -965,13 +966,12 @@ def ensureStd3ClosedOfTypeIn (s : Std3Session) (h e : Expr) (c : Std3Config := {
  then pure sn0 else updImp j? c a) else pure {}); return ⟨c, j?, sn⟩ }
 private def auditDeclCore (d : Name) (c : Std3Config := {}) (vI : VS := {}) : CoreM (Std3Report ×
  Array (Nat × Name)) := do { let pe := (← getEnv).setExporting false; if let some r ← trustRep? pe
- then { return (r, #[]) }; if let some ci := (cK pe).find? d then { let has (f : Expr → Bool) := f
- ci.type || (ci.value? true).any f; let (hF, hM, hLM, hLP) := (has (·.hasFVar), has (·.hasMVar), has
- (·.hasLevelMVar), has (hasULP ci.levelParams)); let kE? ← (if !(hF||hM||hLM||hLP) && (gM pe
- d).isSome then chkDeclsK pe #[(d,ci)] false else pure none); let (sc, nI) ← scanClosure #[d] c vI;
- return (mkReport sc (if hF then #["<fvar in declaration>"] else #[]) hM hLM hLP (kE? <|>
- sc.kernelError?), nI) } else { return (⟨#[],#[],#[],#[],#[],#[],#[d],#[],#[],#[],
- #[s!"unknown declaration: {d}"],false,false,false,none⟩, #[]) } }
+ then { return (r, #[]) }; ((cK pe).find? d).elim (pure (⟨#[],#[],#[],#[],#[],#[],#[d],#[],#[],#[],
+ #[s!"unknown declaration: {d}"],false,false,false,none⟩,#[])) fun ci => do { let h (f : Expr →
+ Bool) := f ci.type||(ci.value? true).any f; let (hF,hM,hL,hP) := (h (·.hasFVar),h (·.hasMVar),h
+ (·.hasLevelMVar),h (hasULP ci.levelParams)); let kE? ← (if !(hF||hM||hL||hP)&&(gM pe d).isSome then
+ chkDeclsK pe #[(d,ci)] false else pure none); let (sc,nI) ← scanClosure #[d] c vI; return (mkReport
+ sc (if hF then #["<fvar in declaration>"] else #[]) hM hL hP (kE? <|> sc.kernelError?), nI) } }
 def auditDeclStd3 (d : Name) (c : Std3Config := {}) := (·.1) <$> auditDeclCore d c
 def checkDeclStd3 (d : Name) (c : Std3Config := {}) : CoreM Unit := do { let e ← getEnv; let ik? ←
  (importStamp? e); let (r, a) ← auditDeclCore d c (← updImp ik? c); chkRep s!"declaration `{d}`" r;
