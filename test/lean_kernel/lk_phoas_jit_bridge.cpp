@@ -103,9 +103,13 @@ struct StrBuf {
     return *this;
   }
   bool reserve(size_t n) noexcept {
+    if (n >= SIZE_MAX) return false;
     if (n + 1u <= cap) return true;
     size_t nc = cap ? cap * 2u : 64u;
-    while (nc < n + 1u) nc *= 2u;
+    while (nc < n + 1u) {
+      if (nc > (SIZE_MAX / 2u)) { nc = n + 1u; break; }
+      nc *= 2u;
+    }
     char* next = static_cast<char*>(realloc(ptr, nc));
     if (!next) return false;
     ptr = next;
@@ -113,6 +117,8 @@ struct StrBuf {
     return true;
   }
   bool append(const char* s, size_t n) noexcept {
+    if (n > 0u && !s) return false;
+    if (n > SIZE_MAX - len) return false;
     if (!reserve(len + n)) return false;
     if (n > 0u) memcpy(ptr + len, s, n);
     len += n;
@@ -120,13 +126,9 @@ struct StrBuf {
     return true;
   }
   bool push_char(char c) noexcept { return append(&c, 1u); }
-  bool assign_cstr(const char* s) noexcept {
+  bool assign_bytes(const char* s, size_t n) noexcept {
     len = 0u;
-    return append(s, strlen(s));
-  }
-  bool eq_cstr(const char* s) const noexcept {
-    size_t n = strlen(s);
-    return len == n && (n == 0u || memcmp(ptr, s, n) == 0);
+    return append(s, n);
   }
   bool eq(const StrBuf& o) const noexcept {
     return len == o.len && (len == 0u || memcmp(ptr, o.ptr, len) == 0);
@@ -234,32 +236,76 @@ static bool validate_qbe3_lengths(
   return total > 0u && total <= kQbe3MaxBytes + 3u * 4096u;
 }
 
-static bool lean_name_to_str(lean_object* nm, StrBuf& out, int depth = 0) noexcept {
-  if (depth > 256) return false;
+/* R193-P0-2: Provably injective, tagged, length-prefixed byte encoding of `Lean.Name`.
+ * Prefix-free grammar (uniquely decodable left-to-right):
+ *   anonymous   := "A"
+ *   str pre s   := enc(pre) "S" <dec byte_len> ":" <exact byte_len raw bytes of s>
+ *   num pre k   := enc(pre) "Nu" <dec k> ";"  (scalar Nat only; big GMP/mpz fails closed!)
+ * Handles '.', ':', ';', digits, empty strings "", and embedded '\0' bytes verbatim. */
+static bool lean_name_to_injective_key_rec(lean_object* nm, StrBuf& out, int depth) noexcept {
+  if (!nm || depth > 256) return false;
   if (lean_is_scalar(nm)) {
-    return lean_unbox(nm) == 0u; /* Name.anonymous */
+    if (lean_unbox(nm) != 0u) return false; /* only Name.anonymous (0) */
+    return out.push_char('A');
   }
   unsigned tag = lean_obj_tag(nm);
   if (tag == 1u) { /* Name.str */
+    if (lean_ctor_num_objs(nm) < 2u) return false;
     lean_object* pre = lean_ctor_get(nm, 0u);
     lean_object* str = lean_ctor_get(nm, 1u);
-    if (!lean_name_to_str(pre, out, depth + 1)) return false;
-    if (out.len > 0u && !out.push_char('.')) return false;
-    return out.append(lean_string_cstr(str), lean_string_size(str) - 1u);
+    if (!str || lean_is_scalar(str) || !lean_is_string(str)) return false;
+    size_t ssz = lean_string_size(str);
+    if (ssz < 1u) return false;
+    size_t slen = ssz - 1u;
+    if (!lean_name_to_injective_key_rec(pre, out, depth + 1)) return false;
+    char hdr[32];
+    int hn = snprintf(hdr, sizeof(hdr), "S%zu:", slen);
+    if (hn <= 0 || static_cast<size_t>(hn) >= sizeof(hdr)) return false;
+    if (!out.append(hdr, static_cast<size_t>(hn))) return false;
+    return out.append(lean_string_cstr(str), slen);
   }
   if (tag == 2u) { /* Name.num */
+    if (lean_ctor_num_objs(nm) < 2u) return false;
     lean_object* pre = lean_ctor_get(nm, 0u);
     lean_object* num = lean_ctor_get(nm, 1u);
-    if (!lean_name_to_str(pre, out, depth + 1)) return false;
-    if (out.len > 0u && !out.push_char('.')) return false;
-    if (lean_is_scalar(num)) {
-      char tmp[32];
-      int n = snprintf(tmp, sizeof(tmp), "%zu", lean_unbox(num));
-      return n > 0 && out.append(tmp, static_cast<size_t>(n));
-    }
-    return false;
+    if (!num || !lean_is_scalar(num)) return false; /* fail closed on big GMP/mpz Nat */
+    if (!lean_name_to_injective_key_rec(pre, out, depth + 1)) return false;
+    char hdr[40];
+    int hn = snprintf(hdr, sizeof(hdr), "Nu%zu;", lean_unbox(num));
+    if (hn <= 0 || static_cast<size_t>(hn) >= sizeof(hdr)) return false;
+    return out.append(hdr, static_cast<size_t>(hn));
   }
   return false;
+}
+
+static bool lean_name_to_injective_key(lean_object* nm, StrBuf& out) noexcept {
+  out.len = 0u;
+  return lean_name_to_injective_key_rec(nm, out, 0);
+}
+
+/* Exact structural match of `Lean.Name` against dot-separated `Name.str` components
+ * (immune to embedded-dot spoofs like `«LeanQbe.T.Native.zeroByteArray»`, `Name.num`,
+ * empty components, and embedded NUL bytes). */
+static bool lean_name_eq_dotted(lean_object* nm, const char* dotted) noexcept {
+  if (!nm || !dotted || dotted[0] == '\0') return false;
+  size_t end = strlen(dotted);
+  while (end > 0u) {
+    if (!nm || lean_is_scalar(nm) || lean_obj_tag(nm) != 1u /* Name.str */) return false;
+    if (lean_ctor_num_objs(nm) < 2u) return false;
+    size_t start = end;
+    while (start > 0u && dotted[start - 1u] != '.') start--;
+    size_t comp_len = end - start;
+    if (comp_len == 0u) return false;
+    lean_object* str = lean_ctor_get(nm, 1u);
+    if (!str || lean_is_scalar(str) || !lean_is_string(str)) return false;
+    if (lean_string_size(str) != comp_len + 1u) return false;
+    if (memcmp(lean_string_cstr(str), dotted + start, comp_len) != 0) return false;
+    nm = lean_ctor_get(nm, 0u);
+    if (start == 0u) break;
+    end = start - 1u;
+    if (end == 0u) return false;
+  }
+  return lean_is_scalar(nm) && lean_unbox(nm) == 0u /* Name.anonymous */;
 }
 
 static lean_object* mk_name_dotted(const char* dotted) {
@@ -370,16 +416,14 @@ static bool expr_is_const_named(
   e = strip_mdata(e);
   if (!e || lean_is_scalar(e) || lean_obj_tag(e) != 4u) return false;
   if (require_no_lvls && lean_ctor_get(e, 1u) != lean_box(0)) return false;
-  StrBuf got;
-  return lean_name_to_str(lean_ctor_get(e, 0u), got) && got.eq_cstr(want);
+  return lean_name_eq_dotted(lean_ctor_get(e, 0u), want);
 }
 
 static bool expr_is_const_lvl0(lean_object* e, const char* want) noexcept {
   e = strip_mdata(e);
   if (!e || lean_is_scalar(e) || lean_obj_tag(e) != 4u) return false;
   if (!lvls_is_single_zero(lean_ctor_get(e, 1u))) return false;
-  StrBuf got;
-  return lean_name_to_str(lean_ctor_get(e, 0u), got) && got.eq_cstr(want);
+  return lean_name_eq_dotted(lean_ctor_get(e, 0u), want);
 }
 
 static lean_object* get_app_fn_args(lean_object* e, PodBuf<lean_object*>& args) noexcept {
@@ -689,8 +733,8 @@ struct LookupEntry {
   KEnvStamp    stamp{};
   uint8_t      req_qbe3 = 0u;
   uint8_t      opt_level = 0u;
-  StrBuf       mod_name;
-  StrBuf       fn_name;
+  StrBuf       mod_key;
+  StrBuf       fn_key;
   LkPhoasJitCode code{};
 };
 
@@ -764,8 +808,8 @@ static LkPhoasJitStats g_stats{};
 
 static void release_lookup_entry(LookupEntry& e) noexcept {
   e.stamp.dec_all();
-  e.mod_name = StrBuf{};
-  e.fn_name = StrBuf{};
+  e.mod_key = StrBuf{};
+  e.fn_key = StrBuf{};
 }
 
 static bool run_lean_init(void* handle, const char* sym, char* err_buf, size_t err_cap) {
@@ -1081,13 +1125,17 @@ static lean_object* mk_qbe3_result_expr(
 static void cache_insert_locked(
     LookupEntry* tbl, size_t& tbl_len,
     const KEnvStamp& st, uint8_t req_qbe3, uint8_t opt_level,
-    const StrBuf& mod_str, const StrBuf& fn_str, const LkPhoasJitCode& code) noexcept {
+    const StrBuf& mod_key, const StrBuf& fn_key, const LkPhoasJitCode& code) noexcept {
   for (size_t i = 0u; i < tbl_len; i++) {
     if (tbl[i].stamp.eq(st) && tbl[i].req_qbe3 == req_qbe3 && tbl[i].opt_level == opt_level &&
-        tbl[i].mod_name.eq(mod_str) && tbl[i].fn_name.eq(fn_str)) {
+        tbl[i].mod_key.eq(mod_key) && tbl[i].fn_key.eq(fn_key)) {
       tbl[i].code = code;
       return;
     }
+  }
+  StrBuf mk, fk;
+  if (!mk.assign_bytes(mod_key.ptr, mod_key.len) || !fk.assign_bytes(fn_key.ptr, fn_key.len)) {
+    return; /* fail closed on OOM: do not evict or insert truncated key */
   }
   if (tbl_len >= kMaxLookupEntries) {
     release_lookup_entry(tbl[0]);
@@ -1102,8 +1150,8 @@ static void cache_insert_locked(
   ent.stamp.inc_all();
   ent.req_qbe3 = req_qbe3;
   ent.opt_level = opt_level;
-  (void)ent.mod_name.append(mod_str.ptr, mod_str.len);
-  (void)ent.fn_name.append(fn_str.ptr, fn_str.len);
+  ent.mod_key = static_cast<StrBuf&&>(mk);
+  ent.fn_key = static_cast<StrBuf&&>(fk);
   ent.code = code;
 }
 
@@ -1117,25 +1165,28 @@ static int compile_and_load_core(
     int is_kernel_env,
     lean_object* mod_const_name,
     const char* fn_name,
+    size_t fn_len,
     uint8_t req_qbe3,
     lean_object* hwp_expr,
     lean_object* exp_ty_expr,
     LkPhoasJitCode* out_code,
     char* err_buf,
     size_t err_cap) {
-  if (!env || !mod_const_name || !fn_name || fn_name[0] == '\0' || !out_code) {
-    set_err(err_buf, err_cap, "invalid NULL or empty argument");
+  if (!env || !mod_const_name || !fn_name || fn_len == 0u ||
+      memchr(fn_name, '\0', fn_len) != nullptr || !out_code) {
+    set_err(err_buf, err_cap, "invalid NULL, empty, or NUL-containing argument");
     return LK_PHOAS_JIT_ERR_ARGS;
   }
   memset(out_code, 0, sizeof(*out_code));
 
-  StrBuf mod_str;
-  if (!lean_name_to_str(mod_const_name, mod_str) || mod_str.len == 0u) {
+  StrBuf mod_key;
+  if (lean_is_scalar(mod_const_name) ||
+      !lean_name_to_injective_key(mod_const_name, mod_key) || mod_key.len <= 1u) {
     set_err(err_buf, err_cap, "invalid mod_const_name Lean.Name");
     return LK_PHOAS_JIT_ERR_ARGS;
   }
-  StrBuf fn_str;
-  if (!fn_str.assign_cstr(fn_name)) {
+  StrBuf fn_key;
+  if (!fn_key.assign_bytes(fn_name, fn_len)) {
     set_err(err_buf, err_cap, "OOM copying fn_name");
     return LK_PHOAS_JIT_ERR_ARGS;
   }
@@ -1171,7 +1222,7 @@ static int compile_and_load_core(
       for (size_t i = 0u; i < g_lookup_len; i++) {
         const LookupEntry& e = g_lookup_cache[i];
         if (e.stamp.eq(caller_stamp) && (e.req_qbe3 >= req_qbe3) &&
-            e.opt_level == opt_level && e.mod_name.eq(mod_str) && e.fn_name.eq(fn_str)) {
+            e.opt_level == opt_level && e.mod_key.eq(mod_key) && e.fn_key.eq(fn_key)) {
           *out_code = e.code;
           out_code->cache_hit = 1u;
           g_stats.cache_hits++;
@@ -1256,13 +1307,13 @@ static int compile_and_load_core(
           ? e.stamp.eq_imported(ir_stamp)
           : e.stamp.eq(ir_stamp);
       if (stamp_ok && e.opt_level == opt_level &&
-          e.mod_name.eq(mod_str) && e.fn_name.eq(fn_str)) {
+          e.mod_key.eq(mod_key) && e.fn_key.eq(fn_key)) {
         *out_code = e.code;
         out_code->cache_hit = 1u;
         g_stats.cache_hits++;
         if (!hwp_expr && have_stamp) {
           cache_insert_locked(g_lookup_cache, g_lookup_len, caller_stamp, req_qbe3, opt_level,
-                              mod_str, fn_str, e.code);
+                              mod_key, fn_key, e.code);
         }
         lean_dec(ir_kenv);
         lean_dec_ref(gate_io);
@@ -1301,7 +1352,7 @@ static int compile_and_load_core(
   lean_inc(mod_val);
   lean_dec_ref(eval_exc);
 
-  lean_object* fn_obj = lean_mk_string(fn_name);
+  lean_object* fn_obj = lean_mk_string_from_bytes(fn_name, fn_len);
   lean_object* exc = g_compile_direct_fn(mod_val, fn_obj, opt_level);
   uint64_t compile_dt = monotonic_ns() - t_comp0;
 
@@ -1374,11 +1425,11 @@ static int compile_and_load_core(
 
     if (have_ir_stamp) {
       cache_insert_locked(g_ir_code_cache, g_ir_code_len, ir_stamp, ir_imp_clean, opt_level,
-                          mod_str, fn_str, code);
+                          mod_key, fn_key, code);
     }
     if (!hwp_expr && have_stamp) {
       cache_insert_locked(g_lookup_cache, g_lookup_len, caller_stamp, req_qbe3, opt_level,
-                          mod_str, fn_str, code);
+                          mod_key, fn_key, code);
     }
   }
 
@@ -1407,8 +1458,8 @@ int lk_phoas_jit_compile_and_load(
     char* err_buf,
     size_t err_cap) {
   return compile_and_load_core(
-      env, is_kernel_env, mod_const_name, fn_name, 0u /* core pins */,
-      nullptr, nullptr, out_code, err_buf, err_cap);
+      env, is_kernel_env, mod_const_name, fn_name, fn_name ? strlen(fn_name) : 0u,
+      0u /* core pins */, nullptr, nullptr, out_code, err_buf, err_cap);
 }
 
 int lk_phoas_jit_call_3ba(
@@ -1540,7 +1591,18 @@ lean_object* lk_phoas_jit_eval_qbe3wp_expr(
     set_err(err_buf, err_cap, "qbe3wp: fn literal is not strVal");
     return nullptr;
   }
-  const char* fn_name = lean_string_cstr(lean_ctor_get(flit, 0u));
+  lean_object* fstr = lean_ctor_get(flit, 0u);
+  if (!fstr || lean_is_scalar(fstr) || !lean_is_string(fstr)) {
+    set_err(err_buf, err_cap, "qbe3wp: malformed fn string literal");
+    return nullptr;
+  }
+  size_t fsz = lean_string_size(fstr);
+  const char* fn_name = lean_string_cstr(fstr);
+  if (fsz <= 1u || memchr(fn_name, '\0', fsz - 1u) != nullptr) {
+    set_err(err_buf, err_cap, "qbe3wp: empty or NUL-containing fn literal");
+    return nullptr;
+  }
+  size_t fn_len = fsz - 1u;
 
   CompactBufInput inps[3];
   if (!decode_compact_bytearray_expr(b0_expr, inps[0]) ||
@@ -1569,7 +1631,7 @@ lean_object* lk_phoas_jit_eval_qbe3wp_expr(
 
   LkPhoasJitCode code{};
   int rc = compile_and_load_core(
-      env, is_kernel_env, mod_name, fn_name, 1u /* full Qbe3Wp pins */,
+      env, is_kernel_env, mod_name, fn_name, fn_len, 1u /* full Qbe3Wp pins */,
       hwp_expr, exp_ty_expr, &code, err_buf, err_cap);
   lean_dec(exp_ty_expr);
   if (rc != LK_PHOAS_JIT_OK) return nullptr;
@@ -1686,6 +1748,21 @@ void lk_phoas_jit_clear_lookup_cache(void) {
     release_map1_entry(g_map1_ids[i]);
   }
   g_map1_id_len = 0u;
+}
+
+int lk_phoas_jit_encode_name_key(
+    lean_object* nm,
+    char* out_buf,
+    size_t out_cap,
+    size_t* out_len) {
+  if (!out_len) return 0;
+  *out_len = 0u;
+  StrBuf key;
+  if (!lean_name_to_injective_key(nm, key)) return 0;
+  if (key.len > out_cap || (key.len > 0u && !out_buf)) return 0;
+  if (key.len > 0u) memcpy(out_buf, key.ptr, key.len);
+  *out_len = key.len;
+  return 1;
 }
 
 } /* extern "C" */
