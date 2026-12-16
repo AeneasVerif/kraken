@@ -57,7 +57,6 @@ Architecture-neutral (`0` Amd64/Arm64/Kraken ISA imports, `<= std3`, `0` `@[exte
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbeTest.T.C0ppM4aDualCommon
 
@@ -212,11 +211,13 @@ private theorem region_to_array64 :
   | 0, _, _, _, hm => by rw [region_zero] at hm; exact ⟨[], rfl, hm⟩
   | n + 1, p, hfit, m, hm => by
       have hsplit : region p (8 * (n + 1)) = (region p 8 ⋆ region (p + 8#64) (8 * n)) :=
-        (region_merge_eq (by omega) hfit).symm
+        (region_merge_eq (by rw [Nat.mul_succ, Nat.add_comm]) hfit).symm
       rw [hsplit] at hm
       rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hm1, hm2⟩
       obtain ⟨w, hw⟩ := region_to_cell_bits (b := 8) hm1
-      obtain ⟨xs, hlen, hxs⟩ := region_to_array64 n (p + 8#64) (by omega) m2 hm2
+      have hfit' : 8 * n ≤ 2 ^ 64 :=
+        Nat.le_trans (Nat.mul_le_mul_left 8 (Nat.le_succ n)) hfit
+      obtain ⟨xs, hlen, hxs⟩ := region_to_array64 n (p + 8#64) hfit' m2 hm2
       exact ⟨w :: xs, by simp [hlen], sep_iff.mpr ⟨m1, m2, hu, hd, hw, hxs⟩⟩
 
 private theorem region_to_mheapSlot (mh : BitVec 64) {m : Mem 64}
@@ -264,9 +265,15 @@ private theorem align_cell9 (arena off : BitVec 64) {m : Mem 64}
     have hlt : (arena &&& (1 : BitVec 64)).toNat < 2 := by
       rw [BitVec.toNat_and, show ((1 : BitVec 64)).toNat = 2 ^ 1 - 1 from rfl,
         Nat.and_two_pow_sub_one_eq_mod]
-      omega
+      exact Nat.mod_lt _ (by decide)
     have hc : (arena &&& (1 : BitVec 64)).toNat = 0 ∨ (arena &&& (1 : BitVec 64)).toNat = 1 := by
-      omega
+      cases h : (arena &&& (1 : BitVec 64)).toNat with
+      | zero => exact Or.inl rfl
+      | succ k =>
+        rw [h] at hlt
+        have hk0 : k = 0 :=
+          Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (Nat.lt_of_succ_lt_succ hlt))
+        exact Or.inr (congrArg Nat.succ hk0)
     rcases hc with h0 | h1
     · left; exact BitVec.eq_of_toNat_eq h0
     · right; exact BitVec.eq_of_toNat_eq h1
@@ -296,20 +303,28 @@ private theorem aligned_nskip (arena off : BitVec 64)
   have hpar : arena.toNat % 2 = (arena &&& (1 : BitVec 64)).toNat := by
     rw [BitVec.toNat_and, show ((1 : BitVec 64)).toNat = 2 ^ 1 - 1 from rfl,
       Nat.and_two_pow_sub_one_eq_mod]
+  have hparLt : (arena &&& (1 : BitVec 64)).toNat ≤ 1 := by
+    rw [← hpar]; exact Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
   have hp_toNat : (arena + off + (arena &&& (1 : BitVec 64))).toNat =
       arena.toNat + off.toNat + (arena &&& (1 : BitVec 64)).toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_add,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have h1 : arena.toNat + off.toNat < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_right _ 1) hfit
+    have h2 : arena.toNat + off.toNat + (arena &&& (1 : BitVec 64)).toNat < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.add_le_add_left hparLt _) hfit
+    rw [BitVec.toNat_add, BitVec.toNat_add, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]
   have hp_even : ((arena + off + (arena &&& (1 : BitVec 64))) &&& 1#64) = 0#64 := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod, hp_toNat, show (0#64 : BitVec 64).toNat = 0 from rfl]
-    omega
+      Nat.and_two_pow_sub_one_eq_mod, hp_toNat, show (0#64 : BitVec 64).toNat = 0 from rfl,
+      ← hpar, Nat.add_right_comm, Nat.add_mod, hoff_even, Nat.add_zero, Nat.mod_mod,
+      Nat.add_mod, Nat.mod_mod, ← Nat.two_mul, Nat.mul_mod_right]
   have hp_ne0 : arena + off + (arena &&& (1 : BitVec 64)) ≠ 0#64 := by
     intro hz
     have h1 := congrArg BitVec.toNat hz
     rw [hp_toNat, show (0#64 : BitVec 64).toNat = 0 from rfl] at h1
-    omega
+    have hpos : 0 < arena.toNat + off.toNat + (arena &&& (1 : BitVec 64)).toNat :=
+      Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le hoff_pos (Nat.le_add_left _ _)) (Nat.le_add_right _ _)
+    exact Nat.ne_of_gt hpos h1
   simp only [hp_ne0, false_or, isTaggedScalar, hp_even]
   decide
 
@@ -334,10 +349,12 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
   let pers : BitVec 64 := arena + (1616 : BitVec 64) + (arena &&& (1 : BitVec 64))
   have hobj_nskip : ¬(obj = 0#64 ∨ isTaggedScalar obj = true) :=
     aligned_nskip arena (1600 : BitVec 64) (by decide) (by decide)
-      (by rw [show ((1600 : BitVec 64)).toNat = 1600 from rfl]; omega)
+      (by rw [show ((1600 : BitVec 64)).toNat = 1600 from rfl, Nat.add_assoc]
+          exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 1600 + 1 ≤ 2080) _) hfit)
   have hpers_nskip : ¬(pers = 0#64 ∨ isTaggedScalar pers = true) :=
     aligned_nskip arena (1616 : BitVec 64) (by decide) (by decide)
-      (by rw [show ((1616 : BitVec 64)).toNat = 1616 from rfl]; omega)
+      (by rw [show ((1616 : BitVec 64)).toNat = 1616 from rfl, Nat.add_assoc]
+          exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide : 1616 + 1 ≤ 2080) _) hfit)
   let Robj1 : Mem 64 → Prop :=
     region (if (arena &&& (1 : BitVec 64)) = 0#64
       then arena + (1600 : BitVec 64) + 8#64 else arena + (1600 : BitVec 64)) 1
@@ -348,8 +365,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
       (region (arena + (1616 : BitVec 64)) 9 ⋆ region arena 1552 ⋆
        region (arena + BitVec.ofNat 64 1552) 48 ⋆
        region (arena + (1600 : BitVec 64) + BitVec.ofNat 64 9) 7 ⋆
-       region (arena + (1616 : BitVec 64) + BitVec.ofNat 64 9) 455 ⋆ R)) m := by
-    framecalc using hm0
+       region (arena + (1616 : BitVec 64) + BitVec.ofNat 64 9) 455 ⋆ R)) m := fperm% hm0
   have hm_a1 := sep_mono (fun _ hx => align_cell9 arena (1600 : BitVec 64) hx) hm_a
   rcases sep_ex_l.mp hm_a1 with ⟨w0, hm_a2⟩
   have hm_b : (region (arena + (1616 : BitVec 64)) 9 ⋆
@@ -357,7 +373,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
        region (arena + BitVec.ofNat 64 1552) 48 ⋆
        region (arena + (1600 : BitVec 64) + BitVec.ofNat 64 9) 7 ⋆
        region (arena + (1616 : BitVec 64) + BitVec.ofNat 64 9) 455 ⋆ R)) m := by
-    dsimp only [obj, Robj1]; framecalc using hm_a2
+    dsimp only [obj, Robj1]; fperm hm_a2
   have hm_b1 := sep_mono (fun _ hx => align_cell9 arena (1616 : BitVec 64) hx) hm_b
   rcases sep_ex_l.mp hm_b1 with ⟨w1, hm_b2⟩
   let Rrest : Mem 64 → Prop :=
@@ -366,7 +382,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
     region (arena + (1600 : BitVec 64) + BitVec.ofNat 64 9) 7 ⋆
     region (arena + (1616 : BitVec 64) + BitVec.ofNat 64 9) 455 ⋆ R
   have hm_slot_pre : (region arena 1552 ⋆ (cell64 obj w0 ⋆ cell64 pers w1 ⋆ Rrest)) m := by
-    dsimp only [obj, pers, Rrest, Robj1, Rpers1] at hm_b2 ⊢; framecalc using hm_b2
+    dsimp only [obj, pers, Rrest, Robj1, Rpers1] at hm_b2 ⊢; fperm hm_b2
   have hm_slot : (mheapSlot arena ⋆ (cell64 obj w0 ⋆ cell64 pers w1 ⋆ Rrest)) m :=
     sep_mono (P' := mheapSlot arena) (fun _ => region_to_mheapSlot arena) hm_slot_pre
   unfold Func.wp m4a_growable_rc_native_body
@@ -408,7 +424,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                 ?_, ?_⟩
               · change (cell64 obj hdr1.toWord ⋆
                   (cell64 pers persHdr.toWord ⋆ mheapMem arena st ⋆ Rrest)) _
-                dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; framecalc using hm2
+                dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; fperm hm2
               · rw [show lkRcIsExcl hdr1.rc = true by decide]; simp only [↓reduceIte]
                 sym =>
                   fsteps_nogrp
@@ -420,7 +436,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                       mheapMem arena st ⋆ Rrest, ?_, fun m3 hm3 => ?_⟩
                     · change (cell64 obj hdr1.toWord ⋆
                         (cell64 pers persHdr.toWord ⋆ mheapMem arena st ⋆ Rrest)) _
-                      dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; framecalc using hm2
+                      dsimp only [obj, pers]; rw [← hhdr1_wd, ← hpers_wd]; fperm hm2
                     · sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -493,11 +509,11 @@ private theorem m4a_leannat_sb_native_wp (Γ : Env)
       (cell64 arena p0 ⋆ cell64 (arena + 8#64) p1 ⋆ cell64 (arena + 16#64) p2 ⋆
        cell64 (arena + 24#64) p3 ⋆ cell64 (arena + 32#64) p4 ⋆
        array64 (arena + 40#64) ws ⋆ Rslack) m := by
-    have hA : (region arena 168 ⋆ Rslack) m := by dsimp only [Rslack]; framecalc using hm0
+    have hA : (region arena 168 ⋆ Rslack) m := by dsimp only [Rslack]; fperm hm0
     have hB := sep_mono (fun _ hx => region_to_array64 21 arena (by decide) _ hx) hA
     rcases sep_ex_l.mp hB with ⟨xs, hB1⟩
     rcases sep_pure_l.mp hB1 with ⟨hxsL, harr⟩
-    have h5 : (xs.take 5).length = 5 := List.length_take_of_le (by omega)
+    have h5 : (xs.take 5).length = 5 := List.length_take_of_le (by rw [hxsL]; decide)
     have h16 : (xs.drop 5).length = 16 := by simp [hxsL]
     rw [← List.take_append_drop 5 xs, array64_append, h5] at harr
     rcases hhdr : xs.take 5 with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | ⟨p4, _ | _⟩⟩⟩⟩⟩ <;>
@@ -541,8 +557,13 @@ private theorem m4a_leannat_sb_native_wp (Γ : Env)
               rw [show lnToU64Sat (0x500000000000002A#64 : BitVec 64).toNat =
                   0x500000000000002A#64 by decide]
               have hfree3 : 2 ≤ st3.freeLimbs := by
-                have := hExt23.2.2.1; unfold PoolState.freeLimbs at hfree2 ⊢
-                have hlen2 : st2.len = 0 := rfl; omega
+                have hlim3 : st3.limbs.length = st2.limbs.length := hExt23.2.2.1
+                have hlen2 : st2.len = 0 := rfl
+                unfold PoolState.freeLimbs at hfree2 ⊢
+                rw [hlen2, Nat.sub_zero] at hfree2
+                rw [hlim3, hfree2]
+                exact Nat.le_sub_of_add_le (Nat.le_trans (Nat.add_le_add_left hlen3 2)
+                  (by rw [hlen2]; decide))
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -563,9 +584,17 @@ private theorem m4a_leannat_sb_native_wp (Γ : Env)
                           rw [hsb_val]; exact byteLen_encodeBytes [0x41, 0x00, 0x7A]
                         rw [hblen]
                         have hfree4 : 2 ≤ st4.freeLimbs := by
-                          have := hExt23.2.2.1; have := hExt34.2.2.1
+                          have hlim4 : st4.limbs.length = st2.limbs.length :=
+                            hExt34.2.2.1.trans hExt23.2.2.1
+                          have hlen2 : st2.len = 0 := rfl
                           unfold PoolState.freeLimbs at hfree2 ⊢
-                          have hlen2 : st2.len = 0 := rfl; omega
+                          rw [hlen2, Nat.sub_zero] at hfree2
+                          rw [hlim4, hfree2]
+                          have hlen4' : st4.len ≤ 4 :=
+                            Nat.le_trans hlen4 (Nat.add_le_add_right
+                              (Nat.le_trans hlen3 (by rw [hlen2]; decide)) 2)
+                          exact Nat.le_sub_of_add_le (Nat.le_trans (Nat.add_le_add_left hlen4' 2)
+                            (by decide))
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -583,7 +612,8 @@ private theorem m4a_leannat_sb_native_wp (Γ : Env)
                                   have h2 : (2#64 : BitVec 64).toNat = 2 := rfl
                                   rw [h2] at hok
                                   have hlog : Nat.log2 2 % 8 = 1 := by decide
-                                  have := hok.1.2; omega
+                                  have h0 : Nat.log2 2 % 8 = 0 := hok.1.2
+                                  rw [hlog] at h0; cases h0
                                 · intro _
                                   sym => fsteps
                       · intro hbad

@@ -14,7 +14,6 @@ public import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -46,7 +45,6 @@ namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.GrindCheckers.Common
 export Common (bytesOf64_inj)
-open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & `@[interp_realization]` -/
 
@@ -87,11 +85,15 @@ public theorem bvPoly_callSpec (workLen : Nat := 65536) :
       bvPolyPost :=
   callSpec_of_bytes3_wp (body := bvpoly_check_bytes_body)
     (by simp [bvPolyUnit, bvpoly_module, bvpoly_fns, bvpoly_check_bytes])
-    (fun _ h => h) fun _ hi _ _ _ _ _ h0 h1 hw _ _ _ hm =>
+    (fun _ h => h) fun _ hi _ _ _ _ _ h0 h1 hw hl0 hl1 hlw hm =>
       bvpoly_check_bytes_wp bvPolyEnv (fun _ _ _ _ h => h) _ _ _ _
-        ⟨_, _, _, _, hm, h0, h1, hw, by omega, by omega, by omega,
+        ⟨_, _, _, _, hm, h0, h1, hw,
+          Nat.lt_of_le_of_lt hl0 (by decide),
+          Nat.lt_of_le_of_lt hl1 (by decide),
+          Nat.lt_of_le_of_lt hlw (by decide),
           fun _ _ _ _ hr01 _ hok => ⟨hr01, fun h1 =>
-            let ⟨ps, p, hps, hp, hv⟩ := hok h1; ⟨by omega, ps, p, hps, hp, hv⟩⟩⟩
+            let ⟨ps, p, hps, hp, hv⟩ := hok h1
+            ⟨Nat.lt_trans Nat.zero_lt_one hi, ps, p, hps, hp, hv⟩⟩⟩
 
 /-- Arch-free verified `NativeProc` for `bvpoly_check_bytes` with scratch size `workLen` bytes. -/
 @[expose] public def bvPolyProc (workLen : Nat := 65536) : NativeProc where
@@ -200,16 +202,18 @@ public theorem bvPoly_spec6At :
     (fun _ _ _ _ => trivial) ?_
   intro bs1 bs2 n p1' p2' po' m ⟨h1, h2, h3⟩ _ hp1 hp2 hpo hm
   have hreg : (region po' n ⋆ (bytes p1' bs1 ⋆ bytes p2' bs2)) m := by
-    framecalc using hm
+    rw [sep_comm] at hm; exact hm
   obtain ⟨wb, hwbl, hmWb⟩ := region_sep_elim hreg
   have hm3 : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb ⋆ emp) m := by
-    change (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ Eq (wb.At po') ⋆ emp) m
-    framecalc using hmWb
+    rw [sep_comm] at hmWb
+    change (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ bytes po' wb) m at hmWb
+    rwa [sep_emp]
   exact bvPolyModule_ok.ofModule.wp_mem bvpoly_check_bytes_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem bvpoly_check_bytes_mem),
       bs1, bs2, wb, emp, hm3,
-      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
-      (toNat_ofNat_lt64 (by omega)).trans hwbl.symm,
+      toNat_ofNat_lt64 (Nat.lt_trans h1 (by decide)),
+      toNat_ofNat_lt64 (Nat.lt_trans h2 (by decide)),
+      (toNat_ofNat_lt64 (Nat.lt_trans h3 (by decide))).trans hwbl.symm,
       h1, h2, hwbl ▸ h3,
       fun r _ _ _ hr01 _ hok => ⟨hr01, hok⟩⟩
 

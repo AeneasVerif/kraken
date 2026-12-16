@@ -17,7 +17,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
 
@@ -77,9 +76,10 @@ public theorem c0_mheap_init_wp (Γ : Env) :
               rename_i hm3
               exact ih (i + 1#64, hs'.set i.toNat 0#64, bs'.set i.toNat 0#64,
                 es'.set i.toNat 0#64) _
-                (by dsimp only; omega)
-                ⟨by dsimp only; omega, by simp [hhl], by simp [hbl], by simp [hel]⟩
-                (by framecalc using hm3)
+                (by dsimp only; rw [hi1]; exact Nat.sub_lt_sub_left hilt (Nat.lt_succ_self _))
+                ⟨by dsimp only; rw [hi1]; exact hilt, by simp [hhl], by simp [hbl], by simp [hel]⟩
+                (by subst_vars; dsimp only
+                    rw [bv64_mul8_div8 (Nat.lt_trans hilt (by decide))] at hm3; fperm hm3)
         · have hult : i.ult 64#64 = false := by simp [BitVec.ult, hilt]
           sym =>
             fsteps_nogrp
