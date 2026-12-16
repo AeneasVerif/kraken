@@ -47,7 +47,7 @@ from lean_imports import _map_fork_or_inline, list_lean_file_strs, strip_lean_co
 # Fast byte-level pre-filter so `--all` skips ~97% of the 7,443 modules in <100ms.
 _PREFILTER_BYTES_RE = re.compile(
     rb"\blet\s+(?:defaultArm|defaultCase|fallback|dflt|fb|skip|next|"
-    rb"evalStd|evalAnd|evalOr|emit|chkY)\b|\.getD\s*\("
+    rb"evalStd|evalAnd|evalOr|emit|chkY)\b|\.getD\s*\(|\bOption\.getD\b"
 )
 
 # Enclosing top-level / mutual declaration header.
@@ -85,8 +85,12 @@ _FB_LET_RE = re.compile(
     r"(?:\s*:\s*[^:=\n]+?)?\s*:=(.*)$"
 )
 
-# Strict `.getD (thunk ())` anti-pattern: `.getD` is strict in its default argument!
-_STRICT_GETD_THUNK_RE = re.compile(r"\.getD\s*\(\s*([A-Za-z_][A-Za-z0-9_']*)\s*\(\s*\)\s*\)")
+# Strict `.getD (thunk ())` / `Option.getD opt (thunk Unit.unit)` anti-pattern:
+# `Option.getD` is strict in its default argument!
+_STRICT_GETD_THUNK_RE = re.compile(
+    r"(?:\bOption\.getD\s+(?:\([^()\n]*\)|[^\s()\n]+)\s+|\.getD\s*)"
+    r"\(\s*([A-Za-z_][A-Za-z0-9_']*)(?:\s*\(\s*\)|\s+Unit\.unit\b)\s*\)"
+)
 
 # Continuation parameter signature in enclosing declaration header.
 _CONT_PARAM_RE = re.compile(r"\(\s*(cont|k)\s*:\s*[^)]*(?:→|->)[^)]*\)")
@@ -147,7 +151,7 @@ _TRIVIAL_CALL_HEADS = frozenset(
 _CALL_APP_RE = re.compile(
     r"(?:^|[(\[{,;:|]|:=|=>|<-|←|>>=|<\|>|\+\+|&&|\|\||!|"
     r"\b(?:if|then|else|match|do|return|in)\b)\s*"
-    r"([a-z][A-Za-z0-9_'?]*(?:\.[A-Za-z_][A-Za-z0-9_'?]*)*)"
+    r"((?:[A-Z][A-Za-z0-9_']*\.)*[a-z][A-Za-z0-9_'?]*(?:\.[A-Za-z_][A-Za-z0-9_'?]*)*)"
     r"\s+(?!(?:then|else|with|do|in|:=|=>|==|!=|&&|\|\||<|>|\+|-|\*|/|%|::|\+\+)\b)"
     r"[A-Za-z0-9_(.{\[«]"
 )
@@ -167,10 +171,8 @@ LEGACY_P2_ALLOWLIST: Mapping[tuple[str, str, str], str] = {
     ("LeanQbe/T/Arm64/DebugAsm.lean", "armEnterSteps", "fallback"): "P2 cold debug CFI",
     ("LeanQbe/T/Arm64/Isel.lean", "armLeaArithZextScrIns", "fb"): "P2 rare idxShift reuse",
     ("LeanQbe/T/Arm64/Isel.lean", "armCmpZeroZextJccIns", "fb"): "P2 cold zext cmp-zero",
-    ("LeanQbe/T/CondThreadOptCross.lean", "rewriteCrossPlan", "fallback"): "P2 cold jump inline",
     ("LeanQbe/T/Live.lean", "commitCmpFolds", "fb"): "P2 cold cmp-fold dedup",
     ("LeanQbe/T/OptFlatPathCond.lean", "rewriteCrossPlanFlat", "fallback"): "P2 cold jump inline",
-    ("LeanQbe/T/TailDup.lean", "chooseBlockSpecAct", "next"): "P2 linear tryParams (cold)",
 }
 
 
@@ -325,7 +327,7 @@ def scan_lean_source(
             let_recs.pop()
 
         dm = _DECL_START_RE.match(ln)
-        if dm and indent_len == 0:
+        if dm:
             decl_kind = dm.group(1)
             decl_name = dm.group(2).rsplit(".", 1)[-1]
             let_recs.clear()
@@ -345,8 +347,14 @@ def scan_lean_source(
             let_recs.append((len(lrm.group(1)), lrm.group(2)))
             continue
 
-        # Rule E2: `.getD (thunk ())` evaluates `thunk ()` eagerly!
+        # Rule E2: `.getD (thunk ())` / `Option.getD opt (thunk Unit.unit)` evaluates thunk eagerly!
         for gm in _STRICT_GETD_THUNK_RE.finditer(ln):
+            if gm.group(0).startswith("."):
+                pre = ln[: gm.start()]
+                if pre.endswith("Option") and (
+                    len(pre) == 6 or not (pre[-7].isalnum() or pre[-7] in "_'")
+                ):
+                    continue
             thunk_var = gm.group(1)
             findings.append(
                 Finding(
@@ -356,7 +364,7 @@ def scan_lean_source(
                     var=thunk_var,
                     kind="strict-getD-thunk",
                     reason=(
-                        f"`.getD ({thunk_var} ())` evaluates thunk eagerly; "
+                        f"`{gm.group(0)}` evaluates thunk eagerly; "
                         f"use `Option.casesOn ... ({thunk_var} ()) id`"
                     ),
                     snippet=raw_lines[i].strip()[:95] if i < len(raw_lines) else stripped[:95],
@@ -634,6 +642,61 @@ class _SelfTest(unittest.TestCase):
         hits = self._scan(src)
         self.assertEqual(len(hits), 1, hits)
         self.assertEqual(hits[0].kind, "strict-getD-thunk")
+
+    def test_catches_qualified_option_getd_and_unit_unit_thunks(self) -> None:
+        src = (
+            "def qualGetD (opt : Option Nat) : Nat :=\n"
+            "  let fb (_ : Unit) := 42\n"
+            "  Option.getD opt (fb ())\n\n"
+            "def unitUnitDot (opt : Option Nat) : Nat :=\n"
+            "  let fb (_ : Unit) := 42\n"
+            "  opt.getD (fb Unit.unit)\n\n"
+            "def unitUnitQual (opt : Option Nat) : Nat :=\n"
+            "  let fb (_ : Unit) := 42\n"
+            "  Option.getD (some 1) (fb Unit.unit)\n\n"
+            "def safeOptionArgThunk (mkOpt : Unit → Option Nat) : Nat :=\n"
+            "  Option.getD (mkOpt ()) 0\n"
+        )
+        hits = self._scan(src)
+        self.assertEqual(len(hits), 3, hits)
+        self.assertEqual([h.decl for h in hits], ["qualGetD", "unitUnitDot", "unitUnitQual"])
+        self.assertTrue(all(h.kind == "strict-getD-thunk" for h in hits))
+
+    def test_catches_uppercase_qualified_calls_in_eager_fallback(self) -> None:
+        src = (
+            "def qualCalls (opt : Option (List Nat)) (xs : List Nat) (arr : Array Nat) :=\n"
+            "  let fallback := List.reverse xs\n"
+            "  Option.casesOn opt fallback id\n\n"
+            "def qualArrayPush (opt : Option (Array Nat)) (arr : Array Nat) :=\n"
+            "  let dflt := Array.push arr 7\n"
+            "  Option.casesOn opt dflt id\n\n"
+            "def qualDeepCall (opt : Option Nat) (st : State) :=\n"
+            "  let fb := FastInterp.run st\n"
+            "  Option.casesOn opt fb id\n"
+        )
+        hits = self._scan(src)
+        self.assertEqual(len(hits), 3, hits)
+        self.assertEqual([h.decl for h in hits], ["qualCalls", "qualArrayPush", "qualDeepCall"])
+        self.assertTrue(all(h.kind == "eager-call-fallback" for h in hits))
+
+    def test_catches_indented_def_inside_mutual_block_even_after_theorem(self) -> None:
+        src = (
+            "theorem priorProof : True := trivial\n\n"
+            "mutual\n"
+            "  def mutA (opt : Option Nat) (n : Nat) : Nat :=\n"
+            "    let fallback := mutA none n\n"
+            "    Option.casesOn opt fallback id\n\n"
+            "  def mutB (opt : Option Nat) (n : Nat) : Nat :=\n"
+            "    let fallback := List.reverse [n]\n"
+            "    Option.casesOn opt fallback (fun _ => [])\n"
+            "end\n"
+        )
+        hits = self._scan(src)
+        self.assertEqual(len(hits), 2, hits)
+        self.assertEqual([(h.decl, h.kind) for h in hits], [
+            ("mutA", "eager-recursive-fallback"),
+            ("mutB", "eager-call-fallback"),
+        ])
 
     def test_catches_continuation_call_in_emit(self) -> None:
         src = (

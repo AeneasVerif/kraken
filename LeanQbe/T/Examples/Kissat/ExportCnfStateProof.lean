@@ -68,7 +68,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.ExportCnfFmt
-open Kraken.Bedrock2.Test
 open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. `XPost`-Polymorphic `Spec` Contracts and Specification Environment -/

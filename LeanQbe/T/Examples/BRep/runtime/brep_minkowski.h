@@ -10,6 +10,7 @@
 #define BREP_MINKOWSKI_H
 
 #include "brep_exact_core.h"
+#include "brep_minkowski_prod_proto.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -203,6 +204,43 @@ u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
                                      const char *model_name);
 u64 brep_minkowski_export_step_ap242(const BrepShell *sh, const char *path,
                                      const char *model_name);
+
+/* ============================================================================
+ * 6. Phase 6 Wave P6-4 — Verified NativeBRepMinkowskiProd Polyhedral Producers
+ *    Live x86-64 silicon producers (`leanqbe_brep_minkp_*`) with exact Q^3
+ *    Cramer polyhedral materialization & watertight topology certification.
+ * ============================================================================ */
+
+/* Exact L_inf rectilinear dilation A (+) [-r, r]^3 via verified `produce_dilate_box_bsp` /
+ * `produce_dilate_conv_bsp`. */
+u64 brep_minkowski_dilate_linf_i64(BrepCtx *ctx, BrepShell *out, const BrepShell *sh,
+                                   i64 r_num, i64 r_den, BrepMinkowskiReport *rep);
+
+/* Exact L_inf (metric_kind=0) or L_1 octahedron (metric_kind=1) convex polyhedral erosion
+ * A (-) B_r via verified `produce_erode_bsp`. */
+u64 brep_minkowski_erode_linf_i64(BrepCtx *ctx, BrepShell *out, const BrepShell *sh,
+                                  i64 r_num, i64 r_den, u64 metric_kind,
+                                  BrepMinkowskiReport *rep);
+
+/* Exact integer-bevel polyhedral edge & corner chamfer of box [x0,x1]x[y0,y1]x[z0,z1]
+ * via verified `make_edge_chamfer_plane`, `make_corner_chamfer_plane`, & `produce_chamfer_bsp`. */
+u64 brep_minkowski_chamfer_box_i64(BrepCtx *ctx, BrepShell *out,
+                                   i64 x0, i64 y0, i64 z0, i64 x1, i64 y1, i64 z1,
+                                   u32 edge_mask, u32 corner_mask,
+                                   i64 s1, i64 s2, i64 setback,
+                                   BrepMinkowskiReport *rep);
+
+/* Apply arbitrary exact integer chamfer bevel half-spaces to any convex rational polyhedron
+ * via verified `produce_chamfer_bsp`. */
+u64 brep_minkowski_chamfer_poly(BrepCtx *ctx, BrepShell *out, const BrepShell *sh,
+                                const BrepMinkPlane *chamfer_planes, u64 n_chamfer,
+                                BrepMinkowskiReport *rep);
+
+/* Exact thin-wall polyhedral shelling A \ (A (-) _mask B_t) via verified `produce_shell_bsp`,
+ * `produce_erode_bsp`, and `check_shell_cavity_sep`. */
+u64 brep_minkowski_shell_verified_poly_i64(BrepCtx *ctx, BrepShell *out, const BrepShell *sh,
+                                           i64 wall_num, i64 wall_den, u64 metric_kind,
+                                           u64 open_mask, BrepMinkowskiReport *rep);
 
 #ifdef __cplusplus
 }

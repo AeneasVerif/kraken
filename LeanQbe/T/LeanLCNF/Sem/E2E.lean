@@ -796,8 +796,7 @@ private theorem semChunks_append' {T : Target} {lt : LegalTarget} {exits : List 
   induction cs₁ generalizing extSigs Γ₀ with
   | nil => rfl
   | cons c rest ih =>
-    simpa only [List.cons_append, semChunks, sccChunksSigAcc] using
-      ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
+    exact ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
 
 private theorem sccChunksSigAcc_append {T : Target} {lt : LegalTarget} {exits : List Sym}
     {nX : Nat} (cs₁ cs₂ : List (Chunk T lt exits nX)) (extSigs : List SigEntry) :

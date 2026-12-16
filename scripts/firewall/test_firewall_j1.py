@@ -126,6 +126,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "Main.lean": "module\nimport LeanQbeAttest\n",
                     "Kraken/BadKraken.lean": "module\nimport LeanQbeNative\n",
                     "scripts/AuditAxioms.lean": "module\nimport LeanQbeAttest\n",
+                    "scripts/AuditAxiomsIR.lean": "module\nimport LeanQbeAttest\n",
                     # 3-hop transitive leak: A -> B -> C -> SundanceTactic.Tactic
                     "LeanQbe/T/A.lean": "module\npublic import LeanQbe.T.B\n",
                     "LeanQbe/T/B.lean": "module\nimport LeanQbe.T.C\n",
@@ -158,6 +159,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 "Main.lean",
                 "Kraken/BadKraken.lean",
                 "scripts/AuditAxioms.lean",
+                "scripts/AuditAxiomsIR.lean",
                 "LeanQbe/T/A.lean",
                 "LeanQbe/T/B.lean",
                 "LeanQbe/T/C.lean",
@@ -764,6 +766,9 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "scripts/GenOracleX64.lean": (
                         "module\nimport LeanQbeTest.T.SegCertOracleDriver\n"
                     ),
+                    "scripts/AuditAxiomsIR.lean": (
+                        "module\nimport LeanQbeTest.T.Helper\n"
+                    ),
                     "LeanQbe/T/OuterViaScript.lean": (
                         "module\nimport scripts.GenOracleX64\n"
                     ),
@@ -787,6 +792,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     ("LeanQbe/T/OuterViaBao.lean", "j1-leanqbe-to-test-import"),
                     ("LeanQbe/Claims/X64/ClaimsViaBao.lean", "j1-claims-to-test-import"),
                     ("LeanQbe/T/OuterViaScript.lean", "j1-leanqbe-to-test-import"),
+                    ("scripts/AuditAxiomsIR.lean", "j1-leanqbe-to-test-import"),
                     ("tools/roundtrip_audit/RoundtripX64.lean", "j1-banned-eval-token"),
                     ("bench/lcnf/BenchKernels.lean", "j1-banned-eval-token"),
                     ("test/cec/emit_cec_cpp.lean", "j1-tier0-to-tier1-import"),

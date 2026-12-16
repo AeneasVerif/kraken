@@ -40,7 +40,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FastInterp
-open Kraken.Bedrock2.Test
 
 /-! ## 1. `FiHdr` Encode/Decode Round-Trip & `u64` Memory Loads -/
 

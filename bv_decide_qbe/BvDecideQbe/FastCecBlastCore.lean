@@ -405,10 +405,13 @@ theorem blastNodeForce_eq {β : Type} (bn : BlastNode) (k : BlastNode → β) :
     rw [u32Force_eq, listU32Force_eq, listU32Force_eq]
 
 @[expose] noncomputable def revAigForce {β : Type} (r : RevAig) (k : RevAig → β) : β :=
-  match r with
-  | ⟨nPi, nGates, []⟩ => k ⟨nPi, nGates, []⟩
-  | ⟨nPi, nGates, (l, r') :: tl⟩ =>
-    u32Force l fun l1 => u32Force r' fun r1 => k ⟨nPi, nGates, (l1, r1) :: tl⟩
+  @RevAig.rec (fun _ => β)
+    (fun nPi nGates gatesRev =>
+      match gatesRev with
+      | [] => k ⟨nPi, nGates, []⟩
+      | (l, r') :: tl =>
+        u32Force l fun l1 => u32Force r' fun r1 => k ⟨nPi, nGates, (l1, r1) :: tl⟩)
+    r
 
 theorem revAigForce_eq {β : Type} (r : RevAig) (k : RevAig → β) :
     revAigForce r k = k r := by
@@ -421,42 +424,46 @@ theorem revAigForce_eq {β : Type} (r : RevAig) (k : RevAig → β) :
 
 @[expose] noncomputable def fastMkAndChecked (r : RevAig) (a b : UInt32) :
     Option (RevAig × UInt32) :=
-  let nid := Nat.add (Nat.add r.nPi 1) r.nGates
-  Bool.rec none
-    (let an := a.toNat
-     let bn := b.toNat
-     let bx1 := (b ^^^ 1).toNat
-     Bool.rec
-       (Bool.rec
-         (Bool.rec
+  @RevAig.rec (fun _ => Option (RevAig × UInt32))
+    (fun nPi nGates gatesRev =>
+      let nid := Nat.add (Nat.add nPi 1) nGates
+      Bool.rec none
+        (let an := a.toNat
+         let bn := b.toNat
+         let bx1 := (b ^^^ 1).toNat
+         Bool.rec
            (Bool.rec
              (Bool.rec
-               (let pair := Bool.rec (a, b) (b, a) (Nat.blt bn an)
-                let lit := UInt32.ofNat (Nat.mul 2 nid)
-                some (⟨r.nPi, Nat.add r.nGates 1, pair :: r.gatesRev⟩, lit))
-               (some (r, 0))
-               (Nat.beq an bx1))
-             (some (r, a))
-             (Nat.beq an bn))
-           (some (r, a))
-           (Nat.beq bn 1))
-         (some (r, b))
-         (Nat.beq an 1))
-       (some (r, 0))
-       (Bool.or (Nat.beq an 0) (Nat.beq bn 0)))
-    (Nat.blt nid aigerMaxM)
+               (Bool.rec
+                 (Bool.rec
+                   (let pair := Bool.rec (a, b) (b, a) (Nat.blt bn an)
+                    let lit := UInt32.ofNat (Nat.mul 2 nid)
+                    some (⟨nPi, Nat.add nGates 1, pair :: gatesRev⟩, lit))
+                   (some (⟨nPi, nGates, gatesRev⟩, 0))
+                   (Nat.beq an bx1))
+                 (some (⟨nPi, nGates, gatesRev⟩, a))
+                 (Nat.beq an bn))
+               (some (⟨nPi, nGates, gatesRev⟩, a))
+               (Nat.beq bn 1))
+             (some (⟨nPi, nGates, gatesRev⟩, b))
+             (Nat.beq an 1))
+           (some (⟨nPi, nGates, gatesRev⟩, 0))
+           (Bool.or (Nat.beq an 0) (Nat.beq bn 0)))
+        (Nat.blt nid aigerMaxM))
+    r
 
 private theorem u32_beq_eq_nat_beq (x y : UInt32) : (x == y) = Nat.beq x.toNat y.toNat := rfl
 
 theorem fastMkAndChecked_eq (r : RevAig) (a b : UInt32) :
     fastMkAndChecked r a b = revMkAndChecked r a b := by
+  rcases r with ⟨nPi, nGates, gatesRev⟩
   unfold fastMkAndChecked revMkAndChecked
   dsimp only
-  have hnid : Nat.add (Nat.add r.nPi 1) r.nGates = r.nPi + 1 + r.nGates := rfl
+  have hnid : Nat.add (Nat.add nPi 1) nGates = nPi + 1 + nGates := rfl
   have hor : Bool.or (Nat.beq a.toNat 0) (Nat.beq b.toNat 0) =
       (Nat.beq a.toNat 0 || Nat.beq b.toNat 0) := rfl
   rw [hnid, hor]
-  cases Nat.blt (r.nPi + 1 + r.nGates) aigerMaxM
+  cases Nat.blt (nPi + 1 + nGates) aigerMaxM
   · rfl
   · dsimp only
     rw [u32_beq_eq_nat_beq a 0, u32_beq_eq_nat_beq b 0,

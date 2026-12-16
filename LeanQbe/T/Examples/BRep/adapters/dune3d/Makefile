@@ -50,11 +50,11 @@ $(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_D
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_exact_core.h
+$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_xform_prod_proto.h $(RUNTIME_DIR)/brep_xform_prod_live.inc $(RUNTIME_DIR)/brep_exact_core.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/brep_minkowski_d3d.o: $(RUNTIME_DIR)/brep_minkowski.c $(RUNTIME_DIR)/brep_minkowski.h $(RUNTIME_DIR)/brep_minkowski_poly.inc $(RUNTIME_DIR)/brep_minkowski_round.inc $(RUNTIME_DIR)/brep_minkowski_ops.inc $(RUNTIME_DIR)/brep_minkowski_step.inc $(RUNTIME_DIR)/brep_exact_core.h
+$(BUILD_DIR)/brep_minkowski_d3d.o: $(RUNTIME_DIR)/brep_minkowski.c $(RUNTIME_DIR)/brep_minkowski.h $(RUNTIME_DIR)/brep_minkowski_poly.inc $(RUNTIME_DIR)/brep_minkowski_round.inc $(RUNTIME_DIR)/brep_minkowski_prod_proto.h $(RUNTIME_DIR)/brep_minkowski_prod_live.inc $(RUNTIME_DIR)/brep_minkowski_ops.inc $(RUNTIME_DIR)/brep_minkowski_step.inc $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_bsp3d_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -62,7 +62,7 @@ $(BUILD_DIR)/brep_hlr_d3d.o: $(RUNTIME_DIR)/brep_hlr.c $(RUNTIME_DIR)/brep_hlr.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/brep_freeform_d3d.o: $(RUNTIME_DIR)/brep_freeform.c $(RUNTIME_DIR)/brep_freeform.h $(RUNTIME_DIR)/brep_freeform_core.inc $(RUNTIME_DIR)/brep_freeform_step.inc $(RUNTIME_DIR)/brep_freeform_local.inc $(RUNTIME_DIR)/brep_freeform_r01.inc $(RUNTIME_DIR)/brep_freeform_pipe.inc $(RUNTIME_DIR)/brep_freeform_loft_bez.inc $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_minkowski.h $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_superpowers_certs_proto.h
+$(BUILD_DIR)/brep_freeform_d3d.o: $(RUNTIME_DIR)/brep_freeform.c $(RUNTIME_DIR)/brep_freeform.h $(RUNTIME_DIR)/brep_freeform_core.inc $(RUNTIME_DIR)/brep_freeform_step.inc $(RUNTIME_DIR)/brep_freeform_local.inc $(RUNTIME_DIR)/brep_freeform_r01.inc $(RUNTIME_DIR)/brep_freeform_pipe.inc $(RUNTIME_DIR)/brep_freeform_loft_bez.inc $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_minkowski.h $(RUNTIME_DIR)/brep_minkowski_prod_proto.h $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_superpowers_certs_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

@@ -38,4 +38,5 @@ fi
 [ -f "$PY_GUARD" ] || { echo "ERROR: missing _bio_guard.py alongside script or under $ROOT/scripts" >&2; exit 2; }
 
 export GIT_OPTIONAL_LOCKS=0
+export GIT_NO_REPLACE_OBJECTS=1
 exec python3 -B "$PY_GUARD" "$ROOT" "$BASE_REF" "$ALL_REFS" "${BASH_SOURCE[0]}" "$PY_GUARD" ${EXTRA_DIGESTS[@]+"${EXTRA_DIGESTS[@]}"}

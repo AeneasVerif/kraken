@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Codecs.CborProofs
+public import LeanQbe.T.Examples.Codecs.CborGrammarBridge
 public import LeanQbe.T.Examples.Codecs.JsonProofs
 public import LeanQbe.T.Examples.Codecs.CertKit
 public import LeanQbe.T.Native.Portable

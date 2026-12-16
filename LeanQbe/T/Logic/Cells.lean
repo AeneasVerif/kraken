@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
-public import LeanQbe.Bedrock2.Test.LratTrimSpec
 import Kraken.Mem
 import Kraken.Separation
 
@@ -15,14 +14,82 @@ Typed-IR cell and array predicates using `LeanQbe.T.loadVal` at types
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T
 
-open Std Std.ExtHashMap
-open LeanQbe.Bedrock2.Test
+open Std.ExtHashMap
+
+/-! ## Cell & array predicates and signed integer widths -/
+
+@[expose] public section
+
+/-- A 64-bit word `v` stored at address `a`. -/
+def word8 (a v : BitVec 64) : Mem 64 → Prop :=
+  Eq ((Int.toBytes 8 v.toNat).At a)
+
+/-- A 32-bit integer `v` (low 32 bits of `v`) stored at address `a`. -/
+def int4 (a v : BitVec 64) : Mem 64 → Prop :=
+  Eq ((Int.toBytes 4 v.toNat).At a)
+
+/-- An 8-bit integer `v` (low 8 bits of `v`) stored at address `a`. -/
+def byte1 (a v : BitVec 64) : Mem 64 → Prop :=
+  Eq ((Int.toBytes 1 v.toNat).At a)
+
+/-- `v` is a sign-extended 32-bit integer (`(v <<< 32).sshiftRight 32 = v`). -/
+abbrev IsInt32 (v : BitVec 64) : Prop :=
+  (v <<< 32).sshiftRight 32 = v
+
+/-- `v` is a sign-extended 8-bit integer (`(v <<< 56).sshiftRight 56 = v`). -/
+abbrev IsInt8 (v : BitVec 64) : Prop :=
+  (v <<< 56).sshiftRight 56 = v
+
+/-- Contiguous 64-bit word array at address `a`. -/
+def word8Array (a : BitVec 64) : List (BitVec 64) → Mem 64 → Prop
+  | [] => emp
+  | v :: vs => word8 a v ⋆ word8Array (a + 8) vs
+
+/-- Contiguous 32-bit integer array at address `a`. -/
+def int4Array (a : BitVec 64) : List (BitVec 64) → Mem 64 → Prop
+  | [] => emp
+  | v :: vs => int4 a v ⋆ int4Array (a + 4) vs
+
+/-- Contiguous 8-bit integer array at address `a`. -/
+def byte1Array (a : BitVec 64) : List (BitVec 64) → Mem 64 → Prop
+  | [] => emp
+  | v :: vs => byte1 a v ⋆ byte1Array (a + 1) vs
+
+end
+
+public section
+
+attribute [simp, grind =] ofBytes_toBytes Int.toBytes_ofBytes_all Int.toBytes_length
+
+@[simp, grind =] theorem toBytes_toNat_ofInt_ofBytes {w : Nat} {bs : List UInt8}
+    (hw : 8 * bs.length ≤ w) :
+    Int.toBytes bs.length ((BitVec.ofInt w (Int.ofBytes bs)).toNat : Int) = bs := by
+  have := Int.ofBytes_ge_zero bs
+  have := Int.ofBytes_lt bs
+  have : (256 : Nat) ^ bs.length ≤ 2 ^ w :=
+    (Nat.pow_mul 2 8 bs.length).symm ▸ Nat.pow_le_pow_right (by decide) hw
+  have : ((256 ^ bs.length : Nat) : Int) = (256 : Int) ^ bs.length := Int.natCast_pow _ _
+  rw [BitVec.toNat_ofInt, Int.emod_eq_of_lt (by omega) (by omega),
+    Int.toNat_of_nonneg (by omega), Int.toBytes_ofBytes_all]
+
+@[simp, grind =] theorem ofBytes_singleton (b : UInt8) :
+    Int.ofBytes [b] = b.toNat := by
+  simp [Int.ofBytes]
 
 /-! ## Values that fit in 8 or 32 bits -/
+
+@[simp] theorem isInt32_zero : IsInt32 0 := by decide
+@[simp] theorem isInt32_one : IsInt32 1 := by decide
+@[simp] theorem isInt32_neg_one : IsInt32 (-1) := by decide
+
+@[simp] theorem isInt8_zero : IsInt8 0 := by decide
+@[simp] theorem isInt8_one : IsInt8 1 := by decide
+@[simp] theorem isInt8_neg_one : IsInt8 (-1) := by decide
+
+theorem isInt32_of_toNat_lt {v : BitVec 64} (hv : v.toNat < 2 ^ 31) : IsInt32 v := by
+  unfold IsInt32; grind
 
 theorem sext8 (v : BitVec 64) (h : IsInt8 v) : (v.setWidth 8).signExtend 64 = v := by
   unfold IsInt8 at h; grind
@@ -46,12 +113,105 @@ private theorem setWidth64_toNat_mod {n : Nat} (hn : n ≤ 64) (v : BitVec n) :
       Int.toBytes ((Ty.bits n).bytes) (v.toNat : Int) := by
   rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (v.toNat : Int))]
   congr 1
-  have hpow : (2 : Int) ^ (8 * (Ty.bits n).bytes) = ((2 ^ (8 * (Ty.bits n).bytes) : Nat) : Int) := by
-    push_cast; rfl
   have hsw : (v.setWidth 64).toNat = v.toNat := by
     rw [BitVec.toNat_setWidth]
     exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right (by decide) hn))
   rw [hsw]
+
+/-! ## Array structural & focus lemmas -/
+
+@[simp] theorem word8Array_nil (a : BitVec 64) : word8Array a [] = emp := rfl
+@[simp] theorem word8Array_cons (a v : BitVec 64) (vs : List (BitVec 64)) :
+    word8Array a (v :: vs) = (word8 a v ⋆ word8Array (a + 8) vs) := rfl
+
+@[simp] theorem int4Array_nil (a : BitVec 64) : int4Array a [] = emp := rfl
+@[simp] theorem int4Array_cons (a v : BitVec 64) (vs : List (BitVec 64)) :
+    int4Array a (v :: vs) = (int4 a v ⋆ int4Array (a + 4) vs) := rfl
+
+@[simp] theorem byte1Array_nil (a : BitVec 64) : byte1Array a [] = emp := rfl
+@[simp] theorem byte1Array_cons (a v : BitVec 64) (vs : List (BitVec 64)) :
+    byte1Array a (v :: vs) = (byte1 a v ⋆ byte1Array (a + 1) vs) := rfl
+
+theorem word8Array_append (a : BitVec 64) (xs ys : List (BitVec 64)) :
+    word8Array a (xs ++ ys) =
+      (word8Array a xs ⋆ word8Array (a + BitVec.ofNat 64 (8 * xs.length)) ys) := by
+  induction xs generalizing a with
+  | nil => simp [emp_sep]
+  | cons x xs ih =>
+    rw [List.cons_append, word8Array_cons, word8Array_cons, ih, ← sep_assoc, List.length_cons]
+    congr 2; exact BitVec.eq_of_toNat_eq (by grind)
+
+theorem int4Array_append (a : BitVec 64) (xs ys : List (BitVec 64)) :
+    int4Array a (xs ++ ys) =
+      (int4Array a xs ⋆ int4Array (a + BitVec.ofNat 64 (4 * xs.length)) ys) := by
+  induction xs generalizing a with
+  | nil => simp [emp_sep]
+  | cons x xs ih =>
+    rw [List.cons_append, int4Array_cons, int4Array_cons, ih, ← sep_assoc, List.length_cons]
+    congr 2; exact BitVec.eq_of_toNat_eq (by grind)
+
+theorem byte1Array_append (a : BitVec 64) (xs ys : List (BitVec 64)) :
+    byte1Array a (xs ++ ys) =
+      (byte1Array a xs ⋆ byte1Array (a + BitVec.ofNat 64 xs.length) ys) := by
+  induction xs generalizing a with
+  | nil => simp [emp_sep]
+  | cons x xs ih =>
+    rw [List.cons_append, byte1Array_cons, byte1Array_cons, ih, ← sep_assoc, List.length_cons]
+    congr 2; exact BitVec.eq_of_toNat_eq (by grind)
+
+theorem word8Array_focus (a : BitVec 64) (xs : List (BitVec 64)) {i : Nat} (hi : i < xs.length) :
+    word8Array a xs =
+      (word8 (a + BitVec.ofNat 64 (8 * i)) xs[i] ⋆
+        (word8Array a (xs.take i) ⋆
+          word8Array (a + BitVec.ofNat 64 (8 * i) + 8) (xs.drop (i + 1)))) := by
+  conv => lhs; rw [← List.take_append_drop i xs, List.drop_eq_getElem_cons hi]
+  rw [word8Array_append, word8Array_cons, List.length_take_of_le (Nat.le_of_lt hi),
+    ← sep_assoc, sep_comm (word8Array a (xs.take i)), sep_assoc]
+
+theorem int4Array_focus (a : BitVec 64) (xs : List (BitVec 64)) {i : Nat} (hi : i < xs.length) :
+    int4Array a xs =
+      (int4 (a + BitVec.ofNat 64 (4 * i)) xs[i] ⋆
+        (int4Array a (xs.take i) ⋆
+          int4Array (a + BitVec.ofNat 64 (4 * i) + 4) (xs.drop (i + 1)))) := by
+  conv => lhs; rw [← List.take_append_drop i xs, List.drop_eq_getElem_cons hi]
+  rw [int4Array_append, int4Array_cons, List.length_take_of_le (Nat.le_of_lt hi),
+    ← sep_assoc, sep_comm (int4Array a (xs.take i)), sep_assoc]
+
+theorem int4Array_set (a : BitVec 64) (xs : List (BitVec 64)) {i : Nat} (hi : i < xs.length)
+    (v : BitVec 64) :
+    int4Array a (xs.set i v) =
+      (int4 (a + BitVec.ofNat 64 (4 * i)) v ⋆
+        (int4Array a (xs.take i) ⋆
+          int4Array (a + BitVec.ofNat 64 (4 * i) + 4) (xs.drop (i + 1)))) := by
+  rw [int4Array_focus a (xs.set i v) (i := i) (by simp [hi])]
+  simp [List.take_set_of_le (Nat.le_refl i), List.drop_set_of_lt (Nat.lt_succ_self i)]
+
+theorem byte1Array_focus (a : BitVec 64) (xs : List (BitVec 64)) {i : Nat} (hi : i < xs.length) :
+    byte1Array a xs =
+      (byte1 (a + BitVec.ofNat 64 i) xs[i] ⋆
+        (byte1Array a (xs.take i) ⋆
+          byte1Array (a + BitVec.ofNat 64 i + 1) (xs.drop (i + 1)))) := by
+  conv => lhs; rw [← List.take_append_drop i xs, List.drop_eq_getElem_cons hi]
+  rw [byte1Array_append, byte1Array_cons, List.length_take_of_le (Nat.le_of_lt hi),
+    ← sep_assoc, sep_comm (byte1Array a (xs.take i)), sep_assoc]
+
+theorem byte1Array_set (a : BitVec 64) (xs : List (BitVec 64)) {i : Nat} (hi : i < xs.length)
+    (v : BitVec 64) :
+    byte1Array a (xs.set i v) =
+      (byte1 (a + BitVec.ofNat 64 i) v ⋆
+        (byte1Array a (xs.take i) ⋆
+          byte1Array (a + BitVec.ofNat 64 i + 1) (xs.drop (i + 1)))) := by
+  rw [byte1Array_focus a (xs.set i v) (i := i) (by simp [hi])]
+  simp [List.take_set_of_le (Nat.le_refl i), List.drop_set_of_lt (Nat.lt_succ_self i)]
+
+theorem word8Array_set (a : BitVec 64) (xs : List (BitVec 64)) {i : Nat} (hi : i < xs.length)
+    (v : BitVec 64) :
+    word8Array a (xs.set i v) =
+      (word8 (a + BitVec.ofNat 64 (8 * i)) v ⋆
+        (word8Array a (xs.take i) ⋆
+          word8Array (a + BitVec.ofNat 64 (8 * i) + 8) (xs.drop (i + 1)))) := by
+  rw [word8Array_focus a (xs.set i v) (i := i) (by simp [hi])]
+  simp [List.take_set_of_le (Nat.le_refl i), List.drop_set_of_lt (Nat.lt_succ_self i)]
 
 /-! ## Cells -/
 
@@ -167,9 +327,9 @@ theorem loadb_at {a p : BitVec 64} {xs : List (BitVec 64)} (i : Nat) {R : Mem 64
     (heq : p = a + BitVec.ofNat 64 i := by rfl) :
     loadVal m i8 p = some (xs[i].setWidth 8) := heq ▸ load_byte1Array hi h
 
-theorem storeb_at {a : BitVec 64} {xs : List (BitVec 64)} (i : Nat) (p : BitVec 64) (v : BitVec 8)
-    {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length) (h : (byte1Array a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 i := by rfl) :
+theorem storeb_at {a : BitVec 64} {xs : List (BitVec 64)} (i : Nat) (p : BitVec 64)
+    (v : BitVec 8) {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length)
+    (h : (byte1Array a xs ⋆ R) m) (heq : p = a + BitVec.ofNat 64 i := by rfl) :
     storeOk m i8 p ∧ (byte1Array a (xs.set i (v.setWidth 64)) ⋆ R) (storeMem m i8 p v) :=
   heq ▸ store_byte1Array v hi h
 
@@ -212,7 +372,8 @@ theorem byte1_setWidth8 (a v : BitVec 64) :
   rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (v.toNat : Int))]
   congr 1
   simp only [Int.take, BitVec.toNat_setWidth]
-  have h1 : v.toNat % 2 ^ 8 < 2 ^ 64 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+  have h1 : v.toNat % 2 ^ 8 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
   rw [Nat.mod_eq_of_lt h1]
   exact_mod_cast (Nat.mod_mod_of_dvd v.toNat (Nat.dvd_refl (2 ^ 8)))
 
@@ -223,14 +384,16 @@ theorem int4_setWidth32 (a v : BitVec 64) :
   rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (v.toNat : Int))]
   congr 1
   simp only [Int.take, BitVec.toNat_setWidth]
-  have h1 : v.toNat % 2 ^ 32 < 2 ^ 64 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+  have h1 : v.toNat % 2 ^ 32 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
   rw [Nat.mod_eq_of_lt h1]
   exact_mod_cast (Nat.mod_mod_of_dvd v.toNat (Nat.dvd_refl (2 ^ 32)))
 
 theorem store_byte1Array64 {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} (v : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hi : i < xs.length) (h : (byte1Array a xs ⋆ R) m) :
     storeOk m i8 (a + BitVec.ofNat 64 i) ∧
-      (byte1Array a (xs.set i v) ⋆ R) (storeMem m i8 (a + BitVec.ofNat 64 i) (v.setWidth 8)) := by
+      (byte1Array a (xs.set i v) ⋆ R)
+        (storeMem m i8 (a + BitVec.ofNat 64 i) (v.setWidth 8)) := by
   obtain ⟨hok, hm'⟩ := store_byte1Array (v.setWidth 8) hi h
   refine ⟨hok, ?_⟩
   rw [byte1Array_set a xs hi, byte1_setWidth8] at hm'
@@ -267,16 +430,6 @@ theorem array64_eq_word8Array (a : BitVec 64) (xs : List (BitVec 64)) :
   | nil => rfl
   | cons x xs ih => rw [array64_cons, word8Array_cons, cell64_eq_word8, ih]
 
-end LeanQbe.T
+end
 
--- Transitional namespace alias preserving `open Kraken.Bedrock2.Test` for concurrent PRs.
-namespace Kraken.Bedrock2.Test
-export LeanQbe.Bedrock2.Test (
-  byte1 int4 word8 IsInt8 IsInt32
-  byte1Array int4Array word8Array
-  byte1Array_nil byte1Array_cons byte1Array_append byte1Array_focus byte1Array_set
-  int4Array_nil int4Array_cons int4Array_append int4Array_focus int4Array_set
-  word8Array_nil word8Array_cons word8Array_append word8Array_focus word8Array_set
-  ZeroTermInts zeroTermInts_nil zeroTermInts_cons zeroTermInts_eq_append
-  zeroTermInts_focus_elem zeroTermInts_focus_end)
-end Kraken.Bedrock2.Test
+end LeanQbe.T

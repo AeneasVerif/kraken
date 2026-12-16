@@ -333,8 +333,7 @@ private theorem semChunks_append {T : Target} {lt : LegalTarget} {exits : List S
   induction cs₁ generalizing extSigs Γ₀ with
   | nil => rfl
   | cons c rest ih =>
-    simpa only [List.cons_append, semChunks, sccChunksSigAcc] using
-      ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
+    exact ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
 
 /-- Target-generic semantic bridge: any `LinkedCertScc` whose chunk list is
 `preChunks ++ [Chunk.recBudgetSCC ext [recDemoListSumBudgetFn] hints recDemoExportBound

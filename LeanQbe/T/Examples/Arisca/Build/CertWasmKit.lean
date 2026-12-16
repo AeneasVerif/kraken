@@ -51,22 +51,37 @@ theorem arisca_raw_cov_of_chk {T : Target} {L : TargetLayout T} {lt : LegalTarge
 
 @[expose] noncomputable def mkAriscaRelinked {T : Target} {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {ext : List (SigEntry × Nat)}
     (baseCert : LinkedCert T L lt hcl ariscaModule [] [] 0 2048)
     (rawCallees : List SigEntry)
     (hcov : CalleesCover lt (chunksFns baseCert.chunks) rawCallees)
     (hagree : checkChunksExtAgreeOn rawCallees baseCert.chunks [] = true)
-    (hchk : checkChunksExt ariscaWasmFullExt
+    (hchk : checkChunksExt ext
       (relinkChunkListCover baseCert.chunks [] rawCallees hcov hagree) = true) :
-    LinkedCert T L lt hcl ariscaModule ariscaWasmFullExt [] 0 2048 :=
+    LinkedCert T L lt hcl ariscaModule ext [] 0 2048 :=
   relinkLinkedCertCover baseCert rfl [] rawCallees hcov hagree hchk
+
+theorem mkAriscaRelinked_chunks {T : Target} {L : TargetLayout T}
+    {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {ext : List (SigEntry × Nat)}
+    (baseCert : LinkedCert T L lt hcl ariscaModule [] [] 0 2048)
+    (rawCallees : List SigEntry)
+    (hcov : CalleesCover lt (chunksFns baseCert.chunks) rawCallees)
+    (hagree : checkChunksExtAgreeOn rawCallees baseCert.chunks [] = true)
+    (hchk : checkChunksExt ext
+      (relinkChunkListCover baseCert.chunks [] rawCallees hcov hagree) = true) :
+    (mkAriscaRelinked baseCert rawCallees hcov hagree hchk).chunks =
+      relinkChunkListCover baseCert.chunks [] rawCallees hcov hagree :=
+  relinkLinkedCertCover_chunks _ _ _ _ _ _ _
 
 theorem ariscaRelinked_preserves_code_bounds {T : Target} {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
+    {ext : List (SigEntry × Nat)}
     (baseCert : LinkedCert T L lt hcl ariscaModule [] [] 0 2048)
     (rawCallees : List SigEntry)
     (hcov : CalleesCover lt (chunksFns baseCert.chunks) rawCallees)
     (hagree : checkChunksExtAgreeOn rawCallees baseCert.chunks [] = true)
-    (hchk : checkChunksExt ariscaWasmFullExt
+    (hchk : checkChunksExt ext
       (relinkChunkListCover baseCert.chunks [] rawCallees hcov hagree) = true) :
     (mkAriscaRelinked baseCert rawCallees hcov hagree hchk).code = baseCert.code ∧
       (mkAriscaRelinked baseCert rawCallees hcov hagree hchk).bounds = baseCert.bounds :=

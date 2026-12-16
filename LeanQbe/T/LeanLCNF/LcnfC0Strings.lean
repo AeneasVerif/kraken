@@ -1,6 +1,5 @@
 module
 
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
@@ -19,20 +18,24 @@ fallback, BigNat/UTF-8 `next`, continuation-aware `extract`), and `.exit` panic.
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
 
-local elab "rt_r2b_c0_file!" path:str : command => do
-  if !(getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
+local syntax (name := rtR2bC0FileCmd) "rt_r2b_c0_file!" str : command
+
+private meta def elabRtR2bC0File : Lean.Elab.Command.CommandElab := fun stx => do
+  let path : Lean.TSyntax `str := ⟨stx[1]⟩
+  if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
     let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
-    Lean.modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
+    Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   let src ← IO.FS.readFile path.getString
-  elabC0Module (some `rtR2b) src (exits := ["lcnf_panic"])
+  LeanQbe.T.Frontend.C0.elabC0Module (some `rtR2b) src (exits := ["lcnf_panic"])
     (forceExpose := true) (emitWf := true)
+
+attribute [local command_elab rtR2bC0FileCmd] elabRtR2bC0File
+
+@[expose] public section
 
 rt_r2b_c0_file! "LeanQbe/T/LeanLCNF/c0/lcnf_c0_strings.c"
 
@@ -79,5 +82,7 @@ theorem rtR2b_fns_wf : ∀ f ∈ rtR2bMod.fns, f.Wf := by
 /-- Check that `rtR2bMod` passes `Module.checkAcyclic`. -/
 theorem rtR2b_checkAcyclic : rtR2bMod.checkAcyclic = true := by
   decide +kernel
+
+end
 
 end LeanQbe.T.LeanLCNF

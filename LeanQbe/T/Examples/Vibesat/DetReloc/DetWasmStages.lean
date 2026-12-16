@@ -33,7 +33,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std Std.Internal.Sat Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil

@@ -31,7 +31,8 @@ into a closed SysV x86-64 certificate `fullCert` (`entry stack bound = 1768 B`):
   verdict; soundness covers both `20#64` (UNSAT) and `10#64` (SAT via `kissat_check_model`).
 * **Kraken assembly-level (`step1`), NOT byte-level machine code**: Quantifies over `[hh : Host]`
   directives (`run_*` fix `fullCert.host`). Byte-image/`byteSem` bridges are in `AsmV2.lean` /
-  `ByteSem.lean`; `bv_decide_qbe` uses `_leanqbe.bv_solve.ax` outside `fullCert`.
+  `ByteSem.lean`; `bv_decide_qbe` certifies via `LeanQbe.Attest` over `bvSolveReal{X64,Arm64}`
+  (zero `_leanqbe.bv_solve.ax`).
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/

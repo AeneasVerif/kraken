@@ -603,8 +603,9 @@ where
 
 /-- Reflect and solve a preprocessed `BitVec` goal `g` with hypotheses `hypotheses`. -/
 def bvUnsatQbe (g : MVarId) (hypotheses : Array Normalize.Hyp) (ctx : TacticContext)
-    (qbeCtx : QbeContext := {}) : Grind.GrindM (Except CounterExample CegarResult) :=
-  ReifyM.run (hypotheses := hypotheses) (cfg := ctx.config) do
+    (qbeCtx : QbeContext := {}) (epr : EPR.EprBvProblem := {}) :
+    Grind.GrindM (Except CounterExample CegarResult) :=
+  ReifyM.run (hypotheses := hypotheses) (cfg := ctx.config) (epr := epr) do
     closeWithBVReflection g (cegarBlaster ctx qbeCtx)
 
 /-- Default node visit cap for bounded `BitVec` multiplication detection. -/
@@ -1005,6 +1006,8 @@ def bvDecideQbe' (target : Normalize.Target) (ctx : TacticContext)
     if qbeCtx.features.mode == .enhanced && ctx.config.acNf then
       let solvedAc ← Normalize.AC.bvMulSubtermNormalize
       if solvedAc then return .ok { lemmas := #[], proveResult? := none }
+    Normalize.normalizeEprQuantifiers
+    let epr := (← get).eprBvProblem
     let g ← Normalize.PreProcessM.getTargetMVarId
     let rawHyps ← Normalize.PreProcessM.getHyps
     let hyps ←
@@ -1012,7 +1015,7 @@ def bvDecideQbe' (target : Normalize.Target) (ctx : TacticContext)
         g.withContext <| elimSignExtendConds rawHyps
       else
         pure rawHyps
-    bvUnsatQbe g hyps ctx qbeCtx
+    bvUnsatQbe g hyps ctx qbeCtx epr
 
 private def plainGrindMethodsRef : Grind.MethodsRef :=
   ({} : Grind.Methods).toMethodsRef

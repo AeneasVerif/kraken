@@ -40,6 +40,11 @@ Correctness (`LeanQbe/T/MemLoadLemmas.lean`): `Func.memLoad_wf`, `Func.memLoad_s
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 @[expose] public section
 
@@ -53,9 +58,10 @@ inductive LowView (V : Ty → Type) : Ty → Type
   | bits (lw mw : Nat) (out : Arg V (.bits lw)) (key : FKey (.bits lw)) : LowView V (.bits mw)
 
 /-- Retype a `LowView` onto a wider bitvector width `.bits mw`. -/
-def LowView.castTy {V : Ty → Type} : {t : Ty} → LowView V t → (mw : Nat) →
-    Option (LowView V (.bits mw))
-  | .bits _, .bits lw _ lout lkey, mw => some (.bits lw mw lout lkey)
+def LowView.castTy {V : Ty → Type} {t : Ty} (lv : LowView V t) (mw : Nat) :
+    Option (LowView V (.bits mw)) :=
+  LowView.casesOn (motive := fun _ _ => Option (LowView V (.bits mw))) lv
+    fun lw _ lout lkey => some (.bits lw mw lout lkey)
 
 /-- Input value representation in `memLoad`: replacement operand paired with symbolic `FKey`
 and optional narrow low-bit provenance. -/
@@ -69,72 +75,95 @@ def MVal.fresh {V : Ty → Type} {t : Ty} (v : V t) (next : Nat) : MVal V t :=
   ⟨.var v, .var next, none⟩
 
 /-- Output operand of an `Arg (MVal V) t`. -/
-def Arg.mout {V : Ty → Type} {t : Ty} : Arg (MVal V) t → Arg V t
-  | .var m => m.out
-  | .imm c => .imm c
+def Arg.mout {V : Ty → Type} {t : Ty} (a : Arg (MVal V) t) : Arg V t :=
+  Arg.casesOn a (fun m => m.out) .imm
 
 /-- Symbolic key of an `Arg (MVal V) t`. -/
-def Arg.mkey {V : Ty → Type} {t : Ty} : Arg (MVal V) t → FKey t
-  | .var m => m.key
-  | .imm c => .imm c
+def Arg.mkey {V : Ty → Type} {t : Ty} (a : Arg (MVal V) t) : FKey t :=
+  Arg.casesOn a (fun m => m.key) .imm
 
 /-- Narrow low-bit provenance of an `Arg (MVal V) t`. -/
-def Arg.mlow {V : Ty → Type} {t : Ty} : Arg (MVal V) t → Option (LowView V t)
-  | .var m => m.low
-  | .imm _ => none
+def Arg.mlow {V : Ty → Type} {t : Ty} (a : Arg (MVal V) t) : Option (LowView V t) :=
+  Arg.casesOn a (fun m => m.low) (fun _ => none)
 
 /-- Compute narrow low-bit provenance for a widening `zext`/`sext` when byte-aligned. -/
 def extLowView {V : Ty → Type} (m n : Nat) (x : Arg (MVal V) (.bits m)) :
     Option (LowView V (.bits n)) :=
   if m ≤ n && 0 < n && n == 8 * (Ty.bits n).bytes then
-    match x.mlow with
-    | some lv => lv.castTy n
-    | none =>
-      if 0 < m && m == 8 * (Ty.bits m).bytes then some (.bits m n x.mout x.mkey)
-      else none
+    Option.casesOn x.mlow
+      (if 0 < m && m == 8 * (Ty.bits m).bytes then some (.bits m n x.mout x.mkey) else none)
+      fun lv => lv.castTy n
   else none
 
 /-- Compute optional narrow low-bit provenance for a single-result `.let_` operation. -/
 def lowOfOp {V : Ty → Type} {t : Ty} {sig : List Ty}
     (code : OpCode sig [t]) (args : Tup (Arg (MVal V)) sig) : Option (LowView V t) :=
-  match code with
-  | .copy _ => let (x, ()) := args; x.mlow
-  | .zext m n => let (x, ()) := args; extLowView m n x
-  | .sext m n => let (x, ()) := args; extLowView m n x
-  | _ => none
+  let R (s r : List Ty) := Tup (Arg (MVal V)) s → r = [t] → Option (LowView V t)
+  let na {s r : List Ty} : R s r := fun _ _ => none
+  let t1 : ∀ u, R [u] [u] := fun _ => na
+  let t2 : ∀ u, R [u, u] [u] := fun _ => na
+  let b1 : ∀ n, R [.bits n] [.bits n] := fun _ => na
+  let b2 : ∀ n, R [.bits n, .bits n] [.bits n] := fun _ => na
+  let onCopy (u : Ty) (a : Tup (Arg (MVal V)) [u]) (h : [u] = [t]) : Option (LowView V t) :=
+    (List.cons.inj h).1 ▸ a.1.mlow
+  let onExt (m n : Nat) (a : Tup (Arg (MVal V)) [.bits m]) (h : [.bits n] = [t]) :
+      Option (LowView V t) :=
+    (List.cons.inj h).1 ▸ extLowView m n a.1
+  OpCode.casesOn (motive := fun s r _ => R s r) code
+    onCopy t2 t2 t2 t1 t2 t2 t2 t1 (fun _ _ => na) t2 t2 t2 t2 t2
+    (fun _ => na) (fun _ => na) t1 b1 b1 b1 b1 b1
+    (fun _ _ _ _ => na) (fun _ => na) (fun _ _ _ => na)
+    onExt onExt (fun _ _ => na) (fun _ => na) (fun _ => na) (fun _ => na) (fun _ => na)
+    (fun _ => na) b2 b2 b2 b2 b2 b2 b2 b2
+    (fun _ _ => na) (fun _ _ => na) (fun _ _ _ => na)
+    (fun _ _ => na) t2 (fun _ _ => na) (fun _ _ => na) na na na
+    (fun _ _ => na) (fun _ => na) (fun _ _ => na) (fun _ _ _ => na) (fun _ _ _ => na)
+    (fun _ _ => na) (fun _ _ => na)
+    t2 t2 t2 t2 (fun _ => na) t1 t1 t1 (fun _ _ _ _ => na)
+    (fun _ _ => na) (fun _ _ => na) (fun _ _ => na) (fun _ _ => na) (fun _ _ => na)
+    (fun _ _ => na) (fun _ => na) t1 args rfl
 
 /-- Wrap bound output variables `xs : Tup V ts` into fresh `MVal V`s starting at `next`. -/
 abbrev freshMVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tup (MVal V) ts :=
   tupFreshWith fun x next => MVal.fresh x next
 
 /-- Build `MVal V` binders for `.let_` results, propagating `lowOfOp` for single-result ops. -/
-def letMVals {V : Ty → Type} {sig : List Ty} : (ts : List Ty) → Tup V ts → Nat →
-    OpCode sig ts → Tup (Arg (MVal V)) sig → Tup (MVal V) ts
-  | [], (), _, _, _ => ()
-  | [_], (x, ()), next, code, args => (⟨.var x, .var next, lowOfOp code args⟩, ())
-  | t₁ :: t₂ :: ts, xs, next, _, _ => freshMVals (t₁ :: t₂ :: ts) xs next
+def letMVals {V : Ty → Type} {sig : List Ty} (ts : List Ty) : Tup V ts → Nat →
+    OpCode sig ts → Tup (Arg (MVal V)) sig → Tup (MVal V) ts :=
+  List.casesOn (motive := fun ts =>
+      Tup V ts → Nat → OpCode sig ts → Tup (Arg (MVal V)) sig → Tup (MVal V) ts) ts
+    (fun _ _ _ _ => ())
+    fun t₁ rest =>
+      List.casesOn (motive := fun rest =>
+          Tup V (t₁ :: rest) → Nat → OpCode sig (t₁ :: rest) → Tup (Arg (MVal V)) sig →
+          Tup (MVal V) (t₁ :: rest)) rest
+        (fun xs next code args => (⟨.var xs.1, .var next, lowOfOp code args⟩, ()))
+        (fun t₂ rest' xs next _ _ => freshMVals (t₁ :: t₂ :: rest') xs next)
 
 /-- Map `Arg.mout` across an operand tuple. -/
 abbrev tupMOut {V : Ty → Type} : {ts : List Ty} → Tup (Arg (MVal V)) ts → Tup (Arg V) ts :=
   tupMapArg fun _ => Arg.mout
 
 /-- Extract symbolic keys across an operand tuple. -/
-def tupMKey {V : Ty → Type} : {ts : List Ty} → Tup (Arg (MVal V)) ts → Tup FKey ts
-  | [], () => ()
-  | _ :: _, (a, as) => (a.mkey, tupMKey as)
+def tupMKey {V : Ty → Type} {ts : List Ty} : Tup (Arg (MVal V)) ts → Tup FKey ts :=
+  List.casesOn (motive := fun ts => Tup (Arg (MVal V)) ts → Tup FKey ts) ts
+    (fun _ => ())
+    (fun _ _ p => (p.1.mkey, tupMKey p.2))
+termination_by structural ts
 
 /-- Fast kernel-reducible boolean equality on `FKey i64`. -/
-def fkey64Beq : FKey i64 → FKey i64 → Bool
-  | .var i, .var j => i == j
-  | .imm a, .imm b => a == b
-  | _, _ => false
+def fkey64Beq (a b : FKey i64) : Bool :=
+  Arg.casesOn a
+    (fun i => Arg.casesOn b (fun j => i == j) (fun _ => false))
+    (fun x => Arg.casesOn b (fun _ => false) (fun y => x == y))
 
 /-- Fast kernel-reducible boolean equality on `FKey (.bits 32)`. -/
-def fkey32Beq : FKey (.bits 32) → FKey (.bits 32) → Bool
-  | .var i, .var j => i == j
-  | .imm a, .imm b => a == b
-  | _, _ => false
+def fkey32Beq (a b : FKey (.bits 32)) : Bool :=
+  Arg.casesOn a
+    (fun i => Arg.casesOn b (fun j => i == j) (fun _ => false))
+    (fun x => Arg.casesOn b (fun _ => false) (fun y => x == y))
 
+set_option genInjectivity true in
 /-- Symbolic index expression tracked for `(base, idx, scale, off)` addressing. -/
 inductive IdxKey : Type
   | none : IdxKey
@@ -143,13 +172,15 @@ inductive IdxKey : Type
   | sext32 (k : FKey (.bits 32)) : IdxKey
 
 /-- Fast kernel-reducible boolean equality on `IdxKey`. -/
-def idxKeyBeq : IdxKey → IdxKey → Bool
-  | .none, .none => true
-  | .k64 a, .k64 b => fkey64Beq a b
-  | .zext32 a, .zext32 b => fkey32Beq a b
-  | .sext32 a, .sext32 b => fkey32Beq a b
-  | _, _ => false
+def idxKeyBeq (a b : IdxKey) : Bool :=
+  let f1 {α : Type} : α → Bool := fun _ => false
+  IdxKey.casesOn a
+    (IdxKey.casesOn b true f1 f1 f1)
+    (fun x => IdxKey.casesOn b false (fun y => fkey64Beq x y) f1 f1)
+    (fun x => IdxKey.casesOn b false f1 (fun y => fkey32Beq x y) f1)
+    (fun x => IdxKey.casesOn b false f1 f1 (fun y => fkey32Beq x y))
 
+set_option genInjectivity true in
 /-- Symbolic indexed address key representing `base + idx * scale + off`. -/
 structure MemAddrKey : Type where
   base : FKey i64
@@ -182,9 +213,10 @@ structure BaseOffEntry : Type where
 abbrev BaseOffMap := Trie BaseOffEntry
 
 /-- Resolve an `i64` symbolic key against `baseOff` to its `BaseOffEntry`. -/
-def resolveEntry (baseOff : BaseOffMap) : FKey i64 → BaseOffEntry
-  | .var i => baseOff.getD i ⟨.var i, .k64 (.var i)⟩
-  | .imm c => ⟨.const c, if c == 0#64 then .none else .k64 (.imm c)⟩
+def resolveEntry (baseOff : BaseOffMap) (k : FKey i64) : BaseOffEntry :=
+  Arg.casesOn k
+    (fun i => baseOff.getD i ⟨.var i, .k64 (.var i)⟩)
+    (fun c => ⟨.const c, if c == 0#64 then .none else .k64 (.imm c)⟩)
 
 /-- Resolve an `i64` symbolic key against `baseOff` to its `MemAddrKey`. -/
 def resolveKey (baseOff : BaseOffMap) (k : FKey i64) : MemAddrKey :=
@@ -207,12 +239,14 @@ def addAddr (baseOff : BaseOffMap) (x y : FKey i64) : Option MemAddrKey :=
   else if a₂.scale == 0#64 && fkey64Beq a₁.base (.imm 0#64) then
     some ⟨a₂.base, a₁.idx, a₁.scale, a₁.off + a₂.off⟩
   else if a₁.scale == 0#64 && a₂.scale == 0#64 then
-    match a₁.base, a₂.base with
-    | .var v₁, .var v₂ =>
-      if v₁ < v₂ then some ⟨.var v₁, resolveIdx baseOff (.var v₂), 1#64, a₁.off + a₂.off⟩
-      else if v₂ < v₁ then some ⟨.var v₂, resolveIdx baseOff (.var v₁), 1#64, a₁.off + a₂.off⟩
-      else some ⟨.imm 0#64, resolveIdx baseOff (.var v₁), 2#64, a₁.off + a₂.off⟩
-    | _, _ => none
+    Arg.casesOn a₁.base
+      (fun v₁ => Arg.casesOn a₂.base
+        (fun v₂ =>
+          if v₁ < v₂ then some ⟨.var v₁, resolveIdx baseOff (.var v₂), 1#64, a₁.off + a₂.off⟩
+          else if v₂ < v₁ then some ⟨.var v₂, resolveIdx baseOff (.var v₁), 1#64, a₁.off + a₂.off⟩
+          else some ⟨.imm 0#64, resolveIdx baseOff (.var v₁), 2#64, a₁.off + a₂.off⟩)
+        (fun _ => none))
+      (fun _ => none)
   else none
 
 /-- Combine two `i64` keys under subtraction into an `MemAddrKey` when RHS is constant. -/
@@ -238,9 +272,8 @@ def scaleAddr (baseOff : BaseOffMap) (arg : FKey i64) (d : BitVec 64) : Option M
     else none
 
 /-- Insert `ak` with fresh self-index `.k64 (.var next)` into `baseOff` when `some`. -/
-def insertAddrOpt (next : Nat) (baseOff : BaseOffMap) : Option MemAddrKey → BaseOffMap
-  | some ak => baseOff.insert next ⟨ak, .k64 (.var next)⟩
-  | none => baseOff
+def insertAddrOpt (next : Nat) (baseOff : BaseOffMap) (ak? : Option MemAddrKey) : BaseOffMap :=
+  Option.casesOn ak? baseOff fun ak => baseOff.insert next ⟨ak, .k64 (.var next)⟩
 
 /-- Update `baseOff` for `sig = [i64, i64]`, `ts = [i64]` using `DecidableEq` dispatch. -/
 def stepBaseOff2 (next : Nat) (baseOff : BaseOffMap)
@@ -248,15 +281,13 @@ def stepBaseOff2 (next : Nat) (baseOff : BaseOffMap)
   if code = .add i64 then insertAddrOpt next baseOff (addAddr baseOff x y)
   else if code = .sub i64 then insertAddrOpt next baseOff (subAddr baseOff x y)
   else if code = .mul i64 then
-    let ak? := match y with
-      | .imm d => scaleAddr baseOff x d
-      | .var _ => match x with | .imm d => scaleAddr baseOff y d | .var _ => none
+    let ak? := Arg.casesOn y
+      (fun _ => Arg.casesOn x (fun _ => none) (fun d => scaleAddr baseOff y d))
+      (fun d => scaleAddr baseOff x d)
     insertAddrOpt next baseOff ak?
   else if code = .shl i64 then
-    match y with
-    | .imm k =>
+    Arg.casesOn y (fun _ => baseOff) fun k =>
       insertAddrOpt next baseOff (scaleAddr baseOff x (BitVec.twoPow 64 (k.toNat % 64)))
-    | .var _ => baseOff
   else baseOff
 
 /-- Update `baseOff` across one `let_` binding using symbolic operand keys `kargs`. -/
@@ -264,14 +295,13 @@ def stepBaseOff (next : Nat) (baseOff : BaseOffMap)
     {sig ts : List Ty} (code : OpCode sig ts) (kargs : Tup FKey sig) : BaseOffMap :=
   if hs : sig = [i64, i64] then
     if ht : ts = [i64] then
-      let (x, y, ()) := hs ▸ kargs
-      stepBaseOff2 next baseOff (hs ▸ ht ▸ code) x y
+      let p := hs ▸ kargs
+      stepBaseOff2 next baseOff (hs ▸ ht ▸ code) p.1 p.2.1
     else baseOff
   else if hs : sig = [i64] then
     if ht : ts = [i64] then
       if (hs ▸ ht ▸ code) = .copy i64 then
-        let (x, ()) := hs ▸ kargs
-        baseOff.insert next (resolveEntry baseOff x)
+        baseOff.insert next (resolveEntry baseOff (hs ▸ kargs).1)
       else baseOff
     else baseOff
   else if hs : sig = [.bits 32] then
@@ -313,23 +343,32 @@ def filterCacheWrite {V : Ty → Type} (ak : MemAddrKey) (bytes : Nat)
 when `[ak.off, ak.off + (Ty.bits nw).bytes) ⊆ [e.ak.off, e.ak.off + e.ty.bytes)`. -/
 def matchImmSubword {V : Ty → Type} (ak : MemAddrKey) (t : Ty) (e : CacheEntry V) :
     Option (MVal V t) :=
-  match e.ty, e.val, t with
-  | .bits mw, .imm c, .bits nw =>
-    if 0 < mw && mw == 8 * e.ty.bytes && 0 < nw && nw == 8 * (Ty.bits nw).bytes &&
-       e.ak.sameBase ak && e.ak.off.toNat ≤ ak.off.toNat &&
-       ak.off.toNat + (Ty.bits nw).bytes ≤ e.ak.off.toNat + e.ty.bytes &&
-       e.ak.off.toNat + e.ty.bytes ≤ 2 ^ 64 then
-      let sh := 8 * (ak.off.toNat - e.ak.off.toNat)
-      let c' : BitVec nw := (c >>> sh).setWidth nw
-      some ⟨.imm c', .imm c', none⟩
-    else none
-  | _, _, _ => none
+  Ty.casesOn (motive := fun ty => Arg V ty → Option (MVal V t)) e.ty
+    (fun _ => none)
+    (fun mw val => Arg.casesOn val (fun _ => none) fun c =>
+      Ty.casesOn (motive := fun t => Option (MVal V t)) t
+        none
+        (fun nw =>
+          if 0 < mw && mw == 8 * (Ty.bits mw).bytes && 0 < nw && nw == 8 * (Ty.bits nw).bytes &&
+             e.ak.sameBase ak && e.ak.off.toNat ≤ ak.off.toNat &&
+             ak.off.toNat + (Ty.bits nw).bytes ≤ e.ak.off.toNat + (Ty.bits mw).bytes &&
+             e.ak.off.toNat + (Ty.bits mw).bytes ≤ 2 ^ 64 then
+            let sh := 8 * (ak.off.toNat - e.ak.off.toNat)
+            let c' : BitVec nw := (c >>> sh).setWidth nw
+            some ⟨.imm c', .imm c', none⟩
+          else none)
+        (fun _ => none) (fun _ _ => none))
+    (fun _ _ => none) (fun _ _ _ => none) e.val
 
 /-- Match offset-0 `LowView` provenance against requested bitvector load type `t`. -/
-def matchLowView {V : Ty → Type} : {ty : Ty} → Option (LowView V ty) → (t : Ty) → Option (MVal V t)
-  | _, some (.bits lw _ lout lkey), .bits nw =>
-    if hlw : lw = nw then some ⟨hlw ▸ lout, hlw ▸ lkey, none⟩ else none
-  | _, _, _ => none
+def matchLowView {V : Ty → Type} {ty : Ty} (lv? : Option (LowView V ty)) (t : Ty) :
+    Option (MVal V t) :=
+  Option.casesOn lv? none fun lv =>
+    LowView.casesOn (motive := fun _ _ => Option (MVal V t)) lv fun lw _ lout lkey =>
+      Ty.casesOn (motive := fun t => Option (MVal V t)) t
+        none
+        (fun nw => if hlw : lw = nw then some ⟨hlw ▸ lout, hlw ▸ lkey, none⟩ else none)
+        (fun _ => none) (fun _ _ => none)
 
 /-- Attempt exact, offset-0 `LowView`, or immediate byte-slice forwarding from one entry `e`. -/
 def matchCacheEntry {V : Ty → Type} (ak : MemAddrKey) (t : Ty) (e : CacheEntry V) :
@@ -337,20 +376,15 @@ def matchCacheEntry {V : Ty → Type} (ak : MemAddrKey) (t : Ty) (e : CacheEntry
   if e.ak.beq ak then
     match tyDecEq e.ty t with
     | isTrue h => some ⟨h ▸ e.val, h ▸ e.valKey, h ▸ e.low⟩
-    | isFalse _ =>
-      match matchLowView e.low t with
-      | some mv => some mv
-      | none => matchImmSubword ak t e
+    | isFalse _ => Option.casesOn (matchLowView e.low t) (matchImmSubword ak t e) some
   else matchImmSubword ak t e
 
 /-- Look up a dominating cache entry matching `(ak, t)` (exact or subword). -/
-def lookupCache {V : Ty → Type} (ak : MemAddrKey) (t : Ty) :
-    List (CacheEntry V) → Option (MVal V t)
-  | [] => none
-  | e :: rest =>
-    match matchCacheEntry ak t e with
-    | some mv => some mv
-    | none => lookupCache ak t rest
+def lookupCache {V : Ty → Type} (ak : MemAddrKey) (t : Ty)
+    (cache : List (CacheEntry V)) : Option (MVal V t) :=
+  List.casesOn cache none fun e rest =>
+    Option.casesOn (matchCacheEntry ak t e) (lookupCache ak t rest) some
+termination_by structural cache
 
 /-! ## Phase 1: conservative may-store / may-call group summaries at `(K, KL)` -/
 
@@ -368,20 +402,18 @@ inductive MemSummary : Type
 def MemSummary.empty : MemSummary := .exact []
 
 /-- Record a `.store` write span into a `MemSummary`. -/
-def MemSummary.addWrite (w : WriteSpan) : MemSummary → MemSummary
-  | .unknown => .unknown
-  | .exact ws => .exact (w :: ws)
+def MemSummary.addWrite (w : WriteSpan) (s : MemSummary) : MemSummary :=
+  MemSummary.casesOn s (fun ws => .exact (w :: ws)) .unknown
 
 /-- Join two `MemSummary` values conservatively. -/
-def MemSummary.join : MemSummary → MemSummary → MemSummary
-  | .unknown, _ | _, .unknown => .unknown
-  | .exact ws₁, .exact ws₂ => .exact (ws₁ ++ ws₂)
+def MemSummary.join (s₁ s₂ : MemSummary) : MemSummary :=
+  MemSummary.casesOn s₁
+    (fun ws₁ => MemSummary.casesOn s₂ (fun ws₂ => .exact (ws₁ ++ ws₂)) .unknown)
+    .unknown
 
 /-- True iff entry `e` is provably disjoint from every write in `s` (and `s` has no `.call`). -/
 def summaryDisjointEntry (s : MemSummary) {V : Ty → Type} (e : CacheEntry V) : Bool :=
-  match s with
-  | .unknown => false
-  | .exact ws => ws.all fun w => entryDisjointWrite w.ak w.bytes e
+  MemSummary.casesOn s (fun ws => ws.all fun w => entryDisjointWrite w.ak w.bytes e) false
 
 /-- Filter `cache` keeping only entries preserved across summary `s`. -/
 def filterCacheSummary {V : Ty → Type} (s : MemSummary) (cache : List (CacheEntry V)) :
@@ -389,30 +421,26 @@ def filterCacheSummary {V : Ty → Type} (s : MemSummary) (cache : List (CacheEn
   cache.filter (summaryDisjointEntry s)
 
 /-- Kernel-reducible check that all variable levels in `IdxKey` are `< next`. -/
-def IdxKey.fltBool (next : Nat) : IdxKey → Bool
-  | .none => true
-  | .k64 (.var i) | .zext32 (.var i) | .sext32 (.var i) => i < next
-  | .k64 (.imm _) | .zext32 (.imm _) | .sext32 (.imm _) => true
+def IdxKey.fltBool (next : Nat) (ik : IdxKey) : Bool :=
+  let chk {t : Ty} (k : FKey t) : Bool := Arg.casesOn k (fun i => i < next) (fun _ => true)
+  IdxKey.casesOn ik true chk chk chk
 
 /-- Kernel-reducible check that all variable levels in `MemAddrKey` are `< next`. -/
 def MemAddrKey.fltBool (next : Nat) (ak : MemAddrKey) : Bool :=
-  (match ak.base with | .var i => i < next | .imm _ => true) && ak.idx.fltBool next
+  (Arg.casesOn ak.base (fun i => i < next) (fun _ => true)) && ak.idx.fltBool next
 
 /-- Map `f` over all stored values in a `Trie`. -/
-def trieMap {α β : Type} (f : α → β) : Trie α → Trie β
-  | .empty => .empty
-  | .node v e o => .node (v.map f) (trieMap f e) (trieMap f o)
+def trieMap {α β : Type} (f : α → β) (t : Trie α) : Trie β :=
+  Trie.casesOn t .empty fun v e o => .node (v.map f) (trieMap f e) (trieMap f o)
+termination_by structural t
 
 /-- Structural union of two `Trie`s combining colliding keys with `f` (`rfl`-safe). -/
-def trieMergeWith {α : Type} (f : α → α → α) : Trie α → Trie α → Trie α
-  | .empty, t => t
-  | t, .empty => t
-  | .node (some a) e₁ o₁, .node (some b) e₂ o₂ =>
-    .node (some (f a b)) (trieMergeWith f e₁ e₂) (trieMergeWith f o₁ o₂)
-  | .node (some a) e₁ o₁, .node none e₂ o₂ =>
-    .node (some a) (trieMergeWith f e₁ e₂) (trieMergeWith f o₁ o₂)
-  | .node none e₁ o₁, .node b e₂ o₂ =>
-    .node b (trieMergeWith f e₁ e₂) (trieMergeWith f o₁ o₂)
+def trieMergeWith {α : Type} (f : α → α → α) (t₁ t₂ : Trie α) : Trie α :=
+  Trie.casesOn t₁ t₂ fun v₁ e₁ o₁ =>
+    Trie.casesOn t₂ (.node v₁ e₁ o₁) fun v₂ e₂ o₂ =>
+      let v := Option.casesOn v₁ v₂ fun a => Option.casesOn v₂ (some a) fun b => some (f a b)
+      .node v (trieMergeWith f e₁ e₂) (trieMergeWith f o₁ o₂)
+termination_by structural t₁
 
 /-- Erase consecutive keys `[nl, nl + count)` from a `Trie`. -/
 def trieEraseRange {α : Type} (nl : Nat) : Nat → Trie α → Trie α
@@ -430,9 +458,7 @@ def stepImmStore (ak : MemAddrKey) {t : Ty} (v : Arg K t)
     (immCache : List SymImmEntry) : List SymImmEntry :=
   let kept := immCache.filter fun e =>
     e.ak.sameBase ak && spanDisjoint ak.off t.bytes e.ak.off e.ty.bytes
-  match v with
-  | .imm c => if t.bytes ≤ 2 ^ 64 then ⟨ak, t, c⟩ :: kept else kept
-  | .var _ => kept
+  Arg.casesOn v (fun _ => kept) fun c => if t.bytes ≤ 2 ^ 64 then ⟨ak, t, c⟩ :: kept else kept
 
 /-- Prepend symbolic immediate store facts to a `CacheEntry` list. -/
 def seedImmCache {V : Ty → Type} (extra : List SymImmEntry)
@@ -455,17 +481,17 @@ structure BlockEntryPlan : Type where
 
 /-- Scan `rbs` (indexed from `idx`) for a unique block `p ≠ targetIdx`
 jumping to `nl + targetIdx`. -/
-def uniqueOtherPredAux (nl targetIdx : Nat) :
-    Nat → List (Trie ReachTarget) → Option (Nat × ReachTarget) → Option (Nat × ReachTarget)
-  | _, [], acc => acc
-  | p, rb :: rest, acc =>
-    match rb.find? (nl + targetIdx) with
-    | none => uniqueOtherPredAux nl targetIdx (p + 1) rest acc
-    | some rt =>
-      if p == targetIdx then none
-      else match acc with
-        | none => uniqueOtherPredAux nl targetIdx (p + 1) rest (some (p, rt))
-        | some _ => none
+def uniqueOtherPredAux (nl targetIdx p : Nat) (rbs : List (Trie ReachTarget))
+    (acc : Option (Nat × ReachTarget)) : Option (Nat × ReachTarget) :=
+  List.casesOn rbs acc fun rb rest =>
+    Option.casesOn (rb.find? (nl + targetIdx))
+      (uniqueOtherPredAux nl targetIdx (p + 1) rest acc)
+      fun rt =>
+        if p == targetIdx then none
+        else Option.casesOn acc
+          (uniqueOtherPredAux nl targetIdx (p + 1) rest (some (p, rt)))
+          (fun _ => none)
+termination_by structural rbs
 
 /-- Entry plan for block `i` (Case A: entry-only from `k`; Case B: single Case A/C in-group pred;
 Case C: conservative `sb.join sk`). -/
@@ -506,12 +532,12 @@ end
 
 /-- Wrap every block summary tree in `bs` with its computed `BlockEntryPlan`. -/
 def wrapGroupBlocks (next nl : Nat) (rk rbAll : Trie ReachTarget) (sb sk : MemSummary)
-    (blockRBs : List (Trie ReachTarget)) : Nat → MemSumBlocks → MemSumBlocks
-  | _, .nil => .nil
-  | i, .cons hd tl =>
+    (blockRBs : List (Trie ReachTarget)) (i : Nat) (bs : MemSumBlocks) : MemSumBlocks :=
+  MemSumBlocks.casesOn bs .nil fun hd tl =>
     let plan := planForBlock next nl rk rbAll sb sk blockRBs i
     .cons (.blockSeed plan.preSum plan.extra hd)
       (wrapGroupBlocks next nl rk rbAll sb sk blockRBs (i + 1) tl)
+termination_by structural bs
 
 /-- Compute combined group reach map (joining `sb.join sk` for outer labels reachable from `bodies`,
 keeping `rk` for all other outer labels, and erasing inner labels `[nl, nl + sig.length)`). -/
@@ -523,184 +549,193 @@ def combineGroupReach (nl sigLen : Nat) (sb sk : MemSummary)
 mutual
 /-- Compute conservative may-store/may-call summary, reach map, and tree over `Expr K KL`. -/
 def analyzeMem {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
-    (immCache : List SymImmEntry) :
-    Expr K KL rs → MemSummary × Trie ReachTarget × MemSumTree
-  | .let_ (ts := ts) op k =>
-    let baseOff' := stepBaseOff next baseOff op.code op.args
-    let (s, r, kt) := analyzeMem (next + ts.length) nl baseOff' immCache (k (Tup.levels ts next))
-    (s, r, .node1 kt)
-  | .roAddr _ k | .fnAddr _ k | .load _ _ k =>
-    let (s, r, kt) := analyzeMem (next + 1) nl baseOff immCache (k next)
-    (s, r, .node1 kt)
-  | .store (t := t) v a k =>
-    let ak := resolveKey baseOff a
-    let immCache' := stepImmStore ak v immCache
-    let (s, r, kt) := analyzeMem next nl baseOff immCache' k
-    let w : WriteSpan := ⟨ak, t.bytes⟩
-    (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
-  | .call _ (bs := bs) _ k _ =>
-    let (_, r, kt) := analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))
-    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
-  | .callTable _ (bs := bs) _ _ k =>
-    let (_, r, kt) := analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))
-    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
-  | .callInd _ (bs := bs) _ k =>
-    let (_, r, kt) := analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))
-    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
-  | .stackalloc _ _ (ts := ts) body k =>
-    let (_, _, ktb) := analyzeMem (next + 1) 1 baseOff [] (body next 0)
-    let (_, r, ktk) := analyzeMem (next + ts.length) nl baseOff [] (k (Tup.levels ts next))
-    (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node2 ktb ktk)
-  | .jnz _ t e =>
-    let (st, rt, ktt) := analyzeMem next nl baseOff immCache t
-    let (se, re, kte) := analyzeMem next nl baseOff immCache e
-    (st.join se, trieMergeWith ReachTarget.join rt re, .node2 ktt kte)
-  | .jump j _ => (.empty, (Trie.empty).insert j ⟨.empty, some immCache⟩, .leaf)
-  | .ret _ | .exit _ _ | .hlt => (.empty, .empty, .leaf)
-  | .group (sig := sig) bodies k =>
-    let ls := Tup.levels sig nl
-    let nl' := nl + sig.length
-    let (sb, blockRBs, rawBs) := analyzeMemB next nl' baseOff (bodies ls)
-    let (sk, rk, kt) := analyzeMem next nl' baseOff immCache (k ls)
-    let rbAll := blockRBs.foldl (trieMergeWith ReachTarget.join) .empty
-    let bsWrapped := wrapGroupBlocks next nl rk rbAll sb sk blockRBs 0 rawBs
-    (sb.join sk, combineGroupReach nl sig.length sb sk rbAll rk, .groupNode bsWrapped kt)
+    (immCache : List SymImmEntry) (e : Expr K KL rs) :
+    MemSummary × Trie ReachTarget × MemSumTree :=
+  let mk1 (r : MemSummary × Trie ReachTarget × MemSumTree) := (r.1, r.2.1, MemSumTree.node1 r.2.2)
+  let mkCall (r : MemSummary × Trie ReachTarget × MemSumTree) :=
+    (MemSummary.unknown, trieMap (fun rt => { rt with sum := .unknown }) r.2.1,
+      MemSumTree.node1 r.2.2)
+  Expr.casesOn (motive_1 := fun _ => MemSummary × Trie ReachTarget × MemSumTree) e
+    (fun {ts} op k =>
+      let baseOff' := stepBaseOff next baseOff op.code op.args
+      mk1 (analyzeMem (next + ts.length) nl baseOff' immCache (k (Tup.levels ts next))))
+    (fun _ k => mk1 (analyzeMem (next + 1) nl baseOff immCache (k next)))
+    (fun _ k => mk1 (analyzeMem (next + 1) nl baseOff immCache (k next)))
+    (fun _ _ k => mk1 (analyzeMem (next + 1) nl baseOff immCache (k next)))
+    (fun {t} v a k =>
+      let ak := resolveKey baseOff a
+      let immCache' := stepImmStore ak v immCache
+      let r := analyzeMem next nl baseOff immCache' k
+      let w : WriteSpan := ⟨ak, t.bytes⟩
+      (MemSummary.addWrite w r.1,
+        trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r.2.1, .node1 r.2.2))
+    (fun _ _ bs _ k _ =>
+      mkCall (analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))))
+    (fun _ _ bs _ _ k =>
+      mkCall (analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))))
+    (fun _ _ bs _ k =>
+      mkCall (analyzeMem (next + bs.length) nl baseOff [] (k (Tup.levels bs next))))
+    (fun _ _ {ts} body k =>
+      let rb := analyzeMem (next + 1) 1 baseOff [] (body next 0)
+      let rk := analyzeMem (next + ts.length) nl baseOff [] (k (Tup.levels ts next))
+      (.unknown, trieMap (fun rt => { rt with sum := .unknown }) rk.2.1, .node2 rb.2.2 rk.2.2))
+    (fun _ t e =>
+      let rt := analyzeMem next nl baseOff immCache t
+      let re := analyzeMem next nl baseOff immCache e
+      (rt.1.join re.1, trieMergeWith ReachTarget.join rt.2.1 re.2.1, .node2 rt.2.2 re.2.2))
+    (fun j _ => (.empty, (Trie.empty).insert j ⟨.empty, some immCache⟩, .leaf))
+    (fun _ => (.empty, .empty, .leaf))
+    (fun _ _ _ => (.empty, .empty, .leaf))
+    (.empty, .empty, .leaf)
+    (fun {sig} bodies k =>
+      let ls := Tup.levels sig nl
+      let nl' := nl + sig.length
+      let rb := analyzeMemB next nl' baseOff (bodies ls)
+      let rk := analyzeMem next nl' baseOff immCache (k ls)
+      let rbAll := rb.2.1.foldl (trieMergeWith ReachTarget.join) .empty
+      let bsWrapped := wrapGroupBlocks next nl rk.2.1 rbAll rb.1 rk.1 rb.2.1 0 rb.2.2
+      (rb.1.join rk.1, combineGroupReach nl sig.length rb.1 rk.1 rbAll rk.2.1,
+        .groupNode bsWrapped rk.2.2))
+termination_by structural e
 
 /-- Block-list companion of `analyzeMem`. -/
-def analyzeMemB {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap) :
-    {sig : List (List Ty)} → Blocks K KL rs sig →
-    MemSummary × List (Trie ReachTarget) × MemSumBlocks
-  | _, .nil => (.empty, [], .nil)
-  | _, .cons (ts := ts) hd tl =>
-    let (sh, rh, kh) := analyzeMem (next + ts.length) nl baseOff [] (hd (Tup.levels ts next))
-    let (st, rts, kt) := analyzeMemB next nl baseOff tl
-    (sh.join st, rh :: rts, .cons kh kt)
+def analyzeMemB {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap) {sig : List (List Ty)}
+    (bs : Blocks K KL rs sig) : MemSummary × List (Trie ReachTarget) × MemSumBlocks :=
+  Blocks.casesOn (motive_2 := fun _ _ => MemSummary × List (Trie ReachTarget) × MemSumBlocks) bs
+    (.empty, [], .nil)
+    fun {ts} {_} hd tl =>
+      let rh := analyzeMem (next + ts.length) nl baseOff [] (hd (Tup.levels ts next))
+      let rt := analyzeMemB next nl baseOff tl
+      (rh.1.join rt.1, rh.2.1 :: rt.2.1, .cons rh.2.2 rt.2.2)
+termination_by structural bs
 end
 
 /-! ## Phase 2: `memLoadSweep` and `Func.memLoad` -/
 
 /-- Apply a block-entry cache seed plan if present at the root of `mst`. -/
-def applySeed {V : Ty → Type} (cache : List (CacheEntry V)) :
-    MemSumTree → List (CacheEntry V) × MemSumTree
-  | .blockSeed preSum extra body => (seedImmCache extra (filterCacheSummary preSum cache), body)
-  | mst => (cache, mst)
+def applySeed {V : Ty → Type} (cache : List (CacheEntry V)) (mst : MemSumTree) :
+    List (CacheEntry V) × MemSumTree :=
+  MemSumTree.casesOn mst (cache, .leaf) (fun k => (cache, .node1 k))
+    (fun t e => (cache, .node2 t e)) (fun bs k => (cache, .groupNode bs k))
+    fun preSum extra body => (seedImmCache extra (filterCacheSummary preSum cache), body)
 
 /-- Strip an outer `.blockSeed` wrapper without touching the cache (for `.call` flush). -/
-def mstBody : MemSumTree → MemSumTree
-  | .blockSeed _ _ body => body
-  | mst => mst
+def mstBody (mst : MemSumTree) : MemSumTree :=
+  MemSumTree.casesOn mst .leaf .node1 .node2 .groupNode fun _ _ body => body
 
 /-- Unwrap `.node1` subtree. -/
-def mstNode1 : MemSumTree → MemSumTree
-  | .node1 kt => kt
-  | _ => .leaf
+def mstNode1 (mst : MemSumTree) : MemSumTree :=
+  MemSumTree.casesOn mst .leaf id (fun _ _ => .leaf) (fun _ _ => .leaf) (fun _ _ _ => .leaf)
 
 /-- Unwrap left branch of `.node2`. -/
-def mstNode2L : MemSumTree → MemSumTree
-  | .node2 ktt _ => ktt
-  | _ => .leaf
+def mstNode2L (mst : MemSumTree) : MemSumTree :=
+  MemSumTree.casesOn mst .leaf (fun _ => .leaf) (fun ktt _ => ktt) (fun _ _ => .leaf)
+    (fun _ _ _ => .leaf)
 
 /-- Unwrap right branch of `.node2`. -/
-def mstNode2R : MemSumTree → MemSumTree
-  | .node2 _ kte => kte
-  | _ => .leaf
+def mstNode2R (mst : MemSumTree) : MemSumTree :=
+  MemSumTree.casesOn mst .leaf (fun _ => .leaf) (fun _ kte => kte) (fun _ _ => .leaf)
+    (fun _ _ _ => .leaf)
 
 /-- Unwrap `.groupNode` block trees. -/
-def mstGroupB : MemSumTree → MemSumBlocks
-  | .groupNode bs _ => bs
-  | _ => .nil
+def mstGroupB (mst : MemSumTree) : MemSumBlocks :=
+  MemSumTree.casesOn mst .nil (fun _ => .nil) (fun _ _ => .nil) (fun bs _ => bs)
+    (fun _ _ _ => .nil)
 
 /-- Unwrap `.groupNode` continuation tree. -/
-def mstGroupK : MemSumTree → MemSumTree
-  | .groupNode _ k => k
-  | _ => .leaf
+def mstGroupK (mst : MemSumTree) : MemSumTree :=
+  MemSumTree.casesOn mst .leaf (fun _ => .leaf) (fun _ _ => .leaf) (fun _ k => k)
+    (fun _ _ _ => .leaf)
 
 mutual
 /-- Lexical load-CSE and store-to-load forwarding sweep guided by `MemSumTree`. -/
 def memLoadSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (baseOff : BaseOffMap) (cache : List (CacheEntry V))
-    (mst : MemSumTree) : Expr (MVal V) L rs → Expr V L rs
-  | .let_ (ts := ts) op k =>
-    .let_ ⟨op.code, tupMOut op.args⟩ fun xs =>
-      let sc := applySeed cache mst
-      let baseOff' := stepBaseOff next baseOff op.code (tupMKey op.args)
-      memLoadSweep (next + ts.length) baseOff' sc.1 (mstNode1 sc.2)
-        (k (letMVals ts xs next op.code op.args))
-  | .roAddr sym k =>
-    .roAddr sym fun p =>
-      let sc := applySeed cache mst
-      memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k (MVal.fresh p next))
-  | .fnAddr sym k =>
-    .fnAddr sym fun p =>
-      let sc := applySeed cache mst
-      memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k (MVal.fresh p next))
-  | .load t a k =>
-    let sc := applySeed cache mst
-    let ak := resolveKey baseOff a.mkey
-    match lookupCache ak t sc.1 with
-    | some cached =>
-      memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k cached)
-    | none =>
-      .load t a.mout fun v =>
-        let cache' := ⟨ak, t, .var v, .var next, none⟩ :: sc.1
-        memLoadSweep (next + 1) baseOff cache' (mstNode1 sc.2) (k (MVal.fresh v next))
-  | .store (t := t) v a k =>
-    .store v.mout a.mout (
+    (mst : MemSumTree) (e : Expr (MVal V) L rs) : Expr V L rs :=
+  Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+    (fun {ts} op k =>
+      .let_ ⟨op.code, tupMOut op.args⟩ fun xs =>
+        let sc := applySeed cache mst
+        let baseOff' := stepBaseOff next baseOff op.code (tupMKey op.args)
+        memLoadSweep (next + ts.length) baseOff' sc.1 (mstNode1 sc.2)
+          (k (letMVals ts xs next op.code op.args)))
+    (fun sym k =>
+      .roAddr sym fun p =>
+        let sc := applySeed cache mst
+        memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k (MVal.fresh p next)))
+    (fun sym k =>
+      .fnAddr sym fun p =>
+        let sc := applySeed cache mst
+        memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k (MVal.fresh p next)))
+    (fun t a k =>
       let sc := applySeed cache mst
       let ak := resolveKey baseOff a.mkey
-      let cache' := filterCacheWrite ak t.bytes sc.1
-      let cache'' :=
-        if t.bytes ≤ 2 ^ 64 then ⟨ak, t, v.mout, v.mkey, v.mlow⟩ :: cache'
-        else cache'
-      memLoadSweep next baseOff cache'' (mstNode1 sc.2) k)
-  | .call f (bs := bs) (hint := h) args k =>
-    .call f (hint := h) (tupMOut args) fun xs =>
-      memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
-        (k (freshMVals bs xs next))
-  | .callTable tbl (bs := bs) idx args k =>
-    .callTable tbl idx.mout (tupMOut args) fun xs =>
-      memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
-        (k (freshMVals bs xs next))
-  | .callInd (bs := bs) fn args k =>
-    .callInd fn.mout (tupMOut args) fun xs =>
-      memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
-        (k (freshMVals bs xs next))
-  | .stackalloc size align (ts := ts) body k =>
-    let bodyMst := mstBody mst
-    .stackalloc size align
-      (fun p d =>
-        memLoadSweep (next + 1) baseOff [] (mstNode2L bodyMst) (body (MVal.fresh p next) d))
-      (fun xs =>
-        memLoadSweep (next + ts.length) baseOff [] (mstNode2R bodyMst)
-          (k (freshMVals ts xs next)))
-  | .jnz c t e =>
-    .jnz c.mout
-      (let sc := applySeed cache mst
-       memLoadSweep next baseOff sc.1 (mstNode2L sc.2) t)
-      (let sc := applySeed cache mst
-       memLoadSweep next baseOff sc.1 (mstNode2R sc.2) e)
-  | .jump j args => .jump j (tupMOut args)
-  | .ret vs => .ret (tupMOut vs)
-  | .exit f args => .exit f (tupMOut args)
-  | .hlt => .hlt
-  | .group bodies k =>
-    .group
-      (fun Js =>
+      Option.casesOn (lookupCache ak t sc.1)
+        (.load t a.mout fun v =>
+          let cache' := ⟨ak, t, .var v, .var next, none⟩ :: sc.1
+          memLoadSweep (next + 1) baseOff cache' (mstNode1 sc.2) (k (MVal.fresh v next)))
+        fun cached => memLoadSweep (next + 1) baseOff sc.1 (mstNode1 sc.2) (k cached))
+    (fun {t} v a k =>
+      .store v.mout a.mout (
         let sc := applySeed cache mst
-        memLoadSweepB next baseOff sc.1 (mstGroupB sc.2) (bodies Js))
-      (fun Js =>
-        let sc := applySeed cache mst
-        memLoadSweep next baseOff sc.1 (mstGroupK sc.2) (k Js))
+        let ak := resolveKey baseOff a.mkey
+        let cache' := filterCacheWrite ak t.bytes sc.1
+        let cache'' :=
+          if t.bytes ≤ 2 ^ 64 then ⟨ak, t, v.mout, v.mkey, v.mlow⟩ :: cache'
+          else cache'
+        memLoadSweep next baseOff cache'' (mstNode1 sc.2) k))
+    (fun f _ bs args k h =>
+      .call f (hint := h) (tupMOut args) fun xs =>
+        memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
+          (k (freshMVals bs xs next)))
+    (fun tbl _ bs idx args k =>
+      .callTable tbl idx.mout (tupMOut args) fun xs =>
+        memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
+          (k (freshMVals bs xs next)))
+    (fun fn _ bs args k =>
+      .callInd fn.mout (tupMOut args) fun xs =>
+        memLoadSweep (next + bs.length) baseOff [] (mstNode1 (mstBody mst))
+          (k (freshMVals bs xs next)))
+    (fun size align {ts} body k =>
+      let bodyMst := mstBody mst
+      .stackalloc size align
+        (fun p d =>
+          memLoadSweep (next + 1) baseOff [] (mstNode2L bodyMst) (body (MVal.fresh p next) d))
+        (fun xs =>
+          memLoadSweep (next + ts.length) baseOff [] (mstNode2R bodyMst)
+            (k (freshMVals ts xs next))))
+    (fun c t e =>
+      .jnz c.mout
+        (let sc := applySeed cache mst
+         memLoadSweep next baseOff sc.1 (mstNode2L sc.2) t)
+        (let sc := applySeed cache mst
+         memLoadSweep next baseOff sc.1 (mstNode2R sc.2) e))
+    (fun j args => .jump j (tupMOut args))
+    (fun vs => .ret (tupMOut vs))
+    (fun f _ args => .exit f (tupMOut args))
+    .hlt
+    (fun bodies k =>
+      .group
+        (fun Js =>
+          let sc := applySeed cache mst
+          memLoadSweepB next baseOff sc.1 (mstGroupB sc.2) (bodies Js))
+        (fun Js =>
+          let sc := applySeed cache mst
+          memLoadSweep next baseOff sc.1 (mstGroupK sc.2) (k Js)))
+termination_by structural e
 
 /-- Block-list companion of `memLoadSweep`. -/
 def memLoadSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (baseOff : BaseOffMap) (cache : List (CacheEntry V))
-    (bsMST : MemSumBlocks) : {sig : List (List Ty)} → Blocks (MVal V) L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons (ts := ts) b bs =>
-    let (kh, kt) := match bsMST with | .cons kh kt => (kh, kt) | _ => (.leaf, .nil)
-    .cons (fun xs => memLoadSweep (next + ts.length) baseOff cache kh (b (freshMVals ts xs next)))
-      (memLoadSweepB next baseOff cache kt bs)
+    (bsMST : MemSumBlocks) {sig : List (List Ty)}
+    (bs : Blocks (MVal V) L rs sig) : Blocks V L rs sig :=
+  Blocks.casesOn (motive_2 := fun s _ => Blocks V L rs s) bs .nil fun {ts} {_} b rest =>
+    let pair : MemSumTree × MemSumBlocks :=
+      MemSumBlocks.casesOn bsMST (.leaf, .nil) fun kh kt => (kh, kt)
+    .cons (fun xs =>
+        memLoadSweep (next + ts.length) baseOff cache pair.1 (b (freshMVals ts xs next)))
+      (memLoadSweepB next baseOff cache pair.2 rest)
+termination_by structural bs
 end
 
 /-- Run lexical memory load CSE and store-to-load forwarding on a closed `Func`. -/
@@ -711,9 +746,13 @@ def Func.memLoad {as rs : List Ty} (f : Func as rs) : Func as rs :=
 /-! ## `AssumeElim`: `.jnz c t .hlt → t` and `.jnz c .hlt e → e` -/
 
 /-- True iff `e` is `.hlt`. -/
-def Expr.isHlt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Bool
-  | .hlt => true
-  | _ => false
+def Expr.isHlt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (e : Expr V L rs) : Bool :=
+  let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+  Expr.casesOn (motive_1 := fun _ => Bool) e
+    (fun _ _ => false) f2 f2 (fun _ _ _ => false) (fun _ _ _ => false)
+    (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ => false)
+    (fun _ _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ => false)
+    (fun _ => false) (fun _ _ _ => false) true (fun _ _ => false)
 
 /-- Simplify `.jnz c t .hlt → t` and `.jnz c .hlt e → e`. -/
 def mkJnzAssume {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -724,31 +763,35 @@ def mkJnzAssume {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 
 mutual
 /-- Eliminate impossible branches leading to `.hlt` anywhere in `Expr`. -/
-def assumeElim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} : Expr V L rs → Expr V L rs
-  | .let_ op k => .let_ op fun xs => assumeElim (k xs)
-  | .roAddr sym k => .roAddr sym fun p => assumeElim (k p)
-  | .fnAddr sym k => .fnAddr sym fun p => assumeElim (k p)
-  | .load t a k => .load t a fun v => assumeElim (k v)
-  | .store v a k =>
-    let k' := assumeElim k
-    if k'.isHlt then .hlt else .store v a k'
-  | .call f (hint := h) args k => .call f (hint := h) args fun xs => assumeElim (k xs)
-  | .callTable tbl idx args k => .callTable tbl idx args fun xs => assumeElim (k xs)
-  | .callInd fn args k => .callInd fn args fun xs => assumeElim (k xs)
-  | .stackalloc size align body k =>
-    .stackalloc size align (fun p d => assumeElim (body p d)) (fun xs => assumeElim (k xs))
-  | .jnz c t e => mkJnzAssume c (assumeElim t) (assumeElim e)
-  | .jump j args => .jump j args
-  | .ret vs => .ret vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group bodies k => .group (fun Js => assumeElimB (bodies Js)) (fun Js => assumeElim (k Js))
+def assumeElim {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (e : Expr V L rs) : Expr V L rs :=
+  Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+    (fun op k => .let_ op fun xs => assumeElim (k xs))
+    (fun sym k => .roAddr sym fun p => assumeElim (k p))
+    (fun sym k => .fnAddr sym fun p => assumeElim (k p))
+    (fun t a k => .load t a fun v => assumeElim (k v))
+    (fun v a k =>
+      let k' := assumeElim k
+      if k'.isHlt then .hlt else .store v a k')
+    (fun f _ _ args k h => .call f (hint := h) args fun xs => assumeElim (k xs))
+    (fun tbl _ _ idx args k => .callTable tbl idx args fun xs => assumeElim (k xs))
+    (fun fn _ _ args k => .callInd fn args fun xs => assumeElim (k xs))
+    (fun size align _ body k =>
+      .stackalloc size align (fun p d => assumeElim (body p d)) (fun xs => assumeElim (k xs)))
+    (fun c t e => mkJnzAssume c (assumeElim t) (assumeElim e))
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f _ args => .exit f args)
+    .hlt
+    (fun bodies k => .group (fun Js => assumeElimB (bodies Js)) (fun Js => assumeElim (k Js)))
+termination_by structural e
 
 /-- Block-list companion of `assumeElim`. -/
-def assumeElimB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (fun xs => assumeElim (b xs)) (assumeElimB bs)
+def assumeElimB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks V L rs sig) : Blocks V L rs sig :=
+  Blocks.casesOn (motive_2 := fun s _ => Blocks V L rs s) bs .nil fun b rest =>
+    .cons (fun xs => assumeElim (b xs)) (assumeElimB rest)
+termination_by structural bs
 end
 
 /-- True iff every non-call path of `tf : TFlat rs` unconditionally reaches `.hlt`. -/
@@ -770,17 +813,11 @@ mutual
 non-call subtrees (`.let_`, `.load`, `.store`, `.group`, `.jnz`) bottom-up to `.hlt` while keeping
 `.call` intact since callees may exit abnormally via `X`. -/
 def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k =>
-    let k' := k.assumeElim
-    if k'.isHlt then .hlt else .let_ op k'
+  | .let_ op k => let k' := k.assumeElim; if k'.isHlt then .hlt else .let_ op k'
   | .roAddr sym k => .roAddr sym k.assumeElim
   | .fnAddr sym k => .fnAddr sym k.assumeElim
-  | .load t a k =>
-    let k' := k.assumeElim
-    if k'.isHlt then .hlt else .load t a k'
-  | .store v a k =>
-    let k' := k.assumeElim
-    if k'.isHlt then .hlt else .store v a k'
+  | .load t a k => let k' := k.assumeElim; if k'.isHlt then .hlt else .load t a k'
+  | .store v a k => let k' := k.assumeElim; if k'.isHlt then .hlt else .store v a k'
   | .call f bs (hint := h) args k => .call f bs (hint := h) args k.assumeElim
   | .callTable tbl bs idx args k => .callTable tbl bs idx args k.assumeElim
   | .callInd fn bs args k => .callInd fn bs args k.assumeElim
@@ -791,8 +828,7 @@ def TFlat.assumeElim {rs : List Ty} : TFlat rs → TFlat rs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group bodies k =>
-    let k' := k.assumeElim
-    if k'.isHlt then .hlt else .group bodies.assumeElim k'
+    let k' := k.assumeElim; if k'.isHlt then .hlt else .group bodies.assumeElim k'
 
 /-- Block-list companion of `TFlat.assumeElim`. -/
 def TBlocks.assumeElim {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig

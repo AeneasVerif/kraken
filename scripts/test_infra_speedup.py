@@ -173,7 +173,7 @@ class TestHubIsolationAndNoLegacy(unittest.TestCase):
         super().setUpClass()
         _install_repo_import_cache(cls)
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 14)
+        self.assertEqual(len(sh.ALL_HUBS), 16)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
@@ -1918,6 +1918,36 @@ class TestLakeExactRdepsAndM5(unittest.TestCase):
             _, hits_all = li.scan_forbidden_tokens_with_count(root)
             self.assertEqual(len(hits_all), 1)
             self.assertIn("BadOutside.lean", hits_all[0])
+
+    def test_r197_p2_audit_axioms_cache_key_includes_ir_and_std3guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "scripts").mkdir(parents=True)
+            (root / "LeanQbe" / "T" / "Native").mkdir(parents=True)
+            (root / "lean-toolchain").write_text("v4.38.0\n", encoding="utf-8")
+            (root / "scripts" / "AuditAxioms.lean").write_text("-- main v1\n", encoding="utf-8")
+            (root / "scripts" / "AuditAxiomsIR.lean").write_text("-- ir v1\n", encoding="utf-8")
+            (root / "LeanQbe" / "T" / "Native" / "Std3GuardElab.lean").write_text(
+                "-- std3 v1\n", encoding="utf-8"
+            )
+            k0 = _common.audit_axioms_cache_key(root)
+            self.assertIsNotNone(k0)
+            cli_k0 = subprocess.check_output(
+                ["python3", "-B", str(REPO_ROOT / "scripts" / "_common.py"), "audit-axioms-key", str(root)],
+                text=True,
+            ).strip()
+            self.assertEqual(k0, cli_k0)
+
+            (root / "scripts" / "AuditAxiomsIR.lean").write_text("-- ir v2\n", encoding="utf-8")
+            k_ir = _common.audit_axioms_cache_key(root)
+            self.assertNotEqual(k0, k_ir)
+
+            (root / "LeanQbe" / "T" / "Native" / "Std3GuardElab.lean").write_text(
+                "-- std3 v2\n", encoding="utf-8"
+            )
+            k_std3 = _common.audit_axioms_cache_key(root)
+            self.assertNotEqual(k_ir, k_std3)
+            self.assertNotEqual(k0, k_std3)
 
 
 if __name__ == "__main__":

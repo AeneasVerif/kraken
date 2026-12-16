@@ -101,8 +101,9 @@ bash scripts/tier1_check.sh --suite examples
   `cecRealArm64`, and otherwise uses `Pack64VM` / `.interp`. Accepted miters are certified with
   `runExec` + `unsat_of_cec_packed` (`≤ std3` plus one `LeanQbeAttest` observation axiom). The
   `.kernelOnly` policy uses only the kernel path.
-- If the CEC path does not accept, `bv_decide_qbe` continues with its default in-process Kissat
-  path (`_leanqbe.bv_solve.ax`).
+- If the CEC path does not accept, `bv_decide_qbe` continues with its default `LeanQbe.Attest`
+  Kissat path (`BvSolveRunExec` over `bvSolveBufUnit`, `≤ std3` + one `LeanQbeAttest` observation
+  axiom, zero `_leanqbe.bv_solve.ax`).
 
 ```bash
 bash bv_decide_qbe/scripts/check.sh   # includes BvDecideQbeTest/CecTest.lean

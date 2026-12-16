@@ -45,6 +45,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeUv
 public import LeanQbe.T.Examples.BRep.Proofs.MasterSoundness
 public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertMath
 public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiCertWp
+public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath
+public import LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldMath
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit
@@ -100,6 +103,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.TopoNameWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp
+public import LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.XformProdMath
+public import LeanQbe.T.Examples.BRep.Proofs.XformProdWp
 public import LeanQbe.T.Examples.BRep.Query.Build.ConstraintsSolve.Flat
 public import LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier
 public import LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory
@@ -151,6 +157,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
 public import LeanQbe.T.Examples.BRep.Ref.Dcel2D
 public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
+public import LeanQbe.T.Examples.BRep.Ref.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace
 public import LeanQbe.T.Examples.BRep.Ref.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Ref.QuadricSsi
@@ -168,6 +175,7 @@ public import LeanQbe.T.Examples.BRep.Spec.CertCheck
 public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Spec.Dcel2DCert
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiCert
+public import LeanQbe.T.Examples.BRep.Spec.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Spec.NumField
 public import LeanQbe.T.Examples.BRep.Spec.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Spec.PointInFace
@@ -182,6 +190,7 @@ public import LeanQbe.T.Examples.BRep.Spec.StepVerify
 public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
+public import LeanQbe.T.Examples.BRep.Spec.XformProd
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
 public import LeanQbe.T.Examples.BRep.Src.BivPoly
 public import LeanQbe.T.Examples.BRep.Src.Bsp3D
@@ -194,6 +203,7 @@ public import LeanQbe.T.Examples.BRep.Src.FullModule
 public import LeanQbe.T.Examples.BRep.Src.Header
 public import LeanQbe.T.Examples.BRep.Src.HeaderElab
 public import LeanQbe.T.Examples.BRep.Src.MinkowskiCert
+public import LeanQbe.T.Examples.BRep.Src.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Src.NumField
 public import LeanQbe.T.Examples.BRep.Src.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Src.PointInFace
@@ -210,6 +220,7 @@ public import LeanQbe.T.Examples.BRep.Src.StepVerify
 public import LeanQbe.T.Examples.BRep.Src.Tier0
 public import LeanQbe.T.Examples.BRep.Src.TopoName
 public import LeanQbe.T.Examples.BRep.Src.UvArrange
+public import LeanQbe.T.Examples.BRep.Src.XformProd
 
 set_option autoImplicit false
 

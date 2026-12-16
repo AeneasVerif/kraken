@@ -766,6 +766,8 @@ def ensure_bridge_library(
             "brep_profiles_revolve.inc",
             "brep_profiles_polar.inc",
             "brep_profiles_xform.inc",
+            "brep_xform_prod_proto.h",
+            "brep_xform_prod_live.inc",
         ):
             pp = BREP_RUNTIME_DIR / pname
             if pp.is_file():

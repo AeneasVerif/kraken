@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
@@ -39,7 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.WasmHost
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink
 
 @[expose] public section

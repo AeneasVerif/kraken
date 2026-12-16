@@ -1,5 +1,6 @@
 module
 
+import Kraken.AArch64.Parser.ToExpr
 public import Kraken.AArch64.Syntax
 public meta import Kraken.AArch64.Syntax
 public import Kraken.AArch64.Parser.Syntax

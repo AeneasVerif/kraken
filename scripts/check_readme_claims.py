@@ -20,6 +20,7 @@ import json
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -29,16 +30,34 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from lean_imports import (  # noqa: E402
+from _lean_lexer import (  # noqa: E402
     ANY_IMPORT_ALL_RE,
     AXIOM_DECL_RE,
     BANNED_ATTR_RE,
+    BANNED_TOKEN_CORE_WORDS_S,
     BANNED_TOKEN_RE,
-    expand_braces as _expand_braces,
+    iter_decide_config_matches,
     parse_imports_text,
     strip_lean_code as strip_lean_comments_and_strings,
     strip_lean_code_checked as strip_lean_comments_and_strings_checked,
 )
+
+
+_BRACE_GROUP_RE = re.compile(r"\{([^{}]+)\}")
+
+
+def _expand_braces(pattern: str) -> list[str]:
+    """Expand `{a,b}` brace groups into concrete glob/path patterns."""
+    if "{" not in pattern:
+        return [pattern]
+    m = _BRACE_GROUP_RE.search(pattern)
+    if not m:
+        return [pattern]
+    prefix, suffix = pattern[: m.start()], pattern[m.end() :]
+    out: list[str] = []
+    for part in m.group(1).split(","):
+        out.extend(_expand_braces(f"{prefix}{part}{suffix}"))
+    return out
 
 
 MANIFEST_REL_PATH = Path("docs/claims_manifest.json")
@@ -47,6 +66,17 @@ CLAIMS_DIR_REL_PATH = Path("docs/claims.d")
 CLAIMS_MAX_LINES = 400
 
 _LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
+_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
+_FILE_URI_RE = re.compile(r"file://", re.IGNORECASE)
+_BALANCED_SIG_TOK_RE = re.compile(r"[(\[{⟨)\]}⟩]|:=|where")
+_SPLIT_SIG_TOK_RE = re.compile(r"[(\[{⟨)\]}⟩:]")
+_CLAIMS_BANNED_PRE_RE = re.compile(
+    rf"\b(?:{BANNED_TOKEN_CORE_WORDS_S}"
+    r"|native|DecideConfig|addDecl|csimp|CSimp|extern|implemented_by"
+    r"|externAttr|implementedByAttr|Attribute|ScopedEnvExtension"
+    r"|SimpleScopedEnvExtension|MapDeclarationExtension|PersistentEnvExtension"
+    r"|declMapExt|KVMap|Options|setBool)\b"
+)
 _COUNT_TAG_RE = re.compile(
     r"<!--\s*count:([A-Za-z0-9_.-]+)\s*-->\s*([0-9]+)\s*<!--\s*/count(?::[A-Za-z0-9_.-]+)?\s*-->"
 )
@@ -136,6 +166,17 @@ _FORBIDDEN_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("sky130", re.compile(r"\bsky130\b", re.IGNORECASE)),
     ("AsmAndJit", re.compile(r"\bAsmAndJit\b")),
 )
+_RETIRED_TCB_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("libkissat_qbe.so", re.compile(r"\blibkissat_qbe\.so\b")),
+    (
+        "_leanqbe.bv_solve.ax",
+        re.compile(r"(?<![A-Za-z0-9_])_leanqbe\.bv_solve\.ax(?![A-Za-z0-9_])"),
+    ),
+)
+_RETIRED_TCB_NEGATION_RE = re.compile(
+    r"\b(?:zero|no|0|retired|removed|eliminated|without|never|formerly)\b",
+    re.IGNORECASE,
+)
 _DUAL_STACK_RE = re.compile(
     r"`?([0-9][0-9,]*)\s*B`?\s*/\s*`?([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
 )
@@ -148,99 +189,254 @@ _CLAIMS_BOUND_THEOREM_RE = re.compile(
 )
 
 
+class _PathResolveCache:
+    """Per-run memoization of `os.path.realpath`, root containment, and `exists`/`is_file`."""
+
+    def __init__(self, root: Path) -> None:
+        self.root_real = os.path.realpath(root)
+        self.root_prefix = (
+            self.root_real if self.root_real.endswith(os.sep) else self.root_real + os.sep
+        )
+        self._resolved: dict[str, tuple[str, bool]] = {}
+        self._rel_resolved: dict[tuple[str, str], tuple[str, bool]] = {}
+        self._dir_real: dict[str, str] = {
+            os.fspath(root): self.root_real,
+            self.root_real: self.root_real,
+        }
+        self._non_symlink_dirs: set[str] = {self.root_real}
+        self._exists: dict[str, bool] = {self.root_real: True}
+        self._isfile: dict[str, bool] = {self.root_real: False}
+
+    def resolve_dir(self, dir_str: str) -> str:
+        hit = self._dir_real.get(dir_str)
+        if hit is not None:
+            return hit
+        real = os.path.realpath(dir_str)
+        self._dir_real[dir_str] = real
+        self._dir_real[real] = real
+        if os.path.isdir(real):
+            self._non_symlink_dirs.add(real)
+            self._exists[real] = True
+            self._isfile[real] = False
+        return real
+
+    def _step_from_real(self, base_real: str, rel_part: str) -> str:
+        cur = base_real
+        parts = rel_part.split("/")
+        last_idx = len(parts) - 1
+        for idx, seg in enumerate(parts):
+            if not seg or seg == ".":
+                continue
+            if seg == "..":
+                if cur in self._non_symlink_dirs or cur == os.sep:
+                    cur = os.path.dirname(cur)
+                    self._non_symlink_dirs.add(cur)
+                    continue
+                return os.path.realpath(os.path.join(base_real, rel_part))
+            cand = os.path.join(cur, seg)
+            if cand in self._exists:
+                if not self._exists[cand]:
+                    if idx == last_idx:
+                        return cand
+                    return os.path.realpath(os.path.join(base_real, rel_part))
+                if idx == last_idx or cand in self._non_symlink_dirs:
+                    cur = cand
+                    continue
+                return os.path.realpath(os.path.join(base_real, rel_part))
+            try:
+                st = os.lstat(cand)
+            except OSError:
+                self._exists[cand] = False
+                self._isfile[cand] = False
+                if idx == last_idx:
+                    return cand
+                return os.path.realpath(os.path.join(base_real, rel_part))
+            if stat.S_ISLNK(st.st_mode):
+                return os.path.realpath(os.path.join(base_real, rel_part))
+            self._exists[cand] = True
+            is_dir = stat.S_ISDIR(st.st_mode)
+            self._isfile[cand] = stat.S_ISREG(st.st_mode)
+            if is_dir:
+                self._non_symlink_dirs.add(cand)
+                self._dir_real[cand] = cand
+            elif idx != last_idx:
+                return os.path.realpath(os.path.join(base_real, rel_part))
+            cur = cand
+        return cur
+
+    def resolve_rel_in_root(self, parent_real: str, rel_part: str) -> tuple[str, bool]:
+        key = (parent_real, rel_part)
+        hit = self._rel_resolved.get(key)
+        if hit is not None:
+            return hit
+        if rel_part.startswith("/") or "\\" in rel_part:
+            real = os.path.realpath(os.path.join(parent_real, rel_part))
+        else:
+            real = self._step_from_real(parent_real, rel_part)
+        in_root = real == self.root_real or real.startswith(self.root_prefix)
+        res = (real, in_root)
+        self._rel_resolved[key] = res
+        return res
+
+    def resolve_in_root(self, path_str: str) -> tuple[str, bool]:
+        hit = self._resolved.get(path_str)
+        if hit is None:
+            if path_str.startswith(self.root_prefix) and "\\" not in path_str:
+                real = self._step_from_real(self.root_real, path_str[len(self.root_prefix) :])
+            else:
+                real = os.path.realpath(path_str)
+            in_root = real == self.root_real or real.startswith(self.root_prefix)
+            hit = (real, in_root)
+            self._resolved[path_str] = hit
+        return hit
+
+    def exists(self, real_path: str) -> bool:
+        hit = self._exists.get(real_path)
+        if hit is None:
+            hit = os.path.exists(real_path)
+            self._exists[real_path] = hit
+        return hit
+
+    def is_file(self, real_path: str) -> bool:
+        hit = self._isfile.get(real_path)
+        if hit is None:
+            hit = os.path.isfile(real_path)
+            self._isfile[real_path] = hit
+        return hit
+
+
+def _get_stripped_lean(
+    path: Path,
+    stripped_cache: dict[Path, tuple[str, str, str | None]] | None,
+) -> tuple[str, str, str | None]:
+    if stripped_cache is not None:
+        hit = stripped_cache.get(path)
+        if hit is not None:
+            return hit
+    raw = path.read_text(encoding="utf-8")
+    stripped, unclosed_err = strip_lean_comments_and_strings_checked(raw)
+    res = (raw, stripped, unclosed_err)
+    if stripped_cache is not None:
+        stripped_cache[path] = res
+    return res
+
+
 def _strip_inline_code(line: str) -> str:
     """Replace markdown inline backtick spans with spaces so code examples are ignored cleanly."""
+    if "`" not in line:
+        return line
     out: list[str] = []
     i = 0
     n = len(line)
     while i < n:
-        if line[i] == "`":
-            tick_len = 1
-            while i + tick_len < n and line[i + tick_len] == "`":
-                tick_len += 1
-            closer = "`" * tick_len
-            end = line.find(closer, i + tick_len)
-            if end != -1:
-                out.append(" " * (end + tick_len - i))
-                i = end + tick_len
-                continue
-        out.append(line[i])
-        i += 1
+        tick = line.find("`", i)
+        if tick == -1:
+            out.append(line[i:])
+            break
+        if tick > i:
+            out.append(line[i:tick])
+        tick_len = 1
+        while tick + tick_len < n and line[tick + tick_len] == "`":
+            tick_len += 1
+        closer = "`" * tick_len
+        end = line.find(closer, tick + tick_len)
+        if end != -1:
+            out.append(" " * (end + tick_len - tick))
+            i = end + tick_len
+        else:
+            out.append("`")
+            i = tick + 1
     return "".join(out)
 
 
 def _iter_readme_lines_outside_fences(text: str) -> list[tuple[int, str]]:
     """Return 1-based (lineno, line) pairs outside fenced markdown code blocks."""
+    if "```" not in text and "~~~" not in text:
+        return list(enumerate(text.splitlines(), 1))
     result: list[tuple[int, str]] = []
     in_fence = False
     fence_char = ""
     fence_len = 0
     for lineno, line in enumerate(text.splitlines(), 1):
         stripped = line.lstrip()
-        m = re.match(r"^(`{3,}|~{3,})", stripped)
-        if m:
-            marker = m.group(1)
-            if not in_fence:
-                in_fence = True
-                fence_char = marker[0]
-                fence_len = len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len:
-                in_fence = False
-            continue
+        if stripped and stripped[0] in ("`", "~"):
+            m = _FENCE_RE.match(stripped)
+            if m:
+                marker = m.group(1)
+                if not in_fence:
+                    in_fence = True
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                elif marker[0] == fence_char and len(marker) >= fence_len:
+                    in_fence = False
+                continue
         if not in_fence:
             result.append((lineno, line))
     return result
 
 
-def check_readme_links(root: Path, readme_path: Path, readme_text: str) -> list[str]:
+def check_readme_links(
+    root: Path,
+    readme_path: Path,
+    readme_text: str,
+    *,
+    _resolve_cache: _PathResolveCache | None = None,
+) -> list[str]:
     """Check 1: Verify relative markdown links resolve on HEAD and reject `file://` URIs."""
+    if not (("[" in readme_text and "(" in readme_text) or "://" in readme_text):
+        return []
     errors: list[str] = []
     rel_doc = readme_path.relative_to(root)
+    resolve_cache = _resolve_cache if _resolve_cache is not None else _PathResolveCache(root)
+    parent_real = resolve_cache.resolve_dir(os.fspath(readme_path.parent))
     for lineno, line in _iter_readme_lines_outside_fences(readme_text):
+        has_link_chars = "[" in line and "(" in line
+        has_uri_sep = "://" in line
+        if not (has_link_chars or has_uri_sep):
+            continue
         cleaned = _strip_inline_code(line)
         seen_file_uri = False
-        for m in _LINK_RE.finditer(cleaned):
-            raw_target = m.group(1).strip()
-            if not raw_target:
-                continue
-            if raw_target.startswith("<") and ">" in raw_target:
-                raw_target = raw_target[1 : raw_target.index(">")].strip()
-            else:
-                # Strip optional markdown link title: path "title" or path 'title'
-                raw_target = raw_target.split()[0]
-            if not raw_target:
-                continue
-            lower = raw_target.lower()
-            if lower.startswith("file://"):
-                errors.append(
-                    f"{rel_doc}:{lineno}: forbidden local file:// URI '{raw_target}'"
-                )
-                seen_file_uri = True
-                continue
-            if (
-                lower.startswith("http://")
-                or lower.startswith("https://")
-                or lower.startswith("mailto:")
-                or raw_target.startswith("#")
-            ):
-                continue
-            rel_part = raw_target.split("#", 1)[0].split("?", 1)[0]
-            if not rel_part:
-                continue
-            target = (readme_path.parent / rel_part).resolve()
-            try:
-                target.relative_to(root.resolve())
-            except ValueError:
-                errors.append(
-                    f"{rel_doc}:{lineno}: relative link escapes repo root: {raw_target}"
-                )
-                continue
-            if not target.exists():
-                errors.append(
-                    f"{rel_doc}:{lineno}: broken relative link '{raw_target}' "
-                    f"(missing {rel_part})"
-                )
-        if not seen_file_uri and re.search(r"file://", cleaned, re.IGNORECASE):
+        if has_link_chars and "[" in cleaned and "(" in cleaned:
+            for m in _LINK_RE.finditer(cleaned):
+                raw_target = m.group(1).strip()
+                if not raw_target:
+                    continue
+                if raw_target.startswith("<") and ">" in raw_target:
+                    raw_target = raw_target[1 : raw_target.index(">")].strip()
+                else:
+                    # Strip optional markdown link title: path "title" or path 'title'
+                    raw_target = raw_target.split()[0]
+                if not raw_target:
+                    continue
+                lower = raw_target.lower()
+                if lower.startswith("file://"):
+                    errors.append(
+                        f"{rel_doc}:{lineno}: forbidden local file:// URI '{raw_target}'"
+                    )
+                    seen_file_uri = True
+                    continue
+                if (
+                    lower.startswith("http://")
+                    or lower.startswith("https://")
+                    or lower.startswith("mailto:")
+                    or raw_target.startswith("#")
+                ):
+                    continue
+                rel_part = raw_target.split("#", 1)[0].split("?", 1)[0]
+                if not rel_part:
+                    continue
+                real_target, in_root = resolve_cache.resolve_rel_in_root(parent_real, rel_part)
+                if not in_root:
+                    errors.append(
+                        f"{rel_doc}:{lineno}: relative link escapes repo root: {raw_target}"
+                    )
+                    continue
+                if not resolve_cache.exists(real_target):
+                    errors.append(
+                        f"{rel_doc}:{lineno}: broken relative link '{raw_target}' "
+                        f"(missing {rel_part})"
+                    )
+        if not seen_file_uri and "://" in cleaned and _FILE_URI_RE.search(cleaned):
             errors.append(f"{rel_doc}:{lineno}: forbidden local file:// URI")
     return errors
 
@@ -751,29 +947,29 @@ def _extract_balanced_sig(lines: list[str], start_idx: int, col_offset: int) -> 
     n_lines = len(lines)
     for idx in range(start_idx, n_lines):
         line = lines[idx]
-        j = col_offset if idx == start_idx else 0
-        line_buf: list[str] = []
+        start_pos = col_offset if idx == start_idx else 0
         m_len = len(line)
-        while j < m_len:
-            ch = line[j]
-            nxt = line[j + 1] if j + 1 < m_len else ""
-            if depth == 0:
-                if ch == ":" and nxt == "=":
-                    chunks.append("".join(line_buf))
-                    return "\n".join(chunks), idx
-                if line[j : j + 5] == "where":
-                    prev_ok = j == 0 or not (line[j - 1].isalnum() or line[j - 1] in "_'.")
-                    next_ok = j + 5 == m_len or not (line[j + 5].isalnum() or line[j + 5] in "_'.")
-                    if prev_ok and next_ok:
-                        chunks.append("".join(line_buf))
-                        return "\n".join(chunks), idx
-            if ch in "([{⟨":
+        for m in _BALANCED_SIG_TOK_RE.finditer(line, start_pos):
+            tok = m.group(0)
+            if tok in ("(", "[", "{", "⟨"):
                 depth += 1
-            elif ch in ")]}⟩" and depth > 0:
-                depth -= 1
-            line_buf.append(ch)
-            j += 1
-        chunks.append("".join(line_buf))
+            elif tok in (")", "]", "}", "⟩"):
+                if depth > 0:
+                    depth -= 1
+            elif depth == 0:
+                if tok == ":=":
+                    chunks.append(line[start_pos : m.start()])
+                    return "\n".join(chunks), idx
+                pos = m.start()
+                end_pos = m.end()
+                prev_ok = pos == 0 or not (line[pos - 1].isalnum() or line[pos - 1] in "_'.")
+                next_ok = end_pos == m_len or not (
+                    line[end_pos].isalnum() or line[end_pos] in "_'."
+                )
+                if prev_ok and next_ok:
+                    chunks.append(line[start_pos:pos])
+                    return "\n".join(chunks), idx
+        chunks.append(line[start_pos:])
     return "\n".join(chunks), n_lines - 1
 
 
@@ -781,21 +977,23 @@ def _split_sig_params_and_return(sig: str) -> tuple[str, str]:
     """Split a Lean signature at the first top-level ':' (not ':=') into (params, return_type)."""
     depth = 0
     n = len(sig)
-    for i, ch in enumerate(sig):
+    for m in _SPLIT_SIG_TOK_RE.finditer(sig):
+        ch = m.group(0)
         if ch in "([{⟨":
             depth += 1
-        elif ch in ")]}⟩" and depth > 0:
-            depth -= 1
-        elif ch == ":" and depth == 0:
-            nxt = sig[i + 1] if i + 1 < n else ""
-            if nxt != "=":
-                return sig[:i], sig[i + 1 :]
+        elif ch in ")]}⟩":
+            if depth > 0:
+                depth -= 1
+        elif depth == 0:
+            pos = m.start()
+            if pos + 1 >= n or sig[pos + 1] != "=":
+                return sig[:pos], sig[pos + 1 :]
     return sig, ""
 
 
-def _parse_theorems_in_file(src: str) -> list[dict[str, Any]]:
+def _parse_theorems_in_file(src: str, *, _stripped: str | None = None) -> list[dict[str, Any]]:
     """Parse theorem/public theorem declarations with active section variables and signatures."""
-    stripped = strip_lean_comments_and_strings(src)
+    stripped = strip_lean_comments_and_strings(src) if _stripped is None else _stripped
     lines = stripped.splitlines()
     scopes: list[tuple[str, str | None, list[str]]] = [("file", None, [])]
     decls: list[dict[str, Any]] = []
@@ -804,65 +1002,73 @@ def _parse_theorems_in_file(src: str) -> list[dict[str, Any]]:
     n_lines = len(lines)
     while i < n_lines:
         raw_line = lines[i]
+        if not raw_line or raw_line.startswith("   "):
+            i += 1
+            continue
         s = raw_line.strip()
         if not s:
             i += 1
             continue
 
         # Handle attribute lines preceding a theorem declaration (`@[simp]\ntheorem ...`)
-        if s.startswith("@[") and "]" in s and not _THEOREM_DECL_RE.match(s):
+        if s.startswith("@[") and "]" in s and (
+            "theorem" not in s or not _THEOREM_DECL_RE.match(s)
+        ):
             i += 1
             continue
 
-        m_scope = _SCOPE_CMD_RE.match(s)
-        if m_scope and raw_line == raw_line.lstrip():
-            kind, name = m_scope.group(1), m_scope.group(2)
-            if kind in ("namespace", "section"):
-                scopes.append((kind, name, []))
-            elif kind == "end":
-                if len(scopes) > 1:
-                    if name is None:
-                        scopes.pop()
-                    else:
-                        for idx in range(len(scopes) - 1, 0, -1):
-                            if scopes[idx][1] == name:
-                                del scopes[idx:]
-                                break
-                        else:
+        if raw_line[0] in ("n", "s", "e"):
+            m_scope = _SCOPE_CMD_RE.match(s)
+            if m_scope:
+                kind, name = m_scope.group(1), m_scope.group(2)
+                if kind in ("namespace", "section"):
+                    scopes.append((kind, name, []))
+                elif kind == "end":
+                    if len(scopes) > 1:
+                        if name is None:
                             scopes.pop()
-            i += 1
-            continue
+                        else:
+                            for idx in range(len(scopes) - 1, 0, -1):
+                                if scopes[idx][1] == name:
+                                    del scopes[idx:]
+                                    break
+                            else:
+                                scopes.pop()
+                i += 1
+                continue
 
-        m_var = _VARIABLE_CMD_RE.match(s)
-        if m_var and raw_line == raw_line.lstrip():
-            scopes[-1][2].append(m_var.group(1).strip())
-            i += 1
-            continue
+        if raw_line.startswith("variable"):
+            m_var = _VARIABLE_CMD_RE.match(s)
+            if m_var:
+                scopes[-1][2].append(m_var.group(1).strip())
+                i += 1
+                continue
 
-        m_thm = _THEOREM_DECL_RE.match(s)
-        if m_thm and (len(raw_line) - len(raw_line.lstrip()) <= 2):
-            vis = m_thm.group(1) or "public"
-            decl_name = m_thm.group(2)
-            col_after_name = (len(raw_line) - len(raw_line.lstrip())) + m_thm.end(2)
-            sig, end_idx = _extract_balanced_sig(lines, i, col_after_name)
-            params, ret_type = _split_sig_params_and_return(sig)
-            ns_parts = [sc[1] for sc in scopes if sc[0] == "namespace" and sc[1]]
-            active_vars = [v for sc in scopes for v in sc[2]]
-            fqn = ".".join(ns_parts + [decl_name]) if ns_parts else decl_name
-            decls.append(
-                {
-                    "lineno": i + 1,
-                    "visibility": vis,
-                    "raw_name": decl_name,
-                    "leaf": decl_name.rsplit(".", 1)[-1],
-                    "fqn": fqn,
-                    "params": "\n".join(active_vars + ([params] if params else [])),
-                    "return_type": ret_type,
-                    "sig": sig,
-                }
-            )
-            i = max(i + 1, end_idx + 1)
-            continue
+        if "theorem" in s:
+            m_thm = _THEOREM_DECL_RE.match(s)
+            if m_thm and (len(raw_line) - len(raw_line.lstrip()) <= 2):
+                vis = m_thm.group(1) or "public"
+                decl_name = m_thm.group(2)
+                col_after_name = (len(raw_line) - len(raw_line.lstrip())) + m_thm.end(2)
+                sig, end_idx = _extract_balanced_sig(lines, i, col_after_name)
+                params, ret_type = _split_sig_params_and_return(sig)
+                ns_parts = [sc[1] for sc in scopes if sc[0] == "namespace" and sc[1]]
+                active_vars = [v for sc in scopes for v in sc[2]]
+                fqn = ".".join(ns_parts + [decl_name]) if ns_parts else decl_name
+                decls.append(
+                    {
+                        "lineno": i + 1,
+                        "visibility": vis,
+                        "raw_name": decl_name,
+                        "leaf": decl_name.rsplit(".", 1)[-1],
+                        "fqn": fqn,
+                        "params": "\n".join(active_vars + ([params] if params else [])),
+                        "return_type": ret_type,
+                        "sig": sig,
+                    }
+                )
+                i = max(i + 1, end_idx + 1)
+                continue
 
         i += 1
 
@@ -1044,11 +1250,18 @@ def _match_declaration(decls: list[dict[str, Any]], theorem_name: str) -> dict[s
 
 
 def check_manifest_claims(
-    root: Path, claims: list[dict[str, Any]], *, require_v2_meta: bool = False
+    root: Path,
+    claims: list[dict[str, Any]],
+    *,
+    require_v2_meta: bool = False,
+    _resolve_cache: _PathResolveCache | None = None,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
 ) -> list[str]:
     """Check 4: Validate claim files, metadata, theorem existence, arbitrary_host, and hyps."""
     errors: list[str] = []
     parsed_cache: dict[Path, list[dict[str, Any]]] = {}
+    resolve_cache = _resolve_cache if _resolve_cache is not None else _PathResolveCache(root)
+    root_str = os.fspath(root)
 
     for raw_claim in claims:
         claim = resolve_claim_defaults(raw_claim)
@@ -1104,18 +1317,16 @@ def check_manifest_claims(
         if norm_rel is None:
             continue
         file_path = root / norm_rel
-        try:
-            file_path.resolve().relative_to(root.resolve())
-        except ValueError:
+        real_file, in_root = resolve_cache.resolve_in_root(os.path.join(root_str, norm_rel))
+        if not in_root:
             errors.append(f"claim '{cid}': file escapes repo root: {rel_file}")
             continue
-        if not file_path.is_file():
+        if not resolve_cache.is_file(real_file):
             errors.append(f"claim '{cid}': file does not exist: {rel_file}")
             continue
         if file_path not in parsed_cache:
-            parsed_cache[file_path] = _parse_theorems_in_file(
-                file_path.read_text(encoding="utf-8")
-            )
+            raw_src, stripped_src, _ = _get_stripped_lean(file_path, _stripped_cache)
+            parsed_cache[file_path] = _parse_theorems_in_file(raw_src, _stripped=stripped_src)
         decls = parsed_cache[file_path]
 
         theorems = claim.get("theorems", [])
@@ -1161,7 +1372,11 @@ def check_manifest_claims(
     return errors
 
 
-def check_claims_dir_hygiene(root: Path) -> list[str]:
+def check_claims_dir_hygiene(
+    root: Path,
+    *,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
+) -> list[str]:
     """Check 5: Enforce <=400 lines, TCB bans, KeyDefinitions, #guard_msgs, and ISA isolation."""
     claims_dir = root / "LeanQbe" / "Claims"
     if not claims_dir.is_dir():
@@ -1170,14 +1385,13 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
     for path in sorted(claims_dir.rglob("*.lean")):
         rel = path.relative_to(root)
         rel_posix = rel.as_posix()
-        raw = path.read_text(encoding="utf-8")
+        raw, stripped, unclosed_err = _get_stripped_lean(path, _stripped_cache)
         lines = raw.splitlines()
         if len(lines) > CLAIMS_MAX_LINES:
             errors.append(
                 f"{rel}: Claims/ file has {len(lines)} lines (limit <= {CLAIMS_MAX_LINES})"
             )
 
-        stripped, unclosed_err = strip_lean_comments_and_strings_checked(raw)
         if unclosed_err is not None:
             errors.append(f"{rel}: {unclosed_err}")
         rel_parts = path.relative_to(claims_dir).parts
@@ -1231,25 +1445,46 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
                         f"{rel}:{lineno}: Arm64/ Claims file must not import X64/Amd64 module '{mod}'"
                     )
 
-        for lineno, sline in enumerate(stripped.splitlines(), 1):
-            if ANY_IMPORT_ALL_RE.match(sline):
-                errors.append(
-                    f"{rel}:{lineno}: forbidden token 'import all' in LeanQbe/Claims/"
-                )
+        if "import" in stripped and "all" in stripped:
+            for lineno, sline in enumerate(stripped.splitlines(), 1):
+                if ANY_IMPORT_ALL_RE.match(sline):
+                    errors.append(
+                        f"{rel}:{lineno}: forbidden token 'import all' in LeanQbe/Claims/"
+                    )
 
-        for tok_pat in (BANNED_TOKEN_RE, AXIOM_DECL_RE, _CLAIMS_EXTRA_FORBIDDEN_RE):
+        if "«" in stripped or _CLAIMS_BANNED_PRE_RE.search(stripped):
+            for tok_m in BANNED_TOKEN_RE.finditer(stripped):
+                lineno = stripped.count("\n", 0, tok_m.start()) + 1
+                tok = " ".join(tok_m.group(0).split())
+                errors.append(
+                    f"{rel}:{lineno}: forbidden token '{tok}' in LeanQbe/Claims/"
+                )
+        elif "decide" in stripped:
+            for tok_m in iter_decide_config_matches(stripped):
+                lineno = stripped.count("\n", 0, tok_m.start()) + 1
+                tok = " ".join(tok_m.group(0).split())
+                errors.append(
+                    f"{rel}:{lineno}: forbidden token '{tok}' in LeanQbe/Claims/"
+                )
+        for tok_pat in (AXIOM_DECL_RE, _CLAIMS_EXTRA_FORBIDDEN_RE):
             for tok_m in tok_pat.finditer(stripped):
                 lineno = stripped.count("\n", 0, tok_m.start()) + 1
                 tok = " ".join(tok_m.group(0).split())
                 errors.append(
                     f"{rel}:{lineno}: forbidden token '{tok}' in LeanQbe/Claims/"
                 )
-        for attr_m in BANNED_ATTR_RE.finditer(stripped):
-            lineno = stripped.count("\n", 0, attr_m.start()) + 1
-            attr = " ".join(attr_m.group(0).split())
-            errors.append(
-                f"{rel}:{lineno}: forbidden attribute '{attr}' in LeanQbe/Claims/"
-            )
+        if ("@[" in stripped or "attribute" in stripped) and (
+            "implemented_by" in stripped
+            or "extern" in stripped
+            or "csimp" in stripped
+            or "«" in stripped
+        ):
+            for attr_m in BANNED_ATTR_RE.finditer(stripped):
+                lineno = stripped.count("\n", 0, attr_m.start()) + 1
+                attr = " ".join(attr_m.group(0).split())
+                errors.append(
+                    f"{rel}:{lineno}: forbidden attribute '{attr}' in LeanQbe/Claims/"
+                )
 
     return errors
 
@@ -1347,37 +1582,53 @@ def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
     return errors
 
 
-def check_doc_lean_paths(root: Path, doc_paths: list[Path]) -> list[str]:
+def check_doc_lean_paths(
+    root: Path,
+    doc_paths: list[Path],
+    *,
+    _resolve_cache: _PathResolveCache | None = None,
+) -> list[str]:
     """Check 7: Verify repo-relative .lean path refs in README/docs resolve on disk."""
     errors: list[str] = []
-    root_resolved = root.resolve()
+    resolve_cache = _resolve_cache if _resolve_cache is not None else _PathResolveCache(root)
+    root_str = os.fspath(root)
+    leanqbe_str = os.path.join(root_str, "LeanQbe")
     for doc_path in doc_paths:
         if not doc_path.is_file():
             continue
         rel_doc = doc_path.relative_to(root)
+        doc_parent_real = resolve_cache.resolve_dir(os.fspath(doc_path.parent))
         text = doc_path.read_text(encoding="utf-8")
+        if ".lean" not in text:
+            continue
         lines = (
             _iter_readme_lines_outside_fences(text)
             if doc_path.suffix == ".md"
             else list(enumerate(text.splitlines(), 1))
         )
         for lineno, line in lines:
+            if ".lean" not in line:
+                continue
             for m in _REPO_LEAN_REF_RE.finditer(line):
                 raw_ref = m.group(1)
                 for expanded in _expand_braces(raw_ref):
                     candidate = expanded
                     if candidate.startswith("../"):
-                        target = (doc_path.parent / candidate).resolve()
+                        real_target, in_root = resolve_cache.resolve_rel_in_root(
+                            doc_parent_real, candidate
+                        )
                     elif candidate.startswith("Claims/"):
-                        target = (root / "LeanQbe" / candidate).resolve()
+                        real_target, in_root = resolve_cache.resolve_rel_in_root(
+                            resolve_cache.root_real, "LeanQbe/" + candidate
+                        )
                     else:
-                        target = (root / candidate).resolve()
-                    try:
-                        target.relative_to(root_resolved)
-                    except ValueError:
+                        real_target, in_root = resolve_cache.resolve_rel_in_root(
+                            resolve_cache.root_real, candidate
+                        )
+                    if not in_root:
                         errors.append(f"{rel_doc}:{lineno}: .lean path escapes root: {expanded}")
                         continue
-                    if not target.is_file():
+                    if not resolve_cache.is_file(real_target):
                         errors.append(
                             f"{rel_doc}:{lineno}: stale or missing .lean path '{expanded}'"
                         )
@@ -1398,7 +1649,36 @@ def check_forbidden_doc_terms(root: Path, doc_paths: list[Path]) -> list[str]:
     return errors
 
 
-def _extract_claims_stack_bounds(root: Path) -> dict[tuple[str, str], int]:
+def check_stale_tcb_doc_claims(root: Path, doc_paths: list[Path]) -> list[str]:
+    """Check 8b: Reject affirmative mentions of retired TCB paths (`libkissat_qbe.so`, `_leanqbe.bv_solve.ax`)."""
+    errors: list[str] = []
+    seen: set[Path] = set()
+    for doc_path in doc_paths:
+        if doc_path in seen or not doc_path.is_file():
+            continue
+        seen.add(doc_path)
+        rel_doc = doc_path.relative_to(root)
+        text = doc_path.read_text(encoding="utf-8")
+        for label, pat in _RETIRED_TCB_DOC_TERMS:
+            for m in pat.finditer(text):
+                prefix = text[max(0, m.start() - 48) : m.start()]
+                # Scope negation check to the current clause/sentence (handling line wraps).
+                clause = re.split(r"[.;!?]", prefix)[-1]
+                if _RETIRED_TCB_NEGATION_RE.search(clause):
+                    continue
+                lineno = text.count("\n", 0, m.start()) + 1
+                errors.append(
+                    f"{rel_doc}:{lineno}: stale retired TCB claim '{label}' "
+                    "(affirmative mention; bv_decide_qbe certifies via LeanQbe.Attest)"
+                )
+    return errors
+
+
+def _extract_claims_stack_bounds(
+    root: Path,
+    *,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
+) -> dict[tuple[str, str], int]:
     """Extract exact `(arch_dir, module_stem) -> bound_bytes` from LeanQbe/Claims/{X64,Arm64}."""
     bounds: dict[tuple[str, str], int] = {}
     for arch in ("X64", "Arm64"):
@@ -1406,7 +1686,7 @@ def _extract_claims_stack_bounds(root: Path) -> dict[tuple[str, str], int]:
         if not arch_dir.is_dir():
             continue
         for lean_file in sorted(arch_dir.glob("*.lean")):
-            txt = strip_lean_comments_and_strings(lean_file.read_text(encoding="utf-8"))
+            _, txt, _ = _get_stripped_lean(lean_file, _stripped_cache)
             for m in _CLAIMS_BOUND_THEOREM_RE.finditer(txt):
                 bounds[(arch, lean_file.stem)] = int(m.group(2))
     return bounds
@@ -1440,9 +1720,15 @@ def _scope_stack_line(mod_stem: str, line: str) -> str | None:
     return line
 
 
-def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -> list[str]:
+def check_readme_stack_bounds(
+    root: Path,
+    readme_path: Path,
+    readme_text: str,
+    *,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
+) -> list[str]:
     """Check 9: Verify README stack bounds match exact `*_bound_eq` / `*_entry_bound` in Claims/."""
-    claims_bounds = _extract_claims_stack_bounds(root)
+    claims_bounds = _extract_claims_stack_bounds(root, _stripped_cache=_stripped_cache)
     if not claims_bounds:
         return []
     errors: list[str] = []
@@ -1469,6 +1755,9 @@ def check_readme_stack_bounds(root: Path, readme_path: Path, readme_text: str) -
         elif cur_bullet_header and indent <= cur_bullet_indent:
             cur_bullet_indent = -1
             cur_bullet_header = ""
+
+        if "stack" not in line:
+            continue
 
         for mod_stem, label in dual_specs:
             x64_exp = claims_bounds.get(("X64", mod_stem))
@@ -1610,6 +1899,7 @@ def _iter_repo_markdown_files(root: Path) -> list[Path]:
             capture_output=True,
             timeout=10,
             check=False,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
     except OSError:
         res = None
@@ -1655,13 +1945,17 @@ def run_checks(
     errors: list[str] = []
 
     if fast:
+        resolve_cache = _PathResolveCache(root)
+        stripped_cache: dict[Path, tuple[str, str, str | None]] = {}
         readme_rel = manifest.get("readme", "LeanQbe-README.md")
         readme_path = root / readme_rel
         if not readme_path.is_file():
             errors.append(f"missing README file: {readme_rel}")
         else:
             readme_text = readme_path.read_text(encoding="utf-8")
-            errors.extend(check_readme_links(root, readme_path, readme_text))
+            errors.extend(
+                check_readme_links(root, readme_path, readme_text, _resolve_cache=resolve_cache)
+            )
             errors.extend(
                 check_live_counts(root, readme_path, readme_text, manifest.get("counts", {}))
             )
@@ -1679,19 +1973,55 @@ def run_checks(
                 *manifest_files,
                 root / "docs" / "benchmark_provenance.md",
             ]
-            errors.extend(check_doc_lean_paths(root, doc_targets))
+            errors.extend(
+                check_doc_lean_paths(root, doc_targets, _resolve_cache=resolve_cache)
+            )
             errors.extend(check_forbidden_doc_terms(root, doc_targets))
-            errors.extend(check_readme_stack_bounds(root, readme_path, readme_text))
-        readme_resolved = readme_path.resolve() if readme_path.exists() else None
+            errors.extend(
+                check_stale_tcb_doc_claims(
+                    root,
+                    [
+                        *doc_targets,
+                        root / "docs" / "details_and_claims.md",
+                        root / "bv_decide_qbe" / "README.md",
+                    ],
+                )
+            )
+            errors.extend(
+                check_readme_stack_bounds(
+                    root, readme_path, readme_text, _stripped_cache=stripped_cache
+                )
+            )
+        readme_real = (
+            resolve_cache.resolve_in_root(os.fspath(readme_path))[0]
+            if readme_path.exists()
+            else None
+        )
         for md_path in _iter_repo_markdown_files(root):
-            if readme_resolved is not None and md_path.resolve() == readme_resolved:
+            if (
+                readme_real is not None
+                and resolve_cache.resolve_in_root(os.fspath(md_path))[0] == readme_real
+            ):
                 continue
             errors.extend(
-                check_readme_links(root, md_path, md_path.read_text(encoding="utf-8"))
+                check_readme_links(
+                    root,
+                    md_path,
+                    md_path.read_text(encoding="utf-8"),
+                    _resolve_cache=resolve_cache,
+                )
             )
         require_v2 = int(manifest.get("schema_version", 1)) >= 2
-        errors.extend(check_manifest_claims(root, claims, require_v2_meta=require_v2))
-        errors.extend(check_claims_dir_hygiene(root))
+        errors.extend(
+            check_manifest_claims(
+                root,
+                claims,
+                require_v2_meta=require_v2,
+                _resolve_cache=resolve_cache,
+                _stripped_cache=stripped_cache,
+            )
+        )
+        errors.extend(check_claims_dir_hygiene(root, _stripped_cache=stripped_cache))
 
     if verify_headlines:
         errors.extend(check_headlines(root, claims))

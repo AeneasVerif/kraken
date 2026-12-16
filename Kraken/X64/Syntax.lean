@@ -2,7 +2,6 @@ module
 
 import Kraken.Attribute
 public import Kraken.Layout
-public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
 set_option genSizeOf false
@@ -10,7 +9,7 @@ set_option genSizeOfSpec false
 
 public section
 
-inductive Width | W8 | W16 | W32 | W64 deriving Repr, Hashable, Lean.ToExpr
+inductive Width | W8 | W16 | W32 | W64 deriving Repr, Hashable
 
 instance : ToString Width where
   toString | .W8 => "w8" | .W16 => "w16" | .W32 => "w32" | .W64 => "w64"
@@ -37,7 +36,7 @@ unif_hint (w : Width) where
 unif_hint (w : Width) where
   w =?= Width.W64 |- Width.type w =?= BitVec 64
 
-inductive AvxWidth | W128 | W256 | W512 deriving Repr, Hashable, Lean.ToExpr
+inductive AvxWidth | W128 | W256 | W512 deriving Repr, Hashable
 
 instance : ToString AvxWidth where
   toString |.W128 => "w128" | .W256 => "w256" | .W512 => "w512"
@@ -47,8 +46,8 @@ namespace AvxWidth
   | W128 => 128 | W256 => 256 | W512 => 512
 @[expose, simp, reducible] def bytes : AvxWidth → Nat
   | W128 => 16 | W256 => 32 | W512 => 64
-@[expose, simp, reducible] def half : AvxWidth → AvxWidth
-  | W128 => W128 | W256 => W128 | W512 => W256
+@[expose, simp, reducible] def half (w : AvxWidth) : AvxWidth :=
+  AvxWidth.casesOn (motive := fun _ => AvxWidth) w .W128 .W128 .W256
 abbrev bytesv (w : AvxWidth) {n} : BitVec n := BitVec.ofNat n w.bytes
 abbrev type (w : AvxWidth) : Type := BitVec w.bits
 instance {w : AvxWidth} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -72,25 +71,25 @@ inductive RegMm
   | mm20 | mm21 | mm22 | mm23
   | mm24 | mm25 | mm26 | mm27
   | mm28 | mm29 | mm30 | mm31
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive Reg64
   | rax | rbx | rcx | rdx
   | rsi | rdi | rsp | rbp
   | r8  | r9  | r10 | r11
   | r12 | r13 | r14 | r15
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive Reg : Width → Type
   | low (_ : Reg64) (w : Width) : Reg w
   | ah : Reg .W8 | bh : Reg .W8 | ch : Reg .W8| dh : Reg .W8
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive AvxReg : AvxWidth → Type
   | xmm (_ : RegMm) : AvxReg AvxWidth.W128
   | ymm (_ : RegMm) : AvxReg AvxWidth.W256
   | zmm (_ : RegMm) : AvxReg AvxWidth.W512
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 @[expose] section
 deriving instance DecidableEq for Width, AvxWidth, RegMm, Reg64, Reg, AvxReg
@@ -106,17 +105,17 @@ inductive ConstExpr
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;
   -- clang and gcc seem to always use 64-bit arithmetic (MCValue has an int64).
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 instance : Coe Label ConstExpr where coe := .label
 instance : Coe Int64 ConstExpr where coe := .int64
 attribute [coe] ConstExpr.label
 attribute [coe] ConstExpr.int64
 
 structure RegW where (w : Width) (reg : Reg w)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 structure AvxRegW where (w : AvxWidth) (reg : AvxReg w)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 -- For address expressions, the width of the register is determined only by the
 -- instruction-wide address prefix. Concretely:
@@ -137,7 +136,7 @@ structure AvxRegW where (w : AvxWidth) (reg : AvxReg w)
 -- Implementation-wise, this means that our parser *will* have to do some amount
 -- of type inference.
 inductive RegOrRip where | reg (_ : Reg64) | rip : RegOrRip
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 @[expose] section
 deriving instance DecidableEq for RegOrRip
 end
@@ -145,19 +144,19 @@ end
 structure AddrIndex where
   reg : Reg64
   scale: Width
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 structure AddrExpr where
   base : Option RegOrRip
   idx : Option AddrIndex
   disp : ConstExpr := .int64 0
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 class AddressSize where address_size : Width
 export AddressSize (address_size)
 
 inductive RegOrMem w | reg (r : Reg w) | mem (_ : AddrExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 instance {w} : Coe AddrExpr (RegOrMem w) where coe := RegOrMem.mem
 attribute [coe] RegOrMem.mem
 instance {w} : Coe (Reg w) (RegOrMem w) where coe := .reg
@@ -165,7 +164,7 @@ attribute [coe] RegOrMem.reg
 abbrev Dst := RegOrMem
 
 inductive AvxRegOrMem (w : AvxWidth) | avx (r : AvxReg w) | mem (_ : AddrExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 instance {w} : Coe AddrExpr (AvxRegOrMem w) where coe := AvxRegOrMem.mem
 attribute [coe] AvxRegOrMem.mem
 instance {w} : Coe (AvxReg w) (AvxRegOrMem w) where coe := .avx
@@ -173,7 +172,7 @@ attribute [coe] AvxRegOrMem.avx
 abbrev AvxDst := AvxRegOrMem
 
 inductive Operand w | regOrMem (_ : RegOrMem w) | imm (v : ConstExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 instance {w} : Coe (RegOrMem w) (Operand w) where coe := .regOrMem
 attribute [coe] Operand.regOrMem
 instance {w} : Coe ConstExpr (Operand w) where coe := Operand.imm
@@ -182,7 +181,7 @@ abbrev Operand.reg {w} (r : Reg w) : Operand w := regOrMem (.reg r)
 abbrev Operand.mem {w} (m : AddrExpr) : Operand w := regOrMem (.mem m)
 
 inductive CondCode | o | no | c | nc | z | nz | be | a | s | ns | p | np | l | ge | le | g
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 @[expose] section
 deriving instance DecidableEq for CondCode
 end
@@ -192,13 +191,13 @@ abbrev CondCode.b := CondCode.c
 abbrev CondCode.ae := CondCode.nc
 
 inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive PrefetchLevel | t0 | t1 | t2 | nta
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 @[expose] section
 deriving instance DecidableEq for
@@ -283,7 +282,7 @@ inductive Operation (w : Width)
   -- syntax
   | nopalign (alignment : Nat) (pad : Option Nat)
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive OpField (w : Width) where
   | rm (_ : RegOrMem w) | op (_ : Operand w) | reg (_ : Reg w)
@@ -509,7 +508,8 @@ inductive AvxOperation (w : AvxWidth)
   | vmulpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vfmadd231pd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vbroadcastsd (dst : AvxReg w) (src : AvxRegOrMem .W128)
-  | vcvtps2pd (dst : AvxReg w) (src : AvxRegOrMem w.half)
+  | vcvtps2pd (dst : AvxReg w)
+      (src : AvxRegOrMem (AvxWidth.casesOn (motive := fun _ => AvxWidth) w .W128 .W128 .W256))
   | vunpcklpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vunpckhpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vinsertf128 (dst src1 : AvxReg w) (src2 : AvxRegOrMem .W128) (imm : ConstExpr)
@@ -520,7 +520,7 @@ inductive AvxOperation (w : AvxWidth)
   | vpxorq (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vinsertf64x4 (dst src1 : AvxReg w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
   | vextractf64x4 (dst : AvxDst .W256) (src : AvxReg w) (imm : ConstExpr)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 inductive AvxField (w : AvxWidth) where
   | rm (_ : AvxRegOrMem w) | reg (_ : AvxReg w) | const (_ : ConstExpr)
@@ -691,7 +691,7 @@ instance {w : AvxWidth} : DecidableEq (AvxOperation w) := AvxOperation.decEq
 inductive Instr
   | regular (address_size : Width) (operation_size : Width) (operation : Operation operation_size)
   | avx (address_size : Width) (operation_size : AvxWidth) (operation : AvxOperation operation_size)
-  deriving Repr, Hashable, Lean.ToExpr
+  deriving Repr, Hashable
 
 @[expose] section
 deriving instance DecidableEq for Instr
@@ -778,3 +778,32 @@ namespace Reg
 @[match_pattern] abbrev r14b := low .r14 .W8
 @[match_pattern] abbrev r15b := low .r15 .W8
 end Reg
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for Width
+deriving instance Lean.ToExpr for AvxWidth
+deriving instance Lean.ToExpr for RegMm
+deriving instance Lean.ToExpr for Reg64
+deriving instance Lean.ToExpr for Reg
+deriving instance Lean.ToExpr for AvxReg
+deriving instance Lean.ToExpr for ConstExpr
+deriving instance Lean.ToExpr for RegW
+deriving instance Lean.ToExpr for AvxRegW
+deriving instance Lean.ToExpr for RegOrRip
+deriving instance Lean.ToExpr for AddrIndex
+deriving instance Lean.ToExpr for AddrExpr
+deriving instance Lean.ToExpr for RegOrMem
+deriving instance Lean.ToExpr for AvxRegOrMem
+deriving instance Lean.ToExpr for Operand
+deriving instance Lean.ToExpr for CondCode
+deriving instance Lean.ToExpr for ShiftCountExpr
+deriving instance Lean.ToExpr for RelRegOrMem
+deriving instance Lean.ToExpr for PrefetchLevel
+deriving instance Lean.ToExpr for Operation
+deriving instance Lean.ToExpr for AvxOperation
+deriving instance Lean.ToExpr for Instr
+
+end

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 public import LeanQbe.T.Examples.Flint.Spec.FmpzMpolyFull
 public import LeanQbe.T.Examples.Flint.Spec.CaDeps
 import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyMath
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyHeap

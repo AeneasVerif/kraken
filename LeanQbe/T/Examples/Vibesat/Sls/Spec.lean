@@ -38,7 +38,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec
-open Kraken.Bedrock2.Test
 
 /-- Exact `5`-array read-only footprint of `vibesat_sls_export_vsl1`. -/
 @[expose] def slsExportArrs : List ArrayFieldTag :=

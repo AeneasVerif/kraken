@@ -12,7 +12,6 @@ public import Kraken.X64.Sha256
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
 public import Kraken.X64.SIMD
-public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
@@ -69,7 +68,7 @@ structure Reg64s where
   r13 : UInt64 := 0
   r14 : UInt64 := 0
   r15 : UInt64 := 0
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 @[kstep] def Reg64s.get64 (s : Reg64s) (r : Reg64) : Width.W64.type := UInt64.toBitVec (match r with
   | .rax => s.rax | .rbx => s.rbx | .rcx => s.rcx | .rdx => s.rdx
@@ -101,7 +100,7 @@ structure Reg64s where
     s.set64 r.base (old.replaceLow (BitVec.append v (s.get (.low r.base .W8))))
 
 def ZmmValue : Type := BitVec 512
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 def zmmZero : ZmmValue := 0#512
 
@@ -138,7 +137,7 @@ structure RegZmms where
   zmm29 : ZmmValue := zmmZero
   zmm30 : ZmmValue := zmmZero
   zmm31 : ZmmValue := zmmZero
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 def RegZmms.get512 (s : RegZmms) (r : RegMm) : AvxWidth.W512.type := (match r with
   | .mm0  => s.zmm0  | .mm1  => s.zmm1  | .mm2  => s.zmm2  | .mm3  => s.zmm3
@@ -299,7 +298,7 @@ structure StatusFlags where
   zf : Bool
   sf : Bool
   of : Bool
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 /-- `vucomisd` RFLAGS result (`cf, pf, af, zf, sf, of`). -/
 def sseUcomisdFlags (a b : BitVec 64) : StatusFlags :=
@@ -1190,6 +1189,15 @@ def Program.fakeLayout (prog : Program) : Executable :=
   layout.apply prog
 
 abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toExecutable
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for Reg64s
+deriving instance Lean.ToExpr for ZmmValue
+deriving instance Lean.ToExpr for RegZmms
+deriving instance Lean.ToExpr for StatusFlags
 
 end
 

@@ -1,4 +1,20 @@
-# Tier-1 `runExec`-backed `arisca_wasm_decide` / `bv_decide_qbe` theorems (`<= std3 + attest_obs`).
+# Tier-1 `runExec`-backed default `bv_decide_qbe` + `arisca_wasm_decide` theorems
+# (strictly `<= std3 + attest_obs`, ZERO `_leanqbe.bv_solve.ax`).
+GROUP tier1_bv_decide_default TIER1_ATTEST_OBS
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_a1
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_a2
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_a3
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_a5
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_b1
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_b2
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_b4
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_b5
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_d6
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_uint32
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_cegar_e1
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_cegar_chain
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_sym_basic
+BvDecideQbeTest.UnitTest BvDecideQbeTest.UnitTest.thm_upstream_alias_mul_4
 GROUP tier1_bv_decide_arisca TIER1_ATTEST_OBS
 BvDecideQbeTest.AriscaRunExecTest BvDecideQbeTest.AriscaRunExecTest.auto_mul_comm_8
 BvDecideQbeTest.AriscaRunExecTest BvDecideQbeTest.AriscaRunExecTest.auto_mul_comm_16

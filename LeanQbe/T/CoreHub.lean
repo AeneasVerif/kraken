@@ -26,6 +26,7 @@ public import LeanQbe.T.BlockLayoutTarget
 public import LeanQbe.T.CT.OptPublic
 public import LeanQbe.T.CT.Profile
 public import LeanQbe.T.CT.PublicFlow
+public import LeanQbe.T.CT.PublicFlowBase
 public import LeanQbe.T.CT.Refines
 public import LeanQbe.T.CT.Semantics
 public import LeanQbe.T.CT.SmoothCT
@@ -226,6 +227,7 @@ public import LeanQbe.T.IfOptLemmas
 public import LeanQbe.T.IfOptLemmas0
 public import LeanQbe.T.IfOptLemmas1
 public import LeanQbe.T.IfOptLemmas2
+public import LeanQbe.T.IfOptLemmasBase
 public import LeanQbe.T.Inline
 public import LeanQbe.T.InlineLemmas
 public import LeanQbe.T.InlinePlan
@@ -601,6 +603,7 @@ public import LeanQbe.T.RegaRemat
 public import LeanQbe.T.RegaShuffle
 public import LeanQbe.T.RegaStack
 public import LeanQbe.T.RegaStackLemmas
+public import LeanQbe.T.RegaStackLemmasBase
 public import LeanQbe.T.RegaW62
 public import LeanQbe.T.RegaW62Lemmas
 public import LeanQbe.T.RegaW62Lemmas2

@@ -41,7 +41,6 @@ open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
-open Kraken.Bedrock2.Test
 
 private theorem xorMaskClause_k2 {v0 v1 mask : Nat} (hmask : mask < 4) :
     xorMaskClause [v0, v1] mask = [2 * v0 + mask % 2, 2 * v1 + (mask / 2) % 2] := by

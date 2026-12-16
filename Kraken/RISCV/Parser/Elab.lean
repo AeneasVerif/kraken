@@ -1,5 +1,6 @@
 module
 
+import Kraken.RISCV.Parser.ToExpr
 public import Kraken.RISCV.Syntax
 public meta import Kraken.RISCV.Syntax
 public import Kraken.RISCV.Parser.Syntax

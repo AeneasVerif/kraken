@@ -65,7 +65,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_arisca_full_solve_and_check_aig : List (SigEntry × Nat) :=
   [(("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]), 30720),
    (("ar_rd32", [i64], [i32]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 672)]
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 640)]
 
 @[expose] def hint_arisca_full_solve_and_check_bytes : armIsa.Hints := _decH #[
   "X9500000070307070704050M060K1A1900010D03147I05052I05370707050D050D1K1K2K2K2K2K1K070650",
@@ -82,7 +82,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]), 30720),
    (("ar_rd32", [i64], [i32]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 672),
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 640),
    (("ar_parse_aig", [i64, i64, i64], [.bool]), 96)]
 
 end LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmFull

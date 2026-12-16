@@ -134,7 +134,8 @@ LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.br_mul_atRa
 LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.br_floor_atRat_sound
 LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.nv_bigNum_nonvacuous
 
-# Std.Alloc.Growable.Proofs.Cert (2/16 verified bad=0; 14 c0MultiHeapMod/c0AllocMod IR-mismatch decls deferred)
+# Std.Alloc.Growable.Proofs.Cert (2/16 verified bad=0; re-audited at e1ac16084: 14 decls still hit
+# `@[csimp] baked IR mismatch` in `c0AllocMod`/`c0MultiHeapMod` under `AuditAxioms`)
 LeanQbe.T.Std.Alloc.Growable.Proofs.Cert LeanQbe.T.Std.Alloc.Growable.Proofs.Cert.c0MheapSegCert
 LeanQbe.T.Std.Alloc.Growable.Proofs.Cert LeanQbe.T.Std.Alloc.Growable.Proofs.Cert.MultiHeapInv.destroy_of_empty
 

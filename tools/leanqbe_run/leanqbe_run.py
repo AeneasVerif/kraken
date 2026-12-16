@@ -606,7 +606,13 @@ def cmd_compile(root: Path, args: argparse.Namespace) -> int:
                 f"  hdrs := hdrs.insert {lean_str_lit(k)} {lean_str_lit(v)}"
                 for k, v in sorted(hdrs.items())
             )
-            imps = ["LeanQbe.T.Frontend.C0.ToFlat", "LeanQbe.T.Driver", *arch_imps]
+            imps = [
+                "LeanQbe.T.Frontend.C0.Parser",
+                "LeanQbe.T.Frontend.C0.Lower",
+                "LeanQbe.T.Frontend.C0.ToFlat",
+                "LeanQbe.T.Driver",
+                *arch_imps,
+            ]
             lean_src = "\n".join([
                 *(f"import {m}" for m in imps),
                 "open LeanQbe.T LeanQbe.T.Frontend.C0",
@@ -626,7 +632,12 @@ def cmd_compile(root: Path, args: argparse.Namespace) -> int:
             proc = run_temp_lean_script(
                 root,
                 lean_src,
-                required_targets=["LeanQbe.T.Frontend.C0.ToFlat", arch_build_tgt],
+                required_targets=[
+                    "LeanQbe.T.Frontend.C0.Parser",
+                    "LeanQbe.T.Frontend.C0.Lower",
+                    "LeanQbe.T.Frontend.C0.ToFlat",
+                    arch_build_tgt,
+                ],
             )
 
         elif kind == "wasm":
@@ -837,6 +848,8 @@ def cmd_run(root: Path, args: argparse.Namespace) -> int:
             for k, v in sorted(hdrs.items())
         )
         lean_src = "\n".join([
+            "import LeanQbe.T.Frontend.C0.Parser",
+            "import LeanQbe.T.Frontend.C0.Lower",
             "import LeanQbe.T.Frontend.C0.ToFlat",
             "import LeanQbe.T.Native.InterpVM",
             "open LeanQbe.T LeanQbe.T.Frontend.C0",
@@ -853,7 +866,12 @@ def cmd_run(root: Path, args: argparse.Namespace) -> int:
             "  | .error e => IO.eprintln s!\"C0 error: {e}\"; return 1",
             "  | .ok tfs => runFnsInVm (tflatFnsToFns tfs) false 0 []",
         ])
-        req = [*base_targets, "LeanQbe.T.Frontend.C0.ToFlat"]
+        req = [
+            *base_targets,
+            "LeanQbe.T.Frontend.C0.Parser",
+            "LeanQbe.T.Frontend.C0.Lower",
+            "LeanQbe.T.Frontend.C0.ToFlat",
+        ]
     elif kind == "wasm":
         assert resolved_path is not None
         _precheck_wasm_file(resolved_path)

@@ -6,6 +6,13 @@
  * ISO 10303-214 AP214 STEP Root Export Helper (included by brep_profiles.c).
  */
 
+/* Forward declarations for live NativeBRepXformProd fast-path (defined in brep_xform_prod_live.inc) */
+static bool xform_try_live_linear_array(BrepCtx *ctx, BrepShell *out, const BrepShell *src,
+                                        u32 count, const BrepVec3Nf *step, u64 flags, u64 *rc_out);
+static bool xform_try_live_mirror(BrepCtx *ctx, BrepShell *out, const BrepShell *src,
+                                  const BrepVec3Nf *plane_pt, const BrepVec3Nf *plane_n,
+                                  bool include_original, u64 flags, u64 *rc_out);
+
 /* ============================================================================
  * 1. Certified Shell Combine Helper (Shared by LinearArray & Mirror)
  * ============================================================================ */
@@ -80,6 +87,13 @@ u64 brep_make_linear_array_nf(BrepCtx *ctx,
 
     if (count > 1u && nfe_is_zero(&step->x) && nfe_is_zero(&step->y) && nfe_is_zero(&step->z)) {
         return BREP_ERR_DEGENERATE;
+    }
+
+    {
+        u64 live_rc = BREP_OK;
+        if (xform_try_live_linear_array(ctx, out, src, count, step, flags, &live_rc)) {
+            return live_rc;
+        }
     }
 
     BrepNfElem id_rot[3][3];
@@ -437,6 +451,16 @@ u64 brep_make_mirror_plane_nf(BrepCtx *ctx,
         nfe_clear(&n2); nfe_clear(&two); nfe_clear(&two_over_n2);
         nfe_clear(&n_dot_p0); nfe_clear(&t_scale); nfe_clear(&prod);
         return BREP_ERR_DEGENERATE;
+    }
+
+    {
+        u64 live_rc = BREP_OK;
+        if (xform_try_live_mirror(ctx, out, src, plane_pt, plane_n,
+                                  include_original, flags, &live_rc)) {
+            nfe_clear(&n2); nfe_clear(&two); nfe_clear(&two_over_n2);
+            nfe_clear(&n_dot_p0); nfe_clear(&t_scale); nfe_clear(&prod);
+            return live_rc;
+        }
     }
     nfe_div(&two_over_n2, nf, &two, &n2);
     prof_v3_dot(&n_dot_p0, nf, plane_n, plane_pt);

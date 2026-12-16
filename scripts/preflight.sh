@@ -354,6 +354,26 @@ step_4c_boringssl_fidelity() {
   fi
 }
 
+step_4d_leankernel_fidelity() {
+  local lk_changed
+  lk_changed="$({
+    if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+      git diff --name-only --diff-filter=ACMRD "$BASE" -- \
+        LeanQbe/T/Examples/LeanKernel scripts/check_lk_upstream_fidelity.py 2>/dev/null || true
+    else
+      git diff --name-only --diff-filter=ACMRD HEAD -- \
+        LeanQbe/T/Examples/LeanKernel scripts/check_lk_upstream_fidelity.py 2>/dev/null || true
+    fi
+    git ls-files --others --exclude-standard -- \
+      LeanQbe/T/Examples/LeanKernel scripts/check_lk_upstream_fidelity.py 2>/dev/null || true
+  } | sed '/^$/d' | head -n 1 || true)"
+
+  if [ -n "$lk_changed" ] && [ -f "$ROOT/scripts/check_lk_upstream_fidelity.py" ]; then
+    echo "== preflight: 4d. LeanKernel upstream fidelity & deviation revert guard (<2s) =="
+    timeout 30 python3 -B "$ROOT/scripts/check_lk_upstream_fidelity.py" --root "$ROOT" --verify-revert
+  fi
+}
+
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     timeout 90 bash "$ROOT/native/check.sh" --static-only
@@ -806,6 +826,7 @@ fi
 
 launch_step "4" "" step_4_kissat_c0
 launch_step "4c" "" step_4c_boringssl_fidelity
+launch_step "4d" "" step_4d_leankernel_fidelity
 
 for i in "${!STEP_PIDS[@]}"; do
   pid="${STEP_PIDS[$i]}"

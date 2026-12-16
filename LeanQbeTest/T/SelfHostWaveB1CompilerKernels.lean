@@ -11,6 +11,7 @@ import LeanQbe.T.Amd64.AsmV2.ElfLower
 public import LeanQbe.T.Driver
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 public import LeanQbe.T.Examples.Kissat.Src.Heap
+public import LeanQbe.T.Frontend.C0.Lower
 public import LeanQbe.T.Frontend.C0.ToFlat
 public import LeanQbe.T.LeanLCNF.Lower1Fast
 

@@ -170,60 +170,120 @@ private theorem nat_sub_eq_of_add {a b c : Nat} (h : a + b = c) : c - a = b :=
   h ▸ Nat.add_sub_cancel_left a b
 private theorem rt_le_u64 {a : Nat} (h : a ≤ 688) : a < 2 ^ 64 := Nat.lt_of_le_of_lt h (by decide)
 private theorem rt_le_u64_le {a : Nat} (h : a ≤ 688) : a ≤ 2 ^ 64 := Nat.le_of_lt (rt_le_u64 h)
+private theorem if_pos_intro {P A B : Prop} [Decidable P] (h : P) (ha : A) :
+    if P then A else B := by rw [ite_eq_left h]; exact ha
+private theorem if_neg_intro {P A B : Prop} [Decidable P] (h : ¬ P) (hb : B) :
+    if P then A else B := by rw [ite_eq_right h]; exact hb
+private theorem dif_pos_intro {P : Prop} [Decidable P] {A : P → Prop} {B : ¬ P → Prop}
+    (h : P) (ha : A h) : if h' : P then A h' else B h' := by rw [dite_eq_left h]; exact ha
+private theorem sep_mono_l {P P' Q : Mem 64 → Prop} (h : ∀ m, P m → P' m) (m : Mem 64)
+    (hm : (P ⋆ Q) m) : (P' ⋆ Q) m := sep_mono h hm
+private theorem sep_mono_r' {P Q Q' : Mem 64 → Prop} (h : ∀ m, Q m → Q' m) (m : Mem 64)
+    (hm : (P ⋆ Q) m) : (P ⋆ Q') m := sep_mono_r h hm
+private theorem sep_emp_2 {A B C D : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ emp ⋆ B ⋆ C ⋆ D) m ↔ (A ⋆ B ⋆ C ⋆ D) m := by
+  rw [sep_emp]
+private theorem sep_emp_3 {A B C D E : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ emp ⋆ C ⋆ D ⋆ E) m ↔ (A ⋆ B ⋆ C ⋆ D ⋆ E) m := by
+  rw [sep_emp]
+private theorem sep_emp_2_5 {A B C D E : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ emp ⋆ B ⋆ C ⋆ D ⋆ E) m ↔ (A ⋆ B ⋆ C ⋆ D ⋆ E) m := by
+  rw [sep_emp]
+private theorem sep_emp_4_5 {A B C D : Mem 64 → Prop} {m : Mem 64} :
+    (A ⋆ B ⋆ C ⋆ emp ⋆ D) m ↔ (A ⋆ B ⋆ C ⋆ D) m := by
+  rw [sep_emp]
+private theorem sep_split_2nd {A B1 B2 C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B1 ⋆ B2) ⋆ C ⋆ R) m) : (A ⋆ B1 ⋆ B2 ⋆ C ⋆ R) m := by
+  rw [sep_assoc A B1 B2]; exact h
+private theorem sep_split_3rd {A B C1 C2 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ (C1 ⋆ C2) ⋆ R) m) : (A ⋆ B ⋆ C1 ⋆ C2 ⋆ R) m := by
+  rw [sep_assoc (A ⋆ B) C1 C2]; exact h
+private theorem sep_split3_3rd {A B C1 C2 C3 R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ R) m) : (A ⋆ B ⋆ C1 ⋆ C2 ⋆ C3 ⋆ R) m := by
+  rw [← sep_assoc (A ⋆ B) (C1 ⋆ C2) C3, ← sep_assoc (A ⋆ B) C1 C2] at h; exact h
+private theorem eq_append_At_l {p p' : BitVec 64} {xs ys : List UInt8} {P : Mem 64 → Prop}
+    (hp : p + BitVec.ofNat 64 xs.length = p') (hfit : xs.length + ys.length ≤ 2 ^ 64)
+    (hxs : Eq (xs.At p) = P) : Eq ((xs ++ ys).At p) = (P ⋆ Eq (ys.At p')) := by
+  rw [eq_append_At p xs ys hfit, hp, hxs]
+private theorem sep_swap12 {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ R)) m) : (B ⋆ (A ⋆ R)) m := by
+  rw [← sep_assoc, sep_comm B A, sep_assoc]; exact h
+private theorem carve_r_reg {a a' : BitVec 64} {n1 n2 n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : a + BitVec.ofNat 64 n1 = a') (hn : n1 + n2 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a n ⋆ R) m) : (region a n1 ⋆ (region a' n2 ⋆ R)) m := by
+  rw [region_split_eq (a := a) (n1 := n1) (n2 := n2) hn hfit, ha, sep_assoc] at hm; exact hm
+private theorem carve_r_cbs {a a' : BitVec 64} {n1 n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : a + BitVec.ofNat 64 n1 = a') (hn : n1 + 16 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a n ⋆ R) m) : ∃ c : CBS, (region a n1 ⋆ (Eq (c.At a') ⋆ R)) m := by
+  obtain ⟨c, hc⟩ := CBS.of_region_frame (m := m) (sep_swap12 (carve_r_reg ha hn hfit hm))
+  exact ⟨c, sep_swap12 hc⟩
+private theorem carve_r_cell64 {a a' : BitVec 64} {n1 n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : a + BitVec.ofNat 64 n1 = a') (hn : n1 + 8 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a n ⋆ R) m) : ∃ v : BitVec 64, (region a n1 ⋆ (cell64 a' v ⋆ R)) m := by
+  obtain ⟨bs, hbsL, h2⟩ := region_sep_elim (a := a') (n := 8) (M := m)
+    (sep_swap12 (carve_r_reg ha hn hfit hm))
+  exact ⟨BitVec.ofInt 64 (Int.ofBytes bs),
+    sep_swap12 (sep_mono (fun m0 h0 => FC.cell64_of_bytes a' bs hbsL m0 h0) h2)⟩
+private theorem carve_r_cell32 {a a' : BitVec 64} {n1 n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : a + BitVec.ofNat 64 n1 = a') (hn : n1 + 4 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a n ⋆ R) m) : ∃ v : BitVec 32, (region a n1 ⋆ (cell (t := i32) a' v ⋆ R)) m := by
+  obtain ⟨bs, hbsL, h2⟩ := region_sep_elim (a := a') (n := 4) (M := m)
+    (sep_swap12 (carve_r_reg ha hn hfit hm))
+  exact ⟨BitVec.ofInt 32 (Int.ofBytes bs),
+    sep_swap12 (sep_mono (fun m0 h0 => FC.cell_i32_of_bytes a' bs hbsL m0 h0) h2)⟩
+private theorem carve_r_cell16 {a a' : BitVec 64} {n1 n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : a + BitVec.ofNat 64 n1 = a') (hn : n1 + 2 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a n ⋆ R) m) : ∃ v : BitVec 16, (region a n1 ⋆ (cell (t := i16) a' v ⋆ R)) m := by
+  obtain ⟨bs, hbsL, h2⟩ := region_sep_elim (a := a') (n := 2) (M := m)
+    (sep_swap12 (carve_r_reg ha hn hfit hm))
+  exact ⟨BitVec.ofInt 16 (Int.ofBytes bs),
+    sep_swap12 (sep_mono (fun m0 h0 => FC.cell_i16_of_bytes a' bs hbsL m0 h0) h2)⟩
+private theorem carve_r_cell8 {a a' : BitVec 64} {n1 n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (ha : a + BitVec.ofNat 64 n1 = a') (hn : n1 + 1 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a n ⋆ R) m) : ∃ v : BitVec 8, (region a n1 ⋆ (cell (t := i8) a' v ⋆ R)) m := by
+  obtain ⟨bs, hbsL, h2⟩ := region_sep_elim (a := a') (n := 1) (M := m)
+    (sep_swap12 (carve_r_reg ha hn hfit hm))
+  exact ⟨BitVec.ofInt 8 (Int.ofBytes bs),
+    sep_swap12 (sep_mono (fun m0 h0 => FC.cell_i8_of_bytes a' bs hbsL m0 h0) h2)⟩
 private theorem split_scr_cbb_688 (scrPtr : BitVec 64) (scrBs : List UInt8) (hlen : scrBs.length =
     688) (R : Mem 64 → Prop) {m : Mem 64} (hm : (Eq (scrBs.At scrPtr) ⋆ R) m) : ∃ (buf0 : List
     UInt8) (d0 l0 : BitVec 64), buf0.length = 520 ∧ (Eq (buf0.At scrPtr) ⋆ region (scrPtr + 520#64)
     48 ⋆ region (scrPtr + 568#64) 48 ⋆ region (scrPtr + 616#64) 48 ⋆ cell64 (scrPtr + 664#64) d0 ⋆
     cell64 (scrPtr + 672#64) l0 ⋆ region (scrPtr + 680#64) 8 ⋆ R) m := by
   have h520 : 520 ≤ scrBs.length := hlen.symm ▸ (by decide)
-  have hm1 : (Eq ((scrBs.take 520).At scrPtr) ⋆ region (scrPtr + 520#64) 168 ⋆ R) m := by
+  have h520p : ∀ k : Nat, scrPtr + 520#64 + BitVec.ofNat 64 k =
+      scrPtr + BitVec.ofNat 64 (520 + k) := fun k => ptr_add_ofNat_assoc scrPtr 520 k
+  have hm1 : (region (scrPtr + 520#64) 168 ⋆ (Eq ((scrBs.take 520).At scrPtr) ⋆ R)) m := by
     have hsp : scrBs = scrBs.take 520 ++ scrBs.drop 520 := (List.take_append_drop 520 scrBs).symm
-    rw [hsp, eq_append_At scrPtr _ _ (by simp [hlen])] at hm; rw [List.length_take_of_le h520] at hm
+    rw [hsp, eq_append_At scrPtr _ _ (by simp [hlen]), List.length_take_of_le h520] at hm
     have hreg : ∀ m0, Eq ((scrBs.drop 520).At (scrPtr + 520#64)) m0 →
         region (scrPtr + 520#64) 168 m0 := fun _ h => h ▸ ⟨scrBs.drop 520, by simp [hlen], rfl⟩
-    have hm0 : (Eq ((scrBs.take 520).At scrPtr) ⋆
-        (Eq ((scrBs.drop 520).At (scrPtr + 520#64)) ⋆ R)) m := fperm% hm
-    have hm1' : (Eq ((scrBs.take 520).At scrPtr) ⋆ (region (scrPtr + 520#64) 168 ⋆ R)) m :=
-      sep_mono_r (fun _ h => sep_mono hreg h) hm0
-    fperm hm1'
-  let carve (a : BitVec 64) (n1 n2 : Nat) (h : n1 + n2 ≤ 2 ^ 64) :=
-    region_split_eq (a := a) (n1 := n1) (n2 := n2) rfl h
-  rw [carve (scrPtr + 520#64) 48 120 (by decide)] at hm1
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 568#64) 48 72 (by decide)] at hm1
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 616#64) 48 24 (by decide)] at hm1
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 664#64) 8 16 (by decide)] at hm1
-  obtain ⟨dBs, hdL, hm1⟩ := region_sep_elim (a := scrPtr + 664#64) (n := 8) (M := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 672#64) 8 8 (by decide)] at hm1
-  obtain ⟨lBs, hlL, hm1⟩ := region_sep_elim (a := scrPtr + 672#64) (n := 8) (M := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc] at hm1
-  have hdCell := fun m0 h0 => FC.cell64_of_bytes (scrPtr + 664#64) dBs hdL m0 h0
-  have hlCell := fun m0 h0 => FC.cell64_of_bytes (scrPtr + 672#64) lBs hlL m0 h0
-  refine ⟨scrBs.take 520, BitVec.ofInt 64 (Int.ofBytes dBs), BitVec.ofInt 64 (Int.ofBytes lBs),
-    List.length_take_of_le h520, ?_⟩
-  have hmA : (Eq (dBs.At (scrPtr + 664#64)) ⋆ (Eq (lBs.At (scrPtr + 672#64)) ⋆
-      (Eq ((scrBs.take 520).At scrPtr) ⋆ region (scrPtr + 520#64) 48 ⋆
-        region (scrPtr + 568#64) 48 ⋆ region (scrPtr + 616#64) 48 ⋆
-        region (scrPtr + 680#64) 8 ⋆ R))) m := fperm% hm1
-  have hmB : (cell64 (scrPtr + 664#64) (BitVec.ofInt 64 (Int.ofBytes dBs)) ⋆
-      (cell64 (scrPtr + 672#64) (BitVec.ofInt 64 (Int.ofBytes lBs)) ⋆
-      (Eq ((scrBs.take 520).At scrPtr) ⋆ region (scrPtr + 520#64) 48 ⋆
-        region (scrPtr + 568#64) 48 ⋆ region (scrPtr + 616#64) 48 ⋆
-        region (scrPtr + 680#64) 8 ⋆ R))) m :=
-    sep_mono hdCell (sep_mono_r (fun _ h => sep_mono hlCell h) hmA)
-  fperm hmB
-private theorem cell64_to_reg_p {a v : BitVec 64} {m : Mem 64} (h : cell64 a v m) :
+    rw [sep_comm (Eq ((scrBs.take 520).At scrPtr)), sep_assoc] at hm
+    exact sep_mono hreg hm
+  have hm1 := carve_r_reg (n2 := 8) (h520p 160) rfl (by decide) hm1
+  obtain ⟨l0, hm1⟩ := carve_r_cell64 (h520p 152) rfl (by decide) hm1
+  obtain ⟨d0, hm1⟩ := carve_r_cell64 (h520p 144) rfl (by decide) hm1
+  have hm1 := carve_r_reg (n2 := 48) (h520p 96) rfl (by decide) hm1
+  have hm1 := carve_r_reg (n2 := 48) (h520p 48) rfl (by decide) hm1
+  exact ⟨scrBs.take 520, d0, l0, List.length_take_of_le h520, fperm% hm1⟩
+private theorem cell64_to_reg_p {a v : BitVec 64} (m : Mem 64) (h : cell64 a v m) :
     region a 8 m := ⟨Int.toBytes 8 v.toInt, Int.toBytes_length 8 _, h.symm⟩
-private theorem cell8_to_reg_p {a : BitVec 64} {v : BitVec 8} {m : Mem 64}
+private theorem cell8_to_reg_p {a : BitVec 64} {v : BitVec 8} (m : Mem 64)
     (h : cell (t := i8) a v m) : region a 1 m := by
   rw [FC.cell_i8_eq_bytes] at h; exact ⟨Int.toBytes 1 v.toInt, Int.toBytes_length 1 _, h.symm⟩
-private theorem cell16_to_reg_p {a : BitVec 64} {v : BitVec 16} {m : Mem 64}
+private theorem cell16_to_reg_p {a : BitVec 64} {v : BitVec 16} (m : Mem 64)
     (h : cell (t := i16) a v m) : region a 2 m := by
   rw [FC.cell_i16_eq_bytes] at h; exact ⟨Int.toBytes 2 v.toInt, Int.toBytes_length 2 _, h.symm⟩
-private theorem cell32_to_reg_p {a : BitVec 64} {v : BitVec 32} {m : Mem 64}
+private theorem cell32_to_reg_p {a : BitVec 64} {v : BitVec 32} (m : Mem 64)
     (h : cell (t := i32) a v m) : region a 4 m := by
   rw [FC.cell_i32_eq_bytes] at h; exact ⟨Int.toBytes 4 v.toInt, Int.toBytes_length 4 _, h.symm⟩
-private theorem cbs_to_reg_p {a : BitVec 64} {c : CBS} {m : Mem 64} (h : Eq (c.At a) m) :
+private theorem cbs_to_reg_p {a : BitVec 64} {c : CBS} (m : Mem 64) (h : Eq (c.At a) m) :
     region a 16 m := ⟨c.toBytes, rfl, h.symm⟩
+private theorem mrg_atom_step {a1 a2 : BitVec 64} {n1 n2 n : Nat} {P : Mem 64 → Prop}
+    {R : Mem 64 → Prop} {m : Mem 64} (hP : ∀ m0, P m0 → region a2 n2 m0)
+    (ha : a2 = a1 + BitVec.ofNat 64 n1) (hn : n1 + n2 = n) (hfit : n ≤ 2 ^ 64)
+    (hm : (region a1 n1 ⋆ (P ⋆ R)) m) : (region a1 n ⋆ R) m :=
+  mrg_reg_step n1 n2 n ha hn hfit (sep_mono_r (sep_mono_l hP) hm)
 
 private theorem repack_cbb_to_cbs_168 (scrPtr : BitVec 64) (base : cbb_buffer_st)
     (d1 l1 : BitVec 64) (R : Mem 64 → Prop) {m : Mem 64} (hm : (cbbRootHdr (scrPtr + 520#64) 0#64 ⋆
@@ -232,89 +292,66 @@ private theorem repack_cbb_to_cbs_168 (scrPtr : BitVec 64) (base : cbb_buffer_st
       cell64 (scrPtr + 672#64) l1 ⋆ region (scrPtr + 680#64) 8 ⋆ R) m) :
     ∃ (cbs0 frame0 fl0 pfx0 gctx0 u32c0 : CBS)
       (gol0 : BitVec 16) (tu80 : BitVec 8) (tu320 : BitVec 32),
-      (Eq (cbs0.At (scrPtr + 520#64)) ⋆ Eq (frame0.At (scrPtr + 536#64)) ⋆
-        Eq (fl0.At (scrPtr + 552#64)) ⋆ Eq (pfx0.At (scrPtr + 568#64)) ⋆
-        Eq (gctx0.At (scrPtr + 584#64)) ⋆ Eq (u32c0.At (scrPtr + 600#64)) ⋆
-        cell (t := i16) (scrPtr + 616#64) gol0 ⋆ region (scrPtr + 618#64) 6 ⋆
-        cell (t := i8) (scrPtr + 624#64) tu80 ⋆ region (scrPtr + 625#64) 7 ⋆
-        cell (t := i32) (scrPtr + 632#64) tu320 ⋆ region (scrPtr + 636#64) 52 ⋆ R) m := by
+      (Eq (cbs0.At (scrPtr + 520#64)) ⋆ (Eq (frame0.At (scrPtr + 536#64)) ⋆
+        (Eq (fl0.At (scrPtr + 552#64)) ⋆ (Eq (pfx0.At (scrPtr + 568#64)) ⋆
+        (Eq (gctx0.At (scrPtr + 584#64)) ⋆ (Eq (u32c0.At (scrPtr + 600#64)) ⋆
+        (cell (t := i16) (scrPtr + 616#64) gol0 ⋆ (region (scrPtr + 618#64) 6 ⋆
+        (cell (t := i8) (scrPtr + 624#64) tu80 ⋆ (region (scrPtr + 625#64) 7 ⋆
+        (cell (t := i32) (scrPtr + 632#64) tu320 ⋆
+          (region (scrPtr + 636#64) 52 ⋆ R)))))))))))) m := by
+  have h520p : ∀ k : Nat, scrPtr + 520#64 + BitVec.ofNat 64 k =
+      scrPtr + BitVec.ofNat 64 (520 + k) := fun k => ptr_add_ofNat_assoc scrPtr 520 k
   have hroot := cbbRoot_to_region (scrPtr + 520#64) 0#64 base (m := m) (fperm% hm)
-  fsep_apply! [cell64_to_reg_p] at hroot
   have hmReg : (region (scrPtr + 520#64) 48 ⋆ (region (scrPtr + 568#64) 48 ⋆
-      (region (scrPtr + 616#64) 48 ⋆ (region (scrPtr + 664#64) 8 ⋆
-      (region (scrPtr + 672#64) 8 ⋆ (region (scrPtr + 680#64) 8 ⋆ R)))))) m := fperm% hroot
-  have h520 : ∀ k1 k2 : Nat, scrPtr + BitVec.ofNat 64 (520 + k1 + k2) =
-      scrPtr + BitVec.ofNat 64 (520 + k1) + BitVec.ofNat 64 k2 :=
-    fun k1 k2 => (ptr_add_ofNat_assoc scrPtr (520 + k1) k2).symm
-  have hmReg := mrg_reg_step 48 48 96 (h520 0 48) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 96 48 144 (h520 0 96) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 144 8 152 (h520 0 144) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 152 8 160 (h520 0 152) rfl (by decide) hmReg
+      (region (scrPtr + 616#64) 48 ⋆ (cell64 (scrPtr + 664#64) d1 ⋆
+      (cell64 (scrPtr + 672#64) l1 ⋆ (region (scrPtr + 680#64) 8 ⋆ R)))))) m := fperm% hroot
+  have hmReg := mrg_reg_step 48 48 96 (h520p 48).symm rfl (by decide) hmReg
+  have hmReg := mrg_reg_step 96 48 144 (h520p 96).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cell64_to_reg_p (h520p 144).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cell64_to_reg_p (h520p 152).symm rfl (by decide) hmReg
   have hm1 : (region (scrPtr + 520#64) 168 ⋆ R) m :=
-    mrg_reg_step 160 8 168 (h520 0 160) rfl (by decide) hmReg
-  let carve (a : BitVec 64) (n1 n2 : Nat) (h : n1 + n2 ≤ 2 ^ 64) :=
-    region_split_eq (a := a) (n1 := n1) (n2 := n2) rfl h
-  rw [carve (scrPtr + 520#64) 16 152 (by decide)] at hm1
-  obtain ⟨cbs0, hm1⟩ := CBS.of_region_frame (m := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 536#64) 16 136 (by decide)] at hm1
-  obtain ⟨frame0, hm1⟩ := CBS.of_region_frame (m := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 552#64) 16 120 (by decide)] at hm1
-  obtain ⟨fl0, hm1⟩ := CBS.of_region_frame (m := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 568#64) 16 104 (by decide)] at hm1
-  obtain ⟨pfx0, hm1⟩ := CBS.of_region_frame (m := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 584#64) 16 88 (by decide)] at hm1
-  obtain ⟨gctx0, hm1⟩ := CBS.of_region_frame (m := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 600#64) 16 72 (by decide)] at hm1
-  obtain ⟨u32c0, hm1⟩ := CBS.of_region_frame (m := m) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 616#64) 2 70 (by decide)] at hm1
-  obtain ⟨golBs, hgolL, hm1⟩ := region_sep_elim (a := scrPtr + 616#64) (n := 2) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 618#64) 6 64 (by decide)] at hm1
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 624#64) 1 63 (by decide)] at hm1
-  obtain ⟨tu8Bs, htu8L, hm1⟩ := region_sep_elim (a := scrPtr + 624#64) (n := 1) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 625#64) 7 56 (by decide)] at hm1
-  rw [ptr_add_ofNat_assoc, carve (scrPtr + 632#64) 4 52 (by decide)] at hm1
-  obtain ⟨tu32Bs, htu32L, hm1⟩ := region_sep_elim (a := scrPtr + 632#64) (n := 4) (fperm% hm1)
-  rw [ptr_add_ofNat_assoc] at hm1
-  have hgol := fun m0 h0 => FC.cell_i16_of_bytes (scrPtr + 616#64) golBs hgolL m0 h0
-  have htu8 := fun m0 h0 => FC.cell_i8_of_bytes (scrPtr + 624#64) tu8Bs htu8L m0 h0
-  have htu32 := fun m0 h0 => FC.cell_i32_of_bytes (scrPtr + 632#64) tu32Bs htu32L m0 h0
-  refine ⟨cbs0, frame0, fl0, pfx0, gctx0, u32c0, BitVec.ofInt 16 (Int.ofBytes golBs),
-    BitVec.ofInt 8 (Int.ofBytes tu8Bs), BitVec.ofInt 32 (Int.ofBytes tu32Bs), ?_⟩
-  fsep_apply [hgol, htu8, htu32] at hm1; exact fperm% [CBS.At, bytes] hm1
+    mrg_reg_step 160 8 168 (h520p 160).symm rfl (by decide) hmReg
+  have hm1 := carve_r_reg (n2 := 52) (h520p 116) rfl (by decide) hm1
+  obtain ⟨tu320, hm1⟩ := carve_r_cell32 (h520p 112) rfl (by decide) hm1
+  have hm1 := carve_r_reg (n2 := 7) (h520p 105) rfl (by decide) hm1
+  obtain ⟨tu80, hm1⟩ := carve_r_cell8 (h520p 104) rfl (by decide) hm1
+  have hm1 := carve_r_reg (n2 := 6) (h520p 98) rfl (by decide) hm1
+  obtain ⟨gol0, hm1⟩ := carve_r_cell16 (h520p 96) rfl (by decide) hm1
+  obtain ⟨u32c0, hm1⟩ := carve_r_cbs (h520p 80) rfl (by decide) hm1
+  obtain ⟨gctx0, hm1⟩ := carve_r_cbs (h520p 64) rfl (by decide) hm1
+  obtain ⟨pfx0, hm1⟩ := carve_r_cbs (h520p 48) rfl (by decide) hm1
+  obtain ⟨fl0, hm1⟩ := carve_r_cbs (h520p 32) rfl (by decide) hm1
+  obtain ⟨frame0, hm1⟩ := carve_r_cbs (h520p 16) rfl (by decide) hm1
+  obtain ⟨cbs0, hm1⟩ := CBS.of_region_frame (m := m) hm1
+  exact ⟨cbs0, frame0, fl0, pfx0, gctx0, u32c0, gol0, tu80, tu320, hm1⟩
 private theorem merge_cbs_scr_688 (scrPtr : BitVec 64) (expected slack520 : List UInt8)
     (hsl : expected.length + slack520.length = 520)
     (cbs frame fl pfx gctx u32c : CBS) (gol : BitVec 16) (tu8 : BitVec 8) (tu32 : BitVec 32)
     (R : Mem 64 → Prop) {m : Mem 64}
-    (hm : (Eq (expected.At scrPtr) ⋆ Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
-      Eq (cbs.At (scrPtr + 520#64)) ⋆ Eq (frame.At (scrPtr + 536#64)) ⋆
-      Eq (fl.At (scrPtr + 552#64)) ⋆ Eq (pfx.At (scrPtr + 568#64)) ⋆
-      Eq (gctx.At (scrPtr + 584#64)) ⋆ Eq (u32c.At (scrPtr + 600#64)) ⋆
-      cell (t := i16) (scrPtr + 616#64) gol ⋆ region (scrPtr + 618#64) 6 ⋆
-      cell (t := i8) (scrPtr + 624#64) tu8 ⋆ region (scrPtr + 625#64) 7 ⋆
-      cell (t := i32) (scrPtr + 632#64) tu32 ⋆ region (scrPtr + 636#64) 52 ⋆ R) m) :
+    (hm : (Eq (cbs.At (scrPtr + 520#64)) ⋆ (Eq (frame.At (scrPtr + 536#64)) ⋆
+      (Eq (fl.At (scrPtr + 552#64)) ⋆ (Eq (pfx.At (scrPtr + 568#64)) ⋆
+      (Eq (gctx.At (scrPtr + 584#64)) ⋆ (Eq (u32c.At (scrPtr + 600#64)) ⋆
+      (cell (t := i16) (scrPtr + 616#64) gol ⋆ (region (scrPtr + 618#64) 6 ⋆
+      (cell (t := i8) (scrPtr + 624#64) tu8 ⋆ (region (scrPtr + 625#64) 7 ⋆
+      (cell (t := i32) (scrPtr + 632#64) tu32 ⋆ (region (scrPtr + 636#64) 52 ⋆
+      (Eq (expected.At scrPtr) ⋆
+        (Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆ R)))))))))))))) m) :
     ∃ (outTail : List UInt8), outTail.length = 688 - expected.length ∧
       (Eq ((expected ++ outTail).At scrPtr) ⋆ R) m := by
-  fsep_apply! [cbs_to_reg_p, cell16_to_reg_p, cell8_to_reg_p, cell32_to_reg_p] at hm
-  have hmReg : (region (scrPtr + 520#64) 16 ⋆ (region (scrPtr + 536#64) 16 ⋆
-      (region (scrPtr + 552#64) 16 ⋆ (region (scrPtr + 568#64) 16 ⋆ (region (scrPtr + 584#64) 16 ⋆
-      (region (scrPtr + 600#64) 16 ⋆ (region (scrPtr + 616#64) 2 ⋆ (region (scrPtr + 618#64) 6 ⋆
-      (region (scrPtr + 624#64) 1 ⋆ (region (scrPtr + 625#64) 7 ⋆ (region (scrPtr + 632#64) 4 ⋆
-      (region (scrPtr + 636#64) 52 ⋆ (Eq (expected.At scrPtr) ⋆
-        Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆ R))))))))))))) m := fperm% hm
-  have h520 : ∀ k1 k2 : Nat, scrPtr + BitVec.ofNat 64 (520 + k1 + k2) =
-      scrPtr + BitVec.ofNat 64 (520 + k1) + BitVec.ofNat 64 k2 :=
-    fun k1 k2 => (ptr_add_ofNat_assoc scrPtr (520 + k1) k2).symm
-  have hmReg := mrg_reg_step 16 16 32 (h520 0 16) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 32 16 48 (h520 0 32) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 48 16 64 (h520 0 48) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 64 16 80 (h520 0 64) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 80 16 96 (h520 0 80) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 96 2 98 (h520 0 96) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 98 6 104 (h520 0 98) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 104 1 105 (h520 0 104) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 105 7 112 (h520 0 105) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 112 4 116 (h520 0 112) rfl (by decide) hmReg
-  have hmReg := mrg_reg_step 116 52 168 (h520 0 116) rfl (by decide) hmReg
+  have h520p : ∀ k : Nat, scrPtr + 520#64 + BitVec.ofNat 64 k =
+      scrPtr + BitVec.ofNat 64 (520 + k) := fun k => ptr_add_ofNat_assoc scrPtr 520 k
+  have hmReg := sep_mono_l cbs_to_reg_p m hm
+  have hmReg := mrg_atom_step cbs_to_reg_p (h520p 16).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cbs_to_reg_p (h520p 32).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cbs_to_reg_p (h520p 48).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cbs_to_reg_p (h520p 64).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cbs_to_reg_p (h520p 80).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cell16_to_reg_p (h520p 96).symm rfl (by decide) hmReg
+  have hmReg := mrg_reg_step 98 6 104 (h520p 98).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cell8_to_reg_p (h520p 104).symm rfl (by decide) hmReg
+  have hmReg := mrg_reg_step 105 7 112 (h520p 105).symm rfl (by decide) hmReg
+  have hmReg := mrg_atom_step cell32_to_reg_p (h520p 112).symm rfl (by decide) hmReg
+  have hmReg := mrg_reg_step 116 52 168 (h520p 116).symm rfl (by decide) hmReg
   obtain ⟨tail168, htail168L, hm2⟩ := region_sep_elim hmReg
   have htot688 : expected.length + (slack520.length + tail168.length) = 688 := by
     rw [← Nat.add_assoc, hsl, htail168L]
@@ -348,6 +385,94 @@ private theorem cbbBufSt_error (buf len cap : BitVec 64) : (cbbBufSt buf len cap
 private theorem cbbBufSt_not_error (buf len cap : BitVec 64) :
     ¬ ((cbbBufSt buf len cap).error ≠ 0#1) := by
   simp [cbbBufSt_error]
+private theorem cbbFlushChainPure_u8_one {bufBs : List UInt8} {baseLen baseCap chPtr chOff : BitVec
+    64} (hc1 : chOff.toNat + 1 < 2 ^ 64 ∧ chOff.toNat + 1 ≤ baseLen.toNat ∧ baseLen.toNat ≤
+    baseCap.toNat) (hc2 : baseLen.toNat - (chOff.toNat + 1) < 256) : cbbFlushChainPure bufBs baseLen
+    baseCap [⟨chPtr, chOff, 1#8⟩] = some (bufBs.take chOff.toNat ++ [UInt8.ofNat (baseLen.toNat -
+    (chOff.toNat + 1))] ++ bufBs.drop (chOff.toNat + 1)) := by
+  simp only [cbbFlushChainPure, cbbFlushChildPure, show (1#8 : BitVec 8).toNat = 1 from rfl,
+    Nat.pow_one]
+  rw [ite_eq_left hc1, ite_eq_left hc2, encodeBE_1, Nat.mod_eq_of_lt hc2]
+private theorem cbbFlushChainPure_u16_one {bufBs : List UInt8} {baseLen baseCap chPtr chOff : BitVec
+    64} (hc1 : chOff.toNat + 2 < 2 ^ 64 ∧ chOff.toNat + 2 ≤ baseLen.toNat ∧ baseLen.toNat ≤
+    baseCap.toNat) (hc2 : baseLen.toNat - (chOff.toNat + 2) < 65536) : cbbFlushChainPure bufBs
+    baseLen baseCap [⟨chPtr, chOff, 2#8⟩] = some (bufBs.take chOff.toNat ++ encodeU16BE
+    (baseLen.toNat - (chOff.toNat + 2)) ++ bufBs.drop (chOff.toNat + 2)) := by
+  simp only [cbbFlushChainPure, cbbFlushChildPure, show (2#8 : BitVec 8).toNat = 2 from rfl,
+    show (256 : Nat) ^ 2 = 65536 by decide]
+  rw [ite_eq_left hc1, ite_eq_left hc2, encodeBE_2]
+private theorem cbbNode_false_elim_one {p next : BitVec 64} (m : Mem 64)
+    (h : cbbNode false p next (p + 16#64) 0#64 0#8 m) : cbbRootHdr p next m := h.2
+private theorem cbbNode_false_intro_one {p next : BitVec 64} (m : Mem 64)
+    (h : cbbRootHdr p next m) : cbbNode false p next (p + 16#64) 0#64 0#8 m := ⟨rfl, h⟩
+private theorem cbbRoot_post_elim {p next : BitVec 64} {B C D E : Mem 64 → Prop} {m : Mem 64}
+    (h : (cbbNode false p next (p + 16#64) 0#64 0#8 ⋆ B ⋆ emp ⋆ C ⋆ D ⋆ E) m) :
+    (cbbRootHdr p next ⋆ B ⋆ C ⋆ D ⋆ E) m :=
+  sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_l cbbNode_false_elim_one))) m (sep_emp_3.mp h)
+private theorem cbbWithFlush_child_empty {cbbPtr basePtr offset : BitVec 64} {pendLen : BitVec 8}
+    {cbbBuf cbbLen cbbCap : BitVec 64} {bufBs : List UInt8} {extraPre R : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i32]} {cont}
+    (hne : basePtr ≠ 0#64) (hbufL : bufBs.length = cbbCap.toNat)
+    (hm : (cbbChildSlot cbbPtr 0#64 basePtr offset pendLen ⋆
+      Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At basePtr) ⋆ Eq (bufBs.At cbbBuf) ⋆
+      extraPre ⋆ R) m)
+    (hcont : cont true basePtr offset pendLen [] (cbbBufSt cbbBuf cbbLen cbbCap) bufBs R) :
+    cbbWithFlush cbbPtr m Q extraPre cont :=
+  ⟨true, basePtr, offset, pendLen, [], R, if_neg_intro hne ⟨cbbBufSt cbbBuf cbbLen cbbCap,
+    if_neg_intro (cbbBufSt_not_error cbbBuf cbbLen cbbCap) ⟨bufBs, hbufL,
+      sep_emp_2_5.mpr hm, hcont⟩⟩⟩
+private theorem cbbWithFlush_child_empty_noExtra {cbbPtr basePtr offset : BitVec 64}
+    {pendLen : BitVec 8} {cbbBuf cbbLen cbbCap : BitVec 64} {bufBs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {cont}
+    (hne : basePtr ≠ 0#64) (hbufL : bufBs.length = cbbCap.toNat)
+    (hm : (cbbChildSlot cbbPtr 0#64 basePtr offset pendLen ⋆
+      Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At basePtr) ⋆ Eq (bufBs.At cbbBuf) ⋆ R) m)
+    (hcont : cont true basePtr offset pendLen [] (cbbBufSt cbbBuf cbbLen cbbCap) bufBs R) :
+    cbbWithFlush cbbPtr m Q emp cont :=
+  cbbWithFlush_child_empty hne hbufL (sep_emp_4_5.mpr hm) hcont
+private theorem cbbWithFlush_root_empty {cbbPtr cbbBuf cbbLen cbbCap : BitVec 64}
+    {bufBs : List UInt8} {extraPre R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {cont}
+    (hne : cbbPtr + 16#64 ≠ 0#64) (hbufL : bufBs.length = cbbCap.toNat)
+    (hm : (cbbRootHdr cbbPtr 0#64 ⋆ Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At (cbbPtr + 16#64)) ⋆
+      Eq (bufBs.At cbbBuf) ⋆ extraPre ⋆ R) m)
+    (hcont : cont false (cbbPtr + 16#64) 0#64 0#8 [] (cbbBufSt cbbBuf cbbLen cbbCap) bufBs R) :
+    cbbWithFlush cbbPtr m Q extraPre cont :=
+  ⟨false, cbbPtr + 16#64, 0#64, 0#8, [], R, if_neg_intro hne ⟨cbbBufSt cbbBuf cbbLen cbbCap,
+    if_neg_intro (cbbBufSt_not_error cbbBuf cbbLen cbbCap) ⟨bufBs, hbufL,
+      sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_l cbbNode_false_intro_one)))) m
+        (sep_emp_2_5.mpr hm), hcont⟩⟩⟩
+private theorem cbbChain_one_intro {A : Mem 64 → Prop} {chPtr basePtr chOff : BitVec 64}
+    {pendLen : BitVec 8} (hchNe : chPtr ≠ 0#64) (m : Mem 64)
+    (hm : (A ⋆ cbbChildSlot chPtr 0#64 basePtr chOff pendLen) m) :
+    (A ⋆ cbbChain basePtr [⟨chPtr, chOff, pendLen⟩]) m :=
+  sep_mono_r (fun _ h => ⟨hchNe, by change (cbbChildSlot chPtr 0#64 basePtr chOff pendLen ⋆ emp) _
+                                    rw [sep_emp]; exact h⟩) hm
+private theorem cbbWithFlush_child_u8 {cbbPtr chPtr basePtr offset chOff : BitVec 64}
+    {pendLen : BitVec 8} {cbbBuf cbbLen cbbCap : BitVec 64} {bufBs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i32]} {cont}
+    (hne : basePtr ≠ 0#64) (hchNe : chPtr ≠ 0#64) (hbufL : bufBs.length = cbbCap.toNat)
+    (hc1 : chOff.toNat + 1 < 2 ^ 64 ∧ chOff.toNat + 1 ≤ cbbLen.toNat ∧
+      cbbLen.toNat ≤ cbbCap.toNat)
+    (hlt : cbbLen.toNat - (chOff.toNat + 1) < 256)
+    (hm : (cbbChildSlot cbbPtr chPtr basePtr offset pendLen ⋆
+      cbbChildSlot chPtr 0#64 basePtr chOff 1#8 ⋆
+      Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At basePtr) ⋆ Eq (bufBs.At cbbBuf) ⋆ R) m)
+    (hcont : cont true basePtr offset pendLen [⟨chPtr, chOff, 1#8⟩] (cbbBufSt cbbBuf cbbLen cbbCap)
+      (bufBs.take chOff.toNat ++ [UInt8.ofNat (cbbLen.toNat - (chOff.toNat + 1))] ++
+        bufBs.drop (chOff.toNat + 1)) R) :
+    cbbWithFlush cbbPtr m Q emp cont :=
+  ⟨true, basePtr, offset, pendLen, [⟨chPtr, chOff, 1#8⟩], R,
+    if_neg_intro hne ⟨cbbBufSt cbbBuf cbbLen cbbCap,
+      if_neg_intro (cbbBufSt_not_error cbbBuf cbbLen cbbCap) ⟨bufBs, hbufL,
+        sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_l (cbbChain_one_intro hchNe)))) m
+          (sep_emp_4_5.mpr hm),
+        by rw [cbbFlushChainPure_u8_one hc1 hlt]; exact hcont⟩⟩⟩
+private theorem cbbFlushRegions_one_elim {A B C D : Mem 64 → Prop} {chPtr chOff : BitVec 64}
+    {pl : BitVec 8} (m : Mem 64)
+    (h : (A ⋆ cbbFlushedRegions [⟨chPtr, chOff, pl⟩] ⋆ B ⋆ C ⋆ D) m) :
+    (A ⋆ region chPtr 48 ⋆ B ⋆ C ⋆ D) m :=
+  sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_r' fun _ h0 => by
+    change (region chPtr 48 ⋆ emp) _ at h0; rw [sep_emp] at h0; exact h0))) m h
 private noncomputable def cbbAddU16LPRootOkSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q _ =>
     ∃ (cbbBuf cbbLen cbbCap : BitVec 64) (bufBs : List UInt8) (R : Mem 64 → Prop),
@@ -367,17 +492,8 @@ private theorem has_cbbAddU16LPRootOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     (e := ⟨"CBB_add_u16_length_prefixed", [i64, i64], [i32], cbbAddU16LenPrefixedSpec, true⟩)
     (List.mem_of_getElem? (i := 36) rfl) (by xfree)
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
-  refine hbase _ m Q X ⟨false, cbbPtr + 16#64, 0#64, 0#8, [], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · have h1 := cbbNode_false_intro cbbPtr 0#64 (m := m) (fperm% hm)
-    simp only [cbbChainNext, cbbChain, sep_emp]; exact fperm% h1
-  · simp only [cbbFlushChainPure, show (2#8 : BitVec 8).toNat = 2 from rfl,
-      show (2#8 : BitVec 8).setWidth 64 = 2#64 from rfl]
-    rw [ite_eq_left hok]; intro m' hm'
-    have h1 := cbbNode_false_elim cbbPtr outPtr (m := m') (fperm% hm')
-    simp only [cbbFlushedRegions] at h1; have hrep2 : List.replicate 2 (0 : UInt8) = [0, 0] := rfl
-    rw [hrep2] at h1; exact hQ _ (len_splice hbufL hok) rfl m' (fperm% h1)
+  exact hbase _ m Q X <| cbbWithFlush_root_empty hne hbufL hm <|
+    if_pos_intro hok fun m' hm' => hQ _ (len_splice hbufL hok) rfl m' (cbbRoot_post_elim hm')
 private noncomputable def cbbAddU8LPChildOkSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
@@ -399,14 +515,8 @@ private theorem has_cbbAddU8LPChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     (List.mem_of_getElem? (i := 35) rfl) (by xfree)
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
-  refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · simp only [cbbNode, ↓reduceIte, cbbChainNext, cbbChain, sep_emp]; exact fperm% hm
-  · simp only [cbbFlushChainPure, cbbNode, ↓reduceIte, cbbFlushedRegions, sep_emp,
-      show (1#8 : BitVec 8).toNat = 1 from rfl, show (1#8 : BitVec 8).setWidth 64 = 1#64 from rfl,
-      List.replicate_one]
-    rw [ite_eq_left hok]; intro m' hm'; exact hQ _ (len_splice hbufL hok) rfl m' (fperm% hm')
+  exact hbase _ m Q X <| cbbWithFlush_child_empty hne hbufL hm <|
+    if_pos_intro hok fun m' hm' => hQ _ (len_splice hbufL hok) rfl m' (sep_emp_3.mp hm')
 private noncomputable def cbbAddU8ChildOkSpec : Spec [i64, i8] [i32] :=
   fun (cbbPtr, v, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
@@ -425,12 +535,8 @@ private theorem has_cbbAddU8ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     (List.mem_of_getElem? (i := 29) rfl) (by xfree)
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
-  refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · simp only [cbbNode, ↓reduceIte, cbbChainNext, cbbChain, sep_emp]; exact fperm% hm
-  · simp only [cbbFlushChainPure, cbbNode, ↓reduceIte, cbbFlushedRegions, sep_emp]
-    rw [ite_eq_left hok]; intro m' hm'; exact hQ _ (len_splice hbufL hok) rfl m' (fperm% hm')
+  exact hbase _ m Q X <| cbbWithFlush_child_empty_noExtra hne hbufL hm <|
+    if_pos_intro hok fun m' hm' => hQ _ (len_splice hbufL hok) rfl m' (sep_emp_2.mp hm')
 private noncomputable def cbbAddU16ChildOkSpec : Spec [i64, i16] [i32] :=
   fun (cbbPtr, v, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
@@ -449,13 +555,8 @@ private theorem has_cbbAddU16ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     (List.mem_of_getElem? (i := 30) rfl) (by xfree)
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R, hne, hbufL, hok, hm, hQ⟩
-  refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · simp only [cbbNode, ↓reduceIte, cbbChainNext, cbbChain, sep_emp]; exact fperm% hm
-  · simp only [cbbFlushChainPure, cbbNode, ↓reduceIte, cbbFlushedRegions, sep_emp]
-    rw [ite_eq_left hok]; intro m' hm'; have hl2 : (encodeU16BE v.toNat).length = 2 := rfl
-    exact hQ _ (len_splice hbufL (hl2.symm ▸ hok)) rfl m' (by rw [hl2]; fperm hm')
+  exact hbase _ m Q X <| cbbWithFlush_child_empty_noExtra hne hbufL hm <|
+    if_pos_intro hok fun m' hm' => hQ _ (len_splice hbufL hok) rfl m' (sep_emp_2.mp hm')
 private noncomputable def cbbAddBytesChildOkSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, dataPtr, len, ()) m Q _ =>
     ∃ (basePtr offset : BitVec 64) (pendLen : BitVec 8) (cbbBuf cbbLen cbbCap : BitVec 64)
@@ -477,34 +578,10 @@ private theorem has_cbbAddBytesChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   rintro ⟨cbbPtr, dataPtr, len, ⟨⟩⟩ m Q X
     ⟨basePtr, offset, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, dataBs, R,
       hne, hbufL, hdataL, hok, hm, hQ⟩
-  refine hbase _ m Q X ⟨dataBs, hdataL, true, basePtr, offset, pendLen, [], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · simp only [cbbNode, ↓reduceIte, cbbChainNext, cbbChain, sep_emp]; exact fperm% hm
-  · simp only [cbbFlushChainPure, cbbNode, ↓reduceIte, cbbFlushedRegions, sep_emp]
-    rw [ite_eq_left hok]; intro m' hm'
-    have hm'' : (cbbChildSlot cbbPtr 0#64 basePtr offset pendLen ⋆
-        Eq ((cbbBufSt cbbBuf (cbbLen + len) cbbCap).At basePtr) ⋆
-        Eq ((bufBs.take cbbLen.toNat ++ dataBs ++
-          bufBs.drop (cbbLen.toNat + dataBs.length)).At cbbBuf) ⋆
-        Eq (dataBs.At dataPtr) ⋆ R) m' := by rw [hdataL]; exact fperm% hm'
-    exact hQ _ (len_splice hbufL (hdataL.symm ▸ hok)) rfl m' hm''
-private theorem cbbFlushChainPure_u8_one {bufBs : List UInt8} {baseLen baseCap chPtr chOff : BitVec
-    64} (hc1 : chOff.toNat + 1 < 2 ^ 64 ∧ chOff.toNat + 1 ≤ baseLen.toNat ∧ baseLen.toNat ≤
-    baseCap.toNat) (hc2 : baseLen.toNat - (chOff.toNat + 1) < 256) : cbbFlushChainPure bufBs baseLen
-    baseCap [⟨chPtr, chOff, 1#8⟩] = some (bufBs.take chOff.toNat ++ [UInt8.ofNat (baseLen.toNat -
-    (chOff.toNat + 1))] ++ bufBs.drop (chOff.toNat + 1)) := by
-  simp only [cbbFlushChainPure, cbbFlushChildPure, show (1#8 : BitVec 8).toNat = 1 from rfl,
-    Nat.pow_one]
-  rw [ite_eq_left hc1, ite_eq_left hc2, encodeBE_1, Nat.mod_eq_of_lt hc2]
-private theorem cbbFlushChainPure_u16_one {bufBs : List UInt8} {baseLen baseCap chPtr chOff : BitVec
-    64} (hc1 : chOff.toNat + 2 < 2 ^ 64 ∧ chOff.toNat + 2 ≤ baseLen.toNat ∧ baseLen.toNat ≤
-    baseCap.toNat) (hc2 : baseLen.toNat - (chOff.toNat + 2) < 65536) : cbbFlushChainPure bufBs
-    baseLen baseCap [⟨chPtr, chOff, 2#8⟩] = some (bufBs.take chOff.toNat ++ encodeU16BE
-    (baseLen.toNat - (chOff.toNat + 2)) ++ bufBs.drop (chOff.toNat + 2)) := by
-  simp only [cbbFlushChainPure, cbbFlushChildPure, show (2#8 : BitVec 8).toNat = 2 from rfl,
-    show (256 : Nat) ^ 2 = 65536 by decide]
-  rw [ite_eq_left hc1, ite_eq_left hc2, encodeBE_2]
+  exact hbase _ m Q X ⟨dataBs, hdataL, cbbWithFlush_child_empty hne hbufL hm <|
+    if_pos_intro hok fun m' hm' => by
+      have h1 := sep_emp_2_5.mp hm'; rw [← hdataL] at h1
+      exact hQ _ (len_splice hbufL (hdataL.symm ▸ hok)) rfl m' h1⟩
 private noncomputable def cbbFlushU8ChildOkSpec : Spec [i64] [i32] :=
   fun (cbbPtr, ()) m Q _ =>
     ∃ (chPtr basePtr offset chOff : BitVec 64) (pendLen : BitVec 8)
@@ -526,19 +603,13 @@ private theorem has_cbbFlushU8ChildOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X
     ⟨chPtr, basePtr, offset, chOff, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R,
       hne, hchNe, hbufL, hc1, hc2, hc3, hlt, hm, hQ⟩
-  refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [⟨chPtr, chOff, 1#8⟩], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · have hch : (cbbChain basePtr [⟨chPtr, chOff, 1#8⟩] ⋆
-        (cbbChildSlot cbbPtr chPtr basePtr offset pendLen ⋆
-          Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At basePtr) ⋆ Eq (bufBs.At cbbBuf) ⋆ R)) m := by
-      unfold cbbChain
-      exact sep_pure_l.mpr ⟨hchNe, by
-        simp only [cbbChainNext, cbbChain, sep_emp]; fperm hm⟩
-    simp only [cbbNode, ↓reduceIte, cbbChainNext]; exact fperm% hch
-  · rw [cbbFlushChainPure_u8_one ⟨hc1, hc2, hc3⟩ hlt]
-    intro m' hm'; simp only [cbbNode, ↓reduceIte, cbbFlushedRegions, sep_emp] at hm'
-    exact hQ _ (len_splice hbufL (Nat.le_trans hc2 hc3)) rfl m' (fperm% hm')
+  refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [⟨chPtr, chOff, 1#8⟩], R,
+    if_neg_intro hne ⟨cbbBufSt cbbBuf cbbLen cbbCap,
+      if_neg_intro (cbbBufSt_not_error cbbBuf cbbLen cbbCap) ⟨bufBs, hbufL,
+        sep_mono_l (sep_mono_l (sep_mono_l (cbbChain_one_intro hchNe))) m hm, ?_⟩⟩⟩
+  rw [cbbFlushChainPure_u8_one ⟨hc1, hc2, hc3⟩ hlt]
+  exact fun m' hm' => hQ _ (len_splice hbufL (Nat.le_trans hc2 hc3)) rfl m'
+    (cbbFlushRegions_one_elim m' hm')
 private noncomputable def cbbAddU24ChildFlushU8OkSpec : Spec [i64, i32] [i32] :=
   fun (cbbPtr, v, ()) m Q _ =>
     ∃ (chPtr basePtr offset chOff : BitVec 64) (pendLen : BitVec 8)
@@ -564,29 +635,12 @@ private theorem has_cbbAddU24ChildFlushU8Ok {Γ : Env} (h : Γ.Sat cbsCbbTable) 
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X
     ⟨chPtr, basePtr, offset, chOff, pendLen, cbbBuf, cbbLen, cbbCap, bufBs, R,
       hne, hchNe, hbufL, hc1, hc2, hc3, hlt, hv, hok, hm, hQ⟩
-  refine hbase _ m Q X ⟨true, basePtr, offset, pendLen, [⟨chPtr, chOff, 1#8⟩], R, ?_⟩
-  rw [ite_eq_right hne]; refine ⟨cbbBufSt cbbBuf cbbLen cbbCap, ?_⟩
-  rw [ite_eq_right (cbbBufSt_not_error cbbBuf cbbLen cbbCap)]; refine ⟨bufBs, hbufL, ?_, ?_⟩
-  · have hch : (cbbChain basePtr [⟨chPtr, chOff, 1#8⟩] ⋆
-        (cbbChildSlot cbbPtr chPtr basePtr offset pendLen ⋆
-          Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At basePtr) ⋆ Eq (bufBs.At cbbBuf) ⋆ R)) m := by
-      unfold cbbChain
-      exact sep_pure_l.mpr ⟨hchNe, by
-        simp only [cbbChainNext, cbbChain, sep_emp]; fperm hm⟩
-    simp only [cbbNode, ↓reduceIte, cbbChainNext]; exact fperm% hch
-  · simp only [cbbFlushChainPure_u8_one ⟨hc1, hc2, hc3⟩ hlt]
-    rw [ite_eq_left ⟨hv, hok⟩]; intro m' hm'
-    simp only [cbbNode, ↓reduceIte, cbbFlushedRegions, sep_emp] at hm'
-    have h1L : (bufBs.take chOff.toNat ++ [UInt8.ofNat (cbbLen.toNat - (chOff.toNat + 1))] ++
-        bufBs.drop (chOff.toNat + 1)).length = cbbCap.toNat :=
-      len_splice hbufL (Nat.le_trans hc2 hc3)
-    have hl3 : (encodeU24BE v.toNat).length = 3 := rfl
-    have h2L : ((bufBs.take chOff.toNat ++ [UInt8.ofNat (cbbLen.toNat - (chOff.toNat + 1))] ++
-        bufBs.drop (chOff.toNat + 1)).take cbbLen.toNat ++ encodeU24BE v.toNat ++
-        (bufBs.take chOff.toNat ++ [UInt8.ofNat (cbbLen.toNat - (chOff.toNat + 1))] ++
-        bufBs.drop (chOff.toNat + 1)).drop (cbbLen.toNat + 3)).length = cbbCap.toNat :=
-      len_splice h1L (hl3.symm ▸ hok)
-    exact hQ _ _ h1L rfl h2L rfl m' (fperm% hm')
+  exact hbase _ m Q X <| cbbWithFlush_child_u8 hne hchNe hbufL ⟨hc1, hc2, hc3⟩ hlt hm <|
+    if_pos_intro ⟨hv, hok⟩ fun m' hm' => by
+      have h1L := len_splice (pfx := [UInt8.ofNat (cbbLen.toNat - (chOff.toNat + 1))]) hbufL
+        (Nat.le_trans hc2 hc3)
+      exact hQ _ _ h1L rfl (len_splice (pfx := encodeU24BE v.toNat) h1L hok) rfl m'
+        (cbbFlushRegions_one_elim m' hm')
 private noncomputable def cbbFinishU16RootOkSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, outDataPtr, outLenPtr, ()) m Q _ =>
     ∃ (chPtr chOff d0 l0 cbbBuf cbbLen cbbCap : BitVec 64) (bufBs : List UInt8)
@@ -611,22 +665,16 @@ private theorem has_cbbFinishU16RootOk {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   rintro ⟨cbbPtr, outDataPtr, outLenPtr, ⟨⟩⟩ m Q X
     ⟨chPtr, chOff, d0, l0, cbbBuf, cbbLen, cbbCap, bufBs, R,
       hne16, hchNe, hdNe, hlNe, hbufL, hc1, hc2, hc3, hlt, hm, hQ⟩
-  refine hbase _ m Q X ⟨false, chPtr, cbbPtr + 16#64, 0#64, 0#8, R, ?_⟩
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  refine ⟨[⟨chPtr, chOff, 2#8⟩], cbbBufSt cbbBuf cbbLen cbbCap, bufBs, d0, l0,
-    rfl, hne16, cbbBufSt_error cbbBuf cbbLen cbbCap, hbufL, ?_, ?_⟩
-  · have hch : (cbbChain (cbbPtr + 16#64) [⟨chPtr, chOff, 2#8⟩] ⋆
-        (cbbRootHdr cbbPtr chPtr ⋆
-          Eq ((cbbBufSt cbbBuf cbbLen cbbCap).At (cbbPtr + 16#64)) ⋆ Eq (bufBs.At cbbBuf) ⋆
-          cell64 outDataPtr d0 ⋆ cell64 outLenPtr l0 ⋆ R)) m := by
-      unfold cbbChain
-      exact sep_pure_l.mpr ⟨hchNe, by
-        simp only [cbbChainNext, cbbChain, sep_emp]; fperm hm⟩
-    simp only [cbbChainNext, ite_eq_right hdNe, ite_eq_right hlNe]; exact fperm% hch
-  · rw [cbbFlushChainPure_u16_one ⟨hc1, hc2, hc3⟩ hlt]
-    simp only [ite_eq_right hdNe, ite_eq_right hlNe, cbbFlushedRegions, sep_emp]; intro m' hm'
-    have hl2 : (encodeU16BE (cbbLen.toNat - (chOff.toNat + 2))).length = 2 := rfl
-    exact hQ _ (len_splice hbufL (hl2.symm ▸ Nat.le_trans hc2 hc3)) rfl m' (by rw [hl2]; fperm hm')
+  refine hbase _ m Q X ⟨false, chPtr, cbbPtr + 16#64, 0#64, 0#8, R,
+    ⟨[⟨chPtr, chOff, 2#8⟩], cbbBufSt cbbBuf cbbLen cbbCap, bufBs, d0, l0,
+      rfl, hne16, cbbBufSt_error cbbBuf cbbLen cbbCap, hbufL, ?_, ?_⟩⟩
+  · rw [ite_eq_right hdNe, ite_eq_right hlNe]
+    exact sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_l (sep_mono_l
+      (cbbChain_one_intro hchNe))))) m hm
+  · rw [cbbFlushChainPure_u16_one ⟨hc1, hc2, hc3⟩ hlt, ite_eq_right hdNe, ite_eq_right hlNe]
+    exact fun m' hm' => hQ _ (len_splice (pfx := encodeU16BE (cbbLen.toNat - (chOff.toNat + 2)))
+      hbufL (Nat.le_trans hc2 hc3)) rfl m'
+      (sep_mono_l (sep_mono_l (cbbFlushRegions_one_elim (B := _) (C := _) (D := _))) m' hm')
 private noncomputable def cbsGetU8DropSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
     ∃ (cbsData cbsLen : BitVec 64) (bs : List UInt8) (out0 : BitVec 8) (R : Mem 64 → Prop),
@@ -648,9 +696,10 @@ private theorem has_cbsGetU8Drop {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   have hbase := h.has (e := ⟨"CBS_get_u8", [i64, i64], [i32], cbsGetU8Spec, true⟩)
     (List.mem_of_getElem? (i := 4) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbsData, cbsLen, bs, out0, R, hlen, h1, hm, hQ⟩
-  refine hbase _ m Q X ⟨{ data := cbsData, len := cbsLen }, bs, out0, R, hlen, hm, ?_⟩
-  simp only [h1, ↓reduceDIte]; intro m' hm'; apply hQ; rw [eq_take_drop_At 1 h1 hlen] at hm'
-  rw [getD_eq_getElem bs 0 0 h1]; exact fperm% hm'
+  exact hbase _ m Q X ⟨{ data := cbsData, len := cbsLen }, bs, out0, R, hlen, hm,
+    dif_pos_intro h1 fun m' hm' => by
+      rw [eq_take_drop_At 1 h1 hlen, ← getD_eq_getElem bs 0 0 h1] at hm'
+      exact hQ m' (sep_split_2nd hm')⟩
 private noncomputable def cbsGetU16AdvSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 16) (R : Mem 64 → Prop),
@@ -665,11 +714,10 @@ private theorem has_cbsGetU16Adv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   have hbase := h.has (e := ⟨"CBS_get_u16", [i64, i64], [i32], cbsGetU16Spec, true⟩)
     (List.mem_of_getElem? (i := 5) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, h2, hm, hQ⟩
-  refine hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, ?_⟩
-  simp only [h2, ↓reduceDIte]; intro m' hm'; apply hQ; dsimp only at hQ ⊢
-  rw [eq_take_drop_At 2 h2 hlen] at hm'
-  rw [getD_eq_getElem bs 0 0 (Nat.lt_of_lt_of_le (by decide) h2),
-    getD_eq_getElem bs 0 1 h2]; exact fperm% hm'
+  exact hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, dif_pos_intro h2 fun m' hm' => by
+    rw [eq_take_drop_At 2 h2 hlen, ← getD_eq_getElem bs 0 0 (Nat.lt_of_lt_of_le (by decide) h2),
+      ← getD_eq_getElem bs 0 1 h2] at hm'
+    exact hQ m' (sep_split_2nd hm')⟩
 private noncomputable def cbsGetU24AdvSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 32) (R : Mem 64 → Prop),
@@ -684,12 +732,11 @@ private theorem has_cbsGetU24Adv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   have hbase := h.has (e := ⟨"CBS_get_u24", [i64, i64], [i32], cbsGetU24Spec, true⟩)
     (List.mem_of_getElem? (i := 6) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, h3, hm, hQ⟩
-  refine hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, ?_⟩
-  simp only [h3, ↓reduceDIte]; intro m' hm'; apply hQ; dsimp only at hQ ⊢
-  rw [eq_take_drop_At 3 h3 hlen] at hm'
-  rw [getD_eq_getElem bs 0 0 (Nat.lt_of_lt_of_le (by decide) h3),
-    getD_eq_getElem bs 0 1 (Nat.lt_of_lt_of_le (by decide) h3),
-    getD_eq_getElem bs 0 2 h3]; exact fperm% hm'
+  exact hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, dif_pos_intro h3 fun m' hm' => by
+    rw [eq_take_drop_At 3 h3 hlen, ← getD_eq_getElem bs 0 0 (Nat.lt_of_lt_of_le (by decide) h3),
+      ← getD_eq_getElem bs 0 1 (Nat.lt_of_lt_of_le (by decide) h3),
+      ← getD_eq_getElem bs 0 2 h3] at hm'
+    exact hQ m' (sep_split_2nd hm')⟩
 private noncomputable def cbsGetU32OkSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
   ∃ (cbs : CBS) (bs : List UInt8) (out0 : BitVec 32) (R : Mem 64 → Prop),
@@ -703,16 +750,12 @@ private theorem has_cbsGetU32Ok {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   have hbase := h.has (e := ⟨"CBS_get_u32", [i64, i64], [i32], cbsGetU32Spec, true⟩)
     (List.mem_of_getElem? (i := 7) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, bs, out0, R, hlen, h4, hm, hQ⟩
-  refine hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, ?_⟩
-  simp only [h4, ↓reduceDIte]
-  have hg0 : bs.getD 0 0 = bs[0]'(Nat.lt_of_lt_of_le (by decide) h4) :=
-    getD_eq_getElem bs 0 0 (Nat.lt_of_lt_of_le (by decide) h4)
-  have hg1 : bs.getD 1 0 = bs[1]'(Nat.lt_of_lt_of_le (by decide) h4) :=
-    getD_eq_getElem bs 0 1 (Nat.lt_of_lt_of_le (by decide) h4)
-  have hg2 : bs.getD 2 0 = bs[2]'(Nat.lt_of_lt_of_le (by decide) h4) :=
-    getD_eq_getElem bs 0 2 (Nat.lt_of_lt_of_le (by decide) h4)
-  have hg3 : bs.getD 3 0 = bs[3]'h4 := getD_eq_getElem bs 0 3 h4
-  dsimp only at hQ ⊢; rw [← hg0, ← hg1, ← hg2, ← hg3]; exact hQ
+  exact hbase _ m Q X ⟨cbs, bs, out0, R, hlen, hm, dif_pos_intro h4 fun m' hm' => by
+    rw [← getD_eq_getElem bs 0 0 (Nat.lt_of_lt_of_le (by decide) h4),
+      ← getD_eq_getElem bs 0 1 (Nat.lt_of_lt_of_le (by decide) h4),
+      ← getD_eq_getElem bs 0 2 (Nat.lt_of_lt_of_le (by decide) h4),
+      ← getD_eq_getElem bs 0 3 h4] at hm'
+    exact hQ m' hm'⟩
 private noncomputable def cbsGetBytesAdvSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbsPtr, outPtr, len, ()) m Q _ =>
     ∃ (cbs out0 : CBS) (pfx rest : List UInt8) (R : Mem 64 → Prop),
@@ -726,15 +769,11 @@ private theorem has_cbsGetBytesAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
   have hbase := h.has (e := ⟨"CBS_get_bytes", [i64, i64, i64], [i32], cbsGetBytesSpec, true⟩)
     (List.mem_of_getElem? (i := 9) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, len, ⟨⟩⟩ m Q X ⟨cbs, out0, pfx, rest, R, hpfx, hlen, hm, hQ⟩
-  refine hbase _ m Q X ⟨cbs, out0, pfx ++ rest, R, by simp [hlen], hm, ?_⟩
-  rw [ite_eq_left (by rw [List.length_append, ← hpfx]; exact Nat.le_add_right _ _)]
-  intro m' hm'; apply hQ
-  have hsplit : Eq ((pfx ++ rest).At cbs.data) =
-      (Eq (pfx.At cbs.data) ⋆ Eq (rest.At (cbs.data + len))) := by
-    rw [eq_append_At cbs.data pfx rest (hlen.symm ▸ Nat.le_of_lt cbs.len.isLt), hpfx,
-      BitVec.ofNat_toNat]
-    simp
-  rw [hsplit] at hm'; exact fperm% hm'
+  exact hbase _ m Q X ⟨cbs, out0, pfx ++ rest, R, by rw [List.length_append, hlen], hm,
+    if_pos_intro (by rw [List.length_append, ← hpfx]; exact Nat.le_add_right _ _) fun m' hm' => by
+      have hsp := eq_append_At_l (p := cbs.data) (xs := pfx) (ys := rest)
+        (by rw [hpfx, BitVec.ofNat_toNat]) (hlen.symm ▸ Nat.le_of_lt cbs.len.isLt) rfl
+      rw [hsp] at hm'; exact hQ m' (sep_split_3rd hm')⟩
 private noncomputable def cbsGetU8LenPrefixedAdvSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
     ∃ (cbs out0 : CBS) (sub rest : List UInt8) (R : Mem 64 → Prop),
@@ -752,34 +791,28 @@ private theorem has_cbsGetU8LenPrefixedAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) :
     (e := ⟨"CBS_get_u8_length_prefixed", [i64, i64], [i32], cbsGetU8LenPrefixedSpec, true⟩)
     (List.mem_of_getElem? (i := 11) rfl) (by xfree)
   rintro ⟨cbsPtr, outPtr, ⟨⟩⟩ m Q X ⟨cbs, out0, sub, rest, R, hlt, hlen, hm, hQ⟩
-  refine hbase _ m Q X ⟨cbs, out0, UInt8.ofNat sub.length :: (sub ++ rest), R, by
-    simp only [List.length_cons, List.length_append]
-    rw [← hlen, Nat.add_comm 1, Nat.add_right_comm], hm, ?_⟩
   have hsub : (UInt8.ofNat sub.length).toNat = sub.length := by
     rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hlt]
-  have hcond : 1 ≤ (UInt8.ofNat sub.length :: (sub ++ rest)).length ∧
-      1 + ((UInt8.ofNat sub.length :: (sub ++ rest)).getD 0 0).toNat ≤
-        (UInt8.ofNat sub.length :: (sub ++ rest)).length := by
-    simp only [List.length_cons, List.length_append, List.getD, List.getElem?_cons_zero,
-      Option.getD_some, hsub]
-    exact ⟨Nat.succ_le_succ (Nat.zero_le _),
-      Nat.add_comm 1 sub.length ▸ Nat.succ_le_succ (Nat.le_add_right _ _)⟩
-  rw [ite_eq_left hcond]; dsimp only [List.getD, List.getElem?_cons_zero, Option.getD_some]
-  rw [hsub]; intro m' hm'; apply hQ
-  have hsplit : Eq ((UInt8.ofNat sub.length :: (sub ++ rest)).At cbs.data) =
-      (Eq ([UInt8.ofNat sub.length].At cbs.data) ⋆ Eq (sub.At (cbs.data + 1#64)) ⋆
-        Eq (rest.At (cbs.data + BitVec.ofNat 64 (1 + sub.length)))) := by
-    have hfit : 1 + sub.length + rest.length ≤ 2 ^ 64 := hlen.symm ▸ Nat.le_of_lt cbs.len.isLt
-    rw [show UInt8.ofNat sub.length :: (sub ++ rest) = [UInt8.ofNat sub.length] ++ (sub ++ rest)
-      from rfl,
-      eq_append_At cbs.data _ (sub ++ rest)
-        (by rw [List.length_singleton, List.length_append, ← Nat.add_assoc]; exact hfit),
-      List.length_singleton,
-      eq_append_At (cbs.data + 1#64) sub rest
-        (Nat.le_trans (Nat.add_le_add_right (Nat.le_add_left sub.length 1) rest.length) hfit),
-      ptr_add_ofNat_assoc]
-    simp only [sep_assoc]
-  rw [hsplit] at hm'; exact fperm% hm'
+  have hbsL : (UInt8.ofNat sub.length :: (sub ++ rest)).length = 1 + sub.length + rest.length := by
+    rw [List.length_cons, List.length_append, Nat.add_comm _ 1, ← Nat.add_assoc]
+  exact hbase _ m Q X ⟨cbs, out0, UInt8.ofNat sub.length :: (sub ++ rest), R, hbsL.trans hlen, hm,
+    if_pos_intro (by
+      rw [hbsL, show ((UInt8.ofNat sub.length :: (sub ++ rest)).getD 0 0).toNat = sub.length from
+        hsub]
+      exact ⟨Nat.le_add_right_of_le (Nat.le_add_right 1 _), Nat.le_add_right _ _⟩) fun m' hm' => by
+        dsimp only [List.getD, List.getElem?_cons_zero, Option.getD_some] at hm'
+        rw [hsub] at hm'
+        have hfit : 1 + sub.length + rest.length ≤ 2 ^ 64 := hlen.symm ▸ Nat.le_of_lt cbs.len.isLt
+        have h1 : Eq (([UInt8.ofNat sub.length] ++ sub).At cbs.data) =
+            (Eq ([UInt8.ofNat sub.length].At cbs.data) ⋆ Eq (sub.At (cbs.data + 1#64))) :=
+          eq_append_At_l rfl (Nat.le_trans (Nat.le_add_right _ _) hfit) rfl
+        have h2 : Eq ((UInt8.ofNat sub.length :: (sub ++ rest)).At cbs.data) =
+            (Eq ([UInt8.ofNat sub.length].At cbs.data) ⋆ Eq (sub.At (cbs.data + 1#64)) ⋆
+              Eq (rest.At (cbs.data + BitVec.ofNat 64 (1 + sub.length)))) :=
+          eq_append_At_l (xs := [UInt8.ofNat sub.length] ++ sub) (ys := rest)
+            (by rw [List.length_append, List.length_singleton])
+            (by rw [List.length_append, List.length_singleton]; exact hfit) h1
+        rw [h2] at hm'; exact hQ m' (sep_split3_3rd hm')⟩
 private noncomputable def cbsGetU16LenPrefixedAdvSpec : Spec [i64, i64] [i32] :=
   fun (cbsPtr, outPtr, ()) m Q _ =>
     ∃ (cbs out0 : CBS) (sub rest : List UInt8) (R : Mem 64 → Prop),
@@ -806,24 +839,22 @@ private theorem has_cbsGetU16LenPrefixedAdv {Γ : Env} (h : Γ.Sat cbsCbbTable) 
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, decodeU16BE,
       UInt8.toNat_ofNat', Nat.mod_mod]
     rw [Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul hlt), Nat.mul_comm _ 256, Nat.div_add_mod]
-  refine hbase _ m Q X ⟨cbs, out0, bs, R, hbsLen, hm, ?_⟩
-  have hcond : 2 ≤ bs.length ∧ 2 + decodeU16BE (bs.getD 0 0) (bs.getD 1 0) ≤ bs.length := by
-    rw [hdec]; simp only [bs, List.length_append, hlenE]
-    exact ⟨Nat.le_trans (Nat.le_add_right 2 sub.length) (Nat.le_add_right _ _),
-      Nat.le_add_right _ _⟩
-  rw [ite_eq_left hcond]; dsimp only; rw [hdec]; intro m' hm'; apply hQ
-  have hsplit : Eq (bs.At cbs.data) = (Eq ((encodeU16BE sub.length).At cbs.data) ⋆
-      Eq (sub.At (cbs.data + 2#64)) ⋆
-        Eq (rest.At (cbs.data + BitVec.ofNat 64 (2 + sub.length)))) := by
-    have hfit : 2 + sub.length + rest.length ≤ 2 ^ 64 := hlen.symm ▸ Nat.le_of_lt cbs.len.isLt
-    rw [show bs = encodeU16BE sub.length ++ (sub ++ rest) from by simp only [bs, List.append_assoc],
-      eq_append_At cbs.data _ (sub ++ rest)
-        (by rw [hlenE, List.length_append, ← Nat.add_assoc]; exact hfit), hlenE,
-      eq_append_At (cbs.data + 2#64) sub rest
-        (Nat.le_trans (Nat.add_le_add_right (Nat.le_add_left sub.length 2) rest.length) hfit),
-      ptr_add_ofNat_assoc]
-    simp only [sep_assoc]
-  rw [hsplit] at hm'; exact fperm% hm'
+  exact hbase _ m Q X ⟨cbs, out0, bs, R, hbsLen, hm,
+    if_pos_intro (by
+      rw [hdec]; simp only [bs, List.length_append, hlenE]
+      exact ⟨Nat.le_trans (Nat.le_add_right 2 sub.length) (Nat.le_add_right _ _),
+        Nat.le_add_right _ _⟩) fun m' hm' => by
+      rw [hdec] at hm'
+      have hfit : 2 + sub.length + rest.length ≤ 2 ^ 64 := hlen.symm ▸ Nat.le_of_lt cbs.len.isLt
+      have h1 : Eq ((encodeU16BE sub.length ++ sub).At cbs.data) =
+          (Eq ((encodeU16BE sub.length).At cbs.data) ⋆ Eq (sub.At (cbs.data + 2#64))) :=
+        eq_append_At_l rfl (Nat.le_trans (Nat.le_add_right _ _) hfit) rfl
+      have h2 : Eq (bs.At cbs.data) = (Eq ((encodeU16BE sub.length).At cbs.data) ⋆
+          Eq (sub.At (cbs.data + 2#64)) ⋆
+            Eq (rest.At (cbs.data + BitVec.ofNat 64 (2 + sub.length)))) :=
+        eq_append_At_l (xs := encodeU16BE sub.length ++ sub) (ys := rest)
+          (by rw [List.length_append, hlenE]) (by rw [List.length_append, hlenE]; exact hfit) h1
+      rw [h2] at hm'; exact hQ m' (sep_split3_3rd hm')⟩
 private noncomputable def cbsMemEqualEqSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbsPtr, dataPtr, len, ()) m Q _ =>
     ∃ (cbs : CBS) (bs : List UInt8) (R : Mem 64 → Prop),
@@ -1313,8 +1344,7 @@ private theorem roundtrip_cbb_phase_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
        exact Nat.lt_of_le_of_lt hctx255 (by decide),
     by decide,
     by rw [h12LC, h520]; exact Nat.le_trans (Nat.add_le_add_right h12LC_le 3) (by decide),
-    fperm% hm11b,
-    fun w11c w12 hw11cL hw11c hw12L hw12 m12 hm12 => ⟨rfl, ?_⟩⟩
+    fperm% hm11b, fun w11c w12 hw11cL hw11c hw12L hw12 m12 hm12 => ⟨rfl, ?_⟩⟩
   refine addU8Call_wp (has_cbbAddU8ChildOk hSat)
     (cbbLen := 11#64 + labelLen + 1#64 + ctxLen + 3#64) (cbbCap := 520#64) hbaseNe hw12L
     (by rw [h15LC, h520]; exact Nat.le_trans (Nat.add_le_add_right h15LC_le 1) (by decide))
@@ -1455,8 +1485,7 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   have hzero : BitVec.ofNat 64 (16 + labelBs.length + ctxBs.length) -
       BitVec.ofNat 64 (2 + body.length) = 0#64 := by
     rw [h2bodyEq, bv64_ofNat_sub_ofNat (Nat.le_refl _) (rt_le_u64 (Nat.le_trans h16LC_le (by
-      decide))),
-      Nat.sub_self]
+      decide))), Nat.sub_self]
   have hlabLenEq : labelLen = BitVec.ofNat 64 labelBs.length :=
     BitVec.eq_of_toNat_eq (by simp [hlabL])
   have hflLen : BitVec.ofNat 64 (asciiBytes "tls13 " ++ labelBs).length - 6#64 = labelLen := by
@@ -1510,9 +1539,7 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
              (rt_le_u64 (Nat.le_trans h14LC_le (by decide))), hbodySub2,
            BitVec.toNat_ofNat,
            Nat.mod_eq_of_lt (rt_le_u64 (Nat.le_trans (Nat.add_le_add (Nat.add_le_add_left hlab249
-             12)
-             hctx255) (by decide))),
-           h12Split],
+             12) hctx255) (by decide))), h12Split],
       fperm% hm3, fun m4 hm4 => ⟨rfl, ?_⟩⟩
   refine cbbGuard_wp (has_cbsGetBytesAdv hSat)
     ⟨⟨scrPtr + 2#64 + 2#64 + 1#64, BitVec.ofNat 64 (asciiBytes "tls13 " ++ labelBs).length⟩,
@@ -1528,8 +1555,8 @@ private theorem roundtrip_cbs_hdr_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   refine cbbGuard_wp (has_cbsMemEqualEq hSat)
     ⟨⟨scrPtr + 2#64 + 2#64 + 1#64 + 6#64, labelLen⟩, labelBs, _,
       hlabL, hlabL, fperm% hm6, ⟨rfl, ?_⟩⟩
-  exact hk ⟨scrPtr + BitVec.ofNat 64 (2 + body.length) + 0#64, 0#64⟩
-    pfx1 m6 (by dsimp only [body, hkdf, ctxTail] at hm6 ⊢; exact fperm!% hm6)
+  exact hk ⟨scrPtr + BitVec.ofNat 64 (2 + body.length), 0#64⟩
+    pfx1 m6 (by dsimp only [body, hkdf, ctxTail] at hm6 ⊢; exact fperm% hm6)
 private noncomputable def roundtripCbsTail (scrPtr ctxPtr ctxLen : Val i64) : Expr Val Cont [i64] :=
   let frame := scrPtr + 536#64; let gotCtx := scrPtr + 584#64; let u32Cbs := scrPtr + 600#64
   let tmpU8 := scrPtr + 624#64; let tmpU32 := scrPtr + 632#64
@@ -1719,17 +1746,16 @@ private theorem roundtripValid_wp (Γ : Env) (hSat : Γ.Sat cbsCbbTable)
   refine roundtrip_cbs_tail_wp Γ hSat scrPtr ctxPtr ctxLen tailBase mHdr Q X ctxBs gctx0
     u32c0 0x20#8 tu320 tailRest hctxL hctx255 hmTail fun frame1 gctx1 u32c1 mEnd hmEnd => ?_
   have hExp := expected_split_At scrPtr labelBs ctxBs hlab249 hctx255; dsimp only at hExp
-  have hmExp : (Eq (expected.At scrPtr) ⋆
-      Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
-      Eq (cbs1.At (scrPtr + 520#64)) ⋆ Eq (frame1.At (scrPtr + 536#64)) ⋆
-      Eq (({ data := scrPtr + 2#64 + 2#64 + 1#64 + 6#64, len := labelLen } : CBS).At
-        (scrPtr + 552#64)) ⋆
-      Eq (pfx1.At (scrPtr + 568#64)) ⋆ Eq (gctx1.At (scrPtr + 584#64)) ⋆
-      Eq (u32c1.At (scrPtr + 600#64)) ⋆ cell (t := i16) (scrPtr + 616#64) 32#16 ⋆
-      region (scrPtr + 618#64) 6 ⋆ cell (t := i8) (scrPtr + 624#64) 0x04#8 ⋆
-      region (scrPtr + 625#64) 7 ⋆ cell (t := i32) (scrPtr + 632#64) 0x010203#32 ⋆
-      region (scrPtr + 636#64) 52 ⋆
-      (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R)) mEnd := by
+  have hmExp : (Eq (cbs1.At (scrPtr + 520#64)) ⋆ (Eq (frame1.At (scrPtr + 536#64)) ⋆
+      (Eq (({ data := scrPtr + 2#64 + 2#64 + 1#64 + 6#64, len := labelLen } : CBS).At
+        (scrPtr + 552#64)) ⋆ (Eq (pfx1.At (scrPtr + 568#64)) ⋆
+      (Eq (gctx1.At (scrPtr + 584#64)) ⋆ (Eq (u32c1.At (scrPtr + 600#64)) ⋆
+      (cell (t := i16) (scrPtr + 616#64) 32#16 ⋆ (region (scrPtr + 618#64) 6 ⋆
+      (cell (t := i8) (scrPtr + 624#64) 0x04#8 ⋆ (region (scrPtr + 625#64) 7 ⋆
+      (cell (t := i32) (scrPtr + 632#64) 0x010203#32 ⋆ (region (scrPtr + 636#64) 52 ⋆
+      (Eq (expected.At scrPtr) ⋆
+        (Eq (slack520.At (scrPtr + BitVec.ofNat 64 expected.length)) ⋆
+          (Eq (labelBs.At labelPtr) ⋆ Eq (ctxBs.At ctxPtr) ⋆ R))))))))))))))) mEnd := by
     rw [htailRestEq] at hmEnd; rw [hExp]; exact fperm% hmEnd
   obtain ⟨outTail, houtTailL, hmFinal⟩ := merge_cbs_scr_688 scrPtr expected slack520
     hexpPlusSlack cbs1 frame1 _ pfx1 gctx1 u32c1 32#16 0x04#8 0x010203#32

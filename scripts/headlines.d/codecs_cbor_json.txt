@@ -25,11 +25,11 @@ LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborPopFrames_rejec
 LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborDecodeDetHeadAt_spec
 LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborStepDet_pos_gt
 LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborRunDet_fuel_irrel
-LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_iff_CborDetItemD
-LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_sound
-LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_complete
-LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_complete_of_item
-LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDet_iff_CborDetItem
+LeanQbe.T.Examples.Codecs.CborGrammarBridge LeanQbe.T.Examples.Codecs.cborValidDetDepth_iff_CborDetItemD
+LeanQbe.T.Examples.Codecs.CborGrammarBridge LeanQbe.T.Examples.Codecs.cborValidDetDepth_sound
+LeanQbe.T.Examples.Codecs.CborGrammarBridge LeanQbe.T.Examples.Codecs.cborValidDetDepth_complete
+LeanQbe.T.Examples.Codecs.CborGrammarBridge LeanQbe.T.Examples.Codecs.cborValidDetDepth_complete_of_item
+LeanQbe.T.Examples.Codecs.CborGrammarBridge LeanQbe.T.Examples.Codecs.cborValidDet_iff_CborDetItem
 LeanQbe.T.Examples.Codecs.CborProofs1 LeanQbe.T.Examples.Codecs.cborEncodeHead_wp
 LeanQbe.T.Examples.Codecs.CborProofs1 LeanQbe.T.Examples.Codecs.cborDecodeHead_wp
 LeanQbe.T.Examples.Codecs.CborProofs1 LeanQbe.T.Examples.Codecs.cborEncodeBytes_wp

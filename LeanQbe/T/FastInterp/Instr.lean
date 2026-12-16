@@ -14,10 +14,14 @@ Values are stored zero-extended in 64-bit frame slots (`Slot := UInt16`), with `
 -/
 
 set_option autoImplicit false
-
-@[expose] public section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option backward.match.sparseCases false
 
 namespace LeanQbe.T.FastInterp
+
+@[expose] public section
 
 /-- Flat register-bytecode instruction set with strictly scalar operands. -/
 inductive Instr where
@@ -201,7 +205,7 @@ inductive Instr where
   | stackAddr (d : Slot) (off : UInt32)
   /-- Compute 64-bit `.rodata`/`.data.rel.ro` address `d := P.roBase + off.toUInt64`. -/
   | roAddr (d : Slot) (off : UInt32)
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Compiled bytecode program. `fnNames[i]` holds the symbol name of `fns[i]`.
 `callTables[t]` holds the resolved callee function indices for indirect-call table `t`.
@@ -216,7 +220,7 @@ structure Prog where
   fnStackBytes : Array UInt32 := #[]
   spInit : UInt64 := 0
   roBase : UInt64 := 0
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Return `P` with an updated initial guest stack top `spInit` (preserving bytecode verbatim). -/
 @[inline] def Prog.withSp (P : Prog) (spInit : UInt64) : Prog :=
@@ -352,5 +356,187 @@ def Prog.wf (P : Prog) : Bool :=
     fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size &&
     fn.arity.toNat ≤ fn.numSlots.toNat &&
     wfRange P.code P.fns fn fn.entry.toNat fn.codeLen.toNat
+
+end
+
+/-! ## Non-exposed `O(N)` `DecidableEq` and `Repr` instances -/
+
+public section
+
+private abbrev InstrKey :=
+  ((Nat × UInt16 × UInt16) × (UInt16 × UInt16 × UInt16)) ×
+  ((UInt8 × UInt8 × UInt32) × (UInt64 × UInt64))
+
+@[noinline] private def mkK (tag : Nat) (s0 s1 s2 s3 s4 : UInt16 := 0)
+    (u0 u1 : UInt8 := 0) (w0 : UInt32 := 0) (q0 q1 : UInt64 := 0) : InstrKey :=
+  (((tag, s0, s1), (s2, s3, s4)), ((u0, u1, w0), (q0, q1)))
+
+@[noinline] private def k2 (tag : Nat) (s0 s1 : UInt16) : InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((0, 0, 0), (0, 0)))
+@[noinline] private def k3 (tag : Nat) (s0 s1 s2 : UInt16) : InstrKey :=
+  (((tag, s0, s1), (s2, 0, 0)), ((0, 0, 0), (0, 0)))
+@[noinline] private def k2q (tag : Nat) (s0 s1 : UInt16) (q0 : UInt64) : InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((0, 0, 0), (q0, 0)))
+@[noinline] private def k3q (tag : Nat) (s0 s1 s2 : UInt16) (q0 : UInt64) : InstrKey :=
+  (((tag, s0, s1), (s2, 0, 0)), ((0, 0, 0), (q0, 0)))
+@[noinline] private def k2qq (tag : Nat) (s0 s1 : UInt16) (q0 q1 : UInt64) : InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((0, 0, 0), (q0, q1)))
+@[noinline] private def k3qq (tag : Nat) (s0 s1 s2 : UInt16) (q0 q1 : UInt64) : InstrKey :=
+  (((tag, s0, s1), (s2, 0, 0)), ((0, 0, 0), (q0, q1)))
+@[noinline] private def k3uq (tag : Nat) (s0 s1 s2 : UInt16) (u0 : UInt8) (q0 : UInt64) :
+    InstrKey :=
+  (((tag, s0, s1), (s2, 0, 0)), ((u0, 0, 0), (q0, 0)))
+@[noinline] private def k2uq (tag : Nat) (s0 s1 : UInt16) (u0 : UInt8) (q0 : UInt64) : InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((u0, 0, 0), (q0, 0)))
+@[noinline] private def k2uuq (tag : Nat) (s0 s1 : UInt16) (u0 u1 : UInt8) (q0 : UInt64) :
+    InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((u0, u1, 0), (q0, 0)))
+@[noinline] private def k2u (tag : Nat) (s0 s1 : UInt16) (u0 : UInt8) : InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((u0, 0, 0), (0, 0)))
+@[noinline] private def k1w (tag : Nat) (s0 : UInt16) (w0 : UInt32) : InstrKey :=
+  (((tag, s0, 0), (0, 0, 0)), ((0, 0, w0), (0, 0)))
+@[noinline] private def k2w (tag : Nat) (s0 s1 : UInt16) (w0 : UInt32) : InstrKey :=
+  (((tag, s0, s1), (0, 0, 0)), ((0, 0, w0), (0, 0)))
+@[noinline] private def k1qw (tag : Nat) (s0 : UInt16) (q0 : UInt64) (w0 : UInt32) : InstrKey :=
+  (((tag, s0, 0), (0, 0, 0)), ((0, 0, w0), (q0, 0)))
+
+private def Instr.toKey (ins : Instr) : InstrKey :=
+  Instr.casesOn (motive := fun _ => InstrKey) ins
+    (k3q 0) (k3q 1) (k3q 2) (k2q 3) (k3 4) (k3 5) (k3 6) (k2q 7) (k3uq 8)
+    (fun s0 s1 s2 u0 => mkK 9 (s0 := s0) (s1 := s1) (s2 := s2) (u0 := u0))
+    (k3uq 10) (k3uq 11) (k3uq 12) (k2qq 13) (k2qq 14) (k2qq 15) (k2q 16) (k2q 17) (k2q 18)
+    (k2uq 19) (k2u 20) (k2uuq 21) (k2uuq 22) (k2uuq 23) (k2 24)
+    (fun s0 q0 => mkK 25 (s0 := s0) (q0 := q0))
+    (fun u0 s0 s1 s2 u1 => mkK 26 (s0 := s0) (s1 := s1) (s2 := s2) (u0 := u0) (u1 := u1))
+    (fun u0 s0 s1 q0 u1 => mkK 27 (s0 := s0) (s1 := s1) (u0 := u0) (u1 := u1) (q0 := q0))
+    (fun s0 s1 s2 s3 => mkK 28 (s0 := s0) (s1 := s1) (s2 := s2) (s3 := s3))
+    (k2 29) (k2uq 30) (k2q 31)
+    (fun s0 s1 s2 s3 s4 u0 q0 => mkK 32 s0 s1 s2 s3 s4 u0 0 0 q0 0)
+    (fun s0 s1 s2 s3 s4 q0 => mkK 33 s0 s1 s2 s3 s4 0 0 0 q0 0)
+    (fun s0 s1 s2 s3 u0 q0 => mkK 34 s0 s1 s2 s3 0 u0 0 0 q0 0)
+    (fun s0 s1 s2 s3 u0 u1 q0 => mkK 35 s0 s1 s2 s3 0 u0 u1 0 q0 0)
+    (k3 36) (k3uq 37) (k3 38) (k3uq 39) (k3 40) (k3uq 41) (k2u 42) (k2u 43) (k2 44) (k2u 45)
+    (k2q 46) (k2q 47) (k2q 48) (k2q 49) (k2 50) (k2 51) (k2 52) (k2 53) (k2 54)
+    (fun w0 => mkK 55 (w0 := w0))
+    (k1w 56)
+    (fun w0 s0 s1 => mkK 57 (s0 := s0) (s1 := s1) (w0 := w0))
+    (fun w0 s0 s1 s2 s3 s4 => mkK 58 s0 s1 s2 s3 s4 0 0 w0 0 0)
+    (fun s0 s1 s2 s3 s4 => mkK 59 s0 s1 s2 s3 s4 0 0 0 0 0)
+    (fun s0 => mkK 60 (s0 := s0))
+    (mkK 61)
+    (k3qq 62) (k3q 63) (k3qq 64) (k3q 65) (k2qq 66) (k2q 67) (k3qq 68) (k3q 69)
+    (k2qq 70) (k2q 71) (k2qq 72) (k2q 73) (k2w 74) (k2w 75) (k2w 76) (k2w 77)
+    (k1qw 78) (k1qw 79) (k1qw 80) (k1qw 81) (k2w 82) (k2w 83) (k1w 84) (k1w 85)
+    (k2w 86) (k1w 87) (k1w 88)
+
+private noncomputable def Instr.ofKey (k : InstrKey) : Option Instr :=
+  let (((tag, s0, s1), (s2, s3, s4)), ((u0, u1, w0), (q0, q1))) := k
+  ([
+    .addM s0 s1 s2 q0, .subM s0 s1 s2 q0, .mulM s0 s1 s2 q0,
+    .negM s0 s1 q0, .and s0 s1 s2, .or s0 s1 s2, .xor s0 s1 s2,
+    .notM s0 s1 q0, .shlM s0 s1 s2 u0 q0, .lshr s0 s1 s2 u0,
+    .ashr s0 s1 s2 u0 q0, .rotl s0 s1 s2 u0 q0,
+    .rotr s0 s1 s2 u0 q0, .addI s0 s1 q0 q1, .subI s0 s1 q0 q1,
+    .mulI s0 s1 q0 q1, .andI s0 s1 q0, .orI s0 s1 q0,
+    .xorI s0 s1 q0, .shlI s0 s1 u0 q0, .lshrI s0 s1 u0,
+    .ashrI s0 s1 u0 u1 q0, .rotlI s0 s1 u0 u1 q0,
+    .rotrI s0 s1 u0 u1 q0, .mov s0 s1, .movI s0 q0,
+    .cmp u0 s0 s1 s2 u1, .cmpI u0 s0 s1 q0 u1,
+    .select s0 s1 s2 s3, .zext s0 s1, .sext s0 s1 u0 q0,
+    .trunc s0 s1 q0, .addc s0 s1 s2 s3 s4 u0 q0,
+    .subb s0 s1 s2 s3 s4 q0, .umulw s0 s1 s2 s3 u0 q0,
+    .smulw s0 s1 s2 s3 u0 u1 q0, .udiv s0 s1 s2,
+    .sdiv s0 s1 s2 u0 q0, .urem s0 s1 s2, .srem s0 s1 s2 u0 q0,
+    .udiv0 s0 s1 s2, .sdiv0 s0 s1 s2 u0 q0, .clz s0 s1 u0,
+    .ctz s0 s1 u0, .popcnt s0 s1, .bswap s0 s1 u0,
+    .ld1 s0 s1 q0, .ld2 s0 s1 q0, .ld4 s0 s1 q0, .ld8 s0 s1 q0,
+    .ldBool s0 s1, .st1 s0 s1, .st2 s0 s1, .st4 s0 s1, .st8 s0 s1,
+    .jmp w0, .jnz s0 w0, .call w0 s0 s1,
+    .callTable w0 s0 s1 s2 s3 s4, .callInd s0 s1 s2 s3 s4,
+    .ret s0, .trap, .ld4x s0 s1 s2 q0 q1, .st4x s0 s1 s2 q0,
+    .ld1x s0 s1 s2 q0 q1, .st1x s0 s1 s2 q0,
+    .ld8d s0 s1 q0 q1, .st8d s0 s1 q0, .ld8x s0 s1 s2 q0 q1,
+    .st8x s0 s1 s2 q0, .ld4d s0 s1 q0 q1, .st4d s0 s1 q0,
+    .ld1d s0 s1 q0 q1, .st1d s0 s1 q0, .jeq s0 s1 w0,
+    .jne s0 s1 w0, .jult s0 s1 w0, .juge s0 s1 w0,
+    .jeqI s0 q0 w0, .jneI s0 q0 w0, .jtst s0 q0 w0,
+    .jntst s0 q0 w0, .jvgt s0 s1 w0, .jvge s0 s1 w0,
+    .jsgt8 s0 w0, .jslt8 s0 w0, .incjlt s0 s1 w0,
+    .stackAddr s0 w0, .roAddr s0 w0
+  ] : List Instr)[tag]?
+
+private theorem Instr.ofKey_toKey (x : Instr) : Instr.ofKey x.toKey = some x := by
+  cases x <;> rfl
+
+public def Instr.decEq (a b : Instr) : Decidable (a = b) :=
+  if ht : a.ctorIdx = b.ctorIdx then
+    if hk : (a.toKey == b.toKey) = true then
+      isTrue (by
+        have heq : a.toKey = b.toKey := LawfulBEq.eq_of_beq hk
+        have h1 := Instr.ofKey_toKey a
+        have h2 := Instr.ofKey_toKey b
+        rw [heq] at h1
+        exact Option.some.inj (h1.symm.trans h2))
+    else
+      isFalse (fun h => hk (by subst h; exact beq_self_eq_true a.toKey))
+  else
+    isFalse (fun h => ht (congrArg Instr.ctorIdx h))
+
+public instance : DecidableEq Instr := Instr.decEq
+
+private def instrReprCsv : String :=
+  "addM:abci,subM:abci,mulM:abci,negM:abi,and:abc,or:abc,xor:abc,notM:abi,shlM:abcfi," ++
+  "lshr:abcf,ashr:abcfi,rotl:abcfi,rotr:abcfi,addI:abij,subI:abij,mulI:abij,andI:abi," ++
+  "orI:abi,xorI:abi,shlI:abfi,lshrI:abf,ashrI:abfgi,rotlI:abfgi,rotrI:abfgi,mov:ab,movI:ai," ++
+  "cmp:fabcg,cmpI:fabig,select:abcd,zext:ab,sext:abfi,trunc:abi,addc:abcdefi,subb:abcdei," ++
+  "umulw:abcdfi,smulw:abcdfgi,udiv:abc,sdiv:abcfi,urem:abc,srem:abcfi,udiv0:abc," ++
+  "sdiv0:abcfi,clz:abf,ctz:abf,popcnt:ab,bswap:abf,ld1:abi,ld2:abi,ld4:abi,ld8:abi," ++
+  "ldBool:ab,st1:ab,st2:ab,st4:ab,st8:ab,jmp:h,jnz:ah,call:hab,callTable:habcde," ++
+  "callInd:abcde,ret:a,trap:,ld4x:abcij,st4x:abci,ld1x:abcij,st1x:abci,ld8d:abij,st8d:abi," ++
+  "ld8x:abcij,st8x:abci,ld4d:abij,st4d:abi,ld1d:abij,st1d:abi,jeq:abh,jne:abh,jult:abh," ++
+  "juge:abh,jeqI:aih,jneI:aih,jtst:aih,jntst:aih,jvgt:abh,jvge:abh,jsgt8:ah,jslt8:ah," ++
+  "incjlt:abh,stackAddr:ah,roAddr:ah"
+
+private def instrReprSpecs : Array (String × ByteArray) :=
+  ((instrReprCsv.splitOn ",").map fun entry =>
+    match entry.splitOn ":" with
+    | [nm, flds] => (nm, flds.toUTF8)
+    | _ => (entry, ByteArray.empty)).toArray
+
+private def fmtInstrKeyField (k : InstrKey) (code : UInt8) : Std.Format :=
+  let (((_, s0, s1), (s2, s3, s4)), ((u0, u1, w0), (q0, q1))) := k
+  match code with
+  | 0x61 => reprArg s0
+  | 0x62 => reprArg s1
+  | 0x63 => reprArg s2
+  | 0x64 => reprArg s3
+  | 0x65 => reprArg s4
+  | 0x66 => reprArg u0
+  | 0x67 => reprArg u1
+  | 0x68 => reprArg w0
+  | 0x69 => reprArg q0
+  | _ => reprArg q1
+
+public def Instr.reprPrec (ins : Instr) (prec : Nat) : Std.Format :=
+  let k := ins.toKey
+  let (nm, flds) := instrReprSpecs.getD k.1.1.1 ("?", ByteArray.empty)
+  let head := Std.Format.text ("LeanQbe.T.FastInterp.Instr." ++ nm)
+  if flds.size == 0 then
+    head
+  else
+    let parts := Id.run do
+      let mut out : Array Std.Format := Array.emptyWithCapacity (flds.size + 1)
+      out := out.push head
+      for i in [0:flds.size] do
+        out := out.push (fmtInstrKeyField k (flds.get! i))
+      return out
+    Repr.addAppParen (Std.Format.group (Std.Format.nest 2
+      (Std.Format.joinSep parts.toList Std.Format.line))) prec
+
+public instance : Repr Instr := ⟨Instr.reprPrec⟩
+
+deriving instance DecidableEq, Repr for Prog
+
+end
 
 end LeanQbe.T.FastInterp

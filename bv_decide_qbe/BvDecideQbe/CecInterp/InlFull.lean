@@ -81,7 +81,7 @@ open LeanQbe.T.Examples.Native.CecProc
   [ slice00, slice01, slice02, slice03, slice04, slice05, slice06
   , slice07, slice08, slice09, slice10, slice11, slice12 ]
 
-private theorem kissatSlices_flatten :
+theorem kissatSlices_flatten :
     [ slice00, slice01, slice02, slice03, slice04, slice05, slice06
     , slice07, slice08, slice09 ].flatten = Inl.Full.inlFns := by
   dsimp only [slice00, slice01, slice02, slice03, slice04, slice05, slice06,

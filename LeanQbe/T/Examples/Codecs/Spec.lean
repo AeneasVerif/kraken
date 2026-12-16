@@ -75,7 +75,7 @@ def crc32cTable : Nat → Nat → BitVec 32
   | 0, i => crc32cStep0 (BitVec.ofNat 32 (i % 256))
   | k + 1, i =>
     let prev := crc32cTable k i
-    (prev >>> 8) ^^^ crc32cTable 0 (prev &&& 0xFF#32).toNat
+    (prev >>> 8) ^^^ crc32cStep0 (BitVec.ofNat 32 ((prev &&& 0xFF#32).toNat % 256))
 
 /-- Slicing-by-8 64-bit word update consuming 8 bytes packed as little-endian `(w0, w1)`. -/
 def crc32cSlice8Step (crc w0 w1 : BitVec 32) : BitVec 32 :=
@@ -233,11 +233,14 @@ def lz4ExtendMatch (arr : Array UInt8) (limit ref ip m : Nat) : Nat :=
   else m
 termination_by limit - (ip + m)
 
-/-- Inner compression loop for `lz4Encode`. -/
-def lz4EncodeLoop (arr : Array UInt8) (limit : Nat) :
-    Nat → Nat → Array Nat → List UInt8 → List UInt8
-  | anchor, ip, htbl, accEnc =>
-    if h : ip < limit then
+/-- Structurally recursive fuel-bounded inner compression loop for `lz4Encode`. -/
+def lz4EncodeLoopAux (arr : Array UInt8) (limit : Nat) :
+    Nat → Nat → Nat → Array Nat → List UInt8 → List UInt8
+  | 0, anchor, _, _, accEnc =>
+    let rem := arr.toList.drop anchor
+    accEnc ++ lz4EncodeSeq rem none
+  | fuel + 1, anchor, ip, htbl, accEnc =>
+    if ip < limit then
       let hIdx := lz4Hash4 (arrReadU32 arr ip)
       let ref := htbl[hIdx]?.getD 0
       let htbl' := htbl.set! hIdx ip
@@ -247,13 +250,17 @@ def lz4EncodeLoop (arr : Array UInt8) (limit : Nat) :
         let lits := (arr.toList.drop anchor).take (ip - anchor)
         let seq := lz4EncodeSeq lits (some (off, ml))
         let nextIp := ip + ml
-        lz4EncodeLoop arr limit nextIp nextIp htbl' (accEnc ++ seq)
+        lz4EncodeLoopAux arr limit fuel nextIp nextIp htbl' (accEnc ++ seq)
       else
-        lz4EncodeLoop arr limit anchor (ip + 1) htbl' accEnc
+        lz4EncodeLoopAux arr limit fuel anchor (ip + 1) htbl' accEnc
     else
       let rem := arr.toList.drop anchor
       accEnc ++ lz4EncodeSeq rem none
-termination_by _ ip _ _ => limit - ip
+
+/-- Inner compression loop for `lz4Encode`. -/
+def lz4EncodeLoop (arr : Array UInt8) (limit anchor ip : Nat)
+    (htbl : Array Nat) (accEnc : List UInt8) : List UInt8 :=
+  lz4EncodeLoopAux arr limit (limit - ip) anchor ip htbl accEnc
 
 /-- Pure constructive hash-table LZ4 block compressor (`List UInt8 → List UInt8`). -/
 def lz4Encode (src : List UInt8) : List UInt8 :=
@@ -589,8 +596,8 @@ theorem crc32cStep0_eq_table0 (x : BitVec 32) :
   simp only [crc32cTable, hmod, BitVec.ofNat_toNat, BitVec.setWidth_eq, crc32cStep0]
   rw [BitVec.xor_comm]
 theorem crc32cTable_succ_eq_step0 (k i : Nat) :
-    crc32cTable (k + 1) i = crc32cStep0 (crc32cTable k i) := by
-  rw [crc32cTable, ← crc32cStep0_eq_table0]
+    crc32cTable (k + 1) i = crc32cStep0 (crc32cTable k i) :=
+  (crc32cStep0_eq_table0 (crc32cTable k i)).symm
 theorem crc32cTable_eq_iter :
     ∀ k i : Nat, crc32cTable k i = crc32cStep0N (8 * (k + 1)) (BitVec.ofNat 32 (i % 256))
   | 0, i => by simp [crc32cTable, crc32cStep0]
@@ -1059,35 +1066,36 @@ theorem lz4ExtendMatch_match (arr : Array UInt8) (limit ref ip m k : Nat)
   · simp only [h1, ↓reduceDIte] at hk; exact absurd hk (Nat.not_lt.mpr hkm)
 termination_by limit - (ip + m)
 
-private theorem lz4EncodeLoop_append (arr : Array UInt8) (limit anchor ip : Nat)
-    (htbl : Array Nat) (acc : List UInt8) :
-    lz4EncodeLoop arr limit anchor ip htbl acc =
-      acc ++ lz4EncodeLoop arr limit anchor ip htbl [] := by
-  unfold lz4EncodeLoop
-  by_cases hlt : ip < limit
-  · simp only [hlt, ↓reduceDIte]
-    let ref := htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0
-    by_cases hcond : (decide (ref < ip) && decide (ip - ref < 65536) &&
-        (arrReadU32 arr ref == arrReadU32 arr ip)) = true
-    · simp only [ref] at hcond
-      simp only [hcond, ↓reduceIte, List.nil_append]
-      rw [lz4EncodeLoop_append arr limit (ip + max 4 (lz4ExtendMatch arr limit
-        (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
-        (ip + max 4 (lz4ExtendMatch arr limit
-        (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
-        (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip) (acc ++ _),
-        lz4EncodeLoop_append arr limit (ip + max 4 (lz4ExtendMatch arr limit
-        (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
-        (ip + max 4 (lz4ExtendMatch arr limit
-        (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
-        (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip)
-        (lz4EncodeSeq ((arr.toList.drop anchor).take (ip - anchor)) _),
-        List.append_assoc]
-    · simp only [ref] at hcond
-      simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
-      exact lz4EncodeLoop_append arr limit anchor (ip + 1) _ acc
-  · simp only [hlt, ↓reduceDIte, List.nil_append]
-termination_by limit - ip
+private theorem lz4EncodeLoopAux_append (arr : Array UInt8) (limit : Nat) :
+    ∀ (fuel anchor ip : Nat) (htbl : Array Nat) (acc : List UInt8),
+      lz4EncodeLoopAux arr limit fuel anchor ip htbl acc =
+        acc ++ lz4EncodeLoopAux arr limit fuel anchor ip htbl []
+  | 0, _, _, _, _ => by simp only [lz4EncodeLoopAux, List.nil_append]
+  | fuel + 1, anchor, ip, htbl, acc => by
+    dsimp only [lz4EncodeLoopAux]
+    by_cases hlt : ip < limit
+    · simp only [hlt, ↓reduceIte]
+      let ref := htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0
+      by_cases hcond : (decide (ref < ip) && decide (ip - ref < 65536) &&
+          (arrReadU32 arr ref == arrReadU32 arr ip)) = true
+      · simp only [ref] at hcond
+        simp only [hcond, ↓reduceIte, List.nil_append]
+        rw [lz4EncodeLoopAux_append arr limit fuel (ip + max 4 (lz4ExtendMatch arr limit
+          (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
+          (ip + max 4 (lz4ExtendMatch arr limit
+          (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
+          (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip) (acc ++ _),
+          lz4EncodeLoopAux_append arr limit fuel (ip + max 4 (lz4ExtendMatch arr limit
+          (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
+          (ip + max 4 (lz4ExtendMatch arr limit
+          (htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0) ip 4))
+          (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip)
+          (lz4EncodeSeq ((arr.toList.drop anchor).take (ip - anchor)) _),
+          List.append_assoc]
+      · simp only [ref] at hcond
+        simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
+        exact lz4EncodeLoopAux_append arr limit fuel anchor (ip + 1) _ acc
+    · simp only [hlt, ↓reduceIte, List.nil_append]
 
 private theorem lz4_ip_ml_le (arr : Array UInt8) (limit ref ip : Nat)
     (hlt : ip < limit) (hlim : limit + 4 ≤ arr.size) :
@@ -1100,89 +1108,101 @@ private theorem lz4_ip_ml_le (arr : Array UInt8) (limit ref ip : Nat)
       unfold lz4ExtendMatch; simp [Nat.not_lt.mpr (Nat.le_of_not_le hip4lim)]
     rw [hex]; exact Nat.le_trans (Nat.add_le_add_right (Nat.le_of_lt hlt) 4) hlim
 
+private theorem lz4EncodeLoopAux_encodes (arr : Array UInt8) (limit : Nat) :
+    ∀ (fuel anchor ip : Nat) (htbl : Array Nat),
+      anchor ≤ ip → ip ≤ arr.size → limit + 4 ≤ arr.size →
+      Lz4Encodes (arr.toList.take anchor) (arr.toList.drop anchor)
+        (lz4EncodeLoopAux arr limit fuel anchor ip htbl [])
+  | 0, anchor, _, _, _, _, _ => by
+    simp only [lz4EncodeLoopAux, List.nil_append]
+    exact Lz4Encodes.final (arr.toList.take anchor) (arr.toList.drop anchor)
+  | fuel + 1, anchor, ip, htbl, ha, hip, hlim => by
+    dsimp only [lz4EncodeLoopAux]
+    by_cases hlt : ip < limit
+    · simp only [hlt, ↓reduceIte]
+      let ref := htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0
+      by_cases hcond : (decide (ref < ip) && decide (ip - ref < 65536) &&
+          (arrReadU32 arr ref == arrReadU32 arr ip)) = true
+      · simp only [ref] at hcond; simp only [hcond, ↓reduceIte]
+        have href : ref < ip := by
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; exact hcond.1.1
+        have h65 : ip - ref < 65536 := by
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; exact hcond.1.2
+        have hu32 : arrReadU32 arr ref = arrReadU32 arr ip := by
+          simp only [Bool.and_eq_true, beq_iff_eq] at hcond; exact hcond.2
+        have hge4 : 4 ≤ lz4ExtendMatch arr limit ref ip 4 := lz4ExtendMatch_ge arr limit ref ip 4
+        let ml := max 4 (lz4ExtendMatch arr limit ref ip 4)
+        have hml_eq : ml = lz4ExtendMatch arr limit ref ip 4 := Nat.max_eq_right hge4
+        have hip4 : ip + 4 ≤ arr.size :=
+          Nat.le_trans (Nat.add_le_add_right (Nat.le_of_lt hlt) 4) hlim
+        have href4 : ref + 4 ≤ arr.size :=
+          Nat.le_trans (Nat.add_le_add_right (Nat.le_of_lt href) 4) hip4
+        have hipMl : ip + ml ≤ arr.size := lz4_ip_ml_le arr limit ref ip hlt hlim
+        let lits := (arr.toList.drop anchor).take (ip - anchor)
+        let matchBytes := (arr.toList.drop ip).take ml
+        let rem := arr.toList.drop (ip + ml)
+        have hl1 : arr.toList.take anchor ++ lits = arr.toList.take ip := by
+          dsimp only [lits]; rw [← List.take_append_drop anchor (arr.toList.take ip)]
+          congr 1
+          · rw [List.take_take, Nat.min_eq_left ha]
+          · rw [List.drop_take]
+        have hl2 : arr.toList.take anchor ++ lits ++ matchBytes = arr.toList.take (ip + ml) := by
+          rw [hl1]; dsimp only [matchBytes]
+          rw [← List.take_append_drop ip (arr.toList.take (ip + ml))]
+          congr 1
+          · rw [List.take_take, Nat.min_eq_left (Nat.le_add_right ip ml)]
+          · rw [List.drop_take, Nat.add_sub_cancel_left]
+        have hl3 : lits ++ matchBytes ++ rem = arr.toList.drop anchor := by
+          have hlen1 : arr.toList.take anchor ++ (lits ++ matchBytes ++ rem) = arr.toList := by
+            rw [← List.append_assoc, ← List.append_assoc, hl2]
+            exact List.take_append_drop (ip + ml) arr.toList
+          exact List.append_cancel_left (hlen1.trans (List.take_append_drop anchor arr.toList).symm)
+        have hoff1 : 1 ≤ ip - ref := Nat.sub_pos_of_lt href
+        have hoff2 : ip - ref ≤ (arr.toList.take anchor ++ lits).length := by
+          rw [hl1, List.length_take_of_le (by rw [Array.length_toList]; exact hip)]
+          exact Nat.sub_le ip ref
+        have hmbLen : matchBytes.length = ml := by
+          dsimp only [matchBytes]
+          rw [List.length_take_of_le (by
+            rw [List.length_drop, Array.length_toList]; exact Nat.le_sub_of_add_le' hipMl)]
+        have hmatchBytes : ∀ k < ml,
+            arr.toList.getD (ip - (ip - ref) + k) 0 = arr.toList.getD (ip + k) 0 := by
+          intro k hk
+          rw [Nat.sub_sub_self (Nat.le_of_lt href)]
+          have heqOpt : arr[ref + k]? = arr[ip + k]? := by
+            by_cases hk4 : k < 4
+            · exact arrReadU32_eq href4 hip4 hu32 k hk4
+            · rw [hml_eq] at hk
+              exact lz4ExtendMatch_match arr limit ref ip 4 k (Nat.le_of_not_lt hk4) hk
+          have hg1 : arr.toList.getD (ref + k) 0 = arr[ref + k]?.getD 0 := by simp [List.getD]
+          have hg2 : arr.toList.getD (ip + k) 0 = arr[ip + k]?.getD 0 := by simp [List.getD]
+          rw [hg1, hg2, heqOpt]
+        have hcp : lz4CopyMatch (arr.toList.take anchor ++ lits) (ip - ref) ml =
+            arr.toList.take anchor ++ lits ++ matchBytes := by
+          conv => lhs; rw [hl1]
+          conv => rhs; rw [hl2]
+          exact lz4CopyMatch_eq_append_of_match arr.toList ip (ip - ref) ml hoff1
+            (Nat.sub_le ip ref) (by rw [Array.length_toList]; exact hipMl) hmatchBytes
+        have hih := lz4EncodeLoopAux_encodes arr limit fuel (ip + ml) (ip + ml)
+          (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip) (Nat.le_refl _) hipMl hlim
+        rw [← hl2] at hih
+        rw [lz4EncodeLoopAux_append, List.nil_append]
+        conv => arg 2; rw [← hl3]
+        exact Lz4Encodes.step hoff1 hoff2 h65 (Nat.le_max_left 4 _) hmbLen hcp hih
+      · simp only [ref] at hcond
+        simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
+        have hip1 : ip + 1 ≤ arr.size :=
+          Nat.le_trans (Nat.succ_le_of_lt hlt) (Nat.le_trans (Nat.le_add_right limit 4) hlim)
+        exact lz4EncodeLoopAux_encodes arr limit fuel anchor (ip + 1) _
+          (Nat.le_succ_of_le ha) hip1 hlim
+    · simp only [hlt, ↓reduceIte, List.nil_append]
+      exact Lz4Encodes.final (arr.toList.take anchor) (arr.toList.drop anchor)
+
 theorem lz4EncodeLoop_encodes (arr : Array UInt8) (limit anchor ip : Nat)
     (htbl : Array Nat) (ha : anchor ≤ ip) (hip : ip ≤ arr.size) (hlim : limit + 4 ≤ arr.size) :
     Lz4Encodes (arr.toList.take anchor) (arr.toList.drop anchor)
-      (lz4EncodeLoop arr limit anchor ip htbl []) := by
-  unfold lz4EncodeLoop
-  by_cases hlt : ip < limit
-  · simp only [hlt, ↓reduceDIte]
-    let ref := htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0
-    by_cases hcond : (decide (ref < ip) && decide (ip - ref < 65536) &&
-        (arrReadU32 arr ref == arrReadU32 arr ip)) = true
-    · simp only [ref] at hcond; simp only [hcond, ↓reduceIte]
-      have href : ref < ip := by
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; exact hcond.1.1
-      have h65 : ip - ref < 65536 := by
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond; exact hcond.1.2
-      have hu32 : arrReadU32 arr ref = arrReadU32 arr ip := by
-        simp only [Bool.and_eq_true, beq_iff_eq] at hcond; exact hcond.2
-      have hge4 : 4 ≤ lz4ExtendMatch arr limit ref ip 4 := lz4ExtendMatch_ge arr limit ref ip 4
-      let ml := max 4 (lz4ExtendMatch arr limit ref ip 4)
-      have hml_eq : ml = lz4ExtendMatch arr limit ref ip 4 := Nat.max_eq_right hge4
-      have hip4 : ip + 4 ≤ arr.size := Nat.le_trans (Nat.add_le_add_right (Nat.le_of_lt hlt) 4) hlim
-      have href4 : ref + 4 ≤ arr.size :=
-        Nat.le_trans (Nat.add_le_add_right (Nat.le_of_lt href) 4) hip4
-      have hipMl : ip + ml ≤ arr.size := lz4_ip_ml_le arr limit ref ip hlt hlim
-      let lits := (arr.toList.drop anchor).take (ip - anchor)
-      let matchBytes := (arr.toList.drop ip).take ml
-      let rem := arr.toList.drop (ip + ml)
-      have hl1 : arr.toList.take anchor ++ lits = arr.toList.take ip := by
-        dsimp only [lits]; rw [← List.take_append_drop anchor (arr.toList.take ip)]
-        congr 1
-        · rw [List.take_take, Nat.min_eq_left ha]
-        · rw [List.drop_take]
-      have hl2 : arr.toList.take anchor ++ lits ++ matchBytes = arr.toList.take (ip + ml) := by
-        rw [hl1]; dsimp only [matchBytes]
-        rw [← List.take_append_drop ip (arr.toList.take (ip + ml))]
-        congr 1
-        · rw [List.take_take, Nat.min_eq_left (Nat.le_add_right ip ml)]
-        · rw [List.drop_take, Nat.add_sub_cancel_left]
-      have hl3 : lits ++ matchBytes ++ rem = arr.toList.drop anchor := by
-        have hlen1 : arr.toList.take anchor ++ (lits ++ matchBytes ++ rem) = arr.toList := by
-          rw [← List.append_assoc, ← List.append_assoc, hl2]
-          exact List.take_append_drop (ip + ml) arr.toList
-        exact List.append_cancel_left (hlen1.trans (List.take_append_drop anchor arr.toList).symm)
-      have hoff1 : 1 ≤ ip - ref := Nat.sub_pos_of_lt href
-      have hoff2 : ip - ref ≤ (arr.toList.take anchor ++ lits).length := by
-        rw [hl1, List.length_take_of_le (by rw [Array.length_toList]; exact hip)]
-        exact Nat.sub_le ip ref
-      have hmbLen : matchBytes.length = ml := by
-        dsimp only [matchBytes]
-        rw [List.length_take_of_le (by
-          rw [List.length_drop, Array.length_toList]; exact Nat.le_sub_of_add_le' hipMl)]
-      have hmatchBytes : ∀ k < ml,
-          arr.toList.getD (ip - (ip - ref) + k) 0 = arr.toList.getD (ip + k) 0 := by
-        intro k hk
-        rw [Nat.sub_sub_self (Nat.le_of_lt href)]
-        have heqOpt : arr[ref + k]? = arr[ip + k]? := by
-          by_cases hk4 : k < 4
-          · exact arrReadU32_eq href4 hip4 hu32 k hk4
-          · rw [hml_eq] at hk
-            exact lz4ExtendMatch_match arr limit ref ip 4 k (Nat.le_of_not_lt hk4) hk
-        have hg1 : arr.toList.getD (ref + k) 0 = arr[ref + k]?.getD 0 := by simp [List.getD]
-        have hg2 : arr.toList.getD (ip + k) 0 = arr[ip + k]?.getD 0 := by simp [List.getD]
-        rw [hg1, hg2, heqOpt]
-      have hcp : lz4CopyMatch (arr.toList.take anchor ++ lits) (ip - ref) ml =
-          arr.toList.take anchor ++ lits ++ matchBytes := by
-        conv => lhs; rw [hl1]
-        conv => rhs; rw [hl2]
-        exact lz4CopyMatch_eq_append_of_match arr.toList ip (ip - ref) ml hoff1
-          (Nat.sub_le ip ref) (by rw [Array.length_toList]; exact hipMl) hmatchBytes
-      have hih := lz4EncodeLoop_encodes arr limit (ip + ml) (ip + ml)
-        (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip) (Nat.le_refl _) hipMl hlim
-      rw [← hl2] at hih
-      rw [lz4EncodeLoop_append, List.nil_append]
-      conv => arg 2; rw [← hl3]
-      exact Lz4Encodes.step hoff1 hoff2 h65 (Nat.le_max_left 4 _) hmbLen hcp hih
-    · simp only [ref] at hcond
-      simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
-      have hip1 : ip + 1 ≤ arr.size :=
-        Nat.le_trans (Nat.succ_le_of_lt hlt) (Nat.le_trans (Nat.le_add_right limit 4) hlim)
-      exact lz4EncodeLoop_encodes arr limit anchor (ip + 1) _ (Nat.le_succ_of_le ha) hip1 hlim
-  · simp only [hlt, ↓reduceDIte, List.nil_append]
-    exact Lz4Encodes.final (arr.toList.take anchor) (arr.toList.drop anchor)
-termination_by limit - ip
+      (lz4EncodeLoop arr limit anchor ip htbl []) :=
+  lz4EncodeLoopAux_encodes arr limit (limit - ip) anchor ip htbl ha hip hlim
 
 /-- Constructive LZ4 encode soundness witness. -/
 theorem lz4Encode_encodes (src : List UInt8) : Lz4Encodes [] src (lz4Encode src) := by
@@ -1288,58 +1308,70 @@ theorem lz4EncodeSeq_match_len (lits : List UInt8) (off ml : Nat) (hml : 4 ≤ m
       exact Nat.le_trans (Nat.add_le_add_left (Nat.le_trans (d_true rfl) hml) lits.length)
         (Nat.le_add_right _ _)
 
+private theorem lz4EncodeLoopAux_len_le (arr : Array UInt8) (limit : Nat) :
+    ∀ (fuel anchor ip : Nat) (htbl : Array Nat),
+      anchor ≤ ip → ip ≤ arr.size → limit + 4 ≤ arr.size →
+      (lz4EncodeLoopAux arr limit fuel anchor ip htbl []).length ≤
+        (arr.size - anchor) + (arr.size - anchor) / 255 + 2
+  | 0, anchor, _, _, _, _, _ => by
+    simp only [lz4EncodeLoopAux, List.nil_append]
+    have hfin := lz4EncodeSeq_final_len (arr.toList.drop anchor)
+    simpa [List.length_drop] using hfin
+  | fuel + 1, anchor, ip, htbl, ha, hip, hlim => by
+    dsimp only [lz4EncodeLoopAux]
+    by_cases hlt : ip < limit
+    · simp only [hlt, ↓reduceIte]
+      let ref := htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0
+      by_cases hcond : (decide (ref < ip) && decide (ip - ref < 65536) &&
+          (arrReadU32 arr ref == arrReadU32 arr ip)) = true
+      · simp only [ref] at hcond; simp only [hcond, ↓reduceIte]
+        have hge4 : 4 ≤ lz4ExtendMatch arr limit ref ip 4 := lz4ExtendMatch_ge arr limit ref ip 4
+        let ml := max 4 (lz4ExtendMatch arr limit ref ip 4)
+        have hml_eq : ml = lz4ExtendMatch arr limit ref ip 4 := Nat.max_eq_right hge4
+        have hipMl : ip + ml ≤ arr.size := lz4_ip_ml_le arr limit ref ip hlt hlim
+        rw [lz4EncodeLoopAux_append, List.nil_append, List.length_append]
+        have hih := lz4EncodeLoopAux_len_le arr limit fuel (ip + ml) (ip + ml)
+          (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip) (Nat.le_refl _) hipMl hlim
+        have hseq := lz4EncodeSeq_match_len ((arr.toList.drop anchor).take (ip - anchor))
+          (ip - ref) ml (hml_eq ▸ hge4)
+        have hlitsLen : ((arr.toList.drop anchor).take (ip - anchor)).length = ip - anchor := by
+          rw [List.length_take_of_le (by
+            rw [List.length_drop, Array.length_toList]; exact Nat.sub_le_sub_right hip anchor)]
+        rw [hlitsLen] at hseq
+        have hspan : (ip - anchor + ml) + (arr.size - (ip + ml)) = arr.size - anchor := by
+          have h1 : anchor ≤ ip + ml := Nat.le_trans ha (Nat.le_add_right ip ml)
+          rw [← Nat.sub_add_comm ha, Nat.add_comm (ip + ml - anchor),
+            ← Nat.add_sub_assoc h1, Nat.add_comm (arr.size - (ip + ml)),
+            Nat.add_comm (ip + ml), Nat.sub_add_cancel hipMl]
+        have hdivSum : ((ip - anchor) + ml) / 255 + (arr.size - (ip + ml)) / 255 ≤
+            (arr.size - anchor) / 255 := hspan ▸ n_div_add_le (d_true rfl)
+        have hadd := Nat.add_le_add hseq hih
+        have hrhs : (ip - anchor + ml + (ip - anchor + ml) / 255) +
+            (arr.size - (ip + ml) + (arr.size - (ip + ml)) / 255 + 2) ≤
+            (arr.size - anchor) + (arr.size - anchor) / 255 + 2 := by
+          have hre : (ip - anchor + ml + (ip - anchor + ml) / 255) +
+              (arr.size - (ip + ml) + (arr.size - (ip + ml)) / 255 + 2) =
+              ((ip - anchor + ml) + (arr.size - (ip + ml))) +
+                ((ip - anchor + ml) / 255 + (arr.size - (ip + ml)) / 255) + 2 := by
+            rw [← Nat.add_assoc (_ + _), Nat.add_assoc (ip - anchor + ml),
+              Nat.add_left_comm ((ip - anchor + ml) / 255), ← Nat.add_assoc (ip - anchor + ml)]
+          rw [hre, hspan]; exact Nat.add_le_add_right (Nat.add_le_add_left hdivSum _) 2
+        exact Nat.le_trans hadd hrhs
+      · simp only [ref] at hcond
+        simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
+        have hip1 : ip + 1 ≤ arr.size :=
+          Nat.le_trans (Nat.succ_le_of_lt hlt) (Nat.le_trans (Nat.le_add_right limit 4) hlim)
+        exact lz4EncodeLoopAux_len_le arr limit fuel anchor (ip + 1) _
+          (Nat.le_succ_of_le ha) hip1 hlim
+    · simp only [hlt, ↓reduceIte, List.nil_append]
+      have hfin := lz4EncodeSeq_final_len (arr.toList.drop anchor)
+      simpa [List.length_drop] using hfin
+
 private theorem lz4EncodeLoop_len_le (arr : Array UInt8) (limit anchor ip : Nat)
     (htbl : Array Nat) (ha : anchor ≤ ip) (hip : ip ≤ arr.size) (hlim : limit + 4 ≤ arr.size) :
     (lz4EncodeLoop arr limit anchor ip htbl []).length ≤
-      (arr.size - anchor) + (arr.size - anchor) / 255 + 2 := by
-  unfold lz4EncodeLoop
-  by_cases hlt : ip < limit
-  · simp only [hlt, ↓reduceDIte]
-    let ref := htbl[lz4Hash4 (arrReadU32 arr ip)]?.getD 0
-    by_cases hcond : (decide (ref < ip) && decide (ip - ref < 65536) &&
-        (arrReadU32 arr ref == arrReadU32 arr ip)) = true
-    · simp only [ref] at hcond; simp only [hcond, ↓reduceIte]
-      have hge4 : 4 ≤ lz4ExtendMatch arr limit ref ip 4 := lz4ExtendMatch_ge arr limit ref ip 4
-      let ml := max 4 (lz4ExtendMatch arr limit ref ip 4)
-      have hml_eq : ml = lz4ExtendMatch arr limit ref ip 4 := Nat.max_eq_right hge4
-      have hipMl : ip + ml ≤ arr.size := lz4_ip_ml_le arr limit ref ip hlt hlim
-      rw [lz4EncodeLoop_append, List.nil_append, List.length_append]
-      have hih := lz4EncodeLoop_len_le arr limit (ip + ml) (ip + ml)
-        (htbl.set! (lz4Hash4 (arrReadU32 arr ip)) ip) (Nat.le_refl _) hipMl hlim
-      have hseq := lz4EncodeSeq_match_len ((arr.toList.drop anchor).take (ip - anchor))
-        (ip - ref) ml (hml_eq ▸ hge4)
-      have hlitsLen : ((arr.toList.drop anchor).take (ip - anchor)).length = ip - anchor := by
-        rw [List.length_take_of_le (by
-          rw [List.length_drop, Array.length_toList]; exact Nat.sub_le_sub_right hip anchor)]
-      rw [hlitsLen] at hseq
-      have hspan : (ip - anchor + ml) + (arr.size - (ip + ml)) = arr.size - anchor := by
-        have h1 : anchor ≤ ip + ml := Nat.le_trans ha (Nat.le_add_right ip ml)
-        rw [← Nat.sub_add_comm ha, Nat.add_comm (ip + ml - anchor),
-          ← Nat.add_sub_assoc h1, Nat.add_comm (arr.size - (ip + ml)),
-          Nat.add_comm (ip + ml), Nat.sub_add_cancel hipMl]
-      have hdivSum : ((ip - anchor) + ml) / 255 + (arr.size - (ip + ml)) / 255 ≤
-          (arr.size - anchor) / 255 := hspan ▸ n_div_add_le (d_true rfl)
-      have hadd := Nat.add_le_add hseq hih
-      have hrhs : (ip - anchor + ml + (ip - anchor + ml) / 255) +
-          (arr.size - (ip + ml) + (arr.size - (ip + ml)) / 255 + 2) ≤
-          (arr.size - anchor) + (arr.size - anchor) / 255 + 2 := by
-        have hre : (ip - anchor + ml + (ip - anchor + ml) / 255) +
-            (arr.size - (ip + ml) + (arr.size - (ip + ml)) / 255 + 2) =
-            ((ip - anchor + ml) + (arr.size - (ip + ml))) +
-              ((ip - anchor + ml) / 255 + (arr.size - (ip + ml)) / 255) + 2 := by
-          rw [← Nat.add_assoc (_ + _), Nat.add_assoc (ip - anchor + ml),
-            Nat.add_left_comm ((ip - anchor + ml) / 255), ← Nat.add_assoc (ip - anchor + ml)]
-        rw [hre, hspan]; exact Nat.add_le_add_right (Nat.add_le_add_left hdivSum _) 2
-      exact Nat.le_trans hadd hrhs
-    · simp only [ref] at hcond
-      simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
-      have hip1 : ip + 1 ≤ arr.size :=
-        Nat.le_trans (Nat.succ_le_of_lt hlt) (Nat.le_trans (Nat.le_add_right limit 4) hlim)
-      exact lz4EncodeLoop_len_le arr limit anchor (ip + 1) _ (Nat.le_succ_of_le ha) hip1 hlim
-  · simp only [hlt, ↓reduceDIte, List.nil_append]
-    have hfin := lz4EncodeSeq_final_len (arr.toList.drop anchor)
-    simpa [List.length_drop] using hfin
-termination_by limit - ip
+      (arr.size - anchor) + (arr.size - anchor) / 255 + 2 :=
+  lz4EncodeLoopAux_len_le arr limit (limit - ip) anchor ip htbl ha hip hlim
 
 /-- Pure compressed-output worst-case size bound (`<= lz4MaxCompressedSize src.length`). -/
 theorem lz4Encode_len_le (src : List UInt8) :

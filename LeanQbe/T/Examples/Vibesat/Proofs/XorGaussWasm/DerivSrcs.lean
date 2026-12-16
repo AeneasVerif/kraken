@@ -41,7 +41,6 @@ open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
-open Kraken.Bedrock2.Test
 
 /-! ## 1. Small Pure BitVec & Decoder Helpers -/
 

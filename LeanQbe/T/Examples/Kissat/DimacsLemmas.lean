@@ -31,7 +31,6 @@ open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
-open Kraken.Bedrock2.Test
 
 /-! ## 5. `Func.wp` proofs for `kissat_parse_header` and `kissat_next_lit` -/
 

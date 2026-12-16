@@ -15,12 +15,12 @@ meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.Examples.NumOpt.Slvs.Src.Slvs2KrawczykCheck
 
 /-!
-# Sharded Live Hints & Stack Bounds for `slvs2KrawczykMod` (SysV x86-64)
+# Sharded Callee Stack Bounds for `slvs2KrawczykMod` (SysV x86-64)
 
-Computes live register-allocation hints (`hints0..hints32`) and
-reverse-accumulated callee stack bounds (`ext0..ext32`) across all
-`33` slices of `slvs2KrawczykMod` (`56` functions,
-`maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports.
+Computes reverse-accumulated callee stack bounds (`ext0..ext32`)
+across all `33` slices of `slvs2KrawczykMod` (`56` functions,
+`maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports; hints are synthesized
+live via `(hints := live)` so zero `Hints` literals are serialized into `.olean.private`.
 -/
 
 set_option autoImplicit false
@@ -50,7 +50,6 @@ run_cmd do
     (mf.sig, h, TFlat.ext mf.body)
   let stage1 := tasks.map Task.get
   let mut acc : List (SigEntry × Nat) := []
-  let mut allHints : Array x64Isa.Hints := #[]
   let mut allPairs : Array (SigEntry × Nat) := #[]
   let mut i := 0
   for (sig, h, ext) in stage1 do
@@ -60,7 +59,6 @@ run_cmd do
       if b > 2048 then
         throwError "Bounds (Amd64): bound {b} > 2048 at {sig.1}"
       acc := (sig, b) :: acc
-      allHints := allHints.push h
       allPairs := allPairs.push (sig, b)
     i := i + 1
   let slices : Array (Nat × Nat) :=
@@ -68,19 +66,15 @@ run_cmd do
       (23, 26), (26, 27), (27, 28), (28, 29), (29, 31), (31, 32), (32, 33), (33, 34), (34, 35),
       (35, 36), (36, 39), (39, 40), (40, 41), (41, 42), (42, 43), (43, 47), (47, 48), (48, 52),
       (52, 53), (53, 54), (54, 55), (55, 56)]
-  let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes
   liftCoreM do
     let mut prevExtE := mkApp (Lean.mkConst ``List.nil [.zero]) extElemTy
     for idx in [:slices.size] do
       let (a, b) := slices[idx]!
-      let hs : List x64Isa.Hints := (allHints.extract a b).toList
       let psRev : List (SigEntry × Nat) := (allPairs.extract a b).toList.reverse
-      let hNm := ns ++ Name.mkSimple s!"hints{idx}"
       let cNm := ns ++ Name.mkSimple s!"extChunk{idx}"
       let eNm := ns ++ Name.mkSimple s!"ext{idx}"
-      addCertDef hNm listHintsTy (Lean.toExpr hs) true
       addCertDef cNm tys.listExtTy (Lean.toExpr psRev) true
       addCertDef eNm tys.listExtTy prevExtE true
       prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy

@@ -65,6 +65,7 @@ LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec LeanQbe.T.Examples.GrindCheckers.Bv
 LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_unsat_sound
 LeanQbe.T.Examples.GrindCheckers.BvPoly.Proofs LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyModule_ok
 LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_callSpec
+LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyInterpReal
 LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyProc_consistent
 LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPolyProc_exists_returns
 LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert LeanQbe.T.Examples.GrindCheckers.BvPoly.bvPoly_spec6At
