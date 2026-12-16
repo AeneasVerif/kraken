@@ -1515,7 +1515,8 @@ theorem lk_env_insert_core_wp (Γ : Env)
                                            lkEnvSlots (es + BitVec.ofNat 64 ((idx0.toNat + 1) * 32))
                                              (slots.drop (idx0.toNat + 1)) ⋆ R)) m4 := by
                                         rw [hm32]; rw [hsp] at hm4; rw [hcurEq] at hm4
-                                        unfold lkEnvFullMem lkEnvStructMem at hm4; framecalc using hm4
+                                        unfold lkEnvFullMem lkEnvStructMem at hm4
+                                        framecalc using hm4
                                       unfold LkEnvSlot.atPtr at hm4S
                                       clear hm4
                                       sym => fsteps; ftactic =>

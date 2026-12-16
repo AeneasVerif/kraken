@@ -34,7 +34,7 @@ verification of:
    `lk_env_clean_valid`, `lk_env_invalidate_clean`, `lk_env_pins_cache_hit`,
    `lk_env_pins_cache_set`, `lk_env_find_entry_state`, `lk_env_is_entry_clean`,
    `lk_env_find_clean_cinfo`, `lk_env_set_entry_clean`, `lk_env_mark_quot_clean4`.
-2. Closed `173`-function `ModuleOk` (`lkStd3CleanFlagsCertMod`, `0` externs, `0` exits).
+2. Closed `244`-function `ModuleOk` (`lkStd3CleanFlagsCertMod`, `0` externs, `0` exits).
 3. Zero-alloc `lk_sc_fast_app_lit_eq_wp` & `~200 ns` `lk_env_const_proof_fastpath_wp`.
 -/
 
@@ -392,7 +392,8 @@ theorem lk_env_find_entry_state_wp (Γ : Env)
         rw [List.getElem?_eq_getElem (by omega)] at hpr; dsimp only at hpr
         generalize hcurEq : (slots[idx.toNat]'(by omega)) = curS at hmSlot hpr
         by_cases hst0 : (curS.state &&& 3#64) = 0#64
-        · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes; clear ih; sym => fsteps
+        · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes; clear ih
+          sym => fsteps
         rw [ite_eq_right hst0] at hpr
         by_cases hst1 : (curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0
         · rcases hst1 with ⟨hs1eq, hheq⟩
@@ -566,7 +567,8 @@ theorem lk_env_find_clean_cinfo_wp (Γ : Env)
         rw [List.getElem?_eq_getElem (by omega)] at hpr; dsimp only at hpr
         generalize hcurEq : (slots[idx.toNat]'(by omega)) = curS at hmSlot hpr
         by_cases hst0 : (curS.state &&& 3#64) = 0#64
-        · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes; clear ih; sym => fsteps
+        · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes; clear ih
+          sym => fsteps
         rw [ite_eq_right hst0] at hpr
         by_cases hst1 : (curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0
         · rcases hst1 with ⟨hs1eq, hheq⟩
@@ -597,7 +599,8 @@ theorem lk_env_find_clean_cinfo_wp (Γ : Env)
                 by_cases hcl : (curS.state &&& 0x0000000100000000#64) ≠ 0#64
                 · rw [ite_eq_left hcl] at hRes; sym => fsteps
                 · rw [ite_eq_right hcl] at hRes
-                  have hcl0 : (curS.state &&& 0x0000000100000000#64) = 0#64 := Classical.not_not.mp hcl
+                  have hcl0 : (curS.state &&& 0x0000000100000000#64) = 0#64 :=
+                    Classical.not_not.mp hcl
                   sym => fsteps
               · rw [ite_eq_right hnmEq]
                 have hneS : ¬ ((curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0 ∧
@@ -721,7 +724,8 @@ theorem lk_env_set_entry_clean_wp (Γ : Env)
         rw [List.getElem?_eq_getElem (by omega)] at hpr; dsimp only at hpr
         generalize hcurEq : (slots[idx.toNat]'(by omega)) = curS at hmSlot hpr
         by_cases hst0 : (curS.state &&& 3#64) = 0#64
-        · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes; clear ih; sym => fsteps
+        · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes; clear ih
+          sym => fsteps
         rw [ite_eq_right hst0] at hpr
         by_cases hst1 : (curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0
         · rcases hst1 with ⟨hs1eq, hheq⟩
@@ -852,29 +856,36 @@ private theorem lkStd3CleanFlagsOwnSegCert :
     SegCert lkEnvCertSpecs lkStd3CleanFlags_fns lkStd3CleanFlagsOwnSpecs := by
   intro Γ hEnv hOwn
   have hHash : Γ.Has "lk_name_hash" lkNameHashSpec :=
-    Env.Sat.has_of_noExit_false (e := ⟨"lk_name_hash", [i64], [i64], lkNameHashSpec, false⟩) hEnv (by
+    Env.Sat.has_of_noExit_false
+      (e := ⟨"lk_name_hash", [i64], [i64], lkNameHashSpec, false⟩) hEnv (by
       dsimp only [lkEnvCertSpecs]
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_left _ (List.mem_append_right _ (by
           dsimp only [lkEnvRuntimeSpecs]
           repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))))))) rfl
   have hEq : Γ.Has "lk_name_eq" lkNameEqSpec :=
-    Env.Sat.has_of_noExit_false (e := ⟨"lk_name_eq", [i64, i64, i64], [i32], lkNameEqSpec, false⟩) hEnv (by
+    Env.Sat.has_of_noExit_false
+      (e := ⟨"lk_name_eq", [i64, i64, i64], [i32], lkNameEqSpec, false⟩) hEnv (by
       dsimp only [lkEnvCertSpecs]
       exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_left _ (List.mem_append_right _ (by
           dsimp only [lkEnvRuntimeSpecs]
           repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))))))) rfl
   have hCv : Γ.Has "lk_env_clean_valid" lkEnvCleanValidSpec :=
-    Env.Sat.has_of_noExit_false (e := ⟨"lk_env_clean_valid", [i64], [i32], lkEnvCleanValidSpec, false⟩) hOwn (by
+    Env.Sat.has_of_noExit_false
+      (e := ⟨"lk_env_clean_valid", [i64], [i32], lkEnvCleanValidSpec, false⟩) hOwn (by
       dsimp only [lkStd3CleanFlagsOwnSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)) rfl
   have hFs : Γ.Has "lk_env_find_entry_state" lkEnvFindEntryStateSpec :=
-    Env.Sat.has_of_noExit_false (e := ⟨"lk_env_find_entry_state", [i64, i64, i64], [i64], lkEnvFindEntryStateSpec, false⟩) hOwn (by
+    Env.Sat.has_of_noExit_false
+      (e := ⟨"lk_env_find_entry_state", [i64, i64, i64], [i64], lkEnvFindEntryStateSpec, false⟩)
+      hOwn (by
       dsimp only [lkStd3CleanFlagsOwnSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)) rfl
   have hSet : Γ.Has "lk_env_set_entry_clean" lkEnvSetEntryCleanSpec :=
-    Env.Sat.has_of_noExit_false (e := ⟨"lk_env_set_entry_clean", [i64, i64, i64], [i32], lkEnvSetEntryCleanSpec, false⟩) hOwn (by
+    Env.Sat.has_of_noExit_false
+      (e := ⟨"lk_env_set_entry_clean", [i64, i64, i64], [i32], lkEnvSetEntryCleanSpec, false⟩)
+      hOwn (by
       dsimp only [lkStd3CleanFlagsOwnSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)) rfl
   simp only [TableImpl, lkStd3CleanFlags_fns, lkStd3CleanFlagsOwnSpecs]
@@ -896,7 +907,8 @@ theorem lkStd3CleanFlagsCertMod_moduleOk :
         simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h)
     (fun Γ hOwn => by
       have hEnv : Γ.Sat lkEnvCertSpecs := fun e he => hOwn e (List.mem_append_left _ he)
-      have hFlags : Γ.Sat lkStd3CleanFlagsOwnSpecs := fun e he => hOwn e (List.mem_append_right _ he)
+      have hFlags : Γ.Sat lkStd3CleanFlagsOwnSpecs :=
+        fun e he => hOwn e (List.mem_append_right _ he)
       have hLen : lkEnvCertMod.fns.length = lkEnvCertSpecs.length := by
         have h := congrArg List.length lkEnvCertSpecs_sigs
         simpa only [List.length_map] using h.symm
@@ -912,7 +924,8 @@ theorem lkStd3CleanFlagsCertMod_moduleOk :
     Spec [i64, i64, i64, i64, i64] [i32] :=
   fun (rt, pool, env, proofO, expTy, ()) m Q _ =>
     scCps lkEnvCleanValidSpec (env, ()) (fun (cv, ()) m1 =>
-      if cv = 0#32 ∨ proofO = 0#64 ∨ (proofO &&& 1#64) ≠ 0#64 ∨ expTy = 0#64 then Q (0#32, ()) m1
+      if cv = 0#32 ∨ proofO = 0#64 ∨ (proofO &&& 1#64) ≠ 0#64 ∨ expTy = 0#64 ∨
+          (expTy &&& 1#64) ≠ 0#64 then Q (0#32, ()) m1
       else scCps S_tag (proofO, ()) (fun (tg, ()) m2 =>
         if tg ≠ 4#32 then Q (0#32, ()) m2
         else scCps S_cget (proofO, 1#32, ()) (fun (us, ()) m3 =>
@@ -946,18 +959,21 @@ theorem lk_env_const_proof_fastpath_wp (Γ : Env)
   unfold Func.wp lk_env_const_proof_fastpath_body; dsimp only [lkEnvConstProofFastpathSpec] at h
   refine sc_wp_call_m hCv lkEnvCleanValidSpec_mono h fun ⟨cv, ⟨⟩⟩ m1 h1 => ?_
   dsimp only at h1 ⊢
-  by_cases hbad : cv = 0#32 ∨ proofO = 0#64 ∨ (proofO &&& 1#64) ≠ 0#64 ∨ expTy = 0#64
+  by_cases hbad : cv = 0#32 ∨ proofO = 0#64 ∨ (proofO &&& 1#64) ≠ 0#64 ∨
+      expTy = 0#64 ∨ (expTy &&& 1#64) ≠ 0#64
   · rw [ite_eq_left hbad] at h1
     by_cases h1c : cv = 0#32; · subst h1c; sym => fsteps
     by_cases h2c : proofO = 0#64; · subst h2c; sym => fsteps
     by_cases h3c : (proofO &&& 1#64) ≠ 0#64; · sym => fsteps
-    have h4c := ((hbad.resolve_left h1c).resolve_left h2c).resolve_left h3c; subst h4c
+    by_cases h4c : expTy = 0#64; · subst h4c; sym => fsteps
+    have h5c := (((hbad.resolve_left h1c).resolve_left h2c).resolve_left h3c).resolve_left h4c
     sym => fsteps
   rw [ite_eq_right hbad] at h1
   have ⟨hcv, hb1⟩ := not_or.mp hbad; have ⟨hpo, hb2⟩ := not_or.mp hb1
-  have ⟨hnsN, hex⟩ := not_or.mp hb2
+  have ⟨hnsN, hb3⟩ := not_or.mp hb2; have ⟨hex, hexnsN⟩ := not_or.mp hb3
   have hns : (proofO &&& 1#64) = 0#64 := Classical.not_not.mp hnsN
-  clear hbad hb1 hb2 hnsN
+  have hexns : (expTy &&& 1#64) = 0#64 := Classical.not_not.mp hexnsN
+  clear hbad hb1 hb2 hb3 hnsN hexnsN
   sym => fsteps; ftactic =>
     refine sc_wp_call_m hTag hTgM h1 fun ⟨tg, ⟨⟩⟩ m2 h2 => ?_
     dsimp only at h2 ⊢

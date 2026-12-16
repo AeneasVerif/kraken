@@ -1493,14 +1493,16 @@ theorem lk_env_init_wp (Γ : Env) :
 theorem lk_env_attach_upstream_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvAttachUpstreamSpec xs m Q X →
       Func.wp Γ lk_env_attach_upstream.body xs m Q X := by
-  dsimp [lk_env_attach_upstream]; rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
+  dsimp [lk_env_attach_upstream]
+  rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
   unfold Func.wp lk_env_attach_upstream_body
   sym => fsteps; tactic => rename_i hm1; framecalc using hm1
 
 theorem lk_env_detach_upstream_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvDetachUpstreamSpec xs m Q X →
       Func.wp Γ lk_env_detach_upstream.body xs m Q X := by
-  dsimp [lk_env_detach_upstream]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
+  dsimp [lk_env_detach_upstream]
+  rintro ⟨env, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
   unfold Func.wp lk_env_detach_upstream_body
   sym => fsteps; tactic => rename_i hm1; framecalc using hm1
 

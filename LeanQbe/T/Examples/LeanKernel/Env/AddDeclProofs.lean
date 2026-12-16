@@ -30,6 +30,7 @@ public import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
 public import LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 public import LeanQbe.T.Examples.LeanKernel.Env.Cert
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp
 public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 public import LeanQbe.T.Examples.LeanKernel.Spec.VEnv
 public import LeanQbe.T.Examples.LeanKernel.Spec.VDecl
@@ -54,24 +55,10 @@ import Kraken.Separation
 
 Zero-`sorry`, `0`-`Accel/`-import, `0`-ISA-import, `XPost := False`, `<= std3` verification of all
 `29/29 = 100%` functions in `Env/AddDecl.lean` (`c0++1` `AddDeclTc` + `P1-13` `check == 0`
-overwrite via `lk_env_set_const` + `P0-A1` unconditional `check`):
-1. **Pure `Spec/TrEnv.lean` Soundness Bridge (`AddAxiom`, `AddDefn`, `AddThm`, `AddOpaque`,
-   `AddMutual`, `AddQuot`, `AddLkDecl.preserves_wf_safe`, `TrEnv'`)**:
-   - Proves `lkCheckDupUnivParamsPure lps = true ↔ lps.Nodup`,
-   - Proves `lkEnvAddAxiomPure`, `lkEnvAddDefnPure` (safe), `lkEnvAddThmPure`, `lkEnvAddOpaquePure`
-     preserve `TrEnv'`, yield `AddLkDecl`, and preserve `VEnv.WF ∧ env.LE`,
-   - Proves `lkEnvAddMutualPure` ALWAYS rejects empty `vs` and `safety = .safeDef` even when
-     `check = false`, and models `P1-13` `setConst` overwrite when `check = false`.
-2. **Closed `246`-Function `ModuleOk` for `lkAddDeclChecks_fns` (`6/6 = 100%`)**:
-   - `lk_check_name_wp`, `lk_check_dup_univ_params_wp`, `lk_check_no_mvar_no_fvar_wp`,
-     `lk_check_no_loose_bvars_wp`, `lk_name_list_eq_wp`, `lk_env_rollback_mutual_wp`,
-   - Closed `ModuleOk` + `QbeUnit` (`lkAddDeclChecksCertMod`, `lkAddDeclChecksCertUnit`).
-3. **Open-World `Func.wpRoInd ro Γ Ψ` Proofs for All `23/23 = 100%` `lkAddDeclCore_fns`**:
-   - Spatial layout `lkAddDeclTcOpsMem` (`56` B, zero `stackalloc`),
-   - All `7` `namespace lean` helpers (`AddDeclTc::{check,ensure_sort,is_prop,is_def_eq,
-     add_inductive}`, `expect_ok_rc`, `env_store_const` proving `P1-13` `S_add`/`S_set`),
-   - All `8` `namespace lean` admission functions (`check_constant_val`, `check_val_has_type`,
-     `add_{axiom,defn,thm,opaque,mutual,decl}`) + all `8` pinned `extern "C"` wrappers!
+overwrite + incremental `std3Clean` update/invalidation in `env_store_const`):
+1. Pure `Spec/TrEnv.lean` soundness bridge (`Add{Axiom,Defn,Thm,Opaque,Mutual,Quot}`).
+2. Closed `246`-fn `ModuleOk` for `lkAddDeclChecks_fns` (`6/6`).
+3. Open-world `Func.wpRoInd` proofs for all `23/23` `lkAddDeclCore_fns`.
 -/
 
 set_option autoImplicit false
@@ -93,6 +80,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.Decl LeanQbe.T.Examples.LeanKernel.Env.En
   LeanQbe.T.Examples.LeanKernel.Env.ProofsUpstreamBase
   LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
   LeanQbe.T.Examples.LeanKernel.Env.CertSegs LeanQbe.T.Examples.LeanKernel.Env.Cert
+  LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp
   LeanQbe.T.Examples.LeanKernel.Env.QuotProofs LeanQbe.T.Examples.LeanKernel.Spec
 open scoped LeanQbe.T.FC
 
@@ -1172,11 +1160,14 @@ abbrev CodeSpecMono (Ψ : CodeSpecEnv) : Prop :=
     if err ≠ 0#32 then Q (false, err, ()) m else Q (true, 0#32, ()) m
 /-- CPS contract for `lean::env_store_const` (`P1-13`: `S_add` when `check ≠ 0`, `S_set` when
 `check = 0`). -/
-@[expose] def lkEnvStoreConstSpec (S_add S_set : Spec [i64, i64, i64, i64] [i32]) :
+@[expose] def lkEnvStoreConstSpec (S_add S_set S_upd : Spec [i64, i64, i64, i64] [i32]) :
     Spec [i64, i64, i64, i64, i32] [.bool, i32] :=
   fun (rt, pool, env, ci, check, ()) m Q _ =>
     let fin : Post [i32] := fun (rc, ()) m' =>
-      if rc ≠ 0#32 then Q (false, lkQuotErrOfEnvRc rc, ()) m' else Q (true, 0#32, ()) m'
+      if rc ≠ 0#32 then Q (false, lkQuotErrOfEnvRc rc, ()) m'
+      else if check ≠ 0#32 then
+        lkCps S_upd (rt, pool, env, ci, ()) (fun _ m'' => Q (true, 0#32, ()) m'') m'
+      else lkCps lkEnvInvalidateCleanSpec (env, ()) (fun () m'' => Q (true, 0#32, ()) m'') m'
     if check ≠ 0#32 then lkCps S_add (rt, pool, env, ci, ()) fin m
     else lkCps S_set (rt, pool, env, ci, ()) fin m
 /-- Shared CPS contract for `AddDeclTc::check` (`off = 0, fb = 13`) and `ensure_sort`
@@ -1604,17 +1595,27 @@ private theorem lkExpectOkRcSpec_mono' : SpecMono lkExpectOkRcSpec := by
   rintro ⟨_, err, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkExpectOkRcSpec] at h ⊢
   by_cases he : err ≠ 0#32; · rw [ite_eq_left he] at h ⊢; exact hi _ _ h
   rw [ite_eq_right he] at h ⊢; exact hi _ _ h
-private theorem lkEnvStoreConstSpec_mono' {S_add S_set : Spec [i64, i64, i64, i64] [i32]}
-    (hAddM : SpecMono S_add) (hSetM : SpecMono S_set) :
-    SpecMono (lkEnvStoreConstSpec S_add S_set) := by
+private theorem lkEnvStoreConstSpec_mono'
+    {S_add S_set S_upd : Spec [i64, i64, i64, i64] [i32]}
+    (hAddM : SpecMono S_add) (hSetM : SpecMono S_set) (hUpdM : SpecMono S_upd) :
+    SpecMono (lkEnvStoreConstSpec S_add S_set S_upd) := by
   rintro ⟨rt, pool, env, ci, check, ⟨⟩⟩ m Q1 Q2 _ _ h hi
   dsimp only [lkEnvStoreConstSpec] at h ⊢
   have hfin : ∀ (r : Tup Val [i32]) m',
-      (if r.1 ≠ 0#32 then Q1 (false, lkQuotErrOfEnvRc r.1, ()) m' else Q1 (true, 0#32, ()) m') →
-      (if r.1 ≠ 0#32 then Q2 (false, lkQuotErrOfEnvRc r.1, ()) m' else Q2 (true, 0#32, ()) m') := by
+      (if r.1 ≠ 0#32 then Q1 (false, lkQuotErrOfEnvRc r.1, ()) m'
+       else if check ≠ 0#32 then
+         lkCps S_upd (rt, pool, env, ci, ()) (fun _ m'' => Q1 (true, 0#32, ()) m'') m'
+       else lkCps lkEnvInvalidateCleanSpec (env, ()) (fun _ m2 => Q1 (true, 0#32, ()) m2) m') →
+      (if r.1 ≠ 0#32 then Q2 (false, lkQuotErrOfEnvRc r.1, ()) m'
+       else if check ≠ 0#32 then
+         lkCps S_upd (rt, pool, env, ci, ()) (fun _ m'' => Q2 (true, 0#32, ()) m'') m'
+       else lkCps lkEnvInvalidateCleanSpec (env, ()) (fun _ m2 => Q2 (true, 0#32, ()) m2) m') := by
     rintro ⟨rc, ⟨⟩⟩ m' hr; by_cases hrc : rc ≠ 0#32
     · rw [ite_eq_left hrc] at hr ⊢; exact hi _ _ hr
-    rw [ite_eq_right hrc] at hr ⊢; exact hi _ _ hr
+    rw [ite_eq_right hrc] at hr ⊢; by_cases hc : check ≠ 0#32
+    · rw [ite_eq_left hc] at hr ⊢; exact lkCps_mono hUpdM hr fun _ _ => hi _ _
+    rw [ite_eq_right hc] at hr ⊢
+    exact lkCps_mono lkEnvInvalidateCleanSpec_mono hr fun _ _ => hi _ _
   by_cases hc : check ≠ 0#32
   · rw [ite_eq_left hc] at h ⊢; exact lkCps_mono hAddM h fun ⟨rc, ⟨⟩⟩ m' hr => hfin (rc, ()) m' hr
   rw [ite_eq_right hc] at h ⊢; exact lkCps_mono hSetM h fun ⟨rc, ⟨⟩⟩ m' hr => hfin (rc, ()) m' hr
@@ -1773,23 +1774,33 @@ theorem lean__expect_ok_rc_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
 /-- FrameCalc `wpRoInd` proof for `lean::env_store_const` (`P1-13`: `lk_env_add_const` vs
 `lk_env_set_const`). -/
 theorem lean__env_store_const_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
-    (S_add S_set : Spec [i64, i64, i64, i64] [i32])
-    (hAddM : SpecMono S_add) (hSetM : SpecMono S_set)
+    (S_add S_set S_upd : Spec [i64, i64, i64, i64] [i32])
+    (hAddM : SpecMono S_add) (hSetM : SpecMono S_set) (hUpdM : SpecMono S_upd)
     (hAdd : Γ.Has "lk_env_add_const" S_add) (hSet : Γ.Has "lk_env_set_const" S_set)
+    (hUpd : Γ.Has "lk_env_update_clean_single" S_upd)
+    (hInv : Γ.Has "lk_env_invalidate_clean" lkEnvInvalidateCleanSpec)
     (hErrRc : Γ.Has "lk_quot_err_of_env_rc" lkQuotErrOfEnvRcSpec) :
-    ∀ xs m Q X, lkEnvStoreConstSpec S_add S_set xs m Q X →
+    ∀ xs m Q X, lkEnvStoreConstSpec S_add S_set S_upd xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__env_store_const.body xs m Q X := by
   dsimp [lean__env_store_const]; rintro ⟨rt, pool, env, ci, check, ⟨⟩⟩ m Q X h
   unfold Func.wpRoInd lean__env_store_const_body; dsimp only [lkEnvStoreConstSpec] at h
   refine FC.Head.wpRoInd_join_group (ts := [i32])
     (fun (rc, ()) m' =>
-      if rc ≠ 0#32 then Q (false, lkQuotErrOfEnvRc rc, ()) m' else Q (true, 0#32, ()) m') ?_ ?_
+      if rc ≠ 0#32 then Q (false, lkQuotErrOfEnvRc rc, ()) m'
+      else if check ≠ 0#32 then
+        lkCps S_upd (rt, pool, env, ci, ()) (fun _ m'' => Q (true, 0#32, ()) m'') m'
+      else lkCps lkEnvInvalidateCleanSpec (env, ()) (fun () m'' => Q (true, 0#32, ()) m'') m') ?_ ?_
   · rintro _J ⟨rc, ⟨⟩⟩ m' hrc; dsimp only at hrc; by_cases hne : rc ≠ 0#32
     · rw [ite_eq_left hne] at hrc; sym => fsteps; ftactic =>
         apply wpRoInd_call_of_spec'; apply hErrRc; dsimp only [vals, Arg.val, lkQuotErrOfEnvRcSpec]
         sym => fsteps
-    rw [ite_eq_right hne] at hrc; have hr0 : rc = 0#32 := Classical.not_not.mp hne
-    subst hr0; sym => fsteps
+    rw [ite_eq_right hne] at hrc; have hr0 : rc = 0#32 := Classical.not_not.mp hne; subst hr0
+    by_cases hc : check ≠ 0#32
+    · rw [ite_eq_left hc] at hrc; sym => fsteps; ftactic =>
+        exact wpRoInd_call_m hUpd hUpdM hrc fun _ _ _ => by sym => fsteps
+    rw [ite_eq_right hc] at hrc; have hc0 : check = 0#32 := Classical.not_not.mp hc; subst hc0
+    sym => fsteps; ftactic =>
+      exact wpRoInd_call_m hInv lkEnvInvalidateCleanSpec_mono hrc fun () _ _ => by sym => fsteps
   · intro J hJ; by_cases hc : check ≠ 0#32
     · rw [ite_eq_left hc] at h; sym => fsteps; ftactic =>
         exact wpRoInd_call_m hAdd hAddM h fun r m' hr => hJ r m' hr

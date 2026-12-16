@@ -474,13 +474,19 @@ u32 lk_sc_expr_is_quot_mk_app(BiPool *pool, u64 e, u64 u_nm, u64 a_bvar) {
 }
 
 u32 lk_sc_check_propext_type(BiPool *pool, u64 ty) {
-  if (ty == 0ULL || (ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ty) != LK_EXPR_FORALLE) { return 0u; }
+  if (ty == 0ULL || (ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ty) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_sort_zero(lk_ctor_get(ty, 1u)) == 0u) { return 0u; }
   u64 b1 = lk_ctor_get(ty, 2u);
-  if (b1 == 0ULL || (b1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b1) != LK_EXPR_FORALLE) { return 0u; }
+  if (b1 == 0ULL || (b1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b1) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_sort_zero(lk_ctor_get(b1, 1u)) == 0u) { return 0u; }
   u64 b2 = lk_ctor_get(b1, 2u);
-  if (b2 == 0ULL || (b2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b2) != LK_EXPR_FORALLE) { return 0u; }
+  if (b2 == 0ULL || (b2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b2) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   u64 d_iff = lk_ctor_get(b2, 1u);
   if (d_iff == 0ULL || (d_iff & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(d_iff) != LK_EXPR_APP) {
     return 0u;
@@ -500,24 +506,37 @@ u32 lk_sc_check_propext_type(BiPool *pool, u64 ty) {
     return 0u;
   }
   u64 ret = lk_ctor_get(b2, 2u);
-  if (ret == 0ULL || (ret & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ret) != LK_EXPR_APP) { return 0u; }
+  if (ret == 0ULL || (ret & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ret) != LK_EXPR_APP) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(ret, 1u), 1ULL) == 0u) { return 0u; }
   u64 eq2 = lk_ctor_get(ret, 0u);
-  if (eq2 == 0ULL || (eq2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq2) != LK_EXPR_APP) { return 0u; }
+  if (eq2 == 0ULL || (eq2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq2) != LK_EXPR_APP) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(eq2, 1u), 2ULL) == 0u) { return 0u; }
   u64 eq1 = lk_ctor_get(eq2, 0u);
-  if (eq1 == 0ULL || (eq1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq1) != LK_EXPR_APP) { return 0u; }
+  if (eq1 == 0ULL || (eq1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq1) != LK_EXPR_APP) {
+    return 0u;
+  }
   if (lk_sc_expr_is_sort_zero(lk_ctor_get(eq1, 1u)) == 0u) { return 0u; }
-  return lk_sc_expr_is_const1_lvl(pool, lk_ctor_get(eq1, 0u), 3ULL, 0x0000000000007145ULL, 0u, 0ULL);
+  return lk_sc_expr_is_const1_lvl(
+      pool, lk_ctor_get(eq1, 0u), 3ULL, 0x0000000000007145ULL, 0u, 0ULL);
 }
 
 u32 lk_sc_check_choice_type(BiPool *pool, u64 ty, u64 u_nm) {
-  if (ty == 0ULL || (ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ty) != LK_EXPR_FORALLE) { return 0u; }
+  if (ty == 0ULL || (ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ty) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   u64 s_u = lk_ctor_get(ty, 1u);
-  if (s_u == 0ULL || (s_u & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(s_u) != LK_EXPR_SORT) { return 0u; }
+  if (s_u == 0ULL || (s_u & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(s_u) != LK_EXPR_SORT) {
+    return 0u;
+  }
   if (lk_sc_lvl_is_param(pool, lk_ctor_get(s_u, 0u), u_nm) == 0u) { return 0u; }
   u64 b1 = lk_ctor_get(ty, 2u);
-  if (b1 == 0ULL || (b1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b1) != LK_EXPR_FORALLE) { return 0u; }
+  if (b1 == 0ULL || (b1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b1) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(b1, 2u), 1ULL) == 0u) { return 0u; }
   u64 d_ne = lk_ctor_get(b1, 1u);
   if (d_ne == 0ULL || (d_ne & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(d_ne) != LK_EXPR_APP) {
@@ -529,27 +548,43 @@ u32 lk_sc_check_choice_type(BiPool *pool, u64 ty, u64 u_nm) {
 }
 
 u32 lk_sc_check_quot_sound_type(BiPool *pool, u64 ty, u64 u_nm) {
-  if (ty == 0ULL || (ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ty) != LK_EXPR_FORALLE) { return 0u; }
+  if (ty == 0ULL || (ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ty) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   u64 s_u = lk_ctor_get(ty, 1u);
-  if (s_u == 0ULL || (s_u & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(s_u) != LK_EXPR_SORT) { return 0u; }
+  if (s_u == 0ULL || (s_u & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(s_u) != LK_EXPR_SORT) {
+    return 0u;
+  }
   if (lk_sc_lvl_is_param(pool, lk_ctor_get(s_u, 0u), u_nm) == 0u) { return 0u; }
   u64 b1 = lk_ctor_get(ty, 2u);
-  if (b1 == 0ULL || (b1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b1) != LK_EXPR_FORALLE) { return 0u; }
+  if (b1 == 0ULL || (b1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b1) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   u64 r1 = lk_ctor_get(b1, 1u);
-  if (r1 == 0ULL || (r1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(r1) != LK_EXPR_FORALLE) { return 0u; }
+  if (r1 == 0ULL || (r1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(r1) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(r1, 1u), 0ULL) == 0u) { return 0u; }
   u64 r2 = lk_ctor_get(r1, 2u);
-  if (r2 == 0ULL || (r2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(r2) != LK_EXPR_FORALLE) { return 0u; }
+  if (r2 == 0ULL || (r2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(r2) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(r2, 1u), 1ULL) == 0u) { return 0u; }
   if (lk_sc_expr_is_sort_zero(lk_ctor_get(r2, 2u)) == 0u) { return 0u; }
   u64 b2 = lk_ctor_get(b1, 2u);
-  if (b2 == 0ULL || (b2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b2) != LK_EXPR_FORALLE) { return 0u; }
+  if (b2 == 0ULL || (b2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b2) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(b2, 1u), 1ULL) == 0u) { return 0u; }
   u64 b3 = lk_ctor_get(b2, 2u);
-  if (b3 == 0ULL || (b3 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b3) != LK_EXPR_FORALLE) { return 0u; }
+  if (b3 == 0ULL || (b3 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b3) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(b3, 1u), 2ULL) == 0u) { return 0u; }
   u64 b4 = lk_ctor_get(b3, 2u);
-  if (b4 == 0ULL || (b4 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b4) != LK_EXPR_FORALLE) { return 0u; }
+  if (b4 == 0ULL || (b4 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(b4) != LK_EXPR_FORALLE) {
+    return 0u;
+  }
   u64 h_ty = lk_ctor_get(b4, 1u);
   if (h_ty == 0ULL || (h_ty & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(h_ty) != LK_EXPR_APP) {
     return 0u;
@@ -560,18 +595,26 @@ u32 lk_sc_check_quot_sound_type(BiPool *pool, u64 ty, u64 u_nm) {
   if (lk_sc_expr_is_bvar(lk_ctor_get(h1, 1u), 1ULL) == 0u) { return 0u; }
   if (lk_sc_expr_is_bvar(lk_ctor_get(h1, 0u), 2ULL) == 0u) { return 0u; }
   u64 ret = lk_ctor_get(b4, 2u);
-  if (ret == 0ULL || (ret & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ret) != LK_EXPR_APP) { return 0u; }
+  if (ret == 0ULL || (ret & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ret) != LK_EXPR_APP) {
+    return 0u;
+  }
   if (lk_sc_expr_is_quot_mk_app(pool, lk_ctor_get(ret, 1u), u_nm, 1ULL) == 0u) { return 0u; }
   u64 eq2 = lk_ctor_get(ret, 0u);
-  if (eq2 == 0ULL || (eq2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq2) != LK_EXPR_APP) { return 0u; }
+  if (eq2 == 0ULL || (eq2 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq2) != LK_EXPR_APP) {
+    return 0u;
+  }
   if (lk_sc_expr_is_quot_mk_app(pool, lk_ctor_get(eq2, 1u), u_nm, 2ULL) == 0u) { return 0u; }
   u64 eq1 = lk_ctor_get(eq2, 0u);
-  if (eq1 == 0ULL || (eq1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq1) != LK_EXPR_APP) { return 0u; }
+  if (eq1 == 0ULL || (eq1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(eq1) != LK_EXPR_APP) {
+    return 0u;
+  }
   u64 qt = lk_ctor_get(eq1, 1u);
   if (qt == 0ULL || (qt & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(qt) != LK_EXPR_APP) { return 0u; }
   if (lk_sc_expr_is_bvar(lk_ctor_get(qt, 1u), 3ULL) == 0u) { return 0u; }
   u64 qt1 = lk_ctor_get(qt, 0u);
-  if (qt1 == 0ULL || (qt1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(qt1) != LK_EXPR_APP) { return 0u; }
+  if (qt1 == 0ULL || (qt1 & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(qt1) != LK_EXPR_APP) {
+    return 0u;
+  }
   if (lk_sc_expr_is_bvar(lk_ctor_get(qt1, 1u), 4ULL) == 0u) { return 0u; }
   if (lk_sc_expr_is_const1_lvl(pool, lk_ctor_get(qt1, 0u),
         5ULL, 0x00000000746F7551ULL, 1u, u_nm) == 0u) {
@@ -1102,6 +1145,9 @@ u32 lk_env_update_clean_single(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinf
     return 0u;
   }
   u64 nm = lk_cinfo_name(cinfo);
+  if (lk_sc_env_find_local(pool, env, nm) != cinfo) {
+    return 0u;
+  }
   if (lk_sc_cinfo_is_safe_decl(pool, nm, cinfo) == 0u) {
     return 0u;
   }
@@ -1124,7 +1170,8 @@ u32 lk_env_update_clean_single(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinf
 }
 
 /* Atomic O(|B|) mutual/nested inductive block `std3Clean` update.
- * Strictly restricted to `{inductInfo, ctorInfo, recInfo}` so cyclic `defn`/`thm` smuggling fails. */
+ * Strictly restricted to `{inductInfo, ctorInfo, recInfo}` so cyclic `defn`/`thm` smuggling
+ * fails. */
 u32 lk_env_update_clean_induct_block(
     LkRuntime *rt, BiPool *pool, LkEnv *env, u64 *names, u64 num_names) {
   if (lk_env_clean_valid(env) == 0u || (u64)rt == 0ULL ||
@@ -1243,7 +1290,8 @@ u32 lk_env_update_clean_quot_block(LkRuntime *rt, BiPool *pool, LkEnv *env) {
       u64 ci = lk_sc_env_find_local(pool, env, qnames[i]);
       if (ci == 0ULL || (ci & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(ci) != LK_CINFO_QUOT ||
           lk_sc_cinfo_is_safe_decl(pool, qnames[i], ci) == 0u ||
-          lk_sc_expr_deps_clean(rt, pool, env, lk_cinfo_type(ci), lk_cinfo_lparams(ci), blk) == 0u) {
+          lk_sc_expr_deps_clean(
+            rt, pool, env, lk_cinfo_type(ci), lk_cinfo_lparams(ci), blk) == 0u) {
         ok = 0u;
       }
       i = i + 1ULL;
@@ -1323,7 +1371,7 @@ u32 lk_sc_fast_app_lit_eq(BiPool *pool, u64 a, u64 b) {
 u32 lk_env_const_proof_fastpath(
     LkRuntime *rt, BiPool *pool, LkEnv *env, u64 proof_o, u64 expected_ty) {
   if (lk_env_clean_valid(env) == 0u || proof_o == 0ULL || (proof_o & LK_SCALAR_MASK) != 0ULL ||
-      expected_ty == 0ULL) {
+      expected_ty == 0ULL || (expected_ty & LK_SCALAR_MASK) != 0ULL) {
     return 0u;
   }
   if (lk_obj_tag(proof_o) != LK_EXPR_CONST || lk_ctor_get(proof_o, 1u) != LK_LIST_NIL) {
@@ -1363,14 +1411,21 @@ u32 lk_verify_module_clean_hints(
           u64 ci = lk_sc_env_find_local(pool, env, nm);
           if (ci != 0ULL && (ci & LK_SCALAR_MASK) == 0ULL) {
             u32 ctag = lk_obj_tag(ci);
-            u32 body_ok = 1u;
-            if (ctag == LK_CINFO_DEFN || ctag == LK_CINFO_THM) {
+            u32 body_ok = 0u;
+            if (ctag == LK_CINFO_AXIOM || ctag == LK_CINFO_DEFN || ctag == LK_CINFO_THM) {
               u64 v = lk_ctor_get(ci, 0u);
-              u64 val = lk_ctor_get(v, 1u);
-              u64 bo = blocks[i].body_obj;
-              if (bo == 0ULL || (bo & LK_SCALAR_MASK) != 0ULL ||
-                  lk_expr_equal(rt, pool, bo, val) != 1u) {
-                body_ok = 0u;
+              if (v != 0ULL && (v & LK_SCALAR_MASK) == 0ULL &&
+                  lk_name_eq(pool, lk_cinfo_name(ci), nm) != 0u) {
+                body_ok = 1u;
+                if (ctag == LK_CINFO_DEFN || ctag == LK_CINFO_THM) {
+                  u64 val = lk_ctor_get(v, 1u);
+                  u64 bo = blocks[i].body_obj;
+                  if (val == 0ULL || (val & LK_SCALAR_MASK) != 0ULL ||
+                      bo == 0ULL || (bo & LK_SCALAR_MASK) != 0ULL ||
+                      lk_expr_equal(rt, pool, bo, val) != 1u) {
+                    body_ok = 0u;
+                  }
+                }
               }
             }
             if (body_ok != 0u && lk_env_update_clean_single(rt, pool, env, ci) != 0u) {
@@ -1395,7 +1450,8 @@ u32 lk_verify_module_clean_hints(
 }
 "
 
-/-- All self-contained `Env/Std3CleanCacheC0` functions (`9` flags + `15` axiom + `14` checkers). -/
+/-- All self-contained `Env/Std3CleanCacheC0` functions (`9` flags + `16` axiom + `15` checkers
+= `40`). -/
 @[expose] def lkStd3CleanCache_fns : List Fn :=
   lkStd3CleanFlags_fns ++ lkStd3CleanAxiom_fns ++ lkStd3CleanCheck_fns
 
