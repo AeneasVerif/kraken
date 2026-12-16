@@ -5,11 +5,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.BoringSsl.Cert
-public import LeanQbe.T.Examples.BoringSsl.Proofs.Base
-public import LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
-public import LeanQbe.T.Examples.BoringSsl.Proofs.Record
-public import LeanQbe.T.Examples.BoringSsl.Proofs.RecordOpenCt
-public import LeanQbe.T.Examples.BoringSsl.Proofs.KeySchedule
+public import LeanQbe.T.Examples.BoringSsl.Spec.Ref
+public import LeanQbe.T.Examples.BoringSsl.Spec.Core
+public import LeanQbe.T.Examples.BoringSsl.Spec.Crypto.Mem
+public import LeanQbe.T.Examples.BoringSsl.Spec.Ssl.SslAeadCtx
+public import LeanQbe.T.Examples.BoringSsl.Spec.Ssl.Tls13Enc
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Ref.TlsRecord
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.SslAeadCtx
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.TlsRecord
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Tls13Enc
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -50,16 +56,23 @@ namespace LeanQbe.T.Examples.BoringSsl.CertProtocol
 open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.Crypto LeanQbe.T.Examples.Crypto.Tls13
-open LeanQbe.T.Examples.BoringSsl.DirectCtx LeanQbe.T.Examples.BoringSsl.Types
-open LeanQbe.T.Examples.BoringSsl.Spec LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Record LeanQbe.T.Examples.BoringSsl.KeySchedule
-open LeanQbe.T.Examples.BoringSsl.Asymmetric LeanQbe.T.Examples.BoringSsl.Handshake
-open LeanQbe.T.Examples.BoringSsl.WireTransport LeanQbe.T.Examples.BoringSsl.ServerHandshake
-open LeanQbe.T.Examples.BoringSsl.FullMod LeanQbe.T.Examples.BoringSsl.Cert
-open LeanQbe.T.Examples.BoringSsl.Proofs.Base LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Proofs.Record LeanQbe.T.Examples.BoringSsl.Proofs.RecordOpen
-open LeanQbe.T.Examples.BoringSsl.Proofs.RecordOpenCt
-open LeanQbe.T.Examples.BoringSsl.Proofs.KeySchedule
+open LeanQbe.T.Examples.BoringSsl.DirectCtx
+open LeanQbe.T.Examples.BoringSsl.Ref
+open LeanQbe.T.Examples.BoringSsl.Spec
+open LeanQbe.T.Examples.BoringSsl.Spec.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Spec.Ssl.SslAeadCtx
+open LeanQbe.T.Examples.BoringSsl.Spec.Ssl.Tls13Enc
+open LeanQbe.T.Examples.BoringSsl.Src
+open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslAeadCtx
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.TlsRecord
+open LeanQbe.T.Examples.BoringSsl.Src.Full
+open LeanQbe.T.Examples.BoringSsl.Cert
+open LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+open LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.SslAeadCtx
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.TlsRecord
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Tls13Enc
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Shared Stratified Split, Crypto-Base Lifting, & Arena Helpers -/
@@ -187,12 +200,6 @@ public theorem bsslCryptoBase_in_stratEnv (indBudget : Nat) (bounds : List (Sym 
   obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hmem
   exact hind i hi xs m Q X hspec
 
-private theorem encodeU64BE_eq_u64ToBEBytes (v : BitVec 64) :
-    CbsCbb.encodeU64BE v.toNat = Tls13.u64ToBEBytes (UInt64.ofBitVec v) := by
-  dsimp only [CbsCbb.encodeU64BE, Tls13.u64ToBEBytes]
-  have hn : (UInt64.ofBitVec v).toNat = v.toNat := by simp
-  rw [hn]; simp only [Nat.shiftRight_eq_div_pow]
-
 private def sfxAfterHsPrim : List Fn :=
   bssl_hs_enc_fns ++ bssl_asym_fns ++ bssl_hs_fsm_fns ++ bssl_wire_fns ++
   bssl_srv_ch_fns ++ bssl_srv_flight_fns ++ bssl_srv_fsm_fns ++ bsslNativeWrapperFns
@@ -242,71 +249,73 @@ private theorem native_split_hs_prim (k : Nat) (f : Fn)
 private theorem stratEnv_has_memcpy (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) (ro : RoState) :
     (bsslStratEnv bsslTls13NativeMod indBudget bounds ro).Has "bssl_memcpy_u8"
-      bsslMemcpyU8Spec := fun a m Q X hs =>
+      (bsslMemcpyU8Spec ro) := fun a m Q X hs =>
   bsslStratEnv_of_split native_nd hlen
-    (native_split_lc_core 0 bssl_memcpy_u8 (by dsimp only [bssl_lc_core_fns]; rfl))
+    (native_split_lc_core 0 bssl_memcpy_u8
+      (by dsimp only [bssl_lc_core_fns, Crypto.Mem.bssl_mem_fns]; rfl))
     (fun _ _ _ _ => bssl_memcpy_u8_wp ro _ _ a m Q X hs)
 private theorem stratEnv_has_memzero (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) (ro : RoState) :
     (bsslStratEnv bsslTls13NativeMod indBudget bounds ro).Has "bssl_memzero_u8"
       bsslMemzeroU8Spec := fun a m Q X hs =>
   bsslStratEnv_of_split native_nd hlen
-    (native_split_lc_core 1 bssl_memzero_u8 (by dsimp only [bssl_lc_core_fns]; rfl))
+    (native_split_lc_core 1 bssl_memzero_u8
+      (by dsimp only [bssl_lc_core_fns, Crypto.Mem.bssl_mem_fns]; rfl))
     (fun _ _ _ _ => bssl_memzero_u8_wp ro _ _ a m Q X hs)
 private theorem stratEnv_has_ct_zero_mask (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) (ro : RoState) :
     (bsslStratEnv bsslTls13NativeMod indBudget bounds ro).Has "bssl_ct_zero_mask"
       bsslCtZeroMaskSpec := fun a m Q X hs =>
   bsslStratEnv_of_split native_nd hlen
-    (native_split_lc_core 3 bssl_ct_zero_mask (by dsimp only [bssl_lc_core_fns]; rfl))
+    (native_split_lc_core 3 bssl_ct_zero_mask
+      (by dsimp only [bssl_lc_core_fns, Crypto.Mem.bssl_mem_fns]; rfl))
     (fun _ _ _ _ => bssl_ct_zero_mask_wp ro _ _ a m Q X hs)
 private theorem stratEnv_has_store_u64_be (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) (ro : RoState) :
     (bsslStratEnv bsslTls13NativeMod indBudget bounds ro).Has "bssl_store_u64_be"
-      Proofs.LibCrypto.bsslStoreU64BeSpec := fun a m Q X hs =>
+      bsslStoreU64BeSpec := fun a m Q X hs =>
   bsslStratEnv_of_split native_nd hlen
-    (native_split_lc_core 5 bssl_store_u64_be (by dsimp only [bssl_lc_core_fns]; rfl))
+    (native_split_lc_core 5 bssl_store_u64_be
+      (by dsimp only [bssl_lc_core_fns, Crypto.Mem.bssl_mem_fns]; rfl))
     (fun _ _ _ _ => bssl_store_u64_be_wp ro _ _ a m Q X hs)
 
 private theorem stratEnv_has_rec_build_nonce (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) (ro : RoState) :
     (bsslStratEnv bsslTls13NativeMod indBudget bounds ro).Has "rec_build_nonce"
-      recBuildNonceSpec := by
+      (recBuildNonceSpec ro) := by
   intro a m Q X hs
   refine bsslStratEnv_of_split native_nd hlen
-    (native_split_rec 4 rec_build_nonce (by dsimp only [bssl_rec_fns]; rfl))
+    (native_split_rec 4 rec_build_nonce
+      (by dsimp only [bssl_rec_fns, Ssl.SslAeadCtx.bssl_ssl_aead_ctx_fns]; rfl))
     fun Γ_pre _ _ hpre_eq => ?_
   have hmc_mem : bssl_memcpy_u8 ∈
       bsslCryptoBaseFns ++ bssl_lc_core_fns ++ bssl_lc_evp_fns ++ bssl_rec_fns.take 4 := by
-    simp only [List.mem_append]; left; left; right; dsimp only [bssl_lc_core_fns]
-    exact List.mem_cons_self
+    simp only [List.mem_append]; left; left; right
+    simp only [bssl_lc_core_fns, List.mem_append]; left; left
+    dsimp only [Crypto.Mem.bssl_mem_fns]; exact List.mem_cons_self
   have hst_mem : bssl_store_u64_be ∈
       bsslCryptoBaseFns ++ bssl_lc_core_fns ++ bssl_lc_evp_fns ++ bssl_rec_fns.take 4 := by
-    simp only [List.mem_append]; left; left; right; dsimp only [bssl_lc_core_fns]
+    simp only [List.mem_append]; left; left; right
+    simp only [bssl_lc_core_fns, List.mem_append]; left; left
+    dsimp only [Crypto.Mem.bssl_mem_fns]
     repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
   refine rec_build_nonce_wp ro Γ_pre _ ?_ ?_ a m Q X hs
-  · rintro ⟨dst, src, n, ⟨⟩⟩ m' Q' X' ⟨oldDst, srcBs, R, holdL, hsrcL, hm', hQ'⟩
+  · intro a' m' Q' X' hs'
     have hEq := hpre_eq bssl_memcpy_u8 hmc_mem; dsimp only [bssl_memcpy_u8] at hEq
     rw [← hEq]
-    dsimp only [bytes] at hm'
-    have hr := sep_eq_to_region (R := Eq (srcBs.At src) ⋆ R) holdL (by fperm hm')
-    exact stratEnv_has_memcpy indBudget bounds hlen ro (dst, src, n, ()) m' Q' X'
-      ⟨srcBs, R, hsrcL, by fperm hr,
-        fun m'' hm'' => hQ' m'' (by dsimp only [bytes]; fperm hm'')⟩
-  · rintro ⟨p, v, ⟨⟩⟩ m' Q' X' ⟨old, R, holdL, hm', hQ'⟩
+    exact stratEnv_has_memcpy indBudget bounds hlen ro a' m' Q' X' hs'
+  · intro a' m' Q' X' hs'
     have hEq := hpre_eq bssl_store_u64_be hst_mem; dsimp only [bssl_store_u64_be] at hEq
     rw [← hEq]
-    dsimp only [bytes] at hm'
-    exact stratEnv_has_store_u64_be indBudget bounds hlen ro (p, v, ()) m' Q' X'
-      ⟨R, sep_eq_to_region holdL hm', fun m'' hm'' => by
-        rw [encodeU64BE_eq_u64ToBEBytes v] at hm''; exact hQ' m'' hm''⟩
+    exact stratEnv_has_store_u64_be indBudget bounds hlen ro a' m' Q' X' hs'
 
 private theorem stratEnv_has_ks_valid_cipher (indBudget : Nat) (bounds : List (Sym × Nat))
     (hlen : bounds.length = bsslTls13NativeMod.fns.length) (ro : RoState) :
     (bsslStratEnv bsslTls13NativeMod indBudget bounds ro).Has "ks_valid_cipher"
       ksValidCipherSpec := fun a m Q X hs =>
   bsslStratEnv_of_split native_nd hlen
-    (native_split_hs_prim 0 ks_valid_cipher (by dsimp only [bssl_hs_prim_fns]; rfl))
+    (native_split_hs_prim 0 Src.Ssl.Tls13Enc.ks_valid_cipher
+      (by dsimp only [bssl_hs_prim_fns, Src.Ssl.Tls13Enc.bssl_hs_prim_fns]; rfl))
     (fun _ _ _ _ => ks_valid_cipher_wp ro _ _ a m Q X hs)
 
 /-- Shorthand for a closed `QbeCallSpecRoAt` on `bsslTls13NativeMod` under `bsslStratEnv`. -/
@@ -363,7 +372,8 @@ public theorem bsslMemzeroU8_native_callSpec (indBudget : Nat) (bounds : List (S
     (by simp : (List.replicate 32 (0 : UInt8)).length = (32#64 : BitVec 64).toNat)
     (by fperm hm1 : (Eq ((List.replicate 32 (0 : UInt8)).At s0.1) ⋆
       (Eq (b0.2.At b0.1) ⋆ emp)) m)
-  refine ⟨b0.2, emp, by simp [hlen32], by fperm hm1_r, fun m1 hm1' => ?_⟩
+  refine Or.inr (Or.inr ⟨b0.2, Eq (b0.2.At b0.1) ⋆ emp, by simp [hlen32], hm1_r,
+    Or.inl (fun mr hmr => ⟨emp, by fperm hmr⟩), fun m1 hm1' => ?_⟩)
   refine FC.Head.head_wpRoInd_call rfl
     (stratEnv_has_memzero indBudget bounds hlen ro _ m1 _ _ ?_)
   dsimp only [vals, Arg.val]
@@ -456,7 +466,9 @@ public theorem bsslCtZeroMask_native_callSpec (indBudget : Nat) (bounds : List (
           (by simp : (List.replicate 32 (0 : UInt8)).length = (32#64 : BitVec 64).toNat)
           (by fperm hm1 : (Eq ((List.replicate 32 (0 : UInt8)).At s0.1) ⋆
             (Eq (b0.2.At b0.1) ⋆ Eq ([kb].At b1.1))) m)
-        exact ⟨b0.2, Eq ([kb].At b1.1), by simp [hlen32], by fperm hm1_r, fun m1 hm1' => hm1'⟩
+        exact Or.inr (Or.inr ⟨b0.2, Eq (b0.2.At b0.1) ⋆ Eq ([kb].At b1.1), by simp [hlen32],
+          hm1_r, Or.inl (fun mr hmr => ⟨Eq ([kb].At b1.1), hmr⟩),
+          fun m1 hm1' => by dsimp only; fperm hm1'⟩)
       · refine ⟨fun _ m2 => (Eq ((if BitVec.setWidth 64 kb.toBitVec = 0#64
             then List.replicate 32 (0 : UInt8) else b0.2).At s0.1) ⋆
             (Eq (b0.2.At b0.1) ⋆ Eq ([kb].At b1.1))) m2,
@@ -544,15 +556,16 @@ public theorem bsslRecBuildNonce_native_callSpec (indBudget : Nat) (bounds : Lis
     (FC.Head.head_wpRoInd_call rfl
       (stratEnv_has_rec_build_nonce indBudget bounds hlen ro _ m _ _ ?_))
   dsimp only [vals, Arg.val]
-  refine ⟨List.replicate 12 0, b0.2, Eq (b1.2.At b1.1), by simp, hlen12,
-    by dsimp only [bytes]; fperm hm1, fun m1 hm1' => ?_⟩
+  refine ⟨b0.2, Eq (b0.2.At b0.1) ⋆ Eq (b1.2.At b1.1), hlen12,
+    Or.inr ⟨sep_eq_to_region (by simp)
+        (by fperm hm1 : (Eq ((List.replicate 12 (0 : UInt8)).At s0.1) ⋆
+          (Eq (b0.2.At b0.1) ⋆ Eq (b1.2.At b1.1))) m),
+      Or.inl (fun mr hmr => ⟨Eq (b1.2.At b1.1), hmr⟩)⟩,
+    fun m1 hm1' => ?_⟩
   have hnLen : (Tls13.tls13RecordNonce b0.2 (UInt64.ofBitVec seqBv)).length = 12 :=
     Tls13.tls13RecordNonce_length b0.2 (UInt64.ofBitVec seqBv) hlen12
-  dsimp only [bytes] at hm1'
   refine ⟨#[Tls13.tls13RecordNonce b0.2 (UInt64.ofBitVec seqBv)],
-    arenaReadsOuts_singleton_eq hnLen (by decide)
-      (by fperm hm1' : (Eq ((Tls13.tls13RecordNonce b0.2 (UInt64.ofBitVec seqBv)).At s0.1) ⋆
-        (Eq (b0.2.At b0.1) ⋆ Eq (b1.2.At b1.1))) m1), ?_⟩
+    arenaReadsOuts_singleton_eq hnLen (by decide) hm1', ?_⟩
   simp only [bsslRecBuildNoncePost, Array.getElem?_eq_getElem hlt0,
     Array.getElem?_eq_getElem hlt1, ← hb0, ← hb1, seqBv]
   exact ⟨rfl, trivial⟩
@@ -753,9 +766,10 @@ public theorem bsslHkdfExtract256_native_callSpec (indBudget : Nat) (bounds : Li
     let seq := readU64LeAt actxBs 8
     let aead := readU64LeAt actxBs 16
     let ctype : BitVec 8 := BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 0xff#64)
-    obs.rc = (if seq = 0xffffffffffffffff#64 ∨ ctype = 0#8 ∨ aead = 0#64
-              then -(BitVec.ofNat 64 Spec.sslAdInternalError.toNat)
-              else -(BitVec.ofNat 64 Spec.sslAdRecordOverflow.toNat)) ∧ obs.outs = #[]
+    (if seq = 0xffffffffffffffff#64 ∨ ctype = 0#8 ∨ aead = 0#64
+     then obs.rc = -(BitVec.ofNat 64 Spec.sslAdInternalError.toNat)
+     else obs.rc = -(BitVec.ofNat 64 Spec.sslAdRecordOverflow.toNat) ∨
+          obs.rc = -(BitVec.ofNat 64 Spec.sslAdInternalError.toNat)) ∧ obs.outs = #[]
   | none => False
 
 private theorem sep_split_seq_aead (p : BitVec 64) (bs : List UInt8) (m : Mem 64)
@@ -816,9 +830,11 @@ public theorem bsslTlsSealRecordErr_native_callSpec (ctypeAndPad ptLen : UInt64)
       (bsslTlsSealErrAbi ctypeAndPad ptLen) (bsslTlsSealErrDom ctypeAndPad ptLen)
       (bsslTlsSealErrPost ctypeAndPad ptLen) := by
   have hmem_fn : bssl_tls_seal_record ∈ bsslTls13NativeMod.fns := by
-    simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns, List.mem_append]
-    left; right; left; left; left; left; left; left; left; left; right
-    dsimp only [bssl_rec_fns]; repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
+    simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns, bssl_rec_fns,
+      List.mem_append]
+    left; right; left; left; left; left; left; left; left; left; right; right
+    dsimp only [Ssl.TlsRecord.bssl_tls_record_fns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
   refine ⟨bssl_tls_seal_record_body, hmem_fn,
     by dsimp only [bsslTlsSealErrAbi, NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed]; rfl,
     fun _ hdom => protoArenaDom_65536_to_max ((Bool.and_eq_true _ _).mp
@@ -835,53 +851,62 @@ public theorem bsslTlsSealRecordErr_native_callSpec (ctypeAndPad ptLen : UInt64)
   have hm1 : (Eq (b0.2.At b0.1) ⋆ emp) m := by simpa [arenaMem, sep_emp] using hm
   obtain ⟨Rsa, hmCells⟩ := sep_split_seq_aead b0.1 b0.2 m hlenA hm1
   have hret80 :
-      (readU64LeAt b0.2 8 = 0xffffffffffffffff#64 ∨
-        BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 0xff#64) = 0#8 ∨
-        readU64LeAt b0.2 16 = 0#64) →
       ∃ outs, ArenaReadsOuts m [] (bsslTlsSealErrAbi ctypeAndPad ptLen).outs outs ∧
-        bsslTlsSealErrPost ctypeAndPad ptLen ins ⟨-BitVec.setWidth 64 (80 : BitVec 32), outs⟩ :=
-    fun hc => ⟨#[], ArenaReadsOuts.empty, by
-      simp only [bsslTlsSealErrPost, Array.getElem?_eq_getElem hlt0, ← hb0, hc, ↓reduceIte,
-        seal_neg80, and_self]⟩
+        bsslTlsSealErrPost ctypeAndPad ptLen ins ⟨-BitVec.setWidth 64 (80 : BitVec 32), outs⟩ := by
+    refine ⟨#[], ArenaReadsOuts.empty, ?_⟩
+    simp only [bsslTlsSealErrPost, Array.getElem?_eq_getElem hlt0, ← hb0, and_true]
+    split
+    · exact seal_neg80
+    · exact Or.inr seal_neg80
   dsimp only [Func.wpRoInd, bssl_tls_seal_record_body, bsslTlsSealErrAbi, nativeArgs,
     evalNativeArg, List.getD, List.getElem?_cons_zero, Option.getD_some]
-  by_cases hErr1 : readU64LeAt b0.2 8 = 0xffffffffffffffff#64 ∨
-      BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 0xff#64) = 0#8 ∨
-      readU64LeAt b0.2 16 = 0#64
-  · sym =>
-      fsteps_nogrp
-      all_goals ftactic =>
-        first
-        | exact hret80 hErr1
-        | (exfalso; rcases hErr1 with h | h | h
-           · exact ‹¬readU64LeAt b0.2 8 = 0xffffffffffffffff#64› h
-           · exact ‹¬BitVec.setWidth 32 (BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 255#64)) =
-               0#32› ((bv8_zext32_eq_zero_iff _).mpr h)
-           · exact ‹¬readU64LeAt b0.2 16 = 0#64› h)
-  · have hErr2 : 16384 < ptLen.toNat ∨
-        16384 - ptLen.toNat < (ctypeAndPad.toBitVec >>> 8).toNat := herrDisj.resolve_left hErr1
-    have hseqNe : readU64LeAt b0.2 8 ≠ 0xffffffffffffffff#64 := fun h => hErr1 (Or.inl h)
-    have hct32Ne : BitVec.setWidth 32 (BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 255#64)) ≠
-        0#32 := fun h => hErr1 (Or.inr (Or.inl ((bv8_zext32_eq_zero_iff _).mp h)))
-    have haeadNe : readU64LeAt b0.2 16 ≠ 0#64 := fun h => hErr1 (Or.inr (Or.inr h))
-    have hret22 :
-        ∃ outs, ArenaReadsOuts m [] (bsslTlsSealErrAbi ctypeAndPad ptLen).outs outs ∧
-          bsslTlsSealErrPost ctypeAndPad ptLen ins ⟨-BitVec.setWidth 64 (22 : BitVec 32), outs⟩ :=
-      ⟨#[], ArenaReadsOuts.empty, by
-        simp only [bsslTlsSealErrPost, Array.getElem?_eq_getElem hlt0, ← hb0, hErr1, ↓reduceIte,
-          seal_neg22, and_self]⟩
+  by_cases hnull : b0.1 = 0#64
+  · rw [hnull]
     sym =>
       fsteps_nogrp
       all_goals ftactic =>
         first
-        | exact hret22
-        | (exfalso
-           have hb16 : (16385 : BitVec 64).toNat = 16385 := rfl
-           have hb1 : (1 : BitVec 64).toNat = 1 := rfl
-           have hsh8 : (BitVec.signExtend 64 (8 : BitVec 32)).toNat % 64 = 8 := by decide
-           have hptN : ptLen.toBitVec.toNat = ptLen.toNat := by simp
-           simp only [hb16, hb1, hsh8, hptN] at *
-           rcases hErr2 with h | h <;> omega)
+        | exact hret80
+        | (exfalso; decide)
+  · by_cases hErr1 : readU64LeAt b0.2 8 = 0xffffffffffffffff#64 ∨
+        BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 0xff#64) = 0#8 ∨
+        readU64LeAt b0.2 16 = 0#64
+    · sym =>
+        fsteps_nogrp
+        all_goals ftactic =>
+          first
+          | exact hret80
+          | (exfalso; rcases hErr1 with h | h | h
+             · exact ‹¬readU64LeAt b0.2 8 = 0xffffffffffffffff#64› h
+             · exact ‹¬BitVec.setWidth 32 (BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 255#64)) =
+                 0#32› ((bv8_zext32_eq_zero_iff _).mpr h)
+             · exact ‹¬readU64LeAt b0.2 16 = 0#64› h)
+    · have hErr2 : 16384 < ptLen.toNat ∨
+          16384 - ptLen.toNat < (ctypeAndPad.toBitVec >>> 8).toNat := herrDisj.resolve_left hErr1
+      have hseqNe : readU64LeAt b0.2 8 ≠ 0xffffffffffffffff#64 := fun h => hErr1 (Or.inl h)
+      have hct32Ne : BitVec.setWidth 32 (BitVec.setWidth 8 (ctypeAndPad.toBitVec &&& 255#64)) ≠
+          0#32 := fun h => hErr1 (Or.inr (Or.inl ((bv8_zext32_eq_zero_iff _).mp h)))
+      have haeadNe : readU64LeAt b0.2 16 ≠ 0#64 := fun h => hErr1 (Or.inr (Or.inr h))
+      have hret22 :
+          ∃ outs, ArenaReadsOuts m [] (bsslTlsSealErrAbi ctypeAndPad ptLen).outs outs ∧
+            bsslTlsSealErrPost ctypeAndPad ptLen ins
+              ⟨-BitVec.setWidth 64 (22 : BitVec 32), outs⟩ :=
+        ⟨#[], ArenaReadsOuts.empty, by
+          simp only [bsslTlsSealErrPost, Array.getElem?_eq_getElem hlt0, ← hb0, hErr1, ↓reduceIte,
+            seal_neg22, true_or, and_self]⟩
+      sym =>
+        fsteps_nogrp
+        all_goals ftactic =>
+          first
+          | exact hret22
+          | exact hret80
+          | (exfalso
+             have hb16 : (16385 : BitVec 64).toNat = 16385 := rfl
+             have hb1 : (1 : BitVec 64).toNat = 1 := rfl
+             have hsh8 : (BitVec.signExtend 64 (8 : BitVec 32)).toNat % 64 = 8 := by decide
+             have hptN : ptLen.toBitVec.toNat = ptLen.toNat := by simp
+             simp only [hb16, hb1, hsh8, hptN] at *
+             rcases hErr2 with h | h <;> omega)
 
 @[expose] public def bsslTlsOpenDecodeErrAbi : NativeAbi :=
   { args := #[.imm 1, .ptr 0, .len 0, .imm 1, .imm 1, .imm 1], scratch := #[], outs := #[] }
@@ -900,9 +925,11 @@ public theorem bsslTlsOpenDecodeErr_native_callSpec (indBudget : Nat) (bounds : 
     BsslNativeSpec indBudget bounds "bssl_tls_open_record"
       bsslTlsOpenDecodeErrAbi bsslTlsOpenDecodeErrDom bsslTlsOpenDecodeErrPost := by
   have hmem_fn : bssl_tls_open_record ∈ bsslTls13NativeMod.fns := by
-    simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns, List.mem_append]
-    left; right; left; left; left; left; left; left; left; left; right
-    dsimp only [bssl_rec_fns]; repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
+    simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns, bssl_rec_fns,
+      List.mem_append]
+    left; right; left; left; left; left; left; left; left; left; right; right
+    dsimp only [Ssl.TlsRecord.bssl_tls_record_fns]
+    repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
   refine ⟨bssl_tls_open_record_body, hmem_fn, by decide,
     fun _ hdom => protoArenaDom_65536_to_max ((Bool.and_eq_true _ _).mp
       ((Bool.and_eq_true _ _).mp hdom).1).1, ?_⟩
@@ -934,11 +961,11 @@ public theorem bsslTlsOpenDecodeErr_native_callSpec (indBudget : Nat) (bounds : 
     (fun _ => FC.Head.head_wpRoInd_let hret50) fun _ => ?_)
   have hld3 : loadVal (roLoadMem ro.mem m) i8 (b0.1 + BitVec.signExtend 64 (3 : BitVec 32)) =
       some (b0.2.getD 3 0).toBitVec := by
-    rw [bv64_sext_3, list_getD_eq_getElem' b0.2 3 0 (by omega)]
+    rw [bv64_sext_3, list_getD_eq_getElem b0.2 3 0 (by omega)]
     exact load_byte_off_ro ro b0.1 b0.2 b0.2.length 3 emp m rfl (by omega) hlenLt hm1
   have hld4 : loadVal (roLoadMem ro.mem m) i8 (b0.1 + BitVec.signExtend 64 (4 : BitVec 32)) =
       some (b0.2.getD 4 0).toBitVec := by
-    rw [bv64_sext_4, list_getD_eq_getElem' b0.2 4 0 (by omega)]
+    rw [bv64_sext_4, list_getD_eq_getElem b0.2 4 0 (by omega)]
     exact load_byte_off_ro ro b0.1 b0.2 b0.2.length 4 emp m rfl (by omega) hlenLt hm1
   refine FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_load rfl hld3
     (FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_let (FC.Head.head_wpRoInd_let

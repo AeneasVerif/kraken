@@ -14,17 +14,20 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Examples.BoringSsl.Spec
-import LeanQbe.T.Examples.BoringSsl.Types
-import LeanQbe.T.Examples.BoringSsl.LibCrypto
-import LeanQbe.T.Examples.BoringSsl.Record
-import LeanQbe.T.Examples.BoringSsl.KeySchedule
-import LeanQbe.T.Examples.BoringSsl.Handshake
-import LeanQbe.T.Examples.BoringSsl.FullMod
-import LeanQbe.T.Examples.BoringSsl.ProofsCore
-import LeanQbe.T.Examples.BoringSsl.ProofsHandshake
+import LeanQbe.T.Examples.BoringSsl.Spec.Ref
+import LeanQbe.T.Examples.BoringSsl.Spec.Core
+import LeanQbe.T.Examples.BoringSsl.Src.Header
+import LeanQbe.T.Examples.BoringSsl.Src.Full
+import LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
+import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.TlsRecord
+import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.SslX509
+import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Handshake
+import LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Tls13Client
+import LeanQbe.T.Examples.BoringSsl.Proofs.Ct
 import LeanQbe.T.Examples.BoringSsl.Cert
 import LeanQbe.T.Examples.BoringSsl.CertNative
+import LeanQbe.T.Examples.BoringSsl.CertProtocol
 meta import Lean
 meta import LeanQbe.T.Module
 meta import LeanQbe.T.FlatInterpRo
@@ -34,8 +37,8 @@ meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 meta import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Examples.BoringSsl.Types
-meta import LeanQbe.T.Examples.BoringSsl.FullMod
+meta import LeanQbe.T.Examples.BoringSsl.Src.Header
+meta import LeanQbe.T.Examples.BoringSsl.Src.Full
 meta import LeanQbe.T.Examples.BoringSsl.Cert
 meta import LeanQbeTest.T.Common.AxiomAudit
 
@@ -45,7 +48,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Strict Strategy A arch-isolated C/C++ parity & `#assert_std3` test (`0` X64/Arm64 imports):
 1. `checkEnvNoArm` + `checkEnvNoX64` compile-time arch-isolation gate.
 2. Live C11 (`-std=c11`) & C++17 (`-std=c++17`) `_Static_assert` LP64 ABI oracle against
-   `LeanQbe.T.Examples.BoringSsl.Types` (`SSL_HANDSHAKE` `2248` B, `SSL_TRANSCRIPT` `248` B,
+   `LeanQbe.T.Examples.BoringSsl.Src.Header` (`SSL_HANDSHAKE` `2752` B, `SSL_TRANSCRIPT` `248` B,
    `SSL_AEAD_CTX` `608` B, `SSL_PROTOCOL_METHOD` `40` B, `EVP_MD` `56` B, `EVP_AEAD` `72` B).
 3. Closed C++0 integration test module (`bsslDrvFullMod` linking `bsslTls13NativeMod`) exercising:
    - TLS 1.3 `HKDF-Expand-Label`, `EVP_MD`/`EVP_AEAD` `.data.rel.ro`, `CBS`/`CBB`, CT memeq/zero,
@@ -66,13 +69,18 @@ open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Frontend.C0.Cpp
-open LeanQbe.T.Examples.BoringSsl.Types
-open LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.ProofsCore
-open LeanQbe.T.Examples.BoringSsl.ProofsHandshake
+open LeanQbe.T.Examples.BoringSsl.Src
+open LeanQbe.T.Examples.BoringSsl.Src.Full
+open LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+open LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.TlsRecord
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.SslX509
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Handshake
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Tls13Client
+open LeanQbe.T.Examples.BoringSsl.Proofs.Ct
 open LeanQbe.T.Examples.BoringSsl.Cert
 open LeanQbe.T.Examples.BoringSsl.CertNative
+open LeanQbe.T.Examples.BoringSsl.CertProtocol
 
 /-! ## 1. Compile-Time Arch-Isolation Guard (`0` X64/Arm64 Imports) -/
 
@@ -1012,7 +1020,7 @@ private def runCmdChecked (label : String) (cmd : String) (args : Array String) 
 /-! ## 5. Kernel `#assert_std3` Audits -/
 
 #assert_std3 bssl_handshake_struct_sizeof_2752
-#assert_std3 bsslTls13FullMod_ok
+#assert_std3 bsslTls13FullMod_calls_ro_wf_ok
 #assert_std3 bsslTls13FullMod_no_callTables
 #assert_std3 bsslTls13FullMod_uses_callInd
 #assert_std3 bsslTls13FullMod_has_relocs
@@ -1020,12 +1028,18 @@ private def runCmdChecked (label : String) (cmd : String) (args : Array String) 
 #assert_std3 bssl_lc_core_doit
 #assert_std3 bssl_lc_evp_doit
 #assert_std3 bssl_rec_doit
+#assert_std3 bsslTls13FullMod_doit
 #assert_std3 bssl_ct_memeq_ct
+#assert_std3 bssl_tls13_expect_flight_ct
 #assert_std3 bssl_memzero_u8_nonvacuous
-#assert_std3 bssl_dead_absorbing_nonvacuous
-#assert_std3 bssl_expect_flight_ct_nonvacuous
-#assert_std3 bssl_x509_short_reject_nonvacuous
+#assert_std3 bssl_obs_ct_nonvacuous
+#assert_std3 bssl_fail_closed_ct_nonvacuous
+#assert_std3 bssl_tls_seal_record_nonvacuous
+#assert_std3 bssl_tls_open_record_valid_padded_nonvacuous
+#assert_std3 bssl_ssl_run_handshake_wp
+#assert_std3 bssl_x509_verify_peer_cert_wp
 #assert_std3 bsslExpectFlight_native_callSpec
 #assert_std3 bsslHsProbe_native_callSpec
+#assert_std3 bsslTlsRecord_seal_open_roundtrip
 
 end LeanQbeTest.T.BoringSslM3FidTest

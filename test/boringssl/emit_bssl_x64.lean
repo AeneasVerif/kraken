@@ -10,10 +10,10 @@ import LeanQbe.T.Amd64.AsmV2.ElfLower
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.EmitElf
 import LeanQbe.T.Frontend.C0.RodataModule
-import LeanQbe.T.Examples.BoringSsl.FullMod
+import LeanQbe.T.Examples.BoringSsl.Src.Full
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Asm LeanQbe.T.Frontend.C0
-open LeanQbe.T.Examples.BoringSsl.FullMod
+open LeanQbe.T.Examples.BoringSsl.Src.Full
 
 def main (args : List String) : IO Unit := do
   let outPath := args.headD "bssl_qbe_x64.o"

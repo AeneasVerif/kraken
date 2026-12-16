@@ -5,11 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbeTest.T.BoringSslStages.CryptoCommon
-public import LeanQbe.T.Examples.BoringSsl.LibCrypto
-public import LeanQbe.T.Examples.BoringSsl.Record
-public import LeanQbe.T.Examples.BoringSsl.KeySchedule
-public import LeanQbe.T.Examples.BoringSsl.Handshake
-public import LeanQbe.T.Examples.BoringSsl.FullMod
+public import LeanQbe.T.Examples.BoringSsl.Src.Full
 public import LeanQbe.T.Examples.BoringSsl.Cert
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -39,14 +35,7 @@ open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.ChaChaPoly
 open LeanQbe.T.Examples.Crypto.X25519
 open LeanQbe.T.Examples.BoringSsl.DirectCtx
-open LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Record
-open LeanQbe.T.Examples.BoringSsl.KeySchedule
-open LeanQbe.T.Examples.BoringSsl.Asymmetric
-open LeanQbe.T.Examples.BoringSsl.Handshake
-open LeanQbe.T.Examples.BoringSsl.WireTransport
-open LeanQbe.T.Examples.BoringSsl.ServerHandshake
-open LeanQbe.T.Examples.BoringSsl.FullMod
+open LeanQbe.T.Examples.BoringSsl.Src.Full
 open LeanQbe.T.Examples.BoringSsl.Cert
 open LeanQbeTest.T.BoringSslStages.CryptoCommon
 
