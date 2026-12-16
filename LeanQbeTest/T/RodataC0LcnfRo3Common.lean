@@ -198,12 +198,24 @@ private theorem loadVal_u8_head (ptr : BitVec 64) (b : UInt8) (bs : List UInt8)
 
 private theorem u8_and31_eq (b : UInt8) :
     (b.toBitVec.setWidth 32 &&& 31#32).setWidth 64 = BitVec.ofNat 64 (b.toNat % 32) := by
-  revert b; decide
+  apply BitVec.eq_of_toNat_eq
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have h31 : (31#32).toNat = 2 ^ 5 - 1 := rfl
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_and, h31, BitVec.toNat_ofNat,
+    UInt8.toNat_toBitVec, Nat.mod_eq_of_lt (show b.toNat < 2 ^ 32 by omega),
+    Nat.and_two_pow_sub_one_eq_mod]
 
 private theorem u8_and15_shl2_eq (b : UInt8) :
     ((b.toBitVec.setWidth 32 &&& 15#32).setWidth 64 <<< 2) =
       BitVec.ofNat 64 (4 * (b.toNat % 16)) := by
-  revert b; decide
+  apply BitVec.eq_of_toNat_eq
+  have hb : b.toNat < 256 := b.toFin.isLt
+  have h15 : (15#32).toNat = 2 ^ 4 - 1 := rfl
+  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_and, h15,
+    BitVec.toNat_ofNat, UInt8.toNat_toBitVec,
+    Nat.mod_eq_of_lt (show b.toNat < 2 ^ 32 by omega),
+    Nat.and_two_pow_sub_one_eq_mod, Nat.shiftLeft_eq]
+  omega
 
 /-- Exact SLRO `Func.wpRo` proof of C0-compiled `c0_ro_mix` over any `ro : RoState` holding
 `c0RoPackedBytes` at `roBase` with `K_BYTE_SBOX ↦ roBase` and `K_WORD_SHA ↦ roBase + 32`. -/
