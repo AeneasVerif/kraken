@@ -13,6 +13,10 @@ public import LeanQbe.T.Examples.BRep.Proofs.BivPolyMath
 public import LeanQbe.T.Examples.BRep.Proofs.BivPolyRemWp
 public import LeanQbe.T.Examples.BRep.Proofs.BivPolySubresHelpers
 public import LeanQbe.T.Examples.BRep.Proofs.BivPolyWallWp
+public import LeanQbe.T.Examples.BRep.Proofs.Bsp3DCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath
+public import LeanQbe.T.Examples.BRep.Proofs.Bsp3DMergeWp
+public import LeanQbe.T.Examples.BRep.Proofs.Bsp3DWp
 public import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 public import LeanQbe.T.Examples.BRep.Proofs.CallSpecs
 public import LeanQbe.T.Examples.BRep.Proofs.CayleyArcSnapMath
@@ -124,6 +128,7 @@ public import LeanQbe.T.Examples.BRep.Query.Src.RurCheck
 public import LeanQbe.T.Examples.BRep.Query.Src.ValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Ref.BezierCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
+public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
 public import LeanQbe.T.Examples.BRep.Ref.Dcel2D
 public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
@@ -137,6 +142,7 @@ public import LeanQbe.T.Examples.BRep.Ref.TopoName
 public import LeanQbe.T.Examples.BRep.Ref.UvArrange
 public import LeanQbe.T.Examples.BRep.Spec.BezierCert
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
+public import LeanQbe.T.Examples.BRep.Spec.Bsp3D
 public import LeanQbe.T.Examples.BRep.Spec.CertCheck
 public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Spec.Dcel2DCert
@@ -155,6 +161,7 @@ public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
 public import LeanQbe.T.Examples.BRep.Src.BivPoly
+public import LeanQbe.T.Examples.BRep.Src.Bsp3D
 public import LeanQbe.T.Examples.BRep.Src.CertCheck
 public import LeanQbe.T.Examples.BRep.Src.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Src.CertStage1
