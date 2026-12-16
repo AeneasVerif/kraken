@@ -26,6 +26,7 @@ public import LeanQbe.T.BlockLayoutTarget
 public import LeanQbe.T.CT.OptPublic
 public import LeanQbe.T.CT.Profile
 public import LeanQbe.T.CT.PublicFlow
+public import LeanQbe.T.CT.PublicFlowBase
 public import LeanQbe.T.CT.Refines
 public import LeanQbe.T.CT.Semantics
 public import LeanQbe.T.CT.SmoothCT

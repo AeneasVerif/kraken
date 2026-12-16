@@ -3,6 +3,8 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
+-- c0-scc: kissat_config_default kissat_config_plain kissat_config_basic
+-- c0-scc: kissat_config_sat kissat_config_unsat
 
 public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
@@ -12,7 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Config.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
-# WP Proofs for Preset Writers (`Proofs.Config.kissat_config_presets`)
+# WP Proofs for Preset Writers (`Proofs.Config.ConfigPresets`)
 
 Proves `kissat_config_{default,plain,basic,sat,unsat}_wp` against `configPresetSetSpec`.
 -/
