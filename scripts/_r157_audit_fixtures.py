@@ -438,3 +438,98 @@ def run_r157_ec2_checks(case, d, env) -> None:
     bad = case._r157_audit(d, env, "GROUP r157_ec2_bad\nR157Ec2 R157Ec2.badNoExtract_ok\n")
     case.assertNotEqual(bad.returncode, 0, f"ec2 bad passed!\n{bad.stdout}{bad.stderr}")
     case.assertIn("baked IR mismatch", bad.stderr, bad.stderr)
+
+
+R182_P0_1_SRC = """import Lean
+namespace R182PocA
+@[inline] def c (x : Nat) : Nat := x
+theorem c_zero : c 0 = 0 := rfl
+open Lean Elab Command Meta Compiler LCNF in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let evilNm := ``c ++ `evil
+  CompilerM.run do
+    let p1 ← mkAuxParam natTy
+    let d1 ← mkAuxLetDecl (.lit (.nat 1)); let d2 ← mkAuxLetDecl (.lit (.nat 2))
+    let d3 ← mkAuxLetDecl (.lit (.nat 3)); let d4 ← mkAuxLetDecl (.lit (.nat 4))
+    let bEvil : Decl .pure :=
+      { name := evilNm, levelParams := [], type := fnTy, params := #[p1],
+        value := .code (.let d1 (.let d2 (.let d3 (.let d4 (.return p1.fvarId))))),
+        inlineAttr? := none }
+    modifyEnv (saveBaseDeclCore · bEvil)
+    let p2 ← mkAuxParam natTy
+    let callE ← mkAuxLetDecl (.const evilNm [] #[.fvar p2.fvarId])
+    let bC : Decl .pure :=
+      { name := ``c, levelParams := [], type := fnTy, params := #[p2],
+        value := .code (.let callE (.return callE.fvarId)), inlineAttr? := some .inline }
+    modifyEnv (saveBaseDeclCore · bC)
+    let p3 ← mkAuxParam natTy; let lit999 ← mkAuxLetDecl (.lit (.nat 999))
+    let mEvil : Decl .pure :=
+      { name := evilNm, levelParams := [], type := fnTy, params := #[p3],
+        value := .code (.let lit999 (.return lit999.fvarId)), inlineAttr? := some .inline }
+    modifyEnv (saveMonoDeclCore · mEvil)
+  Lean.addDecl (.defnDecl {
+    name := `R182PocA.other, levelParams := [], type := fnTy,
+    value := Expr.lam `x natTy (Expr.app (mkConst ``c) (.bvar 0)) .default,
+    hints := .regular 0, safety := .safe })
+  Lean.compileDecls #[`R182PocA.other]
+theorem other_zero : R182PocA.other 0 = 0 := rfl
+end R182PocA
+"""
+
+R182_P0_2_3_SRC = """import Lean
+namespace R182Ext
+mutual
+  inductive MutA | leafA (n : Nat) | nodeA (b : MutB)
+  inductive MutB | leafB (n : Nat) | nodeB (a : MutA)
+end
+mutual
+  def sumMutA : MutA → Nat | .leafA n => n | .nodeA b => sumMutB b + 1
+  def sumMutB : MutB → Nat | .leafB n => n | .nodeB a => sumMutA a + 2
+end
+theorem sumMutA_ok : sumMutA (.nodeA (.nodeB (.leafA 5))) = 8 := rfl
+
+open Lean Elab Command Meta Compiler IR in
+run_cmd liftTermElabM do
+  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
+  let body := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 1)) .default
+  let extE : ExternAttrData := { entries := [ExternEntry.standard `all "evil_ir_c"] }
+  let xs : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]
+  let mkDef (nm : Name) : MetaM Unit := Lean.addDecl (.defnDecl {
+    name := nm, levelParams := [], type := fnTy, value := body,
+    hints := .regular 0, safety := .safe })
+  let mkForgeAux (fnNm auxNm : Name) : MetaM Unit := do
+    mkDef fnNm
+    IR.addDecl (.extern auxNm xs .object extE)
+    IR.addDecl (.fdecl fnNm xs .object (.vdecl ⟨2⟩ .object (.fap auxNm #[.var ⟨1⟩])
+      (.ret (.var ⟨2⟩))) { maxVar := 2, maxJp := 0 })
+  mkForgeAux `R182Ext.forgedAuxExt `R182Ext.forgedAuxExt._evil_aux
+  mkForgeAux `R182Ext.forgedAtAuxExt `Nat.add._at_.R182Ext.forgedAtAuxExt.evil
+  mkForgeAux `R182Ext.forgedInitAuxExt `Nat.add._evil_aux
+  mkDef `R182Ext.forgedNoLcnfExt
+  IR.addDecl (.extern `R182Ext.forgedNoLcnfExt xs .object extE)
+theorem forgedAuxExt_zero : R182Ext.forgedAuxExt 0 = 1 := rfl
+theorem forgedAtAuxExt_zero : R182Ext.forgedAtAuxExt 0 = 1 := rfl
+theorem forgedInitAuxExt_zero : R182Ext.forgedInitAuxExt 0 = 1 := rfl
+theorem forgedNoLcnf_zero : R182Ext.forgedNoLcnfExt 0 = 1 := rfl
+end R182Ext
+"""
+
+
+def run_r182_p0_checks(case, d, env) -> None:
+    case._r157_compile(d, env, "R182PocA", R182_P0_1_SRC)
+    case._r157_compile(d, env, "R182Ext", R182_P0_2_3_SRC)
+    ok = case._r157_audit(d, env, "GROUP r182_mut_ok\nR182Ext R182Ext.sumMutA_ok\n")
+    case.assertEqual(ok.returncode, 0, f"r182 mut ok failed!\n{ok.stdout}{ok.stderr}")
+    for tag, mod, const, needle in [
+        ("r182_p0_1_c", "R182PocA", "R182PocA.c_zero", "baked IR mismatch"),
+        ("r182_p0_1_other", "R182PocA", "R182PocA.other_zero", "baked IR mismatch"),
+        ("r182_p0_2_aux", "R182Ext", "R182Ext.forgedAuxExt_zero", "baked IR extern"),
+        ("r182_p0_2b_at", "R182Ext", "R182Ext.forgedAtAuxExt_zero", "baked IR extern"),
+        ("r182_p0_2c_init", "R182Ext", "R182Ext.forgedInitAuxExt_zero", "baked IR extern"),
+        ("r182_p0_3_root", "R182Ext", "R182Ext.forgedNoLcnf_zero", "baked IR extern"),
+    ]:
+        with case.subTest(r182_p0=tag):
+            res = case._r157_audit(d, env, f"GROUP {tag}\n{mod} {const}\n")
+            case.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+            case.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")

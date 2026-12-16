@@ -309,32 +309,41 @@ private def chkRecompIR (sE e1 : Env) (c : Name) (isImp isOpq extOk : Bool)
  | none => { return none }
  | some vis => { let (sC, vis0, renM) := (cK sE, vis.fold (init := ({} : NS)) (·.insert ·.1),
   vis.fold (init := ({} : HashMap _ _)) fun m (a, b) => if a != b then m.insert a b else m);
-  let mut (cS, cV, vF) := (vis.toArray.push (c++`_redArg, c++`_redArg), ({} : HashSet _),
-  ({} : NS)); while !cS.isEmpty do { let (f0, f1) := cS.back!; cS := cS.pop; if cV.contains (f0, f1)
-  then { continue }; cV := cV.insert (f0, f1); vF := vF.insert f0; for (isB, ext) in #[(true, bExt),
-  (false, mExt)] do { let getD f := if isImp then LCNF.getDeclCore? sE ext f else (ext.getState
-  sE).find? f; if let some d0 := getD f0 then { if isOpq && f0 == c && d0.inlineAttr?.isSome then {
-  return none }; match (ext.getState e1).find? f1 with
- | none => { return none }
- | some d1 => { let mkR m nm (d : LCNF.Decl .pure) := if let .code cd := d.value then
-   { d with name := nm, value := .code (renLcnf m cd) } else d; let d0r := mkR renM f1 d0; if lcnfEq
-  d0r d1 then { if let .code cd := d0.value then { for n in lcnfConsts cd #[] do { let p := (n,
-  renM[n]?.getD n); if (sC.find? n).isNone && ownA sC c n && !cV.contains p then { cS := cS.push p }
-  } } } else { if d0.levelParams != d1.levelParams || d0.params.size != d1.params.size || !(d0.value
-  matches .code _) then { return none }; let mut (rm2, ex, sn, q) := (renM, #[(f0, f1, d0)], ({} :
-  NS).insert f0, match d0.value with | .code cd => lcnfConsts cd #[] | _ => #[]); while !q.isEmpty
-  do { let n := q.back!; q := q.pop; if sn.contains n then { continue }; sn := sn.insert n; if
-  (sC.find? n).isNone && ownA sC c n && !vis0.contains n then { if let some dn := getD n then { if
-  let .code dnc := dn.value then { let n' := n ++ `_chk; rm2 := rm2.insert n n'; ex := ex.push (n,
-  n', dn); q := lcnfConsts dnc q } else { return none } } else { return none } } }; let grp :=
-  ex.map fun (_, nm, d) => mkR rm2 nm d; let eF ← (clrSpec 0 (mExt.modifyState (bExt.modifyState e1
-  (·.erase f1)) (·.erase f1))); let ir2 ← (withoutModifyingEnv do { setEnv eF; runLcnf (.inr (isB,
-  grp)) }); let g2 n := if n == f1 then ir2[n]? else ir2[n]? <|> irM[n]? <|> (if ownA sC c n then
-  none else fIR sE n); if !ir2.contains f1 || (irSubEq sE c false g2 irM #[(f1, f1)]).isNone then {
-  return none }; for (n, _, _) in ex[1:] do { if let some irN := fIR sE n then { if (if isImp then
-  LCNF.getSigCore? sE sExt n else (sExt.getState sE).find? n).any (!sigOk · (some irN)) then {
-  return none } } } } } } }; if (if isImp then LCNF.getSigCore? sE sExt f0 else (sExt.getState
-  sE).find? f0).any (!sigOk · irM[f1]?) then { return none } }; return some vF } }
+  let getD (x : LCNF.DeclExt .pure) f := if isImp then LCNF.getDeclCore? sE x f else (x.getState
+   sE).find? f; let getS f := if isImp then LCNF.getSigCore? sE sExt f else (sExt.getState
+   sE).find? f; let mkR m nm (d : LCNF.Decl .pure) := if let .code cd := d.value then { d with
+   name := nm, value := .code (renLcnf m cd) } else d; let colEx x rm0 (sx : String) f0 f1
+   (d0 : LCNF.Decl .pure) := Id.run do { let mut (rm, ex, sn, q) := (rm0, #[(f0, f1, d0)], ({} :
+   NS).insert f0, match d0.value with | .code cd => lcnfConsts cd #[] | _ => #[]); while !q.isEmpty
+   do { let n := q.back!; q := q.pop; if sn.contains n then { continue }; sn := sn.insert n; if
+   (sC.find? n).isNone && ownA sC c n && !vis0.contains n && !rm.contains n then { if let some dn :=
+   getD x n then { if let .code dnc := dn.value then { let n' := n.appendAfter sx; rm := rm.insert n
+   n'; ex := ex.push (n, n', dn); q := lcnfConsts dnc q } else { return none } } else { return none
+   } } }; return some (rm, ex) }; let mut (cS, cV, vF) := (vis.toArray.push (c++`_redArg,
+  c++`_redArg), ({} : HashSet _), ({} : NS)); while !cS.isEmpty do { let (f0, f1) := cS.back!;
+  cS := cS.pop; if cV.contains (f0, f1) then { continue }; cV := cV.insert (f0, f1); vF := vF.insert
+  f0; for (isB, ext) in #[(true, bExt), (false, mExt)] do { if let some d0 := getD ext f0 then { if
+  isOpq && f0 == c && d0.inlineAttr?.isSome then { return none }; match (ext.getState e1).find? f1
+  with | none => { return none } | some d1 => { if lcnfEq (mkR renM f1 d0) d1 then { if let .code cd
+  := d0.value then { for n in lcnfConsts cd #[] do { let p := (n, renM[n]?.getD n); if (sC.find?
+  n).isNone && ownA sC c n && !cV.contains p then { cS := cS.push p } } } } else { if d0.levelParams
+  != d1.levelParams || d0.params.size != d1.params.size || !(d0.value matches .code _) then
+  { return none }; if let some (rm2, ex) := colEx ext renM "_chk" f0 f1 d0 then { let grp := ex.map
+  fun (_, nm, d) => mkR rm2 nm d; let eF ← (clrSpec 0 (mExt.modifyState (bExt.modifyState e1
+  (·.erase f1)) (·.erase f1))); let (ir2, e2) ← (withoutModifyingEnv do { setEnv eF; pure (← runLcnf
+  (.inr (isB, grp)), ← getEnv) }); let g2 n := if n == f1 then ir2[n]? else ir2[n]? <|> irM[n]? <|>
+  (if ownA sC c n then none else fIR sE n); if !ir2.contains f1 || (irSubEq sE c false g2 irM #[(f1,
+  f1)]).isNone then { return none }; for (n, n', _) in ex[1:] do { if (getS n).any (!sigOk · (fIR sE
+  n)) then { return none }; if isB then { if let some m0 := getD mExt n then { if !(m0.value matches
+  .code _) then { return none }; if !((mExt.getState e2).find? n').any (lcnfEq (mkR rm2 n' m0)) then
+  { if let some (rm3, mEx) := colEx mExt rm2 "_mchk" n n' m0 then { let eM2 ← (clrSpec 0
+  (sExt.modifyState (mExt.modifyState e2 (·.erase n')) (·.erase n'))); let ir3 ←
+  (withoutModifyingEnv do { setEnv eM2; runLcnf (.inr (false, mEx.map fun (_, nm, d) => mkR rm3 nm
+  d)) }); let g3 k := if k == n' then ir3[k]? else ir3[k]? <|> ir2[k]? <|> irM[k]? <|> (if ownA sC c
+  k then none else fIR sE k); if !ir2.contains n' || !ir3.contains n' || (irSubEq sE c false g3 ir2
+  #[(n', n')]).isNone || mEx[1:].any (fun (k, _, _) => (getS k).any (!sigOk · (fIR sE k))) then
+  { return none } } else { return none } } } } } } else { return none } } } } }; if (getS f0).any
+  (!sigOk · irM[f1]?) then { return none } }; return some vF } }
 private def chkImpTrOp (pe cE : Env) (cI : Nat) (c : Name) (isOpq := true) : CoreM Bool := do {
  match gM cE c with
  | none => { return false }
@@ -379,44 +388,39 @@ private def chkDeclsK (pe : Env) (ds : Array (Name × CInfo)) (chkC : Bool) := s
  | .ok _ => pure (some s!"{c} type is not a Sort")) } }; return e? } : BaseIO _); for tk in tks do
   { if let some err := tk.get then { return some err } }; if !chkC then { return none }; let okU
   (kO : Bool) n (u : CInfo) := !isExtern pe n && (getImplementedBy? pe n).isNone && (match u with
- | .opaqueInfo ov => kO && !ov.isUnsafe
- | .defnInfo v => v.safety == .safe || (v.safety == .unsafe && (match n with
- | .str b "_impl" => getImplementedBy? pe b == some n && (peC.find? b).any (isCtorIdxImpl pe peC b
-  n)
- | _ => false))
- | _ => false); let pe0 ← clrSpec 1 pe; let okF kO n ci := okU kO n ci && (fIR pe n matches some
-  (.fdecl ..)); let (dsSet, q0) := ds.foldl (init := (({} : NS), #[])) fun (s, a) (n, ci) =>
-  (s.insert n, if okF false n ci then a.push n else a); let mut (keepAux, q, v, seenR, verAux) :=
-  (({} : NS), q0, ({} : NS), ({} : NS), ({} : NS)); while !q.isEmpty do { let n := q.back!; q :=
-  q.pop; if v.contains n then { continue } else { v := v.insert n }; for ext in #[bExt, mExt] do {
-  if let some d := (ext.getState pe).find? n then { if let .code cd := d.value then { for m in
-  lcnfConsts cd #[] do { if (peC.find? m).isNone && !isImpN m && (fIR pe m matches some (.fdecl
-  ..)) then { keepAux := keepAux.insert m; if !v.contains m then { q := q.push m } } } } } } };
-  let stE (dr : Bool → Name → Bool) b := Id.run do { let f {α β} (x : PersistentEnvExtension α β
-  (PHashMap Name α)) k e := x.modifyState e (·.foldl (init := {}) fun r a w => if dr k a then r else
-  r.insert a w); return f sExt true (f mExt false (f bExt false b)) }; for (c, u) in ds do {
-  if !seenR.contains c then
-  { seenR := seenR.insert c; Core.checkSystem "assert_std3"; if (fIR pe c).isSome && okU true c u
-  then { let useS := (pe.find? c).isNone || (u.value? true).any (·.getUsedConstants.any fun n =>
-  (pe.find? n).isNone && (peC.find? n).isSome); let baseE ← (if useS then clrSpec 1
-  (Environment.ofKernelEnv peC) else pure pe0); let ec := LCNF.compiler.extract_closed; let eC :=
-  stE (fun kO n => ownA peC c n || isImpN n || (peC.find? n).elim (let o := irOwn peC (atT n);
-  !keepAux.contains n && (!dsSet.contains o || !(peC.find? o).any (okF kO o))) (!okF kO n ·))
-  baseE; let runC (op : Options) := withoutModifyingEnv <| withOptions (fun _ => op) do { setEnv
-  eC; try { if (← LCNF.shouldGenerateCode c) || ((u matches .defnInfo _) && isSparseCasesOn baseE c)
+  | .opaqueInfo ov => kO && !ov.isUnsafe
+  | .defnInfo v => v.safety == .safe || (v.safety == .unsafe && match n with
+    | .str b "_impl" => getImplementedBy? pe b == some n && (peC.find? b).any (isCtorIdxImpl pe peC
+      b n) | _ => false) | _ => false); let (pe0, ec) := (← clrSpec 1 pe,
+  LCNF.compiler.extract_closed); let okF kO n ci := okU kO n ci && (fIR pe n matches some (.fdecl
+  ..)); let mut (keepAux, q, v, seenR, verAux) := (({} : NS), ds.filterMap fun (n, ci) => if okF
+  false n ci then some n else none, ({} : NS), ({} : NS), ({} : NS)); while !q.isEmpty do { let n
+  := q.back!; q := q.pop; if v.contains n then { continue } else { v := v.insert n }; for ext in
+  #[bExt, mExt] do { if let some d := (ext.getState pe).find? n then { if let .code cd := d.value
+  then { for m in lcnfConsts cd #[] do { if (peC.find? m).isNone && !isImpN m && (fIR pe m matches
+  some (.fdecl ..)) then { keepAux := keepAux.insert m; if !v.contains m then { q := q.push m } } }
+  } } } }; let stE (dr : Bool → Name → Bool) b := Id.run do { let f {α β} (x :
+  PersistentEnvExtension α β (PHashMap Name α)) k e := x.modifyState e (·.foldl (init := {}) fun r
+  a w => if dr k a then r else r.insert a w); return f sExt true (f mExt false (f bExt false b)) };
+  for (c,u) in ds.reverse do { if !seenR.contains c then { seenR := seenR.insert c; Core.checkSystem
+  "assert_std3"; if (fIR pe c).isSome && okU true c u then { let useS := (pe.find? c).isNone ||
+  (u.value? true).any (·.getUsedConstants.any fun n => (pe.find? n).isNone && (peC.find? n).isSome);
+  let baseE ← (if useS then clrSpec 1 (Environment.ofKernelEnv peC) else pure pe0); let eC := stE
+  (fun kO n => ownA peC c n || isImpN n || (peC.find? n).elim (!keepAux.contains n) (!okF kO n ·))
+  baseE; let runC (op : Options) := withoutModifyingEnv <| withOptions (fun _ => op) do { setEnv eC;
+  try { if (← LCNF.shouldGenerateCode c) || ((u matches .defnInfo _) && isSparseCasesOn baseE c)
   then { let irM ← runLcnf (.inl c); chkRecompIR pe (← getEnv) c false (u matches .opaqueInfo _)
-  false irM } else { pure none } } catch _ => { pure none } }; match ← (runC o >>= fun r? => if
-  r?.isSome then pure r? else runC (ec.set o !(ec.get o))) with
- | some vf => { verAux := vf.fold (·.insert ·) verAux }
- | none => { return some s!"@[csimp] / IR mismatch in {c}" } } } }; let ec :=
-  LCNF.compiler.extract_closed; for m in keepAux do { if !verAux.contains m then { let eM := stE
-  (fun kO n => n == m || isImpN n || (peC.find? n).elim (!keepAux.contains n) (!okF kO n ·)) pe0;
-  if ((sExt.getState pe).find? m).any (!sigOk · (fIR pe m)) || !(← #[(true, bExt), (false,
-  mExt)].allM fun (isB, x) => ((x.getState pe).find? m).elim (pure true) fun d0 => #[o, ec.set o
-  !(ec.get o)].anyM fun op => withoutModifyingEnv <| withOptions (fun _ => op) do { setEnv eM; try
-  { if !(d0.value matches .code _) then { pure false } else { let ir2 ← runLcnf (.inr (isB, #[d0]));
-  pure (ir2.contains m && (irSubEq pe m false (fIR pe) ir2 #[(m, m)]).isSome) } } catch _ => { pure
-  false } }) then { return (some s!"@[csimp] / IR mismatch in {m}") } } }; return none }
+  false irM } else { pure none } } catch _ => { pure none } }; if let some vf ← (runC o >>= fun r?
+  => if r?.isSome then pure r? else runC (ec.set o !(ec.get o))) then { verAux := vf.fold (·.insert
+  ·) verAux } else { return some s!"@[csimp] / IR mismatch in {c}" } } } }; for m in keepAux do
+  { if !verAux.contains m then { let eM := stE (fun kO n => n == m || isImpN n || (peC.find? n).elim
+  (!keepAux.contains n) (!okF kO n ·)) pe0; if ((sExt.getState pe).find? m).any (!sigOk · (fIR pe
+  m)) || !(← #[(true, bExt), (false, mExt)].allM fun (isB, x) => ((x.getState pe).find? m).elim
+  (pure true) fun d0 => #[o, ec.set o !(ec.get o)].anyM fun op => withoutModifyingEnv <| withOptions
+  (fun _ => op) do { setEnv eM; try { if !(d0.value matches .code _) then { pure false } else { let
+  ir2 ← (runLcnf (.inr (isB, #[d0]))); pure (ir2.contains m && (irSubEq pe m false (fIR pe) ir2
+  #[(m, m)]).isSome) } } catch _ => { pure false } }) then { return (some
+  s!"@[csimp] / IR mismatch in {m}") } } }; return none }
 private def isErE (e : Expr) : MetaM Bool :=
  (inferType e >>= fun t => pure t.isSort <||> isProp t <||> isTypeFormerType t) <|> pure false
 private partial def compExpr (dI : Nat) (g : IO.Ref (HashMap (Nat × Expr) Bool))
@@ -456,12 +460,11 @@ private def okInitIR (c : Std3Config) (iI : NS) (e : Env) (ce : KEnv) (skP : Boo
 private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : PS)
   (c0 : Array (Name × Name × Name)) (rs : Array (Nat × Env × KEnv × Name)) := show CoreM _ from do {
  let (ctx, nw, peC) := ({ (← readThe Core.Context) with maxHeartbeats := 0 }, min ((rs.size+63)/64)
-  12, cK pe); let sz := if nw == 0 then 0 else (rs.size + nw - 1) / nw; let isAux (n : Name) :=
-  (match n with
- | .str _ s => #["_closed_","_lam_","_elam_","_boxed_const_"].any (s.startsWith ·)
- | _ => false); let fD u j (e : Env) := (cK e).find? u >>= fun ci => (match ci with
- | .defnInfo d => some (j, e, d)
- | _ => none); let runSl (i0 : Array (Name × Name × Name)) (sl : Array (Nat × Env × KEnv × Name)) :
+  12, cK pe); let sz := if nw == 0 then 0 else (rs.size + nw - 1) / nw; let isAux : Name → Bool
+  | .str _ s => #["_closed_","_lam_","_elam_","_boxed_const_"].any (s.startsWith ·) | _ => false;
+ let fD u j (e : Env) := (cK e).find? u >>= fun | .defnInfo d => some (j, e, d) | _ => none;
+ let isNE : IR.Decl → Bool | .extern _ _ _ e => e.entries != [ExternEntry.opaque] | _ => false;
+ let runSl (i0 : Array (Name × Name × Name)) (sl : Array (Nat × Env × KEnv × Name)) :
   CoreM (Array (Name × Name × Name)) := withoutModifyingEnv do { let (gC, msR) := (← IO.mkRef {}, ←
   IO.mkRef ({} : HashMap Nat Meta.State)); let mut (cs, ccM) := (i0, ({} : HashMap (Nat × Name)
   (Array Name))); for (i, cE, cC, o) in sl do { let isPS : Name → Bool := fun n =>
@@ -478,29 +481,26 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : PS)
  | _ => if !noAt || isAux cal || o.isPrefixOf cal then none else if isPI cal then (if
   isImpureInitDecl% cal || isPanicLeaf% cal then some cal else none) else if (privatePrefix?
   cal).isSome then some cal else (some (irOwn cC cal)).filter isPI); match t? with
- | some t => { if !okI t then { cnd := cnd.push (t, cal, `ir_baked_override) } }
+ | some t => { if !okI t then { cnd := cnd.push (t, cal, `ir_baked_override) } else if !hC cal &&
+  (fIR cE cal).any isNE then { cs := pU cs (o, cal, `ir_baked_extern) } }
  | none => { if !iV.contains cal then { stk := stk.push cal } } } }
- | some (.extern _ _ _ e) => { let w := irOwn cC f; if f != o then { if !okI w then { cnd :=
-  cnd.push (w, f, `ir_baked_extern) } } else if !isExtern cE o && !isInitM iI cE o && !(e matches
-  { entries := [.opaque] }) then { cs := pU cs (o, f, `ir_baked_extern) } }
+ | some (.extern _ _ _ e) => { let w := irOwn cC (atT f); if e.entries != [ExternEntry.opaque] &&
+  (f != o || (!isExtern cE o && !isInitM iI cE o)) then { cs := pU cs (o, f, `ir_baked_extern) }
+  else if f != o && !okI w then { cnd := cnd.push (w, f, `ir_baked_extern) } }
  | none => { if f != o then { cs := pU cs (o, f, `ir_baked_override) } } }; if cnd.isEmpty then {
   continue }; let mut (cV, cS, qI) : NS × Array Name × Nat := (({} : NS).insert o, #[o], 0);
   for (t, cal, tag) in cnd do { while !cV.contains t && qI < cS.size do { let u := cS[qI]!; qI :=
-  qI + 1; match fD u i cE <|> (if i == 0 then ps.findSome? (fun (g, p) => fD u g p.1) else none)
-  with
- | none => { pure () }
- | some (dI, dE, dv) => { let ds ← match ccM[(dI, u)]? with
- | some a => { pure a }
- | none => { setEnv (dE.setExporting false); let s0 := (← msR.get)[dI]?.getD {}; let ((r, _), s1) ←
-  (Meta.MetaM.run (compExpr dI gC (← IO.mkRef {}) dv.value) {} s0); msR.modify (·.insert dI s1); ccM
-  := ccM.insert (dI, u) r.toArray; pure r.toArray }; for d in ds ++ dv.all.toArray do {
-  if !cV.contains d then { cV := cV.insert d; if !isInitM iI cE d then { cS := cS.push d } } } } };
-  unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any (· matches .str
-  _ "ctorIdx" | .str _ "casesOn")) || ((isPanicLeaf% t || t == ``mkPanicMessageWithDecl) && cV.any
-  isPS))) || (match t with
- | .str b "_impl" | .str b "_override" => getImplementedBy? cE b == some t && cV.contains b &&
-  (cC.find? b).any (isExtraImpl iI cE cC cfg b t ·)
- | _ => false) do { cs := pU cs (o, cal, tag) } } }; return cs }; if nw <= 1 then runSl c0 rs else
+  qI + 1; if let some (dI, dE, dv) := fD u i cE <|> (if i == 0 then ps.findSome? (fun (g, p) =>
+  fD u g p.1) else none) then { let mut ds := ccM[(dI, u)]?.getD #[]; if !ccM.contains (dI, u) then
+  { setEnv (dE.setExporting false); let s0 := (← msR.get)[dI]?.getD {}; let ((r, _), s1) ←
+  (Meta.MetaM.run (compExpr dI gC (← IO.mkRef {}) dv.value) {} s0); msR.modify (·.insert dI s1);
+  ds := r.toArray; ccM := ccM.insert (dI, u) ds }; for d in ds ++ dv.all.toArray do { if
+  !cV.contains d then { cV := cV.insert d; if !isInitM iI cE d then { cS := cS.push d } } } } };
+  unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any (· matches .str _
+  "ctorIdx" | .str _ "casesOn")) || ((isPanicLeaf% t || t == ``mkPanicMessageWithDecl) && cV.any
+  isPS))) || (if let .str b s := t then (s == "_impl" || s == "_override") && getImplementedBy? cE
+  b == some t && cV.contains b && (cC.find? b).any (isExtraImpl iI cE cC cfg b t ·) else false) do
+  { cs := pU cs (o, cal, tag) } } }; return cs }; if nw <= 1 then runSl c0 rs else
   ((Array.range nw).mapM fun k => BaseIO.asTask do ((runSl #[] (rs.extract (k*sz) (min rs.size
   ((k+1)*sz)))).toIO ctx { env := pe }).toBaseIO) >>= (·.foldlM (init := c0) fun cs tk =>
   match tk.get with | .ok (a, _) => pure (a.foldl pU cs) | .error ex => throwError "{ex}") }

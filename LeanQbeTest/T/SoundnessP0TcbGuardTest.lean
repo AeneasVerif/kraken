@@ -2023,6 +2023,101 @@ private def runR157HotfixGuardTests : MetaM Unit := do
     IO.FS.writeFile f hotfixSrc
     runLeanSub tmpDir f
 
+private def runR182GuardTests : MetaM Unit := do
+  -- R182 P0-1/P0-2/P0-3 regressions + P2-1 mutual-inductive positive check:
+  -- (1) P0-1: local non-.fdecl `mExt` aux poisoning (`c.evil` size>1 in bExt, 999 in mExt)
+  -- (2) P0-2: imported forged `IR.Decl.extern` on non-root aux (`_evil_aux`, `_at_`, Init-pfx)
+  -- (3) P0-3: imported `Lean.addDecl` + root `IR.Decl.extern` (no LCNF ext entries)
+  let pocBModSrc := String.intercalate "\n" [
+    "import Lean",
+    "namespace R182Ext",
+    "open Lean Elab Command Meta Compiler IR in",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy",
+    "  let body := Expr.lam `n natTy (mkApp2 (mkConst ``Nat.add) (.bvar 0) (mkNatLit 1)) .default",
+    "  let extE : ExternAttrData := { entries := [ExternEntry.standard `all \"evil_ir_c\"] }",
+    "  let xs : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]",
+    "  let mkDef (nm : Name) : MetaM Unit := Lean.addDecl (.defnDecl {",
+    "    name := nm, levelParams := [], type := fnTy, value := body,",
+    "    hints := .regular 0, safety := .safe })",
+    "  let mkForgeAux (fnNm auxNm : Name) : MetaM Unit := do",
+    "    mkDef fnNm",
+    "    IR.addDecl (.extern auxNm xs .object extE)",
+    "    IR.addDecl (.fdecl fnNm xs .object (.vdecl ⟨2⟩ .object (.fap auxNm #[.var ⟨1⟩])",
+    "      (.ret (.var ⟨2⟩))) { maxVar := 2, maxJp := 0 })",
+    "  mkForgeAux `R182Ext.forgedAuxExt `R182Ext.forgedAuxExt._evil_aux",
+    "  mkForgeAux `R182Ext.forgedAtAuxExt `Nat.add._at_.R182Ext.forgedAtAuxExt.evil",
+    "  mkForgeAux `R182Ext.forgedInitAuxExt `Nat.add._evil_aux",
+    "  mkDef `R182Ext.forgedNoLcnfExt",
+    "  IR.addDecl (.extern `R182Ext.forgedNoLcnfExt xs .object extE)",
+    "theorem forgedAuxExt_zero : R182Ext.forgedAuxExt 0 = 1 := rfl",
+    "theorem forgedAtAuxExt_zero : R182Ext.forgedAtAuxExt 0 = 1 := rfl",
+    "theorem forgedInitAuxExt_zero : R182Ext.forgedInitAuxExt 0 = 1 := rfl",
+    "theorem forgedNoLcnf_zero : R182Ext.forgedNoLcnfExt 0 = 1 := rfl",
+    "end R182Ext"
+  ]
+  let chkSrc := String.intercalate "\n" [
+    "import Lean",
+    "import R182Ext",
+    "import LeanQbe.T.Native.Std3Guard",
+    "open Lean Elab Command Meta Compiler LCNF LeanQbe.T.Native.Std3Guard",
+    "-- Positive: mutual inductive structural recursion (`sameM` parity)",
+    "mutual",
+    "  inductive MutA | leafA (n : Nat) | nodeA (b : MutB)",
+    "  inductive MutB | leafB (n : Nat) | nodeB (a : MutA)",
+    "end",
+    "mutual",
+    "  def sumMutA : MutA → Nat | .leafA n => n | .nodeA b => sumMutB b + 1",
+    "  def sumMutB : MutB → Nat | .leafB n => n | .nodeB a => sumMutA a + 2",
+    "end",
+    "#assert_std3 sumMutA",
+    "#assert_std3 sumMutB",
+    "-- Negative R182-P0-1: local non-.fdecl `mExt` aux poisoning (`c.evil`)",
+    "@[inline] def cP01 (x : Nat) : Nat := x",
+    "def otherP01 (x : Nat) : Nat := cP01 x",
+    "theorem otherP01_zero : otherP01 0 = 0 := rfl",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy",
+    "  let evilNm := ``cP01 ++ `evil",
+    "  CompilerM.run do",
+    "    let p1 ← mkAuxParam natTy",
+    "    let d1 ← mkAuxLetDecl (.lit (.nat 1)); let d2 ← mkAuxLetDecl (.lit (.nat 2))",
+    "    let d3 ← mkAuxLetDecl (.lit (.nat 3)); let d4 ← mkAuxLetDecl (.lit (.nat 4))",
+    "    let bEvil : Decl .pure :=",
+    "      { name := evilNm, levelParams := [], type := fnTy, params := #[p1],",
+    "        value := .code (.let d1 (.let d2 (.let d3 (.let d4 (.return p1.fvarId))))),",
+    "        inlineAttr? := none }",
+    "    modifyEnv (saveBaseDeclCore · bEvil)",
+    "    let p2 ← mkAuxParam natTy",
+    "    let callE ← mkAuxLetDecl (.const evilNm [] #[.fvar p2.fvarId])",
+    "    let bC : Decl .pure :=",
+    "      { name := ``cP01, levelParams := [], type := fnTy, params := #[p2],",
+    "        value := .code (.let callE (.return callE.fvarId)), inlineAttr? := some .inline }",
+    "    modifyEnv (saveBaseDeclCore · bC)",
+    "    let p3 ← mkAuxParam natTy; let lit999 ← mkAuxLetDecl (.lit (.nat 999))",
+    "    let mEvil : Decl .pure :=",
+    "      { name := evilNm, levelParams := [], type := fnTy, params := #[p3],",
+    "        value := .code (.let lit999 (.return lit999.fvarId)), inlineAttr? := some .inline }",
+    "    modifyEnv (saveMonoDeclCore · mEvil)",
+    "  Lean.compileDecls #[``otherP01]",
+    "  for (tag, nm) in [(\"p01_c\", ``cP01), (\"p01_other\", ``otherP01),",
+    "      (\"p01_thm\", ``otherP01_zero)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk do throwError \"R182 FAIL [{tag}]: poisoned local mExt aux accepted!\"",
+    "  for (tag, nm) in [(\"p02_aux\", ``R182Ext.forgedAuxExt_zero),",
+    "      (\"p02_at\", ``R182Ext.forgedAtAuxExt_zero),",
+    "      (\"p02_init_pfx\", ``R182Ext.forgedInitAuxExt_zero),",
+    "      (\"p03_root\", ``R182Ext.forgedNoLcnf_zero)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.csimpDecls.any (·.2.2 == `ir_baked_extern) do",
+    "      throwError \"R182 FAIL [{tag}]: forged imported IR.Decl.extern accepted!\""
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    compileModSub tmpDir "R182Ext" pocBModSrc
+    let f := tmpDir / "CheckR182.lean"
+    IO.FS.writeFile f chkSrc
+    runLeanSub tmpDir f
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -2182,6 +2277,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runR157Round3GuardTests
   runR157Round4GuardTests
   runR157HotfixGuardTests
+  runR182GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests
