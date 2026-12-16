@@ -16,7 +16,6 @@ public import LeanQbe.T.Frontend.C0.Cpp.MonoState
 public import LeanQbe.T.Frontend.C0.Cpp.MonoPhase1
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplatesCore
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
-public import Std.Data.HashSet
 
 /-!
 # Pass 0.6 Worklist Template Monomorphizer (`MonoTemplates`)

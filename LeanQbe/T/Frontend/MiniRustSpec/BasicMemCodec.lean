@@ -971,7 +971,8 @@ theorem checkAbiCompatibility_self_of_scalarRoundTrip {ty : Ty}
   · rw [checkAbiCompatibility.eq_def]; rfl
   · unfold MiniRust.unitTy
     rw [checkAbiCompatibility.eq_def]
-    dsimp only [Option.isNone, assertM, Pure.pure, ITree.pure, Bind.bind, ITree.bind, List.length]
+    dsimp only [MiniRust.stripPatternedPrim, Option.isNone, assertM, Pure.pure, ITree.pure,
+      Bind.bind, ITree.bind, List.length]
     have hne : ((0 : Nat) != 0) = false := rfl
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
     rw [checkFieldsAbi.eq_def]; rfl
