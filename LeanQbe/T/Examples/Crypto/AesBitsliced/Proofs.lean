@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Crypto.AesBitsliced
 
-open Std.ExtHashMap LeanQbe.Bedrock2.Test
+open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt
 open scoped LeanQbe.T.FC
 

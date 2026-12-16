@@ -36,7 +36,6 @@ open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.ProofUtil
-open LeanQbe.Bedrock2.Test
 
 /-! ## 1. Definitional (`rfl`) / bridge compatibility with all 6 `LegalBase` builders -/
 

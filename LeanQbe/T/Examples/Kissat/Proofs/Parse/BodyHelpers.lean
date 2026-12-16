@@ -34,7 +34,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
-open Kraken.Bedrock2.Test
 
 /-! ## 1. Pure `CNF`, `parseClauses` & `UnitUnsatTrace` Helpers -/
 

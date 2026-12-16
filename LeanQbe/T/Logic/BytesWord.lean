@@ -1401,7 +1401,7 @@ theorem bytes_store_u32_le_chain {bs pk1 pk2 pk3 pk4 : List UInt8} {off : Nat} {
 
 @[framecalc norm]
 theorem word8Array_eq_array64 (a : BitVec 64) (xs : List (BitVec 64)) :
-    LeanQbe.Bedrock2.Test.word8Array a xs = array64 a xs :=
+    word8Array a xs = array64 a xs :=
   (array64_eq_word8Array a xs).symm
 theorem u16ToBytesBE_eq_u16ToBytesLE_bswap16 (w : BitVec 16) :
     u16ToBytesBE w = u16ToBytesLE (bswap16 w) := by

@@ -39,7 +39,6 @@ open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
-open Kraken.Bedrock2.Test
 
 export LeanQbe.T.Examples.Kissat.Ref
   ( litVar litSign litNeg mkLit litToLiteral cnfClause resolveOn evalVar
@@ -317,7 +316,6 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
-open Kraken.Bedrock2.Test
 
 /-! ## 2. Memory, arithmetic, and pure DIMACS soundness lemmas -/
 

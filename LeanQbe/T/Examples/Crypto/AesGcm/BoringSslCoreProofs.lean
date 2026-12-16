@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Crypto.AesGcm
 
-open Std.ExtHashMap LeanQbe.Bedrock2.Test
+open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.CtKit
@@ -1133,7 +1133,7 @@ public theorem bssl_gcmInitWsK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Eq (h.toBytes.At tag_ws) ⋆ Eq (c1.toBytes.At (tag_ws + 16))) := by
     rw [show [c0.toWords64LE.1, c0.toWords64LE.2, c1.toWords64LE.1, c1.toWords64LE.2] =
         [c0.toWords64LE.1, c0.toWords64LE.2] ++ [c1.toWords64LE.1, c1.toWords64LE.2] from rfl,
-      word8Array_append tag_ws [c0.toWords64LE.1, c0.toWords64LE.2] _ (by simp),
+      word8Array_append tag_ws [c0.toWords64LE.1, c0.toWords64LE.2] _,
       aesBlock_word8Array_eq_At, aesBlock_word8Array_eq_At,
       GhashBlock.toBytes_ofBytes _ (AesBlock.toBytes_length _),
       show BitVec.ofNat 64 (8 * [c0.toWords64LE.1, c0.toWords64LE.2].length) = 16 from rfl]

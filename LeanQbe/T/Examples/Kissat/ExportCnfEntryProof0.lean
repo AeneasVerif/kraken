@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.Rules
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+import Std.Internal.Sat.CNF
 
 /-!
 # Verified Simplified-CNF Exporter — Shard E3 Helpers & Sub-Function WP (`ExportCnfEntryProof0`)
@@ -41,7 +42,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Internal.Sat Kraken Kraken.Bedrock2.Test LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
+open Std.Internal.Sat LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding isDimacsWs isDimacsDigit dimacsBound
   skipWsCommentsAux skipWsComments skipWs skipWs1 parseDigitsAux parseNat

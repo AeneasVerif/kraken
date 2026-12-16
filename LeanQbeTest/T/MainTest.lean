@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.MainTest
 
-open LeanQbe.T LeanQbe.T.RegaLitmus Std Std.ExtHashMap LeanQbe.Bedrock2.Test
+open LeanQbe.T LeanQbe.T.RegaLitmus Std Std.ExtHashMap
 
 /-! ## 1. `Rega.LabelClean litmusTarget.toIsa` -/
 

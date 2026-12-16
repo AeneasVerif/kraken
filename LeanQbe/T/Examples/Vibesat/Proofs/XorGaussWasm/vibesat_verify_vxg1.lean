@@ -40,7 +40,6 @@ open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
-open Kraken.Bedrock2.Test
 
 public theorem vibesat_verify_vxg1_wp (Γ : Env)
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)

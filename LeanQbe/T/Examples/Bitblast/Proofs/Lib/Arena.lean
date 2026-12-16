@@ -30,7 +30,6 @@ open LeanQbe.T.Examples.Bitblast
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
-open Kraken.Bedrock2.Test
 
 open scoped LeanQbe.T.C0Grind
 

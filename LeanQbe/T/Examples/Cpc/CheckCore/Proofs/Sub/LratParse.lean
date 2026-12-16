@@ -1455,14 +1455,14 @@ public theorem rawResolvePrems?_getElem {stepIdx : Nat} {factWs : List (BitVec 3
             exact ⟨h1, h2, h3, List.mem_cons_of_mem _ h4⟩
     · simp [hpfLt] at hres
 public theorem word8Array_eq_array64_loc : ∀ (a : BitVec 64) (xs : List (BitVec 64)),
-      LeanQbe.Bedrock2.Test.word8Array a xs = array (t := i64) a xs
+      word8Array a xs = array (t := i64) a xs
   | _, [] => rfl
   | a, x :: xs => by
-    have hcell : LeanQbe.Bedrock2.Test.word8 a x = cell (t := i64) a x := by
-      unfold LeanQbe.Bedrock2.Test.word8 cell
+    have hcell : word8 a x = cell (t := i64) a x := by
+      unfold word8 cell
       dsimp only [Ty.bytes, toBits, i64, Ty.size, BitVec.setWidth_eq]
       rw [← LeanQbe.T.FC.Wnf.toBytes_bitVec_eq_nat (n := 8) rfl x]; rfl
-    change LeanQbe.Bedrock2.Test.word8 a x ⋆ LeanQbe.Bedrock2.Test.word8Array (a + 8#64) xs =
+    change word8 a x ⋆ word8Array (a + 8#64) xs =
       cell (t := i64) a x ⋆ array (t := i64) (a + 8#64) xs
     rw [hcell, word8Array_eq_array64_loc (a + 8#64) xs]
 public theorem cnf_add_clauses_toList (cnf : CNF Nat) (cl : CNF.Clause Nat) : (cnf.add

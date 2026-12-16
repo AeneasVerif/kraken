@@ -41,7 +41,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Sls.Src LeanQbe.T.Examples.Vibesat.Sls.Spec
-open Kraken.Bedrock2.Test
 
 /-! ## 0. Compatibility Helper, Memory Footprint, & FrameCalc V2.9 Recipes -/
 

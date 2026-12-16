@@ -57,7 +57,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Sls.WasmBytes LeanQbe.T.Examples.Vibesat.Sls.Src
 open LeanQbe.T.Examples.Vibesat.Sls.Spec
-open Kraken.Bedrock2.Test
 
 /-! ## 1. `StateLens` Workspace & `vibesat_sls_apply_vso1` WP Proof -/
 

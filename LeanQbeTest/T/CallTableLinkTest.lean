@@ -63,7 +63,7 @@ section
 namespace LeanQbeTest.T.CallTableLinkTest
 
 open LeanQbe.T LeanQbe.T.Notation LeanQbe.T.LinkRec LeanQbe.T.LinkScc
-open Std Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.ExtHashMap
 
 meta section
 open Lean Elab Command

@@ -43,7 +43,6 @@ open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
-open Kraken.Bedrock2.Test
 
 local macro "mkOp" code:term "," args:term : term =>
   `({ sig := _, code := $code, args := $args })

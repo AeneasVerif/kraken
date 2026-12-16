@@ -23,7 +23,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
-open Kraken.Bedrock2.Test
 
 public theorem pb_skip_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
