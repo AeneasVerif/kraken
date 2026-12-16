@@ -215,6 +215,11 @@ def directive : _root_.Directive → String
   | .label l => s!"{l}:"
   | .byteArray bs => ".byte " ++ ", ".intercalate (bs.toList.map toString)
   | .word n e => s!"{dataWordDirective n} {constRaw e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"
 
 end Kraken.AArch64.Print
 

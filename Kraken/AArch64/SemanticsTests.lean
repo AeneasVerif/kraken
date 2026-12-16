@@ -2,6 +2,9 @@ module
 
 import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Semantics
+import Kraken.AArch64.OmniSemantics
+import Kraken.AArch64.Parser
+import Kraken.Tactics
 
 open Kraken (Labels)
 
@@ -77,3 +80,74 @@ private def runPrfm (ops : List (Operation .W64)) (data : MachineData) : Option 
       off := .reg { reg := ⟨.W64, .X0⟩, ext := { type := .UXTX, amount := .E3 } }
     }
   ] init == some init
+
+section nop_and_align
+
+private def nopAlignProg : Program := ⸨prog|
+  .align 4
+  .nop
+  .nop 8
+  .nops 8
+  .nops 0
+  nop
+⸩
+
+example [l : Kraken.Layout nopAlignProg] :
+    l.size 0 = l.alignSize 0 ∧
+    l.size 1 = l.instrSize 1 ∧
+    l.size 2 = l.instrSize 2 ∧
+    l.size 3 = 8 ∧
+    l.size 4 = 0 ∧
+    l.size 5 = l.instrSize 5 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 4 none) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 0 none) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 4 none) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 4 (some 0)) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop none) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 4⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop (some 8)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 0) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 8) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+
+private def nopExecProg : Program := ⸨prog|
+  .align 0
+  .nop
+  .nop 8
+  .nops 8
+  .nops 0
+  nop
+⸩
+
+example [Kraken.WellFormedLayout nopExecProg] :
+    FragmentSpec nopExecProg (fun _ => True) (fun s s' => s' = s) := by
+  intro s _
+  kprologue nopExecProg with s
+  sym => kstep; tactic =>
+  exact Eventually.done _ ⟨rfl, rfl⟩
+
+end nop_and_align

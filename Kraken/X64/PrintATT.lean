@@ -137,10 +137,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
-  | .nop 1 => "nop"
-  | .nop n => s!"nop {n}"
-  | .nopalign a none => s!".align {a}"
-  | .nopalign a (some p) => s!".align {a}, {p}"
+  | .nop => "nop"
   | .prefetch h a => s!"prefetch{h} {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
@@ -204,6 +201,11 @@ def directive : _root_.Directive → String
   | .label l => s!"{l}:"
   | d@(.byteArray _) => toString d
   | .word n e => s!"{dataWordDirective n} {const e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"
 
 end Kraken.X64.ATT
 
