@@ -1974,7 +1974,7 @@ private theorem lkNameMemAt_hash_w {NatAt : BitVec 64 → Nat → Prop} {m : Mem
 @[expose] def LkEnvSlotsMetaCore (NatAt : BitVec 64 → Nat → Prop) (m : Mem 64)
     (slots : List LkEnvSlot) (kns : Nat → Option LkName) : Prop :=
   ∀ i (hi : i < slots.length),
-    slots[i].state = 1#64 →
+    (slots[i].state &&& 3#64) = 1#64 →
       ∃ nm : LkName, kns i = some nm ∧ slots[i].name ≠ 0#64 ∧ lkNameMemAt NatAt m nm slots[i].name
 
 @[expose] def lkEnvEraseCoreSpec : Spec [i64, i64, i64, i64] [i32] :=
@@ -1997,8 +1997,11 @@ private theorem lkNameMemAt_hash_w {NatAt : BitVec 64 → Nat → Prop} {m : Mem
                 (qnm.hash &&& (cap - 1#64)) cap.toNat with
             | none => Q (0#32, ()) m
             | some j =>
+              let qi' :=
+                if ((slots[j]!).state &&& 0x0000000100000000#64) ≠ 0#64 then qi &&& 1#32
+                else qi &&& 0x101#32
               ∀ m1,
-                (lkEnvFullMem env es cap (len - 1#64) (tombs + 1#64) qi tl (ver + 1#64)
+                (lkEnvFullMem env es cap (len - 1#64) (tombs + 1#64) qi' tl (ver + 1#64)
                   upEnv upGen ⋆ lkEnvSlots es (slots.set j LkEnvSlot.tomb) ⋆ R) m1 →
                 lkCps lkDecCoreSpec (rt, (slots[j]!).name, ()) (fun _ =>
                   lkCps lkDecCoreSpec (rt, (slots[j]!).cinfo, ()) (fun _ m3 => Q (1#32, ()) m3)) m1
@@ -2079,11 +2082,11 @@ theorem lk_env_erase_core_wp (Γ : Env)
         let curS := slots[idx.toNat]'(by omega)
         rw [hrem] at hpr; conv at hpr => lhs; unfold lkEnvFindSlot
         rw [List.getElem?_eq_getElem (by omega)] at hpr; dsimp only at hpr
-        by_cases hst0 : curS.state = 0#64
+        by_cases hst0 : (curS.state &&& 3#64) = 0#64
         · rw [ite_eq_left hst0] at hpr; rw [← hpr] at hRes; dsimp only at hRes
           clear ih; sym => fsteps
         rw [ite_eq_right hst0] at hpr
-        by_cases hst1 : curS.state = 1#64 ∧ curS.hash = h0
+        by_cases hst1 : (curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0
         · rcases hst1 with ⟨hs1eq, hheq⟩
           obtain ⟨knm, hknSome, _, hKnAt⟩ := hMeta idx.toNat (by omega) hs1eq
           by_cases hptrEq : curS.name = name
@@ -2092,15 +2095,28 @@ theorem lk_env_erase_core_wp (Γ : Env)
             simp only [List.getElem!_eq_getElem?_getD,
               List.getElem?_eq_getElem (by omega : idx.toNat < slots.length),
               Option.getD_some] at hRes
-            sym => fsteps; ftactic =>
-              rename_i m2 hm2
-              have hdec1 := hRes m2 (by
-                rw [lkEnvSlots_set es slots idx.toNat (by omega) LkEnvSlot.tomb]
-                unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr LkEnvSlot.tomb
-                rw [← hm32]; framecalc using hm2)
-              refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ _ hdec2 => ?_
-              refine wp_call_m hDec lkDecCoreSpec_mono hdec2 fun _ _ hq => ?_
-              clear ih; sym => fsteps
+            by_cases hcl : (curS.state &&& 0x0000000100000000#64) ≠ 0#64
+            · rw [ite_eq_left hcl] at hRes
+              sym => fsteps; ftactic =>
+                rename_i m2 hm2
+                have hdec1 := hRes m2 (by
+                  rw [lkEnvSlots_set es slots idx.toNat (by omega) LkEnvSlot.tomb]
+                  unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr LkEnvSlot.tomb
+                  rw [← hm32]; framecalc using hm2)
+                refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ _ hdec2 => ?_
+                refine wp_call_m hDec lkDecCoreSpec_mono hdec2 fun _ _ hq => ?_
+                clear ih; sym => fsteps
+            · rw [ite_eq_right hcl] at hRes
+              have hcl0 : (curS.state &&& 0x0000000100000000#64) = 0#64 := Classical.not_not.mp hcl
+              sym => fsteps; ftactic =>
+                rename_i m2 hm2
+                have hdec1 := hRes m2 (by
+                  rw [lkEnvSlots_set es slots idx.toNat (by omega) LkEnvSlot.tomb]
+                  unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr LkEnvSlot.tomb
+                  rw [← hm32]; framecalc using hm2)
+                refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ _ hdec2 => ?_
+                refine wp_call_m hDec lkDecCoreSpec_mono hdec2 fun _ _ hq => ?_
+                clear ih; sym => fsteps
           · sym => fsteps; ftactic =>
               apply wp_call_of_spec; apply hEq; dsimp only [vals, Arg.val, lkNameEqSpec]
               refine ⟨NatAt, knm, qnm, hC, hD, hKnAt, hQnm, ?_⟩
@@ -2110,17 +2126,32 @@ theorem lk_env_erase_core_wp (Γ : Env)
                 simp only [List.getElem!_eq_getElem?_getD,
                   List.getElem?_eq_getElem (by omega : idx.toNat < slots.length),
                   Option.getD_some] at hRes
-                sym => fsteps; ftactic =>
-                  rename_i m2 hm2
-                  have hdec1 := hRes m2 (by
-                    rw [lkEnvSlots_set es slots idx.toNat (by omega) LkEnvSlot.tomb]
-                    unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr LkEnvSlot.tomb
-                    rw [← hm32]; framecalc using hm2)
-                  refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ _ hdec2 => ?_
-                  refine wp_call_m hDec lkDecCoreSpec_mono hdec2 fun _ _ hq => ?_
-                  clear ih; sym => fsteps
+                by_cases hcl : (curS.state &&& 0x0000000100000000#64) ≠ 0#64
+                · rw [ite_eq_left hcl] at hRes
+                  sym => fsteps; ftactic =>
+                    rename_i m2 hm2
+                    have hdec1 := hRes m2 (by
+                      rw [lkEnvSlots_set es slots idx.toNat (by omega) LkEnvSlot.tomb]
+                      unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr LkEnvSlot.tomb
+                      rw [← hm32]; framecalc using hm2)
+                    refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ _ hdec2 => ?_
+                    refine wp_call_m hDec lkDecCoreSpec_mono hdec2 fun _ _ hq => ?_
+                    clear ih; sym => fsteps
+                · rw [ite_eq_right hcl] at hRes
+                  have hcl0 : (curS.state &&& 0x0000000100000000#64) = 0#64 :=
+                    Classical.not_not.mp hcl
+                  sym => fsteps; ftactic =>
+                    rename_i m2 hm2
+                    have hdec1 := hRes m2 (by
+                      rw [lkEnvSlots_set es slots idx.toNat (by omega) LkEnvSlot.tomb]
+                      unfold lkEnvFullMem lkEnvStructMem LkEnvSlot.atPtr LkEnvSlot.tomb
+                      rw [← hm32]; framecalc using hm2)
+                    refine wp_call_m hDec lkDecCoreSpec_mono hdec1 fun _ _ hdec2 => ?_
+                    refine wp_call_m hDec lkDecCoreSpec_mono hdec2 fun _ _ hq => ?_
+                    clear ih; sym => fsteps
               · rw [ite_eq_right hnmEq]
-                have hneS : ¬ (curS.state = 1#64 ∧ curS.hash = h0 ∧ kns idx.toNat = some qnm) := by
+                have hneS : ¬ ((curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0 ∧
+                    kns idx.toNat = some qnm) := by
                   rintro ⟨_, _, hs⟩; rw [hknSome] at hs
                   exact hnmEq (by rw [Option.some.inj hs]; simp)
                 rw [ite_eq_right hneS] at hpr
@@ -2129,15 +2160,15 @@ theorem lk_env_erase_core_wp (Γ : Env)
                   ⟨bv64_and_mask_lt hcap0 hpow, by dsimp only; rw [hs1]; omega,
                    by dsimp only; rw [hs1]; exact hpr⟩ (by rw [sep_emp])
                 clear ih; sym => fsteps
-        · have hneS : ¬ (curS.state = 1#64 ∧ curS.hash = h0 ∧ kns idx.toNat = some qnm) :=
-            fun ⟨a, b, _⟩ => hst1 ⟨a, b⟩
+        · have hneS : ¬ ((curS.state &&& 3#64) = 1#64 ∧ curS.hash = h0 ∧
+              kns idx.toNat = some qnm) := fun ⟨a, b, _⟩ => hst1 ⟨a, b⟩
           rw [ite_eq_right hneS] at hpr
           have hnext := ih ((idx + 1#64) &&& mask, step + 1#64) m
             (by dsimp only; rw [hs1]; omega)
             ⟨bv64_and_mask_lt hcap0 hpow, by dsimp only; rw [hs1]; omega,
              by dsimp only; rw [hs1]; exact hpr⟩ (by rw [sep_emp])
           clear ih
-          by_cases hs1eq : curS.state = 1#64
+          by_cases hs1eq : (curS.state &&& 3#64) = 1#64
           · have hhn : curS.hash ≠ h0 := fun hh => hst1 ⟨hs1eq, hh⟩; sym => fsteps
           · sym => fsteps
       · have hult : step.ult cap = false := by simp [BitVec.ult, hslt]

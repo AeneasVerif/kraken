@@ -8,6 +8,7 @@ public import LeanQbe.T.Flat
 public import LeanQbe.T.Module
 public import LeanQbe.T.WP
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.FlatInterp
@@ -20,6 +21,7 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -63,6 +65,7 @@ open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.LeanKernel.Runtime
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -463,6 +466,10 @@ extern u64 lk_nat_from_u64(LkRuntime *rt, u64 n);
 extern u64 lk_finish_mpz_limbs(LkRuntime *rt, u64 lp, u64 nlimbs);
 extern u64 lk_cinfo_name(u64 ci);
 extern u64 lk_sf_env_find_local(BiPool *pool, LkEnv *env, u64 name);
+extern u32 lk_env_clean_valid(LkEnv *env);
+extern u32 lk_env_is_entry_clean(BiPool *pool, LkEnv *env, u64 name);
+extern u32 lk_env_pins_cache_hit(LkEnv *env, u64 pins_ptr, u64 num_pins);
+extern void lk_env_pins_cache_set(LkEnv *env, u64 pins_ptr, u64 num_pins);
 extern u32 lk_ro_is_ptr(u64 o);
 extern u32 lk_ro_obj_tag(u64 o);
 extern u64 lk_ro_ctor_get(u64 o, u32 i);
@@ -581,6 +588,12 @@ u32 lk_sf_check_expr_std3(LkRuntime *rt, LkEnv *env, u64 proof_o) {
   if (lk_ro_is_ptr(proof_o) == 0u || lk_ro_expr_is_ground(proof_o) == 0u) {
     return 0u;
   }
+  /* [STD3-CLEAN-CACHE] O(1) top-level const fast path when clean_valid == 1. */
+  if (lk_env_clean_valid(env) != 0u && lk_ro_obj_tag(proof_o) == 4u &&
+      lk_ro_ctor_get(proof_o, 1u) == 1ULL &&
+      lk_env_is_entry_clean((BiPool *)0ULL, env, lk_ro_ctor_get(proof_o, 0u)) != 0u) {
+    return 1u;
+  }
   /* Single 13408-byte scratch slab:
    * +0:     LkSfPgScratch (80 B)
    * +80:    expr_stk[256] (2048 B)
@@ -655,6 +668,11 @@ u32 lk_sf_check_expr_std3(LkRuntime *rt, LkEnv *env, u64 proof_o) {
       break;
     }
     u64 nm = seen_names[item];
+    /* [STD3-CLEAN-CACHE] O(1) leaf pruning for already-clean constants when clean_valid == 1. */
+    if (lk_env_is_entry_clean((BiPool *)0ULL, env, nm) != 0u) {
+      seen_state[item] = 2ULL;
+      continue;
+    }
     u64 ci = lk_sf_env_find_local((BiPool *)0ULL, env, nm);
     if (ci == 0ULL || lk_ro_cinfo_is_safe_decl(ci) == 0u) {
       ok = 0u;
@@ -716,6 +734,10 @@ u32 lk_sf_verify_env_pinned(
   if ((u64)pins == 0ULL || num_pins == 0ULL) {
     return 0u;
   }
+  /* [STD3-CLEAN-CACHE] O(1) monotonic EnvPinned cache hit keyed on (pins, num_pins). */
+  if (lk_env_pins_cache_hit(env, (u64)pins, num_pins) != 0u) {
+    return 1u;
+  }
   u64 raw = c0_mheap_malloc(&rt->mh, 2072ULL);
   if (raw == 0ULL) {
     return 0u;
@@ -739,6 +761,10 @@ u32 lk_sf_verify_env_pinned(
     i = i + 1ULL;
   }
   c0_mheap_free(&rt->mh, raw);
+  /* [STD3-CLEAN-CACHE] Cache verified EnvPinned monotonically when clean_valid == 1. */
+  if (ok != 0u) {
+    lk_env_pins_cache_set(env, (u64)pins, num_pins);
+  }
   return ok;
 }
 

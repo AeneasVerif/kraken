@@ -109,6 +109,9 @@ structure FullKernelObjSpec where
   , "lk_fk_infer", "lk_fk_check", "lk_fk_add_decl_lim", "lk_fk_add_decl"
   , "lk_tc_accel_dispatch", "lk_tc_unfold_definition"
   , "lk_cpp0_accel_hooks_init", "lk_cpp0_mk_res_ok_pair_expr"
+  , "lk_env_clean_valid", "lk_env_invalidate_clean", "lk_env_is_entry_clean"
+  , "lk_env_find_clean_cinfo", "lk_env_pins_cache_hit", "lk_env_pins_cache_set"
+  , "lk_env_const_proof_fastpath", "lk_verify_module_clean_hints"
   ]
 
 /-- Expected ELF64 `e_machine` code (`62` for x86-64, `183` for AArch64). -/

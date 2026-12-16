@@ -845,7 +845,7 @@ theorem lk_ind_check_no_nested_aux_wp_sound (Γ : Env)
 @[expose] def LkEnvSlotsRefines (slots : List LkEnvSlot) (kns : Nat → Option LkName)
     (cinfoAt : Nat → Option LkConstInfo) (cap : BitVec 64) (env : LkEnv) : Prop :=
   (∀ i j (hi : i < slots.length) (hj : j < slots.length),
-    slots[i].state = 1#64 → slots[j].state = 1#64 → kns i = kns j → i = j) ∧
+    (slots[i].state &&& 3#64) = 1#64 → (slots[j].state &&& 3#64) = 1#64 → kns i = kns j → i = j) ∧
   (∀ nm : LkName, lkEnvSlotsLookup slots kns cinfoAt cap nm = env.find? nm)
 
 end
@@ -854,7 +854,7 @@ private theorem lkEnvFindSlot_some_props {slots : List LkEnvSlot} {kns : Nat →
     {h : BitVec 64} {qnm : LkName} {mask : BitVec 64} :
     ∀ {idx : BitVec 64} {fuel j : Nat},
       lkEnvFindSlot slots kns h qnm mask idx fuel = some j →
-      ∃ hj : j < slots.length, slots[j].state = 1#64 ∧ kns j = some qnm := by
+      ∃ hj : j < slots.length, (slots[j].state &&& 3#64) = 1#64 ∧ kns j = some qnm := by
   intro idx fuel; induction fuel generalizing idx with
   | zero => intro _ hf; simp [lkEnvFindSlot] at hf
   | succ f ih =>
@@ -863,10 +863,10 @@ private theorem lkEnvFindSlot_some_props {slots : List LkEnvSlot} {kns : Nat →
     | none => rw [hg] at hf; cases hf
     | some s =>
       rw [hg] at hf; dsimp only at hf
-      by_cases hs0 : s.state = 0#64
+      by_cases hs0 : (s.state &&& 3#64) = 0#64
       · rw [ite_eq_left hs0] at hf; cases hf
       rw [ite_eq_right hs0] at hf
-      by_cases hm : s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm
+      by_cases hm : (s.state &&& 3#64) = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm
       · rw [ite_eq_left hm] at hf; cases hf
         have hlt : idx.toNat < slots.length := by
           cases Nat.lt_or_ge idx.toNat slots.length with
@@ -877,7 +877,7 @@ private theorem lkEnvFindSlot_some_props {slots : List LkEnvSlot} {kns : Nat →
       · rw [ite_eq_right hm] at hf; exact ih hf
 
 private theorem lkEnvFindSlot_set_tomb_ne {slots : List LkEnvSlot} {kns : Nat → Option LkName}
-    {j : Nat} (hj : j < slots.length) (hst : slots[j].state = 1#64) {qnm nm : LkName}
+    {j : Nat} (hj : j < slots.length) (hst : (slots[j].state &&& 3#64) = 1#64) {qnm nm : LkName}
     (hkj : kns j = some qnm) (hne : nm ≠ qnm) {h mask : BitVec 64} :
     ∀ (idx : BitVec 64) (fuel : Nat),
       lkEnvFindSlot (slots.set j LkEnvSlot.tomb) kns h nm mask idx fuel =
@@ -890,9 +890,9 @@ private theorem lkEnvFindSlot_set_tomb_ne {slots : List LkEnvSlot} {kns : Nat �
     · subst heq
       rw [List.getElem?_eq_getElem (by simp; exact hj), List.getElem_set_self,
         List.getElem?_eq_getElem hj]; dsimp only
-      have ht0 : LkEnvSlot.tomb.state ≠ 0#64 := by decide
-      have ht1 : LkEnvSlot.tomb.state ≠ 1#64 := by decide
-      have hs0 : slots[idx.toNat].state ≠ 0#64 := by rw [hst]; decide
+      have ht0 : (LkEnvSlot.tomb.state &&& 3#64) ≠ 0#64 := by decide
+      have ht1 : (LkEnvSlot.tomb.state &&& 3#64) ≠ 1#64 := by decide
+      have hs0 : (slots[idx.toNat].state &&& 3#64) ≠ 0#64 := by rw [hst]; decide
       have hkne : kns idx.toNat ≠ some nm := by
         rw [hkj]; intro he; exact hne (Option.some.inj he).symm
       rw [ite_eq_right ht0, ite_eq_right (fun h => ht1 h.1),
@@ -903,17 +903,17 @@ private theorem lkEnvFindSlot_set_tomb_ne {slots : List LkEnvSlot} {kns : Nat �
       | none => rfl
       | some s =>
         dsimp only
-        by_cases hs0 : s.state = 0#64; · rw [ite_eq_left hs0, ite_eq_left hs0]
+        by_cases hs0 : (s.state &&& 3#64) = 0#64; · rw [ite_eq_left hs0, ite_eq_left hs0]
         rw [ite_eq_right hs0, ite_eq_right hs0]
-        by_cases hm : s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some nm
+        by_cases hm : (s.state &&& 3#64) = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some nm
         · rw [ite_eq_left hm, ite_eq_left hm]
         · rw [ite_eq_right hm, ite_eq_right hm]; exact ih _
 
 private theorem lkEnvFindSlot_set_tomb_eq {slots : List LkEnvSlot} {kns : Nat → Option LkName}
-    {j : Nat} (hj : j < slots.length) (hst : slots[j].state = 1#64) {qnm : LkName}
+    {j : Nat} (hj : j < slots.length) (hst : (slots[j].state &&& 3#64) = 1#64) {qnm : LkName}
     (hkj : kns j = some qnm)
     (hUniq : ∀ a b (ha : a < slots.length) (hb : b < slots.length),
-      slots[a].state = 1#64 → slots[b].state = 1#64 → kns a = kns b → a = b)
+      (slots[a].state &&& 3#64) = 1#64 → (slots[b].state &&& 3#64) = 1#64 → kns a = kns b → a = b)
     {h mask : BitVec 64} :
     ∀ (idx : BitVec 64) (fuel : Nat),
       lkEnvFindSlot (slots.set j LkEnvSlot.tomb) kns h qnm mask idx fuel = none := by
@@ -924,17 +924,17 @@ private theorem lkEnvFindSlot_set_tomb_eq {slots : List LkEnvSlot} {kns : Nat �
     by_cases heq : idx.toNat = j
     · subst heq
       rw [List.getElem?_eq_getElem (by simp; exact hj), List.getElem_set_self]; dsimp only
-      have ht0 : LkEnvSlot.tomb.state ≠ 0#64 := by decide
-      have ht1 : LkEnvSlot.tomb.state ≠ 1#64 := by decide
+      have ht0 : (LkEnvSlot.tomb.state &&& 3#64) ≠ 0#64 := by decide
+      have ht1 : (LkEnvSlot.tomb.state &&& 3#64) ≠ 1#64 := by decide
       rw [ite_eq_right ht0, ite_eq_right (fun h => ht1 h.1)]; exact ih _
     · rw [List.getElem?_set_ne (Ne.symm heq)]
       cases hg : slots[idx.toNat]? with
       | none => rfl
       | some s =>
         dsimp only
-        by_cases hs0 : s.state = 0#64; · rw [ite_eq_left hs0]
+        by_cases hs0 : (s.state &&& 3#64) = 0#64; · rw [ite_eq_left hs0]
         rw [ite_eq_right hs0]
-        have hno : ¬ (s.state = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm) := by
+        have hno : ¬ ((s.state &&& 3#64) = 1#64 ∧ s.hash = h ∧ kns idx.toNat = some qnm) := by
           rintro ⟨hs1, _, hk⟩
           have hlt : idx.toNat < slots.length := by
             cases Nat.lt_or_ge idx.toNat slots.length with

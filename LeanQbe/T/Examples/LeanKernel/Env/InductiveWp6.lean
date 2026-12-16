@@ -661,7 +661,10 @@ public section
       cTryV Γc "lean__add_inductive_fn__mk_rec_infos" t2 (rt, self, ()) rb <|
       cTryV Γc "lean__add_inductive_fn__declare_recursors" t2 (rt, self, ()) rb <|
       cTryV Γc "lean__add_inductive_fn__check_recursors" t2 (rt, self, ()) rb <|
-        fun m' => Q (true, 0#32, ()) m') m0) m
+      mRd64 (self + 8#64) fun pool2 => mRd64 (self + 16#64) fun env2 =>
+      mRd64 (self + 240#64) fun addD => mRd64 (self + 248#64) fun addSz =>
+      cCall Γc "lk_env_update_clean_induct_block" t5 [i32] (rt, pool2, env2, addD, addSz, ())
+        (fun _ m' => Q (true, 0#32, ()) m')) m0) m
 
 theorem lean__add_inductive_fn__run_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     ∀ xs m Q X, lkAddIndRunSpec Γc xs m Q X →
@@ -676,6 +679,8 @@ theorem lean__add_inductive_fn__run_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     clear hm1 hm2 hm4
     crun_rc hsub h; crun_v hsub h; crun_v hsub h; crun_rc hsub h; crun_rc hsub h; crun_rc hsub h
     crun_v hsub h; crun_v hsub h; crun_v hsub h; crun_v hsub h; crun_v hsub h; crun_v hsub h
+    cmrd h pool2; cmrd h env2; cmrd h addD; cmrd h addSz
+    refine wp_cCall hsub h ?_; clear h; rintro _ _ h
     sym => fsteps
 
 /-! ## 3. `lean__add_inductive_fn__declare_recursors` FrameCalc WP -/

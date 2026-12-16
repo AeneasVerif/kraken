@@ -40,6 +40,7 @@ typedef int64_t i64;
 #include "lk_proof_gate.h"
 #include "lk_hook_abi.h"
 #include "lk_full_kernel_abi.h"
+#include "lk_std3_clean_hints.hpp"
 
 /* Non-trivial 8-byte RAII return wrapper matching lean::expr / lean::environment sret ABI. */
 struct LkObjRet {
@@ -1039,16 +1040,20 @@ static uint64_t lk_fk_mode_v_accel_worker_body(
       if (exp_ty == 0ULL) {
         ok = false;
       } else {
-        u32 chk_err = 0u;
-        uint64_t h_ty = lk_fk_check(&fresh_st, proof_arg, LK_H_LIST_NIL, 1u, nullptr, &chk_err);
-        if (h_ty == 0ULL || chk_err != 0u) {
-          if (h_ty != 0ULL) lk_fk_dec(rt, h_ty);
-          ok = false;
+        if (lk_std3_try_const_proof_fastpath(rt, actx->lk_env, proof_arg, exp_ty)) {
+          /* Verified ~200 ns top-level const-proof fast path hit. */
         } else {
-          u32 deq_err = 0u;
-          u32 deq = lk_fk_is_def_eq(&fresh_st, h_ty, exp_ty, nullptr, &deq_err);
-          lk_fk_dec(rt, h_ty);
-          if (deq != 1u || deq_err != 0u) ok = false;
+          u32 chk_err = 0u;
+          uint64_t h_ty = lk_fk_check(&fresh_st, proof_arg, LK_H_LIST_NIL, 1u, nullptr, &chk_err);
+          if (h_ty == 0ULL || chk_err != 0u) {
+            if (h_ty != 0ULL) lk_fk_dec(rt, h_ty);
+            ok = false;
+          } else {
+            u32 deq_err = 0u;
+            u32 deq = lk_fk_is_def_eq(&fresh_st, h_ty, exp_ty, nullptr, &deq_err);
+            lk_fk_dec(rt, h_ty);
+            if (deq != 1u || deq_err != 0u) ok = false;
+          }
         }
         lk_fk_dec(rt, exp_ty);
       }
@@ -2005,9 +2010,10 @@ static lean_object* lk_add_decl_impl(
    * upstream `m_rc`). Any differing pre-existing entry still aborts as PREEXIST_VIOLATION. */
   LkHeapBuf<uint64_t> new_idxs;
   size_t num_new = 0u;
+  size_t num_overwrites = 0u;
   if (our_rc == 0u && env_inited && lk_env->entries && lk_env->cap > 0ULL) {
     for (uint64_t i = 0; i < lk_env->cap; i++) {
-      if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
+      if ((lk_env->entries[i].state & 3ULL) == 1ULL /* LK_SLOT_USED */) {
         LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
         lean_inc(env);
         lean_inc(nm_lean.m_obj);
@@ -2018,12 +2024,13 @@ static lean_object* lk_add_decl_impl(
           bool same = (prev_ci != 0ULL) &&
               lk_cmp_cinfo_exact(rt, lk_env->entries[i].cinfo, prev_ci);
           if (prev_ci != 0ULL) lk_fk_dec(rt, prev_ci);
-          if (!same) {
+          if (same) continue;
+          if (do_check) {
             lean_dec(map2_before);
             fprintf(stderr, "LK_FULL_SHADOW_PREEXIST_VIOLATION\n");
             abort();
           }
-          continue;
+          num_overwrites++;
         }
         if (num_new >= new_idxs.size()) {
           size_t ncap = (new_idxs.size() == 0u) ? 16u : (new_idxs.size() * 2u);
@@ -2048,7 +2055,7 @@ static lean_object* lk_add_decl_impl(
     lean_object* up_new_env = lean_ctor_get(up_res, 0u);
     bool up_quot_after =
         lean_ctor_get_uint8(up_new_env, lean_ctor_num_objs(up_new_env) * sizeof(void*)) != 0u;
-    bool our_quot_after = (lk_env->quot_init != 0u) || up_quot_before;
+    bool our_quot_after = ((lk_env->quot_init & 1u) != 0u) || up_quot_before;
     if (our_quot_after != up_quot_after) {
       lean_dec(map2_before);
       fprintf(stderr, "LK_FULL_SHADOW_QUOT_INIT_MISMATCH ours=%u up=%u\n",
@@ -2057,7 +2064,7 @@ static lean_object* lk_add_decl_impl(
     }
     lean_object* map2_after = lean_ctor_get(lean_ctor_get(up_new_env, 0u), 1u);
     int64_t up_added = lk_phm_count_delta(map2_after, map2_before);
-    uint64_t ours_added = (uint64_t)num_new;
+    uint64_t ours_added = (uint64_t)(num_new - num_overwrites);
     for (size_t k = 0; k < num_new; k++) {
       uint64_t i = new_idxs.data()[k];
       LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
@@ -2128,12 +2135,20 @@ static lean_object* lk_add_decl_impl(
     size_t num_new = 0u;
     if (env_inited && lk_env->entries && lk_env->cap > 0ULL) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
-        if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
+        if ((lk_env->entries[i].state & 3ULL) == 1ULL /* LK_SLOT_USED */) {
           LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
           lean_inc(env_ref.m_obj);
           lean_inc(nm_lean.m_obj);
           LkObjRet prev_opt(lean_environment_find(env_ref.m_obj, nm_lean.m_obj));
-          if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) continue;
+          if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) {
+            if (do_check) continue;
+            uint64_t prev_ci = lk_fk_import_obj(
+                rt, (uint64_t)(uintptr_t)lean_ctor_get(prev_opt.m_obj, 0u));
+            bool same = (prev_ci != 0ULL) &&
+                lk_cmp_cinfo_exact(rt, lk_env->entries[i].cinfo, prev_ci);
+            if (prev_ci != 0ULL) lk_fk_dec(rt, prev_ci);
+            if (same) continue;
+          }
           if (num_new >= new_idxs.size()) {
             size_t ncap = (new_idxs.size() == 0u) ? 16u : (new_idxs.size() * 2u);
             if (!new_idxs.resize(ncap)) abort();

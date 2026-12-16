@@ -147,7 +147,7 @@ public section
   , ⟨"lk_ctor_val_cidx", t1, t1⟩, ⟨"lk_ctor_val_nparams", t1, t1⟩
   , ⟨"lk_ctor_val_nfields", t1, t1⟩, ⟨"lk_ctor_val_mk", t6, t1⟩
   , ⟨"lk_ctor_val_is_unsafe", t1, [i32]⟩, ⟨"lk_ctor_val_set_unsafe", [i64, i32], t1⟩
-  , ⟨"lk_cinfo_mk_ctor", t2, t1⟩ ]
+  , ⟨"lk_cinfo_mk_ctor", t2, t1⟩, ⟨"lk_env_update_clean_induct_block", t5, [i32]⟩ ]
 
 /-- Closed `25/25` `InductiveNested` module covering 100% of `lkIndNested_fns`. -/
 @[expose] def lkIndNestedAllMod : LeanQbe.T.Module :=
