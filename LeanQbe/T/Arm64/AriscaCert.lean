@@ -127,9 +127,9 @@ theorem ariscaArm64_bounds_le :
     ariscaArm64Cert.bounds.all (fun p => Nat.ble p.2 720) = true := by
   t_kernel_rfl
 
-/-- Exact AAPCS64 Arm64 stack bound (`720` bytes) for top-level `"arisca_check_bytes"`. -/
+/-- Exact AAPCS64 Arm64 stack bound (`688` bytes) for top-level `"arisca_check_bytes"`. -/
 theorem ariscaArm64_entry_bound :
-    ariscaArm64Cert.bound "arisca_check_bytes" = 720 :=
+    ariscaArm64Cert.bound "arisca_check_bytes" = 688 :=
   arisca_entry_bound_of_getElem arm64BenchAbi ariscaArm64Cert (by t_kernel_rfl)
 
 /-- Every function's stack bound in `ariscaArm64Cert` is at most `2048` bytes. -/
