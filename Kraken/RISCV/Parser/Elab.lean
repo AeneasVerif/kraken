@@ -1,5 +1,6 @@
 module
 
+import Kraken.RISCV.Parser.ToExpr
 public import Kraken.RISCV.Syntax
 public meta import Kraken.RISCV.Syntax
 public import Kraken.RISCV.Parser.Syntax
@@ -35,14 +36,6 @@ namespace Kraken.RISCV.Parser
 
 open Lean Meta Elab Kraken.Parser
 open Term hiding mkConst
-
-deriving instance Lean.ToExpr for MemWidth
-deriving instance Lean.ToExpr for Reg
-deriving instance Lean.ToExpr for ConstExpr
-deriving instance Lean.ToExpr for MemExpr
-deriving instance Lean.ToExpr for AmoOp
-deriving instance Lean.ToExpr for Operation
-deriving instance Lean.ToExpr for Instr
 
 public section
 
