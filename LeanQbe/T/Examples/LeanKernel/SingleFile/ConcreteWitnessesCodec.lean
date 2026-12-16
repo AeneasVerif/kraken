@@ -35,36 +35,20 @@ meta import LeanQbe.T.Native.Std3Guard
 # Pure-Lean `LKSF` & `LKMV` Wire Codecs & Declarative-CIC Step Builders
 
 Pure-Lean (`<= std3`, `#assert_std3`, `0` ISA imports, `0` `sorry`, `0` `maxHeartbeats`, `0`
-custom axioms) concrete non-vacuity witness data, exact wire-format decoders, pure-model
-`LkSingleFileSeqB (≤ 8)` / `LkSingleFileSeqStd3` soundness proofs, and plug-and-play
-`RoCodeImage.Spec` / `CodeImage.Spec` instantiation helpers ready for
-`lkSf{X64,Arm64}_spec_of_entries_{plain,modeV}`:
+custom axioms) wire codecs, symbolic round-trip proofs, and declarative-CIC step builders backing
+`LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnesses`:
 
 1. **Exact Pure-Lean Wire Decoders (`decodeLksfStream`, `decodeLkmvBlob`, `sfDeclsOf`)**:
    - Byte-for-byte mirror of `SingleFile/Decode.lean`'s `lk_sf_decode_file` (`LKSF`, `0x46534B4C`)
-     and `lk_sf_decode_mode_v_blob` (`LKMV`, `u64 total_len` + `0x564D4B4C`).
-2. **Concrete Witness 1 (Plain Mode, `trusted_mv_ptr = 0`, `lkSfArenaAbi`)**:
-   - `sfWitness1Bytes` (byte-for-byte identical to `sfStreamValid7`: `False`, `True`, `Bool`,
-     `idBool`, `appIdBool`, `idProp`, `idProp_true`) and `sfWitness1Ins := #[sfWitness1Bytes]`.
-   - Proves `sfWitness1_dom_true`, `sfWitness1_decode_ok` (`sfWitness1Decls ≠ []`, contains
-     `False : Prop`), `sfWitness1_seqB8` (`0` extra hyps beyond `std3`), and `sfWitness1_seqStd3`.
-3. **Concrete Witness 2 (Live Mode-V JIT Mode, `trusted_mv_ptr = .ptr 1`, `lkSfArenaAbiModeV`,
-   `progCopyXor -> (4, sampleOutBuf)`, `False : Prop`)**:
-   - Untrusted `sfWitness2FileBytes` (`ins[0]`: `False`, `Nat`, `Pair`, `Eq.{u}`, `CallSafe`,
-     `evalWpLqb0`, `test_copyxor`) strictly separated from caller-owned trusted `sfWitness2MvBytes`
-     (`ins[1]`: exact 8-byte LE `total_len` + `LKMV` magic + heads + `evalWpLqb0` pin).
-   - Proves `sfWitness2_modeVDom_true`, `sfWitness2_decode_ok`, `sfWitness2_mv_decode_ok`,
-     `sfWitness2_seqB8` (with `e'.constants stdFalseName = some ⟨0, .sort .zero⟩` AND exact pin
-     match `∀ p ∈ sfWitness2MvSpec.pins, lk'.find? p.name = some p.expected`),
-     `sfWitness2_seqStd3`, AND `sfWitness2_faithful_copyXor_coupled` (coupling `WT28`'s
-     `exists_faithful_lqb0_{bounded8,unbounded}`, genuine inhabitation of `CallSafeWithin` for
-     `progCopyXor` in `envFaithfulLqb0`, and zero-SFI `JitWpBackend` agreement!).
-4. **Plug-and-Play Native `img.Spec` Instantiation Helpers**:
-   - `lkSf_roSpec_nonvacuity_at`, `lkSf_roSpec_plain_witness1_corollaries`,
-     `lkSf_roSpec_modeV_witness2_corollaries`, and `lkSf_roSpec_dual_witnesses_corollaries`
-     (plus `CodeImage.Spec` counterparts) immediately deriving `¬ img.Spec ... False`,
-     `∃ obs, img.Returns ...`, `declsOf ins ≠ []`, `False` unprovability, `TcCheckRule`
-     rejection, and `JitWp` soundness whenever `obs.rc = 0#64`!
+     and `lk_sf_decode_mode_v_blob` (`LKMV`, `u64 total_len` + `0x564D4B4C`), including the active
+     Lean `4.38.0` 7-flag `InductiveVal` pin (`pk == 2`) and `ConstructorVal` pin (`pk == 3`) ABIs.
+2. **Symbolic Encoders & Exact Round-Trip Theorems (`encLksfStream`, `encLkmvBlob`)**:
+   - Supports arbitrary large `Nat` literals (e.g. `encodeMod0 progCopyXor`) without unfolding them
+     in `decide`, plus `defn` (`pk == 1`), `induct` (`pk == 2`), and `ctor` (`pk == 3`) pins.
+3. **Declarative-CIC Step Builders & `trNatLit` Helpers**:
+   - Reusable `sf_addInduct1_step`, `sf_addDefn_step`, `sf_addThm_step`, `sf_const0`, `sf_constB0`,
+     and `trNatLit_{wf,hasConst,instL,liftN,inst}` lemmas targeting both `LkSingleFileStepB (≤ 8)`
+     and `LkSingleFileStepStd3`.
 -/
 
 set_option autoImplicit false
@@ -243,6 +227,7 @@ structure LkSfModeVBlob where
   let (hk, bs1) ← sfDecU8 bs; let (hh, bs2) ← sfDecU32 bs1
   if hk == 0 then some (.opaqueHint, bs2) else if hk == 1 then some (.abbrevHint, bs2)
   else if hk == 2 then some (.regularHint (BitVec.ofNat 32 hh), bs2) else none
+-- Strict fail-closed tag decoding (`> 2` / `> 3` -> `none`), matching `SingleFile/Decode.lean`.
 @[expose] def sfDecSafety : Nat → Option LkDefSafety
   | 0 => some .unsafeDef | 1 => some .safeDef | 2 => some .partialDef | _ => none
 @[expose] def sfDecQuotKind : Nat → Option LkQuotKind
@@ -349,9 +334,12 @@ directly pluggable into `LkSingleFileNativePost{B8,Std3,ModeV}` and
     let (all, bs7) ← sfDecIdxList names bs6; let (cts, bs8) ← sfDecIdxList names bs7
     let (nn, bs9) ← sfDecU64 bs8; let (fl, bs10) ← sfDecU8 bs9
     let iv : LkInductiveVal :=
-      { toConstantVal := cv, numParams := np, numIndices := nidx, all := all, ctors := cts,
-        numNested := nn, isRec := (fl &&& 1) != 0, isUnsafe := (fl &&& 2) != 0,
-        isReflexive := (fl &&& 4) != 0 }
+      { toConstantVal := cv, numParams := np, numIndices := nidx, all := all, ctors := cts
+      , numNested := nn
+      , isRec := (fl &&& 1) != 0, isUnsafe := (fl &&& 2) != 0
+      , isImpredicative := (fl &&& 4) != 0, isK := (fl &&& 8) != 0
+      , hasProjections := (fl &&& 16) != 0, hasEta := (fl &&& 32) != 0
+      , hasLargeElim := (fl &&& 64) != 0, isReflexive := false }
     some ({ name := nm, pinKind := pk, expected := .inductInfo iv }, bs10)
   else if pk == 3 then
     let (indI, bs5) ← sfDecU32 bs4; let indNm ← names[indI]?
@@ -463,16 +451,19 @@ inductive SfDeclEnc where
       sfPu32 ni ++ sfPu32 ti ++ sfPu32 ctors.length ++
       ctors.flatMap fun (cni, cti) => sfPu32 cni ++ sfPu32 cti
 
-structure SfPinDefnEnc where
-  ni  : Nat
-  lps : List Nat
-  ti  : Nat
-  vi  : Nat
-  hk  : Nat
-  hh  : Nat
-  saf : Nat
-@[expose] def sfEncPinDefn (p : SfPinDefnEnc) : List UInt8 :=
-  sfPu8 1 ++ sfEncCval p.ni p.lps p.ti ++ sfPu32 p.vi ++ sfPu8 p.hk ++ sfPu32 p.hh ++ sfPu8 p.saf
+inductive SfPinEnc where
+  | defn (ni : Nat) (lps : List Nat) (ti vi hk hh saf : Nat)
+  | induct (ni : Nat) (lps : List Nat) (ti np nidx : Nat) (all cts : List Nat) (nn fl : Nat)
+  | ctor (ni : Nat) (lps : List Nat) (ti indI cidx np nf iu : Nat)
+@[expose] def sfEncPin : SfPinEnc → List UInt8
+  | .defn ni lps ti vi hk hh saf =>
+    sfPu8 1 ++ sfEncCval ni lps ti ++ sfPu32 vi ++ sfPu8 hk ++ sfPu32 hh ++ sfPu8 saf
+  | .induct ni lps ti np nidx all cts nn fl =>
+    sfPu8 2 ++ sfEncCval ni lps ti ++ sfPu64 np ++ sfPu64 nidx ++
+    sfPidxList all ++ sfPidxList cts ++ sfPu64 nn ++ sfPu8 fl
+  | .ctor ni lps ti indI cidx np nf iu =>
+    sfPu8 3 ++ sfEncCval ni lps ti ++ sfPu32 indI ++ sfPu64 cidx ++ sfPu64 np ++ sfPu64 nf ++
+    sfPu8 iu
 
 structure SfModeVEnc where
   rslWpName    : Nat := lkSfNoIdx
@@ -481,7 +472,7 @@ structure SfModeVEnc where
   prodMkHead   : Nat := lkSfNoIdx
   csWithinHead : Nat := lkSfNoIdx
   csHead       : Nat := lkSfNoIdx
-  pins         : List SfPinDefnEnc := []
+  pins         : List SfPinEnc := []
 
 /-- Encode an untrusted flat `LKSF` declaration stream (`ins[0]`, ZERO Mode-V fields). -/
 @[expose] def encLksfStream (names : List SfNameEnc) (levels : List SfLevelEnc)
@@ -501,7 +492,7 @@ by exact 8-byte LE `total_len` + `LKMV` magic + self-contained object tables + h
     names.flatMap sfEncName ++ levels.flatMap sfEncLevel ++ exprs.flatMap sfEncExpr ++
     sfPu32 mv.rslWpName ++ sfPu32 mv.evalWpName ++ sfPu32 mv.resOkHead ++
     sfPu32 mv.prodMkHead ++ sfPu32 mv.csWithinHead ++ sfPu32 mv.csHead ++
-    mv.pins.flatMap sfEncPinDefn
+    mv.pins.flatMap sfEncPin
   sfPu64 (payload.length + 8) ++ payload
 
 end
@@ -620,6 +611,26 @@ public theorem trNatLit_hasConst (p : VName → Bool) (h0 : p vNameNatZero = fal
     (hs : p vNameNatSucc = false) : ∀ n : Nat, (trNatLit n).hasConst p = false
   | 0 => h0
   | n + 1 => by simp [trNatLit, vNatSucc, VExpr.hasConst, hs, trNatLit_hasConst p h0 hs n]
+
+public theorem trNatLit_instL (ls : List VLevel) : ∀ n : Nat, (trNatLit n).instL ls = trNatLit n
+  | 0 => rfl
+  | n + 1 => by simp [trNatLit, vNatSucc, VExpr.instL, trNatLit_instL ls n]
+
+public theorem trNatLit_liftN (d k : Nat) : ∀ n : Nat, (trNatLit n).liftN d k = trNatLit n
+  | 0 => rfl
+  | n + 1 => by simp [trNatLit, vNatSucc, VExpr.liftN, trNatLit_liftN d k n]
+
+public theorem trNatLit_inst (a : VExpr) (k : Nat) : ∀ n : Nat, (trNatLit n).inst a k = trNatLit n
+  | 0 => rfl
+  | n + 1 => by simp [trNatLit, vNatSucc, VExpr.inst, trNatLit_inst a k n]
+
+public theorem hTrNatLit_of_nat {env : SpecVEnv} {U : Nat} {Γ : List VExpr}
+    (hZero : env.constants vNameNatZero = some ⟨0, .const vNameNat []⟩)
+    (hSucc : env.constants vNameNatSucc =
+      some ⟨0, .forallE (.const vNameNat []) (.const vNameNat [])⟩) :
+    ∀ n : Nat, env.HasType U Γ (trNatLit n) (.const vNameNat [])
+  | 0 => sf_const0 hZero
+  | n + 1 => .appDF (sf_const0 hSucc) (hTrNatLit_of_nat hZero hSucc n)
 
 public theorem hTrNatLitB_of_nat {bud : VBudget} {env : SpecVEnv} {Γ : List VExpr}
     (hZero : env.constants vNameNatZero = some ⟨0, .const vNameNat []⟩)
@@ -753,6 +764,17 @@ public theorem sf_addInduct1_step
       LkSingleFileStepStd3 lkenv env
         (.inductDecl lps vd.numParams [lkIt] false) lkenv' env' ∧
       (∀ nm ci, lkenv.find? nm = some ci → lkenv'.find? nm = some ci) ∧
+      lkenv'.find? lkIt.name = some (.inductInfo
+        { toConstantVal := { name := lkIt.name, levelParams := lps, type := lkIt.type }
+        , numParams := vd.numParams, numIndices := vIt.indices.length
+        , all := [lkIt.name], ctors := lkIt.ctors.map LkConstructor.name
+        , numNested := 0, isRec := vd.isRec, isUnsafe := false, isReflexive := vd.isReflexive }) ∧
+      (∀ (ci : Nat) (lkC : LkConstructor) (vC : VInductCtor),
+        lkIt.ctors[ci]? = some lkC → vIt.ctors[ci]? = some vC →
+        lkenv'.find? lkC.name = some (.ctorInfo
+          { toConstantVal := { name := lkC.name, levelParams := lps, type := lkC.type }
+          , induct := lkIt.name, cidx := ci, numParams := vd.numParams
+          , numFields := vC.fields.length, isUnsafe := false })) ∧
       TrEnv' lkenv' env' ∧
       env.LE env' := by
   let env' := vd.addInduct env
@@ -984,7 +1006,7 @@ public theorem sf_addInduct1_step
   exact ⟨lkenv',
     ⟨hAddInd, hTr', Or.inr ⟨.induct vd, .induct hwfb hhooks⟩⟩,
     ⟨hAddInd, hTr', Or.inr ⟨.induct vd, trivial, hhooks, .induct hwf⟩⟩,
-    hPres, hTr', hle⟩
+    hPres, hFindInd, hFindCtor, hTr', hle⟩
 
 /-- Generic 0-uvar safe `defn` step builder yielding `LkSingleFileStepB (≤ 8)`,
 `LkSingleFileStepStd3`, `TrEnv'`, `bud.LE`, and `env.LE`. -/
@@ -1353,13 +1375,32 @@ public section
   let es ← sfEvalExprsAux ns ls exprs #[]
   decls.mapM (sfEvalDeclOne ns es)
 
-@[expose] def sfEvalPinDefn (names : Array LkName) (exprs : Array LkExpr)
-    (p : SfPinDefnEnc) : Option LkSfPinSpec := do
-  let cv ← sfEvalCval names exprs p.ni p.lps p.ti; let val ← exprs[p.vi]?
-  let hints ← sfEvalHints (p.hk % 256) p.hh; let safety ← sfDecSafety (p.saf % 256)
-  let dv : LkDefinitionVal :=
-    { toConstantVal := cv, value := val, hints := hints, safety := safety, all := [] }
-  some { name := cv.name, expected := .defnInfo dv, pinKind := 1 }
+@[expose] def sfEvalPin (names : Array LkName) (exprs : Array LkExpr) :
+    SfPinEnc → Option LkSfPinSpec
+  | .defn ni lps ti vi hk hh saf => do
+    let cv ← sfEvalCval names exprs ni lps ti; let val ← exprs[vi]?
+    let hints ← sfEvalHints (hk % 256) hh; let safety ← sfDecSafety (saf % 256)
+    let dv : LkDefinitionVal :=
+      { toConstantVal := cv, value := val, hints := hints, safety := safety, all := [] }
+    some { name := cv.name, expected := .defnInfo dv, pinKind := 1 }
+  | .induct ni lps ti np nidx all cts nn fl => do
+    let cv ← sfEvalCval names exprs ni lps ti
+    let allNm ← sfEvalIdxList names all; let ctsNm ← sfEvalIdxList names cts
+    let fl8 := fl % 256
+    let iv : LkInductiveVal :=
+      { toConstantVal := cv, numParams := np, numIndices := nidx, all := allNm, ctors := ctsNm
+      , numNested := nn
+      , isRec := (fl8 &&& 1) != 0, isUnsafe := (fl8 &&& 2) != 0
+      , isImpredicative := (fl8 &&& 4) != 0, isK := (fl8 &&& 8) != 0
+      , hasProjections := (fl8 &&& 16) != 0, hasEta := (fl8 &&& 32) != 0
+      , hasLargeElim := (fl8 &&& 64) != 0, isReflexive := false }
+    some { name := cv.name, expected := .inductInfo iv, pinKind := 2 }
+  | .ctor ni lps ti indI cidx np nf iu => do
+    let cv ← sfEvalCval names exprs ni lps ti; let indNm ← names[indI]?
+    let cv' : LkConstructorVal :=
+      { toConstantVal := cv, induct := indNm, cidx := cidx, numParams := np, numFields := nf
+      , isUnsafe := (iu % 256) != 0 }
+    some { name := cv.name, expected := .ctorInfo cv', pinKind := 3 }
 
 @[expose] def sfEvalLkmv (names : List SfNameEnc) (levels : List SfLevelEnc)
     (exprs : List SfExprEnc) (mv : SfModeVEnc) : Option LkSfModeVBlob := do
@@ -1371,7 +1412,7 @@ public section
   let rslNm ← sfOptTableGet ns mv.rslWpName; let evNm ← sfOptTableGet ns mv.evalWpName
   let roHd ← sfOptTableGet es mv.resOkHead; let pmHd ← sfOptTableGet es mv.prodMkHead
   let cwHd ← sfOptTableGet es mv.csWithinHead; let csHd ← sfOptTableGet es mv.csHead
-  let pins ← mv.pins.mapM (sfEvalPinDefn ns es)
+  let pins ← mv.pins.mapM (sfEvalPin ns es)
   some { rslWpName := rslNm, evalWpName := evNm, resOkHead := roHd, prodMkHead := pmHd
        , csWithinHead := cwHd, csHead := csHd, pins := pins }
 
@@ -1726,6 +1767,19 @@ theorem sfDecIndTypesAux_enc (names : Array LkName) (exprs : Array LkExpr)
             simp only [Option.map_some, sf_bind_some, sf_pure, ih hr]
             cases rest.mapM (sfEvalIndType names exprs) <;> rfl
 
+private theorem sfDecHints_enc (hk hh : Nat) (hhh : hh < 2 ^ 32) (r : List UInt8) :
+    sfDecHints (sfPu8 hk ++ (sfPu32 hh ++ r)) =
+      (sfEvalHints (hk % 256) hh).map (fun h => (h, r)) := by
+  unfold sfDecHints sfEvalHints
+  simp only [sfDecU8_pu8, sf_bind_some, sfDecU32_pu32 hh hhh]
+  by_cases h0 : (hk % 256 == 0) = true
+  · simp only [h0, ↓reduceIte, Option.map_some]
+  · by_cases h1 : (hk % 256 == 1) = true
+    · simp only [h0, h1, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+    · by_cases h2 : (hk % 256 == 2) = true
+      · simp only [h0, h1, h2, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+      · simp only [h0, h1, h2, Bool.false_eq_true, ↓reduceIte, Option.map_none]
+
 theorem sfDecDeclsAux_enc (names : Array LkName) (exprs : Array LkExpr)
     (decls : List SfDeclEnc)
     (hOK : ∀ d ∈ decls, match d with
@@ -1772,31 +1826,16 @@ theorem sfDecDeclsAux_enc (names : Array LkName) (exprs : Array LkExpr)
         cases exprs[vi]? with
         | none => rfl
         | some val =>
-          simp only [sf_bind_some, sfDecHints, sfDecU8_pu8, sfDecU32_pu32 hh h1.2.2.2.2.2]
-          unfold sfEvalHints
-          by_cases hk0 : (hk % 256 == 0) = true
-          · simp only [hk0, ↓reduceIte, sf_bind_some, sfDecU8_pu8]
+          simp only [sf_bind_some, sfDecHints_enc hk hh h1.2.2.2.2.2]
+          cases sfEvalHints (hk % 256) hh with
+          | none => rfl
+          | some hints =>
+            simp only [Option.map_some, sf_bind_some, sfDecU8_pu8]
             cases sfDecSafety (saf % 256) with
             | none => rfl
             | some safety =>
               simp only [sf_bind_some, sf_pure, ih hr]
               cases rest.mapM (sfEvalDeclOne names exprs) <;> rfl
-          · by_cases hk1 : (hk % 256 == 1) = true
-            · simp only [hk0, hk1, Bool.false_eq_true, ↓reduceIte, sf_bind_some, sfDecU8_pu8]
-              cases sfDecSafety (saf % 256) with
-              | none => rfl
-              | some safety =>
-                simp only [sf_bind_some, sf_pure, ih hr]
-                cases rest.mapM (sfEvalDeclOne names exprs) <;> rfl
-            · by_cases hk2 : (hk % 256 == 2) = true
-              · simp only [hk0, hk1, hk2, Bool.false_eq_true, ↓reduceIte, sf_bind_some,
-                  sfDecU8_pu8]
-                cases sfDecSafety (saf % 256) with
-                | none => rfl
-                | some safety =>
-                  simp only [sf_bind_some, sf_pure, ih hr]
-                  cases rest.mapM (sfEvalDeclOne names exprs) <;> rfl
-              · simp only [hk0, hk1, hk2, Bool.false_eq_true, ↓reduceIte]; rfl
     | thmDecl ni lps ti vi =>
       simp only [List.length_cons, List.flatMap_cons, List.append_assoc, sfEncDecl, sfDecDeclsAux,
         sfDecDeclOne, sfDecU8_pu8, sf_bind_some, show (2 % 256 == 4) = false from rfl,
@@ -1894,60 +1933,111 @@ theorem decodeLksfStream_encLksfStream (names : List SfNameEnc) (levels : List S
         cases decls.mapM (sfEvalDeclOne ns es) <;> rfl
 
 theorem sfDecPinsAux_enc (names : Array LkName) (exprs : Array LkExpr)
-    (pins : List SfPinDefnEnc)
-    (hOK : ∀ p ∈ pins, p.ni < 2 ^ 32 ∧ p.lps.length < 2 ^ 32 ∧ (∀ u ∈ p.lps, u < 2 ^ 32) ∧
-      p.ti < 2 ^ 32 ∧ p.vi < 2 ^ 32 ∧ p.hh < 2 ^ 32) (r : List UInt8) :
-    sfDecPinsAux names exprs pins.length (pins.flatMap sfEncPinDefn ++ r) =
-      (pins.mapM (sfEvalPinDefn names exprs)).map (fun out => (out, r)) := by
+    (pins : List SfPinEnc)
+    (hOK : ∀ p ∈ pins, match p with
+      | .defn ni lps ti vi _ hh _ => ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧
+          (∀ u ∈ lps, u < 2 ^ 32) ∧ ti < 2 ^ 32 ∧ vi < 2 ^ 32 ∧ hh < 2 ^ 32
+      | .induct ni lps ti np nidx all cts nn _ => ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧
+          (∀ u ∈ lps, u < 2 ^ 32) ∧ ti < 2 ^ 32 ∧ np < 2 ^ 64 ∧ nidx < 2 ^ 64 ∧
+          all.length < 2 ^ 32 ∧ (∀ u ∈ all, u < 2 ^ 32) ∧
+          cts.length < 2 ^ 32 ∧ (∀ u ∈ cts, u < 2 ^ 32) ∧ nn < 2 ^ 64
+      | .ctor ni lps ti indI cidx np nf _ => ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧
+          (∀ u ∈ lps, u < 2 ^ 32) ∧ ti < 2 ^ 32 ∧ indI < 2 ^ 32 ∧
+          cidx < 2 ^ 64 ∧ np < 2 ^ 64 ∧ nf < 2 ^ 64) (r : List UInt8) :
+    sfDecPinsAux names exprs pins.length (pins.flatMap sfEncPin ++ r) =
+      (pins.mapM (sfEvalPin names exprs)).map (fun out => (out, r)) := by
   induction pins with
   | nil => rfl
   | cons p rest ih =>
     have h1 := hOK p List.mem_cons_self
     have hr := fun x hx => hOK x (List.mem_cons_of_mem p hx)
-    simp only [List.length_cons, List.flatMap_cons, sfEncPinDefn, sfEncCval, List.append_assoc,
-      sfDecPinsAux, sfDecPinOne, sfDecU8_pu8, sf_bind_some, sfDecU32_pu32 p.ni h1.1,
-      show (1 % 256 == 0) = false from rfl, show (1 % 256 == 1) = true from rfl,
-      Bool.false_eq_true, ↓reduceIte, List.mapM_cons, sfEvalPinDefn, sfEvalCval]
-    cases names[p.ni]? with
-    | none => rfl
-    | some nm =>
-      simp only [sf_bind_some, sfDecIdxList_pidxList names p.lps h1.2.1 h1.2.2.1]
-      cases sfEvalIdxList names p.lps with
+    cases p with
+    | defn ni lps ti vi hk hh saf =>
+      simp only [List.length_cons, List.flatMap_cons, sfEncPin, sfEncCval, List.append_assoc,
+        sfDecPinsAux, sfDecPinOne, sfDecU8_pu8, sf_bind_some, sfDecU32_pu32 ni h1.1,
+        show (1 % 256 == 0) = false from rfl, show (1 % 256 == 1) = true from rfl,
+        Bool.false_eq_true, ↓reduceIte, List.mapM_cons, sfEvalPin, sfEvalCval]
+      cases names[ni]? with
       | none => rfl
-      | some ls =>
-        simp only [Option.map_some, sf_bind_some, sfDecU32_pu32 p.ti h1.2.2.2.1]
-        cases exprs[p.ti]? with
+      | some nm =>
+        simp only [sf_bind_some, sfDecIdxList_pidxList names lps h1.2.1 h1.2.2.1]
+        cases sfEvalIdxList names lps with
         | none => rfl
-        | some ty =>
-          simp only [sf_bind_some, sfDecU32_pu32 p.vi h1.2.2.2.2.1]
-          cases exprs[p.vi]? with
+        | some ls =>
+          simp only [Option.map_some, sf_bind_some, sfDecU32_pu32 ti h1.2.2.2.1]
+          cases exprs[ti]? with
           | none => rfl
-          | some val =>
-            simp only [sf_bind_some, sfDecHints, sfDecU8_pu8, sfDecU32_pu32 p.hh h1.2.2.2.2.2]
-            unfold sfEvalHints
-            by_cases hk0 : (p.hk % 256 == 0) = true
-            · simp only [hk0, ↓reduceIte, sf_bind_some, sfDecU8_pu8]
-              cases sfDecSafety (p.saf % 256) with
+          | some ty =>
+            simp only [sf_bind_some, sfDecU32_pu32 vi h1.2.2.2.2.1]
+            cases exprs[vi]? with
+            | none => rfl
+            | some val =>
+              simp only [sf_bind_some, sfDecHints_enc hk hh h1.2.2.2.2.2]
+              cases sfEvalHints (hk % 256) hh with
               | none => rfl
-              | some safety =>
-                simp only [sf_bind_some, sf_pure, ih hr]
-                cases rest.mapM (sfEvalPinDefn names exprs) <;> rfl
-            · by_cases hk1 : (p.hk % 256 == 1) = true
-              · simp only [hk0, hk1, Bool.false_eq_true, ↓reduceIte, sf_bind_some, sfDecU8_pu8]
-                cases sfDecSafety (p.saf % 256) with
+              | some hints =>
+                simp only [Option.map_some, sf_bind_some, sfDecU8_pu8]
+                cases sfDecSafety (saf % 256) with
                 | none => rfl
                 | some safety =>
                   simp only [sf_bind_some, sf_pure, ih hr]
-                  cases rest.mapM (sfEvalPinDefn names exprs) <;> rfl
-              · by_cases hk2 : (p.hk % 256 == 2) = true
-                · simp only [hk0, hk1, hk2, Bool.false_eq_true, ↓reduceIte, sf_bind_some,
-                    sfDecU8_pu8]
-                  cases sfDecSafety (p.saf % 256) with
-                  | none => rfl
-                  | some safety =>
-                    simp only [sf_bind_some, sf_pure, ih hr]
-                    cases rest.mapM (sfEvalPinDefn names exprs) <;> rfl
-                · simp only [hk0, hk1, hk2, Bool.false_eq_true, ↓reduceIte]; rfl
+                  cases rest.mapM (sfEvalPin names exprs) <;> rfl
+    | induct ni lps ti np nidx all cts nn fl =>
+      simp only [List.length_cons, List.flatMap_cons, sfEncPin, sfEncCval, List.append_assoc,
+        sfDecPinsAux, sfDecPinOne, sfDecU8_pu8, sf_bind_some, sfDecU32_pu32 ni h1.1,
+        show (2 % 256 == 0) = false from rfl, show (2 % 256 == 1) = false from rfl,
+        show (2 % 256 == 2) = true from rfl, Bool.false_eq_true, ↓reduceIte, List.mapM_cons,
+        sfEvalPin, sfEvalCval]
+      cases names[ni]? with
+      | none => rfl
+      | some nm =>
+        simp only [sf_bind_some, sfDecIdxList_pidxList names lps h1.2.1 h1.2.2.1]
+        cases sfEvalIdxList names lps with
+        | none => rfl
+        | some ls =>
+          simp only [Option.map_some, sf_bind_some, sfDecU32_pu32 ti h1.2.2.2.1]
+          cases exprs[ti]? with
+          | none => rfl
+          | some ty =>
+            simp only [sf_bind_some, sfDecU64_pu64 np h1.2.2.2.2.1,
+              sfDecU64_pu64 nidx h1.2.2.2.2.2.1,
+              sfDecIdxList_pidxList names all h1.2.2.2.2.2.2.1 h1.2.2.2.2.2.2.2.1]
+            cases sfEvalIdxList names all with
+            | none => rfl
+            | some allNm =>
+              simp only [Option.map_some, sf_bind_some,
+                sfDecIdxList_pidxList names cts h1.2.2.2.2.2.2.2.2.1 h1.2.2.2.2.2.2.2.2.2.1]
+              cases sfEvalIdxList names cts with
+              | none => rfl
+              | some ctsNm =>
+                simp only [Option.map_some, sf_bind_some,
+                  sfDecU64_pu64 nn h1.2.2.2.2.2.2.2.2.2.2, sfDecU8_pu8, sf_pure, ih hr]
+                cases rest.mapM (sfEvalPin names exprs) <;> rfl
+    | ctor ni lps ti indI cidx np nf iu =>
+      simp only [List.length_cons, List.flatMap_cons, sfEncPin, sfEncCval, List.append_assoc,
+        sfDecPinsAux, sfDecPinOne, sfDecU8_pu8, sf_bind_some, sfDecU32_pu32 ni h1.1,
+        show (3 % 256 == 0) = false from rfl, show (3 % 256 == 1) = false from rfl,
+        show (3 % 256 == 2) = false from rfl, show (3 % 256 == 3) = true from rfl,
+        Bool.false_eq_true, ↓reduceIte, List.mapM_cons, sfEvalPin, sfEvalCval]
+      cases names[ni]? with
+      | none => rfl
+      | some nm =>
+        simp only [sf_bind_some, sfDecIdxList_pidxList names lps h1.2.1 h1.2.2.1]
+        cases sfEvalIdxList names lps with
+        | none => rfl
+        | some ls =>
+          simp only [Option.map_some, sf_bind_some, sfDecU32_pu32 ti h1.2.2.2.1]
+          cases exprs[ti]? with
+          | none => rfl
+          | some ty =>
+            simp only [sf_bind_some, sfDecU32_pu32 indI h1.2.2.2.2.1]
+            cases names[indI]? with
+            | none => rfl
+            | some indNm =>
+              simp only [sf_bind_some, sfDecU64_pu64 cidx h1.2.2.2.2.2.1,
+                sfDecU64_pu64 np h1.2.2.2.2.2.2.1, sfDecU64_pu64 nf h1.2.2.2.2.2.2.2,
+                sfDecU8_pu8, sf_pure, ih hr]
+              cases rest.mapM (sfEvalPin names exprs) <;> rfl
 
 theorem decodeU64LE_encLkmvBlob (names : List SfNameEnc) (levels : List SfLevelEnc)
     (exprs : List SfExprEnc) (mv : SfModeVEnc)
@@ -1962,7 +2052,7 @@ theorem decodeU64LE_encLkmvBlob (names : List SfNameEnc) (levels : List SfLevelE
       names.flatMap sfEncName ++ levels.flatMap sfEncLevel ++ exprs.flatMap sfEncExpr ++
       sfPu32 mv.rslWpName ++ sfPu32 mv.evalWpName ++ sfPu32 mv.resOkHead ++
       sfPu32 mv.prodMkHead ++ sfPu32 mv.csWithinHead ++ sfPu32 mv.csHead ++
-      mv.pins.flatMap sfEncPinDefn) = body at hfit ⊢
+      mv.pins.flatMap sfEncPin) = body at hfit ⊢
   have hlen : (sfPu64 (body.length + 8) ++ body).length = body.length + 8 := by
     simp only [List.length_append, sfPu64, sfPu32, List.length_cons, List.length_nil]; omega
   rw [hlen] at hfit ⊢
@@ -1984,8 +2074,16 @@ theorem decodeLkmvBlob_encLkmvBlob (names : List SfNameEnc) (levels : List SfLev
       | .litNat n => n < 2 ^ 64 | .litNatBig n => n < (2 ^ 64) ^ 64)
     (hMv : mv.rslWpName < 2 ^ 32 ∧ mv.evalWpName < 2 ^ 32 ∧ mv.resOkHead < 2 ^ 32 ∧
       mv.prodMkHead < 2 ^ 32 ∧ mv.csWithinHead < 2 ^ 32 ∧ mv.csHead < 2 ^ 32 ∧
-      ∀ p ∈ mv.pins, p.ni < 2 ^ 32 ∧ p.lps.length < 2 ^ 32 ∧ (∀ u ∈ p.lps, u < 2 ^ 32) ∧
-        p.ti < 2 ^ 32 ∧ p.vi < 2 ^ 32 ∧ p.hh < 2 ^ 32)
+      ∀ p ∈ mv.pins, match p with
+        | .defn ni lps ti vi _ hh _ => ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧
+            (∀ u ∈ lps, u < 2 ^ 32) ∧ ti < 2 ^ 32 ∧ vi < 2 ^ 32 ∧ hh < 2 ^ 32
+        | .induct ni lps ti np nidx all cts nn _ => ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧
+            (∀ u ∈ lps, u < 2 ^ 32) ∧ ti < 2 ^ 32 ∧ np < 2 ^ 64 ∧ nidx < 2 ^ 64 ∧
+            all.length < 2 ^ 32 ∧ (∀ u ∈ all, u < 2 ^ 32) ∧
+            cts.length < 2 ^ 32 ∧ (∀ u ∈ cts, u < 2 ^ 32) ∧ nn < 2 ^ 64
+        | .ctor ni lps ti indI cidx np nf _ => ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧
+            (∀ u ∈ lps, u < 2 ^ 32) ∧ ti < 2 ^ 32 ∧ indI < 2 ^ 32 ∧
+            cidx < 2 ^ 64 ∧ np < 2 ^ 64 ∧ nf < 2 ^ 64)
     (hLens : names.length ≤ 65536 ∧ levels.length ≤ 65536 ∧ exprs.length ≤ 65536 ∧
       1 ≤ mv.pins.length ∧ mv.pins.length ≤ 256 ∧
       (encLkmvBlob names levels exprs mv).length ≤ 16777216) :
@@ -2004,7 +2102,7 @@ theorem decodeLkmvBlob_encLkmvBlob (names : List SfNameEnc) (levels : List SfLev
       names.flatMap sfEncName ++ levels.flatMap sfEncLevel ++ exprs.flatMap sfEncExpr ++
       sfPu32 mv.rslWpName ++ sfPu32 mv.evalWpName ++ sfPu32 mv.resOkHead ++
       sfPu32 mv.prodMkHead ++ sfPu32 mv.csWithinHead ++ sfPu32 mv.csHead ++
-      mv.pins.flatMap sfEncPinDefn) = body at hge32 hmax ⊢
+      mv.pins.flatMap sfEncPin) = body at hge32 hmax ⊢
   have hLenSelf : (sfPu64 (body.length + 8) ++ body).length = body.length + 8 := by
     simp only [List.length_append, sfPu64, sfPu32, List.length_cons, List.length_nil]; omega
   rw [hLenSelf] at hge32 hmax
@@ -2057,10 +2155,9 @@ theorem decodeLkmvBlob_encLkmvBlob (names : List SfNameEnc) (levels : List SfLev
                   | none => rfl
                   | some csHd =>
                     simp only [sf_bind_some]
-                    have hnil : mv.pins.flatMap sfEncPinDefn = mv.pins.flatMap sfEncPinDefn ++ [] :=
-                      by simp
+                    have hnil : mv.pins.flatMap sfEncPin = mv.pins.flatMap sfEncPin ++ [] := by simp
                     rw [hnil, sfDecPinsAux_enc ns es mv.pins hMv.2.2.2.2.2.2 []]
-                    cases mv.pins.mapM (sfEvalPinDefn ns es) <;> rfl
+                    cases mv.pins.mapM (sfEvalPin ns es) <;> rfl
 
 @[expose] def sfNameEncOkB : SfNameEnc → Bool
   | .anon => true
@@ -2099,9 +2196,61 @@ theorem decodeLkmvBlob_encLkmvBlob (names : List SfNameEnc) (levels : List SfLev
       decide (t.1 < 2 ^ 32 ∧ t.2.1 < 2 ^ 32 ∧ t.2.2.length < 2 ^ 32) &&
       t.2.2.all (fun p => decide (p.1 < 2 ^ 32 ∧ p.2 < 2 ^ 32))
 
-@[expose] def sfPinEncOkB (p : SfPinDefnEnc) : Bool :=
-  decide (p.ni < 2 ^ 32 ∧ p.lps.length < 2 ^ 32 ∧ p.ti < 2 ^ 32 ∧ p.vi < 2 ^ 32 ∧ p.hh < 2 ^ 32) &&
-  p.lps.all (fun u => decide (u < 2 ^ 32))
+@[expose] def sfPinEncOkB : SfPinEnc → Bool
+  | .defn ni lps ti vi _ hh _ =>
+    decide (ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧ ti < 2 ^ 32 ∧ vi < 2 ^ 32 ∧ hh < 2 ^ 32) &&
+    lps.all (fun u => decide (u < 2 ^ 32))
+  | .induct ni lps ti np nidx all cts nn _ =>
+    decide (ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧ ti < 2 ^ 32 ∧ np < 2 ^ 64 ∧ nidx < 2 ^ 64 ∧
+      all.length < 2 ^ 32 ∧ cts.length < 2 ^ 32 ∧ nn < 2 ^ 64) &&
+    lps.all (fun u => decide (u < 2 ^ 32)) &&
+    all.all (fun u => decide (u < 2 ^ 32)) &&
+    cts.all (fun u => decide (u < 2 ^ 32))
+  | .ctor ni lps ti indI cidx np nf _ =>
+    decide (ni < 2 ^ 32 ∧ lps.length < 2 ^ 32 ∧ ti < 2 ^ 32 ∧ indI < 2 ^ 32 ∧
+      cidx < 2 ^ 64 ∧ np < 2 ^ 64 ∧ nf < 2 ^ 64) &&
+    lps.all (fun u => decide (u < 2 ^ 32))
+
+private theorem sfNamesOk_of_bool {names : List SfNameEnc} (hNm : names.all sfNameEncOkB = true) :
+    ∀ nm ∈ names, match nm with
+      | .anon => True
+      | .str pre s => pre < 2 ^ 32 ∧ s.toUTF8.data.toList.length < 2 ^ 32
+      | .num pre n => pre < 2 ^ 32 ∧ n < 2 ^ 64 := fun nm h => by
+  have hb := List.all_eq_true.mp hNm nm h
+  cases nm with
+  | anon => trivial
+  | str pre s => simpa [sfNameEncOkB] using hb
+  | num pre n => simpa [sfNameEncOkB] using hb
+
+private theorem sfLevelsOk_of_bool {levels : List SfLevelEnc}
+    (hLv : levels.all sfLevelEncOkB = true) :
+    ∀ lv ∈ levels, match lv with
+      | .zero => True | .succ u => u < 2 ^ 32 | .param ni => ni < 2 ^ 32 := fun lv h => by
+  have hb := List.all_eq_true.mp hLv lv h
+  cases lv with
+  | zero => trivial
+  | succ u => simpa [sfLevelEncOkB] using hb
+  | param ni => simpa [sfLevelEncOkB] using hb
+
+private theorem sfExprsOk_of_bool {exprs : List SfExprEnc} (hEx : exprs.all sfExprEncOkB = true) :
+    ∀ ex ∈ exprs, match ex with
+      | .bvar i => i < 2 ^ 64 | .sort li => li < 2 ^ 32
+      | .const ni lvs => ni < 2 ^ 32 ∧ lvs.length < 2 ^ 32 ∧ ∀ u ∈ lvs, u < 2 ^ 32
+      | .app fi ai => fi < 2 ^ 32 ∧ ai < 2 ^ 32
+      | .lam ni ti bi _ | .forallE ni ti bi _ => ni < 2 ^ 32 ∧ ti < 2 ^ 32 ∧ bi < 2 ^ 32
+      | .litNat n => n < 2 ^ 64 | .litNatBig n => n < (2 ^ 64) ^ 64 := fun ex h => by
+  have hb := List.all_eq_true.mp hEx ex h
+  cases ex with
+  | bvar i => simpa [sfExprEncOkB] using hb
+  | sort li => simpa [sfExprEncOkB] using hb
+  | const ni lvs =>
+    simp only [sfExprEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
+    exact ⟨hb.1.1, hb.1.2, hb.2⟩
+  | app fi ai => simpa [sfExprEncOkB] using hb
+  | lam ni ti bi _ => simpa [sfExprEncOkB] using hb
+  | forallE ni ti bi _ => simpa [sfExprEncOkB] using hb
+  | litNat n => simpa [sfExprEncOkB] using hb
+  | litNatBig n => simpa [sfExprEncOkB] using hb
 
 theorem decodeLksfStream_encLksfStream_of_bool (names : List SfNameEnc) (levels : List SfLevelEnc)
     (exprs : List SfExprEnc) (decls : List SfDeclEnc)
@@ -2112,31 +2261,7 @@ theorem decodeLksfStream_encLksfStream_of_bool (names : List SfNameEnc) (levels 
     decodeLksfStream (encLksfStream names levels exprs decls) =
       sfEvalLksf names levels exprs decls :=
   decodeLksfStream_encLksfStream names levels exprs decls
-    (fun nm h => by
-      have hb := List.all_eq_true.mp hNm nm h
-      cases nm with
-      | anon => trivial
-      | str pre s => simpa [sfNameEncOkB] using hb
-      | num pre n => simpa [sfNameEncOkB] using hb)
-    (fun lv h => by
-      have hb := List.all_eq_true.mp hLv lv h
-      cases lv with
-      | zero => trivial
-      | succ u => simpa [sfLevelEncOkB] using hb
-      | param ni => simpa [sfLevelEncOkB] using hb)
-    (fun ex h => by
-      have hb := List.all_eq_true.mp hEx ex h
-      cases ex with
-      | bvar i => simpa [sfExprEncOkB] using hb
-      | sort li => simpa [sfExprEncOkB] using hb
-      | const ni lvs =>
-        simp only [sfExprEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-        exact ⟨hb.1.1, hb.1.2, hb.2⟩
-      | app fi ai => simpa [sfExprEncOkB] using hb
-      | lam ni ti bi _ => simpa [sfExprEncOkB] using hb
-      | forallE ni ti bi _ => simpa [sfExprEncOkB] using hb
-      | litNat n => simpa [sfExprEncOkB] using hb
-      | litNatBig n => simpa [sfExprEncOkB] using hb)
+    (sfNamesOk_of_bool hNm) (sfLevelsOk_of_bool hLv) (sfExprsOk_of_bool hEx)
     (fun d h => by
       have hb := List.all_eq_true.mp hDc d h
       cases d with
@@ -2169,36 +2294,161 @@ theorem decodeLkmvBlob_encLkmvBlob_of_bool (names : List SfNameEnc) (levels : Li
     decodeLkmvBlob (encLkmvBlob names levels exprs mv) =
       sfEvalLkmv names levels exprs mv :=
   decodeLkmvBlob_encLkmvBlob names levels exprs mv
-    (fun nm h => by
-      have hb := List.all_eq_true.mp hNm nm h
-      cases nm with
-      | anon => trivial
-      | str pre s => simpa [sfNameEncOkB] using hb
-      | num pre n => simpa [sfNameEncOkB] using hb)
-    (fun lv h => by
-      have hb := List.all_eq_true.mp hLv lv h
-      cases lv with
-      | zero => trivial
-      | succ u => simpa [sfLevelEncOkB] using hb
-      | param ni => simpa [sfLevelEncOkB] using hb)
-    (fun ex h => by
-      have hb := List.all_eq_true.mp hEx ex h
-      cases ex with
-      | bvar i => simpa [sfExprEncOkB] using hb
-      | sort li => simpa [sfExprEncOkB] using hb
-      | const ni lvs =>
-        simp only [sfExprEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-        exact ⟨hb.1.1, hb.1.2, hb.2⟩
-      | app fi ai => simpa [sfExprEncOkB] using hb
-      | lam ni ti bi _ => simpa [sfExprEncOkB] using hb
-      | forallE ni ti bi _ => simpa [sfExprEncOkB] using hb
-      | litNat n => simpa [sfExprEncOkB] using hb
-      | litNatBig n => simpa [sfExprEncOkB] using hb)
+    (sfNamesOk_of_bool hNm) (sfLevelsOk_of_bool hLv) (sfExprsOk_of_bool hEx)
     ⟨hHd.1, hHd.2.1, hHd.2.2.1, hHd.2.2.2.1, hHd.2.2.2.2.1, hHd.2.2.2.2.2, fun p hp => by
       have hb := List.all_eq_true.mp hPins p hp
-      simp only [sfPinEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-      exact ⟨hb.1.1, hb.1.2.1, hb.2, hb.1.2.2.1, hb.1.2.2.2.1, hb.1.2.2.2.2⟩⟩
+      cases p with
+      | defn ni lps ti vi _ hh _ =>
+        simp only [sfPinEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
+        exact ⟨hb.1.1, hb.1.2.1, hb.2, hb.1.2.2.1, hb.1.2.2.2.1, hb.1.2.2.2.2⟩
+      | induct ni lps ti np nidx all cts nn _ =>
+        simp only [sfPinEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
+        exact ⟨hb.1.1.1.1, hb.1.1.1.2.1, hb.1.1.2, hb.1.1.1.2.2.1, hb.1.1.1.2.2.2.1,
+          hb.1.1.1.2.2.2.2.1, hb.1.1.1.2.2.2.2.2.1, hb.1.2, hb.1.1.1.2.2.2.2.2.2.1, hb.2,
+          hb.1.1.1.2.2.2.2.2.2.2⟩
+      | ctor ni lps ti indI cidx np nf _ =>
+        simp only [sfPinEncOkB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
+        exact ⟨hb.1.1, hb.1.2.1, hb.2, hb.1.2.2.1, hb.1.2.2.2.1, hb.1.2.2.2.2.1,
+          hb.1.2.2.2.2.2.1, hb.1.2.2.2.2.2.2⟩⟩
     hLens
+
+theorem sfMap_const8_sum :
+    ∀ xs : List Nat, (xs.map fun _ => 0 + 1 + 1 + 1 + 1 + (0 + 1 + 1 + 1 + 1)).sum = 8 * xs.length
+  | [] => rfl
+  | _ :: rest => by
+    simp only [List.map_cons, List.sum_cons, List.length_cons, sfMap_const8_sum rest]; omega
+
+@[expose] def sfRevGet? {α : Type} (xs : List α) (len i : Nat) : Option α :=
+  if i < len then xs[len - 1 - i]? else none
+
+theorem sf_arr_getElem?_mk {α : Type} (xs : List α) (i : Nat) :
+    (Array.mk xs)[i]? = xs[i]? := by simp
+
+theorem sfRevGet?_eq {α : Type} (xs : List α) (i : Nat) :
+    sfRevGet? xs.reverse xs.length i = (Array.mk xs)[i]? := by
+  unfold sfRevGet?
+  rw [sf_arr_getElem?_mk]
+  by_cases h : i < xs.length
+  · simp only [h, ↓reduceIte, List.getElem?_eq_getElem h]
+    have hr : xs.length - 1 - i < xs.reverse.length := by simp; omega
+    rw [List.getElem?_eq_getElem hr, List.getElem_reverse]; congr 2; omega
+  · simp only [h, ↓reduceIte, List.getElem?_eq_none (Nat.le_of_not_lt h)]
+
+theorem sf_arr_push_mk {α : Type} (xs : List α) (v : α) :
+    (Array.mk xs).push v = Array.mk (xs ++ [v]) := Array.ext_iff.mpr (by simp)
+
+theorem sf_evalIdxList_mk {α : Type} (xs : List α) (is : List Nat) :
+    sfEvalIdxList (Array.mk xs) is =
+      if is.length > 256 then none else is.mapM (fun i => xs[i]?) := by
+  unfold sfEvalIdxList; simp only [sf_arr_getElem?_mk]
+
+@[expose] def sfEvalExprsRev (ns : List LkName) (ls : List LkLevel) :
+    List SfExprEnc → Nat → List LkExpr → Option (List LkExpr)
+  | [], _, acc => some acc
+  | .bvar i :: rest, len, acc => sfEvalExprsRev ns ls rest (len + 1) (.bvar i :: acc)
+  | .sort li :: rest, len, acc => do
+    let lv ← ls[li]?; sfEvalExprsRev ns ls rest (len + 1) (.sort lv :: acc)
+  | .const ni lvs :: rest, len, acc => do
+    let nm ← ns[ni]?
+    let l ← if lvs.length > 256 then none else lvs.mapM (fun i => ls[i]?)
+    sfEvalExprsRev ns ls rest (len + 1) (.const nm l :: acc)
+  | .app fi ai :: rest, len, acc => do
+    let fe ← sfRevGet? acc len fi; let ae ← sfRevGet? acc len ai
+    sfEvalExprsRev ns ls rest (len + 1) (.app fe ae :: acc)
+  | .lam ni ti bi binfo :: rest, len, acc => do
+    let nm ← ns[ni]?; let te ← sfRevGet? acc len ti; let be ← sfRevGet? acc len bi
+    sfEvalExprsRev ns ls rest (len + 1) (.lam nm te be (sfDecBinderInfo (binfo % 4)) :: acc)
+  | .forallE ni ti bi binfo :: rest, len, acc => do
+    let nm ← ns[ni]?; let te ← sfRevGet? acc len ti; let be ← sfRevGet? acc len bi
+    sfEvalExprsRev ns ls rest (len + 1) (.forallE nm te be (sfDecBinderInfo (binfo % 4)) :: acc)
+  | .litNat n :: rest, len, acc => sfEvalExprsRev ns ls rest (len + 1) (.lit (.natVal n) :: acc)
+  | .litNatBig n :: rest, len, acc => sfEvalExprsRev ns ls rest (len + 1) (.lit (.natVal n) :: acc)
+
+theorem sf_opt_bind_some {α β : Type} (a : α) (f : α → Option β) :
+    (some a >>= f) = f a := rfl
+
+theorem sfEvalExprsAux_eq_rev (ns : List LkName) (ls : List LkLevel)
+    (exprs : List SfExprEnc) (acc : List LkExpr) :
+    sfEvalExprsAux (Array.mk ns) (Array.mk ls) exprs (Array.mk acc) =
+      (sfEvalExprsRev ns ls exprs acc.length acc.reverse).map (fun r => Array.mk r.reverse) := by
+  induction exprs generalizing acc with
+  | nil => simp [sfEvalExprsAux, sfEvalExprsRev]
+  | cons ex rest ih =>
+    have hstep : ∀ v : LkExpr,
+        sfEvalExprsAux (Array.mk ns) (Array.mk ls) rest ((Array.mk acc).push v) =
+          (sfEvalExprsRev ns ls rest (acc.length + 1) (v :: acc.reverse)).map
+            (fun r => Array.mk r.reverse) := fun v => by
+      rw [sf_arr_push_mk, ih (acc ++ [v])]; simp [List.length_append, List.reverse_append]
+    cases ex with
+    | bvar i => exact hstep _
+    | litNat n => exact hstep _
+    | litNatBig n => exact hstep _
+    | sort li =>
+      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk]
+      cases ls[li]? with | none => rfl | some lv => exact hstep _
+    | const ni lvs =>
+      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk, sf_evalIdxList_mk]
+      cases ns[ni]? with
+      | none => rfl
+      | some nm =>
+        split
+        · rfl
+        · cases lvs.mapM (fun i => ls[i]?) with | none => rfl | some l => exact hstep _
+    | app fi ai =>
+      simp only [sfEvalExprsAux, sfEvalExprsRev, ← sfRevGet?_eq acc]
+      cases sfRevGet? acc.reverse acc.length fi with
+      | none => rfl
+      | some fe =>
+        cases sfRevGet? acc.reverse acc.length ai with | none => rfl | some ae => exact hstep _
+    | lam ni ti bi binfo =>
+      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk ns, ← sfRevGet?_eq acc]
+      cases ns[ni]? with
+      | none => rfl
+      | some nm =>
+        cases sfRevGet? acc.reverse acc.length ti with
+        | none => rfl
+        | some te =>
+          cases sfRevGet? acc.reverse acc.length bi with | none => rfl | some be => exact hstep _
+    | forallE ni ti bi binfo =>
+      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk ns, ← sfRevGet?_eq acc]
+      cases ns[ni]? with
+      | none => rfl
+      | some nm =>
+        cases sfRevGet? acc.reverse acc.length ti with
+        | none => rfl
+        | some te =>
+          cases sfRevGet? acc.reverse acc.length bi with | none => rfl | some be => exact hstep _
+
+@[expose] def sfExprSmallB : SfExprEnc → Bool
+  | .const _ lvs => lvs.length ≤ 1 | _ => true
+
+theorem sfEncExpr_len_le {e : SfExprEnc} (hs : sfExprSmallB e = true) :
+    (sfEncExpr e).length ≤ 517 := by
+  have h8 : ∀ x, (sfPu8 x).length = 1 := fun _ => rfl
+  have h32 : ∀ x, (sfPu32 x).length = 4 := fun _ => rfl
+  have h64 : ∀ x, (sfPu64 x).length = 8 := fun _ => rfl
+  cases e with
+  | litNatBig n =>
+    have hEq : (sfEncExpr (.litNatBig n)).length = 5 + 8 * (sfNatLimbsAux 64 n).length := by
+      simp only [sfEncExpr, List.length_append, List.length_flatMap, h8, h32, h64, sfMap_const8_sum]
+    rw [hEq]; exact Nat.add_le_add_left (Nat.mul_le_mul_left 8 (sfNatLimbsAux_length_le 64 n)) 5
+  | const ni lvs =>
+    have hl : lvs.length ≤ 1 := of_decide_eq_true hs
+    have h4m : ∀ xs : List Nat, (xs.map (fun _ => 4)).sum = 4 * xs.length := by
+      intro xs; induction xs with | nil => rfl | cons _ _ ih => simp [ih]; omega
+    simp only [sfEncExpr, sfPidxList, List.length_append, List.length_flatMap, h8, h32, h4m]; omega
+  | bvar _ | litNat _ => simp only [sfEncExpr, List.length_append, h8, h64]; decide
+  | sort _ | app _ _ | lam _ _ _ _ | forallE _ _ _ _ =>
+    simp only [sfEncExpr, List.length_append, h8, h32]; decide
+
+theorem sfFlatMap_expr_len_le :
+    ∀ (es : List SfExprEnc), es.all sfExprSmallB = true →
+      (es.flatMap sfEncExpr).length ≤ 517 * es.length
+  | [], _ => Nat.le_refl 0
+  | e :: es, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    have h1 := sfEncExpr_len_le h.1; have h2 := sfFlatMap_expr_len_le es h.2
+    simp only [List.flatMap_cons, List.length_append, List.length_cons]; omega
 
 end
 
@@ -2225,6 +2475,9 @@ private theorem lkSfConcreteWitnessesCodec_std3_bundle : True := by
   let _ := @decodeLkmvBlob_encLkmvBlob
   let _ := @decodeLksfStream_encLksfStream_of_bool
   let _ := @decodeLkmvBlob_encLkmvBlob_of_bool
+  let _ := @sfMap_const8_sum
+  let _ := @sfEvalExprsAux_eq_rev
+  let _ := @sfFlatMap_expr_len_le
   trivial
 
 #assert_std3 lkSfConcreteWitnessesCodec_std3_bundle

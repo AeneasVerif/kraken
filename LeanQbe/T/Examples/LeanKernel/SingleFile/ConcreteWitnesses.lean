@@ -38,12 +38,13 @@ meta import LeanQbe.T.Native.Std3Guard
 Pure-Lean (`<= std3`, `#assert_std3`, `0` ISA imports, `0` `sorry`, `0` `maxHeartbeats`, `0`
 custom axioms) concrete non-vacuity witness data, exact wire-format decoders, pure-model
 `LkSingleFileSeqB (≤ 8)` / `LkSingleFileSeqStd3` soundness proofs, and plug-and-play
-`RoCodeImage.Spec` / `CodeImage.Spec` instantiation helpers ready for
+`RoCodeImage.Spec` instantiation helpers ready for
 `lkSf{X64,Arm64}_spec_of_entries_{plain,modeV}`:
 
 1. **Exact Pure-Lean Wire Decoders (`decodeLksfStream`, `decodeLkmvBlob`, `sfDeclsOf`)**:
    - Byte-for-byte mirror of `SingleFile/Decode.lean`'s `lk_sf_decode_file` (`LKSF`, `0x46534B4C`)
-     and `lk_sf_decode_mode_v_blob` (`LKMV`, `u64 total_len` + `0x564D4B4C`).
+     and `lk_sf_decode_mode_v_blob` (`LKMV`, `u64 total_len` + `0x564D4B4C`, Lean `4.38.0` 7-flag
+     `InductiveVal` pin layout).
 2. **Concrete Witness 1 (Plain Mode, `trusted_mv_ptr = 0`, `lkSfArenaAbi`)**:
    - `sfWitness1Bytes` (byte-for-byte identical to `sfStreamValid7`: `False`, `True`, `Bool`,
      `idBool`, `appIdBool`, `idProp`, `idProp_true`) and `sfWitness1Ins := #[sfWitness1Bytes]`.
@@ -51,21 +52,23 @@ custom axioms) concrete non-vacuity witness data, exact wire-format decoders, pu
      `False : Prop`), `sfWitness1_seqB8` (`0` extra hyps beyond `std3`), and `sfWitness1_seqStd3`.
 3. **Concrete Witness 2 (Live Mode-V JIT Mode, `trusted_mv_ptr = .ptr 1`, `lkSfArenaAbiModeV`,
    `progCopyXor -> (4, sampleOutBuf)`, `False : Prop`)**:
-   - Untrusted `sfWitness2FileBytes` (`ins[0]`: `False`, `Nat`, `Pair`, `Eq.{u}`, `CallSafe`,
+   - Untrusted `sfWitness2FileBytes` (`ins[0]`: `False`, `Nat`, `Pair`, `Eq.{u}`, 3-index
+     singleton `CallSafe` with `CallSafe.mk_copyxor : CallSafe progCopyXor sampleInBuf 8`,
      `evalWpLqb0`, `test_copyxor`) strictly separated from caller-owned trusted `sfWitness2MvBytes`
-     (`ins[1]`: exact 8-byte LE `total_len` + `LKMV` magic + heads + `evalWpLqb0` pin).
+     (`ins[1]`: exact 8-byte LE `total_len` + `LKMV` magic + heads + all 8 pins for `Nat`,
+     `Nat.zero`, `Nat.succ`, `Pair`, `Pair.mk`, `CallSafe`, `CallSafe.mk_copyxor`, `evalWpLqb0`).
    - Proves `sfWitness2_modeVDom_true`, `sfWitness2_decode_ok`, `sfWitness2_mv_decode_ok`,
-     `sfWitness2_seqB8` (with `e'.constants stdFalseName = some ⟨0, .sort .zero⟩` AND exact pin
+     `sfWitness2_seqB8` (with `e'.constants stdFalseName = some ⟨0, .sort .zero⟩` AND exact 8-pin
      match `∀ p ∈ sfWitness2MvSpec.pins, lk'.find? p.name = some p.expected`),
      `sfWitness2_seqStd3`, AND `sfWitness2_faithful_copyXor_coupled` (coupling `WT28`'s
-     `exists_faithful_lqb0_{bounded8,unbounded}`, genuine inhabitation of `CallSafeWithin` for
-     `progCopyXor` in `envFaithfulLqb0`, and zero-SFI `JitWpBackend` agreement!).
-4. **Plug-and-Play Native `img.Spec` Instantiation Helpers**:
+     `exists_faithful_lqb0_{bounded8,unbounded}`, `IsDefEqB ... (vRunSafeLqb0IsOk ...) Bool.true
+     Bool` in `envFaithfulLqb0`, and zero-SFI `JitWpBackend` agreement!).
+4. **Plug-and-Play Native `RoCodeImage.Spec` Instantiation Helpers**:
    - `lkSf_roSpec_nonvacuity_at`, `lkSf_roSpec_plain_witness1_corollaries`,
      `lkSf_roSpec_modeV_witness2_corollaries`, and `lkSf_roSpec_dual_witnesses_corollaries`
-     (plus `CodeImage.Spec` counterparts) immediately deriving `¬ img.Spec ... False`,
-     `∃ obs, img.Returns ...`, `declsOf ins ≠ []`, `False` unprovability, `TcCheckRule`
-     rejection, and `JitWp` soundness whenever `obs.rc = 0#64`!
+     immediately deriving `¬ img.Spec ... False`, `∃ obs, img.Returns ...`, `declsOf ins ≠ []`,
+     and (whenever `obs.rc = 0#64`) `False` unprovability, `TcCheckRule` rejection, and (in
+     Mode-V) `minHits ≤ decodeModeVHits obs` + `JitWp` soundness!
 -/
 
 set_option autoImplicit false
@@ -133,40 +136,25 @@ public section
 
 /-- Exact 7-declaration `List LkDecl` decoded from `sfWitness1Bytes`. -/
 @[expose] def sfWitness1Decls : List LkDecl :=
-  let nmB := lkStrName1 "b"
-  let nmP := lkStrName1 "P"
-  let eTrue := LkExpr.const (lkStrName1 "True") []
-  let eBool := LkExpr.const (lkStrName1 "Bool") []
+  let nmB := lkStrName1 "b"; let nmP := lkStrName1 "P"
+  let eTrue := LkExpr.const (lkStrName1 "True") []; let eBool := LkExpr.const (lkStrName1 "Bool") []
   [ sfWitness1FalseDecl
   , .inductDecl [] 0
-      [{ name := lkStrName1 "True", type := .sort .zero
-       , ctors := [{ name := lkStrName2 "True" "intro", type := eTrue }] }] false
+      [ { name := lkStrName1 "True", type := .sort .zero
+        , ctors := [{ name := lkStrName2 "True" "intro", type := eTrue }] } ] false
   , .inductDecl [] 0
-      [{ name := lkStrName1 "Bool", type := .sort (.succ .zero)
-       , ctors :=
-           [ { name := lkStrName2 "Bool" "false", type := eBool }
-           , { name := lkStrName2 "Bool" "true", type := eBool } ] }] false
-  , .defnDecl
-      { toConstantVal :=
-          { name := lkStrName1 "idBool", levelParams := []
-          , type := .forallE nmB eBool eBool .default }
-      , value := .lam nmB eBool (.bvar 0) .default
-      , hints := .regularHint 1#32, safety := .safeDef, all := [] }
-  , .defnDecl
-      { toConstantVal := { name := lkStrName1 "appIdBool", levelParams := [], type := eBool }
-      , value := .app (.const (lkStrName1 "idBool") []) (.const (lkStrName2 "Bool" "true") [])
-      , hints := .regularHint 2#32, safety := .safeDef, all := [] }
-  , .defnDecl
-      { toConstantVal :=
-          { name := lkStrName1 "idProp", levelParams := []
-          , type := .forallE nmP (.sort .zero) (.sort .zero) .default }
-      , value := .lam nmP (.sort .zero) (.bvar 0) .default
-      , hints := .regularHint 1#32, safety := .safeDef, all := [] }
-  , .thmDecl
-      { toConstantVal :=
-          { name := lkStrName1 "idProp_true", levelParams := []
-          , type := .app (.const (lkStrName1 "idProp") []) eTrue }
-      , value := .const (lkStrName2 "True" "intro") [], all := [] } ]
+      [ { name := lkStrName1 "Bool", type := .sort (.succ .zero)
+        , ctors := [{ name := lkStrName2 "Bool" "false", type := eBool }
+                  , { name := lkStrName2 "Bool" "true", type := eBool }] } ] false
+  , .defnDecl ⟨⟨lkStrName1 "idBool", [], .forallE nmB eBool eBool .default⟩,
+      .lam nmB eBool (.bvar 0) .default, .regularHint 1#32, .safeDef, []⟩
+  , .defnDecl ⟨⟨lkStrName1 "appIdBool", [], eBool⟩,
+      .app (.const (lkStrName1 "idBool") []) (.const (lkStrName2 "Bool" "true") []),
+      .regularHint 2#32, .safeDef, []⟩
+  , .defnDecl ⟨⟨lkStrName1 "idProp", [], .forallE nmP (.sort .zero) (.sort .zero) .default⟩,
+      .lam nmP (.sort .zero) (.bvar 0) .default, .regularHint 1#32, .safeDef, []⟩
+  , .thmDecl ⟨⟨lkStrName1 "idProp_true", [], .app (.const (lkStrName1 "idProp") []) eTrue⟩,
+      .const (lkStrName2 "True" "intro") [], []⟩ ]
 
 /-- Witness 1 satisfies `lkSfArenaDom (lkSfArenaAbi slabLen) slabLen extra` for any valid slab
 size `4096 ≤ slabLen` with `sfWitness1Bytes.length + slabLen ≤ maxNativeArenaBytes`. -/
@@ -179,13 +167,6 @@ theorem sfWitness1_dom_true {slabLen : Nat} (hmin : 4096 ≤ slabLen)
   refine ⟨⟨?_, ?_⟩, hmin⟩
   · exact lkSfArenaAbi_wellFormed_one slabLen
   · simpa [sfWitness1Ins, lkSfArenaAbi, NativeAbi.ofArgs] using hmax
-
-private theorem sfMap_const8_sum :
-    ∀ xs : List Nat, (xs.map fun _ => 0 + 1 + 1 + 1 + 1 + (0 + 1 + 1 + 1 + 1)).sum = 8 * xs.length
-  | [] => rfl
-  | _ :: rest => by
-    simp only [List.map_cons, List.sum_cons, List.length_cons, sfMap_const8_sum rest]
-    omega
 
 private theorem sfWitness1Bytes_length_le : sfWitness1Bytes.length ≤ 4096 := by
   simp only [sfWitness1Bytes, encLksfStream, sfPu32, sfPu8, sfPu64, sfPstr, sfPidxList, sfEncName,
@@ -268,7 +249,7 @@ private theorem sfW_stepFalse :
           (.bvar 1) (.forallE (.const stdFalseName []) (.sort (.param 0))) := .bvar (.succ .zero)
       exact .appDF hb1 (.bvar .zero)
     exact ⟨_, .forallEDF hMot (.forallEDF (hFTy _) hApp)⟩
-  obtain ⟨lk1, hS1B, hS1U, _, hTr1, _⟩ := sf_addInduct1_step
+  obtain ⟨lk1, hS1B, hS1U, _, _, _, hTr1, _⟩ := sf_addInduct1_step
     (bud := VBudget.empty) (lkenv := {}) (env := Spec.VEnv.empty)
     (vd := canonFalseDecl) (vIt := canonFalseDecl.types[0]) (okInd := fun _ => True)
     (lps := []) (recLps := [lkStrName1 "u"])
@@ -338,7 +319,7 @@ private theorem sfW1_chain :
   have hTrueHooks : RespectsStdHooks (.induct vTrueDecl) :=
     respectsStdHooks_of_root_ne vTrueDecl_roots_cw (by decide) (by decide) (by decide)
       (by decide) (by decide)
-  obtain ⟨lk2, hS2B, hS2U, _, hTr2, hLe12⟩ := sf_addInduct1_step
+  obtain ⟨lk2, hS2B, hS2U, _, _, _, hTr2, hLe12⟩ := sf_addInduct1_step
     (bud := b1) (lkenv := lk1) (env := e1) (vd := vTrueDecl) (vIt := vTrueDecl.types[0])
     (okInd := fun _ => True) (lps := []) (recLps := [lkStrName1 "u"])
     (lkIt := { name := lkStrName1 "True", type := .sort .zero
@@ -420,7 +401,7 @@ private theorem sfW1_chain :
   have hBoolHooks : RespectsStdHooks (.induct vBoolDecl) :=
     respectsStdHooks_of_root_ne vBoolDecl_roots_cw (by decide) (by decide) (by decide)
       (by decide) (by decide)
-  obtain ⟨lk3, hS3B, hS3U, _, hTr3, hLe23⟩ := sf_addInduct1_step
+  obtain ⟨lk3, hS3B, hS3U, _, _, _, hTr3, hLe23⟩ := sf_addInduct1_step
     (bud := b2) (lkenv := lk2) (env := e2) (vd := vBoolDecl) (vIt := vBoolDecl.types[0])
     (okInd := fun _ => True) (lps := []) (recLps := [lkStrName1 "u"])
     (lkIt := { name := lkStrName1 "Bool", type := .sort (.succ .zero)
@@ -679,45 +660,62 @@ public section
   , .forallE 13 2 5, .bvar 0, .bvar 1, .bvar 2, .forallE 14 8 0, .forallE 13 7 10
   , .sort 2, .forallE 20 12 11, .const 7 [2], .app 14 8, .app 15 7, .app 16 7
   , .forallE 13 7 17, .forallE 20 12 18, .forallE 17 2 0, .forallE 16 2 20
-  , .forallE 15 2 21, .const 9 [], .app 23 9, .app 24 8, .app 25 7, .forallE 17 2 26
-  , .forallE 16 2 27, .forallE 15 2 28, .forallE 18 26 4, .forallE 17 2 30
-  , .forallE 16 2 31, .forallE 15 2 32, .const 6 [], .litNat 4, .litNat outN
-  , .app 34 35, .app 37 36, .lam 18 26 38, .lam 17 2 39, .lam 16 2 40, .lam 15 2 41
-  , .litNatBig pN, .litNat inN, .litNat 8, .const 10 [], .app 46 43, .app 47 44
-  , .app 48 45, .const 11 [], .app 50 43, .app 51 44, .app 52 45, .app 53 49
-  , .const 7 [1], .app 55 4, .app 56 54, .app 57 38, .const 8 [1], .app 59 4, .app 60 38 ]
+  , .forallE 15 2 21, .const 9 [], .app 23 9, .app 24 8, .app 25 7
+  , .litNatBig pN, .litNat inN, .litNat 8, .app 23 27, .app 30 28, .app 31 29
+  , .forallE 18 26 4, .forallE 17 2 33, .forallE 16 2 34, .forallE 15 2 35
+  , .const 6 [], .litNat 4, .litNat outN, .app 37 38, .app 40 39
+  , .lam 18 26 41, .lam 17 2 42, .lam 16 2 43, .lam 15 2 44, .const 10 []
+  , .const 11 [], .app 47 27, .app 48 28, .app 49 29, .app 50 46
+  , .const 7 [1], .app 52 4, .app 53 51, .app 54 41, .const 8 [1], .app 56 4, .app 57 41 ]
+
+@[expose] def sfW2MvEncExprs (pN inN outN : Nat) : List SfExprEnc :=
+  [ .sort 0, .sort 1, .const 1 [], .forallE 9 2 2, .const 4 [], .forallE 10 2 4
+  , .forallE 9 2 5, .const 5 [], .const 6 [], .forallE 13 2 0, .forallE 12 2 9
+  , .forallE 11 2 10, .litNatBig pN, .litNat inN, .litNat 8, .app 8 12, .app 15 13, .app 16 14
+  , .bvar 0, .bvar 1, .bvar 2, .app 8 20, .app 21 19, .app 22 18
+  , .forallE 14 23 4, .forallE 13 2 24, .forallE 12 2 25, .forallE 11 2 26
+  , .litNat 4, .litNat outN, .app 7 28, .app 30 29
+  , .lam 14 23 31, .lam 13 2 32, .lam 12 2 33, .lam 11 2 34 ]
+
+@[expose] def sfW2EncNames : List SfNameEnc :=
+  [ .anon, .str 0 "False", .str 0 "Nat", .str 2 "zero", .str 2 "succ", .str 0 "Pair"
+  , .str 5 "mk", .str 0 "Eq", .str 7 "refl", .str 0 "CallSafe", .str 9 "mk_copyxor"
+  , .str 0 "evalWpLqb0", .str 0 "test_copyxor", .str 0 "a", .str 0 "b", .str 0 "p"
+  , .str 0 "i", .str 0 "s", .str 0 "h", .str 0 "u", .str 0 "α" ]
+
+@[expose] def sfW2EncDecls : List SfDeclEnc :=
+  [ .inductDecl [] 0 0 [(1, 0, [])], .inductDecl [] 0 0 [(2, 1, [(3, 2), (4, 3)])]
+  , .inductDecl [] 0 0 [(5, 1, [(6, 6)])], .inductDecl [19] 2 0 [(7, 13, [(8, 19)])]
+  , .inductDecl [] 0 0 [(9, 22, [(10, 32)])], .defnDecl 11 [] 36 45 2 1 1, .thmDecl 12 [] 55 58 ]
 
 /-- Concrete untrusted flat `LKSF` byte stream (`ins[0]`, `0` host pointers, `0` Mode-V fields!)
-for Witness 2: declares `False : Prop`, `Nat`, `Pair`, `Eq.{u}`, `CallSafe`, `evalWpLqb0`, and
-`test_copyxor : Eq.{1} Pair (evalWpLqb0 progCopyXor sampleInBuf 8 h) (Pair.mk 4 sampleOutBuf)`. -/
+for Witness 2: declares `False : Prop`, `Nat`, `Pair`, `Eq.{u}`, 3-index singleton `CallSafe`
+(`mk_copyxor : CallSafe progCopyXor sampleInBuf 8`), `evalWpLqb0`, and `test_copyxor`. -/
 @[expose] def sfWitness2FileBytes : List UInt8 :=
-  let names : List SfNameEnc :=
-    [ .anon, .str 0 "False", .str 0 "Nat", .str 2 "zero", .str 2 "succ", .str 0 "Pair"
-    , .str 5 "mk", .str 0 "Eq", .str 7 "refl", .str 0 "CallSafe", .str 9 "intro"
-    , .str 0 "evalWpLqb0", .str 0 "test_copyxor", .str 0 "a", .str 0 "b", .str 0 "p"
-    , .str 0 "i", .str 0 "s", .str 0 "h", .str 0 "u", .str 0 "α" ]
-  let levels : List SfLevelEnc := [.zero, .succ 0, .param 19]
-  let decls : List SfDeclEnc :=
-    [ .inductDecl [] 0 0 [(1, 0, [])], .inductDecl [] 0 0 [(2, 1, [(3, 2), (4, 3)])]
-    , .inductDecl [] 0 0 [(5, 1, [(6, 6)])], .inductDecl [19] 2 0 [(7, 13, [(8, 19)])]
-    , .inductDecl [] 3 0 [(9, 22, [(10, 29)])], .defnDecl 11 [] 33 42 2 1 1
-    , .thmDecl 12 [] 58 61 ]
-  encLksfStream names levels (sfW2EncExprs (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf) decls
+  encLksfStream sfW2EncNames [.zero, .succ 0, .param 19]
+    (sfW2EncExprs (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf) sfW2EncDecls
 
 /-- Separate caller-owned trusted `LKMV` Mode-V config/pin buffer (`ins[1]`), prefixed by exact
-8-byte LE `total_len` + `LKMV` magic (`0x564D4B4C`) pinning `evalWpLqb0`, `Pair.mk`, and
-`CallSafe` strictly outside untrusted `ins[0]`. -/
+8-byte LE `total_len` + `LKMV` magic (`0x564D4B4C`) pinning ALL 8 symbols (`Nat`, `Nat.zero`,
+`Nat.succ`, `Pair`, `Pair.mk`, `CallSafe`, `CallSafe.mk_copyxor`, `evalWpLqb0`) strictly outside
+untrusted `ins[0]`. -/
 @[expose] def sfWitness2MvBytes : List UInt8 :=
   let names : List SfNameEnc :=
-    [ .anon, .str 0 "Nat", .str 0 "Pair", .str 2 "mk", .str 0 "CallSafe"
-    , .str 0 "evalWpLqb0", .str 0 "p", .str 0 "i", .str 0 "s", .str 0 "h" ]
-  let exprs : List SfExprEnc :=
-    [ .const 1 [], .const 2 [], .const 3 [], .const 4 [], .bvar 0, .bvar 1, .bvar 2
-    , .app 3 6, .app 7 5, .app 8 4, .forallE 9 9 1, .forallE 8 0 10, .forallE 7 0 11
-    , .forallE 6 0 12, .litNat 4, .litNat sampleOutBuf, .app 2 14, .app 16 15
-    , .lam 9 9 17, .lam 8 0 18, .lam 7 0 19, .lam 6 0 20 ]
-  let pin : SfPinDefnEnc := { ni := 5, lps := [], ti := 13, vi := 21, hk := 2, hh := 1, saf := 1 }
-  encLkmvBlob names [] exprs { evalWpName := 5, prodMkHead := 2, csHead := 3, pins := [pin] }
+    [ .anon, .str 0 "Nat", .str 1 "zero", .str 1 "succ", .str 0 "Pair", .str 4 "mk"
+    , .str 0 "CallSafe", .str 6 "mk_copyxor", .str 0 "evalWpLqb0", .str 0 "a", .str 0 "b"
+    , .str 0 "p", .str 0 "i", .str 0 "s", .str 0 "h" ]
+  let levels : List SfLevelEnc := [.zero, .succ 0]
+  let pins : List SfPinEnc :=
+    [ .induct 1 [] 1 0 0 [1] [2, 3] 0 1
+    , .ctor 2 [] 2 1 0 0 0 0
+    , .ctor 3 [] 3 1 1 0 1 0
+    , .induct 4 [] 1 0 0 [4] [5] 0 0
+    , .ctor 5 [] 6 4 0 0 2 0
+    , .induct 6 [] 11 0 3 [6] [7] 0 0
+    , .ctor 7 [] 17 6 0 0 0 0
+    , .defn 8 [] 27 35 2 1 1 ]
+  encLkmvBlob names levels (sfW2MvEncExprs (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf)
+    { evalWpName := 8, prodMkHead := 7, csHead := 8, pins := pins }
 
 /-- Concrete `NativeInputs` for Witness 2 (`#[sfWitness2FileBytes, sfWitness2MvBytes]`). -/
 @[expose] def sfWitness2Ins : NativeInputs := #[sfWitness2FileBytes, sfWitness2MvBytes]
@@ -744,111 +742,203 @@ for Witness 2: declares `False : Prop`, `Nat`, `Pair`, `Eq.{u}`, `CallSafe`, `ev
 @[expose] def sfW2DeclNat : LkDecl :=
   let eNat := LkExpr.const (lkStrName1 "Nat") []
   .inductDecl [] 0
-    [{ name := lkStrName1 "Nat", type := .sort (.succ .zero)
-     , ctors :=
-         [ { name := lkStrName2 "Nat" "zero", type := eNat }
-         , { name := lkStrName2 "Nat" "succ",
-             type := .forallE (lkStrName1 "a") eNat eNat .default } ] }] false
+    [ { name := lkStrName1 "Nat", type := .sort (.succ .zero)
+      , ctors :=
+          [ { name := lkStrName2 "Nat" "zero", type := eNat }
+          , { name := lkStrName2 "Nat" "succ"
+            , type := .forallE (lkStrName1 "a") eNat eNat .default } ] } ] false
 
 @[expose] def sfW2DeclPair : LkDecl :=
   let eNat := LkExpr.const (lkStrName1 "Nat") []
-  let ePair := LkExpr.const (lkStrName1 "Pair") []
   .inductDecl [] 0
-    [{ name := lkStrName1 "Pair", type := .sort (.succ .zero)
-     , ctors :=
-         [{ name := lkStrName2 "Pair" "mk"
-          , type := .forallE (lkStrName1 "a") eNat
-              (.forallE (lkStrName1 "b") eNat ePair .default) .default }] }] false
+    [ { name := lkStrName1 "Pair", type := .sort (.succ .zero)
+      , ctors :=
+          [ { name := lkStrName2 "Pair" "mk"
+            , type := .forallE (lkStrName1 "a") eNat (.forallE (lkStrName1 "b") eNat
+                (.const (lkStrName1 "Pair") []) .default) .default } ] } ] false
 
 @[expose] def sfW2DeclEq : LkDecl :=
   let uLv := LkLevel.param (lkStrName1 "u")
   .inductDecl [lkStrName1 "u"] 2
-    [{ name := lkStrName1 "Eq"
-     , type := .forallE (lkStrName1 "α") (.sort uLv)
-         (.forallE (lkStrName1 "a") (.bvar 0)
-           (.forallE (lkStrName1 "b") (.bvar 1) (.sort .zero) .default) .default) .default
-     , ctors :=
-         [{ name := lkStrName2 "Eq" "refl"
-          , type := .forallE (lkStrName1 "α") (.sort uLv)
-              (.forallE (lkStrName1 "a") (.bvar 0)
+    [ { name := lkStrName1 "Eq"
+      , type := .forallE (lkStrName1 "α") (.sort uLv) (.forallE (lkStrName1 "a") (.bvar 0)
+          (.forallE (lkStrName1 "b") (.bvar 1) (.sort .zero) .default) .default) .default
+      , ctors :=
+          [ { name := lkStrName2 "Eq" "refl"
+            , type := .forallE (lkStrName1 "α") (.sort uLv) (.forallE (lkStrName1 "a") (.bvar 0)
                 (.app (.app (.app (.const (lkStrName1 "Eq") [uLv]) (.bvar 1)) (.bvar 0))
-                  (.bvar 0)) .default) .default }] }] false
+                  (.bvar 0)) .default) .default } ] } ] false
 
+/-- 3-index singleton `CallSafe : Nat → Nat → Nat → Prop` inhabited ONLY at
+`(encodeMod0 progCopyXor, sampleInBuf, 8)` via nullary constructor `CallSafe.mk_copyxor`. -/
 @[expose] def sfW2DeclCs : LkDecl :=
   let eNat := LkExpr.const (lkStrName1 "Nat") []
-  let eCsApp := LkExpr.app (.app (.app (.const (lkStrName1 "CallSafe") []) (.bvar 2)) (.bvar 1))
-    (.bvar 0)
-  .inductDecl [] 3
-    [{ name := lkStrName1 "CallSafe"
-     , type := .forallE (lkStrName1 "p") eNat (.forallE (lkStrName1 "i") eNat
-         (.forallE (lkStrName1 "s") eNat (.sort .zero) .default) .default) .default
-     , ctors :=
-         [{ name := lkStrName2 "CallSafe" "intro"
-          , type := .forallE (lkStrName1 "p") eNat (.forallE (lkStrName1 "i") eNat
-              (.forallE (lkStrName1 "s") eNat eCsApp .default) .default) .default }] }] false
+  .inductDecl [] 0
+    [ { name := lkStrName1 "CallSafe"
+      , type := .forallE (lkStrName1 "p") eNat (.forallE (lkStrName1 "i") eNat
+          (.forallE (lkStrName1 "s") eNat (.sort .zero) .default) .default) .default
+      , ctors :=
+          [ { name := lkStrName2 "CallSafe" "mk_copyxor"
+            , type := .app (.app (.app (.const (lkStrName1 "CallSafe") [])
+                (.lit (.natVal (encodeMod0 progCopyXor)))) (.lit (.natVal sampleInBuf)))
+                (.lit (.natVal 8)) } ] } ] false
+
+@[expose] def sfW2DeclsOf (n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 n16 n17 n18 n19 n20 :
+    LkName) (pN inN outN : Nat) : List LkDecl :=
+  let eNat := LkExpr.const n2 []; let ePair := LkExpr.const n5 []
+  let eEqU := LkExpr.const n7 [.param n19]; let eCs := LkExpr.const n9 []
+  let eCsApp := LkExpr.app (.app (.app eCs (.bvar 2)) (.bvar 1)) (.bvar 0)
+  let eCsMkTy := LkExpr.app (.app (.app eCs (.lit (.natVal pN))) (.lit (.natVal inN)))
+    (.lit (.natVal 8))
+  let eOut := LkExpr.app (.app (.const n6 []) (.lit (.natVal 4))) (.lit (.natVal outN))
+  let eEval := LkExpr.app (.app (.app (.app (.const n11 []) (.lit (.natVal pN)))
+    (.lit (.natVal inN))) (.lit (.natVal 8))) (.const n10 [])
+  [ .inductDecl [] 0 [{ name := n1, type := .sort .zero, ctors := [] }] false
+  , .inductDecl [] 0
+      [ { name := n2, type := .sort (.succ .zero)
+        , ctors :=
+            [ { name := n3, type := eNat }
+            , { name := n4, type := .forallE n13 eNat eNat .default } ] } ] false
+  , .inductDecl [] 0
+      [ { name := n5, type := .sort (.succ .zero)
+        , ctors :=
+            [ { name := n6
+              , type := .forallE n13 eNat (.forallE n14 eNat ePair .default) .default } ] } ] false
+  , .inductDecl [n19] 2
+      [ { name := n7
+        , type := .forallE n20 (.sort (.param n19)) (.forallE n13 (.bvar 0)
+            (.forallE n14 (.bvar 1) (.sort .zero) .default) .default) .default
+        , ctors :=
+            [ { name := n8
+              , type := .forallE n20 (.sort (.param n19)) (.forallE n13 (.bvar 0)
+                  (.app (.app (.app eEqU (.bvar 1)) (.bvar 0)) (.bvar 0)) .default) .default } ] } ]
+      false
+  , .inductDecl [] 0
+      [ { name := n9
+        , type := .forallE n15 eNat (.forallE n16 eNat (.forallE n17 eNat (.sort .zero) .default)
+            .default) .default
+        , ctors := [{ name := n10, type := eCsMkTy }] } ] false
+  , .defnDecl
+      { toConstantVal :=
+          { name := n11, levelParams := []
+          , type := .forallE n15 eNat (.forallE n16 eNat (.forallE n17 eNat
+              (.forallE n18 eCsApp ePair .default) .default) .default) .default }
+      , value := .lam n15 eNat (.lam n16 eNat (.lam n17 eNat
+          (.lam n18 eCsApp eOut .default) .default) .default) .default
+      , hints := .regularHint 1#32, safety := .safeDef, all := [] }
+  , .thmDecl
+      { toConstantVal :=
+          { name := n12, levelParams := []
+          , type := .app (.app (.app (.const n7 [.succ .zero]) ePair) eEval) eOut }
+      , value := .app (.app (.const n8 [.succ .zero]) ePair) eOut, all := [] } ]
 
 /-- Exact 7-declaration `List LkDecl` decoded from `sfWitness2FileBytes`. -/
 @[expose] def sfWitness2Decls : List LkDecl :=
-  let ePair := LkExpr.const (lkStrName1 "Pair") []
-  let eProg := LkExpr.lit (.natVal (encodeMod0 progCopyXor))
-  let eIn := LkExpr.lit (.natVal sampleInBuf)
-  let eScr := LkExpr.lit (.natVal 8)
-  let eOut := LkExpr.app (.app (.const (lkStrName2 "Pair" "mk") []) (.lit (.natVal 4)))
-    (.lit (.natVal sampleOutBuf))
-  let ePf := LkExpr.app (.app (.app (.const (lkStrName2 "CallSafe" "intro") []) eProg) eIn) eScr
-  let eEval := LkExpr.app (.app (.app (.app (.const (lkStrName1 "evalWpLqb0") []) eProg) eIn)
-    eScr) ePf
-  [ sfWitness1FalseDecl, sfW2DeclNat, sfW2DeclPair, sfW2DeclEq, sfW2DeclCs
-  , .defnDecl sfWitness2EvalWpDefn
-  , .thmDecl
-      { toConstantVal :=
-          { name := lkStrName1 "test_copyxor", levelParams := []
-          , type := .app (.app (.app (.const (lkStrName1 "Eq") [.succ .zero]) ePair) eEval) eOut }
-      , value := .app (.app (.const (lkStrName2 "Eq" "refl") [.succ .zero]) ePair) eOut
-      , all := [] } ]
+  sfW2DeclsOf (lkStrName1 "False") (lkStrName1 "Nat") (lkStrName2 "Nat" "zero")
+    (lkStrName2 "Nat" "succ") (lkStrName1 "Pair") (lkStrName2 "Pair" "mk") (lkStrName1 "Eq")
+    (lkStrName2 "Eq" "refl") (lkStrName1 "CallSafe") (lkStrName2 "CallSafe" "mk_copyxor")
+    (lkStrName1 "evalWpLqb0") (lkStrName1 "test_copyxor") (lkStrName1 "a") (lkStrName1 "b")
+    (lkStrName1 "p") (lkStrName1 "i") (lkStrName1 "s") (lkStrName1 "h") (lkStrName1 "u")
+    (lkStrName1 "α") (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf
 
-/-- Exact decoded `LkSfModeVBlob` from `sfWitness2MvBytes`. -/
+@[expose] def sfW2MvSpecOf (n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 : LkName)
+    (pN inN outN : Nat) : LkSfModeVBlob :=
+  let eNat := LkExpr.const n1 []
+  let ePair := LkExpr.const n4 []
+  let eCsTy := LkExpr.forallE n11 eNat (.forallE n12 eNat
+    (.forallE n13 eNat (.sort .zero) .default) .default) .default
+  let eCsApp := LkExpr.app (.app (.app (.const n6 []) (.bvar 2)) (.bvar 1)) (.bvar 0)
+  let eCsMkTy := LkExpr.app (.app (.app (.const n6 []) (.lit (.natVal pN))) (.lit (.natVal inN)))
+    (.lit (.natVal 8))
+  let eOut := LkExpr.app (.app (.const n5 []) (.lit (.natVal 4))) (.lit (.natVal outN))
+  let pInd (nm : LkName) (ty : LkExpr) (nidx : Nat) (cts : List LkName) (recB : Bool) :
+      LkSfPinSpec :=
+    { name := nm, pinKind := 2
+    , expected := .inductInfo
+        { toConstantVal := { name := nm, levelParams := [], type := ty }
+        , numParams := 0, numIndices := nidx, all := [nm], ctors := cts, numNested := 0
+        , isRec := recB, isUnsafe := false } }
+  let pCtor (nm : LkName) (ty : LkExpr) (ind : LkName) (ci nf : Nat) : LkSfPinSpec :=
+    { name := nm, pinKind := 3
+    , expected := .ctorInfo
+        { toConstantVal := { name := nm, levelParams := [], type := ty }
+        , induct := ind, cidx := ci, numParams := 0, numFields := nf, isUnsafe := false } }
+  { rslWpName := none, evalWpName := some n8, resOkHead := none
+  , prodMkHead := some (.const n5 []), csWithinHead := none, csHead := some (.const n6 [])
+  , pins :=
+      [ pInd n1 (.sort (.succ .zero)) 0 [n2, n3] true
+      , pCtor n2 eNat n1 0 0
+      , pCtor n3 (.forallE n9 eNat eNat .default) n1 1 1
+      , pInd n4 (.sort (.succ .zero)) 0 [n5] false
+      , pCtor n5 (.forallE n9 eNat (.forallE n10 eNat ePair .default) .default) n4 0 2
+      , pInd n6 eCsTy 3 [n7] false
+      , pCtor n7 eCsMkTy n6 0 0
+      , { name := n8, pinKind := 1
+        , expected := .defnInfo
+            { toConstantVal :=
+                { name := n8, levelParams := []
+                , type := .forallE n11 eNat (.forallE n12 eNat (.forallE n13 eNat
+                    (.forallE n14 eCsApp ePair .default) .default) .default) .default }
+            , value := .lam n11 eNat (.lam n12 eNat (.lam n13 eNat
+                (.lam n14 eCsApp eOut .default) .default) .default) .default
+            , hints := .regularHint 1#32, safety := .safeDef, all := [] } } ] }
+
+/-- Exact decoded `LkSfModeVBlob` from `sfWitness2MvBytes` pinning ALL 8 symbols (`Nat`,
+`Nat.zero`, `Nat.succ`, `Pair`, `Pair.mk`, `CallSafe`, `CallSafe.mk_copyxor`, `evalWpLqb0`). -/
 @[expose] def sfWitness2MvSpec : LkSfModeVBlob :=
-  { rslWpName := none
-  , evalWpName := some (lkStrName1 "evalWpLqb0")
-  , resOkHead := none
-  , prodMkHead := some (.const (lkStrName2 "Pair" "mk") [])
-  , csWithinHead := none
-  , csHead := some (.const (lkStrName1 "CallSafe") [])
-  , pins := [{ name := lkStrName1 "evalWpLqb0",
-               expected := .defnInfo sfWitness2EvalWpDefn, pinKind := 1 }] }
+  sfW2MvSpecOf (lkStrName1 "Nat") (lkStrName2 "Nat" "zero") (lkStrName2 "Nat" "succ")
+    (lkStrName1 "Pair") (lkStrName2 "Pair" "mk") (lkStrName1 "CallSafe")
+    (lkStrName2 "CallSafe" "mk_copyxor") (lkStrName1 "evalWpLqb0") (lkStrName1 "a")
+    (lkStrName1 "b") (lkStrName1 "p") (lkStrName1 "i") (lkStrName1 "s") (lkStrName1 "h")
+    (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf
 
 private theorem sfWitness2MvBytes_length :
     32 ≤ sfWitness2MvBytes.length ∧ sfWitness2MvBytes.length ≤ 4096 := by
-  simp only [sfWitness2MvBytes, encLkmvBlob, sfPu64, sfPu32, sfPu8, sfPstr, sfPidxList, sfEncName,
-    sfEncLevel, sfEncExpr, sfEncCval, sfEncPinDefn, List.length_append, List.length_flatMap,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, List.length_cons, List.length_nil]
-  decide
-
-private theorem sfWitness2FileBytes_length_le : sfWitness2FileBytes.length ≤ 8192 := by
   have hlim := sfNatLimbsAux_length_le 64 (encodeMod0 progCopyXor)
-  simp only [sfWitness2FileBytes, sfW2EncExprs, encLksfStream, sfPu64, sfPu32, sfPu8, sfPstr,
-    sfPidxList, sfEncName, sfEncLevel, sfEncExpr, sfEncCval, sfEncDecl, List.length_append,
-    List.length_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, List.length_cons,
-    List.length_nil, sfMap_const8_sum]
-  have hN : ("False".toUTF8.data.toList.length + "Nat".toUTF8.data.toList.length +
-      "zero".toUTF8.data.toList.length + "succ".toUTF8.data.toList.length +
-      "Pair".toUTF8.data.toList.length + "mk".toUTF8.data.toList.length +
-      "Eq".toUTF8.data.toList.length + "refl".toUTF8.data.toList.length +
-      "CallSafe".toUTF8.data.toList.length + "intro".toUTF8.data.toList.length +
-      "evalWpLqb0".toUTF8.data.toList.length + "test_copyxor".toUTF8.data.toList.length +
+  simp only [sfWitness2MvBytes, sfW2MvEncExprs, encLkmvBlob, sfPu64, sfPu32, sfPu8, sfPstr,
+    sfPidxList, sfEncName, sfEncLevel, sfEncExpr, sfEncCval, sfEncPin, List.length_append,
+    List.length_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+    List.length_cons, List.length_nil, sfMap_const8_sum]
+  have hN : ("Nat".toUTF8.data.toList.length + "zero".toUTF8.data.toList.length +
+      "succ".toUTF8.data.toList.length + "Pair".toUTF8.data.toList.length +
+      "mk".toUTF8.data.toList.length + "CallSafe".toUTF8.data.toList.length +
+      "mk_copyxor".toUTF8.data.toList.length + "evalWpLqb0".toUTF8.data.toList.length +
       "a".toUTF8.data.toList.length + "b".toUTF8.data.toList.length +
       "p".toUTF8.data.toList.length + "i".toUTF8.data.toList.length +
-      "s".toUTF8.data.toList.length + "h".toUTF8.data.toList.length +
-      "u".toUTF8.data.toList.length + "α".toUTF8.data.toList.length) ≤ 128 := by decide
+      "s".toUTF8.data.toList.length + "h".toUTF8.data.toList.length) ≤ 128 := by decide
   omega
+
+private theorem sfW2FileLen_le (progN : Nat) :
+    (encLksfStream sfW2EncNames [.zero, .succ 0, .param 19]
+      (sfW2EncExprs progN sampleInBuf sampleOutBuf) sfW2EncDecls).length ≤ 65536 := by
+  have h8 : ∀ x, (sfPu8 x).length = 1 := fun _ => rfl
+  have h32 : ∀ x, (sfPu32 x).length = 4 := fun _ => rfl
+  have h64 : ∀ x, (sfPu64 x).length = 8 := fun _ => rfl
+  have hNames : (sfW2EncNames.flatMap sfEncName).length ≤ 512 := by
+    simp only [sfW2EncNames, sfEncName, sfPstr, List.length_flatMap, List.length_append,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, h8, h32]; decide
+  have hLvls : ([SfLevelEnc.zero, .succ 0, .param 19].flatMap sfEncLevel).length ≤ 64 := by
+    simp only [sfEncLevel, List.length_flatMap, List.length_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, h8, h32]; decide
+  have hDecls : (sfW2EncDecls.flatMap sfEncDecl).length ≤ 512 := by
+    simp only [sfW2EncDecls, sfEncDecl, sfEncCval, sfPidxList, List.length_flatMap,
+      List.length_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, h8, h32, h64]
+    decide
+  have hExprs :
+      ((sfW2EncExprs progN sampleInBuf sampleOutBuf).flatMap sfEncExpr).length ≤ 30503 :=
+    sfFlatMap_expr_len_le _ rfl
+  simp only [encLksfStream, List.length_append, h32, Nat.add_assoc]
+  exact (by omega : ∀ a b c d, a ≤ 512 → b ≤ 64 → c ≤ 30503 → d ≤ 512 →
+    4 + (4 + (4 + (4 + (4 + (a + (b + (c + d))))))) ≤ 65536) _ _ _ _ hNames hLvls hExprs hDecls
+
+private theorem sfWitness2FileBytes_length_le : sfWitness2FileBytes.length ≤ 65536 :=
+  sfW2FileLen_le (encodeMod0 progCopyXor)
 
 private theorem sfWitness2MvBytes_hdr :
     decodeU64LE sfWitness2MvBytes = sfWitness2MvBytes.length := by
   have hlt : sfWitness2MvBytes.length < 2 ^ 64 :=
     Nat.lt_of_le_of_lt sfWitness2MvBytes_length.2 (by decide)
-  unfold sfWitness2MvBytes at hlt ⊢
-  dsimp only at hlt ⊢
+  unfold sfWitness2MvBytes at hlt ⊢; dsimp only at hlt ⊢
   exact decodeU64LE_encLkmvBlob _ _ _ _ hlt
 
 /-- Witness 2 satisfies `LkSfArenaModeVDom slabLen sfWitness2MvBytes extra` for any valid slab
@@ -876,243 +966,112 @@ theorem sfWitness2_modeVDom_true_default {extra : NativeDom} (hextra : extra sfW
       (by decide))
     hextra
 
-private def sfRevGet? {α : Type} (xs : List α) (len i : Nat) : Option α :=
-  if i < len then xs[len - 1 - i]? else none
-
-private theorem sf_arr_getElem?_mk {α : Type} (xs : List α) (i : Nat) :
-    (Array.mk xs)[i]? = xs[i]? := by simp
-
-private theorem sfRevGet?_eq {α : Type} (xs : List α) (i : Nat) :
-    sfRevGet? xs.reverse xs.length i = (Array.mk xs)[i]? := by
-  unfold sfRevGet?
-  rw [sf_arr_getElem?_mk]
-  by_cases h : i < xs.length
-  · simp only [h, ↓reduceIte, List.getElem?_eq_getElem h]
-    have hr : xs.length - 1 - i < xs.reverse.length := by simp; omega
-    rw [List.getElem?_eq_getElem hr, List.getElem_reverse]
-    congr 2; omega
-  · simp only [h, ↓reduceIte, List.getElem?_eq_none (Nat.le_of_not_lt h)]
-
-private theorem sf_arr_push_mk {α : Type} (xs : List α) (v : α) :
-    (Array.mk xs).push v = Array.mk (xs ++ [v]) :=
-  Array.ext_iff.mpr (by simp)
-
-private theorem sf_evalIdxList_mk {α : Type} (xs : List α) (is : List Nat) :
-    sfEvalIdxList (Array.mk xs) is =
-      if is.length > 256 then none else is.mapM (fun i => xs[i]?) := by
-  unfold sfEvalIdxList
-  simp only [sf_arr_getElem?_mk]
-
-private def sfEvalExprsRev (ns : List LkName) (ls : List LkLevel) :
-    List SfExprEnc → Nat → List LkExpr → Option (List LkExpr)
-  | [], _, acc => some acc
-  | .bvar i :: rest, len, acc => sfEvalExprsRev ns ls rest (len + 1) (.bvar i :: acc)
-  | .sort li :: rest, len, acc => do
-    let lv ← ls[li]?; sfEvalExprsRev ns ls rest (len + 1) (.sort lv :: acc)
-  | .const ni lvs :: rest, len, acc => do
-    let nm ← ns[ni]?
-    let l ← if lvs.length > 256 then none else lvs.mapM (fun i => ls[i]?)
-    sfEvalExprsRev ns ls rest (len + 1) (.const nm l :: acc)
-  | .app fi ai :: rest, len, acc => do
-    let fe ← sfRevGet? acc len fi; let ae ← sfRevGet? acc len ai
-    sfEvalExprsRev ns ls rest (len + 1) (.app fe ae :: acc)
-  | .lam ni ti bi binfo :: rest, len, acc => do
-    let nm ← ns[ni]?; let te ← sfRevGet? acc len ti; let be ← sfRevGet? acc len bi
-    sfEvalExprsRev ns ls rest (len + 1) (.lam nm te be (sfDecBinderInfo (binfo % 4)) :: acc)
-  | .forallE ni ti bi binfo :: rest, len, acc => do
-    let nm ← ns[ni]?; let te ← sfRevGet? acc len ti; let be ← sfRevGet? acc len bi
-    sfEvalExprsRev ns ls rest (len + 1) (.forallE nm te be (sfDecBinderInfo (binfo % 4)) :: acc)
-  | .litNat n :: rest, len, acc => sfEvalExprsRev ns ls rest (len + 1) (.lit (.natVal n) :: acc)
-  | .litNatBig n :: rest, len, acc => sfEvalExprsRev ns ls rest (len + 1) (.lit (.natVal n) :: acc)
-
-private theorem sf_opt_bind_some {α β : Type} (a : α) (f : α → Option β) :
-    (some a >>= f) = f a := rfl
-
-private theorem sfEvalExprsAux_eq_rev (ns : List LkName) (ls : List LkLevel)
-    (exprs : List SfExprEnc) (acc : List LkExpr) :
-    sfEvalExprsAux (Array.mk ns) (Array.mk ls) exprs (Array.mk acc) =
-      (sfEvalExprsRev ns ls exprs acc.length acc.reverse).map (fun r => Array.mk r.reverse) := by
-  induction exprs generalizing acc with
-  | nil => simp [sfEvalExprsAux, sfEvalExprsRev]
-  | cons ex rest ih =>
-    have hstep : ∀ v : LkExpr,
-        sfEvalExprsAux (Array.mk ns) (Array.mk ls) rest ((Array.mk acc).push v) =
-          (sfEvalExprsRev ns ls rest (acc.length + 1) (v :: acc.reverse)).map
-            (fun r => Array.mk r.reverse) := fun v => by
-      rw [sf_arr_push_mk, ih (acc ++ [v])]; simp [List.length_append, List.reverse_append]
-    cases ex with
-    | bvar i => exact hstep _
-    | litNat n => exact hstep _
-    | litNatBig n => exact hstep _
-    | sort li =>
-      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk]
-      cases ls[li]? with | none => rfl | some lv => exact hstep _
-    | const ni lvs =>
-      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk, sf_evalIdxList_mk]
-      cases ns[ni]? with
-      | none => rfl
-      | some nm =>
-        split
-        · rfl
-        · cases lvs.mapM (fun i => ls[i]?) with | none => rfl | some l => exact hstep _
-    | app fi ai =>
-      simp only [sfEvalExprsAux, sfEvalExprsRev, ← sfRevGet?_eq acc]
-      cases sfRevGet? acc.reverse acc.length fi with
-      | none => rfl
-      | some fe =>
-        cases sfRevGet? acc.reverse acc.length ai with | none => rfl | some ae => exact hstep _
-    | lam ni ti bi binfo =>
-      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk ns, ← sfRevGet?_eq acc]
-      cases ns[ni]? with
-      | none => rfl
-      | some nm =>
-        cases sfRevGet? acc.reverse acc.length ti with
-        | none => rfl
-        | some te =>
-          cases sfRevGet? acc.reverse acc.length bi with | none => rfl | some be => exact hstep _
-    | forallE ni ti bi binfo =>
-      simp only [sfEvalExprsAux, sfEvalExprsRev, sf_arr_getElem?_mk ns, ← sfRevGet?_eq acc]
-      cases ns[ni]? with
-      | none => rfl
-      | some nm =>
-        cases sfRevGet? acc.reverse acc.length ti with
-        | none => rfl
-        | some te =>
-          cases sfRevGet? acc.reverse acc.length bi with | none => rfl | some be => exact hstep _
-
 private theorem sfW2_eval_exprs_param (n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 n16
     n17 n18 n19 n20 : LkName) (pN inN outN : Nat) :
     let ns : Array LkName :=
       #[ n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14, n15, n16, n17, n18, n19
        , n20 ]
     let ls : Array LkLevel := #[.zero, .succ .zero, .param n19]
-    let eNat := LkExpr.const n2 []
-    let ePair := LkExpr.const n5 []
-    let eEqU := LkExpr.const n7 [.param n19]
-    let eCs := LkExpr.const n9 []
-    let eCsApp := LkExpr.app (.app (.app eCs (.bvar 2)) (.bvar 1)) (.bvar 0)
-    let eOut := LkExpr.app (.app (.const n6 []) (.lit (.natVal 4))) (.lit (.natVal outN))
-    let ePf := LkExpr.app (.app (.app (.const n10 []) (.lit (.natVal pN)))
-      (.lit (.natVal inN))) (.lit (.natVal 8))
-    let eEval := LkExpr.app (.app (.app (.app (.const n11 []) (.lit (.natVal pN)))
-      (.lit (.natVal inN))) (.lit (.natVal 8))) ePf
-    let decls : List SfDeclEnc :=
-      [ .inductDecl [] 0 0 [(1, 0, [])], .inductDecl [] 0 0 [(2, 1, [(3, 2), (4, 3)])]
-      , .inductDecl [] 0 0 [(5, 1, [(6, 6)])], .inductDecl [19] 2 0 [(7, 13, [(8, 19)])]
-      , .inductDecl [] 3 0 [(9, 22, [(10, 29)])], .defnDecl 11 [] 33 42 2 1 1
-      , .thmDecl 12 [] 58 61 ]
     (do let es ← sfEvalExprsAux ns ls (sfW2EncExprs pN inN outN) #[]
-        decls.mapM (sfEvalDeclOne ns es)) =
-      some
-        [ .inductDecl [] 0 [{ name := n1, type := .sort .zero, ctors := [] }] false
-        , .inductDecl [] 0
-            [{ name := n2, type := .sort (.succ .zero)
-             , ctors := [{ name := n3, type := eNat }
-                       , { name := n4, type := .forallE n13 eNat eNat .default }] }] false
-        , .inductDecl [] 0
-            [{ name := n5, type := .sort (.succ .zero)
-             , ctors := [{ name := n6
-                         , type := .forallE n13 eNat
-                             (.forallE n14 eNat ePair .default) .default }] }] false
-        , .inductDecl [n19] 2
-            [{ name := n7
-             , type := .forallE n20 (.sort (.param n19)) (.forallE n13 (.bvar 0)
-                 (.forallE n14 (.bvar 1) (.sort .zero) .default) .default) .default
-             , ctors :=
-                 [{ name := n8
-                  , type := .forallE n20 (.sort (.param n19)) (.forallE n13 (.bvar 0)
-                      (.app (.app (.app eEqU (.bvar 1)) (.bvar 0)) (.bvar 0)) .default)
-                      .default }] }] false
-        , .inductDecl [] 3
-            [{ name := n9
-             , type := .forallE n15 eNat (.forallE n16 eNat (.forallE n17 eNat (.sort .zero)
-                 .default) .default) .default
-             , ctors :=
-                 [{ name := n10
-                  , type := .forallE n15 eNat (.forallE n16 eNat (.forallE n17 eNat eCsApp
-                      .default) .default) .default }] }] false
-        , .defnDecl
-            { toConstantVal :=
-                { name := n11, levelParams := []
-                , type := .forallE n15 eNat (.forallE n16 eNat (.forallE n17 eNat
-                    (.forallE n18 eCsApp ePair .default) .default) .default) .default }
-            , value := .lam n15 eNat (.lam n16 eNat (.lam n17 eNat
-                (.lam n18 eCsApp eOut .default) .default) .default) .default
-            , hints := .regularHint 1#32, safety := .safeDef, all := [] }
-        , .thmDecl
-            { toConstantVal :=
-                { name := n12, levelParams := []
-                , type := .app (.app (.app (.const n7 [.succ .zero]) ePair) eEval) eOut }
-            , value := .app (.app (.const n8 [.succ .zero]) ePair) eOut, all := [] } ] := by
-  intro ns ls eNat ePair eEqU eCs eCsApp eOut ePf eEval decls
-  rw [show (#[] : Array LkExpr) = Array.mk [] from rfl]
-  rw [sfEvalExprsAux_eq_rev]
-  rfl
+        sfW2EncDecls.mapM (sfEvalDeclOne ns es)) =
+      some (sfW2DeclsOf n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 n16 n17 n18 n19 n20
+        pN inN outN) := by
+  intro ns ls
+  rw [show (#[] : Array LkExpr) = Array.mk [] from rfl, sfEvalExprsAux_eq_rev]; rfl
+
+private theorem sfW2_eval_mv_param (n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 : LkName)
+    (pN inN outN : Nat) :
+    let ns : Array LkName :=
+      #[n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14]
+    let ls : Array LkLevel := #[.zero, .succ .zero]
+    let pins : List SfPinEnc :=
+      [ .induct 1 [] 1 0 0 [1] [2, 3] 0 1, .ctor 2 [] 2 1 0 0 0 0, .ctor 3 [] 3 1 1 0 1 0
+      , .induct 4 [] 1 0 0 [4] [5] 0 0, .ctor 5 [] 6 4 0 0 2 0, .induct 6 [] 11 0 3 [6] [7] 0 0
+      , .ctor 7 [] 17 6 0 0 0 0, .defn 8 [] 27 35 2 1 1 ]
+    (do let es ← sfEvalExprsAux ns ls (sfW2MvEncExprs pN inN outN) #[]
+        let rslNm ← sfOptTableGet ns lkSfNoIdx; let evNm ← sfOptTableGet ns 8
+        let roHd ← sfOptTableGet es lkSfNoIdx; let pmHd ← sfOptTableGet es 7
+        let cwHd ← sfOptTableGet es lkSfNoIdx; let csHd ← sfOptTableGet es 8
+        let ps ← pins.mapM (sfEvalPin ns es)
+        some { rslWpName := rslNm, evalWpName := evNm, resOkHead := roHd, prodMkHead := pmHd
+             , csWithinHead := cwHd, csHead := csHd, pins := ps }) =
+      some (sfW2MvSpecOf n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 pN inN outN) := by
+  intro ns ls pins
+  rw [show (#[] : Array LkExpr) = Array.mk [] from rfl, sfEvalExprsAux_eq_rev]; rfl
 
 /-- Exact pure-Lean `LKSF` decoding theorem for Witness 2 (`sfWitness2Decls ≠ []`, length `7`,
 contains `False : Prop`, and `sfDeclsOf sfWitness2Ins = sfWitness2Decls`). -/
 theorem sfWitness2_decode_ok :
     decodeLksfStream sfWitness2FileBytes = some sfWitness2Decls ∧
-    sfWitness2Decls ≠ [] ∧
-    sfWitness2Decls.length = 7 ∧
-    sfWitness1FalseDecl ∈ sfWitness2Decls ∧
-    sfDeclsOf sfWitness2Ins = sfWitness2Decls := by
+    sfWitness2Decls ≠ [] ∧ sfWitness2Decls.length = 7 ∧
+    sfWitness1FalseDecl ∈ sfWitness2Decls ∧ sfDeclsOf sfWitness2Ins = sfWitness2Decls := by
   have hdec : decodeLksfStream sfWitness2FileBytes = some sfWitness2Decls := by
     unfold sfWitness2FileBytes
-    dsimp only
     rw [decodeLksfStream_encLksfStream_of_bool _ _ _ _
       (by decide) (by decide) (by decide) (by decide) (by decide)]
     unfold sfEvalLksf
-    have hNs : sfEvalNamesAux
-        [ .anon, .str 0 "False", .str 0 "Nat", .str 2 "zero", .str 2 "succ", .str 0 "Pair"
-        , .str 5 "mk", .str 0 "Eq", .str 7 "refl", .str 0 "CallSafe", .str 9 "intro"
-        , .str 0 "evalWpLqb0", .str 0 "test_copyxor", .str 0 "a", .str 0 "b", .str 0 "p"
-        , .str 0 "i", .str 0 "s", .str 0 "h", .str 0 "u", .str 0 "α" ] #[] =
+    have hNs : sfEvalNamesAux sfW2EncNames #[] =
         some #[ .anonymous, lkStrName1 "False", lkStrName1 "Nat", lkStrName2 "Nat" "zero"
               , lkStrName2 "Nat" "succ", lkStrName1 "Pair", lkStrName2 "Pair" "mk"
               , lkStrName1 "Eq", lkStrName2 "Eq" "refl", lkStrName1 "CallSafe"
-              , lkStrName2 "CallSafe" "intro", lkStrName1 "evalWpLqb0", lkStrName1 "test_copyxor"
-              , lkStrName1 "a", lkStrName1 "b", lkStrName1 "p", lkStrName1 "i", lkStrName1 "s"
-              , lkStrName1 "h", lkStrName1 "u", lkStrName1 "α" ] := by
+              , lkStrName2 "CallSafe" "mk_copyxor", lkStrName1 "evalWpLqb0"
+              , lkStrName1 "test_copyxor", lkStrName1 "a", lkStrName1 "b", lkStrName1 "p"
+              , lkStrName1 "i", lkStrName1 "s", lkStrName1 "h", lkStrName1 "u"
+              , lkStrName1 "α" ] := by
       simp only [lkStrName1, lkStrName2, byteArray_toList_eq_data_toList]; rfl
     have hLs : ∀ n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 n16 n17 n18 n19 n20,
         sfEvalLevelsAux #[n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14, n15,
           n16, n17, n18, n19, n20] [.zero, .succ 0, .param 19] #[] =
           some #[.zero, .succ .zero, .param n19] :=
       fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rfl
-    rw [ite_eq_right (fun h => absurd h (by decide))]
-    rw [hNs, sf_opt_bind_some, hLs, sf_opt_bind_some]
+    rw [ite_eq_right (fun h => absurd h (by decide)), hNs, sf_opt_bind_some, hLs, sf_opt_bind_some]
     rw [sfW2_eval_exprs_param .anonymous (lkStrName1 "False") (lkStrName1 "Nat")
       (lkStrName2 "Nat" "zero") (lkStrName2 "Nat" "succ") (lkStrName1 "Pair")
       (lkStrName2 "Pair" "mk") (lkStrName1 "Eq") (lkStrName2 "Eq" "refl") (lkStrName1 "CallSafe")
-      (lkStrName2 "CallSafe" "intro") (lkStrName1 "evalWpLqb0") (lkStrName1 "test_copyxor")
+      (lkStrName2 "CallSafe" "mk_copyxor") (lkStrName1 "evalWpLqb0") (lkStrName1 "test_copyxor")
       (lkStrName1 "a") (lkStrName1 "b") (lkStrName1 "p") (lkStrName1 "i") (lkStrName1 "s")
       (lkStrName1 "h") (lkStrName1 "u") (lkStrName1 "α")
-      (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf]
-    rfl
-  refine ⟨hdec, by simp [sfWitness2Decls], rfl, List.mem_cons_self, ?_⟩
-  change (decodeLksfStream sfWitness2FileBytes).getD [] = sfWitness2Decls
-  rw [hdec]; rfl
+      (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf]; rfl
+  refine ⟨hdec, by simp [sfWitness2Decls, sfW2DeclsOf], rfl, List.mem_cons_self, ?_⟩
+  change (decodeLksfStream sfWitness2FileBytes).getD [] = sfWitness2Decls; rw [hdec]; rfl
 
 /-- Exact pure-Lean `LKMV` trusted Mode-V blob decoding theorem for Witness 2 (matching
-`SingleFile/Decode.lean` & `LkSfArenaModeVDom` header length check!). -/
+`SingleFile/Decode.lean` Lean `4.38.0` 7-flag `InductiveVal` ABI, `LkSfArenaModeVDom` header length
+check, and all 8 trusted pins!). -/
 theorem sfWitness2_mv_decode_ok :
     decodeLkmvBlob sfWitness2MvBytes = some sfWitness2MvSpec ∧
     decodeU64LE sfWitness2MvBytes = sfWitness2MvBytes.length ∧
     sfWitness2MvSpec.evalWpName = some (lkStrName1 "evalWpLqb0") ∧
     sfWitness2MvSpec.prodMkHead = some (.const (lkStrName2 "Pair" "mk") []) ∧
     sfWitness2MvSpec.csHead = some (.const (lkStrName1 "CallSafe") []) ∧
-    sfWitness2MvSpec.pins.length = 1 := by
+    sfWitness2MvSpec.pins.length = 8 := by
   have hdec : decodeLkmvBlob sfWitness2MvBytes = some sfWitness2MvSpec := by
     have hmax : sfWitness2MvBytes.length ≤ 16777216 :=
       Nat.le_trans sfWitness2MvBytes_length.2 (by decide)
-    unfold sfWitness2MvBytes at hmax ⊢
-    dsimp only at hmax ⊢
+    unfold sfWitness2MvBytes at hmax ⊢; dsimp only at hmax ⊢
     rw [decodeLkmvBlob_encLkmvBlob_of_bool _ _ _ _ (by decide) (by decide) (by decide)
       (by decide) (by decide) ⟨by decide, by decide, by decide, by decide, by decide, hmax⟩]
-    simp only [sfWitness2MvSpec, sfWitness2EvalWpDefn, lkStrName1, lkStrName2,
-      byteArray_toList_eq_data_toList]
-    rfl
+    unfold sfEvalLkmv
+    have hNs : sfEvalNamesAux
+        [ .anon, .str 0 "Nat", .str 1 "zero", .str 1 "succ", .str 0 "Pair", .str 4 "mk"
+        , .str 0 "CallSafe", .str 6 "mk_copyxor", .str 0 "evalWpLqb0", .str 0 "a", .str 0 "b"
+        , .str 0 "p", .str 0 "i", .str 0 "s", .str 0 "h" ] #[] =
+        some #[ .anonymous, lkStrName1 "Nat", lkStrName2 "Nat" "zero", lkStrName2 "Nat" "succ"
+              , lkStrName1 "Pair", lkStrName2 "Pair" "mk", lkStrName1 "CallSafe"
+              , lkStrName2 "CallSafe" "mk_copyxor", lkStrName1 "evalWpLqb0", lkStrName1 "a"
+              , lkStrName1 "b", lkStrName1 "p", lkStrName1 "i", lkStrName1 "s"
+              , lkStrName1 "h" ] := by
+      simp only [lkStrName1, lkStrName2, byteArray_toList_eq_data_toList]; rfl
+    have hLs : ∀ n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14,
+        sfEvalLevelsAux #[n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14]
+          [.zero, .succ 0] #[] = some #[.zero, .succ .zero] :=
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => rfl
+    rw [ite_eq_right (fun h => absurd h (by decide)), hNs, sf_opt_bind_some, hLs, sf_opt_bind_some]
+    rw [sfW2_eval_mv_param .anonymous (lkStrName1 "Nat") (lkStrName2 "Nat" "zero")
+      (lkStrName2 "Nat" "succ") (lkStrName1 "Pair") (lkStrName2 "Pair" "mk") (lkStrName1 "CallSafe")
+      (lkStrName2 "CallSafe" "mk_copyxor") (lkStrName1 "evalWpLqb0") (lkStrName1 "a")
+      (lkStrName1 "b") (lkStrName1 "p") (lkStrName1 "i") (lkStrName1 "s") (lkStrName1 "h")
+      (encodeMod0 progCopyXor) sampleInBuf sampleOutBuf]; rfl
   exact ⟨hdec, sfWitness2MvBytes_hdr, rfl, rfl, rfl, rfl⟩
 
 end
@@ -1120,7 +1079,10 @@ end
 private def vNamePair1 : VName := VName.mkStr1 "Pair"
 private def vNamePairMk1 : VName := VName.mkStr2 "Pair" "mk"
 private def vNameCs1 : VName := VName.mkStr1 "CallSafe"
-private def vNameCsIntro1 : VName := VName.mkStr2 "CallSafe" "intro"
+private def vNameCsMk1 : VName := VName.mkStr2 "CallSafe" "mk_copyxor"
+private def vCsIdxP : VExpr := trNatLit (encodeMod0 progCopyXor)
+private def vCsIdxI : VExpr := trNatLit sampleInBuf
+private def vCsIdxS : VExpr := trNatLit 8
 
 private def vPair1Decl : VInductDecl :=
   { uvars := 0, params := [], level := .succ .zero, largeElim := true, isK := false
@@ -1130,11 +1092,12 @@ private def vPair1Decl : VInductDecl :=
                    , fieldSorts := [.succ .zero, .succ .zero], indices := [] }] }] }
 
 private def vCs1Decl : VInductDecl :=
-  { uvars := 0, params := [.const vNameNat [], .const vNameNat [], .const vNameNat []]
-  , level := .zero, largeElim := true, isK := true
+  { uvars := 0, params := [], level := .zero, largeElim := true, isK := true
   , types :=
-      [{ name := vNameCs1, indices := []
-       , ctors := [{ name := vNameCsIntro1, fields := [], fieldSorts := [], indices := [] }] }] }
+      [{ name := vNameCs1
+       , indices := [.const vNameNat [], .const vNameNat [], .const vNameNat []]
+       , ctors := [{ name := vNameCsMk1, fields := [], fieldSorts := []
+                   , indices := [vCsIdxP, vCsIdxI, vCsIdxS] }] }] }
 
 private theorem vPair1Decl_roots_cw :
     ∀ nm ∈ vPair1Decl.allDeclaredNames, vNameRoot nm = some "Pair".toUTF8.toList :=
@@ -1150,31 +1113,45 @@ private theorem vCs1Decl_roots_cw :
     exact ⟨rfl, fun c hc => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
 
+private abbrev sfW2B (b : VBudget) (vd : VInductDecl) (ok : List Nat → Prop := fun _ => True) :
+    VBudget := addInductBudget (InBound := fun k => k ≤ 8) b vd ok
+private abbrev sfW2E1 : SpecVEnv := canonFalseDecl.addInduct Spec.VEnv.empty
+private abbrev sfW2B1 : VBudget := sfW2B VBudget.empty canonFalseDecl
+private abbrev sfW2E2 : SpecVEnv := vNatDecl.addInduct sfW2E1
+private abbrev sfW2B2 : VBudget := sfW2B sfW2B1 vNatDecl
+private abbrev sfW2E3 : SpecVEnv := vPair1Decl.addInduct sfW2E2
+private abbrev sfW2B3 : VBudget := sfW2B sfW2B2 vPair1Decl
+private abbrev sfW2Ok6 : List Nat → Prop := fun us => ∀ u ∈ us, u ≤ 6
+private abbrev sfW2E4 : SpecVEnv := canonEqDecl.addInduct sfW2E3
+private abbrev sfW2B4 : VBudget := sfW2B sfW2B3 canonEqDecl sfW2Ok6
+private abbrev sfW2E5 : SpecVEnv := vCs1Decl.addInduct sfW2E4
+private abbrev sfW2B5 : VBudget := sfW2B sfW2B4 vCs1Decl
+
 private theorem sfW2_stepNatPair :
-    let e1 := canonFalseDecl.addInduct Spec.VEnv.empty
-    let b1 := addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty canonFalseDecl
-      (fun _ => True)
-    let e2 := vNatDecl.addInduct e1
-    let b2 := addInductBudget (InBound := fun k => k ≤ 8) b1 vNatDecl (fun _ => True)
-    let e3 := vPair1Decl.addInduct e2
-    let b3 := addInductBudget (InBound := fun k => k ≤ 8) b2 vPair1Decl (fun _ => True)
-    ∀ lk1, TrEnv' lk1 e1 →
+    ∀ lk1, TrEnv' lk1 sfW2E1 →
     ∃ lk2 lk3 : LkEnv,
-      LkSingleFileStepB (fun k => k ≤ 8) b1 lk1 e1 sfW2DeclNat b2 lk2 e2 ∧
-      LkSingleFileStepStd3 lk1 e1 sfW2DeclNat lk2 e2 ∧
-      LkSingleFileStepB (fun k => k ≤ 8) b2 lk2 e2 sfW2DeclPair b3 lk3 e3 ∧
-      LkSingleFileStepStd3 lk2 e2 sfW2DeclPair lk3 e3 ∧
-      TrEnv' lk3 e3 ∧ e1.LE e3 ∧
-      e3.constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ ∧
-      e3.constants vNameNatZero = some ⟨0, .const vNameNat []⟩ ∧
-      e3.constants vNameNatSucc = some ⟨0, .forallE (.const vNameNat []) (.const vNameNat [])⟩ ∧
-      e3.constants vNamePair1 = some ⟨0, .sort (.succ .zero)⟩ ∧
-      e3.constants vNamePairMk1 =
+      LkSingleFileStepB (fun k => k ≤ 8) sfW2B1 lk1 sfW2E1 sfW2DeclNat sfW2B2 lk2 sfW2E2 ∧
+      LkSingleFileStepStd3 lk1 sfW2E1 sfW2DeclNat lk2 sfW2E2 ∧
+      LkSingleFileStepB (fun k => k ≤ 8) sfW2B2 lk2 sfW2E2 sfW2DeclPair sfW2B3 lk3 sfW2E3 ∧
+      LkSingleFileStepStd3 lk2 sfW2E2 sfW2DeclPair lk3 sfW2E3 ∧
+      TrEnv' lk3 sfW2E3 ∧ sfW2E1.LE sfW2E3 ∧
+      sfW2E3.constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ ∧
+      sfW2E3.constants vNameNatZero = some ⟨0, .const vNameNat []⟩ ∧
+      sfW2E3.constants vNameNatSucc = some ⟨0, .forallE (.const vNameNat []) (.const vNameNat [])⟩ ∧
+      sfW2E3.constants vNamePair1 = some ⟨0, .sort (.succ .zero)⟩ ∧
+      sfW2E3.constants vNamePairMk1 =
         some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
           (.const vNamePair1 []))⟩ ∧
-      b3.okConst vNameNat [] ∧ b3.okConst vNameNatZero [] ∧ b3.okConst vNameNatSucc [] ∧
-      b3.okConst vNamePair1 [] ∧ b3.okConst vNamePairMk1 [] := by
-  intro e1 b1 e2 b2 e3 b3 lk1 hTr1
+      sfW2B3.okConst vNameNat [] ∧ sfW2B3.okConst vNameNatZero [] ∧ sfW2B3.okConst vNameNatSucc [] ∧
+      sfW2B3.okConst vNamePair1 [] ∧ sfW2B3.okConst vNamePairMk1 [] ∧
+      (∀ p ∈ sfWitness2MvSpec.pins.take 5, lk3.find? p.name = some p.expected) := by
+  intro lk1 hTr1
+  let e1 := canonFalseDecl.addInduct Spec.VEnv.empty
+  let b1 := addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty canonFalseDecl (fun _ => True)
+  let e2 := vNatDecl.addInduct e1
+  let b2 := addInductBudget (InBound := fun k => k ≤ 8) b1 vNatDecl (fun _ => True)
+  let e3 := vPair1Decl.addInduct e2
+  let b3 := addInductBudget (InBound := fun k => k ≤ 8) b2 vPair1Decl (fun _ => True)
   -- Step 2: `Nat`
   have hNatInd : (vNatDecl.addIndTypes e1).constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ := by
     simp [VInductDecl.addIndTypes, vNatDecl, VEnv.addConstRaw, VInductDecl.indTypeExpr,
@@ -1294,7 +1271,7 @@ private theorem sfW2_stepNatPair :
       exact .appDF hb3 (.bvar .zero)
     exact ⟨_, .forallEDF hMot
       (.forallEDF hM0 (.forallEDF hM1 (.forallEDF (sf_const0 hNatC2) hRet)))⟩
-  obtain ⟨lk2, hS2B, hS2U, _, hTr2, hLe12⟩ := sf_addInduct1_step
+  obtain ⟨lk2, hS2B, hS2U, _, hFindNat2, hFindNatC2, hTr2, hLe12⟩ := sf_addInduct1_step
     (bud := b1) (lkenv := lk1) (env := e1) (vd := vNatDecl) (vIt := vNatDecl.types[0])
     (okInd := fun _ => True) (lps := []) (recLps := [lkStrName1 "u"])
     (lkIt := { name := lkStrName1 "Nat", type := .sort (.succ .zero)
@@ -1453,7 +1430,7 @@ private theorem sfW2_stepNatPair :
         .bvar (.succ (.succ .zero))
       exact .appDF hb2 (.bvar .zero)
     exact ⟨_, .forallEDF hMot (.forallEDF hMin (.forallEDF (sf_const0 hPairC3) hRet))⟩
-  obtain ⟨lk3, hS3B, hS3U, _, hTr3, _⟩ := sf_addInduct1_step
+  obtain ⟨lk3, hS3B, hS3U, hPres23, hFindPair3, hFindPairC3, hTr3, _⟩ := sf_addInduct1_step
     (bud := b2) (lkenv := lk2) (env := e2) (vd := vPair1Decl) (vIt := vPair1Decl.types[0])
     (okInd := fun _ => True) (lps := []) (recLps := [lkStrName1 "u"])
     (lkIt := { name := lkStrName1 "Pair", type := .sort (.succ .zero)
@@ -1485,46 +1462,37 @@ private theorem sfW2_stepNatPair :
     hLe23.1 _ _ hNatC2, hLe23.1 _ _ hNatZ2, hLe23.1 _ _ hNatS2, hPairC3, hPairMk3,
     addInductBudget_okConst_old (hNotP _ rfl) hOkNat2,
     addInductBudget_okConst_old (hNotP _ rfl)
-      (by simp [b2, addInductBudget, VInductDecl.indNames, vNatDecl]),
+      (by simp [addInductBudget, VInductDecl.indNames, vNatDecl]),
     addInductBudget_okConst_old (hNotP _ rfl)
-      (by simp [b2, addInductBudget, VInductDecl.indNames, vNatDecl]),
-    by simp [b3, addInductBudget, VInductDecl.indNames, vPair1Decl],
-    by simp [b3, addInductBudget, VInductDecl.indNames, vPair1Decl]⟩
+      (by simp [addInductBudget, VInductDecl.indNames, vNatDecl]),
+    by simp [addInductBudget, VInductDecl.indNames, vPair1Decl],
+    by simp [addInductBudget, VInductDecl.indNames, vPair1Decl],
+    fun p hp => by
+      simp only [sfWitness2MvSpec, sfW2MvSpecOf, List.take_succ_cons, List.take_zero,
+        List.mem_cons, List.not_mem_nil, or_false] at hp
+      have hNatRec : vNatDecl.isRec = true := by
+        simp [VInductDecl.isRec, VInductDecl.hasIndOcc, VInductDecl.indNames, VExpr.hasConst,
+          vNatDecl]
+      rcases hp with rfl | rfl | rfl | rfl | rfl
+      · have hN := hPres23 _ _ hFindNat2; rw [hNatRec] at hN
+        simpa [VInductDecl.numParams, VInductDecl.isReflexive, vNatDecl] using hN
+      · exact hPres23 _ _ (hFindNatC2 0 _ _ rfl rfl)
+      · exact hPres23 _ _ (hFindNatC2 1 _ _ rfl rfl)
+      · rw [hPairRecF] at hFindPair3
+        simpa [VInductDecl.numParams, VInductDecl.isReflexive, vPair1Decl] using hFindPair3
+      · exact hFindPairC3 0 _ _ rfl rfl⟩
 
-private theorem sfW2_stepEqCs :
-    let e1 := canonFalseDecl.addInduct Spec.VEnv.empty
-    let b1 := addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty canonFalseDecl
-      (fun _ => True)
-    let e2 := vNatDecl.addInduct e1
-    let b2 := addInductBudget (InBound := fun k => k ≤ 8) b1 vNatDecl (fun _ => True)
-    let e3 := vPair1Decl.addInduct e2
-    let b3 := addInductBudget (InBound := fun k => k ≤ 8) b2 vPair1Decl (fun _ => True)
-    let ok6 : List Nat → Prop := fun us => ∀ u ∈ us, u ≤ 6
-    let e4 := canonEqDecl.addInduct e3
-    let b4 := addInductBudget (InBound := fun k => k ≤ 8) b3 canonEqDecl ok6
-    let e5 := vCs1Decl.addInduct e4
-    let b5 := addInductBudget (InBound := fun k => k ≤ 8) b4 vCs1Decl (fun _ => True)
-    ∀ lk3, TrEnv' lk3 e3 →
-      e3.constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ →
-      b3.okConst vNameNat [] →
-    ∃ lk4 lk5 : LkEnv,
-      LkSingleFileStepB (fun k => k ≤ 8) b3 lk3 e3 sfW2DeclEq b4 lk4 e4 ∧
-      LkSingleFileStepStd3 lk3 e3 sfW2DeclEq lk4 e4 ∧
-      LkSingleFileStepB (fun k => k ≤ 8) b4 lk4 e4 sfW2DeclCs b5 lk5 e5 ∧
-      LkSingleFileStepStd3 lk4 e4 sfW2DeclCs lk5 e5 ∧
-      TrEnv' lk5 e5 ∧ e3.LE e5 ∧
-      e5.constants vNameEq = some ⟨1, vEqType⟩ ∧
-      e5.constants vNameEqRefl = some ⟨1, vEqReflType⟩ ∧
-      e5.constants vNameCs1 =
-        some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
-          (.forallE (.const vNameNat []) (.sort .zero)))⟩ ∧
-      e5.constants vNameCsIntro1 =
-        some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
-          (.forallE (.const vNameNat [])
-            (VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0])))⟩ ∧
-      b5.okConst vNameEq [1] ∧ b5.okConst vNameEqRefl [1] ∧
-      b5.okConst vNameCs1 [] ∧ b5.okConst vNameCsIntro1 [] := by
-  intro e1 b1 e2 b2 e3 b3 ok6 e4 b4 e5 b5 lk3 hTr3 hNatC3 hOkNat3
+private theorem sfW2_stepEq :
+    ∀ lk3, TrEnv' lk3 sfW2E3 →
+    ∃ lk4 : LkEnv,
+      LkSingleFileStepB (fun k => k ≤ 8) sfW2B3 lk3 sfW2E3 sfW2DeclEq sfW2B4 lk4 sfW2E4 ∧
+      LkSingleFileStepStd3 lk3 sfW2E3 sfW2DeclEq lk4 sfW2E4 ∧ TrEnv' lk4 sfW2E4 ∧
+      sfW2E3.LE sfW2E4 ∧ (∀ nm ci, lk3.find? nm = some ci → lk4.find? nm = some ci) ∧
+      sfW2E4.constants vNameEq = some ⟨1, vEqType⟩ ∧
+      sfW2E4.constants vNameEqRefl = some ⟨1, vEqReflType⟩ := by
+  intro lk3 hTr3; let e3 := sfW2E3; let b3 := sfW2B3; let ok6 := sfW2Ok6
+  let e4 := canonEqDecl.addInduct e3
+  let b4 := addInductBudget (InBound := fun k => k ≤ 8) b3 canonEqDecl ok6
   -- Step 4: `Eq.{u}` (`canonEqDecl`)
   have hEqWf : canonEqDecl.WF e3 :=
     { nonempty := vEqDecl_wf.nonempty, level_wf := vEqDecl_wf.level_wf
@@ -1651,7 +1619,7 @@ private theorem sfW2_stepEqCs :
       (.forallEDF hMin (.forallEDF (.bvar (.succ (.succ (.succ .zero))))
         (.forallEDF (hEqApp2 _ (.bvar (.succ (.succ (.succ (.succ .zero)))))
           (.bvar (.succ (.succ (.succ .zero)))) (.bvar .zero)) hRet)))))⟩
-  obtain ⟨lk4, hS4B, hS4U, _, hTr4, hLe34⟩ := sf_addInduct1_step
+  obtain ⟨lk4, hS4B, hS4U, hPres34, _, _, hTr4, hLe34⟩ := sf_addInduct1_step
     (bud := b3) (lkenv := lk3) (env := e3) (vd := canonEqDecl) (vIt := canonEqDecl.types[0])
     (okInd := ok6) (lps := [lkStrName1 "u"]) (recLps := [lkStrName1 "m", lkStrName1 "u"])
     (lkIt := { name := lkStrName1 "Eq"
@@ -1702,19 +1670,91 @@ private theorem sfW2_stepEqCs :
             (.forallEDF (.bvar .zero) (.appDF h2 (.bvar .zero)))⟩
         exact ⟨rfl, htrC, hTyOf _ hEqInd4, hTyOf _ hEqC4⟩)
     hEqRecTy
-  -- Step 5: `CallSafe (p i s : Nat) : Prop | intro : CallSafe p i s`
-  have hNatC4 : e4.constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ := hLe34.1 _ _ hNatC3
-  have hOkNat4 : b4.okConst vNameNat [] :=
-    addInductBudget_okConst_old
-      (not_mem_of_root_ne (rc := "Nat") rfl vEqDecl_roots_cw (by decide)) hOkNat3
+  exact ⟨lk4, hS4B, hS4U, hTr4, hLe34, hPres34, hEqC4, hEqRefl4⟩
+
+private theorem sfW2_stepCs :
+    ∀ lk4, TrEnv' lk4 sfW2E4 →
+      sfW2E4.constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ →
+      sfW2E4.constants vNameNatZero = some ⟨0, .const vNameNat []⟩ →
+      sfW2E4.constants vNameNatSucc = some ⟨0, .forallE (.const vNameNat []) (.const vNameNat [])⟩ →
+      sfW2B4.okConst vNameNat [] → sfW2B4.okConst vNameNatZero [] → sfW2B4.okConst vNameNatSucc [] →
+    ∃ lk5 : LkEnv,
+      LkSingleFileStepB (fun k => k ≤ 8) sfW2B4 lk4 sfW2E4 sfW2DeclCs sfW2B5 lk5 sfW2E5 ∧
+      LkSingleFileStepStd3 lk4 sfW2E4 sfW2DeclCs lk5 sfW2E5 ∧ TrEnv' lk5 sfW2E5 ∧
+      sfW2E4.LE sfW2E5 ∧ (∀ nm ci, lk4.find? nm = some ci → lk5.find? nm = some ci) ∧
+      sfW2E5.constants vNameCs1 = some ⟨0, .forallE (.const vNameNat [])
+        (.forallE (.const vNameNat []) (.forallE (.const vNameNat []) (.sort .zero)))⟩ ∧
+      sfW2E5.constants vNameCsMk1 =
+        some ⟨0, VExpr.apps (.const vNameCs1 []) [vCsIdxP, vCsIdxI, vCsIdxS]⟩ ∧
+      sfW2B5.okConst vNameCs1 [] ∧ sfW2B5.okConst vNameCsMk1 [] ∧
+      (∀ p ∈ (sfWitness2MvSpec.pins.drop 5).take 2, lk5.find? p.name = some p.expected) := by
+  intro lk4 hTr4 hNatC4 hNatZ4 hNatS4 hOkNat4 hOkNatZ4 hOkNatS4
+  let e4 := sfW2E4; let b4 := sfW2B4
+  let e5 := vCs1Decl.addInduct e4
+  let b5 := addInductBudget (InBound := fun k => k ≤ 8) b4 vCs1Decl (fun _ => True)
+  have hNZNeCs : vNameNatZero ≠ vNameCs1 := fun h => by cases h
+  have hNSNeCs : vNameNatSucc ≠ vNameCs1 := fun h => by cases h
+  have hNoOccNatLit : ∀ n, vCs1Decl.hasIndOcc (trNatLit n) = false := fun n =>
+    trNatLit_hasConst (fun m => vCs1Decl.indNames.contains m)
+      (by simp only [vCs1Decl, VInductDecl.indNames, List.map_cons, List.map_nil,
+        List.contains_cons, List.contains_nil, Bool.or_false, beq_false_of_ne hNZNeCs])
+      (by simp only [vCs1Decl, VInductDecl.indNames, List.map_cons, List.map_nil,
+        List.contains_cons, List.contains_nil, Bool.or_false, beq_false_of_ne hNSNeCs]) n
+  have hNZInd : (vCs1Decl.addIndTypes e4).constants vNameNatZero =
+      some ⟨0, .const vNameNat []⟩ := by
+    simp [VInductDecl.addIndTypes, vCs1Decl, VEnv.addConstRaw, hNZNeCs, e4, hNatZ4]
+  have hNSInd : (vCs1Decl.addIndTypes e4).constants vNameNatSucc =
+      some ⟨0, .forallE (.const vNameNat []) (.const vNameNat [])⟩ := by
+    simp [VInductDecl.addIndTypes, vCs1Decl, VEnv.addConstRaw, hNSNeCs, e4, hNatS4]
+  have hOkNZInd : (addIndTypesBudget b4 vCs1Decl (fun _ => True)).okConst vNameNatZero [] := by
+    simp [addIndTypesBudget, VInductDecl.indNames, vCs1Decl, b4, hOkNatZ4]
+  have hOkNSInd : (addIndTypesBudget b4 vCs1Decl (fun _ => True)).okConst vNameNatSucc [] := by
+    simp [addIndTypesBudget, VInductDecl.indNames, vCs1Decl, b4, hOkNatS4]
+  have hCsSynth : vCs1Decl.SynthClosed := by
+    have hTL : ∀ U n, (trNatLit n).LevelWF U := fun U n => (trNatLit_wf U 0 n).1
+    have hTC : ∀ k n, (trNatLit n).ClosedN k := fun k n => (trNatLit_wf 0 k n).2
+    refine ⟨fun it hit => by
+        simp [vCs1Decl] at hit; subst hit; exact VExpr.wf_of_wfBool (by decide),
+      fun it hit c hc => by
+        simp [vCs1Decl] at hit; subst hit; simp at hc; subst hc
+        simp [VInductDecl.ctorTypeExpr, VInductDecl.indLvls, VInductDecl.numParams, VLevel.params,
+          VExpr.foralls, VExpr.apps, VExpr.bvars, vCs1Decl, vCsIdxP, vCsIdxI, vCsIdxS,
+          VExpr.WF, VExpr.LevelWF, VExpr.ClosedN, hTL, hTC],
+      fun d hd => by
+        have hd0 : d = 0 := by simp [vCs1Decl] at hd; omega
+        subst hd0
+        simp [VInductDecl.recTypeExpr, VInductDecl.motiveTele, VInductDecl.motiveBase,
+          VInductDecl.minorTele, VInductDecl.minorBase, VInductDecl.shiftRec,
+          VInductDecl.indLvlsInRec, VInductDecl.elimLevel, VInductDecl.allCtors,
+          VInductDecl.allCtors.go, VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+          VInductDecl.recUvars, VInductDecl.numParams, VLevel.params, VExpr.foralls, VExpr.apps,
+          VExpr.bvars, List.mapIdx, List.mapIdx.go, vCs1Decl, vCsIdxP, vCsIdxI, vCsIdxS,
+          trNatLit_instL, trNatLit_liftN, VExpr.instL, VExpr.liftN, VExpr.WF, VExpr.LevelWF,
+          VExpr.ClosedN, VLevel.WF, hTL, hTC],
+      fun df hdf => by
+        have hall : vCs1Decl.allDefEqs =
+            [vCs1Decl.mkIotaDefEq 0 0 vCs1Decl.types[0] vCs1Decl.types[0].ctors[0],
+             vCs1Decl.kDefEq?.get (by rfl)] := rfl
+        rw [hall, List.mem_cons, List.mem_singleton] at hdf
+        rcases hdf with rfl | rfl <;>
+          simp [VInductDecl.kDefEq?, VInductDecl.mkIotaDefEq, VInductDecl.motiveTele,
+            VInductDecl.motiveBase, VInductDecl.minorTele, VInductDecl.minorBase,
+            VInductDecl.shiftRec, VInductDecl.indLvlsInRec, VInductDecl.elimLevel,
+            VInductDecl.allCtors, VInductDecl.allCtors.go, VInductDecl.recFieldsOf,
+            VInductDecl.recFieldsOf.go, VInductDecl.recUvars, VInductDecl.numParams, VLevel.params,
+            VExpr.foralls, VExpr.lams, VExpr.apps, VExpr.bvars, List.mapIdx, List.mapIdx.go,
+            vCs1Decl, vCsIdxP, vCsIdxI, vCsIdxS, trNatLit_instL, trNatLit_liftN, VExpr.instL,
+            VExpr.liftN, VExpr.WF, VExpr.LevelWF, VExpr.ClosedN, VLevel.WF, hTL, hTC]⟩
+  have hNInst : ∀ xs, (VExpr.const vNameNat []).instList xs = .const vNameNat [] := by
+    intro xs; induction xs with | nil => rfl | cons _ _ ih => simp [VExpr.instList, VExpr.inst, ih]
   have hCsWf : vCs1Decl.WF e4 :=
     { nonempty := by decide, level_wf := trivial
     , names_nodup := by
-        simp only [VInductDecl.allDeclaredNames, vCs1Decl, vNameCs1, vNameCsIntro1,
+        simp only [VInductDecl.allDeclaredNames, vCs1Decl, vNameCs1, vNameCsMk1,
           List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil,
           List.cons_append, List.nil_append, List.nodup_cons, List.mem_cons, List.not_mem_nil,
           or_false, not_or, not_false_eq_true, List.nodup_nil, and_true]
-        exact ⟨⟨VName.mkStr1_ne_mkStr2 "CallSafe" "CallSafe" "intro",
+        exact ⟨⟨VName.mkStr1_ne_mkStr2 "CallSafe" "CallSafe" "mk_copyxor",
           VName.mkStr1_ne_mkStr2 "CallSafe" "CallSafe" "rec"⟩,
           VName.mkStr2_ne_of_snd_ne (by decide)⟩
     , names_fresh := fun nm hnm =>
@@ -1723,87 +1763,121 @@ private theorem sfW2_stepEqCs :
           (vCs1Decl_roots_cw nm hnm) vNatDecl_roots_cw (by decide))
           (vCs1Decl_roots_cw nm hnm) vPair1Decl_roots_cw (by decide))
           (vCs1Decl_roots_cw nm hnm) vEqDecl_roots_cw (by decide)
-    , params_wf := .cons (sf_const0 hNatC4)
-        (.cons (sf_const0 hNatC4) (.cons (sf_const0 hNatC4) .nil))
-    , indices_wf := fun it hit => by simp [vCs1Decl] at hit; subst hit; exact .nil
+    , params_wf := .nil
+    , indices_wf := fun it hit => by
+        simp [vCs1Decl] at hit; subst hit
+        exact .cons (sf_const0 hNatC4) (.cons (sf_const0 hNatC4) (.cons (sf_const0 hNatC4) .nil))
     , ctors_wf := fun it hit c hc => by
         simp [vCs1Decl] at hit; subst hit; simp at hc; subst hc
-        exact ⟨.nil, (fun _ h => nomatch h), .nil⟩
+        refine ⟨.nil, fun idx hidx => ?_, ?_⟩
+        · simp only [List.mem_cons, List.not_mem_nil, or_false] at hidx
+          rcases hidx with rfl | rfl | rfl <;> exact hNoOccNatLit _
+        · exact .cons (by rw [hNInst]; exact hTrNatLit_of_nat hNZInd hNSInd _)
+            (.cons (by rw [hNInst]; exact hTrNatLit_of_nat hNZInd hNSInd _)
+              (.cons (by rw [hNInst]; exact hTrNatLit_of_nat hNZInd hNSInd _) .nil))
     , largeElim_iff := ⟨fun _ => Or.inr (fun _ h => nomatch h), fun _ => rfl⟩
     , isK_iff := ⟨fun _ => ⟨VLevel.isZero_zero, rfl⟩, fun _ => rfl⟩
-    , synth_closed := VInductDecl.synthClosed_of_bool (by decide) }
+    , synth_closed := hCsSynth }
   have hCsWfB : InductWFB (fun k => k ≤ 8) b4 e4 vCs1Decl (fun _ => True) :=
-    ⟨hCsWf, fun _ _ _ => ⟨Nat.zero_le 8,
-      .cons (u := .succ .zero) (show 1 ≤ 8 from by decide) (sf_constB0 hNatC4 hOkNat4)
-        (.cons (u := .succ .zero) (show 1 ≤ 8 from by decide) (sf_constB0 hNatC4 hOkNat4)
-          (.cons (u := .succ .zero) (show 1 ≤ 8 from by decide) (sf_constB0 hNatC4 hOkNat4) .nil)),
-      fun it hit => by simp [vCs1Decl] at hit; subst hit; exact .nil,
-      fun it hit c hc => by
-        simp [vCs1Decl] at hit; subst hit; simp at hc; subst hc; exact ⟨.nil, .nil⟩⟩⟩
+    ⟨hCsWf, fun us hlen _ => by
+      cases us with
+      | cons _ _ => cases hlen
+      | nil =>
+        have hv0 : (fun i => ([] : List Nat).getD i 0) = fun _ => 0 := rfl
+        refine ⟨Nat.zero_le 8, .nil,
+          fun it hit => by
+            simp [vCs1Decl] at hit; subst hit
+            exact .cons (u := .succ .zero) (show 1 ≤ 8 from by decide) (sf_constB0 hNatC4 hOkNat4)
+              (.cons (u := .succ .zero) (show 1 ≤ 8 from by decide) (sf_constB0 hNatC4 hOkNat4)
+                (.cons (u := .succ .zero) (show 1 ≤ 8 from by decide) (sf_constB0 hNatC4 hOkNat4)
+                  .nil)),
+          fun it hit c hc => by
+            simp [vCs1Decl] at hit; subst hit; simp at hc; subst hc; rw [hv0]
+            exact ⟨.nil,
+              .cons (by rw [hNInst]; exact hTrNatLitB_of_nat hNZInd hNSInd hOkNZInd hOkNSInd _)
+                (.cons (by rw [hNInst]; exact hTrNatLitB_of_nat hNZInd hNSInd hOkNZInd hOkNSInd _)
+                  (.cons (by rw [hNInst]; exact hTrNatLitB_of_nat hNZInd hNSInd hOkNZInd hOkNSInd _)
+                    .nil))⟩⟩⟩
   have hCsC5 : e5.constants vNameCs1 =
       some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
         (.forallE (.const vNameNat []) (.sort .zero)))⟩ := by
     simpa [e5, vCs1Decl, VInductDecl.indTypeExpr, VExpr.foralls] using
       (addInduct_const_lookup hCsWf).1 0 (by simp [vCs1Decl])
-  have hCsI5 : e5.constants vNameCsIntro1 =
-      some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
-        (.forallE (.const vNameNat [])
-          (VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0])))⟩ := by
+  have hCsI5 : e5.constants vNameCsMk1 =
+      some ⟨0, VExpr.apps (.const vNameCs1 []) [vCsIdxP, vCsIdxI, vCsIdxS]⟩ := by
     simpa [e5, vCs1Decl, VInductDecl.ctorTypeExpr, VInductDecl.indLvls, VInductDecl.numParams,
       VLevel.params, VExpr.foralls, VExpr.apps, VExpr.bvars] using
       (addInduct_const_lookup hCsWf).2.1 0 (by simp [vCs1Decl]) 0 (by simp [vCs1Decl])
   have hLe45 : e4.LE e5 := VInductDecl.le_addInduct hCsWf
   have hCsRecTy : e5.IsType 1 [] (vCs1Decl.recTypeExpr 0 vCs1Decl.types[0]) := by
+    let mot : VExpr := .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
+      (.forallE (.const vNameNat []) (.forallE (VExpr.apps (.const vNameCs1 [])
+        [.bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0)))))
+    have hRecEq : vCs1Decl.recTypeExpr 0 vCs1Decl.types[0] =
+        .forallE mot (.forallE (VExpr.apps (.bvar 0)
+          [vCsIdxP, vCsIdxI, vCsIdxS, .const vNameCsMk1 []])
+          (.forallE (.const vNameNat []) (.forallE (.const vNameNat [])
+            (.forallE (.const vNameNat []) (.forallE (VExpr.apps (.const vNameCs1 [])
+              [.bvar 2, .bvar 1, .bvar 0])
+              (VExpr.apps (.bvar 5) [.bvar 3, .bvar 2, .bvar 1, .bvar 0])))))) := by
+      simp [VInductDecl.recTypeExpr, VInductDecl.motiveTele, VInductDecl.motiveBase,
+        VInductDecl.minorTele, VInductDecl.minorBase, VInductDecl.shiftRec,
+        VInductDecl.indLvlsInRec, VInductDecl.elimLevel, VInductDecl.allCtors,
+        VInductDecl.allCtors.go, VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+        VInductDecl.numParams, VLevel.params, VExpr.foralls, VExpr.apps, VExpr.bvars, List.mapIdx,
+        List.mapIdx.go, vCs1Decl, mot, vCsIdxP, vCsIdxI, vCsIdxS, trNatLit_instL, trNatLit_liftN,
+        VExpr.instL, VExpr.liftN]
+    rw [hRecEq]
     have hN5 : ∀ Γ, e5.HasType 1 Γ (.const vNameNat []) (.sort (.succ .zero)) := fun _ =>
       sf_const0 (hLe45.1 _ _ hNatC4)
     have hCsApp5 : ∀ Γ {a b c : VExpr}, e5.HasType 1 Γ a (.const vNameNat []) →
         e5.HasType 1 Γ b (.const vNameNat []) → e5.HasType 1 Γ c (.const vNameNat []) →
         e5.HasType 1 Γ (VExpr.apps (.const vNameCs1 []) [a, b, c]) (.sort .zero) :=
-      fun _ {_ _ _} ha hb hc =>
-      .appDF (.appDF (.appDF (sf_const0 hCsC5) ha) hb) hc
-    have hMot : e5.HasType 1 [.const vNameNat [], .const vNameNat [], .const vNameNat []]
-        (.forallE (VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0)))
-        (.sort (.imax .zero (.succ (.param 0)))) :=
-      .forallEDF
-        (hCsApp5 _ (.bvar (.succ (.succ .zero))) (.bvar (.succ .zero)) (.bvar .zero))
-        (.sortDF (l1 := .param 0) (l2 := .param 0) Nat.zero_lt_one Nat.zero_lt_one (fun _ => rfl))
-    let ΓcsMin : List VExpr :=
-      [.forallE (VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0)),
-       .const vNameNat [], .const vNameNat [], .const vNameNat []]
-    have hIntro : e5.HasType 1 ΓcsMin
-        (VExpr.apps (.const vNameCsIntro1 []) [.bvar 3, .bvar 2, .bvar 1])
-        (VExpr.apps (.const vNameCs1 []) [.bvar 3, .bvar 2, .bvar 1]) := by
-      have h1 := VEnv.IsDefEq.appDF (sf_const0 (U := 1) (Γ := ΓcsMin) hCsI5)
-        (.bvar (.succ (.succ (.succ .zero))))
+      fun _ {_ _ _} ha hb hc => .appDF (.appDF (.appDF (sf_const0 hCsC5) ha) hb) hc
+    have hMot : e5.HasType 1 [] mot
+        (.sort (.imax (.succ .zero) (.imax (.succ .zero) (.imax (.succ .zero)
+          (.imax .zero (.succ (.param 0))))))) :=
+      .forallEDF (hN5 []) (.forallEDF (hN5 _) (.forallEDF (hN5 _)
+        (.forallEDF (hCsApp5 _ (.bvar (.succ (.succ .zero))) (.bvar (.succ .zero)) (.bvar .zero))
+          (.sortDF (l1 := .param 0) (l2 := .param 0) Nat.zero_lt_one Nat.zero_lt_one
+            (fun _ => rfl)))))
+    have hMin : e5.HasType 1 [mot]
+        (VExpr.apps (.bvar 0) [vCsIdxP, vCsIdxI, vCsIdxS, .const vNameCsMk1 []])
+        (.sort (.param 0)) := by
+      have hb0 : e5.HasType 1 [mot] (.bvar 0) mot := .bvar .zero
+      have h1 := VEnv.IsDefEq.appDF hb0
+        (hTrNatLit_of_nat (hLe45.1 _ _ hNatZ4) (hLe45.1 _ _ hNatS4) (encodeMod0 progCopyXor))
+      simp only [mot, VExpr.inst, VExpr.apps, List.foldl_cons, List.foldl_nil, Nat.zero_add,
+        show (1 + 1) = 2 from rfl, Nat.lt_irrefl, Nat.one_lt_two, Nat.zero_lt_two, ↓reduceIte,
+        trNatLit_liftN] at h1
+      have h2 := VEnv.IsDefEq.appDF h1
+        (hTrNatLit_of_nat (hLe45.1 _ _ hNatZ4) (hLe45.1 _ _ hNatS4) sampleInBuf)
+      simp only [VExpr.inst, Nat.zero_add, Nat.lt_irrefl, Nat.zero_lt_one, ↓reduceIte,
+        trNatLit_inst, trNatLit_liftN] at h2
+      have h3 := VEnv.IsDefEq.appDF h2
+        (hTrNatLit_of_nat (hLe45.1 _ _ hNatZ4) (hLe45.1 _ _ hNatS4) 8)
+      simp only [VExpr.inst, Nat.lt_irrefl, ↓reduceIte, trNatLit_inst, trNatLit_liftN] at h3
+      exact .appDF h3 (sf_const0 hCsI5 (by simp [VExpr.instL, trNatLit_instL]))
+    let ΓcsRet : List VExpr :=
+      [VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0],
+       .const vNameNat [], .const vNameNat [], .const vNameNat [],
+       VExpr.apps (.bvar 0) [vCsIdxP, vCsIdxI, vCsIdxS, .const vNameCsMk1 []], mot]
+    have hRet : e5.HasType 1 ΓcsRet
+        (VExpr.apps (.bvar 5) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0)) := by
+      have hb5 : e5.HasType 1 ΓcsRet (.bvar 5) mot :=
+        .bvar (.succ (.succ (.succ (.succ (.succ .zero)))))
+      have h1 := VEnv.IsDefEq.appDF hb5 (.bvar (.succ (.succ (.succ .zero))))
       simp only [VExpr.inst, VExpr.apps, List.foldl_cons, List.foldl_nil, VExpr.liftN] at h1
       have h2 := VEnv.IsDefEq.appDF h1 (.bvar (.succ (.succ .zero)))
       simp only [VExpr.inst] at h2
       have h3 := VEnv.IsDefEq.appDF h2 (.bvar (.succ .zero))
-      simpa [VEnv.HasType, VExpr.inst, VExpr.apps, List.foldl_cons, List.foldl_nil,
-        VExpr.liftN] using h3
-    have hMin : e5.HasType 1 ΓcsMin
-        (.app (.bvar 0) (VExpr.apps (.const vNameCsIntro1 []) [.bvar 3, .bvar 2, .bvar 1]))
-        (.sort (.param 0)) := by
-      have hb0 : e5.HasType 1 ΓcsMin (.bvar 0)
-          (.forallE (VExpr.apps (.const vNameCs1 []) [.bvar 3, .bvar 2, .bvar 1])
-            (.sort (.param 0))) := .bvar .zero
-      exact .appDF hb0 hIntro
-    let ΓcsRet : List VExpr :=
-      [VExpr.apps (.const vNameCs1 []) [.bvar 4, .bvar 3, .bvar 2],
-       .app (.bvar 0) (VExpr.apps (.const vNameCsIntro1 []) [.bvar 3, .bvar 2, .bvar 1]),
-       .forallE (VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0]) (.sort (.param 0)),
-       .const vNameNat [], .const vNameNat [], .const vNameNat []]
-    have hRet : e5.HasType 1 ΓcsRet
-        (.app (.bvar 2) (.bvar 0)) (.sort (.param 0)) := by
-      have hb2 : e5.HasType 1 ΓcsRet (.bvar 2)
-          (.forallE (VExpr.apps (.const vNameCs1 []) [.bvar 5, .bvar 4, .bvar 3])
-            (.sort (.param 0))) := .bvar (.succ (.succ .zero))
-      exact .appDF hb2 (.bvar .zero)
-    exact ⟨_, .forallEDF (hN5 []) (.forallEDF (hN5 _) (.forallEDF (hN5 _) (.forallEDF hMot
-      (.forallEDF hMin
-        (.forallEDF (hCsApp5 _ (.bvar (.succ (.succ (.succ (.succ .zero)))))
-          (.bvar (.succ (.succ (.succ .zero)))) (.bvar (.succ (.succ .zero)))) hRet)))))⟩
-  obtain ⟨lk5, hS5B, hS5U, _, hTr5, _⟩ := sf_addInduct1_step
+      exact .appDF h3 (.bvar .zero)
+    exact ⟨_, .forallEDF hMot (.forallEDF hMin (.forallEDF (hN5 _) (.forallEDF (hN5 _)
+      (.forallEDF (hN5 _) (.forallEDF (hCsApp5 _ (.bvar (.succ (.succ .zero)))
+        (.bvar (.succ .zero)) (.bvar .zero)) hRet)))))⟩
+  let lkCsCtorTy : LkExpr := .app (.app (.app (.const (lkStrName1 "CallSafe") [])
+    (.lit (.natVal (encodeMod0 progCopyXor)))) (.lit (.natVal sampleInBuf))) (.lit (.natVal 8))
+  obtain ⟨lk5, hS5B, hS5U, hPres45, hFindCs5, hFindCsC5, hTr5, _⟩ := sf_addInduct1_step
     (bud := b4) (lkenv := lk4) (env := e4) (vd := vCs1Decl) (vIt := vCs1Decl.types[0])
     (okInd := fun _ => True) (lps := []) (recLps := [lkStrName1 "u"])
     (lkIt := { name := lkStrName1 "CallSafe"
@@ -1811,12 +1885,7 @@ private theorem sfW2_stepEqCs :
                  (.forallE (lkStrName1 "i") (.const (lkStrName1 "Nat") [])
                    (.forallE (lkStrName1 "s") (.const (lkStrName1 "Nat") []) (.sort .zero) .default)
                    .default) .default
-             , ctors := [{ name := lkStrName2 "CallSafe" "intro"
-                         , type := .forallE (lkStrName1 "p") (.const (lkStrName1 "Nat") [])
-                             (.forallE (lkStrName1 "i") (.const (lkStrName1 "Nat") [])
-                               (.forallE (lkStrName1 "s") (.const (lkStrName1 "Nat") [])
-                                 (.app (.app (.app (.const (lkStrName1 "CallSafe") []) (.bvar 2))
-                                   (.bvar 1)) (.bvar 0)) .default) .default) .default }] })
+             , ctors := [{ name := lkStrName2 "CallSafe" "mk_copyxor", type := lkCsCtorTy }] })
     hTr4 rfl hCsWf hCsWfB
     (respectsStdHooks_of_root_ne vCs1Decl_roots_cw (by decide) (by decide) (by decide)
       (by decide) (by decide))
@@ -1836,33 +1905,31 @@ private theorem sfW2_stepEqCs :
               (.forallE (.const vNameNat []) (.sort .zero)))⟩ := by
           simp [VInductDecl.addIndTypes, vCs1Decl, VEnv.addConstRaw, VInductDecl.indTypeExpr,
             VExpr.foralls]
-        have hNInd : (vCs1Decl.addIndTypes e4).constants vNameNat =
-            some ⟨0, .sort (.succ .zero)⟩ := by
-          have hne : vNameNat ≠ vNameCs1 := VName.mkStr1_ne_of_ne (by decide)
-          simp [VInductDecl.addIndTypes, vCs1Decl, VEnv.addConstRaw, hne, hNatC4]
-        have hTyOf : ∀ env0 : SpecVEnv, env0.constants vNameNat = some ⟨0, .sort (.succ .zero)⟩ →
+        have hTyOf : ∀ env0 : SpecVEnv,
+            env0.constants vNameNatZero = some ⟨0, .const vNameNat []⟩ →
+            env0.constants vNameNatSucc =
+              some ⟨0, .forallE (.const vNameNat []) (.const vNameNat [])⟩ →
             env0.constants vNameCs1 =
               some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
                 (.forallE (.const vNameNat []) (.sort .zero)))⟩ →
             env0.IsType 0 [] (vCs1Decl.ctorTypeExpr vCs1Decl.types[0] vCs1Decl.types[0].ctors[0]) :=
-          fun env0 hN hC => ⟨_, .forallEDF (sf_const0 hN) (.forallEDF (sf_const0 hN)
-            (.forallEDF (sf_const0 hN)
-              (.appDF (.appDF (.appDF (sf_const0 hC) (.bvar (.succ (.succ .zero))))
-                (.bvar (.succ .zero))) (.bvar .zero))))⟩
-        exact ⟨rfl, .forallE (.const rfl) (.forallE (.const rfl) (.forallE (.const rfl)
-            (.app (.app (.app (.const rfl) (.bvar rfl)) (.bvar rfl)) (.bvar rfl)))),
-          hTyOf _ hNInd hCsInd, hTyOf _ (hLe45.1 _ _ hNatC4) hCsC5⟩)
+          fun env0 hZ hS hC => ⟨.zero,
+            .appDF (.appDF (.appDF (sf_const0 hC) (hTrNatLit_of_nat hZ hS _))
+              (hTrNatLit_of_nat hZ hS _)) (hTrNatLit_of_nat hZ hS _)⟩
+        exact ⟨rfl, .app (.app (.app (.const rfl) .lit) .lit) .lit,
+          hTyOf _ hNZInd hNSInd hCsInd,
+          hTyOf _ (hLe45.1 _ _ hNatZ4) (hLe45.1 _ _ hNatS4) hCsC5⟩)
     hCsRecTy
-  have hNotCs : ∀ c, vNameRoot c = some "Eq".toUTF8.toList → c ∉ vCs1Decl.allDeclaredNames :=
-    fun _ hc => not_mem_of_root_ne hc vCs1Decl_roots_cw (by decide)
-  exact ⟨lk4, lk5, hS4B, hS4U, hS5B, hS5U, hTr5, VEnv.le_trans hLe34 hLe45,
-    hLe45.1 _ _ hEqC4, hLe45.1 _ _ hEqRefl4, hCsC5, hCsI5,
-    addInductBudget_okConst_old (hNotCs _ rfl)
-      (by simp [b4, addInductBudget, VInductDecl.indNames, canonEqDecl, ok6]),
-    addInductBudget_okConst_old (hNotCs _ rfl)
-      (by simp [b4, addInductBudget, VInductDecl.indNames, canonEqDecl, ok6]),
-    by simp [b5, addInductBudget, VInductDecl.indNames, vCs1Decl],
-    by simp [b5, addInductBudget, VInductDecl.indNames, vCs1Decl]⟩
+  exact ⟨lk5, hS5B, hS5U, hTr5, hLe45, hPres45, hCsC5, hCsI5,
+    by simp [addInductBudget, VInductDecl.indNames, vCs1Decl],
+    by simp [addInductBudget, VInductDecl.indNames, vCs1Decl],
+    fun p hp => by
+      simp only [sfWitness2MvSpec, sfW2MvSpecOf, List.drop_succ_cons, List.drop_zero,
+        List.take_succ_cons, List.take_zero, List.mem_cons, List.not_mem_nil] at hp
+      rcases hp with rfl | rfl | h
+      · exact hFindCs5
+      · exact hFindCsC5 0 _ _ rfl rfl
+      · exact False.elim h⟩
 
 private theorem sfW2_chain :
     ∃ (bud' : VBudget) (lk' : LkEnv) (e' : SpecVEnv),
@@ -1871,22 +1938,27 @@ private theorem sfW2_chain :
       LkSingleFileSeqStd3 {} Spec.VEnv.empty sfWitness2Decls lk' e' ∧
       e'.constants stdFalseName = some ⟨0, .sort .zero⟩ ∧
       (∀ p ∈ sfWitness2MvSpec.pins, lk'.find? p.name = some p.expected) := by
-  let e1 := canonFalseDecl.addInduct Spec.VEnv.empty
-  let b1 := addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty canonFalseDecl (fun _ => True)
-  let e2 := vNatDecl.addInduct e1
-  let b2 := addInductBudget (InBound := fun k => k ≤ 8) b1 vNatDecl (fun _ => True)
-  let e3 := vPair1Decl.addInduct e2
-  let b3 := addInductBudget (InBound := fun k => k ≤ 8) b2 vPair1Decl (fun _ => True)
-  let ok6 : List Nat → Prop := fun us => ∀ u ∈ us, u ≤ 6
-  let e4 := canonEqDecl.addInduct e3
-  let b4 := addInductBudget (InBound := fun k => k ≤ 8) b3 canonEqDecl ok6
-  let e5 := vCs1Decl.addInduct e4
-  let b5 := addInductBudget (InBound := fun k => k ≤ 8) b4 vCs1Decl (fun _ => True)
+  let e5 := sfW2E5; let b5 := sfW2B5; let b3 := sfW2B3; let e3 := sfW2E3
   obtain ⟨lk1, hS1B, hS1U, hTr1, hFConst1⟩ := sfW_stepFalse
   obtain ⟨lk2, lk3, hS2B, hS2U, hS3B, hS3U, hTr3, hLe13, hNatC3, hNatZ3, hNatS3, hPairC3, hPairMk3,
-    hOkNat3, hOkNatZ3, hOkNatS3, hOkPair3, hOkPairMk3⟩ := sfW2_stepNatPair lk1 hTr1
-  obtain ⟨lk4, lk5, hS4B, hS4U, hS5B, hS5U, hTr5, hLe35, hEqC5, hEqRefl5, hCsC5, hCsI5,
-    hOkEq5, hOkEqRefl5, hOkCs5, hOkCsI5⟩ := sfW2_stepEqCs lk3 hTr3 hNatC3 hOkNat3
+    hOkNat3, hOkNatZ3, hOkNatS3, hOkPair3, hOkPairMk3, hPinsNP⟩ := sfW2_stepNatPair lk1 hTr1
+  obtain ⟨lk4, hS4B, hS4U, hTr4, hLe34, hPres34, hEqC4, hEqRefl4⟩ := sfW2_stepEq lk3 hTr3
+  have hOkN4 : ∀ {c : VName}, vNameRoot c = some "Nat".toUTF8.toList → b3.okConst c [] →
+      sfW2B4.okConst c [] := fun hc h =>
+    addInductBudget_okConst_old (not_mem_of_root_ne hc vEqDecl_roots_cw (by decide)) h
+  obtain ⟨lk5, hS5B, hS5U, hTr5, hLe45, hPres45, hCsC5, hCsI5, hOkCs5, hOkCsI5, hPinsCs⟩ :=
+    sfW2_stepCs lk4 hTr4 (hLe34.1 _ _ hNatC3) (hLe34.1 _ _ hNatZ3) (hLe34.1 _ _ hNatS3)
+      (hOkN4 rfl hOkNat3) (hOkN4 rfl hOkNatZ3) (hOkN4 rfl hOkNatS3)
+  have hLe35 : e3.LE e5 := VEnv.le_trans hLe34 hLe45
+  have hPres35 : ∀ nm ci, lk3.find? nm = some ci → lk5.find? nm = some ci := fun nm ci h =>
+    hPres45 nm ci (hPres34 nm ci h)
+  have hEqC5 := hLe45.1 _ _ hEqC4; have hEqRefl5 := hLe45.1 _ _ hEqRefl4
+  have hNotCs : ∀ c, vNameRoot c = some "Eq".toUTF8.toList → c ∉ vCs1Decl.allDeclaredNames :=
+    fun _ hc => not_mem_of_root_ne hc vCs1Decl_roots_cw (by decide)
+  have hOkEq5 : b5.okConst vNameEq [1] := addInductBudget_okConst_old (hNotCs _ rfl)
+    (by simp [sfW2B4, sfW2B, sfW2Ok6, addInductBudget, VInductDecl.indNames, canonEqDecl])
+  have hOkEqRefl5 : b5.okConst vNameEqRefl [1] := addInductBudget_okConst_old (hNotCs _ rfl)
+    (by simp [sfW2B4, sfW2B, sfW2Ok6, addInductBudget, VInductDecl.indNames, canonEqDecl])
   have hLift35 : ∀ {c : VName} {rc : String}, vNameRoot c = some rc.toUTF8.toList →
       rc ≠ "Eq" → rc ≠ "CallSafe" → b3.okConst c [] → b5.okConst c [] := fun hc h1 h2 hok =>
     addInductBudget_okConst_old (not_mem_of_root_ne hc vCs1Decl_roots_cw h2)
@@ -1904,13 +1976,14 @@ private theorem sfW2_chain :
     (.forallE (.const vNameNat []) (.forallE vCsApp (.const vNamePair1 []))))
   let vEvalVal : VExpr := .lam (.const vNameNat []) (.lam (.const vNameNat [])
     (.lam (.const vNameNat []) (.lam vCsApp vOut)))
+  have hFresh5 : ∀ {nm : VName} {r : String}, vNameRoot nm = some r.toUTF8.toList →
+      r ≠ "False" → r ≠ "Nat" → r ≠ "Pair" → r ≠ "Eq" → r ≠ "CallSafe" → e5.constants nm = none :=
+    fun h h1 h2 h3 h4 h5 => addInduct_none_of_root' (addInduct_none_of_root'
+      (addInduct_none_of_root' (addInduct_none_of_root' (addInduct_none_of_root' rfl h
+        vFalseDecl_roots_cw h1) h vNatDecl_roots_cw h2) h vPair1Decl_roots_cw h3)
+      h vEqDecl_roots_cw h4) h vCs1Decl_roots_cw h5
   have hEvalFresh : e5.constants vEvalNm = none :=
-    addInduct_none_of_root' (addInduct_none_of_root' (addInduct_none_of_root'
-      (addInduct_none_of_root' (addInduct_none_of_root' rfl (rk := "evalWpLqb0") rfl
-        vFalseDecl_roots_cw (by decide)) (rk := "evalWpLqb0") rfl vNatDecl_roots_cw (by decide))
-      (rk := "evalWpLqb0") rfl vPair1Decl_roots_cw (by decide))
-      (rk := "evalWpLqb0") rfl vEqDecl_roots_cw (by decide))
-      (rk := "evalWpLqb0") rfl vCs1Decl_roots_cw (by decide)
+    hFresh5 rfl (by decide) (by decide) (by decide) (by decide) (by decide)
   have hOutB5 : ∀ Γ, HasTypeB (fun k => k ≤ 8) b5 e5 0 (fun _ => 0) Γ vOut (.const vNamePair1 []) :=
     fun _ => .appDF (.appDF (sf_constB0 (hLe35.1 _ _ hPairMk3) hOkPairMk5)
       (hTrNatLitB_of_nat (hLe35.1 _ _ hNatZ3) (hLe35.1 _ _ hNatS3) hOkNatZ5 hOkNatS5 4))
@@ -1965,7 +2038,7 @@ private theorem sfW2_chain :
     ⟨_, .forallEDF (hN5B []).toIsDefEq (.forallEDF (hN5B _).toIsDefEq (.forallEDF (hN5B _).toIsDefEq
       (.forallEDF hCsAppB5.toIsDefEq (sf_const0 hPC5))))⟩
     hEvalValB5
-  obtain ⟨hS6B, hS6U, hFindEval6, _, hTr6, hLe56, hBud56⟩ := hS6
+  obtain ⟨hS6B, hS6U, hFindEval6, hPres56, hTr6, hLe56, hBud56⟩ := hS6
   let e6 := (e5.addConstRaw vEvalNm ⟨0, vEvalTy⟩).addDefEq ⟨0, .const vEvalNm [], vEvalVal, vEvalTy⟩
   let b6 : VBudget :=
     { okConst := fun c us => if c = vEvalNm then True else b5.okConst c us
@@ -1973,47 +2046,19 @@ private theorem sfW2_chain :
         else b5.okDefEq d us }
   -- Step 7: `thm test_copyxor`
   let vThmNm := VName.mkStr1 "test_copyxor"
-  let vP := trNatLit (encodeMod0 progCopyXor); let vI := trNatLit sampleInBuf; let vS := trNatLit 8
-  let vPf := VExpr.apps (.const vNameCsIntro1 []) [vP, vI, vS]
-  let vEvApp := VExpr.apps (.const vEvalNm []) [vP, vI, vS, vPf]
+  let vPf : VExpr := .const vNameCsMk1 []
+  let vEvApp := VExpr.apps (.const vEvalNm []) [vCsIdxP, vCsIdxI, vCsIdxS, vPf]
   let vThmTy := VExpr.apps (.const vNameEq [.succ .zero]) [.const vNamePair1 [], vEvApp, vOut]
   let vThmVal := VExpr.apps (.const vNameEqRefl [.succ .zero]) [.const vNamePair1 [], vOut]
   have hThmFresh : e6.constants vThmNm = none := by
     have hne : vThmNm ≠ vEvalNm := VName.mkStr1_ne_of_ne (by decide)
     simp only [e6, VEnv.addDefEq, VEnv.addConstRaw, hne, ↓reduceIte]
-    exact addInduct_none_of_root' (addInduct_none_of_root' (addInduct_none_of_root'
-      (addInduct_none_of_root' (addInduct_none_of_root' rfl (rk := "test_copyxor") rfl
-        vFalseDecl_roots_cw (by decide)) (rk := "test_copyxor") rfl vNatDecl_roots_cw (by decide))
-      (rk := "test_copyxor") rfl vPair1Decl_roots_cw (by decide))
-      (rk := "test_copyxor") rfl vEqDecl_roots_cw (by decide))
-      (rk := "test_copyxor") rfl vCs1Decl_roots_cw (by decide)
+    exact hFresh5 rfl (by decide) (by decide) (by decide) (by decide) (by decide)
   have hLe36 : e3.LE e6 := VEnv.le_trans hLe35 hLe56
-  have hNatB6 : ∀ n, HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] (trNatLit n)
-      (.const vNameNat []) :=
-    hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
-      (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5)
-  have hPfB6Of : ∀ {a b c : VExpr}, a.ClosedN 0 → b.ClosedN 0 →
-      HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] a (.const vNameNat []) →
-      HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] b (.const vNameNat []) →
-      HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] c (.const vNameNat []) →
-      HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) []
-        (VExpr.apps (.const vNameCsIntro1 []) [a, b, c])
-        (VExpr.apps (.const vNameCs1 []) [a, b, c]) := by
-    intro a b c hca hcb ha hb hc
-    have h1 := IsDefEqB.appDF (sf_constB0 (hLe56.1 _ _ hCsI5) (hBud56.1 _ _ hOkCsI5)) ha
-    simp only [VExpr.inst, VExpr.apps, List.foldl_cons, List.foldl_nil, Nat.zero_add,
-      show (1 + 1) = 2 from rfl, Nat.lt_irrefl, Nat.one_lt_two, Nat.zero_lt_two, ↓reduceIte,
-      liftN_closed0 hca] at h1
-    have h2 := IsDefEqB.appDF h1 hb
-    simp only [VExpr.inst, Nat.zero_add, Nat.lt_irrefl, Nat.zero_lt_one, ↓reduceIte,
-      inst_closed0 hca, liftN_closed0 hcb] at h2
-    have h3 := IsDefEqB.appDF h2 hc
-    simp only [VExpr.inst, Nat.lt_irrefl, ↓reduceIte, inst_closed0 hca, inst_closed0 hcb,
-      VExpr.liftN_zero] at h3
-    exact h3
   have hPfB6 : HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] vPf
-      (VExpr.apps (.const vNameCs1 []) [vP, vI, vS]) :=
-    hPfB6Of (trNatLit_wf 0 0 _).2 (trNatLit_wf 0 0 _).2 (hNatB6 _) (hNatB6 _) (hNatB6 _)
+      (VExpr.apps (.const vNameCs1 []) [vCsIdxP, vCsIdxI, vCsIdxS]) :=
+    sf_constB0 (hLe56.1 _ _ hCsI5) (hBud56.1 _ _ hOkCsI5)
+      (by simp [VExpr.apps, vCsIdxP, vCsIdxI, vCsIdxS, VExpr.instL, trNatLit_instL])
   have hEvalUnf6 : IsDefEqB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) []
       (.const vEvalNm []) vEvalVal vEvalTy := by
     have h0 := IsDefEqB.extra (InBound := fun k => k ≤ 8) (bud := b6) (env := e6)
@@ -2025,6 +2070,10 @@ private theorem sfW2_chain :
       VExpr.instL_id (U := 0) (VExpr.wf_of_wfBool (by decide : vEvalTy.wfBool 0 0 = true)).1
     have hCId : (VExpr.const vEvalNm []).instL [] = .const vEvalNm [] := rfl
     rwa [hCId, hVId, hTId] at h0
+  have hNatB6G : ∀ Γ n, HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ (trNatLit n)
+      (.const vNameNat []) := fun _ =>
+    hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
+      (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5)
   have hEvRedOf : ∀ {a b c pf : VExpr}, a.ClosedN 0 → b.ClosedN 0 → c.ClosedN 0 →
       (∀ Γ, HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ a (.const vNameNat [])) →
       (∀ Γ, HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ b (.const vNameNat [])) →
@@ -2038,12 +2087,9 @@ private theorem sfW2_chain :
         (.const vNameNat []) (.sort (.succ .zero)) :=
       fun _ => sf_constB0 (hLe36.1 _ _ hNatC3) (hBud56.1 _ _ hOkNat5)
     have hOutB6 : ∀ Γ, HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ vOut
-        (.const vNamePair1 []) :=
-      fun _ => .appDF (.appDF (sf_constB0 (hLe36.1 _ _ hPairMk3) (hBud56.1 _ _ hOkPairMk5))
-        (hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
-          (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5) 4))
-        (hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
-          (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5) sampleOutBuf)
+        (.const vNamePair1 []) := fun Γ =>
+      .appDF (.appDF (sf_constB0 (hLe36.1 _ _ hPairMk3) (hBud56.1 _ _ hOkPairMk5))
+        (hNatB6G Γ 4)) (hNatB6G Γ sampleOutBuf)
     have hCsB6 : ∀ Γ {x y z : VExpr}, HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ x
         (.const vNameNat []) → HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ y
         (.const vNameNat []) → HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) Γ z
@@ -2102,13 +2148,7 @@ private theorem sfW2_chain :
   have hEvRed : IsDefEqB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) []
       vEvApp vOut (.const vNamePair1 []) :=
     hEvRedOf (trNatLit_wf 0 0 _).2 (trNatLit_wf 0 0 _).2 (trNatLit_wf 0 0 _).2
-      (fun _ => hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
-        (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5) _)
-      (fun _ => hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
-        (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5) _)
-      (fun _ => hTrNatLitB_of_nat (hLe36.1 _ _ hNatZ3) (hLe36.1 _ _ hNatS3)
-        (hBud56.1 _ _ hOkNatZ5) (hBud56.1 _ _ hOkNatS5) _)
-      hPfB6
+      (fun Γ => hNatB6G Γ _) (fun Γ => hNatB6G Γ _) (fun Γ => hNatB6G Γ _) hPfB6
   have hPairB6 : HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] (.const vNamePair1 [])
       (.sort (.succ .zero)) := sf_constB0 (hLe36.1 _ _ hPairC3) (hBud56.1 _ _ hOkPair5)
   have hEqB6 : HasTypeB (fun k => k ≤ 8) b6 e6 0 (fun _ => 0) [] (.const vNameEq [.succ .zero])
@@ -2156,9 +2196,7 @@ private theorem sfW2_chain :
             (.app (.app (.app (.app (.const (lkStrName1 "evalWpLqb0") [])
               (.lit (.natVal (encodeMod0 progCopyXor)))) (.lit (.natVal sampleInBuf)))
               (.lit (.natVal 8)))
-              (.app (.app (.app (.const (lkStrName2 "CallSafe" "intro") [])
-                (.lit (.natVal (encodeMod0 progCopyXor)))) (.lit (.natVal sampleInBuf)))
-                (.lit (.natVal 8)))))
+              (.const (lkStrName2 "CallSafe" "mk_copyxor") [])))
             (.app (.app (.const (lkStrName2 "Pair" "mk") []) (.lit (.natVal 4)))
               (.lit (.natVal sampleOutBuf))) }
     , value := .app (.app (.const (lkStrName2 "Eq" "refl") [.succ .zero])
@@ -2168,10 +2206,8 @@ private theorem sfW2_chain :
     , all := [] }
   have hEqC6 : e6.constants vNameEq = some ⟨1, vEqType⟩ := hLe56.1 _ _ hEqC5
   have hEqR6 : e6.constants vNameEqRefl = some ⟨1, vEqReflType⟩ := hLe56.1 _ _ hEqRefl5
-  have hCsI6 : e6.constants vNameCsIntro1 =
-      some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
-        (.forallE (.const vNameNat [])
-          (VExpr.apps (.const vNameCs1 []) [.bvar 2, .bvar 1, .bvar 0])))⟩ := hLe56.1 _ _ hCsI5
+  have hCsI6 : e6.constants vNameCsMk1 =
+      some ⟨0, VExpr.apps (.const vNameCs1 []) [vCsIdxP, vCsIdxI, vCsIdxS]⟩ := hLe56.1 _ _ hCsI5
   have hPC6 : e6.constants vNamePair1 = some ⟨0, .sort (.succ .zero)⟩ := hLe36.1 _ _ hPairC3
   have hPM6 : e6.constants vNamePairMk1 =
       some ⟨0, .forallE (.const vNameNat []) (.forallE (.const vNameNat [])
@@ -2185,23 +2221,19 @@ private theorem sfW2_chain :
       (fun c hc => by simp [declDeclaredNames] at hc; subst hc; rfl)
       (by decide) (by decide) (by decide) (by decide) (by decide))
     (.app (.app (.app (.const rfl) (.const rfl))
-      (.app (.app (.app (.app (.const rfl) .lit) .lit) .lit)
-        (.app (.app (.app (.const rfl) .lit) .lit) .lit)))
+      (.app (.app (.app (.app (.const rfl) .lit) .lit) .lit) (.const rfl)))
       (.app (.app (.const rfl) .lit) .lit))
     (.app (.app (.const rfl) (.const rfl)) (.app (.app (.const rfl) .lit) .lit))
     ⟨⟨⟨⟨(fun l hl => by simp at hl; subst hl; trivial), (fun _ h => nomatch h)⟩,
        ⟨⟨⟨⟨(fun _ h => nomatch h), (trNatLit_wf 0 0 _).1⟩, (trNatLit_wf 0 0 _).1⟩,
-          (trNatLit_wf 0 0 _).1⟩,
-        ⟨⟨⟨(fun _ h => nomatch h), (trNatLit_wf 0 0 _).1⟩, (trNatLit_wf 0 0 _).1⟩,
-          (trNatLit_wf 0 0 _).1⟩⟩⟩, (hOutWf 0).1⟩,
+          (trNatLit_wf 0 0 _).1⟩, (fun _ h => nomatch h)⟩⟩, (hOutWf 0).1⟩,
      ⟨⟨⟨trivial, trivial⟩,
        ⟨⟨⟨⟨trivial, (trNatLit_wf 0 0 _).2⟩, (trNatLit_wf 0 0 _).2⟩, (trNatLit_wf 0 0 _).2⟩,
-        ⟨⟨⟨trivial, (trNatLit_wf 0 0 _).2⟩, (trNatLit_wf 0 0 _).2⟩, (trNatLit_wf 0 0 _).2⟩⟩⟩,
-      (hOutWf 0).2⟩⟩
+        trivial⟩⟩, (hOutWf 0).2⟩⟩
     ⟨⟨⟨(fun l hl => by simp at hl; subst hl; trivial), (fun _ h => nomatch h)⟩, (hOutWf 0).1⟩,
      ⟨⟨trivial, trivial⟩, (hOutWf 0).2⟩⟩
-    (by simp [vThmTy, vEvApp, vPf, vP, vI, vS, vOut, VExpr.apps, List.foldl_cons, List.foldl_nil,
-      VExpr.hasConst, hEqC6, hPC6, hCsI6, hPM6,
+    (by simp [vThmTy, vEvApp, vPf, vCsIdxP, vCsIdxI, vCsIdxS, vOut, VExpr.apps, List.foldl_cons,
+      List.foldl_nil, VExpr.hasConst, hEqC6, hPC6, hCsI6, hPM6,
       show e6.constants vEvalNm = some ⟨0, vEvalTy⟩ by simp [e6, VEnv.addDefEq, VEnv.addConstRaw],
       trNatLit_hasConst (fun n => (e6.constants n).isNone) (by simp [hNZ6]) (by simp [hNS6])])
     (by simp [vThmVal, vOut, VExpr.apps, List.foldl_cons, List.foldl_nil, VExpr.hasConst,
@@ -2214,8 +2246,16 @@ private theorem sfW2_chain :
     .cons hS1U (.cons hS2U (.cons hS3U (.cons hS4U (.cons hS5U (.cons hS6U (.cons hS7U .nil)))))),
     (VEnv.le_trans hLe13 (VEnv.le_trans hLe36 hLe67)).1 _ _ hFConst1,
     fun p hp => by
-      simp only [sfWitness2MvSpec, List.mem_singleton] at hp; subst hp
-      exact hPres67 _ _ hFindEval6⟩
+      have hsplit : sfWitness2MvSpec.pins =
+          sfWitness2MvSpec.pins.take 5 ++ (sfWitness2MvSpec.pins.drop 5).take 2 ++
+          [{ name := lkStrName1 "evalWpLqb0", pinKind := 1
+           , expected := .defnInfo sfWitness2EvalWpDefn }] := rfl
+      rw [hsplit] at hp
+      simp only [List.mem_append, List.mem_singleton] at hp
+      rcases hp with (h1 | h2) | rfl
+      · exact hPres67 _ _ (hPres56 _ _ (hPres35 _ _ (hPinsNP p h1)))
+      · exact hPres67 _ _ (hPres56 _ _ (hPinsCs p h2))
+      · exact hPres67 _ _ hFindEval6⟩
 
 public section
 
@@ -2243,14 +2283,13 @@ theorem sfWitness2_seqStd3 :
   obtain ⟨_, lk', e', _, hU, hF, hPin⟩ := sfW2_chain
   exact ⟨lk', e', hU, hF, hPin⟩
 
-/-- Coupled `WT28` (`exists_faithful_lqb0_{bounded8,unbounded}`) +
-`progCopyXor -> (4, sampleOutBuf)`
-+ `JitWpBackend` soundness theorem for Witness 2 (`<= std3`, `0` extra hypotheses!):
+/-- Coupled `WT28` (`exists_faithful_lqb0_{bounded8,unbounded}`) + `progCopyXor`
+(`(4, sampleOutBuf)`) + `JitWpBackend` soundness theorem for Witness 2 (`<= std3`, `0` extra
+hypotheses!):
 - Reuses `exists_faithful_lqb0_bounded8` & `exists_faithful_lqb0_unbounded`,
-- Proves `progCopyXor` satisfies `runSafeLqb0 ... = .ok (4, sampleOutBuf)`, `CallSafe`, and
-  `evalFuelFree ... = (4, sampleOutBuf)`,
-- Proves `envFaithfulLqb0_faithful_bud8.runSafeLqb0_isOk_defEq` evaluates `vRunSafeLqb0IsOk` for
-  `progCopyXor` at `fuel = 2 ^ 6` to `Bool.true`, AND
+- Proves `progCopyXor` satisfies `runSafeLqb0 ... = .ok (4, sampleOutBuf)` and `CallSafe`,
+- Proves `IsDefEqB (≤ 8) budFaithfulLqb0_8 envFaithfulLqb0` relates `vRunSafeLqb0IsOk` to
+  `Bool.true : Bool` via `envFaithfulLqb0_faithful_bud8.runSafeLqb0_isOk_defEq`, AND
 - Couples ANY fitting zero-SFI `JitWpBackend` `B` (`JitWpX64` or `JitWpA64`) to exact
   `decodeJitWpOk ... = (4, sampleOutBuf)` and `B.toSoundInterp.run ... = (4, sampleOutBuf)`! -/
 theorem sfWitness2_faithful_copyXor_coupled (B : JitWpBackend) (hfit : B.fits progCopyXor) :
@@ -2279,7 +2318,7 @@ theorem sfWitness2_faithful_copyXor_coupled (B : JitWpBackend) (hfit : B.fits pr
     nv_progCopyXor_runSafe, nvSfSampleInBytes_enc ▸ nv_progCopyXor_callSafe,
     hDefEq, nv_progCopyXor_jitWp_returns B hfit⟩
 
-/-! ## 5. Plug-and-Play Native `RoCodeImage.Spec` & `CodeImage.Spec` Instantiation Helpers -/
+/-! ## 5. Plug-and-Play Native `RoCodeImage.Spec` Instantiation Helpers -/
 
 /-- Generic 1-step non-vacuity helper for ANY `RoCodeImage.Spec` on `lk_sf_check_arena_native`. -/
 theorem lkSf_roSpec_nonvacuity_at {img : RoCodeImage} {sem : RoNativeSem} {dom : NativeDom}
@@ -2290,12 +2329,22 @@ theorem lkSf_roSpec_nonvacuity_at {img : RoCodeImage} {sem : RoNativeSem} {dom :
   ⟨fun hF => by obtain ⟨_, _, hf⟩ := RoCodeImage.total_of_spec hF hdom; exact hf,
    RoCodeImage.total_of_spec hspec hdom⟩
 
+/-- Transparent shorthand for unbounded `WFStd3StdHooks` + `False` unprovability & `TcCheckRule`
+rejection (under `OmegaInaccessible`) on decoded stream `decls`. -/
+abbrev LkSfUnboundedNoFalse.{u} (decls : List LkDecl) : Prop :=
+  OmegaInaccessible.{u} → ∃ lk' e',
+    LkSingleFileSeqStd3 {} Spec.VEnv.empty decls lk' e' ∧
+    WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
+    (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
+      (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
+      (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") [])))
+
 /-- **Plug-and-Play Plain-Mode Witness 1 Helper (`RoCodeImage.Spec`)**:
 instantiating ANY `lkSf{X64,Arm64}_spec_of_entries_plain` result at `sfWitness1Ins` immediately
 yields non-vacuity (`¬ img.Spec ... False`), termination (`∃ obs, img.Returns ...`), non-empty
 decoded stream (`declsOf sfWitness1Ins ≠ []`), AND (whenever `obs.rc = 0#64`) bounded `False`
 unprovability (`0` extra hyps beyond `std3`) + unbounded `False` unprovability & `TcCheckRule`
-rejection (under `OmegaInaccessible`) + `JitWp` soundness! -/
+rejection (under `OmegaInaccessible`). -/
 theorem lkSf_roSpec_plain_witness1_corollaries
     {img : RoCodeImage} {sem : RoNativeSem} {slabLen : Nat} {extra : NativeDom}
     {declsOf : NativeInputs → List LkDecl}
@@ -2312,12 +2361,7 @@ theorem lkSf_roSpec_plain_witness1_corollaries
     (∀ obs, img.Returns sem lkSfArenaEntrySym (lkSfArenaAbi slabLen) sfWitness1Ins obs →
       obs.rc = 0#64 →
       LkSingleFileNativePostB8 declsOf sfWitness1Ins obs ∧
-      (OmegaInaccessible → ∃ lk' e',
-        LkSingleFileSeqStd3 {} Spec.VEnv.empty (declsOf sfWitness1Ins) lk' e' ∧
-        WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
-        (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
-          (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") []))))) := by
+      LkSfUnboundedNoFalse (declsOf sfWitness1Ins)) := by
   obtain ⟨hNv, obs0, hret0, _⟩ := lkSf_roSpec_nonvacuity_at hSpecB8 hdom1
   refine ⟨hNv, ⟨obs0, hret0⟩, hdecls1 ▸ sfWitness1_decode_ok.2.1, fun obs hret hrc => ?_⟩
   refine ⟨RoCodeImage.post_of_returns hSpecB8 hdom1 hret, fun H => ?_⟩
@@ -2327,7 +2371,7 @@ theorem lkSf_roSpec_plain_witness1_corollaries
 
 /-- **Plug-and-Play Mode-V Witness 2 Helper (`RoCodeImage.Spec` + `JitWpBackend`)**:
 instantiating ANY `lkSf{X64,Arm64}_spec_of_entries_modeV` result at `sfWitness2Ins` immediately
-yields non-vacuity, termination, `declsOf sfWitness2Ins ≠ []`, `decodeLkmvBlob` pin match,
+yields non-vacuity, termination, `declsOf sfWitness2Ins ≠ []`, `decodeLkmvBlob` 8-pin match,
 live `progCopyXor -> (4, sampleOutBuf)` `JitWp` execution, AND (whenever `obs.rc = 0#64`)
 `minHits ≤ decodeModeVHits obs` + bounded & unbounded `False` unprovability + `TcCheckRule`
 rejection + universal `JitWp` soundness! -/
@@ -2355,12 +2399,7 @@ theorem lkSf_roSpec_modeV_witness2_corollaries
       obs.rc = 0#64 →
       minHits ≤ decodeModeVHits obs ∧
       LkSingleFileNativePostB8 declsOf sfWitness2Ins obs ∧
-      (OmegaInaccessible → ∃ lk' e',
-        LkSingleFileSeqStd3 {} Spec.VEnv.empty (declsOf sfWitness2Ins) lk' e' ∧
-        WFStd3StdHooks e' ∧ e'.WFStd3 ∧ TrEnv' lk' e' ∧
-        (e'.constants stdFalseName = some ⟨0, .sort .zero⟩ →
-          (¬ ∃ t, e'.HasType 0 [] t (.const stdFalseName [])) ∧
-          (¬ ∃ e : LkExpr, TcCheckRule e' lk' [] .empty e (.const (lkStrName1 "False") []))))) ∧
+      LkSfUnboundedNoFalse (declsOf sfWitness2Ins)) ∧
     (∀ prog inBuf scrLen (hsafe : CallSafe prog inBuf scrLen) (hdomB : B.Dom prog inBuf scrLen),
       evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         B.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
@@ -2376,8 +2415,11 @@ theorem lkSf_roSpec_modeV_witness2_corollaries
   exact ⟨lk', e', hseq, hwf, hstd, htr, hnoF⟩
 
 /-- **Combined Dual-Witness `RoCodeImage.Spec` Helper**: instantiates BOTH Witness 1 (Plain) and
-Witness 2 (Live Mode-V) on the **exact same** `img : RoCodeImage` in a single theorem call! -/
-theorem lkSf_roSpec_dual_witnesses_corollaries
+Witness 2 (Live Mode-V) on the **exact same** `img : RoCodeImage` in a single theorem call,
+preserving full non-vacuity, termination, `decodeLkmvBlob` 8-pin match, live `JitWp` execution,
+`obs.rc = 0#64` soundness / `False` unprovability / `minHits` bounds, and universal `JitWp`
+soundness! -/
+theorem lkSf_roSpec_dual_witnesses_corollaries.{u}
     {img : RoCodeImage} {sem : RoNativeSem} (B : JitWpBackend) (hfit : B.fits progCopyXor)
     {slabLen minHits : Nat} {extraPlain extraModeV : NativeDom}
     (hdom1 : lkSfArenaDom (lkSfArenaAbi slabLen) slabLen extraPlain sfWitness1Ins = true)
@@ -2397,36 +2439,46 @@ theorem lkSf_roSpec_dual_witnesses_corollaries
     (∃ obs2, img.Returns sem lkSfArenaEntrySym (lkSfArenaAbiModeV slabLen) sfWitness2Ins obs2) ∧
     sfDeclsOf sfWitness1Ins ≠ [] ∧
     sfDeclsOf sfWitness2Ins ≠ [] ∧
+    decodeLkmvBlob sfWitness2MvBytes = some sfWitness2MvSpec ∧
+    (∃ (jitImg : CodeImage) (jitObs : NativeObs),
+      jitImg.arch = B.arch ∧ B.compileMod progCopyXor = .ok jitImg ∧
+      jitImg.Returns B.sem jitWpEntrySym
+        (jitWpAbi nvSfSampleInBytes.length progCopyXor.outLen 8 progCopyXor.maxDepth)
+        #[nvSfSampleInBytes] jitObs ∧
+      decodeJitWpOk nvSfSampleInBytes.length progCopyXor.outLen jitObs = (4, sampleOutBuf)) ∧
+    (∀ obs1, img.Returns sem lkSfArenaEntrySym (lkSfArenaAbi slabLen) sfWitness1Ins obs1 →
+      obs1.rc = 0#64 →
+      LkSingleFileNativePostB8 sfDeclsOf sfWitness1Ins obs1 ∧
+      LkSfUnboundedNoFalse.{u} (sfDeclsOf sfWitness1Ins)) ∧
+    (∀ obs2, img.Returns sem lkSfArenaEntrySym (lkSfArenaAbiModeV slabLen) sfWitness2Ins obs2 →
+      obs2.rc = 0#64 →
+      minHits ≤ decodeModeVHits obs2 ∧
+      LkSingleFileNativePostB8 sfDeclsOf sfWitness2Ins obs2 ∧
+      LkSfUnboundedNoFalse.{u} (sfDeclsOf sfWitness2Ins)) ∧
     (∀ prog inBuf scrLen (hsafe : CallSafe prog inBuf scrLen) (hdomB : B.Dom prog inBuf scrLen),
       evalFuelFree prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mp hsafe) =
         B.toSoundInterp.run prog inBuf scrLen hsafe hdomB) := by
-  have h1 := lkSf_roSpec_plain_witness1_corollaries.{0} hdom1 sfWitness1_decode_ok.2.2.2.2
+  have h1 := lkSf_roSpec_plain_witness1_corollaries.{u} hdom1 sfWitness1_decode_ok.2.2.2.2
     hPlainB8 hPlainStd3
-  have h2 := lkSf_roSpec_modeV_witness2_corollaries.{0} B hfit hdom2
+  have h2 := lkSf_roSpec_modeV_witness2_corollaries.{u} B hfit hdom2
     sfWitness2_decode_ok.2.2.2.2 hModeV
-  exact ⟨h1.1, h2.1, h1.2.1, h2.2.1, h1.2.2.1, h2.2.2.1, h2.2.2.2.2.2.2⟩
+  exact ⟨h1.1, h2.1, h1.2.1, h2.2.1, h1.2.2.1, h2.2.2.1, h2.2.2.2.1, h2.2.2.2.2.1,
+    h1.2.2.2, h2.2.2.2.2.2.1, h2.2.2.2.2.2.2⟩
 
 end
 
 /-! ## 6. `#assert_std3` Axiom Hygiene Audit -/
 
 private theorem lkSfConcreteWitnesses_std3_bundle : True := by
-  let _ := @sfWitness1_dom_true
-  let _ := @sfWitness1_dom_true_default
-  let _ := @sfWitness1_decode_ok
-  let _ := @sfWitness1_seqB8
-  let _ := @sfWitness1_seqStd3
-  let _ := @sfWitness2_modeVDom_true
-  let _ := @sfWitness2_modeVDom_true_default
-  let _ := @sfWitness2_decode_ok
-  let _ := @sfWitness2_mv_decode_ok
-  let _ := @sfWitness2_seqB8
-  let _ := @sfWitness2_seqStd3
-  let _ := @sfWitness2_faithful_copyXor_coupled
-  let _ := @lkSf_roSpec_nonvacuity_at
+  let _ := @sfWitness1_dom_true; let _ := @sfWitness1_dom_true_default
+  let _ := @sfWitness1_decode_ok; let _ := @sfWitness1_seqB8; let _ := @sfWitness1_seqStd3
+  let _ := @sfWitness2_modeVDom_true; let _ := @sfWitness2_modeVDom_true_default
+  let _ := @sfWitness2_decode_ok; let _ := @sfWitness2_mv_decode_ok
+  let _ := @sfWitness2_seqB8; let _ := @sfWitness2_seqStd3
+  let _ := @sfWitness2_faithful_copyXor_coupled; let _ := @lkSf_roSpec_nonvacuity_at
   let _ := @lkSf_roSpec_plain_witness1_corollaries.{0}
   let _ := @lkSf_roSpec_modeV_witness2_corollaries.{0}
-  let _ := @lkSf_roSpec_dual_witnesses_corollaries
+  let _ := @lkSf_roSpec_dual_witnesses_corollaries.{0}
   trivial
 
 #assert_std3 lkSfConcreteWitnesses_std3_bundle
