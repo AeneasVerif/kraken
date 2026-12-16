@@ -992,15 +992,10 @@ static inline bool finalize_root_cert(L0CardState *rst, f64 tol_abs,
       }
       n_events += 1ULL;
     }
-    if (rst->root_scr_head != 0xFFFFFFFFu) {
-      if (!emit_scr_chain_vec(rst, rst->root_scr_head, w, n_events)) return false;
-    }
-    emit_pool_vec(final_pool, w, n_events);
-  } else {
-    emit_pool_vec(final_pool, w, n_events);
-    if (rst->root_scr_head != 0xFFFFFFFFu) {
-      if (!emit_scr_chain_vec(rst, rst->root_scr_head, w, n_events)) return false;
-    }
+  }
+  emit_pool_vec(final_pool, w, n_events);
+  if (rst->root_scr_head != 0xFFFFFFFFu) {
+    if (!emit_scr_chain_vec(rst, rst->root_scr_head, w, n_events)) return false;
   }
   u64 max_depth = 1ULL;
   bool has_defers = false;
@@ -1155,7 +1150,7 @@ struct WorkerScratch {
     pc_sum1.assign(rst->pc_sum1, rst->pc_sum1 + p);
     pc_cnt0.assign(rst->pc_cnt0, rst->pc_cnt0 + p);
     pc_cnt1.assign(rst->pc_cnt1, rst->pc_cnt1 + p);
-    persp_cands.assign(p, 0u);
+    persp_cands.assign(2ULL * p, 0u);
     root_assign.assign(ps, L0_CARD_FAST_UNDEC);
     cur_assign.assign(ps, L0_CARD_FAST_UNDEC);
     in_ws.assign(ps, 0u);

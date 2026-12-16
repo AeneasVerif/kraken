@@ -594,7 +594,7 @@ BWEN_FN void l0c_reconstruct_assign(L0CardState *st, u32 nid, u64 *k1_out) {
   }
   u64 plen = 0ULL;
   u32 cur = nid;
-  while (cur != 0xFFFFFFFFu && plen < p) {
+  while (cur != 0u && cur != 0xFFFFFFFFu && plen < 2ULL * p) {
     st->persp_cands[plen] = cur;
     plen = plen + 1ULL;
     cur = st->tree_nodes[cur].parent;
@@ -770,16 +770,12 @@ BWEN_FN bool l0c_emit_l0c1_cert(L0CardState *st, f64 tol_abs) {
   if (has_obbt) {
     if (!l0c_emit_pool_entries(st, true, w, cap_w, &pos, &n_events)) { return false; }
     if (!l0c_emit_obbt_ops(st, w, cap_w, &pos, &n_events)) { return false; }
-  } else {
-    if (!l0c_emit_pool_entries(st, false, w, cap_w, &pos, &n_events)) { return false; }
   }
+  if (!l0c_emit_pool_entries(st, false, w, cap_w, &pos, &n_events)) { return false; }
   if (st->root_scr_head != 0xFFFFFFFFu) {
     if (!l0c_emit_scr_chain(st, st->root_scr_head, w, cap_w, &pos, &n_events)) {
       return false;
     }
-  }
-  if (has_obbt && (st->cutoff_P_hi < st->obbt_P_cut || st->best_P_hi < st->obbt_best_P_hi)) {
-    if (!l0c_emit_pool_entries(st, false, w, cap_w, &pos, &n_events)) { return false; }
   }
   if (st->emit_dfs_cap < 2ULL || st->tree_len == 0ULL) { return false; }
   u64 dsp = 1ULL;
