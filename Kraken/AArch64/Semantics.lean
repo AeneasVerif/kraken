@@ -928,9 +928,10 @@ set_option maxHeartbeats 1000000
     else .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
   | .align alignment pad =>
     -- See comments in the X64 version
-    if alignment == 0 || p.lower == p.upper then next s
+    if alignment == 0 then next s
+    else if p.lower == p.upper then next s
     else match pad with
-      | none => require_exec_access p (fun _ => next s)
+      | none => .unimplemented s!"Unimplemented: execution reached alignment padding with unspecified fill byte at {p.1}"
       | some _ => .unimplemented s!"Unimplemented: execution reached non-nop alignment padding at {p.1}"
   | .nop _ => require_exec_access p (fun _ => next s)
   | .nops bytes =>

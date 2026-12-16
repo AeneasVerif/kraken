@@ -295,8 +295,12 @@ example [l : Kraken.Layout nopAlignProg] :
   | .done _ => true
   | _ => false
 #guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 0 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
     Directive.interp (.align 16 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
-  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | .unimplemented _ => true
   | _ => false
 #guard match (letI : Labels := ⟨fun _ => none⟩
     Directive.interp (.align 16 (some 0x90)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
@@ -327,10 +331,21 @@ example [l : Kraken.Layout nopAlignProg] :
   | .require_exec_access p ok => p == ⟨0, 5⟩ && match ok () with | .done _ => true | _ => false
   | _ => false
 
-example [Kraken.WellFormedLayout nopAlignProg] :
-    FragmentSpec nopAlignProg (fun _ => True) (fun s s' => s' = s) := by
+private def nopExecProg : Program := ⸨prog|
+  .align 0
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+  .nops 0
+  nop
+  nopl (%rax)
+⸩
+
+example [Kraken.WellFormedLayout nopExecProg] :
+    FragmentSpec nopExecProg (fun _ => True) (fun s s' => s' = s) := by
   intro s _
-  kprologue nopAlignProg with s
+  kprologue nopExecProg with s
   sym => kstep; tactic =>
   exact Eventually.done _ ⟨rfl, rfl⟩
 

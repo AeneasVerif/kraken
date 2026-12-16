@@ -1040,7 +1040,8 @@ def Instr.interp [Labels]
     if bytes == 0 then next s
     else .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
   | .align alignment pad =>
-    if alignment == 0 || p.lower == p.upper then next s
+    if alignment == 0 then next s
+    else if p.lower == p.upper then next s
     else match pad with
       | none =>
         /- "If it is omitted, the padding bytes are normally zero. However, on most
@@ -1048,9 +1049,8 @@ def Instr.interp [Labels]
         is omitted, the space is filled with no-op instructions."
         (https://sourceware.org/binutils/docs-2.46/as/Align.html)
 
-        We therefore assume that we are here on "most systems", but we could be
-        conservative and abort execution here. -/
-        require_exec_access p (fun _ => next s)
+        We conservatively abort execution here. -/
+        .unimplemented s!"Unimplemented: execution reached alignment padding with unspecified fill byte at {p.1}"
       | some b =>
         if b == 0x90 then
           require_exec_access p (fun _ => next s)
