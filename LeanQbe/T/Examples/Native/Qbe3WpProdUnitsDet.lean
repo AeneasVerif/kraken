@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Native.Portable
-public import LeanQbe.T.Native.Qbe3WpElab
+import LeanQbe.T.Native.Qbe3WpElab
 public import LeanQbe.T.Det.OpDet
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.Native.CecProc
