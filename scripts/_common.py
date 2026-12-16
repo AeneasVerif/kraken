@@ -487,13 +487,16 @@ def resolve_warm_main_wt() -> Path:
 
 
 def audit_axioms_cache_key(root: Path) -> str | None:
-    """Compute 16-char SHA-256 key over `lean-toolchain` + `scripts/AuditAxioms.lean`."""
+    """Compute 16-char SHA-256 key over `lean-toolchain` + `scripts/AuditAxioms{,IR}.lean`."""
     tc, src = root / "lean-toolchain", resolve_script(root, "AuditAxioms.lean")
     if not (tc.is_file() and src.is_file()):
         return None
     h = hashlib.sha256()
     h.update(tc.read_bytes())
     h.update(src.read_bytes())
+    ir_src = src.parent / "AuditAxiomsIR.lean"
+    if ir_src.is_file():
+        h.update(ir_src.read_bytes())
     return h.hexdigest()[:16]
 
 
