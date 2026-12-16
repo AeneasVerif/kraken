@@ -105,7 +105,7 @@ instance : Gen AddrIndex := ⟨gen_ctors% AddrIndex⟩
 instance : Gen Bool := ⟨pick #[true, false]⟩
 instance : Gen Int64 := ⟨genInt64 #[3, 8, 16, 32, 64]⟩
 -- Code addresses differ between Kraken's layout and the hardware binary, so no labels, nor
--- `before/after_current_instruction`, nor rip-relative addressing.
+-- `after_current_instruction`, nor rip-relative addressing.
 instance : Gen ConstExpr := ⟨.int64 <$> gen⟩
 instance : Gen RegOrRip := ⟨.reg <$> gen⟩
 -- Indexed families, which `gen_ctors%` can't handle.
@@ -130,7 +130,7 @@ instance {w} : Gen (AvxOperation w) := ⟨gen_ctors% AvxOperation⟩
 instance : Gen Instr := ⟨gen_ctors% Instr⟩
 
 -- Loads a random 64-bit value into a register other than rsp, or sets up a string instruction.
-def genSeed : GenM String := do
+def genSeed (avx512 : Bool := false) : GenM String := do
   -- A pointer into the stack mapping, far enough from both ends for a short string, or a small count.
   match ← nextNat 4 with
   | 0 => return s!"leaq -{100 + (← nextNat 600)}(%rsp), %{← pick #["rsi", "rdi"]}"
@@ -140,13 +140,21 @@ def genSeed : GenM String := do
   let r := Kraken.X64.ATT.reg (.low r .W64)
   let movabs := s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
   if ← pick #[true, false] then return movabs
+  if avx512 then
+    -- Seed all 512 bits of one of zmm0-31 via the stack with distinct 64-bit lanes.
+    let mut lines : Array String := #[movabs, s!"movq {r}, -64(%rsp)"]
+    for off in #[56, 48, 40, 32, 24, 16, 8] do
+      lines := lines.push s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
+      lines := lines.push s!"movq {r}, -{off}(%rsp)"
+    lines := lines.push s!"vmovups -64(%rsp), %zmm{← nextNat 32}"
+    return "\n".intercalate lines.toList
   -- Also copy it into one of xmm0-15 via the stack; they start zeroed, so SSE ops would
   -- otherwise see only zeros.
   return s!"{movabs}\nmovq {r}, -16(%rsp)\nmovq {r}, -8(%rsp)\nmovups -16(%rsp), %xmm{← nextNat 16}"
 
--- APX and AVX-512 are excluded because the native host/CI runner used by `fuzz_x64.py` may lack
--- them (e.g. `imul %edx, %r12d, %edi`).
-def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
+-- APX is always excluded; AVX-512 is excluded by default because native hosts may lack it,
+-- and enabled when `--avx512` is passed to `--generate`.
+def fuzzConfig (avx512 : Bool := false) : FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
   getStatus := (·.status)
   setStatus s status := { s with status }
@@ -160,12 +168,18 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
           (e.run h).toOption.map fun st => (st.data, e.deterministic) }
   summarize := summarize
   genInstr := Kraken.X64.ATT.instr <$> gen
-  runAssembler path := IO.Process.output { cmd := "as", args := #["-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString] }
-  genSeed := genSeed
+  runAssembler path := IO.Process.output {
+    cmd := "as",
+    args := #[if avx512 then "-march=+noapx_f" else "-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString]
+  }
+  genSeed := genSeed avx512
   defineAllFlagsInstr := "addq %rax, %rax"
 
 public def main (args : List String) : IO UInt32 := do
-  if let some code ← fuzzConfig.handleCli? args then return code
+  let (avx512, args) := match args with
+    | "--avx512" :: rest => (true, rest)
+    | _ => (false, args)
+  if let some code ← (fuzzConfig avx512).handleCli? args then return code
 
   if args.isEmpty then return 1
 

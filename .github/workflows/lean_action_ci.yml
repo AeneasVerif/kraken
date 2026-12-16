@@ -4,7 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  merge_queue:
+  merge_group:
 
 jobs:
   build-core:
@@ -32,6 +32,10 @@ jobs:
       - uses: actions/checkout@v5
       - uses: leanprover/lean-action@v1
       - run: python3 Kraken/X64/Test/fuzz_x64.py --batches 10 --batch-size 100 --seed 1
+      - run: bash tool/get-sde.sh
+      - name: Allow Intel SDE to attach on the CI runner
+        run: sudo sysctl -w kernel.yama.ptrace_scope=0
+      - run: python3 Kraken/X64/Test/fuzz_x64.py --avx512 --sde --batches 3 --batch-size 100 --seed 1
 
   run-aarch64-asm-tests:
     name: Run AArch64 ASM tests (Ubuntu)
