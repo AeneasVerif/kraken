@@ -35,7 +35,8 @@ DEFAULT_MAX_ENH_WGM = 1.02
 GUARD_MISMATCH_MARKER = "Docstring on `#guard_msgs` does not match generated message:"
 SOLVER_AXIOM_RE = re.compile(
     r"\b([A-Za-z_][A-Za-z0-9_.']*?)\."
-    r"(?:_native\.bv_decide(?:_qbe)?\.ax_\d+_\d+|_leanqbe\.bv_solve\.ax_\d+_\d+)\b"
+    r"(?:_native\.bv_decide(?:_qbe)?\.ax_\d+_\d+|_leanqbe\.bv_solve\.ax_\d+_\d+"
+    r"|_(?:native|interp)_obs(?:_\d+)+)\b"
 )
 ASSIGN_LINE_RE = re.compile(r"^(.+?)\s+=\s+(\S.*)$")
 CEX_HEADERS = {
@@ -126,12 +127,13 @@ def shared_lib_ext() -> str:
     return ".dylib" if sys.platform == "darwin" else ".so"
 
 
-def qbe_dynlib_paths(bv_dir: Path) -> tuple[Path, Path]:
-    """Return paths to `libkissat_qbe` and `BvDecideQbeNative` shared libraries."""
+def qbe_dynlib_paths(bv_dir: Path, repo_root: Path | None = None) -> tuple[Path, Path]:
+    """Return paths to `LeanQbeNative` and `BvDecideQbeNative` shared libraries."""
     ext = shared_lib_ext()
+    root = bv_dir.parent if repo_root is None else repo_root
     lib_dir = bv_dir / ".lake" / "build" / "lib"
     return (
-        lib_dir / f"libkissat_qbe{ext}",
+        root / "native" / ".lake" / "build" / "lib" / f"libleanqbe__native_LeanQbeNative{ext}",
         lib_dir / f"libbv__decide__qbe_BvDecideQbeNative{ext}",
     )
 
@@ -150,12 +152,14 @@ def qbe_plugin_path(bv_dir: Path) -> Path:
 
 def validate_qbe_artifacts(bv_dir: Path, repo_root: Path) -> None:
     """Ensure required `.olean` and `.so` artifacts exist before running tests."""
-    kissat_so, native_so = qbe_dynlib_paths(bv_dir)
+    leanqbe_nat_so, native_so = qbe_dynlib_paths(bv_dir, repo_root)
     syntax_so = qbe_syntax_path(bv_dir)
     plugin_so = qbe_plugin_path(bv_dir)
     tactic_olean = bv_dir / ".lake" / "build" / "lib" / "lean" / "BvDecideQbe" / "Tactic.olean"
     missing = [
-        p for p in (kissat_so, syntax_so, native_so, plugin_so, tactic_olean) if not p.is_file()
+        p
+        for p in (leanqbe_nat_so, syntax_so, native_so, plugin_so, tactic_olean)
+        if not p.is_file()
     ]
     if not missing:
         return
@@ -164,8 +168,8 @@ def validate_qbe_artifacts(bv_dir: Path, repo_root: Path) -> None:
         f"Missing built bv_decide_qbe artifacts ({missing_str}). "
         f"Build inside {bv_dir} with: "
         "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=1 "
-        "lake build libkissat_qbe BvDecideQbeSyntax:shared BvDecideQbeNative:shared "
-        "BvDecideQbePlugin:shared BvDecideQbe"
+        "lake build BvDecideQbeSyntax:shared BvDecideQbeNative:shared "
+        "BvDecideQbePlugin:shared BvDecideQbeBvSolveHost BvDecideQbe"
     )
 
 
@@ -180,20 +184,28 @@ def build_qbe_invocation(
     env["LEAN_NUM_THREADS"] = "1"
     env["LEAN_PATH"] = os.pathsep.join(
         [
+            str(repo_root / "native" / ".lake" / "build" / "lib" / "lean"),
             str(repo_root / ".lake" / "build" / "lib" / "lean"),
+            str(repo_root / "attest" / ".lake" / "build" / "lib" / "lean"),
+            str(repo_root / "tier1" / ".lake" / "build" / "lib" / "lean"),
             str(bv_dir / ".lake" / "build" / "lib" / "lean"),
             str(lean_prefix / "lib" / "lean"),
         ]
     )
-    lib_dir = str(bv_dir / ".lake" / "build" / "lib")
+    lib_dirs = os.pathsep.join(
+        [
+            str(repo_root / "native" / ".lake" / "build" / "lib"),
+            str(bv_dir / ".lake" / "build" / "lib"),
+        ]
+    )
     existing_ld = env.get("LD_LIBRARY_PATH", "")
-    env["LD_LIBRARY_PATH"] = f"{lib_dir}{os.pathsep}{existing_ld}" if existing_ld else lib_dir
-    kissat_so, native_so = qbe_dynlib_paths(bv_dir)
+    env["LD_LIBRARY_PATH"] = f"{lib_dirs}{os.pathsep}{existing_ld}" if existing_ld else lib_dirs
+    leanqbe_nat_so, native_so = qbe_dynlib_paths(bv_dir, repo_root)
     syntax_so = qbe_syntax_path(bv_dir)
     plugin_so = qbe_plugin_path(bv_dir)
     cmd = [
         str(lean_prefix / "bin" / "lean"),
-        f"--load-dynlib={kissat_so}",
+        f"--load-dynlib={leanqbe_nat_so}",
         f"--load-dynlib={syntax_so}",
         f"--load-dynlib={native_so}",
         f"--plugin={plugin_so}",

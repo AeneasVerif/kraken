@@ -333,21 +333,22 @@ A verified `64`-function C0 bitblaster (`bv_solve_bytes`,
   ([BvDecideQbePlugin.lean](../bv_decide_qbe/BvDecideQbePlugin.lean)):** Passes `59/59` applicable
   upstream Lean 4 `bv_decide` tests
   ([run_upstream_suite.py](../bv_decide_qbe/scripts/run_upstream_suite.py), default `arisca := false`)
-  and optionally dispatches algebraic miters (`bv_decide_qbe.arisca`) via `runExec`
-  ([AriscaRunExec.lean](../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean), audited live via
-  [so_layout_audit.sh](../bv_decide_qbe/scripts/so_layout_audit.sh) `--arisca` and
-  [AriscaTest.lean](../bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)). *Trust boundary:* under
-  default `import BvDecideQbe`, `bv_decide_qbe` and `bv_decide_qbe (arisca := true)` mint a
-  per-goal conclusion axiom (`_leanqbe.bv_solve.ax`) outside `kbCert`/`baCert`'s kernel cone.
-  Importing [BvDecideQbe.AriscaRunExec](../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) activates
-  `runExec`-backed `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` over `425`-fn
-  `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem`
-  `@[native_realization]` `shippedAriscaRealX64` natively (`≤ std3` + `_native_obs`, zero
-  `AriscaFFI`/hook TCB) and falls back to pure verified `interpFlatCallBA` on hosts without a
-  `@[native_realization]`, `.interpOnly` runs pure verified `interpFlatCallBA` (`_interp_obs`),
-  and `.kernelOnly` certifies miters `≤ 256` AIG gates via `Cec.verifyBvpFraig` (`≤ std3`, `0`
-  extra axioms). `.aot` omits binary digest checks; ELF64 serialization, linking, and relocatable
-  (`relocs ≠ []`) objects sit outside closed `AsmV2` hypotheses.
+  and optionally dispatches algebraic miters (`bv_decide_qbe.arisca`) and CEC miters (`cec_decide`)
+  via `LeanQbe.Attest` ([BvSolveRunExec.lean](../bv_decide_qbe/BvDecideQbe/BvSolveRunExec.lean),
+  [AriscaRunExec.lean](../bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean),
+  [CecFFI.lean](../bv_decide_qbe/BvDecideQbe/CecFFI.lean), audited via
+  [check.sh](../bv_decide_qbe/scripts/check.sh) and
+  [AriscaTest.lean](../bv_decide_qbe/BvDecideQbeTest/AriscaTest.lean)). *Trust boundary:* all
+  solver backends (`483`-fn `bvSolveBufUnit`, `425`-fn `shippedAriscaWasmUnit`, `45`-fn
+  `ariscaUnit`, and `520`-fn `cecUnit`) route exclusively through `LeanQbe.Attest.probeExec` /
+  `runExec` (zero `libkissat_qbe.so`, zero `@[extern]` solver shims, zero `_leanqbe.bv_solve.ax`
+  conclusion axioms): default `.auto` runs closed `byteSem` `@[native_realization]`s natively on
+  x86-64 / Arm64 (`bvSolveReal{X64,Arm64}`, `cecReal{X64,Arm64}`, `ariscaReal`,
+  `shippedAriscaRealX64`; `≤ std3` + `_native_obs`) and falls back to pure verified
+  `interpFlatCallBA` on hosts without a `@[native_realization]`, `.interpOnly` runs pure verified
+  `interpFlatCallBA` (`_interp_obs`), and `.kernelOnly` certifies miters `≤ 256` AIG gates via
+  `Cec.verifyBvpFraig` (`≤ std3`, `0` extra axioms). Standalone CLI ELF64 serialization, linking,
+  and relocatable (`relocs ≠ []`) objects (`tools/vibebv`) sit outside closed `AsmV2` hypotheses.
 
 ### ARiSCA Algebraic Verifier & WebAssembly SFI
 

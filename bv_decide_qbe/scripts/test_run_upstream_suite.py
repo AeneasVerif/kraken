@@ -110,11 +110,11 @@ class RunUpstreamSuiteTests(unittest.TestCase):
         lean_ax = Path("/tmp/test/elab/bv_axiom_check.lean")
         ax_out = "\n".join(
             [
-                "'bv_axiomCheck' depends on axioms: [propext, Classical.choice, Quot.sound, bv_axiomCheck._leanqbe.bv_solve.ax_1_2]",
+                "'bv_axiomCheck' depends on axioms: [propext, Classical.choice, Quot.sound, bv_axiomCheck._native_obs_1_2]",
                 f"{lean_ax}:10:0: error: ❌️ Docstring on `#guard_msgs` does not match generated message:",
                 "",
                 "- info: 'bv_axiomCheck' depends on axioms: [propext, Classical.choice, Quot.sound, bv_axiomCheck._native.bv_decide_qbe.ax_1_5]",
-                "+ info: 'bv_axiomCheck' depends on axioms: [propext, Classical.choice, Quot.sound, bv_axiomCheck._leanqbe.bv_solve.ax_1_2]",
+                "+ info: 'bv_axiomCheck' depends on axioms: [propext, Classical.choice, Quot.sound, bv_axiomCheck._native_obs_1_2]",
             ]
         )
         st, _note, kinds = suite.classify_qbe_output(
@@ -124,8 +124,8 @@ class RunUpstreamSuiteTests(unittest.TestCase):
 
         # Adding an unexpected axiom must fail, not pass as expected diff.
         bad_ax_out = ax_out.replace(
-            "bv_axiomCheck._leanqbe.bv_solve.ax_1_2]",
-            "sorryAx, bv_axiomCheck._leanqbe.bv_solve.ax_1_2]",
+            "bv_axiomCheck._native_obs_1_2]",
+            "sorryAx, bv_axiomCheck._native_obs_1_2]",
         )
         st_bad, _note, _ = suite.classify_qbe_output(
             lean_ax, suite.RunOutput(returncode=1, elapsed_s=0.3, stdout=bad_ax_out, stderr="")
@@ -277,9 +277,13 @@ class RunUpstreamSuiteTests(unittest.TestCase):
 
             out_json = root / "report.json"
             # Also exercise main() end-to-end with --out-json and mocked runner/artifacts.
+            nat_lib_dir = root / "native" / ".lake" / "build" / "lib"
+            nat_lib_dir.mkdir(parents=True, exist_ok=True)
+            (nat_lib_dir / f"libleanqbe__native_LeanQbeNative{suite.shared_lib_ext()}").write_text(
+                "", encoding="utf-8"
+            )
             lib_dir = root / "bv_decide_qbe" / ".lake" / "build" / "lib"
             (lib_dir / "lean" / "BvDecideQbe").mkdir(parents=True)
-            (lib_dir / f"libkissat_qbe{suite.shared_lib_ext()}").write_text("", encoding="utf-8")
             (lib_dir / f"libbv__decide__qbe_BvDecideQbeSyntax{suite.shared_lib_ext()}").write_text(
                 "", encoding="utf-8"
             )
@@ -390,9 +394,13 @@ class RunUpstreamSuiteTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            nat_lib_dir = root / "native" / ".lake" / "build" / "lib"
+            nat_lib_dir.mkdir(parents=True, exist_ok=True)
+            (nat_lib_dir / f"libleanqbe__native_LeanQbeNative{suite.shared_lib_ext()}").write_text(
+                "", encoding="utf-8"
+            )
             lib_dir = root / "bv_decide_qbe" / ".lake" / "build" / "lib"
             (lib_dir / "lean" / "BvDecideQbe").mkdir(parents=True)
-            (lib_dir / f"libkissat_qbe{suite.shared_lib_ext()}").write_text("", encoding="utf-8")
             (lib_dir / f"libbv__decide__qbe_BvDecideQbeSyntax{suite.shared_lib_ext()}").write_text(
                 "", encoding="utf-8"
             )

@@ -291,18 +291,19 @@ private theorem revMkAndChecked_sim {r : RevAig} (hr : RevInv r) (a b : UInt32) 
   cases Nat.blt (r.nPi + 1 + r.nGates) aigerMaxM
   · simp
   · dsimp only
-    split
-    · simp [mapToAig, hr]
-    · split
-      · simp [mapToAig, hr]
-      · split
-        · simp [mapToAig, hr]
-        · split
-          · simp [mapToAig, hr]
-          · split
-            · simp [mapToAig, hr]
-            · split <;>
-              (refine ⟨?_, ?_⟩
+    by_cases h0 : (a == 0 || b == 0) = true
+    · simp [h0, mapToAig, hr]
+    · by_cases h1 : (a == 1) = true
+      · simp [h0, h1, mapToAig, hr]
+      · by_cases h2 : (b == 1) = true
+        · simp [h0, h1, h2, mapToAig, hr]
+        · by_cases h3 : (a == b) = true
+          · simp [h0, h1, h2, h3, mapToAig, hr]
+          · by_cases h4 : (a == (b ^^^ 1)) = true
+            · simp [h0, h1, h2, h3, h4, mapToAig, hr]
+            · by_cases h5 : a > b <;>
+              (simp only [h0, h1, h2, h3, h4, h5, ↓reduceIte, Bool.false_eq_true]
+               refine ⟨?_, ?_⟩
                · simp [mapToAig, RevAig.toAig, Aig.pushNode, hr]
                · intro r' _ h; injection h with h; cases h; simp [hr])
 

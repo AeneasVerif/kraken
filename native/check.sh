@@ -287,8 +287,6 @@ def _is_protected_native_or_attest_mod(mod: str) -> bool:
 attest_rel = "attest/LeanQbeAttest.lean"
 axiom_decl_allow = {
     attest_rel,
-    # Wave-1 `.so`-path conclusion axioms (outside the in-process consolidation).
-    "bv_decide_qbe/BvDecideQbe/FFI.lean",
     # Tests (negative tests declare fake axioms).
     "LeanQbeTest/T/Std3GuardTest.lean",
     "attest/Test/AttestTest.lean",
@@ -304,7 +302,6 @@ axiom_decl_seen: set[str] = set()
 # only pattern-match on `.axiomInfo` to inspect existing constants.
 axiom_bypass_allow = {
     "LeanQbeTest/T/CompilerCoverageFixture.lean",
-    "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
 }
 axiom_bypass_seen: set[str] = set()
 # 3d. B-10 / B-01 permanent seal: arbitrary user-callable `.interp` accelerator hooks

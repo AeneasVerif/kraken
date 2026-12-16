@@ -14,6 +14,7 @@ public import BvDecideQbeTest.TestCommon
 public meta import LeanQbeAttest
 public meta import BvDecideQbe.CecFFI
 public meta import BvDecideQbe.AriscaRunExec
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.CecEncode
 public meta import BvDecideQbe.CecHints
 public meta import BvDecideQbe.FFI
@@ -122,8 +123,9 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
     MetaM (Except Lean.Meta.Tactic.BVDecide.CounterExample CegarResult) := do
   let mvar ← mkFreshExprMVar prop
   let tacticCtx := mkQbeTacticContext { acNf := false }
-  withCecRunExecHook cecRunExecProverHook <|
-    runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
+  withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    withCecRunExecHook cecRunExecProverHook <|
+      runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
 private def verifyWitnessKernelUnsat (label : String) (e : BVLogicalExpr)
     (wit : UnsatWitness) : MetaM Name := do
@@ -155,24 +157,27 @@ private def runAllCore : CoreM Unit := do
   --    `<= 256`-gate miters (`rca_eq_ks_8`) replay in-kernel (`<= std3`, 0 custom axioms),
   --    while `> 256`-gate miters (`16..128`-bit) certify via `runExec` (`cecProc`:
   --    `_native_obs` when host realization is registered, else `_interp_obs`).
-  assertZeroSolverAxioms ``rca_eq_ks_8
-  let thms := [
+  let thms : Array Name := #[
     ``rca_eq_ks_8, ``rca_eq_bk_16, ``cla_eq_csel_32,
     ``ks_eq_skl_64, ``bk_eq_hc_128, ``csa_ks_eq_bk_64, ``cskip_eq_lf_64
   ]
-  for nm in thms do
-    assertOnlyAttestOrStd3Axioms nm
-  for nm in [``rca_eq_bk_16, ``cla_eq_csel_32, ``ks_eq_skl_64, ``bk_eq_hc_128,
-             ``csa_ks_eq_bk_64, ``cskip_eq_lf_64] do
-    let axs ← collectAxioms nm
-    if hasNatCec then
-      assertTrue s!"{nm}: expected LeanQbeAttest _native_obs"
-        (axs.any (·.toString.contains "_native_obs"))
-    else
-      assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs"
-        (axs.any (·.toString.contains "_interp_obs"))
+  let allAxs ← collectAxiomsBatch thms
+  for ax in allAxs[0]! do
+    if !stdAxioms.contains ax then
+      throwError "expected 0 solver axioms (<= std3) in {thms[0]!}, found {ax}"
+  for i in [:thms.size] do
+    let nm := thms[i]!
+    let axs := allAxs[i]!
+    checkAttestOrStd3AxiomList nm axs
+    if i > 0 then
+      if hasNatCec then
+        assertTrue s!"{nm}: expected LeanQbeAttest _native_obs (got {axs.toList})"
+          (axs.any (·.toString.contains "_native_obs"))
+      else
+        assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs (got {axs.toList})"
+          (axs.any (·.toString.contains "_interp_obs"))
   IO.println
-    s!"CEC tactic axiom audit OK ({thms.length} theorems, 0 per-goal conclusion axioms)"
+    s!"CEC tactic axiom audit OK ({thms.size} theorems, 0 per-goal conclusion axioms)"
 
   -- 1b. Verify `runExec` `cecProc` attestation (`maxKernelFraigGates := 0`), `.interpOnly`
   --     fallback via `runExec`, and shared `T2a` `checkBvpAriscaCertWithStats` (`ariscaProc`)
@@ -308,7 +313,7 @@ private def runAllCore : CoreM Unit := do
 
   IO.println s!"CecTest ALL PASSED (stats={repr (← getCecStats)})"
 
-#eval runAllCore
+#eval withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) runAllCore
 
 end BvDecideQbeTest.CecTest
 

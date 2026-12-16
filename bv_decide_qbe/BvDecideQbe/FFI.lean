@@ -1,29 +1,28 @@
 module
 
 public import BvDecideQbe.Config
-import BvDecideQbe.FFIUtil
 public import BvDecideQbe.CecEncode
 public import BvDecideQbe.CecHints
+public import Std.Sync.Mutex
 public import Lean.Meta.Basic
 public import Lean.Elab.DeclarationRange
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 
 /-!
-# Encapsulated Trusted FFI Boundary for `bv_solve_bytes` (`Step 2` / Phase `L2`)
+# Attested Execution Boundary for `bv_solve_bytes_buf` (`BvDecideQbe.FFI`)
 
-Only module allowed to invoke verified-assembler-linked `bv_solve_bytes` or emit
-`_leanqbe.bv_solve.ax` axioms:
-- Zero `.c` FFI shim files: invokes `bv_solve_bytes` directly via a header-free
-  `@[extern c inline]` stub (`bvSolveBytesCallRaw`) with pure-Lean header, model, timeout,
-  and OOM decoding (`decodeBvWorkResult` / `isBvInitOom`).
-- `RawSolveResult`, `allocWorkBuf`, `bvSolveBytesCallRaw`, and `solveBVBytesRaw` are strictly
-  `private`.
-- `UnsatWitness` has a `private mk ::` constructor so no outside module can forge a witness.
-- `solveBVProg` / `solveBVProgWithStats` pack `words : List Nat` directly inside this trusted
-  boundary, invoke `bv_solve_bytes` with `2x` workspace doubling on `.workTooSmall`, and on `.unsat`
-  return a witness whose `addAxiom` continuation emits one per-invocation
-  `Lean.addDecl (.axiomDecl ...)` matching `BVProg.unsat_of_bv_solve_words`.
-- Probing (e.g. during `+uf` CEGAR) emits zero axioms until `witness.addAxiom` is called on commit.
+Zero `@[extern]` C FFI shims, zero per-goal conclusion axiom minting, zero `libkissat_qbe.so` linking:
+- Pure-Lean `BVP1` word packing (`packWordsU32LE` / `packWordsArrayU32LE`, proved equivalent to
+  `BVProg.wordsToBytesLE` in `BvDecideQbe.FFIProof`), `BVP1` header validation, `fuel` 8-byte LE
+  encoding, and Kissat/Bitblast `ProbeSlices` header/model/timeout/OOM decoding
+  (`decodeBvWorkSlice` / `isBvInitOom`).
+- `UnsatWitness` has a `private mk ::` constructor; every witness carries a `buildUnsatProof?`
+  continuation returning a kernel-valid proof of `reflectedExpr.Unsat` (`<= std3` via kernel
+  `verifyBvpFraig`, or `<= std3 + LeanQbeAttest` via `LeanQbe.Attest.runExec`).
+- `solveBVProg` / `solveBVProgWithStats` / `solveBVProgArrayWithStats` dispatch through
+  `BvSolveRunExecHook` (installed by `BvDecideQbe.BvSolveRunExec`), which executes verified
+  `bv_solve_bytes_buf` via `LeanQbe.Attest.probeExec` / `runExec` (`0` axioms on SAT/CEGAR/
+  timeout/OOM probes, single pinned `_native_obs` or `_interp_obs` on UNSAT commit).
 -/
 
 set_option autoImplicit false
@@ -36,15 +35,6 @@ open Lean
 open Lean.Meta
 open Std.Tactic.BVDecide
 
-private def bvProgWordsToBytesLEName : Name :=
-  `LeanQbe.T.Examples.Bitblast.Ref.BVProg.wordsToBytesLE
-
-private def bvProgParseName : Name :=
-  `LeanQbe.T.Examples.Bitblast.Ref.BVProg.parse
-
-private def unpackWordsLinearName : Name :=
-  `BvDecideQbe.unpackWordsLinear
-
 private def cecFraigStepName : Name :=
   `LeanQbe.T.Examples.Cec.FraigStep
 
@@ -53,8 +43,44 @@ private def cecUnsatOfVerifyBvpFraigName : Name :=
 
 @[expose] def bvProgU32Bound : Nat := 4294967296
 
-/-- Private decoded result from `bv_solve_bytes` header/model inspection. -/
-private inductive RawSolveResult where
+/-- Canonical `BVP1` magic header word (`"BVP1"` little-endian). -/
+@[expose] def bvp1Magic : UInt32 := 0x31505642
+
+/-- Canonical `BVP1` format version (`1`). -/
+@[expose] def bvp1Version : UInt32 := 1
+
+/-- Read a little-endian `UInt32` from `ba` at byte offset `off`, returning `0` if out of bounds. -/
+@[inline, expose] def readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
+  if off + 4 ≤ ba.size then
+    let b0 := (ba.get! off).toUInt32
+    let b1 := (ba.get! (off + 1)).toUInt32
+    let b2 := (ba.get! (off + 2)).toUInt32
+    let b3 := (ba.get! (off + 3)).toUInt32
+    b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
+  else
+    0
+
+/-- Check whether `prog` starts with a valid word-aligned `BVP1` v1 header (`>= 32` bytes). -/
+@[expose] def hasValidBvp1Header (prog : ByteArray) : Bool :=
+  prog.size >= 32 && (prog.size &&& 3) == 0 &&
+    readU32LE prog 0 == bvp1Magic && readU32LE prog 4 == bvp1Version
+
+/-- Encode a `UInt64` in canonical 8-byte little-endian order (for `bv_solve_bytes_buf`'s `cfg`
+buffer). -/
+@[inline, expose] def encodeU64LE (v : UInt64) : ByteArray :=
+  ByteArray.mk #[
+    v.toUInt8,
+    (v >>> 8).toUInt8,
+    (v >>> 16).toUInt8,
+    (v >>> 24).toUInt8,
+    (v >>> 32).toUInt8,
+    (v >>> 40).toUInt8,
+    (v >>> 48).toUInt8,
+    (v >>> 56).toUInt8
+  ]
+
+/-- Decoded result from `bv_solve_bytes_buf` header/model `ProbeSlices` inspection. -/
+inductive RawSolveResult where
   | unsat
   | sat (model : ByteArray)
   | unknown
@@ -62,26 +88,14 @@ private inductive RawSolveResult where
   | timeout
   deriving BEq, Inhabited
 
-private abbrev bvMagic : UInt32 := BvDecideQbe.FFIUtil.bvp1Magic
-private abbrev bvVersion : UInt32 := BvDecideQbe.FFIUtil.bvp1Version
-private def bvHdrBytes : Nat := 128
-private def bvTrivialSatMagic : UInt64 := 0x4256545249565341
-private def bvDimacsBound : Nat := 268435456
-private def m6ExtBytes : Nat := 2304
-private def m6HdrTotalBytes : Nat := 3456
-private def m6HdrMagic : UInt64 := 0x4D36484452455831
-private def bvAlignPad : Nat := 64
+def bvHdrBytes : Nat := 128
+def bvTrivialSatMagic : UInt64 := 0x4256545249565341
+def bvDimacsBound : Nat := 268435456
+def m6ExtBytes : Nat := 2304
+def m6HdrTotalBytes : Nat := 3456
+def m6HdrMagic : UInt64 := 0x4D36484452455831
 
-@[inline] private def readU16LE (ba : ByteArray) (off : Nat) : Nat :=
-  if off + 2 ≤ ba.size then
-    (ba.get! off).toNat ||| ((ba.get! (off + 1)).toNat <<< 8)
-  else
-    0
-
-@[inline] private abbrev readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
-  BvDecideQbe.FFIUtil.readU32LE ba off
-
-@[inline] private def readU64LE (ba : ByteArray) (off : Nat) : UInt64 :=
+@[inline] def readU64LE (ba : ByteArray) (off : Nat) : UInt64 :=
   if off + 8 ≤ ba.size then
     let lo := (readU32LE ba off).toUInt64
     let hi := (readU32LE ba (off + 4)).toUInt64
@@ -89,78 +103,31 @@ private def bvAlignPad : Nat := 64
   else
     0
 
-/-- Allocate an unzeroed scratch workspace (lazy page commit).
-`bvSolveBytesCallRaw` zeroes the 3456 B header (`m6HdrTotalBytes`), and verified
-`bv_solve_bytes` / Kissat initialize all live state under `bvSolveBytesSpec`. -/
-private abbrev allocWorkBuf (n : UInt64) : ByteArray :=
-  BvDecideQbe.FFIUtil.allocWorkBuf n.toUSize
-
-/-- Header-free `@[extern c inline]` call to verified-assembler-linked `bv_solve_bytes` with
-64-byte work alignment, CoW exclusivity (`lean_copy_sarray`), pointer alias isolation, and
-`hdrZeroBytes` prefix zeroing. Returns `(rc, alignOff, workAddr, work)`. -/
-@[extern c inline "({
-  extern uint64_t bv_solve_bytes(
-      const uint8_t*, uint64_t, uint8_t*, uint64_t, uint64_t);
-  lean_object *orig_w = #2;
-  lean_object *w = orig_w;
-  size_t wl = lean_sarray_size(w);
-  size_t hdr_zero = #4;
-  lean_object *res;
-  if (wl < 64u || hdr_zero > wl - 64u) {
-    lean_dec_ref(orig_w);
-    res = lean_io_result_mk_error(lean_mk_io_user_error(
-      lean_mk_string(\"ffi: bv_solve_bytes work buffer too small\")));
-  } else {
-    int alias = (w == #1);
-    if (alias) {
-      w = lean_alloc_sarray(1, wl, wl);
-    } else if (!lean_is_exclusive(w)) {
-      w = lean_copy_sarray(w, lean_sarray_capacity(w));
-    }
-    const uint8_t *ip = lean_sarray_cptr(#1);
-    size_t il = lean_sarray_size(#1);
-    uintptr_t raw_addr = (uintptr_t)lean_sarray_cptr(w);
-    uintptr_t aligned = (raw_addr + (uintptr_t)63u) & ~(uintptr_t)63u;
-    size_t align_off = (size_t)(aligned - raw_addr);
-    size_t work_cap = wl - 64u;
-    uint8_t *wp = (uint8_t*)aligned;
-    if ((uintptr_t)ip + il < (uintptr_t)ip || aligned + work_cap < aligned) {
-      lean_dec_ref(w);
-      if (alias) lean_dec_ref(orig_w);
-      res = lean_io_result_mk_error(lean_mk_io_user_error(
-        lean_mk_string(\"ffi: bv_solve_bytes buffer address wraparound\")));
-    } else {
-      if (hdr_zero != 0) {
-        __builtin_memset(wp, 0, hdr_zero);
-      }
-      uint64_t rc = bv_solve_bytes(ip, (uint64_t)il, wp, (uint64_t)work_cap, #3);
-      if (alias) lean_dec_ref(orig_w);
-      lean_object *p3 = lean_alloc_ctor(0, 2, 0);
-      lean_ctor_set(p3, 0, lean_box_usize((size_t)aligned));
-      lean_ctor_set(p3, 1, w);
-      lean_object *p2 = lean_alloc_ctor(0, 2, 0);
-      lean_ctor_set(p2, 0, lean_box_usize(align_off));
-      lean_ctor_set(p2, 1, p3);
-      lean_object *p1 = lean_alloc_ctor(0, 2, 0);
-      lean_ctor_set(p1, 0, lean_box_uint64(rc));
-      lean_ctor_set(p1, 1, p2);
-      res = lean_io_result_mk_ok(p1);
-    }
-  }
-  res;
-})"]
-private opaque bvSolveBytesCallRaw (prog : @& ByteArray) (work : ByteArray)
-    (fuel : UInt64) (hdrZeroBytes : USize) : IO (UInt64 × USize × USize × ByteArray)
+/-- Count the total primary-input atom bits declared in a `BVP1` header (`O(nVars)`). Used to size
+minimal `ProbeSlices` readbacks (`3456 + 2 * (numAtoms + 1)` bytes) for SAT model extraction. -/
+def countBvp1Atoms? (prog : ByteArray) : Option Nat := Id.run do
+  if !hasValidBvp1Header prog then
+    return none
+  let nVars := (readU32LE prog 8).toNat
+  if 32 + nVars * 8 > prog.size then
+    return none
+  let mut atomEnd : Nat := 1
+  for k in [:nVars] do
+    let vw := (readU32LE prog ((8 + k * 2 + 1) * 4)).toNat
+    if vw >= bvDimacsBound || atomEnd > bvDimacsBound - 1 - vw then
+      return none
+    atomEnd := atomEnd + vw
+  return some (atomEnd - 1)
 
 /-- Replicates `bv_init_workspace` capacity checks in pure Lean to distinguish invalid `BVP1`
 (`.unknown`) from insufficient workspace (`.workTooSmall`) when `BVHdr` is uninitialized. -/
-private def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
+def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
   let progLen := prog.size
   if progLen < 32 || (progLen &&& 3) != 0 then
     return false
   let magic := readU32LE prog 0
   let ver := readU32LE prog 4
-  if magic != bvMagic || ver != bvVersion then
+  if magic != bvp1Magic || ver != bvp1Version then
     return false
   let nVars := (readU32LE prog 8).toNat
   let nNodes := (readU32LE prog 12).toNat
@@ -197,52 +164,53 @@ private def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
   let htBytes := htSlots * 4
   return rem < aigBytes + htBytes
 
-/-- Decode `(rc, alignOff, workAddr, work)` produced by `bv_solve_bytes` into `RawSolveResult`
-in pure Lean. -/
-private def decodeBvWorkResult (prog : ByteArray) (work : ByteArray) (rc : UInt64)
-    (alignOff workAddr : Nat) : RawSolveResult := Id.run do
-  if work.size < bvAlignPad + m6HdrTotalBytes then
-    return .workTooSmall
-  let workCap := work.size - bvAlignPad
+/-- Decode `(rc, slice)` produced by `LeanQbe.Attest.probeExec` over `bv_solve_bytes_buf`
+(where `work_ptr` is page/8-byte aligned so `work_base = work_ptr` and `h->values = work_base +
+m6HdrTotalBytes`) into `RawSolveResult` in pure Lean. -/
+def decodeBvWorkSlice (prog : ByteArray) (slice : ByteArray) (workCap : Nat) (rc : UInt64) :
+    RawSolveResult := Id.run do
   if rc == 20 then
     return .unsat
-  let ext0 := readU64LE work alignOff
+  if workCap < m6HdrTotalBytes || slice.size < m6HdrTotalBytes then
+    return .workTooSmall
+  let ext0 := readU64LE slice 0
   if rc == 10 then
     if ext0 == bvTrivialSatMagic then
       return .sat ByteArray.empty
     if ext0 != m6HdrMagic then
       return .unknown
-    let hdrOff := alignOff + m6ExtBytes
-    let mv := (readU64LE work hdrOff).toNat
-    let valsPtr := (readU64LE work (hdrOff + 64)).toNat
-    let wsLo := workAddr + m6HdrTotalBytes
-    let wsHi := workAddr + workCap
-    if valsPtr < wsLo || valsPtr > wsHi || mv > (wsHi - valsPtr) / 2 then
-      return .unknown
-    let valsOff := alignOff + (valsPtr - workAddr)
-    if valsOff + mv * 2 > work.size then
-      return .unknown
-    let mut model := ByteArray.emptyWithCapacity mv
-    for i in [:mv] do
-      let b := work.get! (valsOff + 2 * i)
+    let hdrOff := m6ExtBytes
+    let mv := (readU64LE slice hdrOff).toNat
+    let valsOff := m6HdrTotalBytes
+    let availVars := min mv ((slice.size - valsOff) / 2)
+    let mut model := ByteArray.emptyWithCapacity availVars
+    for i in [:availVars] do
+      let b := slice.get! (valsOff + 2 * i)
       model := model.push (if b > 0 && b < 128 then 1 else 0)
     return .sat model
   if rc == 0 then
     if ext0 == m6HdrMagic then
-      let hdrOff := alignOff + m6ExtBytes
-      let pOom := readU64LE work (hdrOff + 95 * 8)
-      let pFuel := readU64LE work (hdrOff + 21 * 8)
-      let pEnd := (readU64LE work (hdrOff + 2 * 8)).toNat
-      let pArenaCap := readU64LE work (hdrOff + 4 * 8)
-      let pWcap := readU64LE work (hdrOff + 5 * 8)
-      let pArenaLen := readU64LE work (hdrOff + 6 * 8)
-      let pWlen := readU64LE work (hdrOff + 7 * 8)
-      let pTmpLen := readU64LE work (hdrOff + 24 * 8)
+      let hdrOff := m6ExtBytes
+      let valsPtr := (readU64LE slice (hdrOff + 64)).toNat
+      let pOom := readU64LE slice (hdrOff + 95 * 8)
+      let pFuel := readU64LE slice (hdrOff + 21 * 8)
+      let pEnd := (readU64LE slice (hdrOff + 2 * 8)).toNat
+      let pArenaCap := readU64LE slice (hdrOff + 4 * 8)
+      let pWcap := readU64LE slice (hdrOff + 5 * 8)
+      let pArenaLen := readU64LE slice (hdrOff + 6 * 8)
+      let pWlen := readU64LE slice (hdrOff + 7 * 8)
+      let pTmpLen := readU64LE slice (hdrOff + 24 * 8)
       if pOom != 0 then
         return .workTooSmall
       if pFuel == 0 then
         return .timeout
-      if pEnd != workAddr + workCap ||
+      let endMismatch :=
+        if valsPtr >= m6HdrTotalBytes then
+          let workAddr := valsPtr - m6HdrTotalBytes
+          pEnd != workAddr + workCap
+        else
+          false
+      if endMismatch ||
           pArenaLen >= pArenaCap ||
           pTmpLen > pArenaCap - pArenaLen ||
           (pArenaCap - pArenaLen) - pTmpLen <= 16 ||
@@ -251,26 +219,16 @@ private def decodeBvWorkResult (prog : ByteArray) (work : ByteArray) (rc : UInt6
         return .workTooSmall
       return .unknown
     else
-      let hdr32_30 := readU32LE work (alignOff + 30 * 4)
-      let hdr32_31 := readU32LE work (alignOff + 31 * 4)
-      let ext1 := readU64LE work (alignOff + 8)
-      let ext8 := readU64LE work (alignOff + 64)
+      let hdr32_30 := readU32LE slice (30 * 4)
+      let hdr32_31 := readU32LE slice (31 * 4)
+      let ext1 := readU64LE slice 8
+      let ext8 := readU64LE slice 64
       if hdr32_31 != 0 || hdr32_30 != 0 ||
           (ext1 != 0 && ext8 != 0) ||
           (ext1 == 0 && isBvInitOom prog workCap) then
         return .workTooSmall
       return .unknown
   return .unknown
-
-private def solveBVBytesRaw (prog : @& ByteArray) (work : ByteArray) (fuel : UInt64) :
-    IO (RawSolveResult × ByteArray) := do
-  if work.size < bvAlignPad + m6HdrTotalBytes then
-    return (.workTooSmall, work)
-  if fuel == 0 then
-    return (.timeout, work)
-  let (rc, alignOff, workAddr, work') ←
-    bvSolveBytesCallRaw prog work fuel m6HdrTotalBytes.toUSize
-  return (decodeBvWorkResult prog work' rc alignOff.toNat workAddr.toNat, work')
 
 /-- Default initial scratch workspace size (`256 KiB`; auto-doubles on `.workTooSmall`). -/
 def defaultInitWorkBytes : UInt64 := 256 * 1024
@@ -308,17 +266,14 @@ def fuelOfMillis (timeoutMs : Nat) : UInt64 :=
 /-- Default Kissat fuel budget (`10` seconds). -/
 def defaultFuel : UInt64 := fuelOfTimeout 10
 
-/-- Unforgeable UNSAT witness produced only by verified in-process checks (`bv_solve_bytes`,
-kernel `verifyBvpFraig`, or `LeanQbe.Attest.runExec`-attested `cecUnit` / `ariscaUnit` /
-`shippedAriscaWasmUnit`).
-Constructor `UnsatWitness.mk` is `private` to `BvDecideQbe.FFI`. -/
+/-- Unforgeable UNSAT witness produced only by verified in-process checks (kernel `verifyBvpFraig`,
+or `LeanQbe.Attest.runExec`-attested `bvSolveBufUnit` / `cecUnit` / `ariscaUnit` /
+`shippedAriscaWasmUnit`). Constructor `UnsatWitness.mk` is `private` to `BvDecideQbe.FFI`. -/
 structure UnsatWitness where
   private mk ::
   wordsArray : Array Nat
   wordCount : Nat
   packed : Nat
-  addAxiom : (axiomDeclRange? : Option Syntax := none) → MetaM Name
-  addAxiomWithPacked : (axiomDeclRange? : Option Syntax := none) → MetaM (Name × Expr × Expr)
   buildUnsatProof? : Option ((reflectedExpr : Expr) →
     (axiomDeclRange? : Option Syntax) → MetaM (Name × Expr)) := none
 
@@ -326,7 +281,7 @@ structure UnsatWitness where
 def UnsatWitness.words (w : UnsatWitness) : List Nat :=
   w.wordsArray.toList
 
-/-- Outcome of an in-process verified `bv_solve_bytes` invocation. -/
+/-- Outcome of an in-process verified `bv_solve_bytes_buf` invocation. -/
 inductive VerifiedSolveResult where
   | unsat (witness : UnsatWitness)
   | sat (model : ByteArray)
@@ -370,70 +325,6 @@ def mkNatListExpr (ws : List Nat) : Expr :=
   let nil := mkApp (mkConst ``List.nil [0]) natTy
   let cons := mkApp (mkConst ``List.cons [0]) natTy
   ws.reverse.foldl (fun acc w => mkApp2 cons (mkCachedNatLit w) acc) nil
-
-/-- Build the packed `Prop` matching `LinkedCert` conclusion word-for-word over 2 `Nat` literals:
-`∃ e, BVProg.parse (BVProg.wordsToBytesLE (unpackWordsLinear wc pk)) = some e ∧ e.Unsat`. -/
-private def mkBvSolvePackedAxiomType (wcExpr pkExpr : Expr) : Expr :=
-  let bvLogTy := mkConst ``BVLogicalExpr
-  let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
-  let wsExpr := mkApp2 (mkConst unpackWordsLinearName) wcExpr pkExpr
-  let bytesExpr := mkApp (mkConst bvProgWordsToBytesLEName) wsExpr
-  let parsedExpr := mkApp (mkConst bvProgParseName) bytesExpr
-  let eqExpr := mkApp3 (mkConst ``Eq [1]) optBvLogTy parsedExpr
-    (mkApp2 (mkConst ``Option.some [0]) bvLogTy (mkBVar 0))
-  let unsatExpr := mkApp (mkConst ``BVLogicalExpr.Unsat) (mkBVar 0)
-  let pred := mkLambda `e .default bvLogTy (mkApp2 (mkConst ``And) eqExpr unsatExpr)
-  mkApp2 (mkConst ``Exists [1]) bvLogTy pred
-
-private def getClosedNatLit? (e : Expr) : Option Nat :=
-  match e with
-  | .lit (.natVal n) => some n
-  | .app (.app (.app (.const ``OfNat.ofNat _) (.const ``Nat [])) (.lit (.natVal n))) _ => some n
-  | _ => none
-
-private def getClosedU32NatLit? (e : Expr) : Option Nat := do
-  let w ← getClosedNatLit? e
-  if w < bvProgU32Bound then some w else none
-
-private partial def isClosedU32NatListExpr (e : Expr) : Bool :=
-  match e with
-  | .app (.const ``List.nil [0]) (.const ``Nat []) => true
-  | .app (.app (.app (.const ``List.cons [0]) (.const ``Nat [])) hd) tl =>
-    (getClosedU32NatLit? hd).isSome && isClosedU32NatListExpr tl
-  | _ => false
-
-private def isClosedPackedWordsExpr (e : Expr) : Bool :=
-  match e with
-  | .app (.app (.const fn []) wcExpr) pkExpr =>
-    if fn != unpackWordsLinearName then
-      false
-    else
-      match getClosedU32NatLit? wcExpr, getClosedNatLit? pkExpr with
-      | some wc, some pk => Nat.beq (Nat.shiftRight pk (32 * wc)) 0
-      | _, _ => false
-  | _ => false
-
-/-- Structurally validate that `ty` has the exact trusted `bv_solve_bytes` axiom shape:
-`∃ e : BVLogicalExpr, BVProg.parse (BVProg.wordsToBytesLE ws) = some e ∧ e.Unsat`
-with either a packed `(unpackWordsLinear wc pk)` pair of closed `Nat` literals
-(`wc < 2^32`, `pk < 2^(32 * wc)`) or a closed `List Nat` of `< 2^32` literals. -/
-def isValidBvSolveAxiomType (ty : Expr) : Bool :=
-  match ty with
-  | .app (.app (.const ``Exists [1]) (.const ``BVLogicalExpr []))
-      (.lam _ (.const ``BVLogicalExpr []) body _) =>
-    match body with
-    | .app (.app (.const ``And []) eqExpr)
-        (.app (.const ``BVLogicalExpr.Unsat []) (.bvar 0)) =>
-      match eqExpr with
-      | .app (.app (.app (.const ``Eq [1])
-          (.app (.const ``Option [0]) (.const ``BVLogicalExpr [])))
-          (.app (.const parseNm []) (.app (.const w2bNm []) wsExpr)))
-          (.app (.app (.const ``Option.some [0]) (.const ``BVLogicalExpr [])) (.bvar 0)) =>
-        parseNm == bvProgParseName && w2bNm == bvProgWordsToBytesLEName &&
-          (isClosedPackedWordsExpr wsExpr || isClosedU32NatListExpr wsExpr)
-      | _ => false
-    | _ => false
-  | _ => false
 
 /-- Append one 32-bit `Nat` word in canonical little-endian byte order onto `ba`. -/
 @[expose, inline] def pushWordU32LE (ba : ByteArray) (w : Nat) : ByteArray :=
@@ -565,38 +456,6 @@ theorem packWordsArrayU32LE_eq_packWordsU32LE (words : Array Nat) :
   simpa using packWordsArrayU32LEGo_eq words 0
     (ByteArray.emptyWithCapacity (words.toList.length * 4))
 
-private def emitBvSolvePackedAxiom (wordCount packed : Nat) (axiomDeclRange? : Option Syntax) :
-    MetaM (Name × Expr × Expr) := do
-  let wcExpr := mkRawNatLit wordCount
-  let pkExpr := mkRawNatLit packed
-  let axType := mkBvSolvePackedAxiomType wcExpr pkExpr
-  let auxAxiomName ← Lean.mkAuxDeclName `_leanqbe.bv_solve.ax
-  Lean.addDecl <| .axiomDecl {
-    name := auxAxiomName
-    levelParams := []
-    type := axType
-    isUnsafe := false
-  }
-  if let some ref := axiomDeclRange? then
-    Elab.addDeclarationRangesFromSyntax auxAxiomName ref
-  return (auxAxiomName, wcExpr, pkExpr)
-
-private def mkUnsatWitnessArray (words : Array Nat) : UnsatWitness :=
-  let wc := words.size
-  let pk := packU32WordsArray words
-  let commit := fun axiomDeclRange? =>
-    emitBvSolvePackedAxiom wc pk axiomDeclRange?
-  {
-    wordsArray := words
-    wordCount := wc
-    packed := pk
-    addAxiom := fun axiomDeclRange? => return (← commit axiomDeclRange?).1
-    addAxiomWithPacked := commit
-  }
-
-private def mkUnsatWitness (words : List Nat) : UnsatWitness :=
-  mkUnsatWitnessArray words.toArray
-
 private def mkFraigStepsExpr (steps : Array FraigProofStep) : Expr := Id.run do
   let natTy := mkConst ``Nat []
   let boolTy := mkConst ``Bool []
@@ -670,14 +529,13 @@ def mkFraigProofWitness (words : Array Nat) (propFuel : Nat)
     wordsArray := words
     wordCount := words.size
     packed := 0
-    addAxiom := fun _ => return .anonymous
-    addAxiomWithPacked := fun _ => return (.anonymous, mkRawNatLit words.size, mkRawNatLit 0)
     buildUnsatProof? := some buildFn
   }
 
 /-- Wrap an externally kernel-checked UNSAT proof builder (such as `LeanQbe.Attest.runExec`
-over `shippedAriscaWasmUnit`, `cecUnit`, or `ariscaUnit`) as an `UnsatWitness`. Never mints
-any `.axiomDecl` here; `buildFn` must return a kernel-valid proof of `reflectedExpr.Unsat`. -/
+over `bvSolveBufUnit`, `shippedAriscaWasmUnit`, `cecUnit`, or `ariscaUnit`) as an `UnsatWitness`.
+Never mints any axiom here; `buildFn` must return a kernel-valid proof of
+`reflectedExpr.Unsat`. -/
 def mkAttestedWitness (words : Array Nat)
     (buildFn : (reflectedExpr : Expr) → (axiomDeclRange? : Option Syntax) →
       MetaM (Name × Expr)) :
@@ -686,8 +544,6 @@ def mkAttestedWitness (words : Array Nat)
     wordsArray := words
     wordCount := words.size
     packed := packU32WordsArray words
-    addAxiom := fun _ => return .anonymous
-    addAxiomWithPacked := fun _ => return (.anonymous, mkRawNatLit words.size, mkRawNatLit 0)
     buildUnsatProof? := some buildFn
   }
 
@@ -719,127 +575,73 @@ structure CecSolveOutcome where
   attempts : Nat := 0
   deriving Inhabited
 
-private def solvePackedBVProg (progBA : ByteArray) (mkWitness : Unit → UnsatWitness)
-    (initWorkBytes maxWorkBytes fuel : UInt64) : IO SolveOutcome := do
-  let clampedMax := min defaultMaxWorkBytes (max 1 maxWorkBytes)
-  let clampedInit := min clampedMax (max 1 initWorkBytes)
-  go clampedMax 32 clampedInit 1
-where
-  go (clampedMax : UInt64) : Nat → UInt64 → Nat → IO SolveOutcome
-    | 0, curWork, attempts =>
-      return { result := .workTooSmall, workBytesUsed := curWork.toNat, attempts := attempts }
-    | steps + 1, curWork, attempts => do
-      let work := allocWorkBuf curWork
-      let (rawRes, _) ← solveBVBytesRaw progBA work fuel
-      match rawRes with
-      | .unsat =>
-        return {
-          result := .unsat (mkWitness ())
-          workBytesUsed := curWork.toNat
-          attempts := attempts
-        }
-      | .sat model =>
-        return {
-          result := .sat model
-          workBytesUsed := curWork.toNat
-          attempts := attempts
-        }
-      | .unknown =>
-        return {
-          result := .unknown
-          workBytesUsed := curWork.toNat
-          attempts := attempts
-        }
-      | .timeout =>
-        return {
-          result := .timeout
-          workBytesUsed := curWork.toNat
-          attempts := attempts
-        }
-      | .workTooSmall =>
-        if curWork < clampedMax then
-          let nextWork :=
-            if curWork > clampedMax / 2 then clampedMax else curWork * 2
-          if nextWork <= curWork then
-            return { result := .workTooSmall, workBytesUsed := curWork.toNat, attempts := attempts }
-          else
-            go clampedMax steps nextWork (attempts + 1)
-        else
-          return { result := .workTooSmall, workBytesUsed := curWork.toNat, attempts := attempts }
+/-- `LeanQbe.Attest`-backed `bv_solve_bytes_buf` solver hook installed by
+`BvDecideQbe.BvSolveRunExec`. Takes `(words, progBA, initWorkBytes, maxWorkBytes, fuel,
+tryDirectRunExec)` and returns `SolveOutcome` (`0` axioms on non-UNSAT or probing). -/
+abbrev BvSolveRunExecHook :=
+  Array Nat → ByteArray → UInt64 → UInt64 → UInt64 → Bool → MetaM SolveOutcome
 
-/-- Solve a `BVP1` 32-bit `Array Nat` word stream in-process via verified `bv_solve_bytes`,
-with deterministic `2x` workspace retry on `.workTooSmall`. Zero axioms are emitted until
-`witness.addAxiom` / `witness.addAxiomWithWsExpr` is explicitly invoked. -/
+private initialize gBvSolveRunExecHook :
+    Std.Mutex (Nat × Option BvSolveRunExecHook × Option BvSolveRunExecHook) ←
+  Std.Mutex.new (0, none, none)
+
+/-- Install or clear the default `LeanQbe.Attest`-backed `bv_solve_bytes_buf` hook. -/
+def setBvSolveRunExecHook (h? : Option BvSolveRunExecHook) : IO Unit :=
+  gBvSolveRunExecHook.atomically do
+    let (depth, _, _) ← get
+    set (depth, h?, h?)
+
+private def getBvSolveRunExecHook : IO (Option BvSolveRunExecHook) :=
+  gBvSolveRunExecHook.atomically do
+    return (← get).2.1
+
+/-- Run `act` with `hook` installed as the `runExec` `bv_solve_bytes_buf` hook across concurrent
+elaboration threads, restoring the prior hook only when the outermost active scope exits. -/
+def withBvSolveRunExecHook {m : Type → Type} [Monad m] [MonadLiftT IO m] [MonadFinally m]
+    {α : Type} (hook : BvSolveRunExecHook) (act : m α) : m α := do
+  (gBvSolveRunExecHook.atomically do
+    let (depth, cur, saved) ← get
+    let saved' := if depth == 0 then cur else saved
+    set (depth + 1, some hook, saved') : IO Unit)
+  try act
+  finally
+    (gBvSolveRunExecHook.atomically do
+      let (depth, cur, saved) ← get
+      if depth <= 1 then
+        set (0, saved, (none : Option BvSolveRunExecHook))
+      else
+        set (depth - 1, cur, saved) : IO Unit)
+
+/-- Solve a `BVP1` 32-bit `Array Nat` word stream via `LeanQbe.Attest` (`probeExec` / `runExec`
+over `bvSolveBufProc`), with deterministic `2x` workspace retry on `.workTooSmall`.
+When `tryDirectRunExec := false` (default), strictly zero axioms are emitted until
+`witness.buildUnsatProof?` is invoked on commit. -/
 def solveBVProgArrayWithStats (words : Array Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (fuel : UInt64 := defaultFuel) : IO SolveOutcome := do
+    (fuel : UInt64 := defaultFuel)
+    (tryDirectRunExec : Bool := false) : MetaM SolveOutcome := do
   let some progBA := packWordsArrayU32LE words
     | return { result := .unknown, workBytesUsed := 0, attempts := 0 }
-  solvePackedBVProg progBA (fun () => mkUnsatWitnessArray words)
-    initWorkBytes maxWorkBytes fuel
+  let some hook ← (getBvSolveRunExecHook : IO _)
+    | throwError "bv_decide_qbe: `BvDecideQbe.BvSolveRunExec` hook not initialized \
+        (import `BvDecideQbe` or `BvDecideQbe.BvSolveRunExec`)"
+  hook words progBA initWorkBytes maxWorkBytes fuel tryDirectRunExec
 
-/-- Solve a `BVP1` 32-bit word stream in-process via verified `bv_solve_bytes`, with deterministic
-`2x` workspace retry on `.workTooSmall` up to `min 1GiB maxWorkBytes`, returning `SolveOutcome`.
-Zero axioms are emitted until `witness.addAxiom` is explicitly invoked. -/
+/-- Solve a `BVP1` 32-bit `List Nat` word stream via `LeanQbe.Attest`, returning `SolveOutcome`.
+Zero axioms are emitted until `witness.buildUnsatProof?` is invoked on commit. -/
 def solveBVProgWithStats (words : List Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (fuel : UInt64 := defaultFuel) : IO SolveOutcome := do
-  let some progBA := packWordsU32LE words
-    | return { result := .unknown, workBytesUsed := 0, attempts := 0 }
-  solvePackedBVProg progBA (fun () => mkUnsatWitness words)
-    initWorkBytes maxWorkBytes fuel
+    (fuel : UInt64 := defaultFuel)
+    (tryDirectRunExec : Bool := false) : MetaM SolveOutcome :=
+  solveBVProgArrayWithStats words.toArray initWorkBytes maxWorkBytes fuel tryDirectRunExec
 
-/-- Solve a `BVP1` 32-bit word stream in-process via verified `bv_solve_bytes`. -/
+/-- Solve a `BVP1` 32-bit `List Nat` word stream via `LeanQbe.Attest`. -/
 def solveBVProg (words : List Nat)
     (initWorkBytes : UInt64 := defaultInitWorkBytes)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
-    (fuel : UInt64 := defaultFuel) : IO VerifiedSolveResult := do
+    (fuel : UInt64 := defaultFuel) : MetaM VerifiedSolveResult := do
   return (← solveBVProgWithStats words initWorkBytes maxWorkBytes fuel).result
-
-/-- Internal FFI self-test verifying CoW exclusivity (`lean_copy_sarray`), dirty-buffer
-clearing (`0x00`/`0xA5`/`0xFF`), and pointer-alias isolation (`work == prog`) without
-exposing `bv_solve_bytes` or forging any `UnsatWitness`. -/
-def selfTestFfiInvariants (words : List Nat) (expectUnsat : Bool)
-    (checkFuel1Timeout : Bool := true) : IO Unit := do
-  let some progBA := packWordsU32LE words
-    | throw (IO.userError "selfTestFfiInvariants: invalid word stream")
-  -- 1. CoW exclusivity: shared `work` must remain untouched after `bv_solve_bytes` call.
-  let sharedWork : ByteArray := ⟨Array.replicate 262144 (0xA5 : UInt8)⟩
-  let (resCow, reusedWork) ← solveBVBytesRaw progBA sharedWork 100000000
-  let okCow := if expectUnsat then resCow == .unsat else (resCow matches .sat _)
-  if !okCow then
-    throw (IO.userError "selfTestFfiInvariants: unexpected CoW solve result")
-  for i in [:128] do
-    if sharedWork.get! i != 0xA5 then
-      throw (IO.userError s!"selfTestFfiInvariants: shared buffer mutated at byte {i}")
-  -- 2. Exclusive dirty reuse with fuel=1 (when CDCL-hard) must clear M6Hdr and timeout.
-  if checkFuel1Timeout then
-    let (resTimeout, _) ← solveBVBytesRaw progBA reusedWork 1
-    if resTimeout != .timeout then
-      throw (IO.userError "selfTestFfiInvariants: exclusive dirty reuse fuel=1 did not timeout")
-  else
-    let (resAgain, _) ← solveBVBytesRaw progBA reusedWork 100000000
-    if resAgain != resCow then
-      throw (IO.userError "selfTestFfiInvariants: exclusive dirty reuse result mismatch")
-  -- 3. Dirty fill determinism across 0x00 / 0xA5 / 0xFF.
-  let mut refRes? : Option RawSolveResult := none
-  for fill in #[0x00, 0xA5, 0xFF] do
-    let dirty : ByteArray := ⟨Array.replicate 262144 fill⟩
-    let (curRes, _) ← solveBVBytesRaw progBA dirty 100000000
-    match refRes? with
-    | none => refRes? := some curRes
-    | some refRes =>
-      if curRes != refRes then
-        throw (IO.userError s!"selfTestFfiInvariants: dirty fill {fill} mismatch")
-  -- 4. Pointer-alias isolation (`work == prog` padded to >= 4096 bytes) must not corrupt `prog`.
-  let padWords := words ++ List.replicate 1024 0
-  let some padBA := packWordsU32LE padWords
-    | throw (IO.userError "selfTestFfiInvariants: padded pack failed")
-  let snap := ByteArray.mk (padBA.data.map id)
-  let _ ← solveBVBytesRaw padBA padBA 100000
-  if padBA != snap then
-    throw (IO.userError "selfTestFfiInvariants: aliased prog==work mutated input")
 
 end BvDecideQbe

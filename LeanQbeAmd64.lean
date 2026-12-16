@@ -158,6 +158,12 @@ public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Lit
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.LocalCheck
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.LocalCheckElab
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Meta
+public import LeanQbe.T.Amd64.Examples.NativeBvSolve
+public import LeanQbe.T.Amd64.Examples.NativeBvSolve.Check0
+public import LeanQbe.T.Amd64.Examples.NativeBvSolve.Chunks
+public import LeanQbe.T.Amd64.Examples.NativeBvSolve.Enc0
+public import LeanQbe.T.Amd64.Examples.NativeBvSolve.Lit
+public import LeanQbe.T.Amd64.Examples.NativeBvSolve.Meta
 public import LeanQbe.T.Amd64.Examples.NativeCec
 public import LeanQbe.T.Amd64.Examples.NativeCec.Check0
 public import LeanQbe.T.Amd64.Examples.NativeCec.Chunks

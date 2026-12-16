@@ -17,6 +17,7 @@ public meta import BvDecideQbe.CecEncode
 public meta import BvDecideQbe.CecHints
 public meta import BvDecideQbe.CecFFI
 public meta import BvDecideQbe.AriscaRunExec
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Prover
 public meta import BvDecideQbe.TacticImpl
@@ -95,14 +96,12 @@ open BvDecideQbeTest.AdderCircuits
 open BvDecideQbeTest.TestCommon
 
 #eval show CoreM Unit from do
-  assertOnlyAllowedAxioms ``tactic_kissat_rca_ks_16
-  assertOnlyAllowedAxioms ``tactic_arisca_rca_ks_16
-  for nm in [
+  assertOnlyAttestOrStd3AxiomsBatch #[
+    ``tactic_kissat_rca_ks_16, ``tactic_arisca_rca_ks_16,
     ``tactic_cec_rca_ks_16, ``tactic_cec_cla_csel_32,
     ``tactic_cec_cselks_hcrip_32, ``tactic_cec_bks_cla_32
-  ] do
-    assertOnlyAttestOrStd3Axioms nm
-  IO.println "AdderBench tactic axiom check OK (6 theorems; CEC <= std3 + LeanQbeAttest)"
+  ]
+  IO.println "AdderBench tactic axiom check OK (6 theorems; all <= std3 + LeanQbeAttest)"
 
 /-! ## 2. Structural 3-Way Benchmark Harness (`MetaM` via `probeExec`) -/
 
@@ -126,8 +125,9 @@ def benchOne {w : Nat} (label : String) (lhs rhs : BVExpr w)
   if runKissat then
     let fuel := fuelOfMillis kissatTimeoutMs
     let t0 ← IO.monoNanosNow
-    let out ← (solveBVProgArrayWithStats encP.words initWork.toUInt64
-      maxWorkBytes.toUInt64 fuel : IO SolveOutcome)
+    let out ← withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+      solveBVProgArrayWithStats encP.words initWork.toUInt64
+        maxWorkBytes.toUInt64 fuel
     let t1 ← IO.monoNanosNow
     let ms := (t1 - t0) / 1000000
     kOk := match out.result with
