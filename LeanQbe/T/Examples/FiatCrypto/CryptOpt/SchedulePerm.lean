@@ -272,6 +272,7 @@ def remapTail {rs : List Ty} (totD : Nat) (fwdMap : Trie Nat) (extra : Nat) :
     match remapTailB totD fwdMap extra bodies, remapTail totD fwdMap extra k with
     | some bodies', some k' => some (.group bodies' k')
     | _, _ => none
+  | _ => none
 
 /-- Block-list companion of `remapTail`. -/
 def remapTailB {rs : List Ty} (totD : Nat) (fwdMap : Trie Nat) (extra : Nat) :
@@ -517,11 +518,16 @@ private theorem opCode_wp_totalDet_aux {as rs : List Ty} (code : OpCode as rs)
       | (simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
          refine ⟨_, rfl, fun _ => Iff.rfl⟩)
       | (have hle := of_decide_eq_true h
-         simp only [hle, true_and, ↓reduceIte]
+         simp only [hle, ↓reduceIte]
          refine ⟨_, rfl, fun _ => Iff.rfl⟩)
       | (simp only [Bool.and_eq_true, decide_eq_true_eq, ne_eq] at h
          rcases h with ⟨h1, h2⟩
-         simp only [ne_eq, h1, h2, not_false_eq_true, and_self, true_and, ↓reduceIte]
+         simp only [ne_eq, h1, h2, not_false_eq_true, and_self, ↓reduceIte]
+         refine ⟨_, rfl, fun _ => Iff.rfl⟩)
+      | (simp only [Bool.and_eq_true, decide_eq_true_eq, ne_eq] at h
+         rcases h with ⟨h1, h2⟩
+         simp only [simd128Ok, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq, h1, h2,
+           not_false_eq_true, and_self, ↓reduceIte]
          refine ⟨_, rfl, fun _ => Iff.rfl⟩)
 
 private theorem opCode_wp_totalDet_iff {as rs : List Ty} (code : OpCode as rs)
@@ -1093,7 +1099,7 @@ private theorem denote_remapTail {rs : List Ty} {totD : Nat} {fwdMap : Trie Nat}
       | some _ =>
         dsimp only
         congr 1; exact denote_remapTail hlen hlen' hagr k ext ls hk
-  | .call f bs args k, ext, ls, _, h => by
+  | .call f bs args k _, ext, ls, _, h => by
     dsimp only [remapTail] at h
     cases ha : remapTailArgs totD fwdMap ext.length args <;> rw [ha] at h; · contradiction
     cases hk : remapTail totD fwdMap (ext.length + bs.length) k <;> rw [hk] at h; · contradiction
@@ -1153,6 +1159,8 @@ private theorem denote_remapTail {rs : List Ty} {totD : Nat} {fwdMap : Trie Nat}
     congr 1
     · funext Js; exact denoteB_remapTail hlen hlen' hagr bodies ext (pushTup Js ls) hb
     · funext Js; exact denote_remapTail hlen hlen' hagr k ext (pushTup Js ls) hk
+  | .roAddr .., _, _, _, h | .fnAddr .., _, _, _, h | .callTable .., _, _, _, h
+  | .callInd .., _, _, _, h | .stackalloc .., _, _, _, h => by cases h
 
 private theorem denoteB_remapTail {rs : List Ty} {totD : Nat} {fwdMap : Trie Nat}
     {vs vs' : List ((t : Ty) × Val t)}
@@ -1371,7 +1379,7 @@ private theorem rewriteSchedPermAt_sound {Γ : Env} {rs : List Ty} {Q : Post rs}
       cases ha : denoteArg vs₀ a <;> rw [ha] at hwp
       · exact False.elim hwp
       exact ⟨hwp.1, ih vs₀ hk hwp.2⟩
-    | call _ _ _ _ | jnz _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ => nomatch hrw
+    | _ => nomatch hrw
 
 /-- Core `TFlat` schedule-permutation soundness (`<= std3`): for any untrusted `[H1]` `SchedPerm`
 certificate passing `checkSchedPerm` (or unconditionally via fallback), `applySchedPerm` preserves
@@ -1441,7 +1449,7 @@ theorem applySchedPerm_single_moduleOk {Γ : Env} (sh : SchedPerm) (fn : Fn)
     (hacyc : ({ fns := [applySchedPermPhoasFn sh fn], externs := [], exits := [] } :
       Module).checkAcyclic = true)
     (hcorr : ∀ xs m Q X, Γ fn.name fn.as fn.rs xs m Q X → Func.spec Γ fn.body xs m Q X) :
-    ModuleOk Γ ⟨[applySchedPermPhoasFn sh fn], [], []⟩ :=
+    ModuleOk Γ ⟨[applySchedPermPhoasFn sh fn], [], [], []⟩ :=
   Module.moduleOk_of_checkAcyclic hacyc
     (fun f hf => by
       simp only [List.mem_singleton] at hf; subst hf

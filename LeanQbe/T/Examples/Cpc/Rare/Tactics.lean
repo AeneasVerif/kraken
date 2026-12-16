@@ -1142,7 +1142,7 @@ private def boolFoldNames : Array Name := #[
   ``appvSemOp_and_iff, ``appvSemOp_or_iff, ``appvSemOp_xor_iff]
 
 private def commonPropSimpNames : Array Name := #[
-  ``ite_self, ``ite_true, ``ite_false, ``if_pos, ``if_neg, ``dite_eq_ite,
+  ``ite_self, ``ite_true, ``ite_false, ``ite_eq_left, ``ite_eq_right, ``dite_eq_ite,
   ``ite_self_left, ``ite_true_left, ``ite_self_right, ``ite_false_right,
   ``ite_eq_left_iff, ``ite_eq_right_iff, ``not_true, ``not_false_iff, ``Classical.not_not,
   ``not_and, ``not_or, ``not_false_eq_true, ``not_true_eq_false, ``true_and, ``and_true,
