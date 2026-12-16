@@ -638,7 +638,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  btb $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq %rax, (%rsp)
   rorx $7, %rax, %rbx
@@ -657,7 +662,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  bt $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq (%rsp), %rax
   rorx $7, %rax, %rbx
