@@ -22,7 +22,6 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc WP Soundness Proof for `ca_mat_det` (`Flint/Proofs/CaMatDet.lean`)
@@ -59,6 +58,63 @@ private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
 private theorem caInitAt_to_caFullSlot {st : PoolState} {p : BitVec 64} {m : Mem 64}
     (h : CaInitAt st p m) : CaFullSlot p m := caFullAt_to_caFullSlot (caInitAt_to_rat0 h)
 
+private theorem cc_zero_add (z : CComplex) : (0 : CComplex) + z = z := CComplex.zero_cAdd z
+private theorem cc_one_mul (z : CComplex) : (1 : CComplex) * z = z := CComplex.one_cMul z
+private theorem cc_mul_one (z : CComplex) : z * (1 : CComplex) = z := CComplex.cMul_one z
+private theorem cc_mul_zero (z : CComplex) : z * (0 : CComplex) = 0 := CComplex.cMul_zero z
+private theorem cc_add_neg (z : CComplex) : z + (-z) = 0 := CComplex.cAdd_cNeg z
+private theorem cc_neg_neg (z : CComplex) : -(-z) = z :=
+  CComplex.ext (CReal.neg_neg z.1) (CReal.neg_neg z.2)
+private theorem cc_neg_mul (a b : CComplex) : (-a) * b = -(a * b) := CComplex.cNeg_cMul a b
+private theorem cc_mul_neg (a b : CComplex) : a * (-b) = -(a * b) := CComplex.cMul_cNeg a b
+private theorem cc_mul_assoc (a b c : CComplex) : a * b * c = a * (b * c) :=
+  CComplex.cMul_assoc a b c
+private theorem cc_sub_eq_add_neg (a b : CComplex) : a - b = a + (-b) :=
+  CComplex.cSub_eq_cAdd_cNeg a b
+
+private theorem cmd_ofNat_lt {k : Nat} (h : k < 2 ^ 64) : (BitVec.ofNat 64 k).toNat = k := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem cmd_lt16_to64 {k : Nat} (h : k < 2 ^ 16) : k < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem cmd_le16_to64 {k n : Nat} (h1 : k ≤ n) (h2 : n < 2 ^ 16) : k < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h1 (cmd_lt16_to64 h2)
+
+private theorem cmd_lt32_to64 {k : Nat} (h : k < 2 ^ 32) : k < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem cmd_le32_to64 {k m : Nat} (h1 : k ≤ m) (h2 : m < 2 ^ 32) : k < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h1 (cmd_lt32_to64 h2)
+
+private theorem cmd_add_lt_of_lt_sub {col i n : Nat} (hcol : col ≤ n) (hi : i < n - col) :
+    col + i < n := by
+  have h1 := Nat.add_lt_add_left hi col; rwa [Nat.add_sub_of_le hcol] at h1
+
+private theorem cmd_sub_eq_succ {col n : Nat} (h : col < n) : n - col = n - (col + 1) + 1 := by
+  rw [← Nat.sub_sub]; exact (Nat.sub_add_cancel (Nat.sub_pos_of_lt h)).symm
+
+private theorem cmd_mul144_split {m i : Nat} (h : i < m) :
+    144 * (m - i) = 144 + 144 * (m - (i + 1)) := by
+  rw [cmd_sub_eq_succ h, Nat.mul_add, Nat.mul_one, Nat.add_comm]
+
+private theorem cmd_mul144_le64 {m i : Nat} (hm : m < 2 ^ 32) :
+    144 + 144 * (m - (i + 1)) ≤ 2 ^ 64 := by
+  have h1 : 144 * (m - (i + 1)) < 144 * 2 ^ 32 :=
+    Nat.mul_lt_mul_of_pos_left (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hm) (by decide)
+  exact Nat.le_of_lt (Nat.lt_trans (Nat.add_lt_add_left h1 144) (by decide))
+
+private theorem cmd_mul144_align {m : Nat} (hpos : 0 < m) (hm : m < 2 ^ 32) :
+    ((if (BitVec.ofNat 64 (144 * m)).toNat = 0 then 8
+      else (BitVec.ofNat 64 (144 * m)).toNat) + 7) / 8 * 8 = 144 * m := by
+  have hlt : 144 * m < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hm (by decide)) (by decide)
+  rw [cmd_ofNat_lt hlt]
+  have hnz : 144 * m ≠ 0 := Nat.mul_ne_zero (by decide) (Nat.ne_of_gt hpos)
+  simp only [hnz, ↓reduceIte]
+  rw [show 144 * m = 8 * (18 * m) by rw [← Nat.mul_assoc],
+    Nat.mul_add_div (by decide : 0 < 8), show 7 / 8 = 0 from rfl, Nat.add_zero, Nat.mul_comm]
+
 public section
 
 /-! ## 1. Pure Complex Determinant & `caDen` Gaussian-Elimination Lemmas -/
@@ -71,23 +127,23 @@ private theorem qMatDet_one_rat (q : Rat) : qMatDet (caMatAsFmpq 1 1 [.rat q]) =
 
 private theorem nat_row_col_lt {n r c : Nat} (hr : r < n) (hc : c < n) : r * n + c < n * n := by
   have h1 : (r + 1) * n ≤ n * n := Nat.mul_le_mul_right n hr
-  rw [Nat.add_mul, Nat.one_mul] at h1; omega
+  rw [Nat.add_mul, Nat.one_mul] at h1
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc (r * n)) h1
 
 private theorem nat_row_col_inj {n r1 r2 c1 c2 : Nat} (hc1 : c1 < n) (hc2 : c2 < n)
     (h : r1 * n + c1 = r2 * n + c2) : r1 = r2 ∧ c1 = c2 := by
-  have hlt : ∀ a b, a < b → a * n + c1 < b * n + c2 := fun a b hab => by
+  have hlt : ∀ a b cA cB, a < b → cA < n → a * n + cA < b * n + cB := fun a b cA cB hab hcA => by
     have h1 : (a + 1) * n ≤ b * n := Nat.mul_le_mul_right n hab
-    rw [Nat.add_mul, Nat.one_mul] at h1; omega
+    rw [Nat.add_mul, Nat.one_mul] at h1
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hcA (a * n))
+      (Nat.le_trans h1 (Nat.le_add_right _ _))
   have hr : r1 = r2 := by
     by_cases h1 : r1 < r2
-    · exact absurd h (Nat.ne_of_lt (hlt r1 r2 h1))
+    · exact absurd h (Nat.ne_of_lt (hlt r1 r2 c1 c2 h1 hc1))
     · by_cases h2 : r2 < r1
-      · have h3 : r2 * n + c2 < r1 * n + c1 := by
-          have ha : (r2 + 1) * n ≤ r1 * n := Nat.mul_le_mul_right n h2
-          rw [Nat.add_mul, Nat.one_mul] at ha; omega
-        exact absurd h.symm (Nat.ne_of_lt h3)
-      · omega
-  subst hr; exact ⟨rfl, by omega⟩
+      · exact absurd h.symm (Nat.ne_of_lt (hlt r2 r1 c2 c1 h2 hc2))
+      · exact Nat.le_antisymm (Nat.le_of_not_lt h2) (Nat.le_of_not_lt h1)
+  subst hr; exact ⟨rfl, Nat.add_left_cancel h⟩
 
 private theorem list_getD_lt_ca {xs : List CaElemRef} {i : Nat} (hi : i < xs.length) :
     xs.getD i (.rat 0) = xs[i]'hi := by
@@ -101,10 +157,11 @@ private theorem list_getD_set_ca (xs : List CaElemRef) (i j : Nat) (v : CaElemRe
     by_cases hji : j = i
     · subst hji; simp [List.getElem_set_self]
     · simp [hji, List.getElem_set_ne (Ne.symm hji)]
-  · have hne : j ≠ i := by omega
+  · have hge : xs.length ≤ j := Nat.le_of_not_lt hj
+    have hne : j ≠ i := Nat.ne_of_gt (Nat.lt_of_lt_of_le hi hge)
     simp only [List.getD_eq_getElem?_getD,
-      List.getElem?_eq_none (by simp; omega : (xs.set i v).length ≤ j),
-      List.getElem?_eq_none (by omega : xs.length ≤ j), Option.getD_none, hne, ↓reduceIte]
+      List.getElem?_eq_none (show (xs.set i v).length ≤ j by rw [List.length_set]; exact hge),
+      List.getElem?_eq_none hge, Option.getD_none, hne, ↓reduceIte]
 
 private theorem caCSum_eq_cSum (f : Nat → CComplex) (n : Nat) : caCSum f n = cSum f n := by
   induction n with
@@ -123,7 +180,7 @@ private theorem caMatDetC_eq_detC (n : Nat) (A : Nat → Nat → CComplex) :
       · rfl
       · apply CComplex.ext
         · rfl
-        · change (0 : CReal) = -(0 : CReal); grind
+        · change (0 : CReal) = -(0 : CReal); exact CReal.neg_zero.symm
     rw [hs, ih]
     exact congrArg (cSign j * A 0 j * ·)
       (detC_congr fun r c _ _ => by simp [matMinor])
@@ -132,7 +189,7 @@ private theorem caMatDetC_one (A : Nat → Nat → CComplex) : caMatDetC 1 A = A
   rw [caMatDetC_eq_detC]
   simp only [detC, cSum, cSign, Nat.zero_mod, ↓reduceIte]
   change (0 : CComplex) + 1 * A 0 0 * 1 = A 0 0
-  grind
+  rw [cc_zero_add, cc_one_mul, cc_mul_one]
 
 private theorem detC_ofRat_eq_qMatDetFn_local (n : Nat) (A : Nat → Nat → Rat) :
     detC n (fun i j => CComplex.ofRat (A i j)) = CComplex.ofRat (qMatDetFn n A) := by
@@ -181,20 +238,21 @@ private theorem detC_col0_single_local {m : Nat} (A : Nat → Nat → CComplex)
     (hcol : ∀ i, 1 ≤ i → i < m + 1 → A i 0 = 0) :
     detC (m + 1) A = A 0 0 * detC m (matMinor A 0 0) := by
   simp only [detC]
-  rw [cSum_single (fun j => cSign j * A 0 j * detC m (matMinor A 0 j)) (idx := 0) (by omega)]
+  rw [cSum_single (fun j => cSign j * A 0 j * detC m (matMinor A 0 j)) (idx := 0)
+    (Nat.zero_lt_succ m)]
   · have hs0 : cSign 0 = 1 := rfl
-    rw [hs0]; grind
+    rw [hs0, cc_one_mul]
   · intro j hj hne
     cases m with
-    | zero => omega
+    | zero => exact absurd (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ hj)) hne
     | succ m' =>
       have hsub : detC (m' + 1) (matMinor A 0 j) = 0 := by
-        apply detC_zero_col0 (by omega)
+        apply detC_zero_col0 (Nat.zero_lt_succ m')
         intro i hi; unfold matMinor
-        have hjpos : 0 < j := by omega
+        have hjpos : 0 < j := Nat.pos_of_ne_zero hne
         simp only [Nat.not_lt_zero, ↓reduceIte, hjpos]
-        exact hcol (i + 1) (by omega) (by omega)
-      rw [hsub]; grind
+        exact hcol (i + 1) (Nat.succ_le_succ (Nat.zero_le _)) (Nat.succ_lt_succ hi)
+      rw [hsub, cc_mul_zero]
 
 private noncomputable def caVal (cs : CaCtxState) (x : CaElemRef) : CComplex :=
   (caDen cs.toRef x).getD (0, 0)
@@ -239,7 +297,7 @@ private theorem caDetSubMat_detC_mono_ctx {L : CaCtxLayout} {c c' : CaCtxState}
   apply detC_congr; intro i j hi hj
   unfold caDetSubMat
   have hidx : (col + i) * n + (col + j) < mEs.length := by
-    rw [hlen]; exact nat_row_col_lt (by omega) (by omega)
+    rw [hlen]; exact nat_row_col_lt (cmd_add_lt_of_lt_sub hcol hi) (cmd_add_lt_of_lt_sub hcol hj)
   rw [list_getD_lt_ca hidx]
   exact caVal_mono_ctx hwf hExt (hFin _ (List.getElem_mem hidx))
 
@@ -250,8 +308,8 @@ private theorem caAllFin_set {L : CaCtxLayout} {c c' : CaCtxState} {xs : List Ca
   rcases List.mem_iff_getElem.mp he with ⟨k, hk, rfl⟩
   by_cases hkeq : k = idx
   · subst hkeq; rw [List.getElem_set_self]; exact hFinE
-  · rw [List.getElem_set_ne (by omega)]
-    obtain ⟨v, hv⟩ := hFin _ (List.getElem_mem (by simp at hk; omega))
+  · rw [List.getElem_set_ne (Ne.symm hkeq)]
+    obtain ⟨v, hv⟩ := hFin _ (List.getElem_mem (List.length_set ▸ hk))
     exact ⟨v, caDen_mono_ctx hwf hExt hv⟩
 
 private theorem caAllFin_of_perm_grid {cs : CaCtxState} {n : Nat} {mEs mEs' : List CaElemRef}
@@ -263,7 +321,7 @@ private theorem caAllFin_of_perm_grid {cs : CaCtxState} {n : Nat} {mEs mEs' : Li
     cases n with
     | zero => simp [hlen'] at hk
     | succ _ => exact Nat.zero_lt_succ _
-  have hr : k / n < n := Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; omega)
+  have hr : k / n < n := Nat.div_lt_of_lt_mul (by rwa [← hlen'])
   have hc : k % n < n := Nat.mod_lt k hnpos
   have hkEq : (k / n) * n + k % n = k := by
     have := Nat.div_add_mod k n; rw [Nat.mul_comm] at this; exact this
@@ -280,27 +338,30 @@ private theorem caDet_swap_preserves {cs : CaCtxState} {n col piv : Nat}
         else mEs.getD (r * n + c) (.rat 0)) :
     detC (n - col) (caDetSubMat cs mEs' n col) =
       -detC (n - col) (caDetSubMat cs mEs n col) := by
+  have hcolLe : col ≤ n := Nat.le_of_lt hcol
   have hEq : detC (n - col) (caDetSubMat cs mEs' n col) =
       detC (n - col) (swapRows (caDetSubMat cs mEs n col) 0 (piv - col)) := by
     apply detC_congr; intro i j hi hj
     unfold caDetSubMat swapRows
-    rw [hswap (col + i) (col + j) (by omega) (by omega)]
+    rw [hswap (col + i) (col + j) (cmd_add_lt_of_lt_sub hcolLe hi) (cmd_add_lt_of_lt_sub hcolLe hj)]
     by_cases hi0 : i = 0
     · subst hi0
-      have hc1 : col ≤ col + j ∧ col + 0 = col := by omega
-      simp only [hc1, and_self, ↓reduceIte]
-      rw [show col + (piv - col) = piv by omega]
+      have hc1 : col ≤ col + j ∧ col + 0 = col := ⟨Nat.le_add_right _ _, Nat.add_zero _⟩
+      simp only [hc1, and_self, ↓reduceIte, Nat.add_sub_of_le (Nat.le_of_lt hpiv)]
     · by_cases hiP : i = piv - col
       · subst hiP
-        have hrEq : col + (piv - col) = piv := by omega
-        have hne : piv ≠ col := by omega
-        have hle : col ≤ col + j := by omega
+        have hrEq : col + (piv - col) = piv := Nat.add_sub_of_le (Nat.le_of_lt hpiv)
+        have hne : piv ≠ col := Nat.ne_of_gt hpiv
+        have hle : col ≤ col + j := Nat.le_add_right _ _
         simp only [hi0, hrEq, hne, hle, and_false, and_self, ↓reduceIte, Nat.add_zero]
-      · have hne1 : col + i ≠ col := by omega
-        have hne2 : col + i ≠ piv := by omega
+      · have hne1 : col + i ≠ col := fun h =>
+          hi0 (Nat.add_left_cancel (h.trans (Nat.add_zero _).symm))
+        have hne2 : col + i ≠ piv := fun h =>
+          hiP (by rw [← h, Nat.add_sub_cancel_left])
         simp only [hi0, hiP, hne1, hne2, and_false, ↓reduceIte]
   rw [hEq]
-  exact detC_swap_rows (by omega) (by omega) (by omega) (caDetSubMat cs mEs n col)
+  exact detC_swap_rows (Nat.sub_pos_of_lt hcol) (Nat.sub_lt_sub_right (Nat.le_of_lt hpiv) hpivLt)
+    (Nat.ne_of_lt (Nat.sub_pos_of_lt hpiv)) (caDetSubMat cs mEs n col)
 
 private theorem caDet_elim_row_preserves {cs cs' : CaCtxState} {n col row : Nat}
     {mEs mEs' : List CaElemRef} {zPiv zEl : CComplex}
@@ -317,6 +378,7 @@ private theorem caDet_elim_row_preserves {cs cs' : CaCtxState} {n col row : Nat}
         else caVal cs (mEs.getD (r * n + c) (.rat 0))) :
     detC (n - col) (caDetSubMat cs' mEs' n col) =
       detC (n - col) (caDetSubMat cs mEs n col) := by
+  have hcolLe : col ≤ n := Nat.le_of_lt hcol
   have hmul : caComplexDiv zEl zPiv * zPiv = zEl := cComplex_cDiv_mul_cancel hpivNe
   have hEq : detC (n - col) (caDetSubMat cs' mEs' n col) =
       detC (n - col) (replaceRow (caDetSubMat cs mEs n col) (row - col)
@@ -324,25 +386,29 @@ private theorem caDet_elim_row_preserves {cs cs' : CaCtxState} {n col row : Nat}
           (-(caComplexDiv zEl zPiv)) * caDetSubMat cs mEs n col 0 j)) := by
     apply detC_congr; intro i j hi hj
     unfold caDetSubMat replaceRow
-    rw [hstep (col + i) (col + j) (by omega) (by omega)]
+    rw [hstep (col + i) (col + j) (cmd_add_lt_of_lt_sub hcolLe hi) (cmd_add_lt_of_lt_sub hcolLe hj)]
     by_cases hir : i = row - col
     · subst hir
-      have hrEq : col + (row - col) = row := by omega
+      have hrEq : col + (row - col) = row := Nat.add_sub_of_le (Nat.le_of_lt hrowGt)
       simp only [↓reduceIte, hrEq]
       by_cases hj0 : j = 0
       · subst hj0
         simp only [Nat.add_zero, and_self, ↓reduceIte]
         rw [hpivEq, helEq]
         change (0 : CComplex) = zEl + -(caComplexDiv zEl zPiv) * zPiv
-        grind
-      · have hne : col + j ≠ col := by omega
-        have hge : col + 1 ≤ col + j := by omega
+        rw [cc_neg_mul, hmul, cc_add_neg]
+      · have hjPos : 0 < j := Nat.pos_of_ne_zero hj0
+        have hne : col + j ≠ col := fun h =>
+          hj0 (Nat.add_left_cancel (h.trans (Nat.add_zero _).symm))
+        have hge : col + 1 ≤ col + j := Nat.add_le_add_left hjPos col
         simp only [hne, hge, and_false, and_true, ↓reduceIte, Nat.add_zero]
-        grind
-    · have hne : col + i ≠ row := by omega
+        rw [cc_neg_mul, cc_sub_eq_add_neg]
+    · have hne : col + i ≠ row := fun h => hir (by rw [← h, Nat.add_sub_cancel_left])
       simp only [hir, hne, false_and, ↓reduceIte]
   rw [hEq]
-  exact detC_add_row_mul (by omega) (by omega) (by omega)
+  exact detC_add_row_mul (Nat.sub_pos_of_lt hcol)
+    (Nat.sub_lt_sub_right (Nat.le_of_lt hrowGt) hrowLt)
+    (Nat.ne_of_lt (Nat.sub_pos_of_lt hrowGt))
     (-(caComplexDiv zEl zPiv)) (caDetSubMat cs mEs n col)
 
 private theorem caDet_col_step_expand {cs : CaCtxState} {n col : Nat} {mEs : List CaElemRef}
@@ -352,17 +418,18 @@ private theorem caDet_col_step_expand {cs : CaCtxState} {n col : Nat} {mEs : Lis
     detC (n - col) (caDetSubMat cs mEs n col) =
       caVal cs (mEs.getD (col * n + col) (.rat 0)) *
         detC (n - (col + 1)) (caDetSubMat cs mEs n (col + 1)) := by
-  have hsub : n - col = (n - (col + 1)) + 1 := by omega
+  have hsub : n - col = (n - (col + 1)) + 1 := cmd_sub_eq_succ hcol
   rw [hsub, detC_col0_single_local]
   · rw [show caDetSubMat cs mEs n col 0 0 = caVal cs (mEs.getD (col * n + col) (.rat 0)) from by
       unfold caDetSubMat; simp]
     congr 1
     apply detC_congr; intro i j hi hj
     unfold matMinor caDetSubMat; simp only [Nat.not_lt_zero, ↓reduceIte]
-    rw [show col + 1 + i = col + (i + 1) by omega, show col + 1 + j = col + (j + 1) by omega]
+    rw [Nat.add_assoc col 1 i, Nat.add_comm 1 i, Nat.add_assoc col 1 j, Nat.add_comm 1 j]
   · intro i hi1 hiLt
     unfold caDetSubMat; rw [Nat.add_zero]
-    exact hzeros (col + i) (by omega) (by omega)
+    exact hzeros (col + i) (Nat.add_le_add_left hi1 col)
+      (cmd_add_lt_of_lt_sub (Nat.le_of_lt hcol) (hsub.symm ▸ hiLt))
 
 private theorem caMatDet_negSign_flip {ns : BitVec 64} (hns : ns = 0#64 ∨ ns = 1#64)
     (z : CComplex) :
@@ -375,7 +442,7 @@ private theorem caMatDet_negSign_flip {ns : BitVec 64} (hns : ns = 0#64 ∨ ns =
   · refine ⟨Or.inl (by decide), ?_⟩
     simp only [show (1#64 ^^^ 1#64) = 0#64 by decide, show (0#64 : BitVec 64) ≠ 1#64 by decide,
       ↓reduceIte]
-    grind
+    exact (cc_neg_neg z).symm
 
 private theorem caMatDet_col_advance_det {L : CaCtxLayout} {csc csP csM csR : CaCtxState}
     {n col piv : Nat} {mEs mEsSw mEsR : List CaElemRef} {accE accM : CaElemRef}
@@ -439,16 +506,22 @@ private theorem caMatDet_col_advance_det {L : CaCtxLayout} {csc csP csM csR : Ca
     by_cases hpc : piv = col
     · simp only [hpc, ↓reduceIte]; congr 1
       exact detC_congr fun i j hi hj => by
-        unfold caDetSubMat; rw [hSwapGrid (col + i) (col + j) (by omega) (by omega)]; simp [hpc]
+        unfold caDetSubMat
+        rw [hSwapGrid (col + i) (col + j)
+          (cmd_add_lt_of_lt_sub (Nat.le_of_lt hcolLtN) hi)
+          (cmd_add_lt_of_lt_sub (Nat.le_of_lt hcolLtN) hj)]
+        simp [hpc]
     · simp only [hpc, ↓reduceIte]
       have hfl := (caMatDet_negSign_flip hns zAcc).2
       have hsw := caDet_swap_preserves (cs := csP) (mEs := mEs) (mEs' := mEsSw)
-        hcolLtN (by omega) hpivLtN (fun r c hr hc => by simpa [hpc] using hSwapGrid r c hr hc)
-      rw [hfl, hsw]; grind
+        hcolLtN (Nat.lt_of_le_of_ne hpivCol (Ne.symm hpc)) hpivLtN
+        (fun r c hr hc => by simpa [hpc] using hSwapGrid r c hr hc)
+      rw [hfl, hsw, cc_neg_mul, cc_mul_neg, cc_neg_neg]
   have hDetCol : detC n origA =
       (if ns' = 1#64 then -zAcc else zAcc) * detC (n - col) (caDetSubMat csR mEsR n col) := by
-    rw [hDetEq, ← caDetSubMat_detC_mono_ctx hcscWf hcsCP hmLen (by omega) hFinM, ← hDetSw,
-      ← caDetSubMat_detC_mono_ctx hcsPWf hcsPM hmSwLen (by omega) hFinSwP, ← hDetRM]
+    rw [hDetEq, ← caDetSubMat_detC_mono_ctx hcscWf hcsCP hmLen (Nat.le_of_lt hcolLtN) hFinM,
+      ← hDetSw,
+      ← caDetSubMat_detC_mono_ctx hcsPWf hcsPM hmSwLen (Nat.le_of_lt hcolLtN) hFinSwP, ← hDetRM]
   have hExp : detC (n - col) (caDetSubMat csR mEsR n col) =
       zPiv * detC (n - (col + 1)) (caDetSubMat csR mEsR n (col + 1)) := by
     have h := caDet_col_step_expand (cs := csR) (mEs := mEsR) hcolLtN
@@ -459,7 +532,9 @@ private theorem caMatDet_col_advance_det {L : CaCtxLayout} {csc csP csM csR : Ca
     rwa [hpR] at h
   refine ⟨hFinR, zAcc * zPiv, hAccR, ?_⟩
   rw [hDetCol, hExp]
-  by_cases h1 : ns' = 1#64 <;> (simp only [h1, ↓reduceIte]; grind)
+  by_cases h1 : ns' = 1#64
+  · simp only [h1, ↓reduceIte]; rw [cc_neg_mul, cc_neg_mul, cc_mul_assoc]
+  · simp only [h1, ↓reduceIte]; rw [cc_mul_assoc]
 
 /-! ## 2. Separation-Logic & Heap Framing Helpers -/
 
@@ -496,8 +571,8 @@ private theorem caMatDet_set_elem_wf {cs0 cs1 : CaCtxState} (hExt : cs0.Extends 
   rcases List.mem_iff_getElem.mp he with ⟨k, hk, rfl⟩
   by_cases hkeq : k = idx
   · subst hkeq; rw [List.getElem_set_self]; exact hwfE
-  · rw [List.getElem_set_ne (by omega)]
-    exact caElemWf_mono_ctx hExt (hwf _ (List.getElem_mem (by simp at hk; omega)))
+  · rw [List.getElem_set_ne (Ne.symm hkeq)]
+    exact caElemWf_mono_ctx hExt (hwf _ (List.getElem_mem (List.length_set ▸ hk)))
 
 private theorem caMatDet_binPre_self_full {L : CaCtxLayout} {ctx p q : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {e1 e2 : CaElemRef}
@@ -729,7 +804,8 @@ private theorem caMatDet_fast_rat_wp (Γ : Env)
               (ArenaState.Extends.trans hPSD.2.2.2 (ArenaState.Extends.trans hExt5 hExtF)))⟩
         exact (hQ 1#64 stD arF cs (.rat dVal) m5 (Or.inr rfl) hStep05).1 rfl trivial
           (fun _ => by rw [caMatDetC_of_allRat hlen hAllRat, hdEq]; rfl)
-          (fun _ => by rw [hdEq]; rfl) (fun h => by omega) (fun h => by omega)
+          (fun _ => by rw [hdEq]; rfl)
+          (fun h => absurd (h ▸ hnGe2) (by decide)) (fun h => absurd (h ▸ hnGe2) (by decide))
           (fperm% hmF)
     · subst h0D; fguard; fsteps_straight
       have hm4' := hPack4 _ (fperm% hm4)
@@ -823,9 +899,10 @@ private theorem caMatDet_elim_k_wp (Γ : Env)
                  (.let_ { code := .add i64, args := (Arg.var p61.1, Arg.imm 1, ()) } fun p =>
                   .jump Js4.1 (Arg.var p.1, ()))))
            (.jump JskipR ())) Blocks.nil) fun Js4 => .jump Js4.1 (Arg.var p60.1, ())) m0 := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hrcIdx : row * n + col < n * n := nat_row_col_lt hrowLtN (by omega)
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := cmd_ofNat_lt (cmd_lt16_to64 hn)
+  have hcolLtN : col < n := Nat.lt_trans hcolLtR hrowLtN
+  have hrcIdx : row * n + col < n * n := nat_row_col_lt hrowLtN hcolLtN
+  have hrcLtR : row * n + col < mEsR.length := hmRLen.symm ▸ hrcIdx
   let InvK : Nat × PoolState × ArenaState × CaCtxState × List CaElemRef → Prop :=
     fun ⟨kk, stK, arK, csK, mEsK⟩ =>
       col < kk ∧ kk ≤ n ∧ mEsK.length = n * n ∧ CaStep st stK ar arK cs csK ∧
@@ -847,38 +924,40 @@ private theorem caMatDet_elim_k_wp (Γ : Env)
     (α := Nat × PoolState × ArenaState × CaCtxState × List CaElemRef)
     (proj := fun s => (BitVec.ofNat 64 s.1, ())) (μ := fun s => n - s.1) InvK MemK emp
     (fun Jk hJk => by
-      fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
+      fsteps_straight; rw [bv64_ofNat_add_one (cmd_lt16_to64 (Nat.lt_trans hcolLtN hn))]
       refine hJk (col + 1, stD, ar0, csD, mEsR.set (row * n + col) (.rat 0)) m0
-        ⟨Nat.lt_succ_self _, by omega, by simp [hmRLen], hStep00, hcsMD, hcsZD,
+        ⟨Nat.lt_succ_self _, hcolLtN, by simp [hmRLen], hStep00, hcsMD, hcsZD,
          CaCtxState.Extends.refl csD, hwfM0, ?_, ?_, ?_⟩
         (by dsimp only [MemK]; fperm hm0')
       · intro r c hr hc hnot
-        rw [list_getD_set_ca _ _ _ _ (by omega)]
+        rw [list_getD_set_ca _ _ _ _ hrcLtR]
         have hne : r * n + c ≠ row * n + col := fun heq => by
-          have ⟨h1, h2⟩ := nat_row_col_inj hc (by omega) heq
-          exact hnot ⟨h1, by omega, by omega⟩
+          have ⟨h1, h2⟩ := nat_row_col_inj hc hcolLtN heq
+          exact hnot ⟨h1, Nat.le_of_eq h2.symm, h2 ▸ Nat.lt_succ_self _⟩
         simp only [hne, ↓reduceIte]
-      · rw [list_getD_set_ca _ _ _ _ (by omega)]; simp
+      · rw [list_getD_set_ca _ _ _ _ hrcLtR]; simp
       · intro hFinZ
-        refine ⟨caAllFin_set hcsZWf hcsZD hFinZ ⟨(0, 0), rfl⟩, fun c hc1 hc2 => by omega⟩)
+        refine ⟨caAllFin_set hcsZWf hcsZD hFinZ ⟨(0, 0), rfl⟩,
+          fun c hc1 hc2 => absurd hc2 (Nat.not_lt.mpr hc1)⟩)
     (fun Jk ⟨kk, stK, arK, csK, mEsK⟩ mlK
       ⟨hcolLtK, hkkLe, hmKLen, hStepK, hcsMK, hcsZK, hcsDK, hwfMK, hUntouch, hZeroRC, hFinK⟩
       hmlK ihK => ?_)
-  have hkkNat : (BitVec.ofNat 64 kk).toNat = kk := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hkkNat : (BitVec.ofNat 64 kk).toNat = kk := cmd_ofNat_lt (cmd_le16_to64 hkkLe hn)
   simp only [Blocks.get]; fsteps_straight; fbranch hkkLt hkkGe
   · have hkkLtN : kk < n := by rw [hkkNat, hnNat] at hkkLt; exact hkkLt
-    have hckIdx : col * n + kk < n * n := nat_row_col_lt (by omega) hkkLtN
+    have hckIdx : col * n + kk < n * n := nat_row_col_lt hcolLtN hkkLtN
     have hrkIdx : row * n + kk < n * n := nat_row_col_lt hrowLtN hkkLtN
+    have hckLtK : col * n + kk < mEsK.length := hmKLen.symm ▸ hckIdx
+    have hrkLtK : row * n + kk < mEsK.length := hmKLen.symm ▸ hrkIdx
     fsteps_straight
-    rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+    rw [caTail_bv64_mul_add_nat (Nat.lt_trans hcolLtN hn) hn (Nat.lt_trans hkkLtN hn),
       show BitVec.ofNat 64 (col * n + kk) * 144 =
         BitVec.ofNat 64 (144 * (col * n + kk)) from bv64_mul_144_eq _]
     dsimp only [MemK] at hmlK
     have hcsKWf : csK.Wf L := caMatDet_ctxWf (m := mlK) (fperm% hmlK)
     have hMPre : (CaCtxFullAt L ctx stK arK csK ⋆
         CaBinPre L stK csK prod fac (mBuf + BitVec.ofNat 64 (144 * (col * n + kk)))
-          facE (mEsK[col * n + kk]'(by omega))
+          facE (mEsK[col * n + kk]'hckLtK)
           (CaFullArrayAt stK mBuf mEsK ⋆ CaFullAt stK fac facE ⋆ CaFullAt stK acc accM ⋆
            CaFullSlot sw ⋆ CaFullSlot detPtr ⋆ CaMatRaw stK matPtr ePtr n n es ⋆ R)) mlK := by
       obtain ⟨mCtx, mB, hu, hd, hCtx, hB⟩ := sep_iff.mp
@@ -888,17 +967,16 @@ private theorem caMatDet_elim_k_wp (Γ : Env)
           (fun mR hR => caFullAt_to_caReads
             (R := CaFullArrayAt stK mBuf mEsK ⋆ CaFullAt stK acc accM ⋆ CaFullSlot sw ⋆
               CaFullSlot detPtr ⋆ CaMatRaw stK matPtr ePtr n n es ⋆ R) (fperm% hR))
-          (fun mR hR => caFullArrayAt_getElem_reads (by omega)
+          (fun mR hR => caFullArrayAt_getElem_reads hckLtK
             (R := CaFullAt stK fac facE ⋆ CaFullAt stK acc accM ⋆ CaFullSlot sw ⋆
               CaFullSlot detPtr ⋆ CaMatRaw stK matPtr ePtr n n es ⋆ R) (fperm% hR))⟩
     refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
-    refine ⟨L, stK, arK, csK, facE, mEsK[col * n + kk]'(by omega), _, hStepK.1, hStepK.2.2.1,
-      caElemWf_mono_ctx hcsDK hwfFac,
-      hwfMK _ (List.getElem_mem (l := mEsK) (n := col * n + kk) (by omega)),
+    refine ⟨L, stK, arK, csK, facE, mEsK[col * n + kk]'hckLtK, _, hStepK.1, hStepK.2.2.1,
+      caElemWf_mono_ctx hcsDK hwfFac, hwfMK _ (List.getElem_mem hckLtK),
       hMPre, fun rc1 st1 ar1 cs1 pe m1 hrc1 hStep1 => ?_⟩
     dsimp only; refine ⟨fun h11 hwfPe _ hMulDen _ _ hm1 => ?_, fun h01 hm1 => ?_⟩
     · subst h11; fguard; fsteps_straight
-      rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+      rw [caTail_bv64_mul_add_nat (Nat.lt_trans hrowLtN hn) hn (Nat.lt_trans hkkLtN hn),
         show BitVec.ofNat 64 (row * n + kk) * 144 =
           BitVec.ofNat 64 (144 * (row * n + kk)) from bv64_mul_144_eq _]
       have hm1' : (CaCtxFullAt L ctx st1 ar1 cs1 ⋆ CaFullAt st1 prod pe ⋆
@@ -907,7 +985,7 @@ private theorem caMatDet_elim_k_wp (Γ : Env)
         have h1 := caMatDet_mono_arr_mat (m := m1) hStep1.2.1 (fperm% hm1)
         fsep_apply! [CaFullAt.mono hStep1.2.1] at h1; fperm h1
       have hcs1Wf : cs1.Wf L := caMatDet_ctxWf (m := m1) (fperm% hm1')
-      rw [caFullArrayAt_split_elem (by omega : row * n + kk < mEsK.length)] at hm1'
+      rw [caFullArrayAt_split_elem hrkLtK] at hm1'
       have hSubPre := caMatDet_binPre_self_full (m := m1)
         (p := mBuf + BitVec.ofNat 64 (144 * (row * n + kk))) (q := prod)
         (F := CaFullArrayAt st1 mBuf (mEsK.take (row * n + kk)) ⋆
@@ -916,71 +994,72 @@ private theorem caMatDet_elim_k_wp (Γ : Env)
           CaFullAt st1 fac facE ⋆ CaFullAt st1 acc accM ⋆ CaFullSlot sw ⋆
           CaFullSlot detPtr ⋆ CaMatRaw st1 matPtr ePtr n n es ⋆ R) (fperm% hm1')
       refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
-      refine ⟨L, st1, ar1, cs1, mEsK[row * n + kk]'(by omega), pe, _, hStep1.1, hStep1.2.2.1,
-        caElemWf_mono_ctx hStep1.2.2.2.2.1
-          (hwfMK _ (List.getElem_mem (l := mEsK) (n := row * n + kk) (by omega))),
+      refine ⟨L, st1, ar1, cs1, mEsK[row * n + kk]'hrkLtK, pe, _, hStep1.1, hStep1.2.2.1,
+        caElemWf_mono_ctx hStep1.2.2.2.2.1 (hwfMK _ (List.getElem_mem hrkLtK)),
         hwfPe, hSubPre, fun rc2 st2 ar2 cs2 subE m2 hrc2 hStep2 => ?_⟩
       dsimp only; refine ⟨fun h12 hwfSub _ hSubDen _ hm2 => ?_, fun h02 hm2 => ?_⟩
-      · subst h12; fguard; fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
+      · subst h12; fguard; fsteps_straight; rw [bv64_ofNat_add_one (cmd_le16_to64 hkkLe hn)]
         have hStep12 := CaStep.trans hStep1 hStep2
         have hm2' : (MemK (kk + 1, st2, ar2, cs2, mEsK.set (row * n + kk) subE) ⋆ emp) m2 := by
-          have h1 := caMatDet_set_elem_pack (m1 := m2) hStep2.2.1
-            (by omega : row * n + kk < mEsK.length) (fperm% hm2)
+          have h1 := caMatDet_set_elem_pack (m1 := m2) hStep2.2.1 hrkLtK (fperm% hm2)
           fsep_apply [caFullAt_to_caFullSlot (p := prod),
             CaFullAt.mono (p := fac) hStep2.2.1, CaFullAt.mono (p := acc) hStep2.2.1,
             CaMatRaw.mono hStep2.2.1] at h1
           dsimp only [MemK]; fperm h1
         have hcsDWf : csD.Wf L := caMatDet_ctxWf (m := m0) (fperm% hm0')
-        refine ihK (kk + 1, st2, ar2, cs2, mEsK.set (row * n + kk) subE) m2 (by omega)
-          ⟨by omega, by omega, by simp [hmKLen], CaStep.trans hStepK hStep12,
+        refine ihK (kk + 1, st2, ar2, cs2, mEsK.set (row * n + kk) subE) m2
+          (Nat.sub_lt_sub_left hkkLtN (Nat.lt_succ_self _))
+          ⟨Nat.lt_succ_of_lt hcolLtK, hkkLtN, by simp [hmKLen], CaStep.trans hStepK hStep12,
            CaCtxState.Extends.trans hcsMK hStep12.2.2.2.2.1,
            CaCtxState.Extends.trans hcsZK hStep12.2.2.2.2.1,
            CaCtxState.Extends.trans hcsDK hStep12.2.2.2.2.1,
            caMatDet_set_elem_wf hStep12.2.2.2.2.1 hwfMK hwfSub, ?_, ?_, ?_⟩ hm2'
         · intro r c hr hc hnot
-          rw [list_getD_set_ca _ _ _ _ (by omega)]
+          rw [list_getD_set_ca _ _ _ _ hrkLtK]
           have hne : r * n + c ≠ row * n + kk := fun heq => by
             have ⟨h1, h2⟩ := nat_row_col_inj hc hkkLtN heq
-            exact hnot ⟨h1, by omega, by omega⟩
+            exact hnot ⟨h1, h2 ▸ Nat.le_of_lt hcolLtK, h2 ▸ Nat.lt_succ_self _⟩
           simp only [hne, ↓reduceIte]
-          exact hUntouch r c hr hc fun h => hnot ⟨h.1, h.2.1, by omega⟩
-        · rw [list_getD_set_ca _ _ _ _ (by omega)]
-          have hne : row * n + col ≠ row * n + kk := by omega
+          exact hUntouch r c hr hc fun h => hnot ⟨h.1, h.2.1, Nat.lt_succ_of_lt h.2.2⟩
+        · rw [list_getD_set_ca _ _ _ _ hrkLtK]
+          have hne : row * n + col ≠ row * n + kk :=
+            fun h => Nat.ne_of_lt hcolLtK (Nat.add_left_cancel h)
           simp only [hne, ↓reduceIte]; exact hZeroRC
         · intro hFinZ
           obtain ⟨hFinMK, hValsK⟩ := hFinK hFinZ
-          have hckEq : mEsK[col * n + kk]'(by omega) = mEsR.getD (col * n + kk) (.rat 0) := by
-            rw [← list_getD_lt_ca (by omega : col * n + kk < mEsK.length)]
-            exact hUntouch col kk (by omega) hkkLtN (fun h => by omega)
-          have hrkEq : mEsK[row * n + kk]'(by omega) = mEsR.getD (row * n + kk) (.rat 0) := by
-            rw [← list_getD_lt_ca (by omega : row * n + kk < mEsK.length)]
-            exact hUntouch row kk hrowLtN hkkLtN (fun h => by omega)
+          have hckEq : mEsK[col * n + kk]'hckLtK = mEsR.getD (col * n + kk) (.rat 0) := by
+            rw [← list_getD_lt_ca hckLtK]
+            exact hUntouch col kk hcolLtN hkkLtN (fun h => Nat.ne_of_lt hcolLtR h.1)
+          have hrkEq : mEsK[row * n + kk]'hrkLtK = mEsR.getD (row * n + kk) (.rat 0) := by
+            rw [← list_getD_lt_ca hrkLtK]
+            exact hUntouch row kk hrowLtN hkkLtN (fun h => Nat.lt_irrefl kk h.2.2)
           have hFacK : caDen csK.toRef facE = some zFac :=
             caDen_mono_ctx hcsDWf hcsDK (hFinFac hFinZ)
-          have hCkK : caDen csK.toRef (mEsK[col * n + kk]'(by omega)) =
+          have hCkK : caDen csK.toRef (mEsK[col * n + kk]'hckLtK) =
               some (caVal csZ (mEsR.getD (col * n + kk) (.rat 0))) := by
-            rw [hckEq]; exact caDen_mono_ctx hcsZWf hcsZK (caAllFin_getD hFinZ (by omega))
+            rw [hckEq]
+            exact caDen_mono_ctx hcsZWf hcsZK (caAllFin_getD hFinZ (hmRLen.symm ▸ hckIdx))
           have hPe1 : caDen cs1.toRef pe =
               some (zFac * caVal csZ (mEsR.getD (col * n + kk) (.rat 0))) :=
             hMulDen _ _ hFacK hCkK
-          have hRk1 : caDen cs1.toRef (mEsK[row * n + kk]'(by omega)) =
+          have hRk1 : caDen cs1.toRef (mEsK[row * n + kk]'hrkLtK) =
               some (caVal csZ (mEsR.getD (row * n + kk) (.rat 0))) := by
             rw [hrkEq]
             exact caDen_mono_ctx hcsZWf (CaCtxState.Extends.trans hcsZK hStep1.2.2.2.2.1)
-              (caAllFin_getD hFinZ (by omega))
+              (caAllFin_getD hFinZ (hmRLen.symm ▸ hrkIdx))
           have hSub2 : caDen cs2.toRef subE =
               some (caVal csZ (mEsR.getD (row * n + kk) (.rat 0)) -
                 zFac * caVal csZ (mEsR.getD (col * n + kk) (.rat 0))) :=
             hSubDen _ _ hRk1 hPe1 trivial
           refine ⟨caAllFin_set hcsKWf hStep12.2.2.2.2.1 hFinMK ⟨_, hSub2⟩, fun c hc1 hc2 => ?_⟩
-          rw [list_getD_set_ca _ _ _ _ (by omega)]
+          rw [list_getD_set_ca _ _ _ _ hrkLtK]
           by_cases hck : c = kk
           · subst hck; simp only [↓reduceIte]; exact caVal_of_caDen hSub2
-          · have hne : row * n + c ≠ row * n + kk := by omega
+          · have hne : row * n + c ≠ row * n + kk := fun h => hck (Nat.add_left_cancel h)
             simp only [hne, ↓reduceIte]
-            have hcLt : c < kk := by omega
+            have hcLt : c < kk := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hc2) hck
             have hidxC : row * n + c < mEsK.length := by
-              rw [hmKLen]; exact nat_row_col_lt hrowLtN (by omega)
+              rw [hmKLen]; exact nat_row_col_lt hrowLtN (Nat.lt_trans hcLt hkkLtN)
             rw [caVal_mono_ctx hcsKWf hStep12.2.2.2.2.1 ⟨_, caAllFin_getD hFinMK hidxC⟩]
             exact hValsK c hc1 hcLt
       · subst h02; fguard; fsteps_straight
@@ -990,7 +1069,7 @@ private theorem caMatDet_elim_k_wp (Γ : Env)
     · subst h01; fguard; fsteps_straight
       fsep_apply [CaMatRaw.mono hStep1.2.1] at hm1
       exact hFail0 st1 ar1 cs1 _ m1 (CaStep.trans hStepK hStep1) (fperm% hm1)
-  · have hkkEq : kk = n := by rw [hkkNat, hnNat] at hkkGe; omega
+  · have hkkEq : kk = n := by rw [hkkNat, hnNat] at hkkGe; exact Nat.le_antisymm hkkLe hkkGe
     subst kk; dsimp only [MemK] at hmlK
     fsep_apply [caFullAt_to_caFullSlot (p := fac)] at hmlK
     exact hDone stK arK csK mEsK mlK hmKLen hStepK hcsMK hcsZK hwfMK
@@ -1147,8 +1226,7 @@ private theorem caMatDet_elim_rows (Γ : Env)
             { code := .add i64, args := (Arg.var (BitVec.ofNat 64 col), Arg.imm 1, ()) } fun p =>
            .jump Jcol (Arg.var ns', Arg.var p.1, ()))) Blocks.nil)
         fun Js3 => .jump Js3.1 (Arg.var p36.1, ())) mM := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := cmd_ofNat_lt (cmd_lt16_to64 hn)
   have hccLt : col * n + col < n * n := nat_row_col_lt hcolLtN hcolLtN
   have hcsMWf : csM.Wf L := caMatDet_ctxWf (m := mM) (fperm% hmM')
   let InvRow : Nat × PoolState × ArenaState × CaCtxState × List CaElemRef → Prop :=
@@ -1172,43 +1250,45 @@ private theorem caMatDet_elim_rows (Γ : Env)
     (proj := fun s => (BitVec.ofNat 64 s.1, ())) (μ := fun s => n - s.1)
     InvRow MemRow emp
     (fun Jrow hJrow => by
-      fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
+      fsteps_straight; rw [bv64_ofNat_add_one (cmd_lt16_to64 (Nat.lt_trans hcolLtN hn))]
       exact hJrow (col + 1, stM, arM, csM, mEsSw) mM
-        ⟨Nat.lt_succ_self _, by omega, hmSwLen, hStep0M, CaCtxState.Extends.refl csM, hwfSwM,
-         rfl, fun _ h1 h2 => by omega, fun h => ⟨h, rfl⟩⟩
+        ⟨Nat.lt_succ_self _, hcolLtN, hmSwLen, hStep0M, CaCtxState.Extends.refl csM, hwfSwM,
+         rfl, fun _ h1 h2 => absurd h2 (Nat.not_lt.mpr h1), fun h => ⟨h, rfl⟩⟩
         (by dsimp only [MemRow]; fperm hmM'))
     (fun Jrow ⟨row, stR, arR, csR, mEsR⟩ mlR
       ⟨hcolLtR, hrowLe, hmRLen, hStepR, hcsMR, hwfMR, hPivEq, hZerosR, hDetR⟩ hmlR ihRow => ?_)
-  have hrowNat : (BitVec.ofNat 64 row).toNat = row := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hrowNat : (BitVec.ofNat 64 row).toNat = row := cmd_ofNat_lt (cmd_le16_to64 hrowLe hn)
   simp only [Blocks.get]; fsteps_straight; fbranch hrowLt hrowGe
   · have hrowLtN : row < n := by rw [hrowNat, hnNat] at hrowLt; exact hrowLt
     have hrcIdx : row * n + col < n * n := nat_row_col_lt hrowLtN hcolLtN
+    have hrcLtR : row * n + col < mEsR.length := hmRLen.symm ▸ hrcIdx
+    have hccLtR : col * n + col < mEsR.length := hmRLen.symm ▸ hccLt
     refine wp_join0 (fun m1 => ∃ st1 ar1 cs1 mEs1,
         InvRow (row + 1, st1, ar1, cs1, mEs1) ∧ (MemRow (row + 1, st1, ar1, cs1, mEs1) ⋆ emp) m1)
       (fun _ m1 ⟨st1, ar1, cs1, mEs1, hInv1, hMem1⟩ => by
-        simp only [Blocks.get]; fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
-        exact ihRow (row + 1, st1, ar1, cs1, mEs1) m1 (by omega) hInv1 hMem1)
+        simp only [Blocks.get]; fsteps_straight; rw [bv64_ofNat_add_one (cmd_le16_to64 hrowLe hn)]
+        exact ihRow (row + 1, st1, ar1, cs1, mEs1) m1
+          (Nat.sub_lt_sub_left hrowLtN (Nat.lt_succ_self _)) hInv1 hMem1)
       (fun JskipR hJskipR => ?_)
     fsteps_straight
-    rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+    rw [caTail_bv64_mul_add_nat (Nat.lt_trans hrowLtN hn) hn (Nat.lt_trans hcolLtN hn),
       show BitVec.ofNat 64 (row * n + col) * 144 =
         BitVec.ofNat 64 (144 * (row * n + col)) from bv64_mul_144_eq _]
     dsimp only [MemRow] at hmlR
     have hcsRWf : csR.Wf L := caMatDet_ctxWf (m := mlR) (fperm% hmlR)
     have hRdPre : (CaCtxFullAt L ctx stR arR csR ⋆
         CaReadPre L stR csR (mBuf + BitVec.ofNat 64 (144 * (row * n + col)))
-          (mEsR[row * n + col]'(by omega))
+          (mEsR[row * n + col]'hrcLtR)
           (CaFullArrayAt stR mBuf mEsR ⋆ CaFullAt stR acc accM ⋆ CaFullSlot fac ⋆
            CaFullSlot prod ⋆ CaFullSlot sw ⋆ CaFullSlot detPtr ⋆ CaMatRaw stR matPtr ePtr n n es ⋆
              R)) mlR := by
       obtain ⟨mCtx, mO, hu, hd, hCtx, hO⟩ := sep_iff.mp
         (fperm% hmlR : (CaCtxFullAt L ctx stR arR csR ⋆ _) mlR)
       exact sep_iff.mpr ⟨mCtx, mO, hu, hd, hCtx,
-        ⟨Or.inl (caFullArrayAt_getElem_reads (by omega) (fperm% hO)), fperm% hO⟩⟩
+        ⟨Or.inl (caFullArrayAt_getElem_reads hrcLtR (fperm% hO)), fperm% hO⟩⟩
     refine wp_call_spec hIsZero ?_; dsimp only [vals, Arg.val]
-    refine ⟨L, stR, arR, csR, mEsR[row * n + col]'(by omega), _, hStepR.1, hStepR.2.2.1,
-      hwfMR _ (List.getElem_mem (l := mEsR) (n := row * n + col) (by omega)),
+    refine ⟨L, stR, arR, csR, mEsR[row * n + col]'hrcLtR, _, hStepR.1, hStepR.2.2.1,
+      hwfMR _ (List.getElem_mem hrcLtR),
       hStepR.2.2.2.2.2.2 hLN, hRdPre, fun rcZ stZ arZ csZ mZ hrcZ hStepZ hSound hmZ => ?_⟩
     dsimp only
     have hStep0Z := CaStep.trans hStepR hStepZ
@@ -1226,13 +1306,14 @@ private theorem caMatDet_elim_rows (Γ : Env)
           detC (n - col) (caDetSubMat csM mEsSw n col) := fun hFinM => by
       obtain ⟨hFinR, hDR⟩ := hDetR hFinM
       exact ⟨caAllFin_mono_ctx hcsRWf hStepZ.2.2.2.2.1 hFinR,
-        (caDetSubMat_detC_mono_ctx hcsRWf hStepZ.2.2.2.2.1 hmRLen (by omega) hFinR).trans hDR⟩
+        (caDetSubMat_detC_mono_ctx hcsRWf hStepZ.2.2.2.2.1 hmRLen (Nat.le_of_lt hcolLtN)
+          hFinR).trans hDR⟩
     have hPivZ : caDen csZ.toRef (mEsR.getD (col * n + col) (.rat 0)) = some zPiv := by
       rw [hPivEq]; exact caDen_mono_ctx hcsMWf hcsMZ hzPiv
     fbranch hNotT hIsT
     · fsteps_straight
-      rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
-        caTail_bv64_mul_add_nat (by omega) hn (by omega),
+      rw [caTail_bv64_mul_add_nat (Nat.lt_trans hrowLtN hn) hn (Nat.lt_trans hcolLtN hn),
+        caTail_bv64_mul_add_nat (Nat.lt_trans hcolLtN hn) hn (Nat.lt_trans hcolLtN hn),
         show BitVec.ofNat 64 (row * n + col) * 144 =
           BitVec.ofNat 64 (144 * (row * n + col)) from bv64_mul_144_eq _,
         show BitVec.ofNat 64 (col * n + col) * 144 =
@@ -1241,34 +1322,33 @@ private theorem caMatDet_elim_rows (Γ : Env)
       have hDivPre : (CaCtxFullAt L ctx stZ arZ csZ ⋆
           CaBinPre L stZ csZ fac (mBuf + BitVec.ofNat 64 (144 * (row * n + col)))
             (mBuf + BitVec.ofNat 64 (144 * (col * n + col)))
-            (mEsR[row * n + col]'(by omega)) (mEsR[col * n + col]'(by omega))
+            (mEsR[row * n + col]'hrcLtR) (mEsR[col * n + col]'hccLtR)
             (CaFullArrayAt stZ mBuf mEsR ⋆ CaFullAt stZ acc accM ⋆ CaFullSlot prod ⋆
              CaFullSlot sw ⋆ CaFullSlot detPtr ⋆ CaMatRaw stZ matPtr ePtr n n es ⋆ R)) mZ := by
         obtain ⟨mCtx, mB, hu, hd, hCtx, hB⟩ := sep_iff.mp
           (fperm% hmZ' : (CaCtxFullAt L ctx stZ arZ csZ ⋆ (CaFullSlot fac ⋆ _)) mZ)
         exact sep_iff.mpr ⟨mCtx, mB, hu, hd, hCtx,
           caFullSlot_caReads_to_binPre_disj (L := L) (st := stZ) (cs := csZ) (fperm% hB)
-            (fun mR hR => caFullArrayAt_getElem_reads (by omega)
+            (fun mR hR => caFullArrayAt_getElem_reads hrcLtR
               (R := CaFullAt stZ acc accM ⋆ CaFullSlot prod ⋆ CaFullSlot sw ⋆ CaFullSlot detPtr ⋆
                 CaMatRaw stZ matPtr ePtr n n es ⋆ R) (fperm% hR))
-            (fun mR hR => caFullArrayAt_getElem_reads (by omega)
+            (fun mR hR => caFullArrayAt_getElem_reads hccLtR
               (R := CaFullAt stZ acc accM ⋆ CaFullSlot prod ⋆ CaFullSlot sw ⋆ CaFullSlot detPtr ⋆
                 CaMatRaw stZ matPtr ePtr n n es ⋆ R) (fperm% hR))⟩
       refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
-      refine ⟨L, stZ, arZ, csZ, mEsR[row * n + col]'(by omega), mEsR[col * n + col]'(by omega), _,
+      refine ⟨L, stZ, arZ, csZ, mEsR[row * n + col]'hrcLtR, mEsR[col * n + col]'hccLtR, _,
         hStep0Z.1, hStep0Z.2.2.1,
-        hwfMZ _ (List.getElem_mem (l := mEsR) (n := row * n + col) (by omega)),
-        hwfMZ _ (List.getElem_mem (l := mEsR) (n := col * n + col) (by omega)),
+        hwfMZ _ (List.getElem_mem hrcLtR), hwfMZ _ (List.getElem_mem hccLtR),
         hDivPre, fun rcD stD arD csD facE mD hrcD hStepD => ?_⟩
       dsimp only; refine ⟨fun h1D hwfFac _ _ hDivDen _ _ hmD => ?_, fun h0D hmD => ?_⟩
       · subst h1D; fguard
         have hStep0D := CaStep.trans hStep0Z hStepD
         have hmD' := caMatDet_pack_div hStepD.2.1 hmD
         fsteps_straight
-        rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+        rw [caTail_bv64_mul_add_nat (Nat.lt_trans hrowLtN hn) hn (Nat.lt_trans hcolLtN hn),
           show BitVec.ofNat 64 (row * n + col) * 144 =
             BitVec.ofNat 64 (144 * (row * n + col)) from bv64_mul_144_eq _]
-        rw [caFullArrayAt_split_elem (by omega : row * n + col < mEsR.length)] at hmD'
+        rw [caFullArrayAt_split_elem hrcLtR] at hmD'
         fsep_apply [caFullAt_to_caFullSlot (p := mBuf + BitVec.ofNat 64 (144 * (row * n + col)))]
           at hmD'
         refine wp_call_spec hZero ?_; dsimp only [vals, Arg.val]
@@ -1276,15 +1356,15 @@ private theorem caMatDet_elim_rows (Γ : Env)
           fun ar0 m0 har0 hExt0 hm0 => ?_⟩
         dsimp only
         have hm0' := caMatDet_set_elem_pack (m1 := m0) (PoolState.Extends.refl stD)
-          (by omega : row * n + col < mEsR.length) (fperm% hm0)
+          hrcLtR (fperm% hm0)
         have hStep00 := CaStep.trans hStep0D (CaStep.of_arena hStep0D.1 har0 hExt0)
         let zEl := caVal csZ (mEsR.getD (row * n + col) (.rat 0))
         have hFinFac : CaAllFin csZ mEsR → caDen csD.toRef facE = some (caComplexDiv zEl zPiv) :=
           fun hFinZ => by
-            have h1 : caDen csZ.toRef (mEsR[row * n + col]'(by omega)) = some zEl := by
-              rw [← list_getD_lt_ca (by omega)]; exact caAllFin_getD hFinZ (by omega)
-            have h2 : caDen csZ.toRef (mEsR[col * n + col]'(by omega)) = some zPiv := by
-              rwa [← list_getD_lt_ca (by omega)]
+            have h1 : caDen csZ.toRef (mEsR[row * n + col]'hrcLtR) = some zEl := by
+              rw [← list_getD_lt_ca hrcLtR]; exact caAllFin_getD hFinZ hrcLtR
+            have h2 : caDen csZ.toRef (mEsR[col * n + col]'hccLtR) = some zPiv := by
+              rwa [← list_getD_lt_ca hccLtR]
             exact hDivDen _ _ h1 h2 hzPivNe
         exact caMatDet_elim_k_wp (sw := sw) (detPtr := detPtr) (R := R) Γ hSub hMul hn hcolLtR
           hrowLtN hmRLen hStep00
@@ -1293,15 +1373,15 @@ private theorem caMatDet_elim_rows (Γ : Env)
           (fperm% hm0') hFail0
           (fun stK arK csK mEsK mlK hmKLen hStepK hcsMK hcsZK hwfMK hUntouch hZeroRC hFinK hMemK =>
             hJskipR mlK ⟨stK, arK, csK, mEsK,
-              ⟨by omega, by omega, hmKLen, hStepK, hcsMK, hwfMK,
-               by rw [hUntouch col col hcolLtN hcolLtN (fun h => by omega), hPivEq],
+              ⟨Nat.lt_succ_of_lt hcolLtR, hrowLtN, hmKLen, hStepK, hcsMK, hwfMK,
+               by rw [hUntouch col col hcolLtN hcolLtN (fun h => Nat.ne_of_lt hcolLtR h.1), hPivEq],
                fun r hr1 hr2 => by
                  by_cases hrr : r = row
                  · subst hrr; rw [hZeroRC]; rfl
-                 · rw [hUntouch r col (by omega) hcolLtN (fun h => hrr h.1)]
+                 · have hrLtR : r < row := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hr2) hrr
+                   rw [hUntouch r col (Nat.lt_trans hrLtR hrowLtN) hcolLtN (fun h => hrr h.1)]
                    exact caDen_mono_ctx hcsRWf
-                     (CaCtxState.Extends.trans hStepZ.2.2.2.2.1 hcsZK)
-                     (hZerosR r hr1 (by omega)),
+                     (CaCtxState.Extends.trans hStepZ.2.2.2.2.1 hcsZK) (hZerosR r hr1 hrLtR),
                fun hFinM => by
                  obtain ⟨hFinZ, hDZ⟩ := hDetZ hFinM
                  obtain ⟨hFinMK, hValsK⟩ := hFinK hFinZ
@@ -1315,14 +1395,14 @@ private theorem caMatDet_elim_rows (Γ : Env)
                    simp only [and_self, ↓reduceIte, hZeroRC]; rfl
                  · by_cases hrgt : r = row ∧ col + 1 ≤ c
                    · rcases hrgt with ⟨hrr, hcge⟩; subst r
-                     have hne : c ≠ col := by omega
+                     have hne : c ≠ col := Nat.ne_of_gt hcge
                      simp only [hne, and_false, hcge, and_self, ↓reduceIte]
                      exact hValsK c hcge hc
                    · simp only [hrc, hrgt, ↓reduceIte]
                      have hnot : ¬(r = row ∧ col ≤ c) := fun h => by
                        by_cases hcEq : c = col
                        · exact hrc ⟨h.1, hcEq⟩
-                       · exact hrgt ⟨h.1, by omega⟩
+                       · exact hrgt ⟨h.1, Nat.lt_of_le_of_ne h.2 (Ne.symm hcEq)⟩
                      rw [hUntouch r c hr hc hnot]
                      exact caVal_mono_ctx hcsZWf hcsZK
                        ⟨_, caAllFin_getD hFinZ (by rw [hmRLen]; exact nat_row_col_lt hr hc)⟩⟩,
@@ -1332,16 +1412,17 @@ private theorem caMatDet_elim_rows (Γ : Env)
         exact hFail0 stD arD csD _ mD (CaStep.trans hStep0Z hStepD) (fperm% hmD)
     · rw [hIsT] at hSound
       have hzRow : caDen csZ.toRef (mEsR.getD (row * n + col) (.rat 0)) = some (0, 0) := by
-        rw [list_getD_lt_ca (by omega)]; exact hSound.1 rfl
+        rw [list_getD_lt_ca hrcLtR]; exact hSound.1 rfl
       exact hJskipR mZ ⟨stZ, arZ, csZ, mEsR,
-        ⟨by omega, by omega, hmRLen, hStep0Z, hcsMZ, hwfMZ, hPivEq,
+        ⟨Nat.lt_succ_of_lt hcolLtR, hrowLtN, hmRLen, hStep0Z, hcsMZ, hwfMZ, hPivEq,
          fun r hr1 hr2 => by
            by_cases hrr : r = row
            · subst hrr; exact hzRow
-           · exact caDen_mono_ctx hcsRWf hStepZ.2.2.2.2.1 (hZerosR r hr1 (by omega)),
+           · exact caDen_mono_ctx hcsRWf hStepZ.2.2.2.2.1
+               (hZerosR r hr1 (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hr2) hrr)),
          hDetZ⟩, hmZ'⟩
-  · have hrowEq : row = n := by rw [hrowNat, hnNat] at hrowGe; omega
-    subst row; fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
+  · have hrowEq : row = n := by rw [hrowNat, hnNat] at hrowGe; exact Nat.le_antisymm hrowLe hrowGe
+    subst row; fsteps_straight; rw [bv64_ofNat_add_one (cmd_lt16_to64 (Nat.lt_trans hcolLtN hn))]
     exact hNextCol stR arR csR mEsR mlR hmRLen hStepR hcsMR hwfMR
       (caElemWf_mono_ctx hcsMR hwfAccM) hPivEq hZerosR hDetR
       (by dsimp only [MemRow] at hmlR; fperm hmlR)
@@ -1433,11 +1514,10 @@ private theorem caMatDet_swap_rows (Γ : Env)
              .jump Jsw (Arg.var p.1, ()))) Blocks.nil) fun Js2 =>
                .jump Js2.1 (Arg.var (BitVec.ofNat 64 col), ()))
         (.jump Jsw (Arg.var negSign, ()))) mP := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := cmd_ofNat_lt (cmd_lt16_to64 hn)
   fsteps_straight; fbranch hpivNe hpivEq
   · have hpivNeN : piv ≠ col := fun h => hpivNe (by rw [h])
-    have hpivGt : col < piv := by omega
+    have hpivGt : col < piv := Nat.lt_of_le_of_ne hpivCol (Ne.symm hpivNeN)
     let InvSw : Nat × ArenaState × List CaElemRef → Prop :=
       fun ⟨kk, arK, mEsK⟩ =>
         col ≤ kk ∧ kk ≤ n ∧ mEsK.length = n * n ∧ arK.Wf ∧ arP.Extends arK ∧
@@ -1457,20 +1537,21 @@ private theorem caMatDet_swap_rows (Γ : Env)
       (fun Jk hJk => by
         fsteps_straight
         refine hJk (col, arP, mEs) mP
-          ⟨Nat.le_refl _, by omega, hmLen, hStepP.2.2.1, ArenaState.Extends.refl arP, hwfMP,
-           fun r c _ _ => ?_⟩
+          ⟨Nat.le_refl _, Nat.le_of_lt hcolLtN, hmLen, hStepP.2.2.1, ArenaState.Extends.refl arP,
+           hwfMP, fun r c _ _ => ?_⟩
           (by dsimp only [MemSw]; fperm hmP)
-        have h1 : ¬(col ≤ c ∧ c < col ∧ r = col) := by omega
-        have h2 : ¬(col ≤ c ∧ c < col ∧ r = piv) := by omega
+        have h1 : ¬(col ≤ c ∧ c < col ∧ r = col) := fun h => Nat.not_lt.mpr h.1 h.2.1
+        have h2 : ¬(col ≤ c ∧ c < col ∧ r = piv) := fun h => Nat.not_lt.mpr h.1 h.2.1
         simp only [h1, h2, ↓reduceIte])
       (fun Jk ⟨kk, arK, mEsK⟩ mlK ⟨hckLe, hkkLe, hmKLen, harK, hExtPK, hwfMK, hSwInv⟩ hmlK ihK =>
         ?_)
-    have hkkNat : (BitVec.ofNat 64 kk).toNat = kk := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hkkNat : (BitVec.ofNat 64 kk).toNat = kk := cmd_ofNat_lt (cmd_le16_to64 hkkLe hn)
     simp only [Blocks.get]; fsteps_straight; fbranch hkkLt hkkGe
     · have hkkLtN : kk < n := by rw [hkkNat, hnNat] at hkkLt; exact hkkLt
       have hckIdx : col * n + kk < n * n := nat_row_col_lt hcolLtN hkkLtN
       have hpkIdx : piv * n + kk < n * n := nat_row_col_lt hpivLtN hkkLtN
+      have hckLtK : col * n + kk < mEsK.length := hmKLen.symm ▸ hckIdx
+      have hpkLtK : piv * n + kk < mEsK.length := hmKLen.symm ▸ hpkIdx
       have hStepK := CaStep.trans hStepP (CaStep.of_arena hStepP.1 harK hExtPK)
       dsimp only [MemSw] at hmlK
       obtain ⟨ar1, har1, hExt1, hm1Hdr⟩ := caCtxFullAt_retire_slot harK
@@ -1478,47 +1559,47 @@ private theorem caMatDet_swap_rows (Γ : Env)
       refine wp_call_spec hInit ?_; dsimp only [vals, Arg.val]
       refine ⟨stP, _, hStepP.1, fperm% hm1Hdr, fun mI hmI => ?_⟩
       dsimp only; fsteps_straight
-      rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+      rw [caTail_bv64_mul_add_nat (Nat.lt_trans hcolLtN hn) hn (Nat.lt_trans hkkLtN hn),
         show BitVec.ofNat 64 (col * n + kk) * 144 =
           BitVec.ofNat 64 (144 * (col * n + kk)) from bv64_mul_144_eq _]
       fsep_apply [caInitAt_to_caFullSlot] at hmI
       have hS1Pre : (CaCtxFullAt L ctx stP ar1 csP ⋆
           CaUnaryPre L stP csP sw (mBuf + BitVec.ofNat 64 (144 * (col * n + kk)))
-            (mEsK[col * n + kk]'(by omega))
+            (mEsK[col * n + kk]'hckLtK)
             (CaFullArrayAt stP mBuf mEsK ⋆ CaFullAt stP acc accE ⋆ CaFullSlot fac ⋆
              CaFullSlot prod ⋆ CaFullSlot detPtr ⋆ CaMatRaw stP matPtr ePtr n n es ⋆ R)) mI := by
         obtain ⟨mCtx, mB, hu, hd, hCtx, hB⟩ := sep_iff.mp
           (fperm% hmI : (CaCtxFullAt L ctx stP ar1 csP ⋆ (CaFullSlot sw ⋆ _)) mI)
         exact sep_iff.mpr ⟨mCtx, mB, hu, hd, hCtx,
           caFullSlot_caReads_to_unaryPre (L := L) (st := stP) (cs := csP) (fperm% hB)
-            (fun mR hR => caFullArrayAt_getElem_reads (by omega)
+            (fun mR hR => caFullArrayAt_getElem_reads hckLtK
               (R := CaFullAt stP acc accE ⋆ CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot detPtr ⋆
                 CaMatRaw stP matPtr ePtr n n es ⋆ R) (fperm% hR))⟩
       refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-      refine ⟨L, stP, ar1, csP, mEsK[col * n + kk]'(by omega), _, hStepP.1, har1,
-        hwfMK _ (List.getElem_mem (l := mEsK) (n := col * n + kk) (by omega)),
+      refine ⟨L, stP, ar1, csP, mEsK[col * n + kk]'hckLtK, _, hStepP.1, har1,
+        hwfMK _ (List.getElem_mem hckLtK),
         hS1Pre, fun rc1 ar2 m2 hrc1 har2 hExt2 => ?_⟩
       dsimp only; refine ⟨fun h11 hm2 => ?_, fun h01 hm2 => ?_⟩
       · subst h11; fguard; fsteps_straight
-        rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
-          caTail_bv64_mul_add_nat (by omega) hn (by omega),
+        rw [caTail_bv64_mul_add_nat (Nat.lt_trans hcolLtN hn) hn (Nat.lt_trans hkkLtN hn),
+          caTail_bv64_mul_add_nat (Nat.lt_trans hpivLtN hn) hn (Nat.lt_trans hkkLtN hn),
           show BitVec.ofNat 64 (col * n + kk) * 144 =
             BitVec.ofNat 64 (144 * (col * n + kk)) from bv64_mul_144_eq _,
           show BitVec.ofNat 64 (piv * n + kk) * 144 =
             BitVec.ofNat 64 (144 * (piv * n + kk)) from bv64_mul_144_eq _]
-        have hckLtPk : col * n + kk < piv * n + kk := by
-          have : (col + 1) * n ≤ piv * n := Nat.mul_le_mul_right n (by omega)
-          rw [Nat.add_mul, Nat.one_mul] at this; omega
-        rw [caFullArrayAt_split_elem (by omega : col * n + kk < mEsK.length)] at hm2
+        have hckLtPk : col * n + kk < piv * n + kk :=
+          Nat.add_lt_add_right
+            (Nat.mul_lt_mul_of_pos_right hpivGt (Nat.lt_of_le_of_lt (Nat.zero_le _) hkkLtN)) kk
+        rw [caFullArrayAt_split_elem hckLtK] at hm2
         fsep_apply [caFullAt_to_caFullSlot (p := mBuf + BitVec.ofNat 64 (144 * (col * n + kk)))]
           at hm2
         have hS2Pre : (CaCtxFullAt L ctx stP ar2 csP ⋆
             CaUnaryPre L stP csP (mBuf + BitVec.ofNat 64 (144 * (col * n + kk)))
-              (mBuf + BitVec.ofNat 64 (144 * (piv * n + kk))) (mEsK[piv * n + kk]'(by omega))
+              (mBuf + BitVec.ofNat 64 (144 * (piv * n + kk))) (mEsK[piv * n + kk]'hpkLtK)
               (CaFullArrayAt stP mBuf (mEsK.take (col * n + kk)) ⋆
                CaFullArrayAt stP (mBuf + BitVec.ofNat 64 (144 * (col * n + kk + 1)))
                  (mEsK.drop (col * n + kk + 1)) ⋆
-               CaFullAt stP sw (mEsK[col * n + kk]'(by omega)) ⋆ CaFullAt stP acc accE ⋆
+               CaFullAt stP sw (mEsK[col * n + kk]'hckLtK) ⋆ CaFullAt stP acc accE ⋆
                CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot detPtr ⋆
                  CaMatRaw stP matPtr ePtr n n es ⋆ R)) m2 := by
           obtain ⟨mCtx, mB, hu, hd, hCtx, hB⟩ := sep_iff.mp
@@ -1529,40 +1610,40 @@ private theorem caMatDet_swap_rows (Γ : Env)
               (fun mR hR => by
                 have hDropIdx : piv * n + kk -
                   (col * n + kk + 1) < (mEsK.drop (col * n + kk + 1)).length := by
-                  rw [List.length_drop]; omega
+                  rw [List.length_drop]; exact Nat.sub_lt_sub_right hckLtPk hpkLtK
                 have hRd := caFullArrayAt_getElem_reads hDropIdx (m := mR)
                   (R := CaFullArrayAt stP mBuf (mEsK.take (col * n + kk)) ⋆
-                    CaFullAt stP sw (mEsK[col * n + kk]'(by omega)) ⋆ CaFullAt stP acc accE ⋆
+                    CaFullAt stP sw (mEsK[col * n + kk]'hckLtK) ⋆ CaFullAt stP acc accE ⋆
                     CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot detPtr ⋆
                       CaMatRaw stP matPtr ePtr n n es ⋆ R)
                   (fperm% hR)
-                rw [bv64_mul_144_add, show col * n + kk + 1 + (piv * n + kk - (col * n + kk + 1)) =
-                  piv * n + kk by omega, List.getElem_drop] at hRd
-                simpa only [show col * n + kk + 1 + (piv * n + kk - (col * n + kk + 1)) =
-                  piv * n + kk by omega] using hRd)⟩
+                have hAddSub : col * n + kk + 1 + (piv * n + kk - (col * n + kk + 1)) =
+                    piv * n + kk := Nat.add_sub_of_le hckLtPk
+                rw [bv64_mul_144_add, hAddSub, List.getElem_drop] at hRd
+                simpa only [hAddSub] using hRd)⟩
         refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-        refine ⟨L, stP, ar2, csP, mEsK[piv * n + kk]'(by omega), _, hStepP.1, har2,
-          hwfMK _ (List.getElem_mem (l := mEsK) (n := piv * n + kk) (by omega)),
+        refine ⟨L, stP, ar2, csP, mEsK[piv * n + kk]'hpkLtK, _, hStepP.1, har2,
+          hwfMK _ (List.getElem_mem hpkLtK),
           hS2Pre, fun rc2 ar3 m3 hrc2 har3 hExt3 => ?_⟩
         dsimp only; refine ⟨fun h12 hm3 => ?_, fun h02 hm3 => ?_⟩
         · subst h12; fguard; fsteps_straight
-          rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+          rw [caTail_bv64_mul_add_nat (Nat.lt_trans hpivLtN hn) hn (Nat.lt_trans hkkLtN hn),
             show BitVec.ofNat 64 (piv * n + kk) * 144 =
               BitVec.ofNat 64 (144 * (piv * n + kk)) from bv64_mul_144_eq _]
-          let mEs2 := mEsK.set (col * n + kk) (mEsK[piv * n + kk]'(by omega))
+          let mEs2 := mEsK.set (col * n + kk) (mEsK[piv * n + kk]'hpkLtK)
+          have hpkLt2 : piv * n + kk < mEs2.length := by rw [List.length_set]; exact hpkLtK
           have hm3Pack := caMatDet_set_elem_pack (m1 := m3) (PoolState.Extends.refl stP)
-            (by omega : col * n + kk < mEsK.length) (fperm% hm3)
-          rw [caFullArrayAt_split_elem (by simp [mEs2]; omega : piv * n + kk < mEs2.length)]
-            at hm3Pack
+            hckLtK (fperm% hm3)
+          rw [caFullArrayAt_split_elem hpkLt2] at hm3Pack
           fsep_apply [caFullAt_to_caFullSlot (p := mBuf + BitVec.ofNat 64 (144 * (piv * n + kk)))]
             at hm3Pack
           have hS3Pre : (CaCtxFullAt L ctx stP ar3 csP ⋆
               CaUnaryPre L stP csP (mBuf + BitVec.ofNat 64 (144 * (piv * n + kk))) sw
-                (mEsK[col * n + kk]'(by omega))
+                (mEsK[col * n + kk]'hckLtK)
                 (CaFullArrayAt stP mBuf (mEs2.take (piv * n + kk)) ⋆
                  CaFullArrayAt stP (mBuf + BitVec.ofNat 64 (144 * (piv * n + kk + 1)))
                    (mEs2.drop (piv * n + kk + 1)) ⋆
-                 CaFullAt stP sw (mEsK[col * n + kk]'(by omega)) ⋆ CaFullAt stP acc accE ⋆
+                 CaFullAt stP sw (mEsK[col * n + kk]'hckLtK) ⋆ CaFullAt stP acc accE ⋆
                  CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot detPtr ⋆
                    CaMatRaw stP matPtr ePtr n n es ⋆ R)) m3 := by
             obtain ⟨mCtx, mB, hu, hd, hCtx, hB⟩ := sep_iff.mp
@@ -1578,36 +1659,36 @@ private theorem caMatDet_swap_rows (Γ : Env)
                     CaFullAt stP acc accE ⋆ CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot detPtr ⋆
                     CaMatRaw stP matPtr ePtr n n es ⋆ R) (fperm% hR))⟩
           refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-          refine ⟨L, stP, ar3, csP, mEsK[col * n + kk]'(by omega), _, hStepP.1, har3,
-            hwfMK _ (List.getElem_mem (l := mEsK) (n := col * n + kk) (by omega)),
+          refine ⟨L, stP, ar3, csP, mEsK[col * n + kk]'hckLtK, _, hStepP.1, har3,
+            hwfMK _ (List.getElem_mem hckLtK),
             hS3Pre, fun rc3 ar4 m4 hrc3 har4 hExt4 => ?_⟩
           dsimp only; refine ⟨fun h13 hm4 => ?_, fun h03 hm4 => ?_⟩
-          · subst h13; fguard; fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
+          · subst h13; fguard; fsteps_straight; rw [bv64_ofNat_add_one (cmd_le16_to64 hkkLe hn)]
             have hm4Pack := caMatDet_set_elem_pack (m1 := m4) (PoolState.Extends.refl stP)
-              (by simp [mEs2]; omega : piv * n + kk < mEs2.length) (fperm% hm4)
+              hpkLt2 (fperm% hm4)
             fsep_apply [caFullAt_to_caFullSlot (p := sw)] at hm4Pack
             have hwf2 :=
               caMatDet_set_elem_wf (idx := col * n + kk) (CaCtxState.Extends.refl csP) hwfMK
-              (hwfMK _ (List.getElem_mem (l := mEsK) (n := piv * n + kk) (by omega)))
-            have hAEq : mEsK[col * n + kk]'(by omega) = mEs.getD (col * n + kk) (.rat 0) := by
-              rw [← list_getD_lt_ca (by omega : col * n + kk < mEsK.length)]
+              (hwfMK _ (List.getElem_mem hpkLtK))
+            have hAEq : mEsK[col * n + kk]'hckLtK = mEs.getD (col * n + kk) (.rat 0) := by
+              rw [← list_getD_lt_ca hckLtK]
               have h := hSwInv col kk hcolLtN hkkLtN
               simp only [Nat.lt_irrefl, false_and, and_false, ↓reduceIte] at h; exact h
-            have hBEq : mEsK[piv * n + kk]'(by omega) = mEs.getD (piv * n + kk) (.rat 0) := by
-              rw [← list_getD_lt_ca (by omega : piv * n + kk < mEsK.length)]
+            have hBEq : mEsK[piv * n + kk]'hpkLtK = mEs.getD (piv * n + kk) (.rat 0) := by
+              rw [← list_getD_lt_ca hpkLtK]
               have h := hSwInv piv kk hpivLtN hkkLtN
               simp only [Nat.lt_irrefl, false_and, and_false, ↓reduceIte] at h; exact h
-            refine ihK (kk + 1, ar4, mEs2.set (piv * n + kk) (mEsK[col * n + kk]'(by omega))) m4
-              (by omega)
-              ⟨by omega, by omega, by simp [mEs2, hmKLen], har4,
+            refine ihK (kk + 1, ar4, mEs2.set (piv * n + kk) (mEsK[col * n + kk]'hckLtK)) m4
+              (Nat.sub_lt_sub_left hkkLtN (Nat.lt_succ_self _))
+              ⟨Nat.le_succ_of_le hckLe, hkkLtN, by simp [mEs2, hmKLen], har4,
                ArenaState.Extends.trans hExtPK (ArenaState.Extends.trans hExt1
                  (ArenaState.Extends.trans hExt2 (ArenaState.Extends.trans hExt3 hExt4))),
                caMatDet_set_elem_wf (CaCtxState.Extends.refl csP) hwf2
-                 (hwfMK _ (List.getElem_mem (l := mEsK) (n := col * n + kk) (by omega))), ?_⟩
+                 (hwfMK _ (List.getElem_mem hckLtK)), ?_⟩
               (by dsimp only [MemSw]; fperm hm4Pack)
             intro r c hr hc
-            rw [list_getD_set_ca mEs2 (piv * n + kk) (r * n + c) _ (by simp [mEs2]; omega),
-              list_getD_set_ca mEsK (col * n + kk) (r * n + c) _ (by omega)]
+            rw [list_getD_set_ca mEs2 (piv * n + kk) (r * n + c) _ hpkLt2,
+              list_getD_set_ca mEsK (col * n + kk) (r * n + c) _ hckLtK]
             by_cases hB : r = piv ∧ c = kk
             · rcases hB with ⟨hrP, hcK⟩; subst r; subst c
               have hlt : kk < kk + 1 := Nat.lt_succ_self _
@@ -1623,11 +1704,13 @@ private theorem caMatDet_swap_rows (Γ : Env)
                 simp only [hneA, ↓reduceIte]
                 rw [hSwInv r c hr hc]
                 have hiff1 : (col ≤ c ∧ c < kk ∧ r = col) ↔ (col ≤ c ∧ c < kk + 1 ∧ r = col) :=
-                  ⟨fun h => ⟨h.1, by omega, h.2.2⟩,
-                   fun h => ⟨h.1, by have : c ≠ kk := fun he => hA ⟨h.2.2, he⟩; omega, h.2.2⟩⟩
+                  ⟨fun h => ⟨h.1, Nat.lt_succ_of_lt h.2.1, h.2.2⟩,
+                   fun h => ⟨h.1, Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h.2.1)
+                     (fun he => hA ⟨h.2.2, he⟩), h.2.2⟩⟩
                 have hiff2 : (col ≤ c ∧ c < kk ∧ r = piv) ↔ (col ≤ c ∧ c < kk + 1 ∧ r = piv) :=
-                  ⟨fun h => ⟨h.1, by omega, h.2.2⟩,
-                   fun h => ⟨h.1, by have : c ≠ kk := fun he => hB ⟨h.2.2, he⟩; omega, h.2.2⟩⟩
+                  ⟨fun h => ⟨h.1, Nat.lt_succ_of_lt h.2.1, h.2.2⟩,
+                   fun h => ⟨h.1, Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h.2.1)
+                     (fun he => hB ⟨h.2.2, he⟩), h.2.2⟩⟩
                 simp only [hiff1, hiff2]
           · subst h03; fguard; fsteps_straight
             exact hFail0 stP ar4 csP _ m4 (CaStep.trans hStepK (CaStep.of_arena hStepP.1 har4
@@ -1640,16 +1723,15 @@ private theorem caMatDet_swap_rows (Γ : Env)
       · subst h01; fguard; fsteps_straight
         exact hFail0 stP ar2 csP _ m2 (CaStep.trans hStepK (CaStep.of_arena hStepP.1 har2
           (ArenaState.Extends.trans hExt1 hExt2))) (fperm% hm2)
-    · have hkkEq : kk = n := by rw [hkkNat, hnNat] at hkkGe; omega
+    · have hkkEq : kk = n := by rw [hkkNat, hnNat] at hkkGe; exact Nat.le_antisymm hkkLe hkkGe
       subst kk; fsteps_straight
       exact hJsw (negSign ^^^ 1#64) arK mEsK mlK (by simp [hpivNeN]) hmKLen harK hExtPK hwfMK
         (fun r c hr hc => by simpa [hpivNeN, hc] using hSwInv r c hr hc)
         (by dsimp only [MemSw] at hmlK; fperm hmlK)
   · have hpivEqN : piv = col := by
       have := congrArg BitVec.toNat hpivEq
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)] at this
-      exact this
+      rwa [cmd_ofNat_lt (cmd_lt16_to64 (Nat.lt_trans hpivLtN hn)),
+        cmd_ofNat_lt (cmd_lt16_to64 (Nat.lt_trans hcolLtN hn))] at this
     exact hJsw negSign arP mEs mP (by simp [hpivEqN]) hmLen hStepP.2.2.1
       (ArenaState.Extends.refl arP) hwfMP (fun r c _ _ => by simp [hpivEqN]) hmP
 
@@ -1709,8 +1791,7 @@ private theorem caMatDet_find_pivot_wp (Γ : Env)
           (.jump Jbrk (Arg.var (BitVec.ofNat 64 n), Arg.var p27.1, Arg.var p27.2.1, ())))
         Blocks.nil) fun Js1 =>
         .jump Js1.1 (Arg.imm 0, Arg.var (BitVec.ofNat 64 col), ())) mlC := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := cmd_ofNat_lt (cmd_lt16_to64 hn)
   let InvPiv : BitVec 64 × Nat × PoolState × ArenaState × CaCtxState → Prop :=
     fun ⟨hasUnk, row, stR, arR, csR⟩ =>
       col ≤ row ∧ row ≤ n ∧ CaStep st stR ar arR cs csR ∧
@@ -1728,36 +1809,35 @@ private theorem caMatDet_find_pivot_wp (Γ : Env)
     (fun Jp hJp => by
       fsteps_straight
       exact hJp (0#64, col, stc, arc, csc) mlC
-        ⟨Nat.le_refl _, by omega, hStepC, CaCtxState.Extends.refl csc,
-         PoolState.Extends.refl stc, fun _ _ h1 h2 => by omega⟩
+        ⟨Nat.le_refl _, Nat.le_of_lt hcolLtN, hStepC, CaCtxState.Extends.refl csc,
+         PoolState.Extends.refl stc, fun _ _ h1 h2 => absurd h2 (Nat.not_lt.mpr h1)⟩
         (by dsimp only [MemPiv]; fperm hmlC))
     (fun Jp ⟨hasUnk, row, stR, arR, csR⟩ mlR
       ⟨hcolLeR, hrowLe, hStepR, hcsCR, hstCR, hAllZ⟩ hmlR ihP => ?_)
-  have hrowNat : (BitVec.ofNat 64 row).toNat = row := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hrowNat : (BitVec.ofNat 64 row).toNat = row := cmd_ofNat_lt (cmd_le16_to64 hrowLe hn)
   simp only [Blocks.get]; fsteps_straight; fbranch hrowLt hrowGe
   · have hrowLtN : row < n := by rw [hrowNat, hnNat] at hrowLt; exact hrowLt
     have hrcIdx : row * n + col < n * n := nat_row_col_lt hrowLtN hcolLtN
+    have hrcLtM : row * n + col < mEs.length := hmLen.symm ▸ hrcIdx
     fsteps_straight
-    rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+    rw [caTail_bv64_mul_add_nat (Nat.lt_trans hrowLtN hn) hn (Nat.lt_trans hcolLtN hn),
       show BitVec.ofNat 64 (row * n + col) * 144 =
         BitVec.ofNat 64 (144 * (row * n + col)) from bv64_mul_144_eq _]
     dsimp only [MemPiv] at hmlR
     have hcsRWf : csR.Wf L := caMatDet_ctxWf (m := mlR) (fperm% hmlR)
     have hRdPre : (CaCtxFullAt L ctx stR arR csR ⋆
         CaReadPre L stR csR (mBuf + BitVec.ofNat 64 (144 * (row * n + col)))
-          (mEs[row * n + col]'(by omega))
+          (mEs[row * n + col]'hrcLtM)
           (CaFullArrayAt stR mBuf mEs ⋆ CaFullAt stR acc accE ⋆ CaFullSlot fac ⋆
            CaFullSlot prod ⋆ CaFullSlot sw ⋆ CaFullSlot detPtr ⋆
              CaMatRaw stR matPtr ePtr n n es ⋆ R)) mlR := by
       obtain ⟨mCtx, mO, hu, hd, hCtx, hO⟩ := sep_iff.mp
         (fperm% hmlR : (CaCtxFullAt L ctx stR arR csR ⋆ _) mlR)
       exact sep_iff.mpr ⟨mCtx, mO, hu, hd, hCtx,
-        ⟨Or.inl (caFullArrayAt_getElem_reads (by omega) (fperm% hO)), fperm% hO⟩⟩
+        ⟨Or.inl (caFullArrayAt_getElem_reads hrcLtM (fperm% hO)), fperm% hO⟩⟩
     refine wp_call_spec hIsZero ?_; dsimp only [vals, Arg.val]
-    refine ⟨L, stR, arR, csR, mEs[row * n + col]'(by omega), _, hStepR.1, hStepR.2.2.1,
-      caElemWf_mono_ctx hcsCR
-        (hwfM _ (List.getElem_mem (l := mEs) (n := row * n + col) (by omega))),
+    refine ⟨L, stR, arR, csR, mEs[row * n + col]'hrcLtM, _, hStepR.1, hStepR.2.2.1,
+      caElemWf_mono_ctx hcsCR (hwfM _ (List.getElem_mem hrcLtM)),
       hStepR.2.2.2.2.2.2 hLN, hRdPre, fun rcZ stZ arZ csZ mZ hrcZ hStepZ hSound hmZ => ?_⟩
     dsimp only
     have hmZ' : (MemPiv (hasUnk, row, stZ, arZ, csZ) ⋆ emp) mZ := by
@@ -1767,9 +1847,9 @@ private theorem caMatDet_find_pivot_wp (Γ : Env)
     fbranch hFound hNext
     · rw [hFound] at hSound
       obtain ⟨zPiv, hzPiv, hzNe⟩ := hSound.2 rfl
-      refine hJbrk row hasUnk row stZ arZ csZ mZ (by omega)
-        (fun _ => ⟨hcolLeR, zPiv, by rw [list_getD_lt_ca (by omega)]; exact hzPiv, hzNe⟩)
-        (fun h => by omega) (CaStep.trans hStepR hStepZ)
+      refine hJbrk row hasUnk row stZ arZ csZ mZ hrowLe
+        (fun _ => ⟨hcolLeR, zPiv, by rw [list_getD_lt_ca hrcLtM]; exact hzPiv, hzNe⟩)
+        (fun h => absurd h (Nat.ne_of_lt hrowLtN)) (CaStep.trans hStepR hStepZ)
         (CaCtxState.Extends.trans hcsCR hStepZ.2.2.2.2.1)
         (PoolState.Extends.trans hstCR hStepZ.2.1)
         (by dsimp only [MemPiv] at hmZ'; fperm hmZ')
@@ -1777,9 +1857,10 @@ private theorem caMatDet_find_pivot_wp (Γ : Env)
         (fun hu => hu = 0#64 → ∀ r, col ≤ r → r < row + 1 →
           caDen csZ.toRef (mEs.getD (r * n + col) (.rat 0)) = some (0, 0))
         (fun _ hu' hAllZ' => by
-          simp only [Blocks.get]; fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
-          exact ihP (hu', row + 1, stZ, arZ, csZ) mZ (by dsimp only; omega)
-            ⟨by omega, by omega, CaStep.trans hStepR hStepZ,
+          simp only [Blocks.get]; fsteps_straight; rw [bv64_ofNat_add_one (cmd_le16_to64 hrowLe hn)]
+          exact ihP (hu', row + 1, stZ, arZ, csZ) mZ
+            (Nat.sub_lt_sub_left hrowLtN (Nat.lt_succ_self _))
+            ⟨Nat.le_succ_of_le hcolLeR, hrowLtN, CaStep.trans hStepR hStepZ,
              CaCtxState.Extends.trans hcsCR hStepZ.2.2.2.2.1,
              PoolState.Extends.trans hstCR hStepZ.2.1, hAllZ'⟩ hmZ')
         (fun Jhu hJhu => ?_)
@@ -1792,12 +1873,13 @@ private theorem caMatDet_find_pivot_wp (Γ : Env)
           · exact absurd h hNotUnk
         rw [hrc0] at hSound
         have hzRow : caDen csZ.toRef (mEs.getD (row * n + col) (.rat 0)) = some (0, 0) := by
-          rw [list_getD_lt_ca (by omega)]; exact hSound.1 rfl
+          rw [list_getD_lt_ca hrcLtM]; exact hSound.1 rfl
         refine hJhu hasUnk fun hhu0 r hcr hrl => ?_
         by_cases hrr : r = row
         · subst hrr; exact hzRow
-        · exact caDen_mono_ctx hcsRWf hStepZ.2.2.2.2.1 (hAllZ hhu0 r hcr (by omega))
-  · have hrowEq : row = n := by rw [hrowNat, hnNat] at hrowGe; omega
+        · exact caDen_mono_ctx hcsRWf hStepZ.2.2.2.2.1
+            (hAllZ hhu0 r hcr (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hrl) hrr))
+  · have hrowEq : row = n := by rw [hrowNat, hnNat] at hrowGe; exact Nat.le_antisymm hrowLe hrowGe
     subst row
     exact hJbrk n hasUnk n stR arR csR mlR (Nat.le_refl _) (fun h => absurd h (Nat.lt_irrefl _))
       (fun _ => hAllZ) hStepR hcsCR hstCR (by dsimp only [MemPiv] at hmlR; fperm hmlR)
@@ -1921,10 +2003,8 @@ theorem ca_mat_det_wp (Γ : Env)
     (fperm% hm : (CaMatFullAt st matPtr n n es ⋆
       (CaCtxFullAt L ctx st ar cs ⋆ CaFullSlot detPtr ⋆ R)) m)
   have hnnLt : n * n < 2 ^ 32 := caTail_nat_mul_lt_pow32 hn hn
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnnNat : (BitVec.ofNat 64 (n * n)).toNat = n * n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := cmd_ofNat_lt (cmd_lt16_to64 hn)
+  have hnnNat : (BitVec.ofNat 64 (n * n)).toNat = n * n := cmd_ofNat_lt (cmd_lt32_to64 hnnLt)
   let origA : Nat → Nat → CComplex := fun i j => caVal cs (es.getD (i * n + j) (.rat 0))
   have hFail0 : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (P : Mem 64 → Prop)
       (m' : Mem 64), CaStep st st' ar ar' cs cs' →
@@ -1956,34 +2036,33 @@ theorem ca_mat_det_wp (Γ : Env)
     exact (hQ 1#64 st ar1 cs (.rat 1) m1 (Or.inr rfl) (CaStep.of_arena hst har1 hExt1)).1 rfl
       trivial (fun _ => by simp [caDen, CReal.ofRat_one, caMatDetC])
       (fun _ => by rw [qMatDet_zero]; simp [caDen])
-      (fun _ => by simp [caDen, CReal.ofRat_one]) (fun h => by omega) (fperm% hMF)
+      (fun _ => by simp [caDen, CReal.ofRat_one]) (fun h => by cases h) (fperm% hMF)
   · fbranch hn1 hnNe1
     · have hnEq1 : n = 1 := by
         have := congrArg BitVec.toNat hn1
         rwa [hnNat, show (1 : BitVec 64).toNat = 1 from rfl] at this
       subst n
+      have h0LtEs : 0 < es.length := hlen.symm ▸ Nat.zero_lt_one
       fsteps_straight; refine wp_ld (caMatRaw_load_entries _ _ _ _ _ _ hmRaw) ?_; fsteps_straight
       rw [show ePtr + (0 : BitVec 64) * 144 = ePtr by bv_normalize]
-      have hUp := caMatDet_unaryPre_mat (m := m) (i := 0) (by omega : 0 < es.length) (F := R)
-        (fperm% hmRaw)
+      have hUp := caMatDet_unaryPre_mat (m := m) (i := 0) h0LtEs (F := R) (fperm% hmRaw)
       rw [Nat.mul_zero, BitVec.add_zero] at hUp
       refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-      refine ⟨L, st, ar, cs, es[0]'(by omega), _, hst, har,
-        hwfEs _ (List.getElem_mem (l := es) (n := 0) (by omega)), hUp,
+      refine ⟨L, st, ar, cs, es[0]'h0LtEs, _, hst, har,
+        hwfEs _ (List.getElem_mem h0LtEs), hUp,
         fun rcS arS mS hrcS harS hExtS => ?_⟩
       dsimp only; refine ⟨fun h1S hmS => ?_, fun h0S hmS => ?_⟩
       · subst h1S; fsteps_straight
         have hMF := caMatRaw_to_full (m := mS) hlen hn hn
           (fperm% hmS : (CaMatRaw st matPtr ePtr 1 1 es ⋆
-            (CaCtxFullAt L ctx st arS cs ⋆ CaFullAt st detPtr (es[0]'(by omega)) ⋆ R)) mS)
-        refine (hQ 1#64 st arS cs (es[0]'(by omega)) mS (Or.inr rfl)
-          (CaStep.of_arena hst harS hExtS)).1 rfl
-          (hwfEs _ (List.getElem_mem (l := es) (n := 0) (by omega)))
-          (fun hFin => ?_) (fun hAllR => ?_) (fun h => by omega) (fun _ z hz => ?_)
+            (CaCtxFullAt L ctx st arS cs ⋆ CaFullAt st detPtr (es[0]'h0LtEs) ⋆ R)) mS)
+        refine (hQ 1#64 st arS cs (es[0]'h0LtEs) mS (Or.inr rfl)
+          (CaStep.of_arena hst harS hExtS)).1 rfl (hwfEs _ (List.getElem_mem h0LtEs))
+          (fun hFin => ?_) (fun hAllR => ?_) (fun h => by cases h) (fun _ z hz => ?_)
           (fperm% hMF)
         · rw [caMatDetC_one, Nat.zero_mul, Nat.add_zero]
-          have h0 := caAllFin_getD hFin (k := 0) (by omega)
-          rw [list_getD_lt_ca (by omega : 0 < es.length)] at h0 ⊢
+          have h0 := caAllFin_getD hFin (k := 0) h0LtEs
+          rw [list_getD_lt_ca h0LtEs] at h0 ⊢
           exact h0
         · cases es with
           | nil => simp at hlen
@@ -1993,13 +2072,16 @@ theorem ca_mat_det_wp (Γ : Env)
             cases e0 with
             | rat q => rw [qMatDet_one_rat]; rfl
             | nf _ _ | mpolyQ _ _ _ | special _ => simp at hAllR
-        · rwa [list_getD_lt_ca (by omega : 0 < es.length)] at hz
+        · rwa [list_getD_lt_ca h0LtEs] at hz
       · subst h0S; fsteps_straight
         exact hFail0 st arS cs emp mS (CaStep.of_arena hst harS hExtS) (fperm% hmS)
     · have hnGe2 : 2 ≤ n := by
-        have h0 : n ≠ 0 := fun h => hnNz (by rw [h]; rfl)
-        have h1 : n ≠ 1 := fun h => hnNe1 (by rw [h]; rfl)
-        omega
+        cases n with
+        | zero => exact absurd rfl hnNz
+        | succ k =>
+          cases k with
+          | zero => exact absurd rfl hnNe1
+          | succ _ => exact Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _))
       have hCtx0 : (CaCtxFullAt L ctx st ar cs ⋆ CaFullSlot detPtr ⋆
           CaMatRaw st matPtr ePtr n n es ⋆ R) m := fperm% hmRaw
       fsteps_straight; refine wp_ld (caCtxFullAt_load_poly (fperm% hCtx0)) ?_; fsteps_straight
@@ -2032,15 +2114,16 @@ theorem ca_mat_det_wp (Γ : Env)
             exact (hQ 1#64 st' arF cs' xr m' (Or.inr rfl)
               (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))).1 rfl hwfX
               (fun hFin => by rw [caMatDetC_eq_detC]; exact hDetX hFin)
-              (fun h => by rw [hNotRat] at h; cases h) (fun h => by omega) (fun h => by omega)
+              (fun h => by rw [hNotRat] at h; cases h)
+              (fun h => absurd (h ▸ hnGe2) (by decide)) (fun h => absurd (h ▸ hnGe2) (by decide))
               (fperm% hMF)
         fsteps_straight
         rw [caTail_bv64_mul_nat hn hn, show BitVec.ofNat 64 (n * n) * 144 =
           BitVec.ofNat 64 (144 * (n * n)) from bv64_mul_144_eq _]
+        have hnPos : 0 < n := Nat.lt_of_lt_of_le (by decide) hnGe2
         have halM : ((if (BitVec.ofNat 64 (144 * (n * n))).toNat = 0 then 8
-            else (BitVec.ofNat 64 (144 * (n * n))).toNat) + 7) / 8 * 8 = 144 * (n * n) := by
-          have hpos : 0 < n * n := Nat.mul_pos (by omega) (by omega)
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; split <;> omega
+            else (BitVec.ofNat 64 (144 * (n * n))).toNat) + 7) / 8 * 8 = 144 * (n * n) :=
+          cmd_mul144_align (Nat.mul_pos hnPos hnPos) hnnLt
         refine wp_ca_arena_alloc_opt (al := 144 * (n * n)) hAlloc har rfl
           (BitVec.ofNat 64 (144 * (n * n))) rfl halM (fperm% hCtx0)
           (fun mBuf ar1 m1 har1 hExt1 hm1 => ?_)
@@ -2077,42 +2160,42 @@ theorem ca_mat_det_wp (Γ : Env)
             simp only [List.take_zero, CaFullArrayAt, Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]
             fperm hm5Sl)
           (fun Jc ⟨i, ari⟩ mlc ⟨hiLe, hari, hExtI⟩ hmlc ihc => ?_)
-        have hiNat : (BitVec.ofNat 64 i).toNat = i := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hiNat : (BitVec.ofNat 64 i).toNat = i := cmd_ofNat_lt (cmd_le32_to64 hiLe hnnLt)
         simp only [Blocks.get]; fsteps_straight; fbranch hiLt hiGe
         · have hiLtN : i < n * n := by rw [hiNat, hnnNat] at hiLt; exact hiLt
+          have hiLtEs : i < es.length := hlen.symm ▸ hiLtN
           fsteps_straight
           rw [show BitVec.ofNat 64 i * 144 = BitVec.ofNat 64 (144 * i) from bv64_mul_144_eq i]
           dsimp only [MemCp] at hmlc
-          rw [show 144 * (n * n - i) = 144 + 144 * (n * n - (i + 1)) by omega,
-            region_split (by omega), bv64_mul_144_succ] at hmlc
+          rw [cmd_mul144_split hiLtN, region_split (cmd_mul144_le64 hnnLt),
+            bv64_mul_144_succ] at hmlc
           refine wp_call_spec hInit ?_; dsimp only [vals, Arg.val]
           refine ⟨st, _, hst, by unfold CaHdrSlot; fperm hmlc, fun mI hmI => ?_⟩
           dsimp only; fsteps_straight
           refine wp_ld (caMatRaw_load_entries _ _ _ _ _ _ (fperm% hmI)) ?_; fsteps_straight
           rw [show BitVec.ofNat 64 i * 144 = BitVec.ofNat 64 (144 * i) from bv64_mul_144_eq i]
           fsep_apply [caInitAt_to_caFullSlot] at hmI
-          have hUp := caMatDet_unaryPre_mat (m := mI) (by omega : i < es.length)
+          have hUp := caMatDet_unaryPre_mat (m := mI) hiLtEs
             (F := CaFullArrayAt st mBuf (es.take i) ⋆
               region (mBuf + BitVec.ofNat 64 (144 * (i + 1))) (144 * (n * n - (i + 1))) ⋆
               CaFullSlot acc ⋆ CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot sw ⋆
               CaFullSlot detPtr ⋆ R) (fperm% hmI)
           refine wp_call_spec hSet ?_; dsimp only [vals, Arg.val]
-          refine ⟨L, st, ari, cs, es[i]'(by omega), _, hst, hari,
-            hwfEs _ (List.getElem_mem (l := es) (n := i) (by omega)), hUp,
+          refine ⟨L, st, ari, cs, es[i]'hiLtEs, _, hst, hari,
+            hwfEs _ (List.getElem_mem hiLtEs), hUp,
             fun rcS arS mS hrcS harS hExtS => ?_⟩
           dsimp only; refine ⟨fun h1S hmS => ?_, fun h0S hmS => ?_⟩
-          · subst h1S; fguard; fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
-            refine ihc (i + 1, arS) mS (by omega)
-              ⟨by omega, harS, ArenaState.Extends.trans hExtI hExtS⟩ ?_
+          · subst h1S; fguard; fsteps_straight; rw [bv64_ofNat_add_one (cmd_le32_to64 hiLe hnnLt)]
+            refine ihc (i + 1, arS) mS (Nat.sub_lt_sub_left hiLtN (Nat.lt_succ_self _))
+              ⟨hiLtN, harS, ArenaState.Extends.trans hExtI hExtS⟩ ?_
             dsimp only [MemCp]
-            rw [List.take_succ_eq_append_getElem (by omega : i < es.length),
-              caFullArrayAt_append_eq, List.length_take_of_le (by omega)]
+            rw [List.take_succ_eq_append_getElem hiLtEs,
+              caFullArrayAt_append_eq, List.length_take_of_le (Nat.le_of_lt hiLtEs)]
             simp only [CaFullArrayAt]; fperm hmS
           · subst h0S; fguard; fsteps_straight
             exact hFail0 st arS cs _ mS
               (CaStep.of_arena hst harS (ArenaState.Extends.trans hExtI hExtS)) (fperm% hmS)
-        · have hiEq : i = n * n := by rw [hiNat, hnnNat] at hiGe; omega
+        · have hiEq : i = n * n := by rw [hiNat, hnnNat] at hiGe; exact Nat.le_antisymm hiLe hiGe
           subst i; dsimp only [MemCp] at hmlc
           simp only [Nat.sub_self, Nat.mul_zero, region_zero] at hmlc
           rw [show es.take (n * n) = es by rw [← hlen, List.take_length]] at hmlc
@@ -2150,11 +2233,10 @@ theorem ca_mat_det_wp (Γ : Env)
               simp only [show (0#64 : BitVec 64) ≠ 1#64 by decide, ↓reduceIte, Nat.sub_zero]
               have hEq : detC n (caDetSubMat cs es n 0) = detC n origA :=
                 detC_congr fun i j _ _ => by simp [caDetSubMat, origA]
-              rw [hEq]; change detC n origA = (1 : CComplex) * detC n origA; grind)
+              rw [hEq]; exact (cc_one_mul _).symm)
             (fun Jcol ⟨negSign, col, stc, arc, csc, mEs, accE⟩ mlC
               ⟨hns, hcolLe, hmLen, hStepC, hwfM, hwfAcc, hInvDet⟩ hmlC ihCol => ?_)
-          have hcolNat : (BitVec.ofNat 64 col).toNat = col := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have hcolNat : (BitVec.ofNat 64 col).toNat = col := cmd_ofNat_lt (cmd_le16_to64 hcolLe hn)
           have hcscWf : csc.Wf L :=
             caMatDet_ctxWf (m := mlC) (by dsimp only [MemCol] at hmlC; fperm hmlC)
           simp only [Blocks.get]; fsteps_straight; fbranch hcolLt hcolGe
@@ -2188,7 +2270,7 @@ theorem ca_mat_det_wp (Γ : Env)
             simp only [Blocks.get]; fsteps_straight; fbranch hpivN hpivLt
             · have hpivEqN : piv = n := by
                 have := congrArg BitVec.toNat hpivN
-                rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hnNat] at this
+                rwa [cmd_ofNat_lt (cmd_le16_to64 hpivLe hn), hnNat] at this
               fbranch hUnkNz hUnk0
               · exact hFail0 stP arP csP _ mP hStepP
                   (by dsimp only [MemCol] at hmP; fperm hmP)
@@ -2202,17 +2284,16 @@ theorem ca_mat_det_wp (Γ : Env)
                   trivial (fun hFin => ?_) (fperm% hmZ)
                 obtain ⟨hFinM, zAcc, _, hDetEq⟩ := hInvDet hFin
                 have hDet0 : detC (n - col) (caDetSubMat csP mEs n col) = 0 := by
-                  apply detC_zero_col0 (by omega)
+                  apply detC_zero_col0 (Nat.sub_pos_of_lt hcolLtN)
                   intro i hi; unfold caDetSubMat; rw [Nat.add_zero]
-                  exact caVal_of_caDen (hallZero hpivEqN hUnk0 (col + i) (by omega) (by omega))
-                rw [← caDetSubMat_detC_mono_ctx hcscWf hcsCP hmLen (by omega) hFinM, hDet0]
+                  exact caVal_of_caDen (hallZero hpivEqN hUnk0 (col + i) (Nat.le_add_right _ _)
+                    (cmd_add_lt_of_lt_sub hcolLe hi))
+                rw [← caDetSubMat_detC_mono_ctx hcscWf hcsCP hmLen hcolLe hFinM, hDet0]
                   at hDetEq
                 rw [hDetEq]
                 change some (0 : CComplex) = some ((if negSign = 1#64 then -zAcc else zAcc) * 0)
-                congr 1; grind
-            · have hpivLtN : piv < n := by
-                have hne : piv ≠ n := fun h => hpivLt (by rw [h])
-                omega
+                congr 1; exact (cc_mul_zero _).symm
+            · have hpivLtN : piv < n := Nat.lt_of_le_of_ne hpivLe (fun h => hpivLt (by rw [h]))
               obtain ⟨hpivCol, zPiv, hzPivP, hzPivNe⟩ := hpivNz hpivLtN
               refine wp_join_state1 (α := BitVec 64 × ArenaState × List CaElemRef)
                 (proj := fun s => s.1)
@@ -2239,6 +2320,7 @@ theorem ca_mat_det_wp (Γ : Env)
               simp only [Blocks.get]; fsteps_straight
               have hStepSw := CaStep.trans hStepP (CaStep.of_arena hStepP.1 harSw hExtSw)
               have hccLt : col * n + col < n * n := nat_row_col_lt hcolLtN hcolLtN
+              have hccLtSw : col * n + col < mEsSw.length := hmSwLen.symm ▸ hccLt
               have hns' : ns' = 0#64 ∨ ns' = 1#64 := by
                 rw [hnsEq]; split
                 · exact hns
@@ -2248,19 +2330,18 @@ theorem ca_mat_det_wp (Γ : Env)
                 by_cases hpc : piv = col
                 · subst hpc; simpa using hzPivP
                 · simpa [hpc] using hzPivP
-              rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
+              rw [caTail_bv64_mul_add_nat (Nat.lt_trans hcolLtN hn) hn (Nat.lt_trans hcolLtN hn),
                 show BitVec.ofNat 64 (col * n + col) * 144 =
                   BitVec.ofNat 64 (144 * (col * n + col)) from bv64_mul_144_eq _]
               dsimp only [MemCol] at hmSw
-              have hMulPre := caMatDet_binPre_self_arr (m := mSw)
-                (by omega : col * n + col < mEsSw.length)
+              have hMulPre := caMatDet_binPre_self_arr (m := mSw) hccLtSw
                 (F := CaFullSlot fac ⋆ CaFullSlot prod ⋆ CaFullSlot sw ⋆
                   CaFullSlot detPtr ⋆ CaMatRaw stP matPtr ePtr n n es ⋆ R)
                 (fperm% hmSw)
               refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
-              refine ⟨L, stP, arSw, csP, accE, mEsSw[col * n + col]'(by omega), _,
+              refine ⟨L, stP, arSw, csP, accE, mEsSw[col * n + col]'hccLtSw, _,
                 hStepSw.1, hStepSw.2.2.1, hwfAccP,
-                hwfSw _ (List.getElem_mem (l := mEsSw) (n := col * n + col) (by omega)),
+                hwfSw _ (List.getElem_mem hccLtSw),
                 hMulPre, fun rcM stM arM csM accM mM hrcM hStepM => ?_⟩
               dsimp only; refine ⟨fun h1M hwfAccM _ hMulDen _ _ hmM => ?_, fun h0M hmM => ?_⟩
               · subst h1M; fguard
@@ -2275,8 +2356,9 @@ theorem ca_mat_det_wp (Γ : Env)
                   hzPivM hzPivNe (fperm% hmM') hFail0
                   (fun stR arR csR mEsR mlR hmRLen hStepR hcsMR hwfMR hwfAccR hPivEqR hZerosR
                       hDetR hMemR =>
-                    ihCol (ns', col + 1, stR, arR, csR, mEsR, accM) mlR (by dsimp only; omega)
-                      ⟨hns', by omega, hmRLen, hStepR, hwfMR, hwfAccR, fun hFin => by
+                    ihCol (ns', col + 1, stR, arR, csR, mEsR, accM) mlR
+                      (Nat.sub_lt_sub_left hcolLtN (Nat.lt_succ_self _))
+                      ⟨hns', hcolLtN, hmRLen, hStepR, hwfMR, hwfAccR, fun hFin => by
                         obtain ⟨hFinM, zAcc, hzAccC, hDetEq⟩ := hInvDet hFin
                         exact caMatDet_col_advance_det hcscWf hcsPWf hcsMWf hcsCP
                           hStepM.2.2.2.2.1 hcsMR hcolLtN hpivCol hpivLtN hmLen hmSwLen hns hnsEq
@@ -2285,14 +2367,15 @@ theorem ca_mat_det_wp (Γ : Env)
               · subst h0M; fguard; fsteps_straight
                 fsep_apply [CaMatRaw.mono hStepM.2.1] at hmM
                 exact hFail0 stM arM csM _ mM (CaStep.trans hStepSw hStepM) (fperm% hmM)
-          · have hcolEq : col = n := by rw [hcolNat, hnNat] at hcolGe; omega
+          · have hcolEq : col = n := by
+              rw [hcolNat, hnNat] at hcolGe; exact Nat.le_antisymm hcolLe hcolGe
             subst col
             exact caMatDet_finish_wp (fac := fac) (prod := prod) (sw := sw) Γ hSet hNeg hStepC
               hwfAcc hns
               (fun hFin => by
                 obtain ⟨_, zAcc, hzAcc, hDetEq⟩ := hInvDet hFin
                 simp only [Nat.sub_self, detC] at hDetEq
-                exact ⟨zAcc, hzAcc, by rw [hDetEq]; grind⟩)
+                exact ⟨zAcc, hzAcc, by rw [hDetEq, cc_mul_one]⟩)
               (by dsimp only [MemCol] at hmlC; fperm hmlC) hWin hFail0
 
 #assert_std3 ca_mat_det_wp
