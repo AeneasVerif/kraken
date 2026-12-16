@@ -13,5 +13,6 @@
 
 #include "brep_minkowski_poly.inc"
 #include "brep_minkowski_round.inc"
+#include "brep_minkowski_prod_live.inc"
 #include "brep_minkowski_ops.inc"
 #include "brep_minkowski_step.inc"

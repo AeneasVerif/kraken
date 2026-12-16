@@ -25,7 +25,7 @@ typedef struct {
     int    expected_shells;
 } StepManifestEntry;
 
-static StepManifestEntry g_manifest[32];
+static StepManifestEntry g_manifest[48];
 static int g_n_manifest = 0;
 static const char *g_step_dir = NULL;
 static int g_pass = 0;
@@ -33,7 +33,7 @@ static int g_total = 0;
 
 static void record_step(const BrepShell *sh, const char *name, const char *filename,
                         double exp_vol, double rel_tol, int exp_solids, int exp_shells) {
-    if (!g_step_dir || !g_step_dir[0] || g_n_manifest >= 32) return;
+    if (!g_step_dir || !g_step_dir[0] || g_n_manifest >= 48) return;
     StepManifestEntry *e = &g_manifest[g_n_manifest];
     snprintf(e->name, sizeof(e->name), "%s", name);
     snprintf(e->path, sizeof(e->path), "%s/%s", g_step_dir, filename);
@@ -661,6 +661,181 @@ int main(int argc, char **argv) {
         bool ok = (rc_m == BREP_OK && rc_s == BREP_OK);
         check_case("M14e: P0-1 regression 2-pt micro-edge (1e-13 chord) STEP safe", ok, NULL, 0.0, 0.0);
         if (rc_m == BREP_OK) brep_shell_free(&mbox);
+    }
+
+    printf("==================================================================================\n");
+    printf("  Phase 6 Wave P6-4: Verified NativeBRepMinkowskiProd Live Polyhedral Producers\n");
+    printf("==================================================================================\n");
+
+    /* M15: Verified L_inf Box Dilation [0,10]^3 (+) [-2,2]^3 = [-2,12]^3 (vol = 2744) */
+    {
+        BrepShell box, dil;
+        u64 rc1 = brep_make_box_i64(&box, 0, 0, 0, 10, 10, 10);
+        BrepMinkowskiReport rep;
+        u64 rc2 = (rc1 == BREP_OK) ? brep_minkowski_dilate_linf_i64(&ctx, &dil, &box, 2, 1, &rep) : rc1;
+        bool ok = (rc2 == BREP_OK && dil.n_sheets == 1u && dil.sheets[0].euler_chi == 2);
+        check_case("M15: Verified L_inf Box Dilation [0,10]^3 (+) [-2,2]^3", ok, &rep, 2744.0, 1e-4);
+        if (rc2 == BREP_OK) {
+            record_step(&dil, "M15_verified_dilate_linf_box", "m15_verified_dilate_linf_box.step", 2744.0, 1e-4, 1, 1);
+            brep_shell_free(&dil);
+        }
+        if (rc1 == BREP_OK) brep_shell_free(&box);
+    }
+
+    /* M16: Verified L_1 Octahedron Erosion of Tetrahedron (side 12 -> side 8, vol = 512/6) */
+    {
+        BrepShell tet, er;
+        static const i64 tet_pts[4][3] = { {0,0,0}, {12,0,0}, {0,12,0}, {0,0,12} };
+        u64 rc1 = brep_minkowski_make_convex_hull_i64(&tet, tet_pts, 4u);
+        BrepMinkowskiReport rep;
+        u64 rc2 = (rc1 == BREP_OK)
+                  ? brep_minkowski_erode_linf_i64(&ctx, &er, &tet, 1, 1, BREP_MINKP_METRIC_L1, &rep)
+                  : rc1;
+        double exp_vol = 512.0 / 6.0;
+        bool ok = (rc2 == BREP_OK && er.n_sheets == 1u && er.sheets[0].euler_chi == 2);
+        check_case("M16: Verified L_1 Simplex Erosion Tet(12) (-) B_1^1", ok, &rep, exp_vol, 1e-4);
+        if (rc2 == BREP_OK) {
+            record_step(&er, "M16_verified_erode_l1_tet", "m16_verified_erode_l1_tet.step", exp_vol, 1e-4, 1, 1);
+            brep_shell_free(&er);
+        }
+        if (rc1 == BREP_OK) brep_shell_free(&tet);
+    }
+
+    /* M17: Verified 4-Top-Edge Chamfer on [0,10]^3 (setback=2, vol = 2792/3) */
+    {
+        BrepShell ch;
+        BrepMinkowskiReport rep;
+        u64 rc = brep_minkowski_chamfer_box_i64(&ctx, &ch, 0, 0, 0, 10, 10, 10, 0xF00u, 0u, 1, 1, 2, &rep);
+        double exp_vol = 2792.0 / 3.0;
+        bool ok = (rc == BREP_OK && ch.n_sheets == 1u && ch.sheets[0].euler_chi == 2 && ch.n_faces == 10u);
+        check_case("M17: Verified 4-Top-Edge Chamfer Box(10^3, c=2)", ok, &rep, exp_vol, 1e-4);
+        if (rc == BREP_OK) {
+            record_step(&ch, "M17_verified_chamfer_4edge", "m17_verified_chamfer_4edge.step", exp_vol, 1e-4, 1, 1);
+            brep_shell_free(&ch);
+        }
+    }
+
+    /* M18: Verified 8-Corner Clip + Asymmetric Edge Chamfer on [0,10]^3 */
+    {
+        BrepShell ch8, ch_asym;
+        BrepMinkowskiReport rep8, rep_a;
+        u64 rc8 = brep_minkowski_chamfer_box_i64(&ctx, &ch8, 0, 0, 0, 10, 10, 10, 0u, 0xFFu, 1, 1, 3, &rep8);
+        bool ok8 = (rc8 == BREP_OK && ch8.n_sheets == 1u && ch8.sheets[0].euler_chi == 2 && ch8.n_faces == 14u);
+        check_case("M18a: Verified 8-Corner Chamfer Box(10^3, c=3)", ok8, &rep8, 964.0, 1e-4);
+        if (rc8 == BREP_OK) {
+            record_step(&ch8, "M18a_verified_chamfer_8corner", "m18a_verified_chamfer_8corner.step", 964.0, 1e-4, 1, 1);
+            brep_shell_free(&ch8);
+        }
+
+        u64 rca = brep_minkowski_chamfer_box_i64(&ctx, &ch_asym, 0, 0, 0, 10, 10, 10, (1u << 9), 0u, 2, 1, 4, &rep_a);
+        bool oka = (rca == BREP_OK && ch_asym.n_sheets == 1u && ch_asym.sheets[0].euler_chi == 2 && ch_asym.n_faces == 7u);
+        check_case("M18b: Verified Asymmetric Edge Chamfer Box(10^3, 2:1, c=4)", oka, &rep_a, 960.0, 1e-4);
+        if (rca == BREP_OK) {
+            record_step(&ch_asym, "M18b_verified_chamfer_asym", "m18b_verified_chamfer_asym.step", 960.0, 1e-4, 1, 1);
+            brep_shell_free(&ch_asym);
+        }
+    }
+
+    /* M19: Verified General Convex Polyhedron Chamfer (truncated tetrahedron, vol = 284) */
+    {
+        BrepShell tet, tr;
+        static const i64 tet_pts[4][3] = { {0,0,0}, {12,0,0}, {0,12,0}, {0,0,12} };
+        u64 rc1 = brep_minkowski_make_convex_hull_i64(&tet, tet_pts, 4u);
+        BrepMinkPlane cuts[3] = { {1, 0, 0, -10}, {0, 1, 0, -10}, {0, 0, 1, -10} };
+        BrepMinkowskiReport rep;
+        u64 rc2 = (rc1 == BREP_OK) ? brep_minkowski_chamfer_poly(&ctx, &tr, &tet, cuts, 3ULL, &rep) : rc1;
+        bool ok = (rc2 == BREP_OK && tr.n_sheets == 1u && tr.sheets[0].euler_chi == 2 && tr.n_faces == 7u);
+        check_case("M19: Verified Polyhedron Chamfer Truncated Tet(12 -> 10)", ok, &rep, 284.0, 1e-4);
+        if (rc2 == BREP_OK) {
+            record_step(&tr, "M19_verified_chamfer_tet", "m19_verified_chamfer_tet.step", 284.0, 1e-4, 1, 1);
+            brep_shell_free(&tr);
+        }
+        if (rc1 == BREP_OK) brep_shell_free(&tet);
+    }
+
+    /* M20: Verified Polyhedral Hollow Shelling (Closed & Open-Top, cavity_sep certified!) */
+    {
+        BrepShell box, sh_cl, sh_op;
+        u64 rc_b = brep_make_box_i64(&box, 0, 0, 0, 12, 12, 12);
+        BrepMinkowskiReport rep_cl, rep_op;
+        u64 rc_cl = (rc_b == BREP_OK)
+                    ? brep_minkowski_shell_verified_poly_i64(&ctx, &sh_cl, &box, 2, 1,
+                                                             BREP_MINKP_METRIC_LINF, 0ULL, &rep_cl)
+                    : rc_b;
+        bool ok_cl = (rc_cl == BREP_OK && sh_cl.n_sheets == 2u);
+        check_case("M20a: Verified Hollow Shell Closed Box(12^3, wall=2)", ok_cl, &rep_cl, 1216.0, 1e-4);
+        if (rc_cl == BREP_OK) {
+            record_step(&sh_cl, "M20a_verified_shell_closed", "m20a_verified_shell_closed.step", 1216.0, 1e-4, 1, 2);
+            brep_shell_free(&sh_cl);
+        }
+
+        u64 rc_op = (rc_b == BREP_OK)
+                    ? brep_minkowski_shell_verified_poly_i64(&ctx, &sh_op, &box, 2, 1,
+                                                             BREP_MINKP_METRIC_LINF, 1ULL << 1, &rep_op)
+                    : rc_b;
+        bool ok_op = (rc_op == BREP_OK && sh_op.n_sheets == 1u && sh_op.sheets[0].euler_chi == 2);
+        check_case("M20b: Verified Hollow Shell Open-Top Box(12^3, wall=2)", ok_op, &rep_op, 1088.0, 1e-4);
+        if (rc_op == BREP_OK) {
+            record_step(&sh_op, "M20b_verified_shell_open_top", "m20b_verified_shell_open_top.step", 1088.0, 1e-4, 1, 1);
+            brep_shell_free(&sh_op);
+        }
+        if (rc_b == BREP_OK) brep_shell_free(&box);
+    }
+
+    /* M21: Live verified NativeBRepMinkowskiProd telemetry assertion */
+    {
+        bool x64_linked = false;
+#if defined(BREP_LINK_VERIFIED_X64_MINKP)
+        x64_linked = true;
+#elif defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__))
+        x64_linked = (leanqbe_brep_minkp_produce_erode_bsp != NULL);
+#endif
+        bool ok = (!x64_linked) || (ctx.x64_stats.mink_prod_calls > 0ULL);
+        check_case("M21: Live verified NativeBRepMinkowskiProd x86-64 telemetry > 0", ok, NULL, 0.0, 0.0);
+    }
+
+    /* M22a: [P1-1] Regression: r_s i128->i64 wraparound MUST fail closed in dilate_linf_i64 */
+    {
+        BrepBigRat rpts[4][3];
+        for (int i = 0; i < 4; i++)
+            for (int c = 0; c < 3; c++) br_init(&rpts[i][c]);
+        br_set_i64(&rpts[0][0],  1, 4); br_set_i64(&rpts[0][1], 0, 1); br_set_i64(&rpts[0][2], 0, 1);
+        br_set_i64(&rpts[1][0], 17, 4); br_set_i64(&rpts[1][1], 0, 1); br_set_i64(&rpts[1][2], 0, 1);
+        br_set_i64(&rpts[2][0],  1, 4); br_set_i64(&rpts[2][1], 4, 1); br_set_i64(&rpts[2][2], 0, 1);
+        br_set_i64(&rpts[3][0],  1, 4); br_set_i64(&rpts[3][1], 0, 1); br_set_i64(&rpts[3][2], 4, 1);
+        BrepShell rtet, out_bad;
+        u64 rc_t = brep_minkowski_make_convex_hull_rat(&rtet, rpts, 4u);
+        for (int i = 0; i < 4; i++)
+            for (int c = 0; c < 3; c++) br_clear(&rpts[i][c]);
+        BrepMinkowskiReport rep_bad;
+        i64 evil_r = (1LL << 62) + 1LL;
+        u64 rc_d = (rc_t == BREP_OK)
+                   ? brep_minkowski_dilate_linf_i64(&ctx, &out_bad, &rtet, evil_r, 1LL, &rep_bad)
+                   : rc_t;
+        bool ok = (rc_t == BREP_OK && rc_d == BREP_ERR_CERT_FAIL);
+        if (rc_d == BREP_OK) brep_shell_free(&out_bad);
+        if (rc_t == BREP_OK) brep_shell_free(&rtet);
+        check_case("M22a: [P1-1] dilate_linf_i64 fails closed on i128->i64 r_s wraparound", ok, NULL, 0.0, 0.0);
+    }
+
+    /* M22b: [P1-2] Regression: collapsed open-top cavity (wall=10 & wall=12 on z in [0,10]) MUST fail closed */
+    {
+        BrepShell plate, s10, s12;
+        u64 rc_p = brep_make_box_i64(&plate, 0, 0, 0, 100, 100, 10);
+        BrepMinkowskiReport rep10, rep12;
+        u64 rc10 = (rc_p == BREP_OK)
+                   ? brep_minkowski_shell_verified_poly_i64(&ctx, &s10, &plate, 10, 1,
+                                                            BREP_MINKP_METRIC_LINF, 1ULL << 1, &rep10)
+                   : rc_p;
+        u64 rc12 = (rc_p == BREP_OK)
+                   ? brep_minkowski_shell_verified_poly_i64(&ctx, &s12, &plate, 12, 1,
+                                                            BREP_MINKP_METRIC_LINF, 1ULL << 1, &rep12)
+                   : rc_p;
+        bool ok = (rc_p == BREP_OK && rc10 == BREP_ERR_DEGENERATE && rc12 == BREP_ERR_DEGENERATE);
+        if (rc10 == BREP_OK) brep_shell_free(&s10);
+        if (rc12 == BREP_OK) brep_shell_free(&s12);
+        if (rc_p == BREP_OK) brep_shell_free(&plate);
+        check_case("M22b: [P1-2] shell_verified_poly_i64 fails closed on collapsed open-top cavity", ok, NULL, 0.0, 0.0);
     }
 
     write_manifest();

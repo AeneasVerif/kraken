@@ -28,8 +28,9 @@ $(BUILD_DIR)/brep_profiles.o: brep_profiles.c brep_profiles.h brep_profiles_extr
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD_DIR)/brep_minkowski.o: brep_minkowski.c brep_minkowski.h brep_minkowski_poly.inc \
-  brep_minkowski_round.inc brep_minkowski_ops.inc brep_minkowski_step.inc \
-  brep_exact_core.h brep_tier0_proto.h
+  brep_minkowski_round.inc brep_minkowski_prod_proto.h brep_minkowski_prod_live.inc \
+  brep_minkowski_ops.inc brep_minkowski_step.inc \
+  brep_exact_core.h brep_tier0_proto.h brep_bsp3d_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

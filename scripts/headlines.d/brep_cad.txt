@@ -360,3 +360,44 @@ LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brepXf
 LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brepXformProdUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd.brepXformProdImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd.brepXformProdImg_ok
+# Phase 6 Wave P6-4 Verified Pure-GPR Exact Polyhedral Minkowski, Chamfer & Shelling Producer
+# (17 pure-GPR fns / 14 exports, closed brepMinkowskiProdUnit, dual-arch NativeBRepMinkowskiProd
+#  6,966 B x64 + 4,728 B AAPCS64, 0 relocations; all 118 public declarations carry in-file
+#  #assert_std3; all 37 headlines below verified audit_axioms --strict-std3 bad=0)
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkpSupportNorm_bounds
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkpBuildHspaceNodes_wf
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkpHspaceTree_toSet3_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_hspace_bsp_toSet3
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_erode_linf_closed_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_erode_l1_closed_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_erode_linf_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_erode_l1_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_erode_linf_sub_euclidean
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_dilate_box_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_dilate_conv_outer_set3
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_edge_chamfer_removes_edge
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_corner_chamfer_removes_corner
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_chamfer_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkpBuildShellNodes_wf
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_shell_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_shell_wall_thickness_linf
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdMath LeanQbe.T.Examples.BRep.Proofs.minkp_shell_cavity_sep_sound
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_support_norm_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_offset_plane_linf_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_check_offset_planes_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_check_hspace_bounds_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_build_hspace_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_produce_erode_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_produce_dilate_box_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_produce_dilate_conv_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_make_edge_chamfer_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_make_corner_chamfer_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_produce_chamfer_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_produce_shell_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_check_pt_in_eroded_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brep_minkp_check_shell_cavity_sep_wp
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brepMinkowskiProdSegCert
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brepMinkowskiProdMod_ok
+LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brepMinkowskiProdUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiProd.brepMinkowskiProdImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd.brepMinkowskiProdImg_ok
