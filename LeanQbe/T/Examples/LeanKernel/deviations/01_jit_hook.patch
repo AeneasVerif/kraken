@@ -1,7 +1,7 @@
-diff --git b/LeanQbe/T/Examples/LeanKernel/FullKernel.lean a/LeanQbe/T/Examples/LeanKernel/FullKernel.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/FullKernel.lean b/LeanQbe/T/Examples/LeanKernel/FullKernel.lean
 index 035508d2f..509b37e26 100644
---- b/LeanQbe/T/Examples/LeanKernel/FullKernel.lean
-+++ a/LeanQbe/T/Examples/LeanKernel/FullKernel.lean
+--- a/LeanQbe/T/Examples/LeanKernel/FullKernel.lean
++++ b/LeanQbe/T/Examples/LeanKernel/FullKernel.lean
 @@ -22,4 +22,5 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
  public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
  public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
@@ -432,10 +432,10 @@ index 035508d2f..509b37e26 100644
 +  let _ := @lkFkAccHook_fns_wf
    let _ := @lkFkTcEngine_fns_wf
    let _ := @lkFkIndLayer_fns_wf
-diff --git b/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean a/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean b/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean
 index b6e1a8c02..c194f9412 100644
---- b/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean
-+++ a/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean
+--- a/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean
++++ b/LeanQbe/T/Examples/LeanKernel/FullKernelElf.lean
 @@ -74,13 +74,13 @@ structure FullKernelObjSpec where
 
  /-- Modular 3-object full-kernel layout (`lk_rt_core_env.o`, `lk_tc_engine.o`,
@@ -468,10 +468,10 @@ index b6e1a8c02..c194f9412 100644
 +  , "lk_cpp0_accel_hooks_init", "lk_cpp0_mk_res_ok_pair_expr"
    ]
 
-diff --git b/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean a/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean b/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean
 index 1695a252d..14c3b8485 100644
---- b/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean
-+++ a/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean
+--- a/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean
++++ b/LeanQbe/T/Examples/LeanKernel/SingleFile/Kernel.lean
 @@ -22,6 +22,8 @@ public import LeanQbe.T.Examples.LeanKernel.Env.Inductive
  public import LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
  public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
@@ -1444,11 +1444,11 @@ index 1695a252d..14c3b8485 100644
 +  let _ := @lkSfAccHookMod_checkAcyclic
    let _ := @lkSfRtLiveNames_nodup
    trivial
-diff --git b/LeanQbe/T/Examples/LeanKernel/TypeChecker/AccelHook.lean a/LeanQbe/T/Examples/LeanKernel/TypeChecker/AccelHook.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/TypeChecker/AccelHook.lean b/LeanQbe/T/Examples/LeanKernel/TypeChecker/AccelHook.lean
 new file mode 100644
 index 000000000..0c7f22bf0
 --- /dev/null
-+++ a/LeanQbe/T/Examples/LeanKernel/TypeChecker/AccelHook.lean
++++ b/LeanQbe/T/Examples/LeanKernel/TypeChecker/AccelHook.lean
 @@ -0,0 +1,465 @@
 +/-
 +Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
@@ -1915,10 +1915,10 @@ index 000000000..0c7f22bf0
 +end
 +
 +end LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
-diff --git b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean
 index 1e02021ad..da8f1074e 100644
---- b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean
-+++ a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean
+--- a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean
++++ b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Engine.lean
 @@ -12,4 +12,5 @@ public import LeanQbe.T.MainLinkSccAuto
  public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
  public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
@@ -2020,10 +2020,10 @@ index 1e02021ad..da8f1074e 100644
 +  let _ := @lkTcEngineLive_fns_wf
    let _ := @lkTcEngineSccMod_checkSccOrder
    trivial
-diff --git b/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean a/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean b/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean
 index aff6636a3..d101cfd0f 100644
---- b/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean
-+++ a/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean
+--- a/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean
++++ b/LeanQbe/T/Examples/LeanKernel/TypeChecker/State.lean
 @@ -29,4 +29,5 @@ public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
  public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
  public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
@@ -2238,10 +2238,10 @@ index aff6636a3..d101cfd0f 100644
 +  let _ := @lkTcAccelNoopAsDispatch_wf
    trivial
 
-diff --git b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean
+diff --git a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean
 index 39eb6ddc8..977eb2b08 100644
---- b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean
-+++ a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean
+--- a/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean
++++ b/LeanQbe/T/Examples/LeanKernel/TypeChecker/Whnf.lean
 @@ -97,5 +97,5 @@ static inline expected<optional<expr>, KernelErr> tc_reduce_recursor_ext(
  }
 

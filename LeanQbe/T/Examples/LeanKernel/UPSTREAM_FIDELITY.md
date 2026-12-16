@@ -97,7 +97,7 @@
 *Header abstractions (`lk_object_ref.hpp`):* `object_ref`, `option_ref`, `pair_ref`, `string_ref`, `array_ref`, `scoped_obj_ref`, `rt_ref`.
 
 
-#### `Runtime/ContainersCpp.lean` (1 fns) — vs `src/util/rb_map.h`
+#### `Runtime/ContainersCpp.lean` (1 fn) — vs `src/util/rb_map.h`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
 |---|---|---|---|---|
@@ -199,7 +199,7 @@
 ### 2.3 `Env/` (`10` Files, `360` Compiled Functions — incl. `Quot`, `AddDecl`, `Inductive`, `InductiveNested`)
 
 
-#### `Env/C0pp1Prelude.lean` (1 fns) — vs `src/runtime/object_ref.h`, `src/kernel/replace_fn.cpp`
+#### `Env/C0pp1Prelude.lean` (1 fn) — vs `src/runtime/object_ref.h`, `src/kernel/replace_fn.cpp`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
 |---|---|---|---|---|
@@ -392,6 +392,8 @@
 | *(no upstream counterpart — untrusted `LKSF` binary declaration stream decoder)* | Bottom-up flat `LKSF` `Name`/`Level`/`Expr`/`Declaration` decoder into `LkRuntime` | `lk_sf_cur_u8`, `lk_sf_cur_u32`, `lk_sf_cur_u64`, `lk_sf_free_obj_array`, `lk_sf_alloc_zero_u64s`, `lk_sf_dec_string`, `lk_sf_dec_idx_list`, `lk_sf_dec_names`, `lk_sf_dec_levels`, `lk_sf_dec_nat_limbs_expr`, `lk_sf_dec_expr_one`, `lk_sf_dec_exprs`, `lk_sf_dec_hints`, `lk_sf_dec_cval`, `lk_sf_dec_indtype`, `lk_sf_dec_decl_one`, `lk_sf_decode_file` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]` |
 | *(no upstream counterpart — caller-owned trusted `LKMV` Mode-V config decoder)* | Bounds-checked `LKMV` trigger/head/pin decoder (`ins[1]`, never from untrusted `LKSF`) | `lk_sf_dec_pin_one`, `lk_sf_free_mode_v_spec`, `lk_sf_opt_table_get`, `lk_sf_dec_mode_v_spec`, `lk_sf_decode_mode_v_blob` | `Deviation` | `[DIV-ACCEL]`, `[DIV-ALLOC]` |
 
+*Note on `01_jit_hook.patch` reachability:* Reverting `deviations/01_jit_hook.patch` severs all callers in `SingleFile/Kernel.lean` (removing `lkWpHookMod.fns`, `lk_sf_check_expr_std3`, `lk_sf_verify_env_pinned`, `lk_sf_corevm_exec_cb`, and `lk_sf_decode_mode_v_blob` from `lkSfFullMod` reachability), leaving those 12 Mode-V/ProofGate/`LKMV` helpers in `SingleFile/Decode.lean` unlinked/dead rather than deleting them from `Decode.lean`.
+
 
 #### `SingleFile/Kernel.lean` (44 fns) — Zero-`UpstreamEnv` single-file kernel assembly (pure checking + reversible Mode-V hook wiring)
 
@@ -413,7 +415,7 @@ No divergence from upstream Lean `4.38.0` (`6cb9bf8b09`) semantics is permitted 
 
 1. **`[DIV-EXN]` — Value-returned errors instead of C++ exceptions:**
    - C0/`c0++1` has no C++ exception unwinding. Internal functions return `expected<T, KernelErr>` (`TRY` / `TRY_VOID`) and expose `u64`/`u32` + `LkKernelDiag` (`tc->diag`) at the `extern "C"` boundary (`Env/Quot.lean`, `TypeChecker/State.lean`).
-   - Error tags `LK_ERR_UNKNOWN_CONSTANT = 1u` .. `LK_ERR_FUEL = 17u` plus `LK_IND_ERR_*` map 1-to-1 to upstream `Kernel.Exception` constructor tags `0..16` (`src/kernel/kernel_exception.h:14-217`), verified across all reachable tags (`0..7`, `9..16`) in `DIFF_FUZZ_438_REPORT.md` (with `D3` dup-ctor -> tag `12`, `D4` split mvar/fvar -> tags `3`/`4`, and `D5` `IO.CancelToken` -> tag `16` all closed on `88dfc8fd4`).
+   - Canonical ABI error codes in `Env/Quot.lean:116-132` (`LK_ERR_UNKNOWN_CONSTANT = 1u` .. `LK_ERR_INTERRUPTED = 17u`, i.e., `+1` of upstream `Kernel.Exception` constructor tags `0..16`, `src/kernel/kernel_exception.h:14-217`) are distinct from `TypeChecker/State.lean:153-169`'s internal TC codes (`14u = LK_ERR_DEEP_RECURSION`, `15u = LK_ERR_OOM`, `16u = LK_ERR_NAT_TOO_BIG`, `17u = LK_ERR_FUEL`), which are remapped to canonical ABI codes by `lk_fk_tc_err_to_ad_err` (`FullKernel.lean:270-287`) and `lk_sf_tc_err_to_ad_err` (`SingleFile/Kernel.lean:502-519`), alongside `LK_IND_ERR_*` remapping. All reachable upstream tags (`0..7`, `9..16`) are verified in `DIFF_FUZZ_438_REPORT.md` (with `D3` dup-ctor -> tag `12`, `D4` split mvar/fvar -> tags `3`/`4`, and `D5` `IO.CancelToken` -> tag `16` all closed on `88dfc8fd4`).
    - **Honest scope limitation:** `LkKernelDiag` records `{err, expr1, expr2, name}` and constructor tags rather than constructing upstream `sstream` pretty-printed error messages. `Env/Environment.lean` also enforces cache-distrusting O(DAG) structural ingress checks (`lk_expr_check_structural`, `lk_level_check_structural`) that reject forged AST bitflags or non-canonical MPZs (`TCB-P0-2`, `R169`) before type-checking, and `lk_env_contains` fails closed (`1u`) on unforced foreign `ImportedTree.lazy` thunks.
 
 2. **`[DIV-FUEL]` — Explicit recursion-depth and fuel bounds:**

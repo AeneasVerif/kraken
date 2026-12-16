@@ -370,13 +370,31 @@ def check_deviations(
         if "@@ " not in txt or ("--- " not in txt) or ("+++ " not in txt):
             errors.append(f"{rel}: not a valid unified diff (missing ---/+++/@@ headers)")
             continue
+        targets_checked = 0
+        in_file_hdr = False
         for ln in txt.splitlines():
-            if ln.startswith("+++ b/"):
-                target = repo_root / ln[6:].strip()
-                if not target.is_file():
+            if ln.startswith("diff --git "):
+                in_file_hdr = True
+                continue
+            if ln.startswith("@@ "):
+                in_file_hdr = False
+                continue
+            if in_file_hdr or ln.startswith("+++ "):
+                if ln.startswith("+++ a/"):
                     errors.append(
-                        f"{rel}: patch target `{ln[6:].strip()}` does not exist in repository"
+                        f"{rel}: reversed diff header `{ln}` (expected canonical `+++ b/...`)"
                     )
+                elif ln.startswith("+++ b/"):
+                    targets_checked += 1
+                    target = repo_root / ln[6:].strip()
+                    if not target.is_file():
+                        errors.append(
+                            f"{rel}: patch target `{ln[6:].strip()}` does not exist in repository"
+                        )
+        if targets_checked == 0:
+            errors.append(
+                f"{rel}: 0 canonical `+++ b/...` patch targets verified (vacuous diff)"
+            )
         if verify_revert:
             proc = subprocess.run(
                 ["git", "-C", str(repo_root), "apply", "--check", "-R", str(patch)],

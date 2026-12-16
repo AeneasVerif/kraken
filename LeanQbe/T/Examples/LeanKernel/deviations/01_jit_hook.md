@@ -2,7 +2,7 @@
 
 - **Pinned upstream baseline:** Lean `4.38.0-nightly-2026-12-07` (`6cb9bf8b09f224acd014db1b28f06c7608bc102b`)
 - **Port baseline:** `leanqbe` commit `88dfc8fd4`
-- **Reversible patch:** `LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch` (`97,473 B < 102,400 B`, SHA-256 `130ae50cf5a1f8d9d39e7eb939db1c7b4e6646755fd84e4230c2c9cdd7861fea`)
+- **Reversible patch:** `LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch` (`97,473 B < 102,400 B`, SHA-256 `45e0a1b4a39c7953dccb8c1cbc2d96a5d26158f7fffc0ccbf1ae9838c0f8ab46`)
 - **Cross-reference:** `LeanQbe/T/Examples/LeanKernel/UPSTREAM_FIDELITY.md` (Section 3, `[DIV-ACCEL]`)
 
 ---
