@@ -25,6 +25,27 @@ void lean_initialize();
 void lean_init_task_manager();
 void lean_finalize_task_manager();
 void lean_io_mark_end_initialization();
+lean_object* lean_name_mk_string(lean_object* pre, lean_object* s);
+lean_object* lean_level_mk_succ(lean_object* u);
+lean_object* lean_level_mk_max(lean_object* u, lean_object* v);
+lean_object* lean_level_mk_param(lean_object* n);
+lean_object* lean_expr_mk_bvar(lean_object* idx);
+lean_object* lean_expr_mk_sort(lean_object* lvl);
+lean_object* lean_expr_mk_const(lean_object* nm, lean_object* lvls);
+lean_object* lean_expr_mk_app(lean_object* fn, lean_object* arg);
+lean_object* lean_expr_mk_forall(lean_object* n, lean_object* d, lean_object* b, uint8_t bi);
+lean_object* lean_expr_mk_lit(lean_object* lit);
+lean_object* lean_mk_axiom_val(
+    lean_object* name, lean_object* lparams, lean_object* type, uint8_t is_unsafe);
+lean_object* lean_mk_definition_val(
+    lean_object* name, lean_object* lparams, lean_object* type, lean_object* value,
+    lean_object* hints, uint8_t safety, lean_object* all);
+lean_object* lean_mk_inductive_type(
+    lean_object* name, lean_object* type, lean_object* ctors,
+    uint8_t is_impredicative, uint8_t is_k, uint8_t has_projections,
+    uint8_t has_eta, uint8_t has_large_elim);
+lean_object* lean_mk_inductive_decl(
+    lean_object* lparams, lean_object* nparams, lean_object* types, uint8_t is_unsafe);
 }
 
 static int g_failures = 0;
@@ -72,7 +93,7 @@ struct LObj {
   }
 };
 
-/* Minimal Lean 4 AST builders (exact Lean 4.38.0 constructor layouts). */
+/* Real Lean 4.38.0 AST builders via `libleanshared.so` (exact upstream hashes & layouts). */
 static lean_object* mk_nil() { return lean_box(0); }
 static lean_object* mk_cons(lean_object* h, lean_object* t) {
   lean_object* c = lean_alloc_ctor(1, 2, 0);
@@ -85,177 +106,32 @@ static lean_object* mk_list2(lean_object* a, lean_object* b) {
   return mk_cons(a, mk_cons(b, mk_nil()));
 }
 
-static uint64_t mix_hash(uint64_t h, uint64_t k) {
-  uint64_t m = 0xc6a4a7935bd1e995ULL;
-  k *= m;
-  k ^= k >> 47;
-  k *= m;
-  h ^= k;
-  h *= m;
-  return h;
-}
-static uint64_t str_hash(const char* s) {
-  uint64_t h = 11;
-  for (const unsigned char* p = (const unsigned char*)s; *p; p++) h = mix_hash(h, *p);
-  return h;
-}
-static uint64_t name_hash_val(lean_object* nm) {
-  if (lean_is_scalar(nm)) return 1723ULL;
-  return lean_ctor_get_uint64(nm, 2 * sizeof(void*));
-}
 static lean_object* mk_name_str(lean_object* pre, const char* s) {
-  uint64_t h = mix_hash(name_hash_val(pre), str_hash(s));
-  lean_object* o = lean_alloc_ctor(1, 2, 8);
-  lean_ctor_set(o, 0, pre);
-  lean_ctor_set(o, 1, lean_mk_string(s));
-  lean_ctor_set_uint64(o, 2 * sizeof(void*), h);
-  return o;
+  return lean_name_mk_string(pre, lean_mk_string(s));
 }
 static lean_object* mk_n1(const char* s) { return mk_name_str(lean_box(0), s); }
 static lean_object* mk_n2(const char* a, const char* b) { return mk_name_str(mk_n1(a), b); }
 
-static uint64_t lvl_data(lean_object* l) {
-  if (lean_is_scalar(l)) return 0ULL;
-  unsigned tag = lean_obj_tag(l);
-  unsigned nobjs = (tag == 1 || tag == 4 || tag == 5) ? 1u : 2u;
-  return lean_ctor_get_uint64(l, nobjs * sizeof(void*));
-}
-static uint64_t pack_lvl_data(uint32_t h, uint32_t depth, bool has_mvar, bool has_param) {
-  uint64_t d = (uint64_t)h;
-  d |= ((uint64_t)(has_mvar ? 1u : 0u)) << 32;
-  d |= ((uint64_t)(has_param ? 1u : 0u)) << 33;
-  d |= ((uint64_t)(depth & 0xFFFFFFu)) << 40;
-  return d;
-}
 static lean_object* mk_lvl_zero() { return lean_box(0); }
-static lean_object* mk_lvl_succ(lean_object* u) {
-  uint64_t ud = lvl_data(u);
-  uint32_t h = (uint32_t)mix_hash(2243ULL, (uint32_t)ud);
-  uint32_t dep = (uint32_t)((ud >> 40) + 1u);
-  lean_object* o = lean_alloc_ctor(1, 1, 8);
-  lean_ctor_set(o, 0, u);
-  lean_ctor_set_uint64(o, sizeof(void*), pack_lvl_data(h, dep, (ud >> 32) & 1, (ud >> 33) & 1));
-  return o;
-}
-static lean_object* mk_lvl_max(lean_object* u, lean_object* v) {
-  uint64_t ud = lvl_data(u), vd = lvl_data(v);
-  uint32_t h = (uint32_t)mix_hash(mix_hash(2251ULL, (uint32_t)ud), (uint32_t)vd);
-  uint32_t du = (uint32_t)(ud >> 40), dv = (uint32_t)(vd >> 40);
-  uint32_t dep = (du > dv ? du : dv) + 1u;
-  lean_object* o = lean_alloc_ctor(2, 2, 8);
-  lean_ctor_set(o, 0, u);
-  lean_ctor_set(o, 1, v);
-  lean_ctor_set_uint64(o, 2 * sizeof(void*),
-                       pack_lvl_data(h, dep, ((ud | vd) >> 32) & 1, ((ud | vd) >> 33) & 1));
-  return o;
-}
-static lean_object* mk_lvl_param(lean_object* nm) {
-  uint32_t h = (uint32_t)mix_hash(2239ULL, name_hash_val(nm));
-  lean_object* o = lean_alloc_ctor(4, 1, 8);
-  lean_ctor_set(o, 0, nm);
-  lean_ctor_set_uint64(o, sizeof(void*), pack_lvl_data(h, 0, false, true));
-  return o;
-}
+static lean_object* mk_lvl_succ(lean_object* u) { return lean_level_mk_succ(u); }
+static lean_object* mk_lvl_max(lean_object* u, lean_object* v) { return lean_level_mk_max(u, v); }
+static lean_object* mk_lvl_param(lean_object* nm) { return lean_level_mk_param(nm); }
 
-static uint64_t expr_data(lean_object* e) {
-  return lean_ctor_get_uint64(e, lean_ctor_num_objs(e) * sizeof(void*));
-}
-static uint64_t pack_expr_data(uint32_t h, uint32_t approx_d, bool has_fvar, bool has_emvar,
-                               bool has_lmvar, bool has_lparam, uint32_t loose, uint8_t bi = 0) {
-  uint64_t d = (uint64_t)h;
-  d |= ((uint64_t)(approx_d & 0xFFu)) << 32;
-  d |= ((uint64_t)(has_fvar ? 1u : 0u)) << 40;
-  d |= ((uint64_t)(has_emvar ? 1u : 0u)) << 41;
-  d |= ((uint64_t)(has_lmvar ? 1u : 0u)) << 42;
-  d |= ((uint64_t)(has_lparam ? 1u : 0u)) << 43;
-  d |= ((uint64_t)(loose & 0xFFFFFu)) << 44;
-  (void)bi;
-  return d;
-}
-static lean_object* mk_bvar(uint64_t idx) {
-  lean_object* o = lean_alloc_ctor(0, 1, 8);
-  lean_ctor_set(o, 0, lean_box(idx));
-  lean_ctor_set_uint64(o, sizeof(void*),
-                       pack_expr_data((uint32_t)mix_hash(7ULL, idx), 0, false, false, false, false,
-                                      (uint32_t)(idx + 1)));
-  return o;
-}
-static lean_object* mk_sort(lean_object* u) {
-  uint64_t ud = lvl_data(u);
-  lean_object* o = lean_alloc_ctor(3, 1, 8);
-  lean_ctor_set(o, 0, u);
-  lean_ctor_set_uint64(o, sizeof(void*),
-                       pack_expr_data((uint32_t)mix_hash(13ULL, (uint32_t)ud), 0, false, false,
-                                      (ud >> 32) & 1, (ud >> 33) & 1, 0));
-  return o;
-}
+static lean_object* mk_bvar(uint64_t idx) { return lean_expr_mk_bvar(lean_box(idx)); }
+static lean_object* mk_sort(lean_object* u) { return lean_expr_mk_sort(u); }
 static lean_object* mk_const(lean_object* nm, lean_object* ls) {
-  bool lm = false, lp = false;
-  uint64_t h = mix_hash(17ULL, name_hash_val(nm));
-  for (lean_object* cur = ls; !lean_is_scalar(cur); cur = lean_ctor_get(cur, 1)) {
-    uint64_t ld = lvl_data(lean_ctor_get(cur, 0));
-    h = mix_hash(h, (uint32_t)ld);
-    lm |= ((ld >> 32) & 1) != 0;
-    lp |= ((ld >> 33) & 1) != 0;
-  }
-  lean_object* o = lean_alloc_ctor(4, 2, 8);
-  lean_ctor_set(o, 0, nm);
-  lean_ctor_set(o, 1, ls);
-  lean_ctor_set_uint64(o, 2 * sizeof(void*), pack_expr_data((uint32_t)h, 0, false, false, lm, lp, 0));
-  return o;
+  return lean_expr_mk_const(nm, ls);
 }
 static lean_object* mk_app(lean_object* fn, lean_object* arg) {
-  uint64_t fd = expr_data(fn), ad = expr_data(arg);
-  uint32_t dep = (uint32_t)(((fd >> 32) & 0xFFu) > ((ad >> 32) & 0xFFu) ? ((fd >> 32) & 0xFFu)
-                                                                         : ((ad >> 32) & 0xFFu));
-  if (dep < 255u) dep++;
-  uint32_t l1 = (uint32_t)(fd >> 44), l2 = (uint32_t)(ad >> 44);
-  uint32_t loose = l1 > l2 ? l1 : l2;
-  uint64_t d = pack_expr_data((uint32_t)mix_hash(mix_hash(19ULL, (uint32_t)fd), (uint32_t)ad), dep,
-                              ((fd | ad) >> 40) & 1, ((fd | ad) >> 41) & 1, ((fd | ad) >> 42) & 1,
-                              ((fd | ad) >> 43) & 1, loose);
-  lean_object* o = lean_alloc_ctor(5, 2, 8);
-  lean_ctor_set(o, 0, fn);
-  lean_ctor_set(o, 1, arg);
-  lean_ctor_set_uint64(o, 2 * sizeof(void*), d);
-  return o;
-}
-static lean_object* mk_lam_or_pi(unsigned tag, lean_object* bn, lean_object* ty, lean_object* bd,
-                                 uint8_t bi = 0) {
-  uint64_t td = expr_data(ty), bdd = expr_data(bd);
-  uint32_t dep = (uint32_t)(((td >> 32) & 0xFFu) > ((bdd >> 32) & 0xFFu) ? ((td >> 32) & 0xFFu)
-                                                                          : ((bdd >> 32) & 0xFFu));
-  if (dep < 255u) dep++;
-  uint32_t lt = (uint32_t)(td >> 44);
-  uint32_t lb = (uint32_t)(bdd >> 44);
-  if (lb > 0u) lb--;
-  uint32_t loose = lt > lb ? lt : lb;
-  uint64_t d = pack_expr_data(
-      (uint32_t)mix_hash(mix_hash(tag == 6 ? 23ULL : 29ULL, (uint32_t)td), (uint32_t)bdd), dep,
-      ((td | bdd) >> 40) & 1, ((td | bdd) >> 41) & 1, ((td | bdd) >> 42) & 1,
-      ((td | bdd) >> 43) & 1, loose);
-  lean_object* o = lean_alloc_ctor(tag, 3, 9);
-  lean_ctor_set(o, 0, bn);
-  lean_ctor_set(o, 1, ty);
-  lean_ctor_set(o, 2, bd);
-  lean_ctor_set_uint64(o, 3 * sizeof(void*), d);
-  lean_ctor_set_uint8(o, 3 * sizeof(void*) + 8, bi);
-  return o;
-}
-static lean_object* mk_lam(lean_object* bn, lean_object* ty, lean_object* bd, uint8_t bi = 0) {
-  return mk_lam_or_pi(6, bn, ty, bd, bi);
+  return lean_expr_mk_app(fn, arg);
 }
 static lean_object* mk_pi(lean_object* bn, lean_object* ty, lean_object* bd, uint8_t bi = 0) {
-  return mk_lam_or_pi(7, bn, ty, bd, bi);
+  return lean_expr_mk_forall(bn, ty, bd, bi);
 }
 static lean_object* mk_nat_lit_expr(uint64_t n) {
   lean_object* lit = lean_alloc_ctor(0, 1, 0);
   lean_ctor_set(lit, 0, lean_box(n));
-  lean_object* o = lean_alloc_ctor(9, 1, 8);
-  lean_ctor_set(o, 0, lit);
-  lean_ctor_set_uint64(o, sizeof(void*),
-                       pack_expr_data((uint32_t)mix_hash(37ULL, n), 0, false, false, false, false, 0));
-  return o;
+  return lean_expr_mk_lit(lit);
 }
 
 static lean_object* mk_cval(lean_object* nm, lean_object* lps, lean_object* ty) {
@@ -267,9 +143,7 @@ static lean_object* mk_cval(lean_object* nm, lean_object* lps, lean_object* ty) 
 }
 static lean_object* mk_ax_decl(lean_object* nm, lean_object* lps, lean_object* ty,
                                bool is_unsafe = false) {
-  lean_object* v = lean_alloc_ctor(0, 1, 1);
-  lean_ctor_set(v, 0, mk_cval(nm, lps, ty));
-  lean_ctor_set_uint8(v, sizeof(void*), is_unsafe ? 1u : 0u);
+  lean_object* v = lean_mk_axiom_val(nm, lps, ty, is_unsafe ? 1u : 0u);
   lean_object* d = lean_alloc_ctor(0, 1, 0);
   lean_ctor_set(d, 0, v);
   return d;
@@ -277,12 +151,8 @@ static lean_object* mk_ax_decl(lean_object* nm, lean_object* lps, lean_object* t
 static lean_object* mk_defn_decl(lean_object* nm, lean_object* lps, lean_object* ty,
                                  lean_object* val, uint8_t safety = 1u) {
   lean_inc(nm);
-  lean_object* v = lean_alloc_ctor(0, 4, 1);
-  lean_ctor_set(v, 0, mk_cval(nm, lps, ty));
-  lean_ctor_set(v, 1, val);
-  lean_ctor_set(v, 2, lean_box(1)); // ReducibilityHints.abbrev
-  lean_ctor_set(v, 3, mk_list1(nm));
-  lean_ctor_set_uint8(v, 4 * sizeof(void*), safety);
+  lean_object* v =
+      lean_mk_definition_val(nm, lps, ty, val, lean_box(1), safety, mk_list1(nm));
   lean_object* d = lean_alloc_ctor(1, 1, 0);
   lean_ctor_set(d, 0, v);
   return d;
@@ -316,28 +186,22 @@ static lean_object* mk_ctor_decl(lean_object* nm, lean_object* ty) {
   lean_ctor_set(c, 1, ty);
   return c;
 }
-static lean_object* mk_ind_type(lean_object* nm, lean_object* ty, lean_object* ctors) {
-  /* Lean 4.38.0 InductiveType: 3 objs + 5 scalar bytes (all 0 for fresh decl). */
-  lean_object* o = lean_alloc_ctor(0, 3, 5);
-  lean_ctor_set(o, 0, nm);
-  lean_ctor_set(o, 1, ty);
-  lean_ctor_set(o, 2, ctors);
-  for (unsigned i = 0; i < 5u; i++) lean_ctor_set_uint8(o, 3 * sizeof(void*) + i, 0u);
-  return o;
+static lean_object* mk_ind_type(lean_object* nm, lean_object* ty, lean_object* ctors,
+                                bool is_impred = false, bool is_k = false,
+                                bool has_proj = false, bool has_eta = false,
+                                bool has_large_elim = false) {
+  return lean_mk_inductive_type(nm, ty, ctors, is_impred ? 1u : 0u, is_k ? 1u : 0u,
+                                has_proj ? 1u : 0u, has_eta ? 1u : 0u,
+                                has_large_elim ? 1u : 0u);
 }
 static lean_object* mk_ind_decl(lean_object* lps, uint64_t nparams, lean_object* types,
                                 bool is_unsafe = false) {
-  lean_object* d = lean_alloc_ctor(6, 3, 1);
-  lean_ctor_set(d, 0, lps);
-  lean_ctor_set(d, 1, lean_box(nparams));
-  lean_ctor_set(d, 2, types);
-  lean_ctor_set_uint8(d, 3 * sizeof(void*), is_unsafe ? 1u : 0u);
-  return d;
+  return lean_mk_inductive_decl(lps, lean_box(nparams), types, is_unsafe ? 1u : 0u);
 }
 
 /* Helper runtime bundle owning a 64 MB slab. */
 struct LkTestRt {
-  LkFkRtBuf rt;
+  LkFkRuntimeBuf rt;
   void* slab;
   static constexpr size_t SLAB_SZ = 64u * 1024u * 1024u;
   LkTestRt() : slab(nullptr) {
@@ -372,14 +236,17 @@ struct LkTestRt {
 static void add_std_prelude(LkTestRt& tr, LkFkTcStateBuf* st) {
   // inductive False : Prop
   {
-    LObj d(mk_ind_decl(mk_nil(), 0, mk_list1(mk_ind_type(mk_n1("False"), mk_sort(mk_lvl_zero()), mk_nil()))));
+    LObj d(mk_ind_decl(
+        mk_nil(), 0,
+        mk_list1(mk_ind_type(mk_n1("False"), mk_sort(mk_lvl_zero()), mk_nil()))));
     CHECK(tr.add_decl(st, d.p, 1u) == 0u, "add False");
   }
   // inductive True : Prop | intro : True
   {
     LObj c(mk_ctor_decl(mk_n2("True", "intro"), mk_const(mk_n1("True"), mk_nil())));
-    LObj d(mk_ind_decl(mk_nil(), 0,
-                       mk_list1(mk_ind_type(mk_n1("True"), mk_sort(mk_lvl_zero()), mk_list1(c.release())))));
+    LObj d(mk_ind_decl(
+        mk_nil(), 0,
+        mk_list1(mk_ind_type(mk_n1("True"), mk_sort(mk_lvl_zero()), mk_list1(c.release())))));
     CHECK(tr.add_decl(st, d.p, 1u) == 0u, "add True");
   }
   // inductive Eq.{u} {α : Sort u} (a : α) : α → Prop | refl : Eq a a
@@ -420,14 +287,16 @@ static void add_std_prelude(LkTestRt& tr, LkFkTcStateBuf* st) {
   }
   // inductive Nonempty.{u} (α : Sort u) : Prop | intro : α → Nonempty α
   {
-    lean_object* ne_ty = mk_pi(mk_n1("α"), mk_sort(mk_lvl_param(mk_n1("u"))), mk_sort(mk_lvl_zero()));
+    lean_object* ne_ty =
+        mk_pi(mk_n1("α"), mk_sort(mk_lvl_param(mk_n1("u"))), mk_sort(mk_lvl_zero()));
     lean_object* intro_ty = mk_pi(
         mk_n1("α"), mk_sort(mk_lvl_param(mk_n1("u"))),
         mk_pi(mk_n1("val"), mk_bvar(0),
               mk_app(mk_const(mk_n1("Nonempty"), mk_list1(mk_lvl_param(mk_n1("u")))), mk_bvar(1))));
     lean_object* c = mk_ctor_decl(mk_n2("Nonempty", "intro"), intro_ty);
     LObj d(mk_ind_decl(mk_list1(mk_n1("u")), 1,
-                       mk_list1(mk_ind_type(mk_n1("Nonempty"), ne_ty, mk_list1(c)))));
+                       mk_list1(mk_ind_type(mk_n1("Nonempty"), ne_ty, mk_list1(c),
+                                            /*is_impred=*/true))));
     CHECK(tr.add_decl(st, d.p, 1u) == 0u, "add Nonempty");
   }
   // quotDecl
@@ -442,8 +311,9 @@ static void add_std_prelude(LkTestRt& tr, LkFkTcStateBuf* st) {
         mk_pi(mk_n1("b"), mk_sort(mk_lvl_zero()),
               mk_pi(mk_n1("h"),
                     mk_app(mk_app(mk_const(mk_n1("Iff"), mk_nil()), mk_bvar(1)), mk_bvar(0)),
-                    mk_app(mk_app(mk_app(mk_const(mk_n1("Eq"), mk_list1(mk_lvl_succ(mk_lvl_zero()))),
-                                         mk_sort(mk_lvl_zero())),
+                    mk_app(mk_app(mk_app(
+                                      mk_const(mk_n1("Eq"), mk_list1(mk_lvl_succ(mk_lvl_zero()))),
+                                      mk_sort(mk_lvl_zero())),
                                   mk_bvar(2)),
                            mk_bvar(1)))));
     LObj d(mk_ax_decl(mk_n1("propext"), mk_nil(), pty));
@@ -451,20 +321,24 @@ static void add_std_prelude(LkTestRt& tr, LkFkTcStateBuf* st) {
   }
   // axiom Quot.sound.{u}
   {
-    lean_object* r_ty = mk_pi(mk_n1("a"), mk_bvar(0), mk_pi(mk_n1("b"), mk_bvar(1), mk_sort(mk_lvl_zero())));
+    lean_object* r_ty =
+        mk_pi(mk_n1("a"), mk_bvar(0), mk_pi(mk_n1("b"), mk_bvar(1), mk_sort(mk_lvl_zero())));
     lean_object* q_ty = mk_app(mk_app(mk_const(mk_n1("Quot"), mk_list1(mk_lvl_param(mk_n1("u")))),
                                       mk_bvar(4)),
                                mk_bvar(3));
     lean_object* mk_a = mk_app(
-        mk_app(mk_app(mk_const(mk_n2("Quot", "mk"), mk_list1(mk_lvl_param(mk_n1("u")))), mk_bvar(4)),
+        mk_app(mk_app(mk_const(mk_n2("Quot", "mk"), mk_list1(mk_lvl_param(mk_n1("u")))),
+                      mk_bvar(4)),
                mk_bvar(3)),
         mk_bvar(2));
     lean_object* mk_b = mk_app(
-        mk_app(mk_app(mk_const(mk_n2("Quot", "mk"), mk_list1(mk_lvl_param(mk_n1("u")))), mk_bvar(4)),
+        mk_app(mk_app(mk_const(mk_n2("Quot", "mk"), mk_list1(mk_lvl_param(mk_n1("u")))),
+                      mk_bvar(4)),
                mk_bvar(3)),
         mk_bvar(1));
     lean_object* eq_lvl = mk_lvl_max(mk_lvl_succ(mk_lvl_zero()), mk_lvl_param(mk_n1("u")));
-    lean_object* eq_ab = mk_app(mk_app(mk_app(mk_const(mk_n1("Eq"), mk_list1(eq_lvl)), q_ty), mk_a), mk_b);
+    lean_object* eq_ab =
+        mk_app(mk_app(mk_app(mk_const(mk_n1("Eq"), mk_list1(eq_lvl)), q_ty), mk_a), mk_b);
     lean_object* qsty = mk_pi(
         mk_n1("α"), mk_sort(mk_lvl_param(mk_n1("u"))),
         mk_pi(mk_n1("r"), r_ty,
@@ -489,7 +363,7 @@ static void add_std_prelude(LkTestRt& tr, LkFkTcStateBuf* st) {
 
 /* Suite 1: Incremental `add_decl`, mutual inductive, `EnvPinned` cache, fast path & benchmark. */
 static void run_suite_incremental_and_bench() {
-  printf("=== Suite 1: Incremental std3Clean, Mutual Inductive, EnvPinned, & Fast-Path Bench ===\n");
+  printf("=== Suite 1: Incremental std3Clean, Mutual Inductive, EnvPinned, & Fast-Path ===\n");
   LkTestRt tr;
   LkFkEnvBuf env;
   LkFkTcStateBuf st;
@@ -575,8 +449,14 @@ static void run_suite_incremental_and_bench() {
     lean_object* c_s = mk_ctor_decl(
         mk_n2("Nat", "succ"),
         mk_pi(mk_n1("n"), mk_const(mk_n1("Nat"), mk_nil()), mk_const(mk_n1("Nat"), mk_nil())));
-    LObj d_nat(mk_ind_decl(mk_nil(), 0, mk_list1(mk_ind_type(mk_n1("Nat"), nat_ty, mk_list2(c_z, c_s)))));
+    LObj d_nat(mk_ind_decl(
+        mk_nil(), 0, mk_list1(mk_ind_type(mk_n1("Nat"), nat_ty, mk_list2(c_z, c_s)))));
     CHECK(tr.add_decl(&st, d_nat.p, 1u) == 0u, "add Nat");
+    // P1-1(2): `add_inductive` runs `ScopedAxiomDecls` -> `lk_env_erase`, preserving
+    // `clean_valid == 1` while clearing `pins_verified` fail-closed.
+    CHECK(lk_env_clean_valid(&env) == 1u, "ScopedAxiomDecls (Nat) preserves clean_valid == 1");
+    CHECK(lk_env_pins_cache_hit(&env, 0x1000200030004000ULL, 4ULL) == 0u,
+          "ScopedAxiomDecls (Nat) clears pins_verified fail-closed");
 
     // inductive CallSafeWithin (p i s f : Nat) : Prop | ok : CallSafeWithin p i s f
     lean_object* nat_c = mk_const(mk_n1("Nat"), mk_nil());
@@ -602,6 +482,12 @@ static void run_suite_incremental_and_bench() {
                            mk_list1(mk_ind_type(mk_n1("CallSafeWithin"), csw_ty, mk_list1(c_ok)))));
     CHECK(tr.add_decl(&st, d_csw.p, 1u) == 0u, "add CallSafeWithin");
     CHECK(tr.is_clean(&env, "CallSafeWithin"), "CallSafeWithin clean");
+    CHECK(lk_env_clean_valid(&env) == 1u,
+          "ScopedAxiomDecls (CallSafeWithin) preserves clean_valid == 1");
+    // Re-arm pins cache after inductive decls (before the 65 checked defn/thm additions).
+    lk_env_pins_cache_set(&env, 0x1000200030004000ULL, 4ULL);
+    CHECK(lk_env_pins_cache_hit(&env, 0x1000200030004000ULL, 4ULL) == 1u,
+          "pins cache re-armed after inductive decls");
 
     // 64-deep chain of clean defs ending in `chain_63 : CallSafeWithin 1 2 3 4`
     LObj exp_ty_l(mk_app(mk_app(mk_app(mk_app(mk_const(mk_n1("CallSafeWithin"), mk_nil()),
@@ -616,8 +502,9 @@ static void run_suite_incremental_and_bench() {
                            mk_nat_lit_expr(4)));
     for (int k = 0; k < 64; k++) {
       std::string nm = "chain_" + std::to_string(k);
+      std::string prev_nm = (k > 0) ? ("chain_" + std::to_string(k - 1)) : "";
       lean_object* rhs = (k == 0) ? base_proof.inc()
-                                  : mk_const(mk_n1(("chain_" + std::to_string(k - 1)).c_str()), mk_nil());
+                                  : mk_const(mk_n1(prev_nm.c_str()), mk_nil());
       LObj d(mk_defn_decl(mk_n1(nm.c_str()), mk_nil(), exp_ty_l.inc(), rhs));
       CHECK(tr.add_decl(&st, d.p, 1u) == 0u, "add chain_k");
     }
@@ -626,9 +513,9 @@ static void run_suite_incremental_and_bench() {
     CHECK(tr.add_decl(&st, d_thm.p, 1u) == 0u, "add fastProofThm");
     CHECK(tr.is_clean(&env, "fastProofThm"), "fastProofThm clean");
 
-    // Monotonicity: pins cache still hits after 66 checked additions!
+    // Monotonicity: pins cache still hits after 65 checked defn/thm additions!
     CHECK(lk_env_pins_cache_hit(&env, 0x1000200030004000ULL, 4ULL) == 1u,
-          "pins cache monotonic across checked additions");
+          "pins cache monotonic across checked defn/thm additions");
 
     // Test ~200 ns fast path positive + negative cases
     LObj proof_const_l(mk_const(mk_n1("fastProofThm"), mk_nil()));
@@ -653,6 +540,12 @@ static void run_suite_incremental_and_bench() {
           "fastpath rejects polluted const");
     CHECK(lk_env_const_proof_fastpath(&tr.rt, nullptr, &env, compound_o, exp_ty_o) == 0u,
           "fastpath falls back on compound proof");
+    CHECK(!lk_std3_try_const_proof_fastpath(&tr.rt, &env, proof_o, 1ULL),
+          "P1-2: wrapper rejects tagged scalar expected_ty = 1ULL");
+    CHECK(lk_env_const_proof_fastpath(nullptr, nullptr, &env, proof_o, 1ULL) == 0u,
+          "P1-2: raw fastpath (rt=NULL) rejects tagged scalar expected_ty = 1ULL");
+    CHECK(lk_env_const_proof_fastpath(&tr.rt, nullptr, &env, proof_o, 1ULL) == 0u,
+          "T3-10i (P1-2): raw fastpath rejects tagged scalar expected_ty = 1ULL without crashing");
 
     // Latency benchmark: cold TC check + transitive chain lookup vs cached fastpath
     constexpr int WARMUP = 2000;
@@ -746,9 +639,9 @@ static void run_suite_incremental_and_bench() {
   CHECK(lk_fk_rt_live_objs(&tr.rt) == 0ULL, "Suite 1 zero RC leaks");
 }
 
-/* Suite 2: `.olean` `Std3CleanExt` (1-bit/const), Mode 3A DAG import, & ALL Mode 3B `T3-10` tests. */
+/* Suite 2: `.olean` `Std3CleanExt` (1-bit/const), Mode 3A DAG, & ALL Mode 3B `T3-10` tests. */
 static void run_suite_olean_mode3a_mode3b_t3_10() {
-  printf("=== Suite 2: .olean Std3CleanExt, Mode 3A DAG, & Mode 3B T3-10 Adversarial Regressions ===\n");
+  printf("=== Suite 2: .olean Std3CleanExt, Mode 3A DAG, & Mode 3B T3-10 Regressions ===\n");
   LkTestRt tr;
 
   // Build source verified env & snapshot its constants
@@ -922,6 +815,43 @@ static void run_suite_olean_mode3a_mode3b_t3_10() {
     CHECK(!tr.is_clean(&m3b_env, "cycF") && !tr.is_clean(&m3b_env, "cycG"),
           "T3-10e: cycF & cycG remain unclean");
 
+    /* T3-10h (P0-1a): Unbound `cinfo` spoofing (`lk_env_update_clean_single` MUST verify
+     * `lk_sc_env_find_local(pool, env, nm) == cinfo` so an unbound clean thm named `sorryAx`
+     * cannot mark `env`'s real `sorryAx` axiom clean!). */
+    LObj d_fake_sorry(mk_thm_decl(mk_n1("sorryAx"), mk_nil(), mk_const(mk_n1("True"), mk_nil()),
+                                  mk_const(mk_n2("True", "intro"), mk_nil())));
+    uint64_t fake_sorry_ci = tr.imp(d_fake_sorry.p);
+    CHECK(lk_env_update_clean_single(&tr.rt, nullptr, &m3b_env, fake_sorry_ci) == 0u,
+          "T3-10h (P0-1a): unbound cinfo spoofing sorryAx rejected");
+    CHECK(!tr.is_clean(&m3b_env, "sorryAx"),
+          "T3-10h (P0-1a): sorryAx stays unclean after unbound cinfo attack");
+
+    /* T3-10h (P0-1b): Key/name spoofing (`entries[slot].name == sorryAx` with `cinfo == cleanThm`):
+     * `lk_verify_module_clean_hints` MUST verify `lk_cinfo_name(ci) == nm` and return 0! */
+    LkFkEnv* raw_m3b = (LkFkEnv*)&m3b_env;
+    uint64_t spoof_slot = raw_m3b->cap;
+    uint64_t saved_sorry_ci = 0ULL;
+    for (uint64_t s = 0ULL; s < raw_m3b->cap; s++) {
+      if ((raw_m3b->entries[s].state & LK_FK_SLOT_STATE_MASK) == 1ULL &&
+          lk_name_eq(nullptr, raw_m3b->entries[s].name, nms[22]) != 0u) {
+        spoof_slot = s;
+        saved_sorry_ci = raw_m3b->entries[s].cinfo;
+        raw_m3b->entries[s].cinfo = thm_ci; /* borrowed swap, restored immediately below */
+        break;
+      }
+    }
+    CHECK(spoof_slot < raw_m3b->cap, "T3-10h (P0-1b): located sorryAx slot");
+    LkFkHintBlock blk_spoof_key = {LK_FK_HINT_BLK_SINGLE, 1u, b_sorry, 1ULL, thm_val};
+    CHECK(lk_verify_module_clean_hints(&tr.rt, nullptr, &m3b_env, &blk_spoof_key, 1ULL) == 0u,
+          "T3-10h (P0-1b): Mode 3B rejects key/name spoofed entry");
+    CHECK(!tr.is_clean(&m3b_env, "sorryAx"),
+          "T3-10h (P0-1b): sorryAx stays unclean after key/name spoof attack");
+    if (spoof_slot < raw_m3b->cap) {
+      raw_m3b->entries[spoof_slot].cinfo = saved_sorry_ci;
+    }
+
+    lk_fk_dec(&tr.rt, fake_sorry_ci);
+
     lk_fk_dec(&tr.rt, thm2_ci);
     lk_fk_dec(&tr.rt, nm_p);
     lk_fk_dec(&tr.rt, fake_body);
@@ -942,11 +872,14 @@ static void run_suite_olean_mode3a_mode3b_t3_10() {
     memset(&adv_st, 0, sizeof(adv_st));
     lk_fk_env_init(&adv_env, 0u);
     CHECK(lk_fk_tc_state_init(&adv_st, &tr.rt, &adv_env) == 1u, "adv tc_state_init");
-    LObj d_f(mk_ind_decl(mk_nil(), 0, mk_list1(mk_ind_type(mk_n1("False"), mk_sort(mk_lvl_zero()), mk_nil()))));
+    LObj d_f(mk_ind_decl(
+        mk_nil(), 0,
+        mk_list1(mk_ind_type(mk_n1("False"), mk_sort(mk_lvl_zero()), mk_nil()))));
     CHECK(tr.add_decl(&adv_st, d_f.p, 1u) == 0u, "adv add False");
     LObj c_t(mk_ctor_decl(mk_n2("True", "intro"), mk_const(mk_n1("True"), mk_nil())));
-    LObj d_t(mk_ind_decl(mk_nil(), 0,
-                         mk_list1(mk_ind_type(mk_n1("True"), mk_sort(mk_lvl_zero()), mk_list1(c_t.release())))));
+    LObj d_t(mk_ind_decl(
+        mk_nil(), 0,
+        mk_list1(mk_ind_type(mk_n1("True"), mk_sort(mk_lvl_zero()), mk_list1(c_t.release())))));
     CHECK(tr.add_decl(&adv_st, d_t.p, 1u) == 0u, "adv add True");
 
     // T3-10b: Spoofed `axiom propext : False`
