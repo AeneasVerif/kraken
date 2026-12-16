@@ -39,6 +39,7 @@ class BrepX64CallStats(ctypes.Structure):
         ("fn_mask", ctypes.c_uint64),
         ("distinct_fns", ctypes.c_uint32),
         ("pad", ctypes.c_uint32),
+        ("bsp3d_calls", ctypes.c_uint64),
     ]
 
 

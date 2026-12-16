@@ -405,42 +405,84 @@ geometric producer/driver**:
   boundary/overflow/smuggling probes); the unverified
   `brep_minkowski.c`, `brep_profiles.c`, `brep_freeform.c`, and SolveSpace `R05–R08` drivers continue to verify
   every produced shell live through `NativeBRepPureGprFull` (plus `NativeBRepBezierCert` in `brep_freeform.c`).
-  Inside `brep_cert_check` (`runtime/brep_cert_live_{bridge,uv,bvh}.inc`), every output face's
+  Inside `brep_cert_check` (`runtime/brep_cert_live_{bridge,alg,alg_cross,uv,bvh,rays}.inc`), every output face's
   2D UV trim-loop arrangement is checked live via `leanqbe_brep_dcel2d_check_all` (when linked with
   `-DBREP_LINK_VERIFIED_X64_DCEL2D` / `-DBREP_LINK_VERIFIED_X64_CERTS`, with exact pure-C11 parity fallback
   matching `Src/Dcel2DCert.lean` when unlinked — never a no-op stub), `2k`-ray CCW cyclic star pinch
-  non-crossing (accepting valid tangent kiss pinches like `T54`/`T56` while rejecting self-crossing bowties), exact
-  `LINE` X/T-crossing & overlap rejection, `BREP_UV_SEG_ALG` IVT vertical-difference & hole-vertex/midpoint
-  crossing checks, and exact half-open `[umin, umax)` ray-winding outer/hole nesting to truthfully populate
-  `uv_loops_ok` and `no_cross_ok`. Every face's BVH AABB across all 6 surface kinds (Plane, Cylinder, Cone,
-  Sphere, Torus, Hyperboloid — with exact `[0, 1]^2` UV domain verification on every curved surface) plus
-  rational Bézier patches (`brep_live_verify_bezier_patch_bvh`) is checked live via exact outward-rounded
-  `BrepFb64` / $\mathbb{Q}(\theta)$ `nfe_cmp` enclosure and `leanqbe_brep_bezier_check_ctrl_net_box`
-  (`NativeBRepBezierCert`, backed mathematically by `Proofs/LiveUvBvhBridge.lean`, `17/17` `#assert_std3`,
-  `audit_axioms --strict-std3 bad=0`, exercised live on silicon by `test/verified_live_uv_bvh_test.c`,
-  `41/41` PASS under `-O3` and ASan+UBSan+LSan `detect_leaks=1`).
+  non-crossing (accepting valid tangent kiss pinches like `T54`/`T56` while rejecting self-crossing bowties),
+  exact `BrepNumField` / `BrepRealAlg` `LINE` X/T-crossing & overlap rejection over arbitrary `nf->deg >= 1`
+  (zero floating-point tolerances), exact Sylvester-resultant + Sturm + open-subinterval crossing/tangency
+  certification on `BREP_UV_SEG_ALG` pairs (`runtime/brep_cert_live_{alg,alg_cross}.inc`, closing R182-P1-2
+  and R184 P0-1..P0-4: fail-closed `lc_v` vertical-pole rejection, IFT horizontal-slab box tracking across
+  `disc_v` fibers, full shared-curve mixed u/v overlap partitioning, exact `p2_eval_u_nf` & `dF/du`-certified
+  local-extremum / tangency checks over arbitrary `Q(theta)`), exact `nfe` shoelace & extreme-point ALG loop
+  orientation, and zero-tolerance `ra_cmp` half-open ray-winding outer/hole nesting (covering pure-LINE,
+  u-mono, v-mono, and mixed u+v `ALG` loops) to truthfully populate `uv_loops_ok` and `no_cross_ok`. Every
+  face's BVH AABB across all 6 surface kinds (Plane, Cylinder, Cone, Sphere, Torus, Hyperboloid — with exact
+  `lc_v`/`disc_v`/Sylvester-resultant + Sturm `[0, 1]^2` UV domain and planar 6-half-space `f->bbox`
+  certification over the entire real arc parameter range for every `BREP_UV_SEG_ALG`, closing R182-P1-1 and
+  R184 P0-1) plus rational Bézier patches (`brep_live_verify_bezier_patch_bvh`) is checked live via exact
+  outward-rounded `BrepFb64` / $\mathbb{Q}(\theta)$ `nfe_cmp` enclosure and
+  `leanqbe_brep_bezier_check_ctrl_net_box` (`NativeBRepBezierCert`, backed mathematically by
+  `Proofs/LiveUvBvhBridge.lean`, `17/17` `#assert_std3`, `audit_axioms --strict-std3 bad=0`, exercised live
+  on silicon by `test/verified_live_uv_bvh_test.c`, `52/52` PASS under `-O3` and ASan+UBSan+LSan
+  `detect_leaks=1`).
+- **Track G6 — Verified `±εn` Face-Side Witnesses (`RaySamplesCoverSolids`), Live Pure-Planar `NativeBRepBsp3D` CSG Fast-Path, & SolveSpace AP214 STEP Export**:
+  - *G6a (`Proofs/RaySamplesBridge.lean` + `runtime/brep_cert_live_rays.inc`):* Zero-Mathlib (`42/42`
+    `#assert_std3`, `16/16` registered headlines verified `audit_axioms --strict-std3 bad=0`) Lean bridge
+    proving path-connected invariance across boundary-free components via `CReal` Dedekind bisection
+    (`continuousPath3_avoids_boundary_invariant`, `plPath3_avoids_boundary_invariant`), non-phantom boundary
+    crossing from strict `±εn` sign transition (`faceSideStrictTransition_crosses_boundary`), mechanical
+    discharge of `MasterSoundness.RaySamplesCoverSolids` (`face_side_witnesses_discharge_raySamplesCoverSolids`
+    and `setEq3_regOp_of_face_side_witnesses`), planar `PointInFace` `±εn` and polyhedral `Bsp3D` open-cell
+    convexity bridges (`planar_pointInFace_interior_witness_sides`, `bsp3d_face_side_witnesses_discharge_setEq3`),
+    and end-to-end `MasterSoundness` corollaries (`dual_partition_setEq3_of_face_side_witnesses`,
+    `disjoint_boolean_setEq3_of_face_side_witnesses`). Live inside `brep_cert_check`, `brep_cert_live_rays.inc`
+    extracts an exact interior UV witness on every face of `shC` (and validates strict interiority of every
+    `sw->wit_u/wit_v` and bounds of every origin/sheet face index fail-closed on active sub-faces of
+    `shA`/`shB`), evaluates exact surface points and outward normals, adapts exact rational `±2^{-k}·n` steps
+    (down to `2^{-90}` for thin walls & `±1e-14` micro-gaps), classifies both sides via exact
+    `brep_point_in_solid` (routing bounded polyhedral solids through live `leanqbe_brep_bsp3d_point_in_tree`),
+    enforces strict outward sign transition on `shC` (rejecting inverted normals and phantom internal walls
+    fail-closed), and batches all witness points through verified `leanqbe_brep_check_ray_samples_all`.
+  - *G6b (`runtime/brep_bsp3d_proto.h` + `runtime/brep_bsp3d_fastpath.inc` + `scripts/EmitBRepAsm.lean`):*
+    `brep_boolean_exec` routes eligible pure-planar rational (`nf->deg == 1`) polyhedral solids within
+    `NativeBRepBsp3D`'s verified overflow bounds (`|a,b,c,x,y,z| ≤ 2^18`, `|d| ≤ 2^38`) directly through
+    live kernel-verified SysV x86-64 `NativeBRepBsp3D` (`leanqbe_brep_bsp3d_{check_tree_wf,boolean_merge,
+    prune_inplace,check_poly_wf,classify_poly,filter_faces,point_in_tree}`, tracked via `x64_stats.bsp3d_calls`
+    and `BREP_X64_MOD_BSP3D`), decomposing convex/concave/multi-hole planar polygons via exact rational hole
+    bridging & ear-clipping, building certified bounded exact integer BSP trees (verifying both the extreme
+    ray at infinity and an explicit exterior AABB probe return `OUT`, rejecting inverted-shell complement trees
+    fail-closed), executing linear-space Boolean merge, and emitting watertight shells with full exact witnesses
+    verified by `brep_cert_check == BREP_OK` (`test/verified_g6_bsp3d_rays_test.c`: `34/34` PASS under `-O3` &
+    ASan+UBSan+LSan; `15/15` FreeCAD 1.1.3 OCCT `BRepCheck=OK + BOPCheck=OK` at `MaxTol = 1.00e-07`). Also
+    upgrades `Bsp3DMath.lean` to eliminate `CReal.pow` so `bspApplyOp_toSet3` and `bsp3dMerge_toSet3_exact`
+    pass `audit_axioms --strict-std3 bad=0`.
+  - *SolveSpace AP214 STEP Export:* `brep_export_step_ap214` now lives in `brep_exact_core.c` (with exact
+    3-point `CIRCLE` recognition in `brep_export_step`), and `adapters/solvespace/cag_bridge.cpp`
+    (`CagExportToStep`) exports directly via `brep_export_step_ap214`.
 - Only the Lean-verified certificate checkers and lifted `byteSem` entrypoints are in the formal soundness claim:
   any structural, combinatorial, topology, parity, watertightness, loop-split, UV trim-loop DCEL, curved `[0,1]^2`
-  UV domain, BVH AABB enclosure, or provenance violation in a candidate witness is rejected fail-closed
-  (`BREP_ERR_CERT_FAIL`). Remaining trust-boundary assumptions on the unverified C11 producer/bridge:
-  `RaySamplesCoverSolids` (global cell-coverage completeness of the finite ray sample set), honest C11 struct
-  marshaling into the verified x86-64 checkers (`brep_cert_live_{uv,bvh}.inc` tangent/curve-midpoint extraction,
-  `nfe_cmp` verification for algebraic coordinates exceeding `BezierCert`'s 20/30-bit integer range,
-  sampled IVT crossing checks on `BREP_UV_SEG_ALG` pairs, and planar curved-outer-trim `BREP_UV_SEG_ALG`
-  arc-bulge hull bounds beyond verified endpoints and midpoints).
+  UV domain, BVH AABB enclosure, face-side `±εn` parity/orientation, or provenance violation in a candidate witness
+  is rejected fail-closed (`BREP_ERR_CERT_FAIL`). Remaining trust-boundary assumptions on the unverified C11
+  producer/bridge: global connected-component reachability (`ComponentsReachFaceSideWitnesses` — proving no
+  undetected disconnected phantom solid component exists disjoint from all checked face-side witnesses), honest
+  C11 struct marshaling into the verified x86-64 checkers (`brep_cert_live_{alg,alg_cross,uv,bvh,rays}.inc`,
+  `brep_bsp3d_fastpath.inc` unverified C11 polygon splitting / BSP tree construction & shell reassembly), and
+  `nfe_cmp`/resultant/Sturm C11 arithmetic for coordinates outside the verified x86-64 integer kernels' ranges.
 
 ---
 
 ## 2. Directory Layout & Per-Subdirectory Licensing Model
 
-- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`165/165` fns across `19` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom` + `12` Phase-5a `Bsp3D` + `12` Phase-5b `QuadricSsiCert`, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `LiveUvBvhBridge`, & `CurvedBridge{Stereo,Cyl,CylSphere,Torus}`).
+- `Ref/`, `Src/`, `Spec/`, `Proofs/`: Formally verified LeanQbe Extended C0 kernel & proofs (`165/165` fns across `19` modules: `78` core + `10` `NumFieldPrim` + `19` Phase-2 Superpowers + `11` Phase-3b `Dcel2DCert` + `23` Phase-3a `QqbarGeom` + `12` Phase-5a `Bsp3D` + `12` Phase-5b `QuadricSsiCert`, plus combined `349`-fn `RurNfpMod`/`RurNfpUnit` and pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `LiveUvBvhBridge`, `RaySamplesBridge`, & `CurvedBridge{Stereo,Cyl,CylSphere,Torus}`).
 - `Build/`, `Amd64/`, `Arm64/`: Strategy-A / Prefix-Reuse Strategy-A+ co-located dual-arch `Realization byteSem` targets & lifted soundness (`NativeBRep{PureGprFull,ExactRat,StepExport,MinkowskiCert,ProfilesCert,BezierCert,Dcel2D,Bsp3D,QuadricSsi,RurNfp}`, `NativeValidMap2DCert`).
 - `Hub.lean`: Subsystem hub (auto-synced by `scripts/sync_hubs.py`).
-- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_cert_live_{bridge,uv,bvh}.inc`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
+- `runtime/`: Clean-room C11 engine (`brep_exact_core.{h,c}`, `brep_bsp3d_proto.h`, `brep_bsp3d_fastpath.inc`, `brep_cert_live_{bridge,alg,alg_cross,uv,bvh,rays}.inc`, `brep_tier0_proto.h`, `brep_superpowers_certs_proto.h`), exact profile/revolve/array/polar/mirror producer (`brep_profiles.{h,c}`, `brep_profiles_{extrude,revolve,xform,polar}.inc`), exact Minkowski rounding/filleting/shelling producer (`brep_minkowski.{h,c}`, `brep_minkowski_{poly,round,ops,step}.inc`), native analytical 2D HLR projector (`brep_hlr.{h,c}`, `brep_hlr_{geom,silh,vis}.inc`), pure-C11 freeform/feature solid-modeling producer (`brep_freeform.{h,c}`, `brep_freeform_{core,step,local,r01,pipe,loft_bez}.inc`), and `Makefile`.
 - `adapters/solvespace/`: SolveSpace GTK3 GUI + `solvespace-cli` + localhost WebGL `.slvs` Studio + live verified `SLVS2` `System::Solve()` hook (`cag_bridge.{h,cpp}`, `cag_sketch_*`, `slvs2_solve_cert.{hpp,cpp}`, `test_slvs2_solve_hook.cpp`, `studio/`, `solvespace_verified_brep.patch`, `build_solvespace.sh`, `Makefile`).
 - `adapters/dune3d/`: **100% OpenCASCADE-free** Dune 3D GTK4 `SolidModelVerified` + live verified `SLVS2` `3rd_party/solvespace` solver hook (`solid_model_verified.{hpp,cpp}`, `verified_brep/`, 9-file `dune3d_verified_brep.patch`, `build_dune3d.sh`, `Makefile` — zero `libTK*`/`libocct*` linked, `61` verified x86-64 symbols!).
 - `adapters/freecad/`: FreeCAD 1.1.3 Workbench + OCCT 7.9.2 head-to-head A/B suite (`freecad_verified_brep.{hpp,cpp}`, `fc_c_api.{hpp,cpp}`, `Mod/VerifiedBRep/`, `occt_ab_visual_bench.cpp`, `render_occt_visual_report.py`, `build_freecad.sh`, `Makefile`).
-- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`, `verified_bsp3d_test.c`, `verified_quadric_ssi_test.c`, `verified_live_uv_bvh_test.c`), `oss_corpus/` (25-model real-world OSS CAD corpus & onboarding CLI), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
+- `test/`: Live silicon unit tests (`verified_pure_gpr_full_test.c`, `verified_exact_rat_test.c`, `verified_superpowers_certs_test.c`, `verified_dcel2d_test.c`, `verified_bsp3d_test.c`, `verified_quadric_ssi_test.c`, `verified_live_uv_bvh_test.c`, `verified_g6_bsp3d_rays_test.c`), `oss_corpus/` (25-model real-world OSS CAD corpus & onboarding CLI), `t25_mt_stress.c`, `brep_profiles_test.c`, `brep_minkowski_test.c`, `brep_hlr_test.c`, `brep_freeform_test.c`, `brep_4part_assembly_test.c` (40-feature 4-part 3D-printed assembly benchmark), `verify_minkowski_freecad.py`, `solvespace_r05_r08_test.cpp`, `srf_ab_benchmark.cpp`, `dune3d_verified_bench.cpp`, `freecad_adapter_test.cpp`, `brep_visual_dump.h`, `render_visual_report.py`, and standalone `run_tests.sh`.
 
 ### Licensing Boundaries (Zero GPLv3 Upstream Source Vendored)
 

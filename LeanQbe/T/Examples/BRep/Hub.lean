@@ -67,6 +67,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.QuadricSsiCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSsiMath
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSsiWp
 public import LeanQbe.T.Examples.BRep.Proofs.QuadricSurfWp
+public import LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge
 public import LeanQbe.T.Examples.BRep.Proofs.RurNfpUnit
 public import LeanQbe.T.Examples.BRep.Proofs.Set3Math
 public import LeanQbe.T.Examples.BRep.Proofs.ShellExportWp

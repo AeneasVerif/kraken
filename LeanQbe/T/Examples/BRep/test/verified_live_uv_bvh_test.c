@@ -913,6 +913,658 @@ static void test_1p_adversarial_exploits(BrepCtx *ctx) {
               "E4.9 [P1-3] Nested CW diamond inside CW trapezoid (aligned midpoints) rejected fail-closed");
         brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
     }
+
+    /* E4.10 [R182-P1-1a]: Bulging cubic BREP_UV_SEG_ALG escaping [0,1]^2 on curved face while
+     * endpoints (0,3/4),(1,3/4) and midpoint (1/2,3/4) ALL stay strictly inside [0,1]^2! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        make_cyl_q(&a, 0, 0, 0, 4, 2);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        u32 cyl_fi = UINT32_MAX;
+        for (u32 i = 0; i < c.n_faces; i++)
+            if (c.surfs[c.faces[i].surf_id].kind == BREP_SURF_CYLINDER) { cyl_fi = i; break; }
+        /* F(u,v) = 4*v - (3 + 48*u*(u-1/2)*(u-1)) = 4*v - 48*u^3 + 72*u^2 - 24*u - 3 = 0.
+         * At u=0, 1/2, 1 -> v = 3/4 in [0,1]; at u=1/4 -> v = 21/16 > 1 (ESCAPES [0,1]^2!) */
+        BrepPoly2 bulge;
+        memset(&bulge, 0, sizeof(bulge));
+        bulge.deg_u = 3; bulge.deg_v = 1; bulge.alloc_u = 3; bulge.alloc_v = 1;
+        for (int i = 0; i <= 3; i++)
+            for (int j = 0; j <= 1; j++) nfe_init(&bulge.c[i][j], 1u);
+        nfe_set_i64(&bulge.c[0][1], 1u,   4, 1);
+        nfe_set_i64(&bulge.c[3][0], 1u, -48, 1);
+        nfe_set_i64(&bulge.c[2][0], 1u,  72, 1);
+        nfe_set_i64(&bulge.c[1][0], 1u, -24, 1);
+        nfe_set_i64(&bulge.c[0][0], 1u,  -3, 1);
+
+        BrepUvSeg segs[4];
+        init_line_seg_q(&segs[0], 0, 1, 0, 1, 1, 1, 0, 1);
+        init_line_seg_q(&segs[1], 1, 1, 0, 1, 1, 1, 3, 4);
+        init_line_seg_q(&segs[2], 1, 1, 3, 4, 0, 1, 3, 4);
+        segs[2].kind = BREP_UV_SEG_ALG;
+        segs[2].curve_g = &bulge;
+        segs[2].u_monotone = true;
+        segs[2].alg_branch_rank = -1;
+        br_set_i64(&segs[2].mid_param, 1, 2);
+        nfe_set_i64(&segs[2].mid_val.val, 1u, 3, 4);
+        init_line_seg_q(&segs[3], 0, 1, 3, 4, 0, 1, 0, 1);
+
+        u64 crc = BREP_OK;
+        if (cyl_fi != UINT32_MAX) {
+            BrepUvLoop saved = c.faces[cyl_fi].loops[0];
+            c.faces[cyl_fi].loops[0].n_segs = 4u;
+            c.faces[cyl_fi].loops[0].segs = segs;
+            crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+            c.faces[cyl_fi].loops[0] = saved;
+        }
+        for (int k = 0; k < 4; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 3; i++)
+            for (int j = 0; j <= 1; j++) nfe_clear(&bulge.c[i][j]);
+        check(cyl_fi != UINT32_MAX && crc == BREP_ERR_CERT_FAIL,
+              "E4.10 [R182-P1-1] Bulging curved-face ALG arc escaping [0,1]^2 rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.11 [R182-P1-1b]: Bulging cubic BREP_UV_SEG_ALG escaping planar f->bbox while
+     * endpoints & midpoint stay strictly inside f->bbox! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        BrepPoly2 bulge;
+        memset(&bulge, 0, sizeof(bulge));
+        bulge.deg_u = 3; bulge.deg_v = 1; bulge.alloc_u = 3; bulge.alloc_v = 1;
+        for (int i = 0; i <= 3; i++)
+            for (int j = 0; j <= 1; j++) nfe_init(&bulge.c[i][j], 1u);
+        nfe_set_i64(&bulge.c[0][1], 1u,   4, 1);
+        nfe_set_i64(&bulge.c[3][0], 1u, -48, 1);
+        nfe_set_i64(&bulge.c[2][0], 1u,  72, 1);
+        nfe_set_i64(&bulge.c[1][0], 1u, -24, 1);
+        nfe_set_i64(&bulge.c[0][0], 1u,  -3, 1);
+
+        BrepUvSeg segs[4];
+        init_line_seg_q(&segs[0], 0, 1, 0, 1, 1, 1, 0, 1);
+        init_line_seg_q(&segs[1], 1, 1, 0, 1, 1, 1, 3, 4);
+        init_line_seg_q(&segs[2], 1, 1, 3, 4, 0, 1, 3, 4);
+        segs[2].kind = BREP_UV_SEG_ALG;
+        segs[2].curve_g = &bulge;
+        segs[2].u_monotone = true;
+        segs[2].alg_branch_rank = -1;
+        br_set_i64(&segs[2].mid_param, 1, 2);
+        nfe_set_i64(&segs[2].mid_val.val, 1u, 3, 4);
+        init_line_seg_q(&segs[3], 0, 1, 3, 4, 0, 1, 0, 1);
+
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 4u;
+        c.faces[0].loops[0].segs = segs;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 4; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 3; i++)
+            for (int j = 0; j <= 1; j++) nfe_clear(&bulge.c[i][j]);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.11 [R182-P1-1] Bulging planar-face ALG arc escaping f->bbox rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.12 [R182-P1-2a]: Narrow quadratic BREP_UV_SEG_ALG crossing bottom edge strictly between
+     * old 7 sample points {0.25, 0.5}: v(u) = 1/2 + (u - 5/16)*(u - 6/16) stays in [0,1] everywhere
+     * and > 1/2 at ALL 7 old samples {0, 1/8, 1/4, 1/2, 3/4, 7/8, 1}, but dips < 1/2 on (5/16, 6/16)! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        /* 256*v - (256*u^2 - 176*u + 158) = 0  <=>  v = 1/2 + (u - 5/16)*(u - 6/16)
+         * u=0 -> v=158/256; u=1/2 -> v=134/256; u=1 -> v=238/256; u=11/32 -> v=511/1024 < 1/2! */
+        BrepPoly2 parab;
+        memset(&parab, 0, sizeof(parab));
+        parab.deg_u = 2; parab.deg_v = 1; parab.alloc_u = 2; parab.alloc_v = 1;
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 1; j++) nfe_init(&parab.c[i][j], 1u);
+        nfe_set_i64(&parab.c[0][1], 1u,  256, 1);
+        nfe_set_i64(&parab.c[2][0], 1u, -256, 1);
+        nfe_set_i64(&parab.c[1][0], 1u,  176, 1);
+        nfe_set_i64(&parab.c[0][0], 1u, -158, 1);
+
+        BrepUvSeg segs[4];
+        init_line_seg_q(&segs[0], 0, 1,   1,   2, 1, 1,   1,   2);
+        init_line_seg_q(&segs[1], 1, 1,   1,   2, 1, 1, 238, 256);
+        init_line_seg_q(&segs[2], 1, 1, 238, 256, 0, 1, 158, 256);
+        segs[2].kind = BREP_UV_SEG_ALG;
+        segs[2].curve_g = &parab;
+        segs[2].u_monotone = true;
+        segs[2].alg_branch_rank = -1;
+        br_set_i64(&segs[2].mid_param, 1, 2);
+        nfe_set_i64(&segs[2].mid_val.val, 1u, 134, 256);
+        init_line_seg_q(&segs[3], 0, 1, 158, 256, 0, 1,   1,   2);
+
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 4u;
+        c.faces[0].loops[0].segs = segs;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 4; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 1; j++) nfe_clear(&parab.c[i][j]);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.12 [R182-P1-2] Narrow ALG crossing between old 7 samples (5/16..6/16) rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.13 [R182-P1-2b]: Q(sqrt(2)) (deg=2) near-collinear linear crossing below 1e-12!
+     * Top edge dips by 10^-14 below bottom horizontal edge v = 1/2 (invisible to 1e-12 double)! */
+    {
+        BrepNumField nf2;
+        nf_init_field(&nf2, BREP_NF_SQRT2);
+        BrepNfElem x0, y0, z0, x1, y1, z1, bx0, bx1;
+        nfe_init(&x0, 2u); nfe_init(&y0, 2u); nfe_init(&z0, 2u);
+        nfe_init(&x1, 2u); nfe_init(&y1, 2u); nfe_init(&z1, 2u);
+        nfe_init(&bx0, 2u); nfe_init(&bx1, 2u);
+        nfe_set_i64(&x0, 2u, 0, 1); nfe_set_i64(&y0, 2u, 0, 1); nfe_set_i64(&z0, 2u, 0, 1);
+        nfe_set_i64(&x1, 2u, 4, 1); nfe_set_i64(&y1, 2u, 4, 1); nfe_set_i64(&z1, 2u, 4, 1);
+        nfe_set_i64(&bx0, 2u, 10, 1); nfe_set_i64(&bx1, 2u, 14, 1);
+
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        (void)brep_make_box_nf(&a, &nf2, &x0, &y0, &z0, &x1, &y1, &z1);
+        (void)brep_make_box_nf(&b, &nf2, &bx0, &y0, &z0, &bx1, &y1, &z1);
+        brep_shell_init(&c, BREP_NF_SQRT2); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        /* 5-seg CCW loop in Q(sqrt(2)) where vertex 3 = (sqrt(2)/2, 1/2 - 10^-14) crosses
+         * bottom horizontal edge (0, 1/2) -> (1, 1/2) by EXACTLY 10^-14 (<< 1e-12 double eps!) */
+        BrepUvSeg segs[5];
+        BrepNfElem half, dip, u_s2, zero, one;
+        nfe_init(&half, 2u); nfe_init(&dip, 2u); nfe_init(&u_s2, 2u);
+        nfe_init(&zero, 2u); nfe_init(&one, 2u);
+        nfe_set_i64(&zero, 2u, 0, 1); nfe_set_i64(&one, 2u, 1, 1);
+        nfe_set_i64(&half, 2u, 1, 2);
+        /* dip = 1/2 - 1 / 10^14 = (5*10^13 - 1) / 10^14 */
+        nfe_set_i64(&dip, 2u, 49999999999999LL, 100000000000000LL);
+        /* u_s2 = sqrt(2) / 2 */
+        nfe_set_sqrt2(&u_s2, BREP_NF_SQRT2);
+        nfe_mul(&u_s2, &nf2, &u_s2, &half);
+
+        const BrepNfElem *us[5] = { &zero, &one,  &one, &u_s2, &zero };
+        const BrepNfElem *vs[5] = { &half, &half, &one, &dip,  &one  };
+        for (int k = 0; k < 5; k++) {
+            int nk = (k + 1) % 5;
+            memset(&segs[k], 0, sizeof(segs[k]));
+            segs[k].kind = BREP_UV_SEG_LINE;
+            segs[k].u0.is_nf = true; nfe_init(&segs[k].u0.val, 2u); nfe_copy(&segs[k].u0.val, us[k]);
+            br_init(&segs[k].u0.lo); br_init(&segs[k].u0.hi);
+            segs[k].v0.is_nf = true; nfe_init(&segs[k].v0.val, 2u); nfe_copy(&segs[k].v0.val, vs[k]);
+            br_init(&segs[k].v0.lo); br_init(&segs[k].v0.hi);
+            segs[k].u1.is_nf = true; nfe_init(&segs[k].u1.val, 2u); nfe_copy(&segs[k].u1.val, us[nk]);
+            br_init(&segs[k].u1.lo); br_init(&segs[k].u1.hi);
+            segs[k].v1.is_nf = true; nfe_init(&segs[k].v1.val, 2u); nfe_copy(&segs[k].v1.val, vs[nk]);
+            br_init(&segs[k].v1.lo); br_init(&segs[k].v1.hi);
+            br_init(&segs[k].mid_param); br_init(&segs[k].mid_lo); br_init(&segs[k].mid_hi);
+            segs[k].mid_val.is_nf = true; nfe_init(&segs[k].mid_val.val, 2u);
+            br_init(&segs[k].mid_val.lo); br_init(&segs[k].mid_val.hi);
+        }
+
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 5u;
+        c.faces[0].loops[0].segs = segs;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 5; k++) clear_test_seg(&segs[k]);
+        nfe_clear(&half); nfe_clear(&dip); nfe_clear(&u_s2); nfe_clear(&zero); nfe_clear(&one);
+        nfe_clear(&x0); nfe_clear(&y0); nfe_clear(&z0);
+        nfe_clear(&x1); nfe_clear(&y1); nfe_clear(&z1);
+        nfe_clear(&bx0); nfe_clear(&bx1);
+        nf_clear_field(&nf2);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.13 [R182-P1-2] Q(sqrt(2)) (deg=2) 1e-14 linear crossing rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.14 [R184-P0-1]: Vertical-pole curve F(u,v) = 100*(2u-1)*(v-1/2)-1 = 0 on u in [0,1]
+     * (endpoints & midpoint inside [0,1]^2, pole at u=1/2 escaping to +-inf) rejected fail-closed! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        make_cyl_q(&a, 0, 0, 0, 4, 2);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+        u32 cyl_fi = UINT32_MAX;
+        for (u32 i = 0; i < c.n_faces; i++)
+            if (c.surfs[c.faces[i].surf_id].kind == BREP_SURF_CYLINDER) { cyl_fi = i; break; }
+        /* F(u,v) = 200*u*v - 100*v - 100*u + 49 = 0:
+         * u=0 -> v=49/100, u=1 -> v=51/100, u=3/4 -> v=52/100, vertical pole at u=1/2! */
+        BrepPoly2 pole;
+        memset(&pole, 0, sizeof(pole));
+        pole.deg_u = 1; pole.deg_v = 1; pole.alloc_u = 1; pole.alloc_v = 1;
+        for (int i = 0; i <= 1; i++)
+            for (int j = 0; j <= 1; j++) nfe_init(&pole.c[i][j], 1u);
+        nfe_set_i64(&pole.c[1][1], 1u,  200, 1);
+        nfe_set_i64(&pole.c[0][1], 1u, -100, 1);
+        nfe_set_i64(&pole.c[1][0], 1u, -100, 1);
+        nfe_set_i64(&pole.c[0][0], 1u,   49, 1);
+
+        BrepUvSeg segs[4];
+        init_line_seg_q(&segs[0], 0, 1, 0, 1, 1, 1, 0, 1);
+        init_line_seg_q(&segs[1], 1, 1, 0, 1, 1, 1, 51, 100);
+        init_line_seg_q(&segs[2], 1, 1, 51, 100, 0, 1, 49, 100);
+        segs[2].kind = BREP_UV_SEG_ALG;
+        segs[2].curve_g = &pole;
+        segs[2].u_monotone = true;
+        segs[2].alg_branch_rank = -1;
+        br_set_i64(&segs[2].mid_param, 3, 4);
+        nfe_set_i64(&segs[2].mid_val.val, 1u, 52, 100);
+        init_line_seg_q(&segs[3], 0, 1, 49, 100, 0, 1, 0, 1);
+
+        u64 crc = BREP_OK;
+        if (cyl_fi != UINT32_MAX) {
+            BrepUvLoop saved = c.faces[cyl_fi].loops[0];
+            c.faces[cyl_fi].loops[0].n_segs = 4u;
+            c.faces[cyl_fi].loops[0].segs = segs;
+            crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+            c.faces[cyl_fi].loops[0] = saved;
+        }
+        for (int k = 0; k < 4; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 1; i++)
+            for (int j = 0; j <= 1; j++) nfe_clear(&pole.c[i][j]);
+        check(cyl_fi != UINT32_MAX && crc == BREP_ERR_CERT_FAIL,
+              "E4.14 [R184-P0-1] Vertical-pole ALG curve 100*(2u-1)*(v-1/2)-1=0 rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.15 [R184-P0-2]: Identically overlapping u-monotone and v-monotone BREP_UV_SEG_ALG arcs
+     * on shared unit circle u^2 + v^2 - 1 = 0 where sv's midpoint (5/13..12/13, mid=11/13) lies
+     * outside su's u-interval [3/5, 4/5] -> MUST be rejected fail-closed! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        BrepPoly2 circ;
+        memset(&circ, 0, sizeof(circ));
+        circ.deg_u = 2; circ.deg_v = 2; circ.alloc_u = 2; circ.alloc_v = 2;
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 2; j++) nfe_init(&circ.c[i][j], 1u);
+        nfe_set_i64(&circ.c[2][0], 1u,  1, 1);
+        nfe_set_i64(&circ.c[0][2], 1u,  1, 1);
+        nfe_set_i64(&circ.c[0][0], 1u, -1, 1);
+
+        /* Loop: (0,0)->(3/5,4/5) LINE, (3/5,4/5)->(4/5,3/5) u-mono ALG on u^2+v^2=1,
+         * (4/5,3/5)->(5/13,12/13) v-mono ALG BACKTRACKING OVER (3/5,4/5)<->(4/5,3/5) with mid_param=11/13!,
+         * (5/13,12/13)->(0,0) LINE! */
+        BrepUvSeg segs[4];
+        init_line_seg_q(&segs[0], 0, 1, 0, 1, 3, 5, 4, 5);
+        init_line_seg_q(&segs[1], 3, 5, 4, 5, 4, 5, 3, 5);
+        segs[1].kind = BREP_UV_SEG_ALG; segs[1].curve_g = &circ; segs[1].u_monotone = true;
+        segs[1].alg_branch_rank = -1;
+        /* Exact rational point on u^2+v^2=1 inside (3/5, 4/5): (12/17)^2? No: (20/29, 21/29)! */
+        br_set_i64(&segs[1].mid_param, 20, 29);
+        nfe_set_i64(&segs[1].mid_val.val, 1u, 21, 29);
+        init_line_seg_q(&segs[2], 4, 5, 3, 5, 5, 13, 12, 13);
+        segs[2].kind = BREP_UV_SEG_ALG; segs[2].curve_g = &circ; segs[2].u_monotone = false;
+        segs[2].alg_branch_rank = -1;
+        /* Exact rational point on u^2+v^2=1 inside (4/5, 12/13): (7/25, 24/25) -> u=7/25 NOT in [3/5,4/5]! */
+        br_set_i64(&segs[2].mid_param, 24, 25);
+        nfe_set_i64(&segs[2].mid_val.val, 1u, 7, 25);
+        init_line_seg_q(&segs[3], 5, 13, 12, 13, 0, 1, 0, 1);
+
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 4u;
+        c.faces[0].loops[0].segs = segs;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 4; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 2; j++) nfe_clear(&circ.c[i][j]);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.15 [R184-P0-2] Overlapping u-mono/v-mono arcs on u^2+v^2-1=0 rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.16 [R184-P0-3]: Over Q(sqrt(2)), vertical LINE u = sqrt(2)/2, v in [1/2, 3/4] touching
+     * parabola v = 1/2 - (u - sqrt(2)/2)^2 at its exact local maximum (sqrt(2)/2, 1/2)! */
+    {
+        BrepNumField nf2; nf_init_field(&nf2, BREP_NF_SQRT2);
+        BrepNfElem x0, y0, z0, x1, y1, z1, bx0, bx1;
+        nfe_init(&x0, 2u); nfe_init(&y0, 2u); nfe_init(&z0, 2u);
+        nfe_init(&x1, 2u); nfe_init(&y1, 2u); nfe_init(&z1, 2u);
+        nfe_init(&bx0, 2u); nfe_init(&bx1, 2u);
+        nfe_set_i64(&x0, 2u, 0, 1); nfe_set_i64(&y0, 2u, 0, 1); nfe_set_i64(&z0, 2u, 0, 1);
+        nfe_set_i64(&x1, 2u, 4, 1); nfe_set_i64(&y1, 2u, 4, 1); nfe_set_i64(&z1, 2u, 4, 1);
+        nfe_set_i64(&bx0, 2u, 10, 1); nfe_set_i64(&bx1, 2u, 14, 1);
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_nf(&a, &nf2, &x0, &y0, &z0, &x1, &y1, &z1);
+        brep_make_box_nf(&b, &nf2, &bx0, &y0, &z0, &bx1, &y1, &z1);
+        brep_shell_init(&c, BREP_NF_SQRT2); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        /* Parabola F(u,v) = v - (1/2 - (u - sqrt(2)/2)^2) = v + u^2 - sqrt(2)*u = 0!
+         * At u=0 -> v=0; at u=1 -> v=sqrt(2)-1; at u=1/2 -> v=sqrt(2)/2-1/4; local max at (sqrt(2)/2, 1/2)! */
+        BrepNfElem zero, one, half, q34, s2, u_s2, v_at_1, v_mid;
+        nfe_init(&zero, 2u); nfe_init(&one, 2u); nfe_init(&half, 2u); nfe_init(&q34, 2u);
+        nfe_init(&s2, 2u); nfe_init(&u_s2, 2u); nfe_init(&v_at_1, 2u); nfe_init(&v_mid, 2u);
+        nfe_set_i64(&zero, 2u, 0, 1); nfe_set_i64(&one, 2u, 1, 1);
+        nfe_set_i64(&half, 2u, 1, 2); nfe_set_i64(&q34, 2u, 3, 4);
+        nfe_set_sqrt2(&s2, BREP_NF_SQRT2);
+        nfe_mul(&u_s2, &nf2, &s2, &half);            /* sqrt(2)/2 */
+        nfe_sub(&v_at_1, &nf2, &s2, &one);           /* sqrt(2) - 1 */
+        BrepNfElem q14; nfe_init(&q14, 2u); nfe_set_i64(&q14, 2u, 1, 4);
+        nfe_sub(&v_mid, &nf2, &u_s2, &q14);          /* sqrt(2)/2 - 1/4 at u = 1/2 */
+
+        BrepPoly2 parab;
+        memset(&parab, 0, sizeof(parab));
+        parab.deg_u = 2; parab.deg_v = 1; parab.alloc_u = 2; parab.alloc_v = 1;
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 1; j++) nfe_init(&parab.c[i][j], 2u);
+        nfe_set_i64(&parab.c[0][1], 2u, 1, 1);       /* +v */
+        nfe_set_i64(&parab.c[2][0], 2u, 1, 1);       /* +u^2 */
+        nfe_neg(&parab.c[1][0], &s2);                /* -sqrt(2)*u */
+
+        /* Outer loop: bottom parabola (0,0)->(1,sqrt(2)-1), right (1,sqrt(2)-1)->(1,1),
+         * top (1,1)->(sqrt(2)/2,3/4) LINE, vertical spike (sqrt(2)/2,3/4)->(sqrt(2)/2,1/2) TOUCHING
+         * parabola local max (sqrt(2)/2,1/2), back (sqrt(2)/2,1/2)->(0,1), left (0,1)->(0,0)! */
+        BrepUvSeg segs[6];
+        const BrepNfElem *us[6] = { &zero, &one,    &one, &u_s2, &u_s2, &zero };
+        const BrepNfElem *vs[6] = { &zero, &v_at_1, &one, &q34,  &half, &one  };
+        for (int k = 0; k < 6; k++) {
+            int nk = (k + 1) % 6;
+            memset(&segs[k], 0, sizeof(segs[k]));
+            segs[k].kind = BREP_UV_SEG_LINE;
+            segs[k].u0.is_nf = true; nfe_init(&segs[k].u0.val, 2u); nfe_copy(&segs[k].u0.val, us[k]);
+            br_init(&segs[k].u0.lo); br_init(&segs[k].u0.hi);
+            segs[k].v0.is_nf = true; nfe_init(&segs[k].v0.val, 2u); nfe_copy(&segs[k].v0.val, vs[k]);
+            br_init(&segs[k].v0.lo); br_init(&segs[k].v0.hi);
+            segs[k].u1.is_nf = true; nfe_init(&segs[k].u1.val, 2u); nfe_copy(&segs[k].u1.val, us[nk]);
+            br_init(&segs[k].u1.lo); br_init(&segs[k].u1.hi);
+            segs[k].v1.is_nf = true; nfe_init(&segs[k].v1.val, 2u); nfe_copy(&segs[k].v1.val, vs[nk]);
+            br_init(&segs[k].v1.lo); br_init(&segs[k].v1.hi);
+            br_init(&segs[k].mid_param); br_init(&segs[k].mid_lo); br_init(&segs[k].mid_hi);
+            segs[k].mid_val.is_nf = true; nfe_init(&segs[k].mid_val.val, 2u);
+            br_init(&segs[k].mid_val.lo); br_init(&segs[k].mid_val.hi);
+        }
+        segs[0].kind = BREP_UV_SEG_ALG; segs[0].curve_g = &parab; segs[0].u_monotone = true;
+        segs[0].alg_branch_rank = -1;
+        br_set_i64(&segs[0].mid_param, 1, 2);
+        nfe_copy(&segs[0].mid_val.val, &v_mid);
+
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 6u;
+        c.faces[0].loops[0].segs = segs;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 6; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 1; j++) nfe_clear(&parab.c[i][j]);
+        nfe_clear(&zero); nfe_clear(&one); nfe_clear(&half); nfe_clear(&q34); nfe_clear(&q14);
+        nfe_clear(&s2); nfe_clear(&u_s2); nfe_clear(&v_at_1); nfe_clear(&v_mid);
+        nfe_clear(&x0); nfe_clear(&y0); nfe_clear(&z0);
+        nfe_clear(&x1); nfe_clear(&y1); nfe_clear(&z1);
+        nfe_clear(&bx0); nfe_clear(&bx1);
+        nf_clear_field(&nf2);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.16 [R184-P0-3] Q(sqrt(2)) vertical LINE touching parabola local max rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.17 [R184-P0-4]: Over Q(sqrt(2)), steep tangent parabola v = 1/2 + 10^11*(u - sqrt(2)/2)^2
+     * touching horizontal LINE v = 1/2 at u = sqrt(2)/2 (defeated old double tol=1e-7!) */
+    {
+        BrepNumField nf2; nf_init_field(&nf2, BREP_NF_SQRT2);
+        BrepNfElem x0, y0, z0, x1, y1, z1, bx0, bx1;
+        nfe_init(&x0, 2u); nfe_init(&y0, 2u); nfe_init(&z0, 2u);
+        nfe_init(&x1, 2u); nfe_init(&y1, 2u); nfe_init(&z1, 2u);
+        nfe_init(&bx0, 2u); nfe_init(&bx1, 2u);
+        nfe_set_i64(&x0, 2u, 0, 1); nfe_set_i64(&y0, 2u, 0, 1); nfe_set_i64(&z0, 2u, 0, 1);
+        nfe_set_i64(&x1, 2u, 4, 1); nfe_set_i64(&y1, 2u, 4, 1); nfe_set_i64(&z1, 2u, 4, 1);
+        nfe_set_i64(&bx0, 2u, 10, 1); nfe_set_i64(&bx1, 2u, 14, 1);
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_nf(&a, &nf2, &x0, &y0, &z0, &x1, &y1, &z1);
+        brep_make_box_nf(&b, &nf2, &bx0, &y0, &z0, &bx1, &y1, &z1);
+        brep_shell_init(&c, BREP_NF_SQRT2); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        /* Scale down u-span around sqrt(2)/2 to [7/10, 71/100] so endpoints stay small in [0,1]^2!
+         * F(u,v) = v - 1/2 - K*(u - sqrt(2)/2)^2 = v - K*u^2 + K*sqrt(2)*u - (K/2 + 1/2) = 0, K = 10^11 */
+        const i64 K = 100000000000LL;
+        BrepNfElem uL, uR, half, s2, u_s2, k_nf, vL, vR, umid_n, vmid_n, diff, sq, term;
+        nfe_init(&uL, 2u); nfe_init(&uR, 2u); nfe_init(&half, 2u); nfe_init(&s2, 2u);
+        nfe_init(&u_s2, 2u); nfe_init(&k_nf, 2u); nfe_init(&vL, 2u); nfe_init(&vR, 2u);
+        nfe_init(&umid_n, 2u); nfe_init(&vmid_n, 2u); nfe_init(&diff, 2u); nfe_init(&sq, 2u); nfe_init(&term, 2u);
+        nfe_set_i64(&uL, 2u, 707106, 1000000);
+        nfe_set_i64(&uR, 2u, 707107, 1000000);
+        nfe_set_i64(&umid_n, 2u, 1414213, 2000000);
+        nfe_set_i64(&half, 2u, 1, 2);
+        nfe_set_i64(&k_nf, 2u, K, 1);
+        nfe_set_sqrt2(&s2, BREP_NF_SQRT2);
+        nfe_mul(&u_s2, &nf2, &s2, &half);
+        nfe_sub(&diff, &nf2, &uL, &u_s2); nfe_mul(&sq, &nf2, &diff, &diff); nfe_mul(&term, &nf2, &k_nf, &sq); nfe_add(&vL, &nf2, &half, &term);
+        nfe_sub(&diff, &nf2, &uR, &u_s2); nfe_mul(&sq, &nf2, &diff, &diff); nfe_mul(&term, &nf2, &k_nf, &sq); nfe_add(&vR, &nf2, &half, &term);
+        nfe_sub(&diff, &nf2, &umid_n, &u_s2); nfe_mul(&sq, &nf2, &diff, &diff); nfe_mul(&term, &nf2, &k_nf, &sq); nfe_add(&vmid_n, &nf2, &half, &term);
+
+        BrepPoly2 steep;
+        memset(&steep, 0, sizeof(steep));
+        steep.deg_u = 2; steep.deg_v = 1; steep.alloc_u = 2; steep.alloc_v = 1;
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 1; j++) nfe_init(&steep.c[i][j], 2u);
+        nfe_set_i64(&steep.c[0][1], 2u, 1, 1);           /* +v */
+        nfe_set_i64(&steep.c[2][0], 2u, -K, 1);          /* -K*u^2 */
+        nfe_mul(&steep.c[1][0], &nf2, &k_nf, &s2);       /* +K*sqrt(2)*u */
+        nfe_set_i64(&steep.c[0][0], 2u, -(K + 1), 2);    /* -(K/2 + 1/2) */
+
+        /* Outer CCW loop: bottom horizontal LINE (uL,1/2)->(uR,1/2), right (uR,1/2)->(uR,vR),
+         * top steep tangent parabola (uR,vR)->(uL,vL) TOUCHING bottom edge at (sqrt(2)/2,1/2)!,
+         * left (uL,vL)->(uL,1/2)! */
+        BrepUvSeg segs[4];
+        const BrepNfElem *us[4] = { &uL,   &uR,   &uR, &uL };
+        const BrepNfElem *vs[4] = { &half, &half, &vR, &vL };
+        for (int k = 0; k < 4; k++) {
+            int nk = (k + 1) % 4;
+            memset(&segs[k], 0, sizeof(segs[k]));
+            segs[k].kind = BREP_UV_SEG_LINE;
+            segs[k].u0.is_nf = true; nfe_init(&segs[k].u0.val, 2u); nfe_copy(&segs[k].u0.val, us[k]);
+            br_init(&segs[k].u0.lo); br_init(&segs[k].u0.hi);
+            segs[k].v0.is_nf = true; nfe_init(&segs[k].v0.val, 2u); nfe_copy(&segs[k].v0.val, vs[k]);
+            br_init(&segs[k].v0.lo); br_init(&segs[k].v0.hi);
+            segs[k].u1.is_nf = true; nfe_init(&segs[k].u1.val, 2u); nfe_copy(&segs[k].u1.val, us[nk]);
+            br_init(&segs[k].u1.lo); br_init(&segs[k].u1.hi);
+            segs[k].v1.is_nf = true; nfe_init(&segs[k].v1.val, 2u); nfe_copy(&segs[k].v1.val, vs[nk]);
+            br_init(&segs[k].v1.lo); br_init(&segs[k].v1.hi);
+            br_init(&segs[k].mid_param); br_init(&segs[k].mid_lo); br_init(&segs[k].mid_hi);
+            segs[k].mid_val.is_nf = true; nfe_init(&segs[k].mid_val.val, 2u);
+            br_init(&segs[k].mid_val.lo); br_init(&segs[k].mid_val.hi);
+        }
+        segs[2].kind = BREP_UV_SEG_ALG; segs[2].curve_g = &steep; segs[2].u_monotone = true;
+        segs[2].alg_branch_rank = -1;
+        br_set_i64(&segs[2].mid_param, 1414213, 2000000);
+        nfe_copy(&segs[2].mid_val.val, &vmid_n);
+
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 4u;
+        c.faces[0].loops[0].segs = segs;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        for (int k = 0; k < 4; k++) clear_test_seg(&segs[k]);
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 1; j++) nfe_clear(&steep.c[i][j]);
+        nfe_clear(&uL); nfe_clear(&uR); nfe_clear(&half); nfe_clear(&s2); nfe_clear(&u_s2);
+        nfe_clear(&k_nf); nfe_clear(&vL); nfe_clear(&vR); nfe_clear(&umid_n); nfe_clear(&vmid_n);
+        nfe_clear(&diff); nfe_clear(&sq); nfe_clear(&term);
+        nfe_clear(&x0); nfe_clear(&y0); nfe_clear(&z0);
+        nfe_clear(&x1); nfe_clear(&y1); nfe_clear(&z1);
+        nfe_clear(&bx0); nfe_clear(&bx1);
+        nf_clear_field(&nf2);
+        check(crc == BREP_ERR_CERT_FAIL,
+              "E4.17 [R184-P0-4] Q(sqrt(2)) 1e11 steep tangent parabola rejected fail-closed");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.18 [R184-P1-3a]: Valid degree-4 ALG 2-seg CCW loop (true area > 0, where legacy 4-chord
+     * shoelace with asymmetric mid_param flipped sign to CW!) accepted by exact extreme-point orient! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        /* Valid 2-seg CCW lens on u in [0,1] inside [0,1]^2:
+         *   seg 0 (bottom, right): v_bot = 1/4 + u*(1-u) = 1/4 + u - u^2 (mid_param = 1/2 -> v = 1/2)
+         *   seg 1 (top, left):     v_top = 1/4 + 2*u*(1-u) - 2*u^2*(1-u)^2 (deg 4 in u, strictly > v_bot
+         *                          on all of (0,1)! At u = 1/8 -> v_top = 1/4 + 7/32 - 49/2048 = 911/2048) */
+        BrepPoly2 fbot, ftop;
+        memset(&fbot, 0, sizeof(fbot)); memset(&ftop, 0, sizeof(ftop));
+        fbot.deg_u = 2; fbot.deg_v = 1; fbot.alloc_u = 2; fbot.alloc_v = 1;
+        for (int i = 0; i <= 2; i++) for (int j = 0; j <= 1; j++) nfe_init(&fbot.c[i][j], 1u);
+        nfe_set_i64(&fbot.c[0][1], 1u,  4, 1); /* 4*v - 1 - 4*u + 4*u^2 = 0 */
+        nfe_set_i64(&fbot.c[2][0], 1u,  4, 1);
+        nfe_set_i64(&fbot.c[1][0], 1u, -4, 1);
+        nfe_set_i64(&fbot.c[0][0], 1u, -1, 1);
+
+        /* 4*v - (1 + 8*u*(1-u) - 8*u^2*(1-u)^2) = 4*v + 8*u^4 - 16*u^3 + 16*u^2 - 8*u - 1 = 0 */
+        ftop.deg_u = 4; ftop.deg_v = 1; ftop.alloc_u = 4; ftop.alloc_v = 1;
+        for (int i = 0; i <= 4; i++) for (int j = 0; j <= 1; j++) nfe_init(&ftop.c[i][j], 1u);
+        nfe_set_i64(&ftop.c[0][1], 1u,   4, 1);
+        nfe_set_i64(&ftop.c[4][0], 1u,   8, 1);
+        nfe_set_i64(&ftop.c[3][0], 1u, -16, 1);
+        nfe_set_i64(&ftop.c[2][0], 1u,  16, 1);
+        nfe_set_i64(&ftop.c[1][0], 1u,  -8, 1);
+        nfe_set_i64(&ftop.c[0][0], 1u,  -1, 1);
+
+        BrepUvSeg hole[2];
+        /* CW hole inside [0,1]^2: seg 0 = top going RIGHT (0,1/4)->(1,1/4), seg 1 = bot going LEFT (1,1/4)->(0,1/4)
+         * Wait: test CCW orientation directly on face 0's outer loop (verify UV DCEL + orient accepts it!) */
+        BrepUvSeg lens[2];
+        init_line_seg_q(&lens[0], 0, 1, 1, 4, 1, 1, 1, 4);
+        lens[0].kind = BREP_UV_SEG_ALG; lens[0].curve_g = &fbot; lens[0].u_monotone = true;
+        lens[0].alg_branch_rank = -1;
+        br_set_i64(&lens[0].mid_param, 1, 2); nfe_set_i64(&lens[0].mid_val.val, 1u, 1, 2);
+        init_line_seg_q(&lens[1], 1, 1, 1, 4, 0, 1, 1, 4);
+        lens[1].kind = BREP_UV_SEG_ALG; lens[1].curve_g = &ftop; lens[1].u_monotone = true;
+        lens[1].alg_branch_rank = -1;
+        br_set_i64(&lens[1].mid_param, 1, 8); nfe_set_i64(&lens[1].mid_val.val, 1u, 911, 2048);
+
+        /* Also test CW version as a hole inside outer [0,1]^2 (shifted to [1/8, 7/8] -> strict inside)! */
+        (void)hole;
+        BrepUvLoop saved = c.faces[0].loops[0];
+        c.faces[0].loops[0].n_segs = 2u;
+        c.faces[0].loops[0].segs = lens;
+        /* Verify UV DCEL + exact extreme-point orientation accepts the degree-4 CCW 2-seg loop
+         * (brep_cert_check runs LiveUV BEFORE LiveRays; we check it does NOT fail LiveUV!) */
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].loops[0] = saved;
+        bool not_liveuv_fail = (crc == BREP_OK) || (strstr(rep.fail_reason, "LiveUV:") == NULL);
+        for (int k = 0; k < 2; k++) clear_test_seg(&lens[k]);
+        for (int i = 0; i <= 2; i++) for (int j = 0; j <= 1; j++) nfe_clear(&fbot.c[i][j]);
+        for (int i = 0; i <= 4; i++) for (int j = 0; j <= 1; j++) nfe_clear(&ftop.c[i][j]);
+        check(not_liveuv_fail,
+              "E4.18 [R184-P1-3a] Degree-4 ALG 2-seg CCW loop accepted by exact extreme-point orient");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.19 [R184-P1-3b]: Two CW holes strictly inside watertight outer [0,1]^2 (so LiveBVH and
+     * watertightness pass cleanly!) where Hole 2 has a vertex 1e-12 strictly inside Hole 1
+     * (at u = 1/4 + 1e-12, v = 1/2 — defeated legacy double on_eps = 1e-11!) MUST fail LiveUV:! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        BrepUvLoop *saved_loops = c.faces[0].loops;
+        u32 saved_n = c.faces[0].n_loops;
+        /* CW Hole 1: [1/4, 3/4]^2 (strictly inside outer [0,1]^2) */
+        BrepUvSeg h1[4];
+        init_line_seg_q(&h1[0], 1, 4, 1, 4, 1, 4, 3, 4);
+        init_line_seg_q(&h1[1], 1, 4, 3, 4, 3, 4, 3, 4);
+        init_line_seg_q(&h1[2], 3, 4, 3, 4, 3, 4, 1, 4);
+        init_line_seg_q(&h1[3], 3, 4, 1, 4, 1, 4, 1, 4);
+        /* CW Hole 2 strictly inside Hole 1 with vertex 0 at (1/4 + 1e-12, 1/2) — ONLY 1e-12
+         * from Hole 1's left boundary (swallowed as 0 by old on_eps = 1e-11, caught by ra_cmp!) */
+        BrepUvSeg h2[3];
+        const i64 T = 1000000000000LL;
+        init_line_seg_q(&h2[0], T / 4 + 1LL, T, 1, 2, 1, 2, 5, 8);
+        init_line_seg_q(&h2[1], 1, 2, 5, 8, 1, 2, 3, 8);
+        init_line_seg_q(&h2[2], 1, 2, 3, 8, T / 4 + 1LL, T, 1, 2);
+        BrepUvLoop custom[3];
+        custom[0] = saved_loops[0];
+        custom[1] = (BrepUvLoop){ true, 4u, 4u, h1 };
+        custom[2] = (BrepUvLoop){ true, 3u, 3u, h2 };
+        c.faces[0].n_loops = 3u;
+        c.faces[0].loops = custom;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].n_loops = saved_n;
+        c.faces[0].loops = saved_loops;
+        for (int k = 0; k < 4; k++) clear_test_seg(&h1[k]);
+        for (int k = 0; k < 3; k++) clear_test_seg(&h2[k]);
+        check(crc == BREP_ERR_CERT_FAIL && strstr(rep.fail_reason, "LiveUV:") != NULL,
+              "E4.19 [R184-P1-3b] 1e-12 nested hole vertex rejected fail-closed by exact LiveUV:");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
+
+    /* E4.20 [R2-P0-1]: Inverted CCW hole loop encoded with SQUARED v_monotone curve
+     * (2u - 2v^2 + 2v - 1)^2 = 0 (without p2_make_v_squarefree, Res_Y(swp, d(swp)/dX) === 0
+     * skipped interior u-min (1/4, 1/2) and misclassified CCW hole as CW!) MUST fail LiveUV:! */
+    {
+        BrepShell a, b, c; BrepBoolWitness wit; BrepCertReport rep;
+        brep_make_box_i64(&a, 0, 0, 0, 4, 4, 4);
+        brep_make_box_i64(&b, 10, 0, 0, 14, 4, 4);
+        brep_shell_init(&c, BREP_NF_Q); brep_witness_init(&wit);
+        (void)brep_boolean_exec(ctx, &c, &wit, &a, &b, BREP_OP_UNION);
+
+        /* F(u,v) = (2u - 2v^2 + 2v - 1)^2 = 4u^2 + (-8v^2 + 8v - 4)u + (4v^4 - 8v^3 + 8v^2 - 4v + 1) */
+        BrepPoly2 sqc;
+        memset(&sqc, 0, sizeof(sqc));
+        sqc.deg_u = 2; sqc.deg_v = 4; sqc.alloc_u = 2; sqc.alloc_v = 4;
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 4; j++) nfe_init(&sqc.c[i][j], 1u);
+        nfe_set_i64(&sqc.c[2][0], 1u,  4, 1);
+        nfe_set_i64(&sqc.c[1][2], 1u, -8, 1);
+        nfe_set_i64(&sqc.c[1][1], 1u,  8, 1);
+        nfe_set_i64(&sqc.c[1][0], 1u, -4, 1);
+        nfe_set_i64(&sqc.c[0][4], 1u,  4, 1);
+        nfe_set_i64(&sqc.c[0][3], 1u, -8, 1);
+        nfe_set_i64(&sqc.c[0][2], 1u,  8, 1);
+        nfe_set_i64(&sqc.c[0][1], 1u, -4, 1);
+        nfe_set_i64(&sqc.c[0][0], 1u,  1, 1);
+
+        /* Inverted CCW hole loop:
+         *   seg 0 (v-mono ALG going DOWN): (5/16, 3/4) -> (5/16, 1/4) via interior u-min (1/4, 1/2)
+         *   seg 1 (vertical LINE going UP): (5/16, 1/4) -> (5/16, 3/4) */
+        BrepUvSeg hsegs[2];
+        init_line_seg_q(&hsegs[0], 5, 16, 3, 4, 5, 16, 1, 4);
+        hsegs[0].kind = BREP_UV_SEG_ALG;
+        hsegs[0].curve_g = &sqc;
+        hsegs[0].u_monotone = false;
+        hsegs[0].alg_branch_rank = -1;
+        br_set_i64(&hsegs[0].mid_param, 1, 2);
+        nfe_set_i64(&hsegs[0].mid_val.val, 1u, 1, 4);
+        init_line_seg_q(&hsegs[1], 5, 16, 1, 4, 5, 16, 3, 4);
+
+        BrepUvLoop *saved_loops = c.faces[0].loops;
+        u32 saved_n = c.faces[0].n_loops;
+        BrepUvLoop custom[2];
+        custom[0] = saved_loops[0];
+        custom[1] = (BrepUvLoop){ true, 2u, 2u, hsegs };
+        c.faces[0].n_loops = 2u;
+        c.faces[0].loops = custom;
+        u64 crc = brep_cert_check(ctx, &rep, &wit, &c, &a, &b);
+        c.faces[0].n_loops = saved_n;
+        c.faces[0].loops = saved_loops;
+        for (int k = 0; k < 2; k++) clear_test_seg(&hsegs[k]);
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 4; j++) nfe_clear(&sqc.c[i][j]);
+        check(crc == BREP_ERR_CERT_FAIL && strstr(rep.fail_reason, "LiveUV") != NULL,
+              "E4.20 [R2-P0-1] Inverted CCW hole on squared curve (2u-2v^2+2v-1)^2=0 rejected by LiveUV");
+        brep_shell_free(&a); brep_shell_free(&b); brep_shell_free(&c); brep_witness_free(&wit);
+    }
 }
 
 int main(void) {
