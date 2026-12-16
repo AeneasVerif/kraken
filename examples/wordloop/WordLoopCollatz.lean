@@ -225,6 +225,7 @@ theorem collatz_27 : collatzReachesOne 200 27 := by
   word_exec h := collatzMod (27, 200, ())
   exact collatz_of_exec h
 
+set_option trustEvalAsAxioms true in
 /-- `9780657630` reaches `1` (in 1132 steps): the run goes through the Lean compiler. -/
 theorem collatz_9780657630 : collatzReachesOne 1200 9780657630 := by
   word_exec! h := collatzMod (9780657630, 1200, ())
