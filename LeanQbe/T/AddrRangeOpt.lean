@@ -47,6 +47,11 @@ Correctness (`LeanQbe/T/AddrRangeOptLemmas.lean`): `AddrRangeOpt.addrRangeOptFla
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 public section
 
@@ -72,16 +77,41 @@ end
 namespace AddrRangeOpt
 
 /-- True iff `code` is a candidate for `addrRangeOpt` at `inLoop`. -/
-@[expose] def isCandOp (inLoop : Bool) : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .add (.bits 64) => inLoop
-  | _, _, .and .bool => true
-  | _, _, .or .bool => true
-  | _, _, _ => false
+@[expose] def isCandOp (inLoop : Bool) {as rs : List Ty} (code : OpCode as rs) : Bool :=
+  let is64 (t : Ty) : Bool :=
+    Ty.casesOn t false (fun n => if n == 64 then inLoop else false)
+      (fun _ => false) (fun _ _ => false)
+  let isB (t : Ty) : Bool := Ty.casesOn t true (fun _ => false) (fun _ => false) (fun _ _ => false)
+  let f1 : Ty → Bool := fun _ => false
+  let f2 : Ty → Ty → Bool := fun _ _ => false
+  let fn : Nat → Bool := fun _ => false
+  let fn2 : Nat → Nat → Bool := fun _ _ => false
+  let fb : Ty → BitVec 8 → Bool := fun _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    f1 is64 f1 f1 f1 isB isB f1 f1 fb f1 f1 f1 f1 f1 fn fn f1 fn fn fn fn fn
+    (fun _ _ _ _ => false) f1 (fun _ _ _ => false) fn2 fn2 fn2 fn fn fn fn fn fn fn fn fn
+    fn fn fn fn f2 f2 (fun _ _ _ => false) fb f1 fb fb false false false (fun _ _ => false) f1 f2
+    (fun _ _ _ => false) (fun _ _ _ => false) fb f2 f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ => false)
+    f2 (fun _ => false) f1
 
 /-- True iff `code` is an in-loop 64-bit `add` candidate. -/
-@[expose] def isInLoopAdd64 (inLoop : Bool) : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .add (.bits 64) => inLoop
-  | _, _, _ => false
+@[expose] def isInLoopAdd64 (inLoop : Bool) {as rs : List Ty} (code : OpCode as rs) : Bool :=
+  let is64 (t : Ty) : Bool :=
+    Ty.casesOn t false (fun n => if n == 64 then inLoop else false)
+      (fun _ => false) (fun _ _ => false)
+  let f1 : Ty → Bool := fun _ => false
+  let f2 : Ty → Ty → Bool := fun _ _ => false
+  let fn : Nat → Bool := fun _ => false
+  let fn2 : Nat → Nat → Bool := fun _ _ => false
+  let fb : Ty → BitVec 8 → Bool := fun _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    f1 is64 f1 f1 f1 f1 f1 f1 f1 fb f1 f1 f1 f1 f1 fn fn f1 fn fn fn fn fn
+    (fun _ _ _ _ => false) f1 (fun _ _ _ => false) fn2 fn2 fn2 fn fn fn fn fn fn fn fn fn
+    fn fn fn fn f2 f2 (fun _ _ _ => false) fb f1 fb fb false false false (fun _ _ => false) f1 f2
+    (fun _ _ _ => false) (fun _ _ _ => false) fb f2 f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) (fun _ _ => false)
+    f2 (fun _ => false) f1
 
 mutual
 /-- Build a `LoopTree`, candidate flag (`hasWork`), and in-loop 64-bit `add` flag (`hasAdd64`).
@@ -89,47 +119,53 @@ When `allAdd64 = true` (AArch64 `foldDisp` mode), non-loop 64-bit `add` ops also
 same-depth address reassociation runs in loop-free functions too. -/
 @[expose] def buildLoopTreeAux (inLoop : Bool) {rs : List Ty} (tf : TFlat rs)
     (allAdd64 : Bool := false) : LoopTree × Bool × Bool :=
-  match tf with
-  | .let_ op k =>
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
-    (.node1 false tk, isCandOp (inLoop || allAdd64) op.code || wk,
-      isInLoopAdd64 inLoop op.code || ak)
-  | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
-    (.node1 false tk, wk, ak)
-  | .stackalloc _ _ _ body k =>
-    let (tb, wb, ab) := buildLoopTreeAux inLoop body allAdd64
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
-    (.node2 tb tk, wb || wk, ab || ak)
-  | .jnz _ t e =>
-    let (tt, wt, at_) := buildLoopTreeAux inLoop t allAdd64
-    let (te, we, ae) := buildLoopTreeAux inLoop e allAdd64
-    (.node2 tt te, wt || we, at_ || ae)
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => (.leaf, false, false)
-  | .group bodies k =>
-    let loopMask := Licm.computeLoopMask bodies
-    let (tbs, wbs, abs) := buildLoopBlocksAux inLoop loopMask bodies allAdd64
-    let (tk, wk, ak) := buildLoopTreeAux inLoop k allAdd64
-    (.groupNode tbs tk, wbs || wk, abs || ak)
+  let w1 (r : LoopTree × Bool × Bool) : LoopTree × Bool × Bool :=
+    let (lt, h1, h2) := r; (.node1 false lt, h1, h2)
+  let w2 (r1 r2 : LoopTree × Bool × Bool) : LoopTree × Bool × Bool :=
+    let (lt1, a1, b1) := r1; let (lt2, a2, b2) := r2; (.node2 lt1 lt2, a1 || a2, b1 || b2)
+  let lf : LoopTree × Bool × Bool := (.leaf, false, false)
+  TFlat.casesOn (motive_1 := fun _ => LoopTree × Bool × Bool) tf
+    (fun op k =>
+      let (lt, h1, h2) := buildLoopTreeAux inLoop k allAdd64
+      (.node1 false lt, isCandOp (inLoop || allAdd64) op.code || h1,
+        isInLoopAdd64 inLoop op.code || h2))
+    (fun _ k => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ k => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ _ k => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ _ k => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ {_} _ _ k _ => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ {_} _ _ _ k => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ {_} _ _ k => w1 (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ _ _ body k => w2 (buildLoopTreeAux inLoop body allAdd64)
+      (buildLoopTreeAux inLoop k allAdd64))
+    (fun _ t e => w2 (buildLoopTreeAux inLoop t allAdd64) (buildLoopTreeAux inLoop e allAdd64))
+    (fun _ _ => lf) (fun _ => lf) (fun _ {_} _ => lf) lf
+    (fun bodies k =>
+      let loopMask := Licm.computeLoopMask bodies
+      let (lbs, h1, h2) := buildLoopBlocksAux inLoop loopMask bodies allAdd64
+      let (lk, k1, k2) := buildLoopTreeAux inLoop k allAdd64
+      (.groupNode lbs lk, h1 || k1, h2 || k2))
+  termination_by structural tf
 
 /-- Block-list companion of `buildLoopTreeAux`. -/
-@[expose] def buildLoopBlocksAux (inLoop : Bool) (loopMask : List Nat) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → (allAdd64 : Bool := false) →
-    LoopBlocks × Bool × Bool
-  | [], .nil, _ => (.nil, false, false)
-  | _ :: sig, .cons b bs, allAdd64 =>
-    let isL := loopMask.contains sig.length
-    let (tb, wb, ab) := buildLoopTreeAux (inLoop || isL) b allAdd64
-    let (tbs, wbs, abs) := buildLoopBlocksAux inLoop loopMask bs allAdd64
-    (.cons isL tb tbs, wb || wbs, ab || abs)
+@[expose] def buildLoopBlocksAux (inLoop : Bool) (loopMask : List Nat) {rs : List Ty}
+    {sig : List (List Ty)} (tbs : TBlocks rs sig) (allAdd64 : Bool := false) :
+    LoopBlocks × Bool × Bool :=
+  TBlocks.casesOn (motive_2 := fun _ _ => LoopBlocks × Bool × Bool) tbs
+    (.nil, false, false)
+    (fun {_ sig'} b bs =>
+      let isL := loopMask.contains sig'.length
+      let (lb, h1, h2) := buildLoopTreeAux (inLoop || isL) b allAdd64
+      let (lbs, s1, s2) := buildLoopBlocksAux inLoop loopMask bs allAdd64
+      (.cons isL lb lbs, h1 || s1, h2 || s2))
+  termination_by structural tbs
 end
 
 /-- Build a `LoopTree` and a candidate flag (`true` iff the function contains an in-loop
 64-bit `add` or any `.and .bool` / `.or .bool`). -/
 @[expose] def buildLoopTree (inLoop : Bool) {rs : List Ty} (tf : TFlat rs) : LoopTree × Bool :=
-  let (t, w, _) := buildLoopTreeAux inLoop tf
-  (t, w)
+  let (lt, h1, _) := buildLoopTreeAux inLoop tf
+  (lt, h1)
 
 /-- Untrusted key identifying a hoisted invariant base `(isSub, baseUid, invUid, sh)`
 (`sh = 0` for `addrPlain`; `0 < sh < 64` for `addrShl`). -/
@@ -150,21 +186,18 @@ inductive DispState where
 /-- Record `(key, disp)` in a displacement uniqueness table. -/
 @[expose] def DispTable.record (tbl : List (DispKey × DispState)) (key : DispKey)
     (disp : BitVec 64) : List (DispKey × DispState) :=
-  match tbl with
-  | [] => [(key, .unique disp)]
-  | (k, st) :: rest =>
-    if k == key then
-      let st' := match st with
-        | .unique d => if d == disp then .unique d else .conflict
-        | .conflict => .conflict
-      (k, st') :: rest
-    else (k, st) :: DispTable.record rest key disp
+  List.casesOn tbl [(key, .unique disp)] fun p rest =>
+    if p.1 == key then
+      let st' := DispState.casesOn p.2
+        (fun d => if d == disp then .unique d else .conflict) .conflict
+      (p.1, st') :: rest
+    else p :: DispTable.record rest key disp
+  termination_by structural tbl
 
 /-- True iff `key` has a single unique non-zero displacement across the function. -/
 @[expose] def DispTable.isUniqueNonZero (tbl : List (DispKey × DispState)) (key : DispKey) : Bool :=
-  match tbl.find? (fun p => p.1 == key) with
-  | some (_, .unique d) => d != 0#64
-  | _ => false
+  Option.casesOn (tbl.find? (fun p => p.1 == key)) false fun p =>
+    DispState.casesOn p.2 (fun d => d != 0#64) false
 
 /-- Untrusted 64-bit linear-address summary for Phase-1 displacement uniqueness analysis. -/
 inductive PlanAddr where
@@ -176,13 +209,14 @@ inductive PlanAddr where
   | shlSubVV (x dx y dy sh : Nat) (disp : BitVec 64)
 
 /-- Shift displacement of a `PlanAddr` by `c`. -/
-@[expose] def PlanAddr.shiftDisp (c : BitVec 64) : PlanAddr → PlanAddr
-  | .addVC x dx d => .addVC x dx (d + c)
-  | .shlVC x dx sh d => .shlVC x dx sh (d + c)
-  | .addVV x dx y dy d => .addVV x dx y dy (d + c)
-  | .subVV x dx y dy d => .subVV x dx y dy (d + c)
-  | .shlAddVV x dx y dy sh d => .shlAddVV x dx y dy sh (d + c)
-  | .shlSubVV x dx y dy sh d => .shlSubVV x dx y dy sh (d + c)
+@[expose] def PlanAddr.shiftDisp (c : BitVec 64) (a : PlanAddr) : PlanAddr :=
+  PlanAddr.casesOn a
+    (fun x dx d => .addVC x dx (d + c))
+    (fun x dx sh d => .shlVC x dx sh (d + c))
+    (fun x dx y dy d => .addVV x dx y dy (d + c))
+    (fun x dx y dy d => .subVV x dx y dy (d + c))
+    (fun x dx y dy sh d => .shlAddVV x dx y dy sh (d + c))
+    (fun x dx y dy sh d => .shlSubVV x dx y dy sh (d + c))
 
 /-- Per-variable untrusted Phase-1 summary `(uid, depth, addr?)`. -/
 structure PlanVal where
@@ -199,119 +233,141 @@ structure PlanVal where
 @[expose] def planTupMaxDepth (inDepth : Nat) (env : Trie PlanVal) :
     {ts : List Ty} → Tup (Arg (fun _ => Nat)) ts → Nat
   | [], () => 0
-  | _ :: _, (.imm _, as) => planTupMaxDepth inDepth env as
-  | _ :: _, (.var i, as) =>
-    Nat.max (planLookup inDepth env i).depth (planTupMaxDepth inDepth env as)
+  | _ :: _, (a, as) =>
+    let d := Arg.casesOn a (fun i => (planLookup inDepth env i).depth) (fun _ => 0)
+    Nat.max d (planTupMaxDepth inDepth env as)
+  termination_by structural ts => ts
 
 /-- Insert `n` fresh `PlanVal` entries at depth `d` starting from `inDepth` and `uid`. -/
 @[expose] def planInsertFresh (d : Nat) : Nat → Nat → Nat → Trie PlanVal → Nat × Trie PlanVal
   | 0, _, uid, env => (uid, env)
   | k + 1, inD, uid, env =>
     planInsertFresh d k (inD + 1) (uid + 1) (env.insert inD ⟨uid, d, none⟩)
+  termination_by structural k _ _ _ => k
 
 /-- Mirror `tryAddrReassocOne` in Phase-1 `uid` space, returning
 `(key, disp, ivD, plainT1InvD?)`. -/
 @[expose] def planTryReassocOne (inDepth : Nat) (env : Trie PlanVal)
     (baseArg offArg : Arg (fun _ => Nat) (.bits 64)) :
     Option (DispKey × BitVec 64 × Nat × Option (Nat × Nat)) :=
-  match baseArg, offArg with
-  | .var bi, .var oi =>
+  Arg.casesOn baseArg (fun bi => Arg.casesOn offArg (fun oi =>
     let bv := planLookup inDepth env bi
     let ov := planLookup inDepth env oi
-    match ov.addr? with
-    | some (.shlAddVV x dx y dy sh disp) =>
-      if Nat.blt (Nat.max bv.depth dx) dy then
-        some (⟨false, bv.uid, x, sh⟩, disp, dy, none)
-      else if Nat.blt (Nat.max bv.depth dy) dx then
-        some (⟨false, bv.uid, y, sh⟩, disp, dx, none)
-      else none
-    | some (.shlSubVV _ dx y dy sh disp) =>
-      if Nat.blt (Nat.max bv.depth dy) dx then
-        some (⟨true, bv.uid, y, sh⟩, disp, dx, none)
-      else none
-    | some (.addVV x dx y dy disp) =>
-      if Nat.blt (Nat.max bv.depth dx) dy then
-        some (⟨false, bv.uid, x, 0⟩, disp, dy, some (Nat.max bv.depth dx, y))
-      else if Nat.blt (Nat.max bv.depth dy) dx then
-        some (⟨false, bv.uid, y, 0⟩, disp, dx, some (Nat.max bv.depth dy, x))
-      else none
-    | some (.subVV x dx y dy disp) =>
-      if Nat.blt (Nat.max bv.depth dy) dx then
-        some (⟨true, bv.uid, y, 0⟩, disp, dx, some (Nat.max bv.depth dy, x))
-      else none
-    | _ => none
-  | _, _ => none
+    Option.casesOn ov.addr? none fun ad =>
+      PlanAddr.casesOn ad
+        (fun _ _ _ => none) (fun _ _ _ _ => none)
+        (fun x dx y dy disp =>
+          if Nat.blt (Nat.max bv.depth dx) dy then
+            some (⟨false, bv.uid, x, 0⟩, disp, dy, some (Nat.max bv.depth dx, y))
+          else if Nat.blt (Nat.max bv.depth dy) dx then
+            some (⟨false, bv.uid, y, 0⟩, disp, dx, some (Nat.max bv.depth dy, x))
+          else none)
+        (fun x dx y dy disp =>
+          if Nat.blt (Nat.max bv.depth dy) dx then
+            some (⟨true, bv.uid, y, 0⟩, disp, dx, some (Nat.max bv.depth dy, x))
+          else none)
+        (fun x dx y dy sh disp =>
+          if Nat.blt (Nat.max bv.depth dx) dy then some (⟨false, bv.uid, x, sh⟩, disp, dy, none)
+          else if Nat.blt (Nat.max bv.depth dy) dx then
+            some (⟨false, bv.uid, y, sh⟩, disp, dx, none)
+          else none)
+        (fun _ dx y dy sh disp =>
+          if Nat.blt (Nat.max bv.depth dy) dx then some (⟨true, bv.uid, y, sh⟩, disp, dx, none)
+          else none)) (fun _ => none)) (fun _ => none)
 
 /-- Mirror `recordAddProv` for 64-bit `add` in Phase-1 `uid` space. -/
 @[expose] def planRecordAdd (inDepth : Nat) (env : Trie PlanVal)
     (a b : Arg (fun _ => Nat) (.bits 64)) : Option PlanAddr :=
-  match a, b with
-  | .var ai, .var bi =>
-    let av := planLookup inDepth env ai
-    let bv := planLookup inDepth env bi
-    match av.addr?, bv.addr? with
-    | some (.addVC x dx d1), some (.addVC y dy d2) => some (.addVV x dx y dy (d1 + d2))
-    | some (.addVC x dx d1), _ => some (.addVV x dx bv.uid bv.depth d1)
-    | _, some (.addVC y dy d2) => some (.addVV av.uid av.depth y dy d2)
-    | some (.shlVC x dx sh1 d1), some (.shlVC y dy sh2 d2) =>
-      if sh1 == sh2 then some (.shlAddVV x dx y dy sh1 (d1 + d2))
-      else some (.addVV av.uid av.depth bv.uid bv.depth 0#64)
-    | _, _ => some (.addVV av.uid av.depth bv.uid bv.depth 0#64)
-  | .var ai, .imm c =>
-    let av := planLookup inDepth env ai
-    match av.addr? with
-    | some ad => some (ad.shiftDisp c)
-    | none => some (.addVC av.uid av.depth c)
-  | .imm c, .var bi =>
-    let bv := planLookup inDepth env bi
-    match bv.addr? with
-    | some ad => some (ad.shiftDisp c)
-    | none => some (.addVC bv.uid bv.depth c)
-  | .imm _, .imm _ => none
+  Arg.casesOn a
+    (fun ai =>
+      let av := planLookup inDepth env ai
+      Arg.casesOn b
+        (fun bi =>
+          let bv := planLookup inDepth env bi
+          let defV := some (PlanAddr.addVV av.uid av.depth bv.uid bv.depth 0#64)
+          let onB := Option.casesOn bv.addr? defV fun bad =>
+            PlanAddr.casesOn bad (fun y dy d2 => some (.addVV av.uid av.depth y dy d2))
+              (fun _ _ _ _ => defV) (fun _ _ _ _ _ => defV) (fun _ _ _ _ _ => defV)
+              (fun _ _ _ _ _ _ => defV) (fun _ _ _ _ _ _ => defV)
+          Option.casesOn av.addr? onB fun aad =>
+            PlanAddr.casesOn aad
+              (fun x dx d1 =>
+                Option.casesOn bv.addr? (some (.addVV x dx bv.uid bv.depth d1)) fun bad =>
+                let fb := some (PlanAddr.addVV x dx bv.uid bv.depth d1)
+                PlanAddr.casesOn bad (fun y dy d2 => some (.addVV x dx y dy (d1 + d2)))
+                  (fun _ _ _ _ => fb) (fun _ _ _ _ _ => fb) (fun _ _ _ _ _ => fb)
+                  (fun _ _ _ _ _ _ => fb) (fun _ _ _ _ _ _ => fb))
+              (fun x dx sh1 d1 => Option.casesOn bv.addr? defV fun bad =>
+                PlanAddr.casesOn bad (fun y dy d2 => some (.addVV av.uid av.depth y dy d2))
+                  (fun y dy sh2 d2 => if sh1 == sh2 then some (.shlAddVV x dx y dy sh1 (d1 + d2))
+                    else defV)
+                  (fun _ _ _ _ _ => defV) (fun _ _ _ _ _ => defV)
+                  (fun _ _ _ _ _ _ => defV) (fun _ _ _ _ _ _ => defV))
+              (fun _ _ _ _ _ => onB) (fun _ _ _ _ _ => onB)
+              (fun _ _ _ _ _ _ => onB) (fun _ _ _ _ _ _ => onB))
+        (fun c => Option.casesOn av.addr? (some (.addVC av.uid av.depth c))
+          fun ad => some (ad.shiftDisp c)))
+    (fun c => Arg.casesOn b
+      (fun bi =>
+        let bv := planLookup inDepth env bi
+        Option.casesOn bv.addr? (some (.addVC bv.uid bv.depth c)) fun ad => some (ad.shiftDisp c))
+      (fun _ => none))
 
 /-- Mirror `recordSubProv` for 64-bit `sub` in Phase-1 `uid` space. -/
 @[expose] def planRecordSub (inDepth : Nat) (env : Trie PlanVal)
     (a b : Arg (fun _ => Nat) (.bits 64)) : Option PlanAddr :=
-  match a, b with
-  | .var ai, .var bi =>
-    let av := planLookup inDepth env ai
-    let bv := planLookup inDepth env bi
-    match av.addr?, bv.addr? with
-    | some (.addVC x dx d1), some (.addVC y dy d2) => some (.subVV x dx y dy (d1 - d2))
-    | some (.addVC x dx d1), _ => some (.subVV x dx bv.uid bv.depth d1)
-    | _, some (.addVC y dy d2) => some (.subVV av.uid av.depth y dy (-d2))
-    | some (.shlVC x dx sh1 d1), some (.shlVC y dy sh2 d2) =>
-      if sh1 == sh2 then some (.shlSubVV x dx y dy sh1 (d1 - d2))
-      else some (.subVV av.uid av.depth bv.uid bv.depth 0#64)
-    | _, _ => some (.subVV av.uid av.depth bv.uid bv.depth 0#64)
-  | .var ai, .imm c =>
-    let av := planLookup inDepth env ai
-    match av.addr? with
-    | some ad => some (ad.shiftDisp (-c))
-    | none => some (.addVC av.uid av.depth (-c))
-  | _, _ => none
+  Arg.casesOn a
+    (fun ai =>
+      let av := planLookup inDepth env ai
+      Arg.casesOn b
+        (fun bi =>
+          let bv := planLookup inDepth env bi
+          let defV := some (PlanAddr.subVV av.uid av.depth bv.uid bv.depth 0#64)
+          let onB := Option.casesOn bv.addr? defV fun bad =>
+            PlanAddr.casesOn bad (fun y dy d2 => some (.subVV av.uid av.depth y dy (-d2)))
+              (fun _ _ _ _ => defV) (fun _ _ _ _ _ => defV) (fun _ _ _ _ _ => defV)
+              (fun _ _ _ _ _ _ => defV) (fun _ _ _ _ _ _ => defV)
+          Option.casesOn av.addr? onB fun aad =>
+            PlanAddr.casesOn aad
+              (fun x dx d1 =>
+                Option.casesOn bv.addr? (some (.subVV x dx bv.uid bv.depth d1)) fun bad =>
+                let fb := some (PlanAddr.subVV x dx bv.uid bv.depth d1)
+                PlanAddr.casesOn bad (fun y dy d2 => some (.subVV x dx y dy (d1 - d2)))
+                  (fun _ _ _ _ => fb) (fun _ _ _ _ _ => fb) (fun _ _ _ _ _ => fb)
+                  (fun _ _ _ _ _ _ => fb) (fun _ _ _ _ _ _ => fb))
+              (fun x dx sh1 d1 => Option.casesOn bv.addr? defV fun bad =>
+                PlanAddr.casesOn bad (fun y dy d2 => some (.subVV av.uid av.depth y dy (-d2)))
+                  (fun y dy sh2 d2 => if sh1 == sh2 then some (.shlSubVV x dx y dy sh1 (d1 - d2))
+                    else defV)
+                  (fun _ _ _ _ _ => defV) (fun _ _ _ _ _ => defV)
+                  (fun _ _ _ _ _ _ => defV) (fun _ _ _ _ _ _ => defV))
+              (fun _ _ _ _ _ => onB) (fun _ _ _ _ _ => onB)
+              (fun _ _ _ _ _ _ => onB) (fun _ _ _ _ _ _ => onB))
+        (fun c => Option.casesOn av.addr? (some (.addVC av.uid av.depth (-c)))
+          fun ad => some (ad.shiftDisp (-c))))
+    (fun _ => none)
 
 /-- Mirror `recordShlProv` for 64-bit `shl` in Phase-1 `uid` space. -/
 @[expose] def planRecordShl (inDepth : Nat) (env : Trie PlanVal)
     (a b : Arg (fun _ => Nat) (.bits 64)) : Option PlanAddr :=
-  match a, b with
-  | .var ai, .imm k =>
-    let kn := k.toNat
-    if 0 < kn && kn < 64 then
-      let av := planLookup inDepth env ai
-      match av.addr? with
-      | some (.addVC x dx d) => some (.shlVC x dx kn (d <<< kn))
-      | some (.shlVC x dx sh d) =>
-        if sh + kn < 64 then some (.shlVC x dx (sh + kn) (d <<< kn)) else none
-      | some (.addVV x dx y dy d) => some (.shlAddVV x dx y dy kn (d <<< kn))
-      | some (.subVV x dx y dy d) => some (.shlSubVV x dx y dy kn (d <<< kn))
-      | some (.shlAddVV x dx y dy sh d) =>
-        if sh + kn < 64 then some (.shlAddVV x dx y dy (sh + kn) (d <<< kn)) else none
-      | some (.shlSubVV x dx y dy sh d) =>
-        if sh + kn < 64 then some (.shlSubVV x dx y dy (sh + kn) (d <<< kn)) else none
-      | none => some (.shlVC av.uid av.depth kn 0#64)
-    else none
-  | _, _ => none
+  Arg.casesOn a
+    (fun ai => Arg.casesOn b (fun _ => none) fun k =>
+      let kn := k.toNat
+      if 0 < kn && kn < 64 then
+        let av := planLookup inDepth env ai
+        Option.casesOn av.addr? (some (.shlVC av.uid av.depth kn 0#64)) fun ad =>
+          PlanAddr.casesOn ad
+            (fun x dx d => some (.shlVC x dx kn (d <<< kn)))
+            (fun x dx sh d =>
+              if sh + kn < 64 then some (.shlVC x dx (sh + kn) (d <<< kn)) else none)
+            (fun x dx y dy d => some (.shlAddVV x dx y dy kn (d <<< kn)))
+            (fun x dx y dy d => some (.shlSubVV x dx y dy kn (d <<< kn)))
+            (fun x dx y dy sh d =>
+              if sh + kn < 64 then some (.shlAddVV x dx y dy (sh + kn) (d <<< kn)) else none)
+            (fun x dx y dy sh d =>
+              if sh + kn < 64 then some (.shlSubVV x dx y dy (sh + kn) (d <<< kn)) else none)
+      else none)
+    (fun _ => none)
 
 mutual
 /-- Intermediate tree tagging `.let_` nodes with optional `DispKey` before resolving uniqueness. -/
@@ -329,20 +385,23 @@ end
 
 mutual
 /-- Resolve `SiteTree` into `LoopTree` using the completed function-wide `DispTable`. -/
-@[expose] def finalizeSiteTree (tbl : List (DispKey × DispState)) : SiteTree → LoopTree
-  | .leaf => .leaf
-  | .node1 key? k =>
-    let f := match key? with
-      | some key => DispTable.isUniqueNonZero tbl key
-      | none => false
-    .node1 f (finalizeSiteTree tbl k)
-  | .node2 t e => .node2 (finalizeSiteTree tbl t) (finalizeSiteTree tbl e)
-  | .groupNode bs k => .groupNode (finalizeSiteBlocks tbl bs) (finalizeSiteTree tbl k)
+@[expose] def finalizeSiteTree (tbl : List (DispKey × DispState)) (st : SiteTree) : LoopTree :=
+  SiteTree.casesOn (motive_1 := fun _ => LoopTree) st
+    .leaf
+    (fun key? k =>
+      let f := Option.casesOn key? false fun key => DispTable.isUniqueNonZero tbl key
+      .node1 f (finalizeSiteTree tbl k))
+    (fun t e => .node2 (finalizeSiteTree tbl t) (finalizeSiteTree tbl e))
+    (fun bs k => .groupNode (finalizeSiteBlocks tbl bs) (finalizeSiteTree tbl k))
+  termination_by structural st
 
 /-- Block-list companion of `finalizeSiteTree`. -/
-@[expose] def finalizeSiteBlocks (tbl : List (DispKey × DispState)) : SiteBlocks → LoopBlocks
-  | .nil => .nil
-  | .cons isL hd tl => .cons isL (finalizeSiteTree tbl hd) (finalizeSiteBlocks tbl tl)
+@[expose] def finalizeSiteBlocks (tbl : List (DispKey × DispState))
+    (sb : SiteBlocks) : LoopBlocks :=
+  SiteBlocks.casesOn (motive_2 := fun _ => LoopBlocks) sb
+    .nil
+    (fun isL hd tl => .cons isL (finalizeSiteTree tbl hd) (finalizeSiteBlocks tbl tl))
+  termination_by structural sb
 end
 
 /-- Step one `.let_` operation during Phase-1 displacement collection. -/
@@ -350,141 +409,184 @@ end
     (tbl : List (DispKey × DispState)) {ts : List Ty} (op : Op (fun _ => Nat) ts) :
     Option DispKey × Nat × Trie PlanVal × List (DispKey × DispState) :=
   let outD := if op.code.isLicmPure then planTupMaxDepth inDepth env op.args else curD
-  let ⟨code, args⟩ := op
-  match code, args with
-  | .add (.bits 64), (a, b, ()) =>
-    let hit := if 0 < curD then
-        match planTryReassocOne inDepth env a b with
-        | some r => some r
-        | none => planTryReassocOne inDepth env b a
-      else none
-    match hit with
-    | some (key, disp, ivD, plainInfo) =>
-      let tbl' := DispTable.record tbl key disp
-      match plainInfo with
-      | none => (some key, uid + 1, env.insert inDepth ⟨uid, ivD, none⟩, tbl')
-      | some (invD, ivUid) =>
-        let t1Uid := uid
-        let resUid := uid + 1
-        (some key, uid + 2,
-          env.insert inDepth ⟨resUid, ivD, some (.addVV t1Uid invD ivUid ivD disp)⟩, tbl')
-    | none =>
-      (none, uid + 1, env.insert inDepth ⟨uid, outD, planRecordAdd inDepth env a b⟩, tbl)
-  | .sub (.bits 64), (a, b, ()) =>
-    (none, uid + 1, env.insert inDepth ⟨uid, outD, planRecordSub inDepth env a b⟩, tbl)
-  | .shl (.bits 64), (a, b, ()) =>
-    (none, uid + 1, env.insert inDepth ⟨uid, outD, planRecordShl inDepth env a b⟩, tbl)
-  | .copy (.bits 64), (.var ai, ()) =>
-    let av := planLookup inDepth env ai
-    (none, uid + 1, env.insert inDepth ⟨uid, outD, av.addr?⟩, tbl)
-  | _, _ =>
-    let (uid', env') := planInsertFresh outD ts.length inDepth uid env
-    (none, uid', env', tbl)
+  let R := Option DispKey × Nat × Trie PlanVal × List (DispKey × DispState)
+  let fallback : R :=
+    let r := planInsertFresh outD ts.length inDepth uid env
+    (none, r.1, r.2, tbl)
+  let A := Arg (fun _ => Nat)
+  let t1 : ∀ t, Tup A [t] → Option R := fun _ _ => none
+  let t2 : ∀ t, Tup A [t, t] → Option R := fun _ _ => none
+  let b1 : ∀ n, Tup A [.bits n] → Option R := fun _ _ => none
+  let b2 : ∀ n, Tup A [.bits n, .bits n] → Option R := fun _ _ => none
+  let bx : ∀ m (_ : Nat), Tup A [.bits m] → Option R := fun _ _ _ => none
+  let s2 : ∀ t (_ : BitVec 8), Tup A [t, t] → Option R := fun _ _ _ => none
+  let onCopy (t : Ty) : Tup (Arg (fun _ => Nat)) [t] → Option R :=
+    Ty.casesOn (motive := fun t => Tup (Arg (fun _ => Nat)) [t] → Option R) t
+      (fun _ => none)
+      (fun n a => dite (n = 64) (h := inferInstance) (fun eq =>
+        Arg.casesOn (eq ▸ a.1) (fun ai =>
+          let av := planLookup inDepth env ai
+          some (none, uid + 1, env.insert inDepth ⟨uid, outD, av.addr?⟩, tbl)) (fun _ => none))
+        fun _ => none)
+      (fun _ _ => none) (fun _ _ _ => none)
+  let onAdd (t : Ty) : Tup (Arg (fun _ => Nat)) [t, t] → Option R :=
+    Ty.casesOn (motive := fun t => Tup (Arg (fun _ => Nat)) [t, t] → Option R) t
+      (fun _ => none)
+      (fun n ab => dite (n = 64) (h := inferInstance) (fun eq =>
+        let a : Arg (fun _ => Nat) (.bits 64) := eq ▸ ab.1
+        let b : Arg (fun _ => Nat) (.bits 64) := eq ▸ ab.2.1
+        let hit := if 0 < curD then
+          Option.casesOn (planTryReassocOne inDepth env a b)
+            (planTryReassocOne inDepth env b a) some
+          else none
+        some (Option.casesOn hit
+          (none, uid + 1, env.insert inDepth ⟨uid, outD, planRecordAdd inDepth env a b⟩, tbl)
+          fun h =>
+            let tbl' := DispTable.record tbl h.1 h.2.1
+            Option.casesOn h.2.2.2
+              (some h.1, uid + 1, env.insert inDepth ⟨uid, h.2.2.1, none⟩, tbl')
+              fun pi => (some h.1, uid + 2,
+                env.insert inDepth ⟨uid + 1, h.2.2.1, some (.addVV uid pi.1 pi.2 h.2.2.1 h.2.1)⟩,
+                tbl'))) fun _ => none)
+      (fun _ _ => none) (fun _ _ _ => none)
+  let onSub (t : Ty) : Tup (Arg (fun _ => Nat)) [t, t] → Option R :=
+    Ty.casesOn (motive := fun t => Tup (Arg (fun _ => Nat)) [t, t] → Option R) t
+      (fun _ => none)
+      (fun n ab => dite (n = 64) (h := inferInstance) (fun eq =>
+        some (none, uid + 1,
+          env.insert inDepth ⟨uid, outD, planRecordSub inDepth env (eq ▸ ab.1) (eq ▸ ab.2.1)⟩, tbl))
+        fun _ => none)
+      (fun _ _ => none) (fun _ _ _ => none)
+  let onShl (t : Ty) : Tup (Arg (fun _ => Nat)) [t, t] → Option R :=
+    Ty.casesOn (motive := fun t => Tup (Arg (fun _ => Nat)) [t, t] → Option R) t
+      (fun _ => none)
+      (fun n ab => dite (n = 64) (h := inferInstance) (fun eq =>
+        some (none, uid + 1,
+          env.insert inDepth ⟨uid, outD, planRecordShl inDepth env (eq ▸ ab.1) (eq ▸ ab.2.1)⟩, tbl))
+        fun _ => none)
+      (fun _ _ => none) (fun _ _ _ => none)
+  let res? : Option R :=
+    OpCode.casesOn (motive := fun sig _ _ => Tup A sig → Option R) op.code
+      onCopy onAdd onSub t2 t1 t2 t2 t2 t1 (fun _ _ _ => none) onShl t2 t2 t2 t2 (fun _ _ => none)
+      (fun _ _ => none) t1 b1 b1 b1 b1 b1 (fun _ _ _ _ _ => none) (fun _ _ => none)
+      (fun _ _ _ _ => none) bx bx bx (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+      b2 b2 b2 b2 b2 b2 b2 b2 b2 b2 (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+      (fun _ _ _ => none) t2 s2 s2 (fun _ => none) (fun _ => none) (fun _ => none)
+      (fun _ _ _ => none) t1 (fun _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ => none) s2
+      (fun _ _ _ => none) t2 t2 t2 t2 (fun _ _ => none) t1 t1 t1 (fun _ _ _ _ _ => none)
+      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none) t1 op.args
+  Option.casesOn res? fallback (fun r => r)
 
 mutual
 /-- Walk `TFlat` alongside `LoopTree` to collect all reassociated `(DispKey, disp)` sites. -/
-@[expose] def collectDispSites (curD : Nat) {rs : List Ty} :
-    LoopTree → TFlat rs → Nat → Nat → Trie PlanVal → List (DispKey × DispState) →
-    SiteTree × Nat × List (DispKey × DispState)
-  | plan, .let_ (ts := ts) op k, inD, uid, env, tbl =>
-    let kPlan := match plan with | .node1 _ pk => pk | _ => .leaf
-    let (key?, uid', env', tbl') := planLetStep curD inD uid env tbl op
-    let (tk, uid'', tbl'') := collectDispSites curD kPlan k (inD + ts.length) uid' env' tbl'
-    (.node1 key? tk, uid'', tbl'')
-  | plan, .roAddr _ k, inD, uid, env, tbl
-  | plan, .fnAddr _ k, inD, uid, env, tbl
-  | plan, .load _ _ k, inD, uid, env, tbl =>
-    let kPlan := match plan with | .node1 _ pk => pk | _ => .leaf
-    let (tk, uid', tbl') :=
-      collectDispSites curD kPlan k (inD + 1) (uid + 1) (env.insert inD ⟨uid, curD, none⟩) tbl
-    (.node1 none tk, uid', tbl')
-  | plan, .store _ _ k, inD, uid, env, tbl =>
-    let kPlan := match plan with | .node1 _ pk => pk | _ => .leaf
-    let (tk, uid', tbl') := collectDispSites curD kPlan k inD uid env tbl
-    (.node1 none tk, uid', tbl')
-  | plan, .call _ bs _ k _, inD, uid, env, tbl
-  | plan, .callTable _ bs _ _ k, inD, uid, env, tbl
-  | plan, .callInd _ bs _ k, inD, uid, env, tbl =>
-    let kPlan := match plan with | .node1 _ pk => pk | _ => .leaf
-    let (uid', env') := planInsertFresh curD bs.length inD uid env
-    let (tk, uid'', tbl') := collectDispSites curD kPlan k (inD + bs.length) uid' env' tbl
-    (.node1 none tk, uid'', tbl')
-  | plan, .stackalloc _ _ ts body k, inD, uid, env, tbl =>
-    let (pb, pk) := match plan with | .node2 pb pk => (pb, pk) | _ => (.leaf, .leaf)
-    let (sb, uid1, tbl1) :=
-      collectDispSites curD pb body (inD + 1) (uid + 1) (env.insert inD ⟨uid, curD, none⟩) tbl
-    let (uid2, env2) := planInsertFresh curD ts.length inD uid1 env
-    let (sk, uid3, tbl2) := collectDispSites curD pk k (inD + ts.length) uid2 env2 tbl1
-    (.node2 sb sk, uid3, tbl2)
-  | plan, .jnz _ t e, inD, uid, env, tbl =>
-    let (pt, pe) := match plan with | .node2 pt pe => (pt, pe) | _ => (.leaf, .leaf)
-    let (st, uid1, tbl1) := collectDispSites curD pt t inD uid env tbl
-    let (se, uid2, tbl2) := collectDispSites curD pe e inD uid1 env tbl1
-    (.node2 st se, uid2, tbl2)
-  | _, .jump _ _, _, uid, _, tbl | _, .ret _, _, uid, _, tbl
-  | _, .exit _ _, _, uid, _, tbl | _, .hlt, _, uid, _, tbl => (.leaf, uid, tbl)
-  | plan, .group bodies k, inD, uid, env, tbl =>
-    let (bsPlan, kPlan) := match plan with
-      | .groupNode bs pk => (bs, pk)
-      | _ => (.nil, .leaf)
-    let (sbs, uid1, tbl1) := collectDispSitesB curD bsPlan bodies inD uid env tbl
-    let (sk, uid2, tbl2) := collectDispSites curD kPlan k inD uid1 env tbl1
-    (.groupNode sbs sk, uid2, tbl2)
+@[expose] def collectDispSites (curD : Nat) {rs : List Ty}
+    (plan : LoopTree) (tf : TFlat rs) (inD uid : Nat) (env : Trie PlanVal)
+    (tbl : List (DispKey × DispState)) : SiteTree × Nat × List (DispKey × DispState) :=
+  let kPlan := LoopTree.casesOn (motive_1 := fun _ => LoopTree) plan .leaf
+    (fun _ pk => pk) (fun _ _ => .leaf) (fun _ _ => .leaf)
+  let w1 (r : SiteTree × Nat × List (DispKey × DispState)) :=
+    let (s, u, t) := r; (SiteTree.node1 none s, u, t)
+  let lf := (SiteTree.leaf, uid, tbl)
+  TFlat.casesOn (motive_1 := fun _ => SiteTree × Nat × List (DispKey × DispState)) tf
+    (fun {ts} op k =>
+      let (dk?, uid1, env1, tbl1) := planLetStep curD inD uid env tbl op
+      let (sk, uid2, tbl2) := collectDispSites curD kPlan k (inD + ts.length) uid1 env1 tbl1
+      (.node1 dk? sk, uid2, tbl2))
+    (fun _ k => w1 (collectDispSites curD kPlan k (inD + 1) (uid + 1)
+      (env.insert inD ⟨uid, curD, none⟩) tbl))
+    (fun _ k => w1 (collectDispSites curD kPlan k (inD + 1) (uid + 1)
+      (env.insert inD ⟨uid, curD, none⟩) tbl))
+    (fun _ _ k => w1 (collectDispSites curD kPlan k (inD + 1) (uid + 1)
+      (env.insert inD ⟨uid, curD, none⟩) tbl))
+    (fun _ _ k => w1 (collectDispSites curD kPlan k inD uid env tbl))
+    (fun _ {_} bs _ k _ =>
+      let (uid1, env1) := planInsertFresh curD bs.length inD uid env
+      w1 (collectDispSites curD kPlan k (inD + bs.length) uid1 env1 tbl))
+    (fun _ {_} bs _ _ k =>
+      let (uid1, env1) := planInsertFresh curD bs.length inD uid env
+      w1 (collectDispSites curD kPlan k (inD + bs.length) uid1 env1 tbl))
+    (fun _ {_} bs _ k =>
+      let (uid1, env1) := planInsertFresh curD bs.length inD uid env
+      w1 (collectDispSites curD kPlan k (inD + bs.length) uid1 env1 tbl))
+    (fun _ _ ts body k =>
+      let (pb, pk) := LoopTree.casesOn (motive_1 := fun _ => LoopTree × LoopTree) plan
+        (.leaf, .leaf) (fun _ _ => (.leaf, .leaf)) (fun pb pk => (pb, pk))
+        (fun _ _ => (.leaf, .leaf))
+      let (sb, uid1, tbl1) := collectDispSites curD pb body (inD + 1) (uid + 1)
+        (env.insert inD ⟨uid, curD, none⟩) tbl
+      let (uid2, env2) := planInsertFresh curD ts.length inD uid1 env
+      let (sk, uid3, tbl2) := collectDispSites curD pk k (inD + ts.length) uid2 env2 tbl1
+      (.node2 sb sk, uid3, tbl2))
+    (fun _ t e =>
+      let (pt, pe) := LoopTree.casesOn (motive_1 := fun _ => LoopTree × LoopTree) plan
+        (.leaf, .leaf) (fun _ _ => (.leaf, .leaf)) (fun pt pe => (pt, pe))
+        (fun _ _ => (.leaf, .leaf))
+      let (st, uid1, tbl1) := collectDispSites curD pt t inD uid env tbl
+      let (se, uid2, tbl2) := collectDispSites curD pe e inD uid1 env tbl1
+      (.node2 st se, uid2, tbl2))
+    (fun _ _ => lf) (fun _ => lf) (fun _ {_} _ => lf) lf
+    (fun bodies k =>
+      let (pbs, pk) := LoopTree.casesOn (motive_1 := fun _ => LoopBlocks × LoopTree) plan
+        (.nil, .leaf) (fun _ _ => (.nil, .leaf)) (fun _ _ => (.nil, .leaf)) (fun bs pk => (bs, pk))
+      let (sbs, uid1, tbl1) := collectDispSitesB curD pbs bodies inD uid env tbl
+      let (sk, uid2, tbl2) := collectDispSites curD pk k inD uid1 env tbl1
+      (.groupNode sbs sk, uid2, tbl2))
+  termination_by structural tf
 
 /-- Block-list companion of `collectDispSites`. -/
-@[expose] def collectDispSitesB (curD : Nat) {rs : List Ty} :
-    LoopBlocks → {sig : List (List Ty)} → TBlocks rs sig → Nat → Nat → Trie PlanVal →
-    List (DispKey × DispState) → SiteBlocks × Nat × List (DispKey × DispState)
-  | _, [], .nil, _, uid, _, tbl => (.nil, uid, tbl)
-  | bsPlan, ts :: _, .cons b bs, inD, uid, env, tbl =>
-    let (isL, ph, pt) := match bsPlan with
-      | .cons isL ph pt => (isL, ph, pt)
-      | .nil => (false, .leaf, .nil)
-    let bd := if isL then curD + 1 else curD
-    let (uid1, env1) := planInsertFresh bd ts.length inD uid env
-    let (sh, uid2, tbl1) := collectDispSites bd ph b (inD + ts.length) uid1 env1 tbl
-    let (st, uid3, tbl2) := collectDispSitesB curD pt bs inD uid2 env tbl1
-    (.cons isL sh st, uid3, tbl2)
+@[expose] def collectDispSitesB (curD : Nat) {rs : List Ty}
+    (bsPlan : LoopBlocks) {sig : List (List Ty)} (tbs : TBlocks rs sig)
+    (inD uid : Nat) (env : Trie PlanVal) (tbl : List (DispKey × DispState)) :
+    SiteBlocks × Nat × List (DispKey × DispState) :=
+  TBlocks.casesOn (motive_2 := fun _ _ => SiteBlocks × Nat × List (DispKey × DispState)) tbs
+    (.nil, uid, tbl)
+    (fun {ts _} b bs =>
+      let (isL, ph, pt) := LoopBlocks.casesOn (motive_2 := fun _ => Bool × LoopTree × LoopBlocks)
+        bsPlan (false, .leaf, .nil) (fun isL ph pt => (isL, ph, pt))
+      let bd := if isL then curD + 1 else curD
+      let (uid1, env1) := planInsertFresh bd ts.length inD uid env
+      let (sb, uid2, tbl1) := collectDispSites bd ph b (inD + ts.length) uid1 env1 tbl
+      let (sbs, uid3, tbl2) := collectDispSitesB curD pt bs inD uid2 env tbl1
+      (.cons isL sb sbs, uid3, tbl2))
+  termination_by structural tbs
 end
 
 /-- Build a `LoopTree` with per-site unique-displacement folding flags (when `foldDisp = true`)
 and candidate flag. -/
 @[expose] def buildAddrPlan (foldDisp : Bool) (nArgs : Nat) {rs : List Ty} (tf : TFlat rs) :
     LoopTree × Bool :=
-  let (plan, hasWork, hasAdd64) := buildLoopTreeAux false tf foldDisp
-  if !hasWork then (plan, false)
-  else if !foldDisp || !hasAdd64 then (plan, true)
+  let (lt, hasCand, hasAdd64) := buildLoopTreeAux false tf foldDisp
+  if !hasCand then (lt, false)
+  else if !foldDisp || !hasAdd64 then (lt, true)
   else
     let (uid0, env0) := planInsertFresh 0 nArgs 0 0 .empty
-    let (stree, _, tbl) := collectDispSites 0 plan tf nArgs uid0 env0 []
-    (finalizeSiteTree tbl stree, true)
+    let (st, _, tbl) := collectDispSites 0 lt tf nArgs uid0 env0 []
+    (finalizeSiteTree tbl st, true)
 
 end AddrRangeOpt
 
 /-- Extract child plan for single-continuation nodes. -/
-@[expose] def LoopTree.step1 : LoopTree → LoopTree
-  | .node1 _ k => k
-  | _ => .leaf
+@[expose] def LoopTree.step1 (t : LoopTree) : LoopTree :=
+  LoopTree.casesOn t .leaf (fun _ k => k) (fun _ _ => .leaf) (fun _ _ => .leaf)
 
 /-- Extract per-site displacement-folding flag for `.let_` nodes. -/
-@[expose] def LoopTree.foldDisp : LoopTree → Bool
-  | .node1 f _ => f
-  | _ => false
+@[expose] def LoopTree.foldDisp (t : LoopTree) : Bool :=
+  LoopTree.casesOn t false (fun f _ => f) (fun _ _ => false) (fun _ _ => false)
 
 /-- Extract branch plans for `.jnz` nodes. -/
-@[expose] def LoopTree.step2 : LoopTree → LoopTree × LoopTree
-  | .node2 t e => (t, e)
-  | _ => (.leaf, .leaf)
+@[expose] def LoopTree.step2 (t : LoopTree) : LoopTree × LoopTree :=
+  LoopTree.casesOn t (.leaf, .leaf) (fun _ _ => (.leaf, .leaf)) (fun a b => (a, b))
+    (fun _ _ => (.leaf, .leaf))
 
 /-- Extract block and continuation plans for `.group` nodes. -/
-@[expose] def LoopTree.stepGroup : LoopTree → LoopBlocks × LoopTree
-  | .groupNode bs k => (bs, k)
-  | _ => (.nil, .leaf)
+@[expose] def LoopTree.stepGroup (t : LoopTree) : LoopBlocks × LoopTree :=
+  LoopTree.casesOn t (.nil, .leaf) (fun _ _ => (.nil, .leaf)) (fun _ _ => (.nil, .leaf))
+    (fun bs k => (bs, k))
 
 /-- Extract head `(isLoop, hdPlan)` and tail `tlPlan` from `LoopBlocks`. -/
-@[expose] def LoopBlocks.stepCons : LoopBlocks → Bool × LoopTree × LoopBlocks
-  | .cons isL hd tl => (isL, hd, tl)
-  | .nil => (false, .leaf, .nil)
+@[expose] def LoopBlocks.stepCons (b : LoopBlocks) : Bool × LoopTree × LoopBlocks :=
+  LoopBlocks.casesOn b (false, .leaf, .nil) fun isL hd tl => (isL, hd, tl)
 
 /-! ## Phase 2 (verified): Value provenance (`ARVal`) and local rewrites (`ARStep`) -/
 
@@ -635,6 +737,7 @@ def matchOrBounds {w : Nat} (b1 b2 : RangeBound w) : Option (Bool × BitVec w ×
 
 /-! ## Local step descriptor (`ARStep`) and decision logic -/
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Outcome of lowering one `.let_` operation in `addrRangeSweep`. -/
 inductive ARStep (V : Ty → Type) : List Ty → Type
   | elim {ts : List Ty} (res : Tup (ARVal V) ts) : ARStep V ts
@@ -863,79 +966,130 @@ def recordZextProv {V : Ty → Type} (m n : Nat) (a : Arg (ARVal V) (.bits m)) :
 /-- Wrap the result(s) of a kept `.let_` operation into `ARVal V`s, recording provenance. -/
 @[expose] def wrapKept {V : Ty → Type} (outD next : Nat) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg (ARVal V)) sig) (xs : Tup V ts) : Tup (ARVal V) ts :=
-  match code, args, xs with
-  | .add (.bits _), (a, b, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, { addr? := recordAddProv a b }⟩, ())
-  | .sub (.bits _), (a, b, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, { addr? := recordSubProv a b }⟩, ())
-  | .shl (.bits _), (a, b, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, { addr? := recordShlProv a b }⟩, ())
-  | .zext m _, (a, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, recordZextProv m _ a⟩, ())
-  | .copy (.bits _), (a, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, a.arProv⟩, ())
-  | .cmp o (.bits _) .bool _, (a, b, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, recordCmpImmProv o a b⟩, ())
-  | .not .bool, (a, ()), (r, ()) =>
-    (⟨.var r, .var next, outD,
-      a.arProv.map fun cm => ⟨cm.w, cm.op.neg, cm.lhs, cm.lhsKey, cm.imm⟩⟩, ())
-  | .copy .bool, (a, ()), (r, ()) =>
-    (⟨.var r, .var next, outD, a.arProv⟩, ())
-  | _, _, xs => freshARVals outD ts xs next
+  let A := Arg (ARVal V)
+  let M (sig ts : List Ty) (_ : OpCode sig ts) := Tup A sig → Tup V ts → Option (Tup (ARVal V) ts)
+  let t1 : ∀ t, Tup A [t] → Tup V [t] → Option (Tup (ARVal V) [t]) := fun _ _ _ => none
+  let t2 : ∀ t, Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t]) := fun _ _ _ => none
+  let b1 : ∀ n, Tup A [.bits n] → Tup V [.bits n] → Option (Tup (ARVal V) [.bits n]) :=
+    fun _ _ _ => none
+  let b2 : ∀ n, Tup A [.bits n, .bits n] → Tup V [.bits n] → Option (Tup (ARVal V) [.bits n]) :=
+    fun _ _ _ => none
+  let bx : ∀ m n, Tup A [.bits m] → Tup V [.bits n] → Option (Tup (ARVal V) [.bits n]) :=
+    fun _ _ _ _ => none
+  let s2 : ∀ t (_ : BitVec 8), Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t]) :=
+    fun _ _ _ _ => none
+  let onCopy (t : Ty) : Tup A [t] → Tup V [t] → Option (Tup (ARVal V) [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t] → Tup V [t] → Option (Tup (ARVal V) [t])) t
+      (fun a xs => some (⟨.var xs.1, .var next, outD, a.1.arProv⟩, ()))
+      (fun _ a xs => some (⟨.var xs.1, .var next, outD, a.1.arProv⟩, ()))
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onAdd (t : Ty) : Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t])) t
+      (fun _ _ => none)
+      (fun _ a xs => some (⟨.var xs.1, .var next, outD, { addr? := recordAddProv a.1 a.2.1 }⟩, ()))
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onSub (t : Ty) : Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t])) t
+      (fun _ _ => none)
+      (fun _ a xs => some (⟨.var xs.1, .var next, outD, { addr? := recordSubProv a.1 a.2.1 }⟩, ()))
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onShl (t : Ty) : Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t, t] → Tup V [t] → Option (Tup (ARVal V) [t])) t
+      (fun _ _ => none)
+      (fun _ a xs => some (⟨.var xs.1, .var next, outD, { addr? := recordShlProv a.1 a.2.1 }⟩, ()))
+      (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onNot (t : Ty) : Tup A [t] → Tup V [t] → Option (Tup (ARVal V) [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t] → Tup V [t] → Option (Tup (ARVal V) [t])) t
+      (fun a xs => some (⟨.var xs.1, .var next, outD,
+        a.1.arProv.map fun cm => ⟨cm.w, cm.op.neg, cm.lhs, cm.lhsKey, cm.imm⟩⟩, ()))
+      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+  let onCmp (o : CmpOp) (t m : Ty) (h : m = t.mask) :
+      Tup A [t, t] → Tup V [m] → Option (Tup (ARVal V) [m]) :=
+    Ty.casesOn (motive := fun t => (m : Ty) → m = t.mask →
+        Tup A [t, t] → Tup V [m] → Option (Tup (ARVal V) [m])) t
+      (fun _ _ _ _ => none)
+      (fun _ _ h a xs =>
+        some (h.symm ▸ (⟨.var (h ▸ xs).1, .var next, outD, recordCmpImmProv o a.1 a.2.1⟩, ())))
+      (fun _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) m h
+  let onZext (m n : Nat) (a : Tup A [.bits m]) (xs : Tup V [.bits n]) :
+      Option (Tup (ARVal V) [.bits n]) :=
+    some (⟨.var xs.1, .var next, outD, recordZextProv m n a.1⟩, ())
+  Option.casesOn
+    (OpCode.casesOn (motive := M) code
+      onCopy onAdd onSub t2 t1 t2 t2 t2 onNot (fun _ _ _ _ => none) onShl t2 t2 t2 t2
+      (fun _ _ _ => none) (fun _ _ _ => none) t1 b1 b1 b1 b1 b1 onCmp (fun _ _ _ => none)
+      (fun _ _ _ _ _ => none) onZext bx bx (fun _ _ _ => none) (fun _ _ _ => none)
+      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) b2 b2 b2 b2 b2 b2 b2 b2
+      (fun _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ _ => none) (fun _ _ _ _ => none)
+      t2 s2 s2 (fun _ _ => none) (fun _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none)
+      (fun _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ _ => none) (fun _ _ _ _ _ => none) s2
+      (fun _ _ _ _ => none) t2 t2 t2 t2 (fun _ _ _ => none) t1 t1 t1 (fun _ _ _ _ _ _ => none)
+      (fun _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ => none)
+      (fun _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ => none) t1 args xs)
+    (freshARVals outD ts xs next) (fun r => r)
 
 /-- Decide the lowering step for one `.let_` operation at loop depth `curD`. -/
 @[expose] def Op.arStep {V : Ty → Type} {ts : List Ty} (curD next : Nat) (op : Op (ARVal V) ts)
     (sameDepth : Bool := false) : ARStep V ts :=
   let outD := if op.code.isLicmPure then tupMaxDepth op.args else curD
-  let ⟨code, args⟩ := op
-  match code, args with
-  | .add (.bits n), (a, b, ()) =>
-    let loopStep :=
-      if n == 64 && 0 < curD then
-        match tryAddrReassocOne a b with
-        | some st => some st
-        | none => tryAddrReassocOne b a
-      else none
-    match loopStep with
-    | some st => st
-    | none =>
-      let sdStep :=
-        if n == 64 && sameDepth then
-          match tryAddrSameDispOne a b with
-          | some st => some st
-          | none => tryAddrSameDispOne b a
-        else none
-      match sdStep with
-      | some st => st
-      | none =>
-        .emit1 ⟨.add (.bits n), tupArOut (a, b, ())⟩
-          (wrapKept outD next (.add (.bits n)) (a, b, ()))
-  | .and .bool, (a, b, ()) =>
-    if a.arOut.imm? == some false || b.arOut.imm? == some false then
-      .elim (ARVal.ofImm false, ())
-    else if a.arOut.imm? == some true then
-      .elim (b.toARVal, ())
-    else if b.arOut.imm? == some true then
-      .elim (a.toARVal, ())
-    else
-      match tryRangeStep false outD next a b with
-      | some st => st
-      | none =>
-        .emit1 (op2 (.and .bool) a.arOut b.arOut) (fun xs => freshARVals outD [.bool] xs next)
-  | .or .bool, (a, b, ()) =>
-    if a.arOut.imm? == some true || b.arOut.imm? == some true then
-      .elim (ARVal.ofImm true, ())
-    else if a.arOut.imm? == some false then
-      .elim (b.toARVal, ())
-    else if b.arOut.imm? == some false then
-      .elim (a.toARVal, ())
-    else
-      match tryRangeStep true outD next a b with
-      | some st => st
-      | none =>
-        .emit1 (op2 (.or .bool) a.arOut b.arOut) (fun xs => freshARVals outD [.bool] xs next)
-  | code, args =>
-    .emit1 ⟨code, tupArOut args⟩ (wrapKept outD next code args)
+  let A := Arg (ARVal V)
+  let M (sig ts : List Ty) (_ : OpCode sig ts) := Tup A sig → Option (ARStep V ts)
+  let t1 : ∀ t, Tup A [t] → Option (ARStep V [t]) := fun _ _ => none
+  let t2 : ∀ t, Tup A [t, t] → Option (ARStep V [t]) := fun _ _ => none
+  let b1 : ∀ n, Tup A [.bits n] → Option (ARStep V [.bits n]) := fun _ _ => none
+  let b2 : ∀ n, Tup A [.bits n, .bits n] → Option (ARStep V [.bits n]) := fun _ _ => none
+  let bx : ∀ m n, Tup A [.bits m] → Option (ARStep V [.bits n]) := fun _ _ _ => none
+  let s2 : ∀ t (_ : BitVec 8), Tup A [t, t] → Option (ARStep V [t]) := fun _ _ _ => none
+  let onAdd (t : Ty) : Tup A [t, t] → Option (ARStep V [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t, t] → Option (ARStep V [t])) t
+      (fun _ => none)
+      (fun n ab =>
+        let a := ab.1; let b := ab.2.1
+        let loopStep := if n == 64 && 0 < curD then
+          Option.casesOn (tryAddrReassocOne a b) (tryAddrReassocOne b a) some else none
+        Option.casesOn loopStep
+          (if n == 64 && sameDepth then
+            Option.casesOn (tryAddrSameDispOne a b) (tryAddrSameDispOne b a) some else none)
+          some)
+      (fun _ _ => none) (fun _ _ _ => none)
+  let onAnd (t : Ty) : Tup A [t, t] → Option (ARStep V [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t, t] → Option (ARStep V [t])) t
+      (fun ab =>
+        let a := ab.1; let b := ab.2.1
+        some (if a.arOut.imm? == some false || b.arOut.imm? == some false then
+          .elim (ARVal.ofImm false, ())
+        else if a.arOut.imm? == some true then .elim (b.toARVal, ())
+        else if b.arOut.imm? == some true then .elim (a.toARVal, ())
+        else Option.casesOn (tryRangeStep false outD next a b)
+          (.emit1 (op2 (.and .bool) a.arOut b.arOut)
+            (fun xs => freshARVals outD [.bool] xs next)) id))
+      (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+  let onOr (t : Ty) : Tup A [t, t] → Option (ARStep V [t]) :=
+    Ty.casesOn (motive := fun t => Tup A [t, t] → Option (ARStep V [t])) t
+      (fun ab =>
+        let a := ab.1; let b := ab.2.1
+        some (if a.arOut.imm? == some true || b.arOut.imm? == some true then
+          .elim (ARVal.ofImm true, ())
+        else if a.arOut.imm? == some false then .elim (b.toARVal, ())
+        else if b.arOut.imm? == some false then .elim (a.toARVal, ())
+        else Option.casesOn (tryRangeStep true outD next a b)
+          (.emit1 (op2 (.or .bool) a.arOut b.arOut)
+            (fun xs => freshARVals outD [.bool] xs next)) id))
+      (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+  let step? : Option (ARStep V ts) :=
+    OpCode.casesOn (motive := M) op.code
+      t1 onAdd t2 t2 t1 onAnd onOr t2 t1 (fun _ _ _ => none) t2 t2 t2 t2 t2 (fun _ _ => none)
+      (fun _ _ => none) t1 b1 b1 b1 b1 b1 (fun _ _ _ _ _ => none) (fun _ _ => none)
+      (fun _ _ _ _ => none) bx bx bx (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
+      (fun _ _ => none) (fun _ _ => none) b2 b2 b2 b2 b2 b2 b2 b2 (fun _ _ _ => none)
+      (fun _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ => none) t2 s2 s2 (fun _ => none)
+      (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+      (fun _ _ _ _ => none) (fun _ _ _ _ => none) s2 (fun _ _ _ => none) t2 t2 t2 t2
+      (fun _ _ => none) t1 t1 t1 (fun _ _ _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+      (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+      (fun _ _ => none) t1 op.args
+  Option.casesOn step? (.emit1 ⟨op.code, tupArOut op.args⟩ (wrapKept outD next op.code op.args))
+    (fun r => r)
 
 /-! ## Canonical `TFlat` linear sweep (`AddrRangeOpt.addrRangeSweepFlat`) -/
 

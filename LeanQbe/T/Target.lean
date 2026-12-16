@@ -15,6 +15,12 @@ ABI frames (`Frame*`), and `Main`. Representation-agnostic (PHOAS-first; zero `K
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
+set_option deriving.decEq.linear_construction_threshold 6
 
 public section
 
@@ -32,15 +38,13 @@ section
 
 /-! ## 1. 8-Byte Stack-Slot Granules (reusing `region`/`cell64`/`array64` from `Logic.Mem`) -/
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive SlotWidth where
   | w64 | w128 | w256 | w512
-  deriving DecidableEq, Repr, Inhabited, Hashable, Lean.ToExpr
+  deriving DecidableEq, Inhabited
 
-@[reducible] def SlotWidth.slots : SlotWidth → Nat
-  | .w64 => 1 | .w128 => 2 | .w256 => 4 | .w512 => 8
-
-@[reducible] def SlotWidth.bits : SlotWidth → Nat
-  | .w64 => 64 | .w128 => 128 | .w256 => 256 | .w512 => 512
+@[reducible] def SlotWidth.slots (w : SlotWidth) : Nat := SlotWidth.casesOn w 1 2 4 8
+@[reducible] def SlotWidth.bits (w : SlotWidth) : Nat := SlotWidth.casesOn w 64 128 256 512
 
 def unpackSlotWords : SlotWidth → BitVec 512 → List (BitVec 64)
   | .w64, v => [v.extractLsb' 0 64]
@@ -56,53 +60,43 @@ def unpackSlotWords : SlotWidth → BitVec 512 → List (BitVec 64)
 abbrev FlagMask : Type := BitVec 8
 def FlagMask.none : FlagMask := 0x00#8
 def FlagMask.all  : FlagMask := 0xFF#8
+@[reducible] def FlagMask.disjoint (reads clob : FlagMask) : Bool := (reads &&& clob) == 0#8
 
-@[reducible] def FlagMask.disjoint (reads clob : FlagMask) : Bool :=
-  (reads &&& clob) == 0#8
-
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive Loc (Reg VReg Cond : Type) where
-  | gpr (r : Reg)
-  | vec (v : VReg)
-  | flag (c : Cond)
-  | slot (i : Nat) (w : SlotWidth)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  | gpr (r : Reg) | vec (v : VReg) | flag (c : Cond) | slot (i : Nat) (w : SlotWidth)
+  deriving DecidableEq
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive VariantHint where
   | default | adcx | adox | mulxFast | decInc | disp (off : Int64) | noFlags
-  deriving DecidableEq, Repr, Inhabited, Hashable, Lean.ToExpr
+  deriving DecidableEq, Inhabited
 
-/-- Checked moves: all preserve flags (`clob = 0#8`).
-`setcc` is the sole flag move. -/
+set_option genInjectivity true in set_option genCtorIdx true in
+/-- Checked moves: all preserve flags (`clob = 0#8`). `setcc` is the sole flag move. -/
 inductive Move (Reg VReg Cond : Type) where
-  | mov (d s : Reg)
-  | movi (d : Reg) (c : BitVec 64)
-  | ld (d : Reg) (i : Nat)
-  | st (i : Nat) (s : Reg)
-  | setcc (d : Reg) (c : Cond)
-  | vmov (w : SlotWidth) (d s : VReg)
+  | mov (d s : Reg) | movi (d : Reg) (c : BitVec 64) | ld (d : Reg) (i : Nat)
+  | st (i : Nat) (s : Reg) | setcc (d : Reg) (c : Cond) | vmov (w : SlotWidth) (d s : VReg)
   | vmovi (w : SlotWidth) (d : VReg) (c : BitVec 512)
-  | vld (w : SlotWidth) (d : VReg) (i : Nat)
-  | vst (w : SlotWidth) (i : Nat) (s : VReg)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  | vld (w : SlotWidth) (d : VReg) (i : Nat) | vst (w : SlotWidth) (i : Nat) (s : VReg)
 
 structure PreStep (Reg VReg Cond : Type) where
   clearFlags : Bool := false
   moves : List (Move Reg VReg Cond) := []
-  deriving DecidableEq, Repr, Inhabited, Lean.ToExpr
+  deriving Inhabited
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive SymArg where
-  | var (x : Nat)
-  | immBool (b : Bool)
-  | immBits (w : Nat) (c : BitVec 64)
-  | immVec (w : SlotWidth) (c : BitVec 512)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  | var (x : Nat) | immBool (b : Bool)
+  | immBits (w : Nat) (c : BitVec 64) | immVec (w : SlotWidth) (c : BitVec 512)
+  deriving DecidableEq
 
 structure Entry (Reg VReg Cond : Type) where
   live : List (SymArg × Loc Reg VReg Cond) := []
   ploc : List (Loc Reg VReg Cond) := []
   liveZ : List Bool := []
   plocZ : List Bool := []
-  deriving DecidableEq, Repr, Inhabited, Lean.ToExpr
+  deriving Inhabited
 
 structure Hints (Reg VReg Cond : Type) where
   dest : Trie (Loc Reg VReg Cond) := .empty
@@ -134,7 +128,23 @@ structure Hints (Reg VReg Cond : Type) where
   /-- Maximum number of 8-byte outgoing stack-argument slots across `.call`/`.callTable` sites
   (`0` = register-only ABI; outgoing stack args occupy physical slots `[0 .. outSlots)`). -/
   outSlots : Nat := 0
-  deriving Repr
+
+end
+end
+
+deriving instance Repr for SlotWidth
+deriving instance Repr for SymArg
+deriving instance Repr for Move
+deriving instance DecidableEq for Move
+deriving instance Hashable for SlotWidth
+deriving instance Hashable for VariantHint
+deriving instance Lean.ToExpr for SlotWidth
+deriving instance Lean.ToExpr for Loc
+deriving instance Lean.ToExpr for VariantHint
+deriving instance Lean.ToExpr for Move
+deriving instance Lean.ToExpr for PreStep
+deriving instance Lean.ToExpr for SymArg
+deriving instance Lean.ToExpr for Entry
 
 def Hints.natChunkToExpr (ns : List Nat) : Lean.Expr :=
   let natTy := Lean.mkConst ``Nat
@@ -143,24 +153,25 @@ def Hints.natChunkToExpr (ns : List Nat) : Lean.Expr :=
     (Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy)
 
 def Hints.splitChunks {α : Type _} (sz : Nat) (xs : List α) : Array (List α) :=
-  let rec go (fuel : Nat) (cur : List α) (acc : Array (List α)) : Array (List α) :=
-    match fuel, cur with
-    | 0, _ | _, [] => acc
-    | fuel + 1, _ => go fuel (cur.drop sz) (acc.push (cur.take sz))
+  let rec go : Nat → List α → Array (List α) → Array (List α)
+    | 0, _, acc => acc
+    | fuel + 1, cur, acc =>
+      List.casesOn cur acc fun _ _ => go fuel (cur.drop sz) (acc.push (cur.take sz))
+    termination_by structural fuel => fuel
   go (xs.length + 1) xs #[]
 
 def Hints.mergeAppendExpr (chunks : Array Lean.Expr) (lo hi : Nat) : Lean.Expr :=
   let natTy := Lean.mkConst ``Nat
-  if hi ≤ lo then
-    Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy
-  else if h : lo + 1 < hi then
-    let mid := (lo + hi) / 2
-    Lean.mkApp3 (Lean.mkConst ``List.append [.zero]) natTy
-      (Hints.mergeAppendExpr chunks lo mid) (Hints.mergeAppendExpr chunks mid hi)
-  else
-    chunks[lo]!
-termination_by hi - lo
-decreasing_by all_goals omega
+  let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) natTy
+  let rec go (fuel lo hi : Nat) : Lean.Expr :=
+    Nat.casesOn fuel nilE fun f =>
+      if hi ≤ lo then nilE
+      else if lo + 1 < hi then
+        let mid := (lo + hi) / 2
+        Lean.mkApp3 (Lean.mkConst ``List.append [.zero]) natTy (go f lo mid) (go f mid hi)
+      else chunks[lo]!
+    termination_by structural fuel
+  go (hi - lo + 1) lo hi
 
 /-- Encode `List Nat` as a balanced tree of `List.append` over `≤ 128`-element chunks so kernel
 typechecking never exceeds `maxRecDepth` on large `Hints.crossData` payloads. -/
@@ -180,6 +191,9 @@ instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
       Lean.toExpr h.nslots, Lean.toExpr h.saved,
       balancedListNatToExpr h.crossData, Lean.toExpr h.allocBytes, Lean.toExpr h.outSlots]
 
+section
+@[expose] public section
+
 /-- Total local body slots (`h.nslots + h.outSlots`; `h.nslots` by `rfl` when `outSlots = 0`). -/
 @[reducible] def Hints.localSlots {R V C : Type} (h : Hints R V C) : Nat :=
   h.nslots + h.outSlots
@@ -188,16 +202,13 @@ instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
 `outSlots = 0 ∧ allocBytes = 0`; rounded to an even slot so `8 * slabBaseSlot % 16 = 0` when
 `allocBytes > 0`). -/
 def Hints.slabBaseSlot {R V C : Type} (h : Hints R V C) : Nat :=
-  match h.allocBytes with
-  | 0 => h.nslots + h.outSlots
-  | _ => (h.nslots + h.outSlots) + ((h.nslots + h.outSlots) % 2)
+  let n := h.nslots + h.outSlots
+  Nat.casesOn h.allocBytes n fun _ => n + n % 2
 
 /-- Number of 8-byte granules reserved for addressable `stackalloc` objects
 (`0` when `allocBytes = 0`). -/
 def Hints.slabSlots {R V C : Type} (h : Hints R V C) : Nat :=
-  match h.allocBytes with
-  | 0 => 0
-  | b => (b + 7) / 8
+  Nat.casesOn h.allocBytes 0 fun b => (b + 8) / 8
 
 /-- Total local slots passed to `enterFn?`/`leaveFn?`/`prologue`/`epilogue` (`h.nslots` by `rfl`
 when `allocBytes = 0`). -/
@@ -209,55 +220,40 @@ def Hints.totalSlots {R V C : Type} (h : Hints R V C) : Nat :=
 
 /-! ## 3. Physical Snippet Operands and Disjoint `Isa` Sub-Records -/
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Supported SIB / scaled-index address scale factors (`scale ∈ {1, 2, 4, 8}`). -/
-inductive AddrScale
-  | s1 | s2 | s4 | s8
-  deriving DecidableEq, Repr, Inhabited, Hashable, Lean.ToExpr
+inductive AddrScale | s1 | s2 | s4 | s8 deriving DecidableEq, Inhabited
 
 def AddrScale.shift : AddrScale → Nat
-  | .s1 => 0
-  | .s2 => 1
-  | .s4 => 2
-  | .s8 => 3
-
+  | .s1 => 0 | .s2 => 1 | .s4 => 2 | .s8 => 3
 def AddrScale.bytes : AddrScale → Nat
-  | .s1 => 1
-  | .s2 => 2
-  | .s4 => 4
-  | .s8 => 8
+  | .s1 => 1 | .s2 => 2 | .s4 => 4 | .s8 => 8
+def AddrScale.ofShift? (n : Nat) : Option AddrScale :=
+  Nat.casesOn n (some .s1) fun n => Nat.casesOn n (some .s2) fun n =>
+    Nat.casesOn n (some .s4) fun n => Nat.casesOn n (some .s8) fun _ => none
 
-def AddrScale.ofShift? : Nat → Option AddrScale
-  | 0 => some .s1
-  | 1 => some .s2
-  | 2 => some .s4
-  | 3 => some .s8
-  | _ => none
-
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Immediate shift applied to the second operand of a fused `GprIsa.shiftAlu` ALU op. -/
-inductive AluShift
-  | lsl | lsr | asr
-  deriving DecidableEq, Repr
+inductive AluShift | lsl | lsr | asr deriving DecidableEq
 
 def AluShift.eval {w : Nat} : AluShift → BitVec w → Nat → BitVec w
-  | .lsl, v, k => v <<< k
-  | .lsr, v, k => v >>> k
-  | .asr, v, k => v.sshiftRight k
+  | .lsl, v, k => v <<< k | .lsr, v, k => v >>> k | .asr, v, k => v.sshiftRight k
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Unary bitfield extract/insert operations for `GprIsa.bitfield?` (`UBFX`/`SBFX`/`UBFIZ`). -/
-inductive BitfieldOp
-  | ubfx | sbfx | ubfiz
-  deriving DecidableEq, Repr, BEq
+inductive BitfieldOp | ubfx | sbfx | ubfiz deriving DecidableEq, BEq
 
 def BitfieldOp.eval {w : Nat} : BitfieldOp → BitVec w → Nat → Nat → BitVec w
-  | .ubfx,  x, lsb, width => ((x >>> lsb).setWidth width).setWidth w
-  | .sbfx,  x, lsb, width => ((x >>> lsb).setWidth width).signExtend w
+  | .ubfx, x, lsb, width => ((x >>> lsb).setWidth width).setWidth w
+  | .sbfx, x, lsb, width => ((x >>> lsb).setWidth width).signExtend w
   | .ubfiz, x, lsb, width => ((x.setWidth width).setWidth w) <<< lsb
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive AddrArg (Reg : Type) where
   | baseDisp (base : Reg) (disp : Int64 := 0)
   | baseIdxDisp (base idx : Reg) (scale : AddrScale := .s1) (disp : Int64 := 0)
   | imm (addr : BitVec 64)
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 def AddrArg.eval {Reg : Type} (get : Reg → BitVec 64) : AddrArg Reg → BitVec 64
   | .baseDisp r d => get r + d.toBitVec
@@ -265,40 +261,44 @@ def AddrArg.eval {Reg : Type} (get : Reg → BitVec 64) : AddrArg Reg → BitVec
   | .imm a => a
 
 def AddrArg.regs {Reg : Type} : AddrArg Reg → List Reg
-  | .baseDisp r _ => [r]
-  | .baseIdxDisp b i _ _ => [b, i]
-  | .imm _ => []
+  | .baseDisp r _ => [r] | .baseIdxDisp b i _ _ => [b, i] | .imm _ => []
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive PArg (Reg VReg Cond : Type) : Ty → Type where
   | gpr {t : Ty} (r : Reg) : PArg Reg VReg Cond t
   | vec {t : Ty} (v : VReg) : PArg Reg VReg Cond t
   | flag (c : Cond) : PArg Reg VReg Cond .bool
   | imm {t : Ty} (c : Val t) : PArg Reg VReg Cond t
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive PDst (Reg VReg Cond : Type) : Ty → Type where
   | gpr {t : Ty} (r : Reg) : PDst Reg VReg Cond t
   | vec {t : Ty} (v : VReg) : PDst Reg VReg Cond t
   | flag (c : Cond) : PDst Reg VReg Cond .bool
 
 @[simp] def PArg.gprs {R V C : Type} {t : Ty} : PArg R V C t → List R
-  | .gpr r => [r] | _ => []
+  | .gpr r => [r] | .vec _ => [] | .flag _ => [] | .imm _ => []
 
 @[simp] def PArg.vecs {R V C : Type} {t : Ty} : PArg R V C t → List V
-  | .vec v => [v] | _ => []
+  | .gpr _ => [] | .vec v => [v] | .flag _ => [] | .imm _ => []
 
 @[simp] def PDst.gprs {R V C : Type} {t : Ty} : PDst R V C t → List R
-  | .gpr r => [r] | _ => []
+  | .gpr r => [r] | .vec _ => [] | .flag _ => []
 
 @[simp] def PDst.vecs {R V C : Type} {t : Ty} : PDst R V C t → List V
-  | .vec v => [v] | _ => []
+  | .gpr _ => [] | .vec v => [v] | .flag _ => []
 
 end
 end
+
+deriving instance Hashable, Lean.ToExpr for AddrScale
+deriving instance Repr for AluShift
 
 @[expose] def tupFlatMap {F : Ty → Type} {α : Type} (f : {t : Ty} → F t → List α) :
     {ts : List Ty} → Tup F ts → List α
   | [], () => []
   | _ :: _, (x, xs) => f x ++ tupFlatMap f xs
+  termination_by structural ts => ts
 
 @[simp] theorem tupFlatMap_nil {F : Ty → Type} {α : Type} (f : {t : Ty} → F t → List α)
     (xs : Tup F []) :
@@ -353,34 +353,38 @@ splits `hasBitCounts` from `hasPopcnt`. -/
 @[expose] def defaultSupportsScalarOp (ws : List Nat) (hasBitCounts hasPopcnt hasDiv0 : Bool)
     {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
-  match sig, rs, code with
-  | _, _, .copy (.bits n) | _, _, .declassify (.bits n)
-  | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
-  | _, _, .neg (.bits n) | _, _, .and (.bits n) | _, _, .or (.bits n) | _, _, .xor (.bits n)
-  | _, _, .not (.bits n) | _, _, .shl (.bits n) | _, _, .lshr (.bits n) | _, _, .ashr (.bits n)
-  | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) | _, _, .fshl n | _, _, .fshr n | _, _, .ofBool n
-  | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n | _, _, .udiv n | _, _, .sdiv n
-  | _, _, .urem n | _, _, .srem n | _, _, .cmp _ (.bits n) _ _
-  | _, _, .select (.bits n) => ws.contains n
-  | _, _, .copy .bool | _, _, .declassify .bool | _, _, .and .bool | _, _, .or .bool
-  | _, _, .xor .bool | _, _, .not .bool => true
-  | _, _, .clz n | _, _, .cls n | _, _, .rbit n | _, _, .ctz n => hasBitCounts && ws.contains n
-  | _, _, .popcnt n => hasPopcnt && ws.contains n
-  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n => hasDiv0 && ws.contains n
-  | _, _, .bswap (.bits n) => ws.contains n && (n % 8 == 0) && Nat.ble 9 n
-  | _, _, .zext m n | _, _, .sext m n => ws.contains m && ws.contains n && Nat.ble (m + 1) n
-  | _, _, .trunc m n => ws.contains m && ws.contains n && Nat.ble (n + 1) m
-  | _, _, .bitcast (.bits m) (.bits n) _ => ws.contains m && ws.contains n
-  | _, _, _ => false
+  let hasW (n : Nat) : Bool := ws.contains n
+  let bitsOk (t : Ty) : Bool := Ty.casesOn t false hasW (fun _ => false) (fun _ _ => false)
+  let bbOk (t : Ty) : Bool := Ty.casesOn t true hasW (fun _ => false) (fun _ _ => false)
+  let bswapOk (t : Ty) : Bool :=
+    Ty.casesOn t false (fun n => hasW n && (n % 8 == 0) && Nat.ble 9 n)
+      (fun _ => false) (fun _ _ => false)
+  let extOk (m n : Nat) : Bool := hasW m && hasW n && Nat.ble (m + 1) n
+  let bcOk (n : Nat) : Bool := hasBitCounts && hasW n
+  let d0Ok (n : Nat) : Bool := hasDiv0 && hasW n
+  let f1 : Ty → Bool := fun _ => false
+  let f2 : Ty → Ty → Bool := fun _ _ => false
+  let fb : Ty → BitVec 8 → Bool := fun _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    bbOk bitsOk bitsOk bitsOk bitsOk bbOk bbOk bbOk bbOk fb
+    bitsOk bitsOk bitsOk bitsOk bitsOk hasW hasW bswapOk bcOk bcOk bcOk bcOk
+    (fun n => hasPopcnt && hasW n) (fun _ t _ _ => bitsOk t) bitsOk (fun _ _ _ => false)
+    extOk extOk (fun m n => hasW m && hasW n && Nat.ble (n + 1) m) hasW
+    hasW hasW hasW hasW hasW hasW hasW hasW d0Ok d0Ok d0Ok d0Ok
+    f2 f2 (fun t u _ => bitsOk t && bitsOk u) fb f1 fb fb false false false
+    (fun _ _ => false) f1 f2 (fun _ _ _ => false) (fun _ _ _ => false) fb f2
+    f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false) (fun _ _ => false) (fun _ _ => false)
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ => false) f2 (fun _ => false) bbOk
 
 section
 @[expose] public section
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- Cached intra-block scratch-register (`.X16`) address base expression for `armSetupAddrScr`. -/
 inductive ScrAddr (Reg : Type) where
   | idxShift (zextIdx : Bool) (base idx : Reg) (sc : AddrScale)
   | baseDisp (base : Reg) (disp : BitVec 64)
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Exact 64-bit address value represented by `sa` under `getGpr`. -/
 def ScrAddr.eval {Reg : Type} (getGpr : Reg → BitVec 64) : ScrAddr Reg → BitVec 64
@@ -390,17 +394,16 @@ def ScrAddr.eval {Reg : Type} (getGpr : Reg → BitVec 64) : ScrAddr Reg → Bit
 
 /-- Registers referenced by cached scratch-address expression `sa`. -/
 def ScrAddr.regs {Reg : Type} : ScrAddr Reg → List Reg
-  | .idxShift _ b i _ => [b, i]
-  | .baseDisp b _ => [b]
+  | .idxShift _ b i _ => [b, i] | .baseDisp b _ => [b]
 
 /-- Drop cached scratch-address entry if any referenced base/index register is in `gClob`. -/
-def killScrAddr {Reg : Type} [DecidableEq Reg] (gClob : List Reg) :
-    Option (ScrAddr Reg) → Option (ScrAddr Reg)
-  | some (.idxShift z b i sc) =>
-    if gClob.contains b || gClob.contains i then none else some (.idxShift z b i sc)
-  | some (.baseDisp b d) =>
-    if gClob.contains b then none else some (.baseDisp b d)
-  | none => none
+def killScrAddr {Reg : Type} [DecidableEq Reg] (gClob : List Reg)
+    (sa : Option (ScrAddr Reg)) : Option (ScrAddr Reg) :=
+  Option.casesOn sa none fun a =>
+    ScrAddr.casesOn a
+      (fun z b i sc => if gClob.contains b || gClob.contains i then none
+        else some (.idxShift z b i sc))
+      (fun b d => if gClob.contains b then none else some (.baseDisp b d))
 
 structure GprIsa (Reg VReg Cond Directive : Type) where
   condReads : Cond → FlagMask
@@ -692,10 +695,9 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
 def GprIsa.prefersRegImm {Reg VReg Cond Directive : Type}
     (g : GprIsa Reg VReg Cond Directive) {sig rs : List Ty} (code : OpCode sig rs)
     (idx n : Nat) (c64 : BitVec 64) : Bool :=
-  match g.preferRegImmArg?, g.preferRegImm? with
-  | some fn, _ => fn code idx n c64
-  | none, some fn => fn code n c64
-  | none, none => false
+  Option.casesOn g.preferRegImmArg?
+    (Option.casesOn g.preferRegImm? false fun fn => fn code n c64)
+    (fun fn => fn code idx n c64)
 
 structure VecIsa (Reg VReg Cond Directive : Type) where
   vecScratch : List VReg
@@ -841,9 +843,7 @@ abbrev Isa.Hints (I : Isa) : Type := _root_.LeanQbe.T.Hints I.Reg I.VReg I.Cond
 
 /-- Apply the target's optional post-lowering directive pass (`id` when `postPair? = none`). -/
 @[reducible] def Isa.postPair (I : Isa) (ds : List I.Directive) : List I.Directive :=
-  match I.postPair? with
-  | none => ds
-  | some f => f ds
+  Option.casesOn I.postPair? ds fun f => f ds
 
 /-- Untrusted predicate for fusing a `zext 32 64`-indexed `load t` into `testMemZextIdx?`. -/
 @[reducible] def Isa.supportsTestMemZextIdx (I : Isa) (t : Ty) : Bool :=
@@ -854,21 +854,19 @@ end
 
 /-! ## 4. ABI Register Assignment and PHOAS-First `backendOk` -/
 
+set_option genInjectivity true in set_option genCtorIdx true in
 inductive AbiReg (Reg VReg : Type) : Ty → Type where
   | gpr {t : Ty} (r : Reg) : AbiReg Reg VReg t
   | vec {t : Ty} (v : VReg) : AbiReg Reg VReg t
 
-@[expose] def Isa.isLegalTy (I : Isa) : Ty → Bool
-  | .bool => true
-  | .bits n => I.frame.bitWidths.contains n
-  | .float f => I.vec.isAbiVec (.float f)
-  | .pair a b => I.vec.isAbiVec (.pair a b)
+@[expose] def Isa.isLegalTy (I : Isa) (t : Ty) : Bool :=
+  Ty.casesOn t true (fun n => I.frame.bitWidths.contains n)
+    (fun f => I.vec.isAbiVec (.float f)) (fun a b => I.vec.isAbiVec (.pair a b))
 
-@[expose] def Isa.hasBank (I : Isa) : Ty → Bool
-  | .bool => true
-  | .bits n => I.frame.bitWidths.contains n
-  | .float f => (I.vec.vecSlotWidth (.float f)).isSome
-  | .pair a b => (I.vec.vecSlotWidth (.pair a b)).isSome
+@[expose] def Isa.hasBank (I : Isa) (t : Ty) : Bool :=
+  Ty.casesOn t true (fun n => I.frame.bitWidths.contains n)
+    (fun f => (I.vec.vecSlotWidth (.float f)).isSome)
+    (fun a b => (I.vec.vecSlotWidth (.pair a b)).isSome)
 
 @[expose] def Isa.assignSig (I : Isa) :
     (ts : List Ty) → List I.Reg → List I.VReg → Option (Tup (AbiReg I.Reg I.VReg) ts)
@@ -881,6 +879,7 @@ inductive AbiReg (Reg VReg : Type) : Ty → Type where
   | .pair a b :: ts, gs, v :: vs =>
     if I.vec.isAbiVec (.pair a b) then (I.assignSig ts gs vs).map (.vec v, ·) else none
   | _, _, _ => none
+  termination_by structural ts => ts
 
 @[expose] def Isa.assignArgs (I : Isa) (as : List Ty) :=
   I.assignSig as I.frame.argRegs I.vec.vecArgRegs
@@ -918,11 +917,13 @@ mutual
   | .group (sig := sig) bodies k =>
     sig.all (·.all I.isLegalTy) &&
       (bodies (Tup.units sig)).backendOk I && (k (Tup.units sig)).backendOk I
+  termination_by structural e => e
 
 @[expose] def Blocks.backendOk (I : Isa) {rs : List Ty} :
     {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
   | _, .nil => true
   | _, .cons (ts := ts) b bs => (b (Tup.units ts)).backendOk I && bs.backendOk I
+  termination_by structural _ bs => bs
 end
 
 @[expose] def Fn.backendOk (I : Isa) (fn : Fn) : Bool :=
@@ -1064,9 +1065,7 @@ end Machine
 /-- Known scratch-register (`sr?`) cached address expression in machine state `s`. -/
 @[expose] def ScrAddrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
     (sr? : Option R) (sa : Option (ScrAddr R)) (s : M.MData) : Prop :=
-  match sa with
-  | none => True
-  | some a =>
+  Option.casesOn sa True fun a =>
     ∃ sr, sr? = some sr ∧ sr ∈ scratch ∧ (∀ r ∈ a.regs, r ∉ scratch) ∧
       M.getGpr s sr = a.eval (M.getGpr s)
 
@@ -2424,15 +2423,14 @@ predicate `Fframe` (`R` for `FnSpec`, `Eq ro.mem ⋆ R` for `FnSpecRo`). -/
 frame `ro?`; specializes by `Iff.rfl` to both `FnSpec` (`none`) and `FnSpecRo` (`some ro`). -/
 @[expose] def FnSpecGen (h : T.mach.Host) (ro? : Option RoState) (addr : T.mach.Addr)
     {as bs : List Ty} (spec : Spec as bs) (n nX : Nat) : Prop :=
-  match ro? with
-  | none =>
-    ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
-    ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
-      T.FnSpecAtStep h addr args m Q X n nX s ra R
-  | some ro =>
-    ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
-    ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
-      T.FnSpecAtStep h addr args m Q X n nX s ra (Eq ro.mem ⋆ R)
+  Option.casesOn ro?
+    (∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+        T.FnSpecAtStep h addr args m Q X n nX s ra R)
+    (fun ro =>
+      ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+        T.FnSpecAtStep h addr args m Q X n nX s ra (Eq ro.mem ⋆ R))
 
 @[expose, reducible] def FnSpec (h : T.mach.Host) (sym : Sym) {as bs : List Ty}
     (spec : Spec as bs) (n nX : Nat) : Prop :=
