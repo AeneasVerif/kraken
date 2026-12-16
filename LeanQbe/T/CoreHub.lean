@@ -505,6 +505,8 @@ public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Native.NatBytesCore
 public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Native.QbePhoasJitBridge
+public import LeanQbe.T.Native.QbePhoasJitBridgeElab
 public import LeanQbe.T.Native.RealizeCommonElab
 public import LeanQbe.T.Native.RealizeRoCommon
 public import LeanQbe.T.Native.RoPortable

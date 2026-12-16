@@ -40,6 +40,7 @@ typedef int64_t i64;
 #include "lk_proof_gate.h"
 #include "lk_hook_abi.h"
 #include "lk_full_kernel_abi.h"
+#include "lk_phoas_jit_bridge.h"
 
 /* Non-trivial 8-byte RAII return wrapper matching lean::expr / lean::environment sret ABI. */
 struct LkObjRet {
@@ -187,6 +188,12 @@ extern uint8_t lean_io_cancel_token_is_set(lean_object* tk);
 extern lean_object* l_Lean_Name_toStringWithToken___boxed(lean_object*, lean_object*, lean_object*);
 extern lean_object* l_Lean_Expr_dbgToString___boxed(lean_object*);
 extern lean_object* l_Lean_LocalContext_empty;
+extern void lean_initialize_thread(void);
+extern void lean_finalize_thread(void);
+
+__attribute__((weak)) extern lean_object* lk_phoas_jit_eval_qbe3wp_expr(
+    lean_object*, int, lean_object*, lean_object*, lean_object*, lean_object*, lean_object*,
+    LkPhoasJitCode*, LkPhoasJit3BufResult*, char*, size_t);
 
 } /* extern "C" */
 
@@ -297,6 +304,8 @@ static lean_object* g_expr_lit_zero = nullptr;
 static lean_object* g_expr_res_ok_prod_nat_nat = nullptr;
 static lean_object* g_expr_prod_mk_nat_nat = nullptr;
 static lean_object* g_expr_call_safe_within = nullptr;
+static lean_object* g_nm_evalQbe3Wp = nullptr;
+static lean_object* g_expr_qbe3wp_singleton = nullptr;
 
 static inline uint64_t lk_mono_ns(void) noexcept {
   struct timespec ts;
@@ -309,6 +318,7 @@ static inline bool lk_is_debug(void) noexcept {
   return dbg && dbg[0] && dbg[0] != '0';
 }
 
+static void lk_qbe3wp_init_names(void);
 static void lk_init_once(void) {
   lk_build_trusted_wp_cfg(&g_cfg, &g_wp_cfg, &g_nm_CallSafeWithin);
 
@@ -372,6 +382,7 @@ static void lk_init_once(void) {
   lean_object* pmk1 = lean_expr_mk_app(e_pmk, e_nat);
   g_expr_prod_mk_nat_nat = lean_expr_mk_app(pmk1, e_nat);
   lean_mark_persistent(g_expr_prod_mk_nat_nat);
+  lk_qbe3wp_init_names();
 }
 
 /* ---- Persistent .olean / ImportedTree Pre-Forcer (blocks object.cpp:567 mark_mt hazard) ---- */
@@ -528,6 +539,10 @@ struct LkFkRuntimePool {
 
 static pthread_mutex_t g_fk_mtx = PTHREAD_MUTEX_INITIALIZER;
 static LkFkRuntimePool g_fk_pool;
+static pthread_mutex_t g_fk_nested_mtx = PTHREAD_MUTEX_INITIALIZER;
+static LkFkRuntimePool g_fk_nested_pool;
+static uint32_t g_qbe3wp_active = 0u;
+static lean_object* lk_c0_to_lean_temp(uint64_t root);
 
 /* ---- EnvPinned & W^X JIT Caches (shared with Mode-V callback) ---- */
 
@@ -868,11 +883,15 @@ struct LkFkAccelCtx {
   LkTlsBuffers* tls;
 };
 
+#include "lk_phoas_jit_hook.hpp"
+
 /* Heavy Mode-V + CoreVM body executed on a dedicated persistent helper thread with an
  * explicit 8 MB OS stack (isolated from Layer 1b's `indBudget := 2048` caller stack). */
 static uint64_t lk_fk_mode_v_accel_worker_body(
     void* rt, uint64_t e, LkFkAccelCtx* actx, LkTlsBuffers& tls,
-    bool is_wp, uint64_t fn_e, const uint64_t raw_args[4], uint64_t proof_arg) {
+    uint8_t kind, uint64_t fn_e, const uint64_t raw_args[5], uint64_t proof_arg) {
+  if (kind == 2u) return lk_fk_qbe3wp_worker(rt, actx, raw_args, proof_arg);
+  bool is_wp = (kind == 1u);
   lean_object* env = actx->upstream_env;
 
   if (!tls.wl_pairs.data() || tls.wl_pairs.size() < 128u) return 0ULL;
@@ -1143,15 +1162,16 @@ struct LkModeVWorker {
   void* req_rt = nullptr;
   uint64_t req_e = 0ULL;
   LkFkAccelCtx* req_actx = nullptr;
-  bool req_is_wp = false;
+  uint8_t req_kind = 0u;
   uint64_t req_fn_e = 0ULL;
-  uint64_t req_raw_args[4] = { 0ULL, 0ULL, 0ULL, 0ULL };
+  uint64_t req_raw_args[5] = { 0ULL, 0ULL, 0ULL, 0ULL, 0ULL };
   uint64_t req_proof_arg = 0ULL;
   uint64_t res = 0ULL;
   LkTlsBuffers worker_tls;
 
   static void* thread_main(void* arg) {
     LkModeVWorker* w = (LkModeVWorker*)arg;
+    lean_initialize_thread();
     pthread_mutex_lock(&w->mtx);
     for (;;) {
       while (!w->has_req && !w->shutdown) {
@@ -1160,12 +1180,13 @@ struct LkModeVWorker {
       if (w->shutdown && !w->has_req) break;
       w->res = lk_fk_mode_v_accel_worker_body(
           w->req_rt, w->req_e, w->req_actx, w->worker_tls,
-          w->req_is_wp, w->req_fn_e, w->req_raw_args, w->req_proof_arg);
+          w->req_kind, w->req_fn_e, w->req_raw_args, w->req_proof_arg);
       w->has_req = false;
       w->done = true;
       pthread_cond_signal(&w->done_cv);
     }
     pthread_mutex_unlock(&w->mtx);
+    lean_finalize_thread();
     return nullptr;
   }
 
@@ -1198,77 +1219,73 @@ struct LkModeVWorker {
 static LkModeVWorker g_mode_v_worker;
 
 [[gnu::noinline]] static uint64_t lk_fk_mode_v_dispatch_to_worker(
-    void* rt, uint64_t e, LkFkAccelCtx* actx, bool is_wp, uint64_t fn_e,
-    uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t proof_arg) {
-  pthread_mutex_lock(&g_mode_v_worker.mtx);
-  if (!g_mode_v_worker.ensure_started()) {
-    pthread_mutex_unlock(&g_mode_v_worker.mtx);
-    return 0ULL;
-  }
-  g_mode_v_worker.req_rt = rt;
-  g_mode_v_worker.req_e = e;
-  g_mode_v_worker.req_actx = actx;
-  g_mode_v_worker.req_is_wp = is_wp;
-  g_mode_v_worker.req_fn_e = fn_e;
-  g_mode_v_worker.req_raw_args[0] = a0;
-  g_mode_v_worker.req_raw_args[1] = a1;
-  g_mode_v_worker.req_raw_args[2] = a2;
-  g_mode_v_worker.req_raw_args[3] = a3;
-  g_mode_v_worker.req_proof_arg = proof_arg;
-  g_mode_v_worker.res = 0ULL;
-  g_mode_v_worker.done = false;
-  g_mode_v_worker.has_req = true;
-  pthread_cond_signal(&g_mode_v_worker.req_cv);
-  while (!g_mode_v_worker.done) {
-    pthread_cond_wait(&g_mode_v_worker.done_cv, &g_mode_v_worker.mtx);
-  }
-  uint64_t out = g_mode_v_worker.res;
-  g_mode_v_worker.done = false;
-  pthread_mutex_unlock(&g_mode_v_worker.mtx);
+    void* rt, uint64_t e, LkFkAccelCtx* actx, uint8_t kind, uint64_t fn_e,
+    uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t proof_arg) {
+  auto& w = g_mode_v_worker;
+  pthread_mutex_lock(&w.mtx);
+  if (!w.ensure_started()) { pthread_mutex_unlock(&w.mtx); return 0ULL; }
+  w.req_rt = rt; w.req_e = e; w.req_actx = actx; w.req_kind = kind; w.req_fn_e = fn_e;
+  w.req_raw_args[0] = a0; w.req_raw_args[1] = a1; w.req_raw_args[2] = a2;
+  w.req_raw_args[3] = a3; w.req_raw_args[4] = a4; w.req_proof_arg = proof_arg;
+  w.res = 0ULL; w.done = false; w.has_req = true;
+  pthread_cond_signal(&w.req_cv);
+  while (!w.done) pthread_cond_wait(&w.done_cv, &w.mtx);
+  uint64_t out = w.res;
+  w.done = false;
+  pthread_mutex_unlock(&w.mtx);
   return out;
 }
 
-/* Tiny caller-stack trampoline (`< 512 B <= 2048 B` Layer 1b `indBudget`) wired into verified
- * ELF64 `lk_tc_accel_dispatch`: performs only an O(1) structural pre-filter on the caller stack
- * and dispatches genuine `runSafeLqb0`/`runSafeLqb0Wp` triggers to `g_mode_v_worker` (8 MB stack). */
 static uint64_t lk_fk_mode_v_accel_cb(void* rt, void* wctx, uint64_t e, void* cb_ctx_raw) {
   (void)wctx;
-  if (!rt || !cb_ctx_raw || lk_ro_is_ptr(e) == 0u) return 0ULL;
+  if (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u ||
+      !rt || !cb_ctx_raw || !lk_ro_is_ptr(e)) return 0ULL;
   LkFkAccelCtx* actx = (LkFkAccelCtx*)cb_ctx_raw;
   if (!actx->upstream_env || !actx->lk_env || !actx->tls) return 0ULL;
 
   uint64_t e4 = lk_fk_strip_mdata_u64(e);
-  if (lk_ro_is_ptr(e4) == 0u || lk_ro_obj_tag(e4) != LK_H_EXPR_APP) return 0ULL;
+  if (!lk_ro_is_ptr(e4) || lk_ro_obj_tag(e4) != LK_H_EXPR_APP) return 0ULL;
   uint64_t e3 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e4, 0u));
-  if (lk_ro_is_ptr(e3) == 0u || lk_ro_obj_tag(e3) != LK_H_EXPR_APP) return 0ULL;
+  if (!lk_ro_is_ptr(e3) || lk_ro_obj_tag(e3) != LK_H_EXPR_APP) return 0ULL;
   uint64_t e2 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e3, 0u));
-  if (lk_ro_is_ptr(e2) == 0u || lk_ro_obj_tag(e2) != LK_H_EXPR_APP) return 0ULL;
+  if (!lk_ro_is_ptr(e2) || lk_ro_obj_tag(e2) != LK_H_EXPR_APP) return 0ULL;
   uint64_t e1 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e2, 0u));
-  if (lk_ro_is_ptr(e1) == 0u || lk_ro_obj_tag(e1) != LK_H_EXPR_APP) return 0ULL;
+  if (!lk_ro_is_ptr(e1) || lk_ro_obj_tag(e1) != LK_H_EXPR_APP) return 0ULL;
   uint64_t head4 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(e1, 0u));
-  if (lk_ro_is_ptr(head4) == 0u) return 0ULL;
+  if (!lk_ro_is_ptr(head4)) return 0ULL;
 
   u32 h4_tag = lk_ro_obj_tag(head4);
   if (h4_tag == LK_H_EXPR_CONST) {
-    if (lk_ro_ctor_get(head4, 1u) != LK_H_LIST_NIL) return 0ULL;
-    if (lk_ro_name_eq(lk_ro_ctor_get(head4, 0u), g_cfg.run_safe_lqb0_name) == 0u) return 0ULL;
-    if (lk_ro_expr_is_ground(e) == 0u) return 0ULL;
-    return lk_fk_mode_v_dispatch_to_worker(
-        rt, e, actx, false, head4,
+    if (lk_ro_ctor_get(head4, 1u) != LK_H_LIST_NIL ||
+        !lk_ro_name_eq(lk_ro_ctor_get(head4, 0u), g_cfg.run_safe_lqb0_name) ||
+        !lk_ro_expr_is_ground(e)) return 0ULL;
+    return lk_fk_mode_v_dispatch_to_worker(rt, e, actx, 0u, head4,
         lk_ro_ctor_get(e1, 1u), lk_ro_ctor_get(e2, 1u),
-        lk_ro_ctor_get(e3, 1u), lk_ro_ctor_get(e4, 1u), 0ULL);
+        lk_ro_ctor_get(e3, 1u), lk_ro_ctor_get(e4, 1u), 0ULL, 0ULL);
   }
   if (h4_tag == LK_H_EXPR_APP) {
     uint64_t fn5 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(head4, 0u));
-    if (lk_ro_is_ptr(fn5) == 0u || lk_ro_obj_tag(fn5) != LK_H_EXPR_CONST) return 0ULL;
-    if (lk_ro_ctor_get(fn5, 1u) != LK_H_LIST_NIL) return 0ULL;
-    if (lk_ro_name_eq(lk_ro_ctor_get(fn5, 0u), g_wp_cfg.rsl_wp_name) == 0u) return 0ULL;
+    if (!lk_ro_is_ptr(fn5)) return 0ULL;
+    u32 f5_tag = lk_ro_obj_tag(fn5);
     uint64_t proof_arg = lk_ro_ctor_get(e4, 1u);
-    if (lk_ro_expr_is_ground(e) == 0u || lk_ro_expr_is_ground(proof_arg) == 0u) return 0ULL;
-    return lk_fk_mode_v_dispatch_to_worker(
-        rt, e, actx, true, fn5,
-        lk_ro_ctor_get(head4, 1u), lk_ro_ctor_get(e1, 1u),
-        lk_ro_ctor_get(e2, 1u), lk_ro_ctor_get(e3, 1u), proof_arg);
+    if (f5_tag == LK_H_EXPR_CONST) {
+      if (lk_ro_ctor_get(fn5, 1u) != LK_H_LIST_NIL ||
+          !lk_ro_name_eq(lk_ro_ctor_get(fn5, 0u), g_wp_cfg.rsl_wp_name) ||
+          !lk_ro_expr_is_ground(e) || !lk_ro_expr_is_ground(proof_arg)) return 0ULL;
+      return lk_fk_mode_v_dispatch_to_worker(rt, e, actx, 1u, fn5,
+          lk_ro_ctor_get(head4, 1u), lk_ro_ctor_get(e1, 1u),
+          lk_ro_ctor_get(e2, 1u), lk_ro_ctor_get(e3, 1u), 0ULL, proof_arg);
+    }
+    if (f5_tag == LK_H_EXPR_APP && g_nm_evalQbe3Wp) {
+      uint64_t fn6 = lk_fk_strip_mdata_u64(lk_ro_ctor_get(fn5, 0u));
+      if (!lk_ro_is_ptr(fn6) || lk_ro_obj_tag(fn6) != LK_H_EXPR_CONST ||
+          lk_ro_ctor_get(fn6, 1u) != LK_H_LIST_NIL ||
+          !lk_ro_name_eq(lk_ro_ctor_get(fn6, 0u), (u64)(uintptr_t)g_nm_evalQbe3Wp) ||
+          !lk_ro_expr_is_ground(e) || !lk_ro_expr_is_ground(proof_arg)) return 0ULL;
+      return lk_fk_mode_v_dispatch_to_worker(rt, e, actx, 2u, fn6,
+          lk_ro_ctor_get(fn5, 1u), lk_ro_ctor_get(head4, 1u), lk_ro_ctor_get(e1, 1u),
+          lk_ro_ctor_get(e2, 1u), lk_ro_ctor_get(e3, 1u), proof_arg);
+    }
   }
   return 0ULL;
 }
@@ -1925,13 +1942,15 @@ static lean_object* lk_add_decl_impl(
 
   static thread_local LkTlsBuffers tls;
 
-  LkMutexLock pool_lk(&g_fk_mtx);
+  bool use_nested = (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u);
+  LkFkRuntimePool& pool = use_nested ? g_fk_nested_pool : g_fk_pool;
+  LkMutexLock pool_lk(use_nested ? &g_fk_nested_mtx : &g_fk_mtx);
   lk_prepare_upstream_env(env);
-  if (!g_fk_pool.ensure_init()) {
+  if (!pool.ensure_init()) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
     abort();
   }
-  void* rt = &g_fk_pool.rt;
+  void* rt = &pool.rt;
 
   /* Upstream 4.38.0 scales max_hb * 1000; max_rec_depth * 16 (clamped at 1ULL << 60) is applied
    * directly inside verified `lk_fk_add_decl_lim` matching `lean::scope_max_rec_depth`. */
@@ -1952,11 +1971,11 @@ static lean_object* lk_add_decl_impl(
       memset(&tc_st_buf, 0, sizeof(tc_st_buf));
       lk_fk_env_init(&lk_env_buf, 0u);
       env_inited = true;
-      lk_fk_env_attach_upstream(&lk_env_buf, (uint64_t)(uintptr_t)env, ++g_fk_pool.env_gen);
+      lk_fk_env_attach_upstream(&lk_env_buf, (uint64_t)(uintptr_t)env, ++pool.env_gen);
       if (lk_fk_tc_state_init(&tc_st_buf, rt, &lk_env_buf) == 0u) {
         lk_fk_env_destroy(rt, &lk_env_buf);
         env_inited = false;
-        if (g_fk_pool.add_next_slab()) continue;
+        if (pool.add_next_slab()) continue;
         our_rc = 15u;
         break;
       }
@@ -1967,7 +1986,7 @@ static lean_object* lk_add_decl_impl(
         lk_fk_env_destroy(rt, &lk_env_buf);
         tc_inited = false;
         env_inited = false;
-        if (g_fk_pool.add_next_slab()) continue;
+        if (pool.add_next_slab()) continue;
         our_rc = 15u;
         break;
       }
@@ -1976,7 +1995,7 @@ static lean_object* lk_add_decl_impl(
       lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
       our_rc = lk_fk_add_decl_lim(
           &tc_st_buf, imp_decl, do_check, (uint64_t)max_rec_depth, fuel_lim, &hooks);
-      if (our_rc == 15u /* OOM */ && g_fk_pool.add_next_slab()) {
+      if (our_rc == 15u /* OOM */ && pool.add_next_slab()) {
         lk_fk_tc_state_destroy(&tc_st_buf);
         lk_fk_env_destroy(rt, &lk_env_buf);
         lk_fk_dec(rt, imp_decl);
@@ -2273,13 +2292,15 @@ static lean_object* lk_kernel_tc_impl(
   LkObjRet e2_own(e2);
 
   static thread_local LkTlsBuffers tls;
-  LkMutexLock pool_lk(&g_fk_mtx);
+  bool use_nested = (__atomic_load_n(&g_qbe3wp_active, __ATOMIC_ACQUIRE) != 0u);
+  LkFkRuntimePool& pool = use_nested ? g_fk_nested_pool : g_fk_pool;
+  LkMutexLock pool_lk(use_nested ? &g_fk_nested_mtx : &g_fk_mtx);
   lk_prepare_upstream_env(kenv_own.m_obj);
-  if (!g_fk_pool.ensure_init()) {
+  if (!pool.ensure_init()) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
     abort();
   }
-  void* rt = &g_fk_pool.rt;
+  void* rt = &pool.rt;
 
   lean_object* ret = nullptr;
   uint32_t ad_err = 15u;
@@ -2291,10 +2312,10 @@ static lean_object* lk_kernel_tc_impl(
     memset(&tc_st_buf, 0, sizeof(tc_st_buf));
     memset(&tc_buf, 0, sizeof(tc_buf));
     lk_fk_env_init(&lk_env_buf, 0u);
-    lk_fk_env_attach_upstream(&lk_env_buf, (uint64_t)(uintptr_t)kenv_own.m_obj, ++g_fk_pool.env_gen);
+    lk_fk_env_attach_upstream(&lk_env_buf, (uint64_t)(uintptr_t)kenv_own.m_obj, ++pool.env_gen);
     if (lk_fk_tc_state_init(&tc_st_buf, rt, &lk_env_buf) == 0u) {
       lk_fk_env_destroy(rt, &lk_env_buf);
-      if (g_fk_pool.add_next_slab()) continue;
+      if (pool.add_next_slab()) continue;
       ad_err = 15u;
       break;
     }
@@ -2313,7 +2334,7 @@ static lean_object* lk_kernel_tc_impl(
       lk_tc_destroy(&tc_buf);
       lk_fk_tc_state_destroy(&tc_st_buf);
       lk_fk_env_destroy(rt, &lk_env_buf);
-      if (g_fk_pool.add_next_slab()) continue;
+      if (pool.add_next_slab()) continue;
       ad_err = 15u;
       break;
     }
@@ -2349,7 +2370,7 @@ static lean_object* lk_kernel_tc_impl(
     lk_fk_tc_state_destroy(&tc_st_buf);
     lk_fk_env_destroy(rt, &lk_env_buf);
 
-    if (failed && ad_err == 15u && g_fk_pool.add_next_slab()) {
+    if (failed && ad_err == 15u && pool.add_next_slab()) {
       continue;
     }
     break;
