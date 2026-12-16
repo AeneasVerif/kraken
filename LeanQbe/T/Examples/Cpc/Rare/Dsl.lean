@@ -738,7 +738,7 @@ rare_rewrite ruleBvAddZero :
           exact congrArg (· :: []) (dynVal_bv_inj (List.cons.inj htl).1).symm
     subst hy0; subst hys
     obtain rfl : vR = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hR).symm.trans hterm0)
-    dsimp only [bvVariadicFold, Ops.Bv.bvadd]
+    dsimp only [bvVariadicFold, Ops.Bv.bvadd, NodeOp.casesOn]
     rw [foldLeft1_cons_cons, foldLeft1_singleton]
     exact dyn_congr (BitVec.add_zero x0)
 
@@ -802,7 +802,7 @@ rare_rewrite ruleBvXorSelf :
           dsimp only [List.map] at htl
           exact congrArg (· :: []) (dynVal_bv_inj (List.cons.inj htl).1).symm
     subst hy0; subst hys
-    dsimp only [bvVariadicFold, Ops.Bv.bvxor]
+    dsimp only [bvVariadicFold, Ops.Bv.bvxor, NodeOp.casesOn]
     rw [foldLeft1_cons_cons, foldLeft1_singleton]
     exact dyn_congr (BitVec.xor_self (x := x0))
 

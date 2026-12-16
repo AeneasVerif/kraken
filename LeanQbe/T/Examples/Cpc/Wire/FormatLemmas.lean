@@ -369,22 +369,13 @@ private theorem checkUInt16_lt256 {α : Type} (dec : UInt16 → Option α) (enc 
       · exact checkUInt16Chunk_at dec enc 128 64 hc2 (by omega) h3 h
       · exact checkUInt16Chunk_at dec enc 192 64 hc3 (by omega) hlt h
 
-private theorem arr2GetD_none_of_ge {α : Type} {rows : Array (Array (Option α))} {n : Nat}
-    (hle : rows.size ≤ n >>> 4) :
-    (rows.getD (n >>> 4) (Array.mk [])).getD (n &&& 15) none = none := by
-  have h1 : rows.getD (n >>> 4) (Array.mk []) = Array.mk [] := by
-    dsimp only [Array.getD]; exact dite_eq_right (Nat.not_lt.mpr hle)
-  rw [h1]; dsimp only [Array.getD]; exact dite_eq_right (Nat.not_lt_zero _)
-
 public theorem NodeOp.ofUInt16?_eq_none_of_ge_256 {u : UInt16} (hu : 256 ≤ u.toNat) :
     NodeOp.ofUInt16? u = none :=
-  arr2GetD_none_of_ge (Nat.le_trans (by decide : _ ≤ 16)
-    (by rw [Nat.shiftRight_eq_div_pow]; change 16 ≤ u.toNat / 16; omega))
+  ite_eq_left (Nat.le_trans (by decide : 0x00D6 ≤ 256) hu)
 
 public theorem StepOp.ofUInt16?_eq_none_of_ge_256 {u : UInt16} (hu : 256 ≤ u.toNat) :
     StepOp.ofUInt16? u = none :=
-  arr2GetD_none_of_ge (Nat.le_trans (by decide : _ ≤ 16)
-    (by rw [Nat.shiftRight_eq_div_pow]; change 16 ≤ u.toNat / 16; omega))
+  ite_eq_left (Nat.le_trans (by decide : 0x00EA ≤ 256) hu)
 
 public theorem NodeOp.ofUInt16?_toUInt16 (op : NodeOp) :
     NodeOp.ofUInt16? op.toUInt16 = some op := by

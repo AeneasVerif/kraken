@@ -45,11 +45,13 @@ abbrev NodeOp.casesLit {α : Sort _} (op : NodeOp) (iP iN bL sL rL d : α) : α 
 
 /-- Dispatch over the 4 control `StepOp` constructors without generating `_sparseCasesOn`. -/
 abbrev StepOp.casesCtrl {α : Sort _} (opc : StepOp) (a l pu po d : α) : α :=
-  StepOp.casesOn opc
-    a l pu po
-    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
-    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
-    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+  StepOpTag.casesOn opc
+    (fun s h l' =>
+      Bool.casesOn s
+        (Op8.casesOn h (Op8.casesOn l' a l pu po d d d d) d d d d d d d)
+        d)
+    (fun _ _ => d)
+    d
 
 /-! ## 1. Validation Mode & Canonical `STR_LIT` `u64` Limb Codec -/
 
@@ -730,7 +732,7 @@ def validateCertStepsLoop (p : Prob) (c : Cert) (allNodes : Array ValidNodeInfo)
             let concl := s.header.concl
             let d : Unit → Bool := fun _ =>
               validateCertStepsLoop p c allNodes (stepIdx + 1) (facts.push (some concl)) scopes rest
-            (StepOp.casesOn (motive := fun _ => Unit → Bool) opc
+            (StepOp.casesCtrl (α := Unit → Bool) opc
               (fun _ =>
                 if !scopes.isEmpty || s.prems.size != 0 || s.args.size != 1 then false
                 else
@@ -762,10 +764,7 @@ def validateCertStepsLoop (p : Prob) (c : Cert) (allNodes : Array ValidNodeInfo)
                       validateCertStepsLoop p c allNodes (stepIdx + 1)
                         ((clearPoppedFacts facts pushIdx).push (some concl)) scopesTail rest
                     | _ => false)
-              d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
-              d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
-              d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
-              d d d d d d d d d d d d) ()
+              d) ()
       else false
 
 /-- Computable Boolean decision procedure for full `(Prob, Cert)` Ruling 2 `DagWf` (`qfBasic`). -/

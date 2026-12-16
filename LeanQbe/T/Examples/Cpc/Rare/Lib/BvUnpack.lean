@@ -390,7 +390,7 @@ theorem den_bv_nary2 {op : NodeOp} (hop : isBvVariadicOp op = true) {p1 p2 : Pat
       rcases hd with ⟨rfl, rfl, _⟩
       refine ⟨w, x0, y, hp1, hp2, ?_⟩
       rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;> (
-        dsimp only [bvVariadicFold, bvNary2Sem] at hv ⊢
+        dsimp only [bvVariadicFold, bvNary2Sem, NodeOp.casesOn] at hv ⊢
         rw [foldLeft1_cons_cons, foldLeft1_singleton] at hv; exact hv)
 
 theorem den_bv_cmp {op : NodeOp} (hop : isBvCmpOp op = true) {p1 p2 : Pat}
@@ -595,7 +595,7 @@ theorem den_appv_bv_any {op : NodeOp} (hop : isBvVariadicOp op = true) {se : Boo
     · rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;> (
         rcases hnil with ⟨w, hwPos, hv⟩; cases (Sigma.mk.inj hv).1
         refine ⟨w, [], [], hitems, rfl, fun _ => hwPos, ?_⟩
-        rw [hv]; dsimp only [bvVariadicFold]; rw [foldLeft1_nil])
+        rw [hv]; dsimp only [bvVariadicFold, NodeOp.casesOn]; rw [foldLeft1_nil])
     · cases hf
     · have hvar : isVariadicOp op = true := by
         rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;> rfl

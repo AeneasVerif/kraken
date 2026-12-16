@@ -157,7 +157,7 @@ public theorem dag_arith_typ
           | some _ =>
             simp only [hex] at hv
             cases op <;> simp at hs <;> subst hs <;> (
-              dsimp only at hv; repeat (split at hv <;> try contradiction)
+              dsimp only [NodeOp.casesOn] at hv; repeat (split at hv <;> try contradiction)
               cases Option.some.inj hv; exact hiS.symm)
       exact ⟨fun ho => ho.elim (fun h => hlitS h rfl) (fun h => hlitS h rfl), fun h => hlitS h rfl⟩
     · simp [hS] at hv

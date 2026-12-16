@@ -124,7 +124,7 @@ kit_rewrite bv_sle_self :
   pBvSle (pvar 0) (pvar 0) ↦ pTrue
   by
     exact sound_bv_cmp_refl_true (op := .bvsle) rfl fun x => by
-      simp [bvCmpSem, Ops.Bv.bvsle_iff]
+      simp [bvCmpSem, NodeOp.casesOn, Ops.Bv.bvsle_iff]
 
 kit_rewrite bv_sgt_self :
   pBvSgt (pvar 0) (pvar 0) ↦ pFalse
@@ -136,7 +136,7 @@ kit_rewrite bv_sge_self :
   pBvSge (pvar 0) (pvar 0) ↦ pTrue
   by
     exact sound_bv_cmp_refl_true (op := .bvsge) rfl fun x => by
-      simp [bvCmpSem, Ops.Bv.bvsge_iff]
+      simp [bvCmpSem, NodeOp.casesOn, Ops.Bv.bvsge_iff]
 
 kit_rewrite bv_ult_self :
   pBvUlt (pvar 0) (pvar 0) ↦ pFalse
@@ -148,7 +148,7 @@ kit_rewrite bv_ule_self :
   pBvUle (pvar 0) (pvar 0) ↦ pTrue
   by
     exact sound_bv_cmp_refl_true (op := .bvule) rfl fun x => by
-      simp [bvCmpSem, Ops.Bv.bvule_iff]
+      simp [bvCmpSem, NodeOp.casesOn, Ops.Bv.bvule_iff]
 
 kit_rewrite bv_ugt_self :
   pBvUgt (pvar 0) (pvar 0) ↦ pFalse
@@ -160,7 +160,7 @@ kit_rewrite bv_uge_self :
   pBvUge (pvar 0) (pvar 0) ↦ pTrue
   by
     exact sound_bv_cmp_refl_true (op := .bvuge) rfl fun x => by
-      simp [bvCmpSem, Ops.Bv.bvuge_iff]
+      simp [bvCmpSem, NodeOp.casesOn, Ops.Bv.bvuge_iff]
 
 /-! ## 2. Boundary Comparisons & `bvurem` Order (9 Rules) -/
 

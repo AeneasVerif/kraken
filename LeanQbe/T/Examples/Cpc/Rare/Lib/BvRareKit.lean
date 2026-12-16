@@ -1375,7 +1375,8 @@ private theorem den_iff_nary2_aux {tm : TheoryModel} {si : SemInst tm} {op : Nod
   refine mk_patDenotes_app2 hp h1 h2 ((evalPatPureOp?_bv_nary_iff hop).mpr ⟨w, x, [y], rfl, ?_⟩)
   cases op <;> first
     | (cases hop; done)
-    | (dsimp only [bvVariadicFold, bvNary2Sem]; rw [foldLeft1_cons_cons, foldLeft1_singleton])
+    | (dsimp only [bvVariadicFold, bvNary2Sem, NodeOp.casesOn]
+       rw [foldLeft1_cons_cons, foldLeft1_singleton])
 
 private theorem den_iff_bin_aux {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
     (hp : isRarePureOp op = true) (hop : isBvBinOp op = true)
