@@ -22,6 +22,17 @@ private def kstepJumpProgram : Program := ⸨prog|
 done:
   mov $42, %rax
 ⸩
+private def kstepShiftImmProgram : Program := ⸨prog|
+  rol $13, %rax
+  ror $7, %rax
+  shl $3, %rax
+  shr $5, %rax
+  sar $2, %rax
+  shld $11, %rbx, %rax
+  shrd $17, %rbx, %rax
+⸩
+private def kstepShiftMaskedZeroProgram : Program := ⸨prog| shl $64, %rax ⸩
+private def kstepShiftOneProgram : Program := ⸨prog| shl $1, %rax ⸩
 
 -- The hygienic state alias must not capture an existing `ss`.
 example [layout : Layout kprologueTestProgram] (P : Prop) (ss : Nat) (s : MachineData) (hP : P) :
@@ -67,3 +78,34 @@ example [layout : WellFormedLayout kstepJumpProgram] (s : MachineData) :
   kprologue kstepJumpProgram with s
   sym => kstep; tactic =>
   exact .done _ ⟨rfl, rfl⟩
+
+-- `kstep` decides the zero-count and count-dependent flag conditions of shifts and rotates
+-- with an immediate count.
+example [layout : WellFormedLayout kstepShiftImmProgram] (s : MachineData) :
+    Eventually (step1 kstepShiftImmProgram.toExecutable)
+      (fun s' => s'.pc = kstepShiftImmProgram.toExecutable.addrOf kstepShiftImmProgram.length)
+      ⟨s, layout.start⟩ := by
+  kprologue kstepShiftImmProgram with s
+  sym => kstep; tactic =>
+  exact .done _ rfl
+
+-- A 64-bit shift count of 64 is masked to 0, which leaves the register and the flags unchanged.
+example [layout : WellFormedLayout kstepShiftMaskedZeroProgram] (s : MachineData) :
+    Eventually (step1 kstepShiftMaskedZeroProgram.toExecutable)
+      (fun s' => s'.pc = kstepShiftMaskedZeroProgram.toExecutable.addrOf 1 ∧
+        s'.1.regs.rax = s.regs.rax ∧ s'.1.status = s.status)
+      ⟨s, layout.start⟩ := by
+  kprologue kstepShiftMaskedZeroProgram with s
+  sym => kstep; tactic =>
+  exact .done _ ⟨rfl, rfl, rfl⟩
+
+-- A shift count of 1 defines the overflow flag.
+example [layout : WellFormedLayout kstepShiftOneProgram] (s : MachineData) :
+    Eventually (step1 kstepShiftOneProgram.toExecutable)
+      (fun s' => s'.pc = kstepShiftOneProgram.toExecutable.addrOf 1 ∧
+        s'.1.regs.rax.toBitVec = s.regs.rax.toBitVec <<< 1 ∧
+        s'.1.status.of = (s'.1.regs.rax.toBitVec.msb != s.regs.rax.toBitVec.msb))
+      ⟨s, layout.start⟩ := by
+  kprologue kstepShiftOneProgram with s
+  sym => kstep; tactic =>
+  exact .done _ ⟨rfl, rfl, rfl⟩
