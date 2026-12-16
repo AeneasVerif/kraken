@@ -318,6 +318,12 @@ theorem Program.map_size_toExecutable_eq (p : Program Instr Const) [l : Layout p
   generalize (l.size) = sz
   induction p generalizing sz <;> simp [List.mapIdx_cons, *]
 
+theorem Program.sizeBefore_toExecutable (p : Program Instr Const) [l : Layout p] (n : Nat) :
+    p.toExecutable.sizeBefore n = ((p.take n).mapIdx fun i _ => l.size i).sum := by
+  simp only [Executable.sizeBefore, Layout.apply]
+  congr 1
+  exact List.ext_getElem? fun i => by grind
+
 theorem Program.addrOf_length (p : Program Instr Const) [l : Layout p] :
     p.toExecutable.addrOf p.length = l.start + .ofNat p.size := by
   rw [Executable.addrOf, Executable.sizeBefore, ← Program.map_size_toExecutable_eq p]
@@ -684,4 +690,14 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
         List.map_append]
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hc
       exact (hw₁'_prop x hx).2
+
+theorem Program.containsAddr_append_right (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)]
+    (pc : Int64) (hpc : letI := l.drop p₁; p₂.ContainsAddr pc) :
+    (p₁ ++ p₂).ContainsAddr pc := by
+  letI := l.take p₁; letI := l.drop p₁
+  obtain ⟨off, hoff, rfl⟩ := hpc
+  exact ⟨p₁.size + off, by grind [Program.size_append], by
+    simp [Int64.ofNat_add, ← Int64.add_assoc, Layout.start, Program.size,
+      Layout.mapIdx_size_take_const]⟩
+
 end Kraken

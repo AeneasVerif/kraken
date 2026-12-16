@@ -596,6 +596,21 @@ info: ⸨prog|
 #guard_msgs in
 #check include_x64 "Kraken/X64/Test/asm/test_nop.S"
 
+local elab "elabX64% " s:str : term => elabX64 s.getString
+
+-- Tabs, as in compiler output, are whitespace: before a mnemonic, after it, and after a label.
+theorem test_x64_tabs :
+    elabX64% "\tmovq\t%rax,\t%rbx\nfoo:\tnop\t# comment" = ⸨prog|
+      movq %rax, %rbx
+    foo:
+      nop
+    ⸩ := rfl
+
+-- Tabs in the literals of antiquotations are kept.
+theorem test_x64_tabs_antiquot :
+    elabX64% "❰Kraken.Directive.label \"a\tb\"❱\n\tnop" =
+      [Kraken.Directive.label "a\tb", ⸨dir| nop ⸩] := rfl
+
 /--
 info: ⸨prog|
   aa.1.aa.1:
