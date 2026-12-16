@@ -276,8 +276,7 @@ end
 #guard_msgs in #print axioms LeanQbe.Claims.Core.MachineModel.Eventually_least
 
 /--
-info: 'LeanQbe.Claims.Core.MachineModel.AbiGprHolds_bits_def' depends on axioms:
-[propext, Classical.choice]
+info: 'LeanQbe.Claims.Core.MachineModel.AbiGprHolds_bits_def' does not depend on any axioms
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.MachineModel.AbiGprHolds_bits_def
