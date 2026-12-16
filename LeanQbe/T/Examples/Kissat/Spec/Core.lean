@@ -44,6 +44,7 @@ open LeanQbe.T
 
 /-! ## 1. `FullHdrCfg`, `FullHdr.cfg`, and `FullHdr.CfgEq` (`52` Immutable Words) -/
 
+set_option genInjectivity true in
 /-- Projection of the `52` immutable configuration and array-pointer words of `FullHdr`
 (the image of legacy `FullCfg`). -/
 public structure FullHdrCfg where
