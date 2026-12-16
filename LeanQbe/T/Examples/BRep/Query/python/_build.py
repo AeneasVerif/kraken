@@ -54,7 +54,7 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v7"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v8"
 MAX_COMPILE_WORKERS = 4
 
 VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
@@ -101,9 +101,16 @@ STEP_VERIFY_X64_TARGET: tuple[str, str, str] = (
     "LeanQbe/T/Examples/BRep/Amd64/NativeBRepStepVerify.lean",
 )
 
+PROFILE_PROD_X64_TARGET: tuple[str, str, str] = (
+    "profile_prod",
+    "verified_brep_profile_prod_x64",
+    "LeanQbe/T/Examples/BRep/Amd64/NativeBRepProfileProd.lean",
+)
+
 ALL_VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
     *VERIFIED_X64_TARGETS,
     STEP_VERIFY_X64_TARGET,
+    PROFILE_PROD_X64_TARGET,
 )
 
 VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
@@ -118,6 +125,7 @@ VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
     "LeanQbe/T/Examples/BRep/Src/TopoName.lean",
     "LeanQbe/T/Examples/BRep/Src/StepExport.lean",
     "LeanQbe/T/Examples/BRep/Src/StepVerify.lean",
+    "LeanQbe/T/Examples/BRep/Src/ProfileProd.lean",
     "LeanQbe/T/Examples/BRep/Src/NumFieldPrim.lean",
     "LeanQbe/T/Examples/BRep/Src/RurNfpMod.lean",
     "LeanQbe/T/Examples/BRep/Query/Src/ConstraintsSolve.lean",
@@ -539,6 +547,7 @@ def _verified_x64_source_paths(repo_root: Path) -> list[Path]:
     paths: list[Path] = [
         repo_root / "scripts" / "EmitBRepAsm.lean",
         repo_root / "scripts" / "EmitStepVerifyAsm.lean",
+        repo_root / "scripts" / "EmitProfileProdAsm.lean",
     ]
     olean_root = repo_root / ".lake" / "build" / "lib" / "lean"
     for _, _, rel in ALL_VERIFIED_X64_TARGETS:
@@ -635,6 +644,30 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
             raise RuntimeError(
                 f"Verified x86-64 step_verify emission failed (rc={sv_proc.returncode}): "
                 f"{' '.join(sv_cmd)}\n--- stdout ---\n{sv_proc.stdout}\n--- stderr ---\n{sv_proc.stderr}"
+            )
+
+        pp_stem = PROFILE_PROD_X64_TARGET[1]
+        pp_s = tmp_dir / f"{pp_stem}.S"
+        pp_cmd = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            str(repo_root / "scripts" / "EmitProfileProdAsm.lean"),
+            "--out",
+            str(pp_s),
+        ]
+        pp_proc = subprocess.run(
+            pp_cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if pp_proc.returncode != 0:
+            raise RuntimeError(
+                f"Verified x86-64 profile_prod emission failed (rc={pp_proc.returncode}): "
+                f"{' '.join(pp_cmd)}\n--- stdout ---\n{pp_proc.stdout}\n--- stderr ---\n{pp_proc.stderr}"
             )
 
         asm_jobs: list[tuple[list[str], Path]] = []
@@ -770,6 +803,8 @@ def ensure_bridge_library(
             "brep_profiles_xform.inc",
             "brep_xform_prod_proto.h",
             "brep_xform_prod_live.inc",
+            "brep_profile_prod_proto.h",
+            "brep_profile_prod_live.inc",
         ):
             pp = BREP_RUNTIME_DIR / pname
             if pp.is_file():
@@ -819,7 +854,11 @@ def ensure_bridge_library(
             vr_defs.append("-DBQ_HAS_FLINT_SOLVE=0")
 
         x64_core_defs = (
-            ["-DBREP_LINK_VERIFIED_X64", "-DBREP_LINK_VERIFIED_X64_STEP_V2"]
+            [
+                "-DBREP_LINK_VERIFIED_X64",
+                "-DBREP_LINK_VERIFIED_X64_STEP_V2",
+                "-DBREP_LINK_VERIFIED_X64_PROFILE_PROD",
+            ]
             if use_verified_x64
             else []
         )

@@ -11,6 +11,7 @@
 
 #include "brep_exact_core.h"
 #include "brep_xform_prod_proto.h"
+#include "brep_profile_prod_proto.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -296,6 +297,31 @@ u64 brep_export_step_ap214(const BrepShell *sh,
 u64 brep_export_step_ap242(const BrepShell *sh,
                            const char *path,
                            const char *product_name);
+
+/* ============================================================================
+ * 5. Phase 6 Wave P6-2 Live Verified x86-64 Profile Producer API & Telemetry
+ * ============================================================================ */
+
+void brep_profile_prod_get_x64_stats(u64 *extrude_calls,
+                                     u64 *revolve_calls,
+                                     u64 *watertight_calls);
+void brep_profile_prod_reset_x64_stats(void);
+
+u64 brep_profile_prod_extrude_x64(BrepCtx *ctx,
+                                  const BrepProfInput *inp,
+                                  const BrepProfExtrudeParams *ext,
+                                  const BrepProfOutBufs *bufs,
+                                  BrepProfCounts *counts);
+u64 brep_profile_prod_revolve_x64(BrepCtx *ctx,
+                                  const BrepProfInput *inp,
+                                  const BrepProfRevolveParams *rev,
+                                  const BrepProfOutBufs *bufs,
+                                  BrepProfCounts *counts);
+u64 brep_profile_prod_check_watertight_x64(BrepCtx *ctx,
+                                           const BrepProfHe *hes,
+                                           u64 n_hes,
+                                           u64 n_verts,
+                                           u64 n_faces);
 
 #ifdef __cplusplus
 }

@@ -50,7 +50,7 @@ $(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_D
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_xform_prod_proto.h $(RUNTIME_DIR)/brep_xform_prod_live.inc $(RUNTIME_DIR)/brep_exact_core.h
+$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_xform_prod_proto.h $(RUNTIME_DIR)/brep_xform_prod_live.inc $(RUNTIME_DIR)/brep_profile_prod_proto.h $(RUNTIME_DIR)/brep_profile_prod_live.inc $(RUNTIME_DIR)/brep_exact_core.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

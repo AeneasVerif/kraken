@@ -64,6 +64,10 @@ public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferBiWp
 public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferMpolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.PoolTransferScalarWp
+public import LeanQbe.T.Examples.BRep.Proofs.ProfileProdCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.ProfileProdExtrudeWp
+public import LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath
+public import LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp
 public import LeanQbe.T.Examples.BRep.Proofs.ProfilesCertMath
 public import LeanQbe.T.Examples.BRep.Proofs.ProfilesCertWp
 public import LeanQbe.T.Examples.BRep.Proofs.PureGprFullUnit
@@ -217,6 +221,7 @@ public import LeanQbe.T.Examples.BRep.Src.NumFieldPrim
 public import LeanQbe.T.Examples.BRep.Src.PointInFace
 public import LeanQbe.T.Examples.BRep.Src.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Src.PoolTransfer
+public import LeanQbe.T.Examples.BRep.Src.ProfileProd
 public import LeanQbe.T.Examples.BRep.Src.ProfilesCert
 public import LeanQbe.T.Examples.BRep.Src.PureGprFull
 public import LeanQbe.T.Examples.BRep.Src.QqbarGeom

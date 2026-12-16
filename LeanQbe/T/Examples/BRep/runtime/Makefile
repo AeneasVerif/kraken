@@ -24,6 +24,7 @@ $(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_p
 $(BUILD_DIR)/brep_profiles.o: brep_profiles.c brep_profiles.h brep_profiles_extrude.inc \
   brep_profiles_revolve.inc brep_profiles_xform.inc brep_profiles_polar.inc \
   brep_xform_prod_proto.h brep_xform_prod_live.inc \
+  brep_profile_prod_proto.h brep_profile_prod_live.inc \
   brep_exact_core.h brep_tier0_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<

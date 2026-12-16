@@ -198,6 +198,25 @@ geometric producer/driver**:
       `minkp_chamfer_set3_exact`), and exact polyhedral shelling `RegOp .diff` with `L∞`/Euclidean
       wall-thickness clearance (`minkp_shell_set3_exact`, `minkp_shell_wall_thickness_linf`,
       `minkp_shell_cavity_sep_sound`).
+  25. `ProfileProd` (`21` pure-GPR fns = `14` exported public API + `7` internal helpers, closed
+      `brepProfileProdUnit`, `Src/ProfileProd.lean`, `Proofs/ProfileProd{Math,CoreWp,ExtrudeWp,Wp}.lean`,
+      FrameCalc V2.10 `framecalc.check true` & `framecalc.foldPk true`, `<= std3`, `0 sorry`,
+      `100%` `#assert_std3` across all public decls including dual-arch `NativeBRepProfileProd`,
+      `22/22` registered headlines verified `audit_axioms --strict-std3 bad=0`): provably total,
+      memory-safe pure-GPR exact line+arc multi-loop 2D-to-3D extrude (with holes) and
+      `360°`/partial Cayley-angle lathe/revolve producer (`brep_prof_{check_seg_2d,check_loop_2d,
+      check_profile_2d,extrude_emit_loop,produce_extrude,check_revolve_params,revolve_station_xy,
+      revolve_classify_seg,revolve_measure,revolve_emit_verts,revolve_emit_caps,revolve_emit_bands,
+      produce_revolve,check_shell_watertight}`), proving exact half-edge watertightness
+      (`prof_extrude_watertight`, `prof_revolve_watertight`, `prof_revolve_360_watertight`,
+      `prof_revolve_partial_watertight`), genus-`g` Euler–Poincaré identities
+      (`prof_extrude_euler_poincare`, `prof_revolve_euler_offaxis_360`,
+      `prof_revolve_euler_offaxis_partial`), exact Cayley station circle identities
+      (`profRevStationVert_radius_exact`), and `CReal³` `Set3` surface/solid denotations
+      (`prof_extrude_set3_exact`, `prof_extrude_{line,arc}_side_exact`, `prof_revolve_caps_exact`,
+      `prof_revolve_surfaces_exact`, `prof_revolve_set3_membership_iff`), wired live into
+      `runtime/brep_profiles_{extrude,revolve}.inc` via `runtime/brep_profile_prod_{proto.h,live.inc}`
+      and tested by `test/verified_profile_prod_e2e_test.c`.
 - **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,QqbarGeomUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
@@ -238,6 +257,7 @@ geometric producer/driver**:
   - `NativeBRepBsp3D` (**10** exported pure-GPR public API symbols / **12** verified functions total, `4,936 B` x64 + `3,672 B` AAPCS64, `0` relocations).
   - `NativeBRepQuadricSsi` (**12** exported pure-GPR functions, `3,862 B` x64 + `2,768 B` AAPCS64, `0` relocations, emitted standalone by `scripts/EmitQuadricSsiAsm.lean`).
   - `NativeBRepXformProd` (**11** exported pure-GPR public API symbols / **17** verified functions total, `9,981 B` x64 + `6,296 B` AAPCS64, `0` relocations, emitted standalone by `scripts/EmitXformProdAsm.lean`, wired live into `brep_profiles_{xform,polar}.inc`).
+  - `NativeBRepProfileProd` (**14** exported pure-GPR public API symbols / **21** verified functions total, `9,472 B` x64 + `6,084 B` AAPCS64, `0` relocations, `22/22` `audit_axioms --strict-std3 bad=0`, emitted standalone by `scripts/EmitProfileProdAsm.lean`, wired live into `brep_profiles_{extrude,revolve}.inc` via `brep_profile_prod_{proto.h,live.inc}`).
   - `NativeBRepRurNfp` (**349** functions, **23** exported symbols: `13` `brep_rur_*`/`brep_nf_prim_sgn` + `10` `brep_nfp_*`, `124,822 B` x64, SysV x86-64 + AAPCS64 via Prefix-Reuse Strategy-A+ reusing `NativeFlintQqbar`'s `82` verified prefix shards + `22` tail shards per arch).
   - `NativeSlvs1Krawczyk` (`NumOpt/{Amd64,Arm64}/`, **3** exported verified algebraic Krawczyk root-uniqueness certifiers, `11,694 B` x64, SysV x86-64 + AAPCS64).
   - `NativeSlvs2Krawczyk` (`NumOpt/{Amd64,Arm64}/`, **56** pure-GPR fns, **6** exported verified transcendental `SLVS2` Krawczyk certifiers covering all 13 opcodes `CONST..SQUARE + SIN/COS/ASIN/ACOS`, `16,343 B` x64 + `13,724 B` AAPCS64, `0` relocations, emitted by `scripts/EmitSlvs2Asm.lean`, hooked live into `System::Solve()` of both **SolveSpace** and **Zero-OCCT Dune 3D** via clean-room `adapters/solvespace/slvs2_solve_cert.{hpp,cpp}`).
@@ -371,6 +391,22 @@ geometric producer/driver**:
     pure-planar shells within integer bounds through verified x86-64 `leanqbe_brep_xform_*`
     machine code (and live-certifies rational curved mirror matrices), falling back cleanly to the
     unverified C11 `brep_profiles` engine for `deg > 1` cyclotomic fields or out-of-range inputs.
+    For `NativeBRepProfileProd` / `ProfileProdMath`: (1) `prof_live_x64_produce_{extrude,revolve}`
+    executes live fail-closed shadow-production + watertightness gating on x86-64 silicon whenever
+    normalized profiles fit `|coord| ≤ 2^18`, `lcm_den ≤ 2^18`, `t_den ≤ 16384`, `M ≤ 65536`, and
+    non-pole-to-pole revolve arcs, while unverified C11 `brep_profiles_{extrude,revolve}.inc` builds
+    the general-frame `BrepNumField` `BrepShell`; (2) `brep_prof_check_loop_2d` skips pure-integer
+    shoelace winding sign when `has_arc = true` (arc winding is normalized in `prof_normalize_loops`),
+    and `brep_prof_check_seg_2d` requires `r ≥ 0`, `cx ≥ 0` for revolve arcs, and rejects single
+    `180°` pole-to-pole arcs (`x0 = x1 = 0`); (3) lower-level exported helpers carry
+    `ProfLoopWf`/`ProfInputWf`/`ProfRevolveParamsWf` caller preconditions, while top-level
+    producers/checkers validate fail-closed; (4) `prof_revolve_euler_offaxis_{360,partial}` apply
+    to off-axis (`r > 0`) profiles (consecutive `r = 0` axis segments in `360°` revolve emit an
+    unreferenced interior axis vertex while half-edge watertightness still holds by
+    `prof_revolve_watertight`); and (5) `prof_live_x64_produce_{extrude,revolve}` records live calls
+    in atomic counters (`brep_profile_prod_get_x64_stats`), while `BrepX64CallStats.profile_prod_calls`
+    is populated when calling `brep_profile_prod_{extrude,revolve,check_watertight}_x64(ctx, ...)`
+    with non-NULL `ctx`.
 
 ### B. Unverified C11 Geometric Producer & Driver (`runtime/brep_exact_core.{h,c}`, `runtime/brep_profiles.{h,c}`, `runtime/brep_minkowski.{h,c}`, `runtime/brep_hlr.{h,c}`, `runtime/brep_freeform.{h,c}`)
 - `runtime/brep_exact_core.c` is an **unverified** GMP-free C11 solid-modeling engine (exact $\mathbb{Q}(\theta)$
