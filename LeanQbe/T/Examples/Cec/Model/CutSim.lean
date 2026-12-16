@@ -30,13 +30,12 @@ open LeanQbe.T.Examples.Bitblast.Ref
 section Defs
 @[expose] public section
 
-/-- Recursive truth-table evaluation of local node `v` under `nCut`-bit cut assignment `assign`.
-Local `0` evaluates to `false`; `1..nCut` evaluate to bits `0..nCut-1` of `assign`;
-internal gates `nCut + 1 + i` evaluate their topological working-AIG AND gates. -/
-def evalSimNode (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut : Nat) (assign : Nat) :
-    Nat → Bool
-  | 0 => false
-  | v + 1 =>
+/-- Structural fuel-bounded helper for `evalSimNode` (zero `_unsafe_rec`, `<= std3`). -/
+def evalSimNodeAux (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut : Nat) (assign : Nat) :
+    Nat → Nat → Bool
+  | 0, _ => false
+  | _ + 1, 0 => false
+  | fuel + 1, v + 1 =>
     if v < nCut then assign.testBit v
     else
       let nd := (l2n[v + 1]?.getD 0#32).toNat
@@ -45,15 +44,18 @@ def evalSimNode (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut : Nat) (assign : N
       let v1 := (n2l[(gate.2 >>> 1).toNat]?.getD 0#32).toNat
       if _h0 : v0 < v + 1 then
         if _h1 : v1 < v + 1 then
-          let b0 := xor (evalSimNode ng n2l l2n nCut assign v0) ((gate.1 &&& 1) != 0)
-          let b1 := xor (evalSimNode ng n2l l2n nCut assign v1) ((gate.2 &&& 1) != 0)
+          let b0 := xor (evalSimNodeAux ng n2l l2n nCut assign fuel v0) ((gate.1 &&& 1) != 0)
+          let b1 := xor (evalSimNodeAux ng n2l l2n nCut assign fuel v1) ((gate.2 &&& 1) != 0)
           b0 && b1
         else false
       else false
-termination_by v => v
-decreasing_by
-  · exact _h0
-  · exact _h1
+
+/-- Recursive truth-table evaluation of local node `v` under `nCut`-bit cut assignment `assign`.
+Local `0` evaluates to `false`; `1..nCut` evaluate to bits `0..nCut-1` of `assign`;
+internal gates `nCut + 1 + i` evaluate their topological working-AIG AND gates. -/
+def evalSimNode (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut : Nat) (assign : Nat)
+    (v : Nat) : Bool :=
+  evalSimNodeAux ng n2l l2n nCut assign v v
 
 /-- Truth-table evaluation of working-AIG literal `lit` under cut assignment `assign`. -/
 def evalSimLit (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut : Nat) (assign : Nat)
@@ -152,6 +154,58 @@ theorem simAssign_testBit (ng : Aig) (l2n : List (BitVec 32)) (ρ : Nat → Bool
       · simp only [↓reduceIte, testBit_add_pow2_lt hlt hjk_lt]
         exact ih
 
+private theorem evalSimNodeAux_fuel_irrel (ng : Aig) (n2l l2n : List (BitVec 32))
+    (nCut assign : Nat) :
+    ∀ fuel₁ fuel₂ v, v ≤ fuel₁ → v ≤ fuel₂ →
+      evalSimNodeAux ng n2l l2n nCut assign fuel₁ v =
+        evalSimNodeAux ng n2l l2n nCut assign fuel₂ v
+  | f1, f2, 0, _, _ => by cases f1 <;> cases f2 <;> rfl
+  | 0, _, _ + 1, h1, _ => absurd h1 (by omega)
+  | _ + 1, 0, _ + 1, _, h2 => absurd h2 (by omega)
+  | f1 + 1, f2 + 1, v + 1, h1, h2 => by
+    simp only [evalSimNodeAux]
+    split
+    · rfl
+    · split
+      · rename_i hv0
+        split
+        · rename_i hv1
+          rw [evalSimNodeAux_fuel_irrel ng n2l l2n nCut assign f1 f2 _ (by omega) (by omega),
+            evalSimNodeAux_fuel_irrel ng n2l l2n nCut assign f1 f2 _ (by omega) (by omega)]
+        · rfl
+      · rfl
+
+theorem evalSimNode_zero (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut assign : Nat) :
+    evalSimNode ng n2l l2n nCut assign 0 = false := rfl
+
+theorem evalSimNode_succ (ng : Aig) (n2l l2n : List (BitVec 32)) (nCut assign v : Nat) :
+    evalSimNode ng n2l l2n nCut assign (v + 1) =
+      if v < nCut then assign.testBit v
+      else
+        let nd := (l2n[v + 1]?.getD 0#32).toNat
+        let gate := ng.nodes.getD (nd - (ng.A + 1)) (0, 0)
+        let v0 := (n2l[(gate.1 >>> 1).toNat]?.getD 0#32).toNat
+        let v1 := (n2l[(gate.2 >>> 1).toNat]?.getD 0#32).toNat
+        if _h0 : v0 < v + 1 then
+          if _h1 : v1 < v + 1 then
+            let b0 := xor (evalSimNode ng n2l l2n nCut assign v0) ((gate.1 &&& 1) != 0)
+            let b1 := xor (evalSimNode ng n2l l2n nCut assign v1) ((gate.2 &&& 1) != 0)
+            b0 && b1
+          else false
+        else false := by
+  unfold evalSimNode
+  simp only [evalSimNodeAux]
+  split
+  · rfl
+  · split
+    · rename_i hv0
+      split
+      · rename_i hv1
+        rw [evalSimNodeAux_fuel_irrel ng n2l l2n nCut assign v _ _ (by omega) (Nat.le_refl _),
+          evalSimNodeAux_fuel_irrel ng n2l l2n nCut assign v _ _ (by omega) (Nat.le_refl _)]
+      · rfl
+    · rfl
+
 /-- Strong induction over local indices `v < 1 + nCut + nCone`:
 `evalSimNode ng n2l l2n nCut (simAssign ng l2n ρ nCut) v` equals
 `ng.evalNode ρ (l2n[v]?.getD 0#32).toNat`. -/
@@ -166,12 +220,12 @@ theorem cut_sim_evalNode {ng : Aig} {n2l l2n cone : List (BitVec 32)} {nCut nCon
     intro hv
     cases v with
     | zero =>
-      simp only [evalSimNode, h.zero_l2n, Option.getD_some]
+      simp only [evalSimNode_zero, h.zero_l2n, Option.getD_some]
       change false = ng.evalNode ρ 0
       rw [Aig.evalNode_zero]
     | succ u =>
       by_cases huc : u < nCut
-      · simp only [evalSimNode, huc, ↓reduceIte]
+      · simp only [evalSimNode_succ, huc, ↓reduceIte]
         rw [Nat.add_comm u 1]
         exact simAssign_testBit ng l2n ρ nCut u huc
       · let i := u - nCut
@@ -197,7 +251,7 @@ theorem cut_sim_evalNode {ng : Aig} {n2l l2n cone : List (BitVec 32)} {nCut nCon
                   ((gate.1 &&& 1) != 0) &&
                xor (evalSimNode ng n2l l2n nCut (simAssign ng l2n ρ nCut) v1.toNat)
                   ((gate.2 &&& 1) != 0)) := by
-          rw [evalSimNode.eq_2]
+          rw [evalSimNode_succ]
           simp only [huc, ↓reduceIte, hnd_get, hgate_get, hv0_get, hv1_get,
             hv0_lt', hv1_lt', ↓reduceDIte]
         have hnd_eq : ng.A + 1 + (nd.toNat - (ng.A + 1)) = nd.toNat := by omega

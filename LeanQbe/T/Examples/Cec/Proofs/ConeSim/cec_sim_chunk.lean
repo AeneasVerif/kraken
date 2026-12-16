@@ -45,7 +45,7 @@ private theorem evalSimNode_input {ng : Aig} {n2l l2n : List (BitVec 32)}
     {nCut assign u : Nat} (hu : u < nCut) :
     evalSimNode ng n2l l2n nCut assign (1 + u) =
       (((assign >>> u) % 2) == 1) := by
-  rw [Nat.add_comm 1 u, evalSimNode.eq_2]
+  rw [Nat.add_comm 1 u, evalSimNode_succ]
   simp only [hu, ↓reduceIte, Nat.testBit]
   rw [Nat.and_comm 1, Nat.and_one_is_mod]
   rcases Nat.mod_two_eq_zero_or_one (assign >>> u) with h | h <;> simp [h]
@@ -62,7 +62,7 @@ private theorem evalSimNode_gate_step {ng : Aig} {n2l l2n : List (BitVec 32)}
        xor (evalSimNode ng n2l l2n nCut assign v1.toNat) ((gate.2 &&& 1) != 0)) := by
   have h1 : 1 + nCut + i = (nCut + i) + 1 := by omega
   have hnlt : ¬ nCut + i < nCut := by omega
-  rw [h1, evalSimNode.eq_2]
+  rw [h1, evalSimNode_succ]
   simp only [hnlt, ↓reduceIte]
   have hnd : (l2n[(nCut + i) + 1]?.getD 0#32).toNat = nd.toNat := by
     rw [show (nCut + i) + 1 = 1 + nCut + i by omega, hl2n, Option.getD_some]
@@ -553,7 +553,7 @@ public theorem cec_sim_chunk_wp (Γ : Env)
                 intro v hv b hb
                 cases v with
                 | zero =>
-                  rw [hv0Eq, Option.getD_some, BitVec.getLsbD_zero, evalSimNode.eq_1]
+                  rw [hv0Eq, Option.getD_some, BitVec.getLsbD_zero, evalSimNode_zero]
                 | succ u =>
                   rw [Nat.add_comm u 1]
                   exact hcuts u (ck_succ_lt_of_lt hv) b hb
