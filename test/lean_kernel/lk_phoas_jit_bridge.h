@@ -152,6 +152,16 @@ void lk_phoas_jit_get_stats(LkPhoasJitStats* out_stats);
 /* Clear the Tier-1 / Tier-1b lookup caches (keeps immutable W^X `mmap` code pages alive). */
 void lk_phoas_jit_clear_lookup_cache(void);
 
+/* Encode a `Lean.Name` (BORROWED) into a canonical, provably injective tagged byte key.
+ * Returns 1 on success (writing exact byte count to `*out_len`, and bytes to `out_buf`
+ * without assuming NUL-termination of interior bytes), or 0 fail-closed on invalid/deep/
+ * big-nat `Lean.Name` or insufficient `out_cap`. */
+int lk_phoas_jit_encode_name_key(
+    lean_object* nm,
+    char* out_buf,
+    size_t out_cap,
+    size_t* out_len);
+
 #ifdef __cplusplus
 }
 #endif

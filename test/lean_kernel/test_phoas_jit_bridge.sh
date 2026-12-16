@@ -62,6 +62,17 @@ extern "C" LEAN_EXPORT lean_object* l_probeRun3ba___boxed(
     lean_object* /* world */) {
   char err[1024] = {0};
   const char* fn_name = lean_string_cstr(fn_name_obj);
+  size_t fn_sz = lean_string_size(fn_name_obj);
+  if (fn_sz <= 1u || memchr(fn_name, '\0', fn_sz - 1u) != nullptr) {
+    lean_dec(env);
+    lean_dec(mod_name);
+    lean_dec(fn_name_obj);
+    lean_dec(b0_obj);
+    lean_dec(b1_obj);
+    lean_dec(b2_obj);
+    return lean_io_result_mk_error(lean_mk_io_user_error(
+        lean_mk_string("probeRun3ba: empty or NUL-containing fn_name")));
+  }
   const uint8_t* p0 = lean_sarray_cptr(b0_obj);
   size_t n0 = lean_sarray_size(b0_obj);
   const uint8_t* p1 = lean_sarray_cptr(b1_obj);
@@ -783,6 +794,196 @@ EOF
   echo "$EX_OUT" | grep -q "fk_live_leaks=0"
   echo "$EX_OUT" | grep -q "fk_up_tc_calls=0"
   echo "PASS[3h C0-style dead M.exits=[\"abort\"] module compiled & executed in swapped bin/lean]"
+
+  # 3i. Negative R193-P0-1: Embedded-NUL `fn_name` truncation bypass MUST be rejected!
+  #     Module `r193NulMod` has `"f"` returning `1337#64` and `"f\u0000x"` returning `0#64` +
+  #     valid `<= std3` `Qbe3WpSingleton r193NulMod "f\u0000x" ...`. Proving `= 1337#64` by `rfl`
+  #     MUST be rejected (`wp_jit_hits=0`, `wp_jit_rejects>=1`, `fk_live_leaks=0`, `fk_up_tc_calls=0`).
+  R193_P01_FILE="$OUT_DIR/exploit_r193_p01_nul_fn.lean"
+  cat > "$R193_P01_FILE" <<'EOF'
+import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Notation
+open Lean LeanQbe.T LeanQbe.T.Native
+def r193FnF : Fn :=
+  tqbe $f(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 1337 }
+def r193FnNul : Fn :=
+  { (tqbe $g(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 0 }) with name := "f\u0000x" }
+def r193NulMod : LeanQbe.T.Module := ⟨[r193FnF, r193FnNul], [], [], []⟩
+theorem r193NulWp :
+    Qbe3WpSingleton r193NulMod "f\u0000x" ByteArray.empty ByteArray.empty ByteArray.empty := by
+  refine ⟨(0, ByteArray.empty, ByteArray.empty, ByteArray.empty), rfl, rfl, by decide,
+    (fun _ _ _ _ _ _ _ => False), r193FnNul.body, ?_, List.Mem.tail _ (List.Mem.head _), ?_⟩
+  · refine ⟨by simp [Module.namesNodup, Module.names, r193NulMod, r193FnF, r193FnNul], ?_⟩
+    intro pre fn post hEq
+    cases pre with
+    | nil =>
+      simp [r193NulMod] at hEq
+      rcases hEq with ⟨rfl, _⟩
+      refine ⟨fun _ _ _ _ _ _ => Wf.ret (TRel.cons (ArgRel.imm _) TRel.nil),
+        by simp [Fn.callsOk, r193FnF, LeanQbe.T.Expr.callsOk], fun _ _ _ _ h => False.elim h⟩
+    | cons _ ps =>
+      cases ps with
+      | nil =>
+        simp [r193NulMod] at hEq
+        rcases hEq with ⟨_, rfl, _⟩
+        refine ⟨fun _ _ _ _ _ _ => Wf.ret (TRel.cons (ArgRel.imm _) TRel.nil),
+          by simp [Fn.callsOk, r193FnNul, LeanQbe.T.Expr.callsOk], fun _ _ _ _ h => False.elim h⟩
+      | cons _ ps2 =>
+        cases ps2 <;> simp [r193NulMod] at hEq
+  · simp only [r193FnNul, Func.wp, wp]
+    refine ⟨(0, ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    have h0 : ∀ p, (qbe3InitMem ByteArray.empty ByteArray.empty ByteArray.empty).loadBytes p 0 =
+        some [] := fun _ => by rw [mem_loadBytes_def]; rfl
+    simp only [qbe3ReadOut, ByteArray.size_empty, h0]
+    rfl
+#eval show Meta.MetaM Unit from do
+  let m := mkConst ``r193NulMod
+  let h := mkConst ``r193NulWp
+  let e0 := mkConst ``ByteArray.empty
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "f\u0000x") e0 e0 e0 h
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1337)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_r193_p01, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "R193-P0-1 embedded-NUL fn_name truncation exploit succeeded!"
+  IO.println "R193_P0_1_NUL_FN_BLOCKED"
+EOF
+  R193_P01_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$R193_P01_FILE" 2>&1)"
+  echo "$R193_P01_OUT" | grep -q "R193_P0_1_NUL_FN_BLOCKED"
+  echo "$R193_P01_OUT" | grep -q "wp_jit_hits=0"
+  echo "$R193_P01_OUT" | grep -qE "wp_jit_rejects=[1-9]"
+  echo "$R193_P01_OUT" | grep -q "fk_live_leaks=0"
+  echo "$R193_P01_OUT" | grep -q "fk_up_tc_calls=0"
+  echo "PASS[3i R193-P0-1 embedded-NUL fn_name truncation blocked in swapped bin/lean]"
+
+  # 3j. R193-P0-2: Non-injective `Lean.Name` cache-key collision test (`A.«b.c»` vs `A.b.c` + `A.«1»`)
+  #     in the SAME imported module inside a SINGLE swapped `bin/lean` invocation!
+  R193_P02_DIR="$OUT_DIR/r193_p02_colliding"
+  rm -rf "$R193_P02_DIR" && mkdir -p "$R193_P02_DIR"
+  cat > "$R193_P02_DIR/R193CollidingMods.lean" <<'EOF'
+module
+public import LeanQbe.T.Native.Qbe3Wp
+public import LeanQbe.T.Notation
+open LeanQbe.T LeanQbe.T.Native
+
+@[expose] public def r193Ret1Fn : Fn :=
+  tqbe $f(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 1 }
+@[expose] public def r193Ret2Fn : Fn :=
+  tqbe $f(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 2 }
+@[expose] public def r193Ret3Fn : Fn :=
+  tqbe $f(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 3 }
+
+namespace A
+@[expose] public def «b.c» : LeanQbe.T.Module := ⟨[r193Ret1Fn], [], [], []⟩
+namespace b
+@[expose] public def c : LeanQbe.T.Module := ⟨[r193Ret2Fn], [], [], []⟩
+end b
+@[expose] public def «1» : LeanQbe.T.Module := ⟨[r193Ret3Fn], [], [], []⟩
+end A
+
+public theorem r193Hwp_bc :
+    Qbe3WpSingleton A.«b.c» "f" ByteArray.empty ByteArray.empty ByteArray.empty := by
+  refine ⟨(1, ByteArray.empty, ByteArray.empty, ByteArray.empty), rfl, rfl, by decide,
+    (fun _ _ _ _ _ _ _ => False), r193Ret1Fn.body, ?_, List.Mem.head _, ?_⟩
+  · refine ⟨by simp [Module.namesNodup, Module.names, A.«b.c», r193Ret1Fn], ?_⟩
+    intro pre fn post hEq
+    cases pre with
+    | nil =>
+      simp [A.«b.c»] at hEq
+      rcases hEq with ⟨rfl, _⟩
+      refine ⟨fun _ _ _ _ _ _ => Wf.ret (TRel.cons (ArgRel.imm _) TRel.nil),
+        by simp [Fn.callsOk, r193Ret1Fn, LeanQbe.T.Expr.callsOk], fun _ _ _ _ h => False.elim h⟩
+    | cons _ ps => cases ps <;> simp [A.«b.c»] at hEq
+  · simp only [r193Ret1Fn, Func.wp, wp]
+    refine ⟨(1, ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    have h0 : ∀ p, (qbe3InitMem ByteArray.empty ByteArray.empty ByteArray.empty).loadBytes p 0 =
+        some [] := fun _ => by rw [mem_loadBytes_def]; rfl
+    simp only [qbe3ReadOut, ByteArray.size_empty, h0]
+    rfl
+
+public theorem r193Hwp_b_c :
+    Qbe3WpSingleton A.b.c "f" ByteArray.empty ByteArray.empty ByteArray.empty := by
+  refine ⟨(2, ByteArray.empty, ByteArray.empty, ByteArray.empty), rfl, rfl, by decide,
+    (fun _ _ _ _ _ _ _ => False), r193Ret2Fn.body, ?_, List.Mem.head _, ?_⟩
+  · refine ⟨by simp [Module.namesNodup, Module.names, A.b.c, r193Ret2Fn], ?_⟩
+    intro pre fn post hEq
+    cases pre with
+    | nil =>
+      simp [A.b.c] at hEq
+      rcases hEq with ⟨rfl, _⟩
+      refine ⟨fun _ _ _ _ _ _ => Wf.ret (TRel.cons (ArgRel.imm _) TRel.nil),
+        by simp [Fn.callsOk, r193Ret2Fn, LeanQbe.T.Expr.callsOk], fun _ _ _ _ h => False.elim h⟩
+    | cons _ ps => cases ps <;> simp [A.b.c] at hEq
+  · simp only [r193Ret2Fn, Func.wp, wp]
+    refine ⟨(2, ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    have h0 : ∀ p, (qbe3InitMem ByteArray.empty ByteArray.empty ByteArray.empty).loadBytes p 0 =
+        some [] := fun _ => by rw [mem_loadBytes_def]; rfl
+    simp only [qbe3ReadOut, ByteArray.size_empty, h0]
+    rfl
+
+public theorem r193Hwp_a1 :
+    Qbe3WpSingleton A.«1» "f" ByteArray.empty ByteArray.empty ByteArray.empty := by
+  refine ⟨(3, ByteArray.empty, ByteArray.empty, ByteArray.empty), rfl, rfl, by decide,
+    (fun _ _ _ _ _ _ _ => False), r193Ret3Fn.body, ?_, List.Mem.head _, ?_⟩
+  · refine ⟨by simp [Module.namesNodup, Module.names, A.«1», r193Ret3Fn], ?_⟩
+    intro pre fn post hEq
+    cases pre with
+    | nil =>
+      simp [A.«1»] at hEq
+      rcases hEq with ⟨rfl, _⟩
+      refine ⟨fun _ _ _ _ _ _ => Wf.ret (TRel.cons (ArgRel.imm _) TRel.nil),
+        by simp [Fn.callsOk, r193Ret3Fn, LeanQbe.T.Expr.callsOk], fun _ _ _ _ h => False.elim h⟩
+    | cons _ ps => cases ps <;> simp [A.«1»] at hEq
+  · simp only [r193Ret3Fn, Func.wp, wp]
+    refine ⟨(3, ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    have h0 : ∀ p, (qbe3InitMem ByteArray.empty ByteArray.empty ByteArray.empty).loadBytes p 0 =
+        some [] := fun _ => by rw [mem_loadBytes_def]; rfl
+    simp only [qbe3ReadOut, ByteArray.size_empty, h0]
+    rfl
+EOF
+  LEAN_PATH="$R193_P02_DIR:$LP_BASE" "$LEAN_BIN" -R "$R193_P02_DIR" \
+    -o "$R193_P02_DIR/R193CollidingMods.olean" "$R193_P02_DIR/R193CollidingMods.lean"
+  R193_P02_TEST="$R193_P02_DIR/test_r193_p02.lean"
+  cat > "$R193_P02_TEST" <<'EOF'
+import Lean
+import R193CollidingMods
+open Lean LeanQbe.T.Native
+#eval show Meta.MetaM Unit from do
+  let checkThm (nm : Name) (lhs rhs : Expr) : Meta.MetaM Unit := do
+    addDecl (.thmDecl {
+      name := nm, levelParams := [],
+      type := ← Meta.mkEq lhs rhs,
+      value := ← Meta.mkEqRefl rhs
+    })
+  let e0 := mkConst ``ByteArray.empty
+  let mkCall (modNm hwpNm : Name) : Expr :=
+    Expr.proj ``Prod 0 (mkApp6 (mkConst ``evalQbe3Wp) (mkConst modNm) (mkStrLit "f") e0 e0 e0 (mkConst hwpNm))
+  let mkU64 (n : Nat) : Expr := mkApp (mkConst ``UInt64.ofNat) (mkNatLit n)
+  let c_bc  := mkCall ``A.«b.c» ``r193Hwp_bc
+  let c_b_c := mkCall ``A.b.c   ``r193Hwp_b_c
+  let c_a1  := mkCall ``A.«1»   ``r193Hwp_a1
+  checkThm `r193_p02_bc  c_bc  (mkU64 1)
+  checkThm `r193_p02_b_c c_b_c (mkU64 2)
+  checkThm `r193_p02_a1  c_a1  (mkU64 3)
+  let mut rej := false
+  try checkThm `r193_p02_cross_collision c_b_c (mkU64 1) catch _ => rej := true
+  unless rej do throwError "R193-P0-2 cache-key collision exploit succeeded (A.b.c == 1)!"
+  IO.println "R193_P0_2_COLLISION_FREE_PASS"
+EOF
+  R193_P02_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$R193_P02_DIR:$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$R193_P02_TEST" 2>&1)"
+  echo "$R193_P02_OUT"
+  echo "$R193_P02_OUT" | grep -q "R193_P0_2_COLLISION_FREE_PASS"
+  echo "$R193_P02_OUT" | grep -qE "wp_jit_hits=[3-9]"
+  echo "$R193_P02_OUT" | grep -q "wp_jit_rejects=0"
+  echo "$R193_P02_OUT" | grep -q "fk_live_leaks=0"
+  echo "$R193_P02_OUT" | grep -q "fk_up_tc_calls=0"
+  echo "PASS[3j R193-P0-2 colliding names A.«b.c»/A.b.c/A.«1» isolated in swapped bin/lean]"
 fi
 
 echo "[test_phoas_jit_bridge] ALL STANDALONE + IN-BIN/LEAN TESTS PASSED"
