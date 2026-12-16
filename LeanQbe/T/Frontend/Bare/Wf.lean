@@ -106,19 +106,19 @@ mutual
     | .union x => match b with | .union y => beqArms x y | _ => false
     | .struct x => match b with | .struct y => beqFields x y | _ => false
     | .userRef n1 i1 => match b with | .userRef n2 i2 => n1 == n2 && i1 == i2 | _ => false
-  termination_by sizeOf a
+  termination_by structural a
 
   def NormTy.beqArms : List (UInt64 × NormTy) → List (UInt64 × NormTy) → Bool
     | [], [] => true
     | (t1, a1) :: xs, (t2, a2) :: ys => t1 == t2 && NormTy.beq a1 a2 && beqArms xs ys
     | _, _ => false
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 
   def NormTy.beqFields : List (String × NormTy) → List (String × NormTy) → Bool
     | [], [] => true
     | (n1, a1) :: xs, (n2, a2) :: ys => n1 == n2 && NormTy.beq a1 a2 && beqFields xs ys
     | _, _ => false
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 end
 
 instance : BEq NormTy := ⟨NormTy.beq⟩
@@ -173,19 +173,19 @@ mutual
     | .map k1 v1 => match b with | .map k2 v2 => k1 == k2 && ResolvedTy.beq v1 v2 | _ => false
     | .union x => match b with | .union y => beqArms x y | _ => false
     | .struct x => match b with | .struct y => beqFields x y | _ => false
-  termination_by sizeOf a
+  termination_by structural a
 
   def ResolvedTy.beqArms : List (UInt64 × ResolvedTy) → List (UInt64 × ResolvedTy) → Bool
     | [], [] => true
     | (t1, a1) :: xs, (t2, a2) :: ys => t1 == t2 && ResolvedTy.beq a1 a2 && beqArms xs ys
     | _, _ => false
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 
   def ResolvedTy.beqFields : List (String × ResolvedTy) → List (String × ResolvedTy) → Bool
     | [], [] => true
     | (n1, a1) :: xs, (n2, a2) :: ys => n1 == n2 && ResolvedTy.beq a1 a2 && beqFields xs ys
     | _, _ => false
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 end
 
 instance : BEq ResolvedTy := ⟨ResolvedTy.beq⟩
@@ -296,24 +296,27 @@ where
     | [] => 0
     | (_, ty) :: rest => ty.minWireBytes + sumFieldMinBytes rest
 
-/-- Maximum structural AST depth of `t` (for stack-sizing in VM/ROM). -/
-def ResolvedTy.maxDepth : ResolvedTy → Nat
-  | .optional inner => inner.maxDepth + 1
-  | .list elem _ => elem.maxDepth + 1
-  | .map _ val => val.maxDepth + 1
-  | .union arms => maxArmDepth arms + 1
-  | .struct fields => maxFieldDepth fields + 1
-  | _ => 0
-termination_by t => sizeOf t
-where
-  maxArmDepth : List (UInt64 × ResolvedTy) → Nat
+mutual
+  /-- Maximum structural AST depth of `t` (for stack-sizing in VM/ROM). -/
+  def ResolvedTy.maxDepth : ResolvedTy → Nat
+    | .optional inner => inner.maxDepth + 1
+    | .list elem _ => elem.maxDepth + 1
+    | .map _ val => val.maxDepth + 1
+    | .union arms => ResolvedTy.maxDepth.maxArmDepth arms + 1
+    | .struct fields => ResolvedTy.maxDepth.maxFieldDepth fields + 1
+    | _ => 0
+  termination_by structural t => t
+
+  def ResolvedTy.maxDepth.maxArmDepth : List (UInt64 × ResolvedTy) → Nat
     | [] => 0
-    | (_, ty) :: rest => max ty.maxDepth (maxArmDepth rest)
-  termination_by xs => sizeOf xs
-  maxFieldDepth : List (String × ResolvedTy) → Nat
+    | (_, ty) :: rest => max ty.maxDepth (ResolvedTy.maxDepth.maxArmDepth rest)
+  termination_by structural xs => xs
+
+  def ResolvedTy.maxDepth.maxFieldDepth : List (String × ResolvedTy) → Nat
     | [] => 0
-    | (_, ty) :: rest => max ty.maxDepth (maxFieldDepth rest)
-  termination_by xs => sizeOf xs
+    | (_, ty) :: rest => max ty.maxDepth (ResolvedTy.maxDepth.maxFieldDepth rest)
+  termination_by structural xs => xs
+end
 
 /-- True iff `t` has a fixed, total byte-size representation with zero padding or tags. -/
 def ResolvedTy.isFixedTotal : ResolvedTy → Bool
@@ -490,7 +493,7 @@ mutual
       | none =>
         wfErr tn "Section 2.4"
           s!"unknown or forward/recursive reference to '{refName}' (def-before-use required)"
-  termination_by rty => sizeOf rty
+  termination_by structural rty => rty
 
   def checkUnionMembers (tn : String) (env : List ResolvedDecl) :
       List UnionArmDecl → Nat → List UInt64 → List NormTy →
@@ -513,7 +516,7 @@ mutual
                 (tag :: seenTags) (nTy :: seenNorms) with
             | .error e => .error e
             | .ok tail => .ok ((tag, nTy, rTy) :: tail)
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 
   def checkStructFields (tn : String) (env : List ResolvedDecl) :
       List StructFieldDecl → List String →
@@ -531,7 +534,7 @@ mutual
           match checkStructFields tn env rest (fname :: seenNames) with
           | .error e => .error e
           | .ok tail => .ok ((fname, nTy, rTy) :: tail)
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 end
 
 def checkDecls : List RawTypeDecl → List ResolvedDecl → Except WfError (List ResolvedDecl)
