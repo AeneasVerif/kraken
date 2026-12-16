@@ -147,6 +147,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesRel
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesStream
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreSliceBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreSliceBridgeBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemWaitHelpers
@@ -427,11 +428,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.FabricM2Base
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.ICacheCoh
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefines
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Bao1xBoot0SiliconRefinesBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.Boot0QuartzInit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreBoot0OpsBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreCsrBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.CoreMModeRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.MmioFabricBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.MmioFabricBridgeBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.MMode.SocStepView
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeAuxPreserve
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeInv

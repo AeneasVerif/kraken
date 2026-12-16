@@ -54,6 +54,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.DualLowerComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.DualLowerCompMath
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.DualRescaleCertComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64DotComp
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64DotCompBase
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64DotNormComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Iv64ScalarComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.PrimalComp
