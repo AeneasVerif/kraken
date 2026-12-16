@@ -1071,9 +1071,10 @@ private theorem lkIndCheckNoMVarFVarSpec_mono4 : SpecMono lkIndCheckNoMVarFVarSp
   rintro ⟨e, ⟨⟩⟩ m Q1 Q2 _ _ h hi; dsimp only [lkIndCheckNoMVarFVarSpec] at h ⊢
   by_cases hb : e = 0#64 ∨ isTaggedScalar e = true; · rw [ite_eq_left hb] at h ⊢; exact hi _ _ h
   rw [ite_eq_right hb] at h ⊢; rcases h with ⟨hdr, Rh, hmH, hbr⟩; refine ⟨hdr, Rh, hmH, ?_⟩
-  by_cases ht : hdr.tag.setWidth 32 = 2#32 ∨ hdr.tag.setWidth 32 = 1#32
-  · rw [ite_eq_left ht] at hbr ⊢; exact hi _ _ hbr
-  rw [ite_eq_right ht] at hbr ⊢
+  by_cases ht2 : hdr.tag.setWidth 32 = 2#32; · rw [ite_eq_left ht2] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right ht2] at hbr ⊢
+  by_cases ht1 : hdr.tag.setWidth 32 = 1#32; · rw [ite_eq_left ht1] at hbr ⊢; exact hi _ _ hbr
+  rw [ite_eq_right ht1] at hbr ⊢
   by_cases hgt : (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true
   · rw [ite_eq_left hgt] at hbr ⊢; exact hi _ _ hbr
   rw [ite_eq_right hgt] at hbr ⊢
@@ -1529,7 +1530,7 @@ theorem lean__add_inductive_fn__init_projs_eta_wp_sound : InitProjsEtaWpSoundPro
     hStep 0 rows m Q _ hChain fun ok err m' hq hok => ⟨hq, by simpa using hok⟩⟩
 
 @[expose] def lkIndMapStructRc (r : BitVec 32) : BitVec 32 :=
-  if r = 15#32 then 1#32 else if r = 4#32 ∨ r = 5#32 then 5#32 else 2#32
+  if r = 15#32 then 1#32 else if r = 4#32 then 5#32 else if r = 5#32 then 20#32 else 2#32
 
 @[expose] def lkPrecheckCtorLoop (S_st : Spec [i64, i64] [i32])
     (S_noNest : Spec [i64, i64, i64] [i32])
@@ -1636,10 +1637,10 @@ theorem lean__precheck_decl_wp (Γ : Env)
         · rw [ite_eq_left hrs1] at h4s; clear ihT; unfold lkIndMapStructRc at h4s
           by_cases h15 : rs1 = 15#32; · rw [ite_eq_left h15] at h4s; subst h15; sym => fsteps
           rw [ite_eq_right h15] at h4s
-          by_cases h45 : rs1 = 4#32 ∨ rs1 = 5#32
-          · rw [ite_eq_left h45] at h4s; rcases h45 with rfl | rfl <;> sym => fsteps
-          rw [ite_eq_right h45] at h4s; have h4n : rs1 ≠ 4#32 := fun h => h45 (Or.inl h)
-          have h5n : rs1 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
+          by_cases h4 : rs1 = 4#32; · rw [ite_eq_left h4] at h4s; subst h4; sym => fsteps
+          rw [ite_eq_right h4] at h4s
+          by_cases h5 : rs1 = 5#32; · rw [ite_eq_left h5] at h4s; subst h5; sym => fsteps
+          rw [ite_eq_right h5] at h4s; sym => fsteps
         rw [ite_eq_right hrs1] at h4s; have hrs1z : rs1 = 0#32 := Decidable.of_not_not hrs1
         subst hrs1z; sym => fsteps; ftactic =>
           refine wp_call_m hNoMv lkIndCheckNoMVarFVarSpec_mono4 h4s ?_; rintro ⟨rc1, ⟨⟩⟩ m4 h4
@@ -1695,10 +1696,12 @@ theorem lean__precheck_decl_wp (Γ : Env)
                       by_cases h15 : rs3 = 15#32
                       · rw [ite_eq_left h15] at h9s; subst h15; sym => fsteps
                       rw [ite_eq_right h15] at h9s
-                      by_cases h45 : rs3 = 4#32 ∨ rs3 = 5#32
-                      · rw [ite_eq_left h45] at h9s; rcases h45 with rfl | rfl <;> sym => fsteps
-                      rw [ite_eq_right h45] at h9s; have h4n : rs3 ≠ 4#32 := fun h => h45 (Or.inl h)
-                      have h5n : rs3 ≠ 5#32 := fun h => h45 (Or.inr h); sym => fsteps
+                      by_cases h4 : rs3 = 4#32
+                      · rw [ite_eq_left h4] at h9s; subst h4; sym => fsteps
+                      rw [ite_eq_right h4] at h9s
+                      by_cases h5 : rs3 = 5#32
+                      · rw [ite_eq_left h5] at h9s; subst h5; sym => fsteps
+                      rw [ite_eq_right h5] at h9s; sym => fsteps
                     rw [ite_eq_right hrs3] at h9s
                     have hrs3z : rs3 = 0#32 := Decidable.of_not_not hrs3
                     subst hrs3z; sym => fsteps; ftactic =>

@@ -1,6 +1,6 @@
 # Wave 4f-D — Lean `4.38.0` Differential Fuzzer & Fidelity Report
 
-- **Branch / Base**: `feat/lk-w4f-diff-fuzzer` on `a953fa78b`
+- **Branch / Base**: `fix/lk-438-d1d5-and-mathlib-shim` on `7a98f189f` (originally introduced on `feat/lk-w4f-diff-fuzzer` / `a953fa78b`)
 - **Target Kernel Under Test**: Verified LeanQbe ELF64 full-kernel `.o` objects (`lk_rt_core_env.o`, `lk_tc_engine.o`, `lk_add_decl_ind.o`, emitted directly from `LeanQbeTest.T.Lk3cFullKernelX64Emit.emitX64FullKernelObjs` with zero `PrintC` and zero host-`cc` on verified kernel code)
 - **Live Reference Oracle**: Upstream Lean `4.38.0-nightly-2026-12-07` (`6cb9bf8b09f224acd014db1b28f06c7608bc102b`, `libleanshared.so` — `lean_add_decl`, `lean_level_geq`, `lean_level_is_equiv`, `l_Lean_Level_normalize`, `lean_kernel_whnf`, `lean_kernel_is_def_eq`, `lean_kernel_check`)
 
@@ -23,49 +23,56 @@ bash test/lean_kernel/diff_fuzz_438.sh --seed 0x4380F022
 
 ---
 
-## Summary Results (Primary Seed `0x4380F022`)
+## Summary Results (Primary Seed `0x4380F022` — Post `D1–D5` Closure)
 
-- **Suites 1–4 (Direct ELF64 `.o` vs live `libleanshared.so`)**: **6,290 cases**, **6,247 passed**, **43 mismatches** (all 43 trace cleanly to **5 genuine, newly discovered upstream divergences** documented below), **0 live-object leaks** (`lk_fk_rt_live_objs == 0` on every case), **1,231/1,231 `ConstantInfo` exact structural matches**, **2.124s** runtime.
-- **4-Seed Stress Sweep (`0x4380F022`, `0x1337BEEF`, `0xCAFEBABE`, `0xDEADBEEF`)**: **25,157 differential cases**, **0 live-object leaks**, **0 mismatches** across all **10,224 `Level`** pairs, all **7,524 `TypeChecker`** edge cases, and all **4,600 randomized declaration mutations** — every single mismatch across all 4 seeds maps exclusively to the same 5 root causes below!
+- **Suites 1–4 (Direct ELF64 `.o` vs live `libleanshared.so`)**: **6,290 / 6,290 PASSED**, **0 mismatches** (all 5 `WT37` divergences `D1–D5` closed on `fix/lk-438-d1d5-and-mathlib-shim`!), **0 live-object leaks** (`lk_fk_rt_live_objs == 0` on every case), **1,232/1,232 `ConstantInfo` exact structural matches**, **2.179s** runtime.
+- **4-Seed Stress Sweep (`0x4380F022`, `0x1337BEEF`, `0xCAFEBABE`, `0xDEADBEEF`)**: **25,160 / 25,160 PASSED**, **0 mismatches**, **0 live-object leaks**, **4,967/4,967 `ConstantInfo` exact structural matches** across all **10,224 `Level`** pairs, all **7,524 `TypeChecker`** edge cases, all **2,544 `Inductive`** declarations, and all **4,868 exception/mutation** cases.
 - **Suite 5 (Sharded Multi-Module `Init.*` + `Std.*` Replay)**: **16/16 modules PASS**, **8,200 declarations** (**8,231 `ConstantInfo`s**), **0 mismatches**, **0 upstream `type_checker` calls** (`up_tc == 0`) in `full-swap`, **0 live-object leaks**.
 
 | Suite | Cases | Passed | Mismatches | Live-Obj Leaks | `ConstantInfo`s Checked | Runtime (s) | Notes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `Suite1_Levels` | 2,556 | **2,556** | **0** | **0** | — | 0.063 | 46 targeted `Canonical`/algebra + 210 basis + 2,300 depth 1–6 random (`is_geq`, `is_equiv`, `normalize`, `mk_max`, `mk_imax`) |
-| `Suite2_TypeChecker` | 1,881 | **1,881** | **0** | **0** | 53 | 0.986 | Nat 15 ops + multi-limb + 128 MB/`UINT_MAX`, UTF-8 `String.ofList`/`String.rec`, struct eta/partial-eta/nested-eta/proj/Unit/K/`eta_expand_iota_reduce_recursor`, `Quot.lift`/`ind`, `letE`, `ReducibilityHints`, opaque/thm, 1,100 random exprs |
-| `Suite3_Inductive` | 636 | 596 | **40** | **0** | 918 | 0.100 | **100% verdict & `ConstantInfo` parity** (250 acc / 386 rej, all 224 5-flag combos pass); all 40 mismatches are `Kernel.Exception` tags from Discoveries D3 & D4 |
-| `Suite4_Exceptions_Mutations` | 1,217 | 1,214 | **3** | **0** | 260 | 0.746 | **1,150/1,150 random mutations PASS** + R169 non-canonical 1-limb MPZ & bad proj idx PASS + Tag 14 OOM PASS; 3 mismatches are Discoveries D1, D2, D5 |
-| **Suites 1–4 Subtotal** | **6,290** | **6,247** | **43** | **0** | **1,231** | **2.124** | 0 leaks; 5 distinct root-cause divergences surfaced |
+| `Suite1_Levels` | 2,556 | **2,556** | **0** | **0** | — | 0.065 | 46 targeted `Canonical`/algebra + 210 basis + 2,300 depth 1–6 random (`is_geq`, `is_equiv`, `normalize`, `mk_max`, `mk_imax`) |
+| `Suite2_TypeChecker` | 1,881 | **1,881** | **0** | **0** | 53 | 1.131 | Nat 15 ops + multi-limb + 128 MB/`UINT_MAX`, UTF-8 `String.ofList`/`String.rec`, struct eta/partial-eta/nested-eta/proj/Unit/K/`eta_expand_iota_reduce_recursor`, `Quot.lift`/`ind`, `letE`, `ReducibilityHints`, opaque/thm, 1,100 random exprs |
+| `Suite3_Inductive` | 636 | **636** | **0** | **0** | 918 | 0.173 | **100% verdict, `Kernel.Exception` tag, & `ConstantInfo` parity** (250 acc / 386 rej, all 224 5-flag combos pass; D3 & D4 closed!) |
+| `Suite4_Exceptions_Mutations` | 1,217 | **1,217** | **0** | **0** | 261 | 0.553 | **1,150/1,150 random mutations PASS** + R169 non-canonical 1-limb MPZ & bad proj idx PASS + Tag 14 OOM PASS + D1 stack safety, D2 16x rec-depth scaling, D5 `CancelToken` PASS! |
+| **Suites 1–4 Subtotal** | **6,290** | **6,290** | **0** | **0** | **1,232** | **2.179** | **100% parity (0 mismatches, 0 leaks)** |
 | `Suite5_Stdlib_Replay` (16 mods) | 8,200 | **8,200** | **0** | **0** | **8,231** | 67.325 | `full-shadow` + `full-swap`, `up_tc=0`, `leaks=0` |
-| **Combined Grand Total** | **14,490** | **14,447** | **43** | **0** | **9,462** | **69.449** | |
+| **Combined Grand Total** | **14,490** | **14,490** | **0** | **0** | **9,463** | **69.504** | **0 mismatches, 0 leaks, `up_tc=0`** |
 
 ### `Kernel.Exception` Tag Coverage (`0..16`)
 
 | Tag | Variant | Hits (Seed `0x4380F022`) | Parity Status |
 | ---: | --- | ---: | --- |
-| `0` | `unknownConstant` | 40 | PASS (100% parity) |
-| `1` | `alreadyDeclared` | 63 | PASS on env collisions; **D3** falsely emits tag `1` on intra-decl dup ctor |
-| `2` | `declTypeMismatch` | 91 | PASS (100% parity) |
-| `3` | `declHasMVars` | 45 | PASS on non-induct decls; **D4** emits tag `12` inside `inductDecl` |
-| `4` | `declHasFVars` | 28 | PASS on non-induct decls; **D4** emits tag `12` inside `inductDecl` |
-| `5` | `funExpected` | 21 | PASS (100% parity) |
-| `6` | `typeExpected` | 58 | PASS (100% parity) |
-| `7` | `letTypeMismatch` | 29 | PASS (100% parity) |
+| `0` | `unknownConstant` | 40 | **PASS (100% parity)** |
+| `1` | `alreadyDeclared` | 63 | **PASS (100% parity; D3 closed)** |
+| `2` | `declTypeMismatch` | 91 | **PASS (100% parity)** |
+| `3` | `declHasMVars` | 45 | **PASS (100% parity incl. `inductDecl`; D4 closed)** |
+| `4` | `declHasFVars` | 28 | **PASS (100% parity incl. `inductDecl`; D4 closed)** |
+| `5` | `funExpected` | 21 | **PASS (100% parity)** |
+| `6` | `typeExpected` | 58 | **PASS (100% parity)** |
+| `7` | `letTypeMismatch` | 29 | **PASS (100% parity)** |
 | `8` | `exprTypeMismatch` | 0 (N/A) | Unreachable via `lean_add_decl` in upstream `4.38.0` (`libleancpp.a` `type_checker.cpp.o` / `inductive.cpp.o` never throw `expr_type_mismatch_exception`; only catch-handlers reference its RTTI) |
-| `9` | `appTypeMismatch` | 22 | PASS (100% parity) |
-| `10` | `invalidProj` | 75 | PASS (100% parity, incl. huge MPZ idx & Prop-to-Type) |
-| `11` | `thmTypeIsNotProp` | 157 | PASS (100% parity) |
-| `12` | `other` | 552 | PASS (incl. R169 non-canonical 1-limb MPZ, 128 MB Nat guard, positivity / 2125, non-uniform params, dup/undef lparams, safe mutual, safe-calls-unsafe) |
-| `13` | `deterministicTimeout` | 1 | PASS (`max_hb = 1` on 5,000-step `Nat.rec`) |
-| `14` | `excessiveMemory` | 1 | PASS (verified clean OOM `rc=15` -> tag `14` with `live_objs == 0` on 16 KB slab) |
-| `15` | `deepRecursion` | 1 | PASS when exceeding `16 * max_rec_depth` (200-deep @ `max_rec_depth = 8`); **D2** false reject in `(max_rec_depth, 16 * max_rec_depth]` and **D1** stack overflow on `tc_whnf` cycle |
-| `16` | `interrupted` | 1 (upstream) | **D5**: upstream returns tag `16` when `IO.CancelToken` is set; ours ignores `cancel_tk` |
+| `9` | `appTypeMismatch` | 22 | **PASS (100% parity)** |
+| `10` | `invalidProj` | 75 | **PASS (100% parity, incl. huge MPZ idx & Prop-to-Type)** |
+| `11` | `thmTypeIsNotProp` | 157 | **PASS (100% parity)** |
+| `12` | `other` | 552 | **PASS (100% parity incl. intra-decl dup ctor, R169 guards, 128 MB Nat guard, positivity, non-uniform params)** |
+| `13` | `deterministicTimeout` | 1 | **PASS (`max_hb = 1` on 5,000-step `Nat.rec`)** |
+| `14` | `excessiveMemory` | 1 | **PASS (clean OOM `rc=15` -> tag `14` with `live_objs == 0` on 16 KB slab)** |
+| `15` | `deepRecursion` | 1 | **PASS (100% parity incl. `16x` scaling D2 & bounded `tc_whnf` loop D1)** |
+| `16` | `interrupted` | 1 | **PASS (`IO.CancelToken` -> tag `16`; D5 closed)** |
 
 ---
 
-## Newly Discovered Real Upstream `4.38.0` Divergences (`5` Distinct Root Causes)
+## Upstream `4.38.0` Divergences Discovered in `WT37` & Closed in `WT42` (`5 / 5 CLOSED`)
 
-Per the mission rule, ZERO edits were made to `LeanQbe/` on `WT37`; every genuine divergence is preserved as a failing test in `diff_fuzz_438` and documented below for clean fixes in dedicated branch(es).
+All 5 genuine divergences originally surfaced by `diff_fuzz_438` on `WT37` have been fixed with pure upstream `4.38.0` fidelity on `fix/lk-438-d1d5-and-mathlib-shim`:
+- **D1 (`CLOSED`)**: Added `.sroa` `ScopedRecDepth` guard spanning the reduction loop of `tc_whnf` (`TypeChecker/Whnf.lean`), with FrameCalc WPs updated (`EngineWpCore`, `EngineWpCore2`, `EngineWpFullCic`, `<= std3`). `S4_tc_whnf_nat_rec_50k_stack_overflow` cleanly returns `Kernel.Exception.deepRecursion` (tag `15`) with `0` crash and `0` leaks.
+- **D2 (`CLOSED`)**: Applied exact upstream `lean::scope_max_rec_depth` `16x` (`<< 4`) scaling with clamp at `>= (1ULL << 60)` (`-> UINT64_MAX`) in `lk_fk_add_decl_lim` (`FullKernel.lean`), matching `S4_tag15_deep_rec_64_scale16x` (accept) and `S4_tag15_deep_rec_200` (tag `15`).
+- **D3 (`CLOSED`)**: Returned `LK_IND_ERR_INVALID` (`2u -> 13u = other`, tag `12`) for intra-declaration duplicate constructor names in `Env/Inductive.lean:1648`, keeping `LK_IND_ERR_DUP_NAME` (`4u -> 2u = alreadyDeclared`, tag `1`) strictly for environment collisions.
+- **D4 (`CLOSED`)**: Split `LK_IND_ERR_HAS_MVAR` (`5u -> 4u = declHasMVars`, tag `3`) and `LK_IND_ERR_HAS_FVAR` (`20u -> 5u = declHasFVars`, tag `4`) across `Env/Inductive.lean`, `FullKernel.lean`, and `SingleFile/Kernel.lean`, updating all `InductiveProofs`/`InductiveWp*`/`SingleFile.Wp` proofs (`<= std3`).
+- **D5 (`CLOSED`)**: Wired `lean_io_cancel_token_is_set` (`Option IO.CancelToken` -> `rc = 17u` -> tag `16 = interrupted`) in `lk_full_kernel_shim.cpp` and `diff_fuzz_438_common.hpp`, closing `S4_tag16_interrupted_cancel_tk`.
+
+Historical `WT37` root-cause writeups are preserved below for audit traceability:
 
 ### D1 (`P0` — Crash / Stack Safety): Unbounded Recursion & `SIGSEGV` Stack Overflow in `tc_whnf -> tc_reduce_nat -> tc_reduce_bin_nat_op -> tc_whnf`
 

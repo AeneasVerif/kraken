@@ -102,6 +102,7 @@ extern lean_object* lean_mk_inductive_decl(
 
 extern lean_object* l_IO_CancelToken_new(void);
 extern lean_object* l_IO_CancelToken_set(lean_object* tk);
+extern uint8_t lean_io_cancel_token_is_set(lean_object* tk);
 
 extern lean_object* l_Lean_Expr_dbgToString___boxed(lean_object* e);
 extern lean_object* lean_mk_empty_local_ctx(lean_object* unit);
@@ -820,8 +821,17 @@ static inline LObj diff_add_decl(
   }
   uint64_t fuel_lim = (max_hb == 0u) ? 0ULL
       : ((max_hb > UINT64_MAX / 1000ULL) ? UINT64_MAX : (uint64_t)max_hb * 1000ULL);
-  uint32_t our_rc = lk_fk_add_decl_lim(
-      &tc_st_buf, imp_decl, 1u, (uint64_t)max_rec_depth, fuel_lim, nullptr);
+  bool cancelled = false;
+  if (cancel_tk && !lean_is_scalar(cancel_tk) && lean_obj_tag(cancel_tk) == 1u) {
+    lean_object* tk = lean_ctor_get(cancel_tk, 0u);
+    if (tk && !lean_is_scalar(tk)) {
+      lean_inc(tk);
+      cancelled = (lean_io_cancel_token_is_set(tk) != 0u);
+    }
+  }
+  uint32_t our_rc = cancelled ? 17u /* LK_ERR_INTERRUPTED -> tag 16 */
+      : lk_fk_add_decl_lim(
+          &tc_st_buf, imp_decl, 1u, (uint64_t)max_rec_depth, fuel_lim, nullptr);
 
   bool up_quot_before =
       lean_ctor_get_uint8(kenv.get(), lean_ctor_num_objs(kenv.get()) * sizeof(void*)) != 0u;

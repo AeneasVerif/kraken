@@ -273,7 +273,7 @@ theorem lkSingleFile_seq_unbounded_consistent (H : OmegaInaccessible)
 
 @[expose] def lkSfIndErrToAdErr (e : BitVec 32) : BitVec 32 :=
   if e = 0#32 then 0#32 else if e = 1#32 then 15#32 else if e = 4#32 then 2#32
-  else if e = 9#32 then 7#32 else 13#32
+  else if e = 5#32 then 4#32 else if e = 9#32 then 7#32 else if e = 20#32 then 5#32 else 13#32
 
 @[expose] def lkSfEnvIsQuotInitSpec : Spec [i64] [i32] :=
   fun (env, ()) m Q _ =>
@@ -885,8 +885,12 @@ theorem lk_sf_ind_err_to_ad_err_wp (Γ : Env) :
   rw [ite_eq_right h1] at h
   by_cases h4 : e = 4#32; · rw [ite_eq_left h4] at h; subst h4; sym => fsteps
   rw [ite_eq_right h4] at h
+  by_cases h5 : e = 5#32; · rw [ite_eq_left h5] at h; subst h5; sym => fsteps
+  rw [ite_eq_right h5] at h
   by_cases h9 : e = 9#32; · rw [ite_eq_left h9] at h; subst h9; sym => fsteps
-  rw [ite_eq_right h9] at h; sym => fsteps
+  rw [ite_eq_right h9] at h
+  by_cases h20 : e = 20#32; · rw [ite_eq_left h20] at h; subst h20; sym => fsteps
+  rw [ite_eq_right h20] at h; sym => fsteps
 
 /-- Mixed environment-version token matching `TypeChecker/State.lean:892-893,993-994`. -/
 @[expose] def lkSfMixEnvVer (env ver : BitVec 64) : BitVec 64 :=

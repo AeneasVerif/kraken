@@ -817,22 +817,29 @@ public section
         (res = (if sa.beq sb then 1#32 else 0#32) ∨ res = 2#32) → Q (res, ()) m'
 end
 
-mutual
-private def lkSyntaxSize : LkSyntax → Nat
-  | .missing | .atom _ _ | .ident _ _ _ _ => 1
-  | .node _ _ args => lkSyntaxListSize args + 1
-private def lkSyntaxListSize : List LkSyntax → Nat
-  | [] => 0
-  | s :: ss => lkSyntaxSize s + lkSyntaxListSize ss
-end
+private noncomputable def lkSyntaxSize (s : LkSyntax) : Nat :=
+  LkSyntax.rec (motive_1 := fun _ => Nat) (motive_2 := fun _ => Nat)
+    1 (fun _ _ _ args_sz => args_sz + 1) (fun _ _ => 1) (fun _ _ _ _ => 1)
+    0 (fun _ _ s_sz ss_sz => s_sz + ss_sz) s
+private noncomputable def lkSyntaxListSize (xs : List LkSyntax) : Nat :=
+  LkSyntax.rec_1 (motive_1 := fun _ => Nat) (motive_2 := fun _ => Nat)
+    1 (fun _ _ _ args_sz => args_sz + 1) (fun _ _ => 1) (fun _ _ _ _ => 1)
+    0 (fun _ _ s_sz ss_sz => s_sz + ss_sz) xs
+
+@[simp] private theorem lkSyntaxSize_node (info : LkSourceInfo) (k : LkName)
+    (args : List LkSyntax) :
+    lkSyntaxSize (.node info k args) = lkSyntaxListSize args + 1 := rfl
+@[simp] private theorem lkSyntaxListSize_nil : lkSyntaxListSize [] = 0 := rfl
+@[simp] private theorem lkSyntaxListSize_cons (s : LkSyntax) (ss : List LkSyntax) :
+    lkSyntaxListSize (s :: ss) = lkSyntaxSize s + lkSyntaxListSize ss := rfl
 
 private theorem lkSyntaxSize_pos (s : LkSyntax) : 0 < lkSyntaxSize s := by
   cases s <;> simp [lkSyntaxSize]
 private theorem lkSyntaxListSize_append (xs ys : List LkSyntax) :
     lkSyntaxListSize (xs ++ ys) = lkSyntaxListSize xs + lkSyntaxListSize ys := by
   induction xs with
-  | nil => simp [lkSyntaxListSize]
-  | cons _ _ ih => simp [lkSyntaxListSize, ih, Nat.add_assoc]
+  | nil => simp
+  | cons _ _ ih => simp [ih, Nat.add_assoc]
 private theorem lkSyntaxBeqList_append :
     ∀ {xs ys : List LkSyntax}, xs.length = ys.length → ∀ (x y : LkSyntax),
       LkSyntax.beqList (xs ++ [x]) (ys ++ [y]) = (LkSyntax.beqList xs ys && x.beq y)
@@ -884,7 +891,7 @@ private theorem lkSynMem_R {rt stk : BitVec 64} {regs : List RegionEntry} {live0
     ((MultiHeapInv rt regs (AllocMap.insert live0 stk rawCap) ⋆
       bytes stk (bytes64 (lkPairWords st) ++ tail)) ⋆ Eq mR) m := by
   unfold LkSynMem at hm; fperm hm
-private def lkSyntaxPairSizeSum : List SynPair → Nat
+private noncomputable def lkSyntaxPairSizeSum : List SynPair → Nat
   | [] => 0
   | (_, _, a, b) :: rest => lkSyntaxSize a + lkSyntaxSize b + lkSyntaxPairSizeSum rest
 private theorem lkSyntaxPairSizeSum_append (s1 s2 : List SynPair) :
@@ -926,7 +933,8 @@ private theorem lkSyntaxPushStep_meta {argsA argsB : List LkSyntax} {k : Nat}
       cases (argsA[k - 1]'(by omega)).beq (argsB[k - 1]'(by omega)) <;>
       cases lkAllSyntaxPairsEq st <;> rfl
   · rw [htkA, htkB, lkSyntaxListSize_append, lkSyntaxListSize_append] at hS
-    rw [lkSyntaxPairSizeSum_append]; simp only [lkSyntaxListSize, lkSyntaxPairSizeSum] at hS ⊢
+    rw [lkSyntaxPairSizeSum_append]
+    simp only [lkSyntaxListSize_cons, lkSyntaxListSize_nil, lkSyntaxPairSizeSum] at hS ⊢
     omega
 private theorem lkSyntaxPushExit_meta {argsA argsB : List LkSyntax}
     {st : List SynPair} {targetB : Bool} {targetS : Nat}
@@ -940,7 +948,8 @@ private theorem lkSyntaxPushExit_meta {argsA argsB : List LkSyntax}
   have htkA : argsA.take 1 = [argsA[0]'hposA] := by rw [List.take_succ_eq_append_getElem hposA]; rfl
   have htkB : argsB.take 1 = [argsB[0]'hposB] := by rw [List.take_succ_eq_append_getElem hposB]; rfl
   rw [htkA, htkB] at hB hS
-  simp only [LkSyntax.beqList, Bool.and_true, lkSyntaxListSize, Nat.add_zero] at hB hS
+  simp only [LkSyntax.beqList, Bool.and_true, lkSyntaxListSize_cons, lkSyntaxListSize_nil,
+    Nat.add_zero] at hB hS
   exact ⟨hB, hS⟩
 private theorem lkSyntaxPop_meta {sa sb sa' sb' : LkSyntax} {b0 : Bool} {pa pb : BitVec 64}
     {stInit : List SynPair} (hcurEq : sa.beq sb = true)
@@ -1486,7 +1495,7 @@ private theorem lkSyntax_dfsNode_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         intro topF stF tailF m5 hstLenF htopEqF htotLenF hstMemF hBF hSF hm5
         exact hStep cap' stk' topF (elemsA[0]'(by omega)) (elemsB[0]'(by omega))
           (argsA[0]'(by omega)) (argsB[0]'(by omega)) stF regs' rawCap' tailF m5
-          (by rw [hSF]; simp only [lkSyntaxSize]; omega)
+          (by rw [hSF]; simp only [lkSyntaxSize_node]; omega)
           ⟨⟨hgeom', hstk0', hlive', hstLenF, by dsimp only [Arg.val] at htopEqF; omega,
             hcapPos', hcapLe', hrawCap', htotLenF, hfit'⟩, hm5⟩
           (lkSyntaxListMemAt_getElem hlistA 0 (by omega) (by omega))

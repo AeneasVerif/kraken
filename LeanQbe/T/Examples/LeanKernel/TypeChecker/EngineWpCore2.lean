@@ -1543,12 +1543,13 @@ theorem lk_tc_is_def_eq_sound_isDefEq {env lkenv lps Δ tc inv denE denV denU Γ
 
 private theorem lean_whnf_loop_sound_aux {env lkenv lps Δ tc inv denE denV denU Γ}
     (hs : TcCicCalleeSound env lkenv lps Δ tc inv denE denV denU Γ)
-    {rt st pool e : BitVec 64} {e' A : VExpr} (kOut : Nat) (k : Nat)
+    {rt st pool e : BitVec 64} {e' A : VExpr} {Q : Post tExpE} (kOut : Nat) (k : Nat)
     (hk : k ≤ kOut) (t : BitVec 64) (t' : VExpr) (m : Mem 64)
-    (hm : inv k m) (hdt : denV t t') (hdeq : env.IsDefEq lps.length Δ.toVCtx e' t' A) :
-    leanTcWhnfLoop Γ rt tc st pool e
-      (fun res m' => inv kOut m' ∧ (res.1 = true → ∃ r', denV res.2.1 r' ∧
-        env.IsDefEq lps.length Δ.toVCtx e' r' A)) (k + 1) t m := by
+    (hm : inv k m) (hdt : denV t t') (hdeq : env.IsDefEq lps.length Δ.toVCtx e' t' A)
+    (hQ : ∀ ok r err m', inv kOut m' →
+      (ok = true → ∃ r', denV r r' ∧ env.IsDefEq lps.length Δ.toVCtx e' r' A) →
+      Q (ok, r, err, ()) m') :
+    leanTcWhnfLoop Γ rt tc st pool e Q (k + 1) t m := by
   have htT : env.HasType lps.length Δ.toVCtx t' A := hdeq.refl_r
   dsimp only [leanTcWhnfLoop]
   refine cCall_intro (hs.whnfCore_sound k rt t t' A false false m _ hm hdt htT
@@ -1556,7 +1557,7 @@ private theorem lean_whnf_loop_sound_aux {env lkenv lps Δ tc inv denE denV denU
   cases ok1
   · simp only [↓reduceIte]
     exact cCall_intro (hs.dec_ok k rt t m1 _ hm1 fun _ m2 hm2 =>
-      ⟨hs.inv_mono hk hm2, fun h => by cases h⟩)
+      hQ false 0#64 err1 m2 (hs.inv_mono hk hm2) fun h => by cases h)
   · simp only [Bool.true_eq_false, ↓reduceIte]; obtain ⟨t1', hdt1, hdeq1⟩ := ht1 rfl
     have hdeqE1 : env.IsDefEq lps.length Δ.toVCtx e' t1' A := .trans hdeq hdeq1
     refine cCall_intro (hs.reduceNat_sound k rt t1 t1' A m1 _ hm1 hdt1 hdeqE1.refl_r
@@ -1565,36 +1566,36 @@ private theorem lean_whnf_loop_sound_aux {env lkenv lps Δ tc inv denE denV denU
     · simp only [↓reduceIte]
       exact cCall_intro (hs.dec_ok k rt t1 m2 _ hm2 fun _ m3 hm3 =>
         cCall_intro (hs.dec_ok k rt t m3 _ hm3 fun _ m4 hm4 =>
-          ⟨hs.inv_mono hk hm4, fun h => by cases h⟩))
+          hQ false 0#64 errN m4 (hs.inv_mono hk hm4) fun h => by cases h))
     · simp only [Bool.true_eq_false, ↓reduceIte]; cases hasV
       · simp only [Bool.false_eq_true, ↓reduceIte]
         refine cCall_intro (hs.unfoldDef_sound k t1 t1' A m2 _ hm2 hdt1 hdeqE1.refl_r
           fun rawU m3 hm3 hnxt => ?_)
         refine tcAdoptOptRes_inv hs hm3
-          (fun _ m' hm' => cCall_intro (hs.dec_ok k rt t1 m' _ hm' fun _ m4 hm4 =>
+          (fun ec m' hm' => cCall_intro (hs.dec_ok k rt t1 m' _ hm' fun _ m4 hm4 =>
             cCall_intro (hs.dec_ok k rt t m4 _ hm4 fun _ m5 hm5 =>
-              ⟨hs.inv_mono hk hm5, fun h => by cases h⟩))) ?_ (fun hn0 => ?_)
+              hQ false 0#64 ec m5 (hs.inv_mono hk hm5) fun h => by cases h))) ?_ (fun hn0 => ?_)
         · refine cCall_intro (hs.mapInsert_ok k rt pool (st + 112#64) e t1 m3 _ hm3
             fun (ins, ()) m4 hm4 => ?_); dsimp only
           by_cases hi2 : ins = 2#32
           · rw [ite_eq_left hi2]
-            exact tcFail_inv hs hm4 fun _ m5 hm5 =>
+            exact tcFail_inv hs hm4 fun ec m5 hm5 =>
               cCall_intro (hs.dec_ok k rt t1 m5 _ hm5 fun _ m6 hm6 =>
                 cCall_intro (hs.dec_ok k rt t m6 _ hm6 fun _ m7 hm7 =>
-                  ⟨hs.inv_mono hk hm7, fun h => by cases h⟩))
+                  hQ false 0#64 ec m7 (hs.inv_mono hk hm7) fun h => by cases h))
           · rw [ite_eq_right hi2]
             exact cCall_intro (hs.dec_ok k rt t m4 _ hm4 fun _ m5 hm5 =>
-              ⟨hs.inv_mono hk hm5, fun _ => ⟨t1', hdt1, hdeqE1⟩⟩)
+              hQ true t1 0#32 m5 (hs.inv_mono hk hm5) fun _ => ⟨t1', hdt1, hdeqE1⟩)
         · obtain ⟨nxt', hdnxt, hdeqn⟩ := hnxt hn0
           obtain ⟨fl, Rfl, hmfl, hfle, hupd⟩ := hs.inv_fuel k m3 hm3
           refine ⟨fl, Rfl, hmfl, ?_⟩
           by_cases hfl0 : fl = 0#64
           · rw [ite_eq_left hfl0]
-            exact tcFail_inv hs hm3 fun _ m4 hm4 =>
+            exact tcFail_inv hs hm3 fun ec m4 hm4 =>
               cCall_intro (hs.dec_ok k rt rawU m4 _ hm4 fun _ m5 hm5 =>
                 cCall_intro (hs.dec_ok k rt t1 m5 _ hm5 fun _ m6 hm6 =>
                   cCall_intro (hs.dec_ok k rt t m6 _ hm6 fun _ m7 hm7 =>
-                    ⟨hs.inv_mono hk hm7, fun h => by cases h⟩)))
+                    hQ false 0#64 ec m7 (hs.inv_mono hk hm7) fun h => by cases h)))
           · rw [ite_eq_right hfl0]; intro m4 hm4
             have hkpos : 0 < k := by
               have : fl.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
@@ -1606,21 +1607,21 @@ private theorem lean_whnf_loop_sound_aux {env lkenv lps Δ tc inv denE denV denU
                 cCall_intro (hs.dec_ok k' rt 1#64 m5 _ hm5 fun _ m6 hm6 =>
                   cCall_intro (hs.dec_ok k' rt t1 m6 _ hm6 fun _ m7 hm7 =>
                     lean_whnf_loop_sound_aux hs kOut k' (Nat.le_of_succ_le hk)
-                      rawU nxt' m7 hm7 hdnxt (.trans hdeqE1 hdeqn))))
+                      rawU nxt' m7 hm7 hdnxt (.trans hdeqE1 hdeqn) hQ)))
       · simp only [↓reduceIte]; obtain ⟨v', hdv, hdeqv⟩ := hv rfl rfl
         refine cCall_intro (hs.mapInsert_ok k rt pool (st + 112#64) e v m2 _ hm2
           fun (ins, ()) m3 hm3 => ?_); dsimp only
         by_cases hi2 : ins = 2#32
         · rw [ite_eq_left hi2]
-          exact tcFail_inv hs hm3 fun _ m4 hm4 =>
+          exact tcFail_inv hs hm3 fun ec m4 hm4 =>
             cCall_intro (hs.dec_ok k rt v m4 _ hm4 fun _ m5 hm5 =>
               cCall_intro (hs.dec_ok k rt t1 m5 _ hm5 fun _ m6 hm6 =>
                 cCall_intro (hs.dec_ok k rt t m6 _ hm6 fun _ m7 hm7 =>
-                  ⟨hs.inv_mono hk hm7, fun h => by cases h⟩)))
+                  hQ false 0#64 ec m7 (hs.inv_mono hk hm7) fun h => by cases h)))
         · rw [ite_eq_right hi2]
           exact cCall_intro (hs.dec_ok k rt t1 m3 _ hm3 fun _ m4 hm4 =>
             cCall_intro (hs.dec_ok k rt t m4 _ hm4 fun _ m5 hm5 =>
-              ⟨hs.inv_mono hk hm5, fun _ => ⟨v', hdv, .trans hdeqE1 hdeqv⟩⟩))
+              hQ true v 0#32 m5 (hs.inv_mono hk hm5) fun _ => ⟨v', hdv, .trans hdeqE1 hdeqv⟩))
 termination_by k
 
 /-- **Semantic Bridge 10 (`lk_tc_whnf` → `SpecVEnv.IsDefEq`):** covers easy tags (refl),
@@ -1664,11 +1665,49 @@ theorem lk_tc_whnf_sound_isDefEq {env lkenv lps Δ tc inv denE denV denU Γ}
             ⟨hm5, fun _ => ⟨r', hdr', hdeq'⟩⟩)
         · rw [ite_eq_right hh0]
           have hrunLoop : ∀ m5, inv k m5 →
-              cInc Γ e (fun m6 => ∃ n, leanTcWhnfLoop Γ rt tc st pool e
-                (fun res m' => inv k m' ∧ (res.1 = true → ∃ r', denV res.2.1 r' ∧
-                  env.IsDefEq lps.length Δ.toVCtx e' r' A)) n e m6) m5 := fun m5 hm5 =>
-            cCall_intro (hs.inc_ok k e m5 _ hm5 fun m6 hm6 =>
-              ⟨k + 1, lean_whnf_loop_sound_aux hs k k (Nat.le_refl k) e e' m6 hm6 hdV heT⟩)
+              scopedRecDepthEnter Γ tc
+                (mTcErrCode Γ tc 14#32 (fun _ m' => inv k m' ∧ (false = true →
+                  ∃ r', denV 0#64 r' ∧ env.IsDefEq lps.length Δ.toVCtx e' r' A)))
+                (cInc Γ e (fun m6 => ∃ n, leanTcWhnfLoop Γ rt tc st pool e
+                  (fun res m' => scopedRecDepthExit tc (fun m'' => inv k m'' ∧
+                    (res.1 = true → ∃ r', denV res.2.1 r' ∧
+                      env.IsDefEq lps.length Δ.toVCtx e' r' A)) m') n e m6)) m5 := fun m5 hm5 => by
+            have hfail : ∀ m', inv k m' →
+                mTcErrCode Γ tc 14#32 (fun _ m'' => inv k m'' ∧ (false = true →
+                  ∃ r', denV 0#64 r' ∧
+                    env.IsDefEq lps.length Δ.toVCtx e' r' A)) m' := fun m' hm' => by
+              obtain ⟨e1, Re1, hme1⟩ := hs.inv_err k m' hm'
+              refine ⟨e1, Re1, hme1, ?_⟩; dsimp only
+              by_cases he : e1 ≠ 0#32
+              · rw [ite_eq_left he]; exact ⟨hm', fun h => by cases h⟩
+              · rw [ite_eq_right he]
+                exact tcFail_inv hs hm' fun _ m'' hm'' => ⟨hm'', fun h => by cases h⟩
+            dsimp only [scopedRecDepthEnter]
+            obtain ⟨e0, Re0, hme0⟩ := hs.inv_err k m5 hm5
+            refine ⟨e0, Re0, hme0, ?_⟩; dsimp only
+            by_cases he0 : e0 ≠ 0#32
+            · rw [ite_eq_left he0]; exact hfail m5 hm5
+            rw [ite_eq_right he0]
+            obtain ⟨rd, maxRd, fl, Rr, hmr, hokR⟩ := hs.inv_rec k m5 hm5
+            refine ⟨rd, maxRd, fl, Rr, hmr, ?_⟩
+            by_cases hult : rd.ult maxRd = false
+            · rw [ite_eq_left hult]
+              exact cCall_intro (hs.setErr_ok k 14#32 0#64 0#64 0#64 m5 _ hm5 hfail)
+            rw [ite_eq_right hult]
+            have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
+            by_cases hfl : fl = 0#64
+            · rw [ite_eq_left hfl]
+              exact cCall_intro (hs.setErr_ok k 17#32 0#64 0#64 0#64 m5 _ hm5 hfail)
+            rw [ite_eq_right hfl]; intro m5' hm5'
+            have hm5k : inv k m5' := hokR hultT hfl m5' hm5'
+            refine cCall_intro (hs.inc_ok k e m5' _ hm5k fun m6 hm6 =>
+              ⟨k + 1, lean_whnf_loop_sound_aux hs k k (Nat.le_refl k) e e' m6 hm6 hdV heT
+                (Q := fun res m' => scopedRecDepthExit tc (fun m'' => inv k m'' ∧
+                  (res.1 = true → ∃ r', denV res.2.1 r' ∧
+                    env.IsDefEq lps.length Δ.toVCtx e' r' A)) m') ?_⟩)
+            intro ok r err m' hm' hr
+            obtain ⟨rd', R', hm'r, hdec⟩ := hs.inv_rec_exit k m' hm'
+            exact ⟨rd', R', hm'r, fun m'' hm'' => ⟨hdec m'' hm'', hr⟩⟩
           obtain ⟨hooks, Rhk, hmhk⟩ := hs.inv_hooks k m4 hm4
           refine ⟨hooks, Rhk, hmhk, ?_⟩; dsimp only
           by_cases hhk : hooks ≠ 0#64

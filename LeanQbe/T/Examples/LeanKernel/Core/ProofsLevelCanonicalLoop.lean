@@ -400,7 +400,7 @@ theorem lkCanDispatchF0_wp (ops : LkLevelWorldOps W) (cops : LkLevelCanonOps W)
           · exact hrestWf f h,
          hbase, by
           simp only [lkCanonEvalFrames, hfk1]
-          simpa [lkCanonEvalFrames, lkCanonExpand] using heval⟩⟩ hm'
+          simpa [lkCanonEvalFrames] using heval⟩⟩ hm'
     simpa [LkCanLoopSt.proj, b', Arg.val] using hih
   | max u1 u2 =>
     have hsc : isTaggedScalar fu = false := by
@@ -469,7 +469,7 @@ theorem lkCanDispatchF0_wp (ops : LkLevelWorldOps W) (cops : LkLevelCanonOps W)
             · exact ⟨hv2R, by
                 simp [LkLevel.structDepth, Nat.max_def] at hfkD; split at hfkD <;> omega⟩
             · exact hrestWf f h2,
-         hbase, by simpa [lkCanonEvalFrames, lkCanonExpand] using heval⟩⟩ hm'
+         hbase, by simpa [lkCanonEvalFrames] using heval⟩⟩ hm'
     simpa [LkCanLoopSt.proj, b', Arg.val] using hih
   | imax u1 u2 =>
     have hsc : isTaggedScalar fu = false := by
@@ -519,7 +519,7 @@ theorem lkCanDispatchF0_wp (ops : LkLevelWorldOps W) (cops : LkLevelCanonOps W)
           rcases List.mem_cons.mp hf with rfl | h
           · exact ⟨hv1R, hv2R, by simp [LkLevel.structDepth] at hfkD; omega⟩
           · exact hrestWf f h,
-         hbase, by simpa [lkCanonEvalFrames, lkCanonExpand] using heval⟩⟩ hm'
+         hbase, by simpa [lkCanonEvalFrames] using heval⟩⟩ hm'
     simpa [LkCanLoopSt.proj, b', Arg.val] using hih
   | param nm =>
     have hsc : isTaggedScalar fu = false := by
@@ -777,7 +777,7 @@ theorem lkCanDispatchF1_wp (ops : LkLevelWorldOps W) (cops : LkLevelCanonOps W)
             · exact hrestWf f h2,
          hbase, by
           simp only [lkCanonEvalFrames, hfk1]
-          simpa [lkCanonEvalFrames, lkCanonExpandIMax] using heval⟩⟩ hm'
+          simpa [lkCanonEvalFrames] using heval⟩⟩ hm'
     simpa [LkCanLoopSt.proj, b', Arg.val] using hih
   | max v1 v2 =>
     have hsc : isTaggedScalar fv = false := by
@@ -849,7 +849,7 @@ theorem lkCanDispatchF1_wp (ops : LkLevelWorldOps W) (cops : LkLevelCanonOps W)
                 simp [LkLevel.structDepth, Nat.max_def] at hvD ⊢
                 split at hvD <;> split <;> omega⟩
             · exact hrestWf f h2,
-         hbase, by simpa [lkCanonEvalFrames, lkCanonExpandIMax] using heval⟩⟩ hm'
+         hbase, by simpa [lkCanonEvalFrames] using heval⟩⟩ hm'
     simpa [LkCanLoopSt.proj, b', Arg.val] using hih
   | imax v1 v2 =>
     have hsc : isTaggedScalar fv = false := by
@@ -923,7 +923,7 @@ theorem lkCanDispatchF1_wp (ops : LkLevelWorldOps W) (cops : LkLevelCanonOps W)
           · rcases List.mem_cons.mp h1 with rfl | h2
             · exact ⟨hv1R, hv2aR, by simp [LkLevel.structDepth] at hvD; omega⟩
             · exact hrestWf f h2,
-         hbase, by simpa [lkCanonEvalFrames, lkCanonExpandIMax] using heval⟩⟩ hm'
+         hbase, by simpa [lkCanonEvalFrames] using heval⟩⟩ hm'
     simpa [LkCanLoopSt.proj, b', Arg.val] using hih
   | param nm =>
     have hsc : isTaggedScalar fv = false := by

@@ -2139,12 +2139,12 @@ theorem lean__add_inductive_fn__check_inductive_types_wp (Γ Γc : Env) (hsub : 
       by_cases h15 : rs = 15#32
       · rw [ite_eq_left h15] at hI; subst h15; fga; cdc hsub hI; cdc hsub hI; cret
       rw [ite_eq_right h15] at hI
-      by_cases h45 : rs = 4#32 ∨ rs = 5#32
-      · rw [ite_eq_left h45] at hI
-        rcases h45 with rfl | rfl <;> (fga; cdc hsub hI; cdc hsub hI; cret)
-      rw [ite_eq_right h45] at hI
-      have h4n : rs ≠ 4#32 := fun h => h45 (Or.inl h)
-      have h5n : rs ≠ 5#32 := fun h => h45 (Or.inr h)
+      by_cases h4 : rs = 4#32
+      · rw [ite_eq_left h4] at hI; subst h4; fga; cdc hsub hI; cdc hsub hI; cret
+      rw [ite_eq_right h4] at hI
+      by_cases h5 : rs = 5#32
+      · rw [ite_eq_left h5] at hI; subst h5; fga; cdc hsub hI; cdc hsub hI; cret
+      rw [ite_eq_right h5] at hI
       fga; cdc hsub hI; cdc hsub hI; cret
     rw [ite_eq_right hrs] at hI; cnot hrs; fga; cs1 hsub hI mv
     by_cases hmv : mv ≠ 0#32
