@@ -365,6 +365,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify.Lit
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd
 public import LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeConstraintsSolve

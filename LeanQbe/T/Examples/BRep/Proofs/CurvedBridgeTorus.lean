@@ -1153,7 +1153,7 @@ public theorem torus_separated_bvh_master_sound_set3 (op : BoolOp)
     let SC : Set3 := match op with
       | .union => fun p => SA p ∨ SB p | .inter => fun _ => False | .diff => SA
     let BC : BRepRef := match op with
-      | .union => { geomVerts := [], sheets := BA.sheets ++ BB.sheets }
+      | .union => { geomVerts := BA.geomVerts ++ BB.geomVerts, sheets := BA.sheets ++ BB.sheets }
       | .inter => { geomVerts := [], sheets := [] }
       | .diff  => BA
     let nodesA := (torusFaceBvhTree (CReal.ofRat cxA) (CReal.ofRat cyA) (CReal.ofRat czA)
@@ -1269,7 +1269,7 @@ public theorem torus_hole_cylinder_disjoint_master_sound_set3 (op : BoolOp)
     let SC : Set3 := match op with
       | .union => fun p => SA p ∨ SB p | .inter => fun _ => False | .diff => SA
     let BC : BRepRef := match op with
-      | .union => { geomVerts := BB.geomVerts, sheets := BA.sheets ++ BB.sheets }
+      | .union => { geomVerts := BA.geomVerts ++ BB.geomVerts, sheets := BA.sheets ++ BB.sheets }
       | .inter => { geomVerts := [], sheets := [] }
       | .diff  => BA
     WatertightSheets BC ∧

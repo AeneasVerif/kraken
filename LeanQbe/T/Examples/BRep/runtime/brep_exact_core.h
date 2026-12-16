@@ -518,7 +518,8 @@ enum {
     BREP_X64_MOD_TOPONAME = 7,
     BREP_X64_MOD_BSP3D = 8,
     BREP_X64_MOD_STEP_EXPORT_V2 = 9,
-    BREP_X64_MOD_STEP_VERIFY = 10
+    BREP_X64_MOD_STEP_VERIFY = 10,
+    BREP_X64_MOD_XFORM_PROD = 11
 };
 
 enum {
@@ -590,7 +591,19 @@ enum {
     BREP_X64_FN_STEP_VALIDATE_LOOPS = 55,
     BREP_X64_FN_STEP_EXPORT_CANONICAL = 56,
     BREP_X64_FN_STEP_VERIFY_BYTES = 57,
-    BREP_X64_FN_TOTAL = 58
+    /* NativeBRepXformProd (58..68; 58..63 tracked in 64-bit fn_mask, all 11 in xform_prod_calls) */
+    BREP_X64_FN_XFORM_CHECK_ORTHO_MAT = 58,
+    BREP_X64_FN_XFORM_MAKE_CAYLEY_ROT_Z = 59,
+    BREP_X64_FN_XFORM_MAKE_MIRROR_PLANE = 60,
+    BREP_X64_FN_XFORM_PRODUCE_SHELL = 61,
+    BREP_X64_FN_XFORM_PRODUCE_LINEAR_ARRAY = 62,
+    BREP_X64_FN_XFORM_PRODUCE_POLAR_ARRAY = 63,
+    BREP_X64_FN_XFORM_MAKE_CAYLEY_QUAT = 64,
+    BREP_X64_FN_XFORM_COMPOSE_MAT = 65,
+    BREP_X64_FN_XFORM_APPLY_POINTS = 66,
+    BREP_X64_FN_XFORM_APPLY_PLANES = 67,
+    BREP_X64_FN_XFORM_CHECK_SHELL_WATERTIGHT = 68,
+    BREP_X64_FN_TOTAL = 69
 };
 
 typedef struct {
@@ -608,6 +621,7 @@ typedef struct {
     u64 bsp3d_calls;           /* Live verified NativeBRepBsp3D x86-64 calls */
     u64 step_export_v2_calls;  /* Live verified NativeBRepStepExport v2 x86-64 calls */
     u64 step_verify_x64_calls; /* Live verified NativeBRepStepVerify x86-64 calls */
+    u64 xform_prod_calls;      /* Live verified NativeBRepXformProd x86-64 calls */
 } BrepX64CallStats;
 
 #ifdef BREP_LINK_VERIFIED_X64
