@@ -36,6 +36,13 @@
     Incidental extensions must not conflict with actual instructions or with
     forms that *do* assemble on hardware but have undefined behavior (e.g. x64
     `bswap r16`).
+- **Keep things generic**. Many instructions come in multiple variants for
+  different widths (e.g. the `b`, `w`, `d` and `q`) suffixes on x64. The same
+  applies to vector instructions, and float-related instructions. Prefer a
+  single case of the `Operation` inductive, with a `Width`, `AvxWidth`, or
+  `FloatWidth` argument, rather than multiple cases of the inductive. Keeping in
+  line with the instructions above, do so even if it means modeling instructions
+  that do not exist in a specific width.
 
 ## Definitions, theorems, and proofs
 
