@@ -63,6 +63,7 @@ from .pybrep_query import (
     the_point_2d,
     valid_range_1d,
     verified_x64_stats,
+    verify_step_file_x64,
 )
 
 __all__ = [
@@ -112,5 +113,6 @@ __all__ = [
     "the_point_2d",
     "valid_range_1d",
     "verified_x64_stats",
+    "verify_step_file_x64",
     *_V03_ALL,
 ]

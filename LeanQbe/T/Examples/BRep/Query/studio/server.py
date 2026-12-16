@@ -1414,11 +1414,44 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-        cache_key = (model_id, p_key)
+        raw_schema = (query.get("schema", ["ap214"])[0] or "ap214").strip().lower()
+        if raw_schema not in ("ap214", "ap242"):
+            self._send_json(
+                HTTPStatus.UNPROCESSABLE_ENTITY,
+                {
+                    "ok": False,
+                    "model_id": model_id,
+                    "error": f"Unsupported STEP schema '{raw_schema}' (expected 'ap214' or 'ap242')",
+                },
+            )
+            return
+        want_json_meta = (
+            (query.get("format", [""])[0] or "").strip().lower() == "json"
+            or (query.get("meta", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+        )
+
+        cache_key = (model_id, p_key, raw_schema)
         hit, cached = self.server.step_cache.get(cache_key)
         if hit:
-            step_bytes, p_exact, watertight, ap214_valid = cached
-            self._send_step_response(model_id, p_exact, step_bytes, watertight, ap214_valid)
+            (
+                step_bytes,
+                p_exact,
+                watertight,
+                ap214_valid,
+                step_verified_x64,
+                step_export_v2_used,
+            ) = cached
+            self._send_step_response(
+                model_id,
+                p_exact,
+                step_bytes,
+                watertight,
+                ap214_valid,
+                schema=raw_schema,
+                step_verified_x64=step_verified_x64,
+                step_export_v2_used=step_export_v2_used,
+                as_json=want_json_meta,
+            )
             return
 
         invalid_err_types = self.server.invalid_param_error_types()
@@ -1429,7 +1462,10 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 else:
                     solid, meta = self.server.backend.build_model(model_id, p_val)
                 try:
-                    step_bytes, report = solid.export_step_bytes()
+                    try:
+                        step_bytes, report = solid.export_step_bytes(schema=raw_schema)
+                    except TypeError:
+                        step_bytes, report = solid.export_step_bytes()
                 finally:
                     solid.close()
         except invalid_err_types as exc:
@@ -1469,6 +1505,8 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             watertight = report_ok and naked == 0 and broken == 0 and collapsed == 0
         raw_ap214 = _attr_or_key(report, "ap214_valid", None)
         ap214_valid = bool(raw_ap214) if raw_ap214 is not None else report_ok
+        step_verified_x64 = bool(_attr_or_key(report, "step_verified_x64", False))
+        step_export_v2_used = bool(_attr_or_key(report, "step_export_v2_used", False))
         report_err = _first_present(report, ("error", "fail_reason"), "")
         if not report_ok or not step_bytes:
             self._send_json(
@@ -1476,6 +1514,9 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 {
                     "ok": False,
                     "model_id": model_id,
+                    "schema": raw_schema,
+                    "step_verified_x64": step_verified_x64,
+                    "step_export_v2_used": step_export_v2_used,
                     "error": str(report_err or "STEP export rejected by watertightness certifier"),
                 },
             )
@@ -1489,8 +1530,28 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         else:
             p_exact = str(meta_dict.get("p_exact", "" if p_val is None else p_val))
         raw_bytes = bytes(step_bytes)
-        self.server.step_cache.put(cache_key, (raw_bytes, p_exact, watertight, ap214_valid))
-        self._send_step_response(model_id, p_exact, raw_bytes, watertight, ap214_valid)
+        self.server.step_cache.put(
+            cache_key,
+            (
+                raw_bytes,
+                p_exact,
+                watertight,
+                ap214_valid,
+                step_verified_x64,
+                step_export_v2_used,
+            ),
+        )
+        self._send_step_response(
+            model_id,
+            p_exact,
+            raw_bytes,
+            watertight,
+            ap214_valid,
+            schema=raw_schema,
+            step_verified_x64=step_verified_x64,
+            step_export_v2_used=step_export_v2_used,
+            as_json=want_json_meta,
+        )
 
     def _send_step_response(
         self,
@@ -1499,16 +1560,42 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         step_bytes: bytes,
         watertight: bool,
         ap214_valid: bool,
+        *,
+        schema: str = "ap214",
+        step_verified_x64: bool = False,
+        step_export_v2_used: bool = False,
+        as_json: bool = False,
     ) -> None:
         safe_model = _sanitize_filename_token(model_id, "model")
         safe_p = _sanitize_filename_token(p_exact, "default")
-        filename = f"{safe_model}_p{safe_p}.step"
+        filename = f"{safe_model}_p{safe_p}_{schema}.step" if schema != "ap214" else f"{safe_model}_p{safe_p}.step"
+        if as_json:
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "model_id": model_id,
+                    "p_exact": p_exact,
+                    "filename": filename,
+                    "size_bytes": len(step_bytes),
+                    "watertight": watertight,
+                    "ap214_valid": ap214_valid,
+                    "schema": schema,
+                    "step_verified_x64": step_verified_x64,
+                    "step_export_v2_used": step_export_v2_used,
+                    "step_text": step_bytes.decode("utf-8", errors="replace"),
+                },
+            )
+            return
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "application/step")
         self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(step_bytes)))
         self.send_header("X-Watertight-Verified", "true" if watertight else "false")
         self.send_header("X-AP214-Valid", "true" if ap214_valid else "false")
+        self.send_header("X-Step-Schema", schema)
+        self.send_header("X-Step-Verified-X64", "true" if step_verified_x64 else "false")
+        self.send_header("X-Step-Export-V2-Used", "true" if step_export_v2_used else "false")
         self._send_common_security_headers(is_api=True)
         self.end_headers()
         self._write_body(step_bytes)

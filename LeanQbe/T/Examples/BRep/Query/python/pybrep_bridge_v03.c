@@ -972,7 +972,10 @@ PYB_API int32_t pyb_export_step_ap214(const void *sh_in,
     }
     const BrepShell *sh = (const BrepShell *)sh_in;
     const char *pname = (product_name && product_name[0] != '\0') ? product_name : "PyBRepAssembly";
+    u64 exp_before = 0ULL, ver_before = 0ULL, exp_after = 0ULL, ver_after = 0ULL;
+    brep_step_v2_global_stats(&exp_before, &ver_before);
     u64 erc = brep_export_step_ap214(sh, path, pname);
+    brep_step_v2_global_stats(&exp_after, &ver_after);
     if (erc != BREP_OK) {
         if (out) {
             char msg[128];
@@ -1002,6 +1005,9 @@ PYB_API int32_t pyb_export_step_ap214(const void *sh_in,
         out->n_broken_loops = rep.n_broken_loops;
         out->n_collapsed_verts = rep.n_collapsed_verts;
         v03_set_err_(out->fail_reason, sizeof(out->fail_reason), rep.fail_reason);
+        out->x64_verified = (rep.x64_verified || (ok && ver_after > ver_before)) ? 1u : 0u;
+        out->used_export_v2 = (exp_after > exp_before) ? 1u : 0u;
+        out->x64_err_code = rep.x64_err_code;
     }
     return ok;
 }

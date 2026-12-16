@@ -293,7 +293,19 @@ static u64 ff_export_step_impl(const BrepFreeformSolid *sol,
     if (fclose(fp) != 0) ok = false;
 
     free(af_ids); free(gc_ec); free(gv_cp); free(gv_vp); free(face_surf_id);
-    return ok ? BREP_OK : BREP_ERR_DEGENERATE;
+    if (!ok) {
+        remove(path);
+        return BREP_ERR_DEGENERATE;
+    }
+    if (brep_step_v2_verify_x64_available()) {
+        BrepStepVerifyReport vrep;
+        u64 vrc = brep_verify_step_file_x64(NULL, path, BREP_STEPV_FLAG_STRICT, &vrep);
+        if (vrc != BREP_OK || !vrep.ok) {
+            remove(path);
+            return BREP_ERR_CERT_FAIL;
+        }
+    }
+    return BREP_OK;
 }
 
 u64 brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,

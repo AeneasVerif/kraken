@@ -1522,6 +1522,37 @@ def _replace_msb_label(remapped: str, escaped_part: str) -> str:
     return remapped
 
 
+def _extract_step_entity_refs(rhs: str) -> list[int]:
+    """Return all `#<id>` entity references outside STEP single-quoted string literals."""
+    refs: list[int] = []
+    i = 0
+    n = len(rhs)
+    while i < n:
+        ch = rhs[i]
+        if ch == "'":
+            i += 1
+            while i < n:
+                if rhs[i] == "'":
+                    if i + 1 < n and rhs[i + 1] == "'":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+        elif ch == "#":
+            j = i + 1
+            while j < n and rhs[j].isdigit():
+                j += 1
+            if j > i + 1:
+                refs.append(int(rhs[i + 1 : j]))
+                i = j
+            else:
+                i += 1
+        else:
+            i += 1
+    return refs
+
+
 def _merge_ap214_step_parts(
     part_steps: Sequence[tuple[str, bytes]],
     assembly_name: str = "LeanQbe_Assembly",
@@ -1544,9 +1575,9 @@ def _merge_ap214_step_parts(
     for idx, (pname, raw_bytes) in enumerate(part_steps):
         text = raw_bytes.decode("utf-8", errors="strict")
         in_data = False
-        part_max_id = 0
-        id_map: dict[int, int] = {}
-        part_lines: list[tuple[int, str]] = []
+        raw_entities: dict[int, str] = {}
+        raw_order: list[int] = []
+        solid_roots: list[int] = []
         safe_part = _escape_step_string(pname or f"part_{idx}", fallback=f"part_{idx}")
 
         for raw_line in text.splitlines():
@@ -1562,33 +1593,53 @@ def _merge_ap214_step_parts(
             eq_pos = line.find("=")
             if eq_pos <= 1:
                 continue
-            rhs = line[eq_pos + 1 :].strip()
-            if rhs.startswith("APPLICATION_CONTEXT("):
-                break
             old_id = int(line[1:eq_pos])
-            if old_id < 1 or old_id in id_map:
+            if old_id < 1 or old_id in raw_entities:
                 raise ValueError(f"Invalid or duplicate STEP entity id #{old_id} in part {pname!r}")
-            if old_id > part_max_id:
-                part_max_id = old_id
-            new_id = next_id + old_id - 1
+            rhs = line[eq_pos + 1 :].strip()
+            raw_entities[old_id] = rhs
+            raw_order.append(old_id)
+            if rhs.startswith("MANIFOLD_SOLID_BREP(") or rhs.startswith("BREP_WITH_VOIDS("):
+                solid_roots.append(old_id)
+
+        if not solid_roots:
+            raise ValueError(f"Part {pname!r} missing MANIFOLD_SOLID_BREP entity")
+
+        # Reachable closure of every solid root (strips per-part #1..#18 & ABSR/SDR roots cleanly)
+        keep: set[int] = set()
+        stack = list(solid_roots)
+        while stack:
+            cur = stack.pop()
+            if cur in keep:
+                continue
+            if cur not in raw_entities:
+                raise ValueError(f"Dangling STEP reference #{cur} in part {pname!r}")
+            keep.add(cur)
+            for ref in _extract_step_entity_refs(raw_entities[cur]):
+                if ref not in keep:
+                    stack.append(ref)
+
+        id_map: dict[int, int] = {}
+        part_lines: list[tuple[int, str]] = []
+        for old_id in raw_order:
+            if old_id not in keep:
+                continue
+            new_id = next_id
+            next_id += 1
             id_map[old_id] = new_id
-            part_lines.append((new_id, rhs))
+            part_lines.append((new_id, raw_entities[old_id]))
 
         if not part_lines:
             raise ValueError(f"Part {pname!r} produced no STEP geometry entities")
 
-        found_msb = False
         for new_id, rhs in part_lines:
             remapped = _remap_step_entity_refs(rhs, id_map, pname)
             if remapped.startswith("MANIFOLD_SOLID_BREP("):
                 remapped = _replace_msb_label(remapped, safe_part)
                 msb_ids.append(new_id)
-                found_msb = True
+            elif remapped.startswith("BREP_WITH_VOIDS("):
+                msb_ids.append(new_id)
             merged_entities.append(f"#{new_id}={remapped}")
-
-        if not found_msb:
-            raise ValueError(f"Part {pname!r} missing MANIFOLD_SOLID_BREP entity")
-        next_id += part_max_id
 
     i = next_id
     id_app_ctx = i; i += 1
@@ -1615,7 +1666,7 @@ def _merge_ap214_step_parts(
     items_csv = ",".join([f"#{id_axis}", *(f"#{mid}" for mid in msb_ids)])
     footer = [
         f"#{id_app_ctx}=APPLICATION_CONTEXT('core data for automotive mechanical design processes');",
-        f"#{id_app_proto}=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#{id_app_ctx});",
+        f"#{id_app_proto}=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2010,#{id_app_ctx});",
         f"#{id_prod_ctx}=PRODUCT_CONTEXT('',#{id_app_ctx},'mechanical');",
         f"#{id_prod}=PRODUCT('{safe_asm_str}','{safe_asm_str}','',(#{id_prod_ctx}));",
         f"#{id_pdf}=PRODUCT_DEFINITION_FORMATION('','',#{id_prod});",
@@ -1640,7 +1691,7 @@ def _merge_ap214_step_parts(
         "HEADER;",
         f"FILE_DESCRIPTION(('LeanQbe Exact Algebraic B-Rep Multi-Part Assembly ({len(msb_ids)} solids)'),'2;1');",
         f"FILE_NAME('{safe_asm_file}.step','2026-01-01T00:00:00',('LeanQbe'),('LeanQbe'),'pybrep_query v0.3','pybrep_query','');",
-        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));",
         "ENDSEC;",
         "DATA;",
     ]

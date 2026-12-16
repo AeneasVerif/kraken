@@ -149,9 +149,10 @@ public:
     static std::shared_ptr<SolidModelVerified> create_boolean(
             SolidOp op, const SolidModelVerified &arg, const SolidModelVerified &tool, BrepCtx &ctx);
 
-    /* Exact STL binary export & ISO 10303-214 AP214 STEP export */
+    /* Exact STL binary export & ISO 10303-214/242 AP214 Ed.3 / AP242 verified STEP export */
     void export_stl(const std::filesystem::path &path) const override;
     bool export_step(const std::filesystem::path &path, const char *part_name = "SolidModelVerified") const;
+    bool export_step_ap242(const std::filesystem::path &path, const char *part_name = "SolidModelVerified") const;
 
     /* Populate Dune 3D `m_faces`, TopoName-stabilized `m_edges`, and watertightness metrics */
     void triangulate_and_find_edges(BrepCtx &ctx);

@@ -1781,7 +1781,16 @@ static u64 mink_export_step_impl(const BrepShell *sh, const char *path,
     free(sh_is_cav); free(sh_parent); free(he_vis); free(face_af);
     free(te_ec); free(gc_ec); free(face_sf); free(gv_cp); free(gv_vp);
     free(gv_used); free(gc_f0); free(gc_f1);
-    return (n_solids > 0u) ? BREP_OK : BREP_ERR_DEGENERATE;
+    if (n_solids == 0u) return BREP_ERR_DEGENERATE;
+    if (brep_step_v2_verify_x64_available()) {
+        BrepStepVerifyReport vrep;
+        u64 vrc = brep_verify_step_file_x64(NULL, path, BREP_STEPV_FLAG_STRICT, &vrep);
+        if (vrc != BREP_OK || !vrep.ok) {
+            remove(path);
+            return BREP_ERR_CERT_FAIL;
+        }
+    }
+    return BREP_OK;
 }
 
 u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,

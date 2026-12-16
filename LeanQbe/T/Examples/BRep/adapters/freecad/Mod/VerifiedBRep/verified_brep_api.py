@@ -40,6 +40,8 @@ class BrepX64CallStats(ctypes.Structure):
         ("distinct_fns", ctypes.c_uint32),
         ("pad", ctypes.c_uint32),
         ("bsp3d_calls", ctypes.c_uint64),
+        ("step_export_v2_calls", ctypes.c_uint64),
+        ("step_verify_x64_calls", ctypes.c_uint64),
     ]
 
 
@@ -96,6 +98,9 @@ class BrepStepVerifyReport(ctypes.Structure):
         ("n_broken_loops", ctypes.c_uint32),
         ("n_collapsed_verts", ctypes.c_uint32),
         ("fail_reason", ctypes.c_char * 256),
+        ("x64_err_code", ctypes.c_uint64),
+        ("x64_verified", ctypes.c_uint32),
+        ("used_export_v2", ctypes.c_uint32),
     ]
 
 
@@ -235,10 +240,16 @@ def _load_lib() -> ctypes.CDLL:
     lib.fc_export_stl.restype = c_u64
     lib.fc_export_step.argtypes = [c_vp, c_chrp]
     lib.fc_export_step.restype = c_u64
+    lib.fc_export_step_ap242.argtypes = [c_vp, c_vp, c_chrp]
+    lib.fc_export_step_ap242.restype = c_u64
     lib.fc_verify_step_watertight.argtypes = [
         c_vp, c_chrp, ctypes.POINTER(BrepStepVerifyReport)
     ]
     lib.fc_verify_step_watertight.restype = c_u64
+    lib.fc_verify_step_file_x64.argtypes = [
+        c_vp, c_chrp, c_u64, ctypes.POINTER(BrepStepVerifyReport)
+    ]
+    lib.fc_verify_step_file_x64.restype = c_u64
     lib.fc_export_occt_brep.argtypes = [
         c_vp, c_vp, c_chrp, c_u32, ctypes.POINTER(c_int), ctypes.POINTER(c_dbl)
     ]
@@ -473,9 +484,26 @@ class VerifiedShape:
     def export_step(self, path: str) -> bool:
         return int(self._lib.fc_export_step(self._ptr, path.encode("utf-8"))) == BREP_OK
 
+    def export_step_ap242(self, path: str, ctx: Optional[VerifiedBRepContext] = None) -> bool:
+        c = ctx or get_context()
+        return int(self._lib.fc_export_step_ap242(c.ptr, self._ptr, path.encode("utf-8"))) == BREP_OK
+
     def verify_step_watertight(self, path: str) -> Tuple[bool, BrepStepVerifyReport]:
         rep = BrepStepVerifyReport()
         rc = int(self._lib.fc_verify_step_watertight(self._ptr, path.encode("utf-8"), ctypes.byref(rep)))
+        return (rc == BREP_OK and bool(rep.ok)), rep
+
+    @staticmethod
+    def verify_step_file_x64(
+        path: str, strict: bool = True, ctx: Optional[VerifiedBRepContext] = None
+    ) -> Tuple[bool, BrepStepVerifyReport]:
+        c = ctx or get_context()
+        rep = BrepStepVerifyReport()
+        rc = int(
+            get_lib().fc_verify_step_file_x64(
+                c.ptr, path.encode("utf-8"), 1 if strict else 0, ctypes.byref(rep)
+            )
+        )
         return (rc == BREP_OK and bool(rep.ok)), rep
 
     def export_occt_brep(

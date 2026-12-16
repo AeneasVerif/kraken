@@ -907,12 +907,36 @@ class StudioMockSecurityAndApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("content-type"), "application/step")
         self.assertEqual(headers.get("x-watertight-verified"), "true")
+        self.assertEqual(headers.get("x-step-schema"), "ap214")
+        self.assertIn(headers.get("x-step-verified-x64"), ("true", "false"))
+        self.assertIn(headers.get("x-step-export-v2-used"), ("true", "false"))
         cd = headers.get("content-disposition", "")
         self.assertIn("attachment;", cd)
         self.assertIn(".step", cd)
         self.assertIn(b"ISO-10303-21;", body)
         self.assertIn(b"ADVANCED_BREP_SHAPE_REPRESENTATION", body)
         self.assertIn(b"END-ISO-10303-21;", body)
+
+        # AP242 schema + JSON metadata mode
+        status, headers242, body242 = _http_get(
+            self.srv.bound_port,
+            "/api/export.step?model=tight_clearance&p=1/100000000&schema=ap242&format=json",
+        )
+        self.assertEqual(status, 200)
+        meta242 = json.loads(body242.decode("utf-8"))
+        self.assertTrue(meta242["ok"])
+        self.assertEqual(meta242["schema"], "ap242")
+        self.assertIn("step_verified_x64", meta242)
+        self.assertIn("step_export_v2_used", meta242)
+        self.assertIn("ISO-10303-21;", meta242["step_text"])
+
+        # Unsupported schema fails closed with HTTP 422 JSON
+        status, _, bad_sc = _http_get(
+            self.srv.bound_port,
+            "/api/export.step?model=tight_clearance&p=1/100000000&schema=ap203",
+        )
+        self.assertEqual(status, 422)
+        self.assertFalse(json.loads(bad_sc.decode("utf-8"))["ok"])
 
         # Invalid parameter fails closed with HTTP 422 JSON
         status, _, body = _http_get(self.srv.bound_port, "/api/export.step?model=bracket&p=20")
@@ -1384,13 +1408,14 @@ class StudioV03AllModesAndFreeCADTest(unittest.TestCase):
         self.thread.join(timeout=2.0)
 
     def test_health_validmap2d_drag_kkt_sketcher_and_ast_editor_freecad(self) -> None:
-        # 1. /api/health confirms Studio v0.3 + all 7 verified x86-64 images (active_mask == 127)
+        # 1. /api/health confirms Studio v0.3 + all 8 verified x86-64 images (active_mask == 255)
         st, _, body = _http_get(self.srv.bound_port, "/api/health")
         self.assertEqual(st, 200)
         health = json.loads(body.decode("utf-8"))
         self.assertEqual(health["studio_version"], "0.3")
         if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") != "1":
-            self.assertEqual(health["backend"]["verified_x64_active_mask"], 127)
+            self.assertEqual(health["backend"]["verified_x64_active_mask"], 255)
+            self.assertTrue(health["backend"]["verified_x64_images"]["step_verify"])
             self.assertTrue(health["backend"]["validmap2d_cert_x64_active"])
             self.assertTrue(health["drag_kkt"]["slvs2_x64"])
 
@@ -1410,9 +1435,22 @@ class StudioV03AllModesAndFreeCADTest(unittest.TestCase):
         self.assertEqual(st_m2, 200)
         m2 = json.loads(b_m2.decode("utf-8"))
         self.assertTrue(m2["valid"] and m2["mesh"]["n_tris"] > 0)
-        st_s2, _, b_s2 = _http_get(self.srv.bound_port, "/api/export.step?model=pocket_2d&u=8&v=3")
+        st_s2, hdr_s2, b_s2 = _http_get(self.srv.bound_port, "/api/export.step?model=pocket_2d&u=8&v=3")
         self.assertEqual(st_s2, 200)
         self.assertIn(b"ISO-10303-21;", b_s2)
+        if os.environ.get("PYBREP_NO_VERIFIED_X64", "0") != "1":
+            self.assertEqual(hdr_s2.get("x-step-verified-x64"), "true")
+            self.assertEqual(hdr_s2.get("x-step-export-v2-used"), "true")
+            self.assertEqual(hdr_s2.get("x-step-schema"), "ap214")
+            st_s2_242, _, b_s2_242 = _http_get(
+                self.srv.bound_port,
+                "/api/export.step?model=pocket_2d&u=8&v=3&schema=ap242&format=json",
+            )
+            self.assertEqual(st_s2_242, 200)
+            m242 = json.loads(b_s2_242.decode("utf-8"))
+            self.assertTrue(m242["ok"] and m242["step_verified_x64"] and m242["step_export_v2_used"])
+            self.assertEqual(m242["schema"], "ap242")
+            self.assertIn("AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF", m242["step_text"])
 
         # 3. Mode 3: Certified DOF=1 Drag (SLVS2 live x86-64) + Exact KKT Optimization
         st_dm, _, b_dm = _http_get(self.srv.bound_port, "/api/drag/mechanisms")

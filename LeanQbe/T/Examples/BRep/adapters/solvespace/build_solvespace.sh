@@ -63,6 +63,10 @@ else
     RAT_O="$OBJ_DIR/verified_brep_exact_rat_x64.o"
     SLVS2_S="$OBJ_DIR/verified_slvs2_krawczyk_x64.S"
     SLVS2_O="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"
+    STEP_EXP_S="$OBJ_DIR/verified_brep_step_export_x64.S"
+    STEP_EXP_O="$OBJ_DIR/verified_brep_step_export_x64.o"
+    STEP_VER_S="$OBJ_DIR/verified_brep_step_verify_x64.S"
+    STEP_VER_O="$OBJ_DIR/verified_brep_step_verify_x64.o"
 
     if [[ ! -f "$PURE_O" ]]; then
         echo "Emitting verified_brep_pure_gpr_full_x64.S via scripts/EmitBRepAsm.lean..."
@@ -79,11 +83,23 @@ else
         (cd "$REPO_ROOT" && lake env lean --run scripts/EmitSlvs2Asm.lean --out "$SLVS2_S")
         "$CC" -c "$SLVS2_S" -o "$SLVS2_O"
     fi
+    if [[ ! -f "$STEP_EXP_O" ]]; then
+        echo "Emitting verified_brep_step_export_x64.S via scripts/EmitStepVerifyAsm.lean..."
+        (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$STEP_EXP_S")
+        "$CC" -c "$STEP_EXP_S" -o "$STEP_EXP_O"
+    fi
+    if [[ ! -f "$STEP_VER_O" ]]; then
+        echo "Emitting verified_brep_step_verify_x64.S via scripts/EmitStepVerifyAsm.lean..."
+        (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$STEP_VER_S")
+        "$CC" -c "$STEP_VER_S" -o "$STEP_VER_O"
+    fi
 fi
 
 PURE_OBJ="$OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
 RAT_OBJ="$OBJ_DIR/verified_brep_exact_rat_x64.o"
 SLVS2_OBJ="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"
+STEP_EXP_OBJ="$OBJ_DIR/verified_brep_step_export_x64.o"
+STEP_VER_OBJ="$OBJ_DIR/verified_brep_step_verify_x64.o"
 if [[ ! -f "$PURE_OBJ" || ! -f "$RAT_OBJ" || ! -f "$SLVS2_OBJ" ]]; then
     echo "ERROR: Expected all three verified x86-64 objects in $OBJ_DIR:" >&2
     echo "  - $PURE_OBJ" >&2
@@ -136,7 +152,13 @@ else
 fi
 
 mkdir -p "$SRC_DIR/src/verified_brep" "$SRC_DIR/studio" "$SRC_DIR/studio/demos" "$SRC_DIR/studio/fixtures"
-for f in brep_exact_core.h brep_exact_core.c brep_tier0_proto.h; do
+for f in brep_exact_core.h brep_exact_core.c brep_tier0_proto.h \
+         brep_bsp3d_proto.h brep_bsp3d_fastpath.inc \
+         brep_step_v2_proto.h brep_step_v2_live.inc \
+         brep_cert_live_bridge.inc brep_cert_live_alg.inc \
+         brep_cert_live_alg_cross.inc brep_cert_live_uv.inc \
+         brep_cert_live_bvh.inc brep_cert_live_rays.inc \
+         brep_superpowers_certs_proto.h; do
     cp "$RUNTIME_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
 done
 for f in slvs1_krawczyk_abi.h slvs2_trig_abi.h; do

@@ -150,7 +150,12 @@ typedef struct {
     uint32_t n_broken_loops;
     uint32_t n_collapsed_verts;
     char     fail_reason[256];
+    uint32_t x64_verified;
+    uint32_t used_export_v2;
+    uint32_t pad2;
+    uint64_t x64_err_code;
 } PybV03StepOut;
+_Static_assert(sizeof(PybV03StepOut) == 328, "PybV03StepOut ABI");
 
 /* ============================================================================
  * 2. Internal Helpers
