@@ -8,6 +8,11 @@ public import LeanQbe.T.WP
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 @[expose] public section
 
@@ -16,63 +21,68 @@ namespace LeanQbe.T
 /-- Legalize `load t ptr k`. -/
 def legalLoad (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (t : Ty) (ptr : Arg V i64) (k : LVar target V t → Expr V L rs) : Expr V L rs :=
-  match t with
-  | .bool => .load .bool ptr fun v => k (.var v, ())
-  | .bits n =>
-    let w := target.widenWidth n
-    if n == w then .load (.bits w) ptr fun v => k (.var v, ())
-    else emitLoadBits target.bitWidths n w ptr fun r => k (r, ())
-  | .float f => .load (.float f) ptr fun v => k (.var v, ())
-  | .pair a b =>
-    if h : target.keepsPacked (.pair a b) then
-      .load (.pair a b) ptr fun v =>
-        k (tupToPacked h (.var v, ()))
-    else if (Ty.pair a b).isByteAlignedStruct then
-      let hf := Bool.eq_false_iff.mpr h
-      legalLoad target a ptr fun la =>
-      (if a.bytes == 0 then fun cont => cont ptr
-       else fun cont => .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 a.bytes))) fun (p2, ()) =>
-         cont (.var p2)) fun ptr2 =>
-        legalLoad target b ptr2 fun lb =>
-          k (tupToSplit hf (tupAppend la lb))
-    else
-      let bCount := (Ty.pair a b).bytes
-      if bCount == 0 then
-        unpackWords64ToLeaves target [] 0 (.pair a b) fun fres =>
-          packLeavesToLegal target (.pair a b) fres k
+  Ty.casesOn (motive := fun u => (LVar target V u → Expr V L rs) → Expr V L rs) t
+    (fun k => .load .bool ptr fun v => k (.var v, ()))
+    (fun n k =>
+      let w := target.widenWidth n
+      if n == w then .load (.bits w) ptr fun v => k (.var v, ())
+      else emitLoadBits target.bitWidths n w ptr fun r => k (r, ()))
+    (fun f k => .load (.float f) ptr fun v => k (.var v, ()))
+    (fun a b k =>
+      if h : target.keepsPacked (.pair a b) then
+        .load (.pair a b) ptr fun v =>
+          k (tupToPacked h (.var v, ()))
+      else if (Ty.pair a b).isByteAlignedStruct then
+        let hf := Bool.eq_false_iff.mpr h
+        legalLoad target a ptr fun la =>
+        (if a.bytes == 0 then fun cont => cont ptr
+         else fun cont => .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 a.bytes)))
+           fun (p2, ()) => cont (.var p2)) fun ptr2 =>
+          legalLoad target b ptr2 fun lb =>
+            k (tupToSplit hf (tupAppend la lb))
       else
-        loadByteChunksToWords64 ptr 0 (chunkBytes target.bitWidths bCount) [] (.imm 0#64) 0
-          fun words =>
-          unpackWords64ToLeaves target words 0 (.pair a b) fun fres =>
+        let bCount := (Ty.pair a b).bytes
+        if bCount == 0 then
+          unpackWords64ToLeaves target [] 0 (.pair a b) fun fres =>
             packLeavesToLegal target (.pair a b) fres k
+        else
+          loadByteChunksToWords64 ptr 0 (chunkBytes target.bitWidths bCount) [] (.imm 0#64) 0
+            fun words =>
+            unpackWords64ToLeaves target words 0 (.pair a b) fun fres =>
+              packLeavesToLegal target (.pair a b) fres k)
+    k
+termination_by structural t
 
 /-- Legalize `store t v ptr k`. -/
-def legalStore (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (t : Ty) → LVar target V t → Arg V i64 → Expr V L rs → Expr V L rs
-  | .bool, (v, ()), ptr, k => .store (t := .bool) v ptr k
-  | .bits n, (v, ()), ptr, k =>
-    let w := target.widenWidth n
-    if n == w then .store (t := .bits w) v ptr k
-    else emitStoreBits target.bitWidths n w v ptr k
-  | .float f, (v, ()), ptr, k => .store (t := .float f) v ptr k
-  | .pair a b, xs, ptr, k =>
-    if h : target.keepsPacked (.pair a b) then
-      let xs' := packedToTup h xs
-      .store (t := .pair a b) xs'.1 ptr k
-    else if (Ty.pair a b).isByteAlignedStruct then
-      let hf := Bool.eq_false_iff.mpr h
-      let (la, lb) := tupSplit (splitToTup hf xs)
-      legalStore target a la ptr <|
-        if a.bytes == 0 then legalStore target b lb ptr k
-        else .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 a.bytes))) fun (p2, ()) =>
-          legalStore target b lb (.var p2) k
-    else
-      let bCount := (Ty.pair a b).bytes
-      if bCount == 0 then k
+def legalStore (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (t : Ty) (xs : LVar target V t) (ptr : Arg V i64) (k : Expr V L rs) : Expr V L rs :=
+  Ty.casesOn (motive := fun u => LVar target V u → Expr V L rs) t
+    (fun v => .store (t := .bool) v.1 ptr k)
+    (fun n v =>
+      let w := target.widenWidth n
+      if n == w then .store (t := .bits w) v.1 ptr k
+      else emitStoreBits target.bitWidths n w v.1 ptr k)
+    (fun f v => .store (t := .float f) v.1 ptr k)
+    (fun a b xs =>
+      if h : target.keepsPacked (.pair a b) then
+        let xs' := packedToTup h xs
+        .store (t := .pair a b) xs'.1 ptr k
+      else if (Ty.pair a b).isByteAlignedStruct then
+        let hf := Bool.eq_false_iff.mpr h
+        let (la, lb) := tupSplit (splitToTup hf xs)
+        legalStore target a la ptr <|
+          if a.bytes == 0 then legalStore target b lb ptr k
+          else .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 a.bytes))) fun (p2, ()) =>
+            legalStore target b lb (.var p2) k
       else
-        splitLegalToLeaves target (.pair a b) xs fun fx =>
-        packLeavesToWords64 target (.pair a b) fx fun words =>
-          storeByteChunksFromWords64 words ptr 0 (chunkBytes target.bitWidths bCount) k
+        let bCount := (Ty.pair a b).bytes
+        if bCount == 0 then k
+        else
+          splitLegalToLeaves target (.pair a b) xs fun fx =>
+          packLeavesToWords64 target (.pair a b) fx fun words =>
+            storeByteChunksFromWords64 words ptr 0 (chunkBytes target.bitWidths bCount) k)
+    xs
+termination_by structural t
 
 mutual
 /-- Legalize an expression `Expr (LVar target V) (LLab target L) rs` into `Expr V L (target.legalSig
@@ -82,81 +92,84 @@ def legalExpr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {r
     (e : Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false)
     (allowCallInd : Bool := false) :
     Expr V L (target.legalSig rs) :=
-  match e with
-  | .let_ op k => legalOp target op fun res => legalExpr target (k res) allowTables allowCallInd
-  | .roAddr sym k =>
-    if h64 : target.widenWidth 64 = 64 then
-      .roAddr sym fun p =>
-        legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables allowCallInd
-    else .hlt
-  | .fnAddr sym k =>
-    if allowCallInd then
+  Expr.casesOn (motive_1 := fun _ => Expr V L (target.legalSig rs)) e
+    (fun {_} op k => legalOp target op fun res => legalExpr target (k res) allowTables allowCallInd)
+    (fun sym k =>
       if h64 : target.widenWidth 64 = 64 then
-        .fnAddr sym fun p =>
+        .roAddr sym fun p =>
           legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables allowCallInd
-      else .hlt
-    else .hlt
-  | .load t a k =>
-    if h64 : target.widenWidth 64 = 64 then
-      legalLoad target t (castArgBits h64 (legalArg target a).1) fun res =>
-        legalExpr target (k res) allowTables allowCallInd
-    else .hlt
-  | .store (t := t) v a k =>
-    if h64 : target.widenWidth 64 = 64 then
-      legalStore target t (legalArg target v) (castArgBits h64 (legalArg target a).1)
-        (legalExpr target k allowTables allowCallInd)
-    else .hlt
-  | .call f (as := as) (bs := bs) (hint := h) args k =>
-    .call f (as := target.legalSig as) (bs := target.legalSig bs) (hint := h)
-      (joinArgs target args) fun res =>
-        legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
-  | .callTable tbl (as := as) (bs := bs) idx args k =>
-    if allowTables then
-      if h32 : target.widenWidth 32 = 32 then
-        .callTable tbl (as := target.legalSig as) (bs := target.legalSig bs)
-          (castArgBits h32 (legalArg target idx).1) (joinArgs target args) fun res =>
-            legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
-      else .hlt
-    else .hlt
-  | .callInd fn (as := as) (bs := bs) args k =>
-    if allowCallInd then
+      else .hlt)
+    (fun sym k =>
+      if allowCallInd then
+        if h64 : target.widenWidth 64 = 64 then
+          .fnAddr sym fun p =>
+            legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables allowCallInd
+        else .hlt
+      else .hlt)
+    (fun t a k =>
       if h64 : target.widenWidth 64 = 64 then
-        .callInd (as := target.legalSig as) (bs := target.legalSig bs)
-          (castArgBits h64 (legalArg target fn).1) (joinArgs target args) fun res =>
-            legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
-      else .hlt
-    else .hlt
-  | .stackalloc size align (ts := ts) body k =>
-    if h64 : target.widenWidth 64 = 64 then
-      .stackalloc size align (ts := target.legalSig ts)
-        (fun p d =>
-          legalExpr target (body (castArgBits h64.symm (.var p), ()) d) allowTables allowCallInd)
-        (fun res => legalExpr target (k (splitParams target ts res)) allowTables allowCallInd)
-    else .hlt
-  | .jnz c t e =>
-    .jnz (legalArg target c).1 (legalExpr target t allowTables allowCallInd)
-      (legalExpr target e allowTables allowCallInd)
-  | .jump j args => .jump j (joinArgs target args)
-  | .ret vs => .ret (joinArgs target vs)
-  | .exit f (as := as) args => .exit f (as := target.legalSig as) (joinArgs target args)
-  | .hlt => .hlt
-  | .group (sig := sig) bodies k =>
-    .group (sig := sig.map target.legalSig)
-      (fun Js =>
-        legalBlocks target (bodies (tupLiftMap target.legalSig L Js)) allowTables allowCallInd)
-      (fun Js =>
-        legalExpr target (k (tupLiftMap target.legalSig L Js)) allowTables allowCallInd)
+        legalLoad target t (castArgBits h64 (legalArg target a).1) fun res =>
+          legalExpr target (k res) allowTables allowCallInd
+      else .hlt)
+    (fun {t} v a k =>
+      if h64 : target.widenWidth 64 = 64 then
+        legalStore target t (legalArg target v) (castArgBits h64 (legalArg target a).1)
+          (legalExpr target k allowTables allowCallInd)
+      else .hlt)
+    (fun f {as bs} args k h =>
+      .call f (as := target.legalSig as) (bs := target.legalSig bs) (hint := h)
+        (joinArgs target args) fun res =>
+          legalExpr target (k (splitParams target bs res)) allowTables allowCallInd)
+    (fun tbl {as bs} idx args k =>
+      if allowTables then
+        if h32 : target.widenWidth 32 = 32 then
+          .callTable tbl (as := target.legalSig as) (bs := target.legalSig bs)
+            (castArgBits h32 (legalArg target idx).1) (joinArgs target args) fun res =>
+              legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
+        else .hlt
+      else .hlt)
+    (fun fn {as bs} args k =>
+      if allowCallInd then
+        if h64 : target.widenWidth 64 = 64 then
+          .callInd (as := target.legalSig as) (bs := target.legalSig bs)
+            (castArgBits h64 (legalArg target fn).1) (joinArgs target args) fun res =>
+              legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
+        else .hlt
+      else .hlt)
+    (fun size align {ts} body k =>
+      if h64 : target.widenWidth 64 = 64 then
+        .stackalloc size align (ts := target.legalSig ts)
+          (fun p d =>
+            legalExpr target (body (castArgBits h64.symm (.var p), ()) d) allowTables allowCallInd)
+          (fun res => legalExpr target (k (splitParams target ts res)) allowTables allowCallInd)
+      else .hlt)
+    (fun c t e =>
+      .jnz (legalArg target c).1 (legalExpr target t allowTables allowCallInd)
+        (legalExpr target e allowTables allowCallInd))
+    (fun {_} j args => .jump j (joinArgs target args))
+    (fun vs => .ret (joinArgs target vs))
+    (fun f {as} args => .exit f (as := target.legalSig as) (joinArgs target args))
+    .hlt
+    (fun {sig} bodies k =>
+      .group (sig := sig.map target.legalSig)
+        (fun Js =>
+          legalBlocks target (bodies (tupLiftMap target.legalSig L Js)) allowTables allowCallInd)
+        (fun Js =>
+          legalExpr target (k (tupLiftMap target.legalSig L Js)) allowTables allowCallInd))
+termination_by structural e
 
 /-- Legalize a block list `Blocks`. -/
 def legalBlocks (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {sig : List (List Ty)} (bs : Blocks (LVar target V) (LLab target L) rs sig)
     (allowTables : Bool := false) (allowCallInd : Bool := false) :
     Blocks V L (target.legalSig rs) (sig.map target.legalSig) :=
-  match bs with
-  | .nil => .nil
-  | .cons (ts := ts) b bs =>
-    .cons (fun xs => legalExpr target (b (splitParams target ts xs)) allowTables allowCallInd)
-      (legalBlocks target bs allowTables allowCallInd)
+  Blocks.casesOn
+    (motive_2 := fun s _ => Blocks V L (target.legalSig rs) (s.map target.legalSig)) bs
+    .nil
+    (fun {ts} {_} b bs =>
+      .cons (fun xs => legalExpr target (b (splitParams target ts xs)) allowTables allowCallInd)
+        (legalBlocks target bs allowTables allowCallInd))
+termination_by structural bs
 end
 
 /-- Legalize a closed typed function `Func as rs` for `target`. -/
@@ -184,30 +197,29 @@ abbrev Fn.legalTables (target : LegalTarget) (fn : Fn) : Fn :=
 
 /-! ## Decidable `Legal` predicate and `supportsSource` check -/
 
+set_option genCtorIdx true in
 /-- Variable kind tracked during `TFlat.isLegal`: normal legal values vs transient pack/unpack
 bridges immediately around packed vector boundaries. -/
 inductive VarKind
   | normal
   | unpackedBridge
   | packedBridge
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Check variable index `idx` in `Γ` at expected type `t` and allowed kind predicate. -/
 def checkVarKind (Γ : List (Ty × VarKind)) (t : Ty) (allowed : VarKind → Bool) (idx : Nat) : Bool :=
-  match listGet? Γ idx with
-  | some (t', k) =>
-    (match tyDecEq t' t with | isTrue _ => true | isFalse _ => false) && allowed k
-  | none => false
+  Option.casesOn (listGet? Γ idx) false fun p =>
+    @Decidable.decide _ (tyDecEq p.1 t) && allowed p.2
 
 /-- Check a normal operand in `TFlat.isLegal`. -/
-def checkLegalArg (Γ : List (Ty × VarKind)) (t : Ty) : Arg K t → Bool
-  | .var idx => checkVarKind Γ t (· == .normal) idx
-  | .imm _ => true
+def checkLegalArg (Γ : List (Ty × VarKind)) (t : Ty) (a : Arg K t) : Bool :=
+  Arg.casesOn a (fun idx => checkVarKind Γ t (· == .normal) idx) (fun _ => true)
 
 /-- Check a tuple of normal operands in `TFlat.isLegal`. -/
-def checkLegalArgs (Γ : List (Ty × VarKind)) : {ts : List Ty} → Tup (Arg K) ts → Bool
-  | [], () => true
-  | t :: _, (a, as) => checkLegalArg Γ t a && checkLegalArgs Γ as
+def checkLegalArgs (Γ : List (Ty × VarKind)) {ts : List Ty} (xs : Tup (Arg K) ts) : Bool :=
+  List.casesOn (motive := fun s => Tup (Arg K) s → Bool) ts (fun _ => true)
+    (fun t _ xs => checkLegalArg Γ t xs.1 && checkLegalArgs Γ xs.2) xs
+termination_by structural ts
 
 /-- Push a signature of normal legal variables onto `Γ`. -/
 def pushNormal (ts : List Ty) (Γ : List (Ty × VarKind)) : List (Ty × VarKind) :=
@@ -215,315 +227,215 @@ def pushNormal (ts : List Ty) (Γ : List (Ty × VarKind)) : List (Ty × VarKind)
 
 /-- Check whether `OpCode` (other than `mkpair`/`unpair`, handled by `VarKind` rules) is legal
 under `target`, given whether the right-hand operand of a shift/rotate is a uniform immediate. -/
-def LegalTarget.isLegalOp (target : LegalTarget) :
-    {as rs : List Ty} → OpCode as rs → (uniformImmRhs : Bool) → Bool
-  | _, _, .copy t, _ | _, _, .declassify t, _ => target.isLegalTy t
-  | _, _, .add t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.add t) (.pair a b) unif
-    | _ => false
-  | _, _, .sub t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.sub t) (.pair a b) unif
-    | _ => false
-  | _, _, .mul t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.mul t) (.pair a b) unif
-    | _ => false
-  | _, _, .neg t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.neg t) (.pair a b) unif
-    | _ => false
-  | _, _, .and t, unif =>
-    match t with
-    | .bool => true
-    | .bits n => n ∈ target.bitWidths
-    | .float f => target.scalarFloatBitwise && f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.and t) (.pair a b) unif
-  | _, _, .or t, unif =>
-    match t with
-    | .bool => true
-    | .bits n => n ∈ target.bitWidths
-    | .float f => target.scalarFloatBitwise && f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.or t) (.pair a b) unif
-  | _, _, .xor t, unif =>
-    match t with
-    | .bool => true
-    | .bits n => n ∈ target.bitWidths
-    | .float f => target.scalarFloatBitwise && f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.xor t) (.pair a b) unif
-  | _, _, .not t, unif =>
-    match t with
-    | .bool => true
-    | .bits n => n ∈ target.bitWidths
-    | .float f => target.scalarFloatBitwise && f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.not t) (.pair a b) unif
-  | _, _, .ternlog t imm, unif =>
-    match t with
-    | .bits n => target.scalarTernlog && n ∈ target.bitWidths
-    | .float f => target.scalarTernlog && target.scalarFloatBitwise && f ∈ target.floatFmts
-    | .pair a b =>
-      target.keepsPacked (.pair a b) && target.vecIntOpSupported (.ternlog t imm) (.pair a b) unif
-    | .bool => false
-  | _, _, .shl t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.shl t) (.pair a b) unif
-    | _ => false
-  | _, _, .lshr t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.lshr t) (.pair a b) unif
-    | _ => false
-  | _, _, .ashr t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.ashr t) (.pair a b) unif
-    | _ => false
-  | _, _, .rotl t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.rotl t) (.pair a b) unif
-    | _ => false
-  | _, _, .rotr t, unif =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecIntOpSupported (.rotr t) (.pair a b) unif
-    | _ => false
-  | _, _, .fshl n, _ | _, _, .fshr n, _
-  | _, _, .clz n, _ | _, _, .cls n, _ | _, _, .rbit n, _ | _, _, .ctz n, _ | _, _, .popcnt n, _
-  | _, _, .addc n, _ | _, _, .subb n, _ | _, _, .umulw n, _ | _, _, .smulw n, _
-  | _, _, .udiv n, _ | _, _, .sdiv n, _ | _, _, .urem n, _ | _, _, .srem n, _
-  | _, _, .udiv0 n, _ | _, _, .sdiv0 n, _ | _, _, .urem0 n, _ | _, _, .srem0 n, _
-  | _, _, .ofBool n, _ => n ∈ target.bitWidths && 0 < n
-  | _, _, .bswap t, _ =>
-    match t with
-    | .bits n => n ∈ target.bitWidths && n % 8 == 0 && n > 8
-    | _ => false
-  | _, _, .cmp _ t _ _, _ =>
-    match t with
-    | .bits n => n ∈ target.bitWidths && 0 < n
-    | .bool => target.boolCmp
-    | _ => false
-  | _, _, .select t, _ =>
-    match t with
-    | .bits n => n ∈ target.bitWidths
-    | .float f => f ∈ target.floatFmts
-    | .bool => target.boolSelect
-    | .pair _ _ => false
-  | _, _, .blend _ _ _, _ => false
-  | _, _, .zext m n, _ | _, _, .sext m n, _ =>
-    m ∈ target.bitWidths && n ∈ target.bitWidths && m < n
-  | _, _, .trunc m n, _ =>
-    m ∈ target.bitWidths && n ∈ target.bitWidths && n < m
-  | _, _, .mkpair _ _, _ | _, _, .unpair _ _, _ => false
-  | _, _, .bitcast t u _, _ => target.isLegalTy t && target.isLegalTy u && t != u
-  | _, _, .shufd t imm, _ =>
-    target.keepsPacked t && t.size != 0 && t.size % 128 == 0 &&
-      target.vecIntOpSupported (.shufd t imm) t false
-  | _, _, .shufb t, _ =>
-    target.keepsPacked t && t.size != 0 && t.size % 128 == 0 &&
-      target.vecIntOpSupported (.shufb t) t false
-  | _, _, .alignr t imm, _ =>
-    target.keepsPacked t && t.size != 0 && t.size % 128 == 0 &&
-      target.vecIntOpSupported (.alignr t imm) t false
-  | _, _, .blendw t imm, _ =>
-    target.keepsPacked t && t.size != 0 && t.size % 128 == 0 &&
-      target.vecIntOpSupported (.blendw t imm) t false
-  | _, _, .sha256rnds2, _ => target.sha256Legal .sha256rnds2
-  | _, _, .sha256msg1, _ => target.sha256Legal .sha256msg1
-  | _, _, .sha256msg2, _ => target.sha256Legal .sha256msg2
-  | _, _, .pcmpMask o t, _ =>
-    match t with
-    | .pair a b =>
-      target.keepsPacked (.pair a b) && target.vecIntOpSupported (.pcmpMask o t) (.pair a b) false
-    | _ => false
-  | _, _, .vmovemask t, _ =>
-    target.keepsPacked t && (64 ∈ target.bitWidths) && isPosBitsTree t &&
-      decide (leafCount t ≤ 64) && target.vecIntOpSupported (.vmovemask t) t false
-  | _, _, .splat s v, _ =>
-    target.keepsPacked v && target.isNativeTy s && (factorLanes s v).isSome &&
-      target.vecIntOpSupported (.splat s v) v false
-  | _, _, .insertLane v e i, _ =>
+def LegalTarget.isLegalOp (target : LegalTarget) {as rs : List Ty}
+    (code : OpCode as rs) (uniformImmRhs : Bool) : Bool :=
+  let bitsPos (n : Nat) : Bool := n ∈ target.bitWidths && 0 < n
+  let bitsOrVec {a r : List Ty} (t : Ty) (op : OpCode a r) : Bool :=
+    Ty.casesOn t false (fun n => n ∈ target.bitWidths) (fun _ => false)
+      (fun x y => target.keepsPacked (.pair x y) &&
+        target.vecIntOpSupported op (.pair x y) uniformImmRhs)
+  let bitwOp {a r : List Ty} (t : Ty) (op : OpCode a r) : Bool :=
+    Ty.casesOn t true (fun n => n ∈ target.bitWidths)
+      (fun f => target.scalarFloatBitwise && f ∈ target.floatFmts)
+      (fun x y => target.keepsPacked (.pair x y) &&
+        target.vecIntOpSupported op (.pair x y) uniformImmRhs)
+  let simd128 {a r : List Ty} (t : Ty) (op : OpCode a r) : Bool :=
+    target.keepsPacked t && t.size != 0 && t.size % 128 == 0 && target.vecIntOpSupported op t false
+  let vecFloat {a r : List Ty} (t : Ty) (op : OpCode a r) : Bool :=
+    Ty.casesOn t false (fun _ => false) (fun f => f ∈ target.floatFmts)
+      (fun x y => target.keepsPacked (.pair x y) && target.vecFloatOpSupported op (.pair x y))
+  let laneOp {a r : List Ty} (v e : Ty) (i : Nat) (op : OpCode a r) : Bool :=
     target.keepsPacked v && target.isNativeTy e &&
       (match factorLanes e v with | some n => decide (i < n) | none => false) &&
-      target.vecIntOpSupported (.insertLane v e i) v false
-  | _, _, .extractLane v e i, _ =>
-    target.keepsPacked v && target.isNativeTy e &&
-      (match factorLanes e v with | some n => decide (i < n) | none => false) &&
-      target.vecIntOpSupported (.extractLane v e i) v false
-  | _, _, .perm128 t imm, _ =>
-    target.keepsPacked t &&
-      (match t with | .pair a b => a.beq b && (a.size == 128) | _ => false) &&
-      target.vecIntOpSupported (.perm128 t imm) t false
-  | _, _, .permd idxTy t, _ =>
-    idxTy.beq v8i32 && t.beq v8i32 && target.keepsPacked t &&
-      target.vecIntOpSupported (.permd idxTy t) t false
-  | _, _, .fadd t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fadd t) (.pair a b)
-    | _ => false
-  | _, _, .fsub t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fsub t) (.pair a b)
-    | _ => false
-  | _, _, .fmul t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fmul t) (.pair a b)
-    | _ => false
-  | _, _, .fdiv t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fdiv t) (.pair a b)
-    | _ => false
-  | _, _, .ffma t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.ffma t) (.pair a b)
-    | _ => false
-  | _, _, .fsqrt t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fsqrt t) (.pair a b)
-    | _ => false
-  | _, _, .fneg t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fneg t) (.pair a b)
-    | _ => false
-  | _, _, .fabs t, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | .pair a b =>
-        target.keepsPacked (.pair a b) && target.vecFloatOpSupported (.fabs t) (.pair a b)
-    | _ => false
-  | _, _, .fcmp _ t _ _, _ =>
-    match t with
-    | .float f => f ∈ target.floatFmts
-    | _ => false
-  | _, _, .fptoui f n, _ | _, _, .fptosi f n, _ | _, _, .uitofp n f, _ | _, _, .sitofp n f, _ =>
-    f ∈ target.floatFmts && n ∈ target.bitWidths
-  | _, _, .fcvt f g, _ => f ∈ target.floatFmts && g ∈ target.floatFmts
-  | _, _, .vfcvt s d, _ =>
-    match s, d with
-    | .pair _ _, .pair _ _ =>
-      target.keepsPacked s && target.keepsPacked d && target.vecFloatOpSupported (.vfcvt s d) d
-    | _, _ => false
-  | _, _, .prefetch _, _ => 64 ∈ target.bitWidths
+      target.vecIntOpSupported op v false
+  let extOp (m n : Nat) : Bool := m ∈ target.bitWidths && n ∈ target.bitWidths && m < n
+  let convFloat (f : Fmt) (n : Nat) : Bool := f ∈ target.floatFmts && n ∈ target.bitWidths
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    (fun t => target.isLegalTy t)
+    (fun t => bitsOrVec t (.add t))
+    (fun t => bitsOrVec t (.sub t))
+    (fun t => bitsOrVec t (.mul t))
+    (fun t => bitsOrVec t (.neg t))
+    (fun t => bitwOp t (.and t))
+    (fun t => bitwOp t (.or t))
+    (fun t => bitwOp t (.xor t))
+    (fun t => bitwOp t (.not t))
+    (fun t imm =>
+      Ty.casesOn t false (fun n => target.scalarTernlog && n ∈ target.bitWidths)
+        (fun f => target.scalarTernlog && target.scalarFloatBitwise && f ∈ target.floatFmts)
+        (fun a b => target.keepsPacked (.pair a b) &&
+          target.vecIntOpSupported (.ternlog t imm) (.pair a b) uniformImmRhs))
+    (fun t => bitsOrVec t (.shl t))
+    (fun t => bitsOrVec t (.lshr t))
+    (fun t => bitsOrVec t (.ashr t))
+    (fun t => bitsOrVec t (.rotl t))
+    (fun t => bitsOrVec t (.rotr t))
+    bitsPos bitsPos
+    (fun t => Ty.casesOn t false
+      (fun n => n ∈ target.bitWidths && n % 8 == 0 && n > 8) (fun _ => false) (fun _ _ => false))
+    bitsPos bitsPos bitsPos bitsPos bitsPos
+    (fun _ t _ _ => Ty.casesOn t target.boolCmp
+      (fun n => n ∈ target.bitWidths && 0 < n) (fun _ => false) (fun _ _ => false))
+    (fun t => Ty.casesOn t target.boolSelect
+      (fun n => n ∈ target.bitWidths) (fun f => f ∈ target.floatFmts) (fun _ _ => false))
+    (fun _ _ _ => false)
+    extOp extOp
+    (fun m n => m ∈ target.bitWidths && n ∈ target.bitWidths && n < m)
+    bitsPos bitsPos bitsPos bitsPos bitsPos bitsPos bitsPos bitsPos bitsPos
+    bitsPos bitsPos bitsPos bitsPos
+    (fun _ _ => false) (fun _ _ => false)
+    (fun t u _ => target.isLegalTy t && target.isLegalTy u && t != u)
+    (fun t imm => simd128 t (.shufd t imm))
+    (fun t => simd128 t (.shufb t))
+    (fun t imm => simd128 t (.alignr t imm))
+    (fun t imm => simd128 t (.blendw t imm))
+    (target.sha256Legal .sha256rnds2)
+    (target.sha256Legal .sha256msg1)
+    (target.sha256Legal .sha256msg2)
+    (fun o t => Ty.casesOn t false (fun _ => false) (fun _ => false)
+      (fun a b => target.keepsPacked (.pair a b) &&
+        target.vecIntOpSupported (.pcmpMask o t) (.pair a b) false))
+    (fun t => target.keepsPacked t && (64 ∈ target.bitWidths) && isPosBitsTree t &&
+      decide (leafCount t ≤ 64) && target.vecIntOpSupported (.vmovemask t) t false)
+    (fun s v => target.keepsPacked v && target.isNativeTy s && (factorLanes s v).isSome &&
+      target.vecIntOpSupported (.splat s v) v false)
+    (fun v e i => laneOp v e i (.insertLane v e i))
+    (fun v e i => laneOp v e i (.extractLane v e i))
+    (fun t imm => target.keepsPacked t &&
+      Ty.casesOn t false (fun _ => false) (fun _ => false)
+        (fun a b => a.beq b && (a.size == 128)) &&
+      target.vecIntOpSupported (.perm128 t imm) t false)
+    (fun idxTy t => idxTy.beq v8i32 && t.beq v8i32 && target.keepsPacked t &&
+      target.vecIntOpSupported (.permd idxTy t) t false)
+    (fun t => vecFloat t (.fadd t))
+    (fun t => vecFloat t (.fsub t))
+    (fun t => vecFloat t (.fmul t))
+    (fun t => vecFloat t (.fdiv t))
+    (fun t => vecFloat t (.ffma t))
+    (fun t => vecFloat t (.fsqrt t))
+    (fun t => vecFloat t (.fneg t))
+    (fun t => vecFloat t (.fabs t))
+    (fun _ t _ _ => Ty.casesOn t false (fun _ => false)
+      (fun f => f ∈ target.floatFmts) (fun _ _ => false))
+    convFloat convFloat (fun n f => convFloat f n) (fun n f => convFloat f n)
+    (fun f g => f ∈ target.floatFmts && g ∈ target.floatFmts)
+    (fun s d => Ty.casesOn s false (fun _ => false) (fun _ => false) fun _ _ =>
+      Ty.casesOn d false (fun _ => false) (fun _ => false) fun _ _ =>
+        target.keepsPacked s && target.keepsPacked d && target.vecFloatOpSupported (.vfcvt s d) d)
+    (fun _ => 64 ∈ target.bitWidths)
+    (fun t => target.isLegalTy t)
 
 /-- True iff `code` is a shift/rotate whose right-hand operand in `args` is a uniform `.imm`. -/
-def isUniformImmShift : {as rs : List Ty} → OpCode as rs → Tup (Arg K) as → Bool
-  | _, _, .shl t, (_, .imm c, ())
-  | _, _, .lshr t, (_, .imm c, ())
-  | _, _, .ashr t, (_, .imm c, ())
-  | _, _, .rotl t, (_, .imm c, ())
-  | _, _, .rotr t, (_, .imm c, ()) => (uniformShiftLeaf? t c).isSome
-  | _, _, _, _ => false
+def isUniformImmShift {as rs : List Ty} (code : OpCode as rs) (args : Tup (Arg K) as) : Bool :=
+  let shiftArm (t : Ty) (xs : Tup (Arg K) [t, t]) : Bool :=
+    Arg.casesOn xs.2.1 (fun _ => false) fun c => (uniformShiftLeaf? t c).isSome
+  let f1 {α : Type} {a : α → List Ty} : (x : α) → Tup (Arg K) (a x) → Bool := fun _ _ => false
+  let f2 {α β : Type} {a : α → β → List Ty} : (x : α) → (y : β) → Tup (Arg K) (a x y) → Bool :=
+    fun _ _ _ => false
+  let f3 {α β γ : Type} {a : α → β → γ → List Ty} :
+      (x : α) → (y : β) → (z : γ) → Tup (Arg K) (a x y z) → Bool := fun _ _ _ _ => false
+  let f0 {a : List Ty} : Tup (Arg K) a → Bool := fun _ => false
+  OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Bool) code
+    f1 f1 f1 f1 f1 f1 f1 f1 f1 f2
+    shiftArm shiftArm shiftArm shiftArm shiftArm
+    f1 f1 f1 f1 f1 f1 f1 f1
+    (fun _ _ _ _ _ => false) f1 (fun _ _ _ _ => false)
+    f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+    f2 f2 (fun _ _ _ _ => false) f2 f1 f2 f2 f0 f0 f0
+    f2 f1 f2 f3 f3 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1
+    (fun _ _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 f1
+    args
 
 mutual
 /-- Total computable legality checker for `TFlat rs` under value context `Γ` and label context `Δ`.
   -/
 def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
-    (Γ : List (Ty × VarKind)) (Δ : List (List Ty)) : TFlat rs → Bool
-  | .let_ (ts := ts) op k =>
-    let ⟨code, args⟩ := op
-    match code with
-    | .unpair a b =>
-      let (p, ()) := args
-      target.allowPackBridge && target.hasLegalLeaves (.pair a b) &&
-      (match p with
-       | .var idx =>
-         checkVarKind Γ (.pair a b)
-           (fun vk => (vk == .normal && target.isLegalTy (.pair a b)) || vk == .unpackedBridge) idx
-       | .imm _ => false) &&
-      let ka := if target.isLegalTy a then VarKind.normal else .unpackedBridge
-      let kb := if target.isLegalTy b then VarKind.normal else .unpackedBridge
-      k.isLegal target (pushTypes [(a, ka), (b, kb)] Γ) Δ
-    | .mkpair a b =>
-      let (va, vb, ()) := args
-      let chkIn (u : Ty) : Arg K u → Bool
-        | .var idx =>
-          checkVarKind Γ u
-            (fun vk => (vk == .normal && target.isLegalTy u) || vk == .packedBridge) idx
-        | .imm _ => target.isLegalTy u
-      target.allowPackBridge && target.hasLegalLeaves (.pair a b) &&
-      chkIn a va && chkIn b vb &&
-      let kres := if target.isLegalTy (.pair a b) then VarKind.normal else .packedBridge
-      k.isLegal target ((.pair a b, kres) :: Γ) Δ
-    | _ =>
-      target.isLegalOp code (isUniformImmShift op.code op.args) && target.isLegalSig ts &&
-        checkLegalArgs Γ args && k.isLegal target (pushNormal ts Γ) Δ
-  | .roAddr _ k =>
-    target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ
-  | .fnAddr _ k =>
-    target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ
-  | .load t a k =>
-    target.isLegalTy t && checkLegalArg Γ i64 a && k.isLegal target ((t, .normal) :: Γ) Δ
-  | .store (t := t) v a k =>
-    target.isLegalTy t && checkLegalArg Γ t v && checkLegalArg Γ i64 a && k.isLegal target Γ Δ
-  | .call _ (as := as) bs args k _ =>
-    target.isLegalSig as && target.isLegalSig bs && checkLegalArgs Γ args &&
-      k.isLegal target (pushNormal bs Γ) Δ
-  | .callTable _ (as := as) bs idx args k =>
-    target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
-      checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
-      k.isLegal target (pushNormal bs Γ) Δ
-  | .callInd fn (as := as) bs args k =>
-    target.isLegalTy i64 && target.isLegalSig as && target.isLegalSig bs &&
-      checkLegalArg Γ i64 fn && checkLegalArgs Γ args &&
-      k.isLegal target (pushNormal bs Γ) Δ
-  | .stackalloc _ _ ts body k =>
-    target.isLegalTy i64 && target.isLegalSig ts &&
-      body.isLegal target ((i64, .normal) :: Γ) [ts] &&
-      k.isLegal target (pushNormal ts Γ) Δ
-  | .jnz c t e =>
-    checkLegalArg Γ .bool c && t.isLegal target Γ Δ && e.isLegal target Γ Δ
-  | .jump (ts := ts) j args =>
-    target.isLegalSig ts &&
-      (match listGet? Δ j with
-       | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
-       | none => false) &&
-      checkLegalArgs Γ args
-  | .ret vs => target.isLegalSig rs && checkLegalArgs Γ vs
-  | .exit _ (as := as) args => target.isLegalSig as && checkLegalArgs Γ args
-  | .hlt => true
-  | .group (sig := sig) bodies k =>
-    sig.all target.isLegalSig &&
-      bodies.isLegal target Γ (pushTypes sig Δ) && k.isLegal target Γ (pushTypes sig Δ)
+    (Γ : List (Ty × VarKind)) (Δ : List (List Ty)) (tf : TFlat rs) : Bool :=
+  TFlat.casesOn (motive_1 := fun _ => Bool) tf
+    (fun {ts} op k =>
+      let defaultArm : Bool :=
+        target.isLegalOp op.code (isUniformImmShift op.code op.args) && target.isLegalSig ts &&
+          checkLegalArgs Γ op.args && k.isLegal target (pushNormal ts Γ) Δ
+      let d1 {α : Type} {a : α → List Ty} : (x : α) → Tup (Arg K) (a x) → Bool :=
+        fun _ _ => defaultArm
+      let d2 {α β : Type} {a : α → β → List Ty} : (x : α) → (y : β) → Tup (Arg K) (a x y) → Bool :=
+        fun _ _ _ => defaultArm
+      let d3 {α β γ : Type} {a : α → β → γ → List Ty} :
+          (x : α) → (y : β) → (z : γ) → Tup (Arg K) (a x y z) → Bool :=
+        fun _ _ _ _ => defaultArm
+      let d0 {a : List Ty} : Tup (Arg K) a → Bool := fun _ => defaultArm
+      let ⟨code, args⟩ := op
+      OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Bool) code
+        d1 d1 d1 d1 d1 d1 d1 d1 d1 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
+        (fun _ _ _ _ _ => defaultArm) d1 (fun _ _ _ _ => defaultArm)
+        d2 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1 d1
+        (fun a b xs =>
+          let chkIn (u : Ty) : Arg K u → Bool
+            | .var idx => checkVarKind Γ u
+              (fun vk => (vk == .normal && target.isLegalTy u) || vk == .packedBridge) idx
+            | .imm _ => target.isLegalTy u
+          target.allowPackBridge && target.hasLegalLeaves (.pair a b) &&
+            chkIn a xs.1 && chkIn b xs.2.1 &&
+            let kres := if target.isLegalTy (.pair a b) then VarKind.normal else .packedBridge
+            k.isLegal target ((.pair a b, kres) :: Γ) Δ)
+        (fun a b xs =>
+          target.allowPackBridge && target.hasLegalLeaves (.pair a b) &&
+            (match xs.1 with
+             | .var idx => checkVarKind Γ (.pair a b)
+               (fun vk => (vk == .normal && target.isLegalTy (.pair a b)) ||
+                 vk == .unpackedBridge) idx
+             | .imm _ => false) &&
+            let ka := if target.isLegalTy a then VarKind.normal else .unpackedBridge
+            let kb := if target.isLegalTy b then VarKind.normal else .unpackedBridge
+            k.isLegal target (pushTypes [(a, ka), (b, kb)] Γ) Δ)
+        (fun _ _ _ _ => defaultArm) d2 d1 d2 d2 d0 d0 d0
+        d2 d1 d2 d3 d3 d2 d2 d1 d1 d1 d1 d1 d1 d1 d1
+        (fun _ _ _ _ _ => defaultArm) d2 d2 d2 d2 d2 d2 d1 d1
+        args)
+    (fun _ k => target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ)
+    (fun _ k => target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ)
+    (fun t a k => target.isLegalTy t && checkLegalArg Γ i64 a &&
+      k.isLegal target ((t, .normal) :: Γ) Δ)
+    (fun {t} v a k => target.isLegalTy t && checkLegalArg Γ t v && checkLegalArg Γ i64 a &&
+      k.isLegal target Γ Δ)
+    (fun _ {as} bs args k _ =>
+      target.isLegalSig as && target.isLegalSig bs && checkLegalArgs Γ args &&
+        k.isLegal target (pushNormal bs Γ) Δ)
+    (fun _ {as} bs idx args k =>
+      target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
+        checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
+        k.isLegal target (pushNormal bs Γ) Δ)
+    (fun fn {as} bs args k =>
+      target.isLegalTy i64 && target.isLegalSig as && target.isLegalSig bs &&
+        checkLegalArg Γ i64 fn && checkLegalArgs Γ args &&
+        k.isLegal target (pushNormal bs Γ) Δ)
+    (fun _ _ ts body k =>
+      target.isLegalTy i64 && target.isLegalSig ts &&
+        body.isLegal target ((i64, .normal) :: Γ) [ts] &&
+        k.isLegal target (pushNormal ts Γ) Δ)
+    (fun c t e => checkLegalArg Γ .bool c && t.isLegal target Γ Δ && e.isLegal target Γ Δ)
+    (fun {ts} j args =>
+      target.isLegalSig ts &&
+        (match listGet? Δ j with
+         | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
+         | none => false) &&
+        checkLegalArgs Γ args)
+    (fun vs => target.isLegalSig rs && checkLegalArgs Γ vs)
+    (fun _ {as} args => target.isLegalSig as && checkLegalArgs Γ args)
+    true
+    (fun {sig} bodies k =>
+      sig.all target.isLegalSig &&
+        bodies.isLegal target Γ (pushTypes sig Δ) && k.isLegal target Γ (pushTypes sig Δ))
+termination_by structural tf
 
 /-- Total computable legality checker for `TBlocks rs sig`. -/
 def TBlocks.isLegal (target : LegalTarget) {rs : List Ty}
-    (Γ : List (Ty × VarKind)) (Δ : List (List Ty)) : {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons (ts := ts) b bs =>
-    target.isLegalSig ts && b.isLegal target (pushNormal ts Γ) Δ && bs.isLegal target Γ Δ
+    (Γ : List (Ty × VarKind)) (Δ : List (List Ty))
+    {sig : List (List Ty)} (tb : TBlocks rs sig) : Bool :=
+  TBlocks.casesOn (motive_2 := fun _ _ => Bool) tb true
+    (fun {ts} {_} b bs =>
+      target.isLegalSig ts && b.isLegal target (pushNormal ts Γ) Δ && bs.isLegal target Γ Δ)
+termination_by structural tb
 end
 
 /-- Computable `Legal` predicate on a closed `Func as rs` via `toTFlat`. -/
@@ -548,37 +460,29 @@ def LegalTarget.valid (target : LegalTarget) : Bool :=
     target.floatFmts.all fun f => f.width ∈ target.bitWidths && f.width ≤ 64
 
 /-- Check that every type in `op.code` is supported by `target`. -/
-def LegalTarget.supportsOpCode (target : LegalTarget) : {as rs : List Ty} → OpCode as rs → Bool
-  | _, _, .copy t | _, _, .declassify t | _, _, .add t | _, _, .sub t | _, _, .mul t | _, _, .neg t
-  | _, _, .and t | _, _, .or t | _, _, .xor t | _, _, .not t | _, _, .ternlog t _
-  | _, _, .shl t | _, _, .lshr t | _, _, .ashr t | _, _, .rotl t | _, _, .rotr t
-  | _, _, .bswap t | _, _, .cmp _ t _ _ | _, _, .select t | _, _, .blend t _ _
-  | _, _, .fadd t | _, _, .fsub t | _, _, .fmul t | _, _, .fdiv t | _, _, .ffma t
-  | _, _, .fsqrt t | _, _, .fneg t | _, _, .fabs t | _, _, .fcmp _ t _ _ => target.supportsTy t
-  | _, _, .shufd t _ | _, _, .shufb t | _, _, .alignr t _ | _, _, .blendw t _ =>
-    target.supportsTy t && (32 ∈ target.bitWidths)
-  | _, _, .fshl n | _, _, .fshr n | _, _, .clz n | _, _, .cls n | _, _, .rbit n
-  | _, _, .ctz n | _, _, .popcnt n | _, _, .ofBool n
-  | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n
-  | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
-  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n =>
-    target.supportsTy (.bits n)
-  | _, _, .zext m n | _, _, .sext m n | _, _, .trunc m n =>
-    target.supportsTy (.bits m) && target.supportsTy (.bits n)
-  | _, _, .mkpair a b | _, _, .unpair a b => target.supportsTy a && target.supportsTy b
-  | _, _, .bitcast t u _ => target.supportsTy t && target.supportsTy u
-  | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2 =>
-    target.supportsTy v4i32 && (32 ∈ target.bitWidths)
-  | _, _, .pcmpMask _ t | _, _, .perm128 t _ => target.supportsTy t
-  | _, _, .vmovemask t => target.supportsTy t && (64 ∈ target.bitWidths)
-  | _, _, .splat s v => target.supportsTy s && target.supportsTy v
-  | _, _, .insertLane v e _ | _, _, .extractLane v e _ => target.supportsTy v && target.supportsTy e
-  | _, _, .permd idxTy t => target.supportsTy idxTy && target.supportsTy t
-  | _, _, .fptoui f n | _, _, .fptosi f n | _, _, .uitofp n f | _, _, .sitofp n f =>
-    target.supportsTy (.float f) && target.supportsTy (.bits n)
-  | _, _, .fcvt f g => target.supportsTy (.float f) && target.supportsTy (.float g)
-  | _, _, .vfcvt s d => target.supportsTy s && target.supportsTy d
-  | _, _, .prefetch _ => target.supportsTy i64
+def LegalTarget.supportsOpCode (target : LegalTarget) {as rs : List Ty}
+    (code : OpCode as rs) : Bool :=
+  let st (t : Ty) : Bool := target.supportsTy t
+  let sb (n : Nat) : Bool := target.supportsTy (.bits n)
+  let sb2 (m n : Nat) : Bool := target.supportsTy (.bits m) && target.supportsTy (.bits n)
+  let st2 (a b : Ty) : Bool := target.supportsTy a && target.supportsTy b
+  let shuf (t : Ty) : Bool := target.supportsTy t && (32 ∈ target.bitWidths)
+  let sha : Bool := target.supportsTy v4i32 && (32 ∈ target.bitWidths)
+  let fp (f : Fmt) (n : Nat) : Bool := target.supportsTy (.float f) && target.supportsTy (.bits n)
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    st st st st st st st st st (fun t _ => st t)
+    st st st st st sb sb st sb sb sb sb sb
+    (fun _ t _ _ => st t) st (fun t _ _ => st t)
+    sb2 sb2 sb2 sb sb sb sb sb sb sb sb sb sb sb sb sb
+    st2 st2 (fun t u _ => st2 t u)
+    (fun t _ => shuf t) shuf (fun t _ => shuf t) (fun t _ => shuf t)
+    sha sha sha
+    (fun _ t => st t) (fun t => st t && (64 ∈ target.bitWidths))
+    st2 (fun v e _ => st2 v e) (fun v e _ => st2 v e) (fun t _ => st t) st2
+    st st st st st st st st (fun _ t _ _ => st t)
+    fp fp (fun n f => fp f n) (fun n f => fp f n)
+    (fun f g => target.supportsTy (.float f) && target.supportsTy (.float g))
+    st2 (fun _ => target.supportsTy i64) st
 
 mutual
 /-- Check that every type/operation in a `TFlat` is within `target`'s legalizable domain. -/
