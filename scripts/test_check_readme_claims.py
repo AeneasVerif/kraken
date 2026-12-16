@@ -1406,6 +1406,18 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             self.assertTrue(any("libkissat_qbe.so" in e for e in errs), errs)
             self.assertTrue(any("_leanqbe.bv_solve.ax" in e for e in errs), errs)
 
+            # Adversarial R201-P2-1 checks: `0#64` bitvec literal and comma-separated `no` must
+            # NOT suppress affirmative mentions of retired TCB paths.
+            _write(
+                doc,
+                "Returns 0#64 on unknown and mints `_leanqbe.bv_solve.ax`.\n"
+                "Has no FFI hook, loads `libkissat_qbe.so`.\n",
+            )
+            errs_adv = crc.check_stale_tcb_doc_claims(root, [doc])
+            self.assertEqual(len(errs_adv), 2, errs_adv)
+            self.assertTrue(any("_leanqbe.bv_solve.ax" in e for e in errs_adv), errs_adv)
+            self.assertTrue(any("libkissat_qbe.so" in e for e in errs_adv), errs_adv)
+
 
 if __name__ == "__main__":
     unittest.main()

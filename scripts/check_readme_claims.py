@@ -174,7 +174,8 @@ _RETIRED_TCB_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 _RETIRED_TCB_NEGATION_RE = re.compile(
-    r"\b(?:zero|no|0|retired|removed|eliminated|without|never|formerly)\b",
+    r"(?:\b(?:zero|no|retired|removed|eliminated|without|never|formerly)\b"
+    r"|(?<![A-Za-z0-9_#])0(?![A-Za-z0-9_#]))",
     re.IGNORECASE,
 )
 _DUAL_STACK_RE = re.compile(
@@ -1661,9 +1662,9 @@ def check_stale_tcb_doc_claims(root: Path, doc_paths: list[Path]) -> list[str]:
         text = doc_path.read_text(encoding="utf-8")
         for label, pat in _RETIRED_TCB_DOC_TERMS:
             for m in pat.finditer(text):
-                prefix = text[max(0, m.start() - 48) : m.start()]
-                # Scope negation check to the current clause/sentence (handling line wraps).
-                clause = re.split(r"[.;!?]", prefix)[-1]
+                prefix = text[max(0, m.start() - 32) : m.start()]
+                # Scope negation check to the immediate clause (rejecting cross-comma / cross-sentence leakage).
+                clause = re.split(r"[.;!?,(:]", prefix)[-1]
                 if _RETIRED_TCB_NEGATION_RE.search(clause):
                     continue
                 lineno = text.count("\n", 0, m.start()) + 1
@@ -1978,16 +1979,6 @@ def run_checks(
             )
             errors.extend(check_forbidden_doc_terms(root, doc_targets))
             errors.extend(
-                check_stale_tcb_doc_claims(
-                    root,
-                    [
-                        *doc_targets,
-                        root / "docs" / "details_and_claims.md",
-                        root / "bv_decide_qbe" / "README.md",
-                    ],
-                )
-            )
-            errors.extend(
                 check_readme_stack_bounds(
                     root, readme_path, readme_text, _stripped_cache=stripped_cache
                 )
@@ -1997,7 +1988,8 @@ def run_checks(
             if readme_path.exists()
             else None
         )
-        for md_path in _iter_repo_markdown_files(root):
+        repo_md_paths = list(_iter_repo_markdown_files(root))
+        for md_path in repo_md_paths:
             if (
                 readme_real is not None
                 and resolve_cache.resolve_in_root(os.fspath(md_path))[0] == readme_real
@@ -2011,6 +2003,17 @@ def run_checks(
                     _resolve_cache=resolve_cache,
                 )
             )
+        claims_dir = root / "LeanQbe" / "Claims"
+        claims_lean_paths = (
+            sorted(claims_dir.rglob("*.lean")) if claims_dir.is_dir() else []
+        )
+        stale_tcb_targets = [
+            *([readme_path] if readme_path.is_file() else []),
+            *manifest_files,
+            *repo_md_paths,
+            *claims_lean_paths,
+        ]
+        errors.extend(check_stale_tcb_doc_claims(root, stale_tcb_targets))
         require_v2 = int(manifest.get("schema_version", 1)) >= 2
         errors.extend(
             check_manifest_claims(
