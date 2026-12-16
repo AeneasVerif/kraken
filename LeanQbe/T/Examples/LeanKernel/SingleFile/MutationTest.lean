@@ -768,6 +768,7 @@ structure SfModeVCbQuery where
   S_std3 : Spec [i64, i64, i64] [i32]
   S_pin : Spec [i64, i64, i64, i64] [i32]
   S_mkExp : Spec [i64, i64, i64] [i64]
+  S_fp : Spec [i64, i64, i64, i64, i64] [i32]
   S_sync : Spec [i64, i64] []
   S_mal : Spec [i64, i64] [i64]
   S_free : Spec [i64, i64] []
@@ -777,11 +778,12 @@ structure SfModeVCbQuery where
   S_deq : Spec [i64, i64, i64] [i32]
   S_dec : Spec [i64, i64] [i32]
   hMono : SpecMono S_recog ∧ SpecMono S_std3 ∧ SpecMono S_pin ∧ SpecMono S_mkExp ∧
-    SpecMono S_sync ∧ SpecMono S_mal ∧ SpecMono S_free ∧ SpecMono S_tcInit ∧
+    SpecMono S_fp ∧ SpecMono S_sync ∧ SpecMono S_mal ∧ SpecMono S_free ∧ SpecMono S_tcInit ∧
     SpecMono S_tcDest ∧ SpecMono S_chk ∧ SpecMono S_deq ∧ SpecMono S_dec
   hHas : Γ₀.Has "lk_ro_recognize_wp_trigger" S_recog ∧
     Γ₀.Has "lk_sf_check_expr_std3" S_std3 ∧ Γ₀.Has "lk_sf_verify_env_pinned" S_pin ∧
-    Γ₀.Has "lk_sf_mk_expected_cs_type" S_mkExp ∧ Γ₀.Has "lk_sf_sync_ctx_env" S_sync ∧
+    Γ₀.Has "lk_sf_mk_expected_cs_type" S_mkExp ∧
+    Γ₀.Has "lk_env_const_proof_fastpath" S_fp ∧ Γ₀.Has "lk_sf_sync_ctx_env" S_sync ∧
     Γ₀.Has "c0_mheap_malloc" S_mal ∧ Γ₀.Has "c0_mheap_free" S_free ∧
     Γ₀.Has "lk_tc_init" S_tcInit ∧ Γ₀.Has "lk_tc_destroy" S_tcDest ∧
     Γ₀.Has "lk_list_nil" lkSfListNilSpec ∧ Γ₀.Has "lk_tc_check" S_chk ∧
@@ -795,7 +797,7 @@ structure SfModeVCbQuery where
     lkCps S_pin (rt, envPtr, pinsPtr, numPins, ()) (fun (pinOk, ()) m3 =>
       P_mem m3 ∧ (pinOk ≠ 0#32 → pinnedOk)) m2
   hTcRun : ∀ m3, P_mem m3 →
-    lkSfModeVCheckProofSpec S_mkExp S_sync S_mal S_free S_tcInit S_tcDest S_chk S_deq S_dec
+    lkSfModeVCheckProofSpec S_mkExp S_fp S_sync S_mal S_free S_tcInit S_tcDest S_chk S_deq S_dec
       (rt, wctx, cbCtx, ()) m3 (fun (ok, ()) _ => ok ≠ 0#32 → typedOk) (fun _ _ _ _ => False)
 
 /-- **Honest Compiled-C0 Soundness Predicate (`LkSfModeVCbSound`):**
@@ -999,6 +1001,8 @@ theorem mutLivePsi_disjoint (extraCond : Prop) : CodeSpecDisjoint (mutLivePsi ex
       fun _ m Q _ => Q (pinOk, ()) m
   | "lk_sf_mk_expected_cs_type", [.bits 64, .bits 64, .bits 64], [.bits 64] =>
       fun _ m Q _ => Q (mutExpTyPtr, ()) m
+  | "lk_env_const_proof_fastpath", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      fun _ m Q _ => Q (0#32, ()) m
   | "lk_sf_sync_ctx_env", [.bits 64, .bits 64], [] => fun _ m Q _ => Q () m
   | "c0_mheap_malloc", [.bits 64, .bits 64], [.bits 64] => fun _ m Q _ => Q (mutTcRawPtr, ()) m
   | "c0_mheap_free", [.bits 64, .bits 64], [] => fun _ m Q _ => Q () m
@@ -1072,7 +1076,8 @@ private theorem mut_check_proof_spec (deqOk trigKind : BitVec 32) (scrL fuelV : 
     {Q : Post [i32]}
     (hq : Q (if deqOk = 1#32 then 1#32 else 0#32, ()) (mutModeVMem trigKind scrL fuelV)) :
     lkSfModeVCheckProofSpec
-      (fun _ m Q _ => Q (mutExpTyPtr, ()) m) (fun _ m Q _ => Q () m)
+      (fun _ m Q _ => Q (mutExpTyPtr, ()) m) (fun _ m Q _ => Q (0#32, ()) m)
+      (fun _ m Q _ => Q () m)
       (fun _ m Q _ => Q (mutTcRawPtr, ()) m) (fun _ m Q _ => Q () m)
       (fun _ m Q _ => Q () m) (fun _ m Q _ => Q () m)
       (fun _ m Q _ => Q (mutInfTyPtr, ()) m) (fun _ m Q _ => Q (deqOk, ()) m)
@@ -1083,6 +1088,8 @@ private theorem mut_check_proof_spec (deqOk trigKind : BitVec 32) (scrL fuelV : 
   unfold lkSfModeVCheckProofSpec
   refine ⟨mutEnvPtr, mutTrigPtr, _, (by unfold lkSfModeVCtxMem at hm; framecalc using hm), ?_⟩
   dsimp only [lkCps]; rw [ite_eq_right (by unfold mutExpTyPtr; decide)]
+  refine ⟨mutProofExprPtr, _, (by unfold lkSfWpTriggerMem at hm; framecalc using hm), ?_⟩
+  rw [ite_eq_right (by decide)]
   refine ⟨mutTcStPtr, _, (by unfold lkSfModeVCtxMem at hm; framecalc using hm), ?_⟩
   rw [ite_eq_right (by unfold mutTcRawPtr; decide)]
   refine ⟨0#64, 0#64, _, (by unfold lkSfModeVCtxMem at hm; framecalc using hm), ?_⟩
@@ -1112,16 +1119,18 @@ private theorem mut_exec_fires (stdOk pinOk : BitVec 32) (trigKind : BitVec 32)
     _ (mutModeVMem trigKind scrL fuelV) _ _ ?_
   unfold lkSfModeVExecSpec lkCps wpRoIndNoExit
   refine lk_sf_mode_v_check_proof_wp RoState.empty Γ₀ Ψ
-    (S_mkExp := fun _ m Q _ => Q (mutExpTyPtr, ()) m) (S_sync := fun _ m Q _ => Q () m)
+    (S_mkExp := fun _ m Q _ => Q (mutExpTyPtr, ()) m)
+    (S_fp := fun _ m Q _ => Q (0#32, ()) m) (S_sync := fun _ m Q _ => Q () m)
     (S_mal := fun _ m Q _ => Q (mutTcRawPtr, ()) m) (S_free := fun _ m Q _ => Q () m)
     (S_tcInit := fun _ m Q _ => Q () m) (S_tcDest := fun _ m Q _ => Q () m)
     (S_chk := fun _ m Q _ => Q (mutInfTyPtr, ()) m) (S_deq := fun _ m Q _ => Q (1#32, ()) m)
     (S_dec := fun _ m Q _ => Q (0#32, ()) m)
-    (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _)
+    (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _)
     (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _) (mut_det_mono _)
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
     (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ (mutModeVMem trigKind scrL fuelV) _ _ ?_
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+    _ (mutModeVMem trigKind scrL fuelV) _ _ ?_
   exact mut_check_proof_spec 1#32 trigKind scrL fuelV (by
     simp only [↓reduceIte, show (1#32 : BitVec 32) ≠ 0#32 by decide]
     exact mut_run_jit_fires stdOk pinOk 1#32 trigKind scrL fuelV hex)
@@ -1156,17 +1165,18 @@ private def mkMutQuery (stdOk pinOk deqOk trigKind : BitVec 32)
     hm ▸ mutModeVMem_ctrlMem trigKind (BitVec.ofNat 64 scrLen) (BitVec.ofNat 64 fuel)
   S_recog := fun _ m Q _ => Q (0#32, ()) m; S_std3 := fun _ m Q _ => Q (stdOk, ()) m
   S_pin := fun _ m Q _ => Q (pinOk, ()) m; S_mkExp := fun _ m Q _ => Q (mutExpTyPtr, ()) m
+  S_fp := fun _ m Q _ => Q (0#32, ()) m
   S_sync := fun _ m Q _ => Q () m; S_mal := fun _ m Q _ => Q (mutTcRawPtr, ()) m
   S_free := fun _ m Q _ => Q () m; S_tcInit := fun _ m Q _ => Q () m
   S_tcDest := fun _ m Q _ => Q () m; S_chk := fun _ m Q _ => Q (mutInfTyPtr, ()) m
   S_deq := fun _ m Q _ => Q (deqOk, ()) m; S_dec := fun _ m Q _ => Q (0#32, ()) m
-  hMono := ⟨mut_det_mono _, mut_det_mono _, mut_det_mono _, mut_det_mono _,
+  hMono := ⟨mut_det_mono _, mut_det_mono _, mut_det_mono _, mut_det_mono _, mut_det_mono _,
     mut_det_mono _, mut_det_mono _, mut_det_mono _, mut_det_mono _,
     mut_det_mono _, mut_det_mono _, mut_det_mono _, mut_det_mono _⟩
   hHas := ⟨fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ _ _ h => h,
     fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ _ _ h => h,
     fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ _ _ h => h, fun _ _ _ _ h => h,
-    fun _ _ _ _ h => h⟩
+    fun _ _ _ _ h => h, fun _ _ _ _ h => h⟩
   hRecogRun := ⟨rfl, rfl⟩
   hStd3Run := fun _ hm => ⟨hm, hStd3Snd⟩
   hPinRun := fun _ hm => ⟨hm, hPinSnd⟩
@@ -1188,9 +1198,9 @@ private theorem sfModeVCb_fail_closed_of_query (q : SfModeVCbQuery)
   let Ψ0 : CodeSpecEnv := fun _ _ _ _ _ _ _ => False
   have ⟨hRtNz, hWctxNz, hCbCtxNz, hENz, hEnvNz, hTcStNz, hCfgNz, hTrBufNz, hJitNz, hProdMkNz⟩ :=
     q.hNz
-  have ⟨hRecogM, hStd3M, hPinM, hMkExpM, hSyncM, hMalM, hFreeM, hTcInitM, hTcDestM, hChkM, hDeqM,
-    hDecM⟩ := q.hMono
-  have ⟨hRecog, hStd3, hPin, hMkExp, hSync, hMal, hFree, hTcInit, hTcDest, hNil, hChk, hDeq,
+  have ⟨hRecogM, hStd3M, hPinM, hMkExpM, hFpM, hSyncM, hMalM, hFreeM, hTcInitM, hTcDestM, hChkM,
+    hDeqM, hDecM⟩ := q.hMono
+  have ⟨hRecog, hStd3, hPin, hMkExp, hFp, hSync, hMal, hFree, hTcInit, hTcDest, hNil, hChk, hDeq,
     hDec⟩ := q.hHas
   refine lk_sf_mode_v_cb_wp q.ro (sfModeVEnv q.ro q.Γ₀ Ψ0) Ψ0
     (S_recog := q.S_recog)
@@ -1254,8 +1264,9 @@ private theorem sfModeVCb_fail_closed_of_query (q : SfModeVCbQuery)
           (sfModeVEnvL1_has_chk q.ro q.Γ₀ Ψ0) (sfModeVEnvL1_has_jit q.ro q.Γ₀ Ψ0) _ m3 _ _ ?_
         unfold lkSfModeVExecSpec lkCps wpRoIndNoExit
         have hChkRun := lk_sf_mode_v_check_proof_wp q.ro q.Γ₀ Ψ0
-          hMkExpM hSyncM hMalM hFreeM hTcInitM hTcDestM hChkM hDeqM hDecM
-          hMkExp hSync hMal hFree hTcInit hTcDest hNil hChk hDeq hDec _ m3 _ _ (q.hTcRun m3 hp3)
+          hMkExpM hFpM hSyncM hMalM hFreeM hTcInitM hTcDestM hChkM hDeqM hDecM
+          hMkExp hFp hSync hMal hFree hTcInit hTcDest hNil hChk hDeq hDec _ m3 _ _
+          (q.hTcRun m3 hp3)
         refine wpRoInd_mono (fun ⟨ok, ⟨⟩⟩ _ hOk => ?_) (fun _ _ _ _ g => g) _ _ hChkRun
         dsimp only
         by_cases hok0 : ok = 0#32

@@ -43,7 +43,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`, **ZERO runtime `Spill`**,
 **ZERO re-lowering**, **ZERO `UpstreamEnv`**, **ZERO mock `NativeSem`**, **ZERO duplicated code**:
-1. Combines all 2-pass non-reentrant dual-budget SingleFile DAG certificates (`862` fns) on ONE
+1. Combines all 2-pass non-reentrant dual-budget SingleFile DAG certificates (`900` fns) on ONE
    single machine-code stream:
    - Pass 1 (`Plain`, `hooks == NULL`): `L1` SWAR (`≤ 1280`, `lk_sf_corevm_exec_cb ≤ 1024`) ->
      `L1bPlain` (`indBudget := 0`, `≤ 1536`, same `AllCode`) -> `L2Plain` (`sccB := 6144`,
@@ -145,7 +145,7 @@ private theorem lkSfModeVArm64Mod_fns_eq :
     lkSfModeVMod.fns = lkSfModeVArm64AllFlat.map TFlatFn.toFn :=
   lkSfModeVArm64MatMod_fns_eq.symm.trans lkSfModeVArm64MatMod_fns_flat_eq
 
-theorem lkSfRtArm64_len : lkSfRtLiveSwarMod.fns.length = 555 := by
+theorem lkSfRtArm64_len : lkSfRtLiveSwarMod.fns.length = 593 := by
   rw [lkSfRtArm64Mod_fns_eq, List.length_map]; t_kernel_rfl
 
 theorem lkSfAccArm64_len : lkSfAccHookMod.fns.length = 13 := by
@@ -704,7 +704,7 @@ theorem lkSfAdArm64_all_fnSpecGen
 
 /-! ## 4. Unified Certified Code Stream, `LkSf5StageCompiled` & REAL `byteSemRoRel` Realization -/
 
-/-- Complete certified AArch64 SingleFile directive stream (`862` fns across all 5 stages). -/
+/-- Complete certified AArch64 SingleFile directive stream (`900` fns across all 5 stages). -/
 @[expose] def lkSfArm64AllCode : List armTarget.Directive :=
   lkSfRtArm64AllCode ++ lkSfAccArm64AllCode ++ lkSfTcArm64AllCode ++
   lkSfIndArm64AllCode ++ lkSfAdArm64AllCode
@@ -1338,7 +1338,7 @@ theorem lkSfArm64_ext2Plain_eq :
   hExt3bDisj := lkSfArm64_ext3b_disj
 
 /-- Witness that `assembleArm64RoCodeImage` succeeded on the complete certified AArch64 SingleFile
-directive stream (`862` fns) exporting all `31` `lkSfRoExports` (`20` public entrypoints + all `13`
+directive stream (`900` fns) exporting all `31` `lkSfRoExports` (`20` public entrypoints + all `13`
 `.fnAddr` callbacks), empty `.rodata`, and `checkSfCbOffsetsPos img = true`. -/
 @[expose] def lkSfArm64Built (img : RoCodeImage) (ablob : Arm64.AsmV2.Arm64RoBlob) : Prop :=
   Arm64.Native.assembleArm64RoCodeImage lkSfRoExports lkSfArm64AllCode [] = .ok (img, ablob) ∧
@@ -1365,7 +1365,7 @@ theorem lkSfArm64_codeSpecOk_modeV {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm6
   lkSf_codeSpecOk_modeV
 
 /-- **Master AArch64 2-Pass 5-Stage `RealizationRoAt Arm64.Native.byteSemRoRel` Builder**:
-realizes Pass 1 (`Plain`) + Pass 2 (`Mode-V`) on the SAME assembled `RoCodeImage` (`862` fns,
+realizes Pass 1 (`Plain`) + Pass 2 (`Mode-V`) on the SAME assembled `RoCodeImage` (`900` fns,
 `lkSfRoExports` exporting all `13` `.fnAddr` callbacks!) onto REAL `Arm64.Native.byteSemRoRel`
 (`<= std3`, `0` mock `NativeSem`, `0` `UpstreamEnv`)! -/
 @[expose] noncomputable def lkSfArm64RealizationRoAt
