@@ -500,7 +500,14 @@ private def decVal (toks : Array String) (pos : Nat) : LcVal × Nat :=
   | "ub" => let (x, p) := decNat toks p; (.unbox x, p)
   | _ => let (x, p) := decNat toks p; (.isShared x, p)
 
-mutual
+private def decAlts (decOne : Nat → LcCode × Nat) (toks : Array String) (pos : Nat) :
+    Nat → Array (LcPat × LcCode) → List (LcPat × LcCode) × Nat
+  | 0, acc => (acc.toList, pos)
+  | cnt + 1, acc =>
+    let (pat, p) := decPat toks pos
+    let (code, p) := decOne p
+    decAlts decOne toks p cnt (acc.push (pat, code))
+
 private def decCodeChain (toks : Array String) (pos : Nat) :
     Nat → Array (LcCode → LcCode) → LcCode × Nat
   | 0, acc => (acc.foldr (· ·) .unreach, pos)
@@ -514,7 +521,7 @@ private def decCodeChain (toks : Array String) (pos : Nat) :
       (acc.foldr (· ·) (.jmp j a), p)
     | "cs" =>
       let (x, p) := decNat toks p; let (n, p) := decNat toks p
-      let (alts, p) := decAlts toks p n fuel #[]
+      let (alts, p) := decAlts (fun p' => decCodeChain toks p' fuel #[]) toks p n #[]
       (acc.foldr (· ·) (.cases x alts), p)
     | "let" =>
       let (x, p) := decNat toks p; let (ty, p) := decTy toks p
@@ -547,17 +554,6 @@ private def decCodeChain (toks : Array String) (pos : Nat) :
       let (x, p) := decNat toks p
       decCodeChain toks p fuel (acc.push (.del x))
     | _ => (acc.foldr (· ·) .unreach, p)
-termination_by fuel _ => (fuel, 0)
-
-private def decAlts (toks : Array String) (pos : Nat) :
-    Nat → Nat → Array (LcPat × LcCode) → List (LcPat × LcCode) × Nat
-  | 0, _, acc => (acc.toList, pos)
-  | cnt + 1, fuel, acc =>
-    let (pat, p) := decPat toks pos
-    let (code, p) := decCodeChain toks p fuel #[]
-    decAlts toks p cnt fuel (acc.push (pat, code))
-termination_by cnt fuel _ => (fuel, cnt + 1)
-end
 
 private def decDecl (toks : Array String) (pos : Nat) : LcDecl × Nat :=
   let (name, p) := decStr toks pos
