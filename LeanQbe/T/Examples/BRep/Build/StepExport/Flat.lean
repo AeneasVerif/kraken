@@ -16,8 +16,8 @@ meta import LeanQbe.T.Examples.BRep.Src.StepExport
 # Materialized `TFlatFn` Slices for `brepStepExportMod` (`BRepStepExport`)
 
 Arch-free (`0` Amd64/Arm64 imports, `0` `MainHints`/`Spill`/`Live` imports)
-materialization of all `29` functions of `brepStepExportMod` into
-`5` balanced slices (`fnSlice0..fnSlice4`) with
+materialization of all `33` functions of `brepStepExportMod` into
+`6` balanced slices (`fnSlice0..fnSlice5`) with
 per-function kernel `rfl` bridges (`brepStepExportFlatMod_fns_eq`, `brepStepExportFlatMod_eq`).
 -/
 
@@ -75,12 +75,12 @@ run_cmd do
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
   if srcArr.size != fnConsts.length then
     throwError "Flat (BRepStepExport): srcArr {srcArr.size} != fnConsts {fnConsts.length}"
-  if srcArr.size != 29 then
-    throwError "Flat (BRepStepExport): expected 29 functions, got {srcArr.size}"
+  if srcArr.size != 33 then
+    throwError "Flat (BRepStepExport): expected 33 functions, got {srcArr.size}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
-    #[(0, 8), (8, 16), (16, 23), (23, 24), (24, 29)]
+    #[(0, 8), (8, 16), (16, 22), (22, 27), (27, 28), (28, 33)]
   liftCoreM do
     let nilFlatE := mkApp (Lean.mkConst ``List.nil [.zero]) flatTy
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy

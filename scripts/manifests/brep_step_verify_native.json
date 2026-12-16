@@ -1,0 +1,54 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.BRep",
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "BRepStepVerify",
+      "enabled": true,
+      "stem": "brepStepVerify",
+      "build_ns": "LeanQbe.T.Examples.BRep.Build.StepVerify",
+      "native_name": "NativeBRepStepVerify",
+      "src_mod": "LeanQbe.T.Examples.BRep.Src.StepVerify",
+      "src_mod_sym": "brepStepVerifyMod",
+      "unit_mod": "LeanQbe.T.Examples.BRep.Proofs.StepVerifyUnit",
+      "unit_sym": "brepStepVerifyUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.BRep.Proofs"
+      ],
+      "fn_count": 31,
+      "est_dirs_x64": 5000,
+      "est_dirs_arm64": 4800,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 8,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 220,
+      "staged_fn_dirs": 220,
+      "image_shards": 6,
+      "multi_file_image": true,
+      "hints_mode": "live",
+      "seg_batches": 2,
+      "inline_sk_into_meta": true,
+      "enc_files": 1,
+      "chk_files": 1,
+      "x64_sort_shards": 0,
+      "x64_sort_slices": 6,
+      "exports": [
+        "brep_stepv_cmp_lex",
+        "brep_stepv_scan_complex",
+        "brep_stepv_check_header",
+        "brep_stepv_pass1_index",
+        "brep_stepv_check_all_refs",
+        "brep_stepv_check_shell",
+        "brep_stepv_check_roots",
+        "brep_step_verify_bytes"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}

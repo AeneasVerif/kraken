@@ -956,12 +956,140 @@ public theorem brep_step_put_bool_wp (Γ : Env)
 
 #assert_std3 brep_step_put_bool_wp
 
-/-! ## 3. Tier C Header & Footer Emitters (`11`–`12`) -/
+/-! ## 3. Tier C Root-Context, Header (AP214 Ed.3 & AP242) & Footer Emitters (`11a`–`12`) -/
 
-/-- 11. `brep_step_emit_header_wp`. -/
-public theorem brep_step_emit_header_wp (Γ : Env)
+private theorem wp_call_emit_bytes3 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {nm : String} {chunk : List UInt8}
+    {aBuf aCap aPos : Arg Val i64} {buf cap pos : BitVec 64}
+    {emitted : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hHas : Γ.Has nm (fun (b, c, p, ()) m0 Q0 _ =>
+      ∃ (em0 : List UInt8) (R0 : Mem 64 → Prop),
+        (StepBufState b c.toNat p em0 ⋆ R0) m0 ∧
+        ∀ (p' : BitVec 64) (m' : Mem 64),
+          (StepBufState b c.toNat p' (em0 ++ chunk) ⋆ R0) m' → Q0 (p', ()) m'
+      : Spec [i64, i64, i64] [i64]))
+    (hm : (StepBufState buf cap.toNat pos emitted ⋆ R) m)
+    (hBuf : aBuf.val = buf := by rfl) (hCap : aCap.val = cap := by rfl)
+    (hPos : aPos.val = pos := by rfl)
+    (hk : ∀ (pos' : BitVec 64) (m' : Mem 64),
+      (StepBufState buf cap.toNat pos' (emitted ++ chunk) ⋆ R) m' →
+      wp Γ Q X (k (pos', PUnit.unit)) m') :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64])
+      nm (aBuf, aCap, aPos, PUnit.unit) k) m := by
+  refine ⟨fun (pos', _) m' =>
+      (StepBufState buf cap.toNat pos' (emitted ++ chunk) ⋆ R) m', X, ?_,
+    fun (pos', _) m' h' => hk pos' m' h', fun _ _ _ _ hx => hx⟩
+  apply hHas _ m _ X
+  dsimp only [vals]
+  rw [hBuf, hCap, hPos]
+  exact ⟨emitted, R, hm, fun _ _ h' => h'⟩
+
+/-- 11a. `brep_step_emit_root_prod_wp`. -/
+public theorem brep_step_emit_root_prod_wp (Γ : Env)
     (hChunk : Γ.Has "brep_step_put_chunk" brepStepPutChunkSpec)
     (hStr16 : Γ.Has "brep_step_put_str16" brepStepPutStr16Spec) :
+    ∀ xs m Q X, brepStepEmitRootProdSpec xs m Q X →
+      Func.wp Γ brep_step_emit_root_prod.body xs m Q X := by
+  dsimp [brep_step_emit_root_prod]
+  rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
+  unfold Func.wp brep_step_emit_root_prod_body
+  apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
+  apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
+  apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
+  apply wp_call_put_str16 hStr16 h3; intro p4 m4 h4
+  apply wp_call_put_str16 hStr16 h4; intro p5 m5 h5
+  apply wp_call_put_str16 hStr16 h5; intro p6 m6 h6
+  apply wp_call_put_str16 hStr16 h6; intro p7 m7 h7
+  apply wp_call_put_str16 hStr16 h7; intro p8 m8 h8
+  apply wp_call_put_str16 hStr16 h8; intro p9 m9 h9
+  apply wp_call_put_str16 hStr16 h9; intro p10 m10 h10
+  apply wp_call_put_str16 hStr16 h10; intro p11 m11 h11
+  apply wp_call_put_str16 hStr16 h11; intro p12 m12 h12
+  apply wp_call_put_str16 hStr16 h12; intro p13 m13 h13
+  apply wp_call_put_str16 hStr16 h13; intro p14 m14 h14
+  apply wp_call_put_str16 hStr16 h14; intro p15 m15 h15
+  apply wp_call_put_str16 hStr16 h15; intro p16 m16 h16
+  apply wp_call_put_chunk hChunk h16; intro p17 m17 h17
+  apply hQ p17 m17
+  dsimp only [Arg.val] at h17
+  rw [← stepRootProdChunks_eq]
+  simpa only [List.append_assoc] using h17
+
+/-- 11b. `brep_step_emit_root_units_wp`. -/
+public theorem brep_step_emit_root_units_wp (Γ : Env)
+    (hChunk : Γ.Has "brep_step_put_chunk" brepStepPutChunkSpec)
+    (hStr16 : Γ.Has "brep_step_put_str16" brepStepPutStr16Spec) :
+    ∀ xs m Q X, brepStepEmitRootUnitsSpec xs m Q X →
+      Func.wp Γ brep_step_emit_root_units.body xs m Q X := by
+  dsimp [brep_step_emit_root_units]
+  rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
+  unfold Func.wp brep_step_emit_root_units_body
+  apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
+  apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
+  apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
+  apply wp_call_put_str16 hStr16 h3; intro p4 m4 h4
+  apply wp_call_put_str16 hStr16 h4; intro p5 m5 h5
+  apply wp_call_put_str16 hStr16 h5; intro p6 m6 h6
+  apply wp_call_put_str16 hStr16 h6; intro p7 m7 h7
+  apply wp_call_put_str16 hStr16 h7; intro p8 m8 h8
+  apply wp_call_put_str16 hStr16 h8; intro p9 m9 h9
+  apply wp_call_put_str16 hStr16 h9; intro p10 m10 h10
+  apply wp_call_put_str16 hStr16 h10; intro p11 m11 h11
+  apply wp_call_put_str16 hStr16 h11; intro p12 m12 h12
+  apply wp_call_put_str16 hStr16 h12; intro p13 m13 h13
+  apply wp_call_put_str16 hStr16 h13; intro p14 m14 h14
+  apply wp_call_put_str16 hStr16 h14; intro p15 m15 h15
+  apply wp_call_put_str16 hStr16 h15; intro p16 m16 h16
+  apply wp_call_put_str16 hStr16 h16; intro p17 m17 h17
+  apply wp_call_put_chunk hChunk h17; intro p18 m18 h18
+  apply wp_call_put_chunk hChunk h18; intro p19 m19 h19
+  apply hQ p19 m19
+  dsimp only [Arg.val] at h19
+  rw [← stepRootUnitsChunks_eq]
+  simpa only [List.append_assoc] using h19
+
+/-- 11c. `brep_step_emit_root_origin_wp`. -/
+public theorem brep_step_emit_root_origin_wp (Γ : Env)
+    (hChunk : Γ.Has "brep_step_put_chunk" brepStepPutChunkSpec)
+    (hStr16 : Γ.Has "brep_step_put_str16" brepStepPutStr16Spec) :
+    ∀ xs m Q X, brepStepEmitRootOriginSpec xs m Q X →
+      Func.wp Γ brep_step_emit_root_origin.body xs m Q X := by
+  dsimp [brep_step_emit_root_origin]
+  rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
+  unfold Func.wp brep_step_emit_root_origin_body
+  apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
+  apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
+  apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
+  apply wp_call_put_str16 hStr16 h3; intro p4 m4 h4
+  apply wp_call_put_str16 hStr16 h4; intro p5 m5 h5
+  apply wp_call_put_str16 hStr16 h5; intro p6 m6 h6
+  apply wp_call_put_str16 hStr16 h6; intro p7 m7 h7
+  apply wp_call_put_str16 hStr16 h7; intro p8 m8 h8
+  apply wp_call_put_str16 hStr16 h8; intro p9 m9 h9
+  apply wp_call_put_str16 hStr16 h9; intro p10 m10 h10
+  apply wp_call_put_str16 hStr16 h10; intro p11 m11 h11
+  apply wp_call_put_str16 hStr16 h11; intro p12 m12 h12
+  apply wp_call_put_str16 hStr16 h12; intro p13 m13 h13
+  apply wp_call_put_str16 hStr16 h13; intro p14 m14 h14
+  apply wp_call_put_str16 hStr16 h14; intro p15 m15 h15
+  apply wp_call_put_str16 hStr16 h15; intro p16 m16 h16
+  apply wp_call_put_str16 hStr16 h16; intro p17 m17 h17
+  apply wp_call_put_str16 hStr16 h17; intro p18 m18 h18
+  apply wp_call_put_str16 hStr16 h18; intro p19 m19 h19
+  apply wp_call_put_chunk hChunk h19; intro p20 m20 h20
+  apply hQ p20 m20
+  dsimp only [Arg.val] at h20
+  rw [← stepRootOriginChunks_eq]
+  simpa only [List.append_assoc] using h20
+
+/-- 11. `brep_step_emit_header_wp` (AP214 Ed.3 + `#1..#17` context). -/
+public theorem brep_step_emit_header_wp (Γ : Env)
+    (hChunk : Γ.Has "brep_step_put_chunk" brepStepPutChunkSpec)
+    (hStr16 : Γ.Has "brep_step_put_str16" brepStepPutStr16Spec)
+    (hProd : Γ.Has "brep_step_emit_root_prod" brepStepEmitRootProdSpec)
+    (hUnits : Γ.Has "brep_step_emit_root_units" brepStepEmitRootUnitsSpec)
+    (hOrigin : Γ.Has "brep_step_emit_root_origin" brepStepEmitRootOriginSpec) :
     ∀ xs m Q X, brepStepEmitHeaderSpec xs m Q X →
       Func.wp Γ brep_step_emit_header.body xs m Q X := by
   dsimp [brep_step_emit_header]
@@ -980,42 +1108,84 @@ public theorem brep_step_emit_header_wp (Γ : Env)
   apply wp_call_put_str16 hStr16 h10; intro p11 m11 h11
   apply wp_call_put_str16 hStr16 h11; intro p12 m12 h12
   apply wp_call_put_str16 hStr16 h12; intro p13 m13 h13
-  apply wp_call_put_chunk hChunk h13; intro p14 m14 h14
-  apply hQ p14 m14
-  dsimp only [Arg.val] at h14
-  have hEq :
-      chunkBytesLE (0x303330312D4F5349 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x45480A3B31322D33 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x49460A3B52454441 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x52435345445F454C : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x28284E4F49545049 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x6562516E61654C27 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x5041207065524220 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x32272C2927343132 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x49460A3B2927313B : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x28454D414E5F454C : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x74732E7065726227 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x36323032272C2770 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x305434312D32312D : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x2730303A30303A30 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x277065726227282C : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x272C292727282C29 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x2927272C27272C27 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x535F454C49460A3B : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x272828414D454843 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x49544F4D4F545541 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x47495345445F4556 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x20302031207B204E : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x3132203330333031 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x2031203120312034 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x0A3B2929277D2031 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x0A3B434553444E45 : BitVec 64).toNat 8 ++
-      chunkBytesLE (0x00000A3B41544144 : BitVec 64).toNat (6 : BitVec 64).toNat =
-      stepHeaderBytes := by decide
-  rw [← hEq]
-  simpa only [List.append_assoc] using h14
+  apply wp_call_put_str16 hStr16 h13; intro p14 m14 h14
+  apply wp_call_put_str16 hStr16 h14; intro p15 m15 h15
+  apply wp_call_put_str16 hStr16 h15; intro p16 m16 h16
+  apply wp_call_put_str16 hStr16 h16; intro p17 m17 h17
+  apply wp_call_put_str16 hStr16 h17; intro p18 m18 h18
+  apply wp_call_put_str16 hStr16 h18; intro p19 m19 h19
+  apply wp_call_put_str16 hStr16 h19; intro p20 m20 h20
+  apply wp_call_put_str16 hStr16 h20; intro p21 m21 h21
+  apply wp_call_put_chunk hChunk h21; intro p22 m22 h22
+  apply wp_call_put_chunk hChunk h22; intro p23 m23 h23
+  have h23' : (StepBufState bufPtr capBv.toNat p23
+      (emitted ++ stepHeaderAp214PrefixBytes) ⋆ R) m23 := by
+    dsimp only [Arg.val] at h23
+    rw [← stepHeaderAp214PrefixChunks_eq]
+    simpa only [List.append_assoc] using h23
+  apply wp_call_emit_bytes3 hProd h23'; intro p24 m24 h24
+  apply wp_call_emit_bytes3 hUnits h24; intro p25 m25 h25
+  apply wp_call_emit_bytes3 hOrigin h25; intro p26 m26 h26
+  apply hQ p26 m26
+  unfold stepHeaderBytes
+  simpa only [List.append_assoc] using h26
 
+/-- 11d. `brep_step_emit_header_ap242_wp` (AP242 + `#1..#17` context). -/
+public theorem brep_step_emit_header_ap242_wp (Γ : Env)
+    (hChunk : Γ.Has "brep_step_put_chunk" brepStepPutChunkSpec)
+    (hStr16 : Γ.Has "brep_step_put_str16" brepStepPutStr16Spec)
+    (hProd : Γ.Has "brep_step_emit_root_prod" brepStepEmitRootProdSpec)
+    (hUnits : Γ.Has "brep_step_emit_root_units" brepStepEmitRootUnitsSpec)
+    (hOrigin : Γ.Has "brep_step_emit_root_origin" brepStepEmitRootOriginSpec) :
+    ∀ xs m Q X, brepStepEmitHeaderAp242Spec xs m Q X →
+      Func.wp Γ brep_step_emit_header_ap242.body xs m Q X := by
+  dsimp [brep_step_emit_header_ap242]
+  rintro ⟨bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨emitted, R, hm, hQ⟩
+  unfold Func.wp brep_step_emit_header_ap242_body
+  apply wp_call_put_str16 hStr16 hm; intro p1 m1 h1
+  apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
+  apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
+  apply wp_call_put_str16 hStr16 h3; intro p4 m4 h4
+  apply wp_call_put_str16 hStr16 h4; intro p5 m5 h5
+  apply wp_call_put_str16 hStr16 h5; intro p6 m6 h6
+  apply wp_call_put_str16 hStr16 h6; intro p7 m7 h7
+  apply wp_call_put_str16 hStr16 h7; intro p8 m8 h8
+  apply wp_call_put_str16 hStr16 h8; intro p9 m9 h9
+  apply wp_call_put_str16 hStr16 h9; intro p10 m10 h10
+  apply wp_call_put_str16 hStr16 h10; intro p11 m11 h11
+  apply wp_call_put_str16 hStr16 h11; intro p12 m12 h12
+  apply wp_call_put_str16 hStr16 h12; intro p13 m13 h13
+  apply wp_call_put_str16 hStr16 h13; intro p14 m14 h14
+  apply wp_call_put_str16 hStr16 h14; intro p15 m15 h15
+  apply wp_call_put_str16 hStr16 h15; intro p16 m16 h16
+  apply wp_call_put_str16 hStr16 h16; intro p17 m17 h17
+  apply wp_call_put_str16 hStr16 h17; intro p18 m18 h18
+  apply wp_call_put_str16 hStr16 h18; intro p19 m19 h19
+  apply wp_call_put_str16 hStr16 h19; intro p20 m20 h20
+  apply wp_call_put_str16 hStr16 h20; intro p21 m21 h21
+  apply wp_call_put_str16 hStr16 h21; intro p22 m22 h22
+  apply wp_call_put_str16 hStr16 h22; intro p23 m23 h23
+  apply wp_call_put_str16 hStr16 h23; intro p24 m24 h24
+  apply wp_call_put_str16 hStr16 h24; intro p25 m25 h25
+  apply wp_call_put_str16 hStr16 h25; intro p26 m26 h26
+  apply wp_call_put_chunk hChunk h26; intro p27 m27 h27
+  have h27' : (StepBufState bufPtr capBv.toNat p27
+      (emitted ++ stepHeaderAp242PrefixBytes) ⋆ R) m27 := by
+    dsimp only [Arg.val] at h27
+    rw [← stepHeaderAp242PrefixChunks_eq]
+    simpa only [List.append_assoc] using h27
+  apply wp_call_emit_bytes3 hProd h27'; intro p28 m28 h28
+  apply wp_call_emit_bytes3 hUnits h28; intro p29 m29 h29
+  apply wp_call_emit_bytes3 hOrigin h29; intro p30 m30 h30
+  apply hQ p30 m30
+  unfold stepHeaderAp242Bytes
+  simpa only [List.append_assoc] using h30
+
+#assert_std3 brep_step_emit_root_prod_wp
+#assert_std3 brep_step_emit_root_units_wp
+#assert_std3 brep_step_emit_root_origin_wp
 #assert_std3 brep_step_emit_header_wp
+#assert_std3 brep_step_emit_header_ap242_wp
 
 /-- 12. `brep_step_emit_footer_wp`. -/
 public theorem brep_step_emit_footer_wp (Γ : Env)

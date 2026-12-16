@@ -30,8 +30,8 @@ arm64_meta_shard sk3 := ds3
 arm64_img_meta brepStepExportMeta := [sk0, sk1, sk2, sk3]
   exports
     ["brep_step_validate_verts_edges", "brep_step_validate_topo", "brep_step_validate_loops",
-      "brep_step_emit_header", "brep_step_emit_footer", "brep_step_emit_verts",
-      "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops", "brep_step_emit_faces",
-      "brep_step_emit_shells", "brep_step_export_canonical"] allowDup
+      "brep_step_emit_header", "brep_step_emit_header_ap242", "brep_step_emit_footer",
+      "brep_step_emit_verts", "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops",
+      "brep_step_emit_faces", "brep_step_emit_shells", "brep_step_export_canonical"] allowDup
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport
