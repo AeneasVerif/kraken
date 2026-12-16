@@ -1480,6 +1480,7 @@ public import LeanQbe.T.Examples.Native.NativeCheckCoreExtFlat
 public import LeanQbe.T.Examples.Native.NativeLratBytesCommon
 public import LeanQbe.T.Examples.Native.NativeRealizationCommon
 public import LeanQbe.T.Examples.Native.Qbe3WpProdUnitsDet
+public import LeanQbe.T.Examples.Native.ThreeBufMix
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.Quartz.Backend.AriscaBridge
