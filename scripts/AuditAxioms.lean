@@ -1728,8 +1728,17 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
       scanIRFastGo env initMods isPriv root origC vis allowedImp stk irVis errs
     else
       let irVis := irVis.insert f
+      let isOkInit (cal : Name) : Bool := isInitModule initMods env cal &&
+        ((isPartialPanicSite initMods env origC && (isPanicLeaf cal ||
+          cal == ``mkPanicMessageWithDecl)) || (!isImpureInitDecl cal && !isPanicLeaf cal &&
+          (#[``Array.getInternalBorrowed, ``Array.get!InternalBorrowed,
+            ``Array.ugetBorrowed].contains cal || (cal == ``getObjTagNat && vis.any (· matches
+              .str _ "ctorIdx" | .str _ "casesOn")) || (cal != ``unsafeCast && (getModuleName? env
+            cal).any (fun m => isPureInitStubModule m || #[`Init.GetElem, `Init.WF, `Init.Coe,
+              `Init.SizeOf, `Init.Classical].contains m) && (env.find? cal).any fun ci =>
+            !(ci.isUnsafe && Lean.isExtern env cal)))))
       let isOkIRCallee (cal : Name) : Bool :=
-        isInitModule initMods env cal || allowedImp.contains cal || vis.contains cal ||
+        isOkInit cal || allowedImp.contains cal || vis.contains cal ||
           match cal with
           | .str b "_impl" | .str b "_override" =>
             Lean.Compiler.getImplementedBy? env b == some cal && vis.contains b &&
@@ -1745,11 +1754,8 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
               if !isOkIRCallee cal then (s, es.push
                 s!"@[csimp] baked IR call {origC} -> {cal} outside kernel closure (from {root})")
               else (s, es)
-            else if !irVis.contains cal && !isInitModule initMods env (ownAt cal) then
-              (s.push cal, es)
-            else if match IR.findEnvDecl env cal with
-                | some (.extern _ _ _ e) => !(e matches { entries := [.opaque] }) | _ => false then
-              (s, es.push (extMsg cal)) else (s, es)
+            else if !irVis.contains cal && !isInitModule initMods env cal then (s.push cal, es)
+            else (s, es)
         | some (.extern _ _ _ e) =>
           if !(e matches { entries := [.opaque] }) &&
               (f != origC || (!Lean.isExtern env origC && !isInitModule initMods env origC)) then
@@ -1800,42 +1806,34 @@ private def runReplayAndIRIO (env : Environment) (trustedStd initMods : Std.Hash
   if allowDeferPriv && acc.needsPriv then return (visited, acc.axClean, errors, true)
   let (_, errsFast) := acc.irRoots.foldl (init := (({} : Std.HashSet Name), acc.errs))
     fun (iv, es) origC =>
-      scanIRFastGo env initMods isPriv root origC vis' acc.allowedImp #[origC] iv es
+      let seeds := #[origC, origC ++ `_redArg, origC ++ `_boxed].filter
+        (fun n => n == origC || (IR.findEnvDecl env n).isSome)
+      scanIRFastGo env initMods isPriv root origC vis' acc.allowedImp seeds iv es
   let errs ← runReplayAndIRIO env trustedStd initMods acc.nonStdDecls acc.irRoots root
     sealUnexposed (!acc.needsPriv && !acc.hasCsimpErr) errsFast errsBefore
   if errs.size == errsBefore && !acc.needsPriv && !acc.hasCsimpErr then
     return (vis', acc.axClean, errs, false)
   else return (visited, acc.axClean, errs, acc.needsPriv)
 private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
-  let qualNm := modNm ++ constNm
-  if modNm != Name.anonymous && (env.find? qualNm).isSome then some qualNm
-  else if (env.find? constNm).isSome then some constNm
-  else
-    let privPfx := (Name.mkSimple "_private" ++ modNm).num 0
-    let (privQualNm, privNm) := (privPfx ++ qualNm, privPfx ++ constNm)
-    if modNm != Name.anonymous && (env.find? privQualNm).isSome then some privQualNm
-    else if (env.find? privNm).isSome then some privNm else none
+  let (q, pp) := (modNm ++ constNm, (Name.mkSimple "_private" ++ modNm).num 0)
+  (if modNm != Name.anonymous then #[q, constNm, pp ++ q, pp ++ constNm]
+   else #[constNm, pp ++ constNm]).find? (env.find? · |>.isSome)
 private inductive AuditTier | std3 | attestObs deriving BEq, Inhabited
 private inductive ObsKind | native | interp
 private def tier0ExactRoots : Array String := #[
-  "LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "LeanQbeBootstrap0",
-  "LeanQbeBedrock2", "LeanQbeXed", "LeanQbeTest", "LeanQbeBootstrap0Test",
-  "Claims", "Kraken", "KrakenAArch64", "KrakenRISCV",
-  "KrakenRunnerX64", "KrakenRunnerAArch64", "KrakenRunnerRISCV",
-  "Att2Intel", "Bedrock2C", "scripts" ]
-private def isTier0Module (mod : Name) : Bool :=
-  match mod.getRoot with
+  "LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "LeanQbeBootstrap0", "LeanQbeBedrock2", "LeanQbeXed",
+  "LeanQbeTest", "LeanQbeBootstrap0Test", "Claims", "Kraken", "KrakenAArch64", "KrakenRISCV",
+  "KrakenRunnerX64", "KrakenRunnerAArch64", "KrakenRunnerRISCV", "Att2Intel", "Bedrock2C","scripts"]
+private def isTier0Module (mod : Name) : Bool := match mod.getRoot with
   | .str .anonymous rawRoot =>
     let s1 := if rawRoot.startsWith "«" then (rawRoot.drop 1).toString else rawRoot
-    let rootStr := if s1.endsWith "»" then (s1.dropEnd 1).toString else s1
-    tier0ExactRoots.contains rootStr || rootStr.startsWith "LeanQbeClaims" ||
-      rootStr.startsWith "Main"
+    let r := if s1.endsWith "»" then (s1.dropEnd 1).toString else s1
+    tier0ExactRoots.contains r || r.startsWith "LeanQbeClaims" || r.startsWith "Main"
   | _ => false
 private def privModOf? (c : Name) : Option Name :=
   match Lean.privatePrefix? c with | some (.num p 0) => go p | _ => none
 where go : Name → Option Name
-  | .str p s =>
-    if p == Lean.privateHeader then some (.str .anonymous s) else (go p).map (.str · s)
+  | .str p s => if p == Lean.privateHeader then some (.str .anonymous s) else (go p).map (.str · s)
   | _ => none
 private def isObsDigitsSuffix (rest : String) : Bool :=
   if rest.isEmpty then true else if !rest.startsWith "_" then false
