@@ -303,21 +303,23 @@ private theorem op_ct_ne {sig rs : List Ty} (c : OpCode sig rs) (args : Tup Val 
     | vfcvt _ _ | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fcmp _ _ _ _ | udiv _ | sdiv _
     | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ =>
       simp [SemExt.OpCode.isDoitSafe] at hd
-mutual
-  private def eNoSt {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
-    | .let_ op k => SemExt.OpCode.isDoitSafe op.code && eNoSt (k (Tup.units _))
-    | .roAddr _ k | .fnAddr _ k | .load _ _ k => eNoSt (k ())
-    | .store _ _ k => eNoSt k
-    | .call _ _ k _ | .callInd _ _ k => eNoSt (k (Tup.units _))
-    | .callTable _ _ _ _ | .stackalloc _ _ _ _ => false
-    | .jnz _ t e => eNoSt t && eNoSt e
-    | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
-    | .group bs k => bNoSt (bs (Tup.units _)) && eNoSt (k (Tup.units _))
-  private def bNoSt {rs : List Ty} :
-      {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
-    | _, .nil => true
-    | _, .cons b bs => eNoSt (b (Tup.units _)) && bNoSt bs
-end
+private noncomputable def eNoSt {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Bool :=
+  @Expr.rec (fun _ => Unit) (fun _ => Unit) rs (fun _ => Bool) (fun _ _ => Bool)
+    (fun op _ ih => SemExt.OpCode.isDoitSafe op.code && ih (Tup.units _)) (fun _ _ ih => ih ())
+    (fun _ _ ih => ih ()) (fun _ _ _ ih => ih ()) (fun _ _ _ ih => ih)
+    (fun _ _ _ _ _ _ ih => ih (Tup.units _)) (fun _ _ _ _ _ _ _ => false)
+    (fun _ _ _ _ _ ih => ih (Tup.units _)) (fun _ _ _ _ _ _ _ => false)
+    (fun _ _ _ t e => t && e) (fun _ _ => true) (fun _ => true) (fun _ _ _ => true) true
+    (fun _ _ b k => b (Tup.units _) && k (Tup.units _)) true (fun _ _ b s => b (Tup.units _) && s)
+private noncomputable def bNoSt {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool :=
+  @Blocks.rec (fun _ => Unit) (fun _ => Unit) rs (fun _ => Bool) (fun _ _ => Bool)
+    (fun op _ ih => SemExt.OpCode.isDoitSafe op.code && ih (Tup.units _)) (fun _ _ ih => ih ())
+    (fun _ _ ih => ih ()) (fun _ _ _ ih => ih ()) (fun _ _ _ ih => ih)
+    (fun _ _ _ _ _ _ ih => ih (Tup.units _)) (fun _ _ _ _ _ _ _ => false)
+    (fun _ _ _ _ _ ih => ih (Tup.units _)) (fun _ _ _ _ _ _ _ => false)
+    (fun _ _ _ t e => t && e) (fun _ _ => true) (fun _ => true) (fun _ _ _ => true) true
+    (fun _ _ b k => b (Tup.units _) && k (Tup.units _)) true (fun _ _ b s => b (Tup.units _) && s)
 private def hsFns : List Fn := HmacHkdf.bsslHmacHkdfFns ++ Sha384.boringSha384Fns
 private theorem hsFns_noSt : hsFns.all (fun f => eNoSt (f.body _ _ (Tup.units _))) = true := by
   t_kernel_rfl

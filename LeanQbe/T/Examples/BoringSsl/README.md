@@ -53,14 +53,14 @@ realization infrastructure.
 | [`Proofs/Ref/`](Proofs/Ref/) (`All`, `Bytestring`, `KeySchedule`, `Rfc8446`, `Tls13`, `TlsRecord`, `X509`) | `7` files (`2,190` LOC, `99` `public theorem`s) | Pure algebraic/security lemmas & RFC 8446 wire roundtrips/bridges (`Proofs/Ref/Rfc8446.lean`: `1,136` LOC, `34` `public theorem`s). |
 | [`Proofs/Crypto/`](Proofs/Crypto/) & [`Proofs/Ssl/`](Proofs/Ssl/) | `273` files (`19` subsystem hubs + `254` per-fn/helper files, `114,644` LOC, `1,384` `public theorem`s) | Kissat-style per-function `Func.wpRoInd` proofs (`Proofs/{Crypto,Ssl}/<Subsys>/<c_fn>.lean`) covering all `218/218` C++0 functions (`136/136` public `extern "C"` interface functions + `82` internal helpers), all `<= std3`, `0` `sorry`. |
 | [`Proofs/Ct.lean`](Proofs/Ct.lean) | `1` file (`2,256` LOC, `36` `public theorem`s) | Static `fnIsDoitSafe` across all `378` functions, `ObsSem.ct`/`Func.IsCTRo` across core/record/method/fail-closed/Ed25519 helpers, and `Func.IsSmoothCTAlloc` on multi-`stackalloc` HKDF/key-schedule helpers. |
-| `Proofs/Full.lean` & `Proofs/Transport.lean` | Top-level composition hubs | `Proofs/Full.lean` assembles `bsslTls13FullMod_ok : ModuleOkRoInd ...` from the `19` subsystem hubs + `160`-fn CryptoBase; `Proofs/Transport.lean` composes RFC 8446 wire specs with the C++0 transport, streaming, and `BIO_MEM` WP proofs. |
+| [`Proofs/Full.lean`](Proofs/Full.lean) & [`Proofs/Transport.lean`](Proofs/Transport.lean) | `2` files (`3,430` LOC, `33` `public theorem`s) | `Proofs/Full.lean` (`2,498` LOC, `15` `public theorem`s) assembles `bsslTls13FullMod_ok : ModuleOkRoInd ...`, concrete `bsslFullCodeSpec_ok`, and `11` closed-module capability bundles; `Proofs/Transport.lean` (`932` LOC, `18` `public theorem`s) composes RFC 8446 wire specs with the C++0 transport, streaming, and `BIO_MEM` WP proofs. |
 | [`DirectCtx.lean`](DirectCtx.lean), [`Cert.lean`](Cert.lean), [`CertNative.lean`](CertNative.lean), [`CertProtocol.lean`](CertProtocol.lean) | `4` files | Arch-free target-scoped stratified `Env` (`0` excluded functions) and closed `QbeCallSpecRoAt` native ABI contracts (`8192` B `DirectCertGen` budget). |
 | [`LeanQbeTest/T/BoringSslStages/`](../../../../LeanQbeTest/T/BoringSslStages/) & `BoringSslM3Fid*Test.lean` | `25` x86-64 + `25` AArch64 shards + `3` test suites | Dual-arch native lowering (`S0..S8d` crypto + `S9..S17` TLS 1.3 tail) with `.data.rel.ro` relocations, 4-way differential parity (`FlatInterpRo`, `FastInterp.RB64`, `PrintC`/`PrintCpp` ASan+UBSan), and closed x86-64/AArch64 `byteSemRoRel` ELF64 realization tests. |
 
-Across `Proofs/{Lib,Ref,Crypto,Ssl}/**` and `Proofs/Ct.lean`, the per-function proof tree currently
-totals `282` files, `120,149` LOC, `1,558` exported `public theorem`s (`2,792` total theorems),
-`1,569` `#assert_std3` checks, and `0` `sorry` (before counting the top-level `Proofs/Full.lean`
-and `Proofs/Transport.lean` aggregators).
+Across all `Proofs/**` files (`Lib`, `Ref`, `Crypto`, `Ssl`, `Ct`, `Full`, and `Transport`), the
+proof tree totals `284` files, `123,579` LOC, `1,591` exported `public theorem`s (`2,943` total
+theorems), `1,591` `#assert_std3` checks, and `0` `sorry` (within `340` `.lean` files / `148,579`
+LOC total under `BoringSsl/`).
 
 ### Upstream-Mirrored Subsystem Map (`19` Modules, `218` C++0 Functions)
 
@@ -111,7 +111,7 @@ by reading four files in order:
    bridges from every `Ref.Rfc8446` / `Spec.Rfc8446` encoder/decoder to the exact pure functions
    used in `Spec/Ssl/**`, and concrete RFC 8446 / RFC 8448 wire vectors
    (`kat_rfc8446_wire_framings`, `kat_rfc8448_wire_vectors`).
-4. **`Proofs/Transport.lean` (Transport Boundary Composition):** Connects the RFC 8446 wire specs
+4. **[`Proofs/Transport.lean`](Proofs/Transport.lean) (Transport Boundary Composition, `18` `public theorem`s, `<= std3`):** Connects the RFC 8446 wire specs
    directly to the C++0 WP proofs across all transport entrypoints:
    - **`ClientHello` (CH1 / CH2):** `bssl_tls13_build_client_hello_rec` emits `0x0301` record
      version on CH1 and `0x0303` on CH2 (after HRR), with X25519/P-256 key share and optional
@@ -289,14 +289,14 @@ python3 test/boringssl/run_bogo.py --test='*TLS13*' --strict-alerts --asan
 python3 test/boringssl/run_bogo.py --test='*Ed25519*' --strict-alerts --asan
 ```
 
-### Dynamic BoGo Snapshot (Wave 1 Baseline)
+### Dynamic BoGo Snapshot (M6 Post-Audit Baseline)
 
-Against the LeanQbe-compiled x86-64 ELF64 object linked with
+Against the LeanQbe-compiled x86-64 ELF64 object (`188,728` B) linked with
 [`test/boringssl/bogo_shim.cc`](../../../../test/boringssl/bogo_shim.cc) and
 [`test/boringssl/bogo_config.json`](../../../../test/boringssl/bogo_config.json) (unsupported
 features explicitly skipped via `bogo_config.json`):
 
-- `*TLS13*`: `31` PASS under `--strict-alerts --asan` (`68` PASS under default loose-errors mode),
-  `0` ASan/UBSan/LSan hits.
-- `*Ed25519*`: `5` PASS under `--strict-alerts --asan` (including `VerifyPreferences-Ed25519`),
-  `0` ASan/UBSan/LSan hits.
+- `*TLS13*`: `31` PASS (`912` skipped, `169` failed) under `--strict-alerts --asan`, `0`
+  ASan/UBSan/LSan hits.
+- `*Ed25519*`: `5` PASS (`19` skipped, `16` failed) under `--strict-alerts --asan` (including
+  `VerifyPreferences-Ed25519`), `0` ASan/UBSan/LSan hits.
