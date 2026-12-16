@@ -18,7 +18,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc WP Soundness Proofs for FLINT / Arb `acb` Core (`1`–`16`) (`Flint/Proofs/AcbCore.lean`)

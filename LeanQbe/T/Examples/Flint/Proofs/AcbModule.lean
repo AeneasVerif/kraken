@@ -28,7 +28,6 @@ meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
-import Init.Omega
 
 /-!
 # Closed Whole-Module FrameCalc Proof for FLINT / Arb `acb` (`182` Fns) (`Proofs/AcbModule.lean`)

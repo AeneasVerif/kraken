@@ -14,7 +14,6 @@ import LeanQbe.T.Examples.Flint.Proofs.RealGrind
 import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
 import Init.Grind
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
