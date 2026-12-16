@@ -827,6 +827,7 @@ set_option maxHeartbeats 1000000
 
 /-- `movss` (`fw` = 32) or `movsd` (`fw` = 64): between registers, replace the low `fw` bits of
 the destination; a load also clears its bits `fw` to 127; a store writes `fw` bits. -/
+@[kstep]
 def MachineData.movScalar [Labels] [AddressSize] (s : MachineData) (fw : FloatWidth)
     (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (p : Std.Rco Int64)
     (next : MachineData → Effects) : Effects :=
