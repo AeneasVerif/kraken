@@ -1431,6 +1431,35 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             errs_md = crc.check_stale_tcb_doc_claims(root, [doc])
             self.assertEqual(len(errs_md), 3, errs_md)
 
+    def test_check_manifest_stack_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root / "LeanQbe" / "Claims" / "X64" / "Sample.lean",
+                "module\n"
+                "theorem sample_x64_bound_eq : cert.bound \"f\" = 2072 := rfl\n",
+            )
+            ok_claims = [
+                {
+                    "id": "sample_x64_bounds",
+                    "file": "LeanQbe/Claims/X64/Sample.lean",
+                    "verdicts": ["sig_legality", "stack_bound_2072"],
+                }
+            ]
+            self.assertEqual(crc.check_manifest_stack_bounds(root, ok_claims), [])
+
+            stale_claims = [
+                {
+                    "id": "sample_x64_bounds",
+                    "file": "LeanQbe/Claims/X64/Sample.lean",
+                    "verdicts": ["sig_legality", "stack_bound_2120"],
+                }
+            ]
+            errs = crc.check_manifest_stack_bounds(root, stale_claims)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("stack_bound_2120", errs[0])
+            self.assertIn("2072", errs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

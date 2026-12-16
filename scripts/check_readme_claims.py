@@ -188,6 +188,8 @@ _EXACT_SINGLE_STACK_RE = re.compile(
 _CLAIMS_BOUND_THEOREM_RE = re.compile(
     r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
 )
+_MANIFEST_STACK_VERDICT_RE = re.compile(r"^stack_bound_(\d+)$")
+_CLAIMS_ARCH_FILE_RE = re.compile(r"^LeanQbe/Claims/(X64|Arm64)/([^/]+)\.lean$")
 
 
 class _PathResolveCache:
@@ -1724,6 +1726,40 @@ def _scope_stack_line(mod_stem: str, line: str) -> str | None:
     return line
 
 
+def check_manifest_stack_bounds(
+    root: Path,
+    claims: list[dict[str, Any]],
+    *,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
+) -> list[str]:
+    """Check 9b: Verify `stack_bound_<N>` verdicts in docs/claims.d/*.json match Claims/ theorems."""
+    claims_bounds = _extract_claims_stack_bounds(root, _stripped_cache=_stripped_cache)
+    if not claims_bounds:
+        return []
+    errors: list[str] = []
+    for claim in claims:
+        rel_file = str(claim.get("file", ""))
+        m_file = _CLAIMS_ARCH_FILE_RE.match(rel_file)
+        if not m_file:
+            continue
+        key = (m_file.group(1), m_file.group(2))
+        if key not in claims_bounds:
+            continue
+        expected = claims_bounds[key]
+        cid = claim.get("id", "<unknown>")
+        for verdict in claim.get("verdicts", []) or []:
+            m_v = _MANIFEST_STACK_VERDICT_RE.match(str(verdict))
+            if not m_v:
+                continue
+            actual = int(m_v.group(1))
+            if actual != expected:
+                errors.append(
+                    f"claim '{cid}' ({rel_file}): verdict '{verdict}' != "
+                    f"Claims/{key[0]}/{key[1]}.lean exact stack bound {expected}"
+                )
+    return errors
+
+
 def check_readme_stack_bounds(
     root: Path,
     readme_path: Path,
@@ -2026,6 +2062,9 @@ def run_checks(
                 _resolve_cache=resolve_cache,
                 _stripped_cache=stripped_cache,
             )
+        )
+        errors.extend(
+            check_manifest_stack_bounds(root, claims, _stripped_cache=stripped_cache)
         )
         errors.extend(check_claims_dir_hygiene(root, _stripped_cache=stripped_cache))
 
