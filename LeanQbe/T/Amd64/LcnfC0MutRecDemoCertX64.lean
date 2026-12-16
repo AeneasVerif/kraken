@@ -21,7 +21,7 @@ meta import LeanQbe.T.MainHints
 # SysV x86-64 `compile_linked_budget_scc!` Certificate for Mutual `{roseSum, forestSum}` SCC
 
 Multi-function mutually-recursive Lean `LCNF` SCC certified as a single 2-function `.recBudgetSCC`
-chunk (`maxFrame = 48`, `minEntry = 272`, depth `D = 16`, `exportBound = 1040 ≤ 2048`) and
+chunk (`maxFrame = 48`, `minEntry = 376`, depth `D = 16`, `exportBound = 1144 ≤ 2048`) and
 appended onto `rtC0CoreSccCertX64` (`80` pure-C0 runtime functions, `exits = ["lcnf_panic"]`,
 `nX = 64`, `0` externs).
 -/
@@ -45,7 +45,7 @@ compile_linked_budget_scc! mutRecDemoX64ProgCert x64Target x64Layout x64LegalTar
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
 /-- Full `82`-function SysV x86-64 `LinkedCertScc` combining `rtC0CoreCert` (`80` fns)
-and `mutRecDemoX64ProgCert` (`1` 2-fn `.recBudgetSCC` chunk, `bound = 1040`, `maxBound = 2048`).
+and `mutRecDemoX64ProgCert` (`1` 2-fn `.recBudgetSCC` chunk, `bound = 1144`, `maxBound = 2048`).
 -/
 @[expose] noncomputable def mutRecDemoX64Cert :
     LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
@@ -55,10 +55,10 @@ and `mutRecDemoX64ProgCert` (`1` 2-fn `.recBudgetSCC` chunk, `bound = 1040`, `ma
 theorem mutRecDemoX64ProgCert_numChunks : mutRecDemoX64ProgCert.numChunks = 1 := rfl
 
 theorem mutRecDemoX64Cert_roseSum_bound :
-    mutRecDemoX64Cert.bound mutRecDemoRoseName = 1040 := rfl
+    mutRecDemoX64Cert.bound mutRecDemoRoseName = 1144 := rfl
 
 theorem mutRecDemoX64Cert_forestSum_bound :
-    mutRecDemoX64Cert.bound mutRecDemoForestName = 1040 := rfl
+    mutRecDemoX64Cert.bound mutRecDemoForestName = 1144 := rfl
 
 /-! ## 2. Semantic Bridges & `x64Target.FnSpec` (`fnSpec_host_src_of_le`) -/
 

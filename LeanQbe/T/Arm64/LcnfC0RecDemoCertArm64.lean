@@ -17,8 +17,8 @@ meta import LeanQbe.T.MainHints
 # AAPCS64 AArch64 `compile_linked_budget_scc!` Certificate for `RecDemo.listSum`
 
 First real-target (`armTarget`) structurally recursive Lean `LCNF` program certified through
-`compile_linked_budget_scc!` (`maxFrame = 32`, `minEntry = 256`, depth `D = 16`,
-`exportBound = 768 ≤ 2048`) and compositionally appended onto `LinkedCertScc.ofLinkedCert
+`compile_linked_budget_scc!` (`maxFrame = 32`, `minEntry = 360`, depth `D = 16`,
+`exportBound = 872 ≤ 2048`) and compositionally appended onto `LinkedCertScc.ofLinkedCert
 rtC0CoreArm64Cert` (`80` pure-C0 runtime functions, `exits = ["lcnf_panic"]`, `nX = 64`):
 
 1. `recDemoArm64ProgCert`: `1`-chunk `.recBudgetSCC` user certificate with
@@ -50,7 +50,7 @@ compile_linked_budget_scc! recDemoArm64ProgCert armTarget armLayout armLegalTarg
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
 /-- Full `81`-function AAPCS64 AArch64 `LinkedCertScc` combining `rtC0CoreArm64Cert` (`80` fns)
-and `recDemoArm64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 2048`). -/
+and `recDemoArm64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 872`, `maxBound = 2048`). -/
 @[expose] noncomputable def recDemoArm64Cert :
     LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
       recDemoLinkedMod [] rtExitSyms 64 (Nat.max 2048 recDemoExportBound) [] :=
@@ -59,7 +59,7 @@ and `recDemoArm64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 2
 theorem recDemoArm64ProgCert_numChunks : recDemoArm64ProgCert.numChunks = 1 := rfl
 
 theorem recDemoArm64Cert_listSum_bound :
-    recDemoArm64Cert.bound recDemoListSumName = 768 := rfl
+    recDemoArm64Cert.bound recDemoListSumName = 872 := rfl
 
 /-! ## 2. Semantic Bridge & `armTarget.FnSpec` (`fnSpec_host_src_of_le`) -/
 

@@ -103,7 +103,7 @@ x86-64 and AArch64 (`forestSum` is tight at `48`). -/
 
 /-- Exact entry headroom (`48 + max(224, 112) = 272`) covering `lcnf_nat_slow` and
 `lcnf_dec_ref_cold` on both x86-64 and AArch64. -/
-@[expose] def mutRecDemoMinEntry : Nat := 272
+@[expose] def mutRecDemoMinEntry : Nat := 376
 
 /-- Certified maximum mutual call-depth (`D = 16`). -/
 @[expose] def mutRecDemoDepthBudget : Nat := 16

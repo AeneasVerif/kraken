@@ -21,8 +21,8 @@ meta import LeanQbe.T.MainHints
 # SysV x86-64 `compile_linked_budget_scc!` Certificate for `TreeDemo.{treeSum, treeSize}`
 
 Two-branch structurally recursive Lean `LCNF` program certified through
-`compile_linked_budget_scc!` (`maxFrame = 48`, `minEntry = 272`, depth `D = 16`,
-`exportBound = 1040 ≤ 2048`) and compositionally appended onto `rtC0CoreSccCertX64` (`80`
+`compile_linked_budget_scc!` (`maxFrame = 48`, `minEntry = 376`, depth `D = 16`,
+`exportBound = 1144 ≤ 2048`) and compositionally appended onto `rtC0CoreSccCertX64` (`80`
 pure-C0 runtime functions, `exits = ["lcnf_panic"]`, `nX = 64`, `0` externs).
 -/
 
@@ -45,7 +45,7 @@ compile_linked_budget_scc! treeDemoX64ProgCert x64Target x64Layout x64LegalTarge
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
 /-- Full `82`-function SysV x86-64 `LinkedCertScc` combining `rtC0CoreCert` (`80` fns)
-and `treeDemoX64ProgCert` (`2` `.recBudgetSCC` fns, `bound = 1040`, `maxBound = 2048`). -/
+and `treeDemoX64ProgCert` (`2` `.recBudgetSCC` fns, `bound = 1144`, `maxBound = 2048`). -/
 @[expose] noncomputable def treeDemoX64Cert :
     LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
       treeDemoLinkedMod [] rtExitSyms 64 (Nat.max 2048 treeDemoExportBound) [] :=
@@ -54,10 +54,10 @@ and `treeDemoX64ProgCert` (`2` `.recBudgetSCC` fns, `bound = 1040`, `maxBound = 
 theorem treeDemoX64ProgCert_numChunks : treeDemoX64ProgCert.numChunks = 2 := rfl
 
 theorem treeDemoX64Cert_treeSum_bound :
-    treeDemoX64Cert.bound treeDemoSumName = 1040 := rfl
+    treeDemoX64Cert.bound treeDemoSumName = 1144 := rfl
 
 theorem treeDemoX64Cert_treeSize_bound :
-    treeDemoX64Cert.bound treeDemoSizeName = 1040 := rfl
+    treeDemoX64Cert.bound treeDemoSizeName = 1144 := rfl
 
 /-! ## 2. Semantic Bridges & `x64Target.FnSpec` (`fnSpec_host_src_of_le`) -/
 

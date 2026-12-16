@@ -15,7 +15,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 1. Architecture-isolation `#eval` audit (`0` `Kraken.X64` / `LeanQbe.T.Amd64` imports).
 2. Structural guards verifying genuine two-branch non-tail self-recursive `.call` SCC lowering
    for both `TreeDemo.treeSum` and `TreeDemo.treeSize`, exact depth `D = 16` / bound
-   `1040 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 48`, `minEntry < 272`).
+   `1144 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 48`, `minEntry < 272`).
 3. Single-line `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
 
@@ -51,7 +51,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 #guard treeDemoSizeFn.callees.any (fun s => s.1 == "lcnf_dec_ref_cold")
 #guard !treeDemoProgMod.checkAcyclic
 #guard LinkRec.checkCyclic
-  ⟨treeDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms⟩
+  ⟨treeDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms, []⟩
 #guard checkLegalSigAll armLegalTarget treeDemoProgMod.fns
 example : sampleTree.depth = 3 := rfl
 example : TreeDemo.treeSum sampleTree = 65 := rfl
@@ -66,12 +66,12 @@ example : boxNat 4 = 9#64 := rfl
     let badFrame : List BudgetFn := [⟨fn, 40, 272⟩]
     let badEntry : List BudgetFn := [⟨fn, 48, 264⟩]
     if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
-        armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
-        [(nm, 1040)]).toOption.isSome then
+        armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1144 0
+        [(nm, 1144)]).toOption.isSome then
       throwError "expected maxFrame=40 < 48 rejection on arm64 for {nm}"
     if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
-        armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
-        [(nm, 1040)]).toOption.isSome then
+        armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1144 0
+        [(nm, 1144)]).toOption.isSome then
       throwError "expected minEntry=264 < 272 rejection on arm64 for {nm}"
 
 #assert_std3 LeanQbe.T.LeanLCNF.treeSum_budgetSemScc

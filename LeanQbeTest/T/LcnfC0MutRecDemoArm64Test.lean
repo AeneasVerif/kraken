@@ -15,7 +15,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
 1. Architecture-isolation `#eval` audit (`0` `Kraken.X64` / `LeanQbe.T.Amd64` imports).
 2. Structural guards verifying genuine 2-function mutual recursion (`roseSum → forestSum`,
    `forestSum → {roseSum, forestSum}`), single-chunk `.recBudgetSCC` compilation (`numChunks = 1`),
-   depth `D = 16` / bound `1040 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 48`,
+   depth `D = 16` / bound `1144 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 48`,
    `minEntry < 272`).
 3. Single-line `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
@@ -52,7 +52,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 #guard mutRecDemoForestFn.callees.any (fun s => s.1 == "lcnf_dec_ref_cold")
 #guard !mutRecDemoProgMod.checkAcyclic
 #guard LinkRec.checkCyclic
-  ⟨mutRecDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms⟩
+  ⟨mutRecDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms, []⟩
 #guard checkLegalSigAll armLegalTarget mutRecDemoProgMod.fns
 example : MutRecDemo.roseDepth sampleRose = 7 := rfl
 example : MutRecDemo.forestDepth sampleForest = 6 := rfl
@@ -69,11 +69,11 @@ example : boxNat 80 = 161#64 := rfl
   let badEntry : List BudgetFn :=
     [⟨mutRecDemoRoseFn, 48, 264⟩, ⟨mutRecDemoForestFn, 48, 264⟩]
   if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
-      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
+      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 1144 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected maxFrame=40 < 48 rejection on arm64 for mutual SCC"
   if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
-      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
+      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 1144 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected minEntry=264 < 272 rejection on arm64 for mutual SCC"
 
