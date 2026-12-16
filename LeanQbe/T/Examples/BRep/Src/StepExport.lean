@@ -13,13 +13,17 @@ meta import LeanQbe.T.Examples.BRep.Src.Header
 meta import LeanQbe.T.Examples.BRep.Src.HeaderElab
 
 /-!
-# Verified C0 Canonical `GeomVert`-ID STEP AP214 Serializer (`BRep/Src/StepExport.lean`)
+# Verified C0 Canonical `GeomVert`-ID STEP AP214/AP242 Serializer (`BRep/Src/StepExport.lean`)
 
 100% pure-GPR (dual-arch `Amd64` + `Arm64` `byteSem` ready!), zero `rodata`, zero `externs`,
 zero `exits`, zero `malloc`, zero `&local`, zero recursion, `<= 5` GPR args/fn Extended C0
-ISO-10303-21 / AP214 serializer with:
-* Exact closed-form 6-tier pairwise-disjoint canonical entity IDs (`cp_id(i) = 10 + 2*i`,
-  `vp_id(i) = 10 + 2*i + 1`, zero vertex aliasing!).
+ISO-10303-21 / AP214 Ed.3 / AP242 serializer (v2) with:
+* Full `#1..#17` AP214 Ed.3 (`AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }`, default `flags & 1 == 0`)
+  and AP242 (`AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }`,
+  `flags & 1 == 1`) product/unit/uncertainty/`AXIS2_PLACEMENT_3D` context + `ABSR` / `SDR` roots.
+* Exact closed-form 6-tier pairwise-disjoint canonical entity IDs (`cp_id(i) = 20 + 2*i`,
+  `vp_id(i) = 20 + 2*i + 1`, disjoint from `#1..#17`, zero vertex aliasing!).
+* ISO 10303-42 `CONICAL_SURFACE` `(radius, semi_angle_rad)` emission (`r_major_um`, `r_minor_um`).
 * Deterministic pure-GPR fixed-point decimal formatting (`10^-6` units, zero libc `snprintf`).
 * Strict fail-safe `[buf, buf + cap)` bounds checking via sticky overflow sentinel `BREP_STEP_OVF`.
 * Full canonical topology & closed `EDGE_LOOP` validation (`0` degenerate edges, `0` broken loops).
@@ -123,8 +127,8 @@ typedef struct {
   i64 ref_x_um;   /* offset 72:  surface X-ref X (10^-6) */
   i64 ref_y_um;   /* offset 80:  surface X-ref Y (10^-6) */
   i64 ref_z_um;   /* offset 88:  surface X-ref Z (10^-6) */
-  u64 r_major_um; /* offset 96:  major radius / cone angle param (10^-6) */
-  u64 r_minor_um; /* offset 104: minor radius for torus (10^-6) */
+  u64 r_major_um; /* offset 96:  major/base radius (cyl/sph/cone/torus, 10^-6) */
+  u64 r_minor_um; /* offset 104: minor radius (torus) or semi_angle rad (cone, 10^-6) */
   u64 pad0;       /* offset 112 */
   u64 pad1;       /* offset 120 */
 } BrepStepFace;
@@ -146,7 +150,7 @@ typedef struct {
   const BrepStepFace *faces;    /* offset 64 */
   u64                 n_faces;  /* offset 72 */
   u64                 n_sheets; /* offset 80 */
-  u64                 flags;    /* offset 88 */
+  u64                 flags;    /* offset 88: bit 0 = 0: AP214 Ed.3, 1: AP242 */
 } BrepStepDesc;
 
 _Static_assert(sizeof(BrepStepDesc) == 96, \"BrepStepDesc must be 96 bytes\");
@@ -280,7 +284,75 @@ u64 brep_step_put_bool(u8 *buf, u64 cap, u64 pos, u64 b) {
  * Tier C: ISO-10303-21 Header / Footer & Canonical Topology / Loop Validators
  * ============================================================================ */
 
-/* 11. Emit ISO-10303-21 / AP214 header + DATA; opener (214 bytes). */
+/* 11a. Emit shared AP214 Ed.3 / AP242 product entities #3..#8 (261 bytes). */
+u64 brep_step_emit_root_prod(u8 *buf, u64 cap, u64 pos) {
+  pos = brep_step_put_str16(buf, cap, pos, 0x55444F52503D3323ULL, 0x45544E4F435F5443ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x31232C2727285458ULL, 0x6E616863656D272CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x0A3B29276C616369ULL, 0x55444F52503D3423ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x7065726227285443ULL, 0x2770657262272C27ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x293323282C27272CULL, 0x52503D35230A3B29ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x45445F544355444FULL, 0x4E4F4954494E4946ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4954414D524F465FULL, 0x27272C2727284E4FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x36230A3B2934232CULL, 0x544355444F52503DULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x54494E494645445FULL, 0x544E4F435F4E4F49ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x7261702728545845ULL, 0x696E696665642074ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x31232C276E6F6974ULL, 0x6E6769736564272CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x503D37230A3B2927ULL, 0x445F544355444F52ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4F4954494E494645ULL, 0x676973656427284EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x35232C27272C276EULL, 0x38230A3B2936232CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x544355444F52503DULL, 0x54494E494645445FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x504148535F4E4F49ULL, 0x2C27272C27272845ULL);
+  return brep_step_put_chunk(buf, cap, pos, 0x0000000A3B293723ULL, 5ULL);
+}
+
+/* 11b. Emit ASCII-sorted SI unit & uncertainty entities #9..#12 (285 bytes). */
+u64 brep_step_emit_root_units(u8 *buf, u64 cap, u64 pos) {
+  pos = brep_step_put_str16(buf, cap, pos, 0x474E454C283D3923ULL, 0x2854494E555F4854ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x555F44454D414E29ULL, 0x4953292A2854494EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4D2E2854494E555FULL, 0x4D2E2C2E494C4C49ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x3B29292E45525445ULL, 0x414E283D3031230AULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x54494E555F44454DULL, 0x454E414C50292A28ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x555F454C474E415FULL, 0x5F4953292854494EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x2E2C242854494E55ULL, 0x292E4E4149444152ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x283D3131230A3B29ULL, 0x4E555F44454D414EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5F4953292A285449ULL, 0x2E2C242854494E55ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4149444152455453ULL, 0x44494C4F53292E4EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x555F454C474E415FULL, 0x0A3B29292854494EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x45434E553D323123ULL, 0x5F59544E49415452ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5F4552555341454DULL, 0x494E555F48544957ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4854474E454C2854ULL, 0x4552555341454D5FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x2937302D452E3128ULL, 0x736964272C39232CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x63615F65636E6174ULL, 0x765F796361727563ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x63272C2765756C61ULL, 0x6E6F697375666E6FULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x6361727563636120ULL, 8ULL);
+  return brep_step_put_chunk(buf, cap, pos, 0x0000000A3B292779ULL, 5ULL);
+}
+
+/* 11c. Emit ASCII-sorted 3D context & origin placement entities #13..#17 (312 bytes). */
+u64 brep_step_emit_root_origin(u8 *buf, u64 cap, u64 pos) {
+  pos = brep_step_put_str16(buf, cap, pos, 0x4F4547283D333123ULL, 0x525F43495254454DULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x544E455345525045ULL, 0x4F435F4E4F495441ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x293328545845544EULL, 0x555F4C41424F4C47ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4E4941545245434EULL, 0x47495353415F5954ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x544E4F435F44454EULL, 0x3231232828545845ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4C41424F4C472929ULL, 0x53415F54494E555FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x435F44454E474953ULL, 0x2828545845544E4FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x232C3031232C3923ULL, 0x5250455229293131ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x495441544E455345ULL, 0x45544E4F435F4E4FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x746E6F4327285458ULL, 0x2C27312320747865ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x746E6F4320443327ULL, 0x0A3B292927747865ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x545241433D343123ULL, 0x4F505F4E41495345ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x282C272728544E49ULL, 0x2E302C2E302C2E30ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x3D3531230A3B2929ULL, 0x4F49544345524944ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x2E30282C2727284EULL, 0x29292E312C2E302CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x49443D3631230A3BULL, 0x284E4F4954434552ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x302C2E31282C2727ULL, 0x0A3B29292E302C2EULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x534958413D373123ULL, 0x4D4543414C505F32ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x272844335F544E45ULL, 0x31232C3431232C27ULL);
+  return brep_step_put_chunk(buf, cap, pos, 0x0A3B293631232C35ULL, 8ULL);
+}
+
+/* 11. Emit ISO-10303-21 / AP214 Ed.3 header + DATA; + #1..#17 context (1205 bytes). */
 u64 brep_step_emit_header(u8 *buf, u64 cap, u64 pos) {
   pos = brep_step_put_str16(buf, cap, pos, 0x303330312D4F5349ULL, 0x45480A3B31322D33ULL);
   pos = brep_step_put_str16(buf, cap, pos, 0x49460A3B52454441ULL, 0x52435345445F454CULL);
@@ -293,9 +365,55 @@ u64 brep_step_emit_header(u8 *buf, u64 cap, u64 pos) {
   pos = brep_step_put_str16(buf, cap, pos, 0x2927272C27272C27ULL, 0x535F454C49460A3BULL);
   pos = brep_step_put_str16(buf, cap, pos, 0x272828414D454843ULL, 0x49544F4D4F545541ULL);
   pos = brep_step_put_str16(buf, cap, pos, 0x47495345445F4556ULL, 0x20302031207B204EULL);
-  pos = brep_step_put_str16(buf, cap, pos, 0x3132203330333031ULL, 0x2031203120312034ULL);
-  pos = brep_step_put_str16(buf, cap, pos, 0x0A3B2929277D2031ULL, 0x0A3B434553444E45ULL);
-  return brep_step_put_chunk(buf, cap, pos, 0x00000A3B41544144ULL, 6ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x3132203330333031ULL, 0x2031203120332034ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4E450A3B2929277DULL, 0x41440A3B43455344ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x413D31230A3B4154ULL, 0x49544143494C5050ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x45544E4F435F4E4FULL, 0x6F74756127285458ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x6420657669746F6DULL, 0x3B29276E67697365ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4C5050413D32230AULL, 0x5F4E4F4954414349ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4C4F434F544F5250ULL, 0x54494E494645445FULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x746E6927284E4F49ULL, 0x6E6F6974616E7265ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x646E617473206C61ULL, 0x7561272C27647261ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x657669746F6D6F74ULL, 0x276E67697365645FULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x31232C393030322CULL, 8ULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x00000000000A3B29ULL, 3ULL);
+  pos = brep_step_emit_root_prod(buf, cap, pos);
+  pos = brep_step_emit_root_units(buf, cap, pos);
+  return brep_step_emit_root_origin(buf, cap, pos);
+}
+
+/* 11d. Emit ISO-10303-21 / AP242 header + DATA; + #1..#17 context (1275 bytes). */
+u64 brep_step_emit_header_ap242(u8 *buf, u64 cap, u64 pos) {
+  pos = brep_step_put_str16(buf, cap, pos, 0x303330312D4F5349ULL, 0x45480A3B31322D33ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x49460A3B52454441ULL, 0x52435345445F454CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x28284E4F49545049ULL, 0x6562516E61654C27ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5041207065524220ULL, 0x32272C2927323432ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x49460A3B2927313BULL, 0x28454D414E5F454CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x74732E7065726227ULL, 0x36323032272C2770ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x305434312D32312DULL, 0x2730303A30303A30ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x277065726227282CULL, 0x272C292727282C29ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x2927272C27272C27ULL, 0x535F454C49460A3BULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x272828414D454843ULL, 0x414D5F3234325041ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x4F4D5F444547414EULL, 0x455341425F4C4544ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x474E455F44335F44ULL, 0x474E495245454E49ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x20464C5F4D494D5FULL, 0x303120302031207BULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x2032343420333033ULL, 0x277D203420312031ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x53444E450A3B2929ULL, 0x415441440A3B4345ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5050413D31230A3BULL, 0x4E4F49544143494CULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x545845544E4F435FULL, 0x6567616E616D2728ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x206C65646F6D2064ULL, 0x6433206465736162ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x65656E69676E6520ULL, 0x0A3B2927676E6972ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x494C5050413D3223ULL, 0x505F4E4F49544143ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5F4C4F434F544F52ULL, 0x4954494E49464544ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x65746E6927284E4FULL, 0x616E6F6974616E72ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x61646E617473206CULL, 0x327061272C276472ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x67616E616D5F3234ULL, 0x6C65646F6D5F6465ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x335F64657361625FULL, 0x656E69676E655F64ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x322C27676E697265ULL, 0x3B2931232C333130ULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x000000000000000AULL, 1ULL);
+  pos = brep_step_emit_root_prod(buf, cap, pos);
+  pos = brep_step_emit_root_units(buf, cap, pos);
+  return brep_step_emit_root_origin(buf, cap, pos);
 }
 
 /* 12. Emit ISO-10303-21 footer: ENDSEC; END-ISO-10303-21; (26 bytes). */
@@ -434,7 +552,7 @@ u64 brep_step_validate_loops(const BrepStepDesc *desc) {
 /* 16. Emit canonical CARTESIAN_POINT + VERTEX_POINT for GeomVert vi. */
 u64 brep_step_emit_vert_one(const BrepStepDesc *desc, u64 vi, u8 *buf, u64 cap, u64 pos) {
   const BrepStepVert *verts = desc->verts;
-  u64 cp = 10ULL + vi * 2ULL;
+  u64 cp = 20ULL + vi * 2ULL;
   u64 vp = cp + 1ULL;
   pos = brep_step_put_ref(buf, cap, pos, cp);
   pos = brep_step_put_str16(buf, cap, pos, 0x495345545241433DULL, 0x544E494F505F4E41ULL);
@@ -471,7 +589,7 @@ u64 brep_step_emit_verts(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
 /* 18. Emit DIRECTION + VECTOR + LINE + EDGE_CURVE for canonical GeomEdge ei. */
 u64 brep_step_emit_edge_one(const BrepStepDesc *desc, u64 ei, u8 *buf, u64 cap, u64 pos) {
   const BrepStepEdge *edges = desc->edges;
-  u64 base = 10ULL + desc->n_verts * 2ULL;
+  u64 base = 20ULL + desc->n_verts * 2ULL;
   u64 d_id = base + ei * 4ULL;
   u64 v_id = d_id + 1ULL;
   u64 c_id = d_id + 2ULL;
@@ -497,7 +615,7 @@ u64 brep_step_emit_edge_one(const BrepStepDesc *desc, u64 ei, u8 *buf, u64 cap, 
   pos = brep_step_put_chunk(buf, cap, pos, 0x0000000000005F63ULL, 2ULL);
   pos = brep_step_put_u64(buf, cap, pos, ei);
   pos = brep_step_put_chunk(buf, cap, pos, 0x0000000000002C27ULL, 2ULL);
-  pos = brep_step_put_ref(buf, cap, pos, 10ULL + vs * 2ULL);
+  pos = brep_step_put_ref(buf, cap, pos, 20ULL + vs * 2ULL);
   pos = brep_step_put_chunk(buf, cap, pos, 44ULL, 1ULL);
   pos = brep_step_put_ref(buf, cap, pos, v_id);
   pos = brep_step_put_chunk(buf, cap, pos, 0x00000000000A3B29ULL, 3ULL);
@@ -505,9 +623,9 @@ u64 brep_step_emit_edge_one(const BrepStepDesc *desc, u64 ei, u8 *buf, u64 cap, 
   pos = brep_step_put_str16(buf, cap, pos, 0x55435F454744453DULL, 0x5F63652728455652ULL);
   pos = brep_step_put_u64(buf, cap, pos, ei);
   pos = brep_step_put_chunk(buf, cap, pos, 0x0000000000002C27ULL, 2ULL);
-  pos = brep_step_put_ref(buf, cap, pos, 10ULL + vs * 2ULL + 1ULL);
+  pos = brep_step_put_ref(buf, cap, pos, 20ULL + vs * 2ULL + 1ULL);
   pos = brep_step_put_chunk(buf, cap, pos, 44ULL, 1ULL);
-  pos = brep_step_put_ref(buf, cap, pos, 10ULL + ve * 2ULL + 1ULL);
+  pos = brep_step_put_ref(buf, cap, pos, 20ULL + ve * 2ULL + 1ULL);
   pos = brep_step_put_chunk(buf, cap, pos, 44ULL, 1ULL);
   pos = brep_step_put_ref(buf, cap, pos, c_id);
   return brep_step_put_chunk(buf, cap, pos, 0x000A3B292E542E2CULL, 7ULL);
@@ -530,7 +648,7 @@ u64 brep_step_emit_edges(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
 /* 20. Emit all ORIENTED_EDGE records referencing canonical EDGE_CURVE IDs. */
 u64 brep_step_emit_hes(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
   const BrepStepHe *hes = desc->hes;
-  u64 base_e = 10ULL + desc->n_verts * 2ULL;
+  u64 base_e = 20ULL + desc->n_verts * 2ULL;
   u64 base_h = base_e + desc->n_edges * 4ULL;
   u64 nh = desc->n_hes;
   u64 h = 0ULL;
@@ -557,7 +675,7 @@ u64 brep_step_emit_hes(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
 /* 21. Emit EDGE_LOOP + FACE_OUTER_BOUND / FACE_BOUND for loop li. */
 u64 brep_step_emit_loop_one(const BrepStepDesc *desc, u64 li, u8 *buf, u64 cap, u64 pos) {
   const BrepStepLoop *loops = desc->loops;
-  u64 base_h = 10ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL;
+  u64 base_h = 20ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL;
   u64 base_l = base_h + desc->n_hes;
   u64 el_id = base_l + li * 2ULL;
   u64 fb_id = el_id + 1ULL;
@@ -605,7 +723,7 @@ u64 brep_step_emit_loops(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
 /* 23. Emit 3D surface placement frame for face fi (disjoint Tier-5 IDs). */
 u64 brep_step_emit_face_frame(const BrepStepDesc *desc, u64 fi, u8 *buf, u64 cap, u64 pos) {
   const BrepStepFace *faces = desc->faces;
-  u64 base_f = 10ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
+  u64 base_f = 20ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
                desc->n_hes + desc->n_loops * 2ULL;
   u64 fcp = base_f + fi * 6ULL;
   u64 fax = fcp + 1ULL;
@@ -646,7 +764,7 @@ u64 brep_step_emit_face_frame(const BrepStepDesc *desc, u64 fi, u8 *buf, u64 cap
 /* 24. Emit analytic surface record for face fi. */
 u64 brep_step_emit_face_surf(const BrepStepDesc *desc, u64 fi, u8 *buf, u64 cap, u64 pos) {
   const BrepStepFace *faces = desc->faces;
-  u64 base_f = 10ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
+  u64 base_f = 20ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
                desc->n_hes + desc->n_loops * 2ULL;
   u64 fax2 = base_f + fi * 6ULL + 3ULL;
   u64 fsurf = fax2 + 1ULL;
@@ -688,9 +806,10 @@ u64 brep_step_emit_face_surf(const BrepStepDesc *desc, u64 fi, u8 *buf, u64 cap,
     pos = brep_step_put_u64(buf, cap, pos, fi);
     pos = brep_step_put_chunk(buf, cap, pos, 0x0000000000002C27ULL, 2ULL);
     pos = brep_step_put_ref(buf, cap, pos, fax2);
-    pos = brep_step_put_chunk(buf, cap, pos, 0x30303030302E302CULL, 8ULL);
-    pos = brep_step_put_chunk(buf, cap, pos, 0x0000000000002C30ULL, 2ULL);
+    pos = brep_step_put_chunk(buf, cap, pos, 44ULL, 1ULL);
     pos = brep_step_put_u64_fixed6(buf, cap, pos, rmaj);
+    pos = brep_step_put_chunk(buf, cap, pos, 44ULL, 1ULL);
+    pos = brep_step_put_u64_fixed6(buf, cap, pos, rmin);
     return brep_step_put_chunk(buf, cap, pos, 0x00000000000A3B29ULL, 3ULL);
   }
   if (sk == (u64)BREP_STEP_SURF_TORUS) {
@@ -714,7 +833,7 @@ u64 brep_step_emit_face_surf(const BrepStepDesc *desc, u64 fi, u8 *buf, u64 cap,
 /* 25. Emit full face block (frame + surface + ADVANCED_FACE) for face fi. */
 u64 brep_step_emit_face_one(const BrepStepDesc *desc, u64 fi, u8 *buf, u64 cap, u64 pos) {
   const BrepStepFace *faces = desc->faces;
-  u64 base_l = 10ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL + desc->n_hes;
+  u64 base_l = 20ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL + desc->n_hes;
   u64 base_f = base_l + desc->n_loops * 2ULL;
   u64 fsurf = base_f + fi * 6ULL + 4ULL;
   u64 faf = fsurf + 1ULL;
@@ -760,7 +879,7 @@ u64 brep_step_emit_faces(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
 /* 27. Emit CLOSED_SHELL + MANIFOLD_SOLID_BREP for sheet si. */
 u64 brep_step_emit_shell_one(const BrepStepDesc *desc, u64 si, u8 *buf, u64 cap, u64 pos) {
   const BrepStepFace *faces = desc->faces;
-  u64 base_f = 10ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
+  u64 base_f = 20ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
                desc->n_hes + desc->n_loops * 2ULL;
   u64 nf = desc->n_faces;
   u64 base_s = base_f + nf * 6ULL;
@@ -794,7 +913,7 @@ u64 brep_step_emit_shell_one(const BrepStepDesc *desc, u64 si, u8 *buf, u64 cap,
   return brep_step_put_chunk(buf, cap, pos, 0x00000000000A3B29ULL, 3ULL);
 }
 
-/* 28. Emit all CLOSED_SHELL + MANIFOLD_SOLID_BREP pairs. */
+/* 28. Emit all CLOSED_SHELL + MANIFOLD_SOLID_BREP pairs + ABSR & SDR root records. */
 u64 brep_step_emit_shells(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
   u64 ns = desc->n_sheets;
   u64 i = 0ULL;
@@ -805,14 +924,38 @@ u64 brep_step_emit_shells(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos) {
     }
     i = i + 1ULL;
   }
-  return pos;
+  u64 base_s = 20ULL + desc->n_verts * 2ULL + desc->n_edges * 4ULL +
+               desc->n_hes + desc->n_loops * 2ULL + desc->n_faces * 6ULL;
+  u64 absr_id = base_s + ns * 2ULL;
+  u64 sdr_id = absr_id + 1ULL;
+  pos = brep_step_put_ref(buf, cap, pos, absr_id);
+  pos = brep_step_put_str16(buf, cap, pos, 0x45434E415644413DULL, 0x535F504552425F44ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5045525F45504148ULL, 0x5441544E45534552ULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x65726227284E4F49ULL, 8ULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x00373123282C2770ULL, 7ULL);
+  u64 k = 0ULL;
+  while (k < ns) {
+    pos = brep_step_put_chunk(buf, cap, pos, 44ULL, 1ULL);
+    pos = brep_step_put_ref(buf, cap, pos, base_s + k * 2ULL + 1ULL);
+    if (pos == BREP_STEP_OVF) {
+      return BREP_STEP_OVF;
+    }
+    k = k + 1ULL;
+  }
+  pos = brep_step_put_chunk(buf, cap, pos, 0x0A3B293331232C29ULL, 8ULL);
+  pos = brep_step_put_ref(buf, cap, pos, sdr_id);
+  pos = brep_step_put_str16(buf, cap, pos, 0x445F45504148533DULL, 0x4F4954494E494645ULL);
+  pos = brep_step_put_str16(buf, cap, pos, 0x5345525045525F4EULL, 0x4E4F495441544E45ULL);
+  pos = brep_step_put_chunk(buf, cap, pos, 0x000000002C382328ULL, 4ULL);
+  pos = brep_step_put_ref(buf, cap, pos, absr_id);
+  return brep_step_put_chunk(buf, cap, pos, 0x00000000000A3B29ULL, 3ULL);
 }
 
 /* ============================================================================
- * Tier E: Top-Level Verified Canonical STEP AP214 Serializer Entrypoint
+ * Tier E: Top-Level Verified Canonical STEP AP214 Ed.3 / AP242 Serializer Entrypoint
  * ============================================================================ */
 
-/* 29. Validate canonical B-Rep tables & serialize exact ISO-10303-21 / AP214 STEP bytes. */
+/* 29. Validate canonical B-Rep tables & serialize exact ISO-10303-21 AP214 Ed.3/AP242 bytes. */
 u64 brep_step_export_canonical(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 *out_len) {
   *out_len = 0ULL;
   if (cap > BREP_STEP_MAX_CAP) {
@@ -828,7 +971,11 @@ u64 brep_step_export_canonical(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 *
     return BREP_ERR_CERT_FAIL;
   }
   u64 pos = 0ULL;
-  pos = brep_step_emit_header(buf, cap, pos);
+  if ((desc->flags & 1ULL) != 0ULL) {
+    pos = brep_step_emit_header_ap242(buf, cap, pos);
+  } else {
+    pos = brep_step_emit_header(buf, cap, pos);
+  }
   pos = brep_step_emit_verts(desc, buf, cap, pos);
   pos = brep_step_emit_edges(desc, buf, cap, pos);
   pos = brep_step_emit_hes(desc, buf, cap, pos);

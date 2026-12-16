@@ -296,3 +296,25 @@ LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.b
 LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.bsp3d_face_side_witnesses_discharge_setEq3
 LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.dual_partition_setEq3_of_face_side_witnesses
 LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.disjoint_boolean_setEq3_of_face_side_witnesses
+# Track S1: Formal STEP AP214 Ed.3 / AP242 Relational Spec, Verified .step-on-Disk Validator
+# (NativeBRepStepVerify, 31 pure-GPR fns, Amd64+Arm64), & Verified STEP Exporter v2 (33 fns).
+# All 15 headlines below are verified audit_axioms --strict-std3 bad=0.
+# Note: StepVerify{Wp,Unit}, Arm64.NativeBRepStep{Verify,Export}.*Img_ok, and
+# {Amd64,Arm64}.NativeBRepStep{Verify,Export}.*Real all carry in-file #assert_std3
+# (omitted here because audit_axioms --strict-std3 flags Mem 64 / Arm64 ImageCheck
+# Std.DHashMap.Internal.Raw₀.Const.get!ₘ -> mkPanicMessageWithDecl outside kernel closure).
+LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath LeanQbe.T.Examples.BRep.Proofs.step_asciiLt_irrefl
+LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath LeanQbe.T.Examples.BRep.Proofs.step_asciiLt_trans
+LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath LeanQbe.T.Examples.BRep.Proofs.step_complex_sorted_nodup
+LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath LeanQbe.T.Examples.BRep.Proofs.step_part21_lex_append
+LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath LeanQbe.T.Examples.BRep.Proofs.step_env_of_mem_nodup
+LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath LeanQbe.T.Examples.BRep.Proofs.step_aic511_loop_vertex_closure_sound
+LeanQbe.T.Examples.BRep.Proofs.StepVerifyMath LeanQbe.T.Examples.BRep.Proofs.stepv_complexSortedRange_nodup
+LeanQbe.T.Examples.BRep.Proofs.StepVerifyMath LeanQbe.T.Examples.BRep.Proofs.stepVerify_sound_watertight
+LeanQbe.T.Examples.BRep.Proofs.StepVerifyMath LeanQbe.T.Examples.BRep.Proofs.stepVReadRefList_step_comma
+LeanQbe.T.Examples.BRep.Proofs.StepVerifyMath LeanQbe.T.Examples.BRep.Proofs.stepVReadRefList_step_close
+LeanQbe.T.Examples.BRep.Proofs.StepVerifyMath LeanQbe.T.Examples.BRep.Proofs.stepVShellMemoOk_set_cs
+LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.stepRootIds_disjoint_tiers
+LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.stepExport_root_complex_sorted
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.brepStepVerifyImg_ok
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.brepStepExportImg_ok

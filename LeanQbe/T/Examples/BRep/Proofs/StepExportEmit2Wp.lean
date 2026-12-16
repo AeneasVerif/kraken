@@ -96,7 +96,7 @@ private theorem ovf_range2 {bufPtr : BitVec 64} {cap i n : Nat}
 
 private theorem bv64_loopBase2 {nv ne nh : Nat}
     (hnv : nv ≤ stepMaxCount) (hne : ne ≤ stepMaxCount) (hnh : nh ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
       BitVec.ofNat 64 ne * (4 : BitVec 64) + BitVec.ofNat 64 nh).toNat =
       stepLoopBase nv ne nh := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
@@ -106,11 +106,11 @@ private theorem bv64_loopBase2 {nv ne nh : Nat}
   have h4 : (BitVec.ofNat 64 ne * (4 : BitVec 64)).toNat = ne * 4 := by
     rw [BitVec.toNat_mul, bv64_ofNat_toNat_st (by omega),
       show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  have hA : ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64)).toNat = 10 + 2 * nv := by
-    rw [bv64_add_toNat_st (by rw [show (10 : BitVec 64).toNat = 10 from rfl, h2]; omega),
-      show (10 : BitVec 64).toNat = 10 from rfl, h2]; omega
-  have hB : ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
-      BitVec.ofNat 64 ne * (4 : BitVec 64)).toNat = 10 + 2 * nv + 4 * ne := by
+  have hA : ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64)).toNat = 20 + 2 * nv := by
+    rw [bv64_add_toNat_st (by rw [show (20 : BitVec 64).toNat = 20 from rfl, h2]; omega),
+      show (20 : BitVec 64).toNat = 20 from rfl, h2]; omega
+  have hB : ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+      BitVec.ofNat 64 ne * (4 : BitVec 64)).toNat = 20 + 2 * nv + 4 * ne := by
     rw [bv64_add_toNat_st (by rw [hA, h4]; omega), hA, h4]; omega
   have hNh : (BitVec.ofNat 64 nh).toNat = nh := bv64_ofNat_toNat_st (by omega)
   unfold stepLoopBase stepHeBase stepEdgeBase
@@ -119,7 +119,7 @@ private theorem bv64_loopBase2 {nv ne nh : Nat}
 private theorem bv64_faceBase2 {nv ne nh nl : Nat}
     (hnv : nv ≤ stepMaxCount) (hne : ne ≤ stepMaxCount)
     (hnh : nh ≤ stepMaxCount) (hnl : nl ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
       BitVec.ofNat 64 ne * (4 : BitVec 64) + BitVec.ofNat 64 nh +
       BitVec.ofNat 64 nl * (2 : BitVec 64)).toNat = stepFaceBase nv ne nh nl := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
@@ -134,7 +134,7 @@ private theorem bv64_faceBase2 {nv ne nh nl : Nat}
 private theorem bv64_shellBase2 {nv ne nh nl nf : Nat}
     (hnv : nv ≤ stepMaxCount) (hne : ne ≤ stepMaxCount) (hnh : nh ≤ stepMaxCount)
     (hnl : nl ≤ stepMaxCount) (hnf : nf ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
       BitVec.ofNat 64 ne * (4 : BitVec 64) + BitVec.ofNat 64 nh +
       BitVec.ofNat 64 nl * (2 : BitVec 64) +
       BitVec.ofNat 64 nf * (6 : BitVec 64)).toNat = stepShellBase nv ne nh nl nf := by
@@ -285,7 +285,7 @@ public theorem brep_step_emit_face_frame_wp (Γ : Env)
   have hNlMax : sc.loops.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.1
   have hNfMax : sc.faces.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.2.2.1
   have hFB := bv64_faceBase2 hNvMax hNeMax hNhMax hNlMax
-  let baseF : BitVec 64 := (10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  let baseF : BitVec 64 := (20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
     BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length +
     BitVec.ofNat 64 sc.loops.length * (2 : BitVec 64)
   have hFcp : (baseF + fiBv * (6 : BitVec 64)).toNat =
@@ -445,7 +445,7 @@ public theorem brep_step_emit_face_surf_wp (Γ : Env)
   have hNlMax : sc.loops.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.1
   have hNfMax : sc.faces.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.2.2.1
   have hFB := bv64_faceBase2 hNvMax hNeMax hNhMax hNlMax
-  let baseF : BitVec 64 := (10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  let baseF : BitVec 64 := (20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
     BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length +
     BitVec.ofNat 64 sc.loops.length * (2 : BitVec 64)
   have hFax2 : (baseF + fiBv * (6 : BitVec 64) + (3 : BitVec 64)).toNat =
@@ -597,14 +597,15 @@ public theorem brep_step_emit_face_surf_wp (Γ : Env)
         apply wp_call_put_chunk hChunk h4; intro p5 m5 h5
         apply wp_call_put_ref hRef h5; intro p6 m6 h6
         apply wp_call_put_chunk hChunk h6; intro p7 m7 h7
-        apply wp_call_put_chunk hChunk h7; intro p8 m8 h8
-        apply wp_call_put_u64_fixed6 hU64Fix h8; intro p9 m9 h9
-        apply wp_call_put_chunk hChunk h9; intro p10 m10 h10
-        apply hQ p10 m10; refine thaw_sc2 hmSc ?_
-        dsimp only [Arg.val] at h10
+        apply wp_call_put_u64_fixed6 hU64Fix h7; intro p8 m8 h8
+        apply wp_call_put_chunk hChunk h8; intro p9 m9 h9
+        apply wp_call_put_u64_fixed6 hU64Fix h9; intro p10 m10 h10
+        apply wp_call_put_chunk hChunk h10; intro p11 m11 h11
+        apply hQ p11 m11; refine thaw_sc2 hmSc ?_
+        dsimp only [Arg.val] at h11
         rw [show (baseF + fiBv * 6 + 3).toNat = _ from hFax2,
           show (baseF + fiBv * 6 + 3 + 1).toNat = _ from hFsurf,
-          bv64_ofNat_toNat_st hRmaj64] at h10
+          bv64_ofNat_toNat_st hRmaj64, bv64_ofNat_toNat_st hRmin64] at h11
         rw [getD_eq_getElem_step sc.faces fiBv.toNat hFi]
         unfold stepFaceSurfBytes
         rw [ite_eq_right hNe1, ite_eq_right hNe2, ite_eq_right hNe3, ite_eq_left hEq4]
@@ -612,10 +613,7 @@ public theorem brep_step_emit_face_surf_wp (Γ : Env)
             (chunkBytesLE (0x454341465255535F : BitVec 64).toNat 8 ++
             chunkBytesLE (0x000000005F662728 : BitVec 64).toNat (4 : BitVec 64).toNat) =
             asciiBytes "=CONICAL_SURFACE('f_" := by decide
-        have hZ : chunkBytesLE (0x30303030302E302C : BitVec 64).toNat (8 : BitVec 64).toNat ++
-            chunkBytesLE (0x0000000000002C30 : BitVec 64).toNat (2 : BitVec 64).toNat =
-            asciiBytes ",0.000000," := by decide
-        simpa only [List.append_assoc, hP, hQC, hZ, hEnd] using h10
+        simpa only [List.append_assoc, hP, hQC, hCm, hEnd] using h11
     · ftactic =>
         have hNe1 : (sc.faces[fiBv.toNat]'hFi).surfKind ≠ 1 := by
           have hc : ¬ BitVec.setWidth 64
@@ -733,7 +731,7 @@ public theorem brep_step_emit_face_one_wp (Γ : Env)
   dsimp only at hFcV
   have hLB := bv64_loopBase2 hNvMax hNeMax hNhMax
   have hFB := bv64_faceBase2 hNvMax hNeMax hNhMax hNlMax
-  let baseL : BitVec 64 := (10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  let baseL : BitVec 64 := (20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
     BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length
   let baseF : BitVec 64 := baseL + BitVec.ofNat 64 sc.loops.length * (2 : BitVec 64)
   have hFsurf : (baseF + fiBv * (6 : BitVec 64) + (4 : BitVec 64)).toNat =
@@ -1017,10 +1015,11 @@ public theorem brep_step_emit_shell_one_wp (Γ : Env)
   have hNhMax : sc.hes.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.1
   have hNlMax : sc.loops.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.1
   have hNfMax : sc.faces.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.2.2.1
-  have hNsMax : sc.nSheets ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.2.2.2.2
+  have hNsMax : sc.nSheets ≤ stepMaxCount :=
+    hValid.1.1.1.2.2.2.2.2.2.2.2.2.2.2
   have hFB := bv64_faceBase2 hNvMax hNeMax hNhMax hNlMax
   have hSB := bv64_shellBase2 hNvMax hNeMax hNhMax hNlMax hNfMax
-  let baseF : BitVec 64 := (10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  let baseF : BitVec 64 := (20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
     BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length +
     BitVec.ofNat 64 sc.loops.length * (2 : BitVec 64)
   let baseS : BitVec 64 := baseF + BitVec.ofNat 64 sc.faces.length * (6 : BitVec 64)
@@ -1240,8 +1239,11 @@ public theorem brep_step_emit_shell_one_wp (Γ : Env)
 
 #assert_std3 brep_step_emit_shell_one_wp
 
-/-- 28. `brep_step_emit_shells_wp`. -/
+/-- 28. `brep_step_emit_shells_wp` (all `CLOSED_SHELL` + `MSB` pairs + `ABSR` + `SDR` roots). -/
 public theorem brep_step_emit_shells_wp (Γ : Env)
+    (hChunk : Γ.Has "brep_step_put_chunk" brepStepPutChunkSpec)
+    (hStr16 : Γ.Has "brep_step_put_str16" brepStepPutStr16Spec)
+    (hRef : Γ.Has "brep_step_put_ref" brepStepPutRefSpec)
     (hOne : Γ.Has "brep_step_emit_shell_one" brepStepEmitShellOneSpec) :
     ∀ xs m Q X, brepStepEmitShellsSpec xs m Q X →
       Func.wp Γ brep_step_emit_shells.body xs m Q X := by
@@ -1249,8 +1251,40 @@ public theorem brep_step_emit_shells_wp (Γ : Env)
   rintro ⟨descPtr, bufPtr, capBv, posBv, ⟨⟩⟩ m Q X ⟨sc, emitted, R, hValid, hm, hQ⟩
   obtain ⟨mSc, hmSc, hmF⟩ := freeze_sc2 hm
   have hmSc' := hmSc
-  rcases hmSc' with ⟨hNs64, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, lNs, _,
+  rcases hmSc' with ⟨hNs64, _, _, _, _, _, _, _, lNv, _, lNe, _, lNh, _, lNl, _, lNf, lNs, _,
     _, _, _, _, _⟩
+  have hM : stepMaxCount = 0x0FFFFFFF := rfl
+  have hNvMax : sc.verts.length ≤ stepMaxCount := hValid.1.1.1.2.1
+  have hNeMax : sc.edges.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.1
+  have hNhMax : sc.hes.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.1
+  have hNlMax : sc.loops.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.1
+  have hNfMax : sc.faces.length ≤ stepMaxCount := hValid.1.1.1.2.2.2.2.2.2.2.2.2.1
+  have hNsMax : sc.nSheets ≤ stepMaxCount :=
+    hValid.1.1.1.2.2.2.2.2.2.2.2.2.2.2
+  have hSB := bv64_shellBase2 hNvMax hNeMax hNhMax hNlMax hNfMax
+  let baseS : BitVec 64 := (20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+    BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length +
+    BitVec.ofNat 64 sc.loops.length * (2 : BitVec 64) +
+    BitVec.ofNat 64 sc.faces.length * (6 : BitVec 64)
+  have hAbsrId : (baseS + BitVec.ofNat 64 sc.nSheets * (2 : BitVec 64)).toNat =
+      stepAbsrId sc.verts.length sc.edges.length sc.hes.length sc.loops.length sc.faces.length
+        sc.nSheets := by
+    have h2 : (BitVec.ofNat 64 sc.nSheets * (2 : BitVec 64)).toNat = sc.nSheets * 2 := by
+      rw [BitVec.toNat_mul, bv64_ofNat_toNat_st (by omega),
+        show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
+    unfold stepAbsrId
+    rw [bv64_add_toNat_st (by
+        rw [hSB, h2]
+        unfold stepShellBase stepFaceBase stepLoopBase stepHeBase stepEdgeBase; omega),
+      hSB, h2]; omega
+  have hSdrId : (baseS + BitVec.ofNat 64 sc.nSheets * (2 : BitVec 64) + (1 : BitVec 64)).toNat =
+      stepSdrId sc.verts.length sc.edges.length sc.hes.length sc.loops.length sc.faces.length
+        sc.nSheets := by
+    unfold stepSdrId
+    rw [bv64_add_toNat_st (by
+        rw [hAbsrId, show (1 : BitVec 64).toNat = 1 from rfl]
+        unfold stepAbsrId stepShellBase stepFaceBase stepLoopBase stepHeBase stepEdgeBase; omega),
+      hAbsrId, show (1 : BitVec 64).toNat = 1 from rfl]
   have hNsLoad := load_fr2 hmF lNs
   have hmRest := thaw_sc2 hmSc hmF
   unfold Func.wp brep_step_emit_shells_body
@@ -1289,8 +1323,14 @@ public theorem brep_step_emit_shells_wp (Γ : Env)
                 · ftactic =>
                     have hOvf : pos' = stepOvf := by assumption
                     subst hOvf
+                    have hR1 := ovf_range2 (by omega : i.toNat + 1 ≤ sc.nSheets) hm'
+                    have hR2 : (StepBufState bufPtr capBv.toNat stepOvf
+                        (emitted ++ stepRangeBytes sc.nSheets (fun k => stepShellOneBytes sc k)) ⋆
+                        (StepSceneAt descPtr sc ⋆ R)) m' := by fperm hR1
+                    have hR3 := stepBufState_ovf_append (xs := stepAbsrSdrBytes sc) hR2
                     unfold stepShellsBytes
-                    exact ovf_range2 (by omega) hm'
+                    rw [List.append_assoc] at hR3
+                    fperm hR3
                 · ftactic =>
                     change sc.nSheets - (i + 1).toNat < sc.nSheets - i.toNat; omega
                 · ftactic =>
@@ -1299,7 +1339,140 @@ public theorem brep_step_emit_shells_wp (Γ : Env)
           · ftactic =>
               have hiEnd : i.toNat = sc.nSheets := by omega
               rw [hiEnd] at hmL
-              exact hmL
+              obtain ⟨mSc2, hmSc2, hmF2⟩ := freeze_sc2 hmL
+              have hmSc2' := hmSc2
+              rcases hmSc2' with ⟨_, _, _, _, _, _, _, _, lNv2, _, lNe2, _, lNh2, _, lNl2, _,
+                lNf2, _, _, _, _, _, _, _⟩
+              sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_st (load_fr2 hmF2 lNv2); sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_st (load_fr2 hmF2 lNe2); sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_st (load_fr2 hmF2 lNh2); sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_st (load_fr2 hmF2 lNl2); sym => fsteps_nogrp; ftactic =>
+              apply wp_load64_st (load_fr2 hmF2 lNf2); sym => fsteps_nogrp; ftactic =>
+              apply wp_call_put_ref hRef hmF2; intro p1 m1 h1
+              apply wp_call_put_str16 hStr16 h1; intro p2 m2 h2
+              apply wp_call_put_str16 hStr16 h2; intro p3 m3 h3
+              apply wp_call_put_chunk hChunk h3; intro p4 m4 h4
+              apply wp_call_put_chunk hChunk h4; intro p5 m5 h5
+              let preAbsr : List UInt8 :=
+                emitted ++ stepRangeBytes sc.nSheets (fun s => stepShellOneBytes sc s) ++
+                stepRefBytes (stepAbsrId sc.verts.length sc.edges.length sc.hes.length
+                  sc.loops.length sc.faces.length sc.nSheets) ++
+                asciiBytes "=ADVANCED_BREP_SHAPE_REPRESENTATION('brep',(#17"
+              have h5' : (StepBufState bufPtr capBv.toNat p5 preAbsr ⋆ (Eq mSc2 ⋆ R)) m5 := by
+                dsimp only [Arg.val] at h5
+                rw [show (baseS + BitVec.ofNat 64 sc.nSheets * 2).toNat = _ from hAbsrId] at h5
+                have hAP := chunk_absr_pre_eq
+                dsimp only [preAbsr]
+                simpa only [List.append_assoc, ← hAP] using h5
+              let fMsb : Nat → List UInt8 := fun k =>
+                asciiBytes "," ++ stepRefBytes (stepMsbId sc.verts.length sc.edges.length
+                  sc.hes.length sc.loops.length sc.faces.length k)
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  floop_inv
+                    (inv := fun (posK, k, ()) mlK =>
+                      k.toNat ≤ sc.nSheets ∧
+                      (StepBufState bufPtr capBv.toNat posK
+                        (preAbsr ++ stepRangeBytes k.toNat fMsb) ⋆ (Eq mSc2 ⋆ R)) mlK)
+                    (μ := fun (_, k, ()) => sc.nSheets - k.toNat)
+                  · fjump
+                    refine ⟨Nat.zero_le _, ?_⟩
+                    simpa [stepRangeBytes] using h5'
+                  · rename_i mlK ihK hkLe hmLK
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hkLt : k.toNat < sc.nSheets := by omega
+                          apply wp_call_put_chunk hChunk hmLK; intro pC mC hC
+                          sym => fsteps_nogrp; ftactic =>
+                          apply wp_call_put_ref hRef hC; intro pR mR hR
+                          have hMsbK : (baseS + k * (2 : BitVec 64) + (1 : BitVec 64)).toNat =
+                              stepMsbId sc.verts.length sc.edges.length sc.hes.length
+                                sc.loops.length sc.faces.length k.toNat := by
+                            have h2k : (k * (2 : BitVec 64)).toNat = k.toNat * 2 := by
+                              rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl,
+                                Nat.mod_eq_of_lt (by omega)]
+                            have hA : (baseS + k * (2 : BitVec 64)).toNat =
+                                stepShellBase sc.verts.length sc.edges.length sc.hes.length
+                                  sc.loops.length sc.faces.length + k.toNat * 2 := by
+                              rw [bv64_add_toNat_st (by
+                                  rw [hSB, h2k]; unfold stepShellBase stepFaceBase stepLoopBase
+                                    stepHeBase stepEdgeBase; omega), hSB, h2k]
+                            unfold stepMsbId
+                            rw [bv64_add_toNat_st (by
+                                rw [hA, show (1 : BitVec 64).toNat = 1 from rfl]
+                                unfold stepShellBase stepFaceBase stepLoopBase stepHeBase
+                                  stepEdgeBase; omega),
+                              hA, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+                          have hCm : chunkBytesLE (44 : BitVec 64).toNat (1 : BitVec 64).toNat =
+                              asciiBytes "," := by decide
+                          have hR' : (StepBufState bufPtr capBv.toNat pR
+                              (preAbsr ++ stepRangeBytes (k.toNat + 1) fMsb) ⋆
+                              (Eq mSc2 ⋆ R)) mR := by
+                            dsimp only [Arg.val] at hR
+                            rw [show (baseS + k * 2 + 1).toNat = _ from hMsbK, hCm] at hR
+                            rw [stepRangeBytes_succ]
+                            dsimp only [fMsb]
+                            simpa only [List.append_assoc] using hR
+                          have hk1 : (k + 1).toNat = k.toNat + 1 :=
+                            bv64_add_toNat_st (by change k.toNat + 1 < 2 ^ 64; omega)
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                have hOvf : pR = stepOvf := by assumption
+                                subst hOvf
+                                obtain ⟨rest, hEq⟩ :=
+                                  range_pref2 (by omega : k.toNat + 1 ≤ sc.nSheets) fMsb
+                                have hS2 : (StepBufState bufPtr capBv.toNat stepOvf
+                                    (preAbsr ++ stepRangeBytes sc.nSheets fMsb) ⋆
+                                    (Eq mSc2 ⋆ R)) mR := by
+                                  rw [hEq, ← List.append_assoc]
+                                  exact stepBufState_ovf_append (xs := rest) hR'
+                                let tailBytes : List UInt8 :=
+                                  asciiBytes "),#13);\n" ++
+                                  stepRefBytes (stepSdrId sc.verts.length sc.edges.length
+                                    sc.hes.length sc.loops.length sc.faces.length sc.nSheets) ++
+                                  asciiBytes "=SHAPE_DEFINITION_REPRESENTATION(#8," ++
+                                  stepRefBytes (stepAbsrId sc.verts.length sc.edges.length
+                                    sc.hes.length sc.loops.length sc.faces.length sc.nSheets) ++
+                                  asciiBytes ");\n"
+                                have hS3 := stepBufState_ovf_append (xs := tailBytes) hS2
+                                refine thaw_sc2 hmSc2 ?_
+                                change (StepBufState bufPtr capBv.toNat stepOvf
+                                  (emitted ++ stepShellsBytes sc) ⋆ (Eq mSc2 ⋆ R)) mR
+                                unfold stepShellsBytes stepAbsrSdrBytes
+                                dsimp only [preAbsr, fMsb, tailBytes] at hS3
+                                simpa only [List.append_assoc] using hS3
+                            · ftactic =>
+                                change sc.nSheets - (k + 1).toNat < sc.nSheets - k.toNat; omega
+                            · ftactic =>
+                                refine ⟨by omega, ?_⟩
+                                rw [hk1]; exact hR'
+                      · ftactic =>
+                          have hkEnd : k.toNat = sc.nSheets := by omega
+                          rw [hkEnd] at hmLK
+                          apply wp_call_put_chunk hChunk hmLK; intro p6 m6 h6
+                          apply wp_call_put_ref hRef h6; intro p7 m7 h7
+                          apply wp_call_put_str16 hStr16 h7; intro p8 m8 h8
+                          apply wp_call_put_str16 hStr16 h8; intro p9 m9 h9
+                          apply wp_call_put_chunk hChunk h9; intro p10 m10 h10
+                          apply wp_call_put_ref hRef h10; intro p11 m11 h11
+                          apply wp_call_put_chunk hChunk h11; intro p12 m12 h12
+                          apply hQ p12 m12
+                          refine thaw_sc2 hmSc2 ?_
+                          dsimp only [Arg.val] at h12
+                          rw [show (baseS + BitVec.ofNat 64 sc.nSheets * 2).toNat = _ from hAbsrId,
+                            show (baseS + BitVec.ofNat 64 sc.nSheets * 2 + 1).toNat = _
+                              from hSdrId] at h12
+                          have hSuf := chunk_absr_suf_eq
+                          have hSdr := chunk_sdr_pre_eq
+                          have hEnd : chunkBytesLE (0x00000000000A3B29 : BitVec 64).toNat
+                              (3 : BitVec 64).toNat = asciiBytes ");\n" := by decide
+                          unfold stepShellsBytes stepAbsrSdrBytes
+                          dsimp only [preAbsr, fMsb] at h12
+                          simpa only [List.append_assoc, ← hSuf, ← hSdr, ← hEnd] using h12
 
 #assert_std3 brep_step_emit_shells_wp
 
