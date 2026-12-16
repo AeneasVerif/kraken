@@ -522,7 +522,8 @@ enum {
     BREP_X64_MOD_STEP_VERIFY = 10,
     BREP_X64_MOD_XFORM_PROD = 11,
     BREP_X64_MOD_MINK_PROD = 12,
-    BREP_X64_MOD_POLY_BOOL_TOTAL = 13
+    BREP_X64_MOD_POLY_BOOL_TOTAL = 13,
+    BREP_X64_MOD_PROFILE_PROD = 14
 };
 
 enum {
@@ -612,7 +613,11 @@ enum {
     BREP_X64_FN_MINKP_CHAMFER = 71,
     BREP_X64_FN_MINKP_SHELL = 72,
     BREP_X64_FN_MINKP_SEP = 73,
-    BREP_X64_FN_TOTAL = 74
+    /* NativeBRepProfileProd (74..76; tracked in profile_prod_calls) */
+    BREP_X64_FN_PROF_PRODUCE_EXTRUDE = 74,
+    BREP_X64_FN_PROF_PRODUCE_REVOLVE = 75,
+    BREP_X64_FN_PROF_CHECK_WATERTIGHT = 76,
+    BREP_X64_FN_TOTAL = 77
 };
 
 typedef struct {
@@ -633,9 +638,12 @@ typedef struct {
     u64 xform_prod_calls;      /* Live verified NativeBRepXformProd x86-64 calls */
     u64 mink_prod_calls;       /* Live verified NativeBRepMinkowskiProd x86-64 calls */
     u64 pbt_calls;             /* Live verified NativeBRepPolyBoolTotal x86-64 calls */
+    u64 profile_prod_calls;    /* Live verified NativeBRepProfileProd x86-64 calls */
 } BrepX64CallStats;
-_Static_assert(sizeof(BrepX64CallStats) == 128, "BrepX64CallStats must be 128 bytes");
+_Static_assert(sizeof(BrepX64CallStats) == 136, "BrepX64CallStats must be 136 bytes");
 _Static_assert(offsetof(BrepX64CallStats, pbt_calls) == 120, "BrepX64CallStats.pbt_calls");
+_Static_assert(offsetof(BrepX64CallStats, profile_prod_calls) == 128,
+               "BrepX64CallStats.profile_prod_calls must be at offset 128");
 
 #ifdef BREP_LINK_VERIFIED_X64
 /* All 43 kernel-verified SysV x86-64 symbols from verified_brep_pure_gpr_full_x64.o */

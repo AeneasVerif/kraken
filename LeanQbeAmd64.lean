@@ -338,6 +338,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepExactRat.SBatch01
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiCert
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiProd
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPolyBoolTotal
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfileProd
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Bounds

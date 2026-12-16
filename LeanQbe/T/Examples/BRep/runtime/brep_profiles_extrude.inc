@@ -745,6 +745,8 @@ static u64 prof_normalize_loops(const BrepProfLoop2D *in_loops, u32 n_loops,
     return BREP_OK;
 }
 
+#include "brep_profile_prod_live.inc"
+
 /* Map exact 2D point (u_nf, v_nf) in nf into normalized planar cap UV [0, 1]^2! */
 static void prof_map_2d_to_cap_uv(BrepNfElem *uc_out, BrepNfElem *vc_out,
                                   const BrepNumField *nf,
@@ -981,6 +983,18 @@ u64 brep_make_extrude_profile_rat(BrepShell *sh,
     u64 rc = prof_normalize_loops(loops, n_loops, flip_input_v, &nl, &nf,
                                   &umin, &umax, &vmin, &vmax, &has_curved);
     if (rc != BREP_OK) {
+        for (int c = 0; c < 3; c++) { br_clear(&d_ext[c]); br_clear(&n_cross[c]); br_clear(&v_use[c]); }
+        br_clear(&h_dot); br_clear(&one); br_clear(&zero); br_clear(&cross_dot);
+        br_clear(&umin); br_clear(&umax); br_clear(&vmin); br_clear(&vmax);
+        br_clear(&du); br_clear(&dv);
+        return rc;
+    }
+
+    /* Live Phase 6 P6-2 verified x86-64 extrude producer + watertightness gate */
+    rc = prof_live_x64_produce_extrude(nl, n_loops, &h_dot, bot_face_entity, top_face_entity);
+    if (rc != BREP_OK) {
+        prof_norm_loops_free(nl, n_loops);
+        nf_clear_field(&nf);
         for (int c = 0; c < 3; c++) { br_clear(&d_ext[c]); br_clear(&n_cross[c]); br_clear(&v_use[c]); }
         br_clear(&h_dot); br_clear(&one); br_clear(&zero); br_clear(&cross_dot);
         br_clear(&umin); br_clear(&umax); br_clear(&vmin); br_clear(&vmax);

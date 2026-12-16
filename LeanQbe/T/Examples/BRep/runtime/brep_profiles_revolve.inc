@@ -580,6 +580,12 @@ u64 brep_make_revolve_profile_rat(BrepShell *sh,
         }
     }
 
+    if (rc == BREP_OK) {
+        /* Live Phase 6 P6-2 verified x86-64 revolve producer + watertightness gate */
+        rc = prof_live_x64_produce_revolve(nl, n_loops, full_360, use_cayley, deg_mul_15,
+                                           cayley_q, &cayley_t, start_cap_entity, end_cap_entity);
+    }
+
     if (rc != BREP_OK) {
         br_clear(&cayley_t);
         prof_norm_loops_free(nl, n_loops);
