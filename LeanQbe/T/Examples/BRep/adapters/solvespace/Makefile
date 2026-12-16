@@ -57,7 +57,7 @@ $(OBJDIR)/%.o: $(SS)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(OBJDIR)/brep_exact_core.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h $(RUNTIME_DIR)/brep_bsp3d_proto.h $(RUNTIME_DIR)/brep_bsp3d_fastpath.inc $(RUNTIME_DIR)/brep_poly_bool_total_proto.h $(RUNTIME_DIR)/brep_poly_bool_total_live.inc $(RUNTIME_DIR)/brep_step_v2_proto.h $(RUNTIME_DIR)/brep_step_v2_live.inc $(RUNTIME_DIR)/brep_cert_live_bridge.inc $(RUNTIME_DIR)/brep_cert_live_alg.inc $(RUNTIME_DIR)/brep_cert_live_alg_cross.inc $(RUNTIME_DIR)/brep_cert_live_uv.inc $(RUNTIME_DIR)/brep_cert_live_bvh.inc $(RUNTIME_DIR)/brep_cert_live_rays.inc
+$(OBJDIR)/brep_exact_core.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h $(RUNTIME_DIR)/brep_bsp3d_proto.h $(RUNTIME_DIR)/brep_bsp3d_fastpath.inc $(RUNTIME_DIR)/brep_poly_bool_total_proto.h $(RUNTIME_DIR)/brep_poly_bool_total_live.inc $(RUNTIME_DIR)/brep_analytic_total_proto.h $(RUNTIME_DIR)/brep_analytic_total_live.inc $(RUNTIME_DIR)/brep_step_v2_proto.h $(RUNTIME_DIR)/brep_step_v2_live.inc $(RUNTIME_DIR)/brep_cert_live_bridge.inc $(RUNTIME_DIR)/brep_cert_live_alg.inc $(RUNTIME_DIR)/brep_cert_live_alg_cross.inc $(RUNTIME_DIR)/brep_cert_live_uv.inc $(RUNTIME_DIR)/brep_cert_live_bvh.inc $(RUNTIME_DIR)/brep_cert_live_rays.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 

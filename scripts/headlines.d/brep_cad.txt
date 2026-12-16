@@ -477,3 +477,45 @@ LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brep
 LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brepProfileProdSegCert
 LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brepProfileProdMod_ok
 LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brepProfileProdUnit
+# Track T2b: Conditional Geometric Totality for Analytic CAD Solids (Planes + Cylinders + Cones +
+# Spheres + Tori; NativeBRepAnalyticTotal, 17 pure-GPR fns / 16 exports, Amd64 5,661 B +
+# Arm64 4,288 B, 0 relocations). All 36 headlines below (14 Math + 17 WP + SegCert/Mod_ok/Unit +
+# dual-arch *Img_ok) are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all 120
+# public declarations including {Amd64,Arm64}.NativeBRepAnalyticTotal.brepAnalyticTotalReal carry
+# passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_jet_lt_strict_order
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_jet_lt_generalizes_qssi
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_jet_order_higher_separates
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_sort_jet_sectors_sorted_perm
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_sort_jet_sectors_total
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_regularize_open_cell_keep
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_regularize_low_cell_closure
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_regularize_unbounded_outside
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_regularize_kills_zero_measure_artifacts
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_extract_boundary_flux_cancel
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_branch_even_parity
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_pinch_twins_involution
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.atotal_triple_vertex_star_balanced
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath LeanQbe.T.Examples.BRep.Proofs.analyticTotal_conditional_totality_set3
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_jet_valid_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_jet_lt_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_swap_sectors_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_sort_jet_sectors_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_check_cell_signs_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_check_one_stack_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_check_cad3d_wf_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_check_one_vertex_star_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_check_triple_vertex_star_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_classify_open_cells_3d_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_propagate_closure_3d_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_regularize_bool_3d_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_extract_reg_boundary_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_sort_all_branches_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_decompose_branch_pinch_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_decompose_cellular_pinches_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_atotal_run_boolean_pipeline_wp
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brepAnalyticTotalSegCert
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brepAnalyticTotalMod_ok
+LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp LeanQbe.T.Examples.BRep.Proofs.brepAnalyticTotalUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepAnalyticTotal LeanQbe.T.Examples.BRep.Amd64.NativeBRepAnalyticTotal.brepAnalyticTotalImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepAnalyticTotal LeanQbe.T.Examples.BRep.Arm64.NativeBRepAnalyticTotal.brepAnalyticTotalImg_ok
