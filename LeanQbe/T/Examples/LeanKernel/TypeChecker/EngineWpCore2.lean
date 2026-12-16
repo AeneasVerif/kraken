@@ -1648,7 +1648,7 @@ theorem lk_tc_whnf_sound_isDefEq {env lkenv lps Δ tc inv denE denV denU Γ}
   · rw [ite_eq_left herr0]; exact ⟨hm, fun h => by cases h⟩
   · rw [ite_eq_right herr0]
     refine cCall_intro (hs.tag_ok k e m _ hm fun tag m1 hm1 _ hmdTag => ?_); dsimp only
-    have hafter : ∀ m2, inv k m2 → leanTcWhnfAfterFvar Γ rt tc e
+    have hafter : ∀ m2, inv k m2 → leanTcWhnfAfterFvar Γ rt tc e tag
         (fun res m' => inv k m' ∧ (res.1 = true → ∃ r', denV res.2.1 r' ∧
           env.IsDefEq lps.length Δ.toVCtx e' r' A)) m2 := by
       intro m2 hm2; dsimp only [leanTcWhnfAfterFvar]
@@ -1665,52 +1665,15 @@ theorem lk_tc_whnf_sound_isDefEq {env lkenv lps Δ tc inv denE denV denU Γ}
             ⟨hm5, fun _ => ⟨r', hdr', hdeq'⟩⟩)
         · rw [ite_eq_right hh0]
           have hrunLoop : ∀ m5, inv k m5 →
-              scopedRecDepthEnter Γ tc
-                (mTcErrCode Γ tc 14#32 (fun _ m' => inv k m' ∧ (false = true →
-                  ∃ r', denV 0#64 r' ∧ env.IsDefEq lps.length Δ.toVCtx e' r' A)))
-                (cInc Γ e (fun m6 => ∃ n, leanTcWhnfLoop Γ rt tc st pool e
-                  (fun res m' => scopedRecDepthExit tc (fun m'' => inv k m'' ∧
-                    (res.1 = true → ∃ r', denV res.2.1 r' ∧
-                      env.IsDefEq lps.length Δ.toVCtx e' r' A)) m') n e m6)) m5 := fun m5 hm5 => by
-            have hfail : ∀ m', inv k m' →
-                mTcErrCode Γ tc 14#32 (fun _ m'' => inv k m'' ∧ (false = true →
-                  ∃ r', denV 0#64 r' ∧
-                    env.IsDefEq lps.length Δ.toVCtx e' r' A)) m' := fun m' hm' => by
-              obtain ⟨e1, Re1, hme1⟩ := hs.inv_err k m' hm'
-              refine ⟨e1, Re1, hme1, ?_⟩; dsimp only
-              by_cases he : e1 ≠ 0#32
-              · rw [ite_eq_left he]; exact ⟨hm', fun h => by cases h⟩
-              · rw [ite_eq_right he]
-                exact tcFail_inv hs hm' fun _ m'' hm'' => ⟨hm'', fun h => by cases h⟩
-            dsimp only [scopedRecDepthEnter]
-            obtain ⟨e0, Re0, hme0⟩ := hs.inv_err k m5 hm5
-            refine ⟨e0, Re0, hme0, ?_⟩; dsimp only
-            by_cases he0 : e0 ≠ 0#32
-            · rw [ite_eq_left he0]; exact hfail m5 hm5
-            rw [ite_eq_right he0]
-            obtain ⟨rd, maxRd, fl, Rr, hmr, hokR⟩ := hs.inv_rec k m5 hm5
-            refine ⟨rd, maxRd, fl, Rr, hmr, ?_⟩
-            by_cases hult : rd.ult maxRd = false
-            · rw [ite_eq_left hult]
-              exact cCall_intro (hs.setErr_ok k 14#32 0#64 0#64 0#64 m5 _ hm5 hfail)
-            rw [ite_eq_right hult]
-            have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
-            by_cases hfl : fl = 0#64
-            · rw [ite_eq_left hfl]
-              exact cCall_intro (hs.setErr_ok k 17#32 0#64 0#64 0#64 m5 _ hm5 hfail)
-            rw [ite_eq_right hfl]; intro m5' hm5'
-            have hm5k : inv k m5' := hokR hultT hfl m5' hm5'
-            refine cCall_intro (hs.inc_ok k e m5' _ hm5k fun m6 hm6 =>
+              cInc Γ e (fun m6 => ∃ n, leanTcWhnfLoop Γ rt tc st pool e
+                (fun res m' => inv k m' ∧ (res.1 = true → ∃ r', denV res.2.1 r' ∧
+                  env.IsDefEq lps.length Δ.toVCtx e' r' A)) n e m6) m5 := fun m5 hm5 =>
+            cCall_intro (hs.inc_ok k e m5 _ hm5 fun m6 hm6 =>
               ⟨k + 1, lean_whnf_loop_sound_aux hs k k (Nat.le_refl k) e e' m6 hm6 hdV heT
-                (Q := fun res m' => scopedRecDepthExit tc (fun m'' => inv k m'' ∧
-                  (res.1 = true → ∃ r', denV res.2.1 r' ∧
-                    env.IsDefEq lps.length Δ.toVCtx e' r' A)) m') ?_⟩)
-            intro ok r err m' hm' hr
-            obtain ⟨rd', R', hm'r, hdec⟩ := hs.inv_rec_exit k m' hm'
-            exact ⟨rd', R', hm'r, fun m'' hm'' => ⟨hdec m'' hm'', hr⟩⟩
+                fun _ _ _ _ hm' hr => ⟨hm', hr⟩⟩)
           obtain ⟨hooks, Rhk, hmhk⟩ := hs.inv_hooks k m4 hm4
           refine ⟨hooks, Rhk, hmhk, ?_⟩; dsimp only
-          by_cases hhk : hooks ≠ 0#64
+          by_cases hhk : hooks ≠ 0#64 ∧ tag = 5#32
           · rw [ite_eq_left hhk]
             refine cCall_intro (hs.accel_sound k e e' A m4 _ hm4 hdV heT fun rawA m5 hm5 har => ?_)
             refine tcAdoptOptRes_inv hs hm5 (fun _ m' hm' => ⟨hm', fun h => by cases h⟩)

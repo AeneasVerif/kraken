@@ -763,8 +763,9 @@ theorem fullWrapExpU {env lkenv tc inv den M Γext}
 
 /-! ## 5. Mutual-Induction Interfaces `TcFuelCutAt` (Rank `0`) & `TcFullCicAt` (Ranks `0..7`) -/
 
-/-- The `4` `ScopedRecDepth` `fuelCut` cyclic functions at fuel bound `≤ fl` (Rank `0`):
-every cycle in the entire `102`-function TypeChecker passes through one of these `4` functions
+/-- The `3` `ScopedRecDepth` `fuelCut` cyclic functions at fuel bound `≤ fl` (Rank `0`), matching
+upstream Lean `4.38.0` (`src/kernel/type_checker.cpp` `scope_rec_depth` sites):
+every cycle in the entire `102`-function TypeChecker passes through one of these `3` functions
 (or `.mdata` / `whnf` fuel decrement)! -/
 structure TcFuelCutAt (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
     (inv : VLCtx → List LkName → Nat → Mem 64 → Prop) (den : TcDen) (M : Nat)
@@ -772,7 +773,8 @@ structure TcFuelCutAt (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
   inferTypeCore_ok : ∀ {k Δ lps rt e io eE m Q}, k ≤ fl →
     inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ io eE →
     (∀ ok r err m', inv Δ lps k m' →
-      (ok = true → TcInferPost env lkenv lps den.expr Δ eE r) → Q (ok, r, err, ()) m') →
+      (ok = true → ∃ k' < k, inv Δ lps k' m' ∧ TcInferPost env lkenv lps den.expr Δ eE r) →
+      Q (ok, r, err, ()) m') →
     lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_infer_type_core" t3b tExpE
       (rt, tc, e, io, ()) m Q (fun _ _ _ _ => False)
   whnfCoreCached_ok : ∀ {k Δ lps rt e cr cp cache e' A m Q}, k ≤ fl →
@@ -784,14 +786,6 @@ structure TcFuelCutAt (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
       Q (ok, r, err, ()) m') →
     lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_whnf_core_cached" t3bbb tExpE
       (rt, tc, e, cr, cp, cache, ()) m Q (fun _ _ _ _ => False)
-  isUnitLike_ok : ∀ {k Δ lps rt ty ty' w m Q}, k ≤ fl →
-    inv Δ lps k m → denVOf env lkenv lps den.expr Δ ty ty' →
-    env.HasType lps.length Δ.toVCtx ty' (.sort w) →
-    (∀ ok res err m', inv Δ lps k m' →
-      (ok = true → res = true → env.IsUnitLike lps.length Δ.toVCtx ty') →
-      Q (ok, res, err, ()) m') →
-    lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_is_unit_like" t3 tExpB
-      (rt, tc, ty, ()) m Q (fun _ _ _ _ => False)
   isDefEqCore_ok : ∀ {k Δ lps rt t s t' s' A m Q}, k ≤ fl →
     inv Δ lps k m → denVOf env lkenv lps den.expr Δ t t' →
     denVOf env lkenv lps den.expr Δ s s' →
@@ -802,6 +796,17 @@ structure TcFuelCutAt (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
       Q (ok, eq, err, ()) m') →
     lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_is_def_eq_core" t4 tExpB
       (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
+
+theorem TcFuelCutAt.inferTypeCore_plain {env lkenv tc inv den M Γext fl}
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt e io eE m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ io eE)
+    (hQ : ∀ ok r err m', inv Δ lps k m' →
+      (ok = true → TcInferPost env lkenv lps den.expr Δ eE r) → Q (ok, r, err, ()) m') :
+    lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_infer_type_core" t3b tExpE
+      (rt, tc, e, io, ()) m Q (fun _ _ _ _ => False) :=
+  hcut.inferTypeCore_ok hk hm hd hpre fun ok r err m' hm' h =>
+    hQ ok r err m' hm' fun hok => let ⟨_, _, _, hpost⟩ := h hok; hpost
 
 /-- Complete unified CIC soundness bundle across `Whnf`, `Infer`, `DefEq`, and C-ABI wrappers
 at fuel bound `≤ fl` inside `lkTcFullRecEnv Γext (kBudget M k rk md)`. -/
@@ -972,16 +977,6 @@ structure TcFullCicAt (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
         env.HasType lps.length Δ.toVCtx e' (.sort u')) → Q (ok, r, err, ()) m') →
     lkTcFullRecEnv Γext (kBudget M k 4 0) "lean__tc_ensure_type" t3 tExpE
       (rt, tc, e, ()) m Q (fun _ _ _ _ => False)
-  isDefEqUnitLike_ok : ∀ {k Δ lps rt t s tE sE t' s' A m Q}, k ≤ fl →
-    inv Δ lps k m → den.expr t tE → den.expr s sE →
-    TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
-    env.HasType lps.length Δ.toVCtx t' A →
-    (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
-    (∀ ok res err m', inv Δ lps k m' →
-      (ok = true → res = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
-      Q (ok, res, err, ()) m') →
-    lkTcFullRecEnv Γext (kBudget M k 4 0) "lean__tc_is_def_eq_unit_like" t4 tExpB
-      (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
   tryStrLitExp_ok : ∀ {k Δ lps rt t s t' s' A m Q}, k ≤ fl →
     inv Δ lps k m → denVOf env lkenv lps den.expr Δ t t' →
     denVOf env lkenv lps den.expr Δ s s' →
@@ -1019,6 +1014,25 @@ structure TcFullCicAt (env : SpecVEnv) (lkenv : LkEnv) (tc : BitVec 64)
       Q (ok, res, err, ()) m') →
     lkTcFullRecEnv Γext (kBudget M k 7 0) "lean__tc_is_def_eq_proof_irrel" t4 tExpU
       (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
+  isUnitLike_ok : ∀ {k Δ lps rt ty ty' w m Q}, k ≤ fl →
+    inv Δ lps k m → denVOf env lkenv lps den.expr Δ ty ty' →
+    env.HasType lps.length Δ.toVCtx ty' (.sort w) →
+    (∀ ok res err m', inv Δ lps k m' →
+      (ok = true → res = true → env.IsUnitLike lps.length Δ.toVCtx ty') →
+      Q (ok, res, err, ()) m') →
+    lkTcFullRecEnv Γext (kBudget M k 7 0) "lean__tc_is_unit_like" t3 tExpB
+      (rt, tc, ty, ()) m Q (fun _ _ _ _ => False)
+  -- Rank 8
+  isDefEqUnitLike_ok : ∀ {k Δ lps rt t s tE sE t' s' A m Q}, k ≤ fl →
+    inv Δ lps k m → den.expr t tE → den.expr s sE →
+    TrExprS env lkenv lps Δ tE t' → TrExprS env lkenv lps Δ sE s' →
+    env.HasType lps.length Δ.toVCtx t' A →
+    (∃ Ts, env.HasType lps.length Δ.toVCtx s' Ts) →
+    (∀ ok res err m', inv Δ lps k m' →
+      (ok = true → res = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
+      Q (ok, res, err, ()) m') →
+    lkTcFullRecEnv Γext (kBudget M k 8 0) "lean__tc_is_def_eq_unit_like" t4 tExpB
+      (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False)
 
 /-! ## 6. Rank 1–7 Construction Lemmas from `TcFuelCutAt fl` & `∀ fl' < fl, TcFullCicAt fl'` -/
 
@@ -1045,12 +1059,13 @@ theorem rank1_whnfCore {env lkenv tc inv den M Γext fl}
   dsimp only [lkTcCoreStepEnv, leanTcWhnfCoreSpec]
   exact cCall_fullRec_fn hlt hmemW (hcut.whnfCoreCached_ok hk hm hd heT hQ)
 
-theorem rank1_infer {env lkenv tc inv den M Γext fl}
+theorem rank1_infer_lt {env lkenv tc inv den M Γext fl}
     (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
     {k Δ lps rt e eE m Q} (hk : k ≤ fl)
     (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
     (hQ : ∀ ok r err m', inv Δ lps k m' →
-      (ok = true → TcInferPost env lkenv lps den.expr Δ eE r) → Q (ok, r, err, ()) m') :
+      (ok = true → ∃ k' < k, inv Δ lps k' m' ∧ TcInferPost env lkenv lps den.expr Δ eE r) →
+      Q (ok, r, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 1 0) "lean__tc_infer" t3 tExpE
       (rt, tc, e, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lean__tc_infer ∈ lkTcCoreRecFns := by
@@ -1064,6 +1079,17 @@ theorem rank1_infer {env lkenv tc inv den M Γext fl}
   refine lkTcFullRecEnv_core_intro (fn := lean__tc_infer) hmem ?_
   dsimp only [lkTcCoreStepEnv, leanTcInferSpec]
   exact cCall_fullRec_fn hlt hmemC (hcut.inferTypeCore_ok hk hm hd hpre hQ)
+
+theorem rank1_infer {env lkenv tc inv den M Γext fl}
+    (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
+    {k Δ lps rt e eE m Q} (hk : k ≤ fl)
+    (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
+    (hQ : ∀ ok r err m', inv Δ lps k m' →
+      (ok = true → TcInferPost env lkenv lps den.expr Δ eE r) → Q (ok, r, err, ()) m') :
+    lkTcFullRecEnv Γext (kBudget M k 1 0) "lean__tc_infer" t3 tExpE
+      (rt, tc, e, ()) m Q (fun _ _ _ _ => False) :=
+  rank1_infer_lt hcut hk hm hd hpre fun ok r err m' hm' h =>
+    hQ ok r err m' hm' fun hok => let ⟨_, _, _, hpost⟩ := h hok; hpost
 
 theorem rank1_check {env lkenv tc inv den M Γext fl}
     (hs : TcLowerCicInv env lkenv tc inv den M Γext)
@@ -1087,7 +1113,7 @@ theorem rank1_check {env lkenv tc inv den M Γext fl}
   obtain ⟨prevLp, R, hlp, hupd, hrest⟩ := hs.inv_lparams Δ lpsOld lps lp k m hm hdlp
   refine ⟨prevLp, R, hlp, fun m1 hm1 => ?_⟩
   have hm1' := hupd m1 hm1
-  refine cCall_fullRec_fn hlt hmemC (hcut.inferTypeCore_ok hk hm1' hd (fun hc => by cases hc)
+  refine cCall_fullRec_fn hlt hmemC (hcut.inferTypeCore_plain hk hm1' hd (fun hc => by cases hc)
     fun ok r err m2 hm2 hok => ?_)
   obtain ⟨curLp, R2, hlp2, hrest2⟩ := hrest k m2 hm2
   exact ⟨curLp, R2, hlp2, fun m3 hm3 => hQ ok r err m3 (hrest2 m3 hm3) hok⟩
@@ -1425,7 +1451,7 @@ theorem rank2_whnf {env lkenv tc inv den M Γext fl}
     ext_call hs.tag_ok Δ lps k e m _ hm fun tag m1 hm1 _ hmdTag _ _ _ _ _ _ _ _ _ => ?_; dsimp only
     have hafter : ∀ m2, inv Δ lps k m2 →
         leanTcWhnfAfterFvar (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1))
-          rt tc e Q m2 := fun m2 hm2 => by
+          rt tc e tag Q m2 := fun m2 hm2 => by
       dsimp only [leanTcWhnfAfterFvar]
       ext_call hs.syncEnv_ok Δ lps k m2 _ hm2 fun m3 hm3 _ => ?_
       obtain ⟨st, R1, h1, _, _, _, pool, R3, h3, _, _, _, _⟩ := hs.inv_ptrs Δ lps k m3 hm3
@@ -1441,54 +1467,17 @@ theorem rank2_whnf {env lkenv tc inv den M Γext fl}
             hQ true hit 0#32 m5 hm5 fun _ => ⟨r', hdr', hdeq'⟩
         · rw [ite_eq_right hh0]
           have hrunLoop : ∀ m5, inv Δ lps k m5 →
-              scopedRecDepthEnter (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) tc
-                (mTcErrCode (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) tc 14#32
-                  (fun ec m' => Q (false, 0#64, ec, ()) m'))
-                (cInc (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) e
-                  (fun m6 => ∃ n, leanTcWhnfLoop
-                    (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1))
-                    rt tc st pool e (fun res m' => scopedRecDepthExit tc (Q res) m') n e m6)) m5 :=
-            fun m5 hm5 => by
-              dsimp only [scopedRecDepthEnter]
-              obtain ⟨err1, Re1, hme1⟩ := hs.inv_err Δ lps k m5 hm5
-              refine ⟨err1, Re1, hme1, ?_⟩; dsimp only
-              by_cases herr1 : err1 ≠ 0#32
-              · rw [ite_eq_left herr1]
-                exact fullErrCode_inv hs hm5 fun ec m' hm' =>
-                  hQ false 0#64 ec m' hm' fun hc => by cases hc
-              · rw [ite_eq_right herr1]
-                obtain ⟨rd, maxRd, flV, Rr, hmr, hfle, hokR⟩ := hs.inv_rec Δ lps k m5 hm5
-                refine ⟨rd, maxRd, flV, Rr, hmr, ?_⟩
-                by_cases hult : rd.ult maxRd = false
-                · rw [ite_eq_left hult]
-                  ext_call hs.setErr_ok Δ lps k 14#32 0#64 0#64 0#64 m5 _ hm5 fun m5' hm5' =>
-                    fullErrCode_inv hs hm5' fun ec m' hm' =>
-                      hQ false 0#64 ec m' hm' fun hc => by cases hc
-                · rw [ite_eq_right hult]
-                  have hultT : rd.ult maxRd = true := by cases h : rd.ult maxRd <;> simp_all
-                  by_cases hfl0 : flV = 0#64
-                  · rw [ite_eq_left hfl0]
-                    ext_call hs.setErr_ok Δ lps k 17#32 0#64 0#64 0#64 m5 _ hm5 fun m5' hm5' =>
-                      fullErrCode_inv hs hm5' fun ec m' hm' =>
-                        hQ false 0#64 ec m' hm' fun hc => by cases hc
-                  · rw [ite_eq_right hfl0]; intro m5' hm5'
-                    have hflpos : 0 < flV.toNat := by
-                      have : flV.toNat ≠ 0 := fun hz => hfl0 (BitVec.eq_of_toNat_eq hz); omega
-                    cases k with
-                    | zero => omega
-                    | succ k' =>
-                      have hm5k' : inv Δ lps k' m5' :=
-                        hs.inv_mono (by omega) (hokR hultT hfl0 m5' hm5')
-                      ext_call hs.inc_ok Δ lps k' e m5' _ hm5k' fun m6 hm6 =>
-                        ⟨k' + 1, whnfLoop_sound_aux hs hcut hprev hredNat
-                          (rt := rt) (st := st) (pool := pool) (e := e)
-                          (k' + 1) k' hk (Nat.le_succ k') (lkMDataDepth eE)
-                          (fun ok r err m' hm' hr =>
-                            fullRecDepthExit_inv hs hm' fun m'' hm'' => hQ ok r err m'' hm'' hr)
-                          e e' m6 hm6 hdV heT⟩
+              cInc (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1)) e
+                (fun m6 => ∃ n, leanTcWhnfLoop
+                  (lkTcFullStepPrev Γext (kBudget M k 2 (lkMDataDepth eE) - 1))
+                  rt tc st pool e Q n e m6) m5 := fun m5 hm5 => by
+            ext_call hs.inc_ok Δ lps k e m5 _ hm5 fun m6 hm6 =>
+              ⟨k + 1, whnfLoop_sound_aux hs hcut hprev hredNat
+                (rt := rt) (st := st) (pool := pool) (e := e) k k hk (Nat.le_refl k)
+                (lkMDataDepth eE) hQ e e' m6 hm6 hdV heT⟩
           obtain ⟨hooks, Rhk, hmhk⟩ := hs.inv_hooks Δ lps k m4 hm4
           refine ⟨hooks, Rhk, hmhk, ?_⟩; dsimp only
-          by_cases hhk : hooks ≠ 0#64
+          by_cases hhk : hooks ≠ 0#64 ∧ tag = 5#32
           · rw [ite_eq_left hhk]
             ext_call hs.accel_sound Δ lps k e e' A m4 _ hm4 hdV heT fun rawA m5 hm5 har => ?_
             refine fullAdoptTcOptRes_inv hs hm5
@@ -1726,7 +1715,7 @@ theorem rank3_tryUnfoldProjApp {env lkenv tc inv den M Γext fl}
           ext_call hs.dec_ok Δ lps k rt rawEn m4 _ hm4 fun _ m5 hm5 =>
             hQ true false 0#64 0#32 m5 hm5 fun _ hc => by cases hc
 
-theorem rank4_isDefEqUnitLike {env lkenv tc inv den M Γext fl}
+theorem rank8_isDefEqUnitLike {env lkenv tc inv den M Γext fl}
     (hmE : TcEnvMeta env lkenv den.expr)
     (hs : TcLowerCicInv env lkenv tc inv den M Γext)
     (hcut : TcFuelCutAt env lkenv tc inv den M Γext fl)
@@ -1744,6 +1733,14 @@ theorem rank4_isDefEqUnitLike {env lkenv tc inv den M Γext fl}
           env.IsDefEq lps.length Δ.toVCtx e' r' A) → Q (r, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 3 0) "lk_tc_whnf" t2 t1
         (tc, e, ()) m Q (fun _ _ _ _ => False))
+    (hunit : ∀ {k Δ lps rt ty ty' w m Q}, k ≤ fl →
+      inv Δ lps k m → denVOf env lkenv lps den.expr Δ ty ty' →
+      env.HasType lps.length Δ.toVCtx ty' (.sort w) →
+      (∀ ok res err m', inv Δ lps k m' →
+        (ok = true → res = true → env.IsUnitLike lps.length Δ.toVCtx ty') →
+        Q (ok, res, err, ()) m') →
+      lkTcFullRecEnv Γext (kBudget M k 7 0) "lean__tc_is_unit_like" t3 tExpB
+        (rt, tc, ty, ()) m Q (fun _ _ _ _ => False))
     {k Δ lps rt t s tE sE t' s' A m Q} (hk : k ≤ fl)
     (hm : inv Δ lps k m) (hdtE : den.expr t tE) (hdsE : den.expr s sE)
     (htrT : TrExprS env lkenv lps Δ tE t') (htrS : TrExprS env lkenv lps Δ sE s')
@@ -1752,7 +1749,7 @@ theorem rank4_isDefEqUnitLike {env lkenv tc inv den M Γext fl}
     (hQ : ∀ ok res err m', inv Δ lps k m' →
       (ok = true → res = true → env.IsDefEq lps.length Δ.toVCtx t' s' A) →
       Q (ok, res, err, ()) m') :
-    lkTcFullRecEnv Γext (kBudget M k 4 0) "lean__tc_is_def_eq_unit_like" t4 tExpB
+    lkTcFullRecEnv Γext (kBudget M k 8 0) "lean__tc_is_def_eq_unit_like" t4 tExpB
       (rt, tc, t, s, ()) m Q (fun _ _ _ _ => False) := by
   have hwf := hs.inv_ctx_wf Δ lps k m hm
   have hmem : lean__tc_is_def_eq_unit_like ∈ lkTcCoreRecFns := by
@@ -1765,8 +1762,8 @@ theorem rank4_isDefEqUnitLike {env lkenv tc inv den M Γext fl}
     lkTcFullRecMod_mem_defEqExt (by dsimp only [lkTcDefEqExtFns]; mem_list)
   have hmemD : lean__tc_is_def_eq_core ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_defEqExt (by dsimp only [lkTcDefEqExtFns]; mem_list)
-  have hpos := kBudget_pos M k 4 0
-  rw [show kBudget M k 4 0 = (kBudget M k 4 0 - 1) + 1 by omega]
+  have hpos := kBudget_pos M k 8 0
+  rw [show kBudget M k 8 0 = (kBudget M k 8 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_core_intro (fn := lean__tc_is_def_eq_unit_like) hmem ?_
   dsimp only [lkTcCoreStepEnv, leanTcIsDefEqUnitLikeSpec]
   refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemI
@@ -1784,7 +1781,7 @@ theorem rank4_isDefEqUnitLike {env lkenv tc inv den M Γext fl}
   obtain ⟨T1, hdT1, hdeqT⟩ := htTy hty0
   have ht1T1 : env.HasType lps.length Δ.toVCtx t1' T1 := VEnv.HasType.defeq hdeqT ht1T
   refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemU
-    (hcut.isUnitLike_ok hk hm2 hdT1 hdeqT.refl_r fun okU ul errU m3 hm3 hul => ?_); dsimp only
+    (hunit hk hm2 hdT1 hdeqT.refl_r fun okU ul errU m3 hm3 hul => ?_); dsimp only
   cases okU
   · simp only [↓reduceIte]
     ext_call hs.dec_ok Δ lps k rt rawTty m3 _ hm3 fun _ m4 hm4 => by
@@ -1972,7 +1969,8 @@ theorem rank5_isProp {env lkenv tc inv den M Γext fl}
     (hlkInf : ∀ {k Δ lps e eE m Q}, k ≤ fl →
       inv Δ lps k m → den.expr e eE → TcInferPre env lkenv lps Δ true eE →
       (∀ r m', inv Δ lps k m' →
-        (r ≠ 0#64 → TcInferPost env lkenv lps den.expr Δ eE r) → Q (r, ()) m') →
+        (r ≠ 0#64 → ∃ k' < k, inv Δ lps k' m' ∧ TcInferPost env lkenv lps den.expr Δ eE r) →
+        Q (r, ()) m') →
       lkTcFullRecEnv Γext (kBudget M k 2 0) "lk_tc_infer" t2 t1
         (tc, e, ()) m Q (fun _ _ _ _ => False))
     (hsort : ∀ {k Δ lps rt e e' s w m Q}, k ≤ fl →
@@ -1986,8 +1984,9 @@ theorem rank5_isProp {env lkenv tc inv den M Γext fl}
     {k Δ lps rt e eE m Q} (hk : k ≤ fl)
     (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ true eE)
     (hQ : ∀ ok res err m', inv Δ lps k m' →
-      (ok = true → res = true → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
-        env.HasType lps.length Δ.toVCtx e' (.sort .zero)) → Q (ok, res, err, ()) m') :
+      (ok = true → ∃ k' < k, inv Δ lps k' m' ∧
+        (res = true → ∃ e', TrExprS env lkenv lps Δ eE e' ∧
+          env.HasType lps.length Δ.toVCtx e' (.sort .zero))) → Q (ok, res, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 5 0) "lean__tc_is_prop" t3 tExpB
       (rt, tc, e, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lean__tc_is_prop ∈ lkTcCoreRecFns := by
@@ -2004,30 +2003,35 @@ theorem rank5_isProp {env lkenv tc inv den M Γext fl}
     (hlkInf hk hm hd hpre fun raw m1 hm1 hty => ?_)
   refine fullAdoptTcRes_inv hs hm1
     (fun ec m' hm' => hQ false false ec m' hm' fun hc => by cases hc) (fun hraw => ?_)
-  obtain ⟨rE, e', r', u, hdrE, _, htrE, htrR, hT, hrSort⟩ := hty hraw
-  refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemS
-    (hsort hk hm1 ⟨rE, hdrE, htrR⟩ hrSort fun okS s errS m2 hm2 hs2 => ?_); dsimp only
+  obtain ⟨k1, hk1lt, hm1k1, rE, e', r', u, hdrE, _, htrE, htrR, hT, hrSort⟩ := hty hraw
+  have hk1le : k1 ≤ k := Nat.le_of_lt hk1lt
+  have hk1fl : k1 ≤ fl := Nat.le_trans hk1le hk
+  have hltS : kBudget M k1 4 0 ≤ kBudget M k 5 0 - 1 :=
+    kBudget_sub1_fuel hk1lt (by omega) (Nat.zero_le M)
+  refine cCall_fullRec_fn hltS hmemS
+    (hsort hk1fl hm1k1 ⟨rE, hdrE, htrR⟩ hrSort fun okS s errS m2 hm2 hs2 => ?_); dsimp only
   cases okS
   · simp only [↓reduceIte]
-    ext_call hs.dec_ok Δ lps k rt raw m2 _ hm2 fun _ m3 hm3 =>
-      hQ false false errS m3 hm3 fun hc => by cases hc
+    ext_call hs.dec_ok Δ lps k1 rt raw m2 _ hm2 fun _ m3 hm3 =>
+      hQ false false errS m3 (hs.inv_mono hk1le hm3) fun hc => by cases hc
   · simp only [Bool.true_eq_false, ↓reduceIte]; obtain ⟨uE, u', hdS, huL, hdeq⟩ := hs2 rfl
     have hwfU : u'.WF lps.length := lkLevelToVLevel_wf huL
-    ext_call hs.ctorGet_ok Δ lps k s 0#32 m2 _ hm2 fun uP m3 hm3 huP _ _ _ _ _ _ _ _ _ _ _ => ?_
+    ext_call hs.ctorGet_ok Δ lps k1 s 0#32 m2 _ hm2 fun uP m3 hm3 huP _ _ _ _ _ _ _ _ _ _ _ => ?_
     have hdU : denUOf lps den.level uP u' := ⟨uE, huP rfl uE hdS, huL⟩
-    ext_call hs.normZero_ok Δ lps k rt uP m3 _ hm3 fun z m4 hm4 hz => ?_; dsimp only
+    ext_call hs.normZero_ok Δ lps k1 rt uP m3 _ hm3 fun z m4 hm4 hz => ?_; dsimp only
     by_cases hz2 : z = 2#32
     · rw [ite_eq_left hz2]
       refine fullFail_inv hs hm4 fun ec m5 hm5 => by
-        ext_call hs.dec_ok Δ lps k rt s m5 _ hm5 fun _ m6 hm6 => by
-          ext_call hs.dec_ok Δ lps k rt raw m6 _ hm6 fun _ m7 hm7 =>
-            hQ false false ec m7 hm7 fun hc => by cases hc
+        ext_call hs.dec_ok Δ lps k1 rt s m5 _ hm5 fun _ m6 hm6 => by
+          ext_call hs.dec_ok Δ lps k1 rt raw m6 _ hm6 fun _ m7 hm7 =>
+            hQ false false ec m7 (hs.inv_mono hk1le hm7) fun hc => by cases hc
     · rw [ite_eq_right hz2]
-      ext_call hs.dec_ok Δ lps k rt s m4 _ hm4 fun _ m5 hm5 => by
-        ext_call hs.dec_ok Δ lps k rt raw m5 _ hm5 fun _ m6 hm6 =>
-          hQ true (decide (z ≠ 0#32)) 0#32 m6 hm6 fun _ hdec =>
-            ⟨e', htrE, VEnv.HasType.sort_equiv (VEnv.HasType.defeq hdeq hT)
-              hwfU trivial (hz hz2 (of_decide_eq_true hdec) u' hdU)⟩
+      ext_call hs.dec_ok Δ lps k1 rt s m4 _ hm4 fun _ m5 hm5 => by
+        ext_call hs.dec_ok Δ lps k1 rt raw m5 _ hm5 fun _ m6 hm6 =>
+          hQ true (decide (z ≠ 0#32)) 0#32 m6 (hs.inv_mono hk1le hm6) fun _ =>
+            ⟨k1, hk1lt, hm6, fun hdec =>
+              ⟨e', htrE, VEnv.HasType.sort_equiv (VEnv.HasType.defeq hdeq hT)
+                hwfU trivial (hz hz2 (of_decide_eq_true hdec) u' hdU)⟩⟩
 
 theorem rank7_isDefEqProofIrrel {env lkenv tc inv den M Γext fl}
     (hmE : TcEnvMeta env lkenv den.expr)
@@ -2139,7 +2143,7 @@ private theorem lkTcFullCic1_std3_bundle : True := by
   let _ := @rank1_isDefEq; let _ := @rank1_isDefEqOffset; let _ := @rank1_inferLit
   let _ := @rank2_whnfFvar; let _ := @rank2_whnf; let _ := @rank3_lkWhnf
   let _ := @rank3_ensureSortCore; let _ := @rank3_ensurePiCore; let _ := @rank3_tryUnfoldProjApp
-  let _ := @rank4_isDefEqUnitLike; let _ := @rank4_tryStrLitExp; let _ := @rank4_ensureSort
+  let _ := @rank8_isDefEqUnitLike; let _ := @rank4_tryStrLitExp; let _ := @rank4_ensureSort
   let _ := @rank4_ensureType; let _ := @rank5_isProp; let _ := @rank7_isDefEqProofIrrel
   trivial
 

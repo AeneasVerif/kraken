@@ -421,8 +421,8 @@ public section
                           (leanTcWhnfLoop Γc rt tc st pool e Q n nxt))) m4)) m2) m1) m
 
 /-- Continuation of `lean__tc_whnf` after easy-tag / non-let-fvar bypass. -/
-@[expose] def leanTcWhnfAfterFvar (Γc : Env) (rt tc e : BitVec 64) (Q : Post tExpE) (m2 : Mem 64) :
-    Prop :=
+@[expose] def leanTcWhnfAfterFvar (Γc : Env) (rt tc e : BitVec 64) (tag : BitVec 32)
+    (Q : Post tExpE) (m2 : Mem 64) : Prop :=
   cCall0 Γc "lk_tc_sync_env" t1 (tc, ()) (
   mTcStPool tc (fun st pool =>
   cCall1 Γc "lk_expr_map_find" t4 i64 (rt, pool, st + 112#64, e, ()) (fun hit m3 =>
@@ -430,13 +430,9 @@ public section
     else if hit ≠ 0#64 then cInc Γc hit (fun m' => Q (true, hit, 0#32, ()) m') m3
     else
       let runLoop (m4 : Mem 64) : Prop :=
-        scopedRecDepthEnter Γc tc
-          (mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, 0#64, ec, ()) m'))
-          (cInc Γc e (fun m5 => ∃ n : Nat,
-            leanTcWhnfLoop Γc rt tc st pool e
-              (fun res m' => scopedRecDepthExit tc (Q res) m') n e m5)) m4
+        cInc Γc e (fun m5 => ∃ n : Nat, leanTcWhnfLoop Γc rt tc st pool e Q n e m5) m4
       mRd64 (tc + 104#64) (fun hooks m4 =>
-        if hooks ≠ 0#64 then
+        if hooks ≠ 0#64 ∧ tag = 5#32 then
           cCall1 Γc "lk_tc_accel_dispatch" t2 i64 (tc, e, ()) (fun rawA =>
             mAdoptTcOptRes Γc rt tc rawA (fun ec m' => Q (false, 0#64, ec, ()) m') runLoop
               (fun ar =>
@@ -460,8 +456,8 @@ public section
         else if tag = 1#32 then
           cCall1 Γc "lk_lctx_is_let_fvar" t2 i32 (tc + 8#64, e, ()) (fun il m2 =>
             if il = 0#32 then cInc Γc e (fun m' => Q (true, e, 0#32, ()) m') m2
-            else leanTcWhnfAfterFvar Γc rt tc e Q m2) m1
-        else leanTcWhnfAfterFvar Γc rt tc e Q m1) m0) m
+            else leanTcWhnfAfterFvar Γc rt tc e tag Q m2) m1
+        else leanTcWhnfAfterFvar Γc rt tc e tag Q m1) m0) m
 
 /-- Thin `extern "C"` wrapper specs for `Whnf.lean`. -/
 @[expose] def lkTcEnsureSortCoreSpec (Γc : Env) : Spec t3 [i64] :=
@@ -671,7 +667,7 @@ theorem lean__tc_whnf_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
     · rw [ite_eq_left hmd] at h; subst hmd; sym => fsteps; ftactic =>
         cstep1 hsub h inner; cstepE hsub h ok r err; sym => fsteps
     rw [ite_eq_right hmd] at h; sym => fsteps_nogrp; ftactic =>
-      refine wp_join_group (fun () m2 => leanTcWhnfAfterFvar Γc rt tc e Q m2) ?_ ?_
+      refine wp_join_group (fun () m2 => leanTcWhnfAfterFvar Γc rt tc e tag Q m2) ?_ ?_
       · rintro _ ⟨⟩ m2 ha; dsimp only [leanTcWhnfAfterFvar] at ha ⊢
         cstep0 hsub ha; rcases ha with ⟨st, R1, hm1, pool, R2, hm2, ha⟩
         sym => fsteps; ftactic =>
@@ -685,142 +681,104 @@ theorem lean__tc_whnf_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
           · rw [ite_eq_left hhit] at ha; sym => fsteps; ftactic => cstep0 hsub ha; sym => fsteps
           rw [ite_eq_right hhit] at ha; cnot hhit; sym => fsteps_nogrp; ftactic =>
             refine wp_join_group (fun () m4 =>
-              scopedRecDepthEnter Γc tc
-                (mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, 0#64, ec, ()) m'))
-                (cInc Γc e (fun m5 => ∃ n : Nat,
-                  leanTcWhnfLoop Γc rt tc st pool e
-                    (fun res m' => scopedRecDepthExit tc (Q res) m') n e m5)) m4)
+              cInc Γc e (fun m5 => ∃ n : Nat, leanTcWhnfLoop Γc rt tc st pool e Q n e m5) m4)
               ?_ ?_
-            · rintro _ ⟨⟩ m4 hrl; dsimp only [Blocks.get, scopedRecDepthEnter] at hrl ⊢
-              refine wp_join_group (fun p m4g =>
-                tc = p.1 ∧ (if p.2.1 = 0#32 then
-                  mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, 0#64, ec, ()) m') m4g
-                else cInc Γc e (fun m5 => ∃ n : Nat,
-                  leanTcWhnfLoop Γc rt tc st pool e
-                    (fun res m' => scopedRecDepthExit tc (Q res) m') n e m5) m4g)) ?_ ?_
-              · rintro _ ⟨_, ok, pad, ⟨⟩⟩ m4g ⟨rfl, hg⟩; dsimp only [Blocks.get] at hg ⊢
-                by_cases hok0 : ok = 0#32
-                · rw [ite_eq_left hok0] at hg; subst hok0; rcases hg with ⟨e1, Re1, hme1, hg⟩
-                  by_cases he1 : e1 ≠ 0#32
-                  · rw [ite_eq_left he1] at hg; sym => fsteps
-                  · rw [ite_eq_right he1] at hg; cnot he1; sym => fsteps; ftactic =>
-                      clear hme1; cstep0 hsub hg; rcases hg with ⟨e2, Re2, hme2, hg⟩
-                      by_cases he2 : e2 ≠ 0#32
-                      · rw [ite_eq_left he2] at hg; sym => fsteps
-                      · rw [ite_eq_right he2] at hg; cnot he2; sym => fsteps
-                rw [ite_eq_right hok0] at hg; sym => fsteps; ftactic =>
-                  cstep0 hsub hg; rcases hg with ⟨n0, hn0⟩; sym => fsteps_nogrp; ftactic =>
-                    refine wp_while_record_mem (ts := t1) (α := Nat × BitVec 64)
-                      (fun s => (s.2, ())) (fun s => s.1)
-                      (fun s ml => leanTcWhnfLoop Γc rt tc st pool e
-                        (fun res m' => scopedRecDepthExit tc (Q res) m') s.1 s.2 ml)
-                      (fun L hL => hL (n0, e) _ hn0) ?_
-                    rintro L ⟨n, t⟩ ml hInv ih; dsimp only [Blocks.get]
-                    cases n with | zero => exact hInv.elim | succ n =>
-                    dsimp only [leanTcWhnfLoop] at hInv; sym => fsteps; ftactic =>
-                    cstepE hsub hInv ok1 t1 err1; cases ok1
-                    · simp only [↓reduceIte] at hInv; sym => fsteps; ftactic =>
-                        cdec hsub hInv; crexit hInv
-                    simp only [Bool.true_eq_false, ↓reduceIte] at hInv; sym => fsteps; ftactic =>
-                      cstepOE hsub hInv okN hasV v errN; cases okN
-                      · simp only [↓reduceIte] at hInv; sym => fsteps; ftactic =>
-                          cdec hsub hInv; cdec hsub hInv; crexit hInv
-                      simp only [Bool.true_eq_false, ↓reduceIte] at hInv; cases hasV
-                      · simp only [Bool.false_eq_true, ↓reduceIte] at hInv
-                        sym => fsteps; ftactic =>
-                          cstep1 hsub hInv rawU; rcases hInv with ⟨eU, ReU, hmeU, hInv⟩
-                          by_cases heU : eU ≠ 0#32
-                          · rw [ite_eq_left heU] at hInv; by_cases hrU : rawU ≠ 0#64
-                            · rw [ite_eq_left hrU] at hInv; sym => fsteps; ftactic =>
-                                clear hmeU; cdec hsub hInv
-                                rcases hInv with ⟨eU2, ReU2, hmeU2, hInv⟩
-                                sym => fsteps; ftactic =>
-                                  clear hmeU2; cdec hsub hInv; cdec hsub hInv; crexit hInv
-                            · rw [ite_eq_right hrU] at hInv; cnot hrU; sym => fsteps; ftactic =>
-                                clear hmeU; cdec hsub hInv; cdec hsub hInv; crexit hInv
-                          rw [ite_eq_right heU] at hInv; cnot heU; by_cases hrU : rawU = 0#64
-                          · rw [ite_eq_left hrU] at hInv; subst hrU; sym => fsteps; ftactic =>
-                              clear hmeU; cstep1 hsub hInv ins; by_cases hi2 : ins = 2#32
-                              · rw [ite_eq_left hi2] at hInv; subst hi2; sym => fsteps; ftactic =>
-                                  cstep0 hsub hInv; rcases hInv with ⟨e2, Re2, hme2, hInv⟩
-                                  by_cases he2 : e2 ≠ 0#32
-                                  · rw [ite_eq_left he2] at hInv; sym => fsteps; ftactic =>
-                                      clear hme2; cdec hsub hInv; cdec hsub hInv; crexit hInv
-                                  · rw [ite_eq_right he2] at hInv; cnot he2
-                                    sym => fsteps; ftactic =>
-                                      clear hme2; cdec hsub hInv; cdec hsub hInv; crexit hInv
-                              · rw [ite_eq_right hi2] at hInv; sym => fsteps; ftactic =>
-                                  cdec hsub hInv; crexit hInv
-                          · rw [ite_eq_right hrU] at hInv; sym => fsteps; ftactic =>
-                              clear hmeU; rcases hInv with ⟨fl, Rfl, hmfl, hInv⟩
-                              by_cases hfl0 : fl = 0#64
-                              · rw [ite_eq_left hfl0] at hInv; subst hfl0; sym => fsteps; ftactic =>
-                                  clear hmfl; cstep0 hsub hInv
-                                  rcases hInv with ⟨e2, Re2, hme2, hInv⟩
-                                  by_cases he2 : e2 ≠ 0#32
-                                  · rw [ite_eq_left he2] at hInv; sym => fsteps; ftactic =>
-                                      clear hme2; cdec hsub hInv; sym => fsteps; ftactic =>
-                                        cdec hsub hInv; cdec hsub hInv; crexit hInv
-                                  · rw [ite_eq_right he2] at hInv; cnot he2
-                                    sym => fsteps; ftactic =>
-                                      clear hme2; cdec hsub hInv; sym => fsteps; ftactic =>
-                                        cdec hsub hInv; cdec hsub hInv; crexit hInv
-                              · rw [ite_eq_right hfl0] at hInv; sym => fsteps; ftactic =>
-                                  have hm4 := hInv _ (by assumption); clear hmfl hInv
-                                  cdec hsub hm4; cdec hsub hm4; sym => fsteps; ftactic =>
-                                    cdec hsub hm4
-                                    exact ih (n, rawU) _ (Nat.lt_succ_self n) hm4
-                      · simp only [↓reduceIte] at hInv; sym => fsteps; ftactic =>
-                          cstep1 hsub hInv ins; by_cases hi2 : ins = 2#32
+            · rintro _ ⟨⟩ m4 hl; cstep0 hsub hl
+              rcases hl with ⟨n0, hn0⟩; sym => fsteps_nogrp; ftactic =>
+                refine wp_while_record_mem (ts := t1) (α := Nat × BitVec 64)
+                  (fun s => (s.2, ())) (fun s => s.1)
+                  (fun s ml => leanTcWhnfLoop Γc rt tc st pool e Q s.1 s.2 ml)
+                  (fun L hL => hL (n0, e) _ hn0) ?_
+                rintro L ⟨n, t⟩ ml hInv ih; dsimp only [Blocks.get]
+                cases n with | zero => exact hInv.elim | succ n =>
+                dsimp only [leanTcWhnfLoop] at hInv; sym => fsteps; ftactic =>
+                cstepE hsub hInv ok1 t1 err1; cases ok1
+                · simp only [↓reduceIte] at hInv; sym => fsteps; ftactic =>
+                    cdec hsub hInv; sym => fsteps
+                simp only [Bool.true_eq_false, ↓reduceIte] at hInv; sym => fsteps; ftactic =>
+                  cstepOE hsub hInv okN hasV v errN; cases okN
+                  · simp only [↓reduceIte] at hInv; sym => fsteps; ftactic =>
+                      cdec hsub hInv; cdec hsub hInv; sym => fsteps
+                  simp only [Bool.true_eq_false, ↓reduceIte] at hInv; cases hasV
+                  · simp only [Bool.false_eq_true, ↓reduceIte] at hInv; sym => fsteps; ftactic =>
+                      cstep1 hsub hInv rawU; rcases hInv with ⟨eU, ReU, hmeU, hInv⟩
+                      by_cases heU : eU ≠ 0#32
+                      · rw [ite_eq_left heU] at hInv; by_cases hrU : rawU ≠ 0#64
+                        · rw [ite_eq_left hrU] at hInv; sym => fsteps; ftactic =>
+                            clear hmeU; cdec hsub hInv; rcases hInv with ⟨eU2, ReU2, hmeU2, hInv⟩
+                            sym => fsteps; ftactic =>
+                              clear hmeU2; cdec hsub hInv; cdec hsub hInv; sym => fsteps
+                        · rw [ite_eq_right hrU] at hInv; cnot hrU; sym => fsteps; ftactic =>
+                            clear hmeU; cdec hsub hInv; cdec hsub hInv; sym => fsteps
+                      rw [ite_eq_right heU] at hInv; cnot heU; by_cases hrU : rawU = 0#64
+                      · rw [ite_eq_left hrU] at hInv; subst hrU; sym => fsteps; ftactic =>
+                          clear hmeU; cstep1 hsub hInv ins; by_cases hi2 : ins = 2#32
                           · rw [ite_eq_left hi2] at hInv; subst hi2; sym => fsteps; ftactic =>
                               cstep0 hsub hInv; rcases hInv with ⟨e2, Re2, hme2, hInv⟩
                               by_cases he2 : e2 ≠ 0#32
                               · rw [ite_eq_left he2] at hInv; sym => fsteps; ftactic =>
-                                  clear hme2; cdec hsub hInv; cdec hsub hInv; cdec hsub hInv
-                                  crexit hInv
+                                  clear hme2; cdec hsub hInv; cdec hsub hInv; sym => fsteps
                               · rw [ite_eq_right he2] at hInv; cnot he2; sym => fsteps; ftactic =>
-                                  clear hme2; cdec hsub hInv; cdec hsub hInv; cdec hsub hInv
-                                  crexit hInv
+                                  clear hme2; cdec hsub hInv; cdec hsub hInv; sym => fsteps
                           · rw [ite_eq_right hi2] at hInv; sym => fsteps; ftactic =>
-                              cdec hsub hInv; cdec hsub hInv; crexit hInv
-              · intro Jg hJg; rcases hrl with ⟨err, Re, hme, hrl⟩
-                by_cases herr : err ≠ 0#32
-                · rw [ite_eq_left herr] at hrl; sym => fsteps; ftactic => exact ⟨rfl, hrl⟩
-                rw [ite_eq_right herr] at hrl; cnot herr
-                rcases hrl with ⟨rd, maxRd, fuel, Rr, hmr, hrl⟩
-                cases hult : rd.ult maxRd
-                · simp only [hult, ↓reduceIte] at hrl; sym => fsteps; ftactic =>
-                    clear hme hmr; cstep0 hsub hrl; exact hJg (tc, 0#32, 0#32, ()) _ ⟨rfl, hrl⟩
-                · simp only [hult, Bool.true_eq_false, ↓reduceIte] at hrl
-                  by_cases hfl0 : fuel = 0#64
-                  · rw [ite_eq_left hfl0] at hrl; subst hfl0; sym => fsteps; ftactic =>
-                      clear hme hmr; cstep0 hsub hrl; exact hJg (tc, 0#32, 0#32, ()) _ ⟨rfl, hrl⟩
-                  · rw [ite_eq_right hfl0] at hrl; sym => fsteps; ftactic =>
-                      clear hme; refine ⟨rfl, hrl _ (by framecalc)⟩
+                              cdec hsub hInv; sym => fsteps
+                      · rw [ite_eq_right hrU] at hInv; sym => fsteps; ftactic =>
+                          clear hmeU; rcases hInv with ⟨fl, Rfl, hmfl, hInv⟩
+                          by_cases hfl0 : fl = 0#64
+                          · rw [ite_eq_left hfl0] at hInv; subst hfl0; sym => fsteps; ftactic =>
+                              clear hmfl; cstep0 hsub hInv; rcases hInv with ⟨e2, Re2, hme2, hInv⟩
+                              by_cases he2 : e2 ≠ 0#32
+                              · rw [ite_eq_left he2] at hInv; sym => fsteps; ftactic =>
+                                  clear hme2; cdec hsub hInv; sym => fsteps; ftactic =>
+                                    cdec hsub hInv; cdec hsub hInv; sym => fsteps
+                              · rw [ite_eq_right he2] at hInv; cnot he2; sym => fsteps; ftactic =>
+                                  clear hme2; cdec hsub hInv; sym => fsteps; ftactic =>
+                                    cdec hsub hInv; cdec hsub hInv; sym => fsteps
+                          · rw [ite_eq_right hfl0] at hInv; sym => fsteps; ftactic =>
+                              have hm4 := hInv _ (by assumption); clear hmfl hInv
+                              cdec hsub hm4; cdec hsub hm4; sym => fsteps; ftactic =>
+                                cdec hsub hm4
+                                exact ih (n, rawU) _ (Nat.lt_succ_self n) hm4
+                  · simp only [↓reduceIte] at hInv; sym => fsteps; ftactic =>
+                      cstep1 hsub hInv ins; by_cases hi2 : ins = 2#32
+                      · rw [ite_eq_left hi2] at hInv; subst hi2; sym => fsteps; ftactic =>
+                          cstep0 hsub hInv; rcases hInv with ⟨e2, Re2, hme2, hInv⟩
+                          by_cases he2 : e2 ≠ 0#32
+                          · rw [ite_eq_left he2] at hInv; sym => fsteps; ftactic =>
+                              clear hme2; cdec hsub hInv; cdec hsub hInv; cdec hsub hInv
+                              sym => fsteps
+                          · rw [ite_eq_right he2] at hInv; cnot he2; sym => fsteps; ftactic =>
+                              clear hme2; cdec hsub hInv; cdec hsub hInv; cdec hsub hInv
+                              sym => fsteps
+                      · rw [ite_eq_right hi2] at hInv; sym => fsteps; ftactic =>
+                          cdec hsub hInv; cdec hsub hInv; sym => fsteps
             · intro Jl hJl; rcases ha with ⟨hooks, Rhk, hmhk, ha⟩
               by_cases hhk : hooks ≠ 0#64
-              · rw [ite_eq_left hhk] at ha; sym => fsteps; ftactic =>
-                  clear hmhk; cstep1 hsub ha rawA; rcases ha with ⟨eA, ReA, hmeA, ha⟩
-                  by_cases heA : eA ≠ 0#32
-                  · rw [ite_eq_left heA] at ha; by_cases hrA : rawA ≠ 0#64
-                    · rw [ite_eq_left hrA] at ha; sym => fsteps; ftactic =>
-                        clear hmeA; cdec hsub ha; rcases ha with ⟨eA2, ReA2, hmeA2, ha⟩
-                        sym => fsteps
-                    · rw [ite_eq_right hrA] at ha; cnot hrA; sym => fsteps
-                  rw [ite_eq_right heA] at ha; cnot heA; by_cases hrA : rawA = 0#64
-                  · rw [ite_eq_left hrA] at ha; subst hrA; sym => fsteps; ftactic =>
-                      clear hmeA; exact ha
-                  · rw [ite_eq_right hrA] at ha; sym => fsteps; ftactic =>
-                      clear hmeA; cstep1 hsub ha ins; by_cases hi2 : ins = 2#32
-                      · rw [ite_eq_left hi2] at ha; subst hi2; sym => fsteps; ftactic =>
-                          cstep0 hsub ha; rcases ha with ⟨e2, Re2, hme2, ha⟩
-                          by_cases he2 : e2 ≠ 0#32
-                          · rw [ite_eq_left he2] at ha; sym => fsteps; ftactic =>
-                              clear hme2; cdec hsub ha; sym => fsteps
-                          · rw [ite_eq_right he2] at ha; cnot he2; sym => fsteps; ftactic =>
-                              clear hme2; cdec hsub ha; sym => fsteps
-                      · rw [ite_eq_right hi2] at ha; sym => fsteps
-              · rw [ite_eq_right hhk] at ha; cnot hhk; sym => fsteps; ftactic =>
+              · by_cases htag5 : tag = 5#32
+                · rw [ite_eq_left ⟨hhk, htag5⟩] at ha; subst htag5; sym => fsteps; ftactic =>
+                    clear hmhk; cstep1 hsub ha rawA; rcases ha with ⟨eA, ReA, hmeA, ha⟩
+                    by_cases heA : eA ≠ 0#32
+                    · rw [ite_eq_left heA] at ha; by_cases hrA : rawA ≠ 0#64
+                      · rw [ite_eq_left hrA] at ha; sym => fsteps; ftactic =>
+                          clear hmeA; cdec hsub ha; rcases ha with ⟨eA2, ReA2, hmeA2, ha⟩
+                          sym => fsteps
+                      · rw [ite_eq_right hrA] at ha; cnot hrA; sym => fsteps
+                    rw [ite_eq_right heA] at ha; cnot heA; by_cases hrA : rawA = 0#64
+                    · rw [ite_eq_left hrA] at ha; subst hrA; sym => fsteps; ftactic =>
+                        clear hmeA; exact ha
+                    · rw [ite_eq_right hrA] at ha; sym => fsteps; ftactic =>
+                        clear hmeA; cstep1 hsub ha ins; by_cases hi2 : ins = 2#32
+                        · rw [ite_eq_left hi2] at ha; subst hi2; sym => fsteps; ftactic =>
+                            cstep0 hsub ha; rcases ha with ⟨e2, Re2, hme2, ha⟩
+                            by_cases he2 : e2 ≠ 0#32
+                            · rw [ite_eq_left he2] at ha; sym => fsteps; ftactic =>
+                                clear hme2; cdec hsub ha; sym => fsteps
+                            · rw [ite_eq_right he2] at ha; cnot he2; sym => fsteps; ftactic =>
+                                clear hme2; cdec hsub ha; sym => fsteps
+                        · rw [ite_eq_right hi2] at ha; sym => fsteps
+                · rw [ite_eq_right (fun hc => htag5 hc.2)] at ha; sym => fsteps; ftactic =>
+                    clear hmhk; exact ha
+              · rw [ite_eq_right (fun hc => hhk hc.1)] at ha; cnot hhk; sym => fsteps; ftactic =>
                   clear hmhk; exact ha
       · intro Ja hJa; by_cases hfv : tag = 1#32
         · rw [ite_eq_left hfv] at h; subst hfv; sym => fsteps; ftactic =>
