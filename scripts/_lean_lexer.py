@@ -1877,6 +1877,7 @@ _EXTERN_C_INLINE_ATTR_RE = re.compile(
     r'(?:\s*,\s*(?:expose|inline))*\s*\]$'
 )
 _POLYFILL_OPAQUE_RE = re.compile(r"\bopaque\b")
+_SINGLE_IMPORT_LINE_RE = re.compile(r"^(?:public\s+)?(?:meta\s+)?import\s+\S+$")
 LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lean"})
 BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
@@ -2180,7 +2181,7 @@ def audit_lean_source(
     for idx, raw in enumerate(raw_lines, 1):
         if raw and raw[0] in "<=>" and CONFLICT_RE.match(raw):
             conflicts.append(idx)
-        if len(raw) > max_col:
+        if len(raw) > max_col and not _SINGLE_IMPORT_LINE_RE.match(raw):
             long_lines.append({"line": idx, "cols": len(raw)})
 
         raw_clean = cleaned_lines[idx - 1]
