@@ -1371,7 +1371,8 @@ private theorem nv_pipeInv0 :
               StageRegs.MemInstFieldsRec.toQ, StageRegs.MemCtrlRec.ofQ, StageRegs.MemCtrlRec.toQ,
               StageRegs.WbCtrlRec.ofQ, StageRegs.WbCtrlRec.toQ, QPath.get, QType.structGetAt]
             exact ⟨rfl, by decide, by decide, rfl, rfl, by decide, by decide,
-              fun h => (by cases h), by decide, by decide, rfl, rfl, by decide, rfl, rfl,
+              fun h => (by cases h), by decide, by decide, rfl, rfl, by decide, rfl,
+              fun _ => rfl,
               by decide, by decide, by decide, by decide, by decide, fun h => (by cases h)⟩,
           exSpec := fun _ h => (by cases h),
           pcChain := ⟨fun w hw => (by cases hw; rfl), fun m hm => (by cases hm; intro _; rfl),
