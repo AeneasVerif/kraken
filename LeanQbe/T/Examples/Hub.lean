@@ -1330,6 +1330,8 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.ByteSemBridge
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnesses
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnessesCodec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
