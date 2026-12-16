@@ -17,34 +17,33 @@ private def isOrigStub : Option ConstantKind → Bool
 private partial def collectAxiomsGo (qEnv : Environment) (kEnv : Kernel.Environment)
     (axClean : Std.HashSet Name) (stk : Array Name) (seen : Std.HashSet Name)
     (nonStd3 unresolved : Array Name) : Std.HashSet Name × Array Name × Array Name :=
-  if let some c := stk.back? then
+  match stk.back? with
+  | none => (seen, nonStd3, unresolved)
+  | some c =>
     let stk := stk.pop
     if axClean.contains c || seen.contains c then
       collectAxiomsGo qEnv kEnv axClean stk seen nonStd3 unresolved
-    else let seen := seen.insert c
-      let pushE (s : Array Name) (e : Expr) : Array Name := e.foldConsts s fun d a =>
+    else
+      let seen := seen.insert c
+      let pushE (s : Array Name) (e : Expr) := e.foldConsts s fun d a =>
         if axClean.contains d || seen.contains d then a else a.push d
       match kEnv.find? c with
       | none => collectAxiomsGo qEnv kEnv axClean stk seen nonStd3 unresolved
       | some ci =>
-        let (nonStd3, unresolved) := if !ci.isAxiom then (nonStd3, unresolved)
+        let (ns, ur) := if !ci.isAxiom || allowedStd3Axioms.contains c then (nonStd3, unresolved)
           else if (qEnv.getModuleIdxFor? c).isSome && isOrigStub (Lean.getOriginalConstKind? qEnv c)
-          then (nonStd3, unresolved.push c)
-          else if allowedStd3Axioms.contains c then (nonStd3, unresolved)
-          else (nonStd3.push c, unresolved)
+          then (nonStd3, unresolved.push c) else (nonStd3.push c, unresolved)
         let stk := match ci with
           | .quotInfo _ => stk
           | .inductInfo v => v.ctors.foldl (init := pushE stk v.type) fun s d =>
               if axClean.contains d || seen.contains d then s else s.push d
           | _ => let s1 := pushE stk ci.type; (ci.value? (allowOpaque := true)).elim s1 (pushE s1)
-        collectAxiomsGo qEnv kEnv axClean stk seen nonStd3 unresolved
-  else (seen, nonStd3, unresolved)
+        collectAxiomsGo qEnv kEnv axClean stk seen ns ur
 @[noinline] private def collectAxiomsCached (env : Environment) (axClean : Std.HashSet Name)
-    (c : Name) : Std.HashSet Name × Array Name × Array Name :=
-  let qEnv := env.setExporting false
-  let (seen, ns, unr) := collectAxiomsGo qEnv qEnv.checked.get axClean #[c] {} #[] #[]
-  let (ns, unr) := (ns.qsort Name.lt, unr.qsort Name.lt)
-  (if ns.isEmpty && unr.isEmpty then seen.fold (·.insert ·) axClean else axClean, ns, unr)
+    (c : Name) := let qE := env.setExporting false
+  let (sn, ns, ur) := collectAxiomsGo qE qE.checked.get axClean #[c] {} #[] #[]
+  (if ns.isEmpty && ur.isEmpty then sn.fold Std.HashSet.insert axClean else axClean,
+    ns.qsort Name.lt, ur.qsort Name.lt)
 private def hexChar (n : Nat) : Char :=
   Char.ofNat ((if n < 10 then '0' else 'a').toNat + (if n < 10 then n else n - 10))
 private def u64HexGo : Nat → Nat → String → String
@@ -77,8 +76,7 @@ private def getSysLibInfo : IO (System.FilePath × String) := do
   if let some info ← sysLibRef.get then return info
   let sysLib ← IO.FS.realPath (← Lean.getLibDir (← Lean.findSysroot))
   let (sep, s) := (System.FilePath.pathSeparator.toString, sysLib.toString)
-  let info := (sysLib, if s.endsWith sep then s else s ++ sep)
-  sysLibRef.set (some info); return info
+  let i := (sysLib, if s.endsWith sep then s else s ++ sep); sysLibRef.set (some i); return i
 private def buildModIdxMap (ms : Array Name) : Std.HashMap Name Nat :=
   ms.size.fold (init := {}) fun i h m => m.insert ms[i] i
 private partial def checkStdClosureMod (cand : Std.HashSet Name) (idxMap : Std.HashMap Name Nat)
@@ -87,46 +85,42 @@ private partial def checkStdClosureMod (cand : Std.HashSet Name) (idxMap : Std.H
   if let some ok := memo[m]? then (ok, memo)
   else if !cand.contains m then (false, memo.insert m false)
   else if vis.contains m then (true, memo)
-  else if let some i := idxMap[m]? then
-    if h : i < modData.size then
+  else match idxMap[m]?.bind (modData[·]?) with
+    | some md =>
       let vis' := vis.insert m
-      let (allOk, memo') := modData[i].imports.foldl (init := (true, memo)) fun (ok, mm) d =>
+      let (allOk, memo') := md.imports.foldl (init := (true, memo)) fun (ok, mm) d =>
         if !ok then (false, mm) else checkStdClosureMod cand idxMap modData d.module mm vis'
       (allOk, memo'.insert m allOk)
-    else (false, memo.insert m false)
-  else (false, memo.insert m false)
+    | none => (false, memo.insert m false)
 @[noinline] private def collectTrustedStdlibMods (env : Environment) : IO (Std.HashSet Name) := do
   let (sysLib, sysLibPfx) ← getSysLibInfo
   let (sp, modNames) := (← Lean.searchPathRef.get, env.header.moduleNames)
   let cand ← modNames.foldlM (init := ({} : Std.HashSet Name)) fun acc m => do
-    let r := m.getRoot
-    if (r == `Init || r == `Std || r == `Lean) && isStrModName m then
+    if #[`Init, `Std, `Lean].contains m.getRoot && isStrModName m then
       if ← (Lean.modToFilePath sysLib m "olean").pathExists then
-        if let some found ← sp.findWithExt "olean" m then
-          if ← found.pathExists then
-            let ok ← try pure ((← IO.FS.realPath found).toString.startsWith sysLibPfx)
-                     catch _ => pure false
-            return if ok then acc.insert m else acc
+        if let some found ← sp.findWithExt "olean" m then if ← found.pathExists then
+          let ok ← try pure ((← IO.FS.realPath found).toString.startsWith sysLibPfx)
+            catch _ => pure false
+          return if ok then acc.insert m else acc
     return acc
   let (idxMap, modData) := (buildModIdxMap modNames, env.header.moduleData)
   let (_, memo) := cand.fold (init := (true, ({} : Std.HashMap Name Bool))) fun (_, mm) m =>
     checkStdClosureMod cand idxMap modData m mm {}
-  return cand.fold (init := ({} : Std.HashSet Name)) fun acc m =>
-    if memo[m]? == some true then acc.insert m else acc
+  return cand.fold (init := {}) fun acc m => if memo[m]? == some true then acc.insert m else acc
 private partial def collectModClosure (idxMap : Std.HashMap Name Nat)
     (modData : Array ModuleData) (trustedStd : Std.HashSet Name) (stk : Array Name)
-    (mods : Std.HashSet Name) : Std.HashSet Name :=
-  if let some m := stk.back? then
+    (mods : Std.HashSet Name) : Std.HashSet Name := match stk.back? with
+  | none => mods
+  | some m =>
     let stk := stk.pop
     if mods.contains m || !trustedStd.contains m then
       collectModClosure idxMap modData trustedStd stk mods
-    else let mods := mods.insert m
-      let stk := idxMap[m]?.elim stk fun i =>
-        if h : i < modData.size then modData[i].imports.foldl (init := stk) fun a d =>
+    else
+      let mods := mods.insert m
+      let stk := (idxMap[m]?.bind (modData[·]?)).elim stk fun md =>
+        md.imports.foldl (init := stk) fun a d =>
           if mods.contains d.module || !trustedStd.contains d.module then a else a.push d.module
-        else stk
       collectModClosure idxMap modData trustedStd stk mods
-  else mods
 private def collectInitModules (env : Environment) (trustedStd : Std.HashSet Name) :
     Std.HashSet Name := if !trustedStd.contains `Init then {} else collectModClosure
   (buildModIdxMap env.header.moduleNames) env.header.moduleData trustedStd #[`Init] {}
@@ -143,23 +137,20 @@ private def isAllowedNonCtorImpl (initMods : Std.HashSet Name) (env : Environmen
   !ci.isUnsafe && !isOpaqueDecl env c ci && !Lean.isExtern env c && !Lean.isExtern env imp &&
     (Lean.Compiler.getImplementedBy? env imp).isNone &&
     match classifySpecialImpl initMods.contains (getModuleName? env) c imp with
-    | 1 => true
-    | 2 => (env.find? imp).elim (!isPriv) (isTrustedOpaque initMods env true imp)
-    | 3 => match env.find? imp with
-      | some (.defnInfo v) => v.levelParams == ci.levelParams && v.type == ci.type | _ => false
+    | 1 => true | 2 => (env.find? imp).elim (!isPriv) (isTrustedOpaque initMods env true imp)
+    | 3 => (env.find? imp).any fun
+        | .defnInfo v => v.levelParams == ci.levelParams && v.type == ci.type | _ => false
     | _ => false
 private def isTrustedInitDef (initMods : Std.HashSet Name) (env : Environment) (c : Name)
     (ci : ConstantInfo) : Bool := !ci.isUnsafe && !isImpureInitDecl c &&
   isInitModule initMods env c && (!isOpaqueDecl env c ci || isTrustedOpaque initMods env false c ci)
-private def isTrustedInitImplLoop (initMods : Std.HashSet Name) (env : Environment) :
+private def isTrustedInitImplLoop (iM : Std.HashSet Name) (env : Environment) :
     Nat → Std.HashSet Name → Name → Bool
   | 0, _, _ => false
-  | fuel + 1, seen, cur =>
-    !seen.contains cur && isInitModule initMods env cur && !isImpureInitDecl cur &&
-    (env.find? cur).any fun curCi =>
-      (!isOpaqueDecl env cur curCi || isTrustedOpaque initMods env false cur curCi) &&
-      (Lean.Compiler.getImplementedBy? env cur).elim true
-        (isTrustedInitImplLoop initMods env fuel (seen.insert cur))
+  | fuel + 1, seen, cur => !seen.contains cur && isInitModule iM env cur && !isImpureInitDecl cur &&
+    (env.find? cur).any fun ci => (!isOpaqueDecl env cur ci || isTrustedOpaque iM env false cur ci)
+      && (Lean.Compiler.getImplementedBy? env cur).elim true
+        (isTrustedInitImplLoop iM env fuel (seen.insert cur))
 private def isTrustedInitImplementedBy (initMods : Std.HashSet Name) (env : Environment)
     (c impName : Name) (ci : ConstantInfo) : Bool :=
   !ci.isUnsafe && !isOpaqueDecl env c ci && !isImpureInitDecl c && isInitModule initMods env c &&
@@ -179,17 +170,14 @@ private def peelNLams : Nat → Expr → Option Expr
         (match peelNLams arity cv.value, env.find? impName with
         | some cBody, some (.defnInfo impVal) =>
           let (fn, args, altsStart) := (cBody.getAppFn, cBody.getAppArgs, arity + 1)
-          let headOk := fn == Expr.const (mkCasesOnName indName)
-              (Level.one :: iv.levelParams.map Level.param) &&
-            args.size == altsStart + iv.numCtors &&
-            args[iv.numParams + 1 + iv.numIndices]! == Expr.bvar 0
-          let argsOk := headOk &&
-            allIdx iv.numParams (fun j => args[j]! == Expr.bvar (iv.numIndices + iv.numParams - j))
-            && allIdx iv.numIndices (fun k => args[iv.numParams + 1 + k]! ==
-              Expr.bvar (iv.numIndices - k)) &&
-            allIdx iv.numCtors fun i => match iv.ctors[i]?.bind env.find? with
-              | some (.ctorInfo cv') =>
-                peelNLams cv'.numFields args[altsStart + i]! == some (.lit (.natVal i)) | _ => false
+          let headOk := fn == Expr.const (mkCasesOnName indName) (Level.one :: iv.levelParams.map
+            Level.param) && args.size == altsStart + iv.numCtors && args[arity]! == Expr.bvar 0
+          let argsOk := headOk && allIdx iv.numParams (fun j => args[j]! == Expr.bvar (iv.numIndices
+            + iv.numParams - j)) && allIdx iv.numIndices (fun k => args[iv.numParams + 1 + k]! ==
+              Expr.bvar (iv.numIndices - k)) && allIdx iv.numCtors fun i =>
+            match iv.ctors[i]?.bind env.find? with
+            | some (.ctorInfo cv') =>
+              peelNLams cv'.numFields args[altsStart + i]! == some (.lit (.natVal i)) | _ => false
           argsOk && !Lean.isExtern env impName &&
             (Lean.Compiler.getImplementedBy? env impName).isNone &&
             impVal.levelParams == iv.levelParams && impVal.type == cv.type &&
@@ -792,26 +780,37 @@ private partial def irStripAuxGo (env : Environment) (okRed? : Option (Name → 
       | .del x _ => k := .del x k; u := u.insert x.idx
       | _ => pure ()
     return (k, aux, u)
+private partial def unboxRet (rR : IR.IRType) : IR.FnBody → Option IR.FnBody
+  | .vdecl v _ (.box t w) (.ret (.var z)) => if v==z && t==rR then some (.ret (.var w)) else none
+  | .jdecl j p u k => .jdecl j p <$> unboxRet rR u <*> unboxRet rR k | .ret _ => none
+  | .case n x t as => .case n x t <$> as.mapM fun a => a.setBody <$> unboxRet rR a.body
+  | b@(.jmp ..) | b@(.unreachable) => some b | b => b.setBody <$> unboxRet rR b.body
 private def redArgOk (env : Environment) (iM : Std.HashSet Name) (b : Name) : Bool :=
   let (r, gD) := (b ++ `_redArg, Lean.Compiler.LCNF.getDeclCore? env Lean.Compiler.LCNF.monoExt)
-  let aOk (xB xR : Array IR.Param) :=
-    xR.size < xB.size || (xR.size == 1 && (xR[0]!.ty == .erased || xR[0]!.ty == .void))
+  let aOk (x y : Array IR.Param) := y.size<x.size || (y.size==1 && y[0]!.ty matches .erased|.void)
   let (mB, mR) := (gD b, gD r); let inl := mB.any (·.inlineAttr? == some .inline)
   let mC := inl && mR.isSome && mB.any fun d =>
     if let .code cd := d.value then (collectLcnfCodeConsts cd #[]).contains r else false
-  let op (x : ExternAttrData) := x.entries == [ExternEntry.opaque]
-  let eqB (xB : Array IR.Param) bB (xR : Array IR.Param) bR :=
+  let kp (xs : Array IR.Param) u := irNormParams (xs.filter (u.contains ·.x.idx))
+  let c1 q rB rR := (if let .str p s := q then p==b && s.startsWith "_closed_" else false) &&
+    irOwnedBy env b q && if let some (.fdecl _ #[] r0 (.vdecl x _ (.fap f xs) (.ret (.var z))) _) :=
+    IR.findEnvDecl env q then f==r && x==z && xs.all (· == .erased) && irNormTy rB == irNormTy r0 &&
+    irNormTy r0 == irNormTy rR else false
+  let clOk rB rR bB := match (irStripAuxGo env none bB).1 with
+    | .vdecl x _ (.fap q #[]) (.ret (.var z)) => x==z && c1 q rB rR | _ => false
+  let eqS xB rB bB xR rR bR :=
     let (b1, _, u1) := irStripAuxGo env none bB; let (b2, _, u2) := irStripAuxGo env none bR
-    let kp (xs : Array IR.Param) u := irNormParams (xs.filter (u.contains ·.x.idx))
-    (IR.addParamsRename ∅ (kp xB u1) (kp xR u2)).any (IR.FnBody.alphaEqv · b1 b2)
+    let eq k1 := (IR.addParamsRename ∅ (kp xB u1) (kp xR u2)).any (IR.FnBody.alphaEqv · k1 b2)
+    if irNormTy rB == irNormTy rR then eq b1 else (rB matches .object|.tobject) && rR.isScalar &&
+      (unboxRet rR b1).any eq
   irOwnedBy env b r && match IR.findEnvDecl env b, IR.findEnvDecl env r with
   | some (.fdecl _ xB rB bB _), some (.fdecl _ xR rR bR _) => aOk xB xR && (mC ||
-      (mB.isNone && mR.isNone && collectIRCalls bB == #[r]) ||
-      (inl && irNormTy rB == irNormTy rR && eqB xB bB xR bR))
+      (mB.isNone && mR.isNone && (collectIRCalls bB == #[r] || clOk rB rR bB)) ||
+      (inl && eqS xB rB bB xR rR bR))
   | some (.extern _ xB _ _), some (.fdecl _ xR _ _ _) => isInitModule iM env b && aOk xB xR && mC
-  | some (.fdecl _ xB _ _ _), some (.extern _ xR _ er) => op er && aOk xB xR && mC
-  | some (.extern _ xB _ eb), some (.extern _ xR _ er) =>
-      op eb && op er && aOk xB xR && (inl || mB.isNone && mR.isNone) | _, _ => false
+  | some (.fdecl _ xB _ _ _), some (.extern _ xR _ { entries := [.opaque] }) => aOk xB xR && mC
+  | some (.extern _ xB _ { entries := [.opaque] }), some (.extern _ xR _ e) =>
+      e.entries == [.opaque] && aOk xB xR && (inl || mB.isNone && mR.isNone) | _, _ => false
 private def irStripAux (env : Environment) (iM : Std.HashSet Name) (b : IR.FnBody) :=
   let (b', a, _) := irStripAuxGo env (some (redArgOk env iM)) b; (b', a)
 private abbrev JmpLog := Std.HashMap (Nat × Nat) (Array (Array IR.Arg × Array IR.Arg))

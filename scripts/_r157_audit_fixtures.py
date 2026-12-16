@@ -632,6 +632,11 @@ def polyFold1 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=
   xs.foldlM (m := Id) (fun a x => pure (f a x)) 0
 def polyFold2 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=
   xs.foldlM (m := Id) (fun a x => pure (f a x)) 1
+structure R185Mach where (Addr : Type) (addrEq : Addr = UInt64) (tag : Nat := 0)
+def R185Mach.toAddr (m : R185Mach) (x : UInt64) : m.Addr := m.addrEq ▸ x
+@[inline] def R185Mach.toAddrBad (m : R185Mach) (x : UInt64) : m.Addr :=
+  m.addrEq ▸ (x + m.tag.toUInt64)
+def gConstPrune (_ : Type) (_ : Nat) : List Nat := [1, 2, 3]
 inductive MyEnumRet | a | b
 inductive MyEnumUnsafe | a | b
 section
@@ -644,8 +649,12 @@ end
 theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := rfl
 theorem polyFold1_ok : polyFold1 #[1, 2] (· + ·) = 3 := rfl
 theorem polyFold2_ok : polyFold2 #[1, 2] (· + ·) = 4 := rfl
+theorem toAddr_ok : (⟨UInt64, rfl, 0⟩ : R185Mach).toAddr 42 = (42 : UInt64) := rfl
+theorem constPrune_ok : (gConstPrune Nat 0).length = 3 := rfl
 open Lean Elab Command Meta Compiler IR in
 run_cmd liftTermElabM do
+  modifyEnv fun e => LCNF.monoExt.modifyState e fun s =>
+    (s.erase ``gConstPrune).erase (``gConstPrune ++ `_redArg)
   let natTy := mkConst ``Nat; let fn1 ← mkArrow natTy natTy; let fn2 ← mkArrow natTy fn1
   let xs1 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]
   let xs2 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩, ⟨⟨2⟩, false, .object⟩]
@@ -687,6 +696,18 @@ run_cmd liftTermElabM do
     IR.addDecl (.fdecl (gN ++ `_redArg) xs1 .object bd m2)
     addD fN fn1 (.lam `n natTy (mkApp2 (mkConst gN) (.bvar 0) (mkNatLit 0)) .default)
     IR.addDecl (.fdecl fN xs1 .object (call1 (gN ++ `_redArg)) m2)
+  addD `R185Ext.gClBad fn1 (.lam `n natTy (mkNatLit 1) .default)
+  IR.addDecl (.fdecl `R185Ext.gClBad._redArg #[⟨⟨1⟩, false, .void⟩] .tobject (ret999 2) m2)
+  IR.addDecl (.fdecl `R185Ext.gClBad._closed_0 #[] .tobject (.vdecl ⟨1⟩ .tobject
+    (.fap `R185Ext.gClBad._redArg #[.erased]) (.ret (.var ⟨1⟩))) m2)
+  IR.addDecl (.fdecl `R185Ext.gClBad xs1 .tobject (.vdecl ⟨2⟩ .tobject (.fap
+    `R185Ext.gClBad._closed_0 #[]) (.vdecl ⟨3⟩ .tobject (.lit (.num 1)) (.ret (.var ⟨3⟩)))) m3)
+  addD `R185Ext.fClBad fn1 (app1 `R185Ext.gClBad)
+  IR.addDecl (.fdecl `R185Ext.fClBad xs1 .object (call1 `R185Ext.gClBad._redArg) m2)
+  IR.addDecl (.fdecl (``R185Mach.toAddrBad ++ `_redArg) #[⟨⟨1⟩, false, .uint64⟩] .uint64
+    (.vdecl ⟨2⟩ .uint64 (.lit (.num 999)) (.ret (.var ⟨2⟩))) m2)
+  addD `R185Ext.fBoxBad fn1 idB
+  IR.addDecl (.fdecl `R185Ext.fBoxBad xs1 .object (call1 (``R185Mach.toAddrBad ++ `_redArg)) m2)
   addD `R185Ext.fNatEvil fn1 idB
   IR.addDecl (.fdecl `Nat.evil xs1 .object (ret999 2) m2)
   IR.addDecl (.fdecl `R185Ext.fNatEvil xs1 .object (call1 `Nat.evil) m2)
@@ -705,6 +726,8 @@ theorem thm_fInl2 : R185Ext.fInl2 0 = 0 := rfl
 theorem thm_evilAI : decoyFold #[1] + R185Ext.evilAI 0 = 1 := rfl
 theorem thm_evilAIPriv : decoyFold #[1] + R185Ext.evilAIPriv 0 = 1 := rfl
 theorem thm_fNatEvil : R185Ext.fNatEvil 0 = 0 := rfl
+theorem thm_fClBad : R185Ext.fClBad 0 = 1 := rfl
+theorem thm_fBoxBad : R185Ext.fBoxBad 0 = 0 := rfl
 end R185Ext
 """
 
@@ -716,7 +739,8 @@ def run_r185_p0_checks(case, d, env) -> None:
     ok = case._r157_audit(
         d, env,
         "GROUP r185_ok\nR185Ext R185Ext.r185Bump_ok\n"
-        "R185Ext R185Ext.polyFold1_ok\nR185Ext R185Ext.polyFold2_ok\n",
+        "R185Ext R185Ext.polyFold1_ok\nR185Ext R185Ext.polyFold2_ok\n"
+        "R185Ext R185Ext.toAddr_ok\nR185Ext R185Ext.constPrune_ok\n",
     )
     case.assertEqual(ok.returncode, 0, f"r185 positive checks failed!\n{ok.stdout}{ok.stderr}")
     for tag, const, needle in [
@@ -735,6 +759,8 @@ def run_r185_p0_checks(case, d, env) -> None:
         ("r185_r2_evilAI", "R185Ext.thm_evilAI", "baked IR call"),
         ("r185_r2_evilAIPriv", "R185Ext.thm_evilAIPriv", "baked IR call"),
         ("r185_r2_fNatEvil", "R185Ext.thm_fNatEvil", "forged aux"),
+        ("r185_r2_fClBad", "R185Ext.thm_fClBad", "forged aux"),
+        ("r185_r2_fBoxBad", "R185Ext.thm_fBoxBad", "forged aux"),
     ]:
         with case.subTest(r185_p0=tag):
             res = case._r157_audit(d, env, f"GROUP {tag}\nR185Ext {const}\n")
