@@ -102,6 +102,22 @@ private def busy : MachineData :=
 #guard BitVec.ofBitVec32x4 (0x00000000#32, 0x11111111#32, 0x22222222#32, 0x33333333#32) ==
   0x33333333_22222222_11111111_00000000#128
 
+/-! `toLanes` and `Lanes.toBitVec` order the lanes from the lowest up, at other widths too. -/
+
+#guard (0x33333333_33333333_22222222_22222222_11111111_11111111_00000000_00000000#256).toLanes .W64 ==
+  (0x00000000_00000000#64, 0x11111111_11111111#64, 0x22222222_22222222#64, 0x33333333_33333333#64)
+#guard Lanes.toBitVec (laneW := .W128) (simdW := .W256) (1#128, 2#128) == (2#256 <<< 128 ||| 1#256)
+
+/-! A vector has no lanes as wide as itself. -/
+
+/--
+error: could not synthesize default value for parameter 'h' using tactics
+---
+error: `grind` failed
+-/
+#guard_msgs (substring := true) in
+example (x : BitVec 128) := x.toLanes .W128 (simdW := .W128)
+
 private def runDiv (prog : Program) : Option String :=
   let exe := Program.fakeLayout ([.label "start"] ++ prog ++ [.label "end"])
   let r : Except String Unit := do
@@ -170,3 +186,81 @@ example [layout : Kraken.WellFormedLayout divqStepProg] (s : MachineData)
     refine Eventually.done _ ⟨rfl, ?_, ?_, rfl, rfl, rfl⟩
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_udiv]
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_umod]
+
+/-! `vmovdqa` faults on a memory operand not aligned to its width, and `vmovdqu` does not. -/
+
+private def runAvx {w} (op : AvxOperation w) : Effects :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩)
+
+private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, disp := .int64 0x1010 }
+
+#guard match runAvx (w := .W256) (.vmovdqa (.avx (.ymm .mm0)) at0x1010) with
+  | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
+  | _ => false
+#guard match runAvx (w := .W256) (.vmovdqa at0x1010 (.avx (.ymm .mm0))) with
+  | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
+  | _ => false
+#guard match runAvx (w := .W128) (.vmovdqa (.avx (.xmm .mm0)) at0x1010) with
+  | .require_read_access .. => true
+  | _ => false
+#guard match runAvx (w := .W256) (.vmovdqu (.avx (.ymm .mm0)) at0x1010) with
+  | .require_read_access .. => true
+  | _ => false
+
+/-! A shift count in memory is 128 bits wide whatever the operation width. -/
+
+#guard accessChecks (runAvx (w := .W512)
+    (.vpsll .W32 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.regOrMem at0x1010))) ==
+  some ([(0x1010, 0x1020)], [])
+
+/-! `vpermi2b` picks bytes by the low bits of each index byte, and the table by the next bit up. -/
+
+#guard
+  let a := 0x0f0e0d0c0b0a09080706050403020100#128
+  let b := 0x1f1e1d1c1b1a19181716151413121110#128
+  let idx := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#128
+  BitVec.permute2 8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
+
+/-! A legacy SSE shift faults on a count in memory that is not 16-byte aligned, and the VEX form does not. -/
+
+private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, disp := .int64 0x1008 }
+
+#guard match runAvx (w := .W128) (.psll .W32 (.avx (.xmm .mm0)) (.regOrMem at0x1008)) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpsll .W32 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) (.regOrMem at0x1008)) with
+  | .require_read_access .. => true
+  | _ => false
+
+/-! An unpack interleaves the lanes of the low or the high half of each 16-byte block. -/
+
+#guard
+  let a := 0x0f0e0d0c0b0a09080706050403020100#128
+  let b := 0x1f1e1d1c1b1a19181716151413121110#128
+  BitVec.unpack 8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
+#guard
+  let a := 0x33333333_22222222_11111111_00000000_77777777_66666666_55555555_44444444#256
+  let b := 0xbbbbbbbb_aaaaaaaa_99999999_88888888_ffffffff_eeeeeeee_dddddddd_cccccccc#256
+  BitVec.unpack 32 (high := true) a b ==
+    0xbbbbbbbb_33333333_aaaaaaaa_22222222_ffffffff_77777777_eeeeeeee_66666666#256
+
+/-! `vperm2i128` picks each half of its result by two bits of the immediate, and zeroes it by a third. -/
+
+#guard
+  let a := 0x11111111111111111111111111111111_00000000000000000000000000000000#256
+  let b := 0x33333333333333333333333333333333_22222222222222222222222222222222#256
+  a.permute2Halves b 0x21#8 ==
+    0x22222222222222222222222222222222_11111111111111111111111111111111#256 &&
+  a.permute2Halves b 0x83#8 ==
+    0x00000000000000000000000000000000_33333333333333333333333333333333#256
+
+/-! A legacy SSE unpack faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.punpckl .W8 (.avx (.xmm .mm0)) at0x1008) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  | .require_read_access .. => true
+  | _ => false

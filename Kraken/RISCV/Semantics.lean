@@ -2,6 +2,8 @@ module
 
 public import Kraken.RISCV.Syntax
 public meta import Kraken.RISCV.Syntax
+public import Kraken.Effects
+public import Kraken.Layout
 
 public import Kraken.Mem
 
@@ -109,91 +111,108 @@ def Regs.writeReg {w} (regs : Regs w) (dst : RISCV.XReg) (val : BitVec w) : Regs
   | .X30 => { regs with X30 := val }
   | .X31 => { regs with X31 := val }
 
-structure MachineState (w : Nat) where
+-- Will need to parameterize this when we add RV32 capabilities
+structure MachineData (w : Nat) where
   regs : Regs w := {}
-  pc : BitVec w := 0
-  mem : Mem w := ∅
+  dmem : Mem w := ∅
 
 #check BitVec.ofInt
+#check Kraken.Effects
+#check Kraken.Effects.done
+#check Kraken.MachineState
 
 
-def interp {w} (op : RISCV.Operation) (state : MachineState w) (next : Regs w -> MachineState w) (jump : Nat -> MachineState w): MachineState w :=
+def Kraken.MachineState.setReg {w} (state : Kraken.MachineState (MachineData w)) (dst : RISCV.XReg) (v : BitVec w) (next : Kraken.MachineState (MachineData w) -> Effects (MachineData w)): Effects (MachineData w) :=
+  next { state with data.regs := Regs.writeReg (state.data.regs) dst v }
+
+#check Kraken.Effects
+
+def interp {w} (op : RISCV.Operation) (state : Kraken.MachineState (MachineData w)) (next : Kraken.MachineState (MachineData w) -> Kraken.Effects (MachineData w)) (jump : Int64 -> Kraken.MachineState (MachineData w) -> Kraken.Effects (MachineData w)) : Kraken.Effects (MachineData w) :=
   match op with
   -- Arithmetic
     | .ADD dst src1 src2 =>
-      let result := state.regs.readReg src1 + state.regs.readReg src2
-      let updated_regs := state.regs.writeReg dst result
-      next updated_regs
+      let result := state.data.regs.readReg src1 + state.data.regs.readReg src2
+      state.setReg dst result next
     | .ADDI dst src imm =>
-      let result := state.regs.readReg src + imm
-      let updated_regs := state.regs.writeReg dst result
-      next updated_regs
+      let result := state.data.regs.readReg src + imm
+      state.setReg dst result next
   -- Branching
     | .BEQ rs1 rs2 off =>
-      if state.regs.readReg rs1 = state.regs.readReg rs2 then
-        jump off
+      if state.data.regs.readReg rs1 = state.data.regs.readReg rs2 then
+        let addr := state.pc + Int64.ofNat off
+        jump addr state
       else
-        next state.regs
+        next state
     | .BNE rs1 rs2 off =>
-      if state.regs.readReg rs1 != state.regs.readReg rs2 then
-        jump off
+      if state.data.regs.readReg rs1 != state.data.regs.readReg rs2 then
+        let addr := state.pc + Int64.ofNat off
+        jump addr state
       else
-        next state.regs
+        next state
   -- Memory
     | .LW dst off base =>
-      let start_addr := state.regs.readReg base + BitVec.ofInt w off
-      match Mem.loadInt state.mem start_addr 4 with
-        | some v => next (state.regs.writeReg dst v)
-        | none => Except String (MachineState w)
+      let start_addr := state.data.regs.readReg base + BitVec.ofInt w off
+      match Mem.loadInt state.data.dmem start_addr 4 with
+        | some v => sorry
+        | none => sorry
 
 
+#check BitVec.signExtend
+#eval Int.ofBytes ([0, 0, 0, 128] : List UInt8)
   --| TODO: model the rest of the instructions...
 
 
-def step {w} (op : RISCV.Operation) (state : MachineState w) : MachineState w :=
-  interp op state (fun updatedRegs =>  {
-    state with
-    regs := updatedRegs
-    pc := state.pc + 4
-  }) (fun offset => {
-    state with
-    regs := state.regs
-    pc := state.pc + offset
-  })
+def step {w} (op : RISCV.Operation) (state : Kraken.MachineState (MachineData w)) : Kraken.Effects (MachineData w) :=
+  interp op state (fun state => .done { state with pc := state.pc + 4 } ) (fun offset state => .done { state with pc := offset })
 
 
 -- TESTING
 def demoMem : Mem 32 := ([42, 0, 0, 0] : List UInt8).At 0x1008
+def demoMem2 : Mem 64 := ([0, 0, 0, 128] : List UInt8).At 0x1008
 
+-- TODO:
+-- Update the rest of the returns to be Effects in Option
+-- Figure out what to return
+-- Update the messages to be a some wrapper
+--
 /-- info: (42, 4100)-/
 #guard_msgs in
 #eval
-  let initialState : MachineState 32 :=
-    { regs := { X1 := 0x1000 }, pc := 0x1000, mem := demoMem }
+  let initialState : Kraken.MachineState (MachineData 32) :=
+    { pc := 0x1000, data := { regs := { X1 := 0x1000 }, dmem := demoMem } }
   let afterLoad := step (.LW .X3 8 .X1) initialState
-  (afterLoad.regs.X3.toNat, afterLoad.pc.toNat)
+  -- TODO: Add in nonmem_load case?
+  match afterLoad with
+  | .done s => some (s.data.regs.X3, s.pc)
+  | _ => none
 
 /-- info: (12, 4100) -/
 #guard_msgs in
 #eval
-  let initialState : MachineState 32 :=
-    { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
+  let initialState : Kraken.MachineState (MachineData 32) :=
+    { pc := 0x1000, data := { regs := { X1 := 7, X2 := 5 }, dmem := demoMem } }
+
   let afterAdd := step (.ADD .X3 .X2 .X1) initialState
-  (afterAdd.regs.X3.toNat, afterAdd.pc.toNat)
+  match afterAdd with
+  | .done s => some (s.data.regs.X3, s.pc)
+  | _ => none
 
 /-- info: (0, 4100) -/
 #guard_msgs in
 #eval
-  let initialState : MachineState 32 :=
-    { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
+  let initialState : Kraken.MachineState (MachineData 32) :=
+  { pc := 0x1000, data :=  { regs := { X1 := 7, X2 := 5 }, dmem := demoMem } }
   let afterAdd := step (.ADD .X0 .X2 .X1) initialState
-  (afterAdd.regs.X0.toNat, afterAdd.pc.toNat)
+  match afterAdd with
+  | .done s => some (s.data.regs.X0, s.pc)
+  | _ => none
 
 /-- info: (7, 5, 4100) -/
 #guard_msgs in
 #eval
-  let initialState : MachineState 32 :=
-    { regs := { X1 := 7, X2 := 5 }, pc := 0x1000 }
+  let initialState : Kraken.MachineState (MachineData 32) :=
+
+  { pc := 0x1000, data :=  { regs := { X1 := 7, X2 := 5 }, dmem := demoMem } }
   let afterBranch := step (.BEQ .X0 .X2 8) initialState
   (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
 
@@ -212,3 +231,13 @@ def demoMem : Mem 32 := ([42, 0, 0, 0] : List UInt8).At 0x1008
     { regs := { X1 := 5, X2 := 7 }, pc := 0x1000 }
   let afterBranch := step (.BNE .X1 .X2 8) initialState
   (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
+
+/ -- info: .. -/
+#guard_msgs in
+#eval
+  let initialState : MachineState 64 :=
+    { regs := { X1 := 0x1000 }, pc := 0x1000, mem := demoMem2 }
+  let afterLoad := step (.LW .X3 8 .X1) initialState
+  match afterLoad with
+    | .done state => (state.regs.X3.toNat, state.pc.toNat)
+    | .needValue =>
