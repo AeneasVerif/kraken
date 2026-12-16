@@ -742,6 +742,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lrat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LratParse
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1a
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.Base
@@ -948,6 +949,7 @@ public import LeanQbe.T.Examples.Crypto.Tls13.Program
 public import LeanQbe.T.Examples.Crypto.Tls13.Proofs
 public import LeanQbe.T.Examples.Crypto.Tls13.ProofsAes
 public import LeanQbe.T.Examples.Crypto.Tls13.ProofsCore
+public import LeanQbe.T.Examples.Crypto.Tls13.ProofsCoreBase
 public import LeanQbe.T.Examples.Crypto.Tls13.Spec
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProgram
 public import LeanQbe.T.Examples.Crypto.X25519.BoringSslProofs
