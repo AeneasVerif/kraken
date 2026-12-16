@@ -316,11 +316,11 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compact_variables
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.kissat_compacting
 public import LeanQbe.T.Examples.Kissat.Proofs.Config
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Config.ConfigMasks
+public import LeanQbe.T.Examples.Kissat.Proofs.Config.ConfigPresets
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_flag
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_get
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_has_id
-public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_masks
-public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_presets
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_restartint
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_stable
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target

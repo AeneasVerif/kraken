@@ -9,37 +9,22 @@ public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit
 public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Cert
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Meta
-public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Lit
-import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Sk0
-import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Sk1
-import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Chk0
-import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Chk1
-import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Chk2
-import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Amd64.Native.RealizeElab
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Amd64.Native.RealizeElab
+meta import LeanQbe.T.Examples.NumOpt.Slvs.Proofs.KrawczykCheckUnit
 meta import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Cert
-meta import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Meta
-meta import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Lit
-meta import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Chk0
-meta import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Chk1
-meta import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.Chk2
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeSlvs1Krawczyk`)
 
-Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `slvs1KrawczykX64Cert`: sharded SysV x86-64 `LinkedCert` over all `33` functions
-  of `slvs1KrawczykUnit.mod` (`20` parallel `Seg*` shards).
-* `slvs1KrawczykImg`: kernel-validated relocation-free code image assembled from `6`
-  multi-file `ImageCheck` shards exporting `3` symbol(s).
-* `@[native_realization] slvs1KrawczykReal : Realization byteSem slvs1KrawczykUnit`
-  (guarded by `#assert_std3`).
+Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
+* Reuses sharded `slvs1KrawczykX64Cert` (`33` fns across `20` `Seg*` files).
+* Emits `slvs1KrawczykImg` & `@[native_realization] slvs1KrawczykReal` via `qbe_realize`.
 -/
 
 set_option autoImplicit false
@@ -51,55 +36,9 @@ open LeanQbe.T.Examples.NumOpt.Slvs.Proofs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_chain_image slvs1KrawczykImg := slvs1KrawczykX64Cert.code
-  from [ds0, ds1, ds2, ds3, ds4, ds5]
-  with [chk0, chk1, chk2, chk3, chk4, chk5]
-  using slvs1KrawczykMeta
-  (sorted := slvs1KrawczykMetaSorted)
-  proof slvs1KrawczykCode_eq_flatten
-
-public theorem slvs1Krawczyk_abiClean : abiClean slvs1KrawczykX64Cert.code = true := by
-  rw [slvs1KrawczykCode_eq_flatten]
-  refine abiClean_flatten fun ds hds => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact abiClean_ds0
-  · exact abiClean_ds1
-  · exact abiClean_ds2
-  · exact abiClean_ds3
-  · exact abiClean_ds4
-  · exact abiClean_ds5
-
-public theorem slvs1Krawczyk_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + slvs1KrawczykImg.text.size < 2 ^ 64 →
-      noBareRelLabelProg (slvs1KrawczykImg.hostOf base).prog = true := by
-  intro base _
-  change noBareRelLabelProg slvs1KrawczykX64Cert.code = true
-  rw [slvs1KrawczykCode_eq_flatten]
-  refine noBareRelLabelProg_flatten fun ds hds => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact noBareRel_ds0
-  · exact noBareRel_ds1
-  · exact noBareRel_ds2
-  · exact noBareRel_ds3
-  · exact noBareRel_ds4
-  · exact noBareRel_ds5
-
-public theorem slvs1KrawczykImg_ok : ImageOk slvs1KrawczykImg
-    ["slvs1_expected_bytes", "slvs1_scratch_bytes", "slvs1_check_krawczyk_iv64"] :=
-  ImageOk.of_checkValidNat slvs1KrawczykImg.valid
-
-/-- Closed host-free SysV x86-64 `byteSem` realization of `slvs1KrawczykUnit`
-(`0` `hbuild`, `0` Arm64 imports, `abiClean`, `<= std3`). -/
-@[expose, native_realization] public noncomputable def slvs1KrawczykReal :
-    Realization byteSem slvs1KrawczykUnit :=
-  realizeLinked slvs1KrawczykUnit slvs1KrawczykX64Cert (by decide)
-    slvs1KrawczykImg
-    ["slvs1_expected_bytes", "slvs1_scratch_bytes", "slvs1_check_krawczyk_iv64"]
-    slvs1KrawczykImg_ok slvs1KrawczykImg.hostOf slvs1KrawczykImg.loaded
-    slvs1Krawczyk_abiClean slvs1Krawczyk_noBareRelLabel
+qbe_realize slvs1KrawczykUnit
+  exports ["slvs1_expected_bytes", "slvs1_scratch_bytes", "slvs1_check_krawczyk_iv64"]
+  (name := slvs1Krawczyk) (cert := slvs1KrawczykX64Cert) (imageShards := 6)
 
 #assert_std3 slvs1KrawczykReal
 

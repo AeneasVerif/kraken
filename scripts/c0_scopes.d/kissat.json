@@ -61,9 +61,6 @@
   ],
   "gf_public_section": [],
   "gf_spec_fn_universe": [],
-  "gf_proofs_fn_home": [
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean"
-  ],
+  "gf_proofs_fn_home": [],
   "gf_hub_imports": {}
 }

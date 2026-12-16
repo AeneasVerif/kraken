@@ -125,6 +125,16 @@ XFORM_O="$BUILD_DIR/verified_brep_xform_prod_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitXformProdAsm.lean --out "$XFORM_S")
 gcc -c "$XFORM_S" -o "$XFORM_O"
 
+echo "=== 2g. Emitting & running Phase 6 Wave P6-4 NativeBRepMinkowskiProd x86-64 suite (14 exports / 17 verified fns) ==="
+MINKP_S="$BUILD_DIR/verified_brep_minkowski_prod_x64.S"
+MINKP_O="$BUILD_DIR/verified_brep_minkowski_prod_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitMinkowskiProdAsm.lean --stats --out "$MINKP_S")
+gcc -c "$MINKP_S" -o "$MINKP_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_minkowski_prod_test.c" "$MINKP_O" "$BSP3D_O" \
+  -o "$BUILD_DIR/verified_minkowski_prod_test"
+"$BUILD_DIR/verified_minkowski_prod_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
@@ -197,12 +207,12 @@ if command -v freecadcmd >/dev/null 2>&1; then
     "$BUILD_DIR/xform_prod_step/manifest.json"
 fi
 
-echo "=== 4c. Running brep_minkowski exact rounding/filleting/shelling suite (live verified x86-64) ==="
+echo "=== 4c. Running brep_minkowski exact rounding/filleting/chamfer/shelling suite (live verified x86-64) ==="
 mkdir -p "$BUILD_DIR/minkowski_step"
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
-  -I"$BREP_ROOT/runtime" \
+  -DBREP_LINK_VERIFIED_X64_MINKP -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/brep_minkowski_test.c" "$BUILD_DIR/brep_minkowski.o" \
-  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$MINKP_O" \
   -o "$BUILD_DIR/brep_minkowski_test" -lm
 "$BUILD_DIR/brep_minkowski_test" --step-dir "$BUILD_DIR/minkowski_step"
 if command -v freecadcmd >/dev/null 2>&1; then

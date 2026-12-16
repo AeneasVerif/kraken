@@ -857,6 +857,7 @@ public import LeanQbe.T.Examples.Cpc.Wire.KModel
 public import LeanQbe.T.Examples.Cpc.Wire.KModelCore
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
+public import LeanQbe.T.Examples.Cpc.Wire.WfBase
 public import LeanQbe.T.Examples.Cpc.Wire.WfCore
 public import LeanQbe.T.Examples.Crypto.AesBitsliced.Algebra
 public import LeanQbe.T.Examples.Crypto.AesBitsliced.Cert

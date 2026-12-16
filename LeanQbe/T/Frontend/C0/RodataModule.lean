@@ -60,7 +60,7 @@ public inductive RoConst where
   deriving Inhabited
 
 /-- Symbol name of a `RoConst`. -/
-public def RoConst.sym : RoConst → Sym
+@[expose] public def RoConst.sym : RoConst → Sym
   | .word64 s _ => s
   | .blob s _ _ => s
   | .structTable s _ _ _ _ _ _ => s
@@ -180,11 +180,11 @@ public def RoDataImage.byteList (img : RoDataImage) : List UInt8 :=
   img.consts.map (·.toRodataDef isGlobal)
 
 /-- Look up the `RoEntry` of symbol `s` in `img`. -/
-public def RoDataImage.findEntry? (img : RoDataImage) (s : Sym) : Option RoEntry :=
+@[expose] public def RoDataImage.findEntry? (img : RoDataImage) (s : Sym) : Option RoEntry :=
   img.entries.find? (·.sym == s)
 
 /-- Exact `.rodata` byte offset of symbol `s` in `img`, if present. -/
-public def RoDataImage.offsetOf (img : RoDataImage) (s : Sym) : Option Nat :=
+@[expose] public def RoDataImage.offsetOf (img : RoDataImage) (s : Sym) : Option Nat :=
   (img.findEntry? s).map RoEntry.offset
 
 /-- Exact `.rodata` byte size of symbol `s` in `img`, if present. -/
