@@ -15,10 +15,16 @@ and ABI checks (`checkMultiRetAbi`), memory/bitfield read/write helpers, and `pr
 -/
 
 set_option autoImplicit false
-
-public section
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Frontend.C0
+
+public section
 
 open LeanQbe.T
 
@@ -28,12 +34,10 @@ structure LVar : Type where
   id : Nat
   name : String
   ty : Ty
-  deriving Repr, BEq, Inhabited
 
 inductive LArg : Type
   | var (id : Nat) (ty : Ty)
   | imm (t : Ty) (v : Val t)
-  deriving Repr, Inhabited
 
 def LArg.ty : LArg → Ty
   | .var _ t => t
@@ -68,14 +72,12 @@ structure GroupShape : Type where
   kind : String
   label : String
   params : List (String × Ty)
-  deriving Repr, BEq, Inhabited
 
 structure FnShape : Type where
   name : String
   params : List (String × Ty)
   rets : List Ty
   groups : List GroupShape
-  deriving Repr, BEq, Inhabited
 
 def FnShape.format (s : FnShape) : String :=
   let ps := String.intercalate ", " (s.params.map fun (nm, t) => s!"{nm} : {repr t}")
@@ -121,7 +123,6 @@ structure ResolvedConstStruct : Type where
   name : String
   ty : C0Type
   rodata : RodataDef
-  deriving Inhabited
 
 /-- Resolved top-level `call_table` signature and target list for C0 lowering. -/
 structure ResolvedCallTable : Type where
@@ -130,7 +131,6 @@ structure ResolvedCallTable : Type where
   retTy : C0Type
   asTys : List Ty
   bsTys : List Ty
-  deriving Repr, Inhabited
 
 /-! ## Lowering Monad & Environment -/
 
@@ -139,13 +139,11 @@ inductive VarVal : Type
   | mem (c0ty : C0Type) (ptr : LArg)
   | pair16 (c0ty : C0Type) (lo hi : LArg)
   | tup (elems : List (C0Type × LArg))
-  deriving Repr
 
 structure EnvEntry : Type where
   declId : Nat
   name : String
   val : VarVal
-  deriving Repr
 
 abbrev LocalEnv := List EnvEntry
 
@@ -202,13 +200,13 @@ def recordGroup (kind label : String) (ps : List LVar) : LowerM Unit :=
   modify fun st =>
     { st with groups := st.groups ++ [{ kind, label, params := ps.map fun v => (v.name, v.ty) }] }
 
-def lookupEnv? (env : LocalEnv) (nm : String) : Option EnvEntry :=
+@[noinline] def lookupEnv? (env : LocalEnv) (nm : String) : Option EnvEntry :=
   env.reverse.find? fun e => e.name == nm
 
-def lookupEnvById? (env : LocalEnv) (id : Nat) : Option EnvEntry :=
+@[noinline] def lookupEnvById? (env : LocalEnv) (id : Nat) : Option EnvEntry :=
   env.find? fun e => e.declId == id
 
-def updateEnvById (env : LocalEnv) (id : Nat) (v : VarVal) : LocalEnv :=
+@[noinline] def updateEnvById (env : LocalEnv) (id : Nat) (v : VarVal) : LocalEnv :=
   env.map fun e => if e.declId == id then { e with val := v } else e
 
 def updateEnv (env : LocalEnv) (nm : String) (v : VarVal) : LocalEnv :=
@@ -254,21 +252,27 @@ def rebindJoinVars (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)
       else updateEnvById e id (.pair16 c0t lo nv)
     | _ => updateEnvById e id (.scalar c0t (.var lv.id lv.ty))) env
 
+private def selectJoinVarsGo (env : LocalEnv) (mutated : Std.HashSet String) :
+    LocalEnv → List (Nat × String × C0Type × Ty) →
+    Except String (List (Nat × String × C0Type × Ty))
+  | [], acc => pure acc.reverse
+  | e :: rest, acc => do
+    if mutated.contains e.name && (lookupEnv? env e.name).map (·.declId) == some e.declId then
+      match e.val with
+      | .scalar c0ty a =>
+        selectJoinVarsGo env mutated rest ((e.declId, e.name, c0ty, a.ty) :: acc)
+      | .pair16 c0ty _ _ =>
+        let pHi := (e.declId, s!"{e.name}__p16_hi", c0ty, i64)
+        let pLo := (e.declId, s!"{e.name}__p16_lo", c0ty, i64)
+        selectJoinVarsGo env mutated rest (pHi :: pLo :: acc)
+      | .mem _ _ => selectJoinVarsGo env mutated rest acc
+      | .tup _ => throw s!"tuple variable '{e.name}' cannot be carried across join/loop"
+    else
+      selectJoinVarsGo env mutated rest acc
+
 def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
-    Except String (List (Nat × String × C0Type × Ty)) := do
-  let mut res : List (Nat × String × C0Type × Ty) := []
-  for e in env do
-    if mutated.contains e.name then
-      if (lookupEnv? env e.name).map (·.declId) == some e.declId then
-        match e.val with
-        | .scalar c0ty a => res := res ++ [(e.declId, e.name, c0ty, a.ty)]
-        | .pair16 c0ty _ _ =>
-          res := res ++ [
-            (e.declId, s!"{e.name}__p16_lo", c0ty, i64),
-            (e.declId, s!"{e.name}__p16_hi", c0ty, i64)]
-        | .mem _ _ => pure ()
-        | .tup _ => throw s!"tuple variable '{e.name}' cannot be carried across join/loop"
-  pure res
+    Except String (List (Nat × String × C0Type × Ty)) :=
+  selectJoinVarsGo env mutated env []
 
 /-! ## C0 Type System, Promotions, and Conversions -/
 
@@ -297,26 +301,30 @@ def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
     else throw s!"aggregate of size {lay.size} cannot be passed by value in C0"
   | t => throw s!"type {repr t} has no scalar T lowering"
 
-private partial def checkIntOnlyFields16B (env : LayoutEnv)
-    (fields : List (String × FieldLoc)) (fuel : Nat) : Except String Bool := do
-  if fuel == 0 then return false
-  for (_, loc) in fields do
-    match loc with
-    | .regular _ fty _ =>
-      let rf ← resolveType env fty
-      match rf with
-      | .bool | .int _ _ | .ptr _ | .fnPtr _ _ => pure ()
-      | .structRef _ | .anonAggregate false _ =>
-        let subLay ← getAggregateLayout env rf
-        if !(← checkIntOnlyFields16B env subLay.fields (fuel - 1)) then
-          return false
-      | _ => return false
-    | .bitfield _ _ _ _ dty =>
-      let rd ← resolveType env dty
-      match rd with
-      | .bool | .int _ _ => pure ()
-      | _ => return false
-  return true
+private def checkIntOnlyFields16BGo (env : LayoutEnv)
+    (checkSub : List (String × FieldLoc) → Except String Bool) :
+    List (String × FieldLoc) → Except String Bool
+  | [] => pure true
+  | (_, loc) :: rest => do
+    let ok ← match loc with
+      | .regular _ fty _ =>
+        match ← resolveType env fty with
+        | .bool | .int _ _ | .ptr _ | .fnPtr _ _ => pure true
+        | rf@(.structRef _) | rf@(.anonAggregate false _) =>
+          let subLay ← getAggregateLayout env rf
+          checkSub subLay.fields
+        | _ => pure false
+      | .bitfield _ _ _ _ dty =>
+        match ← resolveType env dty with
+        | .bool | .int _ _ => pure true
+        | _ => pure false
+    if ok then checkIntOnlyFields16BGo env checkSub rest else pure false
+
+private def checkIntOnlyFields16B (env : LayoutEnv)
+    (fields : List (String × FieldLoc)) : Nat → Except String Bool
+  | 0 => pure false
+  | fuel + 1 =>
+    checkIntOnlyFields16BGo env (fun sub => checkIntOnlyFields16B env sub fuel) fields
 
 /-- True if `ty` is a 16-byte integer/pointer-only struct (`size == 16`, `align ≤ 8`, non-empty,
 recursively free of `f64`/`v4f64`/`v8f64`/arrays/unions) eligible for SysV/AAPCS64 2-register
@@ -333,6 +341,24 @@ def isTwoRegStruct16B (env : LayoutEnv) (ty : C0Type) (fuel : Nat := 16) :
     checkIntOnlyFields16B env lay.fields fuel
   | _ => return false
 
+private def anyTwoReg16B (env : LayoutEnv) : List C0Type → Except String Bool
+  | [] => pure false
+  | t :: ts => do
+    if ← isTwoRegStruct16B env t then pure true else anyTwoReg16B env ts
+
+private def isFloatOrVecC0Ty : C0Type → Bool
+  | .f32 | .f64 | .v4f64 | .v8f64 => true
+  | _ => false
+
+private def checkNoFloatMultiRetParams (env : LayoutEnv) (fnName : String) :
+    List C0Type → Except String Unit
+  | [] => pure ()
+  | pt :: rest => do
+    if isFloatOrVecC0Ty (← resolveType env pt) then
+      throw (s!"f32/f64/v4f64/v8f64 param is not supported in multi-return fn '{fnName}' " ++
+        "(unsupported by target ABIs)")
+    checkNoFloatMultiRetParams env fnName rest
+
 def lowerParamTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
   if ← isTwoRegStruct16B env ty then
     pure [i64, i64]
@@ -345,7 +371,7 @@ def lowerRetTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
   | .tuple ts =>
     let flat ← ts.flatMapM fun t => do
       let rt ← resolveType env t
-      if rt == .f32 || rt == .f64 || rt == .v4f64 || rt == .v8f64 then
+      if isFloatOrVecC0Ty rt then
         throw
           "f32/f64/v4f64/v8f64 is not supported in multi-return tuples (unsupported by target ABIs)"
       lowerParamTys env rt
@@ -362,15 +388,12 @@ def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
     (paramTys : List C0Type) (retTy : C0Type) : Except String Unit := do
   let flatAs ← paramTys.flatMapM (lowerParamTys env)
   let rs ← lowerRetTys env retTy
-  let mut has16B := false
-  for pt in paramTys do
-    if ← isTwoRegStruct16B env pt then has16B := true
-  match ← resolveType env retTy with
-  | .tuple ts =>
-    for t in ts do
-      if ← isTwoRegStruct16B env t then has16B := true
-  | r =>
-    if ← isTwoRegStruct16B env r then has16B := true
+  let paramHas16B ← anyTwoReg16B env paramTys
+  let retHas16B ←
+    match ← resolveType env retTy with
+    | .tuple ts => anyTwoReg16B env ts
+    | r => isTwoRegStruct16B env r
+  let has16B := paramHas16B || retHas16B
   let gprCount := (flatAs.filter fun | .bool | .bits _ => true | _ => false).length
   if has16B && gprCount > 6 then
     throw (s!"function '{fnName}' with 16-byte struct ABI requires {gprCount} GPR arguments, " ++
@@ -379,39 +402,37 @@ def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
     if flatAs.length > 6 then
       throw (s!"multi-return function '{fnName}' has {flatAs.length} arguments, " ++
         "exceeding dual-arch ABI limit of 6")
-    for pt in paramTys do
-      if (← resolveType env pt) == .f32 || (← resolveType env pt) == .f64 ||
-          (← resolveType env pt) == .v4f64 || (← resolveType env pt) == .v8f64 then
-        throw (s!"f32/f64/v4f64/v8f64 param is not supported in multi-return fn '{fnName}' " ++
-          "(unsupported by target ABIs)")
+    checkNoFloatMultiRetParams env fnName paramTys
 
-def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)
+@[noinline] def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)
     (k : List LArg → LowerM LExpr) : LowerM LExpr := do
   let binders ← rs.mapM (freshLVar nm)
   let body ← k (binders.map fun v => LArg.var v.id v.ty)
   pure (.let_ ⟨rs, sig, code, args⟩ binders body)
 
-def emitOp1 (r : Ty) (sig : List Ty) (code : OpCode sig [r]) (args : List LArg)
+@[noinline] def emitOp1 (r : Ty) (sig : List Ty) (code : OpCode sig [r]) (args : List LArg)
     (nm : String := "t") (k : LArg → LowerM LExpr) : LowerM LExpr :=
   emitOp [r] sig code args nm fun | [o] => k o | _ => pure .hlt
 
-def emitRoAddr (sym : Sym) (nm : String := "ro") (k : LArg → LowerM LExpr) : LowerM LExpr := do
+@[noinline] def emitRoAddr (sym : Sym) (nm : String := "ro")
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let b ← freshLVar nm i64
   let rest ← k (.var b.id i64)
   pure (.roAddr sym b rest)
 
-def emitFnAddr (sym : Sym) (nm : String := "fp") (k : LArg → LowerM LExpr) : LowerM LExpr := do
+@[noinline] def emitFnAddr (sym : Sym) (nm : String := "fp")
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let b ← freshLVar nm i64
   let rest ← k (.var b.id i64)
   pure (.fnAddr sym b rest)
 
-def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
+@[noinline] def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
     (k : LArg → LowerM LExpr) : LowerM LExpr := do
   let b ← freshLVar nm t
   let rest ← k (.var b.id t)
   pure (.load t addr b rest)
 
-def emitStore (t : Ty) (val addr : LArg) (k : LowerM LExpr) : LowerM LExpr := do
+@[noinline] def emitStore (t : Ty) (val addr : LArg) (k : LowerM LExpr) : LowerM LExpr := do
   let rest ← k
   pure (.store t val addr rest)
 
@@ -510,57 +531,94 @@ def emitF64ToU64Sat (d : LArg) (k : LArg → LowerM LExpr) : LowerM LExpr := do
     pure (.group [(joinLbl, [resVar], joinBody)]
       (.jnz c0 inRangeBody (.jump joinLbl [i64] [.imm i64 0#64])))
 
-def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
-    (k : LArg → LowerM LExpr) (isNullConst : Bool := false) : LowerM LExpr := do
-  let src ← MonadExcept.ofExcept (resolveType env srcTy)
-  let dst ← MonadExcept.ofExcept (resolveType env dstTy)
-  if src == dst then return ← k a
-  match src, dst with
-  | .fnPtr _ _, .fnPtr _ _ =>
-    throw s!"incompatible function pointer conversion from {repr src} to {repr dst}"
-  | .ptr _, .fnPtr _ _ | .int _ _, .fnPtr _ _ =>
+@[noinline] private def throwLower {α : Type} (msg : String) : LowerM α :=
+  throw msg
+
+@[noinline] private def convertValFallback (env : LayoutEnv) (src dst : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  let ts ← MonadExcept.ofExcept (lowerScalarTy env src)
+  let td ← MonadExcept.ofExcept (lowerScalarTy env dst)
+  if ts == td then k a
+  else throwLower s!"unsupported conversion from {repr src} to {repr dst}"
+
+@[noinline] private def convertFromInt (env : LayoutEnv) (src dst : C0Type) (s : Bool) (m : Nat)
+    (a : LArg) (k : LArg → LowerM LExpr) (isNullConst : Bool) : LowerM LExpr :=
+  match dst with
+  | .fnPtr _ _ =>
     if isNullConst then k (.imm i64 0#64)
-    else throw s!"cannot convert {repr src} to function pointer {repr dst}"
-  | .fnPtr _ _, .bool =>
-    emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
-  | .fnPtr _ _, .ptr _ | .fnPtr _ _, .int _ _ | .bool, .fnPtr _ _ =>
-    throw s!"cannot convert between function pointer and {repr src}/{repr dst}"
-  | .ptr _, .ptr _
-  | .ptr _, .int _ 64 | .int _ 64, .ptr _ => k a
-  | .ptr _, .bool =>
-    emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
-  | .ptr _, .int _ n =>
-    if n < 64 then emitOp1 (.bits n) [i64] (.trunc 64 n) [a] "ptr_tr" k else k a
-  | .int s m, .ptr _ =>
+    else throwLower s!"cannot convert {repr src} to function pointer {repr dst}"
+  | .ptr _ =>
     if m == 64 then k a
     else if s then emitOp1 i64 [.bits m] (.sext m 64) [a] "sx_p" k
     else emitOp1 i64 [.bits m] (.zext m 64) [a] "zx_p" k
-  | .bool, .ptr _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
-  | .bool, .int _ n => emitOp1 (.bits n) [.bool] (.ofBool n) [a] "b_i" k
-  | .int _ m, .bool =>
+  | .bool =>
     emitOp1 .bool [.bits m, .bits m] (.cmp .ne (.bits m)) [a, .imm (.bits m) (0#m)] "i_b" k
-  | .f64, .bool => emitOp1 .bool [f64, f64] (.fcmp .ne f64) [a, .imm f64 0#64] "f_b" k
-  | .bool, .f64 =>
-    emitOp1 i32 [.bool] (.ofBool 32) [a] "b_i32" fun ai =>
-      emitOp1 f64 [i32] (.uitofp 32 .d) [ai] "i_f" k
-  | .int s m, .int _ n =>
+  | .int _ n =>
     if m == n then k a
     else if m < n then
       if s then emitOp1 (.bits n) [.bits m] (.sext m n) [a] "sx" k
       else emitOp1 (.bits n) [.bits m] (.zext m n) [a] "zx" k
     else emitOp1 (.bits n) [.bits m] (.trunc m n) [a] "tr" k
-  | .int s m, .f64 =>
+  | .f64 =>
     if s then emitOp1 f64 [.bits m] (.sitofp m .d) [a] "si2f" k
     else emitOp1 f64 [.bits m] (.uitofp m .d) [a] "ui2f" k
-  | .f64, .int s n =>
+  | _ => convertValFallback env src dst a k
+
+@[noinline] private def convertFromPtr (env : LayoutEnv) (src dst : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) (isNullConst : Bool) : LowerM LExpr :=
+  match dst with
+  | .fnPtr _ _ =>
+    if isNullConst then k (.imm i64 0#64)
+    else throwLower s!"cannot convert {repr src} to function pointer {repr dst}"
+  | .ptr _ | .int _ 64 => k a
+  | .bool => emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
+  | .int _ n =>
+    if n < 64 then emitOp1 (.bits n) [i64] (.trunc 64 n) [a] "ptr_tr" k else k a
+  | _ => convertValFallback env src dst a k
+
+@[noinline] private def convertFromBool (env : LayoutEnv) (src dst : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) : LowerM LExpr :=
+  match dst with
+  | .fnPtr _ _ => throwLower s!"cannot convert between function pointer and {repr src}/{repr dst}"
+  | .ptr _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
+  | .int _ n => emitOp1 (.bits n) [.bool] (.ofBool n) [a] "b_i" k
+  | .f64 =>
+    emitOp1 i32 [.bool] (.ofBool 32) [a] "b_i32" fun ai =>
+      emitOp1 f64 [i32] (.uitofp 32 .d) [ai] "i_f" k
+  | _ => convertValFallback env src dst a k
+
+@[noinline] private def convertFromF64 (env : LayoutEnv) (src dst : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) : LowerM LExpr :=
+  match dst with
+  | .bool => emitOp1 .bool [f64, f64] (.fcmp .ne f64) [a, .imm f64 0#64] "f_b" k
+  | .int s n =>
     if !s && n == 64 then emitF64ToU64Sat a k
     else if s then emitOp1 (.bits n) [f64] (.fptosi .d n) [a] "f2si" k
     else emitOp1 (.bits n) [f64] (.fptoui .d n) [a] "f2ui" k
-  | _, _ =>
-    let ts ← MonadExcept.ofExcept (lowerScalarTy env src)
-    let td ← MonadExcept.ofExcept (lowerScalarTy env dst)
-    if ts == td then k a
-    else throw s!"unsupported conversion from {repr src} to {repr dst}"
+  | _ => convertValFallback env src dst a k
+
+@[noinline] private def convertFromFnPtr (env : LayoutEnv) (src dst : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) : LowerM LExpr :=
+  match dst with
+  | .fnPtr _ _ =>
+    throwLower s!"incompatible function pointer conversion from {repr src} to {repr dst}"
+  | .bool => emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
+  | .ptr _ | .int _ _ =>
+    throwLower s!"cannot convert between function pointer and {repr src}/{repr dst}"
+  | _ => convertValFallback env src dst a k
+
+def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) (isNullConst : Bool := false) : LowerM LExpr := do
+  let src ← MonadExcept.ofExcept (resolveType env srcTy)
+  let dst ← MonadExcept.ofExcept (resolveType env dstTy)
+  if src == dst then return ← k a
+  match src with
+  | .fnPtr _ _ => convertFromFnPtr env src dst a k
+  | .ptr _ => convertFromPtr env src dst a k isNullConst
+  | .bool => convertFromBool env src dst a k
+  | .int s m => convertFromInt env src dst s m a k isNullConst
+  | .f64 => convertFromF64 env src dst a k
+  | _ => convertValFallback env src dst a k
 
 /-- Pack an already-validated scalar or function-pointer `LArg` of type `srcTy` into a
 `bits`-wide unsigned bit-container for register aggregate field packing. -/
@@ -583,7 +641,8 @@ def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × 
 
 /-! ## Memory & Bitfield Read/Write Helpers -/
 
-def addOffset (base : LArg) (off : Nat) (k : LArg → LowerM LExpr) : LowerM LExpr := do
+@[noinline] def addOffset (base : LArg) (off : Nat)
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
   if off == 0 then k base
   else emitOp1 i64 [i64, i64] (.add i64) [base, .imm i64 (BitVec.ofNat 64 off)] "off" k
 
@@ -752,61 +811,111 @@ def cmpOpOf (op : BinOp) (signed : Bool) : Except String CmpOp :=
   | .ge => pure (if signed then .sge else .uge)
   | _ => throw s!"not a comparison op: {repr op}"
 
+mutual
 /-- True if statement `s` contains any `goto` statement. -/
-partial def stmtHasAnyGoto : Stmt → Bool
+def stmtHasAnyGoto : Stmt → Bool
   | .gotoStmt _ => true
-  | .block ss => ss.any stmtHasAnyGoto
-  | .ifStmt _ t e => stmtHasAnyGoto t || (e.map stmtHasAnyGoto |>.getD false)
+  | .block ss => stmtListHasAnyGoto ss
+  | .ifStmt _ t e => stmtHasAnyGoto t || stmtOptHasAnyGoto e
   | .whileStmt _ b | .doWhileStmt b _ => stmtHasAnyGoto b
   | .forStmt init _ step b =>
-    (init.map stmtHasAnyGoto |>.getD false) ||
-      (step.map stmtHasAnyGoto |>.getD false) || stmtHasAnyGoto b
-  | .switchStmt _ arms => arms.any fun a => a.body.any stmtHasAnyGoto
+    stmtOptHasAnyGoto init || stmtOptHasAnyGoto step || stmtHasAnyGoto b
+  | .switchStmt _ arms => switchArmsHasAnyGoto arms
   | .labelStmt _ inner => stmtHasAnyGoto inner
   | _ => false
 
-private partial def stmtHasAnyLabelRec : Stmt → Bool
+private def stmtOptHasAnyGoto : Option Stmt → Bool
+  | none => false
+  | some s => stmtHasAnyGoto s
+
+private def stmtListHasAnyGoto : List Stmt → Bool
+  | [] => false
+  | s :: ss => stmtHasAnyGoto s || stmtListHasAnyGoto ss
+
+private def switchArmsHasAnyGoto : List SwitchArm → Bool
+  | [] => false
+  | ⟨_, _, body⟩ :: rest => stmtListHasAnyGoto body || switchArmsHasAnyGoto rest
+end
+
+mutual
+private def stmtHasAnyLabelRec : Stmt → Bool
   | .labelStmt _ _ => true
-  | .block ss => ss.any stmtHasAnyLabelRec
-  | .ifStmt _ t e => stmtHasAnyLabelRec t || (e.map stmtHasAnyLabelRec |>.getD false)
+  | .block ss => stmtListHasAnyLabel ss
+  | .ifStmt _ t e => stmtHasAnyLabelRec t || stmtOptHasAnyLabel e
   | .whileStmt _ b | .doWhileStmt b _ => stmtHasAnyLabelRec b
   | .forStmt init _ step b =>
-    (init.map stmtHasAnyLabelRec |>.getD false) ||
-      (step.map stmtHasAnyLabelRec |>.getD false) || stmtHasAnyLabelRec b
-  | .switchStmt _ arms => arms.any fun a => a.body.any stmtHasAnyLabelRec
+    stmtOptHasAnyLabel init || stmtOptHasAnyLabel step || stmtHasAnyLabelRec b
+  | .switchStmt _ arms => switchArmsHasAnyLabel arms
   | _ => false
 
+private def stmtOptHasAnyLabel : Option Stmt → Bool
+  | none => false
+  | some s => stmtHasAnyLabelRec s
+
+private def stmtListHasAnyLabel : List Stmt → Bool
+  | [] => false
+  | s :: ss => stmtHasAnyLabelRec s || stmtListHasAnyLabel ss
+
+private def switchArmsHasAnyLabel : List SwitchArm → Bool
+  | [] => false
+  | ⟨_, _, body⟩ :: rest => stmtListHasAnyLabel body || switchArmsHasAnyLabel rest
+end
+
+mutual
 /-- Loop-back-edge version of `stmtMutatedLocals true` that refuses to suppress mutations via
 `stmtAlwaysExitsLoop` whenever `s` contains a `goto` (preventing loop-carried SSA var drops). -/
-partial def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
+def stmtMutatedLocalsBackEdge (inNestedBreakScope : Bool) (s : Stmt) :
     Std.HashSet String :=
   if !stmtHasContinue s && !stmtHasAnyGoto s && stmtAlwaysExitsLoop inNestedBreakScope s then
     {}
   else match s with
   | .ifStmt _ t e =>
     setUnion (stmtMutatedLocalsBackEdge inNestedBreakScope t)
-      (e.map (stmtMutatedLocalsBackEdge inNestedBreakScope) |>.getD {})
+      (stmtOptMutatedBackEdge inNestedBreakScope e)
   | .whileStmt _ b | .doWhileStmt b _ => stmtMutatedLocalsBackEdge true b
   | .forStmt init _ step b =>
-    let mi := init.map (stmtMutatedLocalsBackEdge true) |>.getD {}
-    let ms := step.map (stmtMutatedLocalsBackEdge true) |>.getD {}
+    let mi := stmtOptMutatedBackEdge true init
+    let ms := stmtOptMutatedBackEdge true step
     setUnion mi (setUnion ms (stmtMutatedLocalsBackEdge true b))
-  | .switchStmt _ arms =>
-    arms.foldl (fun acc a =>
-      a.body.foldl (fun acc' st =>
-        setUnion acc' (stmtMutatedLocalsBackEdge true st)) acc) {}
-  | .block ss =>
-    let rec go : List Stmt → Std.HashSet String → Std.HashSet String
-      | [], acc => acc
-      | st :: rest, acc =>
-        let acc' := setUnion acc (stmtMutatedLocalsBackEdge inNestedBreakScope st)
-        if !stmtHasContinue st && !stmtHasAnyGoto st &&
-            stmtAlwaysExitsLoop inNestedBreakScope st &&
-            !(rest.any stmtHasAnyLabelRec) then acc'
-        else go rest acc'
-    go ss {}
+  | .switchStmt _ arms => switchArmsMutatedBackEdge arms {}
+  | .block ss => blockMutatedBackEdge inNestedBreakScope ss {}
   | .labelStmt _ st => stmtMutatedLocalsBackEdge inNestedBreakScope st
   | _ => stmtMutatedLocals false inNestedBreakScope s
+termination_by structural s
+
+private def stmtOptMutatedBackEdge (inNestedBreakScope : Bool) (o : Option Stmt) :
+    Std.HashSet String :=
+  match o with
+  | none => {}
+  | some s => stmtMutatedLocalsBackEdge inNestedBreakScope s
+termination_by structural o
+
+private def blockMutatedBackEdge (inNestedBreakScope : Bool) (ss : List Stmt)
+    (acc : Std.HashSet String) : Std.HashSet String :=
+  match ss with
+  | [] => acc
+  | st :: rest =>
+    let acc' := setUnion acc (stmtMutatedLocalsBackEdge inNestedBreakScope st)
+    if !stmtHasContinue st && !stmtHasAnyGoto st &&
+        stmtAlwaysExitsLoop inNestedBreakScope st &&
+        !(stmtListHasAnyLabel rest) then acc'
+    else blockMutatedBackEdge inNestedBreakScope rest acc'
+termination_by structural ss
+
+private def armBodyMutatedBackEdge (ss : List Stmt) (acc : Std.HashSet String) :
+    Std.HashSet String :=
+  match ss with
+  | [] => acc
+  | st :: rest => armBodyMutatedBackEdge rest (setUnion acc (stmtMutatedLocalsBackEdge true st))
+termination_by structural ss
+
+private def switchArmsMutatedBackEdge (arms : List SwitchArm) (acc : Std.HashSet String) :
+    Std.HashSet String :=
+  match arms with
+  | [] => acc
+  | ⟨_, _, body⟩ :: rest => switchArmsMutatedBackEdge rest (armBodyMutatedBackEdge body acc)
+termination_by structural arms
+end
 
 /-! ## Exit-Call Promotion -/
 
@@ -840,5 +949,70 @@ mutual
   | [] => []
   | (l, ps, b) :: rest => (l, ps, promoteExitCalls exits b) :: promoteExitBlocks exits rest
 end
+
+end
+
+/-! ## Compact Manual `Inhabited`, `BEq`, and `Repr` Instances (Opaque Bodies) -/
+
+public instance instInhabitedLVar : Inhabited LVar := ⟨{ id := 0, name := "", ty := .bool }⟩
+public instance instInhabitedLArg : Inhabited LArg := ⟨.var 0 .bool⟩
+public instance instInhabitedGroupShape : Inhabited GroupShape :=
+  ⟨{ kind := "", label := "", params := [] }⟩
+public instance instInhabitedFnShape : Inhabited FnShape :=
+  ⟨{ name := "", params := [], rets := [], groups := [] }⟩
+public instance instInhabitedResolvedConstStruct : Inhabited ResolvedConstStruct :=
+  ⟨{ name := "", ty := .void, rodata := RodataDef.ofBytes "" ByteArray.empty 1 false }⟩
+public instance instInhabitedResolvedCallTable : Inhabited ResolvedCallTable :=
+  ⟨{ tbl := ⟨"", []⟩, paramTys := [], retTy := .void, asTys := [], bsTys := [] }⟩
+
+public def LVar.beq (a b : LVar) : Bool :=
+  a.id == b.id && a.name == b.name && a.ty == b.ty
+
+public def GroupShape.beq (a b : GroupShape) : Bool :=
+  a.kind == b.kind && a.label == b.label && a.params == b.params
+
+public def FnShape.beq (a b : FnShape) : Bool :=
+  a.name == b.name && a.params == b.params && a.rets == b.rets &&
+    a.groups.length == b.groups.length && (a.groups.zip b.groups).all fun p =>
+      GroupShape.beq p.1 p.2
+
+public instance instBEqLVar : BEq LVar := ⟨LVar.beq⟩
+public instance instBEqGroupShape : BEq GroupShape := ⟨GroupShape.beq⟩
+public instance instBEqFnShape : BEq FnShape := ⟨FnShape.beq⟩
+
+public def LVar.reprPrec (v : LVar) (_ : Nat) : Std.Format :=
+  .text s!"LVar({v.id}, {v.name}, {repr v.ty})"
+
+public def LArg.reprPrec (a : LArg) (_ : Nat) : Std.Format :=
+  .text (match a with
+    | .var id t => s!"LArg.var({id}, {repr t})"
+    | .imm t _ => s!"LArg.imm({repr t})")
+
+public def GroupShape.reprPrec (g : GroupShape) (_ : Nat) : Std.Format :=
+  .text s!"GroupShape({g.kind}, {g.label}, n={g.params.length})"
+
+public def FnShape.reprPrec (s : FnShape) (_ : Nat) : Std.Format :=
+  .text (FnShape.format s)
+
+public def ResolvedCallTable.reprPrec (r : ResolvedCallTable) (_ : Nat) : Std.Format :=
+  .text s!"ResolvedCallTable({r.tbl.name}, targets={r.tbl.targets.length})"
+
+public def VarVal.reprPrec (v : VarVal) (_ : Nat) : Std.Format :=
+  .text (match v with
+    | .scalar t a => s!"scalar({repr t}, {LArg.reprPrec a 0})"
+    | .mem t p => s!"mem({repr t}, {LArg.reprPrec p 0})"
+    | .pair16 t lo hi => s!"pair16({repr t}, {LArg.reprPrec lo 0}, {LArg.reprPrec hi 0})"
+    | .tup es => s!"tup({es.length})")
+
+public def EnvEntry.reprPrec (e : EnvEntry) (_ : Nat) : Std.Format :=
+  .text s!"EnvEntry({e.declId}, {e.name}, {VarVal.reprPrec e.val 0})"
+
+public instance instReprLVar : Repr LVar := ⟨LVar.reprPrec⟩
+public instance instReprLArg : Repr LArg := ⟨LArg.reprPrec⟩
+public instance instReprGroupShape : Repr GroupShape := ⟨GroupShape.reprPrec⟩
+public instance instReprFnShape : Repr FnShape := ⟨FnShape.reprPrec⟩
+public instance instReprResolvedCallTable : Repr ResolvedCallTable := ⟨ResolvedCallTable.reprPrec⟩
+public instance instReprVarVal : Repr VarVal := ⟨VarVal.reprPrec⟩
+public instance instReprEnvEntry : Repr EnvEntry := ⟨EnvEntry.reprPrec⟩
 
 end LeanQbe.T.Frontend.C0
