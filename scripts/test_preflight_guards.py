@@ -1432,6 +1432,18 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             )
             self.assertNotEqual(r_fail.returncode, 0)
 
+    def test_r203_lint_eager_fallbacks_self_test(self) -> None:
+        res = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS_DIR / "lint_eager_fallbacks.py"), "--self-test"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("OK", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
