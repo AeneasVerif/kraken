@@ -241,56 +241,64 @@ def allRomNodesWfB (nodes : Array RomNode) (tags : Array UInt64) (fields : Array
     (if h : k < nodes.size then romNodeWfB nodes tags fields k nodes[k] else false) &&
       allRomNodesWfB nodes tags fields k
 
-mutual
-  /-- Recursive structural DAG depth of ROM node `tid` (terminates via child `< tid`). -/
-  def romNodeDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
-      (tid : Nat) : Nat :=
-    if h : tid < nodes.size then
-      let n := nodes[tid]
-      if n.opc == opOpt || n.opc == opListVar || n.opc == opListFixed then
-        if hlt : n.a.toNat < tid then 1 + romNodeDepth nodes tags fields n.a.toNat else 0
-      else if n.opc == opMap then
-        if hbd : n.a.toNat + 1 < fields.size then
-          let ktid := (fields[n.a.toNat]'(by omega)).toNat
-          let vtid := fields[n.a.toNat + 1].toNat
-          let dk := if h1 : ktid < tid then romNodeDepth nodes tags fields ktid else 0
-          let dv := if h2 : vtid < tid then romNodeDepth nodes tags fields vtid else 0
-          1 + max dk dv
-        else 0
-      else if n.opc == opUnion then
-        1 + maxUnionDepth nodes tags fields tid n.a.toNat n.b.toNat
-      else if n.opc == opStruct then
-        1 + maxStructDepth nodes tags fields tid n.a.toNat n.b.toNat
+/-- Structural union-arm maximum depth loop parameterized by child depth function. -/
+def maxUnionDepthLoop (tags : Array UInt64) (tid off : Nat)
+    (getDepth : (t : Nat) → t < tid → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 =>
+    let idx := off + 2 * k + 1
+    let d :=
+      if hidx : idx < tags.size then
+        let armTid := (tags[idx] &&& 0xFFFFFFFF).toNat
+        if hlt : armTid < tid then getDepth armTid hlt else 0
       else 0
+    max d (maxUnionDepthLoop tags tid off getDepth k)
+
+/-- Structural struct-field maximum depth loop parameterized by child depth function. -/
+def maxStructDepthLoop (fields : Array UInt32) (tid off : Nat)
+    (getDepth : (t : Nat) → t < tid → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 =>
+    let idx := off + k
+    let d :=
+      if hidx : idx < fields.size then
+        let ftid := fields[idx].toNat
+        if hlt : ftid < tid then getDepth ftid hlt else 0
+      else 0
+    max d (maxStructDepthLoop fields tid off getDepth k)
+
+/-- Recursive structural DAG depth of ROM node `tid` (terminates via child `< tid`). -/
+def romNodeDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
+    (tid : Nat) : Nat :=
+  if h : tid < nodes.size then
+    let n := nodes[tid]
+    if n.opc == opOpt || n.opc == opListVar || n.opc == opListFixed then
+      if hlt : n.a.toNat < tid then 1 + romNodeDepth nodes tags fields n.a.toNat else 0
+    else if n.opc == opMap then
+      if hbd : n.a.toNat + 1 < fields.size then
+        let ktid := (fields[n.a.toNat]'(by omega)).toNat
+        let vtid := fields[n.a.toNat + 1].toNat
+        let dk := if h1 : ktid < tid then romNodeDepth nodes tags fields ktid else 0
+        let dv := if h2 : vtid < tid then romNodeDepth nodes tags fields vtid else 0
+        1 + max dk dv
+      else 0
+    else if n.opc == opUnion then
+      1 + maxUnionDepthLoop tags tid n.a.toNat
+        (fun t _ => romNodeDepth nodes tags fields t) n.b.toNat
+    else if n.opc == opStruct then
+      1 + maxStructDepthLoop fields tid n.a.toNat
+        (fun t _ => romNodeDepth nodes tags fields t) n.b.toNat
     else 0
-  termination_by (tid, 1, 0)
+  else 0
+termination_by tid
 
-  def maxUnionDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
-      (tid off : Nat) : Nat → Nat
-    | 0 => 0
-    | k + 1 =>
-      let idx := off + 2 * k + 1
-      let d :=
-        if hidx : idx < tags.size then
-          let armTid := (tags[idx] &&& 0xFFFFFFFF).toNat
-          if hlt : armTid < tid then romNodeDepth nodes tags fields armTid else 0
-        else 0
-      max d (maxUnionDepth nodes tags fields tid off k)
-  termination_by k => (tid, 0, k)
+def maxUnionDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
+    (tid off k : Nat) : Nat :=
+  maxUnionDepthLoop tags tid off (fun t _ => romNodeDepth nodes tags fields t) k
 
-  def maxStructDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
-      (tid off : Nat) : Nat → Nat
-    | 0 => 0
-    | k + 1 =>
-      let idx := off + k
-      let d :=
-        if hidx : idx < fields.size then
-          let ftid := fields[idx].toNat
-          if hlt : ftid < tid then romNodeDepth nodes tags fields ftid else 0
-        else 0
-      max d (maxStructDepth nodes tags fields tid off k)
-  termination_by k => (tid, 0, k)
-end
+def maxStructDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
+    (tid off k : Nat) : Nat :=
+  maxStructDepthLoop fields tid off (fun t _ => romNodeDepth nodes tags fields t) k
 
 /-- Maximum DAG depth check across nodes `[0 .. k)`. -/
 def allRomNodesDepthLeB (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
@@ -760,7 +768,7 @@ mutual
         (fun acc ftid => max acc (romNodeDepth st2.nodes st2.tags st2.fields ftid)) 0
       emitRomNode st2 ⟨opStruct, 0, satU16 (max 1 totSum), UInt32.ofNat off,
         UInt64.ofNat fs.length⟩ (1 + md)
-  termination_by sizeOf nt
+  termination_by structural nt
 
   private def compileNormUnionArms (declTids : Array Nat) (arms : List (UInt64 × NormTy))
       (st : RomBuild) : Except RomError (List (UInt64 × Nat) × RomBuild) :=
@@ -770,7 +778,7 @@ mutual
       let (armTid, st1) ← compileNormAux declTids ty st
       let (tail, st2) ← compileNormUnionArms declTids rest st1
       .ok ((tag, armTid) :: tail, st2)
-  termination_by sizeOf arms
+  termination_by structural arms
 
   private def compileNormStructFields (declTids : Array Nat)
       (fs : List (String × NormTy)) (st : RomBuild) : Except RomError (List Nat × RomBuild) :=
@@ -780,7 +788,7 @@ mutual
       let (ftid, st1) ← compileNormAux declTids ft st
       let (tail, st2) ← compileNormStructFields declTids rest st1
       .ok (ftid :: tail, st2)
-  termination_by sizeOf fs
+  termination_by structural fs
 end
 
 private def finalizeRomBuild (st : RomBuild) : Except RomError BareRom :=

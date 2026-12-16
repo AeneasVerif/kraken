@@ -334,6 +334,7 @@ public theorem bareValidateExact_callSpec (workLen : Nat := 16384) :
   post := bareValidateExactPost workLen
   spec := bareValidateExact_callSpec workLen
 
+set_option compiler.extract_closed false in
 /-- C ABI for `bare_decode_tape(rom, rom_len, wire, wire_len, work, work_len)` returning the
 flat 24-byte/node tape prefix in `outs[0]`. -/
 @[expose] public def bareDecodeTapeAbi (workLen : Nat := 16384) : NativeAbi :=
@@ -402,6 +403,7 @@ public theorem bareDecodeTape_callSpec (workLen : Nat := 16384) :
   post := bareDecodeTapePost workLen
   spec := bareDecodeTape_callSpec workLen
 
+set_option compiler.extract_closed false in
 /-- C ABI for `bare_encode_tape(wire, wire_len, tape, tape_bytes, out, out_cap)` returning the
 re-encoded wire bytes in `outs[0]`. -/
 @[expose] public def bareEncodeTapeAbi (outCap : Nat := 16384) : NativeAbi :=

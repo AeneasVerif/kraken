@@ -881,9 +881,9 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
           rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hat0Ds] at h1
           have hmax1 : maxUnionDepth r.nodes r.tags r.fields tid.toNat off.toNat 1 =
               nodeDepth r ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat := by
-            conv => lhs; unfold maxUnionDepth
+            dsimp only [maxUnionDepth, maxUnionDepthLoop]
             simp only [show off.toNat + 2 * 0 + 1 = off.toNat + 1 by wnf_omega, h1Lt, ↓reduceDIte,
-              hat0Lt, maxUnionDepth]
+              hat0Lt]
             change max (nodeDepth r _) 0 = nodeDepth r _; wnf_omega
           rw [hmax1]; exact h1
         c0_hsteps_nogrp_nobound
@@ -982,7 +982,8 @@ public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64"
                         (j.toNat + 1) =
                       max (ds[((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat]'hatDs).toNat
                         md.toNat := by
-                    conv => lhs; unfold maxUnionDepth
+                    dsimp only [maxUnionDepth, maxUnionDepthLoop]
+                    dsimp only [maxUnionDepth] at hmdEq
                     have hEqIdx : off.toNat + 2 * j.toNat + 1 = idx.toNat + 1 := by wnf_omega
                     have hgetEq : r.tags[off.toNat + 2 * j.toNat + 1]'(by wnf_omega) =
                         r.tags[idx.toNat + 1]'hidx1 := by simp only [hEqIdx]
@@ -1050,8 +1051,7 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
       (fun (_, j, ()) _ => cnt.toNat - j.toNat)
       (fun J hJ => ?_) (fun J (md, j, ()) ml hinv ih => ?_)
     · c0_hsteps_nogrp_nobound
-      refine hJ _ mem ⟨rfl, Nat.zero_le _,
-        by rw [show (0 : BitVec 64).toNat = 0 from rfl]; unfold maxStructDepth; rfl,
+      refine hJ _ mem ⟨rfl, Nat.zero_le _, rfl,
         by decide, ?_⟩
       rw [show (0 : BitVec 64).toNat = 0 from rfl, Nat.sub_zero, Nat.add_zero]; exact hUnf0
     · rcases hinv with ⟨rfl, hjLe, hmdEq, hmdLt, hEq⟩
@@ -1111,7 +1111,8 @@ public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u
             have hmaxStep : maxStructDepth r.nodes r.tags r.fields tid.toNat off.toNat
                   (j.toNat + 1) =
                 max (ds[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftDs).toNat md.toNat := by
-              conv => lhs; unfold maxStructDepth
+              dsimp only [maxStructDepth, maxStructDepthLoop]
+              dsimp only [maxStructDepth] at hmdEq
               simp only [hjIdx, ↓reduceDIte, hftLt, ← hmdEq]
               rw [hdSpec.1]; rfl
             have hj1' : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat (by wnf_omega)
@@ -1153,9 +1154,9 @@ public theorem maxUnionDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
     (h : ∀ k, k < tid → nodeDepth r k ≤ lim) :
     maxUnionDepth r.nodes r.tags r.fields tid off cnt ≤ lim := by
   induction cnt with
-  | zero => unfold maxUnionDepth; exact Nat.zero_le _
+  | zero => dsimp only [maxUnionDepth, maxUnionDepthLoop]; exact Nat.zero_le _
   | succ k ih =>
-    unfold maxUnionDepth
+    dsimp only [maxUnionDepth, maxUnionDepthLoop]
     by_cases hidx : off + 2 * k + 1 < r.tags.size
     · simp only [hidx, ↓reduceDIte]
       by_cases hlt : ((r.tags[off + 2 * k + 1]'hidx) &&& 0xFFFFFFFF).toNat < tid
@@ -1167,9 +1168,9 @@ public theorem maxStructDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
     (h : ∀ k, k < tid → nodeDepth r k ≤ lim) :
     maxStructDepth r.nodes r.tags r.fields tid off cnt ≤ lim := by
   induction cnt with
-  | zero => unfold maxStructDepth; exact Nat.zero_le _
+  | zero => dsimp only [maxStructDepth, maxStructDepthLoop]; exact Nat.zero_le _
   | succ k ih =>
-    unfold maxStructDepth
+    dsimp only [maxStructDepth, maxStructDepthLoop]
     by_cases hidx : off + k < r.fields.size
     · simp only [hidx, ↓reduceDIte]
       by_cases hlt : (r.fields[off + k]'hidx).toNat < tid
