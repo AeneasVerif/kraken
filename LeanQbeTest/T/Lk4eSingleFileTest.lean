@@ -628,6 +628,13 @@ lk_cpp0! lk4eSfUnitDrv "
 
 extern \"C\" {
   u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 check_dup);
+  u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+  u64 lk_name_mk_num(LkRuntime *rt, u64 pre, u64 num);
+  u64 lk_level_zero(void);
+  u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
+  u64 lk_cval_mk(LkRuntime *rt, u64 name, u64 lparams, u64 ty);
+  u64 lk_thm_val_mk(LkRuntime *rt, u64 cval, u64 val, u64 all);
+  u64 lk_cinfo_mk_thm(LkRuntime *rt, u64 v);
   u32 lk_sf_check_decls(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 *decls, u64 n_decls);
 }
 
@@ -650,6 +657,28 @@ extern \"C\" u64 lk4e_sf_unit_guards(u64 arena, u64 arena_len) {
   if (lk_sf_verify_env_pinned(rt, env, (LkSfPinEntry *)0ULL, 0ULL) != 0u) { return 6ULL; }
   if (lk_sf_decode_mode_v_blob(rt, (u8 *)0ULL, (LkSfModeVSpec *)0ULL) != 13u) { return 8ULL; }
   if (lk_sf_check_decls(rt, (BiPool *)0ULL, env, (u64 *)0ULL, 0ULL) != 0u) { return 7ULL; }
+  /* P1-1(1): content-hashed EnvPinned cache hit + fail-closed miss on in-place pin mutation! */
+  u64 p_nm = lk_name_mk_num(rt, 1ULL, lk_nat_from_u64(rt, 7ULL));
+  u64 p_ty = lk_expr_mk_sort(rt, lk_level_zero());
+  lk_inc(p_nm);
+  lk_inc(p_ty);
+  u64 p_cv = lk_cval_mk(rt, p_nm, 1ULL, p_ty);
+  u64 p_tv = lk_thm_val_mk(rt, p_cv, p_ty, 1ULL);
+  u64 p_ci = lk_cinfo_mk_thm(rt, p_tv);
+  if (lk_env_add_const(rt, (BiPool *)0ULL, env, p_ci) != 0u) { return 9ULL; }
+  LkSfPinEntry *pin = (LkSfPinEntry *)(arena + 2560ULL);
+  pin[0].name_obj = p_nm;
+  pin[0].expected_cinfo = p_ci;
+  pin[0].pin_kind = 0u;
+  pin[0]._pad = 0u;
+  pin[0]._reserved = 0ULL;
+  if (lk_sf_verify_env_pinned(rt, env, pin, 1ULL) != 1u) { return 10ULL; }
+  if ((env->quot_init & 0x200u) == 0u) { return 13ULL; }
+  if (lk_sf_verify_env_pinned(rt, env, pin, 1ULL) != 1u) { return 11ULL; }
+  pin[0].pin_kind = 1u;
+  if (lk_sf_verify_env_pinned(rt, env, pin, 1ULL) != 0u) { return 12ULL; }
+  (void)lk_dec(rt, p_ci);
+  (void)lk_dec(rt, p_nm);
   lk_env_destroy(rt, env);
   u64 leaked = rt->live_objs;
   lk_rt_destroy(rt);

@@ -45,7 +45,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 
 Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`, **ZERO runtime `Spill`**,
 **ZERO re-lowering**, **ZERO mock `NativeSem`**, **ZERO duplicated machine code**:
-1. Combines all 2-pass non-reentrant dual-budget SingleFile DAG certificates (`861` fns, `0`
+1. Combines all 2-pass non-reentrant dual-budget SingleFile DAG certificates (`899` fns, `0`
    `UpstreamEnv`) on ONE single machine-code stream:
    - Pass 1 (`Plain`, `hooks == NULL`): `L1` (`≤ 1280`, `lk_sf_corevm_exec_cb ≤ 1024`) ->
      `L1bPlain` (`indBudget := 0`, `≤ 1536`, same `AllCode`) -> `L2Plain` (`sccB := 6144`,
@@ -173,7 +173,7 @@ private theorem lkSfModeVMod_fns_flat :
     lkSfModeVMod.fns = lkSfModeVX64AllFlat.map TFlatFn.toFn :=
   lkSfModeVX64MatMod_fns_eq.symm.trans lkSfModeVX64MatMod_fns_flat_eq
 
-theorem lkSfRtX64_len : lkSfRtLiveMod.fns.length = 554 := by
+theorem lkSfRtX64_len : lkSfRtLiveMod.fns.length = 592 := by
   rw [lkSfRtLiveMod_fns_flat, List.length_map]; t_kernel_rfl
 
 theorem lkSfAccX64_len : lkSfAccHookMod.fns.length = 13 := by
@@ -1116,7 +1116,7 @@ theorem lkSfAdX64_all_fnSpecGen
 
 /-! ## 5. Combined Directive Stream, 2-Pass `RealizationRoAt`, & `byteSemRoRel` Packaging -/
 
-/-- Complete 5-stage certified x86-64 directive stream (`861` fns, `0` `UpstreamEnv`). -/
+/-- Complete 5-stage certified x86-64 directive stream (`899` fns, `0` `UpstreamEnv`). -/
 @[expose] def lkSfX64AllCode : List x64Target.Directive :=
   lkSfRtX64AllCode ++ lkSfAccX64AllCode ++ lkSfTcX64AllCode ++
     lkSfIndX64AllCode ++ lkSfAdX64AllCode

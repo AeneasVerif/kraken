@@ -734,9 +734,21 @@ u32 lk_sf_verify_env_pinned(
   if ((u64)pins == 0ULL || num_pins == 0ULL) {
     return 0u;
   }
-  /* [STD3-CLEAN-CACHE] O(1) monotonic EnvPinned cache hit keyed on (pins, num_pins). */
-  if (lk_env_pins_cache_hit(env, (u64)pins, num_pins) != 0u) {
-    return 1u;
+  /* [STD3-CLEAN-CACHE] Content-hashed EnvPinned cache key (blocks pointer-reuse collisions). */
+  u64 pin_key = 0ULL;
+  if (lk_env_clean_valid(env) != 0u && num_pins <= 65535ULL) {
+    pin_key = 0xCBF29CE484222325ULL ^ (u64)pins;
+    u64 hi = 0ULL;
+    while (hi < num_pins) {
+      pin_key = (pin_key ^ pins[hi].name_obj) * 0x00000100000001B3ULL;
+      pin_key = (pin_key ^ pins[hi].expected_cinfo) * 0x00000100000001B3ULL;
+      pin_key = (pin_key ^ (u64)pins[hi].pin_kind) * 0x00000100000001B3ULL;
+      hi = hi + 1ULL;
+    }
+    pin_key = pin_key | 1ULL;
+    if (lk_env_pins_cache_hit(env, pin_key, num_pins) != 0u) {
+      return 1u;
+    }
   }
   u64 raw = c0_mheap_malloc(&rt->mh, 2072ULL);
   if (raw == 0ULL) {
@@ -762,8 +774,8 @@ u32 lk_sf_verify_env_pinned(
   }
   c0_mheap_free(&rt->mh, raw);
   /* [STD3-CLEAN-CACHE] Cache verified EnvPinned monotonically when clean_valid == 1. */
-  if (ok != 0u) {
-    lk_env_pins_cache_set(env, (u64)pins, num_pins);
+  if (ok != 0u && pin_key != 0ULL) {
+    lk_env_pins_cache_set(env, pin_key, num_pins);
   }
   return ok;
 }

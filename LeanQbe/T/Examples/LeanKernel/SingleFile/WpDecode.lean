@@ -162,10 +162,79 @@ theorem lk_sf_seen_find_wp (Γ : Env) {S_neq : Spec [i64, i64] [i32]} (hEqM : Sp
           if pok = 0#32 then K (0#32, ()) m2
           else lkSfPinLoopSpec S_find S_chkPin env pinsPtr wlPtr (idx + 1) rest m2 K) m1) m
 
+/-- Pure FNV-1a 64-bit content-digest step over one `LkSfPinEntry` `(name_obj, expected_cinfo,
+pin_kind)`. -/
+@[expose] def lkSfPinsDigestStep (acc : BitVec 64)
+    (e : BitVec 64 × BitVec 64 × BitVec 32) : BitVec 64 :=
+  let a1 := (acc ^^^ e.1) * 0x00000100000001B3#64
+  let a2 := (a1 ^^^ e.2.1) * 0x00000100000001B3#64
+  (a2 ^^^ e.2.2.zeroExtend 64) * 0x00000100000001B3#64
+
+/-- Pure FNV-1a 64-bit accumulator fold over a list of `LkSfPinEntry` triples. -/
+@[expose] def lkSfPinsDigestAux (acc : BitVec 64) :
+    List (BitVec 64 × BitVec 64 × BitVec 32) → BitVec 64
+  | [] => acc
+  | e :: rest => lkSfPinsDigestAux (lkSfPinsDigestStep acc e) rest
+
+/-- Non-zero 64-bit content digest over `(pinsPtr, pins[0..numPins-1])` used as `EnvPinned`
+cache key in `lk_sf_verify_env_pinned` (prevents pointer-reuse collisions). -/
+@[expose] def lkSfPinsDigest (pinsPtr : BitVec 64)
+    (ps : List (BitVec 64 × BitVec 64 × BitVec 32)) : BitVec 64 :=
+  lkSfPinsDigestAux (0xCBF29CE484222325#64 ^^^ pinsPtr) ps ||| 1#64
+
+/-- Read-only spatial witness that `pins[idx..]` stores `ps` at 32-byte stride. -/
+@[expose] def lkSfPinEntriesAt (pinsPtr : BitVec 64) :
+    Nat → List (BitVec 64 × BitVec 64 × BitVec 32) → Mem 64 → Prop
+  | _, [], _ => True
+  | idx, (nm, expCi, pk) :: rest, m =>
+    (∃ Rp, (cell64 (pinsPtr + BitVec.ofNat 64 (idx * 32)) nm ⋆
+            cell64 (pinsPtr + BitVec.ofNat 64 (idx * 32) + 8#64) expCi ⋆
+            cell (t := i32) (pinsPtr + BitVec.ofNat 64 (idx * 32) + 16#64) pk ⋆ Rp) m) ∧
+    lkSfPinEntriesAt pinsPtr (idx + 1) rest m
+
+private theorem lkSfPinEntriesAt_get {pinsPtr : BitVec 64}
+    {ps : List (BitVec 64 × BitVec 64 × BitVec 32)} {m : Mem 64} {base i : Nat}
+    (h : lkSfPinEntriesAt pinsPtr base ps m) (hi : i < ps.length) :
+    ∃ Rp, (cell64 (pinsPtr + BitVec.ofNat 64 ((base + i) * 32)) ps[i].1 ⋆
+           cell64 (pinsPtr + BitVec.ofNat 64 ((base + i) * 32) + 8#64) ps[i].2.1 ⋆
+           cell (t := i32) (pinsPtr + BitVec.ofNat 64 ((base + i) * 32) + 16#64) ps[i].2.2 ⋆
+           Rp) m := by
+  induction ps generalizing base i with
+  | nil => simp at hi
+  | cons hd tl ih =>
+    cases i with
+    | zero => simpa using h.1
+    | succ j =>
+      have := ih h.2 (by simpa using hi)
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
+
+/-- Slow-path continuation of `lk_sf_verify_env_pinned`: allocates 2072-byte worklist, checks
+every pin entry, frees the worklist, and caches `(pinKey, numPins)` on success when `pinKey ≠ 0`. -/
+@[expose] def lkSfVerifyEnvPinnedSlow
+    (S_pinSet : Spec [i64, i64, i64] [])
+    (S_mal : Spec [i64, i64] [i64]) (S_free : Spec [i64, i64] [])
+    (S_find : Spec [i64, i64, i64] [i64]) (S_chkPin : Spec [i64, i64, i32, i64] [i32])
+    (rt env pins numPins pinKey : BitVec 64) (mS : Mem 64) (Q : Post [i32]) : Prop :=
+  lkCps S_mal (rt, 2072#64, ()) (fun (raw, ()) m1 =>
+    if raw = 0#64 then Q (0#32, ()) m1
+    else ∃ (w0 w1 w2 : BitVec 64) (Rw : Mem 64 → Prop),
+      (lkSfWorklistMem raw w0 w1 w2 ⋆ Rw) m1 ∧
+      ∀ m2, (lkSfWorklistMem raw (raw + 24#64) 128#64 65536#64 ⋆ Rw) m2 →
+        ∃ (ps : List (BitVec 64 × BitVec 64 × BitVec 32)),
+          ps.length = numPins.toNat ∧ numPins.toNat * 32 < 2 ^ 64 ∧
+          lkSfPinLoopSpec S_find S_chkPin env pins raw 0 ps m2 (fun (ok, ()) m3 =>
+            lkCps S_free (rt, raw, ()) (fun () m4 =>
+              if ok ≠ 0#32 ∧ pinKey ≠ 0#64 then
+                lkCps S_pinSet (env, pinKey, numPins, ()) (fun () m5 => Q (ok, ()) m5) m4
+              else Q (ok, ()) m4) m3)) mS
+
 /-- Full CPS contract for `lk_sf_verify_env_pinned(rt, env, pins, num_pins)`:
 fail-closed on null `rt`/`env`/`pins`, `env->upstream_env ≠ 0`, `num_pins == 0`, OOM, missing
-constant in `env`, or any pin mismatch; frees the 2072-byte worklist on every exit! -/
+constant in `env`, or any pin mismatch; supports content-hashed monotonic pin-cache hit/set when
+`clean_valid ≠ 0 ∧ num_pins ≤ 65535`; frees the 2072-byte worklist on every exit! -/
 @[expose] def lkSfVerifyEnvPinnedSpec
+    (S_cleanValid : Spec [i64] [i32])
+    (S_pinHit : Spec [i64, i64, i64] [i32]) (S_pinSet : Spec [i64, i64, i64] [])
     (S_mal : Spec [i64, i64] [i64]) (S_free : Spec [i64, i64] [])
     (S_find : Spec [i64, i64, i64] [i64]) (S_chkPin : Spec [i64, i64, i32, i64] [i32]) :
     Spec [i64, i64, i64, i64] [i32] :=
@@ -175,25 +244,35 @@ constant in `env`, or any pin mismatch; frees the 2072-byte worklist on every ex
       (cell64 (env + 48#64) upEnv ⋆ R0) m ∧
       if upEnv ≠ 0#64 then Q (0#32, ()) m
       else if pins = 0#64 ∨ numPins = 0#64 then Q (0#32, ()) m
-      else lkCps S_mal (rt, 2072#64, ()) (fun (raw, ()) m1 =>
-        if raw = 0#64 then Q (0#32, ()) m1
-        else ∃ (w0 w1 w2 : BitVec 64) (Rw : Mem 64 → Prop),
-          (lkSfWorklistMem raw w0 w1 w2 ⋆ Rw) m1 ∧
-          ∀ m2, (lkSfWorklistMem raw (raw + 24#64) 128#64 65536#64 ⋆ Rw) m2 →
-            ∃ (ps : List (BitVec 64 × BitVec 64 × BitVec 32)),
-              ps.length = numPins.toNat ∧ numPins.toNat * 32 < 2 ^ 64 ∧
-              lkSfPinLoopSpec S_find S_chkPin env pins raw 0 ps m2 (fun (ok, ()) m3 =>
-                lkCps S_free (rt, raw, ()) (fun () m4 => Q (ok, ()) m4) m3)) m
+      else
+        lkCps S_cleanValid (env, ()) (fun (cv, ()) m0 =>
+          if cv ≠ 0#32 ∧ numPins.ule 65535#64 = true then
+            ∃ (ps0 : List (BitVec 64 × BitVec 64 × BitVec 32)),
+              ps0.length = numPins.toNat ∧ lkSfPinEntriesAt pins 0 ps0 m0 ∧
+              let pkey := lkSfPinsDigest pins ps0
+              lkCps S_pinHit (env, pkey, numPins, ()) (fun (hit, ()) m0b =>
+                if hit ≠ 0#32 then Q (1#32, ()) m0b
+                else lkSfVerifyEnvPinnedSlow S_pinSet S_mal S_free S_find S_chkPin
+                  rt env pins numPins pkey m0b Q) m0
+          else lkSfVerifyEnvPinnedSlow S_pinSet S_mal S_free S_find S_chkPin
+            rt env pins numPins 0#64 m0 Q) m
 
 theorem lk_sf_verify_env_pinned_wp (Γ : Env)
+    {S_cleanValid : Spec [i64] [i32]}
+    {S_pinHit : Spec [i64, i64, i64] [i32]} {S_pinSet : Spec [i64, i64, i64] []}
     {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
     {S_find : Spec [i64, i64, i64] [i64]} {S_chkPin : Spec [i64, i64, i32, i64] [i32]}
+    (hCvM : SpecMono S_cleanValid) (hPhM : SpecMono S_pinHit) (hPsM : SpecMono S_pinSet)
     (hMa : SpecMono S_mal) (hFr : SpecMono S_free)
     (hFi : SpecMono S_find) (hCp : SpecMono S_chkPin)
+    (hCleanValid : Γ.Has "lk_env_clean_valid" S_cleanValid)
+    (hPinHit : Γ.Has "lk_env_pins_cache_hit" S_pinHit)
+    (hPinSet : Γ.Has "lk_env_pins_cache_set" S_pinSet)
     (hMal : Γ.Has "c0_mheap_malloc" S_mal) (hFree : Γ.Has "c0_mheap_free" S_free)
     (hFind : Γ.Has "lk_sf_env_find_local" S_find)
     (hChkPin : Γ.Has "lk_ro_check_pin_entry" S_chkPin) :
-    ∀ xs m Q X, lkSfVerifyEnvPinnedSpec S_mal S_free S_find S_chkPin xs m Q X →
+    ∀ xs m Q X,
+      lkSfVerifyEnvPinnedSpec S_cleanValid S_pinHit S_pinSet S_mal S_free S_find S_chkPin xs m Q X →
       Func.wp Γ lk_sf_verify_env_pinned.body xs m Q X := by
   dsimp [lk_sf_verify_env_pinned]; rintro ⟨rt, env, pins, numPins, ⟨⟩⟩ m Q X h
   unfold Func.wp lk_sf_verify_env_pinned_body; dsimp only [lkSfVerifyEnvPinnedSpec] at h
@@ -203,88 +282,165 @@ theorem lk_sf_verify_env_pinned_wp (Γ : Env)
     · sym => fsteps
     · by_cases hrt : rt = 0#64; · subst hrt; sym => fsteps
       sym => fsteps
-  · rw [ite_eq_right h0] at h; have ⟨hrt0, hen0⟩ := not_or.mp h0
-    rcases h with ⟨upEnv, R0, hm0, hbr⟩
-    by_cases hup : upEnv ≠ 0#64
-    · rw [ite_eq_left hup] at hbr; sym => fsteps
-    · rw [ite_eq_right hup] at hbr
-      have hup0 : upEnv = 0#64 := Classical.not_not.mp hup; subst hup0
-      by_cases hpn : pins = 0#64 ∨ numPins = 0#64
-      · rw [ite_eq_left hpn] at hbr
-        rcases hpn with rfl | rfl
-        · sym => fsteps
-        · by_cases hp0 : pins = 0#64; · subst hp0; sym => fsteps
-          sym => fsteps
-      · rw [ite_eq_right hpn] at hbr; have ⟨hp0, hn0⟩ := not_or.mp hpn
+  rw [ite_eq_right h0] at h; have ⟨hrt0, hen0⟩ := not_or.mp h0
+  rcases h with ⟨upEnv, R0, hm0, hbr⟩
+  by_cases hup : upEnv ≠ 0#64; · rw [ite_eq_left hup] at hbr; sym => fsteps
+  rw [ite_eq_right hup] at hbr
+  have hup0 : upEnv = 0#64 := Classical.not_not.mp hup; subst hup0
+  by_cases hpn : pins = 0#64 ∨ numPins = 0#64
+  · rw [ite_eq_left hpn] at hbr
+    rcases hpn with rfl | rfl
+    · sym => fsteps
+    · by_cases hp0 : pins = 0#64; · subst hp0; sym => fsteps
+      sym => fsteps
+  rw [ite_eq_right hpn] at hbr; have ⟨hp0, hn0⟩ := not_or.mp hpn
+  sym => fsteps_nogrp; ftactic =>
+  rintro ⟨_Jkey, ⟨⟩⟩ ⟨hJkey, _⟩; dsimp only [Blocks.get] at hJkey
+  have hAfterKey : ∀ (pinKey : BitVec 64) (mS : Mem 64),
+      lkSfVerifyEnvPinnedSlow S_pinSet S_mal S_free S_find S_chkPin
+        rt env pins numPins pinKey mS Q →
+      _Jkey (pinKey, ()) mS := by
+    intro pinKey mS hSlow; apply hJkey; dsimp only [vals, Arg.val]
+    dsimp only [lkSfVerifyEnvPinnedSlow] at hSlow
+    sym => fsteps; ftactic =>
+    refine wp_call_m hMal hMa hSlow fun ⟨raw, ⟨⟩⟩ m1 h1 => ?_
+    dsimp only at h1 ⊢
+    by_cases hrw : raw = 0#64; · rw [ite_eq_left hrw] at h1; subst hrw; sym => fsteps
+    rw [ite_eq_right hrw] at h1; rcases h1 with ⟨w0, w1, w2, Rw, hmw, hk2⟩
+    unfold lkSfWorklistMem at hmw
+    sym => fsteps; ftactic =>
+    rename_i m2 hm2
+    obtain ⟨ps, hlen, hfit, hlp⟩ := hk2 m2 (by unfold lkSfWorklistMem; framecalc using hm2)
+    let Kfin : Post [i32] := fun r m3 =>
+      lkCps (as := [i64, i64]) (bs := []) S_free (rt, raw, PUnit.unit)
+        (fun _ m4 =>
+          if r.1 ≠ 0#32 ∧ pinKey ≠ 0#64 then
+            lkCps (as := [i64, i64, i64]) (bs := []) S_pinSet (env, pinKey, numPins, PUnit.unit)
+              (fun _ m5 => Q (r.1, PUnit.unit) m5) m4
+          else Q (r.1, PUnit.unit) m4) m3
+    sym => fsteps_nogrp; ftactic =>
+    refine wp_while_record_mem (ts := [i64]) (α := BitVec 64)
+      (fun i => (i, ())) (fun i => numPins.toNat - i.toNat)
+      (fun i ml => i.toNat ≤ numPins.toNat ∧
+        lkSfPinLoopSpec S_find S_chkPin env pins raw i.toNat (ps.drop i.toNat) ml Kfin)
+      (fun _L hL => by
+        dsimp only [wp, vals, Arg.val]
+        exact hL 0#64 m2 ⟨Nat.zero_le _, by simpa using hlp⟩)
+      fun _L i ml ⟨hile, hcur⟩ ih => ?_
+    dsimp only [Blocks.get] at hile hcur ⊢
+    by_cases hilt : i.toNat < numPins.toNat
+    · have hult : i.ult numPins = true := by simp [BitVec.ult, hilt]
+      have hdi : i.toNat < ps.length := by omega
+      have hdrop : ps.drop i.toNat = ps[i.toNat] :: ps.drop (i.toNat + 1) :=
+        List.drop_eq_getElem_cons hdi
+      rw [hdrop] at hcur; rcases hcur with ⟨⟨Rp, hcell⟩, hstep⟩
+      have hm32 : i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) :=
+        bv64_mul_eq i 32 (by decide) (by omega)
+      have hcell1 : (cell64 (pins + i * 32#64) ps[i.toNat].1 ⋆ Rp) ml := by rw [hm32]; exact hcell
+      clear hcell
+      have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      sym => fsteps; ftactic =>
+      refine wp_call_m hFind hFi hstep fun ⟨gotCi, ⟨⟩⟩ mA hA => ?_
+      dsimp only at hA ⊢
+      by_cases hgc : gotCi = 0#64
+      · rw [ite_eq_left hgc] at hA; subst hgc; clear ih
         sym => fsteps; ftactic =>
-          refine wp_call_m hMal hMa hbr fun ⟨raw, ⟨⟩⟩ m1 h1 => ?_
-          dsimp only at h1 ⊢
-          by_cases hrw : raw = 0#64
-          · rw [ite_eq_left hrw] at h1; subst hrw; sym => fsteps
-          · rw [ite_eq_right hrw] at h1; rcases h1 with ⟨w0, w1, w2, Rw, hmw, hk2⟩
-            unfold lkSfWorklistMem at hmw
-            sym => fsteps; ftactic =>
-              rename_i m2 hm2
-              obtain ⟨ps, hlen, hfit, hlp⟩ := hk2 m2
-                (by unfold lkSfWorklistMem; framecalc using hm2)
-              let Kfin : Post [i32] := fun r m3 =>
-                lkCps (as := [i64, i64]) (bs := []) S_free (rt, raw, PUnit.unit)
-                  (fun _ m4 => Q (r.1, PUnit.unit) m4) m3
-              sym => fsteps_nogrp; ftactic =>
-                refine wp_while_record_mem (ts := [i64]) (α := BitVec 64)
-                  (fun i => (i, ())) (fun i => numPins.toNat - i.toNat)
-                  (fun i ml => i.toNat ≤ numPins.toNat ∧
-                    lkSfPinLoopSpec S_find S_chkPin env pins raw i.toNat
-                      (ps.drop i.toNat) ml Kfin)
-                  (fun _L hL => by
-                    dsimp only [wp, vals, Arg.val]
-                    exact hL 0#64 m2 ⟨Nat.zero_le _, by simpa using hlp⟩)
-                  fun _L i ml ⟨hile, hcur⟩ ih => ?_
-                dsimp only [Blocks.get] at hile hcur ⊢
-                by_cases hilt : i.toNat < numPins.toNat
-                · have hult : i.ult numPins = true := by simp [BitVec.ult, hilt]
-                  have hdi : i.toNat < ps.length := by omega
-                  have hdrop : ps.drop i.toNat = ps[i.toNat] :: ps.drop (i.toNat + 1) :=
-                    List.drop_eq_getElem_cons hdi
-                  rw [hdrop] at hcur
-                  rcases hcur with ⟨⟨Rp, hcell⟩, hstep⟩
-                  have hm32 : i * 32#64 = BitVec.ofNat 64 (i.toNat * 32) :=
-                    bv64_mul_eq i 32 (by decide) (by omega)
-                  have hcell1 : (cell64 (pins + i * 32#64) ps[i.toNat].1 ⋆ Rp) ml := by
-                    rw [hm32]; exact hcell
-                  clear hcell
-                  have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
-                  sym => fsteps; ftactic =>
-                    refine wp_call_m hFind hFi hstep fun ⟨gotCi, ⟨⟩⟩ mA hA => ?_
-                    dsimp only at hA ⊢
-                    by_cases hgc : gotCi = 0#64
-                    · rw [ite_eq_left hgc] at hA; subst hgc; clear ih
-                      sym => fsteps; ftactic =>
-                        exact wp_call_m hFree hFr hA fun () _ hq => by sym => fsteps
-                    · rw [ite_eq_right hgc] at hA
-                      rcases hA with ⟨⟨Rp1, hcellA⟩, hchk⟩
-                      have hcellA1 : (cell64 (pins + i * 32#64 + 8#64) ps[i.toNat].2.1 ⋆
-                          cell (t := i32) (pins + i * 32#64 + 16#64) ps[i.toNat].2.2 ⋆ Rp1) mA := by
-                        rw [hm32]; exact hcellA
-                      clear hcellA
-                      sym => fsteps; ftactic =>
-                        refine wp_call_m hChkPin hCp hchk fun ⟨pok, ⟨⟩⟩ mB hB => ?_
-                        dsimp only at hB ⊢
-                        by_cases hpk : pok = 0#32
-                        · rw [ite_eq_left hpk] at hB; subst hpk; clear ih
-                          sym => fsteps; ftactic =>
-                            exact wp_call_m hFree hFr hB fun () _ hq => by sym => fsteps
-                        · rw [ite_eq_right hpk] at hB
-                          have hnext := ih (i + 1#64) mB (by rw [hi1]; omega)
-                            ⟨by rw [hi1]; omega, by rw [hi1]; exact hB⟩
-                          clear ih; sym => fsteps
-                · have hult : i.ult numPins = false := by simp [BitVec.ult, hilt]
-                  have hnil : ps.drop i.toNat = [] := List.drop_eq_nil_of_le (by omega)
-                  rw [hnil] at hcur; dsimp only [lkSfPinLoopSpec] at hcur; clear ih
-                  sym => fsteps; ftactic =>
-                    exact wp_call_m hFree hFr hcur fun () _ hq => by sym => fsteps
+        refine wp_call_m hFree hFr hA fun () m4 h4 => ?_
+        rw [ite_eq_right (fun h => h.1 rfl)] at h4; sym => fsteps
+      rw [ite_eq_right hgc] at hA; rcases hA with ⟨⟨Rp1, hcellA⟩, hchk⟩
+      have hcellA1 : (cell64 (pins + i * 32#64 + 8#64) ps[i.toNat].2.1 ⋆
+          cell (t := i32) (pins + i * 32#64 + 16#64) ps[i.toNat].2.2 ⋆ Rp1) mA := by
+        rw [hm32]; exact hcellA
+      clear hcellA
+      sym => fsteps; ftactic =>
+      refine wp_call_m hChkPin hCp hchk fun ⟨pok, ⟨⟩⟩ mB hB => ?_
+      dsimp only at hB ⊢
+      by_cases hpk : pok = 0#32
+      · rw [ite_eq_left hpk] at hB; subst hpk; clear ih
+        sym => fsteps; ftactic =>
+        refine wp_call_m hFree hFr hB fun () m4 h4 => ?_
+        rw [ite_eq_right (fun h => h.1 rfl)] at h4; sym => fsteps
+      rw [ite_eq_right hpk] at hB
+      have hnext := ih (i + 1#64) mB (by rw [hi1]; omega)
+        ⟨by rw [hi1]; omega, by rw [hi1]; exact hB⟩
+      clear ih; sym => fsteps
+    · have hult : i.ult numPins = false := by simp [BitVec.ult, hilt]
+      have hnil : ps.drop i.toNat = [] := List.drop_eq_nil_of_le (by omega)
+      rw [hnil] at hcur; dsimp only [lkSfPinLoopSpec] at hcur; clear ih
+      sym => fsteps; ftactic =>
+      refine wp_call_m hFree hFr hcur fun () m4 h4 => ?_
+      by_cases hpk : pinKey ≠ 0#64
+      · rw [ite_eq_left ⟨by decide, hpk⟩] at h4
+        sym => fsteps; ftactic =>
+          exact wp_call_m hPinSet hPsM h4 fun () _ hq => by sym => fsteps
+      · rw [ite_eq_right (fun h => hpk h.2)] at h4
+        have hpk0 : pinKey = 0#64 := Classical.not_not.mp hpk; subst hpk0; sym => fsteps
+  clear hJkey hMal hFree hFind hChkPin hPinSet hMa hFr hFi hCp hPsM
+  sym => fsteps; ftactic =>
+  refine wp_call_m hCleanValid hCvM hbr fun ⟨cv, ⟨⟩⟩ m0 h0b => ?_
+  clear hbr; dsimp only at h0b ⊢
+  by_cases hcond : cv ≠ 0#32 ∧ numPins.ule 65535#64 = true
+  · rw [ite_eq_left hcond] at h0b
+    have ⟨hcv, hle⟩ := hcond
+    have hnumLe : numPins.toNat ≤ 65535 := by simpa [BitVec.ule] using hle
+    rcases h0b with ⟨ps0, hlen0, hent0, hhit⟩
+    sym => fsteps_nogrp; ftactic =>
+    refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64)
+      (fun s => (s.1, s.2, ())) (fun s => numPins.toNat - s.2.toNat)
+      (fun s => s.2.toNat ≤ numPins.toNat ∧
+        lkSfPinsDigestAux s.1 (ps0.drop s.2.toNat) =
+          lkSfPinsDigestAux (0xCBF29CE484222325#64 ^^^ pins) ps0)
+      (fun _ => Eq m0) emp
+      (fun _L hL => by
+        dsimp only [wp, vals, Arg.val]
+        exact hL (0xCBF29CE484222325#64 ^^^ pins, 0#64) m0
+          ⟨Nat.zero_le _, by simp⟩ (by rw [sep_emp]))
+      fun _L ⟨acc, hi⟩ m1 ⟨hile, hdig⟩ hm1 ih => ?_
+    rw [sep_emp] at hm1; subst hm1; dsimp only [Blocks.get] at hile hdig ⊢
+    by_cases hilt : hi.toNat < numPins.toNat
+    · have hult : hi.ult numPins = true := by simp [BitVec.ult, hilt]
+      have hdi : hi.toNat < ps0.length := by omega
+      have hdrop : ps0.drop hi.toNat = ps0[hi.toNat] :: ps0.drop (hi.toNat + 1) :=
+        List.drop_eq_getElem_cons hdi
+      obtain ⟨Rp, hcell⟩ := lkSfPinEntriesAt_get hent0 hdi
+      have hm32 : hi * 32#64 = BitVec.ofNat 64 (hi.toNat * 32) :=
+        bv64_mul_eq hi 32 (by decide) (by omega)
+      have hcell1 : (cell64 (pins + hi * 32#64) ps0[hi.toNat].1 ⋆
+          cell64 (pins + hi * 32#64 + 8#64) ps0[hi.toNat].2.1 ⋆
+          cell (t := i32) (pins + hi * 32#64 + 16#64) ps0[hi.toNat].2.2 ⋆ Rp) m0 := by
+        simpa [hm32] using hcell
+      clear hcell
+      have hi1 : (hi + 1#64).toNat = hi.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      rw [hdrop] at hdig; dsimp only [lkSfPinsDigestAux, lkSfPinsDigestStep] at hdig
+      have hnext := ih (lkSfPinsDigestStep acc ps0[hi.toNat], hi + 1#64) m0
+        (by dsimp only; rw [hi1]; omega)
+        ⟨by dsimp only; rw [hi1]; omega, by dsimp only [lkSfPinsDigestStep]; rw [hi1]; exact hdig⟩
+        (by rw [sep_emp])
+      clear ih; sym => fsteps
+    · have hult : hi.ult numPins = false := by simp [BitVec.ult, hilt]
+      have hnil : ps0.drop hi.toNat = [] := List.drop_eq_nil_of_le (by omega)
+      rw [hnil] at hdig; dsimp only [lkSfPinsDigestAux] at hdig
+      clear ih; sym => fsteps; ftactic =>
+      have hkeyEq : (acc ||| (1 : BitVec 64)) = lkSfPinsDigest pins ps0 := by
+        unfold lkSfPinsDigest; rw [hdig]; rfl
+      dsimp only; rw [hkeyEq]
+      refine wp_call_m hPinHit hPhM hhit fun ⟨hit, ⟨⟩⟩ m0b h0c => ?_
+      dsimp only at h0c ⊢
+      by_cases hht : hit ≠ 0#32; · rw [ite_eq_left hht] at h0c; sym => fsteps
+      rw [ite_eq_right hht] at h0c
+      have hht0 : hit = 0#32 := Classical.not_not.mp hht; subst hht0
+      have hgo := hAfterKey (lkSfPinsDigest pins ps0) m0b h0c; clear hAfterKey; sym => fsteps
+  · rw [ite_eq_right hcond] at h0b
+    have hgo := hAfterKey 0#64 m0 h0b; clear hAfterKey
+    by_cases hcv : cv = 0#32
+    · subst hcv; sym => fsteps
+    · have hgt : numPins.ule 65535#64 = false :=
+        Bool.eq_false_iff.mpr fun hle => hcond ⟨hcv, hle⟩
+      sym => fsteps
 
 /-! ## 3. Flat Binary Cursor WPs (`lk_sf_cur_u8`, `lk_sf_cur_u32`, `lk_sf_cur_u64`) -/
 
@@ -844,6 +1000,9 @@ theorem lk_sf_dfs_scan_cinfo_wp (Γ : Env) (S : LkSfDfsScanSpecs) (hE : LkSfDfsS
 structure LkSfStd3Specs where
   S_isPtr : Spec [i64] [i32]
   S_isGnd : Spec [i64] [i32]
+  S_cleanValid : Spec [i64] [i32]
+  S_cget : Spec [i64, i32] [i64]
+  S_isClean : Spec [i64, i64, i64] [i32]
   S_mal : Spec [i64, i64] [i64]
   S_free : Spec [i64, i64] []
   S_scan : Spec [i64, i64, i64] [i64]
@@ -941,32 +1100,39 @@ mark -> `lkSfDfsAfterColorSpec`). -/
           else if st = 1#64 then K_fin (0#32, ()) m
           else ∃ (nm : BitVec 64) (Rnm : Mem 64 → Prop),
             (cell64 (raw + 5200#64 + item * 8#64) nm ⋆ Rnm) m ∧
-            lkCps D.S_find (0#64, env, nm, ()) (fun (ci, ()) mF =>
-              if ci = 0#64 then K_fin (0#32, ()) mF
-              else lkCps D.S_safe (ci, ()) (fun (sf, ()) mS =>
-                if sf = 0#32 then K_fin (0#32, ()) mS
-                else lkCps D.S_cinm (ci, ()) (fun (cnm, ()) mCn =>
-                  lkCps D.S_neq (cnm, nm, ()) (fun (neq, ()) mEq =>
-                    if neq = 0#32 then K_fin (0#32, ()) mEq
-                    else lkCps D.S_tag (ci, ()) (fun (ciTag, ()) mT =>
-                      let kAfterTag (mTag : Mem 64) : Prop :=
-                        lkSfDfsAfterTagSpec D raw steps1 sl ds1 item ci ciTag mTag K_fin
-                          (fun stp' sl' ds' mN =>
-                            lkSfDfsLoopSpec D env raw fuel stp' sl' ds' mN K_fin)
-                      if ciTag = 0#32 then
-                        lkCps D.S_canonAx (ci, ()) (fun (axOk, ()) mA =>
-                          if axOk = 0#32 then K_fin (0#32, ()) mA else kAfterTag mA) mT
-                      else if ciTag = 4#32 then
-                        lkCps D.S_quot (nm, ()) (fun (qOk, ()) mQ =>
-                          if qOk = 0#32 then K_fin (0#32, ()) mQ else kAfterTag mQ) mT
-                      else
-                        lkCps D.S_quot (nm, ()) (fun (isQ, ()) mQ =>
-                          if isQ ≠ 0#32 then K_fin (0#32, ()) mQ else kAfterTag mQ) mT)
-                    mEq) mCn) mS) mF) m
+            lkCps D.S_isClean (0#64, env, nm, ()) (fun (icl, ()) mCl =>
+              if icl ≠ 0#32 then
+                ∃ (oldSt : BitVec 64) (Rcl : Mem 64 → Prop),
+                  (cell64 (raw + 7248#64 + item * 8#64) oldSt ⋆ Rcl) mCl ∧
+                  ∀ mCl2, (cell64 (raw + 7248#64 + item * 8#64) 2#64 ⋆ Rcl) mCl2 →
+                    lkSfDfsLoopSpec D env raw fuel steps1 sl ds1 mCl2 K_fin
+              else lkCps D.S_find (0#64, env, nm, ()) (fun (ci, ()) mF =>
+                if ci = 0#64 then K_fin (0#32, ()) mF
+                else lkCps D.S_safe (ci, ()) (fun (sf, ()) mS =>
+                  if sf = 0#32 then K_fin (0#32, ()) mS
+                  else lkCps D.S_cinm (ci, ()) (fun (cnm, ()) mCn =>
+                    lkCps D.S_neq (cnm, nm, ()) (fun (neq, ()) mEq =>
+                      if neq = 0#32 then K_fin (0#32, ()) mEq
+                      else lkCps D.S_tag (ci, ()) (fun (ciTag, ()) mT =>
+                        let kAfterTag (mTag : Mem 64) : Prop :=
+                          lkSfDfsAfterTagSpec D raw steps1 sl ds1 item ci ciTag mTag K_fin
+                            (fun stp' sl' ds' mN =>
+                              lkSfDfsLoopSpec D env raw fuel stp' sl' ds' mN K_fin)
+                        if ciTag = 0#32 then
+                          lkCps D.S_canonAx (ci, ()) (fun (axOk, ()) mA =>
+                            if axOk = 0#32 then K_fin (0#32, ()) mA else kAfterTag mA) mT
+                        else if ciTag = 4#32 then
+                          lkCps D.S_quot (nm, ()) (fun (qOk, ()) mQ =>
+                            if qOk = 0#32 then K_fin (0#32, ()) mQ else kAfterTag mQ) mT
+                        else
+                          lkCps D.S_quot (nm, ()) (fun (isQ, ()) mQ =>
+                            if isQ ≠ 0#32 then K_fin (0#32, ()) mQ else kAfterTag mQ) mT)
+                      mEq) mCn) mS) mF) mCl) m
 
 /-- Full Phase-1 + Phase-2 3-color DFS CPS contract for `lk_sf_check_expr_std3(rt, env, proof_o)`:
-NO `vlen = 0#64` restriction — verifies BOTH Phase-2 loops, canonical `std3` axiom check, `Quot`
-anti-shadowing, gray-node cycle detection, and `c0_mheap_free` on every exit! -/
+includes O(1) top-level const shortcut + per-node clean-bit leaf pruning, plus full Phase-1/2
+3-color DFS, canonical `std3` axiom check, `Quot` anti-shadowing, gray-node cycle detection, and
+`c0_mheap_free` on every exit! -/
 @[expose] def lkSfCheckExprStd3Spec (D : LkSfStd3Specs) : Spec [i64, i64, i64] [i32] :=
   fun (rt, env, proofO, ()) m Q _ =>
     if rt = 0#64 ∨ env = 0#64 then Q (0#32, ()) m
@@ -977,33 +1143,48 @@ anti-shadowing, gray-node cycle detection, and `c0_mheap_free` on every exit! -/
         if ip = 0#32 then Q (0#32, ()) m1
         else lkCps D.S_isGnd (proofO, ()) (fun (ig, ()) m2 =>
           if ig = 0#32 then Q (0#32, ()) m2
-          else lkCps D.S_mal (rt, 13408#64, ()) (fun (raw, ()) m3 =>
-            if raw = 0#64 then Q (0#32, ()) m3
-            else ∃ (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 e0 : BitVec 64) (Rs : Mem 64 → Prop),
-              (lkSfPgScratchMem raw s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 ⋆
-               cell64 (raw + 80#64) e0 ⋆ Rs) m3 ∧
-              ∀ m4,
-                (lkSfPgScratchMem raw (raw + 80#64) 256#64 1#64 (raw + 2128#64) 128#64 0#64
-                  65536#64 (raw + 3152#64) 128#64 65536#64 ⋆
-                 cell64 (raw + 80#64) proofO ⋆ Rs) m4 →
-                lkCps D.S_scan (raw, 0x00000F0000000000#64, 0#64, ()) (fun (steps0, ()) m5 =>
-                  ∃ (esp : BitVec 64) (R5 : Mem 64 → Prop),
-                    (cell64 (raw + 16#64) esp ⋆ R5) m5 ∧
-                    let kFreeFail (mF : Mem 64) : Prop :=
-                      lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (0#32, ()) m6) mF
-                    let kFin : Post [i32] := fun (ok, ()) mF =>
-                      lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (ok, ()) m6) mF
-                    if esp ≠ 0#64 then kFreeFail m5
-                    else ∃ (seedFuel : Nat),
-                      lkSfSeedLoopSpec raw seedFuel 0#64 0#64 0#64 m5 kFreeFail
-                        (fun sl0 ds0 m6 =>
-                          ∃ (dfsFuel : Nat),
-                            lkSfDfsLoopSpec D env raw dfsFuel steps0 sl0 ds0 m6 kFin)) m4) m2) m1) m
+          else
+            let kSlow (mS : Mem 64) : Prop :=
+              lkCps D.S_mal (rt, 13408#64, ()) (fun (raw, ()) m3 =>
+                if raw = 0#64 then Q (0#32, ()) m3
+                else ∃ (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 e0 : BitVec 64) (Rs : Mem 64 → Prop),
+                  (lkSfPgScratchMem raw s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 ⋆
+                   cell64 (raw + 80#64) e0 ⋆ Rs) m3 ∧
+                  ∀ m4,
+                    (lkSfPgScratchMem raw (raw + 80#64) 256#64 1#64 (raw + 2128#64) 128#64 0#64
+                      65536#64 (raw + 3152#64) 128#64 65536#64 ⋆
+                     cell64 (raw + 80#64) proofO ⋆ Rs) m4 →
+                    lkCps D.S_scan (raw, 0x00000F0000000000#64, 0#64, ()) (fun (steps0, ()) m5 =>
+                      ∃ (esp : BitVec 64) (R5 : Mem 64 → Prop),
+                        (cell64 (raw + 16#64) esp ⋆ R5) m5 ∧
+                        let kFreeFail (mF : Mem 64) : Prop :=
+                          lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (0#32, ()) m6) mF
+                        let kFin : Post [i32] := fun (ok, ()) mF =>
+                          lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (ok, ()) m6) mF
+                        if esp ≠ 0#64 then kFreeFail m5
+                        else ∃ (seedFuel : Nat),
+                          lkSfSeedLoopSpec raw seedFuel 0#64 0#64 0#64 m5 kFreeFail
+                            (fun sl0 ds0 m6 =>
+                              ∃ (dfsFuel : Nat),
+                                lkSfDfsLoopSpec D env raw dfsFuel steps0 sl0 ds0 m6 kFin)) m4) mS
+            lkCps D.S_cleanValid (env, ()) (fun (cv, ()) m2a =>
+              if cv = 0#32 then kSlow m2a
+              else lkCps D.S_tag (proofO, ()) (fun (ptg, ()) m2b =>
+                if ptg ≠ 4#32 then kSlow m2b
+                else lkCps D.S_cget (proofO, 1#32, ()) (fun (pus, ()) m2c =>
+                  if pus ≠ 1#64 then kSlow m2c
+                  else lkCps D.S_cget (proofO, 0#32, ()) (fun (pnm, ()) m2d =>
+                    lkCps D.S_isClean (0#64, env, pnm, ()) (fun (icl, ()) m2e =>
+                      if icl ≠ 0#32 then Q (1#32, ()) m2e
+                      else kSlow m2e) m2d) m2c) m2b) m2a) m2) m1) m
 
 /-- Bundled `SpecMono` + `Γ.Has` obligations for `lk_sf_check_expr_std3_wp`. -/
 structure LkSfStd3EnvOk (Γ : Env) (D : LkSfStd3Specs) : Prop where
   hIpM : SpecMono D.S_isPtr
   hIgM : SpecMono D.S_isGnd
+  hCvM : SpecMono D.S_cleanValid
+  hCgM : SpecMono D.S_cget
+  hClM : SpecMono D.S_isClean
   hMaM : SpecMono D.S_mal
   hFrM : SpecMono D.S_free
   hScM : SpecMono D.S_scan
@@ -1017,6 +1198,9 @@ structure LkSfStd3EnvOk (Γ : Env) (D : LkSfStd3Specs) : Prop where
   hCiM : SpecMono D.S_scanCi
   hIsPtr : Γ.Has "lk_ro_is_ptr" D.S_isPtr
   hIsGnd : Γ.Has "lk_ro_expr_is_ground" D.S_isGnd
+  hCleanValid : Γ.Has "lk_env_clean_valid" D.S_cleanValid
+  hCget : Γ.Has "lk_ro_ctor_get" D.S_cget
+  hIsClean : Γ.Has "lk_env_is_entry_clean" D.S_isClean
   hMal : Γ.Has "c0_mheap_malloc" D.S_mal
   hFree : Γ.Has "c0_mheap_free" D.S_free
   hScan : Γ.Has "lk_ro_scan_expr_stk" D.S_scan
@@ -1086,301 +1270,375 @@ theorem lk_sf_check_expr_std3_wp (Γ : Env) (D : LkSfStd3Specs) (hE : LkSfStd3En
   clear h1; dsimp only at h2 ⊢
   by_cases hig : ig = 0#32
   · rw [ite_eq_left hig] at h2; subst hig; sym => fsteps
-  rw [ite_eq_right hig] at h2; sym => fsteps; ftactic =>
-  refine wp_call_m hE.hMal hE.hMaM h2 fun ⟨raw, ⟨⟩⟩ m3 h3 => ?_
-  clear h2; dsimp only at h3 ⊢
-  by_cases hrw : raw = 0#64
-  · rw [ite_eq_left hrw] at h3; subst hrw; sym => fsteps
-  rw [ite_eq_right hrw] at h3
-  rcases h3 with ⟨s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, e0, Rs, hms, hk4⟩
-  unfold lkSfPgScratchMem lkSfWorklistMem at hms
-  sym => fsteps; ftactic =>
-  rename_i m4 hm4
-  have h4 := hk4 m4 (by unfold lkSfPgScratchMem lkSfWorklistMem; framecalc using hm4)
-  clear hms hk4
-  refine wp_call_m hE.hScan hE.hScM h4 fun ⟨steps0, ⟨⟩⟩ m5 ⟨esp, R5, hm5, h5⟩ => ?_
-  clear h4; dsimp only at h5 ⊢
-  by_cases hesp : esp ≠ 0#64
-  · rw [ite_eq_left hesp] at h5; sym => fsteps; ftactic =>
-      exact wp_call_m hE.hFree hE.hFrM h5 fun () _ hq => by sym => fsteps
-  rw [ite_eq_right hesp] at h5
-  have hesp0 : esp = 0#64 := Classical.not_not.mp hesp; subst hesp0
-  rcases h5 with ⟨seedFuel0, hseed0⟩
-  clear h0 hrt0 hen0 hm0 hup hip hig hrw hesp hm4
-  let kFreeFail : Mem 64 → Prop := fun mF =>
-    lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (0#32, ()) m6) mF
-  let kFin : Post [i32] := fun (ok, ()) mF =>
-    lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (ok, ()) m6) mF
-  sym => fsteps_nogrp; ftactic =>
-  refine wp_while_record_mem (ts := [i64, i64, i64])
-    (α := Nat × BitVec 64 × BitVec 64 × BitVec 64)
-    (fun (_, sl, ds, k0) => (sl, ds, k0, ())) (fun (f, _, _, _) => f)
-    (fun (f, sl, ds, k0) ml =>
-      lkSfSeedLoopSpec raw f sl ds k0 ml kFreeFail
-        (fun slE dsE mE => ∃ dfsFuel, lkSfDfsLoopSpec D env raw dfsFuel steps0 slE dsE mE kFin))
-    (fun _L1 hL1 => by
-      dsimp only [wp, vals, Arg.val]; exact hL1 (seedFuel0, 0#64, 0#64, 0#64) m5 hseed0)
-    fun _L1 (sfuel, sl, ds, k0) ml hcur ih1 => ?_
-  clear hseed0; dsimp only [Blocks.get] at hcur ⊢
-  rcases lkSfSeedLoopSpec_cases hcur with ⟨vl, Rv, hmv, hStep1 | ⟨hult, dfsFuel0, hdfs0⟩⟩
-  · rcases hStep1 with ⟨hultT, sf', hlt, hbr1⟩
-    clear hcur
-    by_cases hcap : (256#64 : BitVec 64).ule sl = true ∨ (512#64 : BitVec 64).ule ds = true
-    · rw [ite_eq_left hcap] at hbr1; clear ih1
-      rcases hcap with hc1 | hc2
-      · sym => fsteps; ftactic =>
-          exact wp_call_m hE.hFree hE.hFrM hbr1 fun () _ hq => by sym => fsteps
-      · by_cases hc1 : (256#64 : BitVec 64).ule sl = true
+  rw [ite_eq_right hig] at h2; sym => fsteps_nogrp; ftactic =>
+  rintro ⟨_Jfp, ⟨⟩⟩ ⟨hJfp, _⟩; dsimp only [Blocks.get] at hJfp
+  have hSlow : ∀ mS,
+      lkCps D.S_mal (rt, 13408#64, ()) (fun (raw, ()) m3 =>
+        if raw = 0#64 then Q (0#32, ()) m3
+        else ∃ (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 e0 : BitVec 64) (Rs : Mem 64 → Prop),
+          (lkSfPgScratchMem raw s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 ⋆
+           cell64 (raw + 80#64) e0 ⋆ Rs) m3 ∧
+          ∀ m4,
+            (lkSfPgScratchMem raw (raw + 80#64) 256#64 1#64 (raw + 2128#64) 128#64 0#64
+              65536#64 (raw + 3152#64) 128#64 65536#64 ⋆
+             cell64 (raw + 80#64) proofO ⋆ Rs) m4 →
+            lkCps D.S_scan (raw, 0x00000F0000000000#64, 0#64, ()) (fun (steps0, ()) m5 =>
+              ∃ (esp : BitVec 64) (R5 : Mem 64 → Prop),
+                (cell64 (raw + 16#64) esp ⋆ R5) m5 ∧
+                let kFreeFail (mF : Mem 64) : Prop :=
+                  lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (0#32, ()) m6) mF
+                let kFin : Post [i32] := fun (ok, ()) mF =>
+                  lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (ok, ()) m6) mF
+                if esp ≠ 0#64 then kFreeFail m5
+                else ∃ (seedFuel : Nat),
+                  lkSfSeedLoopSpec raw seedFuel 0#64 0#64 0#64 m5 kFreeFail
+                    (fun sl0 ds0 m6 =>
+                      ∃ (dfsFuel : Nat),
+                        lkSfDfsLoopSpec D env raw dfsFuel steps0 sl0 ds0 m6 kFin)) m4) mS →
+      _Jfp () mS := by
+    intro mS hS; apply hJfp; clear hJfp h2 h0 hrt0 hen0 hm0 hup hip hig
+    sym => fsteps; ftactic =>
+    refine wp_call_m hE.hMal hE.hMaM hS fun ⟨raw, ⟨⟩⟩ m3 h3 => ?_
+    clear hS; dsimp only at h3 ⊢
+    by_cases hrw : raw = 0#64
+    · rw [ite_eq_left hrw] at h3; subst hrw; sym => fsteps
+    rw [ite_eq_right hrw] at h3
+    rcases h3 with ⟨s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, e0, Rs, hms, hk4⟩
+    unfold lkSfPgScratchMem lkSfWorklistMem at hms
+    sym => fsteps; ftactic =>
+    rename_i m4 hm4
+    have h4 := hk4 m4 (by unfold lkSfPgScratchMem lkSfWorklistMem; framecalc using hm4)
+    clear hms hk4
+    refine wp_call_m hE.hScan hE.hScM h4 fun ⟨steps0, ⟨⟩⟩ m5 ⟨esp, R5, hm5, h5⟩ => ?_
+    clear h4; dsimp only at h5 ⊢
+    by_cases hesp : esp ≠ 0#64
+    · rw [ite_eq_left hesp] at h5; sym => fsteps; ftactic =>
+        exact wp_call_m hE.hFree hE.hFrM h5 fun () _ hq => by sym => fsteps
+    rw [ite_eq_right hesp] at h5
+    have hesp0 : esp = 0#64 := Classical.not_not.mp hesp; subst hesp0
+    rcases h5 with ⟨seedFuel0, hseed0⟩
+    clear hrw hesp hm4
+    let kFreeFail : Mem 64 → Prop := fun mF =>
+      lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (0#32, ()) m6) mF
+    let kFin : Post [i32] := fun (ok, ()) mF =>
+      lkCps D.S_free (rt, raw, ()) (fun () m6 => Q (ok, ()) m6) mF
+    sym => fsteps_nogrp; ftactic =>
+    refine wp_while_record_mem (ts := [i64, i64, i64])
+      (α := Nat × BitVec 64 × BitVec 64 × BitVec 64)
+      (fun (_, sl, ds, k0) => (sl, ds, k0, ())) (fun (f, _, _, _) => f)
+      (fun (f, sl, ds, k0) ml =>
+        lkSfSeedLoopSpec raw f sl ds k0 ml kFreeFail
+          (fun slE dsE mE => ∃ dfsFuel, lkSfDfsLoopSpec D env raw dfsFuel steps0 slE dsE mE kFin))
+      (fun _L1 hL1 => by
+        dsimp only [wp, vals, Arg.val]; exact hL1 (seedFuel0, 0#64, 0#64, 0#64) m5 hseed0)
+      fun _L1 (sfuel, sl, ds, k0) ml hcur ih1 => ?_
+    clear hseed0; dsimp only [Blocks.get] at hcur ⊢
+    rcases lkSfSeedLoopSpec_cases hcur with ⟨vl, Rv, hmv, hStep1 | ⟨hult, dfsFuel0, hdfs0⟩⟩
+    · rcases hStep1 with ⟨hultT, sf', hlt, hbr1⟩
+      clear hcur
+      by_cases hcap : (256#64 : BitVec 64).ule sl = true ∨ (512#64 : BitVec 64).ule ds = true
+      · rw [ite_eq_left hcap] at hbr1; clear ih1
+        rcases hcap with hc1 | hc2
         · sym => fsteps; ftactic =>
             exact wp_call_m hE.hFree hE.hFrM hbr1 fun () _ hq => by sym => fsteps
-        · have hc1F : (256#64 : BitVec 64).ule sl = false := Bool.eq_false_iff.mpr hc1
-          sym => fsteps; ftactic =>
-            exact wp_call_m hE.hFree hE.hFrM hbr1 fun () _ hq => by sym => fsteps
-    rw [ite_eq_right hcap] at hbr1
-    have ⟨hc1n, hc2n⟩ := not_or.mp hcap
-    have hc1F : (256#64 : BitVec 64).ule sl = false := Bool.eq_false_iff.mpr hc1n
-    have hc2F : (512#64 : BitVec 64).ule ds = false := Bool.eq_false_iff.mpr hc2n
-    rcases hbr1 with ⟨dep, oldNm, oldSt, oldStk, Rd, hmd, hk1⟩
-    sym => fsteps; ftactic =>
-    rename_i m1 hm1
-    exact ih1 (sf', sl + 1#64, ds + 1#64, k0 + 1#64) m1 hlt (hk1 m1 (by framecalc using hm1))
-  clear ih1 hcur
-  sym => fsteps_nogrp; ftactic =>
-  rintro ⟨_J2, ⟨⟩⟩ ⟨hJ2, _⟩; dsimp only [Blocks.get] at hJ2
-  have hExitDfs : ∀ (s1 s2 s3 : BitVec 64) (ok : BitVec 32) (mF : Mem 64),
-      kFin (ok, ()) mF → _J2 (s1, s2, s3, ok, ()) mF := by
-    intro s1 s2 s3 ok mF hkf; apply hJ2; sym => fsteps; ftactic =>
-      exact wp_call_m hE.hFree hE.hFrM hkf fun () _ hq => by sym => fsteps
-  clear hJ2
-  sym => fsteps_nogrp; ftactic =>
-  refine wp_while_record_mem (ts := [i64, i64, i64])
-    (α := Nat × BitVec 64 × BitVec 64 × BitVec 64)
-    (fun (_, stp, s, d) => (stp, s, d, ())) (fun (f, _, _, _) => f)
-    (fun (f, stp, s, d) mD => lkSfDfsLoopSpec D env raw f stp s d mD kFin)
-    (fun _L2 hL2 => by
-      dsimp only [wp, vals, Arg.val]; exact hL2 (dfsFuel0, steps0, sl, ds) ml hdfs0)
-    fun _L2 (dfuel, stp, sl2, ds2) mD hcur2 ih2 => ?_
-  clear hdfs0 hmv Rv hult hm5 R5; dsimp only [Blocks.get] at hcur2 ⊢
-  by_cases hds0 : ds2 = 0#64
-  · have hfin : kFin (1#32, ()) mD := by
-      cases dfuel with
-      | zero => exact hcur2.2
-      | succ _ => dsimp only [lkSfDfsLoopSpec] at hcur2; rw [ite_eq_left hds0] at hcur2; exact hcur2
-    subst hds0; clear ih2 hcur2
-    have hdone := hExitDfs stp sl2 0#64 1#32 mD hfin; clear hExitDfs; sym => fsteps
-  have hult0 : (0#64 : BitVec 64).ult ds2 = true := by
-    simp [BitVec.ult]; exact Nat.pos_of_ne_zero fun hz => hds0 (BitVec.eq_of_toNat_eq hz)
-  cases dfuel with
-  | zero => exact absurd hcur2.1 hds0
-  | succ df' =>
-  dsimp only [lkSfDfsLoopSpec] at hcur2; rw [ite_eq_right hds0] at hcur2
-  by_cases hstLim : (65536#64 : BitVec 64).ule stp = true
-  · rw [ite_eq_left hstLim] at hcur2; clear ih2
-    have hdone := hExitDfs stp sl2 ds2 0#32 mD hcur2; clear hExitDfs; sym => fsteps
-  rw [ite_eq_right hstLim] at hcur2
-  have hstLimF : (65536#64 : BitVec 64).ule stp = false := Bool.eq_false_iff.mpr hstLim
-  rcases hcur2 with ⟨item, Ri, hmi, hbr2⟩
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        rw [ite_eq_left (show (item &&& 0x8000000000000000#64) ≠ 0#64 by simpa using hc)] at hbr2
-        rcases hbr2 with ⟨oldSt, Rc, hmc, hk1⟩
-        clear hmi Ri hExitDfs
-      fsteps
-      ftactic =>
-        rename_i mN hmN
-        exact ih2 (df', stp + 1#64, sl2, ds2 - 1#64) mN (Nat.lt_succ_self _)
-          (hk1 mN (by framecalc using hmN))
-    · ftactic =>
-        rw [ite_eq_right (show ¬ (item &&& 0x8000000000000000#64) ≠ 0#64 by simpa using hc)]
-          at hbr2
-        rcases hbr2 with ⟨st, Rst, hmst, hbrSt⟩
-        clear hmi Ri
+        · by_cases hc1 : (256#64 : BitVec 64).ule sl = true
+          · sym => fsteps; ftactic =>
+              exact wp_call_m hE.hFree hE.hFrM hbr1 fun () _ hq => by sym => fsteps
+          · have hc1F : (256#64 : BitVec 64).ule sl = false := Bool.eq_false_iff.mpr hc1
+            sym => fsteps; ftactic =>
+              exact wp_call_m hE.hFree hE.hFrM hbr1 fun () _ hq => by sym => fsteps
+      rw [ite_eq_right hcap] at hbr1
+      have ⟨hc1n, hc2n⟩ := not_or.mp hcap
+      have hc1F : (256#64 : BitVec 64).ule sl = false := Bool.eq_false_iff.mpr hc1n
+      have hc2F : (512#64 : BitVec 64).ule ds = false := Bool.eq_false_iff.mpr hc2n
+      rcases hbr1 with ⟨dep, oldNm, oldSt, oldStk, Rd, hmd, hk1⟩
+      sym => fsteps; ftactic =>
+      rename_i m1 hm1
+      exact ih1 (sf', sl + 1#64, ds + 1#64, k0 + 1#64) m1 hlt (hk1 m1 (by framecalc using hm1))
+    clear ih1 hcur
+    sym => fsteps_nogrp; ftactic =>
+    rintro ⟨_J2, ⟨⟩⟩ ⟨hJ2, _⟩; dsimp only [Blocks.get] at hJ2
+    have hExitDfs : ∀ (s1 s2 s3 : BitVec 64) (ok : BitVec 32) (mF : Mem 64),
+        kFin (ok, ()) mF → _J2 (s1, s2, s3, ok, ()) mF := by
+      intro s1 s2 s3 ok mF hkf; apply hJ2; sym => fsteps; ftactic =>
+        exact wp_call_m hE.hFree hE.hFrM hkf fun () _ hq => by sym => fsteps
+    clear hJ2
+    sym => fsteps_nogrp; ftactic =>
+    refine wp_while_record_mem (ts := [i64, i64, i64])
+      (α := Nat × BitVec 64 × BitVec 64 × BitVec 64)
+      (fun (_, stp, s, d) => (stp, s, d, ())) (fun (f, _, _, _) => f)
+      (fun (f, stp, s, d) mD => lkSfDfsLoopSpec D env raw f stp s d mD kFin)
+      (fun _L2 hL2 => by
+        dsimp only [wp, vals, Arg.val]; exact hL2 (dfsFuel0, steps0, sl, ds) ml hdfs0)
+      fun _L2 (dfuel, stp, sl2, ds2) mD hcur2 ih2 => ?_
+    clear hdfs0 hmv Rv hult hm5 R5; dsimp only [Blocks.get] at hcur2 ⊢
+    by_cases hds0 : ds2 = 0#64
+    · have hfin : kFin (1#32, ()) mD := by
+        cases dfuel with
+        | zero => exact hcur2.2
+        | succ _ =>
+          dsimp only [lkSfDfsLoopSpec] at hcur2; rw [ite_eq_left hds0] at hcur2; exact hcur2
+      subst hds0; clear ih2 hcur2
+      have hdone := hExitDfs stp sl2 0#64 1#32 mD hfin; clear hExitDfs; sym => fsteps
+    have hult0 : (0#64 : BitVec 64).ult ds2 = true := by
+      simp [BitVec.ult]; exact Nat.pos_of_ne_zero fun hz => hds0 (BitVec.eq_of_toNat_eq hz)
+    cases dfuel with
+    | zero => exact absurd hcur2.1 hds0
+    | succ df' =>
+    dsimp only [lkSfDfsLoopSpec] at hcur2; rw [ite_eq_right hds0] at hcur2
+    by_cases hstLim : (65536#64 : BitVec 64).ule stp = true
+    · rw [ite_eq_left hstLim] at hcur2; clear ih2
+      have hdone := hExitDfs stp sl2 ds2 0#32 mD hcur2; clear hExitDfs; sym => fsteps
+    rw [ite_eq_right hstLim] at hcur2
+    have hstLimF : (65536#64 : BitVec 64).ule stp = false := Bool.eq_false_iff.mpr hstLim
+    rcases hcur2 with ⟨item, Ri, hmi, hbr2⟩
+    sym =>
       fsteps_nogrp
       · ftactic =>
-          rw [ite_eq_left (show st = 2#64 by simpa using hc)] at hbrSt
-          exact ih2 (df', stp + 1#64, sl2, ds2 - 1#64) mD (Nat.lt_succ_self _) hbrSt
-      · ftactic =>
-          have h1 : st = 1#64 := by simpa using hc
-          rw [ite_eq_right (show st ≠ 2#64 by rw [h1]; decide), ite_eq_left h1] at hbrSt
-          exact hbrSt
-      · ftactic =>
-          rename_i hst2
-          rw [ite_eq_right (show st ≠ 2#64 by simpa using hst2),
-            ite_eq_right (show st ≠ 1#64 by simpa using hc)] at hbrSt
-          clear hmst Rst
-          rcases hbrSt with ⟨nm, Rnm, hmnm, hfind⟩
-        fsteps_nogrp
+          rw [ite_eq_left (show (item &&& 0x8000000000000000#64) ≠ 0#64 by simpa using hc)] at hbr2
+          rcases hbr2 with ⟨oldSt, Rc, hmc, hk1⟩
+          clear hmi Ri hExitDfs
+        fsteps
         ftactic =>
-          clear hmnm Rnm
-          refine wp_call_m hE.hFind hE.hFiM hfind fun ⟨ci, ⟨⟩⟩ mF hF => ?_
-          clear hfind; dsimp only at hF ⊢
-          by_cases hci0 : ci = 0#64
+          rename_i mN hmN
+          exact ih2 (df', stp + 1#64, sl2, ds2 - 1#64) mN (Nat.lt_succ_self _)
+            (hk1 mN (by framecalc using hmN))
+      · ftactic =>
+          rw [ite_eq_right (show ¬ (item &&& 0x8000000000000000#64) ≠ 0#64 by simpa using hc)]
+            at hbr2
+          rcases hbr2 with ⟨st, Rst, hmst, hbrSt⟩
+          clear hmi Ri
+        fsteps_nogrp
         · ftactic =>
-            rw [ite_eq_left hci0] at hF; subst hci0; clear ih2
-            have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mF hF
-            clear hExitDfs
-          fsteps
+            rw [ite_eq_left (show st = 2#64 by simpa using hc)] at hbrSt
+            exact ih2 (df', stp + 1#64, sl2, ds2 - 1#64) mD (Nat.lt_succ_self _) hbrSt
         · ftactic =>
-            rw [ite_eq_right hci0] at hF
+            have h1 : st = 1#64 := by simpa using hc
+            rw [ite_eq_right (show st ≠ 2#64 by rw [h1]; decide), ite_eq_left h1] at hbrSt
+            exact hbrSt
+        · ftactic =>
+            rename_i hst2
+            rw [ite_eq_right (show st ≠ 2#64 by simpa using hst2),
+              ite_eq_right (show st ≠ 1#64 by simpa using hc)] at hbrSt
+            clear hmst Rst
+            rcases hbrSt with ⟨nm, Rnm, hmnm, hclean⟩
           fsteps_nogrp
           ftactic =>
-            refine wp_call_m hE.hSafe hE.hSfM hF fun ⟨sf, ⟨⟩⟩ mS hS => ?_
-            clear hF; dsimp only at hS ⊢
-            by_cases hsf0 : sf = 0#32
+            clear hmnm Rnm
+            refine wp_call_m hE.hIsClean hE.hClM hclean fun ⟨icl, ⟨⟩⟩ mCl hCl => ?_
+            clear hclean; dsimp only at hCl ⊢
+            by_cases hicl : icl ≠ 0#32
           · ftactic =>
-              rw [ite_eq_left hsf0] at hS; subst hsf0; clear ih2
-              have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mS hS
+              rw [ite_eq_left hicl] at hCl
+              rcases hCl with ⟨oldSt, Rcl, hmcl, hkCl⟩
               clear hExitDfs
             fsteps
+            ftactic =>
+              rename_i mCl2 hmCl2
+              exact ih2 (df', stp + 1#64, sl2, ds2 - 1#64) mCl2 (Nat.lt_succ_self _)
+                (hkCl mCl2 (by framecalc using hmCl2))
           · ftactic =>
-              rw [ite_eq_right hsf0] at hS
+              rw [ite_eq_right hicl] at hCl
+              have hicl0 : icl = 0#32 := Classical.not_not.mp hicl; subst hicl0
             fsteps_nogrp
             ftactic =>
-              refine wp_call_m hE.hCinm hE.hCnM hS fun ⟨cnm, ⟨⟩⟩ mCn hCn => ?_
-              clear hS
-            fsteps_nogrp
-            ftactic =>
-              refine wp_call_m hE.hNeq hE.hEqM hCn fun ⟨neq, ⟨⟩⟩ mEq hEq => ?_
-              clear hCn; dsimp only at hEq ⊢
-              by_cases hneq0 : neq = 0#32
+              refine wp_call_m hE.hFind hE.hFiM hCl fun ⟨ci, ⟨⟩⟩ mF hF => ?_
+              clear hCl; dsimp only at hF ⊢
+              by_cases hci0 : ci = 0#64
             · ftactic =>
-                rw [ite_eq_left hneq0] at hEq; subst hneq0; clear ih2
-                have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mEq hEq
+                rw [ite_eq_left hci0] at hF; subst hci0; clear ih2
+                have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mF hF
                 clear hExitDfs
               fsteps
             · ftactic =>
-                rw [ite_eq_right hneq0] at hEq
+                rw [ite_eq_right hci0] at hF
               fsteps_nogrp
               ftactic =>
-                refine wp_call_m hE.hTag hE.hTgM hEq fun ⟨ciTag, ⟨⟩⟩ mT hT => ?_
-                clear hEq; dsimp only at hT ⊢
-                let kNxt := fun stp' sl' ds' mN =>
-                  lkSfDfsLoopSpec D env raw df' stp' sl' ds' mN kFin
-                rintro ⟨_Jtag, ⟨⟩⟩ ⟨hJtag, _⟩; dsimp only [Blocks.get] at hJtag
-                have hAfterTag : ∀ mTag,
-                    lkSfDfsAfterTagSpec D raw (stp + 1#64) sl2 (ds2 - 1#64) item ci ciTag mTag
-                      kFin kNxt → _Jtag (1#32, ()) mTag := by
-                  clear hT
-                  intro mTag hAT; apply hJtag
-                  dsimp only [lkSfDfsAfterTagSpec] at hAT
-                  rintro ⟨_Jcol, ⟨⟩⟩ ⟨hJcol, _⟩; dsimp only [Blocks.get] at hJcol
-                  have hAfterCol : ∀ dsC mC,
-                      lkSfDfsAfterColorSpec D raw (stp + 1#64) sl2 dsC ci mC kFin kNxt →
-                      _Jcol (dsC, 1#32, ()) mC := by
-                    clear hAT hJtag
-                    intro dsC mC ⟨oldS, oldD, Rpd, hmpd, hkPd⟩; apply hJcol
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        rename_i mPd hmPd
-                        have hPd := hkPd mPd (by framecalc using hmPd)
-                        clear hmpd hkPd
-                        refine wp_call_m hE.hScanCi hE.hCiM hPd fun ⟨steps2, ⟨⟩⟩ mD2 hD2 => ?_
-                        clear hPd; dsimp only at hD2 ⊢
-                        by_cases hbad : steps2 = 0xFFFFFFFFFFFFFFFF#64
-                      · ftactic =>
-                          rw [ite_eq_left hbad] at hD2; subst hbad; clear ih2
-                          have hdone := hExitDfs 0xFFFFFFFFFFFFFFFF#64 sl2 dsC 0#32 mD2 hD2
-                          clear hExitDfs
-                        fsteps
-                      · ftactic =>
-                          rw [ite_eq_right hbad] at hD2
-                          rcases hD2 with ⟨sl', ds', Rr, hmr, hNxt⟩
-                          have hgo := ih2 (df', steps2, sl', ds') mD2 (Nat.lt_succ_self _) hNxt
-                          clear ih2 hExitDfs
-                        fsteps
-                  clear hJcol
-                  rintro ⟨_Jgr, ⟨⟩⟩ ⟨hJgr, _⟩; dsimp only [Blocks.get] at hJgr
-                  by_cases hdt : ciTag = 1#32 ∨ ciTag = 2#32
-                  · rw [ite_eq_left hdt] at hAT
-                    have hGr : _Jgr () mTag := by
-                      apply hJgr
-                      by_cases hcap : (512#64 : BitVec 64).ule (ds2 - 1#64) = true
-                      · rw [ite_eq_left hcap] at hAT; clear ih2
-                        have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mTag hAT
-                        clear hExitDfs hAfterCol; sym => fsteps
-                      rw [ite_eq_right hcap] at hAT
-                      have hcapF : (512#64 : BitVec 64).ule (ds2 - 1#64) = false :=
-                        Bool.eq_false_iff.mpr hcap
-                      rcases hAT with ⟨oldSt, oldStk, Rgr, hmgr, hkC⟩
+                refine wp_call_m hE.hSafe hE.hSfM hF fun ⟨sf, ⟨⟩⟩ mS hS => ?_
+                clear hF; dsimp only at hS ⊢
+                by_cases hsf0 : sf = 0#32
+              · ftactic =>
+                  rw [ite_eq_left hsf0] at hS; subst hsf0; clear ih2
+                  have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mS hS
+                  clear hExitDfs
+                fsteps
+              · ftactic =>
+                  rw [ite_eq_right hsf0] at hS
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_call_m hE.hCinm hE.hCnM hS fun ⟨cnm, ⟨⟩⟩ mCn hCn => ?_
+                  clear hS
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_call_m hE.hNeq hE.hEqM hCn fun ⟨neq, ⟨⟩⟩ mEq hEq => ?_
+                  clear hCn; dsimp only at hEq ⊢
+                  by_cases hneq0 : neq = 0#32
+                · ftactic =>
+                    rw [ite_eq_left hneq0] at hEq; subst hneq0; clear ih2
+                    have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mEq hEq
+                    clear hExitDfs
+                  fsteps
+                · ftactic =>
+                    rw [ite_eq_right hneq0] at hEq
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_m hE.hTag hE.hTgM hEq fun ⟨ciTag, ⟨⟩⟩ mT hT => ?_
+                    clear hEq; dsimp only at hT ⊢
+                    let kNxt := fun stp' sl' ds' mN =>
+                      lkSfDfsLoopSpec D env raw df' stp' sl' ds' mN kFin
+                    rintro ⟨_Jtag, ⟨⟩⟩ ⟨hJtag, _⟩; dsimp only [Blocks.get] at hJtag
+                    have hAfterTag : ∀ mTag,
+                        lkSfDfsAfterTagSpec D raw (stp + 1#64) sl2 (ds2 - 1#64) item ci ciTag mTag
+                          kFin kNxt → _Jtag (1#32, ()) mTag := by
+                      clear hT
+                      intro mTag hAT; apply hJtag
+                      dsimp only [lkSfDfsAfterTagSpec] at hAT
+                      rintro ⟨_Jcol, ⟨⟩⟩ ⟨hJcol, _⟩; dsimp only [Blocks.get] at hJcol
+                      have hAfterCol : ∀ dsC mC,
+                          lkSfDfsAfterColorSpec D raw (stp + 1#64) sl2 dsC ci mC kFin kNxt →
+                          _Jcol (dsC, 1#32, ()) mC := by
+                        clear hAT hJtag
+                        intro dsC mC ⟨oldS, oldD, Rpd, hmpd, hkPd⟩; apply hJcol
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            rename_i mPd hmPd
+                            have hPd := hkPd mPd (by framecalc using hmPd)
+                            clear hmpd hkPd
+                            refine wp_call_m hE.hScanCi hE.hCiM hPd fun ⟨steps2, ⟨⟩⟩ mD2 hD2 => ?_
+                            clear hPd; dsimp only at hD2 ⊢
+                            by_cases hbad : steps2 = 0xFFFFFFFFFFFFFFFF#64
+                          · ftactic =>
+                              rw [ite_eq_left hbad] at hD2; subst hbad; clear ih2
+                              have hdone := hExitDfs 0xFFFFFFFFFFFFFFFF#64 sl2 dsC 0#32 mD2 hD2
+                              clear hExitDfs
+                            fsteps
+                          · ftactic =>
+                              rw [ite_eq_right hbad] at hD2
+                              rcases hD2 with ⟨sl', ds', Rr, hmr, hNxt⟩
+                              have hgo := ih2 (df', steps2, sl', ds') mD2 (Nat.lt_succ_self _) hNxt
+                              clear ih2 hExitDfs
+                            fsteps
+                      clear hJcol
+                      rintro ⟨_Jgr, ⟨⟩⟩ ⟨hJgr, _⟩; dsimp only [Blocks.get] at hJgr
+                      by_cases hdt : ciTag = 1#32 ∨ ciTag = 2#32
+                      · rw [ite_eq_left hdt] at hAT
+                        have hGr : _Jgr () mTag := by
+                          apply hJgr
+                          by_cases hcap : (512#64 : BitVec 64).ule (ds2 - 1#64) = true
+                          · rw [ite_eq_left hcap] at hAT; clear ih2
+                            have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mTag hAT
+                            clear hExitDfs hAfterCol; sym => fsteps
+                          rw [ite_eq_right hcap] at hAT
+                          have hcapF : (512#64 : BitVec 64).ule (ds2 - 1#64) = false :=
+                            Bool.eq_false_iff.mpr hcap
+                          rcases hAT with ⟨oldSt, oldStk, Rgr, hmgr, hkC⟩
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              rename_i mC hmC
+                              exact hkC mC (by framecalc using hmC)
+                        clear hJgr hAfterCol hExitDfs hAT
+                        rcases hdt with rfl | rfl <;> sym => fsteps
+                      rw [ite_eq_right hdt] at hAT
+                      have ⟨hnt1, hnt2⟩ := not_or.mp hdt; clear hJgr hExitDfs
+                      rcases hAT with ⟨oldSt, Rbl, hmbl, hkC⟩
                       sym =>
                         fsteps
                         ftactic =>
                           rename_i mC hmC
                           exact hkC mC (by framecalc using hmC)
-                    clear hJgr hAfterCol hExitDfs hAT
-                    rcases hdt with rfl | rfl <;> sym => fsteps
-                  rw [ite_eq_right hdt] at hAT
-                  have ⟨hnt1, hnt2⟩ := not_or.mp hdt; clear hJgr hExitDfs
-                  rcases hAT with ⟨oldSt, Rbl, hmbl, hkC⟩
-                  sym =>
-                    fsteps
+                    clear hJtag
+                    by_cases hax : ciTag = 0#32
+                  · ftactic =>
+                      rw [ite_eq_left hax] at hT; subst hax
+                    fsteps_nogrp
                     ftactic =>
-                      rename_i mC hmC
-                      exact hkC mC (by framecalc using hmC)
-                clear hJtag
-                by_cases hax : ciTag = 0#32
-              · ftactic =>
-                  rw [ite_eq_left hax] at hT; subst hax
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_call_m hE.hCanonAx hE.hAxM hT fun ⟨axOk, ⟨⟩⟩ mA hA => ?_
-                  clear hT; dsimp only at hA ⊢
-                  by_cases ha0 : axOk = 0#32
-                · ftactic =>
-                    rw [ite_eq_left ha0] at hA; subst ha0; clear ih2 hAfterTag
-                    have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mA hA
-                    clear hExitDfs
-                  fsteps
-                · ftactic =>
-                    rw [ite_eq_right ha0] at hA
-                    have hgo := hAfterTag mA hA; clear hAfterTag hExitDfs
-                  fsteps
-              · ftactic =>
-                  rw [ite_eq_right hax] at hT
-                fsteps_nogrp
-                ftactic =>
-                  rintro ⟨_Jtag2, ⟨⟩⟩ ⟨hJtag2, _⟩; dsimp only [Blocks.get] at hJtag2
-                  have hAfterTag2 : ∀ mTag,
-                      lkSfDfsAfterTagSpec D raw (stp + 1#64) sl2 (ds2 - 1#64) item ci ciTag mTag
-                        kFin kNxt → _Jtag2 (1#32, ()) mTag := by
-                    intro mTag hAT; apply hJtag2; exact hAfterTag mTag hAT
-                  clear hJtag2 hAfterTag
-                  by_cases hqt : ciTag = 4#32
-                · ftactic =>
-                    rw [ite_eq_left hqt] at hT; subst hqt
-                  fsteps_nogrp
-                  ftactic =>
-                    refine wp_call_m hE.hQuot hE.hQuM hT fun ⟨qOk, ⟨⟩⟩ mQ hQ => ?_
-                    clear hT; dsimp only at hQ ⊢
-                    by_cases hq0 : qOk = 0#32
+                      refine wp_call_m hE.hCanonAx hE.hAxM hT fun ⟨axOk, ⟨⟩⟩ mA hA => ?_
+                      clear hT; dsimp only at hA ⊢
+                      by_cases ha0 : axOk = 0#32
+                    · ftactic =>
+                        rw [ite_eq_left ha0] at hA; subst ha0; clear ih2 hAfterTag
+                        have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mA hA
+                        clear hExitDfs
+                      fsteps
+                    · ftactic =>
+                        rw [ite_eq_right ha0] at hA
+                        have hgo := hAfterTag mA hA; clear hAfterTag hExitDfs
+                      fsteps
                   · ftactic =>
-                      rw [ite_eq_left hq0] at hQ; subst hq0; clear ih2 hAfterTag2
-                      have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mQ hQ
-                      clear hExitDfs
-                    fsteps
-                  · ftactic =>
-                      rw [ite_eq_right hq0] at hQ
-                      have hgo := hAfterTag2 mQ hQ; clear hAfterTag2 hExitDfs
-                    fsteps
-                · ftactic =>
-                    rw [ite_eq_right hqt] at hT
-                  fsteps_nogrp
-                  ftactic =>
-                    refine wp_call_m hE.hQuot hE.hQuM hT fun ⟨isQ, ⟨⟩⟩ mQ hQ => ?_
-                    clear hT; dsimp only at hQ ⊢
-                    by_cases hq0 : isQ ≠ 0#32
-                  · ftactic =>
-                      rw [ite_eq_left hq0] at hQ; clear ih2 hAfterTag2
-                      have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mQ hQ
-                      clear hExitDfs
-                    fsteps
-                  · ftactic =>
-                      rw [ite_eq_right hq0] at hQ
-                      have hq00 : isQ = 0#32 := Classical.not_not.mp hq0; subst hq00
-                      have hgo := hAfterTag2 mQ hQ; clear hAfterTag2 hExitDfs
-                    fsteps
+                      rw [ite_eq_right hax] at hT
+                    fsteps_nogrp
+                    ftactic =>
+                      rintro ⟨_Jtag2, ⟨⟩⟩ ⟨hJtag2, _⟩; dsimp only [Blocks.get] at hJtag2
+                      have hAfterTag2 : ∀ mTag,
+                          lkSfDfsAfterTagSpec D raw (stp + 1#64) sl2 (ds2 - 1#64) item ci ciTag mTag
+                            kFin kNxt → _Jtag2 (1#32, ()) mTag := by
+                        intro mTag hAT; apply hJtag2; exact hAfterTag mTag hAT
+                      clear hJtag2 hAfterTag
+                      by_cases hqt : ciTag = 4#32
+                    · ftactic =>
+                        rw [ite_eq_left hqt] at hT; subst hqt
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_call_m hE.hQuot hE.hQuM hT fun ⟨qOk, ⟨⟩⟩ mQ hQ => ?_
+                        clear hT; dsimp only at hQ ⊢
+                        by_cases hq0 : qOk = 0#32
+                      · ftactic =>
+                          rw [ite_eq_left hq0] at hQ; subst hq0; clear ih2 hAfterTag2
+                          have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mQ hQ
+                          clear hExitDfs
+                        fsteps
+                      · ftactic =>
+                          rw [ite_eq_right hq0] at hQ
+                          have hgo := hAfterTag2 mQ hQ; clear hAfterTag2 hExitDfs
+                        fsteps
+                    · ftactic =>
+                        rw [ite_eq_right hqt] at hT
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_call_m hE.hQuot hE.hQuM hT fun ⟨isQ, ⟨⟩⟩ mQ hQ => ?_
+                        clear hT; dsimp only at hQ ⊢
+                        by_cases hq0 : isQ ≠ 0#32
+                      · ftactic =>
+                          rw [ite_eq_left hq0] at hQ; clear ih2 hAfterTag2
+                          have hdone := hExitDfs (stp + 1#64) sl2 (ds2 - 1#64) 0#32 mQ hQ
+                          clear hExitDfs
+                        fsteps
+                      · ftactic =>
+                          rw [ite_eq_right hq0] at hQ
+                          have hq00 : isQ = 0#32 := Classical.not_not.mp hq0; subst hq00
+                          have hgo := hAfterTag2 mQ hQ; clear hAfterTag2 hExitDfs
+                        fsteps
+  clear hJfp
+  refine wp_call_m hE.hCleanValid hE.hCvM h2 fun ⟨cv, ⟨⟩⟩ m2a h2a => ?_
+  clear h2; dsimp only at h2a ⊢
+  by_cases hcv : cv = 0#32
+  · rw [ite_eq_left hcv] at h2a; subst hcv
+    have hgo := hSlow m2a h2a; clear hSlow; sym => fsteps
+  rw [ite_eq_right hcv] at h2a; sym => fsteps; ftactic =>
+  refine wp_call_m hE.hTag hE.hTgM h2a fun ⟨ptg, ⟨⟩⟩ m2b h2b => ?_
+  clear h2a; dsimp only at h2b ⊢
+  by_cases hptg : ptg ≠ 4#32
+  · rw [ite_eq_left hptg] at h2b
+    have hgo := hSlow m2b h2b; clear hSlow; sym => fsteps
+  rw [ite_eq_right hptg] at h2b; have hptg4 : ptg = 4#32 := Classical.not_not.mp hptg; subst hptg4
+  sym => fsteps; ftactic =>
+  refine wp_call_m hE.hCget hE.hCgM h2b fun ⟨pus, ⟨⟩⟩ m2c h2c => ?_
+  clear h2b; dsimp only at h2c ⊢
+  by_cases hpus : pus ≠ 1#64
+  · rw [ite_eq_left hpus] at h2c
+    have hgo := hSlow m2c h2c; clear hSlow; sym => fsteps
+  rw [ite_eq_right hpus] at h2c; have hpus1 : pus = 1#64 := Classical.not_not.mp hpus; subst hpus1
+  sym => fsteps; ftactic =>
+  refine wp_call_m hE.hCget hE.hCgM h2c fun ⟨pnm, ⟨⟩⟩ m2d h2d => ?_
+  clear h2c; sym => fsteps; ftactic =>
+  refine wp_call_m hE.hIsClean hE.hClM h2d fun ⟨icl, ⟨⟩⟩ m2e h2e => ?_
+  clear h2d; dsimp only at h2e ⊢
+  by_cases hicl : icl ≠ 0#32
+  · rw [ite_eq_left hicl] at h2e; clear hSlow; sym => fsteps
+  rw [ite_eq_right hicl] at h2e; have hicl0 : icl = 0#32 := Classical.not_not.mp hicl; subst hicl0
+  have hgo := hSlow m2e h2e; clear hSlow; sym => fsteps
 
 end
 
