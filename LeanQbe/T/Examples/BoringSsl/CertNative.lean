@@ -37,15 +37,11 @@ open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.BoringSsl
 open LeanQbe.T.Examples.BoringSsl.DirectCtx
-open LeanQbe.T.Examples.BoringSsl.Types
-open LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Record
-open LeanQbe.T.Examples.BoringSsl.KeySchedule
-open LeanQbe.T.Examples.BoringSsl.Asymmetric
-open LeanQbe.T.Examples.BoringSsl.Handshake
-open LeanQbe.T.Examples.BoringSsl.WireTransport
-open LeanQbe.T.Examples.BoringSsl.ServerHandshake
-open LeanQbe.T.Examples.BoringSsl.FullMod
+open LeanQbe.T.Examples.BoringSsl.Src
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslX509
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Client
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Handshake
+open LeanQbe.T.Examples.BoringSsl.Src.Full
 open LeanQbe.T.Examples.BoringSsl.Cert
 open scoped LeanQbe.T.FC
 
@@ -190,7 +186,8 @@ private theorem kTls13MethodRodata_mem_native :
     kTls13MethodRodata ∈ bsslTls13NativeMod.rodata := by
   dsimp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13AllRodata, bssl_hs_fsm_rodata]
   simp only [List.mem_append]
-  left; left; left; left; right
+  left; left; left; left; right; left; right
+  dsimp only [Ssl.Tls13Client.bssl_tls13_client_rodata]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem bsslTls13Method_from_ro (ro : RoState)
@@ -282,7 +279,8 @@ private theorem kX509MethodRodata_mem_native :
     kX509MethodRodata ∈ bsslTls13NativeMod.rodata := by
   dsimp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13AllRodata, bssl_hs_fsm_rodata]
   simp only [List.mem_append]
-  left; left; left; left; right
+  left; left; left; left; right; left; left; left
+  dsimp only [Ssl.SslX509.bssl_ssl_x509_rodata]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem bsslX509Method_from_ro (ro : RoState)
@@ -453,11 +451,15 @@ private theorem certNativeArenaDom_65536_to_max {abi : NativeAbi} {ins : NativeI
   exact ⟨h.1, Nat.le_trans h.2 (by unfold maxNativeArenaBytes; decide)⟩
 
 private theorem hhsexp_mem_hsrun : bsslHsExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 47 := by
-  apply List.mem_append_right; dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns]
+  apply List.mem_append_right
+  dsimp only [bsslHsExpectFlightFn, bssl_hs_fsm_fns, Ssl.Tls13Client.bssl_tls13_client_fns,
+    Ssl.Handshake.bssl_handshake_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem hef_mem_hsexp : bsslExpectFlightFn ∈ pfxFull ++ bssl_hs_fsm_fns.take 46 := by
-  apply List.mem_append_right; dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
+  apply List.mem_append_right
+  dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns, Ssl.Tls13Client.bssl_tls13_client_fns,
+    Ssl.Handshake.bssl_handshake_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem native_nd : (bsslTls13NativeMod.fns.map Fn.name).Nodup :=

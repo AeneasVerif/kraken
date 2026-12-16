@@ -157,9 +157,10 @@ private def edScalarmultStepLeak (out pt : BitVec 64) : LeakTrace :=
 
 private def edScalarmultLoopLeak (out pt : BitVec 64) : Nat → LeakTrace
   | 0 => []
-  | 1 => edScalarmultStepLeak out pt ++ [.branch false]
-  | k + 2 =>
-    edScalarmultStepLeak out pt ++ [.branch true] ++ edScalarmultLoopLeak out pt (k + 1)
+  | k + 1 =>
+    match k with
+    | 0 => edScalarmultStepLeak out pt ++ [.branch false]
+    | _ => edScalarmultStepLeak out pt ++ [.branch true] ++ edScalarmultLoopLeak out pt k
 
 def edScalarmultBodyLeak (out pscalar pt : BitVec 64) : LeakTrace :=
   load4Leak pscalar ++ edScalarmultLoopLeak out pt 256 ++ store128Leak out
@@ -169,9 +170,10 @@ private def edScalarmultBaseRawStepLeak (out : BitVec 64) : LeakTrace :=
 
 private def edScalarmultBaseRawLoopLeak (out : BitVec 64) : Nat → LeakTrace
   | 0 => []
-  | 1 => edScalarmultBaseRawStepLeak out ++ [.branch false]
-  | k + 2 =>
-    edScalarmultBaseRawStepLeak out ++ [.branch true] ++ edScalarmultBaseRawLoopLeak out (k + 1)
+  | k + 1 =>
+    match k with
+    | 0 => edScalarmultBaseRawStepLeak out ++ [.branch false]
+    | _ => edScalarmultBaseRawStepLeak out ++ [.branch true] ++ edScalarmultBaseRawLoopLeak out k
 
 private def edScalarmultBaseRawBodyLeak (out32 : BitVec 64) : LeakTrace :=
   edScalarmultBaseRawLoopLeak out32 256 ++ edEncodePointCoreLeak out32
@@ -990,7 +992,10 @@ public theorem ed25519Scalarmult_ct :
           rw [show k' + 2 = k' + 1 + 1 by omega, BitVec.ofNat_add]
           exact BitVec.add_sub_cancel _ _],
         ⟨outP, hoP, hm4⟩, ?_⟩
-      dsimp only [edScalarmultLoopLeak, edScalarmultStepLeak] at htr1
+      rw [show edScalarmultLoopLeak out pt (k' + 2) =
+          edScalarmultStepLeak out pt ++ [.branch true] ++
+            edScalarmultLoopLeak out pt (k' + 1) from rfl] at htr1
+      dsimp only [edScalarmultStepLeak] at htr1
       simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr1
   · intro _ L _ hL; dsimp only [wpGen, vals, Arg.val]
     exact hL 256 _ m trInit ⟨by decide, by decide, rfl, ⟨out0, ho, by fperm hm⟩, rfl⟩
@@ -1044,7 +1049,10 @@ public theorem ed25519ScalarmultBaseRaw_ct :
           rw [show k' + 2 = k' + 1 + 1 by omega, BitVec.ofNat_add]
           exact BitVec.add_sub_cancel _ _],
         ⟨tmp3, htmp3, hm3⟩, ?_⟩
-      dsimp only [edScalarmultBaseRawLoopLeak, edScalarmultBaseRawStepLeak] at htr1
+      rw [show edScalarmultBaseRawLoopLeak out32 (k' + 2) =
+          edScalarmultBaseRawStepLeak out32 ++ [.branch true] ++
+            edScalarmultBaseRawLoopLeak out32 (k' + 1) from rfl] at htr1
+      dsimp only [edScalarmultBaseRawStepLeak] at htr1
       simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr1
   · intro _ L _ hL; dsimp only [wpGen, vals, Arg.val]
     exact hL 256 _ m tr₀ ⟨by decide, by decide, rfl, ⟨out0, ho, hm⟩, rfl⟩
