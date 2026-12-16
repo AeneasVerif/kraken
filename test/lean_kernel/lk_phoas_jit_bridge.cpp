@@ -57,7 +57,7 @@ struct PodBuf {
   }
   bool reserve(size_t n) noexcept {
     if (n <= cap) return true;
-    size_t nc = cap ? cap * 2u : 16u;
+    size_t nc = !cap ? 16u : (cap > SIZE_MAX / 2u ? n : cap * 2u);
     while (nc < n) {
       if (nc > (SIZE_MAX / 2u)) { nc = n; break; }
       nc *= 2u;
@@ -105,7 +105,7 @@ struct StrBuf {
   bool reserve(size_t n) noexcept {
     if (n >= SIZE_MAX) return false;
     if (n + 1u <= cap) return true;
-    size_t nc = cap ? cap * 2u : 64u;
+    size_t nc = !cap ? 64u : (cap > SIZE_MAX / 2u ? n + 1u : cap * 2u);
     while (nc < n + 1u) {
       if (nc > (SIZE_MAX / 2u)) { nc = n + 1u; break; }
       nc *= 2u;

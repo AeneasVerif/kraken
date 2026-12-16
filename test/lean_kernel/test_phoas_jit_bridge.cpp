@@ -932,8 +932,10 @@ int main(int argc, char** argv) {
       lean_object* bad_spoof = lk_phoas_jit_eval_qbe3wp_expr(
           kenv, 1, mod_e, fn_e, b0_e, b1_e, spoof_b2, hwp_real,
           &q3_code, &q3_res, err, sizeof(err));
-      if (bad_spoof != nullptr) {
-        fprintf(stderr, "FAIL[T7d dotted-name ByteArray spoof]: exploit was NOT rejected!\n");
+      if (bad_spoof != nullptr ||
+          strstr(err, "unrecognized or non-canonical ByteArray") == nullptr) {
+        fprintf(stderr, "FAIL[T7d dotted-name ByteArray spoof]: out=%p err=%s\n",
+                (void*)bad_spoof, err);
         return 81;
       }
       printf("PASS[T7d dotted-name ByteArray constant spoof rejected]: %s\n", err);
