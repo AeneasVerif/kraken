@@ -828,16 +828,17 @@ private theorem foldl_max_init {T : Target} {ctx : CompileCtx} {exits : List Sym
 /-- Link a validated list of `CompiledChunkGen`s into a single `CompiledGen` with zero
 recompilation. -/
 @[expose] def linkCompiledListGen {T : Target} {ctx : CompileCtx}
-    {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat)) :
+    {exits : List Sym} {nX : Nat} :
+    (ext₀ : List (SigEntry × Nat)) →
     (chunks : List (CompiledChunkGen T ctx exits nX)) →
     checkLinkListGenAux ext₀ chunks = true →
     CompiledGen T ctx ext₀ exits nX
       (chunks.flatMap (·.fns))
       (chunks.flatMap (·.hints))
       (chunks.foldl (fun acc c => Nat.max acc c.maxBound) 0)
-  | [], _ =>
+  | _, [], _ =>
     { fnCode := [], bounds := [], direct_eq := rfl, bounds_le := fun _ hm => nomatch hm }
-  | c :: rest, hc =>
+  | ext₀, c :: rest, hc =>
     have hc' : c.extCallees = ext₀ ∧
         checkLinkListGenAux
           ((c.fns.zipWith (fun f p => (f.sig, p.2)) c.compiled.bounds).reverse ++ ext₀)
