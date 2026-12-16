@@ -1241,6 +1241,8 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitWp.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 public import LeanQbe.T.Examples.LeanKernel.Accel.Proofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelSound
+public import LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelWitness
+public import LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelWitnessLk
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrap
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Program
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Proofs

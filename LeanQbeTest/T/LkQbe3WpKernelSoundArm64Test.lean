@@ -42,6 +42,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
+open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 open LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelSound
@@ -97,7 +98,7 @@ private theorem arm64_evalQbe3Wp_kernel_sound_bounded8
     {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec} {hasExternOrImpl : LkName → Prop}
     {lkenv : LkEnv} {bud : VBudget} {env : SpecVEnv}
     (hwf : WFStd3B (fun k => k ≤ 8) bud env)
-    (hpin : LkEnvPinnedForQbe3 ns C lkenv)
+    (hpin : LkEnvPinnedForQbe3 ns C (lkTrSpecGateB8 bud env lkenv) lkenv)
     (hfaith : VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C bud env)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr} {out : Qbe3Out}
     (hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
@@ -115,7 +116,6 @@ private theorem arm64_evalQbe3Wp_kernel_sound_bounded8
           (evalExpr boundedHierarchy8 M (fun _ => 0) [] C.vOutType)
           (evalExpr boundedHierarchy8 M (fun _ => 0) [] (vMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h'))
           (evalExpr boundedHierarchy8 M (fun _ => 0) [] (C.vOut out))) ∧
-      LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) ∧
       LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) :=
   evalQbe3Wp_kernel_sound_bounded8 hwf hpin hfaith arm64Qbe3ByteSemBackend hmodClean hgate hrun
 
@@ -124,7 +124,7 @@ private theorem arm64_evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessib
     {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec} {hasExternOrImpl : LkName → Prop}
     {lkenv : LkEnv} {env : SpecVEnv}
     (htrEnv : TrEnv' lkenv env) (hwf : WFStd3StdHooks env)
-    (hpin : LkEnvPinnedForQbe3 ns C lkenv)
+    (hpin : LkEnvPinnedForQbe3 ns C (lkTrSpecGate env lkenv) lkenv)
     (hfaith : VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top env)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr} {out : Qbe3Out}
     (hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
@@ -142,7 +142,6 @@ private theorem arm64_evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessib
           (evalExpr H M (fun _ => 0) [] C.vOutType)
           (evalExpr H M (fun _ => 0) [] (vMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h'))
           (evalExpr H M (fun _ => 0) [] (C.vOut out))) ∧
-      LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) ∧
       LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) :=
   evalQbe3Wp_kernel_sound_unbounded H htrEnv hwf hpin hfaith arm64Qbe3ByteSemBackend
     hmodClean hchk hstd3 hrun
@@ -151,17 +150,22 @@ private theorem arm64_evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessib
 private theorem arm64_lkVerifiedQbe3Kernel_topSpec.{u} (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec)
     (hasExternOrImpl : LkName → Prop) :
     (∀ (budOf : LkEnv → VBudget) (envOf : LkEnv → SpecVEnv),
-      (∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv →
+      (∀ lkenv,
+        LkEnvPinnedForQbe3 ns C (lkQbe3ProofGateB8 (budOf lkenv) (envOf lkenv) lkenv true) lkenv →
         WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv)) →
-      (∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv →
+      (∀ lkenv,
+        LkEnvPinnedForQbe3 ns C (lkQbe3ProofGateB8 (budOf lkenv) (envOf lkenv) lkenv true) lkenv →
         VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C (budOf lkenv) (envOf lkenv)) →
       LkQbe3WhnfTopSpec
         (lkVerifiedQbe3Kernel ns C hasExternOrImpl
           (fun lkenv => lkQbe3ProofGateB8 (budOf lkenv) (envOf lkenv) lkenv)
           arm64Qbe3ByteSemBackend)) ∧
     (∀ (_ : OmegaInaccessible.{u}) (envOf : LkEnv → SpecVEnv),
-      (∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv → WFStd3StdHooks (envOf lkenv)) →
-      (∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv →
+      (∀ lkenv,
+        LkEnvPinnedForQbe3 ns C (lkQbe3ProofGate (envOf lkenv) lkenv true) lkenv →
+        WFStd3StdHooks (envOf lkenv)) →
+      (∀ lkenv,
+        LkEnvPinnedForQbe3 ns C (lkQbe3ProofGate (envOf lkenv) lkenv true) lkenv →
         VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top (envOf lkenv)) →
       LkQbe3WhnfTopSpec
         (lkVerifiedQbe3Kernel ns C hasExternOrImpl

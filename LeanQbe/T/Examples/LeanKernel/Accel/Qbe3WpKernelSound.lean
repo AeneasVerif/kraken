@@ -6,10 +6,12 @@ module
 
 public import LeanQbe.T.Native.Qbe3WpByteSemCommon
 public import LeanQbe.T.Native.Qbe3WpFloatDet
+public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
+import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
@@ -62,6 +64,7 @@ open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
+open LeanQbe.T.Examples.LeanKernel.Spec.Cert
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
@@ -80,7 +83,23 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
 
 public section
 
-/-! ## 1. Pinned `evalQbe3Wp` Names, Ground `LkExpr`/`VExpr` Codec, & Builders -/
+/-! ## 1. `ModuleWf`, Pinned Names, Ground `LkExpr`/`VExpr` Codec, & Builders -/
+
+/-- Well-formedness of every PHOAS function in `M` (`ModuleWf M`).
+Well-formed modules are in exact bijection with `Type 0` first-order representations via
+`FlatModule.ofModule` + `Func.renorm_eq_self` (avoiding Cantor's theorem on ill-formed
+higher-order `Module : Type 1` terms). -/
+@[expose] def ModuleWf (M : Module) : Prop :=
+  ∀ fn ∈ M.fns, fn.Wf
+
+theorem moduleWf_of_moduleOk {Γ : Env} {M : Module} (hM : LeanQbe.T.ModuleOk Γ M) :
+    ModuleWf M :=
+  fun _ h => hM.wf_mem h
+
+theorem Qbe3WpSingleton.toModuleWf {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray}
+    (h : Qbe3WpSingleton mod fn b0 b1 b2) : ModuleWf mod :=
+  let ⟨_, _, _, _, _, _, hM, _, _⟩ := h
+  moduleWf_of_moduleOk hM
 
 /-- Pinned symbol names in `LkEnv` for the PHOAS 3-`ByteArray` `evalQbe3Wp` trigger and its
 certificate predicates (`Qbe3Wp`, `Qbe3WpSingleton`, `Module`, `Func.wp`, `Qbe3Out`). -/
@@ -112,7 +131,7 @@ structure Qbe3SyntaxCodec where
   lkSym_ground   : ∀ s, lkExprIsGround (lkSym s) = true
   lkBytes_ground : ∀ b, lkExprIsGround (lkBytes b) = true
   lkOut_ground   : ∀ o, lkExprIsGround (lkOut o) = true
-  lkMod_inj      : ∀ {m₁ m₂}, lkMod m₁ = lkMod m₂ → m₁ = m₂
+  lkMod_inj      : ∀ {m₁ m₂}, ModuleWf m₁ → ModuleWf m₂ → lkMod m₁ = lkMod m₂ → m₁ = m₂
   lkSym_inj      : ∀ {s₁ s₂}, lkSym s₁ = lkSym s₂ → s₁ = s₂
   lkBytes_inj    : ∀ {b₁ b₂}, lkBytes b₁ = lkBytes b₂ → b₁ = b₂
   lkOut_inj      : ∀ {o₁ o₂}, lkOut o₁ = lkOut o₂ → o₁ = o₂
@@ -185,6 +204,7 @@ theorem lkMkEvalQbe3WpApp_isGround (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec)
 
 theorem lkMkEvalQbe3WpApp_inj {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec}
     {m1 m2 : Module} {f1 f2 : Sym} {a0 a1 a2 b0 b1 b2 : ByteArray} {h1 h2 : LkExpr}
+    (hwf1 : ModuleWf m1) (hwf2 : ModuleWf m2)
     (heq : lkMkEvalQbe3WpApp ns C m1 f1 a0 a1 a2 h1 =
            lkMkEvalQbe3WpApp ns C m2 f2 b0 b1 b2 h2) :
     m1 = m2 ∧ f1 = f2 ∧ a0 = b0 ∧ a1 = b1 ∧ a2 = b2 ∧ h1 = h2 := by
@@ -196,7 +216,7 @@ theorem lkMkEvalQbe3WpApp_inj {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec}
   injection h3 with h2' hb0
   injection h2' with h1' hf
   injection h1' with _ hm
-  exact ⟨C.lkMod_inj hm, C.lkSym_inj hf, C.lkBytes_inj hb0,
+  exact ⟨C.lkMod_inj hwf1 hwf2 hm, C.lkSym_inj hf, C.lkBytes_inj hb0,
     C.lkBytes_inj hb1, C.lkBytes_inj hb2, hh⟩
 
 private theorem trExprS_const_nil_qbe3 {env : SpecVEnv} {lkenv : LkEnv}
@@ -269,11 +289,14 @@ structure LkQbe3ModStd3Clean (hasExternOrImpl : LkName → Prop) (lkenv : LkEnv)
   no_extern_or_impl : ∀ nm, LkExprReachesConst lkenv (C.lkMod mod) nm → ¬ hasExternOrImpl nm
   qbe_no_externs : mod.externs = []
   qbe_no_stackalloc : mod.noStackAlloc = true
+  qbe_wf : ModuleWf mod
 
 /-- Environment-pinning contract (`EnvPinned`) on `Qbe3Wp`, `Qbe3WpSingleton`, `evalQbe3Wp`,
-`Module`, `Func.wp`, `Quot*`, `Eq`, `Bool`, and `Nat` in `LkEnv`. -/
-structure LkEnvPinnedForQbe3 (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec) (lkenv : LkEnv) :
-    Prop where
+`Module`, `Func.wp`, `Quot*`, `Eq`, `Bool`, and `Nat` in `LkEnv`, parameterized by the kernel
+typing predicate `typed : LkExpr → LkExpr → Prop` so `evalQbe3Wp_defEq` is realizable in CIC via
+`LkDefEqRel` + `proofIrrel` (matching `TypeChecker/Spec.lean`'s `evalWpLqb0_defEq`). -/
+structure LkEnvPinnedForQbe3 (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec)
+    (typed : LkExpr → LkExpr → Prop) (lkenv : LkEnv) : Prop where
   qbe3Wp_pinned :
     ∃ dv : LkDefinitionVal,
       lkenv.findDefn? ns.qbe3WpName = some dv ∧ dv.safety = .safeDef ∧
@@ -310,11 +333,12 @@ structure LkEnvPinnedForQbe3 (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec) (lkenv
     ∃ iv : LkInductiveVal,
       lkenv.find? ns.natName = some (.inductInfo iv) ∧
       iv.isUnsafe = false ∧ iv.ctors = [lkStrName2 "Nat" "zero", lkStrName2 "Nat" "succ"]
-  evalQbe3Wp_whnf :
+  evalQbe3Wp_defEq :
     ∀ (mod : Module) (fn : Sym) (b0 b1 b2 : ByteArray)
       (hwp : Qbe3WpSingleton mod fn b0 b1 b2) (h : LkExpr),
       lkExprIsGround h = true →
-      LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h)
+      typed h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) →
+      LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h)
         (C.lkOut (evalQbe3Wp mod fn b0 b1 b2 hwp))
 
 /-- Computational & semantic faithfulness of a declarative `SpecVEnv` for the pinned `Qbe3Wp` /
@@ -335,6 +359,7 @@ structure VEnvFaithfulQbe3.{u} (InBound : Nat → Prop) (ns : Qbe3KernelNames) (
     ∀ {H : SemHierarchy.{u} InBound} {M : ConstInterp H},
       env.Closed → EnvModel H bud env M → HasCanonicalEq H M →
       ∀ (mod : Module) (fn : Sym) (b0 b1 b2 : ByteArray),
+        ModuleWf mod →
         ¬ Qbe3WpSingleton mod fn b0 b1 b2 →
         ¬ ∃ w, H.mem w
           (H.car (evalExpr H M (fun _ => 0) [] (vMkQbe3WpSingletonApp ns C mod fn b0 b1 b2)))
@@ -379,6 +404,7 @@ theorem qbe3WpSingleton_of_semHierarchy.{u} {InBound : Nat → Prop} (H : SemHie
     (hwf : WFStd3B InBound bud env)
     (hfaith : VEnvFaithfulQbe3.{u} InBound ns C bud env)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h' ty' : VExpr}
+    (hwfMod : ModuleWf mod)
     (htr : TrExprS env lkenv [] .empty (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) ty')
     (hty : HasTypeB InBound bud env 0 (fun _ => 0) [] h' ty') :
     Qbe3WpSingleton mod fn b0 b1 b2 := by
@@ -390,7 +416,7 @@ theorem qbe3WpSingleton_of_semHierarchy.{u} {InBound : Nat → Prop} (H : SemHie
   · have hsd := hty.sound hcl hM .nil
     have hmem := hsd.2.1.sEq_mem_left hsd.2.2
     exact False.elim
-      (hfaith.singleton_uninhabited_of_not hcl hM hCanEq mod fn b0 b1 b2 hOk ⟨_, hmem⟩)
+      (hfaith.singleton_uninhabited_of_not hcl hM hCanEq mod fn b0 b1 b2 hwfMod hOk ⟨_, hmem⟩)
 
 /-- **Unconditional `<= std3` Bounded-Universe (`Sort 0..8`, `0` extra hyps) Proof-Gate Adequacy:**
 -/
@@ -399,11 +425,12 @@ theorem qbe3_proofGate_adequate_bounded8 {ns : Qbe3KernelNames} {C : Qbe3SyntaxC
     (hwf : WFStd3B (fun k => k ≤ 8) bud env)
     (hfaith : VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C bud env)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {hooksNull : Bool} {h : LkExpr}
+    (hwfMod : ModuleWf mod)
     (hgate : lkQbe3ProofGateB8 bud env lkenv hooksNull h
       (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2)) :
     Qbe3WpSingleton mod fn b0 b1 b2 := by
   obtain ⟨_, h', ty', _, htrTy, htyB, _⟩ := hgate
-  exact qbe3WpSingleton_of_semHierarchy boundedHierarchy8 hwf hfaith htrTy htyB
+  exact qbe3WpSingleton_of_semHierarchy boundedHierarchy8 hwf hfaith hwfMod htrTy htyB
 
 /-- **Unbounded-Universe (`∀ u`, parametric ONLY in `OmegaInaccessible`) Proof-Gate Adequacy:** -/
 theorem qbe3_proofGate_adequate_unbounded.{u} (H : OmegaInaccessible.{u})
@@ -411,12 +438,13 @@ theorem qbe3_proofGate_adequate_unbounded.{u} (H : OmegaInaccessible.{u})
     (hwf : WFStd3StdHooks env)
     (hfaith : VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top env)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {hooksNull : Bool} {h : LkExpr}
+    (hwfMod : ModuleWf mod)
     (hgate : lkQbe3ProofGate env lkenv hooksNull h
       (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2)) :
     Qbe3WpSingleton mod fn b0 b1 b2 := by
   obtain ⟨_, h', ty', _, htrTy, hty, _⟩ := hgate
-  exact qbe3WpSingleton_of_semHierarchy H (wfStd3StdHooks_to_wfStd3B_top hwf).2 hfaith htrTy
-    (isDefEq_to_isDefEqB_unbounded hty)
+  exact qbe3WpSingleton_of_semHierarchy H (wfStd3StdHooks_to_wfStd3B_top hwf).2 hfaith hwfMod
+    htrTy (isDefEq_to_isDefEqB_unbounded hty)
 
 /-- Direct unbounded adequacy from `TypeChecker.EngineProofs.TcCheckRule` (`lctx = []`, `<= std3`).
 -/
@@ -425,10 +453,11 @@ theorem qbe3_tcCheck_adequate_unbounded.{u} (H : OmegaInaccessible.{u})
     (hwf : WFStd3StdHooks env)
     (hfaith : VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top env)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr}
+    (hwfMod : ModuleWf mod)
     (hchk : TcCheckRule env lkenv [] .empty h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2))
     (hstd3 : LkExprClosedStd3 lkenv h) :
     Qbe3WpSingleton mod fn b0 b1 b2 :=
-  qbe3_proofGate_adequate_unbounded H hwf hfaith (lkQbe3ProofGate_of_tcCheck hchk hstd3)
+  qbe3_proofGate_adequate_unbounded H hwf hfaith hwfMod (lkQbe3ProofGate_of_tcCheck hchk hstd3)
 
 /-- Concrete arch-free host-free `byteSem` execution witness at canonical fixed virtual base
 address `qbe3BaseAddr = 0x1000000000` with verified `LinkedCert` (`stackBound ≤ maxNativeStack`).
@@ -489,17 +518,17 @@ host-free `byteSem` execution at `qbe3BaseAddr = 0x1000000000` return `out`, the
 2. **`out = evalQbe3Wp mod fn b0 b1 b2 hwpSem`** (exact 4-tuple equality in pure CIC `<= std3`),
 3. **`IsDefEqB (fun k => k ≤ 8)`** and setoid equality in EVERY `EnvModel boundedHierarchy8` hold
    between `evalQbe3Wp mod fn b0 b1 b2 h'` and `C.vOut out`,
-4. **`LkWhnfRel lkenv`** and **`LkDefEqRel lkenv`** hold between the `LkExpr` trigger and `out`! -/
+4. **`LkDefEqRel lkenv`** holds between the `LkExpr` trigger and `out`! -/
 theorem evalQbe3Wp_kernel_sound_bounded8
     {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec}
     {hasExternOrImpl : LkName → Prop}
     {lkenv : LkEnv} {bud : VBudget} {env : SpecVEnv}
     (hwf : WFStd3B (fun k => k ≤ 8) bud env)
-    (hpin : LkEnvPinnedForQbe3 ns C lkenv)
+    (hpin : LkEnvPinnedForQbe3 ns C (lkTrSpecGateB8 bud env lkenv) lkenv)
     (hfaith : VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C bud env)
     (NB : Qbe3NativeBackend)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr} {out : Qbe3Out}
-    (_hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
+    (hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
     (hgate : lkQbe3ProofGateB8 bud env lkenv true h
       (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2))
     (hrun : NB.Runs mod fn b0 b1 b2 out) :
@@ -514,10 +543,11 @@ theorem evalQbe3Wp_kernel_sound_bounded8
           (evalExpr boundedHierarchy8 M (fun _ => 0) [] C.vOutType)
           (evalExpr boundedHierarchy8 M (fun _ => 0) [] (vMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h'))
           (evalExpr boundedHierarchy8 M (fun _ => 0) [] (C.vOut out))) ∧
-      LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) ∧
       LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
-  have hwpSem := qbe3_proofGate_adequate_bounded8 hwf hfaith hgate
+  have hwpSem := qbe3_proofGate_adequate_bounded8 hwf hfaith hmodClean.qbe_wf hgate
   have houtEq : out = evalQbe3Wp mod fn b0 b1 b2 hwpSem := NB.runs_eq_eval hwpSem hrun
+  have htrGate : lkTrSpecGateB8 bud env lkenv h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) :=
+    hgate.2
   obtain ⟨_, h', ty', htrH, htrTy, htyB, hstd3⟩ := hgate
   rw [trExprS_qbe3WpSingletonType_inv htrTy] at htyB
   have hdef : ∀ U v, IsDefEqB (fun k => k ≤ 8) bud env U v []
@@ -525,12 +555,12 @@ theorem evalQbe3Wp_kernel_sound_bounded8
     rw [houtEq]
     exact hfaith.evalQbe3Wp_defEq mod fn b0 b1 b2 hwpSem h' htyB U v
   have hcl : env.Closed := (wfStd3B_model_exists boundedHierarchy8 hwf).1
-  have hwhnf : LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
+  have hdefEqLk : LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
     rw [houtEq]
-    exact hpin.evalQbe3Wp_whnf mod fn b0 b1 b2 hwpSem h hstd3.1
+    exact hpin.evalQbe3Wp_defEq mod fn b0 b1 b2 hwpSem h hstd3.1 htrGate
   exact ⟨hwpSem, h', houtEq, htrH, hdef,
     fun M hM => ((hdef 0 (fun _ => 0)).sound hcl hM .nil).2.2,
-    hwhnf, lkDefEqRel_of_whnf hwhnf⟩
+    hdefEqLk⟩
 
 /-- **Headline Soundness Theorem 2 (`evalQbe3Wp_kernel_sound_unbounded`, parametric ONLY in
 `OmegaInaccessible`):**
@@ -540,13 +570,13 @@ theorem evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessible.{u})
     {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec}
     {hasExternOrImpl : LkName → Prop}
     {lkenv : LkEnv} {env : SpecVEnv}
-    (_htrEnv : TrEnv' lkenv env)
+    (htrEnv : TrEnv' lkenv env)
     (hwf : WFStd3StdHooks env)
-    (hpin : LkEnvPinnedForQbe3 ns C lkenv)
+    (hpin : LkEnvPinnedForQbe3 ns C (lkTrSpecGate env lkenv) lkenv)
     (hfaith : VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top env)
     (NB : Qbe3NativeBackend)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr} {out : Qbe3Out}
-    (_hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
+    (hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
     (hchk : TcCheckRule env lkenv [] .empty h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2))
     (hstd3 : LkExprClosedStd3 lkenv h)
     (hrun : NB.Runs mod fn b0 b1 b2 out) :
@@ -561,11 +591,11 @@ theorem evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessible.{u})
           (evalExpr H M (fun _ => 0) [] C.vOutType)
           (evalExpr H M (fun _ => 0) [] (vMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h'))
           (evalExpr H M (fun _ => 0) [] (C.vOut out))) ∧
-      LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) ∧
       LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
   have hgate := lkQbe3ProofGate_of_tcCheck hchk hstd3
-  have hwpSem := qbe3_proofGate_adequate_unbounded H hwf hfaith hgate
+  have hwpSem := qbe3_proofGate_adequate_unbounded H hwf hfaith hmodClean.qbe_wf hgate
   have houtEq : out = evalQbe3Wp mod fn b0 b1 b2 hwpSem := NB.runs_eq_eval hwpSem hrun
+  have htrGate : lkTrSpecGate env lkenv h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) := hgate.2
   obtain ⟨_, h', ty', htrH, htrTy, hty, _⟩ := hgate
   rw [trExprS_qbe3WpSingletonType_inv htrTy] at hty
   have htyB := isDefEq_to_isDefEqB_unbounded (v := fun _ => 0) hty
@@ -573,7 +603,7 @@ theorem evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessible.{u})
       (vMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h') (C.vOut out) C.vOutType := fun U v => by
     rw [houtEq]
     exact hfaith.evalQbe3Wp_defEq mod fn b0 b1 b2 hwpSem h' htyB U v
-  have hcl : env.Closed := (wfStd3B_model_exists H (wfStd3StdHooks_to_wfStd3B_top hwf).2).1
+  have hcl : env.Closed := htrEnv.env_wf.closed
   have hdefAll : ∀ U Γ, env.IsDefEq U Γ
       (vMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h') (C.vOut out) C.vOutType := fun U Γ => by
     have h0 := (hdefB U (fun _ => 0)).toIsDefEq
@@ -584,12 +614,12 @@ theorem evalQbe3Wp_kernel_sound_unbounded.{u} (H : OmegaInaccessible.{u})
     rw [VExpr.liftN_closed hcl12.1, VExpr.liftN_closed hcl12.2,
       VExpr.liftN_closed C.vOutType_wf.2] at hw
     exact hw
-  have hwhnf : LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
+  have hdefEqLk : LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
     rw [houtEq]
-    exact hpin.evalQbe3Wp_whnf mod fn b0 b1 b2 hwpSem h hstd3.1
+    exact hpin.evalQbe3Wp_defEq mod fn b0 b1 b2 hwpSem h hstd3.1 htrGate
   exact ⟨hwpSem, h', houtEq, htrH, hdefAll,
     fun M hM => ((hdefB 0 (fun _ => 0)).sound hcl hM .nil).2.2,
-    hwhnf, lkDefEqRel_of_whnf hwhnf⟩
+    hdefEqLk⟩
 
 /-! ## 4. Syntactic & Semantic Conservativity of Adding `evalQbe3Wp ... ↦ out` to `whnf` -/
 
@@ -626,7 +656,7 @@ theorem exists_validQbe3WhnfRule_bounded8
     {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec} {hasExternOrImpl : LkName → Prop}
     {lkenv : LkEnv} {bud : VBudget} {env : SpecVEnv}
     (hwf : WFStd3B (fun k => k ≤ 8) bud env)
-    (hpin : LkEnvPinnedForQbe3 ns C lkenv)
+    (hpin : LkEnvPinnedForQbe3 ns C (lkTrSpecGateB8 bud env lkenv) lkenv)
     (hfaith : VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C bud env)
     (NB : Qbe3NativeBackend)
     {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr} {out : Qbe3Out}
@@ -638,12 +668,38 @@ theorem exists_validQbe3WhnfRule_bounded8
     ∃ h', TrExprS env lkenv [] .empty h h' ∧
       ValidQbe3WhnfRulesB (fun k => k ≤ 8) bud env
         (fun df => df = qbe3WhnfRule ns C mod fn b0 b1 b2 h' out) := by
-  obtain ⟨_, h', _, htrH, hdef, _, _, _⟩ :=
+  obtain ⟨_, h', _, htrH, hdef, _, _⟩ :=
     evalQbe3Wp_kernel_sound_bounded8 hwf hpin hfaith NB hmodClean hgate hrun
   refine ⟨h', htrH, fun df hdf => ?_⟩
   subst hdf
   exact ⟨rfl, vMkEvalQbe3WpApp_wf ns C mod fn b0 b1 b2 (hhWf_of_tr h' htrH),
     C.vOut_wf out, C.vOutType_wf, hdef⟩
+
+/-- Unbounded counterpart (`exists_validQbe3WhnfRule_unbounded`, parametric ONLY in
+`OmegaInaccessible`): every verified unbounded `evalQbe3Wp` native execution produces a
+`ValidQbe3WhnfRules` rule directly feeding `evalQbe3Wp_whnf_preserves_consistency_unbounded`! -/
+theorem exists_validQbe3WhnfRule_unbounded.{u} (H : OmegaInaccessible.{u})
+    {ns : Qbe3KernelNames} {C : Qbe3SyntaxCodec} {hasExternOrImpl : LkName → Prop}
+    {lkenv : LkEnv} {env : SpecVEnv}
+    (htrEnv : TrEnv' lkenv env)
+    (hwf : WFStd3StdHooks env)
+    (hpin : LkEnvPinnedForQbe3 ns C (lkTrSpecGate env lkenv) lkenv)
+    (hfaith : VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top env)
+    (NB : Qbe3NativeBackend)
+    {mod : Module} {fn : Sym} {b0 b1 b2 : ByteArray} {h : LkExpr} {out : Qbe3Out}
+    (hmodClean : LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod)
+    (hchk : TcCheckRule env lkenv [] .empty h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2))
+    (hstd3 : LkExprClosedStd3 lkenv h)
+    (hrun : NB.Runs mod fn b0 b1 b2 out)
+    (hhWf_of_tr : ∀ h', TrExprS env lkenv [] .empty h h' → h'.WF 0 0) :
+    ∃ h', TrExprS env lkenv [] .empty h h' ∧
+      ValidQbe3WhnfRules env (fun df => df = qbe3WhnfRule ns C mod fn b0 b1 b2 h' out) := by
+  obtain ⟨_, h', _, htrH, hdef, _, _⟩ :=
+    evalQbe3Wp_kernel_sound_unbounded H htrEnv hwf hpin hfaith NB hmodClean hchk hstd3 hrun
+  refine ⟨h', htrH, fun df hdf => ?_⟩
+  subst hdf
+  exact ⟨rfl, vMkEvalQbe3WpApp_wf ns C mod fn b0 b1 b2 (hhWf_of_tr h' htrH),
+    C.vOut_wf out, C.vOutType_wf, hdef 0 []⟩
 
 /-- **Theorem 4A (Syntactic Conservativity, Bounded `IsDefEqB`):**
 Adding ANY set `R` of verified `evalQbe3Wp ... ↦ out` `whnf` rules to `env` adds **ZERO** new
@@ -841,7 +897,7 @@ structure LkQbe3WhnfTopSpec (K : LkQbe3KernelModel) : Prop where
     ∀ lkenv lctx delta hooksNull e e',
       K.reducesTo lkenv lctx delta hooksNull e e' →
       delta = true ∧ hooksNull = true ∧
-      LkWhnfRel lkenv e e' ∧ LkDefEqRel lkenv e e' ∧
+      LkDefEqRel lkenv e e' ∧
       lkExprIsGround e = true ∧ lkExprIsGround e' = true
   reduces_det :
     ∀ lkenv lctx delta hooksNull e e₁ e₂,
@@ -850,6 +906,7 @@ structure LkQbe3WhnfTopSpec (K : LkQbe3KernelModel) : Prop where
       e₁ = e₂
   reduces_evalQbe3Wp :
     ∀ lkenv lctx delta hooksNull mod fn b0 b1 b2 h e',
+      ModuleWf mod →
       K.reducesTo lkenv lctx delta hooksNull
         (lkMkEvalQbe3WpApp K.ns K.codec mod fn b0 b1 b2 h) e' →
       ∃ hwpSem : Qbe3WpSingleton mod fn b0 b1 b2,
@@ -871,7 +928,7 @@ closed empty-`lctx` `<= std3` ProofGate, `EnvPinned`, `ModStd3Clean` with `0`
       e = lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h ∧
       lkExprIsGround e = true ∧
       lkExprIsGround h = true ∧
-      LkEnvPinnedForQbe3 ns C lkenv ∧
+      LkEnvPinnedForQbe3 ns C (gate lkenv true) lkenv ∧
       LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod ∧
       LkExprClosedStd3 lkenv h ∧
       gate lkenv hooksNull h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2)
@@ -881,7 +938,7 @@ closed empty-`lctx` `<= std3` ProofGate, `EnvPinned`, `ModStd3Clean` with `0`
       e = lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h ∧
       lkExprIsGround e = true ∧
       lkExprIsGround h = true ∧
-      LkEnvPinnedForQbe3 ns C lkenv ∧
+      LkEnvPinnedForQbe3 ns C (gate lkenv true) lkenv ∧
       LkQbe3ModStd3Clean hasExternOrImpl lkenv C mod ∧
       LkExprClosedStd3 lkenv h ∧
       gate lkenv hooksNull h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) ∧
@@ -894,7 +951,8 @@ theorem lkVerifiedQbe3Kernel_satisfies_topSpec (ns : Qbe3KernelNames) (C : Qbe3S
     (hasExternOrImpl : LkName → Prop)
     (gate : LkEnv → Bool → LkExpr → LkExpr → Prop)
     (hadeq : ∀ lkenv mod fn b0 b1 b2 h,
-      LkEnvPinnedForQbe3 ns C lkenv →
+      LkEnvPinnedForQbe3 ns C (gate lkenv true) lkenv →
+      ModuleWf mod →
       gate lkenv true h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) →
       Qbe3WpSingleton mod fn b0 b1 b2)
     (NB : Qbe3NativeBackend) :
@@ -902,64 +960,70 @@ theorem lkVerifiedQbe3Kernel_satisfies_topSpec (ns : Qbe3KernelNames) (C : Qbe3S
   native_only_when_singleton_clean := by
     rintro lkenv _ delta hooksNull e mod fn b0 b1 b2
       ⟨rfl, rfl, h, _, heg, _, hpin, hclean, _, hgate⟩
-    exact ⟨rfl, rfl, heg, hclean, hadeq lkenv mod fn b0 b1 b2 h hpin hgate⟩
+    exact ⟨rfl, rfl, heg, hclean, hadeq lkenv mod fn b0 b1 b2 h hpin hclean.qbe_wf hgate⟩
   hooks_reentrant_no_dispatch := by
     rintro _ _ _ _ _ _ _ _ _ ⟨_, hfls, _⟩; cases hfls
   reduces_sound := by
     rintro lkenv _ delta hooksNull e e'
-      ⟨rfl, rfl, mod, fn, b0, b1, b2, h, out, rfl, heg, hhg, hpin, _, _, hgate, hrun, rfl⟩
-    have hwpSem := hadeq lkenv mod fn b0 b1 b2 h hpin hgate
+      ⟨rfl, rfl, mod, fn, b0, b1, b2, h, out, rfl, heg, hhg, hpin, hclean, _, hgate, hrun, rfl⟩
+    have hwpSem := hadeq lkenv mod fn b0 b1 b2 h hpin hclean.qbe_wf hgate
     have houtEq := NB.runs_eq_eval hwpSem hrun
-    have hwhnf : LkWhnfRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
-      rw [houtEq]; exact hpin.evalQbe3Wp_whnf mod fn b0 b1 b2 hwpSem h hhg
-    exact ⟨rfl, rfl, hwhnf, lkDefEqRel_of_whnf hwhnf, heg, C.lkOut_ground out⟩
+    have hdefEq : LkDefEqRel lkenv (lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h) (C.lkOut out) := by
+      rw [houtEq]; exact hpin.evalQbe3Wp_defEq mod fn b0 b1 b2 hwpSem h hhg hgate
+    exact ⟨rfl, rfl, hdefEq, heg, C.lkOut_ground out⟩
   reduces_det := by
     rintro lkenv _ _ _ e e₁ e₂
-      ⟨rfl, rfl, m1, f1, a0, a1, a2, h1, o1, he1, _, _, hpin, _, _, hg1, hr1, rfl⟩
-      ⟨_, _, m2, f2, b0, b1, b2, h2, o2, he2, _, _, _, _, _, hg2, hr2, rfl⟩
-    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := lkMkEvalQbe3WpApp_inj (he1.symm.trans he2)
-    have hwpSem := hadeq lkenv m1 f1 a0 a1 a2 h1 hpin hg1
+      ⟨rfl, rfl, m1, f1, a0, a1, a2, h1, o1, he1, _, _, hpin, hcl1, _, hg1, hr1, rfl⟩
+      ⟨_, _, m2, f2, b0, b1, b2, h2, o2, he2, _, _, _, hcl2, _, hg2, hr2, rfl⟩
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ :=
+      lkMkEvalQbe3WpApp_inj hcl1.qbe_wf hcl2.qbe_wf (he1.symm.trans he2)
+    have hwpSem := hadeq lkenv m1 f1 a0 a1 a2 h1 hpin hcl1.qbe_wf hg1
     have h1eq := NB.runs_eq_eval hwpSem hr1
     have h2eq := NB.runs_eq_eval hwpSem hr2
     rw [h1eq, h2eq]
   reduces_evalQbe3Wp := by
-    rintro lkenv _ _ _ mod fn b0 b1 b2 h e'
-      ⟨rfl, rfl, m1, f1, a0, a1, a2, h1, o1, he1, _, _, hpin, _, _, hg1, hr1, rfl⟩
-    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := lkMkEvalQbe3WpApp_inj he1
-    have hwpSem := hadeq lkenv mod fn b0 b1 b2 h hpin hg1
+    rintro lkenv _ _ _ mod fn b0 b1 b2 h e' hwfMod
+      ⟨rfl, rfl, m1, f1, a0, a1, a2, h1, o1, he1, _, _, hpin, hcl1, _, hg1, hr1, rfl⟩
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := lkMkEvalQbe3WpApp_inj hwfMod hcl1.qbe_wf he1
+    have hwpSem := hadeq lkenv mod fn b0 b1 b2 h hpin hwfMod hg1
     exact ⟨hwpSem, congrArg C.lkOut (NB.runs_eq_eval hwpSem hr1)⟩
 
 /-- **Top-Spec Corollary 1 (Bounded `Sort 0..8`, `0` extra hypotheses beyond `std3`!):** -/
 theorem lkVerifiedQbe3Kernel_topSpec_bounded8 (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec)
     (hasExternOrImpl : LkName → Prop)
     (budOf : LkEnv → VBudget) (envOf : LkEnv → SpecVEnv)
-    (hwf : ∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv →
+    (hwf : ∀ lkenv,
+      LkEnvPinnedForQbe3 ns C (lkQbe3ProofGateB8 (budOf lkenv) (envOf lkenv) lkenv true) lkenv →
       WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv))
-    (hfaith : ∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv →
+    (hfaith : ∀ lkenv,
+      LkEnvPinnedForQbe3 ns C (lkQbe3ProofGateB8 (budOf lkenv) (envOf lkenv) lkenv true) lkenv →
       VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C (budOf lkenv) (envOf lkenv))
     (NB : Qbe3NativeBackend) :
     LkQbe3WhnfTopSpec
       (lkVerifiedQbe3Kernel ns C hasExternOrImpl
         (fun lkenv => lkQbe3ProofGateB8 (budOf lkenv) (envOf lkenv) lkenv) NB) :=
   lkVerifiedQbe3Kernel_satisfies_topSpec ns C hasExternOrImpl _
-    (fun lkenv _ _ _ _ _ _ hpin hgate =>
-      qbe3_proofGate_adequate_bounded8 (hwf lkenv hpin) (hfaith lkenv hpin) hgate) NB
+    (fun lkenv _ _ _ _ _ _ hpin hwfM hgate =>
+      qbe3_proofGate_adequate_bounded8 (hwf lkenv hpin) (hfaith lkenv hpin) hwfM hgate) NB
 
 /-- **Top-Spec Corollary 2 (Unbounded `∀ u`, parametric ONLY in `OmegaInaccessible`!):** -/
 theorem lkVerifiedQbe3Kernel_topSpec_unbounded.{u} (H : OmegaInaccessible.{u})
     (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec)
     (hasExternOrImpl : LkName → Prop)
     (envOf : LkEnv → SpecVEnv)
-    (hwf : ∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv → WFStd3StdHooks (envOf lkenv))
-    (hfaith : ∀ lkenv, LkEnvPinnedForQbe3 ns C lkenv →
+    (hwf : ∀ lkenv,
+      LkEnvPinnedForQbe3 ns C (lkQbe3ProofGate (envOf lkenv) lkenv true) lkenv →
+      WFStd3StdHooks (envOf lkenv))
+    (hfaith : ∀ lkenv,
+      LkEnvPinnedForQbe3 ns C (lkQbe3ProofGate (envOf lkenv) lkenv true) lkenv →
       VEnvFaithfulQbe3.{u} (fun _ => True) ns C VBudget.top (envOf lkenv))
     (NB : Qbe3NativeBackend) :
     LkQbe3WhnfTopSpec
       (lkVerifiedQbe3Kernel ns C hasExternOrImpl
         (fun lkenv => lkQbe3ProofGate (envOf lkenv) lkenv) NB) :=
   lkVerifiedQbe3Kernel_satisfies_topSpec ns C hasExternOrImpl _
-    (fun lkenv _ _ _ _ _ _ hpin hgate =>
-      qbe3_proofGate_adequate_unbounded H (hwf lkenv hpin) (hfaith lkenv hpin) hgate) NB
+    (fun lkenv _ _ _ _ _ _ hpin hwfM hgate =>
+      qbe3_proofGate_adequate_unbounded H (hwf lkenv hpin) (hfaith lkenv hpin) hwfM hgate) NB
 
 /-! ### Concrete Positive & Unsafe Modules for Mutation Refutations -/
 
@@ -1386,7 +1450,7 @@ theorem qbe3_mutation5_hooks_reentrant_refuted (ns : Qbe3KernelNames) (C : Qbe3S
       mod = qbe3WithExternMod ∧ fn = "qbe3_ret42"
   reducesTo _ _ _ _ _ _ := False
 
-/-- **Mutation 6 Refutation (`qbe3_mutation6_mod_extern_refuted`):**
+/-- **Mutation 6b (QBE `mod.externs ≠ []`):**
 Admitting a `Module` with `mod.externs ≠ []` breaks `LkQbe3WhnfTopSpec`! -/
 theorem qbe3_mutation6_mod_extern_refuted (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec) :
     ¬ LkQbe3WhnfTopSpec (mutatedQbe3ExternModKernel ns C) := by
@@ -1399,9 +1463,641 @@ theorem qbe3_mutation6_mod_extern_refuted (ns : Qbe3KernelNames) (C : Qbe3Syntax
   exact qbe3WithExtern_not_singleton _ _ _
     (htop.native_only_when_singleton_clean _ _ _ _ _ _ _ _ _ _ hdisp).2.2.2.2
 
+/-! ## 6. Concrete Inhabited `qbe3ConcreteSyntaxCodec` (`<= std3`, `ModuleWf`-Injective) -/
+
+private theorem fn_eq_of_flatFn_eq {f₁ f₂ : Fn} (h1 : f₁.Wf) (h2 : f₂.Wf)
+    (heq : FlatFn.ofFn f₁ = FlatFn.ofFn f₂) : f₁ = f₂ := by
+  cases f₁ with | mk n1 a1 r1 b1 =>
+  cases f₂ with | mk n2 a2 r2 b2 =>
+  have hn : n1 = n2 := congrArg TFlatFn.name heq
+  have ha : a1 = a2 := congrArg TFlatFn.as heq
+  have hr : r1 = r2 := congrArg TFlatFn.rs heq
+  subst hn; subst ha; subst hr
+  have htf : reifyFunc b1 = reifyFunc b2 := by
+    dsimp only [FlatFn.ofFn] at heq
+    injection heq
+  have h1' : b1.Wf := h1
+  have h2' : b2.Wf := h2
+  have hb : b1 = b2 := by
+    rw [← Func.renorm_eq_self h1', ← Func.renorm_eq_self h2']
+    exact congrArg denoteFunc htf
+  subst hb; rfl
+
+private theorem fns_eq_of_map_flatFn_eq :
+    ∀ {xs ys : List Fn},
+      (∀ f ∈ xs, f.Wf) → (∀ f ∈ ys, f.Wf) →
+      xs.map FlatFn.ofFn = ys.map FlatFn.ofFn → xs = ys
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, _, h => by cases h
+  | _ :: _, [], _, _, h => by cases h
+  | x :: xs, y :: ys, hx, hy, h => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    have hxy := fn_eq_of_flatFn_eq (hx x List.mem_cons_self) (hy y List.mem_cons_self) h.1
+    have htl := fns_eq_of_map_flatFn_eq
+      (fun f hf => hx f (List.mem_cons_of_mem _ hf))
+      (fun f hf => hy f (List.mem_cons_of_mem _ hf)) h.2
+    rw [hxy, htl]
+
+/-- Injectivity of `encodeModuleToNat` on well-formed (`ModuleWf`) PHOAS function lists. -/
+theorem encodeModuleToNat_inj_of_wf {m₁ m₂ : Module}
+    (h1 : ModuleWf m₁) (h2 : ModuleWf m₂)
+    (h : encodeModuleToNat m₁ = encodeModuleToNat m₂) : m₁.fns = m₂.fns := by
+  have hfm : FlatModule.ofModule m₁ = FlatModule.ofModule m₂ := by
+    have hd1 := decodeFlatModule_encodeModuleToNat m₁
+    have hd2 := decodeFlatModule_encodeModuleToNat m₂
+    rw [h, hd2] at hd1
+    exact Option.some.inj hd1.symm
+  have hmap : m₁.fns.map FlatFn.ofFn = m₂.fns.map FlatFn.ofFn := by
+    rw [← FlatModule.ofModule_refines m₁, ← FlatModule.ofModule_refines m₂, hfm]
+  exact fns_eq_of_map_flatFn_eq h1 h2 hmap
+
+/-- Compact $O(\log n)$ binary `Prop`-tree encoders into `LkExpr` and `VExpr` (every node has type
+`Prop` in `envPrelude`, ground, closed, and strictly injective!). -/
+@[expose] def lkProp0 : LkExpr := .const (lkStrName1 "False") []
+@[expose] def lkProp1 : LkExpr := .const (lkStrName1 "True") []
+@[expose] def lkPropPair (a b : LkExpr) : LkExpr := .forallE .anonymous a b .default
+@[expose] def vProp0 : VExpr := .const vNameFalse []
+@[expose] def vProp1 : VExpr := .const vNameTrue []
+@[expose] def vPropPair (a b : VExpr) : VExpr := .forallE a b
+
+@[expose] def lkBoolConst (b : Bool) : LkExpr :=
+  .const (if b then lkStrName2 "Bool" "true" else lkStrName2 "Bool" "false") []
+
+@[expose] def lkNatProp (n : Nat) : LkExpr :=
+  if h : n = 0 then lkProp0
+  else lkPropPair (if n % 2 == 0 then lkProp0 else lkProp1) (lkNatProp (n / 2))
+termination_by n
+decreasing_by omega
+
+@[expose] def vNatProp (n : Nat) : VExpr :=
+  if h : n = 0 then vProp0
+  else vPropPair (if n % 2 == 0 then vProp0 else vProp1) (vNatProp (n / 2))
+termination_by n
+decreasing_by omega
+
+@[expose] def lkListProp {α : Type} (f : α → LkExpr) : List α → LkExpr
+  | [] => lkProp0
+  | x :: xs => lkPropPair (f x) (lkListProp f xs)
+
+@[expose] def vListProp {α : Type} (f : α → VExpr) : List α → VExpr
+  | [] => vProp0
+  | x :: xs => vPropPair (f x) (vListProp f xs)
+
+@[expose] def fmtToNat : Fmt → Nat
+  | .h => 0 | .s => 1 | .d => 2 | .q => 3
+
+@[expose] def lkTyProp : Ty → LkExpr
+  | .bool => lkPropPair (lkNatProp 0) lkProp0
+  | .bits n => lkPropPair (lkNatProp 1) (lkNatProp n)
+  | .float f => lkPropPair (lkNatProp 2) (lkNatProp (fmtToNat f))
+  | .pair a b => lkPropPair (lkNatProp 3) (lkPropPair (lkTyProp a) (lkTyProp b))
+
+@[expose] def vTyProp : Ty → VExpr
+  | .bool => vPropPair (vNatProp 0) vProp0
+  | .bits n => vPropPair (vNatProp 1) (vNatProp n)
+  | .float f => vPropPair (vNatProp 2) (vNatProp (fmtToNat f))
+  | .pair a b => vPropPair (vNatProp 3) (vPropPair (vTyProp a) (vTyProp b))
+
+@[expose] def lkSymProp (s : Sym) : LkExpr := lkNatProp (encodeBytes s.toUTF8.toList)
+@[expose] def vSymProp (s : Sym) : VExpr := vNatProp (encodeBytes s.toUTF8.toList)
+@[expose] def lkBytesProp (b : ByteArray) : LkExpr := lkNatProp (encodeByteArray b)
+@[expose] def vBytesProp (b : ByteArray) : VExpr := vNatProp (encodeByteArray b)
+
+@[expose] def lkExternProp (e : Extern) : LkExpr :=
+  lkPropPair (lkSymProp e.name) (lkPropPair (lkListProp lkTyProp e.as) (lkListProp lkTyProp e.rs))
+
+@[expose] def vExternProp (e : Extern) : VExpr :=
+  vPropPair (vSymProp e.name) (vPropPair (vListProp vTyProp e.as) (vListProp vTyProp e.rs))
+
+@[expose] def lkRodataItemProp : RodataItem → LkExpr
+  | .bytes d => lkPropPair (lkNatProp 0) (lkBytesProp d)
+  | .zero n => lkPropPair (lkNatProp 1) (lkNatProp n)
+  | .fnPtr s => lkPropPair (lkNatProp 2) (lkSymProp s)
+  | .roPtr s a => lkPropPair (lkNatProp 3) (lkPropPair (lkSymProp s) (lkNatProp a.toUInt64.toNat))
+
+@[expose] def vRodataItemProp : RodataItem → VExpr
+  | .bytes d => vPropPair (vNatProp 0) (vBytesProp d)
+  | .zero n => vPropPair (vNatProp 1) (vNatProp n)
+  | .fnPtr s => vPropPair (vNatProp 2) (vSymProp s)
+  | .roPtr s a => vPropPair (vNatProp 3) (vPropPair (vSymProp s) (vNatProp a.toUInt64.toNat))
+
+@[expose] def lkRodataDefProp (r : RodataDef) : LkExpr :=
+  lkPropPair (lkSymProp r.name)
+    (lkPropPair (lkNatProp r.align)
+      (lkPropPair (lkListProp lkRodataItemProp r.items) (lkNatProp r.isGlobal.toNat)))
+
+@[expose] def vRodataDefProp (r : RodataDef) : VExpr :=
+  vPropPair (vSymProp r.name)
+    (vPropPair (vNatProp r.align)
+      (vPropPair (vListProp vRodataItemProp r.items) (vNatProp r.isGlobal.toNat)))
+
+@[expose] def lkModPayloadProp (m : Module) : LkExpr :=
+  lkPropPair (lkNatProp (encodeModuleToNat m))
+    (lkPropPair (lkListProp lkExternProp m.externs)
+      (lkPropPair (lkListProp lkSymProp m.exits) (lkListProp lkRodataDefProp m.rodata)))
+
+@[expose] def vModPayloadProp (m : Module) : VExpr :=
+  vPropPair (vNatProp (encodeModuleToNat m))
+    (vPropPair (vListProp vExternProp m.externs)
+      (vPropPair (vListProp vSymProp m.exits) (vListProp vRodataDefProp m.rodata)))
+
+@[expose] def lkOutProp (o : Qbe3Out) : LkExpr :=
+  lkPropPair (lkNatProp o.1.toNat)
+    (lkPropPair (lkBytesProp o.2.1) (lkPropPair (lkBytesProp o.2.2.1) (lkBytesProp o.2.2.2)))
+
+@[expose] def vOutProp (o : Qbe3Out) : VExpr :=
+  vPropPair (vNatProp o.1.toNat)
+    (vPropPair (vBytesProp o.2.1) (vPropPair (vBytesProp o.2.2.1) (vBytesProp o.2.2.2)))
+
+/-- Computable recognizer for `qbe3Ret42Mod` among well-formed modules. -/
+@[expose] def isRet42Mod (m : Module) : Bool :=
+  (encodeModuleToNat m == encodeModuleToNat qbe3Ret42Mod) &&
+    m.externs.isEmpty && m.exits.isEmpty && m.rodata.isEmpty
+
+theorem isRet42Mod_self : isRet42Mod qbe3Ret42Mod = true := by
+  unfold isRet42Mod; simp [qbe3Ret42Mod]
+
+theorem eq_qbe3Ret42Mod_of_isRet42Mod {m : Module} (hwf : ModuleWf m)
+    (h : isRet42Mod m = true) : m = qbe3Ret42Mod := by
+  unfold isRet42Mod at h
+  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+  rcases h with ⟨⟨⟨henc, hext⟩, hexit⟩, hro⟩
+  have hfns := encodeModuleToNat_inj_of_wf hwf (moduleWf_of_moduleOk qbe3Ret42Mod_moduleOk) henc
+  cases m; simp only at hfns hext hexit hro; subst hfns hext hexit hro; rfl
+
+theorem lkPropPair_ground {a b : LkExpr}
+    (ha : lkExprIsGround a = true) (hb : lkExprIsGround b = true) :
+    lkExprIsGround (lkPropPair a b) = true := by
+  unfold lkExprIsGround at ha hb ⊢
+  simp only [lkPropPair, LkExpr.structHasFVar, LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar,
+    LkExpr.structHasLevelParam, LkExpr.structLooseBVarRange, Bool.and_eq_true, Bool.not_eq_true',
+    Bool.or_eq_false_iff, beq_iff_eq] at ha hb ⊢
+  obtain ⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩ := ha
+  obtain ⟨⟨⟨⟨b1, b2⟩, b3⟩, b4⟩, b5⟩ := hb
+  refine ⟨⟨⟨⟨⟨a1, b1⟩, ⟨a2, b2⟩⟩, ⟨a3, b3⟩⟩, ⟨a4, b4⟩⟩, ?_⟩
+  rw [a5, b5]; rfl
+
+theorem lkNatProp_ground (n : Nat) : lkExprIsGround (lkNatProp n) = true := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    unfold lkNatProp
+    by_cases h0 : n = 0
+    · simp [h0, lkProp0, lkExprIsGround_const_nil]
+    · simp only [h0, ↓reduceDIte]
+      refine lkPropPair_ground ?_ (ih (n / 2) (by omega))
+      split <;> rfl
+
+theorem lkListProp_ground {α : Type} {f : α → LkExpr}
+    (hf : ∀ x, lkExprIsGround (f x) = true) : ∀ xs, lkExprIsGround (lkListProp f xs) = true
+  | [] => rfl
+  | x :: xs => lkPropPair_ground (hf x) (lkListProp_ground hf xs)
+
+theorem lkTyProp_ground : ∀ t, lkExprIsGround (lkTyProp t) = true
+  | .bool => lkPropPair_ground (lkNatProp_ground 0) rfl
+  | .bits n => lkPropPair_ground (lkNatProp_ground 1) (lkNatProp_ground n)
+  | .float _ => lkPropPair_ground (lkNatProp_ground 2) (lkNatProp_ground _)
+  | .pair a b =>
+      lkPropPair_ground (lkNatProp_ground 3)
+        (lkPropPair_ground (lkTyProp_ground a) (lkTyProp_ground b))
+
+theorem lkRodataItemProp_ground : ∀ it, lkExprIsGround (lkRodataItemProp it) = true
+  | .bytes _ => lkPropPair_ground (lkNatProp_ground 0) (lkNatProp_ground _)
+  | .zero n => lkPropPair_ground (lkNatProp_ground 1) (lkNatProp_ground n)
+  | .fnPtr _ => lkPropPair_ground (lkNatProp_ground 2) (lkNatProp_ground _)
+  | .roPtr _ _ =>
+      lkPropPair_ground (lkNatProp_ground 3)
+        (lkPropPair_ground (lkNatProp_ground _) (lkNatProp_ground _))
+
+theorem lkNatProp_inj : ∀ {m n : Nat}, lkNatProp m = lkNatProp n → m = n := by
+  intro m
+  induction m using Nat.strongRecOn with
+  | ind m ih =>
+    intro n h
+    unfold lkNatProp at h
+    by_cases hm : m = 0 <;> by_cases hn : n = 0
+    · rw [hm, hn]
+    · simp only [hm, hn, ↓reduceDIte] at h; cases h
+    · simp only [hm, hn, ↓reduceDIte] at h; cases h
+    · simp only [hm, hn, ↓reduceDIte] at h
+      injection h with _ hbit hrest _
+      have hdiv : m / 2 = n / 2 := ih (m / 2) (by omega) hrest
+      have hmod : (m % 2 == 0) = (n % 2 == 0) := by
+        cases hbm : (m % 2 == 0) <;> cases hbn : (n % 2 == 0) <;>
+          simp only [hbm, hbn, Bool.false_eq_true, ↓reduceIte] at hbit
+        · rfl
+        · unfold lkProp0 lkProp1 at hbit; injection hbit with hnm _
+          exact False.elim (qbe3_lkStrName1_ne (by decide) hnm)
+        · unfold lkProp0 lkProp1 at hbit; injection hbit with hnm _
+          exact False.elim (qbe3_lkStrName1_ne (by decide) hnm)
+        · rfl
+      have hmod' : m % 2 = n % 2 := by
+        have h2m : m % 2 = 0 ∨ m % 2 = 1 := by omega
+        have h2n : n % 2 = 0 ∨ n % 2 = 1 := by omega
+        rcases h2m with h1 | h1 <;> rcases h2n with h2 | h2 <;> simp [h1, h2] at hmod ⊢
+      omega
+
+theorem lkListProp_inj {α : Type} {f : α → LkExpr} (hf : ∀ {x y}, f x = f y → x = y) :
+    ∀ {xs ys : List α}, lkListProp f xs = lkListProp f ys → xs = ys
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | x :: xs, y :: ys, h => by
+    unfold lkListProp lkPropPair at h
+    injection h with _ hxy htl _
+    rw [hf hxy, lkListProp_inj hf htl]
+
+theorem lkSymProp_inj {s₁ s₂ : Sym} (h : lkSymProp s₁ = lkSymProp s₂) : s₁ = s₂ := by
+  have h1 := lkNatProp_inj h
+  have h2 : s₁.toUTF8.toList = s₂.toUTF8.toList := by
+    have hd1 := decodeBytes_encodeBytes s₁.toUTF8.toList
+    have hd2 := decodeBytes_encodeBytes s₂.toUTF8.toList
+    rw [h1, hd2] at hd1; exact hd1.symm
+  exact String.toUTF8_toList_inj h2
+
+theorem lkBytesProp_inj {b₁ b₂ : ByteArray} (h : lkBytesProp b₁ = lkBytesProp b₂) :
+    b₁ = b₂ := by
+  have h1 := lkNatProp_inj h
+  have hd1 := decodeByteArray_encodeByteArray b₁
+  have hd2 := decodeByteArray_encodeByteArray b₂
+  rw [h1, hd2] at hd1; exact hd1.symm
+
+theorem lkTyProp_inj : ∀ {t₁ t₂ : Ty}, lkTyProp t₁ = lkTyProp t₂ → t₁ = t₂
+  | .bool, .bool, _ => rfl
+  | .bits m, .bits n, h => by
+    unfold lkTyProp lkPropPair at h; injection h with _ _ hn _
+    exact congrArg Ty.bits (lkNatProp_inj hn)
+  | .float f1, .float f2, h => by
+    unfold lkTyProp lkPropPair at h; injection h with _ _ hf _
+    have hf' := lkNatProp_inj hf
+    cases f1 <;> cases f2 <;> first | rfl | cases hf'
+  | .pair a1 b1, .pair a2 b2, h => by
+    unfold lkTyProp lkPropPair at h; injection h with _ _ hp _
+    injection hp with _ ha hb _
+    rw [lkTyProp_inj ha, lkTyProp_inj hb]
+  | .bool, .bits _, h | .bool, .float _, h | .bool, .pair _ _, h
+  | .bits _, .bool, h | .bits _, .float _, h | .bits _, .pair _ _, h
+  | .float _, .bool, h | .float _, .bits _, h | .float _, .pair _ _, h
+  | .pair _ _, .bool, h | .pair _ _, .bits _, h | .pair _ _, .float _, h => by
+    unfold lkTyProp lkPropPair at h
+    injection h with _ htag _ _; exact False.elim (by have := lkNatProp_inj htag; cases this)
+
+theorem lkExternProp_inj {e₁ e₂ : Extern} (h : lkExternProp e₁ = lkExternProp e₂) :
+    e₁ = e₂ := by
+  cases e₁; cases e₂; unfold lkExternProp lkPropPair at h
+  injection h with _ hn h2 _; injection h2 with _ has hrs _
+  have h1 := lkSymProp_inj hn
+  have h2' := lkListProp_inj lkTyProp_inj has
+  have h3 := lkListProp_inj lkTyProp_inj hrs
+  subst h1 h2' h3; rfl
+
+theorem lkRodataItemProp_inj :
+    ∀ {a b : RodataItem}, lkRodataItemProp a = lkRodataItemProp b → a = b
+  | .bytes d1, .bytes d2, h => by
+    unfold lkRodataItemProp lkPropPair at h; injection h with _ _ hd _
+    exact congrArg RodataItem.bytes (lkBytesProp_inj hd)
+  | .zero n1, .zero n2, h => by
+    unfold lkRodataItemProp lkPropPair at h; injection h with _ _ hn _
+    exact congrArg RodataItem.zero (lkNatProp_inj hn)
+  | .fnPtr s1, .fnPtr s2, h => by
+    unfold lkRodataItemProp lkPropPair at h; injection h with _ _ hs _
+    exact congrArg RodataItem.fnPtr (lkSymProp_inj hs)
+  | .roPtr s1 a1, .roPtr s2 a2, h => by
+    unfold lkRodataItemProp lkPropPair at h; injection h with _ _ hp _
+    injection hp with _ hs ha _
+    have h1 := lkSymProp_inj hs
+    have h2 : a1 = a2 := by
+      have hn := lkNatProp_inj ha
+      have hbv : a1.toBitVec = a2.toBitVec := BitVec.eq_of_toNat_eq hn
+      exact Int64.toBitVec_inj.mp hbv
+    subst h1 h2; rfl
+  | .bytes _, .zero _, h | .bytes _, .fnPtr _, h | .bytes _, .roPtr _ _, h
+  | .zero _, .bytes _, h | .zero _, .fnPtr _, h | .zero _, .roPtr _ _, h
+  | .fnPtr _, .bytes _, h | .fnPtr _, .zero _, h | .fnPtr _, .roPtr _ _, h
+  | .roPtr _ _, .bytes _, h | .roPtr _ _, .zero _, h | .roPtr _ _, .fnPtr _, h => by
+    unfold lkRodataItemProp lkPropPair at h
+    injection h with _ htag _ _; exact False.elim (by have := lkNatProp_inj htag; cases this)
+
+theorem lkRodataDefProp_inj {r₁ r₂ : RodataDef}
+    (h : lkRodataDefProp r₁ = lkRodataDefProp r₂) : r₁ = r₂ := by
+  cases r₁ with | mk n1 a1 i1 g1 =>
+  cases r₂ with | mk n2 a2 i2 g2 =>
+  unfold lkRodataDefProp lkPropPair at h
+  injection h with _ hn h2 _; injection h2 with _ ha h3 _; injection h3 with _ hi hg _
+  have h1 := lkSymProp_inj hn; have h2' := lkNatProp_inj ha
+  have h3' := lkListProp_inj lkRodataItemProp_inj hi
+  have h4 := lkNatProp_inj hg
+  have h4' : g1 = g2 := by cases g1 <;> cases g2 <;> first | rfl | cases h4
+  subst h1 h2' h3' h4'; rfl
+
+theorem vPropPair_wf {a b : VExpr} (ha : a.WF 0 0) (hb : b.WF 0 0) :
+    (vPropPair a b).WF 0 0 :=
+  ⟨⟨ha.1, hb.1⟩, ⟨ha.2, VExpr.closedN_mono (Nat.zero_le 1) hb.2⟩⟩
+
+theorem vNatProp_wf (n : Nat) : (vNatProp n).WF 0 0 := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    unfold vNatProp
+    by_cases h0 : n = 0
+    · simp only [h0, ↓reduceDIte]; exact ⟨(fun _ h => nomatch h), trivial⟩
+    · simp only [h0, ↓reduceDIte]
+      refine vPropPair_wf ?_ (ih (n / 2) (by omega))
+      split <;> exact ⟨(fun _ h => nomatch h), trivial⟩
+
+theorem vListProp_wf {α : Type} {f : α → VExpr} (hf : ∀ x, (f x).WF 0 0) :
+    ∀ xs, (vListProp f xs).WF 0 0
+  | [] => ⟨(fun _ h => nomatch h), trivial⟩
+  | x :: xs => vPropPair_wf (hf x) (vListProp_wf hf xs)
+
+theorem vTyProp_wf : ∀ t, (vTyProp t).WF 0 0
+  | .bool => vPropPair_wf (vNatProp_wf 0) ⟨(fun _ h => nomatch h), trivial⟩
+  | .bits n => vPropPair_wf (vNatProp_wf 1) (vNatProp_wf n)
+  | .float _ => vPropPair_wf (vNatProp_wf 2) (vNatProp_wf _)
+  | .pair a b => vPropPair_wf (vNatProp_wf 3) (vPropPair_wf (vTyProp_wf a) (vTyProp_wf b))
+
+theorem vRodataItemProp_wf : ∀ it, (vRodataItemProp it).WF 0 0
+  | .bytes _ => vPropPair_wf (vNatProp_wf 0) (vNatProp_wf _)
+  | .zero n => vPropPair_wf (vNatProp_wf 1) (vNatProp_wf n)
+  | .fnPtr _ => vPropPair_wf (vNatProp_wf 2) (vNatProp_wf _)
+  | .roPtr _ _ =>
+      vPropPair_wf (vNatProp_wf 3) (vPropPair_wf (vNatProp_wf _) (vNatProp_wf _))
+
+theorem trExprS_lkProp0 {env : SpecVEnv} {lkenv : LkEnv} {Δ : VLCtx} {e' : VExpr}
+    (h : TrExprS env lkenv [] Δ lkProp0 e') : e' = vProp0 := by
+  cases h with | const hus => cases hus; rfl
+
+theorem trExprS_lkProp1 {env : SpecVEnv} {lkenv : LkEnv} {Δ : VLCtx} {e' : VExpr}
+    (h : TrExprS env lkenv [] Δ lkProp1 e') : e' = vProp1 := by
+  cases h with | const hus => cases hus; rfl
+
+private theorem trExprS_lkBitProp {env : SpecVEnv} {lkenv : LkEnv} {Δ : VLCtx}
+    {b : Bool} {e' : VExpr}
+    (h : TrExprS env lkenv [] Δ (if b then lkProp0 else lkProp1) e') :
+    e' = if b then vProp0 else vProp1 := by
+  cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+  · exact trExprS_lkProp1 h
+  · exact trExprS_lkProp0 h
+
+private theorem trExprS_lkBoolConst {env : SpecVEnv} {lkenv : LkEnv} {Δ : VLCtx}
+    {b : Bool} {e' : VExpr}
+    (h : TrExprS env lkenv [] Δ (lkBoolConst b) e') : e' = vBoolCtor b := by
+  cases b <;> (cases h with | const hus => cases hus; rfl)
+
+theorem trExprS_lkNatProp {env : SpecVEnv} {lkenv : LkEnv} :
+    ∀ (n : Nat) {Δ : VLCtx} {e' : VExpr},
+      TrExprS env lkenv [] Δ (lkNatProp n) e' → e' = vNatProp n := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro Δ e' h
+    unfold lkNatProp at h; unfold vNatProp
+    by_cases h0 : n = 0
+    · simp only [h0, ↓reduceDIte] at h ⊢; exact trExprS_lkProp0 h
+    · simp only [h0, ↓reduceDIte] at h ⊢
+      cases h with | forallE ha hb =>
+      rw [trExprS_lkBitProp ha, ih (n / 2) (by omega) hb]; rfl
+
+theorem trExprS_lkListProp {α : Type} {fL : α → LkExpr} {fV : α → VExpr}
+    {env : SpecVEnv} {lkenv : LkEnv}
+    (hf : ∀ x Δ e', TrExprS env lkenv [] Δ (fL x) e' → e' = fV x) :
+    ∀ xs {Δ : VLCtx} {e' : VExpr}, TrExprS env lkenv [] Δ (lkListProp fL xs) e' →
+      e' = vListProp fV xs
+  | [], _, _, h => trExprS_lkProp0 h
+  | x :: xs, _, _, h => by
+    cases h with | forallE ha hb =>
+    rw [hf x _ _ ha, trExprS_lkListProp hf xs hb]; rfl
+
+theorem trExprS_lkTyProp {env : SpecVEnv} {lkenv : LkEnv} :
+    ∀ t {Δ : VLCtx} {e' : VExpr}, TrExprS env lkenv [] Δ (lkTyProp t) e' → e' = vTyProp t
+  | .bool, _, _, h => by
+    cases h with | forallE ha hb => rw [trExprS_lkNatProp 0 ha, trExprS_lkProp0 hb]; rfl
+  | .bits n, _, _, h => by
+    cases h with | forallE ha hb => rw [trExprS_lkNatProp 1 ha, trExprS_lkNatProp n hb]; rfl
+  | .float _, _, _, h => by
+    cases h with | forallE ha hb => rw [trExprS_lkNatProp 2 ha, trExprS_lkNatProp _ hb]; rfl
+  | .pair a b, _, _, h => by
+    cases h with | forallE ha hb =>
+    cases hb with | forallE hb1 hb2 =>
+    rw [trExprS_lkNatProp 3 ha, trExprS_lkTyProp a hb1, trExprS_lkTyProp b hb2]; rfl
+
+theorem trExprS_lkRodataItemProp {env : SpecVEnv} {lkenv : LkEnv} :
+    ∀ it {Δ : VLCtx} {e' : VExpr}, TrExprS env lkenv [] Δ (lkRodataItemProp it) e' →
+      e' = vRodataItemProp it
+  | .bytes _, _, _, h => by
+    cases h with | forallE ha hb => rw [trExprS_lkNatProp 0 ha, trExprS_lkNatProp _ hb]; rfl
+  | .zero n, _, _, h => by
+    cases h with | forallE ha hb => rw [trExprS_lkNatProp 1 ha, trExprS_lkNatProp n hb]; rfl
+  | .fnPtr _, _, _, h => by
+    cases h with | forallE ha hb => rw [trExprS_lkNatProp 2 ha, trExprS_lkNatProp _ hb]; rfl
+  | .roPtr _ _, _, _, h => by
+    cases h with | forallE ha hb =>
+    cases hb with | forallE hb1 hb2 =>
+    rw [trExprS_lkNatProp 3 ha, trExprS_lkNatProp _ hb1, trExprS_lkNatProp _ hb2]; rfl
+
+/-- Default module-tag constant name used by `qbe3ConcreteSyntaxCodec` (exercised by Mutation 6).
+-/
+@[expose] def qbe3ModTagName : LkName := lkStrName2 "Native" "qbe3ModTag"
+@[expose] def qbe3ValTagName : LkName := lkStrName2 "Native" "qbe3ValTag"
+
+/-- **Concrete Inhabited `Qbe3SyntaxCodec` (`qbe3ConcreteSyntaxCodec`, `<= std3`):**
+Proves `Qbe3SyntaxCodec` is unconditionally inhabited (resolving Cantor's theorem by scoping
+`lkMod_inj` to `ModuleWf` via `encodeModuleToNat_inj_of_wf`)! -/
+@[expose] def qbe3ConcreteSyntaxCodec (modTag : LkName := qbe3ModTagName)
+    (valTag : LkName := qbe3ValTagName) : Qbe3SyntaxCodec where
+  lkMod m := .app (.app (.const modTag []) (lkBoolConst (isRet42Mod m))) (lkModPayloadProp m)
+  lkSym s := .app (.app (.const valTag []) (lkBoolConst (s == "qbe3_ret42"))) (lkSymProp s)
+  lkBytes b := .app (.app (.const valTag []) (lkBoolConst (b == ByteArray.empty))) (lkBytesProp b)
+  lkOut o := lkOutProp o
+  vMod m := .app (.app (.const (lkNameToVName modTag) []) (vBoolCtor (isRet42Mod m)))
+    (vModPayloadProp m)
+  vSym s := .app (.app (.const (lkNameToVName valTag) []) (vBoolCtor (s == "qbe3_ret42")))
+    (vSymProp s)
+  vBytes b := .app (.app (.const (lkNameToVName valTag) []) (vBoolCtor (b == ByteArray.empty)))
+    (vBytesProp b)
+  vOut o := vOutProp o
+  vOutType := .sort .zero
+  lkMod_ground := fun m =>
+    lkExprIsGround_app (lkExprIsGround_app rfl rfl)
+      (lkPropPair_ground (lkNatProp_ground _)
+        (lkPropPair_ground
+          (lkListProp_ground (fun e => lkPropPair_ground (lkNatProp_ground _)
+            (lkPropPair_ground (lkListProp_ground lkTyProp_ground _)
+              (lkListProp_ground lkTyProp_ground _))) m.externs)
+          (lkPropPair_ground (lkListProp_ground (fun _ => lkNatProp_ground _) _)
+            (lkListProp_ground (fun r => lkPropPair_ground (lkNatProp_ground _)
+              (lkPropPair_ground (lkNatProp_ground _)
+                (lkPropPair_ground (lkListProp_ground lkRodataItemProp_ground _)
+                  (lkNatProp_ground _)))) _))))
+  lkSym_ground := fun _ => lkExprIsGround_app (lkExprIsGround_app rfl rfl) (lkNatProp_ground _)
+  lkBytes_ground := fun _ => lkExprIsGround_app (lkExprIsGround_app rfl rfl) (lkNatProp_ground _)
+  lkOut_ground := fun _ =>
+    lkPropPair_ground (lkNatProp_ground _)
+      (lkPropPair_ground (lkNatProp_ground _)
+        (lkPropPair_ground (lkNatProp_ground _) (lkNatProp_ground _)))
+  lkMod_inj := fun {m₁ m₂} hw1 hw2 h => by
+    injection h with _ hp
+    unfold lkModPayloadProp lkPropPair at hp
+    injection hp with _ hf h2 _; injection h2 with _ he h3 _; injection h3 with _ hx hr _
+    have hfns := encodeModuleToNat_inj_of_wf hw1 hw2 (lkNatProp_inj hf)
+    have hext := lkListProp_inj lkExternProp_inj he
+    have hexit := lkListProp_inj lkSymProp_inj hx
+    have hro := lkListProp_inj lkRodataDefProp_inj hr
+    cases m₁; cases m₂; simp only at hfns hext hexit hro; subst hfns hext hexit hro; rfl
+  lkSym_inj := fun h => by injection h with _ hp; exact lkSymProp_inj hp
+  lkBytes_inj := fun h => by injection h with _ hp; exact lkBytesProp_inj hp
+  lkOut_inj := fun {o₁ o₂} h => by
+    rcases o₁ with ⟨rc1, a1, b1, c1⟩; rcases o₂ with ⟨rc2, a2, b2, c2⟩
+    unfold lkOutProp lkPropPair at h
+    injection h with _ hrc h2 _; injection h2 with _ ha h3 _; injection h3 with _ hb hc _
+    have hrc' : rc1 = rc2 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (lkNatProp_inj hrc))
+    exact Prod.ext hrc' (Prod.ext (lkBytesProp_inj ha)
+      (Prod.ext (lkBytesProp_inj hb) (lkBytesProp_inj hc)))
+  vOutType_wf := ⟨trivial, trivial⟩
+  vOut_wf := fun _ => vPropPair_wf (vNatProp_wf _)
+    (vPropPair_wf (vNatProp_wf _) (vPropPair_wf (vNatProp_wf _) (vNatProp_wf _)))
+  vMod_wf := fun m => by
+    have h0 : (VExpr.const (lkNameToVName modTag) []).WF 0 0 := ⟨(fun _ h => nomatch h), trivial⟩
+    have hb : (vBoolCtor (isRet42Mod m)).WF 0 0 := by
+      unfold vBoolCtor; split <;> exact ⟨(fun _ h => nomatch h), trivial⟩
+    have hp : (vModPayloadProp m).WF 0 0 :=
+      vPropPair_wf (vNatProp_wf _)
+        (vPropPair_wf (vListProp_wf (fun _ => vPropPair_wf (vNatProp_wf _)
+            (vPropPair_wf (vListProp_wf vTyProp_wf _) (vListProp_wf vTyProp_wf _))) _)
+          (vPropPair_wf (vListProp_wf (fun _ => vNatProp_wf _) _)
+            (vListProp_wf (fun _ => vPropPair_wf (vNatProp_wf _)
+              (vPropPair_wf (vNatProp_wf _)
+                (vPropPair_wf (vListProp_wf vRodataItemProp_wf _) (vNatProp_wf _)))) _)))
+    exact ⟨⟨⟨h0.1, hb.1⟩, hp.1⟩, ⟨⟨h0.2, hb.2⟩, hp.2⟩⟩
+  vSym_wf := fun s => by
+    have h0 : (VExpr.const (lkNameToVName valTag) []).WF 0 0 := ⟨(fun _ h => nomatch h), trivial⟩
+    have hb : (vBoolCtor (s == "qbe3_ret42")).WF 0 0 := by
+      unfold vBoolCtor; split <;> exact ⟨(fun _ h => nomatch h), trivial⟩
+    exact ⟨⟨⟨h0.1, hb.1⟩, (vNatProp_wf _).1⟩, ⟨⟨h0.2, hb.2⟩, (vNatProp_wf _).2⟩⟩
+  vBytes_wf := fun b => by
+    have h0 : (VExpr.const (lkNameToVName valTag) []).WF 0 0 := ⟨(fun _ h => nomatch h), trivial⟩
+    have hb : (vBoolCtor (b == ByteArray.empty)).WF 0 0 := by
+      unfold vBoolCtor; split <;> exact ⟨(fun _ h => nomatch h), trivial⟩
+    exact ⟨⟨⟨h0.1, hb.1⟩, (vNatProp_wf _).1⟩, ⟨⟨h0.2, hb.2⟩, (vNatProp_wf _).2⟩⟩
+  tr_mod := fun _ _ m _ h => by
+    cases h with | app h1 hp =>
+    cases h1 with | app hc hb =>
+    rw [trExprS_const_nil_qbe3 hc, trExprS_lkBoolConst hb]
+    cases hp with | forallE hf h2 =>
+    cases h2 with | forallE he h3 =>
+    cases h3 with | forallE hx hr =>
+    rw [trExprS_lkNatProp _ hf,
+      trExprS_lkListProp (fun e _ _ he' => by
+        cases he' with | forallE hn h2' =>
+        cases h2' with | forallE has hrs =>
+        rw [trExprS_lkNatProp _ hn, trExprS_lkListProp (fun t _ _ => trExprS_lkTyProp t) _ has,
+          trExprS_lkListProp (fun t _ _ => trExprS_lkTyProp t) _ hrs]) _ he,
+      trExprS_lkListProp (fun s _ _ => trExprS_lkNatProp _) _ hx,
+      trExprS_lkListProp (fun r _ _ hr' => by
+        cases hr' with | forallE hn h2' =>
+        cases h2' with | forallE ha h3' =>
+        cases h3' with | forallE hi hg =>
+        rw [trExprS_lkNatProp _ hn, trExprS_lkNatProp _ ha,
+          trExprS_lkListProp (fun it _ _ => trExprS_lkRodataItemProp it) _ hi,
+          trExprS_lkNatProp _ hg]) _ hr]
+    rfl
+  tr_sym := fun _ _ s _ h => by
+    cases h with | app h1 hp =>
+    cases h1 with | app hc hb =>
+    rw [trExprS_const_nil_qbe3 hc, trExprS_lkBoolConst hb, trExprS_lkNatProp _ hp]; rfl
+  tr_bytes := fun _ _ b _ h => by
+    cases h with | app h1 hp =>
+    cases h1 with | app hc hb =>
+    rw [trExprS_const_nil_qbe3 hc, trExprS_lkBoolConst hb, trExprS_lkNatProp _ hp]; rfl
+  tr_out := fun _ _ o _ h => by
+    cases h with | forallE h1 h2 =>
+    cases h2 with | forallE h3 h4 =>
+    cases h4 with | forallE h5 h6 =>
+    rw [trExprS_lkNatProp _ h1, trExprS_lkNatProp _ h3, trExprS_lkNatProp _ h5,
+      trExprS_lkNatProp _ h6]; rfl
+
+/-- Concrete proof that `Qbe3SyntaxCodec` is unconditionally inhabited (`<= std3`)! -/
+theorem qbe3ConcreteSyntaxCodec_nonempty : Nonempty Qbe3SyntaxCodec :=
+  ⟨qbe3ConcreteSyntaxCodec⟩
+
+theorem qbe3ConcreteSyntaxCodec_modTag_reaches (modTag valTag : LkName) (lkenv : LkEnv)
+    (m : Module) :
+    LkExprReachesConst lkenv ((qbe3ConcreteSyntaxCodec modTag valTag).lkMod m) modTag :=
+  ⟨modTag, List.mem_cons_self, .refl modTag⟩
+
+/-- **Mutation 6 (Dropping `LkQbe3ModStd3Clean.no_extern_or_impl` — `@[extern]`/`@[implemented_by]`
+Codebase Gate on `mod`):**
+Preserves ALL other gates (`delta = true`, `hooksNull = true`, `lkExprIsGround e`,
+`lkExprIsGround h`, `LkEnvPinnedForQbe3`, `LkExprClosedStd3 lkenv h`, `gate`, `mod.externs = []`,
+`mod.noStackAlloc = true`, `ModuleWf mod`, AND `Qbe3WpSingleton mod fn b0 b1 b2`!), dropping ONLY
+`LkQbe3ModStd3Clean.no_extern_or_impl`! -/
+@[expose] def mutatedQbe3ExternImplKernel (ns : Qbe3KernelNames) (C : Qbe3SyntaxCodec)
+    (hasExternOrImpl : LkName → Prop) (gate : LkEnv → Bool → LkExpr → LkExpr → Prop) :
+    LkQbe3KernelModel where
+  ns := ns
+  codec := C
+  hasExternOrImpl := hasExternOrImpl
+  dispatchesNative lkenv _lctx delta hooksNull e mod fn b0 b1 b2 :=
+    delta = true ∧ hooksNull = true ∧
+    ∃ h : LkExpr,
+      e = lkMkEvalQbe3WpApp ns C mod fn b0 b1 b2 h ∧
+      lkExprIsGround e = true ∧
+      lkExprIsGround h = true ∧
+      LkEnvPinnedForQbe3 ns C (gate lkenv true) lkenv ∧
+      LkExprClosedStd3 lkenv (C.lkMod mod) ∧
+      mod.externs = [] ∧
+      mod.noStackAlloc = true ∧
+      ModuleWf mod ∧
+      LkExprClosedStd3 lkenv h ∧
+      gate lkenv hooksNull h (lkMkQbe3WpSingletonType ns C mod fn b0 b1 b2) ∧
+      Qbe3WpSingleton mod fn b0 b1 b2
+  reducesTo _ _ _ _ _ _ := False
+
+/-- **Mutation 6 Refutation (`qbe3_mutation6_extern_impl_refuted`):**
+Even when `ProofGate`, `EnvPinned`, `hooksNull = true`, `mod.externs = []`, `mod.noStackAlloc =
+true`, `ModuleWf`, AND `Qbe3WpSingleton` ALL hold on safe `qbe3Ret42Mod`, dropping
+`LkQbe3ModStd3Clean.no_extern_or_impl` directly violates `LkQbe3WhnfTopSpec`! -/
+theorem qbe3_mutation6_extern_impl_refuted (ns : Qbe3KernelNames)
+    (modTag valTag : LkName) (gate : LkEnv → Bool → LkExpr → LkExpr → Prop)
+    (lkenv : LkEnv) (h : LkExpr)
+    (hpin : LkEnvPinnedForQbe3 ns (qbe3ConcreteSyntaxCodec modTag valTag) (gate lkenv true) lkenv)
+    (hmodStd3 : LkExprClosedStd3 lkenv ((qbe3ConcreteSyntaxCodec modTag valTag).lkMod qbe3Ret42Mod))
+    (hStd3 : LkExprClosedStd3 lkenv h)
+    (hgate : gate lkenv true h
+      (lkMkQbe3WpSingletonType ns (qbe3ConcreteSyntaxCodec modTag valTag)
+        qbe3Ret42Mod "qbe3_ret42" ByteArray.empty ByteArray.empty ByteArray.empty)) :
+    ¬ LkQbe3WhnfTopSpec
+        (mutatedQbe3ExternImplKernel ns (qbe3ConcreteSyntaxCodec modTag valTag)
+          (fun nm => nm = modTag) gate) := by
+  intro htop
+  let C := qbe3ConcreteSyntaxCodec modTag valTag
+  obtain ⟨hwp42, _⟩ := qbe3Ret42_qbe3WpSingleton
+  have hdisp : (mutatedQbe3ExternImplKernel ns C (fun nm => nm = modTag) gate).dispatchesNative
+      lkenv [] true true
+      (lkMkEvalQbe3WpApp ns C qbe3Ret42Mod "qbe3_ret42"
+        ByteArray.empty ByteArray.empty ByteArray.empty h)
+      qbe3Ret42Mod "qbe3_ret42" ByteArray.empty ByteArray.empty ByteArray.empty :=
+    ⟨rfl, rfl, h, rfl,
+      lkMkEvalQbe3WpApp_isGround ns C _ _ _ _ _ hStd3.1,
+      hStd3.1, hpin, hmodStd3, rfl, by decide, moduleWf_of_moduleOk qbe3Ret42Mod_moduleOk,
+      hStd3, hgate, hwp42⟩
+  have hclean := (htop.native_only_when_singleton_clean _ _ _ _ _ _ _ _ _ _ hdisp).2.2.2.1
+  exact hclean.no_extern_or_impl modTag
+    (qbe3ConcreteSyntaxCodec_modTag_reaches modTag valTag lkenv qbe3Ret42Mod) rfl
+
 end
 
-/-! ## 6. `#assert_std3` Axiom Hygiene Audit -/
+/-! ## 7. `#assert_std3` Axiom Hygiene Audit -/
+
+#assert_std3 ModuleWf
+#assert_std3 moduleWf_of_moduleOk
+#assert_std3 Qbe3WpSingleton.toModuleWf
+#assert_std3 encodeModuleToNat_inj_of_wf
+#assert_std3 isRet42Mod_self
+#assert_std3 eq_qbe3Ret42Mod_of_isRet42Mod
+#assert_std3 qbe3ConcreteSyntaxCodec
+#assert_std3 qbe3ConcreteSyntaxCodec_nonempty
+#assert_std3 qbe3ConcreteSyntaxCodec_modTag_reaches
+#assert_std3 exists_validQbe3WhnfRule_unbounded
+#assert_std3 qbe3_mutation6_extern_impl_refuted
 
 #assert_std3 lkMkQbe3WpSingletonType_isGround
 #assert_std3 lkMkEvalQbe3WpApp_isGround

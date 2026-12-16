@@ -24,14 +24,14 @@ determinism and `Qbe3WpSingleton` bridge lifting `evalQbe3Wp` to IEEE-754 floati
 (including all `NumOpt` `bwen*` `f64`/`v4f64`/`v8f64` procedures) **without** requiring `opsDet =
 true` and **without** modifying any locked `NumOpt` or `Qbe3Wp` files:
 
-1. **Exact Per-Operand Determinism (`opCodeDetAt`, ALL 67 `OpCode`s):**
-   - Strictly generalizes `NvKit.opCodeIsDet`: ALL 52 non-float opcodes plus the 5 unconditionally
+1. **Exact Per-Operand Determinism (`opCodeDetAt`, ALL 76 `OpCode`s):**
+   - Strictly generalizes `NvKit.opCodeIsDet`: ALL 61 non-float opcodes plus the 5 unconditionally
      deterministic float opcodes (`fneg`, `fabs`, `fcmp`, `uitofp`, `sitofp`) are ALWAYS
      deterministic (`true`), while the 10 NaN/range-sensitive opcodes (`fadd`, `fsub`, `fmul`,
      `fdiv`, `ffma`, `fsqrt`, `fcvt`, `vfcvt`, `fptoui`, `fptosi`) are deterministic whenever
      `opCodeDetAt c args = true` (no NaN leaf / in-range truncation).
    - `opCode_wp_of_detAt`: `opCodeDetAt c args = true → c.eval? args = some res → post res →
-     c.wp args post` for ALL 67 `OpCode`s!
+     c.wp args post` for ALL 76 `OpCode`s!
 2. **NaN-Free Deterministic-Trace Interpreter (`interpFlatDet`, `specInterpFlatDet`) &
    `moduleOk_orRunDet` (`0` `opsDet` required!):**
    - `moduleOk_orRunDet`: for ANY closed `ModuleOk Γ M` (including every `f64`/`v4f64`/`v8f64`
@@ -73,7 +73,7 @@ open LeanQbe.T
   if !bad.isEmpty then
     throwError "Qbe3WpFloatDet leaked forbidden imports: {bad.toList}"
 
-/-! ## 1. Exact Per-Operand Determinism (`opCodeDetAt`) for ALL 67 `OpCode`s -/
+/-! ## 1. Exact Per-Operand Determinism (`opCodeDetAt`) for ALL 76 `OpCode`s -/
 
 /-- True iff unary float op `op` produces no NaN on any `.float` leaf of `t`. -/
 @[expose] public def floatNoNaN1
@@ -132,7 +132,7 @@ open LeanQbe.T
   | some z => decide (-(2 ^ (n - 1) : Int) ≤ z ∧ z < (2 ^ (n - 1) : Int))
   | none => false
 
-/-- Exact per-operand determinism predicate across ALL 67 `OpCode`s. -/
+/-- Exact per-operand determinism predicate across ALL 76 `OpCode`s. -/
 @[expose] public def opCodeDetAt : {sig rs : List Ty} → OpCode sig rs → Tup Val sig → Bool
   | _, _, .fadd t, (a, b, ()) => floatNoNaN2 Float.Model.UnpackedFloat.add t a b
   | _, _, .fsub t, (a, b, ()) => floatNoNaN2 Float.Model.UnpackedFloat.sub t a b
@@ -290,7 +290,7 @@ private theorem convertFloatTree_of_noNaN :
   | .pair _ _, .bool, _, _, _, hp | .pair _ _, .bits _, _, _, _, hp
   | .pair _ _, .float _, _, _, _, hp => hp
 
-/-- **All-67-OpCode Completeness (`opCode_wp_of_detAt`):**
+/-- **All-76-OpCode Completeness (`opCode_wp_of_detAt`):**
 For EVERY `OpCode` (including ALL 15 float opcodes!), whenever `opCodeDetAt c args = true` and
 `c.eval? args = some res`, `post res` implies `c.wp args post`! -/
 public theorem opCode_wp_of_detAt :

@@ -7,6 +7,8 @@ module
 import LeanQbe.T.Exec.Abi
 import LeanQbe.T.Native.Qbe3WpFloatDet
 import LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelSound
+import LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelWitness
+import LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelWitnessLk
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
@@ -41,6 +43,8 @@ open LeanQbe.T
 open LeanQbe.T.Exec
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelSound
+open LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelWitness
+open LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelWitnessLk
 
 /-! ## 1. Compile-Time Arch-Isolation Guard (`0` X64 / Arm64 / Vll Imports) -/
 
@@ -168,6 +172,19 @@ open Lean LeanQbeTest.T.Common.AxiomAudit in
   , ``qbe3_mutation4_no_singleton_det_refuted
   , ``qbe3_mutation5_hooks_reentrant_refuted
   , ``qbe3_mutation6_mod_extern_refuted
+  , ``qbe3_mutation6_extern_impl_refuted
+  , ``qbe3ConcreteSyntaxCodec
+  , ``qbe3ConcreteSyntaxCodec_nonempty
+  , ``exists_validQbe3WhnfRule_unbounded
+  , ``nv_envQbe3Witness_wfStd3B8
+  , ``nv_envQbe3Witness_wfStd3StdHooks
+  , ``nv_envQbe3Witness_faithful_bounded8
+  , ``nv_envQbe3Witness_faithful_unbounded
+  , ``nv_lkenvQbe3Witness_pinned_bounded8
+  , ``nv_lkenvQbe3Witness_pinned_unbounded
+  , ``nv_qbe3Ret42_proofGate_accept
+  , ``nv_qbe3BadOob_and_f64Nan_rejected
+  , ``nv_qbe3_mutation6_extern_impl_refuted
   , ``test_numopt_buf2_abi_in2Scr1
   , ``test_buf2Work_f64_proc_returns
   , ``test_buf2Out_f64_proc_returns
