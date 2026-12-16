@@ -294,7 +294,8 @@ theorem lk_ro_const_proof_fastpath_wp (Γ : Env)
                 sym => fsteps; ftactic =>
                   refine wp_call_m hIsPtr hIpM h7 fun ⟨ipv, ⟨⟩⟩ m8 h8 => ?_
                   dsimp only at h8 ⊢
-                  by_cases hipv : ipv = 0#32; · rw [ite_eq_left hipv] at h8; subst hipv; sym => fsteps
+                  by_cases hipv : ipv = 0#32
+                  · rw [ite_eq_left hipv] at h8; subst hipv; sym => fsteps
                   rw [ite_eq_right hipv] at h8; sym => fsteps; ftactic =>
                     refine wp_call_m hCget hCgM h8 fun ⟨cval, ⟨⟩⟩ m9 h9 => ?_
                     sym => fsteps; ftactic =>
@@ -359,6 +360,34 @@ structure LkRoCachedStd3EnvOk (Γ : Env) (D : LkRoCachedStd3Specs) : Prop where
   hEnq : Γ.Has "lk_ro_enqueue_cinfo_names" D.S_enq
   hPush : Γ.Has "lk_ro_push_cinfo_exprs" D.S_push
 
+/-- Scan-tail CPS spec for one constant in `lk_ro_check_expr_std3_cached`. -/
+@[expose] def lkRoCachedBfsScanSpec (D : LkRoCachedStd3Specs)
+    (sc dm stepsNext : BitVec 64) (m : Mem 64) (Q : Post [i32])
+    (kNext : BitVec 64 → Mem 64 → Prop) : Prop :=
+  lkCps D.S_scan (sc, dm, stepsNext, ()) (fun (steps2, ()) m7 =>
+    ∃ (esp2 : BitVec 64) (Re2 : Mem 64 → Prop),
+      (cell64 (sc + 16#64) esp2 ⋆ Re2) m7 ∧
+      if esp2 ≠ 0#64 then Q (0#32, ()) m7 else kNext steps2 m7) m
+
+/-- Enqueue-push-scan CPS spec for one non-clean constant in `lk_ro_check_expr_std3_cached`. -/
+@[expose] def lkRoCachedBfsEnqSpec (D : LkRoCachedStd3Specs)
+    (sc stk exprCap vis visCap ci stepsNext : BitVec 64) (m : Mem 64) (Q : Post [i32])
+    (kNext : BitVec 64 → Mem 64 → Prop) : Prop :=
+  lkCps D.S_enq (ci, vis, visCap, sc + 40#64, ()) (fun (eok, ()) m1 =>
+    if eok = 0#32 then Q (0#32, ()) m1
+    else ∃ (oldSp : BitVec 64) (Rsp : Mem 64 → Prop),
+      (cell64 (sc + 16#64) oldSp ⋆ Rsp) m1 ∧
+      ∀ m2, (cell64 (sc + 16#64) 0#64 ⋆ Rsp) m2 →
+        lkCps D.S_push (ci, stk, exprCap, sc + 16#64, ()) (fun (pok, ()) m3 =>
+          if pok = 0#32 then Q (0#32, ()) m3
+          else lkCps D.S_cget (ci, 0#32, ()) (fun (v, ()) m4 =>
+            lkCps D.S_cget (v, 0#32, ()) (fun (cval, ()) m5 =>
+              lkCps D.S_cget (cval, 1#32, ()) (fun (lps, ()) m6 =>
+                let dm := if lps = 1#64 then 0x00000F0000000000#64
+                  else 0x0000070000000000#64
+                lkRoCachedBfsScanSpec D sc dm stepsNext m6 Q kNext)
+              m5) m4) m3) m2) m
+
 /-- Leaf-pruned BFS loop CPS spec for `lk_ro_check_expr_std3_cached`. -/
 @[expose] def lkRoCachedBfsLoopSpec (D : LkRoCachedStd3Specs)
     (env sc lkEnvPtr stk exprCap vis visCap maxSteps pathBuf : BitVec 64) :
@@ -388,26 +417,11 @@ structure LkRoCachedStd3EnvOk (Γ : Env) (D : LkRoCachedStd3Specs) : Prop where
             else lkCps D.S_safe (ci, ()) (fun (sf, ()) mS =>
               if sf = 0#32 then Q (0#32, ()) mS
               else lkCps D.S_tag (ci, ()) (fun (ciTag, ()) mT =>
+                let kNext (steps2 : BitVec 64) (m7 : Mem 64) : Prop :=
+                  lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk exprCap vis visCap maxSteps pathBuf
+                    fuel steps2 (vh + 1#64) m7 Q
                 let kEnq (mE : Mem 64) : Prop :=
-                  lkCps D.S_enq (ci, vis, visCap, sc + 40#64, ()) (fun (eok, ()) m1 =>
-                    if eok = 0#32 then Q (0#32, ()) m1
-                    else ∃ (oldSp : BitVec 64) (Rsp : Mem 64 → Prop),
-                      (cell64 (sc + 16#64) oldSp ⋆ Rsp) m1 ∧
-                      ∀ m2, (cell64 (sc + 16#64) 0#64 ⋆ Rsp) m2 →
-                        lkCps D.S_push (ci, stk, exprCap, sc + 16#64, ()) (fun (pok, ()) m3 =>
-                          if pok = 0#32 then Q (0#32, ()) m3
-                          else lkCps D.S_cget (ci, 0#32, ()) (fun (v, ()) m4 =>
-                            lkCps D.S_cget (v, 0#32, ()) (fun (cval, ()) m5 =>
-                              lkCps D.S_cget (cval, 1#32, ()) (fun (lps, ()) m6 =>
-                                let dm := if lps = 1#64 then 0x00000F0000000000#64
-                                  else 0x0000070000000000#64
-                                lkCps D.S_scan (sc, dm, steps + 1#64, ()) (fun (steps2, ()) m7 =>
-                                  ∃ (esp2 : BitVec 64) (Re2 : Mem 64 → Prop),
-                                    (cell64 (sc + 16#64) esp2 ⋆ Re2) m7 ∧
-                                    if esp2 ≠ 0#64 then Q (0#32, ()) m7
-                                    else lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk exprCap vis
-                                      visCap maxSteps pathBuf fuel steps2 (vh + 1#64) m7 Q)
-                                m6) m5) m4) m3) m2) mE
+                  lkRoCachedBfsEnqSpec D sc stk exprCap vis visCap ci (steps + 1#64) mE Q kNext
                 if ciTag = 0#32 then
                   lkCps D.S_std3Ax (nm, ()) (fun (axOk, ()) mA =>
                     if axOk = 0#32 then Q (0#32, ()) mA else kEnq mA) mT
@@ -417,6 +431,39 @@ structure LkRoCachedStd3EnvOk (Γ : Env) (D : LkRoCachedStd3Specs) : Prop where
                 else lkCps D.S_stdQ (nm, ()) (fun (isQ, ()) mQ =>
                   if isQ ≠ 0#32 then Q (0#32, ()) mQ else kEnq mQ) mT) mS) mF) mCl) m
 
+/-- BFS-entry CPS spec for `lk_ro_check_expr_std3_cached` after the O(1) `.const` fast path. -/
+@[expose] def lkRoCachedBfsEntrySpec (D : LkRoCachedStd3Specs)
+    (env proofO sc lkEnvPtr : BitVec 64) (mB : Mem 64) (Q : Post [i32]) : Prop :=
+  lkCps D.S_isPtr (env, ()) (fun (ipe, ()) m1 =>
+    if ipe = 0#32 ∨ sc = 0#64 then Q (0#32, ()) m1
+    else ∃ (stk eCap vis vCap maxS pBuf pCap : BitVec 64) (R0 : Mem 64 → Prop),
+      (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
+       cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
+       cell64 (sc + 56#64) pBuf ⋆ cell64 (sc + 64#64) pCap ⋆ R0) m1 ∧
+      if stk = 0#64 ∨ eCap = 0#64 ∨ vis = 0#64 ∨ vCap = 0#64 ∨ pBuf = 0#64 ∨
+          pCap.ult 64#64 = true then Q (0#32, ()) m1
+      else lkCps D.S_isPtr (proofO, ()) (fun (ip2, ()) m2 =>
+        if ip2 = 0#32 then Q (0#32, ()) m2
+        else lkCps D.S_isGnd (proofO, ()) (fun (ig2, ()) m3 =>
+          if ig2 = 0#32 then Q (0#32, ()) m3
+          else ∃ (oldE oldSp oldVl : BitVec 64) (Rw : Mem 64 → Prop),
+            (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
+             cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
+             cell64 (sc + 56#64) pBuf ⋆ cell64 stk oldE ⋆
+             cell64 (sc + 16#64) oldSp ⋆ cell64 (sc + 40#64) oldVl ⋆ Rw) m3 ∧
+            ∀ m4,
+              (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
+               cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
+               cell64 (sc + 56#64) pBuf ⋆ cell64 stk proofO ⋆
+               cell64 (sc + 16#64) 1#64 ⋆ cell64 (sc + 40#64) 0#64 ⋆ Rw) m4 →
+              lkCps D.S_scan (sc, 0x00000F0000000000#64, 0#64, ()) (fun (steps0, ()) m5 =>
+                ∃ (esp : BitVec 64) (Re : Mem 64 → Prop),
+                  (cell64 (sc + 16#64) esp ⋆ Re) m5 ∧
+                  if esp ≠ 0#64 then Q (0#32, ()) m5
+                  else ∃ fuel : Nat,
+                    lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk eCap vis vCap maxS pBuf
+                      fuel steps0 0#64 m5 Q) m4) m2) m1) mB
+
 /-- Full CPS contract for `lk_ro_check_expr_std3_cached(env, proof_o, sc, lk_env_ptr)`:
 delegates to `lk_ro_check_expr_std3` if `lk_env_ptr == 0`, short-circuits in O(1) on clean
 ground `.const c []`, and otherwise runs the leaf-pruned BFS loop! -/
@@ -425,36 +472,7 @@ ground `.const c []`, and otherwise runs the leaf-pruned BFS loop! -/
   fun (env, proofO, sc, lkEnvPtr, ()) m Q _ =>
     if lkEnvPtr = 0#64 then lkCps D.S_fb (env, proofO, sc, ()) Q m
     else
-      let kBfs (mB : Mem 64) : Prop :=
-        lkCps D.S_isPtr (env, ()) (fun (ipe, ()) m1 =>
-          if ipe = 0#32 ∨ sc = 0#64 then Q (0#32, ()) m1
-          else ∃ (stk eCap vis vCap maxS pBuf pCap : BitVec 64) (R0 : Mem 64 → Prop),
-            (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
-             cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
-             cell64 (sc + 56#64) pBuf ⋆ cell64 (sc + 64#64) pCap ⋆ R0) m1 ∧
-            if stk = 0#64 ∨ eCap = 0#64 ∨ vis = 0#64 ∨ vCap = 0#64 ∨ pBuf = 0#64 ∨
-                pCap.ult 64#64 = true then Q (0#32, ()) m1
-            else lkCps D.S_isPtr (proofO, ()) (fun (ip2, ()) m2 =>
-              if ip2 = 0#32 then Q (0#32, ()) m2
-              else lkCps D.S_isGnd (proofO, ()) (fun (ig2, ()) m3 =>
-                if ig2 = 0#32 then Q (0#32, ()) m3
-                else ∃ (oldE oldSp oldVl : BitVec 64) (Rw : Mem 64 → Prop),
-                  (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
-                   cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
-                   cell64 (sc + 56#64) pBuf ⋆ cell64 stk oldE ⋆
-                   cell64 (sc + 16#64) oldSp ⋆ cell64 (sc + 40#64) oldVl ⋆ Rw) m3 ∧
-                  ∀ m4,
-                    (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
-                     cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
-                     cell64 (sc + 56#64) pBuf ⋆ cell64 stk proofO ⋆
-                     cell64 (sc + 16#64) 1#64 ⋆ cell64 (sc + 40#64) 0#64 ⋆ Rw) m4 →
-                    lkCps D.S_scan (sc, 0x00000F0000000000#64, 0#64, ()) (fun (steps0, ()) m5 =>
-                      ∃ (esp : BitVec 64) (Re : Mem 64 → Prop),
-                        (cell64 (sc + 16#64) esp ⋆ Re) m5 ∧
-                        if esp ≠ 0#64 then Q (0#32, ()) m5
-                        else ∃ fuel : Nat,
-                          lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk eCap vis vCap maxS pBuf
-                            fuel steps0 0#64 m5 Q) m4) m2) m1) mB
+      let kBfs (mB : Mem 64) : Prop := lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr mB Q
       lkCps D.S_isPtr (proofO, ()) (fun (ip0, ()) m0 =>
         if ip0 = 0#32 then kBfs m0
         else lkCps D.S_isGnd (proofO, ()) (fun (ig0, ()) m1 =>
@@ -466,6 +484,195 @@ ground `.const c []`, and otherwise runs the leaf-pruned BFS loop! -/
               else lkCps D.S_cget (proofO, 0#32, ()) (fun (cnm0, ()) m4 =>
                 lkCps D.S_clean (lkEnvPtr, cnm0, ()) (fun (cl0, ()) m5 =>
                   if cl0 ≠ 0#64 then Q (1#32, ()) m5 else kBfs m5) m4) m3) m2) m1) m0) m
+
+private theorem lk_ro_check_expr_std3_cached_enq_wp (Γ : Env) (D : LkRoCachedStd3Specs)
+    (hE : LkRoCachedStd3EnvOk Γ D)
+    {sc stk eCap vis vCap ci stepsNext vhNext : BitVec 64} {mE : Mem 64}
+    {Q : Post [i32]} {X : XPost} {kNext : BitVec 64 → Mem 64 → Prop}
+    {L : Cont [i64, i64]} {okE okP okSp okLp}
+    (hEnq : lkRoCachedBfsEnqSpec D sc stk eCap vis vCap ci stepsNext mE Q kNext)
+    (hCont : ∀ steps2 m7, kNext steps2 m7 → L (steps2, vhNext, ()) m7) :
+    wp Γ Q X
+      (.let_ (ts := [i64])
+        { sig := [i64, i64], code := OpCode.add i64, args := (.var sc, .imm 40, ()) } fun p49 =>
+       .call "lk_ro_enqueue_cinfo_names" (as := [i64, i64, i64, i64]) (bs := [i32])
+        (.var ci, .var vis, .var vCap, .var p49.1, ()) fun p50 =>
+       .let_ (ts := [Ty.bool])
+        { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool okE,
+          args := (.var p50.1, .imm 0, ()) } fun p51 =>
+       .jnz (.var p51.1) (.ret (.imm 0, ()))
+       (.let_ (ts := [i64])
+         { sig := [i64, i64], code := OpCode.add i64, args := (.var sc, .imm 16, ()) } fun p52 =>
+        .store (t := i64) (.imm 0) (.var p52.1)
+        (.let_ (ts := [i64])
+          { sig := [i64, i64], code := OpCode.add i64, args := (.var sc, .imm 16, ()) } fun p53 =>
+         .call "lk_ro_push_cinfo_exprs" (as := [i64, i64, i64, i64]) (bs := [i32])
+          (.var ci, .var stk, .var eCap, .var p53.1, ()) fun p54 =>
+         .let_ (ts := [Ty.bool])
+          { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool okP,
+            args := (.var p54.1, .imm 0, ()) } fun p55 =>
+         .jnz (.var p55.1) (.ret (.imm 0, ()))
+         (.call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+           (.var ci, .imm 0, ()) fun p56 =>
+          .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+           (.var p56.1, .imm 0, ()) fun p57 =>
+          .group (sig := [[i64]])
+            (fun _ =>
+              Blocks.cons (ts := [i64])
+                (fun p58 =>
+                  .call "lk_ro_scan_expr_stk" (as := [i64, i64, i64]) (bs := [i64])
+                   (.var sc, .var p58.1, .var stepsNext, ()) fun p59 =>
+                  .let_ (ts := [i64])
+                   { sig := [i64, i64], code := OpCode.add i64,
+                     args := (.var sc, .imm 16, ()) } fun p60 =>
+                  .load i64 (.var p60.1) fun ld =>
+                  .let_ (ts := [Ty.bool])
+                   { sig := [i64, i64], code := OpCode.cmp .ne i64 Ty.bool okSp,
+                     args := (.var ld, .imm 0, ()) } fun p61 =>
+                  .jnz (.var p61.1) (.ret (.imm 0, ()))
+                    (.jump L (.var p59.1, .var vhNext, ())))
+                Blocks.nil)
+            (fun Js =>
+              .call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+               (.var p57.1, .imm 1, ()) fun p62 =>
+              .let_ (ts := [Ty.bool])
+               { sig := [i64, i64], code := OpCode.cmp .eq i64 Ty.bool okLp,
+                 args := (.var p62.1, .imm 1, ()) } fun p63 =>
+              .jnz (.var p63.1)
+                (.jump Js.1 (.imm 0x00000F0000000000, ()))
+                (.jump Js.1 (.imm 0x0000070000000000, ()))))))) mE := by
+  dsimp only [lkRoCachedBfsEnqSpec] at hEnq
+  sym => fsteps_nogrp; ftactic =>
+    refine wp_call_m hE.hEnq hE.hEnM hEnq fun ⟨eok, ⟨⟩⟩ m1 h1 => ?_
+    dsimp only at h1 ⊢
+    by_cases heok : eok = 0#32
+    · rw [ite_eq_left heok] at h1; subst heok; clear hCont; sym => fsteps
+    rw [ite_eq_right heok] at h1; rcases h1 with ⟨oldSp, Rsp, hmsp, hk2⟩
+    sym => fsteps_nogrp; ftactic =>
+      rename_i m2 hm2
+      have h2 := hk2 m2 (by framecalc using hm2)
+      clear hmsp hk2 hm2
+      refine wp_call_m hE.hPush hE.hPuM h2 fun ⟨pok, ⟨⟩⟩ m3 h3 => ?_
+      dsimp only at h3 ⊢
+      by_cases hpok : pok = 0#32
+      · rw [ite_eq_left hpok] at h3; subst hpok; clear hCont; sym => fsteps
+      rw [ite_eq_right hpok] at h3; sym => fsteps_nogrp; ftactic =>
+        refine wp_call_m hE.hCget hE.hCgM h3 fun ⟨v, ⟨⟩⟩ m4 h4 => ?_
+        sym => fsteps_nogrp; ftactic =>
+          refine wp_call_m hE.hCget hE.hCgM h4 fun ⟨cval, ⟨⟩⟩ m5 h5 => ?_
+          sym => fsteps_nogrp; ftactic =>
+            rintro ⟨_Jdm, ⟨⟩⟩ ⟨hJdm, _⟩; dsimp only [Blocks.get] at hJdm
+            have hAfterDm : ∀ dm m6,
+                lkRoCachedBfsScanSpec D sc dm stepsNext m6 Q kNext →
+                _Jdm (dm, ()) m6 := by
+              intro dm m6 hDm; apply hJdm
+              refine wp_call_m hE.hScan hE.hScM hDm
+                fun ⟨steps2, ⟨⟩⟩ m7 ⟨esp2, Re2, hme2, h7⟩ => ?_
+              dsimp only at h7 ⊢
+              by_cases he2 : esp2 ≠ 0#64
+              · rw [ite_eq_left he2] at h7; clear hCont; sym => fsteps
+              rw [ite_eq_right he2] at h7
+              have he20 : esp2 = 0#64 := Classical.not_not.mp he2; subst he20
+              have hnext := hCont steps2 m7 h7; clear hCont; sym => fsteps
+            clear hJdm
+            refine wp_call_m hE.hCget hE.hCgM h5 fun ⟨lps, ⟨⟩⟩ m6 h6 => ?_
+            dsimp only at h6 ⊢
+            by_cases hl1 : lps = 1#64
+            · rw [ite_eq_left hl1] at h6; subst hl1
+              have hgo := hAfterDm 0x00000F0000000000#64 m6 h6
+              clear hAfterDm; sym => fsteps
+            · rw [ite_eq_right hl1] at h6
+              have hgo := hAfterDm 0x0000070000000000#64 m6 h6
+              clear hAfterDm; sym => fsteps
+
+private theorem lk_ro_check_expr_std3_cached_fastpath_wp (Γ : Env) (D : LkRoCachedStd3Specs)
+    (hE : LkRoCachedStd3EnvOk Γ D)
+    {env proofO sc lkEnvPtr : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
+    {Jbfs : Cont []} {ok1 ok2 ok3 ok4 ok5}
+    (hRunBfs : ∀ mB, lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr mB Q → Jbfs () mB)
+    (h : lkCps D.S_isPtr (proofO, ()) (fun (ip0, ()) m0 =>
+      if ip0 = 0#32 then lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr m0 Q
+      else lkCps D.S_isGnd (proofO, ()) (fun (ig0, ()) m1 =>
+        if ig0 = 0#32 then lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr m1 Q
+        else lkCps D.S_tag (proofO, ()) (fun (tg0, ()) m2 =>
+          if tg0 ≠ 4#32 then lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr m2 Q
+          else lkCps D.S_cget (proofO, 1#32, ()) (fun (us0, ()) m3 =>
+            if us0 ≠ 1#64 then lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr m3 Q
+            else lkCps D.S_cget (proofO, 0#32, ()) (fun (cnm0, ()) m4 =>
+              lkCps D.S_clean (lkEnvPtr, cnm0, ()) (fun (cl0, ()) m5 =>
+                if cl0 ≠ 0#64 then Q (1#32, ()) m5
+                else lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr m5 Q)
+              m4) m3) m2) m1) m0) m) :
+    wp Γ Q X
+      (.call "lk_ro_is_ptr" (as := [i64]) (bs := [i32]) (.var proofO, ()) fun p2 =>
+       .let_ (ts := [Ty.bool])
+        { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool ok1,
+          args := (.var p2.1, .imm 0, ()) } fun p3 =>
+       .jnz (.var p3.1)
+        (.call "lk_ro_expr_is_ground" (as := [i64]) (bs := [i32]) (.var proofO, ()) fun p4 =>
+         .let_ (ts := [Ty.bool])
+          { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool ok2,
+            args := (.var p4.1, .imm 0, ()) } fun p5 =>
+         .jnz (.var p5.1)
+          (.call "lk_ro_obj_tag" (as := [i64]) (bs := [i32]) (.var proofO, ()) fun p6 =>
+           .let_ (ts := [Ty.bool])
+            { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool ok3,
+              args := (.var p6.1, .imm 4, ()) } fun p7 =>
+           .jnz (.var p7.1)
+            (.call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+              (.var proofO, .imm 1, ()) fun p8 =>
+             .let_ (ts := [Ty.bool])
+              { sig := [i64, i64], code := OpCode.cmp .eq i64 Ty.bool ok4,
+                args := (.var p8.1, .imm 1, ()) } fun p9 =>
+             .jnz (.var p9.1)
+              (.call "lk_ro_ctor_get" (as := [i64, i32]) (bs := [i64])
+                (.var proofO, .imm 0, ()) fun p10 =>
+               .call "lk_ro_env_clean_lookup" (as := [i64, i64]) (bs := [i64])
+                (.var lkEnvPtr, .var p10.1, ()) fun p11 =>
+               .let_ (ts := [Ty.bool])
+                { sig := [i64, i64], code := OpCode.cmp .ne i64 Ty.bool ok5,
+                  args := (.var p11.1, .imm 0, ()) } fun p12 =>
+               .jnz (.var p12.1) (.ret (.imm 1, ())) (.jump Jbfs ()))
+              (.jump Jbfs ()))
+            (.jump Jbfs ()))
+          (.jump Jbfs ()))
+        (.jump Jbfs ())) m := by
+  refine wp_call_m hE.hIsPtr hE.hIpM h fun ⟨ip0, ⟨⟩⟩ m0 h0 => ?_
+  dsimp only at h0 ⊢
+  by_cases hip0 : ip0 = 0#32
+  · rw [ite_eq_left hip0] at h0; subst hip0
+    have hgo := hRunBfs m0 h0; clear hRunBfs; sym => fsteps
+  rw [ite_eq_right hip0] at h0; sym => fsteps_nogrp; ftactic =>
+    refine wp_call_m hE.hIsGnd hE.hIgM h0 fun ⟨ig0, ⟨⟩⟩ m1 h1 => ?_
+    dsimp only at h1 ⊢
+    by_cases hig0 : ig0 = 0#32
+    · rw [ite_eq_left hig0] at h1; subst hig0
+      have hgo := hRunBfs m1 h1; clear hRunBfs; sym => fsteps
+    rw [ite_eq_right hig0] at h1; sym => fsteps_nogrp; ftactic =>
+      refine wp_call_m hE.hTag hE.hTgM h1 fun ⟨tg0, ⟨⟩⟩ m2 h2 => ?_
+      dsimp only at h2 ⊢
+      by_cases htg0 : tg0 ≠ 4#32
+      · rw [ite_eq_left htg0] at h2
+        have hgo := hRunBfs m2 h2; clear hRunBfs; sym => fsteps
+      rw [ite_eq_right htg0] at h2; have ht4 : tg0 = 4#32 := Classical.not_not.mp htg0; subst ht4
+      sym => fsteps_nogrp; ftactic =>
+        refine wp_call_m hE.hCget hE.hCgM h2 fun ⟨us0, ⟨⟩⟩ m3 h3 => ?_
+        dsimp only at h3 ⊢
+        by_cases hus0 : us0 ≠ 1#64
+        · rw [ite_eq_left hus0] at h3
+          have hgo := hRunBfs m3 h3; clear hRunBfs; sym => fsteps
+        rw [ite_eq_right hus0] at h3
+        have hu1 : us0 = 1#64 := Classical.not_not.mp hus0; subst hu1
+        sym => fsteps_nogrp; ftactic =>
+          refine wp_call_m hE.hCget hE.hCgM h3 fun ⟨cnm0, ⟨⟩⟩ m4 h4 => ?_
+          sym => fsteps_nogrp; ftactic =>
+            refine wp_call_m hE.hClean hE.hClM h4 fun ⟨cl0, ⟨⟩⟩ m5 h5 => ?_
+            dsimp only at h5 ⊢
+            by_cases hcl0 : cl0 ≠ 0#64
+            · rw [ite_eq_left hcl0] at h5; clear hRunBfs; sym => fsteps
+            rw [ite_eq_right hcl0] at h5
+            have hcl00 : cl0 = 0#64 := Classical.not_not.mp hcl0; subst hcl00
+            have hgo := hRunBfs m5 h5; clear hRunBfs; sym => fsteps
 
 private theorem lk_ro_check_expr_std3_cached_bfs_wp (Γ : Env) (D : LkRoCachedStd3Specs)
     {env sc lkEnvPtr stk eCap vis vCap maxS pBuf steps0 : BitVec 64} {m5 : Mem 64}
@@ -501,38 +708,9 @@ theorem lk_ro_check_expr_std3_cached_wp (Γ : Env) (D : LkRoCachedStd3Specs)
   rw [ite_eq_right hlk] at h
   sym => fsteps_nogrp; ftactic =>
     rintro ⟨_Jbfs, ⟨⟩⟩ ⟨hJbfs, _⟩; dsimp only [Blocks.get] at hJbfs
-    have hRunBfs : ∀ mB,
-        lkCps D.S_isPtr (env, ()) (fun (ipe, ()) m1 =>
-          if ipe = 0#32 ∨ sc = 0#64 then Q (0#32, ()) m1
-          else ∃ (stk eCap vis vCap maxS pBuf pCap : BitVec 64) (R0 : Mem 64 → Prop),
-            (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
-             cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
-             cell64 (sc + 56#64) pBuf ⋆ cell64 (sc + 64#64) pCap ⋆ R0) m1 ∧
-            if stk = 0#64 ∨ eCap = 0#64 ∨ vis = 0#64 ∨ vCap = 0#64 ∨ pBuf = 0#64 ∨
-                pCap.ult 64#64 = true then Q (0#32, ()) m1
-            else lkCps D.S_isPtr (proofO, ()) (fun (ip2, ()) m2 =>
-              if ip2 = 0#32 then Q (0#32, ()) m2
-              else lkCps D.S_isGnd (proofO, ()) (fun (ig2, ()) m3 =>
-                if ig2 = 0#32 then Q (0#32, ()) m3
-                else ∃ (oldE oldSp oldVl : BitVec 64) (Rw : Mem 64 → Prop),
-                  (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
-                   cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
-                   cell64 (sc + 56#64) pBuf ⋆ cell64 stk oldE ⋆
-                   cell64 (sc + 16#64) oldSp ⋆ cell64 (sc + 40#64) oldVl ⋆ Rw) m3 ∧
-                  ∀ m4,
-                    (cell64 sc stk ⋆ cell64 (sc + 8#64) eCap ⋆ cell64 (sc + 24#64) vis ⋆
-                     cell64 (sc + 32#64) vCap ⋆ cell64 (sc + 48#64) maxS ⋆
-                     cell64 (sc + 56#64) pBuf ⋆ cell64 stk proofO ⋆
-                     cell64 (sc + 16#64) 1#64 ⋆ cell64 (sc + 40#64) 0#64 ⋆ Rw) m4 →
-                    lkCps D.S_scan (sc, 0x00000F0000000000#64, 0#64, ()) (fun (steps0, ()) m5 =>
-                      ∃ (esp : BitVec 64) (Re : Mem 64 → Prop),
-                        (cell64 (sc + 16#64) esp ⋆ Re) m5 ∧
-                        if esp ≠ 0#64 then Q (0#32, ()) m5
-                        else ∃ fuel : Nat,
-                          lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk eCap vis vCap maxS pBuf
-                            fuel steps0 0#64 m5 Q) m4) m2) m1) mB →
-        _Jbfs () mB := by
+    have hRunBfs : ∀ mB, lkRoCachedBfsEntrySpec D env proofO sc lkEnvPtr mB Q → _Jbfs () mB := by
       clear h; intro mB hB; apply hJbfs
+      dsimp only [lkRoCachedBfsEntrySpec] at hB
       refine wp_call_m hE.hIsPtr hE.hIpM hB fun ⟨ipe, ⟨⟩⟩ m1 h1 => ?_
       dsimp only at h1 ⊢
       by_cases h1b : ipe = 0#32 ∨ sc = 0#64
@@ -551,7 +729,8 @@ theorem lk_ro_check_expr_std3_cached_wp (Γ : Env) (D : LkRoCachedStd3Specs)
         by_cases h3 : vis = 0#64; · subst h3; sym => fsteps
         by_cases h4 : vCap = 0#64; · subst h4; sym => fsteps
         by_cases h5 : pBuf = 0#64; · subst h5; sym => fsteps
-        have h6 := ((((hbad.resolve_left h1).resolve_left h2).resolve_left h3).resolve_left h4).resolve_left h5
+        have h6 := ((((hbad.resolve_left h1).resolve_left h2).resolve_left h3).resolve_left
+          h4).resolve_left h5
         sym => fsteps
       rw [ite_eq_right hbad] at hbr
       have ⟨hs1, hbad1⟩ := not_or.mp hbad; have ⟨hs2, hbad2⟩ := not_or.mp hbad1
@@ -614,93 +793,33 @@ theorem lk_ro_check_expr_std3_cached_wp (Γ : Env) (D : LkRoCachedStd3Specs)
                   sym => fsteps_nogrp; ftactic =>
                     refine wp_call_m hE.hFind hE.hFiM hCl2 fun ⟨ci, ⟨⟩⟩ mF hF => ?_
                     dsimp only at hF ⊢
-                    by_cases hci : ci = 0#64; · rw [ite_eq_left hci] at hF; subst hci; clear ih; sym => fsteps
+                    by_cases hci : ci = 0#64
+                    · rw [ite_eq_left hci] at hF; subst hci; clear ih; sym => fsteps
                     rw [ite_eq_right hci] at hF; sym => fsteps_nogrp; ftactic =>
                       refine wp_call_m hE.hSafe hE.hSfM hF fun ⟨sf, ⟨⟩⟩ mS hS => ?_
                       dsimp only at hS ⊢
-                      by_cases hsf : sf = 0#32; · rw [ite_eq_left hsf] at hS; subst hsf; clear ih; sym => fsteps
+                      by_cases hsf : sf = 0#32
+                      · rw [ite_eq_left hsf] at hS; subst hsf; clear ih; sym => fsteps
                       rw [ite_eq_right hsf] at hS; sym => fsteps_nogrp; ftactic =>
                         refine wp_call_m hE.hTag hE.hTgM hS fun ⟨ciTag, ⟨⟩⟩ mT hT => ?_
                         dsimp only at hT ⊢
                         rintro ⟨_Jtag, ⟨⟩⟩ ⟨hJtag, _⟩; dsimp only [Blocks.get] at hJtag
                         have hAfterTag : ∀ mE,
-                            lkCps D.S_enq (ci, vis, vCap, sc + 40#64, ()) (fun (eok, ()) m1 =>
-                              if eok = 0#32 then Q (0#32, ()) m1
-                              else ∃ (oldSp : BitVec 64) (Rsp : Mem 64 → Prop),
-                                (cell64 (sc + 16#64) oldSp ⋆ Rsp) m1 ∧
-                                ∀ m2, (cell64 (sc + 16#64) 0#64 ⋆ Rsp) m2 →
-                                  lkCps D.S_push (ci, stk, eCap, sc + 16#64, ()) (fun (pok, ()) m3 =>
-                                    if pok = 0#32 then Q (0#32, ()) m3
-                                    else lkCps D.S_cget (ci, 0#32, ()) (fun (v, ()) m4 =>
-                                      lkCps D.S_cget (v, 0#32, ()) (fun (cval, ()) m5 =>
-                                        lkCps D.S_cget (cval, 1#32, ()) (fun (lps, ()) m6 =>
-                                          let dm := if lps = 1#64 then 0x00000F0000000000#64
-                                            else 0x0000070000000000#64
-                                          lkCps D.S_scan (sc, dm, st + 1#64, ()) (fun (steps2, ()) m7 =>
-                                            ∃ (esp2 : BitVec 64) (Re2 : Mem 64 → Prop),
-                                              (cell64 (sc + 16#64) esp2 ⋆ Re2) m7 ∧
-                                              if esp2 ≠ 0#64 then Q (0#32, ()) m7
-                                              else lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk eCap vis
-                                                vCap maxS pBuf fuel' steps2 (vh + 1#64) m7 Q)
-                                          m6) m5) m4) m3) m2) mE →
-                            _Jtag () mE := by
-                          clear hT; intro mE hEnqS; apply hJtag
-                          sym => fsteps_nogrp; ftactic =>
-                            refine wp_call_m hE.hEnq hE.hEnM hEnqS fun ⟨eok, ⟨⟩⟩ m1 h1 => ?_
-                          dsimp only at h1 ⊢
-                          by_cases heok : eok = 0#32
-                          · rw [ite_eq_left heok] at h1; subst heok; clear ih; sym => fsteps
-                          rw [ite_eq_right heok] at h1; rcases h1 with ⟨oldSp, Rsp, hmsp, hk2⟩
-                          sym => fsteps_nogrp; ftactic =>
-                            rename_i m2 hm2
-                            have h2 := hk2 m2 (by framecalc using hm2)
-                            clear hmsp hk2 hm2
-                            refine wp_call_m hE.hPush hE.hPuM h2 fun ⟨pok, ⟨⟩⟩ m3 h3 => ?_
-                            dsimp only at h3 ⊢
-                            by_cases hpok : pok = 0#32
-                            · rw [ite_eq_left hpok] at h3; subst hpok; clear ih; sym => fsteps
-                            rw [ite_eq_right hpok] at h3; sym => fsteps_nogrp; ftactic =>
-                              refine wp_call_m hE.hCget hE.hCgM h3 fun ⟨v, ⟨⟩⟩ m4 h4 => ?_
-                              sym => fsteps_nogrp; ftactic =>
-                                refine wp_call_m hE.hCget hE.hCgM h4 fun ⟨cval, ⟨⟩⟩ m5 h5 => ?_
-                                sym => fsteps_nogrp; ftactic =>
-                                  rintro ⟨_Jdm, ⟨⟩⟩ ⟨hJdm, _⟩; dsimp only [Blocks.get] at hJdm
-                                  have hAfterDm : ∀ dm m6,
-                                      lkCps D.S_scan (sc, dm, st + 1#64, ()) (fun (steps2, ()) m7 =>
-                                        ∃ (esp2 : BitVec 64) (Re2 : Mem 64 → Prop),
-                                          (cell64 (sc + 16#64) esp2 ⋆ Re2) m7 ∧
-                                          if esp2 ≠ 0#64 then Q (0#32, ()) m7
-                                          else lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk eCap vis
-                                            vCap maxS pBuf fuel' steps2 (vh + 1#64) m7 Q) m6 →
-                                      _Jdm (dm, ()) m6 := by
-                                    intro dm m6 hDm; apply hJdm
-                                    refine wp_call_m hE.hScan hE.hScM hDm
-                                      fun ⟨steps2, ⟨⟩⟩ m7 ⟨esp2, Re2, hme2, h7⟩ => ?_
-                                    dsimp only at h7 ⊢
-                                    by_cases he2 : esp2 ≠ 0#64
-                                    · rw [ite_eq_left he2] at h7; clear ih; sym => fsteps
-                                    rw [ite_eq_right he2] at h7
-                                    have he20 : esp2 = 0#64 := Classical.not_not.mp he2; subst he20
-                                    have hnext := ih fuel' steps2 (vh + 1#64) m7
-                                      (Nat.lt_succ_self _) h7
-                                    clear ih; sym => fsteps
-                                  clear hJdm
-                                  refine wp_call_m hE.hCget hE.hCgM h5 fun ⟨lps, ⟨⟩⟩ m6 h6 => ?_
-                                  dsimp only at h6 ⊢
-                                  by_cases hl1 : lps = 1#64
-                                  · rw [ite_eq_left hl1] at h6; subst hl1
-                                    have hgo := hAfterDm 0x00000F0000000000#64 m6 h6
-                                    clear hAfterDm; sym => fsteps
-                                  · rw [ite_eq_right hl1] at h6
-                                    have hgo := hAfterDm 0x0000070000000000#64 m6 h6
-                                    clear hAfterDm; sym => fsteps
+                            lkRoCachedBfsEnqSpec D sc stk eCap vis vCap ci (st + 1#64) mE Q
+                              (fun steps2 m7 => lkRoCachedBfsLoopSpec D env sc lkEnvPtr stk eCap
+                                vis vCap maxS pBuf fuel' steps2 (vh + 1#64) m7 Q) →
+                            _Jtag () mE := fun mE hEnqS =>
+                          hJtag () mE (lk_ro_check_expr_std3_cached_enq_wp Γ D hE hEnqS
+                            fun steps2 m7 h7 => ih fuel' steps2 (vh + 1#64) m7
+                              (Nat.lt_succ_self _) h7)
                         clear hJtag
                         by_cases hax : ciTag = 0#32
                         · rw [ite_eq_left hax] at hT; subst hax; sym => fsteps_nogrp; ftactic =>
                             refine wp_call_m hE.hStd3Ax hE.hAxM hT fun ⟨axOk, ⟨⟩⟩ mA hA => ?_
                             dsimp only at hA ⊢
                             by_cases ha0 : axOk = 0#32
-                            · rw [ite_eq_left ha0] at hA; subst ha0; clear ih hAfterTag; sym => fsteps
+                            · rw [ite_eq_left ha0] at hA; subst ha0; clear ih hAfterTag
+                              sym => fsteps
                             rw [ite_eq_right ha0] at hA
                             have hgo := hAfterTag mA hA; clear hAfterTag ih; sym => fsteps
                         rw [ite_eq_right hax] at hT
@@ -727,41 +846,7 @@ theorem lk_ro_check_expr_std3_cached_wp (Γ : Env) (D : LkRoCachedStd3Specs)
                             have hq00 : isQ = 0#32 := Classical.not_not.mp hq0; subst hq00
                             have hgo := hAfterTag2 mQ hQ; clear hAfterTag2 ih; sym => fsteps
     clear hJbfs
-    refine wp_call_m hE.hIsPtr hE.hIpM h fun ⟨ip0, ⟨⟩⟩ m0 h0 => ?_
-    dsimp only at h0 ⊢
-    by_cases hip0 : ip0 = 0#32
-    · rw [ite_eq_left hip0] at h0; subst hip0
-      have hgo := hRunBfs m0 h0; clear hRunBfs; sym => fsteps
-    rw [ite_eq_right hip0] at h0; sym => fsteps_nogrp; ftactic =>
-      refine wp_call_m hE.hIsGnd hE.hIgM h0 fun ⟨ig0, ⟨⟩⟩ m1 h1 => ?_
-      dsimp only at h1 ⊢
-      by_cases hig0 : ig0 = 0#32
-      · rw [ite_eq_left hig0] at h1; subst hig0
-        have hgo := hRunBfs m1 h1; clear hRunBfs; sym => fsteps
-      rw [ite_eq_right hig0] at h1; sym => fsteps_nogrp; ftactic =>
-        refine wp_call_m hE.hTag hE.hTgM h1 fun ⟨tg0, ⟨⟩⟩ m2 h2 => ?_
-        dsimp only at h2 ⊢
-        by_cases htg0 : tg0 ≠ 4#32
-        · rw [ite_eq_left htg0] at h2
-          have hgo := hRunBfs m2 h2; clear hRunBfs; sym => fsteps
-        rw [ite_eq_right htg0] at h2; have ht4 : tg0 = 4#32 := Classical.not_not.mp htg0; subst ht4
-        sym => fsteps_nogrp; ftactic =>
-          refine wp_call_m hE.hCget hE.hCgM h2 fun ⟨us0, ⟨⟩⟩ m3 h3 => ?_
-          dsimp only at h3 ⊢
-          by_cases hus0 : us0 ≠ 1#64
-          · rw [ite_eq_left hus0] at h3
-            have hgo := hRunBfs m3 h3; clear hRunBfs; sym => fsteps
-          rw [ite_eq_right hus0] at h3; have hu1 : us0 = 1#64 := Classical.not_not.mp hus0; subst hu1
-          sym => fsteps_nogrp; ftactic =>
-            refine wp_call_m hE.hCget hE.hCgM h3 fun ⟨cnm0, ⟨⟩⟩ m4 h4 => ?_
-            sym => fsteps_nogrp; ftactic =>
-              refine wp_call_m hE.hClean hE.hClM h4 fun ⟨cl0, ⟨⟩⟩ m5 h5 => ?_
-              dsimp only at h5 ⊢
-              by_cases hcl0 : cl0 ≠ 0#64
-              · rw [ite_eq_left hcl0] at h5; clear hRunBfs; sym => fsteps
-              rw [ite_eq_right hcl0] at h5
-              have hcl00 : cl0 = 0#64 := Classical.not_not.mp hcl0; subst hcl00
-              have hgo := hRunBfs m5 h5; clear hRunBfs; sym => fsteps
+    exact lk_ro_check_expr_std3_cached_fastpath_wp Γ D hE hRunBfs h
 
 end
 
