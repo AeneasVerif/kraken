@@ -840,8 +840,10 @@ predicate. -/
 /-- Build a `Lean.RArray α` realizing `f` on `[lo, lo + n)`. -/
 @[expose] def artMkRArrayAux {α : Type} (f : Nat → α) : Nat → Nat → Lean.RArray α
   | lo, 0 => .leaf (f lo)
-  | lo, 1 => .leaf (f lo)
-  | lo, n + 2 => .branch (lo + 1) (.leaf (f lo)) (artMkRArrayAux f (lo + 1) (n + 1))
+  | lo, n + 1 =>
+    match n with
+    | 0 => .leaf (f lo)
+    | _ + 1 => .branch (lo + 1) (.leaf (f lo)) (artMkRArrayAux f (lo + 1) n)
 
 /-- Semantic value of `d` node `tid` packed as a `BVExpr.PackedBitVec` (`Bool` as `BitVec 1`). -/
 @[expose] noncomputable def artEvalNodePacked (d : DagView)

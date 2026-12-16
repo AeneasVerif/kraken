@@ -789,11 +789,11 @@ non-scratch scalar ops (`OPT-7b`). -/
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (cin : PArg Reg Empty ArmCond .bool)
     (d : XReg) (cout : PDst Reg Empty ArmCond .bool) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
-  let fb := armAddcOpIns n pa pb cin d cout vh
+  let fb (_ : Unit) := armAddcOpIns n pa pb cin d cout vh
   let rc? : Option XReg := PArg.casesOn (motive := fun _ _ => Option XReg) cin
     (fun r => XRegOrSp.casesOn r some none) (fun _ => none) (fun _ => none) (fun _ => none)
-  Option.casesOn rc? fb fun rc =>
-    if !isZ (.reg rc) then fb
+  Option.casesOn rc? (fb ()) fun rc =>
+    if !isZ (.reg rc) then fb ()
     else if !(n == 32 || n == 64) || vh != .default then none
     else
       let w := armWidthOf n
@@ -836,7 +836,7 @@ when `isZ (.reg rc) = true`. -/
     (pa pb : PArg Reg Empty ArmCond (.bits n)) (bin : PArg Reg Empty ArmCond .bool)
     (d : XReg) (bout : PDst Reg Empty ArmCond .bool) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
-  let fb := armSubbOpIns n pa pb bin d bout vh
+  let fb (_ : Unit) := armSubbOpIns n pa pb bin d bout vh
   let rc? : Option XReg := PArg.casesOn (motive := fun _ _ => Option XReg) bin
     (fun r => XRegOrSp.casesOn r some none) (fun _ => none) (fun _ => none) (fun _ => none)
   let ra? : Option XReg := PArg.casesOn (motive := fun _ _ => Option XReg) pa
@@ -844,17 +844,20 @@ when `isZ (.reg rc) = true`. -/
   let cb? : Option (BitVec n) := PArg.casesOn (motive := fun t _ => (Val t → Option (BitVec n)) →
       Option (BitVec n)) pb (fun _ _ => none) (fun _ _ => none) (fun _ _ => none)
     (fun cb kk => kk cb) some
-  Option.casesOn rc? fb fun rc => Option.casesOn ra? fb fun ra => Option.casesOn cb? fb fun cb =>
-    if isZ (.reg rc) && cb == 0#n then
-      if !(n == 32 || n == 64) || vh != .default then none
-      else
-        let w := armWidthOf n
-        let post : Option (List Instr) := match bout with
-          | .flag .cc => some []
-          | .gpr (.reg dc) => if dc == d then none else some [armCset64I dc .cc]
-          | _ => none
-        post >>= fun p => some ([armIselInsI (.SUBS_s (zr d w) (zr ra w) (sh rc))] ++ p, maskNZCV)
-    else fb
+  Option.casesOn rc? (fb ()) fun rc =>
+    Option.casesOn ra? (fb ()) fun ra =>
+      Option.casesOn cb? (fb ()) fun cb =>
+        if isZ (.reg rc) && cb == 0#n then
+          if !(n == 32 || n == 64) || vh != .default then none
+          else
+            let w := armWidthOf n
+            let post : Option (List Instr) := match bout with
+              | .flag .cc => some []
+              | .gpr (.reg dc) => if dc == d then none else some [armCset64I dc .cc]
+              | _ => none
+            post >>= fun p =>
+              some ([armIselInsI (.SUBS_s (zr d w) (zr ra w) (sh rc))] ++ p, maskNZCV)
+        else fb ()
 
 /-- `.gprZ`-operand scalar `opZ?` `Instr` dispatcher for `addc`/`subb`. -/
 @[expose] def armOpZIns (isZ : Reg → Bool) {sig rs : List Ty} (code : OpCode sig rs)

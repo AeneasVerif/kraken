@@ -597,7 +597,6 @@ run_meta do
     "LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xEndToEndAddMul",
     "LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtMemEqualPolicy",
     "LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtMemEqualDatapath",
-    "LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtAddMulPolicy",
     "LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtSpecExBridge",
     "LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtEndToEndBridge"
   ]

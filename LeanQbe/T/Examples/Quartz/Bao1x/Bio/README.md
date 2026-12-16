@@ -1,23 +1,22 @@
 # Baochip-1x BIO (`bio_bdma`) Subsystem Verification
 
-This directory (`118` Tier-0 `.lean` files, `116,628` LOC) together with `3`
+This directory (`118` Tier-0 `.lean` files, `115,971` LOC) together with `3`
 `scripts/headlines.d/bio_*.txt` manifests (`bio_arch.txt`, `bio_verify.txt`, `bio_netlist.txt`;
 `1,010` registered `<= std3` headline theorems, including `49` shared chip-agnostic
 `Examples/Cec/Netlist/` theorems in `bio_netlist.txt`) and its companion Tier-1 package
 [`tier1/Bao1xBioNetlist/`](../../../../../../tier1/Bao1xBioNetlist/README.md) (`16` `.lean` files,
-`10,651` LOC) contain the formal verification effort for the **BIO** (Bao I/O) coprocessor
+`10,701` LOC) contain the formal verification effort for the **BIO** (Bao I/O) coprocessor
 (`bio_bdma`, `11,849` physical flip-flops) of Baochip-1x.
 
-**Current scope and open boundaries:** Wave 1 RTL, cell-library, and ISA-spec workstreams
-(`S0`–`S8`), Wave 2 (`W2-A` `11,849`-FF `qBioBdma`, `W2-B` Batch 1 + Batch 2 per-module leaf CEC
-covering `150` modules = `9,439` FFs via QBE-IR, `W2-C` single-core L3 refinement with streaming
-bus waits and `CoreSliceBridge`, `W2-D` L4 subsystem datasheet/security, `W2-E` L5 symbolic
-firmware), and Wave 3 Tier-0/Tier-1 bridges (`BioWholeBlockAlign`, `BioWholeBlockShards`,
-`BioZeroGapCore`, `BioZeroGapTransfer`, `MulCutAigBridge`, `ZeroGapGeneric`, `Verify/Top/`
-11-property `BioSiliconAllTopProps` + `TopImemLoadLift` + `TopCoreEventBridge`, `BioMulAriscaLive`,
-`BioLiveWholeBlockCec`, and opt-in `47/47`-shard `BioLiveWholeBlock` passing live on
-`bio_netlist_redacted.v` with `<= std3` + `111` pinned `_native_obs` across `8` x86-64 images)
-are merged. **Four-core `qBioBdma ⊑ BioSystem` refinement is not proved**, `CM7AAB_DW_640` is
+**Current scope and open boundaries:** The RTL, cell-library, and ISA-spec layers (`11,849`-FF
+`qBioBdma`, Batch 1 + Batch 2 per-module leaf CEC covering `150` modules = `9,439` FFs via QBE-IR,
+single-core L3 refinement with streaming bus waits and `CoreSliceBridge`, L4 subsystem
+datasheet/security, L5 symbolic firmware) and top-level Tier-0/Tier-1 bridges
+(`BioWholeBlockAlign`, `BioWholeBlockShards`, `BioZeroGapCore`, `BioZeroGapTransfer`,
+`MulCutAigBridge`, `ZeroGapGeneric`, `Verify/Top/` 11-property `BioSiliconAllTopProps` +
+`TopImemLoadLift` + `TopCoreEventBridge`, `BioMulAriscaLive`, `BioLiveWholeBlockCec`, and opt-in
+`47/47`-shard `BioLiveWholeBlock` passing live on `bio_netlist_redacted.v` with `<= std3` + `111`
+pinned `_native_obs` across `8` x86-64 images) are merged. **Four-core `qBioBdma ⊑ BioSystem` refinement is not proved**, `CM7AAB_DW_640` is
 an unmodeled redacted blackbox cut, `4 × bioram1kx32` are behavioral SRAM cuts, and analog timing,
 setup/hold, metastability, power, and fault injection are out of scope (see
 [Section 6](#6-what-is-proved-vs-not-proved) and
@@ -64,7 +63,7 @@ The taped-out `bio_bdma` netlist was synthesized with:
 - **Defined:** `REGISTER_RAM`, `PIPELINE_AXI_RD`, `ENABLE_MUL`.
 - **Undefined:** `USE_OSS_BRIDGE`, `PIPELINE_AXI_WR`, `FPGA`, `SIM`.
 
-Observed structural inventory of the external confidential gate-level netlist
+Observed structural inventory of the external non-public gate-level netlist
 (`bio_netlist_redacted.v`, never committed; see [`Netlist/README.md`](Netlist/README.md) and
 [`Netlist/FRONTEND_NOTES.md`](Netlist/FRONTEND_NOTES.md)): `968` hierarchical modules, `69,665`
 leaf cell instances across `130` distinct cell types, `11,849` flip-flop bits (`8,900` `aclk↑`,
@@ -79,15 +78,15 @@ bits / `896` output bits).
 
 | Path / Manifest | Files (LOC) | Headlines (`<= std3`) | Merged Scope |
 | :--- | ---: | ---: | :--- |
-| [`Netlist/`](Netlist/README.md) (`bio_netlist.txt`) | `9` (`9,121`) | `102` (`8 + 25 + 11 + 13 + 18 + 27`) | `BioArtifacts` pins + 293 B placeholder (`bio_netlist_redacted.v`), `130`-cell `BioCells` + `12` pure-Lean composite wrappers, kernel-checked `BioCellAudit`, Batch 1 & Batch 2 alignment + `cecPost → TraceEquiv` bridges, `BioWholeBlockAlign` (`47`-shard partition) & `BioWholeBlockShards` (`59`-fn `W2AG` package), `BioZeroGapCore` (`BioFunctionalPins` with `sramtrm[2:0]` unconstrained, `bvp1_unsat_of_ariscaSpec1_fast`, `bio_zero_gap_live`), and `BioZeroGapTransfer` (L2↔L6 `BioSiliconAllTopProps` seam). Confidentiality guard in `scripts/check_bio_netlist_placeholder.sh` (`_bio_guard.py`, `_bio_guard_decoders.py`, cache v14). |
-| [`Arch/`](Arch/) (`bio_arch.txt`) | `52` (`48,097`) | `565` | Hand-written Quartz RTL for all submodules (`RegFifo`, `PioDivider`, `CdcBlinded`, `ImemRam`, `PicoRegsBio`, `PicoFastMul`, `PicoRv32/*` `1,202` FF, `ApbSfr`/`SfrBank*`, `Axil/*` adapter/register/crossbar/CDC/filter, `Prims`, `Glue/*`) and top-level modular `qBioBdma` / `qBioBdmaSiliconWrap` (`11,849` FF, exact state-bit partition), closed-loop `stepBioBdmaClosedLoopOf` (`4 × bioram1kx32` + explicit `CM7AAB_DW_640` cut), and top-level structural/quirk proofs (`BioBdmaProps`, `BioBdmaQuirkProps`, `BioBdmaSfrProps`). |
-| [`Verify/BioIsa/`](Verify/BioIsa/) (`bio_verify.txt`) | `11` (`8,528`) | `67` | `BioMachine` / `BioSystem` instruction-level specification on `Kraken.RISCV`, `KrakenBridge` (`stepCore_simulates_byteStep1`, `bioCore_runs_of_kraken_eventually`, `bioCore_runs_of_kraken_eventually_anyEnv`, `bioOffDmemPreserved`, `bio_mul_add_sw_witness`), Layer-B `Clean`, `9` kernel-checked `GoldenTraces`, and [`ERRATA.md`](Verify/BioIsa/ERRATA.md) (E1–E16). |
+| [`Netlist/`](Netlist/README.md) (`bio_netlist.txt`) | `9` (`9,134`) | `102` (`8 + 25 + 11 + 13 + 18 + 27`) | `BioArtifacts` pins + 293 B placeholder (`bio_netlist_redacted.v`), `130`-cell `BioCells` + `12` pure-Lean composite wrappers, kernel-checked `BioCellAudit`, Batch 1 & Batch 2 alignment + `cecPost → TraceEquiv` bridges, `BioWholeBlockAlign` (`47`-shard partition) & `BioWholeBlockShards` (`59`-fn `W2AG` package), `BioZeroGapCore` (`BioFunctionalPins` with `sramtrm[2:0]` unconstrained, `bvp1_unsat_of_ariscaSpec1_fast`, `bio_zero_gap_live`), and `BioZeroGapTransfer` (L2↔L6 `BioSiliconAllTopProps` seam). Confidentiality guard in `scripts/check_bio_netlist_placeholder.sh` (`_bio_guard.py`, `_bio_guard_decoders.py`, cache v14). |
+| [`Arch/`](Arch/) (`bio_arch.txt`) | `52` (`47,832`) | `565` | Hand-written Quartz RTL for all submodules (`RegFifo`, `PioDivider`, `CdcBlinded`, `ImemRam`, `PicoRegsBio`, `PicoFastMul`, `PicoRv32/*` `1,202` FF, `ApbSfr`/`SfrBank*`, `Axil/*` adapter/register/crossbar/CDC/filter, `Prims`, `Glue/*`) and top-level modular `qBioBdma` / `qBioBdmaSiliconWrap` (`11,849` FF, exact state-bit partition), closed-loop `stepBioBdmaClosedLoopOf` (`4 × bioram1kx32` + explicit `CM7AAB_DW_640` cut), and top-level structural/quirk proofs (`BioBdmaProps`, `BioBdmaQuirkProps`, `BioBdmaSfrProps`). |
+| [`Verify/BioIsa/`](Verify/BioIsa/) (`bio_verify.txt`) | `11` (`8,122`) | `67` | `BioMachine` / `BioSystem` instruction-level specification on `Kraken.RISCV`, `KrakenBridge` (`stepCore_simulates_byteStep1`, `bioCore_runs_of_kraken_eventually`, `bioCore_runs_of_kraken_eventually_anyEnv`, `bioOffDmemPreserved`, `bio_mul_add_sw_witness`), Layer-B `Clean`, `9` kernel-checked `GoldenTraces`, and [`ERRATA.md`](Verify/BioIsa/ERRATA.md) (E1–E16). |
 | [`Verify/CoreRefines/`](Verify/CoreRefines/) (`bio_verify.txt`) | `20` (`27,060`) | `113` | Layer L3 single-core multi-cycle refinement with explicit wait-state stuttering `qPicoRv32` (`1,202` FF) ⊑ `BioIsa.Step.stepCore` (`CoreRefinesBioMachine.lean`): 32-bit + 16-bit RV32C decode equivalence, all `12` instruction classes, arbitrary bus wait-state stuttering & per-cycle varying `BioCoreEnv` streams (`*_stream`, `StreamStepContract`), `coreBoundaryRel_frame_imem`, reset establishment, inductive multi-step trace refinement, and `CoreSliceBridge` (`routeAddr_agrees_evalFilter`, `coreSlice_imem_refines_*_stream` incl. 1-cycle `cpuStateLdmem` waits via `PicoStateEqModLdmemRegOut`, and streaming `kraken_eventually_refines_qPicoRv32_stream` + `_nonvacuous` with `BioWordDisjointFromDmem`). |
 | [`Verify/Datasheet/`](Verify/Datasheet/) (`bio_verify.txt`) | `8` (`6,363`) | `48` | Layer L4 compositional datasheet and security proofs (`DatasheetSummary.lean`): BDMA address-filter isolation, crossbar window isolation & `DECERR` (`BdmaIsolation`, `BdmaCoupledDischarge`, `BdmaCrossbarNoEco13`, `BdmaDecerrWitness`, `BdmaMappedFilterWitness`), host/core IMEM exclusion & program load/readback (`ImemSecurity`), host SFR/FIFO/event/IRQ/quantum/GPIO composition (`SubsystemDatasheet`), and unified non-vacuity witness (`bio_datasheet_nonvacuous`). |
 | [`Verify/Programs/`](Verify/Programs/) (`bio_verify.txt`) | `6` (`3,747`) | `27` | Layer L5 symbolic firmware proofs on `BioMachine` + `KrakenBridge` (`ProgramSummary.lean`): `GpioPulseProg`, `FifoPipelineProg`, `EventSyncProg`, `BdmaFilterProg`, static errata-freedom (`bio_l5_programs_all_wellFormed`), and concrete witnesses (`bio_l5_programs_nonvacuous`). |
-| [`Verify/Top/`](Verify/Top/) (`bio_verify.txt`) | `12` (`13,712`) | `39` | Wave-3 top-level composition (`TopSummary.lean`): Layer L4 security & datasheet properties lifted directly onto `11,849`-FF `qBioBdma` & closed-loop `stepBioBdmaClosedLoop` (`TopDatasheetLift`, `TopImemLoadLift` 9-cycle disabled-core IMEM load/readback, `TopIrqTrace` 18-cycle clocked from-reset `bio_bdma.sv:1067` bug witness, `TopImemNiProj`), multi-cycle streaming `qPicoRv32` execution with explicit wait-state stuttering for all four L5 suites including `Kraken.RISCV → BioMachine → qPicoRv32` and 2-core `EventSyncProg` (`TopCoreGpioBridge`, `TopCoreEventBridge`, `TopCoreProgramBridge`), and L2/L6 silicon step-equivalence transfer (`TopSiliconTransfer`, 11-property `BioSiliconAllTopProps`). |
+| [`Verify/Top/`](Verify/Top/) (`bio_verify.txt`) | `12` (`13,713`) | `39` | Top-level composition (`TopSummary.lean`): Layer L4 security & datasheet properties lifted directly onto `11,849`-FF `qBioBdma` & closed-loop `stepBioBdmaClosedLoop` (`TopDatasheetLift`, `TopImemLoadLift` 9-cycle disabled-core IMEM load/readback, `TopIrqTrace` 18-cycle clocked from-reset `bio_bdma.sv:1067` bug witness, `TopImemNiProj`), multi-cycle streaming `qPicoRv32` execution with explicit wait-state stuttering for all four L5 suites including `Kraken.RISCV → BioMachine → qPicoRv32` and 2-core `EventSyncProg` (`TopCoreGpioBridge`, `TopCoreEventBridge`, `TopCoreProgramBridge`), and L2/L6 silicon step-equivalence transfer (`TopSiliconTransfer`, 11-property `BioSiliconAllTopProps`). |
 | Shared `Examples/Cec/Netlist/` (`bio_netlist.txt`) | *(shared)* | `49` (`29 + 20`) | Chip-agnostic Tier-0 ARiSCA multiplier cut-substitution bridge (`MulCutAigBridge`) and multi-cut silicon-miter composition theorems (`SiliconMiterBridge`, `ZeroGapGeneric`) shared by Baochip-1x and BIO. |
-| [`tier1/Bao1xBioNetlist/`](../../../../../../tier1/Bao1xBioNetlist/README.md) | `16` (`10,651`) | — (Tier-1) | `BioNetlistLocate`, `BioElab`, `bio_census`, `bio_cell_audit`, `BioModuleCec`, `bio_live_leaf_cec` (Batch 1: `17` modules = `3,613` FF), `bio_live_batch2_cec` (Batch 2: `133` modules = `5,826` FF; combined `150` modules = `9,439` FF), `BioLivePioDividerThm` (with `sha256HashProc`), `BioMulAriscaTest`, `BioMulAriscaLive` (`5/5` cores `rc = 20` + mutant, `69.7 s`), `BioWholeBlockProbe`, `BioLiveWholeBlockCec` (`47/47`, `20.8 s`, `926 MiB` RSS), opt-in `BioLiveWholeBlock` (`47/47` unconditional, `<= std3` + `111` pinned `_native_obs` across `8` x86-64 images, `282.5 s` across Phases 1–4), and `4` CI-safe placeholder tests. |
+| [`tier1/Bao1xBioNetlist/`](../../../../../../tier1/Bao1xBioNetlist/README.md) | `16` (`10,701`) | — (Tier-1) | `BioNetlistLocate`, `BioElab`, `bio_census`, `bio_cell_audit`, `BioModuleCec`, `bio_live_leaf_cec` (Batch 1: `17` modules = `3,613` FF), `bio_live_batch2_cec` (Batch 2: `133` modules = `5,826` FF; combined `150` modules = `9,439` FF), `BioLivePioDividerThm` (with `sha256HashProc`), `BioMulAriscaTest`, `BioMulAriscaLive` (`5/5` cores `rc = 20` + mutant, `69.7 s`), `BioWholeBlockProbe`, `BioLiveWholeBlockCec` (`47/47`, `20.8 s`, `926 MiB` RSS), opt-in `BioLiveWholeBlock` (`47/47` unconditional, `<= std3` + `111` pinned `_native_obs` across `8` x86-64 images, `282.5 s` across Phases 1–4), and `4` CI-safe placeholder tests. |
 
 Exact Tier-0 headline breakdown across all `3` `scripts/headlines.d/bio_*.txt` manifests (`1,010`
 total):
@@ -95,7 +94,7 @@ total):
   APB SFR (`70`), AXI-Lite crossbar (`101`), AXI-Lite CDC/filter (`54`), S8 glue (`74`),
   top-level `qBioBdma` (`40`)
 - `bio_verify.txt` (`294`): BioISA spec (`67`), L3 core refinement (`113`), L4 datasheet (`48`),
-  L5 firmware programs (`27`), Wave-3 top composition (`39`)
+  L5 firmware programs (`27`), top-level composition (`39`)
 - `bio_netlist.txt` (`151`): S0 pins (`8`), S1 cell audit (`25`), Batch-1 alignment (`11`),
   Batch-2 alignment (`13`), whole-block align/W2AG (`18`), zero-gap core/transfer (`27`),
   plus shared chip-agnostic `MulCutAigBridge` (`29`) and `ZeroGapGeneric` (`20`)
@@ -197,7 +196,7 @@ following the convention of `../Arch/`.
 
 ## 6. What Is Proved vs. Not Proved
 
-### Implemented and Verified (`1,010` Tier-0 `<= std3` headlines across `21` manifests + Tier-1 targets)
+### Implemented and Verified (`1,010` Tier-0 `<= std3` headlines across `3` manifests + Tier-1 targets)
 - **L0 / S0:** Artifact pins, 293 B placeholder, fail-closed `BioNetlistLocate`, confidentiality
   guard (`scripts/check_bio_netlist_placeholder.sh` / `_bio_guard.py` / `_bio_guard_decoders.py`,
   cache v14), and verified x86-64 `sha256HashProc` attestation in Tier-1 theorem targets.
@@ -354,9 +353,9 @@ discrepancies rather than assuming idealized hardware):
 ## 8. Quick Build and Audit Commands
 
 ```bash
-# Audit all 1,010 Tier-0 BIO headlines across 21 manifests (<= std3, no external netlist required)
+# Audit all 1,010 Tier-0 BIO headlines across 3 manifests (<= std3, no external netlist required)
 lake build audit_axioms
-lake env .lake/build/bin/audit_axioms scripts/headlines.d/bio_*.txt
+lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bio\n'; cat scripts/headlines.d/bio_*.txt)
 
 # Run the BIO netlist confidentiality guard
 bash scripts/check_bio_netlist_placeholder.sh
@@ -371,7 +370,8 @@ bash scripts/check_bio_netlist_placeholder.sh
 
 For opt-in live commands using `BAOCHIP_BIO_NETLIST_DIR`, see [`Netlist/README.md`](Netlist/README.md)
 and [`tier1/Bao1xBioNetlist/README.md`](../../../../../../tier1/Bao1xBioNetlist/README.md).
-For the coupled 5-core `VexRiscv` + 4 BIO `PicoRV32` demo (starting from `v0.10.0` `boot0` at
-`pc = 0x6000_0000` over conservative `AmbaBus`, with `11,849`-FF closed-loop IMEM loading, 4×
-`qPicoRv32` / `CoreSlice` execution, and `OssBus/` two-clock / Path 1 and Path 2 APB bus
-refinement), see [`../Verify/FiveCore/README.md`](../Verify/FiveCore/README.md).
+For the coupled 5-core `VexRiscv` + 4 BIO `PicoRV32` demo (zero-hypothesis continuous `22.3M+`-step
+POR `v0.10.0` `boot0` at `pc = 0x6000_0000` with RFC 8032 Ed25519ph verification over conservative
+`AmbaBus`, `11,849`-FF closed-loop IMEM loading, 4× `qPicoRv32` / `CoreSlice` execution, and
+`OssBus/` two-clock / Path 1 across all `9/9` BIO ports and Path 2 APB bus refinement), see
+[`../Verify/FiveCore/README.md`](../Verify/FiveCore/README.md).

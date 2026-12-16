@@ -459,18 +459,19 @@ structure ConstInt : Type where
     (fun _ => some (false, 64))
     (fun _ _ => some (false, 64))
     (fun op sub =>
-      let prom := (inferConstExprSignedBits lookupConst sub).map fun p =>
+      let prom (_ : Unit) := (inferConstExprSignedBits lookupConst sub).map fun p =>
         if p.2 < 32 then (true, 32) else p
-      UnaryOp.casesOn op prom prom prom (some (true, 32)) none none)
+      UnaryOp.casesOn op (prom ()) (prom ()) (prom ()) (some (true, 32)) none none)
     (fun op a b =>
-      let sh := (inferConstExprSignedBits lookupConst a).map fun p =>
+      let sh (_ : Unit) := (inferConstExprSignedBits lookupConst a).map fun p =>
         if p.2 < 32 then (true, 32) else p
-      let arith :=
+      let arith (_ : Unit) :=
         (inferConstExprSignedBits lookupConst a).bind fun p1 =>
           (inferConstExprSignedBits lookupConst b).map fun p2 =>
             usualArithSignedBits p1.1 p1.2 p2.1 p2.2
       let cmp := some (true, 32)
-      BinOp.casesOn op arith arith arith arith arith arith arith arith sh sh
+      BinOp.casesOn op (arith ()) (arith ()) (arith ()) (arith ()) (arith ()) (arith ())
+        (arith ()) (arith ()) (sh ()) (sh ())
         cmp cmp cmp cmp cmp cmp cmp cmp)
     (fun _ t e =>
       (inferConstExprSignedBits lookupConst t).bind fun p1 =>
@@ -508,24 +509,25 @@ termination_by structural e
       let c ← evalConstIntTypedWith lookupConst onSpecial sub
       evalConstIntUnary op c)
     (fun op a b =>
-      let evalStd : Except String ConstInt := do
+      let evalStd (_ : Unit) : Except String ConstInt := do
         let ca ← evalConstIntTypedWith lookupConst onSpecial a
         let cb ← evalConstIntTypedWith lookupConst onSpecial b
         evalConstIntBinary op ca cb
-      let evalAnd : Except String ConstInt := do
+      let evalAnd (_ : Unit) : Except String ConstInt := do
         let ca ← evalConstIntTypedWith lookupConst onSpecial a
         if ca.val == 0 then pure (constIntOfSignedBits true 32 0)
         else do
           let cb ← evalConstIntTypedWith lookupConst onSpecial b
           pure (constIntOfSignedBits true 32 (if cb.val != 0 then 1 else 0))
-      let evalOr : Except String ConstInt := do
+      let evalOr (_ : Unit) : Except String ConstInt := do
         let ca ← evalConstIntTypedWith lookupConst onSpecial a
         if ca.val != 0 then pure (constIntOfSignedBits true 32 1)
         else do
           let cb ← evalConstIntTypedWith lookupConst onSpecial b
           pure (constIntOfSignedBits true 32 (if cb.val != 0 then 1 else 0))
-      BinOp.casesOn op evalStd evalStd evalStd evalStd evalStd evalStd evalStd evalStd
-        evalStd evalStd evalStd evalStd evalStd evalStd evalStd evalStd evalAnd evalOr)
+      BinOp.casesOn op (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ())
+        (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ()) (evalStd ())
+        (evalStd ()) (evalStd ()) (evalStd ()) (evalAnd ()) (evalOr ()))
     (fun c t e => do
       let vc ← evalConstIntTypedWith lookupConst onSpecial c
       let (res, otherE) ←

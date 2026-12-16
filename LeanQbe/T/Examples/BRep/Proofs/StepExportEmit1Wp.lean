@@ -179,16 +179,16 @@ private theorem wp_call_emit_loop_one {Γ : Env} {rs : List Ty} {Q : Cont rs} {X
 /-! ## 2. BitVec Entity-ID Arithmetic Helpers -/
 
 public theorem bv64_cpId_toNat {v : BitVec 64} (hv : v.toNat ≤ stepMaxCount) :
-    ((10 : BitVec 64) + v * (2 : BitVec 64)).toNat = stepCpId v.toNat := by
+    ((20 : BitVec 64) + v * (2 : BitVec 64)).toNat = stepCpId v.toNat := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
   have h2 : (v * (2 : BitVec 64)).toNat = v.toNat * 2 := by
     rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
   unfold stepCpId
-  rw [bv64_add_toNat_st (by rw [show (10 : BitVec 64).toNat = 10 from rfl, h2]; omega),
-    show (10 : BitVec 64).toNat = 10 from rfl, h2]; omega
+  rw [bv64_add_toNat_st (by rw [show (20 : BitVec 64).toNat = 20 from rfl, h2]; omega),
+    show (20 : BitVec 64).toNat = 20 from rfl, h2]; omega
 
 public theorem bv64_vpId_toNat {v : BitVec 64} (hv : v.toNat ≤ stepMaxCount) :
-    ((10 : BitVec 64) + v * (2 : BitVec 64) + (1 : BitVec 64)).toNat = stepVpId v.toNat := by
+    ((20 : BitVec 64) + v * (2 : BitVec 64) + (1 : BitVec 64)).toNat = stepVpId v.toNat := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
   have hCp := bv64_cpId_toNat hv
   unfold stepVpId
@@ -197,7 +197,7 @@ public theorem bv64_vpId_toNat {v : BitVec 64} (hv : v.toNat ≤ stepMaxCount) :
     hCp, show (1 : BitVec 64).toNat = 1 from rfl]; rfl
 
 public theorem bv64_edgeBase_toNat {nv : Nat} (hnv : nv ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64)).toNat = stepEdgeBase nv := by
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64)).toNat = stepEdgeBase nv := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
   have hNv : (BitVec.ofNat 64 nv).toNat = nv := bv64_ofNat_toNat_st (by omega)
   have h := bv64_cpId_toNat (v := BitVec.ofNat 64 nv) (by omega)
@@ -205,7 +205,7 @@ public theorem bv64_edgeBase_toNat {nv : Nat} (hnv : nv ≤ stepMaxCount) :
 
 public theorem bv64_heBase_toNat {nv ne : Nat}
     (hnv : nv ≤ stepMaxCount) (hne : ne ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
       BitVec.ofNat 64 ne * (4 : BitVec 64)).toNat = stepHeBase nv ne := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
   have hEB := bv64_edgeBase_toNat hnv
@@ -217,7 +217,7 @@ public theorem bv64_heBase_toNat {nv ne : Nat}
 
 public theorem bv64_loopBase_toNat {nv ne nh : Nat}
     (hnv : nv ≤ stepMaxCount) (hne : ne ≤ stepMaxCount) (hnh : nh ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
       BitVec.ofNat 64 ne * (4 : BitVec 64) + BitVec.ofNat 64 nh).toNat =
       stepLoopBase nv ne nh := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
@@ -229,7 +229,7 @@ public theorem bv64_loopBase_toNat {nv ne nh : Nat}
 public theorem bv64_faceBase_toNat {nv ne nh nl : Nat}
     (hnv : nv ≤ stepMaxCount) (hne : ne ≤ stepMaxCount)
     (hnh : nh ≤ stepMaxCount) (hnl : nl ≤ stepMaxCount) :
-    ((10 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
+    ((20 : BitVec 64) + BitVec.ofNat 64 nv * (2 : BitVec 64) +
       BitVec.ofNat 64 ne * (4 : BitVec 64) + BitVec.ofNat 64 nh +
       BitVec.ofNat 64 nl * (2 : BitVec 64)).toNat = stepFaceBase nv ne nh nl := by
   have hM : stepMaxCount = 0x0FFFFFFF := rfl
@@ -414,13 +414,13 @@ public theorem brep_step_emit_edge_one_wp (Γ : Env)
   have hEdValid := hValid.1.1.2.2 eiBv.toNat hEi
   dsimp only at hEdValid
   have hEB := bv64_edgeBase_toNat hNvMax
-  have hDId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  have hDId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
       eiBv * (4 : BitVec 64)).toNat = stepEdgeDirId sc.verts.length eiBv.toNat := by
     have h4 : (eiBv * (4 : BitVec 64)).toNat = eiBv.toNat * 4 := by
       rw [BitVec.toNat_mul, show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
     unfold stepEdgeDirId
     rw [bv64_add_toNat_st (by rw [hEB, h4]; unfold stepEdgeBase; omega), hEB, h4]; omega
-  have hVId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  have hVId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
       eiBv * (4 : BitVec 64) + (1 : BitVec 64)).toNat =
       stepEdgeVecId sc.verts.length eiBv.toNat := by
     unfold stepEdgeVecId
@@ -428,7 +428,7 @@ public theorem brep_step_emit_edge_one_wp (Γ : Env)
         rw [hDId, show (1 : BitVec 64).toNat = 1 from rfl]
         unfold stepEdgeDirId stepEdgeBase; omega),
       hDId, show (1 : BitVec 64).toNat = 1 from rfl]; rfl
-  have hCId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  have hCId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
       eiBv * (4 : BitVec 64) + (2 : BitVec 64)).toNat =
       stepEdgeCrvId sc.verts.length eiBv.toNat := by
     unfold stepEdgeCrvId
@@ -436,7 +436,7 @@ public theorem brep_step_emit_edge_one_wp (Γ : Env)
         rw [hDId, show (2 : BitVec 64).toNat = 2 from rfl]
         unfold stepEdgeDirId stepEdgeBase; omega),
       hDId, show (2 : BitVec 64).toNat = 2 from rfl]; rfl
-  have hEcId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  have hEcId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
       eiBv * (4 : BitVec 64) + (3 : BitVec 64)).toNat =
       stepEdgeEcId sc.verts.length eiBv.toNat := by
     unfold stepEdgeEcId
@@ -448,17 +448,17 @@ public theorem brep_step_emit_edge_one_wp (Γ : Env)
       (sc.edges[eiBv.toNat]'hEi).vStart := bv32_zext64_toNat_st _ hVs32
   have hVeNat : (BitVec.setWidth 64 (BitVec.ofNat 32 (sc.edges[eiBv.toNat]'hEi).vEnd)).toNat =
       (sc.edges[eiBv.toNat]'hEi).vEnd := bv32_zext64_toNat_st _ hVe32
-  have hCpVs : ((10 : BitVec 64) + BitVec.setWidth 64
+  have hCpVs : ((20 : BitVec 64) + BitVec.setWidth 64
       (BitVec.ofNat 32 (sc.edges[eiBv.toNat]'hEi).vStart) * (2 : BitVec 64)).toNat =
       stepCpId (sc.edges[eiBv.toNat]'hEi).vStart := by
     simpa [hVsNat] using bv64_cpId_toNat
       (v := BitVec.setWidth 64 (BitVec.ofNat 32 (sc.edges[eiBv.toNat]'hEi).vStart)) (by omega)
-  have hVpVs : ((10 : BitVec 64) + BitVec.setWidth 64
+  have hVpVs : ((20 : BitVec 64) + BitVec.setWidth 64
       (BitVec.ofNat 32 (sc.edges[eiBv.toNat]'hEi).vStart) * (2 : BitVec 64) +
       (1 : BitVec 64)).toNat = stepVpId (sc.edges[eiBv.toNat]'hEi).vStart := by
     simpa [hVsNat] using bv64_vpId_toNat
       (v := BitVec.setWidth 64 (BitVec.ofNat 32 (sc.edges[eiBv.toNat]'hEi).vStart)) (by omega)
-  have hVpVe : ((10 : BitVec 64) + BitVec.setWidth 64
+  have hVpVe : ((20 : BitVec 64) + BitVec.setWidth 64
       (BitVec.ofNat 32 (sc.edges[eiBv.toNat]'hEi).vEnd) * (2 : BitVec 64) +
       (1 : BitVec 64)).toNat = stepVpId (sc.edges[eiBv.toNat]'hEi).vEnd := by
     simpa [hVeNat] using bv64_vpId_toNat
@@ -670,7 +670,7 @@ public theorem brep_step_emit_hes_wp (Γ : Env)
               rcases hH with ⟨hGe32, hSn32, _, lGe, lSn, _⟩
               have hGeLt : (sc.hes[h.toNat]'hhLt).geomEdgeId < sc.edges.length :=
                 (hValid.1.2.1 h.toNat hhLt).1
-              have hOeId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+              have hOeId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
                   BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + h).toNat =
                   stepOeId sc.verts.length sc.edges.length h.toNat := by
                 unfold stepOeId
@@ -678,7 +678,7 @@ public theorem brep_step_emit_hes_wp (Γ : Env)
               have hGeNat : (BitVec.setWidth 64
                   (BitVec.ofNat 32 (sc.hes[h.toNat]'hhLt).geomEdgeId)).toNat =
                   (sc.hes[h.toNat]'hhLt).geomEdgeId := bv32_zext64_toNat_st _ hGe32
-              have hEcId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+              have hEcId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
                   BitVec.setWidth 64 (BitVec.ofNat 32 (sc.hes[h.toNat]'hhLt).geomEdgeId) *
                     (4 : BitVec 64) + (3 : BitVec 64)).toNat =
                   stepEdgeEcId sc.verts.length (sc.hes[h.toNat]'hhLt).geomEdgeId := by
@@ -687,7 +687,7 @@ public theorem brep_step_emit_hes_wp (Γ : Env)
                     (sc.hes[h.toNat]'hhLt).geomEdgeId * 4 := by
                   rw [BitVec.toNat_mul, hGeNat, show (4 : BitVec 64).toNat = 4 from rfl,
                     Nat.mod_eq_of_lt (by omega)]
-                have hA : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+                have hA : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
                     BitVec.setWidth 64 (BitVec.ofNat 32 (sc.hes[h.toNat]'hhLt).geomEdgeId) *
                       (4 : BitVec 64)).toNat =
                     stepEdgeBase sc.verts.length + (sc.hes[h.toNat]'hhLt).geomEdgeId * 4 := by
@@ -786,7 +786,7 @@ public theorem brep_step_emit_loop_one_wp (Γ : Env)
   dsimp only at hLpV
   have hHB := bv64_heBase_toNat hNvMax hNeMax
   have hLB := bv64_loopBase_toNat hNvMax hNeMax hNhMax
-  have hElId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  have hElId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
       BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length +
       liBv * (2 : BitVec 64)).toNat =
       stepElId sc.verts.length sc.edges.length sc.hes.length liBv.toNat := by
@@ -795,7 +795,7 @@ public theorem brep_step_emit_loop_one_wp (Γ : Env)
     unfold stepElId
     rw [bv64_add_toNat_st (by rw [hLB, h2]; unfold stepLoopBase stepHeBase stepEdgeBase; omega),
       hLB, h2]; omega
-  have hFbId : ((10 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
+  have hFbId : ((20 : BitVec 64) + BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
       BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) + BitVec.ofNat 64 sc.hes.length +
       liBv * (2 : BitVec 64) + (1 : BitVec 64)).toNat =
       stepFbId sc.verts.length sc.edges.length sc.hes.length liBv.toNat := by
@@ -861,12 +861,12 @@ public theorem brep_step_emit_loop_one_wp (Γ : Env)
                 dsimp only [Blocks.get]
                 sym => fsteps_nogrp; ftactic =>
                 apply wp_call_put_ref hRef hmJ; intro posR mR hmR
-                have hIdK : ((10 : BitVec 64) +
+                have hIdK : ((20 : BitVec 64) +
                     BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
                     BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) +
                     BitVec.setWidth 64 (BitVec.ofNat 32 (sc.loops[liBv.toNat]'hLi).heStart) +
                     k).toNat = oeStart + 1 * k.toNat := by
-                  have hA : ((10 : BitVec 64) +
+                  have hA : ((20 : BitVec 64) +
                       BitVec.ofNat 64 sc.verts.length * (2 : BitVec 64) +
                       BitVec.ofNat 64 sc.edges.length * (4 : BitVec 64) +
                       BitVec.setWidth 64

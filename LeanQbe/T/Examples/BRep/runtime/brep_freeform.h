@@ -190,6 +190,9 @@ u64  brep_freeform_solid_export_mesh(const BrepFreeformSolid *sol, BrepMeshOut *
 u64  brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,
                                            const char *path,
                                            const char *model_name);
+u64  brep_freeform_solid_export_step_ap242(const BrepFreeformSolid *sol,
+                                           const char *path,
+                                           const char *model_name);
 
 /* ============================================================================
  * 3. Op 1: `GroupChamfer` — Exact Planar Edge & 3-Edge Corner Chamfering

@@ -84,7 +84,7 @@ store constants and preserves untouched scratch registers across loads/stores. -
 @[expose] def opBinScrIns (scr : List (Reg64 × BitVec 64)) (w : Width) (k : AluBinKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) (vh : VariantHint) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
-  let fallback := (opBinIns w k pa pb rd vh).map fun (ci, cl) =>
+  let fallback (_ : Unit) := (opBinIns w k pa pb rd vh).map fun (ci, cl) =>
     let scr' := match pa with
       | .gpr ra => match pb with
         | .gpr rb =>
@@ -117,33 +117,33 @@ store constants and preserves untouched scratch registers across loads/stores. -
       | .imm ca => match pb with | .gpr _ => k == .add && ca == 1#w.bits | _ => false
       | .vec _ => false
     | _ => false
-  if tryDispNone || w != .W64 then fallback
+  if tryDispNone || w != .W64 then fallback ()
   else match pa with
     | .gpr ra => match pb with
       | .imm cb =>
         match opBinLeaImm? w k ra cb rd <|> opBinLeaMul? w k ra cb rd <|>
               opBinAndMask? w k ra cb rd with
-        | some _ => fallback
+        | some _ => fallback ()
         | none =>
-          if fitsImm32 (cb.setWidth 64) then fallback else
+          if fitsImm32 (cb.setWidth 64) then fallback () else
           let m := x64MovImmScr scr (cb.setWidth 64)
           let pre := if ra == rd then [] else [movWI w rd ra]
           some (m.1 ++ pre ++ [aluBinI w k rd (.reg (regW w m.2.1))], maskAll, m.2.2)
-      | _ => fallback
+      | _ => fallback ()
     | .imm ca => match pb with
       | .gpr rb =>
         if k.isComm then
           match opBinLeaImm? w k rb ca rd <|> opBinLeaMul? w k rb ca rd <|>
                 opBinAndMask? w k rb ca rd with
-          | some _ => fallback
+          | some _ => fallback ()
           | none =>
-            if fitsImm32 (ca.setWidth 64) then fallback else
+            if fitsImm32 (ca.setWidth 64) then fallback () else
             let m := x64MovImmScr scr (ca.setWidth 64)
             let pre := if rb == rd then [] else [movWI w rd rb]
             some (m.1 ++ pre ++ [aluBinI w k rd (.reg (regW w m.2.1))], maskAll, m.2.2)
-        else fallback
-      | _ => fallback
-    | .vec _ => fallback
+        else fallback ()
+      | _ => fallback ()
+    | .vec _ => fallback ()
 
 /-- Single-level `.gpr` LHS helper for `cmpDirectScrIns`. -/
 @[expose] def cmpDirectGprScrIns (scr : List (Reg64 × BitVec 64)) (w : Width) (rx : Reg64)
@@ -265,11 +265,12 @@ store constants and preserves untouched scratch registers across loads/stores. -
 @[expose] def opShiftScrIns (scr : List (Reg64 × BitVec 64)) (w : Width) (sk : ShiftKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask × List (Reg64 × BitVec 64)) :=
-  let keep : Bool := match pb with
-    | .imm _ => true
-    | .gpr _ => match pa with | .gpr _ => w == .W32 || w == .W64 | _ => false
-    | .vec _ => false
-  let fallback := (opShiftIns w sk pa pb rd).map fun p => (p.1, p.2, if keep then scr else [])
+  let fallback (_ : Unit) :=
+    let keep : Bool := match pb with
+      | .imm _ => true
+      | .gpr _ => match pa with | .gpr _ => w == .W32 || w == .W64 | _ => false
+      | .vec _ => false
+    (opShiftIns w sk pa pb rd).map fun p => (p.1, p.2, if keep then scr else [])
   if w == .W32 || w == .W64 then
     match sk.toBmi2Op? with
     | some bmiOp => match pa with
@@ -278,10 +279,10 @@ store constants and preserves untouched scratch registers across loads/stores. -
           let m := x64MovImmScr scr (ca.setWidth 64)
           some (m.1 ++ [x64InsI w (bmiOp (regW w rd) (.reg (regW w m.2.1)) (regW w rb))],
                 maskNone, m.2.2)
-        | _ => fallback
-      | _ => fallback
-    | none => fallback
-  else fallback
+        | _ => fallback ()
+      | _ => fallback ()
+    | none => fallback ()
+  else fallback ()
 
 /-- Scratch registers preserved across immediate-count `opFunnelIns` (`X4`). -/
 @[expose] def x64FunnelImmScr {n : Nat} (isRight : Bool)

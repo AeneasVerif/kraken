@@ -28,10 +28,10 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free AAPCS64 Arm64 `byteSem` Realization (`NativeBRepStepExport`)
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `brepStepExportArm64Cert`: sharded AAPCS64 Arm64 `LinkedCert` over all `29` functions
-  of `brepStepExportUnit.mod` (`5` slices in `2` `SBatch*` batches).
+* `brepStepExportArm64Cert`: sharded AAPCS64 Arm64 `LinkedCert` over all `33` functions
+  of `brepStepExportUnit.mod` (`6` slices in `2` `SBatch*` batches).
 * `brepStepExportImg`: kernel-validated relocation-free code image assembled from `4`
-  multi-file `ImageCheck` shards exporting `12` symbol(s).
+  multi-file `ImageCheck` shards exporting `13` symbol(s).
 * `@[native_realization] brepStepExportReal : Realization byteSem brepStepExportUnit`
   (guarded by `#assert_std3`).
 -/
@@ -78,9 +78,9 @@ public theorem brepStepExport_noLitAddr :
 
 public theorem brepStepExportImg_ok : ImageOk brepStepExportImg.image
     ["brep_step_validate_verts_edges", "brep_step_validate_topo", "brep_step_validate_loops",
-      "brep_step_emit_header", "brep_step_emit_footer", "brep_step_emit_verts",
-      "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops", "brep_step_emit_faces",
-      "brep_step_emit_shells", "brep_step_export_canonical"] :=
+      "brep_step_emit_header", "brep_step_emit_header_ap242", "brep_step_emit_footer",
+      "brep_step_emit_verts", "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops",
+      "brep_step_emit_faces", "brep_step_emit_shells", "brep_step_export_canonical"] :=
   ImageOk.of_checkValidNat (checkImageCore_validNat brepStepExportImg.core)
 
 /-- Closed host-free AAPCS64 Arm64 `byteSem` realization of `brepStepExportUnit`
@@ -90,9 +90,9 @@ public theorem brepStepExportImg_ok : ImageOk brepStepExportImg.image
   realizeLinked brepStepExportUnit brepStepExportArm64Cert (by decide)
     brepStepExportImg.image
     ["brep_step_validate_verts_edges", "brep_step_validate_topo", "brep_step_validate_loops",
-      "brep_step_emit_header", "brep_step_emit_footer", "brep_step_emit_verts",
-      "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops", "brep_step_emit_faces",
-      "brep_step_emit_shells", "brep_step_export_canonical"]
+      "brep_step_emit_header", "brep_step_emit_header_ap242", "brep_step_emit_footer",
+      "brep_step_emit_verts", "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops",
+      "brep_step_emit_faces", "brep_step_emit_shells", "brep_step_export_canonical"]
     brepStepExportImg_ok (imageHostOf brepStepExportImg.core) brepStepExportImg.hosts
     brepStepExport_abiClean brepStepExport_noLitAddr
 

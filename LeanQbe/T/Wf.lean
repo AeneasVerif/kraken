@@ -15,8 +15,12 @@ at related parameter tuples `xs₁ : Tup V₁ as`, `xs₂ : Tup V₂ as` are `Wf
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -116,12 +120,12 @@ end
 end
 
 /-- Every two instantiations of a closed function at related arguments are `Wf`-related. -/
-def Func.Wf {as rs : List Ty} (f : Func as rs) : Prop :=
+@[expose] def Func.Wf {as rs : List Ty} (f : Func as rs) : Prop :=
   ∀ (V₁ V₂ : Ty → Type) (L₁ L₂ : List Ty → Type) (xs₁ : Tup V₁ as) (xs₂ : Tup V₂ as),
     _root_.LeanQbe.T.Wf (Tup.zip xs₁ xs₂) ([] : Ctx L₁ L₂) (f V₁ L₁ xs₁) (f V₂ L₂ xs₂)
 
 /-- A named function is well-formed when its body is well-formed. -/
-def Fn.Wf (fn : Fn) : Prop := Func.Wf fn.body
+@[expose] def Fn.Wf (fn : Fn) : Prop := Func.Wf fn.body
 
 /-- Helper for `t_wf_tac`: `TRel` at `[]` without tuple pattern-matching unification issues. -/
 theorem TRel.nil' {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
@@ -132,38 +136,19 @@ theorem TRel.cons' {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → P
     {a : α} {as : List α} {xs : Tup f (a :: as)} {ys : Tup g (a :: as)}
     (hx : R a xs.1 ys.1) (hxs : TRel R xs.2 ys.2) : TRel R xs ys := .cons hx hxs
 
+set_option compiler.extract_closed false in
+set_option compiler.reuse false in
 /-- Syntax-directed tactic for small or type-parametric `Func.Wf` goals (for concrete closed
 functions, prefer `t_wf_reify` from `LeanQbe.T.FlatLemmas`). -/
 scoped macro "t_wf_tac" : tactic =>
   `(tactic| (
-    (try intro _ _ _ _ _ _)
-    repeat (
-      first
-        | intro _ _ _ _
-        | intro _ _
-        | exact TRel.nil'
-        | apply TRel.cons'
-        | ((try dsimp only); exact ArgRel.imm _)
-        | ((try dsimp only); refine ArgRel.var ?_; simp [Tup.zip, *])
-        | (focus (simp [Tup.zip, *]; done))
-        | refine Wf.let_ ?_ ?_
-        | refine Wf.roAddr _ ?_
-        | refine Wf.fnAddr _ ?_
-        | refine Wf.load _ ?_ ?_
-        | refine Wf.store ?_ ?_ ?_
-        | refine Wf.call _ ?_ ?_
-        | refine Wf.callTable _ ?_ ?_ ?_
-        | refine Wf.callInd ?_ ?_ ?_
-        | refine Wf.stackalloc _ _ ?_ ?_
-        | refine Wf.jnz ?_ ?_ ?_
-        | refine Wf.jump (by simp [Tup.zip, *]) ?_
-        | refine Wf.jump ?_ ?_
-        | refine Wf.ret ?_
-        | refine Wf.exit _ ?_
-        | exact Wf.hlt
-        | refine Wf.group ?_ ?_
-        | exact WfB.nil
-        | refine WfB.cons ?_ ?_
-        | refine OpRel.mk _ ?_)))
+    repeat first
+      | intro _
+      | exact TRel.nil'
+      | apply TRel.cons'
+      | (focus (simp [Tup.zip, *]; done))
+      | ((try dsimp only); exact ArgRel.imm _)
+      | ((try dsimp only); refine ArgRel.var ?_; simp [Tup.zip, *])
+      | constructor))
 
 end LeanQbe.T

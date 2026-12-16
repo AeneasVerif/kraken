@@ -150,7 +150,7 @@ theorem arr_dyn_write_wp (Γ : Env) (X : XPost) (p : BitVec 64) (idx : BitVec 32
         (bytes_c0Arr_i64_eq_array64 (p + 8#64) (s.xs.set idx.toNat v) (by decide)).symm
       rw [hset] at hm1
       rw [← ArrRec.set_xs_toBytes s (s.xs.set idx.toNat v)]
-      framecalc using hm1
+      framecalc
 
 -- Real project scale headers with fixed arrays: Kissat `FullM6Hdr` (3,456B, `u64 used_0[128]`)
 -- and Arisca `ArCtx` (776B, 90+ fields & pointer/scalar arrays).
@@ -252,7 +252,7 @@ theorem watch_is_bin_lit_wp (Γ : Env) (X : XPost) (wa : BitVec 64) (w : WatchU)
             simp [BitVec.toNat_setWidth, h0]
           apply BitVec.eq_of_toNat_eq
           change w.b_binary.toNat = 1
-          omega
+          exact Nat.le_antisymm (Nat.le_of_lt_succ hb) (Nat.pos_of_ne_zero hne0)
         simp only [h1, ↓reduceIte]
         simpa [WatchU.b_lit] using
           c0Bf_extract_zero (uBits := 32) (w := 31) (by decide) w._bytes
@@ -434,7 +434,8 @@ theorem dispatch_op10_wp (Γ : Env) (X : XPost) (ca : BitVec 64) (c : SwCtx)
         first
         | (rcases hsw with hsw | hsw <;> rw [hsw] <;> rfl)
         | (rw [hsw]; rfl)
-        | (have hge8 : ¬ (c.op.toNat < 8) := by omega
+        | (have hge8 : ¬ (c.op.toNat < 8) :=
+             Nat.not_lt.mpr (Nat.le_trans (by decide : 8 ≤ 10) hsw)
            have h8 : c.op ≠ 8#32 := by intro h; rw [h] at hsw; contradiction
            have h9 : c.op ≠ 9#32 := by intro h; rw [h] at hsw; contradiction
            simp [dispatchOp10Spec, hge8, h8, h9])

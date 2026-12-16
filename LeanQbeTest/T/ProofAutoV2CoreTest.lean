@@ -171,7 +171,8 @@ theorem test_slice_carve_region_seq_roundtrip (p : BitVec 64) (wasmCap avail : N
   have hcon : Contig p rs :=
     ⟨rfl, rfl, by rw [BitVec.add_assoc]; rfl, rfl, trivial⟩
   have hsum : (rs.map Prod.snd).sum = 32 + avail := by
-    simp [rs]; omega
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    rw [← Nat.add_assoc, show 8 + 24 = 32 from rfl, Nat.add_sub_of_le hwc]
   have hSplit := region_split_many hcon hsum hfit hm
   exact region_merge_many hcon hsum hfit hSplit
 
@@ -190,7 +191,7 @@ theorem test_fastprop_const_mul_and_shift (workPtr k : BitVec 64) (v1 v2 v3 : Bi
      cell64 ((workPtr + 16#64) + 8#64 * k) v2 ⋆
      cell64 (workPtr + 24#64) v3 ⋆
      region (workPtr + 32#64) 8 ⋆ R) m := by
-  framecalc using hm
+  framecalc
 
 end FastPropDirect
 
@@ -232,8 +233,8 @@ theorem test_c0stepper_sub_wrap_normIdx (Γ : Env) (X : XPost)
     · tactic => exact ⟨rfl, Or.inl rfl⟩
     · tactic => exact ⟨rfl, Or.inl rfl⟩
     · tactic => exact ⟨rfl, Or.inl rfl⟩
-    · tactic => refine ⟨rfl, Or.inr ⟨by omega, Or.inl (by c0_grind)⟩⟩
-    · tactic => refine ⟨rfl, Or.inr ⟨by omega, Or.inr rfl⟩⟩
+    · tactic => refine ⟨rfl, Or.inr ⟨by c0_grind, Or.inl (by c0_grind)⟩⟩
+    · tactic => refine ⟨rfl, Or.inr ⟨by c0_grind, Or.inr rfl⟩⟩
 
 end SubWrapNormIdx
 
@@ -288,7 +289,7 @@ theorem test_statelens_5slice_and_tproc (p0 p1 p2 p3 p4 p5 p6 p7 : BitVec 64)
       ((st.set .s0 v0).set .s5 v5) ⋆ R) m := by
   focus_slice [.s0, .s1, .s3, .s4, .s5] at hm
   rw [h0, h5] at hm
-  framecalc using hm
+  framecalc
 
 /-! ## 7. `SubExpr`: `c0_ast_rfl` & `c0_ast_eq` on Depth-85+ AST at Tight `maxRecDepth` -/
 

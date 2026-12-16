@@ -17,6 +17,12 @@ public import Kraken.Mem
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
+set_option deriving.decEq.linear_construction_threshold 6
 
 @[expose] public section
 
@@ -24,74 +30,68 @@ namespace LeanQbe.T
 
 /-! ## Operands -/
 
+set_option genInjectivity true in set_option genCtorIdx true in
 /-- An operand: a variable or a typed immediate. -/
 inductive Arg (V : Ty → Type) (t : Ty) : Type
   | var (v : V t)
   | imm (c : Val t)
 
 /-- Value of a concrete operand. -/
-def Arg.val {t : Ty} : Arg Val t → Val t
-  | .var v => v
-  | .imm c => c
+def Arg.val {t : Ty} (a : Arg Val t) : Val t :=
+  Arg.casesOn a (fun v => v) (fun c => c)
 
 /-- Rename variables inside an operand. -/
-def Arg.mapV {V W : Ty → Type} (f : ∀ t, V t → W t) {t : Ty} : Arg V t → Arg W t
-  | .var v => .var (f t v)
-  | .imm c => .imm c
+def Arg.mapV {V W : Ty → Type} (f : ∀ t, V t → W t) {t : Ty} (a : Arg V t) : Arg W t :=
+  Arg.casesOn a (fun v => .var (f t v)) (fun c => .imm c)
 
 /-- Variables mentioned by an operand. -/
-def Arg.vars {V : Ty → Type} {t : Ty} : Arg V t → List ((u : Ty) × V u)
-  | .var v => [⟨t, v⟩]
-  | .imm _ => []
+def Arg.vars {V : Ty → Type} {t : Ty} (a : Arg V t) : List ((u : Ty) × V u) :=
+  Arg.casesOn a (fun v => [⟨t, v⟩]) (fun _ => [])
 
-@[inline] instance {V : Ty → Type} {t : Ty} [DecidableEq (V t)] : DecidableEq (Arg V t)
-  | .var x, .var y =>
-    if h : x = y then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
-  | .imm x, .imm y =>
-    if h : x = y then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
-  | .var _, .imm _ => isFalse (fun e => by cases e)
-  | .imm _, .var _ => isFalse (fun e => by cases e)
+@[inline] instance instDecidableEqArg {V : Ty → Type} {t : Ty} [DecidableEq (V t)] :
+    DecidableEq (Arg V t) := fun a b =>
+  Arg.casesOn a
+    (fun x => Arg.casesOn b
+      (fun y => if h : x = y then isTrue (h ▸ rfl)
+        else isFalse fun e => h (Arg.var.inj e))
+      (fun _ => isFalse fun e => by cases e))
+    (fun x => Arg.casesOn b
+      (fun _ => isFalse fun e => by cases e)
+      (fun y => if h : x = y then isTrue (h ▸ rfl)
+        else isFalse fun e => h (Arg.imm.inj e)))
 
-instance {V : Ty → Type} {t : Ty} : Inhabited (Arg V t) := ⟨.imm default⟩
-
-instance {V : Ty → Type} {t : Ty} [Repr (V t)] : Repr (Arg V t) where
-  reprPrec
-    | .var v, p => Repr.addAppParen ("Arg.var " ++ reprArg v) p
-    | .imm c, p => Repr.addAppParen ("Arg.imm " ++ reprArg c) p
+instance instInhabitedArg {V : Ty → Type} {t : Ty} : Inhabited (Arg V t) := ⟨.imm default⟩
 
 /-! ## Comparison predicates and `OpCode` -/
 
+set_option genCtorIdx true in
 /-- Integer comparison predicates. -/
 inductive CmpOp
   | eq | ne | ult | ule | ugt | uge | slt | sle | sgt | sge
-  deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- Flip an integer comparison predicate so `b (o.swap) a = a o b`. -/
-def CmpOp.swap : CmpOp → CmpOp
-  | .eq => .eq | .ne => .ne
-  | .ult => .ugt | .ule => .uge | .ugt => .ult | .uge => .ule
-  | .slt => .sgt | .sle => .sge | .sgt => .slt | .sge => .sle
+def CmpOp.swap (o : CmpOp) : CmpOp :=
+  CmpOp.casesOn o .eq .ne .ugt .uge .ult .ule .sgt .sge .slt .sle
 
 /-- Negate an integer comparison predicate so `a (o.neg) b = !(a o b)`. -/
-def CmpOp.neg : CmpOp → CmpOp
-  | .eq => .ne | .ne => .eq
-  | .ult => .uge | .ule => .ugt | .ugt => .ule | .uge => .ult
-  | .slt => .sge | .sle => .sgt | .sgt => .sle | .sge => .slt
+def CmpOp.neg (o : CmpOp) : CmpOp :=
+  CmpOp.casesOn o .ne .eq .uge .ugt .ule .ult .sge .sgt .sle .slt
 
+set_option genCtorIdx true in
 /-- IEEE floating-point comparison predicates.
 `eq`, `lt`, `le`, `gt`, `ge` are ordered (returning `false` if either operand is NaN);
 `ne` is unordered-or-not-equal (`true` on `lt`, `gt`, or when either operand is NaN, matching
 IEEE/C `!=`); `ord` is true iff neither operand is NaN; `uno` is true iff either is NaN. -/
 inductive FCmpOp
   | eq | ne | lt | le | gt | ge | ord | uno
-  deriving DecidableEq, Repr, Inhabited, Hashable
 
+set_option genCtorIdx true in
 /-- Cache locality hint for non-faulting memory prefetch (`prefetcht0`/`pldl1keep`,
 `prefetcht1`/`pldl2keep`). -/
 inductive PrefetchHint
   | t0 | t1
-  deriving DecidableEq, Repr, Inhabited, Hashable
 
+set_option genCtorIdx true in
 /-- Target-neutral opcodes indexed by operand and result type lists. -/
 inductive OpCode : List Ty → List Ty → Type
   /-- Pure copy / identity. -/
@@ -213,7 +213,6 @@ inductive OpCode : List Ty → List Ty → Type
   | prefetch (hint : PrefetchHint) : OpCode [i64] []
   /-- Explicit declassification / make-public identity (`r = x`, zero runtime cost). -/
   | declassify (t : Ty) : OpCode [t] [t]
-  deriving DecidableEq
 
 end LeanQbe.T
 end
@@ -221,6 +220,323 @@ end
 public section
 
 namespace LeanQbe.T
+
+private noncomputable def CmpOp.ofNat (n : Nat) : CmpOp :=
+  if n == 0 then .eq else if n == 1 then .ne else if n == 2 then .ult
+  else if n == 3 then .ule else if n == 4 then .ugt else if n == 5 then .uge
+  else if n == 6 then .slt else if n == 7 then .sle else if n == 8 then .sgt else .sge
+
+private theorem CmpOp.ofNat_ctorIdx (o : CmpOp) : CmpOp.ofNat o.ctorIdx = o := by
+  cases o <;> rfl
+
+theorem CmpOp.eq_of_ctorIdx {a b : CmpOp} (h : a.ctorIdx = b.ctorIdx) : a = b := by
+  rw [← CmpOp.ofNat_ctorIdx a, ← CmpOp.ofNat_ctorIdx b, h]
+
+instance instDecidableEqCmpOp : DecidableEq CmpOp := fun a b =>
+  if h : a.ctorIdx = b.ctorIdx then isTrue (CmpOp.eq_of_ctorIdx h)
+  else isFalse fun he => h (congrArg CmpOp.ctorIdx he)
+
+instance instInhabitedCmpOp : Inhabited CmpOp := ⟨.eq⟩
+
+def CmpOp.reprPrec (o : CmpOp) (_ : Nat) : Std.Format :=
+  .text ("LeanQbe.T.CmpOp." ++
+    CmpOp.casesOn o "eq" "ne" "ult" "ule" "ugt" "uge" "slt" "sle" "sgt" "sge")
+
+instance instReprCmpOp : Repr CmpOp := ⟨CmpOp.reprPrec⟩
+instance instHashableCmpOp : Hashable CmpOp := ⟨fun o => hash o.ctorIdx⟩
+
+private noncomputable def FCmpOp.ofNat (n : Nat) : FCmpOp :=
+  if n == 0 then .eq else if n == 1 then .ne else if n == 2 then .lt
+  else if n == 3 then .le else if n == 4 then .gt else if n == 5 then .ge
+  else if n == 6 then .ord else .uno
+
+private theorem FCmpOp.ofNat_ctorIdx (o : FCmpOp) : FCmpOp.ofNat o.ctorIdx = o := by
+  cases o <;> rfl
+
+theorem FCmpOp.eq_of_ctorIdx {a b : FCmpOp} (h : a.ctorIdx = b.ctorIdx) : a = b := by
+  rw [← FCmpOp.ofNat_ctorIdx a, ← FCmpOp.ofNat_ctorIdx b, h]
+
+instance instDecidableEqFCmpOp : DecidableEq FCmpOp := fun a b =>
+  if h : a.ctorIdx = b.ctorIdx then isTrue (FCmpOp.eq_of_ctorIdx h)
+  else isFalse fun he => h (congrArg FCmpOp.ctorIdx he)
+
+instance instInhabitedFCmpOp : Inhabited FCmpOp := ⟨.eq⟩
+
+def FCmpOp.reprPrec (o : FCmpOp) (_ : Nat) : Std.Format :=
+  .text ("LeanQbe.T.FCmpOp." ++
+    FCmpOp.casesOn o "eq" "ne" "lt" "le" "gt" "ge" "ord" "uno")
+
+instance instReprFCmpOp : Repr FCmpOp := ⟨FCmpOp.reprPrec⟩
+instance instHashableFCmpOp : Hashable FCmpOp := ⟨fun o => hash o.ctorIdx⟩
+
+private noncomputable def PrefetchHint.ofNat (n : Nat) : PrefetchHint :=
+  if n == 0 then .t0 else .t1
+
+private theorem PrefetchHint.ofNat_ctorIdx (h : PrefetchHint) :
+    PrefetchHint.ofNat h.ctorIdx = h := by
+  cases h <;> rfl
+
+theorem PrefetchHint.eq_of_ctorIdx {a b : PrefetchHint}
+    (h : a.ctorIdx = b.ctorIdx) : a = b := by
+  rw [← PrefetchHint.ofNat_ctorIdx a, ← PrefetchHint.ofNat_ctorIdx b, h]
+
+instance instDecidableEqPrefetchHint : DecidableEq PrefetchHint := fun a b =>
+  if h : a.ctorIdx = b.ctorIdx then isTrue (PrefetchHint.eq_of_ctorIdx h)
+  else isFalse fun he => h (congrArg PrefetchHint.ctorIdx he)
+
+instance instInhabitedPrefetchHint : Inhabited PrefetchHint := ⟨.t0⟩
+
+def PrefetchHint.reprPrec (h : PrefetchHint) (_ : Nat) : Std.Format :=
+  .text ("LeanQbe.T.PrefetchHint." ++ PrefetchHint.casesOn h "t0" "t1")
+
+instance instReprPrefetchHint : Repr PrefetchHint := ⟨PrefetchHint.reprPrec⟩
+instance instHashablePrefetchHint : Hashable PrefetchHint := ⟨fun h => hash h.ctorIdx⟩
+
+instance instReprArg {V : Ty → Type} {t : Ty} [Repr (V t)] : Repr (Arg V t) where
+  reprPrec a p :=
+    Arg.casesOn a
+      (fun v => Repr.addAppParen ("Arg.var " ++ reprArg v) p)
+      (fun c => Repr.addAppParen ("Arg.imm " ++ reprArg c) p)
+
+/-- Extra payload tag for the 11 `OpCode` constructors carrying non-index data (`0` for the other
+65 constructors whose arguments are uniquely determined by `(as, rs, ctorIdx)`). -/
+@[expose] def OpCode.extraTag {as rs : List Ty} (c : OpCode as rs) : Nat :=
+  let z1 {α : Type} : α → Nat := fun _ => 0
+  let z2 {α β : Type} : α → β → Nat := fun _ _ => 0
+  OpCode.casesOn (motive := fun _ _ _ => Nat) c
+    z1 z1 z1 z1 z1 z1 z1 z1 z1 (fun _ imm => imm.toNat)
+    z1 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1
+    (fun o _ _ _ => o.ctorIdx) z1 (fun _ _ _ => 0)
+    z2 z2 z2 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1 z1
+    z2 z2 (fun _ _ _ => 0) (fun _ imm => imm.toNat) z1
+    (fun _ imm => imm.toNat) (fun _ imm => imm.toNat) 0 0 0
+    (fun o _ => o.ctorIdx) z1 z2 (fun _ _ i => i) (fun _ _ i => i)
+    (fun _ imm => imm.toNat) z2 z1 z1 z1 z1 z1 z1 z1 z1
+    (fun o _ _ _ => o.ctorIdx) z2 z2 z2 z2 z2 z2 (fun h => h.ctorIdx) z1
+
+private theorem eq_head {α : Type} {a b : α} {xs ys : List α} (h : a :: xs = b :: ys) : a = b :=
+  (List.cons.inj h).1
+
+private theorem eq_second {α : Type} {a1 b1 a2 b2 : α} {xs ys : List α}
+    (h : a1 :: b1 :: xs = a2 :: b2 :: ys) : b1 = b2 :=
+  (List.cons.inj (List.cons.inj h).2).1
+
+private theorem eq_bits_head {m n : Nat} {xs ys : List Ty}
+    (h : Ty.bits m :: xs = Ty.bits n :: ys) : m = n :=
+  Ty.bits.inj (List.cons.inj h).1
+
+private theorem eq_float_head {f g : Fmt} {xs ys : List Ty}
+    (h : Ty.float f :: xs = Ty.float g :: ys) : f = g :=
+  Ty.float.inj (List.cons.inj h).1
+
+private theorem heq_1 {α : Type} {f g : α → List Ty} (mk : (x : α) → OpCode (f x) (g x))
+    {x₁ x₂ : α} (hx : x₁ = x₂) : HEq (mk x₁) (mk x₂) :=
+  hx ▸ HEq.rfl
+
+private theorem heq_2 {α β : Type} {f g : α → β → List Ty}
+    (mk : (x : α) → (y : β) → OpCode (f x y) (g x y))
+    {x₁ x₂ : α} {y₁ y₂ : β} (hx : x₁ = x₂) (hy : y₁ = y₂) : HEq (mk x₁ y₁) (mk x₂ y₂) := by
+  cases hx; cases hy; exact HEq.rfl
+
+private theorem heq_3 {α β γ : Type} {f g : α → β → γ → List Ty}
+    (mk : (x : α) → (y : β) → (z : γ) → OpCode (f x y z) (g x y z))
+    {x₁ x₂ : α} {y₁ y₂ : β} {z₁ z₂ : γ}
+    (hx : x₁ = x₂) (hy : y₁ = y₂) (hz : z₁ = z₂) : HEq (mk x₁ y₁ z₁) (mk x₂ y₂ z₂) := by
+  cases hx; cases hy; cases hz; exact HEq.rfl
+
+private theorem heq_mask {α : Type}
+    (mk : (o : α) → (t m : Ty) → m = t.mask → OpCode [t, t] [m])
+    {o₁ o₂ : α} {t₁ t₂ m₁ m₂ : Ty} {h₁ : m₁ = t₁.mask} {h₂ : m₂ = t₂.mask}
+    (ho : o₁ = o₂) (ht : t₁ = t₂) (hm : m₁ = m₂) : HEq (mk o₁ t₁ m₁ h₁) (mk o₂ t₂ m₂ h₂) := by
+  cases ho; cases ht; cases hm; exact HEq.rfl
+
+private theorem heq_blend {t₁ t₂ m₁ m₂ : Ty} {h₁ : m₁ = t₁.mask} {h₂ : m₂ = t₂.mask}
+    (ht : t₁ = t₂) (hm : m₁ = m₂) :
+    HEq (OpCode.blend t₁ m₁ h₁) (OpCode.blend t₂ m₂ h₂) := by
+  cases ht; cases hm; exact HEq.rfl
+
+private theorem heq_bitcast {t₁ t₂ u₁ u₂ : Ty} {h₁ : t₁.size = u₁.size} {h₂ : t₂.size = u₂.size}
+    (ht : t₁ = t₂) (hu : u₁ = u₂) :
+    HEq (OpCode.bitcast t₁ u₁ h₁) (OpCode.bitcast t₂ u₂ h₂) := by
+  cases ht; cases hu; exact HEq.rfl
+
+private theorem OpCode.heq_of_tags {as rs : List Ty} {a b : OpCode as rs}
+    (h1 : a.ctorIdx = b.ctorIdx) (h2 : a.extraTag = b.extraTag) : HEq a b := by
+  let M {s₀ r₀ : List Ty} (a : OpCode s₀ r₀) :=
+    fun s r (x : OpCode s r) => s₀ = s → r₀ = r → HEq a x
+  let M2 {s₀ r₀ : List Ty} (a : OpCode s₀ r₀) (e₀ : Nat) :=
+    fun s r (x : OpCode s r) => s₀ = s → r₀ = r → e₀ = x.extraTag → HEq a x
+  exact OpCode.casesOn
+    (motive := fun s r a => ∀ (b : OpCode s r), b.ctorIdx = a.ctorIdx →
+      a.extraTag = b.extraTag → HEq a b) a
+    (fun t b h1 _ => OpCode.copy.elim (motive := M (.copy t)) b h1
+      (fun _ hs _ => heq_1 .copy (eq_head hs)) rfl rfl)
+    (fun t b h1 _ => OpCode.add.elim (motive := M (.add t)) b h1
+      (fun _ _ hr => heq_1 .add (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.sub.elim (motive := M (.sub t)) b h1
+      (fun _ _ hr => heq_1 .sub (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.mul.elim (motive := M (.mul t)) b h1
+      (fun _ _ hr => heq_1 .mul (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.neg.elim (motive := M (.neg t)) b h1
+      (fun _ hs _ => heq_1 .neg (eq_head hs)) rfl rfl)
+    (fun t b h1 _ => OpCode.and.elim (motive := M (.and t)) b h1
+      (fun _ _ hr => heq_1 .and (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.or.elim (motive := M (.or t)) b h1
+      (fun _ _ hr => heq_1 .or (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.xor.elim (motive := M (.xor t)) b h1
+      (fun _ _ hr => heq_1 .xor (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.not.elim (motive := M (.not t)) b h1
+      (fun _ hs _ => heq_1 .not (eq_head hs)) rfl rfl)
+    (fun t imm b h1 h2 => OpCode.ternlog.elim (motive := M2 (.ternlog t imm) imm.toNat) b h1
+      (fun _ _ _ hr he => heq_2 .ternlog (eq_head hr) (BitVec.eq_of_toNat_eq he)) rfl rfl h2)
+    (fun t b h1 _ => OpCode.shl.elim (motive := M (.shl t)) b h1
+      (fun _ _ hr => heq_1 .shl (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.lshr.elim (motive := M (.lshr t)) b h1
+      (fun _ _ hr => heq_1 .lshr (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.ashr.elim (motive := M (.ashr t)) b h1
+      (fun _ _ hr => heq_1 .ashr (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.rotl.elim (motive := M (.rotl t)) b h1
+      (fun _ _ hr => heq_1 .rotl (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.rotr.elim (motive := M (.rotr t)) b h1
+      (fun _ _ hr => heq_1 .rotr (eq_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.fshl.elim (motive := M (.fshl n)) b h1
+      (fun _ _ hr => heq_1 .fshl (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.fshr.elim (motive := M (.fshr n)) b h1
+      (fun _ _ hr => heq_1 .fshr (eq_bits_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.bswap.elim (motive := M (.bswap t)) b h1
+      (fun _ hs _ => heq_1 .bswap (eq_head hs)) rfl rfl)
+    (fun n b h1 _ => OpCode.clz.elim (motive := M (.clz n)) b h1
+      (fun _ hs _ => heq_1 .clz (eq_bits_head hs)) rfl rfl)
+    (fun n b h1 _ => OpCode.cls.elim (motive := M (.cls n)) b h1
+      (fun _ hs _ => heq_1 .cls (eq_bits_head hs)) rfl rfl)
+    (fun n b h1 _ => OpCode.rbit.elim (motive := M (.rbit n)) b h1
+      (fun _ hs _ => heq_1 .rbit (eq_bits_head hs)) rfl rfl)
+    (fun n b h1 _ => OpCode.ctz.elim (motive := M (.ctz n)) b h1
+      (fun _ hs _ => heq_1 .ctz (eq_bits_head hs)) rfl rfl)
+    (fun n b h1 _ => OpCode.popcnt.elim (motive := M (.popcnt n)) b h1
+      (fun _ hs _ => heq_1 .popcnt (eq_bits_head hs)) rfl rfl)
+    (fun o t m h b h1 h2 => OpCode.cmp.elim (motive := M2 (.cmp o t m h) o.ctorIdx) b h1
+      (fun _ _ _ _ hs hr he =>
+        heq_mask (fun o t m h => .cmp o t m h)
+          (CmpOp.eq_of_ctorIdx he) (eq_head hs) (eq_head hr)) rfl rfl h2)
+    (fun t b h1 _ => OpCode.select.elim (motive := M (.select t)) b h1
+      (fun _ _ hr => heq_1 .select (eq_head hr)) rfl rfl)
+    (fun t m h b h1 _ => OpCode.blend.elim (motive := M (.blend t m h)) b h1
+      (fun _ _ _ hs hr => heq_blend (eq_head hr) (eq_head hs)) rfl rfl)
+    (fun m n b h1 _ => OpCode.zext.elim (motive := M (.zext m n)) b h1
+      (fun _ _ hs hr => heq_2 .zext (eq_bits_head hs) (eq_bits_head hr)) rfl rfl)
+    (fun m n b h1 _ => OpCode.sext.elim (motive := M (.sext m n)) b h1
+      (fun _ _ hs hr => heq_2 .sext (eq_bits_head hs) (eq_bits_head hr)) rfl rfl)
+    (fun m n b h1 _ => OpCode.trunc.elim (motive := M (.trunc m n)) b h1
+      (fun _ _ hs hr => heq_2 .trunc (eq_bits_head hs) (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.ofBool.elim (motive := M (.ofBool n)) b h1
+      (fun _ _ hr => heq_1 .ofBool (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.addc.elim (motive := M (.addc n)) b h1
+      (fun _ _ hr => heq_1 .addc (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.subb.elim (motive := M (.subb n)) b h1
+      (fun _ _ hr => heq_1 .subb (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.umulw.elim (motive := M (.umulw n)) b h1
+      (fun _ _ hr => heq_1 .umulw (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.smulw.elim (motive := M (.smulw n)) b h1
+      (fun _ _ hr => heq_1 .smulw (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.udiv.elim (motive := M (.udiv n)) b h1
+      (fun _ _ hr => heq_1 .udiv (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.sdiv.elim (motive := M (.sdiv n)) b h1
+      (fun _ _ hr => heq_1 .sdiv (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.urem.elim (motive := M (.urem n)) b h1
+      (fun _ _ hr => heq_1 .urem (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.srem.elim (motive := M (.srem n)) b h1
+      (fun _ _ hr => heq_1 .srem (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.udiv0.elim (motive := M (.udiv0 n)) b h1
+      (fun _ _ hr => heq_1 .udiv0 (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.sdiv0.elim (motive := M (.sdiv0 n)) b h1
+      (fun _ _ hr => heq_1 .sdiv0 (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.urem0.elim (motive := M (.urem0 n)) b h1
+      (fun _ _ hr => heq_1 .urem0 (eq_bits_head hr)) rfl rfl)
+    (fun n b h1 _ => OpCode.srem0.elim (motive := M (.srem0 n)) b h1
+      (fun _ _ hr => heq_1 .srem0 (eq_bits_head hr)) rfl rfl)
+    (fun u v b h1 _ => OpCode.mkpair.elim (motive := M (.mkpair u v)) b h1
+      (fun _ _ hs _ => heq_2 .mkpair (eq_head hs) (eq_second hs)) rfl rfl)
+    (fun u v b h1 _ => OpCode.unpair.elim (motive := M (.unpair u v)) b h1
+      (fun _ _ _ hr => heq_2 .unpair (eq_head hr) (eq_second hr)) rfl rfl)
+    (fun t u h b h1 _ => OpCode.bitcast.elim (motive := M (.bitcast t u h)) b h1
+      (fun _ _ _ hs hr => heq_bitcast (eq_head hs) (eq_head hr)) rfl rfl)
+    (fun t imm b h1 h2 => OpCode.shufd.elim (motive := M2 (.shufd t imm) imm.toNat) b h1
+      (fun _ _ hs _ he => heq_2 .shufd (eq_head hs) (BitVec.eq_of_toNat_eq he)) rfl rfl h2)
+    (fun t b h1 _ => OpCode.shufb.elim (motive := M (.shufb t)) b h1
+      (fun _ _ hr => heq_1 .shufb (eq_head hr)) rfl rfl)
+    (fun t imm b h1 h2 => OpCode.alignr.elim (motive := M2 (.alignr t imm) imm.toNat) b h1
+      (fun _ _ _ hr he => heq_2 .alignr (eq_head hr) (BitVec.eq_of_toNat_eq he)) rfl rfl h2)
+    (fun t imm b h1 h2 => OpCode.blendw.elim (motive := M2 (.blendw t imm) imm.toNat) b h1
+      (fun _ _ _ hr he => heq_2 .blendw (eq_head hr) (BitVec.eq_of_toNat_eq he)) rfl rfl h2)
+    (fun b h1 _ => OpCode.sha256rnds2.elim (motive := M .sha256rnds2) b h1
+      (fun _ _ => HEq.rfl) rfl rfl)
+    (fun b h1 _ => OpCode.sha256msg1.elim (motive := M .sha256msg1) b h1
+      (fun _ _ => HEq.rfl) rfl rfl)
+    (fun b h1 _ => OpCode.sha256msg2.elim (motive := M .sha256msg2) b h1
+      (fun _ _ => HEq.rfl) rfl rfl)
+    (fun o t b h1 h2 => OpCode.pcmpMask.elim (motive := M2 (.pcmpMask o t) o.ctorIdx) b h1
+      (fun _ _ _ hr he => heq_2 .pcmpMask (CmpOp.eq_of_ctorIdx he) (eq_head hr)) rfl rfl h2)
+    (fun t b h1 _ => OpCode.vmovemask.elim (motive := M (.vmovemask t)) b h1
+      (fun _ hs _ => heq_1 .vmovemask (eq_head hs)) rfl rfl)
+    (fun s v b h1 _ => OpCode.splat.elim (motive := M (.splat s v)) b h1
+      (fun _ _ hs hr => heq_2 .splat (eq_head hs) (eq_head hr)) rfl rfl)
+    (fun v e i b h1 h2 => OpCode.insertLane.elim (motive := M2 (.insertLane v e i) i) b h1
+      (fun _ _ _ hs _ he => heq_3 .insertLane (eq_head hs) (eq_second hs) he) rfl rfl h2)
+    (fun v e i b h1 h2 => OpCode.extractLane.elim (motive := M2 (.extractLane v e i) i) b h1
+      (fun _ _ _ hs hr he => heq_3 .extractLane (eq_head hs) (eq_head hr) he) rfl rfl h2)
+    (fun t imm b h1 h2 => OpCode.perm128.elim (motive := M2 (.perm128 t imm) imm.toNat) b h1
+      (fun _ _ _ hr he => heq_2 .perm128 (eq_head hr) (BitVec.eq_of_toNat_eq he)) rfl rfl h2)
+    (fun idxTy t b h1 _ => OpCode.permd.elim (motive := M (.permd idxTy t)) b h1
+      (fun _ _ hs _ => heq_2 .permd (eq_head hs) (eq_second hs)) rfl rfl)
+    (fun t b h1 _ => OpCode.fadd.elim (motive := M (.fadd t)) b h1
+      (fun _ _ hr => heq_1 .fadd (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.fsub.elim (motive := M (.fsub t)) b h1
+      (fun _ _ hr => heq_1 .fsub (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.fmul.elim (motive := M (.fmul t)) b h1
+      (fun _ _ hr => heq_1 .fmul (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.fdiv.elim (motive := M (.fdiv t)) b h1
+      (fun _ _ hr => heq_1 .fdiv (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.ffma.elim (motive := M (.ffma t)) b h1
+      (fun _ _ hr => heq_1 .ffma (eq_head hr)) rfl rfl)
+    (fun t b h1 _ => OpCode.fsqrt.elim (motive := M (.fsqrt t)) b h1
+      (fun _ hs _ => heq_1 .fsqrt (eq_head hs)) rfl rfl)
+    (fun t b h1 _ => OpCode.fneg.elim (motive := M (.fneg t)) b h1
+      (fun _ hs _ => heq_1 .fneg (eq_head hs)) rfl rfl)
+    (fun t b h1 _ => OpCode.fabs.elim (motive := M (.fabs t)) b h1
+      (fun _ hs _ => heq_1 .fabs (eq_head hs)) rfl rfl)
+    (fun o t m h b h1 h2 => OpCode.fcmp.elim (motive := M2 (.fcmp o t m h) o.ctorIdx) b h1
+      (fun _ _ _ _ hs hr he =>
+        heq_mask (fun o t m h => .fcmp o t m h)
+          (FCmpOp.eq_of_ctorIdx he) (eq_head hs) (eq_head hr)) rfl rfl h2)
+    (fun f n b h1 _ => OpCode.fptoui.elim (motive := M (.fptoui f n)) b h1
+      (fun _ _ hs hr => heq_2 .fptoui (eq_float_head hs) (eq_bits_head hr)) rfl rfl)
+    (fun f n b h1 _ => OpCode.fptosi.elim (motive := M (.fptosi f n)) b h1
+      (fun _ _ hs hr => heq_2 .fptosi (eq_float_head hs) (eq_bits_head hr)) rfl rfl)
+    (fun n f b h1 _ => OpCode.uitofp.elim (motive := M (.uitofp n f)) b h1
+      (fun _ _ hs hr => heq_2 .uitofp (eq_bits_head hs) (eq_float_head hr)) rfl rfl)
+    (fun n f b h1 _ => OpCode.sitofp.elim (motive := M (.sitofp n f)) b h1
+      (fun _ _ hs hr => heq_2 .sitofp (eq_bits_head hs) (eq_float_head hr)) rfl rfl)
+    (fun f g b h1 _ => OpCode.fcvt.elim (motive := M (.fcvt f g)) b h1
+      (fun _ _ hs hr => heq_2 .fcvt (eq_float_head hs) (eq_float_head hr)) rfl rfl)
+    (fun s d b h1 _ => OpCode.vfcvt.elim (motive := M (.vfcvt s d)) b h1
+      (fun _ _ hs hr => heq_2 .vfcvt (eq_head hs) (eq_head hr)) rfl rfl)
+    (fun h b h1 h2 => OpCode.prefetch.elim (motive := M2 (.prefetch h) h.ctorIdx) b h1
+      (fun _ _ _ he => heq_1 .prefetch (PrefetchHint.eq_of_ctorIdx he)) rfl rfl h2)
+    (fun t b h1 _ => OpCode.declassify.elim (motive := M (.declassify t)) b h1
+      (fun _ hs _ => heq_1 .declassify (eq_head hs)) rfl rfl)
+    b h1.symm h2
+
+theorem OpCode.eq_of_tags {as rs : List Ty} {a b : OpCode as rs}
+    (h1 : a.ctorIdx = b.ctorIdx) (h2 : a.extraTag = b.extraTag) : a = b :=
+  eq_of_heq (OpCode.heq_of_tags h1 h2)
+
+instance instDecidableEqOpCode {as rs : List Ty} : DecidableEq (OpCode as rs) :=
+  fun a b =>
+    if h1 : a.ctorIdx = b.ctorIdx then
+      if h2 : a.extraTag = b.extraTag then isTrue (OpCode.eq_of_tags h1 h2)
+      else isFalse fun he => h2 (congrArg OpCode.extraTag he)
+    else isFalse fun he => h1 (congrArg OpCode.ctorIdx he)
 
 /-- Convenience wrappers for integer comparison opcodes. -/
 @[expose, reducible] def OpCode.eq (t : Ty) : OpCode [t, t] [t.mask] := .cmp .eq t
@@ -236,6 +552,7 @@ namespace LeanQbe.T
 
 /-! ## Operation wrapper and builders -/
 
+set_option genSizeOf true in set_option genSizeOfSpec true in
 /-- An operation with its operand tuple; `rs` are its result types. -/
 structure Op (V : Ty → Type) (rs : List Ty) : Type where
   {sig : List Ty}
@@ -313,37 +630,22 @@ def Op.mapV {V W : Ty → Type} (f : ∀ t, V t → W t) {rs : List Ty} (op : Op
   | .float _, c, a, b => if c then a else b
   | .pair s u, c, a, b => (blendV s c.1 a.1 b.1, blendV u c.2 a.2 b.2)
 
-@[expose] def CmpOp.evalBits {n : Nat} : CmpOp → BitVec n → BitVec n → Bool
-  | .eq, a, b => decide (a = b)
-  | .ne, a, b => decide (a ≠ b)
-  | .ult, a, b => a.ult b
-  | .ule, a, b => a.ule b
-  | .ugt, a, b => b.ult a
-  | .uge, a, b => b.ule a
-  | .slt, a, b => a.slt b
-  | .sle, a, b => a.sle b
-  | .sgt, a, b => b.slt a
-  | .sge, a, b => b.sle a
+@[expose] def CmpOp.evalBits {n : Nat} (o : CmpOp) (a b : BitVec n) : Bool :=
+  CmpOp.casesOn o (decide (a = b)) (decide (a ≠ b))
+    (a.ult b) (a.ule b) (b.ult a) (b.ule a) (a.slt b) (a.sle b) (b.slt a) (b.sle a)
 
-@[expose] def CmpOp.evalBool : CmpOp → Bool → Bool → Bool
-  | .eq, a, b => decide (a = b)
-  | .ne, a, b => decide (a ≠ b)
-  | .ult, a, b => !a && b
-  | .ule, a, b => !a || b
-  | .ugt, a, b => a && !b
-  | .uge, a, b => a || !b
-  | .slt, a, b => a && !b
-  | .sle, a, b => a || !b
-  | .sgt, a, b => !a && b
-  | .sge, a, b => !a || b
+@[expose] def CmpOp.evalBool (o : CmpOp) (a b : Bool) : Bool :=
+  CmpOp.casesOn o (decide (a = b)) (decide (a ≠ b))
+    (!a && b) (!a || b) (a && !b) (a || !b) (a && !b) (a || !b) (!a && b) (!a || b)
 
 /-- Reverse the `w / 8` bytes of `x`. -/
 @[expose] def bswapBits {w : Nat} (x : BitVec w) : BitVec w :=
   let n := w / 8
   (go n).setWidth w
-where go : (n : Nat) → BitVec (8 * n)
+where
+  go : (n : Nat) → BitVec (8 * n)
   | 0 => 0#0
-  | n + 1 => (go n ++ x.extractLsb' (8 * n) 8).cast (by omega)
+  | k + 1 => (go k ++ x.extractLsb' (8 * k) 8).cast (Nat.mul_succ 8 k).symm
 
 /-- Bitwise ternary logic (`vpternlogd` truth table). -/
 @[expose] def ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) : BitVec w :=
@@ -393,105 +695,113 @@ where go : (n : Nat) → BitVec (8 * n)
 /-- Leaf-wise packed integer comparison (`vpcmpeq*`/`vpcmpgt*`/`CMEQ`/`CMGT`/`CMHI`):
 returns `BitVec.allOnes n` when `o.evalBits a b` holds on `.bits n`, `0#n` when false, and
 first operand `a` on `.bool` or `.float` leaves. -/
-@[expose] def evalPcmpMask (o : CmpOp) : (t : Ty) → Val t → Val t → Val t
-  | .bits n, a, b => if o.evalBits a b then BitVec.allOnes n else 0#n
-  | .pair s u, a, b => (evalPcmpMask o s a.1 b.1, evalPcmpMask o u a.2 b.2)
-  | .bool, a, _ => a
-  | .float _, a, _ => a
+@[expose] def evalPcmpMask (o : CmpOp) (t : Ty) (a b : Val t) : Val t :=
+  Ty.casesOn (motive := fun t => Val t → Val t → Val t) t
+    (fun a _ => a)
+    (fun n a b => if o.evalBits a b then BitVec.allOnes n else 0#n)
+    (fun _ a _ => a)
+    (fun s u a b => (evalPcmpMask o s a.1 b.1, evalPcmpMask o u a.2 b.2)) a b
+termination_by structural t
 
 /-- True iff every leaf of `t` is `.bits n` with `0 < n`. -/
-@[expose] def isPosBitsTree : Ty → Bool
-  | .bits n => 0 < n
-  | .pair a b => isPosBitsTree a && isPosBitsTree b
-  | _ => false
+@[expose] def isPosBitsTree (t : Ty) : Bool :=
+  Ty.casesOn t false (fun n => 0 < n) (fun _ => false)
+    (fun a b => isPosBitsTree a && isPosBitsTree b)
+termination_by structural t
 
 /-- Number of atomic leaves in `t`. -/
-@[expose] def leafCount : Ty → Nat
-  | .pair a b => leafCount a + leafCount b
-  | _ => 1
+@[expose] def leafCount (t : Ty) : Nat :=
+  Ty.casesOn t 1 (fun _ => 1) (fun _ => 1) (fun a b => leafCount a + leafCount b)
+termination_by structural t
 
 /-- Collect MSBs of `.bits n` (`0 < n`) leaves in little-endian lane order into `BitVec 64`. -/
-@[expose] def collectMsbs : (t : Ty) → Val t → BitVec 64
-  | .bits n, x => if 0 < n && x.msb then 1#64 else 0#64
-  | .pair a b, x => collectMsbs a x.1 ||| (collectMsbs b x.2 <<< leafCount a)
-  | _, _ => 0#64
+@[expose] def collectMsbs (t : Ty) (x : Val t) : BitVec 64 :=
+  Ty.casesOn (motive := fun t => Val t → BitVec 64) t
+    (fun _ => 0#64)
+    (fun n x => if 0 < n && x.msb then 1#64 else 0#64)
+    (fun _ _ => 0#64)
+    (fun a b x => collectMsbs a x.1 ||| (collectMsbs b x.2 <<< leafCount a)) x
+termination_by structural t
 
 /-- Total `vmovemask` evaluation (`(v)pmovmskb`/`(v)movmskps`): collects MSBs of `≤ 64` positive
 `.bits` leaves in little-endian lane order, falling back to `0#64`. -/
 @[expose] def evalVmovemask (t : Ty) (x : Val t) : BitVec 64 :=
   if isPosBitsTree t && leafCount t ≤ 64 then collectMsbs t x else 0#64
 
+set_option backward.match.sparseCases true in
 /-- Number of `e`-typed subtrees partitioning `v`, or `none` if `e` is not a uniform factor. -/
-@[expose] def factorLanes (e : Ty) : Ty → Option Nat
-  | .bool => if e.beq .bool then some 1 else none
-  | .bits n => if e.beq (.bits n) then some 1 else none
-  | .float f => if e.beq (.float f) then some 1 else none
-  | .pair a b =>
-    if e.beq (.pair a b) then some 1
-    else match factorLanes e a, factorLanes e b with
-      | some na, some nb => some (na + nb)
-      | _, _ => none
+@[expose] def factorLanes (e v : Ty) : Option Nat :=
+  Ty.casesOn v
+    (if e.beq .bool then some 1 else none)
+    (fun n => if e.beq (.bits n) then some 1 else none)
+    (fun f => if e.beq (.float f) then some 1 else none)
+    (fun a b =>
+      if e.beq (.pair a b) then some 1
+      else match factorLanes e a, factorLanes e b with
+        | some na, some nb => some (na + nb)
+        | _, _ => none)
+termination_by structural v
 
 /-- Replicate `x : Val s` into all `s`-typed subtrees of `v` when `s` is a uniform factor of `v`. -/
-@[expose] def splatVal? (s : Ty) (x : Val s) : (v : Ty) → Option (Val v)
-  | .bool => if h : s.beq .bool then some (Ty.beq_iff_eq.mp h ▸ x) else none
-  | .bits n => if h : s.beq (.bits n) then some (Ty.beq_iff_eq.mp h ▸ x) else none
-  | .float f => if h : s.beq (.float f) then some (Ty.beq_iff_eq.mp h ▸ x) else none
-  | .pair a b =>
-    if h : s.beq (.pair a b) then some (Ty.beq_iff_eq.mp h ▸ x)
-    else match splatVal? s x a, splatVal? s x b with
-      | some va, some vb => some (va, vb)
-      | _, _ => none
+@[expose] def splatVal? (s : Ty) (x : Val s) (v : Ty) : Option (Val v) :=
+  Ty.casesOn (motive := fun v => Option (Val v)) v
+    (if h : s.beq .bool then some (Ty.beq_iff_eq.mp h ▸ x) else none)
+    (fun n => if h : s.beq (.bits n) then some (Ty.beq_iff_eq.mp h ▸ x) else none)
+    (fun f => if h : s.beq (.float f) then some (Ty.beq_iff_eq.mp h ▸ x) else none)
+    (fun a b =>
+      if h : s.beq (.pair a b) then some (Ty.beq_iff_eq.mp h ▸ x)
+      else Option.casesOn (splatVal? s x a) none fun va =>
+        Option.casesOn (splatVal? s x b) none fun vb => some (va, vb))
+termination_by structural v
 
 /-- Total `splat` evaluation (`vpbroadcast*`/`DUP`), falling back to `default : Val v`. -/
 @[expose] def evalSplat (s v : Ty) (x : Val s) : Val v :=
   (splatVal? s x v).getD default
 
 /-- Replace the `i`-th `e`-typed subtree of `v` when `e` is a uniform factor and `i < lanes`. -/
-@[expose] def insertLane? (e : Ty) (y : Val e) : (v : Ty) → Nat → Val v → Option (Val v)
-  | .bool, i, _ =>
-    if h : e.beq .bool then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none) else none
-  | .bits n, i, _ =>
-    if h : e.beq (.bits n) then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none) else none
-  | .float f, i, _ =>
-    if h : e.beq (.float f) then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none) else none
-  | .pair a b, i, (xa, xb) =>
-    if h : e.beq (.pair a b) then
-      if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none
-    else match factorLanes e a, factorLanes e b with
-      | some na, some nb =>
-        if i < na then (insertLane? e y a i xa).map (·, xb)
-        else if i < na + nb then (insertLane? e y b (i - na) xb).map (xa, ·)
-        else none
-      | _, _ => none
+@[expose] def insertLane? (e : Ty) (y : Val e) (v : Ty) (i : Nat) (x : Val v) : Option (Val v) :=
+  Ty.casesOn (motive := fun v => Val v → Option (Val v)) v
+    (fun _ =>
+      if h : e.beq .bool then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none)
+      else none)
+    (fun n _ =>
+      if h : e.beq (.bits n) then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none)
+      else none)
+    (fun f _ =>
+      if h : e.beq (.float f) then (if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none)
+      else none)
+    (fun a b p =>
+      if h : e.beq (.pair a b) then
+        if i == 0 then some (Ty.beq_iff_eq.mp h ▸ y) else none
+      else Option.casesOn (factorLanes e a) none fun na =>
+        Option.casesOn (factorLanes e b) none fun nb =>
+          if i < na then (insertLane? e y a i p.1).map (·, p.2)
+          else if i < na + nb then (insertLane? e y b (i - na) p.2).map (p.1, ·)
+          else none) x
+termination_by structural v
 
 /-- Total `insertLane` evaluation (`(v)pinsr*`/`INS`), falling back to `x : Val v`. -/
 @[expose] def evalInsertLane (v e : Ty) (i : Nat) (x : Val v) (y : Val e) : Val v :=
   (insertLane? e y v i x).getD x
 
 /-- Project the `i`-th `e`-typed subtree of `v` when `e` is a uniform factor and `i < lanes`. -/
-@[expose] def extractLane? (e : Ty) : (v : Ty) → Nat → Val v → Option (Val e)
-  | .bool, i, x =>
-    if h : e.beq .bool then
-      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none
-    else none
-  | .bits n, i, x =>
-    if h : e.beq (.bits n) then
-      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none
-    else none
-  | .float f, i, x =>
-    if h : e.beq (.float f) then
-      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none
-    else none
-  | .pair a b, i, (xa, xb) =>
-    if h : e.beq (.pair a b) then
-      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ (xa, xb)) else none
-    else match factorLanes e a, factorLanes e b with
-      | some na, some nb =>
-        if i < na then extractLane? e a i xa
-        else if i < na + nb then extractLane? e b (i - na) xb
-        else none
-      | _, _ => none
+@[expose] def extractLane? (e v : Ty) (i : Nat) (x : Val v) : Option (Val e) :=
+  Ty.casesOn (motive := fun v => Val v → Option (Val e)) v
+    (fun x => if h : e.beq .bool then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none else none)
+    (fun n x => if h : e.beq (.bits n) then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none else none)
+    (fun f x => if h : e.beq (.float f) then
+      if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ x) else none else none)
+    (fun a b p =>
+      if h : e.beq (.pair a b) then
+        if i == 0 then some ((Ty.beq_iff_eq.mp h).symm ▸ p) else none
+      else Option.casesOn (factorLanes e a) none fun na =>
+        Option.casesOn (factorLanes e b) none fun nb =>
+          if i < na then extractLane? e a i p.1
+          else if i < na + nb then extractLane? e b (i - na) p.2
+          else none) x
+termination_by structural v
 
 /-- Total `extractLane` evaluation (`(v)pextr*`/`UMOV`), falling back to `default : Val e`. -/
 @[expose] def evalExtractLane (v e : Ty) (i : Nat) (x : Val v) : Val e :=
@@ -501,20 +811,17 @@ first operand `a` on `.bool` or `.float` leaves. -/
 @[expose] def perm128HalfVal {h : Ty} (x0 x1 y0 y1 z : Val h) (ctl : Nat) (zeroBit : Bool) :
     Val h :=
   if zeroBit then z
-  else match ctl % 4 with
-    | 0 => x0
-    | 1 => x1
-    | 2 => y0
-    | _ => y1
+  else
+    let c := ctl % 4
+    if c == 0 then x0 else if c == 1 then x1 else if c == 2 then y0 else y1
 
 /-- Bit-level 128-bit half selector for `vperm2i128` (`BitVec 256 → BitVec 128`). -/
 @[expose] def perm128Half (x y : BitVec 256) (ctl : Nat) (zeroBit : Bool) : BitVec 128 :=
   if zeroBit then 0#128
-  else match ctl % 4 with
-    | 0 => bvLane 128 0 x
-    | 1 => bvLane 128 1 x
-    | 2 => bvLane 128 0 y
-    | _ => bvLane 128 1 y
+  else
+    let c := ctl % 4
+    if c == 0 then bvLane 128 0 x else if c == 1 then bvLane 128 1 x
+    else if c == 2 then bvLane 128 0 y else bvLane 128 1 y
 
 /-- Bit-level 256-bit `vperm2i128` evaluation. -/
 @[expose] def perm128Bits (x y : BitVec 256) (imm : BitVec 8) : BitVec 256 :=
@@ -523,27 +830,29 @@ first operand `a` on `.bool` or `.float` leaves. -/
 
 /-- Total `perm128` evaluation (`vperm2i128`): permutes 128-bit halves when `t = .pair h h` with
 `h.size = 128` (zero-masking on `imm[3]`/`imm[7]`), else returns `x`. -/
-@[expose] def evalPerm128 : (t : Ty) → BitVec 8 → Val t → Val t → Val t
-  | .pair a b, imm, (x0, x1), (y0, y1) =>
-    if h : a.beq b then
-      if ha : a.size == 128 then
-        let heq := Ty.beq_iff_eq.mp h
-        let z : Val a := ofBits a (0#128 |>.cast (of_decide_eq_true ha).symm)
-        let x1' : Val a := heq ▸ x1
-        let y0' : Val a := y0
-        let y1' : Val a := heq ▸ y1
-        let lo := perm128HalfVal x0 x1' y0' y1' z (imm.toNat % 4) (imm.getLsbD 3)
-        let hi := perm128HalfVal x0 x1' y0' y1' z ((imm.toNat / 16) % 4) (imm.getLsbD 7)
-        (lo, heq ▸ hi)
-      else (x0, x1)
-    else (x0, x1)
-  | _, _, x, _ => x
+@[expose] def evalPerm128 (t : Ty) (imm : BitVec 8) (x y : Val t) : Val t :=
+  Ty.casesOn (motive := fun t => Val t → Val t → Val t) t
+    (fun x _ => x) (fun _ x _ => x) (fun _ x _ => x)
+    (fun a b x y =>
+      if h : a.beq b then
+        if ha : a.size == 128 then
+          let heq := Ty.beq_iff_eq.mp h
+          let z : Val a := ofBits a (0#128 |>.cast (of_decide_eq_true ha).symm)
+          let x1' : Val a := heq ▸ x.2
+          let y1' : Val a := heq ▸ y.2
+          let lo := perm128HalfVal x.1 x1' y.1 y1' z (imm.toNat % 4) (imm.getLsbD 3)
+          let hi := perm128HalfVal x.1 x1' y.1 y1' z ((imm.toNat / 16) % 4) (imm.getLsbD 7)
+          (lo, heq ▸ hi)
+        else x
+      else x) x y
 
 /-- Select lane `idx % 8` from 8 `i32` lanes (`vpermd`). -/
 @[expose] def pick8Dwords (s0 s1 s2 s3 s4 s5 s6 s7 : BitVec 32) (idx : Nat) : BitVec 32 :=
-  match idx % 8 with
-  | 0 => s0 | 1 => s1 | 2 => s2 | 3 => s3
-  | 4 => s4 | 5 => s5 | 6 => s6 | _ => s7
+  let k := idx % 8
+  if k < 4 then
+    if k == 0 then s0 else if k == 1 then s1 else if k == 2 then s2 else s3
+  else
+    if k == 4 then s4 else if k == 5 then s5 else if k == 6 then s6 else s7
 
 /-- Evaluate 8-lane `v8i32` variable dword permutation (`out[i] = src[idx[i] % 8]`). -/
 @[expose] def evalPermdVec8 (idx src : Val v8i32) : Val v8i32 :=
@@ -587,7 +896,8 @@ structure State where
     bvLane 32 1 abef, bvLane 32 0 abef, bvLane 32 1 cdgh, bvLane 32 0 cdgh⟩
   let s1 := s.round (bvLane 32 0 wk)
   let s2 := s1.round (bvLane 32 1 wk)
-  bvOfLanes 128 32 fun | 0 => s1.e | 1 => s2.e | 2 => s1.a | _ => s2.a
+  bvOfLanes 128 32 fun i =>
+    if i == 0 then s1.e else if i == 1 then s2.e else if i == 2 then s1.a else s2.a
 
 @[expose] def msg1 (w0123 w4 : BitVec 128) : BitVec 128 :=
   bvOfLanes 128 32 fun i =>
@@ -598,18 +908,17 @@ structure State where
   let w17 := bvLane 32 1 sums + σ₁ (bvLane 32 3 w)
   let w18 := bvLane 32 2 sums + σ₁ w16
   let w19 := bvLane 32 3 sums + σ₁ w17
-  bvOfLanes 128 32 fun | 0 => w16 | 1 => w17 | 2 => w18 | _ => w19
+  bvOfLanes 128 32 fun i =>
+    if i == 0 then w16 else if i == 1 then w17 else if i == 2 then w18 else w19
 
 end Sha256
 
 /-! ## IEEE floating-point helpers via `Float.Model` -/
 
 /-- `Float.Model.Format` corresponding to `Fmt`. -/
-@[expose, reducible] def Fmt.format : Fmt → Float.Model.Format
-  | .h => ⟨10, by decide, 5, by decide⟩
-  | .s => Float.Model.Format.binary32
-  | .d => Float.Model.Format.binary64
-  | .q => ⟨112, by decide, 15, by decide⟩
+@[expose, reducible] def Fmt.format (f : Fmt) : Float.Model.Format :=
+  Fmt.casesOn f ⟨10, by decide, 5, by decide⟩ Float.Model.Format.binary32
+    Float.Model.Format.binary64 ⟨112, by decide, 15, by decide⟩
 
 theorem Fmt.format_numBits (f : Fmt) : f.format.numBits = f.width := by
   cases f <;> rfl
@@ -632,34 +941,33 @@ def floatResultWp (f : Fmt) (res : Float.Model.UnpackedFloat) (k : BitVec f.widt
   else k (packFloat f res)
 
 @[expose]
-def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    (t : Ty) → Val t → (Val t → Prop) → Prop
-  | .float f, a, k => floatResultWp f (op f.format (unpackFloat f a)) k
-  | .pair s u, a, k =>
-    liftFloatRel1 op s a.1 fun r1 => liftFloatRel1 op u a.2 fun r2 => k (r1, r2)
-  | .bool, a, k => k a
-  | .bits _, a, k => k a
+def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
+    (t : Ty) (a : Val t) (k : Val t → Prop) : Prop :=
+  Ty.rec (motive := fun t => Val t → (Val t → Prop) → Prop)
+    (fun a k => k a)
+    (fun _ a k => k a)
+    (fun f a k => floatResultWp f (op f.format (unpackFloat f a)) k)
+    (fun _ _ ihs ihu a k => ihs a.1 fun r1 => ihu a.2 fun r2 => k (r1, r2)) t a k
 
 @[expose] def liftFloatRel2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
-    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    (t : Ty) → Val t → Val t → (Val t → Prop) → Prop
-  | .float f, a, b, k =>
-    floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b)) k
-  | .pair s u, a, b, k =>
-    liftFloatRel2 op s a.1 b.1 fun r1 => liftFloatRel2 op u a.2 b.2 fun r2 => k (r1, r2)
-  | .bool, a, _, k => k a
-  | .bits _, a, _, k => k a
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
+    (t : Ty) (a b : Val t) (k : Val t → Prop) : Prop :=
+  Ty.rec (motive := fun t => Val t → Val t → (Val t → Prop) → Prop)
+    (fun a _ k => k a)
+    (fun _ a _ k => k a)
+    (fun f a b k => floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b)) k)
+    (fun _ _ ihs ihu a b k => ihs a.1 b.1 fun r1 => ihu a.2 b.2 fun r2 => k (r1, r2)) t a b k
 
 @[expose] def liftFloatRel3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
-    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    (t : Ty) → Val t → Val t → Val t → (Val t → Prop) → Prop
-  | .float f, a, b, c, k =>
-    floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b) (unpackFloat f c)) k
-  | .pair s u, a, b, c, k =>
-    liftFloatRel3 op s a.1 b.1 c.1 fun r1 =>
-      liftFloatRel3 op u a.2 b.2 c.2 fun r2 => k (r1, r2)
-  | .bool, a, _, _, k => k a
-  | .bits _, a, _, _, k => k a
+    Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
+    (t : Ty) (a b c : Val t) (k : Val t → Prop) : Prop :=
+  Ty.rec (motive := fun t => Val t → Val t → Val t → (Val t → Prop) → Prop)
+    (fun a _ _ k => k a)
+    (fun _ a _ _ k => k a)
+    (fun f a b c k =>
+      floatResultWp f (op f.format (unpackFloat f a) (unpackFloat f b) (unpackFloat f c)) k)
+    (fun _ _ ihs ihu a b c k =>
+      ihs a.1 b.1 c.1 fun r1 => ihu a.2 b.2 c.2 fun r2 => k (r1, r2)) t a b c k
 
 /-- Lift a unary raw-bit float leaf operation (`fneg`/`fabs`), acting as identity on non-float
 leaves. -/
@@ -676,16 +984,15 @@ leaves. -/
 unordered-or-not-equal (`true` on `lt`, `gt`, or NaN). -/
 @[expose] def fcmpLeaf (o : FCmpOp) (f : Fmt) (a b : BitVec f.width) : Bool :=
   let c := Float.Model.UnpackedFloat.compare (unpackFloat f a) (unpackFloat f b)
-  match o, c with
-  | .eq, some .eq => true
-  | .ne, some .lt | .ne, some .gt | .ne, none => true
-  | .lt, some .lt => true
-  | .le, some .lt | .le, some .eq => true
-  | .gt, some .gt => true
-  | .ge, some .gt | .ge, some .eq => true
-  | .ord, some _ => true
-  | .uno, none => true
-  | _, _ => false
+  FCmpOp.casesOn o
+    (Option.casesOn c false fun r => Ordering.casesOn r false true false)
+    (Option.casesOn c true fun r => Ordering.casesOn r true false true)
+    (Option.casesOn c false fun r => Ordering.casesOn r true false false)
+    (Option.casesOn c false fun r => Ordering.casesOn r true true false)
+    (Option.casesOn c false fun r => Ordering.casesOn r false false true)
+    (Option.casesOn c false fun r => Ordering.casesOn r false true true)
+    (Option.casesOn c false fun _ => true)
+    (Option.casesOn c true fun _ => false)
 
 @[expose] def liftFCmp (o : FCmpOp) : (t : Ty) → Val t → Val t → Val t.mask
   | .bool, _, _ => false
@@ -694,12 +1001,12 @@ unordered-or-not-equal (`true` on `lt`, `gt`, or NaN). -/
   | .pair s u, a, b => (liftFCmp o s a.1 b.1, liftFCmp o u a.2 b.2)
 
 /-- Truncate a finite/zero unpacked float toward zero; `none` for NaN/Inf. -/
-@[expose] def truncToInt : Float.Model.UnpackedFloat → Option Int
-  | .zero _ => some 0
-  | .finite s m e _ =>
-    let absVal : Nat := if 0 ≤ e then m * 2 ^ e.toNat else m / 2 ^ (-e).toNat
-    some (s.apply absVal)
-  | _ => none
+@[expose] def truncToInt (u : Float.Model.UnpackedFloat) : Option Int :=
+  Float.Model.UnpackedFloat.casesOn u
+    (fun _ => none) none (fun _ => some 0)
+    (fun s m e _ =>
+      let absVal : Nat := if 0 ≤ e then m * 2 ^ e.toNat else m / 2 ^ (-e).toNat
+      some (s.apply absVal))
 
 /-- Cast a non-NaN unpacked float to format `dst`. -/
 @[expose]
@@ -713,11 +1020,22 @@ def convertFloat (src dst : Fmt) (b : BitVec src.width) (k : BitVec dst.width �
 /-- Lane-wise IEEE float conversion between matching float trees (`convertFloat` per leaf,
 `default` on mismatched or non-float leaves). -/
 @[expose]
-def convertFloatTree : (s d : Ty) → Val s → (Val d → Prop) → Prop
-  | .float f, .float g, a, post => convertFloat f g a post
-  | .pair s1 s2, .pair d1 d2, (a1, a2), post =>
-    convertFloatTree s1 d1 a1 fun r1 => convertFloatTree s2 d2 a2 fun r2 => post (r1, r2)
-  | _, d, _, post => post (Val.inhabited d).default
+def convertFloatTree (s d : Ty) (a : Val s) (post : Val d → Prop) : Prop :=
+  Ty.rec (motive := fun s => (d : Ty) → Val s → (Val d → Prop) → Prop)
+    (fun d _ post => post (Val.inhabited d).default)
+    (fun _ d _ post => post (Val.inhabited d).default)
+    (fun f d a post =>
+      Ty.casesOn (motive := fun d => (Val d → Prop) → Prop) d
+        (fun post => post (Val.inhabited .bool).default)
+        (fun n post => post (Val.inhabited (.bits n)).default)
+        (fun g post => convertFloat f g a post)
+        (fun d1 d2 post => post (Val.inhabited (.pair d1 d2)).default) post)
+    (fun _ _ ih1 ih2 d a post =>
+      Ty.casesOn (motive := fun d => (Val d → Prop) → Prop) d
+        (fun post => post (Val.inhabited .bool).default)
+        (fun n post => post (Val.inhabited (.bits n)).default)
+        (fun g post => post (Val.inhabited (.float g)).default)
+        (fun d1 d2 post => ih1 d1 a.1 fun r1 => ih2 d2 a.2 fun r2 => post (r1, r2)) post) s d a post
 
 /-! ## Relational `OpCode.wp` and `Op.wp` -/
 
@@ -860,9 +1178,17 @@ unspecified results (NaN payloads, out-of-range/NaN `fptoui`/`fptosi`) quantify 
 
 /-- True for opcodes that carry microarchitectural side effects (e.g. non-faulting prefetch hints
 and explicit declassifications) and must not be dropped by DCE, folded, or deduplicated by GVN. -/
-@[expose] def OpCode.isEffectful {sig rs : List Ty} : OpCode sig rs → Bool
-  | .prefetch _ | .declassify _ => true
-  | _ => false
+@[expose] def OpCode.isEffectful {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
+  let f1 {α : Type} : α → Bool := fun _ => false
+  let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+  let f3 {α β γ : Type} : α → β → γ → Bool := fun _ _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+    (fun _ _ _ _ => false) f1 (fun _ _ _ => false)
+    f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+    f2 f2 (fun _ _ _ => false) f2 f1 f2 f2 false false false
+    f2 f1 f2 f3 f3 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1
+    (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 (fun _ => true) (fun _ => true)
 
 /-- Weakest precondition of an operation applied to concrete/variable operands. -/
 @[expose] def Op.wp {rs : List Ty} (op : Op Val rs) (post : Tup Val rs → Prop) : Prop :=
@@ -892,63 +1218,75 @@ loaded byte is not in `{0, 1}` (i.e., `byte > 1`). -/
 theorem floatResultWp_mono (f : Fmt) (res : Float.Model.UnpackedFloat)
     {p q : BitVec f.width → Prop} (h : ∀ r, p r → q r) :
     floatResultWp f res p → floatResultWp f res q := by
-  unfold floatResultWp
-  split
-  · exact fun hp r hr => h r (hp r hr)
+  dsimp only [floatResultWp]
+  cases res.isNaN
   · exact h _
+  · exact fun hp r hr => h r (hp r hr)
 
 theorem liftFloatRel1_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (a : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
-      liftFloatRel1 op t a p → liftFloatRel1 op t a q
-  | .float f, _, _, _, h, hp => floatResultWp_mono f _ h hp
-  | .pair s u, a, _, _, h, hp =>
-      liftFloatRel1_mono op s a.1 _ _
-        (fun r1 => liftFloatRel1_mono op u a.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, a, _, _, h, hp => h a hp
-  | .bits _, a, _, _, h, hp => h a hp
+      liftFloatRel1 op t a p → liftFloatRel1 op t a q := by
+  intro t
+  induction t with
+  | bool => exact fun a _ _ h hp => h a hp
+  | bits _ => exact fun a _ _ h hp => h a hp
+  | float f => exact fun _ _ _ h hp => floatResultWp_mono f _ h hp
+  | pair s u ihs ihu =>
+    exact fun a _ _ h hp =>
+      ihs a.1 _ _ (fun r1 => ihu a.2 _ _ (fun r2 => h (r1, r2))) hp
 
 theorem liftFloatRel2_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (a b : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
-      liftFloatRel2 op t a b p → liftFloatRel2 op t a b q
-  | .float f, _, _, _, _, h, hp => floatResultWp_mono f _ h hp
-  | .pair s u, a, b, _, _, h, hp =>
-      liftFloatRel2_mono op s a.1 b.1 _ _
-        (fun r1 => liftFloatRel2_mono op u a.2 b.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, a, _, _, _, h, hp => h a hp
-  | .bits _, a, _, _, _, h, hp => h a hp
+      liftFloatRel2 op t a b p → liftFloatRel2 op t a b q := by
+  intro t
+  induction t with
+  | bool => exact fun a _ _ _ h hp => h a hp
+  | bits _ => exact fun a _ _ _ h hp => h a hp
+  | float f => exact fun _ _ _ _ h hp => floatResultWp_mono f _ h hp
+  | pair s u ihs ihu =>
+    exact fun a b _ _ h hp =>
+      ihs a.1 b.1 _ _ (fun r1 => ihu a.2 b.2 _ _ (fun r2 => h (r1, r2))) hp
 
 theorem liftFloatRel3_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (a b c : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
-      liftFloatRel3 op t a b c p → liftFloatRel3 op t a b c q
-  | .float f, _, _, _, _, _, h, hp => floatResultWp_mono f _ h hp
-  | .pair s u, a, b, c, _, _, h, hp =>
-      liftFloatRel3_mono op s a.1 b.1 c.1 _ _
-        (fun r1 => liftFloatRel3_mono op u a.2 b.2 c.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, a, _, _, _, _, h, hp => h a hp
-  | .bits _, a, _, _, _, _, h, hp => h a hp
+      liftFloatRel3 op t a b c p → liftFloatRel3 op t a b c q := by
+  intro t
+  induction t with
+  | bool => exact fun a _ _ _ _ h hp => h a hp
+  | bits _ => exact fun a _ _ _ _ h hp => h a hp
+  | float f => exact fun _ _ _ _ _ h hp => floatResultWp_mono f _ h hp
+  | pair s u ihs ihu =>
+    exact fun a b c _ _ h hp =>
+      ihs a.1 b.1 c.1 _ _ (fun r1 => ihu a.2 b.2 c.2 _ _ (fun r2 => h (r1, r2))) hp
 
 theorem convertFloat_mono (src dst : Fmt) (b : BitVec src.width)
     {p q : BitVec dst.width → Prop} (h : ∀ r, p r → q r) :
     convertFloat src dst b p → convertFloat src dst b q := by
   dsimp only [convertFloat]
-  split
-  · exact fun hp r hr => h r (hp r hr)
-  · exact h _
-  · exact h _
+  cases unpackFloat src b with
+  | notANumber => exact fun hp r hr => h r (hp r hr)
+  | zero _ | infinity _ | finite _ _ _ _ => exact h _
 
 theorem convertFloatTree_mono : ∀ (s d : Ty) (a : Val s) {p q : Val d → Prop},
-    (∀ r, p r → q r) → convertFloatTree s d a p → convertFloatTree s d a q
-  | .float f, .float g, a, _, _, h, hp => convertFloat_mono f g a h hp
-  | .pair s1 s2, .pair d1 d2, (a1, a2), _, _, h, hp =>
-    convertFloatTree_mono s1 d1 a1
-      (fun r1 hr1 => convertFloatTree_mono s2 d2 a2 (fun r2 => h (r1, r2)) hr1) hp
-  | .bool, _, _, _, _, h, hp | .bits _, _, _, _, _, h, hp
-  | .float _, .bool, _, _, _, h, hp | .float _, .bits _, _, _, _, h, hp
-  | .float _, .pair _ _, _, _, _, h, hp
-  | .pair _ _, .bool, _, _, _, h, hp | .pair _ _, .bits _, _, _, _, h, hp
-  | .pair _ _, .float _, _, _, _, h, hp => h _ hp
+    (∀ r, p r → q r) → convertFloatTree s d a p → convertFloatTree s d a q := by
+  intro s
+  induction s with
+  | bool => exact fun _ _ _ _ h hp => h _ hp
+  | bits _ => exact fun _ _ _ _ h hp => h _ hp
+  | float f =>
+    intro d
+    cases d with
+    | float g => exact fun a _ _ h hp => convertFloat_mono f g a h hp
+    | bool | bits _ | pair _ _ => exact fun _ _ _ h hp => h _ hp
+  | pair s1 s2 ih1 ih2 =>
+    intro d
+    cases d with
+    | pair d1 d2 =>
+      exact fun a _ _ h hp =>
+        ih1 d1 a.1 (fun r1 hr1 => ih2 d2 a.2 (fun r2 => h (r1, r2)) hr1) hp
+    | bool | bits _ | float _ => exact fun _ _ _ h hp => h _ hp
 
 end LeanQbe.T

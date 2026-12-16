@@ -747,6 +747,166 @@ u64 brep_make_mirror_plane_rat(BrepCtx *ctx,
 }
 
 /* ============================================================================
- * 5. ISO 10303-214 AP214 STEP Root Export Helper
- *    (Moved to brep_exact_core.c so all core & SolveSpace callers link directly.)
+ * 5. ISO 10303-214/242 STEP Root Export Helper
+ *    (brep_export_step_ap214 moved to brep_exact_core.c; brep_export_step_ap242
+ *     lives here and emits AP242 MIM LF Ed.1 with canonical ASCII-sorted units.)
  * ============================================================================ */
+
+u64 brep_export_step_ap242(const BrepShell *sh,
+                           const char *path,
+                           const char *product_name) {
+    if (!sh || !path) return BREP_ERR_DEGENERATE;
+    u64 rc = brep_export_step(sh, path);
+    if (rc != BREP_OK) return rc;
+
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return BREP_ERR_OOM;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return BREP_ERR_OOM; }
+    long fsz = ftell(fp);
+    if (fsz <= 0) { fclose(fp); return BREP_ERR_DEGENERATE; }
+    if (fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return BREP_ERR_OOM; }
+
+    char *buf = (char *)prof_xcalloc((size_t)fsz + 1u, 1u);
+    size_t nread = fread(buf, 1u, (size_t)fsz, fp);
+    fclose(fp);
+    buf[nread] = '\0';
+
+    /* Scan for max entity ID, all MANIFOLD_SOLID_BREP IDs, and last ENDSEC; position */
+    u32 max_id = 10u;
+    u32 msb_cap = 16u, n_msb = 0u;
+    u32 *msb_ids = (u32 *)prof_xcalloc(msb_cap, sizeof(u32));
+    const char *last_endsec = NULL;
+
+    const char *p = buf;
+    while (*p != '\0') {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+
+        if (len >= 7u && strncmp(p, "ENDSEC;", 7u) == 0) {
+            last_endsec = p;
+        } else if (p[0] == '#') {
+            char *endptr = NULL;
+            unsigned long id_ul = strtoul(p + 1, &endptr, 10);
+            if (endptr && *endptr == '=') {
+                u32 id = (u32)id_ul;
+                if (id > max_id) max_id = id;
+                if (strncmp(endptr + 1, "MANIFOLD_SOLID_BREP(", 20u) == 0) {
+                    if (n_msb == msb_cap) {
+                        msb_cap *= 2u;
+                        msb_ids = (u32 *)prof_xrealloc(msb_ids, (size_t)msb_cap * sizeof(u32));
+                    }
+                    msb_ids[n_msb++] = id;
+                }
+            }
+        }
+        if (!eol) break;
+        p = eol + 1;
+    }
+
+    if (!last_endsec || n_msb == 0u) {
+        free(msb_ids);
+        free(buf);
+        return BREP_ERR_DEGENERATE;
+    }
+
+    /* Sanitize product_name for STEP single-quoted string */
+    char clean_name[128];
+    const char *src_name = (product_name && product_name[0] != '\0') ? product_name : "LeanQbe_BRep";
+    size_t ni = 0u;
+    for (size_t k = 0; src_name[k] != '\0' && ni + 1u < sizeof(clean_name); k++) {
+        unsigned char ch = (unsigned char)src_name[k];
+        if (ch < 32u || ch > 126u || ch == '\'' || ch == '\\') clean_name[ni++] = '_';
+        else clean_name[ni++] = (char)ch;
+    }
+    clean_name[ni] = '\0';
+
+    FILE *out = fopen(path, "wb");
+    if (!out) {
+        free(msb_ids);
+        free(buf);
+        return BREP_ERR_OOM;
+    }
+
+    size_t prefix_len = (size_t)(last_endsec - buf);
+    const char *old_sc = "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));";
+    const char *new_sc =
+        "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));";
+    const char *sc_hit = strstr(buf, old_sc);
+    if (sc_hit && sc_hit < last_endsec) {
+        size_t pre1 = (size_t)(sc_hit - buf);
+        size_t old_len = strlen(old_sc);
+        size_t new_len = strlen(new_sc);
+        size_t tail_len = prefix_len - (pre1 + old_len);
+        if (fwrite(buf, 1u, pre1, out) != pre1 ||
+            fwrite(new_sc, 1u, new_len, out) != new_len ||
+            fwrite(sc_hit + old_len, 1u, tail_len, out) != tail_len) {
+            fclose(out);
+            free(msb_ids);
+            free(buf);
+            return BREP_ERR_OOM;
+        }
+    } else if (fwrite(buf, 1u, prefix_len, out) != prefix_len) {
+        fclose(out);
+        free(msb_ids);
+        free(buf);
+        return BREP_ERR_OOM;
+    }
+
+    u32 nid = max_id + 1u;
+    u32 app_ctx = nid++;
+    u32 app_pd  = nid++;
+    u32 prod_ctx = nid++;
+    u32 prod_id = nid++;
+    u32 prod_cat = nid++;
+    u32 pdf_id  = nid++;
+    u32 pdc_id  = nid++;
+    u32 pd_id   = nid++;
+    u32 pds_id  = nid++;
+    u32 len_u   = nid++;
+    u32 ang_u   = nid++;
+    u32 sa_u    = nid++;
+    u32 unc_id  = nid++;
+    u32 gctx_id = nid++;
+    u32 w_cp    = nid++;
+    u32 w_dz    = nid++;
+    u32 w_dx    = nid++;
+    u32 w_ax2   = nid++;
+    u32 absr_id = nid++;
+    u32 sdr_id  = nid++;
+
+    fprintf(out, "#%u=APPLICATION_CONTEXT('managed model based 3d engineering');\n", app_ctx);
+    fprintf(out, "#%u=APPLICATION_PROTOCOL_DEFINITION('international standard',"
+                 "'ap242_managed_model_based_3d_engineering_mim_lf',2013,#%u);\n",
+            app_pd, app_ctx);
+    fprintf(out, "#%u=PRODUCT_CONTEXT('',#%u,'mechanical');\n", prod_ctx, app_ctx);
+    fprintf(out, "#%u=PRODUCT('%s','%s','',(#%u));\n", prod_id, clean_name, clean_name, prod_ctx);
+    fprintf(out, "#%u=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#%u));\n", prod_cat, prod_id);
+    fprintf(out, "#%u=PRODUCT_DEFINITION_FORMATION('','',#%u);\n", pdf_id, prod_id);
+    fprintf(out, "#%u=PRODUCT_DEFINITION_CONTEXT('part definition',#%u,'design');\n", pdc_id, app_ctx);
+    fprintf(out, "#%u=PRODUCT_DEFINITION('design','',#%u,#%u);\n", pd_id, pdf_id, pdc_id);
+    fprintf(out, "#%u=PRODUCT_DEFINITION_SHAPE('','',#%u);\n", pds_id, pd_id);
+    fprintf(out, "#%u=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n", len_u);
+    fprintf(out, "#%u=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n", ang_u);
+    fprintf(out, "#%u=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n", sa_u);
+    fprintf(out, "#%u=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#%u,'distance_accuracy_value','confusion accuracy');\n",
+            unc_id, len_u);
+    fprintf(out, "#%u=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#%u))GLOBAL_UNIT_ASSIGNED_CONTEXT((#%u,#%u,#%u))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));\n",
+            gctx_id, unc_id, len_u, ang_u, sa_u);
+    fprintf(out, "#%u=CARTESIAN_POINT('',(0.,0.,0.));\n", w_cp);
+    fprintf(out, "#%u=DIRECTION('',(0.,0.,1.));\n", w_dz);
+    fprintf(out, "#%u=DIRECTION('',(1.,0.,0.));\n", w_dx);
+    fprintf(out, "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n", w_ax2, w_cp, w_dz, w_dx);
+    fprintf(out, "#%u=ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#%u", absr_id, clean_name, w_ax2);
+    for (u32 i = 0; i < n_msb; i++) {
+        fprintf(out, ",#%u", msb_ids[i]);
+    }
+    fprintf(out, "),#%u);\n", gctx_id);
+    fprintf(out, "#%u=SHAPE_DEFINITION_REPRESENTATION(#%u,#%u);\n", sdr_id, pds_id, absr_id);
+    fprintf(out, "ENDSEC;\n");
+    fprintf(out, "END-ISO-10303-21;\n");
+
+    fclose(out);
+    free(msb_ids);
+    free(buf);
+    return BREP_OK;
+}

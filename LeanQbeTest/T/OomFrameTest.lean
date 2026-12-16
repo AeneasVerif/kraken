@@ -8,7 +8,6 @@ import LeanQbe.T.Logic.FrameCalcExt.OomFrame
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # Regression & Smoke Tests for `FrameCalcExt.OomFrame` (`OomFrameTest`)
@@ -136,10 +135,10 @@ theorem oom_two_step_with_on_fail (Γ : Env) (X : XPost)
         (MockObjAt st' p (vp + 1) ⋆ MockObjAt st' q (vq + 1) ⋆ R) m'))
       X (twoStepExpr p q) m0 := by
   unfold twoStepExpr
-  fcall_oom hStep on_fail (wp_unfold; exact Or.inl ⟨st0, by fmono⟩)
-  fcall_oom hStep on_fail (wp_unfold; exact Or.inl ⟨st0, by fmono⟩)
-  wp_unfold
-  refine Or.inr ⟨_, ?_, by framecalc⟩
+  fcall_oom hStep on_fail (rw [wp_ret]; exact Or.inl ⟨rfl, st0, by fmono⟩)
+  fcall_oom hStep on_fail (rw [wp_ret]; exact Or.inl ⟨rfl, st0, by fmono⟩)
+  rw [wp_ret]
+  refine Or.inr ⟨rfl, _, ?_, by fperm⟩
   fmono
 
 /-- `fcall_oom` without `on_fail` leaves the `rc = 0#64` cleanup goal and the `rc = 1#64`
@@ -158,13 +157,14 @@ theorem oom_manual_cleanup_branch (Γ : Env) (X : XPost)
   fcall_oom hStep
   · -- rc = 0#64 cleanup branch: `*flag = 0; return 0;`
     rename_i st1 m1 hExt _ hm1
-    obtain ⟨hok, hm2⟩ := store_cell64 0#64 (by framecalc using hm1 : (cell64 flag oldFlag ⋆ _) m1)
+    obtain ⟨hok, hm2⟩ := store_cell64 0#64
+      (by fperm hm1 : (cell64 flag oldFlag ⋆ (MockObjAt st1 p v ⋆ R)) m1)
     rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok, ?_⟩
     rw [wp_ret]
-    exact Or.inl ⟨rfl, st1, hExt, by framecalc using hm2⟩
+    exact Or.inl ⟨rfl, st1, hExt, by fperm hm2⟩
   · -- rc = 1#64 continuation branch: `return 1;`
-    wp_unfold
-    refine Or.inr ⟨_, ?_, by framecalc⟩
+    rw [wp_ret]
+    refine Or.inr ⟨rfl, _, ?_, by fperm⟩
     fmono
 
 /-- Direct `wp_call_oom_01` + `oom_branch_ok` / `oom_branch_fail` on a Style A spec
@@ -181,19 +181,20 @@ theorem oom_wp_call_oom_01_style_a (Γ : Env) (X : XPost)
       X (cleanupStepExpr p flag) m0 := by
   unfold cleanupStepExpr
   refine wp_call_oom_01 hStep ?_; dsimp only [vals, Arg.val]
-  refine ⟨st0, v, cell64 flag oldFlag ⋆ R, by framecalc using hm, ?_⟩
+  refine ⟨st0, v, cell64 flag oldFlag ⋆ R, by fperm hm, ?_⟩
   intro rc st1 m1 _ hExt
   constructor
   · intro _ hm1
     refine oom_branch_ok ?_
     rw [wp_ret]
-    exact Or.inr ⟨rfl, st1, hExt, by framecalc using hm1⟩
+    exact Or.inr ⟨rfl, st1, hExt, by fperm hm1⟩
   · intro _ hm1
     refine oom_branch_fail ?_
-    obtain ⟨hok, hm2⟩ := store_cell64 0#64 (by framecalc using hm1 : (cell64 flag oldFlag ⋆ _) m1)
+    obtain ⟨hok, hm2⟩ := store_cell64 0#64
+      (by fperm hm1 : (cell64 flag oldFlag ⋆ (MockObjAt st1 p v ⋆ R)) m1)
     rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok, ?_⟩
     rw [wp_ret]
-    exact Or.inl ⟨rfl, st1, hExt, by framecalc using hm2⟩
+    exact Or.inl ⟨rfl, st1, hExt, by fperm hm2⟩
 
 /-- Direct `wp_call_oom_01_ne` on `if (rc != 0ULL) { return 1; } else { return 0; }`. -/
 theorem oom_wp_call_oom_01_ne_smoke (Γ : Env) (X : XPost)
@@ -251,9 +252,9 @@ theorem headMem_mixed_predicates_ne (p q r x y : BitVec 64) (R : Mem 64 → Prop
     (hm : (Pair64Slot p ⋆ array64 q [x, y] ⋆ region r 16 ⋆ R) m) :
     p ≠ q ∧ q ≠ r ∧ p ≠ r := by
   refine ⟨?_, ?_, ?_⟩
-  · exact sep_head_ne_frame (by framecalc using hm : (Pair64Slot p ⋆ array64 q [x, y] ⋆ _) m)
-  · exact sep_head_ne_frame (by framecalc using hm : (array64 q [x, y] ⋆ region r 16 ⋆ _) m)
-  · exact sep_head_ne_frame (by framecalc using hm : (Pair64Slot p ⋆ region r 16 ⋆ _) m)
+  · exact sep_head_ne_frame (by fperm hm : (Pair64Slot p ⋆ array64 q [x, y] ⋆ (region r 16 ⋆ R)) m)
+  · exact sep_head_ne_frame (by fperm hm : (array64 q [x, y] ⋆ region r 16 ⋆ (Pair64Slot p ⋆ R)) m)
+  · exact sep_head_ne_frame (by fperm hm : (Pair64Slot p ⋆ region r 16 ⋆ (array64 q [x, y] ⋆ R)) m)
 
 theorem headMem_custom_struct_ne (st : MockState) (p q : BitVec 64) (v1 v2 : Nat) (m : Mem 64)
     (hm : (MockObjAt st p v1 ⋆ MockObjAt st q v2) m) : p ≠ q :=
@@ -316,7 +317,7 @@ theorem fdom_merge_scattered_smoke (base p1 p2 p3 p4 c1 c2 v1 v2 : BitVec 64)
       cell64 c1 v1 ⋆ cell64 c2 v2 ⋆ R) m := by
   fdom_merge at hm
   rw [domMem_congr (range_merge_4 hp1 hp2 hp3 hp4 hfit)] at hm
-  framecalc using hm
+  fperm hm
 
 /-! ## 5. Axiom Audit (`<= std3`) -/
 
