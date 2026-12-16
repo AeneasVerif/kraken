@@ -340,14 +340,25 @@ private def testRunWithRoAndWork (cAdd cAccum : Code) : IO Unit := do
       assertTrue "ro released after nonempty-bufs bad read" ((← ro.activeReaders) == 0)
       assertTrue "w released after nonempty-bufs bad read" (!(← w.isBusy))
 
-      -- 4. Aliasing rejection: same WorkBuf at two distinct indices `#[w, w]`
+      -- 4. Aliasing rejection: same WorkBuf at distinct indices `#[w, w]` or dup `.workPtr 0`
       expectIOError "rw_alias_ptr_ptr" "busy"
         (cAdd.runWithRoAndWork 0 #[ro] #[w, w] #[] #[.roPtr 0, .workPtr 0, .workPtr 1])
       assertTrue "ro released after alias ptr/ptr" ((← ro.activeReaders) == 0)
       assertTrue "w released after alias ptr/ptr" (!(← w.isBusy))
+      expectIOError "rw_alias_same_idx_ptr_ptr" "busy"
+        (cAdd.runWithRoAndWork 0 #[ro] #[w] #[] #[.roPtr 0, .workPtr 0, .workPtr 0])
+      assertTrue "ro released after same-idx alias ptr/ptr" ((← ro.activeReaders) == 0)
+      assertTrue "w released after same-idx alias ptr/ptr" (!(← w.isBusy))
+      expectIOError "rw_alias_same_idx_len_ptr_ptr" "busy"
+        (cAdd.runWithRoAndWork 0 #[ro] #[w] #[] #[.workLen 0, .workPtr 0, .workPtr 0])
+      assertTrue "w released after len+ptr+ptr alias" (!(← w.isBusy))
       expectIOError "rw_alias_ptr_len" "busy"
         (cAdd.runWithRoAndWork 0 #[ro] #[w, w] #[] #[.workPtr 0, .workLen 1])
       assertTrue "w released after alias ptr/len" (!(← w.isBusy))
+      -- Duplicate `.workLen 0` without duplicate `.workPtr 0` remains allowed
+      let rDupLen ← cAdd.runWithRoAndWork 0 #[ro] #[w] #[] #[.workLen 0, .workLen 0]
+      assertTrue "duplicate workLen allowed" (rDupLen.rc == (2 * n).toUInt64)
+      assertTrue "w released after duplicate workLen" (!(← w.isBusy))
       -- Subsequent call on `w` MUST still succeed after rejected aliasing attempts
       let rAfter ← cAdd.runWithRoAndWork 0 #[ro] #[w] #[] #[.roLen 0, .workLen 0]
       assertTrue "call after aliasing rejection succeeds" (rAfter.rc == (2 * n).toUInt64)
