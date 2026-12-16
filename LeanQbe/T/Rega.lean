@@ -283,11 +283,11 @@ def tryExtCmp2 (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n tx
 def spAddr (I : Isa) (idx : Nat) : AddrArg I.Reg := .baseDisp I.frame.sp (Int64.ofNat (8 * idx))
 def findSlotGprGo (slots : Trie SlotEntry) (x : Nat) : Nat → Nat → Option Nat
   | _, 0 => none | i, fuel + 1 =>
-    let next := findSlotGprGo slots x (i + 1) fuel
-    Option.casesOn (slots.find? i) next fun se => SlotEntry.casesOn se
-      (fun sas => if sas.any (symArgEq · (.var x)) then some i else next)
-      (fun sas => if sas.any (fun p => symArgEq p.1 (.var x)) then some i else next)
-      (fun _ _ => next)
+    let next (_ : Unit) := findSlotGprGo slots x (i + 1) fuel
+    Option.casesOn (slots.find? i) (next ()) fun se => SlotEntry.casesOn se
+      (fun sas => if sas.any (symArgEq · (.var x)) then some i else next ())
+      (fun sas => if sas.any (fun p => symArgEq p.1 (.var x)) then some i else next ())
+      (fun _ _ => next ())
   termination_by structural _ fuel => fuel
 def findSlotGpr (nslots : Nat) (slots : Trie SlotEntry) (x : Nat) : Option Nat :=
   findSlotGprGo slots x 0 nslots

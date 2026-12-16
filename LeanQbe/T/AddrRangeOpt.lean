@@ -410,7 +410,7 @@ end
     Option DispKey × Nat × Trie PlanVal × List (DispKey × DispState) :=
   let outD := if op.code.isLicmPure then planTupMaxDepth inDepth env op.args else curD
   let R := Option DispKey × Nat × Trie PlanVal × List (DispKey × DispState)
-  let fallback : R :=
+  let fallback (_ : Unit) : R :=
     let r := planInsertFresh outD ts.length inDepth uid env
     (none, r.1, r.2, tbl)
   let A := Arg (fun _ => Nat)
@@ -476,7 +476,7 @@ end
       (fun _ _ _ => none) t2 t2 t2 t2 (fun _ _ => none) t1 t1 t1 (fun _ _ _ _ _ => none)
       (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
       (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none) t1 op.args
-  Option.casesOn res? fallback (fun r => r)
+  Option.casesOn res? (fallback ()) (fun r => r)
 
 mutual
 /-- Walk `TFlat` alongside `LoopTree` to collect all reassociated `(DispKey, disp)` sites. -/

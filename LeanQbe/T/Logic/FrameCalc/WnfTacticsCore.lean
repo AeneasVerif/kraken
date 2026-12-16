@@ -621,7 +621,7 @@ public def buildIntervalEnv : MetaM IntervalEnv := do
         (mkNatLit ha) (mkNatLit ib.lo) (mkNatLit hi) pfa ib.pfLo)
     tightenWithEnv env e { lo, pfLo, hi? }
   else
-    let fallback := tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := none }
+    let fallback (_ : Unit) := tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := none }
     if let some (a, d) := natDivArgs? e then
       match evalConstNat? d with
       | some dv =>
@@ -635,8 +635,8 @@ public def buildIntervalEnv : MetaM IntervalEnv := do
             (hi, mkApp6 (wnfC "nat_div_le_const") a (mkNatLit ha) d (mkNatLit hi)
               pfa mkBoolTrueRefl)
           tightenWithEnv env e { lo, pfLo, hi? }
-        else fallback
-      | none => fallback
+        else fallback ()
+      | none => fallback ()
     else if let some (a, m) := natModArgs? e then
       match evalConstNat? m with
       | some mv =>
@@ -645,15 +645,15 @@ public def buildIntervalEnv : MetaM IntervalEnv := do
           let pfHi := mkApp5 (wnfC "nat_mod_le_const") a m (mkNatLit hi)
             mkBoolTrueRefl mkBoolTrueRefl
           tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (hi, pfHi) }
-        else fallback
-      | none => fallback
+        else fallback ()
+      | none => fallback ()
     else if let some (a, b) := natAndArgs? e then
       if !extended then
         match evalConstNat? b with
         | some bv =>
           let pfHi := mkApp4 (wnfC "nat_and_le_right_const") a b (mkNatLit bv) mkBoolTrueRefl
           tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (bv, pfHi) }
-        | none => fallback
+        | none => fallback ()
       else
         let ia := recIv a true; let ib := recIv b true
         let mkAnd (thm : Name) (x : Expr) (hx : Nat) (px : Expr) :=
@@ -680,8 +680,8 @@ public def buildIntervalEnv : MetaM IntervalEnv := do
             some (hi, pf)
           else none
         tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
-      | none => fallback
-    else fallback
+      | none => fallback ()
+    else fallback ()
 private def natIntervalGo : Nat → IntervalEnv → Expr → Bool → NatInterval
   | 0, env, e, _ => tightenWithEnv env e { lo := 0, pfLo := mkApp (mkConst ``Nat.zero_le) e }
   | fuel + 1, env, e, extended => natIntervalStep (natIntervalGo fuel env) env e extended
