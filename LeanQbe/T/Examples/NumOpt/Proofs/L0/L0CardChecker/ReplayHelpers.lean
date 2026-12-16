@@ -31,17 +31,15 @@ set_option framecalc.normIdx true
 namespace LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ReplayHelpers
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
-open LeanQbe.T.Examples.NumOpt.Spec
-open LeanQbe.T.Examples.NumOpt.Src.L0CardChecker
-open LeanQbe.T.Examples.NumOpt.Proofs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
-open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepHelpers
-open LeanQbe.T.Examples.GrindCheckers.Common
+open Spec Src.L0CardChecker Proofs CheckerHelpers L0CardSpecs Specs FrameHelpers MathHelpers
+open StepHelpers Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+
+private theorem n_sub_succ {a b : Nat} (h : a < b) : b - a = (b - (a + 1)) + 1 := by
+  rw [Nat.sub_succ']; exact (Nat.sub_add_cancel (Nat.sub_pos_of_lt h)).symm
+
+private theorem bv_pos_of_ne0 {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
+  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
 
 public section
 
@@ -162,7 +160,7 @@ theorem l0c1StMem_split_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     array64 (stPtr + 112#64) a6 ⋆ _ ⋆
     array64 (stPtr + 184#64) a8 ⋆ _ ⋆ array64 (stPtr + 208#64) a10 ⋆ _ ⋆ _ ⋆ _ ⋆
     array64 (stPtr + 280#64) a14 ⋆ _) = _
-  funext m; exact propext ⟨fun hm => by framecalc, fun hm => by framecalc⟩
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 theorem l0c1StMem_join_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
     (errC sp' tc' curP' : BitVec 64) :
@@ -184,7 +182,7 @@ theorem replay_unpSt {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
       array64 stA.pStackMm sbA.stackMmWs ⋆
       repBufShield ps pb stA sbA ⋆ R) mA := by
   unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hmA
-  rw [l0c1StMem_split_rep] at hmA; unfold repBufShield Shield; framecalc using hmA
+  rw [l0c1StMem_split_rep] at hmA; unfold repBufShield Shield; fperm hmA
 
 theorem replay_packSt {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
     {pb : L0C1ProbBufs} {R : Mem 64 → Prop} (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs)
@@ -200,7 +198,7 @@ theorem replay_packSt {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
         { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA := by
   unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
   rw [← l0c1StMem_join_rep stPtr stA errC sp' tc' curP']
-  unfold repBufShield Shield at hmA; framecalc using hmA
+  unfold repBufShield Shield at hmA; fperm hmA
 
 /-! ## 2. Sharded Exit State Split (exposes `flags`, `pPoolPHi`, `minDLo`, `poolPHiWs`) -/
 
@@ -285,7 +283,7 @@ theorem l0c1StMem_split_repExit (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
   rw [hc1, hc3, hc5, hc7, hc9]
   change (array64 stPtr a0 ⋆ _ ⋆ array64 (stPtr + 40#64) a2 ⋆ _ ⋆ array64 (stPtr + 64#64) a4 ⋆
     _ ⋆ array64 (stPtr + 192#64) a6 ⋆ _ ⋆ array64 (stPtr + 280#64) a8 ⋆ _) = _
-  funext m; exact propext ⟨fun hm => by framecalc, fun hm => by framecalc⟩
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 theorem l0c1StMem_join_repExit (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
     (errC minD' : BitVec 64) :
@@ -301,7 +299,7 @@ theorem replay_exit_unp {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
     (repExitCells stPtr stA stA.cert.err_code stA.minDLo ⋆
       array64 stA.pPoolPHi sbA.poolPHiWs ⋆ repExitBufShield probPtr ps pb stA sbA ⋆ R) mA := by
   unfold L0C1StateMem at hmA; rw [l0c1StMem_split_repExit] at hmA
-  unfold repExitBufShield Shield; framecalc using hmA
+  unfold repExitBufShield Shield; fperm hmA
 
 theorem replay_exit_pack {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
     {pb : L0C1ProbBufs} {R : Mem 64 → Prop} (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs)
@@ -312,7 +310,7 @@ theorem replay_exit_pack {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
       L0C1StateMem stPtr { stA with cert := { stA.cert with err_code := errC }, minDLo := minD' }
         sbA ⋆ R) mA := by
   unfold L0C1StateMem; rw [← l0c1StMem_join_repExit stPtr stA errC minD']
-  unfold repExitBufShield Shield at hmA; framecalc using hmA
+  unfold repExitBufShield Shield at hmA; fperm hmA
 
 /-! ## 3. Pure Stream-Cursor Invariants for `l0c1ExtractDefersAux` -/
 
@@ -331,20 +329,17 @@ theorem extractDefers_step_sub {n p : Nat} {cws : List (BitVec 64)}
     (hPos' : pos' = pos + 1 + l0c1OpBodyWords n p cws tag (pos + 1)) :
     ∀ dn ∈ l0c1ExtractDefersAux n p cws (nEv - (ev + 1)) pos', dn ∈ all := by
   intro dn hdn; apply hSub
-  rw [show nEv - ev = (nEv - (ev + 1)) + 1 by omega]
-  unfold l0c1ExtractDefersAux; simp only [hTag, ← hPos']
-  split
-  · exact List.mem_cons_of_mem _ hdn
-  · exact hdn
+  rw [n_sub_succ hevLt]; unfold l0c1ExtractDefersAux; simp only [hTag, ← hPos']
+  by_cases h16 : tag = 16#64
+  · rw [ite_eq_left h16]; exact List.mem_cons_of_mem _ hdn
+  · rw [ite_eq_right h16]; exact hdn
 
 theorem extractDefers_tag16_head {n p : Nat} {cws : List (BitVec 64)}
     {nEv ev pos : Nat} {all : List (L0C1Node p)}
     (hevLt : ev < nEv) (hTag16 : cws.getD pos 0#64 = 16#64)
     (hSub : ∀ dn ∈ l0c1ExtractDefersAux n p cws (nEv - ev) pos, dn ∈ all) :
     l0c1DeferNodeAt p cws (pos + 1) ∈ all := by
-  apply hSub
-  rw [show nEv - ev = (nEv - (ev + 1)) + 1 by omega]
-  unfold l0c1ExtractDefersAux
+  apply hSub; rw [n_sub_succ hevLt]; unfold l0c1ExtractDefersAux
   simp only [hTag16, ↓reduceIte, List.mem_cons, true_or]
 
 theorem opBodyWords_tag678 {n p : Nat} {cws : List (BitVec 64)} {tag : BitVec 64} {pos : Nat}
@@ -548,8 +543,7 @@ theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 repExitBufShield probPtr ps pb stF sbF ⋆ R) m' →
               Q (true, ()) m' := fun md' m' hsp0 hplNe hlcOk hmdF hm' => by
             have hsp0' : stF.sp.toNat = 0 := by rw [hsp0]; rfl
-            have hplPos : 1 ≤ stF.poolLen.toNat := by
-              have : stF.poolLen.toNat ≠ 0 := fun hz => hplNe (BitVec.eq_of_toNat_eq hz); omega
+            have hplPos : 1 ≤ stF.poolLen.toNat := bv_pos_of_ne0 hplNe
             exact hQ true { stF with minDLo := md' } sbF m' hPtF hWfF
               (replay_exit_pack stF sbF stF.cert.err_code md' m' hm') fun _ =>
               ⟨hplEq, hPhiEq, hBetaEq, hplPos, hplF, hlcOk, hmdF, hCnF, hPFinF,
@@ -571,9 +565,7 @@ theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · ftactic =>
                     have hsp0 : stF.sp = 0#64 := by assumption
                     have hplNe : stF.poolLen ≠ 0#64 := by assumption
-                    have hplPos : 1 ≤ stF.poolLen.toNat := by
-                      have : stF.poolLen.toNat ≠ 0 := fun hz => hplNe (BitVec.eq_of_toNat_eq hz)
-                      omega
+                    have hplPos : 1 ≤ stF.poolLen.toNat := bv_pos_of_ne0 hplNe
                     have hShEq : ((stF.flags &&& 48#64) != 0#64) = l0c1IsSharded st0.flags := by
                       rw [hFlF]; unfold l0c1IsSharded l0c1HasShardDefer l0c1HasShardInit
                         l0c1FlagShardDefer l0c1FlagShardInit
@@ -613,9 +605,10 @@ theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               exact hOkWith stF.minDLo _ hsp0 hplNe
                                 (fun h => by rw [hShT] at h; cases h) hmdF hmEx
                           · tactic =>
-                              have hp0F : f64IsFinite (sbF.poolPHiWs[0]'(by omega)) = true := by
-                                rw [getElem_eq_getD sbF.poolPHiWs 0#64 (by omega) rfl]
-                                exact (hPFinF 0 (by omega)).1
+                              have h0Phi : 0 < sbF.poolPHiWs.length := hPhiL ▸ hM1
+                              have hp0F : f64IsFinite (sbF.poolPHiWs[0]'h0Phi) = true := by
+                                rw [getElem_eq_getD sbF.poolPHiWs 0#64 h0Phi rfl]
+                                exact (hPFinF 0 hplPos).1
                               have hShT : l0c1IsSharded st0.flags = true := by
                                 rw [← hShEq]; simp only [bne_iff_ne]; assumption
                               exact hOkWith _ _ hsp0 hplNe
@@ -637,9 +630,7 @@ theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       · tactic =>
                           intro _
                           have hlcNe : stF.leavesChecked ≠ 0#64 := by assumption
-                          have hlcP : 0 < stF.leavesChecked.toNat := by
-                            have : stF.leavesChecked.toNat ≠ 0 :=
-                              fun hz => hlcNe (BitVec.eq_of_toNat_eq hz); omega
+                          have hlcP : 0 < stF.leavesChecked.toNat := bv_pos_of_ne0 hlcNe
                           exact ⟨hlcP, (f64IsFinite_iff_expMask stF.minDLo).mpr (by assumption)⟩
                       · tactic => exact hQerrF _ (by framecalc))
         (fun Jfl hJfl => ?_)
@@ -648,7 +639,9 @@ theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         · ftactic =>
             refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
               (replay_call_flush hCheckTile hDualRo hVal hlam0L hcompL htolF htolNN hStrEq hKLe
-                hM1 hMM hCs hValid hlam0Fin hPtE hWfE hmE hplE (by omega) hCnE hTileME hInvE
+                hM1 hMM hCs hValid hlam0Fin hPtE hWfE hmE hplE
+                (Nat.lt_of_le_of_lt (Nat.le_trans hevCur (hclenEq ▸ hcurE))
+                  (Nat.lt_trans hclen58 (by decide))) hCnE hTileME hInvE
                 _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT _ hPhiT hBetaT _ _ hPostT => ?_)
             cases okT
             · sym => fsteps; tactic => exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
