@@ -1182,6 +1182,7 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ElfEmit
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.HookElab
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGate
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateCacheProofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateCoreProofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateProofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateSpec
@@ -1300,6 +1301,8 @@ public import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 public import LeanQbe.T.Examples.LeanKernel.Env.Quot
 public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.Spec
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
