@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQCanonBody
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQCanon
 public import LeanQbe.T.Examples.Flint.Proofs.CaDepsBridgeMpolyBase
 import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
 import LeanQbe.T.Examples.Flint.Proofs.CaSoundness
