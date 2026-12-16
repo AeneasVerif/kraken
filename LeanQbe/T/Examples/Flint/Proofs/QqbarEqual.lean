@@ -22,7 +22,6 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -53,6 +52,11 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
 
 public section
 
@@ -147,7 +151,7 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
   have hReads0 := fmpzPolyAtCap_reads (m := m)
     (withDom_elim (fperm% hu : (WithDom (FmpzPolyAtCap st xPtr Px allocX) dPX ⋆ _) m))
   obtain ⟨_, _, _, hPxNorm, _, _, hlt0, _, _, hldLen0, _, _⟩ := hReads0
-  wp_unfold; refine ⟨BitVec.ofNat 64 Px.length, hldLen0, ?_⟩
+  fsteps_straight; refine wp_ld hldLen0 ?_
   fbranch hle1 hgt1
   · have hpS :=
       withDom_mono_pred (P' := FmpzPolySlotCap xPtr allocX) (fun _ h => fmpzPolyAtCap_to_slotCap h)
@@ -190,7 +194,7 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
         have hReads1 := fmpzPolyAtCap_reads (m := m1)
           (withDom_elim (fperm% hctx1 : (WithDom (FmpzPolyAtCap st1 xPtr P1 alloc1) dP1 ⋆ _) m1))
         obtain ⟨_, _, _, _, _, _, _, _, _, hldLen1, _, _⟩ := hReads1
-        wp_unfold; refine ⟨BitVec.ofNat 64 P1.length, hldLen1, ?_⟩
+        fsteps_straight; refine wp_ld hldLen1 ?_
         fbranch hlin hnonlin
         · obtain ⟨hldA, hRef⟩ :=
             hDoRefine m1 ⟨st1, ar1, alloc1, dP1, P1, enc, hwf1, hExt1, hwfAr1, hExtAr1,
@@ -215,7 +219,7 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                 qqbarCtxPtrs_to_arbCtx (m :=
                   m2) (fperm% hm2 :
                     (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr st2 ar2 scrPtr scrCap ⋆ _) m2)
-              wp_unfold; refine ⟨arbPtr, loadVal_cell64 (fperm% ha2), ?_⟩
+              fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% ha2)) ?_
               refine wp_call_spec hRefine ?_; dsimp only [vals, Arg.val]
               refine ⟨poolPtr, scrPtr, scrCap, st2, P2, alloc2, dP2, vz2, zx, _, hwf2,
                 hP2Ne, hP2Rt, hP2Cn, hP2Un, fperm% ha2,
@@ -230,7 +234,8 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                     (fun _ _ mC ⟨stC, arC, allocC, dPC, PC, vzC, hwfC, hExtC, hwfArC, hExtArC,
                       hConsC, hNeC, hRtC, hCnC, hUnC, hmC⟩ => by
                       -- `qqbar_try_rat_root`
-                      wp_unfold; refine wp_call_spec hTryRat ?_; dsimp only [vals, Arg.val, lift2]
+                      fsteps_straight; refine wp_call_spec hTryRat ?_
+                      dsimp only [vals, Arg.val, lift2]
                       refine ⟨polyPtr, arbPtr, poolPtr, arenaPtr, scrPtr, scrCap, stC, arC, PC,
                         allocC, dPC, vzC, zx, _,
                         hwfC, hwfArC, hNeC, hRtC, hCnC, hUnC, fperm% hmC,
@@ -250,14 +255,14 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                               -- `refine`!
                               refine wp_join_group (fun _ mF => IsoState mF)
                                 (fun _ _ mF hIsoF => by
-                                  wp_unfold; obtain ⟨hldA, hRef⟩ := hDoRefine mF hIsoF
-                                  refine ⟨arbPtr, hldA, ?_⟩; exact wp_call_spec hRefine hRef)
+                                  fsteps_straight; obtain ⟨hldA, hRef⟩ := hDoRefine mF hIsoF
+                                  refine wp_ld hldA ?_; exact wp_call_spec hRefine hRef)
                                 (fun Jfin hJfin => ?_)
                               have hReadsE := fmpzPolyAtCap_reads (m := mE)
                                 (withDom_elim (fperm% hmE :
                                   (WithDom (FmpzPolyAtCap stE xPtr PE allocE) dPE ⋆ _) mE))
                               obtain ⟨_, _, _, _, _, _, _, _, _, hldLenE, _, _⟩ := hReadsE
-                              wp_unfold; refine ⟨BitVec.ofNat 64 PE.length, hldLenE, ?_⟩
+                              fsteps_straight; refine wp_ld hldLenE ?_
                               fbranch hge4 hlt4
                               · refine wp_call_spec hTryCplx ?_; dsimp only [vals, Arg.val, lift2]
                                 refine ⟨polyPtr, arbPtr, poolPtr, arenaPtr, scrPtr, scrCap, stE,
@@ -287,7 +292,7 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                             (withDom_elim (fperm% hmT :
                               (WithDom (FmpzPolyAtCap stT xPtr PT allocT) dPT ⋆ _) mT))
                           obtain ⟨_, _, _, _, _, _, _, _, _, hldLenT, _, _⟩ := hReadsT
-                          wp_unfold; refine ⟨BitVec.ofNat 64 PT.length, hldLenT, ?_⟩
+                          fsteps_straight; refine wp_ld hldLenT ?_
                           fbranch hge5 hlt5
                           · refine ⟨BitVec.ofNat 64 PT.length, hldLenT, ?_⟩
                             refine wp_call_spec hTryEven ?_; dsimp only [vals, Arg.val, lift2]
@@ -307,7 +312,7 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                                   (withDom_elim (fperm% hmE :
                                     (WithDom (FmpzPolyAtCap stE xPtr PE allocE) dPE ⋆ _) mE))
                                 obtain ⟨_, _, _, _, _, _, _, _, _, hldLenE, _, _⟩ := hReadsE
-                                wp_unfold; refine ⟨BitVec.ofNat 64 PE.length, hldLenE, ?_⟩
+                                fsteps_straight; refine wp_ld hldLenE ?_
                                 fbranch hsh hsame
                                 · refine wp_call_spec hTryRat ?_; dsimp only [vals, Arg.val, lift2]
                                   refine ⟨polyPtr, arbPtr, poolPtr, arenaPtr, scrPtr, scrCap, stE,
@@ -356,15 +361,15 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                         _) m3)
                   have hz3u :=
                     q_acbAt_unpack (fperm% hu3 : (AcbAt st3 (xPtr + 24#64) vz3 ⋆ _) m3)
-                  wp_unfold; refine ⟨arbPtr, loadVal_cell64 (fperm% hz3u),
-                    poolPtr, loadVal_cell64 (fperm% hz3u), ?_⟩
-                  refine wp_call_spec hArbCon0 ?_; dsimp only [vals, Arg.val]
+                  fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hz3u)) ?_
+                  fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hz3u)) ?_
+                  refine wp_call_spec hArbCon0 ?_; dsimp only [vals, Arg.val, lift2]
                   refine ⟨st3, vz3.2, _, hwf3, q_arbReads_of_arbAt
                     (by rw [show xPtr + (64 : BitVec 64) = xPtr + 24#64 + 40#64 by
                       rw [BitVec.add_assoc]; rfl]; fperm hz3u),
                     by fperm hz3u, fun rc0 _ _ => ?_⟩
                   dsimp only; fbranch hhas0 hno0
-                  · wp_unfold; refine wp_call_spec hAcbReal ?_; dsimp only [vals, Arg.val]
+                  · fsteps_straight; refine wp_call_spec hAcbReal ?_; dsimp only [vals, Arg.val]
                     refine ⟨st3, vz3, _, hwf3, fperm% hctx3, ?_⟩
                     dsimp only; fbranch hnotR hisR
                     · have ha3 :=
@@ -372,7 +377,7 @@ theorem qqbar_simplify_poly_wp (Γ : Env)
                           m3) (fperm% hctx3 :
                             (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr st3 ar2 scrPtr scrCap
                               ⋆ _) m3)
-                      wp_unfold; refine ⟨arbPtr, loadVal_cell64 (fperm% ha3), ?_⟩
+                      fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% ha3)) ?_
                       refine wp_call_spec hCertReal ?_; dsimp only [vals, Arg.val]
                       refine ⟨poolPtr, scrPtr, scrCap, st3, P2, alloc2, dP2, vz3, zx, _, hwf3,
                         hP2Ne, hP2Rt, hCn3, hUn3, fperm% ha3,
@@ -995,7 +1000,13 @@ private theorem eq_post_pp_prep_w (xPtr gPtr qxPtr : BitVec 64) (m6 : Mem 64)
 
 private theorem eq_gcd_need {A B : FmpzPoly} {g : Nat} (h : max A.length B.length ≤ g) :
     (if A = [] then B.length else if B = [] then A.length else min A.length B.length) ≤ g := by
-  split <;> (try split) <;> omega
+  by_cases hA : A = []
+  · simp only [hA, ↓reduceIte]; exact Nat.le_trans (Nat.le_max_right _ _) h
+  · simp only [hA, ↓reduceIte]
+    by_cases hB : B = []
+    · simp only [hB, ↓reduceIte]; exact Nat.le_trans (Nat.le_max_left _ _) h
+    · simp only [hB, ↓reduceIte]
+      exact Nat.le_trans (Nat.min_le_left _ _) (Nat.le_trans (Nat.le_max_left _ _) h)
 
 private theorem eq_prep400_w (ctx arbPtr gPtr qxPtr qyPtr : BitVec 64) (m9 : Mem 64)
     {polyPtr poolPtr arenaPtr scrPtr xPtr yPtr wPtr : BitVec 64}
@@ -1036,7 +1047,7 @@ private theorem eq_prep400_w (ctx arbPtr gPtr qxPtr qyPtr : BitVec 64) (m9 : Mem
     400 ≤ scrCap ∧
     (scrCap - 400 < 2 ^ 58 ∧ 0 < (scrPtr + 400#64).toNat ∧ (scrPtr + 400#64).toNat +
       (scrCap - 400) < 2 ^ 64) ∧
-    wPtr + BitVec.signExtend 64 (1 : BitVec 32) * 80 = scrPtr + 80#64 ∧
+    wPtr + 1#64 * 80 = scrPtr + 80#64 ∧
     (AcbCtxPtrs arbPtr poolPtr st5 (scrPtr + 400#64) (scrCap - 400) ⋆
       AcbSlot scrPtr ⋆ AcbSlot (scrPtr + 80#64) ⋆ AcbSlot (scrPtr + 160#64) ⋆
       AcbSlot (scrPtr + 240#64) ⋆ AcbSlot (scrPtr + 320#64) ⋆
@@ -1053,8 +1064,7 @@ private theorem eq_prep400_w (ctx arbPtr gPtr qxPtr qyPtr : BitVec 64) (m9 : Mem
   have hs1 := arbCtxPtrs_sub_bounds hcap58 hscrPos hscrFit h400Le
   have hm9s :=
     eq_split400 (p := scrPtr) (m := m9) (fperm% hm9 : (region scrPtr 400 ⋆ _) m9)
-  have hw1p : wPtr + BitVec.signExtend 64 (1 : BitVec 32) * 80 = scrPtr + 80#64 := by
-    rw [hwEq, show BitVec.signExtend 64 (1 : BitVec 32) * 80 = 80#64 by decide]
+  have hw1p : wPtr + 1#64 * 80 = scrPtr + 80#64 := by rw [hwEq]; rfl
   have hm9c : (AcbCtxPtrs arbPtr poolPtr st5 (scrPtr + 400#64) (scrCap - 400) ⋆
       AcbSlot scrPtr ⋆ AcbSlot (scrPtr + 80#64) ⋆ AcbSlot (scrPtr + 160#64) ⋆
       AcbSlot (scrPtr + 240#64) ⋆ AcbSlot (scrPtr + 320#64) ⋆
@@ -1145,8 +1155,10 @@ private theorem eq_len_read_w {st : PoolState} (pPtr : BitVec 64) (P : FmpzPoly)
 private theorem eq_divex_need {A B : FmpzPoly} {alloc : Nat} (hAne : A ≠ [])
     (h1 : 1 < B.length) (h2 : A.length ≤ alloc) :
     (if A = [] then 0 else A.length - B.length + 1) ≤ alloc := by
-  have _ : 1 ≤ A.length := List.length_pos_iff.mpr hAne
-  simp [hAne]; omega
+  simp only [hAne, ↓reduceIte]
+  have hle := Nat.add_le_add_right (Nat.sub_le_sub_left (Nat.le_of_lt h1) A.length) 1
+  rw [Nat.sub_add_cancel (List.length_pos_iff.mpr hAne)] at hle
+  exact Nat.le_trans hle h2
 
 private theorem eq_join_inv_exit_raw {ctx polyPtr arbPtr poolPtr arenaPtr scrPtr xPtr yPtr :
     BitVec 64} {scrCap allocX allocY : Nat} {st : PoolState} {ar : ArenaState}
@@ -1229,10 +1241,10 @@ private theorem eq_short_circuit_linear_raw {Γ : Env}
       fun rc => Expr.ret (Arg.var rc.fst, ())) m := by
   have hlenX : Px.length = 2 := by
     have := congrArg BitVec.toNat hx2
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; exact this
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hltX (by decide))] at this; exact this
   have hlenY : Py.length = 2 := by
     have := congrArg BitVec.toNat hy2
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; exact this
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hltY (by decide))] at this; exact this
   have hmRaw : (QqbarCtxPtrs ctx polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆
       WithDom (FmpzPolyAtCap st xPtr Px allocX) dPX ⋆ AcbAt st (xPtr + 24#64) encX ⋆
       WithDom (FmpzPolyAtCap st yPtr Py allocY) dPY ⋆ AcbAt st (yPtr + 24#64) encY ⋆ R) m := by
@@ -1244,7 +1256,7 @@ private theorem eq_short_circuit_linear_raw {Γ : Env}
   fsep_apply! [withDom_elim, fmpzPolyAtCap_to_at] at hmPy
   refine wp_call_spec hPolyEq ?_; dsimp only [vals, Arg.val]
   refine ⟨st, Px, Py, _, hwfSt, fperm% hmPy, ?_⟩
-  dsimp only; wp_unfold
+  dsimp only; fsteps_straight
   by_cases hpeq : Px = Py
   · simp only [hpeq, ↓reduceIte]
     refine hQRaw 1#64 st m (Or.inr rfl) hwfSt (PoolState.Extends.refl st) (fun _ => ?_) hmRaw
@@ -1392,7 +1404,6 @@ private theorem eq_divex_cap_pre {polyPtr poolPtr arenaPtr qPtr aPtr bPtr : BitV
     have hnr := hNoRe (eq_divex_need hAne hB1 hAlloc); rw [hnr.1, hnr.2.1, hnr.2.2] at hm'
     exact hFail st' m' hwf' hExt' (fperm% hm')
 
-set_option maxRecDepth 2048 in
 private theorem qqbar_equal_disj_core (Γ : Env)
     (hPolyEq : Γ.Has "fmpz_poly_equal" fmpzPolyEqualSpec)
     (hAcbOvl : Γ.Has "acb_overlaps" acbOverlapsFullSpec)
@@ -1440,7 +1451,8 @@ private theorem qqbar_equal_disj_core (Γ : Env)
         (poolPtr := poolPtr) (arenaPtr := arenaPtr) (scrPtr := scrPtr) (xPtr := xPtr)
         (yPtr := yPtr) (Px := Px) (Py := Py) (encX := encX) (encY := encY)
         (dPX := dPX) (dEX := dEX) (dPY := dPY) (dEY := dEY) (R := R) (m := m) hu2
-    wp_unfold; refine ⟨polyPtr, hldCtx0, poolPtr, hldPool0, arbPtr, hldArb0, ?_⟩
+    fsteps_straight; refine wp_ld hldCtx0 ?_; fsteps_straight; refine wp_ld hldPool0 ?_
+    fsteps_straight; refine wp_ld hldArb0 ?_
     refine wp_join_group (fun _ m0 => m = m0)
       (fun _ _ m0 hEq => by
         subst hEq
@@ -1453,33 +1465,37 @@ private theorem qqbar_equal_disj_core (Γ : Env)
         · exact eq_ovl_fail_raw hQRaw hcap58 hscrPos hscrFit hwf1 hExt1 hm1
         · obtain ⟨hwfAr0, hldC1, hldA1, hldTop, hldLX1, hldLY1, huE⟩ :=
             eq_enter_gen_wrap xPtr yPtr Px Py m1 hwfAr hExt1 hcap58 hscrPos hscrFit hm1
-          wp_unfold; refine ⟨polyPtr, hldC1, arenaPtr, hldA1, BitVec.ofNat 64 ar.top, hldTop, ?_⟩
+          fsteps_straight; refine wp_ld hldC1 ?_; fsteps_straight; refine wp_ld hldA1 ?_
+          fsteps_straight; refine wp_ld hldTop ?_
           fjoin_vars (inv := fun maxl mM => m1 = mM ∧ maxl.toNat = max Px.length Py.length)
           · rintro ⟨rfl, hmaxEq⟩
             let EqJoinInv' :=
               EqJoinInv ctx polyPtr arbPtr poolPtr arenaPtr scrPtr xPtr yPtr scrCap allocX allocY st
                 ar Px Py encX encY zx zy dPX dPY R
             refine wp_call_spec hAllocZp ?_; dsimp only [vals, Arg.val]
-            refine ⟨ar.clearRetired, _, hwfAr0, by omega, fperm% huE,
+            refine ⟨ar.clearRetired, _, hwfAr0,
+              hmaxEq ▸ Nat.lt_trans (Nat.max_lt.mpr ⟨hltX, hltY⟩) (by decide), fperm% huE,
               fun gPtr ar1 m2 hwfAr1 hExtAr1 hgRes => ?_⟩
             dsimp only; obtain ⟨dG0, hcovG, hm2⟩ := optZpSlot_of_alloc hgRes
-            wp_unfold;
-            refine ⟨BitVec.ofNat 64 Px.length, eq_len_read_w xPtr Px (fperm% hm2), ?_⟩
+            fsteps_straight; refine wp_ld (eq_len_read_w xPtr Px (fperm% hm2)) ?_
             refine wp_call_spec hAllocZp ?_; dsimp only [vals, Arg.val]
-            refine ⟨ar1, _, hwfAr1, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+            refine ⟨ar1, _, hwfAr1, by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hltX (by decide))]
+              exact Nat.lt_trans hltX (by decide),
               by fperm hm2, fun qxPtr ar2 m3 hwfAr2 hExtAr2 hqxRes => ?_⟩
             dsimp only; obtain ⟨dQX0, hcovQX, hm3⟩ := optZpSlot_of_alloc hqxRes
-            wp_unfold;
-            refine ⟨BitVec.ofNat 64 Py.length, eq_len_read_w yPtr Py (fperm% hm3), ?_⟩
+            fsteps_straight; refine wp_ld (eq_len_read_w yPtr Py (fperm% hm3)) ?_
             refine wp_call_spec hAllocZp ?_; dsimp only [vals, Arg.val]
-            refine ⟨ar2, _, hwfAr2, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+            refine ⟨ar2, _, hwfAr2, by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hltY (by decide))]
+              exact Nat.lt_trans hltY (by decide),
               by fperm hm3, fun qyPtr ar3 m4 hwfAr3 hExtAr3 hqyRes => ?_⟩
             dsimp only; obtain ⟨dQY0, hcovQY, hm4⟩ := optZpSlot_of_alloc hqyRes
             have hCtx := And.intro hcap58 (And.intro hscrPos hscrFit)
             have hAr3 := eq_cov3_wrap hwfAr2 hwfAr3 hExtAr1 hExtAr2 hExtAr3 hcovG hcovQX hcovQY
             fjoin_vars (inv := fun eqJ mJ => EqJoinInv' eqJ mJ)
-            · intro hJ'
-              wp_unfold; exact eq_join_inv_exit_raw hQRaw hJ'
+            · intro hJ'; have hb := eq_join_inv_exit_raw hQRaw hJ'
+              fsteps_straight; exact ⟨hb.1, hb.2⟩
             · have hAllocFail : EqJoinInv' 0#64 m4 :=
                 eq_alloc_3zp_fail' hCtx hwf1 hExt1 hAr3 (fperm% hm4)
               fbranch hgNz hgZ
@@ -1490,20 +1506,20 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                       eq_bin_gcd_pre_w arbPtr scrPtr xPtr yPtr ar m4 hgNz hqxNz hqyNz hmaxEq hltX
                         hltY hPxNe hPyNe (fperm% hm4)
                     let dG := dG0; let dQX := dQX0; let dQY := dQY0
-                    wp_unfold; refine ⟨polyPtr, hldP4, ?_⟩
+                    fsteps_straight; refine wp_ld hldP4 ?_
                     refine wp_call_spec hGcd ?_; dsimp only [vals, Arg.val]
                     refine eq_gcd_cap_pre (dG := dG) hwf1 hwfAr3 hneGX hneGY hneXY hwsGGe
                       (fperm% hBinGcd)
                       (fun st2 G0 m5 hwf2 hExt2 hm5 => ?_) (fun st2 m5 hwf2 hExt2 hm5 => ?_)
                     · dsimp only; fbranch hgOk hgBad
-                      · wp_unfold; refine ⟨polyPtr, loadVal_cell64 (fperm% hm5), ?_⟩
+                      · fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hm5)) ?_
                         refine wp_call_spec hPrimPart ?_; dsimp only [vals, Arg.val]
                         refine eq_pp_cap_pre hwf2 hwfAr3 (fperm% hm5)
                           (fun st3 m6 hwf3 hExt3 hInfoG hm6 => ?_)
                           (fun st3 m6 hwf3 hExt3 hm6 => ?_)
                         · dsimp only; fbranch hpOk hpBad
                           · let G := zPolyPrimitivePart G0
-                            wp_unfold; refine ⟨BitVec.ofNat 64 G.length, hInfoG.2.2, ?_⟩
+                            fsteps_straight; refine wp_ld hInfoG.2.2 ?_
                             fbranch hgGt1 hgLe1
                             · obtain ⟨hG1, hneQX, hneQG, hneXG, hBinDx⟩ :=
                                 eq_post_pp_prep_w xPtr gPtr qxPtr m6 hExt3 hInfoG hwsGLt hgGt1
@@ -1518,8 +1534,8 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                 · obtain ⟨hneQY, hneQYG, hneYG, hBinDy⟩ :=
                                     eq_dx_ok_prep yPtr gPtr qyPtr G m7
                                     hExt3 hExt4 (fperm% hm7)
-                                  wp_unfold;
-                                  refine ⟨polyPtr, loadVal_cell64 (fperm% hBinDy), ?_⟩
+                                  fsteps_straight
+                                  refine wp_ld (loadVal_cell64 (fperm% hBinDy)) ?_
                                   refine wp_call_spec hDivex ?_; dsimp only [vals, Arg.val]
                                   refine eq_divex_cap_pre (dRes := dQY) hwf4 hwfAr3 hneQY hneQYG
                                     hneYG hPyNe hG1 hwsYGe (fperm% hBinDy)
@@ -1530,9 +1546,10 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                         eq_dy_ok_prep ctx arbPtr gPtr qxPtr qyPtr m8 hCtx hExt1
                                           hExt2 hExt3 hExt4 hExt5 ⟨rfl, rfl, rfl⟩
                                           (fperm% hm8)
-                                      wp_unfold;
-                                      refine ⟨scrPtr, hldS, BitVec.ofNat 64 scrCap, hldC, ?_⟩
-                                      refine wp_call_spec hScrAlloc ?_; dsimp only [vals, Arg.val]
+                                      fsteps_straight; refine wp_ld hldS ?_; fsteps_straight
+                                      refine wp_ld hldC ?_; fsteps_straight
+                                      refine wp_call_spec hScrAlloc ?_
+                                      dsimp only [vals, Arg.val, lift2]
                                       refine ⟨poolPtr, scrPtr, scrCap, _, hcap58, hscrPos, hscrFit,
                                         by fperm hu8, fun wPtr m9 hwRes => ?_⟩
                                       dsimp only
@@ -1543,7 +1560,8 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                       fjoin_vars (inv := fun eqS mS => ScrJoin eqS mS)
                                       · intro hS
                                         obtain ⟨hok1, hok2, hmR⟩ := eq_scr_restore_exit hCtx hAr3 hS
-                                        wp_unfold; exact ⟨hok1, hok2, hJ eqS _ hmR⟩
+                                        fsteps_straight; refine ⟨hok1, ?_⟩
+                                        fsteps_straight; exact ⟨hok2, hJ eqS _ hmR⟩
                                       · fbranch hwNz hwZ
                                         · rcases hwRes with ⟨h0, _⟩ | ⟨hwEq, _, h400Le, hm9⟩
                                           · exact absurd h0 hwNz
@@ -1552,12 +1570,12 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                 (polyPtr := polyPtr) (poolPtr := poolPtr)
                                                 (arenaPtr := arenaPtr) (xPtr := xPtr) (yPtr := yPtr)
                                                 hcap58 hscrPos hscrFit hwEq h400Le (fperm% hm9)
-                                            wp_unfold;
+                                            fsteps_straight;
                                             refine wp_call_spec (hAcbSet.of_le Spec.le_or_left) ?_;
                                             dsimp only [vals, Arg.val]
                                             refine ⟨st5, encX, _, hwf5, by
                                               rw [hwEq]; fperm hm9s, fun m10 hm10 => ?_⟩
-                                            rw [hwEq] at hm10; wp_unfold
+                                            rw [hwEq] at hm10; fsteps_straight; dsimp only
                                             refine wp_call_spec (hAcbSet.of_le Spec.le_or_left) ?_;
                                             dsimp only [vals, Arg.val]
                                             refine ⟨st5, encY, _, hwf5, by
@@ -1574,7 +1592,7 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                             dsimp only
                                             refine wp_join_group (fun xs mB => ScrJoin xs.1 mB)
                                               (fun _ xs mB hI => by
-                                                wp_unfold;
+                                                fsteps_straight;
                                                 exact hJ xs.1 mB hI) (fun Jbrk hJbrk => ?_)
                                             fwhile_vars (μ := fun pr => 4097 - pr.toNat)
                                               (inv := fun pr mL =>
@@ -1587,7 +1605,7 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                 hu0, hc1, hu1, hmL⟩
                                               fbranch hleMax hgtMax
                                               · have hprLe : pr.toNat ≤ 4096 := hleMax
-                                                wp_unfold;
+                                                fsteps_straight;
                                                 refine eq_call_ovl_w01_wp hAcbOvl hwfL hs1 hwEq hw1p
                                                   hmL fun rcO stA mA hwfA hExtA hmA => ?_
                                                 dsimp only;
@@ -1595,7 +1613,7 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                 fbranch hov0 hov1
                                                 · exact eq_eval_g_brk hJbrk h400Le hwfA hExtL hExtA
                                                     hmA
-                                                · wp_unfold; refine wp_call_spec hClamp ?_;
+                                                · fsteps_straight; refine wp_call_spec hClamp ?_;
                                                   dsimp only [vals, Arg.val]
                                                   let LoopInvSt :=
                                                     EqLoopInvSt ctx polyPtr arbPtr poolPtr arenaPtr
@@ -1638,12 +1656,12 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                                           hExtR2 hwfR2 hprHi hprLe
                                                                             hprLo hc0' hu0' hc1'
                                                                               hu1' hmR2
-                                                                      wp_unfold;
+                                                                      fsteps_straight;
                                                                       exact hBack
                                                                         (pr * 2#64) mR2 hDec hInv)
                                                                     (fun stRb mRb hwfRb hExtRb hmRb
                                                                       => by
-                                                                      wp_unfold;
+                                                                      fsteps_straight;
                                                                       exact hJbrk (0#64, pr,
                                                                         ()) mRb
                                                                           (eq_refine_brk_inv h400Le
@@ -1657,7 +1675,7 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                                       hwEq hmY
                                                                     (fun stD vHull vD mD hwfD hExtD
                                                                       hsub0 hsub1 hD hNoZ hmD => by
-                                                                      wp_unfold;
+                                                                      fsteps_straight;
                                                                       exact eq_hull_exit_wrap hJbrk
                                                                         h400Le hwfD hExtY hExtD
                                                                         hPxNe hPyNe hMulQx hMulQy
@@ -1667,7 +1685,7 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                                         hQxNorm hQyNorm hsub0 hsub1
                                                                           hD hNoZ hmD)
                                                                     (fun stD mD hwfD hExtD hmD => by
-                                                                      wp_unfold;
+                                                                      fsteps_straight;
                                                                       exact hJref () mD
                                                                         (eq_hull_cont_inv hwfD hExtY
                                                                           hExtD hmD))
@@ -1682,9 +1700,8 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                             · have hInfoQy :=
                                                                 (eq_poly_info_eqloop
                                                                   (Or.inl rfl) hmX).1 rfl
-                                                              wp_unfold;
-                                                              refine ⟨BitVec.ofNat 64 Qy.length,
-                                                                hInfoQy.2.2, ?_⟩
+                                                              fsteps_straight
+                                                              refine wp_ld hInfoQy.2.2 ?_
                                                               fbranch hqyLe1 hqyGt1
                                                               · exact hJ 1#64 mX
                                                                   (eq_eval_ok_le1 hInfoQy hwsYLt
@@ -1696,21 +1713,20 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                                     (eq_split_qy hw1p) hmX
                                                                   (fun stE vEv mE hwfE hExtE hev
                                                                     hNoZ hmE => by
-                                                                    wp_unfold;
+                                                                    fsteps_straight;
                                                                     exact hJ 1#64 mE
                                                                       (eq_eval_ok_ok hwfE hExtX
                                                                         hExtE hev hNoZ hmE))
                                                                   (fun stE mE hwfE hExtE hmE => by
-                                                                    wp_unfold;
+                                                                    fsteps_straight;
                                                                     exact hJ 0#64 mE
                                                                       (eq_eval_ok_fail hwfE hExtX
                                                                         hExtE hmE))
                                                           · have hInfoQx :=
                                                               (eq_poly_info_eqloop
                                                                 (Or.inr rfl) hmG).2 rfl
-                                                            wp_unfold;
-                                                            refine ⟨BitVec.ofNat 64 Qx.length,
-                                                              hInfoQx.2.2, ?_⟩
+                                                            fsteps_straight
+                                                            refine wp_ld hInfoQx.2.2 ?_
                                                             fbranch hqxLe1 hqxGt1
                                                             · exact hJ 1#64 mG
                                                                 (eq_eval_ok_le1 hInfoQx hwsXLt hwfG
@@ -1722,48 +1738,48 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                                                                   (eq_split_qx hwEq) hmG
                                                                 (fun stE vEv mE hwfE hExtE hev hNoZ
                                                                   hmE => by
-                                                                  wp_unfold;
+                                                                  fsteps_straight;
                                                                   exact hJ 1#64 mE
                                                                     (eq_eval_ok_ok hwfE hExtG hExtE
                                                                       hev hNoZ hmE))
                                                                 (fun stE mE hwfE hExtE hmE => by
-                                                                  wp_unfold;
+                                                                  fsteps_straight;
                                                                   exact hJ 0#64 mE
                                                                     (eq_eval_ok_fail hwfE hExtG
                                                                       hExtE hmE)))
                                                         (fun Jg hJg => ?_)
-                                                      wp_unfold;
+                                                      fsteps_straight;
                                                       refine eq_eval_loop_poly_wp (PA :=
                                                         G) (allocPA := lenG) (dPA := dG) (vZ := vw1)
                                                         hEval hAcbCon0 hwfG1 hwEq
                                                           (eq_split_gw1 hw1p) hmG1
                                                         (fun stE _ mE hwfE hExtE _ _ hmE => by
-                                                          wp_unfold;
+                                                          fsteps_straight;
                                                           exact eq_eval_g_brk hJbrk h400Le hwfE
                                                             hExtG1 hExtE hmE)
                                                         (fun stE mE hwfE hExtE hmE => by
-                                                          wp_unfold;
+                                                          fsteps_straight;
                                                           exact hJg () mE
                                                             (eq_hull_cont_inv hwfE hExtG1 hExtE
                                                               hmE)))
                                                     (fun Jg1 hJg1 => ?_)
-                                                  wp_unfold;
+                                                  fsteps_straight;
                                                   refine eq_eval_loop_poly_wp (PA := G) (allocPA :=
                                                     lenG) (dPA := dG) (vZ := vw0)
                                                     hEval hAcbCon0 hwfA hwEq (eq_split_gw0 hwEq) hmA
                                                     (fun stE _ mE hwfE hExtE _ _ hmE => by
-                                                      wp_unfold;
+                                                      fsteps_straight;
                                                       exact eq_eval_g_brk hJbrk h400Le hwfE hExtLA
                                                         hExtE hmE)
                                                     (fun stE mE hwfE hExtE hmE => by
-                                                      wp_unfold;
+                                                      fsteps_straight;
                                                       exact hJg1 () mE
                                                         (eq_hull_cont_inv hwfE hExtLA hExtE hmE))
                                               · exact hJbrk (0#64, pr,
                                                   ()) mL
                                                     (eq_exit400 h400Le (Or.inl rfl) hwfL hExtL
                                                       (fun h => by cases h) hmL)
-                                            · wp_unfold
+                                            · fsteps_straight
                                               exact hJ 128#64 m11
                                                 (eq_loop_init_post_w m11 hs1 hwf5 hExt15 hPxCn hPxUn
                                                   hPyCn hPyUn
@@ -1801,15 +1817,14 @@ private theorem qqbar_equal_disj_core (Γ : Env)
                   · exact hJ 0#64 m4 hAllocFail
                 · exact hJ 0#64 m4 hAllocFail
               · exact hJ 0#64 m4 hAllocFail
-          · wp_unfold;
-            refine ⟨BitVec.ofNat 64 Px.length, hldLX1, BitVec.ofNat 64 Py.length, hldLY1, ?_⟩
+          · fsteps_straight; refine wp_ld hldLX1 ?_; fsteps_straight; refine wp_ld hldLY1 ?_
             fbranch hgtXY hleXY
-            · refine ⟨BitVec.ofNat 64 Px.length, hldLX1,
-                hJ (BitVec.ofNat 64 Px.length) m1 (eq_maxl_step hltX hltY hgtXY)⟩
-            · refine ⟨BitVec.ofNat 64 Py.length, hldLY1,
-                hJ (BitVec.ofNat 64 Py.length) m1 (eq_maxl_step_le hltX hltY hleXY)⟩)
+            · fsteps_straight; refine wp_ld hldLX1 ?_
+              exact hJ (BitVec.ofNat 64 Px.length) m1 (eq_maxl_step hltX hltY hgtXY)
+            · fsteps_straight; refine wp_ld hldLY1 ?_
+              exact hJ (BitVec.ofNat 64 Py.length) m1 (eq_maxl_step_le hltX hltY hleXY))
       (fun Jgen hJgen => ?_)
-    wp_unfold; refine ⟨BitVec.ofNat 64 Px.length, hldLenX, ?_⟩
+    fsteps_straight; refine wp_ld hldLenX ?_
     fbranch hx2 hxNe2
     · refine ⟨BitVec.ofNat 64 Py.length, hldLenY, ?_⟩
       fbranch hy2 hyNe2
