@@ -1148,8 +1148,8 @@ theorem fuelAcc_aux (P : Nat → Bool) :
     subst hm; exact fuelAcc_aux P k (n + 1) (by rw [Nat.succ_add]; exact h)
 
 def findFuelAux (P : Nat → Bool) : (n : Nat) → Acc (fuelStepRel P) n → {m : Nat // P m = true} :=
-  fun _ hacc => Acc.rec (motive := fun _ _ => {m : Nat // P m = true})
-    (fun k _ ih => match h : P k with | true => ⟨k, h⟩ | false => ih (k + 1) ⟨rfl, h⟩) hacc
+  fun n hacc => WellFounded.fixF (r := fuelStepRel P) (C := fun _ => {m : Nat // P m = true})
+    (fun k ih => match h : P k with | true => ⟨k, h⟩ | false => ih (k + 1) ⟨rfl, h⟩) n hacc
 
 def findFuel (P : Nat → Bool) (h : ∃ n, P n = true) : {n : Nat // P n = true} :=
   findFuelAux P 0 (let ⟨n, hn⟩ := h; fuelAcc_aux P n 0 (by rw [Nat.zero_add]; exact hn))

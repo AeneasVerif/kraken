@@ -17,5 +17,12 @@ run_cmd do
   for name in env.header.moduleData[idx]!.constNames do
     if name matches .str _ "injEq" then continue
     let axioms ← liftCoreM (collectAxioms name)
-    unless axioms.isEmpty do
+    -- In Lean 4.38 (6cb9bf8b), `WellFounded.fixF` uses `Classical.choice` (`Acc.rec` is Prop-only).
+    let wfDecls : List Name :=
+      [`WordLoop.Program.findFuelAux, `WordLoop.Program.findFuel,
+       `WordLoop.Program.eval, `WordLoop.Program.eval_sound]
+    if wfDecls.any (fun p => name == p || p.isPrefixOf name) then
+      unless axioms.all (· == ``Classical.choice) do
+        throwError "`{name}` depends on unexpected axioms: {axioms.toList}"
+    else unless axioms.isEmpty do
       throwError "`{name}` depends on axioms: {axioms.toList}"
