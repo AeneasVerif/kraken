@@ -59,7 +59,7 @@ def evalEnableCond (env : NetBit → Bool) (c : EnableCond) : Bool :=
   mainEn || testEn
 
 /-- Conjunction of all folded enable conditions along an ICG chain / flop enable pin. -/
-def evalEffEnables (env : NetBit → Bool) (es : List EnableCond) : Bool :=
+@[expose] def evalEffEnables (env : NetBit → Bool) (es : List EnableCond) : Bool :=
   es.all (evalEnableCond env)
 
 /-- Evaluate an ICG cell's local gating predicate `(en active under enPol) || te?`. -/
@@ -167,7 +167,8 @@ def evalClockOrigin (rootClkActive : Signal → ClockPolarity → Bool) (env : N
   rootClkActive orig.rootClock orig.polarity && evalEffEnables env orig.enables
 
 /-- Folded effective clock activation predicate for a `TracedFlop`. -/
-def evalTracedFlopClkActive (rootClkActive : Signal → ClockPolarity → Bool) (env : NetBit → Bool)
+@[expose] def evalTracedFlopClkActive (rootClkActive : Signal → ClockPolarity → Bool)
+    (env : NetBit → Bool)
     (tf : TracedFlop) : Bool :=
   rootClkActive tf.rootClock tf.polarity && evalEffEnables env tf.effEnables
 
@@ -194,7 +195,7 @@ def EnvRespectsClockTree (drvMap : Std.HashMap NetBit TraceDriver)
 /-- Gate-level soundness of a traced reset or preset tuple `net?` against `rspec : DffResetSpec`:
 absent iff `rspec.kind = .none`, and when active traces `rPin` through `BUF`/`INV` chains via
 `ResetNetActive` while preserving `rspec.resetVal`. -/
-def TracedResetSpecSound (decls : NetDeclTable)
+@[expose] def TracedResetSpecSound (decls : NetDeclTable)
     (drvMap : Std.HashMap NetBit TraceDriver) (inst : CellInst)
     (rspec : DffResetSpec) (net? : Option (Signal × ActivePol × Bool)) : Prop :=
   ∀ (env : NetBit → Bool),
@@ -210,7 +211,7 @@ def TracedResetSpecSound (decls : NetDeclTable)
 absent iff `lane.scan = none`, and when present traces `sc.sePin` through `BUF`/`INV` chains
 via `ResetNetActive` and resolves `siSig` either from a prior multi-bit lane `Q` (`siPrevLane`)
 or from `sc.siPin[sc.siBit]`. -/
-def TracedScanSpecSound (decls : NetDeclTable)
+@[expose] def TracedScanSpecSound (decls : NetDeclTable)
     (drvMap : Std.HashMap NetBit TraceDriver) (inst : CellInst) (spec : DffCellSpec)
     (scan? : Option DffScanSpec) (scanNet? : Option (Signal × ActivePol × Signal)) : Prop :=
   ∀ (env : NetBit → Bool),
@@ -229,7 +230,7 @@ DFF cell instance `inst ∈ m.insts` and lane `lane ∈ spec.lanes` whose un-fol
 activation `clkPinAct` (propagated directly from primary clock roots through `BUF`/`INV`/`ICG`)
 conjoined with the lane's own enable pin equals `evalTracedFlopClkActive`, and whose `resetNet`,
 `presetNet`, and `scanNet` origins satisfy `ResetNetActive` soundness. -/
-def TracedFlopSound (m : NetlistModule) (lib : CellLib)
+@[expose] def TracedFlopSound (m : NetlistModule) (lib : CellLib)
     (drvMap : Std.HashMap NetBit TraceDriver) (tf : TracedFlop) : Prop :=
   let decls := buildDeclTable m
   ∃ (inst : CellInst) (spec : DffCellSpec) (lane : DffLaneSpec) (clkSig : Signal),
