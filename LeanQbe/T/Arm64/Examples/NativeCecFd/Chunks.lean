@@ -22,7 +22,7 @@ meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
 Compiles the 1-fn wrapper `CecFrontDoorProc.cecFdWrapMod` (`cec_fd_check_bytes`) into
 `cecFdWrapCert`, links it onto `FrontDoorLinked.cecFdCert` (`576` fns) via `LinkedCert.append`
 to obtain the closed `577`-fn `cecFdNativeCert` (`maxBound = 4096`), appends slices
-`ds50 .. ds51` onto `NativeCec.ds0 .. NativeCec.ds49`, and proves `cecFdCode_unique`.
+`ds54 .. ds55` onto `NativeCec.ds0 .. NativeCec.ds53`, and proves `cecFdCode_unique`.
 -/
 
 set_option autoImplicit false
@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.Native.CecFrontDoorProc
 open scoped LeanQbe.T in
 linked_seg_cert! cecFdWrapCert
   armTarget armLayout armLegalTarget armLabelClean cecFdWrapMod (hints := live)
-  (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 1952)])
+  (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2016)])
   (maxBound := 4096) (chunkSize := 1)
 
 theorem h_cecFdNative_fns :
@@ -65,10 +65,10 @@ theorem h_cecFdNative_link :
       cecFdUnit.mod [] [] 0 4096 :=
   FrontDoorLinked.cecFdCert.append cecFdWrapCert h_cecFdNative_fns h_cecFdNative_link
 
-@[expose] noncomputable def ds50 : _root_.Program :=
+@[expose] noncomputable def ds54 : _root_.Program :=
   chunksCode FrontDoor.cecFdLC.chunks
 
-@[expose] noncomputable def ds51 : _root_.Program :=
+@[expose] noncomputable def ds55 : _root_.Program :=
   cecFdWrapCert.code
 
 theorem cecFdCode_eq_flatten :
@@ -83,7 +83,7 @@ theorem cecFdCode_eq_flatten :
       , NativeCec.ds35, NativeCec.ds36, NativeCec.ds37, NativeCec.ds38, NativeCec.ds39
       , NativeCec.ds40, NativeCec.ds41, NativeCec.ds42, NativeCec.ds43, NativeCec.ds44
       , NativeCec.ds45, NativeCec.ds46, NativeCec.ds47, NativeCec.ds48, NativeCec.ds49
-      , ds50, ds51 ].flatten := by
+      , NativeCec.ds50, NativeCec.ds51, NativeCec.ds52, NativeCec.ds53, ds54, ds55 ].flatten := by
   have h1 : cecFdNativeCert.code =
       (Linked.cecCert.code ++ FrontDoor.cecFdLC.code) ++ cecFdWrapCert.code := by
     change chunksCode ((Linked.cecCert.chunks ++ FrontDoor.cecFdLC.chunks) ++
@@ -101,7 +101,8 @@ theorem cecFdCode_eq_flatten :
           , NativeCec.ds35, NativeCec.ds36, NativeCec.ds37, NativeCec.ds38, NativeCec.ds39
           , NativeCec.ds40, NativeCec.ds41, NativeCec.ds42, NativeCec.ds43, NativeCec.ds44
           , NativeCec.ds45, NativeCec.ds46, NativeCec.ds47, NativeCec.ds48, NativeCec.ds49
-          ].flatten ++ ds50) ++ ds51 = _
+          , NativeCec.ds50, NativeCec.ds51, NativeCec.ds52, NativeCec.ds53 ].flatten ++ ds54) ++
+      ds55 = _
   simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc]
 
 theorem cecFdCode_unique : ∀ (i j : Nat) (l : String),
