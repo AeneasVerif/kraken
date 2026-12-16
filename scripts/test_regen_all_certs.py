@@ -36,7 +36,12 @@ def _stage_minimal_kissat_repo(dst: Path) -> None:
         "LeanQbe/T/Examples/Kissat/BaseHub.lean",
         "LeanQbe/T/Examples/Kissat/DetReloc/Cfg.lean",
         "LeanQbe/T/Examples/Kissat/DetReloc/All.lean",
-        *[f"LeanQbe/T/Examples/Kissat/DetReloc/Check{i:02d}.lean" for i in range(1, 13)],
+        *[
+            str(sp.relative_to(REPO_ROOT))
+            for sp in sorted(
+                (REPO_ROOT / "LeanQbe/T/Examples/Kissat/DetReloc").glob("Check*.lean")
+            )
+        ],
         "LeanQbe/T/Amd64/KissatFidelityObj.lean",
         "LeanQbe/T/Arm64/KissatFidelityObj.lean",
         *[f"LeanQbe/T/Amd64/KissatFidelityObjS{i}.lean" for i in range(8)],
