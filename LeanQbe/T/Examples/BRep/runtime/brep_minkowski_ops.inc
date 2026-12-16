@@ -114,7 +114,13 @@ static u64 mink_erode_core_rat(BrepCtx *ctx, BrepShell *out, const BrepShell *sh
     if (mink_detect_axis_box_rat(sh, &bx0, &by0, &bz0, &bx1, &by1, &bz1)) {
         BrepBigRat blo[3] = { bx0, by0, bz0 };
         BrepBigRat bhi[3] = { bx1, by1, bz1 };
-        bool ok = mink_make_shrunk_box_rat(out, blo, bhi, &r, open_face);
+        u64 vrc = BREP_ERR_DEGENERATE;
+        bool ok = false;
+        if (minkp_live_erode_box_rat(ctx, out, blo, bhi, &r, open_face, &vrc)) {
+            ok = (vrc == BREP_OK);
+        } else {
+            ok = mink_make_shrunk_box_rat(out, blo, bhi, &r, open_face);
+        }
         br_clear(&bx0); br_clear(&by0); br_clear(&bz0);
         br_clear(&bx1); br_clear(&by1); br_clear(&bz1);
         if (rep) rep->n_convex_parts = 1u;
@@ -785,6 +791,7 @@ u64 brep_minkowski_shell_rat(BrepCtx *ctx, BrepShell *out, const BrepShell *sh,
     if (!out || !sh || wall_t.num.sign <= 0) return BREP_ERR_DEGENERATE;
 
     double orig_vol = brep_shell_exact_volume(sh);
+    minkp_live_certify_box_shell_rat(ctx, sh, &wall_t, open_face);
     BrepShell inner;
     u64 rc = mink_erode_core_rat(ctx, &inner, sh, wall_t, open_face, rep);
     if (rc != BREP_OK) return rc;

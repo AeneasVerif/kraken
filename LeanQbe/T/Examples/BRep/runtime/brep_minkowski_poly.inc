@@ -1533,12 +1533,20 @@ void brep_minkowski_free_parts(BrepShell *parts, u32 n_parts) {
     free(parts);
 }
 
+static bool minkp_live_try_sum_box_cube(BrepCtx *ctx, BrepShell *out,
+                                        const BrepShell *shA, const BrepShell *shB);
+
 u64 brep_minkowski_sum_poly(BrepCtx *ctx, BrepShell *out,
                             const BrepShell *shA, const BrepShell *shB,
                             BrepMinkowskiReport *rep) {
     if (rep) memset(rep, 0, sizeof(*rep));
     if (out) memset(out, 0, sizeof(*out));
     if (!out || !shA || !shB) return BREP_ERR_DEGENERATE;
+
+    if (minkp_live_try_sum_box_cube(ctx, out, shA, shB)) {
+        if (rep) rep->n_convex_parts = 1u;
+        return mink_verify_or_free(ctx, out, rep);
+    }
 
     BrepShell *pa = NULL, *pb = NULL;
     u32 na = 0u, nb = 0u;

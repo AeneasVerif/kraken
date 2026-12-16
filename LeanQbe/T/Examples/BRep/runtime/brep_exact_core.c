@@ -37,6 +37,7 @@ void brep_x64_stats_record(BrepCtx *ctx, u32 fn_id, u32 mod_id) {
         case BREP_X64_MOD_STEP_EXPORT_V2: ctx->x64_stats.step_export_v2_calls++; break;
         case BREP_X64_MOD_STEP_VERIFY:    ctx->x64_stats.step_verify_x64_calls++; break;
         case BREP_X64_MOD_XFORM_PROD:     ctx->x64_stats.xform_prod_calls++; break;
+        case BREP_X64_MOD_MINK_PROD:      ctx->x64_stats.mink_prod_calls++; break;
         default: break;
     }
 }
@@ -51,7 +52,7 @@ u64 brep_x64_stats_total(const BrepX64CallStats *st) {
     return st->tier0 + st->cert_cond1 + st->cert_v2 + st->point_in_face +
            st->quadric_mode_b + st->uv_arrange + st->shell_export + st->toponame +
            st->bsp3d_calls + st->step_export_v2_calls + st->step_verify_x64_calls +
-           st->xform_prod_calls;
+           st->xform_prod_calls + st->mink_prod_calls;
 }
 
 void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
@@ -68,6 +69,7 @@ void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
     dst->step_export_v2_calls  += src->step_export_v2_calls;
     dst->step_verify_x64_calls += src->step_verify_x64_calls;
     dst->xform_prod_calls      += src->xform_prod_calls;
+    dst->mink_prod_calls       += src->mink_prod_calls;
     dst->fn_mask               |= src->fn_mask;
     dst->distinct_fns           = (u32)__builtin_popcountll(dst->fn_mask);
 }
@@ -76,7 +78,7 @@ void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
     if (!buf || sz == 0) return;
     if (!st) { buf[0] = '\0'; return; }
     snprintf(buf, sz,
-             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu xform=%llu]",
+             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu xform=%llu minkp=%llu]",
              brep_x64_stats_distinct(st),
              (unsigned)BREP_X64_FN_TOTAL,
              (unsigned long long)brep_x64_stats_total(st),
@@ -91,7 +93,8 @@ void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
              (unsigned long long)st->bsp3d_calls,
              (unsigned long long)st->step_export_v2_calls,
              (unsigned long long)st->step_verify_x64_calls,
-             (unsigned long long)st->xform_prod_calls);
+             (unsigned long long)st->xform_prod_calls,
+             (unsigned long long)st->mink_prod_calls);
 }
 
 #ifdef BREP_LINK_VERIFIED_X64
@@ -119,6 +122,7 @@ static void x64_stats_record_rep(BrepCtx *ctx, BrepCertReport *rep, u32 fn_id, u
             case BREP_X64_MOD_STEP_EXPORT_V2: rep->x64_stats.step_export_v2_calls++; break;
             case BREP_X64_MOD_STEP_VERIFY:    rep->x64_stats.step_verify_x64_calls++; break;
             case BREP_X64_MOD_XFORM_PROD:     rep->x64_stats.xform_prod_calls++; break;
+            case BREP_X64_MOD_MINK_PROD:      rep->x64_stats.mink_prod_calls++; break;
             default: break;
         }
     }

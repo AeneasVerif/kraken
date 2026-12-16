@@ -519,7 +519,8 @@ enum {
     BREP_X64_MOD_BSP3D = 8,
     BREP_X64_MOD_STEP_EXPORT_V2 = 9,
     BREP_X64_MOD_STEP_VERIFY = 10,
-    BREP_X64_MOD_XFORM_PROD = 11
+    BREP_X64_MOD_XFORM_PROD = 11,
+    BREP_X64_MOD_MINK_PROD = 12
 };
 
 enum {
@@ -603,7 +604,13 @@ enum {
     BREP_X64_FN_XFORM_APPLY_POINTS = 66,
     BREP_X64_FN_XFORM_APPLY_PLANES = 67,
     BREP_X64_FN_XFORM_CHECK_SHELL_WATERTIGHT = 68,
-    BREP_X64_FN_TOTAL = 69
+    /* NativeBRepMinkowskiProd (69..73; tracked in mink_prod_calls) */
+    BREP_X64_FN_MINKP_ERODE = 69,
+    BREP_X64_FN_MINKP_DILATE = 70,
+    BREP_X64_FN_MINKP_CHAMFER = 71,
+    BREP_X64_FN_MINKP_SHELL = 72,
+    BREP_X64_FN_MINKP_SEP = 73,
+    BREP_X64_FN_TOTAL = 74
 };
 
 typedef struct {
@@ -622,6 +629,7 @@ typedef struct {
     u64 step_export_v2_calls;  /* Live verified NativeBRepStepExport v2 x86-64 calls */
     u64 step_verify_x64_calls; /* Live verified NativeBRepStepVerify x86-64 calls */
     u64 xform_prod_calls;      /* Live verified NativeBRepXformProd x86-64 calls */
+    u64 mink_prod_calls;       /* Live verified NativeBRepMinkowskiProd x86-64 calls */
 } BrepX64CallStats;
 
 #ifdef BREP_LINK_VERIFIED_X64
