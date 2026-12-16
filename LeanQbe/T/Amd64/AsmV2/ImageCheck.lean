@@ -36,6 +36,9 @@ Measured in the kernel on the full x86-64 `LratBytes` image (5,105 B, 1,265 inst
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 namespace LeanQbe.T.Amd64.AsmV2.ImageCheck
 
@@ -119,8 +122,7 @@ public inductive LabelRaw16 where
 
 /-- Name stored in slot `i` (`0 ≤ i < 16`) of a `LabelRaw16`. -/
 @[expose] public def LabelRaw16.nameAt (b : LabelRaw16) (i : Nat) : String :=
-  match b with
-  | .mk s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 =>
+  LabelRaw16.casesOn b fun s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 =>
     bif Nat.blt i 8 then
       bif Nat.blt i 4 then
         bif Nat.blt i 2 then bif Nat.beq i 0 then s0 else s1
@@ -146,21 +148,21 @@ public inductive LabelBlock where
 
 /-- Unpack slot `i` (`0 ≤ i < 32`) of a `LabelBlock` (`none` when `sorted = 0`). -/
 @[expose] public def LabelBlock.get? (b : LabelBlock) (i : Nat) : Option LabelEntry :=
-  match b with
-  | .ascii offBits maxBytes keyBits infos keys =>
-    let w := infos >>> ((offBits + 64) * i)
-    let sorted := (w >>> (offBits + 32)) % (2 ^ 32)
-    bif Nat.beq sorted 0 then none
-    else
-      let k := (keys >>> (keyBits * i)) % (2 ^ keyBits)
-      some ⟨asciiStrOfKey maxBytes k, w % (2 ^ offBits), (w >>> offBits) % (2 ^ 32), sorted⟩
-  | .raw32 infos lo hi =>
-    let w := infos >>> (128 * i)
-    let sorted := (w >>> 96) % (2 ^ 32)
-    bif Nat.beq sorted 0 then none
-    else
-      let nm := bif Nat.blt i 16 then lo.nameAt i else hi.nameAt (i - 16)
-      some ⟨nm, w % (2 ^ 64), (w >>> 64) % (2 ^ 32), sorted⟩
+  LabelBlock.casesOn b
+    (fun offBits maxBytes keyBits infos keys =>
+      let w := infos >>> ((offBits + 64) * i)
+      let sorted := (w >>> (offBits + 32)) % (2 ^ 32)
+      bif Nat.beq sorted 0 then none
+      else
+        let k := (keys >>> (keyBits * i)) % (2 ^ keyBits)
+        some ⟨asciiStrOfKey maxBytes k, w % (2 ^ offBits), (w >>> offBits) % (2 ^ 32), sorted⟩)
+    (fun infos lo hi =>
+      let w := infos >>> (128 * i)
+      let sorted := (w >>> 96) % (2 ^ 32)
+      bif Nat.beq sorted 0 then none
+      else
+        let nm := bif Nat.blt i 16 then lo.nameAt i else hi.nameAt (i - 16)
+        some ⟨nm, w % (2 ^ 64), (w >>> 64) % (2 ^ 32), sorted⟩)
 
 /-- Path-indexed binary tree of 32-label blocks: block `1` is the root, and block `b > 1` lives in
 the left (`b` even) or right (`b` odd) subtree under block `b / 2`. -/
@@ -181,18 +183,14 @@ public inductive LabelTree where
   bif Nat.beq k 0 then none
   else
     let k0 := k - 1
-    match t.getBlock? (k0 / 32 + 1) with
-    | some b => b.get? (k0 % 32)
-    | none => none
+    Option.casesOn (t.getBlock? (k0 / 32 + 1)) none fun b => b.get? (k0 % 32)
 
 /-- Injective `Nat` sort key of a label name: its UTF-8 bytes, length-sentineled (`encodeBytes`). -/
 @[expose] public def labelKey (s : String) : Nat := encodeBytes s.toByteArray.data.toList
 
 /-- Name of the label with index `k`. -/
 @[expose] public def LabelTree.name (t : LabelTree) (k : Nat) : String :=
-  match t.get? k with
-  | some e => e.name
-  | none => ""
+  Option.casesOn (t.get? k) "" fun e => e.name
 
 /-- Untrusted witness accompanying an image literal. -/
 public structure ImageWitness where
@@ -210,9 +208,8 @@ public structure ImageWitness where
 /-- Label resolver of one instruction: only the label with index `h` resolves. -/
 @[expose] public def hintLookup (t : LabelTree) (nLabels h : Nat) (sym : String) : Option Nat :=
   if h ≤ nLabels then
-    match t.get? h with
-    | some e => bif Nat.beq (labelKey sym) (labelKey e.name) then some e.off else none
-    | none => none
+    Option.casesOn (t.get? h) none fun e =>
+      bif Nat.beq (labelKey sym) (labelKey e.name) then some e.off else none
   else none
 
 /-- Compare bytes `[pc, pc + bs.length)` of the image literal `n` against `bs`. -/
@@ -221,13 +218,11 @@ public structure ImageWitness where
 
 /-- The label targeted by a relative branch or call. -/
 @[expose] public def instrTarget (ins : _root_.Instr) : Option String :=
-  match isRelBranchInstr ins with
-  | some (_, _, .ok (.inl sym)) => some sym
-  | some _ => none
-  | none =>
-    match isRelCallInstr ins with
-    | some (.ok (.inl sym)) => some sym
-    | _ => none
+  Option.casesOn (isRelBranchInstr ins)
+    (Option.casesOn (isRelCallInstr ins) none fun res =>
+      Except.casesOn res (fun _ => none) fun tgt => Sum.casesOn tgt some (fun _ => none))
+    (fun b =>
+      Except.casesOn b.2.2 (fun _ => none) fun tgt => Sum.casesOn tgt some (fun _ => none))
 
 /-- Walk the program against the image literal `n`. State: byte offset, branch index, index of
 the next label, collected `(program string, label index)` pairs. -/
@@ -236,55 +231,44 @@ the next label, collected `(program string, label index)` pairs. -/
     Option (Nat × Nat × Nat × List (String × Nat))
   | [], _, pc, brIdx, li, acc => some (pc, brIdx, li, acc)
   | .label l :: rest, hints, pc, brIdx, li, acc =>
-    match t.get? li with
-    | some e =>
+    Option.casesOn (t.get? li) none fun e =>
       if e.off = pc ∧ e.rank ≤ nLabels ∧ (t.get? e.rank).map (·.sorted) = some li then
         checkDirs rc t nLabels n rest hints pc brIdx (li + 1) ((l, li) :: acc)
       else none
-    | none => none
   | .byteArray a :: rest, hints, pc, brIdx, li, acc =>
     if sliceOk n pc a.data.toList then
       checkDirs rc t nLabels n rest hints (pc + a.data.toList.length) brIdx li acc
     else none
   | .word w e :: rest, hints, pc, brIdx, li, acc =>
-    match evalWordBytesX64 w e with
-    | some bs =>
+    Option.casesOn (evalWordBytesX64 w e) none fun bs =>
       if sliceOk n pc bs then checkDirs rc t nLabels n rest hints (pc + bs.length) brIdx li acc
       else none
-    | none => none
   | .instr _ :: _, [], _, _, _, _ => none
   | .instr ins :: rest, h :: hints, pc, brIdx, li, acc =>
-    match instrTarget ins with
-    | some sym =>
-      match (if h ≤ nLabels then t.get? h else none) with
-      | some e =>
-        match encodeDirectiveAt rc (fun _ => some e.off) pc brIdx (.instr ins) with
-        | .ok (bs, brIdx') =>
-          if sliceOk n pc bs then
-            checkDirs rc t nLabels n rest hints (pc + bs.length) brIdx' li ((sym, h) :: acc)
-          else none
-        | .error _ => none
-      | none => none
-    | none =>
-      match encodeDirectiveAt rc (hintLookup t nLabels h) pc brIdx (.instr ins) with
-      | .ok (bs, brIdx') =>
-        if sliceOk n pc bs then
-          checkDirs rc t nLabels n rest hints (pc + bs.length) brIdx' li acc
-        else none
-      | .error _ => none
+    Option.casesOn (instrTarget ins)
+      (Except.casesOn (encodeDirectiveAt rc (hintLookup t nLabels h) pc brIdx (.instr ins))
+        (fun _ => none)
+        (fun r =>
+          if sliceOk n pc r.1 then
+            checkDirs rc t nLabels n rest hints (pc + r.1.length) r.2 li acc
+          else none))
+      (fun sym =>
+        Option.casesOn (if h ≤ nLabels then t.get? h else none) none fun e =>
+          Except.casesOn (encodeDirectiveAt rc (fun _ => some e.off) pc brIdx (.instr ins))
+            (fun _ => none)
+            (fun r =>
+              if sliceOk n pc r.1 then
+                checkDirs rc t nLabels n rest hints (pc + r.1.length) r.2 li ((sym, h) :: acc)
+              else none))
 
 /-- Keys along the sorted order are strictly increasing from rank `r` for `fuel` steps. -/
 @[expose] public def sortedFrom (t : LabelTree) : Nat → Nat → Nat → Bool
   | 0, _, _ => true
   | fuel + 1, r, prev =>
-    match t.get? r with
-    | some a =>
-      match t.get? a.sorted with
-      | some e =>
+    Option.casesOn (t.get? r) false fun a =>
+      Option.casesOn (t.get? a.sorted) false fun e =>
         let k := labelKey e.name
         Nat.blt prev k && sortedFrom t fuel (r + 1) k
-      | none => false
-    | none => false
 
 /-- Pairs contributed by the exported entries. -/
 @[expose] public def entryPairs : List (String × Nat) → List Nat → List (String × Nat)
@@ -316,9 +300,8 @@ the next label, collected `(program string, label index)` pairs. -/
 
 /-- Key of the label at rank `r` in `t` (`0` if missing). -/
 @[expose] public def sortedLastKey (t : LabelTree) (r : Nat) : Nat :=
-  match t.get? r with
-  | some a => match t.get? a.sorted with | some e => labelKey e.name | none => 0
-  | none => 0
+  Option.casesOn (t.get? r) 0 fun a =>
+    Option.casesOn (t.get? a.sorted) 0 fun e => labelKey e.name
 
 /-- Per-chunk validation witness: `ds` consumes `hs` hints and runs `checkDirs` from
 `(pc₀, br₀, li₀, [])` to `(pc₁, br₁, li₁, ImageWitness.expectedOf t syms)`. -/
@@ -345,10 +328,10 @@ public structure DirChunkOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
   if (decide (n >>> (8 * len) = 1) && decide (len < 2 ^ 64) &&
       sortedFrom w.labels w.nLabels 1 0 &&
       entriesOk w.labels w.nLabels entries w.entryHints) = true then
-    match checkDirs rc w.labels w.nLabels n prog w.hints 0 0 1
-        (entryPairs entries w.entryHints) with
-    | some (pc, _, li, col) => if pc = len ∧ li = w.nLabels + 1 then some col else none
-    | none => none
+    Option.casesOn
+      (checkDirs rc w.labels w.nLabels n prog w.hints 0 0 1 (entryPairs entries w.entryHints))
+      none
+      (fun r => if r.1 = len ∧ r.2.2.1 = w.nLabels + 1 then some r.2.2.2 else none)
   else none
 
 
@@ -1079,6 +1062,16 @@ private theorem sliceOk_extract {n len pc : Nat} {bs : List UInt8}
   exact (CodeImage.ofNat_text_slice_eq_iff .x86_64 n entries bs
     (by rw [byteLen_of_shiftRight_eq_one hsh]; exact hle)).mpr (by simpa [sliceOk] using h)
 
+/-- Existential walk witness factored out of `CheckImageOk` to avoid duplicating the quantified
+type across structure eliminators. -/
+@[expose] public def CheckImageWalkOk (rc : RelaxChoices) (prog : _root_.Program)
+    (t : LabelTree) (nL n len : Nat) (entries : List (String × Nat)) : Prop :=
+  ∃ (entryHints hints : List Nat) (brFinal : Nat) (col : List (String × Nat)),
+    entriesOk t nL entries entryHints = true ∧
+    checkDirs rc t nL n prog hints 0 0 1 (entryPairs entries entryHints) =
+      some (len, brFinal, nL + 1, col) ∧
+    ∀ p ∈ col, p.1 = t.name p.2
+
 /-- Prop-level summary of a validated image (from either single-shot `checkImage` or a chunked
 `DirChainOk`). -/
 public structure CheckImageOk (rc : RelaxChoices) (prog : _root_.Program)
@@ -1086,11 +1079,7 @@ public structure CheckImageOk (rc : RelaxChoices) (prog : _root_.Program)
   shift_ok : n >>> (8 * len) = 1
   len_lt : len < 2 ^ 64
   sorted_ok : sortedFrom t nL 1 0 = true
-  walk_exists : ∃ (entryHints hints : List Nat) (brFinal : Nat) (col : List (String × Nat)),
-    entriesOk t nL entries entryHints = true ∧
-    checkDirs rc t nL n prog hints 0 0 1 (entryPairs entries entryHints) =
-      some (len, brFinal, nL + 1, col) ∧
-    ∀ p ∈ col, p.1 = t.name p.2
+  walk_exists : CheckImageWalkOk rc prog t nL n len entries
 
 /-- Build `CheckImageOk` from a single-shot `checkImage` certificate. -/
 public theorem CheckImageOk.of_checkImage {rc : RelaxChoices} {prog : _root_.Program}
@@ -1386,44 +1375,37 @@ public structure X64ChunkSketch where
 
 /-- Label named by a RIP-relative operand of a non-branch instruction, if any (best effort). -/
 @[expose] public def ripLabel (ins : _root_.Instr) : Option String :=
-  match encodeNonBranchPacket (fun _ disp =>
-      match extractRelLabel? disp with
-      | some s => .error s
-      | none => .ok 0#32) ins with
-  | .error s => some s
-  | .ok _ => none
+  Except.casesOn
+    (encodeNonBranchPacket (fun _ disp =>
+      Option.casesOn (extractRelLabel? disp) (.ok 0#32) .error) ins)
+    some (fun _ => none)
 
 /-- Summary `kind + 8 * val` of one directive at branch index `br`, independent of all label
 offsets. Kinds: `0` label; `1` final bytes (`val = encodeBytes bs`); `2` final bytes of a
 label-free relative branch; `3` branch to a label (`val` = byte length); `4` call to a label;
 `5` other instruction that needs a label offset; `6` unsupported. -/
-@[expose] public def dirSketch (rc : RelaxChoices) (br : Nat) : _root_.Directive → Nat
-  | .label _ => 0
-  | .byteArray a => 1 + 8 * encodeBytes a.data.toList
-  | .word w e =>
-    match evalWordBytesX64 w e with
-    | some bs => 1 + 8 * encodeBytes bs
-    | none => 6
-  | .instr ins =>
-    match instrTarget ins with
-    | some _ =>
-      match dirByteLen rc br (.instr ins) with
-      | .ok (len, br') => (if br' = br then 4 else 3) + 8 * len
-      | .error _ => 6
-    | none =>
-      match encodeDirectiveAt rc (fun _ => none) 0 br (.instr ins) with
-      | .ok (bs, br') => (if br' = br then 1 else 2) + 8 * encodeBytes bs
-      | .error _ =>
-        match dirByteLen rc br (.instr ins) with
-        | .ok (len, _) => 5 + 8 * len
-        | .error _ => 6
+@[expose] public def dirSketch (rc : RelaxChoices) (br : Nat) (d : _root_.Directive) : Nat :=
+  Kraken.Directive.casesOn d
+    (fun ins =>
+      Option.casesOn (instrTarget ins)
+        (Except.casesOn (encodeDirectiveAt rc (fun _ => none) 0 br (.instr ins))
+          (fun _ =>
+            Except.casesOn (dirByteLen rc br (.instr ins))
+              (fun _ => 6) (fun r => 5 + 8 * r.1))
+          (fun r => (if r.2 = br then 1 else 2) + 8 * encodeBytes r.1))
+        (fun _ =>
+          Except.casesOn (dirByteLen rc br (.instr ins))
+            (fun _ => 6) (fun r => (if r.2 = br then 4 else 3) + 8 * r.1)))
+    (fun _ => 0)
+    (fun a => 1 + 8 * encodeBytes a.data.toList)
+    (fun w e =>
+      Option.casesOn (evalWordBytesX64 w e) 6 fun bs => 1 + 8 * encodeBytes bs)
 
 /-- `encodeBytes` of an instruction's encoding at `pc` once its label resolves to `off`
 (`0` on failure). -/
 @[expose] public def instrBytesAt (rc : RelaxChoices) (off pc br : Nat) (ins : _root_.Instr) :
     Nat :=
-  match encodeDirectiveAt rc (fun _ => some off) pc br (.instr ins) with
-  | .ok (bs, _) => encodeBytes bs
-  | .error _ => 0
+  Except.casesOn (encodeDirectiveAt rc (fun _ => some off) pc br (.instr ins))
+    (fun _ => 0) (fun r => encodeBytes r.1)
 
 end LeanQbe.T.Amd64.AsmV2.ImageCheck

@@ -24,6 +24,9 @@ architecture crate or earlier untyped-IR module:
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 public section
 
@@ -101,68 +104,84 @@ materializing each stage boundary via `Fn.renorm`. -/
 mutual
 /-- Collect deduplicated `(calleeSym, as, bs)` signatures, exit targets, and `hasStackAlloc` flag
 reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of `.jnz (.imm b)`). -/
-@[expose] def Expr.extAux {rs : List Ty} :
-    Expr (fun _ => Unit) (fun _ => Unit) rs →
-    List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
-  | .let_ (ts := ts) _ k, cs, xs, hsa => Expr.extAux (k (Tup.units ts)) cs xs hsa
-  | .roAddr _ k, cs, xs, hsa | .fnAddr _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
-  | .load _ _ k, cs, xs, hsa => Expr.extAux (k ()) cs xs hsa
-  | .store _ _ k, cs, xs, hsa => Expr.extAux k cs xs hsa
-  | .call g (as := as) (bs := bs) _ k _, cs, xs, hsa =>
-    Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs hsa
-  | .callTable tbl (as := as) (bs := bs) _ _ k, cs, xs, hsa =>
-    let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
-    Expr.extAux (k (Tup.units bs)) cs₁ xs hsa
-  | .callInd (bs := bs) _ _ k, cs, xs, hsa => Expr.extAux (k (Tup.units bs)) cs xs hsa
-  | .stackalloc _ _ (ts := ts) body k, cs, xs, _ =>
-    let (cs₁, xs₁, _) := Expr.extAux (body () ()) cs xs true
-    Expr.extAux (k (Tup.units ts)) cs₁ xs₁ true
-  | .jnz (.imm b) t e, cs, xs, hsa =>
-    if b then Expr.extAux t cs xs hsa else Expr.extAux e cs xs hsa
-  | .jnz (.var _) t e, cs, xs, hsa =>
-    let (cs₁, xs₁, hsa₁) := Expr.extAux e cs xs hsa
-    Expr.extAux t cs₁ xs₁ hsa₁
-  | .jump _ _, cs, xs, hsa | .ret _, cs, xs, hsa | .hlt, cs, xs, hsa => (cs, xs, hsa)
-  | .exit g _, cs, xs, hsa => (cs, addExitSym g xs, hsa)
-  | .group (sig := sig) bodies k, cs, xs, hsa =>
-    let ls := Tup.units sig
-    let (cs₁, xs₁, hsa₁) := Expr.extAux (k ls) cs xs hsa
-    Blocks.extAux (bodies ls) cs₁ xs₁ hsa₁
+@[expose] def Expr.extAux {rs : List Ty} (e : Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (cs : List SigEntry) (xs : List Sym) (hsa : Bool) : List SigEntry × List Sym × Bool :=
+  Expr.casesOn e
+    (fun {ts} _ k => Expr.extAux (k (Tup.units ts)) cs xs hsa)
+    (fun _ k => Expr.extAux (k ()) cs xs hsa)
+    (fun _ k => Expr.extAux (k ()) cs xs hsa)
+    (fun _ _ k => Expr.extAux (k ()) cs xs hsa)
+    (fun {_} _ _ k => Expr.extAux k cs xs hsa)
+    (fun g {as bs} _ k _ => Expr.extAux (k (Tup.units bs)) (addCalleeSig g as bs cs) xs hsa)
+    (fun tbl {as bs} _ _ k =>
+      let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
+      Expr.extAux (k (Tup.units bs)) cs₁ xs hsa)
+    (fun _ {_ bs} _ k => Expr.extAux (k (Tup.units bs)) cs xs hsa)
+    (fun _ _ {ts} body k =>
+      let (cs₁, xs₁, _) := Expr.extAux (body () ()) cs xs true
+      Expr.extAux (k (Tup.units ts)) cs₁ xs₁ true)
+    (fun c t e' =>
+      Arg.casesOn c
+        (fun _ =>
+          let (cs₁, xs₁, hsa₁) := Expr.extAux e' cs xs hsa
+          Expr.extAux t cs₁ xs₁ hsa₁)
+        (fun b => if b then Expr.extAux t cs xs hsa else Expr.extAux e' cs xs hsa))
+    (fun {_} _ _ => (cs, xs, hsa))
+    (fun _ => (cs, xs, hsa))
+    (fun g {_} _ => (cs, addExitSym g xs, hsa))
+    (cs, xs, hsa)
+    (fun {sig} bodies k =>
+      let ls := Tup.units sig
+      let (cs₁, xs₁, hsa₁) := Expr.extAux (k ls) cs xs hsa
+      Blocks.extAux (bodies ls) cs₁ xs₁ hsa₁)
+termination_by structural e
 
 /-- Mutual helper for `Expr.extAux` over `Blocks`. -/
-@[expose] def Blocks.extAux {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig →
-    List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
-  | _, .nil, cs, xs, hsa => (cs, xs, hsa)
-  | _, .cons (ts := ts) b bs, cs, xs, hsa =>
-    let (cs₁, xs₁, hsa₁) := Expr.extAux (b (Tup.units ts)) cs xs hsa
-    Blocks.extAux bs cs₁ xs₁ hsa₁
+@[expose] def Blocks.extAux {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig)
+    (cs : List SigEntry) (xs : List Sym) (hsa : Bool) : List SigEntry × List Sym × Bool :=
+  Blocks.casesOn bs
+    (cs, xs, hsa)
+    (fun {ts _} b rest =>
+      let (cs₁, xs₁, hsa₁) := Expr.extAux (b (Tup.units ts)) cs xs hsa
+      Blocks.extAux rest cs₁ xs₁ hsa₁)
+termination_by structural bs
 end
 
 mutual
 /-- True iff a reachable `.callInd` occurs during `Rega.lowerExpr` traversal (pruning statically
 dead `.jnz (.imm b)` arms identically to `Expr.extAux`). -/
-@[expose] def Expr.hasCallInd {rs : List Ty} :
-    Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
-  | .let_ (ts := ts) _ k => Expr.hasCallInd (k (Tup.units ts))
-  | .roAddr _ k | .fnAddr _ k | .load _ _ k => Expr.hasCallInd (k ())
-  | .store _ _ k => Expr.hasCallInd k
-  | .call (bs := bs) _ _ k _ | .callTable (bs := bs) _ _ _ k => Expr.hasCallInd (k (Tup.units bs))
-  | .callInd _ _ _ => true
-  | .stackalloc _ _ (ts := ts) body k =>
-    Expr.hasCallInd (body () ()) || Expr.hasCallInd (k (Tup.units ts))
-  | .jnz (.imm b) t e => if b then Expr.hasCallInd t else Expr.hasCallInd e
-  | .jnz (.var _) t e => Expr.hasCallInd e || Expr.hasCallInd t
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
-  | .group (sig := sig) bodies k =>
-    let ls := Tup.units sig
-    Expr.hasCallInd (k ls) || Blocks.hasCallInd (bodies ls)
+@[expose] def Expr.hasCallInd {rs : List Ty} (e : Expr (fun _ => Unit) (fun _ => Unit) rs) : Bool :=
+  Expr.casesOn e
+    (fun {ts} _ k => Expr.hasCallInd (k (Tup.units ts)))
+    (fun _ k => Expr.hasCallInd (k ()))
+    (fun _ k => Expr.hasCallInd (k ()))
+    (fun _ _ k => Expr.hasCallInd (k ()))
+    (fun {_} _ _ k => Expr.hasCallInd k)
+    (fun _ {_ bs} _ k _ => Expr.hasCallInd (k (Tup.units bs)))
+    (fun _ {_ bs} _ _ k => Expr.hasCallInd (k (Tup.units bs)))
+    (fun _ {_ _} _ _ => true)
+    (fun _ _ {ts} body k => Expr.hasCallInd (body () ()) || Expr.hasCallInd (k (Tup.units ts)))
+    (fun c t e' =>
+      Arg.casesOn c
+        (fun _ => Expr.hasCallInd e' || Expr.hasCallInd t)
+        (fun b => if b then Expr.hasCallInd t else Expr.hasCallInd e'))
+    (fun {_} _ _ => false)
+    (fun _ => false)
+    (fun _ {_} _ => false)
+    false
+    (fun {sig} bodies k =>
+      let ls := Tup.units sig
+      Expr.hasCallInd (k ls) || Blocks.hasCallInd (bodies ls))
+termination_by structural e
 
 /-- Mutual helper for `Expr.hasCallInd` over `Blocks`. -/
-@[expose] def Blocks.hasCallInd {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
-  | _, .nil => false
-  | _, .cons (ts := ts) b bs => Expr.hasCallInd (b (Tup.units ts)) || Blocks.hasCallInd bs
+@[expose] def Blocks.hasCallInd {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) : Bool :=
+  Blocks.casesOn bs
+    false
+    (fun {ts _} b rest => Expr.hasCallInd (b (Tup.units ts)) || Blocks.hasCallInd rest)
+termination_by structural bs
 end
 
 /-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`, `hasCallInd`) from a
@@ -177,11 +196,12 @@ typed function. -/
 @[expose] def Fn.midStageWith (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
     MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
-  match p12?, p34? with
-  | none, none => Fn.midStage lt ef
-  | _, _ =>
+  let fallback (_ : Unit) : MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
     let s4 := Fn.midStagePre lt ef
     ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWith p12? p34? s4.body⟩).body⟩
+  Option.casesOn p12?
+    (Option.casesOn p34? (Fn.midStage lt ef) (fun _ => fallback ()))
+    (fun _ => fallback ())
 
 theorem Fn.midStageWith_eq (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
@@ -234,9 +254,9 @@ attribute [irreducible] Fn.midStageWithCfg
   ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
     if !cfg.enableLate || crossData.isEmpty then (Fn.midStageWithCfg cfg lt none none ef).body
     else
-      match CondThreadOpt.decodeCrossPlans crossData with
-      | none => (Fn.midStageWithCfg cfg lt none none ef).body
-      | some (p1, p2, p34?) => (Fn.midStageWithCfg cfg lt (some (p1, p2)) p34? ef).body⟩
+      Option.casesOn (CondThreadOpt.decodeCrossPlans crossData)
+        (Fn.midStageWithCfg cfg lt none none ef).body
+        (fun p => (Fn.midStageWithCfg cfg lt (some (p.1, p.2.1)) p.2.2 ef).body)⟩
 
 /-- `Fn.mid` parameterized by `OptConfig` and `Hints.crossData`. -/
 @[expose] def Fn.midWithCfg (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat) (f : Fn) :
@@ -249,9 +269,9 @@ fails, reduces to `Fn.midFromEarly lt ef`. -/
   ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
     if crossData.isEmpty then (Fn.midStage lt ef).body
     else
-      match CondThreadOpt.decodeCrossPlans crossData with
-      | none => (Fn.midStage lt ef).body
-      | some (p1, p2, p34?) => (Fn.midStageWith lt (some (p1, p2)) p34? ef).body⟩
+      Option.casesOn (CondThreadOpt.decodeCrossPlans crossData)
+        (Fn.midStage lt ef).body
+        (fun p => (Fn.midStageWith lt (some (p.1, p.2.1)) p.2.2 ef).body)⟩
 
 /-- `Fn.mid` parameterized by `Hints.crossData`. Reduces to `f.mid lt` when `crossData = []`. -/
 @[expose] def Fn.midWith (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
@@ -276,7 +296,34 @@ structure PassCfg where
   enableLicm : Bool := true
   /-- Run `Fn.legal lt` (`false` yields zero-pass mode when source is already legal). -/
   runLegal : Bool := true
-  deriving DecidableEq, Repr
+
+private theorem PassCfg.eq_of_fields {a b : PassCfg}
+    (h1 : a.early = b.early) (h2 : a.allowErasing = b.allowErasing)
+    (h3 : a.enableIfOpt = b.enableIfOpt) (h4 : a.enableLicm = b.enableLicm)
+    (h5 : a.runLegal = b.runLegal) : a = b := by
+  cases a; cases b
+  dsimp only at h1 h2 h3 h4 h5
+  subst h1 h2 h3 h4 h5; rfl
+
+def PassCfg.decEq (a b : PassCfg) : Decidable (a = b) :=
+  if h1 : a.early = b.early then
+    if h2 : a.allowErasing = b.allowErasing then
+      if h3 : a.enableIfOpt = b.enableIfOpt then
+        if h4 : a.enableLicm = b.enableLicm then
+          if h5 : a.runLegal = b.runLegal then isTrue (PassCfg.eq_of_fields h1 h2 h3 h4 h5)
+          else isFalse fun he => h5 (congrArg PassCfg.runLegal he)
+        else isFalse fun he => h4 (congrArg PassCfg.enableLicm he)
+      else isFalse fun he => h3 (congrArg PassCfg.enableIfOpt he)
+    else isFalse fun he => h2 (congrArg PassCfg.allowErasing he)
+  else isFalse fun he => h1 (congrArg PassCfg.early he)
+
+instance instDecidableEqPassCfg : DecidableEq PassCfg := PassCfg.decEq
+
+def PassCfg.reprPrec (c : PassCfg) (_ : Nat) : Std.Format :=
+  .text (s!"\{ early := {c.early}, allowErasing := {c.allowErasing}, " ++
+    s!"enableIfOpt := {c.enableIfOpt}, enableLicm := {c.enableLicm}, runLegal := {c.runLegal} }")
+
+instance instReprPassCfg : Repr PassCfg := ⟨PassCfg.reprPrec⟩
 
 /-- Standard full mid-end optimization pipeline (`Fn.midWithPassCfg .full lt f = f.mid lt`). -/
 @[expose] def PassCfg.full : PassCfg := {}
@@ -398,12 +445,12 @@ oracle hints (`hints.crossData`). -/
   compileList I (compileFnWith I lt)
 
 /-- `compile` parameterized by `cfg : OptConfig` (using `compileFnWithCfg`). -/
-@[expose] def compileWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
+def compileWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
     List Fn → List I.Hints → Except String (List I.Directive) :=
   compileList I (compileFnWithCfg cfg I lt)
 
 /-- `compile` using configurable `PassCfg` (`compileFnWithPassCfg cfg I lt`). -/
-@[expose] def compileWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget) :
+def compileWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget) :
     List Fn → List I.Hints → Except String (List I.Directive) :=
   compileList I (compileFnWithPassCfg cfg I lt)
 
@@ -422,9 +469,9 @@ reachable callee signature `(g, as, bs)` is present in `bounds`. -/
     List SigEntry → Option Nat
   | [] => some F
   | g :: gs =>
-    match lookupBound bounds g, calleesBound F raBytes bounds gs with
-    | some bg, some rest => some (Nat.max (F + raBytes + bg) rest)
-    | _, _ => none
+    Option.casesOn (lookupBound bounds g) none fun bg =>
+      Option.casesOn (calleesBound F raBytes bounds gs) none fun rest =>
+        some (Nat.max (F + raBytes + bg) rest)
 
 /-- Compute and check the stack bound given pre-extracted `ext : Rega.Ext` and `h : I.Hints`. -/
 @[expose] def checkAndBoundExt (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
@@ -443,7 +490,7 @@ reachable callee signature `(g, as, bs)` is present in `bounds`. -/
   checkAndBoundExt I raBytes exits nX bounds h mf.ext
 
 /-- Compute and check the stack bound of `f` under legalization target `lt` and hints `h`. -/
-@[expose] def checkAndBound (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
+def checkAndBound (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
     (nX : Nat) (bounds : List (SigEntry × Nat)) (f : Fn) (h : I.Hints) : Option Nat :=
   checkAndBoundMid I raBytes exits nX bounds h (f.mid lt)
 
@@ -521,16 +568,14 @@ so cross-function label uniqueness requires no O(L²) scan over internal `.L` bl
 @[expose] def checkCompileResult {D : Type} (label : Sym → D) (progSmall : List D → Bool)
     (res : Except String (List D × List (Sym × Nat)))
     (fnNames exits : List Sym) (maxBound : Nat) : Bool :=
-  match res with
-  | .error _ => false
-  | .ok (code, bounds) =>
-    let prog := code ++ exits.map label
+  Except.casesOn res (fun _ => false) fun p =>
+    let prog := p.1 ++ exits.map label
     fnNames.all fnNameOk &&
     exits.all fnNameOk &&
     stringsNodup (fnNames ++ exits) &&
     progSmall prog &&
-    bounds.all (fun p => Nat.ble p.2 maxBound) &&
-    fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
+    p.2.all (fun q => Nat.ble q.2 maxBound) &&
+    fnNames.all (fun nm => (lookupFnBound p.2 nm).isSome)
 
 /-- Variant of `checkCompileResult` using an explicit `labelsNodup` predicate over the emitted
 directive stream (e.g. for targets that verify label uniqueness via `stringsNodup`). -/
@@ -538,54 +583,55 @@ directive stream (e.g. for targets that verify label uniqueness via `stringsNodu
     (labelsNodup progSmall : List D → Bool)
     (res : Except String (List D × List (Sym × Nat)))
     (fnNames exits : List Sym) (maxBound : Nat) : Bool :=
-  match res with
-  | .error _ => false
-  | .ok (code, bounds) =>
-    let prog := code ++ exits.map label
+  Except.casesOn res (fun _ => false) fun p =>
+    let prog := p.1 ++ exits.map label
     labelsNodup prog &&
     progSmall prog &&
-    bounds.all (fun p => Nat.ble p.2 maxBound) &&
-    fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
+    p.2.all (fun q => Nat.ble q.2 maxBound) &&
+    fnNames.all (fun nm => (lookupFnBound p.2 nm).isSome)
 
 /-- Extract the directive stream from a `compileModule` result. -/
-@[expose] def extractCode {D : Type} : Except String (List D × List (Sym × Nat)) → List D
-  | .ok (c, _) => c
-  | .error _ => []
+@[expose] def extractCode {D : Type} (res : Except String (List D × List (Sym × Nat))) : List D :=
+  Except.casesOn res (fun _ => []) Prod.fst
 
 /-- Extract the stack-bound map from a `compileModule` result. -/
-@[expose] def extractBounds {D : Type} :
-    Except String (List D × List (Sym × Nat)) → List (Sym × Nat)
-  | .ok (_, b) => b
-  | .error _ => []
+@[expose] def extractBounds {D : Type}
+    (res : Except String (List D × List (Sym × Nat))) : List (Sym × Nat) :=
+  Except.casesOn res (fun _ => []) Prod.snd
 
 attribute [irreducible] extractCode extractBounds
 
 /-- Reducible boolean tag for whether `I.postPair?` is installed (used to index `PostPairOkAux`
 with a 0-argument `Bool` constructor so typeclass synthesis matches identity targets cleanly). -/
 @[expose, reducible] def Isa.hasPostPair (I : Isa) : Bool :=
-  match I.postPair? with
-  | none => false
-  | some _ => true
+  Option.casesOn I.postPair? false (fun _ => true)
+
+/-- Label-preservation obligation for `Isa.postPair` (factored out of `PostPairOk*Aux` to avoid
+duplicating the quantified type across class eliminators). -/
+@[expose] def PostPairLabelMemProp (T : Target) : Prop :=
+  ∀ (ds : List T.Directive) (l : Sym),
+    T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds
+
+/-- Single-function lowering soundness obligation for `Isa.postPair`. -/
+@[expose] def PostPairLowerFnProp (T : Target) : Prop :=
+  ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
+    (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List T.Directive} {k₀ : Nat},
+    f.Wf → Rega.lowerFn T.toIsa hints E f = .ok origCode →
+    (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀ →
+    T.LabelsUnique host → Rega.effFrame T.toIsa hints E ≤ n → n + T.frame.raBytes ≤ 2 ^ 64 →
+    (∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame T.toIsa hints E + T.frame.raBytes + bound g ≤ n) →
+    (∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) →
+    T.FnSpec host f.name (Func.spec Γ f.body) n nX
 
 /-- Indexed soundness contract for the target's optional `Isa.postPair?` pass. Indexing by
 `Bool` (`hasPostPair`) lets `postPairOk_id` match `false` for every identity target (such as
 `x64Target` and `x64ScalarTarget`) at reducible transparency without unfolding `FrameTarget`. -/
 class PostPairOkAux (T : Target) (hasPP : Bool) : Prop where
-  label_mem : T.toIsa.hasPostPair = hasPP →
-    ∀ (ds : List T.Directive) (l : Sym),
-      T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds
-  lowerFn_correct : T.toIsa.hasPostPair = hasPP →
-    ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
-      (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
-      {origCode : List T.Directive} {k₀ : Nat},
-      f.Wf → Rega.lowerFn T.toIsa hints E f = .ok origCode →
-      (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀ →
-      T.LabelsUnique host → Rega.effFrame T.toIsa hints E ≤ n → n + T.frame.raBytes ≤ 2 ^ 64 →
-      (∀ g as bs, (g, as, bs) ∈ E.callees →
-        T.FnSpec host g (Γ g as bs) (bound g) nX ∧
-          Rega.effFrame T.toIsa hints E + T.frame.raBytes + bound g ≤ n) →
-      (∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) →
-      T.FnSpec host f.name (Func.spec Γ f.body) n nX
+  label_mem : T.toIsa.hasPostPair = hasPP → PostPairLabelMemProp T
+  lowerFn_correct : T.toIsa.hasPostPair = hasPP → PostPairLowerFnProp T
 
 /-- Soundness contract for the target's optional `Isa.postPair?` post-lowering directive pass.
 Auto-synthesized via `postPairOk_id` for any target whose `postPair? = none` (e.g. x86-64), and
@@ -622,34 +668,38 @@ theorem PostPairOk.lowerFn_correct {T : Target} [h : PostPairOk T]
 mutual
 /-- Collect deduplicated `CallTable` descriptors reachable during `Rega.lowerExpr` traversal
 (pruning the statically dead arm of `.jnz (.imm b)`). -/
-@[expose] def Expr.tablesAux {rs : List Ty} :
-    Expr (fun _ => Unit) (fun _ => Unit) rs → List CallTable → List CallTable
-  | .let_ (ts := ts) _ k, acc => Expr.tablesAux (k (Tup.units ts)) acc
-  | .roAddr _ k, acc | .fnAddr _ k, acc => Expr.tablesAux (k ()) acc
-  | .load _ _ k, acc => Expr.tablesAux (k ()) acc
-  | .store _ _ k, acc => Expr.tablesAux k acc
-  | .call _ (bs := bs) _ k _, acc => Expr.tablesAux (k (Tup.units bs)) acc
-  | .callTable tbl (bs := bs) _ _ k, acc =>
-    Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc)
-  | .callInd (bs := bs) _ _ k, acc => Expr.tablesAux (k (Tup.units bs)) acc
-  | .stackalloc _ _ (ts := ts) body k, acc =>
-    Expr.tablesAux (k (Tup.units ts)) (Expr.tablesAux (body () ()) acc)
-  | .jnz (.imm b) t e, acc =>
-    if b then Expr.tablesAux t acc else Expr.tablesAux e acc
-  | .jnz (.var _) t e, acc =>
-    Expr.tablesAux t (Expr.tablesAux e acc)
-  | .jump _ _, acc | .ret _, acc | .exit _ _, acc | .hlt, acc => acc
-  | .group (sig := sig) bodies k, acc =>
-    let ls := Tup.units sig
-    Blocks.tablesAux (bodies ls) (Expr.tablesAux (k ls) acc)
+@[expose] def Expr.tablesAux {rs : List Ty} (e : Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (acc : List CallTable) : List CallTable :=
+  Expr.casesOn e
+    (fun {ts} _ k => Expr.tablesAux (k (Tup.units ts)) acc)
+    (fun _ k => Expr.tablesAux (k ()) acc)
+    (fun _ k => Expr.tablesAux (k ()) acc)
+    (fun _ _ k => Expr.tablesAux (k ()) acc)
+    (fun {_} _ _ k => Expr.tablesAux k acc)
+    (fun _ {_ bs} _ k _ => Expr.tablesAux (k (Tup.units bs)) acc)
+    (fun tbl {_ bs} _ _ k => Expr.tablesAux (k (Tup.units bs)) (addCallTable tbl acc))
+    (fun _ {_ bs} _ k => Expr.tablesAux (k (Tup.units bs)) acc)
+    (fun _ _ {ts} body k => Expr.tablesAux (k (Tup.units ts)) (Expr.tablesAux (body () ()) acc))
+    (fun c t e' =>
+      Arg.casesOn c
+        (fun _ => Expr.tablesAux t (Expr.tablesAux e' acc))
+        (fun b => if b then Expr.tablesAux t acc else Expr.tablesAux e' acc))
+    (fun {_} _ _ => acc)
+    (fun _ => acc)
+    (fun _ {_} _ => acc)
+    acc
+    (fun {sig} bodies k =>
+      let ls := Tup.units sig
+      Blocks.tablesAux (bodies ls) (Expr.tablesAux (k ls) acc))
+termination_by structural e
 
 /-- Mutual helper for `Expr.tablesAux` over `Blocks`. -/
-@[expose] def Blocks.tablesAux {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig →
-    List CallTable → List CallTable
-  | _, .nil, acc => acc
-  | _, .cons (ts := ts) b bs, acc =>
-    Blocks.tablesAux bs (Expr.tablesAux (b (Tup.units ts)) acc)
+@[expose] def Blocks.tablesAux {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) (acc : List CallTable) : List CallTable :=
+  Blocks.casesOn bs
+    acc
+    (fun {ts _} b rest => Blocks.tablesAux rest (Expr.tablesAux (b (Tup.units ts)) acc))
+termination_by structural bs
 end
 
 /-- Extract deduplicated `CallTable`s referenced by a typed function `f`. -/
@@ -657,7 +707,7 @@ end
   (Expr.tablesAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) []).reverse
 
 /-- Collect deduplicated `CallTable`s across a list of lowered functions in first-seen order. -/
-@[expose] def collectFnsTables (fs : List Fn) : List CallTable :=
+def collectFnsTables (fs : List Fn) : List CallTable :=
   (fs.foldl (fun acc f => f.tables.foldl (fun a t => addCallTable t a) acc) []).reverse
 
 /-- Check that every `CallTable` in `used` appears verbatim in `allowed`. -/
@@ -707,11 +757,12 @@ attribute [irreducible] Fn.midStageTables
 @[expose] def Fn.midStageWithTables (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
     MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
-  match p12?, p34? with
-  | none, none => Fn.midStageTables lt ef
-  | _, _ =>
+  let fallback (_ : Unit) : MidBody (lt.legalSig ef.as) (lt.legalSig ef.rs) :=
     let s4 := Fn.midStagePreTables lt ef
     ⟨(Fn.renorm ⟨s4.name, s4.as, s4.rs, Func.lateCondThreadWith p12? p34? s4.body⟩).body⟩
+  Option.casesOn p12?
+    (Option.casesOn p34? (Fn.midStageTables lt ef) (fun _ => fallback ()))
+    (fun _ => fallback ())
 
 theorem Fn.midStageWithTables_eq (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
@@ -765,9 +816,9 @@ attribute [irreducible] Fn.midStageWithCfgTables
   ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
     if !cfg.enableLate || crossData.isEmpty then (Fn.midStageWithCfgTables cfg lt none none ef).body
     else
-      match CondThreadOpt.decodeCrossPlans crossData with
-      | none => (Fn.midStageWithCfgTables cfg lt none none ef).body
-      | some (p1, p2, p34?) => (Fn.midStageWithCfgTables cfg lt (some (p1, p2)) p34? ef).body⟩
+      Option.casesOn (CondThreadOpt.decodeCrossPlans crossData)
+        (Fn.midStageWithCfgTables cfg lt none none ef).body
+        (fun p => (Fn.midStageWithCfgTables cfg lt (some (p.1, p.2.1)) p.2.2 ef).body)⟩
 
 /-- Table-aware `Fn.midWithCfg`. -/
 @[expose] def Fn.midWithCfgTables (cfg : OptConfig) (lt : LegalTarget) (crossData : List Nat)
@@ -779,9 +830,9 @@ attribute [irreducible] Fn.midStageWithCfgTables
   ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
     if crossData.isEmpty then (Fn.midStageTables lt ef).body
     else
-      match CondThreadOpt.decodeCrossPlans crossData with
-      | none => (Fn.midStageTables lt ef).body
-      | some (p1, p2, p34?) => (Fn.midStageWithTables lt (some (p1, p2)) p34? ef).body⟩
+      Option.casesOn (CondThreadOpt.decodeCrossPlans crossData)
+        (Fn.midStageTables lt ef).body
+        (fun p => (Fn.midStageWithTables lt (some (p.1, p.2.1)) p.2.2 ef).body)⟩
 
 /-- Table-aware `Fn.midWith`. -/
 @[expose] def Fn.midWithTables (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
@@ -822,7 +873,7 @@ I.postPair`). -/
   compileList I (compileFnWithTables I lt)
 
 /-- Table-aware `compileWithCfg`. -/
-@[expose] def compileWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
+def compileWithCfgTables (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
     List Fn → List I.Hints → Except String (List I.Directive) :=
   compileList I (compileFnWithCfgTables cfg I lt)
 
@@ -839,12 +890,12 @@ I.postPair`). -/
     else none
 
 /-- Table-aware `checkAndBoundMid`. -/
-@[expose] def checkAndBoundMidTables (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+def checkAndBoundMidTables (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
     (bounds : List (SigEntry × Nat)) (h : I.Hints) (mf : Fn) : Option Nat :=
   checkAndBoundExtTables I raBytes exits nX bounds h mf.ext mf.tables
 
 /-- Table-aware `checkAndBound`. -/
-@[expose] def checkAndBoundTables (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
+def checkAndBoundTables (I : Isa) (lt : LegalTarget) (raBytes : Nat) (exits : List Sym)
     (nX : Nat) (bounds : List (SigEntry × Nat)) (f : Fn) (h : I.Hints) : Option Nat :=
   checkAndBoundMidTables I raBytes exits nX bounds h (f.midTables lt)
 
@@ -983,32 +1034,28 @@ distinctness across `fnNames ++ tableNames ++ exits`. -/
 @[expose] def checkCompileTablesResult {D : Type} (label : Sym → D) (progSmall : List D → Bool)
     (res : Except String (List D × List (Sym × Nat)))
     (fnNames tableNames exits : List Sym) (maxBound : Nat) : Bool :=
-  match res with
-  | .error _ => false
-  | .ok (code, bounds) =>
-    let prog := code ++ exits.map label
+  Except.casesOn res (fun _ => false) fun p =>
+    let prog := p.1 ++ exits.map label
     fnNames.all fnNameOk &&
     tableNames.all fnNameOk &&
     exits.all fnNameOk &&
     stringsNodup (fnNames ++ tableNames ++ exits) &&
     progSmall prog &&
-    bounds.all (fun p => Nat.ble p.2 maxBound) &&
-    fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
+    p.2.all (fun q => Nat.ble q.2 maxBound) &&
+    fnNames.all (fun nm => (lookupFnBound p.2 nm).isSome)
 
 /-- Variant of `checkCompileTablesResult` using an explicit `labelsNodup` directive checker. -/
 @[expose] def checkCompileTablesResultWithLabels {D : Type} (label : Sym → D)
     (labelsNodup progSmall : List D → Bool)
     (res : Except String (List D × List (Sym × Nat)))
     (fnNames tableNames exits : List Sym) (maxBound : Nat) : Bool :=
-  match res with
-  | .error _ => false
-  | .ok (code, bounds) =>
-    let prog := code ++ exits.map label
+  Except.casesOn res (fun _ => false) fun p =>
+    let prog := p.1 ++ exits.map label
     stringsNodup (fnNames ++ tableNames ++ exits) &&
     labelsNodup prog &&
     progSmall prog &&
-    bounds.all (fun p => Nat.ble p.2 maxBound) &&
-    fnNames.all (fun nm => (lookupFnBound bounds nm).isSome)
+    p.2.all (fun q => Nat.ble q.2 maxBound) &&
+    fnNames.all (fun nm => (lookupFnBound p.2 nm).isSome)
 
 /-- Structural label-hygiene predicate for `I.frame.emitTable`: each emitted jump table begins
 with `I.frame.label tbl.name` followed only by non-label directives (`Rega.NoLab`). -/
@@ -1016,25 +1063,26 @@ with `I.frame.label tbl.name` followed only by non-label directives (`Rega.NoLab
   ∀ (tbl : CallTable), ∃ body,
     I.frame.emitTable tbl = I.frame.label tbl.name :: body ∧ Rega.NoLab I body
 
+/-- Table-aware single-function lowering soundness obligation for `Isa.postPair`. -/
+@[expose] def PostPairLowerFnTablesProp (T : Target) : Prop :=
+  ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
+    {origCode : List T.Directive} {k₀ : Nat},
+    f.Wf → Rega.lowerFn T.toIsa hints E f tables = .ok origCode →
+    (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀ →
+    T.LabelsUnique host → Rega.effFrame T.toIsa hints E tables ≤ n →
+    n + T.frame.raBytes ≤ 2 ^ 64 →
+    (∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpec host g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n) →
+    (∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) →
+    T.TablesOk host tables →
+    T.FnSpec host f.name (Func.spec Γ f.body) n nX
+
 /-- Indexed table-aware soundness contract for `Isa.postPair?` (`Ruling Q1`). -/
 class PostPairOkTablesAux (T : Target) (hasPP : Bool) : Prop where
-  label_mem : T.toIsa.hasPostPair = hasPP →
-    ∀ (ds : List T.Directive) (l : Sym),
-      T.frame.label l ∈ ds → T.frame.label l ∈ T.toIsa.postPair ds
-  lowerFn_tables_correct : T.toIsa.hasPostPair = hasPP →
-    ∀ (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Rega.Ext)
-      (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
-      {origCode : List T.Directive} {k₀ : Nat},
-      f.Wf → Rega.lowerFn T.toIsa hints E f tables = .ok origCode →
-      (T.toIsa.postPair origCode).IsInfixAt (T.mach.prog host) k₀ →
-      T.LabelsUnique host → Rega.effFrame T.toIsa hints E tables ≤ n →
-      n + T.frame.raBytes ≤ 2 ^ 64 →
-      (∀ g as bs, (g, as, bs) ∈ E.callees →
-        T.FnSpec host g (Γ g as bs) (bound g) nX ∧
-          Rega.effFrame T.toIsa hints E tables + T.frame.raBytes + bound g ≤ n) →
-      (∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n) →
-      T.TablesOk host tables →
-      T.FnSpec host f.name (Func.spec Γ f.body) n nX
+  label_mem : T.toIsa.hasPostPair = hasPP → PostPairLabelMemProp T
+  lowerFn_tables_correct : T.toIsa.hasPostPair = hasPP → PostPairLowerFnTablesProp T
 
 /-- Table-aware soundness contract for `Isa.postPair?` (`Ruling Q1`). -/
 abbrev PostPairOkTables (T : Target) : Prop := PostPairOkTablesAux T T.toIsa.hasPostPair

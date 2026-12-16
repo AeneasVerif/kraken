@@ -8,8 +8,8 @@ public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-!
 # C++0 Namespace Resolution, Symbol Table & Deterministic Mangling (`Mangle`)
@@ -29,8 +29,9 @@ PR-CPP-3 (`OverloadStd`), and PR-CPP-4 (`Lower`):
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
 set_option genSizeOf false
-set_option genInjectivity false
+set_option genSizeOfSpec false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -54,17 +55,17 @@ private def mangleInjAtom (s : String) : String :=
   s!"{s.length}_{s}"
 
 private partial def mangleTypeAux (inj : Bool) (qt : QualType) : String :=
-  let rec go := mangleTypeAux inj
   match qt.ty with
   | .void => "v"
   | .bool => "b"
   | .int false w => s!"u{w}"
   | .int true w => s!"i{w}"
   | .f64 => "f64"
-  | .ptr e => if e.isConst then s!"cp_{go e}" else s!"p_{go e}"
-  | .ref e => if e.isConst then s!"cr_{go e}" else s!"r_{go e}"
-  | .rvalRef e => if e.isConst then s!"crr_{go e}" else s!"rr_{go e}"
-  | .array e len? => s!"arr_{len?.getD 0}_{go e}"
+  | .ptr e => if e.isConst then s!"cp_{mangleTypeAux inj e}" else s!"p_{mangleTypeAux inj e}"
+  | .ref e => if e.isConst then s!"cr_{mangleTypeAux inj e}" else s!"r_{mangleTypeAux inj e}"
+  | .rvalRef e =>
+    if e.isConst then s!"crr_{mangleTypeAux inj e}" else s!"rr_{mangleTypeAux inj e}"
+  | .array e len? => s!"arr_{len?.getD 0}_{mangleTypeAux inj e}"
   | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
     if inj then
       let ps := p.map mangleInjAtom
@@ -73,17 +74,18 @@ private partial def mangleTypeAux (inj : Bool) (qt : QualType) : String :=
   | .anonAggregate _ _ => "anon"
   | .tuple ts =>
     let pfx := if inj then "tup" else "tup_"
-    s!"{pfx}{ts.length}_{String.intercalate "_" (ts.map go)}"
-  | .optional e => s!"opt_{go e}"
-  | .expected ok err => s!"exp_{go ok}_{go err}"
-  | .span e => s!"sp_{go e}"
-  | .uniquePtr e => s!"uptr_{go e}"
-  | .boringArray e => s!"barr_{go e}"
-  | .inplaceVector e cap => s!"ivec_{cap}_{go e}"
+    s!"{pfx}{ts.length}_{String.intercalate "_" (ts.map (mangleTypeAux inj))}"
+  | .optional e => s!"opt_{mangleTypeAux inj e}"
+  | .expected ok err => s!"exp_{mangleTypeAux inj ok}_{mangleTypeAux inj err}"
+  | .span e => s!"sp_{mangleTypeAux inj e}"
+  | .uniquePtr e => s!"uptr_{mangleTypeAux inj e}"
+  | .boringArray e => s!"barr_{mangleTypeAux inj e}"
+  | .inplaceVector e cap => s!"ivec_{cap}_{mangleTypeAux inj e}"
   | .fnPtr ret ps =>
-    let psTag := if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map go)
+    let psTag :=
+      if ps.isEmpty then "" else "_" ++ String.intercalate "_" (ps.map (mangleTypeAux inj))
     let pfx := if inj then "fp" else "fp_"
-    s!"{pfx}{ps.length}_{go ret}{psTag}"
+    s!"{pfx}{ps.length}_{mangleTypeAux inj ret}{psTag}"
   | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "tmpl"
   | .auto => "auto"
   | .nullptrTy => "np"
@@ -136,7 +138,6 @@ public inductive ClassKind : Type
   | regHandle (byteSize : Nat)
   | sroa (scalarFields : List (String × QualType))
   | memOnly
-  deriving Repr, BEq, Inhabited
 
 /-- Resolved field metadata on a `ClassInfo`. -/
 public structure FieldInfo : Type where
@@ -145,7 +146,6 @@ public structure FieldInfo : Type where
   bitWidth : Option Nat := none
   access : Access := .public_
   isMutable : Bool := false
-  deriving Repr, BEq, Inhabited
 
 /-- Resolved member function metadata (populated by PR-CPP-2 `ClassRaii` & Tier-2 `Obj`). -/
 public structure MethodInfo : Type where
@@ -166,7 +166,6 @@ public structure MethodInfo : Type where
   hasBody : Bool := true
   vtableRoot : Option String := none
   vtableName : Option String := none
-  deriving Repr, BEq, Inhabited
 
 /-- Resolved constructor metadata (populated by PR-CPP-2 `ClassRaii`). -/
 public structure CtorInfo : Type where
@@ -177,7 +176,6 @@ public structure CtorInfo : Type where
   isExplicit : Bool := false
   isDeleted : Bool := false
   hasBody : Bool := true
-  deriving Repr, BEq, Inhabited
 
 /-- Resolved class/struct/union metadata shared across all C++0 passes. -/
 public structure ClassInfo : Type where
@@ -223,7 +221,6 @@ public structure ClassInfo : Type where
   typeAliases : Std.HashMap String QualType := {}
   isLambdaClosure : Bool := false
   friendOfClass : Option String := none
-  deriving Inhabited
 
 /-- Resolved `enum` / `enum class` metadata. -/
 public structure EnumInfo : Type where
@@ -231,7 +228,6 @@ public structure EnumInfo : Type where
   isScoped : Bool
   baseTy : QualType
   items : Std.HashMap String Int := {}
-  deriving Inhabited
 
 /-- Resolved free function metadata. -/
 public structure FnInfo : Type where
@@ -248,7 +244,6 @@ public structure FnInfo : Type where
   isConstexpr : Bool := false
   isDeleted : Bool := false
   hasDef : Bool := false
-  deriving Repr, BEq, Inhabited
 
 /-- Active `using` directives in a namespace or lexical block. -/
 public structure ScopeUsings : Type where
@@ -256,7 +251,6 @@ public structure ScopeUsings : Type where
   symbolImports : Std.HashMap String (List String) := {}
   localSymbolImports : Std.HashMap String (List String) := {}
   typeAliases : Std.HashMap String QualType := {}
-  deriving Inhabited
 
 /-- Unified symbol table shared by PR-CPP-1, PR-CPP-2, PR-CPP-3, and PR-CPP-4. -/
 public structure SymbolTable : Type where
@@ -283,7 +277,90 @@ public structure SymbolTable : Type where
   outOfLineDtors : Std.HashSet String := {}
   realFnPtr : Bool := true
   contextParam : Option (String × QualType) := none
-  deriving Inhabited
+
+/-! ## Compact Manual `Inhabited`, `BEq`, and `Repr` Instances (Opaque Bodies) -/
+
+public def ClassKind.defaultVal : ClassKind := .memOnly
+public def ClassKind.beqImpl : ClassKind → ClassKind → Bool
+  | .regHandle a, .regHandle b => a == b
+  | .sroa a, .sroa b => a == b
+  | .memOnly, .memOnly => true
+  | _, _ => false
+public def ClassKind.reprImpl (k : ClassKind) (_ : Nat) : Std.Format :=
+  match k with
+  | .regHandle n => .text s!"ClassKind.regHandle {n}"
+  | .sroa fs => .text s!"ClassKind.sroa {repr fs}"
+  | .memOnly => .text "ClassKind.memOnly"
+public instance instInhabitedClassKind : Inhabited ClassKind := ⟨ClassKind.defaultVal⟩
+public instance instBEqClassKind : BEq ClassKind := ⟨ClassKind.beqImpl⟩
+public instance instReprClassKind : Repr ClassKind := ⟨ClassKind.reprImpl⟩
+
+public def FieldInfo.defaultVal : FieldInfo := { name := "", ty := default }
+public def FieldInfo.beqImpl (a b : FieldInfo) : Bool :=
+  a.name == b.name && a.ty == b.ty && a.bitWidth == b.bitWidth &&
+    a.access == b.access && a.isMutable == b.isMutable
+public def FieldInfo.reprImpl (f : FieldInfo) (_ : Nat) : Std.Format :=
+  .text s!"FieldInfo({repr f.name}, {repr f.ty})"
+public instance instInhabitedFieldInfo : Inhabited FieldInfo := ⟨FieldInfo.defaultVal⟩
+public instance instBEqFieldInfo : BEq FieldInfo := ⟨FieldInfo.beqImpl⟩
+public instance instReprFieldInfo : Repr FieldInfo := ⟨FieldInfo.reprImpl⟩
+
+public def MethodInfo.defaultVal : MethodInfo :=
+  { mangledName := "", className := "", methodName := "", retTy := default, params := [],
+    hasBody := false }
+public def MethodInfo.beqImpl (a b : MethodInfo) : Bool :=
+  a.mangledName == b.mangledName && a.className == b.className &&
+    a.methodName == b.methodName && a.retTy == b.retTy && a.params == b.params &&
+    a.access == b.access && a.isConst == b.isConst && a.isStatic == b.isStatic &&
+    a.isInline == b.isInline && a.hasBareThis == b.hasBareThis &&
+    a.isVirtual == b.isVirtual && a.isOverride == b.isOverride && a.isFinal == b.isFinal &&
+    a.isPureVirtual == b.isPureVirtual && a.hasBody == b.hasBody &&
+    a.vtableRoot == b.vtableRoot && a.vtableName == b.vtableName
+public def MethodInfo.reprImpl (m : MethodInfo) (_ : Nat) : Std.Format :=
+  .text s!"MethodInfo({repr m.mangledName})"
+public instance instInhabitedMethodInfo : Inhabited MethodInfo := ⟨MethodInfo.defaultVal⟩
+public instance instBEqMethodInfo : BEq MethodInfo := ⟨MethodInfo.beqImpl⟩
+public instance instReprMethodInfo : Repr MethodInfo := ⟨MethodInfo.reprImpl⟩
+
+public def CtorInfo.defaultVal : CtorInfo :=
+  { mangledName := "", className := "", params := [], hasBody := false }
+public def CtorInfo.beqImpl (a b : CtorInfo) : Bool :=
+  a.mangledName == b.mangledName && a.className == b.className && a.params == b.params &&
+    a.access == b.access && a.isExplicit == b.isExplicit && a.isDeleted == b.isDeleted &&
+    a.hasBody == b.hasBody
+public def CtorInfo.reprImpl (c : CtorInfo) (_ : Nat) : Std.Format :=
+  .text s!"CtorInfo({repr c.mangledName})"
+public instance instInhabitedCtorInfo : Inhabited CtorInfo := ⟨CtorInfo.defaultVal⟩
+public instance instBEqCtorInfo : BEq CtorInfo := ⟨CtorInfo.beqImpl⟩
+public instance instReprCtorInfo : Repr CtorInfo := ⟨CtorInfo.reprImpl⟩
+
+public def ClassInfo.defaultVal : ClassInfo :=
+  { canonName := "", alignBytes := 0, dtorHasBody := false }
+public instance instInhabitedClassInfo : Inhabited ClassInfo := ⟨ClassInfo.defaultVal⟩
+
+public def EnumInfo.defaultVal : EnumInfo :=
+  { canonName := "", isScoped := false, baseTy := default }
+public instance instInhabitedEnumInfo : Inhabited EnumInfo := ⟨EnumInfo.defaultVal⟩
+
+public def FnInfo.defaultVal : FnInfo :=
+  { mangledName := "", stem := "", retTy := default, params := [] }
+public def FnInfo.beqImpl (a b : FnInfo) : Bool :=
+  a.mangledName == b.mangledName && a.stem == b.stem && a.nsPath == b.nsPath &&
+    a.rawName == b.rawName && a.retTy == b.retTy && a.params == b.params &&
+    a.isExternC == b.isExternC && a.isStatic == b.isStatic &&
+    a.hasThisParam == b.hasThisParam && a.isInline == b.isInline &&
+    a.isConstexpr == b.isConstexpr && a.isDeleted == b.isDeleted && a.hasDef == b.hasDef
+public def FnInfo.reprImpl (f : FnInfo) (_ : Nat) : Std.Format :=
+  .text s!"FnInfo({repr f.mangledName})"
+public instance instInhabitedFnInfo : Inhabited FnInfo := ⟨FnInfo.defaultVal⟩
+public instance instBEqFnInfo : BEq FnInfo := ⟨FnInfo.beqImpl⟩
+public instance instReprFnInfo : Repr FnInfo := ⟨FnInfo.reprImpl⟩
+
+public def ScopeUsings.defaultVal : ScopeUsings := {}
+public instance instInhabitedScopeUsings : Inhabited ScopeUsings := ⟨ScopeUsings.defaultVal⟩
+
+public def SymbolTable.defaultVal : SymbolTable := { realFnPtr := false }
+public instance instInhabitedSymbolTable : Inhabited SymbolTable := ⟨SymbolTable.defaultVal⟩
 
 /-! ## Inheritance, Member Access & Shared Type Compatibility Helpers -/
 
@@ -591,28 +668,38 @@ partial def fnPtrQualEq (sym : SymbolTable) (a b : QualType) : Bool :=
     | .named [nm] false =>
       if sym.classes.contains nm || sym.enums.contains nm then some nm else none
     | _ => none
-  a.isConst == b.isConst &&
-    (match canonTag? a.ty, canonTag? b.ty with
-     | some na, some nb => na == nb
-     | _, _ =>
-       match a.ty, b.ty with
-       | .ptr p1, .ptr p2 => fnPtrQualEq sym p1 p2
-       | .ref r1, .ref r2 => fnPtrQualEq sym r1 r2
-       | .rvalRef r1, .rvalRef r2 => fnPtrQualEq sym r1 r2
-       | .array e1 l1, .array e2 l2 => l1 == l2 && fnPtrQualEq sym e1 e2
-       | .tuple ts1, .tuple ts2 =>
-         ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => fnPtrQualEq sym x y
-       | .optional e1, .optional e2 =>
-         fnPtrQualEq sym { e1 with isConst := false } { e2 with isConst := false }
-       | .expected o1 er1, .expected o2 er2 =>
-         fnPtrQualEq sym { o1 with isConst := false } { o2 with isConst := false } &&
-         fnPtrQualEq sym { er1 with isConst := false } { er2 with isConst := false }
-       | .span e1, .span e2 => fnPtrQualEq sym e1 e2
-       | .fnPtr rt1 ps1, .fnPtr rt2 ps2 =>
-         fnPtrQualEq sym (normFnPtrRetTy rt1) (normFnPtrRetTy rt2) &&
-         ps1.length == ps2.length &&
-         (ps1.zip ps2).all fun (x, y) => fnPtrQualEq sym (normFnPtrParamTy x) (normFnPtrParamTy y)
-       | t1, t2 => t1 == t2)
+  if a.isConst != b.isConst then false
+  else
+    match canonTag? a.ty, canonTag? b.ty with
+    | some na, some nb => na == nb
+    | _, _ =>
+      match a.ty with
+      | .ptr p1 => if let .ptr p2 := b.ty then fnPtrQualEq sym p1 p2 else false
+      | .ref r1 => if let .ref r2 := b.ty then fnPtrQualEq sym r1 r2 else false
+      | .rvalRef r1 => if let .rvalRef r2 := b.ty then fnPtrQualEq sym r1 r2 else false
+      | .array e1 l1 =>
+        if let .array e2 l2 := b.ty then l1 == l2 && fnPtrQualEq sym e1 e2 else false
+      | .tuple ts1 =>
+        if let .tuple ts2 := b.ty then
+          ts1.length == ts2.length && (ts1.zip ts2).all fun (x, y) => fnPtrQualEq sym x y
+        else false
+      | .optional e1 =>
+        if let .optional e2 := b.ty then
+          fnPtrQualEq sym { e1 with isConst := false } { e2 with isConst := false }
+        else false
+      | .expected o1 er1 =>
+        if let .expected o2 er2 := b.ty then
+          fnPtrQualEq sym { o1 with isConst := false } { o2 with isConst := false } &&
+          fnPtrQualEq sym { er1 with isConst := false } { er2 with isConst := false }
+        else false
+      | .span e1 => if let .span e2 := b.ty then fnPtrQualEq sym e1 e2 else false
+      | .fnPtr rt1 ps1 =>
+        if let .fnPtr rt2 ps2 := b.ty then
+          fnPtrQualEq sym (normFnPtrRetTy rt1) (normFnPtrRetTy rt2) &&
+          ps1.length == ps2.length &&
+          (ps1.zip ps2).all fun (x, y) => fnPtrQualEq sym (normFnPtrParamTy x) (normFnPtrParamTy y)
+        else false
+      | t1 => t1 == b.ty
 
 public def fnPtrSigsMatch (sym : SymbolTable) (r1 : QualType) (ps1 : List QualType)
     (r2 : QualType) (ps2 : List QualType) : Bool :=
@@ -1209,16 +1296,11 @@ private def collectConstTableDecl (curNs : List String) (td : CppConstTableDecl)
     flatDecls := st.flatDecls ++ [.constTable td']
   }
 
-private partial def collectDecls (curNs : List String) (inExternC : Bool)
-    (decls : List CppDecl) : CollectM Unit := do
-  for d in decls do
-    collectOne curNs inExternC d
-where
-  collectOne (curNs : List String) (inExternC : Bool) : CppDecl → CollectM Unit
-    | .namespaceDecl path inner =>
-      collectDecls (curNs ++ path) inExternC inner
-    | .externCDecl inner =>
-      collectDecls curNs true inner
+private partial def collectOne (curNs : List String) (inExternC : Bool) : CppDecl → CollectM Unit
+    | .namespaceDecl path inner => do
+      for d in inner do collectOne (curNs ++ path) inExternC d
+    | .externCDecl inner => do
+      for d in inner do collectOne curNs true d
     | .pragma p =>
       modify fun st => { st with flatDecls := st.flatDecls ++ [.pragma p] }
     | .staticAssert c msg => do
@@ -1629,6 +1711,11 @@ where
     | .templateExplicitInst _ _ _ _ =>
       throw ("internal error: uninstantiated template declaration reached Pass 1 " ++
         "(requires Pass 0.6 template monomorphizer)")
+
+private def collectDecls (curNs : List String) (inExternC : Bool)
+    (decls : List CppDecl) : CollectM Unit := do
+  for d in decls do
+    collectOne curNs inExternC d
 
 /-- Finalize mangled names across all collected free function overload sets, deduplicating
 redundant forward declarations superseded by a same-TU definition. -/
