@@ -1824,6 +1824,20 @@ theorem test_aarch64_syntax_cat :
       ret
   ⸩ = elabAArch64% "main:\n  add x0, x0, #1\n  ret" := rfl
 
+-- Tabs, as in compiler output, are whitespace: before a mnemonic, after it, and after a label.
+theorem test_aarch64_tabs :
+  ⸨prog|
+    main:
+      add x0, x0, #1
+    done:
+      ret
+  ⸩ = elabAArch64% "main:\n\tadd\tx0,\tx0, #1\ndone:\tret\t// comment" := rfl
+
+-- Tabs in the literals of antiquotations are kept.
+theorem test_aarch64_tabs_antiquot :
+    elabAArch64% "❰Kraken.Directive.label \"a\tb\"❱\n\tret" =
+      [Kraken.Directive.label "a\tb", ⸨dir| ret ⸩] := rfl
+
 /-- info: ⸨dir| add x0, x0, #1 ⸩ : Kraken.Directive Instr ConstExpr -/
 #guard_msgs in
 #check ⸨dir| add x0, x0, #1 ⸩
@@ -2280,5 +2294,60 @@ info: ⸨prog|
   { base := .X0, off := .imm { imm := .int64 8, index := some .Pre } }⟩ : Instr)
 
 end prefetch_instructions
+
+section nop_and_align
+
+#guard ⸨prog|
+    .align 4
+    .align 4, 0
+    .nop
+    .nop 4
+    .nops 8
+    .nops 0
+    nop
+  ⸩ = [
+    .align 4 none,
+    .align 4 (some 0),
+    .nop none,
+    .nop (some 4),
+    .nops 8,
+    .nops 0,
+    .instr ⟨.W64, .NOP⟩
+  ]
+
+/--
+info: ⸨prog|
+  .align 4
+  .align 4, 0
+  .nop
+  .nop 4
+  .nops 8
+  nop⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  .align 4
+  .align 4, 0
+  .nop
+  .nop 4
+  .nops 8
+  nop
+⸩
+
+local elab "elabAArch64Nop% " s:str : term => elabAArch64 s.getString
+
+/-- error: <input>:1:5: unexpected element; expected numeral -/
+#guard_msgs in
+#check elabAArch64Nop% ".nop foo"
+
+/-- error: <input>:1:5: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabAArch64Nop% ".nops"
+
+/-- error: <input>:1:6: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabAArch64Nop% ".align"
+
+end nop_and_align
 
 end Tests

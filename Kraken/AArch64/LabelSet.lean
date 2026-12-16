@@ -64,6 +64,8 @@ def Instr.usedLabels (i : Instr) : List Label := i.operation.usedLabels
 def Directive.usedLabels : Directive → List Label
   | .instr i => i.usedLabels
   | .word _ e => e.usedLabels
-  | .label _ | .byteArray _ => []
+  | .label _ | .byteArray _ | .align _ _ | .nop _ | .nops _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
+
+abbrev Program.LabelClosed (p : Program) : Prop := p.usedLabels ⊆ Kraken.Program.labels p
