@@ -1736,15 +1736,17 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
               .str _ "ctorIdx" | .str _ "casesOn")) || (cal != ``unsafeCast && (getModuleName? env
             cal).any (fun m => isPureInitStubModule m || #[`Init.GetElem, `Init.WF, `Init.Coe,
               `Init.SizeOf, `Init.Classical].contains m) && (env.find? cal).any fun ci =>
-            !(ci.isUnsafe && Lean.isExtern env cal)))))
-      let isOkIRCallee (cal : Name) : Bool :=
-        isOkInit cal || allowedImp.contains cal || vis.contains cal ||
-          match cal with
-          | .str b "_impl" | .str b "_override" =>
-            Lean.Compiler.getImplementedBy? env b == some cal && vis.contains b &&
-              (env.find? b).any fun bci => isGenuineCtorIdxImpl env b cal bci ||
-                isAllowedNonCtorImpl initMods env isPriv b cal bci
-          | _ => false
+            let (op, dS) := (isOpaqueDecl env cal ci, ci.isAxiom &&
+              Lean.getOriginalConstKind? env cal == some .defn)
+            !(ci matches .defnInfo { safety := .partial, .. }) && !(ci.isUnsafe && Lean.isExtern
+              env cal) && !(ci.isAxiom && !op && !dS) && (!op || isTrustedOpaque initMods env true
+              cal ci) && (!dS || (getModuleName? env cal).any isPureInitStubModule)))))
+      let isOkIRCallee (cal : Name) : Bool := isOkInit cal || allowedImp.contains cal ||
+        vis.contains cal || match cal with
+        | .str b "_impl" | .str b "_override" => Lean.Compiler.getImplementedBy? env b == some cal
+          && vis.contains b && (env.find? b).any fun bci =>
+            isGenuineCtorIdxImpl env b cal bci || isAllowedNonCtorImpl initMods env isPriv b cal bci
+        | _ => false
       let ownAt n := irOwnerOf env ((nameAfterLastAt n).getD n)
       let extMsg x := s!"@[csimp] baked IR extern {origC} -> {x} (from {root})"
       let (stk, errs) := match IR.findEnvDecl env f with

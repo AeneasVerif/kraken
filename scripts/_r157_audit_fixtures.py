@@ -499,6 +499,8 @@ theorem sumMutA_ok : sumMutA (.nodeA (.nodeB (.leafA 5))) = 8 := rfl
 
 inductive MyEnumDual | a | b
 inductive MyEnumIO | a | b
+inductive MyEnumSorry | a | b
+inductive MyEnumFloat | a | b
 open Lean Elab Command Meta Compiler IR in
 run_cmd liftTermElabM do
   let natTy := mkConst ``Nat; let fnTy ← mkArrow natTy natTy
@@ -555,6 +557,10 @@ run_cmd liftTermElabM do
     { maxVar := 2, maxJp := 0 })
   IR.addDecl (.fdecl ``MyEnumIO.ctorIdx xs .object (call1 ``IO.println)
     { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl ``MyEnumSorry.ctorIdx xs .object (call1 (Name.mkSimple ("sor" ++ "ryAx")))
+    { maxVar := 2, maxJp := 0 })
+  IR.addDecl (.fdecl ``MyEnumFloat.ctorIdx xs .object (call1 ``Float.sin)
+    { maxVar := 2, maxJp := 0 })
 theorem forgedAuxExt_zero : R182Ext.forgedAuxExt 0 = 1 := rfl
 theorem forgedAtAuxExt_zero : R182Ext.forgedAtAuxExt 0 = 1 := rfl
 theorem forgedInitAuxExt_zero : R182Ext.forgedInitAuxExt 0 = 1 := rfl
@@ -567,6 +573,8 @@ theorem fSibIO_zero : R182Ext.fSibIO 0 = 1 := rfl
 theorem fCrossExt_zero : R182Ext.fCrossExt 0 = 1 := rfl
 theorem fCrossIO_zero : R182Ext.fCrossIO 0 = 2 := rfl
 theorem ctorIO_a : MyEnumIO.a.ctorIdx = 0 := rfl
+theorem ctorSorry_a : MyEnumSorry.a.ctorIdx = 0 := rfl
+theorem ctorFloat_a : MyEnumFloat.a.ctorIdx = 0 := rfl
 end R182Ext
 """
 
@@ -592,6 +600,8 @@ def run_r182_p0_checks(case, d, env) -> None:
         ("r182_r2_cross_ext", "R182Ext", "R182Ext.fCrossExt_zero", "baked IR extern"),
         ("r182_r2_cross_io", "R182Ext", "R182Ext.fCrossIO_zero", "baked IR call"),
         ("r182_r2_ctor_io", "R182Ext", "R182Ext.ctorIO_a", "baked IR call"),
+        ("r182_r3_ctor_sorry", "R182Ext", "R182Ext.ctorSorry_a", "baked IR call"),
+        ("r182_r3_ctor_float", "R182Ext", "R182Ext.ctorFloat_a", "baked IR call"),
     ]:
         with case.subTest(r182_p0=tag):
             res = case._r157_audit(d, env, f"GROUP {tag}\n{mod} {const}\n")
