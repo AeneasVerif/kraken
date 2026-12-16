@@ -652,3 +652,12 @@ LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_frontier_forest_wp_archimedean
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_resplit_dag_sound
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_resplit_dag_sound
+
+# Convex Checker CertScreen/CheckCert & L0Solver LeafCertify WP certificates (7/7 verified bad=0)
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CertScreen LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen.bwen_cert_screen_flag_cert_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CertScreen LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen.bwen_cert_screen_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_cert_validated_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_cert_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_work_bytes_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_finalize_gap_wp
+LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCertify LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCertify.bwen_l0_vsolv_leaf_certify_wp

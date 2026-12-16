@@ -133,3 +133,35 @@ LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.br_add_atRa
 LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.br_mul_atRat_sound
 LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.br_floor_atRat_sound
 LeanQbe.T.Std.BigNum.Proofs.BigRatProofs LeanQbe.T.Std.BigNum.Proofs.nv_bigNum_nonvacuous
+
+# Std.Alloc.Growable.Proofs.Cert (2/16 verified bad=0; 14 c0MultiHeapMod/c0AllocMod IR-mismatch decls deferred)
+LeanQbe.T.Std.Alloc.Growable.Proofs.Cert LeanQbe.T.Std.Alloc.Growable.Proofs.Cert.c0MheapSegCert
+LeanQbe.T.Std.Alloc.Growable.Proofs.Cert LeanQbe.T.Std.Alloc.Growable.Proofs.Cert.MultiHeapInv.destroy_of_empty
+
+# Std.BigNum.LeanNat.Proofs.Cert (26/26 verified bad=0)
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.leanNatSegCert
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.leanNatMod_moduleOk
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_from_u64_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_to_u64_sat_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_beq_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_ble_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_add_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_sub_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_mul_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_div_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_mod_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_gcd_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_pow_u64_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_pow_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_bitwise_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_land_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_lor_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_lxor_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_shift_left_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_shift_right_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_from_le_limbs_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_to_le_limbs_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_encode_sized_bytes_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_sized_bytes_len_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.ln_decode_sized_bytes_sound
+LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert LeanQbe.T.Std.BigNum.LeanNat.Proofs.nv_leanNat_arith_and_sizedBytes
