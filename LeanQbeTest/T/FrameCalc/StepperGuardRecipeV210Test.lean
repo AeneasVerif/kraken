@@ -10,7 +10,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 meta import LeanQbe.T.Logic.FrameCalcExt.SimpRecipeTactics
 meta import LeanQbeTest.T.Common.AxiomAudit
 

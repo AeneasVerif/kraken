@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Rules.Proof
-import Init.Omega
 
 /-!
 # Lemma-Extended Problem (LEP) Soundness Bridge (`Cpc.Outer.Lep`)
