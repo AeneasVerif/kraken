@@ -491,6 +491,73 @@ abbrev tBinPred : List Ty := [i64, i64, i32, i64]
                       (fun res => cDec Γc rt arg2 (cDec Γc rt arg1
                         (fun m' => Q (true, true, res, 0#32, ()) m'))))) m4) m3)) m2) m1))) m
 
+/-- `ScopedNatDepth` entry (checks `diag.err` at `+72` and `diag.pad < 24576` at `+76`,
+incrementing `diag.pad` without charging `tc->rec_depth` or `tc->fuel`). -/
+@[expose] def scopedNatDepthEnter (Γc : Env) (tc : BitVec 64)
+    (onFail onOk : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  mRd32 (tc + 72#64) (fun err m0 =>
+    if err ≠ 0#32 then onFail m0
+    else ∃ (nd : BitVec 32) (R : Mem 64 → Prop),
+      (cell (t := i32) (tc + 76#64) nd ⋆ R) m0 ∧
+      if nd.ult 24576#32 = false then
+        cCall0 Γc "lk_tc_set_err" [i64, i32, i64, i64, i64]
+          (tc, 14#32, 0#64, 0#64, 0#64, ()) onFail m0
+      else ∀ m1, (cell (t := i32) (tc + 76#64) (nd + 1#32) ⋆ R) m1 → onOk m1) m
+
+/-- `ScopedNatDepth` destructor (`tc->diag.pad -= 1`). -/
+@[expose] def scopedNatDepthExit (tc : BitVec 64) (k : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  ∃ (nd : BitVec 32) (R : Mem 64 → Prop),
+    (cell (t := i32) (tc + 76#64) nd ⋆ R) m ∧
+    ∀ m', (cell (t := i32) (tc + 76#64) (nd - 1#32) ⋆ R) m' → k m'
+
+/-- Body of `lean__tc_reduce_nat` (`Nat.succ` branch) inside `ScopedNatDepth`. -/
+@[expose] def leanTcReduceNatSuccBody (Γc : Env) (rt tc e : BitVec 64) (Q : Post tExpOE)
+    (m : Mem 64) : Prop :=
+  let qExit (res : Tup Val tExpOE) : Mem 64 → Prop := scopedNatDepthExit tc (fun m' => Q res m')
+  cGet Γc e 1#32 (fun a =>
+    cCall Γc "lean__tc_whnf" t3 tExpE (rt, tc, a, ()) (fun (okA, arg, errA, ()) m5 =>
+      if okA = false then qExit (false, false, 0#64, errA, ()) m5
+      else cCall1 Γc "lk_expr_to_nat_val" t1 i64 (arg, ()) (fun v0 m6 =>
+        if v0 = 0#64 then cDec Γc rt arg (qExit (true, false, 0#64, 0#32, ())) m6
+        else mTcStPool tc (fun _ pool =>
+          cCall1 Γc "lk_nat_succ" t3 i64 (rt, pool, v0, ()) (fun v1Raw =>
+            mAdoptExpr Γc tc v1Raw
+              (fun ec => cDec Γc rt arg (qExit (false, false, 0#64, ec, ())))
+              (fun v1 =>
+                cCall1 Γc "lk_nat_size_in_bytes" t1 i64 (v1, ()) (fun nb =>
+                  cCall1 Γc "lk_tc_check_nat_size" t2 i32 (tc, nb, ()) (fun okS m7 =>
+                    if okS = 0#32 then
+                      mRd32 (tc + 72#64) (fun ec => cDec Γc rt v1 (cDec Γc rt arg
+                        (qExit (false, false, 0#64, ec, ())))) m7
+                    else cCall1 Γc "lk_lit_mk_nat" t2 i64 (rt, v1, ()) (fun litRaw =>
+                      mAdoptExpr Γc tc litRaw
+                        (fun ec => cDec Γc rt 1#64 (cDec Γc rt arg
+                          (qExit (false, false, 0#64, ec, ()))))
+                        (fun lit =>
+                          cCall1 Γc "lk_expr_mk_lit" t2 i64 (rt, lit, ()) (fun reRaw =>
+                            mAdoptExpr Γc tc reRaw
+                              (fun ec => cDec Γc rt 1#64 (cDec Γc rt 1#64 (cDec Γc rt arg
+                                (qExit (false, false, 0#64, ec, ())))))
+                              (fun re => cDec Γc rt 1#64 (cDec Γc rt 1#64 (cDec Γc rt arg
+                                (qExit (true, true, re, 0#32, ())))))))) m7))))) m6) m5)) m
+
+/-- Body of `lean__tc_reduce_nat` (binary `Nat.*` branch) inside `ScopedNatDepth`. -/
+@[expose] def leanTcReduceNatBinBody (Γc : Env) (rt tc e : BitVec 64) (op : BitVec 32)
+    (Q : Post tExpOE) (m : Mem 64) : Prop :=
+  let qExit (res : Tup Val tExpOE) : Mem 64 → Prop := scopedNatDepthExit tc (fun m' => Q res m')
+  if op = 2#32 ∨ op = 3#32 ∨ op = 4#32 then
+    cCall Γc "lean__tc_reduce_bin_nat_op" tBinNat tExpOE (rt, tc, op, e, true, ()) qExit m
+  else if op = 8#32 then
+    cCall Γc "lean__tc_reduce_pow" t3 tExpOE (rt, tc, e, ()) qExit m
+  else if op = 7#32 ∨ op = 6#32 ∨ op = 5#32 ∨ op = 11#32 ∨ op = 12#32 ∨
+          op = 13#32 ∨ op = 15#32 then
+    cCall Γc "lean__tc_reduce_bin_nat_op" tBinNat tExpOE (rt, tc, op, e, false, ()) qExit m
+  else if op = 9#32 ∨ op = 10#32 then
+    cCall Γc "lean__tc_reduce_bin_nat_pred" tBinPred tExpOE (rt, tc, op, e, ()) qExit m
+  else if op = 14#32 then
+    cCall Γc "lean__tc_reduce_shiftLeft" t3 tExpOE (rt, tc, e, ()) qExit m
+  else qExit (true, false, 0#64, 0#32, ()) m
+
 @[expose] def leanTcReduceNatSpec (Γc : Env) : Spec t3 tExpOE :=
   fun (rt, tc, e, ()) m Q _ =>
     cCall1 Γc "lk_expr_get_app_num_args" t1 i64 (e, ()) (fun nargs m1 =>
@@ -502,42 +569,9 @@ abbrev tBinPred : List Ty := [i64, i64, i32, i64]
             else cGet Γc f 0#32 (fun fnm =>
               cCall1 Γc "lk_name_is_nat_op" t1 i32 (fnm, ()) (fun op m4 =>
                 if op ≠ 1#32 then Q (true, false, 0#64, 0#32, ()) m4
-                else cGet Γc e 1#32 (fun a =>
-                  cCall Γc "lean__tc_whnf" t3 tExpE (rt, tc, a, ())
-                    (fun (okA, arg, errA, ()) m5 =>
-                      if okA = false then Q (false, false, 0#64, errA, ()) m5
-                      else cCall1 Γc "lk_expr_to_nat_val" t1 i64 (arg, ()) (fun v0 m6 =>
-                        if v0 = 0#64 then
-                          cDec Γc rt arg (fun m' => Q (true, false, 0#64, 0#32, ()) m') m6
-                        else mTcStPool tc (fun _ pool =>
-                          cCall1 Γc "lk_nat_succ" t3 i64 (rt, pool, v0, ()) (fun v1Raw =>
-                            mAdoptExpr Γc tc v1Raw
-                              (fun ec => cDec Γc rt arg
-                                (fun m' => Q (false, false, 0#64, ec, ()) m'))
-                              (fun v1 =>
-                                cCall1 Γc "lk_nat_size_in_bytes" t1 i64 (v1, ()) (fun nb =>
-                                  cCall1 Γc "lk_tc_check_nat_size" t2 i32 (tc, nb, ())
-                                    (fun okS m7 =>
-                                      if okS = 0#32 then
-                                        mRd32 (tc + 72#64) (fun ec => cDec Γc rt v1 (cDec Γc rt arg
-                                          (fun m' => Q (false, false, 0#64, ec, ()) m'))) m7
-                                      else cCall1 Γc "lk_lit_mk_nat" t2 i64 (rt, v1, ())
-                                        (fun litRaw =>
-                                          mAdoptExpr Γc tc litRaw
-                                            (fun ec => cDec Γc rt 1#64 (cDec Γc rt arg
-                                              (fun m' => Q (false, false, 0#64, ec, ()) m')))
-                                            (fun lit =>
-                                              cCall1 Γc "lk_expr_mk_lit" t2 i64 (rt, lit, ())
-                                                (fun reRaw =>
-                                                  mAdoptExpr Γc tc reRaw
-                                                    (fun ec => cDec Γc rt 1#64 (cDec Γc rt 1#64
-                                                      (cDec Γc rt arg
-                                                        (fun m' => Q (false, false, 0#64, ec, ())
-                                                          m'))))
-                                                    (fun re => cDec Γc rt 1#64 (cDec Γc rt 1#64
-                                                      (cDec Γc rt arg (fun m' =>
-                                                        Q (true, true, re, 0#32, ()) m')))))))
-                                            m7))))) m6) m5)) m4)) m3) m2)) m1
+                else scopedNatDepthEnter Γc tc
+                  (mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, false, 0#64, ec, ()) m'))
+                  (leanTcReduceNatSuccBody Γc rt tc e Q) m4)) m3) m2)) m1
       else if nargs = 2#64 then
         cGet Γc e 0#32 (fun ef => cGet Γc ef 0#32 (fun f =>
           cTag Γc f (fun ft m2 =>
@@ -546,21 +580,10 @@ abbrev tBinPred : List Ty := [i64, i64, i32, i64]
               if (lvls &&& 1#64) = 0#64 then Q (true, false, 0#64, 0#32, ()) m3
               else cGet Γc f 0#32 (fun fnm =>
                 cCall1 Γc "lk_name_is_nat_op" t1 i32 (fnm, ()) (fun op m4 =>
-                  if op = 2#32 ∨ op = 3#32 ∨ op = 4#32 then
-                    cCall Γc "lean__tc_reduce_bin_nat_op" tBinNat tExpOE
-                      (rt, tc, op, e, true, ()) Q m4
-                  else if op = 8#32 then
-                    cCall Γc "lean__tc_reduce_pow" t3 tExpOE (rt, tc, e, ()) Q m4
-                  else if op = 7#32 ∨ op = 6#32 ∨ op = 5#32 ∨ op = 11#32 ∨ op = 12#32 ∨
-                          op = 13#32 ∨ op = 15#32 then
-                    cCall Γc "lean__tc_reduce_bin_nat_op" tBinNat tExpOE
-                      (rt, tc, op, e, false, ()) Q m4
-                  else if op = 9#32 ∨ op = 10#32 then
-                    cCall Γc "lean__tc_reduce_bin_nat_pred" tBinPred tExpOE
-                      (rt, tc, op, e, ()) Q m4
-                  else if op = 14#32 then
-                    cCall Γc "lean__tc_reduce_shiftLeft" t3 tExpOE (rt, tc, e, ()) Q m4
-                  else Q (true, false, 0#64, 0#32, ()) m4)) m3) m2))) m1
+                  if op = 0#32 ∨ op = 1#32 then Q (true, false, 0#64, 0#32, ()) m4
+                  else scopedNatDepthEnter Γc tc
+                    (mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, false, 0#64, ec, ()) m'))
+                    (leanTcReduceNatBinBody Γc rt tc e op Q) m4)) m3) m2))) m1
       else Q (true, false, 0#64, 0#32, ()) m1) m
 
 @[expose] def lkTcReduceNatSpec (Γc : Env) : Spec t2 [i64] :=
@@ -783,47 +806,78 @@ theorem lean__tc_reduce_nat_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
         rw [ite_eq_right hnil] at h; sym => fsteps; ftactic =>
           cstep1 hsub h fnm; cstep1 hsub h op; by_cases hop : op ≠ 1#32
           · rw [ite_eq_left hop] at h; sym => fsteps
-          rw [ite_eq_right hop] at h; cnot hop; sym => fsteps; ftactic =>
-            cstep1 hsub h a; cstepE hsub h okA arg errA; cases okA
-            · simp only [↓reduceIte] at h; sym => fsteps
-            simp only [Bool.true_eq_false, ↓reduceIte] at h; sym => fsteps; ftactic =>
-              cstep1 hsub h v0; by_cases hv0 : v0 = 0#64
-              · rw [ite_eq_left hv0] at h; subst hv0; sym => fsteps; ftactic =>
-                  cdec hsub h; sym => fsteps
-              rw [ite_eq_right hv0] at h; rcases h with ⟨st, R1, hm1, pool, R2, hm2, h⟩
+          rw [ite_eq_right hop] at h; cnot hop; sym => fsteps_nogrp; ftactic =>
+            refine wp_join_group (fun p m4g =>
+              tc = p.1 ∧ (if p.2.1 = 0#32 then
+                mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, false, 0#64, ec, ()) m') m4g
+              else leanTcReduceNatSuccBody Γc rt tc e Q m4g)) ?_ ?_
+            · rintro _ ⟨_, ok, pad, ⟨⟩⟩ m4g ⟨rfl, hg⟩; dsimp only [Blocks.get] at hg ⊢
+              by_cases hok0 : ok = 0#32
+              · rw [ite_eq_left hok0] at hg; subst hok0; rcases hg with ⟨e1, Re1, hme1, hg⟩
+                by_cases he1 : e1 ≠ 0#32
+                · rw [ite_eq_left he1] at hg; sym => fsteps
+                · rw [ite_eq_right he1] at hg; cnot he1; sym => fsteps; ftactic =>
+                    clear hme1; cstep0 hsub hg; rcases hg with ⟨e2, Re2, hme2, hg⟩
+                    by_cases he2 : e2 ≠ 0#32
+                    · rw [ite_eq_left he2] at hg; sym => fsteps
+                    · rw [ite_eq_right he2] at hg; cnot he2; sym => fsteps
+              rw [ite_eq_right hok0] at hg; dsimp only [leanTcReduceNatSuccBody] at hg
               sym => fsteps; ftactic =>
-                clear hm1 hm2; cstep1 hsub h v1Raw; dsimp only [mAdoptExpr] at h
-                by_cases hv1 : v1Raw = 0#64
-                · rw [ite_eq_left hv1] at h; subst hv1; sym => fsteps; ftactic =>
-                    cstep0 hsub h; rcases h with ⟨e2, Re2, hme2, h⟩; by_cases he2 : e2 ≠ 0#32
-                    · rw [ite_eq_left he2] at h; sym => fsteps; ftactic =>
-                        clear hme2; cdec hsub h; sym => fsteps
-                    · rw [ite_eq_right he2] at h; cnot he2; sym => fsteps; ftactic =>
-                        clear hme2; cdec hsub h; sym => fsteps
-                rw [ite_eq_right hv1] at h; sym => fsteps; ftactic =>
-                  cstep1 hsub h nb; cstep1 hsub h okS; by_cases hokS : okS = 0#32
-                  · rw [ite_eq_left hokS] at h; subst hokS; rcases h with ⟨ec, Rec, hmec, h⟩
-                    sym => fsteps; ftactic => clear hmec; cdec hsub h; cdec hsub h; sym => fsteps
-                  rw [ite_eq_right hokS] at h; sym => fsteps; ftactic =>
-                    cstep1 hsub h litRaw; dsimp only [mAdoptExpr] at h
-                    by_cases hl0 : litRaw = 0#64
-                    · rw [ite_eq_left hl0] at h; subst hl0; sym => fsteps; ftactic =>
-                        cstep0 hsub h; rcases h with ⟨e2, Re2, hme2, h⟩; by_cases he2 : e2 ≠ 0#32
-                        · rw [ite_eq_left he2] at h; sym => fsteps; ftactic =>
-                            clear hme2; cdec hsub h; cdec hsub h; sym => fsteps
-                        · rw [ite_eq_right he2] at h; cnot he2; sym => fsteps; ftactic =>
-                            clear hme2; cdec hsub h; cdec hsub h; sym => fsteps
-                    rw [ite_eq_right hl0] at h; sym => fsteps; ftactic =>
-                      cstep1 hsub h reRaw; dsimp only [mAdoptExpr] at h
-                      by_cases hr0 : reRaw = 0#64
-                      · rw [ite_eq_left hr0] at h; subst hr0; sym => fsteps; ftactic =>
-                          cstep0 hsub h; rcases h with ⟨e2, Re2, hme2, h⟩; by_cases he2 : e2 ≠ 0#32
-                          · rw [ite_eq_left he2] at h; sym => fsteps; ftactic =>
-                              clear hme2; cdec hsub h; cdec hsub h; cdec hsub h; sym => fsteps
-                          · rw [ite_eq_right he2] at h; cnot he2; sym => fsteps; ftactic =>
-                              clear hme2; cdec hsub h; cdec hsub h; cdec hsub h; sym => fsteps
-                      · rw [ite_eq_right hr0] at h; sym => fsteps; ftactic =>
-                          cdec hsub h; cdec hsub h; cdec hsub h; sym => fsteps
+                cstep1 hsub hg a; cstepE hsub hg okA arg errA; cases okA
+                · simp only [↓reduceIte] at hg; sym => fsteps; ftactic => crexit hg
+                simp only [Bool.true_eq_false, ↓reduceIte] at hg; sym => fsteps; ftactic =>
+                  cstep1 hsub hg v0; by_cases hv0 : v0 = 0#64
+                  · rw [ite_eq_left hv0] at hg; subst hv0; sym => fsteps; ftactic =>
+                      cdec hsub hg; crexit hg
+                  rw [ite_eq_right hv0] at hg; rcases hg with ⟨st, R1, hm1, pool, R2, hm2, hg⟩
+                  sym => fsteps; ftactic =>
+                    clear hm1 hm2; cstep1 hsub hg v1Raw; dsimp only [mAdoptExpr] at hg
+                    by_cases hv1 : v1Raw = 0#64
+                    · rw [ite_eq_left hv1] at hg; subst hv1; sym => fsteps; ftactic =>
+                        cstep0 hsub hg; rcases hg with ⟨e2, Re2, hme2, hg⟩
+                        by_cases he2 : e2 ≠ 0#32
+                        · rw [ite_eq_left he2] at hg; sym => fsteps; ftactic =>
+                            clear hme2; cdec hsub hg; crexit hg
+                        · rw [ite_eq_right he2] at hg; cnot he2; sym => fsteps; ftactic =>
+                            clear hme2; cdec hsub hg; crexit hg
+                    rw [ite_eq_right hv1] at hg; sym => fsteps; ftactic =>
+                      cstep1 hsub hg nb; cstep1 hsub hg okS; by_cases hokS : okS = 0#32
+                      · rw [ite_eq_left hokS] at hg; subst hokS
+                        rcases hg with ⟨ec, Rec, hmec, hg⟩
+                        sym => fsteps; ftactic => clear hmec; cdec hsub hg; cdec hsub hg; crexit hg
+                      rw [ite_eq_right hokS] at hg; sym => fsteps; ftactic =>
+                        cstep1 hsub hg litRaw; dsimp only [mAdoptExpr] at hg
+                        by_cases hl0 : litRaw = 0#64
+                        · rw [ite_eq_left hl0] at hg; subst hl0; sym => fsteps; ftactic =>
+                            cstep0 hsub hg; rcases hg with ⟨e2, Re2, hme2, hg⟩
+                            by_cases he2 : e2 ≠ 0#32
+                            · rw [ite_eq_left he2] at hg; sym => fsteps; ftactic =>
+                                clear hme2; cdec hsub hg; cdec hsub hg; crexit hg
+                            · rw [ite_eq_right he2] at hg; cnot he2; sym => fsteps; ftactic =>
+                                clear hme2; cdec hsub hg; cdec hsub hg; crexit hg
+                        rw [ite_eq_right hl0] at hg; sym => fsteps; ftactic =>
+                          cstep1 hsub hg reRaw; dsimp only [mAdoptExpr] at hg
+                          by_cases hr0 : reRaw = 0#64
+                          · rw [ite_eq_left hr0] at hg; subst hr0; sym => fsteps; ftactic =>
+                              cstep0 hsub hg; rcases hg with ⟨e2, Re2, hme2, hg⟩
+                              by_cases he2 : e2 ≠ 0#32
+                              · rw [ite_eq_left he2] at hg; sym => fsteps; ftactic =>
+                                  clear hme2; cdec hsub hg; cdec hsub hg; cdec hsub hg; crexit hg
+                              · rw [ite_eq_right he2] at hg; cnot he2; sym => fsteps; ftactic =>
+                                  clear hme2; cdec hsub hg; cdec hsub hg; cdec hsub hg; crexit hg
+                          · rw [ite_eq_right hr0] at hg; sym => fsteps; ftactic =>
+                              cdec hsub hg; cdec hsub hg; cdec hsub hg; crexit hg
+            · intro Jg hJg; dsimp only [scopedNatDepthEnter] at h
+              rcases h with ⟨err, Re, hme, h⟩
+              by_cases herr : err ≠ 0#32
+              · rw [ite_eq_left herr] at h; sym => fsteps; ftactic => exact ⟨rfl, h⟩
+              rw [ite_eq_right herr] at h; cnot herr
+              rcases h with ⟨nd, Rr, hmr, h⟩
+              cases hult : nd.ult 24576#32
+              · simp only [hult, ↓reduceIte] at h; sym => fsteps; ftactic =>
+                  clear hme hmr; cstep0 hsub h; exact hJg (tc, 0#32, 0#32, ()) _ ⟨rfl, h⟩
+              · simp only [hult, Bool.true_eq_false, ↓reduceIte] at h
+                sym => fsteps; ftactic => clear hme; refine ⟨rfl, h _ (by framecalc)⟩
   rw [ite_eq_right hn1] at h; by_cases hn2 : nargs = 2#64
   · rw [ite_eq_left hn2] at h; subst hn2; sym => fsteps; ftactic =>
       cstep1 hsub h ef; cstep1 hsub h f; cstep1 hsub h ft; by_cases hft : ft ≠ 4#32
@@ -833,44 +887,79 @@ theorem lean__tc_reduce_nat_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
         · rw [ite_eq_left hnil] at h; sym => fsteps
         rw [ite_eq_right hnil] at h; sym => fsteps; ftactic =>
           cstep1 hsub h fnm; cstep1 hsub h op
-          by_cases ha : op = 2#32 ∨ op = 3#32 ∨ op = 4#32
-          · rw [ite_eq_left ha] at h
-            rcases ha with rfl | rfl | rfl <;>
-              (sym => fsteps; ftactic => cstepOE hsub h ok hv v err; sym => fsteps)
-          rw [ite_eq_right ha] at h
-          have h2 : op ≠ 2#32 := fun x => ha (Or.inl x)
-          have h3 : op ≠ 3#32 := fun x => ha (Or.inr (Or.inl x))
-          have h4 : op ≠ 4#32 := fun x => ha (Or.inr (Or.inr x))
-          by_cases h8 : op = 8#32
-          · rw [ite_eq_left h8] at h; subst h8; sym => fsteps; ftactic =>
-              cstepOE hsub h ok hv v err; sym => fsteps
-          rw [ite_eq_right h8] at h
-          by_cases hb : op = 7#32 ∨ op = 6#32 ∨ op = 5#32 ∨ op = 11#32 ∨ op = 12#32 ∨
-              op = 13#32 ∨ op = 15#32
-          · rw [ite_eq_left hb] at h
-            rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-              (sym => fsteps; ftactic => cstepOE hsub h ok hv v err; sym => fsteps)
-          rw [ite_eq_right hb] at h
-          have h7 : op ≠ 7#32 := fun x => hb (Or.inl x)
-          have h6 : op ≠ 6#32 := fun x => hb (Or.inr (Or.inl x))
-          have h5 : op ≠ 5#32 := fun x => hb (Or.inr (Or.inr (Or.inl x)))
-          have h11 : op ≠ 11#32 := fun x => hb (Or.inr (Or.inr (Or.inr (Or.inl x))))
-          have h12 : op ≠ 12#32 := fun x => hb (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl x)))))
-          have h13 : op ≠ 13#32 :=
-            fun x => hb (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl x))))))
-          have h15 : op ≠ 15#32 :=
-            fun x => hb (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr x))))))
-          by_cases hp : op = 9#32 ∨ op = 10#32
-          · rw [ite_eq_left hp] at h
-            rcases hp with rfl | rfl <;>
-              (sym => fsteps; ftactic => cstepOE hsub h ok hv v err; sym => fsteps)
-          rw [ite_eq_right hp] at h
-          have h9 : op ≠ 9#32 := fun x => hp (Or.inl x)
-          have h10 : op ≠ 10#32 := fun x => hp (Or.inr x)
-          by_cases h14 : op = 14#32
-          · rw [ite_eq_left h14] at h; subst h14; sym => fsteps; ftactic =>
-              cstepOE hsub h ok hv v err; sym => fsteps
-          rw [ite_eq_right h14] at h; sym => fsteps
+          by_cases h01 : op = 0#32 ∨ op = 1#32
+          · rw [ite_eq_left h01] at h
+            rcases h01 with rfl | rfl <;> (sym => fsteps)
+          rw [ite_eq_right h01] at h
+          have h0 : op ≠ 0#32 := fun x => h01 (Or.inl x)
+          have h1 : op ≠ 1#32 := fun x => h01 (Or.inr x)
+          sym => fsteps_nogrp; ftactic =>
+            refine wp_join_group (fun p m4g =>
+              tc = p.1 ∧ (if p.2.1 = 0#32 then
+                mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, false, 0#64, ec, ()) m') m4g
+              else leanTcReduceNatBinBody Γc rt tc e op Q m4g)) ?_ ?_
+            · rintro _ ⟨_, ok, pad, ⟨⟩⟩ m4g ⟨rfl, hg⟩; dsimp only [Blocks.get] at hg ⊢
+              by_cases hok0 : ok = 0#32
+              · rw [ite_eq_left hok0] at hg; subst hok0; rcases hg with ⟨e1, Re1, hme1, hg⟩
+                by_cases he1 : e1 ≠ 0#32
+                · rw [ite_eq_left he1] at hg; sym => fsteps
+                · rw [ite_eq_right he1] at hg; cnot he1; sym => fsteps; ftactic =>
+                    clear hme1; cstep0 hsub hg; rcases hg with ⟨e2, Re2, hme2, hg⟩
+                    by_cases he2 : e2 ≠ 0#32
+                    · rw [ite_eq_left he2] at hg; sym => fsteps
+                    · rw [ite_eq_right he2] at hg; cnot he2; sym => fsteps
+              rw [ite_eq_right hok0] at hg; dsimp only [leanTcReduceNatBinBody] at hg
+              sym => fsteps_nogrp; ftactic =>
+                by_cases ha : op = 2#32 ∨ op = 3#32 ∨ op = 4#32
+                · rw [ite_eq_left ha] at hg
+                  rcases ha with rfl | rfl | rfl <;>
+                    (sym => fsteps; ftactic => cstepOE hsub hg ok' hv v err; crexit hg)
+                rw [ite_eq_right ha] at hg
+                have h2 : op ≠ 2#32 := fun x => ha (Or.inl x)
+                have h3 : op ≠ 3#32 := fun x => ha (Or.inr (Or.inl x))
+                have h4 : op ≠ 4#32 := fun x => ha (Or.inr (Or.inr x))
+                by_cases h8 : op = 8#32
+                · rw [ite_eq_left h8] at hg; subst h8; sym => fsteps; ftactic =>
+                    cstepOE hsub hg ok' hv v err; crexit hg
+                rw [ite_eq_right h8] at hg
+                by_cases hb : op = 7#32 ∨ op = 6#32 ∨ op = 5#32 ∨ op = 11#32 ∨ op = 12#32 ∨
+                    op = 13#32 ∨ op = 15#32
+                · rw [ite_eq_left hb] at hg
+                  rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+                    (sym => fsteps; ftactic => cstepOE hsub hg ok' hv v err; crexit hg)
+                rw [ite_eq_right hb] at hg
+                have h7 : op ≠ 7#32 := fun x => hb (Or.inl x)
+                have h6 : op ≠ 6#32 := fun x => hb (Or.inr (Or.inl x))
+                have h5 : op ≠ 5#32 := fun x => hb (Or.inr (Or.inr (Or.inl x)))
+                have h11 : op ≠ 11#32 := fun x => hb (Or.inr (Or.inr (Or.inr (Or.inl x))))
+                have h12 : op ≠ 12#32 :=
+                  fun x => hb (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl x)))))
+                have h13 : op ≠ 13#32 :=
+                  fun x => hb (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl x))))))
+                have h15 : op ≠ 15#32 :=
+                  fun x => hb (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr x))))))
+                by_cases hp : op = 9#32 ∨ op = 10#32
+                · rw [ite_eq_left hp] at hg
+                  rcases hp with rfl | rfl <;>
+                    (sym => fsteps; ftactic => cstepOE hsub hg ok' hv v err; crexit hg)
+                rw [ite_eq_right hp] at hg
+                have h9 : op ≠ 9#32 := fun x => hp (Or.inl x)
+                have h10 : op ≠ 10#32 := fun x => hp (Or.inr x)
+                by_cases h14 : op = 14#32
+                · rw [ite_eq_left h14] at hg; subst h14; sym => fsteps; ftactic =>
+                    cstepOE hsub hg ok' hv v err; crexit hg
+                rw [ite_eq_right h14] at hg; sym => fsteps; ftactic => crexit hg
+            · intro Jg hJg; dsimp only [scopedNatDepthEnter] at h
+              rcases h with ⟨err, Re, hme, h⟩
+              by_cases herr : err ≠ 0#32
+              · rw [ite_eq_left herr] at h; sym => fsteps; ftactic => exact ⟨rfl, h⟩
+              rw [ite_eq_right herr] at h; cnot herr
+              rcases h with ⟨nd, Rr, hmr, h⟩
+              cases hult : nd.ult 24576#32
+              · simp only [hult, ↓reduceIte] at h; sym => fsteps; ftactic =>
+                  clear hme hmr; cstep0 hsub h; exact hJg (tc, 0#32, 0#32, ()) _ ⟨rfl, h⟩
+              · simp only [hult, Bool.true_eq_false, ↓reduceIte] at h
+                sym => fsteps; ftactic => clear hme; refine ⟨rfl, h _ (by framecalc)⟩
   · rw [ite_eq_right hn2] at h; sym => fsteps
 
 theorem lk_tc_reduce_nat_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
@@ -1922,7 +2011,7 @@ theorem nv_tc_reduce_nat_add_concrete (X : XPost) :
     Func.wp Γ2 lean__tc_reduce_nat.body (nvWhnfRt, nvWhnfTc, nvWhnfRes, ())
       ((nvWhnfMemBytes 5#64).At nvWhnfTc)
       (fun r m' => r = (true, true, nvWhnfRes, 0#32, ()) ∧
-        m' = (nvWhnfMemBytes 5#64).At nvWhnfTc) X := by
+        nvWhnfHeap 0#64 5#64 m') X := by
   intro Γ2; dsimp [lean__tc_reduce_nat]
   have step2 : ∀ {f as bs xs k m} (r : Tup Val bs),
       nvWhnfΓ f as bs xs m (fun r' m' => r' = r ∧ m' = m) (fun _ _ _ _ => False) →
@@ -1931,13 +2020,42 @@ theorem nv_tc_reduce_nat_add_concrete (X : XPost) :
   refine lean__tc_reduce_nat_wp Γ2 Γ2 (envSub_refl_whnf _) _ _ _ X ?_
   dsimp only [leanTcReduceNatSpec]
   have hm := nv_whnf_mem_heap 5#64
+  have hpad : (cell (t := i32) (nvWhnfTc + 76#64) 0#32 ⋆
+      bytes (nvWhnfTc + 80#64) (List.replicate 32 0)) =
+      bytes (nvWhnfTc + 76#64) (List.replicate 36 0) := by
+    have h4 : (Int.toBytes 4 (0#32 : BitVec 32).toInt).length = 4 := Int.toBytes_length 4 _
+    have hsp : Eq ((Int.toBytes 4 (0#32 : BitVec 32).toInt ++ List.replicate 32 0).At
+        (nvWhnfTc + 76#64)) = (cell (t := i32) (nvWhnfTc + 76#64) 0#32 ⋆
+        bytes (nvWhnfTc + 80#64) (List.replicate 32 0)) := by
+      refine whnf_eq_sep_append (by decide) (by unfold cell; rfl) ?_
+      rw [h4, show nvWhnfTc + 76#64 + BitVec.ofNat 64 4 = nvWhnfTc + 80#64 by decide]; rfl
+    have heq : Int.toBytes 4 (0#32 : BitVec 32).toInt ++ List.replicate 32 0 =
+        List.replicate 36 0 := by decide
+    rw [heq] at hsp; exact hsp.symm
+  have hmSplit : (cell64 nvWhnfTc nvWhnfSt ⋆ cell64 nvWhnfSt nvWhnfRt ⋆
+      cell64 (nvWhnfSt + 8#64) nvWhnfPool ⋆ cell64 (nvWhnfSt + 16#64) nvWhnfEnv ⋆
+      cell64 nvWhnfArgs nvWhnfArg0 ⋆ cell64 (nvWhnfArgs + 8#64) nvWhnfArg1 ⋆
+      cell64 (nvWhnfTc + 48#64) 0#64 ⋆ cell64 (nvWhnfTc + 56#64) 100#64 ⋆
+      cell64 (nvWhnfTc + 64#64) 5#64 ⋆ cell (t := i32) (nvWhnfTc + 72#64) 0#32 ⋆
+      cell64 (nvWhnfTc + 112#64) 1024#64 ⋆ bytes (nvWhnfTc + 8#64) (List.replicate 40 0) ⋆
+      cell (t := i32) (nvWhnfTc + 76#64) 0#32 ⋆
+      bytes (nvWhnfTc + 80#64) (List.replicate 32 0) ⋆
+      bytes (nvWhnfTc + 120#64) (List.replicate 8 0)) ((nvWhnfMemBytes 5#64).At nvWhnfTc) := by
+    unfold nvWhnfHeap nvWhnfPad at hm; rw [← hpad] at hm; fperm hm
   refine step2 (2#64, ()) ⟨rfl, rfl⟩ ?_; dsimp only; rw [ite_eq_right (by decide), ite_eq_left rfl]
   refine step2 (nvWhnfApp, ()) ⟨by decide, rfl⟩ ?_; dsimp only
   refine step2 (nvWhnfCtor, ()) ⟨by decide, rfl⟩ ?_; dsimp only
   refine step2 (4#32, ()) ⟨by decide, rfl⟩ ?_; dsimp only; rw [ite_eq_right (by decide)]
   refine step2 (1#64, ()) ⟨by decide, rfl⟩ ?_; dsimp only; rw [ite_eq_right (by decide)]
   refine step2 (nvWhnfSName, ()) ⟨by decide, rfl⟩ ?_; dsimp only
-  refine step2 (2#32, ()) ⟨rfl, rfl⟩ ?_; dsimp only; rw [ite_eq_left (Or.inl rfl)]
+  refine step2 (2#32, ()) ⟨rfl, rfl⟩ ?_; dsimp only; rw [ite_eq_right (by decide)]
+  dsimp only [scopedNatDepthEnter, mRd32]
+  refine ⟨0#32, _, by framecalc using hmSplit, ?_⟩
+  rw [ite_eq_right (by decide)]
+  refine ⟨0#32, _, by framecalc using hmSplit, ?_⟩
+  rw [ite_eq_right (by decide)]
+  intro m1 hm1
+  dsimp only [leanTcReduceNatBinBody]; rw [ite_eq_left (Or.inl rfl)]
   refine cCall_intro (Or.inl ⟨rfl, rfl, rfl, ?_⟩)
   refine lean__tc_reduce_bin_nat_op_wp nvWhnfΓ nvWhnfΓ (envSub_refl_whnf _) _ _ _ _ ?_
   nvc (nvWhnfApp, ()); nvc (nvWhnfArg0, ()); nvc (true, nvWhnfArg0, 0#32, ())
@@ -1945,12 +2063,16 @@ theorem nv_tc_reduce_nat_add_concrete (X : XPost) :
   nvc (5#64, ()); rw [ite_eq_right (by decide)]
   nvc (nvWhnfArg0, ()); nvc (true, nvWhnfArg0, 0#32, ()); rw [ite_eq_right (by decide)]
   nvc (5#64, ()); rw [ite_eq_right (by decide)]
-  refine ⟨nvWhnfSt, _, by unfold nvWhnfHeap at hm; fperm hm,
-    nvWhnfPool, _, by unfold nvWhnfHeap at hm; fperm hm, ?_⟩
+  refine ⟨nvWhnfSt, _, by fperm hm1, nvWhnfPool, _, by fperm hm1, ?_⟩
   nvc (nvWhnfRes, ()); dsimp only [mAdoptExpr]; rw [ite_eq_right (by decide), ite_eq_left rfl]
   nvc (nvWhnfApp, ()); nvc (nvWhnfCtor, ()); nvc (512#64, ()); nvc (1#32, ())
   rw [ite_eq_right (by decide)]
-  nvc (0#32, ()); nvc (0#32, ()); exact ⟨rfl, rfl⟩
+  nvc (0#32, ()); nvc (0#32, ())
+  dsimp only [scopedNatDepthExit]
+  refine ⟨1#32, _, by fperm hm1, fun m2 hm2 => ⟨rfl, ?_⟩⟩
+  have h10 : (1#32 : BitVec 32) - 1#32 = 0#32 := by decide
+  rw [h10] at hm2
+  unfold nvWhnfHeap nvWhnfPad; rw [← hpad]; fperm hm2
 
 /-- **Concrete Non-Vacuity Witness 4 (`nv_tc_reduce_pow_overflow_concrete`):** steps through
 `lean__tc_reduce_pow.body` on concrete 168-byte heap `(nvWhnfMemBytes 5#64).At nvWhnfTc`

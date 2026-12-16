@@ -394,8 +394,41 @@ expected<optional<expr>, KernelErr> tc_reduce_bin_nat_pred(
   return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(res)));
 }
 
+/* Stack-safety guard for recursive `tc_reduce_nat -> tc_whnf -> tc_reduce_nat` chains (`D1`).
+   Tracked separately from `tc->rec_depth` (in `tc->diag.pad`, offset 76) so `tc->rec_depth`
+   matches upstream Lean 4.38.0's exact 3 `scope_rec_depth` sites (`infer_type_core`,
+   `whnf_core_cached`, `is_def_eq_core`), mirroring upstream's OS stack check in `check_system`. */
+#define LK_TC_MAX_NAT_REC_DEPTH 24576u
+
+class ScopedNatDepth {
+private:
+  LkTypeChecker *m_tc;
+  u32            m_ok;
+  u32            m_pad;
+public:
+  inline ScopedNatDepth(LkTypeChecker *tc) : m_tc(tc), m_ok(0u), m_pad(0u) {
+    if (tc->diag.err != LK_ERR_OK) {
+      return;
+    }
+    if (tc->diag.pad >= LK_TC_MAX_NAT_REC_DEPTH) {
+      lk_tc_set_err(tc, LK_ERR_DEEP_RECURSION, 0ULL, 0ULL, 0ULL);
+      return;
+    }
+    tc->diag.pad = tc->diag.pad + 1u;
+    m_ok = 1u;
+  }
+  ScopedNatDepth(const ScopedNatDepth &) = delete;
+  ScopedNatDepth & operator=(const ScopedNatDepth &) = delete;
+  inline ~ScopedNatDepth() {
+    if (m_ok != 0u) {
+      m_tc->diag.pad = m_tc->diag.pad - 1u;
+    }
+  }
+  inline u32 ok(void) const { return m_ok; }
+};
+
 /* Upstream: src/kernel/type_checker.cpp:671-702 @ 6cb9bf8b09 (type_checker::reduce_nat)
-   [DIV-EXN, DIV-NOGLOB] */
+   [DIV-EXN, DIV-FUEL, DIV-NOGLOB] */
 expected<optional<expr>, KernelErr> tc_reduce_nat(LkTypeChecker *tc, bexpr e) {
   u64 nargs = e.get_app_num_args();
   if (nargs == 1ULL) {
@@ -406,6 +439,8 @@ expected<optional<expr>, KernelErr> tc_reduce_nat(LkTypeChecker *tc, bexpr e) {
     if (lk_name_is_nat_op(f.const_name().raw()) != LK_NAT_OP_SUCC) {
       return expected<optional<expr>, KernelErr>::ok(std::nullopt);
     }
+    ScopedNatDepth guard(tc);
+    TRY_VOID(tc_expect_guard(tc, guard.ok()));
     TRY(expr arg, tc_whnf(tc, e.app_arg()));
     u64 v0 = lk_expr_to_nat_val(arg.raw());
     if (v0 == 0ULL) {
@@ -424,6 +459,11 @@ expected<optional<expr>, KernelErr> tc_reduce_nat(LkTypeChecker *tc, bexpr e) {
       return expected<optional<expr>, KernelErr>::ok(std::nullopt);
     }
     u32 op = lk_name_is_nat_op(f.const_name().raw());
+    if (op == 0u || op == LK_NAT_OP_SUCC) {
+      return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+    }
+    ScopedNatDepth guard(tc);
+    TRY_VOID(tc_expect_guard(tc, guard.ok()));
     if (op == LK_NAT_OP_ADD || op == LK_NAT_OP_SUB || op == LK_NAT_OP_MUL) {
       return tc_reduce_bin_nat_op(tc, op, e, true);
     }
