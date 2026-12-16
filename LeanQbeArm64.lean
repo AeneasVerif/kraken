@@ -183,6 +183,7 @@ public import LeanQbe.T.Arm64.IselLemmas31
 public import LeanQbe.T.Arm64.IselLemmas31a
 public import LeanQbe.T.Arm64.IselLemmas3a
 public import LeanQbe.T.Arm64.IselLemmas4
+public import LeanQbe.T.Arm64.IselLemmas4Base
 public import LeanQbe.T.Arm64.IselNarrow
 public import LeanQbe.T.Arm64.IselNarrowLemmas
 public import LeanQbe.T.Arm64.IselPair

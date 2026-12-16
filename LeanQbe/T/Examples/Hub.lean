@@ -1565,6 +1565,7 @@ public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2Base
 public import LeanQbe.T.Examples.Sundance.Src.LiraTableau
 public import LeanQbe.T.Examples.Sundance.Src.LraSimplex
 public import LeanQbe.T.Examples.Sundance.Src.Parser
+public import LeanQbe.T.Examples.Sundance.Src.ParserBase
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.Sundance.Tactic.Datatype
 public import LeanQbe.T.Examples.Sundance.Tactic.DatatypeSound
