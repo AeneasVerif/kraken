@@ -14,7 +14,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 import LeanQbe.T.Frontend.C0.Cpp.LambdaGeneric
-public import Std.Data.HashMap
+import Std.Data.HashMap
 public import Std.Data.HashSet
 
 /-!

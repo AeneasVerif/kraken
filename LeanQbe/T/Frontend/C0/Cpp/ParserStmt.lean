@@ -8,7 +8,6 @@ public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Lexer
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
-public import Std.Data.HashMap
 public import Std.Data.HashSet
 
 /-!

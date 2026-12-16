@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Ops
-public import Std.Data.HashMap
+import Std.Data.HashMap
 public import Std.Data.HashSet
 
 /-!
@@ -14,20 +14,20 @@ and `O(|V| + |E|)` BFS dead-block pruning (`liveBlockSet` / `liveSortedBlocks`).
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.PrintUtil
 
 open LeanQbe.T
 
 /-- Render an integer comparison predicate to its lowercase mnemonic (`eq`, `slt`, ...). -/
-def cmpOpName : CmpOp → String
+@[expose] def cmpOpName : CmpOp → String
   | .eq  => "eq"  | .ne  => "ne"
   | .ult => "ult" | .ule => "ule" | .ugt => "ugt" | .uge => "uge"
   | .slt => "slt" | .sle => "sle" | .sgt => "sgt" | .sge => "sge"
 
 /-- Allocate block-parameter variable names for block `lid` via `allocParam`. -/
-def allocBlockParamsWith {m : Type → Type} [Monad m]
+@[expose] def allocBlockParamsWith {m : Type → Type} [Monad m]
     (allocParam : Nat → Nat → Ty → m String) (lid : Nat) :
     (idx : Nat) → (ts : List Ty) → m (Tup (fun _ => String) ts)
   | _, [] => pure PUnit.unit
@@ -37,7 +37,7 @@ def allocBlockParamsWith {m : Type → Type} [Monad m]
     pure (name, rest)
 
 /-- Allocate monotonic labels and block parameters for a group signature `sig`. -/
-def allocLabelsWith {m : Type → Type} [Monad m] {L : List Ty → Type}
+@[expose] def allocLabelsWith {m : Type → Type} [Monad m] {L : List Ty → Type}
     (nextLid : m Nat) (allocParam : Nat → Nat → Ty → m String)
     (mkLabel : {ts : List Ty} → Nat → Tup (fun _ => String) ts → L ts) :
     (sig : List (List Ty)) → m (Tup L sig)
