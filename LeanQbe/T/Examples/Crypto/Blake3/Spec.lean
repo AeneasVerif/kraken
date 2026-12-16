@@ -200,10 +200,9 @@ def finalize (cv : CV) (s : State) : State :=
   , s.v12 ^^^ cv.c4, s.v13 ^^^ cv.c5, s.v14 ^^^ cv.c6, s.v15 ^^^ cv.c7 ⟩
 
 /-- Iterate `n` BLAKE3 rounds, permuting `m` between consecutive rounds. -/
-def rounds : Nat → State → Block → State
-  | 0, s, _ => s
-  | 1, s, m => round s m
-  | n + 2, s, m => rounds (n + 1) (round s m) (permute m)
+def rounds : Nat → State → Block → State :=
+  Nat.rec (fun s _ => s) fun n ih s m =>
+    Nat.casesOn n (round s m) fun _ => ih (round s m) (permute m)
 
 /-- Official BLAKE3 7-round compression function returning all 16 output words (XOF block). -/
 def compress (cv : CV) (m : Block) (mt : Meta) : State :=

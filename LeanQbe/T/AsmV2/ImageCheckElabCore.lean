@@ -88,33 +88,69 @@ def readSynMeta? (declNm : Name) : MetaM (Option String) := do
   | .ok (.atom _ s) => return some s
   | _ => return none
 
-private def hexDigitChar (d : Nat) : Char :=
-  if d < 10 then Char.ofNat ('0'.toNat + d) else Char.ofNat ('a'.toNat + d - 10)
+private def hexDigitByte (d : UInt64) : UInt8 :=
+  let b := d.toUInt8
+  if b < 10 then 48 + b else 87 + b
 
-/-- Encode a `Nat` as a compact lowercase hexadecimal string. -/
+private partial def pushHexAux (x width : Nat) (out : ByteArray) : ByteArray :=
+  if width ≤ 16 then
+    let v : UInt64 := UInt64.ofNat x
+    Id.run do
+      let mut buf := out
+      for i in [:width] do
+        let shift : UInt64 := UInt64.ofNat (4 * (width - 1 - i))
+        buf := buf.push (hexDigitByte ((v >>> shift) &&& 0xf))
+      return buf
+  else
+    let loW := width / 2
+    let hiW := width - loW
+    let loBits := 4 * loW
+    let hi := x >>> loBits
+    let lo := x - (hi <<< loBits)
+    pushHexAux lo loW (pushHexAux hi hiW out)
+
+/-- Encode a `Nat` as a compact lowercase hexadecimal string in `O(N log N)`. -/
 def natToHex (n : Nat) : String :=
   if n == 0 then "0"
-  else Id.run do
-    let mut cur := n
-    let mut rev : Array Char := #[]
-    while cur > 0 do
-      rev := rev.push (hexDigitChar (cur % 16))
-      cur := cur / 16
-    return String.ofList rev.toList.reverse
+  else
+    let nHex := n.log2 / 4 + 1
+    String.fromUTF8! (pushHexAux n nHex (ByteArray.emptyWithCapacity nHex))
 
-/-- Decode a lowercase/uppercase hexadecimal string into a `Nat`. -/
+private def hexByteVal? (b : UInt8) : Option UInt8 :=
+  if 48 ≤ b && b ≤ 57 then some (b - 48)
+  else if 97 ≤ b && b ≤ 102 then some (b - 87)
+  else if 65 ≤ b && b ≤ 70 then some (b - 55)
+  else none
+
+private partial def parseHexNibs (nibs : ByteArray) (off len : Nat) : Nat :=
+  if len ≤ 16 then
+    Id.run do
+      let mut acc : UInt64 := 0
+      for i in [:len] do
+        acc := (acc <<< 4) ||| (nibs.get! (off + i)).toUInt64
+      return acc.toNat
+  else
+    let loLen := len / 2
+    let hiLen := len - loLen
+    let hi := parseHexNibs nibs off hiLen
+    let lo := parseHexNibs nibs (off + hiLen) loLen
+    (hi <<< (4 * loLen)) ||| lo
+
+/-- Decode a lowercase/uppercase hexadecimal string into a `Nat` in `O(N log N)`. -/
 def natFromHex (cmd what s : String) : MetaM Nat := do
   if s.isEmpty then
     throwError "{cmd}: empty hexadecimal {what}"
-  let mut acc := 0
-  for c in s.toList do
-    let d ←
-      if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
-      else if 'a' ≤ c && c ≤ 'f' then pure (c.toNat - 'a'.toNat + 10)
-      else if 'A' ≤ c && c ≤ 'F' then pure (c.toNat - 'A'.toNat + 10)
-      else throwError "{cmd}: invalid hexadecimal digit '{c}' in {what}"
-    acc := acc * 16 + d
-  return acc
+  let bs := s.toUTF8
+  let mut nibs := ByteArray.emptyWithCapacity bs.size
+  for i in [:bs.size] do
+    match hexByteVal? (bs.get! i) with
+    | some v => nibs := nibs.push v
+    | none =>
+      for c in s.toList do
+        if !(('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')) then
+          throwError "{cmd}: invalid hexadecimal digit '{c}' in {what}"
+      throwError "{cmd}: invalid hexadecimal digit in {what}"
+  return parseHexNibs nibs 0 nibs.size
 
 /-- Escape `\`, `\n`, `\r`, `\t` for lossless line/tab metadata serialization. -/
 def escapeSynField (s : String) : String := Id.run do

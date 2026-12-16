@@ -447,6 +447,7 @@ SUBSYSTEM_HUBS: tuple[str, ...] = (
     "LeanQbe.T.FastInterp.Hub", "LeanQbe.T.Examples.Hub",
     "LeanQbe.T.Examples.BRep.Hub", "LeanQbe.T.Examples.BoringSsl.Hub",
     "LeanQbe.T.Examples.Flint.Hub", "LeanQbe.T.Examples.NumOpt.Hub",
+    "LeanQbe.T.Examples.Quartz.Hub",
     "LeanQbe.T.Examples.Kissat.BaseHub",
 )
 ROOT_LIBS: tuple[str, ...] = (

@@ -25,6 +25,11 @@ LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborPopFrames_rejec
 LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborDecodeDetHeadAt_spec
 LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborStepDet_pos_gt
 LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborRunDet_fuel_irrel
+LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_iff_CborDetItemD
+LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_sound
+LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_complete
+LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDetDepth_complete_of_item
+LeanQbe.T.Examples.Codecs.CborSpec LeanQbe.T.Examples.Codecs.cborValidDet_iff_CborDetItem
 LeanQbe.T.Examples.Codecs.CborProofs1 LeanQbe.T.Examples.Codecs.cborEncodeHead_wp
 LeanQbe.T.Examples.Codecs.CborProofs1 LeanQbe.T.Examples.Codecs.cborDecodeHead_wp
 LeanQbe.T.Examples.Codecs.CborProofs1 LeanQbe.T.Examples.Codecs.cborEncodeBytes_wp
@@ -55,6 +60,11 @@ LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValid_rejects_t
 LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValid_rejects_leading_zero
 LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValid_rejects_bad_utf8_and_ctrl
 LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValid_rejects_depth_overflow
+LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValidDepth_iff_jsonGrammarValidDepth
+LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValidDepth_sound
+LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonScanStatsSpec_sound
+LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValidDepth_complete_of_len
+LeanQbe.T.Examples.Codecs.JsonSpec LeanQbe.T.Examples.Codecs.jsonValid_eq_jsonGrammarValid
 LeanQbe.T.Examples.Codecs.JsonProofs1 LeanQbe.T.Examples.Codecs.jsonScanNumber_wp
 LeanQbe.T.Examples.Codecs.JsonProofs2 LeanQbe.T.Examples.Codecs.jsonScanString_wp
 LeanQbe.T.Examples.Codecs.JsonProofs2 LeanQbe.T.Examples.Codecs.jsonScanAtom_wp
@@ -89,6 +99,11 @@ LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.DualArchCborJso
 LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.DualArchCborJsonCert.jsonValidate_cross_arch_eq
 LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.DualArchCborJsonCert.jsonScanStats_cross_arch_eq
 LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.cbor_roundtrip_real
+LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.real_cborValidateDet_iff_CborDetItemD
+LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.real_cborValidateDet_sound_CborDetItem
+LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.real_jsonValidate_iff_jsonGrammarValidDepth
+LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.real_jsonValidate_sound_jsonGrammarValid
+LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.real_jsonScanStats_sound_jsonGrammarValid
 LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.cborEncode_specAt
 LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.cborDecode_specAt
 LeanQbe.T.Examples.Codecs.CborJsonCert LeanQbe.T.Examples.Codecs.cborValidateDet_specAt

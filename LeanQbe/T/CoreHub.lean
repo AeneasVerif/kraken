@@ -499,6 +499,8 @@ public import LeanQbe.T.Native.Qbe3Wp
 public import LeanQbe.T.Native.Qbe3WpByteSemCommon
 public import LeanQbe.T.Native.Qbe3WpFloatDet
 public import LeanQbe.T.Native.Qbe3WpWrap
+public import LeanQbe.T.Native.QbePhoasJitBridge
+public import LeanQbe.T.Native.QbePhoasJitBridgeElab
 public import LeanQbe.T.Native.RealizeCommonElab
 public import LeanQbe.T.Native.RealizeRoCommon
 public import LeanQbe.T.Native.RoPortable

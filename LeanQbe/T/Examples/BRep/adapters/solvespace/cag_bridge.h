@@ -127,9 +127,12 @@ u64 CagExportToSMesh(BrepCtx *ctx, const BrepShell *sh, SMesh *sm,
 // + full BrepFace user_face_entity & user_color propagation!)
 bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_split = nullptr, BrepCtx *ctx = nullptr);
 
-// Export BrepShell to exact GeomVert-ID-keyed STEP AP214 (zero epsilon vertex merging!) & verify round-trip
+// Export BrepShell to live verified STEP AP214 Ed.3 / AP242 (`NativeBRepStepExport` v2 +
+// `NativeBRepStepVerify --strict`, zero epsilon vertex merging!) & verify round-trip
 bool CagExportToStep(const BrepShell *sh, const char *path);
+bool CagExportToStepAp242(const BrepShell *sh, const char *path);
 bool CagVerifyStepWatertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep);
+bool CagVerifyStepFileX64(const char *path, BrepStepVerifyReport *rep, bool strict = true);
 
 // Verify Cond-1 closed 2-manifold sheet topology via live kernel-verified x86-64 check_sheet_topo
 bool CagVerifyShellSheetsX64(BrepCtx *ctx, const BrepShell *sh);

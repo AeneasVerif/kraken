@@ -8,6 +8,7 @@
 #endif
 #include "brep_tier0_proto.h"
 #include "brep_bsp3d_proto.h"
+#include "brep_step_v2_proto.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -515,7 +516,9 @@ enum {
     BREP_X64_MOD_UV_ARRANGE = 5,
     BREP_X64_MOD_SHELL_EXPORT = 6,
     BREP_X64_MOD_TOPONAME = 7,
-    BREP_X64_MOD_BSP3D = 8
+    BREP_X64_MOD_BSP3D = 8,
+    BREP_X64_MOD_STEP_EXPORT_V2 = 9,
+    BREP_X64_MOD_STEP_VERIFY = 10
 };
 
 enum {
@@ -581,7 +584,13 @@ enum {
     BREP_X64_FN_BSP3D_CHECK_POLY_WF = 50,
     BREP_X64_FN_BSP3D_CLASSIFY_POLY_IN_TREE = 51,
     BREP_X64_FN_BSP3D_FILTER_FACES = 52,
-    BREP_X64_FN_TOTAL = 53
+    /* NativeBRepStepExport v2 + NativeBRepStepVerify (53..57) */
+    BREP_X64_FN_STEP_VALIDATE_VE = 53,
+    BREP_X64_FN_STEP_VALIDATE_TOPO = 54,
+    BREP_X64_FN_STEP_VALIDATE_LOOPS = 55,
+    BREP_X64_FN_STEP_EXPORT_CANONICAL = 56,
+    BREP_X64_FN_STEP_VERIFY_BYTES = 57,
+    BREP_X64_FN_TOTAL = 58
 };
 
 typedef struct {
@@ -593,10 +602,12 @@ typedef struct {
     u64 uv_arrange;
     u64 shell_export;
     u64 toponame;
-    u64 fn_mask;          /* bitmask of distinct verified x86-64 symbols invoked directly live */
-    u32 distinct_fns;     /* popcount(fn_mask) */
+    u64 fn_mask;               /* bitmask of distinct verified x86-64 symbols invoked directly live */
+    u32 distinct_fns;          /* popcount(fn_mask) */
     u32 pad;
-    u64 bsp3d_calls;      /* Live verified NativeBRepBsp3D x86-64 calls */
+    u64 bsp3d_calls;           /* Live verified NativeBRepBsp3D x86-64 calls */
+    u64 step_export_v2_calls;  /* Live verified NativeBRepStepExport v2 x86-64 calls */
+    u64 step_verify_x64_calls; /* Live verified NativeBRepStepVerify x86-64 calls */
 } BrepX64CallStats;
 
 #ifdef BREP_LINK_VERIFIED_X64
@@ -987,7 +998,7 @@ u64  brep_make_hyperboloid_z_nf(BrepShell *sh, BrepNfKind nf_kind,
                                 BrepNfElem r0, BrepNfElem slope,
                                 BrepNfElem r_bot, BrepNfElem r_top);
 
-/* Exact GeomVert-ID-Keyed STEP AP214 Exporter & Disk Round-Trip Watertightness Verifier (T31, 0 epsilon merge!) */
+/* Exact GeomVert-ID-Keyed STEP AP214 Ed.3 / AP242 Exporter & Disk Round-Trip Verifier (T31 + P6-3) */
 typedef struct {
     bool ok;
     u32  n_cartesian_points;
@@ -1002,10 +1013,29 @@ typedef struct {
     u32  n_broken_loops;
     u32  n_collapsed_verts;
     char fail_reason[256];
+    u64  x64_err_code;   /* NativeBRepStepVerify err_code (0 on BREP_OK) */
+    u32  x64_verified;   /* 1 iff live verified x86-64 NativeBRepStepVerify returned BREP_OK */
+    u32  used_export_v2; /* reserved; caller-populated by bridge wrappers (0 from brep_verify_step_*) */
 } BrepStepVerifyReport;
+_Static_assert(offsetof(BrepStepVerifyReport, x64_err_code) == 304, "BrepStepVerifyReport.x64_err_code");
+_Static_assert(sizeof(BrepStepVerifyReport) == 320, "BrepStepVerifyReport must be 320 bytes");
 
+bool brep_fmt_step_real(char *buf, size_t n, double v);
+bool brep_step_make_temp_path(const char *path, char *out, size_t out_sz);
+bool brep_step_v2_export_x64_available(void);
+bool brep_step_v2_verify_x64_available(void);
+void brep_step_v2_global_stats(u64 *export_v2_calls, u64 *verify_x64_calls);
+void brep_step_v2_global_stats_reset(void);
+
+u64  brep_export_step_verified_v2(BrepCtx *ctx, const BrepShell *sh,
+                                  const char *path, const char *product_name, u64 flags);
 u64  brep_export_step(const BrepShell *sh, const char *path);
 u64  brep_export_step_ap214(const BrepShell *sh, const char *path, const char *product_name);
+u64  brep_export_step_ap242(const BrepShell *sh, const char *path, const char *product_name);
+u64  brep_verify_step_bytes_x64(BrepCtx *ctx, const u8 *buf, size_t len,
+                                u64 strict_flags, BrepStepVerifyReport *rep);
+u64  brep_verify_step_file_x64(BrepCtx *ctx, const char *path,
+                               u64 strict_flags, BrepStepVerifyReport *rep);
 u64  brep_verify_step_watertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep);
 
 /* Exact Rigid Transformation (3x3 orthogonal matrix + translation over Q(theta)) */

@@ -52,6 +52,8 @@ LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proo
 LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_nullstellensatz_surface_inclusion_R3_sound
 LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_divrem_ideal_q_R3_sound
 LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_buchberger_incidence_R3_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerCert LeanQbe.T.Examples.Flint.Proofs.gb_check_ideal_mem_wp
+LeanQbe.T.Examples.Flint.Proofs.GroebnerCert LeanQbe.T.Examples.Flint.Proofs.gb_check_ideal_mem_complex_zero_sound
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_check_root_sound_ball
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.exact_semialg_list_of_univariate_elim
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_completeness_of_rouillier_xgcd

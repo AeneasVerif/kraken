@@ -133,7 +133,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   [(("kitten_init", [i64, i32], []), 48),
    (("cec_fill_gate_lits", [i64, i64, i32, i64], []), 0),
    (("kitten_add_clause", [i64, i64, i32], [.bool]), 16),
-   (("kitten_solve", [i64, i64], [i64]), 336)]
+   (("kitten_solve", [i64, i64], [i64]), 304)]
 
 @[expose] def hint_cec_cone_dimacs_bytes : armIsa.Hints := _decH #[
   "Y150090600091K1K1S1Q1A07503C0I0I0C0C2606003B0B0I0B0039090C09051K1K0K1K1K0K1K0B1K091K0K",
@@ -161,7 +161,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_cec_cone_refute_kissat : List (SigEntry × Nat) :=
   [(("cec_cone_dimacs_bytes", [i64, i32, i32, i32, i32], [i64]), 128),
    (("cec_write_cone_dimacs", [i64, i32, i32, i32, i32], [i64]), 160),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1600),
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1664),
    (("cec_init_kitten", [i64], [.bool]), 256)]
 
 @[expose] def hint_cec_cone_refute : armIsa.Hints := _decH #[
@@ -169,8 +169,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "030420510YW00mYWW00nee90eWW40///+zle1000152543600"]
 @[expose] def ext_cec_cone_refute : List (SigEntry × Nat) :=
   [(("cec_assign_cone_vars", [i64, i32, i32, i32], [.bool, i32]), 80),
-   (("cec_cone_refute_kitten", [i64, i32, i32, i32, i32, i64], [.bool]), 448),
-   (("cec_cone_refute_kissat", [i64, i32, i32, i32, i32], [.bool]), 1664),
+   (("cec_cone_refute_kitten", [i64, i32, i32, i32, i32, i64], [.bool]), 416),
+   (("cec_cone_refute_kissat", [i64, i32, i32, i32, i32], [.bool]), 1728),
    (("cec_clear_local", [i64, i32], []), 0)]
 
 @[expose] def hint_cec_check_equiv_sat : armIsa.Hints := _decH #[
@@ -179,7 +179,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_cec_check_equiv_sat : List (SigEntry × Nat) :=
   [(("cec_subst_lit", [i64, i32], [i32]), 0),
    (("cec_read_cone", [i64, i32], [.bool]), 80),
-   (("cec_cone_refute", [i64, i32, i32, i32, i64], [.bool]), 1728)]
+   (("cec_cone_refute", [i64, i32, i32, i32, i64], [.bool]), 1792)]
 
 @[expose] def hint_cec_fold_miter_xor : armIsa.Hints := _decH #[
   "E2K1B100759040409093E1E0602033001L00110000000034A8B6K2L63023402021I2061020D1320E12E6B6",
@@ -194,7 +194,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_cec_check_output_sat : List (SigEntry × Nat) :=
   [(("cec_fold_miter_xor", [i64], [i32]), 176),
    (("cec_read_cone", [i64, i32], [.bool]), 80),
-   (("cec_cone_refute", [i64, i32, i32, i32, i64], [.bool]), 1728)]
+   (("cec_cone_refute", [i64, i32, i32, i32, i64], [.bool]), 1792)]
 
 @[expose] def hint_cec_sim_cut_word : armIsa.Hints := _decH #[
   "A2E0E0E0E0E0E0002170010010001001C6mW0000XgL0yW00/zyW10000000"]
@@ -292,9 +292,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_cec_exec_hint_op : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
    (("cec_check_cex_pi", [i64, i32], [.bool]), 96),
-   (("cec_check_output_sat", [i64, i32], [.bool]), 1760),
+   (("cec_check_output_sat", [i64, i32], [.bool]), 1824),
    (("cec_check_equiv_sim", [i64, i32, i32, i32, i32, i32], [.bool]), 240),
-   (("cec_check_equiv_sat", [i64, i32, i32, i32, i32], [.bool]), 1792),
+   (("cec_check_equiv_sat", [i64, i32, i32, i32, i32], [.bool]), 1856),
    (("cec_strash_step", [i64, i32], [.bool]), 128)]
 
 @[expose] def hint_cec_check_empty_hints : armIsa.Hints := _decH #[
@@ -305,7 +305,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_cec_check_empty_hints : List (SigEntry × Nat) :=
   [(("cec_strash_step", [i64, i32], [.bool]), 128),
    (("cec_fold_miter_xor", [i64], [i32]), 176),
-   (("cec_cone_refute", [i64, i32, i32, i32, i64], [.bool]), 1728)]
+   (("cec_cone_refute", [i64, i32, i32, i32, i64], [.bool]), 1792)]
 
 @[expose] def hint_cec_init_ctx : armIsa.Hints := _decH #[
   "D6E0E031702080D089E0E0I08573001A00100000000614A010001020210reaWbeXgrgmY00eWWWWWWeWWWWW",
@@ -319,13 +319,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "H20120E10072602031002071007100700104001000100000000114A01000014A1610111020211F6XYYWWY5",
   "0eeW00emaWeG000Z/tk/n/kV000022500"]
 @[expose] def ext_cec_run_ctx : List (SigEntry × Nat) :=
-  [(("cec_exec_hint_op", [i64], [.bool]), 1856),
-   (("cec_check_empty_hints", [i64], [.bool]), 1744)]
+  [(("cec_exec_hint_op", [i64], [.bool]), 1920),
+   (("cec_check_empty_hints", [i64], [.bool]), 1808)]
 
 @[expose] def hint_cec_check_bytes : armIsa.Hints := _decH #["17E1001000100000002000ZR0000000"]
 @[expose] def ext_cec_check_bytes : List (SigEntry × Nat) :=
   [(("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 272),
-   (("cec_run_ctx", [i64], [i64]), 1888)]
+   (("cec_run_ctx", [i64], [i64]), 1952)]
 
 @[expose] def hints : List armIsa.Hints := [hint_cec_rd32, hint_cec_rd32_at, hint_cec_next_u32,
     hint_cec_hint_u32, hint_cec_subst_lit, hint_cec_read_cone, hint_cec_mk_and,
@@ -346,12 +346,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("kitten_max_vars", [i64], [i64]), 0),
    (("kitten_init", [i64, i32], []), 48),
    (("kitten_add_clause", [i64, i64, i32], [.bool]), 16),
-   (("kitten_solve", [i64, i64], [i64]), 336),
+   (("kitten_solve", [i64, i64], [i64]), 304),
    (("bv_dec_len", [i32], [i64]), 0),
    (("bv_lit_bytes", [i32], [i64]), 16),
    (("bv_write_dimacs_hdr", [i64, i32, i32], [i64]), 48),
    (("bv_write_lit", [i64, i32], [i64]), 48),
    (("bv_write_clause_end", [i64], [i64]), 0),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1600)]
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1664)]
 
 end LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Core

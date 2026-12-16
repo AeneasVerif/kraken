@@ -778,7 +778,7 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
             self.assertFalse(info["verified_x64_active"])
             return
         self.assertTrue(info["verified_x64_active"], f"Expected verified x86-64 active: {info}")
-        self.assertEqual(info["verified_x64_active_mask"], 127)
+        self.assertEqual(info["verified_x64_active_mask"], 255)
         for img in (
             "pure_gpr_full",
             "constraints_solve",
@@ -787,6 +787,7 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
             "slvs1_krawczyk",
             "rur_nfp",
             "slvs2_krawczyk",
+            "step_verify",
         ):
             self.assertTrue(info["verified_x64_images"][img], f"Missing verified image {img}")
 
@@ -801,8 +802,32 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
         self.assertIn(b"ISO-10303-21;", canon_step)
         self.assertIn(b"CLOSED_SHELL", canon_step)
         self.assertIn(b"END-ISO-10303-21;", canon_step)
-        _, srep = diff.export_step_bytes()
+        step214_bytes, srep = diff.export_step_bytes(schema="ap214")
         self.assertTrue(srep.ok)
+        self.assertTrue(srep.step_verified_x64)
+        self.assertTrue(srep.step_export_v2_used)
+        self.assertEqual(srep.schema, "ap214")
+        self.assertIn(b"AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }", step214_bytes)
+        step242_bytes, srep242 = diff.export_step_bytes(schema="ap242")
+        self.assertTrue(srep242.ok)
+        self.assertTrue(srep242.step_verified_x64)
+        self.assertTrue(srep242.step_export_v2_used)
+        self.assertEqual(srep242.schema, "ap242")
+        self.assertIn(
+            b"AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }",
+            step242_bytes,
+        )
+        # Verify on-disk strict NativeBRepStepVerify accepts valid and rejects tampered STEP
+        with tempfile.TemporaryDirectory() as td:
+            good_p = Path(td) / "good_ap242.step"
+            good_p.write_bytes(step242_bytes)
+            v_ok = pq.verify_step_file_x64(good_p, strict=True)
+            self.assertTrue(v_ok.ok and v_ok.step_verified_x64 and v_ok.x64_err_code == 0)
+            bad_p = Path(td) / "bad_eof.step"
+            bad_p.write_bytes(step242_bytes.replace(b"END-ISO-10303-21;\n", b""))
+            v_bad = pq.verify_step_file_x64(bad_p, strict=True)
+            self.assertFalse(v_bad.ok)
+            self.assertNotEqual(v_bad.x64_err_code, 0)
         diff.close()
         box_b.close()
         box_a.close()
@@ -900,10 +925,12 @@ class TestVerifiedX64LiveWiring(unittest.TestCase):
         self.assertAlmostEqual(bac[3], math.acos(0.5), places=12)
 
         stats = pq.verified_x64_stats()
-        self.assertEqual(stats["active_mask"], 127)
+        self.assertEqual(stats["active_mask"], 255)
         self.assertGreater(stats["pure_gpr_full"]["distinct_syms"], 0)
         self.assertGreater(stats["constraints_solve"]["distinct_syms"], 0)
         self.assertEqual(stats["step_export"]["distinct_syms"], 4)
+        self.assertTrue(stats["step_verify"]["active"])
+        self.assertGreater(stats["step_verify"]["calls"], 0)
         self.assertEqual(stats["validmap2d_cert"]["distinct_syms"], 3)
         self.assertEqual(stats["slvs1_krawczyk"]["distinct_syms"], 3)
         self.assertEqual(stats["slvs2_krawczyk"]["distinct_syms"], 6)
@@ -1227,6 +1254,9 @@ class TestV03Workplane3DAndMultiPartAssembly(unittest.TestCase):
             reps = asm.export_step(step_asm)
             self.assertEqual(len(reps), 2)
             self.assertTrue(all(r.ok for r in reps))
+            if pq.backend_info()["verified_x64_images"].get("step_verify"):
+                v_asm = pq.verify_step_file_x64(step_asm, strict=True)
+                self.assertTrue(v_asm.ok and v_asm.step_verified_x64 and v_asm.x64_err_code == 0)
         # P2-5: Assembly clones pose=None parts, so caller-owned `flange` stays alive until caller closes it.
         try:
             self.assertGreater(flange.stats().n_faces, 0)

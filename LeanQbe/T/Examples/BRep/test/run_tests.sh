@@ -101,35 +101,55 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror \
   -o "$BUILD_DIR/verified_bsp3d_test"
 "$BUILD_DIR/verified_bsp3d_test"
 
+echo "=== 2e. Emitting & running Track S1 + Phase 6 P6-3 verified STEP v2 x86-64 images (13 export + 8 verify symbols) ==="
+STEP_EXP_S="$BUILD_DIR/verified_brep_step_export_x64.S"
+STEP_EXP_O="$BUILD_DIR/verified_brep_step_export_x64.o"
+STEP_VER_S="$BUILD_DIR/verified_brep_step_verify_x64.S"
+STEP_VER_O="$BUILD_DIR/verified_brep_step_verify_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$STEP_EXP_S")
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$STEP_VER_S")
+gcc -c "$STEP_EXP_S" -o "$STEP_EXP_O"
+gcc -c "$STEP_VER_S" -o "$STEP_VER_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror \
+  "$SCRIPT_DIR/test_verified_step_export.c" "$STEP_EXP_O" \
+  -o "$BUILD_DIR/test_verified_step_export"
+"$BUILD_DIR/test_verified_step_export"
+gcc -std=c11 -O3 -Wall -Wextra -Werror \
+  "$SCRIPT_DIR/verified_step_verify_test.c" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_step_verify_test"
+"$BUILD_DIR/verified_step_verify_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
-make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
+make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
+  STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
 "$BUILD_DIR/freecad_adapter_test"
 
 echo "=== 4. Running T25 8-thread deterministic stress test (live verified x86-64) ==="
 make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" all
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_BSP3D \
-  -I"$BREP_ROOT/runtime" \
+  -DBREP_LINK_VERIFIED_X64_STEP_V2 -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/t25_mt_stress.c" "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" \
+  "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/t25_mt_stress" -lpthread -lm
 "$BUILD_DIR/t25_mt_stress"
 
 echo "=== 4a. Running Track G2+G6 live UV/BVH + NativeBRepBsp3D fast-path & face-side witness suites ==="
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_CERTS \
   -DBREP_LINK_VERIFIED_X64_DCEL2D -DBREP_LINK_VERIFIED_X64_BEZIER -DBREP_LINK_VERIFIED_X64_BSP3D \
-  -I"$BREP_ROOT/runtime" \
+  -DBREP_LINK_VERIFIED_X64_STEP_V2 -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/verified_live_uv_bvh_test.c" "$BREP_ROOT/runtime/brep_exact_core.c" \
   "$BREP_ROOT/runtime/brep_freeform.c" "$BREP_ROOT/runtime/brep_profiles.c" \
   "$BREP_ROOT/runtime/brep_minkowski.c" \
-  "$PURE_O" "$DCEL_O" "$BEZ_O" "$BSP3D_O" \
+  "$PURE_O" "$DCEL_O" "$BEZ_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/verified_live_uv_bvh_test" -lm
 "$BUILD_DIR/verified_live_uv_bvh_test"
 
 mkdir -p "$BUILD_DIR/g6_step"
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 \
   -DBREP_LINK_VERIFIED_X64_DCEL2D -DBREP_LINK_VERIFIED_X64_BEZIER -DBREP_LINK_VERIFIED_X64_BSP3D \
-  -I"$BREP_ROOT/runtime" \
+  -DBREP_LINK_VERIFIED_X64_STEP_V2 -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/verified_g6_bsp3d_rays_test.c" "$BREP_ROOT/runtime/brep_exact_core.c" \
-  "$PURE_O" "$DCEL_O" "$BEZ_O" "$BSP3D_O" \
+  "$PURE_O" "$DCEL_O" "$BEZ_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/verified_g6_bsp3d_rays_test" -lm
 "$BUILD_DIR/verified_g6_bsp3d_rays_test" --step-dir "$BUILD_DIR/g6_step"
 if command -v freecadcmd >/dev/null 2>&1; then
@@ -137,18 +157,33 @@ if command -v freecadcmd >/dev/null 2>&1; then
     freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py"
 fi
 
+echo "=== 4a2. Running Phase 6 P6-3 live verified STEP v2 end-to-end suite (AP214 Ed.3 + AP242 + tamper + FreeCAD) ==="
+mkdir -p "$BUILD_DIR/p6_3_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_CERTS \
+  -DBREP_LINK_VERIFIED_X64_BSP3D -DBREP_LINK_VERIFIED_X64_STEP_V2 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_step_v2_e2e_test.c" "$BUILD_DIR/brep_exact_core.o" \
+  "$BUILD_DIR/brep_profiles.o" "$BUILD_DIR/brep_minkowski.o" "$BUILD_DIR/brep_freeform.o" \
+  "$PURE_O" "$BEZ_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_step_v2_e2e_test" -lm
+"$BUILD_DIR/verified_step_v2_e2e_test" --step-dir "$BUILD_DIR/p6_3_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/p6_3_step/manifest.json"
+fi
+
 echo "=== 4b. Running brep_profiles exact Arc2D/Revolve/Array/Mirror suite (live verified x86-64) ==="
-gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
+  -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/brep_profiles_test.c" "$BUILD_DIR/brep_profiles.o" \
-  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/brep_profiles_test" -lm
 "$BUILD_DIR/brep_profiles_test"
 
 echo "=== 4c. Running brep_minkowski exact rounding/filleting/shelling suite (live verified x86-64) ==="
 mkdir -p "$BUILD_DIR/minkowski_step"
-gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
+  -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/brep_minkowski_test.c" "$BUILD_DIR/brep_minkowski.o" \
-  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/brep_minkowski_test" -lm
 "$BUILD_DIR/brep_minkowski_test" --step-dir "$BUILD_DIR/minkowski_step"
 if command -v freecadcmd >/dev/null 2>&1; then
@@ -157,9 +192,10 @@ fi
 
 echo "=== 4c2. Running 4-part 3D-printed assembly benchmark (40 features, live verified x86-64) ==="
 mkdir -p "$BUILD_DIR/assembly4_step"
-gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
+  -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/brep_4part_assembly_test.c" "$BUILD_DIR/brep_profiles.o" "$BUILD_DIR/brep_minkowski.o" \
-  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
   -o "$BUILD_DIR/brep_4part_assembly_test" -lm
 "$BUILD_DIR/brep_4part_assembly_test" --step-dir "$BUILD_DIR/assembly4_step"
 if command -v freecadcmd >/dev/null 2>&1; then
@@ -167,13 +203,14 @@ if command -v freecadcmd >/dev/null 2>&1; then
 fi
 
 echo "=== 4d. Running standalone SolveSpace R05-R08 + R03 torture suite (live verified x86-64) ==="
-make -C "$BREP_ROOT/adapters/solvespace" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" r05_r08_test
+make -C "$BREP_ROOT/adapters/solvespace" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
+  STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" r05_r08_test
 "$BUILD_DIR/solvespace_r05_r08_test" --step-dir "$BUILD_DIR/r05_r08_step"
 
 if [ -n "${SOLVESPACE_DIR:-}" ]; then
   echo "=== 5. Running SolveSpace head-to-head A/B suite (SOLVESPACE_DIR=$SOLVESPACE_DIR) ==="
   make -C "$BREP_ROOT/adapters/solvespace" SOLVESPACE_DIR="$SOLVESPACE_DIR" \
-    BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
+    BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
   "$BUILD_DIR/srf_ab_benchmark"
 else
   echo "=== 5. SolveSpace suite skipped (set SOLVESPACE_DIR=/path/to/solvespace to run) ==="
@@ -182,7 +219,8 @@ fi
 if [ -n "${DUNE3D_DIR:-}" ]; then
   echo "=== 6. Running Dune 3D SolidModelVerified suite (DUNE3D_DIR=$DUNE3D_DIR) ==="
   make -C "$BREP_ROOT/adapters/dune3d" DUNE3D_DIR="$DUNE3D_DIR" \
-    BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" all
+    BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" BEZIER_X64_OBJ="$BEZ_O" \
+    STEP_EXPORT_X64_OBJ="$STEP_EXP_O" STEP_VERIFY_X64_OBJ="$STEP_VER_O" all
   "$BUILD_DIR/dune3d_verified_bench"
 else
   echo "=== 6. Dune 3D suite skipped (set DUNE3D_DIR=/path/to/dune3d to run) ==="

@@ -83,18 +83,20 @@ def siliconStepOfElabWireW {In Out : QType} {nFF : Nat}
 /-- Identity canonical PI literal map `k ↦ 2 * (k + 1)` (`0` PI ties). -/
 def idPiLit (k : Nat) : UInt32 := UInt32.ofNat (2 * (k + 1))
 
-/-- Depth-bounded binary-split checker that every entry `u < n` in `p : PackedPerm16k` is `< lim`.
--/
-def checkPackedLtAux (p : PackedPerm16k) (lim : Nat) : Nat → Nat → Bool
-  | _, 0 => true
-  | lo, 1 => Nat.blt (p.get lo) lim
-  | lo, len + 2 =>
+/-- Depth-bounded structurally recursive binary-split checker (`fuel = 16` covers up to `65,536`
+entries with zero `_unsafe_rec`) that every entry `u < n` in `p : PackedPerm16k` is `< lim`. -/
+def checkPackedLtAux (p : PackedPerm16k) (lim : Nat) : Nat → Nat → Nat → Bool
+  | _, _, 0 => true
+  | _, lo, 1 => Nat.blt (p.get lo) lim
+  | 0, _, _ + 2 => false
+  | fuel + 1, lo, len + 2 =>
     let half := (len + 2) / 2
-    checkPackedLtAux p lim lo half && checkPackedLtAux p lim (lo + half) (len + 2 - half)
+    checkPackedLtAux p lim fuel lo half &&
+      checkPackedLtAux p lim fuel (lo + half) (len + 2 - half)
 
 /-- Top-level `O(n)` / depth `O(log n)` bounds check `∀ u < n, p.get u < lim`. -/
 def checkPackedLt (n lim : Nat) (p : PackedPerm16k) : Bool :=
-  checkPackedLtAux p lim 0 n
+  checkPackedLtAux p lim 16 0 n
 
 /-- Canonical `MWW1` root-state valuation environment for projected (`nFF ≤ State.size`) netlists.
 -/
@@ -114,25 +116,26 @@ end
 public section
 
 private theorem checkPackedLtAux_sound (p : PackedPerm16k) (lim : Nat) :
-    ∀ (len lo : Nat), checkPackedLtAux p lim lo len = true →
+    ∀ (fuel lo len : Nat), checkPackedLtAux p lim fuel lo len = true →
       ∀ u, lo ≤ u → u < lo + len → p.get u < lim
-  | 0, _, _, _, hlo, hhi => by omega
-  | 1, lo, h, u, hlo, hhi => by
+  | _, _, 0, _, _, hlo, hhi => by omega
+  | _, lo, 1, h, u, hlo, hhi => by
     have hu : u = lo := by omega
     subst hu
     simpa [checkPackedLtAux, Nat.blt_eq] using h
-  | len + 2, lo, h, u, hlo, hhi => by
+  | 0, _, _ + 2, h, _, _, _ => by cases h
+  | fuel + 1, lo, len + 2, h, u, hlo, hhi => by
     unfold checkPackedLtAux at h
     simp only [Bool.and_eq_true] at h
     let half := (len + 2) / 2
     by_cases hlt : u < lo + half
-    · exact checkPackedLtAux_sound p lim half lo h.1 u hlo hlt
-    · exact checkPackedLtAux_sound p lim (len + 2 - half) (lo + half) h.2 u
+    · exact checkPackedLtAux_sound p lim fuel lo half h.1 u hlo hlt
+    · exact checkPackedLtAux_sound p lim fuel (lo + half) (len + 2 - half) h.2 u
         (by omega) (by omega)
 
 theorem checkPackedLt_sound {n lim : Nat} {p : PackedPerm16k}
     (h : checkPackedLt n lim p = true) (u : Fin n) : p.get u.val < lim :=
-  checkPackedLtAux_sound p lim n 0 h u.val (Nat.zero_le _) (by simp)
+  checkPackedLtAux_sound p lim 16 0 n h u.val (Nat.zero_le _) (by simp)
 
 /-- Extract `Fin nFF → Fin lim` from a checked `PackedPerm16k`. -/
 @[expose] def packedProjFn {nFF lim : Nat} {p : PackedPerm16k}
@@ -687,9 +690,14 @@ theorem oss_mutant_nonequiv_linked
     hPre hMO0 hPost hSpMut hPreLen (by omega)
   exact ⟨hNonEq, hLenEq, by rw [hRdMut, hRdOrig, hFlip]⟩
 
-#assert_std3 oss_zero_gap_bijective_live
-#assert_std3 oss_zero_gap_projected_live
-#assert_std3 oss_mutant_nonequiv_linked
+run_meta do
+  let p1 ← mkAppM ``And.intro
+    #[mkConst ``oss_zero_gap_bijective_live, mkConst ``oss_zero_gap_projected_live]
+  let prf ← mkAppM ``And.intro #[p1, mkConst ``oss_mutant_nonequiv_linked]
+  let bNm := `Bao1xOssBusNetlist.OssBusZeroGap._std3_bundle
+  Lean.addDecl <| .thmDecl
+    { name := bNm, levelParams := [], type := ← inferType prf, value := prf }
+  JitCecCore.auditStd3PlusNativeObs [bNm] 0 (some 0)
 
 end
 

@@ -116,6 +116,10 @@ HUB_DOCSTRINGS: dict[str, str] = {
         "/-!\nSubsystem hub re-exporting arch-free verified NumOpt modules\n"
         "(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*` and `Arm64.*`).\n-/"
     ),
+    "LeanQbe.T.Examples.Quartz.Hub": (
+        "/-!\nSubsystem hub re-exporting arch-free verified Quartz HDL, Bao1x,\n"
+        "TinySilicon, and QuartzSim modules (`LeanQbe.T.Examples.Quartz.*`).\n-/"
+    ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
         "/-!\nSubsystem hub re-exporting Kissat Src, Proof, Ref, Build, "
         "Dimacs,\nSolver, and ExportCnf modules.\n-/"
@@ -532,6 +536,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.Examples.Flint.Hub"
     if mod.startswith("LeanQbe.T.Examples.NumOpt."):
         return "LeanQbe.T.Examples.NumOpt.Hub"
+    if mod.startswith("LeanQbe.T.Examples.Quartz."):
+        return "LeanQbe.T.Examples.Quartz.Hub"
     if mod.startswith("LeanQbe.T.Examples."):
         return "LeanQbe.T.Examples.Hub"
     if mod.startswith("LeanQbe.T.Bootstrap0."):

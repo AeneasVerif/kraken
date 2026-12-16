@@ -1942,10 +1942,12 @@ private def verifyIRRecompileBatch (label : String) (qEnv : Environment)
             if let some uv := (env.find? u).bind (·.value?) then
               for x in uv.getUsedConstants do if !cVis.contains x then cStk := cStk.push x
         if added then runOne ceS {} else return false
-      let sm0 := Lean.Compiler.LCNF.compiler.small.set {} 0
-      let res ← (if isLoc then (runOne ce {}) <||> (runOne ce sm0) <||> runWithSums
-        else (runOne ce {}) <||> (getCeMask >>= (runOne · {})) <||> (runOne ce sm0) <||>
-          (getCeMask >>= (runOne · sm0)) <||> runWithSums : IO Bool).toBaseIO
+      let ec0 := Lean.Compiler.LCNF.compiler.extract_closed.set {} false
+      let ru0 := Lean.Compiler.LCNF.compiler.reuse.set {} false
+      let oL : Array Options := #[{}, ec0, ru0, Lean.Compiler.LCNF.compiler.reuse.set ec0 false,
+        Lean.Compiler.LCNF.compiler.small.set {} 0]
+      let res ← (if isLoc then oL.anyM (runOne ce) <||> runWithSums else oL.anyM (runOne ce) <||>
+        (getCeMask >>= fun m => oL.anyM (runOne m)) <||> runWithSums : IO Bool).toBaseIO
       match res with
       | .ok true => return none
       | .ok false => return some s!"{label}: @[csimp] / baked IR mismatch on {c}"

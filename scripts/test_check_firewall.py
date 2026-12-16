@@ -263,6 +263,7 @@ class TestPurityFirewalls(unittest.TestCase):
             "Kissat",
             "Arisca",
             "Bitblast",
+            "BoringSsl",
             "LeanLCNF/Runtime",
             "LratBytes",
             "Cec",

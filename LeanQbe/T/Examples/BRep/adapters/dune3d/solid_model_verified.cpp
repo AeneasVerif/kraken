@@ -742,4 +742,11 @@ bool SolidModelVerified::export_step(const std::filesystem::path &path, const ch
     return brep_common::export_step_ap214(&m_shell_acc, path.c_str(), part_name) == BREP_OK;
 }
 
+bool SolidModelVerified::export_step_ap242(const std::filesystem::path &path, const char *part_name) const
+{
+    if (!m_has_acc)
+        return false;
+    return brep_common::export_step_ap242(&m_shell_acc, path.c_str(), part_name) == BREP_OK;
+}
+
 } // namespace dune3d

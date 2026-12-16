@@ -189,7 +189,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "93A1G1J1A0D0D04090J2001000100000000164300313496062606K000Ya10m00Z/vtT000226A00"]
 @[expose] def ext_cec_check_aiger_pair : List (SigEntry × Nat) :=
   [(("cec_build_aiger_step_miter", [i64], [i64]), 144),
-   (("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 1904)]
+   (("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 1968)]
 
 @[expose] def hints : List armIsa.Hints := [hint_fd_rd32, hint_fd_wr32, hint_fd_rd32_at,
     hint_fd_pch, hint_fd_pnum, hint_fd_pvarint, hint_fd_parse_aig_hdr, hint_fd_remap_gold_lit,
@@ -199,6 +199,6 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
     hint_cec_check_aiger_pair]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 1904)]
+  [(("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 1968)]
 
 end LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.FrontDoor

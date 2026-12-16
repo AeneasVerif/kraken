@@ -53,7 +53,7 @@ open CertKit (wp_ofMod_of_env buf1Dom_spec list_replicate_add ba_append_rep_size
 
 /-! ## 1. Verified Units & Interpreter Realizations -/
 
-/-- Verified QBE module bundle covering all 28 `cborModule` C0 functions (`≤ std3`). -/
+/-- Verified QBE module bundle covering all 26 `cborModule` C0 functions (`≤ std3`). -/
 def cborUnit : QbeUnit :=
   ⟨cborModule, cborEnv, cborModule_ok⟩
 
@@ -90,25 +90,31 @@ def jsonStatsOutBytes : Nat := 24
 abbrev cjBuf1Dom (abi : NativeAbi) (extra : List UInt8 → Bool := fun _ => true) : NativeDom :=
   CertKit.buf1Dom abi extra
 
+/-- Shared 1-input + 1-scratch + 1-immediate ABI (avoids cross-decl closed-term aliasing). -/
+def cjIn1Scr1ImmAbi (imm : UInt64) (dstCap : Nat) : NativeAbi :=
+  NativeAbi.ofArgs
+    #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0, .imm imm]
+    #[dstCap] #[(0, dstCap)]
+
+/-- Shared 1-input + 1-scratch return-code ABI (avoids cross-decl closed-term aliasing). -/
+def cjIn1Scr1RcAbi (workCap : Nat) : NativeAbi :=
+  NativeAbi.ofArgs #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0] #[workCap] #[]
+
 /-- Native ABI for `cbor_encode_bytes(src, src_len, dst, dst_cap, is_text)`. -/
 def cborEncodeAbi (isText : Bool) (dstCap : Nat := defaultCborCap) : NativeAbi :=
-  NativeAbi.ofArgs
-    #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0, .imm (if isText then 1 else 0)]
-    #[dstCap] #[(0, dstCap)]
+  cjIn1Scr1ImmAbi (if isText then 1 else 0) dstCap
 
 /-- Native ABI for `cbor_decode_bytes(src, src_len, dst, dst_cap, expected_mt)`. -/
 def cborDecodeAbi (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) : NativeAbi :=
-  NativeAbi.ofArgs
-    #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0, .imm expectedMt]
-    #[dstCap] #[(0, dstCap)]
+  cjIn1Scr1ImmAbi expectedMt dstCap
 
 /-- Native ABI for `cbor_validate_det(src, src_len, work, work_cap)`. -/
 def cborValidateDetAbi (workCap : Nat := cborWorkDetBytes) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0] #[workCap] #[]
+  cjIn1Scr1RcAbi workCap
 
 /-- Native ABI for `json_validate_bytes(buf, len, work, work_cap)`. -/
 def jsonValidateAbi (workCap : Nat := jsonWorkBytes) : NativeAbi :=
-  NativeAbi.ofArgs #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0] #[workCap] #[]
+  cjIn1Scr1RcAbi workCap
 
 /-- Native ABI for `json_scan_stats(buf, len, work, work_cap, out_stats)`. -/
 def jsonScanStatsAbi (workCap : Nat := jsonWorkBytes) : NativeAbi :=
@@ -201,19 +207,23 @@ private theorem cborHeadBytes_len_le9 (mt val : Nat) : (cborHeadBytes mt val).le
 
 private theorem cborEncodeAbi_wf (isText : Bool) (dstCap : Nat) :
     (cborEncodeAbi isText dstCap).wellFormed 1 = true := by
-  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborEncodeAbi, NativeAbi.ofArgs]
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborEncodeAbi, cjIn1Scr1ImmAbi,
+    NativeAbi.ofArgs]
 
 private theorem cborDecodeAbi_wf (expectedMt : UInt64) (dstCap : Nat) :
     (cborDecodeAbi expectedMt dstCap).wellFormed 1 = true := by
-  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborDecodeAbi, NativeAbi.ofArgs]
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborDecodeAbi, cjIn1Scr1ImmAbi,
+    NativeAbi.ofArgs]
 
 private theorem cborValidateDetAbi_wf (workCap : Nat) :
     (cborValidateDetAbi workCap).wellFormed 1 = true := by
-  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborValidateDetAbi, NativeAbi.ofArgs]
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cborValidateDetAbi, cjIn1Scr1RcAbi,
+    NativeAbi.ofArgs]
 
 private theorem jsonValidateAbi_wf (workCap : Nat) :
     (jsonValidateAbi workCap).wellFormed 1 = true := by
-  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, jsonValidateAbi, NativeAbi.ofArgs]
+  simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, jsonValidateAbi, cjIn1Scr1RcAbi,
+    NativeAbi.ofArgs]
 
 private theorem jsonScanStatsAbi_wf (workCap : Nat) :
     (jsonScanStatsAbi workCap).wellFormed 1 = true := by
@@ -608,6 +618,95 @@ theorem cbor_roundtrip_real {semE semD : NativeSem}
   rw [ite_eq_left hdc] at hpostD
   exact ⟨obsD, hretD, hpostD.1, by simp [hoD], by simpa [hoD] using hpostD.2⟩
 
+/-- End-to-end equivalence linking any realized native/interpreter `cbor_validate_det` return
+code directly to the depth-bounded declarative RFC 8949 §4.2.1 grammar `CborDetItemD` (`≤ std3`). -/
+theorem real_cborValidateDet_iff_CborDetItemD {sem : NativeSem}
+    (R : Realization sem cborUnit) (hfn : "cbor_validate_det" ∈ R.exports)
+    {workCap : Nat} {bs : List UInt8} (hlen : bs.length + workCap ≤ maxNativeArenaBytes)
+    {obs : NativeObs}
+    (hret : R.image.Returns sem "cbor_validate_det" (cborValidateDetAbi workCap) #[bs] obs) :
+    obs.rc = 1#64 ↔ CborDetItemD (workCap / 40) bs bs.length := by
+  have hdom : (cborValidateDetProc workCap).dom #[bs] = true :=
+    cjBuf1Dom_of (abi := cborValidateDetAbi workCap) (extra := fun _ => true)
+      (cborValidateDetAbi_wf workCap)
+      (by change bs.length + [workCap].sum ≤ maxNativeArenaBytes; simpa using hlen) rfl
+  obtain ⟨bs', h1, hrc, _⟩ := NativeProc.post_of_returns
+    (R.returns (P := cborValidateDetProc workCap) (ins := #[bs]) hfn hdom hret)
+  have heq : bs = bs' := by simpa using h1
+  subst heq
+  rw [hrc, ← cborValidDetDepth_iff_CborDetItemD (workCap / 40) bs]
+  cases cborValidDetDepth (workCap / 40) bs <;> decide
+
+/-- Soundness linking any realized `cbor_validate_det` acceptance (`obs.rc = 1#64`) directly
+to the declarative RFC 8949 §4.2.1 grammar `CborDetItem` (`≤ std3`). -/
+theorem real_cborValidateDet_sound_CborDetItem {sem : NativeSem}
+    (R : Realization sem cborUnit) (hfn : "cbor_validate_det" ∈ R.exports)
+    {workCap : Nat} {bs : List UInt8} (hlen : bs.length + workCap ≤ maxNativeArenaBytes)
+    {obs : NativeObs}
+    (hret : R.image.Returns sem "cbor_validate_det" (cborValidateDetAbi workCap) #[bs] obs)
+    (hok : obs.rc = 1#64) :
+    CborDetItem bs bs.length :=
+  ((real_cborValidateDet_iff_CborDetItemD R hfn hlen hret).mp hok).toItem
+
+/-- End-to-end equivalence linking any realized native/interpreter `json_validate_bytes` return
+code directly to the depth-bounded RFC 8259 recursive-descent grammar `jsonGrammarValidDepth`
+(`≤ std3`). -/
+theorem real_jsonValidate_iff_jsonGrammarValidDepth {sem : NativeSem}
+    (R : Realization sem jsonUnit) (hfn : "json_validate_bytes" ∈ R.exports)
+    {workCap : Nat} {bs : List UInt8} (hlen : bs.length + workCap ≤ maxNativeArenaBytes)
+    {obs : NativeObs}
+    (hret : R.image.Returns sem "json_validate_bytes" (jsonValidateAbi workCap) #[bs] obs) :
+    obs.rc = 1#64 ↔ jsonGrammarValidDepth workCap bs = true := by
+  have hdom : (jsonValidateProc workCap).dom #[bs] = true :=
+    cjBuf1Dom_of (abi := jsonValidateAbi workCap) (extra := fun _ => true)
+      (jsonValidateAbi_wf workCap)
+      (by change bs.length + [workCap].sum ≤ maxNativeArenaBytes; simpa using hlen) rfl
+  obtain ⟨bs', h1, hrc, _⟩ := NativeProc.post_of_returns
+    (R.returns (P := jsonValidateProc workCap) (ins := #[bs]) hfn hdom hret)
+  have heq : bs = bs' := by simpa using h1
+  subst heq
+  rw [hrc, ← jsonValidDepth_iff_jsonGrammarValidDepth workCap bs]
+  unfold jsonValidDepth
+  cases (jsonScanStatsSpec workCap bs).isSome <;> decide
+
+/-- Soundness linking any realized `json_validate_bytes` acceptance (`obs.rc = 1#64`) directly
+to the recursive-descent RFC 8259 reference grammar `jsonGrammarValid` (`≤ std3`). -/
+theorem real_jsonValidate_sound_jsonGrammarValid {sem : NativeSem}
+    (R : Realization sem jsonUnit) (hfn : "json_validate_bytes" ∈ R.exports)
+    {workCap : Nat} {bs : List UInt8} (hlen : bs.length + workCap ≤ maxNativeArenaBytes)
+    {obs : NativeObs}
+    (hret : R.image.Returns sem "json_validate_bytes" (jsonValidateAbi workCap) #[bs] obs)
+    (hok : obs.rc = 1#64) :
+    jsonGrammarValid bs = true :=
+  jsonValidDepth_sound (maxCap := workCap)
+    ((jsonValidDepth_iff_jsonGrammarValidDepth workCap bs).mpr
+      ((real_jsonValidate_iff_jsonGrammarValidDepth R hfn hlen hret).mp hok))
+
+/-- Soundness linking any realized `json_scan_stats` acceptance (`obs.rc = 1#64`) directly
+to the recursive-descent RFC 8259 reference grammar `jsonGrammarValid` (`≤ std3`). -/
+theorem real_jsonScanStats_sound_jsonGrammarValid {sem : NativeSem}
+    (R : Realization sem jsonUnit) (hfn : "json_scan_stats" ∈ R.exports)
+    {workCap : Nat} {bs : List UInt8}
+    (hlen : bs.length + (workCap + jsonStatsOutBytes) ≤ maxNativeArenaBytes)
+    {obs : NativeObs}
+    (hret : R.image.Returns sem "json_scan_stats" (jsonScanStatsAbi workCap) #[bs] obs)
+    (hok : obs.rc = 1#64) :
+    jsonGrammarValid bs = true := by
+  have hdom : (jsonScanStatsProc workCap).dom #[bs] = true := by
+    refine cjBuf1Dom_of (abi := jsonScanStatsAbi workCap) (extra := fun _ => true)
+      (jsonScanStatsAbi_wf workCap) ?_ rfl
+    change bs.length + [workCap, jsonStatsOutBytes].sum ≤ maxNativeArenaBytes
+    simpa [Nat.add_assoc] using hlen
+  obtain ⟨bs', _, h1, _, _, hpost⟩ := NativeProc.post_of_returns
+    (R.returns (P := jsonScanStatsProc workCap) (ins := #[bs]) hfn hdom hret)
+  have heq : bs = bs' := by simpa using h1
+  subst heq
+  cases hjs : jsonScanStatsSpec workCap bs with
+  | none =>
+    rw [hjs] at hpost; rw [hpost.1] at hok; cases hok
+  | some stats =>
+    exact jsonScanStatsSpec_sound hjs
+
 end
 
 /-! ## 5. Single-Compile Fused `Pack64` FastInterp Verification (`≤ std3`) -/
@@ -825,6 +924,51 @@ theorem jsonScanStats_specAt (workCap : Nat) :
     dsimp only at hpost ⊢
     rw [List.take_of_length_le (by omega : outBs'.length ≤ 24)] at hpost
     exact ⟨hpost.1, hpost.2 ▸ hload⟩
+
+/-- AVM-level `VerifiedProgAt` for `cbor_encode_bytes` (`ByteArrayLE`-free, `≤ std3`). -/
+theorem cborEncode_progAt {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
+    (isText : Bool) (dstCap : Nat := defaultCborCap) :
+    VerifiedProgAt [i64, i64, i64, i64, i64] cborModule P cbor_encode_bytes
+      (CborEncodeFiPre isText dstCap) (CborEncodeFiPost isText dstCap) :=
+  (cborVerifiedMod hc).progAt cborModule_ok rfl
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile, cborModule, cbor_fns]; simp)
+    (cborEncode_specAt isText dstCap)
+
+/-- AVM-level `VerifiedProgAt` for `cbor_decode_bytes` (`ByteArrayLE`-free, `≤ std3`). -/
+theorem cborDecode_progAt {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
+    (expectedMt : UInt64) (dstCap : Nat := defaultCborCap) :
+    VerifiedProgAt [i64, i64, i64, i64, i64] cborModule P cbor_decode_bytes
+      (CborDecodeFiPre expectedMt dstCap) (CborDecodeFiPost expectedMt dstCap) :=
+  (cborVerifiedMod hc).progAt cborModule_ok rfl
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile, cborModule, cbor_fns]; simp)
+    (cborDecode_specAt expectedMt dstCap)
+
+/-- AVM-level `VerifiedProgAt` for `cbor_validate_det` (`ByteArrayLE`-free, `≤ std3`). -/
+theorem cborValidateDet_progAt {P : Prog} (hc : FastInterp.compile cborModule = .ok P)
+    (workCap : Nat := cborWorkDetBytes) :
+    VerifiedProgAt [i64, i64, i64, i64] cborModule P cbor_validate_det
+      (CborValidateDetFiPre workCap) (CborValidateDetFiPost workCap) :=
+  (cborVerifiedMod hc).progAt cborModule_ok rfl
+    (by dsimp [cborVerifiedMod, VerifiedMod.ofCompile, cborModule, cbor_fns]; simp)
+    (cborValidateDet_specAt workCap)
+
+/-- AVM-level `VerifiedProgAt` for `json_validate_bytes` (`ByteArrayLE`-free, `≤ std3`). -/
+theorem jsonValidate_progAt {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
+    (workCap : Nat := jsonWorkBytes) :
+    VerifiedProgAt [i64, i64, i64, i64] jsonModule P json_validate_bytes
+      (JsonValidateFiPre workCap) (JsonValidateFiPost workCap) :=
+  (jsonVerifiedMod hc).progAt jsonModule_ok rfl
+    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile, jsonModule, json_fns]; simp)
+    (jsonValidate_specAt workCap)
+
+/-- AVM-level `VerifiedProgAt` for `json_scan_stats` (`ByteArrayLE`-free, `≤ std3`). -/
+theorem jsonScanStats_progAt {P : Prog} (hc : FastInterp.compile jsonModule = .ok P)
+    (workCap : Nat := jsonWorkBytes) :
+    VerifiedProgAt [i64, i64, i64, i64, i64] jsonModule P json_scan_stats
+      (JsonScanStatsFiPre workCap) (JsonScanStatsFiPost workCap) :=
+  (jsonVerifiedMod hc).progAt jsonModule_ok rfl
+    (by dsimp [jsonVerifiedMod, VerifiedMod.ofCompile, jsonModule, json_fns]; simp)
+    (jsonScanStats_specAt workCap)
 
 end
 
@@ -1104,6 +1248,45 @@ theorem cbor_fastInterp_roundtrip {P : Prog} (hc : FastInterp.compile cborModule
     rw [cborDecodeFiRun_eq hc pp _ decCap enc hFitD' hDecNe, hmt, hdec]
     dsimp only; rw [ite_eq_left (by simpa using hDecCap)]
 
+/-- End-to-end `Pack64` FastInterp CBOR validation equivalence with `CborDetItemD`. -/
+theorem cborValidateDetFiRun_iff_CborDetItemD {P : Prog}
+    (hc : FastInterp.compile cborModule = .ok P)
+    (pp : PackedProg := cborPackedProg hc) (workCap : Nat := cborWorkDetBytes)
+    (src : ByteArray) (hFit : src.size + workCap < USize.size) :
+    cborValidateDetFiRun hc pp workCap src hFit = 1 ↔
+      CborDetItemD (workCap / 40) src.data.toList src.data.toList.length := by
+  have heq := cborValidateDetFiRun_eq hc pp workCap src hFit
+  rw [← cborValidDetDepth_iff_CborDetItemD (workCap / 40) src.data.toList]
+  constructor
+  · intro h1
+    rw [h1] at heq
+    cases hv : cborValidDetDepth (workCap / 40) src.data.toList
+    · rw [hv] at heq; cases heq
+    · rfl
+  · intro ht
+    rw [ht] at heq
+    exact UInt64.eq_of_toBitVec_eq heq
+
+/-- End-to-end `Pack64` FastInterp JSON validation equivalence with `jsonGrammarValidDepth`. -/
+theorem jsonValidateFiRun_iff_jsonGrammarValidDepth {P : Prog}
+    (hc : FastInterp.compile jsonModule = .ok P) (pp : PackedProg := jsonPackedProg hc)
+    (workCap : Nat := jsonWorkBytes) (src : ByteArray)
+    (hLt : src.size < 2 ^ 64 - 1) (hFit : src.size + workCap < USize.size) :
+    jsonValidateFiRun hc pp workCap src hLt hFit = 1 ↔
+      jsonGrammarValidDepth workCap src.data.toList = true := by
+  have heq := jsonValidateFiRun_eq hc pp workCap src hLt hFit
+  rw [← jsonValidDepth_iff_jsonGrammarValidDepth workCap src.data.toList]
+  unfold jsonValidDepth
+  constructor
+  · intro h1
+    rw [h1] at heq
+    cases hv : (jsonScanStatsSpec workCap src.data.toList).isSome
+    · rw [hv] at heq; cases heq
+    · rfl
+  · intro ht
+    rw [ht] at heq
+    exact UInt64.eq_of_toBitVec_eq heq
+
 end
 
 /-! ## 6. Strict `≤ std3` Axiom Assertions -/
@@ -1111,7 +1294,17 @@ end
 public section
 
 #assert_std3 cborDecodeBytes_cborEncodeBytes
+#assert_std3 cborValidDetDepth_iff_CborDetItemD
+#assert_std3 cborValidDetDepth_sound
+#assert_std3 cborValidDetDepth_complete
+#assert_std3 cborValidDetDepth_complete_of_item
+#assert_std3 cborValidDet_iff_CborDetItem
 #assert_std3 jsonScanStatsSpec_bounds
+#assert_std3 jsonValidDepth_iff_jsonGrammarValidDepth
+#assert_std3 jsonValidDepth_sound
+#assert_std3 jsonScanStatsSpec_sound
+#assert_std3 jsonValidDepth_complete_of_len
+#assert_std3 jsonValid_eq_jsonGrammarValid
 #assert_std3 cborModule_ok
 #assert_std3 jsonModule_ok
 #assert_std3 cbor_encode_decode_roundtrip_wp
@@ -1133,6 +1326,11 @@ public section
 #assert_std3 DualArchCborJsonCert.jsonValidate_cross_arch_eq
 #assert_std3 DualArchCborJsonCert.jsonScanStats_cross_arch_eq
 #assert_std3 cbor_roundtrip_real
+#assert_std3 real_cborValidateDet_iff_CborDetItemD
+#assert_std3 real_cborValidateDet_sound_CborDetItem
+#assert_std3 real_jsonValidate_iff_jsonGrammarValidDepth
+#assert_std3 real_jsonValidate_sound_jsonGrammarValid
+#assert_std3 real_jsonScanStats_sound_jsonGrammarValid
 #assert_std3 cborEncode_specAt
 #assert_std3 cborDecode_specAt
 #assert_std3 cborValidateDet_specAt
@@ -1140,15 +1338,25 @@ public section
 #assert_std3 jsonScanStats_specAt
 #assert_std3 cborVerifiedMod
 #assert_std3 jsonVerifiedMod
+#assert_std3 cborEncode_progAt
+#assert_std3 cborDecode_progAt
+#assert_std3 cborValidateDet_progAt
+#assert_std3 jsonValidate_progAt
+#assert_std3 jsonScanStats_progAt
 
+-- Concrete Pack64 execution constants (`*FiVerified`, `*FiRun*`, `cbor_fastInterp_roundtrip`)
+-- transitively reference the 4 `@[extern c inline]` `ByteArrayLE` polyfills and
+-- `@[implemented_by]` `repeatM` in the Pack64 runtime, so `#assert_std3` intentionally rejects
+-- their runtime externs; we assert their kernel proof terms remain safe and `≤ std3` here,
+-- while the pure `AVM`-level `VerifiedMod` / `*_progAt` theorems above pass full `#assert_std3`.
 run_meta do
   for nm in [
-    ``cborVerifiedMod, ``jsonVerifiedMod,
     ``cborEncodeFiVerified, ``cborDecodeFiVerified, ``cborValidateDetFiVerified,
     ``jsonValidateFiVerified, ``jsonScanStatsFiVerified,
     ``cborEncodeFiRun_eq, ``cborDecodeFiRun_eq, ``cborValidateDetFiRun_eq,
     ``jsonValidateFiRun_eq, ``jsonScanStatsFiRun_eq,
-    ``cbor_fastInterp_roundtrip
+    ``cbor_fastInterp_roundtrip,
+    ``cborValidateDetFiRun_iff_CborDetItemD, ``jsonValidateFiRun_iff_jsonGrammarValidDepth
   ] do
     let env ← Lean.getEnv
     let some ci := env.find? nm
