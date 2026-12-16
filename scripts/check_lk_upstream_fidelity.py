@@ -79,7 +79,7 @@ NOT_FN_NAMES: frozenset[str] = frozenset(
 )
 
 COMPILED_BLOCK_PRE_RE = re.compile(
-    r"^(?:(?:lk_c0!|lk_cpp0!|lk_c0pp1!|lk_c0pp1_cyclic!|c0!|cpp0!)\s+\w+"
+    r"^[ \t]*(?:(?:lk_c0!|lk_cpp0!|lk_c0pp1!|lk_c0pp1_cyclic!|c0!|cpp0!)\s+\w+"
     r"|(?:private\s+)?meta\s+def\s+lkTc\w+CppSrc\d*\s*:)",
     re.MULTILINE,
 )
@@ -108,8 +108,8 @@ _C_COMMENT_OR_STR_RE = re.compile(
 )
 _NON_NL_RE = re.compile(r"[^\n]")
 _LEAN_SCAN_RE = re.compile(r'--|/-|"')
-_LEAN_STR_BODY_RE = re.compile(r'(?:\\.|[^"\\])*"')
-_UNESC_RE = re.compile(r"\\(.)")
+_LEAN_STR_BODY_RE = re.compile(r'(?:\\.|[^"\\])*"', re.DOTALL)
+_UNESC_RE = re.compile(r"\\(.)", re.DOTALL)
 _C_TOK_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[{}]')
 
 
@@ -405,7 +405,11 @@ def check_deviations(
             if in_file_hdr:
                 if ln.startswith("--- "):
                     has_minus_hdr = True
-                    if ln.startswith("--- a/"):
+                    if ln.startswith("--- b/"):
+                        errors.append(
+                            f"{rel}: reversed diff header `{ln}` (expected canonical `--- a/...`)"
+                        )
+                    elif ln.startswith("--- a/"):
                         all_touched_rels.add(ln[6:].strip())
                 elif ln.startswith("+++ "):
                     has_plus_hdr = True

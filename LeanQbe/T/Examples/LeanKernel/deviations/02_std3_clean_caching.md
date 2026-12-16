@@ -62,7 +62,7 @@ Upstream Lean `4.38.0` (`src/kernel/environment.cpp`, `src/kernel/quot.cpp`, `sr
 ## 3. Patch-Stack Ordering & Mechanical Reversion (`git apply -R` + `--wfail`)
 
 `02_std3_clean_caching.patch` is stacked cleanly atop `01_jit_hook.patch` as an ordered LIFO two-patch series:
-- `02` inserts the 5-line `lk_env_const_proof_fastpath` shortcut inside `01`'s `SingleFile/Kernel.lean:lk_sf_mode_v_check_proof` (`L974–978`, plus `extern "C"` at `L441–442`) and adds `lkStd3CleanCache_fns` to `lkSfRtCoreEnv_fns_wf` (`L1870–1871`, 24 -> 25 `rcases` branches).
+- `02` inserts the 5-line `lk_env_const_proof_fastpath` shortcut inside `01`'s `SingleFile/Kernel.lean:lk_sf_mode_v_check_proof` (`L974–978`, plus `extern "C"` at `L441–442`) and adds `lkStd3CleanCache_fns` to `lkSfRtCoreEnv_fns_wf` (`L1872–1874` `rcases` 24 -> 25 branches / `L1890` `lkStd3CleanCache_fns_wf`).
 - Consequently, reversing both deviations proceeds in strict LIFO order:
   1. `git apply -R LeanQbe/T/Examples/LeanKernel/deviations/02_std3_clean_caching.patch` strips all `[DIV-STD3-CACHE]` code back to the `01`-only tree (`0` fuzz, `0` rejects).
   2. `git apply -R LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch` then strips `[DIV-ACCEL]` back to pure upstream Lean `4.38.0` (`0` fuzz, `0` rejects).
@@ -118,7 +118,7 @@ Forward round-trip (git apply 01 && git apply 02): 0 diff (byte-for-byte identic
 
 ### (c) Semantic Independence of `02` Without `01` (Strips `[DIV-ACCEL]`, Keeps All `[DIV-STD3-CACHE]`)
 
-Applying `git apply -R --reject 01_jit_hook.patch` directly onto `59efc5fc4` cleanly reverts `TypeChecker/{AccelHook,Engine,State,Whnf}.lean` and isolates only the two documented `SingleFile/Kernel.lean` intersection points (`L974–978` + `L441–442` `lk_env_const_proof_fastpath` inside deleted `lkSfModeVSrc`, and `L1870–1871` `lkSfRtCoreEnv_fns_wf` 25->24 `rcases` / `lkSfRtCoreEnv_fns`) plus two adjacent context hunks (`FullKernel.lean` `#guard`s `+ 311 -> + 299`, `FullKernelElf.lean` `lkFullKernelPublicSyms`). Resolving only those hunks while retaining `Env/Std3CleanCacheC0.lean` and all `[DIV-STD3-CACHE]` wiring builds cleanly across all 19 targets (the 18 targets above plus `Env.Std3CleanCacheC0`):
+Applying `git apply -R --reject 01_jit_hook.patch` directly onto `59efc5fc4` cleanly reverts `TypeChecker/{AccelHook,Engine,State,Whnf}.lean` and isolates only the two documented `SingleFile/Kernel.lean` intersection points (`L974–978` + `L441–442` `lk_env_const_proof_fastpath` inside deleted `lkSfModeVSrc`, and `L1872–1874` `rcases` 25->24 branches / `L1890` `lkStd3CleanCache_fns_wf` + `lkSfRtCoreEnv_fns`) plus two adjacent context hunks (`FullKernel.lean` `#guard`s `+ 311 -> + 299`, `FullKernelElf.lean` `lkFullKernelPublicSyms`). Resolving only those hunks while retaining `Env/Std3CleanCacheC0.lean` and all `[DIV-STD3-CACHE]` wiring builds cleanly across all 19 targets (the 18 targets above plus `Env.Std3CleanCacheC0`):
 
 ```text
 7 files changed, 126 insertions(+), 1401 deletions(-)
