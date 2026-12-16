@@ -346,7 +346,7 @@ private meta def elabBaLinkedCert (ks : TSyntaxArray `ident) (vs : TSyntaxArray 
     "theorem ba_hints_eq : __emitHints = _root_.LeanQbe.T.chunksHints (baCert).chunks := by\n" ++
       s!"  have h1 : {h1Mod} = _root_.LeanQbe.T.chunksHints (__ariscaRelinked).chunks := by\n" ++
       "    dsimp only [__ariscaRelinked]\n" ++
-      s!"    rw [_root_.LeanQbe.T.relinkLinkedCertCover_chunks, " ++
+      s!"    rw [_root_.LeanQbe.T.Examples.Arisca.Build.CertWasmKit.mkAriscaRelinked_chunks, " ++
       s!"{baCom}.relinkChunkListCover_hints]\n" ++
       "    kb_hints_unfold __hintsOr\n" ++
       s!"  have h2 : {h2Mod} = _root_.LeanQbe.T.chunksHints (__ariscaWrapper).chunks := by\n" ++
