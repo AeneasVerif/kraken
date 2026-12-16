@@ -7,7 +7,6 @@ public import Kraken.Effects
 meta import Kraken.Effects
 public import Kraken.Mem
 meta import Kraken.Mem
-public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
@@ -71,7 +70,7 @@ structure Reg64s where
   X29 : UInt64 := 0
   X30 : UInt64 := 0
   SP : UInt64 := 0
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 @[kstep] def Reg64s.getXReg (s : Reg64s) (r : XReg) := match r with
   |  .X0 =>  s.X0 |  .X1 =>  s.X1 |  .X2 =>  s.X2 |  .X3 =>  s.X3
@@ -140,7 +139,7 @@ structure StatusFlags where
   z : Bool
   c : Bool
   v : Bool
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
@@ -839,6 +838,13 @@ def Program.fakeLayout (prog : Program) : Executable :=
   layout.apply prog
 
 abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toExecutable
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for Reg64s
+deriving instance Lean.ToExpr for StatusFlags
 
 end
 

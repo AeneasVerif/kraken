@@ -87,11 +87,11 @@ end
 
 private inductive MockAlu where
   | add | sub | cmpEq
-  deriving DecidableEq, Lean.ToExpr
+  deriving DecidableEq
 
 private inductive MockSrc where
   | reg (r : Nat) | imm (c : BitVec 64)
-  deriving DecidableEq, Lean.ToExpr
+  deriving DecidableEq
 
 private inductive MockDir where
   | label (l : Sym)
@@ -111,7 +111,13 @@ private inductive MockDir where
   | call (l : Sym)
   | callTable (tbl : Sym) (r : Nat)
   | ret
-  deriving DecidableEq, Lean.ToExpr
+  deriving DecidableEq
+
+meta section
+deriving instance Lean.ToExpr for MockAlu
+deriving instance Lean.ToExpr for MockSrc
+deriving instance Lean.ToExpr for MockDir
+end
 
 private structure MockState where
   gpr : Nat → BitVec 64
