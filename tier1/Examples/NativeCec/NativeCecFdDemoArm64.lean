@@ -13,7 +13,7 @@ set_option leanqbe.exec.policy "nativeOnly"
 
 namespace Examples.NativeCec.NativeCecFdDemoArm64
 
-open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
 open LeanQbe.T.Examples.Native.CecFrontDoorProc NativeCecFdDemo
 

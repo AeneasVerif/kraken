@@ -8,11 +8,15 @@ public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbeAttest
 public import Tier1.PostKit
+import LeanQbe.T.Det.OpDet
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Native.Qbe3WpElab
 public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
 public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public meta import Tier1.PostKit
+meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
 # End-to-End 541-Fn Native `CecFrontDoor` Demo (`NativeCecFdDemo`)
@@ -34,6 +38,21 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Spec LeanQbe.T.Examples.Cec.FrontDoor.Proo
 open LeanQbe.T.Examples.Native.CecFrontDoorProc
 
 /-! ## 1. Pure Binary AIGER / `RMAP1` Fixtures & `SizedBytes` Bridge Helpers -/
+
+@[qbe_ops_det] public theorem cecFdUnit_opsDet : cecFdUnit.mod.opsDet = true := by
+  have hPlan : LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod.opsDet = true :=
+    LeanQbe.T.Examples.Native.BvDecideUnitsDet.cecUnit_opsDet
+  have hPair : LeanQbe.T.Examples.Cec.FrontDoor.Src.Module.cecFrontDoorPairModule.opsDet = true :=
+    LeanQbe.T.Module.opsDet_of_exprOpsDet
+      (fun fn hfn =>
+        LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full.cecFrontDoorPair_moduleOk.wf_mem hfn)
+      (by t_kernel_rfl)
+  have hWrap : cecFdWrapMod.opsDet = true :=
+    LeanQbe.T.Module.opsDet_of_exprOpsDet (fun fn hfn => cecFdWrap_moduleOk.wf_mem hfn)
+      (by t_kernel_rfl)
+  simp only [cecFdUnit, cecFdMod, LeanQbe.T.Examples.Cec.FrontDoor.Link.cecFrontDoorLinkedMod,
+    LeanQbe.T.Module.link, LeanQbe.T.Module.opsDet, List.all_append, Bool.and_eq_true]
+  exact ⟨⟨hPlan, hPair⟩, hWrap⟩
 
 public section
 

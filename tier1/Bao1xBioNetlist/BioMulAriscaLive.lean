@@ -683,37 +683,31 @@ end
 #print axioms Live.bio_mul3_eq_gold
 #print axioms Live.bio_mul_all4_eq_gold
 
-meta def auditStd3PlusNativeObsLocal (thms : List Name) (minObs : Nat := 1) : MetaM Unit := do
+meta def auditStd3Local (thms : List Name) : MetaM Unit := do
   let env ← getEnv
-  let imgs ← LeanQbe.Attest.loadedImages
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
-  let isExpectedObs (n : Name) : Bool :=
-    if imgs > 0 then isNatObs n else isNatObs n || isIntObs n
+  let isObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 ||
+    (n.toString.splitOn "_interp_obs").length > 1
   for thm in thms do
     let some ci := env.find? thm | throwError "BioMulAriscaLive audit: missing theorem {thm}"
     if ci.isUnsafe then throwError "BioMulAriscaLive audit: {thm} is unsafe"
     let axs ← collectAxioms thm
-    let nObs := (axs.filter isExpectedObs).size
-    unless nObs ≥ minObs do
-      throwError "BioMulAriscaLive audit: {thm} expected ≥{minObs} obs (imgs={imgs}), got {axs}"
+    unless (axs.filter isObs).isEmpty do
+      throwError "BioMulAriscaLive audit: {thm} expected 0 obs axioms (<= std3), got {axs}"
     for ax in axs do
-      unless isExpectedObs ax || LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
+      unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
         throwError "BioMulAriscaLive audit: {thm} has unexpected axiom {ax}"
 
 run_meta do
   let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
-  unless imgs == 2 || (imgs == 0 && fms == 2) do
-    throwError "BioMulAriscaLive: expected 2 loaded images (sha256+arisca), got ({imgs},{fms})"
-  auditStd3PlusNativeObsLocal
-    [``Live.bioNetlist_sha256_verified, ``Live.bio_mul_gold_eq_signedMul64] 1
-  auditStd3PlusNativeObsLocal
-    [ ``Live.bio_mul0_eq_gold, ``Live.bio_mul1_eq_gold
-    , ``Live.bio_mul2_eq_gold, ``Live.bio_mul3_eq_gold ] 2
-  auditStd3PlusNativeObsLocal [``Live.bio_mul_all4_eq_gold] 5
-  IO.println s!"BioMulAriscaLive AXIOM AUDIT OK: imgs={imgs}, flat={fms}, std3_plus_obs=true"
+  unless imgs == 0 && fms == 0 do
+    throwError "BioMulAriscaLive: expected (0,0) attest loads, got ({imgs},{fms})"
+  auditStd3Local
+    [``Live.bioNetlist_sha256_verified, ``Live.bio_mul_gold_eq_signedMul64,
+     ``Live.bio_mul0_eq_gold, ``Live.bio_mul1_eq_gold,
+     ``Live.bio_mul2_eq_gold, ``Live.bio_mul3_eq_gold,
+     ``Live.bio_mul_all4_eq_gold]
+  IO.println s!"BioMulAriscaLive AXIOM AUDIT OK: imgs={imgs}, flat={fms}, std3=true"
 
 /-! ## 4. Opt-In Live Executable Entry Point (`bio_mul_arisca_live`) -/
 
