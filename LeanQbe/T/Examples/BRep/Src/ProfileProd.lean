@@ -1817,12 +1817,12 @@ open LeanQbe.T
 open LeanQbe.T.Examples.BRep.Ref
 
 /-! ## 1. Range, Read-Only, & Separation-Logic Heap Predicates -/
-@[expose] public def profInI64Range (v : Int) : Prop := -(2 ^ 63 : Int) ≤ v ∧ v < 2 ^ 63
+@[expose] public def profProdInI64Range (v : Int) : Prop := -(2 ^ 63 : Int) ≤ v ∧ v < 2 ^ 63
 @[expose] public def ProfSegRoAt (p : BitVec 64) (s : ProfSegModel) (m : Mem 64) : Prop :=
   s.kind < 2 ^ 64 ∧
-  profInI64Range s.x0 ∧ profInI64Range s.y0 ∧
-  profInI64Range s.x1 ∧ profInI64Range s.y1 ∧
-  profInI64Range s.cx ∧ profInI64Range s.cy ∧
+  profProdInI64Range s.x0 ∧ profProdInI64Range s.y0 ∧
+  profProdInI64Range s.x1 ∧ profProdInI64Range s.y1 ∧
+  profProdInI64Range s.cx ∧ profProdInI64Range s.cy ∧
   s.entityId < 2 ^ 64 ∧
   loadVal m i64 p = some (BitVec.ofNat 64 s.kind) ∧
   loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 s.x0) ∧
@@ -1860,7 +1860,7 @@ open LeanQbe.T.Examples.BRep.Ref
     ProfSegRoArrayAt segsPtr segs m
 @[expose] public def ProfExtrudeParamsRoAt (p : BitVec 64) (ext : ProfExtrudeParamsModel)
     (m : Mem 64) : Prop :=
-  profInI64Range ext.z0 ∧ profInI64Range ext.z1 ∧
+  profProdInI64Range ext.z0 ∧ profProdInI64Range ext.z1 ∧
   ext.botTag < 2 ^ 64 ∧ ext.topTag < 2 ^ 64 ∧
   loadVal m i64 p = some (BitVec.ofInt 64 ext.z0) ∧
   loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 ext.z1) ∧
@@ -1869,7 +1869,7 @@ open LeanQbe.T.Examples.BRep.Ref
 @[expose] public def ProfRevolveParamsRoAt (p : BitVec 64) (rev : ProfRevolveParamsModel)
     (m : Mem 64) : Prop :=
   rev.full360 < 2 ^ 64 ∧ rev.qQuads < 2 ^ 64 ∧
-  profInI64Range rev.tNum ∧ profInI64Range rev.tDen ∧
+  profProdInI64Range rev.tNum ∧ profProdInI64Range rev.tDen ∧
   rev.cap0Tag < 2 ^ 64 ∧ rev.cap1Tag < 2 ^ 64 ∧
   rev.pad0 < 2 ^ 64 ∧ rev.pad1 < 2 ^ 64 ∧
   loadVal m i64 p = some (BitVec.ofNat 64 rev.full360) ∧
@@ -1907,7 +1907,8 @@ open LeanQbe.T.Examples.BRep.Ref
     ProfHeRoAt (base + BitVec.ofNat 64 (64 * i)) (hes[i]'hi) m
 @[expose] public def ProfVert3At (p : BitVec 64) (v : ProfVert3Model) : Mem 64 → Prop :=
   fun m =>
-    profInI64Range v.x ∧ profInI64Range v.y ∧ profInI64Range v.z ∧ profInI64Range v.w ∧
+    profProdInI64Range v.x ∧ profProdInI64Range v.y ∧
+    profProdInI64Range v.z ∧ profProdInI64Range v.w ∧
     array64 p [ BitVec.ofInt 64 v.x, BitVec.ofInt 64 v.y
       , BitVec.ofInt 64 v.z, BitVec.ofInt 64 v.w ] m
 @[expose] public def ProfVert3Slot (p : BitVec 64) : Mem 64 → Prop :=
@@ -1921,9 +1922,9 @@ open LeanQbe.T.Examples.BRep.Ref
 @[expose] public def ProfSurfAt (p : BitVec 64) (sf : ProfSurfModel) : Mem 64 → Prop :=
   fun m =>
     sf.kind < 2 ^ 64 ∧
-    profInI64Range sf.p0 ∧ profInI64Range sf.p1 ∧
-    profInI64Range sf.p2 ∧ profInI64Range sf.p3 ∧
-    profInI64Range sf.orient ∧ sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64 ∧
+    profProdInI64Range sf.p0 ∧ profProdInI64Range sf.p1 ∧
+    profProdInI64Range sf.p2 ∧ profProdInI64Range sf.p3 ∧
+    profProdInI64Range sf.orient ∧ sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64 ∧
     array64 p [ BitVec.ofNat 64 sf.kind, BitVec.ofInt 64 sf.p0
       , BitVec.ofInt 64 sf.p1, BitVec.ofInt 64 sf.p2
       , BitVec.ofInt 64 sf.p3, BitVec.ofInt 64 sf.orient
@@ -1968,7 +1969,7 @@ open LeanQbe.T.Examples.BRep.Ref
 @[expose] public def ProfCountsAt (p : BitVec 64) (c : ProfCountsModel) : Mem 64 → Prop :=
   fun m =>
     c.nVerts < 2 ^ 64 ∧ c.nSurfs < 2 ^ 64 ∧ c.nFaces < 2 ^ 64 ∧ c.nHes < 2 ^ 64 ∧
-    c.nRings < 2 ^ 64 ∧ profInI64Range c.euler ∧ c.nEdges < 2 ^ 64 ∧ c.pad < 2 ^ 64 ∧
+    c.nRings < 2 ^ 64 ∧ profProdInI64Range c.euler ∧ c.nEdges < 2 ^ 64 ∧ c.pad < 2 ^ 64 ∧
     array64 p [ BitVec.ofNat 64 c.nVerts, BitVec.ofNat 64 c.nSurfs
       , BitVec.ofNat 64 c.nFaces, BitVec.ofNat 64 c.nHes
       , BitVec.ofNat 64 c.nRings, BitVec.ofInt 64 c.euler

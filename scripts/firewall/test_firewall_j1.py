@@ -45,7 +45,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             purity_ref=True,
             modsys=True,
         )
-        self.assertEqual(len(reports), 17)
+        self.assertEqual(len(reports), 18)
         by_id = _by_id(reports)
         self.assertIn("J1", by_id)
         j1 = by_id["J1"]
@@ -101,7 +101,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("0/17 leak group(s)", res.stdout)
+        self.assertIn("0/18 leak group(s)", res.stdout)
         self.assertIn("[J1] OK:", res.stdout)
 
     def test_j1a_direct_and_transitive_tier0_to_attest_tier1_leaks(self) -> None:

@@ -47,18 +47,6 @@ public theorem compactHdrBounds_set_inconsistent {h : FullHdr} {inc : BitVec 64}
     hb.dense.trail_end_le, hb.dense.propagated_le⟩,
    hb.extend_cap_lt, hb.extend_len_le, hb.delayed_cap_lt⟩
 
-public theorem compactUnmapBinSliceOk_relocate {ncv : Nat} {inv : List (BitVec 32)}
-    {F_cur : List (List Nat)} {wstk wstk' : List (BitVec 32)} {nlit p p' rem : Nat}
-    (hs : ∀ k < rem, wstk'[p' + k]? = wstk[p + k]?)
-    (h : CompactUnmapBinSliceOk ncv inv F_cur wstk nlit p rem) :
-    CompactUnmapBinSliceOk ncv inv F_cur wstk' nlit p' rem := by
-  induction h generalizing p' with
-  | empty => exact .empty
-  | @bin p rem w0 hw hm hn hlt hent _ ih =>
-    refine .bin ?_ hm hn hlt hent (ih (p' := p' + 1) fun k hk => ?_)
-    · simpa only [Nat.add_zero] using (hs 0 (Nat.zero_lt_succ rem)).trans hw
-    · simpa only [Nat.add_assoc, Nat.add_comm 1 k] using hs (k + 1) (Nat.succ_lt_succ hk)
-
 public theorem coreWitnessInv_of_work_ext {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
     {ws1 ws2 ext : List (BitVec 32)}

@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactTrail0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactPosGuard
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
