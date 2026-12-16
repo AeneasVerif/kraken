@@ -37,6 +37,7 @@ FAIL_CLOSED_FILES: frozenset[str] = frozenset(
         "scripts/common.sh",
         "scripts/_common.py",
         "scripts/AuditAxioms.lean",
+        "scripts/AuditAxiomsIR.lean",
         "scripts/rdeps_scope.py",
         "scripts/_lean_lexer.py",
         "scripts/lean_imports.py",

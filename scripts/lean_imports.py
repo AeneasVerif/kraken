@@ -615,7 +615,10 @@ def is_standalone_non_lake_path(rel: Path | str) -> bool:
         return False
     if p.parts[0] in STANDALONE_NON_LAKE_DIRS:
         return True
-    if p.parts[0] == "scripts" and p.as_posix() != "scripts/AuditAxioms.lean":
+    if p.parts[0] == "scripts" and p.as_posix() not in (
+        "scripts/AuditAxioms.lean",
+        "scripts/AuditAxiomsIR.lean",
+    ):
         return True
     return False
 
