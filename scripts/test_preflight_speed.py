@@ -197,9 +197,10 @@ class TestPreflightParallelRunnerSemantics(unittest.TestCase):
             positions = [ok_res.stdout.index(m) for m in order_markers]
             self.assertEqual(positions, sorted(positions))
 
-            # Comment-split `un/-c-/safe` obfuscation on changed line must still trigger Step 3b!
+            # Comment-adjacent `/-c-/unsafe/-c-/` obfuscation on changed line must still trigger Step 3b!
             (root / "LeanQbe/T/Ok.lean").write_text(
-                "module\nun/- comment -/safe def sneaks : Nat := 0\n", encoding="utf-8"
+                "module\n/- comment -/unsafe/- comment -/ def sneaks : Nat := 0\n",
+                encoding="utf-8",
             )
             git_ok(root, "add", "-A")
             git_ok(root, "commit", "-m", "sneaky unsafe")

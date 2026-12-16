@@ -903,7 +903,8 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             "LeanQbe/Claims/Core/CleanR52.lean": (
                 "module\n"
                 'def ok1 := Lean.throwError "{" ++ "hidden"\n'
-                'def ok2 := ["{", "sorry", "}"]\n'
+                'def ok2 := ["{", "hello", "}"]\n'
+                'def ok2b := "sorry"\n'
                 'def ok3 := dbg_trace "{\'\"\'}"\n0\n'
                 "def ok4 : Bool := decide (kernel := ((true)))\n"
                 + hdr_tail

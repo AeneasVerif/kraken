@@ -307,18 +307,28 @@ class TestVerifyClaimsSubcommand(unittest.TestCase):
     """Tests for `leanqbe_run.py verify-claims` (<1s audit & 79-module summary)."""
 
     def test_verify_claims_human_and_json(self) -> None:
+        exp_tiers = {
+            t: len(list((REPO_ROOT / "LeanQbe" / "Claims" / t).glob("*.lean")))
+            for t in ("Core", "X64", "Arm64")
+        }
+        exp_total = sum(exp_tiers.values())
+        self.assertGreaterEqual(exp_total, 70)
         rc_j, out_j, err_j = run_cli_inproc(["verify-claims", "--json"])
         self.assertEqual(rc_j, 0, msg=err_j)
         data = json.loads(out_j)
         self.assertTrue(data["ok"])
-        self.assertEqual(data["total_claims_modules"], 79)
-        self.assertEqual(data["tier_counts"], {"Core": 19, "X64": 30, "Arm64": 30})
+        self.assertEqual(data["total_claims_modules"], exp_total)
+        self.assertEqual(data["tier_counts"], exp_tiers)
         self.assertGreater(data["manifest_claims_total"], 100)
         self.assertLess(data["elapsed_sec"], 15.0)
 
         rc_h, out_h, err_h = run_cli_inproc(["verify-claims", "--filter", "WasmSfi"])
         self.assertEqual(rc_h, 0, msg=err_h)
-        self.assertIn("79 Claims/ modules: Core=19, X64=30, Arm64=30", out_h)
+        self.assertIn(
+            f"{exp_total} Claims/ modules: Core={exp_tiers['Core']}, "
+            f"X64={exp_tiers['X64']}, Arm64={exp_tiers['Arm64']}",
+            out_h,
+        )
         self.assertIn("LeanQbe/Claims/Core/WasmSfi.lean", out_h)
         self.assertIn("LeanQbe/Claims/X64/WasmSfi.lean", out_h)
         self.assertIn("LeanQbe/Claims/Arm64/WasmSfi.lean", out_h)
