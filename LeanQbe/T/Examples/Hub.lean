@@ -671,6 +671,7 @@ public import LeanQbe.T.Examples.Clipper2.Ref.Minkowski
 public import LeanQbe.T.Examples.Clipper2.Ref.Offset
 public import LeanQbe.T.Examples.Clipper2.Ref.RectClip
 public import LeanQbe.T.Examples.Clipper2.Ref.Triangulation
+public import LeanQbe.T.Examples.Codecs.CborGrammarBridge
 public import LeanQbe.T.Examples.Codecs.CborJsonCert
 public import LeanQbe.T.Examples.Codecs.CborProgram
 public import LeanQbe.T.Examples.Codecs.CborProofs
