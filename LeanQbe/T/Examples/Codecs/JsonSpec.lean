@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Codecs.Spec
+import LeanQbe.T.Native.Std3Guard
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -819,6 +820,1468 @@ theorem jsonValid_rejects_depth_overflow :
     jsonValidDepth 1 (jsonAscii ['[', '[', '1', ']', ']']) = false ∧
     jsonValidDepth 2 (jsonAscii ['[', '[', '1', ']', ']']) = true := by
   decide
+
+end
+
+/-! ## Declarative RFC 8259 Grammar Bridge (`jsonValidDepth` / `jsonValid` ↔ `jsonGrammarValid`) -/
+
+@[expose] public section
+
+/-- Mode tag for single-function structural-`Nat` depth-bounded RFC 8259 parsing. -/
+inductive JsonParseKind where
+  | val | elems | members
+  deriving DecidableEq, Repr
+
+/-- Single-function structural-`Nat` depth-bounded RFC 8259 recursive-descent parser allowing at
+most `depth` active non-empty container frames (empty `{}`/`[]` require `0` frames, matching
+`jsonValidDepth`; `0` `_unsafe_rec`). -/
+def jsonParseDepthAux (bs : List UInt8) : Nat → JsonParseKind → Nat → Nat → Option Nat
+  | 0, _, _, _ => none
+  | fuel + 1, .val, depth, pos =>
+      if h : pos < bs.length then
+        let b := bs[pos]
+        if b == 0x7b then
+          let p2 := jsonSkipWsAt bs (pos + 1)
+          if h2 : p2 < bs.length then
+            if bs[p2] == 0x7d then some (p2 + 1)
+            else match depth with
+              | 0 => none
+              | d + 1 => jsonParseDepthAux bs fuel .members d p2
+          else none
+        else if b == 0x5b then
+          let p2 := jsonSkipWsAt bs (pos + 1)
+          if h2 : p2 < bs.length then
+            if bs[p2] == 0x5d then some (p2 + 1)
+            else match depth with
+              | 0 => none
+              | d + 1 => jsonParseDepthAux bs fuel .elems d p2
+          else none
+        else if b == 0x22 then jsonScanStringAt bs pos
+        else if b == 0x74 then
+          if jsonMatchLit bs [0x74, 0x72, 0x75, 0x65] pos then some (pos + 4) else none
+        else if b == 0x66 then
+          if jsonMatchLit bs [0x66, 0x61, 0x6c, 0x73, 0x65] pos then some (pos + 5) else none
+        else if b == 0x6e then
+          if jsonMatchLit bs [0x6e, 0x75, 0x6c, 0x6c] pos then some (pos + 4) else none
+        else if b == 0x2d || isAsciiDigit b then jsonScanNumberAt bs pos
+        else none
+      else none
+  | fuel + 1, .elems, depth, pos =>
+      match jsonParseDepthAux bs fuel .val depth pos with
+      | none => none
+      | some p1 =>
+          let p2 := jsonSkipWsAt bs p1
+          if h2 : p2 < bs.length then
+            if bs[p2] == 0x5d then some (p2 + 1)
+            else if bs[p2] == 0x2c then
+              jsonParseDepthAux bs fuel .elems depth (jsonSkipWsAt bs (p2 + 1))
+            else none
+          else none
+  | fuel + 1, .members, depth, pos =>
+      match jsonScanStringAt bs pos with
+      | none => none
+      | some p1 =>
+          let p2 := jsonSkipWsAt bs p1
+          if h2 : p2 < bs.length then
+            if bs[p2] == 0x3a then
+              let p3 := jsonSkipWsAt bs (p2 + 1)
+              match jsonParseDepthAux bs fuel .val depth p3 with
+              | none => none
+              | some p4 =>
+                  let p5 := jsonSkipWsAt bs p4
+                  if h5 : p5 < bs.length then
+                    if bs[p5] == 0x7d then some (p5 + 1)
+                    else if bs[p5] == 0x2c then
+                      jsonParseDepthAux bs fuel .members depth (jsonSkipWsAt bs (p5 + 1))
+                    else none
+                  else none
+            else none
+          else none
+
+/-- Depth-bounded recursive-descent RFC 8259 value parser (`≤ std3`, `0` `_unsafe_rec`). -/
+abbrev jsonParseValDepth (depth : Nat) (bs : List UInt8) (pos fuel : Nat) : Option Nat :=
+  jsonParseDepthAux bs fuel .val depth pos
+
+/-- Depth-bounded recursive-descent RFC 8259 array-element parser (`≤ std3`, `0` `_unsafe_rec`). -/
+abbrev jsonParseElemsDepth (depth : Nat) (bs : List UInt8) (pos fuel : Nat) : Option Nat :=
+  jsonParseDepthAux bs fuel .elems depth pos
+
+/-- Depth-bounded recursive-descent RFC 8259 object-member parser (`≤ std3`, `0` `_unsafe_rec`). -/
+abbrev jsonParseMembersDepth (depth : Nat) (bs : List UInt8) (pos fuel : Nat) : Option Nat :=
+  jsonParseDepthAux bs fuel .members depth pos
+
+/-- Depth-bounded recursive-descent RFC 8259 `JSON-text = ws value ws` checker. -/
+def jsonGrammarValidDepth (maxCap : Nat) (bs : List UInt8) : Bool :=
+  let p0 := jsonSkipWsAt bs 0
+  match jsonParseValDepth maxCap bs p0 (bs.length + 1) with
+  | none => false
+  | some p1 => jsonSkipWsAt bs p1 == bs.length
+
+end
+
+public section
+
+private theorem jsonSkipWhileLoop_stop (pred : UInt8 → Bool) (bs : List UInt8) :
+    ∀ fuel pos : Nat, bs.length - pos ≤ fuel →
+      (h : jsonSkipWhileLoop pred bs fuel pos < bs.length) →
+      pred (bs[jsonSkipWhileLoop pred bs fuel pos]'h) = false
+  | 0, pos, hle, hlt => by simp [jsonSkipWhileLoop] at hlt; omega
+  | fuel + 1, pos, hle, hlt => by
+      unfold jsonSkipWhileLoop at hlt ⊢
+      by_cases hp : pos < bs.length
+      · simp only [dite_eq_left hp] at hlt ⊢
+        by_cases hpr : pred bs[pos] = true
+        · simp only [hpr, ↓reduceIte] at hlt ⊢
+          exact jsonSkipWhileLoop_stop pred bs fuel (pos + 1) (by omega) hlt
+        · simp [Bool.eq_false_iff.mpr hpr]
+      · simp only [dite_eq_right hp] at hlt; exact absurd hlt hp
+
+theorem jsonSkipWsAt_idemp (bs : List UInt8) (pos : Nat) :
+    jsonSkipWsAt bs (jsonSkipWsAt bs pos) = jsonSkipWsAt bs pos := by
+  let q := jsonSkipWsAt bs pos
+  change jsonSkipWsAt bs q = q
+  unfold jsonSkipWsAt
+  by_cases hq : q < bs.length
+  · rw [jsonSkipWhileLoop_step isJsonWs bs q hq]
+    have hstop : isJsonWs bs[q] = false :=
+      jsonSkipWhileLoop_stop isJsonWs bs (bs.length - pos) pos (Nat.le_refl _) hq
+    simp [hstop]
+  · have h0 : bs.length - q = 0 := by omega
+    rw [h0]; rfl
+
+private theorem jsonMatchLit_le {bs pat : List UInt8} {pos : Nat}
+    (h : jsonMatchLit bs pat pos = true) : pos + pat.length ≤ bs.length :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+
+private theorem jsonParseDepth_bounds (bs : List UInt8) :
+    ∀ fuel : Nat,
+      (∀ d pos e, jsonParseValDepth d bs pos fuel = some e → pos < e ∧ e ≤ bs.length) ∧
+      (∀ d pos e, jsonParseElemsDepth d bs pos fuel = some e → pos + 1 < e ∧ e ≤ bs.length) ∧
+      (∀ d pos e, jsonParseMembersDepth d bs pos fuel = some e → pos + 1 < e ∧ e ≤ bs.length)
+  | 0 => ⟨fun _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ h => by simp [jsonParseDepthAux] at h⟩
+  | fuel + 1 => by
+      obtain ⟨ihV, ihE, ihM⟩ := jsonParseDepth_bounds bs fuel
+      refine ⟨?_, ?_, ?_⟩
+      · intro d pos e h
+        unfold jsonParseDepthAux at h
+        split at h
+        · next hpos =>
+          dsimp only at h
+          split at h
+          · split at h
+            · next h2 =>
+              have hge := jsonSkipWsAt_ge bs (pos + 1)
+              split at h
+              · cases h; omega
+              · cases d with
+                | zero => simp at h
+                | succ d' => have hm := ihM d' _ _ h; omega
+            · cases h
+          · split at h
+            · split at h
+              · next h2 =>
+                have hge := jsonSkipWsAt_ge bs (pos + 1)
+                split at h
+                · cases h; omega
+                · cases d with
+                  | zero => simp at h
+                  | succ d' => have he := ihE d' _ _ h; omega
+              · cases h
+            · split at h
+              · have hs := jsonScanStringAt_gt h; omega
+              · split at h
+                · split at h
+                  · next hm => cases h; have := jsonMatchLit_le hm; simp at this; omega
+                  · cases h
+                · split at h
+                  · split at h
+                    · next hm => cases h; have := jsonMatchLit_le hm; simp at this; omega
+                    · cases h
+                  · split at h
+                    · split at h
+                      · next hm => cases h; have := jsonMatchLit_le hm; simp at this; omega
+                      · cases h
+                    · split at h
+                      · exact jsonScanNumberAt_gt h
+                      · cases h
+        · cases h
+      · intro d pos e h
+        unfold jsonParseDepthAux at h
+        cases hv : jsonParseValDepth d bs pos fuel with
+        | none => simp [hv] at h
+        | some p1 =>
+            simp only [hv] at h
+            have hb1 := ihV d pos p1 hv
+            have hge := jsonSkipWsAt_ge bs p1
+            split at h
+            · next h2 =>
+              split at h
+              · cases h; omega
+              · split at h
+                · have hge2 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p1 + 1)
+                  have hb2 := ihE d _ e h; omega
+                · cases h
+            · cases h
+      · intro d pos e h
+        unfold jsonParseDepthAux at h
+        cases hs : jsonScanStringAt bs pos with
+        | none => simp [hs] at h
+        | some p1 =>
+            simp only [hs] at h
+            have hbs := jsonScanStringAt_gt hs
+            have hge2 := jsonSkipWsAt_ge bs p1
+            split at h
+            · next h2 =>
+              split at h
+              · have hge3 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p1 + 1)
+                cases hv :
+                  jsonParseValDepth d bs (jsonSkipWsAt bs (jsonSkipWsAt bs p1 + 1)) fuel with
+                | none => simp [hv] at h
+                | some p4 =>
+                    simp only [hv] at h
+                    have hbv := ihV d _ p4 hv
+                    have hge5 := jsonSkipWsAt_ge bs p4
+                    split at h
+                    · next h5 =>
+                      split at h
+                      · cases h; omega
+                      · split at h
+                        · have hge6 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p4 + 1)
+                          have hbm := ihM d _ e h; omega
+                        · cases h
+                    · cases h
+              · cases h
+            · cases h
+
+private theorem jsonParseDepth_fuel_mono (bs : List UInt8) :
+    ∀ fuel : Nat,
+      (∀ d pos e, jsonParseValDepth d bs pos fuel = some e →
+        ∀ f', e - pos ≤ f' → jsonParseValDepth d bs pos f' = some e) ∧
+      (∀ d pos e, jsonParseElemsDepth d bs pos fuel = some e →
+        ∀ f', e - pos ≤ f' → jsonParseElemsDepth d bs pos f' = some e) ∧
+      (∀ d pos e, jsonParseMembersDepth d bs pos fuel = some e →
+        ∀ f', e - pos ≤ f' → jsonParseMembersDepth d bs pos f' = some e)
+  | 0 => ⟨fun _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ h => by simp [jsonParseDepthAux] at h⟩
+  | fuel + 1 => by
+      obtain ⟨ihV, ihE, ihM⟩ := jsonParseDepth_fuel_mono bs fuel
+      obtain ⟨bV, bE, bM⟩ := jsonParseDepth_bounds bs fuel
+      refine ⟨?_, ?_, ?_⟩
+      · intro d pos e h f' hf'
+        have hbe := (jsonParseDepth_bounds bs (fuel + 1)).1 d pos e h
+        cases f' with
+        | zero => omega
+        | succ k =>
+            unfold jsonParseDepthAux at h ⊢
+            split at h
+            · next hpos =>
+              simp only [dite_eq_left hpos] at h ⊢
+              by_cases hb1 : (bs[pos] == 0x7b) = true
+              · simp only [hb1, ↓reduceIte] at h ⊢
+                split at h
+                · next h2 =>
+                  simp only [dite_eq_left h2] at h ⊢
+                  by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x7d) = true
+                  · simpa [hc] using h
+                  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                    cases d with
+                    | zero => cases h
+                    | succ d' =>
+                        have hge := jsonSkipWsAt_ge bs (pos + 1)
+                        have hm := bM d' _ e h
+                        exact ihM d' _ e h k (by omega)
+                · cases h
+              · simp only [hb1, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                by_cases hb2 : (bs[pos] == 0x5b) = true
+                · simp only [hb2, ↓reduceIte] at h ⊢
+                  split at h
+                  · next h2 =>
+                    simp only [dite_eq_left h2] at h ⊢
+                    by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x5d) = true
+                    · simpa [hc] using h
+                    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                      cases d with
+                      | zero => cases h
+                      | succ d' =>
+                          have hge := jsonSkipWsAt_ge bs (pos + 1)
+                          have he := bE d' _ e h
+                          exact ihE d' _ e h k (by omega)
+                  · cases h
+                · simp only [hb2, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact h
+            · cases h
+      · intro d pos e h f' hf'
+        have hbe := (jsonParseDepth_bounds bs (fuel + 1)).2.1 d pos e h
+        cases f' with
+        | zero => omega
+        | succ k =>
+            unfold jsonParseDepthAux at h ⊢
+            cases hv : jsonParseValDepth d bs pos fuel with
+            | none => simp [hv] at h
+            | some p1 =>
+                simp only [hv] at h
+                have hbv := bV d pos p1 hv
+                have hge := jsonSkipWsAt_ge bs p1
+                split at h
+                · next h2 =>
+                  by_cases hc1 : (bs[jsonSkipWsAt bs p1] == 0x5d) = true
+                  · simp only [hc1, ↓reduceIte, Option.some.injEq] at h; subst e
+                    have hv' : jsonParseDepthAux bs k .val d pos = some p1 :=
+                      ihV d pos p1 hv k (by omega)
+                    simp [hv', dite_eq_left h2, hc1]
+                  · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h
+                    by_cases hc2 : (bs[jsonSkipWsAt bs p1] == 0x2c) = true
+                    · simp only [hc2, ↓reduceIte] at h
+                      have hge2 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p1 + 1)
+                      have hbe2 := bE d _ e h
+                      have hv' : jsonParseDepthAux bs k .val d pos = some p1 :=
+                        ihV d pos p1 hv k (by omega)
+                      simp only [hv', dite_eq_left h2, hc1, hc2, Bool.false_eq_true, ↓reduceIte]
+                      exact ihE d _ e h k (by omega)
+                    · simp [hc2] at h
+                · cases h
+      · intro d pos e h f' hf'
+        have hbe := (jsonParseDepth_bounds bs (fuel + 1)).2.2 d pos e h
+        cases f' with
+        | zero => omega
+        | succ k =>
+            unfold jsonParseDepthAux at h ⊢
+            cases hs : jsonScanStringAt bs pos with
+            | none => simp [hs] at h
+            | some p1 =>
+                simp only [hs] at h ⊢
+                have hbs := jsonScanStringAt_gt hs
+                have hge2 := jsonSkipWsAt_ge bs p1
+                split at h
+                · next h2 =>
+                  simp only [dite_eq_left h2] at h ⊢
+                  by_cases hcol : (bs[jsonSkipWsAt bs p1] == 0x3a) = true
+                  · simp only [hcol, ↓reduceIte] at h ⊢
+                    have hge3 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p1 + 1)
+                    cases hv :
+                      jsonParseValDepth d bs (jsonSkipWsAt bs (jsonSkipWsAt bs p1 + 1)) fuel with
+                    | none => simp [hv] at h
+                    | some p4 =>
+                        simp only [hv] at h
+                        have hbv := bV d _ p4 hv
+                        have hge5 := jsonSkipWsAt_ge bs p4
+                        split at h
+                        · next h5 =>
+                          by_cases hc1 : (bs[jsonSkipWsAt bs p4] == 0x7d) = true
+                          · simp only [hc1, ↓reduceIte, Option.some.injEq] at h; subst e
+                            have hv' : jsonParseDepthAux bs k .val d _ = some p4 :=
+                              ihV d _ p4 hv k (by omega)
+                            simp [hv', dite_eq_left h5, hc1]
+                          · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h
+                            by_cases hc2 : (bs[jsonSkipWsAt bs p4] == 0x2c) = true
+                            · simp only [hc2, ↓reduceIte] at h
+                              have hge6 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p4 + 1)
+                              have hbm := bM d _ e h
+                              have hv' : jsonParseDepthAux bs k .val d _ = some p4 :=
+                                ihV d _ p4 hv k (by omega)
+                              simp only [hv', dite_eq_left h5, hc1, hc2, Bool.false_eq_true,
+                                ↓reduceIte]
+                              exact ihM d _ e h k (by omega)
+                            · simp [hc2] at h
+                        · cases h
+                  · simp [hcol] at h
+                · cases h
+
+private theorem jsonParseDepth_to_parse (bs : List UInt8) :
+    ∀ fuel : Nat,
+      (∀ d pos e, jsonParseValDepth d bs pos fuel = some e → jsonParseVal bs pos fuel = some e) ∧
+      (∀ d pos e, jsonParseElemsDepth d bs pos fuel = some e →
+        jsonParseElems bs pos fuel = some e) ∧
+      (∀ d pos e, jsonParseMembersDepth d bs pos fuel = some e →
+        jsonParseMembers bs pos fuel = some e)
+  | 0 => ⟨fun _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ h => by simp [jsonParseDepthAux] at h⟩
+  | fuel + 1 => by
+      obtain ⟨ihV, ihE, ihM⟩ := jsonParseDepth_to_parse bs fuel
+      refine ⟨?_, ?_, ?_⟩
+      · intro d pos e h
+        unfold jsonParseDepthAux at h; unfold jsonParseVal
+        split at h
+        · next hpos =>
+          simp only [dite_eq_left hpos] at h ⊢
+          by_cases hb1 : (bs[pos] == 0x7b) = true
+          · simp only [hb1, ↓reduceIte] at h ⊢
+            split at h
+            · next h2 =>
+              simp only [dite_eq_left h2] at h ⊢
+              by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x7d) = true
+              · simpa [hc] using h
+              · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                cases d with | zero => cases h | succ d' => exact ihM d' _ e h
+            · cases h
+          · simp only [hb1, Bool.false_eq_true, ↓reduceIte] at h ⊢
+            by_cases hb2 : (bs[pos] == 0x5b) = true
+            · simp only [hb2, ↓reduceIte] at h ⊢
+              split at h
+              · next h2 =>
+                simp only [dite_eq_left h2] at h ⊢
+                by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x5d) = true
+                · simpa [hc] using h
+                · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                  cases d with | zero => cases h | succ d' => exact ihE d' _ e h
+              · cases h
+            · simp only [hb2, Bool.false_eq_true, ↓reduceIte] at h ⊢; exact h
+        · cases h
+      · intro d pos e h
+        unfold jsonParseDepthAux at h; unfold jsonParseElems
+        cases hv : jsonParseValDepth d bs pos fuel with
+        | none => simp [hv] at h
+        | some p1 =>
+            simp only [hv] at h; rw [ihV d pos p1 hv]
+            split at h
+            · next h2 =>
+              simp only [dite_eq_left h2] at h ⊢
+              by_cases hc1 : (bs[jsonSkipWsAt bs p1] == 0x5d) = true
+              · simpa [hc1] using h
+              · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                by_cases hc2 : (bs[jsonSkipWsAt bs p1] == 0x2c) = true
+                · simp only [hc2, ↓reduceIte] at h ⊢; exact ihE d _ e h
+                · simp [hc2] at h
+            · cases h
+      · intro d pos e h
+        unfold jsonParseDepthAux at h; unfold jsonParseMembers
+        cases hs : jsonScanStringAt bs pos with
+        | none => simp [hs] at h
+        | some p1 =>
+            simp only [hs] at h ⊢
+            split at h
+            · next h2 =>
+              simp only [dite_eq_left h2] at h ⊢
+              by_cases hcol : (bs[jsonSkipWsAt bs p1] == 0x3a) = true
+              · simp only [hcol, ↓reduceIte] at h ⊢
+                cases hv :
+                  jsonParseValDepth d bs (jsonSkipWsAt bs (jsonSkipWsAt bs p1 + 1)) fuel with
+                | none => simp [hv] at h
+                | some p4 =>
+                    simp only [hv] at h; rw [ihV d _ p4 hv]
+                    split at h
+                    · next h5 =>
+                      simp only [dite_eq_left h5] at h ⊢
+                      by_cases hc1 : (bs[jsonSkipWsAt bs p4] == 0x7d) = true
+                      · simpa [hc1] using h
+                      · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                        by_cases hc2 : (bs[jsonSkipWsAt bs p4] == 0x2c) = true
+                        · simp only [hc2, ↓reduceIte] at h ⊢; exact ihM d _ e h
+                        · simp [hc2] at h
+                    · cases h
+              · simp [hcol] at h
+            · cases h
+
+private theorem jsonParse_to_depth (bs : List UInt8) :
+    ∀ fuel : Nat,
+      (∀ pos e, jsonParseVal bs pos fuel = some e →
+        pos < e ∧ e ≤ bs.length ∧
+        ∀ d, (e - pos) / 2 ≤ d → jsonParseValDepth d bs pos fuel = some e) ∧
+      (∀ pos e, jsonParseElems bs pos fuel = some e →
+        pos + 1 < e ∧ e ≤ bs.length ∧
+        ∀ d, (e - pos - 1) / 2 ≤ d → jsonParseElemsDepth d bs pos fuel = some e) ∧
+      (∀ pos e, jsonParseMembers bs pos fuel = some e →
+        pos + 1 < e ∧ e ≤ bs.length ∧
+        ∀ d, (e - pos - 1) / 2 ≤ d → jsonParseMembersDepth d bs pos fuel = some e)
+  | 0 => ⟨fun _ _ h => by simp [jsonParseVal] at h,
+          fun _ _ h => by simp [jsonParseElems] at h,
+          fun _ _ h => by simp [jsonParseMembers] at h⟩
+  | fuel + 1 => by
+      obtain ⟨ihV, ihE, ihM⟩ := jsonParse_to_depth bs fuel
+      refine ⟨?_, ?_, ?_⟩
+      · intro pos e h
+        unfold jsonParseVal at h
+        split at h
+        · next hpos =>
+          dsimp only at h
+          by_cases hb1 : (bs[pos] == 0x7b) = true
+          · simp only [hb1, ↓reduceIte] at h
+            split at h
+            · next h2 =>
+              have hge := jsonSkipWsAt_ge bs (pos + 1)
+              by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x7d) = true
+              · simp only [hc, ↓reduceIte, Option.some.injEq] at h; subst e
+                refine ⟨by omega, by omega, fun d _ => ?_⟩
+                unfold jsonParseDepthAux
+                simp [dite_eq_left hpos, hb1, dite_eq_left h2, hc]
+              · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+                obtain ⟨h1, hle, hmd⟩ := ihM _ e h
+                refine ⟨by omega, hle, fun d hd => ?_⟩
+                cases d with
+                | zero => omega
+                | succ d' =>
+                    simp only [jsonParseDepthAux, dite_eq_left hpos, hb1, dite_eq_left h2, hc,
+                      Bool.false_eq_true, ↓reduceIte]
+                    exact hmd d' (by omega)
+            · cases h
+          · simp only [hb1, Bool.false_eq_true, ↓reduceIte] at h
+            by_cases hb2 : (bs[pos] == 0x5b) = true
+            · simp only [hb2, ↓reduceIte] at h
+              split at h
+              · next h2 =>
+                have hge := jsonSkipWsAt_ge bs (pos + 1)
+                by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x5d) = true
+                · simp only [hc, ↓reduceIte, Option.some.injEq] at h; subst e
+                  refine ⟨by omega, by omega, fun d _ => ?_⟩
+                  unfold jsonParseDepthAux
+                  simp [dite_eq_left hpos, hb1, hb2, dite_eq_left h2, hc]
+                · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+                  obtain ⟨h1, hle, hed⟩ := ihE _ e h
+                  refine ⟨by omega, hle, fun d hd => ?_⟩
+                  cases d with
+                  | zero => omega
+                  | succ d' =>
+                      simp only [jsonParseDepthAux, dite_eq_left hpos, hb1, hb2, dite_eq_left h2,
+                        hc, Bool.false_eq_true, ↓reduceIte]
+                      exact hed d' (by omega)
+              · cases h
+            · simp only [hb2, Bool.false_eq_true, ↓reduceIte] at h
+              have hbounds : pos < e ∧ e ≤ bs.length := by
+                split at h
+                · have := jsonScanStringAt_gt h; omega
+                · split at h
+                  · split at h
+                    · next hm => cases h; have := jsonMatchLit_le hm; simp at this; omega
+                    · cases h
+                  · split at h
+                    · split at h
+                      · next hm => cases h; have := jsonMatchLit_le hm; simp at this; omega
+                      · cases h
+                    · split at h
+                      · split at h
+                        · next hm => cases h; have := jsonMatchLit_le hm; simp at this; omega
+                        · cases h
+                      · split at h
+                        · exact jsonScanNumberAt_gt h
+                        · cases h
+              refine ⟨hbounds.1, hbounds.2, fun d _ => ?_⟩
+              unfold jsonParseDepthAux
+              simp only [dite_eq_left hpos, hb1, hb2, Bool.false_eq_true, ↓reduceIte]
+              exact h
+        · cases h
+      · intro pos e h
+        unfold jsonParseElems at h
+        cases hv : jsonParseVal bs pos fuel with
+        | none => simp [hv] at h
+        | some p1 =>
+            simp only [hv] at h
+            obtain ⟨h1, hle1, hvd⟩ := ihV pos p1 hv
+            have hge := jsonSkipWsAt_ge bs p1
+            split at h
+            · next h2 =>
+              by_cases hc1 : (bs[jsonSkipWsAt bs p1] == 0x5d) = true
+              · simp only [hc1, ↓reduceIte, Option.some.injEq] at h; subst e
+                refine ⟨by omega, by omega, fun d hd => ?_⟩
+                have hv' : jsonParseDepthAux bs fuel .val d pos = some p1 := hvd d (by omega)
+                unfold jsonParseDepthAux; simp [hv', dite_eq_left h2, hc1]
+              · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h
+                by_cases hc2 : (bs[jsonSkipWsAt bs p1] == 0x2c) = true
+                · simp only [hc2, ↓reduceIte] at h
+                  have hge2 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p1 + 1)
+                  obtain ⟨h3, hle3, hed⟩ := ihE _ e h
+                  refine ⟨by omega, hle3, fun d hd => ?_⟩
+                  have hv' : jsonParseDepthAux bs fuel .val d pos = some p1 := hvd d (by omega)
+                  unfold jsonParseDepthAux
+                  simp only [hv', dite_eq_left h2, hc1, hc2, Bool.false_eq_true, ↓reduceIte]
+                  exact hed d (by omega)
+                · simp [hc2] at h
+            · cases h
+      · intro pos e h
+        unfold jsonParseMembers at h
+        cases hs : jsonScanStringAt bs pos with
+        | none => simp [hs] at h
+        | some p1 =>
+            simp only [hs] at h
+            have hbs := jsonScanStringAt_gt hs
+            have hge2 := jsonSkipWsAt_ge bs p1
+            split at h
+            · next h2 =>
+              by_cases hcol : (bs[jsonSkipWsAt bs p1] == 0x3a) = true
+              · simp only [hcol, ↓reduceIte] at h
+                have hge3 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p1 + 1)
+                cases hv : jsonParseVal bs (jsonSkipWsAt bs (jsonSkipWsAt bs p1 + 1)) fuel with
+                | none => simp [hv] at h
+                | some p4 =>
+                    simp only [hv] at h
+                    obtain ⟨h4, hle4, hvd⟩ := ihV _ p4 hv
+                    have hge5 := jsonSkipWsAt_ge bs p4
+                    split at h
+                    · next h5 =>
+                      by_cases hc1 : (bs[jsonSkipWsAt bs p4] == 0x7d) = true
+                      · simp only [hc1, ↓reduceIte, Option.some.injEq] at h; subst e
+                        refine ⟨by omega, by omega, fun d hd => ?_⟩
+                        have hv' : jsonParseDepthAux bs fuel .val d _ = some p4 := hvd d (by omega)
+                        unfold jsonParseDepthAux
+                        simp [hs, dite_eq_left h2, hcol, hv', dite_eq_left h5, hc1]
+                      · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h
+                        by_cases hc2 : (bs[jsonSkipWsAt bs p4] == 0x2c) = true
+                        · simp only [hc2, ↓reduceIte] at h
+                          have hge6 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs p4 + 1)
+                          obtain ⟨h6, hle6, hmd⟩ := ihM _ e h
+                          refine ⟨by omega, hle6, fun d hd => ?_⟩
+                          have hv' : jsonParseDepthAux bs fuel .val d _ = some p4 :=
+                            hvd d (by omega)
+                          unfold jsonParseDepthAux
+                          simp only [hs, dite_eq_left h2, hcol, hv', dite_eq_left h5, hc1, hc2,
+                            Bool.false_eq_true, ↓reduceIte]
+                          exact hmd d (by omega)
+                        · simp [hc2] at h
+                    · cases h
+              · simp [hcol] at h
+            · cases h
+
+private theorem jsonStep_progress {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
+    (hnd : st.done = false) (h : jsonStep maxCap bs st = some st') :
+    (st'.done = true ∧ st'.pos = bs.length) ∨
+    (st'.done = false ∧ st.pos < st'.pos ∧ st'.pos ≤ bs.length) := by
+  have hge := jsonSkipWsAt_ge bs st.pos
+  unfold jsonStep at h; dsimp only at h
+  by_cases hm0 : (st.mode == jsonModeVal) = true
+  · simp only [hm0, ↓reduceIte] at h
+    split at h
+    · next hp =>
+      split at h
+      · split at h
+        · next hp2 =>
+          have hge2 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs st.pos + 1)
+          split at h
+          · cases h
+            exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega, by simp [jsonFinishVal]; omega⟩
+          · unfold jsonPushFrame at h; split at h
+            · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+            · cases h
+        · cases h
+      · split at h
+        · split at h
+          · next hp2 =>
+            have hge2 := jsonSkipWsAt_ge bs (jsonSkipWsAt bs st.pos + 1)
+            split at h
+            · cases h
+              exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega, by simp [jsonFinishVal]; omega⟩
+            · unfold jsonPushFrame at h; split at h
+              · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+              · cases h
+          · cases h
+        · split at h
+          · cases hs : jsonScanStringAt bs (jsonSkipWsAt bs st.pos) with
+            | none => simp [hs] at h
+            | some p2 =>
+                simp [hs] at h; cases h; have := jsonScanStringAt_gt hs
+                exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega, by simp [jsonFinishVal]; omega⟩
+          · split at h
+            · split at h
+              · next hm => cases h; have := jsonMatchLit_le hm; simp at this
+                           exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega,
+                             by simp [jsonFinishVal]; omega⟩
+              · cases h
+            · split at h
+              · split at h
+                · next hm => cases h; have := jsonMatchLit_le hm; simp at this
+                             exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega,
+                               by simp [jsonFinishVal]; omega⟩
+                · cases h
+              · split at h
+                · split at h
+                  · next hm => cases h; have := jsonMatchLit_le hm; simp at this
+                               exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega,
+                                 by simp [jsonFinishVal]; omega⟩
+                  · cases h
+                · split at h
+                  · cases hn : jsonScanNumberAt bs (jsonSkipWsAt bs st.pos) with
+                    | none => simp [hn] at h
+                    | some p2 =>
+                        simp [hn] at h; cases h; have := jsonScanNumberAt_gt hn
+                        exact Or.inr ⟨hnd, by simp [jsonFinishVal]; omega,
+                          by simp [jsonFinishVal]; omega⟩
+                  · cases h
+    · cases h
+  · simp only [hm0, Bool.false_eq_true, ↓reduceIte] at h
+    by_cases hm1 : (st.mode == jsonModeAfter) = true
+    · simp only [hm1, ↓reduceIte] at h
+      cases hstk : st.stk with
+      | nil =>
+          simp only [hstk] at h
+          split at h
+          · next heq => cases h; exact Or.inl ⟨rfl, beq_iff_eq.mp heq⟩
+          · cases h
+      | cons frm rest =>
+          simp only [hstk] at h
+          split at h
+          · next hp =>
+            split at h
+            · split at h
+              · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+              · split at h
+                · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+                · cases h
+            · split at h
+              · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+              · split at h
+                · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+                · cases h
+          · cases h
+    · simp only [hm1, Bool.false_eq_true, ↓reduceIte] at h
+      cases hs : jsonScanStringAt bs (jsonSkipWsAt bs st.pos) with
+      | none => simp [hs] at h
+      | some p2 =>
+          simp only [hs] at h
+          have hbs := jsonScanStringAt_gt hs
+          have hge3 := jsonSkipWsAt_ge bs p2
+          split at h
+          · next hp3 =>
+            split at h
+            · cases h; exact Or.inr ⟨hnd, by dsimp only; omega, by dsimp only; omega⟩
+            · cases h
+          · cases h
+
+private theorem jsonRun_fuel_irrel (maxCap : Nat) (bs : List UInt8) :
+    ∀ f1 f2 (st : JsonScanSt), st.done = false → st.pos ≤ bs.length →
+      bs.length - st.pos + 1 ≤ f1 → bs.length - st.pos + 1 ≤ f2 →
+      jsonRun maxCap bs f1 st = jsonRun maxCap bs f2 st
+  | 0, _, _, _, _, hf1, _ => by omega
+  | _, 0, _, _, _, _, hf2 => by omega
+  | f1 + 1, f2 + 1, st, hnd, hle, hf1, hf2 => by
+      unfold jsonRun
+      cases hs : jsonStep maxCap bs st with
+      | none => rfl
+      | some st' =>
+          simp only
+          rcases jsonStep_progress hnd hs with ⟨hd, _⟩ | ⟨hnd', hgt, hle'⟩
+          · simp [hd]
+          · simp only [hnd', Bool.false_eq_true, ↓reduceIte]
+            exact jsonRun_fuel_irrel maxCap bs f1 f2 st' hnd' hle' (by omega) (by omega)
+
+private theorem jsonStep_stats_irrel (maxCap : Nat) (bs : List UInt8) (st1 st2 : JsonScanSt)
+    (hp : st1.pos = st2.pos) (hm : st1.mode = st2.mode)
+    (hs : st1.stk = st2.stk) (hd : st1.done = st2.done) :
+    match jsonStep maxCap bs st1, jsonStep maxCap bs st2 with
+    | none, none => True
+    | some a, some b => a.pos = b.pos ∧ a.mode = b.mode ∧ a.stk = b.stk ∧ a.done = b.done
+    | _, _ => False := by
+  unfold jsonStep
+  simp only [hp, hm, hs]
+  by_cases hm0 : (st2.mode == jsonModeVal) = true
+  · simp only [hm0, ↓reduceIte]
+    by_cases hlt : jsonSkipWsAt bs st2.pos < bs.length
+    · simp only [dite_eq_left hlt]
+      by_cases hb1 : (bs[jsonSkipWsAt bs st2.pos] == 0x7b) = true
+      · simp only [hb1, ↓reduceIte]
+        by_cases h2 : jsonSkipWsAt bs (jsonSkipWsAt bs st2.pos + 1) < bs.length
+        · simp only [dite_eq_left h2]
+          by_cases hc : (bs[jsonSkipWsAt bs (jsonSkipWsAt bs st2.pos + 1)] == 0x7d) = true
+          · simp [hc, jsonFinishVal, hs, hd]
+          · simp only [hc, Bool.false_eq_true, ↓reduceIte, jsonPushFrame, hs]
+            by_cases hcap : st2.stk.length < maxCap <;> simp [hcap, hd]
+        · simp [dite_eq_right h2]
+      · simp only [hb1, Bool.false_eq_true, ↓reduceIte]
+        by_cases hb2 : (bs[jsonSkipWsAt bs st2.pos] == 0x5b) = true
+        · simp only [hb2, ↓reduceIte]
+          by_cases h2 : jsonSkipWsAt bs (jsonSkipWsAt bs st2.pos + 1) < bs.length
+          · simp only [dite_eq_left h2]
+            by_cases hc : (bs[jsonSkipWsAt bs (jsonSkipWsAt bs st2.pos + 1)] == 0x5d) = true
+            · simp [hc, jsonFinishVal, hs, hd]
+            · simp only [hc, Bool.false_eq_true, ↓reduceIte, jsonPushFrame, hs]
+              by_cases hcap : st2.stk.length < maxCap <;> simp [hcap, hd]
+          · simp [dite_eq_right h2]
+        · simp only [hb2, Bool.false_eq_true, ↓reduceIte]
+          by_cases hb3 : (bs[jsonSkipWsAt bs st2.pos] == 0x22) = true
+          · simp only [hb3, ↓reduceIte]
+            cases jsonScanStringAt bs (jsonSkipWsAt bs st2.pos) <;> simp [jsonFinishVal, hs, hd]
+          · simp only [hb3, Bool.false_eq_true, ↓reduceIte]
+            by_cases hb4 : (bs[jsonSkipWsAt bs st2.pos] == 0x74) = true
+            · simp only [hb4, ↓reduceIte]
+              by_cases hm' : jsonMatchLit bs [0x74, 0x72, 0x75, 0x65] (jsonSkipWsAt bs st2.pos) =
+                  true <;> simp [hm', jsonFinishVal, hs, hd]
+            · simp only [hb4, Bool.false_eq_true, ↓reduceIte]
+              by_cases hb5 : (bs[jsonSkipWsAt bs st2.pos] == 0x66) = true
+              · simp only [hb5, ↓reduceIte]
+                by_cases hm' : jsonMatchLit bs [0x66, 0x61, 0x6c, 0x73, 0x65]
+                    (jsonSkipWsAt bs st2.pos) = true <;> simp [hm', jsonFinishVal, hs, hd]
+              · simp only [hb5, Bool.false_eq_true, ↓reduceIte]
+                by_cases hb6 : (bs[jsonSkipWsAt bs st2.pos] == 0x6e) = true
+                · simp only [hb6, ↓reduceIte]
+                  by_cases hm' : jsonMatchLit bs [0x6e, 0x75, 0x6c, 0x6c]
+                      (jsonSkipWsAt bs st2.pos) = true <;> simp [hm', jsonFinishVal, hs, hd]
+                · simp only [hb6, Bool.false_eq_true, ↓reduceIte]
+                  by_cases hb7 : (bs[jsonSkipWsAt bs st2.pos] == 0x2d ||
+                      isAsciiDigit bs[jsonSkipWsAt bs st2.pos]) = true
+                  · simp only [hb7, ↓reduceIte]
+                    cases jsonScanNumberAt bs (jsonSkipWsAt bs st2.pos) <;>
+                      simp [jsonFinishVal, hs, hd]
+                  · simp [hb7]
+    · simp [dite_eq_right hlt]
+  · simp only [hm0, Bool.false_eq_true, ↓reduceIte]
+    by_cases hm1 : (st2.mode == jsonModeAfter) = true
+    · simp only [hm1, ↓reduceIte]
+      cases hstk : st2.stk with
+      | nil => by_cases heq : (jsonSkipWsAt bs st2.pos == bs.length) = true <;>
+                 simp [heq]
+      | cons frm rest =>
+          by_cases hlt : jsonSkipWsAt bs st2.pos < bs.length
+          · simp only [dite_eq_left hlt]
+            by_cases hfa : (frm == jsonFrmArr) = true
+            · simp only [hfa, ↓reduceIte]
+              by_cases h1 : (bs[jsonSkipWsAt bs st2.pos] == 0x5d) = true
+              · simp [h1, hd]
+              · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+                by_cases h2 : (bs[jsonSkipWsAt bs st2.pos] == 0x2c) = true <;>
+                  simp [h2, hd]
+            · simp only [hfa, Bool.false_eq_true, ↓reduceIte]
+              by_cases h1 : (bs[jsonSkipWsAt bs st2.pos] == 0x7d) = true
+              · simp [h1, hd]
+              · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+                by_cases h2 : (bs[jsonSkipWsAt bs st2.pos] == 0x2c) = true <;>
+                  simp [h2, hd]
+          · simp [dite_eq_right hlt]
+    · simp only [hm1, Bool.false_eq_true, ↓reduceIte]
+      cases jsonScanStringAt bs (jsonSkipWsAt bs st2.pos) with
+      | none => trivial
+      | some p2 =>
+          by_cases h3 : jsonSkipWsAt bs p2 < bs.length
+          · simp only [dite_eq_left h3]
+            by_cases hcol : (bs[jsonSkipWsAt bs p2] == 0x3a) = true <;> simp [hcol, hd]
+          · simp [dite_eq_right h3]
+
+private theorem jsonRun_isSome_stats_irrel (maxCap : Nat) (bs : List UInt8) :
+    ∀ fuel (st1 st2 : JsonScanSt),
+      st1.pos = st2.pos → st1.mode = st2.mode → st1.stk = st2.stk → st1.done = st2.done →
+      (jsonRun maxCap bs fuel st1).isSome = (jsonRun maxCap bs fuel st2).isSome
+  | 0, _, _, _, _, _, _ => rfl
+  | fuel + 1, st1, st2, hp, hm, hs, hd => by
+      have hst := jsonStep_stats_irrel maxCap bs st1 st2 hp hm hs hd
+      unfold jsonRun
+      cases h1 : jsonStep maxCap bs st1 with
+      | none =>
+          cases h2 : jsonStep maxCap bs st2 with
+          | none => rfl
+          | some _ => simp [h1, h2] at hst
+      | some a =>
+          cases h2 : jsonStep maxCap bs st2 with
+          | none => simp [h1, h2] at hst
+          | some b =>
+              simp only [h1, h2] at hst
+              rcases hst with ⟨hp', hm', hs', hd'⟩
+              simp only [hd']
+              cases hbd : b.done with
+              | true => rfl
+              | false => exact jsonRun_isSome_stats_irrel maxCap bs fuel a b hp' hm' hs' hd'
+
+/-- Remaining RFC 8259 syntax expected after finishing a value at `pos` with open stack `stk`. -/
+private def JsonAfter (maxCap : Nat) (bs : List UInt8) : Nat → List UInt8 → Prop
+  | pos, [] => jsonSkipWsAt bs pos = bs.length
+  | pos, frm :: rest =>
+      let d := maxCap - (frm :: rest).length
+      let p := jsonSkipWsAt bs pos
+      ∃ h : p < bs.length,
+        if frm == jsonFrmArr then
+          (bs[p] = 0x5d ∧ JsonAfter maxCap bs (p + 1) rest) ∨
+          (bs[p] = 0x2c ∧ ∃ endPos,
+            jsonParseElemsDepth d bs (jsonSkipWsAt bs (p + 1)) (bs.length + 1) = some endPos ∧
+            JsonAfter maxCap bs endPos rest)
+        else
+          (bs[p] = 0x7d ∧ JsonAfter maxCap bs (p + 1) rest) ∨
+          (bs[p] = 0x2c ∧ ∃ endPos,
+            jsonParseMembersDepth d bs (jsonSkipWsAt bs (p + 1)) (bs.length + 1) = some endPos ∧
+            JsonAfter maxCap bs endPos rest)
+
+private theorem jsonParseElemsDepth_of_val_after {maxCap d : Nat} {bs : List UInt8}
+    {pos p1 : Nat} {rest : List UInt8}
+    (hd : d = maxCap - (rest.length + 1))
+    (hv : jsonParseValDepth d bs pos (bs.length + 1) = some p1)
+    (ha : JsonAfter maxCap bs p1 (jsonFrmArr :: rest)) :
+    ∃ endPos, jsonParseElemsDepth d bs pos (bs.length + 1) = some endPos ∧
+      JsonAfter maxCap bs endPos rest := by
+  obtain ⟨hp1lt, hp1le⟩ := (jsonParseDepth_bounds bs (bs.length + 1)).1 d pos p1 hv
+  unfold JsonAfter at ha
+  simp only [beq_self_eq_true, ↓reduceIte, List.length_cons] at ha
+  obtain ⟨h2, hcase⟩ := ha
+  have hv' : jsonParseValDepth d bs pos bs.length = some p1 :=
+    (jsonParseDepth_fuel_mono bs (bs.length + 1)).1 d pos p1 hv bs.length (by omega)
+  rcases hcase with ⟨hbr, hrest⟩ | ⟨hcom, endPos, htail, hrest⟩
+  · refine ⟨jsonSkipWsAt bs p1 + 1, ?_, hrest⟩
+    unfold jsonParseDepthAux
+    simp [hv', dite_eq_left h2, hbr]
+  · obtain ⟨helt, hele⟩ := (jsonParseDepth_bounds bs (bs.length + 1)).2.1
+      (maxCap - (rest.length + 1)) _ endPos htail
+    have htail' : jsonParseElemsDepth d bs (jsonSkipWsAt bs (jsonSkipWsAt bs p1 + 1)) bs.length =
+        some endPos := by
+      rw [hd]; exact (jsonParseDepth_fuel_mono bs (bs.length + 1)).2.1 _ _ endPos htail
+        bs.length (by omega)
+    refine ⟨endPos, ?_, hrest⟩
+    unfold jsonParseDepthAux
+    simp [hv', dite_eq_left h2, hcom, htail']
+
+private theorem jsonRun_sound {maxCap : Nat} {bs : List UInt8} :
+    ∀ {fuel : Nat} {st : JsonScanSt},
+      (jsonRun maxCap bs fuel st).isSome = true →
+      st.stk.length ≤ maxCap → st.done = false →
+      (st.mode ≠ jsonModeVal → st.mode ≠ jsonModeAfter →
+        ∃ frm rest, st.stk = frm :: rest ∧ frm ≠ jsonFrmArr) →
+      (st.mode = jsonModeVal →
+        ∃ endPos,
+          jsonParseValDepth (maxCap - st.stk.length) bs (jsonSkipWsAt bs st.pos) (bs.length + 1) =
+            some endPos ∧
+          JsonAfter maxCap bs endPos st.stk) ∧
+      (st.mode = jsonModeAfter → JsonAfter maxCap bs st.pos st.stk) ∧
+      (st.mode ≠ jsonModeVal → st.mode ≠ jsonModeAfter →
+        ∃ rest endPos, st.stk.tail = rest ∧
+          jsonParseMembersDepth (maxCap - st.stk.length) bs (jsonSkipWsAt bs st.pos)
+            (bs.length + 1) = some endPos ∧
+          JsonAfter maxCap bs endPos rest)
+  | 0, _, h, _, _, _ => by simp [jsonRun] at h
+  | fuel + 1, st, h, hdep, hnd, hkeyInv => by
+      unfold jsonRun at h
+      cases hst : jsonStep maxCap bs st with
+      | none => simp [hst] at h
+      | some st' =>
+          simp only [hst] at h
+          unfold jsonStep at hst; dsimp only at hst
+          by_cases hm0 : (st.mode == jsonModeVal) = true
+          · have hmv : st.mode = jsonModeVal := beq_iff_eq.mp hm0
+            simp only [hm0, ↓reduceIte] at hst
+            refine ⟨fun _ => ?_, (fun ha => by rw [hmv] at ha; cases ha),
+              fun hnv _ => absurd hmv hnv⟩
+            split at hst
+            · next hp =>
+              have finishAtom : ∀ p2 kind ec, st' = jsonFinishVal st p2 kind ec →
+                  jsonParseValDepth (maxCap - st.stk.length) bs (jsonSkipWsAt bs st.pos)
+                    (bs.length + 1) = some p2 →
+                  ∃ endPos, jsonParseValDepth (maxCap - st.stk.length) bs (jsonSkipWsAt bs st.pos)
+                    (bs.length + 1) = some endPos ∧ JsonAfter maxCap bs endPos st.stk := by
+                intro p2 kind ec hstEq hvEq
+                subst hstEq
+                simp only [jsonFinishVal, hnd, Bool.false_eq_true, ↓reduceIte] at h
+                have ih := (jsonRun_sound h hdep rfl (fun _ hna => absurd rfl hna)).2.1 rfl
+                exact ⟨p2, hvEq, ih⟩
+              by_cases hb1 : (bs[jsonSkipWsAt bs st.pos] == 0x7b) = true
+              · simp only [hb1, ↓reduceIte] at hst
+                split at hst
+                · next hp2 =>
+                  by_cases hc : (bs[jsonSkipWsAt bs (jsonSkipWsAt bs st.pos + 1)] == 0x7d) = true
+                  · simp only [hc, ↓reduceIte, Option.some.injEq] at hst
+                    exact finishAtom _ _ _ hst.symm
+                      (by unfold jsonParseDepthAux
+                          simp [dite_eq_left hp, hb1, dite_eq_left hp2, hc])
+                  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hst
+                    unfold jsonPushFrame at hst
+                    split at hst
+                    · next hlt =>
+                      cases hst
+                      simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                      have ih := (jsonRun_sound h (by simp; omega) rfl
+                        (fun _ _ => ⟨jsonFrmObj, st.stk, rfl, by decide⟩)).2.2
+                        (by dsimp only; decide) (by dsimp only; decide)
+                      obtain ⟨rest, endPos, htl, hmem, ha⟩ := ih
+                      simp only [List.tail_cons, List.length_cons] at htl hmem
+                      subst rest
+                      rw [jsonSkipWsAt_idemp] at hmem
+                      obtain ⟨_, hle⟩ := (jsonParseDepth_bounds bs (bs.length + 1)).2.2 _ _ _ hmem
+                      have hmem' := (jsonParseDepth_fuel_mono bs (bs.length + 1)).2.2 _ _ endPos
+                        hmem bs.length (by omega)
+                      refine ⟨endPos, ?_, ha⟩
+                      have hdEq : maxCap - st.stk.length = maxCap - (st.stk.length + 1) + 1 := by
+                        omega
+                      rw [hdEq]; unfold jsonParseDepthAux
+                      simp [dite_eq_left hp, hb1, dite_eq_left hp2, hc, hmem']
+                    · cases hst
+                · cases hst
+              · simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hst
+                by_cases hb2 : (bs[jsonSkipWsAt bs st.pos] == 0x5b) = true
+                · simp only [hb2, ↓reduceIte] at hst
+                  split at hst
+                  · next hp2 =>
+                    by_cases hc : (bs[jsonSkipWsAt bs (jsonSkipWsAt bs st.pos + 1)] == 0x5d) = true
+                    · simp only [hc, ↓reduceIte, Option.some.injEq] at hst
+                      exact finishAtom _ _ _ hst.symm
+                        (by unfold jsonParseDepthAux
+                            simp [dite_eq_left hp, hb1, hb2, dite_eq_left hp2, hc])
+                    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hst
+                      unfold jsonPushFrame at hst
+                      split at hst
+                      · next hlt =>
+                        cases hst
+                        simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                        have ih := (jsonRun_sound h (by simp; omega) rfl
+                          (fun hnv _ => absurd rfl hnv)).1 rfl
+                        obtain ⟨p1, hv1, ha1⟩ := ih
+                        simp only [List.length_cons] at hv1
+                        rw [jsonSkipWsAt_idemp] at hv1
+                        obtain ⟨endPos, hel, ha⟩ := jsonParseElemsDepth_of_val_after rfl hv1 ha1
+                        obtain ⟨_, hle⟩ := (jsonParseDepth_bounds bs (bs.length + 1)).2.1 _ _ _ hel
+                        have hel' := (jsonParseDepth_fuel_mono bs (bs.length + 1)).2.1 _ _ endPos
+                          hel bs.length (by omega)
+                        refine ⟨endPos, ?_, ha⟩
+                        have hdEq : maxCap - st.stk.length = maxCap - (st.stk.length + 1) + 1 := by
+                          omega
+                        rw [hdEq]; unfold jsonParseDepthAux
+                        simp [dite_eq_left hp, hb1, hb2, dite_eq_left hp2, hc, hel']
+                      · cases hst
+                  · cases hst
+                · simp only [hb2, Bool.false_eq_true, ↓reduceIte] at hst
+                  by_cases hb3 : (bs[jsonSkipWsAt bs st.pos] == 0x22) = true
+                  · simp only [hb3, ↓reduceIte] at hst
+                    cases hs : jsonScanStringAt bs (jsonSkipWsAt bs st.pos) with
+                    | none => simp [hs] at hst
+                    | some p2 =>
+                        simp only [hs, Option.some.injEq] at hst
+                        exact finishAtom p2 _ _ hst.symm
+                          (by unfold jsonParseDepthAux
+                              simp [dite_eq_left hp, hb1, hb2, hb3, hs])
+                  · simp only [hb3, Bool.false_eq_true, ↓reduceIte] at hst
+                    by_cases hb4 : (bs[jsonSkipWsAt bs st.pos] == 0x74) = true
+                    · simp only [hb4, ↓reduceIte] at hst
+                      split at hst
+                      · next hm =>
+                        cases hst
+                        exact finishAtom _ _ _ rfl
+                          (by unfold jsonParseDepthAux
+                              simp [dite_eq_left hp, hb1, hb2, hb3, hb4, hm])
+                      · cases hst
+                    · simp only [hb4, Bool.false_eq_true, ↓reduceIte] at hst
+                      by_cases hb5 : (bs[jsonSkipWsAt bs st.pos] == 0x66) = true
+                      · simp only [hb5, ↓reduceIte] at hst
+                        split at hst
+                        · next hm =>
+                          cases hst
+                          exact finishAtom _ _ _ rfl
+                            (by unfold jsonParseDepthAux
+                                simp [dite_eq_left hp, hb1, hb2, hb3, hb4, hb5, hm])
+                        · cases hst
+                      · simp only [hb5, Bool.false_eq_true, ↓reduceIte] at hst
+                        by_cases hb6 : (bs[jsonSkipWsAt bs st.pos] == 0x6e) = true
+                        · simp only [hb6, ↓reduceIte] at hst
+                          split at hst
+                          · next hm =>
+                            cases hst
+                            exact finishAtom _ _ _ rfl
+                              (by unfold jsonParseDepthAux
+                                  simp [dite_eq_left hp, hb1, hb2, hb3, hb4, hb5, hb6, hm])
+                          · cases hst
+                        · simp only [hb6, Bool.false_eq_true, ↓reduceIte] at hst
+                          by_cases hb7 : (bs[jsonSkipWsAt bs st.pos] == 0x2d ||
+                              isAsciiDigit bs[jsonSkipWsAt bs st.pos]) = true
+                          · simp only [hb7, ↓reduceIte] at hst
+                            cases hn : jsonScanNumberAt bs (jsonSkipWsAt bs st.pos) with
+                            | none => simp [hn] at hst
+                            | some p2 =>
+                                simp only [hn, Option.some.injEq] at hst
+                                exact finishAtom p2 _ _ hst.symm
+                                  (by unfold jsonParseDepthAux
+                                      simp [dite_eq_left hp, hb1, hb2, hb3, hb4, hb5, hb6, hb7, hn])
+                          · simp [hb7] at hst
+            · cases hst
+          · simp only [hm0, Bool.false_eq_true, ↓reduceIte] at hst
+            by_cases hm1 : (st.mode == jsonModeAfter) = true
+            · have hma : st.mode = jsonModeAfter := beq_iff_eq.mp hm1
+              simp only [hm1, ↓reduceIte] at hst
+              refine ⟨(fun hv => by rw [hma] at hv; cases hv), fun _ => ?_,
+                fun _ hna => absurd hma hna⟩
+              cases hstk : st.stk with
+              | nil =>
+                  simp only [hstk] at hst
+                  split at hst
+                  · next heq => exact beq_iff_eq.mp heq
+                  · cases hst
+              | cons frm rest =>
+                  simp only [hstk] at hst
+                  split at hst
+                  · next hp =>
+                    unfold JsonAfter; refine ⟨hp, ?_⟩
+                    by_cases hfa : (frm == jsonFrmArr) = true
+                    · simp only [hfa, ↓reduceIte] at hst ⊢
+                      by_cases hbr : (bs[jsonSkipWsAt bs st.pos] == 0x5d) = true
+                      · simp only [hbr, ↓reduceIte, Option.some.injEq] at hst; subst hst
+                        simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                        have hdep' : rest.length ≤ maxCap := by simp [hstk] at hdep; omega
+                        exact Or.inl ⟨beq_iff_eq.mp hbr,
+                          (jsonRun_sound h hdep' rfl (fun _ hna => absurd rfl hna)).2.1 rfl⟩
+                      · simp only [hbr, Bool.false_eq_true, ↓reduceIte] at hst
+                        by_cases hcom : (bs[jsonSkipWsAt bs st.pos] == 0x2c) = true
+                        · simp only [hcom, ↓reduceIte, Option.some.injEq] at hst; subst hst
+                          simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                          have ih := (jsonRun_sound h (by simpa [hstk] using hdep) rfl
+                            (fun hnv _ => absurd rfl hnv)).1 rfl
+                          obtain ⟨p1, hv1, ha1⟩ := ih
+                          have hfaEq : frm = jsonFrmArr := beq_iff_eq.mp hfa
+                          dsimp only at hv1 ha1
+                          rw [hfaEq] at hv1 ha1
+                          obtain ⟨endPos, hel, ha⟩ :=
+                            jsonParseElemsDepth_of_val_after rfl hv1 ha1
+                          exact Or.inr ⟨beq_iff_eq.mp hcom, endPos, hel, ha⟩
+                        · simp [hcom] at hst
+                    · simp only [hfa, Bool.false_eq_true, ↓reduceIte] at hst ⊢
+                      by_cases hbr : (bs[jsonSkipWsAt bs st.pos] == 0x7d) = true
+                      · simp only [hbr, ↓reduceIte, Option.some.injEq] at hst; subst hst
+                        simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                        have hdep' : rest.length ≤ maxCap := by simp [hstk] at hdep; omega
+                        exact Or.inl ⟨beq_iff_eq.mp hbr,
+                          (jsonRun_sound h hdep' rfl (fun _ hna => absurd rfl hna)).2.1 rfl⟩
+                      · simp only [hbr, Bool.false_eq_true, ↓reduceIte] at hst
+                        by_cases hcom : (bs[jsonSkipWsAt bs st.pos] == 0x2c) = true
+                        · simp only [hcom, ↓reduceIte, Option.some.injEq] at hst; subst hst
+                          simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                          have hne : frm ≠ jsonFrmArr := fun e => by simp [e] at hfa
+                          have ih := (jsonRun_sound h (by simpa [hstk] using hdep) rfl
+                            (fun _ _ => ⟨frm, rest, rfl, hne⟩)).2.2
+                            (by dsimp only; decide) (by dsimp only; decide)
+                          obtain ⟨rest', endPos, htl, hmem, ha⟩ := ih
+                          dsimp only at htl hmem
+                          simp only [List.tail_cons, List.length_cons] at htl hmem
+                          subst rest'
+                          exact Or.inr ⟨beq_iff_eq.mp hcom, endPos, hmem, ha⟩
+                        · simp [hcom] at hst
+                  · cases hst
+            · simp only [hm1, Bool.false_eq_true, ↓reduceIte] at hst
+              have hnv : st.mode ≠ jsonModeVal := fun e => by simp [e] at hm0
+              have hna : st.mode ≠ jsonModeAfter := fun e => by simp [e] at hm1
+              refine ⟨fun hv => absurd hv hnv, fun ha => absurd ha hna, fun _ _ => ?_⟩
+              obtain ⟨frm, rest, hstk, hne⟩ := hkeyInv hnv hna
+              cases hs : jsonScanStringAt bs (jsonSkipWsAt bs st.pos) with
+              | none => simp [hs] at hst
+              | some p2 =>
+                  simp only [hs] at hst
+                  split at hst
+                  · next hp3 =>
+                    by_cases hcol : (bs[jsonSkipWsAt bs p2] == 0x3a) = true
+                    · simp only [hcol, ↓reduceIte, Option.some.injEq] at hst; subst hst
+                      simp only [hnd, Bool.false_eq_true, ↓reduceIte] at h
+                      obtain ⟨p4, hv4, ha4⟩ :=
+                        (jsonRun_sound h hdep rfl (fun hnv _ => absurd rfl hnv)).1 rfl
+                      obtain ⟨_, _⟩ := (jsonParseDepth_bounds bs (bs.length + 1)).1 _ _ p4 hv4
+                      have hv4' := (jsonParseDepth_fuel_mono bs (bs.length + 1)).1 _ _ p4 hv4
+                        bs.length (by omega)
+                      dsimp only at ha4 hv4'
+                      rw [hstk] at ha4 hv4'
+                      simp only [List.length_cons] at hv4'
+                      unfold JsonAfter at ha4
+                      have hfaf : (frm == jsonFrmArr) = false := beq_false_of_ne hne
+                      simp only [hfaf, Bool.false_eq_true, ↓reduceIte, List.length_cons] at ha4
+                      obtain ⟨h5, hcase⟩ := ha4
+                      rcases hcase with ⟨hbr, hrest⟩ | ⟨hcom, endPos, htail, hrest⟩
+                      · refine ⟨rest, jsonSkipWsAt bs p4 + 1, by simp [hstk], ?_, hrest⟩
+                        rw [hstk]; unfold jsonParseDepthAux
+                        simp [hs, dite_eq_left hp3, hcol, hv4', dite_eq_left h5, hbr]
+                      · obtain ⟨_, _⟩ :=
+                          (jsonParseDepth_bounds bs (bs.length + 1)).2.2 _ _ endPos htail
+                        have htail' := (jsonParseDepth_fuel_mono bs (bs.length + 1)).2.2 _ _
+                          endPos htail bs.length (by omega)
+                        refine ⟨rest, endPos, by simp [hstk], ?_, hrest⟩
+                        rw [hstk]; unfold jsonParseDepthAux
+                        simp [hs, dite_eq_left hp3, hcol, hv4', dite_eq_left h5, hcom, htail']
+                    · simp [hcol] at hst
+                  · cases hst
+
+private theorem jsonRun_step_cont {maxCap : Nat} {bs : List UInt8}
+    {st st1 st2 : JsonScanSt}
+    (hnd : st.done = false)
+    (hnext : (jsonRun maxCap bs (bs.length - st2.pos + 1) st2).isSome = true)
+    (hp : st1.pos = st2.pos) (hm : st1.mode = st2.mode)
+    (hs : st1.stk = st2.stk) (hd : st1.done = false) (hd2 : st2.done = false)
+    (hst : jsonStep maxCap bs st = some st1) :
+    (jsonRun maxCap bs (bs.length - st.pos + 1) st).isSome = true := by
+  have hprog := jsonStep_progress hnd hst
+  rcases hprog with ⟨ht, _⟩ | ⟨_, hgt, hle⟩
+  · rw [hd] at ht; cases ht
+  · unfold jsonRun; rw [hst]; simp only [hd, Bool.false_eq_true, ↓reduceIte]
+    rw [jsonRun_fuel_irrel maxCap bs (bs.length - st.pos) (bs.length - st1.pos + 1)
+      st1 hd hle (by omega) (Nat.le_refl _)]
+    rw [jsonRun_isSome_stats_irrel maxCap bs (bs.length - st1.pos + 1) st1 st2 hp hm hs
+      (hd.trans hd2.symm), hp]
+    exact hnext
+
+private theorem jsonRun_step_finish {maxCap : Nat} {bs : List UInt8}
+    {st : JsonScanSt} {p2 : Nat} (kind : Nat) (ec : Bool)
+    (hnd : st.done = false)
+    (hnext : (jsonRun maxCap bs (bs.length - p2 + 1)
+      { st with pos := p2, mode := jsonModeAfter }).isSome = true)
+    (hst : jsonStep maxCap bs st = some (jsonFinishVal st p2 kind ec)) :
+    (jsonRun maxCap bs (bs.length - st.pos + 1) st).isSome = true :=
+  jsonRun_step_cont (st1 := jsonFinishVal st p2 kind ec)
+    (st2 := { st with pos := p2, mode := jsonModeAfter }) hnd hnext rfl rfl rfl hnd hnd hst
+
+private theorem jsonParseDepth_run (maxCap : Nat) (bs : List UInt8) :
+    ∀ fuel : Nat,
+      (∀ d pos e (st : JsonScanSt),
+        jsonParseValDepth d bs pos fuel = some e →
+        st.mode = jsonModeVal → st.done = false → jsonSkipWsAt bs st.pos = pos →
+        st.stk.length + d ≤ maxCap →
+        (jsonRun maxCap bs (bs.length - e + 1) { st with pos := e, mode := jsonModeAfter }).isSome =
+          true →
+        (jsonRun maxCap bs (bs.length - st.pos + 1) st).isSome = true) ∧
+      (∀ d pos e (st : JsonScanSt) (rest : List UInt8),
+        jsonParseElemsDepth d bs pos fuel = some e →
+        st.mode = jsonModeVal → st.done = false → jsonSkipWsAt bs st.pos = pos →
+        st.stk = jsonFrmArr :: rest → st.stk.length + d ≤ maxCap →
+        (jsonRun maxCap bs (bs.length - e + 1)
+          { st with pos := e, mode := jsonModeAfter, stk := rest }).isSome = true →
+        (jsonRun maxCap bs (bs.length - st.pos + 1) st).isSome = true) ∧
+      (∀ d pos e (st : JsonScanSt) (rest : List UInt8),
+        jsonParseMembersDepth d bs pos fuel = some e →
+        st.mode = jsonModeObjKey → st.done = false → jsonSkipWsAt bs st.pos = pos →
+        st.stk = jsonFrmObj :: rest → st.stk.length + d ≤ maxCap →
+        (jsonRun maxCap bs (bs.length - e + 1)
+          { st with pos := e, mode := jsonModeAfter, stk := rest }).isSome = true →
+        (jsonRun maxCap bs (bs.length - st.pos + 1) st).isSome = true)
+  | 0 => ⟨fun _ _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ _ _ h => by simp [jsonParseDepthAux] at h,
+          fun _ _ _ _ _ h => by simp [jsonParseDepthAux] at h⟩
+  | fuel + 1 => by
+      obtain ⟨ihV, ihE, ihM⟩ := jsonParseDepth_run maxCap bs fuel
+      refine ⟨?_, ?_, ?_⟩
+      · intro d pos e st hv hmv hnd hws hdep hcont
+        unfold jsonParseDepthAux at hv
+        split at hv
+        · next hp =>
+          dsimp only at hv
+          by_cases hb1 : (bs[pos] == 0x7b) = true
+          · simp only [hb1, ↓reduceIte] at hv
+            split at hv
+            · next hp2 =>
+              by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x7d) = true
+              · simp only [hc, ↓reduceIte, Option.some.injEq] at hv; subst e
+                exact jsonRun_step_finish jsonKindObj true hnd hcont
+                  (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, dite_eq_left hp2, hc])
+              · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hv
+                cases d with
+                | zero => cases hv
+                | succ d' =>
+                    have hlt : st.stk.length < maxCap := by omega
+                    let st1 : JsonScanSt :=
+                      ⟨jsonSkipWsAt bs (pos + 1), jsonModeObjKey, jsonFrmObj :: st.stk,
+                        (jsonRecordVal st jsonKindObj).1,
+                        if (jsonFrmObj :: st.stk).length > st.maxDepth
+                        then (jsonFrmObj :: st.stk).length else st.maxDepth,
+                        (jsonRecordVal st jsonKindObj).2, false⟩
+                    have hnext := ihM d' _ e st1 st.stk hv rfl rfl (jsonSkipWsAt_idemp bs (pos + 1))
+                      rfl (by simp [st1]; omega)
+                      (by rw [jsonRun_isSome_stats_irrel maxCap bs (bs.length - e + 1)
+                            { st1 with pos := e, mode := jsonModeAfter, stk := st.stk }
+                            { st with pos := e, mode := jsonModeAfter } rfl rfl rfl hnd.symm]
+                          exact hcont)
+                    exact jsonRun_step_cont hnd hnext rfl rfl rfl rfl rfl
+                      (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, dite_eq_left hp2, hc,
+                            jsonPushFrame, hlt, st1, hnd])
+            · cases hv
+          · simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hv
+            by_cases hb2 : (bs[pos] == 0x5b) = true
+            · simp only [hb2, ↓reduceIte] at hv
+              split at hv
+              · next hp2 =>
+                by_cases hc : (bs[jsonSkipWsAt bs (pos + 1)] == 0x5d) = true
+                · simp only [hc, ↓reduceIte, Option.some.injEq] at hv; subst e
+                  exact jsonRun_step_finish jsonKindArr true hnd hcont
+                    (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, dite_eq_left hp2, hc])
+                · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hv
+                  cases d with
+                  | zero => cases hv
+                  | succ d' =>
+                      have hlt : st.stk.length < maxCap := by omega
+                      let st1 : JsonScanSt :=
+                        ⟨jsonSkipWsAt bs (pos + 1), jsonModeVal, jsonFrmArr :: st.stk,
+                          (jsonRecordVal st jsonKindArr).1,
+                          if (jsonFrmArr :: st.stk).length > st.maxDepth
+                          then (jsonFrmArr :: st.stk).length else st.maxDepth,
+                          (jsonRecordVal st jsonKindArr).2, false⟩
+                      have hnext := ihE d' _ e st1 st.stk hv rfl rfl
+                        (jsonSkipWsAt_idemp bs (pos + 1)) rfl (by simp [st1]; omega)
+                        (by rw [jsonRun_isSome_stats_irrel maxCap bs (bs.length - e + 1)
+                              { st1 with pos := e, mode := jsonModeAfter, stk := st.stk }
+                              { st with pos := e, mode := jsonModeAfter } rfl rfl rfl hnd.symm]
+                            exact hcont)
+                      exact jsonRun_step_cont hnd hnext rfl rfl rfl rfl rfl
+                        (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, dite_eq_left hp2,
+                              hc, jsonPushFrame, hlt, st1, hnd])
+              · cases hv
+            · simp only [hb2, Bool.false_eq_true, ↓reduceIte] at hv
+              by_cases hb3 : (bs[pos] == 0x22) = true
+              · simp only [hb3, ↓reduceIte] at hv
+                exact jsonRun_step_finish jsonKindStr false hnd hcont
+                  (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, hb3, hv])
+              · simp only [hb3, Bool.false_eq_true, ↓reduceIte] at hv
+                by_cases hb4 : (bs[pos] == 0x74) = true
+                · simp only [hb4, ↓reduceIte] at hv
+                  split at hv
+                  · next hm =>
+                    cases hv
+                    exact jsonRun_step_finish jsonKindBool false hnd hcont
+                      (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, hb3, hb4, hm])
+                  · cases hv
+                · simp only [hb4, Bool.false_eq_true, ↓reduceIte] at hv
+                  by_cases hb5 : (bs[pos] == 0x66) = true
+                  · simp only [hb5, ↓reduceIte] at hv
+                    split at hv
+                    · next hm =>
+                      cases hv
+                      exact jsonRun_step_finish jsonKindBool false hnd hcont
+                        (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, hb3, hb4, hb5, hm])
+                    · cases hv
+                  · simp only [hb5, Bool.false_eq_true, ↓reduceIte] at hv
+                    by_cases hb6 : (bs[pos] == 0x6e) = true
+                    · simp only [hb6, ↓reduceIte] at hv
+                      split at hv
+                      · next hm =>
+                        cases hv
+                        exact jsonRun_step_finish jsonKindNull false hnd hcont
+                          (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, hb3, hb4, hb5,
+                                hb6, hm])
+                      · cases hv
+                    · simp only [hb6, Bool.false_eq_true, ↓reduceIte] at hv
+                      by_cases hb7 : (bs[pos] == 0x2d || isAsciiDigit bs[pos]) = true
+                      · simp only [hb7, ↓reduceIte] at hv
+                        exact jsonRun_step_finish jsonKindNum false hnd hcont
+                          (by simp [jsonStep, hmv, hws, dite_eq_left hp, hb1, hb2, hb3, hb4, hb5,
+                                hb6, hb7, hv])
+                      · simp [hb7] at hv
+        · cases hv
+      · intro d pos e st rest he hmv hnd hws hstk hdep hcont
+        unfold jsonParseDepthAux at he
+        cases hv : jsonParseValDepth d bs pos fuel with
+        | none => simp [hv] at he
+        | some p1 =>
+            simp only [hv] at he
+            refine ihV d pos p1 st hv hmv hnd hws hdep ?_
+            split at he
+            · next h2 =>
+              by_cases hc1 : (bs[jsonSkipWsAt bs p1] == 0x5d) = true
+              · simp only [hc1, ↓reduceIte, Option.some.injEq] at he; subst e
+                exact jsonRun_step_cont hnd hcont rfl rfl rfl hnd hnd
+                  (by simp [jsonStep, jsonModeAfter, jsonModeVal, hstk, dite_eq_left h2, hc1])
+              · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at he
+                by_cases hc2 : (bs[jsonSkipWsAt bs p1] == 0x2c) = true
+                · simp only [hc2, ↓reduceIte] at he
+                  let stN : JsonScanSt :=
+                    { st with pos := jsonSkipWsAt bs p1 + 1, mode := jsonModeVal }
+                  have hnext := ihE d _ e stN rest he rfl hnd rfl hstk hdep hcont
+                  exact jsonRun_step_cont hnd hnext rfl rfl rfl hnd hnd
+                    (by simp [jsonStep, jsonModeAfter, jsonModeVal, hstk, dite_eq_left h2,
+                          hc1, hc2, stN])
+                · simp [hc2] at he
+            · cases he
+      · intro d pos e st rest hm hmk hnd hws hstk hdep hcont
+        unfold jsonParseDepthAux at hm
+        cases hs : jsonScanStringAt bs pos with
+        | none => simp [hs] at hm
+        | some p1 =>
+            simp only [hs] at hm
+            split at hm
+            · next h2 =>
+              by_cases hcol : (bs[jsonSkipWsAt bs p1] == 0x3a) = true
+              · simp only [hcol, ↓reduceIte] at hm
+                let stV : JsonScanSt :=
+                  { st with pos := jsonSkipWsAt bs p1 + 1, mode := jsonModeVal }
+                refine jsonRun_step_cont hnd (st1 := stV) (st2 := stV) ?_ rfl rfl rfl hnd hnd
+                  (by simp [jsonStep, hmk, jsonModeObjKey, jsonModeVal, jsonModeAfter, hws, hs,
+                        dite_eq_left h2, hcol, stV])
+                cases hv :
+                  jsonParseValDepth d bs (jsonSkipWsAt bs (jsonSkipWsAt bs p1 + 1)) fuel with
+                | none => simp [hv] at hm
+                | some p4 =>
+                    simp only [hv] at hm
+                    refine ihV d _ p4 stV hv rfl hnd rfl hdep ?_
+                    split at hm
+                    · next h5 =>
+                      by_cases hc1 : (bs[jsonSkipWsAt bs p4] == 0x7d) = true
+                      · simp only [hc1, ↓reduceIte, Option.some.injEq] at hm; subst e
+                        exact jsonRun_step_cont hnd hcont rfl rfl rfl hnd hnd
+                          (by simp [jsonStep, jsonModeAfter, jsonModeVal, hstk, jsonFrmObj,
+                                jsonFrmArr, dite_eq_left h5, hc1, stV])
+                      · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at hm
+                        by_cases hc2 : (bs[jsonSkipWsAt bs p4] == 0x2c) = true
+                        · simp only [hc2, ↓reduceIte] at hm
+                          let stK : JsonScanSt :=
+                            { st with pos := jsonSkipWsAt bs p4 + 1, mode := jsonModeObjKey }
+                          have hnext := ihM d _ e stK rest hm rfl hnd rfl hstk hdep hcont
+                          exact jsonRun_step_cont hnd hnext rfl rfl rfl hnd hnd
+                            (by simp [jsonStep, jsonModeAfter, jsonModeVal, hstk, jsonFrmObj,
+                                  jsonFrmArr, dite_eq_left h5, hc1, hc2, stV, stK])
+                        · simp [hc2] at hm
+                    · cases hm
+              · simp [hcol] at hm
+            · cases hm
+
+/-- Exact equivalence between the bounded iterative validator `jsonValidDepth` and the
+depth-bounded recursive-descent RFC 8259 grammar `jsonGrammarValidDepth` (`≤ std3`). -/
+theorem jsonValidDepth_iff_jsonGrammarValidDepth (maxCap : Nat) (bs : List UInt8) :
+    jsonValidDepth maxCap bs = true ↔ jsonGrammarValidDepth maxCap bs = true := by
+  constructor
+  · intro h
+    unfold jsonValidDepth jsonScanStatsSpec at h
+    have ih := (jsonRun_sound h (Nat.zero_le maxCap) rfl (fun hnv _ => absurd rfl hnv)).1 rfl
+    obtain ⟨endPos, hv, ha⟩ := ih
+    simp only [List.length_nil, Nat.sub_zero] at hv
+    have hend : jsonSkipWsAt bs endPos = bs.length := ha
+    simp [jsonGrammarValidDepth, hv, hend]
+  · intro h
+    unfold jsonGrammarValidDepth at h
+    cases hv : jsonParseValDepth maxCap bs (jsonSkipWsAt bs 0) (bs.length + 1) with
+    | none => simp [hv] at h
+    | some p1 =>
+        simp only [hv, beq_iff_eq] at h
+        let st0 : JsonScanSt := ⟨0, jsonModeVal, [], 0, 0, 0, false⟩
+        have hcont : (jsonRun maxCap bs (bs.length - p1 + 1)
+            { st0 with pos := p1, mode := jsonModeAfter }).isSome = true := by
+          simp [jsonRun, jsonStep, jsonModeAfter, jsonModeVal, st0, h]
+        have hrun := (jsonParseDepth_run maxCap bs (bs.length + 1)).1 maxCap (jsonSkipWsAt bs 0) p1
+          st0 hv rfl rfl rfl (by simp [st0]) hcont
+        simp only [st0, Nat.sub_zero] at hrun
+        unfold jsonValidDepth jsonScanStatsSpec
+        rw [jsonRun_fuel_irrel maxCap bs (bs.length + 2) (bs.length + 1) st0 rfl
+          (Nat.zero_le _) (by omega) (by omega)]
+        exact hrun
+
+/-- Soundness of `jsonValidDepth` against the recursive-descent RFC 8259 reference grammar
+`jsonGrammarValid` (`≤ std3`). -/
+theorem jsonValidDepth_sound {maxCap : Nat} {bs : List UInt8}
+    (h : jsonValidDepth maxCap bs = true) : jsonGrammarValid bs = true := by
+  have hg := (jsonValidDepth_iff_jsonGrammarValidDepth maxCap bs).mp h
+  unfold jsonGrammarValidDepth at hg; unfold jsonGrammarValid; dsimp only at hg ⊢
+  cases hv : jsonParseValDepth maxCap bs (jsonSkipWsAt bs 0) (bs.length + 1) with
+  | none => simp [hv] at hg
+  | some p1 =>
+      simp only [hv] at hg
+      rw [(jsonParseDepth_to_parse bs (bs.length + 1)).1 maxCap (jsonSkipWsAt bs 0) p1 hv]
+      exact hg
+
+/-- Soundness of `jsonScanStatsSpec` against the RFC 8259 reference grammar `jsonGrammarValid`
+(`≤ std3`). -/
+theorem jsonScanStatsSpec_sound {maxCap : Nat} {bs : List UInt8} {stats : Nat × Nat × Nat}
+    (h : jsonScanStatsSpec maxCap bs = some stats) : jsonGrammarValid bs = true :=
+  jsonValidDepth_sound (maxCap := maxCap) (by simp [jsonValidDepth, h])
+
+/-- Completeness of `jsonValidDepth` against `jsonGrammarValid` whenever `bs.length / 2 ≤ maxCap`
+(`≤ std3`). -/
+theorem jsonValidDepth_complete_of_len {maxCap : Nat} {bs : List UInt8}
+    (hg : jsonGrammarValid bs = true) (hcap : bs.length / 2 ≤ maxCap) :
+    jsonValidDepth maxCap bs = true := by
+  refine (jsonValidDepth_iff_jsonGrammarValidDepth maxCap bs).mpr ?_
+  unfold jsonGrammarValid at hg; unfold jsonGrammarValidDepth; dsimp only at hg ⊢
+  cases hv : jsonParseVal bs (jsonSkipWsAt bs 0) (bs.length + 1) with
+  | none => simp [hv] at hg
+  | some p1 =>
+      simp only [hv] at hg
+      obtain ⟨_, hle, hd⟩ := (jsonParse_to_depth bs (bs.length + 1)).1 (jsonSkipWsAt bs 0) p1 hv
+      rw [hd maxCap (by omega)]
+      exact hg
+
+/-- Unconditional equivalence between the iterative validator `jsonValid` and the
+recursive-descent RFC 8259 reference grammar `jsonGrammarValid` (`≤ std3`). -/
+theorem jsonValid_eq_jsonGrammarValid (bs : List UInt8) :
+    jsonValid bs = jsonGrammarValid bs := by
+  cases h : jsonGrammarValid bs with
+  | true => exact jsonValidDepth_complete_of_len h (Nat.div_le_self _ _)
+  | false =>
+      cases hv : jsonValid bs with
+      | false => rfl
+      | true => have := jsonValidDepth_sound hv; rw [h] at this; cases this
+
+#assert_std3 jsonValidDepth_iff_jsonGrammarValidDepth
+#assert_std3 jsonValidDepth_sound
+#assert_std3 jsonScanStatsSpec_sound
+#assert_std3 jsonValidDepth_complete_of_len
+#assert_std3 jsonValid_eq_jsonGrammarValid
 
 end
 
