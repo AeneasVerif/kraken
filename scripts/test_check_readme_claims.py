@@ -1418,6 +1418,19 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             self.assertTrue(any("_leanqbe.bv_solve.ax" in e for e in errs_adv), errs_adv)
             self.assertTrue(any("libkissat_qbe.so" in e for e in errs_adv), errs_adv)
 
+            # Adversarial R202-P2-1 checks: table pipes, bullet items, and paragraph breaks
+            # must NOT carry negation into affirmative mentions.
+            _write(
+                doc,
+                "| no | uses `libkissat_qbe.so` |\n"
+                "- zero axioms\n"
+                "- loads `libkissat_qbe.so`\n"
+                "No FFI\n\n"
+                "Uses `_leanqbe.bv_solve.ax`\n",
+            )
+            errs_md = crc.check_stale_tcb_doc_claims(root, [doc])
+            self.assertEqual(len(errs_md), 3, errs_md)
+
 
 if __name__ == "__main__":
     unittest.main()

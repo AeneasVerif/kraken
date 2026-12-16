@@ -1663,8 +1663,11 @@ def check_stale_tcb_doc_claims(root: Path, doc_paths: list[Path]) -> list[str]:
         for label, pat in _RETIRED_TCB_DOC_TERMS:
             for m in pat.finditer(text):
                 prefix = text[max(0, m.start() - 32) : m.start()]
-                # Scope negation check to the immediate clause (rejecting cross-comma / cross-sentence leakage).
-                clause = re.split(r"[.;!?,(:]", prefix)[-1]
+                # Scope negation check to the immediate clause (rejecting cross-comma, pipe,
+                # bullet-item, and paragraph-break leakage while preserving single line-wraps).
+                clause = re.split(
+                    r"[.;!?,(:|]|\n\s*\n|\n\s*(?:[-*+#>]|\d+\.)\s+", prefix
+                )[-1]
                 if _RETIRED_TCB_NEGATION_RE.search(clause):
                     continue
                 lineno = text.count("\n", 0, m.start()) + 1
