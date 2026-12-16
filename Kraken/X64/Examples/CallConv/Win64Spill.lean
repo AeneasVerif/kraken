@@ -60,12 +60,10 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   sym =>
   kstep 2
   tactic =>
-  -- `kstep` does not step AVX instructions yet: step `movaps %xmm0, (%rsp)` by hand.
-  simp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
-  simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp!]
-  simp only [Nat.shiftRight_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq, Reg64s.get64,
-    BitVec.toAddressSize, BitVec.signed, BitVec.take, Int.add_zero, BitVec.ofInt_toInt, ex,
-    Width.bits, Int64.toInt_zero]
+  -- `movaps %xmm0, (%rsp)`: `kstep` unfolds the instruction to its store, whose alignment and
+  -- memory premises are discharged here.
+  simp (config := { zetaDelta := true }) only [Nat.shiftRight_zero, BitVec.ofNat_toNat,
+    BitVec.setWidth_eq, BitVec.ofInt_toInt, Int64.toInt_zero, BitVec.ofInt_ofNat, BitVec.add_zero]
   refine @Effects.All_storeAvx _ _ _ _ _ _ _ _
     (fun _ => haligned)
     (show Mem.loadInt t.dmem (t.regs.rsp.toBitVec - 24) 16 = _ from hslot) ?_
@@ -74,15 +72,13 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   kstep 1
   tactic =>
   -- `movaps (%rsp), %xmm1`
-  simp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy]
-  simp (config := { zetaDelta := true }) only [AddrExpr.interp, ConstExpr.interp!]
-  simp only [BitVec.setWidth_eq, Reg64s.get64, BitVec.toAddressSize, BitVec.signed,
-    BitVec.take, Int.add_zero, BitVec.ofInt_toInt, ex, Width.bits, Int64.toInt_zero]
+  simp (config := { zetaDelta := true }) only [BitVec.ofNat_toNat, BitVec.setWidth_eq,
+    BitVec.ofInt_toInt, Int64.toInt_zero, BitVec.ofInt_ofNat, BitVec.add_zero]
   refine @Effects.All_loadAvx _ _ _ _ _ _ _
     (fun _ => haligned)
     (show Mem.loadInt (Mem.storeInt t.dmem (t.regs.rsp.toBitVec - 24) 16
       (t.zmms.get (AvxReg.xmm .mm0)).toInt) (t.regs.rsp.toBitVec - 24) 16 = _ from hval) ?_
-  simp only [Kraken.Effects.All, MachineData.setAvxLegacyReg]
+  simp only [Kraken.Effects.All]
   rw [show BitVec.ofInt AvxWidth.W128.bits
       (Int.ofBytes (Int.toBytes 16 (t.zmms.get (AvxReg.xmm .mm0)).toInt))
     = t.zmms.get (AvxReg.xmm .mm0) from BitVec.ofInt_ofBytes_toBytes 128 16 rfl _]
@@ -117,15 +113,14 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   · show r + 8 = _
     rw [hr]
   iterate 10
-    · simp [RegZmms.setLegacy, RegZmms.set512, RegZmms.get, RegZmms.get512, AvxReg.base]
+    · simp [RegZmms.set512, RegZmms.get512, AvxReg.base]
   · refine Owned.intro (sep_mono (fun _ h => h) (fun m hm => ?_) hret) (Int.toBytes_length _ _)
     rw [sep_comm_l] at hm
     refine sep_mono (fun _ h => h) (fun m' hm' => ?_) hm
     show (Reserve 24 _ ⋆ R) m'
     rw [reserve24_eq, sep_assoc]
     exact Owned.intro hm' (Int.toBytes_length _ _)
-  · simp only [RegZmms.setLegacy, RegZmms.set512, RegZmms.get, RegZmms.get512, AvxReg.base,
-      BitVec.replaceLow, BitVec.take, BitVec.drop, AvxWidth.bits]
+  · simp only [RegZmms.set512, RegZmms.get512, AvxReg.base, BitVec.replaceLow, BitVec.drop]
     exact hxmm1 _ _
 
 end CallConv.Win64Spill

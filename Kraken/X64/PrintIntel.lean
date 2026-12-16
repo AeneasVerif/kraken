@@ -210,8 +210,17 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
+/-- The legacy SSE mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
+def movName (n : Width) : String := if n == .W32 then "movd" else "movq"
+
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
-def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
+def vmovName (n : Width) : String := "v" ++ movName n
+
+/-- A scalar operand, whose memory form has `n` bits. -/
+def AvxRegOrMem.scalarStr {w} (rm : AvxRegOrMem w) (n : Width) (addr_w : Width := .W64) : String :=
+  match rm with
+  | .avx r => toString r
+  | .mem a => (RegOrMem.mem a : RegOrMem n).toStr addr_w
 
 /-- The mnemonic suffix of packed `n`-bit lanes. -/
 def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
@@ -219,11 +228,18 @@ def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W6
 /-- The mnemonic suffix of an unpack of `n`-bit lanes: the lane width, then that of a pair of lanes. -/
 def unpackSuffix : Width → String | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
 
+/-- The mnemonic suffix of a scalar floating-point operation at precision `fw`. -/
+def scalarSuffix : FloatWidth → String | .W32 => "ss" | .W64 => "sd"
+
+/-- The mnemonic of a conversion from precision `fw` to the other one. -/
+def cvtName (fw : FloatWidth) : String := s!"cvt{scalarSuffix fw}2{scalarSuffix fw.other}"
+
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movaps dst src => s!"movaps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovaps dst src => s!"vmovaps {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movapd dst src => s!"movapd {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovdqa dst src => s!"vmovdqa {dst.toStr addr_w}, {src.toStr addr_w}"
   | .subps dst src => s!"subps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -242,6 +258,23 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
+  | .movIn n dst src => s!"{movName n} {dst}, {src.toStr addr_w}"
+  | .movOut n dst src => s!"{movName n} {dst.toStr addr_w}, {src}"
+  | .movq dst src => s!"movq {dst}, {src}"
+  | .movScalar fw dst src =>
+    s!"mov{scalarSuffix fw} {dst.scalarStr fw.toWidth addr_w}, {src.scalarStr fw.toWidth addr_w}"
+  | .adds fw dst src => s!"add{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .subs fw dst src => s!"sub{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .muls fw dst src => s!"mul{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .divs fw dst src => s!"div{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .sqrts fw dst src => s!"sqrt{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .mins fw dst src => s!"min{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .maxs fw dst src => s!"max{scalarSuffix fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .cvts2s fw dst src => s!"{cvtName fw} {dst}, {src.scalarStr fw.toWidth addr_w}"
+  | .ucomis fw a b => s!"ucomi{scalarSuffix fw} {a}, {b.scalarStr fw.toWidth addr_w}"
+  | .comis fw a b => s!"comi{scalarSuffix fw} {a}, {b.scalarStr fw.toWidth addr_w}"
+  | .cvtsi2s fw _ dst src => s!"cvtsi2{scalarSuffix fw} {dst}, {src.toStr addr_w}"
+  | .cvtts2si fw _ dst src => s!"cvtt{scalarSuffix fw}2si {dst}, {src.scalarStr fw.toWidth addr_w}"
   | .vmovdqu dst src => s!"vmovdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovIn n dst src => s!"{vmovName n} {dst}, {src.toStr addr_w}"
   | .vmovOut n dst src => s!"{vmovName n} {dst.toStr addr_w}, {src}"

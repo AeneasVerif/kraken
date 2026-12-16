@@ -1198,6 +1198,83 @@ info: ⸨prog|
 #guard_msgs in
 #check (⸨dir| addq $1, %rax ⸩ :: rest)
 
+-- `movq` and `movd` are SSE moves when an operand is an xmm register, and `movsd` with operands is
+-- the scalar double move, not the string move `movsl`.
+#guard ⸨instr| movq %rax, %rbx ⸩ = Instr.regular .W64 .W64 (.mov (.reg .rbx) (.reg .rax))
+#guard ⸨instr| movq %rax, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movIn .W64 (.xmm .mm0) (.reg .rax))
+#guard ⸨instr| movq (%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.movIn .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| movq %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movq (.xmm .mm0) (.xmm .mm1))
+#guard ⸨instr| movd %xmm1, %eax ⸩ = Instr.avx .W64 .W128 (.movOut .W32 (.reg .eax) (.xmm .mm1))
+#guard ⸨instr| movsd %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.movScalar .W64 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
+#guard ⸨instr| movsl ⸩ = Instr.regular .W64 .W32 (.movs false)
+#guard ⸨instr| movapd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.movapd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)))
+
+/-- error: movd takes no two xmm operands -/
+#guard_msgs in
+#check ⸨prog| movd %xmm0, %xmm1 ⸩
+
+/--
+info: ⸨prog|
+  movd %eax, %xmm0
+  movq %xmm1, (%rsp)
+  movq %xmm2, %xmm3
+  movss 4(%rsp), %xmm4
+  movsd %xmm5, %xmm6
+  movapd %xmm7, 16(%rsp)⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  movd %eax, %xmm0
+  movq %xmm1, (%rsp)
+  movq %xmm2, %xmm3
+  movss 4(%rsp), %xmm4
+  movsd %xmm5, %xmm6
+  movapd %xmm7, 16(%rsp)
+⸩
+
+-- SSE scalar floating point: the destination is an xmm register, and the integer width of
+-- `cvtsi2ss`/`cvtsi2sd` comes from the register or the suffix.
+#guard ⸨instr| addsd %xmm2, %xmm1 ⸩ = Instr.avx .W64 .W128 (.adds .W64 (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| sqrtss (%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.sqrts .W32 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| ucomisd %xmm1, %xmm0 ⸩ = Instr.avx .W64 .W128 (.ucomis .W64 (.xmm .mm0) (.avx (.xmm .mm1)))
+#guard ⸨instr| cvtsi2sd %eax, %xmm0 ⸩ = Instr.avx .W64 .W128 (.cvtsi2s .W64 .W32 (.xmm .mm0) (.reg .eax))
+#guard ⸨instr| cvtsi2ssq (%rsp), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.cvtsi2s .W32 .W64 (.xmm .mm0) (.mem ⟨some (.reg .rsp), none, .int64 0⟩))
+#guard ⸨instr| cvttsd2si %xmm0, %eax ⸩ = Instr.avx .W64 .W128 (.cvtts2si .W64 .W32 .eax (.avx (.xmm .mm0)))
+#guard ⸨instr| cvttss2siq %xmm0, %rax ⸩ = Instr.avx .W64 .W128 (.cvtts2si .W32 .W64 .rax (.avx (.xmm .mm0)))
+
+/-- error: could not infer operand width -/
+#guard_msgs in
+#check ⸨prog| cvtsi2sd (%rax), %xmm0 ⸩
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| addsd %xmm0, %ymm1 ⸩
+
+/--
+info: ⸨prog|
+  addss %xmm0, %xmm1
+  maxsd 8(%rsp), %xmm2
+  cvtsd2ss %xmm3, %xmm4
+  comiss (%rax), %xmm5
+  cvtsi2sdq %rax, %xmm6
+  cvtsi2ssl (%rsp), %xmm7
+  cvttsd2si %xmm8, %r9d⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  addss %xmm0, %xmm1
+  maxsd 8(%rsp), %xmm2
+  cvtsd2ss %xmm3, %xmm4
+  comiss (%rax), %xmm5
+  cvtsi2sd %rax, %xmm6
+  cvtsi2ssl (%rsp), %xmm7
+  cvttsd2si %xmm8, %r9d
+⸩
+
 end sse_and_vex
 
 section prefetch_instructions

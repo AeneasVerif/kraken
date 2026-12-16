@@ -28,3 +28,8 @@ supportInterpreter = true
 name = "att2intel"
 root = "Att2Intel"
 supportInterpreter = true
+
+[[require]]
+name = "hardwarefloat"
+git = "https://github.com/kim-em/lean-hardware-float"
+rev = "e6127d1711bcf0aa3670c49ac69412977098314d"

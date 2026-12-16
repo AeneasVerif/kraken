@@ -145,11 +145,15 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"
+  let scalar (mn : String) (d : AvxReg .W128) (x : AvxRegOrMem .W128) := s!"{mn} {avxRm aw x}, {avxReg d}"
+  -- A memory source does not determine the width of the integer.
+  let intSuffix {n} : RegOrMem n → String | .reg _ => "" | .mem _ => suffix n
   match op with
   | .movups d x => two "movups" d x
   | .vmovups d x => two "vmovups" d x
   | .movaps d x => two "movaps" d x
   | .vmovaps d x => two "vmovaps" d x
+  | .movapd d x => two "movapd" d x
   | .vmovdqa d x => two "vmovdqa" d x
   | .subps d x => two "subps" d x
   | .addps d x => two "addps" d x
@@ -168,6 +172,22 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .pshufd d x i => s!"pshufd ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .palignr d x i => s!"palignr ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .pblendw d x i => s!"pblendw ${const i}, {avxRm aw x}, {avxRm aw d}"
+  | .movIn n d x => s!"{movName n} {rm aw x}, {avxReg d}"
+  | .movOut n d x => s!"{movName n} {avxReg x}, {rm aw d}"
+  | .movq d x => s!"movq {avxReg x}, {avxReg d}"
+  | .movScalar fw d x => two s!"mov{scalarSuffix fw}" d x
+  | .adds fw d x => scalar s!"add{scalarSuffix fw}" d x
+  | .subs fw d x => scalar s!"sub{scalarSuffix fw}" d x
+  | .muls fw d x => scalar s!"mul{scalarSuffix fw}" d x
+  | .divs fw d x => scalar s!"div{scalarSuffix fw}" d x
+  | .sqrts fw d x => scalar s!"sqrt{scalarSuffix fw}" d x
+  | .mins fw d x => scalar s!"min{scalarSuffix fw}" d x
+  | .maxs fw d x => scalar s!"max{scalarSuffix fw}" d x
+  | .cvts2s fw d x => scalar (cvtName fw) d x
+  | .ucomis fw a b => scalar s!"ucomi{scalarSuffix fw}" a b
+  | .comis fw a b => scalar s!"comi{scalarSuffix fw}" a b
+  | .cvtsi2s fw _ d x => s!"cvtsi2{scalarSuffix fw}{intSuffix x} {rm aw x}, {avxReg d}"
+  | .cvtts2si fw _ d x => s!"cvtt{scalarSuffix fw}2si {avxRm aw x}, {reg d}"
   | .vmovdqu d x => two "vmovdqu" d x
   | .vmovIn n d x => s!"{vmovName n} {rm aw x}, {avxReg d}"
   | .vmovOut n d x => s!"{vmovName n} {avxReg x}, {rm aw d}"

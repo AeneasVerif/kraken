@@ -13,6 +13,7 @@ public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
 public import Kraken.X64.SIMD
 public import Lean.ToExpr
+public import X86Float.API
 meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
@@ -169,7 +170,7 @@ def RegZmms.set512 (regs : RegZmms) (r : RegMm) (v : AvxWidth.W512.type) : RegZm
   | .mm28 => { regs with zmm28 := v } | .mm29 => { regs with zmm29 := v }
   | .mm30 => { regs with zmm30 := v } | .mm31 => { regs with zmm31 := v }
 
-def RegZmms.get (s : RegZmms) {w} (r : AvxReg w) : w.type :=
+@[kstep] def RegZmms.get (s : RegZmms) {w} (r : AvxReg w) : w.type :=
   (s.get512 r.base).take w.bits
 
 def RegZmms.set (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms := match r with
@@ -182,7 +183,7 @@ def RegZmms.zeroUpper (s : RegZmms) : RegZmms :=
   [RegMm.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7, .mm8, .mm9, .mm10, .mm11, .mm12, .mm13,
     .mm14, .mm15].foldl (fun s r => s.set512 r (((s.get512 r).take 128).zeroExtend 512)) s
 
-def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms := match r with
+@[kstep] def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms := match r with
   | .zmm r => s.set512 r v  -- impossible
   | .ymm r => s.set512 r ((s.get512 r).replaceLow v)  -- impossible
   | .xmm r => s.set512 r ((s.get512 r).replaceLow v)
@@ -190,23 +191,6 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
 @[kstep]
 def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
-
-def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
-  Float32.ofBits (UInt32.ofBitVec v)
-
-def Float32.toBitVec (f : Float32) : BitVec 32 :=
-  UInt32.toBitVec (Float32.toBits f)
-
-/-- An SSE single-precision operation on one lane: a NaN operand propagates (quieted, the first
-operand winning), and an invalid operation gives the default NaN ("QNaN floating-point
-indefinite"). In binary32, `0x400000` is bit 22, the most significant fraction bit, which makes a
-NaN quiet; `0xffc00000` (sign set, exponent all ones, fraction `100…0`) is the default NaN.
-Lean's `Float32` can't express this: its logical model has a single NaN (all NaNs are equal), so
-every NaN result reads back as `0x7fc00000`. -/
-def sseBinOp (op : Float32 → Float32 → Float32) (a b : BitVec 32) : BitVec 32 :=
-  if a.toFloat32.isNaN then a ||| 0x400000#32
-  else if b.toFloat32.isNaN then b ||| 0x400000#32
-  else let r := op a.toFloat32 b.toFloat32; if r.isNaN then 0xffc00000#32 else r.toBitVec
 
 structure StatusFlags where
   cf : Bool
@@ -324,7 +308,7 @@ match o with
   | .reg r => ret (s.regs.get r) s
   | .mem a => s.load ((a.interp s.regs p).zeroExtend _) w ret
 
-def AvxRegOrMem.interp {w} [Labels] [AddressSize]
+@[kstep] def AvxRegOrMem.interp {w} [Labels] [AddressSize]
   (o : AvxRegOrMem w) (s : MachineData) (p : Std.Rco Int64)
   (ret : w.type → MachineData → Effects) (checkAlign : Bool := false) :=
 match o with
@@ -338,7 +322,7 @@ def MachineData.setReg (s : MachineData) {w} (r : Reg w) (v : w.type) : MachineD
 def MachineData.setAvxReg (s : MachineData) {w : AvxWidth} (r : AvxReg w) (v : w.type) : MachineData :=
   { s with zmms := s.zmms.set r v }
 
-def MachineData.setAvxLegacyReg (s : MachineData) {w : AvxWidth} (r : AvxReg w) (v : w.type) : MachineData :=
+@[kstep] def MachineData.setAvxLegacyReg (s : MachineData) {w : AvxWidth} (r : AvxReg w) (v : w.type) : MachineData :=
   { s with zmms := s.zmms.setLegacy r v }
 
 @[kstep]
@@ -352,7 +336,7 @@ match d with
   | .avx r => ret (s.setAvxReg r v)
   | .mem a => s.storeAvx ((a.interp s.regs p).zeroExtend _) v ret checkAlign
 
-def MachineData.setAvxLegacy {w} [Labels] [AddressSize] (s : MachineData) (d : AvxDst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
+@[kstep] def MachineData.setAvxLegacy {w} [Labels] [AddressSize] (s : MachineData) (d : AvxDst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
 match d with
   | .avx r => ret (s.setAvxLegacyReg r v)
   | .mem a => s.storeAvx ((a.interp s.regs p).zeroExtend _) v ret checkAlign
@@ -841,14 +825,99 @@ set_option maxHeartbeats 1000000
   | nop _ | nopalign _ _ => next s
   | .prefetch _ _ => next s
 
+/-- `movss` (`fw` = 32) or `movsd` (`fw` = 64): between registers, replace the low `fw` bits of
+the destination; a load also clears its bits `fw` to 127; a store writes `fw` bits. -/
+@[kstep]
+def MachineData.movScalar [Labels] [AddressSize] (s : MachineData) (fw : FloatWidth)
+    (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (p : Std.Rco Int64)
+    (next : MachineData → Effects) : Effects :=
+  match dst, src with
+  | .avx d, .avx r =>
+    next (s.setAvxLegacyReg d ((s.zmms.get d).replaceLow ((s.zmms.get r).take fw.toWidth.bits)))
+  | .avx d, .mem a => (RegOrMem.mem a : RegOrMem fw.toWidth).interp s p
+    (fun v s => next (s.setAvxLegacyReg d (v.zeroExtend _)))
+  | .mem a, .avx r => s.set (.mem a : Dst fw.toWidth) ((s.zmms.get r).take fw.toWidth.bits) p next
+  | .mem a, .mem b =>
+    (RegOrMem.mem b : RegOrMem fw.toWidth).interp s p (fun v s => s.set (.mem a) v p next)
+
+/-- The low `fw` bits of an xmm register, or `fw` bits of memory: the source of a scalar
+operation. -/
+@[kstep]
+def AvxRegOrMem.interpScalar [Labels] [AddressSize] (src : AvxRegOrMem .W128) (fw : FloatWidth)
+    (s : MachineData) (p : Std.Rco Int64) (ret : fw.type → MachineData → Effects) : Effects :=
+  match src with
+  | .avx r => ret ((s.zmms.get r).take fw.toWidth.bits) s
+  | .mem a => (RegOrMem.mem a : RegOrMem fw.toWidth).interp s p ret
+
+/-- A legacy SSE scalar operation: the low `m` bits of `dst` become `op` of themselves and of the
+`n`-bit source; every other bit of `dst` is kept. -/
+@[kstep]
+def MachineData.sseScalar [Labels] [AddressSize] (s : MachineData) (n m : FloatWidth)
+    (dst : AvxReg .W128) (src : AvxRegOrMem .W128) (op : m.type → n.type → m.type)
+    (p : Std.Rco Int64) (next : MachineData → Effects) : Effects :=
+  src.interpScalar n s p (fun b s =>
+    let d := s.zmms.get dst
+    next (s.setAvxLegacyReg dst (d.replaceLow (op (d.take m.toWidth.bits) b))))
+
+/-- The status flags of an RFLAGS value. -/
+def StatusFlags.ofRflags (r : BitVec 64) : StatusFlags :=
+  { cf := r[0], pf := r[2], af := r[4], zf := r[6], sf := r[7], of := r[11] }
+
+-- `x86float`'s binary32 or binary64 operations, in the default environment (round to nearest even,
+-- exceptions masked)
+namespace FloatWidth
+def add : (fw : FloatWidth) → fw.type → fw.type → fw.type
+  | .W32 => X86Float.F32.add | .W64 => X86Float.F64.add
+def sub : (fw : FloatWidth) → fw.type → fw.type → fw.type
+  | .W32 => X86Float.F32.sub | .W64 => X86Float.F64.sub
+def mul : (fw : FloatWidth) → fw.type → fw.type → fw.type
+  | .W32 => X86Float.F32.mul | .W64 => X86Float.F64.mul
+def div : (fw : FloatWidth) → fw.type → fw.type → fw.type
+  | .W32 => X86Float.F32.div | .W64 => X86Float.F64.div
+def sqrt : (fw : FloatWidth) → fw.type → fw.type
+  | .W32 => X86Float.F32.sqrt | .W64 => X86Float.F64.sqrt
+def min : (fw : FloatWidth) → fw.type → fw.type → fw.type
+  | .W32 => X86Float.F32.min | .W64 => X86Float.F64.min
+def max : (fw : FloatWidth) → fw.type → fw.type → fw.type
+  | .W32 => X86Float.F32.max | .W64 => X86Float.F64.max
+/-- `cvtss2sd` or `cvtsd2ss`. -/
+def convert : (fw : FloatWidth) → fw.type → fw.other.type
+  | .W32 => X86Float.F32.toF64 | .W64 => X86Float.F64.toF32
+/-- The RFLAGS value (ZF, PF and CF set, OF, SF and AF clear) after `ucomis*` or `comis*`. -/
+def cmpRflags : (fw : FloatWidth) → fw.type → fw.type → BitVec 64
+  | .W32 => X86Float.F32.cmpRflags | .W64 => X86Float.F64.cmpRflags
+def ofInt32 : (fw : FloatWidth) → BitVec 32 → fw.type
+  | .W32 => X86Float.F32.ofInt32 | .W64 => X86Float.F64.ofInt32
+def ofInt64 : (fw : FloatWidth) → BitVec 64 → fw.type
+  | .W32 => X86Float.F32.ofInt64 | .W64 => X86Float.F64.ofInt64
+def cvtt32 : (fw : FloatWidth) → fw.type → BitVec 32
+  | .W32 => X86Float.F32.cvtt32 | .W64 => X86Float.F64.cvtt32
+def cvtt64 : (fw : FloatWidth) → fw.type → BitVec 64
+  | .W32 => X86Float.F32.cvtt64 | .W64 => X86Float.F64.cvtt64
+
+/-- `cvtsi2ss` or `cvtsi2sd` of an `n`-bit signed integer; a narrower one is sign-extended to 32
+bits. -/
+def cvtsi2s (fw : FloatWidth) : (n : Width) → n.type → fw.type
+  | .W64, v => fw.ofInt64 v
+  | .W32, v => fw.ofInt32 v
+  | .W16, v | .W8, v => fw.ofInt32 (v.signExtend 32)
+
+/-- `cvttss2si` or `cvttsd2si` into an `n`-bit register; a narrower one gets the low `n` bits of
+the 32-bit result. -/
+def cvtts2si (fw : FloatWidth) : (n : Width) → fw.type → n.type
+  | .W64, a => fw.cvtt64 a
+  | .W32, a => fw.cvtt32 a
+  | .W16, a | .W8, a => (fw.cvtt32 a).setWidth _
+end FloatWidth
+
 -- AVX Operations Interpreter
-def AvxOperation.interp [Labels] [address_size : AddressSize]
+@[kstep] def AvxOperation.interp [Labels] [address_size : AddressSize]
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) : Effects :=
 match i with
   | .movups dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .vmovups dst src => src.interp s p (fun val s => s.setAvx dst val p next)
-  | .movaps dst src =>
+  | .movaps dst src | .movapd dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
   | .vmovaps dst src =>
@@ -857,15 +926,15 @@ match i with
   | .vmovdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvx dst val p (checkAlign := true) next)
-  -- TODO: MXCSR
+  -- Packed floating point, in the default environment (round to nearest even, exceptions masked)
   | .subps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· - ·)) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 X86Float.F32.sub b a) p next))
   | .addps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· + ·)) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 X86Float.F32.add b a) p next))
   -- Legacy SSE memory operands must be 16-byte aligned, except for `movdqu`.
   | .movdqu dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .movdqa dst src =>
@@ -922,9 +991,28 @@ match i with
     src.interp s p (checkAlign := true) (fun b s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.blendWords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .movIn _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
+  | .movOut n dst src | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
+  | .movq dst src => next (s.setAvxLegacyReg dst (((s.zmms.get src).take 64).zeroExtend _))
+  | .movScalar fw dst src => s.movScalar fw dst src p next
+  -- Scalar floating point, in the default environment (round to nearest even, exceptions masked)
+  | .adds fw dst src => s.sseScalar fw fw dst src fw.add p next
+  | .subs fw dst src => s.sseScalar fw fw dst src fw.sub p next
+  | .muls fw dst src => s.sseScalar fw fw dst src fw.mul p next
+  | .divs fw dst src => s.sseScalar fw fw dst src fw.div p next
+  | .sqrts fw dst src => s.sseScalar fw fw dst src (fun _ b => fw.sqrt b) p next
+  | .mins fw dst src => s.sseScalar fw fw dst src fw.min p next
+  | .maxs fw dst src => s.sseScalar fw fw dst src fw.max p next
+  | .cvts2s fw dst src => s.sseScalar fw fw.other dst src (fun _ b => fw.convert b) p next
+  -- `ucomis*` and `comis*` differ only in which NaNs raise invalid.
+  | .ucomis fw a b | .comis fw a b => b.interpScalar fw s p (fun b s =>
+    next { s with status := .ofRflags (fw.cmpRflags ((s.zmms.get a).take fw.toWidth.bits) b) })
+  | .cvtsi2s fw n dst src => src.interp s p (fun v s =>
+    next (s.setAvxLegacyReg dst ((s.zmms.get dst).replaceLow (fw.cvtsi2s n v))))
+  | .cvtts2si fw n dst src =>
+    src.interpScalar fw s p (fun a s => next (s.setReg dst (fw.cvtts2si n a)))
   | .vmovdqu dst src => src.interp s p (fun val s => s.setAvx dst val p next)
   | .vmovIn _ dst src => src.interp s p (fun v s => next (s.setAvxReg dst (v.zeroExtend _)))
-  | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))
   | .vzeroupper => next { s with zmms := s.zmms.zeroUpper }
   | .sha256rnds2 dst src =>
