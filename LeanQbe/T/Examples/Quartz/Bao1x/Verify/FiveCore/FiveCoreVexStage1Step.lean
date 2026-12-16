@@ -14,8 +14,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 Strictly Tier-0 (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/`unsafe`),
 proving end-to-end safety, constructive reachability, and M0 `p_axi_*` hardware pin grounding
 of `vexStage1Bytes` (`46` RV32IM instructions + `25` BIO firmware `.rodata` words at
-`BOOT1_START = 0x6002_0000`) over the 5-model-reviewed conservative asynchronous AMBA bus
-(`AmbaBusStep`):
+`BOOT1_START = 0x6002_0000`) over the conservative asynchronous AMBA bus (`AmbaBusStep`):
 
 1. **Exact Single-Instruction Fetch/Decode & Steppers (`vexStage1_fetchDecode_at`):**
    Universal fetch/decode & `Kraken.RISCV.stepB` reduction for all `46` instructions in
@@ -1031,10 +1030,11 @@ public theorem applyHostAction_ctrl0_preserves {bio0 bio : BioSystem}
 
 public theorem onlyCtrl0_tau_step {b0 b1 : AmbaBusState} {bio0 bio bio1 : BioSystem}
     (hFrame : BioDisabledFrame bio0 bio)
-    (hRst : b0.restartActive = 0#4) (hWq : OnlyCtrl0Wq b0.wq)
+    (hRst : b0.restartActive = 0#4) (hTaint : b0.cfgTainted = false) (hWq : OnlyCtrl0Wq b0.wq)
     (hStep : AmbaBusStep (b0, bio) .tau (b1, bio1)) :
     BioDisabledFrame bio0 bio1 ∧
     b1.restartActive = 0#4 ∧
+    b1.cfgTainted = false ∧
     OnlyCtrl0Wq b1.wq ∧
     b1.imemLatch = b0.imemLatch ∧
     bio1.shared.imems = bio.shared.imems ∧
@@ -1042,30 +1042,37 @@ public theorem onlyCtrl0_tau_step {b0 b1 : AmbaBusState} {bio0 bio bio1 : BioSys
       (b0.pclkSnap.eventStatus &&& 3#32) = 0#32 →
       (b1.pclkSnap.eventStatus &&& 3#32) = 0#32) := by
   cases hStep with
+  | applyRestartReset _ _ mask hNz hSub =>
+    exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
   | finishRestart _ _ hAct => exact absurd hRst hAct
-  | refreshPclkSnap _ _ =>
-    refine ⟨hFrame, hRst, hWq, rfl, rfl, fun ⟨hEv0, hFe0, _⟩ => ?_⟩
-    have hZ := hostReadEvents_zero_of_reset (hFrame.2.2.2.1.trans hEv0)
-      (hFrame.2.2.2.2.1.trans hFe0)
-    simp [snapOfBio, hZ]
+  | refreshPclkSnap _ _ snap' hSnap =>
+    have hRel := hSnap.resolve_left (by simp [hTaint])
+    refine ⟨hFrame, hRst, hTaint, hWq, rfl, rfl, fun ⟨hEv0, hFe0, _⟩ => ?_⟩
+    have hFe := hFrame.2.2.2.2.1.trans hFe0
+    have hZ := hostReadEvents_zero_of_reset (hFrame.2.2.2.1.trans hEv0) hFe
+    rw [hRel.2.2.2 hFe, hZ]; rfl
   | bioStep _ _ ev hEnv =>
-    have ⟨hF', hIm'⟩ := bioStep_disabled_preserves hFrame hEnv
-    exact ⟨hF', hRst, hWq, rfl, hIm', fun h => h.2.2⟩
+    have hEnv' := hEnv.resolve_left (by simp [hTaint])
+    have ⟨hF', hIm'⟩ := bioStep_disabled_preserves hFrame hEnv'
+    exact ⟨hF', hRst, hTaint, hWq, rfl, hIm', fun h => h.2.2⟩
   | commitOp _ _ _ i imemLatch' restartActive' _ hSem =>
     have hMem := hWq b0.wq[i] (List.getElem_mem i.isLt)
     have hWq' : OnlyCtrl0Wq (b0.wq.eraseIdx i.val) :=
       fun e he => hWq e (mem_of_mem_eraseIdx_local b0.wq i.val e he)
+    have hMod : isModeledBusOp (b0.wq[i]).2 = true := by rw [hMem]; decide
+    have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+      rw [hTaint, hMod]; rfl
     unfold CommitOpSem at hSem
     rw [hMem] at hSem
     unfold wCtrl0 at hSem
     have hAl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
     have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) := rfl
     have hE15 : ((0#4 : BitVec 4) &&& ~~~0#4) = 0#4 := rfl
-    simp only [hAl, hDec, hRst, hE15, and_self, ↓reduceIte] at hSem
+    simp only [hTaint, Bool.false_eq_true, hAl, hDec, hRst, hE15, and_self, ↓reduceIte] at hSem
     rcases hSem with ⟨hBio1, hL', hR'⟩
     subst hBio1
     have ⟨hF', hIm'⟩ := applyHostAction_ctrl0_preserves hFrame
-    exact ⟨hF', hR', hWq', hL', hIm', fun h => h.2.2⟩
+    exact ⟨hF', hR', hTaint', hWq', hL', hIm', fun h => h.2.2⟩
 
 private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
     {k : Nat} (hk : k < words.length) (hLen : words.length ≤ 1024)
@@ -1088,25 +1095,29 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
     (bio0.shared.eventBits = 0#24 ∧ bio0.shared.fifoEvents = {} ∧
       (b0.pclkSnap.eventStatus &&& 3#32) = 0#32 →
       (b1.pclkSnap.eventStatus &&& 3#32) = 0#32) := by
-  rcases hInv with ⟨hDis, hRst, hWq, hState⟩
+  rcases hInv with ⟨hDis, hRst, hTaint, hWq, hState⟩
   cases hStep with
+  | applyRestartReset _ _ mask hNz hSub =>
+    exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
   | finishRestart _ _ hAct => exact absurd hRst hAct
-  | refreshPclkSnap _ _ =>
-    refine ⟨hFrame, hOther, hDone, ⟨hDis, hRst, hWq, hState⟩,
+  | refreshPclkSnap _ _ snap' hSnap =>
+    have hRel := hSnap.resolve_left (by simp [hTaint])
+    refine ⟨hFrame, hOther, hDone, ⟨hDis, hRst, hTaint, hWq, hState⟩,
       fun h1 => ⟨h1, rfl⟩,
       fun h0 => ⟨h0, by
         rcases hState with ⟨_, hT⟩ | ⟨h1, _⟩
         · exact hT
         · omega⟩,
       fun ⟨hEv0, hFe0, _⟩ => ?_⟩
-    have hZ := hostReadEvents_zero_of_reset (hFrame.2.2.2.1.trans hEv0)
-      (hFrame.2.2.2.2.1.trans hFe0)
-    simp [snapOfBio, hZ]
+    have hFe := hFrame.2.2.2.2.1.trans hFe0
+    have hZ := hostReadEvents_zero_of_reset (hFrame.2.2.2.1.trans hEv0) hFe
+    rw [hRel.2.2.2 hFe, hZ]; rfl
   | bioStep _ _ ev hEnv =>
-    have ⟨hF', hIm'⟩ := bioStep_disabled_preserves hFrame hEnv
+    have hEnv' := hEnv.resolve_left (by simp [hTaint])
+    have ⟨hF', hIm'⟩ := bioStep_disabled_preserves hFrame hEnv'
     refine ⟨hF', fun c' hc' => by rw [hIm']; exact hOther c' hc',
       fun j hj hw => by rw [hIm']; exact hDone j hj hw,
-      ⟨hF'.1, hRst, hWq, by rw [hIm']; exact hState⟩,
+      ⟨hF'.1, hRst, hTaint, hWq, by rw [hIm']; exact hState⟩,
       fun h1 => ⟨h1, rfl⟩,
       fun h0 => ⟨h0, by
         rw [hIm']
@@ -1126,13 +1137,20 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
         unfold isWriteToAddr; rw [hIm]; simp
       have hDrop := countP_eraseIdx_of_true_local
         (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) b0.wq i.val i.isLt hIsTrue
-      have hZero : (b0.wq.eraseIdx i.val).countP
-          (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) = 0 := by
+      have hCntLe1 : b0.wq.countP (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) ≤ 1 := by
         rcases hState with ⟨h0, _⟩ | ⟨h1, _⟩ <;> omega
+      have hZero : (b0.wq.eraseIdx i.val).countP
+          (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) = 0 := by omega
+      have hPortLe : b0.wq.countP (isWriteToImemPort cid) ≤ 1 :=
+        Nat.le_trans (countP_isWriteToImemPort_le_isWriteToAddr hWq) hCntLe1
       have hAl := (imemWordAddr_props cid (BitVec.ofNat 10 k)).2.1
       have hDec := decodeBioWriteAddr_imemWordAddr cid (BitVec.ofNat 10 k) words[k]
+      have hMod : isModeledBusOp (b0.wq[i]).2 = true := by
+        rw [hIm]; dsimp only [isModeledBusOp]; simp [hAl, hDec]
+      have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+        rw [hTaint, hMod]; rfl
       unfold CommitOpSem at hSem; rw [hIm] at hSem
-      simp only [hAl, hDec, and_self, ↓reduceIte] at hSem
+      simp only [hTaint, Bool.false_eq_true, hAl, hDec, hPortLe, and_self, ↓reduceIte] at hSem
       rcases hSem with ⟨hBio1, hRst'⟩
       subst hBio1
       have hDisCid : bio.coreEnabled.get cid = false := hDis cid
@@ -1164,7 +1182,7 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
         simp only [applyHostAction, hDisCid, Bool.false_eq_true, ↓reduceIte,
           Vec4.get_set_same, WordMem.readWord_writeWord_same]
       refine ⟨hFrame', hOther', hDone',
-        ⟨hFrame'.1, hRst'.trans hRst, hWq', Or.inl ⟨hZero, hRamT⟩⟩,
+        ⟨hFrame'.1, hRst'.trans hRst, hTaint', hWq', Or.inl ⟨hZero, hRamT⟩⟩,
         fun h1 => by
           change (b0.wq.eraseIdx i.val).countP
             (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) = 1 at h1; omega,
@@ -1174,17 +1192,21 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
         exact beq_false_of_ne (imemWordAddr_ne_sfrCtrl_local cid (BitVec.ofNat 10 k))
       have hCntEq := countP_eraseIdx_of_false_local
         (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) b0.wq i.val i.isLt hIsFalse
+      have hMod : isModeledBusOp (b0.wq[i]).2 = true := by rw [hCtrl]; decide
+      have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+        rw [hTaint, hMod]; rfl
       unfold CommitOpSem at hSem; rw [hCtrl] at hSem
       have hCtrlAl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
       have hCtrlDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) := rfl
       have hE15 : ((0#4 : BitVec 4) &&& ~~~0#4) = 0#4 := rfl
-      simp only [hCtrlAl, hCtrlDec, hRst, hE15, and_self, ↓reduceIte] at hSem
+      simp only [hTaint, Bool.false_eq_true, hCtrlAl, hCtrlDec, hRst, hE15,
+        and_self, ↓reduceIte] at hSem
       rcases hSem with ⟨hBio1, hL', hR'⟩
       subst hBio1
       have ⟨hF', hIm'⟩ := applyHostAction_ctrl0_preserves hFrame
       refine ⟨hF', fun c' hc' => by rw [hIm']; exact hOther c' hc',
         fun j hj hw => by rw [hIm']; exact hDone j hj hw,
-        ⟨hF'.1, hR', hWq', by
+        ⟨hF'.1, hR', hTaint', hWq', by
           change (b0.wq.eraseIdx i.val).countP
               (isWriteToAddr (imemWordAddr cid (BitVec.ofNat 10 k))) = 0 ∧ _ ∨
             (b0.wq.eraseIdx i.val).countP
@@ -1210,6 +1232,7 @@ private theorem imemVerify_tau_step {cid : CoreId} {words : List (BitVec 32)}
   vex.mach.data.regs.get .ra = retPc ∧
   BioDisabledFrame bio0 bio ∧
   bus.restartActive = 0#4 ∧
+  bus.cfgTainted = false ∧
   (∀ c' : CoreId, c' ≠ cid → bio.shared.imems.get c' = bio0.shared.imems.get c') ∧
   (bio0.shared.eventBits = 0#24 ∧ bio0.shared.fifoEvents = {} ∧
     (bus0.pclkSnap.eventStatus &&& 3#32) = 0#32 →
@@ -1372,7 +1395,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
     LoadVerifyInv cid words srcBase retPc dmem0 s0v s1v bus0 bio0 fc' := by
   rcases fc with ⟨vex, bus, bio⟩
   rcases fc' with ⟨vex', bus', bio'⟩
-  rcases hInv with ⟨⟨hDmem, hS0, hS1, hRa, hBioF, hRst, hOther, hSnap⟩, hPcSt⟩
+  rcases hInv with ⟨⟨hDmem, hS0, hS1, hRa, hBioF, hRst, hTaint, hOther, hSnap⟩, hPcSt⟩
   have hLayoutV : Bao1xMmioMemLayout vex.mach.data.dmem := by rw [hDmem]; exact hLayout
   -- Helper: PC arithmetic for the 13 instructions of `load_verify`
   have hP33 : vexStage1Pc 34 + 4#32 = vexStage1Pc 35 := by decide
@@ -1411,13 +1434,14 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       (srcAddr_aligned hSrcAl (by omega)) (by rw [hDmem]; exact hSrcWords k hk)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inl ⟨k, hk, hPc, hA0, hA1, hA2, fun j hj hw => by rw [hIm']; exact hDone j hj hw, hWq'⟩⟩
     · refine ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inl ⟨k, hk, by rw [hPc', hP33],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
@@ -1429,16 +1453,17 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hProps.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inl ⟨k, hk, hPc, hA0, hA1, hA2, hT1,
           fun j hj hw => by rw [hIm']; exact hDone j hj hw, hWq'⟩)⟩
-    · have ⟨_, _, hb', hbio'⟩ := ambaBus_load_imem_disabled (hBioF.1 cid) hBusRd
+    · have ⟨_, _, hb', hbio'⟩ := ambaBus_load_imem_disabled hTaint (hBioF.1 cid) hBusRd
       subst hb'; subst hbio'
       exact ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inl ⟨k, hk, by rw [hPc', hP34],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
@@ -1450,18 +1475,19 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hProps.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
-    · have ⟨hF', hR', hWq', hL', hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', hL', hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inl ⟨k, hk, hPc, hA0, hA1, hA2, hT1, by rw [hL', hIm', hLatch],
           fun j hj hw => by rw [hIm']; exact hDone j hj hw, hWq'⟩))⟩
-    · have ⟨_, hVal, hb', hbio'⟩ := ambaBus_load_imem_disabled (hBioF.1 cid) hBusRd
+    · have ⟨_, hVal, hb', hbio'⟩ := ambaBus_load_imem_disabled hTaint (hBioF.1 cid) hBusRd
       have hRvEq : rv = (bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k) := by
         rw [hLatch] at hVal; rcases hVal with h | h <;> exact h
       subst hb'; subst hbio'
       exact ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inl ⟨k, hk, by rw [hPc', hP35],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
@@ -1473,13 +1499,13 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       (fun _ => by rw [hP36t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inl ⟨k, hk, hPc, hA0, hA1, hA2, hT1, by rw [hIm', hT0],
           fun j hj hw => by rw [hIm']; exact hDone j hj hw, hWq'⟩)))⟩
     · refine ⟨⟨hDm'.trans hDmem, by rw [hReg', hS0], by rw [hReg', hS1], by rw [hReg', hRa],
-        hBioF, hRst, hOther, hSnap⟩, ?_⟩
+        hBioF, hRst, hTaint, hOther, hSnap⟩, ?_⟩
       by_cases hEq : vex.mach.data.regs.get .t0 = vex.mach.data.regs.get .t1
       · have hCond : BrKind.beq.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .t1) =
             true := beq_iff_eq.mpr hEq
@@ -1503,25 +1529,28 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       rfl (by rw [hA0]; exact BitVec.add_zero _) (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rcases fiveCoreStep_elim_bioWrite (by decide) hPc hProps.1 hProps.2.1 hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, hBusWr⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨k, hk, hPc, hA0, hA1, hA2, hT1,
           by rw [hIm']; exact hNe, fun j hj hw => by rw [hIm']; exact hDone j hj hw, hWq'⟩))))⟩
     · cases hBusWr with
-      | store _ _ _ _ =>
+      | store _ _ _ pclkCtrlEn' _ _ =>
         have hCnt0 := onlyCtrl0Wq_countP_imem hWq cid (BitVec.ofNat 10 k)
         let bw : BusWrite :=
           { addr := imemWordAddr cid (BitVec.ofNat 10 k),
             data := vex.mach.data.regs.get .t1, strb := 0xF#4 }
+        have hTaintNext : (bus.cfgTainted || storeTaintsCfg bw) = false := by
+          rw [hTaint, storeTaintsCfg_aligned_full hProps.2.1]; rfl
         let bNext : AmbaBusState :=
           { bus with
             wq := bus.wq ++ [(bus.next, .write bw)]
             next := bus.next + 1
-            pclkCtrlEn := nextPclkCtrlEn bus.pclkCtrlEn bw }
+            pclkCtrlEn := pclkCtrlEn'
+            cfgTainted := bus.cfgTainted || storeTaintsCfg bw }
         have hVer : ImemVerifyPhaseInv cid (BitVec.ofNat 10 k)
             ((bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k)) words[k] bNext bio := by
-          refine ⟨hBioF.1, hRst, ?_, Or.inr ⟨?_, rfl⟩⟩
+          refine ⟨hBioF.1, hRst, hTaintNext, ?_, Or.inr ⟨?_, rfl⟩⟩
           · intro e he
             rw [List.mem_append, List.mem_singleton] at he
             rcases he with hOld | rfl
@@ -1530,7 +1559,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           · rw [List.countP_append, hCnt0, Nat.zero_add, List.countP_cons, List.countP_nil]
             simp only [bw, hT1, isWriteToAddr_imem_self]; rfl
         exact ⟨⟨hDm'.trans hDmem, by rw [hReg', hS0], by rw [hReg', hS1], by rw [hReg', hRa],
-          hBioF, hRst, hOther, hSnap⟩,
+          hBioF, hRst, hTaintNext, hOther, hSnap⟩,
           Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨k, hk,
             (bio.shared.imems.get cid).readWord (BitVec.ofNat 10 k),
             by rw [hPc', hP37], by rw [hReg', hA0], by rw [hReg', hA1], by rw [hReg', hA2],
@@ -1543,15 +1572,16 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
     · have ⟨hF', hOth', hD', hVer', _, _, hSn'⟩ :=
         imemVerify_tau_step hk hLenLe hBioF hOther hDone hVer hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hVer'.2.1, hOth',
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hVer'.2.1, hVer'.2.2.1, hOth',
         fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, old, hPc, hA0, hA1, hA2, hT1, hOldNe, hD', hVer'⟩)))))⟩
-    · have ⟨_, _, hb', hbio'⟩ := ambaBus_load_imem_disabled (hBioF.1 cid) hBusRd
+    · have ⟨_, _, hb', hbio'⟩ := ambaBus_load_imem_disabled hTaint (hBioF.1 cid) hBusRd
       subst hb'; subst hbio'
       refine ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨k, hk, old,
           by rw [hPc', hP38],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
@@ -1561,7 +1591,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           hOldNe, hDone, hVer, ?_⟩))))))⟩
       intro hCnt1
       dsimp only at hCnt1
-      rcases hVer.2.2.2 with ⟨h0, _⟩ | ⟨_, hRamO⟩
+      rcases hVer.2.2.2.2 with ⟨h0, _⟩ | ⟨_, hRamO⟩
       · omega
       · exact hRamO
   · -- PC 39 (`0x9C`): `LW t0, 0(a0)` (verify read #2)
@@ -1572,16 +1602,17 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
     · have ⟨hF', hOth', hD', hVer', hCnt1P, _, hSn'⟩ :=
         imemVerify_tau_step hk hLenLe hBioF hOther hDone hVer hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hVer'.2.1, hOth',
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hVer'.2.1, hVer'.2.2.1, hOth',
         fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, old, hPc, hA0, hA1, hA2, hT1, hOldNe, hD', hVer', fun h1 => by
             have ⟨h1Pre, hLEq⟩ := hCnt1P h1; rw [hLEq]; exact hL1 h1Pre⟩))))))⟩
-    · have ⟨_, hVal, hb', hbio'⟩ := ambaBus_load_imem_disabled (hBioF.1 cid) hBusRd
+    · have ⟨_, hVal, hb', hbio'⟩ := ambaBus_load_imem_disabled hTaint (hBioF.1 cid) hBusRd
       subst hb'; subst hbio'
       refine ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨k, hk, old,
           by rw [hPc', hP39],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
@@ -1591,7 +1622,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
           hOldNe, hDone, hVer, ?_⟩)))))))⟩
       rw [hReg', regFile_get_set_same _ (by decide)]
       intro hRvT
-      rcases hVer.2.2.2 with ⟨hCnt0, hRamT⟩ | ⟨hCnt1, hRamO⟩
+      rcases hVer.2.2.2.2 with ⟨hCnt0, hRamT⟩ | ⟨hCnt1, hRamO⟩
       · exact ⟨hRamT, hCnt0⟩
       · have hLOld := hL1 hCnt1
         rw [hRamO, hLOld] at hVal
@@ -1604,7 +1635,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
     · have ⟨hF', hOth', hD', hVer', _, hCnt0P, hSn'⟩ :=
         imemVerify_tau_step hk hLenLe hBioF hOther hDone hVer hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hVer'.2.1, hOth',
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hVer'.2.1, hVer'.2.2.1, hOth',
         fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, old, hPc, hA0, hA1, hA2, hT1, hOldNe, hD', hVer', fun hT0 => by
@@ -1612,7 +1643,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             have ⟨h0', hRam'⟩ := hCnt0P h0
             exact ⟨hRam', h0'⟩⟩)))))))⟩
     · refine ⟨⟨hDm'.trans hDmem, by rw [hReg', hS0], by rw [hReg', hS1], by rw [hReg', hRa],
-        hBioF, hRst, hOther, hSnap⟩, ?_⟩
+        hBioF, hRst, hTaint, hOther, hSnap⟩, ?_⟩
       by_cases hNe : vex.mach.data.regs.get .t0 ≠ vex.mach.data.regs.get .t1
       · have hCond : BrKind.bne.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .t1) =
             true := bne_iff_ne.mpr hNe
@@ -1626,7 +1657,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
             false := by unfold BrKind.eval; rw [hEq]; simp
         simp only [hCond, Bool.false_eq_true, ↓reduceIte, hP40f] at hPc'
         have ⟨hRamT, hCnt0⟩ := hT0Imp (hEq.trans hT1)
-        have hWq0 : OnlyCtrl0Wq bus'.wq := onlyCtrl0Wq_of_countP_zero hVer.2.2.1 hCnt0
+        have hWq0 : OnlyCtrl0Wq bus'.wq := onlyCtrl0Wq_of_countP_zero hVer.2.2.2.1 hCnt0
         exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, hPc', by rw [hReg', hA0], by rw [hReg', hA1], by rw [hReg', hA2],
             donePrefix_succ hk hDone hRamT, hWq0⟩))))))))
@@ -1634,8 +1665,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 42) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, hPc, hA0, hA1, hA2, fun j hj hw => by rw [hIm']; exact hDone j hj hw,
@@ -1647,7 +1678,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
         change (4 * k % 2 ^ 32 + 4) % 2 ^ 32 = 4 * (k + 1) % 2 ^ 32; omega
       exact ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, by rw [hPc', hP41],
             by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
@@ -1657,8 +1689,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 43) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, hPc, hA0, hA1, hA2, fun j hj hw => by rw [hIm']; exact hDone j hj hw,
@@ -1668,7 +1700,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
         rw [hA0]; exact imemWordAddr_add4 cid (by omega)
       exact ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, by rw [hPc', hP42],
             by rw [hReg', regFile_get_set_same _ (by decide), hA0'],
@@ -1678,8 +1711,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 44) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨k, hk, hPc, hA0, hA1, hA2, fun j hj hw => by rw [hIm']; exact hDone j hj hw,
@@ -1690,7 +1723,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
         exact bv32_add_neg1_succ (words.length - (k + 1))
       exact ⟨⟨hDm'.trans hDmem, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
         by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1],
-        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hOther, hSnap⟩,
+        by rw [hReg', regFile_get_set_of_ne _ (by decide), hRa], hBioF, hRst, hTaint, hOther,
+        hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
           (Or.inl ⟨k + 1, by omega, by rw [hPc', hP43],
             by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
@@ -1701,14 +1735,14 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       (fun _ => by rw [hP44t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
           (Or.inl ⟨k, hk, hPc, hA0, hA1, hA2,
             fun j hj hw => by rw [hIm']; exact hDone j hj hw, hWq'⟩)))))))))))⟩
     · refine ⟨⟨hDm'.trans hDmem, by rw [hReg', hS0], by rw [hReg', hS1], by rw [hReg', hRa],
-        hBioF, hRst, hOther, hSnap⟩, ?_⟩
+        hBioF, hRst, hTaint, hOther, hSnap⟩, ?_⟩
       by_cases hLt : k < words.length
       · have hCond : BrKind.bne.eval (vex.mach.data.regs.get .a2) (vex.mach.data.regs.get .x0) =
             true := by
@@ -1735,8 +1769,8 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
       (by rw [hTgt]; exact hRetAl)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR',
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨⟨hDmem, hS0, hS1, hRa, hF', hR', hT',
         fun c' hc' => by rw [hIm']; exact hOther c' hc', fun h => hSn' ⟨h.1, h.2.1, hSnap h⟩⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
           (Or.inr (Or.inl ⟨hPc, hA1, hA2,
@@ -1744,7 +1778,7 @@ public theorem loadVerifyInv_step {env : MmioEnv 32}
     · rw [regFile_set_x0] at hReg'
       rw [hTgt] at hPc'
       exact ⟨⟨hDm'.trans hDmem, by rw [hReg', hS0], by rw [hReg', hS1], by rw [hReg', hRa],
-        hBioF, hRst, hOther, hSnap⟩,
+        hBioF, hRst, hTaint, hOther, hSnap⟩,
         Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
           (Or.inr (Or.inr ⟨hPc', by rw [hReg', hA1], by rw [hReg', hA2], hDone, hWq⟩))))))))))))⟩
   · -- Return PC (`retPc`): ruled out by `hNotRet`!
@@ -1780,6 +1814,7 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
     (hRa0 : vex0.mach.data.regs.get .ra = retPc)
     (hDis0 : ∀ c : CoreId, bio0.coreEnabled.get c = false)
     (hRst0 : bus0.restartActive = 0#4)
+    (hTaint0 : bus0.cfgTainted = false)
     (hWq0 : ∀ e ∈ bus0.wq,
       e.2 = .write { addr := HW_BIO_SFR_CTRL, data := 0#32, strb := 0xF#4 })
     (hRun : LoadVerifyRun env retPc (vex0, bus0, bio0) (vex', bus', bio'))
@@ -1800,7 +1835,8 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
     vex'.mach.data.regs.get .a1 = srcBase + BitVec.ofNat 32 (4 * words.length) := by
   have hInv0 : LoadVerifyInv cid words srcBase retPc vex0.mach.data.dmem
       (vex0.mach.data.regs.get .s0) (vex0.mach.data.regs.get .s1) bus0 bio0 (vex0, bus0, bio0) :=
-    ⟨⟨rfl, rfl, rfl, hRa0, bioDisabledFrame_refl hDis0, hRst0, fun _ _ => rfl, fun h => h.2.2⟩,
+    ⟨⟨rfl, rfl, rfl, hRa0, bioDisabledFrame_refl hDis0, hRst0, hTaint0, fun _ _ => rfl,
+      fun h => h.2.2⟩,
      Or.inl ⟨0, hLenPos, hPc0, hA0, by simpa using hA1, by simpa using hA2,
        fun _ hj _ => absurd hj (Nat.not_lt_zero _), hWq0⟩⟩
   have hPres : ∀ {s0 s1 : FiveCoreState},
@@ -1816,7 +1852,7 @@ public theorem vexStage1_load_verify_safety {env : MmioEnv 32}
       intro hi
       exact ih (loadVerifyInv_step hLenPos hLenLe hLayout hSrcAl hSrcNW hSrcWords hRetAl hi hNR hSt)
   have hInv' := hPres hRun hInv0
-  rcases hInv' with ⟨⟨hDm', hS0', hS1', hRa', hBioF', hRst', hOth', _⟩, hPcSt'⟩
+  rcases hInv' with ⟨⟨hDm', hS0', hS1', hRa', hBioF', hRst', _, hOth', _⟩, hPcSt'⟩
   have hPcNe : ∀ j, 34 ≤ j → j < 47 → pc64 retPc ≠ pc64 (vexStage1Pc j) := fun j h1 h2 hEq =>
     hRetOut j h1 h2 (by
       have h32 := congrArg (fun p => p.toBitVec.setWidth 32) hEq
@@ -1915,7 +1951,7 @@ public theorem fiveCoreSteps_of_bioTrace {env : MmioEnv 32} {vex : MmioState 32}
   | [], _, _ => .refl _
   | ev :: rest, bio, hAll =>
     .step (.busTau (.bioStep bus bio ev
-        (isEnvBioEvent_of_active hRst (hAll ev (List.mem_cons_self ..)))))
+        (Or.inr (isEnvBioEvent_of_active hRst (hAll ev (List.mem_cons_self ..))))))
       (fiveCoreSteps_of_bioTrace hRst rest _ (fun e he => hAll e (List.mem_cons_of_mem _ he)))
 
 private theorem ambaBus_load_imem_fresh {b : AmbaBusState} {bio : BioSystem}
@@ -1926,7 +1962,9 @@ private theorem ambaBus_load_imem_fresh {b : AmbaBusState} {bio : BioSystem}
   have hProps := imemWordAddr_props cid word
   have hDec := decodeBioRead_imemWordAddr cid word
   refine .load _ _ _ _ _ _ _ _ hProps.1 ?_
-  simp [LoadBioSem, hProps.2.1, hDec, hDis]
+  by_cases hT : b.cfgTainted = true
+  · simp [LoadBioSem, hT]
+  · simp [LoadBioSem, hT, hProps.2.1, hDec, hDis]
 
 public theorem step_noMmio_ex {env : MmioEnv 32}
     {vex : MmioState 32} {bus : AmbaBusState} {bio : BioSystem}
@@ -1949,10 +1987,11 @@ public theorem step_bioWrite_ex {env : MmioEnv 32}
       vex'.mach.pc = pc64 pc' ∧ vex'.mach.data.regs = vex.mach.data.regs ∧
       vex'.mach.data.dmem = vex.mach.data.dmem ∧
       bus'.wq = bus.wq ++ [(bus.next, .write { addr := addr, data := wv, strb := 0xF#4 })] ∧
-      bus'.restartActive = bus.restartActive ∧ bus'.pclkSnap = bus.pclkSnap ∧
-      bus'.imemLatch = bus.imemLatch :=
-  ⟨_, _, fiveCoreStep_of_bioWrite hBio hAl hStep rfl (.store bus bio _ hBio),
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      bus'.restartActive = bus.restartActive ∧ bus'.cfgTainted = bus.cfgTainted ∧
+      bus'.pclkSnap = bus.pclkSnap ∧ bus'.imemLatch = bus.imemLatch :=
+  ⟨_, _, fiveCoreStep_of_bioWrite hBio hAl hStep rfl
+    (.store bus bio _ (nextPclkCtrlEn bus.pclkCtrlEn _) hBio (Or.inr (nextPclkCtrlEn_rel _ _))),
+    rfl, rfl, rfl, rfl, rfl, by simp [storeTaintsCfg_aligned_full hAl], rfl, rfl⟩
 
 public theorem step_bioRead_ex {env : MmioEnv 32}
     {vex : MmioState 32} {bus bus' : AmbaBusState} {bio bio' : BioSystem}
@@ -1983,7 +2022,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     (hS0 : vex.mach.data.regs.get .s0 = s0v)
     (hS1 : vex.mach.data.regs.get .s1 = s1v)
     (hRa : vex.mach.data.regs.get .ra = retPc)
-    (hWq : bus.wq = []) (hRst : bus.restartActive = 0#4)
+    (hWq : bus.wq = []) (hRst : bus.restartActive = 0#4) (hTaint : bus.cfgTainted = false)
     (hBioF : BioDisabledFrame bio0 bio)
     (hDone : DonePrefix cid words k bio)
     (hOther : ∀ c' : CoreId, c' ≠ cid → bio.shared.imems.get c' = bio0.shared.imems.get c') :
@@ -1997,7 +2036,8 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
       vex'.mach.data.regs.get .s0 = s0v ∧
       vex'.mach.data.regs.get .s1 = s1v ∧
       vex'.mach.data.regs.get .ra = retPc ∧
-      bus'.wq = [] ∧ bus'.restartActive = 0#4 ∧ bus'.pclkSnap = bus.pclkSnap ∧
+      bus'.wq = [] ∧ bus'.restartActive = 0#4 ∧ bus'.cfgTainted = false ∧
+      bus'.pclkSnap = bus.pclkSnap ∧
       BioDisabledFrame bio0 bio' ∧
       DonePrefix cid words (k + 1) bio' ∧
       (∀ c' : CoreId, c' ≠ cid → bio'.shared.imems.get c' = bio0.shared.imems.get c') := by
@@ -2080,7 +2120,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
     exact ⟨st4, b3, bio, hPre.trans (.single hStep36), hPc4, hDm4.trans hDm3Eq,
       by rw [hReg4, hSt3A0], by rw [hReg4, hSt3A1], by rw [hReg4, hSt3A2],
       by rw [hReg4, hSt3S0], by rw [hReg4, hSt3S1], by rw [hReg4, hSt3Ra],
-      hWq, hRst, rfl, hBioF, donePrefix_succ hk hDone hEq, hOther⟩
+      hWq, hRst, hTaint, rfl, hBioF, donePrefix_succ hk hDone hEq, hOther⟩
   · have hBr := stage1Step_br (env := env) (st := st3) (i := 37) (by decide) .beq hPc3 rfl
       (fun _ => by rw [hP36t]; decide)
     have hCond : BrKind.beq.eval (st3.mach.data.regs.get .t0) (st3.mach.data.regs.get .t1) =
@@ -2093,24 +2133,35 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
       (by rw [hReg4, hSt3A0]; exact BitVec.add_zero _)
       (isAligned_w32_of_and3 hProps.2.1) hProps.1
     rw [hSt4T1] at hM37
-    obtain ⟨st5, b5, hStep37, hPc5, hReg5, hDm5, hB5Wq0, hB5Rst, hB5Sn, _⟩ :=
+    obtain ⟨st5, b5, hStep37, hPc5, hReg5, hDm5, hB5Wq0, hB5Rst, hB5Taint, hB5Sn, _⟩ :=
       step_bioWrite_ex (bus := b3) (bio := bio) hProps.1 hProps.2.1 hM37
     rw [hP37] at hPc5
     have hB5Wq : b5.wq = [(b3.next, .write { addr := addr, data := target, strb := 0xF#4 })] := by
       rw [hB5Wq0]; dsimp only [b3]; rw [hWq]; rfl
+    have hB5TaintF : b5.cfgTainted = false := hB5Taint.trans hTaint
     let bio' := applyHostAction bio (.writeImem cid word target)
     let b6 : AmbaBusState := { b5 with wq := b5.wq.eraseIdx 0 }
     have hStepCommit : FiveCoreStep env (st5, b5, bio) (st5, b6, bio') := by
       have hPos : 0 < b5.wq.length := by rw [hB5Wq]; simp
-      refine .busTau (.commitOp b5 bio bio' ⟨0, hPos⟩ b5.imemLatch b5.restartActive
-        (canCommit_head b5.wq hPos) ?_)
-      have hAt0 : (b5.wq[0]'hPos).2 =
+      let idx0 : Fin b5.wq.length := ⟨0, hPos⟩
+      have hAt0 : (b5.wq[idx0]).2 =
           BusOp.write { addr := addr, data := target, strb := 0xF#4 } := by
-        simp [hB5Wq]
-      change CommitOpSem b5 bio (b5.wq[0]'hPos).2 bio' b5.imemLatch b5.restartActive
-      unfold CommitOpSem; rw [hAt0]
+        change (b5.wq[0]'hPos).2 = _; simp [hB5Wq]
       have hDec := decodeBioWriteAddr_imemWordAddr cid word target
-      simp [addr, hProps.2.1, hDec, bio']
+      have hMod : isModeledBusOp (b5.wq[idx0]).2 = true := by
+        rw [hAt0]; dsimp only [isModeledBusOp]; simp [addr, hProps.2.1, hDec]
+      have hTaintEq : (b5.cfgTainted || !isModeledBusOp (b5.wq[idx0]).2) = b5.cfgTainted := by
+        rw [hMod]; simp
+      have hCntLe : b5.wq.countP (isWriteToImemPort cid) ≤ 1 :=
+        Nat.le_trans List.countP_le_length (by rw [hB5Wq]; simp)
+      have hCm : AmbaBusStep (b5, bio) .tau (b6, bio') := by
+        have h := AmbaBusStep.commitOp b5 bio bio' idx0 b5.imemLatch b5.restartActive
+          (canCommit_head b5.wq hPos) (by
+            unfold CommitOpSem; rw [hAt0]
+            simp [addr, hB5TaintF, hProps.2.1, hDec, hCntLe, bio'])
+        rw [hTaintEq] at h
+        exact h
+      exact .busTau hCm
     have hDisCid : bio.coreEnabled.get cid = false := hBioF.1 cid
     have hBioF' : BioDisabledFrame bio0 bio' := by
       dsimp only [bio']; simp only [applyHostAction, hDisCid, Bool.false_eq_true, ↓reduceIte]
@@ -2186,7 +2237,7 @@ private theorem load_verify_one_word_reaches {env : MmioEnv 32}
              regFile_get_set_of_ne _ (by decide), hReg5Eq, hSt3S1],
       by rw [hReg8, hReg7, regFile_get_set_of_ne _ (by decide), hReg6,
              regFile_get_set_of_ne _ (by decide), hReg5Eq, hSt3Ra],
-      hB6Wq, hB5Rst.trans hRst, hB5Sn, hBioF', hDone', hOther'⟩
+      hB6Wq, hB5Rst.trans hRst, hB5TaintF, hB5Sn, hBioF', hDone', hOther'⟩
 
 public theorem load_verify_loop_reaches {env : MmioEnv 32}
     {cid : CoreId} {words : List (BitVec 32)} {srcBase retPc s0v s1v : BitVec 32}
@@ -2207,7 +2258,7 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
       vex.mach.data.regs.get .s0 = s0v →
       vex.mach.data.regs.get .s1 = s1v →
       vex.mach.data.regs.get .ra = retPc →
-      bus.wq = [] → bus.restartActive = 0#4 →
+      bus.wq = [] → bus.restartActive = 0#4 → bus.cfgTainted = false →
       BioDisabledFrame bio0 bio →
       DonePrefix cid words k bio →
       (∀ c' : CoreId, c' ≠ cid → bio.shared.imems.get c' = bio0.shared.imems.get c') →
@@ -2218,7 +2269,8 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
         vex'.mach.data.regs.get .a1 = srcBase + BitVec.ofNat 32 (4 * words.length) ∧
         vex'.mach.data.regs.get .s0 = s0v ∧
         vex'.mach.data.regs.get .s1 = s1v ∧
-        bus'.wq = [] ∧ bus'.restartActive = 0#4 ∧ bus'.pclkSnap = bus.pclkSnap ∧
+        bus'.wq = [] ∧ bus'.restartActive = 0#4 ∧ bus'.cfgTainted = false ∧
+        bus'.pclkSnap = bus.pclkSnap ∧
         BioDisabledFrame bio0 bio' ∧
         DonePrefix cid words words.length bio' ∧
         (∀ c' : CoreId, c' ≠ cid → bio'.shared.imems.get c' = bio0.shared.imems.get c') := by
@@ -2227,13 +2279,13 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
   | zero => intro _ _ _ _ _ hPos; omega
   | succ m ih =>
     intro k vex bus bio0 bio _ hSum hLayout hSrcWords hPc hA0 hA1 hA2 hS0 hS1 hRa
-      hWq hRst hBioF hDone hOther
+      hWq hRst hTaint hBioF hDone hOther
     have hk : k < words.length := by omega
     have hRemEq : words.length - k = m + 1 := by omega
     obtain ⟨v41, b41, bio41, hS41, hPc41, hDm41, hA0_41, hA1_41, hA2_41, hS0_41, hS1_41, hRa_41,
-      hWq41, hRst41, hSn41, hF41, hD41, hO41⟩ :=
+      hWq41, hRst41, hTaint41, hSn41, hF41, hD41, hO41⟩ :=
       load_verify_one_word_reaches hk hLenLe hLayout hSrcAl hSrcNW (hSrcWords k hk)
-        hPc hA0 hA1 (by rw [hRemEq]; exact hA2) hS0 hS1 hRa hWq hRst hBioF hDone hOther
+        hPc hA0 hA1 (by rw [hRemEq]; exact hA2) hS0 hS1 hRa hWq hRst hTaint hBioF hDone hOther
     have hP41 : vexStage1Pc 42 + 4#32 = vexStage1Pc 43 := by decide
     have hP42 : vexStage1Pc 43 + 4#32 = vexStage1Pc 44 := by decide
     have hP43 : vexStage1Pc 44 + 4#32 = vexStage1Pc 45 := by decide
@@ -2295,7 +2347,7 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
         hDmRet.trans (hDm45.trans hDm44Eq),
         by rw [hRegRet, hReg45, hA1Next, hK1],
         by rw [hRegRet, hReg45, hS0Next], by rw [hRegRet, hReg45, hS1Next],
-        hWq41, hRst41, hSn41, hF41, by rw [← hK1]; exact hD41, hO41⟩
+        hWq41, hRst41, hTaint41, hSn41, hF41, by rw [← hK1]; exact hD41, hO41⟩
     | succ m' =>
       have hCond : BrKind.bne.eval (v44.mach.data.regs.get .a2) (v44.mach.data.regs.get .x0) =
           true := by
@@ -2306,14 +2358,14 @@ public theorem load_verify_loop_reaches {env : MmioEnv 32}
       have hDmLEq : vLoop.mach.data.dmem = vex.mach.data.dmem := hDmL.trans hDm44Eq
       have hA0Im : vLoop.mach.data.regs.get .a0 = imemWordAddr cid (BitVec.ofNat 10 (k + 1)) := by
         rw [hRegL, hA0Next, imemWordAddr_eq_base_add cid (by omega)]
-      obtain ⟨vex', bus', bio', hRest, hPc', hDm', hA1', hS0', hS1', hWq', hRst', hSn',
+      obtain ⟨vex', bus', bio', hRest, hPc', hDm', hA1', hS0', hS1', hWq', hRst', hTaint', hSn',
         hF', hD', hO'⟩ := ih (k + 1) vLoop b41 bio0 bio41 (Nat.succ_pos m') (by omega)
         (by rw [hDmLEq]; exact hLayout) (by rw [hDmLEq]; exact hSrcWords)
         hPcL hA0Im (by rw [hRegL, hA1Next]) (by rw [hRegL, hA2Next])
         (by rw [hRegL, hS0Next]) (by rw [hRegL, hS1Next]) (by rw [hRegL, hRaNext])
-        hWq41 hRst41 hF41 hD41 hO41
+        hWq41 hRst41 hTaint41 hF41 hD41 hO41
       exact ⟨vex', bus', bio', hTo44.trans (.step hSt44 hRest), hPc',
-        hDm'.trans hDmLEq, hA1', hS0', hS1', hWq', hRst', hSn'.trans hSn41, hF', hD', hO'⟩
+        hDm'.trans hDmLEq, hA1', hS0', hS1', hWq', hRst', hTaint', hSn'.trans hSn41, hF', hD', hO'⟩
 
 
 /-! ## 2C. Tier-0 Axiom Hygiene Certificates (`<= std3`) -/

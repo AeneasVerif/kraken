@@ -35,11 +35,15 @@ end-to-end non-vacuity witness **`fiveCore_demo_nonvacuous`** strictly `<= std3`
 1. **Conservative Asynchronous AMBA Bus & Substantive OSS Fabric Refinement (`AmbaBus`,
    `FiveCoreSpec`, `OssBus.RefinesAmbaBus`):**
    - `Bao1xBusAssumptions` (`6` explicit hardware/system assumptions `A1..A6`), with `A2`
-     (`daricFabricFaithful`) discharged substantively by
-     `OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful` and `A6`
-     (`bioProgramDiscipline`) discharged by `bioProgs_errata_free`
-     (`fiveCore_bus_assumptions_oss_discharged`),
+     (`daricFabricFaithful`) discharged for the open-source BIO-sim fabrics by
+     `OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful` (taped-out Daric RTL
+     remains outside scope) and `A6` (`bioProgramDiscipline`) static firmware obligations
+     discharged by `bioProgs_errata_free` (`fiveCore_bus_assumptions_oss_discharged`; dynamic
+     race freedom and causal polling discipline are discharged by `fiveCoreBioInv_race_free` and
+     `FiveCoreVexStage1Proof`),
    - `ambaBus_store_total`, `ambaBus_load_total`, `imem_double_read_exact`,
+     `imem_load_verify_sound`, `ambaBus_store_sfrCtrl_partialStrb_allows_update`,
+     `ambaBus_restart_clears_fifo_while_active`,
    - `bioProgs_assemble_exact`, `bioProgs_errata_free`, `vexStage1Code_assemble_exact`,
      `vexStage1Code_decode_exact`, `vexStage1_partition_and_rodata_exact`.
 2. **4-Core BIO ISA Pipeline & Necessity (`FiveCoreBioCoreProofs`, `FiveCoreBioIsaProof`):**
@@ -101,14 +105,17 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top
 @[expose] public section
 
 /-- Concrete `Bao1xBusAssumptions` witness whose:
-- `A2` (`daricFabricFaithful`) is discharged substantively by
+- `A2` (`daricFabricFaithful`) is discharged for the open-source BIO-sim fabrics by
   `OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful` (`OssBus.RefinesAmbaBus`:
   universal Path 1 `4,892`-FF `qOssPxbar2x15Full` + `9 × 2,842`-FF `qBioChannel` multi-op trace
   refinement citing M1–M9, AND universal Path 2 `91`-FF `qOssAhbToAhbSync` + `56`-FF
-  `qOssAhbToApbBioMux` refinement across all 9 BIO ports `apbper[4..12]`), and
-- `A6` (`bioProgramDiscipline`) is discharged directly by the kernel-checked `bioProgs_errata_free`
-  certificate (`checkBioWords`, `checkBioRefinableWords`, `isBioNoQuantaAndNoExt` on all `25`
-  words across all `4` BIO cores). -/
+  `qOssAhbToApbBioMux` refinement across all 9 BIO ports `apbper[4..12]`; taped-out Daric RTL
+  remains outside scope), and
+- `A6` (`bioProgramDiscipline`) static per-instruction obligations are discharged directly by the
+  kernel-checked `bioProgs_errata_free` certificate (`checkBioWords`, `checkBioRefinableWords`,
+  `isBioNoQuantaAndNoExt` on all `25` words across all `4` BIO cores; dynamic inter-core race
+  freedom and causal host polling discipline are proved in `FiveCoreBioIsaProof` and
+  `FiveCoreVexStage1Proof`). -/
 def fiveCoreDemoBusAssumptions : Bao1xBusAssumptions where
   clockOk              := True
   daricFabricFaithful  := OssBus.OssPath1FabricFaithful ∧ OssBus.OssPath2FabricFaithful
