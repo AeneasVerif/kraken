@@ -49,7 +49,8 @@ theorem clzAuxRec_toNat {w : Nat} (x : BitVec w) (n : Nat) (hn : n < w) :
 
 theorem clz_toNat {w : Nat} (x : BitVec w) (hw : 0 < w) :
     x.clz.toNat = ((List.range w).reverse.takeWhile (fun i => !x.getLsbD i)).length := by
-  rw [BitVec.clz, clzAuxRec_toNat x (w - 1) (by omega), show w - 1 + 1 = w by omega]; omega
+  rw [BitVec.clz_eq_clzAuxRec, clzAuxRec_toNat x (w - 1) (by omega), show w - 1 + 1 = w by omega]
+  omega
 
 /-- The spec's leading-zero count is `BitVec.clz`. -/
 theorem Count_Leading_Zero_Bits_eq {w : Nat} (x : BitVec w) (hw : 0 < w) :
@@ -65,7 +66,7 @@ theorem takeWhile_congr' {α} {p q : α → Bool} : ∀ (l : List α), (∀ a �
 
 theorem ctz_toNat {w : Nat} (x : BitVec w) (hw : 0 < w) :
     x.ctz.toNat = ((List.range w).takeWhile (fun i => !x.getLsbD i)).length := by
-  rw [BitVec.ctz, clz_toNat _ hw]
+  rw [BitVec.ctz_eq_reverse_clz, clz_toNat _ hw]
   have hm : (List.range w).reverse = (List.range w).map (fun i => w - 1 - i) := by
     apply List.ext_getElem <;> simp
   rw [hm, List.takeWhile_map, List.length_map]
