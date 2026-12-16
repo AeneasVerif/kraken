@@ -72,10 +72,11 @@ taped-out Baochip-1x silicon netlist endpoints:
   - Real `11,849`-FF closed-loop IMEM loading of all `25` words on `bioSiliconStep ⊗ BioRams4`
     and real `qPicoRv32` (`1,202` FF) hardware execution of all `4` BIO cores.
 - **What remains OUTSIDE scope (not claimed):**
-  - The Daric SoC interconnect (`p_axi_* → NIC-400 → axi_ahb_bdg → ahb_syncdown → ahb_bmxif →
-    apb_bdg → apb_mux → apbper[4..12]`) is modeled conservatively by `AmbaBus` under the `6`
-    explicit hardware assumptions in `Bao1xBusAssumptions` (`A1..A6`), NOT gate-level-refined
-    from taped-out Daric RTL (separate OSS BIO-sim netlist refinement lives in `OssBus/`).
+  - The Daric SoC interconnect (`p_axi_* → axi_ahb_bdg + ahb_syncdown → core AHB mux/matrix →
+    periph AHB sync-down/matrix → AHB demux → apb_bdg (WB = 0) → apb_mux → apbper[4..12]`) is
+    modeled conservatively by `AmbaBus` under the `6` explicit hardware assumptions in
+    `Bao1xBusAssumptions` (`A1..A6`), NOT gate-level-refined from taped-out Daric RTL
+    (separate OSS BIO-sim netlist refinement lives in `OssBus/`).
   - Full simultaneous 4-core whole-block hardware interleaving refinement
     `(qBioBdma ⊗ BioRams4) ⊑ BioSystem` across all 4 active cores concurrently is NOT proved:
     Part 1 loads all 4 cores' IMEMs on the full `11,849`-FF `bioSiliconStep ⊗ BioRams4`, while

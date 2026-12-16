@@ -282,31 +282,31 @@ private def wTxf0 (x : BitVec 32) : BusOp :=
 
 private def RunningPreSeed (BioInv : Bool → BioSystem → Prop)
     (bus : AmbaBusState) (bio : BioSystem) : Prop :=
-  bus.wq = [] ∧ bus.restartActive = 0#4 ∧ BioInv false bio ∧
+  bus.wq = [] ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧ BioInv false bio ∧
   bus.pclkSnap.eventStatus.getLsbD 0 = false
 
 private def Phase3BusBio (BioInv : Bool → BioSystem → Prop)
     (bus : AmbaBusState) (bio : BioSystem) : Prop :=
   ((∃ ctrl0s id, bus.wq = ctrl0s ++ [(id, wCtrlFF)] ∧ OnlyCtrl0Wq ctrl0s) ∧
-   bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+   bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧ BioDisabledFrame BioSystem.init bio ∧
    ImemsLoadedWithFiveCoreProgs bio.shared.imems ∧
    (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
-  (bus.wq = [] ∧ bus.restartActive = 0xF#4 ∧ BioLoadedReadyState bio ∧
+  (bus.wq = [] ∧ bus.restartActive = 0xF#4 ∧ bus.cfgTainted = false ∧ BioLoadedReadyState bio ∧
    (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   RunningPreSeed BioInv bus bio
 
 private def Phase4BusBio (x : BitVec 32) (BioInv : Bool → BioSystem → Prop)
     (bus : AmbaBusState) (bio : BioSystem) : Prop :=
-  ((∃ id, bus.wq = [(id, wTxf0 x)]) ∧ bus.restartActive = 0#4 ∧ BioInv false bio ∧
-   bus.pclkSnap.eventStatus.getLsbD 0 = false) ∨
-  (bus.wq = [] ∧ bus.restartActive = 0#4 ∧ BioInv true bio ∧
+  ((∃ id, bus.wq = [(id, wTxf0 x)]) ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+   BioInv false bio ∧ bus.pclkSnap.eventStatus.getLsbD 0 = false) ∨
+  (bus.wq = [] ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧ BioInv true bio ∧
    (bus.pclkSnap.eventStatus.getLsbD 0 = true →
      bio.shared.eventBits.getLsbD 0 = true ∧
      bus.pclkSnap.fdout ⟨0, by decide⟩ = fiveCoreSpec x))
 
 private def ReadyForReadback (x : BitVec 32) (BioInv : Bool → BioSystem → Prop)
     (bus : AmbaBusState) (bio : BioSystem) : Prop :=
-  bus.wq = [] ∧ bus.restartActive = 0#4 ∧ BioInv true bio ∧
+  bus.wq = [] ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧ BioInv true bio ∧
   bio.shared.eventBits.getLsbD 0 = true ∧
   bus.pclkSnap.fdout ⟨0, by decide⟩ = fiveCoreSpec x
 
@@ -324,22 +324,33 @@ private theorem bioLoadedReadyState_of_disabled_ctrlFF {bio : BioSystem}
   refine ⟨rfl, hCor.trans hC, hFif'.trans hFif, hEv, hFe, hExt, hFlt, hIrq,
     hGo, hGd, hGos, hGds, hGoi, hGoei, hGii, hGso, hGsi, hIm⟩
 
-private theorem bioLoadedReadyState_finishRestart {bio : BioSystem}
-    (hR : BioLoadedReadyState bio) :
+private theorem bioLoadedReadyState_applyRestart {bio : BioSystem}
+    (hR : BioLoadedReadyState bio) (mask : BitVec 4) :
     BioLoadedReadyState
-      (applyHostAction bio (.setCoreCtrl (packCoreEn bio.coreEnabled) 0xF#4)) := by
+      (applyHostAction bio (.setCoreCtrl (packCoreEn bio.coreEnabled) mask)) := by
   rcases hR with ⟨hEn, hC, hFif, hEv, hFe, hExt, hFlt, hIrq,
     hGo, hGd, hGos, hGds, hGoi, hGoei, hGii, hGso, hGsi, hIm⟩
   have hPk : packCoreEn bio.coreEnabled = 0xF#4 := by rw [hEn]; rfl
   rw [hPk]
-  have hCor : (applyHostAction bio (.setCoreCtrl 0xF#4 0xF#4)).cores =
+  have hItC : ∀ b : Bool,
+      (if b then ({} : BioCoreState).reset.reset else ({} : BioCoreState).reset) =
+        ({} : BioCoreState).reset := fun b => by cases b <;> rfl
+  have hItF : ∀ b : Bool, (if b then ({} : BioFifo).clear else ({} : BioFifo)) = {} :=
+    fun b => by cases b <;> rfl
+  have hCor : (applyHostAction bio (.setCoreCtrl 0xF#4 mask)).cores =
       Vec4.replicate ({} : BioCoreState).reset := by
-    simp [applyHostAction, hC, Vec4.get, Vec4.replicate, BioCoreState.reset]
-  have hFif' : (applyHostAction bio (.setCoreCtrl 0xF#4 0xF#4)).shared.fifos =
+    simp only [applyHostAction, hC, Vec4.get, Vec4.replicate, hItC]
+  have hFif' : (applyHostAction bio (.setCoreCtrl 0xF#4 mask)).shared.fifos =
       Vec4.replicate {} := by
-    simp [applyHostAction, hFif, Vec4.get, Vec4.replicate, BioFifo.clear, BioFifo.peek]
+    simp only [applyHostAction, hFif, Vec4.get, Vec4.replicate, hItF]
   exact ⟨rfl, hCor, hFif', hEv, hFe, hExt, hFlt, hIrq,
     hGo, hGd, hGos, hGds, hGoi, hGoei, hGii, hGso, hGsi, hIm⟩
+
+private theorem bioLoadedReadyState_finishRestart {bio : BioSystem}
+    (hR : BioLoadedReadyState bio) :
+    BioLoadedReadyState
+      (applyHostAction bio (.setCoreCtrl (packCoreEn bio.coreEnabled) 0xF#4)) :=
+  bioLoadedReadyState_applyRestart hR 0xF#4
 
 private theorem list_eraseIdx_append_lt {α : Type} {l l1 l2 : List α} {n : Nat}
     (hl : l = l1 ++ l2) (hlt : n < l1.length) :
@@ -381,17 +392,21 @@ private theorem runningPreSeed_tau_step {x : BitVec 32} {BioInv : Bool → BioSy
     (hR : RunningPreSeed BioInv b0 bio0)
     (hTau : AmbaBusStep (b0, bio0) .tau (b1, bio1)) :
     RunningPreSeed BioInv b1 bio1 := by
-  rcases hR with ⟨hWq, hRst, hInv, hSnap0⟩
+  rcases hR with ⟨hWq, hRst, hTaint, hInv, hSnap0⟩
   cases hTau with
   | commitOp _ _ _ i _ _ _ _ => exact False.elim (fin_nil_absurd hWq i)
+  | applyRestartReset _ _ mask hNz hSub =>
+    exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
   | finishRestart _ _ hAct => exact absurd hRst hAct
-  | refreshPclkSnap _ _ =>
-    refine ⟨hWq, hRst, hInv, ?_⟩
-    change (hostReadEvents bio0).getLsbD 0 = false
-    rw [hostReadEvents_getLsbD_lt24 bio0 (by decide)]
+  | refreshPclkSnap _ _ snap' hSnap =>
+    have hRel := hSnap.resolve_left (by simp [hTaint])
+    refine ⟨hWq, hRst, hTaint, hInv, ?_⟩
+    rw [snapOfBioRel_eventStatus_getLsbD hRel (by decide),
+      hostReadEvents_getLsbD_lt24 bio0 (by decide)]
     exact (hC.pre_seed_no_done bio0 hInv).1
   | bioStep _ _ ev hEnv =>
-    exact ⟨hWq, hRst, hC.env_preserved false bio0 ev hInv ⟨b0, hEnv⟩, hSnap0⟩
+    have hEnv' := hEnv.resolve_left (by simp [hTaint])
+    exact ⟨hWq, hRst, hTaint, hC.env_preserved false bio0 ev hInv ⟨b0, hEnv'⟩, hSnap0⟩
 
 private theorem phase3_tau_step {x : BitVec 32} {BioInv : Bool → BioSystem → Prop}
     (hC : BioPipelineContract x BioInv)
@@ -400,18 +415,24 @@ private theorem phase3_tau_step {x : BitVec 32} {BioInv : Bool → BioSystem →
     (hTau : AmbaBusStep (b0, bio0) .tau (b1, bio1)) :
     Phase3BusBio BioInv b1 bio1 := by
   rcases hP3 with
-    ⟨⟨ctrl0s, id, hWq, hOnly⟩, hRst, hBioF, hIm, hSnap⟩ |
-    ⟨hWq, hRst, hReady, hSnap⟩ |
+    ⟨⟨ctrl0s, id, hWq, hOnly⟩, hRst, hTaint, hBioF, hIm, hSnap⟩ |
+    ⟨hWq, hRst, hTaint, hReady, hSnap⟩ |
     hRun
   · -- Sub-phase 1: `pendingLaunch` (`ctrl0s ++ [(id, wCtrlFF)]`)
     cases hTau with
+    | applyRestartReset _ _ mask hNz hSub =>
+      exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
     | finishRestart _ _ hAct => exact absurd hRst hAct
-    | refreshPclkSnap _ _ =>
-      have hZ := hostReadEvents_zero_of_reset hBioF.2.2.2.1 hBioF.2.2.2.2.1
-      exact Or.inl ⟨⟨ctrl0s, id, hWq, hOnly⟩, hRst, hBioF, hIm, by simp [snapOfBio, hZ]⟩
+    | refreshPclkSnap _ _ snap' hSnap' =>
+      have hRel := hSnap'.resolve_left (by simp [hTaint])
+      have hFe := hBioF.2.2.2.2.1
+      have hZ := hostReadEvents_zero_of_reset hBioF.2.2.2.1 hFe
+      exact Or.inl ⟨⟨ctrl0s, id, hWq, hOnly⟩, hRst, hTaint, hBioF, hIm,
+        by change (snap'.eventStatus &&& 3#32) = 0#32; rw [hRel.2.2.2 hFe, hZ]; rfl⟩
     | bioStep _ _ ev hEnv =>
-      have ⟨hF', hIm'⟩ := bioStep_disabled_preserves hBioF hEnv
-      exact Or.inl ⟨⟨ctrl0s, id, hWq, hOnly⟩, hRst, hF', by rw [hIm']; exact hIm, hSnap⟩
+      have hEnv' := hEnv.resolve_left (by simp [hTaint])
+      have ⟨hF', hIm'⟩ := bioStep_disabled_preserves hBioF hEnv'
+      exact Or.inl ⟨⟨ctrl0s, id, hWq, hOnly⟩, hRst, hTaint, hF', by rw [hIm']; exact hIm, hSnap⟩
     | commitOp _ _ _ i imemLatch' restartActive' hFifo hSem =>
       have hLen : b0.wq.length = ctrl0s.length + 1 := by rw [hWq]; simp
       by_cases hLt : i.val < ctrl0s.length
@@ -420,17 +441,20 @@ private theorem phase3_tau_step {x : BitVec 32} {BioInv : Bool → BioSystem →
         have hOp : (b0.wq[i]).2 = wCtrl0 := by
           change (b0.wq[i.val]'i.isLt).2 = wCtrl0
           rw [hAtI]; exact hOnly _ (List.getElem_mem hLt)
+        have hMod : isModeledBusOp (b0.wq[i]).2 = true := by rw [hOp]; decide
+        have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+          rw [hTaint, hMod]; rfl
         unfold CommitOpSem at hSem; rw [hOp] at hSem; unfold wCtrl0 at hSem
         have hAl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
         have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) := rfl
         have hE15 : ((0#4 : BitVec 4) &&& ~~~0#4) = 0#4 := rfl
-        simp only [hAl, hDec, hRst, hE15, and_self, ↓reduceIte] at hSem
+        simp only [hTaint, Bool.false_eq_true, hAl, hDec, hRst, hE15, and_self, ↓reduceIte] at hSem
         rcases hSem with ⟨hBio1, _, hR'⟩; subst hBio1
         have ⟨hF', hIm'⟩ := applyHostAction_ctrl0_preserves hBioF
         have hErase := list_eraseIdx_append_lt hWq hLt
         have hOnly' : OnlyCtrl0Wq (ctrl0s.eraseIdx i.val) :=
           fun e he => hOnly e (mem_of_mem_eraseIdx_local ctrl0s i.val e he)
-        exact Or.inl ⟨⟨ctrl0s.eraseIdx i.val, id, hErase, hOnly'⟩, hR', hF',
+        exact Or.inl ⟨⟨ctrl0s.eraseIdx i.val, id, hErase, hOnly'⟩, hR', hTaint', hF',
           by rw [hIm']; exact hIm, hSnap⟩
       · have hEqI : i.val = ctrl0s.length := by have := i.isLt; omega
         have hCtrlEmpty : ctrl0s = [] := by
@@ -453,47 +477,56 @@ private theorem phase3_tau_step {x : BitVec 32} {BioInv : Bool → BioSystem →
         have hI0 : i.val = 0 := by rw [hEqI, hCtrlEmpty]; rfl
         have hOp : (b0.wq[i]).2 = wCtrlFF := by
           change (b0.wq[i.val]'i.isLt).2 = wCtrlFF; simp [hWq1, hI0]
+        have hMod : isModeledBusOp (b0.wq[i]).2 = true := by rw [hOp]; decide
+        have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+          rw [hTaint, hMod]; rfl
         unfold CommitOpSem at hSem; rw [hOp] at hSem; unfold wCtrlFF at hSem
         have hAl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
         have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0xFF#32 =
             some (.setCoreCtrl 0xF#4 0xF#4) := rfl
         have hE15 : ((0xF#4 : BitVec 4) &&& ~~~0xF#4) = 0#4 := rfl
-        simp only [hAl, hDec, hRst, hE15, and_self, ↓reduceIte] at hSem
+        simp only [hTaint, Bool.false_eq_true, hAl, hDec, hRst, hE15, and_self, ↓reduceIte] at hSem
         rcases hSem with ⟨hBio1, _, hR'⟩; subst hBio1
         have hErase0 := list_eraseIdx_singleton_zero hWq1 hI0
-        exact Or.inr (Or.inl ⟨hErase0, hR',
+        exact Or.inr (Or.inl ⟨hErase0, hR', hTaint',
           bioLoadedReadyState_of_disabled_ctrlFF hBioF hIm, hSnap⟩)
   · -- Sub-phase 2: `restarting` (`restartActive = 0xF#4`, `wq = []`)
     cases hTau with
     | commitOp _ _ _ i _ _ _ _ => exact False.elim (fin_nil_absurd hWq i)
+    | applyRestartReset _ _ mask _ _ =>
+      exact Or.inr (Or.inl ⟨hWq, hRst, hTaint, bioLoadedReadyState_applyRestart hReady mask, hSnap⟩)
     | finishRestart _ _ _ =>
       have hReady' : BioLoadedReadyState
           (applyHostAction bio0 (.setCoreCtrl (packCoreEn bio0.coreEnabled) b0.restartActive)) := by
         rw [hRst]; exact bioLoadedReadyState_finishRestart hReady
-      exact Or.inr (Or.inr ⟨hWq, rfl, hC.init_ok _ hReady', (bv32_and3_zero_bits hSnap).1⟩)
-    | refreshPclkSnap _ _ =>
-      have hZ := hostReadEvents_zero_of_reset hReady.2.2.2.1 hReady.2.2.2.2.1
-      exact Or.inr (Or.inl ⟨hWq, hRst, hReady, by simp [snapOfBio, hZ]⟩)
+      exact Or.inr (Or.inr ⟨hWq, rfl, hTaint, hC.init_ok _ hReady', (bv32_and3_zero_bits hSnap).1⟩)
+    | refreshPclkSnap _ _ snap' hSnap' =>
+      have hRel := hSnap'.resolve_left (by simp [hTaint])
+      have hFe := hReady.2.2.2.2.1
+      have hZ := hostReadEvents_zero_of_reset hReady.2.2.2.1 hFe
+      exact Or.inr (Or.inl ⟨hWq, hRst, hTaint, hReady,
+        by change (snap'.eventStatus &&& 3#32) = 0#32; rw [hRel.2.2.2 hFe, hZ]; rfl⟩)
     | bioStep _ _ ev hEnv =>
+      have hEnv' := hEnv.resolve_left (by simp [hTaint])
       cases ev with
       | coreStep cid _ =>
-        dsimp only [IsEnvBioEvent] at hEnv; rw [hRst] at hEnv
+        dsimp only [IsEnvBioEvent] at hEnv'; rw [hRst] at hEnv'
         have hAllT : ∀ c : CoreId, (0xF#4 : BitVec 4).getLsbD c.val = true := by decide
-        rw [hAllT cid] at hEnv; cases hEnv
+        rw [hAllT cid] at hEnv'; cases hEnv'
       | quantumTick mask clkCounts =>
-        dsimp only [IsEnvBioEvent] at hEnv; rw [hRst] at hEnv
+        dsimp only [IsEnvBioEvent] at hEnv'; rw [hRst] at hEnv'
         have hM0 : mask = 0#4 := by
           apply BitVec.eq_of_getLsbD_eq; intro k hk
-          have hk' := congrArg (fun v => v.getLsbD k) hEnv
+          have hk' := congrArg (fun v => v.getLsbD k) hEnv'
           have hf : ∀ j : Fin 4, (0xF#4 : BitVec 4).getLsbD j.val = true := by decide
           simpa [BitVec.getLsbD_and, hf ⟨k, hk⟩] using hk'
         subst hM0
         have hNoOp : (stepSystem bio0 (.quantumTick 0#4 clkCounts)).1 = bio0 := by
           unfold stepSystem updateGpioSnap releaseQuantumCore
           simp
-        rw [hNoOp]; exact Or.inr (Or.inl ⟨hWq, hRst, hReady, hSnap⟩)
-      | pinChange _ => exact Or.inr (Or.inl ⟨hWq, hRst, hReady, hSnap⟩)
-      | dmaReqSet _ | host _ => exact False.elim hEnv
+        rw [hNoOp]; exact Or.inr (Or.inl ⟨hWq, hRst, hTaint, hReady, hSnap⟩)
+      | pinChange _ => exact Or.inr (Or.inl ⟨hWq, hRst, hTaint, hReady, hSnap⟩)
+      | dmaReqSet _ | host _ => exact False.elim hEnv'
   · -- Sub-phase 3: `runningPreSeed`
     exact Or.inr (Or.inr (runningPreSeed_tau_step hC hRun hTau))
 
@@ -503,49 +536,69 @@ private theorem phase4_tau_step {x : BitVec 32} {BioInv : Bool → BioSystem →
     (hP4 : Phase4BusBio x BioInv b0 bio0)
     (hTau : AmbaBusStep (b0, bio0) .tau (b1, bio1)) :
     Phase4BusBio x BioInv b1 bio1 := by
-  rcases hP4 with ⟨⟨id, hWq⟩, hRst, hInv, hSnap0⟩ | ⟨hWq, hRst, hInv, hSnapImp⟩
+  rcases hP4 with ⟨⟨id, hWq⟩, hRst, hTaint, hInv, hSnap0⟩ | ⟨hWq, hRst, hTaint, hInv, hSnapImp⟩
   · -- Sub-phase 1: `pendingSeed` (`wq = [(id, wTxf0 x)]`)
     cases hTau with
+    | applyRestartReset _ _ mask hNz hSub =>
+      exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
     | finishRestart _ _ hAct => exact absurd hRst hAct
-    | refreshPclkSnap _ _ =>
-      refine Or.inl ⟨⟨id, hWq⟩, hRst, hInv, ?_⟩
-      change (hostReadEvents bio0).getLsbD 0 = false
-      rw [hostReadEvents_getLsbD_lt24 bio0 (by decide)]
+    | refreshPclkSnap _ _ snap' hSnap =>
+      have hRel := hSnap.resolve_left (by simp [hTaint])
+      refine Or.inl ⟨⟨id, hWq⟩, hRst, hTaint, hInv, ?_⟩
+      rw [snapOfBioRel_eventStatus_getLsbD hRel (by decide),
+        hostReadEvents_getLsbD_lt24 bio0 (by decide)]
       exact (hC.pre_seed_no_done bio0 hInv).1
     | bioStep _ _ ev hEnv =>
-      exact Or.inl ⟨⟨id, hWq⟩, hRst, hC.env_preserved false bio0 ev hInv ⟨b0, hEnv⟩, hSnap0⟩
+      have hEnv' := hEnv.resolve_left (by simp [hTaint])
+      exact Or.inl ⟨⟨id, hWq⟩, hRst, hTaint,
+        hC.env_preserved false bio0 ev hInv ⟨b0, hEnv'⟩, hSnap0⟩
     | commitOp _ _ _ i imemLatch' restartActive' _ hSem =>
       have hI0 : i.val = 0 := fin_singleton_val_zero hWq i
       have hOp : (b0.wq[i]).2 = wTxf0 x := by
         change (b0.wq[i.val]'i.isLt).2 = wTxf0 x; simp [hWq, hI0]
-      unfold CommitOpSem at hSem; rw [hOp] at hSem; unfold wTxf0 at hSem
       have hAl : (HW_BIO_SFR_TXF0 &&& 3#32) = 0#32 := by decide
       have hDec : decodeBioWriteAddr HW_BIO_SFR_TXF0 x =
           some (.pushFifo ⟨0, by decide⟩ x) := rfl
+      have hMod : isModeledBusOp (b0.wq[i]).2 = true := by
+        rw [hOp]; dsimp only [wTxf0, isModeledBusOp]; simp [hAl, hDec]
+      have hTaint' : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
+        rw [hTaint, hMod]; rfl
+      have hCntLe : b0.wq.countP (isWriteToFifoId ⟨0, by decide⟩) ≤ 1 :=
+        Nat.le_trans List.countP_le_length (by rw [hWq]; simp)
+      unfold CommitOpSem at hSem; rw [hOp] at hSem; unfold wTxf0 at hSem
       have hRst0 : b0.restartActive.getLsbD 0 = false := by rw [hRst]; rfl
       have hWr : (bio0.shared.fifos.get ⟨0, by decide⟩).writable = true := by
         unfold BioFifo.writable bioFifoDepth
         rw [(hC.pre_seed_no_done bio0 hInv).2]; decide
-      simp only [hAl, hDec, hRst0, hWr, and_self, ↓reduceIte] at hSem
+      simp only [hTaint, Bool.false_eq_true, hAl, hDec, hRst0, hWr, hCntLe,
+        and_self, ↓reduceIte] at hSem
       rcases hSem with ⟨hBio1, _, hR'⟩; subst hBio1
       have hErase0 := list_eraseIdx_singleton_zero hWq hI0
-      refine Or.inr ⟨hErase0, hR'.trans hRst, hC.push_seed bio0 hInv, fun hTr => ?_⟩
+      refine Or.inr ⟨hErase0, hR'.trans hRst, hTaint', hC.push_seed bio0 hInv, fun hTr => ?_⟩
       change b0.pclkSnap.eventStatus.getLsbD 0 = true at hTr
       rw [hSnap0] at hTr; cases hTr
   · -- Sub-phase 2: `runningSeeded` (`wq = []`)
     cases hTau with
     | commitOp _ _ _ i _ _ _ _ => exact False.elim (fin_nil_absurd hWq i)
+    | applyRestartReset _ _ mask hNz hSub =>
+      exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
     | finishRestart _ _ hAct => exact absurd hRst hAct
-    | refreshPclkSnap _ _ =>
-      refine Or.inr ⟨hWq, hRst, hInv, fun hTr => ?_⟩
-      change (hostReadEvents bio0).getLsbD 0 = true at hTr
-      rw [hostReadEvents_getLsbD_lt24 bio0 (by decide)] at hTr
+    | refreshPclkSnap _ _ snap' hSnap =>
+      have hRel := hSnap.resolve_left (by simp [hTaint])
+      refine Or.inr ⟨hWq, hRst, hTaint, hInv, fun hTr => ?_⟩
+      change snap'.eventStatus.getLsbD 0 = true at hTr
+      rw [snapOfBioRel_eventStatus_getLsbD hRel (by decide),
+        hostReadEvents_getLsbD_lt24 bio0 (by decide)] at hTr
       refine ⟨hTr, ?_⟩
+      change snap'.fdout ⟨0, by decide⟩ = fiveCoreSpec x
+      rw [hRel.2.1]
       exact (hC.done_implies_result bio0 hInv hTr).2
     | bioStep _ _ ev hEnv =>
-      refine Or.inr ⟨hWq, hRst, hC.env_preserved true bio0 ev hInv ⟨b0, hEnv⟩, fun hTr => ?_⟩
+      have hEnv' := hEnv.resolve_left (by simp [hTaint])
+      refine Or.inr ⟨hWq, hRst, hTaint,
+        hC.env_preserved true bio0 ev hInv ⟨b0, hEnv'⟩, fun hTr => ?_⟩
       have ⟨hEv0, hFd⟩ := hSnapImp hTr
-      exact ⟨hC.done_mono bio0 ev hInv ⟨b0, hEnv⟩ hEv0, hFd⟩
+      exact ⟨hC.done_mono bio0 ev hInv ⟨b0, hEnv'⟩ hEv0, hFd⟩
 
 private theorem readyForReadback_tau_step {x : BitVec 32} {BioInv : Bool → BioSystem → Prop}
     (hC : BioPipelineContract x BioInv)
@@ -553,16 +606,22 @@ private theorem readyForReadback_tau_step {x : BitVec 32} {BioInv : Bool → Bio
     (hR : ReadyForReadback x BioInv b0 bio0)
     (hTau : AmbaBusStep (b0, bio0) .tau (b1, bio1)) :
     ReadyForReadback x BioInv b1 bio1 := by
-  rcases hR with ⟨hWq, hRst, hInv, hEv0, hFd⟩
+  rcases hR with ⟨hWq, hRst, hTaint, hInv, hEv0, hFd⟩
   cases hTau with
   | commitOp _ _ _ i _ _ _ _ => exact False.elim (fin_nil_absurd hWq i)
+  | applyRestartReset _ _ mask hNz hSub =>
+    exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst ▸ hSub))
   | finishRestart _ _ hAct => exact absurd hRst hAct
-  | refreshPclkSnap _ _ =>
-    refine ⟨hWq, hRst, hInv, hEv0, ?_⟩
+  | refreshPclkSnap _ _ snap' hSnap =>
+    have hRel := hSnap.resolve_left (by simp [hTaint])
+    refine ⟨hWq, hRst, hTaint, hInv, hEv0, ?_⟩
+    change snap'.fdout ⟨0, by decide⟩ = fiveCoreSpec x
+    rw [hRel.2.1]
     exact (hC.done_implies_result bio0 hInv hEv0).2
   | bioStep _ _ ev hEnv =>
-    exact ⟨hWq, hRst, hC.env_preserved true bio0 ev hInv ⟨b0, hEnv⟩,
-      hC.done_mono bio0 ev hInv ⟨b0, hEnv⟩ hEv0, hFd⟩
+    have hEnv' := hEnv.resolve_left (by simp [hTaint])
+    exact ⟨hWq, hRst, hTaint, hC.env_preserved true bio0 ev hInv ⟨b0, hEnv'⟩,
+      hC.done_mono bio0 ev hInv ⟨b0, hEnv'⟩ hEv0, hFd⟩
 
 private theorem pcInImage_implies_pc64_pc32 {base : BitVec 32} {sz : Nat} {st : MmioState 32}
     (hIn : pcInImage base sz st.mach.pc) : st.mach.pc = pc64 (pc32 st) := by
@@ -579,6 +638,7 @@ private theorem pcInImage_implies_pc64_pc32 {base : BitVec 32} {sz : Nat} {st : 
 
 private theorem ambaBus_load_eventStatus {b b' : AmbaBusState} {bio bio' : BioSystem}
     {val : BitVec 32} {ok : Bool}
+    (hTaint : b.cfgTainted = false)
     (hStep : AmbaBusStep (b, bio) (.load HW_BIO_SFR_EVENT_STATUS 32 val ok) (b', bio')) :
     ok = true ∧ val = b.pclkSnap.eventStatus ∧ b' = b ∧ bio' = bio := by
   cases hStep with
@@ -586,11 +646,12 @@ private theorem ambaBus_load_eventStatus {b b' : AmbaBusState} {bio bio' : BioSy
     unfold LoadBioSem at hSem
     have hAl : (HW_BIO_SFR_EVENT_STATUS &&& 3#32) = 0#32 := by decide
     have hDec : decodeBioRead HW_BIO_SFR_EVENT_STATUS = .eventStatus := rfl
-    simp only [hAl, hDec, and_self, ↓reduceIte] at hSem
+    simp only [hTaint, Bool.false_eq_true, hAl, hDec, and_self, ↓reduceIte] at hSem
     exact hSem
 
 private theorem ambaBus_load_rxf0 {b b' : AmbaBusState} {bio bio' : BioSystem}
     {val : BitVec 32} {ok : Bool}
+    (hTaint : b.cfgTainted = false)
     (hStep : AmbaBusStep (b, bio) (.load HW_BIO_SFR_RXF0 32 val ok) (b', bio')) :
     ok = true ∧
     ((bio.shared.fifos.get ⟨0, by decide⟩).readable = true ∧
@@ -600,7 +661,7 @@ private theorem ambaBus_load_rxf0 {b b' : AmbaBusState} {bio bio' : BioSystem}
     unfold LoadBioSem at hSem
     have hAl : (HW_BIO_SFR_RXF0 &&& 3#32) = 0#32 := by decide
     have hDec : decodeBioRead HW_BIO_SFR_RXF0 = .rxf ⟨0, by decide⟩ := rfl
-    simp only [hAl, hDec, and_self, ↓reduceIte] at hSem
+    simp only [hTaint, Bool.false_eq_true, hAl, hDec, and_self, ↓reduceIte] at hSem
     exact ⟨hSem.1, hSem.2.2.2⟩
 
 /-! ### Four-Phase Factored Global Safety Invariant (Zero Deep-`Or` Blowup) -/
@@ -608,46 +669,57 @@ private theorem ambaBus_load_rxf0 {b b' : AmbaBusState} {bio bio' : BioSystem}
 private def Phase1Inv (fc : FiveCoreState) : Prop :=
   let (vex, bus, bio) := fc; let r := vex.mach.data.regs
   (vex.mach.pc = pc64 VEX_STAGE1_ENTRY_PC ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio) ∨
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 0) ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio) ∨
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 1) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio) ∨
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 2) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio) ∨
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 3) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     ((r.get .t0 &&& 3#32) = 0#32 → (bus.pclkSnap.eventStatus &&& 3#32) = 0#32)) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 4) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     (r.get .t0 = 0#32 → (bus.pclkSnap.eventStatus &&& 3#32) = 0#32))
 
 private def Phase2Inv (fc : FiveCoreState) : Prop :=
   let (vex, bus, bio) := fc; let r := vex.mach.data.regs
   (vex.mach.pc = pc64 (vexStage1Pc 5) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 6) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
     r.get .a1 = BOOT1_START ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (∃ (cid : CoreId),
     vex.mach.pc = pc64 (vexStage1Pc (7 + 3 * cid.val)) ∧
     r.get .s0 = HW_BIO_BDMA_BASE ∧ r.get .a1 = coreRodataBase cid ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     CoresLoadedBefore cid.val bio ∧ (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (∃ (cid : CoreId),
     vex.mach.pc = pc64 (vexStage1Pc (8 + 3 * cid.val)) ∧
     r.get .s0 = HW_BIO_BDMA_BASE ∧ r.get .a1 = coreRodataBase cid ∧
     r.get .a0 = imemWordAddr cid 0#10 ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     CoresLoadedBefore cid.val bio ∧ (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (∃ (cid : CoreId),
     vex.mach.pc = pc64 (vexStage1Pc (9 + 3 * cid.val)) ∧
     r.get .s0 = HW_BIO_BDMA_BASE ∧ r.get .a1 = coreRodataBase cid ∧
     r.get .a0 = imemWordAddr cid 0#10 ∧
     r.get .a2 = BitVec.ofNat 32 (bioProgWords cid).length ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     CoresLoadedBefore cid.val bio ∧ (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (∃ (cid : CoreId) (busCall : AmbaBusState) (bioCall : BioSystem),
     vex.mach.pc ≠ pc64 (coreRetPc cid) ∧
@@ -661,11 +733,13 @@ private def Phase3Inv (x : BitVec 32) (BioInv : Bool → BioSystem → Prop)
     (fc : FiveCoreState) : Prop :=
   let (vex, bus, bio) := fc; let r := vex.mach.data.regs
   (vex.mach.pc = pc64 (vexStage1Pc 19) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     ImemsLoadedWithFiveCoreProgs bio.shared.imems ∧
     (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 20) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧ r.get .t0 = 0xFF#32 ∧
-    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ BioDisabledFrame BioSystem.init bio ∧
+    OnlyCtrl0Wq bus.wq ∧ bus.restartActive = 0#4 ∧ bus.cfgTainted = false ∧
+    BioDisabledFrame BioSystem.init bio ∧
     ImemsLoadedWithFiveCoreProgs bio.shared.imems ∧
     (bus.pclkSnap.eventStatus &&& 3#32) = 0#32) ∨
   (vex.mach.pc = pc64 (vexStage1Pc 21) ∧ r.get .s0 = HW_BIO_BDMA_BASE ∧
@@ -715,10 +789,12 @@ private theorem fiveCoreStage1GlobalInv_init {initRams : Vec4 Imem} {x : BitVec 
     (hInit : FiveCoreStage1Init initRams x fc0) :
     FiveCoreStage1GlobalInv x BioInv fc0 := by
   rcases fc0 with ⟨vex0, bus0, bio0⟩
-  rcases hInit with ⟨⟨_, hPc32, _, _⟩, hLayout, ⟨hWq0, _, hRst0⟩, hBio0⟩
+  rcases hInit with ⟨⟨_, hPc32, _, _⟩, hLayout, hBusInit, hBio0⟩
+  rcases (AmbaBusState.Init.iff bus0).mp hBusInit with ⟨hWq0, _, hRst0, hTaint0⟩
   refine ⟨hLayout, ?_⟩
   by_cases hCan : vex0.mach.pc = pc64 BOOT1_START
-  · refine Or.inr (Or.inl (Or.inl ⟨hCan, (fun e he => by rw [hWq0] at he; cases he), hRst0, ?_⟩))
+  · refine Or.inr (Or.inl (Or.inl
+      ⟨hCan, (fun e he => by rw [hWq0] at he; cases he), hRst0, hTaint0, ?_⟩))
     rw [hBio0]
     exact ⟨fun ⟨n, hn⟩ => by match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
       rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => ⟨rfl, rfl⟩⟩
@@ -736,67 +812,71 @@ private theorem phase1_step {env : MmioEnv 32} {x : BitVec 32}
     unfold IsBioM0Addr HW_BIO_SFR_EVENT_STATUS; decide
   have hAlEv : isAligned .W32 HW_BIO_SFR_EVENT_STATUS = true := by decide
   rcases hP1 with
-    ⟨hPc, hWq, hRst, hBioF⟩ |
-    ⟨hPc, hWq, hRst, hBioF⟩ |
-    ⟨hPc, hS0, hWq, hRst, hBioF⟩ |
-    ⟨hPc, hS0, hWq, hRst, hBioF⟩ |
-    ⟨hPc, hS0, hWq, hRst, hBioF, hEvImp⟩ |
-    ⟨hPc, hS0, hWq, hRst, hBioF, hT0Imp⟩
+    ⟨hPc, hWq, hRst, hTaint, hBioF⟩ |
+    ⟨hPc, hWq, hRst, hTaint, hBioF⟩ |
+    ⟨hPc, hS0, hWq, hRst, hTaint, hBioF⟩ |
+    ⟨hPc, hS0, hWq, hRst, hTaint, hBioF⟩ |
+    ⟨hPc, hS0, hWq, hRst, hTaint, hBioF, hEvImp⟩ |
+    ⟨hPc, hS0, hWq, hRst, hTaint, hBioF, hT0Imp⟩
   · -- Entry trampoline (`0x6002_0000`): `JAL x0, +0x300` -> `vexStage1Pc 0` (`0x6002_0300`)
     rcases fiveCoreStep_elim_trampoline hPc hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', _, hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inl ⟨hPc, hWq', hR', hF'⟩))⟩
+    · have ⟨hF', hR', hT', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inl ⟨hPc, hWq', hR', hT', hF'⟩))⟩
     · exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inl
-        ⟨hPc'.trans (congrArg pc64 (by decide)), hWq, hRst, hBioF⟩)))⟩
+        ⟨hPc'.trans (congrArg pc64 (by decide)), hWq, hRst, hTaint, hBioF⟩)))⟩
   · -- PC 0 (`0x300`): `LUI s0, 0x50124`
     have hFwd := fun envS => stage1Step_lui (env := envS) (i := 0) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inl ⟨hPc, hWq', hR', hF'⟩)))⟩
+    · have ⟨hF', hR', hT', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inl ⟨hPc, hWq', hR', hT', hF'⟩)))⟩
     · refine ⟨by rw [hDm']; exact hLayout,
-        Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc', ?_, hWq, hRst, hBioF⟩))))⟩
+        Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc', ?_, hWq, hRst, hTaint, hBioF⟩))))⟩
       rw [hReg', regFile_get_set_same _ (by decide)]; decide
   · -- PC 1 (`0x304`): `SW x0, 0(s0)` (`SFR_CTRL := 0`)
     have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 1) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) (by decide) hBioCtrl
     rcases fiveCoreStep_elim_bioWrite (by decide) hPc hBioCtrl hAlCtrl hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, hBusWr⟩
-    · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
-      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hF'⟩))))⟩
+    · have ⟨hF', hR', hT', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
+      exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hT', hF'⟩))))⟩
     · cases hBusWr with
-      | store _ _ _ _ =>
+      | store _ _ _ _ _ _ =>
         have hWq' : OnlyCtrl0Wq (bus.wq ++ [(bus.next, .write {
             addr := HW_BIO_SFR_CTRL, data := vex.mach.data.regs.get .x0, strb := 0xF#4 })]) := by
           intro e he; rw [List.mem_append, List.mem_singleton] at he
           rcases he with hO | rfl
           · exact hWq e hO
           · rw [regFile_get_x0]; rfl
+        have hTaint' : (bus.cfgTainted || storeTaintsCfg {
+            addr := HW_BIO_SFR_CTRL, data := vex.mach.data.regs.get .x0, strb := 0xF#4 }) =
+            false := by
+          rw [hTaint, storeTaintsCfg_aligned_full hAlCtrl]; rfl
         exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
-          ⟨hPc', by rw [hReg', hS0], hWq', hRst, hBioF⟩)))))⟩
+          ⟨hPc', by rw [hReg', hS0], hWq', hRst, hTaint', hBioF⟩)))))⟩
   · -- PC 2 (`0x308`, `scrub_poll`): `LW t0, 0x40(s0)` (`SFR_EVENT_STATUS`)
     have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 2) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) hAlEv hBioEv
     rcases fiveCoreStep_elim_bioRead (by decide) hPc hBioEv hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
-    · have ⟨hF', hR', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, _, _⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout,
-        Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hF'⟩)))))⟩
-    · have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hBusRd
+        Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl ⟨hPc, hS0, hWq', hR', hT', hF'⟩)))))⟩
+    · have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hTaint hBusRd
       subst hb'; subst hbio'
       exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hWq, hRst, hBioF,
+        ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hWq, hRst, hTaint, hBioF,
           fun h0 => by rw [hReg', regFile_get_set_same _ (by decide), hRv] at h0; exact h0⟩))))))⟩
   · -- PC 3 (`0x30C`): `ANDI t0, t0, 3`
     have hFwd := fun envS => stage1Step_andi (env := envS) (i := 3) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨hPc, hS0, hWq', hR', hF', fun h0 => hSn' ⟨rfl, rfl, hEvImp h0⟩⟩))))))⟩
+        ⟨hPc, hS0, hWq', hR', hT', hF', fun h0 => hSn' ⟨rfl, rfl, hEvImp h0⟩⟩))))))⟩
     · exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hWq, hRst, hBioF,
+        ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hWq, hRst, hTaint, hBioF,
           fun h0 => by rw [hReg', regFile_get_set_same _ (by decide)] at h0; exact hEvImp h0⟩))))))⟩
   · -- PC 4 (`0x310`): `BNE t0, x0, -8` (-> `2` if `t0 != 0`, else `5`)
     have hP4t : vexStage1Pc 4 + (-8 : Int64).toBitVec.setWidth 32 = vexStage1Pc 2 := by decide
@@ -804,21 +884,21 @@ private theorem phase1_step {env : MmioEnv 32} {x : BitVec 32}
       (fun _ => by rw [hP4t]; decide)
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨hPc, hS0, hWq', hR', hF', fun h0 => hSn' ⟨rfl, rfl, hT0Imp h0⟩⟩))))))⟩
+        ⟨hPc, hS0, hWq', hR', hT', hF', fun h0 => hSn' ⟨rfl, rfl, hT0Imp h0⟩⟩))))))⟩
     · refine ⟨by rw [hDm']; exact hLayout, ?_⟩
       by_cases hZ : vex.mach.data.regs.get .t0 = 0#32
       · have hCond : BrKind.bne.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .x0) =
             false := by rw [hZ, regFile_get_x0]; decide
         simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hPc'
         exact Or.inr (Or.inr (Or.inl (Or.inl
-          ⟨hPc', by rw [hReg', hS0], hWq, hRst, hBioF, hT0Imp hZ⟩)))
+          ⟨hPc', by rw [hReg', hS0], hWq, hRst, hTaint, hBioF, hT0Imp hZ⟩)))
       · have hCond : BrKind.bne.eval (vex.mach.data.regs.get .t0) (vex.mach.data.regs.get .x0) =
             true := by rw [regFile_get_x0]; exact bne_iff_ne.mpr hZ
         simp only [hCond, ↓reduceIte, hP4t] at hPc'
         exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
-          ⟨hPc', by rw [hReg', hS0], hWq, hRst, hBioF⟩)))))
+          ⟨hPc', by rw [hReg', hS0], hWq, hRst, hTaint, hBioF⟩)))))
 
 private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
     {BioInv : Bool → BioSystem → Prop} {fc fc' : FiveCoreState}
@@ -827,33 +907,33 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
     FiveCoreStage1GlobalInv x BioInv fc' := by
   rcases fc with ⟨vex, bus, bio⟩; rcases fc' with ⟨vex', bus', bio'⟩
   rcases hP2 with
-    ⟨hPc, hS0, hWq, hRst, hBioF, hSnap⟩ |
-    ⟨hPc, hS0, hA1, hWq, hRst, hBioF, hSnap⟩ |
-    ⟨cid, hPc, hS0, hA1, hWq, hRst, hBioF, hLd, hSnap⟩ |
-    ⟨cid, hPc, hS0, hA1, hA0, hWq, hRst, hBioF, hLd, hSnap⟩ |
-    ⟨cid, hPc, hS0, hA1, hA0, hA2, hWq, hRst, hBioF, hLd, hSnap⟩ |
+    ⟨hPc, hS0, hWq, hRst, hTaint, hBioF, hSnap⟩ |
+    ⟨hPc, hS0, hA1, hWq, hRst, hTaint, hBioF, hSnap⟩ |
+    ⟨cid, hPc, hS0, hA1, hWq, hRst, hTaint, hBioF, hLd, hSnap⟩ |
+    ⟨cid, hPc, hS0, hA1, hA0, hWq, hRst, hTaint, hBioF, hLd, hSnap⟩ |
+    ⟨cid, hPc, hS0, hA1, hA0, hA2, hWq, hRst, hTaint, hBioF, hLd, hSnap⟩ |
     ⟨cid, busCall, bioCall, hNotRet, hCallF, hCallLd, hCallSn, hLv⟩
   · -- PC 5 (`0x14`): `LUI a1, 0x60020`
     have hFwd := fun envS => stage1Step_lui (env := envS) (i := 5) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inl (Or.inl
-        ⟨hPc, hS0, hWq', hR', hF', hSn' ⟨rfl, rfl, hSnap⟩⟩)))⟩
+        ⟨hPc, hS0, hWq', hR', hT', hF', hSn' ⟨rfl, rfl, hSnap⟩⟩)))⟩
     · refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inl
         ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], ?_,
-          hWq, hRst, hBioF, hSnap⟩))))⟩
+          hWq, hRst, hTaint, hBioF, hSnap⟩))))⟩
       rw [hReg', regFile_get_set_same _ (by decide)]; decide
   · -- PC 6 (`0x318`): `ADDI a1, a1, 0x3BC` (`a1 := VEX_RODATA_PC = coreRodataBase 0`)
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 6) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, _, hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inl
-        ⟨hPc, hS0, hA1, hWq', hR', hF', hSn' ⟨rfl, rfl, hSnap⟩⟩))))⟩
+        ⟨hPc, hS0, hA1, hWq', hR', hT', hF', hSn' ⟨rfl, rfl, hSnap⟩⟩))))⟩
     · refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
         ⟨⟨0, by decide⟩, hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], ?_,
-          hWq, hRst, hBioF, fun _ h0 => absurd h0 (Nat.not_lt_zero _), hSnap⟩)))))⟩
+          hWq, hRst, hTaint, hBioF, fun _ h0 => absurd h0 (Nat.not_lt_zero _), hSnap⟩)))))⟩
       rw [hReg', regFile_get_set_same _ (by decide), hA1]; decide
   · -- PC `7 + 3*cid`: `LUI a0, 0x50125 + cid`
     have hIdx : 7 + 3 * cid.val < 47 := by have := cid.isLt; omega
@@ -861,9 +941,9 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
       stage1Step_lui (env := envS) (i := 7 + 3 * cid.val) hIdx hPc (core_ins_exact cid).1
     rcases fiveCoreStep_elim_noMmio hIdx hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
-        ⟨cid, hPc, hS0, hA1, hWq', hR', hF',
+        ⟨cid, hPc, hS0, hA1, hWq', hR', hT', hF',
           fun c hc i hi => by rw [hIm']; exact hLd c hc i hi, hSn' ⟨rfl, rfl, hSnap⟩⟩)))))⟩
     · have hCP := core_all_props cid
       exact ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
@@ -871,16 +951,16 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
           by rw [hReg', regFile_get_set_same _ (by decide), hCP.2.2.2.2.2.2.2.2.1],
-          hWq, hRst, hBioF, hLd, hSnap⟩))))))⟩
+          hWq, hRst, hTaint, hBioF, hLd, hSnap⟩))))))⟩
   · -- PC `8 + 3*cid`: `ADDI a2, x0, len`
     have hIdx : 8 + 3 * cid.val < 47 := by have := cid.isLt; omega
     have hFwd := fun envS =>
       stage1Step_addi (env := envS) (i := 8 + 3 * cid.val) hIdx hPc (core_ins_exact cid).2.1
     rcases fiveCoreStep_elim_noMmio hIdx hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨cid, hPc, hS0, hA1, hA0, hWq', hR', hF',
+        ⟨cid, hPc, hS0, hA1, hA0, hWq', hR', hT', hF',
           fun c hc i hi => by rw [hIm']; exact hLd c hc i hi, hSn' ⟨rfl, rfl, hSnap⟩⟩))))))⟩
     · have hCP := core_all_props cid
       have hA2Val : vex.mach.data.regs.get .x0 +
@@ -893,7 +973,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
           by rw [hReg', regFile_get_set_same _ (by decide), hA2Val],
-          hWq, hRst, hBioF, hLd, hSnap⟩)))))))⟩
+          hWq, hRst, hTaint, hBioF, hLd, hSnap⟩)))))))⟩
   · -- PC `9 + 3*cid`: `JAL ra, load_verify`
     have hIdx : 9 + 3 * cid.val < 47 := by have := cid.isLt; omega
     have hCP := core_all_props cid
@@ -905,16 +985,16 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
         (by rw [hTgt]; decide)
     rcases fiveCoreStep_elim_noMmio hIdx hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨cid, hPc, hS0, hA1, hA0, hA2, hWq', hR', hF',
+        ⟨cid, hPc, hS0, hA1, hA0, hA2, hWq', hR', hT', hF',
           fun c hc i hi => by rw [hIm']; exact hLd c hc i hi, hSn' ⟨rfl, rfl, hSnap⟩⟩)))))))⟩
     · rw [hTgt] at hPc'
       refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr
         (Or.inr ⟨cid, bus', bio', by rw [hPc']; exact hNotRet, hBioF, hLd, hSnap, ?_⟩)))))))⟩
       refine ⟨⟨rfl, by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], rfl,
         by rw [hReg', regFile_get_set_same _ (by decide), hLnk],
-        bioDisabledFrame_refl hBioF.1, hRst, fun _ _ => rfl, fun h => h.2.2⟩,
+        bioDisabledFrame_refl hBioF.1, hRst, hTaint, fun _ _ => rfl, fun h => h.2.2⟩,
         Or.inl ⟨0, hCP.1, hPc',
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hA1]; simp,
@@ -928,7 +1008,7 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
     have hS1' : vex'.mach.data.regs.get .s1 = vex.mach.data.regs.get .s1 := hLv'.1.2.2.1
     refine ⟨by rw [hDm']; exact hLayout, ?_⟩
     by_cases hAtRet : vex'.mach.pc = pc64 (coreRetPc cid)
-    · rcases hLv' with ⟨⟨_, hS0', _, _, hBioF', hRst', hOth', hSn'⟩, hPcSt'⟩
+    · rcases hLv' with ⟨⟨_, hS0', _, _, hBioF', hRst', hTaint', hOth', hSn'⟩, hPcSt'⟩
       have hBioInit' := bioDisabledFrame_trans hCallF hBioF'
       have hSnVal : (bus'.pclkSnap.eventStatus &&& 3#32) = 0#32 :=
         hSn' ⟨hCallF.2.2.2.1, hCallF.2.2.2.2.1, hCallSn⟩
@@ -963,15 +1043,15 @@ private theorem phase2_step {env : MmioEnv 32} {x : BitVec 32}
         rcases coreId_cases cid with rfl | rfl | rfl | rfl
         · exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
             ⟨⟨1, by decide⟩, hAtRet, hS0', hA1'.trans core_rodata_next.1,
-              hWq', hRst', hBioInit', hLdNext, hSnVal⟩)))))
+              hWq', hRst', hTaint', hBioInit', hLdNext, hSnVal⟩)))))
         · exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
             ⟨⟨2, by decide⟩, hAtRet, hS0', hA1'.trans core_rodata_next.2.1,
-              hWq', hRst', hBioInit', hLdNext, hSnVal⟩)))))
+              hWq', hRst', hTaint', hBioInit', hLdNext, hSnVal⟩)))))
         · exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
             ⟨⟨3, by decide⟩, hAtRet, hS0', hA1'.trans core_rodata_next.2.2,
-              hWq', hRst', hBioInit', hLdNext, hSnVal⟩)))))
+              hWq', hRst', hTaint', hBioInit', hLdNext, hSnVal⟩)))))
         · exact Or.inr (Or.inr (Or.inr (Or.inl (Or.inl
-            ⟨hAtRet, hS0', hWq', hRst', hBioInit',
+            ⟨hAtRet, hS0', hWq', hRst', hTaint', hBioInit',
               imemsLoaded_of_coresLoadedBefore4 hLdNext, hSnVal⟩))))
     · exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
         ⟨cid, busCall, bioCall, hAtRet, hCallF, hCallLd, hCallSn,
@@ -992,8 +1072,8 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
   have hBioTxf : IsBioM0Addr HW_BIO_SFR_TXF0 := by unfold IsBioM0Addr HW_BIO_SFR_TXF0; decide
   have hAlTxf : (HW_BIO_SFR_TXF0 &&& 3#32) = 0#32 := by decide
   rcases hP3 with
-    ⟨hPc, hS0, hWq, hRst, hBioF, hIm, hSnap⟩ |
-    ⟨hPc, hS0, hT0, hWq, hRst, hBioF, hIm, hSnap⟩ |
+    ⟨hPc, hS0, hWq, hRst, hTaint, hBioF, hIm, hSnap⟩ |
+    ⟨hPc, hS0, hT0, hWq, hRst, hTaint, hBioF, hIm, hSnap⟩ |
     ⟨hPc, hS0, hP3b⟩ |
     ⟨hPc, hS0, hP3b, hBit1⟩ |
     ⟨hPc, hS0, hP3b, hNe0⟩ |
@@ -1005,26 +1085,30 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
     have hFwd := fun envS => stage1Step_addi (env := envS) (i := 19) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, rfl, rfl⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inl
-        ⟨hPc, hS0, hWq', hR', hF', by rw [hIm']; exact hIm, hSn' ⟨rfl, rfl, hSnap⟩⟩))))⟩
+        ⟨hPc, hS0, hWq', hR', hT', hF', by rw [hIm']; exact hIm, hSn' ⟨rfl, rfl, hSnap⟩⟩))))⟩
     · refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inl
         ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], ?_,
-          hWq, hRst, hBioF, hIm, hSnap⟩)))))⟩
+          hWq, hRst, hTaint, hBioF, hIm, hSnap⟩)))))⟩
       rw [hReg', regFile_get_set_same _ (by decide), regFile_get_x0]; decide
   · -- PC 20 (`0x50`): `SW t0, 0(s0)` (`SFR_CTRL := 0xFF` atomic launch!)
     have hFwd := fun envS => stage1Step_mmio_sw (env := envS) (i := 20) (by decide) hLayout.1 hPc
       rfl (by rw [hS0]; decide) (by decide) hBioCtrl
     rcases fiveCoreStep_elim_bioWrite (by decide) hPc hBioCtrl hAlCtrl hFwd hStep with
       ⟨rfl, hTau⟩ | ⟨hPc', hReg', hDm', _, hBusWr⟩
-    · have ⟨hF', hR', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hWq hTau
+    · have ⟨hF', hR', hT', hWq', _, hIm', hSn'⟩ := onlyCtrl0_tau_step hBioF hRst hTaint hWq hTau
       exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inl
-        ⟨hPc, hS0, hT0, hWq', hR', hF', by rw [hIm']; exact hIm, hSn' ⟨rfl, rfl, hSnap⟩⟩)))))⟩
+        ⟨hPc, hS0, hT0, hWq', hR', hT', hF', by rw [hIm']; exact hIm, hSn' ⟨rfl, rfl, hSnap⟩⟩)))))⟩
     · cases hBusWr with
-      | store _ _ _ _ =>
+      | store _ _ _ _ _ _ =>
+        have hTaint' : (bus.cfgTainted || storeTaintsCfg {
+            addr := HW_BIO_SFR_CTRL, data := vex.mach.data.regs.get .t0, strb := 0xF#4 }) =
+            false := by
+          rw [hTaint, storeTaintsCfg_aligned_full hAlCtrl]; rfl
         refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
           ⟨hPc', by rw [hReg', hS0], Or.inl ⟨⟨bus.wq, bus.next, ?_, hWq⟩,
-            hRst, hBioF, hIm, hSnap⟩⟩))))))⟩
+            hRst, hTaint', hBioF, hIm, hSnap⟩⟩))))))⟩
         rw [hT0]; rfl
   · -- PC 21 (`0x54`, `ready_poll`): `LW t0, 0x40(s0)`
     have hFwd := fun envS => stage1Step_mmio_lw (env := envS) (i := 21) (by decide) hLayout.1 hPc
@@ -1033,13 +1117,15 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inl
         ⟨hPc, hS0, phase3_tau_step hC hP3b hTau⟩))))))⟩
-    · have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hBusRd
+    · have hTaint : bus.cfgTainted = false := by
+        rcases hP3b with ⟨_, _, hT, _⟩ | ⟨_, _, hT, _⟩ | ⟨_, _, hT, _⟩ <;> exact hT
+      have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hTaint hBusRd
       subst hb'; subst hbio'
       refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inl (Or.inr (Or.inr (Or.inr
         (Or.inl ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0], hP3b, ?_⟩)))))))⟩
       rw [hReg', regFile_get_set_same _ (by decide), hRv]
       intro hB1
-      rcases hP3b with ⟨_, _, _, _, hSn⟩ | ⟨_, _, _, hSn⟩ | hRun
+      rcases hP3b with ⟨_, _, _, _, _, hSn⟩ | ⟨_, _, _, _, hSn⟩ | hRun
       · rw [(bv32_and3_zero_bits hSn).2] at hB1; cases hB1
       · rw [(bv32_and3_zero_bits hSn).2] at hB1; cases hB1
       · exact hRun
@@ -1120,11 +1206,15 @@ private theorem phase3_step {env : MmioEnv 32} {x : BitVec 32}
         (Or.inr (Or.inr (Or.inr ⟨hPc, hS0, hS1, hT0,
           runningPreSeed_tau_step hC hRun hTau⟩)))))))))))⟩
     · cases hBusWr with
-      | store _ _ _ _ =>
-        rcases hRun with ⟨hWq0, hRst0, hInv0, hSn0⟩
+      | store _ _ _ _ _ _ =>
+        rcases hRun with ⟨hWq0, hRst0, hTaint0, hInv0, hSn0⟩
+        have hTaint' : (bus.cfgTainted || storeTaintsCfg {
+            addr := HW_BIO_SFR_TXF0, data := vex.mach.data.regs.get .t0, strb := 0xF#4 }) =
+            false := by
+          rw [hTaint0, storeTaintsCfg_aligned_full hAlTxf]; rfl
         refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
           ⟨hPc', by rw [hReg', hS0], by rw [hReg', hS1],
-            Or.inl ⟨⟨bus.next, ?_⟩, hRst0, hInv0, hSn0⟩⟩))))⟩
+            Or.inl ⟨⟨bus.next, ?_⟩, hRst0, hTaint', hInv0, hSn0⟩⟩))))⟩
         rw [hWq0, hT0]; rfl
 
 private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
@@ -1153,17 +1243,19 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
         ⟨hPc, hS0, hS1, phase4_tau_step hC hP4b hTau⟩))))⟩
-    · have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hBusRd
+    · have hTaint : bus.cfgTainted = false := by
+        rcases hP4b with ⟨_, _, hT, _⟩ | ⟨_, _, hT, _⟩ <;> exact hT
+      have ⟨_, hRv, hb', hbio'⟩ := ambaBus_load_eventStatus hTaint hBusRd
       subst hb'; subst hbio'
       refine ⟨by rw [hDm']; exact hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
         ⟨hPc', by rw [hReg', regFile_get_set_of_ne _ (by decide), hS0],
           by rw [hReg', regFile_get_set_of_ne _ (by decide), hS1], hP4b, ?_⟩)))))⟩
       rw [hReg', regFile_get_set_same _ (by decide), hRv]
       intro hB0
-      rcases hP4b with ⟨_, _, _, hSn0⟩ | ⟨hWq, hRst, hInv, hSnImp⟩
+      rcases hP4b with ⟨_, _, _, _, hSn0⟩ | ⟨hWq, hRst, hTaint', hInv, hSnImp⟩
       · rw [hSn0] at hB0; cases hB0
       · have ⟨hEv0, hFd⟩ := hSnImp hB0
-        exact ⟨hWq, hRst, hInv, hEv0, hFd⟩
+        exact ⟨hWq, hRst, hTaint', hInv, hEv0, hFd⟩
   · -- PC 29 (`0x374`): `ANDI t0, t0, 1`
     have hFwd := fun envS => stage1Step_andi (env := envS) (i := 29) (by decide) hPc rfl
     rcases fiveCoreStep_elim_noMmio (by decide) hPc hFwd hStep with
@@ -1205,8 +1297,8 @@ private theorem phase4_step {env : MmioEnv 32} {x : BitVec 32}
       ⟨rfl, hTau⟩ | ⟨rv, hPc', hReg', hDm', _, hBusRd⟩
     · exact ⟨hLayout, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
         ⟨hPc, hS0, hS1, readyForReadback_tau_step hC hRdy hTau⟩)))))))⟩
-    · rcases hRdy with ⟨hWq0, _, hInv0, hEv0, hFd0⟩
-      have hRead := (ambaBus_load_rxf0 hBusRd).2
+    · rcases hRdy with ⟨hWq0, _, hTaint0, hInv0, hEv0, hFd0⟩
+      have hRead := (ambaBus_load_rxf0 hTaint0 hBusRd).2
       have hRdb : (bio.shared.fifos.get ⟨0, by decide⟩).readable = true := by
         unfold BioFifo.readable; rw [(hC.done_implies_result bio hInv0 hEv0).1]; rfl
       have hNoPop : !hasPendingPop bus.wq ⟨0, by decide⟩ = true := by rw [hWq0]; rfl
@@ -1379,7 +1471,7 @@ private theorem load_core_call_reaches {env : MmioEnv 32} {x : BitVec 32}
     (hPc : vex.mach.pc = pc64 (vexStage1Pc (7 + 3 * cid.val)))
     (hS0 : vex.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE)
     (hA1 : vex.mach.data.regs.get .a1 = coreRodataBase cid)
-    (hWq : bus.wq = []) (hRst : bus.restartActive = 0#4)
+    (hWq : bus.wq = []) (hRst : bus.restartActive = 0#4) (hTaint : bus.cfgTainted = false)
     (hBioF : BioDisabledFrame BioSystem.init bio)
     (hLd : CoresLoadedBefore cid.val bio) :
     ∃ vex' bus' bio',
@@ -1389,7 +1481,7 @@ private theorem load_core_call_reaches {env : MmioEnv 32} {x : BitVec 32}
       vex'.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE ∧
       vex'.mach.data.regs.get .a1 =
         coreRodataBase cid + BitVec.ofNat 32 (4 * (bioProgWords cid).length) ∧
-      bus'.wq = [] ∧ bus'.restartActive = 0#4 ∧
+      bus'.wq = [] ∧ bus'.restartActive = 0#4 ∧ bus'.cfgTainted = false ∧
       BioDisabledFrame BioSystem.init bio' ∧
       CoresLoadedBefore (cid.val + 1) bio' := by
   have hCP := core_all_props cid
@@ -1408,7 +1500,8 @@ private theorem load_core_call_reaches {env : MmioEnv 32} {x : BitVec 32}
     (stage1Step_jal hI9 hPc2 (core_ins_exact cid).2.2 (by rw [hTgt]; decide))
   rw [hTgt] at hPc3
   have hDm3Eq : v3.mach.data.dmem = vex.mach.data.dmem := hDm3.trans (hDm2.trans hDm1)
-  obtain ⟨vex', bus', bio', hLoop, hPc', hDm', hA1', hS0', _, hWq', hRst', _, hF', hD', hO'⟩ :=
+  obtain ⟨vex', bus', bio', hLoop, hPc', hDm', hA1', hS0', _, hWq', hRst', hTaint', _,
+    hF', hD', hO'⟩ :=
     load_verify_loop_reaches (env := env) (cid := cid) (words := bioProgWords cid)
       (srcBase := coreRodataBase cid) (retPc := coreRetPc cid)
       (s0v := HW_BIO_BDMA_BASE) (s1v := vex.mach.data.regs.get .s1)
@@ -1431,16 +1524,17 @@ private theorem load_core_call_reaches {env : MmioEnv 32} {x : BitVec 32}
         rw [hReg3, regFile_get_set_of_ne _ (by decide), hReg2, regFile_get_set_of_ne _ (by decide),
             hReg1, regFile_get_set_of_ne _ (by decide)])
       (by rw [hReg3, regFile_get_set_same _ (by decide), hLnk])
-      hWq hRst (bioDisabledFrame_refl hBioF.1) (fun _ hj _ => absurd hj (Nat.not_lt_zero _))
+      hWq hRst hTaint (bioDisabledFrame_refl hBioF.1) (fun _ hj _ => absurd hj (Nat.not_lt_zero _))
       (fun _ _ => rfl)
   exact ⟨vex', bus', bio', .step hS1 (.step hS2 (.step hS3 hLoop)), hPc', hDm'.trans hDm3Eq,
-    hS0', hA1', hWq', hRst', bioDisabledFrame_trans hBioF hF', coresLoadedBefore_succ hLd hO' hD'⟩
+    hS0', hA1', hWq', hRst', hTaint', bioDisabledFrame_trans hBioF hF',
+    coresLoadedBefore_succ hLd hO' hD'⟩
 
 private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem} {x : BitVec 32}
     {vex0 : MmioState 32} {bus0 : AmbaBusState} {bio0 : BioSystem}
     (hLayout : FiveCoreMemLayout vex0.mach.data.dmem x)
     (hPc0 : vex0.mach.pc = pc64 VEX_STAGE1_ENTRY_PC)
-    (hWq0 : bus0.wq = []) (hRst0 : bus0.restartActive = 0#4)
+    (hWq0 : bus0.wq = []) (hRst0 : bus0.restartActive = 0#4) (hTaint0 : bus0.cfgTainted = false)
     (hBio0 : bio0 =
       { BioSystem.init with shared := { BioSystem.init.shared with imems := initRams } }) :
     ∃ vex7 bus4 bio1,
@@ -1449,7 +1543,7 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
       vex7.mach.data.dmem = vex0.mach.data.dmem ∧
       vex7.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE ∧
       vex7.mach.data.regs.get .a1 = coreRodataBase ⟨0, by decide⟩ ∧
-      bus4.wq = [] ∧ bus4.restartActive = 0#4 ∧
+      bus4.wq = [] ∧ bus4.restartActive = 0#4 ∧ bus4.cfgTainted = false ∧
       BioDisabledFrame BioSystem.init bio1 := by
   have hBioCtrl : IsBioM0Addr HW_BIO_SFR_CTRL := by unfold IsBioM0Addr HW_BIO_SFR_CTRL; decide
   have hAlCtrl : (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 := by decide
@@ -1472,30 +1566,38 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
   have hM1 := stage1Step_mmio_sw (env := env) (st := v1) (i := 1) (by decide)
     (by rw [hDm1, hDm0]; exact hLayout.1) hPc1' rfl (by rw [hV1S0]; decide) (by decide) hBioCtrl
   rw [regFile_get_x0] at hM1
-  obtain ⟨v2, b2, hStep1, hPc2, hReg2, hDm2, hB2Wq0, hB2Rst, _, _⟩ :=
+  obtain ⟨v2, b2, hStep1, hPc2, hReg2, hDm2, hB2Wq0, hB2Rst, hB2Taint, _, _⟩ :=
     step_bioWrite_ex (bus := bus0) (bio := bio0) hBioCtrl hAlCtrl hM1
   have hPc2' : v2.mach.pc = pc64 (vexStage1Pc 2) := by rw [hPc2]; exact congrArg pc64 (by decide)
   have hB2Wq : b2.wq =
       [(bus0.next, .write { addr := HW_BIO_SFR_CTRL, data := 0#32, strb := 0xF#4 })] :=
     by rw [hB2Wq0, hWq0]; rfl
+  have hB2TaintF : b2.cfgTainted = false := hB2Taint.trans hTaint0
   let bio1 := applyHostAction bio0 (.setCoreCtrl 0#4 0#4)
   let b3 : AmbaBusState := { b2 with wq := b2.wq.eraseIdx 0, restartActive := 0#4 }
   have hStepC0 : FiveCoreStep env (v2, b2, bio0) (v2, b3, bio1) := by
     have hPos : 0 < b2.wq.length := by rw [hB2Wq]; simp
-    refine .busTau (.commitOp b2 bio0 bio1 ⟨0, hPos⟩ b2.imemLatch 0#4
-      (canCommit_head b2.wq hPos) ?_)
-    have hAt0 : (b2.wq[0]'hPos).2 =
-        BusOp.write { addr := HW_BIO_SFR_CTRL, data := 0#32, strb := 0xF#4 } :=
-      by simp [hB2Wq]
-    change CommitOpSem b2 bio0 (b2.wq[0]'hPos).2 bio1 b2.imemLatch 0#4
-    unfold CommitOpSem; rw [hAt0]
-    have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) := rfl
-    simp [hAlCtrl, hDec, hB2Rst, hRst0, bio1]
+    let idx0 : Fin b2.wq.length := ⟨0, hPos⟩
+    have hAt0 : (b2.wq[idx0]).2 =
+        BusOp.write { addr := HW_BIO_SFR_CTRL, data := 0#32, strb := 0xF#4 } := by
+      change (b2.wq[0]'hPos).2 = _; simp [hB2Wq]
+    have hMod : isModeledBusOp (b2.wq[idx0]).2 = true := by rw [hAt0]; decide
+    have hTEq : (b2.cfgTainted || !isModeledBusOp (b2.wq[idx0]).2) = b2.cfgTainted := by
+      rw [hMod]; simp
+    have hCm : AmbaBusStep (b2, bio0) .tau (b3, bio1) := by
+      have h := AmbaBusStep.commitOp b2 bio0 bio1 idx0 b2.imemLatch 0#4
+        (canCommit_head b2.wq hPos) (by
+          unfold CommitOpSem; rw [hAt0]
+          have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) := rfl
+          simp [hB2TaintF, hAlCtrl, hDec, hB2Rst, hRst0, bio1])
+      rw [hTEq] at h
+      exact h
+    exact .busTau hCm
   have hBioF1 : BioDisabledFrame BioSystem.init bio1 := (applyHostAction_ctrl0_preserves hBioF0).1
   have hB3Wq : b3.wq = [] := by dsimp only [b3]; rw [hB2Wq]; rfl
   let b4 : AmbaBusState := { b3 with pclkSnap := snapOfBio bio1 }
   have hStepSn1 : FiveCoreStep env (v2, b3, bio1) (v2, b4, bio1) :=
-    .busTau (.refreshPclkSnap b3 bio1)
+    .busTau (.refreshPclkSnap b3 bio1 (snapOfBio bio1) (Or.inr (snapOfBio_rel bio1)))
   have hEvZ1 : b4.pclkSnap.eventStatus = 0#32 :=
     hostReadEvents_zero_of_reset hBioF1.2.2.2.1 hBioF1.2.2.2.2.1
   have hM2 := stage1Step_mmio_lw (env := overrideBioRead env 0#32) (st := v2) (i := 2) (by decide)
@@ -1507,7 +1609,8 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
     refine .load _ _ _ _ _ _ _ _ hBioEv ?_
     have hDec : decodeBioRead HW_BIO_SFR_EVENT_STATUS = .eventStatus := rfl
     have hAl : (HW_BIO_SFR_EVENT_STATUS &&& 3#32) = 0#32 := by decide
-    simp [LoadBioSem, hAl, hDec, hEvZ1]
+    have hT4 : b4.cfgTainted = false := hB2TaintF
+    simp [LoadBioSem, hT4, hAl, hDec, hEvZ1]
   obtain ⟨v3, hStep2, hPc3, hReg3, hDm3⟩ := step_bioRead_ex hBioEv hM2 hBusRd2
   have hPc3' : v3.mach.pc = pc64 (vexStage1Pc 3) := by rw [hPc3]; exact congrArg pc64 (by decide)
   obtain ⟨v4, hStep3, hPc4, hReg4, hDm4⟩ := step_noMmio_ex (bus := b4) (bio := bio1)
@@ -1541,14 +1644,14 @@ private theorem reaches_phase1_to_core0 {env : MmioEnv 32} {initRams : Vec4 Imem
     by
       rw [hReg7, regFile_get_set_same _ (by decide), hReg6, regFile_get_set_same _ (by decide)]
       decide,
-    hB3Wq, rfl, hBioF1⟩
+    hB3Wq, rfl, hB2TaintF, hBioF1⟩
 
 private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
     {v19 : MmioState 32} {b19 : AmbaBusState} {bio19 : BioSystem}
     (hLay19 : FiveCoreMemLayout v19.mach.data.dmem x)
     (hPc19 : v19.mach.pc = pc64 (vexStage1Pc 19))
     (hS0_19 : v19.mach.data.regs.get .s0 = HW_BIO_BDMA_BASE)
-    (hWq19 : b19.wq = []) (hRst19 : b19.restartActive = 0#4)
+    (hWq19 : b19.wq = []) (hRst19 : b19.restartActive = 0#4) (hTaint19 : b19.cfgTainted = false)
     (hF19 : BioDisabledFrame BioSystem.init bio19)
     (hLd4 : CoresLoadedBefore 4 bio19)
     (hProg : BioProgressWitness x) :
@@ -1579,27 +1682,35 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
   have hM20 := stage1Step_mmio_sw (env := env) (st := v20) (i := 20) (by decide)
     (by rw [hDm20]; exact hLay19.1) hPc20' rfl (by rw [hV20S0]; decide) (by decide) hBioCtrl
   rw [hV20T0] at hM20
-  obtain ⟨v21, b21, hStep20, hPc21, hReg21, hDm21, hB21Wq0, hB21Rst, _, _⟩ :=
+  obtain ⟨v21, b21, hStep20, hPc21, hReg21, hDm21, hB21Wq0, hB21Rst, hB21Taint, _, _⟩ :=
     step_bioWrite_ex (bus := b19) (bio := bio19) hBioCtrl hAlCtrl hM20
   have hPc21' : v21.mach.pc = pc64 (vexStage1Pc 21) := by
     rw [hPc21]; exact congrArg pc64 (by decide)
   have hB21Wq : b21.wq =
       [(b19.next, .write { addr := HW_BIO_SFR_CTRL, data := 0xFF#32, strb := 0xF#4 })] :=
     by rw [hB21Wq0, hWq19]; rfl
+  have hB21TaintF : b21.cfgTainted = false := hB21Taint.trans hTaint19
   let bioEn := applyHostAction bio19 (.setCoreCtrl 0xF#4 0#4)
   let bEn : AmbaBusState := { b21 with wq := b21.wq.eraseIdx 0, restartActive := 0xF#4 }
   have hStepCFF : FiveCoreStep env (v21, b21, bio19) (v21, bEn, bioEn) := by
     have hPos : 0 < b21.wq.length := by rw [hB21Wq]; simp
-    refine .busTau (.commitOp b21 bio19 bioEn ⟨0, hPos⟩ b21.imemLatch 0xF#4
-      (canCommit_head b21.wq hPos) ?_)
-    have hAt0 : (b21.wq[0]'hPos).2 =
+    let idx0 : Fin b21.wq.length := ⟨0, hPos⟩
+    have hAt0 : (b21.wq[idx0]).2 =
         BusOp.write { addr := HW_BIO_SFR_CTRL, data := 0xFF#32, strb := 0xF#4 } := by
-      simp [hB21Wq]
-    change CommitOpSem b21 bio19 (b21.wq[0]'hPos).2 bioEn b21.imemLatch 0xF#4
-    unfold CommitOpSem; rw [hAt0]
-    have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0xFF#32 =
-        some (.setCoreCtrl 0xF#4 0xF#4) := rfl
-    simp [hAlCtrl, hDec, hB21Rst, hRst19, bioEn]
+      change (b21.wq[0]'hPos).2 = _; simp [hB21Wq]
+    have hMod : isModeledBusOp (b21.wq[idx0]).2 = true := by rw [hAt0]; decide
+    have hTEq : (b21.cfgTainted || !isModeledBusOp (b21.wq[idx0]).2) = b21.cfgTainted := by
+      rw [hMod]; simp
+    have hCm : AmbaBusStep (b21, bio19) .tau (bEn, bioEn) := by
+      have h := AmbaBusStep.commitOp b21 bio19 bioEn idx0 b21.imemLatch 0xF#4
+        (canCommit_head b21.wq hPos) (by
+          unfold CommitOpSem; rw [hAt0]
+          have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0xFF#32 =
+              some (.setCoreCtrl 0xF#4 0xF#4) := rfl
+          simp [hB21TaintF, hAlCtrl, hDec, hB21Rst, hRst19, bioEn])
+      rw [hTEq] at h
+      exact h
+    exact .busTau hCm
   let bRdy : AmbaBusState := { bEn with restartActive := 0#4 }
   let bioRdy := applyHostAction bioEn (.setCoreCtrl (packCoreEn bioEn.coreEnabled) 0xF#4)
   have hStepFinRst : FiveCoreStep env (v21, bEn, bioEn) (v21, bRdy, bioRdy) :=
@@ -1614,7 +1725,7 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
     fiveCoreSteps_of_bioTrace rfl evsReady bioRdy hActR
   let bSnR : AmbaBusState := { bRdy with pclkSnap := snapOfBio bio2 }
   have hStepSnR : FiveCoreStep env (v21, bRdy, bio2) (v21, bSnR, bio2) :=
-    .busTau (.refreshPclkSnap bRdy bio2)
+    .busTau (.refreshPclkSnap bRdy bio2 (snapOfBio bio2) (Or.inr (snapOfBio_rel bio2)))
   -- `ready_poll` exit: PC 21..23
   let evR := hostReadEvents bio2
   have hDm21Eq : v21.mach.data.dmem = v19.mach.data.dmem := hDm21.trans hDm20
@@ -1680,7 +1791,7 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
   have hM27 := stage1Step_mmio_sw (env := env) (st := v26) (i := 27) (by decide)
     (by rw [hDm26Eq]; exact hLay19.1) hPc27' rfl (by rw [hV26S0]; decide) (by decide) hBioTxf
   rw [hV26T0] at hM27
-  obtain ⟨v27, b27, hStep27, hPc28, hReg27, hDm27, hB27Wq0, hB27Rst, _, _⟩ :=
+  obtain ⟨v27, b27, hStep27, hPc28, hReg27, hDm27, hB27Wq0, hB27Rst, hB27Taint, _, _⟩ :=
     step_bioWrite_ex (bus := bSnR) (bio := bio2) hBioTxf hAlTxf hM27
   have hPc28' : v27.mach.pc = pc64 (vexStage1Pc 28) := by
     rw [hPc28]; exact congrArg pc64 (by decide)
@@ -1688,22 +1799,34 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
   have hB27Wq : b27.wq =
       [(bSnR.next, .write { addr := HW_BIO_SFR_TXF0, data := x, strb := 0xF#4 })] :=
     by rw [hB27Wq0, hBSnRWq]; rfl
+  have hB27TaintF : b27.cfgTainted = false := hB27Taint.trans hB21TaintF
   let bio3 := applyHostAction bio2 (.pushFifo ⟨0, by decide⟩ x)
   let b28 : AmbaBusState := { b27 with wq := b27.wq.eraseIdx 0 }
   have hStepCTx : FiveCoreStep env (v27, b27, bio2) (v27, b28, bio3) := by
     have hPos : 0 < b27.wq.length := by rw [hB27Wq]; simp
-    refine .busTau (.commitOp b27 bio2 bio3 ⟨0, hPos⟩ b27.imemLatch b27.restartActive
-      (canCommit_head b27.wq hPos) ?_)
-    have hAt0 : (b27.wq[0]'hPos).2 =
+    let idx0 : Fin b27.wq.length := ⟨0, hPos⟩
+    have hAt0 : (b27.wq[idx0]).2 =
         BusOp.write { addr := HW_BIO_SFR_TXF0, data := x, strb := 0xF#4 } := by
-      simp [hB27Wq]
-    change CommitOpSem b27 bio2 (b27.wq[0]'hPos).2 bio3 b27.imemLatch b27.restartActive
-    unfold CommitOpSem; rw [hAt0]
+      change (b27.wq[0]'hPos).2 = _; simp [hB27Wq]
     have hDec : decodeBioWriteAddr HW_BIO_SFR_TXF0 x = some (.pushFifo ⟨0, by decide⟩ x) := rfl
-    have hRst0' : b27.restartActive.getLsbD 0 = false := by
-      rw [hB27Rst]; dsimp only [bSnR, bRdy]; rfl
-    have hWr2 : (bio2.shared.fifos.get ⟨0, by decide⟩).writable = true := hWr0
-    simp only [hAlTxf, hDec, hRst0', hWr2, and_self, ↓reduceIte, bio3]
+    have hMod : isModeledBusOp (b27.wq[idx0]).2 = true := by
+      rw [hAt0]; dsimp only [isModeledBusOp]; simp [hAlTxf, hDec]
+    have hTEq : (b27.cfgTainted || !isModeledBusOp (b27.wq[idx0]).2) = b27.cfgTainted := by
+      rw [hMod]; simp
+    have hCntLe : b27.wq.countP (isWriteToFifoId ⟨0, by decide⟩) ≤ 1 :=
+      Nat.le_trans List.countP_le_length (by rw [hB27Wq]; simp)
+    have hCm : AmbaBusStep (b27, bio2) .tau (b28, bio3) := by
+      have h := AmbaBusStep.commitOp b27 bio2 bio3 idx0 b27.imemLatch b27.restartActive
+        (canCommit_head b27.wq hPos) (by
+          unfold CommitOpSem; rw [hAt0]
+          have hRst0' : b27.restartActive.getLsbD 0 = false := by
+            rw [hB27Rst]; dsimp only [bSnR, bRdy]; rfl
+          have hWr2 : (bio2.shared.fifos.get ⟨0, by decide⟩).writable = true := hWr0
+          simp only [hB27TaintF, Bool.false_eq_true, hAlTxf, hDec, hRst0', hWr2, hCntLe,
+            and_self, ↓reduceIte, bio3])
+      rw [hTEq] at h
+      exact h
+    exact .busTau hCm
   -- Phase 4: `evsDone`, `refreshPclkSnap`, `done_poll`, `LW RXF0`, `SW RESULT`, park at `DONE`
   let bio4 := runTrace bio3 evsDone
   have hB28Rst : b28.restartActive = 0#4 := hB27Rst
@@ -1711,7 +1834,7 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
     fiveCoreSteps_of_bioTrace hB28Rst evsDone bio3 hActD
   let bSnD : AmbaBusState := { b28 with pclkSnap := snapOfBio bio4 }
   have hStepSnD : FiveCoreStep env (v27, b28, bio4) (v27, bSnD, bio4) :=
-    .busTau (.refreshPclkSnap b28 bio4)
+    .busTau (.refreshPclkSnap b28 bio4 (snapOfBio bio4) (Or.inr (snapOfBio_rel bio4)))
   let evD := hostReadEvents bio4
   have hDm27Eq : v27.mach.data.dmem = v19.mach.data.dmem := hDm27.trans hDm26Eq
   have hM28 := stage1Step_mmio_lw (env := overrideBioRead env evD) (st := v27) (i := 28) (by decide)
@@ -1760,8 +1883,9 @@ private theorem reaches_phase34_to_done {env : MmioEnv 32} {x : BitVec 32}
     refine .load _ _ _ _ _ _ _ _ hBioRxf ?_
     have hDec : decodeBioRead HW_BIO_SFR_RXF0 = .rxf ⟨0, by decide⟩ := rfl
     have hAl : (HW_BIO_SFR_RXF0 &&& 3#32) = 0#32 := by decide
-    simp only [LoadBioSem, hAl, hDec, and_self, ↓reduceIte]
-    refine ⟨trivial, rfl, trivial, fun _ => ?_⟩
+    have hTSnD : bSnD.cfgTainted = false := hB27TaintF
+    simp only [LoadBioSem, hTSnD, Bool.false_eq_true, hAl, hDec, and_self, ↓reduceIte]
+    refine ⟨trivial, by simp [b31, hTSnD], trivial, fun _ => ?_⟩
     change res = (bio4.shared.fifos.get ⟨0, by decide⟩).peek
     unfold BioFifo.peek; rw [hFif0]
   obtain ⟨v31, hStep31, hPc32, hReg31, hDm31⟩ := step_bioRead_ex hBioRxf hM31 hBusRd31
@@ -1807,27 +1931,31 @@ public theorem fiveCore_vexStage1_reaches_done {env : MmioEnv 32}
       memLoadU32 fc.1.mach.data.dmem FIVE_CORE_RESULT_ADDR (fiveCoreSpec x) ∧
       FiveCoreMemLayout fc.1.mach.data.dmem x := by
   rcases fc0 with ⟨vex0, bus0, bio0⟩
-  rcases hInit with ⟨_, hLayout, ⟨hWq0, _, hRst0⟩, hBio0⟩
-  obtain ⟨v7, b4, bio1, hRun7, hPc7, hDm7, hS0_7, hA1_7, hWq4, hRst4, hF1⟩ :=
-    reaches_phase1_to_core0 hLayout hPc0 hWq0 hRst0 hBio0
-  obtain ⟨v10, b10, bio10, hC0, hPc10, hDm10, hS0_10, hA1_10, hWq10, hRst10, hF10, hLd1⟩ :=
+  rcases hInit with ⟨_, hLayout, hBusInit, hBio0⟩
+  rcases (AmbaBusState.Init.iff bus0).mp hBusInit with ⟨hWq0, _, hRst0, hTaint0⟩
+  obtain ⟨v7, b4, bio1, hRun7, hPc7, hDm7, hS0_7, hA1_7, hWq4, hRst4, hTaint4, hF1⟩ :=
+    reaches_phase1_to_core0 hLayout hPc0 hWq0 hRst0 hTaint0 hBio0
+  obtain ⟨v10, b10, bio10, hC0, hPc10, hDm10, hS0_10, hA1_10, hWq10, hRst10,
+      hTaint10, hF10, hLd1⟩ :=
     load_core_call_reaches (env := env) ⟨0, by decide⟩ (by rw [hDm7]; exact hLayout) hPc7
-      hS0_7 hA1_7 hWq4 hRst4 hF1 (fun _ h0 => absurd h0 (Nat.not_lt_zero _))
-  obtain ⟨v13, b13, bio13, hC1, hPc13, hDm13, hS0_13, hA1_13, hWq13, hRst13, hF13, hLd2⟩ :=
+      hS0_7 hA1_7 hWq4 hRst4 hTaint4 hF1 (fun _ h0 => absurd h0 (Nat.not_lt_zero _))
+  obtain ⟨v13, b13, bio13, hC1, hPc13, hDm13, hS0_13, hA1_13, hWq13, hRst13,
+      hTaint13, hF13, hLd2⟩ :=
     load_core_call_reaches (env := env) ⟨1, by decide⟩ (by rw [hDm10, hDm7]; exact hLayout) hPc10
-      hS0_10 (hA1_10.trans core_rodata_next.1) hWq10 hRst10 hF10 hLd1
-  obtain ⟨v16, b16, bio16, hC2, hPc16, hDm16, hS0_16, hA1_16, hWq16, hRst16, hF16, hLd3⟩ :=
+      hS0_10 (hA1_10.trans core_rodata_next.1) hWq10 hRst10 hTaint10 hF10 hLd1
+  obtain ⟨v16, b16, bio16, hC2, hPc16, hDm16, hS0_16, hA1_16, hWq16, hRst16,
+      hTaint16, hF16, hLd3⟩ :=
     load_core_call_reaches (env := env) ⟨2, by decide⟩
       (by rw [hDm13, hDm10, hDm7]; exact hLayout) hPc13
-      hS0_13 (hA1_13.trans core_rodata_next.2.1) hWq13 hRst13 hF13 hLd2
-  obtain ⟨v19, b19, bio19, hC3, hPc19, hDm19, hS0_19, _, hWq19, hRst19, hF19, hLd4⟩ :=
+      hS0_13 (hA1_13.trans core_rodata_next.2.1) hWq13 hRst13 hTaint13 hF13 hLd2
+  obtain ⟨v19, b19, bio19, hC3, hPc19, hDm19, hS0_19, _, hWq19, hRst19, hTaint19, hF19, hLd4⟩ :=
     load_core_call_reaches (env := env) ⟨3, by decide⟩
       (by rw [hDm16, hDm13, hDm10, hDm7]; exact hLayout) hPc16
-      hS0_16 (hA1_16.trans core_rodata_next.2.2) hWq16 hRst16 hF16 hLd3
+      hS0_16 (hA1_16.trans core_rodata_next.2.2) hWq16 hRst16 hTaint16 hF16 hLd3
   have hDm19Eq : v19.mach.data.dmem = vex0.mach.data.dmem :=
     hDm19.trans (hDm16.trans (hDm13.trans (hDm10.trans hDm7)))
   obtain ⟨fc, hEnd, hDonePc, hA0, hRes, hLay⟩ :=
-    reaches_phase34_to_done (by rw [hDm19Eq]; exact hLayout) hPc19 hS0_19 hWq19 hRst19
+    reaches_phase34_to_done (by rw [hDm19Eq]; exact hLayout) hPc19 hS0_19 hWq19 hRst19 hTaint19
       hF19 hLd4 hProg
   exact ⟨fc, hRun7.trans (hC0.trans (hC1.trans (hC2.trans (hC3.trans hEnd)))),
     hDonePc, hA0, hRes, hLay⟩

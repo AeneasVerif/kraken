@@ -102,18 +102,24 @@ posting `.fifoPop`, `.imem cid word` refreshing `imemLatch`, `.zeroReg`, plus `.
 full-strobe BIO write (total constructive witness proving zero vacuity across all arms). -/
 @[expose] def canonicalCommitWrite (b : AmbaBusState) (bio : BioSystem) (w : BusWrite) :
     BioSystem × BitVec 32 × BitVec 4 :=
-  if w.addr &&& 3#32 = 0#32 ∧ w.strb = 0xF#4 then
+  if b.cfgTainted = true then
+    (bio, b.imemLatch, b.restartActive)
+  else if w.addr &&& 3#32 = 0#32 ∧ w.strb = 0xF#4 then
     match decodeBioWriteAddr w.addr w.data with
     | some (.setCoreCtrl en rst) =>
       if b.restartActive = 0#4 ∧ (rst &&& ~~~en) = 0#4 then
         (applyHostAction bio (.setCoreCtrl en 0#4), b.imemLatch, rst)
       else (bio, b.imemLatch, b.restartActive)
     | some (.pushFifo fid v) =>
-      if b.restartActive.getLsbD fid.val = false ∧ (bio.shared.fifos.get fid).writable = true then
+      if b.restartActive.getLsbD fid.val = false ∧
+          (bio.shared.fifos.get fid).writable = true ∧
+          b.wq.countP (isWriteToFifoId fid) ≤ 1 then
         (applyHostAction bio (.pushFifo fid v), b.imemLatch, b.restartActive)
       else (bio, b.imemLatch, b.restartActive)
     | some (.writeImem cid word d) =>
-      (applyHostAction bio (.writeImem cid word d), b.imemLatch, b.restartActive)
+      if b.wq.countP (isWriteToImemPort cid) ≤ 1 then
+        (applyHostAction bio (.writeImem cid word d), b.imemLatch, b.restartActive)
+      else (bio, b.imemLatch, b.restartActive)
     | some (.clearFifos mask) =>
       if b.restartActive = 0#4 then
         (applyHostAction bio (.clearFifos mask), b.imemLatch, b.restartActive)
@@ -135,31 +141,36 @@ theorem canonicalCommitWrite_sem (b : AmbaBusState) (bio : BioSystem) (w : BusWr
     let r := canonicalCommitWrite b bio w
     CommitOpSem b bio (.write w) r.1 r.2.1 r.2.2 := by
   unfold canonicalCommitWrite CommitOpSem
-  by_cases hAl : w.addr &&& 3#32 = 0#32 ∧ w.strb = 0xF#4
-  · simp only [hAl]
-    cases hD : decodeBioWriteAddr w.addr w.data with
-    | none => trivial
-    | some act =>
-      cases act with
-      | setCoreCtrl en rst =>
-        by_cases hc : b.restartActive = 0#4 ∧ (rst &&& ~~~en) = 0#4 <;> simp [hc]
-      | pushFifo fid v =>
-        by_cases h1 : b.restartActive.getLsbD fid.val = false <;>
-          by_cases h2 : (bio.shared.fifos.get fid).writable = true <;> simp_all
-      | writeImem cid word d => simp
-      | clearFifos mask =>
-        by_cases hc : b.restartActive = 0#4 <;> simp [hc]
-      | setEvents mask => simp
-      | clearEvents mask => simp
-      | _ => trivial
-  · simp [hAl]
+  by_cases hT : b.cfgTainted = true
+  · simp [hT]
+  · simp only [hT]
+    by_cases hAl : w.addr &&& 3#32 = 0#32 ∧ w.strb = 0xF#4
+    · simp only [hAl, and_self, ↓reduceIte]
+      cases hD : decodeBioWriteAddr w.addr w.data with
+      | none => trivial
+      | some act =>
+        cases act with
+        | setCoreCtrl en rst =>
+          by_cases hc : b.restartActive = 0#4 ∧ (rst &&& ~~~en) = 0#4 <;> simp [hc]
+        | pushFifo fid v =>
+          by_cases h1 : b.restartActive.getLsbD fid.val = false <;>
+            by_cases h2 : (bio.shared.fifos.get fid).writable = true <;>
+            by_cases h3 : b.wq.countP (isWriteToFifoId fid) ≤ 1 <;> simp_all
+        | writeImem cid word d =>
+          by_cases h1 : b.wq.countP (isWriteToImemPort cid) ≤ 1 <;> simp [h1]
+        | clearFifos mask =>
+          by_cases hc : b.restartActive = 0#4 <;> simp [hc]
+        | setEvents mask => simp
+        | clearEvents mask => simp
+        | _ => trivial
+    · simp [hAl]
 
 /-- **Unmodified `AmbaBus.lean` Store + Commit Simulation:**
 Any aligned full-strobe BIO write `(addr, data)` without a conflicting older entry in `b.wq`
 simulates `AmbaBusStep.store` followed immediately by `AmbaBusStep.commitOp` (`CanCommit`
 satisfied, `b2.wq = b.wq`, `b2.pclkCtrlEn = nextPclkCtrlEn b.pclkCtrlEn w`). -/
 theorem ambaBus_store_commit_aligned (b : AmbaBusState) (bio : BioSystem)
-    (addr data : BitVec 32) (hBio : IsBioM0Addr addr)
+    (addr data : BitVec 32) (hBio : IsBioM0Addr addr) (hAl : (addr &&& 3#32) = 0#32)
     (hNoPrior : ∀ e ∈ b.wq, !(e.2.sameKey (.write { addr := addr, data := data, strb := 0xF#4 })))
     (bio' : BioSystem) (imemLatch' : BitVec 32) (restartActive' : BitVec 4)
     (hSem :
@@ -168,12 +179,17 @@ theorem ambaBus_store_commit_aligned (b : AmbaBusState) (bio : BioSystem)
     let w : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
     let b1 := postWriteBusState b w
     let b2 : AmbaBusState :=
-      { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+      { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                cfgTainted := b1.cfgTainted || !isModeledBusOp (.write w) }
     AmbaBusStep (b, bio) (.store w) (b1, bio) ∧
     AmbaBusStep (b1, bio) .tau (b2, bio') ∧
     AmbaBusTauSteps (b1, bio) (b2, bio') := by
   intro w b1 b2
-  have hStore : AmbaBusStep (b, bio) (.store w) (b1, bio) := AmbaBusStep.store b bio w hBio
+  have hNoTaint : storeTaintsCfg w = false := storeTaintsCfg_aligned_full hAl
+  have hStore : AmbaBusStep (b, bio) (.store w) (b1, bio) := by
+    have h := AmbaBusStep.store b bio w (nextPclkCtrlEn b.pclkCtrlEn w) hBio
+      (Or.inr (nextPclkCtrlEn_rel b.pclkCtrlEn w))
+    simpa [b1, postWriteBusState, hNoTaint] using h
   have hIdxLt : b.wq.length < b1.wq.length := by simp [b1, postWriteBusState]
   let idx : Fin b1.wq.length := ⟨b.wq.length, hIdxLt⟩
   have hEntry : (b1.wq[idx]).2 = .write w := by
@@ -192,7 +208,8 @@ theorem ambaBus_store_commit_aligned (b : AmbaBusState) (bio : BioSystem)
   have hErase : b1.wq.eraseIdx idx.val = b.wq := eraseIdx_append_singleton b.wq _
   have hCommit : AmbaBusStep (b1, bio) .tau (b2, bio') := by
     have h := AmbaBusStep.commitOp b1 bio bio' idx imemLatch' restartActive' hCan hSem'
-    simpa [b2, hErase] using h
+    rw [hErase, hEntry] at h
+    exact h
   exact ⟨hStore, hCommit, .step hCommit (.refl _)⟩
 
 /-- **Unmodified `AmbaBus.lean` Aligned Load Simulation (All 7 `BioReadKind` Arms):**
@@ -204,8 +221,23 @@ theorem ambaBus_load_of_bioApbReadSpec (b b' : AmbaBusState) (bio : BioSystem)
     AmbaBusStep (b, bio) (.load addr 32 prdata true) (b', bio) := by
   refine AmbaBusStep.load b b' bio bio addr 32 prdata true hBio ?_
   unfold LoadBioSem; unfold BioApbReadSpec at hSpec
-  simp only [hAl, and_self, ↓reduceIte]
-  cases hD : decodeBioRead addr <;> simp_all
+  by_cases hT : b.cfgTainted = true
+  · simp only [hT, ↓reduceIte]
+    cases hD : decodeBioRead addr with
+    | sfrCtrl | cfginfo | eventStatus | flevel | zeroReg =>
+      simp only [hD] at hSpec; rw [hSpec.2]; exact hT
+    | rxf fid =>
+      simp only [hD] at hSpec; rw [hSpec.1]; exact hT
+    | imem cid word =>
+      simp only [hD] at hSpec
+      by_cases hDis : bio.coreEnabled.get cid = false
+      · simp only [hDis, ↓reduceIte] at hSpec; rw [hSpec.2]; exact hT
+      · simp only [hDis] at hSpec
+        rcases hSpec with ⟨_, hb'⟩; rw [hb']; exact hT
+    | invalid =>
+      simp only [hD] at hSpec; rw [hSpec]; exact hT
+  · simp only [hT, ↓reduceIte, hAl, and_self]
+    cases hD : decodeBioRead addr <;> simp_all
 
 /-- Every `BioApbReadSpec` read preserves write-queue drainedness (never adds a `.write` entry). -/
 theorem bioApbReadSpec_preserves_noPendWr {b b' : AmbaBusState} {bio : BioSystem}
@@ -328,7 +360,8 @@ theorem ossBioBus_path1_write_refines_ambaBus
     let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
     let b1 := postWriteBusState b bw
     let b2 : AmbaBusState :=
-      { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+      { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
     -- 1. `4,892`-FF `pxbar` 1:1 routing, zero crosstalk, strict BVALID ordering & idle return
     ((pxOut 4).m.getD axilReqNPZero k.toNat).aw = { addr := addr, valid := 1#1 } ∧
     ((pxOut 5).m.getD axilReqNPZero k.toNat).w = { data := data, strb := 0xF#4, valid := 1#1 } ∧
@@ -357,7 +390,7 @@ theorem ossBioBus_path1_write_refines_ambaBus
   have hCh := bioChannel_write_clean_apb (bioPortBase24 port) ch0 addr data 0xF#4 hChIdle hRange
     (align_bit0_of_word_aligned hAl) insPre insPost hChSched
   rw [hOff] at hCh
-  have hBus := ambaBus_store_commit_aligned b bio addr data hBio hNoPrior bio' imemLatch'
+  have hBus := ambaBus_store_commit_aligned b bio addr data hBio hAl hNoPrior bio' imemLatch'
     restartActive' hSem
   exact ⟨hPx.2.2.1, hPx.2.2.2.1, hPx.2.2.2.2.2.2.1, hPx.2.2.2.2.2.2.2.1,
     hPx.2.2.2.2.2.2.2.2.2.1, hPx.2.2.2.2.2.2.2.2.2.2.2,
@@ -473,7 +506,9 @@ inductive OssBioBusPath1HwStep :
       (hHwOther : ∀ p : BioPort, p ≠ port → hw'.channels p = hw.channels p) :
       OssBioBusPath1HwStep (.write addr data) (hw, b, bio)
         (hw', { postWriteBusState b { addr := addr, data := data, strb := 0xF#4 } with
-                  wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }, bio')
+                  wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                  cfgTainted := b.cfgTainted ||
+                    !isModeledBusOp (.write { addr := addr, data := data, strb := 0xF#4 }) }, bio')
   | read {addr prdata : BitVec 32} {port : BioPort} {off : BitVec 12} {w : Nat}
       {pxInputs : Nat → Pxbar2x15In} {insPre insPost : List BioChanIn}
       {hw hw' : OssBioBusPath1State} {b b' : AmbaBusState} {bio : BioSystem}
@@ -562,7 +597,9 @@ theorem ossBioBus_path1_trace_refines_ambaBus
           · rw [hHwOther p hp]; exact hIdle0.2 p⟩
       let b2 : AmbaBusState :=
         { postWriteBusState b0 { addr := addr, data := data, strb := 0xF#4 } with
-            wq := b0.wq, imemLatch := imL1, restartActive := rstA1 }
+            wq := b0.wq, imemLatch := imL1, restartActive := rstA1,
+            cfgTainted := b0.cfgTainted ||
+              !isModeledBusOp (.write { addr := addr, data := data, strb := 0xF#4 }) }
       rcases @ih hw1 hwN b2 bN bio1 bioN hIdle1 hNoPendWr rfl hSN with ⟨hIdleN, hNoWrN, hBusTr⟩
       exact ⟨hIdleN, hNoWrN,
         .write hRef.2.2.2.2.2.2.2.2.2.2.2.1 hRef.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -692,7 +729,8 @@ theorem daricOssBridge_path2_write_refines_ambaBus
     let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
     let b1 := postWriteBusState b bw
     let b2 : AmbaBusState :=
-      { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+      { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
     -- 1. `91`-FF `qOssAhbToAhbSync` forwards exact AHB write (`HADDR`, `HWDATA`, `OKAY`)
     ((syncOut 1).haddrm = addr ∧ (syncOut 1).htransm = 2#2 ∧ (syncOut 1).hwritem = 1#1 ∧
       (syncOut 1).hsizem = 2#3 ∧ (syncOut 2).hwdatam = data ∧
@@ -719,7 +757,7 @@ theorem daricOssBridge_path2_write_refines_ambaBus
     hReady2 hNoErr2 apbInp3
   have hEq := apbMux_outAt_eq stApb0 (ossApbMuxInputs addr data 1#1 hprot prdata0 prdata1 prdata2
     pready0 pready1 pready2 pslverr0 pslverr1 pslverr2 apbInp3)
-  have hBus := ambaBus_store_commit_aligned b bio addr data hBio hNoPrior bio' imemLatch'
+  have hBus := ambaBus_store_commit_aligned b bio addr data hBio hAl hNoPrior bio' imemLatch'
     restartActive' hSem
   dsimp only [ossSyncSingleInputs, ossApbMuxInputs] at hSync hApb hEq ⊢
   rw [hEq.2.1, hEq.2.2.1, hEq.2.2.2]
@@ -819,7 +857,8 @@ theorem daricOssBridge_path2_read_refines_ambaBus
           let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
           let b1 := postWriteBusState b bw
           let b2 : AmbaBusState :=
-            { b1 with wq := b.wq, imemLatch := imL', restartActive := rstA' }
+            { b1 with wq := b.wq, imemLatch := imL', restartActive := rstA',
+                      cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
           CommitOpSem b1 bio (.write bw) bio' imL' rstA' →
           (syncOut 3).hreadyouts = 1#1 ∧ (apbOut 2).penable = 1#1 ∧ (apbOut 2).paddr = off ∧
           (apbOut 2).pwdata = data ∧
@@ -1077,7 +1116,8 @@ theorem ossBusNetlist_path1_refines_ambaBus
       let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
       let b1 := postWriteBusState b bw
       let b2 : AmbaBusState :=
-        { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+        { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                  cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
       CommitOpSem b1 bio (.write bw) bio' imemLatch' restartActive' →
       let pxPostQ := qOssPxbar2x15Full.stateAt px0.toQ (fun k => (pxInputs k).toQ) (8 + w)
       let rPre  := runBioChan (bioPortBase24 port) ch0 insPre
@@ -1213,7 +1253,8 @@ theorem ossBusNetlist_path2_refines_ambaBus
       let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
       let b1 := postWriteBusState b bw
       let b2 : AmbaBusState :=
-        { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+        { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                  cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
       CommitOpSem b1 bio (.write bw) bio' imemLatch' restartActive' →
       (∀ t, t ≤ 3 →
         netOutAt syNet aSy0 (fun k => OssAhbToAhbSyncIn.qtype.pack (syncIn k).toQ) t =
@@ -1321,7 +1362,10 @@ private theorem mkPath1HwWrite {addr data : BitVec 32} {port : BioPort} {off : B
       CommitOpSem (postWriteBusState b bw) bio (.write bw) bio' imL' rstA') :
     ∃ hw', OssBioBusPath1HwStep (.write addr data) (hw, b, bio)
       (hw', { postWriteBusState b { addr := addr, data := data, strb := 0xF#4 } with
-                wq := b.wq, imemLatch := imL', restartActive := rstA' }, bio') := by
+                wq := b.wq, imemLatch := imL', restartActive := rstA',
+                cfgTainted := b.cfgTainted ||
+                  !isModeledBusOp (.write { addr := addr, data := data, strb := 0xF#4 }) },
+       bio') := by
   let px' := Pxbar2x15State.ofQ
     (qOssPxbar2x15Full.stateAt hw.pxbar.toQ (fun i => (pxInputs i).toQ) (8 + w))
   let ch' := (runBioChan (bioPortBase24 port)
@@ -1481,14 +1525,16 @@ theorem ossBus_refines_ambaBus_nonvacuous :
   -- Full 4-op universal Path 1 trace genuinely stepping `qOssPxbar2x15Full.stateAt` across all 4!
   let hw0 : OssBioBusPath1State := { pxbar := pxbar2x15ReadyState, channels := chInit }
   let b2C : AmbaBusState :=
-    { b1C with wq := b0.wq, imemLatch := effC.2.1, restartActive := effC.2.2 }
+    { b1C with wq := b0.wq, imemLatch := effC.2.1, restartActive := effC.2.2,
+               cfgTainted := b0.cfgTainted || !isModeledBusOp (.write bwC) }
   rcases mkPath1HwWrite hDecCtrl rfl (pxbarCleanWriteInputs_valid _ _ _ _ _ 3)
       (bioChanCleanWriteSched_padded (hw0.channels .sfr).a2a.cmd.read HW_BIO_SFR_CTRL 1#32 0xF#4)
       (canonicalCommitWrite_sem b1C BioSystem.init bwC) with ⟨hw1, hStep1⟩
   let b1Im := postWriteBusState b2C bwI
   let effIm := canonicalCommitWrite b1Im effC.1 bwI
   let b2Im : AmbaBusState :=
-    { b1Im with wq := b2C.wq, imemLatch := effIm.2.1, restartActive := effIm.2.2 }
+    { b1Im with wq := b2C.wq, imemLatch := effIm.2.1, restartActive := effIm.2.2,
+                cfgTainted := b2C.cfgTainted || !isModeledBusOp (.write bwI) }
   rcases mkPath1HwWrite hDecIm0 hIm0Al (pxbarCleanWriteInputs_valid _ _ _ _ _ 0)
       (bioChanCleanWriteSched_canon (hw1.channels (.imem ⟨0, by decide⟩)).a2a.cmd.read
         imem0Addr 0x0000_0013#32 0xF#4)
@@ -1506,9 +1552,11 @@ theorem ossBus_refines_ambaBus_nonvacuous :
   have hIdle0 : OssBioBusPath1Idle hw0 := ⟨pxbar2x15ReadyState_idleInv, hChIdle⟩
   have ⟨hIdle4, _, hBusTr⟩ :=
     ossBioBus_path1_trace_refines_ambaBus hIdle0 (by simp [b0]) hHwTr
-  exact ⟨⟨b1C, { b1C with wq := [], imemLatch := effC.2.1, restartActive := effC.2.2 }, effC.1,
+  exact ⟨⟨b1C, { b1C with wq := [], imemLatch := effC.2.1, restartActive := effC.2.2,
+                          cfgTainted := b1C.cfgTainted || !isModeledBusOp (.write bwC) }, effC.1,
       hW1.2.2.2.2.2.2.2.2.2.2.2.2.1, hW1.2.2.2.2.2.2.2.2.2.2.2.2.2⟩,
-    ⟨b1I, { b1I with wq := [], imemLatch := effI.2.1, restartActive := effI.2.2 }, effI.1,
+    ⟨b1I, { b1I with wq := [], imemLatch := effI.2.1, restartActive := effI.2.2,
+                     cfgTainted := b1I.cfgTainted || !isModeledBusOp (.write bwI) }, effI.1,
       hW2.2.2.2.2.1, hW2.2.2.2.2.2⟩,
     ⟨prEv, bEv, hR1.2.2.2.2.2.2.2.2.2.2.2.2⟩, ⟨prRxf, bRxf, hR2.2.2.2.2⟩,
     ⟨hw0, hw4, b4R, effIm.1, hIdle0, hIdle4, hHwTr, hBusTr⟩,
