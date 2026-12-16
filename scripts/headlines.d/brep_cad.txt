@@ -318,3 +318,45 @@ LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.ste
 LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.stepExport_root_complex_sorted
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.brepStepVerifyImg_ok
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.brepStepExportImg_ok
+# Phase 6 Wave P6-1 Verified Exact Rigid Transform, det = -1 Mirror, Linear Array, & Cayley/Polar
+# Array B-Rep Producer (NativeBRepXformProd, 17 pure-GPR fns / 11 exports, Amd64 + Arm64).
+# All 34 headlines below (18 Math + 7 CoreWp + 7 Wp/SegCert/Mod_ok/Unit + dual-arch *Img_ok)
+# are verified audit_axioms --strict-std3 bad=0.
+# Note: {Amd64,Arm64}.NativeBRepXformProd.brepXformProdReal, xformRatBezierPatch_eval, and
+# xformBRepRef_geomBoundary_eq carry passing in-file #assert_std3 (omitted here because
+# audit_axioms --strict-std3 flags upstream LeanQbe.T.*/Kraken.* verifyIRRecompileIO /
+# BRep.Ref.{bernstein,cPow} mismatches outside XformProd).
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_check_ortho_sound
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_cayley_rot_z_ortho
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_cayley_quat_ortho
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_mirror_plane_ortho
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_compose_mat_ortho
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_apply_vert_exact
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_apply_plane_halfspace_exact
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_rigid_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_mirror_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_linear_array_set3_union
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_polar_array_set3_union
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_polar_array_matches_superpowers_set3
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_produce_shell_preserves_watertight
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_linear_array_preserves_watertight
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xform_polar_array_preserves_watertight
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.xformBRepRef_preserves_watertight
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.linearArrayBRepRef_preserves_watertight
+LeanQbe.T.Examples.BRep.Proofs.XformProdMath LeanQbe.T.Examples.BRep.Proofs.polarArrayBRepRef_preserves_watertight
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_check_ortho_mat_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_make_cayley_rot_z_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_make_cayley_quat_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_make_mirror_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_compose_mat_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_apply_points_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_apply_planes_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_check_shell_watertight_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_produce_shell_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_produce_linear_array_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brep_xform_produce_polar_array_wp
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brepXformProdSegCert
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brepXformProdMod_ok
+LeanQbe.T.Examples.BRep.Proofs.XformProdWp LeanQbe.T.Examples.BRep.Proofs.brepXformProdUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd.brepXformProdImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd.brepXformProdImg_ok

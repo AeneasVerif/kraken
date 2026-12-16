@@ -100,6 +100,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.TopoNameWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeMath
 public import LeanQbe.T.Examples.BRep.Proofs.UvArrangeWp
+public import LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.XformProdMath
+public import LeanQbe.T.Examples.BRep.Proofs.XformProdWp
 public import LeanQbe.T.Examples.BRep.Query.Build.ConstraintsSolve.Flat
 public import LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier
 public import LeanQbe.T.Examples.BRep.Query.Proofs.BarrierTheory
@@ -182,6 +185,7 @@ public import LeanQbe.T.Examples.BRep.Spec.StepVerify
 public import LeanQbe.T.Examples.BRep.Spec.Tier0
 public import LeanQbe.T.Examples.BRep.Spec.TopoName
 public import LeanQbe.T.Examples.BRep.Spec.UvArrange
+public import LeanQbe.T.Examples.BRep.Spec.XformProd
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
 public import LeanQbe.T.Examples.BRep.Src.BivPoly
 public import LeanQbe.T.Examples.BRep.Src.Bsp3D
@@ -210,6 +214,7 @@ public import LeanQbe.T.Examples.BRep.Src.StepVerify
 public import LeanQbe.T.Examples.BRep.Src.Tier0
 public import LeanQbe.T.Examples.BRep.Src.TopoName
 public import LeanQbe.T.Examples.BRep.Src.UvArrange
+public import LeanQbe.T.Examples.BRep.Src.XformProd
 
 set_option autoImplicit false
 
