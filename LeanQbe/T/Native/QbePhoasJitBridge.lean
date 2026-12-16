@@ -48,7 +48,7 @@ structure FnSigInfo where
 structure ModuleSummary where
   fm : FlatModule
   externsEmpty : Bool
-  exitsEmpty : Bool
+  exits : List Sym
   rodataEmpty : Bool
   deriving Inhabited
 
@@ -57,7 +57,7 @@ structure ModuleSummary where
 def ModuleSummary.ofModule (M : Module) : ModuleSummary where
   fm := FlatModule.ofModule M
   externsEmpty := M.externs.isEmpty
-  exitsEmpty := M.exits.isEmpty
+  exits := M.exits
   rodataEmpty := M.rodata.isEmpty
 
 /-- Inspect `fm` for `fnName`, requiring `rs = [i64]`, `as.length ≤ 6`, and all `i64` params. -/
@@ -103,8 +103,6 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     Except String (List I.Directive × List (Sym × Nat) × FnSigInfo) := do
   if !ms.externsEmpty then
     throw "phoas-jit: external functions are not supported in standalone JIT"
-  if !ms.exitsEmpty then
-    throw "phoas-jit: exits are not supported in standalone JIT"
   if !ms.rodataEmpty then
     throw "phoas-jit: rodata sections are not supported in standalone JIT"
   let fm := ms.fm
@@ -122,17 +120,17 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     if allSupported then
       let hints := earlyFns.map fun ef =>
         Spill.hints I (midStageFlatCoreTables cfg lt none none ef).toFn
-      compileModuleFlatWithCfgTables cfg I lt raBytes [] [] 0 tables flatFns hints
+      compileModuleFlatWithCfgTables cfg I lt raBytes [] ms.exits 0 tables flatFns hints
     else
       let fns := flatFns.map TFlatFn.toFn
       let hints := fns.map (Spill.hints I)
       let ctx := CompileCtx.roInd tables [] (fns.map Fn.name) maxNativeStack
-      compileModuleGen ctx I lt raBytes [] [] 0 fns hints
+      compileModuleGen ctx I lt raBytes [] ms.exits 0 fns hints
   let fnNames := flatFns.map TFlatFn.name
   if !checkCompileGenResult I.frame.label (fun _ => true) (.ok (dirs, bounds))
-      fnNames [] tables maxNativeStack then
+      fnNames ms.exits tables maxNativeStack then
     throw "phoas-jit: checkCompileGenResult failed (names/bounds/stack ceiling)"
-  pure (dirs, bounds, sigInfo)
+  pure (dirs ++ ms.exits.map I.frame.label, bounds, sigInfo)
 
 /-- Convenience wrapper compiling a PHOAS `Module` via compiled `FlatModule.ofModule`. -/
 def compileModuleToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)

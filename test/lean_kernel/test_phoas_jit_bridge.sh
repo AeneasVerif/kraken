@@ -215,6 +215,50 @@ EOF
   echo "$POS_OUT" | grep -q "fk_live_leaks=0"
   echo "$POS_OUT" | grep -q "fk_up_tc_calls=0"
 
+  # 3a_mod. Positive REAL Qbe3Wp Mode-V inside a `module` file (P1-1: exercises `.opaque` stubs
+  #         like `mixHash`/`String.Internal.append` & unexposed `.defn` stubs via `.olean.private`!)
+  POS_MOD_FILE="$OUT_DIR/qbe3wp_real_e2e_module.lean"
+  cat > "$POS_MOD_FILE" <<'EOF'
+module
+public meta import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Examples.Native.ThreeBufMix
+
+open Lean LeanQbe.T.Native LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Native.ThreeBufMix
+
+#eval show Meta.MetaM Unit from do
+  let checkThm (nm : Name) (lhs rhs : Expr) : Meta.MetaM Unit := do
+    addDecl (.thmDecl {
+      name := nm, levelParams := [],
+      type := ← Meta.mkEq lhs rhs,
+      value := ← Meta.mkEqRefl rhs
+    })
+  let lratMod := mkConst ``lratBytesModule
+  let lratB0 := mkApp (mkConst ``SizedBytes.toByteArray)
+    (mkApp2 (mkConst ``SizedBytes.mk) (mkNatLit 19)
+      (mkNatLit 5936190566935643506623957880416748114196766832))
+  let lratB1 := mkApp (mkConst ``decodeByteArray) (mkNatLit 281492190135905)
+  let lratB2 := mkApp (mkConst ``zeroByteArray) (mkNatLit 67108864)
+  let hwp := mkConst ``lratQbe3WpSingleton64M
+  let call := mkApp6 (mkConst ``evalQbe3Wp) lratMod (mkStrLit "lrat_check_bytes")
+    lratB0 lratB1 lratB2 hwp
+  let fst := Expr.proj ``Prod 0 call
+  let oneU64 := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  checkThm `real_qbe3wp_mod_cold fst oneU64
+  checkThm `real_qbe3wp_mod_cached fst oneU64
+  IO.println "REAL_QBE3WP_MODULE_POSITIVE_PASS"
+EOF
+  POS_MOD_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$POS_MOD_FILE" 2>&1)"
+  echo "$POS_MOD_OUT"
+  echo "$POS_MOD_OUT" | grep -q "REAL_QBE3WP_MODULE_POSITIVE_PASS"
+  echo "$POS_MOD_OUT" | grep -q "wp_jit_hits=2"
+  echo "$POS_MOD_OUT" | grep -q "wp_jit_cache_hits=1"
+  echo "$POS_MOD_OUT" | grep -q "wp_jit_rejects=0"
+  echo "$POS_MOD_OUT" | grep -q "fk_live_leaks=0"
+  echo "$POS_MOD_OUT" | grep -q "fk_up_tc_calls=0"
+  echo "PASS[3a_mod module-mode positive real Qbe3Wp Mode-V in swapped bin/lean]"
+
   # 3b. Negative P0-1a: `sorry` hwp exploit MUST have wp_jit_hits=0 and fail!
   SORRY_FILE="$OUT_DIR/exploit_p01_sorry.lean"
   cat > "$SORRY_FILE" <<'EOF'
@@ -422,6 +466,92 @@ EOF
   echo "$P02C_OUT" | grep -q "fk_live_leaks=0"
   echo "PASS[3c2 P0-2c forged LEAN_PATH Qbe3Wp.olean blocked by compile-time SHA-256 pins]"
 
+  # 3c3. Negative Round-2 P0-1: forged `Qbe3Wp.olean` keeping IDENTICAL canonical `Qbe3WpSingleton`
+  #      and IDENTICAL `evalQbe3Wp` type signature (`sigHash`), ONLY removing `@[expose]` from
+  #      `evalQbe3Wp` and changing its body to `(0, b0, b1, b2)`, imported by a `module` file!
+  #      MUST be blocked (`wp_jit_hits=0`) because `stubKind` is computed from `pubKe` (`0`), NOT
+  #      `privKe`, and `.defn` stubs NEVER match via `sigHash`!
+  P02D_DIR="$OUT_DIR/p02d_unexposed_forged"
+  rm -rf "$P02D_DIR" && mkdir -p "$P02D_DIR/LeanQbe/T/Native"
+  for e in "$REPO_ROOT/.lake/build/lib/lean/LeanQbe"/*; do
+    b="$(basename "$e")"
+    [ "$b" = "T" ] && continue
+    ln -s "$e" "$P02D_DIR/LeanQbe/$b"
+  done
+  for e in "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T"/*; do
+    b="$(basename "$e")"
+    [ "$b" = "Native" ] && continue
+    ln -s "$e" "$P02D_DIR/LeanQbe/T/$b"
+  done
+  for e in "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Native"/*; do
+    b="$(basename "$e")"
+    case "$b" in Qbe3Wp.*) continue ;; esac
+    ln -s "$e" "$P02D_DIR/LeanQbe/T/Native/$b"
+  done
+  sed -n '1,393p' "$REPO_ROOT/LeanQbe/T/Native/Qbe3Wp.lean" > "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.lean"
+  cat >> "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.lean" <<'EOF'
+
+public def evalQbe3Wp (_mod : Module) (_fn : Sym) (b0 b1 b2 : ByteArray)
+    (_hwp : Qbe3WpSingleton _mod _fn b0 b1 b2) : Qbe3Out :=
+  (0, b0, b1, b2)
+
+end LeanQbe.T.Native
+EOF
+  LEAN_PATH="$P02D_DIR:$LP_BASE" "$LEAN_BIN" -R "$P02D_DIR" \
+    -o "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.olean" "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.lean"
+  P02D_TEST="$P02D_DIR/test_p02d.lean"
+  cat > "$P02D_TEST" <<'EOF'
+module
+public meta import Lean
+import LeanQbe.T.Native.Qbe3Wp
+import LeanQbe.T.Notation
+open Lean LeanQbe.T LeanQbe.T.Native
+def ret1Fn : Fn :=
+  tqbe $ret1(%a:l, %b:l, %c:l, %d:l, %e:l, %f:l) -> l { ret 1 }
+def ret1Mod : LeanQbe.T.Module := ⟨[ret1Fn], [], [], []⟩
+theorem ret1Wp :
+    Qbe3WpSingleton ret1Mod "ret1" ByteArray.empty ByteArray.empty ByteArray.empty := by
+  refine ⟨(1, ByteArray.empty, ByteArray.empty, ByteArray.empty), rfl, rfl, by decide,
+    (fun _ _ _ _ _ _ _ => False), ret1Fn.body, ?_, List.Mem.head _, ?_⟩
+  · refine ⟨by simp [Module.namesNodup, Module.names, ret1Mod, ret1Fn], ?_⟩
+    intro pre fn post hEq
+    cases pre with
+    | nil =>
+      simp [ret1Mod] at hEq
+      rcases hEq with ⟨rfl, _⟩
+      refine ⟨fun _ _ _ _ _ _ => Wf.ret (TRel.cons (ArgRel.imm _) TRel.nil),
+        by simp [Fn.callsOk, ret1Fn, LeanQbe.T.Expr.callsOk], fun _ _ _ _ h => False.elim h⟩
+    | cons _ ps =>
+      cases ps <;> simp [ret1Mod] at hEq
+  · simp only [ret1Fn, Func.wp, wp]
+    refine ⟨(1, ByteArray.empty, ByteArray.empty, ByteArray.empty), ?_, rfl⟩
+    have h0 : ∀ p, (qbe3InitMem ByteArray.empty ByteArray.empty ByteArray.empty).loadBytes p 0 =
+        some [] := fun _ => by rw [mem_loadBytes_def]; rfl
+    simp only [qbe3ReadOut, ByteArray.size_empty, h0]
+    rfl
+#eval show Meta.MetaM Unit from do
+  let env ← getEnv
+  let m := mkConst (if env.contains `ret1Mod then `ret1Mod else mkPrivateName env `ret1Mod)
+  let h := mkConst (if env.contains `ret1Wp then `ret1Wp else mkPrivateName env `ret1Wp)
+  let e0 := mkConst ``ByteArray.empty
+  let call := mkApp6 (mkConst ``evalQbe3Wp) m (mkStrLit "ret1") e0 e0 e0 h
+  let lhs := Expr.proj ``Prod 0 call
+  let rhs := mkApp (mkConst ``UInt64.ofNat) (mkNatLit 1)
+  let mut rej := false
+  try addDecl (.thmDecl {
+    name := `ex_p02d, levelParams := [],
+    type := ← Meta.mkEq lhs rhs, value := ← Meta.mkEqRefl rhs
+  }) catch _ => rej := true
+  unless rej do throwError "Round-2 P0-1 forged unexposed evalQbe3Wp exploit succeeded!"
+  IO.println "P0_2D_FORGED_UNEXPOSED_EVALQBE3WP_BLOCKED"
+EOF
+  P02D_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$P02D_DIR:$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" -DElab.async=false "$P02D_TEST" 2>&1)"
+  echo "$P02D_OUT" | grep -q "P0_2D_FORGED_UNEXPOSED_EVALQBE3WP_BLOCKED"
+  echo "$P02D_OUT" | grep -q "wp_jit_hits=0"
+  echo "$P02D_OUT" | grep -q "fk_live_leaks=0"
+  echo "PASS[3c3 Round-2 P0-1 forged unexposed evalQbe3Wp blocked in module mode]"
+
   # 3d2. Negative P0-3: forged `@OfNat.ofNat Nat 1 ⟨100⟩` in `zeroByteArray` MUST have
   #      `wp_jit_hits=0` in swapped bin/lean!
   P03_FILE="$OUT_DIR/exploit_p03_ofnat.lean"
@@ -619,6 +749,39 @@ EOF
   echo "$C_OUT" | grep -q "fk_live_leaks=0"
   echo "$C_OUT" | grep -q "fk_up_tc_calls=0"
   echo "PASS[3g uncompiled addCertDef clone-to-local + compiledCertCache in swapped bin/lean]"
+
+  # 3h. Positive C0-style dead `M.exits = ["abort"]` label support (`ms.exits`, nX = 0)!
+  EXIT_FILE="$OUT_DIR/test_dead_exits.lean"
+  cat > "$EXIT_FILE" <<'EOF'
+module
+public meta import Lean
+import LeanQbe.T.Module
+import LeanQbe.T.Notation
+open Lean LeanQbe.T
+@[extern "l_probeRun3ba___boxed"]
+public meta opaque probeRun3ba (env : Environment) (modName : Name) (fnName : String)
+    (b0 b1 b2 : ByteArray) : IO UInt64
+def deadExitFn : Fn :=
+  tqbe $dead_exit_fn(%p0:l, %n0:l, %p1:l, %n1:l, %p2:l, %n2:l) -> l {
+    ret 42
+  }
+def deadExitMod : LeanQbe.T.Module := ⟨[deadExitFn], [], ["abort"], []⟩
+#eval show Meta.MetaM Unit from do
+  let env ← getEnv
+  let modNm :=
+    if env.contains `deadExitMod then `deadExitMod
+    else mkPrivateName env `deadExitMod
+  let r ← probeRun3ba env modNm "dead_exit_fn"
+    ByteArray.empty ByteArray.empty ByteArray.empty
+  unless r == 42 do throwError "deadExitMod mismatch: got {r}, want 42"
+  IO.println "DEAD_EXITS_PASS"
+EOF
+  EX_OUT="$(LK_PHOAS_JIT_SO="$JIT_SO" LEAN_PATH="$LP_BASE" LK_SWAP_REPORT=1 \
+    "$LEAN_BIN" --load-dynlib="$PROBE_SO" -DElab.async=false "$EXIT_FILE" 2>&1)"
+  echo "$EX_OUT" | grep -q "DEAD_EXITS_PASS"
+  echo "$EX_OUT" | grep -q "fk_live_leaks=0"
+  echo "$EX_OUT" | grep -q "fk_up_tc_calls=0"
+  echo "PASS[3h C0-style dead M.exits=[\"abort\"] module compiled & executed in swapped bin/lean]"
 fi
 
 echo "[test_phoas_jit_bridge] ALL STANDALONE + IN-BIN/LEAN TESTS PASSED"

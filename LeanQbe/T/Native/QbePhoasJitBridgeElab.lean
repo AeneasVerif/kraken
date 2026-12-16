@@ -344,6 +344,7 @@ private def decodePinName (s : String) : Name :=
 
 private def buildBakedPinTableStr : MetaM String := do
   let pubEnv := (← getEnv).setExporting false
+  let pubKe := pubEnv.checked.get
   let corePub := collectPinClosure pubEnv corePinRoots
   let allPub := collectPinClosure pubEnv (corePinRoots ++ qbe3PinRoots)
   let imp : Import := {
@@ -363,10 +364,20 @@ private def buildBakedPinTableStr : MetaM String := do
       | throw s!"bakedPinTable: missing module index for '{nm}'"
     let some modNm := privEnv.header.moduleNames[mIdx.toNat]?
       | throw s!"bakedPinTable: invalid module index for '{nm}'"
-    let stubKind := match ci with
-      | .defnInfo _ => "1"
-      | .thmInfo _ => "2"
-      | _ => "0"
+    -- Compute `stubKind` strictly from the canonical exported `pubKe` view (NOT `privKe`!):
+    -- every `@[expose] public def`, inductive, ctor, rec, quot, std3 axiom gets `"0"` and MUST
+    -- match `fullHash` directly. `"1"` (unexposed `def`) and `"3"` (`opaque` stub) require
+    -- `.olean.private` `fullHash` verification; only `"2"` (`.thm`) may match via `sigHash`.
+    let stubKind := match pubKe.find? nm with
+      | some pci =>
+        if pci.isAxiom then
+          match getOriginalConstKind? pubEnv nm with
+          | some .defn => "1"
+          | some .thm => "2"
+          | some .opaque => "3"
+          | _ => "0"
+        else "0"
+      | none => "0"
     let pr := if pubReq then "1" else "0"
     return s!"{tier}|{encodePinName nm}|{encodePinName modNm}|{pr}|{stubKind}|" ++
       s!"{hashConstantInfo ci}|{hashConstantSig ci}"
@@ -478,6 +489,12 @@ private initialize compiledCertCache :
 
 private initialize nextIrEnvUid : Mutex UInt64 ← Mutex.new ((1 : UInt64) <<< 60)
 
+/-- In-process cache of private `.olean.private` environments loaded to verify full SHA-256
+hashes of unexposed `def` (`stubKind = 1`), `opaque` (`stubKind = 3`), and private helper pins. -/
+private initialize pinPrivEnvCache :
+    Mutex (Std.HashMap (List System.FilePath × Array Name) Environment) ←
+  Mutex.new {}
+
 /-- Maps each `ImportStamp` to the single `map₁` UID permitted to reuse `Std3GuardElab.impCache`,
 blocking cross-environment `ImportStamp` collisions (P1-1) while keeping `irEnv` fast. -/
 private initialize impCacheOwnerMap : Mutex (Std.HashMap ImportStamp UInt64) ← Mutex.new {}
@@ -488,6 +505,7 @@ private def ensureSearchPathInit : IO Unit := do
 
 private def canUseImpCache (pe : Environment) (envUid : UInt64) : IO Bool := do
   if envUid == 0 then return false
+  if map2ShadowsImported pe then return false
   let some st ← importStamp? pe | return false
   impCacheOwnerMap.atomically do
     match (← get)[st]? with
@@ -572,27 +590,73 @@ private def verifyQuotInit (pe : Environment) : Except String Unit := do
     | _ =>
       throw s!"phoas-jit: canonical Quot constant '{nm}' missing or not quotInfo"
 
+private def getOrLoadPinPrivEnv (modNames : Array Name) : IO (Except String Environment) := do
+  ensureSearchPathInit
+  let sp ← searchPathRef.get
+  let key := (sp, modNames)
+  if let some cached ← pinPrivEnvCache.atomically (return (← get)[key]?) then
+    return .ok cached
+  try
+    let imps : Array Import := modNames.map fun m => {
+      module := m
+      importAll := true
+      isExported := false
+      isMeta := false
+    }
+    let privEnv ← importModules imps {} (level := .private) (loadExts := false)
+    pinPrivEnvCache.atomically <| modify (·.insert key privEnv)
+    return .ok privEnv
+  catch e =>
+    return .error s!"phoas-jit: failed to load .olean.private for pinned modules {modNames}: {e}"
+
 private def checkBakedPinArray (pe : Environment) (pins : Array BakedPinEntry) :
-    Except String Unit := do
+    IO (Except String Unit) := do
   let ke := pe.checked.get
+  let mut needPriv : Array BakedPinEntry := #[]
   for p in pins do
     if (ke.constants.map₂.find? p.name).isSome then
-      throw s!"phoas-jit: pinned constant '{p.name}' is locally shadowed"
+      return .error s!"phoas-jit: pinned constant '{p.name}' is locally shadowed"
     match ke.find? p.name with
     | none =>
       if p.pubReq then
-        throw s!"phoas-jit: pinned constant '{p.name}' missing in env"
+        return .error s!"phoas-jit: pinned constant '{p.name}' missing in env"
+      if (pe.getModuleIdx? p.expMod).isSome then
+        needPriv := needPriv.push p
     | some gotCi =>
       let mod? := (pe.getModuleIdxFor? p.name).bind fun idx => pe.header.moduleNames[idx.toNat]?
       if mod? != some p.expMod then
-        throw s!"phoas-jit: pinned '{p.name}' origin mismatch (got {mod?}, want {p.expMod})"
+        return .error s!"phoas-jit: pinned '{p.name}' origin mismatch (got {mod?}, want {p.expMod})"
       if hashConstantInfo gotCi != p.fullHash then
-        let stubOk := gotCi.isAxiom &&
-          ((p.stubKind == 1 && getOriginalConstKind? pe p.name == some .defn) ||
-           (p.stubKind == 2 && getOriginalConstKind? pe p.name == some .thm)) &&
-          hashConstantSig gotCi == p.sigHash
-        if !stubOk then
-          throw s!"phoas-jit: pinned constant '{p.name}' diverges from compile-time SHA-256 pin"
+        if gotCi.isAxiom && p.stubKind == 2 && getOriginalConstKind? pe p.name == some .thm &&
+            hashConstantSig gotCi == p.sigHash then
+          pure ()
+        else if gotCi.isAxiom && hashConstantSig gotCi == p.sigHash &&
+            ((p.stubKind == 1 && getOriginalConstKind? pe p.name == some .defn) ||
+             (p.stubKind == 3 && getOriginalConstKind? pe p.name == some .opaque)) then
+          needPriv := needPriv.push p
+        else
+          return .error
+            s!"phoas-jit: pinned constant '{p.name}' diverges from compile-time SHA-256 pin"
+  if needPriv.isEmpty then
+    return .ok ()
+  let mut modSet : Std.HashSet Name := {}
+  for p in needPriv do modSet := modSet.insert p.expMod
+  let mods := modSet.toArray.qsort Name.lt
+  let privEnv ← match ← getOrLoadPinPrivEnv mods with
+    | .ok e => pure e
+    | .error e => return .error e
+  let privKe := privEnv.checked.get
+  for p in needPriv do
+    let some privCi := privKe.find? p.name
+      | return .error s!"phoas-jit: pinned stub '{p.name}' missing in .olean.private"
+    let pMod? := (privEnv.getModuleIdxFor? p.name).bind fun idx =>
+      privEnv.header.moduleNames[idx.toNat]?
+    if pMod? != some p.expMod then
+      return .error
+        s!"phoas-jit: private pin '{p.name}' origin mismatch (got {pMod?}, want {p.expMod})"
+    if hashConstantInfo privCi != p.fullHash then
+      return .error s!"phoas-jit: private pin '{p.name}' diverges from compile-time SHA-256 pin"
+  return .ok ()
 
 /-- P0-2: Verify `quotInit == true`, zero local `map₂` shadows of ANY pinned constant, and exact
 module-origin + compile-time-baked SHA-256 structural match across the full transitive closure of
@@ -610,10 +674,10 @@ private def verifyEnvPinned (pe : Environment) (requireQbe3Pins : Bool)
   if let some sk := strictKey? then
     if ← envPinnedCache.atomically (return (← get).contains (sk, requireQbe3Pins)) then
       return .ok ()
-  if let .error e := checkBakedPinArray pe bakedPins.corePins then
+  if let .error e ← checkBakedPinArray pe bakedPins.corePins then
     return .error e
   if requireQbe3Pins then
-    if let .error e := checkBakedPinArray pe bakedPins.qbe3ExtraPins then
+    if let .error e ← checkBakedPinArray pe bakedPins.qbe3ExtraPins then
       return .error e
     if let .error e ← runCheckDeclStd3 pe `LeanQbe.T.Native.evalQbe3Wp envUid then
       return .error s!"phoas-jit: pinned evalQbe3Wp failed std3 guard: {e}"
