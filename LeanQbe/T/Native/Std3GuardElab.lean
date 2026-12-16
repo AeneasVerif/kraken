@@ -199,17 +199,26 @@ private def chkKVO o (e : Env) x (exp? : Option Expr := none) (tg := "") (cE := 
    Kernel.isDefEq e {} kt ep with
   | none => pure (some kt,none) | some (.ok ok) => pure (some kt,if ok then none else some mm)
   | some (.error ex) => (some kt,some ·) <$> (ex.toMessageData o).toString
+private def irOwn (e : KEnv) : Name → Name
+ | n@(.str p _) | n@(.num p _) => if (e.find? n).isSome then n else irOwn e p | n => n
+private def hasAt : Name → Bool | .str p s => s=="_at_"||hasAt p | .num p _ => hasAt p | _ => false
+private def atT (n : Name) : Name := if !hasAt n then n else (go n []).getD n where
+ go : Name → List (Sum String Nat) → Option Name
+ | .str _ "_at_",a => some (a.foldl (init := .anonymous) fun r => (·.elim (.str r) (.num r)))
+ | .str p s,a => go p (.inl s::a) | .num p k,a => go p (.inr k::a) | _,_ => none
+private def ownN (ce : KEnv) n := if (ce.find? n).isSome then n else irOwn ce (atT n)
 def importStamp? (e : Environment) : IO (Option ImportStamp) := do { let pe := e.setExporting false;
- let (iS,eS,cS,h) := (implementedByAttr.ext.getState pe,externAttr.ext.getState pe,
- CSimp.ext.ext.getState pe,pe.header); let hI {α} (m : PHashMap Name α) := m.foldl (fun b n _ => b||
- (gM pe n).isSome) false; if iS.1.length+iS.2.size+eS.1.length+eS.2.size+cS.newEntries.length !=0||
- ![0,1024,1025].contains h.trustLevel||!cS.stateStack.all (·.state.map.map₂.isEmpty)||hI
- (bExt.getState pe)||hI (mExt.getState pe)||hI (sExt.getState pe)||(IR.getDecls pe).any (gM pe
- ·.name |>.isSome) then { return none }; let (sp,g,ev,ps) ← (privCache.atomically syncPriv); let m2
- := (cK pe).constants.map₂; if m2.foldl (init := false) (fun bad n _ => bad||(isUnsafeRecName? n
- ).any fun b => ev||(gM pe b).isSome||!m2.contains b||(privatePrefix? b).any (· !=(privateHeader++
- h.mainModule).num 0)||ps.any fun (_,p) => ((cK p.1).find? b).isSome) then { return none }; pure
- (some (h.mainModule,h.moduleNames,h.moduleData.foldl (·+·.constants.size) 0,sp,g)) }
+ let (iS,eS,cS,h,peC) := (implementedByAttr.ext.getState pe,externAttr.ext.getState pe,
+ CSimp.ext.ext.getState pe,pe.header,cK pe); let q := (privateHeader++h.mainModule).num 0; let f n
+ := (gM pe n).isSome||(gM pe (ownN peC n)).isSome||(privatePrefix? (atT n)).any (· != q); let hI
+ {α} (m : PHashMap Name α) := m.foldl (fun b n _ => b||f n) false; if iS.1.length+iS.2.size+
+ eS.1.length+eS.2.size+cS.newEntries.length !=0||![0,1024,1025].contains h.trustLevel||
+ !cS.stateStack.all (·.state.map.map₂.isEmpty)||hI (bExt.getState pe)||hI (mExt.getState pe)||hI
+ (sExt.getState pe)||(IR.getDecls pe).any (f ·.name) then { return none }; let (sp,g,ev,ps) ←
+ (privCache.atomically syncPriv); let m := peC.constants.map₂; if m.foldl (init := false) (fun r n
+ _ => r||(isUnsafeRecName? n).any fun b => ev||(gM pe b).isSome||!m.contains b||(privatePrefix? b
+ ).any (· != q)||ps.any fun (_,p) => ((cK p.1).find? b).isSome) then { return none }; pure (some
+ (h.mainModule,h.moduleNames,h.moduleData.foldl (·+·.constants.size) 0,sp,g)) }
 private def sigOk (s0 : LCNF.Signature .impure) : Option IR.Decl → Bool
  | some (.fdecl _ xs rty _ _) => let toT (e : Expr) : Option IR.IRType := if let .const n [] := e
    then #[(``Float,.float),(``Float32,.float32),(``UInt8,.uint8),(``UInt16,.uint16),(``UInt32,
@@ -269,9 +278,8 @@ private def irScan (ru : Bool) (b : IR.FnBody) : Array Name × Bool := Id.run do
  | _ => if !c.isTerminal then s := s.push c.body }; return (o,false) }
 private def withRuF {α} (ok : α → Bool) (e : Env) c (f : Options → CoreM (α × HashMap Name IR.Decl))
  (o : Options) := do { let (r,m) ← f o; let ru (d : IR.Decl) := if let .fdecl _ _ _ k _ := d then
- (irScan true k).2 else false; if ok r||!m.fold (fun b _ => (b||ru ·)) false||!(#[c,Name.str c
- "_redArg"].all fun q => (fIR e q).all (!ru ·)) then pure r else Prod.fst <$> (f
- (LCNF.compiler.reuse.set o false)) }
+ (irScan true k).2 else false; if ok r||!m.fold (fun b _ => (b||ru ·)) false||!(#[c,c++`_redArg].all
+ fun q => (fIR e q).all (!ru ·)) then pure r else Prod.fst <$> f (LCNF.compiler.reuse.set o false) }
 private def irOwnM (e : Env) (lIR : NS) (b n : Name) : Bool := (fIR e b).isSome&&if let some x := gM
  e b then gM e n==some x&&(fIR e n).isSome&&!nsHas lIR n else (gM e n).isNone&&nsHas lIR n
 private partial def unboxRet (rR : IR.IRType) : IR.FnBody → Option IR.FnBody
@@ -286,13 +294,12 @@ private def redArgOk (iI : NS) (e : Env) (lIR : NS) (b : Name) : Bool := Id.run 
  ==some .inline),mR.isSome&&mB.any fun d => if let .code c := d.value then d.inlineAttr?==some
  .inline&&(lcnfConsts c #[]).contains r else false); let k (x : Array IR.Param) d := ((rL
  x.size).filter (jpOrd false x d).contains).toArray.map (x[·]!); let eqB xB bB xR bR :=
- (IR.addParamsRename ∅ (k xB bB) (k xR bR)).any (IR.FnBody.alphaEqv · bB bR); let c1 q rB rR := (if
+ (IR.addParamsRename ∅ (k xB bB) (k xR bR)).any (IR.FnBody.alphaEqv · bB bR); let c q rB rR := (if
  let .str p s := q then p==b&&s.startsWith "_closed_" else false)&&irOwnM e lIR b q&&if let some
  (.fdecl _ #[] r0 (.vdecl x _ (.fap f xs) (.ret (.var z))) _) := fIR e q then f==r&&x==z&&xs.all
- (·==.erased)&&nt rB==nt r0&&nt r0==nt rR else false; let clOk rB rR : IR.FnBody → Bool
- | .vdecl x _ (.fap q #[]) (.inc y _ _ _ (.ret (.var z))) => x==y&&y==z&&c1 q rB rR
- | .vdecl x _ (.fap q #[]) (.ret (.var z)) => x==z&&c1 q rB rR | _ => false; match fIR e b,fIR e r
- with
+ (·==.erased)&&nt rB==nt r0&&nt r0==nt rR else false; let clOk a t : IR.FnBody → Bool
+ | .vdecl x _ (.fap q #[]) (.inc y _ _ _ (.ret (.var z))) => x==y&&y==z&&c q a t
+ | .vdecl x _ (.fap q #[]) (.ret (.var z)) => x==z&&c q a t | _ => false; match fIR e b,fIR e r with
  | some (.fdecl _ xB rB bB _),some (.fdecl _ xR rR bR _) => aOk xB xR&&(mC||(mB.isNone&&mR.isNone&&
   ((irScan false bB).1==#[r]||clOk rB rR bB))||(inl&&(let (b1,b2) := ((irStrip (fun _ => false)
   bB).1,(irStrip (fun _ => false) bR).1); if nt rB==nt rR then eqB xB b1 xR b2 else (rB matches
@@ -301,13 +308,6 @@ private def redArgOk (iI : NS) (e : Env) (lIR : NS) (b : Name) : Bool := Id.run 
  | some (.fdecl _ xB _ _ _),some (.extern _ xR _ { entries := [.opaque] }) => aOk xB xR&&mC
  | some (.extern _ xB _ { entries := [.opaque] }),some (.extern _ xR _ { entries := [.opaque] }) =>
   aOk xB xR&&(inl||mB.isNone&&mR.isNone) | _,_ => false }
-private def irOwn (e : KEnv) : Name → Name
- | n@(.str p _) | n@(.num p _) => if (e.find? n).isSome then n else irOwn e p | n => n
-private def hasAt : Name → Bool | .str p s => s=="_at_"||hasAt p | .num p _ => hasAt p | _ => false
-private def atT (n : Name) : Name := if !hasAt n then n else (go n []).getD n where
- go : Name → List (Sum String Nat) → Option Name
- | .str _ "_at_",a => some (a.foldl (init := .anonymous) fun r => (·.elim (.str r) (.num r)))
- | .str p s,a => go p (.inl s::a) | .num p k,a => go p (.inr k::a) | _,_ => none
 private partial def renLcnf (m : HashMap Name Name) : LCNF.Code .pure → LCNF.Code .pure
  | .let d k => .let { d with value := if let .const n u a := d.value then .const (m[n]?.getD n) u a
    else d.value } (renLcnf m k)
@@ -409,22 +409,22 @@ private def chkImpTrOp (pe cE : Env) (cI : Nat) (c : Name) (isOpq := true) : Cor
  (gD pe e c).all fun d => ((e.getState e1).find? c).any (lcnfEq d)))))&&(← chkRecompIR cE e1 c true
  isOpq (!isOpq&&cI==0) irM).isSome; pure (ok,irM) } catch _ => pure (false,{}) }) }; return false }
 private def chkDeclsK (pe : Env) (ds : Array (Name × ConstantInfo)) (chkC : Bool) := show CoreM _
- from do { let peC := cK pe; let isImpN n := (gM pe n).isSome||((peC.find? n).isNone&&(gM pe (irOwn
- peC (atT n))).isSome); if chkC then { let lm := ds.foldl (init := ({} : HashMap Name ConstantInfo))
- fun m (c,v) => if v matches .inductInfo _ | .ctorInfo _ | .recInfo _ then m else m.insert c v;
- let mut cl : HashMap Name UInt8 := {}; for (r,_) in lm do { if cl[r]?.isNone then { let mut stk :=
- #[(r,false)]; while !stk.isEmpty do { let (n,dn) := stk.back!; stk := stk.pop; if dn then { cl :=
- cl.insert n 2 } else if cl[n]?==some 1 then { return (some s!"cyclic local declaration: {n}") }
- else if cl[n]?.isNone then { cl := cl.insert n 1; stk := stk.push (n,true); let ci := lm[n]!; let f
- d (s : Array _) := if lm.contains d&&cl[d]? !=some 2 then s.push (d,false) else s; let t :=
- ci.type.foldConsts stk f; stk := (ci.value? true).elim t (·.foldConsts t f) } } } } }; let (o,badE)
- := (← getOptions,fun lp (e : Expr) => e.hasFVar||e.hasMVar||e.hasLevelMVar||hasULP lp e); let todo
- := ds.filter fun (_,v) => !v.isUnsafe&&!(v matches .defnInfo { safety := .partial, .. }); let idx ←
- (Mutex.new (0 : Nat)); let tks ← ((Array.range (min todo.size 12)).mapM fun _ => (BaseIO.asTask do
- { let mut e? : Option String := none; while e?.isNone do { if let some (c,u) := todo[←
- idx.atomically (modifyGet fun k => (k,k+1))]? then { let (lp,er) := (u.levelParams,fun s => pure
- (some s)); e? ← (if lp.eraseDups !=lp||badE lp u.type then er s!"bad level/type in {c}" else match
- Kernel.check pe {} u.type >>= Kernel.whnf pe {} with
+ from do { let peC := cK pe; let isImpN n := (gM pe n).isSome||(gM pe (ownN peC n)).isSome; if chkC
+ then { let lm := ds.foldl (init := ({} : HashMap Name ConstantInfo)) fun m (c,v) => if v matches
+ .inductInfo _ | .ctorInfo _ | .recInfo _ then m else m.insert c v; let mut cl : HashMap Name UInt8
+ := {}; for (r,_) in lm do { if cl[r]?.isNone then { let mut stk := #[(r,false)]; while
+ !stk.isEmpty do { let (n,dn) := stk.back!; stk := stk.pop; if dn then { cl := cl.insert n 2 } else
+ if cl[n]?==some 1 then { return (some s!"cyclic local declaration: {n}") } else if cl[n]?.isNone
+ then { cl := cl.insert n 1; stk := stk.push (n,true); let ci := lm[n]!; let f d (s : Array _) :=
+ if lm.contains d&&cl[d]? !=some 2 then s.push (d,false) else s; let t := ci.type.foldConsts stk f;
+ stk := (ci.value? true).elim t (·.foldConsts t f) } } } } }; let (o,badE) := (← getOptions,
+ fun lp (e : Expr) => e.hasFVar||e.hasMVar||e.hasLevelMVar||hasULP lp e); let todo := ds.filter fun
+ (_,v) => !v.isUnsafe&&!(v matches .defnInfo { safety := .partial, .. }); let idx ← Mutex.new (0 :
+ Nat); let tks ← ((Array.range (min todo.size 12)).mapM fun _ => (BaseIO.asTask do { let mut e? :
+ Option String := none; while e?.isNone do { if let some (c,u) := todo[← idx.atomically (modifyGet
+ fun k => (k,k+1))]? then { let (lp,er) := (u.levelParams,fun s => pure (some s)); e? ← (if
+ lp.eraseDups !=lp||badE lp u.type then er s!"bad level/type in {c}" else match Kernel.check pe {}
+ u.type >>= Kernel.whnf pe {} with
  | .error ex => (fun s => some s!"{c}: {s}") <$> (ex.toMessageData o).toString
  | .ok (.sort l) => if (u matches .thmInfo _)&&l.normalize !=.zero then er s!"theorem {c} not Prop"
   else if let some v := u.value? true then (if badE lp v then er s!"non-closed value in {c}" else
@@ -828,10 +828,10 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) 
  roots.all (fun r => vI.contains (0,r)&&!isMarkedMeta pe r&&(privatePrefix? r).isNone) then
  { return (({} : Std3Report),#[]) }; let c1 := { c0 with maxHeartbeats := (max c0.maxHeartbeats
  2000000000) }; let go : CoreM _ := Core.withCurrHeartbeats do { let peC := cK pe; let (sp,_,_,p) ←
- (privCache.atomically syncPriv : IO _); let addI (s : NS) n := (fun o => if (gM pe o).isSome then
- nsIns s o else s) (if (peC.find? n).isSome then n else irOwn peC (atT n)); let fE {α} s (m :
- PHashMap Name α) := m.foldl (fun a n _ => addI a n) s; let impOvr := (IR.getDecls pe).foldl (fun a
- d => addI a d.name) (fE (fE (fE {} (bExt.getState pe)) (mExt.getState pe)) (sExt.getState pe));
+ (privCache.atomically syncPriv : IO _); let addI (s : NS) n := let o := ownN peC n; if (gM pe
+ o).isSome then nsIns s o else s; let fE {α} s (m : PHashMap Name α) := m.foldl (fun a n _ => addI
+ a n) s; let impOvr := (IR.getDecls pe).foldl (fun a d => addI a d.name) (fE (fE (fE {}
+ (bExt.getState pe)) (mExt.getState pe)) (sExt.getState pe));
  let ((iI,iP,iOk,iS0,pfx,modC),csE,csM,al) := (← getBase pe sp,CSimp.ext.ext.getState pe,
  (CSimp.ext.getState pe).map,cfg.allowInitRuntime); let addIS s (ps : PS) := ps.foldl (init := s)
  fun a (_,_,_,z) => z.fold nsIns a; let allC := if csE.newEntries.isEmpty&&csE.stateStack.all
