@@ -200,20 +200,19 @@ def auditCecFdDemo (posThms : List Name) : MetaM Unit := do
     throwError "malformed FDP1: expected rc=0 & {repr mech}, got rc={rej.rc}"
   let imgs ← LeanQbe.Attest.loadedImages
   unless imgs == 1 do throwError "expected loadedImages=1, got {imgs}"
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 ||
+    (n.toString.splitOn "_interp_obs").length > 1
   for thm in posThms do
     let some ci := env.find? thm | throwError "missing theorem {thm}"
     if ci.isUnsafe then throwError "{thm}: unexpectedly unsafe"
     let axs ← collectAxioms thm
-    unless (axs.filter isNatObs).size == 1 && !axs.any isIntObs do
-      throwError "{thm}: expected single _native_obs axiom, got {axs}"
+    unless (axs.filter isObs).isEmpty do
+      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
     for ax in axs do
-      unless isNatObs ax || allowedStd3Axioms.contains ax do
+      unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
-  IO.println s!"NativeCecFdDemo OK: native=true, loadedImages={imgs}, std3+_native_obs=true"
+  IO.println s!"NativeCecFdDemo OK: native=true, loadedImages={imgs}, std3=true"
 
 end
 

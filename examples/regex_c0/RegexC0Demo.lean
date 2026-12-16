@@ -111,17 +111,14 @@ open Lean LeanQbe.T.Native.Std3Guard in
 run_meta do
   let isObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 || (n.toString.splitOn "_interp_obs").length > 1
-  for thm in [``kernel_only] do
-    for ax in ← collectAxioms thm do
-      unless allowedStd3Axioms.contains ax do throwError "{thm}: unexpected axiom {ax}"
-  for thm in [``ident_pos, ``ident_neg, ``empty_neg, ``eps_pos, ``unicode_pos, ``unicode_neg,
-      ``evenNoA_pos, ``evenNoA_neg_odd, ``evenNoA_neg_a, ``long_pos, ``long_neg,
+  for thm in [``kernel_only, ``ident_pos, ``ident_neg, ``empty_neg, ``eps_pos, ``unicode_pos,
+      ``unicode_neg, ``evenNoA_pos, ``evenNoA_neg_odd, ``evenNoA_neg_a, ``long_pos, ``long_neg,
       ``sixth_pos, ``sixth_neg] do
     let axs ← collectAxioms thm
-    unless (axs.filter isObs).size == 1 do
-      throwError "{thm}: expected exactly one observation axiom, got {axs}"
+    unless (axs.filter isObs).isEmpty do
+      throwError "{thm}: expected 0 observation axioms (<= std3), got {axs}"
     for ax in axs do
-      unless isObs ax || allowedStd3Axioms.contains ax do
+      unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
 
 end RegexC0Demo

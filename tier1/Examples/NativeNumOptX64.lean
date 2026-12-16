@@ -649,10 +649,8 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool :=
+  let isObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 ||
     (n.toString.splitOn "_interp_obs").length > 1
 
   let workLen := bwenL0VsolvWorkBytes 16 10
@@ -679,11 +677,10 @@ run_meta do
   let posThms := [``l0_bnb_demo_global_opt, ``l0_bnb_nonneg_global_opt]
   for thm in posThms do
     let axs ← collectAxioms thm
-    let natObs := axs.filter isNatObs
-    unless natObs.size == 1 && !axs.any isIntObs do
-      throwError "{thm}: expected exactly 1 _native_obs axiom, got {axs}"
+    unless (axs.filter isObs).isEmpty do
+      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
     for ax in axs do
-      unless isNatObs ax || allowedStd3Axioms.contains ax do
+      unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
   let rejThms := [``l0_bnb_hostile_bad_cfg_rejected, ``l0_bnb_hostile_corrupt_magic_rejected,
     ``l0_bnb_empty_cfg_impossible, ``l0_bnb_empty_out_impossible,
@@ -1469,10 +1466,8 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool :=
+  let isObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 ||
     (n.toString.splitOn "_interp_obs").length > 1
 
   -- Probe 1: Top-5 Rashomon with poisoned warm-pool via `bwen_l0_card_solve_bytes`
@@ -1520,11 +1515,10 @@ run_meta do
     ``l0_card_beers_law_path_q1_4, ``l0_card_beers_law_top5_rashomon]
   for thm in posThms do
     let axs ← collectAxioms thm
-    let natObs := axs.filter isNatObs
-    unless natObs.size == 1 && !axs.any isIntObs do
-      throwError "{thm}: expected exactly 1 _native_obs axiom, got {axs}"
+    unless (axs.filter isObs).isEmpty do
+      throwError "{thm}: expected 0 obs axioms (<= std3), got {axs}"
     for ax in axs do
-      unless isNatObs ax || allowedStd3Axioms.contains ax do
+      unless allowedStd3Axioms.contains ax do
         throwError "{thm}: unexpected axiom {ax}"
   let rejThms := [``l0_card_hostile_k_gt_p_rejected, ``l0_card_hostile_m0_rejected,
     ``l0_card_hostile_neg_lam0_rejected, ``l0_card_hostile_corrupt_magic_rejected,
@@ -2101,36 +2095,20 @@ end
 
 open LeanQbe.T.Native.Std3Guard in
 run_meta do
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool :=
+  let isObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 ||
     (n.toString.splitOn "_interp_obs").length > 1
 
-  -- Verify exact `_native_obs` counts & zero concurrency axioms
-  let axsShard ← collectAxioms ``bwen_lasso_multishard_2way_certified
-  let natShard := axsShard.filter isNatObs
-  unless natShard.size == 3 && !axsShard.any isIntObs do
-    throwError "bwen_lasso_multishard_2way_certified: expected 3 _native_obs, got {axsShard}"
-  for ax in axsShard do
-    unless isNatObs ax || allowedStd3Axioms.contains ax do
-      throwError "bwen_lasso_multishard_2way_certified: unexpected axiom {ax}"
-
-  let axsL0c1 ← collectAxioms ``l0_card_l0c1_checker_beers_law_attested
-  let natL0c1 := axsL0c1.filter isNatObs
-  unless natL0c1.size == 1 && !axsL0c1.any isIntObs do
-    throwError "l0_card_l0c1_checker_beers_law_attested: expected 1 _native_obs, got {axsL0c1}"
-  for ax in axsL0c1 do
-    unless isNatObs ax || allowedStd3Axioms.contains ax do
-      throwError "l0_card_l0c1_checker_beers_law_attested: unexpected axiom {ax}"
-
-  let axsPar ← collectAxioms ``l0_card_par_l0c1_beers_law_attested
-  let natPar := axsPar.filter isNatObs
-  unless natPar.size == 3 && !axsPar.any isIntObs do
-    throwError "l0_card_par_l0c1_beers_law_attested: expected 3 _native_obs (1+2), got {axsPar}"
-  for ax in axsPar do
-    unless isNatObs ax || allowedStd3Axioms.contains ax do
-      throwError "l0_card_par_l0c1_beers_law_attested: unexpected axiom {ax}"
+  -- Verify strictly <= std3 (0 obs axioms & zero concurrency axioms)
+  for posNm in [``bwen_lasso_multishard_2way_certified,
+      ``l0_card_l0c1_checker_beers_law_attested,
+      ``l0_card_par_l0c1_beers_law_attested] do
+    let axs ← collectAxioms posNm
+    unless (axs.filter isObs).isEmpty do
+      throwError "{posNm}: expected 0 obs axioms (<= std3), got {axs}"
+    for ax in axs do
+      unless allowedStd3Axioms.contains ax do
+        throwError "{posNm}: unexpected axiom {ax}"
 
   for negNm in [``l0_card_l0c1_empty_prob_impossible, ``l0_card_l0c1_empty_out_impossible] do
     let axsNeg ← collectAxioms negNm
