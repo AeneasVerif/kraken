@@ -84,6 +84,9 @@ immediate goals are (as of Dec 2026):
 - reference examples that highlight our libraries for capturing ABI requirements
 - support for reading/writing to bss/data segments.
 
+We do not ensure that our parser agrees with any particular assembler's parser;
+our priority is the correctness of assembly *printed* by Kraken.
+
 ## X64 model scope
 
 The x64 model is intended for verifying sequential software
