@@ -204,6 +204,33 @@ theorem negDisp_correct [WellFormedLayout negDisp] (v : UInt64) (R : DataMem →
   tactic =>
   exact .done _ ⟨rfl, rfl⟩
 
+/-- When the load lemma leaves its premises open, `kstep` still normalizes the main goal (no
+`require_access` is left at its head), so that it can be closed directly once they are
+discharged. -/
+def loadOpenPremises : Program := ⸨prog|
+  movq -8(%rsp), %rbx⸩
+
+theorem loadOpenPremises_correct [WellFormedLayout loadOpenPremises] (v : UInt64)
+    (R : DataMem → Prop) :
+    FragmentSpec loadOpenPremises
+      (fun s => s.dmem =⋆ Eq (v.At (s.regs.rsp.toBitVec - 8#64)) ⋆ R)
+      (fun s s' => s'.regs.rsp = s.regs.rsp) := by
+  intro s h_mem
+  kprologue loadOpenPremises with s
+  have h_addr : rsp.toBitVec + BitVec.ofInt 64 (-8) = rsp.toBitVec - 8#64 := by grind
+  rw [← h_addr] at h_mem
+  sym =>
+  kstep
+  case h_mem =>
+    tactic =>
+      simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
+      exact h_mem
+  case h_len => exact UInt64.toBytes_length _
+  tactic =>
+  exact .done _ ⟨rfl, rfl⟩
+
 def dynamicBufferSlice : Program := ⸨prog|
   movq $42, %rcx
   movq %rcx, (%rdi, %r9, 8)
