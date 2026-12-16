@@ -604,7 +604,7 @@ where
 /-- Reflect and solve a preprocessed `BitVec` goal `g` with hypotheses `hypotheses`. -/
 def bvUnsatQbe (g : MVarId) (hypotheses : Array Normalize.Hyp) (ctx : TacticContext)
     (qbeCtx : QbeContext := {}) : Grind.GrindM (Except CounterExample CegarResult) :=
-  ReifyM.run (hypotheses := hypotheses) (cfg := ctx.config) do
+  ReifyM.run (hypotheses := hypotheses) (cfg := ctx.config) (epr := {}) do
     closeWithBVReflection g (cegarBlaster ctx qbeCtx)
 
 /-- Default node visit cap for bounded `BitVec` multiplication detection. -/

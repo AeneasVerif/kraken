@@ -150,7 +150,6 @@ private def verifyWitnessKernelUnsat (label : String) (e : BVLogicalExpr)
   return axNm
 
 private def runAllCore : CoreM Unit := do
-  let hasNatCec ← MetaM.run' hostHasNativeCecRealization
   -- 1. Check ZERO per-goal conclusion axioms across all 7 CEC theorems:
   --    `<= 256`-gate miters (`rca_eq_ks_8`) replay in-kernel (`<= std3`, 0 custom axioms),
   --    while `> 256`-gate miters (`16..128`-bit) certify via `runExec` (`cecProc`:

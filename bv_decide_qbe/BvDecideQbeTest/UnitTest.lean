@@ -462,7 +462,7 @@ private def reflectGoalForGating (prop : Expr) (runElim : Bool)
       let g ← Normalize.PreProcessM.getTargetMVarId
       let rawHyps ← Normalize.PreProcessM.getHyps
       let hyps ← if runElim then g.withContext <| elimSignExtendConds rawHyps else pure rawHyps
-      ReifyM.run (hypotheses := hyps) (cfg := cfg) do
+      ReifyM.run (hypotheses := hyps) (cfg := cfg) (epr := {}) do
         let reflRes ← reflectBV g
         let atomsMap ← ReifyM.atomsAssignmentMap
         let synthCount := atomsMap.fold (init := 0) fun acc _ (_, _, synth) =>

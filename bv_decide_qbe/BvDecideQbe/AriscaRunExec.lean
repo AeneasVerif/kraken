@@ -12,6 +12,7 @@ public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
+public import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
 public import BvDecideQbeHost
 public import Tier1.Host
 public import Tier1.PostKit
@@ -26,6 +27,7 @@ public meta import LeanQbe.T.FastInterp.Realization
 public meta import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public meta import LeanQbe.T.Examples.Native.AriscaCheck
 public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
+public meta import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
 public meta import BvDecideQbeHost
 public meta import Tier1.Host
 public meta import Tier1.PostKit
@@ -608,7 +610,7 @@ def ariscaWasmDecideGoal (goal : MVarId) (cfg : AriscaWasmConfig := {})
       let g ← Normalize.PreProcessM.getTargetMVarId
       let rawHyps ← Normalize.PreProcessM.getHyps
       let hyps ← g.withContext <| elimSignExtendConds rawHyps
-      ReifyM.run (hypotheses := hyps) (cfg := tacticCtx.config) do
+      ReifyM.run (hypotheses := hyps) (cfg := tacticCtx.config) (epr := {}) do
         closeWithBVReflection g fun g' reflRes => do
           let bvExpr := reflRes.satExpr.bvExpr
           let some enc := BvDecideQbe.encodeForProver bvExpr

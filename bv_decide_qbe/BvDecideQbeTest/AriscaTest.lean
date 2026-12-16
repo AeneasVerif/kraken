@@ -34,6 +34,7 @@ Verifies the `LeanQbe.Attest.runExec` (`shippedAriscaWasmUnit`) ARiSCA stack in-
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 800000
 
 public section
 

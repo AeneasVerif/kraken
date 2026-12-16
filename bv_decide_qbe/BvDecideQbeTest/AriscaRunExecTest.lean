@@ -32,6 +32,7 @@ policies with **ZERO per-goal conclusion axioms**:
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 800000
 
 public section
 

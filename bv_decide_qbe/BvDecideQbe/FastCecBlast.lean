@@ -291,6 +291,7 @@ private theorem revMkAndChecked_sim {r : RevAig} (hr : RevInv r) (a b : UInt32) 
   cases Nat.blt (r.nPi + 1 + r.nGates) aigerMaxM
   · simp
   · dsimp only
+    simp only [↓reduceIte]
     split
     · simp [mapToAig, hr]
     · split

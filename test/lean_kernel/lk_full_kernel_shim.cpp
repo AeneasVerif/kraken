@@ -528,10 +528,10 @@ struct LkFkRuntimePool {
     return true;
   }
 
-  /* Doubling slab growth (128 MiB -> 256 MiB -> 512 MiB -> 1 GiB cap, up to 32 slabs) for S3. */
+  /* Doubling slab growth (128 MiB -> 256 MiB -> ... -> 8 GiB cap, up to 32 slabs) for S3. */
   bool add_next_slab() noexcept {
     size_t prev = (num_slabs > 0u) ? slab_lens[num_slabs - 1u] : (128ULL * 1024ULL * 1024ULL);
-    size_t cap = 1024ULL * 1024ULL * 1024ULL;
+    size_t cap = 8192ULL * 1024ULL * 1024ULL;
     size_t next = (prev < cap / 2u) ? (prev * 2u) : cap;
     return add_slab(next);
   }
