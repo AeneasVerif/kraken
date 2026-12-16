@@ -45,7 +45,7 @@ theorem beeu_mod_inverse_vartime_correct [WellFormedLayout beeu_mod_inverse_vart
     (h_a_le : Int.ofBytes a_bs ≤ Int.ofBytes n_bs)
     (h_n_pos : 0 < Int.ofBytes n_bs)
     (h_n_odd : Int.ofBytes n_bs % 2 = 1) :
-    CallSpec beeu_mod_inverse_vartime "beeu_mod_inverse_vartime" ra
+    CallSpec beeu_mod_inverse_vartime (some "beeu_mod_inverse_vartime") ra
       (fun t =>
         AAPCS64.Call 112
           (Eq (out_bs.At out_ptr) ⋆ Eq (a_bs.At a_ptr) ⋆ Eq (n_bs.At n_ptr) ⋆ R) ra t ∧
