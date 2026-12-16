@@ -109,12 +109,13 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     if !f.wfCheck then
       throw s!"phoas-jit: flat wfCheck failed for '{f.name}'"
   let tables ← collectCallTablesFlat flatFns
-  let allSupported := flatFns.all fun f => (earlyOptFlat f).supportsSourceTables lt
+  let cfg := OptConfig.o0
+  let allSupported := flatFns.all fun f => f.supportsSourceTables lt
   let (dirs, bounds) ←
     if allSupported then
       let hints := flatFns.map fun f =>
-        Spill.hints I (midStageFlatTables lt (earlyOptFlat f)).toFn
-      compileModuleFlatTables I lt raBytes [] [] 0 tables flatFns hints
+        Spill.hints I (midStageFlatWithCfgTables cfg lt [] f).toFn
+      compileModuleFlatWithCfgTables cfg I lt raBytes [] [] 0 tables flatFns hints
     else
       let fns := flatFns.map TFlatFn.toFn
       let hints := fns.map (Spill.hints I)

@@ -973,9 +973,11 @@ int lk_phoas_jit_compile_and_load(
 
   lean_object* gate_pair = lean_ctor_get(gate_exc, 0u);
   lean_object* ir_env = lean_ctor_get(gate_pair, 0u);
-  size_t gate_flags = lean_usize_of_nat(lean_ctor_get(gate_pair, 1u));
+  lean_object* gate_tail = lean_ctor_get(gate_pair, 1u);
+  lean_object* eval_const_name = lean_ctor_get(gate_tail, 0u);
+  size_t gate_flags = lean_usize_of_nat(lean_ctor_get(gate_tail, 1u));
 
-  lean_object* eval_exc = lean_eval_const(ir_env, l_Lean_Options_empty, mod_const_name);
+  lean_object* eval_exc = lean_eval_const(ir_env, l_Lean_Options_empty, eval_const_name);
   lean_dec_ref(gate_io);
   if (!eval_exc || lean_is_scalar(eval_exc) || lean_obj_tag(eval_exc) != 1u) {
     uint64_t compile_dt = monotonic_ns() - t_comp0;

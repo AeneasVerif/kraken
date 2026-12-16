@@ -110,13 +110,13 @@ open LeanQbe.T.Native.QbePhoasJitBridge
 /-- `Std3Guard` gate + IR environment preparer from `Lean.Environment`. -/
 @[export lk_phoas_jit_gate_elab_env_x64]
 def gateElabEnvX64Export (env : Environment) (modConst : Name) :
-    IO (Except String (Environment × Nat)) :=
+    IO (Except String (Environment × Name × Nat)) :=
   gateAndPrepareIrEnv env modConst
 
 /-- `Std3Guard` gate + IR environment preparer from `Lean.Kernel.Environment`. -/
 @[export lk_phoas_jit_gate_kernel_env_x64]
 def gateKernelEnvX64Export (kenv : Kernel.Environment) (modConst : Name) :
-    IO (Except String (Environment × Nat)) :=
+    IO (Except String (Environment × Name × Nat)) :=
   gateAndPrepareIrEnv (Environment.ofKernelEnv kenv) modConst
 
 end LeanQbe.T.Amd64.Native.QbePhoasJitBridge
