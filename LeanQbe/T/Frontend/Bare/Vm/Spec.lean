@@ -910,7 +910,7 @@ private theorem collectUnionArms_tags_map_eq {r : BareRom} {tid off cnt : Nat}
   intro k arms hk h
   induction hdiff : cnt - k using Nat.strongRecOn generalizing k arms with
   | ind d ih =>
-    rw [collectUnionArms.eq_def] at h
+    rw [collectUnionArms_unfold] at h
     by_cases hlt : k < cnt
     · have hidx : off + 2 * k + 1 < r.tags.size := nat_off_mul2_1_lt hbd hlt
       simp only [hlt, hidx, ↓reduceDIte] at h
@@ -965,7 +965,7 @@ private theorem collectStructFields_names_nodup {r : BareRom} {tid off cnt : Nat
   intro k fs hk h
   induction hdiff : cnt - k using Nat.strongRecOn generalizing k fs with
   | ind d ih =>
-    rw [collectStructFields.eq_def] at h
+    rw [collectStructFields_unfold] at h
     by_cases hlt : k < cnt
     · simp only [hlt, ↓reduceDIte] at h
       by_cases hidx : off + k < r.fields.size
@@ -1059,7 +1059,7 @@ private theorem romToResolvedTy?_fixed_step {r : BareRom} {tid : Nat} (htid : ti
         if r.nodes[tid].b == 4 then some .f32 else if r.nodes[tid].b == 8 then some .f64 else none
       else if r.nodes[tid].flags == fixedFlagData then
         some (.data (some r.nodes[tid].b)) else none := by
-  rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
+  rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte]
   rw [h6]
   repeat rw [ite_eq_right (by decide)]
   rw [ite_eq_left (by decide)]
@@ -1136,25 +1136,25 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
     intro htid
     have hnode := romWf_node hwf htid
     by_cases h0 : r.nodes[tid].opc = opUint
-    · exact ⟨.uint, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h0]; rfl,
+    · exact ⟨.uint, by rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h0]; rfl,
         rfl, by rw [h0]; rfl, fun _ => ⟨.uint, rfl, rfl⟩⟩
     · by_cases h1 : r.nodes[tid].opc = opInt
-      · exact ⟨.int, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h1]; rfl,
+      · exact ⟨.int, by rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h1]; rfl,
           rfl, by rw [h1]; rfl, fun _ => ⟨.int, rfl, rfl⟩⟩
       · by_cases h2 : r.nodes[tid].opc = opBool
-        · exact ⟨.bool, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h2]; rfl,
+        · exact ⟨.bool, by rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h2]; rfl,
             rfl, by rw [h2]; rfl, fun _ => ⟨.bool, rfl, rfl⟩⟩
         · by_cases h3 : r.nodes[tid].opc = opStr
-          · exact ⟨.str, by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h3]; rfl,
+          · exact ⟨.str, by rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h3]; rfl,
               rfl, by rw [h3]; rfl, fun _ => ⟨.str, rfl, rfl⟩⟩
           · by_cases h4 : r.nodes[tid].opc = opDataVar
             · exact ⟨.data none,
-                by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h4]; rfl,
+                by rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h4]; rfl,
                 rfl, by rw [h4]; rfl,
                 fun hk => by rw [nodeIsKeyB_false_of_opc (by rw [h4]; decide)] at hk; cases hk⟩
             · by_cases h5 : r.nodes[tid].opc = opVoid
               · exact ⟨.void,
-                  by rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h5]; rfl,
+                  by rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h5]; rfl,
                   rfl, by rw [h5]; rfl,
                   fun hk => by rw [nodeIsKeyB_false_of_opc (by rw [h5]; decide)] at hk; cases hk⟩
               · by_cases h6 : r.nodes[tid].opc = opFixed
@@ -1181,7 +1181,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                           r.nodes[tid].b.toNat 0), rfl, by
                         dsimp only [KeyTy.wfB]; simp only [Bool.and_eq_true, Bool.not_eq_true']
                         exact ⟨⟨hne, hnd.1⟩, hnd.2⟩⟩⟩
-                    rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h7]
+                    rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h7]
                     (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                     simp only [hbd, ↓reduceIte]
                   · by_cases h8 : r.nodes[tid].opc = opOpt
@@ -1198,7 +1198,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                         by rw [h8]; rfl,
                         fun hk => by
                           rw [nodeIsKeyB_false_of_opc (by rw [h8]; decide)] at hk; cases hk⟩
-                      rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h8]
+                      rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h8]
                       (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                       simp only [halt, ↓reduceDIte, hity, Option.map_some]
                     · by_cases h9 : r.nodes[tid].opc = opListVar
@@ -1216,7 +1216,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                           by rw [h9]; rfl,
                           fun hk => by
                             rw [nodeIsKeyB_false_of_opc (by rw [h9]; decide)] at hk; cases hk⟩
-                        rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h9]
+                        rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h9]
                         (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                         simp only [halt, ↓reduceDIte, hety, Option.map_some]
                       · by_cases h10 : r.nodes[tid].opc = opListFixed
@@ -1239,7 +1239,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                             fun hk => by
                               rw [nodeIsKeyB_false_of_opc (by rw [h10]; decide)] at hk
                               cases hk⟩
-                          rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte, h10]
+                          rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte, h10]
                           (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
                           simp only [halt, ↓reduceDIte, hety, Option.map_some]
                         · by_cases h11 : r.nodes[tid].opc = opMap
@@ -1272,7 +1272,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                               fun hk => by
                                 rw [nodeIsKeyB_false_of_opc (by rw [h11]; decide)] at hk
                                 cases hk⟩
-                            rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
+                            rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte]
                             rw [h11]; (repeat rw [ite_eq_right (by decide)])
                             rw [ite_eq_left (by decide)]
                             simp only [hbd1, hklt, hvlt, ↓reduceDIte, hkty, hvty, hkas,
@@ -1291,7 +1291,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                 induction hdiff : r.nodes[tid].b.toNat - k using
                                     Nat.strongRecOn generalizing k with
                                 | ind d ihc =>
-                                  rw [collectUnionArms.eq_def]
+                                  rw [collectUnionArms_unfold]
                                   by_cases hlt : k < r.nodes[tid].b.toNat
                                   · have hidx : r.nodes[tid].a.toNat + 2 * k + 1 < r.tags.size :=
                                       nat_off_mul2_1_lt hbd hlt
@@ -1336,7 +1336,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                 fun hk => by
                                   rw [nodeIsKeyB_false_of_opc (by rw [h12]; decide)] at hk
                                   cases hk⟩
-                              rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
+                              rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte]
                               rw [h12]; (repeat rw [ite_eq_right (by decide)])
                               rw [ite_eq_left (by decide)]
                               simp only [harmsEq, Option.map_some]
@@ -1354,7 +1354,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                   induction hdiff : r.nodes[tid].b.toNat - k using
                                       Nat.strongRecOn generalizing k with
                                   | ind d ihc =>
-                                    rw [collectStructFields.eq_def]
+                                    rw [collectStructFields_unfold]
                                     by_cases hlt : k < r.nodes[tid].b.toNat
                                     · have hidx : r.nodes[tid].a.toNat + k < r.fields.size :=
                                         nat_off_add_lt hbd hlt
@@ -1392,7 +1392,7 @@ theorem romToResolvedTy?_wf {r : BareRom} (hwf : r.Wf) :
                                   fun hk => by
                                     rw [nodeIsKeyB_false_of_opc (by rw [h13]; decide)] at hk
                                     cases hk⟩
-                                rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
+                                rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte]
                                 rw [h13]; (repeat rw [ite_eq_right (by decide)])
                                 rw [ite_eq_left (by decide)]
                                 simp only [hfsEq, Option.map_some]

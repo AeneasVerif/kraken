@@ -289,14 +289,14 @@ private theorem romToResolvedTy?_fixed_step {r : BareRom} {tid : Nat} (htid : ti
         if r.nodes[tid].b == 4 then some .f32 else if r.nodes[tid].b == 8 then some .f64 else none
       else if r.nodes[tid].flags == fixedFlagData then
         some (.data (some r.nodes[tid].b)) else none := by
-  rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
+  rw [romToResolvedTy?_unfold]; simp only [htid, ↓reduceDIte]
   rw [h2]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
 
 private theorem romToResolvedTy?_opt_inv {r : BareRom} {tid : Nat} {ty : ResolvedTy}
     (htid : tid < r.nodes.size) (hOpt : r.nodes[tid].opc = opOpt)
     (halt : r.nodes[tid].a.toNat < tid) (hty : romToResolvedTy? r tid = some ty) :
     ∃ ity, romToResolvedTy? r r.nodes[tid].a.toNat = some ity ∧ ty = .optional ity := by
-  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
   rw [hOpt] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
   rw [ite_eq_left (by decide)] at hty
   simp only [halt, ↓reduceDIte] at hty
@@ -308,7 +308,7 @@ private theorem romToResolvedTy?_listVar_inv {r : BareRom} {tid : Nat} {ty : Res
     (htid : tid < r.nodes.size) (hLV : r.nodes[tid].opc = opListVar)
     (halt : r.nodes[tid].a.toNat < tid) (hty : romToResolvedTy? r tid = some ty) :
     ∃ ety, romToResolvedTy? r r.nodes[tid].a.toNat = some ety ∧ ty = .list ety none := by
-  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
   rw [hLV] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
   rw [ite_eq_left (by decide)] at hty
   simp only [halt, ↓reduceDIte] at hty
@@ -321,7 +321,7 @@ private theorem romToResolvedTy?_listFixed_inv {r : BareRom} {tid : Nat} {ty : R
     (halt : r.nodes[tid].a.toNat < tid) (hty : romToResolvedTy? r tid = some ty) :
     ∃ ety, romToResolvedTy? r r.nodes[tid].a.toNat = some ety ∧
       ty = .list ety (some r.nodes[tid].b) := by
-  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
   rw [hLF] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
   rw [ite_eq_left (by decide)] at hty
   simp only [halt, ↓reduceDIte] at hty
@@ -334,7 +334,7 @@ private theorem romToResolvedTy?_union_inv {r : BareRom} {tid : Nat} {ty : Resol
     (hty : romToResolvedTy? r tid = some ty) :
     ∃ arms, collectUnionArms r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 = some arms ∧
       ty = .union arms := by
-  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
   rw [hUni] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
   rw [ite_eq_left (by decide)] at hty
   cases h : collectUnionArms r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 with
@@ -346,7 +346,7 @@ private theorem romToResolvedTy?_struct_inv {r : BareRom} {tid : Nat} {ty : Reso
     (hty : romToResolvedTy? r tid = some ty) :
     ∃ fs, collectStructFields r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 = some fs ∧
       ty = .struct fs := by
-  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
   rw [hStr] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
   rw [ite_eq_left (by decide)] at hty
   cases h : collectStructFields r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 with
@@ -599,7 +599,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
   rcases hleaf with ⟨hnOpt, hnLV, hnLF, hnMap, hnUni, hnStr⟩
   by_cases h0 : r.nodes[tid].opc = opUint
   · have htyEq : ty = .uint := by
-      rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+      rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
       rw [h0, ite_eq_left (by decide)] at hty; cases hty; rfl
     subst htyEq
     constructor
@@ -622,7 +622,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
       | some p => rw [hd] at hvm; cases hvm
   · by_cases h1 : r.nodes[tid].opc = opInt
     · have htyEq : ty = .int := by
-        rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+        rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
         rw [h1, ite_eq_right (by decide), ite_eq_left (by decide)] at hty; cases hty; rfl
       subst htyEq
       constructor
@@ -655,7 +655,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
       · exact vmEvalLeaf_fixed_refines hwf htid hty h2 wire hw64 pos
       · by_cases h3 : r.nodes[tid].opc = opBool
         · have htyEq : ty = .bool := by
-            rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+            rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
             rw [h3] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
             rw [ite_eq_left (by decide)] at hty; cases hty; rfl
           subst htyEq
@@ -712,7 +712,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
               simp only [hpos, ↓reduceDIte]
         · by_cases h4 : r.nodes[tid].opc = opVoid
           · have htyEq : ty = .void := by
-              rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+              rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
               rw [h4] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
               rw [ite_eq_left (by decide)] at hty; cases hty; rfl
             subst htyEq
@@ -739,7 +739,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
               · rw [decodeAt.eq_def]; dsimp only; simp only [hle, ↓reduceIte]
           · by_cases h5 : r.nodes[tid].opc = opStr
             · have htyEq : ty = .str := by
-                rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+                rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
                 rw [h5] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
                 rw [ite_eq_left (by decide)] at hty; cases hty; rfl
               subst htyEq
@@ -807,7 +807,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
                     simp only [hbd, ↓reduceIte]
             · by_cases h6 : r.nodes[tid].opc = opDataVar
               · have htyEq : ty = .data none := by
-                  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+                  rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
                   rw [h6] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
                   rw [ite_eq_left (by decide)] at hty; cases hty; rfl
                 subst htyEq
@@ -855,7 +855,7 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
                   obtain ⟨_, hbd, _⟩ := strictlySortedU64SliceB_props hnode.2
                   have htyEq : ty = .enum (collectEnumTags r.tags r.nodes[tid].a.toNat
                       r.nodes[tid].b.toNat 0) := by
-                    rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+                    rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
                     rw [h7] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
                     rw [ite_eq_left (by decide)] at hty
                     simp only [hbd, ↓reduceIte, Option.some.injEq] at hty; exact hty.symm
@@ -943,7 +943,7 @@ private theorem romUnion_decodeArms_iff {r : BareRom} {tid off cnt : Nat} {tag :
     intro k xs hk hx
     induction hdiff : cnt - k using Nat.strongRecOn generalizing k xs with
     | ind d ih =>
-      rw [collectUnionArms.eq_def] at hx
+      rw [collectUnionArms_unfold] at hx
       by_cases hlt : k < cnt
       · have hidx : off + 2 * k + 1 < r.tags.size := nat_off_mul2_1_lt' hbd hlt
         simp only [hlt, hidx, ↓reduceDIte] at hx
@@ -1334,7 +1334,7 @@ private theorem vmRunFuel_struct_aux {r : BareRom} {wire : ByteArray} {tid : Nat
   | zero =>
     intro k fs' p f hkr hple hcf hf
     have hnk : ¬ (k < r.nodes[tid].b.toNat) := Nat.not_lt_of_ge (Nat.le_of_eq hkr.symm)
-    rw [collectStructFields.eq_def] at hcf; simp only [hnk, ↓reduceDIte, Option.some.injEq] at hcf
+    rw [collectStructFields_unfold] at hcf; simp only [hnk, ↓reduceDIte, Option.some.injEq] at hcf
     subst hcf
     have hf1 : 1 ≤ f := nat_pos_of_add_le (Nat.le_add_left 1 _) hf
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, nat_sub1_add1 hf1⟩
@@ -1366,7 +1366,7 @@ private theorem vmRunFuel_struct_aux {r : BareRom} {wire : ByteArray} {tid : Nat
       nat_sw_step_le (depthWeight_mono (wire.size + r.fields.size + 2) hfdep)
     have hf1 : 1 ≤ f := Nat.le_trans (Nat.le_add_left 1 _) (Nat.le_trans hswNext hf)
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, nat_sub1_add1 hf1⟩
-    rw [collectStructFields.eq_def] at hcf
+    rw [collectStructFields_unfold] at hcf
     simp only [hklt, hfidx, flt, ↓reduceDIte] at hcf
     cases hft : romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat + k]'hfidx).toNat with
     | none => rw [hft] at hcf; cases hcf
@@ -1450,7 +1450,7 @@ private theorem vmRunFuel_val_map_case {r : BareRom} (hwf : r.Wf) {wire : ByteAr
       romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat]'hbd0).toNat = some kty ∧
       romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat = some vty ∧
       kty.asKeyTy? = some k ∧ ty = .map k vty := by
-    rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+    rw [romToResolvedTy?_unfold] at hty; simp only [htid, ↓reduceDIte] at hty
     rw [hMap] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
     rw [ite_eq_left (by decide)] at hty
     simp only [hbd1, hklt, hvlt, ↓reduceDIte] at hty
