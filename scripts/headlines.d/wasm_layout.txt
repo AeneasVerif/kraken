@@ -10,10 +10,10 @@ LeanQbe.T.MainCertBinaryHost LeanQbe.T.LinkedCertScc.labelsUnique_of_prog
 LeanQbe.T.MainCertBinaryHost LeanQbe.T.LinkedCertScc.code_infix_of_prog
 LeanQbe.T.Examples.Vibesat.Ref.XorF2 LeanQbe.T.Examples.Vibesat.Ref.unsat_of_xorVars_nil
 LeanQbe.T.Examples.Vibesat.Ref.XorF2 LeanQbe.T.Examples.Vibesat.Ref.xorPackedRowSound_xor
-LeanQbe.T.Examples.Arisca.WasmFull.ProofAig LeanQbe.T.Examples.Arisca.WasmFull.arisca_full_solve_and_check_aig_wp
-LeanQbe.T.Examples.Arisca.WasmFull.Proof LeanQbe.T.Examples.Arisca.WasmFull.arisca_full_solve_and_check_bytes_wp
-LeanQbe.T.Examples.Arisca.WasmFull.Proof LeanQbe.T.Examples.Arisca.WasmFull.hostAriscaFullMod_ok
-LeanQbe.T.Examples.Arisca.WasmFull.Proof LeanQbe.T.Examples.Arisca.WasmFull.bitblast_to_arisca_full_solve_and_check_sound
+LeanQbe.T.Examples.Arisca.WasmFull.Spec LeanQbe.T.Examples.Arisca.WasmFull.arisca_full_solve_and_check_aig_wp
+LeanQbe.T.Examples.Arisca.WasmFull.Spec LeanQbe.T.Examples.Arisca.WasmFull.arisca_full_solve_and_check_bytes_wp
+LeanQbe.T.Examples.Arisca.WasmFull.Spec LeanQbe.T.Examples.Arisca.WasmFull.hostAriscaFullMod_ok
+LeanQbe.T.Examples.Arisca.WasmFull.Spec LeanQbe.T.Examples.Arisca.WasmFull.bitblast_to_arisca_full_solve_and_check_sound
 LeanQbe.T.Examples.Arisca.WasmFull.Link LeanQbe.T.Examples.Arisca.WasmFull.wasmSandboxEnv_le_semChunks
 LeanQbe.T.Examples.Arisca.WasmFull.Link LeanQbe.T.Examples.Arisca.WasmFull.linked_full_fnSpec
 LeanQbe.T.Examples.Arisca.WasmFull.Link LeanQbe.T.Examples.Arisca.WasmFull.linked_scc_chunks_full_fnSpec

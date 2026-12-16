@@ -4,26 +4,129 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Float64
-public import LeanQbe.T.Examples.Kissat.Src.Float64
+public import LeanQbe.T.Examples.Kissat.Src.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Src.Float64
+public import LeanQbe.T.Examples.Kissat.Src.Minimize
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize
+public import LeanQbe.T.Examples.Kissat.Src.Parse
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
+public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
+public import LeanQbe.T.Examples.Kissat.Src.Transitive
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
+public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_binary_clause_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_binary_clause_raw
+import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_binary_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_assign_unit
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_minimize_mark
+import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_minimize_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_lower_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_block
+import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_and_minimize_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
+import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_activate_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_clause
+import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_tumble_finish
+import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_dimacs_body_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_parse_dimacs_body
+import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_reduce_literal
+import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_less
+import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_sort_candidates
+import LeanQbe.T.Examples.Kissat.Proofs.Transitive.kissat_transitive_reduction
 
 /-!
-# Coalesced WP Soundness Proofs & Certificate for `Float64` (`Proofs.Float64`)
+# Coalesced Kissat `SegCert` Aggregator Batch 1 (`Proofs.SegCertBatch1`)
 
-Establishes all `16` `Float64` C0 WP soundness proofs using zero-quotation FrameCalc V2.9 recipes
-and assembles `SegCert [] Src.Float64.fns Spec.Float64.specs` (`0` `Proof.*` imports, `0`
-`public section`, `0` tactic quotation macros, `framecalc.check = true`).
+Coalesces `FullLeaf`-only `SegCert` subsystem hubs preserving exact
+`LeanQbe.T.Examples.Kissat.Proofs.<Sub>` namespaces and `deps`/`specs_sigs`/`cert`
+declarations verbatim (`0` `Proof.*` imports, `0` `public section`,
+`framecalc.check = true`).
+
+Subsystems: `Clause`, `Float64`, `Minimize`, `Parse`, `Transitive`.
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+open LeanQbe.T.Examples.Kissat.Src.Clause
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Clause
+open LeanQbe.T.Examples.Kissat.Spec.Limits
+
+/-- Small-footprint upstream specification table covering all external callees of `Src.Clause`. -/
+@[expose] public def deps : List SpecEntry :=
+  Arena.specs ++
+  [ ⟨"kissat_has_binary", [i64, i32, i32], [.bool], hasBinSpec, true⟩
+  , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
+  , ⟨"kissat_pop_watch", [i64, i32, i32], [], popWatchSpec, true⟩
+  , ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩
+  , ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩
+  , ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩ ]
+
+public theorem specs_sigs :
+    Clause.specs.map SpecEntry.sig = fns.map Fn.sig := by
+  decide
+
+public theorem specs_nodup :
+    (Clause.specs.map SpecEntry.name).Nodup := by
+  decide
+
+public theorem specs_noExit :
+    Clause.specs.all SpecEntry.noExit = true := rfl
+
+/-- Canonical upward-only segment certificate for `Kissat.Src.Clause`. -/
+public theorem cert : SegCert deps fns Clause.specs := by
+  intro Γ hDeps hRows
+  have hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec :=
+    SpecTable.has_at hDeps.left 1 rfl (by xfree)
+  have hExt := hDeps.right
+  have hHasBin : Γ.Has "kissat_has_binary" hasBinSpec :=
+    SpecTable.has_at hExt 0 rfl (by xfree)
+  have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
+    SpecTable.has_at hExt 1 rfl (by xfree)
+  have hPop : Γ.Has "kissat_pop_watch" popWatchSpec :=
+    SpecTable.has_at hExt 2 rfl (by xfree)
+  have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
+    SpecTable.has_at hExt 3 rfl (by xfree)
+  have hAss : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
+    SpecTable.has_at hExt 4 rfl (by xfree)
+  have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
+    SpecTable.has_at hExt 5 rfl (by xfree)
+  have hImpl : Γ.Has "kissat_new_binary_clause_impl" addBinSpec :=
+    SpecTable.has_at hRows 1 rfl (by xfree)
+  unfold fns Clause.specs
+  refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact SpecEntry.Impl.of (kissat_new_clause_wp Γ hAlloc hPush hPop hMark)
+  · exact SpecEntry.Impl.of (kissat_new_binary_clause_impl_wp Γ hHasBin hPush hAss hMark)
+  · exact SpecEntry.Impl.of (kissat_new_binary_clause_raw_wp Γ hPush hMark)
+  · exact SpecEntry.Impl.of (kissat_new_binary_clause_wp Γ hImpl)
+  · exact SpecEntry.Impl.of (kissat_assign_unit_wp Γ hBt hAss)
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨fns, Clause.specs, deps, specs_sigs, specs_noExit, cert⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Clause
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Float64
 
@@ -652,3 +755,207 @@ public theorem cert : SegCert ([] : List SpecEntry) Src.Float64.fns Spec.Float64
   ⟨Src.Float64.fns, Spec.Float64.specs, [], specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+open LeanQbe.T.Examples.Kissat.Src.Minimize
+open LeanQbe.T.Examples.Kissat.Spec.Minimize
+
+/-- Empty dependency table (`Src.Minimize` calls zero external functions). -/
+@[expose] public def deps : List SpecEntry := []
+
+public theorem specs_sigs :
+    Spec.Minimize.specs.map SpecEntry.sig = Src.Minimize.fns.map Fn.sig := by
+  decide
+
+public theorem specs_nodup :
+    (Spec.Minimize.specs.map SpecEntry.name).Nodup := by
+  decide
+
+public theorem specs_noExit :
+    Spec.Minimize.specs.all SpecEntry.noExit = true := rfl
+
+public theorem deps_nodup :
+    (deps.map SpecEntry.name).Nodup := by
+  decide
+
+/-- Top-level segmented soundness certificate for `Src.Minimize` (`6` functions, `0` deps). -/
+public theorem cert : SegCert deps Src.Minimize.fns Spec.Minimize.specs := by
+  intro Γ _ hOwn
+  have hMm : Γ.Has "kissat_minimize_mark" kissatMinimizeMarkSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hSort : Γ.Has "kissat_sort_deduced_clause" kissatSortDeducedClauseSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hDfs : Γ.Has "kissat_minimize_literal" kissatMinimizeLiteralSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hSL : Γ.Has "kissat_shrink_lower_literal" kissatShrinkLowerLiteralSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hSB : Γ.Has "kissat_shrink_block" kissatShrinkBlockSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  simp only [Src.Minimize.fns, Spec.Minimize.specs]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_minimize_mark_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sort_deduced_clause_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_minimize_literal_wp Γ hMm⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_lower_literal_wp Γ hMm hDfs⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_block_wp Γ hMm hSL⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_and_minimize_impl_wp Γ hSort hMm hSB hDfs⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Minimize.fns, Spec.Minimize.specs, deps, specs_sigs, specs_noExit, cert⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Minimize
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+open LeanQbe.T.Examples.Kissat.Src.Parse
+open LeanQbe.T.Examples.Kissat.Spec.Dimacs
+open LeanQbe.T.Examples.Kissat.Spec.Float64
+open LeanQbe.T.Examples.Kissat.Spec.Heap
+open LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Spec.Parse
+
+/-- Small-footprint upstream specification table covering all external callees of `Src.Parse`. -/
+@[expose] public def deps : List SpecEntry :=
+  Spec.Dimacs.specs ++ Spec.Float64.specs ++ Spec.Heap.specs ++
+    [ ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩
+    , ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩
+    , ⟨"kissat_new_clause", [i64, i32, i32, .bool], [i64], newClauseSpec, true⟩
+    , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateParseSpec, true⟩
+    , ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩ ]
+
+public theorem specs_sigs :
+    Spec.Parse.specs.map SpecEntry.sig = Src.Parse.fns.map Fn.sig := by
+  decide
+
+public theorem specs_nodup :
+    (Spec.Parse.specs.map SpecEntry.name).Nodup := by
+  decide
+
+public theorem specs_noExit :
+    Spec.Parse.specs.all SpecEntry.noExit = true := rfl
+
+public theorem cert : SegCert deps Src.Parse.fns Spec.Parse.specs := by
+  intro Γ hDeps hOwn
+  have hDm : Γ.Sat Spec.Dimacs.specs := by sat_proj hDeps
+  have hF64 : Γ.Sat Spec.Float64.specs := by sat_proj hDeps
+  have hHp : Γ.Sat Spec.Heap.specs := by sat_proj hDeps
+  have hExt := hDeps.right
+  have hInv : Γ.Has "f64u_inv_u64" Spec.Float64.f64uInvU64Spec :=
+    SpecTable.has_at hF64 7 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
+    SpecTable.has_at hF64 4 rfl (by xfree)
+  have hPush := SpecTable.has_at hHp 2 rfl (fun _ _ _ _ _ h => h)
+  have hNextLit : Γ.Has "kissat_next_lit" Spec.Dimacs.kissatNextLitSpec :=
+    SpecTable.has_at hDm 6 rfl (fun _ _ _ _ _ h => h)
+  have hSkip : Γ.Has "kissat_skip_clause" Spec.Dimacs.kissatSkipClauseSpec :=
+    SpecTable.has_at hDm 8 rfl (by xfree)
+  have hWs := SpecTable.has_at hDm 2 rfl (fun _ _ _ _ _ h => h)
+  have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
+    SpecTable.has_at hExt 0 rfl (by xfree)
+  have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
+    SpecTable.has_at hExt 1 rfl (by xfree)
+  have hNew : Γ.Has "kissat_new_clause" newClauseSpec :=
+    SpecTable.has_at hExt 2 rfl (by xfree)
+  have hProp : Γ.Has "kissat_search_propagate" searchPropagateParseSpec :=
+    SpecTable.has_at hExt 3 rfl (by xfree)
+  have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
+    SpecTable.has_at hExt 4 rfl (by xfree)
+  have hAct : Γ.Has "kissat_activate_literal" activateLiteralSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hClause : Γ.Has "kissat_parse_clause" parseClauseSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hTumble : Γ.Has "kissat_tumble_finish" tumbleFinishSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hBodyImpl : Γ.Has "kissat_parse_dimacs_body_impl" parseDimacsBodyImplSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  simp only [Src.Parse.fns, Spec.Parse.specs]
+  refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_activate_literal_wp Γ hInv hSub hPush hMark⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_parse_clause_wp Γ hNextLit hAct hAssign hNew⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_tumble_finish_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_parse_dimacs_body_impl_wp hSkip hWs hClause hTumble hProp hDefrag⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_parse_dimacs_body_wp hBodyImpl⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Parse.fns, Spec.Parse.specs, deps, specs_sigs, specs_noExit, cert⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Parse
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+open LeanQbe.T.Examples.Kissat.Src.Transitive
+open LeanQbe.T.Examples.Kissat.Spec.Transitive
+
+/-- Small-footprint upstream specification table covering all `8` external callees of
+`Src.Transitive`. -/
+@[expose] public def deps : List SpecEntry :=
+  [ ⟨"kissat_add_ticks", [i64, i64], [], Spec.Tiers.addTicksSpec, true⟩
+  , ⟨"kissat_remove_binary_watch", [i64, i32, i32], [],
+      removeBinWatchCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_assign_unit", [i64, i32], [.bool], assignUnitCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_backtrack", [i64, i64], [], backtrackCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_prioritize_binaries", [i64], [.bool], prioritizeBinariesCapCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_defrag_vectors", [i64], [], defragVectorsCtxSpec EmpCtx, true⟩
+  , ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩ ]
+
+public theorem specs_sigs :
+    Spec.Transitive.specs.map SpecEntry.sig = Src.Transitive.fns.map Fn.sig := by
+  decide
+
+public theorem specs_nodup :
+    (Spec.Transitive.specs.map SpecEntry.name).Nodup := by
+  decide
+
+public theorem specs_noExit :
+    Spec.Transitive.specs.all SpecEntry.noExit = true := rfl
+
+public theorem deps_nodup :
+    (deps.map SpecEntry.name).Nodup := by
+  decide
+
+/-- Top-level segmented soundness certificate for `Src.Transitive` (`4` functions, `8` deps). -/
+public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := by
+  intro Γ hDeps hOwn
+  have hTicks : Γ.Has "kissat_add_ticks" Spec.Tiers.addTicksSpec :=
+    SpecTable.has_at hDeps 0 rfl (by unfold Spec.Tiers.addTicksSpec; xfree)
+  have hDel : Γ.Has "kissat_remove_binary_watch" (removeBinWatchCtxSpec EmpCtx) :=
+    SpecTable.has_at hDeps 1 rfl (by unfold removeBinWatchCtxSpec; xfree)
+  have hAu : Γ.Has "kissat_assign_unit" (assignUnitCtxSpec EmpCtx) :=
+    SpecTable.has_at hDeps 2 rfl (by unfold assignUnitCtxSpec; xfree)
+  have hBt : Γ.Has "kissat_backtrack" (backtrackCtxSpec EmpCtx) :=
+    SpecTable.has_at hDeps 3 rfl (by unfold backtrackCtxSpec; xfree)
+  have hPri : Γ.Has "kissat_prioritize_binaries" (prioritizeBinariesCapCtxSpec EmpCtx) :=
+    SpecTable.has_at hDeps 4 rfl (by unfold prioritizeBinariesCapCtxSpec; xfree)
+  have hProp : Γ.Has "kissat_search_propagate" (searchPropagateCtxSpec EmpCtx) :=
+    SpecTable.has_at hDeps 5 rfl (by unfold searchPropagateCtxSpec; xfree)
+  have hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec EmpCtx) :=
+    SpecTable.has_at hDeps 6 rfl (by unfold defragVectorsCtxSpec; xfree)
+  have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
+    SpecTable.has_at hDeps 7 rfl (fun _ _ _ _ _ h => h)
+  have hLess : Γ.Has "kissat_transitive_less" transitiveLessSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hSort : Γ.Has "kissat_transitive_sort_candidates" transitiveSortCandidatesSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hLit : Γ.Has "kissat_transitive_reduce_literal" transitiveReduceLiteralSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  simp only [Src.Transitive.fns, Spec.Transitive.specs]
+  refine ⟨?_, ?_, ?_, ?_, trivial⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduce_literal_wp Γ hTicks hDel hAu⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_less_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_sort_candidates_wp Γ hLess⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_transitive_reduction_wp Γ hBt hPri hSort hLit hProp hDefrag hFlush⟩
+
+@[expose] public def subsysCert : SubsystemCert :=
+  ⟨Src.Transitive.fns, Spec.Transitive.specs, deps, specs_sigs, specs_noExit, cert⟩
+
+end LeanQbe.T.Examples.Kissat.Proofs.Transitive

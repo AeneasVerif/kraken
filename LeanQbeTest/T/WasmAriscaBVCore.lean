@@ -6,7 +6,7 @@ module
 
 import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 import Std.Tactic.BVDecide.Reflect
-import LeanQbe.T.Examples.Arisca.WasmFull.Proof
+import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 import LeanQbeTest.T.WasmAriscaBVBlast
 import Init.Data.BitVec.Bitblast
 meta import LeanQbeTest.T.Common.AxiomAudit

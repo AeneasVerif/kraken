@@ -231,7 +231,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Proofs.Backbone
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.FramedDeps
@@ -244,7 +243,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_binary_clauses_ba
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_count_watches
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_keep_backbone_candidates
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.kissat_schedule_backbone_candidates
-public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
@@ -255,7 +253,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_backtrack_after_
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_backtrack_without_updating_phases
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_update_target_and_best_phases
-public import LeanQbe.T.Examples.Kissat.Proofs.Bump
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.BumpAnalyzedHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.BumpPhase1
@@ -270,7 +267,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_reassign_queue_stamps
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_rescale_scores
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_rescale_scores_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_sort_bump_queue
-public import LeanQbe.T.Examples.Kissat.Proofs.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
@@ -280,7 +276,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_binary_clause_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_binary_clause_raw
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.kissat_new_clause
-public import LeanQbe.T.Examples.Kissat.Proofs.Collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
@@ -317,7 +312,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_sparse_collect_red
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_sparse_sweep_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_watch_large_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
-public import LeanQbe.T.Examples.Kissat.Proofs.Compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.ArenaInv
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.ArenaPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
@@ -351,7 +345,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_restartint
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_stable
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.BinHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopAttach
@@ -434,7 +427,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_u64_
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_unit_fold
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_worklist_extract
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_worklist_merge
-public import LeanQbe.T.Examples.Kissat.Proofs.Decide
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.kissat_decide
@@ -462,7 +454,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_deduce_first_uip_cl
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_large_on_the_fly_strengthen
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_on_the_fly_subsume
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.kissat_reset_analyzed
-public import LeanQbe.T.Examples.Kissat.Proofs.Definition
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1AnalyzeHelpers
@@ -504,7 +495,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_watc
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_pick_random
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition_dir
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates_dir
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.DenseUnitsHelpers
@@ -522,7 +512,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_opt
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_forward_mark_removed_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_mode
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_nosort
-public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_check_model
@@ -558,7 +547,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variab
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variables
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_lit
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_has_elim_candidates
-public import LeanQbe.T.Examples.Kissat.Proofs.Extend
 public import LeanQbe.T.Examples.Kissat.Proofs.Extend.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_extend
 public import LeanQbe.T.Examples.Kissat.Proofs.Extend.kissat_extend_stack
@@ -594,8 +582,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_scan_candida
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_steps_cap
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_try_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.kissat_factor_update_literal
-public import LeanQbe.T.Examples.Kissat.Proofs.Float64
-public import LeanQbe.T.Examples.Kissat.Proofs.Forward
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.CheckClauseHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
@@ -623,7 +609,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Full.AdaptersPropSearch
 public import LeanQbe.T.Examples.Kissat.Proofs.FullLeaf
 public import LeanQbe.T.Examples.Kissat.Proofs.FullNv
 public import LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
-public import LeanQbe.T.Examples.Kissat.Proofs.Gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Deps
@@ -644,7 +629,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_bubble_down
 public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_bubble_up
 public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_pop_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Proofs.Internal
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Tactics
@@ -742,7 +726,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RadixSortLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.RefLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
-public import LeanQbe.T.Examples.Kissat.Proofs.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_dec_clause_count
@@ -762,13 +745,11 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_sort_u32
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_swap_averages
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_tick_reluctant
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_update_smooth
-public import LeanQbe.T.Examples.Kissat.Proofs.Lucky
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_order
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_polar
 public import LeanQbe.T.Examples.Kissat.Proofs.Lucky.kissat_lucky_scan
-public import LeanQbe.T.Examples.Kissat.Proofs.Minimize
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinDfsSteps
@@ -785,7 +766,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_and_minimi
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
-public import LeanQbe.T.Examples.Kissat.Proofs.Parse
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.BodyHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.BodySteps
@@ -803,7 +783,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Parse.kissat_tumble_finish
 public import LeanQbe.T.Examples.Kissat.Proofs.PlainMode
 public import LeanQbe.T.Examples.Kissat.Proofs.PlainMode.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PlainMode.kissat_solve_bytes_cfg
-public import LeanQbe.T.Examples.Kissat.Proofs.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.CommonPhases
@@ -851,7 +830,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reduce_purge
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
-public import LeanQbe.T.Examples.Kissat.Proofs.Reorder
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.ImplHelpers
@@ -859,7 +837,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.ImplPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.kissat_reorder_sift
-public import LeanQbe.T.Examples.Kissat.Proofs.Restart
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.kissat_restart
@@ -878,7 +855,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_search
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_simplify
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_solve_bytes
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_solve_bytes_seeded
-public import LeanQbe.T.Examples.Kissat.Proofs.Substitute
+public import LeanQbe.T.Examples.Kissat.Proofs.SegCertBatch1
+public import LeanQbe.T.Examples.Kissat.Proofs.SegCertBatch2
+public import LeanQbe.T.Examples.Kissat.Proofs.SegCertBatch3
+public import LeanQbe.T.Examples.Kissat.Proofs.SegCertBatch4
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.RewriteArHelpers
@@ -894,7 +874,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_substitute_bina
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_substitute_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_substitute_eliminate_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_tarjan_pop_scc
-public import LeanQbe.T.Examples.Kissat.Proofs.Sweep
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesMerge
@@ -924,7 +903,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_are
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variables
-public import LeanQbe.T.Examples.Kissat.Proofs.Tiers
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Contracts
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_add_ticks
@@ -945,7 +923,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_sync_tier_limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_tiers_ensure_init
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_tiers_init
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_update_tier_limits
-public import LeanQbe.T.Examples.Kissat.Proofs.Transitive
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReduceLitBfs
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReduceLitInv
@@ -1031,7 +1008,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_pick_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_run
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_save_minimum
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_warmup
-public import LeanQbe.T.Examples.Kissat.Proofs.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.BinUnwatchHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts

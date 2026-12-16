@@ -8,8 +8,9 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Frontend.Hare.CompileSound
 public import LeanQbe.T.Frontend.Hare.Notation
-public import LeanQbe.T.Examples.HareCrypto.Sha256Bridge
-public import LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge
+public import LeanQbe.T.Examples.Crypto.Sha256.Proofs
+public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CoreProofs
+import LeanQbe.T.Examples.Crypto.ChaChaPoly.Proofs
 import LeanQbe.T.Frontend.Hare.Lemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -33,6 +34,73 @@ Arch-free (`0` X64/Arm64 imports, `<= std3`, file-disjoint from `Hare/*` and `Cr
 4. Verified Hare crypto wrappers (`<= 6` GPR args, `<= 2` ret regs, bounds checks, `defer` zero). -/
 set_option autoImplicit false
 set_option framecalc.check true
+
+
+/-! ## 0. Verified CT-Free `Sha256` & `ChaChaPoly` `ModuleOk` Bridges -/
+
+namespace LeanQbe.T.Examples.HareCrypto.Sha256Bridge
+
+open LeanQbe.T LeanQbe.T.Examples.Crypto.Sha256
+
+public abbrev sha256KBatchWords := Crypto.Sha256.kBatchWords
+
+public abbrev sha256LoadK8Spec := Crypto.Sha256.sha256LoadK8Spec
+
+public abbrev sha256CompressSpec := Crypto.Sha256.sha256CompressSpec
+
+public abbrev sha256Env := Crypto.Sha256.sha256Env
+
+/-- Functional `ModuleOk` over unmodified `Crypto.Sha256.Program.sha256Mod`. -/
+public theorem sha256Mod_ok : ModuleOk sha256Env sha256Mod :=
+  Crypto.Sha256.sha256_moduleOk
+
+end LeanQbe.T.Examples.HareCrypto.Sha256Bridge
+
+namespace LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge
+
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Examples.Crypto.ChaChaPoly
+
+private theorem eq_At_split2 {p : BitVec 64} {bs : List UInt8} (k : Nat) (hk : k ≤ bs.length)
+    (hle : bs.length ≤ 2 ^ 64) :
+    Eq (bs.At p) = (Eq ((bs.take k).At p) ⋆ Eq ((bs.drop k).At (p + BitVec.ofNat 64 k))) := by
+  conv => lhs; rw [← List.take_append_drop k bs]
+  rw [eq_append_At p _ _ (by rw [← List.length_append, List.take_append_drop]; exact hle),
+    List.length_take_of_le hk]
+
+public theorem eq_At_split3 {p : BitVec 64} {bs : List UInt8} (a b : Nat)
+    (hab : a + b ≤ bs.length) (hle : bs.length ≤ 2 ^ 64) :
+    Eq (bs.At p) = (Eq ((bs.take a).At p) ⋆
+      Eq (((bs.drop a).take b).At (p + BitVec.ofNat 64 a)) ⋆
+      Eq (((bs.drop a).drop b).At (p + BitVec.ofNat 64 (a + b)))) := by
+  rw [eq_At_split2 a (by omega) hle,
+    eq_At_split2 (p := p + BitVec.ofNat 64 a) b (by rw [List.length_drop]; omega)
+      (by rw [List.length_drop]; omega),
+    BitVec.add_assoc, ← BitVec.ofNat_add, ← sep_assoc]
+
+public theorem chacha20XorCore_wp : ∀ args m Q X, chacha20XorCoreSpec args m Q X →
+      Func.spec chaChaPolyEnv chacha20XorCoreBody args m Q X :=
+  Crypto.ChaChaPoly.chacha20XorCore_wp
+
+public theorem poly1305Mac_wp : ∀ args m Q X, poly1305MacEnvSpec args m Q X →
+      Func.spec chaChaPolyEnv poly1305MacBody args m Q X :=
+  Crypto.ChaChaPoly.poly1305Mac_wp
+
+public theorem chacha20Xor_wp : ∀ args m Q X, chacha20XorEnvSpec args m Q X →
+      Func.spec chaChaPolyEnv chacha20XorBody args m Q X :=
+  Crypto.ChaChaPoly.chacha20Xor_wp
+
+public theorem aeadSeal_wp : ∀ args m Q X, aeadSealEnvSpec args m Q X →
+      Func.spec chaChaPolyEnv aeadSealBody args m Q X :=
+  Crypto.ChaChaPoly.aeadSeal_wp
+
+public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
+      Func.spec chaChaPolyEnv aeadOpenBody args m Q X :=
+  Crypto.ChaChaPoly.aeadOpen_wp
+
+public theorem chaChaPolyMod_ok : ModuleOk chaChaPolyEnv chaChaPolyMod :=
+  Crypto.ChaChaPoly.chaChaPolyMod_ok
+
+end LeanQbe.T.Examples.HareCrypto.ChaChaPolyBridge
 
 /-! ## 1. Exit-Preserving Module Linking (`Module.linkExits` & `ModuleOk.linkExits`) -/
 namespace LeanQbe.T

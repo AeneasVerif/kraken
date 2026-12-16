@@ -7,8 +7,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.LratBytesSpec
-
+meta import LeanQbe.T.Examples.LratBytes.Spec.Prog
 /-!
 # Untrusted-Bytes LRAT Proof Checker (`LratBytes`) — Source & Pure Specification Audit
 

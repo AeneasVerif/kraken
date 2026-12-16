@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
+public import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.MainCertProof
