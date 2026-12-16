@@ -546,6 +546,166 @@ static void run_live_runtime_tests(const char *step_dir) {
         check("B4. Live x64_stats.xform_prod_calls telemetry > 0", ok, sbuf);
     }
 
+    /* B5. [P0-1] CSG DIFFERENCE pocket ([0,10]^3 \ [3,7]x[3,7]x[5,12], V=920, orient < 0 faces) */
+    {
+        BrepShell outer, cut, pocket;
+        brep_make_box_i64(&outer, 0, 0, 0, 10, 10, 10);
+        brep_make_box_i64(&cut, 3, 3, 5, 7, 7, 12);
+        BrepBoolWitness wit; brep_witness_init(&wit);
+        u64 brc = brep_boolean_exec(&ctx, &pocket, &wit, &outer, &cut, BREP_OP_DIFFERENCE);
+        brep_witness_free(&wit);
+        brep_shell_free(&outer); brep_shell_free(&cut);
+
+        u32 n_neg = 0u;
+        if (brc == BREP_OK) {
+            for (u32 fi = 0; fi < pocket.n_faces; fi++) {
+                if (pocket.faces[fi].orient < 0) n_neg++;
+            }
+        }
+        double vp = (brc == BREP_OK) ? brep_shell_exact_volume(&pocket) : 0.0;
+
+        u64 before = ctx.x64_stats.xform_prod_calls;
+        BrepShell qrot, m_xform, cay4, live_m;
+        memset(&qrot, 0, sizeof(qrot)); memset(&m_xform, 0, sizeof(m_xform));
+        memset(&cay4, 0, sizeof(cay4)); memset(&live_m, 0, sizeof(live_m));
+        u64 rq = (brc == BREP_OK)
+            ? brep_shell_rotate_cayley_quat(&ctx, &qrot, &pocket, 1, 1, 1, 1) : BREP_ERR_CERT_FAIL;
+        BrepXformMat3 mir_mat;
+        u64 rmm = leanqbe_brep_xform_make_mirror_plane(1, 1, 1, 15, &mir_mat);
+        u64 rmx = (brc == BREP_OK && rmm == BREP_OK)
+            ? brep_shell_transform_verified_xform(&ctx, &m_xform, &pocket, &mir_mat)
+            : BREP_ERR_CERT_FAIL;
+        BrepBigRat c_off[3], mp[3], mn[3];
+        for (int c = 0; c < 3; c++) { br_init(&c_off[c]); br_init(&mp[c]); br_init(&mn[c]); }
+        br_set_i64(&c_off[0], -20, 1);
+        br_set_i64(&mp[0], 15, 1);
+        br_set_i64(&mn[0], 1, 1); br_set_i64(&mn[1], 1, 1); br_set_i64(&mn[2], 1, 1);
+        u64 rc4 = (brc == BREP_OK)
+            ? brep_make_cayley_polar_array_z_rat(&ctx, &cay4, &pocket, c_off, 1, 2, 4u,
+                                                 BREP_ARRAY_ASSEMBLE_ONLY)
+            : BREP_ERR_CERT_FAIL;
+        u64 rlm = (brc == BREP_OK)
+            ? brep_make_mirror_plane_rat(&ctx, &live_m, &pocket, mp, mn, false,
+                                         BREP_ARRAY_ASSEMBLE_ONLY)
+            : BREP_ERR_CERT_FAIL;
+        u64 delta = ctx.x64_stats.xform_prod_calls - before;
+
+        double vq = (rq == BREP_OK) ? brep_shell_exact_volume(&qrot) : 0.0;
+        double vx = (rmx == BREP_OK) ? brep_shell_exact_volume(&m_xform) : 0.0;
+        double v4 = (rc4 == BREP_OK) ? brep_shell_exact_volume(&cay4) : 0.0;
+        double vl = (rlm == BREP_OK) ? brep_shell_exact_volume(&live_m) : 0.0;
+        bool ok = (brc == BREP_OK && n_neg > 0u && fabs(vp - 920.0) < 1e-9 &&
+                   rq == BREP_OK && rmx == BREP_OK && rc4 == BREP_OK && rlm == BREP_OK &&
+                   delta >= 8ULL && cay4.n_sheets == 4u &&
+                   fabs(vq - 920.0) < 1e-9 && fabs(vx - 920.0) < 1e-9 &&
+                   fabs(v4 - 3680.0) < 1e-9 && fabs(vl - 920.0) < 1e-9);
+        char det[160];
+        snprintf(det, sizeof(det), "negF=%u q=%.1f mx=%.1f c4=%.1f lm=%.1f calls=%llu",
+                 n_neg, vq, vx, v4, vl, (unsigned long long)delta);
+        check("B5. [P0-1] CSG DIFF pocket (orient<0) quat/mir/cay4/live", ok, det);
+        if (ok && mf && step_dir) {
+            char sp[512];
+            snprintf(sp, sizeof(sp), "%s/p6_1_csg_pocket_quat.step", step_dir);
+            if (brep_export_step_ap214(&qrot, sp, "P6_1_CsgPocketQuat") == BREP_OK) {
+                fprintf(mf, "%s  {\"name\":\"p6_1_csg_pocket_quat\",\"path\":\"%s\",\"expected_vol\":920.0,\"tol\":1e-6,\"expected_solids\":1}\n",
+                        mf_cnt++ ? ",\n" : "", sp);
+            }
+            snprintf(sp, sizeof(sp), "%s/p6_1_csg_pocket_mirror.step", step_dir);
+            if (brep_export_step_ap214(&live_m, sp, "P6_1_CsgPocketMirror") == BREP_OK) {
+                fprintf(mf, "%s  {\"name\":\"p6_1_csg_pocket_mirror\",\"path\":\"%s\",\"expected_vol\":920.0,\"tol\":1e-6,\"expected_solids\":1}\n",
+                        mf_cnt++ ? ",\n" : "", sp);
+            }
+            snprintf(sp, sizeof(sp), "%s/p6_1_csg_pocket_cayley4.step", step_dir);
+            if (brep_export_step_ap214(&cay4, sp, "P6_1_CsgPocketCay4") == BREP_OK) {
+                fprintf(mf, "%s  {\"name\":\"p6_1_csg_pocket_cayley4\",\"path\":\"%s\",\"expected_vol\":3680.0,\"tol\":1e-6,\"expected_solids\":4}\n",
+                        mf_cnt++ ? ",\n" : "", sp);
+            }
+        }
+        if (rq == BREP_OK) brep_shell_free(&qrot);
+        if (rmx == BREP_OK) brep_shell_free(&m_xform);
+        if (rc4 == BREP_OK) brep_shell_free(&cay4);
+        if (rlm == BREP_OK) brep_shell_free(&live_m);
+
+        /* B6. [P0-1] CSG pocket + through-hole (orient < 0 cavity face WITH hole loop, V=900, chi=0) */
+        BrepShell hcut, phole;
+        memset(&phole, 0, sizeof(phole));
+        brep_make_box_i64(&hcut, 4, 4, -2, 6, 6, 12);
+        BrepBoolWitness hwit; brep_witness_init(&hwit);
+        u64 hrc = (brc == BREP_OK)
+            ? brep_boolean_exec(&ctx, &phole, &hwit, &pocket, &hcut, BREP_OP_DIFFERENCE)
+            : BREP_ERR_CERT_FAIL;
+        brep_witness_free(&hwit);
+        brep_shell_free(&hcut);
+        if (brc == BREP_OK) brep_shell_free(&pocket);
+
+        u32 n_neg_hole = 0u;
+        if (hrc == BREP_OK) {
+            for (u32 fi = 0; fi < phole.n_faces; fi++) {
+                if (phole.faces[fi].orient < 0 && phole.faces[fi].n_loops >= 2u) n_neg_hole++;
+            }
+        }
+        double vph = (hrc == BREP_OK) ? brep_shell_exact_volume(&phole) : 0.0;
+
+        u64 before2 = ctx.x64_stats.xform_prod_calls;
+        BrepShell h_qrot, h_mx, h_cay3, h_lm;
+        memset(&h_qrot, 0, sizeof(h_qrot)); memset(&h_mx, 0, sizeof(h_mx));
+        memset(&h_cay3, 0, sizeof(h_cay3)); memset(&h_lm, 0, sizeof(h_lm));
+        u64 hrq = (hrc == BREP_OK)
+            ? brep_shell_rotate_cayley_quat(&ctx, &h_qrot, &phole, 1, 1, 1, 1) : BREP_ERR_CERT_FAIL;
+        u64 hrmx = (hrc == BREP_OK && rmm == BREP_OK)
+            ? brep_shell_transform_verified_xform(&ctx, &h_mx, &phole, &mir_mat)
+            : BREP_ERR_CERT_FAIL;
+        u64 hrc3 = (hrc == BREP_OK)
+            ? brep_make_cayley_polar_array_z_rat(&ctx, &h_cay3, &phole, c_off, 1, 1, 3u,
+                                                 BREP_ARRAY_ASSEMBLE_ONLY)
+            : BREP_ERR_CERT_FAIL;
+        u64 hrlm = (hrc == BREP_OK)
+            ? brep_make_mirror_plane_rat(&ctx, &h_lm, &phole, mp, mn, false,
+                                         BREP_ARRAY_ASSEMBLE_ONLY)
+            : BREP_ERR_CERT_FAIL;
+        u64 delta2 = ctx.x64_stats.xform_prod_calls - before2;
+
+        double hvq = (hrq == BREP_OK) ? brep_shell_exact_volume(&h_qrot) : 0.0;
+        double hvx = (hrmx == BREP_OK) ? brep_shell_exact_volume(&h_mx) : 0.0;
+        double hv3 = (hrc3 == BREP_OK) ? brep_shell_exact_volume(&h_cay3) : 0.0;
+        double hvl = (hrlm == BREP_OK) ? brep_shell_exact_volume(&h_lm) : 0.0;
+        bool hok = (hrc == BREP_OK && n_neg_hole > 0u && fabs(vph - 900.0) < 1e-9 &&
+                    hrq == BREP_OK && hrmx == BREP_OK && hrc3 == BREP_OK && hrlm == BREP_OK &&
+                    delta2 >= 8ULL && h_cay3.n_sheets == 3u &&
+                    h_qrot.n_sheets == 1u && h_qrot.sheets[0].euler_chi == 0 &&
+                    h_lm.n_sheets == 1u && h_lm.sheets[0].euler_chi == 0 &&
+                    fabs(hvq - 900.0) < 1e-9 && fabs(hvx - 900.0) < 1e-9 &&
+                    fabs(hv3 - 2700.0) < 1e-9 && fabs(hvl - 900.0) < 1e-9);
+        char det2[160];
+        snprintf(det2, sizeof(det2), "negHoleF=%u q=%.1f mx=%.1f c3=%.1f lm=%.1f calls=%llu",
+                 n_neg_hole, hvq, hvx, hv3, hvl, (unsigned long long)delta2);
+        check("B6. [P0-1] CSG pocket+hole (orient<0 hole) quat/mir/cay3/lm", hok, det2);
+        if (hok && mf && step_dir) {
+            char sp[512];
+            snprintf(sp, sizeof(sp), "%s/p6_1_csg_phole_quat.step", step_dir);
+            if (brep_export_step_ap214(&h_qrot, sp, "P6_1_CsgPHoleQuat") == BREP_OK) {
+                fprintf(mf, "%s  {\"name\":\"p6_1_csg_phole_quat\",\"path\":\"%s\",\"expected_vol\":900.0,\"tol\":1e-6,\"expected_solids\":1}\n",
+                        mf_cnt++ ? ",\n" : "", sp);
+            }
+            snprintf(sp, sizeof(sp), "%s/p6_1_csg_phole_mirror.step", step_dir);
+            if (brep_export_step_ap214(&h_lm, sp, "P6_1_CsgPHoleMirror") == BREP_OK) {
+                fprintf(mf, "%s  {\"name\":\"p6_1_csg_phole_mirror\",\"path\":\"%s\",\"expected_vol\":900.0,\"tol\":1e-6,\"expected_solids\":1}\n",
+                        mf_cnt++ ? ",\n" : "", sp);
+            }
+            snprintf(sp, sizeof(sp), "%s/p6_1_csg_phole_cayley3.step", step_dir);
+            if (brep_export_step_ap214(&h_cay3, sp, "P6_1_CsgPHoleCay3") == BREP_OK) {
+                fprintf(mf, "%s  {\"name\":\"p6_1_csg_phole_cayley3\",\"path\":\"%s\",\"expected_vol\":2700.0,\"tol\":1e-6,\"expected_solids\":3}\n",
+                        mf_cnt++ ? ",\n" : "", sp);
+            }
+        }
+        if (hrq == BREP_OK) brep_shell_free(&h_qrot);
+        if (hrmx == BREP_OK) brep_shell_free(&h_mx);
+        if (hrc3 == BREP_OK) brep_shell_free(&h_cay3);
+        if (hrlm == BREP_OK) brep_shell_free(&h_lm);
+        if (hrc == BREP_OK) brep_shell_free(&phole);
+        for (int c = 0; c < 3; c++) { br_clear(&c_off[c]); br_clear(&mp[c]); br_clear(&mn[c]); }
+    }
+
     if (mf) {
         fprintf(mf, "]\n");
         fclose(mf);

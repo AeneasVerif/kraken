@@ -3,8 +3,8 @@
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
  * Phase 6 Wave P6-1 Live Verified `NativeBRepXformProd` C11 Bridge
- * (`brep_xform_prod_live.inc`, included by `brep_profiles.c` right before
- * `brep_profiles_xform.inc`):
+ * (`brep_xform_prod_live.inc`, included by `brep_profiles.c` right after
+ * `brep_profiles_polar.inc`):
  *   - Dispatches eligible rational pure-planar rigid transforms, det = -1 mirrors,
  *     linear arrays, and Cayley / rational polar arrays LIVE through the kernel-verified
  *     SysV x86-64 `NativeBRepXformProd` machine-code producer (`11` exported symbols,
@@ -232,6 +232,32 @@ static void c11_xform_emit_he_copy(const BrepXformShellIn *src, BrepXformHe *dst
     }
 }
 
+static u64 c11_xform_check_verts_wf(const BrepXformVert *verts, u64 n_verts) {
+    if (n_verts > BREP_XFORM_MAX_COUNT) return BREP_ERR_CERT_FAIL;
+    for (u64 i = 0; i < n_verts; i++) {
+        if (((u64)verts[i].x + BREP_XFORM_COORD_BOUND_U) > BREP_XFORM_COORD_SPAN_U ||
+            ((u64)verts[i].y + BREP_XFORM_COORD_BOUND_U) > BREP_XFORM_COORD_SPAN_U ||
+            ((u64)verts[i].z + BREP_XFORM_COORD_BOUND_U) > BREP_XFORM_COORD_SPAN_U ||
+            verts[i].w != 1LL) return BREP_ERR_CERT_FAIL;
+    }
+    return BREP_OK;
+}
+
+static u64 c11_xform_check_planes_wf(const BrepXformPlane *planes, u64 n_faces, bool scaled) {
+    if (n_faces > BREP_XFORM_MAX_COUNT) return BREP_ERR_CERT_FAIL;
+    u64 db_u = scaled ? BREP_XFORM_PLANE_D26_BOUND_U : BREP_XFORM_PLANE_D38_BOUND_U;
+    u64 ds_u = scaled ? BREP_XFORM_PLANE_D26_SPAN_U  : BREP_XFORM_PLANE_D38_SPAN_U;
+    for (u64 i = 0; i < n_faces; i++) {
+        if (((u64)planes[i].a + BREP_XFORM_COORD_BOUND_U) > BREP_XFORM_COORD_SPAN_U ||
+            ((u64)planes[i].b + BREP_XFORM_COORD_BOUND_U) > BREP_XFORM_COORD_SPAN_U ||
+            ((u64)planes[i].c + BREP_XFORM_COORD_BOUND_U) > BREP_XFORM_COORD_SPAN_U ||
+            (((u64)planes[i].a | (u64)planes[i].b | (u64)planes[i].c) == 0ULL) ||
+            ((u64)planes[i].d + db_u) > ds_u ||
+            planes[i].scale != 1LL) return BREP_ERR_CERT_FAIL;
+    }
+    return BREP_OK;
+}
+
 static u64 c11_xform_produce_shell(const BrepXformShellIn *src, const BrepXformMat3 *mat,
                                    u64 instance_id, BrepXformShellOut *out) {
     u64 k = c11_xform_mat_det_sign(mat);
@@ -241,6 +267,10 @@ static u64 c11_xform_produce_shell(const BrepXformShellIn *src, const BrepXformM
         return BREP_ERR_CERT_FAIL;
     if (src->n_verts > out->cap_verts || src->n_faces > out->cap_faces || src->n_he > out->cap_he)
         return BREP_ERR_CAPACITY;
+    if (c11_xform_check_verts_wf(src->verts, src->n_verts) != BREP_OK)
+        return BREP_ERR_CERT_FAIL;
+    if (c11_xform_check_planes_wf(src->planes, src->n_faces, mat->s != 1LL) != BREP_OK)
+        return BREP_ERR_CERT_FAIL;
     u64 rv = c11_xform_apply_points(mat, src->verts, src->n_verts, out->verts, out->cap_verts);
     if (rv != BREP_OK) return rv;
     u64 rp = c11_xform_apply_planes(mat, src->planes, src->n_faces, out->planes,
@@ -324,9 +354,15 @@ static u64 c11_xform_produce_polar_array(const BrepXformShellIn *src, const Brep
         th > BREP_XFORM_MAX_COUNT || te > BREP_XFORM_MAX_COUNT ||
         tv > out->cap_verts || tf > out->cap_faces || th > out->cap_he)
         return BREP_ERR_CAPACITY;
+    bool any_scaled = false;
     for (u64 k = 0; k < n_copies; k++) {
         if (c11_xform_mat_det_sign(&mats[k]) != 1ULL) return BREP_ERR_CERT_FAIL;
+        if (mats[k].s != 1LL) any_scaled = true;
     }
+    if (c11_xform_check_verts_wf(src->verts, src->n_verts) != BREP_OK)
+        return BREP_ERR_CERT_FAIL;
+    if (c11_xform_check_planes_wf(src->planes, src->n_faces, any_scaled) != BREP_OK)
+        return BREP_ERR_CERT_FAIL;
     for (u64 k = 0; k < n_copies; k++) {
         u64 rv = c11_xform_apply_points(&mats[k], src->verts, src->n_verts,
                                         &out->verts[k*src->n_verts], src->n_verts);
@@ -689,7 +725,7 @@ static bool xform_extract_planar_shell(BrepCtx *ctx, const BrepShell *src, u64 m
                   xform_nfe_to_rat(&src->nf, &ss->e2.z, &e2[2]);
         if (ok) {
             prof_br_vec3_cross(nrm, e1, e2);
-            if (sf->orient < 0) {
+            if ((ss->orient * sf->orient) < 0) {
                 for (int c = 0; c < 3; c++) prof_br_neg(&nrm[c], &nrm[c]);
             }
             u64 nlcm = 1ULL;
@@ -902,13 +938,29 @@ static bool xform_rebuild_planar_copy(BrepShell *out, const BrepShell *src,
             cyc_u[n_cyc] = us; cyc_v[n_cyc] = vs; cyc_len[n_cyc] = len;
             cyc_sgn[n_cyc] = prof_br_sgn(&area);
             br_clear(&area); br_clear(&t1); br_clear(&t2); br_clear(&diff);
+            /* If (ss->orient * sf->orient) < 0 (e.g. CSG DIFFERENCE cavity faces), half-edges
+             * traverse UV loops reversed relative to (ds->e1, ds->e2); restore outer-CCW / hole-CW
+             * orientation required by BrepUvLoop before outer/hole classification. */
+            if ((src->surfs[sf->surf_id].orient * sf->orient) < 0) {
+                BrepBigRat tmp_r;
+                br_init(&tmp_r);
+                for (u32 a = 0u, b = len - 1u; a < b; a++, b--) {
+                    br_copy(&tmp_r, &us[a]); br_copy(&us[a], &us[b]); br_copy(&us[b], &tmp_r);
+                    br_copy(&tmp_r, &vs[a]); br_copy(&vs[a], &vs[b]); br_copy(&vs[b], &tmp_r);
+                }
+                br_clear(&tmp_r);
+                cyc_sgn[n_cyc] = -cyc_sgn[n_cyc];
+            }
             if (cyc_sgn[n_cyc] == 0) build_ok = false;
             n_cyc++;
         }
-        /* Emit outer CCW cycle first (loops[0]), then CW hole cycles! */
+        /* Emit unique outer CCW cycle first (loops[0]), then CW hole cycles; fail closed on >1 CCW! */
         u32 outer_idx = UINT32_MAX;
         for (u32 c = 0; c < n_cyc; c++) {
-            if (cyc_sgn[c] > 0) { outer_idx = c; break; }
+            if (cyc_sgn[c] > 0) {
+                if (outer_idx != UINT32_MAX) { build_ok = false; break; }
+                outer_idx = c;
+            }
         }
         if (outer_idx == UINT32_MAX) build_ok = false;
         for (u32 pass = 0; pass < 2u && build_ok; pass++) {
@@ -1085,7 +1137,12 @@ static bool xform_try_live_linear_array(BrepCtx *ctx, BrepShell *out, const Brep
     if (!s_ok) { xform_extract_free(&ex); return false; }
 
     u64 tv = (u64)count * ex.sh_in.n_verts, tf = (u64)count * ex.sh_in.n_faces;
-    u64 th = (u64)count * ex.sh_in.n_he;
+    u64 th = (u64)count * ex.sh_in.n_he, te = (u64)count * ex.sh_in.n_edges;
+    if (tv > BREP_XFORM_MAX_COUNT || tf > BREP_XFORM_MAX_COUNT ||
+        th > BREP_XFORM_MAX_COUNT || te > BREP_XFORM_MAX_COUNT) {
+        xform_extract_free(&ex);
+        return false;
+    }
     BrepXformVert *ov = (BrepXformVert *)prof_xcalloc(tv, sizeof(BrepXformVert));
     BrepXformPlane *op = (BrepXformPlane *)prof_xcalloc(tf, sizeof(BrepXformPlane));
     BrepXformHe *oh = (BrepXformHe *)prof_xcalloc(th, sizeof(BrepXformHe));
@@ -1248,7 +1305,13 @@ static bool xform_try_live_polar_array(BrepCtx *ctx, BrepShell *out, const BrepS
     if (!mats_ok) { free(mats); xform_extract_free(&ex); return false; }
 
     u64 tv = (u64)count * ex.sh_in.n_verts, tf = (u64)count * ex.sh_in.n_faces;
-    u64 th = (u64)count * ex.sh_in.n_he;
+    u64 th = (u64)count * ex.sh_in.n_he, te = (u64)count * ex.sh_in.n_edges;
+    if (tv > BREP_XFORM_MAX_COUNT || tf > BREP_XFORM_MAX_COUNT ||
+        th > BREP_XFORM_MAX_COUNT || te > BREP_XFORM_MAX_COUNT) {
+        free(mats);
+        xform_extract_free(&ex);
+        return false;
+    }
     BrepXformVert *ov = (BrepXformVert *)prof_xcalloc(tv, sizeof(BrepXformVert));
     BrepXformPlane *op = (BrepXformPlane *)prof_xcalloc(tf, sizeof(BrepXformPlane));
     BrepXformHe *oh = (BrepXformHe *)prof_xcalloc(th, sizeof(BrepXformHe));
@@ -1325,7 +1388,13 @@ u64 brep_make_cayley_polar_array_z_rat(BrepCtx *ctx, BrepShell *out, const BrepS
     }
     if (rc != BREP_OK) { free(mats); xform_extract_free(&ex); return rc; }
     u64 tv = (u64)count * ex.sh_in.n_verts, tf = (u64)count * ex.sh_in.n_faces;
-    u64 th = (u64)count * ex.sh_in.n_he;
+    u64 th = (u64)count * ex.sh_in.n_he, te = (u64)count * ex.sh_in.n_edges;
+    if (tv > BREP_XFORM_MAX_COUNT || tf > BREP_XFORM_MAX_COUNT ||
+        th > BREP_XFORM_MAX_COUNT || te > BREP_XFORM_MAX_COUNT) {
+        free(mats);
+        xform_extract_free(&ex);
+        return BREP_ERR_CAPACITY;
+    }
     BrepXformVert *ov = (BrepXformVert *)prof_xcalloc(tv, sizeof(BrepXformVert));
     BrepXformPlane *op = (BrepXformPlane *)prof_xcalloc(tf, sizeof(BrepXformPlane));
     BrepXformHe *oh = (BrepXformHe *)prof_xcalloc(th, sizeof(BrepXformHe));
