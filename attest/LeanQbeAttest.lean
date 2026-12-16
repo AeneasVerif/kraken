@@ -3,21 +3,23 @@ module
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Image
 public import LeanQbe.T.Native.InterpCodec
+public import LeanQbe.T.Native.Qbe3WpElab
 public meta import Lean
 public meta import LeanQbeNative
 public meta import LeanQbe.T.Native.Std3GuardElab
 public meta import LeanQbe.T.Native.ExecConfig
+public meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
-# The Attestation Hook (`LeanQbeAttest`: `runAttested`, `runExec`, `runExecBatch`, `probeExec`)
+# Zero-Axiom Attestation Hook (`LeanQbeAttest`: `runAttested`, `runExec`, `probeExec`)
 
-The only code in the tree that mints observation axioms (`1` `.axiomDecl` site). Exposes:
+Zero minted axioms (`0` custom-axiom sites, strictly `<= std3`!). Exposes:
 - `runExec` / `runExecBatch`: mechanism-agnostic attested execution (`.auto`, `.nativeOnly`,
-  `.interpOnly`, `.kernelOnly`) returning `ExecResult × Proof(proc.post ...)`; `runExecBatch`
-  hoists verification and `Code.load` once, runs independent calls concurrently via `runParallelIO`,
-  and mints narrow observation axioms sequentially in `MetaM`.
+  `.interpOnly`, `.kernelOnly`) returning `ExecResult × Proof(proc.post ...)`; attested runs emit
+  `0`-axiom `NativeProc.post_of_returns` proofs via `evalQbe3Wp` + `Eq.refl` (evaluated natively
+  by the in-kernel PHOAS JIT hook in `LeanKernel`), verified by `Std3Guard` before returning.
 - `probeExec` / `probeExecBatch`: unattested `0`-axiom companions with dynamic scratch reads.
-- `runAttested` / `runAttestedWith`: backward-compatible native JIT attestation wrappers.
+- `runAttested` / `runAttestedWith`: realization-gated entry points (`0` axioms).
 
 Fail-closed under `.auto`: any security, `Std3Guard`, pin-origin, `isDefEq`, `exported`,
 `CodeImage.ofNat`, or architecture error rejects immediately without falling back.
@@ -84,9 +86,9 @@ private def loadFlatOnce (n : Nat) : IO (Option FlatModule) := loadedFlat.atomic
   if let some p := (← get).find? (·.1 == n) then return some p.2
   (decodeFlatModule n).mapM fun fm => modify (·.push (n, fm)) *> pure fm
 
-private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (proc : Expr)
-    (real? : Option Expr) (batch : Array (Array ByteArray)) (rs? : Option ProbeSlices)
-    (cfg : ExecConfig) : MetaM (Array (ExecResult × Expr)) := do
+private def runCoreBatch (pinOf : Arch → MetaM Name) (proc : Expr) (real? : Option Expr)
+    (batch : Array (Array ByteArray)) (rs? : Option ProbeSlices) (cfg : ExecConfig) :
+    MetaM (Array (ExecResult × Expr)) := do
   let ((pol, fuel, jobs), env, proc) :=
     (← resolveExecOpts cfg, (← getEnv).setExporting false, ← instantiateMVars proc)
   if Lean.debug.skipKernelTC.get (← getOptions) then
@@ -107,71 +109,72 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (kind? : Option Name) (pr
   for inputs in batch do
     let (bsE, insE) ← mkInputsExpr inputs; let hdom ← kDomCheckWith env proc abiE bsE insE lenOnly
     sess ← ensureStd3ClosedOfTypeIn sess hdom (← mkEq (mkApp domE insE) (mkConst ``Bool.true))
-    encs := encs.push (bsE, insE, hdom)
-  if real?.isNone && pol == .kernelOnly then return ← encs.mapM fun (bE, iE, _) => do
+    encs := encs.push (inputs, bsE, insE, hdom)
+  if real?.isNone && pol == .kernelOnly then return ← encs.mapM fun (_, bE, iE, _) => do
     let (r, oE, p) ← mkKernelExec env proc unit abiE bE iE lenOnly fuel
     ensureStd3ClosedOfTypeIn sess p (mkApp3 (mkConst ``NativeProc.post) proc iE oE) *> pure (r, p)
   let nat? ← match ← kSelectNativeCand env uc pol (hostArch?.map toNArch) real? cfg.realizations,
       hostArch? with
     | some r, some a =>
-      let (pin, img, hfn, t, e) ← verifyReal pinOf a env sess uc fn unit fnE r
-      match ← loadNatOnce a t with
-      | .ok c => pure (some (c, a, e, pin, r, img, hfn))
-      | .error m => if real?.isNone && pol == .auto then pure none else throwError "{m}"
+      let (_, _, _, t, e) ← verifyReal pinOf a env sess uc fn unit fnE r
+      if rs?.isSome then match ← loadNatOnce a t with
+        | .ok c => pure (some (some c, a, e))
+        | .error m => if real?.isNone && pol == .auto then pure none else throwError "{m}"
+      else pure (some (none, a, e))
     | _, _ => pure none
-  let (results, ir?) ← match nat? with
-    | some (c, a, e, pin, r, img, hfn) =>
-      (·, Sum.inl (pin, r, img, hfn)) <$> runParallelIO jobs (batch.map fun ins => do
-        let a' := abi.args.map fun
-          | .imm v => .imm v | .ptr i => .ptr i | .len i => .len i
-          | .scratchPtr j => .ptr (ins.size + j) | .scratchLen j => .len (ins.size + j)
-        let o ← c.run e (ins.map (Buf.mk · 0) ++ abi.scratch.map (Buf.mk .empty ·)) a'
-          (rs.map fun (j, o, l) => (ins.size + j, o, l))
-        return { rc := o.rc, outputs := o.outputs, mechanism := .native (toNArch a) })
+  if let some _ := rs? then
+    let results ← match nat? with
+      | some (some c, a, e) => runParallelIO jobs (batch.map fun ins => do
+          let a' := abi.args.map fun
+            | .imm v => .imm v | .ptr i => .ptr i | .len i => .len i
+            | .scratchPtr j => .ptr (ins.size + j) | .scratchLen j => .len (ins.size + j)
+          let o ← c.run e (ins.map (Buf.mk · 0) ++ abi.scratch.map (Buf.mk .empty ·)) a'
+            (rs.map fun (j, o, l) => (ins.size + j, o, l))
+          return { rc := o.rc, outputs := o.outputs, mechanism := .native (toNArch a) })
+      | _ =>
+        if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
+        let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
+        let (fnNatE, _) := (mkApp2 (mkConst ``InterpRealization.flatNat) unit irE,
+          ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit]))
+        let some fm ← loadFlatOnce (← kNatLit env fnNatE) | throwError "attest: bad FlatModule"
+        runParallelIO jobs (batch.map fun i => match interpFlatProbeBA fm fn abi i rs fuel with
+          | .ok rc o => pure { rc, outputs := o, mechanism := .interp }
+          | .outOfFuel => throw (.userError s!"attest: interpreter ran out of fuel ({fuel})")
+          | _ => throw (.userError "attest: verified interpreter error"))
+    return results.map (·, mkConst ``True.intro)
+  let mech ← match nat? with
+    | some (_, a, _) => pure (.native (toNArch a))
     | none =>
       if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
-      let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
-      let (fnNatE, _) := (mkApp2 (mkConst ``InterpRealization.flatNat) unit irE,
-        ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit]))
-      let some fm ← loadFlatOnce (← kNatLit env fnNatE) | throwError "attest: bad FlatModule"
-      (·, Sum.inr (irE, fnNatE)) <$> runParallelIO jobs (batch.map fun i => match rs?.elim
-          (interpFlatCallBA fm fn abi i fuel) (interpFlatProbeBA fm fn abi i · fuel) with
-        | .ok rc o => pure { rc, outputs := o, mechanism := .interp }
-        | .outOfFuel => throw (.userError s!"attest: interpreter ran out of fuel ({fuel})")
-        | _ => throw (.userError "attest: verified interpreter error"))
-  unless results.size == encs.size do throwError "attest: batch result size mismatch"
-  if rs?.isSome then return results.map (·, mkConst ``True.intro)
-  encs.zip results |>.mapM fun ((_, insE, hdom), res) => do
-    let (obsE, fLit) := (← mkObsExpr res.rc res.outputs, mkNatLit fuel)
-    let (ty, retPrf) := ir?.elim
-      (fun (p, r, im, h) => (mkApp6 (mkConst ``CodeImage.Returns) im (mkConst p) fnE abiE insE obsE,
-        mkApp8 (mkConst ``Realization.returns) (mkConst p) proc r h insE obsE hdom))
-      fun (irE, fnN) => (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult)
-          (mkApp5 (mkConst ``interpFlatNatResult) fnN fnE abiE insE fLit)
-          (mkApp (mkConst ``InterpCallResult.ok) obsE),
-        mkApp7 (mkConst ``InterpRealization.returns) proc irE insE fLit obsE hdom)
-    let ax ← mkAuxDeclName <| kind?.getD
-      (if res.mechanism matches .native _ then `_native_obs else `_interp_obs)
-    addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
-    return (res, mkApp4 (mkConst ``NativeProc.post_of_returns) proc insE obsE (retPrf (mkConst ax)))
+      if let some irC := findInterpRealization? env uc cfg.interpRealizations then
+        let _ ← ensureStd3ClosedOfTypeIn sess (mkConst irC) (← mkAppM ``InterpRealization #[unit])
+      pure .interp
+  let prep0 ← prepareQbe3Batch proc unit modE uc fn abi batch[0]!.size
+  encs.mapM fun (ins, bsE, insE, hdom) => do
+    let prep ← if ins.size == prep0.numIns then pure prep0
+      else prepareQbe3Batch proc unit modE uc fn abi ins.size
+    let (res, prf) ← runQbe3Item prep ins bsE insE hdom mech
+    let obsE ← mkObsExpr res.rc res.outputs
+    ensureStd3ClosedOfTypeIn sess prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE) *>
+      pure (res, prf)
 
 private def mkRR : ExecResult × Expr → RunResult × Expr | (r, h) => (⟨r.rc, r.outputs⟩, h)
-/-- Mechanism-agnostic attested batch execution of verified `proc : NativeProc` in parallel. -/
-def runExecBatch (p) (b) (c : ExecConfig := {}) := runCoreBatch prodPin none p none b none c
+/-- Mechanism-agnostic attested batch execution of verified `proc : NativeProc` (`0` axioms). -/
+def runExecBatch (p) (b) (c : ExecConfig := {}) := runCoreBatch prodPin p none b none c
 /-- Unattested `0`-axiom batch companion for parallel Stage-1 search/CEGAR with scratch reads. -/
 def probeExecBatch (p) (b) (rs : ProbeSlices := #[]) (c : ExecConfig := {}) :=
-  (·.map (·.1)) <$> runCoreBatch prodPin none p none b (some rs) c
-/-- Mechanism-agnostic attested execution of verified `proc : NativeProc` on `inputs`. -/
+  (·.map (·.1)) <$> runCoreBatch prodPin p none b (some rs) c
+/-- Mechanism-agnostic attested execution of verified `proc : NativeProc` (`0` axioms). -/
 def runExec (p) (i) (c : ExecConfig := {}) := (·[0]!) <$> runExecBatch p #[i] c
 /-- Unattested `0`-axiom companion for Stage-1 search/CEGAR with dynamic scratch read slices. -/
 def probeExec (p) (i) (rs : ProbeSlices := #[]) (c : ExecConfig := {}) :=
   (·[0]!) <$> probeExecBatch p #[i] rs c
-/-- Run `proc : NativeProc` natively through `real : Realization <pinned> proc.unit`. -/
+/-- Run `proc : NativeProc` gated by `real : Realization <pinned> proc.unit` (`0` axioms). -/
 def runAttested (p r : Expr) (i : Array ByteArray) :=
-  (mkRR ·[0]!) <$> runCoreBatch prodPin (some `_native_obs) p (some r) #[i] none {}
-/-- Test-only explicit pin table entry (`attest/Test/` only); mints `_native_obs_unpinned`. -/
+  (mkRR ·[0]!) <$> runCoreBatch prodPin p (some r) #[i] none {}
+/-- Test-only explicit pin table entry (`attest/Test/` only; `0` minted axioms). -/
 def runAttestedWith (pins : Arch → Option Name) (p r : Expr) (i : Array ByteArray) :=
   (mkRR ·[0]!) <$> runCoreBatch (fun a => (pins a).elim (throwError "attest: no pinned semantics")
-    pure) (some `_native_obs_unpinned) p (some r) #[i] none {}
+    pure) p (some r) #[i] none {}
 end
 end LeanQbe.Attest

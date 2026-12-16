@@ -161,34 +161,21 @@ def axiomCount (env : Environment) : Nat :=
 
 def checkInterpAxioms (thm : Name) : CoreM Unit := do
   let axs ← collectAxioms thm
-  let isInterp (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
-  let isNative (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1
-  unless axs.any isInterp do throwError "{thm}: expected an `_interp_obs` axiom, got {axs}"
-  if axs.any isNative then throwError "{thm}: unexpected `_native_obs` axiom in {axs}"
   for ax in axs do
-    if isInterp ax then
-      let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
-      let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
-        | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
-      unless ci.isAxiom && lhs.getAppFn.isConstOf ``interpFlatNatResult do
-        throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
-    else unless Std3Guard.allowedStd3Axioms.contains ax do
-      throwError "{thm}: disallowed axiom {ax}"
+    unless Std3Guard.allowedStd3Axioms.contains ax do
+      throwError "{thm}: disallowed axiom outside std3: {ax} (all: {axs})"
 
 run_meta do
   unless (← loadedImages) == 0 do throwError "expected 0 loadedImages before `.interpOnly` tests"
-  let f0 ← loadedFlatModules
-  unless f0 == 1 do throwError "expected 1 cached Collatz FlatModule from tactics, got {f0}"
+  let axStart := axiomCount (← getEnv)
 
-  -- Collatz(837799) via `.interpOnly` (`encodeModuleToNat` — cache hit from tactics above)
+  -- Collatz(837799) via `.interpOnly` (`0` axioms via `evalQbe3Wp`)
   let (rCol, hCol) ← runExec (mkConst ``collatz837799Proc) #[] { policy := some .interpOnly }
   unless rCol.mechanism == .interp && rCol.rc == 1 && rCol.outputs.isEmpty do
     throwError "Collatz interpOnly unexpected result: rc={rCol.rc}"
   Meta.check hCol
-  let f1 ← loadedFlatModules
-  unless f1 == f0 do throwError "expected loadedFlatModules cache hit={f0}, got {f1}"
 
-  -- LratBytes via `.interpOnly` (`encodeModuleToNat`): RUP accept, reject, RAT accept (cached)
+  -- LratBytes via `.interpOnly` (`0` axioms): RUP accept, reject, RAT accept
   let lratBA (a b : List UInt8) : Array ByteArray := #[bytes a, bytes b]
   let (rL1, hL1) ← runExec (mkConst ``lratProc512) (lratBA nvDimacsBytes nvLratAcceptBytes)
     { policy := some .interpOnly }
@@ -205,10 +192,8 @@ run_meta do
   unless rL3.mechanism == .interp && rL3.rc == 1 do
     throwError "LratBytes RAT accept (.auto fallback) unexpected rc={rL3.rc}"
   Meta.check hL3
-  let f2 ← loadedFlatModules
-  unless f2 == f0 + 1 do throwError "LratBytes calls must share one FlatModule cache entry"
 
-  -- Curve25519Limbs: all 3 entry points share ONE `FlatModule` cache entry (`encodeModuleToNat`)
+  -- Curve25519Limbs: all 3 entry points (`0` axioms via wrapped `evalQbe3Wp`)
   let insC := curveInputs curveA curveB
   let (rMul, hMul) ← runExec (mkConst ``Curve25519Limbs.mul4x4Proc) insC
     { policy := some .interpOnly }
@@ -238,8 +223,8 @@ run_meta do
     throwError "Curve25519 subMod25519 arithmetic mismatch"
   Meta.check hSub
 
-  let f3 ← loadedFlatModules
-  unless f3 == f0 + 2 do throwError "3 Curve25519 entry points must share 1 FlatModule cache entry"
+  unless axiomCount (← getEnv) == axStart do
+    throwError "CRITICAL: runExec minted an axiom in positive suite"
   unless (← loadedImages) == 0 do throwError "CRITICAL: native Code.load called in interp suite"
 
   -- Axiom audits on proven theorems above
@@ -282,17 +267,12 @@ run_meta do
   unless rColIR.mechanism == .interp && rColIR.rc == 1 do
     throwError "cfg.interpRealizations collatzInterpReal unexpected result"
   Meta.check hColIR
-  -- Both calls minted 1 `_interp_obs` axiom each (`+2`) with narrowed `interpFlatNatResult` type
-  unless axiomCount (← getEnv) == axBefore + 2 do
-    throwError "expected 2 minted axioms from `@[interp_realization]` calls"
+  -- Both calls minted 0 axioms (`<= std3`)
+  unless axiomCount (← getEnv) == axBefore do
+    throwError "expected 0 minted axioms from `@[interp_realization]` calls"
   for prf in [hFast, hColIR] do
-    let ax? := prf.getUsedConstants.find? fun n => (n.toString.splitOn "_interp_obs").length > 1
-    let some ax := ax? | throwError "missing `_interp_obs` constant in proof"
-    let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
-    let (``Eq, #[_, lhs, _]) := ci.type.getAppFnArgs
-      | throwError "{ax}: expected Eq interp observation axiom, got {ci.type}"
-    unless ci.isAxiom && lhs.getAppFn.isConstOf ``interpFlatNatResult do
-      throwError "{ax}: expected interpFlatNatResult LHS, got {lhs}"
+    if prf.getUsedConstants.any fun n => (n.toString.splitOn "_interp_obs").length > 1 then
+      throwError "unexpected `_interp_obs` constant in zero-axiom proof"
 
   -- `probeExec` (`0` axioms minted!) with dynamic scratch slices under `.interpOnly`, `.auto`,
   -- and `.kernelOnly`
@@ -452,9 +432,11 @@ run_meta do
       unless (← loadedFlatModules) == fBefore do
         throwError "{lbl}: CRITICAL: loadedFlatModules changed on fail-closed native error"
 
-  -- 7. `outOfFuel` (`interpFuel := some 5` on `Collatz(837799)`) throws with 0 minted axioms
+  -- 7. `outOfFuel` (`interpFuel := some 5` on `Collatz(837799)` probe) throws with 0 axioms
   expectRejectExec count "outOfFuel" "ran out of fuel" <|
-    runExec (mkConst ``collatz837799Proc) #[] { policy := some .interpOnly, interpFuel := some 5 }
+    (·, mkConst ``True.intro) <$>
+      probeExec (mkConst ``collatz837799Proc) #[] #[]
+        { policy := some .interpOnly, interpFuel := some 5 }
 
   -- Extra edge gates: `.nativeOnly` without Realization, invalid policy option, bad probe slice
   expectRejectExec count "nativeOnly missing realization" "no Realization" <|

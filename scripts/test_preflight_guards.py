@@ -1255,7 +1255,7 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
         chk_src = (REPO_ROOT / "native" / "check.sh").read_text(encoding="utf-8")
         hook = (
             "module\npublic meta import Lean\npublic meta import LeanQbeNative\n"
-            "meta def runAttestedWith : Nat := 0\nmeta def mint : Nat := addDecl (.axiomDecl 0)\n"
+            "meta def runAttestedWith : Nat := 0\n"
         )
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
