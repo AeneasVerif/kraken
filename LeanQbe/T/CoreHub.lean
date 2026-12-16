@@ -226,6 +226,7 @@ public import LeanQbe.T.IfOptLemmas
 public import LeanQbe.T.IfOptLemmas0
 public import LeanQbe.T.IfOptLemmas1
 public import LeanQbe.T.IfOptLemmas2
+public import LeanQbe.T.IfOptLemmasBase
 public import LeanQbe.T.Inline
 public import LeanQbe.T.InlineLemmas
 public import LeanQbe.T.InlinePlan
@@ -601,6 +602,7 @@ public import LeanQbe.T.RegaRemat
 public import LeanQbe.T.RegaShuffle
 public import LeanQbe.T.RegaStack
 public import LeanQbe.T.RegaStackLemmas
+public import LeanQbe.T.RegaStackLemmasBase
 public import LeanQbe.T.RegaW62
 public import LeanQbe.T.RegaW62Lemmas
 public import LeanQbe.T.RegaW62Lemmas2
