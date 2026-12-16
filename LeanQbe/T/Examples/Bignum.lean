@@ -170,17 +170,18 @@ theorem load4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem
     {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs}
     (hm : (array64 p [x0, x1, x2, x3] ⋆ R) m) (hk : wp Γ Q X (k x0 x1 x2 x3) m) :
     wp Γ Q X (load4K p k) m := by
-  unfold load4K; wp_unfold
-  exact ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm, x1, by
-    simpa using loadVal_array64 (i := 1) (by simp) hm, x2, by
-    simpa using loadVal_array64 (i := 2) (by simp) hm, x3, by
-    simpa using loadVal_array64 (i := 3) (by simp) hm, hk⟩
+  unfold load4K; simp only [wp_let_add_eq, wp_load, lift2, Arg.val_var, Arg.val_imm]
+  exact ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm,
+    x1, by simpa using loadVal_array64 (i := 1) (by simp) hm,
+    x2, by simpa using loadVal_array64 (i := 2) (by simp) hm,
+    x3, by simpa using loadVal_array64 (i := 3) (by simp) hm, hk⟩
 theorem store4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {old : List (BitVec 64)} {x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
     {k : Expr Val Cont rs} (hlen : old.length = 4) (hm : (array64 p old ⋆ R) m)
     (hk : ∀ m', (array64 p [x0, x1, x2, x3] ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (store4K p x0 x1 x2 x3 k) m := by
-  obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_eq hlen; unfold store4K; wp_unfold
+  obtain ⟨o0, o1, o2, o3, rfl⟩ := list4_eq hlen
+  unfold store4K; simp only [wp_let_add_eq, wp_store, lift2, Arg.val_var, Arg.val_imm]
   obtain ⟨h0, hm⟩ := store_array64 x0 (i := 0) (by simp) hm
   rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm
   obtain ⟨h1, hm⟩ := store_array64 x1 (i := 1) (by simp) hm
@@ -195,7 +196,7 @@ theorem store8K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
   unfold store8K
   rw [← List.take_append_drop 4 old, array64_append, List.length_take_of_le (by omega)] at hm
   refine store4K_spec (old := old.take 4) (R := array64 (p + 32) (old.drop 4) ⋆ R)
-    (by simp [hlen]) (by fperm hm) fun _ hm1 => ?_; wp_unfold
+    (by simp [hlen]) (by fperm hm) fun _ hm1 => ?_; rw [wp_let_add_eq]; dsimp only [lift2, Arg.val]
   refine store4K_spec (old := old.drop 4) (R := array64 p [r0, r1, r2, r3] ⋆ R)
     (by simp [hlen]) (by fperm hm1) fun m2 hm2 => hk m2 ?_
   rw [show [r0, r1, r2, r3, r4, r5, r6, r7] = [r0, r1, r2, r3] ++ [r4, r5, r6, r7] from rfl,
@@ -255,7 +256,7 @@ theorem select4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
     (hk : wp Γ Q X (if c then k x0 x1 x2 x3 else k y0 y1 y2 y3) m) :
     wp Γ Q X (select4K c x0 x1 x2 x3 y0 y1 y2 y3 k) m := by
-  unfold select4K; wp_unfold; cases c <;> exact hk
+  unfold select4K; repeat rw [wp_let_select_eq]; cases c <;> exact hk
 
 /-! ## Top-level `wp`, `Func.Wf`, and `ModuleOk` proofs -/
 
@@ -284,7 +285,7 @@ private theorem mod25519_finish {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64
       store4K out r0 r1 r2 r3 (.ret ())) m := by
   refine select4K_spec w3 s0 s1 s2 s3 d0 d1 d2 d3 _ ?_
   cases w3 <;> refine store4K_spec hout (R := array64 pa as ⋆ array64 pb bs ⋆ R) (by fperm hm)
-    fun m' hm' => ?_ <;> (wp_unfold; first
+    fun m' hm' => ?_ <;> (first
       | exact hQ _ m' rfl (hres.1 rfl).1 (hres.1 rfl).2 (by fperm hm')
       | exact hQ _ m' rfl (hres.2 rfl).1 (hres.2 rfl).2 (by fperm hm'))
 private theorem addMod_arith {A B S D P M : Nat} {c w : Bool}
@@ -317,7 +318,7 @@ theorem mul4x4_correct (Γ : Env) :
   refine mulRowAccK_spec a0 a1 a2 a3 b2 u2 u3 u4 u5 _ fun r2 v3 v4 v5 v6 hr2 => ?_
   refine mulRowAccK_spec a0 a1 a2 a3 b3 v3 v4 v5 v6 _ fun r3 r4 r5 r6 r7 hr3 => ?_
   refine store8K_spec hout (R := array64 pa [a0, a1, a2, a3] ⋆ array64 pb [b0, b1, b2, b3] ⋆ R)
-    (by fperm hm) fun m' hm' => ?_; wp_unfold; refine hQ _ m' rfl ?_ (by fperm hm')
+    (by fperm hm) fun m' hm' => ?_; refine hQ _ m' rfl ?_ (by fperm hm')
   simpa [limbsVal4_eq, limbsVal] using mul4x4_combine (B := 2 ^ 64) (A := limbsVal [a0, a1, a2, a3])
     (by simpa [limbsVal] using hr0) (by simpa [limbsVal] using hr1)
     (by simpa [limbsVal] using hr2) hr3

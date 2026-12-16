@@ -372,7 +372,7 @@ theorem mpoly_sort_exps_repack {ePtr : BitVec 64} {nv : Nat}
       (t.exp.map (BitVec.ofNat 32)) ⋆
       (array (t := i32) ePtr ((mpolyEncodeExps ts).take (k * nv)) ⋆
        array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (k * nv + nv)))
-         ((mpolyEncodeExps ts).drop (k * nv + nv)))) ⋆ R) m := by framecalc using hm
+         ((mpolyEncodeExps ts).drop (k * nv + nv)))) ⋆ R) m := fperm% hm
   rw [hrep, ← mpolyEncodeExps_set_row hlenE hk] at h1; exact h1
 
 theorem mpoly_sort_focus_expCopy {dstE srcE : BitVec 64} {nv len : Nat} {k idx : BitVec 64}
@@ -421,8 +421,7 @@ theorem mpoly_sort_focus_expCopy {dstE srcE : BitVec 64} {nv len : Nat} {k idx :
   refine ⟨((mpolyEncodeExps dTs).drop (k.toNat * nv)).take nv,
     ((mpolyEncodeExps srcTs).drop (idx.toNat * nv)).take nv, _,
     by rw [List.length_take_of_le (by rw [List.length_drop, hlenD]; omega), hnvNat],
-    by rw [List.length_take_of_le (by rw [List.length_drop, hlenS]; omega), hnvNat],
-    by framecalc using hmF, ?_⟩
+    by rw [List.length_take_of_le (by rw [List.length_drop, hlenS]; omega), hnvNat], fperm% hmF, ?_⟩
   intro m' hm'
   have hm1 : ((array (t := i32) (srcE + BitVec.ofNat 64 (4 * (idx.toNat * nv)))
         (((mpolyEncodeExps srcTs).drop (idx.toNat * nv)).take nv) ⋆
@@ -433,15 +432,15 @@ theorem mpoly_sort_focus_expCopy {dstE srcE : BitVec 64} {nv len : Nat} {k idx :
         (((mpolyEncodeExps srcTs).drop (idx.toNat * nv)).take nv) ⋆
        (array (t := i32) dstE ((mpolyEncodeExps dTs).take (k.toNat * nv)) ⋆
         array (t := i32) (dstE + BitVec.ofNat 64 (4 * (k.toNat * nv + nv)))
-          ((mpolyEncodeExps dTs).drop (k.toNat * nv + nv))) ⋆ R)) m' := by framecalc using hm'
+          ((mpolyEncodeExps dTs).drop (k.toNat * nv + nv))) ⋆ R)) m' := fperm% hm'
   rw [← hFocS, hrowS] at hm1
   have hm2 : (array (t :=
         i32) dstE (mpolyEncodeExps (dTs.set k.toNat (srcTs[idx.toNat]'(by omega)))) ⋆
       (array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ R)) m' :=
     mpoly_sort_exps_repack (m := m') (ePtr := dstE) (nv := nv) (ts := dTs)
       (k := k.toNat) (t := srcTs[idx.toNat]'(by omega)) hdE (hsE _ (List.getElem_mem _))
-      (by omega) (by framecalc using hm1)
-  exact hCont m' (by framecalc using hm2)
+      (by omega) (fperm% hm1)
+  exact hCont m' (fperm% hm2)
 
 theorem mpoly_sort_encode_nv0 {dTs : List MpolyTerm} {k : Nat} {t : MpolyTerm}
     (hdE : ∀ u ∈ dTs, u.exp.length = 0) (htE : t.exp.length = 0) :
@@ -464,21 +463,19 @@ theorem mpoly_sort_release_frame {arena : BitVec 64} {ar arF : ArenaState}
     storeOk m i64 (arena + 8#64) ∧
     (FlintArenaAt arena ar ⋆ R) (storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
   have hC0 : (array64 tc cs ⋆
-      (FlintArenaAt arena arF ⋆ array (t := i32) te es ⋆ MemDom ar.retired ⋆ R)) m := by
-    framecalc using hm
+      (FlintArenaAt arena arF ⋆ array (t := i32) te es ⋆ MemDom ar.retired ⋆ R)) m := fperm% hm
   have hC : (MemDom (inRange tc (8 * cs.length)) ⋆
       (FlintArenaAt arena arF ⋆ array (t := i32) te es ⋆ MemDom ar.retired ⋆ R)) m := by
     rw [← region_eq_memDom hfitC]; exact sep_mono (fun _ h => array64_to_region hfitC h) hC0
   have hE0 : (array (t := i32) te es ⋆
       (FlintArenaAt arena arF ⋆ MemDom (inRange tc (8 * cs.length)) ⋆ MemDom ar.retired ⋆ R)) m :=
-        by
-    framecalc using hC
+    fperm% hC
   have hE : (MemDom (inRange te (4 * es.length)) ⋆
       (FlintArenaAt arena arF ⋆ MemDom (inRange tc (8 * cs.length)) ⋆ MemDom ar.retired ⋆ R)) m :=
         by
     rw [← region_eq_memDom hfitE]
     exact sep_mono (fun _ h => array_bits_to_region (b := 4) hfitE h) hE0
-  have hM := memDom_merge (by framecalc using hE :
+  have hM := memDom_merge (fperm% hE :
     (MemDom (inRange tc (8 * cs.length)) ⋆ MemDom (inRange te (4 * es.length)) ⋆
      (FlintArenaAt arena arF ⋆ MemDom ar.retired ⋆ R)) m)
   have hcov : ∀ k, ((inRange tc (8 * cs.length) k ∨ inRange te (4 * es.length) k) ∨ arF.retired k) ↔
@@ -487,7 +484,7 @@ theorem mpoly_sort_release_frame {arena : BitVec 64} {ar arF : ArenaState}
     dsimp only [ArenaState.clearRetired, ArenaState.Delta] at hc; simp only [false_or] at hc;
     exact hc
   exact arena_release_frame (ar0 := ar) (arF := arF) hwfF hExtF.1 hExtF.2.1 hExtF.2.2.1 hcov
-    (by framecalc using hM)
+    (fperm% hM)
 
 theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 64}
     {st : PoolState} {ar arF : ArenaState} {nv len alloc : Nat}
@@ -516,9 +513,9 @@ theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 
     (MpolyCtxPtrs ctx pool arena st ar ⋆ WithDom (FmpzMpolySlotCapNv p nv alloc) dP ⋆ R)
       (storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
   have hlenNvLe : len * nv ≤ alloc * nv := Nat.mul_le_mul_right nv (by omega)
-  obtain ⟨hstTop, hmRel⟩ := mpoly_sort_release_frame (arena := arena) (m := m) hwfF hExtF
-    (by rw [htcCsLen]; omega) (by rw [hteEsLen]; omega)
-    (by rw [htcCsLen, hteEsLen]; exact hConsF) (by framecalc using hm)
+  obtain ⟨hstTop, hmRel⟩ := mpoly_sort_release_frame (arena := arena) (tc := tc) (te := te)
+    (cs := tcCs) (es := teEs) (m := m) hwfF hExtF (by rw [htcCsLen]; omega)
+    (by rw [hteEsLen]; omega) (by rw [htcCsLen, hteEsLen]; exact hConsF) (fperm% hm)
   let mRel := storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)
   have hmRel' : (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
       BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
@@ -526,14 +523,14 @@ theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 
       cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ array64 cPtr pCs ⋆
       array64 (cPtr + BitVec.ofNat 64 (8 * len)) cTail ⋆ array (t := i32) ePtr pEs ⋆
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ R) mRel := by
-    dsimp only [mRel]; framecalc using hmRel
+    dsimp only [mRel]; fperm hmRel
   have hCJoin : (array64 cPtr (pCs ++ cTail) ⋆
       (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
        BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
        cell64 (p + 16#64) (BitVec.ofNat 64 len) ⋆ cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆
        cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ array (t := i32) ePtr pEs ⋆
        array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ R)) mRel := by
-    rw [array64_append, hpCsLen]; framecalc using hmRel'
+    rw [array64_append, hpCsLen]; fperm hmRel'
   have hEJoin : (array (t := i32) ePtr (pEs ++ eTail) ⋆
       (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
        BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
@@ -541,8 +538,8 @@ theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 
        cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ array64 cPtr (pCs ++ cTail) ⋆ R)) mRel := by
     rw [array_append, hpEsLen]; change (array (t := i32) ePtr pEs ⋆
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ _) mRel
-    framecalc using hCJoin
-  have hCtx := mpolyCtxPtrs_pack (by framecalc using hEJoin :
+    fperm hCJoin
+  have hCtx := mpolyCtxPtrs_pack (fperm% hEJoin :
     (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
       _) mRel)
   have hBuf : (WithDom (FmpzMpolyBufAt p nv len (pCs ++ cTail) (pEs ++ eTail)) dP ⋆
@@ -553,11 +550,11 @@ theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 
       (by rw [List.length_append, hpEsLen, het, List.length_append, hpCsLen, Nat.add_mul])
       (by intro k; rw [hD k]; simp only [List.length_append, hpCsLen, hal, hpEsLen, het,
             ← Nat.add_mul])
-      (by simp only [List.length_append, hpCsLen, hal]; framecalc using hCtx)
+      (by simp only [List.length_append, hpCsLen, hal]; fperm hCtx)
   have hSl := withDom_mono_pred (P' := FmpzMpolySlotCapNv p nv alloc)
     (fun _ hb => ⟨len, pCs ++ cTail, pEs ++ eTail, by simp [hpCsLen, hal], hb⟩) hBuf
   dsimp only [mRel] at hSl
-  exact ⟨hstTop, by framecalc using hSl⟩
+  exact ⟨hstTop, fperm% hSl⟩
 
 theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64}
     {st : PoolState} {ar arF : ArenaState} {P : FmpzMpoly} {alloc : Nat}
@@ -597,11 +594,11 @@ theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64
   have hlenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
     Nat.mul_le_mul_right P.nvars (by omega)
   obtain ⟨hstL, hm1⟩ := store_cell64 (m := m) out
-    (by framecalc using hm : (cell64 (p + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆ _) m)
-  obtain ⟨hstTop, hmRel⟩ := mpoly_sort_release_frame (arena := arena)
-    (m := storeMem m i64 (p + 16#64) out) hwfF hExtF
+    (fperm% hm : (cell64 (p + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆ _) m)
+  obtain ⟨hstTop, hmRel⟩ := mpoly_sort_release_frame (arena := arena) (tc := tc) (te := te)
+    (cs := tcCs) (es := teEs) (m := storeMem m i64 (p + 16#64) out) hwfF hExtF
     (by rw [htcCsLen]; omega) (by rw [hteEsLen]; omega)
-    (by rw [htcCsLen, hteEsLen]; exact hConsF) (by framecalc using hm1)
+    (by rw [htcCsLen, hteEsLen]; exact hConsF) (fperm% hm1)
   let mRel := storeMem (storeMem m i64 (p + 16#64) out) i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)
   have hmRel' : (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
       BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) out ⋆
@@ -610,7 +607,7 @@ theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64
       array (t := i32) ePtr pEs ⋆
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆ R) mRel :=
         by
-    dsimp only [mRel]; framecalc using hmRel
+    dsimp only [mRel]; fperm hmRel
   have hCJoin : (array64 cPtr (pCs ++ cTail) ⋆
       (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
        BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) out ⋆
@@ -618,7 +615,7 @@ theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64
        array (t := i32) ePtr pEs ⋆
        array (t :=
              i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆ R)) mRel := by
-    rw [array64_append, hpCsLen]; framecalc using hmRel'
+    rw [array64_append, hpCsLen]; fperm hmRel'
   have hEJoin : (array (t := i32) ePtr (pEs ++ eTail) ⋆
       (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
        BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) out ⋆
@@ -626,8 +623,8 @@ theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64
        array64 cPtr (pCs ++ cTail) ⋆ R)) mRel := by
     rw [array_append, hpEsLen]; change (array (t := i32) ePtr pEs ⋆
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆ _) mRel
-    framecalc using hCJoin
-  have hCtx := mpolyCtxPtrs_pack (by framecalc using hEJoin :
+    fperm hCJoin
+  have hCtx := mpolyCtxPtrs_pack (fperm% hEJoin :
     (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
       _) mRel)
   have hcsSp : pCs ++ cTail = pCs.take out.toNat ++ (pCs.drop out.toNat ++ cTail) := by
@@ -648,9 +645,9 @@ theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64
       (by rw [List.length_append, List.length_drop, het, hpEsLen, List.length_append,
             List.length_drop, hpCsLen, Nat.add_mul, Nat.sub_mul])
       hdenOut hD ?_
-    rw [← houtBv, ← hcsSp, ← hesSp]; framecalc using hCtx
+    rw [← houtBv, ← hcsSp, ← hesSp]; fperm hCtx
   dsimp only [mRel] at hpack
-  exact ⟨hstL, hstTop, by framecalc using hpack⟩
+  exact ⟨hstL, hstTop, fperm% hpack⟩
 
 theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
     {ctx pool arena p cPtr ePtr : BitVec 64} {P : FmpzMpoly} {alloc : Nat}
@@ -694,11 +691,11 @@ theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
         | cons _ _ => simp [hts, hhs] at hlen
         | nil =>
           have hd0 : BigInt.Denotes st h0 t0.coeff := by rw [hts, hhs] at hden; exact hden.1
-          have hldC : loadVal m i64 p = some cPtr := loadVal_cell64 (by framecalc using hflat)
+          have hldC : loadVal m i64 p = some cPtr := loadVal_cell64 (fperm% hflat)
           have hld0 : loadVal m i64 (cPtr + 0#64 * 8#64) = some h0 := by
             rw [hhs] at hflat
             exact array64_load_idx_mp (m := m) (a := cPtr) (xs := [h0] ++ cTail) (i := 0#64)
-              (by simp) (by framecalc using hflat)
+              (by simp) (fperm% hflat)
           refine ⟨h0, t0, rfl, rfl, hd0, hldC, hld0, fun h0eq => ?_, fun h0ne => ?_⟩
           · have ht0z : t0.coeff = 0 := (BigInt.Denotes.eq_one_iff hd0).mp h0eq
             have hcanEq : mpolyCanon P = ⟨P.nvars, []⟩ := by
@@ -708,7 +705,7 @@ theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
               · intro e; rw [hts, mpolyTermsCoeffAt_cons, mpolyTermsCoeffAt_nil, ht0z]
                 split <;> rfl
             obtain ⟨hst, hm'⟩ := store_cell64 (m := m) 0#64
-              (by framecalc using hflat :
+              (fperm% hflat :
                 (cell64 (p + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆ _) m)
             refine ⟨hst, ?_⟩
             have hpack : (WithDom (FmpzMpolyAtCap st p (mpolyCanon P) alloc) dP ⋆
@@ -722,8 +719,8 @@ theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
                       List.length_append, hlen, Nat.add_mul])
                 trivial hD ?_
               simp only [List.length_nil, List.nil_append, mpolyEncodeExps_nil]
-              framecalc using hm'
-            framecalc using hpack
+              fperm hm'
+            fperm hpack
           · have ht0nz : t0.coeff ≠ 0 := fun h => h0ne ((BigInt.Denotes.eq_one_iff hd0).mpr h)
             have hcanP : mpolyIsCanonical P := by
               refine ⟨fun u hu => ?_, by rw [hts]; trivial⟩
@@ -735,8 +732,8 @@ theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
                 (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) m :=
               fmpzMpolyAtCap_withDom_pack (p := p) (cPtr := cPtr) (ePtr := ePtr)
                 (hs := hs) (cTail := cTail) (eTail := eTail)
-                hcanP hu32 hnvLt hlen hal hlt het hden hD (by framecalc using hflat)
-            framecalc using hpack
+                hcanP hu32 hnvLt hlen hal hlt het hden hD (fperm% hflat)
+            fperm hpack
 
 @[expose] def MpolyMergeInv (st : PoolState) (nv len left mid right : Nat)
     (srcTs : List MpolyTerm) (dstC dstE : BitVec 64)
@@ -909,7 +906,7 @@ theorem mpoly_combine_exp_repack_inplace {ePtr : BitVec 64} {nv len out idx : Na
         (array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (out * nv + nv)))
           ((pEs.drop (out * nv + nv)).take (idx * nv - (out * nv + nv))) ⋆
          array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (idx * nv + nv)))
-          (pEs.drop (idx * nv + nv)))))) ⋆ R) m := by framecalc using hm
+          (pEs.drop (idx * nv + nv)))))) ⋆ R) m := fperm% hm
   rw [← hSubSimp, hRep] at hmA
   refine ⟨pEs', hpEs'Len, ?_, ?_, hmA⟩
   · dsimp only [pEs']
@@ -968,12 +965,11 @@ theorem mpoly_combine_exp_repack_disj {ePtr te : BitVec 64} {nv len out idx : Na
       ((array (t := i32) (te + BitVec.ofNat 64 (4 * (idx * nv))) row ⋆
         (array (t := i32) te ((mpolyEncodeExps srcTs).take (idx * nv)) ⋆
          array (t := i32) (te + BitVec.ofNat 64 (4 * (idx * nv + nv)))
-           ((mpolyEncodeExps srcTs).drop (idx * nv + nv)))) ⋆ R)) m := by framecalc using hm
+           ((mpolyEncodeExps srcTs).drop (idx * nv + nv)))) ⋆ R)) m := fperm% hm
   rw [hRepP, ← hFocS] at hmA
   let pEs' := pEs.take (out * nv) ++ row ++ pEs.drop (out * nv + nv)
   refine ⟨pEs', by dsimp only [pEs']; rw [List.length_append, List.length_append,
-      List.length_take_of_le (by omega), List.length_drop, hpEsLen, hrowLen]; omega, ?_,
-    by framecalc using hmA⟩
+      List.length_take_of_le (by omega), List.length_drop, hpEsLen, hrowLen]; omega, ?_, fperm% hmA⟩
   dsimp only [pEs']
   rw [← hsumO, List.take_left' (by
     rw [List.length_append, List.length_take_of_le (by omega), hrowLen]),
@@ -1142,13 +1138,13 @@ theorem mpoly_sort_alloc_te_pack {arena tc te : BitVec 64} {ar : ArenaState}
       (by dsimp [teAl, teReq]; omega)
   have hmSp := hm; rw [hsp] at hmSp
   have hAbsPad := arena_absorb_region (by dsimp [teAl, teReq]; omega : teAl - teReq ≤ 2 ^ 64)
-    (by framecalc using hmSp : (FlintArenaAt arena (ar1.bump teAl) ⋆
+    (fperm% hmSp : (FlintArenaAt arena (ar1.bump teAl) ⋆
       region (te + BitVec.ofNat 64 teReq) (teAl - teReq) ⋆ _) m)
   let ar2 := (ar1.bump teAl).retire (inRange (te + BitVec.ofNat 64 teReq) (teAl - teReq))
   have hwf2 : ar2.Wf := ArenaState.Wf.retire hwf2b
   have hExt12 : ar1.Extends ar2 := ArenaState.Extends.trans hExt12b (ArenaState.Extends.retire _ _)
   obtain ⟨teWs, hteWsLen, hmA⟩ := region_to_array32_sep (n := len * nv) (by omega)
-    (by framecalc using hAbsPad : (region te (4 * (len * nv)) ⋆ _) m)
+    (fperm% hAbsPad : (region te (4 * (len * nv)) ⋆ _) m)
   have hCons02 : ar.clearRetired.Conserves ar2 (fun _ => False)
       (fun k => inRange tc (8 * len) k ∨ inRange te (4 * (len * nv)) k) := by
     intro k
@@ -1166,8 +1162,7 @@ theorem mpoly_sort_alloc_te_pack {arena tc te : BitVec 64} {ar : ArenaState}
     dsimp only [ar2, ar1, ArenaState.clearRetired, ArenaState.retire, ArenaState.bump, teReq]
       at hdlt1 hdlt12 hdlt02 ⊢
     grind
-  exact ⟨ar2, teWs, hwf2, ArenaState.Extends.trans hExt1 hExt12, hteWsLen, hCons02,
-    by framecalc using hmA⟩
+  exact ⟨ar2, teWs, hwf2, ArenaState.Extends.trans hExt1 hExt12, hteWsLen, hCons02, fperm% hmA⟩
 
 @[expose] def MpolySortTail (ctx pool arena p cPtr ePtr : BitVec 64)
     (st : PoolState) (ar arF : ArenaState) (len alloc nv : Nat)

@@ -7,10 +7,6 @@ module
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.Region
-import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.Arith
 
 /-!
@@ -26,12 +22,10 @@ Shared pure kernel bridges (`<= std3`) connecting:
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.FC.RegionBytes
 
 open Std Std.ExtHashMap LeanQbe.T
-open LeanQbe.T.FC
 
 /-- Byte-array separation predicate (`array (t := i8) ptr (bs.map UInt8.toBitVec)`). -/
 @[expose] public def byteArr (ptr : BitVec 64) (bs : List UInt8) : Mem 64 → Prop :=
@@ -78,8 +72,8 @@ public theorem ptr_add_sub_cancel_toNat {a b : BitVec 64} (hle : a.toNat ≤ b.t
   exact BitVec.eq_of_toNat_eq (by
     have hb : b.toNat < 2 ^ 64 := b.isLt
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega)
+    rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb),
+      Nat.add_sub_of_le hle, Nat.mod_eq_of_lt hb])
 
 public theorem bv64_no_wrap_of_not_lt {a b : BitVec 64} (h : ¬ a + b < a) :
     a.toNat + b.toNat < 2 ^ 64 := by
@@ -88,8 +82,11 @@ public theorem bv64_no_wrap_of_not_lt {a b : BitVec 64} (h : ¬ a + b < a) :
   by_cases hsum : a.toNat + b.toNat < 2 ^ 64
   · exact hsum
   · exfalso; apply h
-    rw [show (a.toNat + b.toNat) % 2 ^ 64 = a.toNat + b.toNat - 2 ^ 64 from by omega]
-    omega
+    have hge : 2 ^ 64 ≤ a.toNat + b.toNat := Nat.le_of_not_lt hsum
+    have hlt : a.toNat + b.toNat - 2 ^ 64 < 2 ^ 64 :=
+      (Nat.sub_lt_iff_lt_add hge).mpr (Nat.add_lt_add ha hb)
+    rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt hlt]
+    exact Nat.sub_lt_left_of_lt_add hge (Nat.add_comm a.toNat _ ▸ Nat.add_lt_add_left hb a.toNat)
 
 public theorem bv64_mod8_zero_of_and7 {a : BitVec 64} (h : (a &&& 7#64) = 0#64) :
     a.toNat % 8 = 0 := by
@@ -100,7 +97,7 @@ public theorem bv64_mod8_zero_of_and7 {a : BitVec 64} (h : (a &&& 7#64) = 0#64) 
   rw [h7, h0] at h1
   have hmod : a.toNat &&& 7 = a.toNat % 8 := by
     simpa using Nat.and_two_pow_sub_one_eq_mod a.toNat 3
-  omega
+  exact hmod.symm.trans h1
 
 public theorem bv64_and_f8_le (x : BitVec 64) :
     (x &&& 0xFFFFFFFFFFFFFFF8#64).toNat ≤ x.toNat := by
@@ -119,10 +116,10 @@ private theorem bytesOf_map_toBitVec (bs : List UInt8) :
       rw [i8_bytes_eq, show 8 * 1 = 8 by decide]
       have hbv : (toBits i8 b.toBitVec).setWidth 8 = BitVec.ofInt 8 (b.toNat : Int) := by
         apply BitVec.eq_of_toNat_eq
-        have hlt := b.toNat_lt
+        have hlt : b.toNat < 2 ^ 8 := b.toNat_lt
         simp only [toBits, BitVec.toNat_setWidth, BitVec.toNat_ofInt, UInt8.toNat_toBitVec]
-        rw [Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 8),
-          Int.emod_eq_of_lt (by omega) (by omega), Int.toNat_natCast]
+        rw [Nat.mod_eq_of_lt hlt,
+          Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr hlt), Int.toNat_natCast]
       rw [hbv]
       have h1 := toBytes_ofInt_bv 1 (b.toNat : Int)
       rw [show 8 * 1 = 8 by decide] at h1
@@ -244,9 +241,9 @@ public theorem byteArr_slice (a : BitVec 64) (bs : List UInt8) {off len : Nat}
       (byteArr a (bs.take off) ⋆
         byteArr (a + BitVec.ofNat 64 off) ((bs.drop off).take len) ⋆
         byteArr (a + BitVec.ofNat 64 (off + len)) (bs.drop (off + len))) := by
-  have h1 := byteArr_split a bs (by omega : off ≤ bs.length)
+  have h1 := byteArr_split a bs (Nat.le_trans (Nat.le_add_right _ _) hle)
   have h2 := byteArr_split (a + BitVec.ofNat 64 off) (bs.drop off)
-    (by simp; omega : len ≤ (bs.drop off).length)
+    (List.length_drop ▸ Nat.le_sub_of_add_le' hle)
   rw [ptr_add_ofNat_assoc, List.drop_drop] at h2
   rw [h1, h2, sep_assoc]
 
@@ -255,7 +252,7 @@ public theorem byteArr_replace {a : BitVec 64} {bs mid : List UInt8} {off len : 
     (byteArr a (bs.take off) ⋆ byteArr (a + BitVec.ofNat 64 off) mid ⋆
       byteArr (a + BitVec.ofNat 64 (off + len)) (bs.drop (off + len))) =
       byteArr a (bs.take off ++ mid ++ bs.drop (off + len)) := by
-  have hoff : off ≤ bs.length := by omega
+  have hoff : off ≤ bs.length := Nat.le_trans (Nat.le_add_right _ _) hle
   have htake : (bs.take off).length = off := by simp [List.length_take, Nat.min_eq_left hoff]
   have hp1 : a + BitVec.ofNat 64 off = a + BitVec.ofNat 64 (bs.take off).length := by rw [htake]
   have hp2 : a + BitVec.ofNat 64 (off + len) =
@@ -333,12 +330,14 @@ public theorem array_i32_join {a p : BitVec 64} {xs ys : List (BitVec 32)}
 public theorem array64_to_bytes_ex (a : BitVec 64) (xs : List (BitVec 64))
     (hfit : 8 * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array64 a xs m) :
     ∃ bs : List UInt8, bs.length = 8 * xs.length ∧ bytes a bs m :=
-  ⟨bytesOf (t := i64) xs, FC.bytesOf_i64_length xs, FC.array64_to_bytes a xs hfit m hm⟩
+  ⟨bytesOf (t := i64) xs, i64_bytes_eq ▸ bytesOf_length (t := i64) xs,
+    (congrFun (array64_eq_bytes a xs hfit) m).mp hm⟩
 
 public theorem array_i32_to_bytes_ex (a : BitVec 64) (xs : List (BitVec 32))
     (hfit : 4 * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array (t := i32) a xs m) :
     ∃ bs : List UInt8, bs.length = 4 * xs.length ∧ bytes a bs m :=
-  ⟨bytesOf (t := i32) xs, FC.bytesOf_i32_length xs, FC.array_i32_to_bytes a xs hfit m hm⟩
+  ⟨bytesOf (t := i32) xs, i32_bytes_eq ▸ bytesOf_length (t := i32) xs,
+    (congrFun (array_i32_eq_bytes a xs hfit) m).mp hm⟩
 
 public theorem array64_to_byteArr (a : BitVec 64) (xs : List (BitVec 64)) {m : Mem 64}
     (hm : array64 a xs m) :
@@ -354,7 +353,8 @@ public theorem array64_to_byteArr (a : BitVec 64) (xs : List (BitVec 64)) {m : M
     have hb0 : byteArr a (Int.toBytes 8 x.toInt) ml :=
       bytes_to_byteArr (by simp [Int.toBytes_length]) hl
     have hb_len : (Int.toBytes 8 x.toInt).length = 8 := Int.toBytes_length _ _
-    refine ⟨Int.toBytes 8 x.toInt ++ bs, by simp [hb_len, hlen]; omega, ?_⟩
+    refine ⟨Int.toBytes 8 x.toInt ++ bs,
+      by rw [List.length_append, hb_len, hlen, List.length_cons, Nat.mul_succ, Nat.add_comm], ?_⟩
     rw [byteArr_append, hb_len]
     exact sep_iff.mpr ⟨ml, mr, hun, hdisj, hb0, hmr⟩
 
@@ -374,7 +374,7 @@ public theorem array_i32_to_byteArr (a : BitVec 64) (xs : List (BitVec 32)) {m :
     have hb_len : (Int.toBytes 4 ((toBits i32 x).setWidth (8 * i32.bytes)).toInt).length = 4 :=
       Int.toBytes_length _ _
     refine ⟨Int.toBytes 4 ((toBits i32 x).setWidth (8 * i32.bytes)).toInt ++ bs,
-      by simp [hlen]; omega, ?_⟩
+      by rw [List.length_append, hb_len, hlen, List.length_cons, Nat.mul_succ, Nat.add_comm], ?_⟩
     rw [byteArr_append, hb_len]
     rw [i32_bytes_eq] at hmr
     exact sep_iff.mpr ⟨ml, mr, hun, hdisj, hb0, hmr⟩
@@ -427,20 +427,15 @@ public theorem region_to_array_i32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^
     ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs m := by
   induction k generalizing a m with
   | zero =>
-    rw [Nat.mul_zero] at hm
-    obtain ⟨bs, hbs, hb⟩ := hm
-    cases bs with
-    | nil =>
-      have he : emp m := (congrFun (FC.bytes_nil a) m).mp hb.symm
-      refine ⟨[], rfl, ?_⟩
-      rw [array_nil (t := i32)]
-      exact he
-    | cons => simp at hbs
+    rw [Nat.mul_zero, region_zero] at hm
+    exact ⟨[], rfl, by rw [array_nil (t := i32)]; exact hm⟩
   | succ k ih =>
-    have h4 : 4 + 4 * k ≤ 2 ^ 64 := by omega
-    rw [show 4 * (k + 1) = 4 + 4 * k by omega, region_split h4] at hm
+    have hmul : 4 * (k + 1) = 4 + 4 * k := by rw [Nat.mul_succ, Nat.add_comm]
+    have h4 : 4 + 4 * k ≤ 2 ^ 64 := hmul ▸ hk
+    rw [hmul, region_split h4] at hm
     rcases sep_iff.mp hm with ⟨ml, mr, hun, hdisj, hl, hr⟩
-    obtain ⟨xs, hlen, hmr⟩ := ih (a := a + BitVec.ofNat 64 4) (by omega) hr
+    obtain ⟨xs, hlen, hmr⟩ :=
+      ih (a := a + BitVec.ofNat 64 4) (Nat.le_trans (Nat.le_add_left _ _) h4) hr
     obtain ⟨bs4, hbs4, hbl⟩ := hl
     rcases bs4 with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> try (simp at hbs4; done)
     let x : BitVec 32 := BitVec.ofInt 32 (Int.ofBytes [b0, b1, b2, b3])
@@ -493,11 +488,12 @@ public theorem region_carve_array32_frame {p : BitVec 64} {cnt rem : Nat}
     (hm : (region p rem ⋆ R) m) :
     ∃ ws : List (BitVec 32), ws.length = cnt ∧
       (region (p + BitVec.ofNat 64 (4 * cnt)) (rem - 4 * cnt) ⋆ (array (t := i32) p ws ⋆ R)) m := by
-  rw [region_split_eq (n1 := 4 * cnt) (n2 := rem - 4 * cnt) (by omega) hrem, sep_assoc] at hm
+  rw [region_split_eq (n1 := 4 * cnt) (n2 := rem - 4 * cnt) (Nat.add_sub_of_le h) hrem,
+    sep_assoc] at hm
   rcases sep_iff.mp hm with ⟨mA, mB, hun, hd, hA, hB⟩
-  obtain ⟨ws, hl, hw⟩ := region_to_array_i32 cnt (by omega) hA
+  obtain ⟨ws, hl, hw⟩ := region_to_array_i32 cnt (Nat.le_trans h hrem) hA
   have hJ := sep_iff.mpr ⟨mA, mB, hun, hd, hw, hB⟩
-  exact ⟨ws, hl, by framecalc using hJ⟩
+  exact ⟨ws, hl, by rwa [sep_comm_l] at hJ⟩
 
 /-- Carve a `cnt`-element `i64` array from the front of `region p rem`. -/
 public theorem region_carve_array64_frame {p : BitVec 64} {cnt rem : Nat}
@@ -505,11 +501,12 @@ public theorem region_carve_array64_frame {p : BitVec 64} {cnt rem : Nat}
     (hm : (region p rem ⋆ R) m) :
     ∃ ws : List (BitVec 64), ws.length = cnt ∧
       (region (p + BitVec.ofNat 64 (8 * cnt)) (rem - 8 * cnt) ⋆ (array64 p ws ⋆ R)) m := by
-  rw [region_split_eq (n1 := 8 * cnt) (n2 := rem - 8 * cnt) (by omega) hrem, sep_assoc] at hm
+  rw [region_split_eq (n1 := 8 * cnt) (n2 := rem - 8 * cnt) (Nat.add_sub_of_le h) hrem,
+    sep_assoc] at hm
   rcases sep_iff.mp hm with ⟨mA, mB, hun, hd, hA, hB⟩
-  obtain ⟨ws, hl, hw⟩ := region_to_array64_len cnt (by omega) hA
+  obtain ⟨ws, hl, hw⟩ := region_to_array64_len cnt (Nat.le_trans h hrem) hA
   have hJ := sep_iff.mpr ⟨mA, mB, hun, hd, hw, hB⟩
-  exact ⟨ws, hl, by framecalc using hJ⟩
+  exact ⟨ws, hl, by rwa [sep_comm_l] at hJ⟩
 
 /-- Split a `byteArr wPtr workBs` workspace of length `wCap` into a prefix `region wPtr sz` and
 remaining tail `region (wPtr + sz) (wCap - sz)` under frame `R`. -/
@@ -518,11 +515,8 @@ public theorem byteArr_split_prefix_region_frame {wPtr : BitVec 64} {workBs : Li
     (hLen : workBs.length = wCap) (hSz : sz ≤ wCap) (hFit : wCap ≤ 2 ^ 64)
     (hm : (byteArr wPtr workBs ⋆ R) m) :
     (region wPtr sz ⋆ (region (wPtr + BitVec.ofNat 64 sz) (wCap - sz) ⋆ R)) m := by
-  rcases sep_iff.mp hm with ⟨mW, mR, hun, hd, hW, hR⟩
-  have hReg := byteArr_to_region_len hLen hFit hW
-  rw [region_split_eq (n1 := sz) (n2 := wCap - sz) (by omega) hFit] at hReg
-  have hJ := sep_iff.mpr ⟨mW, mR, hun, hd, hReg, hR⟩
-  framecalc using hJ
+  have hReg := sep_mono (fun _ => byteArr_to_region_len hLen hFit) hm
+  rwa [region_split_eq (n1 := sz) (n2 := wCap - sz) (Nat.add_sub_of_le hSz) hFit, sep_assoc] at hReg
 
 /-- Carve a `sz`-byte `region cx sz` out of `byteArr wPtr workBs` at pointer
 `cx ∈ [wPtr, wPtr + len]`, leaving `byteArr wPtr (workBs.take off)` before and
@@ -536,15 +530,20 @@ public theorem byteArr_carve_region {wPtr cx : BitVec 64} {workBs : List UInt8} 
       region cx sz ⋆
       byteArr (cx + BitVec.ofNat 64 sz) (workBs.drop (cx.toNat - wPtr.toNat + sz))) m := by
   let off := cx.toNat - wPtr.toNat
-  have hSl := byteArr_slice wPtr workBs (off := off) (len := sz) (by omega)
+  have hOffAdd : off + sz ≤ workBs.length := Nat.le_of_add_le_add_left (a := wPtr.toNat) (by
+    rw [← Nat.add_assoc, Nat.add_sub_of_le hLo]; exact hHi)
+  have hSl := byteArr_slice wPtr workBs (off := off) (len := sz) hOffAdd
   have hCx : wPtr + BitVec.ofNat 64 off = cx := ptr_add_sub_cancel_toNat hLo
   have hEnd : wPtr + BitVec.ofNat 64 (off + sz) = cx + BitVec.ofNat 64 sz := by
     rw [← ptr_add_ofNat_assoc, hCx]
   rw [hSl, hCx, hEnd] at hm
-  have hMidLen : ((workBs.drop off).take sz).length = sz := by simp; omega
+  have hMidLen : ((workBs.drop off).take sz).length = sz := by
+    rw [List.length_take, List.length_drop, Nat.min_eq_left (Nat.le_sub_of_add_le' hOffAdd)]
   rcases sep_iff.mp hm with ⟨mL, mPost, hu1, hd1, hmL, hmPost⟩
   rcases sep_iff.mp hmL with ⟨mPre, mMid, hu2, hd2, hmPre, hmMid⟩
-  have hReg : region cx sz mMid := byteArr_to_region_len hMidLen (by omega) hmMid
+  have hSzFit : sz ≤ 2 ^ 64 :=
+    Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) hHi) hNw)
+  have hReg : region cx sz mMid := byteArr_to_region_len hMidLen hSzFit hmMid
   exact sep_iff.mpr ⟨mL, mPost, hu1, hd1, sep_iff.mpr ⟨mPre, mMid, hu2, hd2, hmPre, hReg⟩, hmPost⟩
 
 /-- Framed version of `byteArr_carve_region`. -/
@@ -557,11 +556,8 @@ public theorem byteArr_carve_region_frame {wPtr cx : BitVec 64} {workBs : List U
     (region cx sz ⋆
       byteArr wPtr (workBs.take (cx.toNat - wPtr.toNat)) ⋆
       byteArr (cx + BitVec.ofNat 64 sz) (workBs.drop (cx.toNat - wPtr.toNat + sz)) ⋆ R) m := by
-  have hm' : ((byteArr wPtr (workBs.take (cx.toNat - wPtr.toNat)) ⋆
-      region cx sz ⋆
-      byteArr (cx + BitVec.ofNat 64 sz) (workBs.drop (cx.toNat - wPtr.toNat + sz))) ⋆ R) m :=
-    sep_mono (fun _ h => byteArr_carve_region hLo hHi hNw h) hm
-  framecalc using hm'
+  have hm' := sep_mono (fun _ => byteArr_carve_region hLo hHi hNw) hm
+  rwa [sep_comm (byteArr wPtr _)] at hm'
 
 /-- Glue `byteArr wPtr workPre ⋆ region cx sz ⋆ region (cx + sz) (wPtr + wCap - (cx + sz)) ⋆ R`
 back into an existential `workBs'` of length `wCap`. -/
@@ -578,32 +574,21 @@ public theorem byteArr_glue_region_frame {wPtr cx : BitVec 64} {sz wCap : Nat}
     rw [hPreLen]; exact (ptr_add_sub_cancel_toNat hLo).symm
   have hEnd : cx + BitVec.ofNat 64 sz = wPtr + BitVec.ofNat 64 (workPre.length + sz) := by
     rw [hCx, ptr_add_ofNat_assoc]
-  have hm1 : (region wPtr workPre.length ⋆
-      region (wPtr + BitVec.ofNat 64 workPre.length) sz ⋆
-      region (wPtr + BitVec.ofNat 64 (workPre.length + sz))
-        (wPtr.toNat + wCap - (cx.toNat + sz)) ⋆ R) m := by
-    rw [← hCx, ← hEnd]
-    have hPreR : ∀ m1, byteArr wPtr workPre m1 → region wPtr workPre.length m1 :=
-      fun _ h => byteArr_to_region (by omega) h
-    have hmA : (byteArr wPtr workPre ⋆
-        (region cx sz ⋆
-          region (cx + BitVec.ofNat 64 sz) (wPtr.toNat + wCap - (cx.toNat + sz)) ⋆ R)) m := by
-      framecalc using hm
-    have hmB := sep_mono hPreR hmA
-    framecalc using hmB
-  have hm2 : ((region wPtr workPre.length ⋆
-      region (wPtr + BitVec.ofNat 64 workPre.length) sz) ⋆
-      (region (wPtr + BitVec.ofNat 64 (workPre.length + sz))
-        (wPtr.toNat + wCap - (cx.toNat + sz)) ⋆ R)) m := by
-    framecalc using hm1
-  rw [region_merge_of_sum rfl rfl (by omega)] at hm2
-  have hm3 : ((region wPtr (workPre.length + sz) ⋆
-      region (wPtr + BitVec.ofNat 64 (workPre.length + sz))
-        (wPtr.toNat + wCap - (cx.toNat + sz))) ⋆ R) m := by
-    framecalc using hm2
-  rw [region_merge_of_sum rfl (by omega : workPre.length + sz +
-      (wPtr.toNat + wCap - (cx.toNat + sz)) = wCap) (by omega)] at hm3
-  exact region_to_byteArr_frame (by omega) hm3
+  have hwCapFit : wCap ≤ 2 ^ 64 :=
+    Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hNw)
+  have hCxAdd : cx.toNat + sz = wPtr.toNat + (workPre.length + sz) := by
+    rw [← Nat.add_assoc, hPreLen, Nat.add_sub_of_le hLo]
+  have hPreAdd : workPre.length + sz ≤ wCap :=
+    Nat.le_of_add_le_add_left (a := wPtr.toNat) (hCxAdd ▸ hHi)
+  have hPreAddFit : workPre.length + sz ≤ 2 ^ 64 := Nat.le_trans hPreAdd hwCapFit
+  have hPreFit : workPre.length ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ _) hPreAddFit
+  have hSum : workPre.length + sz + (wPtr.toNat + wCap - (cx.toNat + sz)) = wCap := by
+    rw [hCxAdd, Nat.add_sub_add_left, Nat.add_sub_of_le hPreAdd]
+  have hm1 : (region wPtr workPre.length ⋆ region cx sz ⋆
+      region (cx + BitVec.ofNat 64 sz) (wPtr.toNat + wCap - (cx.toNat + sz)) ⋆ R) m :=
+    sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ => byteArr_to_region hPreFit))) hm
+  rw [region_merge_of_sum hCx rfl hPreAddFit, region_merge_of_sum hEnd hSum hwCapFit] at hm1
+  exact region_to_byteArr_frame hwCapFit hm1
 
 /-- Glue `byteArr wPtr workPre ⋆ region cx sz ⋆ byteArr (cx + sz) workPost ⋆ R`
 back into an existential `workBs'` of length `wCap`. -/
@@ -616,13 +601,10 @@ public theorem byteArr_glue_mid_post_frame {wPtr cx : BitVec 64} {sz wCap : Nat}
     (hPostLen : workPost.length = wPtr.toNat + wCap - (cx.toNat + sz))
     (hm : (byteArr wPtr workPre ⋆ region cx sz ⋆
       byteArr (cx + BitVec.ofNat 64 sz) workPost ⋆ R) m) :
-    ∃ workBs' : List UInt8, workBs'.length = wCap ∧ (byteArr wPtr workBs' ⋆ R) m := by
-  have hmA : (byteArr (cx + BitVec.ofNat 64 sz) workPost ⋆
-      (byteArr wPtr workPre ⋆ region cx sz ⋆ R)) m := by
-    framecalc using hm
-  have hmB : (region (cx + BitVec.ofNat 64 sz) (wPtr.toNat + wCap - (cx.toNat + sz)) ⋆
-      (byteArr wPtr workPre ⋆ region cx sz ⋆ R)) m :=
-    sep_mono (fun _ h => byteArr_to_region_len hPostLen (by omega) h) hmA
-  exact byteArr_glue_region_frame hLo hHi hNw hPreLen (by framecalc using hmB)
+    ∃ workBs' : List UInt8, workBs'.length = wCap ∧ (byteArr wPtr workBs' ⋆ R) m :=
+  byteArr_glue_region_frame hLo hHi hNw hPreLen
+    (sep_mono (fun _ => sep_mono_r (fun _ =>
+      byteArr_to_region_len hPostLen
+        (Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hNw)))) hm)
 
 end LeanQbe.T.FC.RegionBytes

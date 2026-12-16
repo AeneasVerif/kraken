@@ -27,12 +27,12 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard20Args : List Nat :=
+@[expose] noncomputable def shard20Args : List Nat :=
   [12337, 135, 4280, 8057, 1024, 0]
 
-@[expose] def shard20Rets : List Nat := [20]
+@[expose] noncomputable def shard20Rets : List Nat := [20]
 
-@[expose] def shard20In : WSlab :=
+@[expose] noncomputable def shard20In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -64,10 +64,10 @@ public section
   734122139204595744) .zero) .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero
   .zero) .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard20Out : WSlab :=
+@[expose] noncomputable def shard20Out : WSlab :=
 shard19Out
 
-@[expose] def shard20Memo : UCallMemo :=
+@[expose] noncomputable def shard20Memo : UCallMemo :=
   { fnId := 416, args := shard20Args, memIn := shard20In,
     rets := shard20Rets, memOut := shard20Out }
 

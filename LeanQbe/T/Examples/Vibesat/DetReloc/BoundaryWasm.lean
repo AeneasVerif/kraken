@@ -748,8 +748,7 @@ private theorem cal_vibesat_parse_dimacs_body {wm : WModule} {topoMod : Module} 
     rw [← hcp_eq] at hsh; exact hsh.symm
   obtain ⟨_, _, hce_eq, hc_fit2⟩ :=
     kInPtr_rel_v hvp.valid₁ hV hs0 hcp_rel hce hpre.cend_eq hpre.cnf_fit
-  have hm1' : (bytes cp₁ cbs ⋆ (ParseM6Mem (ρ₁.base 1 + 2304#64) h ext vs ⋆ R)) m₁ := by
-    fperm hm1
+  have hm1' : (bytes cp₁ cbs ⋆ (ParseM6Mem (ρ₁.base 1 + 2304#64) h ext vs ⋆ R)) m₁ := by fperm hm1
   obtain ⟨r_a, rf2a, hr_a, hm2a, hrel_a⟩ :=
     memRel_vibesat_bytes_in_strip hvp' hm hInCnf.1 hInCnf.2 hm1'
   have hm1_m6 : ((Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆
@@ -970,8 +969,7 @@ private theorem cal_vibesat_extend {wm : WModule} {topoMod : Module} {wf : WFunc
   rcases hdet with ⟨h, vals, fl, ext, R, hAll, hok, hm1, _⟩
   have hvp' : ValidPair vibesatRelocCfg ρ₁ ρ := ⟨hvp.valid₁, hV, hsz'⟩
   have hm1' : (Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆ (array (t := i8) h.values vals ⋆
-      (array (t := i32) h.flags fl ⋆ (array (t := i32) h.extend_stk ext ⋆ R)))) m₁ := by
-    fperm hm1
+      (array (t := i32) h.flags fl ⋆ (array (t := i32) h.extend_stk ext ⋆ R)))) m₁ := by fperm hm1
   obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_vibesat_fullHdr_strip hvp' hm (hd₁ := h) hm1'
   let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
   have hlen_vals : i8.bytes * vals.length = ArrayFieldTag.values.elemTy.bytes *
@@ -1193,8 +1191,7 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
             cell64 (vm + 16#64) (BitVec.ofNat 64 wbytes)) ⋆ region b2 wbytes ⋆
           (solveBytesMem inPtr workPtr cnfBytes off_w ⋆
             (region b3 gap1 ⋆ region (vm + 24#64) tailRem))) m := hm_cells
-      dsimp only [Solver.solveBytesMem] at hm_c0
-      framecalc using hm_c0
+      dsimp only [Solver.solveBytesMem] at hm_c0; fperm! hm_c0
     have hm_r24 : (region vm 24 ⋆
         (region b2 wbytes ⋆ bytes inPtr cnfBytes ⋆ region workPtr off_w ⋆
           region b3 gap1 ⋆ region (vm + 24#64) tailRem)) m :=
@@ -1226,8 +1223,7 @@ private theorem wasmMemInv_recombine_region {carve : Bool} {inPtr workPtr memLen
         show off_w + (wbytes + (off_v - (off_w + wbytes))) = off_v by omega]
     have ht : (bytes inPtr cnfBytes ⋆
         (region workPtr off_w ⋆ (region b2 wbytes ⋆
-          (region b3 gap1 ⋆ (region vm 24 ⋆ region (vm + 24#64) tailRem))))) m := by
-      framecalc using hm_r24
+          (region b3 gap1 ⋆ (region vm 24 ⋆ region (vm + 24#64) tailRem))))) m := fperm!% hm_r24
     rw [← h1, ← hvm_eq, ← h2, ← show b2 + BitVec.ofNat 64 wbytes = b3 from rfl, ← h3,
       ← show workPtr + BitVec.ofNat 64 off_w = b2 from rfl, ← h4, hsum] at ht
     have hrev : (region workPtr wlen ⋆ bytes inPtr cnfBytes) m := by

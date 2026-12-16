@@ -26,18 +26,18 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard5Args : List Nat :=
+@[expose] noncomputable def shard5Args : List Nat :=
   [6584, 12472]
 
-@[expose] def shard5Rets : List Nat := [1]
+@[expose] noncomputable def shard5Rets : List Nat := [1]
 
-@[expose] def shard5In : WSlab :=
+@[expose] noncomputable def shard5In : WSlab :=
 shard1In
 
-@[expose] def shard5Out : WSlab :=
+@[expose] noncomputable def shard5Out : WSlab :=
 shard3Out
 
-@[expose] def shard5Memo : UCallMemo :=
+@[expose] noncomputable def shard5Memo : UCallMemo :=
   { fnId := 130, args := shard5Args, memIn := shard5In,
     rets := shard5Rets, memOut := shard5Out }
 
@@ -55,12 +55,12 @@ theorem shard5_run :
     rfl shard4_run (fnId := 130) (by t_kernel_rfl) (by t_kernel_rfl)
     shard5_eval
 
-@[expose] def shard6Args : List Nat :=
+@[expose] noncomputable def shard6Args : List Nat :=
   [6584, 0, 1]
 
-@[expose] def shard6Rets : List Nat := [0]
+@[expose] noncomputable def shard6Rets : List Nat := [0]
 
-@[expose] def shard6In : WSlab :=
+@[expose] noncomputable def shard6In : WSlab :=
   ({ base := 4096, depth := 4, len := 8376, tree := (.node (.node (.node (.node (.leaf 5122315842)
   (.leaf 30064771073) (.leaf 25769803777) .zero (.leaf 8589934592) (.leaf 1) (.leaf 2) .zero)
   (.node (.leaf 8589934593) .zero (.leaf 81604378624) (.leaf 2) (.leaf 1) (.leaf 8589934597) (.leaf
@@ -144,7 +144,7 @@ theorem shard5_run :
   .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero) } :
   WSlab)
 
-@[expose] def shard6Out : WSlab :=
+@[expose] noncomputable def shard6Out : WSlab :=
   (shard6In.patchWords [(52, 32), (318, 77), (332, 1016), (333, 36), (369, 28), (377, 2), (495,
   17179869187), (496, 73014444042), (503, 1), (504, 8589934592), (506, 3), (566, 1), (572,
   17179869183), (573, 18446744069414584324), (581, 21), (583, 25769803813), (584, 25769803785),
@@ -164,12 +164,12 @@ theorem shard5_run :
   (993, 47244640304), (994, 77309411332), (995, 47244640272), (996, 73014444068), (997,
   180388626442)])
 
-@[expose] def shard6Memo : UCallMemo :=
+@[expose] noncomputable def shard6Memo : UCallMemo :=
   { fnId := 204, args := shard6Args, memIn := shard6In,
     rets := shard6Rets, memOut := shard6Out }
 
 private theorem shard6_eval :
-    interpUMemo 3 bvCdclUTbl [] 92 []
+    interpUMemo 3 bvCdclUTbl [] 101 []
       (pushListRev shard6Args []) Kissat.NvCdcl.uf_204 shard6In =
       some (shard6Rets, shard6Out) := by
   t_kernel_rfl

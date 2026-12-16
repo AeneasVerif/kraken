@@ -6,32 +6,12 @@ module
 
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Kit
 public import LeanQbe.T.Examples.Arisca.Build.GuestFlat
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG00
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG01
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG02
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG03
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG04
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG05
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG06
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG07
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG08
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG09
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG10
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG11
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG12
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG13
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG14
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG15
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG16
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG17
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG18
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG19
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG20
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG21
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG22
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG23
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG24
-public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG25
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG0
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG1
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG2
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG3
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG4
+public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.CertG5
 import LeanQbe.T.FlatLemmas
 
 /-! # Assembled `310`-Fn Amd64 Guest Certificate Chain (`NativeAriscaWasm.GuestAll`) -/

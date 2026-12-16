@@ -1321,7 +1321,50 @@ private theorem dotComp_exactZero_finish {as bs : List (BitVec 64)} {n : Nat} {A
   dsimp only; rw [hd0, f64ValRat_zero]
   exact ⟨by grind, Rat.le_refl, Rat.le_refl, by grind⟩
 
-set_option maxHeartbeats 600000 in
+private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem loadVal_f64_arr64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
+  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
+  rw [array64_focus a xs hi, sep_assoc] at h
+  exact loadVal_cell (t := f64) (by decide) h
+
+private theorem loadVal_f64_arr64_add {k : Nat} {a i : BitVec 64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} (hk64 : i.toNat + k < 2 ^ 64)
+    (hi : i.toNat + k < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + (i + BitVec.ofNat 64 k) * 8#64) = some xs[i.toNat + k] := by
+  have hik : (i + BitVec.ofNat 64 k).toNat = i.toNat + k := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  rw [show a + (i + BitVec.ofNat 64 k) * 8#64 = a + BitVec.ofNat 64 (8 * (i.toNat + k)) from
+    addr_mul8 a (i + BitVec.ofNat 64 k) (i.toNat + k) hik]
+  rw [array64_focus a xs hi, sep_assoc] at h
+  exact loadVal_cell (t := f64) (by decide) h
+
+private theorem store_f64_cell64 {a v0 : BitVec 64} (v : BitVec 64) {R : Mem 64 → Prop}
+    {m : Mem 64} (h : (cell64 a v0 ⋆ R) m) :
+    storeOk m f64 a ∧ (cell64 a v ⋆ R) (storeMem m f64 a v) :=
+  store_cell (t := f64) v (by decide) h
+
+private theorem loadVal_f64_cell64 {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (cell64 a v ⋆ R) m) : loadVal m f64 a = some v :=
+  loadVal_cell (t := f64) (by decide) h
+
+private theorem dotComp_ez_step {as bs : List (BitVec 64)} {n : Nat} {k : BitVec 64}
+    (hkLt : k.toNat < n) (hk1 : (k + 1#64).toNat = k.toNat + 1)
+    (hEz : ∀ idx < k.toNat,
+      f64ValRat (as.getD idx 0#64) = 0 ∨ f64ValRat (bs.getD idx 0#64) = 0)
+    (hCur : f64ValRat (as.getD k.toNat 0#64) = 0 ∨ f64ValRat (bs.getD k.toNat 0#64) = 0) :
+    (k + 1#64).toNat ≤ n ∧ ∀ idx < (k + 1#64).toNat,
+      f64ValRat (as.getD idx 0#64) = 0 ∨ f64ValRat (bs.getD idx 0#64) = 0 := by
+  refine ⟨by rw [hk1]; omega, fun idx hidx => ?_⟩
+  rw [hk1] at hidx
+  by_cases heq : idx = k.toNat
+  · exact heq ▸ hCur
+  · exact hEz idx (by omega)
+
 /-- `iv_dot_f64` satisfies `ivDotF64CompSpec` (`<= std3`, `<= 430` LOC). -/
 public theorem iv_dot_f64_comp_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiCompSpec)
@@ -1350,379 +1393,271 @@ public theorem iv_dot_f64_comp_wp (Γ : Env)
     rw [sep_iff] at hm; rcases hm with ⟨m1, m2, rfl, hdisj, h1, h2⟩
     obtain ⟨⟨Ra, hRa⟩, ⟨Rb, hRb⟩⟩ := hAB m2 h2
     exact ⟨⟨(cell64 loPtr lo0 ⋆ cell64 hiPtr hi0) ⋆ Ra,
-      sep_cast (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRa⟩) (by ac_rfl)⟩,
+      fperm% (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRa⟩)⟩,
       ⟨(cell64 loPtr lo0 ⋆ cell64 hiPtr hi0) ⋆ Rb,
-      sep_cast (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRb⟩) (by ac_rfl)⟩⟩
+      fperm% (sep_iff.mpr ⟨m1, m2, rfl, hdisj, h1, hRb⟩)⟩⟩
   obtain ⟨⟨Ra, hRa⟩, ⟨Rb, hRb⟩⟩ := hAB_m
   have hnNe0 : n ≠ 0#64 := fun h => by rw [h] at hn1; simp at hn1
   have hnLtMax : n < 2251799813685248#64 := by
     rw [BitVec.lt_def]; change n.toNat < 2 ^ 51; omega
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      let n4 := (n &&& ~~~(3 : BitVec 64)).toNat
-      have hn4_eq : n4 = n.toNat - n.toNat % 4 := bv64_and_not3_toNat n
-      refine wp_loop_inv_same
-        (ts := [f64, f64, f64, f64, f64, f64, f64, f64, i64])
-        (fun (s0, s1, s2, s3, a0, a1, a2, a3, i, ()) =>
-          dotComp4Inv as bs n4 A B s0 s1 s2 s3 a0 a1 a2 a3 i)
-        (fun (_, _, _, _, _, _, _, _, i, ()) => n4 - i.toNat)
-        (fun J hJ => ?_) (fun J (s0, s1, s2, s3, a0, a1, a2, a3, i, ()) hinv ih => ?_)
-      · sym =>
-          fsteps
-          tactic =>
-            refine ⟨Nat.zero_le _, rfl, f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero,
-              f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero,
-              f64IsFinite_zero, ?_⟩
-            simp [ratPow_zero]
-            have h0 : f64ValRat 0#64 = 0 := f64ValRat_zero
-            rw [h0]
-            grind
-      · have hinv0 := hinv
-        rcases hinv with ⟨hiLe, hiMod4, hs0F, hs1F, hs2F, hs3F, ha0F, ha1F, ha2F, ha3F, hlanes⟩
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-              have hiLt : i.toNat < n4 := by assumption
-              have hn4Le : n4 ≤ n.toNat := by omega
-              have hi4 : (i + (4 : BitVec 64)).toNat = i.toNat + 4 :=
-                bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
-              rw [hi4]; omega
-          · tactic =>
-              rename_i p0 hp0 p1 hp1 p2 hp2 p3 hp3 s0' hs0' s1' hs1' s2' hs2' s3' hs3'
-                a0' ha0' a1' ha1' a2' ha2' ha3'
-              have hiLt : i.toNat < n4 := by assumption
-              have hi3 : i.toNat + 3 < n.toNat := by dsimp only [n4] at hn4_eq; omega
-              rw [getElem_eq_getD as 0#64 (by omega) rfl,
-                getElem_eq_getD bs 0#64 (by omega) rfl] at hp0
-              rw [getElem_eq_getD as 0#64 (by omega) rfl,
-                getElem_eq_getD bs 0#64 (by omega) rfl] at hp1
-              rw [getElem_eq_getD as 0#64 (by omega) rfl,
-                getElem_eq_getD bs 0#64 (by omega) rfl] at hp2
-              rw [getElem_eq_getD as 0#64 (by omega) rfl,
-                getElem_eq_getD bs 0#64 (by omega) rfl] at hp3
-              exact dotComp_4lane_step hnM hA0 hB0 hSbd hEnt hiLt hn4_eq hinv0
-                hp0 hp1 hp2 hp3 hs0' hs1' hs2' hs3' ha0' ha1' ha2' ha3'
-          · ftactic =>
-              have hiEq : i.toNat = n4 := by dsimp only [n4] at *; omega
-              refine wp_loop_inv_same (ts := [i64, f64, f64])
-                (fun (j, s, abs_s, ()) => dotCompTailInv as bs n.toNat A B s abs_s j)
-                (fun (j, _, _, ()) => n.toNat - j.toNat)
-                (fun Jt hJt => ?_) (fun Jt (j, s, abs_s, ()) hinvT ihT => ?_)
-              · sym =>
-                  fsteps
-                  tactic =>
-                    rename_i s01 hs01 s23 hs23 s hs a01 ha01 a23 ha23 ha
-                    exact dotComp_4lane_combine hnM hA0 hB0 hSbd hiEq hn4_eq hinv0
-                      hs01 hs23 hs ha01 ha23 ha
-              · rcases hinvT with ⟨hjLe, hsF, haF, hsErr, haLo, haHi, hPbd⟩
-                sym =>
-                  fsteps_nogrp
-                  · tactic =>
-                      have hjLt : j.toNat < n.toNat := by assumption
-                      rw [bv64_add1_toNat j (by omega)]; omega
-                  · tactic =>
-                      rename_i pNew hpNew sNew hsNew haNew
-                      have hjLt : j.toNat < n.toNat := by assumption
-                      have hj1 := bv64_add1_toNat j (by omega)
-                      rw [getElem_eq_getD as 0#64 (by omega) rfl,
-                        getElem_eq_getD bs 0#64 (by omega) rfl] at hpNew
-                      let prodR (idx : Nat) : Rat :=
-                        f64ValRat (f64Mul (as.getD idx 0#64) (bs.getD idx 0#64))
-                      have hba := foldl_range_sum_abs_le_c prodR j.toNat
-                      have hej := hEnt ⟨j.toNat, hjLt⟩
-                      have hStep := dotComp_step_lane (n := n.toNat) (by omega) hnM hA0 hB0 hSbd
-                        hej.1 hej.2.2.1 hej.2.1 hej.2.2.2 hsF haF hba.1 hba.2 hPbd
-                        hsErr haLo haHi hpNew hsNew haNew
-                      refine ⟨by rw [hj1]; omega, hStep.1, hStep.2.1, ?_⟩
-                      dsimp only; rw [hj1]
-                      simp only [Nat.add_one_ne_zero, ↓reduceIte,
-                        Nat.add_sub_cancel, List.range_succ, List.foldl_append, List.foldl_cons,
-                        List.foldl_nil]
-                      exact hStep.2.2
-                  · fstep
-                    fsteps_nogrp
-                    · fstep
-                      ftactic =>
-                        have hjEq : j.toNat = n.toNat := by omega
-                        rw [hjEq] at hsErr haLo haHi hPbd
-                        have hne0 : n.toNat ≠ 0 := by omega
-                        simp only [hne0, ↓reduceIte] at hsErr haLo haHi
-                        obtain ⟨habsNN, habsBd, hsAbsBd⟩ :=
-                          dotComp_rump_prebounds hn1 hnM hA0 hB0 hSbd hsErr haLo haHi hPbd
-                        have hnf := uitofp64_exact_lt_2_53 n.toNat (by omega)
-                        obtain ⟨hnu33, hu4, he4, hne, h872⟩ :=
-                          dotComp_rump_step_bounds hnM hA0 hB0 hSbd
-                        have hRumpOk : J () mem := by
-                          apply hJ () mem
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              have hnuAbs : (f64ValRat (f64OfInt (n.toNat : Int)) *
-                                  f64ValRat ivUBits).abs ≤ pow2Z 950 := by
-                                rw [hnf.2, ivUBits, f64ValRat_u64, rat_abs_eq,
-                                  ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg
-                                    (Rat.le_of_lt u64_pos))]
-                                exact Rat.le_trans hnu33 (pow2Z_le_of_le (by omega))
-                              refine head_wp_call (vs := (f64OfInt (n.toNat : Int), ivUBits, ()))
-                                rfl (hMulHi (f64OfInt (n.toNat : Int), ivUBits, ()) mem _ X
-                                  ⟨hnf.1, f64IsFinite_u64, hnuAbs,
-                                    fun nu_hi hnuF hnuGe hnuLe => ?_⟩)
-                              rw [hnf.2, ivUBits, f64ValRat_u64] at hnuGe hnuLe
-                              rw [rat_abs_eq, ite_eq_left
-                                (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos))] at hnuLe
-                              obtain ⟨hnuNN, _, h2nuAbs, hPre1⟩ :=
-                                dotComp_rump_pre_nu (nu_hi := nu_hi) hnu33 hu4 he4 hnuGe hnuLe
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  refine head_wp_call (vs := (0x4000000000000000#64, nu_hi, ())) rfl
-                                    (hMulHi (0x4000000000000000#64, nu_hi, ()) mem _ X
-                                      ⟨f64IsFinite_two, hnuF, by rw [f64ValRat_two]; exact h2nuAbs,
-                                        fun two_nu_hi h2nuF h2nuGe h2nuLe => ?_⟩)
-                                  rw [f64ValRat_two] at h2nuGe h2nuLe
-                                  rw [rat_abs_eq, ite_eq_left (by grind)] at h2nuLe
-                                  obtain ⟨h2nuHalf, hdenAbs, hPre2⟩ :=
-                                    hPre1 two_nu_hi h2nuGe h2nuLe
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      refine head_wp_call
-                                        (vs := (0x3FF0000000000000#64, two_nu_hi, ())) rfl
-                                        (hSubLo (0x3FF0000000000000#64, two_nu_hi, ()) mem _ X
-                                          ⟨f64IsFinite_one, h2nuF,
-                                            by rw [f64ValRat_one]; exact hdenAbs,
-                                            fun denom_lo hdenF hdenGe hdenLe => ?_⟩)
-                                      rw [f64ValRat_one] at hdenGe hdenLe
-                                      rw [rat_abs_eq, ite_eq_left (by grind)] at hdenGe
-                                      obtain ⟨hdenPos, hcoeffAbs, hPre3⟩ := hPre2 denom_lo hdenGe
-                                      sym =>
-                                        fsteps
-                                        · ftactic =>
-                                            refine head_wp_call (vs := (nu_hi, denom_lo, ())) rfl
-                                              (hDivHi (nu_hi, denom_lo, ()) mem _ X
-                                                ⟨hnuF, hdenF, by grind, hcoeffAbs,
-                                                  fun coeff_hi hcoeffF hcoeffGe hcoeffLe => ?_⟩)
-                                            rw [rat_abs_eq,
-                                              ite_eq_left (rat_div_nonneg hnuNN (by grind))]
-                                                at hcoeffLe
-                                            have hcoeffNN : 0 ≤ f64ValRat coeff_hi :=
-                                              Rat.le_trans (rat_div_nonneg hnuNN (by grind))
-                                                hcoeffGe
-                                            have hcoeffLe1 := hPre3 coeff_hi hcoeffLe
-                                            have habs872 : f64ValRat abs_s ≤ pow2Z 872 :=
-                                              Rat.le_trans habsBd h872
-                                            have hcabsAbs :
-                                                (f64ValRat coeff_hi * f64ValRat abs_s).abs ≤
-                                                pow2Z 950 := by
-                                              rw [rat_abs_eq,
-                                                ite_eq_left (Rat.mul_nonneg hcoeffNN habsNN)]
-                                              have hm :=
-                                                Rat.mul_le_mul_of_nonneg_right hcoeffLe1 habsNN
-                                              have hle := pow2Z_le_of_le (show (872 : Int) ≤ 950 by
-                                                omega)
-                                              grind
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic =>
-                                                refine head_wp_call (vs :=
-                                                  (coeff_hi, abs_s, ())) rfl
-                                                  (hMulHi (coeff_hi, abs_s, ()) mem _ X
-                                                    ⟨hcoeffF, haF, hcabsAbs,
-                                                      fun c_abs_hi hcabsF hcabsGe hcabsLe => ?_⟩)
-                                                rw [rat_abs_eq,
-                                                  ite_eq_left (Rat.mul_nonneg hcoeffNN habsNN)]
-                                                  at hcabsLe
-                                                have hnetaAbs :
-                                                    (f64ValRat (f64OfInt (n.toNat : Int)) *
-                                                    f64ValRat ivEtaBits).abs ≤ pow2Z 950 := by
-                                                  rw [hnf.2, ivEtaBits, f64ValRat_ivEta, rat_abs_eq,
-                                                    ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg
-                                                      (by have := eta64_pos; grind))]
-                                                  exact Rat.le_trans hne (pow2Z_le_of_le (by omega))
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  ftactic =>
-                                                    refine head_wp_call
-                                                      (vs :=
-                                                        (f64OfInt (n.toNat : Int), ivEtaBits, ()))
-                                                      rfl
-                                                      (hMulHi (f64OfInt (n.toNat : Int), ivEtaBits,
-                                                        ())
-                                                        mem _ X
-                                                        ⟨hnf.1, f64IsFinite_ivEta, hnetaAbs,
-                                                          fun n_eta_hi hnetaF hnetaGe hnetaLe =>
-                                                            ?_⟩)
-                                                    rw [hnf.2, ivEtaBits, f64ValRat_ivEta]
-                                                      at hnetaGe hnetaLe
-                                                    rw [rat_abs_eq, ite_eq_left
-                                                      (Rat.mul_nonneg Rat.natCast_nonneg
-                                                        (by have := eta64_pos; grind))] at hnetaLe
-                                                    have herrArgNN :
-                                                        0 ≤
-                                                          f64ValRat c_abs_hi +
-                                                          f64ValRat n_eta_hi := by
-                                                      have := Rat.mul_nonneg hcoeffNN habsNN
-                                                      have := Rat.mul_nonneg
-                                                        (Rat.natCast_nonneg (a := n.toNat))
-                                                        (by
-                                                          have := eta64_pos
-                                                          grind : 0 ≤ 2 * eta64)
-                                                      grind
-                                                    have herrArgAbs :=
-                                                      dotComp_rump_err_abs hu4 he4 hne
-                                                      hcoeffNN hcoeffLe1 habsNN habs872 hcabsLe
-                                                        hnetaLe
-                                                      herrArgNN
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      ftactic =>
-                                                        refine head_wp_call
-                                                          (vs := (c_abs_hi, n_eta_hi, ())) rfl
-                                                          (hAddHi (c_abs_hi, n_eta_hi, ()) mem _ X
-                                                            ⟨hcabsF, hnetaF, herrArgAbs,
-                                                              fun err_hi herrF herrGe herrLe => ?_⟩)
-                                                        rw [rat_abs_eq, ite_eq_left herrArgNN]
-                                                          at herrLe
-                                                        obtain ⟨_, herrUb, hloArgAbs, hhiArgAbs⟩ :=
-                                                          dotComp_rump_chain_bounds hn1 hnM hA0 hB0
-                                                            hSbd habsNN habsBd hsAbsBd hnuGe hnuLe
-                                                            h2nuLe hdenGe hcoeffGe hcoeffLe hcabsGe
-                                                            hcabsLe hnetaGe hnetaLe herrGe herrLe
-                                                        sym =>
-                                                          fsteps_nogrp
-                                                          ftactic =>
-                                                            refine head_wp_call
-                                                              (vs := (s, err_hi, ())) rfl
-                                                              (hSubLo (s, err_hi, ()) mem _ X
-                                                                ⟨hsF, herrF, hloArgAbs,
-                                                                  fun lo hloF hloGe hloLe => ?_⟩)
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              ftactic =>
-                                                                refine head_wp_call
-                                                                  (vs := (s, err_hi, ())) rfl
-                                                                  (hAddHi (s, err_hi, ()) mem _ X
-                                                                    ⟨hsF, herrF, hhiArgAbs,
-                                                                      fun hi hhiF hhiGe hhiLe =>
-                                                                        ?_⟩)
-                                                                sym =>
-                                                                  fsteps
-                                                                  · tactic =>
-                                                                      have hFin :=
-                                                                        dotComp_rump_finish
-                                                                          hasL hbsL hn1 hnM hA0 hB0
-                                                                          hSbd hEnt hsErr haLo hPbd
-                                                                          habsNN hnuGe h2nuGe hdenLe
-                                                                          (by grind) hcoeffGe
-                                                                          hcabsGe hnetaGe herrGe
-                                                                          herrUb hsAbsBd hloGe hloLe
-                                                                          hhiGe hhiLe
-                                                                      exact hQp lo hi _
-                                                                        ⟨by framecalc, hloF, hhiF,
-                                                                         hFin.1, hFin.2.1,
-                                                                         hFin.2.2.1, hFin.2.2.2⟩
-                                                                  · tactic =>
-                                                                      exact False.elim
-                                                                        (not_iv_is_finite_false hhiF
-                                                                          (by assumption))
-                                                                  · tactic =>
-                                                                      exact False.elim
-                                                                        (not_iv_is_finite_false hloF
-                                                                          (by assumption))
-                                        · tactic =>
-                                            have hgt := (fcmpLeaf_gt_zero_iff hdenF).mpr (by grind)
-                                            have hfl : fcmpLeaf .gt .d denom_lo 0#64 = false := by
-                                              assumption
-                                            rw [hgt] at hfl; cases hfl
-                                        · tactic =>
-                                            exact False.elim (not_iv_is_finite_false hdenF
-                                              (by assumption))
-                        clear hJ
-                        sym =>
-                          fsteps_nogrp
-                          fstep
-                          ftactic =>
-                            have hJezOk : ∀ (ez : Bool) (k : BitVec 64),
-                                (ez = true → ∀ idx < n.toNat,
-                                  f64ValRat (as.getD idx 0#64) = 0 ∨
-                                    f64ValRat (bs.getD idx 0#64) = 0) →
-                                J (ez, k, ()) mem := by
-                              intro ez k hEzAll
-                              apply hJ (ez, k, ()) mem
-                              sym =>
-                                fsteps
-                                · tactic =>
-                                    have hF :=
-                                      dotComp_exactZero_finish hA0 hB0 (hEzAll (by assumption))
-                                    exact hQp 0#64 0#64 _
-                                      ⟨by framecalc, f64IsFinite_zero, f64IsFinite_zero,
-                                       hF.1, hF.2.1, hF.2.2.1, hF.2.2.2⟩
-                            clear hJ
-                            refine wp_loop_inv_same (ts := [i64])
-                              (fun (k, ()) => k.toNat ≤ n.toNat ∧
-                                ∀ idx < k.toNat,
-                                  f64ValRat (as.getD idx 0#64) = 0 ∨
-                                    f64ValRat (bs.getD idx 0#64) = 0)
-                              (fun (k, ()) => n.toNat - k.toNat)
-                              (fun Jz hJz => ?_) (fun Jz (k, ()) hinvZ ihZ => ?_)
-                            · sym => fsteps; tactic =>
-                                exact ⟨Nat.zero_le _, fun _ h => by simp at h⟩
-                            · rcases hinvZ with ⟨hkLe, hEz⟩
-                              sym =>
-                                fsteps
-                                · tactic => intro h; cases h
-                                · tactic =>
-                                    have hkLt : k.toNat < n.toNat := by assumption
-                                    rw [bv64_add1_toNat k (by omega)]; omega
-                                · tactic =>
-                                    have hkLt : k.toNat < n.toNat := by assumption
-                                    have hk1 := bv64_add1_toNat k (by omega)
-                                    refine ⟨by rw [hk1]; omega, fun idx hidx => ?_⟩
-                                    rw [hk1] at hidx
-                                    by_cases heq : idx = k.toNat
-                                    · subst heq
-                                      have he := hEnt ⟨k.toNat, hkLt⟩
-                                      have hgb := getElem_eq_getD bs 0#64
-                                        (i := k.toNat) (j := k.toNat) (by omega) rfl
-                                      right
-                                      by_cases hb0 : f64ValRat (bs.getD k.toNat 0#64) = 0
-                                      · exact hb0
-                                      · exfalso
-                                        have h2 := (fcmpLeaf_ne_zero_iff he.2.2.1).mpr hb0
-                                        have hcf : fcmpLeaf .ne .d (bs[k.toNat]'(by omega)) 0 =
-                                          false := by
-                                          assumption
-                                        rw [hgb] at hcf
-                                        exact Bool.false_ne_true (hcf.symm.trans h2)
-                                    · exact hEz idx (by omega)
-                                · tactic =>
-                                    have hkLt : k.toNat < n.toNat := by assumption
-                                    rw [bv64_add1_toNat k (by omega)]; omega
-                                · tactic =>
-                                    have hkLt : k.toNat < n.toNat := by assumption
-                                    have hk1 := bv64_add1_toNat k (by omega)
-                                    refine ⟨by rw [hk1]; omega, fun idx hidx => ?_⟩
-                                    rw [hk1] at hidx
-                                    by_cases heq : idx = k.toNat
-                                    · subst heq
-                                      have he := hEnt ⟨k.toNat, hkLt⟩
-                                      have hga := getElem_eq_getD as 0#64
-                                        (i := k.toNat) (j := k.toNat) (by omega) rfl
-                                      left
-                                      by_cases ha0 : f64ValRat (as.getD k.toNat 0#64) = 0
-                                      · exact ha0
-                                      · exfalso
-                                        have h1 := (fcmpLeaf_ne_zero_iff he.1).mpr ha0
-                                        have hcf : fcmpLeaf .ne .d (as[k.toNat]'(by omega)) 0 =
-                                          false := by
-                                          assumption
-                                        rw [hga] at hcf
-                                        exact Bool.false_ne_true (hcf.symm.trans h1)
-                                    · exact hEz idx (by omega)
-                                · tactic => intro _ idx hidx; exact hEz idx (by omega)
-                    · tactic => exact False.elim (not_iv_is_finite_false haF (by assumption))
-                    · tactic => exact False.elim (not_iv_is_finite_false hsF (by assumption))
+  fguard; fguard; fsteps_straight
+  let n4 := (n &&& ~~~(3 : BitVec 64)).toNat
+  have hn4_eq : n4 = n.toNat - n.toNat % 4 := bv64_and_not3_toNat n
+  refine wp_loop_inv_same
+    (ts := [f64, f64, f64, f64, f64, f64, f64, f64, i64])
+    (fun (s0, s1, s2, s3, a0, a1, a2, a3, i, ()) =>
+      dotComp4Inv as bs n4 A B s0 s1 s2 s3 a0 a1 a2 a3 i)
+    (fun (_, _, _, _, _, _, _, _, i, ()) => n4 - i.toNat)
+    (fun J hJ => by
+      fsteps_straight; apply hJ
+      refine ⟨Nat.zero_le _, rfl, f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero,
+        f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero, f64IsFinite_zero,
+        f64IsFinite_zero, ?_⟩
+      simp [ratPow_zero]; rw [f64ValRat_zero]; grind)
+    (fun J (s0, s1, s2, s3, a0, a1, a2, a3, i, ()) hinv ih => ?_)
+  have hinv0 := hinv
+  rcases hinv with ⟨hiLe, hiMod4, hs0F, hs1F, hs2F, hs3F, ha0F, ha1F, ha2F, ha3F, hlanes⟩
+  fguard => hiLt0 hiGe0
+  · have hiLt : i.toNat < n4 := hiLt0
+    have hi3 : i.toNat + 3 < n.toNat := by dsimp only [n4] at hn4_eq; omega
+    fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 1) (by omega) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 1) (by omega) (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 2) (by omega) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 2) (by omega) (by omega) hRb) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 3) (by omega) (by omega) hRa) ?_; fsteps_straight
+    refine wp_ld (loadVal_f64_arr64_add (k := 3) (by omega) (by omega) hRb) ?_; fsteps_straight
+    rename_i p0 hp0 p1 hp1 p2 hp2 p3 hp3 s0' hs0' s1' hs1' s2' hs2' s3' hs3'
+      a0' ha0' a1' ha1' a2' ha2' ha3'
+    have hi4 : (i + 4#64).toNat = i.toNat + 4 :=
+      bv64_add_toNat i 4 (by change i.toNat + 4 < 2 ^ 64; omega)
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hp0
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hp1
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hp2
+    rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hp3
+    exact ih (s0', s1', s2', s3', a0', a1', a2', r, i + 4#64, ())
+      (by dsimp only; rw [hi4]; omega)
+      (dotComp_4lane_step hnM hA0 hB0 hSbd hEnt hiLt hn4_eq hinv0
+        hp0 hp1 hp2 hp3 hs0' hs1' hs2' hs3' ha0' ha1' ha2' ha3')
+  · have hiEq : i.toNat = n4 := by change n4 ≤ i.toNat at hiGe0; omega
+    fsteps_straight
+    rename_i s01 hs01 s23 hs23 s0t hs0t a01 ha01 a23 ha23 ha0t
+    refine wp_loop_inv_same (ts := [i64, f64, f64])
+      (fun (j, s, abs_s, ()) => dotCompTailInv as bs n.toNat A B s abs_s j)
+      (fun (j, _, _, ()) => n.toNat - j.toNat)
+      (fun Jt hJt => by
+        fsteps_straight; exact hJt _
+          (dotComp_4lane_combine hnM hA0 hB0 hSbd hiEq hn4_eq hinv0 hs01 hs23 hs0t ha01 ha23 ha0t))
+      (fun Jt (j, s, abs_s, ()) hinvT ihT => ?_)
+    rcases hinvT with ⟨hjLe, hsF, haF, hsErr, haLo, haHi, hPbd⟩
+    fguard => hjLt hjGe
+    · fsteps_straight
+      refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRa) ?_; fsteps_straight
+      refine wp_ld (loadVal_f64_arr64_mul8 (by omega) hRb) ?_; fsteps_straight
+      rename_i pNew hpNew sNew hsNew haNew
+      have hj1 : (j + 1#64).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
+      rw [getElem_eq_getD as 0#64 (by omega) rfl, getElem_eq_getD bs 0#64 (by omega) rfl] at hpNew
+      let prodR (idx : Nat) : Rat := f64ValRat (f64Mul (as.getD idx 0#64) (bs.getD idx 0#64))
+      have hba := foldl_range_sum_abs_le_c prodR j.toNat
+      have hej := hEnt ⟨j.toNat, hjLt⟩
+      have hStep := dotComp_step_lane (n := n.toNat) (by omega) hnM hA0 hB0 hSbd
+        hej.1 hej.2.2.1 hej.2.1 hej.2.2.2 hsF haF hba.1 hba.2 hPbd
+        hsErr haLo haHi hpNew hsNew haNew
+      refine ihT (j + 1#64, sNew, r, ()) (by dsimp only; rw [hj1]; omega)
+        ⟨by rw [hj1]; omega, hStep.1, hStep.2.1, ?_⟩
+      dsimp only; rw [hj1]
+      simp only [Nat.add_one_ne_zero, ↓reduceIte, Nat.add_sub_cancel,
+        List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      exact hStep.2.2
+    · fsteps_straight
+      apply wp_unroll_group; intro _ _
+      fguard => _ hsNF
+      rotate_left 1
+      · exact False.elim (not_iv_is_finite_false hsF hsNF)
+      fguard => _ haNF
+      rotate_left 1
+      · exact False.elim (not_iv_is_finite_false haF haNF)
+      fsteps_straight; apply wp_unroll_group; intro J hJ
+      have hjEq : j.toNat = n.toNat := by omega
+      rw [hjEq] at hsErr haLo haHi hPbd
+      have hne0 : n.toNat ≠ 0 := by omega
+      simp only [hne0, ↓reduceIte] at hsErr haLo haHi
+      obtain ⟨habsNN, habsBd, hsAbsBd⟩ :=
+        dotComp_rump_prebounds hn1 hnM hA0 hB0 hSbd hsErr haLo haHi hPbd
+      have hnf := uitofp64_exact_lt_2_53 n.toNat (by omega)
+      obtain ⟨hnu33, hu4, he4, hne, h872⟩ := dotComp_rump_step_bounds hnM hA0 hB0 hSbd
+      have hRumpOk : J () mem := by
+        apply hJ () mem
+        fsteps_straight
+        have hnuAbs : (f64ValRat (f64OfInt (n.toNat : Int)) * f64ValRat ivUBits).abs ≤
+            pow2Z 950 := by
+          rw [hnf.2, ivUBits, f64ValRat_u64, rat_abs_eq,
+            ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos))]
+          exact Rat.le_trans hnu33 (pow2Z_le_of_le (by omega))
+        refine head_wp_call (vs := (f64OfInt (n.toNat : Int), ivUBits, ())) rfl
+          (hMulHi (f64OfInt (n.toNat : Int), ivUBits, ()) mem _ X
+            ⟨hnf.1, f64IsFinite_u64, hnuAbs, fun nu_hi hnuF hnuGe hnuLe => ?_⟩)
+        rw [hnf.2, ivUBits, f64ValRat_u64] at hnuGe hnuLe
+        rw [rat_abs_eq, ite_eq_left
+          (Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos))] at hnuLe
+        obtain ⟨hnuNN, _, h2nuAbs, hPre1⟩ :=
+          dotComp_rump_pre_nu (nu_hi := nu_hi) hnu33 hu4 he4 hnuGe hnuLe
+        fsteps_straight
+        refine head_wp_call (vs := (0x4000000000000000#64, nu_hi, ())) rfl
+          (hMulHi (0x4000000000000000#64, nu_hi, ()) mem _ X
+            ⟨f64IsFinite_two, hnuF, by rw [f64ValRat_two]; exact h2nuAbs,
+              fun two_nu_hi h2nuF h2nuGe h2nuLe => ?_⟩)
+        rw [f64ValRat_two] at h2nuGe h2nuLe
+        rw [rat_abs_eq, ite_eq_left (by grind)] at h2nuLe
+        obtain ⟨h2nuHalf, hdenAbs, hPre2⟩ := hPre1 two_nu_hi h2nuGe h2nuLe
+        fsteps_straight
+        refine head_wp_call (vs := (0x3FF0000000000000#64, two_nu_hi, ())) rfl
+          (hSubLo (0x3FF0000000000000#64, two_nu_hi, ()) mem _ X
+            ⟨f64IsFinite_one, h2nuF, by rw [f64ValRat_one]; exact hdenAbs,
+              fun denom_lo hdenF hdenGe hdenLe => ?_⟩)
+        rw [f64ValRat_one] at hdenGe hdenLe
+        rw [rat_abs_eq, ite_eq_left (by grind)] at hdenGe
+        obtain ⟨hdenPos, hcoeffAbs, hPre3⟩ := hPre2 denom_lo hdenGe
+        fsteps_straight; apply wp_unroll_group; intro _ _
+        fguard => _ hdenNF
+        rotate_left 1
+        · exact False.elim (not_iv_is_finite_false hdenF hdenNF)
+        fguard => _ hdenLe0
+        rotate_left 1
+        · have hgt := (fcmpLeaf_gt_zero_iff hdenF).mpr (by grind)
+          rw [hgt] at hdenLe0; cases hdenLe0
+        fsteps_straight
+        refine head_wp_call (vs := (nu_hi, denom_lo, ())) rfl
+          (hDivHi (nu_hi, denom_lo, ()) mem _ X
+            ⟨hnuF, hdenF, by grind, hcoeffAbs, fun coeff_hi hcoeffF hcoeffGe hcoeffLe => ?_⟩)
+        rw [rat_abs_eq, ite_eq_left (rat_div_nonneg hnuNN (by grind))] at hcoeffLe
+        have hcoeffNN : 0 ≤ f64ValRat coeff_hi :=
+          Rat.le_trans (rat_div_nonneg hnuNN (by grind)) hcoeffGe
+        have hcoeffLe1 := hPre3 coeff_hi hcoeffLe
+        have habs872 : f64ValRat abs_s ≤ pow2Z 872 := Rat.le_trans habsBd h872
+        have hcabsAbs : (f64ValRat coeff_hi * f64ValRat abs_s).abs ≤ pow2Z 950 := by
+          rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg hcoeffNN habsNN)]
+          have hm := Rat.mul_le_mul_of_nonneg_right hcoeffLe1 habsNN
+          have hle := pow2Z_le_of_le (show (872 : Int) ≤ 950 by omega)
+          grind
+        fsteps_straight
+        refine head_wp_call (vs := (coeff_hi, abs_s, ())) rfl
+          (hMulHi (coeff_hi, abs_s, ()) mem _ X
+            ⟨hcoeffF, haF, hcabsAbs, fun c_abs_hi hcabsF hcabsGe hcabsLe => ?_⟩)
+        rw [rat_abs_eq, ite_eq_left (Rat.mul_nonneg hcoeffNN habsNN)] at hcabsLe
+        have hnetaAbs : (f64ValRat (f64OfInt (n.toNat : Int)) * f64ValRat ivEtaBits).abs ≤
+            pow2Z 950 := by
+          rw [hnf.2, ivEtaBits, f64ValRat_ivEta, rat_abs_eq,
+            ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (by have := eta64_pos; grind))]
+          exact Rat.le_trans hne (pow2Z_le_of_le (by omega))
+        fsteps_straight
+        refine head_wp_call (vs := (f64OfInt (n.toNat : Int), ivEtaBits, ())) rfl
+          (hMulHi (f64OfInt (n.toNat : Int), ivEtaBits, ()) mem _ X
+            ⟨hnf.1, f64IsFinite_ivEta, hnetaAbs, fun n_eta_hi hnetaF hnetaGe hnetaLe => ?_⟩)
+        rw [hnf.2, ivEtaBits, f64ValRat_ivEta] at hnetaGe hnetaLe
+        rw [rat_abs_eq,
+          ite_eq_left (Rat.mul_nonneg Rat.natCast_nonneg (by have := eta64_pos; grind))] at hnetaLe
+        have herrArgNN : 0 ≤ f64ValRat c_abs_hi + f64ValRat n_eta_hi := by
+          have := Rat.mul_nonneg hcoeffNN habsNN
+          have := Rat.mul_nonneg (Rat.natCast_nonneg (a := n.toNat))
+            (by have := eta64_pos; grind : 0 ≤ 2 * eta64)
+          grind
+        have herrArgAbs := dotComp_rump_err_abs hu4 he4 hne hcoeffNN hcoeffLe1 habsNN habs872
+          hcabsLe hnetaLe herrArgNN
+        fsteps_straight
+        refine head_wp_call (vs := (c_abs_hi, n_eta_hi, ())) rfl
+          (hAddHi (c_abs_hi, n_eta_hi, ()) mem _ X
+            ⟨hcabsF, hnetaF, herrArgAbs, fun err_hi herrF herrGe herrLe => ?_⟩)
+        rw [rat_abs_eq, ite_eq_left herrArgNN] at herrLe
+        obtain ⟨_, herrUb, hloArgAbs, hhiArgAbs⟩ := dotComp_rump_chain_bounds hn1 hnM hA0 hB0
+          hSbd habsNN habsBd hsAbsBd hnuGe hnuLe h2nuLe hdenGe hcoeffGe hcoeffLe hcabsGe hcabsLe
+          hnetaGe hnetaLe herrGe herrLe
+        fsteps_straight
+        refine head_wp_call (vs := (s, err_hi, ())) rfl
+          (hSubLo (s, err_hi, ()) mem _ X ⟨hsF, herrF, hloArgAbs, fun lo hloF hloGe hloLe => ?_⟩)
+        fsteps_straight
+        refine head_wp_call (vs := (s, err_hi, ())) rfl
+          (hAddHi (s, err_hi, ()) mem _ X ⟨hsF, herrF, hhiArgAbs, fun hi hhiF hhiGe hhiLe => ?_⟩)
+        fsteps_straight; apply wp_unroll_group; intro _ _
+        fguard => _ hloNF
+        rotate_left 1
+        · exact False.elim (not_iv_is_finite_false hloF hloNF)
+        fguard => _ hhiNF
+        rotate_left 1
+        · exact False.elim (not_iv_is_finite_false hhiF hhiNF)
+        fsteps_straight
+        obtain ⟨hSt1, hm1⟩ := store_f64_cell64 (a := loPtr) (v0 := lo0) lo (fperm% hm)
+        refine ⟨hSt1, ?_⟩; fsteps_straight
+        obtain ⟨hSt2, hm2⟩ := store_f64_cell64 (a := hiPtr) (v0 := hi0) hi (fperm% hm1)
+        refine ⟨hSt2, ?_⟩; fsteps_straight
+        have hFin := dotComp_rump_finish hasL hbsL hn1 hnM hA0 hB0 hSbd hEnt hsErr haLo hPbd
+          habsNN hnuGe h2nuGe hdenLe (by grind) hcoeffGe hcabsGe hnetaGe herrGe herrUb hsAbsBd
+          hloGe hloLe hhiGe hhiLe
+        dsimp only [Arg.val]
+        exact hQp lo hi _ ⟨fperm% hm2, hloF, hhiF, hFin.1, hFin.2.1, hFin.2.2.1, hFin.2.2.2⟩
+      clear hJ
+      fguard => _ _
+      rotate_left 1
+      · exact hRumpOk
+      fsteps_straight; apply wp_unroll_group; intro J2 hJ2
+      have hJezOk : ∀ (ez : Bool) (k : BitVec 64),
+          (ez = true → ∀ idx < n.toNat,
+            f64ValRat (as.getD idx 0#64) = 0 ∨ f64ValRat (bs.getD idx 0#64) = 0) →
+          J2 (ez, k, ()) mem := by
+        intro ez k hEzAll
+        apply hJ2 (ez, k, ()) mem
+        fguard => hezT _
+        · fsteps_straight
+          obtain ⟨hSt1, hm1⟩ := store_f64_cell64 (a := loPtr) (v0 := lo0) 0#64 (fperm% hm)
+          refine ⟨hSt1, ?_⟩; fsteps_straight
+          obtain ⟨hSt2, hm2⟩ := store_f64_cell64 (a := hiPtr) (v0 := hi0) 0#64 (fperm% hm1)
+          refine ⟨hSt2, ?_⟩; fsteps_straight
+          have hF := dotComp_exactZero_finish hA0 hB0 (hEzAll hezT)
+          dsimp only [Arg.val]
+          exact hQp 0#64 0#64 _
+            ⟨fperm% hm2, f64IsFinite_zero, f64IsFinite_zero, hF.1, hF.2.1, hF.2.2.1, hF.2.2.2⟩
+        · exact hRumpOk
+      clear hJ2
+      refine wp_loop_inv_same (ts := [i64])
+        (fun (k, ()) => k.toNat ≤ n.toNat ∧
+          ∀ idx < k.toNat,
+            f64ValRat (as.getD idx 0#64) = 0 ∨ f64ValRat (bs.getD idx 0#64) = 0)
+        (fun (k, ()) => n.toNat - k.toNat)
+        (fun Jz hJz => by fsteps_straight; exact hJz _ ⟨Nat.zero_le _, fun _ h => by simp at h⟩)
+        (fun Jz (k, ()) hinvZ ihZ => ?_)
+      rcases hinvZ with ⟨hkLe, hEz⟩
+      fguard => hkLt hkGe
+      · fsteps_straight; apply wp_unroll_group; intro _ _; fsteps_straight
+        refine wp_ld (loadVal_f64_arr64_mul8 (i := k) (by omega) hRa) ?_
+        have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
+        fguard => _ haEq
+        · fsteps_straight
+          refine wp_ld (loadVal_f64_arr64_mul8 (i := k) (by omega) hRb) ?_
+          fguard => _ hbEq
+          · fsteps_straight; exact hJezOk false k (fun h => nomatch h)
+          · fsteps_straight
+            have hCur : f64ValRat (bs.getD k.toNat 0#64) = 0 := by
+              by_cases hb0 : f64ValRat (bs.getD k.toNat 0#64) = 0
+              · exact hb0
+              · exfalso
+                have h2 := (fcmpLeaf_ne_zero_iff (hEnt ⟨k.toNat, hkLt⟩).2.2.1).mpr hb0
+                rw [getElem_eq_getD bs 0#64 (by omega) rfl] at hbEq
+                exact Bool.false_ne_true (hbEq.symm.trans h2)
+            exact ihZ (k + 1#64, ()) (by dsimp only; rw [hk1]; omega)
+              (dotComp_ez_step hkLt hk1 hEz (Or.inr hCur))
+        · fsteps_straight
+          have hCur : f64ValRat (as.getD k.toNat 0#64) = 0 := by
+            by_cases ha0 : f64ValRat (as.getD k.toNat 0#64) = 0
+            · exact ha0
+            · exfalso
+              have h1 := (fcmpLeaf_ne_zero_iff (hEnt ⟨k.toNat, hkLt⟩).1).mpr ha0
+              rw [getElem_eq_getD as 0#64 (by omega) rfl] at haEq
+              exact Bool.false_ne_true (haEq.symm.trans h1)
+          exact ihZ (k + 1#64, ()) (by dsimp only; rw [hk1]; omega)
+            (dotComp_ez_step hkLt hk1 hEz (Or.inl hCur))
+      · fsteps_straight; exact hJezOk true k (fun _ idx hidx => hEz idx (by omega))
 
 /-- `iv_norm2_sq_f64` satisfies `ivNorm2SqF64CompSpec`. -/
 public theorem iv_norm2_sq_f64_comp_wp (Γ : Env)
@@ -1734,35 +1669,37 @@ public theorem iv_norm2_sq_f64_comp_wp (Γ : Env)
   have hAlias : ∀ mR, (array64 aPtr as ⋆ R) mR →
       (∃ Ra, (array64 aPtr as ⋆ Ra) mR) ∧ (∃ Rb, (array64 aPtr as ⋆ Rb) mR) :=
     fun mR hmR => ⟨⟨R, hmR⟩, ⟨R, hmR⟩⟩
-  have hmDot : (cell64 loPtr lo0 ⋆ cell64 hiPtr hi0 ⋆ (array64 aPtr as ⋆ R)) mem :=
-    sep_cast hm (by ac_rfl)
+  have hmDot : (cell64 loPtr lo0 ⋆ cell64 hiPtr hi0 ⋆ (array64 aPtr as ⋆ R)) mem := fperm% hm
   have hSbd' : (n.toNat : Rat) * A * A ≤ pow2Z 870 := by unfold ratSq at hSbd; grind
-  sym =>
-    fsteps
-    ftactic =>
-      refine head_wp_call (vs := (aPtr, aPtr, n, loPtr, hiPtr, ())) rfl
-        (hDot (aPtr, aPtr, n, loPtr, hiPtr, ()) mem _ X
-          ⟨as, as, lo0, hi0, array64 aPtr as ⋆ R, A, A, hmDot, hAlias, hasL, hasL, hn1, hnM,
-            hA0, hA0, hSbd', fun i => ⟨(hEnt i).1, (hEnt i).2, (hEnt i).1, (hEnt i).2⟩,
-            fun lo' hi' m1 hm1 hloF hhiF hloGe hloLe hhiGe hhiLe => ?_⟩)
-      have hdotSelf : dot (fun i : Fin n.toNat => f64ValRat (as.getD i.val 0#64))
-          (fun i : Fin n.toNat => f64ValRat (as.getD i.val 0#64)) =
-          normSq (fun i : Fin n.toNat => f64ValRat (as.getD i.val 0#64)) := dot_self _
-      rw [hdotSelf] at hloGe hloLe hhiGe hhiLe
-      have hsqEq : (n.toNat : Rat) * A * A = (n.toNat : Rat) * ratSq A := by unfold ratSq; grind
-      rw [hsqEq] at hloGe hhiLe
-      sym =>
-        fsteps
-        · tactic =>
-            exact hQ 0#64 hi' _ (by framecalc) f64IsFinite_zero hhiF
-              (by rw [f64ValRat_zero]; decide)
-              (by rw [f64ValRat_zero]; exact normSq_nonneg _) hhiGe hhiLe
-        · tactic =>
-            have hloNN : 0 ≤ f64ValRat lo' := by
-              by_cases hnn : 0 ≤ f64ValRat lo'
-              · exact hnn
-              · exfalso; have := (fcmpLeaf_lt_zero_iff hloF).mpr (by grind); simp_all
-            exact hQ lo' hi' m1 (sep_cast hm1 (by ac_rfl)) hloF hhiF hloNN hloLe hhiGe hhiLe
+  fsteps_straight
+  refine head_wp_call (vs := (aPtr, aPtr, n, loPtr, hiPtr, ())) rfl
+    (hDot (aPtr, aPtr, n, loPtr, hiPtr, ()) mem _ X
+      ⟨as, as, lo0, hi0, array64 aPtr as ⋆ R, A, A, hmDot, hAlias, hasL, hasL, hn1, hnM,
+        hA0, hA0, hSbd', fun i => ⟨(hEnt i).1, (hEnt i).2, (hEnt i).1, (hEnt i).2⟩,
+        fun lo' hi' m1 hm1 hloF hhiF hloGe hloLe hhiGe hhiLe => ?_⟩)
+  have hdotSelf : dot (fun i : Fin n.toNat => f64ValRat (as.getD i.val 0#64))
+      (fun i : Fin n.toNat => f64ValRat (as.getD i.val 0#64)) =
+      normSq (fun i : Fin n.toNat => f64ValRat (as.getD i.val 0#64)) := dot_self _
+  rw [hdotSelf] at hloGe hloLe hhiGe hhiLe
+  have hsqEq : (n.toNat : Rat) * A * A = (n.toNat : Rat) * ratSq A := by unfold ratSq; grind
+  rw [hsqEq] at hloGe hhiLe
+  fguard; apply wp_unroll_group; intro _ hJs
+  refine wp_ld (loadVal_f64_cell64 (a := loPtr) (v := lo') (fperm% hm1)) ?_
+  fguard => _ hge0
+  · fsteps_straight
+    obtain ⟨hSt, hm2⟩ := store_f64_cell64 (a := loPtr) (v0 := lo') 0#64 (fperm% hm1)
+    refine ⟨hSt, ?_⟩; fsteps_straight; dsimp only [Arg.val]
+    exact hQ 0#64 hi' _ (fperm% hm2) f64IsFinite_zero hhiF
+      (by rw [f64ValRat_zero]; decide)
+      (by rw [f64ValRat_zero]; exact normSq_nonneg _) hhiGe hhiLe
+  · fsteps_straight
+    have hloNN : 0 ≤ f64ValRat lo' := by
+      by_cases hnn : 0 ≤ f64ValRat lo'
+      · exact hnn
+      · exfalso
+        have hlt := (fcmpLeaf_lt_zero_iff hloF).mpr (by grind)
+        rw [hlt] at hge0; cases hge0
+    exact hQ lo' hi' m1 (fperm% hm1) hloF hhiF hloNN hloLe hhiGe hhiLe
 
 /-! ## 3. Combined `dualGapIv64Cert` (`18` Functions, Zero Duplication of Soundness Proofs) -/
 

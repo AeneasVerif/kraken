@@ -130,8 +130,7 @@ private theorem bytesN8_replicate_zero (k : Nat) :
   | succ k ih =>
     have hz : Int.toBytes 8 (0#64 : BitVec 64).toNat = List.replicate 8 (0 : UInt8) := by decide
     have hsum : List.replicate 8 (0 : UInt8) ++ List.replicate (8 * k) 0 =
-        List.replicate (8 * (k + 1)) 0 := by
-      rw [hrep, show 8 + 8 * k = 8 * (k + 1) by omega]
+        List.replicate (8 * (k + 1)) 0 := by rw [hrep, show 8 + 8 * k = 8 * (k + 1) by omega]
     rw [List.replicate_succ, bytesN, List.flatMap_cons, ← bytesN, ih, hz, hsum]
 
 @[local framecalc] private theorem fc_lcnfHeap_nil : lcnfHeap [] = emp := rfl
@@ -177,8 +176,7 @@ public theorem nvFfiMem_ok :
          List.replicate 64 0, List.replicate nvFfiRem 0, List.replicate 256 0].flatten
         nvFfiMem)
   dsimp only [bytesSeq] at hm1
-  have hhl : (bytesN 8 (nvFfiHdrWords nvFfiHdr)).length = 136 := by
-    rw [bytesN_length]; decide
+  have hhl : (bytesN 8 (nvFfiHdrWords nvFfiHdr)).length = 136 := by rw [bytesN_length]; decide
   have hml : (bytesN 8 [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap]).length = 16 := by
     rw [bytesN_length]; decide
   rw [hhl, hml, ← array64_eq_bytesN8 _ [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap] (by decide)] at hm1
@@ -240,7 +238,7 @@ public theorem nv_ffi_carve_ba_reclaim_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   have hmem := nvFfiMem_ok
   apply hCarve
-  refine ⟨nvFfiRtSt, _, by framecalc using hmem, ?_⟩
+  refine ⟨nvFfiRtSt, _, fperm!% hmem, ?_⟩
   rw [dite_eq_left (by decide : ffiCarveOk nvFfiRtSt 64#64)]
   intro wend wcap wptr _ stCarved tailPad m1 hw0 hw8 _ hpr1 hs1end hm1
   have hwptrEq : wptr = nvFfiRtSt.hdr.s_end - 64#64 := by
@@ -249,23 +247,28 @@ public theorem nv_ffi_carve_ba_reclaim_of {Γ : Env}
   have hpad0 : tailPad = 0 := by
     change nvFfiRtSt.hdr.s_end.toNat - (ffiCarveWend nvFfiRtSt.hdr.s_end).toNat = 0; decide
   rw [hwcap64, hpad0] at hm1
-  have hsplit : ∃ (bs rest : List UInt8), bs.length = 3 ∧ rest.length = 61 ∧
-      (rtC0Inv nvFfiBase stCarved ⋆ bytes wptr bs ⋆ bytes (wptr + 3#64) rest ⋆
-        bytes nvFfiScr (List.replicate 256 0) ⋆
-        cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-        cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)) m1 := by
-    framecalc using hm1 <;> omega
-  obtain ⟨bs3, bs61, hbs3Len, _, hm1split⟩ := hsplit
+  have hreg_split : ∀ {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}, (region a 64 ⋆ R) m →
+      ∃ bs rest : List UInt8, bs.length = 3 ∧ rest.length = 61 ∧
+        (bytes a bs ⋆ bytes (a + 3#64) rest ⋆ R) m := fun {a R m} hr => by
+    rw [← region_merge_eq (a := a) (n1 := 3) (n2 := 61) rfl (by decide)] at hr
+    obtain ⟨m1, mR, rfl, hdR, h1, hR⟩ := sep_iff.mp hr
+    obtain ⟨m1a, m1b, rfl, hd1, ⟨b1, hb1, rfl⟩, ⟨b2, hb2, rfl⟩⟩ := sep_iff.mp h1
+    exact ⟨b1, b2, hb1, hb2, sep_iff.mpr ⟨_, mR, rfl, hdR,
+      sep_iff.mpr ⟨_, _, rfl, hd1, rfl, rfl⟩, hR⟩⟩
+  have hm1e := sep_mono (P' := emp)
+    (fun _ h => FC.region_len0 (ffiCarveWend nvFfiRtSt.hdr.s_end) 0 rfl _ h)
+    (fperm!% hm1 : (region (ffiCarveWend nvFfiRtSt.hdr.s_end) 0 ⋆ _) m1)
+  obtain ⟨bs3, bs61, hbs3Len, hbs61Len, hm1split⟩ :=
+    hreg_split (fperm!% hm1e : (region wptr 64 ⋆ _) m1)
   refine ⟨hw0, hw8, bs3, hbs3Len, ?_⟩
   apply hBaWrap
-  refine ⟨stCarved, bs3, _, hbs3Len.trans (by decide), by framecalc using hm1split, ?_⟩
+  refine ⟨stCarved, bs3, _, hbs3Len.trans (by decide), fperm!% hm1split, ?_⟩
   have hrem1 : stCarved.rem = 192 := by
     have h1 : stCarved.rem =
         (ffiCarveWptr nvFfiRtSt 64#64).toNat - nvFfiRtSt.hdr.s_cur.toNat := rfl
     rw [h1]; decide
   have hfit2 : (3#64 : BitVec 64).toNat ≤ ffiBaMaxCap ∧
-      baAllocBytes (3#64 : BitVec 64).toNat + 16 ≤ stCarved.rem := by
-    rw [hrem1]; decide
+      baAllocBytes (3#64 : BitVec 64).toNat + 16 ≤ stCarved.rem := by rw [hrem1]; decide
   rw [ite_eq_left hfit2]
   intro okP baAddr st2 m2 hok0 hok8 _ _ hpr2 hrem2Le hrem2Lo baObj okObj hbaCan _ hm2
   refine ⟨hok0, hok8, ?_⟩
@@ -275,7 +278,22 @@ public theorem nv_ffi_carve_ba_reclaim_of {Γ : Env}
       bytes nvFfiScr (List.replicate 256 0) ⋆ cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
       cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length),
     hpr2.2.2.2.1.symm.trans hs1end, by rw [hwptrEq]; decide, by rw [hwptrEq]; decide, by decide,
-    by dsimp only [okObj] at hm2; framecalc using hm2, ?_⟩
+    by
+      dsimp only [okObj] at hm2
+      have h2m : ((bytes wptr bs3 ⋆ bytes (wptr + 3#64) bs61) ⋆
+          (rtC0Inv nvFfiBase st2 ⋆ lcnfObjMem (mkFfiResOkObj okP baAddr) ⋆ lcnfObjMem baObj ⋆
+            bytes nvFfiScr (List.replicate 256 0) ⋆ cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
+            cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length))) m2 :=
+        fperm!% hm2
+      have h2r := sep_mono (fun _ h => by
+        obtain ⟨m1, m2', rfl, hd, h1, h2'⟩ := sep_iff.mp h
+        have hr : (region wptr 3 ⋆ region (wptr + 3#64) 61) (m1.union m2') :=
+          sep_iff.mpr ⟨m1, m2', rfl, hd, hbs3Len ▸ bytes_to_region h1,
+            hbs61Len ▸ bytes_to_region h2'⟩
+        rwa [region_merge_eq (a := wptr) (n1 := 3) (n2 := 61) (n := 64) rfl (by decide)] at hr) h2m
+      have h2d := sep_mono (fun _ h => FC.region_zero_of_emp nvFfiRtSt.hdr.s_end 0 rfl _ h)
+        (fperm!% h2r : (emp ⋆ _) m2)
+      fperm! h2d, ?_⟩
   intro st3 m3 hpr3 hs3end hrem3 hm3
   have hbaAddr : baObj.addr = baAddr := rfl
   have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
@@ -286,8 +304,26 @@ public theorem nv_ffi_carve_ba_reclaim_of {Γ : Env}
   refine ⟨st3, baObj, RtC0State.preservesMeta_of_exceptEnd
     (hpr1.trans (hpr2.toExceptEnd.trans hpr3)) hs3end, hs3end,
     by rw [hrem3]; omega, by rw [hrem3]; omega, hbaCan, rfl, ?_⟩
-  rw [hbaAddr]
-  framecalc using hm3
+  rw [hbaAddr]; fperm! hm3
+
+private theorem nvFfiMem_split_scr (k : Nat) (hk : k ≤ 256) :
+    (rtC0Inv nvFfiBase nvFfiRtSt ⋆ bytes nvFfiScr (List.replicate k 0) ⋆
+      (bytes (nvFfiScr + BitVec.ofNat 64 k) (List.replicate (256 - k) 0) ⋆
+        cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
+        cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length))) nvFfiMem := by
+  have hmem := nvFfiMem_ok
+  have hrep : ∀ a b : Nat, List.replicate (a + b) (0 : UInt8) =
+      List.replicate a 0 ++ List.replicate b 0 := fun a b => by
+    induction a with
+    | zero => simp
+    | succ n ih => rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
+  have hfit256 : (List.replicate k (0 : UInt8)).length +
+      (List.replicate (256 - k) (0 : UInt8)).length ≤ 2 ^ 64 := by
+    simp only [List.length_replicate]; rw [Nat.add_sub_of_le hk]; decide
+  rw [show List.replicate 256 (0 : UInt8) = List.replicate k 0 ++ List.replicate (256 - k) 0 by
+      rw [← hrep k (256 - k), Nat.add_sub_of_le hk],
+    bytes_append nvFfiScr _ _ hfit256, List.length_replicate] at hmem
+  fperm! hmem
 
 /-- `Γ`-parametric NV 2 (`XPost := False`): Non-aborting OOM on `lcnf_ffi_carve_scratch` (`0#64`)
 and `lcnf_ffi_ba_wrap_ok` (`5#64 = ffiResOomWord`). -/
@@ -303,17 +339,14 @@ public theorem nv_ffi_oom_no_abort_of {Γ : Env}
   have hmem := nvFfiMem_ok
   refine ⟨?_, ?_⟩
   · apply hCarve
-    refine ⟨nvFfiRtSt, _, by framecalc using hmem, ?_⟩
+    refine ⟨nvFfiRtSt, _, fperm!% hmem, ?_⟩
     rw [dite_eq_right (by decide : ¬ ffiCarveOk nvFfiRtSt 512#64)]
     exact ⟨rfl, rfl⟩
   · apply hBaWrap
     refine ⟨nvFfiRtSt, List.replicate 248 0, _, List.length_replicate,
-      by framecalc using hmem, ?_⟩
+      nvFfiMem_split_scr 248 (by decide), ?_⟩
     have hnot : ¬ ((248#64 : BitVec 64).toNat ≤ ffiBaMaxCap ∧
-        baAllocBytes (248#64).toNat + 16 ≤ nvFfiRtSt.rem) := by
-      have hrem : nvFfiRtSt.rem = 256 := by decide
-      have hsz : baAllocBytes (248#64).toNat = 272 := by decide
-      omega
+        baAllocBytes (248#64).toNat + 16 ≤ nvFfiRtSt.rem) := by decide
     rw [ite_eq_right hnot]
     exact ⟨rfl, rfl⟩
 
@@ -337,14 +370,13 @@ public theorem nv_ffi_nat_tagged_and_boxed_of {Γ : Env}
           Func.wp Γ lcnf_ffi_nat_bytes_len.body (p, ()) m1
             (fun (len, _) m2 => len = 8#64 ∧ m2 = m1) (fun _ _ _ _ => False))
       (fun _ _ _ _ => False) := by
-  have hmem := nvFfiMem_ok
   refine ⟨?_, ?_⟩
   · apply hNatOf
-    refine ⟨nvFfiRtSt, List.replicate 7 0, _, by decide, by framecalc using hmem, ?_⟩
+    refine ⟨nvFfiRtSt, List.replicate 7 0, _, by decide, nvFfiMem_split_scr 7 (by decide), ?_⟩
     rw [ite_eq_left (by decide), show natOfBytesS (List.replicate 7 0) = 2 ^ 56 from by decide]
     exact ⟨rfl, rfl⟩
   · apply hNatOf
-    refine ⟨nvFfiRtSt, List.replicate 8 0, _, by decide, by framecalc using hmem, ?_⟩
+    refine ⟨nvFfiRtSt, List.replicate 8 0, _, by decide, nvFfiMem_split_scr 8 (by decide), ?_⟩
     rw [ite_eq_right (by decide), ite_eq_left (by decide)]
     intro p st1 obj m1 hp0 hp8 hpEven _ _ _ haddr hrtCan _ hm1
     have hnat : natOfBytesS (List.replicate 8 0) = 2 ^ 64 := by decide
@@ -352,7 +384,7 @@ public theorem nv_ffi_nat_tagged_and_boxed_of {Γ : Env}
     refine ⟨st1, obj, hp0, hp8, hpEven, haddr, hrtCan,
       rtMpzNatCanon_iff_bnMpzNatCanon.mp hrtCan, ?_⟩
     refine hNatLen _ _ _ _ ?_
-    refine ⟨2 ^ 64, [obj], _, ?_, by framecalc using hm1, ?_⟩
+    refine ⟨2 ^ 64, [obj], _, ?_, fperm!% [lcnfHeap] hm1, ?_⟩
     · rw [RtNatRep, ite_eq_right (by decide)]
       exact ⟨hpEven, obj, List.mem_singleton_self _, haddr, hrtCan⟩
     · rw [show bytesOfNatS (2 ^ 64) = some (List.replicate 8 0) from by decide]
@@ -380,9 +412,8 @@ public theorem nv_ffi_ba_to_nat_to_ba_of {Γ : Env}
                 (fun _ _ _ _ => False))
           (fun _ _ _ _ => False))
       (fun _ _ _ _ => False) := by
-  have hmem := nvFfiMem_ok
   apply hBaOf
-  refine ⟨nvFfiRtSt, List.replicate 8 0, _, by decide, by framecalc using hmem, ?_⟩
+  refine ⟨nvFfiRtSt, List.replicate 8 0, _, by decide, nvFfiMem_split_scr 8 (by decide), ?_⟩
   rw [ite_eq_left (by decide)]
   intro ba1 st1 m1 _ _ _ _ hrem1Lo ba1Obj hbaCan hm1
   have hrem1 : 224 ≤ st1.rem := by
@@ -390,7 +421,7 @@ public theorem nv_ffi_ba_to_nat_to_ba_of {Γ : Env}
     have : baAllocBytes (8#64 : BitVec 64).toNat = 32 := by decide
     omega
   apply hBaToNat
-  refine ⟨st1, ba1Obj, _, rfl, hbaCan, by framecalc using hm1, ?_⟩
+  refine ⟨st1, ba1Obj, _, rfl, hbaCan, fperm!% hm1, ?_⟩
   have hlenBa : ba1Obj.scalarData.length = 8 := rfl
   have hgt7 : ¬ ba1Obj.scalarData.length ≤ 7 := by rw [hlenBa]; decide
   have hfit1 : natSAllocBytes ba1Obj.scalarData.length + 16 ≤ st1.rem := by
@@ -410,11 +441,21 @@ public theorem nv_ffi_ba_to_nat_to_ba_of {Γ : Env}
       (rtC0Inv nvFfiBase st2 ⋆ cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
         cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length) ⋆
         lcnfHeap [natObj] ⋆ lcnfObjMem (mkFfiResOkObj ok1 natP) ⋆ lcnfObjMem ba1Obj)) m2 := by
-    framecalc using hm2
+    have h2a : ((bytes nvFfiScr (List.replicate 8 0) ⋆
+        bytes (nvFfiScr + BitVec.ofNat 64 (List.replicate 8 (0 : UInt8)).length)
+          (List.replicate (256 - 8) 0)) ⋆
+        (rtC0Inv nvFfiBase st2 ⋆ cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
+          cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length) ⋆
+          lcnfHeap [natObj] ⋆ lcnfObjMem (mkFfiResOkObj ok1 natP) ⋆ lcnfObjMem ba1Obj)) m2 :=
+      fperm!% [lcnfHeap] hm2
+    have hlen256 : (List.replicate 8 (0 : UInt8) ++ List.replicate (256 - 8) 0).length = 256 := by
+      simp only [List.length_append, List.length_replicate]
+    rw [← bytes_append nvFfiScr _ _ (by simp only [List.length_replicate]; decide)] at h2a
+    exact sep_mono (fun _ h => hlen256 ▸ bytes_to_region h) h2a
   obtain ⟨scrLimbs, hscrLen, hm2'⟩ := nvFfi_region256_to_array64 hscrReg
   refine ⟨st2, nvFfiScr, scrLimbs, 2 ^ 64, [natObj], _, by omega, ?_,
     by rw [show nvFfiScrLimbs.length = 32 from List.length_replicate, ← hscrLen] at hm2'
-       framecalc using hm2', ?_⟩
+       fperm! hm2', ?_⟩
   · rw [RtNatRep, ite_eq_right (by decide)]
     exact ⟨hnatEven, natObj, List.mem_singleton_self _, hnatAddr, hnatCan⟩
   · have hnatDec : bytesOfNatS (2 ^ 64) = some (List.replicate 8 0) := by decide

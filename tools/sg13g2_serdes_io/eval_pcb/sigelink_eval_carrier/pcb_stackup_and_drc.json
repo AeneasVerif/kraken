@@ -1,10 +1,11 @@
 {
-  "board_name": "SiGeLink-Ultra Companion Evaluation Carrier (Rev 6.4 Hardened)",
+  "board_name": "SiGeLink-Ultra Companion Evaluation Carrier (Rev 7.1 Multi-Model Hardened)",
   "pcb_dimensions_mm": [
     120.0,
     90.0
   ],
   "layer_count": 4,
+  "copper_finish": "ENIG",
   "stackup": [
     {
       "layer": "L1 (Top RF + Digital)",
@@ -23,7 +24,7 @@
       "layer": "L2 (Solid RF GND)",
       "copper_oz": 1.0,
       "thickness_um": 35.0,
-      "material": "Solid unbroken GND plane"
+      "material": "Solid unbroken GND plane (void under U10 -IN/OUT + SMA launch antipads)"
     },
     {
       "dielectric": "Prepreg (Core)",
@@ -35,7 +36,7 @@
       "layer": "L3 (Power Planes)",
       "copper_oz": 1.0,
       "thickness_um": 35.0,
-      "material": "Split +5V0_ANA / -5V0_ANA / +3V3_IO / VDPWR / VAPWR"
+      "material": "Split +5V0_IN / +5V0_ANA / -5V0_ANA / +3V3_IO / VDPWR_DUT / VAPWR_DUT"
     },
     {
       "dielectric": "Prepreg (Bot)",
@@ -53,28 +54,144 @@
   "rf_geometry": {
     "cpwg_50ohm_w_um": 460.0,
     "cpwg_50ohm_gap_um": 200.0,
+    "usb_diff_90ohm_w_um": 380.0,
+    "usb_diff_90ohm_s_um": 180.0,
     "diff_100ohm_w_um": 360.0,
     "diff_100ohm_s_um": 220.0,
-    "gnd_via_fence_pitch_mm": 1.2
+    "gnd_via_fence_pitch_mm": 1.2,
+    "soldermask_removed_over_rf_cpwg": true
   },
+  "off_board_fixtures": [
+    {
+      "name": "ZFBT-4R2GW+",
+      "type": "Mini-Circuits 0.1 MHz-4.2 GHz Coaxial Bias-T",
+      "connects_to": [
+        "J17 (DC)",
+        "J18 (RF+DC)"
+      ]
+    },
+    {
+      "name": "NB-PTCO-006",
+      "type": "TE Pt1000 Chuck RTD",
+      "connects_to": [
+        "T1 (J_RTD_PT1000)"
+      ]
+    },
+    {
+      "name": "IDSD-20-D-04.00-G",
+      "type": "Samtec 40-pin keyed 1:1 ribbon cable",
+      "connects_to": [
+        "J3 (Carrier)",
+        "J20 (Combo)"
+      ]
+    }
+  ],
   "on_board_calibration_coupons": [
     {
       "name": "PCB_THRU_20MM",
+      "refs": [
+        "J12",
+        "J13"
+      ],
       "type": "50 Ohm CPWG Thru",
       "length_mm": 20.0,
       "connectors": "2x End-Launch SMA (142-0701-851)"
     },
     {
       "name": "PCB_TRL_LINE_30MM",
+      "refs": [
+        "J14",
+        "J15"
+      ],
       "type": "50 Ohm CPWG Delay Line",
       "length_mm": 30.0,
-      "connectors": "2x End-Launch SMA"
+      "connectors": "2x End-Launch SMA (142-0701-851)"
     },
     {
       "name": "PCB_TRL_SHORT",
+      "refs": [
+        "J16"
+      ],
       "type": "50 Ohm CPWG Reflect Short",
       "length_mm": 10.0,
-      "connectors": "1x End-Launch SMA"
+      "connectors": "1x End-Launch SMA (142-0701-851)"
     }
-  ]
+  ],
+  "power_and_thermal_budget": {
+    "U22_LDL1117S33R": {
+      "v_in_V": 5.0,
+      "v_out_V": 3.3,
+      "i_max_mA": 250.0,
+      "p_diss_mW": 425.0,
+      "r_theta_ja_C_per_W": 120.0,
+      "t_j_max_C": 76.0,
+      "t_j_max_50C_amb_C": 101.0,
+      "rating_mA": 1200.0
+    },
+    "U1_LT3045_VDPWR": {
+      "v_in_V": 5.0,
+      "v_out_V": 1.2,
+      "i_max_mA": 100.0,
+      "p_diss_mW": 380.0,
+      "r_theta_ja_C_per_W": 34.0,
+      "t_j_max_C": 37.9,
+      "rating_mA": 500.0
+    },
+    "U2_LT3045_VAPWR": {
+      "v_in_V": 5.0,
+      "v_out_V": 3.3,
+      "i_max_mA": 100.0,
+      "p_diss_mW": 170.0,
+      "r_theta_ja_C_per_W": 34.0,
+      "t_j_max_C": 30.8,
+      "rating_mA": 500.0
+    },
+    "U15_FT232HL": {
+      "v_in_V": 5.0,
+      "i_max_mA": 82.0,
+      "p_diss_mW": 410.0,
+      "r_theta_ja_C_per_W": 55.0,
+      "t_j_max_C": 47.6
+    },
+    "U10_LMH6702": {
+      "v_span_V": 10.0,
+      "i_max_mA": 25.0,
+      "p_diss_mW": 250.0,
+      "r_theta_ja_C_per_W": 182.0,
+      "t_j_max_C": 70.5,
+      "t_j_max_50C_amb_C": 95.5
+    },
+    "F1_PTC_inlet": {
+      "i_hold_mA": 1100.0,
+      "i_total_nom_mA": 480.0,
+      "q2_ao3401a_rating_mA": 4000.0
+    }
+  },
+  "system_i2c_address_map": {
+    "carrier:U24": {
+      "ic": "TCA9534PWR",
+      "addr_7bit": "0x20",
+      "straps": "A2=GND, A1=GND, A0=GND"
+    },
+    "carrier:U5": {
+      "ic": "INA228AIDGSR",
+      "addr_7bit": "0x40",
+      "straps": "A1=GND, A0=GND (VDPWR)"
+    },
+    "carrier:U6": {
+      "ic": "INA228AIDGSR",
+      "addr_7bit": "0x41",
+      "straps": "A1=GND, A0=VS  (VAPWR)"
+    },
+    "combo:U21": {
+      "ic": "INA228AIDGSR",
+      "addr_7bit": "0x44",
+      "straps": "A1=VS,  A0=GND (VCC_S3)"
+    },
+    "carrier:U14": {
+      "ic": "TMP117AIDRVR",
+      "addr_7bit": "0x48",
+      "straps": "ADD0=GND (PCB Temp)"
+    }
+  }
 }

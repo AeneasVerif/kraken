@@ -218,14 +218,12 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
         rw [hcnr] at hr
         have hdrop : (dR.rsM.drop off).getD r 0#32 = dR.rsM.getD (off + r) 0#32 := by
           simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-        rw [hdrop, hrsm_eq, hrsp_eq]
-        exact hSortRs (off + r) (by rw [← hrsn_eq]; omega))
+        rw [hdrop, hrsm_eq, hrsp_eq]; exact hSortRs (off + r) (by rw [← hrsn_eq]; omega))
       (fun r hr => by
         rw [hcnr] at hr
         have hdrop : (dR.rsM.drop off).getD r 0#32 = dR.rsM.getD (off + r) 0#32 := by
           simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-        rw [hdrop, hrsm_eq, hrsp_eq]
-        exact hOkRs (off + r) (by rw [← hrsn_eq]; omega))
+        rw [hdrop, hrsm_eq, hrsp_eq]; exact hOkRs (off + r) (by rw [← hrsn_eq]; omega))
       (by
         rw [hcnr, hrsm_eq, hrsp_eq]
         have h1 := monoTotalWords_drop_le (pool := d0.rsPool) (rsM := d0.rsM)
@@ -238,8 +236,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
             pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
             tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
             ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-          rw [hsB, hsR_s1]
+            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by rw [hsB, hsR_s1]
         exact main_fail_collapse hb htLen hs1_eq lfl hdB hsB_s1 hixB
           (cmArena_apply_rs_repack hsR hsB hcm hcl hch hcp hoff_m hoff_l hoff_h
             hrsM hrsL hrsH hrsP hrm hrl hrh hrm2 hrl2 hrh2 hrp hmB) hFail)
@@ -249,8 +246,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
             pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
             tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
             ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-          rw [hsB, hsR_s1]
+            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by rw [hsB, hsR_s1]
         hkDone sB dB mB hdB (hrsM.trans hrsm_eq) (hrsL.trans hrsl_eq) (hrsH.trans hrsh_eq)
           (hrsP.trans hrsp_eq) hsB_s1 hixB hpcB htcB htnB hptB
           (by rw [show sB.pos = sR.pos by rw [hsB], show sR.pos = s1'.pos by rw [hsR]])
@@ -274,8 +270,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
         tMem sR dR.tm0 dR.tm1 dR.ts0 dR.tl0 dR.th0 dR.ts1 dR.tl1 dR.th1 dR.pool0 dR.pool1 ⋆
         qMem sR dR.qm dR.qs dR.ql dR.qh dR.ix dR.ix2 dR.bx dR.vqOff dR.vq dR.vqSkip ⋆
         Rapply ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mR := by
-      rw [arena_unpack_apply] at hmR_ar
-      dsimp only [rMem] at hmR_ar
+      rw [arena_unpack_apply] at hmR_ar; dsimp only [rMem] at hmR_ar
       rw [arrayPad_u32_unfold sR.rm2 dR.rm2, arrayPad_u32_unfold sR.rpool dR.rpool] at hmR_ar
       rw [hcm, hcl, hch, hcp,
         show s1'.rm2 = sR.rm2 by rw [hsR], show s1'.rl2 = sR.rl2 by rw [hsR],
@@ -307,8 +302,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
             pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
             tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
             ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-          rw [hsB, hsR_s1]
+            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by rw [hsB, hsR_s1]
         exact main_fail_collapse hb htLen hs1_eq lfl hdB hsB_s1 hixB
           (cmArena_apply_r2_repack hsR hsB hcm hcl hch hcp
             hrsM hrsL hrsH hrsP hrm hrl hrh hrm2 hrl2 hrh2 hrp hmB) hFail)
@@ -318,8 +312,7 @@ public theorem main_even_apply (Γ : LeanQbe.T.Env)
             pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
             tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
             ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-          rw [hsB, hsR_s1]
+            cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by rw [hsB, hsR_s1]
         hkDone sB dB mB hdB (hrsM.trans hrsm_eq) (hrsL.trans hrsl_eq) (hrsH.trans hrsh_eq)
           (hrsP.trans hrsp_eq) hsB_s1 hixB hpcB htcB htnB hptB
           (by rw [show sB.pos = sR.pos by rw [hsB], show sR.pos = s1'.pos by rw [hsR]])
@@ -352,8 +345,7 @@ private theorem flip_cur_bundle {nOut : Nat} {g : Aig} {bindArr : List (BitVec 3
     rw [getD_set_ne _ 0#32 _ (by omega),
       d_getD_set_eq _ 0#32 _ (by simp only [List.length_set]; omega)]
   have hrp2 : rpF.getD 2 0#32 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
-    dsimp only [rpF]
-    rw [d_getD_set_eq _ 0#32 _ (by simp only [List.length_set]; omega)]
+    dsimp only [rpF]; rw [d_getD_set_eq _ 0#32 _ (by simp only [List.length_set]; omega)]
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : 2 * v.toNat < 2 ^ 32), Nat.mod_eq_of_lt h2v1]
@@ -521,8 +513,7 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
   have hrm_l16 : 16 ≤ dL.rm.length := by rw [CmDynArrs.len_rm hdL]; exact hb.cap_lo
   have hrl_l16 : 16 ≤ dL.rl.length := by rw [CmDynArrs.len_rl hdL]; exact hb.cap_lo
   have hrh_l16 : 16 ≤ dL.rh.length := by rw [CmDynArrs.len_rh hdL]; exact hb.cap_lo
-  have hrp_l192 : 192 ≤ dL.rpool.length := by
-    rw [CmDynArrs.len_rpool hdL]; have := hb.cap_lo; omega
+  have hrp_l192 : 192 ≤ dL.rpool.length := by rw [CmDynArrs.len_rpool hdL]; have := hb.cap_lo; omega
   let rpF := ((dL.rpool.set 0 0#32).set 1 1#32).set 2 (2#32 * v + 1#32)
   let rmF := (dL.rm.set 0 0#32).set 1 1#32
   let rlF := (dL.rl.set 0 (1#64 &&& s1'.mlo)).set 1 nl
@@ -563,8 +554,7 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
       tMem sF dF.tm0 dF.tm1 dF.ts0 dF.tl0 dF.th0 dF.ts1 dF.tl1 dF.th1 dF.pool0 dF.pool1 ⋆
       qMem sF dF.qm dF.qs dF.ql dF.qh dF.ix dF.ix2 dF.bx dF.vqOff dF.vq dF.vqSkip ⋆
       RcurF ⋆ bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mF := by
-    dsimp only [RcurF, sF, dF, rmF, rlF, rhF, rpF] at hmF ⊢
-    fperm hmF
+    dsimp only [RcurF, sF, dF, rmF, rlF, rhF, rpF] at hmF ⊢; fperm hmF
   refine main_apply_step Γ hApply hb hdLenF (sA := sF)
     (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq]) (by rw [hsF_s1, hs1_eq])
     (by rw [hsF_s1, hs1_eq])
@@ -589,34 +579,26 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
           pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
           tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
           ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-          cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-        rw [hsB, hsF_s1]
+          cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by rw [hsB, hsF_s1]
       have hmB_ar := cmArena_apply_r1_repack (cx := cx) (aig := aig) (s0 := s0) (top0 := top0)
         (aigBytes := aigBytes) (artBytes := artBytes) (t := t)
         (flL := flL) (flB := flL) (dF := dF) (dB := dB) (R := R) (mB := mB)
         hsF_1 hsB rfl hrsM hrsL hrsH hrsP hrmB hrlB hrhB hrm2B hrl2B hrh2B hrpB
         (by
-          dsimp only [RcurF] at hmB
-          rw [hRflip0] at hmB
-          dsimp only [dF]
-          rw [lrmF, lrpF]
-          fperm hmB)
+          dsimp only [RcurF] at hmB; rw [hRflip0] at hmB
+          dsimp only [dF]; rw [lrmF, lrpF]; fperm hmB)
       exact main_fail_collapse hb htLen hs1_eq lfl hdB hsB_s1 hixB hmB_ar hFail)
     (fun sB dB mB hdB hsB hixB hrsM hrsL hrsH hrsP hrmB hrlB hrhB
       hrm2B hrl2B hrh2B hrpB hpcB htcB htnB hptB hSlB hSortB hSigB hTotB hEvB hmB => by
-      dsimp only [RcurF] at hmB
-      rw [show sF.flipped = sB.flipped by rw [hsB]] at hmB
-      sym =>
-        fsteps
-        ftactic =>
+      dsimp only [RcurF] at hmB; rw [show sF.flipped = sB.flipped by rw [hsB]] at hmB
+      sym => fsteps; ftactic =>
           let flB := flL.set (BitVec.setWidth 64 v).toNat 1#8
           have lflB : flB.length = t.flippedArr.length := by simp [flB, lfl]
           have hsB_s1 : sB = { s1 with
               pos := sB.pos, rs_n := s2.rs_n, rs_ptop := s2.rs_ptop,
               tc := sB.tc, tn := sB.tn, pc := sB.pc, ptop := sB.ptop, qn := sB.qn,
               ix := sB.ix, ix2 := sB.ix2, cur_rm := sB.cur_rm, cur_rl := sB.cur_rl,
-              cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by
-            rw [hsB, hsF_s1]
+              cur_rh := sB.cur_rh, cur_rp := sB.cur_rp, cur_nr := sB.cur_nr } := by rw [hsB, hsF_s1]
           exact hkJ sB flB dB _ lflB hdB (hrsM.trans hrsm_eq) (hrsL.trans hrsl_eq)
             (hrsH.trans hrsh_eq) (hrsP.trans hrsp_eq) hsB_s1 hixB hpcB htcB htnB hptB
             (by rw [show sB.pos = sF.pos by rw [hsB]]) hSlB hSortB hSigB hTotB hEvB
@@ -626,10 +608,12 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
               hsF_1 hsB (lflB.trans lfl.symm)
               hrsM hrsL hrsH hrsP hrmB hrlB hrhB hrm2B hrl2B hrh2B hrpB
               (by
+                rename_i hm_s; fold_pk at hm_s
                 rw [hRflip0] at *
                 have hfl_eq : sB.flipped = sF.flipped := by rw [hsB]
-                dsimp only [dF, flB]
-                rw [lrmF, lrpF]
-                framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad])))
+                dsimp only [dF, flB]; rw [lrmF, lrpF, ← hfl_eq, bv64_sw_toNat]
+                simp only [toArCtx_set_flipped] at hm_s; rw [arCtxMem_eq_bytes (by ar_ctx_lengths)]
+                rw [show s1'.flipped = sB.flipped by rw [hsB, hsF_1]] at hm_s
+                fperm [u8PadTail] hm_s)))
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

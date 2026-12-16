@@ -15,6 +15,11 @@ Pure VM-context SFI ABI helpers (`labelSig`, `zeroArgs`, `appendZeroLocals`, `mk
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
+set_option genCtorIdx false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 public section
 
@@ -35,8 +40,8 @@ namespace LeanQbe.T.Wasm
 @[expose] def appendZeroLocals {V : Ty → Type} :
     (ps ls : List WValTy) → Tup (Arg V) (ps.map WValTy.toTy) →
     Tup (Arg V) ((ps ++ ls).map WValTy.toTy)
-  | [], ls, () => zeroArgs ls
-  | _ :: ps, ls, (a, as) => (a, appendZeroLocals ps ls as)
+  | [], ls, _ => zeroArgs ls
+  | _ :: ps, ls, p => (p.1, appendZeroLocals ps ls p.2)
 
 /-- Emit a clean trap/error return `(code, fuel, 0, ...)` preserving all host registers/memory. -/
 @[expose, reducible] def mkTrapExpr {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
@@ -56,56 +61,49 @@ inductive SVal (V : Ty → Type) where
   | i32 (a : Arg V T.i32) (origin : Option Nat := none)
   | i64 (a : Arg V T.i64)
 
-/-- WebAssembly value type tag of an `SVal`. -/
-@[expose, reducible] def SVal.ty {V : Ty → Type} : SVal V → WValTy
-  | .i32 _ _ => .i32
-  | .i64 _ => .i64
-
 /-- Wrap an `Arg V t.toTy` as an `SVal V` with no local origin. -/
-@[expose, reducible] def SVal.ofArg {V : Ty → Type} : (t : WValTy) → Arg V t.toTy → SVal V
-  | .i32, a => .i32 a none
-  | .i64, a => .i64 a
+@[expose, reducible] def SVal.ofArg {V : Ty → Type} (t : WValTy) : Arg V t.toTy → SVal V :=
+  WValTy.casesOn (motive := fun t => Arg V t.toTy → SVal V) t (fun a => .i32 a none) .i64
 
 /-- Syntactic base-address target for checked-mode bounds coalescing. -/
 inductive BndTarget where
   | local_ (idx : Nat)
   | const (c : BitVec 32)
-  deriving DecidableEq, Repr
 
 /-- Extract the syntactic bounds-coalescing target of an `SVal`. -/
-@[expose] def SVal.bndTarget {V : Ty → Type} : SVal V → Option BndTarget
-  | .i32 (.imm c) _ => some (.const c)
-  | .i32 (.var _) (some i) => some (.local_ i)
-  | _ => none
+@[expose] def SVal.bndTarget {V : Ty → Type} (v : SVal V) : Option BndTarget :=
+  SVal.casesOn v
+    (fun a orig => Arg.casesOn a (fun _ => Option.casesOn orig none fun i => some (.local_ i))
+      fun c => some (.const c))
+    (fun _ => none)
 
 /-- Look up the maximum proven `off + bytes` bound for local `i` in `xs` (`0` if absent). -/
 @[expose] def lookupLocalAux : List (Nat × Nat) → Nat → Nat
   | [], _ => 0
-  | (j, e) :: rest, i => if j == i then e else lookupLocalAux rest i
+  | p :: rest, i => if p.1 == i then p.2 else lookupLocalAux rest i
 
 /-- Record `off + bytes ≤ e` for local `i` in `xs`, retaining the maximum bound. -/
 @[expose] def recordLocalAux : List (Nat × Nat) → Nat → Nat → List (Nat × Nat)
   | [], i, e => [(i, e)]
-  | (j, old) :: rest, i, e =>
-    if j == i then (j, max old e) :: rest else (j, old) :: recordLocalAux rest i e
+  | p :: rest, i, e =>
+    if p.1 == i then (p.1, max p.2 e) :: rest else p :: recordLocalAux rest i e
 
 /-- Remove any cached bounds entries for local `i` (called on `local.set`/`local.tee`). -/
 @[expose] def invalidateLocalAux (i : Nat) : List (Nat × Nat) → List (Nat × Nat)
   | [] => []
-  | (j, e) :: rest =>
-    if j == i then invalidateLocalAux i rest else (j, e) :: invalidateLocalAux i rest
+  | p :: rest =>
+    if p.1 == i then invalidateLocalAux i rest else p :: invalidateLocalAux i rest
 
 /-- Read bit `i` of a sparse `Bool` local-modification mask (`false` beyond tail). -/
 @[expose] def maskGet : List Bool → Nat → Bool
   | [], _ => false
-  | b :: _, 0 => b
-  | _ :: bs, i + 1 => maskGet bs i
+  | b :: bs, n => Nat.casesOn n b (maskGet bs)
 
 /-- Retain only cached bounds for locals NOT marked modified in `mask`. -/
 @[expose] def filterMaskLocals (mask : List Bool) : List (Nat × Nat) → List (Nat × Nat)
   | [] => []
-  | (j, e) :: rest =>
-    if maskGet mask j then filterMaskLocals mask rest else (j, e) :: filterMaskLocals mask rest
+  | p :: rest =>
+    if maskGet mask p.1 then filterMaskLocals mask rest else p :: filterMaskLocals mask rest
 
 /-- Monotone checked-mode bounds already proven `≤ curLen` along the current path:
 `locals` maps Wasm local index `i` to the maximum `off + bytes` proven for `locs[i]`,
@@ -113,7 +111,6 @@ and `constMax` tracks the maximum `c + off + bytes` proven for constant-base acc
 structure CheckedBnd where
   locals : List (Nat × Nat) := []
   constMax : Nat := 0
-  deriving DecidableEq, Repr
 
 /-- Empty checked-bounds state. -/
 @[expose, reducible] def CheckedBnd.empty : CheckedBnd := {}
@@ -139,9 +136,7 @@ operand carries `origin = some p` (`p ≠ q`) with `0 < cb.lookupLocal p`, inher
 bound for `q`. -/
 @[expose, reducible] def CheckedBnd.copyOnSet (cb : CheckedBnd) (q : Nat)
     (orig : Option Nat) : CheckedBnd :=
-  let b := match orig with
-    | some p => if p == q then 0 else cb.lookupLocal p
-    | none => 0
+  let b := Option.casesOn orig 0 fun p => if p == q then 0 else cb.lookupLocal p
   let cb1 := cb.invalidate q
   if 0 < b then cb1.recordLocal q b else cb1
 
@@ -153,34 +148,33 @@ header. -/
 /-- Clear `origin = some idx` on any stacked operand after local `idx` is overwritten. -/
 @[expose] def clearStkOrigin {V : Ty → Type} (idx : Nat) : List (SVal V) → List (SVal V)
   | [] => []
-  | .i32 a (some j) :: rest =>
-    (if j == idx then .i32 a none else .i32 a (some j)) :: clearStkOrigin idx rest
-  | v :: rest => v :: clearStkOrigin idx rest
+  | v :: rest =>
+    SVal.casesOn v (fun a o => Option.casesOn o (.i32 a none) fun j =>
+      if j == idx then .i32 a none else .i32 a (some j)) .i64 :: clearStkOrigin idx rest
 
 /-- Clear `origin = some j` for every local `j` marked modified in `mask`. -/
 @[expose] def clearStkOriginMask {V : Ty → Type} (mask : List Bool) :
     List (SVal V) → List (SVal V)
   | [] => []
-  | .i32 a (some j) :: rest =>
-    (if maskGet mask j then .i32 a none else .i32 a (some j)) :: clearStkOriginMask mask rest
-  | v :: rest => v :: clearStkOriginMask mask rest
+  | v :: rest =>
+    SVal.casesOn v (fun a o => Option.casesOn o (.i32 a none) fun j =>
+      if maskGet mask j then .i32 a none else .i32 a (some j)) .i64 ::
+      clearStkOriginMask mask rest
 
 /-- Tag an `SVal` with `origin = some idx` if it is an `.i32` (for `local.tee`). -/
-@[expose, reducible] def setSValOrigin {V : Ty → Type} (idx : Nat) : SVal V → SVal V
-  | .i32 a _ => .i32 a (some idx)
-  | .i64 a => .i64 a
+@[expose, reducible] def setSValOrigin {V : Ty → Type} (idx : Nat) (v : SVal V) : SVal V :=
+  SVal.casesOn v (fun a _ => .i32 a (some idx)) .i64
 
 /-- Extract the local origin tag of an `i32` operand (`none` for `i64` or untagged `i32`). -/
-@[expose, reducible] def SVal.i32Origin {V : Ty → Type} : SVal V → Option Nat
-  | .i32 _ orig => orig
-  | .i64 _ => none
+@[expose, reducible] def SVal.i32Origin {V : Ty → Type} (v : SVal V) : Option Nat :=
+  SVal.casesOn v (fun _ orig => orig) (fun _ => none)
 
 /-- Set bit `idx` in a sparse `Bool` local-modification mask (`[]` represents all `false`). -/
 @[expose] def setMaskBit : Nat → List Bool → List Bool
-  | 0, [] => [true]
-  | 0, _ :: bs => true :: bs
-  | i + 1, [] => false :: setMaskBit i []
-  | i + 1, b :: bs => b :: setMaskBit i bs
+  | 0, bs => List.casesOn bs [true] fun _ rest => true :: rest
+  | i + 1, bs => match bs with
+    | [] => false :: setMaskBit i []
+    | b :: rest => b :: setMaskBit i rest
 
 mutual
 /-- Accumulate local indices targeted by `.local_set` / `.local_tee` inside `instr` (bounded
@@ -206,17 +200,23 @@ end
 `false`). -/
 @[expose] def maskedLocTys : List Bool → List WValTy → List WValTy
   | [], _ => []
-  | _ :: _, [] => []
-  | b :: ms, t :: ts => if b then t :: maskedLocTys ms ts else maskedLocTys ms ts
+  | b :: ms, ts => List.casesOn ts [] fun t ts =>
+    if b then t :: maskedLocTys ms ts else maskedLocTys ms ts
 
 /-- Project a tuple of local `Arg V` values down to the subset selected by `mask`. -/
 @[expose] def tupMaskProject {V : Ty → Type} :
     (mask : List Bool) → (ts : List WValTy) →
     Tup (Arg V) (ts.map WValTy.toTy) → Tup (Arg V) ((maskedLocTys mask ts).map WValTy.toTy)
   | [], _, _ => ()
-  | _ :: _, [], () => ()
-  | true :: ms, _ :: ts, (a, as) => (a, tupMaskProject ms ts as)
-  | false :: ms, _ :: ts, (_, as) => tupMaskProject ms ts as
+  | b :: ms, ts, locs =>
+    List.casesOn (motive := fun ts =>
+      Tup (Arg V) (ts.map WValTy.toTy) → Tup (Arg V) ((maskedLocTys (b :: ms) ts).map WValTy.toTy))
+      ts (fun _ => ())
+      (fun t ts locs =>
+        let tail := tupMaskProject ms ts locs.2
+        Bool.casesOn (motive := fun b =>
+          Tup (Arg V) ((if b then t :: maskedLocTys ms ts else maskedLocTys ms ts).map WValTy.toTy))
+          b tail (locs.1, tail)) locs
 
 /-- Merge updated `mask`-selected locals `upd` back into outer `locs`, keeping unmodified locals
 bound directly to their outer SSA `Arg V t`. -/
@@ -225,9 +225,16 @@ bound directly to their outer SSA `Arg V t`. -/
     Tup (Arg V) (ts.map WValTy.toTy) → Tup (Arg V) ((maskedLocTys mask ts).map WValTy.toTy) →
     Tup (Arg V) (ts.map WValTy.toTy)
   | [], _, locs, _ => locs
-  | _ :: _, [], (), () => ()
-  | true :: ms, _ :: ts, (_, as), (b, bs) => (b, tupMaskMerge ms ts as bs)
-  | false :: ms, _ :: ts, (a, as), bs => (a, tupMaskMerge ms ts as bs)
+  | b :: ms, ts, locs, upd =>
+    List.casesOn (motive := fun ts =>
+      Tup (Arg V) (ts.map WValTy.toTy) →
+      Tup (Arg V) ((maskedLocTys (b :: ms) ts).map WValTy.toTy) →
+      Tup (Arg V) (ts.map WValTy.toTy)) ts (fun _ _ => ())
+      (fun t ts locs upd => Bool.casesOn (motive := fun b =>
+        Tup (Arg V) ((if b then t :: maskedLocTys ms ts else maskedLocTys ms ts).map WValTy.toTy) →
+        Tup (Arg V) ((t :: ts).map WValTy.toTy)) b
+        (fun upd => (locs.1, tupMaskMerge ms ts locs.2 upd))
+        (fun upd => (upd.1, tupMaskMerge ms ts locs.2 upd.2)) upd) locs upd
 
 /-- Lowered structured control label pairing its branch signature and modified-locals mask with
 an `Expr` label. -/
@@ -253,54 +260,50 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
   Expr V L (wasmRetSig retTys)
 
 /-- Pop an `i32` operand from `stk` (ignoring local origin). -/
-@[expose] def pop32 {V : Ty → Type} : List (SVal V) → Option (Arg V T.i32 × List (SVal V))
-  | .i32 a _ :: rest => some (a, rest)
-  | _ => none
+@[expose] def pop32 {V : Ty → Type} (stk : List (SVal V)) : Option (Arg V T.i32 × List (SVal V)) :=
+  List.casesOn stk none fun v rest => SVal.casesOn v (fun a _ => some (a, rest)) fun _ => none
 
 /-- Pop an `i32` operand along with its local origin tag from `stk`. -/
-@[expose] def pop32WithOrigin {V : Ty → Type} :
-    List (SVal V) → Option (Arg V T.i32 × Option Nat × List (SVal V))
-  | .i32 a orig :: rest => some (a, orig, rest)
-  | _ => none
+@[expose] def pop32WithOrigin {V : Ty → Type} (stk : List (SVal V)) :
+    Option (Arg V T.i32 × Option Nat × List (SVal V)) :=
+  List.casesOn stk none fun v rest =>
+    SVal.casesOn v (fun a orig => some (a, orig, rest)) fun _ => none
 
 /-- Pop an `i64` operand from `stk`. -/
-@[expose] def pop64 {V : Ty → Type} : List (SVal V) → Option (Arg V T.i64 × List (SVal V))
-  | .i64 a :: rest => some (a, rest)
-  | _ => none
+@[expose] def pop64 {V : Ty → Type} (stk : List (SVal V)) : Option (Arg V T.i64 × List (SVal V)) :=
+  List.casesOn stk none fun v rest => SVal.casesOn v (fun _ _ => none) fun a => some (a, rest)
 
 /-- Pop an operand matching expected type `t` from `stk`. -/
 @[expose] def popExpectS {V : Ty → Type} (t : WValTy) (stk : List (SVal V)) :
     Option (Arg V t.toTy × List (SVal V)) :=
-  match t, stk with
-  | .i32, .i32 a _ :: rest => some (a, rest)
-  | .i64, .i64 a :: rest => some (a, rest)
-  | _, _ => none
+  WValTy.casesOn (motive := fun t => List (SVal V) → Option (Arg V t.toTy × List (SVal V))) t
+    (fun s => List.casesOn s none fun v r => SVal.casesOn v (fun a _ => some (a, r)) fun _ => none)
+    (fun s => List.casesOn s none fun v r => SVal.casesOn v (fun _ _ => none) fun a => some (a, r))
+    stk
 
 /-- Pop `ts` (bottom-to-top WebAssembly order) from `stk` into `Tup (Arg V) (ts.map toTy)`. -/
 @[expose] def popArgsAux {V : Ty → Type} :
     (ts : List WValTy) → List (SVal V) →
     Option (Tup (Arg V) (ts.map WValTy.toTy) × List (SVal V))
   | [], stk => some ((), stk)
-  | t :: ts, stk => do
-    let (tail, stk1) ← popArgsAux ts stk
-    let (hd, stk2) ← popExpectS t stk1
-    some ((hd, tail), stk2)
+  | t :: ts, stk =>
+    (popArgsAux ts stk).bind fun p1 =>
+      (popExpectS t p1.2).bind fun p2 => some ((p2.1, p1.1), p2.2)
 
 /-- Push `Tup (Arg V) (ts.map toTy)` onto `stk` matching `popArgsAux`. -/
 @[expose] def pushArgsAux {V : Ty → Type} :
     (ts : List WValTy) → Tup (Arg V) (ts.map WValTy.toTy) → List (SVal V) → List (SVal V)
-  | [], (), stk => stk
-  | t :: ts, (a, as), stk => pushArgsAux ts as (SVal.ofArg t a :: stk)
+  | [], _, stk => stk
+  | t :: ts, p, stk => pushArgsAux ts p.2 (SVal.ofArg t p.1 :: stk)
 
 /-- Look up local variable `idx` in `locs`, tagging `.i32` results with `origin = some orig`. -/
 @[expose] def getLocalWithOrigin {V : Ty → Type} (orig : Nat) :
     (ts : List WValTy) → Tup (Arg V) (ts.map WValTy.toTy) → Nat → Option (SVal V)
-  | [], (), _ => none
-  | t :: _, (a, _), 0 =>
-    match t, a with
-    | .i32, a => some (.i32 a (some orig))
-    | .i64, a => some (.i64 a)
-  | _ :: ts, (_, as), idx + 1 => getLocalWithOrigin orig ts as idx
+  | [], _, _ => none
+  | t :: _, locs, 0 =>
+    WValTy.casesOn (motive := fun t => Arg V t.toTy → Option (SVal V)) t
+      (fun a => some (.i32 a (some orig))) (fun a => some (.i64 a)) locs.1
+  | _ :: ts, locs, idx + 1 => getLocalWithOrigin orig ts locs.2 idx
 
 /-- Look up local variable `idx` in `locs` (tagging `.i32` results with `origin = some idx`). -/
 @[expose, reducible] def getLocal {V : Ty → Type}
@@ -311,13 +314,14 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
 @[expose] def setLocal {V : Ty → Type} :
     (ts : List WValTy) → Tup (Arg V) (ts.map WValTy.toTy) → Nat → SVal V →
     Option (Tup (Arg V) (ts.map WValTy.toTy))
-  | [], (), _, _ => none
-  | .i32 :: _, (_, as), 0, .i32 a _ => some (a, as)
-  | .i64 :: _, (_, as), 0, .i64 a => some (a, as)
-  | _ :: _, (_, _), 0, _ => none
-  | _t :: ts, (a, as), idx + 1, v => do
-    let as' ← setLocal ts as idx v
-    some (a, as')
+  | [], _, _, _ => none
+  | t :: ts, locs, idx, v =>
+    Nat.casesOn idx
+      (fun locs => WValTy.casesOn (motive := fun t => Tup (Arg V) ((t :: ts).map WValTy.toTy) →
+        Option (Tup (Arg V) ((t :: ts).map WValTy.toTy))) t
+        (fun p => SVal.casesOn v (fun x _ => some (x, p.2)) fun _ => none)
+        (fun p => SVal.casesOn v (fun _ _ => none) fun x => some (x, p.2)) locs)
+      (fun idx' locs => (setLocal ts locs.2 idx' v).bind fun as' => some (locs.1, as')) locs
 
 /-! ## VM-Context & Bulk-Memory IR Emitters -/
 
@@ -384,13 +388,13 @@ lexical mid-end passes like `pathCondOpt`). -/
       .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 arg.offset.toNat), ())) fun ea =>
       .let_ (.mk (.add T.i64) (memBase, .var ea.1, ())) fun ptr =>
         kOk (.var ptr.1)) .nil)
-    (fun (jOk, ()) =>
+    (fun jOk =>
       .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, memLen0, ())) fun inBnd0 =>
       .jnz (.var inBnd0.1)
-        (.jump jOk ())
+        (.jump jOk.1 ())
         (emitLoadMemLen vmCtx fun curLen =>
           .let_ (.mk (.cmp .ule T.i64) (.var endOff.1, curLen, ())) fun inBnd =>
-          .jnz (.var inBnd.1) (.jump jOk ()) (mkTrapExpr retTys 1#32 fuel)))
+          .jnz (.var inBnd.1) (.jump jOk.1 ()) (mkTrapExpr retTys 1#32 fuel)))
 
 /-- Emit `memory.size` (`0x3F 0x00`): load `memLen` from `[vmCtx + 8]` and divide by 65536. -/
 @[expose] def emitMemSize {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -407,20 +411,20 @@ into `kDone`. -/
     (pagePtr : Arg V T.i64) (kDone : Expr V L rs) : Expr V L rs :=
   .group (sig := [[]])
     (fun _ => .cons (fun _ => kDone) .nil)
-    (fun (jDone, ()) =>
+    (fun jDone =>
       .group (sig := [[T.i64, T.i64]])
-        (fun (lZero, ()) =>
+        (fun lZero =>
           .cons (fun zxs =>
             let zRem : Arg V T.i64 := .var zxs.1
             let zPtr : Arg V T.i64 := .var zxs.2.1
             .let_ (.mk (.cmp .eq T.i64) (zRem, .imm 0#64, ())) fun zDone =>
             .jnz (.var zDone.1)
-              (.jump jDone ())
+              (.jump jDone.1 ())
               (.store (t := T.i64) (.imm 0#64) zPtr
                 (.let_ (.mk (.sub T.i64) (zRem, .imm 8#64, ())) fun zRemN =>
                  .let_ (.mk (.add T.i64) (zPtr, .imm 8#64, ())) fun zPtrN =>
-                   .jump lZero (.var zRemN.1, .var zPtrN.1, ())))) .nil)
-        (fun (lZero, ()) => .jump lZero (.imm 65536#64, pagePtr, ())))
+                   .jump lZero.1 (.var zRemN.1, .var zPtrN.1, ())))) .nil)
+        (fun lZero => .jump lZero.1 (.imm 65536#64, pagePtr, ())))
 
 /-- Fuel-metered per-page loop for `memory.grow`: pre-checks `delta64 ≤ᵤ fuel` before touching
 memory so out-of-fuel (`status = 2`) traps atomically with zero pages zeroed, otherwise zeroes
@@ -432,7 +436,7 @@ memory so out-of-fuel (`status = 2`) traps atomically with zero pages zeroed, ot
   .let_ (.mk (.cmp .ule T.i64) (delta64, fuel, ())) fun hasFuel =>
   .jnz (.var hasFuel.1)
     (.group (sig := [[T.i64, T.i64, T.i64]])
-      (fun (lPage, ()) =>
+      (fun lPage =>
         .cons (fun pxs =>
           let fHdr : Arg V T.i64 := .var pxs.1
           let pRem : Arg V T.i64 := .var pxs.2.1
@@ -447,8 +451,8 @@ memory so out-of-fuel (`status = 2`) traps atomically with zero pages zeroed, ot
                 emitMemZeroPage pPtr
                   (.let_ (.mk (.sub T.i64) (pRem, .imm 1#64, ())) fun pRemN =>
                    .let_ (.mk (.add T.i64) (pPtr, .imm 65536#64, ())) fun pPtrN =>
-                     .jump lPage (.var fNext.1, .var pRemN.1, .var pPtrN.1, ()))))) .nil)
-      (fun (lPage, ()) => .jump lPage (fuel, delta64, startPtr, ())))
+                     .jump lPage.1 (.var fNext.1, .var pRemN.1, .var pPtrN.1, ()))))) .nil)
+      (fun lPage => .jump lPage.1 (fuel, delta64, startPtr, ())))
     (mkTrapExpr retTys 2#32 (.imm 0#64))
 
 /-- Emit `memory.grow` (`0x40 0x00`): grows `memLen` up to `min(memCap, memMaxBytes)`,
@@ -460,7 +464,7 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
     Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i32]])
     (fun _ => .cons (fun xs => k (.var xs.1) (.var xs.2.1)) .nil)
-    (fun (jDone, ()) =>
+    (fun jDone =>
       .let_ (.mk (.add T.i64) (vmCtx, .imm 8#64, ())) fun pLen =>
       .load T.i64 (.var pLen.1) fun memLen =>
       .let_ (.mk (.add T.i64) (vmCtx, .imm 16#64, ())) fun pCap =>
@@ -469,7 +473,7 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
       .let_ (.mk (.trunc 64 32) (.var oldPages64.1, ())) fun oldPages32 =>
       .let_ (.mk (.cmp .eq T.i32) (delta32, .imm 0#32, ())) fun isZero =>
       .jnz (.var isZero.1)
-        (.jump jDone (fuel, .var oldPages32.1, ()))
+        (.jump jDone.1 (fuel, .var oldPages32.1, ()))
         (.let_ (.mk (.zext 32 64) (delta32, ())) fun delta64 =>
          .let_ (.mk (.shl T.i64) (.var delta64.1, .imm 16#64, ())) fun growBytes =>
          .let_ (.mk (.add T.i64) (.var memLen, .var growBytes.1, ())) fun newLen =>
@@ -480,16 +484,16 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
          .let_ (.mk (.and .bool) (.var ok1.1, .var leMax.1, ())) fun okAll =>
          .jnz (.var okAll.1)
            (.let_ (.mk (.add T.i64) (memBase, .var memLen, ())) fun startPtr =>
-             emitMemGrowLoop retTys jDone (.var pLen.1) (.var newLen.1) (.var oldPages32.1)
+             emitMemGrowLoop retTys jDone.1 (.var pLen.1) (.var newLen.1) (.var oldPages32.1)
                fuel (.var delta64.1) (.var startPtr.1))
-           (.jump jDone (fuel, .imm 0xFFFFFFFF#32, ()))))
+           (.jump jDone.1 (fuel, .imm 0xFFFFFFFF#32, ()))))
 
 /-- Tail byte-fill loop (`0..7` remaining bytes), exiting to `jAfter (remFuel)`. -/
 @[expose] def emitMemFillTail {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
     (jAfter : L [T.i64]) (byteVal : Arg V T.i8) (fuel rem0 dstPtr0 : Arg V T.i64) :
     Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i64, T.i64]])
-    (fun (lLoop, ()) =>
+    (fun lLoop =>
       .cons (fun lxs =>
         let fHdr : Arg V T.i64 := .var lxs.1
         let rem : Arg V T.i64 := .var lxs.2.1
@@ -504,8 +508,8 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
               .store (t := T.i8) byteVal ptr
                 (.let_ (.mk (.sub T.i64) (rem, .imm 1#64, ())) fun remN =>
                  .let_ (.mk (.add T.i64) (ptr, .imm 1#64, ())) fun ptrN =>
-                   .jump lLoop (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
-    (fun (lLoop, ()) => .jump lLoop (fuel, rem0, dstPtr0, ()))
+                   .jump lLoop.1 (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
+    (fun lLoop => .jump lLoop.1 (fuel, rem0, dstPtr0, ()))
 
 /-- Fuel-metered 8-byte word-chunked fill loop (`1` fuel per 8B word + `0..7`B tail) for
 `memory.fill`, exiting to `jAfter (remFuel)`. -/
@@ -515,7 +519,7 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
   .let_ (.mk (.zext 8 64) (byteVal, ())) fun byte64 =>
   .let_ (.mk (.mul T.i64) (.var byte64.1, .imm 0x0101010101010101#64, ())) fun word64 =>
   .group (sig := [[T.i64, T.i64, T.i64]])
-    (fun (lWord, ()) =>
+    (fun lWord =>
       .cons (fun wxs =>
         let fHdr : Arg V T.i64 := .var wxs.1
         let rem : Arg V T.i64 := .var wxs.2.1
@@ -530,8 +534,8 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
               .store (t := T.i64) (.var word64.1) ptr
                 (.let_ (.mk (.sub T.i64) (rem, .imm 8#64, ())) fun remN =>
                  .let_ (.mk (.add T.i64) (ptr, .imm 8#64, ())) fun ptrN =>
-                   .jump lWord (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
-    (fun (lWord, ()) => .jump lWord (fuel, n64, dstPtr0, ()))
+                   .jump lWord.1 (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
+    (fun lWord => .jump lWord.1 (fuel, n64, dstPtr0, ()))
 
 /-- Check up front that `fuel ≥ (n64 >>> 3) + (n64 &&& 7#64)` before executing a chunked bulk
 memory loop (`memory.fill`/`memory.copy`), returning `status = 2` with zero guest writes on OOF. -/
@@ -571,7 +575,7 @@ writes on OOB or OOF. -/
     (retTys : List WValTy) (jAfter : L [T.i64])
     (fuel rem0 dstPtr0 srcPtr0 : Arg V T.i64) : Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i64, T.i64, T.i64]])
-    (fun (lLoop, ()) =>
+    (fun lLoop =>
       .cons (fun lxs =>
         let fHdr : Arg V T.i64 := .var lxs.1
         let rem : Arg V T.i64 := .var lxs.2.1
@@ -590,15 +594,15 @@ writes on OOB or OOF. -/
                 .store (t := T.i8) (.var b) dPtr
                   (.let_ (.mk (.add T.i64) (dPtr, .imm 1#64, ())) fun dPtrN =>
                    .let_ (.mk (.add T.i64) (sPtr, .imm 1#64, ())) fun sPtrN =>
-                     .jump lLoop (.var fNext.1, .var remN.1, .var dPtrN.1, .var sPtrN.1, ()))
+                     .jump lLoop.1 (.var fNext.1, .var remN.1, .var dPtrN.1, .var sPtrN.1, ()))
               else
                 .let_ (.mk (.sub T.i64) (dPtr, .imm 1#64, ())) fun dPtrP =>
                 .let_ (.mk (.sub T.i64) (sPtr, .imm 1#64, ())) fun sPtrP =>
                 .load T.i8 (.var sPtrP.1) fun b =>
                 .store (t := T.i8) (.var b) (.var dPtrP.1)
-                  (.jump lLoop (.var fNext.1, .var remN.1, .var dPtrP.1, .var sPtrP.1, ())))))
+                  (.jump lLoop.1 (.var fNext.1, .var remN.1, .var dPtrP.1, .var sPtrP.1, ())))))
         .nil)
-    (fun (lLoop, ()) => .jump lLoop (fuel, rem0, dstPtr0, srcPtr0, ()))
+    (fun lLoop => .jump lLoop.1 (fuel, rem0, dstPtr0, srcPtr0, ()))
 
 /-- Shared forward (`fwd = true`) / backward (`fwd = false`) fuel-metered 8-byte word-chunked
 copy loop (`1` fuel per 8B word + `0..7`B byte tail) for `memory.copy`. Overlap-safe even for
@@ -607,7 +611,7 @@ copy loop (`1` fuel per 8B word + `0..7`B byte tail) for `memory.copy`. Overlap-
     (retTys : List WValTy) (jAfter : L [T.i64])
     (fuel n64 dstPtr0 srcPtr0 : Arg V T.i64) : Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i64, T.i64, T.i64]])
-    (fun (lWord, ()) =>
+    (fun lWord =>
       .cons (fun wxs =>
         let fHdr : Arg V T.i64 := .var wxs.1
         let rem : Arg V T.i64 := .var wxs.2.1
@@ -626,15 +630,15 @@ copy loop (`1` fuel per 8B word + `0..7`B byte tail) for `memory.copy`. Overlap-
                 .store (t := T.i64) (.var w) dPtr
                   (.let_ (.mk (.add T.i64) (dPtr, .imm 8#64, ())) fun dPtrN =>
                    .let_ (.mk (.add T.i64) (sPtr, .imm 8#64, ())) fun sPtrN =>
-                     .jump lWord (.var fNext.1, .var remN.1, .var dPtrN.1, .var sPtrN.1, ()))
+                     .jump lWord.1 (.var fNext.1, .var remN.1, .var dPtrN.1, .var sPtrN.1, ()))
               else
                 .let_ (.mk (.sub T.i64) (dPtr, .imm 8#64, ())) fun dPtrP =>
                 .let_ (.mk (.sub T.i64) (sPtr, .imm 8#64, ())) fun sPtrP =>
                 .load T.i64 (.var sPtrP.1) fun w =>
                 .store (t := T.i64) (.var w) (.var dPtrP.1)
-                  (.jump lWord (.var fNext.1, .var remN.1, .var dPtrP.1, .var sPtrP.1, ())))))
+                  (.jump lWord.1 (.var fNext.1, .var remN.1, .var dPtrP.1, .var sPtrP.1, ())))))
         .nil)
-    (fun (lWord, ()) => .jump lWord (fuel, n64, dstPtr0, srcPtr0, ()))
+    (fun lWord => .jump lWord.1 (fuel, n64, dstPtr0, srcPtr0, ()))
 
 /-- Emit `memory.copy` (`0xFC 0x0A 0x00 0x00`): checks `zext32(dst) + zext32(n) ≤ᵤ memLen`,
 `zext32(src) + zext32(n) ≤ᵤ memLen`, and upfront fuel sufficiency before executing overlap-safe

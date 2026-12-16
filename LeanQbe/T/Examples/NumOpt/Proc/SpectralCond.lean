@@ -405,6 +405,7 @@ public theorem bwen_spectral_apply_l0c1_rashomon_e2e_archimedean {R : Type u} [A
     (hpBytes : bytes64 pws = insSc[0]) (hdecP : decodeProbWords pws = some P)
     (hcBytes : bytes64 cws = insSc[1]) (hl0Bytes : bytes64 l0Cws = insL0[1])
     (hpoolM : poolM = l0c1PoolM (l0Cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (l0Cws.getD 3 0#64) = false)
     (houtFitL0 : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outL0)
     (hretSc : (bwenSpectralApplyProc workSc outSc houtSc).Returns insSc obsSc)
     (hrcSc : obsSc.rc = 1#64)
@@ -482,7 +483,7 @@ public theorem bwen_spectral_apply_l0c1_rashomon_e2e_archimedean {R : Type u} [A
   rw [hPipeEq] at hL0
   obtain ⟨ows, pHiWs, pBetaWs, poolLen, howsB, howL, hpHiB, hpBetaB, hrest⟩ :=
     spectral_cond_l0c1_rashomon_e2e_archimedean (R := R) hpBytes hdecP hcBytes hl0Bytes hpoolM
-      hSc hL0 S hHasM hNoW hM loVal hiVal hlo hhi
+      hNoShard hSc hL0 S hHasM hNoW hM loVal hiVal hlo hhi
       (fun outPws Ptilde hB hD => hcurvPt outPws Ptilde (hB.trans hPipeEq.symm) hD)
       hRr hRL hRβ hBounds
   refine ⟨outBsSc, outBsL0, ows, pHiWs, pBetaWs, poolLen, houtsSc, houtsL0, howsB, howL, ?_, ?_,
@@ -502,6 +503,7 @@ public theorem bwen_spectral_cond_l0c1_rashomon_e2e_archimedean {R : Type u} [Ar
     (hpBytes : bytes64 pws = insSc[0]) (hdecP : decodeProbWords pws = some P)
     (hl0Bytes : bytes64 l0Cws = insL0[1])
     (hpoolM : poolM = l0c1PoolM (l0Cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (l0Cws.getD 3 0#64) = false)
     (houtFitL0 : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outL0)
     (hretSc : (bwenSpectralCondProc workSc outSc houtSc).Returns insSc obsSc)
     (hrcSc : obsSc.rc = 1#64)
@@ -587,7 +589,7 @@ public theorem bwen_spectral_cond_l0c1_rashomon_e2e_archimedean {R : Type u} [Ar
   rw [hPipe'] at hL0
   obtain ⟨ows, pHiWs, pBetaWs, poolLen, howsB, howL, hpHiB, hpBetaB, hrest⟩ :=
     spectral_cond_l0c1_rashomon_e2e_archimedean (R := R) hpBytes hdecP hcB hl0Bytes hpoolM
-      hSc hL0 S hHasM hNoW hM loVal hiVal hlo hhi
+      hNoShard hSc hL0 S hHasM hNoW hM loVal hiVal hlo hhi
       (fun outPws Ptilde hB hD => hcurvPt outPws Ptilde (hB.trans hPipe'.symm) hD)
       hRr hRL hRβ hBounds
   rw [List.take_take, Nat.min_eq_left (by omega)] at howsB

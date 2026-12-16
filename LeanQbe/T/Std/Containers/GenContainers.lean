@@ -38,6 +38,10 @@ Supported options `(k := v, ...)`:
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 namespace LeanQbe.T.Std.Containers
 
@@ -57,237 +61,245 @@ declare_syntax_cat c0ContTy
 syntax ident : c0ContTy
 syntax str : c0ContTy
 
+/-- Generate and elaborate a typed `C0++` `Vec_<T>` container (`init`, `push`, `pop`, `get`, `set`,
+`reserve`, `clear`, `free`, `as_span`, plus optional `C0Alloc` heap growth & `VecAt` spec). -/
+syntax (name := c0VecCmd) "c0_vec! " (c0ContOpts)? ident c0ContTy : command
+
+/-- Generate and elaborate a typed `C0++` open-addressed Robin-Hood `FxMap_<K, V>` container. -/
+syntax (name := c0FxMapCmd) "c0_fxmap! " (c0ContOpts)? ident c0ContTy c0ContTy : command
+
+/-- Generate and elaborate a typed `C0++` open-addressed Robin-Hood `FxSet_<K>` container. -/
+syntax (name := c0FxSetCmd) "c0_fxset! " (c0ContOpts)? ident c0ContTy : command
+
+/-- Generate and elaborate a typed `C0++` LIFO `UndoTrail_<T>` checkpoint/rollback stack. -/
+syntax (name := c0UndoTrailCmd) "c0_undo_trail! " (c0ContOpts)? ident c0ContTy : command
+
 end
 
 meta section
 
-private structure GenContOpts where
-  emitWf : Bool := true
-  pruneInline : Bool := false
-  withC0Alloc : Bool := false
-  withRaii : Bool := false
-  recordBytes : Bool := true
-  emitSpec : Bool := false
-  elemBytes? : Option Nat := none
-  valBytes? : Option Nat := none
-  elemScalar? : Option Bool := none
-  valScalar? : Option Bool := none
-  ns? : Option String := none
-  pfx? : Option Name := none
-  header? : Option String := none
+private abbrev ContOpts := List (String × String)
 
-private def parseContTy : TSyntax `c0ContTy → CommandElabM String
-  | `(c0ContTy| $id:ident) => pure id.getId.toString
-  | `(c0ContTy| $s:str) => pure s.getString
-  | stx => throwErrorAt stx "expected C0++ type identifier or string"
-
-private def parseBoolVal (v : TSyntax `c0ContVal) : CommandElabM Bool := do
-  match v with
-  | `(c0ContVal| $id:ident) =>
-    match id.getId with
-    | `true => pure true
-    | `false => pure false
-    | _ => throwErrorAt v s!"expected 'true' or 'false', got '{id.getId}'"
-  | _ => throwErrorAt v "expected boolean 'true' or 'false'"
-
-private def parseNatVal (v : TSyntax `c0ContVal) : CommandElabM Nat := do
-  match v with
-  | `(c0ContVal| $n:num) => pure n.getNat
-  | _ => throwErrorAt v "expected natural number literal"
-
-private def parseStrVal (v : TSyntax `c0ContVal) : CommandElabM String := do
-  match v with
-  | `(c0ContVal| $s:str) => pure s.getString
-  | `(c0ContVal| $id:ident) => pure id.getId.toString
-  | _ => throwErrorAt v "expected string literal or identifier"
-
-private def parseIdentVal (v : TSyntax `c0ContVal) : CommandElabM Name := do
-  match v with
-  | `(c0ContVal| $id:ident) => pure id.getId
-  | _ => throwErrorAt v "expected identifier"
-
-private def parseGenContOpts (opts? : Option (TSyntax ``c0ContOpts)) :
-    CommandElabM GenContOpts := do
-  let some opts := opts? | return {}
-  let mut cfg : GenContOpts := {}
+private def getOpt (opts : ContOpts) (k : String) : Option String :=
   match opts with
-  | `(c0ContOpts| ($[$items],*)) =>
-    for item in items do
-      match item with
-      | `(c0ContOpt| $k:ident := $v:c0ContVal) =>
-        match k.getId with
-        | `wf => cfg := { cfg with emitWf := ← parseBoolVal v }
-        | `prune_inline => cfg := { cfg with pruneInline := ← parseBoolVal v }
-        | `c0alloc => cfg := { cfg with withC0Alloc := ← parseBoolVal v }
-        | `raii => cfg := { cfg with withRaii := ← parseBoolVal v }
-        | `record_bytes => cfg := { cfg with recordBytes := ← parseBoolVal v }
-        | `spec => cfg := { cfg with emitSpec := ← parseBoolVal v }
-        | `bytes => cfg := { cfg with elemBytes? := some (← parseNatVal v) }
-        | `val_bytes => cfg := { cfg with valBytes? := some (← parseNatVal v) }
-        | `scalar => cfg := { cfg with elemScalar? := some (← parseBoolVal v) }
-        | `val_scalar => cfg := { cfg with valScalar? := some (← parseBoolVal v) }
-        | `ns => cfg := { cfg with ns? := some (← parseStrVal v) }
-        | `pfx => cfg := { cfg with pfx? := some (← parseIdentVal v) }
-        | `header => cfg := { cfg with header? := some (← parseStrVal v) }
-        | _ => throwErrorAt k s!"unknown container option '{k.getId}'"
-      | _ => throwErrorAt item "invalid container option"
-  | _ => throwErrorAt opts "invalid container options"
-  return cfg
+  | [] => none
+  | (k', v) :: rest => if k == k' then some v else getOpt rest k
+
+private def getOptBool (opts : ContOpts) (k : String) : Option Bool :=
+  (getOpt opts k).map (· == "true")
+
+private def getBoolD (opts : ContOpts) (k : String) (d : Bool) : Bool :=
+  (getOptBool opts k).getD d
+
+private def getOptNat (opts : ContOpts) (k : String) : Option Nat :=
+  (getOpt opts k).bind String.toNat?
+
+private def lookupKVGo (pfx : String) : List String → Option String
+  | [] => none
+  | item :: rest =>
+    if item.startsWith pfx then some (item.drop pfx.length).toString
+    else lookupKVGo pfx rest
+
+@[noinline] private def lookupKV (tbl key : String) : Option String :=
+  lookupKVGo (key ++ ":") (tbl.splitOn "|")
+
+private def parseContTy (stx : Syntax) : Except (Syntax × String) String :=
+  if stx.getNumArgs == 1 then
+    let a := stx.getArg 0
+    if a.isIdent then .ok a.getId.toString
+    else match a.isStrLit? with
+      | some s => .ok s
+      | none => .error (stx, "expected C0++ type identifier or string")
+  else .error (stx, "expected C0++ type identifier or string")
+
+private def parseContVal (kind : String) (v : Syntax) : Except (Syntax × String) String :=
+  if v.getNumArgs != 1 then .error (v, "invalid container option value")
+  else
+    let a := v.getArg 0
+    if kind == "b" then
+      if a.isIdent then
+        let s := a.getId.toString
+        if s == "true" || s == "false" then .ok s
+        else .error (v, "expected 'true' or 'false', got '" ++ s ++ "'")
+      else .error (v, "expected boolean 'true' or 'false'")
+    else if kind == "n" then
+      match a.isNatLit? with
+      | some n => .ok (toString n)
+      | none => .error (v, "expected natural number literal")
+    else if kind == "s" then
+      match a.isStrLit? with
+      | some s => .ok s
+      | none => if a.isIdent then .ok a.getId.toString
+                else .error (v, "expected string literal or identifier")
+    else
+      if a.isIdent then .ok a.getId.toString
+      else .error (v, "expected identifier")
+
+private def parseOptItems (acc : ContOpts) : List Syntax → Except (Syntax × String) ContOpts
+  | [] => .ok acc
+  | item :: rest => do
+    if !item.isOfKind ``c0ContOpt || item.getNumArgs != 3 then
+      .error (item, "invalid container option")
+    let k := item.getArg 0
+    if !k.isIdent then .error (item, "invalid container option")
+    let kStr := k.getId.toString
+    let optTbl :=
+      "wf:b|prune_inline:b|c0alloc:b|raii:b|record_bytes:b|spec:b|" ++
+      "bytes:n|val_bytes:n|scalar:b|val_scalar:b|ns:s|pfx:i|header:s"
+    let some kind := lookupKV optTbl kStr
+      | .error (k, "unknown container option '" ++ kStr ++ "'")
+    let val ← parseContVal kind (item.getArg 2)
+    parseOptItems ((kStr, val) :: acc) rest
+
+private def parseGenContOpts (optNode : Syntax) : Except (Syntax × String) ContOpts :=
+  if optNode.isNone then .ok []
+  else
+    let opts := optNode.getArg 0
+    if opts.isOfKind ``c0ContOpts && opts.getNumArgs == 3 then
+      parseOptItems [] (opts.getArg 1).getSepArgs.toList
+    else .error (opts, "invalid container options")
 
 private def inferLeanC0TyStr (tyStr : String) : Option String :=
   let t := tyStr.trimAscii.toString
-  if t.endsWith "*" then some "LeanQbe.T.i64"
-  else match t with
-  | "bool" | "_Bool" => some "LeanQbe.T.Ty.bool"
-  | "u8" | "i8" | "uint8_t" | "int8_t" => some "LeanQbe.T.i8"
-  | "u16" | "i16" | "uint16_t" | "int16_t" => some "LeanQbe.T.i16"
-  | "u32" | "i32" | "uint32_t" | "int32_t" => some "LeanQbe.T.i32"
-  | "u64" | "i64" | "uint64_t" | "int64_t" | "size_t" | "uintptr_t" | "intptr_t" =>
-    some "LeanQbe.T.i64"
-  | _ => none
+  let tyTbl :=
+    "bool:Ty.bool|_Bool:Ty.bool|u8:i8|i8:i8|uint8_t:i8|int8_t:i8|" ++
+    "u16:i16|i16:i16|uint16_t:i16|int16_t:i16|u32:i32|i32:i32|uint32_t:i32|int32_t:i32|" ++
+    "u64:i64|i64:i64|uint64_t:i64|int64_t:i64|size_t:i64|uintptr_t:i64|intptr_t:i64"
+  let suf? := if t.endsWith "*" then some "i64" else lookupKV tyTbl t
+  suf?.map ("LeanQbe.T." ++ ·)
 
-private def escapeLeanStrLit (s : String) : String := Id.run do
-  let mut out : List Char := []
-  for c in s.toList do
-    match c with
-    | '\\' => out := '\\' :: '\\' :: out
-    | '"' => out := '"' :: '\\' :: out
-    | '\n' => out := 'n' :: '\\' :: out
-    | '\r' => out := 'r' :: '\\' :: out
-    | '\t' => out := 't' :: '\\' :: out
-    | _ => out := c :: out
-  return "\"" ++ String.ofList out.reverse ++ "\""
+private def escapeChar (acc : String) (c : Char) : String :=
+  if c == '\\' then acc ++ "\\\\"
+  else if c == '"' then acc ++ "\\\""
+  else if c == '\n' then acc ++ "\\n"
+  else if c == '\r' then acc ++ "\\r"
+  else if c == '\t' then acc ++ "\\t"
+  else acc.push c
 
-private def runCmdStr (tag cmdStr : String) : CommandElabM Unit := do
-  match Parser.runParserCategory (← getEnv) `command cmdStr tag with
-  | .ok stx => elabCommand stx
-  | .error err => throwError "{tag}: failed to parse generated command: {err}\n{cmdStr}"
+private def escapeLeanStrLit (s : String) : String :=
+  (s.foldl escapeChar "\"") ++ "\""
 
-private def elabGenSrc (opts : GenContOpts) (defaultPfx : Name)
-    (recNames : List String) (src : String) : CommandElabM Unit := do
+private def prefixRecNames (ns? : Option String) : List String → List String
+  | [] => []
+  | r :: rs =>
+    (match ns? with | some ns => ns ++ "__" ++ r | none => r) :: prefixRecNames ns? rs
+
+private def buildGenSrcCmd (opts : ContOpts) (defaultPfx : String)
+    (recNames : List String) (src : String) : String × String :=
   let srcLit := escapeLeanStrLit src
-  if let some hdr := opts.header? then
-    runCmdStr "<c0_container header>" s!"cpp0_header! {escapeLeanStrLit hdr} {srcLit}"
-    return
-  let pfx := opts.pfx?.getD defaultPfx
-  let wfStr := if opts.emitWf then "true" else "false"
-  let piStr := if opts.pruneInline then "true" else "false"
-  let optsStr := s!"(wf := {wfStr}, prune_inline := {piStr})"
-  let recList := recNames.map fun r =>
-    match opts.ns? with | some ns => s!"{ns}__{r}" | none => r
-  if opts.recordBytes then
-    let filterStr := "[" ++ String.intercalate ", " recList ++ "]"
-    runCmdStr "<c0_container decl_and_record_bytes>"
-      s!"cpp0_decl_and_record_bytes! {optsStr} {pfx} {filterStr} {srcLit}"
-  else
-    runCmdStr "<c0_container decl>" s!"cpp0_decl! {optsStr} {pfx} {srcLit}"
+  match getOpt opts "header" with
+  | some hdr => ("<c0_container header>", "cpp0_header! " ++ escapeLeanStrLit hdr ++ " " ++ srcLit)
+  | none =>
+    let pfx := (getOpt opts "pfx").getD defaultPfx
+    let wfStr := if getBoolD opts "wf" true then "true" else "false"
+    let piStr := if getBoolD opts "prune_inline" false then "true" else "false"
+    let optsStr := "(wf := " ++ wfStr ++ ", prune_inline := " ++ piStr ++ ") " ++ pfx ++ " "
+    if getBoolD opts "record_bytes" true then
+      let filterStr :=
+        "[" ++ String.intercalate ", " (prefixRecNames (getOpt opts "ns") recNames) ++ "] "
+      ("<c0_container decl_and_record_bytes>",
+       "cpp0_decl_and_record_bytes! " ++ optsStr ++ filterStr ++ srcLit)
+    else
+      ("<c0_container decl>", "cpp0_decl! " ++ optsStr ++ srcLit)
 
-private def elabVecSpecDecls (opts : GenContOpts) (structRaw elemTy : String) :
-    CommandElabM Unit := do
-  if !opts.emitSpec || opts.header?.isSome then
-    return
-  if !opts.recordBytes then
-    throwError "c0_vec! (spec := true) requires (record_bytes := true)"
+private def hasPubContImp : List Import → Bool
+  | [] => false
+  | imp :: rest =>
+    if imp.module == `LeanQbe.T.Std.Containers.GenContainers && imp.isExported && !imp.isMeta then
+      true
+    else hasPubContImp rest
+
+private def buildVecSpecCmds (opts : ContOpts) (structRaw elemTy : String) (pubCont : Bool) :
+    Except String (List (String × String)) := do
+  if !getBoolD opts "spec" false || (getOpt opts "header").isSome then return []
+  if !getBoolD opts "record_bytes" true then
+    .error "c0_vec! (spec := true) requires (record_bytes := true)"
   let some c0TyStr := inferLeanC0TyStr elemTy
-    | throwError "c0_vec! (spec := true): unsupported scalar C0 Ty for '{elemTy}'"
-  let structNm := match opts.ns? with
-    | some ns => s!"{ns}__{structRaw}"
-    | none => structRaw
-  let env ← getEnv
-  let pubCont := env.header.imports.any fun imp =>
-    imp.module == `LeanQbe.T.Std.Containers.GenContainers && imp.isExported && !imp.isMeta
-  let vecAtVis := if pubCont then "@[expose] public def" else "def"
-  let thmVis := if pubCont then "public theorem" else "theorem"
+    | .error ("c0_vec! (spec := true): unsupported scalar C0 Ty for '" ++ elemTy ++ "'")
+  let sn := match getOpt opts "ns" with | some ns => ns ++ "__" ++ structRaw | none => structRaw
+  let vecAtVis := if pubCont then "@[expose] public def " else "def "
+  let thmVis := if pubCont then "public theorem " else "theorem "
   let vecAtCmd :=
-    s!"{vecAtVis} {structNm}.VecAt " ++
-    "(pVec data : BitVec 64) (cap : BitVec 32) " ++
-    s!"(xs slack : List (LeanQbe.T.Val {c0TyStr})) : _root_.Mem 64 → Prop :=\n" ++
-    s!"  LeanQbe.T.Std.Containers.VecStateAt {c0TyStr}\n" ++
-    s!"    (fun p d l c => Eq (({structNm}.mk d l c).At p)) pVec data cap xs slack\n"
+    vecAtVis ++ sn ++ ".VecAt (pVec data : BitVec 64) (cap : BitVec 32) " ++
+    "(xs slack : List (LeanQbe.T.Val " ++ c0TyStr ++ ")) : _root_.Mem 64 → Prop :=\n" ++
+    "  LeanQbe.T.Std.Containers.VecStateAt " ++ c0TyStr ++
+    "\n    (fun p d l c => Eq ((" ++ sn ++ ".mk d l c).At p)) pVec data cap xs slack\n"
   let bijCmd :=
-    s!"{thmVis} {structNm}.vec_bij (v : {structNm}) :\n" ++
-    s!"    {structNm}.fromBytes ({structNm}.toBytes v) = v :=\n" ++
-    s!"  {structNm}.fromBytes_toBytes v\n"
-  runCmdStr "<c0_vec! VecAt>" vecAtCmd
-  runCmdStr "<c0_vec! vec_bij>" bijCmd
+    thmVis ++ sn ++ ".vec_bij (v : " ++ sn ++ ") :\n    " ++
+    sn ++ ".fromBytes (" ++ sn ++ ".toBytes v) = v :=\n  " ++ sn ++ ".fromBytes_toBytes v\n"
+  return [("<c0_vec! VecAt>", vecAtCmd), ("<c0_vec! vec_bij>", bijCmd)]
 
-end
-
-public section
-
-/-- Generate and elaborate a typed `C0++` `Vec_<T>` container (`init`, `push`, `pop`, `get`, `set`,
-`reserve`, `clear`, `free`, `as_span`, plus optional `C0Alloc` heap growth & `VecAt` spec). -/
-syntax "c0_vec! " (c0ContOpts)? ident c0ContTy : command
-
-/-- Generate and elaborate a typed `C0++` open-addressed Robin-Hood `FxMap_<K, V>` container. -/
-syntax "c0_fxmap! " (c0ContOpts)? ident c0ContTy c0ContTy : command
-
-/-- Generate and elaborate a typed `C0++` open-addressed Robin-Hood `FxSet_<K>` container. -/
-syntax "c0_fxset! " (c0ContOpts)? ident c0ContTy : command
-
-/-- Generate and elaborate a typed `C0++` LIFO `UndoTrail_<T>` checkpoint/rollback stack. -/
-syntax "c0_undo_trail! " (c0ContOpts)? ident c0ContTy : command
-
-elab_rules : command
-  | `(c0_vec! $[$optsStx:c0ContOpts]? $nm:ident $elemStx:c0ContTy) => do
-    let opts ← parseGenContOpts optsStx
-    let elemTy ← parseContTy elemStx
+private def prepareContCmd (kind : UInt8) (stx : Syntax) :
+    Except (Syntax × String) (ContOpts × String × List String × String × Option String) := do
+  let opts ← parseGenContOpts (stx.getArg 1)
+  let name := (stx.getArg 2).getId.toString
+  let ty1 ← parseContTy (stx.getArg 3)
+  let withC0Alloc := getBoolD opts "c0alloc" false
+  let withRaiiGuard := getBoolD opts "raii" false
+  let ns? := getOpt opts "ns"
+  let elemBytes := getOptNat opts "bytes"
+  if kind == 0 then
     let cfg : VecConfig := {
-      name := nm.getId.toString
-      elemTy
-      elemBytes := opts.elemBytes?
-      elemIsScalar := opts.elemScalar?
-      withC0Alloc := opts.withC0Alloc
-      withRaiiGuard := opts.withRaii
-      ns? := opts.ns?
+      name, elemTy := ty1, elemBytes, elemIsScalar := getOptBool opts "scalar",
+      withC0Alloc, withRaiiGuard, ns?
     }
-    let src := genVecCpp0 cfg
-    elabGenSrc opts nm.getId [cfg.name] src
-    elabVecSpecDecls opts cfg.name elemTy
-  | `(c0_fxmap! $[$optsStx:c0ContOpts]? $nm:ident $keyStx:c0ContTy $valStx:c0ContTy) => do
-    let opts ← parseGenContOpts optsStx
-    let keyTy ← parseContTy keyStx
-    let valTy ← parseContTy valStx
+    return (opts, name, [cfg.name], genVecCpp0 cfg, some ty1)
+  else if kind == 1 then
+    let ty2 ← parseContTy (stx.getArg 4)
     let cfg : FxMapConfig := {
-      name := nm.getId.toString
-      keyTy
-      valTy
-      keyBytes := opts.elemBytes?
-      valBytes := opts.valBytes?
-      valIsScalar := opts.valScalar?
-      withC0Alloc := opts.withC0Alloc
-      withRaiiGuard := opts.withRaii
-      ns? := opts.ns?
+      name, keyTy := ty1, valTy := ty2, keyBytes := elemBytes,
+      valBytes := getOptNat opts "val_bytes", valIsScalar := getOptBool opts "val_scalar",
+      withC0Alloc, withRaiiGuard, ns?
     }
-    let src := genFxMapCpp0 cfg
-    elabGenSrc opts nm.getId [cfg.slotName, cfg.name] src
-  | `(c0_fxset! $[$optsStx:c0ContOpts]? $nm:ident $keyStx:c0ContTy) => do
-    let opts ← parseGenContOpts optsStx
-    let keyTy ← parseContTy keyStx
+    return (opts, name, [cfg.slotName, cfg.name], genFxMapCpp0 cfg, none)
+  else if kind == 2 then
     let cfg : FxSetConfig := {
-      name := nm.getId.toString
-      keyTy
-      keyBytes := opts.elemBytes?
-      withC0Alloc := opts.withC0Alloc
-      withRaiiGuard := opts.withRaii
-      ns? := opts.ns?
+      name, keyTy := ty1, keyBytes := elemBytes, withC0Alloc, withRaiiGuard, ns?
     }
-    let src := genFxSetCpp0 cfg
-    elabGenSrc opts nm.getId [cfg.slotName, cfg.name] src
-  | `(c0_undo_trail! $[$optsStx:c0ContOpts]? $nm:ident $elemStx:c0ContTy) => do
-    let opts ← parseGenContOpts optsStx
-    let elemTy ← parseContTy elemStx
+    return (opts, name, [cfg.slotName, cfg.name], genFxSetCpp0 cfg, none)
+  else
     let cfg : UndoTrailConfig := {
-      name := nm.getId.toString
-      elemTy
-      elemBytes := opts.elemBytes?
-      elemIsScalar := opts.elemScalar?
-      withC0Alloc := opts.withC0Alloc
-      withRaiiGuard := opts.withRaii
-      ns? := opts.ns?
+      name, elemTy := ty1, elemBytes, elemIsScalar := getOptBool opts "scalar",
+      withC0Alloc, withRaiiGuard, ns?
     }
-    let src := genUndoTrailCpp0 cfg
-    elabGenSrc opts nm.getId [cfg.name] src
+    return (opts, name, [cfg.name], genUndoTrailCpp0 cfg, none)
+
+@[noinline] private def failCmdAt (ref : Syntax) (msg : String) : CommandElabM Empty :=
+  throw (.error ref (MessageData.ofFormat msg))
+
+private def runCmdStrs : List (String × String) → CommandElabM Unit
+  | [] => pure ()
+  | (tag, cmdStr) :: rest => do
+    match Parser.runParserCategory (← getEnv) `command cmdStr tag with
+    | .ok stx => elabCommand stx; runCmdStrs rest
+    | .error err => nomatch (← failCmdAt (← getRef)
+        (tag ++ ": failed to parse generated command: " ++ err ++ "\n" ++ cmdStr))
+
+@[noinline] private def elabContCmd (kind : UInt8) (expectedKind : Name) (arity : Nat)
+    (stx : Syntax) : CommandElabM Unit := do
+  unless stx.isOfKind expectedKind && stx.getNumArgs == arity do
+    throw (.internal unsupportedSyntaxExceptionId)
+  let (opts, name, recNames, src, vecElemTy?) ← match prepareContCmd kind stx with
+    | .ok r => pure r
+    | .error (ref, msg) => nomatch (← failCmdAt ref msg)
+  runCmdStrs [buildGenSrcCmd opts name recNames src]
+  if let some elemTy := vecElemTy? then
+    let pubCont := hasPubContImp (← getEnv).header.imports.toList
+    match buildVecSpecCmds opts name elemTy pubCont with
+    | .error msg => nomatch (← failCmdAt (← getRef) msg)
+    | .ok cmds => runCmdStrs cmds
+
+@[command_elab c0VecCmd] public def elabC0Vec : CommandElab :=
+  elabContCmd 0 ``c0VecCmd 4
+
+@[command_elab c0FxMapCmd] public def elabC0FxMap : CommandElab :=
+  elabContCmd 1 ``c0FxMapCmd 5
+
+@[command_elab c0FxSetCmd] public def elabC0FxSet : CommandElab :=
+  elabContCmd 2 ``c0FxSetCmd 4
+
+@[command_elab c0UndoTrailCmd] public def elabC0UndoTrail : CommandElab :=
+  elabContCmd 3 ``c0UndoTrailCmd 4
 
 end
 

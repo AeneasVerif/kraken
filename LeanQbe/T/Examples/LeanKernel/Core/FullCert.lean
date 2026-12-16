@@ -640,6 +640,8 @@ theorem lkCoreAlgLevelInstSegCert :
     has_of_sat_mem hSu (by mem_spec lkCoreStrUpdatersSpecs)
   have hLLen : Γ.Has "lk_list_len" lkListLenSpec :=
     has_of_sat_mem hSu (by mem_spec lkCoreStrUpdatersSpecs)
+  have hIsOne : Γ.Has "lk_level_is_one" lkLevelIsOneSpec :=
+    has_of_sat_mem hSu (by mem_spec lkCoreStrUpdatersSpecs)
   have hLOff : Γ.Has "lk_level_get_offset" lkLevelGetOffsetSpec :=
     has_of_sat_mem hSu (by mem_spec lkCoreStrUpdatersSpecs)
   have hLLOff : Γ.Has "lk_level_get_level_offset" lkLevelGetLevelOffsetSpec :=
@@ -674,6 +676,8 @@ theorem lkCoreAlgLevelInstSegCert :
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgLevelInstSpecs)
   have hNorm : Γ.Has "lk_level_normalize" lkLevelNormalizeSpec :=
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgLevelInstSpecs)
+  have hGeq : Γ.Has "lk_level_is_geq" lkLevelIsGeqSpec :=
+    has_of_sat_mem hOwn (by mem_spec lkCoreAlgLevelInstSpecs)
   have hShiftC : Γ.Has "lk_expr_shift_loose_bvars_core" lkExprShiftLooseBVarsCoreSpec :=
     has_of_sat_mem hOwn (by mem_spec lkCoreAlgLevelInstSpecs)
   have hLift : Γ.Has "lk_expr_lift_loose_bvars" lkExprLiftLooseBVarsSpec :=
@@ -691,7 +695,7 @@ theorem lkCoreAlgLevelInstSegCert :
   simp only [TableImpl, lkCoreAlgLevelInst_fns, lkCoreAlgLevelInstSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_level_add_offset_wp Γ hInc hMkSucc⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_max_wp Γ hInc hLEq hLSub hLOff hLLOff hMkMaxR⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_imax_wp Γ hInc hNZ hMkMax hLEq hMkIMaxR⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_imax_wp Γ hInc hIsOne hNZ hMkMax hLEq hMkIMaxR⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_imax_aux_wp Γ hTag hGet hInc hLEq hMkIMaxR⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_lparams_to_levels_wp Γ hMalloc hFree hInc hDec hGet hMkPar hLCons⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_get_undef_param_wp Γ hMalloc hFree hRealloc hLHP hTag hGet hNEq⟩,
@@ -702,8 +706,9 @@ theorem lkCoreAlgLevelInstSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_level_finish_max_wp Γ hDec hAddOff hLEq hLLOff hLOff hMkMaxR hNlt⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_normalize_wp Γ hMalloc hRealloc hFree hInc hDec hTag hGet
       hANorm hLOff hLLOff hNZ hAddOff hMkIMaxA hFinMax⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_level_is_geq_wp Γ hNorm hDec hGeqC⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_level_is_equivalent_wp Γ hLEq hNorm hDec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_is_geq_wp Γ hMalloc hFree hRealloc hTag hDec hGet hNEq hLEq hNorm
+      hGeqC⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_is_equivalent_wp Γ hLEq hNorm hDec hGeq⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_shift_loose_bvars_core_wp Γ hMalloc hRealloc hFree hBox hTag hInc
       hDec hGet hBvr hMkBv hUnsh hRInit hRLook hRIns hRDes hUApp hULam hUForall hULet hUMData
       hUProj⟩,
@@ -1673,107 +1678,110 @@ theorem nv_lk_core_full_cert_world :
 
 end
 
-/-! ## 5. `<= std3` Axiom Hygiene Guards on All Exported FullCert Theorems -/
+/-! ## 5. `<= std3` Axiom Hygiene Guard on All Exported FullCert Theorems -/
 
-#assert_std3 lkCoreFullCertSpecs_sigs
-#assert_std3 lkCoreFullCertSpecs_nodup
-#assert_std3 lkCoreFullCertEnv_sat
-#assert_std3 lkCoreFullCertMod_tableImpl
-#assert_std3 lkPersistBaseWorld
-#assert_std3 lkPersistLevelWorldOps
-#assert_std3 lkPersist_level_norm_lt_ok
-#assert_std3 lkPersistNameWorldOps
-#assert_std3 lkPersistNameHygOps
-#assert_std3 lkPersistExprWorldOps
-#assert_std3 lkExprMemDet_of_no_mdata
-#assert_std3 lk_rt_init_full_sound
+private theorem lkCoreFullCert_std3_bundle : True := by
+  let _ := @lkCoreFullCertSpecs_sigs
+  let _ := @lkCoreFullCertSpecs_nodup
+  let _ := @lkCoreFullCertEnv_sat
+  let _ := @lkCoreFullCertMod_tableImpl
+  let _ := @lkPersistBaseWorld
+  let _ := @lkPersistLevelWorldOps
+  let _ := @lkPersist_level_norm_lt_ok
+  let _ := @lkPersistNameWorldOps
+  let _ := @lkPersistNameHygOps
+  let _ := @lkPersistExprWorldOps
+  let _ := @lkExprMemDet_of_no_mdata
+  let _ := @lk_rt_init_full_sound
+  let _ := @lkCoreHashMapSegCert
+  let _ := @lkCoreAlgBaseSegCert
+  let _ := @lkCoreAlgLevelInstSegCert
+  let _ := @lkCoreAlgExprMapSegCert
+  let _ := @lkCoreFullCert
+  let _ := @lkCoreFullCertMod_checkAcyclicTrie
+  let _ := @lkCoreFullCertMod_allFns_wf
+  let _ := @lkCoreFullCertMod_moduleOk
+  let _ := @lkCoreFullCertMod_fn_sound
+  let _ := @lk_pset_insert_strong_sound
+  let _ := @lk_name_cmp_sound
+  let _ := @lk_name_lt_sound
+  let _ := @lk_str_is_hyg_sound
+  let _ := @lk_str_is_macro_at_sound
+  let _ := @lk_name_has_macro_scopes_sound
+  let _ := @lk_name_find_macro_at_sound
+  let _ := @lk_name_erase_macro_scopes_sound
+  let _ := @lk_name_append_core_sound
+  let _ := @lk_name_reattach_macro_scopes_sound
+  let _ := @lk_name_finish_hyg_sound
+  let _ := @lk_name_append_sound
+  let _ := @lk_string_append_sound
+  let _ := @lk_name_append_after_core_sound
+  let _ := @lk_name_append_after_sound
+  let _ := @lk_name_replace_prefix_sound
+  let _ := @lk_name_append_index_after_sound
+  let _ := @lk_lit_type_sound
+  let _ := @lk_expr_mk_arrow_sound
+  let _ := @lk_expr_consume_type_annotations_sound
+  let _ := @lk_expr_cheap_beta_reduce_sound
+  let _ := @lk_string_list_eq_sound
+  let _ := @lk_preresolved_list_eq_sound
+  let _ := @lk_syntax_eq_sound
+  let _ := @lk_data_value_eq_sound
+  let _ := @lk_mdata_eq_sound
+  let _ := @lk_expr_eq_core_sound
+  let _ := @lk_expr_eqv_sound
+  let _ := @lk_expr_equal_sound
+  let _ := @lk_expr_has_loose_bvar_sound
+  let _ := @lk_expr_is_arrow_sound
+  let _ := @lk_has_loose_bvars_in_domain_sound
+  let _ := @lk_expr_infer_implicit_n_sound
+  let _ := @lk_expr_infer_implicit_sound
+  let _ := @lk_expr_abstract_sound
+  let _ := @lk_expr_abstract1_sound
+  let _ := @lk_expr_abstract_range_sound
+  let _ := @lk_expr_abstract_array_sound
+  let _ := @lk_level_norm_lt_sound
+  let _ := @lk_level_add_offset_sound
+  let _ := @lk_level_mk_max_sound
+  let _ := @lk_level_mk_imax_sound
+  let _ := @lk_level_mk_imax_aux_sound
+  let _ := @lk_level_lparams_to_levels_sound
+  let _ := @lk_level_get_undef_param_sound
+  let _ := @lk_level_is_geq_core_sound
+  let _ := @lk_level_instantiate_sound
+  let _ := @lk_level_list_instantiate_sound
+  let _ := @lk_level_finish_max_sound
+  let _ := @lk_level_normalize_sound
+  let _ := @lk_level_is_geq_sound
+  let _ := @lk_level_is_equivalent_sound
+  let _ := @lk_expr_shift_loose_bvars_core_sound
+  let _ := @lk_expr_lift_loose_bvars_sound
+  let _ := @lk_expr_lower_loose_bvars_sound
+  let _ := @lk_expr_instantiate_from_sound
+  let _ := @lk_expr_instantiate_core_sound
+  let _ := @lk_expr_instantiate_sound
+  let _ := @lk_expr_instantiate_rev_sound
+  let _ := @lk_expr_instantiate1_sound
+  let _ := @lk_expr_apply_beta_sound
+  let _ := @lk_expr_instantiate_lparams_sound
+  let _ := @lk_expr_instantiate_lparams_checked_sound
+  let _ := @lk_expr_map_init_sound
+  let _ := @lk_expr_map_clear_sound
+  let _ := @lk_expr_map_destroy_sound
+  let _ := @lk_expr_map_rehash_sound
+  let _ := @lk_expr_pset_init_sound
+  let _ := @lk_expr_pset_clear_sound
+  let _ := @lk_expr_pset_destroy_sound
+  let _ := @lk_expr_pset_rehash_sound
+  let _ := @lk_expr_map_find_sound
+  let _ := @lk_expr_map_insert_sound
+  let _ := @lk_expr_pset_contains_ordered_sound
+  let _ := @lk_expr_pset_contains_sound
+  let _ := @lk_expr_pset_insert_sound
+  let _ := @nv_lk_core_full_cert
+  let _ := @nv_lk_core_full_cert_world
+  trivial
 
-#assert_std3 lkCoreHashMapSegCert
-#assert_std3 lkCoreAlgBaseSegCert
-#assert_std3 lkCoreAlgLevelInstSegCert
-#assert_std3 lkCoreAlgExprMapSegCert
-#assert_std3 lkCoreFullCert
-#assert_std3 lkCoreFullCertMod_checkAcyclicTrie
-#assert_std3 lkCoreFullCertMod_allFns_wf
-#assert_std3 lkCoreFullCertMod_moduleOk
-#assert_std3 lkCoreFullCertMod_fn_sound
-#assert_std3 lk_pset_insert_strong_sound
-#assert_std3 lk_name_cmp_sound
-#assert_std3 lk_name_lt_sound
-#assert_std3 lk_str_is_hyg_sound
-#assert_std3 lk_str_is_macro_at_sound
-#assert_std3 lk_name_has_macro_scopes_sound
-#assert_std3 lk_name_find_macro_at_sound
-#assert_std3 lk_name_erase_macro_scopes_sound
-#assert_std3 lk_name_append_core_sound
-#assert_std3 lk_name_reattach_macro_scopes_sound
-#assert_std3 lk_name_finish_hyg_sound
-#assert_std3 lk_name_append_sound
-#assert_std3 lk_string_append_sound
-#assert_std3 lk_name_append_after_core_sound
-#assert_std3 lk_name_append_after_sound
-#assert_std3 lk_name_replace_prefix_sound
-#assert_std3 lk_name_append_index_after_sound
-#assert_std3 lk_lit_type_sound
-#assert_std3 lk_expr_mk_arrow_sound
-#assert_std3 lk_expr_consume_type_annotations_sound
-#assert_std3 lk_expr_cheap_beta_reduce_sound
-#assert_std3 lk_string_list_eq_sound
-#assert_std3 lk_preresolved_list_eq_sound
-#assert_std3 lk_syntax_eq_sound
-#assert_std3 lk_data_value_eq_sound
-#assert_std3 lk_mdata_eq_sound
-#assert_std3 lk_expr_eq_core_sound
-#assert_std3 lk_expr_eqv_sound
-#assert_std3 lk_expr_equal_sound
-#assert_std3 lk_expr_has_loose_bvar_sound
-#assert_std3 lk_expr_is_arrow_sound
-#assert_std3 lk_has_loose_bvars_in_domain_sound
-#assert_std3 lk_expr_infer_implicit_n_sound
-#assert_std3 lk_expr_infer_implicit_sound
-#assert_std3 lk_expr_abstract_sound
-#assert_std3 lk_expr_abstract1_sound
-#assert_std3 lk_expr_abstract_range_sound
-#assert_std3 lk_expr_abstract_array_sound
-#assert_std3 lk_level_norm_lt_sound
-#assert_std3 lk_level_add_offset_sound
-#assert_std3 lk_level_mk_max_sound
-#assert_std3 lk_level_mk_imax_sound
-#assert_std3 lk_level_mk_imax_aux_sound
-#assert_std3 lk_level_lparams_to_levels_sound
-#assert_std3 lk_level_get_undef_param_sound
-#assert_std3 lk_level_is_geq_core_sound
-#assert_std3 lk_level_instantiate_sound
-#assert_std3 lk_level_list_instantiate_sound
-#assert_std3 lk_level_finish_max_sound
-#assert_std3 lk_level_normalize_sound
-#assert_std3 lk_level_is_geq_sound
-#assert_std3 lk_level_is_equivalent_sound
-#assert_std3 lk_expr_shift_loose_bvars_core_sound
-#assert_std3 lk_expr_lift_loose_bvars_sound
-#assert_std3 lk_expr_lower_loose_bvars_sound
-#assert_std3 lk_expr_instantiate_from_sound
-#assert_std3 lk_expr_instantiate_core_sound
-#assert_std3 lk_expr_instantiate_sound
-#assert_std3 lk_expr_instantiate_rev_sound
-#assert_std3 lk_expr_instantiate1_sound
-#assert_std3 lk_expr_apply_beta_sound
-#assert_std3 lk_expr_instantiate_lparams_sound
-#assert_std3 lk_expr_instantiate_lparams_checked_sound
-#assert_std3 lk_expr_map_init_sound
-#assert_std3 lk_expr_map_clear_sound
-#assert_std3 lk_expr_map_destroy_sound
-#assert_std3 lk_expr_map_rehash_sound
-#assert_std3 lk_expr_pset_init_sound
-#assert_std3 lk_expr_pset_clear_sound
-#assert_std3 lk_expr_pset_destroy_sound
-#assert_std3 lk_expr_pset_rehash_sound
-#assert_std3 lk_expr_map_find_sound
-#assert_std3 lk_expr_map_insert_sound
-#assert_std3 lk_expr_pset_contains_ordered_sound
-#assert_std3 lk_expr_pset_contains_sound
-#assert_std3 lk_expr_pset_insert_sound
-#assert_std3 nv_lk_core_full_cert
-#assert_std3 nv_lk_core_full_cert_world
+#assert_std3 lkCoreFullCert_std3_bundle
 
 end LeanQbe.T.Examples.LeanKernel.Core.FullCert

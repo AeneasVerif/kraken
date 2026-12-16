@@ -1048,7 +1048,41 @@ public theorem bwen_rescale_compute_alpha_comp_wp (Γ : Env) :
 
 /-! ## 4. `bwen_rescale_dual_for_beta_comp_wp` (Returns `true` on Retry 0 with `θ = r`) -/
 
-set_option maxHeartbeats 400000 in
+private theorem wp_ld {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs} (h : loadVal m t p = some v)
+    (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem ldF64_mul8 {a i : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (hi : i.toNat < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + i * 8#64) = some xs[i.toNat] := by
+  rw [show a + i * 8#64 = a + BitVec.ofNat 64 (8 * i.toNat) from addr_mul8 a i i.toNat rfl]
+  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
+
+private theorem ldF64_idx {a : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop}
+    {m : Mem 64} (hi : i < xs.length) (h : (array64 a xs ⋆ R) m) :
+    loadVal m f64 (a + BitVec.ofNat 64 (8 * i)) = some xs[i] := by
+  rw [array64_focus a xs hi, sep_assoc] at h; exact loadVal_cell (t := f64) (by decide) h
+
+private theorem wp_st_f64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
+    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val f64} {R : Mem 64 → Prop}
+    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
+    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
+    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := f64) v (Arg.var p) cont) m := by
+  rw [array64_focus a xs hi, sep_assoc] at h
+  obtain ⟨h1, h2⟩ := store_cell (t := f64) v.val (by decide) h
+  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
+
+private theorem wp_st_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (a : BitVec 64)
+    (off : Nat) {p : BitVec 64} {xs : List (BitVec 64)} {v : Arg Val i64} {R : Mem 64 → Prop}
+    {m : Mem 64} {cont : Expr Val Cont rs} (hp : p = a + BitVec.ofNat 64 (8 * off))
+    (h : (array64 a xs ⋆ R) m) (hi : off < xs.length)
+    (hk : ∀ m', (array64 a (xs.set off v.val) ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X (.store (t := i64) v (Arg.var p) cont) m := by
+  rw [array64_focus a xs hi, sep_assoc] at h
+  obtain ⟨h1, h2⟩ := store_cell (t := i64) v.val (by decide) h
+  exact ⟨hp ▸ h1, hk _ (by dsimp only [Arg.val]; rw [hp, array64_set a xs hi, sep_assoc]; exact h2)⟩
+
 public theorem bwen_rescale_dual_for_beta_comp_wp (Γ : Env)
     (hDual : Γ.Has "bwen_dual_lower" bwenDualLowerCompSpec)
     (hKacz : Γ.Has "bwen_rescale_kaczmarz_project" bwenRescaleKaczmarzCompSpec)
@@ -1080,133 +1114,128 @@ public theorem bwen_rescale_dual_for_beta_comp_wp (Γ : Env)
       array64 rPtr rWs ⋆ array64 thetaOutPtr thetaWs ⋆ BwenCertOutMem outPtr out0 ⋆ Rm)
     (by unfold RescaleMem at hm0; exact sep_cast hm0 (by ac_rfl))
   clear hm
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      -- Loop 1: copy `r` -> `theta_out`
-      refine wp_loop_inv (ts := [i64])
-        (fun (i, ()) ml => i.toNat ≤ P.n ∧
-          ∃ thL, thL.length = P.n ∧
-            RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thL out0 Rm ml ∧
-            ∀ k : Fin P.n, k.val < i.toNat → thL.getD k.val 0#64 = rWs.getD k.val 0#64)
-        (fun (i, ()) _ => P.n - i.toNat)
-        (fun J1 hJ1 => by
-          sym => fsteps; tactic =>
-            exact ⟨Nat.zero_le _, thetaWs, hthetaL, hm0, fun _ h => by simp at h⟩)
-        (fun J1 (i, ()) ml hinv1 ih1 => ?_)
-      rcases hinv1 with ⟨hiLe, thL, hthL, hmL, hEq1⟩
-      have hRT := rescale_view_r_theta hmL
-      clear hm0 hHdr0
-      sym =>
-        fsteps_nogrp
-        · tactic => bv_inc1 i as h1; rw [h1]; omega
-        · tactic =>
-            rename_i pk hpkEq hpkLen hm'
-            bv_inc1 i as h1
-            have hiLt : i.toNat < P.n := by omega
-            refine ⟨by rw [h1]; omega, pk, by omega, rescale_of_r_theta (sep_cast hm' (by ac_rfl)),
-              fun k hk => ?_⟩
-            rw [h1] at hk
-            by_cases hki : k.val = i.toNat
-            · rw [hki, hpkEq, getD_set_self thL i.toNat _ 0#64 (by omega),
-                getElem_eq_getD rWs 0#64 (by omega) rfl]
-            · rw [hpkEq, getD_set_ne thL i.toNat k.val _ 0#64 (by omega)]
-              exact hEq1 k (by omega)
-        · tactic =>
-            have hiLt : i.toNat < P.n := by omega
-            have hgr := getElem_eq_getD rWs 0#64 (i := i.toNat) (j := i.toNat) (by omega) rfl
-            exact False.elim (not_iv_is_finite_false (hgr.symm ▸ (hrBd ⟨i.toNat,
-              hiLt⟩).1) (by assumption))
-        · ftactic =>
-            have hAll1 : ∀ k : Fin P.n, thL.getD k.val 0#64 = rWs.getD k.val 0#64 :=
-              fun k => hEq1 k (by omega)
-            clear hRT J1 ih1 hiLe hEq1
-            let Rext : Mem 64 → Prop :=
-              (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 rPtr rWs ⋆ Rm
-            refine head_wp_call (vs := (probPtr, thetaOutPtr, outPtr, ())) rfl
-              (hKacz (probPtr, thetaOutPtr, outPtr, ()) ml _ X
-                ⟨ps, pb, P, loVal, hiVal, hlo, hhi, thL, out0, Rext,
-                  by unfold RescaleMem at hmL; dsimp only [Rext]; exact sep_cast hmL (by ac_rfl),
-                  hVal, hNg0, hthL, ?_⟩)
-            refine head_wp_call (vs := (probPtr, thetaOutPtr, outPtr, ())) rfl
-              (hAlpha (probPtr, thetaOutPtr, outPtr, ()) ml _ X
-                ⟨ps, pb, P, loVal, hiVal, hlo, hhi, thL, out0, Rext,
-                  by unfold RescaleMem at hmL; dsimp only [Rext]; exact sep_cast hmL (by ac_rfl),
-                  hVal, hNg0, hthL, hNonZero, ?_⟩)
-            -- Loop 2: scale `theta_out[i] = 1.0 * theta_out[i]` (preserves finiteness & exact
-            -- `f64ValRat`!)
-            refine wp_loop_inv (ts := [i64])
-              (fun (i14, ()) ml14 => i14.toNat ≤ P.n ∧
-                ∃ th14, th14.length = P.n ∧
-                  RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs th14 out0 Rm
-                    ml14 ∧
-                  ∀ k : Fin P.n,
-                    f64IsFinite (th14.getD k.val 0#64) = true ∧
-                    f64ValRat (th14.getD k.val 0#64) = f64ValRat (rWs.getD k.val 0#64))
-              (fun (i14, ()) _ => P.n - i14.toNat)
-              (fun J14 hJ14 => by
-                sym => fsteps; tactic =>
-                  exact ⟨Nat.zero_le _, thL, hthL, hmL, fun k =>
-                    by rw [hAll1 k]; exact ⟨(hrBd k).1, rfl⟩⟩)
-              (fun J14 (i14, ()) ml14 hinv14 ih14 => ?_)
-            rcases hinv14 with ⟨hi14Le, th14, hth14, hm14, hPres14⟩
-            have hTh14 := rescale_view_theta hm14
-            sym =>
-              fsteps_nogrp
-              · tactic => bv_inc1 i14 as h1; rw [h1]; omega
-              · tactic =>
-                  rename_i r hRel _m14' pk14 hpkEq hpkLen hm14'
-                  bv_inc1 i14 as h1
-                  have hiLt : i14.toNat < P.n := by omega
-                  have hgt :=
-                    getElem_eq_getD th14 0#64 (i := i14.toNat) (j := i14.toNat) (by omega) rfl
-                  have ⟨hcurF, hcurV⟩ := hPres14 ⟨i14.toNat, hiLt⟩
-                  have ⟨hyF, hyV⟩ := fmul_one_exact (hgt.symm ▸ hcurF)
-                    (by rw [hgt, hcurV]; exact Rat.le_trans (hrBd ⟨i14.toNat, hiLt⟩).2 hMrH950) hRel
-                  refine ⟨by rw [h1]; omega, pk14, by omega,
-                    rescale_of_theta (sep_cast hm14' (by ac_rfl)),
-                    fun k => ?_⟩
-                  by_cases hki : k.val = i14.toNat
-                  · rw [hki, hpkEq,
-                      GrindCheckers.Common.getD_set_self th14 i14.toNat r 0#64 (by omega), hyV, hgt,
-                      hcurV]
-                    exact ⟨hyF, rfl⟩
-                  · rw [hpkEq,
-                      GrindCheckers.Common.getD_set_ne th14 i14.toNat k.val r 0#64 (by omega)]
-                    exact hPres14 k
-              -- Retry loop (`retry = 0u`): first `bwen_dual_lower` call returns `true`
-              -- unconditionally!
-              ·
-                ftactic =>
-                  clear hTh14 J14 ih14 hi14Le
-                  refine wp_while_break_state (brkTs := [i64, i32]) (lpTs := [i64, i32])
-                    (fun x => x) (fun _ _ => False)
-                    (fun x => x) (fun (_, r15, ()) => 10 - r15.toNat)
-                    (fun (_, r15, ()) ml15 => r15 = 0#32 ∧ ml15 = ml14)
-                    (fun _ _ _ hFalse => False.elim hFalse)
-                    (fun _ _ (i15, r15, ()) ml15 _ _ ⟨hr15, hml15⟩ => ?_)
-                    (fun _ _ _ _ => by sym => fsteps; tactic => exact ⟨rfl, rfl⟩)
-                  subst hr15 hml15
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine head_wp_call (vs := (probPtr, betaPtr, thetaOutPtr, outPtr, ())) rfl
-                        (hDual (probPtr, betaPtr, thetaOutPtr, outPtr, ()) ml15 _ X
-                          ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, th14, out0,
-                            array64 rPtr rWs ⋆ Rm,
-                            by unfold RescaleMem at hm14; exact sep_cast hm14 (by ac_rfl),
-                            hVal, hNg0, hRhoSep, hbetaL, hth14,
-                            fun i => ⟨(hPres14 i).1, by rw [(hPres14 i).2]; exact (hrBd i).2⟩,
-                            fun out' m' _ _ _ _ _ hm' _ _ _ _ => ?_⟩)
-                      dsimp only
-                      sym =>
-                        fsteps
-                        tactic =>
-                          exact hQp.unbox th14 out' m' hth14 (sep_cast hm' (by ac_rfl)) hPres14
+  have hLdN : loadVal mem i64 probPtr = some ps.n := by
+    simpa [BitVec.add_zero] using
+      loadVal_array64 (i := 0) (by dsimp only [List.length]; decide) hHdr0
+  fsteps_straight; refine wp_ld hLdN ?_; fsteps_straight
+  -- Loop 1: copy `r` -> `theta_out`
+  refine wp_loop_inv (ts := [i64])
+    (fun (i, ()) ml => i.toNat ≤ P.n ∧
+      ∃ thL, thL.length = P.n ∧
+        RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs thL out0 Rm ml ∧
+        ∀ k : Fin P.n, k.val < i.toNat → thL.getD k.val 0#64 = rWs.getD k.val 0#64)
+    (fun (i, ()) _ => P.n - i.toNat)
+    (fun J1 hJ1 => by
+      fsteps_straight; apply hJ1
+      exact ⟨Nat.zero_le _, thetaWs, hthetaL, hm0, fun _ h => by simp at h⟩)
+    (fun J1 (i, ()) ml hinv1 ih1 => ?_)
+  rcases hinv1 with ⟨hiLe, thL, hthL, hmL, hEq1⟩
+  have hRT := rescale_view_r_theta hmL
+  rw [sep_assoc] at hRT
+  clear hm0 hHdr0 hLdN
+  fsteps_straight; fguard => hiLt0 hiGe0
+  · have hiLt : i.toNat < P.n := by omega
+    fsteps_straight
+    refine wp_ld (ldF64_mul8 (a := rPtr) (i := i) (by omega) hRT) ?_; fsteps_straight
+    fguard => _ hnotFin
+    rotate_left 1
+    · have hgr := getElem_eq_getD rWs 0#64 (i := i.toNat) (j := i.toNat) (by omega) rfl
+      exact False.elim (not_iv_is_finite_false (hgr.symm ▸ (hrBd ⟨i.toNat, hiLt⟩).1) hnotFin)
+    fsteps_straight
+    refine wp_ld (ldF64_mul8 (a := rPtr) (i := i) (by omega) hRT) ?_; fsteps_straight
+    have hThF := rescale_view_theta hmL
+    refine wp_st_f64 thetaOutPtr i.toNat (addr_mul8 thetaOutPtr i i.toNat rfl) hThF (by omega)
+      fun m' hm' => ?_
+    dsimp only [Arg.val] at hm'; fsteps_straight
+    have h1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
+    refine ih1 (i + 1#64, ()) m' (by dsimp only; rw [h1]; omega)
+      ⟨by rw [h1]; omega, thL.set i.toNat rWs[i.toNat], by simp [hthL],
+        rescale_of_theta hm', fun k hk => ?_⟩
+    rw [h1] at hk
+    by_cases hki : k.val = i.toNat
+    · rw [hki, getD_set_self thL i.toNat _ 0#64 (by omega),
+        getElem_eq_getD rWs 0#64 (by omega) rfl]
+    · rw [getD_set_ne thL i.toNat k.val _ 0#64 (by omega)]; exact hEq1 k (by omega)
+  · have hAll1 : ∀ k : Fin P.n, thL.getD k.val 0#64 = rWs.getD k.val 0#64 :=
+      fun k => hEq1 k (by omega)
+    clear hRT J1 ih1 hiLe hEq1
+    fsteps_straight
+    let Rext : Mem 64 → Prop :=
+      (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆ array64 rPtr rWs ⋆ Rm
+    refine head_wp_call (vs := (probPtr, thetaOutPtr, outPtr, ())) rfl
+      (hKacz (probPtr, thetaOutPtr, outPtr, ()) ml _ X
+        ⟨ps, pb, P, loVal, hiVal, hlo, hhi, thL, out0, Rext,
+          by unfold RescaleMem at hmL; dsimp only [Rext]; exact sep_cast hmL (by ac_rfl),
+          hVal, hNg0, hthL, ?_⟩)
+    dsimp only; fsteps_straight
+    refine head_wp_call (vs := (probPtr, thetaOutPtr, outPtr, ())) rfl
+      (hAlpha (probPtr, thetaOutPtr, outPtr, ()) ml _ X
+        ⟨ps, pb, P, loVal, hiVal, hlo, hhi, thL, out0, Rext,
+          by unfold RescaleMem at hmL; dsimp only [Rext]; exact sep_cast hmL (by ac_rfl),
+          hVal, hNg0, hthL, hNonZero, ?_⟩)
+    dsimp only; fsteps_straight
+    -- Loop 2: scale `theta_out[i] = 1.0 * theta_out[i]`
+    refine wp_loop_inv (ts := [i64])
+      (fun (i14, ()) ml14 => i14.toNat ≤ P.n ∧
+        ∃ th14, th14.length = P.n ∧
+          RescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb betaWs rWs th14 out0 Rm ml14 ∧
+          ∀ k : Fin P.n,
+            f64IsFinite (th14.getD k.val 0#64) = true ∧
+            f64ValRat (th14.getD k.val 0#64) = f64ValRat (rWs.getD k.val 0#64))
+      (fun (i14, ()) _ => P.n - i14.toNat)
+      (fun J14 hJ14 => by
+        fsteps_straight; apply hJ14
+        exact ⟨Nat.zero_le _, thL, hthL, hmL, fun k => by rw [hAll1 k]; exact ⟨(hrBd k).1, rfl⟩⟩)
+      (fun J14 (i14, ()) ml14 hinv14 ih14 => ?_)
+    rcases hinv14 with ⟨hi14Le, th14, hth14, hm14, hPres14⟩
+    have hTh14 := rescale_view_theta hm14
+    fsteps_straight; fguard => hi14Lt0 hi14Ge0
+    · have hiLt : i14.toNat < P.n := by omega
+      fsteps_straight
+      refine wp_ld (ldF64_mul8 (a := thetaOutPtr) (i := i14) (by omega) hTh14) ?_
+      fsteps_straight; rename_i r hRel
+      refine wp_st_f64 thetaOutPtr i14.toNat (addr_mul8 thetaOutPtr i14 i14.toNat rfl)
+        hTh14 (by omega) fun m14' hm14' => ?_
+      dsimp only [Arg.val] at hm14'; fsteps_straight
+      have h1 : (i14 + 1#64).toNat = i14.toNat + 1 := bv64_add1_toNat i14 (by omega)
+      have hgt := getElem_eq_getD th14 0#64 (i := i14.toNat) (j := i14.toNat) (by omega) rfl
+      have ⟨hcurF, hcurV⟩ := hPres14 ⟨i14.toNat, hiLt⟩
+      have ⟨hyF, hyV⟩ := fmul_one_exact (hgt.symm ▸ hcurF)
+        (by rw [hgt, hcurV]; exact Rat.le_trans (hrBd ⟨i14.toNat, hiLt⟩).2 hMrH950) hRel
+      refine ih14 (i14 + 1#64, ()) m14' (by dsimp only; rw [h1]; omega)
+        ⟨by rw [h1]; omega, th14.set i14.toNat r, by simp [hth14],
+          rescale_of_theta (sep_cast hm14' (by ac_rfl)), fun k => ?_⟩
+      by_cases hki : k.val = i14.toNat
+      · rw [hki, GrindCheckers.Common.getD_set_self th14 i14.toNat r 0#64 (by omega), hyV, hgt,
+          hcurV]
+        exact ⟨hyF, rfl⟩
+      · rw [GrindCheckers.Common.getD_set_ne th14 i14.toNat k.val r 0#64 (by omega)]
+        exact hPres14 k
+    · -- Retry loop (`retry = 0u`): first `bwen_dual_lower` call returns `true` unconditionally!
+      clear hTh14 J14 ih14 hi14Le
+      fsteps_straight
+      refine wp_while_break_state (brkTs := [i64, i32]) (lpTs := [i64, i32])
+        (fun x => x) (fun _ _ => False)
+        (fun x => x) (fun (_, r15, ()) => 10 - r15.toNat)
+        (fun (_, r15, ()) ml15 => r15 = 0#32 ∧ ml15 = ml14)
+        (fun _ _ _ hFalse => False.elim hFalse)
+        (fun _ _ (i15, r15, ()) ml15 _ _ ⟨hr15, hml15⟩ => ?_)
+        (fun _ _ _ hL => by fsteps_straight; apply hL; exact ⟨rfl, rfl⟩)
+      subst hr15 hml15
+      fsteps_straight; fguard; fsteps_straight
+      refine head_wp_call (vs := (probPtr, betaPtr, thetaOutPtr, outPtr, ())) rfl
+        (hDual (probPtr, betaPtr, thetaOutPtr, outPtr, ()) ml15 _ X
+          ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, th14, out0,
+            array64 rPtr rWs ⋆ Rm,
+            by unfold RescaleMem at hm14; exact sep_cast hm14 (by ac_rfl),
+            hVal, hNg0, hRhoSep, hbetaL, hth14,
+            fun i => ⟨(hPres14 i).1, by rw [(hPres14 i).2]; exact (hrBd i).2⟩,
+            fun out' m' _ _ _ _ _ hm' _ _ _ _ => ?_⟩)
+      dsimp only; fguard; fsteps_straight
+      exact hQp.unbox th14 out' m' hth14 (sep_cast hm' (by ac_rfl)) hPres14
 
 /-! ## 5. `bwen_check_cert_validated_comp_wp` (Guaranteed `return true`, `certified = 1`) -/
 
-set_option maxHeartbeats 500000 in
 public theorem bwen_check_cert_validated_comp_wp (Γ : Env)
     (hSubHi : Γ.Has "f64_sub_hi" f64SubHiCompSpec)
     (hMulHi : Γ.Has "f64_mul_hi" f64MulHiSpec)
@@ -1237,108 +1266,121 @@ public theorem bwen_check_cert_validated_comp_wp (Γ : Env)
       UnifiedCertWitness P betaWs tol out'.D_lo out'.P_hi out'.gap_hi →
       Q (true, ()) m') := ⟨hQ⟩
   clear hQ
-  have hmUnfold : (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 thetaPtr thetaWs ⋆
-      array64 work2nPtr w2nWs ⋆
-      array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi, out0.tmp_lo,
-        out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆ Rm) mem := hm
+  have hmOut0 : (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi, out0.tmp_lo,
+      out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆
+      (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 thetaPtr thetaWs ⋆
+        array64 work2nPtr w2nWs ⋆ Rm)) mem :=
+    sep_cast hm (by dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]; ac_rfl)
   clear hm
   have htolGe0 : fcmpLeaf .ge .d tol 0#64 = true := (fcmpLeaf_ge_zero_iff htolF).mpr htolNN
-  sym =>
-    fsteps
-    · ftactic =>
-        let outInit : BwenCertOutStruct :=
-          ⟨ivNInfBits, ivPInfBits, ivPInfBits, ivPInfBits, out0.tmp_lo, out0.tmp_hi,
-            0#64, out0.screenedCount, bwenErrOk⟩
-        refine head_wp_call (vs := (probPtr, betaPtr, work2nPtr, outPtr, ())) rfl
-          (hPrimal (probPtr, betaPtr, work2nPtr, outPtr, ()) _ _ X
-            ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, w2nWs, outInit,
-              array64 thetaPtr thetaWs ⋆ Rm, ?_, hVal, hNg0, hbetaL, hw2nL, hBetaFin, hBox,
-              fun w2nWs1 out1 m1 hw2n1 hm1 hPhiF hBoxU hsβEx hPhiLo hPhiUb => ?_⟩)
-        · dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, outInit, ivNInfBits,
-            ivPInfBits, bwenErrOk]
-          framecalc
-        · dsimp only
-          sym =>
-            fsteps
-            ftactic =>
-              have hmDual : (ProbMem probPtr ps pb ⋆
-                  (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
-                  array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out1 ⋆
-                  (array64 work2nPtr w2nWs1 ⋆ Rm)) m1 := by
-                simp only [hbNe, ↓reduceIte]; exact sep_cast hm1 (by ac_rfl)
-              refine head_wp_call (vs := (probPtr, betaPtr, thetaPtr, outPtr, ())) rfl
-                (hDual (probPtr, betaPtr, thetaPtr, outPtr, ()) m1 _ X
-                  ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, thetaWs, out1,
-                    array64 work2nPtr w2nWs1 ⋆ Rm, hmDual, hVal, hNg0, hRhoSep,
-                    fun _ => hbetaL, hthetaL,
-                    fun i => ⟨hThetaFin i, regime_theta_abs_le_M_rHat Reg hBox hResErr i⟩,
-                    fun out2 m2 hp2 hg2 hr2 hc2 hs2 hm2 hDloF hCex hDloLo hDloHi => ?_⟩)
-              simp only [hbNe, ↓reduceIte] at hm2
-              have hm2' : (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆
-                  array64 thetaPtr thetaWs ⋆ array64 work2nPtr w2nWs1 ⋆
-                  array64 outPtr [out2.D_lo, out2.P_hi, out2.gap_hi, out2.rad_hi, out2.tmp_lo,
-                    out2.tmp_hi, out2.certified, out2.screenedCount, out2.errCode] ⋆ Rm) m2 :=
-                sep_cast hm2 (by dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]; ac_rfl)
-              have hSub950 := checkCert_sub_950 Reg hBox hResErr (hp2 ▸ hPhiLo) (hp2 ▸ hPhiUb)
-                hDloLo hDloHi
-              clear hm2 hm1
-              dsimp only
-              sym =>
-                fsteps
-                ftactic =>
-                  refine head_wp_call (vs := (out2.P_hi, out2.D_lo, ())) rfl
-                    (hSubHi (out2.P_hi, out2.D_lo, ()) m2 _ X
-                      ⟨hp2 ▸ hPhiF, hDloF, hSub950, fun gapHi hgapF hgapGe hgapLe => ?_⟩)
-                  have ⟨hgapNN, hgapLeTol⟩ : 0 ≤ f64ValRat gapHi ∧
-                    f64ValRat gapHi ≤ f64ValRat tol := by
-                    rcases hTarget with ⟨hρPos, hPrim⟩ | ⟨hTolBase, hPrim⟩
-                    · exact Reg.dual_gap_cert_of_primal_err_rho hρPos hStar hMin hBox hPrim hResErr
-                        (hp2 ▸ hPhiLo) (hp2 ▸ hPhiUb) hDloHi hDloLo hgapGe hgapLe
-                    · exact Reg.dual_gap_cert_of_primal_err_box hTolBase hStar hMin hBox hPrim
-                        hResErr
-                        (hp2 ▸ hPhiLo) (hp2 ▸ hPhiUb) hDloHi hDloLo hgapGe hgapLe
-                  sym =>
-                    fsteps
-                    · ftactic =>
-                        refine head_wp_call (vs := (0x4000000000000000#64, gapHi, ())) rfl
-                          (hMulHi (0x4000000000000000#64, gapHi, ()) _ _ X fun twoGap htwoGap => ?_)
-                        sym =>
-                          fsteps
-                          ftactic =>
-                            refine head_wp_call (vs := (twoGap, ())) rfl
-                              (hSqrtHi (twoGap, ()) _ _ X fun radHi hradHi => ?_)
-                            sym =>
-                              fsteps
-                              · tactic =>
-                                  have hRad : f64IsFinite radHi = true →
-                                      0 ≤ f64ValRat radHi ∧
-                                      2 * f64ValRat gapHi ≤ ratSq (f64ValRat radHi) := by
-                                    intro hradF
-                                    obtain ⟨htgF, _, hradNN, hsqLe⟩ := hradHi hradF
-                                    obtain ⟨_, _, hmulLe⟩ := htwoGap htgF
-                                    rw [f64ValRat_two] at hmulLe
-                                    exact ⟨hradNN, Rat.le_trans hmulLe hsqLe⟩
-                                  rcases hsβEx with ⟨sβ, hNorm, hUniObj⟩
-                                  rcases hCex with ⟨C, hDloC, hCb⟩
-                                  refine hQp.unbox w2nWs1
-                                    ⟨out2.D_lo, out2.P_hi, gapHi, radHi, out2.tmp_lo,
-                                      out2.tmp_hi, 1#64, out2.screenedCount, bwenErrOk⟩
-                                    _ hw2n1 ?_ rfl rfl hRad ⟨C, hDloC, hCb⟩
-                                    ⟨hbetaL, htolF, htolNN, hDloF, hp2 ▸ hPhiF, hgapF, hgapNN,
-                                      hgapLeTol, hgapGe, hBetaFin, sβ, θ, C,
-                                      hBoxU, hNorm, hp2 ▸ hUniObj, hDloC, hCb⟩
-                                  dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, bwenErrOk]
-                                  framecalc
-                              · tactic =>
-                                  have h1 := (fcmpLeaf_eq_rat_le hgapF htolF).mpr hgapLeTol
-                                  have h2 : fcmpLeaf .le .d gapHi tol = false := (by assumption)
-                                  rw [h1] at h2; cases h2
-                    · tactic =>
-                        have h1 := (fcmpLeaf_ge_zero_iff hgapF).mpr hgapNN
-                        have h2 : fcmpLeaf .ge .d gapHi 0#64 = false := (by assumption)
-                        rw [h1] at h2; cases h2
-                    · tactic => exact False.elim (not_iv_is_finite_false hgapF (by assumption))
-    · tactic => exact False.elim (not_iv_is_finite_false htolF (by assumption))
+  fsteps_straight
+  refine wp_st_f64 outPtr 0 (BitVec.add_zero outPtr).symm hmOut0
+    (by dsimp only [List.length]; decide) fun m1 hm1 => ?_
+  dsimp only [List.set, Arg.val] at hm1; fsteps_straight
+  refine wp_st_f64 outPtr 1 rfl hm1 (by dsimp only [List.length]; decide) fun m2 hm2 => ?_
+  dsimp only [List.set, Arg.val] at hm2; fsteps_straight
+  refine wp_st_f64 outPtr 2 rfl hm2 (by dsimp only [List.length]; decide) fun m3 hm3 => ?_
+  dsimp only [List.set, Arg.val] at hm3; fsteps_straight
+  refine wp_st_f64 outPtr 3 rfl hm3 (by dsimp only [List.length]; decide) fun m4 hm4 => ?_
+  dsimp only [List.set, Arg.val] at hm4; fsteps_straight
+  refine wp_st_i64 outPtr 6 rfl hm4 (by dsimp only [List.length]; decide) fun m5 hm5 => ?_
+  dsimp only [List.set, Arg.val] at hm5; fsteps_straight
+  refine wp_st_i64 outPtr 8 rfl hm5 (by dsimp only [List.length]; decide) fun m6 hm6 => ?_
+  dsimp only [List.set, Arg.val] at hm6; fsteps_straight
+  fguard => _ htolNF
+  rotate_left 1; · exact False.elim (not_iv_is_finite_false htolF htolNF)
+  fguard => _ htolLt
+  rotate_left 1; · rw [htolGe0] at htolLt; cases htolLt
+  fguard; fguard; fguard; fsteps_straight
+  let outInit : BwenCertOutStruct :=
+    ⟨ivNInfBits, ivPInfBits, ivPInfBits, ivPInfBits, out0.tmp_lo, out0.tmp_hi,
+      0#64, out0.screenedCount, bwenErrOk⟩
+  refine head_wp_call (vs := (probPtr, betaPtr, work2nPtr, outPtr, ())) rfl
+    (hPrimal (probPtr, betaPtr, work2nPtr, outPtr, ()) m6 _ X
+      ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, w2nWs, outInit,
+        array64 thetaPtr thetaWs ⋆ Rm,
+        sep_cast hm6 (by
+          dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, outInit, ivNInfBits,
+            ivPInfBits, bwenErrOk]; ac_rfl),
+        hVal, hNg0, hbetaL, hw2nL, hBetaFin, hBox,
+        fun w2nWs1 out1 m1' hw2n1 hm1' hPhiF hBoxU hsβEx hPhiLo hPhiUb => ?_⟩)
+  dsimp only; fguard; fsteps_straight
+  have hmDual : (ProbMem probPtr ps pb ⋆
+      (if betaPtr = 0#64 then emp else array64 betaPtr betaWs) ⋆
+      array64 thetaPtr thetaWs ⋆ BwenCertOutMem outPtr out1 ⋆
+      (array64 work2nPtr w2nWs1 ⋆ Rm)) m1' := by
+    simp only [hbNe, ↓reduceIte]; exact sep_cast hm1' (by ac_rfl)
+  refine head_wp_call (vs := (probPtr, betaPtr, thetaPtr, outPtr, ())) rfl
+    (hDual (probPtr, betaPtr, thetaPtr, outPtr, ()) m1' _ X
+      ⟨ps, pb, P, loVal, hiVal, hlo, hhi, hcurv, Reg, betaWs, thetaWs, out1,
+        array64 work2nPtr w2nWs1 ⋆ Rm, hmDual, hVal, hNg0, hRhoSep,
+        fun _ => hbetaL, hthetaL,
+        fun i => ⟨hThetaFin i, regime_theta_abs_le_M_rHat Reg hBox hResErr i⟩,
+        fun out2 m2' hp2 hg2 hr2 hc2 hs2 hm2' hDloF hCex hDloLo hDloHi => ?_⟩)
+  simp only [hbNe, ↓reduceIte] at hm2'
+  have hmOut2 : (array64 outPtr [out2.D_lo, out2.P_hi, out2.gap_hi, out2.rad_hi, out2.tmp_lo,
+      out2.tmp_hi, out2.certified, out2.screenedCount, out2.errCode] ⋆
+      (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 thetaPtr thetaWs ⋆
+        array64 work2nPtr w2nWs1 ⋆ Rm)) m2' :=
+    sep_cast hm2' (by dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords]; ac_rfl)
+  have hSub950 := checkCert_sub_950 Reg hBox hResErr (hp2 ▸ hPhiLo) (hp2 ▸ hPhiUb) hDloLo hDloHi
+  clear hm2' hm1' hm6 hm5 hm4 hm3 hm2 hm1 hmOut0
+  dsimp only; fguard; fsteps_straight
+  refine wp_ld (ldF64_idx (i := 1) (by dsimp only [List.length]; decide) hmOut2) ?_; fsteps_straight
+  refine wp_ld (show loadVal m2' f64 outPtr = some out2.D_lo from by
+    simpa [BitVec.add_zero] using
+      ldF64_idx (i := 0) (by dsimp only [List.length]; decide) hmOut2) ?_; fsteps_straight
+  refine head_wp_call (vs := (out2.P_hi, out2.D_lo, ())) rfl
+    (hSubHi (out2.P_hi, out2.D_lo, ()) m2' _ X
+      ⟨hp2 ▸ hPhiF, hDloF, hSub950, fun gapHi hgapF hgapGe hgapLe => ?_⟩)
+  have ⟨hgapNN, hgapLeTol⟩ : 0 ≤ f64ValRat gapHi ∧ f64ValRat gapHi ≤ f64ValRat tol := by
+    rcases hTarget with ⟨hρPos, hPrim⟩ | ⟨hTolBase, hPrim⟩
+    · exact Reg.dual_gap_cert_of_primal_err_rho hρPos hStar hMin hBox hPrim hResErr
+        (hp2 ▸ hPhiLo) (hp2 ▸ hPhiUb) hDloHi hDloLo hgapGe hgapLe
+    · exact Reg.dual_gap_cert_of_primal_err_box hTolBase hStar hMin hBox hPrim hResErr
+        (hp2 ▸ hPhiLo) (hp2 ▸ hPhiUb) hDloHi hDloLo hgapGe hgapLe
+  have hgapGe0 : fcmpLeaf .ge .d gapHi 0#64 = true := (fcmpLeaf_ge_zero_iff hgapF).mpr hgapNN
+  have hgapLeT : fcmpLeaf .le .d gapHi tol = true := (fcmpLeaf_eq_rat_le hgapF htolF).mpr hgapLeTol
+  dsimp only
+  fguard => _ hgapNF
+  rotate_left 1; · exact False.elim (not_iv_is_finite_false hgapF hgapNF)
+  fguard => _ hgapLt
+  rotate_left 1; · rw [hgapGe0] at hgapLt; cases hgapLt
+  fsteps_straight
+  refine wp_st_f64 outPtr 2 rfl hmOut2 (by dsimp only [List.length]; decide) fun m3' hm3' => ?_
+  dsimp only [List.set, Arg.val] at hm3'; fsteps_straight
+  refine head_wp_call (vs := (0x4000000000000000#64, gapHi, ())) rfl
+    (hMulHi (0x4000000000000000#64, gapHi, ()) m3' _ X fun twoGap htwoGap => ?_)
+  dsimp only; fsteps_straight
+  refine head_wp_call (vs := (twoGap, ())) rfl
+    (hSqrtHi (twoGap, ()) m3' _ X fun radHi hradHi => ?_)
+  dsimp only; fsteps_straight
+  refine wp_st_f64 outPtr 3 rfl hm3' (by dsimp only [List.length]; decide) fun m4' hm4' => ?_
+  dsimp only [List.set, Arg.val] at hm4'
+  fguard => _ hgapGt
+  rotate_left 1; · rw [hgapLeT] at hgapGt; cases hgapGt
+  fsteps_straight
+  refine wp_st_i64 outPtr 6 rfl hm4' (by dsimp only [List.length]; decide) fun m5' hm5' => ?_
+  dsimp only [List.set, Arg.val] at hm5'; fsteps_straight
+  refine wp_st_i64 outPtr 8 rfl hm5' (by dsimp only [List.length]; decide) fun m6' hm6' => ?_
+  dsimp only [List.set, Arg.val] at hm6'; fsteps_straight
+  have hRad : f64IsFinite radHi = true →
+      0 ≤ f64ValRat radHi ∧ 2 * f64ValRat gapHi ≤ ratSq (f64ValRat radHi) := by
+    intro hradF
+    obtain ⟨htgF, _, hradNN, hsqLe⟩ := hradHi hradF
+    obtain ⟨_, _, hmulLe⟩ := htwoGap htgF
+    rw [f64ValRat_two] at hmulLe
+    exact ⟨hradNN, Rat.le_trans hmulLe hsqLe⟩
+  rcases hsβEx with ⟨sβ, hNorm, hUniObj⟩
+  rcases hCex with ⟨C, hDloC, hCb⟩
+  refine hQp.unbox w2nWs1
+    ⟨out2.D_lo, out2.P_hi, gapHi, radHi, out2.tmp_lo, out2.tmp_hi,
+      1#64, out2.screenedCount, bwenErrOk⟩
+    m6' hw2n1
+    (sep_cast hm6' (by dsimp only [BwenCertOutMem, BwenCertOutStruct.toWords, bwenErrOk]; ac_rfl))
+    rfl rfl hRad ⟨C, hDloC, hCb⟩
+    ⟨hbetaL, htolF, htolNN, hDloF, hp2 ▸ hPhiF, hgapF, hgapNN, hgapLeTol, hgapGe, hBetaFin,
+      sβ, θ, C, hBoxU, hNorm, hp2 ▸ hUniObj, hDloC, hCb⟩
 
 /-! ## 6. Combined Checker Segment Certificates (`dualGapCheckerCoreCert`,
   `dualGapCheckerEntryCert`) -/

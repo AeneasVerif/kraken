@@ -113,16 +113,14 @@ private theorem storeRule_step_inv {srcPool srcTm rsPool0 rsPool rsM0 rsM : List
       have hlen_keep : rsPool'.getD (rsM.getD k 0#32).toNat 0#32 =
           rsPool.getD (rsM.getD k 0#32).toNat 0#32 := hOld _ hsl.1
       have := hsl.1; have := hsl.2
-      dsimp only [pt']
-      exact ⟨⟨by omega, by rw [hlen_keep]; omega⟩, by rw [hlen_keep]; exact h32⟩
+      dsimp only [pt']; exact ⟨⟨by omega, by rw [hlen_keep]; omega⟩, by rw [hlen_keep]; exact h32⟩
   · rw [monoTotalWords_succ]
     have hpref : monoTotalWords rsPool' rsM' rsN = monoTotalWords rsPool' rsM rsN :=
       monoTotalWords_congr_prefix (fun k hk => ⟨(hSlices k hk).1.1,
         by rw [hOld _ (hSlices k hk).1.1]; exact (hSlices k hk).1.2⟩) (fun _ _ => rfl)
         (fun k hk => by
           dsimp only [rsM']; rw [getD_set_eq rsM 0#32 _ hrsN_len, ite_eq_right (by omega)])
-    rw [hpref, hWords_eq]
-    dsimp only [rsM']
+    rw [hpref, hWords_eq]; dsimp only [rsM']
     rw [getD_set_eq rsM 0#32 _ hrsN_len, ite_eq_left rfl, hpt_toNat, hpt0_nat]
     dsimp only [pt']; omega
   · by_cases hti : t = i
@@ -222,8 +220,7 @@ private theorem storeRule_done_rulesRep {s : ArCtxState} {v : BitVec 32}
         hoff_old
       have hlt : (ruleOff.getD w 0#32).toNat + t < s.rs_n.toNat := by omega
       have hms := h9 _ hlt
-      rw [(hPrefIdx _ hlt).1]
-      exact ⟨hms.1, by rw [hPrefPool _ hms.1]; exact hms.2⟩
+      rw [(hPrefIdx _ hlt).1]; exact ⟨hms.1, by rw [hPrefPool _ hms.1]; exact hms.2⟩
     exact polyEvalRange_congr_prefix s.modW σ
       (pool1 := rsPool') (pool2 := rsPool) (mOff1 := rsM') (mOff2 := rsM)
       (cl1 := rsL') (ch1 := rsH') (cl2 := rsL) (ch2 := rsH)
@@ -296,7 +293,7 @@ private theorem storeRule_pack_mem {cx : BitVec 64} {s s' : ArCtxState}
     ht_eq.2.2.2.2.2.1, ht_eq.2.2.2.2.2.2.1, ht_eq.2.2.2.2.2.2.2.1,
     ht_eq.2.2.2.2.2.2.2.2.1, ht_eq.2.2.2.2.2.2.2.2.2] at htC
   rw [htC, rsMem_unfold, hro, hrn, hrsm_ptr, hrsl_ptr, hrsh_ptr, hrsp_ptr, hrsmC_len, hrspC_len]
-  framecalc using hmF
+  fperm hmF
 
 private theorem storeRule_true_exit {cx : BitVec 64} {s : ArCtxState} {v : BitVec 32}
     {ruleOff ruleN rsM rsPool tm0 tm1 pool0 pool1 rsMC rsPoolC : List (BitVec 32)}
@@ -402,7 +399,7 @@ private theorem storeRule_true_exit {cx : BitVec 64} {s : ArCtxState} {v : BitVe
     (srcPool := if s.pc.toNat = 0 then pool0 else pool1)
     (ruleOff' := ruleOff.set v.toNat s.rs_n) (ruleN' := ruleN.set v.toNat s.tn)
     (restT := restT) (R := R) (m := m) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    rfl hrsmC_len hrspC_len htBack (by dsimp only [s']; framecalc using hm)
+    rfl hrsmC_len hrspC_len htBack (by dsimp only [s']; fperm hm)
   have hs'n_toNat : s'.rs_n.toNat = s.rs_n.toNat + s.tn.toNat := by
     dsimp only [s']; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := s.rs_cap.isLt; omega)]
   have hs'pt_toNat : s'.rs_ptop.toNat = pt := by
@@ -416,8 +413,7 @@ private theorem storeRule_true_exit {cx : BitVec 64} {s : ArCtxState} {v : BitVe
     · have hsm := hrsSlices k hkn
       have hsy : symListAt rsPool (rsM.getD k 0#32).toNat =
           symListAt rsPoolC (rsMC.getD k 0#32).toNat := by
-        rw [(hPrefIdx k hkn).1]
-        simp only [symListAt, hPrefPool _ hsm.1]
+        rw [(hPrefIdx k hkn).1]; simp only [symListAt, hPrefPool _ hsm.1]
         exact List.map_congr_left fun r hr => by
           have := List.mem_range.mp hr; have := hsm.2
           rw [hPrefPool _ (by omega)]
@@ -432,18 +428,15 @@ private theorem storeRule_true_exit {cx : BitVec 64} {s : ArCtxState} {v : BitVe
     · have hsm := hrsSlices k hkn
       have hsy : symListAt rsPool (rsM.getD k 0#32).toNat =
           symListAt rsPoolC (rsMC.getD k 0#32).toNat := by
-        rw [(hPrefIdx k hkn).1]
-        simp only [symListAt, hPrefPool _ hsm.1]
+        rw [(hPrefIdx k hkn).1]; simp only [symListAt, hPrefPool _ hsm.1]
         exact List.map_congr_left fun r hr => by
           have := List.mem_range.mp hr; have := hsm.2
           rw [hPrefPool _ (by omega)]
-      rw [← hsy] at hx
-      exact hSbRs k hkn x hx
+      rw [← hsy] at hx; exact hSbRs k hkn x hx
     · have hkt : k - s.rs_n.toNat < s.tn.toNat := by omega
       have hc := (hCorr (k - s.rs_n.toNat) (by rw [hi_done]; exact hkt)).1
       rw [show s.rs_n.toNat + (k - s.rs_n.toNat) = k by omega] at hc
-      rw [hc] at hx
-      exact hSbT (k - s.rs_n.toNat) hkt x hx
+      rw [hc] at hx; exact hSbT (k - s.rs_n.toNat) hkt x hx
   · rw [hs'n_toNat, ← hrsN_done] at hk; exact (hSlices k hk).2
 
 /-! ## 2. WP Proof: `ar_store_rule_wp` -/
@@ -513,7 +506,11 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
             by_cases hrj : r = jV.toNat
             · subst hrj; rw [ite_eq_left rfl, getD_eq_getElem srcPool 0#32 hj_src]
             · rw [ite_eq_right (by omega)]; exact hCopied r (by rw [hjp1] at hr; omega)
-          · rw [hptj_toNat] at *; framecalc
+          · rename_i hm_s; fold_pk at hm_s; rw [hptj_toNat] at *
+            rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sC ∧ _›).1]
+            rw [toArCtx_set_rs_pool, show { sC with rs_pool := sC.toArCtx.rs_pool } = sC from rfl]
+              at hm_s
+            fperm hm_s
       · ftactic =>
           have hj_done : jV.toNat = mlen.toNat + 1 := by wnf_omega
         fsteps_nogrp
@@ -522,17 +519,17 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
               rsPJ.getD (pt + r) 0#32 = srcPool.getD (mOff + r) 0#32 :=
             fun r hr => hCopied r (by omega)
           have hpt'_eq :
-              BitVec.ofNat 64 pt + BitVec.setWidth 64 mlen + (1 : BitVec 64) =
-                BitVec.ofNat 64 (pt + mlen.toNat + 1) := by
-            apply BitVec.eq_of_toNat_eq; wnf_omega
-          have hrsn'_eq : BitVec.ofNat 32 rsN + (1 : BitVec 32) = BitVec.ofNat 32 (rsN + 1) := by
+              BitVec.ofNat 64 pt + BitVec.setWidth 64 mlen + 1#64 =
+                BitVec.ofNat 64 (pt + mlen.toNat + 1) := by apply BitVec.eq_of_toNat_eq; wnf_omega
+          have hrsn'_eq : BitVec.ofNat 32 rsN + 1#32 = BitVec.ofNat 32 (rsN + 1) := by
             apply BitVec.eq_of_toNat_eq; wnf_omega
           try refine FC.Head.head_wp_jump rfl rfl ?_
           refine hDone rsPJ _ hrspJ_len hOld hCopied' ?_
           dsimp only [sC] at *
-          try rw [hpt'_eq] at *
-          try rw [hrsn'_eq] at *
-          framecalc
+          rw [arCtxMem_eq_bytes (by
+            have := (‹ArCtxLengthsOk sC ∧ _›).1; dsimp only [sC] at *; ar_ctx_lengths)]
+          simp only [toArCtx_set_rs_ptop, toArCtx_set_rs_n, hpt'_eq, hrsn'_eq] at *
+          fperm
   · intro Jj hJj
     exact FC.Head.head_wp_jump rfl rfl (hJj (mlen.toNat + 1) (0#32, ⟨⟩) m0
       ⟨Nat.zero_le _, rfl, rsPoolC, rfl, fun _ _ => rfl,
@@ -675,10 +672,14 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
         fsteps_nogrp
         · ftactic =>
             exact hFail rsN pt rsMC rsPoolC rsLC rsHC _ hrsN_le hpt_le hrsmC_len hrslC_len
-              hrshC_len hrspC_len (by framecalc)
+              hrshC_len hrspC_len (by
+                rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk _ ∧ _›).1]
+                simp only [toArCtx_set_tn] at *; fperm)
         · ftactic =>
             exact hFail rsN pt rsMC rsPoolC rsLC rsHC _ hrsN_le hpt_le hrsmC_len hrslC_len
-              hrshC_len hrspC_len (by framecalc)
+              hrshC_len hrspC_len (by
+                rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk _ ∧ _›).1]
+                simp only [toArCtx_set_tn] at *; fperm)
         · ftactic =>
             have hrsN_lt : rsN < s.rs_cap.toNat := by wnf_omega
             have hpt_add : pt + mlen.toNat + 1 ≤ s.rs_pcap.toNat := by
@@ -709,8 +710,9 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
                 (by omega : s.rs_pcap.toNat ≤ rsPoolC.length)
               hmPtr ?_ ?_
             · dsimp only [rsM', rsL', rsH']
-              rw [← hrs_val]
-              framecalc
+              rename_i hm_s; (iterate 3 fold_pk at hm_s)
+              rw [← hrs_val, arCtxMem_eq_bytes (‹ArCtxLengthsOk _ ∧ _›).1]
+              simp only [toArCtx_set_tn] at hm_s; fperm hm_s
             · intro rsPJ m' hrspJ_len hOld hCopied hm'
               have hstep := storeRule_step_inv hrsN_eq hpt_ge hPrefIdx hPrefPool
                 hSlices hWords hCorr (by omega) (by omega) (by omega)
@@ -735,8 +737,10 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
         ftactic =>
           refine hExit rsN pt iV rsMC rsPoolC rsLC rsHC _ hi_done hrsN_eq hrsN_le hpt_le
             hrsmC_len hrslC_len hrshC_len hrspC_len hPrefIdx hPrefPool hSlices hWords hCorr ?_
+          rename_i hm_s; (iterate 2 fold_pk at hm_s)
           rw [hrsN_done] at *
-          framecalc
+          rw [arCtxMem_eq_bytes (by have := (‹ArCtxLengthsOk _ ∧ _›).1; ar_ctx_lengths)]
+          simp only [toArCtx_set_tn] at hm_s; fperm hm_s
   · intro J hJ
     exact FC.Head.head_wp_jump rfl rfl (hJ s.tn.toNat (0#32, ⟨⟩) m0
       ⟨Nat.zero_le _, rfl, s.rs_n.toNat, s.rs_ptop.toNat, rsM, rsPool, rsL, rsH,
@@ -782,11 +786,8 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
     ⟨_, rfl, by
       have hm0 := hm; rw [rsMem_unfold, htEq] at hm0; dsimp only [Rro]; fperm hm0⟩
   clear hm htEq
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      rw [hR0] at hm0_only
-      clear hR0
+  sym => fsteps_nogrp; ftactic =>
+      rw [hR0] at hm0_only; clear hR0
       dsimp +zetaDelta only []
       repeat (first
         | (rename_i _x; have _ : BitVec 64 := _x; clear this _x)

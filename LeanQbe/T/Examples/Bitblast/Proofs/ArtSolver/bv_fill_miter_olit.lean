@@ -21,11 +21,9 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
-open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
+open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 
 open scoped LeanQbe.T.C0Grind
 
@@ -91,31 +89,29 @@ public theorem bv_fill_miter_olit_wp (Γ : Env) :
               sym =>
                 fsteps
                 ftactic =>
-                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-                    have := ew.isLt; c0_grind
-                  let vL := litsPool[(lhsOff + j).toNat]'hlhs_lt
-                  let vR := litsPool[(rhsOff + j).toNat]'hrhs_lt
+                  rename_i m1 pk1 hpk1 _ hm1 m2 pk2 hpk2 _ hm2
+                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by have := ew.isLt; c0_grind
+                  let vL := litsPool.getD (lhsOff.toNat + j.toNat) 0#32
+                  let vR := litsPool.getD (rhsOff.toNat + j.toNat) 0#32
                   let ob1 := ob.set j.toNat vL
-                  let ob2 := ob1.set (ew + j).toNat vR
-                  have hvL_eq : vL = litsPool.getD (lhsOff.toNat + j.toNat) 0#32 := by
-                    dsimp only [vL]; rw [← getD_eq_getElem_i32 litsPool hlhs_lt, hlhs_idx]
-                  have hvR_eq : vR = litsPool.getD (rhsOff.toNat + j.toNat) 0#32 := by
-                    dsimp only [vR]; rw [← getD_eq_getElem_i32 litsPool hrhs_lt, hrhs_idx]
-                  refine ih (j + 1#32, ob2) _ (by dsimp only; c0_grind)
-                    ⟨by c0_grind, by simp [ob2, ob1, hob_len], ?_, ?_, by framecalc⟩
-                  · intro p hp
-                    dsimp only [ob2, ob1]
+                  let ob2 := ob1.set (ew.toNat + j.toNat) vR
+                  refine ih (j + 1#32, ob2) _ (Nat.sub_lt_sub_left hj_lt (hj1 ▸ Nat.lt_succ_self _))
+                    ⟨by c0_grind, by simp [ob2, ob1, hob_len], ?_, ?_, by
+                      rw [hpk2, hpk1, ← getD_eq_getElem_i32 litsPool (hlhs_idx ▸ hlhs_lt),
+                        ← getD_eq_getElem_i32 litsPool (hrhs_idx ▸ hrhs_lt)] at hm2
+                      fperm hm2⟩
+                  · intro p hp; dsimp only [ob2, ob1]
                     rw [getD_set_ne _ _ (by c0_grind), getD_set_ne _ _ (by c0_grind)]
                     exact hout p hp
                   · intro k hk
                     by_cases hkj : k = j.toNat
                     · subst hkj; dsimp only [ob2, ob1]
-                      exact ⟨by rw [getD_set_ne _ _ (by omega), getD_set_self _ _ hdst1_lt, hvL_eq],
-                        by rw [← hew_idx, getD_set_self _ _ hdst2_lt, hvR_eq]⟩
+                      exact ⟨by rw [getD_set_ne _ _ (by c0_grind), getD_set_self _ _ hdst1_lt],
+                        by rw [getD_set_self _ _ (by simp [hob_len]; c0_grind)]⟩
                     · have hprev := hin k (by c0_grind); dsimp only [ob2, ob1]
-                      exact ⟨by rw [getD_set_ne _ _ (by c0_grind), getD_set_ne _ _ (by c0_grind)];
+                      exact ⟨by rw [getD_set_ne _ _ (by c0_grind), getD_set_ne _ _ (by c0_grind)]
                                 exact hprev.1,
-                        by rw [getD_set_ne _ _ (by c0_grind), getD_set_ne _ _ (by c0_grind)];
+                        by rw [getD_set_ne _ _ (by c0_grind), getD_set_ne _ _ (by c0_grind)]
                            exact hprev.2⟩
           · ftactic =>
               have hj_eq : j.toNat = ew.toNat := by c0_grind

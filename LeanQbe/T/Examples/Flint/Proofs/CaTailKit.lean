@@ -111,10 +111,10 @@ theorem caFullSlotsAt_add {p : BitVec 64} {a b : Nat} {m : Mem 64} :
     constructor
     · intro h; obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h
       have h2' := ih.mp h2; rw [haddr] at h2'
-      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; framecalc using h0
+      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; fperm h0
     · intro h
       have h0 : (CaFullSlot p ⋆ (CaFullSlotsAt (p + 144#64) k ⋆
-          CaFullSlotsAt (p + BitVec.ofNat 64 (144 * (k + 1))) b)) m := by framecalc using h
+          CaFullSlotsAt (p + BitVec.ofNat 64 (144 * (k + 1))) b)) m := fperm% h
       obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h0
       rw [← haddr] at h2; exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ih.mpr h2⟩
 
@@ -159,7 +159,7 @@ theorem caFullArrayAt_split_elem {st : PoolState} {p : BitVec 64} {xs : List CaE
   conv => lhs; rw [hsp]
   rw [caFullArrayAt_append, List.length_take_of_le (Nat.le_of_lt hi)]
   simp only [CaFullArrayAt, bv64_mul_144_succ]
-  constructor <;> (intro h; framecalc using h)
+  constructor <;> (intro h; fperm h)
 
 theorem caFullArrayAt_set {st : PoolState} {p : BitVec 64} {xs : List CaElemRef}
     {i : Nat} (hi : i < xs.length) (x' : CaElemRef) {m : Mem 64}
@@ -170,7 +170,7 @@ theorem caFullArrayAt_set {st : PoolState} {p : BitVec 64} {xs : List CaElemRef}
   have hsp : xs.set i x' = xs.take i ++ x' :: xs.drop (i + 1) := by
     simp only [List.set_eq_take_append_cons_drop, hi, ↓reduceIte]
   rw [hsp, caFullArrayAt_append, List.length_take_of_le (Nat.le_of_lt hi)]
-  simp only [CaFullArrayAt, bv64_mul_144_succ]; framecalc using hm
+  simp only [CaFullArrayAt, bv64_mul_144_succ]; fperm hm
 
 /-! ## 2. Arena Allocation & Retirement Combinators -/
 
@@ -180,7 +180,7 @@ theorem caCtxFullAt_retire_fullSlot {L : CaCtxLayout} {ctxPtr p : BitVec 64} {st
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m := by
   obtain ⟨ar1, har1, h1, hm1⟩ := caCtxFullAt_retire_slot har hm
   obtain ⟨ar2, har2, h2, hm2⟩ := caCtxFullAt_retire_region har1 (by decide)
-    (by unfold CaHdrSlot at hm1; framecalc using hm1 :
+    (by unfold CaHdrSlot at hm1; fperm hm1 :
       (CaCtxFullAt L ctxPtr st ar1 cs ⋆ region p 144 ⋆ R) m)
   exact ⟨ar2, har2, ArenaState.Extends.trans h1 h2, hm2⟩
 
@@ -189,8 +189,8 @@ theorem caCtxFullAt_retire_fullAt {L : CaCtxLayout} {ctxPtr p : BitVec 64} {st :
     (har : ar.Wf) (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullAt st p x ⋆ R) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m := by
   have hS := sep_mono (P' := CaFullSlot p) (fun _ h => caFullAt_to_caFullSlot h)
-    (by framecalc using hm : (CaFullAt st p x ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
-  exact caCtxFullAt_retire_fullSlot har (by framecalc using hS)
+    (fperm% hm : (CaFullAt st p x ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
+  exact caCtxFullAt_retire_fullSlot har (fperm% hS)
 
 theorem caCtxFullAt_retire_slots {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : PoolState}
     {cs : CaCtxState} :
@@ -199,14 +199,14 @@ theorem caCtxFullAt_retire_slots {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : Po
       ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m
   | 0, _, ar, _, _, har, hm => by
     simp only [CaFullSlotsAt] at hm
-    exact ⟨ar, har, ArenaState.Extends.refl ar, by framecalc using hm⟩
+    exact ⟨ar, har, ArenaState.Extends.refl ar, fperm% hm⟩
   | k + 1, p, ar, R, m, har, hm => by
     simp only [CaFullSlotsAt] at hm
     obtain ⟨ar1, har1, h1, hm1⟩ := caCtxFullAt_retire_fullSlot har
-      (by framecalc using hm :
+      (fperm% hm :
         (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot p ⋆ (CaFullSlotsAt (p + 144#64) k ⋆ R)) m)
     obtain ⟨ar2, har2, h2, hm2⟩ := caCtxFullAt_retire_slots har1
-      (by framecalc using hm1 :
+      (fperm% hm1 :
         (CaCtxFullAt L ctxPtr st ar1 cs ⋆ CaFullSlotsAt (p + 144#64) k ⋆ R) m)
     exact ⟨ar2, har2, ArenaState.Extends.trans h1 h2, hm2⟩
 
@@ -216,42 +216,42 @@ theorem caCtxFullAt_retire_array {L : CaCtxLayout} {ctxPtr p : BitVec 64} {st : 
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m := by
   have h1 := sep_mono (P' := CaFullSlotsAt p xs.length)
     (fun _ h => caFullArrayAt_to_caFullSlotsAt h)
-    (by framecalc using hm : (CaFullArrayAt st p xs ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
-  exact caCtxFullAt_retire_slots har (by framecalc using h1)
+    (fperm% hm : (CaFullArrayAt st p xs ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
+  exact caCtxFullAt_retire_slots har (fperm% h1)
 
 theorem caCtxFullAt_retire_polySlot {L : CaCtxLayout} {ctxPtr p : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cs : CaCtxState} {R : Mem 64 → Prop} {m : Mem 64} (har : ar.Wf)
     (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolySlot p ⋆ R) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m := by
   obtain ⟨mP, mO, hu, hd, ⟨cPtr, len, alloc, _, _, hP⟩, hO⟩ := sep_iff.mp
-    (by framecalc using hm : (CaPolySlot p ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
+    (fperm% hm : (CaPolySlot p ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
   have hFlat := sep_iff.mpr ⟨mP, mO, hu, hd, hP, hO⟩
   have hReg24 : (region p 24 ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlotsAt cPtr alloc ⋆ R)) m :=
     by
     have h0 := sep_mono (P' := region p 8) (fun _ h => cell64_to_region h)
-      (by framecalc using hFlat : (cell64 p cPtr ⋆ (cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
+      (fperm% hFlat : (cell64 p cPtr ⋆ (cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
         cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆ CaCtxFullAt L ctxPtr st ar cs ⋆
         CaFullSlotsAt cPtr alloc ⋆ R)) m)
     have h1 := sep_mono (P' := region (p + 8#64) 8) (fun _ h => cell64_to_region h)
-      (by framecalc using h0 : (cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
+      (fperm% h0 : (cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
         (region p 8 ⋆ cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆
          CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlotsAt cPtr alloc ⋆ R)) m)
     have h2 := sep_mono (P' := region (p + 16#64) 8) (fun _ h => cell64_to_region h)
-      (by framecalc using h1 : (cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆
+      (fperm% h1 : (cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆
         (region p 8 ⋆ region (p + 8#64) 8 ⋆
          CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlotsAt cPtr alloc ⋆ R)) m)
     have hm1 := region_merge_step (p := p) (a := 8) (b := 8) (by decide)
-      (by framecalc using h2 : (region p 8 ⋆ region (p + 8#64) 8 ⋆
+      (fperm% h2 : (region p 8 ⋆ region (p + 8#64) 8 ⋆
         (region (p + 16#64) 8 ⋆ CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlotsAt cPtr alloc ⋆ R)) m)
     have hm2 := region_merge_step (p := p) (a := 16) (b := 8) (by decide)
-      (by framecalc using hm1 : (region p 16 ⋆ region (p + 16#64) 8 ⋆
+      (fperm% hm1 : (region p 16 ⋆ region (p + 16#64) 8 ⋆
         (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlotsAt cPtr alloc ⋆ R)) m)
-    framecalc using hm2
+    fperm hm2
   obtain ⟨ar1, har1, h1, hm1⟩ := caCtxFullAt_retire_region har (by decide)
-    (by framecalc using hReg24 :
+    (fperm% hReg24 :
       (CaCtxFullAt L ctxPtr st ar cs ⋆ region p 24 ⋆ (CaFullSlotsAt cPtr alloc ⋆ R)) m)
   obtain ⟨ar2, har2, h2, hm2⟩ := caCtxFullAt_retire_slots har1
-    (by framecalc using hm1 :
+    (fperm% hm1 :
       (CaCtxFullAt L ctxPtr st ar1 cs ⋆ CaFullSlotsAt cPtr alloc ⋆ R) m)
   exact ⟨ar2, har2, ArenaState.Extends.trans h1 h2, hm2⟩
 
@@ -271,13 +271,13 @@ theorem wp_ca_arena_alloc {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "ca_field_arena_alloc" (a1, a2, ()) k) m := by
   obtain ⟨FA, hSp, hRe⟩ := caCtxFullAt_split_arena hm
   refine wp_call_spec hAlloc ?_; dsimp only [vals]; rw [ha1, ha2]
-  refine ⟨ar, FA ⋆ R, har, by framecalc using hSp, fun ptr m1 hRet => ?_⟩
+  refine ⟨ar, FA ⋆ R, har, fperm% hSp, fun ptr m1 hRet => ?_⟩
   rcases hRet with ⟨rfl, hm1⟩ | ⟨_, hne, _, har1, hExt1, hm1⟩
-  · exact hFail m1 (hRe ar R m1 (by framecalc using hm1))
+  · exact hFail m1 (hRe ar R m1 (fperm% hm1))
   · rw [hal] at har1 hExt1 hm1
     exact hOk ptr (ar.bump al) m1 hne har1 hExt1
-      (by have h := hRe (ar.bump al) (region ptr al ⋆ R) m1 (by framecalc using hm1)
-          framecalc using h)
+      (by have h := hRe (ar.bump al) (region ptr al ⋆ R) m1 (fperm% hm1)
+          fperm h)
 
 /-! ## 3. Disjointness, `CaUnaryPre` / `CaBinPre`, & Zero-Check Combinators -/
 
@@ -308,7 +308,7 @@ theorem caFullArrayAt_length_bound {st : PoolState} {p : BitVec 64} {xs : List C
   have htkLen : 0 < (xs.take 128102389400760776).length := by
     rw [List.length_take_of_le (Nat.le_of_lt hM)]; decide
   obtain ⟨mPre, mTail, rfl, hd, hPre, hTail⟩ := sep_iff.mp
-    (by framecalc using hm :
+    (fperm% hm :
       (CaFullArrayAt st p (xs.take 128102389400760776) ⋆
        (CaFullAt st (p + BitVec.ofNat 64 (144 * 128102389400760776))
           (xs[128102389400760776]'hM) ⋆
@@ -316,7 +316,7 @@ theorem caFullArrayAt_length_bound {st : PoolState} {p : BitVec 64} {xs : List C
           (xs.drop (128102389400760776 + 1)))) m)
   rw [caFullArrayAt_split_elem htkLen] at hPre
   obtain ⟨m0, w1, rfl, _, hC0, _⟩ := sep_iff.mp
-    (by framecalc using hPre :
+    (fperm% hPre :
       (CaFullAt st (p + BitVec.ofNat 64 (144 * 0)) ((xs.take 128102389400760776)[0]'htkLen) ⋆
        (CaFullArrayAt st p ((xs.take 128102389400760776).take 0) ⋆
         CaFullArrayAt st (p + BitVec.ofNat 64 (144 * (0 + 1)))
@@ -415,7 +415,7 @@ theorem caFullAt_to_binPre_self_ctx {L : CaCtxLayout} {ctxPtr acc yPtr : BitVec 
     (hRead : ∀ mR, R mR → CaReadable L st cs mR yPtr y) :
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaBinPre L st cs acc acc yPtr xa y R) m := by
   obtain ⟨mCtx, mAR, hu1, hd1, hCtx, hAR⟩ := sep_iff.mp
-    (by framecalc using hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ (CaFullAt st acc xa ⋆ R)) m)
+    (fperm% hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ (CaFullAt st acc xa ⋆ R)) m)
   obtain ⟨mA, mR, hu2, hd2, hA, hR⟩ := sep_iff.mp hAR
   have hne : acc ≠ yPtr := by
     intro heq; subst heq
@@ -424,10 +424,10 @@ theorem caFullAt_to_binPre_self_ctx {L : CaCtxLayout} {ctxPtr acc yPtr : BitVec 
     · obtain ⟨v, hv⟩ := caReads_load0 hr
       exact (eq_empty_iff_forall_not_mem.mp hd2 acc)
         (by rw [inter_eq, mem_inter_iff]; exact ⟨hmemA, mem_of_loadVal_i64 hv⟩)
-    · have hmCtx : (CaCtxFullAt L ctxPtr st ar cs ⋆ emp) mCtx := by framecalc using hCtx
+    · have hmCtx : (CaCtxFullAt L ctxPtr st ar cs ⋆ emp) mCtx := fperm% hCtx
       obtain ⟨_, huCtx⟩ := caCtxFullAt_unpack hmCtx
       have harg := caArgArrayAt_getElem_reads (i := aidx) hlt
-        (by framecalc using huCtx : (CaArgArrayAt st L.argsPtr cs.args cs.argSnap 0 ⋆
+        (fperm% huCtx : (CaArgArrayAt st L.argsPtr cs.args cs.argSnap 0 ⋆
           (cell64 ctxPtr L.polyPtr ⋆ cell64 (ctxPtr + 8#64) L.arbPtr ⋆
            cell64 (ctxPtr + 16#64) L.qctxPtr ⋆ cell64 (ctxPtr + 24#64) L.extsPtr ⋆
            cell64 (ctxPtr + 32#64) (BitVec.ofNat 64 cs.exts.length) ⋆
@@ -475,10 +475,10 @@ theorem caFullSlot_ne_readable_ctx {L : CaCtxLayout} {ctxPtr dst yPtr : BitVec 6
   · obtain ⟨v, hv⟩ := caReads_load0 hr
     exact (eq_empty_iff_forall_not_mem.mp hd2 dst)
       (by rw [inter_eq, mem_inter_iff]; exact ⟨hmemA, mem_of_loadVal_i64 hv⟩)
-  · have hmCtx : (CaCtxFullAt L ctxPtr st ar cs ⋆ emp) mCtx := by framecalc using hCtx
+  · have hmCtx : (CaCtxFullAt L ctxPtr st ar cs ⋆ emp) mCtx := fperm% hCtx
     obtain ⟨_, huCtx⟩ := caCtxFullAt_unpack hmCtx
     have harg := caArgArrayAt_getElem_reads (i := aidx) hlt
-      (by framecalc using huCtx : (CaArgArrayAt st L.argsPtr cs.args cs.argSnap 0 ⋆
+      (fperm% huCtx : (CaArgArrayAt st L.argsPtr cs.args cs.argSnap 0 ⋆
         (cell64 ctxPtr L.polyPtr ⋆ cell64 (ctxPtr + 8#64) L.arbPtr ⋆
          cell64 (ctxPtr + 16#64) L.qctxPtr ⋆ cell64 (ctxPtr + 24#64) L.extsPtr ⋆
          cell64 (ctxPtr + 32#64) (BitVec.ofNat 64 cs.exts.length) ⋆
@@ -515,7 +515,7 @@ theorem caFullSlot_readable_to_unaryPre_ctx {L : CaCtxLayout} {ctxPtr dst xPtr :
     (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaFullSlot dst ⋆ R) m)
     (hRead : ∀ mR, R mR → CaReadable L st cs mR xPtr x) :
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaUnaryPre L st cs dst xPtr x R) m := by
-  have hm' : (CaCtxFullAt L ctxPtr st ar cs ⋆ (CaFullSlot dst ⋆ R)) m := by framecalc using hm
+  have hm' : (CaCtxFullAt L ctxPtr st ar cs ⋆ (CaFullSlot dst ⋆ R)) m := fperm% hm
   have hne : dst ≠ xPtr := caFullSlot_ne_readable_ctx hm' hRead
   obtain ⟨mCtx, mAR, hu1, hd1, hCtx, hAR⟩ := sep_iff.mp hm'
   obtain ⟨mA, mR, hu2, hd2, hA, hR⟩ := sep_iff.mp hAR
@@ -530,7 +530,7 @@ theorem caFullSlot_readable_to_binPre_ctx {L : CaCtxLayout} {ctxPtr dst xPtr yPt
     (hRx : ∀ mR, R mR → CaReadable L st cs mR xPtr x)
     (hRy : ∀ mR, R mR → CaReadable L st cs mR yPtr y) :
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaBinPre L st cs dst xPtr yPtr x y R) m := by
-  have hm' : (CaCtxFullAt L ctxPtr st ar cs ⋆ (CaFullSlot dst ⋆ R)) m := by framecalc using hm
+  have hm' : (CaCtxFullAt L ctxPtr st ar cs ⋆ (CaFullSlot dst ⋆ R)) m := fperm% hm
   have hneX : dst ≠ xPtr := caFullSlot_ne_readable_ctx hm' hRx
   have hneY : dst ≠ yPtr := caFullSlot_ne_readable_ctx hm' hRy
   obtain ⟨mCtx, mAR, hu1, hd1, hCtx, hAR⟩ := sep_iff.mp hm'
@@ -546,7 +546,7 @@ theorem caUnaryPre_to_binPre_ctx {L : CaCtxLayout} {ctxPtr resPtr xPtr yPtr : Bi
     (hRy : ∀ mF, F mF → CaReads st mF yPtr y) :
     (CaCtxFullAt L ctxPtr st ar cs ⋆ CaBinPre L st cs resPtr xPtr yPtr x y (F ⋆ R)) m := by
   obtain ⟨mCtx, mU, hu0, hd0, hCtx, hUF⟩ := sep_iff.mp
-    (by framecalc using hm : (CaCtxFullAt L ctxPtr st ar cs ⋆
+    (fperm% hm : (CaCtxFullAt L ctxPtr st ar cs ⋆
       (CaUnaryPre L st cs resPtr xPtr x R ⋆ F)) m)
   obtain ⟨mUn, mF, hu1, hd1, hUn, hF⟩ := sep_iff.mp hUF
   unfold CaUnaryPre at hUn
@@ -681,7 +681,7 @@ theorem caReads_zero_check {L : CaCtxLayout} {st : PoolState} {cs : CaCtxState}
   | rat q =>
     obtain ⟨hfi, hsp, mSub, hsub, hn, hdH, hcells, hnum, _⟩ := hr
     have hldN : loadVal m i64 (p + 16#64) = some hn :=
-      loadVal_of_memSub hsub (loadVal_cell64 (by framecalc using hcells))
+      loadVal_of_memSub hsub (loadVal_cell64 (fperm% hcells))
     refine ⟨0#64, 0#64, hn, hsp, hfi, hldN, fun _ _ h1eq => ?_⟩
     subst h1eq
     have hnum0 : q.num = 0 := by simpa [BigRat.ofRat] using bigInt_denotes_one_eq_zero hnum
@@ -739,11 +739,11 @@ theorem CaPolyRaw.mono {st st' : PoolState} {p cPtr : BitVec 64} {len alloc : Na
     (hm : CaPolyRaw st p cPtr len alloc cs m) : CaPolyRaw st' p cPtr len alloc cs m := by
   unfold CaPolyRaw at hm ⊢
   have h1 := sep_mono (P' := CaFullArrayAt st' cPtr cs) (fun _ h => CaFullArrayAt.mono hExt h)
-    (by framecalc using hm : (CaFullArrayAt st cPtr cs ⋆
+    (fperm% hm : (CaFullArrayAt st cPtr cs ⋆
       (cell64 p cPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
        cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆
        CaFullSlotsAt (cPtr + BitVec.ofNat 64 (144 * cs.length)) (alloc - cs.length))) m)
-  framecalc using h1
+  fperm h1
 
 theorem caPolyFullAt_to_raw {st : PoolState} {p : BitVec 64} {cs : List CaElemRef}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (CaPolyFullAt st p cs ⋆ R) m) :
@@ -761,20 +761,20 @@ theorem caPolyRaw_to_full {st : PoolState} {p cPtr : BitVec 64} {len alloc : Nat
 theorem caPolyRaw_load_coeffs (st : PoolState) (p cPtr : BitVec 64) (len alloc : Nat)
     (cs : List CaElemRef) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaPolyRaw st p cPtr len alloc cs ⋆ R) m) : loadVal m i64 p = some cPtr := by
-  unfold CaPolyRaw at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold CaPolyRaw at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem caPolyRaw_load_len (st : PoolState) (p cPtr : BitVec 64) (len alloc : Nat)
     (cs : List CaElemRef) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaPolyRaw st p cPtr len alloc cs ⋆ R) m) :
     loadVal m i64 (p + 8#64) = some (BitVec.ofNat 64 len) := by
-  unfold CaPolyRaw at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold CaPolyRaw at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem caPolyRaw_getElem_reads (st : PoolState) (p cPtr : BitVec 64) (len alloc : Nat)
     (cs : List CaElemRef) {i : Nat} (hi : i < cs.length) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaPolyRaw st p cPtr len alloc cs ⋆ R) m) :
     CaReads st m (cPtr + BitVec.ofNat 64 (144 * i)) (cs[i]'hi) := by
   unfold CaPolyRaw at hm
-  exact caFullArrayAt_getElem_reads hi (by framecalc using hm : (CaFullArrayAt st cPtr cs ⋆
+  exact caFullArrayAt_getElem_reads hi (fperm% hm : (CaFullArrayAt st cPtr cs ⋆
     (cell64 p cPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
      cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆
      CaFullSlotsAt (cPtr + BitVec.ofNat 64 (144 * cs.length)) (alloc - cs.length) ⋆ R)) m)
@@ -787,18 +787,18 @@ theorem caPolyRaw_to_slots {st : PoolState} {p cPtr : BitVec 64} {len alloc : Na
   unfold CaPolyRaw at hm
   have hS := sep_mono (P' := CaFullSlotsAt cPtr cs.length)
     (fun _ h => caFullArrayAt_to_caFullSlotsAt h)
-    (by framecalc using hm : (CaFullArrayAt st cPtr cs ⋆
+    (fperm% hm : (CaFullArrayAt st cPtr cs ⋆
       (cell64 p cPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 len) ⋆
        cell64 (p + 16#64) (BitVec.ofNat 64 alloc) ⋆
        CaFullSlotsAt (cPtr + BitVec.ofNat 64 (144 * cs.length)) (alloc - cs.length) ⋆ R)) m)
-  rw [show alloc = cs.length + (alloc - cs.length) by omega, caFullSlotsAt_add_eq]
-  framecalc using hS
+  have hsp := caFullSlotsAt_add_eq (p := cPtr) (a := cs.length) (b := alloc - cs.length)
+  rw [Nat.add_sub_cancel' hle] at hsp; rw [hsp]; fperm hS
 
 theorem caPolyFullAt_to_caPolySlot {st : PoolState} {p : BitVec 64} {cs : List CaElemRef}
     {m : Mem 64} (hm : CaPolyFullAt st p cs m) : CaPolySlot p m := by
   obtain ⟨cPtr, alloc, hle, hlt, h⟩ := hm
-  have h1 := caPolyRaw_to_slots (m := m) (R := emp) hle (by unfold CaPolyRaw; framecalc using h)
-  exact ⟨cPtr, cs.length, alloc, hle, hlt, by framecalc using h1⟩
+  have h1 := caPolyRaw_to_slots (m := m) (R := emp) hle (by unfold CaPolyRaw; fperm h)
+  exact ⟨cPtr, cs.length, alloc, hle, hlt, fperm% h1⟩
 
 @[expose] def CaPolyReads (st : PoolState) (m : Mem 64) (p : BitVec 64)
     (cs : List CaElemRef) : Prop :=
@@ -836,11 +836,11 @@ theorem caPolyArrayAt_append {st : PoolState} {p : BitVec 64} {xs ys : List (Lis
     constructor
     · intro h; obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h
       have h2' := ih.mp h2; rw [haddr] at h2'
-      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; framecalc using h0
+      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; fperm h0
     · intro h
       have h0 : (CaPolyFullAt st p x ⋆ (CaPolyArrayAt st (p + 24#64) xt ⋆
           CaPolyArrayAt st (p + BitVec.ofNat 64 (24 * (xt.length + 1))) ys)) m :=
-            by framecalc using h
+            fperm% h
       obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h0
       rw [← haddr] at h2; exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ih.mpr h2⟩
 
@@ -861,7 +861,7 @@ theorem caPolyArrayAt_split_elem {st : PoolState} {p : BitVec 64} {xs : List (Li
   conv => lhs; rw [hsp]
   rw [caPolyArrayAt_append, List.length_take_of_le (Nat.le_of_lt hi)]
   simp only [CaPolyArrayAt, bv64_mul_24_succ]
-  constructor <;> (intro h; framecalc using h)
+  constructor <;> (intro h; fperm h)
 
 theorem caPolyArrayAt_set {st : PoolState} {p : BitVec 64} {xs : List (List CaElemRef)}
     {i : Nat} (hi : i < xs.length) (x' : List CaElemRef) {m : Mem 64}
@@ -872,15 +872,15 @@ theorem caPolyArrayAt_set {st : PoolState} {p : BitVec 64} {xs : List (List CaEl
   have hsp : xs.set i x' = xs.take i ++ x' :: xs.drop (i + 1) := by
     simp only [List.set_eq_take_append_cons_drop, hi, ↓reduceIte]
   rw [hsp, caPolyArrayAt_append, List.length_take_of_le (Nat.le_of_lt hi)]
-  simp only [CaPolyArrayAt, bv64_mul_24_succ]; framecalc using hm
+  simp only [CaPolyArrayAt, bv64_mul_24_succ]; fperm hm
 
 theorem caCtxFullAt_retire_polyFull {L : CaCtxLayout} {ctxPtr p : BitVec 64} {st : PoolState}
     {ar : ArenaState} {cs : CaCtxState} {pcs : List CaElemRef} {R : Mem 64 → Prop} {m : Mem 64}
     (har : ar.Wf) (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolyFullAt st p pcs ⋆ R) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m := by
   have hS := sep_mono (P' := CaPolySlot p) (fun _ h => caPolyFullAt_to_caPolySlot h)
-    (by framecalc using hm : (CaPolyFullAt st p pcs ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
-  exact caCtxFullAt_retire_polySlot har (by framecalc using hS)
+    (fperm% hm : (CaPolyFullAt st p pcs ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
+  exact caCtxFullAt_retire_polySlot har (fperm% hS)
 
 theorem caCtxFullAt_retire_polyArray {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : PoolState}
     {cs : CaCtxState} :
@@ -890,14 +890,14 @@ theorem caCtxFullAt_retire_polyArray {L : CaCtxLayout} {ctxPtr : BitVec 64} {st 
       ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m
   | [], _, ar, _, _, har, hm => by
     simp only [CaPolyArrayAt] at hm
-    exact ⟨ar, har, ArenaState.Extends.refl ar, by framecalc using hm⟩
+    exact ⟨ar, har, ArenaState.Extends.refl ar, fperm% hm⟩
   | x :: xt, p, ar, R, m, har, hm => by
     simp only [CaPolyArrayAt] at hm
     obtain ⟨ar1, har1, h1, hm1⟩ := caCtxFullAt_retire_polyFull har
-      (by framecalc using hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolyFullAt st p x ⋆
+      (fperm% hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ CaPolyFullAt st p x ⋆
         (CaPolyArrayAt st (p + 24#64) xt ⋆ R)) m)
     obtain ⟨ar2, har2, h2, hm2⟩ := caCtxFullAt_retire_polyArray har1
-      (by framecalc using hm1 :
+      (fperm% hm1 :
         (CaCtxFullAt L ctxPtr st ar1 cs ⋆ CaPolyArrayAt st (p + 24#64) xt ⋆ R) m)
     exact ⟨ar2, har2, ArenaState.Extends.trans h1 h2, hm2⟩
 
@@ -912,10 +912,10 @@ theorem CaMatRaw.mono {st st' : PoolState} {p ePtr : BitVec 64} {r c : Nat}
     (hm : CaMatRaw st p ePtr r c es m) : CaMatRaw st' p ePtr r c es m := by
   unfold CaMatRaw at hm ⊢
   have h1 := sep_mono (P' := CaFullArrayAt st' ePtr es) (fun _ h => CaFullArrayAt.mono hExt h)
-    (by framecalc using hm : (CaFullArrayAt st ePtr es ⋆
+    (fperm% hm : (CaFullArrayAt st ePtr es ⋆
       (cell64 p ePtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 r) ⋆
        cell64 (p + 16#64) (BitVec.ofNat 64 c))) m)
-  framecalc using h1
+  fperm h1
 
 theorem caMatFullAt_to_raw {st : PoolState} {p : BitVec 64} {r c : Nat} {es : List CaElemRef}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (CaMatFullAt st p r c es ⋆ R) m) :
@@ -935,35 +935,35 @@ theorem caMatFullAt_to_slot {st : PoolState} {p : BitVec 64} {r c : Nat} {es : L
   obtain ⟨ePtr, hlen, hr, hc, h⟩ := hm
   have hS := sep_mono (P' := CaFullSlotsAt ePtr es.length)
     (fun _ hx => caFullArrayAt_to_caFullSlotsAt hx)
-    (by framecalc using h : (CaFullArrayAt st ePtr es ⋆
+    (fperm% h : (CaFullArrayAt st ePtr es ⋆
       (cell64 p ePtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 r) ⋆
        cell64 (p + 16#64) (BitVec.ofNat 64 c))) m)
   rw [hlen] at hS
-  exact ⟨ePtr, hr, hc, by framecalc using hS⟩
+  exact ⟨ePtr, hr, hc, fperm% hS⟩
 
 theorem caMatRaw_load_entries (st : PoolState) (p ePtr : BitVec 64) (r c : Nat)
     (es : List CaElemRef) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaMatRaw st p ePtr r c es ⋆ R) m) : loadVal m i64 p = some ePtr := by
-  unfold CaMatRaw at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold CaMatRaw at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem caMatRaw_load_r (st : PoolState) (p ePtr : BitVec 64) (r c : Nat)
     (es : List CaElemRef) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaMatRaw st p ePtr r c es ⋆ R) m) :
     loadVal m i64 (p + 8#64) = some (BitVec.ofNat 64 r) := by
-  unfold CaMatRaw at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold CaMatRaw at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem caMatRaw_load_c (st : PoolState) (p ePtr : BitVec 64) (r c : Nat)
     (es : List CaElemRef) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaMatRaw st p ePtr r c es ⋆ R) m) :
     loadVal m i64 (p + 16#64) = some (BitVec.ofNat 64 c) := by
-  unfold CaMatRaw at hm; exact loadVal_cell64 (by framecalc using hm)
+  unfold CaMatRaw at hm; exact loadVal_cell64 (fperm% hm)
 
 theorem caMatRaw_getElem_reads (st : PoolState) (p ePtr : BitVec 64) (r c : Nat)
     (es : List CaElemRef) {i : Nat} (hi : i < es.length) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaMatRaw st p ePtr r c es ⋆ R) m) :
     CaReads st m (ePtr + BitVec.ofNat 64 (144 * i)) (es[i]'hi) := by
   unfold CaMatRaw at hm
-  exact caFullArrayAt_getElem_reads hi (by framecalc using hm : (CaFullArrayAt st ePtr es ⋆
+  exact caFullArrayAt_getElem_reads hi (fperm% hm : (CaFullArrayAt st ePtr es ⋆
     (cell64 p ePtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 r) ⋆
      cell64 (p + 16#64) (BitVec.ofNat 64 c) ⋆ R)) m)
 
@@ -982,16 +982,16 @@ theorem region24_to_cells64 {p : BitVec 64} {m : Mem 64} (hm : region p 24 m) :
     sep_iff.mpr ⟨m1, m2, rfl, hd1, hw1, hw2⟩
   have h012 : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2))
       (m0.union (m1.union m2)) := sep_iff.mpr ⟨m0, m1.union m2, rfl, hd0, hw0, h12'⟩
-  exact ⟨w0, w1, w2, by framecalc using h012⟩
+  exact ⟨w0, w1, w2, fperm% h012⟩
 
 theorem cell64_ptr_ne {p1 p2 v1 v2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 p1 v1 ⋆ cell64 p2 v2 ⋆ R) m) : p1 ≠ p2 := by
   intro hEq; subst hEq
   obtain ⟨m1, m23, _, hd1, h1, h23⟩ := sep_iff.mp
-    (by framecalc using hm : (cell64 p1 v1 ⋆ (cell64 p1 v2 ⋆ R)) m)
+    (fperm% hm : (cell64 p1 v1 ⋆ (cell64 p1 v2 ⋆ R)) m)
   obtain ⟨m2, m3, rfl, _, h2, _⟩ := sep_iff.mp h23
-  have hp1 : p1 ∈ m1 := mem_of_loadVal_i64 (loadVal_cell64 (R := emp) (by framecalc using h1))
-  have hp2 : p1 ∈ m2 := mem_of_loadVal_i64 (loadVal_cell64 (R := emp) (by framecalc using h2))
+  have hp1 : p1 ∈ m1 := mem_of_loadVal_i64 (loadVal_cell64 (R := emp) (fperm% h1))
+  have hp2 : p1 ∈ m2 := mem_of_loadVal_i64 (loadVal_cell64 (R := emp) (fperm% h2))
   have hU : p1 ∈ m2.union m3 := by simp only [union_eq, mem_union_iff]; exact Or.inl hp2
   exact (eq_empty_iff_forall_not_mem.mp hd1 p1) (by rw [inter_eq, mem_inter_iff]; exact ⟨hp1, hU⟩)
 
@@ -999,27 +999,27 @@ theorem caPolyFullAt_ptr_ne {st : PoolState} {p1 p2 : BitVec 64} {c1 c2 : List C
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaPolyFullAt st p1 c1 ⋆ CaPolyFullAt st p2 c2 ⋆ R) m) : p1 ≠ p2 := by
   obtain ⟨e1, a1, _, _, h1⟩ := caPolyFullAt_to_raw
-    (by framecalc using hm : (CaPolyFullAt st p1 c1 ⋆ (CaPolyFullAt st p2 c2 ⋆ R)) m)
+    (fperm% hm : (CaPolyFullAt st p1 c1 ⋆ (CaPolyFullAt st p2 c2 ⋆ R)) m)
   obtain ⟨e2, a2, _, _, h2⟩ := caPolyFullAt_to_raw
-    (by framecalc using h1 : (CaPolyFullAt st p2 c2 ⋆ (CaPolyRaw st p1 e1 c1.length a1 c1 ⋆ R)) m)
+    (fperm% h1 : (CaPolyFullAt st p2 c2 ⋆ (CaPolyRaw st p1 e1 c1.length a1 c1 ⋆ R)) m)
   unfold CaPolyRaw at h2
-  exact cell64_ptr_ne (by framecalc using h2 : (cell64 p1 e1 ⋆ cell64 p2 e2 ⋆ _) m)
+  exact cell64_ptr_ne (fperm% h2 : (cell64 p1 e1 ⋆ cell64 p2 e2 ⋆ _) m)
 
 theorem caMatFullAt_ptr_ne {st : PoolState} {p1 p2 : BitVec 64} {r1 c1 r2 c2 : Nat}
     {e1 e2 : List CaElemRef} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaMatFullAt st p1 r1 c1 e1 ⋆ CaMatFullAt st p2 r2 c2 e2 ⋆ R) m) : p1 ≠ p2 := by
   obtain ⟨ep1, _, _, _, h1⟩ := caMatFullAt_to_raw
-    (by framecalc using hm : (CaMatFullAt st p1 r1 c1 e1 ⋆ (CaMatFullAt st p2 r2 c2 e2 ⋆ R)) m)
+    (fperm% hm : (CaMatFullAt st p1 r1 c1 e1 ⋆ (CaMatFullAt st p2 r2 c2 e2 ⋆ R)) m)
   obtain ⟨ep2, _, _, _, h2⟩ := caMatFullAt_to_raw
-    (by framecalc using h1 : (CaMatFullAt st p2 r2 c2 e2 ⋆ (CaMatRaw st p1 ep1 r1 c1 e1 ⋆ R)) m)
+    (fperm% h1 : (CaMatFullAt st p2 r2 c2 e2 ⋆ (CaMatRaw st p1 ep1 r1 c1 e1 ⋆ R)) m)
   unfold CaMatRaw at h2
-  exact cell64_ptr_ne (by framecalc using h2 : (cell64 p1 ep1 ⋆ cell64 p2 ep2 ⋆ _) m)
+  exact cell64_ptr_ne (fperm% h2 : (cell64 p1 ep1 ⋆ cell64 p2 ep2 ⋆ _) m)
 
 theorem caFullSlot_ptr_ne {p1 p2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaFullSlot p1 ⋆ CaFullSlot p2 ⋆ R) m) : p1 ≠ p2 := by
   intro hEq; subst hEq
   obtain ⟨m1, m23, _, hd1, h1, h23⟩ := sep_iff.mp
-    (by framecalc using hm : (CaFullSlot p1 ⋆ (CaFullSlot p1 ⋆ R)) m)
+    (fperm% hm : (CaFullSlot p1 ⋆ (CaFullSlot p1 ⋆ R)) m)
   obtain ⟨m2, m3, rfl, _, h2, _⟩ := sep_iff.mp h23
   have hp1 : p1 ∈ m1 := mem_of_caFullSlot h1
   have hp2 : p1 ∈ m2 := mem_of_caFullSlot h2
@@ -1093,21 +1093,21 @@ theorem caCtxFullAt_split_qctx {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : Pool
       CaArgArrayAt s L.argsPtr cs.args cs.argSnap ⋆
       region (L.argsPtr + BitVec.ofNat 64 (144 * cs.args.length))
         (144 * (L.argCap - cs.args.length)),
-    by dsimp only; framecalc using hu,
+    by dsimp only; fperm hu,
     fun s1 s2 m0 hExt h0 => by
       dsimp only at h0 ⊢
       have h1 := sep_mono (P' := CaExtArrayAt s2 L.extsPtr cs.exts)
         (fun _ h => CaExtArrayAt.mono hExt h)
-        (by framecalc using h0 : (CaExtArrayAt s1 L.extsPtr cs.exts ⋆ _) m0)
+        (fperm% h0 : (CaExtArrayAt s1 L.extsPtr cs.exts ⋆ _) m0)
       have h2 := sep_mono (P' := CaFieldArrayAt s2 L.fieldsPtr cs.fields)
         (fun _ h => CaFieldArrayAt.mono hExt h)
-        (by framecalc using h1 : (CaFieldArrayAt s1 L.fieldsPtr cs.fields ⋆ _) m0)
+        (fperm% h1 : (CaFieldArrayAt s1 L.fieldsPtr cs.fields ⋆ _) m0)
       have h3 := sep_mono (P' := CaArgArrayAt s2 L.argsPtr cs.args cs.argSnap)
         (fun _ h => CaArgArrayAt.mono hExt h)
-        (by framecalc using h2 : (CaArgArrayAt s1 L.argsPtr cs.args cs.argSnap ⋆ _) m0)
-      framecalc using h3,
+        (fperm% h2 : (CaArgArrayAt s1 L.argsPtr cs.args cs.argSnap ⋆ _) m0)
+      fperm h3,
     fun st' ar' R' m' hm' => by
-      dsimp only at hm'; exact caCtxFullAt_pack hwf (by framecalc using hm')⟩
+      dsimp only at hm'; exact caCtxFullAt_pack hwf (fperm% hm')⟩
 
 theorem caMatFullSlot_to_raw {p : BitVec 64} {r c : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (CaMatFullSlot p r c ⋆ R) m) :
@@ -1116,7 +1116,7 @@ theorem caMatFullSlot_to_raw {p : BitVec 64} {r c : Nat} {R : Mem 64 → Prop} {
        cell64 (p + 16#64) (BitVec.ofNat 64 c) ⋆ CaFullSlotsAt ePtr (r * c) ⋆ R) m := by
   obtain ⟨m1, m2, hu, hd, ⟨ePtr, hr, hc, h1⟩, h2⟩ := sep_iff.mp hm
   have h12 := sep_iff.mpr ⟨m1, m2, hu, hd, h1, h2⟩
-  exact ⟨ePtr, hr, hc, by framecalc using h12⟩
+  exact ⟨ePtr, hr, hc, fperm% h12⟩
 
 theorem bigRatArrayAt_appendC {st : PoolState} {p : BitVec 64} {xs ys : List Rat} {m : Mem 64} :
     BigRatArrayAt st p (xs ++ ys) m ↔
@@ -1133,11 +1133,10 @@ theorem bigRatArrayAt_appendC {st : PoolState} {p : BitVec 64} {xs ys : List Rat
     constructor
     · intro h; obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h
       have h2' := ih.mp h2; rw [haddr] at h2'
-      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; framecalc using h0
+      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; fperm h0
     · intro h
       have h0 : (BigRat.AtRat st p x ⋆ (BigRatArrayAt st (p + 16#64) xt ⋆
-          BigRatArrayAt st (p + BitVec.ofNat 64 (16 * (xt.length + 1))) ys)) m := by
-        framecalc using h
+          BigRatArrayAt st (p + BitVec.ofNat 64 (16 * (xt.length + 1))) ys)) m := fperm% h
       obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h0
       rw [← haddr] at h2; exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ih.mpr h2⟩
 
@@ -1161,17 +1160,17 @@ theorem store_region16_bigRat {st : PoolState} {p hn hd : BitVec 64} {q : Rat}
   have h0 : (cell64 p wa ⋆ (cell64 (p + 8#64) wb ⋆ R)) ((ma.union mb).union mR) := by
     have ht :=
       sep_iff.mpr ⟨ma.union mb, mR, rfl, hdj, sep_iff.mpr ⟨ma, mb, rfl, hdab, hwa, hwb⟩, hR⟩
-    framecalc using ht
+    fperm ht
   obtain ⟨hok0, h1⟩ := store_cell64 hn h0
   let m1 := storeMem ((ma.union mb).union mR) i64 p hn
   have h1' : (cell64 p hn ⋆ (cell64 (p + 8#64) wb ⋆ R)) m1 := h1
   obtain ⟨hok1, h2⟩ := store_cell64 (m := m1) hd
-    (by framecalc using h1' : (cell64 (p + 8#64) wb ⋆ (cell64 p hn ⋆ R)) m1)
+    (fperm% h1' : (cell64 (p + 8#64) wb ⋆ (cell64 p hn ⋆ R)) m1)
   let m2 := storeMem m1 i64 (p + 8#64) hd
   have h2' : (cell64 (p + 8#64) hd ⋆ (cell64 p hn ⋆ R)) m2 := h2
   refine ⟨hok0, hok1, ?_⟩
   obtain ⟨mB, mO, hu, hdO, hB, hO⟩ := sep_iff.mp
-    (by framecalc using h2' : ((cell64 p hn ⋆ cell64 (p + 8#64) hd) ⋆ R) m2)
+    (fperm% h2' : ((cell64 p hn ⋆ cell64 (p + 8#64) hd) ⋆ R) m2)
   exact sep_iff.mpr ⟨mB, mO, hu, hdO, ⟨hn, hd, hB, hNum, hDen⟩, hO⟩
 
 theorem caInitAt_store_unit_frac {st : PoolState} {e d : BitVec 64} {n : Nat}
@@ -1184,18 +1183,18 @@ theorem caInitAt_store_unit_frac {st : PoolState} {e d : BitVec 64} {n : Nat}
   have hRat0 := sep_mono (P' := CaFullAt st e (.rat 0)) (fun _ h => caInitAt_to_rat0 h) hm
   dsimp only [CaFullAt] at hRat0
   obtain ⟨mB, mO, hu, hdO, ⟨hn0, hd0, hB, _, _⟩, hO⟩ := sep_iff.mp
-    (by framecalc using hRat0 : (BigRat.AtRat st (e + 16#64) 0 ⋆
+    (fperm% hRat0 : (BigRat.AtRat st (e + 16#64) 0 ⋆
       (cell64 e 0#64 ⋆ cell64 (e + 8#64) 0#64 ⋆ region (e + 32#64) 112 ⋆ R)) m)
   have hFlat : (cell64 (e + 16#64) hn0 ⋆ (cell64 (e + 24#64) hd0 ⋆
       cell64 e 0#64 ⋆ cell64 (e + 8#64) 0#64 ⋆ region (e + 32#64) 112 ⋆ R)) m := by
     rw [show e + 16#64 + 8#64 = e + 24#64 by rw [BitVec.add_assoc]; rfl] at hB
-    have ht := sep_iff.mpr ⟨mB, mO, hu, hdO, hB, hO⟩; framecalc using ht
+    have ht := sep_iff.mpr ⟨mB, mO, hu, hdO, hB, hO⟩; fperm ht
   obtain ⟨hok0, h1⟩ := store_cell64 3#64 hFlat
   let m1 := storeMem m i64 (e + 16#64) 3#64
   have h1' : (cell64 (e + 16#64) 3#64 ⋆ (cell64 (e + 24#64) hd0 ⋆
       cell64 e 0#64 ⋆ cell64 (e + 8#64) 0#64 ⋆ region (e + 32#64) 112 ⋆ R)) m1 := h1
   obtain ⟨hok1, h2⟩ := store_cell64 (m := m1) d
-    (by framecalc using h1' : (cell64 (e + 24#64) hd0 ⋆ (cell64 (e + 16#64) 3#64 ⋆
+    (fperm% h1' : (cell64 (e + 24#64) hd0 ⋆ (cell64 (e + 16#64) 3#64 ⋆
       cell64 e 0#64 ⋆ cell64 (e + 8#64) 0#64 ⋆ region (e + 32#64) 112 ⋆ R)) m1)
   let m2 := storeMem m1 i64 (e + 24#64) d
   have h2' : (cell64 (e + 24#64) d ⋆ (cell64 (e + 16#64) 3#64 ⋆
@@ -1210,13 +1209,13 @@ theorem caInitAt_store_unit_frac {st : PoolState} {e d : BitVec 64} {n : Nat}
   have hOneDen : BigInt.Denotes st 3#64 1 :=
     Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
   obtain ⟨mB2, mO2, hu2, hdO2, hB2, hO2⟩ := sep_iff.mp
-    (by framecalc using h2' : ((cell64 (e + 16#64) 3#64 ⋆ cell64 (e + 24#64) d) ⋆
+    (fperm% h2' : ((cell64 (e + 16#64) 3#64 ⋆ cell64 (e + 24#64) d) ⋆
       (cell64 e 0#64 ⋆ cell64 (e + 8#64) 0#64 ⋆ region (e + 32#64) 112 ⋆ R)) m2)
   have hAtQ : BigRat.AtRat st (e + 16#64) ((1 : Rat) / (n : Rat)) mB2 := by
     refine ⟨3#64, d, ?_, by rw [hqNum]; exact hOneDen, by rw [hqDen]; exact hd⟩
     rw [show e + 16#64 + 8#64 = e + 24#64 by rw [BitVec.add_assoc]; rfl]; exact hB2
   have hTot := sep_iff.mpr ⟨mB2, mO2, hu2, hdO2, hAtQ, hO2⟩
-  exact (by dsimp only [CaFullAt]; framecalc using hTot :
+  exact (by dsimp only [CaFullAt]; fperm hTot :
     (CaFullAt st e (.rat ((1 : Rat) / (n : Rat))) ⋆ R) m2)
 
 theorem caCtxFullAt_retire_any {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : PoolState}
@@ -1224,14 +1223,14 @@ theorem caCtxFullAt_retire_any {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : Pool
     (hm : (CaCtxFullAt L ctxPtr st ar cs ⋆ P ⋆ R) m) :
     ∃ ar' : ArenaState, ar'.Wf ∧ ar.Extends ar' ∧ (CaCtxFullAt L ctxPtr st ar' cs ⋆ R) m := by
   obtain ⟨D, hD0⟩ := withDom_intro (R := CaCtxFullAt L ctxPtr st ar cs ⋆ R)
-    (by framecalc using hm : (P ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
+    (fperm% hm : (P ⋆ (CaCtxFullAt L ctxPtr st ar cs ⋆ R)) m)
   have hDD := withDom_toMemDom hD0
   obtain ⟨F, hSp, hRe⟩ := caCtxFullAt_split_arena (R := MemDom D ⋆ R)
-    (by framecalc using hDD : (CaCtxFullAt L ctxPtr st ar cs ⋆ (MemDom D ⋆ R)) m)
+    (fperm% hDD : (CaCtxFullAt L ctxPtr st ar cs ⋆ (MemDom D ⋆ R)) m)
   have ha := arena_absorb_memDom
-    (by framecalc using hSp : (FlintArenaAt L.arenaPtr ar ⋆ MemDom D ⋆ (F ⋆ R)) m)
+    (fperm% hSp : (FlintArenaAt L.arenaPtr ar ⋆ MemDom D ⋆ (F ⋆ R)) m)
   exact ⟨ar.retire D, ArenaState.Wf.retire har, ArenaState.Extends.retire ar D,
-    hRe _ R m (by framecalc using ha)⟩
+    hRe _ R m (fperm% ha)⟩
 
 theorem caTail_region40_to_arbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 40 m) :
     ArbSlot p m := by
@@ -1260,9 +1259,9 @@ theorem wp_ca_arena_alloc_opt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "ca_field_arena_alloc" (a1, a2, ()) k) m :=
   wp_ca_arena_alloc (bytes := bytes) (al := al) hAlloc har ha1 ha2 hal hm
     (fun m1 hm1 => hK 0#64 ar m1 har (ArenaState.Extends.refl ar)
-      (by simp only [↓reduceIte]; framecalc using hm1))
+      (by simp only [↓reduceIte]; fperm hm1))
     (fun p ar1 m1 hpNe har1 hExt1 hm1 => hK p ar1 m1 har1 hExt1
-      (by simp only [hpNe, ↓reduceIte]; framecalc using hm1))
+      (by simp only [hpNe, ↓reduceIte]; fperm hm1))
 
 theorem region104_to_qqbarHdrSlot {p : BitVec 64} {m : Mem 64} (hm : region p 104 m) :
     QqbarHdrSlot p m := by

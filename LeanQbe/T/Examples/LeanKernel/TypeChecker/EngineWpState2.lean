@@ -790,7 +790,7 @@ theorem lk_apply_rev_args_wp (Γ : Env)
       (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ R) m ∧
       lkTcLevelListEquivLoop SLevEqv tc rt pool n ls1 ls2 Q m
 
-@[expose] def lkTcCheckLevelSpec (SGetUndef : Spec [i64, i64, i64, i64] [i64]) :
+@[expose] def lkTcCheckLevelSpec (SChkLvl : Spec [i64, i64, i64, i64] [i64]) :
     Spec [i64, i64] [i32] :=
   fun (tc, l, ()) m Q _ =>
     ∃ (lps : BitVec 64) (R0 : Mem 64 → Prop),
@@ -800,10 +800,16 @@ theorem lk_apply_rev_args_wp (Γ : Env)
         ∃ (st rt pool : BitVec 64) (R1 : Mem 64 → Prop),
           (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
             cell64 (tc + 40#64) lps ⋆ R1) m ∧
-          lkCps SGetUndef (rt, pool, l, lps, ()) (fun (undef, ()) m1 =>
+          lkCps SChkLvl (rt, pool, l, lps, ()) (fun (undef, ()) m1 =>
             if undef = 0#64 then Q (1#32, ()) m1
             else if undef = 2#64 then
               lkCps lkTcSetErrSpec (tc, 15#32, 0#64, 0#64, 0#64, ())
+                (fun () m2 => Q (0#32, ()) m2) m1
+            else if undef = 4#64 then
+              lkCps lkTcSetErrSpec (tc, 4#32, 0#64, 0#64, 0#64, ())
+                (fun () m2 => Q (0#32, ()) m2) m1
+            else if undef = 6#64 then
+              lkCps lkTcSetErrSpec (tc, 13#32, 0#64, 0#64, 0#64, ())
                 (fun () m2 => Q (0#32, ()) m2) m1
             else
               lkCps lkTcSetErrSpec (tc, 13#32, 0#64, 0#64, undef, ())
@@ -1094,10 +1100,10 @@ theorem lk_tc_level_list_equiv_wp (Γ : Env)
               exact ih (ta, tb, rem') m5 (Nat.lt_succ_self rem') trivial (by rw [sep_emp]; exact h5)
 
 theorem lk_tc_check_level_wp (Γ : Env)
-    (SGetUndef : Spec [i64, i64, i64, i64] [i64]) (hGetUndefM : SpecMono SGetUndef)
-    (hGetUndef : Γ.Has "lk_level_get_undef_param" SGetUndef)
+    (SChkLvl : Spec [i64, i64, i64, i64] [i64]) (hChkLvlM : SpecMono SChkLvl)
+    (hChkLvl : Γ.Has "lk_level_check_structural" SChkLvl)
     (hSetErr : Γ.Has "lk_tc_set_err" lkTcSetErrSpec) :
-    ∀ xs m Q X, lkTcCheckLevelSpec SGetUndef xs m Q X →
+    ∀ xs m Q X, lkTcCheckLevelSpec SChkLvl xs m Q X →
       Func.wp Γ lk_tc_check_level.body xs m Q X := by
   dsimp [lk_tc_check_level]; rintro ⟨tc, l, ⟨⟩⟩ m Q X ⟨lps, R0, hm0, hbr⟩
   unfold Func.wp lk_tc_check_level_body
@@ -1107,7 +1113,7 @@ theorem lk_tc_check_level_wp (Γ : Env)
     rcases hbr with ⟨st, rt, pool, R1, hm1, hGU⟩
     clear hm0 R0
     sym => fsteps_nogrp; ftactic =>
-      refine wp_call_m hGetUndef hGetUndefM hGU fun (undef, ()) _ h1 => ?_; dsimp only at h1
+      refine wp_call_m hChkLvl hChkLvlM hGU fun (undef, ()) _ h1 => ?_; dsimp only at h1
       by_cases hu0 : undef = 0#64
       · rw [ite_eq_left hu0] at h1; subst hu0; sym => fsteps
       · rw [ite_eq_right hu0] at h1
@@ -1116,12 +1122,22 @@ theorem lk_tc_check_level_wp (Γ : Env)
           sym => fsteps_nogrp; ftactic =>
             exact wp_call_m hSetErr lkTcSetErrSpec_mono h1 fun () _ h => by sym => fsteps
         · rw [ite_eq_right hu2] at h1
-          sym => fsteps_nogrp; ftactic =>
-            exact wp_call_m hSetErr lkTcSetErrSpec_mono h1 fun () _ h => by sym => fsteps
+          by_cases hu4 : undef = 4#64
+          · rw [ite_eq_left hu4] at h1; subst hu4
+            sym => fsteps_nogrp; ftactic =>
+              exact wp_call_m hSetErr lkTcSetErrSpec_mono h1 fun () _ h => by sym => fsteps
+          · rw [ite_eq_right hu4] at h1
+            by_cases hu6 : undef = 6#64
+            · rw [ite_eq_left hu6] at h1; subst hu6
+              sym => fsteps_nogrp; ftactic =>
+                exact wp_call_m hSetErr lkTcSetErrSpec_mono h1 fun () _ h => by sym => fsteps
+            · rw [ite_eq_right hu6] at h1
+              sym => fsteps_nogrp; ftactic =>
+                exact wp_call_m hSetErr lkTcSetErrSpec_mono h1 fun () _ h => by sym => fsteps
 
 /-! ## 3. `TypeChecker/State` Delta Unfolding & Structure Queries (`7` fns) -/
 
-@[expose] def lkTcIsDeltaSpec : Spec [i64, i64] [i64] :=
+@[expose] def lkTcIsDeltaSpec (SFind : Spec [i64, i64, i64, i64] [i64]) : Spec [i64, i64] [i64] :=
   fun (tc, e, ()) m Q _ =>
     lkCps lkExprGetAppFnSpec (e, ()) (fun (f, ()) =>
     lkCps lkObjTagSpec (f, ()) (fun (t, ()) m2 =>
@@ -1131,10 +1147,11 @@ theorem lk_tc_check_level_wp (Γ : Env)
           (cell64 tc st ⋆ cell64 (st + 16#64) env ⋆ R) m2 ∧
           if env = 0#64 then Q (0#64, ()) m2
           else
-            ∃ (pool : BitVec 64) (R1 : Mem 64 → Prop),
-              (cell64 tc st ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) env ⋆ R1) m2 ∧
+            ∃ (rt pool : BitVec 64) (R1 : Mem 64 → Prop),
+              (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+                cell64 (st + 16#64) env ⋆ R1) m2 ∧
               lkCps lkCtorGetSpec (f, 0#32, ()) (fun (nm, ()) =>
-              lkCps lkEnvFindSpec (pool, env, nm, ()) (fun (ci, ()) m4 =>
+              lkCps SFind (rt, pool, env, nm, ()) (fun (ci, ()) m4 =>
                 if ci = 0#64 then Q (0#64, ()) m4
                 else lkCps lkCinfoHasValueSpec (ci, 0#32, ()) (fun (hv, ()) m5 =>
                   if hv = 0#32 then Q (0#64, ()) m5
@@ -1144,13 +1161,14 @@ theorem lk_tc_check_level_wp (Γ : Env)
                       Q (if lu ≠ ln then 0#64 else ci, ()) m8))) m5) m4)) m2)) m
 
 @[expose] def lkTcUnfoldDefinitionCoreSpec
+    (SDelta : Spec [i64, i64] [i64])
     (SMapFind : Spec [i64, i64, i64, i64] [i64])
     (SInstLp : Spec [i64, i64, i64, i64, i64] [i64])
     (SMapIns : Spec [i64, i64, i64, i64, i64] [i32]) : Spec [i64, i64] [i64] :=
   fun (tc, e, ()) m Q _ =>
     lkCps lkObjTagSpec (e, ()) (fun (t, ()) m1 =>
       if t ≠ 4#32 then Q (0#64, ()) m1
-      else lkCps lkTcIsDeltaSpec (tc, e, ()) (fun (ci, ()) m2 =>
+      else lkCps SDelta (tc, e, ()) (fun (ci, ()) m2 =>
         if ci = 0#64 then Q (0#64, ()) m2
         else
           ∃ (st rt pool : BitVec 64) (R : Mem 64 → Prop),
@@ -1213,22 +1231,27 @@ theorem lk_tc_check_level_wp (Γ : Env)
                       cont raw n hd m6) m5) m4) m3)) m1
       else lkCps SUnfoldCore (tc, e, ()) Q m1) m
 
-@[expose] def lkTcHasEtaSpec : Spec [i64, i64] [i32] :=
+@[expose] def lkTcHasEtaSpec (SFind : Spec [i64, i64, i64, i64] [i64]) : Spec [i64, i64] [i32] :=
   fun (tc, dname, ()) m Q _ =>
     ∃ (st env : BitVec 64) (R : Mem 64 → Prop),
       (cell64 tc st ⋆ cell64 (st + 16#64) env ⋆ R) m ∧
-      if env = 0#64 then Q (0#32, ()) m
+      if env = 0#64 then
+        lkCps lkTcSetErrSpec (tc, 1#32, 0#64, 0#64, dname, ()) (fun () m1 => Q (2#32, ()) m1) m
       else
-        ∃ (pool : BitVec 64) (R1 : Mem 64 → Prop),
-          (cell64 tc st ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) env ⋆ R1) m ∧
-          lkCps lkEnvFindSpec (pool, env, dname, ()) (fun (ci, ()) m2 =>
-            if ci = 0#64 then Q (0#32, ()) m2
+        ∃ (rt pool : BitVec 64) (R1 : Mem 64 → Prop),
+          (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+            cell64 (st + 16#64) env ⋆ R1) m ∧
+          lkCps SFind (rt, pool, env, dname, ()) (fun (ci, ()) m2 =>
+            if ci = 0#64 then
+              lkCps lkTcSetErrSpec (tc, 1#32, 0#64, 0#64, dname, ())
+                (fun () m3 => Q (2#32, ()) m3) m2
             else lkCps (lkCinfoIsKindSpec 5#32) (ci, ()) (fun (isI, ()) m3 =>
               if isI = 0#32 then Q (0#32, ()) m3
               else lkCps lkCinfoValSpec (ci, ()) (fun (v, ()) =>
                 lkCps (lkScalarU8GetSpec 53) (v, ()) Q) m3) m2) m
 
-@[expose] def lkTcIsConstructorAppSpec : Spec [i64, i64] [i32] :=
+@[expose] def lkTcIsConstructorAppSpec (SFind : Spec [i64, i64, i64, i64] [i64]) :
+    Spec [i64, i64] [i32] :=
   fun (tc, e, ()) m Q _ =>
     lkCps lkExprGetAppFnSpec (e, ()) (fun (fn, ()) =>
     lkCps lkObjTagSpec (fn, ()) (fun (t, ()) m2 =>
@@ -1238,22 +1261,25 @@ theorem lk_tc_check_level_wp (Γ : Env)
           (cell64 tc st ⋆ cell64 (st + 16#64) env ⋆ R) m2 ∧
           if env = 0#64 then Q (0#32, ()) m2
           else
-            ∃ (pool : BitVec 64) (R1 : Mem 64 → Prop),
-              (cell64 tc st ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) env ⋆ R1) m2 ∧
+            ∃ (rt pool : BitVec 64) (R1 : Mem 64 → Prop),
+              (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+                cell64 (st + 16#64) env ⋆ R1) m2 ∧
               lkCps lkCtorGetSpec (fn, 0#32, ()) (fun (nm, ()) =>
-              lkCps lkEnvFindSpec (pool, env, nm, ()) (fun (ci, ()) m4 =>
+              lkCps SFind (rt, pool, env, nm, ()) (fun (ci, ()) m4 =>
                 if ci = 0#64 then Q (0#32, ()) m4
                 else lkCps (lkCinfoIsKindSpec 6#32) (ci, ()) Q m4)) m2)) m
 
-@[expose] def lkTcGetFirstCnstrSpec : Spec [i64, i64] [i64] :=
+@[expose] def lkTcGetFirstCnstrSpec (SFind : Spec [i64, i64, i64, i64] [i64]) :
+    Spec [i64, i64] [i64] :=
   fun (tc, dname, ()) m Q _ =>
     ∃ (st env : BitVec 64) (R : Mem 64 → Prop),
       (cell64 tc st ⋆ cell64 (st + 16#64) env ⋆ R) m ∧
       if env = 0#64 then Q (0#64, ()) m
       else
-        ∃ (pool : BitVec 64) (R1 : Mem 64 → Prop),
-          (cell64 tc st ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) env ⋆ R1) m ∧
-          lkCps lkEnvFindSpec (pool, env, dname, ()) (fun (ci, ()) m2 =>
+        ∃ (rt pool : BitVec 64) (R1 : Mem 64 → Prop),
+          (cell64 tc st ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+            cell64 (st + 16#64) env ⋆ R1) m ∧
+          lkCps SFind (rt, pool, env, dname, ()) (fun (ci, ()) m2 =>
             if ci = 0#64 then Q (0#64, ()) m2
             else lkCps (lkCinfoIsKindSpec 5#32) (ci, ()) (fun (isI, ()) m3 =>
               if isI = 0#32 then Q (0#64, ()) m3
@@ -1288,42 +1314,18 @@ theorem lk_tc_check_level_wp (Γ : Env)
 
 end
 
-private theorem lkTcIsDeltaSpec_mono : SpecMono lkTcIsDeltaSpec := by
-  rintro ⟨tc, e, ⟨⟩⟩ m Q1 Q2 _ _ h himp; dsimp only [lkTcIsDeltaSpec] at h ⊢
-  refine lkCps_mono lkExprGetAppFnSpec_mono h fun (f, ()) _ h1 =>
-    lkCps_mono lkObjTagSpec_mono h1 fun (t, ()) m2 h2 => ?_; dsimp only at h2 ⊢
-  by_cases ht : t ≠ 4#32
-  · rw [ite_eq_left ht] at h2 ⊢; exact himp _ _ h2
-  · rw [ite_eq_right ht] at h2 ⊢
-    rcases h2 with ⟨st, env, R, hm, hbr⟩; refine ⟨st, env, R, hm, ?_⟩
-    by_cases he : env = 0#64
-    · rw [ite_eq_left he] at hbr ⊢; exact himp _ _ hbr
-    · rw [ite_eq_right he] at hbr ⊢
-      rcases hbr with ⟨pool, R1, hm1, hf⟩; refine ⟨pool, R1, hm1, ?_⟩
-      refine lkCps_mono lkCtorGetSpec_mono hf fun (nm, ()) _ h3 =>
-        lkCps_mono lkEnvFindSpec_mono h3 fun (ci, ()) m4 h4 => ?_; dsimp only at h4 ⊢
-      by_cases hci : ci = 0#64
-      · rw [ite_eq_left hci] at h4 ⊢; exact himp _ _ h4
-      · rw [ite_eq_right hci] at h4 ⊢
-        refine lkCps_mono lkCinfoHasValueSpec_mono h4 fun (hv, ()) m5 h5 => ?_; dsimp only at h5 ⊢
-        by_cases hhv : hv = 0#32
-        · rw [ite_eq_left hhv] at h5 ⊢; exact himp _ _ h5
-        · rw [ite_eq_right hhv] at h5 ⊢
-          exact lkCps_mono lkCtorGetSpec_mono h5 fun (us, ()) _ h6 =>
-            lkCps_mono lkListLengthSpec_mono h6 fun (lu, ()) _ h7 =>
-              lkCps_mono lkCinfoNumLParamsSpec_mono h7 fun (ln, ()) _ h8 => himp _ _ h8
-
 public section
 
 theorem lk_tc_is_delta_wp (Γ : Env)
+    (SFind : Spec [i64, i64, i64, i64] [i64]) (hFindM : SpecMono SFind)
     (hFn : Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
-    (hFind : Γ.Has "lk_env_find" lkEnvFindSpec)
+    (hFind : Γ.Has "lk_env_find_rt" SFind)
     (hHV : Γ.Has "lk_cinfo_has_value" lkCinfoHasValueSpec)
     (hLen : Γ.Has "lk_list_length" lkListLengthSpec)
     (hNumLp : Γ.Has "lk_cinfo_num_lparams" lkCinfoNumLParamsSpec) :
-    ∀ xs m Q X, lkTcIsDeltaSpec xs m Q X → Func.wp Γ lk_tc_is_delta.body xs m Q X := by
+    ∀ xs m Q X, lkTcIsDeltaSpec SFind xs m Q X → Func.wp Γ lk_tc_is_delta.body xs m Q X := by
   dsimp [lk_tc_is_delta]; rintro ⟨tc, e, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lk_tc_is_delta_body; dsimp only [lkTcIsDeltaSpec] at hspec
   refine wp_call_m hFn lkExprGetAppFnSpec_mono hspec fun (f, ()) _ h1 => ?_
@@ -1335,10 +1337,10 @@ theorem lk_tc_is_delta_wp (Γ : Env)
     by_cases he : env = 0#64
     · rw [ite_eq_left he] at hbr; subst he; sym => fsteps
     · rw [ite_eq_right he] at hbr
-      rcases hbr with ⟨pool, R1, hm1, hf⟩; clear hm R
+      rcases hbr with ⟨rt, pool, R1, hm1, hf⟩; clear hm R
       sym => fsteps; ftactic =>
         refine wp_call_m hGet lkCtorGetSpec_mono hf fun (nm, ()) _ h3 => ?_
-        refine wp_call_m hFind lkEnvFindSpec_mono h3 fun (ci, ()) _ h4 => ?_; dsimp only at h4
+        refine wp_call_m hFind hFindM h3 fun (ci, ()) _ h4 => ?_; dsimp only at h4
         by_cases hci : ci = 0#64
         · rw [ite_eq_left hci] at h4; subst hci; sym => fsteps
         · rw [ite_eq_right hci] at h4
@@ -1359,11 +1361,12 @@ theorem lk_tc_is_delta_wp (Γ : Env)
                   have heq : lu = ln := Decidable.of_not_not hne; subst heq; sym => fsteps
 
 theorem lk_tc_unfold_definition_core_wp (Γ : Env)
+    (SDelta : Spec [i64, i64] [i64]) (hDeltaM : SpecMono SDelta)
     (SMapFind : Spec [i64, i64, i64, i64] [i64]) (hMapFindM : SpecMono SMapFind)
     (SInstLp : Spec [i64, i64, i64, i64, i64] [i64]) (hInstLpM : SpecMono SInstLp)
     (SMapIns : Spec [i64, i64, i64, i64, i64] [i32]) (hMapInsM : SpecMono SMapIns)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
-    (hDelta : Γ.Has "lk_tc_is_delta" lkTcIsDeltaSpec)
+    (hDelta : Γ.Has "lk_tc_is_delta" SDelta)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
     (hSync : Γ.Has "lk_tc_sync_env" lkTcSyncEnvSpec)
     (hMapFind : Γ.Has "lk_expr_map_find" SMapFind)
@@ -1374,7 +1377,7 @@ theorem lk_tc_unfold_definition_core_wp (Γ : Env)
     (hInstLp : Γ.Has "lk_expr_instantiate_lparams" SInstLp)
     (hMapIns : Γ.Has "lk_expr_map_insert" SMapIns)
     (hDec : Γ.Has "lk_dec" lkDecCoreSpec) :
-    ∀ xs m Q X, lkTcUnfoldDefinitionCoreSpec SMapFind SInstLp SMapIns xs m Q X →
+    ∀ xs m Q X, lkTcUnfoldDefinitionCoreSpec SDelta SMapFind SInstLp SMapIns xs m Q X →
       Func.wp Γ lk_tc_unfold_definition_core.body xs m Q X := by
   dsimp [lk_tc_unfold_definition_core]; rintro ⟨tc, e, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lk_tc_unfold_definition_core_body
@@ -1384,7 +1387,7 @@ theorem lk_tc_unfold_definition_core_wp (Γ : Env)
   · rw [ite_eq_left ht] at h1; sym => fsteps
   · rw [ite_eq_right ht] at h1; have ht4 : t = 4#32 := Decidable.of_not_not ht; subst ht4
     sym => fsteps_nogrp; ftactic =>
-      refine wp_call_m hDelta lkTcIsDeltaSpec_mono h1 fun (ci, ()) _ h2 => ?_; dsimp only at h2
+      refine wp_call_m hDelta hDeltaM h1 fun (ci, ()) _ h2 => ?_; dsimp only at h2
       by_cases hci : ci = 0#64
       · rw [ite_eq_left hci] at h2; subst hci; sym => fsteps
       · rw [ite_eq_right hci] at h2
@@ -1532,22 +1535,28 @@ theorem lk_tc_unfold_definition_wp (Γ : Env)
       exact wp_call_m hUCore hUCoreM h1 fun (r, ()) _ h => h
 
 theorem lk_tc_has_eta_wp (Γ : Env)
-    (hFind : Γ.Has "lk_env_find" lkEnvFindSpec)
+    (SFind : Spec [i64, i64, i64, i64] [i64]) (hFindM : SpecMono SFind)
+    (hFind : Γ.Has "lk_env_find_rt" SFind)
+    (hSetErr : Γ.Has "lk_tc_set_err" lkTcSetErrSpec)
     (hIsI : Γ.Has "lk_cinfo_is_induct" (lkCinfoIsKindSpec 5#32))
     (hVal : Γ.Has "lk_cinfo_val" lkCinfoValSpec)
     (hEta : Γ.Has "lk_induct_val_has_eta" (lkScalarU8GetSpec 53)) :
-    ∀ xs m Q X, lkTcHasEtaSpec xs m Q X →
+    ∀ xs m Q X, lkTcHasEtaSpec SFind xs m Q X →
       Func.wp Γ lk_tc_has_eta.body xs m Q X := by
   dsimp [lk_tc_has_eta]; rintro ⟨tc, dname, ⟨⟩⟩ m Q X ⟨st, env, R, hm, hbr⟩
   unfold Func.wp lk_tc_has_eta_body
   by_cases he : env = 0#64
-  · rw [ite_eq_left he] at hbr; subst he; sym => fsteps
+  · rw [ite_eq_left he] at hbr; subst he
+    sym => fsteps_nogrp; ftactic =>
+      exact wp_call_m hSetErr lkTcSetErrSpec_mono hbr fun () _ h => by sym => fsteps
   · rw [ite_eq_right he] at hbr
-    rcases hbr with ⟨pool, R1, hm1, hf⟩; clear hm R
+    rcases hbr with ⟨rt, pool, R1, hm1, hf⟩; clear hm R
     sym => fsteps; ftactic =>
-      refine wp_call_m hFind lkEnvFindSpec_mono hf fun (ci, ()) _ h1 => ?_; dsimp only at h1
+      refine wp_call_m hFind hFindM hf fun (ci, ()) _ h1 => ?_; dsimp only at h1
       by_cases hci : ci = 0#64
-      · rw [ite_eq_left hci] at h1; subst hci; sym => fsteps
+      · rw [ite_eq_left hci] at h1; subst hci
+        sym => fsteps_nogrp; ftactic =>
+          exact wp_call_m hSetErr lkTcSetErrSpec_mono h1 fun () _ h => by sym => fsteps
       · rw [ite_eq_right hci] at h1
         sym => fsteps_nogrp; ftactic =>
           refine wp_call_m hIsI (lkCinfoIsKindSpec_mono 5#32) h1 fun (isI, ()) _ h2 => ?_
@@ -1560,12 +1569,13 @@ theorem lk_tc_has_eta_wp (Γ : Env)
               apply wp_call_of_spec; apply hEta; exact h3
 
 theorem lk_tc_is_constructor_app_wp (Γ : Env)
+    (SFind : Spec [i64, i64, i64, i64] [i64]) (hFindM : SpecMono SFind)
     (hFn : Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec)
     (hTag : Γ.Has "lk_obj_tag" lkObjTagSpec)
     (hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec)
-    (hFind : Γ.Has "lk_env_find" lkEnvFindSpec)
+    (hFind : Γ.Has "lk_env_find_rt" SFind)
     (hIsC : Γ.Has "lk_cinfo_is_ctor" (lkCinfoIsKindSpec 6#32)) :
-    ∀ xs m Q X, lkTcIsConstructorAppSpec xs m Q X →
+    ∀ xs m Q X, lkTcIsConstructorAppSpec SFind xs m Q X →
       Func.wp Γ lk_tc_is_constructor_app.body xs m Q X := by
   dsimp [lk_tc_is_constructor_app]; rintro ⟨tc, e, ⟨⟩⟩ m Q X hspec
   unfold Func.wp lk_tc_is_constructor_app_body; dsimp only [lkTcIsConstructorAppSpec] at hspec
@@ -1578,31 +1588,32 @@ theorem lk_tc_is_constructor_app_wp (Γ : Env)
     by_cases he : env = 0#64
     · rw [ite_eq_left he] at hbr; subst he; sym => fsteps
     · rw [ite_eq_right he] at hbr
-      rcases hbr with ⟨pool, R1, hm1, hf⟩; clear hm R
+      rcases hbr with ⟨rt, pool, R1, hm1, hf⟩; clear hm R
       sym => fsteps; ftactic =>
         refine wp_call_m hGet lkCtorGetSpec_mono hf fun (nm, ()) _ h3 => ?_
-        refine wp_call_m hFind lkEnvFindSpec_mono h3 fun (ci, ()) _ h4 => ?_; dsimp only at h4
+        refine wp_call_m hFind hFindM h3 fun (ci, ()) _ h4 => ?_; dsimp only at h4
         by_cases hci : ci = 0#64
         · rw [ite_eq_left hci] at h4; subst hci; sym => fsteps
         · rw [ite_eq_right hci] at h4
           sym => fsteps_nogrp; ftactic => apply wp_call_of_spec; apply hIsC; exact h4
 
 theorem lk_tc_get_first_cnstr_wp (Γ : Env)
-    (hFind : Γ.Has "lk_env_find" lkEnvFindSpec)
+    (SFind : Spec [i64, i64, i64, i64] [i64]) (hFindM : SpecMono SFind)
+    (hFind : Γ.Has "lk_env_find_rt" SFind)
     (hIsI : Γ.Has "lk_cinfo_is_induct" (lkCinfoIsKindSpec 5#32))
     (hVal : Γ.Has "lk_cinfo_val" lkCinfoValSpec)
     (hCtors : Γ.Has "lk_induct_val_ctors" (lkFieldGetSpec 4))
     (hHead : Γ.Has "lk_list_head" lkListHeadSpec) :
-    ∀ xs m Q X, lkTcGetFirstCnstrSpec xs m Q X →
+    ∀ xs m Q X, lkTcGetFirstCnstrSpec SFind xs m Q X →
       Func.wp Γ lk_tc_get_first_cnstr.body xs m Q X := by
   dsimp [lk_tc_get_first_cnstr]; rintro ⟨tc, dname, ⟨⟩⟩ m Q X ⟨st, env, R, hm, hbr⟩
   unfold Func.wp lk_tc_get_first_cnstr_body
   by_cases he : env = 0#64
   · rw [ite_eq_left he] at hbr; subst he; sym => fsteps
   · rw [ite_eq_right he] at hbr
-    rcases hbr with ⟨pool, R1, hm1, hf⟩; clear hm R
+    rcases hbr with ⟨rt, pool, R1, hm1, hf⟩; clear hm R
     sym => fsteps; ftactic =>
-      refine wp_call_m hFind lkEnvFindSpec_mono hf fun (ci, ()) _ h1 => ?_; dsimp only at h1
+      refine wp_call_m hFind hFindM hf fun (ci, ()) _ h1 => ?_; dsimp only at h1
       by_cases hci : ci = 0#64
       · rw [ite_eq_left hci] at h1; subst hci; sym => fsteps
       · rw [ite_eq_right hci] at h1
@@ -1668,13 +1679,14 @@ theorem lk_tc_get_rec_rule_for_wp (Γ : Env)
 
 /-! ## 4. Closed `333`-Function Acyclic `ModuleOk` Certificate (`lkTcStateFullCertMod`) -/
 
-/-- `21` Core bridge functions linking `lkEnvCertMod` to `LocalCtx` + `WhnfLit` + `State`. -/
+/-- `25` Core bridge functions linking `lkEnvCertMod` to `LocalCtx` + `WhnfLit` + `State`. -/
 @[expose] def lkTcCoreBridge_fns : List Fn :=
   [ lk_mix_hash32, lk_nat_hash, lk_name_num_hash_part, lk_name_anon
   , lk_list_nil, lk_list_head, lk_list_tail
-  , lk_level_data, lk_level_hash, lk_level_has_mvar, lk_level_has_param
+  , lk_level_zero, lk_level_data, lk_level_hash, lk_level_has_mvar, lk_level_has_param
   , lk_name_mk_num
   , lk_expr_mk_data, lk_expr_mk_app_data
+  , lk_expr_has_fvar, lk_expr_has_loose_bvars, lk_expr_binder_info
   , lk_list_level_hash, lk_list_level_flags
   , lk_expr_mk_fvar, lk_expr_mk_const, lk_expr_mk_app
   , lk_expr_get_app_fn, lk_expr_get_app_num_args ]
@@ -1687,6 +1699,7 @@ theorem lk_tc_get_rec_rule_for_wp (Γ : Env)
   , ⟨"lk_list_nil", [], [i64], lkListNilSpec, false⟩
   , ⟨"lk_list_head", [i64], [i64], lkListHeadSpec, false⟩
   , ⟨"lk_list_tail", [i64], [i64], lkListTailSpec, false⟩
+  , ⟨"lk_level_zero", [], [i64], lkLevelZeroSpec, false⟩
   , ⟨"lk_level_data", [i64], [i64], lkLevelDataSpec, false⟩
   , ⟨"lk_level_hash", [i64], [i64], lkLevelHashSpec, false⟩
   , ⟨"lk_level_has_mvar", [i64], [i32], lkLevelHasMVarSpec, false⟩
@@ -1694,6 +1707,9 @@ theorem lk_tc_get_rec_rule_for_wp (Γ : Env)
   , ⟨"lk_name_mk_num", [i64, i64, i64], [i64], lkNameMkNumSpec, false⟩
   , ⟨"lk_expr_mk_data", [i32, i64, i32, i32], [i64], lkExprMkDataSpec, false⟩
   , ⟨"lk_expr_mk_app_data", [i64, i64], [i64], lkExprMkAppDataSpec, false⟩
+  , ⟨"lk_expr_has_fvar", [i64], [i32], lkExprHasFVarSpec, false⟩
+  , ⟨"lk_expr_has_loose_bvars", [i64], [i32], lkExprHasLooseBVarsSpec, false⟩
+  , ⟨"lk_expr_binder_info", [i64], [i32], lkExprBinderInfoSpec, false⟩
   , ⟨"lk_list_level_hash", [i64], [i64], lkListLevelHashSpec, false⟩
   , ⟨"lk_list_level_flags", [i64], [i32], lkListLevelFlagsSpec, false⟩
   , ⟨"lk_expr_mk_fvar", [i64, i64], [i64], lkExprMkFVarSpec, false⟩
@@ -1725,7 +1741,8 @@ theorem lk_tc_get_rec_rule_for_wp (Γ : Env)
   , ⟨"lk_mk_const_str1", [i64, i64, i64, i64], [i64], lkMkConstStr1Spec, false⟩
   , ⟨"lk_apply_rev_args", [i64, i64, i64, i64], [i64], lkApplyRevArgsSpec, false⟩ ]
 
-/-- All `30` closed acyclic `TypeChecker/State` functions (`9` `EngineProofs` + `21` new). -/
+/-- `26` closed acyclic `TypeChecker/State` functions (`9` `EngineProofs` + `17` here;
+the `4` `lk_env_find_rt` query functions are verified polymorphically in `LkTcStateFullWpCert`). -/
 @[expose] def lkTcStateClosed_fns : List Fn :=
   [ lk_tc_vec_next_cap, lk_tc_u64_vec_free, lk_tc_u64_vec_alloc
   , lk_tc_obj_vec_free, lk_tc_u64_vec_fill_fwd, lk_tc_u64_vec_fill_rev
@@ -1735,8 +1752,7 @@ theorem lk_tc_get_rec_rule_for_wp (Γ : Env)
   , lk_tc_is_eager_reduce, lk_tc_is_bool_true, lk_tc_is_quot_name
   , lk_tc_mk_dont_care, lk_tc_to_proj_idx, lk_tc_is_nat_zero
   , lk_tc_check_nat_size, lk_tc_get_count_arg
-  , lk_tc_is_delta, lk_tc_has_eta, lk_tc_is_constructor_app
-  , lk_tc_get_first_cnstr, lk_tc_get_rec_rule_for
+  , lk_tc_get_rec_rule_for
   , lk_tc_accel_dispatch_noop ]
 
 @[expose] def lkTcStateClosedSpecs : List SpecEntry :=
@@ -1764,15 +1780,11 @@ theorem lk_tc_get_rec_rule_for_wp (Γ : Env)
   , ⟨"lk_tc_is_nat_zero", [i64], [i32], lkTcIsNatZeroSpec, false⟩
   , ⟨"lk_tc_check_nat_size", [i64, i64], [i32], lkTcCheckNatSizeSpec, false⟩
   , ⟨"lk_tc_get_count_arg", [i64, i64], [i64], lkTcGetCountArgSpec, false⟩
-  , ⟨"lk_tc_is_delta", [i64, i64], [i64], lkTcIsDeltaSpec, false⟩
-  , ⟨"lk_tc_has_eta", [i64, i64], [i32], lkTcHasEtaSpec, false⟩
-  , ⟨"lk_tc_is_constructor_app", [i64, i64], [i32], lkTcIsConstructorAppSpec, false⟩
-  , ⟨"lk_tc_get_first_cnstr", [i64, i64], [i64], lkTcGetFirstCnstrSpec, false⟩
   , ⟨"lk_tc_get_rec_rule_for", [i64, i64, i64], [i64], lkTcGetRecRuleForSpec, false⟩
   , ⟨"lk_tc_accel_dispatch_noop", [i64, i64], [i64], lkTcAccelNoopSpec, false⟩ ]
 
-/-- Closed `333`-function acyclic module (`246` `lkEnvCertMod` + `21` Core bridge +
-`23` `lkLocalCtxCore_fns` + `13` helpers + `30` `State.lean` functions, `0` externs, `0` exits). -/
+/-- Closed `333`-function acyclic module (`246` `lkEnvCertMod` + `25` Core bridge +
+`23` `lkLocalCtxCore_fns` + `13` helpers + `26` `State.lean` functions, `0` externs, `0` exits). -/
 @[expose] def lkTcStateFullCertMod : LeanQbe.T.Module :=
   { fns := lkEnvCertMod.fns ++ lkTcCoreBridge_fns ++ lkLocalCtxCore_fns ++
       lkTcExtraHelpers_fns ++ lkTcStateClosed_fns
@@ -1827,6 +1839,7 @@ private theorem lkTcCoreBridgeSegCert :
   have hAlloc := hasR "lk_alloc_ctor" lkAllocCtorRegionSpec (by mspec lkEnvRuntimeSpecs)
   have hGet := hasR "lk_ctor_get" lkCtorGetSpec (by mspec lkEnvRuntimeSpecs)
   have hSet := hasR "lk_ctor_set" lkCtorSetSpec (by mspec lkEnvRuntimeSpecs)
+  have hGetU8 := hasR "lk_ctor_get_uint8" lkCtorGetU8Spec (by mspec lkEnvRuntimeSpecs)
   have hSetU64 := hasR "lk_ctor_set_uint64" lkCtorSetU64Spec (by mspec lkEnvRuntimeSpecs)
   have hED := hasR "lk_expr_data" lkExprDataSpec (by mspec lkEnvRuntimeSpecs)
   have hMix := hasR "lk_mix_hash" lkMixHashSpec (by mspec lkEnvRuntimeSpecs)
@@ -1849,6 +1862,7 @@ private theorem lkTcCoreBridgeSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_list_nil_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_list_head_wp Γ hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_list_tail_wp Γ hGet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_zero_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_data_wp Γ hED⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_hash_wp Γ hLD⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_has_mvar_wp Γ hLD⟩,
@@ -1856,6 +1870,9 @@ private theorem lkTcCoreBridgeSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_name_mk_num_wp Γ hNH hNumH hMix hAlloc hDec hSet hSetU64⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_data_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_app_data_wp Γ hMix32⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_has_fvar_wp Γ hED⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_has_loose_bvars_wp Γ hED⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_binder_info_wp Γ hTag hGetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_list_level_hash_wp Γ hGet hMix hLH⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_list_level_flags_wp Γ hGet hHM hHP⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_fvar_wp Γ hDec hAlloc hSet hSetU64 hMix hNH hMkData⟩,
@@ -2008,18 +2025,8 @@ private theorem lkTcStateClosedSegCert :
   have hDec := hasR "lk_dec" lkDecCoreSpec (by mspec lkEnvRuntimeSpecs)
   have hGet := hasR "lk_ctor_get" lkCtorGetSpec (by mspec lkEnvRuntimeSpecs)
   have hNameEq := hasR "lk_name_eq" Env.ProofsUpstreamBase.lkNameEqSpec (by mspec lkEnvRuntimeSpecs)
-  have hIndCtors := hasD "lk_induct_val_ctors" (lkFieldGetSpec 4) (by mspec lkEnvDeclFullSpecs)
   have hRuleCtor := hasD "lk_rec_rule_ctor" (lkFieldGetSpec 0) (by mspec lkEnvDeclFullSpecs)
   have hRecRules := hasD "lk_rec_val_rules" (lkFieldGetSpec 6) (by mspec lkEnvDeclFullSpecs)
-  have hCiVal := hasD "lk_cinfo_val" lkCinfoValSpec (by mspec lkEnvDeclFullSpecs)
-  have hLen := hasD "lk_list_length" lkListLengthSpec (by mspec lkEnvDeclFullSpecs)
-  have hNumLp := hasD "lk_cinfo_num_lparams" lkCinfoNumLParamsSpec (by mspec lkEnvDeclFullSpecs)
-  have hHasVal := hasD "lk_cinfo_has_value" lkCinfoHasValueSpec (by mspec lkEnvDeclFullSpecs)
-  have hIsCtor := hasD "lk_cinfo_is_ctor" (lkCinfoIsKindSpec 6#32) (by mspec lkEnvDeclFullSpecs)
-  have hIsInd := hasD "lk_cinfo_is_induct" (lkCinfoIsKindSpec 5#32) (by mspec lkEnvDeclFullSpecs)
-  have hHasEta := hasD "lk_induct_val_has_eta" (lkScalarU8GetSpec 53)
-    (by mspec lkEnvDeclFullSpecs)
-  have hFind := hasT "lk_env_find" lkEnvFindSpec (by mspec lkEnvTableFullSpecs)
   have hNil := hasB "lk_list_nil" lkListNilSpec (by mspec lkTcCoreBridgeSpecs)
   have hHead := hasB "lk_list_head" lkListHeadSpec (by mspec lkTcCoreBridgeSpecs)
   have hTail := hasB "lk_list_tail" lkListTailSpec (by mspec lkTcCoreBridgeSpecs)
@@ -2071,10 +2078,6 @@ private theorem lkTcStateClosedSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_tc_is_nat_zero_wp Γ hTag hGet hNatOp⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_tc_check_nat_size_wp Γ hSetE⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_tc_get_count_arg_wp Γ hSetE⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_tc_is_delta_wp Γ hAppFn hTag hGet hFind hHasVal hLen hNumLp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_tc_has_eta_wp Γ hFind hIsInd hCiVal hHasEta⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_tc_is_constructor_app_wp Γ hAppFn hTag hGet hFind hIsCtor⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_tc_get_first_cnstr_wp Γ hFind hIsInd hCiVal hIndCtors hHead⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_tc_get_rec_rule_for_wp Γ hAppFn hTag hGet hRecRules hHead hRuleCtor
       hNameEq hTail⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_tc_accel_dispatch_noop_wp Γ⟩, trivial⟩
@@ -2148,11 +2151,12 @@ theorem lkTcStateFullCertMod_allFns_wf : AllFns Fn.Wf lkTcStateFullCertMod.fns :
   have hBrWf : AllFns Fn.Wf lkTcCoreBridge_fns := by
     simp only [AllFns, lkTcCoreBridge_fns]
     exact ⟨lk_mix_hash32_wf, lk_nat_hash_wf, lk_name_num_hash_part_wf, lk_name_anon_wf,
-      lk_list_nil_wf, lk_list_head_wf, lk_list_tail_wf, lk_level_data_wf, lk_level_hash_wf,
-      lk_level_has_mvar_wf, lk_level_has_param_wf, lk_name_mk_num_wf, lk_expr_mk_data_wf,
-      lk_expr_mk_app_data_wf, lk_list_level_hash_wf, lk_list_level_flags_wf, lk_expr_mk_fvar_wf,
-      lk_expr_mk_const_wf, lk_expr_mk_app_wf, lk_expr_get_app_fn_wf, lk_expr_get_app_num_args_wf,
-      trivial⟩
+      lk_list_nil_wf, lk_list_head_wf, lk_list_tail_wf, lk_level_zero_wf, lk_level_data_wf,
+      lk_level_hash_wf, lk_level_has_mvar_wf, lk_level_has_param_wf, lk_name_mk_num_wf,
+      lk_expr_mk_data_wf, lk_expr_mk_app_data_wf, lk_expr_has_fvar_wf,
+      lk_expr_has_loose_bvars_wf, lk_expr_binder_info_wf, lk_list_level_hash_wf,
+      lk_list_level_flags_wf, lk_expr_mk_fvar_wf, lk_expr_mk_const_wf, lk_expr_mk_app_wf,
+      lk_expr_get_app_fn_wf, lk_expr_get_app_num_args_wf, trivial⟩
   have hLctxWf : AllFns Fn.Wf lkLocalCtxCore_fns := by
     have aux : ∀ {fs : List Fn}, (∀ f ∈ fs, f.Wf) → AllFns Fn.Wf fs := by
       intro fs h; induction fs with
@@ -2174,8 +2178,7 @@ theorem lkTcStateFullCertMod_allFns_wf : AllFns Fn.Wf lkTcStateFullCertMod.fns :
       lk_tc_init_wf, lk_tc_clear_err_wf, lk_tc_set_err_wf, lk_tc_has_err_wf, lk_tc_destroy_wf,
       lk_tc_sync_env_wf, lk_tc_mk_app_slice_wf, lk_tc_is_eager_reduce_wf, lk_tc_is_bool_true_wf,
       lk_tc_is_quot_name_wf, lk_tc_mk_dont_care_wf, lk_tc_to_proj_idx_wf, lk_tc_is_nat_zero_wf,
-      lk_tc_check_nat_size_wf, lk_tc_get_count_arg_wf, lk_tc_is_delta_wf,
-      lk_tc_has_eta_wf, lk_tc_is_constructor_app_wf, lk_tc_get_first_cnstr_wf,
+      lk_tc_check_nat_size_wf, lk_tc_get_count_arg_wf,
       lk_tc_get_rec_rule_for_wf, lk_tc_accel_dispatch_noop_wf, trivial⟩
   exact allFns_append (allFns_append (allFns_append
     (allFns_append lkEnvCertMod_allFns_wf hBrWf) hLctxWf) hHlpWf) hStWf
@@ -2215,21 +2218,21 @@ theorem lkTcStateFullCertMod_fn_count : lkTcStateFullCertMod.fns.length = 333 :=
     have hWhnf : lkEnvWhnfCert_fns.length = 10 := by
       simp only [lkEnvWhnfCert_fns, List.length_cons, List.length_nil]
     omega
-  have hBr : lkTcCoreBridge_fns.length = 21 := by
+  have hBr : lkTcCoreBridge_fns.length = 25 := by
     simp only [lkTcCoreBridge_fns, List.length_cons, List.length_nil]
   have hLctx : lkLocalCtxCore_fns.length = 23 := by
     simp only [lkLocalCtxCore_fns, lkLocalCtxCoreSrc_fns, List.length_cons, List.length_nil]
   have hHlp : lkTcExtraHelpers_fns.length = 13 := by
     simp only [lkTcExtraHelpers_fns, List.length_cons, List.length_nil]
-  have hSt : lkTcStateClosed_fns.length = 30 := by
+  have hSt : lkTcStateClosed_fns.length = 26 := by
     simp only [lkTcStateClosed_fns, List.length_cons, List.length_nil]
   simp only [lkTcStateFullCertMod, List.length_append]; omega
 
 /-! ## 5. Master `LkTcStateFullWpCert` & Concrete Non-Vacuity Witnesses -/
 
 /-- Master architecture-free FrameCalc WP certificate covering **100% (`35/35`)** of all
-zero-`callInd` `TypeChecker/State.lean` functions (`30` closed inside the `333`-function
-`ModuleOk` + `5` polymorphic WPs over lower-layer `Γ.Has` specs) plus `13` newly certified
+zero-`callInd` `TypeChecker/State.lean` functions (`26` closed inside the `333`-function
+`ModuleOk` + `9` polymorphic WPs over lower-layer `Γ.Has` specs) plus `13` newly certified
 `Core/ExprMap`, `LocalCtx`, and `Env/WhnfLit` helpers! -/
 structure LkTcStateFullWpCert : Prop where
   moduleOk : ModuleOk lkTcStateFullCertEnv lkTcStateFullCertMod
@@ -2246,12 +2249,35 @@ structure LkTcStateFullWpCert : Prop where
     Γ.Has "lk_tc_set_err" lkTcSetErrSpec → Γ.Has "lk_list_tail" lkListTailSpec →
     ∀ xs m Q X, lkTcLevelListEquivSpec S xs m Q X → Func.wp Γ lk_tc_level_list_equiv.body xs m Q X
   check_level_wp : ∀ (Γ : Env) (S : Spec [i64, i64, i64, i64] [i64]), SpecMono S →
-    Γ.Has "lk_level_get_undef_param" S → Γ.Has "lk_tc_set_err" lkTcSetErrSpec →
+    Γ.Has "lk_level_check_structural" S → Γ.Has "lk_tc_set_err" lkTcSetErrSpec →
     ∀ xs m Q X, lkTcCheckLevelSpec S xs m Q X → Func.wp Γ lk_tc_check_level.body xs m Q X
-  unfold_core_wp : ∀ (Γ : Env) (SF : Spec [i64, i64, i64, i64] [i64]), SpecMono SF →
+  is_delta_wp : ∀ (Γ : Env) (SF : Spec [i64, i64, i64, i64] [i64]), SpecMono SF →
+    Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec → Γ.Has "lk_obj_tag" lkObjTagSpec →
+    Γ.Has "lk_ctor_get" lkCtorGetSpec → Γ.Has "lk_env_find_rt" SF →
+    Γ.Has "lk_cinfo_has_value" lkCinfoHasValueSpec → Γ.Has "lk_list_length" lkListLengthSpec →
+    Γ.Has "lk_cinfo_num_lparams" lkCinfoNumLParamsSpec →
+    ∀ xs m Q X, lkTcIsDeltaSpec SF xs m Q X → Func.wp Γ lk_tc_is_delta.body xs m Q X
+  has_eta_wp : ∀ (Γ : Env) (SF : Spec [i64, i64, i64, i64] [i64]), SpecMono SF →
+    Γ.Has "lk_env_find_rt" SF → Γ.Has "lk_tc_set_err" lkTcSetErrSpec →
+    Γ.Has "lk_cinfo_is_induct" (lkCinfoIsKindSpec 5#32) → Γ.Has "lk_cinfo_val" lkCinfoValSpec →
+    Γ.Has "lk_induct_val_has_eta" (lkScalarU8GetSpec 53) →
+    ∀ xs m Q X, lkTcHasEtaSpec SF xs m Q X → Func.wp Γ lk_tc_has_eta.body xs m Q X
+  is_ctor_app_wp : ∀ (Γ : Env) (SF : Spec [i64, i64, i64, i64] [i64]), SpecMono SF →
+    Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec → Γ.Has "lk_obj_tag" lkObjTagSpec →
+    Γ.Has "lk_ctor_get" lkCtorGetSpec → Γ.Has "lk_env_find_rt" SF →
+    Γ.Has "lk_cinfo_is_ctor" (lkCinfoIsKindSpec 6#32) →
+    ∀ xs m Q X, lkTcIsConstructorAppSpec SF xs m Q X →
+      Func.wp Γ lk_tc_is_constructor_app.body xs m Q X
+  get_first_cnstr_wp : ∀ (Γ : Env) (SF : Spec [i64, i64, i64, i64] [i64]), SpecMono SF →
+    Γ.Has "lk_env_find_rt" SF → Γ.Has "lk_cinfo_is_induct" (lkCinfoIsKindSpec 5#32) →
+    Γ.Has "lk_cinfo_val" lkCinfoValSpec → Γ.Has "lk_induct_val_ctors" (lkFieldGetSpec 4) →
+    Γ.Has "lk_list_head" lkListHeadSpec →
+    ∀ xs m Q X, lkTcGetFirstCnstrSpec SF xs m Q X → Func.wp Γ lk_tc_get_first_cnstr.body xs m Q X
+  unfold_core_wp : ∀ (Γ : Env) (SD : Spec [i64, i64] [i64]), SpecMono SD →
+    ∀ (SF : Spec [i64, i64, i64, i64] [i64]), SpecMono SF →
     ∀ (SI : Spec [i64, i64, i64, i64, i64] [i64]), SpecMono SI →
     ∀ (SM : Spec [i64, i64, i64, i64, i64] [i32]), SpecMono SM →
-    Γ.Has "lk_obj_tag" lkObjTagSpec → Γ.Has "lk_tc_is_delta" lkTcIsDeltaSpec →
+    Γ.Has "lk_obj_tag" lkObjTagSpec → Γ.Has "lk_tc_is_delta" SD →
     Γ.Has "lk_ctor_get" lkCtorGetSpec → Γ.Has "lk_tc_sync_env" lkTcSyncEnvSpec →
     Γ.Has "lk_expr_map_find" SF →
     Γ.Has "lk_tc_set_err" lkTcSetErrSpec → Γ.Has "lk_inc" lkIncSpec →
@@ -2259,7 +2285,7 @@ structure LkTcStateFullWpCert : Prop where
     Γ.Has "lk_cinfo_lparams" (lkCinfoCValFieldSpec 1) →
     Γ.Has "lk_expr_instantiate_lparams" SI → Γ.Has "lk_expr_map_insert" SM →
     Γ.Has "lk_dec" lkDecCoreSpec →
-    ∀ xs m Q X, lkTcUnfoldDefinitionCoreSpec SF SI SM xs m Q X →
+    ∀ xs m Q X, lkTcUnfoldDefinitionCoreSpec SD SF SI SM xs m Q X →
       Func.wp Γ lk_tc_unfold_definition_core.body xs m Q X
   unfold_wp : ∀ (Γ : Env) (SU : Spec [i64, i64] [i64]), SpecMono SU →
     Γ.Has "lk_obj_tag" lkObjTagSpec → Γ.Has "lk_expr_get_app_fn" lkExprGetAppFnSpec →
@@ -2279,6 +2305,10 @@ theorem lkTcStateFullWpCert : LkTcStateFullWpCert where
   is_nat_succ_wp := lk_tc_is_nat_succ_wp
   level_list_equiv_wp := lk_tc_level_list_equiv_wp
   check_level_wp := lk_tc_check_level_wp
+  is_delta_wp := lk_tc_is_delta_wp
+  has_eta_wp := lk_tc_has_eta_wp
+  is_ctor_app_wp := lk_tc_is_constructor_app_wp
+  get_first_cnstr_wp := lk_tc_get_first_cnstr_wp
   unfold_core_wp := lk_tc_unfold_definition_core_wp
   unfold_wp := lk_tc_unfold_definition_wp
 
@@ -2335,7 +2365,7 @@ theorem nv_tc_sync_env_noop :
       dsimp only [lkTcStateFullCertSpecs]
       apply List.mem_append_right; mspec lkTcStateClosedSpecs)
   refine lk_tc_sync_env_wp lkTcStateFullCertEnv hClr (tc, ()) m0 _ _ ?_
-  refine ⟨st, 0#64, 0#64, 0#64, emp, ?_, by simp⟩
+  refine ⟨st, 0#64, 0#64, 0#64, emp, ?_, by simp [lkTcEnvVerTag]⟩
   simp only [↓reduceIte, sep_emp]; exact ⟨trivial, hm0⟩
 
 end

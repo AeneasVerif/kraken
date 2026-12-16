@@ -144,6 +144,6 @@ public theorem cec_fill_gate_lits_wp (Γ : Env) :
         · simp only [setWidth32_and_ffff]; rw [h1, ha_eq]; rfl
         · rw [h2, hb_eq]; rfl
       rw [← hset]
-      framecalc
+      fperm
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

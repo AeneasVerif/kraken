@@ -19,68 +19,67 @@ Meta-only compiler extractor reading real `Lean.Compiler.LCNF.Decl .pure` direct
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.LeanLCNF.Mono
 
-public meta section
+meta section
 open Lean Compiler LCNF
 open LeanQbe.T.LeanLCNF
 
-/-! ## 1. Numbering Monad & Type / Layout Conversion -/
+/-! ## 1. Numbering Ref, Shared Helpers & Type / Layout Conversion -/
 
-/-- Per-declaration `FVarId → Nat` numbering state. -/
-structure MXState where
-  ids  : Std.HashMap FVarId Nat := {}
-  next : Nat := 1
+/-- Per-declaration `FVarId ↦ Nat` numbering state held in an `IO.Ref` inside `CoreM`. -/
+private abbrev VarRef := IO.Ref (List (FVarId × Nat) × Nat)
 
-/-- Extraction monad over `CoreM`. -/
-abbrev MXM := StateT MXState CoreM
+@[noinline] private def failCore {α : Type} (msg : String) : CoreM α :=
+  throwError (MessageData.ofFormat msg)
+
+@[noinline] private def coreMapM {α β : Type} (f : α → CoreM β) : List α → CoreM (List β)
+  | [] => pure []
+  | x :: xs => do pure ((← f x) :: (← coreMapM f xs))
+
+private def lookupFVar (f : FVarId) : List (FVarId × Nat) → Option Nat
+  | [] => none
+  | (k, v) :: rest => if k == f then some v else lookupFVar f rest
 
 /-- Assign or look up the dense `1`-based `Nat` ID for an `FVarId`. -/
-def mxVar (f : FVarId) : MXM Nat := do
-  let s ← get
-  match s.ids[f]? with
+@[noinline] private def mxVar (st : VarRef) (f : FVarId) : CoreM Nat := do
+  let (ids, next) ← st.get
+  match lookupFVar f ids with
   | some n => pure n
   | none =>
-    set { s with ids := s.ids.insert f s.next, next := s.next + 1 }
-    pure s.next
-
-/-- Lift `CoreM` into `MXM`. -/
-def liftMX {α : Type} (act : CoreM α) : MXM α := StateT.lift act
+    st.set ((f, next) :: ids, next + 1)
+    pure next
 
 /-- Map a Lean `ImpureType` expression to `LcTy`. -/
-def mxImpureTy (e : Lean.Expr) : Except String LcTy :=
-  match e with
-  | ImpureType.object => pure .object
-  | ImpureType.tobject => pure .tobject
-  | ImpureType.tagged => pure .tagged
-  | ImpureType.erased => pure .erased
-  | ImpureType.void => pure .void
-  | ImpureType.uint8 => pure .uint8
-  | ImpureType.uint16 => pure .uint16
-  | ImpureType.uint32 => pure .uint32
-  | ImpureType.uint64 => pure .uint64
-  | ImpureType.usize => pure .usize
-  | ImpureType.float => pure .float
-  | _ => throw s!"LeanLCNF.Mono: unsupported impure type {e}"
+@[noinline] private def mxImpureTy (e : Lean.Expr) : CoreM LcTy := do
+  let tbl : List (Lean.Expr × LcTy) := [
+    (ImpureType.object, .object), (ImpureType.tobject, .tobject), (ImpureType.tagged, .tagged),
+    (ImpureType.erased, .erased), (ImpureType.void, .void), (ImpureType.uint8, .uint8),
+    (ImpureType.uint16, .uint16), (ImpureType.uint32, .uint32), (ImpureType.uint64, .uint64),
+    (ImpureType.usize, .usize), (ImpureType.float, .float)
+  ]
+  let rec go : List (Lean.Expr × LcTy) → Option LcTy
+    | [] => none
+    | (k, v) :: rest => if e == k then some v else go rest
+  match go tbl with
+  | some t => pure t
+  | none => failCore s!"LeanLCNF.Mono: unsupported impure type {e}"
 
-/-- Check whether a base-phase `Expr` type is erased (`lcErased` or type former). -/
-def mxIsIrrelevant (ty : Lean.Expr) : CoreM Bool :=
+@[noinline] private def mxIsIrrelevant (ty : Lean.Expr) : CoreM Bool :=
   return ty.isErased || Lean.Compiler.LCNF.isTypeFormerType ty
 
-/-- Convert any `.base` or `.mono` LCNF `Expr` type into its runtime `LcTy`. -/
-def mxMonoTy (ty : Lean.Expr) : CoreM LcTy := do
+@[noinline] private def mxMonoTy (ty : Lean.Expr) : CoreM LcTy := do
   if ty.isErased then return .erased
   let mty ← toMonoType ty
   if mty.isErased then return .erased
-  let ity ← toImpureType mty
-  match mxImpureTy ity with
-  | .ok t => pure t
-  | .error err => throwError err
+  mxImpureTy (← toImpureType mty)
 
-/-- Peel `arity` leading `.forallE` binders from a declaration/function type and convert to
-`LcTy`. -/
-def mxResultTy (ty : Lean.Expr) (arity : Nat) : CoreM LcTy := do
+@[noinline] private def mxResultTy (ty : Lean.Expr) (arity : Nat) : CoreM LcTy := do
   let mty ← toMonoType ty
   let rec peel (e : Lean.Expr) : Nat → Lean.Expr
     | 0 => e
@@ -91,8 +90,7 @@ def mxResultTy (ty : Lean.Expr) (arity : Nat) : CoreM LcTy := do
       | other => other
   mxMonoTy (peel mty arity)
 
-/-- Convert a `LitValue` to `LcLit`. -/
-def mxLit : LitValue → LcLit
+@[noinline] private def mxLit : LitValue → LcLit
   | .nat n => .nat n
   | .str s => .str s
   | .uint8 v => .scalar v.toNat
@@ -101,236 +99,218 @@ def mxLit : LitValue → LcLit
   | .uint64 v => .scalar v.toNat
   | .usize v => .scalar v.toNat
 
-/-- Convert a `CtorFieldInfo` into `LcFieldInfo` (rejecting >255-field spilled constructors). -/
-def mxFieldInfo (fi : CtorFieldInfo) : Except String LcFieldInfo := do
+@[noinline] private def mxFieldInfo (fi : CtorFieldInfo) : CoreM LcFieldInfo := do
   match fi with
   | .erased => pure .erased
   | .void => pure .void
   | .object i ty => pure (.object i (← mxImpureTy ty))
   | .usize i => pure (.usize i)
   | .scalar sz off ty => pure (.scalar sz off (← mxImpureTy ty))
-  | .spilled .. => throw "LeanLCNF.Mono: spilled (>255 field) constructor unsupported"
+  | .spilled .. => failCore "LeanLCNF.Mono: spilled (>255 field) constructor unsupported"
 
-/-- Resolve a constructor's runtime layout via `Lean.Compiler.LCNF.getCtorLayout`. -/
-def mxCtorLayout (ctorName : Name) : CoreM LcCtorLayout := do
+@[noinline] private def mxCtorLayout (ctorName : Name) : CoreM LcCtorLayout := do
   let layout ← getCtorLayout ctorName
   let ci := layout.ctorInfo
   let c : LcCtor := {
-    name := ci.name.toString
-    cidx := ci.cidx
-    size := ci.size
-    usize := ci.usize
-    ssize := ci.ssize
+    name := ci.name.toString, cidx := ci.cidx, size := ci.size,
+    usize := ci.usize, ssize := ci.ssize
   }
-  let fs ← match layout.fieldInfo.toList.mapM mxFieldInfo with
-    | .ok xs => pure xs
-    | .error err => throwError err
-  pure { ctor := c, fields := fs }
+  pure { ctor := c, fields := ← coreMapM mxFieldInfo layout.fieldInfo.toList }
+
+@[noinline] private def mxStructProj (typeName : Name) (idx : Nat) (pfx : String) :
+    CoreM (LcCtor × LcFieldInfo) := do
+  match (← getEnv).find? typeName with
+  | some (.inductInfo { ctors := [ctorName], .. }) =>
+    let layout ← mxCtorLayout ctorName
+    match layout.fields[idx]? with
+    | some fi => pure (layout.ctor, fi)
+    | none => failCore s!"LeanLCNF.Mono: {pfx}proj index {idx} OOB for {typeName}"
+  | _ => failCore s!"LeanLCNF.Mono: {pfx}proj on non-structure {typeName}"
+
+@[noinline] private def mxTrivialFieldArg (st : VarRef)
+    (args : Array (Lean.Compiler.LCNF.Arg .pure)) (idx : Nat) : CoreM (Option Nat) := do
+  match args[idx]? with
+  | some (.fvar fv) => pure (some (← mxVar st fv))
+  | _ => pure none
+
+@[noinline] private def mxFunLike {P C : Type} (st : VarRef)
+    (mkP : VarRef → Param .pure → CoreM P) (go : Code .pure → CoreM C)
+    (mk : Nat → List P → LcTy → C → C → C) (d : FunDecl .pure) (k : Code .pure) : CoreM C := do
+  pure (mk (← mxVar st d.fvarId) (← coreMapM (mkP st) d.params.toList)
+    (← mxResultTy d.type d.params.size) (← go d.value) (← go k))
+
+@[noinline] private def mxAltsGeneric {P C A : Type} (st : VarRef) (tag : String)
+    (mkP : VarRef → Param .pure → CoreM P) (go : Code .pure → CoreM C)
+    (mkAlt : LcCtorLayout → List P → C → A) (mkDflt : C → A)
+    (alts : Array (Alt .pure)) : CoreM (List A) :=
+  coreMapM (fun a => do
+    match a with
+    | .alt ctorName ps k _ =>
+      pure (mkAlt (← mxCtorLayout ctorName) (← coreMapM (mkP st) ps.toList) (← go k))
+    | .default k => pure (mkDflt (← go k))
+    | _ => failCore s!"LeanLCNF.Mono: unexpected impure ctorAlt in {tag} decl") alts.toList
+
+@[noinline] private def mxDeclGeneric {P C D : Type}
+    (mkP : VarRef → Param .pure → CoreM P) (go : VarRef → Code .pure → CoreM C)
+    (mkD : String → List P → LcTy → C → Bool → D) (d : Decl .pure) : CoreM (Option D) := do
+  match d.value with
+  | .extern _ => return none
+  | .code body =>
+    let st ← IO.mkRef ([], 1)
+    let ps ← coreMapM (mkP st) d.params.toList
+    let rTy ← mxResultTy d.type d.params.size
+    return some (mkD d.name.toString ps rTy (← go st body) d.inlineable)
 
 /-! ## 2. `Phase.mono` Extraction (`Decl .pure` at `.mono`) -/
 
-/-- Convert `Arg .pure` at `Phase.mono` to `LcArg`. -/
-def mxMonoArg (a : Lean.Compiler.LCNF.Arg .pure) : MXM LcArg := do
+@[noinline] private def mxMonoArg (st : VarRef) (a : Lean.Compiler.LCNF.Arg .pure) :
+    CoreM LcArg := do
   match a with
-  | .fvar f => pure (.var (← mxVar f))
+  | .fvar f => pure (.var (← mxVar st f))
   | .erased | .type .. => pure .erased
 
-/-- Convert `Param .pure` at `Phase.mono` to `LcParam`. -/
-def mxMonoParam (p : Param .pure) : MXM LcParam := do
-  pure { id := ← mxVar p.fvarId, ty := ← liftMX (mxMonoTy p.type), borrow := p.borrow }
+@[noinline] private def mxMonoParam (st : VarRef) (p : Param .pure) : CoreM LcParam := do
+  pure { id := ← mxVar st p.fvarId, ty := ← mxMonoTy p.type, borrow := p.borrow }
 
-/-- Convert `LetValue .pure` at `Phase.mono` to `LcMonoVal`. -/
-def mxMonoVal (v : LetValue .pure) : MXM LcMonoVal := do
+@[noinline] private def mxMonoVal (st : VarRef) (v : LetValue .pure) : CoreM LcMonoVal := do
   match v with
   | .lit l => pure (.lit (mxLit l))
   | .erased => pure .erased
   | .fvar f as =>
-    if as.isEmpty then
-      pure (.copy (← mxVar f))
-    else
-      pure (.fvar (← mxVar f) (← as.toList.mapM mxMonoArg))
+    if as.isEmpty then pure (.copy (← mxVar st f))
+    else pure (.fvar (← mxVar st f) (← coreMapM (mxMonoArg st) as.toList))
   | .proj typeName idx fvarId _ =>
-    let x ← mxVar fvarId
-    if let some info ← liftMX (hasTrivialImpureStructure? typeName) then
+    let x ← mxVar st fvarId
+    if let some info ← hasTrivialImpureStructure? typeName then
       if info.fieldIdx == idx then pure (.copy x) else pure .erased
     else
-      let env ← liftMX getEnv
-      match env.find? typeName with
-      | some (.inductInfo { ctors := [ctorName], .. }) =>
-        let layout ← liftMX (mxCtorLayout ctorName)
-        match layout.fields[idx]? with
-        | some fi => pure (.proj layout.ctor fi x)
-        | none => liftMX (throwError m!"LeanLCNF.Mono: proj index {idx} OOB for {typeName}")
-      | _ => liftMX (throwError m!"LeanLCNF.Mono: proj on non-structure {typeName}")
+      let (c, fi) ← mxStructProj typeName idx ""
+      pure (.proj c fi x)
   | .const declName _ args _ =>
-    let env ← liftMX getEnv
-    match env.find? declName with
+    match (← getEnv).find? declName with
     | some (.ctorInfo ctorVal) =>
-      if let some info ← liftMX (hasTrivialImpureStructure? ctorVal.induct) then
-        match args[ctorVal.numParams + info.fieldIdx]? with
-        | some (.fvar fv) => pure (.copy (← mxVar fv))
-        | _ => pure .erased
+      if let some info ← hasTrivialImpureStructure? ctorVal.induct then
+        match ← mxTrivialFieldArg st args (ctorVal.numParams + info.fieldIdx) with
+        | some v => pure (.copy v)
+        | none => pure .erased
       else
-        let layout ← liftMX (mxCtorLayout declName)
+        let layout ← mxCtorLayout declName
         let fieldArgs := (args.extract ctorVal.numParams args.size).toList
-        pure (.ctor layout (← fieldArgs.mapM mxMonoArg))
-    | _ =>
-      pure (.const declName.toString (← args.toList.mapM mxMonoArg))
-  | _ => liftMX (throwError "LeanLCNF.Mono: unexpected impure LetValue in .mono decl")
+        pure (.ctor layout (← coreMapM (mxMonoArg st) fieldArgs))
+    | _ => pure (.const declName.toString (← coreMapM (mxMonoArg st) args.toList))
+  | _ => failCore "LeanLCNF.Mono: unexpected impure LetValue in .mono decl"
 
-mutual
+private def mxMonoTrivBinds (x fieldIdx idx : Nat) (body : LcMonoCode) :
+    List LcParam → LcMonoCode
+  | [] => body
+  | p :: ps =>
+    let acc := mxMonoTrivBinds x fieldIdx (idx + 1) body ps
+    if idx == fieldIdx then .let_ p.id p.ty (.copy x) acc
+    else .let_ p.id .erased .erased acc
+
+@[noinline] private def mxMonoCases (st : VarRef) (go : Code .pure → CoreM LcMonoCode)
+    (cs : Cases .pure) : CoreM LcMonoCode := do
+  let x ← mxVar st cs.discr
+  if let some info ← hasTrivialImpureStructure? cs.typeName then
+    match cs.alts.toList with
+    | [.alt _ ps k _] =>
+      let mps ← coreMapM (mxMonoParam st) ps.toList
+      pure (mxMonoTrivBinds x info.fieldIdx 0 (← go k) mps)
+    | _ => failCore s!"LeanLCNF.Mono: malformed trivial-struct cases on {cs.typeName}"
+  else
+    let rTy ← mxMonoTy cs.resultType
+    let alts ← mxAltsGeneric st ".mono" mxMonoParam go LcMonoAlt.alt LcMonoAlt.dflt cs.alts
+    pure (.cases x rTy alts)
+
 /-- Convert `Code .pure` at `Phase.mono` to `LcMonoCode`. -/
-partial def mxMonoCode (c : Code .pure) : MXM LcMonoCode := do
+private partial def mxMonoCode (st : VarRef) (c : Code .pure) : CoreM LcMonoCode := do
   match c with
   | .let d k =>
-    let x ← mxVar d.fvarId
-    let ty ← liftMX (mxMonoTy d.type)
-    let v ← mxMonoVal d.value
-    pure (.let_ x ty v (← mxMonoCode k))
-  | .fun d k _ =>
-    let f ← mxVar d.fvarId
-    let ps ← d.params.toList.mapM mxMonoParam
-    let rTy ← liftMX (mxResultTy d.type d.params.size)
-    pure (.fun_ f ps rTy (← mxMonoCode d.value) (← mxMonoCode k))
-  | .jp d k =>
-    let j ← mxVar d.fvarId
-    let ps ← d.params.toList.mapM mxMonoParam
-    let rTy ← liftMX (mxResultTy d.type d.params.size)
-    pure (.jp j ps rTy (← mxMonoCode d.value) (← mxMonoCode k))
-  | .jmp j as =>
-    pure (.jmp (← mxVar j) (← as.toList.mapM mxMonoArg))
-  | .cases cs =>
-    let x ← mxVar cs.discr
-    if let some info ← liftMX (hasTrivialImpureStructure? cs.typeName) then
-      match cs.alts.toList with
-      | [.alt _ ps k _] =>
-        let mps ← ps.toList.mapM mxMonoParam
-        let body ← mxMonoCode k
-        let bindTriv := (List.range mps.length).zip mps |>.foldr
-          (fun (idx, p) acc =>
-            if idx == info.fieldIdx then .let_ p.id p.ty (.copy x) acc
-            else .let_ p.id .erased .erased acc)
-          body
-        pure bindTriv
-      | _ => liftMX (throwError m!"LeanLCNF.Mono: malformed trivial-struct cases on {cs.typeName}")
-    else
-      let rTy ← liftMX (mxMonoTy cs.resultType)
-      let alts ← cs.alts.toList.mapM mxMonoAlt
-      pure (.cases x rTy alts)
-  | .return f => pure (.ret (.var (← mxVar f)))
-  | .unreach ty => pure (.unreach (← liftMX (mxMonoTy ty)))
-  | _ => liftMX (throwError "LeanLCNF.Mono: unexpected impure Code in .mono decl")
+    pure (.let_ (← mxVar st d.fvarId) (← mxMonoTy d.type)
+      (← mxMonoVal st d.value) (← mxMonoCode st k))
+  | .fun d k _ => mxFunLike st mxMonoParam (mxMonoCode st) LcMonoCode.fun_ d k
+  | .jp d k => mxFunLike st mxMonoParam (mxMonoCode st) LcMonoCode.jp d k
+  | .jmp j as => pure (.jmp (← mxVar st j) (← coreMapM (mxMonoArg st) as.toList))
+  | .cases cs => mxMonoCases st (mxMonoCode st) cs
+  | .return f => pure (.ret (.var (← mxVar st f)))
+  | .unreach ty => pure (.unreach (← mxMonoTy ty))
+  | _ => failCore "LeanLCNF.Mono: unexpected impure Code in .mono decl"
 
-/-- Convert `Alt .pure` at `Phase.mono` to `LcMonoAlt`. -/
-partial def mxMonoAlt (a : Alt .pure) : MXM LcMonoAlt := do
-  match a with
-  | .alt ctorName ps k _ =>
-    let layout ← liftMX (mxCtorLayout ctorName)
-    let mps ← ps.toList.mapM mxMonoParam
-    pure (.alt layout mps (← mxMonoCode k))
-  | .default k => pure (.dflt (← mxMonoCode k))
-  | _ => liftMX (throwError "LeanLCNF.Mono: unexpected impure ctorAlt in .mono decl")
-end
-
-/-- Convert a real `Decl .pure` at `Phase.mono` with `.code` body to `LcMonoDecl`. -/
-def mxMonoDecl (d : Decl .pure) : CoreM (Option LcMonoDecl) := do
-  match d.value with
-  | .extern _ => return none
-  | .code body =>
-    let act : MXM LcMonoDecl := do
-      let ps ← d.params.toList.mapM mxMonoParam
-      let rTy ← liftMX (mxResultTy d.type d.params.size)
-      let code ← mxMonoCode body
-      pure { name := d.name.toString, params := ps, retTy := rTy, body := code,
-             inline := d.inlineable }
-    let (res, _) ← act.run {}
-    return some res
-
-mutual
-/-- Collect all `.const` callee names referenced in `LcMonoCode`. -/
-partial def mxMonoRefs : LcMonoCode → List String
-  | .let_ _ _ (.const g _) k => g :: mxMonoRefs k
-  | .let_ _ _ _ k => mxMonoRefs k
-  | .fun_ _ _ _ b k | .jp _ _ _ b k => mxMonoRefs b ++ mxMonoRefs k
-  | .cases _ _ alts => mxMonoAltsRefs alts
-  | .jmp _ _ | .ret _ | .unreach _ => []
-
-/-- Collect `.const` callee names across alternatives. -/
-partial def mxMonoAltsRefs : List LcMonoAlt → List String
-  | [] => []
-  | .alt _ _ b :: rest | .dflt b :: rest => mxMonoRefs b ++ mxMonoAltsRefs rest
-end
+private partial def mxMonoRefsGo (acc : List String) : LcMonoCode → List String
+  | .let_ _ _ (.const g _) k => mxMonoRefsGo (g :: acc) k
+  | .let_ _ _ _ k => mxMonoRefsGo acc k
+  | .fun_ _ _ _ b k | .jp _ _ _ b k => mxMonoRefsGo (mxMonoRefsGo acc b) k
+  | .cases _ _ alts =>
+    let rec goAlts (a : List String) : List LcMonoAlt → List String
+      | [] => a
+      | .alt _ _ b :: rest | .dflt b :: rest => goAlts (mxMonoRefsGo a b) rest
+    goAlts acc alts
+  | .jmp _ _ | .ret _ | .unreach _ => acc
 
 /-- Synthesize an `LcExtern` signature for an imported / extern callee `nm`. -/
-partial def mxExternSig (nm : Name) : CoreM LcExtern := do
+@[noinline] private partial def mxExternSig (nm : Name) : CoreM LcExtern := do
   if let some sig ← getImpureSignature? nm then
-    let ps ← sig.params.toList.mapM fun p => ofExcept (mxImpureTy p.type)
-    let rTy ← ofExcept (mxImpureTy sig.type)
-    return { name := nm.toString, params := ps, retTy := rTy }
+    let ps ← coreMapM (fun p => mxImpureTy p.type) sig.params.toList
+    return { name := nm.toString, params := ps, retTy := ← mxImpureTy sig.type }
   if let some md ← getDeclAt? nm .mono then
-    let ps ← md.params.toList.mapM fun p => mxMonoTy p.type
-    let rTy ← mxResultTy md.type md.params.size
-    return { name := nm.toString, params := ps, retTy := rTy }
+    let ps ← coreMapM (fun p => mxMonoTy p.type) md.params.toList
+    return { name := nm.toString, params := ps, retTy := ← mxResultTy md.type md.params.size }
   let mty ← getOtherDeclMonoType nm
   let rec splitArrows (e : Lean.Expr) (acc : List LcTy) : CoreM (List LcTy × LcTy) := do
     match e.headBeta with
-    | .forallE _ d b _ =>
-      let pt ← mxMonoTy d
-      splitArrows (b.instantiate1 anyExpr) (acc ++ [pt])
-    | other =>
-      return (acc, ← mxMonoTy other)
+    | .forallE _ d b _ => splitArrows (b.instantiate1 anyExpr) ((← mxMonoTy d) :: acc)
+    | other => return (acc.reverse, ← mxMonoTy other)
   let (ps, rTy) ← splitArrows mty []
   return { name := nm.toString, params := ps, retTy := rTy }
 
-/-- Read a transitively closed `LcMonoModule` from Lean 4's `.mono` phase
-(`getDeclAt? nm .mono`). -/
-partial def readLcMonoModule (modName : String) (roots : List Name) : CoreM LcMonoModule := do
-  let mut queue := roots
-  let mut seen : NameSet := {}
-  let mut decls : Array LcMonoDecl := #[]
-  let mut exts : Array LcExtern := #[]
-  let mut snaps : Array LcMonoSnap := #[]
-  while true do
-    match queue with
-    | [] => break
-    | nm :: rest =>
-      queue := rest
-      if seen.contains nm then continue
-      seen := seen.insert nm
-      let mut found : Option LcMonoDecl := none
-      if let some d ← getDeclAt? nm .mono then
-        if let some ld ← mxMonoDecl d then
-          found := some ld
-          let pp ← ppDecl' d .mono
-          snaps := snaps.push { name := nm.toString, pp := toString pp }
-      match found with
-      | some ld =>
-        decls := decls.push ld
-        for c in mxMonoRefs ld.body do
-          let cn := c.toName
-          if !seen.contains cn then queue := queue ++ [cn]
-      | none =>
-        exts := exts.push (← mxExternSig nm)
-  pure { name := modName, roots := roots.map (·.toString), decls := decls.toList,
-         externs := exts.toList, snaps := snaps.toList }
+private def nameMem (nm : Name) : List Name → Bool
+  | [] => false
+  | x :: xs => if x == nm then true else nameMem nm xs
+
+private def addUnseen (seen : List Name) (acc : List Name) : List String → List Name
+  | [] => acc
+  | c :: cs =>
+    let cn := c.toName
+    addUnseen seen (if nameMem cn seen then acc else acc ++ [cn]) cs
+
+/-- Shared transitive BFS reader over Lean 4's `.mono` or `.base` LCNF phase. -/
+private partial def readLcLoop {α : Type} (phase : Phase)
+    (extract : Decl phase.toPurity → CoreM (Option α)) (refsOf : α → List String)
+    (seen : List Name) (decls : List α) (exts : List LcExtern) (snaps : List LcMonoSnap) :
+    List Name → CoreM (List α × List LcExtern × List LcMonoSnap)
+  | [] => pure (decls.reverse, exts.reverse, snaps.reverse)
+  | nm :: rest => do
+    if nameMem nm seen then return ← readLcLoop phase extract refsOf seen decls exts snaps rest
+    let seen := nm :: seen
+    let (found, snaps) ←
+      if let some d ← getDeclAt? nm phase then
+        if let some ld ← extract d then
+          let pp ← ppDecl' d phase
+          pure (some ld, { name := nm.toString, pp := toString pp } :: snaps)
+        else pure (none, snaps)
+      else pure (none, snaps)
+    match found with
+    | some ld =>
+      readLcLoop phase extract refsOf seen (ld :: decls) exts snaps
+        (addUnseen seen rest (refsOf ld))
+    | none =>
+      readLcLoop phase extract refsOf seen decls ((← mxExternSig nm) :: exts) snaps rest
 
 /-! ## 3. `Phase.base` Extraction (`Decl .pure` at `.base`) -/
 
-/-- Convert `Arg .pure` at `Phase.base` to `LcBaseArg`. -/
-def mxBaseArg (a : Lean.Compiler.LCNF.Arg .pure) : MXM LcBaseArg := do
+@[noinline] private def mxBaseArg (st : VarRef) (a : Lean.Compiler.LCNF.Arg .pure) :
+    CoreM LcBaseArg := do
   match a with
   | .erased => pure .erased
   | .type .. => pure .type
-  | .fvar f => pure (.var (← mxVar f))
+  | .fvar f => pure (.var (← mxVar st f))
 
-/-- Convert `Param .pure` at `Phase.base` to `LcBaseParam`. -/
-def mxBaseParam (p : Param .pure) : MXM LcBaseParam := do
-  let irrel ← liftMX (mxIsIrrelevant p.type)
-  let ty ← if irrel then pure .erased else liftMX (mxMonoTy p.type)
-  pure { id := ← mxVar p.fvarId, ty := ty, isIrrelevant := irrel, borrow := p.borrow }
+@[noinline] private def mxBaseParam (st : VarRef) (p : Param .pure) : CoreM LcBaseParam := do
+  let irrel ← mxIsIrrelevant p.type
+  let ty ← if irrel then pure .erased else mxMonoTy p.type
+  pure { id := ← mxVar st p.fvarId, ty := ty, isIrrelevant := irrel, borrow := p.borrow }
 
-/-- Compute per-argument `isErased` mask from a target's mono type (`argsToMonoWithFnType`). -/
-def mxErasedMask (declName : Name) (numArgs : Nat) : CoreM (List Bool) := do
+@[noinline] private def mxErasedMask (declName : Name) (numArgs : Nat) : CoreM (List Bool) := do
   let some md ← getDeclAt? declName .mono | return List.replicate numArgs false
   let rec go (ty : Option Lean.Expr) : Nat → List Bool
     | 0 => []
@@ -340,442 +320,379 @@ def mxErasedMask (declName : Name) (numArgs : Nat) : CoreM (List Bool) := do
       | _ => false :: go none k
   return go (some md.type) numArgs
 
-/-- Convert `LetValue .pure` at `Phase.base` to `LcBaseVal`. -/
-def mxBaseVal (v : LetValue .pure) : MXM LcBaseVal := do
+@[noinline] private def mxTrivialBaseInfo? (typeName : Name) : CoreM (Option Nat) := do
+  if let some info ← hasTrivialStructure? typeName then return some info.fieldIdx
+  if let some info ← hasTrivialImpureStructure? typeName then return some info.fieldIdx
+  return none
+
+@[noinline] private def mxBaseConstVal (st : VarRef) (declName : Name)
+    (args : Array (Lean.Compiler.LCNF.Arg .pure)) : CoreM LcBaseVal := do
+  if declName == ``Nat.zero then pure .natZero
+  else if declName == ``Nat.succ then
+    match args.toList with
+    | [a] => pure (.natSucc (← mxBaseArg st a))
+    | _ => failCore "LeanLCNF.Mono: malformed Nat.succ arity in .base"
+  else if declName == ``Decidable.isFalse || declName == ``Decidable.isTrue then
+    match args.toList with
+    | [p, h] =>
+      pure (.decidableCtor (declName == ``Decidable.isTrue)
+        (← mxBaseArg st p) (← mxBaseArg st h))
+    | _ => failCore s!"LeanLCNF.Mono: malformed {declName} arity in .base"
+  else if declName == ``Quot.mk then
+    match args.toList with
+    | [a1, a2, a3] =>
+      pure (.quotMk (← mxBaseArg st a1) (← mxBaseArg st a2) (← mxBaseArg st a3))
+    | _ => failCore "LeanLCNF.Mono: malformed Quot.mk arity in .base"
+  else
+    match (← getEnv).find? declName with
+    | some (.ctorInfo ctorVal) =>
+      if let some fIdx ← mxTrivialBaseInfo? ctorVal.induct then
+        match ← mxTrivialFieldArg st args (ctorVal.numParams + fIdx) with
+        | some v => pure (.copy v)
+        | none => pure .erased
+      else
+        let layout ← mxCtorLayout declName
+        pure (.ctor layout ctorVal.numParams (← coreMapM (mxBaseArg st) args.toList))
+    | _ =>
+      let mask ← mxErasedMask declName args.size
+      pure (.const declName.toString mask (← coreMapM (mxBaseArg st) args.toList))
+
+@[noinline] private def mxBaseVal (st : VarRef) (v : LetValue .pure) : CoreM LcBaseVal := do
   match v with
   | .lit l => pure (.lit (mxLit l))
   | .erased => pure .erased
   | .fvar f as =>
-    if as.isEmpty then pure (.copy (← mxVar f))
-    else pure (.fvar (← mxVar f) (← as.toList.mapM mxBaseArg))
+    if as.isEmpty then pure (.copy (← mxVar st f))
+    else pure (.fvar (← mxVar st f) (← coreMapM (mxBaseArg st) as.toList))
   | .proj typeName idx fvarId _ =>
-    let x ← mxVar fvarId
-    if let some info ← liftMX (hasTrivialStructure? typeName) then
-      if info.fieldIdx == idx then pure (.copy x) else pure .erased
-    else if let some info ← liftMX (hasTrivialImpureStructure? typeName) then
-      if info.fieldIdx == idx then pure (.copy x) else pure .erased
+    let x ← mxVar st fvarId
+    if let some fIdx ← mxTrivialBaseInfo? typeName then
+      if fIdx == idx then pure (.copy x) else pure .erased
     else
-      let env ← liftMX getEnv
-      match env.find? typeName with
-      | some (.inductInfo { ctors := [ctorName], .. }) =>
-        let layout ← liftMX (mxCtorLayout ctorName)
-        match layout.fields[idx]? with
-        | some fi => pure (.proj layout.ctor fi x)
-        | none => liftMX (throwError m!"LeanLCNF.Mono: base proj index {idx} OOB for {typeName}")
-      | _ => liftMX (throwError m!"LeanLCNF.Mono: base proj on non-structure {typeName}")
-  | .const declName _ args _ =>
-    if declName == ``Nat.zero then
-      pure .natZero
-    else if declName == ``Nat.succ then
-      match args.toList with
-      | [a] => pure (.natSucc (← mxBaseArg a))
-      | _ => liftMX (throwError "LeanLCNF.Mono: malformed Nat.succ arity in .base")
-    else if declName == ``Decidable.isFalse then
-      match args.toList with
-      | [p, h] => pure (.decidableCtor false (← mxBaseArg p) (← mxBaseArg h))
-      | _ => liftMX (throwError "LeanLCNF.Mono: malformed Decidable.isFalse arity in .base")
-    else if declName == ``Decidable.isTrue then
-      match args.toList with
-      | [p, h] => pure (.decidableCtor true (← mxBaseArg p) (← mxBaseArg h))
-      | _ => liftMX (throwError "LeanLCNF.Mono: malformed Decidable.isTrue arity in .base")
-    else if declName == ``Quot.mk then
-      match args.toList with
-      | [a1, a2, a3] => pure (.quotMk (← mxBaseArg a1) (← mxBaseArg a2) (← mxBaseArg a3))
-      | _ => liftMX (throwError "LeanLCNF.Mono: malformed Quot.mk arity in .base")
-    else
-      let env ← liftMX getEnv
-      match env.find? declName with
-      | some (.ctorInfo ctorVal) =>
-        if let some info ← liftMX (hasTrivialStructure? ctorVal.induct) then
-          match args[ctorVal.numParams + info.fieldIdx]? with
-          | some (.fvar fv) => pure (.copy (← mxVar fv))
-          | _ => pure .erased
-        else if let some info ← liftMX (hasTrivialImpureStructure? ctorVal.induct) then
-          match args[ctorVal.numParams + info.fieldIdx]? with
-          | some (.fvar fv) => pure (.copy (← mxVar fv))
-          | _ => pure .erased
-        else
-          let layout ← liftMX (mxCtorLayout declName)
-          pure (.ctor layout ctorVal.numParams (← args.toList.mapM mxBaseArg))
-      | _ =>
-        let mask ← liftMX (mxErasedMask declName args.size)
-        pure (.const declName.toString mask (← args.toList.mapM mxBaseArg))
-  | _ => liftMX (throwError "LeanLCNF.Mono: unexpected impure LetValue in .base decl")
+      let (c, fi) ← mxStructProj typeName idx "base "
+      pure (.proj c fi x)
+  | .const declName _ args _ => mxBaseConstVal st declName args
+  | _ => failCore "LeanLCNF.Mono: unexpected impure LetValue in .base decl"
 
-mutual
+private def mxBaseTrivBinds (x fieldIdx idx : Nat) (body : LcBaseCode) :
+    List LcBaseParam → LcBaseCode
+  | [] => body
+  | p :: ps =>
+    let acc := mxBaseTrivBinds x fieldIdx (idx + 1) body ps
+    if idx == fieldIdx then .let_ p.id p.ty p.isIrrelevant (.copy x) acc
+    else .let_ p.id .erased true .erased acc
+
+@[noinline] private def mxBaseNatCases (st : VarRef) (go : Code .pure → CoreM LcBaseCode)
+    (x : Nat) (rTy : LcTy) (alts : List (Alt .pure)) : CoreM LcBaseCode := do
+  let (zCode, spRaw, sCode, swap) ← match alts with
+    | [.alt c1 _ k1 _, .alt _ ps2 k2 _] =>
+      if c1 == ``Nat.zero && ps2.size == 1 then pure (k1, ps2[0]!, k2, false)
+      else failCore "LeanLCNF.Mono: unsupported Nat cases alt order in .base"
+    | [.alt c1 ps1 k1 _, .default k2] =>
+      if c1 == ``Nat.succ && ps1.size == 1 then pure (k2, ps1[0]!, k1, true)
+      else failCore "LeanLCNF.Mono: unsupported Nat default cases in .base"
+    | _ => failCore "LeanLCNF.Mono: unsupported Nat cases shape in .base"
+  if swap then
+    let sp ← mxBaseParam st spRaw
+    let sb ← go sCode
+    pure (.cases (.natCases x rTy (← go zCode) sp sb))
+  else
+    pure (.cases (.natCases x rTy (← go zCode) (← mxBaseParam st spRaw) (← go sCode)))
+
+@[noinline] private def mxBaseDecCases (st : VarRef) (go : Code .pure → CoreM LcBaseCode)
+    (x : Nat) (rTy : LcTy) (alts : List (Alt .pure)) : CoreM LcBaseCode := do
+  let (p1, k1, p2, k2, flip) ← match alts with
+    | [.alt c1 ps1 k1 _, .alt _ ps2 k2 _] =>
+      if ps1.size == 1 && ps2.size == 1 &&
+          (c1 == ``Decidable.isFalse || c1 == ``Decidable.isTrue) then
+        pure (ps1[0]!, k1, ps2[0]!, k2, c1 == ``Decidable.isTrue)
+      else failCore "LeanLCNF.Mono: unsupported Decidable cases shape in .base"
+    | _ => failCore "LeanLCNF.Mono: unsupported Decidable cases count in .base"
+  let bp1 ← mxBaseParam st p1
+  let bk1 ← go k1
+  let bp2 ← mxBaseParam st p2
+  let bk2 ← go k2
+  pure (.cases (if flip then .decidableCases x rTy bp2 bk2 bp1 bk1
+                else .decidableCases x rTy bp1 bk1 bp2 bk2))
+
+@[noinline] private def mxBaseCases (st : VarRef) (go : Code .pure → CoreM LcBaseCode)
+    (cs : Cases .pure) : CoreM LcBaseCode := do
+  let x ← mxVar st cs.discr
+  let rTy ← mxMonoTy cs.resultType
+  if cs.typeName == ``Nat then mxBaseNatCases st go x rTy cs.alts.toList
+  else if cs.typeName == ``Decidable then mxBaseDecCases st go x rTy cs.alts.toList
+  else if let some info ← hasTrivialStructure? cs.typeName then
+    match cs.alts.toList with
+    | [.alt _ ps k _] =>
+      let bps ← coreMapM (mxBaseParam st) ps.toList
+      pure (mxBaseTrivBinds x info.fieldIdx 0 (← go k) bps)
+    | _ => failCore s!"LeanLCNF.Mono: malformed base trivial cases on {cs.typeName}"
+  else
+    let alts ← mxAltsGeneric st ".base" mxBaseParam go LcBaseAlt.alt LcBaseAlt.dflt cs.alts
+    pure (.cases (.data x rTy alts))
+
 /-- Convert `Code .pure` at `Phase.base` to `LcBaseCode`. -/
-partial def mxBaseCode (c : Code .pure) : MXM LcBaseCode := do
+private partial def mxBaseCode (st : VarRef) (c : Code .pure) : CoreM LcBaseCode := do
   match c with
   | .let d k =>
-    let x ← mxVar d.fvarId
-    let irrel ← liftMX (mxIsIrrelevant d.type)
-    let ty ← if irrel then pure .erased else liftMX (mxMonoTy d.type)
-    let v ← mxBaseVal d.value
-    pure (.let_ x ty irrel v (← mxBaseCode k))
-  | .fun d k _ =>
-    let f ← mxVar d.fvarId
-    let ps ← d.params.toList.mapM mxBaseParam
-    let rTy ← liftMX (mxResultTy d.type d.params.size)
-    pure (.fun_ f ps rTy (← mxBaseCode d.value) (← mxBaseCode k))
-  | .jp d k =>
-    let j ← mxVar d.fvarId
-    let ps ← d.params.toList.mapM mxBaseParam
-    let rTy ← liftMX (mxResultTy d.type d.params.size)
-    pure (.jp j ps rTy (← mxBaseCode d.value) (← mxBaseCode k))
-  | .jmp j as =>
-    pure (.jmp (← mxVar j) (← as.toList.mapM mxBaseArg))
-  | .cases cs =>
-    let x ← mxVar cs.discr
-    let rTy ← liftMX (mxMonoTy cs.resultType)
-    if cs.typeName == ``Nat then
-      match cs.alts.toList with
-      | [.alt c1 _ k1 _, .alt _ ps2 k2 _] =>
-        if c1 == ``Nat.zero && ps2.size == 1 then
-          let zb ← mxBaseCode k1
-          let sp ← mxBaseParam ps2[0]!
-          let sb ← mxBaseCode k2
-          pure (.cases (.natCases x rTy zb sp sb))
-        else
-          liftMX (throwError "LeanLCNF.Mono: unsupported Nat cases alt order in .base")
-      | [.alt c1 ps1 k1 _, .default k2] =>
-        if c1 == ``Nat.succ && ps1.size == 1 then
-          let sp ← mxBaseParam ps1[0]!
-          let sb ← mxBaseCode k1
-          let zb ← mxBaseCode k2
-          pure (.cases (.natCases x rTy zb sp sb))
-        else
-          liftMX (throwError "LeanLCNF.Mono: unsupported Nat default cases in .base")
-      | _ => liftMX (throwError "LeanLCNF.Mono: unsupported Nat cases shape in .base")
-    else if cs.typeName == ``Decidable then
-      match cs.alts.toList with
-      | [.alt c1 ps1 k1 _, .alt _ ps2 k2 _] =>
-        if c1 == ``Decidable.isFalse && ps1.size == 1 && ps2.size == 1 then
-          let fp ← mxBaseParam ps1[0]!
-          let fb ← mxBaseCode k1
-          let tp ← mxBaseParam ps2[0]!
-          let tb ← mxBaseCode k2
-          pure (.cases (.decidableCases x rTy fp fb tp tb))
-        else if c1 == ``Decidable.isTrue && ps1.size == 1 && ps2.size == 1 then
-          let tp ← mxBaseParam ps1[0]!
-          let tb ← mxBaseCode k1
-          let fp ← mxBaseParam ps2[0]!
-          let fb ← mxBaseCode k2
-          pure (.cases (.decidableCases x rTy fp fb tp tb))
-        else
-          liftMX (throwError "LeanLCNF.Mono: unsupported Decidable cases shape in .base")
-      | _ => liftMX (throwError "LeanLCNF.Mono: unsupported Decidable cases count in .base")
-    else if let some info ← liftMX (hasTrivialStructure? cs.typeName) then
-      match cs.alts.toList with
-      | [.alt _ ps k _] =>
-        let bps ← ps.toList.mapM mxBaseParam
-        let body ← mxBaseCode k
-        pure <| (List.range bps.length).zip bps |>.foldr
-          (fun (idx, p) acc =>
-            if idx == info.fieldIdx then .let_ p.id p.ty p.isIrrelevant (.copy x) acc
-            else .let_ p.id .erased true .erased acc)
-          body
-      | _ => liftMX (throwError m!"LeanLCNF.Mono: malformed base trivial cases on {cs.typeName}")
-    else
-      let alts ← cs.alts.toList.mapM mxBaseAlt
-      pure (.cases (.data x rTy alts))
-  | .return f => pure (.ret (.var (← mxVar f)))
-  | .unreach ty => pure (.unreach (← liftMX (mxMonoTy ty)))
-  | _ => liftMX (throwError "LeanLCNF.Mono: unexpected impure Code in .base decl")
+    let x ← mxVar st d.fvarId
+    let irrel ← mxIsIrrelevant d.type
+    let ty ← if irrel then pure .erased else mxMonoTy d.type
+    pure (.let_ x ty irrel (← mxBaseVal st d.value) (← mxBaseCode st k))
+  | .fun d k _ => mxFunLike st mxBaseParam (mxBaseCode st) LcBaseCode.fun_ d k
+  | .jp d k => mxFunLike st mxBaseParam (mxBaseCode st) LcBaseCode.jp d k
+  | .jmp j as => pure (.jmp (← mxVar st j) (← coreMapM (mxBaseArg st) as.toList))
+  | .cases cs => mxBaseCases st (mxBaseCode st) cs
+  | .return f => pure (.ret (.var (← mxVar st f)))
+  | .unreach ty => pure (.unreach (← mxMonoTy ty))
+  | _ => failCore "LeanLCNF.Mono: unexpected impure Code in .base decl"
 
-/-- Convert `Alt .pure` at `Phase.base` to `LcBaseAlt`. -/
-partial def mxBaseAlt (a : Alt .pure) : MXM LcBaseAlt := do
-  match a with
-  | .alt ctorName ps k _ =>
-    let layout ← liftMX (mxCtorLayout ctorName)
-    let bps ← ps.toList.mapM mxBaseParam
-    pure (.alt layout bps (← mxBaseCode k))
-  | .default k => pure (.dflt (← mxBaseCode k))
-  | _ => liftMX (throwError "LeanLCNF.Mono: unexpected impure ctorAlt in .base decl")
-end
-
-/-- Convert a real `Decl .pure` at `Phase.base` with `.code` body to `LcBaseDecl`. -/
-def mxBaseDecl (d : Decl .pure) : CoreM (Option LcBaseDecl) := do
-  match d.value with
-  | .extern _ => return none
-  | .code body =>
-    let act : MXM LcBaseDecl := do
-      let ps ← d.params.toList.mapM mxBaseParam
-      let rTy ← liftMX (mxResultTy d.type d.params.size)
-      let code ← mxBaseCode body
-      pure { name := d.name.toString, params := ps, retTy := rTy, body := code,
-             inline := d.inlineable }
-    let (res, _) ← act.run {}
-    return some res
-
-mutual
-/-- Collect all `.const` callee names referenced in `LcBaseCode`. -/
-partial def mxBaseRefs : LcBaseCode → List String
-  | .let_ _ _ _ (.const g _ _) k => g :: mxBaseRefs k
-  | .let_ _ _ _ _ k => mxBaseRefs k
-  | .fun_ _ _ _ b k | .jp _ _ _ b k => mxBaseRefs b ++ mxBaseRefs k
-  | .cases (.data _ _ alts) => mxBaseAltsRefs alts
-  | .cases (.natCases _ _ zb _ sb) => mxBaseRefs zb ++ mxBaseRefs sb
-  | .cases (.decidableCases _ _ _ fb _ tb) => mxBaseRefs fb ++ mxBaseRefs tb
-  | .jmp _ _ | .ret _ | .unreach _ => []
-
-/-- Collect `.const` callee names across base alternatives. -/
-partial def mxBaseAltsRefs : List LcBaseAlt → List String
-  | [] => []
-  | .alt _ _ b :: rest | .dflt b :: rest => mxBaseRefs b ++ mxBaseAltsRefs rest
-end
-
-/-- Read a transitively closed `LcBaseModule` from Lean 4's `.base` phase
-(`getDeclAt? nm .base`). -/
-partial def readLcBaseModule (modName : String) (roots : List Name) : CoreM LcBaseModule := do
-  let mut queue := roots
-  let mut seen : NameSet := {}
-  let mut decls : Array LcBaseDecl := #[]
-  let mut exts : Array LcExtern := #[]
-  let mut snaps : Array LcMonoSnap := #[]
-  while true do
-    match queue with
-    | [] => break
-    | nm :: rest =>
-      queue := rest
-      if seen.contains nm then continue
-      seen := seen.insert nm
-      let mut found : Option LcBaseDecl := none
-      if let some d ← getDeclAt? nm .base then
-        if let some ld ← mxBaseDecl d then
-          found := some ld
-          let pp ← ppDecl' d .base
-          snaps := snaps.push { name := nm.toString, pp := toString pp }
-      match found with
-      | some ld =>
-        decls := decls.push ld
-        for c in mxBaseRefs ld.body do
-          let cn := c.toName
-          if !seen.contains cn then queue := queue ++ [cn]
-      | none =>
-        exts := exts.push (← mxExternSig nm)
-  pure { name := modName, roots := roots.map (·.toString), decls := decls.toList,
-         externs := exts.toList, snaps := snaps.toList }
+private partial def mxBaseRefsGo (acc : List String) : LcBaseCode → List String
+  | .let_ _ _ _ (.const g _ _) k => mxBaseRefsGo (g :: acc) k
+  | .let_ _ _ _ _ k => mxBaseRefsGo acc k
+  | .fun_ _ _ _ b k | .jp _ _ _ b k => mxBaseRefsGo (mxBaseRefsGo acc b) k
+  | .cases (.data _ _ alts) =>
+    let rec goAlts (a : List String) : List LcBaseAlt → List String
+      | [] => a
+      | .alt _ _ b :: rest | .dflt b :: rest => goAlts (mxBaseRefsGo a b) rest
+    goAlts acc alts
+  | .cases (.natCases _ _ zb _ sb) => mxBaseRefsGo (mxBaseRefsGo acc zb) sb
+  | .cases (.decidableCases _ _ _ fb _ tb) => mxBaseRefsGo (mxBaseRefsGo acc fb) tb
+  | .jmp _ _ | .ret _ | .unreach _ => acc
 
 /-! ## 4. Kernel `Lean.Expr` Encoders & Splicing Commands -/
 
-def meList (ty : Lean.Expr) (xs : List Lean.Expr) : Lean.Expr :=
-  xs.foldr (fun x acc => mkApp3 (mkConst ``List.cons [.zero]) ty x acc)
-    (mkApp (mkConst ``List.nil [.zero]) ty)
+@[noinline] private def mkLcnfC (s : String) : Lean.Expr :=
+  mkConst ((s.splitOn ".").foldl Name.str (`LeanQbe ++ `T ++ `LeanLCNF))
 
-def meTy (t : LcTy) : Lean.Expr :=
-  mkConst <| match t with
-    | .object => ``LcTy.object | .tobject => ``LcTy.tobject | .tagged => ``LcTy.tagged
-    | .erased => ``LcTy.erased | .void => ``LcTy.void | .uint8 => ``LcTy.uint8
-    | .uint16 => ``LcTy.uint16 | .uint32 => ``LcTy.uint32 | .uint64 => ``LcTy.uint64
-    | .usize => ``LcTy.usize | .float => ``LcTy.float
+@[noinline] private def mkMonoC (s : String) : Lean.Expr :=
+  mkConst ((s.splitOn ".").foldl Name.str (`LeanQbe ++ `T ++ `LeanLCNF ++ `Mono))
 
-def meArg : LcArg → Lean.Expr
-  | .erased => mkConst ``LcArg.erased
-  | .var i => mkApp (mkConst ``LcArg.var) (mkNatLit i)
+@[noinline] private def mkApp5E (f a b c d e : Lean.Expr) : Lean.Expr :=
+  mkApp (mkApp4 f a b c d) e
 
-def meArgs (as : List LcArg) : Lean.Expr := meList (mkConst ``LcArg) (as.map meArg)
+@[noinline] private def mkApp6E (f a b c d e g : Lean.Expr) : Lean.Expr :=
+  mkApp2 (mkApp4 f a b c d) e g
 
-def meLit : LcLit → Lean.Expr
-  | .nat n => mkApp (mkConst ``LcLit.nat) (mkNatLit n)
-  | .str s => mkApp (mkConst ``LcLit.str) (mkStrLit s)
-  | .scalar n => mkApp (mkConst ``LcLit.scalar) (mkNatLit n)
+@[noinline] private def meMapList {α : Type} (ty : Lean.Expr) (f : α → Lean.Expr) (xs : List α) :
+    Lean.Expr :=
+  let nilE := mkApp (mkConst ``List.nil [.zero]) ty
+  let consC := mkConst ``List.cons [.zero]
+  let rec go : List α → Lean.Expr
+    | [] => nilE
+    | x :: rest => mkApp3 consC ty (f x) (go rest)
+  go xs
 
-def meCtor (c : LcCtor) : Lean.Expr :=
-  mkAppN (mkConst ``LcCtor.mk) #[mkStrLit c.name, mkNatLit c.cidx, mkNatLit c.size,
-    mkNatLit c.usize, mkNatLit c.ssize]
+@[noinline] private def meBool (b : Bool) : Lean.Expr :=
+  mkConst (if b then ``Bool.true else ``Bool.false)
 
-def meFieldInfo : LcFieldInfo → Lean.Expr
-  | .erased => mkConst ``LcFieldInfo.erased
-  | .void => mkConst ``LcFieldInfo.void
-  | .object i t => mkApp2 (mkConst ``LcFieldInfo.object) (mkNatLit i) (meTy t)
-  | .usize i => mkApp (mkConst ``LcFieldInfo.usize) (mkNatLit i)
-  | .scalar sz off t => mkApp3 (mkConst ``LcFieldInfo.scalar) (mkNatLit sz) (mkNatLit off) (meTy t)
+@[noinline] private def meTy (t : LcTy) : Lean.Expr :=
+  mkLcnfC ("LcTy." ++ match t with
+    | .object => "object" | .tobject => "tobject" | .tagged => "tagged"
+    | .erased => "erased" | .void => "void" | .uint8 => "uint8"
+    | .uint16 => "uint16" | .uint32 => "uint32" | .uint64 => "uint64"
+    | .usize => "usize" | .float => "float")
 
-def meCtorLayout (l : LcCtorLayout) : Lean.Expr :=
-  mkApp2 (mkConst ``LcCtorLayout.mk) (meCtor l.ctor)
-    (meList (mkConst ``LcFieldInfo) (l.fields.map meFieldInfo))
+@[noinline] private def meArg : LcArg → Lean.Expr
+  | .erased => mkLcnfC "LcArg.erased"
+  | .var i => mkApp (mkLcnfC "LcArg.var") (mkNatLit i)
 
-def meParam (p : LcParam) : Lean.Expr :=
-  mkApp3 (mkConst ``LcParam.mk) (mkNatLit p.id) (meTy p.ty) (toExpr p.borrow)
+@[noinline] private def meArgs (as : List LcArg) : Lean.Expr :=
+  meMapList (mkLcnfC "LcArg") meArg as
 
-def meParams (ps : List LcParam) : Lean.Expr := meList (mkConst ``LcParam) (ps.map meParam)
+@[noinline] private def meLit : LcLit → Lean.Expr
+  | .nat n => mkApp (mkLcnfC "LcLit.nat") (mkNatLit n)
+  | .str s => mkApp (mkLcnfC "LcLit.str") (mkStrLit s)
+  | .scalar n => mkApp (mkLcnfC "LcLit.scalar") (mkNatLit n)
 
-def meMonoVal : LcMonoVal → Lean.Expr
-  | .lit l => mkApp (mkConst ``LcMonoVal.lit) (meLit l)
-  | .erased => mkConst ``LcMonoVal.erased
-  | .copy x => mkApp (mkConst ``LcMonoVal.copy) (mkNatLit x)
-  | .ctor l as => mkApp2 (mkConst ``LcMonoVal.ctor) (meCtorLayout l) (meArgs as)
-  | .proj c f x => mkApp3 (mkConst ``LcMonoVal.proj) (meCtor c) (meFieldInfo f) (mkNatLit x)
-  | .const f as => mkApp2 (mkConst ``LcMonoVal.const) (mkStrLit f) (meArgs as)
-  | .fvar f as => mkApp2 (mkConst ``LcMonoVal.fvar) (mkNatLit f) (meArgs as)
-  | .box t x => mkApp2 (mkConst ``LcMonoVal.box) (meTy t) (mkNatLit x)
-  | .unbox x => mkApp (mkConst ``LcMonoVal.unbox) (mkNatLit x)
+@[noinline] private def meCtor (c : LcCtor) : Lean.Expr :=
+  mkApp5E (mkLcnfC "LcCtor.mk") (mkStrLit c.name) (mkNatLit c.cidx) (mkNatLit c.size)
+    (mkNatLit c.usize) (mkNatLit c.ssize)
 
-mutual
-partial def meMonoCode : LcMonoCode → Lean.Expr
+@[noinline] private def meFieldInfo : LcFieldInfo → Lean.Expr
+  | .erased => mkMonoC "LcFieldInfo.erased"
+  | .void => mkMonoC "LcFieldInfo.void"
+  | .object i t => mkApp2 (mkMonoC "LcFieldInfo.object") (mkNatLit i) (meTy t)
+  | .usize i => mkApp (mkMonoC "LcFieldInfo.usize") (mkNatLit i)
+  | .scalar sz off t =>
+    mkApp3 (mkMonoC "LcFieldInfo.scalar") (mkNatLit sz) (mkNatLit off) (meTy t)
+
+@[noinline] private def meCtorLayout (l : LcCtorLayout) : Lean.Expr :=
+  mkApp2 (mkMonoC "LcCtorLayout.mk") (meCtor l.ctor)
+    (meMapList (mkMonoC "LcFieldInfo") meFieldInfo l.fields)
+
+@[noinline] private def meParam (p : LcParam) : Lean.Expr :=
+  mkApp3 (mkLcnfC "LcParam.mk") (mkNatLit p.id) (meTy p.ty) (meBool p.borrow)
+
+@[noinline] private def meParams (ps : List LcParam) : Lean.Expr :=
+  meMapList (mkLcnfC "LcParam") meParam ps
+
+@[noinline] private def meMonoVal : LcMonoVal → Lean.Expr
+  | .lit l => mkApp (mkMonoC "LcMonoVal.lit") (meLit l)
+  | .erased => mkMonoC "LcMonoVal.erased"
+  | .copy x => mkApp (mkMonoC "LcMonoVal.copy") (mkNatLit x)
+  | .ctor l as => mkApp2 (mkMonoC "LcMonoVal.ctor") (meCtorLayout l) (meArgs as)
+  | .proj c f x => mkApp3 (mkMonoC "LcMonoVal.proj") (meCtor c) (meFieldInfo f) (mkNatLit x)
+  | .const f as => mkApp2 (mkMonoC "LcMonoVal.const") (mkStrLit f) (meArgs as)
+  | .fvar f as => mkApp2 (mkMonoC "LcMonoVal.fvar") (mkNatLit f) (meArgs as)
+  | .box t x => mkApp2 (mkMonoC "LcMonoVal.box") (meTy t) (mkNatLit x)
+  | .unbox x => mkApp (mkMonoC "LcMonoVal.unbox") (mkNatLit x)
+
+private partial def meMonoCode : LcMonoCode → Lean.Expr
   | .let_ x t v k =>
-    mkApp4 (mkConst ``LcMonoCode.let_) (mkNatLit x) (meTy t) (meMonoVal v) (meMonoCode k)
+    mkApp4 (mkMonoC "LcMonoCode.let_") (mkNatLit x) (meTy t) (meMonoVal v) (meMonoCode k)
   | .fun_ f ps r b k =>
-    mkAppN (mkConst ``LcMonoCode.fun_) #[mkNatLit f, meParams ps, meTy r,
-      meMonoCode b, meMonoCode k]
+    mkApp5E (mkMonoC "LcMonoCode.fun_") (mkNatLit f) (meParams ps) (meTy r)
+      (meMonoCode b) (meMonoCode k)
   | .jp j ps r b k =>
-    mkAppN (mkConst ``LcMonoCode.jp) #[mkNatLit j, meParams ps, meTy r, meMonoCode b, meMonoCode k]
-  | .jmp j as => mkApp2 (mkConst ``LcMonoCode.jmp) (mkNatLit j) (meArgs as)
+    mkApp5E (mkMonoC "LcMonoCode.jp") (mkNatLit j) (meParams ps) (meTy r)
+      (meMonoCode b) (meMonoCode k)
+  | .jmp j as => mkApp2 (mkMonoC "LcMonoCode.jmp") (mkNatLit j) (meArgs as)
   | .cases x r alts =>
-    mkApp3 (mkConst ``LcMonoCode.cases) (mkNatLit x) (meTy r)
-      (meList (mkConst ``LcMonoAlt) (alts.map meMonoAlt))
-  | .ret a => mkApp (mkConst ``LcMonoCode.ret) (meArg a)
-  | .unreach t => mkApp (mkConst ``LcMonoCode.unreach) (meTy t)
+    mkApp3 (mkMonoC "LcMonoCode.cases") (mkNatLit x) (meTy r)
+      (meMapList (mkMonoC "LcMonoAlt") (fun
+        | .alt l ps b => mkApp3 (mkMonoC "LcMonoAlt.alt") (meCtorLayout l) (meParams ps)
+            (meMonoCode b)
+        | .dflt b => mkApp (mkMonoC "LcMonoAlt.dflt") (meMonoCode b)) alts)
+  | .ret a => mkApp (mkMonoC "LcMonoCode.ret") (meArg a)
+  | .unreach t => mkApp (mkMonoC "LcMonoCode.unreach") (meTy t)
 
-partial def meMonoAlt : LcMonoAlt → Lean.Expr
-  | .alt l ps b => mkApp3 (mkConst ``LcMonoAlt.alt) (meCtorLayout l) (meParams ps) (meMonoCode b)
-  | .dflt b => mkApp (mkConst ``LcMonoAlt.dflt) (meMonoCode b)
-end
+@[noinline] private def meMonoDecl (d : LcMonoDecl) : Lean.Expr :=
+  mkApp5E (mkMonoC "LcMonoDecl.mk") (mkStrLit d.name) (meParams d.params) (meTy d.retTy)
+    (meMonoCode d.body) (meBool d.inline)
 
-def meMonoDecl (d : LcMonoDecl) : Lean.Expr :=
-  mkAppN (mkConst ``LcMonoDecl.mk) #[mkStrLit d.name, meParams d.params, meTy d.retTy,
-    meMonoCode d.body, toExpr d.inline]
+@[noinline] private def meExtern (e : LcExtern) : Lean.Expr :=
+  mkApp3 (mkLcnfC "LcExtern.mk") (mkStrLit e.name)
+    (meMapList (mkLcnfC "LcTy") meTy e.params) (meTy e.retTy)
 
-def meExtern (e : LcExtern) : Lean.Expr :=
-  mkApp3 (mkConst ``LcExtern.mk) (mkStrLit e.name)
-    (meList (mkConst ``LcTy) (e.params.map meTy)) (meTy e.retTy)
+@[noinline] private def meMonoSnap (s : LcMonoSnap) : Lean.Expr :=
+  mkApp2 (mkMonoC "LcMonoSnap.mk") (mkStrLit s.name) (mkStrLit s.pp)
 
-def meMonoSnap (s : LcMonoSnap) : Lean.Expr :=
-  mkApp2 (mkConst ``LcMonoSnap.mk) (mkStrLit s.name) (mkStrLit s.pp)
+@[noinline] private def meBaseArg : LcBaseArg → Lean.Expr
+  | .erased => mkMonoC "LcBaseArg.erased"
+  | .type => mkMonoC "LcBaseArg.type"
+  | .var i => mkApp (mkMonoC "LcBaseArg.var") (mkNatLit i)
 
-def meBaseArg : LcBaseArg → Lean.Expr
-  | .erased => mkConst ``LcBaseArg.erased
-  | .type => mkConst ``LcBaseArg.type
-  | .var i => mkApp (mkConst ``LcBaseArg.var) (mkNatLit i)
+@[noinline] private def meBaseArgs (as : List LcBaseArg) : Lean.Expr :=
+  meMapList (mkMonoC "LcBaseArg") meBaseArg as
 
-def meBaseArgs (as : List LcBaseArg) : Lean.Expr :=
-  meList (mkConst ``LcBaseArg) (as.map meBaseArg)
+@[noinline] private def meBaseParam (p : LcBaseParam) : Lean.Expr :=
+  mkApp4 (mkMonoC "LcBaseParam.mk") (mkNatLit p.id) (meTy p.ty)
+    (meBool p.isIrrelevant) (meBool p.borrow)
 
-def meBaseParam (p : LcBaseParam) : Lean.Expr :=
-  mkApp4 (mkConst ``LcBaseParam.mk) (mkNatLit p.id) (meTy p.ty)
-    (toExpr p.isIrrelevant) (toExpr p.borrow)
+@[noinline] private def meBaseParams (ps : List LcBaseParam) : Lean.Expr :=
+  meMapList (mkMonoC "LcBaseParam") meBaseParam ps
 
-def meBaseParams (ps : List LcBaseParam) : Lean.Expr :=
-  meList (mkConst ``LcBaseParam) (ps.map meBaseParam)
-
-def meBaseVal : LcBaseVal → Lean.Expr
-  | .lit l => mkApp (mkConst ``LcBaseVal.lit) (meLit l)
-  | .erased => mkConst ``LcBaseVal.erased
-  | .copy x => mkApp (mkConst ``LcBaseVal.copy) (mkNatLit x)
-  | .natZero => mkConst ``LcBaseVal.natZero
-  | .natSucc a => mkApp (mkConst ``LcBaseVal.natSucc) (meBaseArg a)
+@[noinline] private def meBaseVal : LcBaseVal → Lean.Expr
+  | .lit l => mkApp (mkMonoC "LcBaseVal.lit") (meLit l)
+  | .erased => mkMonoC "LcBaseVal.erased"
+  | .copy x => mkApp (mkMonoC "LcBaseVal.copy") (mkNatLit x)
+  | .natZero => mkMonoC "LcBaseVal.natZero"
+  | .natSucc a => mkApp (mkMonoC "LcBaseVal.natSucc") (meBaseArg a)
   | .decidableCtor b a1 a2 =>
-    mkApp3 (mkConst ``LcBaseVal.decidableCtor) (toExpr b) (meBaseArg a1) (meBaseArg a2)
+    mkApp3 (mkMonoC "LcBaseVal.decidableCtor") (meBool b) (meBaseArg a1) (meBaseArg a2)
   | .quotMk a1 a2 a3 =>
-    mkApp3 (mkConst ``LcBaseVal.quotMk) (meBaseArg a1) (meBaseArg a2) (meBaseArg a3)
+    mkApp3 (mkMonoC "LcBaseVal.quotMk") (meBaseArg a1) (meBaseArg a2) (meBaseArg a3)
   | .ctor l n as =>
-    mkApp3 (mkConst ``LcBaseVal.ctor) (meCtorLayout l) (mkNatLit n) (meBaseArgs as)
-  | .proj c f x => mkApp3 (mkConst ``LcBaseVal.proj) (meCtor c) (meFieldInfo f) (mkNatLit x)
+    mkApp3 (mkMonoC "LcBaseVal.ctor") (meCtorLayout l) (mkNatLit n) (meBaseArgs as)
+  | .proj c f x => mkApp3 (mkMonoC "LcBaseVal.proj") (meCtor c) (meFieldInfo f) (mkNatLit x)
   | .const f mask as =>
-    mkApp3 (mkConst ``LcBaseVal.const) (mkStrLit f)
-      (meList (mkConst ``Bool) (mask.map toExpr)) (meBaseArgs as)
-  | .fvar f as => mkApp2 (mkConst ``LcBaseVal.fvar) (mkNatLit f) (meBaseArgs as)
+    mkApp3 (mkMonoC "LcBaseVal.const") (mkStrLit f)
+      (meMapList (mkConst ``Bool) meBool mask) (meBaseArgs as)
+  | .fvar f as => mkApp2 (mkMonoC "LcBaseVal.fvar") (mkNatLit f) (meBaseArgs as)
 
-mutual
-partial def meBaseCode : LcBaseCode → Lean.Expr
+private partial def meBaseCode : LcBaseCode → Lean.Expr
   | .let_ x t ir v k =>
-    mkAppN (mkConst ``LcBaseCode.let_) #[mkNatLit x, meTy t, toExpr ir, meBaseVal v, meBaseCode k]
+    mkApp5E (mkMonoC "LcBaseCode.let_") (mkNatLit x) (meTy t) (meBool ir)
+      (meBaseVal v) (meBaseCode k)
   | .fun_ f ps r b k =>
-    mkAppN (mkConst ``LcBaseCode.fun_) #[mkNatLit f, meBaseParams ps, meTy r,
-      meBaseCode b, meBaseCode k]
+    mkApp5E (mkMonoC "LcBaseCode.fun_") (mkNatLit f) (meBaseParams ps) (meTy r)
+      (meBaseCode b) (meBaseCode k)
   | .jp j ps r b k =>
-    mkAppN (mkConst ``LcBaseCode.jp) #[mkNatLit j, meBaseParams ps, meTy r,
-      meBaseCode b, meBaseCode k]
-  | .jmp j as => mkApp2 (mkConst ``LcBaseCode.jmp) (mkNatLit j) (meBaseArgs as)
-  | .cases cs => mkApp (mkConst ``LcBaseCode.cases) (meBaseCases cs)
-  | .ret a => mkApp (mkConst ``LcBaseCode.ret) (meBaseArg a)
-  | .unreach t => mkApp (mkConst ``LcBaseCode.unreach) (meTy t)
+    mkApp5E (mkMonoC "LcBaseCode.jp") (mkNatLit j) (meBaseParams ps) (meTy r)
+      (meBaseCode b) (meBaseCode k)
+  | .jmp j as => mkApp2 (mkMonoC "LcBaseCode.jmp") (mkNatLit j) (meBaseArgs as)
+  | .cases cs =>
+    let eCs := match cs with
+      | .data x r alts =>
+        mkApp3 (mkMonoC "LcBaseCases.data") (mkNatLit x) (meTy r)
+          (meMapList (mkMonoC "LcBaseAlt") (fun
+            | .alt l ps b =>
+              mkApp3 (mkMonoC "LcBaseAlt.alt") (meCtorLayout l) (meBaseParams ps) (meBaseCode b)
+            | .dflt b => mkApp (mkMonoC "LcBaseAlt.dflt") (meBaseCode b)) alts)
+      | .natCases x r zb sp sb =>
+        mkApp5E (mkMonoC "LcBaseCases.natCases") (mkNatLit x) (meTy r) (meBaseCode zb)
+          (meBaseParam sp) (meBaseCode sb)
+      | .decidableCases x r fp fb tp tb =>
+        mkApp6E (mkMonoC "LcBaseCases.decidableCases") (mkNatLit x) (meTy r) (meBaseParam fp)
+          (meBaseCode fb) (meBaseParam tp) (meBaseCode tb)
+    mkApp (mkMonoC "LcBaseCode.cases") eCs
+  | .ret a => mkApp (mkMonoC "LcBaseCode.ret") (meBaseArg a)
+  | .unreach t => mkApp (mkMonoC "LcBaseCode.unreach") (meTy t)
 
-partial def meBaseCases : LcBaseCases → Lean.Expr
-  | .data x r alts =>
-    mkApp3 (mkConst ``LcBaseCases.data) (mkNatLit x) (meTy r)
-      (meList (mkConst ``LcBaseAlt) (alts.map meBaseAlt))
-  | .natCases x r zb sp sb =>
-    mkAppN (mkConst ``LcBaseCases.natCases) #[mkNatLit x, meTy r, meBaseCode zb,
-      meBaseParam sp, meBaseCode sb]
-  | .decidableCases x r fp fb tp tb =>
-    mkAppN (mkConst ``LcBaseCases.decidableCases) #[mkNatLit x, meTy r, meBaseParam fp,
-      meBaseCode fb, meBaseParam tp, meBaseCode tb]
-
-partial def meBaseAlt : LcBaseAlt → Lean.Expr
-  | .alt l ps b =>
-    mkApp3 (mkConst ``LcBaseAlt.alt) (meCtorLayout l) (meBaseParams ps) (meBaseCode b)
-  | .dflt b => mkApp (mkConst ``LcBaseAlt.dflt) (meBaseCode b)
-end
-
-def meBaseDecl (d : LcBaseDecl) : Lean.Expr :=
-  mkAppN (mkConst ``LcBaseDecl.mk) #[mkStrLit d.name, meBaseParams d.params, meTy d.retTy,
-    meBaseCode d.body, toExpr d.inline]
+@[noinline] private def meBaseDecl (d : LcBaseDecl) : Lean.Expr :=
+  mkApp5E (mkMonoC "LcBaseDecl.mk") (mkStrLit d.name) (meBaseParams d.params) (meTy d.retTy)
+    (meBaseCode d.body) (meBool d.inline)
 
 /-- Add a closed, exposed, compiled definition `nm : ty := val` into the kernel environment. -/
-def addMonoConst (nm : Name) (ty val : Lean.Expr) : CoreM Unit := do
+@[noinline] private def addMonoConst (nm : Name) (ty val : Lean.Expr) : CoreM Unit := do
   let decl := .defnDecl {
     name := nm, levelParams := [], type := ty, value := val
     hints := .regular 0, safety := .safe }
   addDecl decl (forceExpose := true)
   compileDecl decl
 
+@[noinline] private def addMonoList {α : Type} (fullNm : Name) (pfx : String) (ty : Lean.Expr)
+    (enc : α → Lean.Expr) (i : Nat) : List α → CoreM (List Lean.Expr)
+  | [] => pure []
+  | x :: xs => do
+    let nm := fullNm.str s!"{pfx}{i}"
+    addMonoConst nm ty (enc x)
+    pure (mkConst nm :: (← addMonoList fullNm pfx ty enc (i + 1) xs))
+
 open Elab Command in
+/-- Shared command-elaborator body splicing an extracted `LcMonoModule` or `LcBaseModule`. -/
+@[noinline] private def elabExtractedMod {α : Type} (modId : TSyntax `ident)
+    (roots : Syntax.TSepArray `ident ",") (phase : Phase)
+    (extract : Decl phase.toPurity → CoreM (Option α)) (refsOf : α → List String)
+    (modTyS modMkS declTyS : String) (encDecl : α → Lean.Expr) : CommandElabM Unit := do
+  let fullNm := (← getCurrNamespace) ++ modId.getId
+  let rootSyns := roots.getElems.toList
+  liftCoreM do
+    let rs ← coreMapM (fun r => Lean.realizeGlobalConstNoOverload r.raw) rootSyns
+    let (mDecls, mExts, mSnaps) ← readLcLoop phase extract refsOf [] [] [] [] rs
+    let declTy := mkMonoC declTyS
+    let snapTy := mkMonoC "LcMonoSnap"
+    let dNames ← addMonoList fullNm "d" declTy encDecl 0 mDecls
+    let sNames ← addMonoList fullNm "s" snapTy meMonoSnap 0 mSnaps
+    let val := mkApp5E (mkMonoC modMkS) (mkStrLit modId.getId.toString)
+      (meMapList (mkConst ``String) (fun n => mkStrLit n.toString) rs)
+      (meMapList declTy id dNames)
+      (meMapList (mkLcnfC "LcExtern") meExtern mExts)
+      (meMapList snapTy id sNames)
+    addMonoConst fullNm (mkMonoC modTyS) val
+    enableRealizationsForConst fullNm
+
+end
+
+public meta section
+open Lean Elab Command in
 /-- `lcnf_mono_of_lean! m [f, g, ...]` defines `m : LcMonoModule` from Lean 4's real `Phase.mono`
 (`getDeclAt? nm .mono`) LCNF of `roots` and their transitive callees. -/
-elab "lcnf_mono_of_lean! " modId:ident "[" roots:ident,* "]" : command => do
-  let ns ← getCurrNamespace
-  let rs ← liftTermElabM <| roots.getElems.toList.mapM fun r =>
-    Lean.resolveGlobalConstNoOverload r.raw
-  let fullNm := ns ++ modId.getId
-  let m ← liftCoreM <| readLcMonoModule modId.getId.toString rs
-  liftCoreM do
-    let mut dNames : Array Lean.Expr := #[]
-    for (d, i) in m.decls.zip (List.range m.decls.length) do
-      let nm := fullNm.str s!"d{i}"
-      addMonoConst nm (mkConst ``LcMonoDecl) (meMonoDecl d)
-      dNames := dNames.push (mkConst nm)
-    let mut sNames : Array Lean.Expr := #[]
-    for (s, i) in m.snaps.zip (List.range m.snaps.length) do
-      let nm := fullNm.str s!"s{i}"
-      addMonoConst nm (mkConst ``LcMonoSnap) (meMonoSnap s)
-      sNames := sNames.push (mkConst nm)
-    let strT := mkConst ``String
-    let val := mkAppN (mkConst ``LcMonoModule.mk) #[mkStrLit m.name,
-      meList strT (m.roots.map mkStrLit), meList (mkConst ``LcMonoDecl) dNames.toList,
-      meList (mkConst ``LcExtern) (m.externs.map meExtern),
-      meList (mkConst ``LcMonoSnap) sNames.toList]
-    addMonoConst fullNm (mkConst ``LcMonoModule) val
-    enableRealizationsForConst fullNm
+elab "lcnf_mono_of_lean! " modId:ident "[" roots:ident,* "]" : command =>
+  elabExtractedMod modId roots .mono
+    (mxDeclGeneric mxMonoParam mxMonoCode LcMonoDecl.mk)
+    (fun d => (mxMonoRefsGo [] d.body).reverse)
+    "LcMonoModule" "LcMonoModule.mk" "LcMonoDecl" meMonoDecl
 
-open Elab Command in
+open Lean Elab Command in
 /-- `lcnf_base_of_lean! m [f, g, ...]` defines `m : LcBaseModule` from Lean 4's real `Phase.base`
 (`getDeclAt? nm .base`) LCNF of `roots` and their transitive callees. -/
-elab "lcnf_base_of_lean! " modId:ident "[" roots:ident,* "]" : command => do
-  let ns ← getCurrNamespace
-  let rs ← liftTermElabM <| roots.getElems.toList.mapM fun r =>
-    Lean.resolveGlobalConstNoOverload r.raw
-  let fullNm := ns ++ modId.getId
-  let m ← liftCoreM <| readLcBaseModule modId.getId.toString rs
-  liftCoreM do
-    let mut dNames : Array Lean.Expr := #[]
-    for (d, i) in m.decls.zip (List.range m.decls.length) do
-      let nm := fullNm.str s!"d{i}"
-      addMonoConst nm (mkConst ``LcBaseDecl) (meBaseDecl d)
-      dNames := dNames.push (mkConst nm)
-    let mut sNames : Array Lean.Expr := #[]
-    for (s, i) in m.snaps.zip (List.range m.snaps.length) do
-      let nm := fullNm.str s!"s{i}"
-      addMonoConst nm (mkConst ``LcMonoSnap) (meMonoSnap s)
-      sNames := sNames.push (mkConst nm)
-    let strT := mkConst ``String
-    let val := mkAppN (mkConst ``LcBaseModule.mk) #[mkStrLit m.name,
-      meList strT (m.roots.map mkStrLit), meList (mkConst ``LcBaseDecl) dNames.toList,
-      meList (mkConst ``LcExtern) (m.externs.map meExtern),
-      meList (mkConst ``LcMonoSnap) sNames.toList]
-    addMonoConst fullNm (mkConst ``LcBaseModule) val
-    enableRealizationsForConst fullNm
-
+elab "lcnf_base_of_lean! " modId:ident "[" roots:ident,* "]" : command =>
+  elabExtractedMod modId roots .base
+    (mxDeclGeneric mxBaseParam mxBaseCode LcBaseDecl.mk)
+    (fun d => (mxBaseRefsGo [] d.body).reverse)
+    "LcBaseModule" "LcBaseModule.mk" "LcBaseDecl" meBaseDecl
 end
 
 end LeanQbe.T.LeanLCNF.Mono

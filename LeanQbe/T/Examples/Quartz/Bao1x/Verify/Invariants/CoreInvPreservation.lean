@@ -51,7 +51,6 @@ single-step preservation theorems completing all `10` unit invariants of
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvPreservation
 
@@ -84,23 +83,15 @@ theorem fetchNext_pcReg_bit0_preserved
     (hPc0 : (Fetch.FetchStateRec.ofQ st).pcReg.extractLsb' 0 1 = 0#1) :
     let f' := Fetch.FetchStateRec.ofQ (Fetch.qFetchStep.stepFn st (rst, resetVec, fIn, ())).1
     f'.booted = 1#1 → f'.pcReg.extractLsb' 0 1 = 0#1 := by
-  rcases st with ⟨bt, inc, pc, s1v, s2v, s2pc, ⟨⟩⟩
-  dsimp only [Fetch.FetchStateRec.ofQ] at hPc0
-  dsimp only [QSeqModule.stepFn, Fetch.qFetchStep, mkSeq, Fetch.fetchNext,
-    Fetch.FetchStateRec.ofQ, Fetch.FetchState, Fetch.FetchStateRec.qtype,
-    Fetch.FetchModIn, Fetch.FetchModInRec.qtype, QExpr.bfalse,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+  dsimp only
   rcases bv1_cases rst with rfl | rfl
-  · simp only [show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
-    intro _
+  · intro _
     have hStep : ∀ (c : BitVec 1) (hi : BitVec 31),
         BitVec.extractLsb' 0 1 (if (c != 0#1) = true then
-          BitVec.cast (by decide : 31 + 1 = 32) (hi ++ 0#1) else pc) = 0#1 := by
+          BitVec.cast (by decide : 31 + 1 = 32) (hi ++ 0#1) else st.2.2.1) = 0#1 := by
       intro c hi
       rcases bv1_cases c with rfl | rfl
-      · simpa using hPc0
+      · exact hPc0
       · simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte]
         apply BitVec.eq_of_getLsbD_eq
         intro i hi'
@@ -110,7 +101,7 @@ theorem fetchNext_pcReg_bit0_preserved
           BitVec.getLsbD_append, show (0 : Nat) < 1 by omega, ↓reduceIte]
         rfl
     exact hStep _ _
-  · intro hBt; simp at hBt
+  · intro hBt; change 0#1 = 1#1 at hBt; exact absurd hBt (by decide)
 
 /-- **Live `Decode.rv32Decode` AES Mutual Exclusion (`isAes = 1 → memEn = 0 ∧ isMul = 0`):**
 Directly on live `Decode.rv32Decode`, every legal RV32 instruction with `isAes = 1#1` has
@@ -165,6 +156,13 @@ def PipeAesCtrlMutex (st : StageRegs.PipeStagesState.interp) : Prop :=
   (p.wb.valid = 1#1 → p.wb.ctrl.isAes = 1#1 →
     p.wb.ctrl.memEn = 0#1 ∧ p.wb.ctrl.isMul = 0#1)
 
+private theorem stageRegsNext_rst1_valids (st : StageRegs.PipeStagesState.interp)
+    (arb : StageRegs.StageArbCtrl.interp) (dp : StageRegs.StageDatapathIn.interp) :
+    let p := StageRegs.PipeStagesStateRec.ofQ
+      (StageRegs.qStageRegsStep.stepFn st (1#1, arb, dp, ())).1
+    p.ex.valid = 0#1 ∧ p.mem.valid = 0#1 ∧ p.wb.valid = 0#1 :=
+  ⟨rfl, rfl, rfl⟩
+
 /-- **Live `StageRegs` `pipeStagesInv` Preservation:**
 Directly on live `StageRegs.qStageRegsStep`, preserves all 6 clauses of `concretePipeStagesInv`
 given:
@@ -191,43 +189,11 @@ theorem stageRegsNext_preserves_pipeStagesInv
     (p'.ptwShare.mem = 1#1 → p'.mem.valid = 0#1 ∧ p'.mem.ctrl.wb.memLrsc = 0#1) ∧
     (p'.ptwShare.wb = 1#1 → p'.wb.valid = 0#1 ∧ p'.wb.ctrl.memLrsc = 0#1) ∧
     (rst = 1#1 → p'.wb.valid = 0#1) := by
+  dsimp only
   rcases st with ⟨⟨exV, exPc, exIns, exRvc, ⟨⟨⟨exEnv, exAes, exMul, exMem, exLr, exWr, exRf, ⟨⟩⟩,
-    exBm, exCsr, exDiv, exSh, ⟨⟩⟩, exRest⟩, exRs1, exRs2, ⟨⟩⟩,
-    ⟨mV, mPc, ⟨mHi, mXp, mOp, mF3, mRd, ⟨⟩⟩,
-     ⟨⟨mEnv, mAes, mMul, mMem, mLr, mWr, mRf, ⟨⟩⟩, mBm, mCsr, mDiv, mSh, ⟨⟩⟩,
-     mRs1, mBr, mRfD, mStD, mShR, mBrH, ⟨⟩⟩,
-    ⟨wV, wPc, ⟨wXp, wF3, wRd, ⟨⟩⟩,
-     ⟨wEnv, wAes, wMul, wMem, wLr, wWr, wRf, ⟨⟩⟩, wRfD, wStD, ⟨⟩⟩,
-    ⟨psM, psW, ⟨⟩⟩, ⟨⟩⟩
+    exMemRest⟩, exCtrlRest⟩, exRs1, exRs2, ⟨⟩⟩, mem, wb, ptw, ⟨⟩⟩
   rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
-  rcases dp with ⟨dPc, dIns, dRvc,
-    ⟨⟨⟨dEnv, dAes, dMul, dMem, dLr, dWr, dRf, ⟨⟩⟩, dBm, dCsr, dDiv, dSh, ⟨⟩⟩, dRest⟩,
-    dRs1, dRs2, aOut, bDo, bHi, shR, stD, mRfW, fDp, pAdr, dcR, mCl, ⟨⟩⟩
   rcases hPipe with ⟨hEx0, hMem0, hWb0, hPsM, hPsW⟩
-  dsimp only [StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ,
-    StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ,
-    StageRegs.MemInstFieldsRec.ofQ, StageRegs.WbInstFieldsRec.ofQ] at hEx0 hMem0 hWb0 hPsM hPsW
-  dsimp only at hDecX0 hForceEx
-  dsimp only [QSeqModule.stepFn, StageRegs.qStageRegsStep, mkSeq, StageRegs.stageRegsNext,
-    StageRegs.sliceMemInst, StageRegs.sliceWbInst,
-    StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ, StageRegs.PtwDbusShareRec.ofQ,
-    StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ,
-    StageRegs.MemInstFieldsRec.ofQ, StageRegs.WbInstFieldsRec.ofQ,
-    StageRegs.PipeStagesState, StageRegs.PipeStagesStateRec.qtype,
-    StageRegs.ExStage, StageRegs.ExStageRec.qtype, StageRegs.MemStage, StageRegs.MemStageRec.qtype,
-    StageRegs.WbStage, StageRegs.WbStageRec.qtype, StageRegs.PtwDbusShare,
-    StageRegs.PtwDbusShareRec.qtype, StageRegs.ExCtrl, StageRegs.ExCtrlRec.qtype,
-    StageRegs.MemCtrl, StageRegs.MemCtrlRec.qtype, StageRegs.WbCtrl, StageRegs.WbCtrlRec.qtype,
-    StageRegs.MemInstFields, StageRegs.MemInstFieldsRec.qtype,
-    StageRegs.WbInstFields, StageRegs.WbInstFieldsRec.qtype,
-    StageRegs.StageArbCtrl, StageRegs.StageArbCtrlRec.qtype,
-    StageRegs.StageDatapathIn, StageRegs.StageDatapathInRec.qtype,
-    StageRegs.StageRegsStepIn, StageRegs.StageRegsStepInRec.qtype, QExpr.bfalse,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
   rcases bv1_cases rst with rfl | rfl
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun h => absurd h (by decide)⟩
     · rcases bv1_cases exS with rfl | rfl
@@ -248,26 +214,61 @@ theorem stageRegsNext_preserves_pipeStagesInv
         exact hWb0 ((bv1_and_eq_one_iff _ _).mp hV).2 hWe
     · rcases bv1_cases mS with rfl | rfl
       · intro hP
-        have hF : fDp = 1#1 :=
+        have hF : dp.2.2.2.2.2.2.2.2.2.2.2.2.1 = 1#1 :=
           ((bv1_and_eq_one_iff _ _).mp ((bv1_and_eq_one_iff _ _).mp hP).2).1
         have hEx0' : exV = 0#1 := hForceEx hF
-        simp [hF, hEx0']
+        change (exV &&& exM) = 0#1 ∧
+          (BitVec.ofBool (dp.2.2.2.2.2.2.2.2.2.2.2.2.1 == 0#1) &&& exLr) = 0#1
+        rw [hEx0', hF]; exact ⟨bv1_zero_and _, bv1_zero_and _⟩
       · intro hP
-        have hPm : psM = 1#1 := ((bv1_and_eq_one_iff _ _).mp hP).2
+        have hPm : ptw.1 = 1#1 := ((bv1_and_eq_one_iff _ _).mp hP).2
         obtain ⟨hm0, hlr0⟩ := hPsM hPm
-        simp [hm0, hlr0]
+        have hm0' : mem.1 = 0#1 := hm0
+        change (BitVec.ofBool (mR == 0#1) &&& mem.1) = 0#1 ∧ _ = 0#1
+        rw [hm0']; exact ⟨bv1_and_zero _, hlr0⟩
     · rcases bv1_cases wS with rfl | rfl
       · intro hP
-        have hPm : psM = 1#1 :=
+        have hPm : ptw.1 = 1#1 :=
           ((bv1_and_eq_one_iff _ _).mp ((bv1_and_eq_one_iff _ _).mp hP).2).2
         obtain ⟨hm0, hlr0⟩ := hPsM hPm
-        simp [hm0, hlr0]
+        have hm0' : mem.1 = 0#1 := hm0
+        change (mem.1 &&& mM) = 0#1 ∧ _ = 0#1
+        rw [hm0']; exact ⟨bv1_zero_and _, hlr0⟩
       · intro hP
-        have hPw : psW = 1#1 :=
+        have hPw : ptw.2.1 = 1#1 :=
           ((bv1_and_eq_one_iff _ _).mp ((bv1_and_eq_one_iff _ _).mp hP).2).2
         obtain ⟨hw0, hlr0⟩ := hPsW hPw
-        simp [hw0, hlr0]
-  · simp
+        have hw0' : wb.1 = 0#1 := hw0
+        change (BitVec.ofBool (wR == 0#1) &&& wb.1) = 0#1 ∧ _ = 0#1
+        rw [hw0']; exact ⟨bv1_and_zero _, hlr0⟩
+  · refine ⟨fun h => by change 0#1 = 1#1 at h; exact absurd h (by decide),
+      fun h => by change 0#1 = 1#1 at h; exact absurd h (by decide),
+      fun h => by rcases bv1_cases wS with rfl | rfl <;>
+        (change 0#1 = 1#1 at h; exact absurd h (by decide)),
+      fun h => by change 0#1 &&& _ = 1#1 at h; rw [bv1_zero_and] at h; exact absurd h (by decide),
+      fun h => by change 0#1 &&& _ = 1#1 at h; rw [bv1_zero_and] at h; exact absurd h (by decide),
+      fun _ => by rcases bv1_cases wS with rfl | rfl <;> rfl⟩
+
+private theorem stageRegsNext_wb_aesCtrlMutex
+    (st : StageRegs.PipeStagesState.interp)
+    (arb : StageRegs.StageArbCtrl.interp) (dp : StageRegs.StageDatapathIn.interp)
+    (hAesMem :
+      let m := (StageRegs.PipeStagesStateRec.ofQ st).mem
+      m.valid = 1#1 → m.ctrl.wb.isAes = 1#1 → m.ctrl.wb.memEn = 0#1 ∧ m.ctrl.wb.isMul = 0#1)
+    (hAesWb :
+      let w := (StageRegs.PipeStagesStateRec.ofQ st).wb
+      w.valid = 1#1 → w.ctrl.isAes = 1#1 → w.ctrl.memEn = 0#1 ∧ w.ctrl.isMul = 0#1) :
+    let w' := (StageRegs.PipeStagesStateRec.ofQ
+      (StageRegs.qStageRegsStep.stepFn st (0#1, arb, dp, ())).1).wb
+    w'.valid = 1#1 → w'.ctrl.isAes = 1#1 → w'.ctrl.memEn = 0#1 ∧ w'.ctrl.isMul = 0#1 := by
+  dsimp only
+  rcases st with ⟨ex, mem, wb, ptw, ⟨⟩⟩
+  rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
+  rcases bv1_cases wS with rfl | rfl
+  · intro hV hA
+    exact hAesMem ((bv1_and_eq_one_iff _ _).mp hV).1 hA
+  · intro hV hA
+    exact hAesWb ((bv1_and_eq_one_iff _ _).mp hV).2 hA
 
 /-- **Live `StageRegs` `PipeAesCtrlMutex` Preservation:**
 Directly on live `StageRegs.qStageRegsStep`, preserves `PipeAesCtrlMutex` (`isAes → memEn = 0 ∧
@@ -280,62 +281,29 @@ theorem stageRegsNext_preserves_aesCtrlMutex
       dp.2.2.2.1.1.1.2.1 = 1#1 →
       dp.2.2.2.1.1.1.2.2.2.1 = 0#1 ∧ dp.2.2.2.1.1.1.2.2.1 = 0#1) :
     PipeAesCtrlMutex (StageRegs.qStageRegsStep.stepFn st (rst, arb, dp, ())).1 := by
-  rcases st with ⟨⟨exV, exPc, exIns, exRvc, ⟨⟨⟨exEnv, exAes, exMul, exMem, exLr, exWr, exRf, ⟨⟩⟩,
-    exBm, exCsr, exDiv, exSh, ⟨⟩⟩, exRest⟩, exRs1, exRs2, ⟨⟩⟩,
-    ⟨mV, mPc, ⟨mHi, mXp, mOp, mF3, mRd, ⟨⟩⟩,
-     ⟨⟨mEnv, mAes, mMul, mMem, mLr, mWr, mRf, ⟨⟩⟩, mBm, mCsr, mDiv, mSh, ⟨⟩⟩,
-     mRs1, mBr, mRfD, mStD, mShR, mBrH, ⟨⟩⟩,
-    ⟨wV, wPc, ⟨wXp, wF3, wRd, ⟨⟩⟩,
-     ⟨wEnv, wAes, wMul, wMem, wLr, wWr, wRf, ⟨⟩⟩, wRfD, wStD, ⟨⟩⟩,
-    ⟨psM, psW, ⟨⟩⟩, ⟨⟩⟩
-  rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
-  rcases dp with ⟨dPc, dIns, dRvc,
-    ⟨⟨⟨dEnv, dAes, dMul, dMem, dLr, dWr, dRf, ⟨⟩⟩, dBm, dCsr, dDiv, dSh, ⟨⟩⟩, dRest⟩,
-    dRs1, dRs2, aOut, bDo, bHi, shR, stD, mRfW, fDp, pAdr, dcR, mCl, ⟨⟩⟩
-  rcases hAes with ⟨hAesEx, hAesMem, hAesWb⟩
-  dsimp only [StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ,
-    StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ] at hAesEx hAesMem
-  dsimp only [StageRegs.PipeStagesStateRec.ofQ, StageRegs.WbStageRec.ofQ,
-    StageRegs.WbCtrlRec.ofQ] at hAesWb
-  dsimp only at hDecAes
-  dsimp only [QSeqModule.stepFn, StageRegs.qStageRegsStep, mkSeq, StageRegs.stageRegsNext,
-    StageRegs.sliceMemInst, StageRegs.sliceWbInst, PipeAesCtrlMutex,
-    StageRegs.PipeStagesStateRec.ofQ, StageRegs.ExStageRec.ofQ,
-    StageRegs.MemStageRec.ofQ, StageRegs.WbStageRec.ofQ,
-    StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ,
-    StageRegs.PipeStagesState, StageRegs.PipeStagesStateRec.qtype,
-    StageRegs.ExStage, StageRegs.ExStageRec.qtype, StageRegs.MemStage, StageRegs.MemStageRec.qtype,
-    StageRegs.WbStage, StageRegs.WbStageRec.qtype, StageRegs.PtwDbusShare,
-    StageRegs.PtwDbusShareRec.qtype, StageRegs.ExCtrl, StageRegs.ExCtrlRec.qtype,
-    StageRegs.MemCtrl, StageRegs.MemCtrlRec.qtype, StageRegs.WbCtrl, StageRegs.WbCtrlRec.qtype,
-    StageRegs.MemInstFields, StageRegs.MemInstFieldsRec.qtype,
-    StageRegs.WbInstFields, StageRegs.WbInstFieldsRec.qtype,
-    StageRegs.StageArbCtrl, StageRegs.StageArbCtrlRec.qtype,
-    StageRegs.StageDatapathIn, StageRegs.StageDatapathInRec.qtype,
-    StageRegs.StageRegsStepIn, StageRegs.StageRegsStepInRec.qtype, QExpr.bfalse,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+  dsimp only [PipeAesCtrlMutex]
   rcases bv1_cases rst with rfl | rfl
-  · refine ⟨?_, ?_, ?_⟩
-    · rcases bv1_cases exS with rfl | rfl
+  · refine ⟨?_, ?_, stageRegsNext_wb_aesCtrlMutex st arb dp hAes.2.1 hAes.2.2⟩
+    · rcases st with ⟨ex, mem, wb, ptw, ⟨⟩⟩
+      rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
+      rcases bv1_cases exS with rfl | rfl
       · intro hV hA
         obtain ⟨hd1, hd2⟩ := (bv1_and_eq_one_iff _ _).mp hV
         exact hDecAes hd1 hd2 hA
       · intro hV hA
-        exact hAesEx ((bv1_and_eq_one_iff _ _).mp hV).2 hA
-    · rcases bv1_cases mS with rfl | rfl
+        exact hAes.1 ((bv1_and_eq_one_iff _ _).mp hV).2 hA
+    · rcases st with ⟨⟨exV, exPc, exIns, exRvc, ⟨⟨⟨exEnv, exAes, exMul, exMem, exLr, exWr, exRf,
+        ⟨⟩⟩, exMemRest⟩, exCtrlRest⟩, exRs1, exRs2, ⟨⟩⟩, mem, wb, ptw, ⟨⟩⟩
+      rcases arb with ⟨dV, dM, exS, exM, exR, mS, mM, mR, wS, wR, wE, ⟨⟩⟩
+      rcases bv1_cases mS with rfl | rfl
       · intro hV hA
-        exact hAesEx ((bv1_and_eq_one_iff _ _).mp hV).1 hA
+        exact hAes.1 ((bv1_and_eq_one_iff _ _).mp hV).1 hA
       · intro hV hA
-        exact hAesMem ((bv1_and_eq_one_iff _ _).mp hV).2 hA
-    · rcases bv1_cases wS with rfl | rfl
-      · intro hV hA
-        exact hAesMem ((bv1_and_eq_one_iff _ _).mp hV).1 hA
-      · intro hV hA
-        exact hAesWb ((bv1_and_eq_one_iff _ _).mp hV).2 hA
-  · simp
+        exact hAes.2.1 ((bv1_and_eq_one_iff _ _).mp hV).2 hA
+  · have hR := stageRegsNext_rst1_valids st arb dp
+    exact ⟨fun h => absurd (hR.1.symm.trans h) (by decide),
+      fun h => absurd (hR.2.1.symm.trans h) (by decide),
+      fun h => absurd (hR.2.2.symm.trans h) (by decide)⟩
 
 /-- **`Mmu` `portSortedOh` Preservation:**
 Directly on live `Mmu.mmuNext`,
@@ -409,33 +377,22 @@ private theorem libPcValids_step_thermometer (rst libAct exS memS wbS : BitVec 1
             (libAct &&& (exNS ||| lib.extractLsb' 0 1))))
     libN = 0#3 ∨ libN = 1#3 ∨ libN = 3#3 ∨ libN = 7#3 := by
   rcases hTherm with rfl | rfl | rfl | rfl <;>
-  rcases bv1_cases rst with rfl | rfl <;>
-  rcases bv1_cases libAct with rfl | rfl <;>
-  rcases bv1_cases exS with rfl | rfl <;>
-  rcases bv1_cases memS with rfl | rfl <;>
-  rcases bv1_cases wbS with rfl | rfl <;>
-  first
-  | decide
-  | (exfalso; exact absurd (hMono1 rfl) (by decide))
-  | (exfalso; exact absurd (hMono2 rfl) (by decide))
+    (revert rst libAct exS memS wbS hMono1 hMono2; decide)
 
 private theorem irqArb_code_le_5 (aIn : CsrTrap.IrqArbIn.interp) :
     (CsrTrap.irqArbBody (var := QType.interp) (fn := QType.interpFn) aIn).interp.2.2.1.toNat
       ≤ 5 := by
-  dsimp only [CsrTrap.irqArbBody, CsrTrap.IrqCode.toQ, CsrTrap.PendingIrqState,
-    CsrTrap.PendingIrqStateRec.qtype,
-    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
-  have hStep : ∀ (a b c d e f g h i : Bool),
-      (if a then
-        (if b then 5#3 else if c then 1#3 else if d then 3#3
-         else if e then 4#3 else if f then 0#3 else 2#3)
-       else (if g then 4#3 else if h then 0#3 else 2#3)).toNat ≤ 5 := by
-    intro a b c d e f g h i
-    cases a <;> cases b <;> cases c <;> cases d <;> cases e <;>
-      cases f <;> cases g <;> cases h <;> decide
-  exact hStep _ _ _ _ _ _ _ _ true
+  have hLe : ∀ (c : Bool) (x y : BitVec 3),
+      x.toNat ≤ 5 → y.toNat ≤ 5 → (if c then x else y).toNat ≤ 5 := by
+    intro c x y hx hy; cases c <;> assumption
+  exact hLe _ _ _
+    (hLe _ _ _ (by decide)
+      (hLe _ _ _ (by decide)
+        (hLe _ _ _ (by decide)
+          (hLe _ _ _ (by decide)
+            (hLe _ _ _ (by decide) (by decide))))))
+    (hLe _ _ _ (by decide)
+      (hLe _ _ _ (by decide) (by decide)))
 
 /-- **`CsrTrap` `pendingIrq.code ≤ 5` & `libPcValids` Thermometer Preservation:**
 Directly on live `CsrTrap.csrTrapNextMod`, under stall monotonicity
@@ -517,51 +474,68 @@ theorem icacheNext_preserves_hwInv (inp : ICache.ICacheNextModIn.interp)
     (icLdrCmdSent (icLoader ic') = 1#1 → icLdrValid (icLoader ic') = 1#1) ∧
     (icLdrValid (icLoader ic') = 0#1 →
       icLdrWordIndex (icLoader ic') = 0#2 ∧ icLdrHadError (icLoader ic') = 0#1) := by
-  rcases inp with ⟨rst, ⟨dec, ⟨vld, laddr, herr, fpend, fcnt, frdy, cmdS, wayA, widx, ⟨⟩⟩, ⟨⟩⟩,
-    hit, mmu, ⟨fl, ppc, fv, fst, dst, fvl, mcr, mrv, mrd, mre, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [icLoader, icLdrCmdSent, icLdrValid, icLdrWordIndex, icLdrHadError] at hCmd hIdle
-  dsimp only [icLoader, icLdrValid] at hNoSpur
-  dsimp only at hNoErr
-  subst hNoErr
-  dsimp only [evalQFns, ICache.icacheNextFn, ICache.icacheNext,
-    CacheCommon.beatLast, CacheCommon.beatStep, CacheCommon.icacheCfg,
-    icLoader, icLdrCmdSent, icLdrValid, icLdrWordIndex, icLdrHadError,
-    ICache.ICacheNextModIn, ICache.ICacheNextModInRec.qtype,
-    ICache.ICacheState, ICache.ICacheStateRec.qtype,
-    ICache.ICacheLoaderState, ICache.ICacheLoaderStateRec.qtype,
-    ICache.ICacheNextCtrlIn, ICache.ICacheNextCtrlInRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+  let rst := inp.1
+  let ldr := inp.2.1.2.1
+  let vld := ldr.1
+  let herr := ldr.2.2.1
+  let cmdS := ldr.2.2.2.2.2.2.1
+  let widx := ldr.2.2.2.2.2.2.2.2.1
+  let ctrl := inp.2.2.2.2.1
+  let fvl := ctrl.2.2.2.2.2.1
+  let mcr := ctrl.2.2.2.2.2.2.1
+  let mrv := ctrl.2.2.2.2.2.2.2.1
+  let mre := ctrl.2.2.2.2.2.2.2.2.2.1
+  let lastB := mrv &&& BitVec.ofBool (widx == BitVec.allOnes 2)
+  have hDefV : icLdrValid (icLoader (evalQFns ICache.icacheNextFn inp).1) =
+      (BitVec.ofBool (rst == 0#1) &&& (fvl ||| (BitVec.ofBool (lastB == 0#1) &&& vld))) := rfl
+  have hDefC : icLdrCmdSent (icLoader (evalQFns ICache.icacheNextFn inp).1) =
+      (BitVec.ofBool ((rst ||| lastB) == 0#1) &&& (cmdS ||| (vld &&& mcr))) := rfl
+  have hDefW : icLdrWordIndex (icLoader (evalQFns ICache.icacheNextFn inp).1) =
+      (if (rst != 0#1) = true then 0#2 else if (mrv != 0#1) = true then widx + 1#2 else widx) := rfl
+  have hDefE : icLdrHadError (icLoader (evalQFns ICache.icacheNextFn inp).1) =
+      (BitVec.ofBool (rst == 0#1) &&&
+        ((mrv &&& mre) ||| (BitVec.ofBool (lastB == 0#1) &&& herr))) :=
+    rfl
+  dsimp only
+  rw [hDefC, hDefV, hDefW, hDefE]
+  have hMre0 : mre = 0#1 := hNoErr
   constructor
   · intro hC'
-    rcases bv1_cases rst with rfl | rfl
-    · have hNotLast := ((bv1_and_eq_one_iff _ _).mp hC').1
-      have hOr := ((bv1_and_eq_one_iff _ _).mp hC').2
-      have hV1 : vld = 1#1 := by
-        rcases (bv1_or_eq_one_iff _ _).mp hOr with hc1 | hvm
-        · exact hCmd hc1
-        · exact ((bv1_and_eq_one_iff _ _).mp hvm).1
-      have hL0 : (mrv &&& BitVec.ofBool (widx == BitVec.allOnes 2)) = 0#1 := by
-        have h0 := (bv1_not_eq_one_iff _).mp hNotLast
-        simpa [bv1_zero_or] using h0
-      have hL0' : (mrv &&& BitVec.ofBool (widx == 3#2)) = 0#1 := hL0
-      simp [hV1, hL0', bv1_or_one]
-    · simp [bv1_one_or] at hC'
+    have ⟨hNotRL, hOr⟩ := (bv1_and_eq_one_iff _ _).mp hC'
+    have hRL0 := (bv1_not_eq_one_iff _).mp hNotRL
+    have hR0 : rst = 0#1 := by
+      rcases bv1_cases rst with hr | hr
+      · exact hr
+      · rw [hr, bv1_one_or] at hRL0; exact absurd hRL0 (by decide)
+    have hL0 : lastB = 0#1 := by
+      rw [hR0, bv1_zero_or] at hRL0; exact hRL0
+    have hV1 : vld = 1#1 := by
+      rcases (bv1_or_eq_one_iff _ _).mp hOr with hc1 | hvm
+      · exact hCmd hc1
+      · exact ((bv1_and_eq_one_iff _ _).mp hvm).1
+    rw [hR0, hL0, hV1]; simp [bv1_or_one]
   · intro hV'
-    rcases bv1_cases rst with rfl | rfl
-    · rcases bv1_cases vld with rfl | rfl
-      · have hMrv0 : mrv = 0#1 := hNoSpur rfl
-        obtain ⟨hWi0, hHe0⟩ := hIdle rfl
-        dsimp only [QPath.get, QType.structGetAt] at hWi0 hHe0
-        simp [hMrv0, hWi0, hHe0]
-      · rcases bv1_cases mrv with rfl | rfl
-        · simp at hV'
+    rcases bv1_cases rst with hR0 | hR1
+    · rcases bv1_cases vld with hV0 | hV1
+      · have hMrv0 : mrv = 0#1 := hNoSpur hV0
+        obtain ⟨hWi0, hHe0⟩ := hIdle hV0
+        have hWi0' : widx = 0#2 := hWi0
+        have hHe0' : herr = 0#1 := hHe0
+        rw [hR0, hMrv0, hMre0, hWi0', hHe0']; simp
+      · rcases bv1_cases mrv with hM0 | hM1
+        · rw [hR0, hV1] at hV'
+          have hL0 : lastB = 0#1 := by dsimp only [lastB]; rw [hM0]; exact bv1_zero_and _
+          rw [hL0] at hV'; simp [bv1_or_one] at hV'
         · by_cases hw3 : widx = 3#2
-          · subst hw3; simp
-          · have hBeq : (widx == 3#2) = false := beq_false_of_ne hw3
-            simp [hBeq] at hV'
-    · simp
+          · rw [hR0, hM1, hMre0, hw3]
+            have hL1 : lastB = 1#1 := by dsimp only [lastB]; rw [hM1, hw3]; decide
+            rw [hL1]; simp
+          · have hL0 : lastB = 0#1 := by
+              dsimp only [lastB]; rw [hM1]
+              have hBeq : (widx == BitVec.allOnes 2) = false := beq_false_of_ne hw3
+              rw [hBeq]; rfl
+            rw [hR0, hV1, hL0] at hV'; simp [bv1_or_one] at hV'
+    · rw [hR1]; simp
 
 /-- **`ICache` 128-Cycle Tag-Flush Progress Spec:**
 Directly on live `ICache.qICacheNext`, while flushing (`rst = 0#1`, `flushCounter[7] = 0#1`,
@@ -664,59 +638,85 @@ theorem dcacheNext_preserves_hwInv (inp : DataCache.DCacheNextIn.interp)
     (dcCtrlLoaderValid (dcCtrl dc') = 0#1 →
       dcCtrlLoaderCounter (dcCtrl dc') = 0#3 ∧ dcCtrlLoaderError (dcCtrl dc') = 0#1) ∧
     (dcCtrlFlusherStart (dcCtrl dc') = 1#1 → dcCtrlFlusherWaitDone (dcCtrl dc') = 0#1) := by
-  rcases inp with ⟨rst,
-    ⟨sA, sBMmu, sB,
-     ⟨amoR, amoV, flW, flC, flS, lrsc, mSent, lVld, lCnt, lWays, lErr, lVldP, ⟨⟩⟩, ⟨⟩⟩,
-    ⟨wAmo, wAbt, wSblv, wMcv, wAw, wScf, wRedo, ⟨⟩⟩, ex, ms, wb,
-    ⟨flV, flSL, flId, mcr, mrv, mrd, mre, ⟨⟩⟩, rd, ⟨⟩⟩
-  dsimp only [dcCtrl, dcCtrlLoaderWays, dcCtrlLoaderValid, dcCtrlLoaderCounter,
-    dcCtrlLoaderError] at hWays hIdle
-  dsimp only [QCombModule.eval, DataCache.dcacheNextMod, DataCache.dcacheNextFn,
-    DataCache.dcacheNextBody, CacheCommon.victimStep, CacheCommon.beatLast, CacheCommon.beatStep,
-    CacheCommon.dcacheCfg, dcCtrl, dcCtrlLoaderWays, dcCtrlLoaderValid, dcCtrlLoaderCounter,
-    dcCtrlLoaderError, dcCtrlFlusherStart, dcCtrlFlusherWaitDone,
-    DataCache.DCacheNextIn, DataCache.DCacheNextInRec.qtype,
-    DataCache.DataCacheState, DataCache.DataCacheStateRec.qtype,
-    DataCache.DCacheCtrl, DataCache.DCacheCtrlRec.qtype,
-    DataCache.DCacheWbInternal, DataCache.DCacheWbInternalRec.qtype,
-    DataCache.DCacheFlushMemIn, DataCache.DCacheFlushMemInRec.qtype,
-    DataCache.DCacheNextOut, DataCache.DCacheNextOutRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
-  dsimp only [dcCtrl, dcCtrlLoaderWays, dcCtrlLoaderValid, dcCtrlLoaderCounter,
-    dcCtrlLoaderError, dcCtrlFlusherStart, dcCtrlFlusherWaitDone,
-    QPath.get, QType.structGetAt] at hWays hIdle
+  let rst := inp.1
+  let c := inp.2.1.2.2.2.1
+  let flW := c.2.2.1
+  let flC := c.2.2.2.1
+  let flS := c.2.2.2.2.1
+  let lVld := c.2.2.2.2.2.2.2.1
+  let lCnt := c.2.2.2.2.2.2.2.2.1
+  let lWays := c.2.2.2.2.2.2.2.2.2.1
+  let lErr := c.2.2.2.2.2.2.2.2.2.2.1
+  let p2 := inp.2.2.1
+  let fm := inp.2.2.2.2.2.2.1
+  let mrv := fm.2.2.2.2.1
+  let mre := fm.2.2.2.2.2.2.1
+  let refillWr := lVld &&& mrv
+  let ldrDone := refillWr &&& BitVec.ofBool (lCnt == BitVec.allOnes 3)
+  let flushReady := flW &&& flC.extractLsb' 7 1
+  have hDefWays : dcCtrlLoaderWays (dcCtrl (DataCache.dcacheNextMod.eval inp).1) =
+      if (rst != 0#1) = true then 1#4
+      else if (BitVec.ofBool (lVld == 0#1) != 0#1) = true then
+        BitVec.cast (by decide : 3 + 1 = 4) (lWays.extractLsb' 0 3 ++ lWays.extractLsb' 3 1)
+      else lWays := rfl
+  have hDefV : dcCtrlLoaderValid (dcCtrl (DataCache.dcacheNextMod.eval inp).1) =
+      (BitVec.ofBool ((rst ||| ldrDone) == 0#1) &&& (p2.2.2.1 ||| lVld)) := rfl
+  have hDefCnt : dcCtrlLoaderCounter (dcCtrl (DataCache.dcacheNextMod.eval inp).1) =
+      (if (rst != 0#1) = true then 0#3
+       else if (refillWr != 0#1) = true then lCnt + 1#3 else lCnt) := rfl
+  have hDefErr : dcCtrlLoaderError (dcCtrl (DataCache.dcacheNextMod.eval inp).1) =
+      (BitVec.ofBool ((rst ||| ldrDone) == 0#1) &&& ((refillWr &&& mre) ||| lErr)) := rfl
+  have hDefFs : dcCtrlFlusherStart (dcCtrl (DataCache.dcacheNextMod.eval inp).1) =
+      (rst ||| (BitVec.ofBool (flW == 0#1) &&& (BitVec.ofBool (flS == 0#1) &&&
+        (fm.1 &&& (BitVec.ofBool (inp.2.2.2.1.1 == 0#1) &&&
+          (BitVec.ofBool (inp.2.2.2.2.1.1 == 0#1) &&&
+            (BitVec.ofBool (inp.2.2.2.2.2.1.1 == 0#1) &&&
+              BitVec.ofBool (p2.2.2.2.2.2.2.1 == 0#1)))))))) := rfl
+  have hDefFw : dcCtrlFlusherWaitDone (dcCtrl (DataCache.dcacheNextMod.eval inp).1) =
+      (BitVec.ofBool (rst == 0#1) &&& (flS ||| (BitVec.ofBool (flushReady == 0#1) &&& flW))) := rfl
+  dsimp only
+  rw [hDefWays, hDefV, hDefCnt, hDefErr, hDefFs, hDefFw]
   refine ⟨?_, ?_, ?_⟩
-  · rcases bv1_cases rst with rfl | rfl
-    · rcases bv1_cases lVld with rfl | rfl
-      · rcases hWays with rfl | rfl | rfl | rfl <;>
-        simp [isOneHot4]
-      · simpa using hWays
-    · left; rfl
+  · rcases bv1_cases rst with hR0 | hR1
+    · rw [hR0]
+      rcases bv1_cases lVld with hV0 | hV1
+      · rw [hV0]
+        have hWays' : lWays = 1#4 ∨ lWays = 2#4 ∨ lWays = 4#4 ∨ lWays = 8#4 := hWays
+        rcases hWays' with hW | hW | hW | hW <;> (rw [hW]; unfold isOneHot4; decide)
+      · rw [hV1]; exact hWays
+    · rw [hR1]; left; rfl
   · intro hV'
-    rcases bv1_cases rst with rfl | rfl
-    · rcases bv1_cases lVld with rfl | rfl
-      · obtain ⟨hC0, hE0⟩ := hIdle rfl
-        simp [hC0, hE0]
-      · rcases bv1_cases mrv with rfl | rfl
-        · simp at hV'
+    rcases bv1_cases rst with hR0 | hR1
+    · rw [hR0] at hV' ⊢
+      rcases bv1_cases lVld with hV0 | hV1
+      · obtain ⟨hC0, hE0⟩ := hIdle hV0
+        have hC0' : lCnt = 0#3 := hC0
+        have hE0' : lErr = 0#1 := hE0
+        have hRef0 : refillWr = 0#1 := by dsimp only [refillWr]; rw [hV0]; exact bv1_zero_and _
+        rw [hRef0, hC0', hE0']; simp
+      · rcases bv1_cases mrv with hM0 | hM1
+        · have hRef0 : refillWr = 0#1 := by dsimp only [refillWr]; rw [hM0]; exact bv1_and_zero _
+          have hL0 : ldrDone = 0#1 := by dsimp only [ldrDone]; rw [hRef0]; exact bv1_zero_and _
+          rw [hL0, hV1] at hV'; simp [bv1_or_one] at hV'
         · by_cases h7 : lCnt = 7#3
-          · subst h7; simp
-          · have hBeq : (lCnt == 7#3) = false := beq_false_of_ne h7
-            simp [hBeq] at hV'
-    · simp [bv1_one_or]
+          · have hRef1 : refillWr = 1#1 := by dsimp only [refillWr]; rw [hV1, hM1]; rfl
+            have hL1 : ldrDone = 1#1 := by dsimp only [ldrDone]; rw [hRef1, h7]; decide
+            rw [hRef1, hL1, h7]; simp
+          · have hRef1 : refillWr = 1#1 := by dsimp only [refillWr]; rw [hV1, hM1]; rfl
+            have hL0 : ldrDone = 0#1 := by
+              dsimp only [ldrDone]; rw [hRef1]
+              have hBeq : (lCnt == BitVec.allOnes 3) = false := beq_false_of_ne h7
+              rw [hBeq]; rfl
+            rw [hL0, hV1] at hV'; simp [bv1_or_one] at hV'
+    · rw [hR1]; simp [bv1_one_or]
   · intro hFs'
-    rcases bv1_cases rst with rfl | rfl
-    · have hFlW0 : flW = 0#1 := by
-        have h1 := ((bv1_and_eq_one_iff _ _).mp (by simpa using hFs')).1
-        exact (bv1_not_eq_one_iff _).mp h1
-      have hFlS0 : flS = 0#1 := by
-        have h2 := ((bv1_and_eq_one_iff _ _).mp
-          ((bv1_and_eq_one_iff _ _).mp (by simpa using hFs')).2).1
-        exact (bv1_not_eq_one_iff _).mp h2
-      simp [hFlW0, hFlS0]
-    · simp
+    rcases bv1_cases rst with hR0 | hR1
+    · rw [hR0, bv1_zero_or] at hFs'
+      have ⟨hNFlW, hRest⟩ := (bv1_and_eq_one_iff _ _).mp hFs'
+      have hFlW0 : flW = 0#1 := (bv1_not_eq_one_iff _).mp hNFlW
+      have hFlS0 : flS = 0#1 := (bv1_not_eq_one_iff _).mp ((bv1_and_eq_one_iff _ _).mp hRest).1
+      rw [hR0, hFlW0, hFlS0]; simp
+    · rw [hR1]; simp
 
 /-- **`DataCache` 128-Cycle Full-Flush Progress Spec:**
 Directly on live `DataCache.dcacheNextMod`, while full-flushing (`rst = 0`, `flusherStart = 0`,
@@ -947,66 +947,94 @@ private theorem regFile_step_eq {rf₁ rf₂ : RegFile.RegFileState.interp}
 theorem stepCpuAclk_view (st : CpuAclkState.interp) (inp : CpuAclkIn.interp) :
     Nonempty (CoreStepView st inp) := by
   obtain ⟨c⟩ := CoreCpuStepView.stepCpuAclk_canonView st inp
-  obtain ⟨_, hDcWbV, _, hCsrE, hCsrEI, _⟩ := c.hW1
-  obtain ⟨_, hIcRes, _, hSt, hDec, _, hWbOut⟩ := c.hW2
-  obtain ⟨_, _, _, _, hArbOut, _, _, _, _, _, hForceDp, _⟩ := c.hW3
-  obtain ⟨hFt, hDecN, hIcN, _, hDIn, hIcIn⟩ := c.hW4Front
-  obtain ⟨hStgN, hStgArb, hStgDp, hRfN, _⟩ := c.hW4Pipe
-  obtain ⟨hCsrT, hCsrNI, hMmuN, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hDcN, hDc1, hDc2, _, _, _, _, _, hDcWb, _⟩ := c.hW4PrivMem
-  obtain ⟨_, _, _, _, _, _, _, _, hIcTagCmd, hDcCmd⟩ := c.hCoreOut
+  have hDcWbV := c.hW1.2.1
+  have hCsrE := c.hW1.2.2.2.1
+  have hCsrEI := c.hW1.2.2.2.2.1
+  have hIcRes := c.hW2.2.1
+  have hSt := c.hW2.2.2.2.1
+  have hDec := c.hW2.2.2.2.2.1
+  have hWbOut := c.hW2.2.2.2.2.2.2
+  have hArbOut := c.hW3.2.2.2.2.1
+  have hForceDp := c.hW3.2.2.2.2.2.2.2.2.2.2.1
+  have hDIn := c.hW4Front.2.2.2.2.1
+  have hIcIn := c.hW4Front.2.2.2.2.2
+  have hStgArb := c.hW4Pipe.2.1
+  have hStgDp := c.hW4Pipe.2.2.1
+  have hCsrNI := c.hW4PrivMem.2.1
+  have hDcTail := c.hW4PrivMem.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hDcWb := hDcTail.2.2.2.2.2.2.2.2.1
+  have hCoreTail := c.hCoreOut.2.2.2.2.2.2.2.2
   have hIcDat : c.icRes.2.2.1 = (cpuICache st).1.1 := by
     rw [hIcRes]; exact qICacheLookup_decodeData_eq _
   refine ⟨{
     fIn := c.fIn
-    hFetch := hFt
+    hFetch := c.hW4Front.1
     decompInV := c.ibusCls.2.2.2.1
     dIn := c.dIn
     stitch := c.stitch
-    hDecomp := hDecN
-    hDInEq := by rw [hDIn]; exact ⟨hIcDat, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    hDecomp := c.hW4Front.2.1
+    hDInEq := ⟨(congrArg (fun x => x.1) hDIn).trans hIcDat,
+      congrArg (fun x => x.2.2.2.2.2.2.2.1) hDIn,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.1) hDIn,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.2.1) hDIn,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.1) hDIn,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.1) hDIn,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.1) hDIn,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.2.1) hDIn⟩
     hStitch := by rw [hSt, hIcDat]
     arbIn := c.arbIn
     stgArb := c.stgArb
     stgDp := c.stgDp
-    hStages := hStgN
-    hStgArb := ⟨by rw [hStgArb], by rw [hStgArb, ← hArbOut]⟩
-    hArbDecV := by rw [c.hArbDet]
+    hStages := c.hW4Pipe.1
+    hStgArb := ⟨congrArg (fun x => x.1) hStgArb,
+      (congrArg (fun x => x.2.1) hStgArb).trans (congrArg (fun x => x.1.2.2.2.2.1) hArbOut)⟩
+    hArbDecV := congrArg (fun x => x.2.1.1) c.hArbDet
     hArbDecRem := fun hDv hIl => by
-      rw [← hDec] at hIl
-      rw [c.hArbDet]
+      have hDec1 : c.dec.1 = 0#1 := (congrArg Prod.fst hDec).trans hIl
+      refine (congrArg (fun x => x.2.1.2.2.2.2.2.1) c.hArbDet).trans ?_
       change ((c.stitch.2.2.2.2.2.1 &&& BitVec.ofBool (c.dec.1 == 0#1)) ||| c.ibusCls.2.2.1) = 1#1
-      rw [hDv, hIl]
-      rcases bv1_cases c.ibusCls.2.2.1 with h | h <;> rw [h] <;> decide
+      rw [hDv, hDec1]
+      exact bv1_one_or _
     hStgDec := by
       rw [hStgDp, ← hDec]
       exact ⟨rfl, mkDecExCtrl_wb_proj _ _⟩
     hForceEx := fun hF => by
-      rw [hStgDp] at hF
-      change c.forceDp = 1#1 at hF
-      rw [hForceDp] at hF
+      have hF' : c.forceDp = 1#1 :=
+        (congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.2.2.1) hStgDp).symm.trans hF
+      rw [hForceDp] at hF'
       exact (bv1_not_eq_one_iff _).mp
-        ((bv1_and_eq_one_iff _ _).mp ((bv1_and_eq_one_iff _ _).mp hF).2).1
+        ((bv1_and_eq_one_iff _ _).mp ((bv1_and_eq_one_iff _ _).mp hF').2).1
     wbIn := _
-    hRegFile := hRfN.trans (regFile_step_eq rfl rfl rfl hWbOut)
+    hRegFile := c.hW4Pipe.2.2.2.1.trans (regFile_step_eq rfl rfl rfl hWbOut)
     hWbIn := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     csrEIn := c.csrEIn
     csrNextIn := c.csrNextIn
-    hCsrTrap := hCsrT
-    hCsrNextIn := by
-      rw [hCsrNI, ← hCsrE, ← hArbOut]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    hCsrEIn := by rw [hCsrEI]; exact ⟨rfl, rfl⟩
+    hCsrTrap := c.hW4PrivMem.1
+    hCsrNextIn := ⟨congrArg (fun x => x.1) hCsrNI,
+      congrArg (fun x => x.2.1) hCsrNI,
+      (congrArg (fun x => x.2.2.1) hCsrNI).trans hCsrE,
+      (congrArg (fun x => x.2.2.2.2.1.2.2.1) hCsrNI).trans
+        (congrArg (fun x => x.2.1.2.2.2.1) hArbOut),
+      (congrArg (fun x => x.2.2.2.2.1.2.2.2.1) hCsrNI).trans
+        (congrArg (fun x => x.2.2.1.2.2.2.1) hArbOut),
+      (congrArg (fun x => x.2.2.2.2.1.2.2.2.2.1) hCsrNI).trans
+        (congrArg (fun x => x.2.2.2.1.2.2.2.1) hArbOut),
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.1.1) hCsrNI,
+      congrArg (fun x => x.2.2.2.2.2.2.2.2.1.2.2.1) hCsrNI⟩
+    hCsrEIn := ⟨congrArg (fun x => x.1) hCsrEI, congrArg (fun x => x.2.1.2.2.1) hCsrEI⟩
     mmuComb := c.mmuComb
     mmuLate := c.mmuLateIn
-    hMmu := hMmuN
+    hMmu := c.hW4PrivMem.2.2.1
     icIn := c.icNextIn
-    hICache := hIcN
-    hIcIn := by rw [hIcIn]; exact ⟨rfl, rfl, rfl, rfl⟩
-    hICacheCmd := congrArg qvec4Get hIcTagCmd
+    hICache := c.hW4Front.2.2.1
+    hIcIn := ⟨congrArg (fun x => x.1) hIcIn, congrArg (fun x => x.2.1) hIcIn,
+      congrArg (fun x => x.2.2.2.2.1.2.2.2.2.2.2.2.1) hIcIn,
+      congrArg (fun x => x.2.2.2.2.1.2.2.2.2.2.2.2.2.2.1) hIcIn⟩
+    hICacheCmd := congrArg qvec4Get hCoreTail.1
     dcIn := c.dcIn
-    hDCache := hDcN
-    hDcIn := ⟨hDc1, hDc2, by rw [hDcWb, hDcWbV]⟩
-    hDCacheCmd := congrArg (fun x : _ × _ × Unit => qvec4Get x.2.1) hDcCmd
+    hDCache := hDcTail.1
+    hDcIn := ⟨hDcTail.2.1, hDcTail.2.2.1, (congrArg (fun x => x.1) hDcWb).trans hDcWbV⟩
+    hDCacheCmd := congrArg (fun x : _ × _ × Unit => qvec4Get x.2.1) hCoreTail.2
   }⟩
 
 /-! ## 3. Remaining Core-Level Single-Step Preservation Theorems on `CoreWithRamsStep` -/
@@ -1046,21 +1074,22 @@ theorem coreStep_preserves_fetchDecompInv
       hInv.2 hStableHiRvc
     have hDecompToQ : (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).toQ = cpuDecomp s.1 := by
       rcases cpuDecomp s.1 with ⟨a, b, c, d, e, f, ⟨⟩⟩; rfl
-    have hDInEq :
-        ({ icData := (cpuICache s.1).1.1, decIsStuck := v.dIn.2.1, decRemoveIt := v.dIn.2.2.1
-         , decFlushNext := v.dIn.2.2.2.1, decIsFiring := v.dIn.2.2.2.2.1
-         , jumpValid := v.dIn.2.2.2.2.2.1, jumpPc := v.dIn.2.2.2.2.2.2.1
-         , decompInValid := v.decompInV
-         , decompOutValid := (Fetch.RvcStitchOutRec.ofQ v.stitch).decompOutValid
-         , throw2 := (Fetch.RvcStitchOutRec.ofQ v.stitch).throw2
-         , bufFill := (Fetch.RvcStitchOutRec.ofQ v.stitch).bufFill
-         , nextThrow2 := (Fetch.RvcStitchOutRec.ofQ v.stitch).nextThrow2
-         , injectedDecode := (Fetch.RvcStitchOutRec.ofQ v.stitch).injectedDecode
-         , decodeIsRvc := (Fetch.RvcStitchOutRec.ofQ v.stitch).decodeIsRvc } :
-          Fetch.DecompStepInRec).toQ = v.dIn := by
+    let sw := Fetch.RvcStitchOutRec.ofQ v.stitch
+    let stepIn : Fetch.DecompStepInRec :=
+      { icData := (cpuICache s.1).1.1, decIsStuck := v.dIn.2.1,
+        decRemoveIt := v.dIn.2.2.1, decFlushNext := v.dIn.2.2.2.1,
+        decIsFiring := v.dIn.2.2.2.2.1, jumpValid := v.dIn.2.2.2.2.2.1,
+        jumpPc := v.dIn.2.2.2.2.2.2.1, decompInValid := v.decompInV,
+        decompOutValid := sw.decompOutValid, throw2 := sw.throw2,
+        bufFill := sw.bufFill, nextThrow2 := sw.nextThrow2,
+        injectedDecode := sw.injectedDecode, decodeIsRvc := sw.decodeIsRvc }
+    have hDInEq : stepIn.toQ = v.dIn := by
       obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩ := v.hDInEq
       generalize hVd : v.dIn = vd at h0 h1 h2 h3 h4 h5 h6 h7 ⊢
       rcases vd with ⟨d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, ⟨⟩⟩
+      dsimp only at h0 h1 h2 h3 h4 h5 h6 h7
+      dsimp only [stepIn, sw, Fetch.DecompStepInRec.toQ, Fetch.RvcStitchOutRec.ofQ]
+      rw [hVd]
       subst h0; subst h1; subst h2; subst h3; subst h4; subst h5; subst h6; subst h7
       rfl
     have hSw :
@@ -1078,40 +1107,13 @@ theorem coreStep_preserves_fetchDecompInv
           (QExpr.const (feedRamsToCpuAclk s.2 inp).1)
           (QExpr.const (feedRamsToCpuAclk s.2 inp).2.1)
           (QExpr.const (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).toQ)
-          (QExpr.const ({
-            icData := (cpuICache s.1).1.1, decIsStuck := v.dIn.2.1,
-            decRemoveIt := v.dIn.2.2.1, decFlushNext := v.dIn.2.2.2.1,
-            decIsFiring := v.dIn.2.2.2.2.1, jumpValid := v.dIn.2.2.2.2.2.1,
-            jumpPc := v.dIn.2.2.2.2.2.2.1, decompInValid := v.decompInV,
-            decompOutValid := (Fetch.RvcStitchOutRec.ofQ v.stitch).decompOutValid,
-            throw2 := (Fetch.RvcStitchOutRec.ofQ v.stitch).throw2,
-            bufFill := (Fetch.RvcStitchOutRec.ofQ v.stitch).bufFill,
-            nextThrow2 := (Fetch.RvcStitchOutRec.ofQ v.stitch).nextThrow2,
-            injectedDecode := (Fetch.RvcStitchOutRec.ofQ v.stitch).injectedDecode,
-            decodeIsRvc := (Fetch.RvcStitchOutRec.ofQ v.stitch).decodeIsRvc } :
-              Fetch.DecompStepInRec).toQ)).interp =
+          (QExpr.const stepIn.toQ)).interp =
         (Fetch.qDecompStep.stepFn (cpuDecomp s.1)
           ((feedRamsToCpuAclk s.2 inp).1, (feedRamsToCpuAclk s.2 inp).2.1, v.dIn, ())).1 := by
       rw [hDecompToQ, hDInEq]; rfl
     rw [← hStepEq]
-    have hD' :
-        let sw := Fetch.RvcStitchOutRec.ofQ v.stitch
-        let stepIn : Fetch.DecompStepInRec :=
-          { icData := (cpuICache s.1).1.1, decIsStuck := v.dIn.2.1,
-            decRemoveIt := v.dIn.2.2.1, decFlushNext := v.dIn.2.2.2.1,
-            decIsFiring := v.dIn.2.2.2.2.1, jumpValid := v.dIn.2.2.2.2.2.1,
-            jumpPc := v.dIn.2.2.2.2.2.2.1, decompInValid := v.decompInV,
-            decompOutValid := sw.decompOutValid, throw2 := sw.throw2,
-            bufFill := sw.bufFill, nextThrow2 := sw.nextThrow2,
-            injectedDecode := sw.injectedDecode, decodeIsRvc := sw.decodeIsRvc }
-        let st' := Fetch.DecompStateRec.ofQ (Fetch.decompNext
-          (QExpr.const (feedRamsToCpuAclk s.2 inp).1)
-          (QExpr.const (feedRamsToCpuAclk s.2 inp).2.1)
-          (QExpr.const (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).toQ)
-          (QExpr.const stepIn.toQ)).interp
-        ¬(st'.bufValid = 1#1 ∧ st'.throw2Reg = 1#1) := by
-      rw [hSw] at hD; exact hD
-    exact hD'
+    rw [hSw] at hD
+    exact hD
 
 private theorem rv32Decode_eval_fst_eq_legal (ins : BitVec 32) :
     (Decode.rv32Decode.eval ins).1 = rv32LegalEval ins := by
@@ -1127,23 +1129,13 @@ private theorem rv32Decode_eval_fst_eq_legal (ins : BitVec 32) :
 
 private theorem decMoving_implies_not_selfRemove (arbIn : PipeArb.FourStageArbIn.interp) :
     (PipeArb.fourStageArb.eval arbIn).1.2.2.2.2.1 = 1#1 → arbIn.2.1.2.2.2.2.2.1 = 0#1 := by
-  rcases arbIn with ⟨rst, ⟨dv, dhi, dho, dfi, dfn, dsr, ⟨⟩⟩,
-    ⟨ev, ehi, eho, efi, efn, esr, ⟨⟩⟩, ⟨mv, mhi, mho, mfi, mfn, msr, ⟨⟩⟩,
-    ⟨wv, whi, who, wfi, wfn, wsr, ⟨⟩⟩, ⟨⟩⟩
-  dsimp only [QCombModule.eval, PipeArb.fourStageArb, mkCombE, PipeArb.fourStageArbBody,
-    PipeArb.FourStageArbIn, PipeArb.FourStageArbInRec.qtype,
-    PipeArb.StageArbReq, PipeArb.StageArbReqRec.qtype,
-    PipeArb.FourStageArbOut, PipeArb.FourStageArbOutRec.qtype,
-    PipeArb.StageControl, PipeArb.StageControlRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
   intro hMov
-  rcases bv1_cases dsr with rfl | rfl
-  · rfl
-  · simp only [bv1_one_or, show (1#1 == 0#1) = false by decide, bv1_ofBool_false,
-      bv1_and_zero] at hMov
-    exact absurd hMov (by decide)
+  have hNotRem : BitVec.ofBool ((arbIn.2.1.2.2.2.2.2.1 ||| _) == 0#1) = 1#1 :=
+    ((bv1_and_eq_one_iff _ _).mp hMov).2
+  have hOr0 : (arbIn.2.1.2.2.2.2.2.1 ||| _) = 0#1 := (bv1_not_eq_one_iff _).mp hNotRem
+  rcases bv1_cases arbIn.2.1.2.2.2.2.2.1 with h0 | h1
+  · exact h0
+  · rw [h1, bv1_one_or] at hOr0; exact absurd hOr0 (by decide)
 
 /-- **Concrete Single-Step Preservation 8 (`coreStep_preserves_pipeStagesInv`):**
 Directly on live `CoreBridge.CoreWithRamsStep`, ALL `6` clauses of `coreInvConcrete.pipeStagesInv`

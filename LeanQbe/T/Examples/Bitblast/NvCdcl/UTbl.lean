@@ -34,7 +34,7 @@ open LeanQbe.T.Examples
 public section
 
 /-- Depth-3 8-way `UTbl` covering all 184 functions executed by `bv2XorTwice`. -/
-@[expose] def bvCdclUTbl : UTbl :=
+@[expose] noncomputable def bvCdclUTbl : UTbl :=
   (.node (.node (.node (.leaf Kissat.NvCdcl.uf_0) (.leaf Kissat.NvCdcl.uf_1) (.leaf
   Kissat.NvCdcl.uf_2) (.leaf Kissat.NvCdcl.uf_3) (.leaf Kissat.NvCdcl.uf_4) (.leaf
   Kissat.NvCdcl.uf_5) (.leaf uf_6) (.leaf Kissat.NvCdcl.uf_7)) (.node (.leaf Kissat.NvCdcl.uf_8)

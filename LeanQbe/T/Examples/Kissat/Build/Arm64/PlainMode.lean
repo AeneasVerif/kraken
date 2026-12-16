@@ -11,12 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Src.PlainMode
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PlainMode
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Full
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.DeduceUip
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.Reduce
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.LearnClause
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.AnalyzeReasons
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.AnalyzeFailed
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.Search
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.PlainMode.FnG0
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.PlainMode
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab

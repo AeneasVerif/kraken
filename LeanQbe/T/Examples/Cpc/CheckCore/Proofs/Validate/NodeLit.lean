@@ -563,8 +563,7 @@ public theorem rawNodeCtxUpTo_sym_ok {isCert : Bool} {in0Ptr certPtr : BitVec 64
     have hm0 := bytes_focus_probHdr hpf.1 (by omega) (cpcBufs_in0 hm)
     have hm1 : (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆
         (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-         (if isCert then bytes certPtr cert ⋆ R else R))) m := by
-      framecalc using hm0
+         (if isCert then bytes certPtr cert ⋆ R else R))) m := fperm% hm0
     have hm2 := bytes_focus_symRec (off := relOff) hrelB
       (by simp only [List.length_drop]; omega) hm1
     rw [symRecAt_drop 64 relOff, ptr_add_ofNat_assoc in0Ptr 64 relOff] at hm2
@@ -577,8 +576,7 @@ public theorem rawNodeCtxUpTo_sym_ok {isCert : Bool} {in0Ptr certPtr : BitVec 64
         (bytes (in0Ptr + 64#64) ((in0.drop 64).take relOff) ⋆
          bytes (in0Ptr + 64#64 + BitVec.ofNat 64 (relOff + 16))
            ((in0.drop 64).drop (relOff + 16)) ⋆
-         (if isCert then bytes certPtr cert ⋆ R else R))) m := by
-      framecalc using hm2
+         (if isCert then bytes certPtr cert ⋆ R else R))) m := fperm% hm2
     exact ⟨_, hm3⟩
   · have hgeP : (probHdrAt in0).toWire.nSyms.toNat ≤ symId := Nat.le_of_not_lt hltP
     have hdec : decide ((probHdrAt in0).toWire.nSyms.toNat ≤ symId) = true :=
@@ -622,8 +620,7 @@ public theorem rawNodeCtxUpTo_sym_ok {isCert : Bool} {in0Ptr certPtr : BitVec 64
     simp only [↓reduceIte] at hm0
     have hm1 : (bytes certPtr cert ⋆
         (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-      framecalc using hm0
+         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm0
     have hm2 := bytes_focus_symRec (off := cOff) hoffB (by omega) hm1
     have hA : rawSymAddr in0Ptr certPtr in0 cert symId = certPtr + BitVec.ofNat 64 cOff := by
       unfold rawSymAddr; simp [hltP, cOff, kIdx]
@@ -632,8 +629,7 @@ public theorem rawNodeCtxUpTo_sym_ok {isCert : Bool} {in0Ptr certPtr : BitVec 64
         bytes (rawSymAddr in0Ptr certPtr in0 cert symId) (symRecAt cert cOff).toBytes ⋆
         (bytes certPtr (cert.take cOff) ⋆
          bytes (certPtr + BitVec.ofNat 64 (cOff + 16)) (cert.drop (cOff + 16)) ⋆
-         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-      framecalc using hm2
+         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm2
     exact ⟨_, hm3⟩
 
 /-! ## 2. WP Soundness Proofs: `cpc_node_nat_lit`, `cpc_check_node_lit`, `cpc_check_sym_app_args`,

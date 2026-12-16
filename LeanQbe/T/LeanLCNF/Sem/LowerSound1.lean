@@ -37,13 +37,12 @@ theorem lm_bind_run {α β : Type} (m : LM α) (f : α → LM β) (n : Nat) {r :
     (m >>= f).run n = .ok r ↔ ∃ a n1, m.run n = .ok (a, n1) ∧ (f a).run n1 = .ok r := by
   show (Except.bind (m.run n) (fun x => (f x.1).run x.2) = .ok r) ↔ _
   cases hm : m.run n with
-  | error e => simp [Except.bind]
+  | error e =>
+    exact ⟨fun h => (by cases h), fun ⟨_, _, h1, _⟩ => (by cases h1)⟩
   | ok p =>
     rcases p with ⟨a, n1⟩
-    simp only [Except.bind, Except.ok.injEq, Prod.mk.injEq]
-    constructor
-    · intro h; exact ⟨a, n1, ⟨rfl, rfl⟩, h⟩
-    · rintro ⟨a', n1', ⟨rfl, rfl⟩, h2⟩; exact h2
+    exact ⟨fun h => ⟨a, n1, rfl, h⟩, fun ⟨_, _, h1, h2⟩ => by
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h1); exact h2⟩
 
 theorem wp_let {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {op : LOp} {bs : List Frontend.C0.LVar} {k : LExpr}
@@ -117,7 +116,7 @@ theorem evalArgs_cons {ρ : Frontend.C0.VEnv} {t : Ty} {ts : List Ty} {a : LArg}
     {v : Val t} {vs : Tup Val ts}
     (ha : LArg.eval ρ t a = some v) (has : evalArgs ρ ts as = some vs) :
     evalArgs ρ (t :: ts) (a :: as) = some (v, vs) := by
-  rw [evalArgs.eq_2, ha, has]
+  dsimp only [evalArgs]; rw [ha, has]
 
 /-- Canonical `Tup Val` for a list of 64-bit words. -/
 @[expose] def tupOfBV64s : (vs : List (BitVec 64)) → Tup Val (List.replicate vs.length i64)
@@ -126,21 +125,17 @@ theorem evalArgs_cons {ρ : Frontend.C0.VEnv} {t : Ty} {ts : List Ty} {a : LArg}
 
 theorem wordsOfTup_tupOfBV64s :
     ∀ vs : List (BitVec 64), wordsOfTup (tupOfBV64s vs) = vs.map Word.i64
-  | [] => wordsOfTup.eq_1
-  | v :: vs => by
-    dsimp only [tupOfBV64s]
-    refine (wordsOfTup.eq_2 i64 (List.replicate vs.length i64) v (tupOfBV64s vs)).trans ?_
-    rw [List.map_cons, Word.i64.eq_1, wordsOfTup_tupOfBV64s vs]
+  | [] => rfl
+  | _ :: vs => congrArg (_ :: ·) (wordsOfTup_tupOfBV64s vs)
 
 private theorem wordsOfTup_inj_i64 :
     ∀ (k : Nat) (t1 t2 : Tup Val (List.replicate k i64)),
       wordsOfTup t1 = wordsOfTup t2 → t1 = t2
   | 0, (), (), _ => rfl
   | k + 1, (a1, r1), (a2, r2), h => by
-    rw [wordsOfTup.eq_2, wordsOfTup.eq_2] at h
-    simp only [List.cons.injEq, Sigma.mk.injEq, heq_eq_eq, true_and] at h
-    rcases h with ⟨rfl, hr⟩
-    rw [wordsOfTup_inj_i64 k r1 r2 hr]
+    injection h with hhd htl
+    have ha : a1 = a2 := eq_of_heq (Sigma.mk.inj hhd).2
+    rw [ha, wordsOfTup_inj_i64 k r1 r2 htl]
 
 theorem evalArgs_replicate_i64 (ρ : Frontend.C0.VEnv) :
     ∀ (args : List LArg) (vs : List (BitVec 64)),
@@ -149,17 +144,14 @@ theorem evalArgs_replicate_i64 (ρ : Frontend.C0.VEnv) :
       ∃ tup : Tup Val (List.replicate args.length i64),
         evalArgs ρ (List.replicate args.length i64) args = some tup ∧
         wordsOfTup tup = vs.map Word.i64
-  | [], [], _, _ => ⟨(), rfl, wordsOfTup.eq_1⟩
-  | _ :: _, [], hlen, _ => by simp at hlen
-  | [], _ :: _, hlen, _ => by simp at hlen
+  | [], [], _, _ => ⟨(), rfl, rfl⟩
+  | _ :: _, [], hlen, _ | [], _ :: _, hlen, _ => by cases hlen
   | a :: as, v :: vs, hlen, hp => by
     have ha : LArg.eval ρ i64 a = some v := hp (a, v) List.mem_cons_self
     have hps : ∀ p ∈ as.zip vs, LArg.eval ρ i64 p.1 = some p.2 :=
       fun p hmem => hp p (List.mem_cons_of_mem _ hmem)
     obtain ⟨tup, hev, hwd⟩ := evalArgs_replicate_i64 ρ as vs (Nat.succ.inj hlen) hps
-    refine ⟨(v, tup), evalArgs_cons ha hev, ?_⟩
-    refine (wordsOfTup.eq_2 i64 (List.replicate as.length i64) v tup).trans ?_
-    rw [List.map_cons, Word.i64.eq_1, hwd]
+    exact ⟨(v, tup), evalArgs_cons ha hev, congrArg (_ :: ·) hwd⟩
 
 /-! ## 2. `VEnv` and `JEnv` Agreement Below a Fresh Bound -/
 
@@ -192,11 +184,10 @@ theorem VEnvAgreeBelow.evalArgs {n : Nat} {ρ' ρ : Frontend.C0.VEnv}
     (h : VEnvAgreeBelow n ρ' ρ) :
     ∀ {ts : List Ty} {as : List LArg},
       (∀ a ∈ as, argIdsBelow a n) → evalArgs ρ' ts as = evalArgs ρ ts as
-  | [], [], _ => rfl
-  | [], _ :: _, _ => by simp only [evalArgs.eq_3]
-  | _ :: _, [], _ => by simp only [evalArgs.eq_3]
+  | [], [], _ | [], _ :: _, _ | _ :: _, [], _ => rfl
   | _ :: ts, a :: as, has => by
-    rw [evalArgs.eq_2, evalArgs.eq_2, h.eval (has a List.mem_cons_self),
+    dsimp only [Frontend.C0.evalArgs]
+    rw [h.eval (has a List.mem_cons_self),
       h.evalArgs (fun a' ha' => has a' (List.mem_cons_of_mem _ ha'))]
 
 scoped grind_pattern VEnvAgreeBelow.eval => VEnvAgreeBelow n ρ' ρ, LArg.eval ρ' u a
@@ -236,12 +227,10 @@ theorem op1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
       code.wp vs fun (res, ()) =>
         LExpr.wp Γ QT XT ek (ρ.set n t res) J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold LeanLCNF.op1 at hrun
+  dsimp only [LeanLCNF.op1] at hrun
   lm_bind_pure hrun => ek hek
   have hcode := hwp ek hek (Nat.lt_succ_self n)
-  refine wp_let rfl hev (OpCode.wp_mono code vs (fun ⟨res, u⟩ hres => ?_) hcode)
-  cases u
-  simpa [Frontend.C0.VEnv.bind, Frontend.C0.VEnv.set] using hres
+  exact wp_let rfl hev (OpCode.wp_mono code vs (fun ⟨_, u⟩ hres => by cases u; exact hres) hcode)
 
 theorem op2_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {t u : Ty} {sig : List Ty} {code : OpCode sig [t, u]} {args : List LArg}
@@ -257,12 +246,26 @@ theorem op2_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
       code.wp vs fun (r1, r2, ()) =>
         LExpr.wp Γ QT XT ek ((ρ.set n t r1).set (n + 1) u r2) J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold LeanLCNF.op2 at hrun
+  dsimp only [LeanLCNF.op2] at hrun
   lm_bind_pure hrun => ek hek
-  have hcode := hwp ek hek (by show n < n + 2; omega) (by show n + 1 < n + 2; omega)
-  refine wp_let rfl hev (OpCode.wp_mono code vs (fun ⟨r1, r2, w⟩ hres => ?_) hcode)
-  cases w
-  simpa [Frontend.C0.VEnv.bind, Frontend.C0.VEnv.set] using hres
+  have hcode := hwp ek hek (Nat.lt_succ_of_lt (Nat.lt_succ_self n)) (Nat.lt_succ_self (n + 1))
+  exact wp_let rfl hev (OpCode.wp_mono code vs (fun ⟨_, _, w⟩ hres => by cases w; exact hres) hcode)
+
+private theorem bin64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
+    {code : OpCode [i64, i64] [i64]} {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {va vb res : BitVec 64}
+    (hrun : (LeanLCNF.op1 i64 code [a, b] k).run n = .ok (e, n'))
+    (ha : LArg.eval ρ i64 a = some va) (hb : LArg.eval ρ i64 b = some vb)
+    (hcode : ∀ Q : Tup Val [i64] → Prop, code.wp (va, vb, ()) Q = Q (res, ()))
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
+      (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
+      LArg.eval ρ' i64 r = some res → LExpr.wp Γ QT XT ek ρ' J mem) :
+    LExpr.wp Γ QT XT e ρ J mem := by
+  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
+  intro ek hek harg
+  rw [hcode]
+  exact hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i64 res)
+    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } res)
 
 theorem add64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -272,12 +275,8 @@ theorem add64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
       (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' i64 r = some (va + vb) → LExpr.wp Γ QT XT ek ρ' J mem) :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
-  intro ek hek harg
-  rw [OpCode.wp_add]
-  simpa [lift2] using hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i64 (va + vb))
-    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } (va + vb))
+    LExpr.wp Γ QT XT e ρ J mem :=
+  bin64_wp hrun ha hb (fun _ => OpCode.wp_add ..) hk
 
 theorem sub64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -287,12 +286,8 @@ theorem sub64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
       (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' i64 r = some (va - vb) → LExpr.wp Γ QT XT ek ρ' J mem) :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
-  intro ek hek harg
-  rw [OpCode.wp_sub]
-  simpa [lift2] using hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i64 (va - vb))
-    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } (va - vb))
+    LExpr.wp Γ QT XT e ρ J mem :=
+  bin64_wp hrun ha hb (fun _ => OpCode.wp_sub ..) hk
 
 theorem and64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -302,12 +297,8 @@ theorem and64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
       (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' i64 r = some (va &&& vb) → LExpr.wp Γ QT XT ek ρ' J mem) :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
-  intro ek hek harg
-  rw [OpCode.wp_and]
-  simpa [lift2] using hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i64 (va &&& vb))
-    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } (va &&& vb))
+    LExpr.wp Γ QT XT e ρ J mem :=
+  bin64_wp hrun ha hb (fun _ => OpCode.wp_and ..) hk
 
 theorem or64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -317,12 +308,8 @@ theorem or64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
       (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' i64 r = some (va ||| vb) → LExpr.wp Γ QT XT ek ρ' J mem) :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
-  intro ek hek harg
-  rw [OpCode.wp_or]
-  simpa [lift2] using hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i64 (va ||| vb))
-    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } (va ||| vb))
+    LExpr.wp Γ QT XT e ρ J mem :=
+  bin64_wp hrun ha hb (fun _ => OpCode.wp_or ..) hk
 
 theorem shl64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -332,13 +319,8 @@ theorem shl64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
       (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' i64 r = some (va <<< (vb.toNat % 64)) → LExpr.wp Γ QT XT ek ρ' J mem) :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
-  intro ek hek harg
-  rw [OpCode.wp_shl]
-  simpa [lift2] using hk _ ek _ hek harg
-    (VEnvAgreeBelow.set (Nat.le_refl n) i64 (va <<< (vb.toNat % 64)))
-    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } (va <<< (vb.toNat % 64)))
+    LExpr.wp Γ QT XT e ρ J mem :=
+  bin64_wp hrun ha hb (fun _ => OpCode.wp_shl ..) hk
 
 theorem lshr64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -348,13 +330,8 @@ theorem lshr64_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv),
       (k r).run (n + 1) = .ok (ek, n') → argIdsBelow r (n + 1) → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' i64 r = some (va >>> (vb.toNat % 64)) → LExpr.wp Γ QT XT ek ρ' J mem) :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
-  intro ek hek harg
-  rw [OpCode.wp_lshr]
-  simpa [lift2] using hk _ ek _ hek harg
-    (VEnvAgreeBelow.set (Nat.le_refl n) i64 (va >>> (vb.toNat % 64)))
-    (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i64 } (va >>> (vb.toNat % 64)))
+    LExpr.wp Γ QT XT e ρ J mem :=
+  bin64_wp hrun ha hb (fun _ => OpCode.wp_lshr ..) hk
 
 theorem cmpOp_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {o : CmpOp} {w : Nat} {a b : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -369,8 +346,7 @@ theorem cmpOp_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
   refine op1_wp hrun (evalArgs_cons ha (evalArgs_cons hb (evalArgs_nil ρ))) ?_
   intro ek hek harg
   rw [OpCode.wp_cmp]
-  simpa [liftCmp] using hk _ ek _ hek harg
-    (VEnvAgreeBelow.set (Nat.le_refl n) .bool (o.evalBits va vb))
+  exact hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) .bool (o.evalBits va vb))
     (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := .bool } (o.evalBits va vb))
 
 theorem addrOf_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
@@ -383,13 +359,13 @@ theorem addrOf_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       LArg.eval ρ' i64 a = some (vx + BitVec.ofNat 64 off) →
       LExpr.wp Γ QT XT ek ρ' J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold addrOf at hrun
+  dsimp only [addrOf] at hrun
   by_cases h0 : (off == 0) = true
   · rw [ite_eq_left h0] at hrun
     have hzero : off = 0 := beq_iff_eq.mp h0
     subst hzero
     refine hk x e ρ n (Nat.le_refl n) hrun hnx (VEnvAgreeBelow.refl n ρ) ?_
-    simpa using hx
+    exact (BitVec.add_zero vx).symm ▸ hx
   · rw [ite_eq_right h0] at hrun
     refine add64_wp hrun hx (LArg.eval_imm_self ρ i64 (BitVec.ofNat 64 off)) ?_
     intro r ek ρ' hek harg hagr hr
@@ -405,14 +381,14 @@ theorem lm_loadAt_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       n + 1 ≤ nr → (k r).run nr = .ok (ek, n') → argIdsBelow r nr → VEnvAgreeBelow n ρ' ρ →
       LArg.eval ρ' t r = some val → LExpr.wp Γ QT XT ek ρ' J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold loadAt at hrun
+  dsimp only [loadAt] at hrun
   refine addrOf_wp hrun hx hnx ?_
   intro a ek ρ1 na hna hrun1 _ hagr ha
   lm_bind_pure hrun1 => body hbody
   refine wp_load rfl ha hload ?_
   have hagr' : VEnvAgreeBelow n (ρ1.set na t val) ρ :=
     (VEnvAgreeBelow.set hna t val).trans hagr
-  exact hk _ body _ (na + 1) (by omega) hbody (Nat.lt_succ_self na) hagr'
+  exact hk _ body _ (na + 1) (Nat.succ_le_succ hna) hbody (Nat.lt_succ_self na) hagr'
     (LArg.eval_vArg_set_self ρ1 { id := na, name := "", ty := t } val)
 
 theorem storeAt_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
@@ -426,12 +402,11 @@ theorem storeAt_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       n ≤ nk → k.run nk = .ok (ek, n') → VEnvAgreeBelow n ρ' ρ →
       LExpr.wp Γ QT XT ek ρ' J (storeMem mem t (vx + BitVec.ofNat 64 off) vv)) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold storeAt at hrun
+  dsimp only [storeAt] at hrun
   refine addrOf_wp hrun hx hnx ?_
   intro a ek ρ1 na hna hrun1 _ hagr ha
   lm_bind_pure hrun1 => body hbody
-  have hv1 : LArg.eval ρ1 t v = some vv := (hagr.eval hnv).trans hv
-  exact wp_store hv1 ha hok (hk body ρ1 na hna hbody hagr)
+  exact wp_store ((hagr.eval hnv).trans hv) ha hok (hk body ρ1 na hna hbody hagr)
 
 theorem callN_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {f : Sym} {as bs : List Ty} {args : List LArg} {k : List LArg → LM LExpr}
@@ -448,15 +423,15 @@ theorem callN_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
         (∀ a ∈ pvs.map vArg, argIdsBelow a (n + bs.length)) →
         LExpr.wp Γ QT XT ek (ρ.bind pvs bs r) J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold callN at hrun
+  dsimp only [callN] at hrun
   rw [sem_mapM_freshVar_bind_run] at hrun
   lm_bind_pure hrun => body hbody
   refine wp_call (mkFreshVars_map_ty bs n) hev hcall (fun r m' hP => ?_) hE
-  refine hk (mkFreshVars bs n) body rfl hbody r m' hP ?_ ?_
-  · exact fun a u ha => LArg.eval_bind_mkFreshVars_lt ha r
-  · intro a ha
-    rcases List.mem_map.mp ha with ⟨v, hv, rfl⟩
-    exact (mkFreshVars_id_bounds bs n v hv).2
+  exact hk (mkFreshVars bs n) body rfl hbody r m' hP
+    (fun _ _ ha => LArg.eval_bind_mkFreshVars_lt ha r)
+    (fun a ha => by
+      rcases List.mem_map.mp ha with ⟨v, hv, rfl⟩
+      exact (mkFreshVars_id_bounds bs n v hv).2)
 
 theorem call1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {f : Sym} {as : List Ty} {b : Ty} {args : List LArg} {k : LArg → LM LExpr}
@@ -472,17 +447,11 @@ theorem call1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
         LArg.eval (ρ.set n b rv) b r = some rv →
         LExpr.wp Γ QT XT ek (ρ.set n b rv) J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold call1 at hrun
+  dsimp only [call1] at hrun
   refine callN_wp hrun hev hcall hE ?_
   intro pvs ek hpvs hek ⟨rv, u⟩ m' hP hagr hids
-  cases u
-  subst hpvs
-  have hek' : (k (vArg { id := n, name := "", ty := b })).run (n + 1) = .ok (ek, n') := hek
-  have harg : argIdsBelow (vArg { id := n, name := "", ty := b }) (n + 1) :=
-    hids _ List.mem_cons_self
-  have hbind : ρ.bind (mkFreshVars [b] n) [b] (rv, ()) = ρ.set n b rv := rfl
-  rw [hbind] at hagr ⊢
-  exact hk _ ek hek' harg rv m' hP hagr
+  cases u; subst hpvs
+  exact hk _ ek hek (hids _ List.mem_cons_self) rv m' hP hagr
     (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := b } rv)
 
 theorem call0_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
@@ -494,12 +463,23 @@ theorem call0_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     (hE : ∀ g cs ys m', E g cs ys m' → XT g cs ys m')
     (hk : ∀ (ek : LExpr), k.run n = .ok (ek, n') → ∀ m', P () m' → LExpr.wp Γ QT XT ek ρ J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold call0 at hrun
+  dsimp only [call0] at hrun
   refine callN_wp hrun hev hcall hE ?_
   intro pvs ek hpvs hek r m' hP _ _
-  cases r
-  subst hpvs
-  exact hk ek hek m' hP
+  cases r; subst hpvs; exact hk ek hek m' hP
+
+private theorem jenv_get_set_cast (J : JEnv) (n : Nat) {us ts : List Ty} (heq : us = ts)
+    (k0 : Cont us) : (J.set n us k0).get n ts = some (heq ▸ k0) := by
+  subst heq; exact JEnv.get_set_self J n us k0
+
+private theorem withJoin_close_cast {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
+    {blk : LExpr} {ρ : Frontend.C0.VEnv} {J : JEnv} {n : Nat} {pvs : List Frontend.C0.LVar}
+    {us ts : List Ty} (heq : us = ts) (k0 : Cont us) {xs : Tup Val ts} {m_j : Mem 64}
+    (hclose : ∀ (xs0 : Tup Val us) (m1 : Mem 64),
+      LExpr.wp Γ QT XT blk (ρ.bind pvs us xs0) (J.set n us k0) m1 → k0 xs0 m1)
+    (hwp0 : LExpr.wp Γ QT XT blk (ρ.bind pvs ts xs) (J.set n us k0) m_j) :
+    (heq ▸ k0) xs m_j := by
+  subst heq; exact hclose xs m_j hwp0
 
 theorem withJoin_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {ts : List Ty} {rest : List LArg → LM LExpr} {pre : (List LArg → LExpr) → LM LExpr}
@@ -528,59 +508,27 @@ theorem withJoin_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost
         LExpr.wp Γ QT XT (j args) ρ_j J_cur m_j) →
       LExpr.wp Γ QT XT body ρ J' mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold withJoin at hrun
-  simp only [sem_fresh_bind_run, sem_mapM_freshVar_bind_run] at hrun
+  dsimp only [withJoin] at hrun
+  rw [sem_fresh_bind_run, sem_mapM_freshVar_bind_run] at hrun
   lm_bind hrun => blk n3 hblk
   lm_bind_pure hrun => body hbody
   have hn_le : n + 1 + ts.length ≤ n3 := hrest_mono (n + 1 + ts.length) blk n3 hblk
   intro Js ⟨hblk_closed, _⟩
   rcases Js with ⟨J_head, u⟩; cases u
   have hmap : (mkFreshVars ts (n + 1)).map (·.ty) = ts := mkFreshVars_map_ty ts (n + 1)
-  have hJ'_eq : J.bind (lBlockIds [(n, mkFreshVars ts (n + 1), blk)])
-      (lBlockSig [(n, mkFreshVars ts (n + 1), blk)]) (J_head, ()) =
-      J.set n ((mkFreshVars ts (n + 1)).map (·.ty)) J_head := by
-    have hbindAux : ∀ (ids : List Nat) (sig : List (List Ty)) (ks : Tup Cont sig),
-        ids = [n] → sig = [(mkFreshVars ts (n + 1)).map (·.ty)] →
-        ks ≍ ((J_head, ()) : Tup Cont [(mkFreshVars ts (n + 1)).map (·.ty)]) →
-        J.bind ids sig ks = J.set n ((mkFreshVars ts (n + 1)).map (·.ty)) J_head := by
-      rintro ids sig ks rfl rfl hks
-      cases hks
-      rw [JEnv.bind.eq_1, JEnv.bind.eq_2]
-      intro _ _ _ _ _ h; cases h
-    exact hbindAux _ _ _ (by rw [lBlockIds.eq_1]; rfl) (by rw [lBlockSig.eq_1]; rfl) HEq.rfl
   let J' := J.set n ((mkFreshVars ts (n + 1)).map (·.ty)) J_head
   have hJagr : JEnvAgreeBelow n J' J := JEnvAgreeBelow.set J (Nat.le_refl n) _ J_head
   refine hpre (fun args => LExpr.jump n ts args) body n3 J' hn_le hbody hJagr ?_
-  · intro J_cur args ρ_j m_j xs hJcur hev hInv
-    have hget_cur : J_cur.get n ts = J'.get n ts := hJcur n ts (Nat.lt_succ_self n)
-    have hJget : J'.get n ts = some (hmap ▸ J_head) := by
-      have hself : J'.get n ((mkFreshVars ts (n + 1)).map (·.ty)) = some J_head :=
-        JEnv.get_set_self J n ((mkFreshVars ts (n + 1)).map (·.ty)) J_head
-      have hcast : ∀ (us : List Ty) (heq : us = ts) (k0 : Cont us),
-          (J.set n us k0).get n us = some k0 → (J.set n us k0).get n ts = some (heq ▸ k0) := by
-        intro us heq k0 hk0; subst heq; exact hk0
-      exact hcast _ hmap J_head hself
-    refine wp_jump (hget_cur.trans hJget) hev ?_
-    have hclose : ∀ (us : List Ty) (heq : us = ts) (k0 : Cont us),
-        (∀ (xs0 : Tup Val us) (m1 : Mem 64),
-          LExpr.wp Γ QT XT blk (ρ.bind (mkFreshVars ts (n + 1)) us xs0)
-            (J.set n us k0) m1 → k0 xs0 m1) →
-        LExpr.wp Γ QT XT blk (ρ.bind (mkFreshVars ts (n + 1)) ts xs)
-          (J.set n us k0) m_j → (heq ▸ k0) xs m_j := by
-      intro us heq k0 hk0 hwp0
-      subst heq
-      exact hk0 xs m_j hwp0
-    refine hclose _ hmap J_head ?_ ?_
-    · intro xs0 m1 hwp0
-      apply hblk_closed xs0 m1
-      simpa only [hJ'_eq] using hwp0
-    · refine hrest (mkFreshVars ts (n + 1)) blk n3 J' rfl hblk hJagr xs m_j hInv ?_ ?_ ?_
-      · intro a u ha
-        exact LArg.eval_bind_mkFreshVars_lt (argIdsBelow_mono (Nat.le_succ n) ha) xs
-      · intro a ha
-        rcases List.mem_map.mp ha with ⟨v, hv, rfl⟩
-        exact (mkFreshVars_id_bounds ts (n + 1) v hv).2
-      · exact evalArgs_bind_mkFreshVars ts (n + 1) ρ xs
+  intro J_cur args ρ_j m_j xs hJcur hev hInv
+  refine wp_jump
+    ((hJcur n ts (Nat.lt_succ_self n)).trans (jenv_get_set_cast J n hmap J_head)) hev ?_
+  refine withJoin_close_cast hmap J_head hblk_closed ?_
+  exact hrest (mkFreshVars ts (n + 1)) blk n3 J' rfl hblk hJagr xs m_j hInv
+    (fun _ _ ha => LArg.eval_bind_mkFreshVars_lt (argIdsBelow_mono (Nat.le_succ n) ha) xs)
+    (fun a ha => by
+      rcases List.mem_map.mp ha with ⟨v, hv, rfl⟩
+      exact (mkFreshVars_id_bounds ts (n + 1) v hv).2)
+    (evalArgs_bind_mkFreshVars ts (n + 1) ρ xs)
 
 theorem withJoin1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {t : Ty} {rest : LArg → LM LExpr} {pre : (LArg → LExpr) → LM LExpr}
@@ -607,16 +555,11 @@ theorem withJoin1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPos
         LExpr.wp Γ QT XT (j a) ρ_j J_cur m_j) →
       LExpr.wp Γ QT XT body ρ J' mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold withJoin1 at hrun
+  dsimp only [withJoin1] at hrun
   refine withJoin_wp (fun (xs : Tup Val [t]) m1 => Inv xs.1 m1) hrun hrest_mono ?_ ?_
-  · intro ps blk n2 J' hps hblk hJagr ⟨v, u⟩ m1 hInv hagr hids hev
-    cases u
-    subst hps
-    have harg : argIdsBelow (vArg { id := n + 1, name := "", ty := t }) (n + 2) :=
-      hids _ List.mem_cons_self
-    have hbind : ρ.bind (mkFreshVars [t] (n + 1)) [t] (v, ()) = ρ.set (n + 1) t v := rfl
-    rw [hbind] at hagr ⊢
-    exact hrest _ blk n2 J' hblk harg hJagr v m1 hInv hagr
+  · intro ps blk n2 J' hps hblk hJagr ⟨v, u⟩ m1 hInv hagr hids _
+    cases u; subst hps
+    exact hrest _ blk n2 J' hblk (hids _ List.mem_cons_self) hJagr v m1 hInv hagr
       (LArg.eval_vArg_set_self ρ { id := n + 1, name := "", ty := t } v)
   · intro j body n2 J' hn2 hbody hJagr hjok
     refine hpre (fun r => j [r]) body n2 J' hn2 hbody hJagr ?_
@@ -633,27 +576,24 @@ theorem convW_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       LArg.eval ρ' (Ty.bits w) r = some (vx.setWidth w) →
       LExpr.wp Γ QT XT ek ρ' J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold convW at hrun
+  dsimp only [convW] at hrun
   by_cases hmeq : (m == w) = true
   · rw [ite_eq_left hmeq] at hrun
     have hm : m = w := beq_iff_eq.mp hmeq
     subst hm
     refine hk x e ρ n (Nat.le_refl n) hrun hnx (VEnvAgreeBelow.refl n ρ) ?_
-    simpa [BitVec.setWidth_eq] using hx
+    rw [BitVec.setWidth_eq]; exact hx
   · rw [ite_eq_right hmeq] at hrun
-    have hne : m ≠ w := fun he => hmeq (beq_iff_eq.mpr he)
     by_cases hlt : m < w
     · rw [ite_eq_left hlt] at hrun
       refine op1_wp hrun (evalArgs_cons hx (evalArgs_nil ρ)) ?_
-      intro ek hek harg
-      rw [OpCode.wp_zext]
+      intro ek hek harg; rw [OpCode.wp_zext]
       exact hk _ ek _ (n + 1) (Nat.le_succ n) hek harg
         (VEnvAgreeBelow.set (Nat.le_refl n) (Ty.bits w) (vx.setWidth w))
         (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := Ty.bits w } (vx.setWidth w))
     · rw [ite_eq_right hlt] at hrun
       refine op1_wp hrun (evalArgs_cons hx (evalArgs_nil ρ)) ?_
-      intro ek hek harg
-      rw [OpCode.wp_trunc]
+      intro ek hek harg; rw [OpCode.wp_trunc]
       exact hk _ ek _ (n + 1) (Nat.le_succ n) hek harg
         (VEnvAgreeBelow.set (Nat.le_refl n) (Ty.bits w) (vx.setWidth w))
         (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := Ty.bits w } (vx.setWidth w))
@@ -668,12 +608,12 @@ theorem boxSmall_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       LArg.eval ρ' i64 r = some ((vx <<< 1) ||| 1#64) →
       LExpr.wp Γ QT XT ek ρ' J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold boxSmall at hrun
+  dsimp only [boxSmall] at hrun
   refine shl64_wp hrun hx (LArg.eval_imm_self ρ i64 1#64) ?_
-  intro s ek1 ρ1 hek1 harg1 hagr1 hs
+  intro s ek1 ρ1 hek1 _ hagr1 hs
   refine or64_wp hek1 hs (LArg.eval_imm_self ρ1 i64 1#64) ?_
   intro r ek2 ρ2 hek2 harg2 hagr2 hr
-  have h1 : (1#64 : BitVec 64).toNat % 64 = 1 := by decide
+  have h1 : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
   rw [h1] at hr
   exact hk r ek2 ρ2 hek2 harg2 ((hagr2.mono (Nat.le_succ n)).trans hagr1) hr
 
@@ -687,14 +627,13 @@ theorem boolToU8_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       LArg.eval ρ' i8 r = some (if vb then 1#8 else 0#8) →
       LExpr.wp Γ QT XT ek ρ' J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold boolToU8 at hrun
+  dsimp only [boolToU8] at hrun
   refine op1_wp hrun (evalArgs_cons hb (evalArgs_nil ρ)) ?_
-  intro ek hek harg
-  rw [OpCode.wp_ofBool]
+  intro ek hek harg; rw [OpCode.wp_ofBool]
   have hvb : BitVec.ofNat 8 (Bool.toNat vb) = if vb then 1#8 else 0#8 := by cases vb <;> rfl
-  have heval := hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i8 _)
+  rw [hvb]
+  exact hk _ ek _ hek harg (VEnvAgreeBelow.set (Nat.le_refl n) i8 _)
     (LArg.eval_vArg_set_self ρ { id := n, name := "", ty := i8 } _)
-  simpa [hvb] using heval
 
 theorem isScalarObj_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     {x : LArg} {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -706,13 +645,11 @@ theorem isScalarObj_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
       LArg.eval ρ' .bool r = some (decide ((vx &&& 1#64) ≠ 0#64)) →
       LExpr.wp Γ QT XT ek ρ' J mem) :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold LeanLCNF.isScalarObj at hrun
+  dsimp only [LeanLCNF.isScalarObj] at hrun
   refine and64_wp hrun hx (LArg.eval_imm_self ρ i64 1#64) ?_
-  intro b ek1 ρ1 hek1 harg1 hagr1 hb
+  intro b ek1 ρ1 hek1 _ hagr1 hb
   refine cmpOp_wp hek1 hb (LArg.eval_imm_self ρ1 i64 0#64) ?_
   intro r ek2 ρ2 hek2 harg2 hagr2 hr
-  have hev : CmpOp.evalBits .ne (vx &&& 1#64) 0#64 = decide ((vx &&& 1#64) ≠ 0#64) := rfl
-  rw [hev] at hr
   exact hk r ek2 ρ2 hek2 harg2 ((hagr2.mono (Nat.le_succ n)).trans hagr1) hr
 
 /-! ## 4. `rtCall1`, `callFn`, and `LMMono` Monotonicity Lemmas -/
@@ -732,8 +669,20 @@ theorem isScalarObj_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     EvalRtArgs ρ' args vs := by
   refine ⟨h.1, fun p hp => ?_⟩
   rcases h.2 p hp with ⟨w, bv, hw, hev, hp2⟩
-  have hmem : p.1 ∈ args := (List.of_mem_zip hp).1
-  exact ⟨w, bv, hw, (hagr.eval (hids p.1 hmem)).trans hev, hp2⟩
+  exact ⟨w, bv, hw, (hagr.eval (hids p.1 (List.of_mem_zip hp).1)).trans hev, hp2⟩
+
+private theorem env_cast_bv64_list {Γ : Env} {fn : Sym} {rtVal : BitVec 64}
+    {l1 l2 : List (BitVec 64)} (hl : l1 = l2) {mem : Mem 64} {P : Post [i64]} {E : XPost}
+    (h : Γ fn (List.replicate (rtVal :: l1).length i64) [i64] (tupOfBV64s (rtVal :: l1)) mem P E) :
+    Γ fn (List.replicate (rtVal :: l2).length i64) [i64] (tupOfBV64s (rtVal :: l2)) mem P E := by
+  subst hl; exact h
+
+private theorem env_cast_tup_i64 {Γ : Env} {fn : Sym} {k1 k2 : Nat} (hk0 : k1 = k2)
+    {t1 : Tup Val (List.replicate k1 i64)} {t2 : Tup Val (List.replicate k2 i64)}
+    (hwt : wordsOfTup t1 = wordsOfTup t2) {mem : Mem 64} {P : Post [i64]} {E : XPost}
+    (h : Γ fn (List.replicate k2 i64) [i64] t2 mem P E) :
+    Γ fn (List.replicate k1 i64) [i64] t1 mem P E := by
+  subst hk0; rwa [wordsOfTup_inj_i64 k1 t1 t2 hwt]
 
 theorem rtCall1_go_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {rtArg : LArg} {fn : Sym} {resW : Nat} {k : LArg → LM LExpr}
@@ -763,74 +712,51 @@ theorem rtCall1_go_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPo
     intro acc remVals accVals hrun _ hrem hlen hacc ⟨P, E, hΓ, hE, hk⟩
     have hrem0 : remVals = [] := List.length_eq_zero_iff.mp hrem.1.symm
     subst hrem0
-    have hcastNil : ∀ l : List (BitVec 64), l = accVals →
-        Γ fn (List.replicate (rtVal :: l).length i64) [i64] (tupOfBV64s (rtVal :: l)) mem P E →
-        Γ fn (List.replicate (rtVal :: accVals).length i64) [i64]
-          (tupOfBV64s (rtVal :: accVals)) mem P E := by
-      intro l hl; subst hl; exact id
-    replace hΓ := hcastNil (accVals ++ []) (List.append_nil accVals) hΓ
-    rw [rtCall1.go.eq_1] at hrun
+    replace hΓ := env_cast_bv64_list (List.append_nil accVals) hΓ
+    dsimp only [rtCall1.go] at hrun
     obtain ⟨tup, hev, hwd⟩ := evalArgs_replicate_i64 ρ (rtArg :: acc) (rtVal :: accVals)
-      (by simp [hlen]) (fun p hp => by
+      (congrArg (· + 1) hlen) (fun p hp => by
         rcases List.mem_cons.mp hp with rfl | hp'
         · exact hrt
         · exact (hacc p hp').2)
-    have hlen' : (rtArg :: acc).length = (rtVal :: accVals).length := by simp [hlen]
-    have hcast : ∀ (k1 k2 : Nat) (hk0 : k1 = k2)
-        (t1 : Tup Val (List.replicate k1 i64)) (t2 : Tup Val (List.replicate k2 i64)),
-        wordsOfTup t1 = wordsOfTup t2 →
-        Γ fn (List.replicate k2 i64) [i64] t2 mem P E →
-        Γ fn (List.replicate k1 i64) [i64] t1 mem P E := by
-      intro k1 k2 hk0; subst hk0; intro t1 t2 hwt hg
-      rwa [wordsOfTup_inj_i64 k1 t1 t2 hwt]
     have hΓ' : Γ fn (List.replicate (acc.length + 1) i64) [i64] tup mem P E :=
-      hcast (acc.length + 1) (rtVal :: accVals).length (by simp [hlen]) tup
-        (tupOfBV64s (rtVal :: accVals)) (hwd.trans (wordsOfTup_tupOfBV64s _).symm) hΓ
-    refine call1_wp hrun (by simpa using hev) hΓ' hE ?_
+      env_cast_tup_i64 (congrArg (· + 1) hlen)
+        (hwd.trans (wordsOfTup_tupOfBV64s _).symm) hΓ
+    refine call1_wp hrun hev hΓ' hE ?_
     intro r1 ek1 hek1 harg1 ret m' hP hagr1 hr1
     refine convW_wp hek1 hr1 harg1 ?_
     intro r2 ek2 ρ2 nr2 hnr2 hek2 harg2 hagr2 hr2
-    exact hk ret m' hP r2 ek2 ρ2 nr2 (by omega) hek2 harg2
+    exact hk ret m' hP r2 ek2 ρ2 nr2 (Nat.le_trans (Nat.le_succ n) hnr2) hek2 harg2
       ((hagr2.mono (Nat.le_succ n)).trans hagr1) hr2
   | cons a rest ih =>
     intro acc remVals accVals hrun hrem hremEv hlen hacc ⟨P, E, hΓ, hE, hk⟩
-    rcases remVals with _ | ⟨v, restVals⟩
-    · simp [EvalRtArgs] at hremEv
-    have ha_id : argIdsBelow a n := hrem a List.mem_cons_self
-    have ha_ev : EvalRtArg ρ a v := hremEv.2 (a, v) List.mem_cons_self
-    rcases ha_ev with ⟨w, bv, hw, hev_a, rfl⟩
-    have hrest_ev : EvalRtArgs ρ rest restVals :=
-      ⟨Nat.succ.inj hremEv.1, fun p hp => hremEv.2 p (List.mem_cons_of_mem _ hp)⟩
-    rw [rtCall1.go.eq_2] at hrun
-    rw [← hw] at hrun
-    refine convW_wp hrun hev_a ha_id ?_
-    intro a64 ek ρ1 n1 hn1 hek ha64 hagr1 ha64_ev
-    refine ih ((hagr1.eval hnrt).trans hrt) (argIdsBelow_mono hn1 hnrt)
-      (acc ++ [a64]) restVals (accVals ++ [bv.setWidth 64]) hek ?_ ?_ ?_ ?_ ?_
-    · intro x hx
-      exact argIdsBelow_mono hn1 (hrem x (List.mem_cons_of_mem _ hx))
-    · exact hrest_ev.agree hagr1 (fun x hx => hrem x (List.mem_cons_of_mem _ hx))
-    · simp [hlen]
-    · intro p hp
-      have hzip : (acc ++ [a64]).zip (accVals ++ [bv.setWidth 64]) =
-          acc.zip accVals ++ [(a64, bv.setWidth 64)] :=
-        List.zip_append hlen
-      rw [hzip, List.mem_append, List.mem_singleton] at hp
-      rcases hp with hp | rfl
-      · have hold := hacc p hp
-        exact ⟨argIdsBelow_mono hn1 hold.1, (hagr1.eval hold.1).trans hold.2⟩
-      · exact ⟨ha64, ha64_ev⟩
-    · refine ⟨P, E, ?_, hE, ?_⟩
-      · have hcastCons : ∀ l1 l2 : List (BitVec 64), l1 = l2 →
-            Γ fn (List.replicate (rtVal :: l1).length i64) [i64]
-              (tupOfBV64s (rtVal :: l1)) mem P E →
-            Γ fn (List.replicate (rtVal :: l2).length i64) [i64]
-              (tupOfBV64s (rtVal :: l2)) mem P E := by
-          intro l1 l2 hl; subst hl; exact id
-        exact hcastCons _ _ (List.append_assoc accVals [bv.setWidth 64] restVals).symm hΓ
-      · intro ret m' hP r ek' ρ' nr hnr hek' har hagr' hr'
-        exact hk ret m' hP r ek' ρ' nr (Nat.le_trans hn1 hnr) hek' har
-          ((hagr'.mono hn1).trans hagr1) hr'
+    cases remVals with
+    | nil => cases hremEv.1
+    | cons v restVals =>
+      have ha_id : argIdsBelow a n := hrem a List.mem_cons_self
+      rcases hremEv.2 (a, v) List.mem_cons_self with ⟨w, bv, hw, hev_a, rfl⟩
+      have hrest_ev : EvalRtArgs ρ rest restVals :=
+        ⟨Nat.succ.inj hremEv.1, fun p hp => hremEv.2 p (List.mem_cons_of_mem _ hp)⟩
+      dsimp only [rtCall1.go] at hrun
+      rw [← hw] at hrun
+      refine convW_wp hrun hev_a ha_id ?_
+      intro a64 ek ρ1 n1 hn1 hek ha64 hagr1 ha64_ev
+      refine ih ((hagr1.eval hnrt).trans hrt) (argIdsBelow_mono hn1 hnrt)
+        (acc ++ [a64]) restVals (accVals ++ [bv.setWidth 64]) hek
+        (fun x hx => argIdsBelow_mono hn1 (hrem x (List.mem_cons_of_mem _ hx)))
+        (hrest_ev.agree hagr1 (fun x hx => hrem x (List.mem_cons_of_mem _ hx)))
+        (by rw [List.length_append, List.length_append, hlen]; rfl) ?_ ?_
+      · intro p hp
+        rw [List.zip_append hlen, List.mem_append] at hp
+        rcases hp with hp | hp
+        · have hold := hacc p hp
+          exact ⟨argIdsBelow_mono hn1 hold.1, (hagr1.eval hold.1).trans hold.2⟩
+        · cases List.mem_singleton.mp hp; exact ⟨ha64, ha64_ev⟩
+      · exact ⟨P, E,
+          env_cast_bv64_list (List.append_assoc accVals [bv.setWidth 64] restVals).symm hΓ,
+          hE, fun ret m' hP r ek' ρ' nr hnr hek' har hagr' hr' =>
+            hk ret m' hP r ek' ρ' nr (Nat.le_trans hn1 hnr) hek' har
+              ((hagr'.mono hn1).trans hagr1) hr'⟩
 
 theorem rtCall1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {rtArg : LArg} {fn : Sym} {args : List LArg} {resW : Nat} {k : LArg → LM LExpr}
@@ -851,7 +777,7 @@ theorem rtCall1_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
         LExpr.wp Γ QT XT ek ρ' J m') :
     LExpr.wp Γ QT XT e ρ J mem :=
   rtCall1_go_wp hrt hnrt args [] vals [] hrun hids hevs rfl
-    (fun _ hp => by simp at hp) ⟨P, E, by simpa using hΓ, hE, hk⟩
+    (fun _ hp => by cases hp) ⟨P, E, hΓ, hE, hk⟩
 
 theorem callFn_reg_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
     {rtArg : LArg} {sym : Sym} {args : List (LArg × Ty)} {ret : Ty} {k : LArg → LM LExpr}
@@ -871,15 +797,10 @@ theorem callFn_reg_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPo
         LArg.eval (ρ.set n ret rv) ret r = some rv →
         LExpr.wp Γ QT XT ek (ρ.set n ret rv) J m') :
     LExpr.wp Γ QT XT e ρ J mem := by
-  unfold callFn at hrun
-  have hnot : ¬ (args.length > regArgs + rtMaxExtraSlots) := by
-    unfold rtMaxExtraSlots rtExtraSlots rtHiExtraSlots; omega
-  rw [ite_eq_right hnot] at hrun
-  have hdrop : args.drop regArgs = [] := List.drop_eq_nil_of_le hlen
-  have htake : args.take regArgs = args := List.take_of_length_le hlen
-  rw [hdrop, htake] at hrun
-  change (call1 sym (i64 :: args.map Prod.snd) ret (rtArg :: args.map Prod.fst) k).run n =
-      .ok (e, n') at hrun
+  dsimp only [callFn] at hrun
+  have hnot : ¬ (args.length > regArgs + rtMaxExtraSlots) :=
+    Nat.not_lt_of_le (Nat.le_trans hlen (Nat.le_add_right _ _))
+  rw [ite_eq_right hnot, List.drop_eq_nil_of_le hlen, List.take_of_length_le hlen] at hrun
   exact call1_wp hrun (evalArgs_cons hrt hev) hΓ hE hk
 
 /-! ## 5. `LMMono` Monotonicity Lemmas -/
@@ -888,7 +809,7 @@ theorem op1_mono {t : Ty} {sig : List Ty} {code : OpCode sig [t]} {args : List L
     {k : LArg → LM LExpr} (hk : ∀ a, LMMono (k a)) :
     LMMono (LeanLCNF.op1 t code args k) := by
   intro n e n' hrun
-  unfold LeanLCNF.op1 at hrun
+  dsimp only [LeanLCNF.op1] at hrun
   lm_bind_pure hrun => ek hek
   exact Nat.le_trans (Nat.le_succ n) (hk _ (n + 1) ek n' hek)
 
@@ -915,21 +836,21 @@ theorem cmpOp_mono {o : CmpOp} {w : Nat} {a b : LArg} {k : LArg → LM LExpr}
 
 theorem addrOf_mono {x : LArg} {off : Nat} {k : LArg → LM LExpr} (hk : ∀ a, LMMono (k a)) :
     LMMono (addrOf x off k) := by
-  unfold addrOf
-  split
-  · exact hk x
-  · exact add64_mono hk
+  dsimp only [addrOf]
+  by_cases h0 : (off == 0) = true
+  · rw [ite_eq_left h0]; exact hk x
+  · rw [ite_eq_right h0]; exact add64_mono hk
 
 theorem loadAt_mono {t : Ty} {x : LArg} {off : Nat} {k : LArg → LM LExpr}
     (hk : ∀ a, LMMono (k a)) : LMMono (loadAt t x off k) := by
-  unfold loadAt
+  dsimp only [loadAt]
   refine addrOf_mono fun a n ek n' hrun => ?_
   lm_bind_pure hrun => body hbody
   exact Nat.le_trans (Nat.le_succ n) (hk _ (n + 1) body n' hbody)
 
 theorem storeAt_mono {t : Ty} {v x : LArg} {off : Nat} {k : LM LExpr} (hk : LMMono k) :
     LMMono (storeAt t v x off k) := by
-  unfold storeAt
+  dsimp only [storeAt]
   refine addrOf_mono fun a n ek n' hrun => ?_
   lm_bind_pure hrun => body hbody
   exact hk n body n' hbody
@@ -938,7 +859,7 @@ theorem callN_mono {f : Sym} {as bs : List Ty} {args : List LArg}
     {k : List LArg → LM LExpr} (hk : ∀ rs, LMMono (k rs)) :
     LMMono (callN f as bs args k) := by
   intro n e n' hrun
-  unfold callN at hrun
+  dsimp only [callN] at hrun
   rw [sem_mapM_freshVar_bind_run] at hrun
   lm_bind_pure hrun => body hbody
   exact Nat.le_trans (Nat.le_add_right n bs.length) (hk _ (n + bs.length) body n' hbody)
@@ -957,10 +878,13 @@ theorem call0_mono {f : Sym} {as : List Ty} {args : List LArg} {k : LM LExpr} (h
 
 theorem convW_mono {m w : Nat} {x : LArg} {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (convW m w x k) := by
-  unfold convW
-  split
-  · exact hk x
-  · split <;> exact op1_mono hk
+  dsimp only [convW]
+  by_cases h0 : (m == w) = true
+  · rw [ite_eq_left h0]; exact hk x
+  · rw [ite_eq_right h0]
+    by_cases hlt : m < w
+    · rw [ite_eq_left hlt]; exact op1_mono hk
+    · rw [ite_eq_right hlt]; exact op1_mono hk
 
 theorem boxSmall_mono {x : LArg} {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (boxSmall x k) := shl64_mono fun _ => or64_mono hk
@@ -976,11 +900,11 @@ theorem withJoin_mono {ts : List Ty} {rest : List LArg → LM LExpr}
     (hrest : ∀ args, LMMono (rest args)) (hpre : ∀ j, LMMono (pre j)) :
     LMMono (withJoin ts rest pre) := by
   intro n e n' hrun
-  unfold withJoin at hrun
-  simp only [sem_fresh_bind_run, sem_mapM_freshVar_bind_run] at hrun
+  dsimp only [withJoin] at hrun
+  rw [sem_fresh_bind_run, sem_mapM_freshVar_bind_run] at hrun
   lm_bind hrun => blk n3 hblk
   lm_bind_pure hrun => body hbody
-  exact Nat.le_trans (by omega : n ≤ n + 1 + ts.length)
+  exact Nat.le_trans (Nat.le_trans (Nat.le_succ n) (Nat.le_add_right _ _))
     (Nat.le_trans (hrest _ (n + 1 + ts.length) blk n3 hblk) (hpre _ n3 body n' hbody))
 
 theorem withJoin1_mono {t : Ty} {rest : LArg → LM LExpr} {pre : (LArg → LExpr) → LM LExpr}

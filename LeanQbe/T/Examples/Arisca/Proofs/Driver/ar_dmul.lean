@@ -56,7 +56,7 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
           fsteps
           tactic =>
             refine ⟨c1, Nat.zero_le 16, hc1_len, hc1_drop, fun σ4 => by simp [hc1_eval σ4],
-              by framecalc⟩
+              by fperm⟩
       · rcases hi_inv with ⟨c, hi_le, hclen, hcdrop, heval, hml⟩
         sym =>
           fsteps_nogrp
@@ -134,8 +134,7 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
                                       refine ⟨c_in.set (i ||| j).toNat v, by wnf_omega,
                                         by simp [hlen'],
                                         by rw [List.drop_set_of_lt hij16, hdrop'], heval'', ?_⟩
-                                      rw [hv_eq]
-                                      framecalc
+                                      rename_i hm_s; fold_pk at hm_s; rw [hv_eq]; fperm hm_s
                             · tactic =>
                                 have heqj : j.toNat = 16 := by wnf_omega
                                 rw [heqj] at heval'
@@ -149,13 +148,11 @@ public theorem ar_dmul_wp (Γ : LeanQbe.T.Env)
                         refine ⟨c, hclen, hcdrop, fun σ4 => ?_, hml⟩
                         rw [heval σ4, range_foldl_add_succ, BitVec.add_mul]
                         have hterm0 : denseTerm64 σ4 a i.toNat = 0#64 := by
-                          unfold denseTerm64
-                          rw [d_getD_eq_getElem a 0#64 (by omega), hz]
+                          unfold denseTerm64; rw [d_getD_eq_getElem a 0#64 (by omega), hz]
                           cases denseMono σ4 i.toNat <;> rfl
                         rw [hterm0, BitVec.zero_mul, BitVec.add_zero])
           · tactic =>
               have heqi : i.toNat = 16 := by wnf_omega
-              rw [heqi] at heval
-              exact hQ c ml hclen hcdrop heval hml
+              rw [heqi] at heval; exact hQ c ml hclen hcdrop heval hml
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

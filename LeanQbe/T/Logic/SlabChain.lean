@@ -26,8 +26,8 @@ padded), concrete byte slices, cells, and trailing slack into a single `region b
 -/
 
 set_option autoImplicit false
-
-@[expose] public section
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 namespace LeanQbe.T
 
@@ -35,11 +35,31 @@ open Std Std.ExtHashMap
 
 /-! ## 1. `SlabSeg` Descriptors & Smart Constructors (`align8` lives in `Bytes`) -/
 
+@[expose] public section
+
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
+
 /-- One contiguous slab segment of `stride` bytes collapsing to `region a stride`. -/
 structure SlabSeg where
   stride : Nat
   pred : BitVec 64 → Mem 64 → Prop
   toReg : ∀ a m, stride ≤ 2 ^ 64 → pred a m → region a stride m
+end
+
+end
+
+private theorem array_bytes_to_region {ty : Ty} {a : BitVec 64} {xs : List (Val ty)}
+    {active : Nat} (hact : ty.bytes * xs.length = active) (hfit : active ≤ 2 ^ 64) {m : Mem 64}
+    (h : array (t := ty) a xs m) : region a active m := by
+  have hbytes := array_eq_bytesOf (t := ty) a xs (hact.symm ▸ hfit) h
+  have hreg := bytes_to_region (a := a) (bs := bytesOf (t := ty) xs) hbytes.symm
+  rwa [bytesOf_length, hact] at hreg
+
+@[expose] public section
 
 /-- Segment from an `array64` header block of `k` 64-bit words (`8 * k` bytes). -/
 def SlabSeg.ofArray64 (xs : List (BitVec 64)) (k : Nat) (hk : xs.length = k) : SlabSeg where
@@ -47,10 +67,8 @@ def SlabSeg.ofArray64 (xs : List (BitVec 64)) (k : Nat) (hk : xs.length = k) : S
   pred a := array64 a xs
   toReg a _ hfit h := by
     rw [array64_eq_array] at h
-    have hbytes := array_eq_bytesOf (t := i64) a xs
-      (by simp only [Ty.bytes, Ty.size, i64, hk]; omega) h
-    have hreg := bytes_to_region (a := a) (bs := bytesOf (t := i64) xs) hbytes.symm
-    simpa only [bytesOf_length, Ty.bytes, Ty.size, i64, hk] using hreg
+    exact array_bytes_to_region (ty := i64) (show i64.bytes * xs.length = 8 * k from
+      congrArg (8 * ·) hk) hfit h
 
 /-- Segment from a typed `array (t := ty)` plus explicit trailing padding to `stride` bytes. -/
 def SlabSeg.ofArray (ty : Ty) (xs : List (Val ty)) (active stride : Nat)
@@ -59,13 +77,9 @@ def SlabSeg.ofArray (ty : Ty) (xs : List (Val ty)) (active stride : Nat)
   pred a := array (t := ty) a xs ⋆ region (a + BitVec.ofNat 64 active) (stride - active)
   toReg a _ hfit hm := by
     obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-    have hr1 : region a active m1 := by
-      have hbytes := array_eq_bytesOf (t := ty) a xs (by omega) h1
-      have hreg := bytes_to_region (a := a) (bs := bytesOf (t := ty) xs) hbytes.symm
-      simpa only [bytesOf_length, hact] using hreg
-    have hmerge := region_merge_eq (a := a) (n1 := active) (n2 := stride - active)
-      (n := stride) (by omega) hfit
-    rw [← hmerge]
+    have hr1 := array_bytes_to_region hact (Nat.le_trans hle hfit) h1
+    rw [← region_merge_eq (a := a) (n1 := active) (n2 := stride - active) (n := stride)
+      (Nat.add_sub_of_le hle) hfit]
     exact sep_iff.mpr ⟨m1, m2, hu, hd, hr1, h2⟩
 
 /-- Segment from a typed `array (t := ty)` with exact width `active` (zero padding leaf). -/
@@ -73,10 +87,7 @@ def SlabSeg.ofArrayExact (ty : Ty) (xs : List (Val ty)) (active : Nat)
     (hact : ty.bytes * xs.length = active) : SlabSeg where
   stride := active
   pred a := array (t := ty) a xs
-  toReg a _ hfit h := by
-    have hbytes := array_eq_bytesOf (t := ty) a xs (by omega) h
-    have hreg := bytes_to_region (a := a) (bs := bytesOf (t := ty) xs) hbytes.symm
-    simpa only [bytesOf_length, hact] using hreg
+  toReg _ _ hfit h := by exact array_bytes_to_region hact hfit h
 
 /-- Segment from a typed `array (t := ty)` padded up to `align8 active` bytes. -/
 def SlabSeg.ofArrayAlign8 (ty : Ty) (xs : List (Val ty)) (active : Nat)
@@ -84,30 +95,21 @@ def SlabSeg.ofArrayAlign8 (ty : Ty) (xs : List (Val ty)) (active : Nat)
   SlabSeg.ofArray ty xs active (align8 active) hact (align8_ge active)
 
 /-- Segment from a raw `region a n` (e.g., trailing slack or scratch space). -/
-def SlabSeg.ofRegion (n : Nat) : SlabSeg where
-  stride := n
-  pred a := region a n
-  toReg _ _ _ h := h
+def SlabSeg.ofRegion (n : Nat) : SlabSeg := ⟨n, fun a => region a n, fun _ _ _ h => h⟩
 
 /-- Segment from a concrete byte slice `bytes a bs` of length `n`. -/
-def SlabSeg.ofBytes (bs : List UInt8) (n : Nat) (hn : bs.length = n) : SlabSeg where
-  stride := n
-  pred a := bytes a bs
-  toReg _ _ _ h := hn ▸ bytes_to_region h
+def SlabSeg.ofBytes (bs : List UInt8) (n : Nat) (hn : bs.length = n) : SlabSeg :=
+  ⟨n, fun a => bytes a bs, fun _ _ _ h => hn ▸ bytes_to_region h⟩
 
 /-- Segment from a single typed `cell (t := ty) a v`. -/
-def SlabSeg.ofCell (ty : Ty) (v : Val ty) : SlabSeg where
-  stride := ty.bytes
-  pred a := cell (t := ty) a v
-  toReg _ _ _ h := by
-    refine ⟨Int.toBytes ty.bytes ((toBits ty v).setWidth (8 * ty.bytes)).toInt,
-      Int.toBytes_length _ _, h.symm⟩
+def SlabSeg.ofCell (ty : Ty) (v : Val ty) : SlabSeg :=
+  ⟨ty.bytes, fun a => cell (t := ty) a v, fun _ _ _ h =>
+    ⟨Int.toBytes ty.bytes ((toBits ty v).setWidth (8 * ty.bytes)).toInt,
+      Int.toBytes_length _ _, h.symm⟩⟩
 
 /-- Segment from a single 64-bit word `cell64 a v`. -/
-def SlabSeg.ofCell64 (v : BitVec 64) : SlabSeg where
-  stride := 8
-  pred a := cell64 a v
-  toReg _ _ _ h := ⟨Int.toBytes 8 v.toInt, Int.toBytes_length _ _, h.symm⟩
+def SlabSeg.ofCell64 (v : BitVec 64) : SlabSeg :=
+  ⟨8, fun a => cell64 a v, fun _ _ _ h => ⟨Int.toBytes 8 v.toInt, Int.toBytes_length _ _, h.symm⟩⟩
 
 /-! ## 3. `SlabChain`: Contiguous Chain Evaluation & Collapse -/
 
@@ -126,18 +128,48 @@ def SlabChain.endAddr (base : BitVec 64) : List SlabSeg → BitVec 64
   | [] => base
   | seg :: rest => SlabChain.endAddr (base + BitVec.ofNat 64 seg.stride) rest
 
+/-- Pair each segment with its chained start address
+(`base`, `base + s₀`, `(base + s₀) + s₁`, …). -/
+def SlabChain.addrList (base : BitVec 64) : List SlabSeg → List (BitVec 64 × SlabSeg)
+  | [] => []
+  | seg :: rest => (base, seg) :: SlabChain.addrList (base + BitVec.ofNat 64 seg.stride) rest
+
+/-- Structurally recursive balanced `SepTree` from address-paired segments (`rfl`-reducible). -/
+def SlabChain.balancedTreeAux : Nat → List (BitVec 64 × SlabSeg) → SepTree
+  | 0, _ => .leaf emp
+  | fuel + 1, xs =>
+    List.casesOn xs (.leaf emp) fun p rest =>
+      List.casesOn rest (.leaf (p.2.pred p.1)) fun _ _ =>
+        let mid := xs.length / 2
+        .node (SlabChain.balancedTreeAux fuel (xs.take mid))
+              (SlabChain.balancedTreeAux fuel (xs.drop mid))
+
+/-- Balanced `SepTree` over `SlabChain.addrList base segs`, matching `c0_slab_layout!` tree shape
+definitionally (`rfl`). -/
+def SlabChain.balancedTree (xs : List (BitVec 64 × SlabSeg)) : SepTree :=
+  SlabChain.balancedTreeAux xs.length xs
+
+end
+
+public section
+
 theorem SlabChain.totalBytes_append (l r : List SlabSeg) :
     SlabChain.totalBytes (l ++ r) = SlabChain.totalBytes l + SlabChain.totalBytes r := by
   induction l with
-  | nil => simp [SlabChain.totalBytes]
-  | cons seg rest ih => simp [SlabChain.totalBytes, ih, Nat.add_assoc]
+  | nil => exact (Nat.zero_add _).symm
+  | cons seg rest ih =>
+    change seg.stride + SlabChain.totalBytes (rest ++ r) =
+      seg.stride + SlabChain.totalBytes rest + SlabChain.totalBytes r
+    rw [ih, Nat.add_assoc]
 
-theorem SlabChain.endAddr_eq : ∀ (segs : List SlabSeg) (base : BitVec 64),
-    SlabChain.endAddr base segs = base + BitVec.ofNat 64 (SlabChain.totalBytes segs)
-  | [], base => by simp [SlabChain.endAddr, SlabChain.totalBytes]
-  | seg :: rest, base => by
-    simp only [SlabChain.endAddr, SlabChain.totalBytes]
-    rw [SlabChain.endAddr_eq rest (base + BitVec.ofNat 64 seg.stride), ptr_add_ofNat]
+theorem SlabChain.endAddr_eq (segs : List SlabSeg) (base : BitVec 64) :
+    SlabChain.endAddr base segs = base + BitVec.ofNat 64 (SlabChain.totalBytes segs) := by
+  induction segs generalizing base with
+  | nil => exact (BitVec.add_zero base).symm
+  | cons seg rest ih =>
+    change SlabChain.endAddr (base + BitVec.ofNat 64 seg.stride) rest =
+      base + BitVec.ofNat 64 (seg.stride + SlabChain.totalBytes rest)
+    rw [ih, ptr_add_ofNat]
 
 theorem SlabChain.endAddr_append (base : BitVec 64) (l r : List SlabSeg) :
     SlabChain.endAddr base (l ++ r) = SlabChain.endAddr (SlabChain.endAddr base l) r := by
@@ -149,30 +181,30 @@ theorem SlabChain.eval_append (base : BitVec 64) (l r : List SlabSeg) :
     SlabChain.eval base (l ++ r) =
       (SlabChain.eval base l ⋆ SlabChain.eval (SlabChain.endAddr base l) r) := by
   induction l generalizing base with
-  | nil =>
-    funext m; apply propext
-    simp [SlabChain.eval, SlabChain.endAddr, emp_sep]
+  | nil => exact (emp_sep _).symm
   | cons seg rest ih =>
-    simp only [List.cons_append, SlabChain.eval, SlabChain.endAddr]
-    rw [ih (base + BitVec.ofNat 64 seg.stride), sep_assoc]
+    change (seg.pred base ⋆ SlabChain.eval (base + BitVec.ofNat 64 seg.stride) (rest ++ r)) =
+      ((seg.pred base ⋆ SlabChain.eval (base + BitVec.ofNat 64 seg.stride) rest) ⋆
+        SlabChain.eval (SlabChain.endAddr (base + BitVec.ofNat 64 seg.stride) rest) r)
+    rw [ih, sep_assoc]
 
 /-- Universal `regions_to_avail` theorem: collapses any contiguous chain of headers, typed arrays,
 alignment pads, and trailing slack into `region base (SlabChain.totalBytes segs)`. -/
-theorem SlabChain.to_region : ∀ (segs : List SlabSeg) (base : BitVec 64) {m : Mem 64},
-    SlabChain.totalBytes segs ≤ 2 ^ 64 →
-    SlabChain.eval base segs m → region base (SlabChain.totalBytes segs) m
-  | [], base, _, _, hm => by
-    rw [SlabChain.totalBytes, region_zero]; exact hm
-  | seg :: rest, base, m, hfit, hm => by
-    simp only [SlabChain.totalBytes] at hfit ⊢
-    simp only [SlabChain.eval] at hm
+theorem SlabChain.to_region (segs : List SlabSeg) (base : BitVec 64) {m : Mem 64}
+    (hfit : SlabChain.totalBytes segs ≤ 2 ^ 64)
+    (hm : SlabChain.eval base segs m) : region base (SlabChain.totalBytes segs) m := by
+  induction segs generalizing base m with
+  | nil => exact (region_zero (a := base)).symm ▸ hm
+  | cons seg rest ih =>
+    change seg.stride + SlabChain.totalBytes rest ≤ 2 ^ 64 at hfit
+    change (seg.pred base ⋆ SlabChain.eval (base + BitVec.ofNat 64 seg.stride) rest) m at hm
+    change region base (seg.stride + SlabChain.totalBytes rest) m
     obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
-    have hr1 : region base seg.stride m1 := seg.toReg base m1 (by omega) h1
-    have hr2 : region (base + BitVec.ofNat 64 seg.stride) (SlabChain.totalBytes rest) m2 :=
-      SlabChain.to_region rest (base + BitVec.ofNat 64 seg.stride) (by omega) h2
-    have hmerge := region_merge_eq (a := base) (n1 := seg.stride)
-      (n2 := SlabChain.totalBytes rest) (n := seg.stride + SlabChain.totalBytes rest) rfl hfit
-    rw [← hmerge]
+    have hr1 := seg.toReg base m1 (Nat.le_trans (Nat.le_add_right _ _) hfit) h1
+    have hr2 := ih (base + BitVec.ofNat 64 seg.stride)
+      (Nat.le_trans (Nat.le_add_left _ _) hfit) h2
+    rw [← region_merge_eq (a := base) (n1 := seg.stride) (n2 := SlabChain.totalBytes rest)
+      (n := seg.stride + SlabChain.totalBytes rest) rfl hfit]
     exact sep_iff.mpr ⟨m1, m2, hu, hd, hr1, hr2⟩
 
 /-- Collapse a `SlabChain` to `region base total` given `SlabChain.totalBytes segs = total`. -/
@@ -191,100 +223,73 @@ theorem SlabChain.to_region_frame {segs : List SlabSeg} {base : BitVec 64} {tota
 
 /-! ## 4. Zero-`ecancel` Balanced `SepTree` ↔ `SlabChain` Bridge -/
 
-/-- Pair each segment with its chained start address
-(`base`, `base + s₀`, `(base + s₀) + s₁`, …). -/
-def SlabChain.addrList (base : BitVec 64) : List SlabSeg → List (BitVec 64 × SlabSeg)
-  | [] => []
-  | seg :: rest => (base, seg) :: SlabChain.addrList (base + BitVec.ofNat 64 seg.stride) rest
-
 theorem SlabChain.addrList_length (base : BitVec 64) (segs : List SlabSeg) :
     (SlabChain.addrList base segs).length = segs.length := by
   induction segs generalizing base with
   | nil => rfl
-  | cons seg rest ih => simp [SlabChain.addrList, ih]
+  | cons seg rest ih => exact congrArg Nat.succ (ih _)
 
 theorem SlabChain.addrList_append (base : BitVec 64) (l r : List SlabSeg) :
     SlabChain.addrList base (l ++ r) =
       SlabChain.addrList base l ++ SlabChain.addrList (SlabChain.endAddr base l) r := by
   induction l generalizing base with
   | nil => rfl
-  | cons seg rest ih =>
-    simp only [List.cons_append, SlabChain.addrList, SlabChain.endAddr]
-    rw [ih]
+  | cons seg rest ih => exact congrArg ((base, seg) :: ·) (ih _)
 
 theorem SlabChain.addrList_take (base : BitVec 64) (segs : List SlabSeg) (k : Nat) :
     (SlabChain.addrList base segs).take k = SlabChain.addrList base (segs.take k) := by
   induction segs generalizing base k with
-  | nil => simp [SlabChain.addrList]
+  | nil => cases k <;> rfl
   | cons seg rest ih =>
-    cases k with
-    | zero => simp [SlabChain.addrList]
-    | succ k => simp [SlabChain.addrList, ih]
+    cases k with | zero => rfl | succ k => exact congrArg ((base, seg) :: ·) (ih _ k)
 
 theorem SlabChain.addrList_drop (base : BitVec 64) (segs : List SlabSeg) (k : Nat) :
     (SlabChain.addrList base segs).drop k =
       SlabChain.addrList (SlabChain.endAddr base (segs.take k)) (segs.drop k) := by
   induction segs generalizing base k with
-  | nil => simp [SlabChain.addrList, SlabChain.endAddr]
-  | cons seg rest ih =>
-    cases k with
-    | zero => simp [SlabChain.addrList, SlabChain.endAddr]
-    | succ k => simp [SlabChain.addrList, SlabChain.endAddr, ih]
+  | nil => cases k <;> rfl
+  | cons seg rest ih => cases k with | zero => rfl | succ k => exact ih _ k
 
-/-- Structurally recursive balanced `SepTree` from address-paired segments (`rfl`-reducible). -/
-def SlabChain.balancedTreeAux : Nat → List (BitVec 64 × SlabSeg) → SepTree
-  | 0, _ => .leaf emp
-  | _, [] => .leaf emp
-  | _, [(a, seg)] => .leaf (seg.pred a)
-  | fuel + 1, xs =>
-    let mid := xs.length / 2
-    .node (SlabChain.balancedTreeAux fuel (xs.take mid))
-          (SlabChain.balancedTreeAux fuel (xs.drop mid))
-
-/-- Balanced `SepTree` over `SlabChain.addrList base segs`, matching `c0_slab_layout!` tree shape
-definitionally (`rfl`). -/
-def SlabChain.balancedTree (xs : List (BitVec 64 × SlabSeg)) : SepTree :=
-  SlabChain.balancedTreeAux xs.length xs
-
-private theorem sep_emp_r_slab (P : Mem 64 → Prop) : (P ⋆ emp) = P := by
-  funext m; apply propext; simp [sep_emp]
+private theorem div2_le_pred {n fuel : Nat} (hn : 2 ≤ n) (hle : n ≤ fuel + 1) :
+    n / 2 ≤ fuel ∧ n - n / 2 ≤ fuel := by
+  have hpos : 0 < n := Nat.lt_of_lt_of_le (Nat.zero_lt_succ 1) hn
+  have hlt : n / 2 < n := Nat.div_lt_self hpos (Nat.lt_succ_self 1)
+  have h1 : 1 ≤ n / 2 := Nat.div_pos hn (Nat.zero_lt_succ 1)
+  exact ⟨Nat.le_of_lt_succ (Nat.lt_of_lt_of_le hlt hle),
+    Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (Nat.sub_lt hpos h1) hle)⟩
 
 /-- A balanced `SepTree` built from `SlabChain.addrList base segs` evaluates identically to
 `SlabChain.eval base segs` without any AC-matching at call sites. -/
-theorem SlabChain.balancedTreeAux_eval :
-    ∀ (fuel : Nat) (base : BitVec 64) (segs : List SlabSeg),
-      segs.length ≤ fuel →
-      (SlabChain.balancedTreeAux fuel (SlabChain.addrList base segs)).eval =
-        SlabChain.eval base segs
-  | 0, base, segs, hle => by
+theorem SlabChain.balancedTreeAux_eval (fuel : Nat) (base : BitVec 64) (segs : List SlabSeg)
+    (hle : segs.length ≤ fuel) :
+    (SlabChain.balancedTreeAux fuel (SlabChain.addrList base segs)).eval =
+      SlabChain.eval base segs := by
+  induction fuel generalizing base segs with
+  | zero => cases segs with | nil => rfl | cons _ _ => exact absurd hle (Nat.not_succ_le_zero _)
+  | succ fuel ih =>
     cases segs with
     | nil => rfl
-    | cons _ _ => simp at hle
-  | fuel + 1, base, segs, hle => by
-    match segs with
-    | [] => rfl
-    | [seg] =>
-      simp only [SlabChain.addrList, SlabChain.balancedTreeAux, SepTree.eval, SlabChain.eval]
-      exact (sep_emp_r_slab (seg.pred base)).symm
-    | s1 :: s2 :: rest =>
-      let segs' := s1 :: s2 :: rest
-      let mid := (SlabChain.addrList base segs').length / 2
-      have hlen : (SlabChain.addrList base segs').length = segs'.length :=
-        SlabChain.addrList_length base segs'
-      have hmid_l : (segs'.take mid).length ≤ fuel := by
-        simp only [List.length_take, mid, hlen, segs', List.length_cons] at hle ⊢; omega
-      have hmid_r : (segs'.drop mid).length ≤ fuel := by
-        simp only [List.length_drop, mid, hlen, segs', List.length_cons] at hle ⊢; omega
-      have hsplit : segs' = segs'.take mid ++ segs'.drop mid :=
-        (List.take_append_drop mid segs').symm
-      change ((SlabChain.balancedTreeAux fuel ((SlabChain.addrList base segs').take mid)).eval ⋆
-        (SlabChain.balancedTreeAux fuel ((SlabChain.addrList base segs').drop mid)).eval) =
-        SlabChain.eval base segs'
-      rw [SlabChain.addrList_take, SlabChain.addrList_drop,
-        SlabChain.balancedTreeAux_eval fuel base (segs'.take mid) hmid_l,
-        SlabChain.balancedTreeAux_eval fuel (SlabChain.endAddr base (segs'.take mid))
-          (segs'.drop mid) hmid_r,
-        ← SlabChain.eval_append, ← hsplit]
+    | cons s1 rest1 =>
+      cases rest1 with
+      | nil => exact (sep_emp (s1.pred base)).symm
+      | cons s2 rest =>
+        let segs' := s1 :: s2 :: rest
+        let mid := (SlabChain.addrList base segs').length / 2
+        have hlen := SlabChain.addrList_length base segs'
+        have ⟨hml, hmr⟩ := div2_le_pred (n := segs'.length)
+          (Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _))) hle
+        have hmid_l : (segs'.take mid).length ≤ fuel := by
+          rw [List.length_take]
+          exact Nat.le_trans (Nat.min_le_left _ _) (by dsimp only [mid]; rw [hlen]; exact hml)
+        have hmid_r : (segs'.drop mid).length ≤ fuel := by
+          rw [List.length_drop]; dsimp only [mid]; rw [hlen]; exact hmr
+        change ((SlabChain.balancedTreeAux fuel ((SlabChain.addrList base segs').take mid)).eval ⋆
+          (SlabChain.balancedTreeAux fuel ((SlabChain.addrList base segs').drop mid)).eval) =
+          SlabChain.eval base segs'
+        rw [SlabChain.addrList_take, SlabChain.addrList_drop,
+          ih base (segs'.take mid) hmid_l,
+          ih (SlabChain.endAddr base (segs'.take mid)) (segs'.drop mid) hmid_r,
+          ← SlabChain.eval_append, List.take_append_drop]
 
 theorem SlabChain.balancedTree_eval (base : BitVec 64) (segs : List SlabSeg) :
     (SlabChain.balancedTree (SlabChain.addrList base segs)).eval = SlabChain.eval base segs := by
@@ -308,9 +313,9 @@ theorem SlabChain.balancedTree_to_region_eq {base : BitVec 64} {segs : List Slab
     region base total m :=
   htot ▸ SlabChain.balancedTree_to_region base segs (htot ▸ hfit) hm
 
-end LeanQbe.T
-
 end
+
+end LeanQbe.T
 
 /-! ## 5. Variable-Stride Contiguous `regionSeq`, Array-Region Views & `sepL` Casts -/
 
@@ -335,17 +340,15 @@ public theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat)
     (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
     (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
   induction rs generalizing a m with
-  | nil =>
-    dsimp only [regionSeq]
-    simpa only [List.map_nil, List.sum_nil, region_zero] using hm
+  | nil => change emp m; rw [← region_zero (a := a)]; exact hm
   | cons p rs ih =>
     rcases hcon with ⟨rfl, hcon'⟩
-    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
-    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
-    dsimp only [regionSeq]
+    change p.2 + (rs.map Prod.snd).sum ≤ 2 ^ 64 at hfit
+    change region p.1 (p.2 + (rs.map Prod.snd).sum) m at hm
+    rw [← region_merge_eq rfl hfit] at hm
     exact sep_mono2 (fun _ h => h)
       (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
-        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+        (Nat.le_trans (Nat.le_add_left _ _) hfit) m2 h2) m hm
 
 /-- Peel an `align8`-padded typed array segment from `region a (align8 (ty.bytes * n))`. -/
 public theorem region_to_arrayPad {ty : Ty} {a : BitVec 64} (n : Nat)
@@ -355,13 +358,16 @@ public theorem region_to_arrayPad {ty : Ty} {a : BitVec 64} (n : Nat)
     {m : Mem 64} (hm : region a (align8 (ty.bytes * n)) m) :
     ∃ xs : List (Val ty), xs.length = n ∧
       (SlabSeg.ofArrayAlign8 ty xs (ty.bytes * xs.length) rfl).pred a m := by
-  have hle := align8_ge (ty.bytes * n)
   rw [← region_merge_eq (n1 := ty.bytes * n)
-    (n2 := align8 (ty.bytes * n) - ty.bytes * n) (by omega) hfit] at hm
+    (n2 := align8 (ty.bytes * n) - ty.bytes * n)
+    (Nat.add_sub_of_le (align8_ge (ty.bytes * n))) hfit] at hm
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
   obtain ⟨xs, hlen, harr⟩ := hconv h1
   refine ⟨xs, hlen, ?_⟩
-  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hlen]
+  change (array (t := ty) a xs ⋆
+    region (a + BitVec.ofNat 64 (ty.bytes * xs.length))
+      (align8 (ty.bytes * xs.length) - ty.bytes * xs.length)) m
+  rw [hlen]
   exact sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩
 
 /-- Convert a typed `array a xs` of `k` elements of `n = t.bytes` bytes into `region a (n * k)`. -/
@@ -384,14 +390,14 @@ public theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {n k
 public theorem sepFoldL_eq (acc : Mem 64 → Prop) (ps : List (Mem 64 → Prop)) :
     sepFoldL acc ps = (acc ⋆ sepL ps) := by
   induction ps generalizing acc with
-  | nil => dsimp only [sepFoldL, sepL]; rw [sep_emp]
+  | nil => exact (sep_emp acc).symm
   | cons p ps ih =>
     cases ps with
     | nil => rfl
     | cons q rest =>
       change sepFoldL (acc ⋆ p) (q :: rest) = _
       rw [ih (acc ⋆ p), sep_assoc]
-      congr 1; exact (ih p).symm
+      exact congrArg (acc ⋆ ·) (ih p).symm
 
 public theorem sepL_cons (p q : Mem 64 → Prop) (rest : List (Mem 64 → Prop)) :
     sepL (p :: q :: rest) = (p ⋆ sepL (q :: rest)) :=
@@ -406,7 +412,7 @@ public theorem sepFoldL_append (acc : Mem 64 → Prop) (xs ys : List (Mem 64 →
 public theorem sepL_append (xs ys : List (Mem 64 → Prop)) :
     sepL (xs ++ ys) = (sepL xs ⋆ sepL ys) := by
   cases xs with
-  | nil => simp [sepL, emp_sep]
+  | nil => exact (emp_sep _).symm
   | cons x xs =>
     change sepFoldL x (xs ++ ys) = _
     rw [sepFoldL_append, sepFoldL_eq]; rfl
@@ -449,39 +455,30 @@ public def regPad8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
 
 public theorem reg32_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : reg32 a n m) :
     ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m := h
-
 public theorem reg64_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : reg64 a n m) :
     ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m := h
-
 public theorem regPad32_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : regPad32 a n m) :
     ∃ xs : List (BitVec 32), xs.length = n ∧
       (SlabSeg.ofArrayAlign8 i32 xs (i32.bytes * xs.length) rfl).pred a m := h
-
 public theorem regPad8_elim {a : BitVec 64} {n : Nat} {m : Mem 64} (h : regPad8 a n m) :
     ∃ xs : List (BitVec 8), xs.length = n ∧
       (SlabSeg.ofArrayAlign8 i8 xs (i8.bytes * xs.length) rfl).pred a m := h
 
 public theorem reg32_of_region {a : BitVec 64} {n : Nat} (hfit : 4 * n ≤ 2 ^ 64)
-    {m : Mem 64} (h : region a (4 * n) m) : reg32 a n m :=
-  region_to_array_bits (b := 4) a n hfit h
-
+    {m : Mem 64} (h : region a (4 * n) m) : reg32 a n m := region_to_array_bits (b := 4) a n hfit h
 public theorem reg64_of_region {a : BitVec 64} {n : Nat} (hfit : 8 * n ≤ 2 ^ 64)
-    {m : Mem 64} (h : region a (8 * n) m) : reg64 a n m :=
-  region_to_array64 n hfit h
-
+    {m : Mem 64} (h : region a (8 * n) m) : reg64 a n m := region_to_array64 n hfit h
 public theorem regPad32_of_region {a : BitVec 64} {n : Nat} (hfit : align8 (4 * n) ≤ 2 ^ 64)
     {m : Mem 64} (h : region a (align8 (4 * n)) m) : regPad32 a n m :=
-  region_to_arrayPad (ty := i32) n (by simpa [Ty.bytes, Ty.size] using hfit)
-    (fun h => region_to_array_bits (b := 4) _ n (by have := align8_ge (4 * n); omega)
-      (by simpa [Ty.bytes, Ty.size] using h))
-    (by simpa [Ty.bytes, Ty.size] using h)
-
+  region_to_arrayPad (ty := i32) n hfit
+    (fun h => region_to_array_bits (b := 4) _ n (Nat.le_trans (align8_ge _) hfit) h) h
 public theorem regPad8_of_region {a : BitVec 64} {n : Nat} (hfit : align8 n ≤ 2 ^ 64)
-    {m : Mem 64} (h : region a (align8 n) m) : regPad8 a n m :=
-  region_to_arrayPad (ty := i8) n (by simpa [Ty.bytes, Ty.size] using hfit)
-    (fun h => region_to_array_bits (b := 1) _ n (by have := align8_ge n; omega)
-      (by simpa [Ty.bytes, Ty.size] using h))
-    (by simpa [Ty.bytes, Ty.size] using h)
+    {m : Mem 64} (h : region a (align8 n) m) : regPad8 a n m := by
+  have hfit' : align8 (i8.bytes * n) ≤ 2 ^ 64 := by change align8 (1 * n) ≤ _; rwa [Nat.one_mul]
+  have h' : region a (align8 (i8.bytes * n)) m := by
+    change region a (align8 (1 * n)) m; rwa [Nat.one_mul]
+  exact region_to_arrayPad (ty := i8) n hfit'
+    (fun h => region_to_array_bits (b := 1) _ n (Nat.le_trans (align8_ge _) hfit') h) h'
 
 end SlabChain
 

@@ -358,13 +358,12 @@ private theorem sort_combine_ins_j_wp (Γ : T.Env)
                   exact hrec3 ((e.toNat + 1) - min (j2 + 1#32).toNat (e.toNat + 1))
                     (j2 + 1#32, ⟨⟩) _ (by omega)
                     ⟨a4.set q2.toNat x, by simp [ha4_len], hperm4,
-                      by omega, by omega, rfl, by framecalc⟩
+                      by omega, by omega, rfl, by rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩
             · intro JE hJE
               sym =>
                 peel_blocks; fstep; fstep
                 · ftactic =>
-                    have hq_gt : i2.toNat < q2.toNat := by
-                      omega
+                    have hq_gt : i2.toNat < q2.toNat := by omega
                     have hqm1 : (q2 - 1#32).toNat = q2.toNat - 1 := by wnf_omega
                     have hq_lt : q2.toNat < a4.length := by omega
                     have hqm1_lt : q2.toNat - 1 < a4.length := by omega
@@ -378,7 +377,7 @@ private theorem sort_combine_ins_j_wp (Γ : T.Env)
                       (Rmc := arCtxMem cx s ⋆ array (t := i32) s.qm qm ⋆
                         array64 s.ql ql ⋆ array64 s.qh qh ⋆ array (t := i32) s.ix a4 ⋆
                         array (t := i32) s.ix2 ix2 ⋆ Rbase)
-                      (by framecalc using hm4) fun cmp _ => ?_
+                      (by fperm hm4) fun cmp _ => ?_
                     · rfl
                     · rfl
                     · sym =>
@@ -386,7 +385,8 @@ private theorem sort_combine_ins_j_wp (Γ : T.Env)
                         · ftactic =>
                             exact hrec4 (q2.toNat - 1) (q2 - 1#32, ⟨⟩) _ (by omega)
                               (sort_combine_ins_next ha4_len (by omega) (by omega) hq_hi hq_gt
-                                hqm1 hqm1_lt hperm4 (by rw [hRix]; framecalc))
+                                hqm1 hqm1_lt hperm4
+                                (by rw [hRix]; rename_i hm_s; fold_pk at hm_s; fperm hm_s))
                         · ftactic => exact rfl
                 · fsteps_nogrp; ftactic => exact rfl
           · intro J4 hJ4
@@ -441,9 +441,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
       array (t := i32) s.qm qm ⋆ (array64 s.ql ql ⋆ array64 s.qh qh ⋆
         array (t := i32) aPtr aArr ⋆ array (t := i32) bPtr bArr ⋆ Rbase)) mW)
   delta sortCombineCombineExpr
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       let sMid : ArCtxState := { s with ix := aPtr, ix2 := bPtr }
       let Rcmb0 := array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
         array (t := i32) s.qm qm ⋆ array (t := i32) sMid.ix2 bArr ⋆ Rbase
@@ -487,9 +485,7 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
                           ftactic =>
                             exact hrecC (s.qn.toNat - j.toNat) (j, k', ⟨⟩) mK (by omega) hinvK
                       · intro JK hJK
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
+                        sym => fsteps_nogrp; ftactic =>
                             refine wp_join_group (fun (_ : Tup Val []) mD => mD = mC) ?_ ?_
                             · rintro JD ⟨⟩ mD hmD; subst mD
                               have hk_aC : k.toNat < aC.length := by omega
@@ -503,7 +499,11 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
                                   exact CombineInv.step_emit hqlC_len hqhC_len haC_len hk_i
                                     hi_lt hj_lo hj_qn hh0_eq hpermA (by omega) (by omega)
                                     hk_aC hsrcA hrestA hndA hltA hqlUnmod hjSum hevalC
-                                    (by dsimp only [Rcmb, Rcmb0, sMid]; framecalc)
+                                    (by dsimp only [Rcmb, Rcmb0]
+                                        rename_i hm_s; (iterate 3 fold_pk at hm_s)
+                                        rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sMid ∧ _›).1]
+                                        dsimp only [sMid] at *
+                                        simp only [toArCtx_set_ql] at hm_s; fperm hm_s)
                             · intro JD hJD
                               sym =>
                                 fsteps_nogrp
@@ -513,7 +513,10 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
                                     exact ⟨rfl, CombineInv.step_skip hqlC_len hqhC_len haC_len
                                       hk_i hj_lo hj_qn (by simpa) (by simpa) hsrcA hrestA hndA
                                       hltA hqlUnmod hjSum hevalC
-                                      (by dsimp only [Rcmb, Rcmb0, sMid]; framecalc)⟩
+                                      (by dsimp only [Rcmb, Rcmb0]
+                                          rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sMid ∧ _›).1]
+                                          dsimp only [sMid] at *
+                                          simp only [toArCtx_set_ql] at *; fperm)⟩
                 · intro JE hJE
                   sym =>
                     peel_blocks; fstep; fstep
@@ -536,7 +539,8 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
                             array (t := i32) bPtr bArr ⋆ Rbase) ?_ fun cmp hcmp => ?_
                         · rfl
                         · rfl
-                        · dsimp only [sMid]; framecalc
+                        · rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sMid ∧ _›).1]
+                          dsimp only [sMid] at *; simp only [toArCtx_set_ql] at *; fperm
                         · sym =>
                             fsteps_nogrp
                             · ftactic =>
@@ -555,11 +559,13 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
                                     array (t := i32) aPtr aC ⋆
                                     array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
                                     array (t := i32) s.qm qm ⋆ array (t := i32) bPtr bArr ⋆ Rbase,
-                                    hMasks, by dsimp only [Arg.val, sMid]; framecalc,
+                                    hMasks,
+                                    by dsimp only [Arg.val]
+                                       rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sMid ∧ _›).1]
+                                       dsimp only [sMid] at *
+                                       simp only [toArCtx_set_ql] at *; fperm,
                                     fun nl nh hcadd => ?_⟩)
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
+                                sym => fsteps_nogrp; ftactic =>
                                     exact hrecJ (s.qn.toNat - (j + 1#32).toNat)
                                       (nl, nh, j + 1#32, ⟨⟩) mC (by omega)
                                       (sort_combine_jj_step hj_lt (by omega) haj_ql haj_qh haj_eq
@@ -583,7 +589,11 @@ private theorem sort_combine_combine_phase (Γ : T.Env)
                 (by fperm hmC)
       · intro JC hJC
         exact hJC s.qn.toNat (0#32, 0#32, ⟨⟩) _
-          ⟨rfl, CombineInv.start hpermA (by dsimp only [Rcmb, Rcmb0, sMid]; framecalc)⟩
+          ⟨rfl, CombineInv.start hpermA
+            (by dsimp only [Rcmb, Rcmb0]
+                rw [arCtxMem_eq_bytes (by dsimp only [sMid]; have := (‹ArCtxLengthsOk s ∧ _›).1
+                                          ar_ctx_lengths)]
+                dsimp only [sMid]; simp only [toArCtx_set_ix, toArCtx_set_ix2] at *; fperm)⟩
 
 /-! ## 4. Phase 2: Iterative Bottom-Up Merge (`sort_combine_merge_phase`) -/
 
@@ -637,7 +647,7 @@ private theorem sort_combine_merge_tail_wp (Γ : T.Env)
             (by rw [hp1_p1]; omega) ⟨rfl, ?_⟩
           rw [ho1_p1, hp1_p1]
           exact MergeChunkInv.step_p hbP_len hlo_p1 hp1_lt hmid_q hq_hi ho1_eq ho1_lt hp1_a
-            hkeepP hpermP (by framecalc)
+            hkeepP hpermP (by rename_i hm_s; fold_pk at hm_s; fperm hm_s)
       · ftactic =>
           have hp1_eq : p1.toNat = mid.toNat := by omega
         fsteps_nogrp
@@ -661,7 +671,7 @@ private theorem sort_combine_merge_tail_wp (Γ : T.Env)
                     (by rw [hq1_p1]; omega) ⟨rfl, ?_⟩
                   rw [ho2_p1, hq1_p1]
                   exact MergeChunkInv.step_q hbQ_len hlo_mid (le_refl _) hmid_q1 hq1_lt ho2_eq
-                    ho2_lt hq1_a hkeepQ hpermQ (by framecalc)
+                    ho2_lt hq1_a hkeepQ hpermQ (by rename_i hm_s; fold_pk at hm_s; fperm hm_s)
               · fsteps_nogrp
                 ftactic =>
                   have hq1_eq : q1.toNat = hi.toNat := by omega
@@ -744,7 +754,7 @@ private theorem sort_combine_merge_chunk_wp (Γ : T.Env)
                   array (t := i32) bPtr bM ⋆ R0) ?_ fun cmp _ => ?_
               · rfl
               · rfl
-              · framecalc
+              · fperm
               · sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -752,13 +762,15 @@ private theorem sort_combine_merge_chunk_wp (Γ : T.Env)
                         (p + 1#32, q, o + 1#32, ⟨⟩) _ (by rw [ho_p1]; omega) ⟨rfl, ?_⟩
                       rw [ho_p1, hp_p1]
                       exact MergeChunkInv.step_p hbM_len hlo_p hp_lt hmid_q hq_hi ho_eq ho_lt
-                        hp_a hkeepM hpermM (by rw [hRmerge]; framecalc)
+                        hp_a hkeepM hpermM
+                        (by rw [hRmerge]; rename_i hm_s; fold_pk at hm_s; fperm hm_s)
                   · ftactic =>
                       refine hrecM ((hi.toNat - lo.toNat) - ((o + 1#32).toNat - lo.toNat))
                         (p, q + 1#32, o + 1#32, ⟨⟩) _ (by rw [ho_p1]; omega) ⟨rfl, ?_⟩
                       rw [ho_p1, hq_p1]
                       exact MergeChunkInv.step_q hbM_len hlo_p hp_mid hmid_q hq_lt ho_eq ho_lt
-                        hq_a hkeepM hpermM (by rw [hRmerge]; framecalc)
+                        hq_a hkeepM hpermM
+                        (by rw [hRmerge]; rename_i hm_s; fold_pk at hm_s; fperm hm_s)
           · fsteps_nogrp; ftactic => exact rfl
         · fsteps_nogrp; ftactic => exact rfl
   · intro JM hJM
@@ -805,9 +817,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
   have hRmerge : Rmerge =
     array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ array (t := i32) s.qm qm ⋆ R0 := rfl
   delta sortCombineMergeExpr
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_loop_group (MergeWInv s ix ix2 Rmerge) ?_ ?_
       · intro JW wrem ⟨aPtr, bPtr, w, ⟨⟩⟩ mW hrecW
           ⟨aArr, bArr, hptrs, hpermA, hw_lo, hw_bd, hwrem, hmW⟩
@@ -889,7 +899,7 @@ private theorem sort_combine_merge_phase (Γ : T.Env)
                       exact hrecW (2 * max 16 s.qn.toNat - (w * 2#64).toNat)
                         (bPtr, aPtr, w * 2#64, ⟨⟩) mL (by rw [hw_w2]; omega)
                         (sort_combine_w_next hptrs hpermA hb_len (by omega) hprevL hw_lo hw_w2
-                          hw2_bd (by framecalc using hmL))
+                          hw2_bd (by fperm hmL))
               · intro JL hJL
                 exact hJL (s.qn.toNat + 2 * w.toNat) (0#64, ⟨⟩) mW
                   ⟨bArr, rfl, by simp, rfl, by simp [Nat.min_eq_left (Nat.zero_le _)], hmW⟩
@@ -1061,9 +1071,7 @@ public theorem ar_sort_combine_wp (Γ : T.Env)
   have hpool_pc : s.pool[s.pc.toNat]'(by rw [hl_s.pool]; exact hpc) =
       s.pool.getD s.pc.toNat 0#64 :=
     (getD_eq_getElem s.pool 0#64 (by rw [hl_s.pool]; exact hpc)).symm
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       have hm0 := mkHm0 trivial; clear hm_tbl mkHm0
       let Rix : Mem 64 → Prop := arCtxMem cx s ⋆
         array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ array (t := i32) s.qm qm ⋆
@@ -1084,7 +1092,8 @@ public theorem ar_sort_combine_wp (Γ : T.Env)
             ftactic =>
               exact hrec1 (s.qn.toNat - (i + 1#32).toNat) (i + 1#32, ⟨⟩) _ (by omega)
                 ⟨a1.set i.toNat i, by simp [ha1_len], by omega, rfl,
-                  by rw [hip1]; exact sort_combine_init_step ha1_id hi_ix, by framecalc⟩
+                  by rw [hip1]; exact sort_combine_init_step ha1_id hi_ix,
+                  by rename_i hm_s; fold_pk at hm_s; fperm hm_s⟩
           · ftactic =>
               have hi_eq : i.toNat = s.qn.toNat := by omega
               have hperm1 : PermN a1 s.qn.toNat := permN_range_id (by simpa [hi_eq] using ha1_id)
@@ -1099,6 +1108,6 @@ public theorem ar_sort_combine_wp (Γ : T.Env)
       · intro J1 hJ1
         exact hJ1 s.qn.toNat (0#32, ⟨⟩) m
           ⟨ix, rfl, Nat.zero_le _, rfl, fun _ ht => by simp at ht,
-            by rw [hRix]; framecalc using hm0⟩
+            by rw [hRix]; fperm hm0⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

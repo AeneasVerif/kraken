@@ -62,14 +62,11 @@ public theorem c0_slab_push_wp (Γ : Env) :
     have hpos := ((hbm.2.2.2.1 c).2.2.2 pidx.toNat).mp hm |>.2.2.2; rw [hfc0] at hpos; simp at hpos
   let scFin : Fin 23 := ⟨sc.toNat, hsc⟩
   have hm_step := heapMem_split_push true hha hp_lt hm
-  simp only [↓reduceIte] at hm_step
-  clear hm
+  simp only [↓reduceIte] at hm_step; clear hm
   unfold Func.wp c0_slab_push_body
   have hmul48 := bv32_sw64_mul48 pidx
   have hsc_lt23 : sc.toNat < 23 := hsc
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       rename_i m1 hm1
       let pmNew : C0PageMeta :=
         { st.pages[pidx.toNat]'hp_lt with
@@ -109,10 +106,9 @@ public theorem c0_slab_push_wp (Γ : Env) :
             cell (t := i32) (h + 268#64) st.flags ⋆
             dataPagesMem st.dataBase pages1 st.pages.length ⋆
             region st.dataEnd st.tailSlack ⋆ R)) m1 := by
-        dsimp only at hm1
-        rw [hpm_eq] at hm1
+        dsimp only at hm1; rw [hpm_eq] at hm1
         rw [hdata1, pageMetaArray_split_replace_mul st.hdr.meta_ptr st.pages pmNew pidx.toNat hp_lt]
-        unfold pageMetaCell; unfold HeapState.metaAddr at hm1; framecalc using hm1
+        unfold pageMetaCell; unfold HeapState.metaAddr at hm1; fperm hm1
       obtain ⟨hlen2, hbw2, hfp2_1, _, hmeta2, hp2_self, hfam_slab', hfam_bud'⟩ :=
         dllFamily_push_full st.dataBase
           (P := fun pm c => pm.state = pageSlab ∧ pm.sc_or_ord.toNat = c ∧ 0 < pm.free_cnt.toNat)
@@ -229,7 +225,7 @@ private theorem slab_unlink_build_state {h poolBase : BitVec 64} {poolCap : Nat}
   let sh' := if prev ≠ nilPage then st.slabHeads else st.slabHeads.set sc.toNat next
   let hdr' := unlinkHdr true st.hdr sc.toNat prev next
   have hlen2 : pages2.length = st.pages.length := unlinkPages2_len st.pages prev next
-  have hlen3 : pages3.length = st.pages.length := by simp [pages3, hlen2]
+  have hlen3 : pages3.length = st.pages.length := List.length_set.trans hlen2
   have hp_lt2 : pidx.toNat < pages2.length := by omega
   obtain ⟨hmeta2, hbw2, hfp2, hdata2⟩ := unlinkPages2_props st.dataBase hbm.1 prev next
   have hmeta3 := pages3_meta5_ne (pidx := pidx.toNat) pmClr hmeta2
@@ -238,7 +234,7 @@ private theorem slab_unlink_build_state {h poolBase : BitVec 64} {poolCap : Nat}
     rcases (hbm.1 pidx.toNat hp_lt).2.2.2 hsl with ⟨h1, _, h3, h4⟩
     have hcnt2 := slabCount_ge_2 hsc
     exact ⟨by dsimp only [pmClr]; rw [hsc2_p]; exact h1,
-      by dsimp only [pmClr]; rw [hsc2_p, hsc_pm]; simp; omega,
+      by dsimp only [pmClr]; rw [hsc2_p, hsc_pm]; exact Nat.lt_of_lt_of_le (by decide) hcnt2,
       by dsimp only [pmClr]; rw [hsc2_p, hbm2_p]; exact h3,
       by dsimp only [pmClr]; rw [hsc2_p, hbm2_p]; exact h4⟩
   have ⟨hbw3, _, _, hfp3_2⟩ := pagesBlockWf_set_slab_from_unit hbw2 hp_lt2 pmClr
@@ -256,7 +252,7 @@ private theorem slab_unlink_build_state {h poolBase : BitVec 64} {poolCap : Nat}
     (fun _ _ _ h1 h2 => h1.2.1.symm.trans h2.2.1)
     (fun _ _ _ ⟨m1, m2, _, m4, _⟩ => by simp only [m1, m2, m4])
     (fun _ _ _ ⟨m1, m2, _⟩ => by simp only [m1, m2])
-    hmeta3 (fun _ h => by simp [pmClr] at h)
+    hmeta3 (fun _ h => absurd h.2.2 (by dsimp only [pmClr]; decide))
     (fun _ h => by dsimp only [pmClr] at h; rw [hs2_p, hsl] at h; nomatch h.1)
   let sl' : Fin 23 → List Nat := fun c => if c = scFin then pre ++ suf else st.slabLists c
   refine ⟨sl', ?_⟩
@@ -271,7 +267,8 @@ private theorem slab_unlink_build_state {h poolBase : BitVec 64} {poolCap : Nat}
   have hbn_eq : st.hdr.buddy_nonempty = st'.hdr.buddy_nonempty := hf.2.2.2.2.2.2.2.2.2.2 rfl |>.symm
   have hgeom : SameGeom st st' :=
     ⟨rfl, rfl, hf.1, hf.2.1, hf.2.2.1, hf.2.2.2.1, hf.2.2.2.2.1, hf.2.2.2.2.2.2.2.1, rfl⟩
-  have hsh'_len : sh'.length = Spec.numClasses := by dsimp only [sh']; split <;> simp [hsh_len]
+  have hsh'_len : sh'.length = Spec.numClasses := by
+    dsimp only [sh']; split; exact hsh_len; exact List.length_set.trans hsh_len
   have hlay' : st'.LayoutWf h poolBase poolCap :=
     layoutWf_of_sameGeom hlay hgeom hlen3 hbh_len hsh'_len
   rw [hsn_eq] at hfam_slab'; rw [hbn_eq] at hfam_buddy'
@@ -320,19 +317,13 @@ public theorem c0_slab_unlink_wp (Γ : Env) :
   let hdr' := unlinkHdr true st.hdr sc.toNat prev next
   have hp_lt2 : pidx.toNat < pages2.length := by rw [unlinkPages2_len]; exact hp_lt
   have hm_init := heapMem_split_pageMeta hha hp_lt hm
-  clear hm
-  unfold Func.wp c0_slab_unlink_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  clear hm; unfold Func.wp c0_slab_unlink_body
+  sym => fsteps_nogrp; ftactic =>
       refine heapMem_unlink_wp_core Γ Q X true (hdr' := hdr') (bh' := st.buddyHeads) (sh' := sh')
         hp_lt hlen_max (hbm.2.2.2.1 scFin).1 (hbm.2.2.2.1 scFin).2.1 hp_mem hsc_sh hsc
         rfl rfl rfl hm_init _ fun m2 hm2 => ?_
-      sym =>
-        fsteps
-        tactic =>
-          rename_i m3 hm3
-          dsimp only at hm3
+      sym => fsteps; tactic =>
+          rename_i m3 hm3; dsimp only at hm3
           have hpmClr_eq :
               ({ bm := (pages2[pidx.toNat]'hp_lt2).bm
                  next_page := 0xFFFFFFFF#32
@@ -341,8 +332,7 @@ public theorem c0_slab_unlink_wp (Γ : Env) :
                  free_cnt := 0#16
                  state := (pages2[pidx.toNat]'hp_lt2).state
                  sc_or_ord := (pages2[pidx.toNat]'hp_lt2).sc_or_ord } : C0PageMeta) =
-              pmClr := by
-            dsimp only [pmClr, nilPage]; rw [getD_eq_getElem_pm pages2 hp_lt2]
+              pmClr := by dsimp only [pmClr, nilPage]; rw [getD_eq_getElem_pm pages2 hp_lt2]
           obtain ⟨sl', hlay', hbm', hgeom', hfp_hdr, hla_hdr, hlb_hdr, hlen3, hmeta3,
               hp3_sl, hp3_sc, hp3_rp, hp3_fc, hp3_bm, hfp3, hcov3, hnob3, hlive', hdata3⟩ :=
             slab_unlink_build_state hlay hbm hsc hp_lt hsl hsc_pm hfc_pos

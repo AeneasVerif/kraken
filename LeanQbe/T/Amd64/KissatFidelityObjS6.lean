@@ -8,14 +8,8 @@ public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefCertifyUnit
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenPropagate
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenAnalyzeClause
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenAnalyze
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenSolve
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenCore
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenShrinkAndShuffle
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenExtractAndSolve
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.FnG0
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.FnG1
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainChunkHints
 

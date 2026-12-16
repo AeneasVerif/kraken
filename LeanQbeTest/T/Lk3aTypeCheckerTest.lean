@@ -159,6 +159,8 @@ extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
 extern u64 lk_level_zero(void);
 extern u64 lk_level_mk_succ(LkRuntime *rt, u64 u);
 extern u64 lk_level_mk_param(LkRuntime *rt, u64 nm);
+extern u64 lk_level_mk_mvar(LkRuntime *rt, u64 nm);
+extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
 extern u64 lk_lit_mk_nat(LkRuntime *rt, u64 n);
 extern u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
 extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
@@ -168,12 +170,18 @@ extern u64 lk_expr_mk_lam(LkRuntime *rt, u64 nm, u64 ty, u64 b, u32 bi);
 extern u64 lk_expr_mk_forall(LkRuntime *rt, u64 nm, u64 ty, u64 b, u32 bi);
 extern u64 lk_expr_mk_let(LkRuntime *rt, u64 nm, u64 ty, u64 v, u64 b, u32 nd);
 extern u64 lk_expr_mk_lit(LkRuntime *rt, u64 lit);
+extern u64 lk_expr_mk_proj(LkRuntime *rt, u64 sn, u64 idx, u64 e);
 extern u32 lk_expr_eqv(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
 extern u64 lk_cval_mk(LkRuntime *rt, u64 nm, u64 lps, u64 ty);
 extern u64 lk_ax_val_mk(LkRuntime *rt, u64 cval, u32 is_unsafe);
 extern u64 lk_cinfo_mk_ax(LkRuntime *rt, u64 v);
 extern u64 lk_defn_val_mk(LkRuntime *rt, u64 cval, u64 val, u64 hints, u32 safety, u64 all);
 extern u64 lk_cinfo_mk_defn(LkRuntime *rt, u64 v);
+extern u64 lk_induct_val_mk(LkRuntime *rt, u64 cv, u64 np, u64 ni, u64 all, u64 ctors);
+extern u64 lk_induct_val_finish(LkRuntime *rt, u64 o, u64 nn, u32 fl);
+extern u64 lk_cinfo_mk_induct(LkRuntime *rt, u64 v);
+extern u64 lk_ctor_val_mk(LkRuntime *rt, u64 cv, u64 ind, u64 cidx, u64 np, u64 nf);
+extern u64 lk_cinfo_mk_ctor(LkRuntime *rt, u64 v);
 extern u64 lk_rh_mk_regular(LkRuntime *rt, u32 h);
 extern void lk_env_init(LkEnv *env, u32 trust);
 extern u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 ci);
@@ -183,6 +191,8 @@ extern void lk_tc_state_destroy(u64 st);
 extern void lk_tc_init(u64 tc, u64 st, u32 safety, u64 max_rd, u64 fuel, u64 hooks);
 extern void lk_tc_destroy(u64 tc);
 extern void lk_tc_clear_err(u64 tc);
+extern void lk_tc_sync_env(u64 tc);
+extern u32 lk_tc_has_eta(u64 tc, u64 decl_name);
 extern u64 lk_tc_whnf_core(u64 tc, u64 e, u32 cr, u32 cp);
 extern u64 lk_tc_whnf(u64 tc, u64 e);
 extern u64 lk_tc_infer(u64 tc, u64 e);
@@ -325,6 +335,70 @@ u64 lk3a_tc_c0_self_test(u64 arena, u64 arena_len) {
   u64 tySu = lk_tc_check(tc, su, lpsU);
   if (tySu == 0ULL) { return 19ULL; }
   (void)lk_dec(rt, tySu);
+
+  /* 6. TCB-P0-2: forged `Level.param` & `Level.mvar` with `Level.Data = 0` rejected! */
+  lk_inc(nmU);
+  u64 lpF = lk_level_mk_param(rt, nmU);
+  lk_ctor_set_uint64(lpF, 8u, 0ULL);
+  u64 suF = lk_expr_mk_sort(rt, lpF);
+  if (lk_tc_check(tc, suF, lk_list_nil()) != 0ULL || *(u32 *)(tc + 72ULL) != 13u) { return 20ULL; }
+  lk_tc_clear_err(tc);
+  (void)lk_dec(rt, suF);
+  lk_inc(nmU);
+  u64 lmvF = lk_level_mk_mvar(rt, nmU);
+  lk_ctor_set_uint64(lmvF, 8u, 0ULL);
+  u64 smvF = lk_expr_mk_sort(rt, lmvF);
+  if (lk_tc_check(tc, smvF, lpsU) != 0ULL || *(u32 *)(tc + 72ULL) != 4u) { return 21ULL; }
+  lk_tc_clear_err(tc);
+  (void)lk_dec(rt, smvF);
+
+  /* 7. P1-06: `lk_tc_has_eta` returns `LK_TC_ERR (2u)` + `UNKNOWN_CONSTANT (1u)` on missing */
+  if (lk_tc_has_eta(tc, nmU) != 2u || *(u32 *)(tc + 72ULL) != 1u) { return 22ULL; }
+  lk_tc_clear_err(tc);
+
+  /* 8. P1-03: `tc_infer_proj` rejects mismatched `lparams` arity (`LK_ERR_INVALID_PROJ = 11u`) */
+  u64 nmBox = tc_drv_name1(rt, 66u, 111u, 120u);
+  u64 nmMk = tc_drv_name1(rt, 109u, 107u, 0u);
+  u64 nmBx = tc_drv_name1(rt, 98u, 120u, 0u);
+  lk_inc(nmBox); lk_inc(lpsU); lk_inc(s1);
+  lk_inc(nmBox); lk_inc(nmMk);
+  u64 ivBox0 = lk_induct_val_mk(rt, lk_cval_mk(rt, nmBox, lpsU, s1), lk_box(0ULL), lk_box(0ULL),
+    lk_list_cons(rt, nmBox, lk_list_nil()), lk_list_cons(rt, nmMk, lk_list_nil()));
+  u64 ciBox = lk_cinfo_mk_induct(rt, lk_induct_val_finish(rt, ivBox0, lk_box(0ULL), 16u));
+  lk_inc(nmBox); lk_inc(nmMk); lk_inc(lpsU); lk_inc(s0);
+  u64 boxTy = lk_expr_mk_const(rt, nmBox, lk_list_nil());
+  lk_inc(nmBox); lk_inc(boxTy);
+  u64 mkTy = lk_expr_mk_forall(rt, lk_name_anon(), s0, boxTy, LK_BI_DEFAULT);
+  u64 ciMk = lk_cinfo_mk_ctor(rt, lk_ctor_val_mk(rt, lk_cval_mk(rt, nmMk, lpsU, mkTy),
+    nmBox, lk_box(0ULL), lk_box(0ULL), lk_box(1ULL)));
+  lk_inc(nmBx); lk_inc(boxTy);
+  u64 ciBx = lk_cinfo_mk_ax(rt, lk_ax_val_mk(rt, lk_cval_mk(rt, nmBx, lk_list_nil(), boxTy), 0u));
+  if (lk_env_add_const(rt, pool, env, ciBox) != LK_ENV_OK ||
+      lk_env_add_const(rt, pool, env, ciMk) != LK_ENV_OK ||
+      lk_env_add_const(rt, pool, env, ciBx) != LK_ENV_OK) { return 23ULL; }
+  (void)lk_dec(rt, ciBx); (void)lk_dec(rt, ciMk); (void)lk_dec(rt, ciBox);
+  lk_inc(nmBox); lk_inc(nmBx);
+  u64 badProj = lk_expr_mk_proj(rt, nmBox, lk_box(0ULL),
+    lk_expr_mk_const(rt, nmBx, lk_list_nil()));
+  if (lk_tc_infer(tc, badProj) != 0ULL || *(u32 *)(tc + 72ULL) != 11u) { return 24ULL; }
+  lk_tc_clear_err(tc);
+  (void)lk_dec(rt, badProj); (void)lk_dec(rt, boxTy);
+  (void)lk_dec(rt, nmBx); (void)lk_dec(rt, nmMk); (void)lk_dec(rt, nmBox);
+
+  /* 9. Panelist 1 P1-6: `lk_tc_sync_env` clears caches on `LkEnv*` swap even at equal `version`! */
+  u64 w2 = lk_tc_whnf(tc, appId);
+  if (w2 == 0ULL) { return 25ULL; }
+  (void)lk_dec(rt, w2);
+  if (*(u64 *)(st + 128ULL) == 0ULL) { return 26ULL; }
+  LkEnv *env2 = (LkEnv *)(arena + 2688ULL);
+  lk_env_init(env2, 0u);
+  env2->version = env->version;
+  *(u64 *)(st + 16ULL) = (u64)env2;
+  lk_tc_sync_env(tc);
+  if (*(u64 *)(st + 128ULL) != 0ULL) { return 27ULL; }
+  *(u64 *)(st + 16ULL) = (u64)env;
+  lk_tc_sync_env(tc);
+  lk_env_destroy(rt, env2);
 
   lk_tc_destroy(tc);
   lk_tc_state_destroy(st);

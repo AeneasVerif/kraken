@@ -129,6 +129,8 @@ CROSS_DEF_RE = re.compile(r"^@\[expose\]\s+def\s+(cd_(?:x64|arm)_[A-Za-z0-9_]+)\
 C0_FN_LIST_RE = re.compile(r"\bdef\s+fns\s*:\s*List\s+Fn\s*:=\s*\[(.*?)\]", re.S)
 C0_FN_SYM_RE = re.compile(r'"([A-Za-z0-9_]+)"')
 SIG_ENTRY_RE = re.compile(r'\(\s*"([A-Za-z0-9_]+)"\s*,')
+FN_HINT_REF_RE = re.compile(r"\(hints\s*:=\s*[^)]*\.hint_([A-Za-z0-9_]+)\)")
+FNG_STEM_RE = re.compile(r"^FnG(\d+)$")
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,8 @@ class KissatLayoutSnapshot:
     subsystems: tuple[str, ...]
     seg_fns: dict[str, tuple[str, ...]]
     seg_heavy: dict[str, tuple[str, ...]]
+    seg_heavy_mods: dict[str, tuple[str, ...]]
+    seg_heavy_fn_map: dict[str, dict[str, str]]
 
     @property
     def total_fns(self) -> int:
@@ -149,12 +153,80 @@ class KissatLayoutSnapshot:
 # ---------------------------------------------------------------------------
 
 
+def _scan_heavy_sub_dir(
+    sub_dir: Path, heavy: tuple[str, ...]
+) -> tuple[dict[str, str], tuple[str, ...], list[str]]:
+    """Inspect on-disk `Build/<Arch>/<Sub>/*.lean` leaves (`<Fn>.lean` and/or `FnG*.lean`).
+
+    Returns `(fn_to_mod_stem, ordered_unique_mod_stems, errors)`.
+    """
+    heavy_set = set(heavy)
+    ident_to_fn = {gbs.to_lean_ident(fn): fn for fn in heavy}
+    fn_to_mod: dict[str, str] = {}
+    errs: list[str] = []
+    if not sub_dir.is_dir():
+        if heavy:
+            errs.append(f"missing directory for {len(heavy)} excluded heavy fn(s)")
+        return fn_to_mod, tuple(gbs.to_lean_ident(fn) for fn in heavy), errs
+
+    actual_files = sorted(sub_dir.glob("*.lean"))
+    if not heavy:
+        if actual_files:
+            errs.append(
+                f"on-disk fn_cert! leaves {[p.name for p in actual_files]} != expected []"
+            )
+        return fn_to_mod, (), errs
+
+    orphan_files: list[str] = []
+    dup_fns: list[str] = []
+    stale_fn_refs: list[str] = []
+    for p in actual_files:
+        txt = p.read_text(encoding="utf-8")
+        refs = FN_HINT_REF_RE.findall(txt)
+        if not refs:
+            # Lightweight stub fixture compatibility (e.g. single-fn `<FnId>.lean` in unit tests).
+            if not FNG_STEM_RE.match(p.stem) and p.stem in ident_to_fn:
+                refs = [ident_to_fn[p.stem]]
+            else:
+                orphan_files.append(p.name)
+                continue
+        for fn in refs:
+            if fn not in heavy_set:
+                stale_fn_refs.append(f"{p.name}:{fn}")
+            elif fn in fn_to_mod:
+                dup_fns.append(f"{fn} ({fn_to_mod[fn]} vs {p.stem})")
+            else:
+                fn_to_mod[fn] = p.stem
+
+    missing_fns = [fn for fn in heavy if fn not in fn_to_mod]
+    if orphan_files or stale_fn_refs or dup_fns or missing_fns:
+        details: list[str] = []
+        if orphan_files:
+            details.append(f"orphan={orphan_files}")
+        if stale_fn_refs:
+            details.append(f"stale_refs={stale_fn_refs}")
+        if dup_fns:
+            details.append(f"dup={dup_fns}")
+        if missing_fns:
+            details.append(f"missing={missing_fns}")
+        errs.append(f"on-disk fn_cert! leaves mismatch ({', '.join(details)})")
+
+    ordered_mods: list[str] = []
+    for fn in heavy:
+        m_stem = fn_to_mod.get(fn, gbs.to_lean_ident(fn))
+        if m_stem not in ordered_mods:
+            ordered_mods.append(m_stem)
+    return fn_to_mod, tuple(ordered_mods), errs
+
+
 def load_kissat_snapshot(root: Path, arch_dir: str = "Amd64") -> KissatLayoutSnapshot:
     """Load ordered Kissat subsystems, per-subsystem fn names, and `exclude` heavy splits."""
     src_full = root / "LeanQbe/T/Examples/Kissat/Src/Full.lean"
     subs = tuple(gbs.parse_src_full_subsystems(src_full))
     seg_fns: dict[str, tuple[str, ...]] = {}
     seg_heavy: dict[str, tuple[str, ...]] = {}
+    seg_heavy_mods: dict[str, tuple[str, ...]] = {}
+    seg_heavy_fn_map: dict[str, dict[str, str]] = {}
     for sub in subs:
         oracle_p = root / f"LeanQbe/T/Examples/Kissat/Build/Oracle/{arch_dir}/{sub}.lean"
         if not oracle_p.is_file():
@@ -172,7 +244,17 @@ def load_kissat_snapshot(root: Path, arch_dir: str = "Amd64") -> KissatLayoutSna
         m = EXCLUDE_RE.search(btxt)
         heavy = tuple(re.findall(r'"([^"]+)"', m.group(1))) if m else ()
         seg_heavy[sub] = heavy
-    return KissatLayoutSnapshot(subsystems=subs, seg_fns=seg_fns, seg_heavy=seg_heavy)
+        sub_dir = root / f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/{sub}"
+        fn_map, mods, _ = _scan_heavy_sub_dir(sub_dir, heavy)
+        seg_heavy_mods[sub] = mods
+        seg_heavy_fn_map[sub] = fn_map
+    return KissatLayoutSnapshot(
+        subsystems=subs,
+        seg_fns=seg_fns,
+        seg_heavy=seg_heavy,
+        seg_heavy_mods=seg_heavy_mods,
+        seg_heavy_fn_map=seg_heavy_fn_map,
+    )
 
 
 def partition_fidelity_shards(subsystems: tuple[str, ...]) -> list[tuple[str, ...]]:
@@ -343,10 +425,9 @@ def render_fidelity_obj_shard(
     for s in shard_segs:
         imports.append(f"public import LeanQbe.T.Examples.Kissat.Build.Oracle.{dir_nm}.{s}")
         imports.append(f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.{s}")
-        for fn in snap.seg_heavy[s]:
+        for mod_id in snap.seg_heavy_mods[s]:
             has_heavy = True
-            fn_id = gbs.to_lean_ident(fn)
-            imports.append(f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.{s}.{fn_id}")
+            imports.append(f"public import LeanQbe.T.Examples.Kissat.Build.{dir_nm}.{s}.{mod_id}")
     imports.append("import LeanQbe.T.FlatLemmas")
     if has_heavy:
         imports.append("import LeanQbe.T.MainChunkHints")
@@ -779,6 +860,15 @@ def check_kissat_dual_oracle_and_build_parity(root: Path) -> list[str]:
                 f"Build/{sub}: heavy_fns `exclude` mismatch between Amd64 "
                 f"{snap_x64.seg_heavy[sub]} and Arm64 {snap_arm.seg_heavy[sub]}"
             )
+        if snap_x64.seg_heavy_mods[sub] != snap_arm.seg_heavy_mods[sub]:
+            errs.append(
+                f"Build/{sub}: heavy fn_cert! module batch mismatch between Amd64 "
+                f"{snap_x64.seg_heavy_mods[sub]} and Arm64 {snap_arm.seg_heavy_mods[sub]}"
+            )
+        if snap_x64.seg_heavy_fn_map[sub] != snap_arm.seg_heavy_fn_map[sub]:
+            errs.append(
+                f"Build/{sub}: heavy fn-to-module mapping mismatch between Amd64 and Arm64"
+            )
         for arch_dir in ("Amd64", "Arm64"):
             op = root / f"LeanQbe/T/Examples/Kissat/Build/Oracle/{arch_dir}/{sub}.lean"
             otxt = op.read_text(encoding="utf-8")
@@ -797,19 +887,11 @@ def check_kissat_dual_oracle_and_build_parity(root: Path) -> list[str]:
             for s_mod, d_nm in refs:
                 used_cross_refs.add((s_mod, d_nm))
 
-            # Verify heavy fn_cert! files on disk match `exclude` 1-to-1
-            expected_heavy_files = {
-                f"{gbs.to_lean_ident(fn)}.lean" for fn in snap_x64.seg_heavy[sub]
-            }
+            # Verify heavy fn_cert! leaves (single-fn and/or FnG* batches) match `exclude` 1-to-1
             sub_dir = root / f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/{sub}"
-            actual_heavy_files = (
-                {p.name for p in sub_dir.glob("*.lean")} if sub_dir.is_dir() else set()
-            )
-            if actual_heavy_files != expected_heavy_files:
-                errs.append(
-                    f"Build/{arch_dir}/{sub}/: on-disk fn_cert! leaves "
-                    f"{sorted(actual_heavy_files)} != expected {sorted(expected_heavy_files)}"
-                )
+            _, _, scan_errs = _scan_heavy_sub_dir(sub_dir, snap_x64.seg_heavy[sub])
+            for se in scan_errs:
+                errs.append(f"Build/{arch_dir}/{sub}/: {se}")
 
     # Verify CrossOracleS*.lean definitions, size caps, and BaseHub.lean imports
     inl_dir = root / "LeanQbe/T/Examples/Kissat/Build/Inl"
@@ -1140,12 +1222,23 @@ def _sync_tree_files(
 
 
 def clean_stale_heavy_fn_files(out_root: Path, *, dry_run: bool) -> int:
-    """Delete stale `Build/{Amd64,Arm64}/<S>/<OldHeavy>.lean` leaves no longer in `exclude`."""
+    """Delete stale `Build/{Amd64,Arm64}/<S>/<OldHeavy|OldFnG>.lean` leaves."""
     pruned = 0
     for arch_dir in ("Amd64", "Arm64"):
         base = out_root / f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}"
         if not base.is_dir():
             continue
+        full_p = base / "Full.lean"
+        full_sub_mods: dict[str, set[str]] = {}
+        if full_p.is_file():
+            imp_re = re.compile(
+                rf"^public\s+import\s+LeanQbe\.T\.Examples\.Kissat\.Build\.{arch_dir}\."
+                r"([A-Z][A-Za-z0-9_]*)\.([A-Za-z0-9_]+)\s*$",
+                re.M,
+            )
+            for seg_nm, mod_id in imp_re.findall(full_p.read_text(encoding="utf-8")):
+                full_sub_mods.setdefault(seg_nm, set()).add(mod_id)
+
         for seg_file in sorted(base.glob("*.lean")):
             if seg_file.name in ("Full.lean", "FEmitData.lean", "PlainMode.lean"):
                 continue
@@ -1155,8 +1248,27 @@ def clean_stale_heavy_fn_files(out_root: Path, *, dry_run: bool) -> int:
                 continue
             m = EXCLUDE_RE.search(seg_file.read_text(encoding="utf-8"))
             heavy = tuple(re.findall(r'"([^"]+)"', m.group(1))) if m else ()
-            keep = {f"{gbs.to_lean_ident(fn)}.lean" for fn in heavy}
-            for cand in sorted(sub_dir.glob("*.lean")):
+            heavy_set = set(heavy)
+            active_fng = {m_id for m_id in full_sub_mods.get(seg, set()) if FNG_STEM_RE.match(m_id)}
+
+            keep: set[str] = set()
+            covered_by_batch: set[str] = set()
+            cands = sorted(sub_dir.glob("*.lean"))
+            for cand in cands:
+                if not FNG_STEM_RE.match(cand.stem):
+                    continue
+                if active_fng and cand.stem not in active_fng:
+                    continue
+                refs = FN_HINT_REF_RE.findall(cand.read_text(encoding="utf-8"))
+                if refs and all(fn in heavy_set for fn in refs) and not (set(refs) & covered_by_batch):
+                    keep.add(cand.name)
+                    covered_by_batch.update(refs)
+
+            for fn in heavy:
+                if fn not in covered_by_batch:
+                    keep.add(f"{gbs.to_lean_ident(fn)}.lean")
+
+            for cand in cands:
                 if cand.name not in keep:
                     pruned += 1
                     if dry_run:

@@ -28,7 +28,7 @@ namespace LeanQbe.T.FastInterp
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 /-! ## 1. Descriptor & Bytecode Match Layout -/
 
@@ -46,10 +46,23 @@ structure AddMulDesc where
   hasZeroInit : Bool
   headerOff : Nat
   exitOff : Nat
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving Repr, Inhabited
+
+@[expose] section
+deriving instance BEq for AddMulDesc
+end
+
+theorem addMulDesc_beq_iff (a b : AddMulDesc) : (a == b) = true ↔ a = b := by
+  cases a; cases b
+  change (_ && _) = true ↔ _
+  simp only [Bool.and_eq_true, beq_iff_eq, AddMulDesc.mk.injEq]
+
+instance : DecidableEq AddMulDesc := fun a b =>
+  if h : (a == b) = true then isTrue ((addMulDesc_beq_iff a b).mp h)
+  else isFalse fun heq => h ((addMulDesc_beq_iff a b).mpr heq)
 
 /-- Check that every slot read upon entering `execAddMulHi` is marked live in `row`. -/
-@[inline] def addMulDescSlotsLive (row : Array Bool) (d : AddMulDesc) : Bool :=
+@[expose, inline] def addMulDescSlotsLive (row : Array Bool) (d : AddMulDesc) : Bool :=
   row.getD d.sIdx.toNat false &&
   row.getD d.sLim.toNat false &&
   row.getD d.sB.toNat false &&
@@ -80,7 +93,16 @@ structure AddMulLimbLay where
   addOComm : Bool
   addcBComm : Bool
   zeroInitHere : Bool
-  deriving DecidableEq, BEq, Inhabited
+  deriving BEq, Inhabited
+
+theorem addMulLimbLay_beq_iff (a b : AddMulLimbLay) : (a == b) = true ↔ a = b := by
+  cases a; cases b
+  change (_ && _) = true ↔ _
+  simp only [Bool.and_eq_true, beq_iff_eq, AddMulLimbLay.mk.injEq]
+
+instance : DecidableEq AddMulLimbLay := fun a b =>
+  if h : (a == b) = true then isTrue ((addMulLimbLay_beq_iff a b).mp h)
+  else isFalse fun heq => h ((addMulLimbLay_beq_iff a b).mpr heq)
 
 /-- Full matched bytecode layout returned alongside `AddMulDesc` by `matchAddMulAt`. -/
 structure AddMulLayout where
@@ -94,13 +116,24 @@ structure AddMulLayout where
   fold2Comm : Bool
   loopBodyLen : Nat
   hasJmp : Bool
-  deriving DecidableEq, BEq, Inhabited
+  deriving BEq, Inhabited
+
+theorem addMulLayout_beq_iff (a b : AddMulLayout) : (a == b) = true ↔ a = b := by
+  haveI : ReflBEq AddMulLimbLay := ⟨fun {x} => (addMulLimbLay_beq_iff x x).mpr rfl⟩
+  haveI : LawfulBEq AddMulLimbLay := ⟨fun {x y} h => (addMulLimbLay_beq_iff x y).mp h⟩
+  cases a; cases b
+  change (_ && _) = true ↔ _
+  simp only [Bool.and_eq_true, beq_iff_eq, AddMulLayout.mk.injEq]
+
+instance : DecidableEq AddMulLayout := fun a b =>
+  if h : (a == b) = true then isTrue ((addMulLayout_beq_iff a b).mp h)
+  else isFalse fun heq => h ((addMulLayout_beq_iff a b).mpr heq)
 
 /-! ## 2. Pure Word Helpers & Linear-Memory `USize`/`UInt64` Loop Cores -/
 
 /-- Module-local `@[noinline]` 64x64 -> high-64 unsigned product (`= Word.mulHi64`), preventing
 Lean LCNF CSE of the 32-bit halves across `a * b` and `addMulHi64 a b` in `clang -O3`. -/
-@[noinline] def addMulHi64 (a b : UInt64) : UInt64 :=
+@[expose, noinline] def addMulHi64 (a b : UInt64) : UInt64 :=
   let a0 := a &&& 0xFFFFFFFF
   let a1 := a >>> 32
   let b0 := b &&& 0xFFFFFFFF
@@ -113,7 +146,7 @@ Lean LCNF CSE of the 32-bit halves across `a * b` and `addMulHi64 a b` in `clang
   p11 + (p01 >>> 32) + (p10 >>> 32) + (mid >>> 32)
 
 /-- Single-limb `mul_1` transition: `bv * mul + carry = sum + carryOut * 2^64`. -/
-@[inline] def mul1Step (bv mul carry : UInt64) : UInt64 × UInt64 :=
+@[expose, inline] def mul1Step (bv mul carry : UInt64) : UInt64 × UInt64 :=
   let lo := bv * mul
   let hi := addMulHi64 bv mul
   let s0 := lo + carry
@@ -121,7 +154,7 @@ Lean LCNF CSE of the 32-bit halves across `a * b` and `addMulHi64 a b` in `clang
   (s0, hi + c0)
 
 /-- Single-limb `addmul_1` transition: `bv * mul + carry + ov = sum + carryOut * 2^64`. -/
-@[inline] def addMul1Step (bv ov mul carry : UInt64) : UInt64 × UInt64 :=
+@[expose, inline] def addMul1Step (bv ov mul carry : UInt64) : UInt64 × UInt64 :=
   let lo := bv * mul
   let hi := addMulHi64 bv mul
   let loA := lo + carry
@@ -131,14 +164,14 @@ Lean LCNF CSE of the 32-bit halves across `a * b` and `addMulHi64 a b` in `clang
   (sum, hi + cA + cB)
 
 /-- Fast `USize` slot bounds predicate equivalent to `Frame.SlotOk hi s`. -/
-@[inline] def slotOkFast (hi : ByteArray) (hhi : hi.size < USize.size) (s : Slot) : Bool :=
+@[expose, inline] def slotOkFast (hi : ByteArray) (hhi : hi.size < USize.size) (s : Slot) : Bool :=
   let _ := hhi
   s.toUSize * 8 + 7 < hi.usize
 
 /-- `O(1)` unboxed `USize`/`UInt64` guard ensuring wrap-free iteration (`cnt ≥ 1`, divisible by `4`
 when `unroll4 = true`) and
 `[bPtr + idx0*8, bPtr + lim*8) ∪ [oPtr + idx0*8, oPtr + lim*8) ⊆ [0, sz)`. -/
-@[inline] def checkAddMulBoundsU (unroll4 : Bool) (sz : USize)
+@[expose, inline] def checkAddMulBoundsU (unroll4 : Bool) (sz : USize)
     (idx0 lim bPtr oPtr : UInt64) : Bool :=
   let sz64 := sz.toUInt64
   let maxLim := sz64 >>> 3
@@ -168,12 +201,14 @@ public theorem usize_byteArray_toNat {b : ByteArray} (h : b.size < USize.size) :
 public theorem slotOkFast_sound {hi : ByteArray} {hhi : hi.size < USize.size} {s : Slot}
     (h : slotOkFast hi hhi s = true) : Frame.SlotOk hi s := by
   have hs : s.toNat < 65536 := s.toBitVec.isLt
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hlt32 : s.toNat * 8 + 7 < 2 ^ 32 :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_right hs (by decide)) 7)
+      (by decide)
   have h7 : (7 : USize).toNat = 7 := usize_ofNat_small 7 (by decide)
   have hhiu : hi.usize.toNat = hi.size := usize_byteArray_toNat hhi
   have hadd : (s.toUSize * 8 + 7).toNat = s.toNat * 8 + 7 := by
     rw [USize.toNat_add, show (s.toUSize * 8).toNat = s.toNat * 8 from Frame.slotOff_toNat s,
-      h7, Nat.mod_eq_of_lt (by omega)]
+      h7, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hlt32 USize.le_size)]
   have hlt : (s.toUSize * 8 + 7).toNat < hi.usize.toNat :=
     USize.lt_iff_toNat_lt.mp (of_decide_eq_true h)
   rw [hadd, hhiu] at hlt; exact hlt
@@ -181,10 +216,11 @@ public theorem slotOkFast_sound {hi : ByteArray} {hhi : hi.size < USize.size} {s
 public theorem usize_add8_toNat {off : USize} {cnt sz : Nat}
     (hcnt : 1 ≤ cnt) (hsz : sz < USize.size) (hfit : off.toNat + cnt * 8 ≤ sz) :
     (off + 8).toNat = off.toNat + 8 := by
-  have hszBit : USize.size = 2 ^ System.Platform.numBits := rfl
   have h8 : (8 : USize).toNat = 8 := usize_ofNat_small 8 (by decide)
-  have hmul : 8 ≤ cnt * 8 := by omega
-  rw [USize.toNat_add, h8, Nat.mod_eq_of_lt (by omega)]
+  have hmul : 8 ≤ cnt * 8 := Nat.one_mul 8 ▸ Nat.mul_le_mul_right 8 hcnt
+  have hlt : off.toNat + 8 < 2 ^ System.Platform.numBits :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.add_le_add_left hmul _) hfit) hsz
+  rw [USize.toNat_add, h8, Nat.mod_eq_of_lt hlt]
 
 public theorem usize_sub1_toNat {cnt : USize} (hpos : 1 ≤ cnt.toNat) :
     (cnt - 1).toNat = cnt.toNat - 1 := by
@@ -195,6 +231,32 @@ public theorem frameSet_slotOk {hi : ByteArray} {s d : Slot} {v : UInt64}
     {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
     (hs : Frame.SlotOk hi s) : Frame.SlotOk (Frame.set hi d v hd hhi) s := by
   unfold Frame.SlotOk; rw [Frame.set_size]; exact hs
+
+public theorem cnt_pos_of_bne0 {cnt : USize} (h0 : ¬ (cnt == 0) = true) : 1 ≤ cnt.toNat :=
+  Nat.pos_of_ne_zero fun hz => h0 (beq_iff_eq.mpr (USize.toNat.inj hz))
+
+public theorem off_add7_lt_of_fit {off cnt sz : Nat} (hpos : 1 ≤ cnt)
+    (hfit : off + cnt * 8 ≤ sz) : off + 7 < sz := by
+  have hmul : 8 ≤ cnt * 8 := Nat.one_mul 8 ▸ Nat.mul_le_mul_right 8 hpos
+  exact Nat.lt_of_succ_le (Nat.le_trans (Nat.add_le_add_left hmul off) hfit)
+
+public theorem off_add8_le_of_fit {off cnt sz : Nat} (hpos : 1 ≤ cnt)
+    (hfit : off + cnt * 8 ≤ sz) : off + 8 ≤ sz :=
+  Nat.le_trans (Nat.add_le_add_left (Nat.one_mul 8 ▸ Nat.mul_le_mul_right 8 hpos) off) hfit
+
+public theorem fit_step_add8 {off cnt : USize} {sz sz' : Nat} (hpos : 1 ≤ cnt.toNat)
+    (hsz : sz < USize.size) (hfit : off.toNat + cnt.toNat * 8 ≤ sz) (hsz' : sz' = sz) :
+    (off + 8).toNat + (cnt - 1).toNat * 8 ≤ sz' := by
+  rw [usize_add8_toNat hpos hsz hfit, usize_sub1_toNat hpos, hsz', Nat.add_assoc,
+    Nat.add_comm 8 ((cnt.toNat - 1) * 8), ← Nat.succ_mul, Nat.succ_eq_add_one,
+    Nat.sub_add_cancel hpos]
+  exact hfit
+
+private theorem cnt_sub1_lt {cnt : USize} (h0 : ¬ (cnt == 0) = true) :
+    (cnt - 1).toNat < cnt.toNat := by
+  have hpos := cnt_pos_of_bne0 h0
+  rw [usize_sub1_toNat hpos]
+  exact Nat.sub_lt hpos (by decide)
 
 @[expose] public section
 
@@ -222,31 +284,18 @@ def mul1Core (hi : ByteArray) (sCarry sZero : Slot) (hasZeroInit : Bool)
   if h0 : cnt == 0 then
     some (finishAddMulHi hi sCarry sZero hasZeroInit carry okCarry okZero hhi, mem)
   else
-    have hpos : 1 ≤ cnt.toNat := by
-      have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-      exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-    have hmul : 8 ≤ cnt.toNat * 8 := by omega
-    let bv := ld8 mem bOff (by omega) hsz
+    have hpos : 1 ≤ cnt.toNat := cnt_pos_of_bne0 h0
+    let bv := ld8 mem bOff (off_add7_lt_of_fit hpos hfitB) hsz
     let p := mul1Step bv mul carry
-    let mem' := st8 mem oOff p.1 (by omega) hsz
-    have hmem' : mem'.size = mem.size := ByteArray.size_usetUInt64LE mem oOff p.1 (by omega)
-    have hsub : (cnt - 1).toNat = cnt.toNat - 1 := usize_sub1_toNat hpos
-    have haddB : (bOff + 8).toNat = bOff.toNat + 8 := usize_add8_toNat hpos hsz hfitB
-    have haddO : (oOff + 8).toNat = oOff.toNat + 8 := usize_add8_toNat hpos hsz hfitO
-    have hrem : (cnt.toNat - 1) * 8 + 8 = cnt.toNat * 8 := by
-      calc (cnt.toNat - 1) * 8 + 8
-          = (cnt.toNat - 1 + 1) * 8 := by rw [Nat.add_mul, Nat.one_mul]
-        _ = cnt.toNat * 8 := by rw [Nat.sub_add_cancel hpos]
+    let mem' := st8 mem oOff p.1 (off_add7_lt_of_fit hpos hfitO) hsz
+    have hmem' : mem'.size = mem.size :=
+      ByteArray.size_usetUInt64LE mem oOff p.1 (off_add8_le_of_fit hpos hfitO)
     mul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
       (bOff + 8) (oOff + 8) (cnt - 1) mul p.2 mem' (hmem' ▸ hsz)
-      (by rw [haddB, hsub, hmem']; omega)
-      (by rw [haddO, hsub, hmem']; omega)
+      (fit_step_add8 hpos hsz hfitB hmem')
+      (fit_step_add8 hpos hsz hfitO hmem')
 termination_by cnt.toNat
-decreasing_by
-  have hpos : 1 ≤ cnt.toNat := by
-    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-  rw [usize_sub1_toNat hpos]; omega
+decreasing_by exact cnt_sub1_lt h0
 
 /-- Zero-bounds-check tail-recursive `addmul_1` loop in linear `mem : ByteArray` (`USize` cursor,
 `0` boxed `Nat`, `0` `lean_inc_ref(v_mem)`). -/
@@ -260,32 +309,19 @@ def addMul1Core (hi : ByteArray) (sCarry sZero : Slot) (hasZeroInit : Bool)
   if h0 : cnt == 0 then
     some (finishAddMulHi hi sCarry sZero hasZeroInit carry okCarry okZero hhi, mem)
   else
-    have hpos : 1 ≤ cnt.toNat := by
-      have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-      exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-    have hmul : 8 ≤ cnt.toNat * 8 := by omega
-    let bv := ld8 mem bOff (by omega) hsz
-    let ov := ld8 mem oOff (by omega) hsz
+    have hpos : 1 ≤ cnt.toNat := cnt_pos_of_bne0 h0
+    let bv := ld8 mem bOff (off_add7_lt_of_fit hpos hfitB) hsz
+    let ov := ld8 mem oOff (off_add7_lt_of_fit hpos hfitO) hsz
     let p := addMul1Step bv ov mul carry
-    let mem' := st8 mem oOff p.1 (by omega) hsz
-    have hmem' : mem'.size = mem.size := ByteArray.size_usetUInt64LE mem oOff p.1 (by omega)
-    have hsub : (cnt - 1).toNat = cnt.toNat - 1 := usize_sub1_toNat hpos
-    have haddB : (bOff + 8).toNat = bOff.toNat + 8 := usize_add8_toNat hpos hsz hfitB
-    have haddO : (oOff + 8).toNat = oOff.toNat + 8 := usize_add8_toNat hpos hsz hfitO
-    have hrem : (cnt.toNat - 1) * 8 + 8 = cnt.toNat * 8 := by
-      calc (cnt.toNat - 1) * 8 + 8
-          = (cnt.toNat - 1 + 1) * 8 := by rw [Nat.add_mul, Nat.one_mul]
-        _ = cnt.toNat * 8 := by rw [Nat.sub_add_cancel hpos]
+    let mem' := st8 mem oOff p.1 (off_add7_lt_of_fit hpos hfitO) hsz
+    have hmem' : mem'.size = mem.size :=
+      ByteArray.size_usetUInt64LE mem oOff p.1 (off_add8_le_of_fit hpos hfitO)
     addMul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
       (bOff + 8) (oOff + 8) (cnt - 1) mul p.2 mem' (hmem' ▸ hsz)
-      (by rw [haddB, hsub, hmem']; omega)
-      (by rw [haddO, hsub, hmem']; omega)
+      (fit_step_add8 hpos hsz hfitB hmem')
+      (fit_step_add8 hpos hsz hfitO hmem')
 termination_by cnt.toNat
-decreasing_by
-  have hpos : 1 ≤ cnt.toNat := by
-    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-  rw [usize_sub1_toNat hpos]; omega
+decreasing_by exact cnt_sub1_lt h0
 
 end
 
@@ -322,23 +358,30 @@ public theorem checkAddMulBoundsU_spec {unroll4 : Bool} {mem : ByteArray}
     obtain ⟨hidxLt, hlimLe⟩ := hltLim
     have hidxN : idx0.toNat < lim.toNat := hidxLt
     have hlimN : lim.toNat * 8 ≤ mem.size := by
-      have : lim.toNat ≤ (mem.usize.toUInt64 >>> 3).toNat := UInt64.le_iff_toNat_le.mp hlimLe
-      rw [hmax] at this; omega
+      have hle : lim.toNat ≤ (mem.usize.toUInt64 >>> 3).toNat := UInt64.le_iff_toNat_le.mp hlimLe
+      rw [hmax] at hle
+      exact Nat.le_trans (Nat.mul_le_mul_right 8 hle) (Nat.div_mul_le_self mem.size 8)
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
       beq_iff_eq, decide_eq_true_eq] at hb
     rcases hb with ⟨⟨⟨⟨hu4, hbLe⟩, hlb⟩, hoLe⟩, hlo⟩
+    have hmem64 : mem.size < 2 ^ 64 := Nat.lt_of_lt_of_le hsz husz64
     have shl3 : ∀ {x : UInt64}, x.toNat * 8 ≤ mem.size → (x <<< 3).toNat = x.toNat * 8 := by
       intro x hx; rw [UInt64.toNat_shiftLeft, show (3 : UInt64).toNat % 64 = 3 by decide,
-        Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
+        Nat.shiftLeft_eq, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx hmem64)]
     have toUS : ∀ {x : UInt64}, x.toNat ≤ mem.size → x.toUSize.toNat = x.toNat := by
-      intro x hx; rw [UInt64.toNat_toUSize, ← hszBit, Nat.mod_eq_of_lt (by omega)]
+      intro x hx; rw [UInt64.toNat_toUSize, ← hszBit, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hx hsz)]
     have hlimBytes := shl3 hlimN
     have hcnt64 : (lim - idx0).toNat = lim.toNat - idx0.toNat :=
       UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt hidxLt)
-    have hcntU := toUS (by rw [hcnt64]; omega : (lim - idx0).toNat ≤ mem.size)
+    have hlimLeMem : lim.toNat ≤ mem.size :=
+      Nat.le_trans (Nat.le_mul_of_pos_right lim.toNat (by decide)) hlimN
+    have hcntU := toUS (by
+      rw [hcnt64]; exact Nat.le_trans (Nat.sub_le _ _) hlimLeMem : (lim - idx0).toNat ≤ mem.size)
     rw [hcnt64] at hcntU
-    have hidxBytes := shl3 (by omega : idx0.toNat * 8 ≤ mem.size)
-    have hidxBytesU := toUS (by rw [hidxBytes]; omega : (idx0 <<< 3).toNat ≤ mem.size)
+    have hidxMulLe : idx0.toNat * 8 ≤ mem.size :=
+      Nat.le_trans (Nat.mul_le_mul_right 8 (Nat.le_of_lt hidxN)) hlimN
+    have hidxBytes := shl3 hidxMulLe
+    have hidxBytesU := toUS (by rw [hidxBytes]; exact hidxMulLe : (idx0 <<< 3).toNat ≤ mem.size)
     rw [hidxBytes] at hidxBytesU
     have ptrOk : ∀ {ptr : UInt64}, ptr ≤ mem.usize.toUInt64 →
         (lim <<< 3) ≤ mem.usize.toUInt64 - ptr → ptr.toNat + lim.toNat * 8 ≤ mem.size ∧
@@ -349,9 +392,15 @@ public theorem checkAddMulBoundsU_spec {unroll4 : Bool} {mem : ByteArray}
       have hsub : (mem.usize.toUInt64 - ptr).toNat = mem.size - ptr.toNat := by
         rw [UInt64.toNat_sub_of_le _ _ hpLe, hsz64]
       have hEnd : ptr.toNat + lim.toNat * 8 ≤ mem.size := by
-        have := UInt64.le_iff_toNat_le.mp hlp; rw [hlimBytes, hsub] at this; omega
+        have hle := UInt64.le_iff_toNat_le.mp hlp
+        rw [hlimBytes, hsub] at hle
+        exact Nat.add_comm (lim.toNat * 8) ptr.toNat ▸ Nat.add_le_of_le_sub hpN hle
+      have hStartLt : ptr.toNat + idx0.toNat * 8 < USize.size :=
+        Nat.lt_of_le_of_lt
+          (Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_right 8 (Nat.le_of_lt hidxN)) _) hEnd)
+          hsz
       exact ⟨hEnd, by
-        rw [USize.toNat_add, toUS hpN, hidxBytesU, ← hszBit, Nat.mod_eq_of_lt (by omega)]⟩
+        rw [USize.toNat_add, toUS hpN, hidxBytesU, ← hszBit, Nat.mod_eq_of_lt hStartLt]⟩
     obtain ⟨hbEnd, hbStart⟩ := ptrOk hbLe hlb; obtain ⟨hoEnd, hoStart⟩ := ptrOk hoLe hlo
     have hU4Mod : unroll4 = true → (lim.toNat - idx0.toNat) % 4 = 0 := fun htr => by
       rcases hu4 with hf | hand; · rw [htr] at hf; cases hf
@@ -359,8 +408,13 @@ public theorem checkAddMulBoundsU_spec {unroll4 : Bool} {mem : ByteArray}
         change (lim.toNat - idx0.toNat) &&& (2 ^ 2 - 1) = 0 at h0
         rwa [Nat.and_two_pow_sub_one_eq_mod] at h0
     have hmulEq : (lim.toNat - idx0.toNat) * 8 = lim.toNat * 8 - idx0.toNat * 8 := Nat.sub_mul ..
-    refine ⟨hidxN, hlimN, hcntU, by omega, hU4Mod, hbEnd, hoEnd, hidxBytesU, hbStart, hoStart,
-      by rw [hbStart, hcntU, hmulEq]; omega, by rw [hoStart, hcntU, hmulEq]; omega⟩
+    have hidxLeLim8 : idx0.toNat * 8 ≤ lim.toNat * 8 := Nat.mul_le_mul_right 8 (Nat.le_of_lt hidxN)
+    have hAddSub : ∀ {p : Nat}, p + lim.toNat * 8 ≤ mem.size →
+        p + idx0.toNat * 8 + (lim.toNat * 8 - idx0.toNat * 8) ≤ mem.size := fun {p} hp => by
+      rw [Nat.add_assoc, Nat.add_sub_of_le hidxLeLim8]; exact hp
+    refine ⟨hidxN, hlimN, hcntU, Nat.sub_pos_of_lt hidxN, hU4Mod, hbEnd, hoEnd, hidxBytesU,
+      hbStart, hoStart, by rw [hbStart, hcntU, hmulEq]; exact hAddSub hbEnd,
+      by rw [hoStart, hcntU, hmulEq]; exact hAddSub hoEnd⟩
   · cases hb
 
 @[expose] public section
@@ -447,6 +501,10 @@ def execAddMulAVM (desc : AddMulDesc) (fnEntry : Nat) (s : AVM.State) : Option A
   | none => none
   | some (f', m') => some { s with pc := fnEntry + desc.exitOff, frame := f', mem := m' }
 
+end
+
+public section
+
 /-! ## 4. Bytecode Loop Recognizer & Validator -/
 
 /-- Architectural & carry slots carried between `matchLimb?` invocations. -/
@@ -462,7 +520,16 @@ structure AddMulMatchArch where
   hiPrev : Slot
   cAPrev : Slot
   cBPrev : Slot
-  deriving DecidableEq, Inhabited
+  deriving BEq, Inhabited
+
+theorem addMulMatchArch_beq_iff (a b : AddMulMatchArch) : (a == b) = true ↔ a = b := by
+  cases a; cases b
+  change (_ && _) = true ↔ _
+  simp only [Bool.and_eq_true, beq_iff_eq, AddMulMatchArch.mk.injEq]
+
+instance : DecidableEq AddMulMatchArch := fun a b =>
+  if h : (a == b) = true then isTrue ((addMulMatchArch_beq_iff a b).mp h)
+  else isFalse fun heq => h ((addMulMatchArch_beq_iff a b).mpr heq)
 
 /-- Compact view covering the 11 `Instr` constructors recognized by `AddMulKernel`. -/
 inductive AddMulInstrView where
@@ -479,8 +546,12 @@ inductive AddMulInstrView where
   | jmp (tgt : UInt32)
   | other
 
+end
+
+@[expose] public section
+
 /-- Project an `Instr` into `AddMulInstrView` (single `Instr` dispatch table for `AddMulKernel`). -/
-@[inline] def toAddMulInstrView : Instr → AddMulInstrView
+def toAddMulInstrView : Instr → AddMulInstrView
   | .addM d a b m => if m == 0xffffffffffffffff then .addM d a b else .other
   | .addc d0 d1 a b c n m =>
     if n == 64 && m == 0xffffffffffffffff then .addc d0 d1 a b c else .other
@@ -497,7 +568,7 @@ inductive AddMulInstrView where
   | _ => .other
 
 /-- Project `slice[off]?` into `AddMulInstrView`, returning `.other` when out of bounds. -/
-@[inline] def viewAt (slice : Array Instr) (off : Nat) : AddMulInstrView :=
+def viewAt (slice : Array Instr) (off : Nat) : AddMulInstrView :=
   match slice[off]? with | none => .other | some ins => toAddMulInstrView ins
 
 @[inline] def AddMulInstrView.addM? : AddMulInstrView → Option (Slot × Slot × Slot)
@@ -743,26 +814,6 @@ def matchAddMulAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
 def checkAddMulAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (liveIn : Array (Array Bool)) (hdr : Nat) : Option AddMulDesc :=
   (matchAddMulAt fns fn slice liveIn hdr).map Prod.fst
-/-- Fast linear filter checking whether an instruction is a 64-bit widening multiply (`umulw`). -/
-@[inline] def isAddMulTriggerInstr (ins : Instr) : Bool :=
-  ((toAddMulInstrView ins).umulw?).isSome
-/-- Discover and validate all `AddMulKernel` loops in function `fn`. -/
-def recognizeFnAddMul (P : Prog) (fn : FnInfo) : Array AddMulDesc :=
-  let slice := extractSlice P.code fn
-  if !slice.any isAddMulTriggerInstr then #[] else
-    let liveIn := computeLiveHints P.fns fn slice
-    if !checkFnLive P.fns fn slice liveIn then #[] else Id.run do
-      let mut acc : Array AddMulDesc := #[]
-      for hdr in [:slice.size] do
-        match checkAddMulAt P.fns fn slice liveIn hdr with
-        | none => pure () | some desc => acc := acc.push desc
-      return acc
-/-- Discover and validate all `AddMulKernel` loops across program `P`. -/
-def recognizeProgAddMul (P : Prog) : Array (Nat × AddMulDesc) := Id.run do
-  let mut acc : Array (Nat × AddMulDesc) := #[]
-  for fnIdx in [:P.fns.size] do
-    for d in recognizeFnAddMul P P.fns[fnIdx]! do acc := acc.push (fnIdx, d)
-  return acc
 /-- Validate an array of `(fnIdx, AddMulDesc)` side-table entries against `P`. -/
 def checkAddMulSideTable (P : Prog) (entries : Array (Nat × AddMulDesc)) : Bool :=
   allBelow entries.size fun i =>
@@ -773,6 +824,47 @@ def checkAddMulSideTable (P : Prog) (entries : Array (Nat × AddMulDesc)) : Bool
       checkFnLive P.fns fn slice liveIn &&
         checkAddMulAt P.fns fn slice liveIn d.headerOff == some d &&
         addMulDescSlotsLive (liveIn.getD d.headerOff #[]) d
+
+end
+
+private def recognizeFnAddMulLoop (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (liveIn : Array (Array Bool)) : Nat → Nat → Array AddMulDesc → Array AddMulDesc
+  | 0, _, acc => acc
+  | rem + 1, hdr, acc =>
+    let acc' := match checkAddMulAt fns fn slice liveIn hdr with
+      | none => acc | some desc => acc.push desc
+    recognizeFnAddMulLoop fns fn slice liveIn rem (hdr + 1) acc'
+
+private def recognizeProgAddMulLoop (P : Prog) :
+    Nat → Nat → Array (Nat × AddMulDesc) → Array (Nat × AddMulDesc)
+  | 0, _, acc => acc
+  | rem + 1, fnIdx, acc =>
+    let fn := P.fns[fnIdx]!
+    let slice := extractSlice P.code fn
+    let acc' :=
+      if !slice.any (fun ins => ((toAddMulInstrView ins).umulw?).isSome) then acc
+      else
+        let liveIn := computeLiveHints P.fns fn slice
+        if !checkFnLive P.fns fn slice liveIn then acc
+        else (recognizeFnAddMulLoop P.fns fn slice liveIn slice.size 0 #[]).foldl
+          (fun a d => a.push (fnIdx, d)) acc
+    recognizeProgAddMulLoop P rem (fnIdx + 1) acc'
+
+public section
+
+/-- Fast linear filter checking whether an instruction is a 64-bit widening multiply (`umulw`). -/
+def isAddMulTriggerInstr (ins : Instr) : Bool :=
+  ((toAddMulInstrView ins).umulw?).isSome
+/-- Discover and validate all `AddMulKernel` loops in function `fn`. -/
+def recognizeFnAddMul (P : Prog) (fn : FnInfo) : Array AddMulDesc :=
+  let slice := extractSlice P.code fn
+  if !slice.any isAddMulTriggerInstr then #[] else
+    let liveIn := computeLiveHints P.fns fn slice
+    if !checkFnLive P.fns fn slice liveIn then #[] else
+      recognizeFnAddMulLoop P.fns fn slice liveIn slice.size 0 #[]
+/-- Discover and validate all `AddMulKernel` loops across program `P`. -/
+def recognizeProgAddMul (P : Prog) : Array (Nat × AddMulDesc) :=
+  recognizeProgAddMulLoop P P.fns.size 0 #[]
 
 end
 

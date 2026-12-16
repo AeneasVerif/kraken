@@ -591,8 +591,7 @@ public theorem bmc_build_wp (Γ : Env)
                                       array (t := i32) b.gate0 gJ ⋆
                                       array (t := i32) b.out0 oJ ⋆
                                       region (b.out0 + BitVec.ofNat 64 (8 * (d.k.toNat + 1)))
-                                        (bmcRestBytes s3 b) ⋆ RArena)) m4 := by
-                                  fperm hm4
+                                        (bmcRestBytes s3 b) ⋆ RArena)) m4 := by fperm hm4
                                 clear hm4
                                 sym =>
                                   fcall hLmap0
@@ -616,7 +615,7 @@ public theorem bmc_build_wp (Γ : Env)
                                           region (b.out0 + BitVec.ofNat 64 (8 * (d.k.toNat + 1)))
                                             (bmcRestBytes s3 b) ⋆ RArena)) = R5
                                     have hm5 : (Eq ((toBmcCtx b).At (bmcTail s3)) ⋆ R5) m5 := by
-                                      rw [← hR5]; framecalc using hm
+                                      rw [← hR5]; fperm hm
                                     clear hm
                                     sym =>
                                       fsteps_nogrp

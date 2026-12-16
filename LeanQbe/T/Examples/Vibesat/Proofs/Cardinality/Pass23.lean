@@ -194,8 +194,7 @@ public theorem card_pass2_wp {Γ : Env}
                     have hpk1_eq : pk1 = par1 := by
                       rw [hpk1, show (u * 4#64).toNat / 4 = u.toNat by wnf_omega, hpar1_set]
                     rw [hpk1_eq] at hm1s
-                    have hm1' : (CardMem hp h vs par1 cszC deg seen pused ⋆ Frm) m1s := by
-                      framecalc using hm1s
+                    have hm1' : (CardMem hp h vs par1 cszC deg seen pused ⋆ Frm) m1s := fperm!% hm1s
                     clear hm1s
                     refine wp_join0 (fun m2 => ∃ cszN,
                         cszN.length = 2 * h.max_vars.toNat ∧
@@ -218,7 +217,7 @@ public theorem card_pass2_wp {Γ : Env}
                             rename_i m2s pk2 hpk2 _ hm2s
                             have hpk2_eq : pk2 = cszC.set ru 0#32 := by rw [hpk2, hru_toNat]
                             rw [hpk2_eq] at hm2s
-                            refine ⟨cszC.set ru 0#32, by simp [hcszL], ?_, by framecalc using hm2s⟩
+                            refine ⟨cszC.set ru 0#32, by simp [hcszL], ?_, fperm!% hm2s⟩
                             intro r hr hself1
                             by_cases hrru : r = ru
                             · subst hrru
@@ -249,7 +248,7 @@ public theorem card_pass2_wp {Γ : Env}
                                   cszC[ru % 2 ^ 32] - 1#32 := by
                                 assumption
                               simpa only [hu4, hru_mod] using h'
-                            refine ⟨cszC, hcszL, ?_, by framecalc⟩
+                            refine ⟨cszC, hcszL, ?_, by fperm!⟩
                             intro r hr hself1
                             rcases hCsz1_pre r hr hself1 with hz | ⟨hsz, hdg⟩
                             · exact .inl hz
@@ -270,7 +269,7 @@ public theorem card_pass2_wp {Γ : Env}
                               simpa [hru_mod] using h'
                             have hcsz_ru0 : cszC[ru]?.getD 0#32 = 0#32 := by
                               rw [hcsz_ru_get]; wnf_omega
-                            refine ⟨cszC, hcszL, ?_, by framecalc⟩
+                            refine ⟨cszC, hcszL, ?_, by fperm!⟩
                             intro r hr hself1
                             by_cases hrru : r = ru
                             · subst hrru; exact .inl hcsz_ru0

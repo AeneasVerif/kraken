@@ -75,9 +75,9 @@ public theorem vxg2_toggle_sources_wp (Γ : Env)
               fsteps_nogrp
               ftactic =>
                 exact vxg2_clear_marks_ret_wp hClear hmrkL htqL hnv htcntLe htqBnd hcov
-                  (by unfold Vxg2WorkSlices at hml; framecalc using hml) fun mrk' m' hL hZ hm' =>
+                  (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hml) fun mrk' m' hL hZ hm' =>
                     hQ 0xFFFFFFFFFFFFFFFF#64 mrk' tqL m' hL htqL
-                      (by unfold Vxg2WorkSlices; framecalc using hm')
+                      (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm')
                       (fun _ => hZ) (fun h => absurd rfl h)
           · have hsrcLt : srcBv.toNat < nXors.toNat := by wnf_omega
             have hrow := hpool.2 srcBv.toNat hsrcLt
@@ -131,7 +131,7 @@ public theorem vxg2_toggle_sources_wp (Γ : Env)
                             List.take_zero, List.map_nil, xorEvalVars, List.foldl_nil,
                             Bool.bne_false]
                           exact hsum α hα,
-                        by unfold Vxg2WorkSlices; framecalc using hml⟩
+                        by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hml⟩
                 · rcases ht with ⟨mrkT, tqT, hmrkTL, htqTL, htLe, htcntTL, hmrkT01, htqTBnd,
                     hcovT, hsumT, hmlT⟩
                   by_cases htLt : t.toNat < bkBv.toNat
@@ -169,16 +169,18 @@ public theorem vxg2_toggle_sources_wp (Γ : Env)
                       · ftactic =>
                           exact vxg2_clear_marks_ret_wp hClear hmrkTL htqTL hnv
                             htcntTL htqTBnd hcovT
-                            (by framecalc using hmlT) fun mrk' m' hL hZ hm' =>
+                            (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlT)
+                              fun mrk' m' hL hZ hm' =>
                               hQ 0xFFFFFFFFFFFFFFFF#64 mrk' tqT m' hL htqTL
-                                (by unfold Vxg2WorkSlices; framecalc using hm')
+                                (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm')
                                 (fun _ => hZ) (fun h => absurd rfl h)
                       · ftactic =>
                           exact vxg2_clear_marks_ret_wp hClear hmrkTL htqTL hnv
                             htcntTL htqTBnd hcovT
-                            (by framecalc using hmlT) fun mrk' m' hL hZ hm' =>
+                            (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmlT)
+                              fun mrk' m' hL hZ hm' =>
                               hQ 0xFFFFFFFFFFFFFFFF#64 mrk' tqT m' hL htqTL
-                                (by unfold Vxg2WorkSlices; framecalc using hm')
+                                (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm')
                                 (fun _ => hZ) (fun h => absurd rfl h)
                       · tactic => wnf_omega
                       · tactic =>
@@ -195,7 +197,7 @@ public theorem vxg2_toggle_sources_wp (Γ : Env)
                             rw [hpkQeq, hbv32Eq]
                           refine ⟨pkM, pkQ, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
                             ?_, ?_, ?_, ?_,
-                            by unfold Vxg2WorkSlices; framecalc using hm1⟩
+                            by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm1⟩
                           · intro v hv; rw [hpkM']
                             by_cases hvb : v = bv32.toNat
                             · subst hvb; rw [getD_set_self _ _ _ _ (by wnf_omega)]
@@ -429,7 +431,7 @@ private theorem vxg2_base_xor_unit_tail_wp {Γ : Env}
             (fun _ => unsat_of_conflicting_vals hctx.hvals hulitLt
               (by rw [hulitNat]; exact huEnt) hnegNz)
             (hmMerge outWs valsWs poolW tmpWs ml3
-              (by unfold Vxg2WorkSlices; framecalc using hml3Full))
+              (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hml3Full))
       · ftactic =>
           rename_i _ vals1 hvals1Eq hvals1L _ _ tmp1 htmp1Eq htmp1L hmU
           have hvals1L16 : vals1.length = 16384 := by rw [hvals1L, hctx.hlens.2.2.1]
@@ -458,7 +460,7 @@ private theorem vxg2_base_xor_unit_tail_wp {Γ : Env}
                 array (t := i32) (work + 196608#64) poolW ⋆
                 array (t := i32) (work + 262144#64) mrkWs ⋆
                 array (t := i32) (work + 327680#64) tqWs ⋆ R,
-              by framecalc using hmU, hctx.hlens.1,
+              by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmU, hctx.hlens.1,
               by rw [htmp1L16]; decide, by rw [htmp1L16]; decide,
               hctx.hdecOut, hctx.hinv,
               by rw [show (1#64).toNat = 1 from rfl, htmp1Tk]
@@ -476,7 +478,7 @@ private theorem vxg2_base_xor_unit_tail_wp {Γ : Env}
                 (Or.inr (Or.inl rfl)) hvals1Snd hinvE (fun _ => hpoolOk1)
                 (fun h => absurd h (by decide))
                 (hmMerge out1 vals1 poolW tmp1 mE
-                  (by unfold Vxg2WorkSlices; framecalc using hmE))
+                  (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmE))
   · sym =>
       fsteps
       tactic =>
@@ -627,7 +629,7 @@ private theorem vxg2_base_xor_pool_loop_wp {Γ : Env}
                           getD_set_self _ _ _ _ (by wnf_omega)]
                         exact getElem_eq_getD_u32 vws w.toNat hwVws
                       · rw [getD_set_ne _ _ _ (by wnf_omega)]; exact hvsW t (by wnf_omega),
-                    by framecalc using hmPw⟩
+                    by fperm hmPw⟩
           · have hwkNotCond : ¬ w.toNat < (BitVec.setWidth 64 kBv).toNat := by
               rwa [bv_setWidth64_toNat]
             sym =>
@@ -643,7 +645,7 @@ private theorem vxg2_base_xor_pool_loop_wp {Γ : Env}
                     fun t ht => by
                       rw [hw1] at ht; rw [hpkPeq, getD_set_ne _ _ _ (by wnf_omega)]
                       exact hvsW t (by wnf_omega),
-                    by framecalc using hmPw⟩
+                    by fperm hmPw⟩
       · tactic =>
           have hwLt : ¬ w.toNat < 6 := ‹_›
           have hwEq6 : w.toNat = 6 := by wnf_omega
@@ -666,7 +668,7 @@ private theorem vxg2_base_xor_pool_loop_wp {Γ : Env}
               array (t := i32) cert (certs.take (cpos.toNat + 3)) ⋆
               array (t := i32) cnf cs ⋆
               Vxg2WorkSlices work outWs offsWs valsWs poolW mrkWs tqWs tmpWs ⋆ R) ml3 := by
-            unfold Vxg2WorkSlices; framecalc using hml3
+            fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hml3
           exact vxg2_base_xor_unit_tail_wp hctx hnv8192 hrhsBvNat hkVws hv0LtPre
             hpoolWL hpoolOk1 hrowEnt hmMerge hml3Full
 
@@ -744,8 +746,7 @@ private theorem vxg2_base_xor_mask_tail_wp {Γ : Env}
         array (t := i32) cnf cs ⋆
         Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆ R)) ml2 := by
     have hm' := hm
-    rw [array32_split_at cert certs (off := cpos.toNat + 3) hcpos3, ← hvptrEq] at hm'
-    framecalc using hm'
+    rw [array32_split_at cert certs (off := cpos.toNat + 3) hcpos3, ← hvptrEq] at hm'; fperm hm'
   have hmMerge : ∀ outX valsX poolX tmpX mX,
       (array (t := i32) (cert + cpos * 4#64 + 12#64) vws ⋆
         array (t := i32) cert (certs.take (cpos.toNat + 3)) ⋆
@@ -760,8 +761,8 @@ private theorem vxg2_base_xor_mask_tail_wp {Γ : Env}
           (certs.drop (cpos.toNat + 3))) ⋆
         (array (t := i32) cnf cs ⋆
           Vxg2WorkSlices work outX offsWs valsX poolX mrkWs tqWs tmpX ⋆ R)) mX := by
-      rw [← hvptrEq]; framecalc using hmX
-    rw [hsp] at hmX'; framecalc using hmX'
+      rw [← hvptrEq]; fperm hmX
+    rw [hsp] at hmX'; fperm hmX'
   unfold Vxg2WorkSlices at hmSplit
   have hmPoolPre : (array (t := i32) (cert + cpos * 4#64 + 12#64) vws ⋆
       array (t := i32) (work + 196608#64) poolWs ⋆
@@ -771,8 +772,8 @@ private theorem vxg2_base_xor_mask_tail_wp {Γ : Env}
         array (t := i32) (work + 131072#64) valsWs ⋆
         array (t := i32) (work + 262144#64) mrkWs ⋆
         array (t := i32) (work + 327680#64) tqWs ⋆
-        array (t := i32) (work + 393216#64) tmpWs ⋆ R)) ml2 := by
-    framecalc using hmSplit
+        array (t := i32) (work + 393216#64) tmpWs ⋆ R)) ml2 :=
+        by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmSplit
   clear hmSplit hm
   generalize hRpool :
     (array (t := i32) cert (certs.take (cpos.toNat + 3)) ⋆
@@ -807,7 +808,7 @@ private theorem vxg2_base_xor_mask_tail_wp {Γ : Env}
       refine vxg2_base_xor_pool_loop_wp hctx hnv8192 hnxLt hkBv6 hrhsBvNat
         hkVws hv0LtPre hvwsBnd hrowEnt hpoolL hpool1L16
         hpool1Pre hpool1_0 hpool1_1 hmMerge ?_
-      framecalc using hmP1
+      fperm hmP1
 
 public theorem vxg2_step_base_xor_wp (Γ : Env)
     (hPop : Γ.Has "vxg2_popcnt32" vxg2Popcnt32Spec)
@@ -1015,7 +1016,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                                         have hm' := hm
                                         rw [array32_split_at cert certs
                                           (off := cpos.toNat + 3) hcpos3, ← hvptrEq] at hm'
-                                        framecalc using hm'
+                                        fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm'
                                       refine wp_call_of_spec _ _ (hctx.hSub
                                         (cnf, offBv, work + 131072#64, cert + cpos * 4#64 + 12#64,
                                           kBv, m, ()) ml2 _ X
@@ -1027,7 +1028,7 @@ public theorem vxg2_step_base_xor_wp (Γ : Env)
                                             array (t := i32) (work + 262144#64) mrkWs ⋆
                                             array (t := i32) (work + 327680#64) tqWs ⋆
                                             array (t := i32) (work + 393216#64) tmpWs ⋆ R,
-                                          by framecalc using hmSplit,
+                                          by fperm hmSplit,
                                           by dsimp only [offBv]; rw [bv_setWidth64_toNat]
                                              exact hlk.2.2.1,
                                           by dsimp only [offBv]; rw [bv_setWidth64_toNat]

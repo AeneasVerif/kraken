@@ -27,7 +27,7 @@ open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.Examples.Vibesat.Src.Full
 
 public section
 
-@[expose] def vxg3v8cBytes : List UInt8 :=
+@[expose] noncomputable def vxg3v8cBytes : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 51, 32, 56, 10, 45, 49, 32, 45,
    50, 32, 45, 51, 32, 48, 10, 49, 32, 45, 50, 32, 45, 51,
    32, 48, 10, 45, 49, 32, 50, 32, 45, 51, 32, 48, 10, 49,
@@ -36,7 +36,7 @@ public section
    49, 32, 50, 32, 51, 32, 48, 10, 49, 32, 50, 32, 51, 32,
    48, 10]
 
-@[expose] def vxg212Bytes : List UInt8 :=
+@[expose] noncomputable def vxg212Bytes : List UInt8 :=
   [86, 88, 71, 49, 1, 0, 1, 0, 2, 0, 0, 0, 8, 0,
    0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 212, 0, 0, 0,
    0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -54,32 +54,32 @@ public section
    2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
    0, 0]
 
-@[expose] def vxgCnfPtr : BitVec 64 := 4096#64
-@[expose] def vxgCnfEnd : BitVec 64 := 4182#64
-@[expose] def vxgWorkPtr : BitVec 64 := 4224#64
-@[expose] def vxgWorkLen : BitVec 64 := 6144#64
-@[expose] def vxgHdrAddr : BitVec 64 := 6528#64
-@[expose] def vxgWasmBase : BitVec 64 := 16384#64
-@[expose] def vxgWasmBytes : BitVec 64 := 32768#64
-@[expose] def vxgOutOff : BitVec 64 := 0#64
-@[expose] def vxgOutLen : BitVec 32 := 212#32
-@[expose] def vxgStepOffAddr : BitVec 64 := 16620#64
-@[expose] def vxgNSteps : BitVec 32 := 1#32
+@[expose] noncomputable def vxgCnfPtr : BitVec 64 := 4096#64
+@[expose] noncomputable def vxgCnfEnd : BitVec 64 := 4182#64
+@[expose] noncomputable def vxgWorkPtr : BitVec 64 := 4224#64
+@[expose] noncomputable def vxgWorkLen : BitVec 64 := 6144#64
+@[expose] noncomputable def vxgHdrAddr : BitVec 64 := 6528#64
+@[expose] noncomputable def vxgWasmBase : BitVec 64 := 16384#64
+@[expose] noncomputable def vxgWasmBytes : BitVec 64 := 32768#64
+@[expose] noncomputable def vxgOutOff : BitVec 64 := 0#64
+@[expose] noncomputable def vxgOutLen : BitVec 32 := 212#32
+@[expose] noncomputable def vxgStepOffAddr : BitVec 64 := 16620#64
+@[expose] noncomputable def vxgNSteps : BitVec 32 := 1#32
 
-@[expose] def vxgInitArgs : Tup Val [i64, i64, i64, i64, i64] :=
+@[expose] noncomputable def vxgInitArgs : Tup Val [i64, i64, i64, i64, i64] :=
   (vxgCnfPtr, vxgCnfEnd, vxgWorkPtr, vxgWorkLen, 16#64, ())
-@[expose] def vxgParseArgs : Tup Val [i64, i64] := (vxgHdrAddr, vxgCnfEnd, ())
-@[expose] def vxgVerifyArgs : Tup Val [i64, i64, i64, i64, i32] :=
+@[expose] noncomputable def vxgParseArgs : Tup Val [i64, i64] := (vxgHdrAddr, vxgCnfEnd, ())
+@[expose] noncomputable def vxgVerifyArgs : Tup Val [i64, i64, i64, i64, i32] :=
   (vxgHdrAddr, vxgWasmBase, vxgWasmBytes, vxgOutOff, vxgOutLen, ())
-@[expose] def vxgCommitArgs : Tup Val [i64, i64, i64, i32, i32] :=
+@[expose] noncomputable def vxgCommitArgs : Tup Val [i64, i64, i64, i32, i32] :=
   (vxgHdrAddr, vxgWasmBase, vxgStepOffAddr, vxgNSteps, 1#32, ())
 
-@[expose] def vxgInitArgsNat : List Nat := [4096, 4182, 4224, 6144, 16]
-@[expose] def vxgParseArgsNat : List Nat := [6528, 4182]
-@[expose] def vxgVerifyArgsNat : List Nat := [6528, 16384, 32768, 0, 212]
-@[expose] def vxgCommitArgsNat : List Nat := [6528, 16384, 16620, 1, 1]
+@[expose] noncomputable def vxgInitArgsNat : List Nat := [4096, 4182, 4224, 6144, 16]
+@[expose] noncomputable def vxgParseArgsNat : List Nat := [6528, 4182]
+@[expose] noncomputable def vxgVerifyArgsNat : List Nat := [6528, 16384, 32768, 0, 212]
+@[expose] noncomputable def vxgCommitArgsNat : List Nat := [6528, 16384, 16620, 1, 1]
 
-@[expose] def vxgInitWrites : List (Nat × Nat) :=
+@[expose] noncomputable def vxgInitWrites : List (Nat × Nat) :=
   [(4096, 2320233857336680560), (4104, 2319966374336465464), (4112, 3251652850788348717), (4120,
   3245459396329545778), (4128, 3467827981981982769), (4136, 2320247849329111306), (4144,
   2319966374336465456), (4152, 3615581470844788787), (4160, 2319684804852855584), (4168,
@@ -90,7 +90,7 @@ public section
   8589934592), (16552, 36), (16560, 180388626433), (16568, 1), (16576, 72057602627862530), (16592,
   1)]
 
-@[expose] def vxgVerifyInitWrites : List (Nat × Nat) :=
+@[expose] noncomputable def vxgVerifyInitWrites : List (Nat × Nat) :=
   [(4096, 2320233857336680560), (4104, 2319966374336465464), (4112, 3251652850788348717), (4120,
   3245459396329545778), (4128, 3467827981981982769), (4136, 2320247849329111306), (4144,
   2319966374336465456), (4152, 3615581470844788787), (4160, 2319684804852855584), (4168,
@@ -134,7 +134,7 @@ public section
   4294967320), (16536, 128849018883), (16544, 8589934592), (16552, 36), (16560, 180388626433),
   (16568, 1), (16576, 72057602627862530), (16592, 1)]
 
-@[expose] def vxgCommitInitWrites : List (Nat × Nat) :=
+@[expose] noncomputable def vxgCommitInitWrites : List (Nat × Nat) :=
   [(4096, 2320233857336680560), (4104, 2319966374336465464), (4112, 3251652850788348717), (4120,
   3245459396329545778), (4128, 3467827981981982769), (4136, 2320247849329111306), (4144,
   2319966374336465456), (4152, 3615581470844788787), (4160, 2319684804852855584), (4168,
@@ -179,9 +179,9 @@ public section
   (16568, 1), (16576, 72057602627862530), (16592, 1), (16608, 450971566230), (16616,
   824633786625), (16624, 4294967296), (16632, 2), (16640, 8589934593)]
 
-@[expose] def vxgEmptySlab : WSlab := WSlab.ofBytes 4096#64 5 45056 []
+@[expose] noncomputable def vxgEmptySlab : WSlab := WSlab.ofBytes 4096#64 5 45056 []
 
-@[expose] def vxgSlab0 : WSlab :=
+@[expose] noncomputable def vxgSlab0 : WSlab :=
   ({ base := 4096, depth := 5, len := 45056, tree := (.node (.node (.node (.node (.node (.leaf
   2320233857336680560) (.leaf 2319966374336465464) (.leaf 3251652850788348717) (.leaf
   3245459396329545778) (.leaf 3467827981981982769) (.leaf 2320247849329111306) (.leaf
@@ -196,7 +196,7 @@ public section
   .zero .zero) .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero .zero) .zero .zero
   .zero .zero) .zero .zero .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def vxgInitOutSlab : WSlab :=
+@[expose] noncomputable def vxgInitOutSlab : WSlab :=
   vxgSlab0.patchWords
     [(16, 5563713847938078769), (17, 9223372036854775808), (22, 4607182418800017408), (23,
     4607182418800017408), (24, 2), (25, 2), (26, 6), (27, 6), (29, 2), (304, 3), (305, 8), (306,
@@ -219,7 +219,7 @@ public section
     18446744073709551615), (556, 18446744073709551615), (557, 18446744073709551615), (558,
     18446744073709551615), (559, 18446744073709551615)]
 
-@[expose] def vxgParseOutSlab : WSlab :=
+@[expose] noncomputable def vxgParseOutSlab : WSlab :=
   vxgInitOutSlab.patchWords
     [(306, 4182), (307, 0), (310, 48), (311, 33), (365, 8), (380, 0), (381, 2), (382, 2), (383,
     3), (384, 3), (403, 3), (456, 4917737555065), (457, 1145), (466, 8589934592), (467, 4), (476,
@@ -237,23 +237,23 @@ public section
     8589934616), (706, 18446744069414584356), (707, 18446744073709551615), (708, 8589934591),
     (709, 12), (710, 4294967314), (711, 36), (712, 42)]
 
-@[expose] def vxgVerifyOutSlab : WSlab :=
+@[expose] noncomputable def vxgVerifyOutSlab : WSlab :=
   vxgParseOutSlab.patchWords
     [(1564, 450971566230), (1565, 824633786625), (1566, 4294967296), (1567, 2), (1568,
     8589934593)]
 
-@[expose] def vxgCommitOutSlab : WSlab :=
+@[expose] noncomputable def vxgCommitOutSlab : WSlab :=
   vxgVerifyOutSlab.patchWords
     [(432, 1)]
 
-@[expose] def applyStores : List (Nat × Nat) → WSlab → Option WSlab
+@[expose] noncomputable def applyStores : List (Nat × Nat) → WSlab → Option WSlab
   | [], s => some s
   | p :: ps, s =>
     match s.store 8 p.1 p.2 with
     | none => none
     | some s1 => applyStores ps s1
 
-def applyMemStores : List (Nat × Nat) → Mem 64 → Mem 64
+noncomputable def applyMemStores : List (Nat × Nat) → Mem 64 → Mem 64
   | [], m => m
   | p :: ps, m => applyMemStores ps (storeMem m i64 (BitVec.ofNat 64 p.1) (BitVec.ofNat 64 p.2))
 
@@ -278,12 +278,12 @@ private theorem applyStores_rel :
       have hs1 := (WSlab.store_sound hrel (t := i64) rfl har hvr h1).2
       exact applyStores_rel ps hps hs1 hst
 
-def vxgEmptyMem : Mem 64 :=
+noncomputable def vxgEmptyMem : Mem 64 :=
   (([] : List UInt8) ++ List.replicate (45056 - ([] : List UInt8).length) (0 : UInt8)).At
     4096#64
-def vxgInitMem : Mem 64 := applyMemStores vxgInitWrites vxgEmptyMem
-def vxgVerifyInitMem : Mem 64 := applyMemStores vxgVerifyInitWrites vxgEmptyMem
-def vxgCommitInitMem : Mem 64 := applyMemStores vxgCommitInitWrites vxgEmptyMem
+noncomputable def vxgInitMem : Mem 64 := applyMemStores vxgInitWrites vxgEmptyMem
+noncomputable def vxgVerifyInitMem : Mem 64 := applyMemStores vxgVerifyInitWrites vxgEmptyMem
+noncomputable def vxgCommitInitMem : Mem 64 := applyMemStores vxgCommitInitWrites vxgEmptyMem
 
 private theorem empty_rel : vxgEmptySlab.Rel vxgEmptyMem :=
   WSlab.ofBytes_rel 4096#64 5 45056 [] (by decide) (by decide) (by decide)

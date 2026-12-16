@@ -18,7 +18,6 @@ meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -231,16 +230,11 @@ theorem mkDecodeGhostEntry_execMatch (pc inst : BitVec 32) (regs : Fin 32 → Bi
     e.nextPc.extractLsb' 0 2 = 0#2 ∧
     InstExecMatchesDatapath pc inst regs mem e.rd e.wbData e.nextPc (e.applyMem mem) := by
   have hPc4Al : (pc + 4#32).extractLsb' 0 2 = 0#2 := by
-    have h0 : pc.getLsbD 0 = false := by
-      have := congrArg (fun x : BitVec 2 => x.getLsbD 0) hPcAl; simpa using this
-    have h1 : pc.getLsbD 1 = false := by
-      have := congrArg (fun x : BitVec 2 => x.getLsbD 1) hPcAl; simpa using this
     have hlo : pc.toNat % 4 = 0 := by
-      simp [BitVec.getLsbD, Nat.testBit] at h0 h1; omega
+      simpa [BitVec.extractLsb'_toNat] using congrArg BitVec.toNat hPcAl
     apply BitVec.eq_of_toNat_eq
-    have hTo : ((pc + 4#32).extractLsb' 0 2).toNat = (pc + 4#32).toNat % 4 := by
-      simp [BitVec.extractLsb'_toNat]
-    rw [hTo, BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
+    simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_add, BitVec.toNat_ofNat]
+    rw [Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 2 ^ 32), Nat.add_mod, hlo]
   have hDecP := rv32Decode_bareMMode_props inst hBare
   have hF3Lo := bv32_f3_lo2 inst
   unfold mkDecodeGhostEntry InstExecMatchesDatapath StageGhostEntry.applyMem
@@ -351,10 +345,17 @@ private theorem isIoRangeHi3_of_inM2 (addr : BitVec 32) (hM2 : InM2Addr addr) :
   have hHi : (addr.extractLsb' 12 20).extractLsb' 17 3 = 3#3 := by
     apply BitVec.eq_of_toNat_eq
     have h1 : ((addr.extractLsb' 12 20).extractLsb' 17 3).toNat = addr.toNat / 2 ^ 29 := by
-      simp [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-      omega
-    unfold InM2Addr at hM2
-    rw [h1]; simp only [BitVec.toNat_ofNat]; omega
+      have hdiv : addr.toNat / 2 ^ 12 < 2 ^ 20 :=
+        Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq addr.isLt (by decide))
+      have hdiv2 : addr.toNat / 2 ^ 29 < 2 ^ 3 :=
+        Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq addr.isLt (by decide))
+      simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt hdiv,
+        Nat.div_div_eq_div_mul, show (2 : Nat) ^ 12 * 2 ^ 17 = 2 ^ 29 by decide,
+        Nat.mod_eq_of_lt hdiv2]
+    rw [h1]
+    have hLo : 3 ≤ addr.toNat / 2 ^ 29 := Nat.div_le_div_right (c := 2 ^ 29) hM2.1
+    have hHi' : addr.toNat / 2 ^ 29 < 4 := Nat.div_lt_of_lt_mul hM2.2
+    exact Nat.le_antisymm (Nat.le_pred_of_lt hHi') hLo
   rw [hHi]; decide
 
 public section
@@ -963,45 +964,37 @@ theorem pipeGhost_presence_and_arch_preserve {img : ByteArray} {baseAddr : BitVe
 
 end
 
+private theorem stage_extract_append_eq {w s a b : Nat} (x : BitVec w) :
+    x.extractLsb' (s + b) a ++ x.extractLsb' s b = x.extractLsb' s (a + b) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
+  by_cases h : i < b
+  · simp [h]
+  · have hle := Nat.le_of_not_lt h
+    have hlt : i - b < a := by rw [Nat.sub_lt_iff_lt_add hle]; exact hi
+    simp [h, hlt, Nat.add_assoc, Nat.add_sub_of_le hle]
+
 private theorem readWord32_writeMasked32_ne (mem : PhysMem) (a b d : BitVec 32) (m : BitVec 4)
     (hNe : wordAlign32 a ≠ wordAlign32 b) :
     (mem.writeMasked32 (wordAlign32 b) d m).readWord32 (wordAlign32 a) =
       mem.readWord32 (wordAlign32 a) := by
-  have hByte : ∀ k : Nat, k < 4 →
-      mem.writeMasked32 (wordAlign32 b) d m (wordAlign32 a + BitVec.ofNat 32 k) =
-        mem (wordAlign32 a + BitVec.ofNat 32 k) := fun k hk => by
-    have hAl0 : ∀ x : BitVec 32, (wordAlign32 x).toNat % 4 = 0 := fun x => by
-      have h0 : (wordAlign32 x).getLsbD 0 = false ∧ (wordAlign32 x).getLsbD 1 = false := by
-        unfold wordAlign32; simp
-      have h0' : (wordAlign32 x).toNat % 2 = 0 := by
-        have := h0.1; simp [BitVec.getLsbD, Nat.testBit] at this; omega
-      have h1' : (wordAlign32 x).toNat / 2 % 2 = 0 := by
-        have := h0.2; simp [BitVec.getLsbD, Nat.testBit] at this; omega
-      omega
-    have hNeB : ∀ j : Nat, j < 4 →
-        wordAlign32 a + BitVec.ofNat 32 k ≠ wordAlign32 b + BitVec.ofNat 32 j := fun j hj hEq => by
-      have ha4 := hAl0 a; have hb4 := hAl0 b
-      have haLt : (wordAlign32 a).toNat < 2 ^ 32 := (wordAlign32 a).isLt
-      have hbLt : (wordAlign32 b).toNat < 2 ^ 32 := (wordAlign32 b).isLt
-      have hNat := congrArg BitVec.toNat hEq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hNat
-      have hSame : (wordAlign32 a).toNat = (wordAlign32 b).toNat := by omega
-      exact hNe (BitVec.eq_of_toNat_eq hSame)
-    have hWb : ∀ (m' : PhysMem) (ad : BitVec 32) (v0 : BitVec 8),
-        wordAlign32 a + BitVec.ofNat 32 k ≠ ad →
-        m'.writeByte ad v0 (wordAlign32 a + BitVec.ofNat 32 k) =
-          m' (wordAlign32 a + BitVec.ofNat 32 k) := fun m' ad v0 hne => by
-      unfold PhysMem.writeByte; simp [hne]
-    have h0 := hNeB 0 (by decide); simp only [BitVec.add_zero] at h0
-    have h1 := hNeB 1 (by decide); have h2 := hNeB 2 (by decide); have h3 := hNeB 3 (by decide)
-    unfold PhysMem.writeMasked32
-    split <;> (try rw [hWb _ _ _ h3]) <;>
-    split <;> (try rw [hWb _ _ _ h2]) <;>
-    split <;> (try rw [hWb _ _ _ h1]) <;>
-    split <;> (try rw [hWb _ _ _ h0]) <;> rfl
-  unfold PhysMem.readWord32
-  have hb0 := hByte 0 (by decide); simp only [BitVec.add_zero] at hb0
-  rw [hByte 3 (by decide), hByte 2 (by decide), hByte 1 (by decide), hb0]
+  apply readWord32_congr; intro j hj
+  apply PhysMem.writeMasked32_disjoint_byte; intro k hk _ hEq
+  have hAdd : ∀ (x : BitVec 32) (n : Nat), n < 4 →
+      (wordAlign32 x + BitVec.ofNat 32 n).toNat = (wordAlign32 x).toNat + n := fun x n hn => by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide)),
+      wordAlign32_toNat]
+    have hdiv : x.toNat / 4 < 2 ^ 30 :=
+      Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq x.isLt (by decide))
+    rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+      (Nat.add_le_add (Nat.mul_le_mul_left 4 (Nat.le_pred_of_lt hdiv)) (Nat.le_pred_of_lt hn))
+      (by decide))]
+  have hn := congrArg BitVec.toNat hEq
+  rw [hAdd a j hj, hAdd b k hk, wordAlign32_toNat, wordAlign32_toNat] at hn
+  have hd : (4 * (a.toNat / 4) + j) / 4 = (4 * (b.toNat / 4) + k) / 4 := congrArg (· / 4) hn
+  rw [Nat.mul_add_div (by decide : 0 < 4), Nat.mul_add_div (by decide : 0 < 4),
+    Nat.div_eq_of_lt hj, Nat.div_eq_of_lt hk, Nat.add_zero, Nat.add_zero] at hd
+  exact hNe (BitVec.eq_of_toNat_eq (by rw [wordAlign32_toNat, wordAlign32_toNat, hd]))
 
 private theorem wbCommit_stuck_and_redo (inp : PipeArb.WbCommitIn.interp) :
     let o := PipeArb.wbCommitEval.eval inp
@@ -1009,23 +1002,19 @@ private theorem wbCommit_stuck_and_redo (inp : PipeArb.WbCommitIn.interp) :
       o.2.2.2.1 = 1#1) ∧
     (inp.1 = 1#1 → inp.2.1 = 1#1 → inp.2.2.1 = 0#1 → inp.2.2.2.2.2.1 = 1#1 →
       o.2.1 = 1#1) := by
-  rcases inp with ⟨wv, wme, wds, wrf, wenv, dcr, dch, dca, dcm, dcu, ⟨⟩⟩
-  refine ⟨fun h1 h2 h3 h4 => ?_, fun h1 h2 h3 h4 => ?_⟩
-  · subst h1; subst h2; subst h3; subst h4
-    change (1#1 &&& ((1#1 &&& 1#1) ||| 0#1)) = 1#1; decide
-  · subst h1; subst h2; subst h3; subst h4
-    change ((1#1 &&& 1#1) &&& 1#1) = 1#1; decide
+  rcases inp with ⟨wv, wme, wds, _, _, dcr, dch, _, _, _, ⟨⟩⟩
+  refine ⟨fun h1 h2 h3 h4 => by
+      subst h1 h2 h3 h4; exact (by decide : (1#1 &&& ((1#1 &&& 1#1) ||| 0#1) : BitVec 1) = 1#1),
+    fun h1 h2 h3 h4 => by
+      subst h1 h2 h3 h4; exact (by decide : ((1#1 &&& 1#1) &&& 1#1 : BitVec 1) = 1#1)⟩
 
 private theorem dcacheWbComb_sBLdrValid_implies (inp : DataCache.DCacheWbCombIn.interp)
     (h1 : (DataCache.dcacheWbCombMod.eval inp).2.2.1.2.2.1 = 1#1) :
     inp.2.1 = 1#1 ∧ (DataCache.dcacheWbCombMod.eval inp).1.2.2.2.1 = 1#1 := by
-  rcases inp with ⟨⟨sA, ⟨pA, io, pg, aR, aW, exc, ref, ⟨⟩⟩,
-    ⟨ways, ⟨wr, sz, lr, am, sw, al, ⟨⟩⟩, te, col, un, hits, msk, ⟨⟩⟩, ctrl, ⟨⟩⟩,
-    wbV, stD, mcRdy, mrV, mrD, mrE, ⟨⟩⟩
+  rcases inp with ⟨⟨sA, ⟨pA, io, mR⟩, sB, ctrl, ⟨⟩⟩, wbV, stD, mcRdy, mrV, mrD, mrE, ⟨⟩⟩
   rcases bv1_cases wbV with rfl | rfl
   · exfalso
-    have h0 : (DataCache.dcacheWbCombMod.eval ((sA, (pA, io, pg, aR, aW, exc, ref, ()),
-        (ways, (wr, sz, lr, am, sw, al, ()), te, col, un, hits, msk, ()), ctrl, ()),
+    have h0 : (DataCache.dcacheWbCombMod.eval ((sA, (pA, io, mR), sB, ctrl, ()),
         0#1, stD, mcRdy, mrV, mrD, mrE, ())).2.2.1.2.2.1 = 0#1 := by
       change (0#1 &&& _) = 0#1; simp
     exact absurd (h0.symm.trans h1) (by decide)
@@ -1040,8 +1029,7 @@ private theorem dcacheWbComb_sBLdrValid_implies (inp : DataCache.DCacheWbCombIn.
         (if (0#1 != 0#1) = true then _ else (BitVec.ofBool (_ == 0#1) ||| _)))) = 1#1
       rw [hHB0, hAb0]; simp [bv1_one_or]
     · exfalso
-      have h0 : (DataCache.dcacheWbCombMod.eval ((sA, (pA, 1#1, pg, aR, aW, exc, ref, ()),
-        (ways, (wr, sz, lr, am, sw, al, ()), te, col, un, hits, msk, ()), ctrl, ()),
+      have h0 : (DataCache.dcacheWbCombMod.eval ((sA, (pA, 1#1, mR), sB, ctrl, ()),
         1#1, stD, mcRdy, mrV, mrD, mrE, ())).2.2.1.2.2.1 = 0#1 := by
         change (1#1 &&& (BitVec.ofBool (1#1 == 0#1) &&& _)) = 0#1; simp
       exact absurd (h0.symm.trans h1) (by decide)
@@ -1196,12 +1184,12 @@ private theorem wbStageSpec_loadData_adv {img : ByteArray} {baseAddr : BitVec 32
           w' hWG' hMem1 hWr0 hSameW
         have hSetEq : wb0.storeAddr.extractLsb' 5 7 = w'.storeAddr.extractLsb' 5 7 := by
           have h := congrArg (BitVec.extractLsb' 5 7) hSameW
-          rw [bv32_wordAlign_extract _ 5 7 (by omega) (by omega),
-              bv32_wordAlign_extract _ 5 7 (by omega) (by omega)] at h; exact h.symm
+          rw [bv32_wordAlign_extract _ 5 7 (by decide) (by decide),
+              bv32_wordAlign_extract _ 5 7 (by decide) (by decide)] at h; exact h.symm
         have hTagEq : wb0.storeAddr.extractLsb' 12 20 = w'.storeAddr.extractLsb' 12 20 := by
           have h := congrArg (BitVec.extractLsb' 12 20) hSameW
-          rw [bv32_wordAlign_extract _ 12 20 (by omega) (by omega),
-              bv32_wordAlign_extract _ 12 20 (by omega) (by omega)] at h; exact h.symm
+          rw [bv32_wordAlign_extract _ 12 20 (by decide) (by decide),
+              bv32_wordAlign_extract _ 12 20 (by decide) (by decide)] at h; exact h.symm
         have hWbHitWk := hAux.wbStageBHitsMatch wb0 hWbOld hWbEn1 hWbWr1 wk
           (by rw [hSetEq]; exact hWkTag.1) (by rw [hSetEq, hTagEq]; exact hWkTag.2)
         have hWbMs := hWs0.memStageBMatch hWbEn1
@@ -1253,8 +1241,8 @@ private theorem wbStageSpec_loadData_adv {img : ByteArray} {baseAddr : BitVec 32
           rw [hWbMs.2.2.2.1, v.hDc.2.2.2.2.2.2.1]; dsimp only
           rw [hRfRaw, bv32_lo12_hi10]
           have h := congrArg (BitVec.extractLsb' 2 10) hSameW
-          rw [bv32_wordAlign_extract _ 2 10 (by omega) (by omega),
-              bv32_wordAlign_extract _ 2 10 (by omega) (by omega)] at h
+          rw [bv32_wordAlign_extract _ 2 10 (by decide) (by decide),
+              bv32_wordAlign_extract _ 2 10 (by decide) (by decide)] at h
           exact h.symm
         have hCol1 : (Lsu.wrCollides (var := QType.interp) (fn := QType.interpFn)
             (.const (v.dcIn.2.2.2.2.2.1.1 &&&
@@ -1365,11 +1353,8 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     dsimp only [DataCache.DCacheMmuRspRec.ofQ]
     have hRfEq : (cpuStages s.1).2.1.2.2.2.2.2.2.1 = w'.storeAddr := hSA.1.symm
     rw [hRfEq]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-    by_cases h12 : i < 12
-    · simp [h12]
-    · simp [h12, show i - 12 < 20 by omega, show 12 + (i - 12) = i by omega]
+    exact (stage_extract_append_eq (s := 0) (a := 20) (b := 12) w'.storeAddr).trans
+      BitVec.extractLsb'_eq_self
   have hWbRf : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).wb.rfData = w'.storeAddr := by
     rw [hWbNext.2.2.2.2.1,
       show (StageRegs.StageDatapathInRec.ofQ v.stgDp).memRfWriteData = v.memRfComb from
@@ -1414,32 +1399,14 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
           (((tagWordAddr ((s.2.dcacheTags wk).mem (w'.storeAddr.extractLsb' 5 7)) ++
             w'.storeAddr.extractLsb' 5 7) ++ w'.storeAddr.extractLsb' 2 3) ++ 0#2) =
           wordAlign32 w'.storeAddr := by
-        rw [hH1.2]; unfold wordAlign32
-        apply BitVec.eq_of_getLsbD_eq; intro j hj
-        simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-        have hMask : ∀ j : Nat, j < 32 → 2 ≤ j → (4294967292#32 : BitVec 32).getLsbD j = true :=
-          fun j hj h2 => by
-            have hEq : (4294967292#32 : BitVec 32) = ~~~3#32 := by decide
-            simp only [hEq, BitVec.getLsbD_not, hj, decide_true, Bool.true_and]
-            have h3 : (3#32 : BitVec 32).getLsbD j = false := by
-              simp only [BitVec.getLsbD, BitVec.toNat_ofNat]
-              exact Nat.testBit_lt_two_pow (by
-                have : 2 ^ 2 ≤ 2 ^ j := Nat.pow_le_pow_right (by omega) h2; omega)
-            rw [h3]; rfl
-        by_cases h2 : j < 2
-        · simp only [h2, ↓reduceIte, BitVec.getLsbD_and]
-          have h0 : (4294967292#32 : BitVec 32).getLsbD j = false := by
-            rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> decide
-          rw [h0, Bool.and_false]
-          rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> decide
-        · rw [BitVec.getLsbD_and, hMask j hj (by omega), Bool.and_true]
-          by_cases h5 : j < 5
-          · simp [h2, show j - 2 < 3 by omega, show 2 + (j - 2) = j by omega]
-          · by_cases h12 : j < 12
-            · simp [h2, show j - 2 - 3 < 7 by omega, show ¬(j - 2 < 3) by omega,
-                show 5 + (j - 2 - 3) = j by omega]
-            · simp [h2, show j - 2 - 3 - 7 < 20 by omega, show ¬(j - 2 < 3) by omega,
-                show ¬(j - 2 - 3 < 7) by omega, show 12 + (j - 2 - 3 - 7) = j by omega]
+        rw [hH1.2]; apply BitVec.eq_of_toNat_eq
+        rw [stage_extract_append_eq (s := 5) (a := 20) (b := 7) w'.storeAddr,
+          stage_extract_append_eq (s := 2) (a := 27) (b := 3) w'.storeAddr, wordAlign32_toNat]
+        have hlt : w'.storeAddr.toNat / 4 < 2 ^ 30 :=
+          Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq w'.storeAddr.isLt (by decide))
+        simp only [BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat, BitVec.extractLsb'_toNat,
+          BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 2 = 4 by decide,
+          show (0 : Nat) % 4 = 0 by decide, Nat.add_zero, Nat.mod_eq_of_lt hlt, Nat.mul_comm]
       have hStAddr' : w'.storeAddr = (evalQFns AluBranchShift.srcPluginFn
           (0#1, w'.rs1Val, w'.rs2Val, w'.pc, w'.inst.extractLsb' 7 25,
            (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w'.inst)).ctrl.src1Ctrl.toQ,

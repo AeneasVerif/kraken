@@ -1,13 +1,16 @@
 {
   "board_name": "SiGeLink-Ultra 4-Site 2.0x2.0mm OpenMPW Combo Die COB/Probe Mezzanine",
+  "revision": "2.1",
+  "date": "2026-12",
   "pcb_dimensions_mm": [
     75.0,
     65.0
   ],
+  "pcb_thickness_mm": 1.6,
   "layer_count": 4,
   "stackup": [
     {
-      "layer": "L1 (RF CPWG + COB Gold Wirebond Pads)",
+      "layer": "L1 (RF CPWG + F.Cu Coplanar GND Pour + COB Gold Wirebond Pads)",
       "copper_oz": 1.0,
       "finish": "ENEPIG (soft Au for Al/Au wedge bonding)"
     },
@@ -21,7 +24,7 @@
     {
       "layer": "L2 (Solid RF GND)",
       "copper_oz": 1.0,
-      "material": "Solid unbroken GND + die thermal via array"
+      "material": "Solid unbroken GND + PCB-SIM-3 10x RF antipads + die thermal via array"
     },
     {
       "dielectric": "Core2",
@@ -29,16 +32,114 @@
       "thickness_um": 1000.0
     },
     {
-      "layer": "L3 (Isolated Power Islands)",
+      "layer": "L3 (Isolated Power & Signal Routing)",
       "copper_oz": 1.0,
       "material": "Split VDPWR_S1/S2/S3, VAPWR_S2, VCC_S3 (1.20 V)"
     },
     {
-      "layer": "L4 (Carrier Dock & Low-Speed)",
+      "dielectric": "Prepreg3",
+      "material": "Isola 370HR FR-4",
+      "thickness_um": 200.0
+    },
+    {
+      "layer": "L4 (Bottom Routing & Fiducials)",
       "copper_oz": 1.0,
       "finish": "ENEPIG"
     }
   ],
+  "dock_40pin_contract": {
+    "connector_ref": "J20",
+    "mpn": "TST-120-01-G-D",
+    "mating_carrier_connector": "J3 (Samtec TST-120-01-G-D on F.Cu)",
+    "interconnect_cable": "Samtec IDSD-20-D-04.00-G keyed 1:1 40-pin ribbon cable",
+    "chirality": "IEC 60603-13 right-handed det(p2-p1, p3-p1) > 0 (Pin 1 SW, odd pins South, even pins North, key notch South)",
+    "pin_count": 40,
+    "gnd_pin_count": 11,
+    "orientation": "F.Cu top-mounted 1:1 keyed ribbon cable; bare die U23 faces UP flat on RF probe chuck (zero Z-collisions)"
+  },
+  "i2c_address_contract": {
+    "combo_u21_ina228": {
+      "ic": "INA228AIDGSR",
+      "addr_7bit": "0x44",
+      "straps": "A1=VS,  A0=GND (VCC_S3)"
+    },
+    "u21_vbus_node": "VCC_S3_LDO (upstream of sleep shunt R27 -> 0 VBUS leakage; R_DIFF=92k -> R_eff=9.020 kOhm)",
+    "system_unique_addresses": [
+      "0x20",
+      "0x40",
+      "0x41",
+      "0x44",
+      "0x48"
+    ]
+  },
+  "safety_hardware_interlock": {
+    "gate_ref": "U24",
+    "mpn": "SN74LVC1G08DBVR",
+    "equation": "VCC_S3_EN = VCC_S3_EN_REQ AND PAD_SAFE_KILL_N",
+    "boot_pulldowns": [
+      "R21=4.70k RC0603FR-074K7L (VCC_S3_EN_REQ -> V_POR=0.195V << 0.80V against FT232HL 75k PU)",
+      "R39=100k (VCC_S3_EN)",
+      "R38=100k (COMB_SAFE_KILL_HI)"
+    ],
+    "pgfb_divider": {
+      "R34_kohm": 22.1,
+      "R35_kohm": 10.0,
+      "v_pg_trip_V": 0.963
+    }
+  },
+  "thermal_budget": {
+    "U20_LT3045EDD": {
+      "vin_V": 5.0,
+      "vout_V": 1.2,
+      "i_nom_mA": 60.0,
+      "i_max_mA": 100.0,
+      "p_nom_W": 0.228,
+      "p_max_W": 0.38,
+      "theta_ja_C_per_W": 34.0,
+      "dt_nom_C": 7.8,
+      "dt_max_C": 12.9,
+      "tj_max_at_50C_amb_C": 62.9,
+      "heatsink_required": false,
+      "vip_spec": "2x2 IPC-4761 Type VII filled/capped thermal vias on Pin 11 EP_GND"
+    },
+    "U23_COMBO_DIE": {
+      "active_site_max_W": 0.15,
+      "dt_max_C": 4.5,
+      "heatsink_required": false,
+      "vip_spec": "3x3 IPC-4761 Type VII filled/capped thermal vias on Pin 32 EP_DIE_PADDLE_GND"
+    },
+    "R26_SHUNT": {
+      "value_ohm": 0.1,
+      "rating_W": 0.5,
+      "p_max_W": 0.001,
+      "derating_margin_x": 500.0
+    }
+  },
+  "capacitor_derating_policy": {
+    "5V_rail_mlcc_min_V": 16.0,
+    "5V_derating_x": 3.2,
+    "3V3_rail_mlcc_min_V": 16.0,
+    "3V3_derating_x": 4.8,
+    "1V2_rail_mlcc_min_V": 16.0,
+    "1V2_derating_x": 13.3,
+    "u22_ext_cap": "C47 GRM188R71E105KA12D (1uF 25V X7R 0603)",
+    "u20_c_set": "C45 GRM188R61C475KAAJ (4.7uF 16V 0603)",
+    "digital_bulk_decaps": {
+      "PAD_VDPWR_S2": "C52 (10uF 0805 <=10mm of U23:24)",
+      "PAD_VDD_S3": "C53 (10uF 0805 <=10mm of U23:26)"
+    }
+  },
+  "mechanical_mounting": {
+    "holes": [
+      "MH1",
+      "MH2",
+      "MH3",
+      "MH4"
+    ],
+    "drill_mm": 3.2,
+    "type": "NPTH isolated from RF GND (prevents bench standoff ground loops)",
+    "screw_head_clearance_mm": 6.5
+  },
   "cob_assembly_rules": {
     "die_cavity_mm": [
       2.0,
@@ -57,7 +158,16 @@
     "v_trim_min_V": 1.08,
     "v_trim_max_V": 1.3063,
     "v_open_pot_V": 1.317,
-    "hard_ceiling_V": 1.32
+    "hard_ceiling_V": 1.32,
+    "r_pgfb_top_kohm": 22.1,
+    "r_pgfb_bot_kohm": 10.0,
+    "v_pgfb_trip_V": 0.963,
+    "r_por_pd_kohm": 4.7,
+    "ft232hl_pu_kohm": 75.0,
+    "v_en_req_por_V": 0.1946,
+    "r_sleep_nom_kohm": 10.0,
+    "ina228_rdiff_kohm": 92.0,
+    "r_sleep_eff_kohm": 9.02
   },
   "pdn_4decade_snubber_parity": {
     "PAD_VDPWR_S1": {

@@ -44,12 +44,16 @@ namespace Frame
 @[expose, inline] public def slotOff (s : UInt16) : USize :=
   s.toUSize * 8
 
+private theorem lt_usize_of_lt32 {n : Nat} (h : n < 2 ^ 32) : n < 2 ^ System.Platform.numBits :=
+  Nat.lt_of_lt_of_le h USize.le_size
+
 public theorem slotOff_toNat (s : UInt16) :
     (slotOff s).toNat = s.toNat * 8 := by
   have hs_lt : s.toNat < 65536 := s.toBitVec.isLt
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have hsz_8 : 8 < 2 ^ System.Platform.numBits := by omega
-  have hsz_mul : s.toNat * 8 < 2 ^ System.Platform.numBits := by omega
+  have hsz_8 : 8 < 2 ^ System.Platform.numBits := lt_usize_of_lt32 (by decide)
+  have hsz_mul : s.toNat * 8 < 2 ^ System.Platform.numBits :=
+    lt_usize_of_lt32 (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hs_lt (by decide))
+      (by decide))
   unfold slotOff
   rw [USize.toNat_mul, UInt16.toNat_toUSize, USize.toNat_ofNat,
     Nat.mod_eq_of_lt hsz_8, Nat.mod_eq_of_lt hsz_mul]
@@ -96,7 +100,10 @@ public theorem set_size (hi : ByteArray) (s : Slot) (v : UInt64)
 private theorem regsZeros64_size : regsZeros64.size = 64 := rfl
 
 private theorem regsZeros64_zero : ∀ i (h : i < regsZeros64.size), regsZeros64[i] = 0 := by
-  decide
+  have heq : regsZeros64.data = Array.replicate 64 0 := rfl
+  intro i hi
+  show regsZeros64.data[i] = 0
+  simp only [heq, Array.getElem_replicate]
 
 private theorem copySlice_self_size (acc : ByteArray) (len : Nat) (hlen : len ≤ acc.size) :
     (acc.copySlice 0 acc acc.size len false).size = acc.size + len := by
@@ -104,7 +111,8 @@ private theorem copySlice_self_size (acc : ByteArray) (len : Nat) (hlen : len �
     ByteArray.size_extract, ByteArray.size_extract, ByteArray.size_extract]
   change min acc.size acc.size - 0 + (min (0 + len) acc.size - 0) +
     (min acc.size acc.size - (acc.size + min len (acc.size - 0))) = acc.size + len
-  omega
+  rw [Nat.min_self, Nat.sub_zero, Nat.zero_add, Nat.min_eq_left hlen, Nat.sub_zero,
+    Nat.sub_eq_zero_of_le (Nat.le_add_right acc.size _), Nat.add_zero]
 
 private theorem copySlice_self_zero (acc : ByteArray) (len : Nat) (hlen : len ≤ acc.size)
     (hz : ∀ j (hj : j < acc.size), acc[j] = 0) :
@@ -118,22 +126,30 @@ private theorem copySlice_self_zero (acc : ByteArray) (len : Nat) (hlen : len �
       (ByteArray.copySlice_eq_append (src := acc) (srcOff := 0) (dest := acc)
         (destOff := acc.size) (len := len) (exact := false))
   have hsz3 : (acc.extract (acc.size + min len (acc.data.size - 0)) acc.data.size).size = 0 := by
-    rw [ByteArray.size_extract]; change min acc.size acc.size - _ = 0; omega
+    rw [ByteArray.size_extract]
+    change min acc.size acc.size - (acc.size + min len (acc.size - 0)) = 0
+    rw [Nat.min_self]
+    exact Nat.sub_eq_zero_of_le (Nat.le_add_right _ _)
   have hsz12 : (acc ++ acc.extract 0 len).size = acc.size + len := by
-    rw [ByteArray.size_append, ByteArray.size_extract]; omega
+    rw [ByteArray.size_append, ByteArray.size_extract, Nat.min_eq_left hlen, Nat.sub_zero]
   have hi' : i < (acc ++ acc.extract 0 len ++
       acc.extract (acc.size + min len (acc.data.size - 0)) acc.data.size).size := by
     rwa [← heq]
   have hi12 : i < (acc ++ acc.extract 0 len).size := by
-    rw [ByteArray.size_append] at hi'; omega
+    rw [ByteArray.size_append, hsz3, Nat.add_zero] at hi'; exact hi'
   simp only [heq]
   rw [ByteArray.getElem_append_left hi12]
   by_cases hi1 : i < acc.size
   · rw [ByteArray.getElem_append_left hi1]
     exact hz i hi1
-  · rw [ByteArray.getElem_append_right (by omega)]
-    rw [ByteArray.getElem_extract]
-    exact hz _ (by omega)
+  · have hge : acc.size ≤ i := Nat.le_of_not_lt hi1
+    rw [ByteArray.getElem_append_right hge, ByteArray.getElem_extract]
+    have hi12' : i < acc.size + len := hsz12 ▸ hi12
+    have hltLen : i - acc.size < len :=
+      Nat.sub_lt_left_of_lt_add hge (Nat.add_comm acc.size len ▸ hi12')
+    have hidx : 0 + (i - acc.size) < acc.size := by
+      rw [Nat.zero_add]; exact Nat.lt_of_lt_of_le hltLen hlen
+    exact hz _ hidx
 
 @[expose] public def doubleZeros (a : ByteArray) : ByteArray :=
   a.copySlice 0 a a.size a.size false
@@ -144,7 +160,7 @@ private theorem doubleZeros_spec {a : ByteArray} {k : Nat}
     ∀ i (hi : i < (doubleZeros a).size), (doubleZeros a)[i] = 0 := by
   unfold doubleZeros
   refine ⟨?_, copySlice_self_zero a a.size (Nat.le_refl _) hz⟩
-  rw [copySlice_self_size a a.size (Nat.le_refl _)]; omega
+  rw [copySlice_self_size a a.size (Nat.le_refl _), hs, Nat.two_mul]
 
 /-- Pre-allocated 2048-byte (`256`-slot) constant zero `ByteArray` covering 100% of Kissat
 functions in a single C `memcpy` (`regsZeros.extract 0 n`). -/
@@ -165,22 +181,31 @@ public theorem regsZeros_size : regsZeros.size = 2048 := regsZeros_spec.1
 public theorem regsZeros_zero : ∀ i (hi : i < regsZeros.size), regsZeros[i] = 0 :=
   regsZeros_spec.2
 
+private theorem double_pos {a : Nat} (h : 0 < a) : 0 < a + a :=
+  Nat.lt_of_lt_of_le h (Nat.le_add_right a a)
+
+private theorem sub_double_lt {n a : Nat} (hpos : 0 < a) (h2 : 2 * a ≤ n) :
+    n - (a + a) < n - a := by
+  rw [← Nat.two_mul]
+  have hlt : a < 2 * a := by rw [Nat.two_mul]; exact Nat.lt_add_of_pos_right hpos
+  exact Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le hlt h2) hlt
+
 /-- Doubling `ByteArray.copySlice` zero-buffer fallback for frames exceeding `2048` bytes. -/
-@[expose] public def regsZerosLoop (n : Nat) (acc : ByteArray) (hpos : 0 < acc.size) :
+public def regsZerosLoop (n : Nat) (acc : ByteArray) (hpos : 0 < acc.size) :
     ByteArray :=
-  if h2 : 2 * acc.size ≤ n then
+  if _h2 : 2 * acc.size ≤ n then
     let acc' := acc.copySlice 0 acc acc.size acc.size false
-    have hpos' : 0 < acc'.size := by
-      rw [copySlice_self_size acc acc.size (Nat.le_refl _)]; omega
+    have hpos' : 0 < acc'.size :=
+      (copySlice_self_size acc acc.size (Nat.le_refl _)).symm ▸ double_pos hpos
     regsZerosLoop n acc' hpos'
-  else if hlt : acc.size < n then
+  else if acc.size < n then
     acc.copySlice 0 acc acc.size (n - acc.size) false
   else
     acc
 termination_by n - acc.size
 decreasing_by
   rw [copySlice_self_size acc acc.size (Nat.le_refl _)]
-  omega
+  exact sub_double_lt hpos _h2
 
 private theorem regsZerosLoop_spec (n : Nat) (acc : ByteArray) (hpos : 0 < acc.size)
     (hle : acc.size ≤ n) (hz : ∀ j (hj : j < acc.size), acc[j] = 0) :
@@ -190,32 +215,34 @@ private theorem regsZerosLoop_spec (n : Nat) (acc : ByteArray) (hpos : 0 < acc.s
   | case1 acc hpos h2 acc' hpos' ih =>
     have hle' : acc'.size ≤ n := by
       dsimp only [acc']
-      rw [copySlice_self_size acc acc.size (Nat.le_refl _)]
-      omega
+      rw [copySlice_self_size acc acc.size (Nat.le_refl _), ← Nat.two_mul]
+      exact h2
     exact ih hle' (copySlice_self_zero acc acc.size (Nat.le_refl _) hz)
-  | case2 acc hpos h2 hlt =>
-    have hlen : n - acc.size ≤ acc.size := by omega
+  | case2 acc hpos h2 _hlt =>
+    have hlen : n - acc.size ≤ acc.size := by
+      have hgt : n < acc.size + acc.size := Nat.two_mul acc.size ▸ Nat.lt_of_not_ge h2
+      exact Nat.le_of_lt (Nat.sub_lt_left_of_lt_add hle hgt)
     refine ⟨?_, copySlice_self_zero acc (n - acc.size) hlen hz⟩
-    rw [copySlice_self_size acc (n - acc.size) hlen]; omega
-  | case3 acc hpos h2 hlt =>
-    exact ⟨by omega, fun i hi => hz i hi⟩
+    rw [copySlice_self_size acc (n - acc.size) hlen, Nat.add_sub_of_le hle]
+  | case3 acc hpos _h2 hlt =>
+    exact ⟨Nat.le_antisymm hle (Nat.le_of_not_lt hlt), fun i hi => hz i hi⟩
 
 private theorem u16_shl3_toNat (n : UInt16) : (n.toUInt32 <<< 3).toNat = n.toNat * 8 := by
   have hlt : n.toNat < 65536 := n.toBitVec.isLt
-  have h3 : (3 : UInt32).toNat = 3 := rfl
   have hmod : (3 : UInt32).toNat % 32 = 3 := rfl
   rw [UInt32.toNat_shiftLeft, UInt16.toNat_toUInt32, hmod, Nat.shiftLeft_eq]
   change n.toNat * 8 % 2 ^ 32 = n.toNat * 8
-  exact Nat.mod_eq_of_lt (by omega)
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hlt (by decide))
+    (by decide))
 
 /-- Allocate a zero-initialized flat frame `ByteArray` for `numSlots` 64-bit slots
 (`numSlots * 8` bytes; single C `memcpy` via `regsZeros.extract` for `numSlots ≤ 256`). -/
-@[expose, noinline] public def initRegs (numSlots : UInt16) : ByteArray :=
+@[noinline] public def initRegs (numSlots : UInt16) : ByteArray :=
   if numSlots == 0 then ByteArray.empty
   else
     let nBytes := (numSlots.toUInt32 <<< 3).toNat
     if numSlots ≤ 256 then regsZeros.extract 0 nBytes
-    else regsZerosLoop nBytes regsZeros (by rw [regsZeros_size]; decide)
+    else regsZerosLoop nBytes regsZeros (regsZeros_size.symm ▸ (by decide : 0 < 2048))
 
 /-- Backward-compatible alias for `initRegs`. -/
 public abbrev initSpill := initRegs
@@ -225,40 +252,46 @@ public theorem initRegs_eq_zeroBytes (numSlots : UInt16) :
   have hzb_sz : (zeroBytes (numSlots.toNat * 8)).size = numSlots.toNat * 8 := by
     simp [zeroBytes, ByteArray.size]
   have hnb : (numSlots.toUInt32 <<< 3).toNat = numSlots.toNat * 8 := u16_shl3_toNat numSlots
+  have hrzPos : 0 < regsZeros.size := regsZeros_size.symm ▸ (by decide : 0 < 2048)
   apply ByteArray.ext_getElem
   · rw [hzb_sz]
     unfold initRegs
     split
     · next h0 =>
-      have heq : numSlots = 0 := by simpa using h0
+      have heq : numSlots = 0 := beq_iff_eq.mp h0
       subst heq; rfl
     · dsimp only
       rw [hnb]
       split
       · next hle =>
-        have h256 : numSlots.toNat ≤ 256 := hle
-        rw [ByteArray.size_extract, regsZeros_size]; omega
+        have h2048 : numSlots.toNat * 8 ≤ 2048 := Nat.mul_le_mul_right 8 hle
+        rw [ByteArray.size_extract, regsZeros_size, Nat.min_eq_left h2048, Nat.sub_zero]
       · next hgt =>
-        have h256 : ¬ numSlots.toNat ≤ 256 := hgt
-        exact (regsZerosLoop_spec (numSlots.toNat * 8) regsZeros
-          (by rw [regsZeros_size]; decide) (by rw [regsZeros_size]; omega) regsZeros_zero).1
+        have h2048 : regsZeros.size ≤ numSlots.toNat * 8 :=
+          regsZeros_size ▸ Nat.mul_le_mul_right 8 (Nat.le_of_not_ge hgt)
+        exact (regsZerosLoop_spec (numSlots.toNat * 8) regsZeros hrzPos h2048 regsZeros_zero).1
   · intro i hi hi'
     have hzero : (zeroBytes (numSlots.toNat * 8))[i] = 0 := Array.getElem_replicate ..
     rw [hzero]
     unfold initRegs at hi ⊢
     by_cases hn0 : numSlots = 0
-    · subst hn0; simp at hi
+    · subst hn0; exact absurd hi (Nat.not_lt_zero _)
     · have hbeq : (numSlots == 0) = false := beq_false_of_ne hn0
       simp only [hbeq, Bool.false_eq_true, ↓reduceIte, hnb] at hi ⊢
       by_cases hle : numSlots ≤ 256
-      · have h256 : numSlots.toNat ≤ 256 := hle
-        simp only [hle, ↓reduceIte] at hi ⊢
+      · simp only [hle, ↓reduceIte] at hi ⊢
         rw [ByteArray.getElem_extract]
-        exact regsZeros_zero _ (by rw [regsZeros_size] at *; omega)
-      · have h256 : ¬ numSlots.toNat ≤ 256 := hle
-        simp only [hle, ↓reduceIte] at hi ⊢
-        exact (regsZerosLoop_spec (numSlots.toNat * 8) regsZeros
-          (by rw [regsZeros_size]; decide) (by rw [regsZeros_size]; omega) regsZeros_zero).2 i hi
+        have h2048 : numSlots.toNat * 8 ≤ regsZeros.size :=
+          regsZeros_size.symm ▸ Nat.mul_le_mul_right 8 hle
+        have hilt : i < numSlots.toNat * 8 := by
+          rw [ByteArray.size_extract, Nat.min_eq_left h2048, Nat.sub_zero] at hi; exact hi
+        have hidx : 0 + i < regsZeros.size := by
+          rw [Nat.zero_add]; exact Nat.lt_of_lt_of_le hilt h2048
+        exact regsZeros_zero _ hidx
+      · simp only [hle, ↓reduceIte] at hi ⊢
+        have h2048 : regsZeros.size ≤ numSlots.toNat * 8 :=
+          regsZeros_size ▸ Nat.mul_le_mul_right 8 (Nat.le_of_not_ge hle)
+        exact (regsZerosLoop_spec (numSlots.toNat * 8) regsZeros hrzPos h2048 regsZeros_zero).2 i hi
 
 public theorem initRegs_size (numSlots : UInt16) :
     (initRegs numSlots).size = numSlots.toNat * 8 := by
@@ -268,9 +301,9 @@ public theorem initRegs_size (numSlots : UInt16) :
 public theorem initRegs_lt_usize (numSlots : UInt16) :
     (initRegs numSlots).size < USize.size := by
   rw [initRegs_size]
-  have hlt : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
-  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-  omega
+  exact lt_usize_of_lt32
+    (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right numSlots.toBitVec.isLt (by decide))
+      (by decide))
 
 public theorem initSpill_size (numSlots : UInt16) :
     (initSpill numSlots).size = numSlots.toNat * 8 :=
@@ -294,40 +327,61 @@ public theorem u16_sub_one_toNat {a : UInt16} (h : a ≠ 0) :
   have h1 : (1 : UInt16).toNat = 1 := rfl
   rw [UInt16.toNat_sub_of_le a 1 (by simpa [UInt16.le_iff_toNat_le, h1] using hpos), h1]
 
+public theorem u16_pos_of_bne0 {rem : UInt16} (hrem : ¬ (rem == 0) = true) :
+    0 < rem.toNat :=
+  Nat.pos_of_ne_zero fun h0 => hrem (beq_iff_eq.mpr (UInt16.toNat.inj h0))
+
+public theorem u16_ne_of_bne0 {rem : UInt16} (hrem : ¬ (rem == 0) = true) : rem ≠ 0 :=
+  fun h => hrem (beq_iff_eq.mpr h)
+
+public theorem u16_i_lt_of_hir {i rem count : UInt16}
+    (hir : i.toNat + rem.toNat = count.toNat) (hpos : 0 < rem.toNat) :
+    i.toNat < count.toNat :=
+  hir ▸ Nat.lt_add_of_pos_right hpos
+
+public theorem slice_slotOk_at {hi : ByteArray} {base count i : UInt16}
+    (h : SliceOk hi base count) (hlt : i.toNat < count.toNat) :
+    SlotOk hi (base + i) := by
+  have hsum : base.toNat + i.toNat < 65536 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) h.1
+  unfold SlotOk
+  rw [u16_add_toNat hsum]
+  exact h.2 i.toNat hlt
+
+public theorem u16_step_hir {i rem count : UInt16}
+    (hir : i.toNat + rem.toNat = count.toNat) (hrem : ¬ (rem == 0) = true) :
+    (i + 1).toNat + (rem - 1).toNat = count.toNat := by
+  have hne := u16_ne_of_bne0 hrem
+  have hpos := u16_pos_of_bne0 hrem
+  have hlt := u16_i_lt_of_hir hir hpos
+  have hi1 : (i + 1).toNat = i.toNat + 1 :=
+    u16_add_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt) count.toBitVec.isLt)
+  rw [hi1, u16_sub_one_toNat hne, Nat.add_assoc, Nat.add_comm 1 (rem.toNat - 1),
+    Nat.sub_add_cancel hpos, hir]
+
+private theorem u16_sub_one_lt {rem : UInt16} (hrem : ¬ (rem == 0) = true) :
+    (rem - 1).toNat < rem.toNat := by
+  rw [u16_sub_one_toNat (u16_ne_of_bne0 hrem)]
+  exact Nat.sub_lt (u16_pos_of_bne0 hrem) (by decide)
+
+public theorem sliceOk_of_size_eq {hi hi' : ByteArray} {base count : UInt16}
+    (h : SliceOk hi base count) (hsz : hi'.size = hi.size) : SliceOk hi' base count :=
+  ⟨h.1, fun j hj => hsz.symm ▸ h.2 j hj⟩
+
 @[expose] public def readSliceAux (hi : ByteArray) (base count i rem : UInt16)
     (h : SliceOk hi base count) (hsz : hi.size < USize.size)
     (hir : i.toNat + rem.toNat = count.toNat) : List UInt64 :=
   if hrem : rem == 0 then []
   else
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hlt : i.toNat < count.toNat := by
-      have : 0 < rem.toNat := Nat.pos_of_ne_zero (fun h0 => hne (by
-        apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0))
-      omega
-    have hsum : base.toNat + i.toNat < 65536 := by have := h.1; omega
-    have hslot : SlotOk hi (base + i) := by
-      unfold SlotOk
-      rw [u16_add_toNat hsum]
-      exact h.2 i.toNat hlt
-    let v := slotGet hi (base + i) hslot hsz
-    have h1 : (1 : UInt16).toNat = 1 := rfl
-    have hi1 : (i + 1).toNat = i.toNat + 1 := by
-      have h1 : (1 : UInt16).toNat = 1 := rfl
-      have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-      exact u16_add_toNat (by omega)
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-    v :: readSliceAux hi base count (i + 1) (rem - 1) h hsz (by omega)
+    let v := slotGet hi (base + i) (slice_slotOk_at h (u16_i_lt_of_hir hir (u16_pos_of_bne0 hrem)))
+      hsz
+    v :: readSliceAux hi base count (i + 1) (rem - 1) h hsz (u16_step_hir hir hrem)
 termination_by rem.toNat
-decreasing_by
-  have : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-  have _ : 0 < rem.toNat := Nat.pos_of_ne_zero (fun h0 => hne (by
-    apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0))
-  omega
+decreasing_by exact u16_sub_one_lt hrem
 
 /-- Read `count` consecutive slots starting at `base` into a `List UInt64`. -/
 @[expose, noinline] public def readSlice (hi : ByteArray) (base count : UInt16)
     (h : SliceOk hi base count) (hsz : hi.size < USize.size) : List UInt64 :=
-  readSliceAux hi base count 0 count h hsz (by simp)
+  readSliceAux hi base count 0 count h hsz (Nat.zero_add count.toNat)
 
 @[expose] public def copySliceAux (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count i rem : UInt16)
@@ -336,68 +390,46 @@ decreasing_by
     (hir : i.toNat + rem.toNat = count.toNat) : ByteArray :=
   if hrem : rem == 0 then dstHi
   else
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hlt : i.toNat < count.toNat := by
-      have : 0 < rem.toNat := Nat.pos_of_ne_zero (fun h0 => hne (by
-        apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0))
-      omega
-    have hsumS : srcBase.toNat + i.toNat < 65536 := by have := hsrc.1; omega
-    have hsumD : dstBase.toNat + i.toNat < 65536 := by have := hdst.1; omega
-    have hsSlot : SlotOk srcHi (srcBase + i) := by
-      unfold SlotOk
-      rw [u16_add_toNat hsumS]
-      exact hsrc.2 i.toNat hlt
-    have hdSlot : SlotOk dstHi (dstBase + i) := by
-      unfold SlotOk
-      rw [u16_add_toNat hsumD]
-      exact hdst.2 i.toNat hlt
-    let v := slotGet srcHi (srcBase + i) hsSlot hsrcSz
+    have hlt := u16_i_lt_of_hir hir (u16_pos_of_bne0 hrem)
+    have hdSlot := slice_slotOk_at hdst hlt
+    let v := slotGet srcHi (srcBase + i) (slice_slotOk_at hsrc hlt) hsrcSz
     let dstHi' := slotSet dstHi (dstBase + i) v hdSlot hdstSz
     have hszEq : dstHi'.size = dstHi.size := slotSet_size dstHi (dstBase + i) v hdSlot hdstSz
-    have hdst' : SliceOk dstHi' dstBase count := ⟨hdst.1, fun j hj => by
-      rw [hszEq]; exact hdst.2 j hj⟩
-    have hdstSz' : dstHi'.size < USize.size := by rw [hszEq]; exact hdstSz
-    have h1 : (1 : UInt16).toNat = 1 := rfl
-    have hi1 : (i + 1).toNat = i.toNat + 1 := by
-      have h1 : (1 : UInt16).toNat = 1 := rfl
-      have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-      exact u16_add_toNat (by omega)
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
     copySliceAux srcHi srcBase dstHi' dstBase count (i + 1) (rem - 1)
-      hsrc hdst' hsrcSz hdstSz' (by omega)
+      hsrc (sliceOk_of_size_eq hdst hszEq) hsrcSz (hszEq.symm ▸ hdstSz) (u16_step_hir hir hrem)
 termination_by rem.toNat
-decreasing_by
-  have : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-  have _ : 0 < rem.toNat := Nat.pos_of_ne_zero (fun h0 => hne (by
-    apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0))
-  omega
+decreasing_by exact u16_sub_one_lt hrem
 
 /-- Copy `count` consecutive slots from `srcHi[srcBase..)` to `dstHi[dstBase..)`. -/
 @[expose, noinline] public def copySlice (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
     (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size) : ByteArray :=
-  copySliceAux srcHi srcBase dstHi dstBase count 0 count hsrc hdst hsrcSz hdstSz (by simp)
+  copySliceAux srcHi srcBase dstHi dstBase count 0 count hsrc hdst hsrcSz hdstSz
+    (Nat.zero_add count.toNat)
 
-private theorem copySliceAux_size (srcHi : ByteArray) (srcBase : UInt16)
-    (dstHi : ByteArray) (dstBase count i rem : UInt16)
-    (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat) :
-    (copySliceAux srcHi srcBase dstHi dstBase count i rem
-      hsrc hdst hsrcSz hdstSz hir).size = dstHi.size := by
-  unfold copySliceAux
-  split
-  · rfl
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero (fun h0 => hne (by
-      apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0))
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-    dsimp only
-    exact (copySliceAux_size ..).trans (slotSet_size ..)
-termination_by rem.toNat
-decreasing_by omega
+private theorem copySliceAux_size_nat :
+    ∀ (n : Nat) (srcHi : ByteArray) (srcBase : UInt16)
+      (dstHi : ByteArray) (dstBase count i rem : UInt16)
+      (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
+      (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+      (hir : i.toNat + rem.toNat = count.toNat),
+      rem.toNat = n →
+      (copySliceAux srcHi srcBase dstHi dstBase count i rem
+        hsrc hdst hsrcSz hdstSz hir).size = dstHi.size
+  | 0, srcHi, srcBase, dstHi, dstBase, count, i, rem, hsrc, hdst, hsrcSz, hdstSz, hir, hn => by
+    have hr0 : rem = 0 := UInt16.toNat.inj hn
+    subst hr0
+    rw [copySliceAux]
+    simp only [beq_self_eq_true, ↓reduceDIte]
+  | k + 1, srcHi, srcBase, dstHi, dstBase, count, i, rem, hsrc, hdst, hsrcSz, hdstSz, hir, hn => by
+    have hne : rem ≠ 0 := fun h => by rw [h] at hn; cases hn
+    have hbeq : (rem == 0) = false := beq_false_of_ne hne
+    rw [copySliceAux]
+    simp only [hbeq, Bool.false_eq_true, ↓reduceDIte]
+    have hrem1 : (rem - 1).toNat = k := by rw [u16_sub_one_toNat hne, hn]; rfl
+    exact (copySliceAux_size_nat k srcHi srcBase _ dstBase count (i + 1) (rem - 1)
+      hsrc _ hsrcSz _ _ hrem1).trans (slotSet_size ..)
 
 public theorem copySlice_size (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
@@ -405,19 +437,17 @@ public theorem copySlice_size (srcHi : ByteArray) (srcBase : UInt16)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size) :
     (copySlice srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz).size = dstHi.size := by
   unfold copySlice
-  exact copySliceAux_size ..
+  exact copySliceAux_size_nat count.toNat srcHi srcBase dstHi dstBase count 0 count
+    hsrc hdst hsrcSz hdstSz (Nat.zero_add count.toNat) rfl
 
 /-! ## 5. Fixed-Arity `call` / `ret` Copy Specialization (`0..4` / `0..1`) -/
 
 public theorem slice_slotOk {hi : ByteArray} {base count : UInt16}
     (h : SliceOk hi base count) {k : UInt16} (hk : k.toNat < count.toNat) :
-    SlotOk hi (base + k) := by
-  have hsum : base.toNat + k.toNat < 65536 := by have := h.1; omega
-  unfold SlotOk
-  rw [u16_add_toNat hsum]
-  exact h.2 k.toNat hk
+    SlotOk hi (base + k) :=
+  slice_slotOk_at h hk
 
-@[expose, inline] public def copyAt (srcHi : ByteArray) (srcBase : UInt16)
+@[inline] public def copyAt (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count k : UInt16)
     (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
@@ -432,11 +462,8 @@ public theorem copyAt_sliceOk {srcHi : ByteArray} {srcBase : UInt16}
     {hsrcSz : srcHi.size < USize.size} {hdstSz : dstHi.size < USize.size}
     {hk : k.toNat < count.toNat} :
     SliceOk (copyAt srcHi srcBase dstHi dstBase count k hsrc hdst hsrcSz hdstSz hk)
-      dstBase count := by
-  refine ⟨hdst.1, fun j hj => ?_⟩
-  unfold copyAt
-  rw [slotSet_size]
-  exact hdst.2 j hj
+      dstBase count :=
+  sliceOk_of_size_eq hdst (by unfold copyAt; exact slotSet_size ..)
 
 public theorem copyAt_lt_usize {srcHi : ByteArray} {srcBase : UInt16}
     {dstHi : ByteArray} {dstBase count k : UInt16}
@@ -449,23 +476,27 @@ public theorem copyAt_lt_usize {srcHi : ByteArray} {srcBase : UInt16}
   rw [slotSet_size]
   exact hdstSz
 
+private theorem mul8_add_lt_usize {a b : Nat} (h : a + b < 65536) :
+    a * 8 + b * 8 < 2 ^ System.Platform.numBits := by
+  rw [← Nat.add_mul]
+  exact lt_usize_of_lt32 (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right h (by decide))
+    (by decide))
+
 public theorem slotOff_add_eq {base k : UInt16} (hsum : base.toNat + k.toNat < 65536) :
     slotOff (base + k) = slotOff base + slotOff k := by
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
   apply USize.toNat.inj
   rw [slotOff_toNat, u16_add_toNat hsum, USize.toNat_add, slotOff_toNat, slotOff_toNat,
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+    Nat.mod_eq_of_lt (mul8_add_lt_usize hsum), Nat.add_mul]
 
 public theorem slotOff_add_mul8 {base : UInt16} {k : Nat} (hsum : base.toNat + k < 65536) :
     (slotOff base + USize.ofNat (k * 8)).toNat = (base.toNat + k) * 8 := by
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hk_lt : k < 65536 := Nat.lt_of_le_of_lt (Nat.le_add_left k base.toNat) hsum
+  have hk8_lt : k * 8 < 2 ^ System.Platform.numBits :=
+    lt_usize_of_lt32 (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hk_lt (by decide))
+      (by decide))
   have hk8 : (USize.ofNat (k * 8)).toNat = k * 8 := by
-    change (k * 8) % USize.size = k * 8
-    exact Nat.mod_eq_of_lt
-      (by simpa [USize.size] using (by omega : k * 8 < 2 ^ System.Platform.numBits))
-  rw [USize.toNat_add, slotOff_toNat, hk8, Nat.mod_eq_of_lt (by omega)]
-  omega
+    rw [USize.toNat_ofNat', Nat.mod_eq_of_lt hk8_lt]
+  rw [USize.toNat_add, slotOff_toNat, hk8, Nat.mod_eq_of_lt (mul8_add_lt_usize hsum), Nat.add_mul]
 
 public theorem copyAt_eq_st8_ld8 {srcHi : ByteArray} {srcBase : UInt16}
     {dstHi : ByteArray} {dstBase count k : UInt16}
@@ -476,7 +507,7 @@ public theorem copyAt_eq_st8_ld8 {srcHi : ByteArray} {srcBase : UInt16}
     (hs : sOff.toNat + 7 < srcHi.size) (hd : dOff.toNat + 7 < dstHi.size) :
     st8 dstHi dOff (ld8 srcHi sOff hs hsrcSz) hd hdstSz =
       copyAt srcHi srcBase dstHi dstBase count k hsrc hdst hsrcSz hdstSz hk := by
-  subst hsOff; subst hdOff; rfl
+  unfold copyAt slotSet slotGet; subst hsOff; subst hdOff; rfl
 
 @[expose, always_inline] public def copyWordU (srcHi : ByteArray) (sOff : USize)
     (dstHi : ByteArray) (dOff : USize)
@@ -505,163 +536,184 @@ public theorem copyWordU_sliceOk {srcHi : ByteArray} {sOff : USize}
     {hsrcSz : srcHi.size < USize.size} {hdstSz : dstHi.size < USize.size}
     (hdst : SliceOk dstHi dstBase count) :
     SliceOk (copyWordU srcHi sOff dstHi dOff hs hd hsrcSz hdstSz) dstBase count :=
-  ⟨hdst.1, fun j hj => by rw [copyWordU_size]; exact hdst.2 j hj⟩
+  sliceOk_of_size_eq hdst copyWordU_size
 
 public theorem usize_add8_toNat {off sz : Nat} {u : USize}
     (hu : u.toNat = off) (hsz : sz < USize.size) (hbound : off + 8 ≤ sz) :
     (u + 8).toNat = off + 8 := by
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have hsz' : sz < 2 ^ System.Platform.numBits := by simpa [USize.size] using hsz
   have h8 : (8 : USize).toNat = 8 := by
-    change 8 % USize.size = 8
-    exact Nat.mod_eq_of_lt
-      (by simpa [USize.size] using (by omega : 8 < 2 ^ System.Platform.numBits))
-  rw [USize.toNat_add, hu, h8, Nat.mod_eq_of_lt (by omega)]
+    change (USize.ofNat 8).toNat = 8
+    rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (lt_usize_of_lt32 (by decide))]
+  rw [USize.toNat_add, hu, h8, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hbound hsz)]
 
 public theorem usize_sub1_toNat {u : USize} (hne : u ≠ 0) :
     (u - 1).toNat = u.toNat - 1 := by
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
   have h1 : (1 : USize).toNat = 1 := by
-    change 1 % USize.size = 1
-    exact Nat.mod_eq_of_lt
-      (by simpa [USize.size] using (by omega : 1 < 2 ^ System.Platform.numBits))
-  have hpos : 0 < u.toNat := Nat.pos_of_ne_zero fun h0 => hne (USize.toNat.inj (by simpa using h0))
-  have hle : (1 : USize) ≤ u := by rw [USize.le_iff_toNat_le, h1]; omega
+    change (USize.ofNat 1).toNat = 1
+    rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (lt_usize_of_lt32 (by decide))]
+  have hpos : 0 < u.toNat := Nat.pos_of_ne_zero fun h0 => hne (USize.toNat.inj h0)
+  have hle : (1 : USize) ≤ u := by rw [USize.le_iff_toNat_le, h1]; exact hpos
   rw [USize.toNat_sub_of_le u 1 hle, h1]
+
+private theorem usize_ne_of_bne0 {u : USize} (h : ¬ (u == 0) = true) : u ≠ 0 :=
+  fun heq => h (beq_iff_eq.mpr heq)
+
+private theorem usize_pos_of_bne0 {u : USize} (h : ¬ (u == 0) = true) : 0 < u.toNat :=
+  Nat.pos_of_ne_zero fun h0 => h (beq_iff_eq.mpr (USize.toNat.inj h0))
+
+private theorem usize_sub1_lt {u : USize} (h : ¬ (u == 0) = true) : (u - 1).toNat < u.toNat := by
+  rw [usize_sub1_toNat (usize_ne_of_bne0 h)]
+  exact Nat.sub_lt (usize_pos_of_bne0 h) (by decide)
+
+private theorem off_step_bound {off rem : USize} {sz sz' : Nat}
+    (hrem : ¬ (rem == 0) = true)
+    (hsz : sz < USize.size) (hsz' : sz' = sz)
+    (h : ∀ j : Nat, j < rem.toNat → off.toNat + j * 8 + 7 < sz) :
+    ∀ j : Nat, j < (rem - 1).toNat → (off + 8).toNat + j * 8 + 7 < sz' := by
+  have hpos := usize_pos_of_bne0 hrem
+  have h0 : off.toNat + 7 < sz := by simpa using h 0 hpos
+  have h8 : (off + 8).toNat = off.toNat + 8 := usize_add8_toNat rfl hsz (Nat.succ_le_of_lt h0)
+  intro j hj
+  rw [usize_sub1_toNat (usize_ne_of_bne0 hrem)] at hj
+  have hj1 : j + 1 < rem.toNat := Nat.add_lt_of_lt_sub hj
+  rw [h8, hsz', Nat.add_assoc off.toNat 8 (j * 8), Nat.add_comm 8 (j * 8), ← Nat.succ_mul]
+  exact h (j + 1) hj1
 
 /-- `USize`-offset loop copying `rem` consecutive 8-byte slots from `srcHi[sOff..)` to
 `dstHi[dOff..)` (`0` per-iteration `UInt16` widening or `<<< 3` shifts). -/
-@[expose] public def copySliceUAux (srcHi dstHi : ByteArray) (sOff dOff rem : USize)
+public def copySliceUAux (srcHi dstHi : ByteArray) (sOff dOff rem : USize)
     (hs : ∀ j : Nat, j < rem.toNat → sOff.toNat + j * 8 + 7 < srcHi.size)
     (hd : ∀ j : Nat, j < rem.toNat → dOff.toNat + j * 8 + 7 < dstHi.size)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size) : ByteArray :=
   if hrem : rem == 0 then dstHi
   else
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hpos : 0 < rem.toNat :=
-      Nat.pos_of_ne_zero fun h0 => hne (USize.toNat.inj (by simpa using h0))
-    have hs0 : sOff.toNat + 7 < srcHi.size := by simpa using hs 0 hpos
-    have hd0 : dOff.toNat + 7 < dstHi.size := by simpa using hd 0 hpos
+    have hpos := usize_pos_of_bne0 hrem
+    have hs0 : sOff.toNat + 7 < srcHi.size := Nat.add_zero sOff.toNat ▸ hs 0 hpos
+    have hd0 : dOff.toNat + 7 < dstHi.size := Nat.add_zero dOff.toNat ▸ hd 0 hpos
     let dstHi' := copyWordU srcHi sOff dstHi dOff hs0 hd0 hsrcSz hdstSz
     have hsz' : dstHi'.size = dstHi.size := copyWordU_size
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := usize_sub1_toNat hne
-    have hs8 : (sOff + 8).toNat = sOff.toNat + 8 := usize_add8_toNat rfl hsrcSz (by omega)
-    have hd8 : (dOff + 8).toNat = dOff.toNat + 8 := usize_add8_toNat rfl hdstSz (by omega)
     copySliceUAux srcHi dstHi' (sOff + 8) (dOff + 8) (rem - 1)
-      (fun j hj => by rw [hs8]; have := hs (j + 1) (by omega); omega)
-      (fun j hj => by rw [hd8, hsz']; have := hd (j + 1) (by omega); omega)
+      (off_step_bound hrem hsrcSz rfl hs)
+      (off_step_bound hrem hdstSz hsz' hd)
       hsrcSz (hsz' ▸ hdstSz)
 termination_by rem.toNat
-decreasing_by omega
+decreasing_by exact usize_sub1_lt hrem
+
+private theorem slice_to_usize_bound {hi : ByteArray} {base count : UInt16}
+    (h : SliceOk hi base count) :
+    ∀ j : Nat, j < count.toUSize.toNat → (slotOff base).toNat + j * 8 + 7 < hi.size := by
+  intro j hj
+  rw [UInt16.toNat_toUSize] at hj
+  rw [slotOff_toNat, ← Nat.add_mul]
+  exact h.2 j hj
 
 /-- Fast `USize`-offset slice copy (fallback for `count > 6` on `call` or `count > 2` on `ret`). -/
-@[expose, noinline] public def copySliceU (srcHi : ByteArray) (srcBase : UInt16)
+@[noinline] public def copySliceU (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
     (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size) : ByteArray :=
   copySliceUAux srcHi dstHi (slotOff srcBase) (slotOff dstBase) count.toUSize
-    (fun j hj => by
-      rw [slotOff_toNat]
-      have := hsrc.2 j (by simpa [UInt16.toNat_toUSize] using hj)
-      omega)
-    (fun j hj => by
-      rw [slotOff_toNat]
-      have := hdst.2 j (by simpa [UInt16.toNat_toUSize] using hj)
-      omega)
-    hsrcSz hdstSz
+    (slice_to_usize_bound hsrc) (slice_to_usize_bound hdst) hsrcSz hdstSz
 
-private theorem copySliceUAux_eq_copySliceAux (srcHi : ByteArray) (srcBase : UInt16)
-    (dstHi : ByteArray) (dstBase count i rem : UInt16)
-    (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
-    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat)
-    (sOff dOff : USize)
-    (hsOff : sOff.toNat = (srcBase.toNat + i.toNat) * 8)
-    (hdOff : dOff.toNat = (dstBase.toNat + i.toNat) * 8)
-    (hs : ∀ j : Nat, j < rem.toUSize.toNat → sOff.toNat + j * 8 + 7 < srcHi.size)
-    (hd : ∀ j : Nat, j < rem.toUSize.toNat → dOff.toNat + j * 8 + 7 < dstHi.size) :
-    copySliceUAux srcHi dstHi sOff dOff rem.toUSize hs hd hsrcSz hdstSz =
-      copySliceAux srcHi srcBase dstHi dstBase count i rem hsrc hdst hsrcSz hdstSz hir := by
-  unfold copySliceUAux copySliceAux
-  by_cases h0 : rem = 0
-  · subst h0
-    simp only [beq_self_eq_true, ↓reduceDIte]
+private theorem copySliceUAux_congr {srcHi d1 d2 : ByteArray} {sOff dOff r1 r2 : USize}
+    (hdEq : d1 = d2) (hrEq : r1 = r2)
+    (hs1 : ∀ j, j < r1.toNat → sOff.toNat + j * 8 + 7 < srcHi.size)
+    (hs2 : ∀ j, j < r2.toNat → sOff.toNat + j * 8 + 7 < srcHi.size)
+    (hd1 : ∀ j, j < r1.toNat → dOff.toNat + j * 8 + 7 < d1.size)
+    (hd2 : ∀ j, j < r2.toNat → dOff.toNat + j * 8 + 7 < d2.size)
+    (hsrcSz : srcHi.size < USize.size) (hz1 : d1.size < USize.size) (hz2 : d2.size < USize.size) :
+    copySliceUAux srcHi d1 sOff dOff r1 hs1 hd1 hsrcSz hz1 =
+    copySliceUAux srcHi d2 sOff dOff r2 hs2 hd2 hsrcSz hz2 := by
+  subst hdEq; subst hrEq; rfl
+
+private theorem copySliceUAux_eq_copySliceAux_nat :
+    ∀ (n : Nat) (srcHi : ByteArray) (srcBase : UInt16)
+      (dstHi : ByteArray) (dstBase count i rem : UInt16)
+      (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
+      (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+      (hir : i.toNat + rem.toNat = count.toNat)
+      (sOff dOff : USize),
+      sOff.toNat = (srcBase.toNat + i.toNat) * 8 →
+      dOff.toNat = (dstBase.toNat + i.toNat) * 8 →
+      ∀ (hs : ∀ j : Nat, j < rem.toUSize.toNat → sOff.toNat + j * 8 + 7 < srcHi.size)
+        (hd : ∀ j : Nat, j < rem.toUSize.toNat → dOff.toNat + j * 8 + 7 < dstHi.size),
+      rem.toNat = n →
+      copySliceUAux srcHi dstHi sOff dOff rem.toUSize hs hd hsrcSz hdstSz =
+        copySliceAux srcHi srcBase dstHi dstBase count i rem hsrc hdst hsrcSz hdstSz hir
+  | 0, srcHi, srcBase, dstHi, dstBase, count, i, rem, hsrc, hdst, hsrcSz, hdstSz, hir,
+      sOff, dOff, _, _, hs, hd, hn => by
+    have hr0 : rem = 0 := UInt16.toNat.inj hn
+    subst hr0
+    rw [copySliceUAux, copySliceAux]
     have h0u : ((0 : UInt16).toUSize == 0) = true := by decide
-    simp only [h0u, ↓reduceDIte]
-  · have hb : (rem == 0) = false := beq_false_of_ne h0
-    have hneU : rem.toUSize ≠ 0 := fun h => h0 (by
-      apply UInt16.toNat.inj
-      have := congrArg USize.toNat h
-      simpa [UInt16.toNat_toUSize] using this)
+    simp only [beq_self_eq_true, h0u, ↓reduceDIte]
+  | k + 1, srcHi, srcBase, dstHi, dstBase, count, i, rem, hsrc, hdst, hsrcSz, hdstSz, hir,
+      sOff, dOff, hsOff, hdOff, hs, hd, hn => by
+    have h0 : rem ≠ 0 := fun h => by rw [h] at hn; cases hn
+    have hb : (rem == 0) = false := beq_false_of_ne h0
+    have hneU : rem.toUSize ≠ 0 := fun h => h0 (UInt16.toNat.inj (by
+      have := congrArg USize.toNat h; simpa [UInt16.toNat_toUSize] using this))
     have hbU : (rem.toUSize == 0) = false := beq_false_of_ne hneU
-    simp only [hb, hbU, Bool.false_eq_true, ↓reduceDIte]
-    have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun hz => h0 (UInt16.toNat.inj hz)
-    have hsumS : srcBase.toNat + i.toNat < 65536 := by have := hsrc.1; omega
-    have hsumD : dstBase.toNat + i.toNat < 65536 := by have := hdst.1; omega
-    have hsOffEq : sOff = slotOff (srcBase + i) := by
-      apply USize.toNat.inj; rw [hsOff, slotOff_toNat, u16_add_toNat hsumS]
-    have hdOffEq : dOff = slotOff (dstBase + i) := by
-      apply USize.toNat.inj; rw [hdOff, slotOff_toNat, u16_add_toNat hsumD]
+    have hpos : 0 < rem.toNat := hn ▸ Nat.zero_lt_succ k
+    have hposU : 0 < rem.toUSize.toNat := UInt16.toNat_toUSize rem ▸ hpos
+    have hlt : i.toNat < count.toNat := u16_i_lt_of_hir hir hpos
+    have hsumS : srcBase.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hsrc.1
+    have hsumD : dstBase.toNat + i.toNat < 65536 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hlt _) hdst.1
+    have hsOffEq : sOff = slotOff (srcBase + i) :=
+      USize.toNat.inj (by rw [hsOff, slotOff_toNat, u16_add_toNat hsumS])
+    have hdOffEq : dOff = slotOff (dstBase + i) :=
+      USize.toNat.inj (by rw [hdOff, slotOff_toNat, u16_add_toNat hsumD])
+    have hs0 : sOff.toNat + 7 < srcHi.size := Nat.add_zero sOff.toNat ▸ hs 0 hposU
+    have hd0 : dOff.toNat + 7 < dstHi.size := Nat.add_zero dOff.toNat ▸ hd 0 hposU
     have hstepEq :
-        copyWordU srcHi sOff dstHi dOff
-          (by simpa using hs 0 (by simpa [UInt16.toNat_toUSize] using hpos))
-          (by simpa using hd 0 (by simpa [UInt16.toNat_toUSize] using hpos)) hsrcSz hdstSz =
+        copyWordU srcHi sOff dstHi dOff hs0 hd0 hsrcSz hdstSz =
         slotSet dstHi (dstBase + i)
-          (slotGet srcHi (srcBase + i)
-            (by unfold SlotOk; rw [u16_add_toNat hsumS]; exact hsrc.2 i.toNat (by omega)) hsrcSz)
-          (by unfold SlotOk; rw [u16_add_toNat hsumD]; exact hdst.2 i.toNat (by omega)) hdstSz := by
+          (slotGet srcHi (srcBase + i) (slice_slotOk_at hsrc hlt) hsrcSz)
+          (slice_slotOk_at hdst hlt) hdstSz := by
       unfold copyWordU slotSet slotGet
-      exact copyAt_eq_st8_ld8 (count := count) (hsrc := hsrc) (hdst := hdst)
-        (hk := by omega) hsOffEq hdOffEq _ _
-    have hremEq : rem.toUSize - 1 = (rem - 1).toUSize := by
-      apply USize.toNat.inj
-      rw [usize_sub1_toNat hneU, UInt16.toNat_toUSize, UInt16.toNat_toUSize, u16_sub_one_toNat h0]
-    have hi1 : (i + 1).toNat = i.toNat + 1 := by
-      have h1 : (1 : UInt16).toNat = 1 := rfl
-      have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-      exact u16_add_toNat (by omega)
-    have hrem_pos : 0 < rem.toNat := hpos
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat h0
+      subst hsOffEq; subst hdOffEq; rfl
+    have hremEq : rem.toUSize - 1 = (rem - 1).toUSize := USize.toNat.inj (by
+      rw [usize_sub1_toNat hneU, UInt16.toNat_toUSize, UInt16.toNat_toUSize, u16_sub_one_toNat h0])
+    have hi1 : (i + 1).toNat = i.toNat + 1 :=
+      u16_add_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt) count.toBitVec.isLt)
+    have hrem1 : (rem - 1).toNat = k := by rw [u16_sub_one_toNat h0, hn]; rfl
     have hs8 : (sOff + 8).toNat = (srcBase.toNat + (i + 1).toNat) * 8 := by
-      have hs0 := hs 0 (by simpa [UInt16.toNat_toUSize] using hpos)
-      rw [usize_add8_toNat hsOff hsrcSz (by omega), hi1]; omega
+      rw [usize_add8_toNat hsOff hsrcSz (Nat.succ_le_of_lt (hsOff ▸ hs0)), hi1,
+        ← Nat.add_assoc, Nat.succ_mul]
     have hd8 : (dOff + 8).toNat = (dstBase.toNat + (i + 1).toNat) * 8 := by
-      have hd0 := hd 0 (by simpa [UInt16.toNat_toUSize] using hpos)
-      rw [usize_add8_toNat hdOff hdstSz (by omega), hi1]; omega
-    have hcongr : ∀ (d1 d2 : ByteArray) (hdEq : d1 = d2) (r1 r2 : USize) (hrEq : r1 = r2)
-        (hs1 : ∀ j, j < r1.toNat → (sOff + 8).toNat + j * 8 + 7 < srcHi.size)
-        (hs2 : ∀ j, j < r2.toNat → (sOff + 8).toNat + j * 8 + 7 < srcHi.size)
-        (hd1 : ∀ j, j < r1.toNat → (dOff + 8).toNat + j * 8 + 7 < d1.size)
-        (hd2 : ∀ j, j < r2.toNat → (dOff + 8).toNat + j * 8 + 7 < d2.size)
-        (hz1 : d1.size < USize.size) (hz2 : d2.size < USize.size),
-        copySliceUAux srcHi d1 (sOff + 8) (dOff + 8) r1 hs1 hd1 hsrcSz hz1 =
-        copySliceUAux srcHi d2 (sOff + 8) (dOff + 8) r2 hs2 hd2 hsrcSz hz2 := by
-      intro d1 d2 hdEq r1 r2 hrEq _ _ _ _ _ _; subst hdEq; subst hrEq; rfl
-    have hih := copySliceUAux_eq_copySliceAux srcHi srcBase
-      (slotSet dstHi (dstBase + i)
-        (slotGet srcHi (srcBase + i)
-            (by unfold SlotOk; rw [u16_add_toNat hsumS]; exact hsrc.2 i.toNat (by omega)) hsrcSz)
-        (by unfold SlotOk; rw [u16_add_toNat hsumD]; exact hdst.2 i.toNat (by omega)) hdstSz)
-      dstBase count (i + 1) (rem - 1) hsrc
-      ⟨hdst.1, fun j hj => by rw [slotSet_size]; exact hdst.2 j hj⟩
-      hsrcSz (by rw [slotSet_size]; exact hdstSz)
-      (by omega)
-      (sOff + 8) (dOff + 8) hs8 hd8
-      (fun j hj => by
-        rw [hs8, hi1]
-        have := hsrc.2 (i.toNat + 1 + j)
-          (by rw [UInt16.toNat_toUSize, u16_sub_one_toNat h0] at hj; omega)
-        omega)
-      (fun j hj => by
-        rw [hd8, hi1, slotSet_size]
-        have := hdst.2 (i.toNat + 1 + j)
-          (by rw [UInt16.toNat_toUSize, u16_sub_one_toNat h0] at hj; omega)
-        omega)
-    exact (hcongr _ _ hstepEq _ _ hremEq _ _ _ _ _ _).trans hih
-termination_by rem.toNat
-decreasing_by
-  have : 0 < rem.toNat := Nat.pos_of_ne_zero fun hz => h0 (UInt16.toNat.inj hz)
-  rw [u16_sub_one_toNat h0]; omega
+      rw [usize_add8_toNat hdOff hdstSz (Nat.succ_le_of_lt (hdOff ▸ hd0)), hi1,
+        ← Nat.add_assoc, Nat.succ_mul]
+    rw [copySliceUAux, copySliceAux]
+    simp only [hb, hbU, Bool.false_eq_true, ↓reduceDIte]
+    have hdst'Sz : (slotSet dstHi (dstBase + i)
+        (slotGet srcHi (srcBase + i) (slice_slotOk_at hsrc hlt) hsrcSz)
+        (slice_slotOk_at hdst hlt) hdstSz).size = dstHi.size := slotSet_size ..
+    have hsNext : ∀ j : Nat, j < (rem - 1).toUSize.toNat →
+        (sOff + 8).toNat + j * 8 + 7 < srcHi.size := by
+      intro j hj
+      rw [UInt16.toNat_toUSize, hrem1] at hj
+      rw [hs8, hi1, ← Nat.add_mul, Nat.add_assoc]
+      have hjc : i.toNat + 1 + j < count.toNat := by
+        rw [← hir, hn, Nat.add_assoc, Nat.add_comm 1 j]
+        exact Nat.add_lt_add_left (Nat.succ_lt_succ hj) i.toNat
+      exact hsrc.2 (i.toNat + 1 + j) hjc
+    have hdNext : ∀ j : Nat, j < (rem - 1).toUSize.toNat →
+        (dOff + 8).toNat + j * 8 + 7 < (slotSet dstHi (dstBase + i)
+          (slotGet srcHi (srcBase + i) (slice_slotOk_at hsrc hlt) hsrcSz)
+          (slice_slotOk_at hdst hlt) hdstSz).size := by
+      intro j hj
+      rw [UInt16.toNat_toUSize, hrem1] at hj
+      rw [hd8, hi1, hdst'Sz, ← Nat.add_mul, Nat.add_assoc]
+      have hjc : i.toNat + 1 + j < count.toNat := by
+        rw [← hir, hn, Nat.add_assoc, Nat.add_comm 1 j]
+        exact Nat.add_lt_add_left (Nat.succ_lt_succ hj) i.toNat
+      exact hdst.2 (i.toNat + 1 + j) hjc
+    have hih := copySliceUAux_eq_copySliceAux_nat k srcHi srcBase _ dstBase count (i + 1) (rem - 1)
+      hsrc (sliceOk_of_size_eq hdst hdst'Sz) hsrcSz (hdst'Sz.symm ▸ hdstSz)
+      (u16_step_hir hir (by simp [hb])) (sOff + 8) (dOff + 8) hs8 hd8 hsNext hdNext hrem1
+    exact (copySliceUAux_congr hstepEq hremEq _ hsNext _ hdNext hsrcSz _ _).trans hih
 
 public theorem copySliceU_eq (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
@@ -670,25 +722,23 @@ public theorem copySliceU_eq (srcHi : ByteArray) (srcBase : UInt16)
     copySliceU srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz =
       copySlice srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz := by
   unfold copySliceU copySlice
-  exact copySliceUAux_eq_copySliceAux srcHi srcBase dstHi dstBase count 0 count
-    hsrc hdst hsrcSz hdstSz (by simp) (slotOff srcBase) (slotOff dstBase)
-    (by simp [slotOff_toNat]) (by simp [slotOff_toNat]) _ _
+  exact copySliceUAux_eq_copySliceAux_nat count.toNat srcHi srcBase dstHi dstBase count 0 count
+    hsrc hdst hsrcSz hdstSz (Nat.zero_add count.toNat) (slotOff srcBase) (slotOff dstBase)
+    (by simp [slotOff_toNat]) (by simp [slotOff_toNat]) _ _ rfl
 
 public theorem copyWordU_step_ok {hi : ByteArray} {base count : UInt16} {k : Nat}
     (h : SliceOk hi base count) (hk : k < count.toNat) :
     (slotOff base + USize.ofNat (k * 8)).toNat + 7 < hi.size := by
-  have hsum : base.toNat + k < 65536 := by have := h.1; omega
+  have hsum : base.toNat + k < 65536 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) h.1
   rw [slotOff_add_mul8 hsum]
   exact h.2 k hk
 
 public theorem copyWordU_off_ok {hi : ByteArray} {base count : UInt16} {k : Nat} {d : USize}
     (h : SliceOk hi base count) (hk : k < count.toNat) (hd : d.toNat = k * 8) :
     (slotOff base + d).toNat + 7 < hi.size := by
-  have hsum : base.toNat + k < 65536 := by have := h.1; omega
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  rw [USize.toNat_add, slotOff_toNat, hd, Nat.mod_eq_of_lt (by omega)]
-  have := h.2 k hk
-  omega
+  have hsum : base.toNat + k < 65536 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) h.1
+  rw [USize.toNat_add, slotOff_toNat, hd, Nat.mod_eq_of_lt (mul8_add_lt_usize hsum), ← Nat.add_mul]
+  exact h.2 k hk
 
 public theorem copyWordU_off_ok_sz {hi hi0 : ByteArray} {base count : UInt16} {k : Nat} {d : USize}
     (hsz : hi.size = hi0.size) (h : SliceOk hi0 base count) (hk : k < count.toNat)
@@ -698,15 +748,19 @@ public theorem copyWordU_off_ok_sz {hi hi0 : ByteArray} {base count : UInt16} {k
 
 private theorem usize_const_toNat (n : Nat) (hn : n < 65536) :
     (USize.ofNat n).toNat = n := by
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  change n % USize.size = n
-  exact Nat.mod_eq_of_lt (by simpa [USize.size] using (by omega : n < 2 ^ System.Platform.numBits))
+  rw [USize.toNat_ofNat', Nat.mod_eq_of_lt (lt_usize_of_lt32 (Nat.lt_trans hn (by decide)))]
 
 public theorem usize_8_toNat : (8 : USize).toNat = 8 := usize_const_toNat 8 (by decide)
 public theorem usize_16_toNat : (16 : USize).toNat = 16 := usize_const_toNat 16 (by decide)
 public theorem usize_24_toNat : (24 : USize).toNat = 24 := usize_const_toNat 24 (by decide)
 public theorem usize_32_toNat : (32 : USize).toNat = 32 := usize_const_toNat 32 (by decide)
 public theorem usize_40_toNat : (40 : USize).toNat = 40 := usize_const_toNat 40 (by decide)
+
+public theorem slotOff_zero_ok {hi : ByteArray} {base count : UInt16}
+    (h : SliceOk hi base count) (h0 : 0 < count.toNat) :
+    (slotOff base).toNat + 7 < hi.size := by
+  rw [slotOff_toNat]
+  exact Nat.add_zero base.toNat ▸ h.2 0 h0
 
 /-- Fixed-arity `call` arg-copy specialized inline for `count ∈ {2, 3}` (`91.7%` of dynamic calls;
 only 2 direct branches so even ThinLTO cannot form an indirect `jmp *` table with `copySliceU`'s
@@ -720,38 +774,34 @@ LLVM coalesces all destination `cmpl $1` checks into one. -/
     have hc : count = 2 := beq_iff_eq.mp h2
     let sOff := slotOff srcBase
     let dOff := slotOff dstBase
-    let v0 := ld8 srcHi sOff
-      (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide)) hsrcSz
+    let v0 := ld8 srcHi sOff (slotOff_zero_ok hsrc (hc ▸ by decide)) hsrcSz
     let v1 := ld8 srcHi (sOff + 8)
       (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat) hsrcSz
-    let d0 := st8 dstHi dOff v0
-      (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hdstSz
+    let d0 := st8 dstHi dOff v0 (slotOff_zero_ok hdst (hc ▸ by decide)) hdstSz
     have hsz0 : d0.size = dstHi.size := by unfold d0 st8; exact ByteArray.size_usetUInt64LE ..
     st8 d0 (dOff + 8) v1
       (copyWordU_off_ok_sz hsz0 hdst (k := 1) (hc ▸ by decide) usize_8_toNat)
-      (by rw [hsz0]; exact hdstSz)
+      (hsz0.symm ▸ hdstSz)
   else if h3 : count == 3 then
     have hc : count = 3 := beq_iff_eq.mp h3
     let sOff := slotOff srcBase
     let dOff := slotOff dstBase
-    let v0 := ld8 srcHi sOff
-      (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide)) hsrcSz
+    let v0 := ld8 srcHi sOff (slotOff_zero_ok hsrc (hc ▸ by decide)) hsrcSz
     let v1 := ld8 srcHi (sOff + 8)
       (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat) hsrcSz
     let v2 := ld8 srcHi (sOff + 16)
       (copyWordU_off_ok hsrc (k := 2) (hc ▸ by decide) usize_16_toNat) hsrcSz
-    let d0 := st8 dstHi dOff v0
-      (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hdstSz
+    let d0 := st8 dstHi dOff v0 (slotOff_zero_ok hdst (hc ▸ by decide)) hdstSz
     have hsz0 : d0.size = dstHi.size := by unfold d0 st8; exact ByteArray.size_usetUInt64LE ..
     let d1 := st8 d0 (dOff + 8) v1
       (copyWordU_off_ok_sz hsz0 hdst (k := 1) (hc ▸ by decide) usize_8_toNat)
-      (by rw [hsz0]; exact hdstSz)
+      (hsz0.symm ▸ hdstSz)
     have hsz1 : d1.size = dstHi.size := by
       have : d1.size = d0.size := by unfold d1 st8; exact ByteArray.size_usetUInt64LE ..
       exact this.trans hsz0
     st8 d1 (dOff + 16) v2
       (copyWordU_off_ok_sz hsz1 hdst (k := 2) (hc ▸ by decide) usize_16_toNat)
-      (by rw [hsz1]; exact hdstSz)
+      (hsz1.symm ▸ hdstSz)
   else
     copySliceU srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
 
@@ -764,8 +814,8 @@ using `USize` offsets and `copySliceU` fallback. -/
   if h1 : count == 1 then
     have hc : count = 1 := beq_iff_eq.mp h1
     copyWordU srcHi (slotOff srcBase) dstHi (slotOff dstBase)
-      (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-      (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
+      (slotOff_zero_ok hsrc (hc ▸ by decide))
+      (slotOff_zero_ok hdst (hc ▸ by decide)) hsrcSz hdstSz
   else if h0 : count == 0 then dstHi
   else
     copySliceU srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
@@ -775,22 +825,12 @@ private theorem copySliceAux_step (srcHi : ByteArray) (srcBase : UInt16)
     (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
     (hir : i.toNat + rem.toNat = count.toNat) (hne : rem ≠ 0) :
+    have hrem : ¬ (rem == 0) = true := fun h => hne (beq_iff_eq.mp h)
+    let hk : i.toNat < count.toNat := u16_i_lt_of_hir hir (u16_pos_of_bne0 hrem)
+    let d' := copyAt srcHi srcBase dstHi dstBase count i hsrc hdst hsrcSz hdstSz hk
     copySliceAux srcHi srcBase dstHi dstBase count i rem hsrc hdst hsrcSz hdstSz hir =
-      let hk : i.toNat < count.toNat := by
-        have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun h0 => hne (by
-          apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0)
-        omega
-      let d' := copyAt srcHi srcBase dstHi dstBase count i hsrc hdst hsrcSz hdstSz hk
-      have hir' : (i + 1).toNat + (rem - 1).toNat = count.toNat := by
-        have h1 : (1 : UInt16).toNat = 1 := rfl
-        have hcnt : count.toNat < 65536 := count.toBitVec.isLt
-        have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun h0 => hne (by
-          apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0)
-        have hi1 : (i + 1).toNat = i.toNat + 1 := u16_add_toNat (by omega)
-        have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-        omega
       copySliceAux srcHi srcBase d' dstBase count (i + 1) (rem - 1)
-        hsrc copyAt_sliceOk hsrcSz copyAt_lt_usize hir' := by
+        hsrc copyAt_sliceOk hsrcSz copyAt_lt_usize (u16_step_hir hir hrem) := by
   rw [copySliceAux]
   have hbeq : (rem == 0) = false := beq_false_of_ne hne
   simp only [hbeq, Bool.false_eq_true, ↓reduceDIte]
@@ -817,18 +857,16 @@ private theorem copyWordU_eq_copyAt_step {srcHi : ByteArray} {srcBase : UInt16}
     (hs : sOff.toNat + 7 < srcHi.size) (hd : dOff.toNat + 7 < dstHi1.size) :
     copyWordU srcHi sOff dstHi1 dOff hs hd hsrcSz hdstSz1 =
       copyAt srcHi srcBase dstHi2 dstBase count k hsrc hdst2 hsrcSz hdstSz2 hk := by
-  subst hdEq; subst hsOff; subst hdOff; rfl
+  unfold copyWordU copyAt slotSet slotGet; subst hdEq; subst hsOff; subst hdOff; rfl
 
 private theorem slotOff_add_disp_eq {base count k : UInt16} {d : USize}
     (h : base.toNat + count.toNat ≤ 65536) (hk : k.toNat < count.toNat)
     (hd : d.toNat = k.toNat * 8) :
     slotOff base + d = slotOff (base + k) := by
-  have hsum : base.toNat + k.toNat < 65536 := by omega
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hsum : base.toNat + k.toNat < 65536 := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) h
   apply USize.toNat.inj
-  rw [USize.toNat_add, slotOff_toNat, hd, Nat.mod_eq_of_lt (by omega), slotOff_toNat,
-    u16_add_toNat hsum]
-  omega
+  rw [USize.toNat_add, slotOff_toNat, hd, Nat.mod_eq_of_lt (mul8_add_lt_usize hsum),
+    slotOff_toNat, u16_add_toNat hsum, Nat.add_mul]
 
 private theorem slotOff_zero_add_eq (base : UInt16) :
     slotOff base = slotOff (base + 0) := by
@@ -923,13 +961,15 @@ public theorem BytePrefix.get_eq {a b : ByteArray} (hp : BytePrefix a b) {s : Sl
   rw [ByteArray.ugetUInt64LE_eq_bytes, ByteArray.ugetUInt64LE_eq_bytes]
   have hoffa : (slotOff s).toNat + 7 < a.size := by rw [slotOff_toNat]; exact ha
   have heq0 : ∀ (h2 : (slotOff s).toNat < b.size),
-      b[(slotOff s).toNat]'h2 = a[(slotOff s).toNat]'(by omega) :=
-    fun h2 => (hp.2.2 _ (by omega) h2).symm
-  have heq : ∀ (k : Nat) (hk : k < 8) (h2 : (slotOff s).toNat + k < b.size),
-      b[(slotOff s).toNat + k]'h2 = a[(slotOff s).toNat + k]'(by omega) :=
-    fun k hk h2 => (hp.2.2 _ (by omega) h2).symm
-  rw [heq0, heq 1 (by omega), heq 2 (by omega), heq 3 (by omega),
-    heq 4 (by omega), heq 5 (by omega), heq 6 (by omega), heq 7 (by omega)]
+      b[(slotOff s).toNat]'h2 =
+        a[(slotOff s).toNat]'(Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) hoffa) :=
+    fun h2 => (hp.2.2 _ (Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) hoffa) h2).symm
+  have heq : ∀ (k : Nat) (hk : k ≤ 7) (h2 : (slotOff s).toNat + k < b.size),
+      b[(slotOff s).toNat + k]'h2 =
+        a[(slotOff s).toNat + k]'(Nat.lt_of_le_of_lt (Nat.add_le_add_left hk _) hoffa) :=
+    fun k hk h2 => (hp.2.2 _ (Nat.lt_of_le_of_lt (Nat.add_le_add_left hk _) hoffa) h2).symm
+  rw [heq0, heq 1 (by decide), heq 2 (by decide), heq 3 (by decide),
+    heq 4 (by decide), heq 5 (by decide), heq 6 (by decide), heq 7 (by decide)]
 
 public inductive AllocRes where
   | miss (buf : ByteArray) (pool : List ByteArray)

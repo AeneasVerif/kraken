@@ -56,8 +56,7 @@ private theorem exists_cell_eq_bytes {b : Nat} (hb : b ≤ 2 ^ 64) (bs : List UI
     · have h1 := get?_At_idx enc 0#64 i (by omega) (by omega)
       have h2 := get?_At_idx bs 0#64 i (by omega) (by omega)
       have hAt : enc.At 0#64 = bs.At 0#64 := hv
-      rw [hAt] at h1
-      rw [← h1, h2]
+      rw [hAt] at h1; rw [← h1, h2]
     · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
   refine ⟨v, fun a => ?_⟩
   funext m
@@ -79,8 +78,7 @@ private theorem bytes_take_split {a : BitVec 64} {bs : List UInt8} {k n : Nat}
   have h1 : bs = bs.take k ++ ((bs.drop k).take n ++ bs.drop (k + n)) := by
     rw [← hdrop, List.take_append_drop, List.take_append_drop]
   have hlen1 : (bs.take k).length = k := List.length_take_of_le (by omega)
-  have hlen2 : ((bs.drop k).take n).length = n := by
-    rw [List.length_take, List.length_drop]; omega
+  have hlen2 : ((bs.drop k).take n).length = n := by rw [List.length_take, List.length_drop]; omega
   conv => lhs; rw [h1]
   rw [bytes_append_eq (by simp [hlen1, hlen2]; omega), hlen1,
     bytes_append_eq (by simp [hlen2]; omega), hlen2, BitVec.add_assoc, ← BitVec.ofNat_add,
@@ -93,8 +91,7 @@ private theorem region_pop_chunk (a : BitVec 64) {k step total : Nat}
        region (a + BitVec.ofNat 64 (k + step)) (total - (k + step))) := by
   have hadd : a + BitVec.ofNat 64 k + BitVec.ofNat 64 step = a + BitVec.ofNat 64 (k + step) := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [← hadd]
-  exact (region_merge_eq (by omega) (by omega)).symm
+  rw [← hadd]; exact (region_merge_eq (by omega) (by omega)).symm
 
 private theorem list_replicate_add {α : Type} (x : α) (a b : Nat) :
     List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
@@ -123,9 +120,7 @@ public theorem c0_zero_words_wp (Γ : Env) :
       Nat.mod_eq_of_lt (by have := nbytes.isLt; omega)]
   have htot_le : nbytes.toNat ≤ 2 ^ 64 := Nat.le_of_lt nbytes.isLt
   unfold Func.wp c0_zero_words_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_while_record (ts := [i64]) (α := Nat)
         (fun i => (BitVec.ofNat 64 i, ())) (fun i => nw - i)
         (fun i => i ≤ nw)
@@ -168,24 +163,20 @@ public theorem c0_zero_words_wp (Γ : Env) :
               · tactic => rw [hi1_eq]; omega
               · tactic => rw [hi1_eq]; omega
               · tactic =>
-                  rename_i hm'
-                  rw [cell64_zero_eq_bytes] at hm'
+                  rename_i hm'; rw [cell64_zero_eq_bytes] at hm'
                   have hrep : List.replicate (8 * (i + 1)) (0 : UInt8) =
                       List.replicate (8 * i) 0 ++ List.replicate 8 0 := by
                     rw [Nat.mul_succ, list_replicate_add]
                   have h8i1 : 8 * (i + 1) = 8 * i + 8 := by omega
                   rw [hi1_eq, hrep, bytes_append_eq (by simp; omega), List.length_replicate,
                     h8i1]
-                  framecalc using hm'
+                  fperm hm'
           · have hieq : i = nw := by omega
             subst hieq
             have hult : (BitVec.ofNat 64 nw).ult (nbytes >>> 3) = false := by
               simp [BitVec.ult, hi_toNat, hnw_toNat]
-            sym =>
-              fsteps
-              tactic =>
-                rw [hnw_mul, Nat.sub_self, region_zero] at hml
-                fperm hml )
+            sym => fsteps; tactic =>
+                rw [hnw_mul, Nat.sub_self, region_zero] at hml; fperm hml )
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_copy_bytes`. -/
 public theorem c0_copy_bytes_wp (Γ : Env) :
@@ -202,9 +193,7 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
     rw [hnw_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := nbytes.isLt; omega)]
   have h8nw_le : 8 * nw ≤ nbytes.toNat := by omega
   unfold Func.wp c0_copy_bytes_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_while_record (ts := [i64]) (α := Nat)
         (fun i => (BitVec.ofNat 64 i, ())) (fun i => nw - i)
         (fun i => i ≤ nw)
@@ -218,7 +207,7 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
           refine hL 0 m (Nat.zero_le _) ?_
           rw [Nat.mul_zero, List.take_zero, bytes_nil, Nat.sub_zero,
             show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
-          framecalc using hm)
+          fperm hm)
         (fun L i ml hi_le hml ih => by
           dsimp only [Blocks.get] at hml ⊢
           have hi_toNat : (BitVec.ofNat 64 i).toNat = i := by
@@ -266,7 +255,7 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
                       rw [List.length_take_of_le (by omega)]
                       change 8 * i + chunk.length ≤ 2 ^ 64; rw [hchunk_len]; omega),
                     List.length_take_of_le (by omega), hsrc_sp]
-                  framecalc using hm'
+                  fperm hm'
           · have hieq : i = nw := by omega
             subst hieq
             have hult : (BitVec.ofNat 64 nw).ult (nbytes >>> 3) = false := by
@@ -278,9 +267,7 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
                 Nat.shiftLeft_eq, show 2 ^ 3 = 8 from rfl, Nat.mul_comm]
               rw [Nat.mod_eq_of_lt (by have := nbytes.isLt; omega),
                 Nat.mod_eq_of_lt (by have := nbytes.isLt; omega)]
-            sym =>
-              fsteps_nogrp
-              ftactic =>
+            sym => fsteps_nogrp; ftactic =>
                 refine wp_while_record (ts := [i64]) (α := Nat)
                   (fun b => (BitVec.ofNat 64 b, ())) (fun b => nbytes.toNat - b)
                   (fun b => 8 * nw ≤ b ∧ b ≤ nbytes.toNat)
@@ -291,8 +278,7 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
                   R
                   (fun L2 hL2 => by
                     dsimp only [wp, vals, Arg.val]
-                    rw [hshl3]
-                    exact hL2 (8 * nw) ml ⟨Nat.le_refl _, h8nw_le⟩ hml)
+                    rw [hshl3]; exact hL2 (8 * nw) ml ⟨Nat.le_refl _, h8nw_le⟩ hml)
                   (fun L2 b m2 ⟨hb_lo, hb_hi⟩ hm2 ih2 => by
                     dsimp only [Blocks.get] at hm2 ⊢
                     have hb_toNat : (BitVec.ofNat 64 b).toNat = b := by
@@ -337,14 +323,12 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
                                 rw [List.length_take_of_le (by omega)]
                                 change b + bChunk.length ≤ 2 ^ 64; rw [hb_len]; omega),
                               List.length_take_of_le (by omega), hsrc_sp]
-                            framecalc using hm2'
+                            fperm hm2'
                     · have hbeq : b = nbytes.toNat := by omega
                       subst hbeq
                       have hult2 : (BitVec.ofNat 64 nbytes.toNat).ult nbytes = false := by
                         simp [BitVec.ult]
-                      sym =>
-                        fsteps
-                        tactic =>
+                      sym => fsteps; tactic =>
                           have htail :
                               (region (dst + BitVec.ofNat 64 nbytes.toNat) (capDst - nbytes.toNat) ⋆
                                (bytes src bsSrc ⋆ bytes dst (bsSrc.take nbytes.toNat) ⋆ R)) m2 :=
@@ -361,6 +345,6 @@ public theorem c0_copy_bytes_wp (Γ : Env) :
                               List.take_of_length_le (by omega)]
                           refine hQ bsDst m2 hdst_len hdst_take ?_
                           rw [bytes_append_eq (by rw [htake_len, htail_len]; omega), htake_len]
-                          framecalc using hm_t) )
+                          fperm! hm_t) )
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

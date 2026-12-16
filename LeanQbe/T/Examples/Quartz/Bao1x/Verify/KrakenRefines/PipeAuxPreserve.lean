@@ -21,7 +21,6 @@ and the bundled full closed-loop core inductive invariant `FullCoreInv`
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -49,38 +48,31 @@ private theorem bv32_set_word_eq_2_10 (addr : BitVec 32) :
   simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
   by_cases h3 : i < 3
   · simp [h3]
-  · simp [h3, show i - 3 < 7 by omega, show 5 + (i - 3) = 2 + i by omega]
+  · have hle := Nat.le_of_not_lt h3
+    have hlt : i - 3 < 7 := by rw [Nat.sub_lt_iff_lt_add hle]; exact hi
+    simp [h3, hlt, show 5 + (i - 3) = 2 + i from by
+      rw [show (5 : Nat) = 2 + 3 from rfl, Nat.add_assoc, Nat.add_sub_cancel' hle]]
 
 private theorem wordAlign32_eq_of_parts {a b : BitVec 32}
     (hTag : a.extractLsb' 12 20 = b.extractLsb' 12 20)
     (hLo : a.extractLsb' 2 10 = b.extractLsb' 2 10) :
     wordAlign32 a = wordAlign32 b := by
-  unfold wordAlign32; apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_and]
-  by_cases h2 : i < 2
-  · have hZ : (4294967292#32 : BitVec 32).getLsbD i = false := by
-      rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl <;> decide
-    simp [hZ]
-  · by_cases h12 : i < 12
-    · have hb := congrArg (fun x : BitVec 10 => x.getLsbD (i - 2)) hLo
-      simp only [BitVec.getLsbD_extractLsb', show i - 2 < 10 by omega, decide_true,
-        Bool.true_and, show 2 + (i - 2) = i by omega] at hb
-      rw [hb]
-    · have hb := congrArg (fun x : BitVec 20 => x.getLsbD (i - 12)) hTag
-      simp only [BitVec.getLsbD_extractLsb', show i - 12 < 20 by omega, decide_true,
-        Bool.true_and, show 12 + (i - 12) = i by omega] at hb
-      rw [hb]
+  have hS : a.extractLsb' 5 7 = b.extractLsb' 5 7 := by
+    have h := congrArg (BitVec.extractLsb' 3 7) hLo
+    rw [← bv32_set_word_eq_2_10, ← bv32_set_word_eq_2_10,
+      BitVec.extractLsb'_append_eq_left, BitVec.extractLsb'_append_eq_left] at h; exact h
+  have hW : a.extractLsb' 2 3 = b.extractLsb' 2 3 := by
+    have h := congrArg (BitVec.extractLsb' 0 3) hLo
+    rw [← bv32_set_word_eq_2_10, ← bv32_set_word_eq_2_10,
+      BitVec.extractLsb'_append_eq_right, BitVec.extractLsb'_append_eq_right] at h; exact h
+  rw [← tag_set_word_eq_wordAlign32 a, ← tag_set_word_eq_wordAlign32 b, hTag, hS, hW]
 
 private theorem lsuByteMask_ne_zero (vaLo2 sz : BitVec 2) :
     Lsu.lsuByteMaskMod.eval (vaLo2, sz, ()) ≠ 0#4 := by
   revert vaLo2 sz; decide
 
 private theorem bv4_and_full_ne_zero (m : BitVec 4) (h : m ≠ 0#4) : (m &&& 0xF#4) ≠ 0#4 := by
-  have hEq : (m &&& 0xF#4) = m := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [BitVec.getLsbD_and, show (0xF#4 : BitVec 4).getLsbD i = true by
-      rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 by omega) with rfl | rfl | rfl | rfl <;> decide]
-  rw [hEq]; exact h
+  revert m h; decide
 
 private theorem divSigns_eq_of_fields (a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 : BitVec 1)
     (exDiv i13 s1 s2 : BitVec 1) (r1 r2 : BitVec 32) :
@@ -134,8 +126,8 @@ private theorem dcacheWbComb_m2_p2Ldr_props (inp : DataCache.DCacheWbCombIn.inte
   dsimp only at hWbV hNotIo hNoPage hAllowR hAllowW hNoExc hNoRef hNoLrsc hNoAmo hAligned
   dsimp only at hNoTagErr hLdr0
   subst hWbV hNotIo hNoPage hAllowR hAllowW hNoExc hNoRef hNoLrsc hNoAmo hAligned hLdr0
-  dsimp only [QCombModule.eval, DataCache.dcacheWbCombMod, DataCache.dcacheWbCombFn,
-    DataCache.dcacheWbCombBody, Mmu.dtlbFault, DataCache.DCacheWbCombIn,
+  dsimp (config := { zeta := false }) only [QCombModule.eval, DataCache.dcacheWbCombMod,
+    DataCache.dcacheWbCombFn, DataCache.dcacheWbCombBody, Mmu.dtlbFault, DataCache.DCacheWbCombIn,
     DataCache.DCacheWbCombInRec.qtype, DataCache.DCacheWbCombOut,
     DataCache.DCacheWbCombOutRec.qtype, DataCache.DCacheCpuOut, DataCache.DCacheCpuOutRec.qtype,
     DataCache.DCacheMemCmdOut, DataCache.DCacheMemCmdOutRec.qtype, DataCache.DCacheWbInternal,
@@ -146,8 +138,7 @@ private theorem dcacheWbComb_m2_p2Ldr_props (inp : DataCache.DCacheWbCombIn.inte
     Lsu.LsuDcReq, Lsu.LsuDcReqRec.qtype, Mmu.DtlbFaultOut.qtype, QExpr.bfalse, QExpr.btrue,
     QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
     QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp]
-  rw [hNoTagErr]
-  simp only [show (0#4 == 0#4) = true by decide, show (1#1 == 0#1) = false by decide,
+  simp only [hNoTagErr, show (0#4 == 0#4) = true by decide, show (1#1 == 0#1) = false by decide,
     show (0#1 == 0#1) = true by decide, show (0#1 != 0#1) = false by decide, bv1_ofBool_true,
     bv1_ofBool_false, bv1_zero_and, bv1_and_zero, bv1_one_and, bv1_and_one, bv1_zero_or,
     bv1_or_zero, Bool.false_eq_true, ↓reduceIte]
@@ -159,8 +150,7 @@ private theorem dcacheWbComb_m2_p2Ldr_props (inp : DataCache.DCacheWbCombIn.inte
         simp [beq_false_of_ne h0] at hLdr1
       subst hMiss; simp
     · rw [bv1_or_one] at hLdr1; simp at hLdr1
-  · intro hWr1; subst hWr1; exact ⟨by first | rfl | trivial, by first | rfl | trivial,
-      by first | rfl | trivial⟩
+  · intro hWr1; subst hWr1; exact ⟨trivial, trivial, trivial⟩
 
 private theorem dcacheNext_dataWr_of_ldr0 (inp : DataCache.DCacheNextIn.interp)
     (hRst0 : inp.1 = 0#1)
@@ -180,24 +170,19 @@ private theorem dcacheNext_dataWr_of_ldr0 (inp : DataCache.DCacheNextIn.interp)
       qget((qvecGet out.2.1.1 w) .wr.wr_addr) = st.stageBMmu.physicalAddress.extractLsb' 2 10 := by
   rcases inp with ⟨rst, ⟨sA, sBMmu, sB,
     ⟨aR, aV, flW, flC, flS, lrR, mcS, lV, lC, lW, lE, lVP, ⟨⟩⟩, ⟨⟩⟩,
-    ⟨p2A, p2Ab, p2Ldr, p2Aw, p2Sc, p2Mc, p2Rd, ⟨⟩⟩,
-    ⟨exV, exA, ⟨eWr, eSz, eLr, eAm, eSw, eAl, ⟨⟩⟩, ⟨⟩⟩,
-    ⟨msV, msS, msA, msMmu, ⟨⟩⟩,
-    ⟨wbV, wbS, wbF, wbStD, ⟨⟩⟩,
-    ⟨fmFV, fmFS, fmFL, fmMR, fmRV, fmRD, fmRE, ⟨⟩⟩,
-    ⟨rdD, rdT, ⟨⟩⟩, ⟨⟩⟩
+    p2, ex, ms, wb, fm, rd, ⟨⟩⟩
   dsimp only [DataCache.DataCacheStateRec.ofQ, DataCache.DCacheCtrlRec.ofQ] at hRst0 hLdr0
   subst hRst0 hLdr0
+  have hRef0 : (0#1 &&& fm.2.2.2.2.1) = 0#1 := bv1_zero_and _
   dsimp only; intro w
   rcases fin4_cases w with rfl | rfl | rfl | rfl <;>
-    (dsimp only [DataCache.dcacheNextMod, DataCache.dcacheNextFn, DataCache.dcacheNextBody,
-       DataCache.DataCacheStateRec.ofQ, DataCache.DCacheStageBRec.ofQ,
-       DataCache.DCacheMmuRspRec.ofQ, Lsu.LsuDcReqRec.ofQ, QCombModule.eval, QFns.interp,
-       QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
-       QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QType.interp,
-       QExpr.btrue, QExpr.bfalse, qvecGet];
-     simp only [bv1_zero_and, bv1_zero_or, show (0#1 != 0#1) = false by decide,
-       Bool.false_eq_true, ↓reduceIte]; exact ⟨rfl, rfl⟩)
+    exact ⟨by
+      change (((0#1 &&& fm.2.2.2.2.1) ||| _) &&&
+        BitVec.extractLsb' _ 1 (if ((0#1 &&& fm.2.2.2.2.1) != 0#1) = true then lW else _)) = _
+      rw [hRef0, bv1_zero_or]; rfl,
+      by
+        change (if ((0#1 &&& fm.2.2.2.2.1) != 0#1) = true then _ else _) = _
+        rw [hRef0]; rfl⟩
 
 private theorem dcacheNext_tagWr_of_cnt0 (inp : DataCache.DCacheNextIn.interp)
     (hRst0 : inp.1 = 0#1)
@@ -438,8 +423,9 @@ private theorem pipeAux_divCounterInv_preserve {img : ByteArray} {baseAddr : Bit
             m.inst.extractLsb' 13 1 := by
           rw [show (cpuStages s.1).2.1.2.2.1.2.2.2.1 = m.inst.extractLsb' 12 3 from
             hMs.stageMatch.2.1]
-          apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp [hi, show 1 + i < 3 by omega, show 12 + (1 + i) = 13 + i by omega]
+          apply BitVec.eq_of_getLsbD_eq; intro i hi; cases Nat.lt_one_iff.mp hi
+          simp only [BitVec.getLsbD_extractLsb', show (0 : Nat) < 1 by decide,
+            show (1 + 0 : Nat) < 3 by decide, decide_true, Bool.true_and]
         dsimp only [divIn]; rw [hF3_1]
         have hEx := hMs.execMatch.2; dsimp only [InstExecMatchesDatapath] at hEx
         have hDecP := rv32Decode_bareMMode_props m.inst hMs.execMatch.1
@@ -634,8 +620,8 @@ private theorem pipeAux_memStageAInv_loadData_adv {img : ByteArray} {baseAddr : 
           5 7 = m.storeAddr.extractLsb' 5 7 := by
       apply BitVec.eq_of_getLsbD_eq; intro i hi
       have hb := congrArg (fun x : BitVec 10 => x.getLsbD (3 + i)) hAdrEq
-      simp only [BitVec.getLsbD_extractLsb', show 3 + i < 10 by omega, decide_true,
-        Bool.true_and, show 2 + (3 + i) = 5 + i by omega, hi] at hb ⊢; exact hb
+      simp only [BitVec.getLsbD_extractLsb', Nat.add_lt_add_left hi 3, decide_true,
+        Bool.true_and, (Nat.add_assoc 2 3 i).symm, hi] at hb ⊢; exact hb
     have hSameW : wordAlign32 m.storeAddr = wordAlign32 wb0.storeAddr := by
       rw [← hWbMs.2.2.2.1]
       exact wordAlign32_eq_of_parts
@@ -743,12 +729,12 @@ private theorem pipeAux_memStageAInv_loadData_adv {img : ByteArray} {baseAddr : 
             rw [v.hW1.2.2.1, hWbV1, hWbEnRaw, hW.ptwWb0]; decide
           have hSetEq : wb0.storeAddr.extractLsb' 5 7 = m.storeAddr.extractLsb' 5 7 := by
             have h := congrArg (BitVec.extractLsb' 5 7) hSameW
-            rw [bv32_wordAlign_extract _ 5 7 (by omega) (by omega),
-                bv32_wordAlign_extract _ 5 7 (by omega) (by omega)] at h; exact h.symm
+            rw [bv32_wordAlign_extract _ 5 7 (by decide) (by decide),
+                bv32_wordAlign_extract _ 5 7 (by decide) (by decide)] at h; exact h.symm
           have hTagEq : wb0.storeAddr.extractLsb' 12 20 = m.storeAddr.extractLsb' 12 20 := by
             have h := congrArg (BitVec.extractLsb' 12 20) hSameW
-            rw [bv32_wordAlign_extract _ 12 20 (by omega) (by omega),
-                bv32_wordAlign_extract _ 12 20 (by omega) (by omega)] at h; exact h.symm
+            rw [bv32_wordAlign_extract _ 12 20 (by decide) (by decide),
+                bv32_wordAlign_extract _ 12 20 (by decide) (by decide)] at h; exact h.symm
           have hWbHitW := hAux.wbStageBHitsMatch wb0 hWbOld hWbEn1 hWbWr1 w
             (by rw [hSetEq]; exact hTagV) (by rw [hSetEq, hTagEq]; exact hTagA)
           have hHitsNe0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.waysHits ≠
@@ -784,8 +770,8 @@ private theorem pipeAux_memStageAInv_loadData_adv {img : ByteArray} {baseAddr : 
               m.storeAddr.extractLsb' 2 10 := by
             rw [hWbMs.2.2.2.1]
             have h := congrArg (BitVec.extractLsb' 2 10) hSameW
-            rw [bv32_wordAlign_extract _ 2 10 (by omega) (by omega),
-                bv32_wordAlign_extract _ 2 10 (by omega) (by omega)] at h; exact h.symm
+            rw [bv32_wordAlign_extract _ 2 10 (by decide) (by decide),
+                bv32_wordAlign_extract _ 2 10 (by decide) (by decide)] at h; exact h.symm
           have hMskNe :=
             (hSide.noSubwordStoreLoadAlias wb0 hWbOld hWbEn1 hWbWr1).2 m hMG' hMem1 hWr0 hSameW
           have hCol1 : (Lsu.wrCollides (var := QType.interp) (fn := QType.interpFn)
@@ -818,14 +804,24 @@ private theorem pipeAux_memStageAInv_loadData_adv {img : ByteArray} {baseAddr : 
           exact absurd (hWbHitW.symm.trans hCol0) (by decide)
         · symm; apply readWord32_congr; intro j hj
           apply PhysMem.writeMasked32_disjoint_byte; intro k hk _ hEq
-          apply hSameW; apply BitVec.eq_of_toNat_eq
+          have hAdd : ∀ (x : BitVec 32) (n : Nat), n < 4 →
+              (wordAlign32 x + BitVec.ofNat 32 n).toNat = (wordAlign32 x).toNat + n := by
+            intro x n hn
+            rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+              Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide)), wordAlign32_toNat]
+            have hdiv : x.toNat / 4 < 2 ^ 30 :=
+              Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq x.isLt (by decide))
+            rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+              (Nat.add_le_add (Nat.mul_le_mul_left 4 (Nat.le_pred_of_lt hdiv))
+                (Nat.le_pred_of_lt hn)) (by decide))]
           have hn := congrArg BitVec.toNat hEq
-          have ha1 := (wordAlign32 m.storeAddr).isLt
-          have ha2 := (wordAlign32 wb0.storeAddr).isLt
-          have hMod1 : (wordAlign32 m.storeAddr).toNat % 4 = 0 := by rw [wordAlign32_toNat]; omega
-          have hMod2 : (wordAlign32 wb0.storeAddr).toNat % 4 = 0 := by
-            rw [wordAlign32_toNat]; omega
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hn; omega
+          rw [hAdd m.storeAddr j hj, hAdd wb0.storeAddr k hk,
+            wordAlign32_toNat, wordAlign32_toNat] at hn
+          have hd : (4 * (m.storeAddr.toNat / 4) + j) / 4 =
+              (4 * (wb0.storeAddr.toNat / 4) + k) / 4 := congrArg (· / 4) hn
+          rw [Nat.mul_add_div (by decide : 0 < 4), Nat.mul_add_div (by decide : 0 < 4),
+            Nat.div_eq_of_lt hj, Nat.div_eq_of_lt hk, Nat.add_zero, Nat.add_zero] at hd
+          exact hSameW (BitVec.eq_of_toNat_eq (by rw [wordAlign32_toNat, wordAlign32_toNat, hd]))
 
 private theorem pipeAux_memStageAInv_preserve {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env env' : Bao1xBusEnvState}

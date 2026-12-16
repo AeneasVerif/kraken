@@ -269,7 +269,7 @@ theorem dfs_region128_to_bigRatSlots8 {p : BitVec 64} {R : Mem 64 → Prop} {m :
      BigRat.Slot (p + 48#64) ⋆ BigRat.Slot (p + 64#64) ⋆ BigRat.Slot (p + 80#64) ⋆
      BigRat.Slot (p + 96#64) ⋆ BigRat.Slot (p + 112#64) ⋆ R) m := by
   have h1 := region_to_bigRatSlotsAtR 8 p (by decide)
-    (by framecalc using hm : (region p (16 * 8) ⋆ R) m)
+    (fperm% hm : (region p (16 * 8) ⋆ R) m)
   simp only [BigRatSlotsAt] at h1
   have a2 : p + 16#64 + 16#64 = p + 32#64 := by rw [BitVec.add_assoc]; rfl
   have a3 : p + 32#64 + 16#64 = p + 48#64 := by rw [BitVec.add_assoc]; rfl
@@ -277,7 +277,7 @@ theorem dfs_region128_to_bigRatSlots8 {p : BitVec 64} {R : Mem 64 → Prop} {m :
   have a5 : p + 64#64 + 16#64 = p + 80#64 := by rw [BitVec.add_assoc]; rfl
   have a6 : p + 80#64 + 16#64 = p + 96#64 := by rw [BitVec.add_assoc]; rfl
   have a7 : p + 96#64 + 16#64 = p + 112#64 := by rw [BitVec.add_assoc]; rfl
-  rw [a2, a3, a4, a5, a6, a7] at h1; framecalc using h1
+  rw [a2, a3, a4, a5, a6, a7] at h1; fperm h1
 
 theorem dfs_bigRatSlots8_to_region128 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (BigRat.Slot p ⋆ BigRat.Slot (p + 16#64) ⋆ BigRat.Slot (p + 32#64) ⋆
@@ -290,7 +290,7 @@ theorem dfs_bigRatSlots8_to_region128 {p : BitVec 64} {R : Mem 64 → Prop} {m :
   have a6 : p + 80#64 + 16#64 = p + 96#64 := by rw [BitVec.add_assoc]; rfl
   have a7 : p + 96#64 + 16#64 = p + 112#64 := by rw [BitVec.add_assoc]; rfl
   have h1 : (BigRatSlotsAt p 8 ⋆ R) m := by
-    simp only [BigRatSlotsAt]; rw [a2, a3, a4, a5, a6, a7]; framecalc using hm
+    simp only [BigRatSlotsAt]; rw [a2, a3, a4, a5, a6, a7]; fperm hm
   exact bigRatSlotsAt_to_regionR 8 p (by decide) h1
 
 theorem dfs_v_st_split2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
@@ -319,7 +319,7 @@ theorem dfs_v_st_split2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
     omega), wsV[2 * k + 1]'hk]).length = 16 * k + 16 := by
     simp [ht]; omega
   rw [ha2, ht, h8, ha1] at hm
-  framecalc using hm
+  fperm hm
 
 theorem dfs_v_st_merge2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
     {v0 v1 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64} (hk : 2 * k + 1 < wsV.length)
@@ -366,7 +366,7 @@ theorem dfs_v_st_merge2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
       show (8 : BitVec 64) = BitVec.ofNat 64 8 from rfl, ← BitVec.ofNat_add]
   have ha2 : 8 * ((wsV.take (2 * k) ++ [v0, v1]).length) = 16 * k + 16 := by simp [ht]; omega
   rw [ha2, ht, ha1, show 8 * (2 * k) = 16 * k by omega]
-  framecalc using hm
+  fperm hm
 
 theorem dfs_vStackWf_push {stk : List DfsItem} {wsV : List (BitVec 64)}
     {e : DfsItem} (hWf : DfsVStackWf stk wsV) (hlen : 2 * stk.length + 1 < wsV.length) :
@@ -424,15 +424,15 @@ theorem dfs_push_call {rs : List Ty} {Γ : Env}
     rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
       ← BitVec.ofNat_add, show 32 * sp.toNat + 32 = 32 * (sp.toNat + 1) by omega]
   rw [hIvSp] at hm
-  have hVsp := dfs_v_st_split2 h2k (by framecalc using hm : (array64 vStPtr wsV ⋆ _) m)
+  have hVsp := dfs_v_st_split2 h2k (fperm% hm : (array64 vStPtr wsV ⋆ _) m)
   refine wp_call_spec hPush ?_; dsimp only [vals, Arg.val]
   refine ⟨st, qLo, qHi, wsV[2 * sp.toNat]'(by omega), wsV[2 * sp.toNat + 1]'h2k, _,
-    hwf, by omega, by framecalc using hVsp, fun m1 hm1 => ?_⟩
+    hwf, by omega, by fperm hVsp, fun m1 hm1 => ?_⟩
   have hIvApp :=
     (qqbarIsoIntervalArrayAt_append_one (st := st) (ivs := stk.map fun e => (e.lo, e.hi))
     (iv := (qLo, qHi)) (p := ivStPtr) (m := m1)).mp
-    (by rw [List.length_map, hspLen]; framecalc using hm1)
-  exact hK m1 (by framecalc using hIvApp)
+    (by rw [List.length_map, hspLen]; fperm hm1)
+  exact hK m1 (fperm% hIvApp)
 
 theorem dfs_conserves_bump {ar0 : ArenaState} {al : Nat} {d : BitVec 64 → Prop}
     (hd : ∀ k, d k ↔ inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) al k) :
@@ -474,16 +474,16 @@ theorem dfs_qqbarCtx_enter_frame {ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr 
   have hP : (FlintPolyCtxPtrs polyPtr poolPtr arenaPtr st ar ⋆
       cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 arbPtr poolPtr ⋆
       cell64 (arbPtr + 8#64) scrPtr ⋆ cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆
-      region scrPtr scrCap ⋆ R) m := by unfold FlintPolyCtxPtrs; framecalc using hu
-  have hE := flintPolyCtxPtrs_enter_frame (by framecalc using hP :
+      region scrPtr scrCap ⋆ R) m := by unfold FlintPolyCtxPtrs; fperm hu
+  have hE := flintPolyCtxPtrs_enter_frame (fperm% hP :
     (FlintPolyCtxPtrs polyPtr poolPtr arenaPtr st ar ⋆ _) m)
   unfold FlintPolyCtxPtrs at hE
-  have hPk := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hE :
+  have hPk := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hE :
     (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
      cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
      cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st ⋆
      FlintArenaAt arenaPtr ar.clearRetired ⋆ region scrPtr scrCap ⋆ (MemDom ar.retired ⋆ R)) m)
-  framecalc using hPk
+  fperm hPk
 
 theorem dfs_qqbarCtx_release_frame {ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr : BitVec 64}
     {scrCap : Nat} {st : PoolState} {ar0 ar1 : ArenaState} {dDead : BitVec 64 → Prop}
@@ -495,12 +495,12 @@ theorem dfs_qqbarCtx_release_frame {ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPt
     storeOk m i64 (arenaPtr + 8#64) ∧
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar0 scrPtr scrCap ⋆ R)
       (storeMem m i64 (arenaPtr + 8#64) (BitVec.ofNat 64 ar0.top)) := by
-  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar1 scrPtr scrCap ⋆ _) m)
   have hP : (FlintPolyCtxPtrs polyPtr poolPtr arenaPtr st ar1 ⋆ MemDom dDead ⋆ MemDom ar0.retired ⋆
       cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 arbPtr poolPtr ⋆
       cell64 (arbPtr + 8#64) scrPtr ⋆ cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆
-      region scrPtr scrCap ⋆ R) m := by unfold FlintPolyCtxPtrs; framecalc using hu
+      region scrPtr scrCap ⋆ R) m := by unfold FlintPolyCtxPtrs; fperm hu
   have hcov : ∀ k, (dDead k ∨ ar1.retired k) ↔
       inRange (ar0.bufPtr + BitVec.ofNat 64 ar0.top) (ar1.top - ar0.top) k := fun k => by
     have hc := hCons k; unfold ArenaState.Delta ArenaState.clearRetired at hc
@@ -508,13 +508,13 @@ theorem dfs_qqbarCtx_release_frame {ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPt
     exact hc
   obtain ⟨hs, mRel⟩ := flintPolyCtxPtrs_release_frame (ctx := polyPtr) (pool := poolPtr)
     (arena := arenaPtr) (ar0 := ar0) (arF := ar1) hwf1
-    hExt.1 hExt.2.1 hExt.2.2.1 hcov (by framecalc using hP :
+    hExt.1 hExt.2.1 hExt.2.2.1 hcov (fperm% hP :
       (FlintPolyCtxPtrs polyPtr poolPtr arenaPtr st ar1 ⋆ MemDom dDead ⋆ MemDom ar0.retired ⋆
         (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 arbPtr poolPtr ⋆
          cell64 (arbPtr + 8#64) scrPtr ⋆ cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆
          region scrPtr scrCap ⋆ R)) m)
   unfold FlintPolyCtxPtrs at mRel
-  exact ⟨hs, qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using mRel :
+  exact ⟨hs, qqbarCtxPtrs_pack h1 h2 h3 (fperm% mRel :
     (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
      cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
      cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st ⋆
@@ -529,22 +529,20 @@ theorem dfs_copy_bigRat_slot {st : PoolState} {dst src : BitVec 64} {q : Rat}
       storeOk (storeMem m i64 dst hn) i64 (dst + 8#64) ∧
       (BigRat.AtRat st dst q ⋆ BigRat.AtRat st src q ⋆ R)
         (storeMem (storeMem m i64 dst hn) i64 (dst + 8#64) hd) := by
-  obtain ⟨w0, w1, h1⟩ := bigRatSlot_unpack (by framecalc using hm : (BigRat.Slot dst ⋆ _) m)
+  obtain ⟨w0, w1, h1⟩ := bigRatSlot_unpack (fperm% hm : (BigRat.Slot dst ⋆ _) m)
   obtain ⟨hn, hd, hdn, hdd, h2⟩ :=
-    bigRatAtRat_unpack (by framecalc using h1 : (BigRat.AtRat st src q ⋆ _) m)
-  have hldN : loadVal m i64 src = some hn := loadVal_cell64 (by framecalc using h2)
-  obtain ⟨hs1, m1⟩ := store_cell64 hn (by framecalc using h2 : (cell64 dst w0 ⋆ _) m)
+    bigRatAtRat_unpack (fperm% h1 : (BigRat.AtRat st src q ⋆ _) m)
+  have hldN : loadVal m i64 src = some hn := loadVal_cell64 (fperm% h2)
+  obtain ⟨hs1, m1⟩ := store_cell64 hn (fperm% h2 : (cell64 dst w0 ⋆ _) m)
   have hldD : loadVal (storeMem m i64 dst hn) i64 (src + 8#64) = some hd :=
-    loadVal_cell64 (by framecalc using m1)
+    loadVal_cell64 (fperm% m1)
   obtain ⟨hs2, m2⟩ := store_cell64 hd
-    (by framecalc using m1 : (cell64 (dst + 8#64) w1 ⋆ _) (storeMem m i64 dst hn))
-  have hp1 := bigRatAtRat_pack hdn hdd (by framecalc using m2 :
-    (cell64 dst hn ⋆ cell64 (dst + 8#64) hd ⋆ _)
+    (fperm% m1 : (cell64 (dst + 8#64) w1 ⋆ _) (storeMem m i64 dst hn))
+  have hp1 := bigRatAtRat_pack hdn hdd (fperm% m2 : (cell64 dst hn ⋆ cell64 (dst + 8#64) hd ⋆ _)
       (storeMem (storeMem m i64 dst hn) i64 (dst + 8#64) hd))
-  have hp2 := bigRatAtRat_pack hdn hdd (by framecalc using hp1 :
-    (cell64 src hn ⋆ cell64 (src + 8#64) hd ⋆ _)
+  have hp2 := bigRatAtRat_pack hdn hdd (fperm% hp1 : (cell64 src hn ⋆ cell64 (src + 8#64) hd ⋆ _)
       (storeMem (storeMem m i64 dst hn) i64 (dst + 8#64) hd))
-  exact ⟨hn, hd, hldN, hs1, hldD, hs2, by framecalc using hp2⟩
+  exact ⟨hn, hd, hldN, hs1, hldD, hs2, fperm% hp2⟩
 
 theorem dfs_sturm_head_unpack {st : PoolState} {sturmPtr : BitVec 64}
     {P : FmpzPoly} {S : List FmpzPoly} {dSturm : BitVec 64 → Prop}
@@ -568,7 +566,7 @@ theorem dfs_sturm_head_unpack {st : PoolState} {sturmPtr : BitVec 64}
           WithDom (FmpzPolyArrayAt st (sturmPtr + 24#64) rest) (fun k => k ∈ mT)) m1 :=
         sep_iff.mpr ⟨mP, mT, huPT, hdPT, ⟨hCap, fun _ => Iff.rfl⟩, ⟨hT, fun _ => Iff.rfl⟩⟩
       have h2 := sep_iff.mpr ⟨m1, m2, hu12, hd12, h1, hR⟩
-      simp only [List.tail_cons]; framecalc using h2
+      simp only [List.tail_cons]; fperm h2
 
 theorem dfs_sturm_head_pack {st : PoolState} {sturmPtr : BitVec 64}
     {P : FmpzPoly} {S : List FmpzPoly} {alloc0 : Nat}
@@ -583,7 +581,7 @@ theorem dfs_sturm_head_pack {st : PoolState} {sturmPtr : BitVec 64}
     rw [hSc] at hS0; simp at hS0; subst hS0
     rw [hSc] at hm; simp only [List.tail_cons] at hm
     have h0 : ((WithDom (FmpzPolyAtCap st sturmPtr Q alloc0) dP0 ⋆
-        WithDom (FmpzPolyArrayAt st (sturmPtr + 24#64) rest) dRest) ⋆ R) m := by framecalc using hm
+        WithDom (FmpzPolyArrayAt st (sturmPtr + 24#64) rest) dRest) ⋆ R) m := fperm% hm
     obtain ⟨m1, m2, hu, hd, h12, hR⟩ := sep_iff.mp h0
     obtain ⟨ma, mb, huab, hdab, ⟨hCap, hda⟩, ⟨hArr, hdb⟩⟩ := sep_iff.mp h12
     have hAll : FmpzPolyArrayAt st sturmPtr (Q :: rest) m1 :=
@@ -610,17 +608,17 @@ theorem dfs_sturm_var_ctx_call {rs : List Ty} {Γ : Env}
         BigRat.AtRat st' xPtr x ⋆ R) m' → wp Γ Q X (k (res, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "qqbar_sturm_var"
       (Arg.var poolPtr, Arg.var tmpPtr, Arg.var sturmPtr, Arg.var scnt, Arg.var xPtr, ()) k) m := by
-  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆ _) m)
   refine wp_call_spec hSturmVar ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, sturmPolys, dSturm, x, _, hwf, hscnt, hlenLt, by framecalc using hu,
+  refine ⟨st, sturmPolys, dSturm, x, _, hwf, hscnt, hlenLt, fperm% hu,
     fun res st' m' hwf' hExt' hres hm' => ?_⟩
-  have hctx := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hm' :
+  have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm' :
     (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
      cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
      cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
      FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-  exact hK res st' m' hwf' hExt' hres (by framecalc using hctx)
+  exact hK res st' m' hwf' hExt' hres (fperm% hctx)
 
 theorem dfs_eval_sgn_ctx_call {rs : List Ty} {Γ : Env}
     (hEvalSgn : Γ.Has "qqbar_eval_zpoly_sgn" qqbarEvalZpolySgnSpec)
@@ -641,13 +639,13 @@ theorem dfs_eval_sgn_ctx_call {rs : List Ty} {Γ : Env}
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "qqbar_eval_zpoly_sgn"
       (Arg.var poolPtr, Arg.var tmpPtr, Arg.var sturmPtr, Arg.var xPtr, ()) k) m := by
   obtain ⟨alloc0, dP0, dRest, hdEq, hmSp⟩ := dfs_sturm_head_unpack hS0
-    (by framecalc using hm : (WithDom (FmpzPolyArrayAt st sturmPtr S) dSturm ⋆ _) m)
-  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hmSp :
+    (fperm% hm : (WithDom (FmpzPolyArrayAt st sturmPtr S) dSturm ⋆ _) m)
+  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hmSp :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆ _) m)
   refine wp_call_spec hEvalSgn ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, P, alloc0, dP0, x, _, hwf, by framecalc using hu,
+  refine ⟨st, P, alloc0, dP0, x, _, hwf, fperm% hu,
     fun rc st' m' hwf' hExt' hres hm' => ?_⟩
-  have hctx := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hm' :
+  have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm' :
     (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
      cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
      cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
@@ -655,11 +653,11 @@ theorem dfs_eval_sgn_ctx_call {rs : List Ty} {Γ : Env}
   have hRestM := sep_mono (P' := WithDom (FmpzPolyArrayAt st' (sturmPtr + 24#64) S.tail) dRest)
     (fun _ ⟨ha, hb⟩ => ⟨FmpzPolyArrayAt.mono hExt' ha, hb⟩)
     (by
-      framecalc using hctx : (WithDom (FmpzPolyArrayAt st (sturmPtr + 24#64) S.tail) dRest ⋆ _) m')
-  have hBack := dfs_sturm_head_pack hS0 hdEq (by framecalc using hRestM :
+      fperm hctx : (WithDom (FmpzPolyArrayAt st (sturmPtr + 24#64) S.tail) dRest ⋆ _) m')
+  have hBack := dfs_sturm_head_pack hS0 hdEq (fperm% hRestM :
     (WithDom (FmpzPolyAtCap st' sturmPtr P alloc0) dP0 ⋆
      WithDom (FmpzPolyArrayAt st' (sturmPtr + 24#64) S.tail) dRest ⋆ _) m')
-  exact hK rc st' m' hwf' hExt' hres (by framecalc using hBack)
+  exact hK rc st' m' hwf' hExt' hres (fperm% hBack)
 
 theorem dfs_br_mid_ctx_call {rs : List Ty} {Γ : Env}
     (hBrMid : Γ.Has "qqbar_br_mid" qqbarBrMidSpec)
@@ -680,49 +678,49 @@ theorem dfs_br_mid_ctx_call {rs : List Ty} {Γ : Env}
         wp Γ Q X (k (0#64, ())) m')) :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "qqbar_br_mid"
       (Arg.var poolPtr, Arg.var outPtr, Arg.var aPtr, Arg.var bPtr, ()) k) m := by
-  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆ _) m)
-  obtain ⟨hne1, hne2, hne3, hPre⟩ := rootsBigRatBinPre_disj (by framecalc using hu :
+  obtain ⟨hne1, hne2, hne3, hPre⟩ := rootsBigRatBinPre_disj (fperm% hu :
     (BigRat.Slot outPtr ⋆ BigRat.AtRat st aPtr qa ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
   refine wp_call_spec hBrMid ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, qa, qb, _, hwf, by framecalc using hPre, fun rc st' m' h01 hwf' hExt' => ⟨?_, ?_⟩⟩
+  refine ⟨st, qa, qb, _, hwf, fperm% hPre, fun rc st' m' h01 hwf' hExt' => ⟨?_, ?_⟩⟩
   · rintro rfl hm'
     unfold RootsBigRatBinPost RootsBigRatBinRest at hm'
     simp only [hne1, hne2, hne3, ↓reduceIte] at hm'
-    have hctx := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hm' :
+    have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm' :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
        FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-    exact (hK 1#64 st' m' h01 hwf' hExt').1 rfl (by framecalc using hctx)
+    exact (hK 1#64 st' m' h01 hwf' hExt').1 rfl (fperm% hctx)
   · rintro rfl hm'
     unfold RootsBigRatBinFail RootsBigRatBinRest at hm'
     simp only [hne1, hne2, hne3, ↓reduceIte] at hm'
-    have hctx := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hm' :
+    have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm' :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
        FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-    exact (hK 0#64 st' m' h01 hwf' hExt').2 rfl (by framecalc using hctx)
+    exact (hK 0#64 st' m' h01 hwf' hExt').2 rfl (fperm% hctx)
 
 theorem dfs_bigRat_ne {st : PoolState} {p q : BitVec 64} {qp qq : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (BigRat.AtRat st p qp ⋆ BigRat.AtRat st q qq ⋆ R) m) :
     p ≠ q := by
   intro heq; subst heq
   obtain ⟨hn1, _, _, _, h1⟩ :=
-    bigRatAtRat_unpack (by framecalc using hm : (BigRat.AtRat st p qp ⋆ _) m)
+    bigRatAtRat_unpack (fperm% hm : (BigRat.AtRat st p qp ⋆ _) m)
   obtain ⟨hn2, _, _, _, h2⟩ :=
-    bigRatAtRat_unpack (by framecalc using h1 : (BigRat.AtRat st p qq ⋆ _) m)
-  exact cell64_sep_ne (by framecalc using h2 : (cell64 p hn1 ⋆ cell64 p hn2 ⋆ _) m) rfl
+    bigRatAtRat_unpack (fperm% h1 : (BigRat.AtRat st p qq ⋆ _) m)
+  exact cell64_sep_ne (fperm% h2 : (cell64 p hn1 ⋆ cell64 p hn2 ⋆ _) m) rfl
 
 theorem dfs_bigRat_slot_at_ne {st : PoolState} {p q : BitVec 64} {qq : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (BigRat.Slot p ⋆ BigRat.AtRat st q qq ⋆ R) m) :
     p ≠ q := by
   intro heq; subst heq
-  obtain ⟨w0, _, h1⟩ := bigRatSlot_unpack (by framecalc using hm : (BigRat.Slot p ⋆ _) m)
+  obtain ⟨w0, _, h1⟩ := bigRatSlot_unpack (fperm% hm : (BigRat.Slot p ⋆ _) m)
   obtain ⟨hn, _, _, _, h2⟩ :=
-    bigRatAtRat_unpack (by framecalc using h1 : (BigRat.AtRat st p qq ⋆ _) m)
-  exact cell64_sep_ne (by framecalc using h2 : (cell64 p w0 ⋆ cell64 p hn ⋆ _) m) rfl
+    bigRatAtRat_unpack (fperm% h1 : (BigRat.AtRat st p qq ⋆ _) m)
+  exact cell64_sep_ne (fperm% h2 : (cell64 p w0 ⋆ cell64 p hn ⋆ _) m) rfl
 
 theorem dfs_br_bin_disj_call {rs : List Ty} {Γ : Env} {nm : Sym} {op : Rat → Rat → Rat}
     (hOp : Γ.Has (as := [i64, i64, i64, i64]) (bs := [i64]) nm (fun (pool, out, a, b, ()) m Q _ =>
@@ -753,35 +751,35 @@ theorem dfs_br_bin_disj_call {rs : List Ty} {Γ : Env} {nm : Sym} {op : Rat → 
       (Arg.var poolPtr, Arg.var outPtr, Arg.var aPtr, Arg.var bPtr, ()) k) m := by
   have h1 : outPtr ≠ aPtr :=
     dfs_bigRat_slot_at_ne (by
-    framecalc using hm : (BigRat.Slot outPtr ⋆ BigRat.AtRat st aPtr qa ⋆ _) m)
+    fperm hm : (BigRat.Slot outPtr ⋆ BigRat.AtRat st aPtr qa ⋆ _) m)
   have h2 : outPtr ≠ bPtr :=
     dfs_bigRat_slot_at_ne (by
-    framecalc using hm : (BigRat.Slot outPtr ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
+    fperm hm : (BigRat.Slot outPtr ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
   have h3 : aPtr ≠ bPtr :=
     dfs_bigRat_ne (by
-    framecalc using hm : (BigRat.AtRat st aPtr qa ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
-  obtain ⟨hc1, hc2, hc3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+    fperm hm : (BigRat.AtRat st aPtr qa ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
+  obtain ⟨hc1, hc2, hc3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆ _) m)
   refine wp_call_spec hOp ?_; dsimp only [vals, Arg.val]
   refine ⟨st, qa, qb, _, hwf, by
-    unfold RootsBigRatBinPre; simp only [h1, h2, h3, ↓reduceIte]; framecalc using hu,
+    unfold RootsBigRatBinPre; simp only [h1, h2, h3, ↓reduceIte]; fperm hu,
     fun rc st' m' h01 hwf' hExt' => ⟨?_, ?_⟩⟩
   · rintro rfl hm'
     unfold RootsBigRatBinPost RootsBigRatBinRest at hm'; simp only [h1, h2, h3, ↓reduceIte] at hm'
-    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (by framecalc using hm' :
+    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (fperm% hm' :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
        FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-    exact (hK 1#64 st' m' h01 hwf' hExt').1 rfl (by framecalc using hctx)
+    exact (hK 1#64 st' m' h01 hwf' hExt').1 rfl (fperm% hctx)
   · rintro rfl hm'
     unfold RootsBigRatBinFail RootsBigRatBinRest at hm'; simp only [h1, h2, h3, ↓reduceIte] at hm'
-    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (by framecalc using hm' :
+    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (fperm% hm' :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
        FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-    exact (hK 0#64 st' m' h01 hwf' hExt').2 rfl (by framecalc using hctx)
+    exact (hK 0#64 st' m' h01 hwf' hExt').2 rfl (fperm% hctx)
 
 theorem dfs_br_bin_inplaceL_call {rs : List Ty} {Γ : Env} {nm : Sym} {op : Rat → Rat → Rat}
     (hOp : Γ.Has (as := [i64, i64, i64, i64]) (bs := [i64]) nm (fun (pool, out, a, b, ()) m Q _ =>
@@ -812,29 +810,29 @@ theorem dfs_br_bin_inplaceL_call {rs : List Ty} {Γ : Env} {nm : Sym} {op : Rat 
       (Arg.var poolPtr, Arg.var aPtr, Arg.var aPtr, Arg.var bPtr, ()) k) m := by
   have hne : aPtr ≠ bPtr :=
     dfs_bigRat_ne (by
-    framecalc using hm : (BigRat.AtRat st aPtr qa ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
-  obtain ⟨hc1, hc2, hc3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+    fperm hm : (BigRat.AtRat st aPtr qa ⋆ BigRat.AtRat st bPtr qb ⋆ _) m)
+  obtain ⟨hc1, hc2, hc3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar scrPtr scrCap ⋆ _) m)
   refine wp_call_spec hOp ?_; dsimp only [vals, Arg.val]
   refine ⟨st, qa, qb, _, hwf, by
-    unfold RootsBigRatBinPre; simp only [hne, ↓reduceIte]; framecalc using hu,
+    unfold RootsBigRatBinPre; simp only [hne, ↓reduceIte]; fperm hu,
     fun rc st' m' h01 hwf' hExt' => ⟨?_, ?_⟩⟩
   · rintro rfl hm'
     unfold RootsBigRatBinPost RootsBigRatBinRest at hm'; simp only [hne, ↓reduceIte] at hm'
-    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (by framecalc using hm' :
+    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (fperm% hm' :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
        FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-    exact (hK 1#64 st' m' h01 hwf' hExt').1 rfl (by framecalc using hctx)
+    exact (hK 1#64 st' m' h01 hwf' hExt').1 rfl (fperm% hctx)
   · rintro rfl hm'
     unfold RootsBigRatBinFail RootsBigRatBinRest at hm'; simp only [hne, ↓reduceIte] at hm'
-    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (by framecalc using hm' :
+    have hctx := qqbarCtxPtrs_pack hc1 hc2 hc3 (fperm% hm' :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st' ⋆
        FlintArenaAt arenaPtr ar ⋆ region scrPtr scrCap ⋆ _) m')
-    exact (hK 0#64 st' m' h01 hwf' hExt').2 rfl (by framecalc using hctx)
+    exact (hK 0#64 st' m' h01 hwf' hExt').2 rfl (fperm% hctx)
 
 theorem dfs_sturm_var_lt_bound {S : List FmpzPoly} {x : Rat} :
     sturmVarList S x ≤ S.length := by
@@ -869,11 +867,11 @@ theorem dfs_v_st_store2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)}
         i64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) (BitVec.ofNat 64 e.vhi)) := by
   intro wsV'
   obtain ⟨hs1, m1⟩ := store_cell64 (BitVec.ofNat 64 e.vlo)
-    (by framecalc using hm : (cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length)) 0#64 ⋆ _) m)
+    (fperm% hm : (cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length)) 0#64 ⋆ _) m)
   obtain ⟨hs2, m2⟩ := store_cell64 (BitVec.ofNat 64 e.vhi)
-    (by framecalc using m1 : (cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) 0#64 ⋆ _)
+    (fperm% m1 : (cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) 0#64 ⋆ _)
       (storeMem m i64 (vStPtr + BitVec.ofNat 64 (16 * stk.length)) (BitVec.ofNat 64 e.vlo)))
-  obtain ⟨hlen, harr⟩ := dfs_v_st_merge2 hk (by framecalc using m2 :
+  obtain ⟨hlen, harr⟩ := dfs_v_st_merge2 hk (fperm% m2 :
     (array64 vStPtr (wsV.take (2 * stk.length)) ⋆
      cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length)) (BitVec.ofNat 64 e.vlo) ⋆
      cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) (BitVec.ofNat 64 e.vhi) ⋆
@@ -914,15 +912,16 @@ theorem dfs_stack_pop_mem {st : PoolState} {ivStPtr vStPtr curLoPtr curHiPtr : B
   have hMap : (rest ++ [top]).map (fun e => (e.lo, e.hi)) =
       (rest.map fun e => (e.lo, e.hi)) ++ [(top.lo, top.hi)] := by simp
   rw [hMap] at hm
-  have hSp := (qqbarIsoIntervalArrayAt_append_one (st := st) (ivs := rest.map fun e => (e.lo, e.hi))
-    (iv := (top.lo, top.hi)) (p := ivStPtr) (m := m)).mpr (by framecalc using hm)
+  have hSp := (qqbarIsoIntervalArrayAt_append_one (st := st)
+    (ivs := rest.map fun (e : DfsItem) => (e.lo, e.hi))
+    (iv := (top.lo, top.hi)) (p := ivStPtr) (m := m)).mpr (by fperm hm)
   rw [List.length_map] at hSp
   unfold QqbarIsoIntervalAt at hSp
   obtain ⟨hnL, hdL, hld1, hs1, hld2, hs2, hm2⟩ := dfs_copy_bigRat_slot
-    (by framecalc using hSp : (BigRat.Slot curLoPtr ⋆
+    (fperm% hSp : (BigRat.Slot curLoPtr ⋆
       BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length)) top.lo ⋆ _) m)
   obtain ⟨hnH, hdH, hld3, hs3, hld4, hs4, hm4⟩ := dfs_copy_bigRat_slot
-    (by framecalc using hm2 : (BigRat.Slot curHiPtr ⋆
+    (fperm% hm2 : (BigRat.Slot curHiPtr ⋆
       BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length) + 16#64) top.hi ⋆ _)
         (storeMem (storeMem m i64 curLoPtr hnL) i64 (curLoPtr + 8#64) hdL))
   let m4 := storeMem (storeMem (storeMem (storeMem m i64 curLoPtr hnL) i64 (curLoPtr + 8#64) hdL)
@@ -936,25 +935,25 @@ theorem dfs_stack_pop_mem {st : PoolState} {ivStPtr vStPtr curLoPtr curHiPtr : B
   have hldV0 : loadVal m4 i64 (vStPtr + BitVec.ofNat 64 (16 * rest.length)) =
       some (BitVec.ofNat 64 top.vlo) := by
     have h1 := loadVal_array64 (i := 2 * rest.length) (by omega)
-      (by framecalc using hm4 : (array64 vStPtr wsV ⋆ _) m4)
+      (fperm% hm4 : (array64 vStPtr wsV ⋆ _) m4)
     rw [show 8 * (2 * rest.length) = 16 * rest.length by omega, hTopV.1] at h1; exact h1
   have hldV1 : loadVal m4 i64 (vStPtr + BitVec.ofNat 64 (16 * rest.length + 8)) =
       some (BitVec.ofNat 64 top.vhi) := by
     have h1 := loadVal_array64 (i := 2 * rest.length + 1) h2k
-      (by framecalc using hm4 : (array64 vStPtr wsV ⋆ _) m4)
+      (fperm% hm4 : (array64 vStPtr wsV ⋆ _) m4)
     rw [show 8 * (2 * rest.length + 1) = 16 * rest.length + 8 by omega, hTopV.2] at h1; exact h1
   have hSlL := sep_mono (P := BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length)) top.lo)
     (P' := BigRat.Slot (ivStPtr + BitVec.ofNat 64 (32 * rest.length)))
     (fun _ h => q_bigRatAtRat_to_slot h)
     (by
-      framecalc using hm4 : (BigRat.AtRat st (ivStPtr +
+      fperm hm4 : (BigRat.AtRat st (ivStPtr +
       BitVec.ofNat 64 (32 * rest.length)) top.lo ⋆ _) m4)
   have hSlH :=
     sep_mono (P := BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length) + 16#64) top.hi)
     (P' := BigRat.Slot (ivStPtr + BitVec.ofNat 64 (32 * rest.length) + 16#64))
     (fun _ h => q_bigRatAtRat_to_slot h)
     (by
-      framecalc using hSlL : (BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length) +
+      fperm hSlL : (BigRat.AtRat st (ivStPtr + BitVec.ofNat 64 (32 * rest.length) +
       16#64) top.hi ⋆ _) m4)
   have hIvSlot : (QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * rest.length))
       (stCap - rest.length) ⋆
@@ -968,7 +967,7 @@ theorem dfs_stack_pop_mem {st : PoolState} {ivStPtr vStPtr curLoPtr curHiPtr : B
         ivStPtr + BitVec.ofNat 64 (32 * (rest.length + 1)) := by
       rw [BitVec.add_assoc, show (32#64 : BitVec 64) = BitVec.ofNat 64 32 from rfl,
         ← BitVec.ofNat_add, show 32 * rest.length + 32 = 32 * (rest.length + 1) by omega]
-    rw [ha32]; framecalc using hSlH
+    rw [ha32]; fperm hSlH
   have hVWfRest : DfsVStackWf rest wsV := fun k hk h2 => by
     have h0 := hVWf k (by simp; omega) h2
     rw [List.getElem_append_left hk] at h0; exact h0
@@ -979,7 +978,7 @@ theorem dfs_stack_pop_mem {st : PoolState} {ivStPtr vStPtr curLoPtr curHiPtr : B
     hVWfRest, by
       rw [show storeMem (storeMem (storeMem (storeMem m i64 curLoPtr hnL) i64 (curLoPtr + 8#64) hdL)
         i64 curHiPtr hnH) i64 (curHiPtr + 8#64) hdH = m4 from rfl]
-      framecalc using hIvSlot⟩
+      fperm hIvSlot⟩
 
 theorem dfs_copy_iv_to_tmp {st : PoolState} {tmpIvPtr curLoPtr curHiPtr : BitVec 64}
     {ivals : List (Rat × Rat)} {deg : Nat} {lo' hi' : Rat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1020,11 +1019,11 @@ theorem dfs_copy_iv_to_tmp {st : PoolState} {tmpIvPtr curLoPtr curHiPtr : BitVec
     rw [ha32]; unfold QqbarIsoIntervalSlot; rfl
   rw [hIvSp] at hm
   obtain ⟨hnL, hdL, hld1, hs1, hld2, hs2, hm2⟩ := dfs_copy_bigRat_slot
-    (by framecalc using hm : (BigRat.Slot (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length)) ⋆
+    (fperm% hm : (BigRat.Slot (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length)) ⋆
       BigRat.AtRat st curLoPtr lo' ⋆ _) m)
   obtain ⟨hnH, hdH, hld3, hs3, hld4, hs4, hm4⟩ := dfs_copy_bigRat_slot
     (by
-      framecalc using hm2 : (BigRat.Slot (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 16#64) ⋆
+      fperm hm2 : (BigRat.Slot (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 16#64) ⋆
       BigRat.AtRat st curHiPtr hi' ⋆ _)
         (storeMem (storeMem m i64 (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length)) hnL)
           i64 (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 8#64) hdL))
@@ -1044,20 +1043,20 @@ theorem dfs_copy_iv_to_tmp {st : PoolState} {tmpIvPtr curLoPtr curHiPtr : BitVec
        QqbarIsoIntervalSlotsAt (tmpIvPtr + BitVec.ofNat 64 (32 * (ivals.length + 1))) (deg -
          (ivals.length + 1)) ⋆
        BigRat.AtRat st curLoPtr lo' ⋆ BigRat.AtRat st curHiPtr hi' ⋆ R)) m4 := by
-    unfold QqbarIsoIntervalAt; framecalc using hm4
+    unfold QqbarIsoIntervalAt; fperm hm4
   have hApp := (qqbarIsoIntervalArrayAt_append_one (st := st) (ivs := ivals) (iv := (lo', hi'))
-    (p := tmpIvPtr) (m := m4)).mp (by framecalc using hAt)
+    (p := tmpIvPtr) (m := m4)).mp (fperm% hAt)
   have hSl1 := sep_mono (P := BigRat.AtRat st curLoPtr lo') (P' := BigRat.Slot curLoPtr)
     (fun _ h => q_bigRatAtRat_to_slot h) (by
-      framecalc using hApp : (BigRat.AtRat st curLoPtr lo' ⋆ _) m4)
+      fperm hApp : (BigRat.AtRat st curLoPtr lo' ⋆ _) m4)
   have hSl2 := sep_mono (P := BigRat.AtRat st curHiPtr hi') (P' := BigRat.Slot curHiPtr)
     (fun _ h => q_bigRatAtRat_to_slot h) (by
-      framecalc using hSl1 : (BigRat.AtRat st curHiPtr hi' ⋆ _) m4)
+      fperm hSl1 : (BigRat.AtRat st curHiPtr hi' ⋆ _) m4)
   have ha24 : tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 16#64 + 8#64 =
       tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length) + 24#64 := by rw [BitVec.add_assoc]; rfl
   dsimp only [m4] at hSl2
   rw [ha24] at hs4 hSl2
-  exact ⟨hnL, hdL, hnH, hdH, hld1, hs1, hld2, hs2, hld3, hs3, hld4, hs4, by framecalc using hSl2⟩
+  exact ⟨hnL, hdL, hnH, hdH, hld1, hs1, hld2, hs2, hld3, hs3, hld4, hs4, fperm% hSl2⟩
 
 theorem dfs_leaf_post {P : FmpzPoly} {S : List FmpzPoly} {B : Int}
     {ivals : List (Rat × Rat)} {encs : List AcbVal} {rs : List CReal}
@@ -1429,23 +1428,19 @@ theorem dfs_cleanup_arena_scr
     storeOk m i64 (arbPtr + 8#64) ∧ storeOk m1 i64 (arbPtr + 16#64) ∧
     storeOk m2 i64 (arenaPtr + 8#64) ∧
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar0 scrPtr scrCap ⋆ R) m3 := by
-  have hReg := dfs_bigRatSlots8_to_region128 (by framecalc using hm :
+  have hReg := dfs_bigRatSlots8_to_region128 (fperm% hm :
     (BigRat.Slot rwPtr ⋆ BigRat.Slot (rwPtr + 16#64) ⋆ BigRat.Slot (rwPtr + 32#64) ⋆
      BigRat.Slot (rwPtr + 48#64) ⋆ BigRat.Slot (rwPtr + 64#64) ⋆ BigRat.Slot (rwPtr + 80#64) ⋆
      BigRat.Slot (rwPtr + 96#64) ⋆ BigRat.Slot (rwPtr + 112#64) ⋆ _) m)
   rw [hrwEq] at hReg
-  have hArb := qqbarCtxPtrs_to_arbCtx (by framecalc using hReg :
+  have hArb := qqbarCtxPtrs_to_arbCtx (fperm% hReg :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar2
       (scrPtr + BitVec.ofNat 64 128) (scrCap - 128) ⋆ _) m)
   obtain ⟨hs1, hs2, hmRest⟩ := arbCtxPtrs_restore_region hcap58 hscrPos hscrFit h128le
-    (by framecalc using hArb :
-      (ArbCtxPtrs arbPtr poolPtr st (scrPtr + BitVec.ofNat 64 128) (scrCap - 128) ⋆
+    (fperm% hArb : (ArbCtxPtrs arbPtr poolPtr st (scrPtr + BitVec.ofNat 64 128) (scrCap - 128) ⋆
        region scrPtr 128 ⋆ _) m)
-  have hCtx := qqbarCtxPtrs_of_arbCtx (by framecalc using hmRest :
-    (ArbCtxPtrs arbPtr poolPtr st scrPtr scrCap ⋆ _)
-      (storeMem (storeMem m i64 (arbPtr + 8#64) scrPtr) i64 (arbPtr +
-        16#64) (BitVec.ofNat 64 scrCap)))
-  obtain ⟨hs3, hmRel⟩ := dfs_qqbarCtx_release_frame har2 hExtAr hCons (by framecalc using hCtx :
+  fsep_apply [qqbarCtxPtrs_of_arbCtx] at hmRest
+  obtain ⟨hs3, hmRel⟩ := dfs_qqbarCtx_release_frame har2 hExtAr hCons (fperm% hmRest :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar2 scrPtr scrCap ⋆
      MemDom dDead ⋆ MemDom ar0.retired ⋆ R)
       (storeMem (storeMem m i64 (arbPtr + 8#64) scrPtr) i64 (arbPtr +
@@ -1471,45 +1466,44 @@ theorem dfs_collapse_to_err {st : PoolState}
   have h1 := sep_mono (P := QqbarIsoIntervalArrayAt st tmpIvPtr ivals)
     (P' := QqbarIsoIntervalSlotsAt tmpIvPtr ivals.length)
     (fun _ h => qqbarIsoIntervalArrayAt_to_slots h)
-    (by framecalc using hm : (QqbarIsoIntervalArrayAt st tmpIvPtr ivals ⋆ _) m)
+    (fperm% hm : (QqbarIsoIntervalArrayAt st tmpIvPtr ivals ⋆ _) m)
   have h2 := (qqbarIsoIntervalSlotsAt_append tmpIvPtr ivals.length (deg - ivals.length)
     (R := AcbArrayAt st tmpEncPtr encs ⋆
       AcbSlotsAt (tmpEncPtr + BitVec.ofNat 64 (80 * encs.length)) (deg - encs.length) ⋆
       QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)) ⋆
       QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * stk.length)) (stCap - stk.length) ⋆
-      array64 vStPtr wsV ⋆ R) (m := m)).mp (by framecalc using h1)
+      array64 vStPtr wsV ⋆ R) (m := m)).mp (fperm% h1)
   rw [show ivals.length + (deg - ivals.length) = deg by omega] at h2
   have h3 := sep_mono (P := AcbArrayAt st tmpEncPtr encs) (P' := AcbSlotsAt tmpEncPtr encs.length)
     (fun _ h => acbArrayAt_to_slots h) (by
-      framecalc using h2 : (AcbArrayAt st tmpEncPtr encs ⋆ _) m)
+      fperm h2 : (AcbArrayAt st tmpEncPtr encs ⋆ _) m)
   have h4 := (acbSlotsAt_append (p := tmpEncPtr) (n1 := encs.length) (n2 := deg - encs.length)
     (R := QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆
       QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)) ⋆
       QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * stk.length)) (stCap - stk.length) ⋆
-      array64 vStPtr wsV ⋆ R) (m := m)).mp (by framecalc using h3)
+      array64 vStPtr wsV ⋆ R) (m := m)).mp (fperm% h3)
   rw [show encs.length + (deg - encs.length) = deg by omega] at h4
   have h5 := sep_mono (P := QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)))
     (P' := QqbarIsoIntervalSlotsAt ivStPtr stk.length)
     (fun _ h => by have := qqbarIsoIntervalArrayAt_to_slots h; simp at this; exact this)
-    (by framecalc using h4 :
-      (QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)) ⋆ _) m)
+    (fperm% h4 : (QqbarIsoIntervalArrayAt st ivStPtr (stk.map fun e => (e.lo, e.hi)) ⋆ _) m)
   have h6 := (qqbarIsoIntervalSlotsAt_append ivStPtr stk.length (stCap - stk.length)
     (R := QqbarIsoIntervalSlotsAt tmpIvPtr deg ⋆ AcbSlotsAt tmpEncPtr deg ⋆
-      array64 vStPtr wsV ⋆ R) (m := m)).mp (by framecalc using h5)
+      array64 vStPtr wsV ⋆ R) (m := m)).mp (fperm% h5)
   rw [show stk.length + (stCap - stk.length) = stCap by omega] at h6
   have h7 := sep_mono (P := region ivStPtr (32 * stCap))
     (P' := MemDom (inRange ivStPtr (32 * stCap)))
     (fun _ h => region_to_memDom (by omega) h)
     (qqbarIsoIntervalSlotsAt_to_region stCap ivStPtr (by omega)
-      (by framecalc using h6 : (QqbarIsoIntervalSlotsAt ivStPtr stCap ⋆ _) m))
+      (fperm% h6 : (QqbarIsoIntervalSlotsAt ivStPtr stCap ⋆ _) m))
   have h8 := sep_mono (P := array64 vStPtr wsV)
     (P' := MemDom (inRange vStPtr (16 * stCap)))
     (fun _ h => by
       have hr := array64_to_region (by omega) h
       rw [hwsLen, show 8 * (2 * stCap) = 16 * stCap by omega] at hr
       exact region_to_memDom (by omega) hr)
-    (by framecalc using h7 : (array64 vStPtr wsV ⋆ _) m)
-  framecalc using h8
+    (fperm% h7 : (array64 vStPtr wsV ⋆ _) m)
+  fperm h8
 
 @[expose] def DfsLoopInv (ctxPtr polyPtr arbPtr poolPtr arenaPtr scrPtr : BitVec 64)
     (tmpIvPtr tmpEncPtr sturmPtr ivStPtr vStPtr rwPtr : BitVec 64)
@@ -1578,7 +1572,7 @@ theorem dfs_push_step_mem {st : PoolState} {ivStPtr vStPtr : BitVec 64}
         i64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) (BitVec.ofNat 64 e.vhi)) := by
   intro wsV'
   have h2k : 2 * stk.length + 1 < wsV.length := by omega
-  obtain ⟨hs1, hs2, hlen, hwf', harr⟩ := dfs_v_st_store2 (e := e) hVWf h2k (by framecalc using hm :
+  obtain ⟨hs1, hs2, hlen, hwf', harr⟩ := dfs_v_st_store2 (e := e) hVWf h2k (fperm% hm :
     (array64 vStPtr (wsV.take (2 * stk.length)) ⋆
      cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length)) 0#64 ⋆
      cell64 (vStPtr + BitVec.ofNat 64 (16 * stk.length + 8)) 0#64 ⋆
@@ -1588,7 +1582,7 @@ theorem dfs_push_step_mem {st : PoolState} {ivStPtr vStPtr : BitVec 64}
         (stCap - (stk.length + 1)) ⋆ R)) m)
   refine ⟨hs1, hs2, hlen.trans hwsLen, hwf', ?_⟩
   simp only [List.map_append, List.map_singleton, List.length_append, List.length_singleton]
-  framecalc using harr
+  fperm harr
 
 theorem dfs_sm_nz_fail_cleanup {st : PoolState}
     {tmpIvPtr tmpEncPtr ivStPtr vStPtr rwPtr : BitVec 64}
@@ -1616,19 +1610,19 @@ theorem dfs_sm_nz_fail_cleanup {st : PoolState}
      BigRat.Slot (rwPtr + 96#64) ⋆ BigRat.Slot (rwPtr + 112#64) ⋆ R) m := by
   have h1 := sep_mono (P := BigRat.AtRat st (rwPtr + 16#64) qLo) (P' := BigRat.Slot (rwPtr + 16#64))
     (fun _ h => q_bigRatAtRat_to_slot h) (by
-      framecalc using hm : (BigRat.AtRat st (rwPtr + 16#64) qLo ⋆ _) m)
+      fperm hm : (BigRat.AtRat st (rwPtr + 16#64) qLo ⋆ _) m)
   have h2 := sep_mono (P := BigRat.AtRat st (rwPtr + 32#64) qHi) (P' := BigRat.Slot (rwPtr + 32#64))
     (fun _ h => q_bigRatAtRat_to_slot h) (by
-      framecalc using h1 : (BigRat.AtRat st (rwPtr + 32#64) qHi ⋆ _) m)
+      fperm h1 : (BigRat.AtRat st (rwPtr + 32#64) qHi ⋆ _) m)
   have h3 :=
     sep_mono (P := BigRat.AtRat st (rwPtr + 48#64) qMid) (P' := BigRat.Slot (rwPtr + 48#64))
     (fun _ h => q_bigRatAtRat_to_slot h) (by
-      framecalc using h2 : (BigRat.AtRat st (rwPtr + 48#64) qMid ⋆ _) m)
+      fperm h2 : (BigRat.AtRat st (rwPtr + 48#64) qMid ⋆ _) m)
   have h4 :=
     sep_mono (P := BigRat.AtRat st (rwPtr + 112#64) (1 / 2)) (P' := BigRat.Slot (rwPtr + 112#64))
     (fun _ h => q_bigRatAtRat_to_slot h) (by
-      framecalc using h3 : (BigRat.AtRat st (rwPtr + 112#64) (1 / 2) ⋆ _) m)
-  have h5 := dfs_collapse_to_err hivLe hencLe hstkLe hstCapLt hwsLen (by framecalc using h4 :
+      fperm h3 : (BigRat.AtRat st (rwPtr + 112#64) (1 / 2) ⋆ _) m)
+  have h5 := dfs_collapse_to_err hivLe hencLe hstkLe hstCapLt hwsLen (fperm% h4 :
     (QqbarIsoIntervalArrayAt st tmpIvPtr ivals ⋆
      QqbarIsoIntervalSlotsAt (tmpIvPtr + BitVec.ofNat 64 (32 * ivals.length)) (deg - ivals.length) ⋆
      AcbArrayAt st tmpEncPtr encs ⋆
@@ -1636,7 +1630,7 @@ theorem dfs_sm_nz_fail_cleanup {st : PoolState}
      QqbarIsoIntervalArrayAt st ivStPtr (rest.map fun e => (e.lo, e.hi)) ⋆
      QqbarIsoIntervalSlotsAt (ivStPtr + BitVec.ofNat 64 (32 * rest.length)) (stCap - rest.length) ⋆
      array64 vStPtr wsV ⋆ _) m)
-  framecalc using h5
+  fperm h5
 
 theorem dfs_alloc_arena_call {rs : List Ty} {Γ : Env}
     (hAlloc : Γ.Has "fmpz_poly_arena_alloc" fmpzPolyArenaAllocSpec)
@@ -1657,32 +1651,32 @@ theorem dfs_alloc_arena_call {rs : List Ty} {Γ : Env}
       wp Γ Q X (k (ptr, ())) m1) :
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "fmpz_poly_arena_alloc"
       (Arg.var arenaPtr, Arg.var (BitVec.ofNat 64 nBytes), ()) k) m := by
-  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (by framecalc using hm :
+  obtain ⟨h1, h2, h3, hu⟩ := qqbarCtxPtrs_unpack (fperm% hm :
     (QqbarCtxPtrs ctxPtr polyPtr arbPtr poolPtr arenaPtr st ar0 scrPtr scrCap ⋆ R) m)
   refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
-  refine ⟨ar0, _, har0, by framecalc using hu, fun ptr m1 hRes => ?_⟩
+  refine ⟨ar0, _, har0, fperm% hu, fun ptr m1 hRes => ?_⟩
   have hAl : (((if (BitVec.ofNat 64 nBytes).toNat = 0 then 8
       else (BitVec.ofNat 64 nBytes).toNat) + 7) / 8) * 8 = nBytes := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     split <;> omega
   rw [hAl] at hRes
   rcases hRes with ⟨h0, hm1⟩ | ⟨hptrEq, hne, _, har1, hExt, hm1⟩
-  · have hctx := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hm1 :
+  · have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm1 :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st ⋆
        FlintArenaAt arenaPtr ar0 ⋆ region scrPtr scrCap ⋆ _) m1)
     exact hK ptr ar0 m1 har0 (ArenaState.Extends.refl ar0)
-      (Or.inl ⟨h0, ArenaState.Conserves.refl ar0 _, by framecalc using hctx⟩)
+      (Or.inl ⟨h0, ArenaState.Conserves.refl ar0 _, fperm% hctx⟩)
   · have hcons : ar0.Conserves (ar0.bump nBytes) (fun _ => False) (inRange ptr nBytes) :=
       dfs_conserves_bump (fun k => by rw [hptrEq])
-    have hctx := qqbarCtxPtrs_pack h1 h2 h3 (by framecalc using hm1 :
+    have hctx := qqbarCtxPtrs_pack h1 h2 h3 (fperm% hm1 :
       (cell64 ctxPtr polyPtr ⋆ cell64 (ctxPtr + 8#64) arbPtr ⋆ cell64 polyPtr poolPtr ⋆
        cell64 (polyPtr + 8#64) arenaPtr ⋆ cell64 arbPtr poolPtr ⋆ cell64 (arbPtr + 8#64) scrPtr ⋆
        cell64 (arbPtr + 16#64) (BitVec.ofNat 64 scrCap) ⋆ BiPool.At poolPtr st ⋆
        FlintArenaAt arenaPtr (ar0.bump nBytes) ⋆ region scrPtr scrCap ⋆ _) m1)
     exact hK ptr (ar0.bump nBytes) m1 har1 hExt
-      (Or.inr ⟨hne, hptrEq, rfl, hcons, by framecalc using hctx⟩)
+      (Or.inr ⟨hne, hptrEq, rfl, hcons, fperm% hctx⟩)
 
 theorem dfs_region_to_array64_sep (n : Nat) (p : BitVec 64) (hlt : n < 2 ^ 58)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region p (8 * n) ⋆ R) m) :

@@ -51,12 +51,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Aig
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open scoped LeanQbe.T.C0Grind
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Src.Aig
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Src.Aig LeanQbe.T.Examples.Bitblast.Proofs.Lib
 
 /-! ### Shared AIG Bitvector & Step Helpers -/
 
@@ -146,7 +143,9 @@ private theorem bv_aig_init_wp (Γ : Env) :
           fsteps
           ftactic =>
             refine hJw (0#64, htSlots) _ ⟨Nat.zero_le _, rfl, fun _ hk => by simp at hk⟩
-              (by framecalc)
+              (by fperm [BVHdrState.set_aig_ptr, BVHdrState.set_aig_cap, BVHdrState.set_ht_ptr,
+                BVHdrState.set_ht_mask, BVHdrState.set_num_atoms, BVHdrState.set_aig_len,
+                BVHdrState.set_oom])
       · rintro Jw ⟨i, cur⟩ ml ⟨hi_le, hcur_len, hzero⟩ hml ih
         dsimp only at hi_le hcur_len hzero hml
         have hns : (htMask.setWidth 64 + 1#64).toNat = htSlots.length := by wnf_omega
@@ -163,7 +162,8 @@ private theorem bv_aig_init_wp (Γ : Env) :
                 rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                   Nat.mod_eq_of_lt (by c0_grind)]
               refine ih (i + 1#64, cur.set i.toNat 0#32) _ (by dsimp only; c0_grind)
-                ⟨by dsimp only; c0_grind, by simpa using hcur_len, fun k hk => ?_⟩ (by framecalc)
+                ⟨by dsimp only; c0_grind, by simpa using hcur_len, fun k hk => ?_⟩
+                (by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm')
               dsimp only at hk ⊢
               by_cases hki : k = i.toNat
               · subst hki; simp [List.getD_eq_getElem?_getD, hi_lt]
@@ -311,10 +311,8 @@ private theorem bv_mk_and_push_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r 
       Q (ret, ()) m') :
     Q (hdr.aig_len <<< 1, ()) m := by
   have hdim_val : bvDimacsBound = 268435456 := rfl
-  have hlen_plus1_lt32 : hdr.aig_len.toNat + 1 < 2 ^ 32 := by
-    rw [hdim_val] at hlen_dim; c0_grind
-  have hlen_lt_31 : hdr.aig_len.toNat < 2 ^ 31 := by
-    rw [hdim_val] at hlen_dim; c0_grind
+  have hlen_plus1_lt32 : hdr.aig_len.toNat + 1 < 2 ^ 32 := by rw [hdim_val] at hlen_dim; c0_grind
+  have hlen_lt_31 : hdr.aig_len.toNat < 2 ^ 31 := by rw [hdim_val] at hlen_dim; c0_grind
   let key := packAigGate (UInt32.ofBitVec l) (UInt32.ofBitVec r)
   let res := g.pushNode (UInt32.ofBitVec l) (UInt32.ofBitVec r)
   have hinv' := aigInv_pushNode hinv wslot hl_lt hr_lt hcap_ok hng_max
@@ -330,8 +328,7 @@ private theorem bv_mk_and_push_post {Q : Post [i32]} {h : Val i64} {lhs rhs l r 
     c0_grind
   · have hres_eq : UInt32.ofBitVec (hdr.aig_len <<< 1) = res.2 := by
       rw [u32_ofBv_shl1 hlen_lt_31, hinv.aig_len_eq]; rfl
-    have hbound : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by
-      rw [← hinv.aig_len_eq]; c0_grind
+    have hbound : 2 * (g.A + 1 + g.nodes.size) < 4294967296 := by rw [← hinv.aig_len_eq]; c0_grind
     have hl' : ((UInt32.ofBitVec l) >>> 1).toNat < g.A + 1 + g.nodes.size := by
       rw [u32_ofBv_shr1_toNat, ← hinv.aig_len_eq]; exact hl_lt
     have hr' : ((UInt32.ofBitVec r) >>> 1).toNat < g.A + 1 + g.nodes.size := by
@@ -414,8 +411,7 @@ private theorem bv_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" bvHashPai
     ⟨hdr, g, aigWords, htSlots, R, hinv, hbd_in, hm, hQ⟩
   have haig_cap_eq := hinv.aig_cap_eq
   have haig_len_le_cap := hinv.aig_len_le_cap
-  have hlen_pos : (0#32 >>> 1).toNat < hdr.aig_len.toNat := by
-    have := hinv.aig_len_eq; simp; omega
+  have hlen_pos : (0#32 >>> 1).toNat < hdr.aig_len.toNat := by have := hinv.aig_len_eq; simp; omega
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -508,7 +504,8 @@ private theorem bv_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" bvHashPai
                             sym =>
                               fsteps
                               ftactic =>
-                                exact bv_mk_and_oom_post hinv hoom0 hfail (by framecalc) hQ
+                                exact bv_mk_and_oom_post hinv hoom0 hfail
+                                  (by fperm [BVHdrState.set_oom]) hQ
                           · intro Joom hJoom
                             have hsub_eq :
                                 (2 ^ 32 - (hdr.num_atoms.toNat + 1) % 2 ^ 32 +
@@ -545,11 +542,12 @@ private theorem bv_mk_and_wp (Γ : Env) (hHash : Γ.Has "bv_hash_pair" bvHashPai
                                   clear hJoom
                                   have hlen_lt_aw : hdr.aig_len.toNat < aigWords.length :=
                                     hinv.aig_cap_eq ▸ hcap_ok
-                                  subst_vars
-                                  try simp only [Prod.snd]
-                                  rw [packAigGate_zext_shl32] at *
                                   exact bv_mk_and_push_post (wslot := wslot) hinv hl_lt hr_lt
-                                    heval_lr hoom0 hcap_ok hlen_dim hng_max (by framecalc) hQ
+                                    heval_lr hoom0 hcap_ok hlen_dim hng_max
+                                    (by
+                                      rename_i m1 pk1 hpk1 _ hm1 m2 hm2 m3 pk2 hpk2 _ hm3
+                                      rw [hpk2, hpk1, packAigGate_zext_shl32] at hm3
+                                      fperm [BVHdrState.set_aig_len] hm3) hQ
                     · intro B L ⟨slot, probe⟩ ml hB hL ⟨hm_eq, hslot_lt, hprobe_le⟩
                       subst ml
                       sym =>
@@ -703,7 +701,7 @@ private theorem bv_aig_beq_wp (Γ : Env) (hXor : Γ.Has "bv_aig_xor" bvAigXorSpe
     ftactic =>
       rename_i _hmOld ret hdr' g' aw' ht' m' hfr hext hsz hinv' hoom1 hoom0 heval
       refine hQ (ret ^^^ 1#32) hdr' g' aw' ht' m' hfr hext hsz hinv' hoom1 hoom0 (fun h0' => ?_)
-        (by framecalc)
+        (by fperm)
       have ⟨hret, hev⟩ := heval h0'
       rw [bv32_xor1_shr1_toNat]
       refine ⟨hret, fun ρ => ?_⟩
@@ -801,7 +799,7 @@ private theorem bv_lits_release_wp (Γ : Env) :
     fsteps
     · ftactic =>
         split
-        · framecalc
+        · fperm [BVHdrState.set_lits_len]
         · exfalso; c0_grind
     · ftactic =>
         split
@@ -825,17 +823,21 @@ private theorem bv_lits_alloc_wp (Γ : Env) :
         · exfalso; c0_grind
         · dsimp only at hQ; split at hQ
           · exfalso; c0_grind
-          · apply hQ; framecalc
+          · apply hQ; fperm [BVHdrState.set_oom]
     · ftactic =>
         split at hQ
         · exfalso; c0_grind
         · dsimp only at hQ; split at hQ
           · exfalso; c0_grind
-          · apply hQ; framecalc
+          · apply hQ; fperm [BVHdrState.set_oom]
     · ftactic =>
         split at hQ
         · rw [show (hdr.lits_len.setWidth 64).setWidth 32 = hdr.lits_len by wnf_omega]
-          apply hQ; framecalc
+          apply hQ; rename_i hm' _
+          rw [show BitVec.setWidth 32
+            (BitVec.setWidth 64 hdr.lits_len + BitVec.setWidth 64 count) =
+            hdr.lits_len + count by wnf_omega] at hm'
+          fperm [BVHdrState.set_lits_len] hm'
         · exfalso; c0_grind
 
 /-! ### Segment Certificate -/

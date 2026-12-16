@@ -38,12 +38,10 @@ open LeanQbe.T.Examples.Arisca.Src.Header
 /-! ## 1. Shared `BitVec` & `coeff128` Arithmetic Helpers -/
 
 private theorem bv_eq_sub_of_add_eq {w : Nat} {a b c : BitVec w} (h : a + b = c) :
-    a = c - b := by
-  rw [← h, BitVec.add_sub_cancel]
+    a = c - b := by rw [← h, BitVec.add_sub_cancel]
 
 private theorem bv_eq_neg_of_add_eq_zero {w : Nat} {a b : BitVec w} (h : a + b = 0#w) :
-    a = -b := by
-  rw [bv_eq_sub_of_add_eq h, BitVec.zero_sub]
+    a = -b := by rw [bv_eq_sub_of_add_eq h, BitVec.zero_sub]
 
 private theorem mod_pow128_mul64 (a b : Nat) :
     (a + 2 ^ 64 * (b % 2 ^ 64)) % 2 ^ 128 = (a + 2 ^ 64 * b) % 2 ^ 128 := by
@@ -68,17 +66,14 @@ private theorem u32LE_bv32 (b0 b1 b2 b3 : UInt8) :
       (b2.toBitVec.setWidth 32 <<< (16 : Nat)) |||
       (b3.toBitVec.setWidth 32 <<< (24 : Nat)) =
       BitVec.ofNat 32 (u32LE b0 b1 b2 b3) := by
-  have hb (b : UInt8) : b.toBitVec = BitVec.ofNat 8 b.toNat :=
-    BitVec.eq_of_toNat_eq (by simp)
+  have hb (b : UInt8) : b.toBitVec = BitVec.ofNat 8 b.toNat := BitVec.eq_of_toNat_eq (by simp)
   rw [hb b0, hb b1, hb b2, hb b3, FC.BytesU32.u32OfBytesLE_pack]
   congr 1; unfold u32LE FC.BytesU32.u32OfBytesLE; omega
 
 private theorem ar_rd32_wp (Γ : T.Env) :
     ∀ xs m Q X, arRd32Spec xs m Q X → Func.wp Γ ar_rd32_body xs m Q X := by
   rintro ⟨p, ⟨⟩⟩ m Q X ⟨base, bs, off, R, rfl, hfit, hlen, hm, hQ⟩
-  sym =>
-    fsteps
-    ftactic =>
+  sym => fsteps; ftactic =>
       refine Eq.mpr ?_ hQ
       congr 2
       simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
@@ -103,7 +98,9 @@ private theorem ar_next_word_wp (Γ : T.Env)
       ftactic =>
         have hlt : s.pos.toNat < s.nw.toNat := by wnf_omega
         exact hQ true (BitVec.ofNat 32 (wordAt artBytes s.pos.toNat))
-          { s with pos := s.pos + 1 } _ (by simp [hlt]) (by framecalc)
+          { s with pos := s.pos + 1 } _ (by simp [hlt])
+          (by rw [arCtxMem_eq_bytes (by have := (‹ArCtxLengthsOk s ∧ _›).1; ar_ctx_lengths)]
+              simp only [toArCtx_set_pos] at *; fperm)
 
 private theorem ar_aalloc_wp (Γ : T.Env) :
     ∀ xs m Q X, arAallocSpec xs m Q X → Func.wp Γ ar_aalloc_body xs m Q X := by
@@ -122,18 +119,36 @@ private theorem ar_aalloc_wp (Γ : T.Env) :
           rw [BitVec.toNat_add, hpad_nat, BitVec.toNat_ofNat]
         have htop_eq : s.top + ((8 - (s.top &&& 7)) &&& 7) + nbytes =
             BitVec.ofNat 64 (t + nbytes.toNat) := by
-          rw [hadr1]
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-          omega
+          rw [hadr1]; apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
         have hret_ne : s.w + BitVec.ofNat 64 t ≠ 0#64 := by
           intro h0
           have := congrArg BitVec.toNat h0
           rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (0#64).toNat = 0 from rfl] at this
           dsimp only [t, pad] at this hfit_t; omega
         rw [hadr1]
+        have hreg : region (s.w + s.top) (s.wlen.toNat - s.top.toNat) =
+            (region (s.w + s.top) pad ⋆ region (s.w + BitVec.ofNat 64 t) nbytes.toNat ⋆
+              region (s.w + BitVec.ofNat 64 (t + nbytes.toNat))
+                (s.wlen.toNat - (t + nbytes.toNat))) := by
+          have h1 := region_merge_eq (a := s.w + BitVec.ofNat 64 t)
+            (n1 := nbytes.toNat) (n2 := s.wlen.toNat - (t + nbytes.toNat))
+            (n := s.wlen.toNat - t) (by omega) (by omega)
+          have h2 := region_merge_eq (a := s.w + s.top) (n1 := pad) (n2 := s.wlen.toNat - t)
+            (n := s.wlen.toNat - s.top.toNat) (by dsimp only [t, pad]; omega) (by omega)
+          rw [BitVec.add_assoc, ← BitVec.ofNat_add] at h1
+          have hst : s.w + s.top + BitVec.ofNat 64 pad = s.w + BitVec.ofNat 64 t := by
+            rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+            rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+            dsimp only [t, pad]; omega
+          rw [hst] at h2; rw [← h2, ← h1]; fperm
+        have htop_eq' : s.top + (8#64 - (s.top &&& 7#64) &&& 7#64) + nbytes =
+            BitVec.ofNat 64 (t + nbytes.toNat) := htop_eq
         exact hQ (s.w + BitVec.ofNat 64 t) { s with top := BitVec.ofNat 64 (t + nbytes.toNat) } _
-          (Or.inr ⟨hret_ne, hfit_t, rfl, rfl, by rw [htop_eq] at *; framecalc⟩)
+          (Or.inr ⟨hret_ne, hfit_t, rfl, rfl, by
+            rw [arCtxMem_eq_bytes (by have := (‹ArCtxLengthsOk s ∧ _›).1; ar_ctx_lengths)]
+            simp only [toArCtx_set_top, htop_eq', hreg] at *
+            dsimp only [t, pad] at *; fperm⟩)
 
 /-! ## 3. 128-Bit Modular Arithmetic (`u64_mul128`, `ar_cmul`, `ar_cadd`, `ar_csub`, `ar_cneg`) -/
 
@@ -145,8 +160,7 @@ private theorem bv64_ushr32 (x : BitVec 64) : (x >>> (32 : Nat)).toNat = x.toNat
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem nat_or_shl32 (a c : Nat) (ha : a < 2 ^ 32) : a ||| (c <<< 32) = a + (c <<< 32) := by
-  rw [Nat.shiftLeft_eq]
-  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.shiftLeft_eq]; apply Nat.eq_of_testBit_eq; intro i
   rw [Nat.testBit_or]
   by_cases hi : i < 32
   · have hpow : 2 ^ 32 = (2 * 2 ^ (32 - i - 1)) * 2 ^ i := by
@@ -173,8 +187,7 @@ private theorem nat_or_shl32 (a c : Nat) (ha : a < 2 ^ 32) : a ||| (c <<< 32) = 
         Nat.add_mul_div_right _ _ (by decide : 0 < 2 ^ 32), Nat.div_eq_of_lt ha, Nat.zero_add]
     have hc2 : (c * 2 ^ 32) / 2 ^ i = c / 2 ^ (i - 32) := by
       rw [hpow, ← Nat.div_div_eq_div_mul, Nat.mul_div_left c (by decide : 0 < 2 ^ 32)]
-    rw [ha0, Bool.false_or]
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, hc1, hc2]
+    rw [ha0, Bool.false_or]; simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, hc1, hc2]
 
 private theorem or_shl32_eq (x y : BitVec 64) :
     ((x &&& 0xFFFFFFFF#64) ||| (y <<< (32 : Nat))).toNat =
@@ -190,9 +203,7 @@ private theorem or_shl32_eq (x y : BitVec 64) :
 private theorem u64_mul128_wp (Γ : T.Env) :
     ∀ xs m Q X, u64Mul128Spec xs m Q X → Func.wp Γ u64_mul128_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ m Q X hQ
-  sym =>
-    fsteps
-    ftactic =>
+  sym => fsteps; ftactic =>
       let a0 := a &&& 0xFFFFFFFF#64
       let a1 := a >>> (32 : Nat)
       let b0 := b &&& 0xFFFFFFFF#64
@@ -279,8 +290,7 @@ private theorem u64_mul128_wp (Γ : T.Env) :
             2 ^ 64 * (p11.toNat + p01.toNat / 2 ^ 32 + p10.toNat / 2 ^ 32) := by
             rw [hpow64]; simp only [Nat.mul_add, Nat.mul_assoc]; ac_rfl
         _ = p00.toNat % 2 ^ 32 + 2 ^ 32 * mid.toNat +
-            2 ^ 64 * (p11.toNat + p01.toNat / 2 ^ 32 + p10.toNat / 2 ^ 32) := by
-            rw [← hmid_split]
+            2 ^ 64 * (p11.toNat + p01.toNat / 2 ^ 32 + p10.toNat / 2 ^ 32) := by rw [← hmid_split]
         _ = (p00.toNat % 2 ^ 32 + 2 ^ 32 * (p00.toNat / 2 ^ 32)) +
             2 ^ 32 * ((p01.toNat % 2 ^ 32 + 2 ^ 32 * (p01.toNat / 2 ^ 32)) +
               (p10.toNat % 2 ^ 32 + 2 ^ 32 * (p10.toNat / 2 ^ 32))) +
@@ -296,13 +306,9 @@ private theorem ar_cmul_wp (Γ : T.Env)
     (hMul : Γ.Has "u64_mul128" u64Mul128Spec) :
     ∀ xs m Q X, arCmulSpec xs m Q X → Func.wp Γ ar_cmul_body xs m Q X := by
   rintro ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q X ⟨s, R, hmasks, hm, hQ⟩
-  sym =>
-    fsteps
-    ftactic =>
+  sym => fsteps; ftactic =>
       refine wp_call_of_spec _ _ (hMul _ _ _ _ fun l h hm128 => ?_)
-      sym =>
-        fsteps
-        ftactic =>
+      sym => fsteps; ftactic =>
           rw [coeff128_mask hmasks]
           have hmul_eq : coeff128 s.modW al ah * coeff128 s.modW bl bh =
               BitVec.ofNat s.modW
@@ -310,8 +316,7 @@ private theorem ar_cmul_wp (Γ : T.Env)
             apply BitVec.eq_of_toNat_eq
             simp only [coeff128, BitVec.toNat_mul, BitVec.toNat_ofNat,
               Nat.mul_mod_mod, Nat.mod_mul_mod]
-          rw [hmul_eq]
-          apply coeff128_eq_of_mod128 hmasks.2.1
+          rw [hmul_eq]; apply coeff128_eq_of_mod128 hmasks.2.1
           have hpow : (2 ^ 128 : Nat) = 2 ^ 64 * 2 ^ 64 := by decide
           have hh : (h + al * bh + ah * bl).toNat =
               (h.toNat + al.toNat * bh.toNat + ah.toNat * bl.toNat) % 2 ^ 64 := by
@@ -331,8 +336,7 @@ private theorem ar_cadd_wp (Γ : T.Env) :
   sym =>
     fsteps
     all_goals ftactic =>
-      rw [coeff128_mask hmasks, coeff128_add_of_nat]
-      apply coeff128_eq_of_mod128 hmasks.2.1
+      rw [coeff128_mask hmasks, coeff128_add_of_nat]; apply coeff128_eq_of_mod128 hmasks.2.1
       rw [toNat_add3_mod64, mod_pow128_mul64]
       congr 1
       wnf_omega
@@ -343,10 +347,8 @@ private theorem ar_csub_wp (Γ : T.Env) :
   sym =>
     fsteps
     all_goals ftactic =>
-      rw [coeff128_mask hmasks]
-      apply bv_eq_sub_of_add_eq
-      rw [coeff128_add_of_nat]
-      apply coeff128_eq_of_mod128 hmasks.2.1
+      rw [coeff128_mask hmasks]; apply bv_eq_sub_of_add_eq
+      rw [coeff128_add_of_nat]; apply coeff128_eq_of_mod128 hmasks.2.1
       wnf_omega
 
 private theorem toNat_not64 (x : BitVec 64) : (~~~x).toNat = 2 ^ 64 - 1 - x.toNat := by
@@ -358,10 +360,8 @@ private theorem ar_cneg_wp (Γ : T.Env) :
   sym =>
     fsteps
     all_goals ftactic =>
-      rw [coeff128_mask hmasks]
-      apply bv_eq_neg_of_add_eq_zero
-      rw [coeff128_add_of_nat]
-      apply coeff128_eq_of_mod128 hmasks.2.1
+      rw [coeff128_mask hmasks]; apply bv_eq_neg_of_add_eq_zero
+      rw [coeff128_add_of_nat]; apply coeff128_eq_of_mod128 hmasks.2.1
       have hal := al.isLt
       have hah := ah.isLt
       simp only [← BitVec.toNat_inj, BitVec.toNat_add, toNat_not64,
@@ -467,19 +467,15 @@ private theorem ar_cpow2_wp (Γ : T.Env) :
         have hlt : e.toNat < 64 := by wnf_omega
         have hlt128 : e.toNat < 128 := by omega
         rw [coeff128_mask hmasks]
-        simp only [hlt128, ↓reduceIte]
-        exact coeff128_pow2_lo s.modW e hlt
+        simp only [hlt128, ↓reduceIte]; exact coeff128_pow2_lo s.modW e hlt
     · ftactic =>
         have hge64 : 64 ≤ e.toNat := by wnf_omega
         have hlt128 : e.toNat < 128 := by wnf_omega
         rw [coeff128_mask hmasks]
-        simp only [hlt128, ↓reduceIte]
-        exact coeff128_pow2_hi s.modW e hge64 hlt128
+        simp only [hlt128, ↓reduceIte]; exact coeff128_pow2_hi s.modW e hge64 hlt128
     · ftactic =>
         have hge128 : ¬ e.toNat < 128 := by wnf_omega
-        rw [coeff128_mask hmasks]
-        simp only [hge128, ↓reduceIte]
-        exact coeff128_zero _
+        rw [coeff128_mask hmasks]; simp only [hge128, ↓reduceIte]; exact coeff128_zero _
 
 /-! ## 5. Segment Certificate (`specs_sigs` & `cert`) -/
 

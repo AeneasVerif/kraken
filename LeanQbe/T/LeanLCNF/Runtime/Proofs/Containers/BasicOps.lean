@@ -94,8 +94,7 @@ public theorem r2_inc_obj_wp (Γ : Env) :
           rw [show incRcVal obj.rc = obj.rc + 1#32 by simp [incRcVal, hpos, hltInt]]
           have hadd := (RtCommon.lcnfObjHeader_add1_wf obj hwf hltInt).symm
           dsimp only [LcnfObj.withRc] at hadd ⊢
-          rw [hbodyW (obj.rc + 1#32), hadd]
-          framecalc
+          rw [hbodyW (obj.rc + 1#32), hadd]; fperm!
       · tactic =>
           have hc := ‹¬ (obj.header &&& 4294967295).toNat < BitVec.toNat 2147483647›
           change ¬ (obj.header &&& 4294967295#64).toNat < 2147483647 at hc
@@ -104,14 +103,14 @@ public theorem r2_inc_obj_wp (Γ : Env) :
             rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
           rw [show incRcVal obj.rc = obj.rc by simp [incRcVal, hgeInt],
             show obj.withRc obj.rc = obj by cases obj; rfl, hbody]
-          framecalc
+          fperm!
       · tactic =>
           have hc := ‹obj.header &&& 4294967295 = 0›
           change obj.header &&& 4294967295#64 = 0#64 at hc
           have hrc0 : obj.rc = 0#32 := BitVec.eq_of_toNat_eq (by rw [← hmask, hc]; rfl)
           rw [show incRcVal obj.rc = obj.rc by simp [incRcVal, hrc0],
             show obj.withRc obj.rc = obj by cases obj; rfl, hbody]
-          framecalc
+          fperm!
 
 /-- `Γ`-parametric WP soundness proof for `r2_dec_obj` against `r2DecObjSpec`. -/
 public theorem r2_dec_obj_wp (Γ : Env)
@@ -172,7 +171,7 @@ public theorem r2_dec_obj_wp (Γ : Env)
             have hsub := (RtCommon.lcnfObjHeader_sub1_wf objs[idx] hobjWf hgt1).symm
             dsimp only [LcnfObj.withRc] at hsub ⊢
             rw [hbodyW (objs[idx].rc - 1#32), hsub, ha]
-            framecalc using ‹(cell64 o (objs[idx].header - 1#64) ⋆ _) _›
+            fperm! ‹(cell64 o (objs[idx].header - 1#64) ⋆ _) _›
       · tactic =>
           have hc := ‹¬ BitVec.toNat 1 < (objs[idx].header &&& 4294967295).toNat›
           have hne := ‹objs[idx].header &&& 4294967295 ≠ 1›
@@ -215,18 +214,25 @@ public theorem r2_mem_copy_bytes_wp (Γ : Env) :
   · intro Js hJs
     sym =>
       fsteps
-      tactic => refine ⟨0, Nat.zero_le _, rfl, ?_⟩; framecalc
+      tactic =>
+        refine ⟨0, Nat.zero_le _, rfl, ?_⟩
+        rw [List.take_zero, FC.bytes_nil]; fperm!
   · intro Js ⟨i, ⟨⟩⟩ mL ⟨iNat, hiLe, hiEq, hmL⟩ hRec
     dsimp only at hiEq; subst hiEq
     have hiLt64 : iNat < 2 ^ 64 := by omega
     by_cases hlt : iNat < len.toNat
     · have hremPos : 0 < remCap - iNat := by omega
       have hremFit' : remCap - iNat ≤ 2 ^ 64 := by omega
-      have hmL' : ∃ v0 : BitVec 8, (bytes src srcData ⋆ bytes dst (srcData.take iNat) ⋆
+      obtain ⟨v0, hmL1⟩ := sep_ex_l.mp (sep_mono (fun _ h => region_pop_byte hremPos hremFit' h)
+        (fperm!% hmL : (region (dst + BitVec.ofNat 64 iNat) (remCap - iNat) ⋆
+          (bytes src srcData ⋆ bytes dst (srcData.take iNat) ⋆ R)) mL))
+      change ((cell (t := i8) (dst + BitVec.ofNat 64 iNat) v0 ⋆
+        region (dst + BitVec.ofNat 64 iNat + 1#64) (remCap - iNat - 1)) ⋆
+        (bytes src srcData ⋆ bytes dst (srcData.take iNat) ⋆ R)) mL at hmL1
+      have hmL' : (bytes src srcData ⋆ bytes dst (srcData.take iNat) ⋆
           cell (t := i8) (dst + BitVec.ofNat 64 iNat) v0 ⋆
-          region (dst + BitVec.ofNat 64 iNat + 1#64) (remCap - iNat - 1) ⋆ R) mL := by
-        framecalc
-      obtain ⟨v0, hmL'⟩ := hmL'; clear hmL
+          region (dst + BitVec.ofNat 64 iNat + 1#64) (remCap - iNat - 1) ⋆ R) mL := fperm!% hmL1
+      clear hmL hmL1
       sym =>
         fsteps
         · tactic =>
@@ -243,7 +249,9 @@ public theorem r2_mem_copy_bytes_wp (Γ : Env) :
                 List.getElem?_eq_getElem (by omega), Option.toList_some,
                 List.drop_eq_getElem_cons (by omega)]
               rfl
-            rw [htake]; framecalc
+            rw [htake, bytes_append dst _ _ (by simp [hiLen]; omega), hiLen, ← FC.cell_i8_eq_bytes,
+              BitVec.ofNat_add, ← BitVec.add_assoc]
+            fperm!
     · sym =>
         fsteps
         tactic =>
@@ -253,7 +261,7 @@ public theorem r2_mem_copy_bytes_wp (Γ : Env) :
           subst heq
           rw [List.take_of_length_le (by omega),
             show BitVec.ofNat 64 len.toNat = len from by simp] at hmL
-          framecalc using hmL
+          fperm! hmL
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_oob` against `lcnfOobSpec`. -/
 public theorem lcnf_oob_wp (Γ : Env) (hr2_inc_obj : Γ.Has "r2_inc_obj" r2IncObjSpec) :
@@ -420,10 +428,8 @@ public theorem lcnf_ba_get_wp (Γ : Env) :
                 cell64 (baObj.addr + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
                 cell64 (baObj.addr + 16#64) (BitVec.ofNat 64 baObj.cap) ⋆
                 region (baObj.addr + BitVec.ofNat 64 (24 + baObj.scalarData.length))
-                  (baAllocBytes baObj.cap - (24 + baObj.scalarData.length)) ⋆ R)) m' := by
-            fperm hmS
-          have hfit : baObj.scalarData.length ≤ 2 ^ 64 := by
-            rw [hlenEq]; exact Nat.le_of_lt hsz64
+                  (baAllocBytes baObj.cap - (24 + baObj.scalarData.length)) ⋆ R)) m' := by fperm hmS
+          have hfit : baObj.scalarData.length ≤ 2 ^ 64 := by rw [hlenEq]; exact Nat.le_of_lt hsz64
           sym =>
             fsteps
             tactic =>
@@ -553,8 +559,7 @@ public theorem r2_alloc_array_wp (Γ : Env)
         · rw [hid]; unfold rtMaxObjBytes; omega
         · intro p st' m1 hp0 hp8 hpr hrem hrem2 hm1
           rw [hid] at hm1 hrem2
-          have hm1' : (region p (arrAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1 := by
-            fperm hm1
+          have hm1' : (region p (arrAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1 := by fperm hm1
           refine headerStores_wp (hdr := arrHeaderWord) (p := p)
             (by unfold arrAllocBytes; omega) (by omega) hm1' fun m4 hm4 => ?_
           rw [show arrAllocBytes cap.toNat - 24 = 8 * cap.toNat by unfold arrAllocBytes; omega]
@@ -692,8 +697,7 @@ public theorem lcnf_array_push_wp (Γ : Env)
           hcanNew (fun h1 => (hrc1Br h1).1) (fun hne => (hrcNeBr hne).1) ?_
         apply mkArrObj_mem_rt_of_parts
         have hbvAdd : BitVec.ofNat 64 arrObj.fields.length + 1#64 =
-            BitVec.ofNat 64 newFields.length := by
-          rw [hlenNew]; exact (BitVec.ofNat_add _ 1).symm
+            BitVec.ofNat 64 newFields.length := by rw [hlenNew]; exact (BitVec.ofNat_add _ 1).symm
         have hregAddr : r + BitVec.ofNat 64 (24 + 8 * newFields.length) =
             r + BitVec.ofNat 64 (24 + 8 * arrObj.fields.length) + 8#64 := by
           rw [hlenNew, Nat.mul_add, ← Nat.add_assoc, BitVec.ofNat_add, BitVec.add_assoc]

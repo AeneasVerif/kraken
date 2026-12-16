@@ -344,7 +344,7 @@ public theorem cec_parse_outs_wp (Γ : Env)
                                     true, l0, l1⟩ _
                                     (by dsimp only; rw [cec_bv32_add1_lit_lt hjlt]
                                         exact cec_sub_succ_lt hjlt) hinv' ?_
-                                  dsimp only; framecalc
+                                  rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s
             · ftactic =>
                 rcases hinv with ⟨hsEq, _, hjLe, houtLen, hrevLen, hpair, hpref⟩
                 have hdone : j.toNat = s0.n_out.toNat :=

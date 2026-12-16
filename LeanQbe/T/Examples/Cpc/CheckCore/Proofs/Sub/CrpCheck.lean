@@ -93,7 +93,7 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
        region (scrBase + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆
        bytes workPtr ws.state.toBytes ⋆ Rws ⋆ bytes in0Ptr in0 ⋆ F)) m1 := by
     have h1 := hm1; rw [cpcWork_at_eq, hspSw, hcert2] at h1
-    dsimp only [Rws, scrBase]; framecalc using h1
+    dsimp only [Rws, scrBase]; fperm h1
   obtain ⟨wb, hwbL, hmWb0⟩ := region_to_byteArr_frame (by dsimp [scrBase] at *; omega) hmRegSw
   have hmWb := byteArr_to_bytes_frame (by dsimp [scrBase] at *; omega) hmWb0
   have hpbL : ((cert.drop (auxOff + cpOff)).take cpLen).length = cpLen :=
@@ -102,13 +102,13 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
     List.length_take_of_le (by simp only [List.length_drop]; omega)
   refine ⟨wb, Fc0 ⋆ region (scrBase + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆
       bytes workPtr ws.state.toBytes ⋆ Rws ⋆ bytes in0Ptr in0 ⋆ F,
-    hpbL, hcbL, hwbL, by framecalc using hmWb, fun wb' mF hwb'L hmF => ?_⟩
+    hpbL, hcbL, hwbL, fperm% hmWb, fun wb' mF hwb'L hmF => ?_⟩
   let pTail := scrBase + BitVec.ofNat 64 swLen
   have hmF' : (bytes scrBase wb' ⋆
       (bytes cpPtr ((cert.drop (auxOff + cpOff)).take cpLen) ⋆
        bytes ccPtr ((cert.drop (auxOff + ccOff)).take ccLen) ⋆ Fc0 ⋆
        region pTail (remScr - swLen) ⋆ bytes workPtr ws.state.toBytes ⋆ Rws ⋆
-       bytes in0Ptr in0 ⋆ F)) mF := by dsimp only [pTail]; framecalc using hmF
+       bytes in0Ptr in0 ⋆ F)) mF := by dsimp only [pTail]; fperm hmF
   have hreg := byteArr_to_region_frame (by rw [hwb'L, hwbL]; dsimp [scrBase] at *; omega)
     (bytes_to_byteArr_frame (by rw [hwb'L, hwbL]; dsimp [scrBase] at *; omega) hmF')
   rw [hwb'L, hwbL] at hreg

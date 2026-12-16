@@ -79,39 +79,24 @@ public section
 theorem bigNumSegCert : SegCert [] bigNumMod.fns bigNumSpecs := by
   intro Γ hDeps hOwn
   have hBi : Γ.Sat biSpecs := sat_biSpecs_of_bigNumSpecs hOwn
-  have hBiImpl : TableImpl Γ (biLimbPrims ++ biCore_fns) biSpecs :=
-    biSegCert Γ hDeps hBi
-  have hIsNeg := has_bi_is_neg hBi
-  have hFrom := has_bi_from_i64 hBi
-  have hCmp := has_bi_cmp hBi
-  have hNeg := has_bi_neg hBi
-  have hAdd := has_bi_add hBi
-  have hSub := has_bi_sub hBi
-  have hMul := has_bi_mul hBi
-  have hDiv := has_bi_divmod hBi
-  have hGcd := has_bi_gcd hBi
-  have hNorm := has_br_normalize hOwn
-  have hBrAdd := has_br_add hOwn
-  have hBrSub := has_br_sub hOwn
-  have hBrMul := has_br_mul hOwn
-  have hBrCmp := has_br_cmp hOwn
-  have hBrFloor := has_br_floor hOwn
+  have hBiImpl := biSegCert Γ hDeps hBi
   have hBrImpl : TableImpl Γ brCore_fns brCoreSpecs := by
     dsimp only [TableImpl, brCore_fns, brCoreSpecs]
-    refine ⟨⟨⟨rfl, rfl, rfl⟩, br_normalize_wp Γ hIsNeg hNeg hGcd hDiv⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_from_i64_wp Γ hFrom⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_from_i64_pair_wp Γ hFrom hNorm⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_add_wp Γ hAdd hMul hNorm⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_sub_wp Γ hSub hMul hNorm⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_mul_wp Γ hMul hNorm⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_div_wp Γ hMul hNorm⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_cmp_wp Γ hCmp hMul⟩,
-      ⟨⟨rfl, rfl, rfl⟩, br_floor_wp Γ hDiv⟩,
-      ⟨⟨rfl, rfl, rfl⟩, qd_add_wp Γ hBrAdd⟩,
-      ⟨⟨rfl, rfl, rfl⟩, qd_sub_wp Γ hBrSub⟩,
-      ⟨⟨rfl, rfl, rfl⟩, qd_cmp_wp Γ hBrCmp⟩,
-      ⟨⟨rfl, rfl, rfl⟩, qd_mul_rat_wp Γ hBrMul⟩,
-      ⟨⟨rfl, rfl, rfl⟩, qd_floor_wp Γ hIsNeg hSub hBrFloor⟩,
+    refine ⟨⟨⟨rfl, rfl, rfl⟩, br_normalize_wp Γ (has_bi_is_neg hBi) (has_bi_neg hBi)
+        (has_bi_gcd hBi) (has_bi_divmod hBi)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_from_i64_wp Γ (has_bi_from_i64 hBi)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_from_i64_pair_wp Γ (has_bi_from_i64 hBi) (has_br_normalize hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_add_wp Γ (has_bi_add hBi) (has_bi_mul hBi) (has_br_normalize hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_sub_wp Γ (has_bi_sub hBi) (has_bi_mul hBi) (has_br_normalize hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_mul_wp Γ (has_bi_mul hBi) (has_br_normalize hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_div_wp Γ (has_bi_mul hBi) (has_br_normalize hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_cmp_wp Γ (has_bi_cmp hBi) (has_bi_mul hBi)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, br_floor_wp Γ (has_bi_divmod hBi)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, qd_add_wp Γ (has_br_add hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, qd_sub_wp Γ (has_br_sub hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, qd_cmp_wp Γ (has_br_cmp hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, qd_mul_rat_wp Γ (has_br_mul hOwn)⟩,
+      ⟨⟨rfl, rfl, rfl⟩, qd_floor_wp Γ (has_bi_is_neg hBi) (has_bi_sub hBi) (has_br_floor hOwn)⟩,
       trivial⟩
   change TableImpl Γ ((biLimbPrims ++ biCore_fns) ++ brCore_fns)
     ((limbPrimSpecs ++ biCoreSpecs) ++ brCoreSpecs)
@@ -157,58 +142,45 @@ theorem br_normalize_sound :
     ∀ xs m Q X, brNormalizeSpec xs m Q X → Func.wp bigNumEnv br_normalize.body xs m Q X :=
   br_normalize_wp bigNumEnv (has_bi_is_neg bigNumEnv_sat_bi) (has_bi_neg bigNumEnv_sat_bi)
     (has_bi_gcd bigNumEnv_sat_bi) (has_bi_divmod bigNumEnv_sat_bi)
-
 theorem br_from_i64_sound :
     ∀ xs m Q X, brFromI64Spec xs m Q X → Func.wp bigNumEnv br_from_i64.body xs m Q X :=
   br_from_i64_wp bigNumEnv (has_bi_from_i64 bigNumEnv_sat_bi)
-
 theorem br_from_i64_pair_sound :
     ∀ xs m Q X, brFromI64PairSpec xs m Q X → Func.wp bigNumEnv br_from_i64_pair.body xs m Q X :=
   br_from_i64_pair_wp bigNumEnv (has_bi_from_i64 bigNumEnv_sat_bi)
     (has_br_normalize bigNumEnv_sat)
-
 theorem br_add_sound :
     ∀ xs m Q X, brAddSpec xs m Q X → Func.wp bigNumEnv br_add.body xs m Q X :=
   br_add_wp bigNumEnv (has_bi_add bigNumEnv_sat_bi) (has_bi_mul bigNumEnv_sat_bi)
     (has_br_normalize bigNumEnv_sat)
-
 theorem br_sub_sound :
     ∀ xs m Q X, brSubSpec xs m Q X → Func.wp bigNumEnv br_sub.body xs m Q X :=
   br_sub_wp bigNumEnv (has_bi_sub bigNumEnv_sat_bi) (has_bi_mul bigNumEnv_sat_bi)
     (has_br_normalize bigNumEnv_sat)
-
 theorem br_mul_sound :
     ∀ xs m Q X, brMulSpec xs m Q X → Func.wp bigNumEnv br_mul.body xs m Q X :=
   br_mul_wp bigNumEnv (has_bi_mul bigNumEnv_sat_bi) (has_br_normalize bigNumEnv_sat)
-
 theorem br_div_sound :
     ∀ xs m Q X, brDivSpec xs m Q X → Func.wp bigNumEnv br_div.body xs m Q X :=
   br_div_wp bigNumEnv (has_bi_mul bigNumEnv_sat_bi) (has_br_normalize bigNumEnv_sat)
-
 theorem br_cmp_sound :
     ∀ xs m Q X, brCmpSpec xs m Q X → Func.wp bigNumEnv br_cmp.body xs m Q X :=
   br_cmp_wp bigNumEnv (has_bi_cmp bigNumEnv_sat_bi) (has_bi_mul bigNumEnv_sat_bi)
-
 theorem br_floor_sound :
     ∀ xs m Q X, brFloorSpec xs m Q X → Func.wp bigNumEnv br_floor.body xs m Q X :=
   br_floor_wp bigNumEnv (has_bi_divmod bigNumEnv_sat_bi)
-
 theorem qd_add_sound :
     ∀ xs m Q X, qdAddSpec xs m Q X → Func.wp bigNumEnv qd_add.body xs m Q X :=
   qd_add_wp bigNumEnv (has_br_add bigNumEnv_sat)
-
 theorem qd_sub_sound :
     ∀ xs m Q X, qdSubSpec xs m Q X → Func.wp bigNumEnv qd_sub.body xs m Q X :=
   qd_sub_wp bigNumEnv (has_br_sub bigNumEnv_sat)
-
 theorem qd_cmp_sound :
     ∀ xs m Q X, qdCmpSpec xs m Q X → Func.wp bigNumEnv qd_cmp.body xs m Q X :=
   qd_cmp_wp bigNumEnv (has_br_cmp bigNumEnv_sat)
-
 theorem qd_mul_rat_sound :
     ∀ xs m Q X, qdMulRatSpec xs m Q X → Func.wp bigNumEnv qd_mul_rat.body xs m Q X :=
   qd_mul_rat_wp bigNumEnv (has_br_mul bigNumEnv_sat)
-
 theorem qd_floor_sound :
     ∀ xs m Q X, qdFloorSpec xs m Q X → Func.wp bigNumEnv qd_floor.body xs m Q X :=
   qd_floor_wp bigNumEnv (has_bi_is_neg bigNumEnv_sat_bi) (has_bi_sub bigNumEnv_sat_bi)
@@ -230,15 +202,13 @@ theorem br_add_atRat_sound {pool out a b : BitVec 64} {st : PoolState} {qa qb : 
        BigRat.AtRat st' a qa ⋆ BigRat.AtRat st' b qb ⋆ R) m' → Q (1#64, ()) m') :
     Func.wp bigNumEnv br_add.body (pool, out, a, b, ()) m Q X := by
   refine br_add_sound (pool, out, a, b, ()) m Q X
-    ⟨st, BigRat.ofRat qa, BigRat.ofRat qb, R, hwf, hsLim, hfree, hscr, hm, ?_⟩
-  intro st' m' hwf' hExt' hlen' hm'
-  have hsum : (BigRat.ofRat qa).add (BigRat.ofRat qb) = BigRat.ofRat (qa + qb) := by
-    have h1 := BigRat.toRat_add (BigRat.ofRat qa) (BigRat.ofRat qb)
-    rw [BigRat.toRat_ofRat, BigRat.toRat_ofRat] at h1
-    have h2 := congrArg BigRat.ofRat h1
-    simpa [BigRat.ofRat_toRat] using h2
-  rw [hsum] at hm'
-  exact hQ st' m' hwf' hExt' hlen' hm'
+    ⟨st, BigRat.ofRat qa, BigRat.ofRat qb, R, hwf, hsLim, hfree, hscr, hm,
+      fun st' m' hwf' hExt' hlen' hm' => by
+        have h1 := BigRat.toRat_add (BigRat.ofRat qa) (BigRat.ofRat qb)
+        rw [BigRat.toRat_ofRat, BigRat.toRat_ofRat] at h1
+        rw [show (BigRat.ofRat qa).add (BigRat.ofRat qb) = BigRat.ofRat (qa + qb) by
+          simpa [BigRat.ofRat_toRat] using congrArg BigRat.ofRat h1] at hm'
+        exact hQ st' m' hwf' hExt' hlen' hm'⟩
 
 theorem br_mul_atRat_sound {pool out a b : BitVec 64} {st : PoolState} {qa qb : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -254,15 +224,13 @@ theorem br_mul_atRat_sound {pool out a b : BitVec 64} {st : PoolState} {qa qb : 
        BigRat.AtRat st' a qa ⋆ BigRat.AtRat st' b qb ⋆ R) m' → Q (1#64, ()) m') :
     Func.wp bigNumEnv br_mul.body (pool, out, a, b, ()) m Q X := by
   refine br_mul_sound (pool, out, a, b, ()) m Q X
-    ⟨st, BigRat.ofRat qa, BigRat.ofRat qb, R, hwf, hsLim, hfree, hscr, hm, ?_⟩
-  intro st' m' hwf' hExt' hlen' hm'
-  have hprod : (BigRat.ofRat qa).mul (BigRat.ofRat qb) = BigRat.ofRat (qa * qb) := by
-    have h1 := BigRat.toRat_mul (BigRat.ofRat qa) (BigRat.ofRat qb)
-    rw [BigRat.toRat_ofRat, BigRat.toRat_ofRat] at h1
-    have h2 := congrArg BigRat.ofRat h1
-    simpa [BigRat.ofRat_toRat] using h2
-  rw [hprod] at hm'
-  exact hQ st' m' hwf' hExt' hlen' hm'
+    ⟨st, BigRat.ofRat qa, BigRat.ofRat qb, R, hwf, hsLim, hfree, hscr, hm,
+      fun st' m' hwf' hExt' hlen' hm' => by
+        have h1 := BigRat.toRat_mul (BigRat.ofRat qa) (BigRat.ofRat qb)
+        rw [BigRat.toRat_ofRat, BigRat.toRat_ofRat] at h1
+        rw [show (BigRat.ofRat qa).mul (BigRat.ofRat qb) = BigRat.ofRat (qa * qb) by
+          simpa [BigRat.ofRat_toRat] using congrArg BigRat.ofRat h1] at hm'
+        exact hQ st' m' hwf' hExt' hlen' hm'⟩
 
 theorem br_floor_atRat_sound {pool a : BitVec 64} {st : PoolState} {qa : Rat}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -277,12 +245,10 @@ theorem br_floor_atRat_sound {pool a : BitVec 64} {st : PoolState} {qa : Rat}
       (BiPool.At pool st' ⋆ BigRat.AtRat st' a qa ⋆ R) m' → Q (res, ()) m') :
     Func.wp bigNumEnv br_floor.body (pool, a, ()) m Q X := by
   refine br_floor_sound (pool, a, ()) m Q X
-    ⟨st, BigRat.ofRat qa, R, hwf, hsLim, hfree, hscr, hm, ?_⟩
-  intro res st' m' hwf' hExt' hlen' hne hden hm'
-  have hfl : (BigRat.ofRat qa).floor = qa.floor := by
-    rw [BigRat.toRat_floor, BigRat.toRat_ofRat]
-  rw [hfl] at hden
-  exact hQ res st' m' hwf' hExt' hlen' hne hden hm'
+    ⟨st, BigRat.ofRat qa, R, hwf, hsLim, hfree, hscr, hm,
+      fun res st' m' hwf' hExt' hlen' hne hden hm' => by
+        rw [BigRat.toRat_floor, BigRat.toRat_ofRat] at hden
+        exact hQ res st' m' hwf' hExt' hlen' hne hden hm'⟩
 
 /-! ## 4. Concrete `Mem 64` Non-Vacuity Witness -/
 
@@ -308,7 +274,8 @@ theorem nv_bigNum_nonvacuous :
   let m0 : Mem 64 := (List.replicate 80 (0 : UInt8)).At pool
   have hreg : region pool (8 * 10) m0 := ⟨List.replicate 80 (0 : UInt8), by decide, rfl⟩
   obtain ⟨xs, hxsL, harr⟩ := region_to_array64 10 (by decide) hreg
-  have h5 : (xs.take 5).length = 5 := List.length_take_of_le (by omega)
+  have h5 : (xs.take 5).length = 5 :=
+    List.length_take_of_le (by rw [hxsL]; exact Nat.le_add_right 5 5)
   have h3 : ((xs.drop 5).take 3).length = 3 := by simp [List.length_take, List.length_drop, hxsL]
   have h2 : (xs.drop 8).length = 2 := by simp [List.length_drop, hxsL]
   have hsp : xs = xs.take 5 ++ (xs.drop 5).take 3 ++ xs.drop 8 := by

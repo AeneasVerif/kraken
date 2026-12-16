@@ -39,6 +39,143 @@ private theorem pow2Z_neg_eq' (k : Nat) (hk : 0 < k) :
     pow2Z (-(k : Int)) = 1 / ((2 ^ k : Nat) : Rat) :=
   pow2Z_neg_nat_eq k hk
 
+private theorem mz_add_dz_le_403 {P : UnifiedProb} (R : Tier2BlockRegime P) :
+    R.M_z + R.δ_z ≤ pow2Z 403 :=
+  have hpow := tier2_pow2_bounds R
+  pow2Z_sum_le_z hpow.2.2.2.2.2.1 hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    (k := 402) (c := 403) (by decide) (by decide) (by decide)
+
+private theorem zEx_abs_le_Mz {P : UnifiedProb} (R : Tier2BlockRegime P) {Lg : Rat}
+    {β : RVec P.p} {j : Fin P.p} (hLgNN : 0 ≤ Lg) (hLgLe : Lg ≤ R.L_max)
+    (hβBd : ∀ c : Fin P.p, (β c).abs ≤ R.M_β) :
+    (Lg * β j + P.corr β j).abs ≤ R.M_z := by
+  have htri := rat_abs_add_le (Lg * β j) (P.corr β j)
+  rw [rat_abs_mul, rat_abs_of_nn hLgNN] at htri
+  have h1 := rat_mul_le_mul_nn hLgNN (rat_abs_nonneg _) hLgLe (hβBd j)
+  have h2 := P.corr_abs_le_of_bounds R.hMX R.hMy R.hMβ R.hX R.hy hβBd j
+  unfold Tier2BlockRegime.M_z Tier2BlockRegime.M_r; grind
+
+private theorem u64_mul_12_le_1 : 12 * u64 ≤ 1 := by
+  unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by decide)
+  rw [pow2Z_neg_eq' 4 (by decide)] at h; grind
+
+private theorem u64_mul_15_le_1 : 15 * u64 ≤ 1 := by
+  unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by decide)
+  rw [pow2Z_neg_eq' 4 (by decide)] at h; grind
+
+private theorem sgl_divBd_800 {P : UnifiedProb} (R : Tier2BlockRegime P) {zj a : BitVec 64}
+    (hzj403 : (f64ValRat zj).abs ≤ pow2Z 403) (haHalf : R.ρMin / 2 ≤ f64ValRat a) :
+    0 < f64ValRat a ∧ (1 + u64) * (f64ValRat zj).abs / f64ValRat a ≤ pow2Z 800 := by
+  have hρMinb := R.hNoOverflow.2.2.2.2.2.2.1
+  have haPos : 0 < f64ValRat a := by have := R.hρMinPos; grind
+  refine ⟨haPos, ?_⟩
+  have hρ51 : pow2Z (-51) ≤ f64ValRat a := by
+    have h50 : pow2Z (-50) = 2 * pow2Z (-51) := by rw [← pow2Z_add_one]; rfl
+    grind
+  rw [rat_div_le_iff haPos]
+  have hnum : (1 + u64) * (f64ValRat zj).abs ≤ pow2Z 404 := by
+    have h1u : 1 + u64 ≤ pow2Z (1 : Nat) := by
+      rw [pow2Z_nat_eq 1]; have := u64_le_half_z; grind
+    exact pow2Z_mul_le_z (by have := u64_pos; grind) (rat_abs_nonneg _) h1u hzj403 (c := 404)
+      (by decide)
+  have hrhs : pow2Z 749 ≤ pow2Z 800 * f64ValRat a := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left hρ51 (Rat.le_of_lt (pow2Z_pos 800))
+    rw [← pow2Z_add] at h1; exact h1
+  have hlt := pow2Z_le_of_le (show (404 : Int) ≤ 749 by decide); grind
+
+private theorem sgl_x_abs_le_460 {P : UnifiedProb} (R : Tier2BlockRegime P) {k x xEx : Rat}
+    (hk : k * u64 ≤ 1) (hinf : xEx.abs ≤ R.M_z / R.ρMin + R.M_β)
+    (herr : (x - xEx).abs ≤ (R.δ_z + k * u64 * (R.M_z + R.δ_z)) / R.ρMin + eta64) :
+    x.abs ≤ pow2Z 460 := by
+  have hMβb := R.hNoOverflow.2.2.1
+  have hρMinb := R.hNoOverflow.2.2.2.2.2.2.1
+  have htri := rat_abs_add_le (x - xEx) xEx
+  rw [show x - xEx + xEx = x by grind] at htri
+  have h403 := mz_add_dz_le_403 R
+  have hnum : R.M_z + R.δ_z + k * u64 * (R.M_z + R.δ_z) ≤ pow2Z 404 := by
+    have hm := Rat.mul_le_mul_of_nonneg_right hk
+      (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind : 0 ≤ R.M_z + R.δ_z)
+    have h404 : 2 * pow2Z 403 = pow2Z 404 := by rw [← pow2Z_add_one]; rfl
+    grind
+  have hdiv : (R.M_z + R.δ_z + k * u64 * (R.M_z + R.δ_z)) / R.ρMin ≤ pow2Z 454 := by
+    rw [rat_div_le_iff R.hρMinPos]
+    have h1 := Rat.mul_le_mul_of_nonneg_left hρMinb (Rat.le_of_lt (pow2Z_pos 454))
+    rw [← pow2Z_add] at h1; exact Rat.le_trans hnum h1
+  have hsum1 : R.M_z / R.ρMin + (R.δ_z + k * u64 * (R.M_z + R.δ_z)) / R.ρMin =
+      (R.M_z + R.δ_z + k * u64 * (R.M_z + R.δ_z)) / R.ρMin := by
+    have : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
+    grind
+  have hrest : R.M_β + eta64 ≤ pow2Z 454 := by
+    have h1 := pow2Z_sum_le_z hMβb eta64_le_pow2Z_z (k := 100) (c := 101)
+      (by decide) (by decide) (by decide)
+    exact Rat.le_trans h1 (pow2Z_le_of_le (by decide))
+  have h455 : 2 * pow2Z 454 = pow2Z 455 := by rw [← pow2Z_add_one]; rfl
+  have h460 := pow2Z_le_of_le (show (455 : Int) ≤ 460 by decide); grind
+
+private theorem sgl_A_nonneg {P : UnifiedProb} (R : Tier2BlockRegime P) :
+    0 ≤ (4 * (P.p : Rat) *
+      (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin := by
+  have := R.δ_z_nonneg; have := R.M_z_nonneg
+  have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 16) (Rat.le_of_lt u64_pos))
+    (by grind : 0 ≤ R.M_z + R.δ_z)
+  have := Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos 400))
+    (by have := eta64_pos; grind : 0 ≤ 8 * eta64)
+  exact rat_div_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (by decide) Rat.natCast_nonneg) (by grind))
+    R.hwMinPos
+
+private theorem sgl_sqrt_coord_le {P : UnifiedProb} {g0 g1 : Nat}
+    (hp2 : 2 ≤ P.p) (hpM : P.p ≤ bwenMaxDim) (hg01 : g0 ≤ g1) (hg1p : g1 ≤ P.p)
+    {sSq : BitVec 64} {v : Fin P.p → BitVec 64}
+    (hsF : f64IsFinite sSq = true) (hsNN : 0 ≤ f64ValRat sSq) (hsLe : f64ValRat sSq ≤ pow2Z 1020)
+    (hLo : ratPow (1 - u64) (g1 - g0 + 1) *
+        rangeSum g0 g1 (fun j => ratSq (f64ValRat (v j))) -
+        ((g1 - g0 : Nat) : Rat) * eta64 ≤ f64ValRat sSq)
+    (hHi : f64ValRat sSq ≤ ratPow (1 + u64) (g1 - g0 + 1) *
+        rangeSum g0 g1 (fun j => ratSq (f64ValRat (v j))) +
+        ((g1 - g0 : Nat) : Rat) * (2 * eta64)) :
+    ∀ j : Fin P.p, g0 ≤ j.val → j.val < g1 →
+      (f64ValRat (v j)).abs ≤
+        (1 + 4 * (P.p : Rat) * u64) * f64ValRat (f64Sqrt sSq) + pow2Z (-520) := by
+  have hsqSelf := sgl_sqrt_sumSq_bounds hp2 hpM hg01 hg1p hsF hsNN hsLe (by decide : (0 : Rat) ≤ 0)
+    (u := fun j => f64ValRat (v j)) (v := fun j => f64ValRat (v j))
+    (fun j _ _ => by rw [show f64ValRat (v j) - f64ValRat (v j) = 0 by grind,
+      rat_abs_of_nn (a := (0 : Rat)) (by decide)]; exact Rat.le_refl) hLo hHi
+  intro j h0 h1
+  have hle : ratSq (f64ValRat (v j)).abs ≤ rangeSum g0 g1 (fun k => ratSq (f64ValRat (v k))) := by
+    rw [rat_abs_sq]; unfold rangeSum
+    have h := finSum_le_of_nonneg_single (f := fun k : Fin P.p =>
+        if g0 ≤ k.val ∧ k.val < g1 then ratSq (f64ValRat (v k)) else 0)
+      (fun k => by
+        by_cases hk : g0 ≤ k.val ∧ k.val < g1
+        · simp only [hk]; exact ratSq_nonneg _
+        · simp only [hk, ↓reduceIte]; exact Rat.le_refl) j
+    simpa [h0, h1] using h
+  have hbd := (hsqSelf.2.2.2 _ (rat_abs_nonneg _) hle).1
+  grind
+
+private theorem sgl_proxInf_normSq_le_U0sq {P : UnifiedProb} (R : Tier2BlockRegime P)
+    (gF : Fin P.effNg) {Lg : Rat} (hLgNN : 0 ≤ Lg) (hLgLe : Lg ≤ R.L_max)
+    {β : RVec P.p} (hBox : P.BoxFeas β) (hβBd : ∀ c : Fin P.p, (β c).abs ≤ R.M_β) :
+    rangeSum (P.g0 gF) (P.g1 gF) (fun j => ratSq (P.sglProxInfCoord Lg β j)) ≤
+      ratSq ((P.p : Rat) * (R.M_z / R.ρMin + R.M_β)) := by
+  have hszLeP : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ (P.p : Rat) :=
+    Rat.natCast_le_natCast.mpr (P.blockSize_le_p gF)
+  have hinf := (sgl_T0_top_ok R gF hLgNN hLgLe hBox hβBd).2.1
+  have h1 : rangeSum (P.g0 gF) (P.g1 gF) (fun j => ratSq (P.sglProxInfCoord Lg β j)) ≤
+      ((P.g1 gF - P.g0 gF : Nat) : Rat) * ratSq (R.M_z / R.ρMin + R.M_β) := by
+    rw [← P.rangeSum_const_eq_size gF]
+    refine rangeSum_le fun j _ _ => rat_sq_le_sq_of_abs_le ?_
+    have hnn : 0 ≤ R.M_z / R.ρMin + R.M_β := by
+      have := rat_div_nonneg R.M_z_nonneg R.hρMinPos; have := R.hMβ; grind
+    rw [rat_abs_of_nn hnn]; exact hinf j
+  have hp1 : (1 : Rat) ≤ (P.p : Rat) := Rat.natCast_le_natCast.mpr P.hp.1
+  have hszP2 : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ ratSq (P.p : Rat) := by
+    have := Rat.mul_le_mul_of_nonneg_left hp1 (Rat.natCast_nonneg (a := P.p)); unfold ratSq; grind
+  have hm := Rat.mul_le_mul_of_nonneg_right hszP2 (ratSq_nonneg (R.M_z / R.ρMin + R.M_β))
+  have heq : ratSq (P.p : Rat) * ratSq (R.M_z / R.ρMin + R.M_β) =
+      ratSq ((P.p : Rat) * (R.M_z / R.ρMin + R.M_β)) := by unfold ratSq; grind
+  grind
+
 /-- Pure IEEE-754 soft-threshold expression matching C0 `if (zj > lp) zj - lp else if (zj < -ln)
 zj + ln else 0.0`. -/
 @[expose] public def sglSoftFl (zj lpJ lnJ : BitVec 64) : BitVec 64 :=
@@ -83,19 +220,14 @@ public theorem sgl_zj_sj_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
   intro Lg p1 zj sj zEx sEx
   have hpow := tier2_pow2_bounds R
   have ⟨_, _, hMβb, _, _, _, _, _, hLmaxb, _⟩ := R.hNoOverflow
-  have hzExBd : zEx.abs ≤ R.M_z := by
-    have htri := rat_abs_add_le (Lg * β j) (P.corr β j)
-    rw [rat_abs_mul, rat_abs_of_nn hLgNN] at htri
-    have h1 := rat_mul_le_mul_nn hLgNN (rat_abs_nonneg _) hLgLe (hβBd j)
-    have h2 := P.corr_abs_le_of_bounds R.hMX R.hMy R.hMβ R.hX R.hy hβBd j
-    unfold Tier2BlockRegime.M_z Tier2BlockRegime.M_r; dsimp only [zEx]; grind
+  have hzExBd : zEx.abs ≤ R.M_z := zEx_abs_le_Mz R hLgNN hLgLe hβBd
   have ⟨hp1NN, hp1NO⟩ := fmul_nearestOrOverflow hLgF hβF
   have hp1F : f64IsFinite p1 = true := by
     refine f64IsFinite_of_nearestOrOverflow_lt hp1NO ?_
     rw [rat_abs_mul, rat_abs_of_nn hLgNN, hβV]
     have h1 := rat_mul_le_mul_nn hLgNN (rat_abs_nonneg _) hLgLe (hβBd j)
-    have h2 := pow2Z_mul_le_z (Rat.le_of_lt R.hLmaxPos) R.hMβ hLmaxb hMβb (c := 400) (by omega)
-    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans h1 h2) (by omega)
+    have h2 := pow2Z_mul_le_z (Rat.le_of_lt R.hLmaxPos) R.hMβ hLmaxb hMβb (c := 400) (by decide)
+    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans h1 h2) (by decide)
   have hp1Mix := fmul_mixedRnErr hLgF hβF hp1F
   unfold MixedRnErr at hp1Mix
   rw [rat_abs_mul, rat_abs_of_nn hLgNN, hβV] at hp1Mix
@@ -128,9 +260,7 @@ public theorem sgl_zj_sj_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
               have := eta64_pos; grind)
       have hu2 : 0 ≤ u64 * R.M_z := Rat.mul_nonneg (Rat.le_of_lt u64_pos) R.M_z_nonneg
       grind
-    have h403 := pow2Z_sum_le_z hpow.2.2.2.2.2.1 hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-      (k := 402) (c := 403) (by omega) (by omega) (by omega)
-    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle h403) (by omega)
+    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle (mz_add_dz_le_403 R)) (by decide)
   have hzjRel := fadd_exact_subnormal_relErr hp1F hgjF hzjF
   have hzjErr : (f64ValRat zj - zEx).abs ≤ R.δ_z := by
     have htri := rat_abs_add_le (f64ValRat zj - (f64ValRat p1 + f64ValRat gj))
@@ -142,9 +272,7 @@ public theorem sgl_zj_sj_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
   have hzjAbs : (f64ValRat zj).abs ≤ R.M_z + R.δ_z := by
     have htri := rat_abs_add_le (f64ValRat zj - zEx) zEx
     rw [show f64ValRat zj - zEx + zEx = f64ValRat zj by grind] at htri; grind
-  have h403 : R.M_z + R.δ_z ≤ pow2Z 403 :=
-    pow2Z_sum_le_z hpow.2.2.2.2.2.1 hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-      (k := 402) (c := 403) (by omega) (by omega) (by omega)
+  have h403 : R.M_z + R.δ_z ≤ pow2Z 403 := mz_add_dz_le_403 R
   have hzj403 : (f64ValRat zj).abs ≤ pow2Z 403 := Rat.le_trans hzjAbs h403
   have hlpNN : 0 ≤ f64ValRat lpJ := by rw [hlpV]; exact P.hlamPos j
   have hlnNN : 0 ≤ f64ValRat lnJ := by rw [hlnV]; exact P.hlamNeg j
@@ -157,7 +285,7 @@ public theorem sgl_zj_sj_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
       rw [rat_abs_of_nn (by grind : 0 ≤ f64ValRat zj - f64ValRat lpJ),
         rat_abs_of_nn (by grind : 0 ≤ f64ValRat zj)]; grind
     exact ⟨hnn, f64IsFinite_of_nearestOrOverflow_lt hno
-      (pow2Z_le_lt_maxFinP_z (Rat.le_trans habs hzj403) (by omega))⟩
+      (pow2Z_le_lt_maxFinP_z (Rat.le_trans habs hzj403) (by decide))⟩
   have hBrN : f64ValRat zj < -f64ValRat lnJ →
       (UnpackedFloat.add .binary64 (unpackFloat .d zj) (unpackFloat .d lnJ)).isNaN = false ∧
       f64IsFinite (f64Add zj lnJ) = true := by
@@ -168,7 +296,7 @@ public theorem sgl_zj_sj_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
       simp only [show ¬(0 ≤ f64ValRat zj + f64ValRat lnJ) by grind,
         show ¬(0 ≤ f64ValRat zj) by grind, ↓reduceIte]; grind
     exact ⟨hnn, f64IsFinite_of_nearestOrOverflow_lt hno
-      (pow2Z_le_lt_maxFinP_z (Rat.le_trans habs hzj403) (by omega))⟩
+      (pow2Z_le_lt_maxFinP_z (Rat.le_trans habs hzj403) (by decide))⟩
   have hsjInfo : f64IsFinite sj = true ∧
       (f64ValRat sj - ratSoftAsym (P.lamPos j) (P.lamNeg j) (f64ValRat zj)).abs ≤
         u64 * (R.M_z + R.δ_z) := by
@@ -249,7 +377,7 @@ public theorem sgl_zj_sj_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
       (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind)
       (by have := u64_le_half_z; grind : 1 + u64 ≤ 2) h403
     have h404 : 2 * pow2Z 403 = pow2Z 404 := by rw [← pow2Z_add_one]; rfl
-    have hlt := pow2Z_le_of_le (show (404 : Int) ≤ 460 by omega); grind
+    have hlt := pow2Z_le_of_le (show (404 : Int) ≤ 460 by decide); grind
   exact ⟨hp1NN, hp1F, hzjNN, hzjF, hzjErr, hzjAbs, hzj403,
     fun h => (hBrP h).1, fun h => (hBrN h).1, hsjInfo.1, hsjInfo.2, hsjErr, hsjAbs, hsj460⟩
 
@@ -280,16 +408,16 @@ public theorem sgl_xinf_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
       (R.δ_z + 12 * u64 * (R.M_z + R.δ_z)) / R.ρMin + eta64 ∧
     (f64ValRat xInf).abs ≤ pow2Z 460 := by
   intro Lg aInf xInf
-  have hpow := tier2_pow2_bounds R
-  have ⟨_, _, hMβb, _, hMρb, _, hρMinb, _, hLmaxb, _⟩ := R.hNoOverflow
+  have ⟨_, _, _, _, hMρb, _, _, _, hLmaxb, _⟩ := R.hNoOverflow
   have hdPos : 0 < Lg + P.rho j := by have := R.hrhoLo j; have := R.hρMinPos; grind
   have ⟨haNN, haNO⟩ := fadd_nearestOrOverflow hLgF hrhoF
   have haF : f64IsFinite aInf = true := by
     refine f64IsFinite_of_nearestOrOverflow_lt haNO ?_
     rw [hrhoV, rat_abs_of_nn (Rat.le_of_lt hdPos)]
     have hle : Lg + P.rho j ≤ R.L_max + R.M_ρ := by have := R.hrhoHi j; grind
-    have hsum := pow2Z_sum_le_z hLmaxb hMρb (k := 300) (c := 301) (by omega) (by omega) (by omega)
-    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle hsum) (by omega)
+    have hsum := pow2Z_sum_le_z hLmaxb hMρb (k := 300) (c := 301)
+      (by decide) (by decide) (by decide)
+    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle hsum) (by decide)
   have haRel := fadd_exact_subnormal_relErr hLgF hrhoF haF
   rw [hrhoV, rat_abs_of_nn (Rat.le_of_lt hdPos)] at haRel
   have haLo : (1 - u64) * (Lg + P.rho j) ≤ f64ValRat aInf := by
@@ -301,21 +429,7 @@ public theorem sgl_xinf_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     have h2 : (1 / 2 : Rat) * R.ρMin ≤ (1 - u64) * R.ρMin :=
       Rat.mul_le_mul_of_nonneg_right (by have := u64_le_half_z; grind) (Rat.le_of_lt R.hρMinPos)
     grind
-  have haPos : 0 < f64ValRat aInf := by have := R.hρMinPos; grind
-  have hdivBd : (1 + u64) * (f64ValRat zj).abs / f64ValRat aInf ≤ pow2Z 800 := by
-    have hρ51 : pow2Z (-51) ≤ f64ValRat aInf := by
-      have h50 : pow2Z (-50) = 2 * pow2Z (-51) := by rw [← pow2Z_add_one]; rfl
-      grind
-    rw [rat_div_le_iff haPos]
-    have hnum : (1 + u64) * (f64ValRat zj).abs ≤ pow2Z 404 := by
-      have h1u : 1 + u64 ≤ pow2Z (1 : Nat) := by
-        rw [pow2Z_nat_eq 1]; have := u64_le_half_z; grind
-      exact pow2Z_mul_le_z (by have := u64_pos; grind) (rat_abs_nonneg _) h1u hzj403 (c := 404)
-        (by omega)
-    have hrhs : pow2Z 749 ≤ pow2Z 800 * f64ValRat aInf := by
-      have h1 := Rat.mul_le_mul_of_nonneg_left hρ51 (Rat.le_of_lt (pow2Z_pos 800))
-      rw [← pow2Z_add] at h1; exact h1
-    have hlt := pow2Z_le_of_le (show (404 : Int) ≤ 749 by omega); grind
+  have ⟨haPos, hdivBd⟩ := sgl_divBd_800 R hzj403 haLoHalf
   have hlpNN : 0 ≤ f64ValRat lpJ := by rw [hlpV]; exact P.hlamPos j
   have hlnNN : 0 ≤ f64ValRat lnJ := by rw [hlnV]; exact P.hlamNeg j
   have hprox := vsolvScalarProxStep_opt_err hzjF haF hlpF hlnF hloD hhiD (P.hbox j)
@@ -327,14 +441,9 @@ public theorem sgl_xinf_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     (show (f64ValRat lnJ - P.lamNeg j).abs ≤ 0 by
       rw [hlnV, show P.lamNeg j - P.lamNeg j = 0 by grind,
         rat_abs_of_nn (a := (0 : Rat)) (by decide)]; exact Rat.le_refl)
-    (Rat.le_trans hzj403 (pow2Z_le_of_le (by omega))) hdivBd
+    (Rat.le_trans hzj403 (pow2Z_le_of_le (by decide))) hdivBd
   rcases hprox with ⟨hGood, hxF, hxSat, hxErr0⟩
-  have hzExBd : (Lg * β j + P.corr β j).abs ≤ R.M_z := by
-    have htri := rat_abs_add_le (Lg * β j) (P.corr β j)
-    rw [rat_abs_mul, rat_abs_of_nn hLgNN] at htri
-    have h1 := rat_mul_le_mul_nn hLgNN (rat_abs_nonneg _) hLgLe (hβBd j)
-    have h2 := P.corr_abs_le_of_bounds R.hMX R.hMy R.hMβ R.hX R.hy hβBd j
-    unfold Tier2BlockRegime.M_z Tier2BlockRegime.M_r; grind
+  have hzExBd : (Lg * β j + P.corr β j).abs ≤ R.M_z := zEx_abs_le_Mz R hLgNN hLgLe hβBd
   have hxErr : (f64ValRat xInf - P.sglProxInfCoord Lg β j).abs ≤
       (R.δ_z + 12 * u64 * (R.M_z + R.δ_z)) / R.ρMin + eta64 := by
     let sC := ratSoftAsym (f64ValRat lpJ) (f64ValRat lnJ) (f64ValRat zj)
@@ -421,38 +530,9 @@ public theorem sgl_xinf_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
       unfold UnifiedProb.effNg; by_cases h : (P.ng == 0) = true
       · simp [h]
       · simp only [h, Bool.false_eq_true, ↓reduceIte]
-        have hne : P.ng ≠ 0 := fun h0 => by rw [h0] at h; exact h rfl
-        omega
-    have hinf := (sgl_T0_top_ok R ⟨0, h0eff⟩ hLgNN hLgLe hBox hβBd).2.1 j
-    have htri := rat_abs_add_le
-      (f64ValRat xInf - P.sglProxInfCoord Lg β j) (P.sglProxInfCoord Lg β j)
-    rw [show f64ValRat xInf - P.sglProxInfCoord Lg β j + P.sglProxInfCoord Lg β j = f64ValRat xInf
-      by grind] at htri
-    have h403 : R.M_z + R.δ_z ≤ pow2Z 403 :=
-      pow2Z_sum_le_z hpow.2.2.2.2.2.1 hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-        (k := 402) (c := 403) (by omega) (by omega) (by omega)
-    have hnum : R.M_z + R.δ_z + 12 * u64 * (R.M_z + R.δ_z) ≤ pow2Z 404 := by
-      have h12u : 12 * u64 ≤ 1 := by
-        unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by omega)
-        rw [pow2Z_neg_eq' 4 (by omega)] at h; grind
-      have hm := Rat.mul_le_mul_of_nonneg_right h12u
-        (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind : 0 ≤ R.M_z + R.δ_z)
-      have h404 : 2 * pow2Z 403 = pow2Z 404 := by rw [← pow2Z_add_one]; rfl
-      grind
-    have hdiv : (R.M_z + R.δ_z + 12 * u64 * (R.M_z + R.δ_z)) / R.ρMin ≤ pow2Z 454 := by
-      rw [rat_div_le_iff R.hρMinPos]
-      have h1 := Rat.mul_le_mul_of_nonneg_left hρMinb (Rat.le_of_lt (pow2Z_pos 454))
-      rw [← pow2Z_add] at h1; exact Rat.le_trans hnum h1
-    have hsum1 : R.M_z / R.ρMin + (R.δ_z + 12 * u64 * (R.M_z + R.δ_z)) / R.ρMin =
-        (R.M_z + R.δ_z + 12 * u64 * (R.M_z + R.δ_z)) / R.ρMin := by
-      have : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
-      grind
-    have hrest : R.M_β + eta64 ≤ pow2Z 454 := by
-      have h1 := pow2Z_sum_le_z hMβb eta64_le_pow2Z_z (k := 100) (c := 101)
-        (by omega) (by omega) (by omega)
-      exact Rat.le_trans h1 (pow2Z_le_of_le (by omega))
-    have h455 : 2 * pow2Z 454 = pow2Z 455 := by rw [← pow2Z_add_one]; rfl
-    have h460 := pow2Z_le_of_le (show (455 : Int) ≤ 460 by omega); grind
+        exact Nat.pos_of_ne_zero fun h0 => by rw [h0] at h; exact h rfl
+    exact sgl_x_abs_le_460 R u64_mul_12_le_1
+      ((sgl_T0_top_ok R ⟨0, h0eff⟩ hLgNN hLgLe hBox hβBd).2.1 j) hxErr
   exact ⟨haNN, haF, haLo, hGood, hxF, hxSat, hxErr, hx460⟩
 
 /-- Bounds `t_hi = f64Sqrt t_hi_sq` after Loop 1 (`2 ≤ g1 - g0 ≤ P.p`, `0 < gw`). -/
@@ -484,7 +564,7 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
   intro tHi
   have hg01 : P.g0 gF ≤ P.g1 gF := Nat.le_of_lt (P.hgPtrMono gF)
   have hg1p : P.g1 gF ≤ P.p := P.g1_le_p gF
-  have hp2 : 2 ≤ P.p := by omega
+  have hp2 : 2 ≤ P.p := Nat.le_trans hsz2 (Nat.le_trans (Nat.sub_le _ _) hg1p)
   have hpM := P.hp.2
   have hszLeP : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ (P.p : Rat) :=
     Rat.natCast_le_natCast.mpr (P.blockSize_le_p gF)
@@ -499,46 +579,13 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     (u := fun j => P.sglProxInfCoord Lg β j) (v := fun j => f64ValRat (xInfVec j))
     hxErr hLo hHi
   rcases hsq with ⟨htHiF, htHiNN, hUp, hDn⟩
-  -- Coordinatewise bound on `xInfVec j`: `sgl_sqrt_sumSq_bounds` with `u = v = xInfVec`, `e = 0`!
-  have hsqSelf := sgl_sqrt_sumSq_bounds hp2 hpM hg01 hg1p htHiSqF htHiSqNN htHiSqLe
-    (by decide : (0 : Rat) ≤ 0)
-    (u := fun j => f64ValRat (xInfVec j)) (v := fun j => f64ValRat (xInfVec j))
-    (fun j _ _ => by rw [show f64ValRat (xInfVec j) - f64ValRat (xInfVec j) = 0 by grind,
-      rat_abs_of_nn (by decide)]; exact Rat.le_refl) hLo hHi
-  have hxCoord : ∀ j : Fin P.p, P.g0 gF ≤ j.val → j.val < P.g1 gF →
-      (f64ValRat (xInfVec j)).abs ≤ (1 + 4 * (P.p : Rat) * u64) * f64ValRat tHi + pow2Z (-520) := by
-    intro j h0 h1
-    have hle : ratSq (f64ValRat (xInfVec j)).abs ≤
-        rangeSum (P.g0 gF) (P.g1 gF) (fun k => ratSq (f64ValRat (xInfVec k))) := by
-      rw [rat_abs_sq]; unfold rangeSum
-      have h := finSum_le_of_nonneg_single (f := fun k : Fin P.p =>
-          if P.g0 gF ≤ k.val ∧ k.val < P.g1 gF then ratSq (f64ValRat (xInfVec k)) else 0)
-        (fun k => by split; exact ratSq_nonneg _; decide) j
-      simpa [h0, h1] using h
-    have hbd := (hsqSelf.2.2.2 _ (rat_abs_nonneg _) hle).1
-    dsimp only [tHi]; grind
+  have hxCoord := sgl_sqrt_coord_le hp2 hpM hg01 hg1p htHiSqF htHiSqNN htHiSqLe hLo hHi
   -- `U0 = P.p * (M_z / ρMin + M_β) = T0_sgl - 1` upper-bounds `∑ sglProxInfCoord^2`:
   let U0 := (P.p : Rat) * (R.M_z / R.ρMin + R.M_β)
   have hU0nn : 0 ≤ U0 := Rat.mul_nonneg Rat.natCast_nonneg
     (by have := rat_div_nonneg R.M_z_nonneg R.hρMinPos; have := R.hMβ; grind)
   have hU0sq : rangeSum (P.g0 gF) (P.g1 gF) (fun j => ratSq (P.sglProxInfCoord Lg β j)) ≤
-      ratSq U0 := by
-    have hinf := (sgl_T0_top_ok R gF hLgNN hLgLe hBox hβBd).2.1
-    have h1 : rangeSum (P.g0 gF) (P.g1 gF) (fun j => ratSq (P.sglProxInfCoord Lg β j)) ≤
-        ((P.g1 gF - P.g0 gF : Nat) : Rat) * ratSq (R.M_z / R.ρMin + R.M_β) := by
-      rw [← P.rangeSum_const_eq_size gF]
-      refine rangeSum_le fun j _ _ => rat_sq_le_sq_of_abs_le ?_
-      have hnn : 0 ≤ R.M_z / R.ρMin + R.M_β := by
-        have := rat_div_nonneg R.M_z_nonneg R.hρMinPos; have := R.hMβ; grind
-      rw [rat_abs_of_nn hnn]
-      exact hinf j
-    have hp1 : (1 : Rat) ≤ (P.p : Rat) := Rat.natCast_le_natCast.mpr P.hp.1
-    have hszP2 : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ ratSq (P.p : Rat) := by
-      have := Rat.mul_le_mul_of_nonneg_left hp1 (Rat.natCast_nonneg (a := P.p)); unfold ratSq; grind
-    have hm := Rat.mul_le_mul_of_nonneg_right hszP2 (ratSq_nonneg (R.M_z / R.ρMin + R.M_β))
-    have heq : ratSq (P.p : Rat) * ratSq (R.M_z / R.ρMin + R.M_β) = ratSq U0 := by
-      dsimp only [U0]; unfold ratSq; grind
-    grind
+      ratSq U0 := sgl_proxInf_normSq_le_U0sq R gF hLgNN hLgLe hBox hβBd
   have htHiUp0 := (hUp U0 hU0nn hU0sq).1
   -- Bound `sz * eInf` against `(R.M_w / R.ρMin) * (R.γ_sgl_rel / 3)`:
   have hwMinLeMw : R.wMin ≤ R.M_w := Rat.le_trans (R.hgwLo gF hkind hgwPos) (R.hgwHi gF)
@@ -605,21 +652,16 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
   have hpu4 : 4 * (P.p : Rat) * u64 ≤ 1 / 100 := by
     have hp20 := dim_le_pow2Z20_z hpM
     have h1 := pow2Z_mul_le_z (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos) hp20
-      u64_le_pow2Z_z (c := -33) (by omega)
-    have h2 := pow2Z_le_of_le (show (-33 : Int) ≤ -(9 : Nat) by omega)
-    rw [pow2Z_neg_eq' 9 (by omega)] at h2; grind
+      u64_le_pow2Z_z (c := -33) (by decide)
+    have h2 := pow2Z_le_of_le (show (-33 : Int) ≤ -(9 : Nat) by decide)
+    rw [pow2Z_neg_eq' 9 (by decide)] at h2; grind
   have htHi480 : f64ValRat tHi ≤ pow2Z 480 := by
     have hpow := tier2_pow2_bounds R
     have ⟨_, _, _, _, _, _, hρMinb, _, _, _⟩ := R.hNoOverflow
-    have h403 : R.M_z + R.δ_z ≤ pow2Z 403 :=
-      pow2Z_sum_le_z hpow.2.2.2.2.2.1 hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-        (k := 402) (c := 403) (by omega) (by omega) (by omega)
+    have h403 := mz_add_dz_le_403 R
     have heInf455 : eInf ≤ pow2Z 455 := by
-      have h12u : 12 * u64 ≤ 1 := by
-        unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by omega)
-        rw [pow2Z_neg_eq' 4 (by omega)] at h; grind
       have hnum : R.δ_z + 12 * u64 * (R.M_z + R.δ_z) ≤ pow2Z 404 := by
-        have hm := Rat.mul_le_mul_of_nonneg_right h12u
+        have hm := Rat.mul_le_mul_of_nonneg_right u64_mul_12_le_1
           (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind : 0 ≤ R.M_z + R.δ_z)
         have h404 : 2 * pow2Z 403 = pow2Z 404 := by rw [← pow2Z_add_one]; rfl
         have := R.M_z_nonneg; grind
@@ -628,17 +670,17 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
         have h1 := Rat.mul_le_mul_of_nonneg_left hρMinb (Rat.le_of_lt (pow2Z_pos 454))
         rw [← pow2Z_add] at h1; exact Rat.le_trans hnum h1
       have hsum := pow2Z_sum_le_z hdiv eta64_le_pow2Z_z (k := 454) (c := 455)
-        (by omega) (by omega) (by omega)
+        (by decide) (by decide) (by decide)
       dsimp only [eInf]; grind
     have hszE475 : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eInf ≤ pow2Z 475 := by
       have hp20 := dim_le_pow2Z20_z hpM
       exact pow2Z_mul_le_z Rat.natCast_nonneg heInfNN (Rat.le_trans hszLeP hp20) heInf455
-        (c := 475) (by omega)
+        (c := 475) (by decide)
     have hU0474 : U0 ≤ pow2Z 474 := by
       have := hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
       unfold Tier2BlockRegime.T0_sgl at this; dsimp only [U0]; grind
     have hsum476 := pow2Z_sum_le_z hU0474 hszE475 (k := 475) (c := 476)
-      (by omega) (by omega) (by omega)
+      (by decide) (by decide) (by decide)
     have hmul : (1 + 4 * (P.p : Rat) * u64) * (U0 + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eInf) ≤
         2 * pow2Z 476 :=
       rat_mul_le_mul_nn
@@ -648,20 +690,20 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
           have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.g1 gF - P.g0 gF)) heInfNN; grind)
         (by grind) hsum476
     have h477 : 2 * pow2Z 476 = pow2Z 477 := by rw [← pow2Z_add_one]; rfl
-    have h520 : pow2Z (-520) ≤ pow2Z 477 := pow2Z_le_of_le (by omega)
+    have h520 : pow2Z (-520) ≤ pow2Z 477 := pow2Z_le_of_le (by decide)
     have h478 : 2 * pow2Z 477 = pow2Z 478 := by rw [← pow2Z_add_one]; rfl
-    have h480 := pow2Z_le_of_le (show (478 : Int) ≤ 480 by omega)
+    have h480 := pow2Z_le_of_le (show (478 : Int) ≤ 480 by decide)
     dsimp only [tHi]; grind
   refine ⟨htHiF, htHiNN, htHi480, hxCoord, fun _ => ?_⟩
   have hpe520 : 2 * ((P.p : Rat) * eta64) + pow2Z (-520) ≤ 1 := by
     have hp20 := dim_le_pow2Z20_z hpM
     have h1 := pow2Z_mul_le_z (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt eta64_pos) hp20
-      eta64_le_pow2Z_z (c := -1055) (by omega)
+      eta64_le_pow2Z_z (c := -1055) (by decide)
     have h2 : 2 * ((P.p : Rat) * eta64) ≤ pow2Z (-1054) :=
-      pow2Z_two_mul_le_z h1 (c := -1054) (by omega)
+      pow2Z_two_mul_le_z h1 (c := -1054) (by decide)
     have h3 := pow2Z_sum_le_z h2 (Rat.le_refl : pow2Z (-520) ≤ pow2Z (-520)) (k := -520) (c := -519)
-      (by omega) (by omega) (by omega)
-    have h4 := pow2Z_le_of_le (show (-519 : Int) ≤ 0 by omega); rw [pow2Z_zero] at h4; grind
+      (by decide) (by decide) (by decide)
+    have h4 := pow2Z_le_of_le (show (-519 : Int) ≤ 0 by decide); rw [pow2Z_zero] at h4; grind
   constructor
   · have hT0 : R.T0_sgl = U0 + 1 := rfl
     have h1 : (1 + 4 * (P.p : Rat) * u64) * U0 ≤ (101 / 100) * U0 :=
@@ -715,10 +757,10 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
         have hpeT : (P.p : Rat) * eta64 + pow2Z (-520) ≤ 4 * (P.p : Rat) * u64 * R.T0_sgl := by
           have hp20 := dim_le_pow2Z20_z hpM
           have h1 := pow2Z_mul_le_z (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt eta64_pos) hp20
-            eta64_le_pow2Z_z (c := -1055) (by omega)
+            eta64_le_pow2Z_z (c := -1055) (by decide)
           have h2 := pow2Z_sum_le_z h1 (Rat.le_refl : pow2Z (-520) ≤ pow2Z (-520)) (k := -520)
-            (c := -519) (by omega) (by omega) (by omega)
-          have h3 : pow2Z (-519) ≤ u64 := by unfold u64; exact pow2Z_le_of_le (by omega)
+            (c := -519) (by decide) (by decide) (by decide)
+          have h3 : pow2Z (-519) ≤ u64 := by unfold u64; exact pow2Z_le_of_le (by decide)
           have hT1 : (1 : Rat) ≤ R.T0_sgl := by unfold Tier2BlockRegime.T0_sgl; grind
           have hp1 : (1 : Rat) ≤ 4 * (P.p : Rat) := by
             have : (2 : Rat) ≤ (P.p : Rat) := Rat.natCast_le_natCast.mpr hp2; grind
@@ -728,17 +770,7 @@ public theorem sgl_tHi_bounds_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
             (by grind : u64 ≤ 4 * (P.p : Rat) * u64) hT1
           grind
         have h8pu : 8 * (P.p : Rat) * u64 ≤ (1 / 2) * R.γ_sgl_rel := by
-          unfold Tier2BlockRegime.γ_sgl_rel
-          have h1 : 0 ≤ (4 * (P.p : Rat) *
-              (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin := by
-            have := R.δ_z_nonneg; have := R.M_z_nonneg
-            have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 16)
-              (Rat.le_of_lt u64_pos)) (by grind : 0 ≤ R.M_z + R.δ_z)
-            have := Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos 400))
-              (by have := eta64_pos; grind : 0 ≤ 8 * eta64)
-            exact rat_div_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (by decide) Rat.natCast_nonneg)
-              (by grind)) R.hwMinPos
-          grind
+          unfold Tier2BlockRegime.γ_sgl_rel; have := sgl_A_nonneg R; grind
         have h8T := Rat.mul_le_mul_of_nonneg_right h8pu (Rat.le_of_lt R.T0_sgl_pos)
         have hMwNN : 0 ≤ (R.M_w / R.ρMin) * R.γ_sgl_rel :=
           Rat.mul_nonneg (rat_div_nonneg R.hMw R.hρMinPos) R.γ_sgl_rel_nonneg
@@ -806,14 +838,14 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
   have hqF : f64IsFinite q = true := by
     refine f64IsFinite_of_nearestOrOverflow_lt hqNO ?_
     rw [hgwV, rat_abs_of_nn (rat_div_nonneg (Rat.le_of_lt hgwPos) htmPos)]
-    exact pow2Z_le_lt_maxFinP_z hqValHi (by omega)
+    exact pow2Z_le_lt_maxFinP_z hqValHi (by decide)
   have hqMix := fdiv_mixedRnErr hgwF htmF htmNe hqF
   unfold MixedRnErr at hqMix
   rw [hgwV, rat_abs_of_nn (rat_div_nonneg (Rat.le_of_lt hgwPos) htmPos)] at hqMix
   have hetaLeUq : eta64 ≤ u64 * (P.gWeight gF / tm) := by
     have h1 := Rat.mul_le_mul_of_nonneg_left hqValLo (Rat.le_of_lt u64_pos)
     have h2 : u64 * pow2Z (-530) = pow2Z (-583) := by unfold u64; rw [← pow2Z_add]; rfl
-    have h3 : eta64 ≤ pow2Z (-583) := by unfold eta64; exact pow2Z_le_of_le (by omega)
+    have h3 : eta64 ≤ pow2Z (-583) := by unfold eta64; exact pow2Z_le_of_le (by decide)
     grind
   have hqErr : (f64ValRat q - P.gWeight gF / tm).abs ≤ 2 * u64 * (P.gWeight gF / tm) := by grind
   have hqValNN : 0 ≤ f64ValRat q := by
@@ -827,8 +859,9 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     refine f64IsFinite_of_nearestOrOverflow_lt ha1NO ?_
     rw [hrhoV, rat_abs_of_nn (Rat.le_of_lt hLgRhoPos)]
     have hle : Lg + P.rho j ≤ R.L_max + R.M_ρ := by have := R.hrhoHi j; grind
-    have hsum := pow2Z_sum_le_z hLmaxb hMρb (k := 300) (c := 301) (by omega) (by omega) (by omega)
-    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle hsum) (by omega)
+    have hsum := pow2Z_sum_le_z hLmaxb hMρb (k := 300) (c := 301)
+      (by decide) (by decide) (by decide)
+    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle hsum) (by decide)
   have ha1Rel := fadd_exact_subnormal_relErr hLgF hrhoF ha1F
   rw [hrhoV, rat_abs_of_nn (Rat.le_of_lt hLgRhoPos)] at ha1Rel
   have ha1NN2 : 0 ≤ f64ValRat a1 := by
@@ -851,15 +884,15 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
       have h1 : Lg + P.rho j ≤ pow2Z 301 := by
         have hle : Lg + P.rho j ≤ R.L_max + R.M_ρ := by have := R.hrhoHi j; grind
         have hsum := pow2Z_sum_le_z hLmaxb hMρb (k := 300) (c := 301)
-          (by omega) (by omega) (by omega)
+          (by decide) (by decide) (by decide)
         grind
-      exact pow2Z_sum_le_z h1 hqValHi (k := 500) (c := 501) (by omega) (by omega) (by omega)
+      exact pow2Z_sum_le_z h1 hqValHi (k := 500) (c := 501) (by decide) (by decide) (by decide)
     rw [rat_abs_le_iff] at haSumErr
     have hle2 : f64ValRat a1 + f64ValRat q ≤ 2 * dEx := by
       have h1 : 2 * u64 ≤ 1 := by have := u64_le_half_z; grind
       have := Rat.mul_le_mul_of_nonneg_right h1 (Rat.le_of_lt hdPos); grind
-    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle2 (pow2Z_two_mul_le_z hle1 (c := 502) (by omega)))
-      (by omega)
+    exact pow2Z_le_lt_maxFinP_z (Rat.le_trans hle2 (pow2Z_two_mul_le_z hle1 (c := 502) (by decide)))
+      (by decide)
   have haJRel := fadd_exact_subnormal_relErr ha1F hqF haJF
   rw [rat_abs_of_nn (by grind : 0 ≤ f64ValRat a1 + f64ValRat q)] at haJRel
   have haJErr : (f64ValRat aJ - dEx).abs ≤ 4 * u64 * dEx := by
@@ -877,32 +910,17 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     have h4 : 0 ≤ u64 * dEx := Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.le_of_lt hdPos)
     grind
   have h4u14 : 4 * u64 ≤ 1 / 4 := by
-    unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by omega)
-    rw [pow2Z_neg_eq' 4 (by omega)] at h; grind
+    unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by decide)
+    rw [pow2Z_neg_eq' 4 (by decide)] at h; grind
   have haJLo : (1 - 4 * u64) * dEx ≤ f64ValRat aJ := by rw [rat_abs_le_iff] at haJErr; grind
-  have haJPos : 0 < f64ValRat aJ := by
-    have := rat_mul_pos (show 0 < 1 - 4 * u64 by grind) hdPos; grind
-  have hdivBd : (1 + u64) * (f64ValRat zj).abs / f64ValRat aJ ≤ pow2Z 800 := by
-    have hρLo : R.ρMin / 2 ≤ f64ValRat aJ := by
-      have h1 : R.ρMin ≤ dEx := by
-        have := R.hrhoLo j; have := rat_div_pos hgwPos htmPos; dsimp only [dEx]; grind
-      have h2 := Rat.mul_le_mul_of_nonneg_left h1 (by grind : 0 ≤ 1 - 4 * u64)
-      have h3 := Rat.mul_le_mul_of_nonneg_right (by grind : (1 / 2 : Rat) ≤ 1 - 4 * u64)
-        (Rat.le_of_lt R.hρMinPos)
-      grind
-    have hρ51 : pow2Z (-51) ≤ f64ValRat aJ := by
-      have h50 : pow2Z (-50) = 2 * pow2Z (-51) := by rw [← pow2Z_add_one]; rfl
-      grind
-    rw [rat_div_le_iff haJPos]
-    have hnum : (1 + u64) * (f64ValRat zj).abs ≤ pow2Z 404 := by
-      have h1u : 1 + u64 ≤ pow2Z (1 : Nat) := by
-        rw [pow2Z_nat_eq 1]; have := u64_le_half_z; grind
-      exact pow2Z_mul_le_z (by have := u64_pos; grind) (rat_abs_nonneg _) h1u hzj403 (c := 404)
-        (by omega)
-    have hrhs : pow2Z 749 ≤ pow2Z 800 * f64ValRat aJ := by
-      have h1 := Rat.mul_le_mul_of_nonneg_left hρ51 (Rat.le_of_lt (pow2Z_pos 800))
-      rw [← pow2Z_add] at h1; exact h1
-    have hlt := pow2Z_le_of_le (show (404 : Int) ≤ 749 by omega); grind
+  have hρLo : R.ρMin / 2 ≤ f64ValRat aJ := by
+    have h1 : R.ρMin ≤ dEx := by
+      have := R.hrhoLo j; have := rat_div_pos hgwPos htmPos; dsimp only [dEx]; grind
+    have h2 := Rat.mul_le_mul_of_nonneg_left h1 (by grind : 0 ≤ 1 - 4 * u64)
+    have h3 := Rat.mul_le_mul_of_nonneg_right (by grind : (1 / 2 : Rat) ≤ 1 - 4 * u64)
+      (Rat.le_of_lt R.hρMinPos)
+    grind
+  have ⟨haJPos, hdivBd⟩ := sgl_divBd_800 R hzj403 hρLo
   have hlpNN : 0 ≤ f64ValRat lpJ := by rw [hlpV]; exact P.hlamPos j
   have hlnNN : 0 ≤ f64ValRat lnJ := by rw [hlnV]; exact P.hlamNeg j
   have hprox := vsolvScalarProxStep_opt_err hzjF haJF hlpF hlnF hloD hhiD (P.hbox j)
@@ -914,14 +932,9 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     (show (f64ValRat lnJ - P.lamNeg j).abs ≤ 0 by
       rw [hlnV, show P.lamNeg j - P.lamNeg j = 0 by grind,
         rat_abs_of_nn (a := (0 : Rat)) (by decide)]; exact Rat.le_refl)
-    (Rat.le_trans hzj403 (pow2Z_le_of_le (by omega))) hdivBd
+    (Rat.le_trans hzj403 (pow2Z_le_of_le (by decide))) hdivBd
   rcases hprox with ⟨hGood, hxF, hxSat, hxErr0⟩
-  have hzExBd : (Lg * β j + P.corr β j).abs ≤ R.M_z := by
-    have htri := rat_abs_add_le (Lg * β j) (P.corr β j)
-    rw [rat_abs_mul, rat_abs_of_nn hLgNN] at htri
-    have h1 := rat_mul_le_mul_nn hLgNN (rat_abs_nonneg _) hLgLe (hβBd j)
-    have h2 := P.corr_abs_le_of_bounds R.hMX R.hMy R.hMβ R.hX R.hy hβBd j
-    unfold Tier2BlockRegime.M_z Tier2BlockRegime.M_r; grind
+  have hzExBd : (Lg * β j + P.corr β j).abs ≤ R.M_z := zEx_abs_le_Mz R hLgNN hLgLe hβBd
   have hxErrD : (f64ValRat xFl - P.sglProxCoord gF Lg β j tm).abs ≤
       (R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / dEx + eta64 := by
     let sC := ratSoftAsym (f64ValRat lpJ) (f64ValRat lnJ) (f64ValRat zj)
@@ -985,8 +998,8 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     have hstep2 : (1 + 8 * u64) * (R.δ_z + (65 / 10) * u64 * (R.M_z + R.δ_z)) ≤
         R.δ_z + 15 * u64 * (R.M_z + R.δ_z) := by
       have h52u : 52 * u64 ≤ 1 / 2 := by
-        unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(7 : Nat) by omega)
-        rw [pow2Z_neg_eq' 7 (by omega)] at h; grind
+        unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(7 : Nat) by decide)
+        rw [pow2Z_neg_eq' 7 (by decide)] at h; grind
       have h1 := Rat.mul_le_mul_of_nonneg_left
         (by have := R.M_z_nonneg; grind : R.δ_z ≤ R.M_z + R.δ_z)
         (by have := u64_pos; grind : 0 ≤ 8 * u64)
@@ -1028,39 +1041,334 @@ public theorem sgl_bisect_coord_pure {P : UnifiedProb} (R : Tier2BlockRegime P)
     have hApos : ∀ c : Fin P.p, 0 < Lg + P.rho c := fun c => by
       have := R.hrhoLo c; have := R.hρMinPos; grind
     have hinf := (sgl_T0_top_ok R gF hLgNN hLgLe hBox hβBd).2.1 j
-    have hcoordLe := Rat.le_trans (P.sglProxCoord_abs_le_inf gF hApos htmPos β j) hinf
-    have htri := rat_abs_add_le (f64ValRat xFl - P.sglProxCoord gF Lg β j tm)
-      (P.sglProxCoord gF Lg β j tm)
-    rw [show f64ValRat xFl - P.sglProxCoord gF Lg β j tm + P.sglProxCoord gF Lg β j tm =
-        f64ValRat xFl by grind] at htri
-    have h403 : R.M_z + R.δ_z ≤ pow2Z 403 :=
-      pow2Z_sum_le_z hpow.2.2.2.2.2.1 hpow.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-        (k := 402) (c := 403) (by omega) (by omega) (by omega)
-    have h15u : 15 * u64 ≤ 1 := by
-      unfold u64; have h := pow2Z_le_of_le (show (-53 : Int) ≤ -(4 : Nat) by omega)
-      rw [pow2Z_neg_eq' 4 (by omega)] at h; grind
-    have hnum : R.M_z + R.δ_z + 15 * u64 * (R.M_z + R.δ_z) ≤ pow2Z 404 := by
-      have hm := Rat.mul_le_mul_of_nonneg_right h15u
-        (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind : 0 ≤ R.M_z + R.δ_z)
-      have h404 : 2 * pow2Z 403 = pow2Z 404 := by rw [← pow2Z_add_one]; rfl
-      grind
-    have hdiv : (R.M_z + R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.ρMin ≤ pow2Z 454 := by
-      rw [rat_div_le_iff R.hρMinPos]
-      have h1 := Rat.mul_le_mul_of_nonneg_left hρMinb (Rat.le_of_lt (pow2Z_pos 454))
-      rw [← pow2Z_add] at h1; exact Rat.le_trans hnum h1
-    have hsum1 : R.M_z / R.ρMin + (R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.ρMin =
-        (R.M_z + R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.ρMin := by
-      have : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
-      grind
-    have hrest : R.M_β + eta64 ≤ pow2Z 454 := by
-      have h1 := pow2Z_sum_le_z hMβb eta64_le_pow2Z_z (k := 100) (c := 101)
-        (by omega) (by omega) (by omega)
-      exact Rat.le_trans h1 (pow2Z_le_of_le (by omega))
-    have h455 : 2 * pow2Z 454 = pow2Z 455 := by rw [← pow2Z_add_one]; rfl
-    have h460 := pow2Z_le_of_le (show (455 : Int) ≤ 460 by omega); grind
+    exact sgl_x_abs_le_460 R u64_mul_15_le_1
+      (Rat.le_trans (P.sglProxCoord_abs_le_inf gF hApos htmPos β j) hinf) hxErrA
   exact ⟨hqNN, hqF, ha1NN, ha1F, haJNN, haJF, haJErr, hGood, hxF, hxSat, hxErrA, hxErrB, hx460⟩
 
-set_option maxHeartbeats 400000 in
+private theorem sgl_bisect_sz_eB_le {P : UnifiedProb} (R : Tier2BlockRegime P) (gF : Fin P.effNg)
+    {tm : Rat} (htmLo : pow2Z (-400) ≤ tm) :
+    let eB := tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64
+    ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
+      ((1 / 4) * ((4 * (P.p : Rat) *
+        (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin) +
+        (P.p : Rat) * u64) * tm := by
+  intro eB
+  have htmPos : 0 < tm := by have := pow2Z_pos (-400); grind
+  have hszLeP : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ (P.p : Rat) :=
+    Rat.natCast_le_natCast.mpr (P.blockSize_le_p gF)
+  let eRel := (R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin
+  have heRelNN : 0 ≤ eRel := by
+    have := R.δ_z_nonneg; have := R.M_z_nonneg
+    have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 15) (Rat.le_of_lt u64_pos))
+      (by grind : 0 ≤ R.M_z + R.δ_z)
+    exact rat_div_nonneg (by grind) R.hwMinPos
+  have hetaTm : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eta64 ≤ (P.p : Rat) * u64 * tm := by
+    have h1 : eta64 ≤ u64 * pow2Z (-400) := by
+      unfold eta64 u64; rw [← pow2Z_add]; exact pow2Z_le_of_le (by decide)
+    have h2 := Rat.mul_le_mul_of_nonneg_left htmLo (Rat.le_of_lt u64_pos)
+    have h3 := rat_mul_le_mul_nn Rat.natCast_nonneg (Rat.le_of_lt eta64_pos)
+      hszLeP (Rat.le_trans h1 h2)
+    grind
+  have hA : ((P.g1 gF - P.g0 gF : Nat) : Rat) * (tm * eRel) ≤
+      ((1 / 4) * ((4 * (P.p : Rat) *
+        (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin)) * tm := by
+    have hnum : R.δ_z + 15 * u64 * (R.M_z + R.δ_z) ≤
+        R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64) := by
+      have := Rat.mul_nonneg (Rat.le_of_lt u64_pos)
+        (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind : 0 ≤ R.M_z + R.δ_z)
+      have := Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos 400))
+        (by have := eta64_pos; grind : 0 ≤ 8 * eta64)
+      grind
+    have h1 := rat_mul_le_mul_nn Rat.natCast_nonneg heRelNN hszLeP
+      (rat_div_le_div_of_nonneg_right hnum R.hwMinPos)
+    have h2 := Rat.mul_le_mul_of_nonneg_left h1 (Rat.le_of_lt htmPos)
+    have : R.wMin ≠ 0 := by have := R.hwMinPos; grind
+    have heq : (P.p : Rat) * ((R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64)) /
+        R.wMin) = (1 / 4) * ((4 * (P.p : Rat) *
+          (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin) := by grind
+    grind
+  dsimp only [eB, eRel] at hA ⊢; grind
+
+private theorem sgl_eB_nonneg {P : UnifiedProb} (R : Tier2BlockRegime P) {tm : Rat}
+    (htmPos : 0 < tm) :
+    0 ≤ tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64 := by
+  have := R.δ_z_nonneg; have := R.M_z_nonneg
+  have h1 := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 15) (Rat.le_of_lt u64_pos))
+    (by grind : 0 ≤ R.M_z + R.δ_z)
+  have h2 := Rat.mul_nonneg (Rat.le_of_lt htmPos)
+    (rat_div_nonneg (show 0 ≤ R.δ_z + 15 * u64 * (R.M_z + R.δ_z) by grind) R.hwMinPos)
+  have := eta64_pos; grind
+
+private theorem sgl_bisect_gt_norm {P : UnifiedProb} (R : Tier2BlockRegime P) (gF : Fin P.effNg)
+    {Lg tm rtVal : Rat} {β : RVec P.p}
+    (htmLo : pow2Z (-400) ≤ tm) (hγLt1 : R.γ_sgl_rel < 1) (hGt : tm < rtVal)
+    (hUp : ∀ U : Rat, 0 ≤ U → P.sglProxNormSq gF Lg β tm ≤ ratSq U →
+      let eB := tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64
+      pow2Z (-450) ≤ U + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB →
+      rtVal ≤ (1 + 6 * (P.p : Rat) * u64) * (U + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB)) :
+    ratSq ((1 - R.γ_sgl_rel / 2) * tm) < P.sglProxNormSq gF Lg β tm := by
+  let γH := R.γ_sgl_rel / 2
+  have htmPos : 0 < tm := by have := pow2Z_pos (-400); grind
+  have hγHlt : γH < 1 / 2 := by dsimp only [γH]; grind
+  let eB := tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64
+  have heBnn : 0 ≤ eB := sgl_eB_nonneg R htmPos
+  by_cases hle : P.sglProxNormSq gF Lg β tm ≤ ratSq ((1 - γH) * tm)
+  · exfalso
+    have hU0 : 0 ≤ (1 - γH) * tm := Rat.mul_nonneg (by grind) (Rat.le_of_lt htmPos)
+    have hUbig : pow2Z (-450) ≤ (1 - γH) * tm + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB := by
+      have h1 : (1 / 2) * pow2Z (-400) ≤ (1 - γH) * tm :=
+        rat_mul_le_mul_nn (by grind : (0 : Rat) ≤ 1 / 2)
+          (Rat.le_of_lt (pow2Z_pos (-400))) (by grind) htmLo
+      have h2 : pow2Z (-450) ≤ (1 / 2) * pow2Z (-400) := by
+        have h401 : (1 / 2 : Rat) * pow2Z (-400) = pow2Z (-401) := by
+          rw [show (-400 : Int) = -401 + 1 by decide, pow2Z_add_one]; grind
+        rw [h401]; exact pow2Z_le_of_le (by decide)
+      have h3 := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.g1 gF - P.g0 gF)) heBnn; grind
+    have hrtLe := hUp ((1 - γH) * tm) hU0 hle hUbig
+    let A := (4 * (P.p : Rat) *
+      (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin
+    have hAnn : 0 ≤ A := sgl_A_nonneg R
+    have hszEbA : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
+        ((1 / 4) * A + (P.p : Rat) * u64) * tm := sgl_bisect_sz_eB_le R gF htmLo
+    have hγEq : γH = A / 2 + 8 * (P.p : Rat) * u64 := by
+      change R.γ_sgl_rel / 2 = A / 2 + 8 * (P.p : Rat) * u64
+      unfold Tier2BlockRegime.γ_sgl_rel
+      change (A + 16 * (P.p : Rat) * u64) / 2 = A / 2 + 8 * (P.p : Rat) * u64; grind
+    generalize hAeq : A = Aop at hAnn hszEbA hγEq
+    clear hAeq A
+    have hsumLe : (1 - γH) * tm + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
+        (1 - Aop / 4 - 7 * (P.p : Rat) * u64) * tm := by
+      rw [hγEq]
+      have h1 : (1 - (Aop / 2 + 8 * (P.p : Rat) * u64)) * tm +
+          ((1 / 4) * Aop + (P.p : Rat) * u64) * tm =
+          (1 - Aop / 4 - 7 * (P.p : Rat) * u64) * tm := by grind
+      have h2 : (1 - (Aop / 2 + 8 * (P.p : Rat) * u64)) * tm +
+          ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
+          (1 - (Aop / 2 + 8 * (P.p : Rat) * u64)) * tm +
+          ((1 / 4) * Aop + (P.p : Rat) * u64) * tm := by
+        have := hszEbA; grind
+      exact h1 ▸ h2
+    have hmul := Rat.mul_le_mul_of_nonneg_left hsumLe
+      (show 0 ≤ 1 + 6 * (P.p : Rat) * u64 by
+        have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos); grind)
+    have hcoeff : (1 + 6 * (P.p : Rat) * u64) * (1 - Aop / 4 - 7 * (P.p : Rat) * u64) ≤ 1 := by
+      have hpuNN : 0 ≤ (P.p : Rat) * u64 := Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)
+      have h1 : 0 ≤ (6 * (P.p : Rat) * u64) * (Aop / 4 + 7 * (P.p : Rat) * u64) :=
+        Rat.mul_nonneg (by grind) (by grind)
+      grind
+    have hmul2 := Rat.mul_le_mul_of_nonneg_right hcoeff (Rat.le_of_lt htmPos)
+    have hprodEq : (1 + 6 * (P.p : Rat) * u64) * ((1 - Aop / 4 - 7 * (P.p : Rat) * u64) * tm) =
+        ((1 + 6 * (P.p : Rat) * u64) * (1 - Aop / 4 - 7 * (P.p : Rat) * u64)) * tm := by grind
+    have hrtLt : rtVal ≤ tm :=
+      Rat.le_trans hrtLe (Rat.le_trans hmul (hprodEq ▸ Rat.le_trans hmul2 (by grind)))
+    exact absurd hGt (by grind)
+  · exact Rat.not_le.mp hle
+
+private theorem sgl_bisect_branch_gt {P : UnifiedProb} (R : Tier2BlockRegime P) (gF : Fin P.effNg)
+    (hgwPos : 0 < P.gWeight gF) {Lg aEx bEx tm : Rat}
+    (hLgNN : 0 ≤ Lg) (hLgLe : Lg ≤ R.L_max)
+    {β : RVec P.p} (hBox : P.BoxFeas β) (hβBd : ∀ c : Fin P.p, (β c).abs ≤ R.M_β)
+    (ha0 : 0 ≤ aEx) (hab : aEx < bEx) (hbOk : P.sglProxNormSq gF Lg β bEx ≤ ratSq bEx)
+    (htmPos : 0 < tm) (hγLt1 : R.γ_sgl_rel < 1)
+    (hNormGt : ratSq ((1 - R.γ_sgl_rel / 2) * tm) < P.sglProxNormSq gF Lg β tm) :
+    tm ≤ bEx + (R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin)) * R.γ_sgl_rel := by
+  let γH := R.γ_sgl_rel / 2
+  have hγHnn : 0 ≤ γH := rat_div_nonneg R.γ_sgl_rel_nonneg (by decide)
+  have hγHlt : γH < 1 / 2 := by dsimp only [γH]; grind
+  have hALe : ∀ j : Fin P.p, R.ρMin ≤ Lg + P.rho j := fun j => by have := R.hrhoLo j; grind
+  have hTopT0 : P.sglProxNormSq gF Lg β tm ≤ ratSq R.T0_sgl := by
+    have hApos : ∀ c : Fin P.p, 0 < Lg + P.rho c := fun c => by
+      have := R.hrhoLo c; have := R.hρMinPos; grind
+    have h1 : P.sglProxNormSq gF Lg β tm ≤
+        rangeSum (P.g0 gF) (P.g1 gF) (fun j => ratSq (P.sglProxInfCoord Lg β j)) :=
+      rangeSum_le fun j _ _ =>
+        rat_sq_le_sq_of_abs_le (P.sglProxCoord_abs_le_inf gF hApos htmPos β j)
+    have hU0 := sgl_proxInf_normSq_le_U0sq R gF hLgNN hLgLe hBox hβBd
+    have h2 : ratSq ((P.p : Rat) * (R.M_z / R.ρMin + R.M_β)) ≤ ratSq R.T0_sgl := by
+      refine rat_sq_le_sq_of_abs_le ?_
+      have hnn : 0 ≤ (P.p : Rat) * (R.M_z / R.ρMin + R.M_β) :=
+        Rat.mul_nonneg Rat.natCast_nonneg
+          (by have := rat_div_nonneg R.M_z_nonneg R.hρMinPos; have := R.hMβ; grind)
+      rw [rat_abs_of_nn hnn, rat_abs_of_nn (Rat.le_of_lt R.T0_sgl_pos)]
+      unfold Tier2BlockRegime.T0_sgl; grind
+    exact Rat.le_trans h1 (Rat.le_trans hU0 h2)
+  have htm2T0 : tm ≤ 2 * R.T0_sgl := by
+    have hle := rat_le_of_sq_le (Rat.mul_nonneg (by grind : 0 ≤ 1 - γH) (Rat.le_of_lt htmPos))
+      (Rat.le_of_lt R.T0_sgl_pos) (Rat.le_trans (Rat.le_of_lt hNormGt) hTopT0)
+    have hhalf := Rat.mul_le_mul_of_nonneg_right (show (1 / 2 : Rat) ≤ 1 - γH by grind)
+      (Rat.le_of_lt htmPos)
+    grind
+  by_cases hleB : tm ≤ bEx
+  · have hnn := Rat.mul_nonneg (show 0 ≤ R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin) by
+      have := R.T0_sgl_pos; have := rat_div_nonneg R.hMw R.hρMinPos; grind) R.γ_sgl_rel_nonneg
+    grind
+  · have hbPos : 0 < bEx := by grind
+    have hsub := P.sglProxNormSq_sublinear gF R.hρMinPos hALe hbPos (by grind : bEx ≤ tm) β
+    let κ := (tm / bEx) * ((R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF))
+    have hden1 : 0 < R.ρMin * bEx + P.gWeight gF := by
+      have := rat_mul_pos R.hρMinPos hbPos; grind
+    have hden2 : 0 < R.ρMin * tm + P.gWeight gF := by
+      have := rat_mul_pos R.hρMinPos htmPos; grind
+    have hκb : κ * bEx = tm * ((R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF)) := by
+      have : bEx ≠ 0 := by grind
+      dsimp only [κ]; grind
+    have hκbNN : 0 ≤ κ * bEx := by
+      rw [hκb]; exact Rat.mul_nonneg (Rat.le_of_lt htmPos)
+        (rat_div_nonneg (Rat.le_of_lt hden1) hden2)
+    have hsqLe : P.sglProxNormSq gF Lg β tm ≤ ratSq (κ * bEx) := by
+      have h1 := Rat.mul_le_mul_of_nonneg_left hbOk (ratSq_nonneg κ)
+      have heq : ratSq κ * ratSq bEx = ratSq (κ * bEx) := by unfold ratSq; grind
+      dsimp only [κ] at hsub h1 heq ⊢; grind
+    have hleK := rat_le_of_sq_le (Rat.mul_nonneg (by grind : 0 ≤ 1 - γH) (Rat.le_of_lt htmPos))
+      hκbNN (Rat.le_trans (Rat.le_of_lt hNormGt) hsqLe)
+    rw [hκb] at hleK
+    have hdivTm := rat_div_le_div_of_nonneg_right hleK htmPos
+    have htmNe : tm ≠ 0 := by grind
+    have hL1 : (1 - γH) * tm / tm = 1 - γH := by grind
+    have hR1 : tm * ((R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF)) / tm =
+        (R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF) := by grind
+    rw [hL1, hR1] at hdivTm
+    have hmulD := Rat.mul_le_mul_of_nonneg_right hdivTm (Rat.le_of_lt hden2)
+    have hne2 : R.ρMin * tm + P.gWeight gF ≠ 0 := by grind
+    have hR2 : (R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF) *
+        (R.ρMin * tm + P.gWeight gF) = R.ρMin * bEx + P.gWeight gF := by grind
+    rw [hR2] at hmulD
+    have hdiff1 : R.ρMin * (tm - bEx) ≤ γH * (R.ρMin * tm + P.gWeight gF) := by grind
+    have hdivρ := rat_div_le_div_of_nonneg_right hdiff1 R.hρMinPos
+    have hρNe : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
+    have hL3 : R.ρMin * (tm - bEx) / R.ρMin = tm - bEx := by grind
+    have hR3 : γH * (R.ρMin * tm + P.gWeight gF) / R.ρMin =
+        (tm + P.gWeight gF / R.ρMin) * γH := by grind
+    rw [hL3, hR3] at hdivρ
+    have hbd1 : tm + P.gWeight gF / R.ρMin ≤ 2 * R.T0_sgl + R.M_w / R.ρMin := by
+      have := rat_div_le_div_of_nonneg_right (R.hgwHi gF) R.hρMinPos; grind
+    have hbd2 := Rat.mul_le_mul_of_nonneg_right hbd1 hγHnn
+    dsimp only [γH] at hbd2 hdivρ; grind
+
+private theorem sgl_bisect_le_norm {P : UnifiedProb} (R : Tier2BlockRegime P) (gF : Fin P.effNg)
+    {Lg tm rtVal : Rat} {β : RVec P.p}
+    (htmLo : pow2Z (-400) ≤ tm) (hLe : rtVal ≤ tm)
+    (hDn : ∀ L : Rat, 0 ≤ L → ratSq L ≤ P.sglProxNormSq gF Lg β tm →
+      let eB := tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64
+      L ≤ (1 + 4 * (P.p : Rat) * u64) * rtVal +
+        ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB + pow2Z (-520)) :
+    P.sglProxNormSq gF Lg β tm ≤ ratSq ((1 + R.γ_sgl_rel / 2) * tm) := by
+  let γH := R.γ_sgl_rel / 2
+  have htmPos : 0 < tm := by have := pow2Z_pos (-400); grind
+  have hγHnn : 0 ≤ γH := rat_div_nonneg R.γ_sgl_rel_nonneg (by decide)
+  let eB := tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64
+  by_cases hgt : ratSq ((1 + γH) * tm) < P.sglProxNormSq gF Lg β tm
+  · exfalso
+    have hL0 : 0 ≤ (1 + γH) * tm := Rat.mul_nonneg (by grind) (Rat.le_of_lt htmPos)
+    have hrtBd := hDn ((1 + γH) * tm) hL0 (Rat.le_of_lt hgt)
+    have h520 : pow2Z (-520) ≤ (P.p : Rat) * u64 * tm := by
+      have h1 : pow2Z (-520) ≤ u64 * pow2Z (-400) := by
+        unfold u64; rw [← pow2Z_add]; exact pow2Z_le_of_le (by decide)
+      have h2 := Rat.mul_le_mul_of_nonneg_left htmLo (Rat.le_of_lt u64_pos)
+      have h3 := Rat.mul_le_mul_of_nonneg_right
+        (show (1 : Rat) ≤ (P.p : Rat) from Rat.natCast_le_natCast.mpr P.hp.1)
+        (Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.le_of_lt htmPos))
+      grind
+    have h4pu : (1 + 4 * (P.p : Rat) * u64) * rtVal ≤ (1 + 4 * (P.p : Rat) * u64) * tm :=
+      Rat.mul_le_mul_of_nonneg_left hLe
+        (by have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos); grind)
+    let A := (4 * (P.p : Rat) *
+      (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin
+    have hAnn : 0 ≤ A := sgl_A_nonneg R
+    have hszEbA : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
+        ((1 / 4) * A + (P.p : Rat) * u64) * tm := sgl_bisect_sz_eB_le R gF htmLo
+    have hγEq : γH = A / 2 + 8 * (P.p : Rat) * u64 := by
+      change R.γ_sgl_rel / 2 = A / 2 + 8 * (P.p : Rat) * u64
+      unfold Tier2BlockRegime.γ_sgl_rel
+      change (A + 16 * (P.p : Rat) * u64) / 2 = A / 2 + 8 * (P.p : Rat) * u64; grind
+    generalize hAeq : A = Aop at hAnn hszEbA hγEq
+    clear hAeq A
+    have hstrict : (1 + 4 * (P.p : Rat) * u64 + Aop / 4 + 2 * (P.p : Rat) * u64) * tm <
+        (1 + γH) * tm := by
+      rw [hγEq]
+      have hpuPos : 0 < (P.p : Rat) * u64 := rat_mul_pos (Rat.natCast_pos.mpr P.hp.1) u64_pos
+      exact Rat.mul_lt_mul_of_pos_right (by grind) htmPos
+    have hrtSum : (1 + 4 * (P.p : Rat) * u64) * rtVal +
+        ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB + pow2Z (-520) ≤
+        (1 + 4 * (P.p : Rat) * u64 + Aop / 4 + 2 * (P.p : Rat) * u64) * tm := by
+      have h1 : (1 + 4 * (P.p : Rat) * u64) * tm + ((1 / 4) * Aop + (P.p : Rat) * u64) * tm +
+          (P.p : Rat) * u64 * tm =
+          (1 + 4 * (P.p : Rat) * u64 + Aop / 4 + 2 * (P.p : Rat) * u64) * tm := by grind
+      have := hszEbA; have := h520; grind
+    exact absurd hstrict (Rat.not_lt.mpr (Rat.le_trans hrtBd hrtSum))
+  · exact Rat.not_lt.mp hgt
+
+private theorem sgl_bisect_branch_le {P : UnifiedProb} (R : Tier2BlockRegime P) (gF : Fin P.effNg)
+    (hgwPos : 0 < P.gWeight gF) {Lg aEx bEx tm : Rat} (hLgNN : 0 ≤ Lg) {β : RVec P.p}
+    (hab : aEx < bEx) (hbT0 : bEx ≤ R.T0_sgl)
+    (haOk : 0 < aEx → ratSq aEx < P.sglProxNormSq gF Lg β aEx)
+    (htmPos : 0 < tm)
+    (hNormLe : P.sglProxNormSq gF Lg β tm ≤ ratSq ((1 + R.γ_sgl_rel / 2) * tm)) :
+    aEx ≤ tm + ((1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin)) * R.γ_sgl_rel ∧
+    (tm < pow2Z (-398) → aEx ≤ tm + (tm + P.gWeight gF / R.ρMin) * (R.γ_sgl_rel / 2)) := by
+  let γH := R.γ_sgl_rel / 2
+  have hγHnn : 0 ≤ γH := rat_div_nonneg R.γ_sgl_rel_nonneg (by decide)
+  have hALe : ∀ j : Fin P.p, R.ρMin ≤ Lg + P.rho j := fun j => by have := R.hrhoLo j; grind
+  have hMainInv : aEx ≤ tm + (tm + P.gWeight gF / R.ρMin) * γH := by
+    by_cases hgt : tm + (tm + P.gWeight gF / R.ρMin) * γH < aEx
+    · exfalso
+      have htmLtA : tm < aEx := by
+        have h1 := Rat.mul_nonneg (show 0 ≤ tm + P.gWeight gF / R.ρMin by
+          have := rat_div_nonneg (Rat.le_of_lt hgwPos) R.hρMinPos; grind) hγHnn
+        grind
+      have haPos : 0 < aEx := by grind
+      have haSqGt := haOk haPos
+      have hsub := P.sglProxNormSq_sublinear gF R.hρMinPos hALe htmPos (Rat.le_of_lt htmLtA) β
+      let κ := (aEx / tm) * ((R.ρMin * tm + P.gWeight gF) / (R.ρMin * aEx + P.gWeight gF))
+      have hden1 : 0 < R.ρMin * tm + P.gWeight gF := by
+        have := rat_mul_pos R.hρMinPos htmPos; grind
+      have hden2 : 0 < R.ρMin * aEx + P.gWeight gF := by
+        have := rat_mul_pos R.hρMinPos haPos; grind
+      have hprodEq : κ * ((1 + γH) * tm) =
+          aEx * (((1 + γH) * (R.ρMin * tm + P.gWeight gF)) / (R.ρMin * aEx + P.gWeight gF)) := by
+        have : tm ≠ 0 := by grind
+        dsimp only [κ]; grind
+      have hnumLt : (1 + γH) * (R.ρMin * tm + P.gWeight gF) < R.ρMin * aEx + P.gWeight gF := by
+        have hmul := Rat.mul_lt_mul_of_pos_left hgt R.hρMinPos
+        have : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
+        have heq : R.ρMin * (tm + (tm + P.gWeight gF / R.ρMin) * γH) =
+            (1 + γH) * (R.ρMin * tm + P.gWeight gF) - P.gWeight gF := by grind
+        grind
+      have hfracLe :
+          ((1 + γH) * (R.ρMin * tm + P.gWeight gF)) / (R.ρMin * aEx + P.gWeight gF) ≤ 1 := by
+        rw [rat_div_le_iff hden2]; grind
+      have hκLeA : κ * ((1 + γH) * tm) ≤ aEx := by
+        rw [hprodEq]
+        have hm := Rat.mul_le_mul_of_nonneg_left hfracLe (Rat.le_of_lt haPos); grind
+      have hκNN : 0 ≤ κ * ((1 + γH) * tm) := by
+        rw [hprodEq]
+        exact Rat.mul_nonneg (Rat.le_of_lt haPos)
+          (rat_div_nonneg (Rat.mul_nonneg (by grind) (Rat.le_of_lt hden1)) hden2)
+      have hsqLe : P.sglProxNormSq gF Lg β aEx ≤ ratSq aEx := by
+        have h1 := Rat.mul_le_mul_of_nonneg_left hNormLe (ratSq_nonneg κ)
+        have heq : ratSq κ * ratSq ((1 + γH) * tm) = ratSq (κ * ((1 + γH) * tm)) := by
+          unfold ratSq; grind
+        have h2 := rat_sq_le_sq_of_abs_le (a := κ * ((1 + γH) * tm)) (b := aEx)
+          (by rw [rat_abs_of_nn hκNN, rat_abs_of_nn (Rat.le_of_lt haPos)]; exact hκLeA)
+        have hsub' : P.sglProxNormSq gF Lg β aEx ≤ ratSq κ * P.sglProxNormSq gF Lg β tm := hsub
+        exact Rat.le_trans hsub' (Rat.le_trans h1 (heq ▸ h2))
+      exact absurd haSqGt (Rat.not_lt.mpr hsqLe)
+    · exact Rat.not_lt.mp hgt
+  refine ⟨?_, fun _ => hMainInv⟩
+  by_cases htmBig : R.T0_sgl ≤ tm
+  · have hnn : 0 ≤ ((1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin)) * R.γ_sgl_rel :=
+      Rat.mul_nonneg (show 0 ≤ (1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin) by
+        have := R.T0_sgl_pos; have := rat_div_nonneg R.hMw R.hρMinPos; grind) R.γ_sgl_rel_nonneg
+    have haT0 : aEx ≤ R.T0_sgl := Rat.le_trans (Rat.le_of_lt hab) hbT0
+    exact Rat.le_trans haT0 (Rat.le_trans htmBig (by have := hnn; grind))
+  · have hbd1 : tm + P.gWeight gF / R.ρMin ≤ R.T0_sgl + R.M_w / R.ρMin := by
+      have := rat_div_le_div_of_nonneg_right (R.hgwHi gF) R.hρMinPos; grind
+    have hbd2 := Rat.mul_le_mul_of_nonneg_right hbd1 hγHnn
+    have h3 : (R.T0_sgl + R.M_w / R.ρMin) * γH =
+        ((1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin)) * R.γ_sgl_rel := by
+      change (R.T0_sgl + R.M_w / R.ρMin) * (R.γ_sgl_rel / 2) = _; grind
+    exact Rat.le_trans hMainInv (by rw [← h3]; have := hbd2; grind)
+
 /-- Pure sublinearity inversion for `tm ≥ pow2Z (-400)`: converts `f64Sqrt(x2) > tm` vs
 `f64Sqrt(x2) ≤ tm` into exact bracket bounds on `(aEx, bEx)`! -/
 public theorem sgl_bisect_sublinear_invert {P : UnifiedProb} (R : Tier2BlockRegime P)
@@ -1098,345 +1406,17 @@ public theorem sgl_bisect_sublinear_invert {P : UnifiedProb} (R : Tier2BlockRegi
   intro tm rt
   have hg01 : P.g0 gF ≤ P.g1 gF := Nat.le_of_lt (P.hgPtrMono gF)
   have hg1p : P.g1 gF ≤ P.p := P.g1_le_p gF
-  have hp2 : 2 ≤ P.p := by omega
-  have hpM := P.hp.2
+  have hp2 : 2 ≤ P.p := Nat.le_trans hsz2 (Nat.le_trans (Nat.sub_le _ _) hg1p)
   have htmPos : 0 < tm := by have := pow2Z_pos (-400); grind
-  have htm450 : pow2Z (-450) ≤ tm := Rat.le_trans (pow2Z_le_of_le (by omega)) htmLo
-  let eRel := (R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin
-  have heRelNN : 0 ≤ eRel := by
-    have := R.δ_z_nonneg; have := R.M_z_nonneg
-    have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 15) (Rat.le_of_lt u64_pos))
-      (by grind : 0 ≤ R.M_z + R.δ_z)
-    exact rat_div_nonneg (by grind) R.hwMinPos
-  let eB := tm * eRel + eta64
-  have heBnn : 0 ≤ eB := by
-    have := Rat.mul_nonneg (Rat.le_of_lt htmPos) heRelNN; have := eta64_pos; dsimp only [eB]; grind
-  have hsq := sgl_sqrt_sumSq_bounds hp2 hpM hg01 hg1p hx2F hx2NN hx2Le heBnn
-    (u := fun j => P.sglProxCoord gF Lg β j tm) (v := fun j => f64ValRat (xFlVec j))
-    hxErr hLo hHi
-  rcases hsq with ⟨hrtF, hrtNN, hUp, hDn⟩
-  have hsqSelf := sgl_sqrt_sumSq_bounds hp2 hpM hg01 hg1p hx2F hx2NN hx2Le
-    (by decide : (0 : Rat) ≤ 0)
-    (u := fun j => f64ValRat (xFlVec j)) (v := fun j => f64ValRat (xFlVec j))
-    (fun j _ _ => by rw [show f64ValRat (xFlVec j) - f64ValRat (xFlVec j) = 0 by grind,
-      rat_abs_of_nn (a := (0 : Rat)) (by decide)]; exact Rat.le_refl) hLo hHi
-  have hxCoord : ∀ j : Fin P.p, P.g0 gF ≤ j.val → j.val < P.g1 gF →
-      (f64ValRat (xFlVec j)).abs ≤ (1 + 4 * (P.p : Rat) * u64) * f64ValRat rt + pow2Z (-520) := by
-    intro j h0 h1
-    have hle : ratSq (f64ValRat (xFlVec j)).abs ≤
-        rangeSum (P.g0 gF) (P.g1 gF) (fun k => ratSq (f64ValRat (xFlVec k))) := by
-      rw [rat_abs_sq]; unfold rangeSum
-      have h := finSum_le_of_nonneg_single (f := fun k : Fin P.p =>
-          if P.g0 gF ≤ k.val ∧ k.val < P.g1 gF then ratSq (f64ValRat (xFlVec k)) else 0)
-        (fun k => by split; exact ratSq_nonneg _; decide) j
-      simpa [h0, h1] using h
-    have hbd := (hsqSelf.2.2.2 _ (rat_abs_nonneg _) hle).1
-    dsimp only [rt]; grind
-  refine ⟨hrtF, hrtNN, hxCoord, fun hγLt1 => ?_⟩
-  have hszLeP : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ (P.p : Rat) :=
-    Rat.natCast_le_natCast.mpr (P.blockSize_le_p gF)
-  let γH := R.γ_sgl_rel / 2
-  have hγHnn : 0 ≤ γH := rat_div_nonneg R.γ_sgl_rel_nonneg (by decide)
-  have hγHlt : γH < 1 / 2 := by dsimp only [γH]; grind
-  -- Key relative evaluation bound: `sz * eB ≤ ((1/4) * R.γ_sgl_rel - 4 * P.p * u64) * tm`?
-  -- Tightly: `sz * eB ≤ (γH - 7 * P.p * u64) * tm`!
-  have hszEbLe : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
-      ((1 / 4) * ((4 * (P.p : Rat) *
-        (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin) +
-        (P.p : Rat) * u64) * tm := by
-    have hetaTm : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eta64 ≤ (P.p : Rat) * u64 * tm := by
-      have h1 : eta64 ≤ u64 * pow2Z (-400) := by
-        unfold eta64 u64; rw [← pow2Z_add]; exact pow2Z_le_of_le (by omega)
-      have h2 := Rat.mul_le_mul_of_nonneg_left htmLo (Rat.le_of_lt u64_pos)
-      have h3 := rat_mul_le_mul_nn Rat.natCast_nonneg (Rat.le_of_lt eta64_pos)
-        hszLeP (Rat.le_trans h1 h2)
-      grind
-    have hA : ((P.g1 gF - P.g0 gF : Nat) : Rat) * (tm * eRel) ≤
-        ((1 / 4) * ((4 * (P.p : Rat) *
-          (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin)) * tm := by
-      have hnum : R.δ_z + 15 * u64 * (R.M_z + R.δ_z) ≤
-          R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64) := by
-        have := Rat.mul_nonneg (Rat.le_of_lt u64_pos)
-          (by have := R.M_z_nonneg; have := R.δ_z_nonneg; grind : 0 ≤ R.M_z + R.δ_z)
-        have := Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos 400))
-          (by have := eta64_pos; grind : 0 ≤ 8 * eta64)
-        grind
-      have h1 := rat_mul_le_mul_nn Rat.natCast_nonneg heRelNN hszLeP
-        (rat_div_le_div_of_nonneg_right hnum R.hwMinPos)
-      have h2 := Rat.mul_le_mul_of_nonneg_left h1 (Rat.le_of_lt htmPos)
-      have : R.wMin ≠ 0 := by have := R.hwMinPos; grind
-      have heq : (P.p : Rat) * ((R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64)) /
-          R.wMin) = (1 / 4) * ((4 * (P.p : Rat) *
-            (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin) := by grind
-      grind
-    dsimp only [eB]; grind
-  have hpu6 : 6 * (P.p : Rat) * u64 ≤ 1 / 10 := by
-    have hp20 := dim_le_pow2Z20_z hpM
-    have h1 := pow2Z_mul_le_z (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos) hp20
-      u64_le_pow2Z_z (c := -33) (by omega)
-    have h2 := pow2Z_le_of_le (show (-33 : Int) ≤ -(7 : Nat) by omega)
-    rw [pow2Z_neg_eq' 7 (by omega)] at h2; grind
-  have hALe : ∀ j : Fin P.p, R.ρMin ≤ Lg + P.rho j := fun j => by have := R.hrhoLo j; grind
-  constructor
-  · -- Branch 1: `tm < f64ValRat rt` -> `tm ≤ bEx + (T0 + (1/2) M_w / ρMin) * γ`
-    intro hGt
-    have h1mγ : 1 / 2 < 1 - γH := by grind
-    have hNormGt : ratSq ((1 - γH) * tm) < P.sglProxNormSq gF Lg β tm := by
-      by_cases hle : P.sglProxNormSq gF Lg β tm ≤ ratSq ((1 - γH) * tm)
-      · exfalso
-        have hU0 : 0 ≤ (1 - γH) * tm := Rat.mul_nonneg (by grind) (Rat.le_of_lt htmPos)
-        have hUbig : pow2Z (-450) ≤ (1 - γH) * tm + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB := by
-          have h1 : (1 / 2) * pow2Z (-400) ≤ (1 - γH) * tm :=
-            rat_mul_le_mul_nn (by grind : (0 : Rat) ≤ 1 / 2)
-              (Rat.le_of_lt (pow2Z_pos (-400))) (by grind) htmLo
-          have h2 : pow2Z (-450) ≤ (1 / 2) * pow2Z (-400) := by
-            have h401 : (1 / 2 : Rat) * pow2Z (-400) = pow2Z (-401) := by
-              rw [show (-400 : Int) = -401 + 1 by omega, pow2Z_add_one]; grind
-            rw [h401]; exact pow2Z_le_of_le (by omega)
-          have h3 := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.g1 gF - P.g0 gF)) heBnn; grind
-        have hrtLe := (hUp ((1 - γH) * tm) hU0 hle).2 hUbig
-        let A := (4 * (P.p : Rat) *
-          (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin
-        have hAnn : 0 ≤ A := by
-          have := R.δ_z_nonneg; have := R.M_z_nonneg
-          have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 16)
-            (Rat.le_of_lt u64_pos)) (by grind : 0 ≤ R.M_z + R.δ_z)
-          have := Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos 400))
-            (by have := eta64_pos; grind : 0 ≤ 8 * eta64)
-          exact rat_div_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (by decide) Rat.natCast_nonneg)
-            (by grind)) R.hwMinPos
-        have hszEbA : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
-            ((1 / 4) * A + (P.p : Rat) * u64) * tm := hszEbLe
-        have hγEq : γH = A / 2 + 8 * (P.p : Rat) * u64 := by
-          change R.γ_sgl_rel / 2 = A / 2 + 8 * (P.p : Rat) * u64
-          unfold Tier2BlockRegime.γ_sgl_rel
-          change (A + 16 * (P.p : Rat) * u64) / 2 = A / 2 + 8 * (P.p : Rat) * u64; grind
-        generalize hAeq : A = Aop at hAnn hszEbA hγEq
-        clear hAeq A hszEbLe
-        have hsumLe : (1 - γH) * tm + ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
-            (1 - Aop / 4 - 7 * (P.p : Rat) * u64) * tm := by
-          rw [hγEq]
-          have h1 : (1 - (Aop / 2 + 8 * (P.p : Rat) * u64)) * tm +
-              ((1 / 4) * Aop + (P.p : Rat) * u64) * tm =
-              (1 - Aop / 4 - 7 * (P.p : Rat) * u64) * tm := by grind
-          have h2 : (1 - (Aop / 2 + 8 * (P.p : Rat) * u64)) * tm +
-              ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
-              (1 - (Aop / 2 + 8 * (P.p : Rat) * u64)) * tm +
-              ((1 / 4) * Aop + (P.p : Rat) * u64) * tm := by
-            have := hszEbA; grind
-          exact h1 ▸ h2
-        have hmul := Rat.mul_le_mul_of_nonneg_left hsumLe
-          (show 0 ≤ 1 + 6 * (P.p : Rat) * u64 by
-            have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos); grind)
-        have hcoeff : (1 + 6 * (P.p : Rat) * u64) * (1 - Aop / 4 - 7 * (P.p : Rat) * u64) ≤ 1 := by
-          have hpuNN : 0 ≤ (P.p : Rat) * u64 :=
-            Rat.mul_nonneg Rat.natCast_nonneg (Rat.le_of_lt u64_pos)
-          have h1 : 0 ≤ (6 * (P.p : Rat) * u64) * (Aop / 4 + 7 * (P.p : Rat) * u64) :=
-            Rat.mul_nonneg (by grind) (by grind)
-          grind
-        have hmul2 := Rat.mul_le_mul_of_nonneg_right hcoeff (Rat.le_of_lt htmPos)
-        have hprodEq : (1 + 6 * (P.p : Rat) * u64) * ((1 - Aop / 4 - 7 * (P.p : Rat) * u64) * tm) =
-            ((1 + 6 * (P.p : Rat) * u64) * (1 - Aop / 4 - 7 * (P.p : Rat) * u64)) * tm := by grind
-        have hrtLt : f64ValRat (f64Sqrt x2) ≤ tm :=
-          Rat.le_trans hrtLe (Rat.le_trans hmul (hprodEq ▸ Rat.le_trans hmul2 (by grind)))
-        exact absurd hGt (by dsimp only [rt]; grind)
-      · grind
-    -- Step 1: `tm < 2 * R.T0_sgl` because `sglProxNormSq tm ≤ ratSq R.T0_sgl`!
-    have hTopT0 : P.sglProxNormSq gF Lg β tm ≤ ratSq R.T0_sgl := by
-      have hApos : ∀ c : Fin P.p, 0 < Lg + P.rho c := fun c => by
-        have := R.hrhoLo c; have := R.hρMinPos; grind
-      have hinf := (sgl_T0_top_ok R gF hLgNN hLgLe hBox hβBd).2.1
-      have h1 : P.sglProxNormSq gF Lg β tm ≤
-          ((P.g1 gF - P.g0 gF : Nat) : Rat) * ratSq (R.M_z / R.ρMin + R.M_β) := by
-        unfold UnifiedProb.sglProxNormSq; rw [← P.rangeSum_const_eq_size gF]
-        refine rangeSum_le fun j _ _ => rat_sq_le_sq_of_abs_le ?_
-        have hnn : 0 ≤ R.M_z / R.ρMin + R.M_β := by
-          have := rat_div_nonneg R.M_z_nonneg R.hρMinPos; have := R.hMβ; grind
-        rw [rat_abs_of_nn hnn]
-        exact Rat.le_trans (P.sglProxCoord_abs_le_inf gF hApos htmPos β j) (hinf j)
-      have hp1 : (1 : Rat) ≤ (P.p : Rat) := Rat.natCast_le_natCast.mpr P.hp.1
-      have hszP2 : ((P.g1 gF - P.g0 gF : Nat) : Rat) ≤ ratSq (P.p : Rat) := by
-        have := Rat.mul_le_mul_of_nonneg_left hp1 (Rat.natCast_nonneg (a := P.p))
-        unfold ratSq; grind
-      have hm := Rat.mul_le_mul_of_nonneg_right hszP2 (ratSq_nonneg (R.M_z / R.ρMin + R.M_β))
-      have heq : ratSq (P.p : Rat) * ratSq (R.M_z / R.ρMin + R.M_β) =
-          ratSq ((P.p : Rat) * (R.M_z / R.ρMin + R.M_β)) := by unfold ratSq; grind
-      have h2 : ratSq ((P.p : Rat) * (R.M_z / R.ρMin + R.M_β)) ≤ ratSq R.T0_sgl := by
-        refine rat_sq_le_sq_of_abs_le ?_
-        have hnn : 0 ≤ (P.p : Rat) * (R.M_z / R.ρMin + R.M_β) :=
-          Rat.mul_nonneg Rat.natCast_nonneg
-            (by have := rat_div_nonneg R.M_z_nonneg R.hρMinPos; have := R.hMβ; grind)
-        rw [rat_abs_of_nn hnn, rat_abs_of_nn (Rat.le_of_lt R.T0_sgl_pos)]
-        unfold Tier2BlockRegime.T0_sgl; grind
-      grind
-    have htm2T0 : tm ≤ 2 * R.T0_sgl := by
-      have hle := rat_le_of_sq_le (Rat.mul_nonneg (by grind : 0 ≤ 1 - γH) (Rat.le_of_lt htmPos))
-        (Rat.le_of_lt R.T0_sgl_pos) (Rat.le_trans (Rat.le_of_lt hNormGt) hTopT0)
-      have hhalf := Rat.mul_le_mul_of_nonneg_right (show (1 / 2 : Rat) ≤ 1 - γH by grind)
-        (Rat.le_of_lt htmPos)
-      grind
-    -- Step 2: If `tm ≤ bEx`, done; else apply `sglProxNormSq_sublinear` at `(bEx, tm)`!
-    by_cases hleB : tm ≤ bEx
-    · have hnn := Rat.mul_nonneg (show 0 ≤ R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin) by
-        have := R.T0_sgl_pos; have := rat_div_nonneg R.hMw R.hρMinPos; grind) R.γ_sgl_rel_nonneg
-      grind
-    · have hbPos : 0 < bEx := by grind
-      have hsub := P.sglProxNormSq_sublinear gF R.hρMinPos hALe hbPos (by grind : bEx ≤ tm) β
-      let κ := (tm / bEx) * ((R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF))
-      have hden1 : 0 < R.ρMin * bEx + P.gWeight gF := by
-        have := rat_mul_pos R.hρMinPos hbPos; grind
-      have hden2 : 0 < R.ρMin * tm + P.gWeight gF := by
-        have := rat_mul_pos R.hρMinPos htmPos; grind
-      have hκb : κ * bEx = tm * ((R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF)) := by
-        have : bEx ≠ 0 := by grind
-        dsimp only [κ]; grind
-      have hκbNN : 0 ≤ κ * bEx := by
-        rw [hκb]; exact Rat.mul_nonneg (Rat.le_of_lt htmPos)
-          (rat_div_nonneg (Rat.le_of_lt hden1) hden2)
-      have hsqLe : P.sglProxNormSq gF Lg β tm ≤ ratSq (κ * bEx) := by
-        have h1 := Rat.mul_le_mul_of_nonneg_left hbOk (ratSq_nonneg κ)
-        have heq : ratSq κ * ratSq bEx = ratSq (κ * bEx) := by unfold ratSq; grind
-        dsimp only [κ] at hsub h1 heq ⊢; grind
-      have hleK := rat_le_of_sq_le (Rat.mul_nonneg (by grind : 0 ≤ 1 - γH) (Rat.le_of_lt htmPos))
-        hκbNN (Rat.le_trans (Rat.le_of_lt hNormGt) hsqLe)
-      rw [hκb] at hleK
-      have hdivTm := rat_div_le_div_of_nonneg_right hleK htmPos
-      have htmNe : tm ≠ 0 := by grind
-      have hL1 : (1 - γH) * tm / tm = 1 - γH := by grind
-      have hR1 : tm * ((R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF)) / tm =
-          (R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF) := by grind
-      rw [hL1, hR1] at hdivTm
-      have hmulD := Rat.mul_le_mul_of_nonneg_right hdivTm (Rat.le_of_lt hden2)
-      have hne2 : R.ρMin * tm + P.gWeight gF ≠ 0 := by grind
-      have hR2 : (R.ρMin * bEx + P.gWeight gF) / (R.ρMin * tm + P.gWeight gF) *
-          (R.ρMin * tm + P.gWeight gF) = R.ρMin * bEx + P.gWeight gF := by grind
-      rw [hR2] at hmulD
-      have hdiff1 : R.ρMin * (tm - bEx) ≤ γH * (R.ρMin * tm + P.gWeight gF) := by grind
-      have hdivρ := rat_div_le_div_of_nonneg_right hdiff1 R.hρMinPos
-      have hρNe : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
-      have hL3 : R.ρMin * (tm - bEx) / R.ρMin = tm - bEx := by grind
-      have hR3 : γH * (R.ρMin * tm + P.gWeight gF) / R.ρMin =
-          (tm + P.gWeight gF / R.ρMin) * γH := by grind
-      rw [hL3, hR3] at hdivρ
-      have hbd1 : tm + P.gWeight gF / R.ρMin ≤ 2 * R.T0_sgl + R.M_w / R.ρMin := by
-        have := rat_div_le_div_of_nonneg_right (R.hgwHi gF) R.hρMinPos; grind
-      have hbd2 := Rat.mul_le_mul_of_nonneg_right hbd1 hγHnn
-      dsimp only [γH] at hbd2 hdivρ; grind
-  · -- Branch 2: `f64ValRat rt ≤ tm` -> `aEx ≤ tm + (tm + gw / ρMin) * γH`!
-    intro hLe
-    have hNormLe : P.sglProxNormSq gF Lg β tm ≤ ratSq ((1 + γH) * tm) := by
-      by_cases hgt : ratSq ((1 + γH) * tm) < P.sglProxNormSq gF Lg β tm
-      · exfalso
-        have hL0 : 0 ≤ (1 + γH) * tm := Rat.mul_nonneg (by grind) (Rat.le_of_lt htmPos)
-        have hrtBd := (hDn ((1 + γH) * tm) hL0 (Rat.le_of_lt hgt)).1
-        -- Also need `pow2Z (-520) ≤ (P.p : Rat) * u64 * tm`:
-        have h520 : pow2Z (-520) ≤ (P.p : Rat) * u64 * tm := by
-          have h1 : pow2Z (-520) ≤ u64 * pow2Z (-400) := by
-            unfold u64; rw [← pow2Z_add]; exact pow2Z_le_of_le (by omega)
-          have h2 := Rat.mul_le_mul_of_nonneg_left htmLo (Rat.le_of_lt u64_pos)
-          have h3 := Rat.mul_le_mul_of_nonneg_right
-            (show (1 : Rat) ≤ (P.p : Rat) from Rat.natCast_le_natCast.mpr P.hp.1)
-            (Rat.mul_nonneg (Rat.le_of_lt u64_pos) (Rat.le_of_lt htmPos))
-          grind
-        have h4pu : (1 + 4 * (P.p : Rat) * u64) * f64ValRat rt ≤ (1 + 4 * (P.p : Rat) * u64) * tm :=
-          Rat.mul_le_mul_of_nonneg_left hLe
-            (by have := Rat.mul_nonneg (Rat.natCast_nonneg (a := P.p)) (Rat.le_of_lt u64_pos)
-                grind)
-        let A := (4 * (P.p : Rat) *
-          (R.δ_z + 16 * u64 * (R.M_z + R.δ_z) + pow2Z 400 * (8 * eta64))) / R.wMin
-        have hAnn : 0 ≤ A := by
-          have := R.δ_z_nonneg; have := R.M_z_nonneg
-          have := Rat.mul_nonneg (Rat.mul_nonneg (by decide : (0 : Rat) ≤ 16)
-            (Rat.le_of_lt u64_pos)) (by grind : 0 ≤ R.M_z + R.δ_z)
-          have := Rat.mul_nonneg (Rat.le_of_lt (pow2Z_pos 400))
-            (by have := eta64_pos; grind : 0 ≤ 8 * eta64)
-          exact rat_div_nonneg (Rat.mul_nonneg (Rat.mul_nonneg (by decide) Rat.natCast_nonneg)
-            (by grind)) R.hwMinPos
-        have hszEbA : ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB ≤
-            ((1 / 4) * A + (P.p : Rat) * u64) * tm := hszEbLe
-        have hγEq : γH = A / 2 + 8 * (P.p : Rat) * u64 := by
-          change R.γ_sgl_rel / 2 = A / 2 + 8 * (P.p : Rat) * u64
-          unfold Tier2BlockRegime.γ_sgl_rel
-          change (A + 16 * (P.p : Rat) * u64) / 2 = A / 2 + 8 * (P.p : Rat) * u64; grind
-        generalize hAeq : A = Aop at hAnn hszEbA hγEq
-        clear hAeq A hszEbLe
-        have hstrict : (1 + 4 * (P.p : Rat) * u64 + Aop / 4 + 2 * (P.p : Rat) * u64) * tm <
-            (1 + γH) * tm := by
-          rw [hγEq]
-          have hpuPos : 0 < (P.p : Rat) * u64 :=
-            rat_mul_pos (Rat.natCast_pos.mpr P.hp.1) u64_pos
-          exact Rat.mul_lt_mul_of_pos_right (by grind) htmPos
-        have hrtSum : (1 + 4 * (P.p : Rat) * u64) * f64ValRat (f64Sqrt x2) +
-            ((P.g1 gF - P.g0 gF : Nat) : Rat) * eB + pow2Z (-520) ≤
-            (1 + 4 * (P.p : Rat) * u64 + Aop / 4 + 2 * (P.p : Rat) * u64) * tm := by
-          have h1 : (1 + 4 * (P.p : Rat) * u64) * tm + ((1 / 4) * Aop + (P.p : Rat) * u64) * tm +
-              (P.p : Rat) * u64 * tm =
-              (1 + 4 * (P.p : Rat) * u64 + Aop / 4 + 2 * (P.p : Rat) * u64) * tm := by grind
-          have h4pu' : (1 + 4 * (P.p : Rat) * u64) * f64ValRat (f64Sqrt x2) ≤
-              (1 + 4 * (P.p : Rat) * u64) * tm := h4pu
-          have := hszEbA; have := h520; grind
-        have hcontra := Rat.le_trans hrtBd hrtSum
-        exact absurd hstrict (by grind)
-      · grind
-    have hMainInv : aEx ≤ tm + (tm + P.gWeight gF / R.ρMin) * γH := by
-      by_cases hgt : tm + (tm + P.gWeight gF / R.ρMin) * γH < aEx
-      · exfalso
-        have htmLtA : tm < aEx := by
-          have h1 := Rat.mul_nonneg (show 0 ≤ tm + P.gWeight gF / R.ρMin by
-            have := rat_div_nonneg (Rat.le_of_lt hgwPos) R.hρMinPos; grind) hγHnn
-          grind
-        have haPos : 0 < aEx := by grind
-        have haSqGt := haOk haPos
-        have hsub := P.sglProxNormSq_sublinear gF R.hρMinPos hALe htmPos (Rat.le_of_lt htmLtA) β
-        let κ := (aEx / tm) * ((R.ρMin * tm + P.gWeight gF) / (R.ρMin * aEx + P.gWeight gF))
-        have hden1 : 0 < R.ρMin * tm + P.gWeight gF := by
-          have := rat_mul_pos R.hρMinPos htmPos; grind
-        have hden2 : 0 < R.ρMin * aEx + P.gWeight gF := by
-          have := rat_mul_pos R.hρMinPos haPos; grind
-        have hprodEq : κ * ((1 + γH) * tm) =
-            aEx * (((1 + γH) * (R.ρMin * tm + P.gWeight gF)) / (R.ρMin * aEx + P.gWeight gF)) := by
-          have : tm ≠ 0 := by grind
-          dsimp only [κ]; grind
-        have hnumLt : (1 + γH) * (R.ρMin * tm + P.gWeight gF) < R.ρMin * aEx + P.gWeight gF := by
-          have hmul := Rat.mul_lt_mul_of_pos_left hgt R.hρMinPos
-          have : R.ρMin ≠ 0 := by have := R.hρMinPos; grind
-          have heq : R.ρMin * (tm + (tm + P.gWeight gF / R.ρMin) * γH) =
-              (1 + γH) * (R.ρMin * tm + P.gWeight gF) - P.gWeight gF := by grind
-          grind
-        have hfracLe :
-            ((1 + γH) * (R.ρMin * tm + P.gWeight gF)) / (R.ρMin * aEx + P.gWeight gF) ≤ 1 := by
-          rw [rat_div_le_iff hden2]; grind
-        have hκLeA : κ * ((1 + γH) * tm) ≤ aEx := by
-          rw [hprodEq]
-          have hm := Rat.mul_le_mul_of_nonneg_left hfracLe (Rat.le_of_lt haPos); grind
-        have hκNN : 0 ≤ κ * ((1 + γH) * tm) := by
-          rw [hprodEq]
-          exact Rat.mul_nonneg (Rat.le_of_lt haPos)
-            (rat_div_nonneg (Rat.mul_nonneg (by grind) (Rat.le_of_lt hden1)) hden2)
-        have hsqLe : P.sglProxNormSq gF Lg β aEx ≤ ratSq aEx := by
-          have h1 := Rat.mul_le_mul_of_nonneg_left hNormLe (ratSq_nonneg κ)
-          have heq : ratSq κ * ratSq ((1 + γH) * tm) = ratSq (κ * ((1 + γH) * tm)) := by
-            unfold ratSq; grind
-          have h2 := rat_sq_le_sq_of_abs_le (a := κ * ((1 + γH) * tm)) (b := aEx)
-            (by rw [rat_abs_of_nn hκNN, rat_abs_of_nn (Rat.le_of_lt haPos)]; exact hκLeA)
-          have hsub' : P.sglProxNormSq gF Lg β aEx ≤ ratSq κ * P.sglProxNormSq gF Lg β tm := hsub
-          exact Rat.le_trans hsub' (Rat.le_trans h1 (heq ▸ h2))
-        exact absurd haSqGt (Rat.not_lt.mpr hsqLe)
-      · exact Rat.not_lt.mp hgt
-    refine ⟨?_, fun _ => hMainInv⟩
-    by_cases htmBig : R.T0_sgl ≤ tm
-    · have hnn : 0 ≤ ((1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin)) * R.γ_sgl_rel :=
-        Rat.mul_nonneg (show 0 ≤ (1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin) by
-          have := R.T0_sgl_pos; have := rat_div_nonneg R.hMw R.hρMinPos; grind) R.γ_sgl_rel_nonneg
-      have haT0 : aEx ≤ R.T0_sgl := Rat.le_trans (Rat.le_of_lt hab) hbT0
-      exact Rat.le_trans haT0 (Rat.le_trans htmBig (by have := hnn; grind))
-    · have hbd1 : tm + P.gWeight gF / R.ρMin ≤ R.T0_sgl + R.M_w / R.ρMin := by
-        have := rat_div_le_div_of_nonneg_right (R.hgwHi gF) R.hρMinPos; grind
-      have hbd2 := Rat.mul_le_mul_of_nonneg_right hbd1 hγHnn
-      have h3 : (R.T0_sgl + R.M_w / R.ρMin) * γH =
-          ((1 / 2) * R.T0_sgl + (1 / 2) * (R.M_w / R.ρMin)) * R.γ_sgl_rel := by
-        change (R.T0_sgl + R.M_w / R.ρMin) * (R.γ_sgl_rel / 2) = _
-        grind
-      exact Rat.le_trans hMainInv (by rw [← h3]; have := hbd2; grind)
+  let eB := tm * ((R.δ_z + 15 * u64 * (R.M_z + R.δ_z)) / R.wMin) + eta64
+  have heBnn : 0 ≤ eB := sgl_eB_nonneg R htmPos
+  have ⟨hrtF, hrtNN, hUp, hDn⟩ := sgl_sqrt_sumSq_bounds hp2 P.hp.2 hg01 hg1p hx2F hx2NN hx2Le heBnn
+    (u := fun j => P.sglProxCoord gF Lg β j tm) (v := fun j => f64ValRat (xFlVec j)) hxErr hLo hHi
+  have hxCoord := sgl_sqrt_coord_le hp2 P.hp.2 hg01 hg1p hx2F hx2NN hx2Le hLo hHi
+  refine ⟨hrtF, hrtNN, hxCoord, fun hγLt1 => ⟨fun hGt => ?_, fun hLe => ?_⟩⟩
+  · have hNormGt := sgl_bisect_gt_norm R gF htmLo hγLt1 hGt (fun U hU hle => (hUp U hU hle).2)
+    exact sgl_bisect_branch_gt R gF hgwPos hLgNN hLgLe hBox hβBd ha0 hab hbOk htmPos hγLt1 hNormGt
+  · have hNormLe := sgl_bisect_le_norm R gF htmLo hLe (fun L hL hle => (hDn L hL hle).1)
+    exact sgl_bisect_branch_le R gF hgwPos hLgNN hab hbT0 haOk htmPos hNormLe
 
 end LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2SglBisectMath

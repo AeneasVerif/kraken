@@ -16,6 +16,8 @@ canonical `27`-row `SpecEntry` table (`softFloatSpecs`) for `Runtime.SoftFloat.P
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 namespace LeanQbe.T.LeanLCNF.Runtime.SoftFloat
 
@@ -543,33 +545,33 @@ def sfUnOpSupported (op : BitVec 64) : Bool :=
 /-! ## 3. Pure Memory-Free WP Specification Combinators & `softFloatSpecs` Table -/
 
 def sfPureSpec1 (f : BitVec 64 → BitVec 64) : Spec [i64] [i64] :=
-  fun (a, ()) m Q _ => Q (f a, ()) m
+  fun xs m Q _ => Q (f xs.1, ()) m
 
 def sfPureSpec2 (f : BitVec 64 → BitVec 64 → BitVec 64) : Spec [i64, i64] [i64] :=
-  fun (a, b, ()) m Q _ => Q (f a b, ()) m
+  fun xs m Q _ => Q (f xs.1 xs.2.1, ()) m
 
 def sfPureSpec3 (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64) :
     Spec [i64, i64, i64] [i64] :=
-  fun (a, b, c, ()) m Q _ => Q (f a b c, ()) m
+  fun xs m Q _ => Q (f xs.1 xs.2.1 xs.2.2.1, ()) m
 
 def sfPureSpec4 (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64) :
     Spec [i64, i64, i64, i64] [i64] :=
-  fun (a, b, c, d, ()) m Q _ => Q (f a b c d, ()) m
+  fun xs m Q _ => Q (f xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1, ()) m
 
 def sfPureSpec4_4
     (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
       BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :
     Spec [i64, i64, i64, i64] [i64, i64, i64, i64] :=
-  fun (a, b, c, d, ()) m Q _ =>
-    let p := f a b c d
+  fun xs m Q _ =>
+    let p := f xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1
     Q (p.1, p.2.1, p.2.2.1, p.2.2.2, ()) m
 
 def sfPureSpec6_4
     (f : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
       BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :
     Spec [i64, i64, i64, i64, i64, i64] [i64, i64, i64, i64] :=
-  fun (a2, a1, a0, b2, b1, b0, ()) m Q _ =>
-    let p := f a2 a1 a0 b2 b1 b0
+  fun xs m Q _ =>
+    let p := f xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2.1 xs.2.2.2.2.2.1
     Q (p.1, p.2.1, p.2.2.1, p.2.2.2, ()) m
 
 def sfShrStickySpec   : Spec [i64, i64] [i64]           := sfPureSpec2 sfShrSticky
@@ -649,10 +651,10 @@ end
 public section
 
 theorem sfNeg_involutive (a : BitVec 64) : sfNeg (sfNeg a) = a := by
-  ext i; simp [sfNeg, sfSignMask]
+  rw [sfNeg, sfNeg, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
 theorem sfAbs_idem (a : BitVec 64) : sfAbs (sfAbs a) = sfAbs a := by
-  ext i; simp [sfAbs, sfAbsMask]
+  rw [sfAbs, sfAbs, BitVec.and_assoc, BitVec.and_self]
 
 theorem sfSub_eq_add_neg (a b : BitVec 64) : sfSub a b = sfAdd a (sfNeg b) := rfl
 
@@ -712,8 +714,7 @@ theorem sfToI64_negInf : sfToI64 sfNegInf = 0x8000000000000000#64 := by decide
 
 theorem sfOfU64_zero : sfOfU64 0#64 = sfPosZero := by decide
 
-theorem sfOfSciU64_zero (neg e : BitVec 64) : sfOfSciU64 0#64 neg e = sfPosZero := by
-  simp [sfOfSciU64, sfPosZero]
+theorem sfOfSciU64_zero (neg e : BitVec 64) : sfOfSciU64 0#64 neg e = sfPosZero := rfl
 
 theorem sfOfSciU64_rne_cf1 :
     sfOfSciU64 3507665085003296281#64 1#64 73#64 = 0x34A1339818257F0F#64 := by decide
@@ -728,46 +729,60 @@ theorem sfOfSciU64_rne_cf_worst :
     sfOfSciU64 16525611975952477901#64 0#64 55#64 = 0x4F5762068A24FD55#64 := by decide
 
 private theorem nat_two_mul_or_one (k : Nat) : (2 * k ||| 1) = 2 * k + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or]
+  apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_or]
   cases i with
   | zero =>
-    have hodd : (2 * k + 1) % 2 = 1 := by omega
-    simp [Nat.testBit_zero, Nat.mul_mod_right, hodd]
+    rw [Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero, Nat.mul_mod_right, Nat.mul_add_mod]
+    rfl
   | succ j =>
     have h1 : (1 : Nat).testBit (j + 1) = false :=
       Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1)
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 1 ≤ j + 1)))
-    rw [h1, Bool.or_false, Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.shiftRight_eq_div_pow]
+        (Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.succ_le_succ (Nat.zero_le j))))
     have hp : 2 ^ (j + 1) = 2 * 2 ^ j := by rw [Nat.pow_succ, Nat.mul_comm]
-    rw [hp, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
-      show (2 * k + 1) / 2 = k by omega, show (2 * k) / 2 = k by omega]
+    have hd1 : (2 * k + 1) / 2 = k := by
+      rw [Nat.mul_add_div (by decide : 0 < 2) k 1, show 1 / 2 = 0 from rfl, Nat.add_zero]
+    rw [h1, Bool.or_false, Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow,
+      Nat.shiftRight_eq_div_pow, hp, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
+      hd1, Nat.mul_div_right k (by decide : 0 < 2)]
 
 private theorem nat_four_mul_or_lt4 (k b : Nat) (hb : b < 4) : (4 * k ||| b) = 4 * k + b := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_or]
+  apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_or]
+  have h4eq : 4 * k = 2 * (2 * k) := Nat.mul_assoc 2 2 k
   match i with
   | 0 =>
-    simp only [Nat.testBit_zero]
-    have h1 : 4 * k % 2 = 0 := by omega
-    have h2 : (4 * k + b) % 2 = b % 2 := by omega
-    simp [h1, h2]
+    rw [Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero, h4eq, Nat.mul_mod_right,
+      Nat.mul_add_mod]
+    exact Bool.false_or _
   | 1 =>
-    simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-    have h1 : (4 * k / 2) % 2 = 0 := by omega
-    have h2 : ((4 * k + b) / 2) % 2 = (b / 2) % 2 := by omega
-    simp [h1, h2]
+    have hd0 : 4 * k / 2 = 2 * k := by rw [h4eq, Nat.mul_div_right _ (by decide : 0 < 2)]
+    have hd1 : (4 * k + b) / 2 = 2 * k + b / 2 := by
+      rw [h4eq, Nat.mul_add_div (by decide : 0 < 2)]
+    rw [Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ, hd0, hd1,
+      Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero, Nat.mul_mod_right, Nat.mul_add_mod]
+    exact Bool.false_or _
   | j + 2 =>
     have h1 : b.testBit (j + 2) = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (show b < 2 ^ 2 by omega)
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 2 ≤ j + 2)))
-    rw [h1, Bool.or_false, Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.shiftRight_eq_div_pow]
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb
+        (Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.le_add_left 2 j)))
     have hp : 2 ^ (j + 2) = 4 * 2 ^ j := by
-      rw [Nat.pow_add, show (2 ^ 2 : Nat) = 4 by decide, Nat.mul_comm]
-    rw [hp, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
-      show (4 * k + b) / 4 = k by omega, show (4 * k) / 4 = k by omega]
+      rw [Nat.pow_add, show (2 ^ 2 : Nat) = 4 from rfl, Nat.mul_comm]
+    have hd1 : (4 * k + b) / 4 = k := by
+      rw [Nat.mul_add_div (by decide : 0 < 4) k b, Nat.div_eq_of_lt hb, Nat.add_zero]
+    rw [h1, Bool.or_false, Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow,
+      Nat.shiftRight_eq_div_pow, hp, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
+      hd1, Nat.mul_div_right k (by decide : 0 < 4)]
+
+private theorem bv64_shl1_toNat (x : BitVec 64) : (x <<< 1).toNat = (2 * x.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm]
+
+private theorem bv64_shl1_exact {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
+    (x <<< 1).toNat = 2 * x.toNat := by
+  rw [bv64_shl1_toNat, Nat.mod_eq_of_lt (Nat.mul_lt_mul_of_pos_left hx (by decide : 0 < 2))]
+
+private theorem bv64_shl2_exact {x : BitVec 64} (hx : 4 * x.toNat < 2 ^ 64) :
+    (x <<< 2).toNat = 4 * x.toNat := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 ^ 2 : Nat) = 4 from rfl, Nat.mul_comm,
+    Nat.mod_eq_of_lt hx]
 
 /-- Exact single-step arithmetic invariant of the binary restoring division loop (`sfDivStep`):
 when `rem < d` and `q < 2^63`, stepping preserves `q' * d + rem' = 2 * (q * d + rem)` and
@@ -777,61 +792,59 @@ theorem sfDivStep_arith {d rem q : BitVec 64} (hd : 2 ^ 63 ≤ d.toNat)
     let p := sfDivStep d rem q
     p.1.toNat < d.toNat ∧
     p.2.toNat * d.toNat + p.1.toNat = 2 * (q.toNat * d.toNat + rem.toNat) := by
+  have _ := hd
   have hdLt : d.toNat < 2 ^ 64 := d.isLt
   have hremLt : rem.toNat < 2 ^ 64 := rem.isLt
-  unfold sfDivStep
+  dsimp only [sfDivStep]
   have hovf : (rem >>> 63).toNat = rem.toNat / 2 ^ 63 := by
-    simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have hr2 : (rem <<< 1).toNat = (2 * rem.toNat) % 2 ^ 64 := by
-    simp [BitVec.toNat_shiftLeft]; omega
-  have hq1 : (q <<< 1).toNat = 2 * q.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have hr2 : (rem <<< 1).toNat = (2 * rem.toNat) % 2 ^ 64 := bv64_shl1_toNat rem
+  have hq1 : (q <<< 1).toNat = 2 * q.toNat := bv64_shl1_exact hq
   have hq1Or : ((q <<< 1) ||| 1#64).toNat = 2 * q.toNat + 1 := by
     rw [BitVec.toNat_or, show (1#64 : BitVec 64).toNat = 1 from rfl, hq1, nat_two_mul_or_one]
   by_cases hc : ((rem >>> 63) != 0#64 || d ≤ rem <<< 1) = true
-  · simp only [hc, ↓reduceIte]
+  · rw [ite_eq_left hc]
     have hge : d.toNat ≤ 2 * rem.toNat := by
-      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, BitVec.le_def] at hc
-      rcases hc with h1 | h2
-      · have hne : (rem >>> 63).toNat ≠ 0 := fun h0 => h1 (BitVec.eq_of_toNat_eq h0)
-        omega
-      · have h2' : d.toNat ≤ (2 * rem.toNat) % 2 ^ 64 := by simpa [hr2] using h2
-        have hle := Nat.mod_le (2 * rem.toNat) (2 ^ 64)
-        omega
+      rcases Bool.or_eq_true_iff.mp hc with h1 | h2
+      · have hne : (rem >>> 63).toNat ≠ 0 :=
+          fun h0 => bne_iff_ne.mp h1 (BitVec.eq_of_toNat_eq h0)
+        have hrem63 : 2 ^ 63 ≤ rem.toNat := Nat.le_of_not_lt fun hlt =>
+          hne (by rw [hovf, Nat.div_eq_of_lt hlt])
+        exact Nat.le_trans (Nat.le_of_lt hdLt) (Nat.mul_le_mul_left 2 hrem63)
+      · have h2' : d.toNat ≤ (2 * rem.toNat) % 2 ^ 64 := by
+          rw [← hr2]; exact BitVec.le_def.mp (of_decide_eq_true h2)
+        exact Nat.le_trans h2' (Nat.mod_le _ _)
+    have hrem' : 2 * rem.toNat - d.toNat < d.toNat :=
+      Nat.sub_lt_left_of_lt_add hge (by rw [Nat.two_mul]; exact Nat.add_lt_add hrem hrem)
     have hsub : ((rem <<< 1) - d).toNat = 2 * rem.toNat - d.toNat := by
-      rw [BitVec.toNat_sub, hr2]
       by_cases hbig : 2 * rem.toNat < 2 ^ 64
-      · rw [Nat.mod_eq_of_lt hbig]
-        have : (2 ^ 64 - d.toNat + 2 * rem.toNat) = 2 ^ 64 + (2 * rem.toNat - d.toNat) := by omega
-        rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-      · have hm : (2 * rem.toNat) % 2 ^ 64 = 2 * rem.toNat - 2 ^ 64 := by omega
-        rw [hm]
-        have : 2 ^ 64 - d.toNat + (2 * rem.toNat - 2 ^ 64) = 2 * rem.toNat - d.toNat := by omega
-        rw [this, Nat.mod_eq_of_lt (by omega)]
+      · have hr2' : (rem <<< 1).toNat = 2 * rem.toNat := by rw [hr2, Nat.mod_eq_of_lt hbig]
+        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (hr2'.symm ▸ hge)), hr2']
+      · have hge64 : 2 ^ 64 ≤ 2 * rem.toNat := Nat.le_of_not_lt hbig
+        have h2lt : 2 * rem.toNat < 2 ^ 64 + 2 ^ 64 := by
+          rw [Nat.two_mul]; exact Nat.add_lt_add hremLt hremLt
+        have hm : (2 * rem.toNat) % 2 ^ 64 = 2 * rem.toNat - 2 ^ 64 := by
+          rw [Nat.mod_eq_sub_mod hge64, Nat.mod_eq_of_lt (Nat.sub_lt_left_of_lt_add hge64 h2lt)]
+        rw [BitVec.toNat_sub, hr2, hm, ← Nat.sub_add_comm (Nat.le_of_lt hdLt),
+          Nat.add_sub_of_le hge64, Nat.mod_eq_of_lt (Nat.lt_trans hrem' hdLt)]
     rw [hsub, hq1Or]
-    constructor
-    · omega
-    · rw [Nat.add_mul, Nat.one_mul, Nat.mul_add, ← Nat.mul_assoc]; omega
-  · simp only [hc, Bool.false_eq_true, ↓reduceIte]
-    have hlt : 2 * rem.toNat < d.toNat := by
-      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq, not_or,
-        Classical.not_not] at hc
-      have h0 : (rem >>> 63).toNat = 0 := congrArg BitVec.toNat hc.1
-      have hrem63 : rem.toNat < 2 ^ 63 := by omega
-      have hr2' : (rem <<< 1).toNat = 2 * rem.toNat := by
-        rw [hr2, Nat.mod_eq_of_lt (by omega)]
-      have h2 : ¬ (d.toNat ≤ (rem <<< 1).toNat) := by
-        intro hle
-        exact hc.2 (BitVec.le_def.mpr hle)
-      rw [hr2'] at h2
-      omega
-    have hr2' : (rem <<< 1).toNat = 2 * rem.toNat := by
-      rw [hr2, Nat.mod_eq_of_lt (by omega)]
+    refine ⟨hrem', ?_⟩
+    rw [Nat.add_mul, Nat.one_mul, Nat.add_assoc, Nat.add_sub_of_le hge, Nat.mul_add,
+      ← Nat.mul_assoc]
+  · rw [ite_eq_right hc]
+    have hcf : ((rem >>> 63) != 0#64 || d ≤ rem <<< 1) = false :=
+      Bool.eq_false_iff.mpr hc
+    obtain ⟨h1f, h2f⟩ := Bool.or_eq_false_iff.mp hcf
+    have h0 : rem.toNat / 2 ^ 63 = 0 := by
+      rw [← hovf]; exact congrArg BitVec.toNat (bne_eq_false_iff_eq.mp h1f)
+    have hrem63 : rem.toNat < 2 ^ 63 := Nat.lt_of_not_le fun hge =>
+      Nat.ne_of_gt (Nat.div_pos hge (by decide : 0 < 2 ^ 63)) h0
+    have hr2' : (rem <<< 1).toNat = 2 * rem.toNat := bv64_shl1_exact hrem63
+    have hlt : 2 * rem.toNat < d.toNat := Nat.lt_of_not_le fun hle => by
+      have : decide (d ≤ rem <<< 1) = true := decide_eq_true (BitVec.le_def.mpr (hr2'.symm ▸ hle))
+      rw [this] at h2f; cases h2f
     rw [hr2', hq1]
-    constructor
-    · exact hlt
-    · rw [Nat.mul_add, ← Nat.mul_assoc]
+    exact ⟨hlt, by rw [Nat.mul_add, ← Nat.mul_assoc]⟩
 
 /-- Exact single-step arithmetic invariant of the binary restoring square-root loop (`sfSqrtStep`):
 when `q < 2^55` and `rem ≤ 2 * q`, stepping updates `(q', rem')` with
@@ -848,210 +861,162 @@ theorem sfSqrtStep_arith {ma q rem : BitVec 64} {i : Nat}
     if i < 27 then (ma >>> ((52#64 - 2#64 * BitVec.ofNat 64 i).toNat % 64)) &&& 3#64 else 0#64
   have hb2Lt : b2.toNat < 4 := by
     dsimp only [b2]
-    split
-    · rw [BitVec.toNat_and, show (3#64 : BitVec 64).toNat = 2 ^ 2 - 1 from rfl,
+    by_cases hi : i < 27
+    · rw [ite_eq_left hi, BitVec.toNat_and, show (3#64 : BitVec 64).toNat = 2 ^ 2 - 1 from rfl,
         Nat.and_two_pow_sub_one_eq_mod]
       exact Nat.mod_lt _ (by decide)
-    · decide
-  unfold sfSqrtStep
-  have hremSh : (rem <<< 2).toNat = 4 * rem.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show 2 ^ 2 = 4 from rfl, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
+    · rw [ite_eq_right hi]; decide
+  have h4qLt : 4 * q.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hq (by decide : 0 < 4)) (by decide)
+  have h4rLt : 4 * rem.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hrem)
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left
+        (Nat.mul_lt_mul_of_pos_left hq (by decide : 0 < 2)) (by decide : 0 < 4)) (by decide))
   have hrem1 : ((rem <<< 2) ||| b2).toNat = 4 * rem.toNat + b2.toNat := by
-    rw [BitVec.toNat_or, hremSh, nat_four_mul_or_lt4 _ _ hb2Lt]
-  have hqSh2 : (q <<< 2).toNat = 4 * q.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show 2 ^ 2 = 4 from rfl, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_or, bv64_shl2_exact h4rLt, nat_four_mul_or_lt4 _ _ hb2Lt]
   have htrial : ((q <<< 2) ||| 1#64).toNat = 4 * q.toNat + 1 := by
-    rw [BitVec.toNat_or, show (1#64 : BitVec 64).toNat = 1 from rfl, hqSh2,
+    rw [BitVec.toNat_or, show (1#64 : BitVec 64).toNat = 1 from rfl, bv64_shl2_exact h4qLt,
       nat_four_mul_or_lt4 _ 1 (by decide)]
-  have hq1 : (q <<< 1).toNat = 2 * q.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
+  have hq1 : (q <<< 1).toNat = 2 * q.toNat :=
+    bv64_shl1_exact (Nat.lt_trans hq (by decide))
   have hq1Or : ((q <<< 1) ||| 1#64).toNat = 2 * q.toNat + 1 := by
     rw [BitVec.toNat_or, show (1#64 : BitVec 64).toNat = 1 from rfl, hq1, nat_two_mul_or_one]
-  let p :=
-    if ((q <<< 2) ||| 1#64) ≤ ((rem <<< 2) ||| b2) then
+  dsimp only [sfSqrtStep]
+  change (if ((q <<< 2) ||| 1#64) ≤ ((rem <<< 2) ||| b2) then
       ((q <<< 1) ||| 1#64, ((rem <<< 2) ||| b2) - ((q <<< 2) ||| 1#64))
-    else (q <<< 1, (rem <<< 2) ||| b2)
-  change p.2.toNat ≤ 2 * p.1.toNat ∧
-    p.1.toNat * p.1.toNat + p.2.toNat = 4 * (q.toNat * q.toNat + rem.toNat) + b2.toNat
-  dsimp only [p]
+    else (q <<< 1, (rem <<< 2) ||| b2)).2.toNat ≤ _ ∧ _
   by_cases hge : ((q <<< 2) ||| 1#64) ≤ ((rem <<< 2) ||| b2)
-  · simp only [hge, ↓reduceIte]
+  · rw [ite_eq_left hge]
     have hleN : 4 * q.toNat + 1 ≤ 4 * rem.toNat + b2.toNat := by
-      have := BitVec.le_def.mp hge; rwa [htrial, hrem1] at this
+      have h0 := BitVec.le_def.mp hge; rwa [htrial, hrem1] at h0
     have hsub : (((rem <<< 2) ||| b2) - ((q <<< 2) ||| 1#64)).toNat =
         4 * rem.toNat + b2.toNat - (4 * q.toNat + 1) := by
-      rw [BitVec.toNat_sub, hrem1, htrial]
-      have : 2 ^ 64 - (4 * q.toNat + 1) + (4 * rem.toNat + b2.toNat) =
-          2 ^ 64 + (4 * rem.toNat + b2.toNat - (4 * q.toNat + 1)) := by omega
-      rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+      rw [BitVec.toNat_sub_of_le hge, hrem1, htrial]
     rw [hq1Or, hsub]
     constructor
-    · omega
+    · refine Nat.sub_le_iff_le_add.mpr ?_
+      have hbd : 4 * rem.toNat + b2.toNat ≤ 4 * (2 * q.toNat) + 3 :=
+        Nat.add_le_add (Nat.mul_le_mul_left 4 hrem) (Nat.le_of_lt_succ hb2Lt)
+      have heq : 4 * (2 * q.toNat) + 3 = 2 * (2 * q.toNat + 1) + (4 * q.toNat + 1) := by
+        rw [Nat.mul_add, Nat.mul_one, ← Nat.mul_assoc 2 2, ← Nat.add_assoc,
+          Nat.add_right_comm (4 * q.toNat) 2 (4 * q.toNat), ← Nat.add_mul 4 4,
+          show 4 + 4 = 4 * 2 from rfl, Nat.mul_assoc 4 2]
+      exact heq ▸ hbd
     · have hsq : (2 * q.toNat + 1) * (2 * q.toNat + 1) =
-          4 * (q.toNat * q.toNat) + 4 * q.toNat + 1 := by
-        rw [Nat.mul_add, Nat.add_mul, Nat.add_mul, Nat.mul_one, Nat.one_mul,
-          Nat.mul_assoc, ← Nat.mul_assoc q.toNat 2 q.toNat, Nat.mul_comm q.toNat 2,
-          Nat.mul_assoc, ← Nat.mul_assoc 2 2]; omega
-      rw [hsq, Nat.mul_add]; omega
-  · simp only [hge, ↓reduceIte]
-    have hltN : 4 * rem.toNat + b2.toNat < 4 * q.toNat + 1 := by
-      have := mt BitVec.le_def.mpr hge; rw [htrial, hrem1] at this; omega
+          4 * (q.toNat * q.toNat) + (4 * q.toNat + 1) := by
+        rw [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one, ← Nat.add_assoc,
+          Nat.add_assoc (2 * q.toNat * (2 * q.toNat)),
+          show 2 * q.toNat + 2 * q.toNat = 4 * q.toNat from (Nat.add_mul 2 2 q.toNat).symm,
+          Nat.mul_assoc 2 q.toNat (2 * q.toNat), ← Nat.mul_assoc q.toNat 2 q.toNat,
+          Nat.mul_comm q.toNat 2, Nat.mul_assoc 2 q.toNat q.toNat, ← Nat.mul_assoc 2 2,
+          Nat.add_assoc]
+      rw [hsq, Nat.add_assoc, Nat.add_sub_of_le hleN, ← Nat.add_assoc, ← Nat.mul_add]
+  · rw [ite_eq_right hge]
+    have hltN : 4 * rem.toNat + b2.toNat < 4 * q.toNat + 1 :=
+      Nat.lt_of_not_le fun hle => hge (BitVec.le_def.mpr (by rwa [htrial, hrem1]))
     rw [hq1, hrem1]
-    constructor
-    · omega
-    · have hsq : (2 * q.toNat) * (2 * q.toNat) = 4 * (q.toNat * q.toNat) := by
-        rw [Nat.mul_assoc, ← Nat.mul_assoc q.toNat 2 q.toNat, Nat.mul_comm q.toNat 2,
-          Nat.mul_assoc, ← Nat.mul_assoc 2 2]
-      rw [hsq, Nat.mul_add]; omega
+    refine ⟨by rw [← Nat.mul_assoc 2 2]; exact Nat.le_of_lt_succ hltN, ?_⟩
+    have hsq : (2 * q.toNat) * (2 * q.toNat) = 4 * (q.toNat * q.toNat) := by
+      rw [Nat.mul_assoc, ← Nat.mul_assoc q.toNat 2 q.toNat, Nat.mul_comm q.toNat 2,
+        Nat.mul_assoc, ← Nat.mul_assoc 2 2]
+    rw [hsq, ← Nat.add_assoc, ← Nat.mul_add]
 
 /-! ## 5. `softFloatSpecs` Table Accessors -/
 
 theorem softFloatSpecs_nodup : (softFloatSpecs.map SpecEntry.name).Nodup := by
   decide
 
+private theorem has_pure {Γ : Env} {nm : String} {ps rs : List Ty} {sp : Spec ps rs}
+    (h : Γ.Sat softFloatSpecs) {i : Nat}
+    (hi : softFloatSpecs[i]? = some ⟨nm, ps, rs, sp, true⟩)
+    (hx : ∀ xs m Q X₁ X₂, sp xs m Q X₁ → sp xs m Q X₂) : Γ.Has nm sp :=
+  Env.Sat.has h (List.mem_of_getElem? hi) hx
+
+private theorem has_exit {Γ : Env} {nm : String} {ps rs : List Ty} {sp : Spec ps rs}
+    (h : Γ.Sat softFloatSpecs) {i : Nat}
+    (hi : softFloatSpecs[i]? = some ⟨nm, ps, rs, sp, false⟩) : Γ.Has nm sp :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? hi) rfl
+
 theorem has_sf_shr_sticky {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_shr_sticky" sfShrStickySpec :=
-  Env.Sat.has (e := ⟨"sf_shr_sticky", [i64, i64], [i64], sfShrStickySpec, true⟩)
-    h (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+    Γ.Has "sf_shr_sticky" sfShrStickySpec := has_pure h (i := 0) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_round_pack {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_round_pack" sfRoundPackSpec :=
-  Env.Sat.has (e := ⟨"sf_round_pack", [i64, i64, i64], [i64], sfRoundPackSpec, true⟩)
-    h (List.mem_of_getElem? (i := 1) rfl) (by xfree)
+    Γ.Has "sf_round_pack" sfRoundPackSpec := has_pure h (i := 1) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_add {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_add" sfAddSpec :=
-  Env.Sat.has (e := ⟨"sf_add", [i64, i64], [i64], sfAddSpec, true⟩)
-    h (List.mem_of_getElem? (i := 2) rfl) (by xfree)
+    Γ.Has "sf_add" sfAddSpec := has_pure h (i := 2) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_sub {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_sub" sfSubSpec :=
-  Env.Sat.has (e := ⟨"sf_sub", [i64, i64], [i64], sfSubSpec, true⟩)
-    h (List.mem_of_getElem? (i := 3) rfl) (by xfree)
+    Γ.Has "sf_sub" sfSubSpec := has_pure h (i := 3) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_mul {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_mul" sfMulSpec :=
-  Env.Sat.has (e := ⟨"sf_mul", [i64, i64], [i64], sfMulSpec, true⟩)
-    h (List.mem_of_getElem? (i := 4) rfl) (by xfree)
+    Γ.Has "sf_mul" sfMulSpec := has_pure h (i := 4) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_div_u64_exact {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_div_u64_exact" sfDivU64ExactSpec :=
-  Env.Sat.has (e := ⟨"sf_div_u64_exact", [i64, i64, i64, i64], [i64], sfDivU64ExactSpec, true⟩)
-    h (List.mem_of_getElem? (i := 5) rfl) (by xfree)
+    Γ.Has "sf_div_u64_exact" sfDivU64ExactSpec := has_pure h (i := 5) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_div {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_div" sfDivSpec :=
-  Env.Sat.has (e := ⟨"sf_div", [i64, i64], [i64], sfDivSpec, true⟩)
-    h (List.mem_of_getElem? (i := 6) rfl) (by xfree)
+    Γ.Has "sf_div" sfDivSpec := has_pure h (i := 6) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_sqrt {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_sqrt" sfSqrtSpec :=
-  Env.Sat.has (e := ⟨"sf_sqrt", [i64], [i64], sfSqrtSpec, true⟩)
-    h (List.mem_of_getElem? (i := 7) rfl) (by xfree)
+    Γ.Has "sf_sqrt" sfSqrtSpec := has_pure h (i := 7) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_beq {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_beq" sfBeqSpec :=
-  Env.Sat.has (e := ⟨"sf_beq", [i64, i64], [i64], sfBeqSpec, true⟩)
-    h (List.mem_of_getElem? (i := 8) rfl) (by xfree)
+    Γ.Has "sf_beq" sfBeqSpec := has_pure h (i := 8) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_lt {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_lt" sfLtSpec :=
-  Env.Sat.has (e := ⟨"sf_lt", [i64, i64], [i64], sfLtSpec, true⟩)
-    h (List.mem_of_getElem? (i := 9) rfl) (by xfree)
+    Γ.Has "sf_lt" sfLtSpec := has_pure h (i := 9) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_le {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_le" sfLeSpec :=
-  Env.Sat.has (e := ⟨"sf_le", [i64, i64], [i64], sfLeSpec, true⟩)
-    h (List.mem_of_getElem? (i := 10) rfl) (by xfree)
+    Γ.Has "sf_le" sfLeSpec := has_pure h (i := 10) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_fmin {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_fmin" sfFminSpec :=
-  Env.Sat.has (e := ⟨"sf_fmin", [i64, i64], [i64], sfFminSpec, true⟩)
-    h (List.mem_of_getElem? (i := 11) rfl) (by xfree)
+    Γ.Has "sf_fmin" sfFminSpec := has_pure h (i := 11) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_fmax {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_fmax" sfFmaxSpec :=
-  Env.Sat.has (e := ⟨"sf_fmax", [i64, i64], [i64], sfFmaxSpec, true⟩)
-    h (List.mem_of_getElem? (i := 12) rfl) (by xfree)
+    Γ.Has "sf_fmax" sfFmaxSpec := has_pure h (i := 12) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_floor {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_floor" sfFloorSpec :=
-  Env.Sat.has (e := ⟨"sf_floor", [i64], [i64], sfFloorSpec, true⟩)
-    h (List.mem_of_getElem? (i := 13) rfl) (by xfree)
+    Γ.Has "sf_floor" sfFloorSpec := has_pure h (i := 13) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_ceil {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_ceil" sfCeilSpec :=
-  Env.Sat.has (e := ⟨"sf_ceil", [i64], [i64], sfCeilSpec, true⟩)
-    h (List.mem_of_getElem? (i := 14) rfl) (by xfree)
+    Γ.Has "sf_ceil" sfCeilSpec := has_pure h (i := 14) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_round {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_round" sfRoundSpec :=
-  Env.Sat.has (e := ⟨"sf_round", [i64], [i64], sfRoundSpec, true⟩)
-    h (List.mem_of_getElem? (i := 15) rfl) (by xfree)
+    Γ.Has "sf_round" sfRoundSpec := has_pure h (i := 15) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_to_u64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_to_u64" sfToU64Spec :=
-  Env.Sat.has (e := ⟨"sf_to_u64", [i64], [i64], sfToU64Spec, true⟩)
-    h (List.mem_of_getElem? (i := 16) rfl) (by xfree)
+    Γ.Has "sf_to_u64" sfToU64Spec := has_pure h (i := 16) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_to_i64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_to_i64" sfToI64Spec :=
-  Env.Sat.has (e := ⟨"sf_to_i64", [i64], [i64], sfToI64Spec, true⟩)
-    h (List.mem_of_getElem? (i := 17) rfl) (by xfree)
+    Γ.Has "sf_to_i64" sfToI64Spec := has_pure h (i := 17) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_of_u64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_of_u64" sfOfU64Spec :=
-  Env.Sat.has (e := ⟨"sf_of_u64", [i64], [i64], sfOfU64Spec, true⟩)
-    h (List.mem_of_getElem? (i := 18) rfl) (by xfree)
+    Γ.Has "sf_of_u64" sfOfU64Spec := has_pure h (i := 18) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_mul192x64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_mul192x64" sfMul192x64Spec :=
-  Env.Sat.has
-    (e := ⟨"sf_mul192x64", [i64, i64, i64, i64], [i64, i64, i64, i64], sfMul192x64Spec, true⟩)
-    h (List.mem_of_getElem? (i := 19) rfl) (by xfree)
+    Γ.Has "sf_mul192x64" sfMul192x64Spec := has_pure h (i := 19) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_mul192_norm {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_mul192_norm" sfMul192NormSpec :=
-  Env.Sat.has
-    (e := ⟨"sf_mul192_norm", [i64, i64, i64, i64, i64, i64], [i64, i64, i64, i64],
-      sfMul192NormSpec, true⟩)
-    h (List.mem_of_getElem? (i := 20) rfl) (by xfree)
+    Γ.Has "sf_mul192_norm" sfMul192NormSpec := has_pure h (i := 20) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_of_sci_small {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_of_sci_small" sfOfSciSmallSpec :=
-  Env.Sat.has (e := ⟨"sf_of_sci_small", [i64, i64, i64], [i64], sfOfSciSmallSpec, true⟩)
-    h (List.mem_of_getElem? (i := 21) rfl) (by xfree)
+    Γ.Has "sf_of_sci_small" sfOfSciSmallSpec := has_pure h (i := 21) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_of_sci_large {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_of_sci_large" sfOfSciLargeSpec :=
-  Env.Sat.has (e := ⟨"sf_of_sci_large", [i64, i64, i64], [i64], sfOfSciLargeSpec, true⟩)
-    h (List.mem_of_getElem? (i := 22) rfl) (by xfree)
+    Γ.Has "sf_of_sci_large" sfOfSciLargeSpec := has_pure h (i := 22) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_sf_of_sci_u64 {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "sf_of_sci_u64" sfOfSciU64Spec :=
-  Env.Sat.has (e := ⟨"sf_of_sci_u64", [i64, i64, i64], [i64], sfOfSciU64Spec, true⟩)
-    h (List.mem_of_getElem? (i := 23) rfl) (by xfree)
+    Γ.Has "sf_of_sci_u64" sfOfSciU64Spec := has_pure h (i := 23) rfl (fun _ _ _ _ _ h => h)
 
 theorem has_lcnf_float_bin {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "lcnf_float_bin" lcnfFloatBinSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"lcnf_float_bin", [i64, i64, i64, i64], [i64], lcnfFloatBinSpec, false⟩)
-    h (List.mem_of_getElem? (i := 24) rfl) rfl
+    Γ.Has "lcnf_float_bin" lcnfFloatBinSpec := has_exit h (i := 24) rfl
 
 theorem has_lcnf_float_un {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "lcnf_float_un" lcnfFloatUnSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"lcnf_float_un", [i64, i64, i64], [i64], lcnfFloatUnSpec, false⟩)
-    h (List.mem_of_getElem? (i := 25) rfl) rfl
+    Γ.Has "lcnf_float_un" lcnfFloatUnSpec := has_exit h (i := 25) rfl
 
 theorem has_lcnf_float_of_sci {Γ : Env} (h : Γ.Sat softFloatSpecs) :
-    Γ.Has "lcnf_float_of_sci" lcnfFloatOfSciSpec :=
-  Env.Sat.has_of_noExit_false
-    (e := ⟨"lcnf_float_of_sci", [i64, i64, i64, i64], [i64], lcnfFloatOfSciSpec, false⟩)
-    h (List.mem_of_getElem? (i := 26) rfl) rfl
+    Γ.Has "lcnf_float_of_sci" lcnfFloatOfSciSpec := has_exit h (i := 26) rfl
 
 end
 

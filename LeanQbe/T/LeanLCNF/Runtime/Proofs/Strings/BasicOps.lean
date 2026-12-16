@@ -50,6 +50,22 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 /-! ## 1. Allocation Primitives (`r2b_alloc_mpz`, `r2b_str_alloc_cap`, `lcnf_str_alloc`) -/
 
+private theorem region_pop_cell64_f {a : BitVec 64} {n : Nat} (h8 : 8 ≤ n) (hfit : n ≤ 2 ^ 64)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a n ⋆ R) m) :
+    ∃ w : BitVec 64, (cell64 a w ⋆ region (a + 8#64) (n - 8) ⋆ R) m := by
+  rw [← region_merge_eq (a := a) (n1 := 8) (n2 := n - 8) (by omega) hfit] at hm
+  obtain ⟨m1, mR, rfl, hdR, h1, hR⟩ := sep_iff.mp hm
+  obtain ⟨m1a, m1b, rfl, hd1, h1a, h1b⟩ := sep_iff.mp h1
+  obtain ⟨w, hw⟩ := region_to_cell64 h1a
+  exact ⟨w, sep_iff.mpr ⟨_, mR, rfl, hdR, sep_iff.mpr ⟨_, _, rfl, hd1, hw, h1b⟩, hR⟩⟩
+
+private theorem region_pop_byte_f {a : BitVec 64} {n : Nat} (h1 : 0 < n) (hfit : n ≤ 2 ^ 64)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a n ⋆ R) m) :
+    ∃ b : BitVec 8, (cell (t := i8) a b ⋆ region (a + 1#64) (n - 1) ⋆ R) m := by
+  obtain ⟨m1, mR, rfl, hdR, h1m, hR⟩ := sep_iff.mp hm
+  obtain ⟨b, hb⟩ := region_pop_byte h1 hfit h1m
+  exact ⟨b, sep_iff.mpr ⟨m1, mR, rfl, hdR, hb, hR⟩⟩
+
 /-- `Γ`-parametric WP soundness proof for `r2b_alloc_mpz` against `r2bAllocMpzSpec`. -/
 public theorem r2b_alloc_mpz_wp (Γ : Env)
     (hlcnf_alloc : Γ.Has "lcnf_alloc" lcnfAllocRemSpec) :
@@ -78,22 +94,20 @@ public theorem r2b_alloc_mpz_wp (Γ : Env)
         · unfold mpzAllocBytes rtMaxObjBytes; omega
         · have hge16 : 16 ≤ mpzAllocBytes cap.toNat := by unfold mpzAllocBytes; omega
           have hfit16 : mpzAllocBytes cap.toNat ≤ 2 ^ 64 := by unfold mpzAllocBytes; omega
-          have hm1' : ∃ w0 w1 : BitVec 64,
-              (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) (8 * cap.toNat) ⋆
-                rtC0Inv rt st' ⋆ R) m1 := by
-            have hremEq : mpzAllocBytes cap.toNat - 16 = 8 * cap.toNat := by
-              unfold mpzAllocBytes; omega
-            rw [← hremEq]; framecalc
-          obtain ⟨w0, w1, hm1'⟩ := hm1'
-          clear hm1
+          obtain ⟨w0, ha⟩ := region_pop_cell64_f (by omega) hfit16
+            (fperm!% hm1 : (region p (mpzAllocBytes cap.toNat) ⋆ _) m1)
+          obtain ⟨w1, hm1'⟩ := region_pop_cell64_f (by omega) (by omega)
+            (fperm!% ha : (region (p + 8#64) (mpzAllocBytes cap.toNat - 8) ⋆ _) m1)
+          rw [show mpzAllocBytes cap.toNat - 8 - 8 = 8 * cap.toNat by unfold mpzAllocBytes; omega]
+            at hm1'
+          clear hm1 ha
           have hsh : sz <<< (BitVec.signExtend 64 32#32) = sz <<< (32 : Nat) := by
             rw [BitVec.shiftLeft_eq']; rfl
           have hhdr : mpzHeaderWord = 18014398509481984001#64 := rfl
           sym =>
             fsteps
             ftactic => refine hk p st' _ hp0 hp8 hpr hrem1 hrem2 ?_
-            rw [← hsh, hhdr]
-            framecalc
+            rw [← hsh, hhdr]; fperm!
   · rw [ite_eq_right hvalid] at hPre
     change LeanQbe.T.wp _ _ _ _ _
     sym =>
@@ -132,22 +146,28 @@ public theorem r2b_str_alloc_cap_wp (Γ : Env)
         · have hfit : strAllocBytes cap.toNat ≤ 2 ^ 64 := by unfold strAllocBytes align8; omega
           have hge32 : 32 + sz.toNat + 1 ≤ strAllocBytes cap.toNat := by
             have := strAllocBytes_ge cap.toNat; omega
-          have hm1' : ∃ (w0 w1 w2 w3 : BitVec 64) (b0 : BitVec 8),
-              (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-                cell64 (p + 24#64) w3 ⋆ region (p + 32#64) sz.toNat ⋆
-                cell (t := i8) (p + 32#64 + sz) b0 ⋆
-                region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-                rtC0Inv rt st' ⋆ R) m1 := by
-            framecalc
-          obtain ⟨w0, w1, w2, w3, b0, hm1'⟩ := hm1'
-          clear hm1
+          obtain ⟨w0, ha⟩ := region_pop_cell64_f (by omega) hfit
+            (fperm!% hm1 : (region p (strAllocBytes cap.toNat) ⋆ _) m1)
+          obtain ⟨w1, hb⟩ := region_pop_cell64_f (by omega) (by omega)
+            (fperm!% ha : (region (p + 8#64) (strAllocBytes cap.toNat - 8) ⋆ _) m1)
+          obtain ⟨w2, hc⟩ := region_pop_cell64_f (by omega) (by omega)
+            (fperm!% hb : (region (p + 16#64) (strAllocBytes cap.toNat - 16) ⋆ _) m1)
+          obtain ⟨w3, hd⟩ := region_pop_cell64_f (by omega) (by omega)
+            (fperm!% hc : (region (p + 24#64) (strAllocBytes cap.toNat - 24) ⋆ _) m1)
+          have hd' : (region (p + 32#64) (strAllocBytes cap.toNat - 32) ⋆ _) m1 := fperm!% hd
+          rw [← region_merge_eq (a := p + 32#64) (n1 := sz.toNat)
+              (n2 := strAllocBytes cap.toNat - (32 + sz.toNat)) (by omega) (by omega),
+            show BitVec.ofNat 64 sz.toNat = sz by simp] at hd'
+          obtain ⟨b0, hm1'⟩ := region_pop_byte_f (by omega) (by omega)
+            (fperm!% hd' :
+              (region (p + 32#64 + sz) (strAllocBytes cap.toNat - (32 + sz.toNat)) ⋆ _) m1)
+          clear hm1 ha hb hc hd hd'
           have hhdr : strHeaderWord = 17942622390420766721#64 := rfl
           have hzero : Int.toBytes 1 (BitVec.truncate 8 0#64).toInt = [(0 : UInt8)] := rfl
           sym =>
             fsteps
             ftactic => refine hk p st' _ hp0 hp8 hpr hrem1 hrem2 ?_
-            rw [hhdr]
-            framecalc
+            rw [hhdr, ← hzero, ← FC.cell_i8_eq_bytes]; fperm!
   · rw [ite_eq_right hvalid] at hPre
     unfold strMaxCap at hvalid
     change LeanQbe.T.wp _ _ _ _ _
@@ -240,9 +260,7 @@ public theorem r2b_utf8_write_wp (Γ : Env) :
       unfold utf8EncodeBytes; rw [ite_eq_left h1, utf8_b0_1_eq cp h1]
     rw [hbs] at hLe hk
     simp only [List.length_singleton] at hLe hk
-    have hm0 : ∃ b0 : BitVec 8,
-        (cell (t := i8) dst b0 ⋆ region (dst + 1#64) (remCap - 1) ⋆ R) m := by framecalc
-    obtain ⟨b0, hm0⟩ := hm0; clear hm
+    obtain ⟨b0, hm0⟩ := region_pop_byte_f (by omega) hFit hm; clear hm
     sym =>
       fsteps
       framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton]
@@ -257,10 +275,10 @@ public theorem r2b_utf8_write_wp (Γ : Env) :
            simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]; rfl)
       rw [hbs] at hLe hk
       simp only [List.length_cons, List.length_nil, Nat.reduceAdd] at hLe hk
-      have hm0 : ∃ b0 b1 : BitVec 8,
-          (cell (t := i8) dst b0 ⋆ cell (t := i8) (dst + 1#64) b1 ⋆
-            region (dst + 2#64) (remCap - 2) ⋆ R) m := by framecalc
-      obtain ⟨b0, b1, hm0⟩ := hm0; clear hm
+      obtain ⟨b0, ha⟩ := region_pop_byte_f (by omega) hFit hm
+      obtain ⟨b1, hm0⟩ := region_pop_byte_f (by omega) (by omega)
+        (fperm!% ha : (region (dst + 1#64) (remCap - 1) ⋆ _) m)
+      clear hm ha
       sym =>
         fsteps
         framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton, ← bytes_cons2_fc]
@@ -276,11 +294,12 @@ public theorem r2b_utf8_write_wp (Γ : Env) :
              simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]; rfl)
         rw [hbs] at hLe hk
         simp only [List.length_cons, List.length_nil, Nat.reduceAdd] at hLe hk
-        have hm0 : ∃ b0 b1 b2 : BitVec 8,
-            (cell (t := i8) dst b0 ⋆ cell (t := i8) (dst + 1#64) b1 ⋆
-              cell (t := i8) (dst + 2#64) b2 ⋆ region (dst + 3#64) (remCap - 3) ⋆ R) m := by
-          framecalc
-        obtain ⟨b0, b1, b2, hm0⟩ := hm0; clear hm
+        obtain ⟨b0, ha⟩ := region_pop_byte_f (by omega) hFit hm
+        obtain ⟨b1, hb⟩ := region_pop_byte_f (by omega) (by omega)
+          (fperm!% ha : (region (dst + 1#64) (remCap - 1) ⋆ _) m)
+        obtain ⟨b2, hm0⟩ := region_pop_byte_f (by omega) (by omega)
+          (fperm!% hb : (region (dst + 2#64) (remCap - 2) ⋆ _) m)
+        clear hm ha hb
         sym =>
           fsteps
           framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton, ← bytes_cons2_fc]
@@ -296,12 +315,14 @@ public theorem r2b_utf8_write_wp (Γ : Env) :
              simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]; rfl)
         rw [hbs] at hLe hk
         simp only [List.length_cons, List.length_nil, Nat.reduceAdd] at hLe hk
-        have hm0 : ∃ b0 b1 b2 b3 : BitVec 8,
-            (cell (t := i8) dst b0 ⋆ cell (t := i8) (dst + 1#64) b1 ⋆
-              cell (t := i8) (dst + 2#64) b2 ⋆ cell (t := i8) (dst + 3#64) b3 ⋆
-              region (dst + 4#64) (remCap - 4) ⋆ R) m := by
-          framecalc
-        obtain ⟨b0, b1, b2, b3, hm0⟩ := hm0; clear hm
+        obtain ⟨b0, ha⟩ := region_pop_byte_f (by omega) hFit hm
+        obtain ⟨b1, hb⟩ := region_pop_byte_f (by omega) (by omega)
+          (fperm!% ha : (region (dst + 1#64) (remCap - 1) ⋆ _) m)
+        obtain ⟨b2, hc⟩ := region_pop_byte_f (by omega) (by omega)
+          (fperm!% hb : (region (dst + 2#64) (remCap - 2) ⋆ _) m)
+        obtain ⟨b3, hm0⟩ := region_pop_byte_f (by omega) (by omega)
+          (fperm!% hc : (region (dst + 3#64) (remCap - 3) ⋆ _) m)
+        clear hm ha hb hc
         sym =>
           fsteps
           framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton, ← bytes_cons2_fc]
@@ -454,7 +475,7 @@ private theorem cmp_call_bytes (Γ : Env)
   exact ⟨strPayload s1Obj, strPayload s2Obj,
     bytes (s2Obj.addr + 32#64) (strPayload s2Obj) ⋆ Rest,
     bytes (s1Obj.addr + 32#64) (strPayload s1Obj) ⋆ Rest,
-    hp1To.symm, hp2To.symm, by framecalc using hm, by framecalc using hm, hcont⟩
+    hp1To.symm, hp2To.symm, fperm!% hm, fperm!% hm, hcont⟩
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_string_cmp_op` against `lcnfStringCmpOpSpec`. -/
 public theorem lcnf_string_cmp_op_wp (Γ : Env)
@@ -479,7 +500,7 @@ public theorem lcnf_string_cmp_op_wp (Γ : Env)
       rcases hPre with ⟨s1Obj, s2Obj, R, hs1Addr, hc1, hs2Addr, hc2, hm, hPost⟩
       subst hs1Addr; subst hs2Addr
       have hm1 : (lcnfObjMem s1Obj ⋆ lcnfObjMem s2Obj ⋆ R) m := hm
-      have hm2 : (lcnfObjMem s2Obj ⋆ (lcnfObjMem s1Obj ⋆ R)) m := by framecalc using hm1
+      have hm2 : (lcnfObjMem s2Obj ⋆ (lcnfObjMem s1Obj ⋆ R)) m := fperm!% hm1
       have hmE2 := lcnfObjMem_string_elim hc2 hm2
       have hmE1 : (lcnfObjMem s1Obj ⋆
           (cell64 s2Obj.addr s2Obj.header ⋆
@@ -489,8 +510,8 @@ public theorem lcnf_string_cmp_op_wp (Γ : Env)
             bytes (s2Obj.addr + 32#64) (strPayload s2Obj) ⋆
             bytes (s2Obj.addr + 32#64 + BitVec.ofNat 64 (strPayload s2Obj).length) [(0 : UInt8)] ⋆
             region (s2Obj.addr + 32#64 + BitVec.ofNat 64 (strPayload s2Obj).length + 1#64)
-              (strAllocBytes s2Obj.cap - (32 + (strPayload s2Obj).length + 1)) ⋆ R)) m := by
-        framecalc using hmE2
+              (strAllocBytes s2Obj.cap - (32 + (strPayload s2Obj).length + 1)) ⋆ R)) m :=
+                fperm!% hmE2
       have hmE := lcnfObjMem_string_elim hc1 hmE1
       clear hm hm1 hm2 hmE2 hmE1
       have hmC : (bytes (s1Obj.addr + 32#64) (strPayload s1Obj) ⋆

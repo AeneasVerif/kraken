@@ -277,7 +277,7 @@ extern \"C\" {
   u64 lk_level_mk_imax(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
   u32 lk_level_normalizes_to_zero(LkRuntime *rt, u64 u);
   u32 lk_level_is_equivalent(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
-  u64 lk_level_get_undef_param(LkRuntime *rt, BiPool *pool, u64 l, u64 lparams);
+  u64 lk_level_check_structural(LkRuntime *rt, BiPool *pool, u64 l, u64 lparams);
   u32 lk_expr_has_fvar(u64 e);
   u32 lk_expr_has_loose_bvars(u64 e);
   u32 lk_expr_binder_info(u64 e);
@@ -343,7 +343,7 @@ extern \"C\" {
   u32 lk_cinfo_is_induct(u64 ci);
   u32 lk_cinfo_is_rec(u64 ci);
   u32 lk_env_is_quot_init(LkEnv *env);
-  u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
+  u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name);
   u32 lk_str_eq_u64_le(u64 s, u64 len, u64 w0, u64 w1);
   u32 lk_name_is_str1(u64 nm, u64 len, u64 w0);
   u32 lk_name_is_nat_op(u64 nm);
@@ -745,7 +745,7 @@ static inline bcinfo tc_find_cinfo(LkTypeChecker *tc, bname decl_name) {
   if (env == nullptr) {
     return bcinfo(0ULL);
   }
-  return bcinfo(lk_env_find(tc->st->pool, env, decl_name.raw()));
+  return bcinfo(lk_env_find_rt(tc->st->rt, tc->st->pool, env, decl_name.raw()));
 }
 
 static inline expected<bcinfo, KernelErr> tc_get_cinfo(LkTypeChecker *tc, bname decl_name) {
@@ -757,7 +757,7 @@ static inline expected<bcinfo, KernelErr> tc_get_cinfo(LkTypeChecker *tc, bname 
   return expected<bcinfo, KernelErr>::ok(ci);
 }
 
-/* Upstream: src/kernel/inductive.cpp:27-32 @ 6cb9bf8b09 (has_eta) [DIV-EXN] */
+/* Upstream: src/kernel/inductive.cpp:28-33 @ 6cb9bf8b09 (has_eta) [DIV-EXN] */
 static inline expected<bool, KernelErr> tc_has_eta(LkTypeChecker *tc, bname decl_name) {
   TRY(bcinfo ci, tc_get_cinfo(tc, decl_name));
   if (!ci.is_induct()) {
@@ -766,7 +766,8 @@ static inline expected<bool, KernelErr> tc_has_eta(LkTypeChecker *tc, bname decl
   return expected<bool, KernelErr>::ok(ci.to_induct_val().has_eta());
 }
 
-/* Upstream: src/kernel/inductive.cpp:34-39 @ 6cb9bf8b09 (has_large_elim) [DIV-EXN] */
+/* Upstream: src/kernel/inductive.h:24,80; src/kernel/declaration.h:314 @ 6cb9bf8b09
+   (has_large_elim) [DIV-EXN] */
 static inline expected<bool, KernelErr> tc_has_large_elim(LkTypeChecker *tc, bname decl_name) {
   TRY(bcinfo ci, tc_get_cinfo(tc, decl_name));
   if (!ci.is_induct()) {
@@ -886,7 +887,10 @@ extern \"C\" u32 lk_tc_state_init(LkTcState *st, LkRuntime *rt, BiPool *pool, Lk
   lk_expr_map_init(&st->unfold_cache);
   lk_expr_pset_init(&st->defeq_success);
   lk_expr_pset_init(&st->defeq_failure);
-  st->env_ver = ((u64)env != 0ULL) ? env->version : 0ULL;
+  /* Panelist 1 P1-6: mix `(u64)env * 0x9E3779B97F4A7C15ULL` into `env_ver` (bijective in both
+     `env` pointer identity and `env->version` while keeping `sizeof(LkTcState) == 216`). */
+  st->env_ver = ((u64)env != 0ULL)
+    ? (env->version ^ (((u64)env) * 0x9E3779B97F4A7C15ULL)) : 0ULL;
   if (lk_ngen_init_kernel_fresh(rt, &st->ngen) == 0u) {
     return 0u;
   }
@@ -982,10 +986,12 @@ extern \"C\" void lk_tc_destroy(LkTypeChecker *tc) {
   tc->hooks = nullptr;
 }
 
+/* Panelist 1 P1-6: detects BOTH `env->version` mutations and `st->env` pointer swaps! */
 extern \"C\" void lk_tc_sync_env(LkTypeChecker *tc) {
   LkTcState *st = tc->st;
   LkEnv *env = st->env;
-  u64 cur_ver = ((u64)env != 0ULL) ? env->version : 0ULL;
+  u64 cur_ver = ((u64)env != 0ULL)
+    ? (env->version ^ (((u64)env) * 0x9E3779B97F4A7C15ULL)) : 0ULL;
   if (cur_ver != st->env_ver) {
     lk_tc_state_clear_caches(st);
     st->env_ver = cur_ver;
@@ -1010,7 +1016,7 @@ extern \"C\" u64 lk_tc_mk_app_slice(
   return cur;
 }
 
-/* Upstream `is_eager_reduce` (`type_checker.cpp:169-171`): `eagerReduce _ _`. */
+/* Upstream `is_eager_reduce` (`type_checker.cpp:169-171 @ 6cb9bf8b09`): `eagerReduce _ _`. */
 extern \"C\" u32 lk_tc_is_eager_reduce(u64 e) {
   if (lk_expr_get_app_num_args(e) != 2ULL) {
     return 0u;
@@ -1062,13 +1068,13 @@ extern \"C\" u32 lk_tc_is_quot_name(u64 nm) {
   return 0u;
 }
 
-/* Upstream `*g_dont_care` (`type_checker.cpp:1299`): `Expr.const `dontcare []`. */
+/* Upstream `*g_dont_care` (`type_checker.cpp:1338 @ 6cb9bf8b09`): `Expr.const `dontcare []`. */
 extern \"C\" u64 lk_tc_mk_dont_care(LkRuntime *rt) {
   /* \"dontcare\" = 0x65726163746E6F64 */
   return lk_mk_const_str1(rt, 8ULL, 0x65726163746E6F64ULL, lk_list_nil());
 }
 
-/* Upstream `to_proj_idx` (`type_checker.cpp:233-238`): returns `0xFFFFFFFFFFFFFFFFULL` if large. */
+/* Upstream `to_proj_idx` (`type_checker.cpp:233-238 @ 6cb9bf8b09`): `UINT64_MAX` if large. */
 extern \"C\" u64 lk_tc_to_proj_idx(u64 idx_nat) {
   if ((idx_nat & LK_SCALAR_MASK) == 0ULL) {
     return 0xFFFFFFFFFFFFFFFFULL;
@@ -1076,7 +1082,7 @@ extern \"C\" u64 lk_tc_to_proj_idx(u64 idx_nat) {
   return idx_nat >> 1ULL;
 }
 
-/* Upstream `is_nat_zero` (`type_checker.cpp:1033-1035`). */
+/* Upstream `is_nat_zero` (`type_checker.cpp:1072-1074 @ 6cb9bf8b09`). */
 extern \"C\" u32 lk_tc_is_nat_zero(u64 e) {
   u32 t = lk_obj_tag(e);
   if (t == LK_EXPR_LIT) {
@@ -1095,7 +1101,7 @@ extern \"C\" u32 lk_tc_is_nat_zero(u64 e) {
   return 0u;
 }
 
-/* Upstream `is_nat_succ` (`type_checker.cpp:1037-1049`): returns owned pred expr or `0ULL`. */
+/* Upstream `is_nat_succ` (`type_checker.cpp:1076-1088 @ 6cb9bf8b09`): owned pred or `0ULL`. */
 extern \"C\" u64 lk_tc_is_nat_succ(LkTypeChecker *tc, u64 e) {
   LkTcState *st = tc->st;
   LkRuntime *rt = st->rt;
@@ -1138,7 +1144,7 @@ extern \"C\" u64 lk_tc_is_nat_succ(LkTypeChecker *tc, u64 e) {
   return 0ULL;
 }
 
-/* Upstream `is_def_eq(levels, levels)` (`type_checker.cpp:778-788`). Returns `0/1/2`. */
+/* Upstream `is_def_eq(levels, levels)` (`type_checker.cpp:788-798 @ 6cb9bf8b09`): `0/1/2`. */
 extern \"C\" u32 lk_tc_level_list_equiv(LkTypeChecker *tc, u64 ls1, u64 ls2) {
   LkRuntime *rt = tc->st->rt;
   BiPool *pool = tc->st->pool;
@@ -1162,24 +1168,34 @@ extern \"C\" u32 lk_tc_level_list_equiv(LkTypeChecker *tc, u64 ls1, u64 ls2) {
   return LK_TC_FALSE;
 }
 
-/* Upstream `check_level` (`type_checker.cpp:85-91`). Returns `1u` ok, `0u` err set. */
+/* Upstream `check_level` (`type_checker.cpp:85-91 @ 6cb9bf8b09`). Returns `1u` ok, `0u` err set.
+   TCB-P0-2: calls cache-distrusting `lk_level_check_structural` rejecting `Level.mvar`, forged
+   `Level.Data`, and undefined `Level.param`s even when `Level.Data == 0`! */
 extern \"C\" u32 lk_tc_check_level(LkTypeChecker *tc, u64 l) {
   if (tc->lparams == 0ULL) {
     return 1u;
   }
-  u64 undef = lk_level_get_undef_param(tc->st->rt, tc->st->pool, l, tc->lparams);
+  u64 undef = lk_level_check_structural(tc->st->rt, tc->st->pool, l, tc->lparams);
   if (undef == 0ULL) {
     return 1u;
   }
-  if (undef == LK_LEVEL_UNDEF_OOM) {
+  if (undef == LK_LEVEL_STRUCT_OOM) {
     lk_tc_set_err(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+    return 0u;
+  }
+  if (undef == LK_LEVEL_STRUCT_MVAR) {
+    lk_tc_set_err(tc, LK_ERR_DECL_HAS_MVARS, 0ULL, 0ULL, 0ULL);
+    return 0u;
+  }
+  if (undef == LK_LEVEL_STRUCT_BAD) {
+    lk_tc_set_err(tc, LK_ERR_OTHER, 0ULL, 0ULL, 0ULL);
     return 0u;
   }
   lk_tc_set_err(tc, LK_ERR_OTHER, 0ULL, 0ULL, undef);
   return 0u;
 }
 
-/* Upstream `check_nat_size` (`type_checker.cpp:291-296`). Returns `1u` ok, `0u` err set. */
+/* Upstream `check_nat_size` (`type_checker.cpp:289-297 @ 6cb9bf8b09`). `1u` ok, `0u` err set. */
 extern \"C\" u32 lk_tc_check_nat_size(LkTypeChecker *tc, u64 num_bytes) {
   if (num_bytes > tc->nat_max_size) {
     lk_tc_set_err(tc, LK_ERR_NAT_TOO_BIG, 0ULL, 0ULL, 0ULL);
@@ -1188,7 +1204,7 @@ extern \"C\" u32 lk_tc_check_nat_size(LkTypeChecker *tc, u64 num_bytes) {
   return 1u;
 }
 
-/* Upstream `get_count_arg` (`type_checker.cpp:301-306`): returns `0xFFFFFFFFFFFFFFFFULL` on err. */
+/* Upstream `get_count_arg` (`type_checker.cpp:299-306 @ 6cb9bf8b09`): `UINT64_MAX` on err. */
 extern \"C\" u64 lk_tc_get_count_arg(LkTypeChecker *tc, u64 count_nat) {
   if ((count_nat & LK_SCALAR_MASK) == 0ULL) {
     lk_tc_set_err(tc, LK_ERR_NAT_TOO_BIG, 0ULL, 0ULL, 0ULL);
@@ -1204,7 +1220,7 @@ extern \"C\" u64 lk_tc_get_count_arg(LkTypeChecker *tc, u64 count_nat) {
 
 /* ---- 3. Delta Unfolding & Environment Structure Queries ---- */
 
-/* Upstream `is_delta` (`type_checker.cpp:544-552`): returns borrowed `ConstantInfo` or `0ULL`. */
+/* Upstream `is_delta` (`type_checker.cpp:554-562 @ 6cb9bf8b09`): borrowed `ConstantInfo`/`0`. */
 extern \"C\" u64 lk_tc_is_delta(LkTypeChecker *tc, u64 e) {
   u64 f = lk_expr_get_app_fn(e);
   if (lk_obj_tag(f) != LK_EXPR_CONST) {
@@ -1214,7 +1230,7 @@ extern \"C\" u64 lk_tc_is_delta(LkTypeChecker *tc, u64 e) {
   if ((u64)env == 0ULL) {
     return 0ULL;
   }
-  u64 ci = lk_env_find(tc->st->pool, env, lk_ctor_get(f, 0u));
+  u64 ci = lk_env_find_rt(tc->st->rt, tc->st->pool, env, lk_ctor_get(f, 0u));
   if (ci == 0ULL) {
     return 0ULL;
   }
@@ -1227,7 +1243,7 @@ extern \"C\" u64 lk_tc_is_delta(LkTypeChecker *tc, u64 e) {
   return ci;
 }
 
-/* Upstream `unfold_definition_core` (`type_checker.cpp:554-575`): uses `m_unfold_cache`! */
+/* Upstream `unfold_definition_core` (`type_checker.cpp:564-585 @ 6cb9bf8b09`): `unfold_cache`. */
 extern \"C\" u64 lk_tc_unfold_definition_core(LkTypeChecker *tc, u64 e) {
   if (lk_obj_tag(e) != LK_EXPR_CONST) {
     return 0ULL;
@@ -1270,7 +1286,7 @@ extern \"C\" u64 lk_tc_unfold_definition_core(LkTypeChecker *tc, u64 e) {
   return val;
 }
 
-/* Upstream `unfold_definition` (`type_checker.cpp:578-591`). */
+/* Upstream `unfold_definition` (`type_checker.cpp:588-601 @ 6cb9bf8b09`). */
 extern \"C\" u64 lk_tc_unfold_definition(LkTypeChecker *tc, u64 e) {
   if (lk_obj_tag(e) == LK_EXPR_APP) {
     u64 f0 = lk_expr_get_app_fn(e);
@@ -1295,20 +1311,25 @@ extern \"C\" u64 lk_tc_unfold_definition(LkTypeChecker *tc, u64 e) {
   return lk_tc_unfold_definition_core(tc, e);
 }
 
-/* Upstream `has_eta` (`inductive.cpp:27-32`). */
+/* Upstream `has_eta` (`inductive.cpp:28-33 @ 6cb9bf8b09`): `0/1` or `LK_TC_ERR (2u)` (`P1-06`). */
 extern \"C\" u32 lk_tc_has_eta(LkTypeChecker *tc, u64 decl_name) {
   LkEnv *env = tc->st->env;
   if ((u64)env == 0ULL) {
-    return 0u;
+    lk_tc_set_err(tc, LK_ERR_UNKNOWN_CONSTANT, 0ULL, 0ULL, decl_name);
+    return LK_TC_ERR;
   }
-  u64 ci = lk_env_find(tc->st->pool, env, decl_name);
-  if (ci == 0ULL || lk_cinfo_is_induct(ci) == 0u) {
+  u64 ci = lk_env_find_rt(tc->st->rt, tc->st->pool, env, decl_name);
+  if (ci == 0ULL) {
+    lk_tc_set_err(tc, LK_ERR_UNKNOWN_CONSTANT, 0ULL, 0ULL, decl_name);
+    return LK_TC_ERR;
+  }
+  if (lk_cinfo_is_induct(ci) == 0u) {
     return 0u;
   }
   return lk_induct_val_has_eta(lk_cinfo_val(ci));
 }
 
-/* Upstream `is_constructor_app` (`inductive.cpp:41-48`). */
+/* Upstream `is_constructor_app` (`inductive.cpp:41-48 @ 6cb9bf8b09`). */
 extern \"C\" u32 lk_tc_is_constructor_app(LkTypeChecker *tc, u64 e) {
   u64 fn = lk_expr_get_app_fn(e);
   if (lk_obj_tag(fn) != LK_EXPR_CONST) {
@@ -1318,20 +1339,21 @@ extern \"C\" u32 lk_tc_is_constructor_app(LkTypeChecker *tc, u64 e) {
   if ((u64)env == 0ULL) {
     return 0u;
   }
-  u64 ci = lk_env_find(tc->st->pool, env, lk_ctor_get(fn, 0u));
+  u64 ci = lk_env_find_rt(tc->st->rt, tc->st->pool, env, lk_ctor_get(fn, 0u));
   if (ci == 0ULL) {
     return 0u;
   }
   return lk_cinfo_is_ctor(ci);
 }
 
-/* Upstream `get_first_cnstr` (`inductive.cpp:68-74`): returns borrowed ctor `Name` or `0ULL`. */
+/* Upstream `get_first_cnstr(inductive_val)` (`inductive.cpp:68-74 @ 6cb9bf8b09`); C ABI accepts
+   inductive `d_name`, looks up via `lk_env_find_rt`, and returns borrowed ctor `Name` or `0`. */
 extern \"C\" u64 lk_tc_get_first_cnstr(LkTypeChecker *tc, u64 d_name) {
   LkEnv *env = tc->st->env;
   if ((u64)env == 0ULL) {
     return 0ULL;
   }
-  u64 ci = lk_env_find(tc->st->pool, env, d_name);
+  u64 ci = lk_env_find_rt(tc->st->rt, tc->st->pool, env, d_name);
   if (ci == 0ULL || lk_cinfo_is_induct(ci) == 0u) {
     return 0ULL;
   }
@@ -1342,7 +1364,7 @@ extern \"C\" u64 lk_tc_get_first_cnstr(LkTypeChecker *tc, u64 d_name) {
   return lk_list_head(ctors);
 }
 
-/* Upstream `get_rec_rule_for` (`inductive.cpp:102-110`): returns borrowed rule or `0ULL`. */
+/* Upstream `get_rec_rule_for` (`inductive.cpp:99-107 @ 6cb9bf8b09`): borrowed rule or `0ULL`. */
 extern \"C\" u64 lk_tc_get_rec_rule_for(LkTypeChecker *tc, u64 rec_val, u64 major) {
   u64 fn = lk_expr_get_app_fn(major);
   if (lk_obj_tag(fn) != LK_EXPR_CONST) {

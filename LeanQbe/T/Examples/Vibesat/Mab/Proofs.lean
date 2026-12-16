@@ -62,10 +62,10 @@ fc_unfold HeapMem
 fc_unfold SearchMem
 
 local fc_grind_recipe! mab_sc_keep :=
-  "ftactic => exact ⟨_, ‹_›, by first | fperm [MabApplyMem] | framecalc⟩"
+  "ftactic => exact ⟨_, ‹_›, by fperm [MabApplyMem]⟩"
 
 local fc_grind_recipe! mab_gu_keep :=
-  "ftactic => refine ⟨_, ‹_›, ‹_›, by first | fperm [GuMem] | framecalc⟩"
+  "ftactic => refine ⟨_, ‹_›, ‹_›, by fperm [GuMem]⟩"
 
 /-! ## 5. `vibesat_mab_apply_arm` WP Proof -/
 
@@ -74,6 +74,15 @@ local fc_grind_recipe! mab_gu_keep :=
 @[simp] private theorem set_heap_len_idem (h : FullHdr) (a b : BitVec 64) :
     (h.set_heap_len a).set_heap_len b = h.set_heap_len b := by
   cases h; rfl
+
+@[simp] private theorem set_heap_len_flags (h : FullHdr) (a : BitVec 64) :
+    (h.set_heap_len a).flags = h.flags := rfl
+
+@[simp] private theorem set_heap_len_q_stamp (h : FullHdr) (a : BitVec 64) :
+    (h.set_heap_len a).q_stamp = h.q_stamp := rfl
+
+@[simp] private theorem set_heap_len_score (h : FullHdr) (a : BitVec 64) :
+    (h.set_heap_len a).score = h.score := rfl
 
 private theorem heapOk_of_mab {hp : BitVec 64} {h : FullHdr} {hl : BitVec 64}
     {fl hpa hpa' ps ps' qs : List (BitVec 32)} {sc sc' : List (BitVec 64)}
@@ -119,7 +128,7 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
           · fsteps_nogrp
             · ftactic => c0_grind
             · ftactic =>
-                refine ⟨by c0_grind, _, ?_, by first | fperm [MabApplyMem] | framecalc⟩; c0_grind
+                refine ⟨by c0_grind, _, ?_, by fperm [MabApplyMem]⟩; c0_grind
             · ftactic =>
                 have hps2_len := ‹List.length _ = ps.length›
               floop_inv
@@ -145,9 +154,12 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
                       fcall! hPush
                       fsteps_nogrp
                       ftactic =>
-                        simp only [set_heap_len_idem] at *
-                        refine ⟨_, _, _, ?_, ?_, by first | fperm [MabApplyMem] | framecalc⟩ <;>
-                          omega
+                        simp only [HeapMem, set_heap_len_idem, set_heap_len_flags,
+                          set_heap_len_q_stamp, set_heap_len_score, array64_eq_array] at *
+                        refine ⟨_, _, _, ?_, ?_, by
+                          unfold MabApplyMem
+                          simp only [set_heap_len_flags, set_heap_len_q_stamp, set_heap_len_score]
+                          fperm⟩ <;> omega
                     · ftactic => exact ⟨_, _, _, ‹_›, ‹_›, by fperm [MabApplyMem]⟩
                 · ftactic => exact hQ _ _ _ _ _ ‹_› ‹_› ‹_› (by fperm [MabApplyMem])
         · fjoin0_same
@@ -176,7 +188,7 @@ public theorem vibesat_mab_apply_arm_wp (Γ : Env)
                             fjoin_same
                             · fsteps_nogrp; fcall hAdd; fsteps_nogrp
                               · ftactic =>
-                                  refine ⟨_, ?_, by first | fperm [MabApplyMem] | framecalc⟩
+                                  refine ⟨_, ?_, by fperm [MabApplyMem]⟩
                                   c0_grind
                             · fsteps_nogrp; fcall hMul; fsteps_nogrp
                           · fsteps_nogrp
@@ -368,7 +380,7 @@ private theorem mab_ucb1_wp {Γ : Env}
     · fjoin_same (fun (arm32, _ai4, ()) => arm32.toNat < 3)
       · fsteps_nogrp
         ftactic =>
-          exact wp_call_of_spec _ _ (hk _ _ ‹_› (by first | fperm | framecalc))
+          exact wp_call_of_spec _ _ (hk _ _ ‹_› (by rw [← ‹_ = gu3.set 9 arm32›]; fperm))
       · fsteps_nogrp
         · ftactic => assumption
         · ftactic =>
@@ -413,7 +425,7 @@ private theorem mab_ucb1_wp {Γ : Env}
             have hai_lt : ai.toNat < 3 := by c0_grind
             refine ⟨by c0_grind, fun j hj => ?_⟩
             by_cases hjeq : j = ai.toNat
-            · subst hjeq; flist; c0_grind
+            · subst hjeq; flist
             · exact hprev j (by c0_grind)
         · ftactic =>
             have hprev := ‹∀ j < ai.toNat, _›
@@ -447,7 +459,7 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
         · funbox_ctx hctx => [hQ, hview1, hm6_1, hb1, hlen1, hinv1]
           ftactic =>
             refine finish_mab_gu hm6_1 hview1 hfl1 hoom1 hlen1 hinv1
-              (by first | fperm [GuMem] | framecalc) (by omega) ?_ hQ
+              (by fperm [GuMem]) (by omega) ?_ hQ
             subst_vars; simp [List.getElem?_set_ne]
         · fjoin_same (fun (ca, ()) => ca.toNat < 3)
           · fsteps_nogrp
@@ -457,7 +469,7 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
               · funbox_ctx hctx => [hQ, hview1, hm6_1, hb1, hlen1, hinv1]
                 ftactic =>
                   refine finish_mab_gu hm6_1 hview1 hfl1 hoom1 hlen1 hinv1
-                    (by first | fperm [GuMem] | framecalc) (by omega) ?_ hQ
+                    (by fperm [GuMem]) (by omega) ?_ hQ
                   subst_vars; simp [List.getElem?_set_ne, ‹_ = vs1.glue_used[23]?›]
               · funbox_ctx hctx => [hQ, hview1, hm6_1, hb1, hlen1, hinv1]
                 ftactic =>
@@ -497,18 +509,18 @@ public theorem vibesat_mab_switch_mode_wp (Γ : Env)
                       · frecipe mab_gu_keep
                       · fsteps_nogrp
                         · ftactic =>
-                            refine ⟨_, ?_, ?_, by first | fperm [GuMem] | framecalc⟩
+                            refine ⟨_, ?_, ?_, by fperm [GuMem]⟩
                             · omega
                             · subst_vars; simp [List.getElem?_set_ne, ‹_ = vs1.glue_used[23]?›]
                         · frecipe mab_gu_keep
                     · fsteps_nogrp
                       · ftactic =>
-                          refine ⟨_, ?_, ?_, by first | fperm [GuMem] | framecalc⟩
+                          refine ⟨_, ?_, ?_, by fperm [GuMem]⟩
                           · omega
                           · subst_vars
                             rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
                       · ftactic =>
-                          refine ⟨_, ?_, ?_, by first | fperm [GuMem] | framecalc⟩
+                          refine ⟨_, ?_, ?_, by fperm [GuMem]⟩
                           · omega
                           · subst_vars; rw [List.getElem?_set_ne (by omega)]
                   · fsteps_nogrp

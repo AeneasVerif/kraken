@@ -231,7 +231,7 @@ theorem flintGroebner_ideal_mem_sound
   intro rc st' ar' m' hrc hst' hExtSt har' hExtAr hCert hm'
   have hCanGs : ∀ g ∈ Gs, mpolyIsCanonical g := by
     obtain ⟨_, _, _, _, hGs, _⟩ := sep_iff.mp
-      (by framecalc using hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
+      (fperm% hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
     exact fmpzMpolyArrayAt_canon hGs
   refine ⟨st', ar', hrc, hst', hExtSt, har', hExtAr, fun h1 => ?_, hm'⟩
   have hSnd := idealMemCert_sound Gs F ⟨d, Qs⟩ (hCert h1)
@@ -270,11 +270,11 @@ theorem flintGroebner_nullstellensatz_sound
   intro rc st' ar' m' hrc hst' hExtSt har' hExtAr hCert hm'
   have hCanF : mpolyIsCanonical F := by
     obtain ⟨_, _, _, _, ⟨_, _, _, _, _, hCan, _⟩, _⟩ := sep_iff.mp
-      (by framecalc using hm' : (FmpzMpolyAt st' fPtr F ⋆ _) m')
+      (fperm% hm' : (FmpzMpolyAt st' fPtr F ⋆ _) m')
     exact hCan
   have hCanGs : ∀ g ∈ Gs, mpolyIsCanonical g := by
     obtain ⟨_, _, _, _, hGs, _⟩ := sep_iff.mp
-      (by framecalc using hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
+      (fperm% hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
     exact fmpzMpolyArrayAt_canon hGs
   refine ⟨st', ar', hrc, hst', hExtSt, har', hExtAr, fun h1 => ?_, hm'⟩
   have hV := hCert h1
@@ -325,7 +325,7 @@ theorem flintGroebner_divrem_ideal_q_sound
   · subst h1
     have hCanGs : ∀ g ∈ Gs, mpolyIsCanonical g := by
       obtain ⟨_, _, _, _, hGs, _⟩ := sep_iff.mp
-        (by framecalc using hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
+        (fperm% hm' : (FmpzMpolyArrayAt st' gensPtr Gs ⋆ _) m')
       exact fmpzMpolyArrayAt_canon hGs
     refine ⟨st', ar', d, Rem, dRem', Or.inr rfl, hst', hExtSt, har', hExtAr,
       fun _ => ⟨⟨Qs, hDiv, hLead⟩, fun v hv =>

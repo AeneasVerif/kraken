@@ -239,8 +239,7 @@ theorem fifo1_empty_ok (t : QType) (st : (fifo1StateTy t).interp) :
 theorem fifo1_not_full_and_empty (t : QType) (st : (fifo1StateTy t).interp) :
     (fifo1Empty t).interp st ≠ (fifo1Full t).interp st := by
   rcases st with ⟨v, p, u⟩
-  simp only [fifo1Empty, fifo1Full, QFn.interp, QFnEExpr.interp, QFnExpr.interp,
-    QPath.get, QType.structGetAt, QUnop.interp]
+  simp only [fifo1Empty, fifo1Full, QFn.interp, QPath.get, QType.structGetAt, QUnop.interp]
   rcases QType.bool_cases v with rfl | rfl <;> decide
 
 theorem fifo1_enq_deq_ok (t : QType) (st : (fifo1StateTy t).interp) (d : t.interp) :

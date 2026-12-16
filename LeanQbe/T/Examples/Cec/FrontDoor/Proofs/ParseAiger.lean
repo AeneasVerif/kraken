@@ -216,12 +216,12 @@ public theorem fd_parse_aig_hdr_wp (Γ : Env)
             have hne : (isImpl == 0#32) = false := beq_false_of_ne ‹isImpl ≠ 0#32›
             exact ⟨by simp [bufLen, hne], hm1⟩)
   rintro _ ⟨n, ⟨⟩⟩ m2 ⟨hn, hm2⟩; subst n; dsimp only [Blocks.get]
-  have hm2' : (bytesMem bufPtr bs ⋆ (Eq ((toFdCtx s).At cx) ⋆ R)) m2 := by framecalc using hm2
+  have hm2' : (bytesMem bufPtr bs ⋆ (Eq ((toFdCtx s).At cx) ⋆ R)) m2 := by fperm hm2
   have hFailQ : ∀ m', (bytesMem bufPtr bs ⋆ (Eq ((toFdCtx s).At cx) ⋆ R)) m' →
       Q (false, ()) m' := by
     intro m' hm'
     refine hQ false s m' (fun h => by cases h) ?_
-    rw [fdCtxMem_eq_At]; framecalc using hm'
+    rw [fdCtxMem_eq_At]; fperm hm'
   have hFail : wp Γ Q X (Expr.ret (Arg.imm false, ())) m2 := by
     rw [wp_ret]; exact hFailQ m2 hm2'
   clear hm hm1 hm2
@@ -268,10 +268,10 @@ public theorem fd_parse_aig_hdr_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 have heq : (isImpl == 0#32) = true := beq_iff_eq.mpr ‹isImpl = 0#32›
-                simp only [hs', heq, ↓reduceIte, ← toFdCtx_set_hdr0]; framecalc
+                simp only [hs', heq, ↓reduceIte, ← toFdCtx_set_hdr0]; fperm
             · ftactic =>
                 have hne : (isImpl == 0#32) = false := beq_false_of_ne ‹isImpl ≠ 0#32›
-                simp only [hs', hne, Bool.false_eq_true, ↓reduceIte, ← toFdCtx_set_hdr1]; framecalc
+                simp only [hs', hne, Bool.false_eq_true, ↓reduceIte, ← toFdCtx_set_hdr1]; fperm
 
 private theorem remap_u32_le_2p61 (x : BitVec 32) {n : Nat} (h : n = x.toNat) : n ≤ 2 ^ 61 :=
   h ▸ Nat.le_of_lt (Nat.lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 61))
@@ -860,8 +860,8 @@ private theorem fd_parse_latches_core (Γ : Env)
                                 · fsteps_nogrp
                                   · fcall hPnum
                                     fsteps_nogrp
-                                    · ftactic => apply hRetFalse curLnxt _ hLen; framecalc
-                                    · ftactic => apply hRetFalse curLnxt _ hLen; framecalc
+                                    · ftactic => apply hRetFalse curLnxt _ hLen; fperm
+                                    · ftactic => apply hRetFalse curLnxt _ hLen; fperm
                                     · ftactic =>
                                         rename_i ok1 p1 nxt1 hNumT hNumF hk1 hNxtLe
                                         have hIdxLt : idx.toNat < hdr.L :=
@@ -920,7 +920,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                           hIdxCur
                                                           hAcc hPref k hk,
                                                       by rw [hIdxAdd]; exact hPNext,
-                                                      by framecalc⟩,
+                                                      by subst_vars; dsimp only; fperm⟩,
                                                     by rw [hIdxAdd]; exact cec_sub_succ_lt hIdxLt⟩
                                             · intro J2 hJ2
                                               have hByteCh :
@@ -935,7 +935,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                   · fcall hPch
                                                     fsteps_nogrp
                                                     · ftactic =>
-                                                        apply hRetFalse curLnxt _ hLen; framecalc
+                                                        apply hRetFalse curLnxt _ hLen; fperm
                                                     · ftactic =>
                                                         rename_i hCh32Raw ok2 p2 rst2 hN2T hN2F hk2
                                                           ok3 p3 hC3T hC3F hk3 hNe0 hNe1
@@ -970,7 +970,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                         have hChNl : parseCh bufBytes p2.toNat 10 =
                                                             some p3.toNat := by
                                                           simpa [hTakeBuf] using hC3T hk3
-                                                        refine ⟨by framecalc, .undef, ?_⟩
+                                                        refine ⟨by fperm, .undef, ?_⟩
                                                         rw [hParse]
                                                         exact parseLatchesAux_step_sp hIdxLt hNum1
                                                           hNxt1Le hp1Lt hCh32 hDecR hChNl
@@ -999,7 +999,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                         have hChNl : parseCh bufBytes p2.toNat 10 =
                                                             some p3.toNat := by
                                                           simpa [hTakeBuf] using hC3T hk3
-                                                        refine ⟨by framecalc, .one, ?_⟩
+                                                        refine ⟨by fperm, .one, ?_⟩
                                                         rw [hParse]
                                                         exact parseLatchesAux_step_sp hIdxLt hNum1
                                                           hNxt1Le hp1Lt hCh32 hDecR hChNl
@@ -1024,17 +1024,17 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                         have hChNl : parseCh bufBytes p2.toNat 10 =
                                                             some p3.toNat := by
                                                           simpa [hTakeBuf] using hC3T hk3
-                                                        refine ⟨by framecalc, .zero, ?_⟩
+                                                        refine ⟨by fperm, .zero, ?_⟩
                                                         rw [hParse]
                                                         exact parseLatchesAux_step_sp hIdxLt hNum1
                                                           hNxt1Le hp1Lt hCh32 hDecR hChNl
                                                           (by simp [hEq0U])
                                                     · ftactic =>
-                                                        apply hRetFalse curLnxt _ hLen; framecalc
+                                                        apply hRetFalse curLnxt _ hLen; fperm
                                                   · ftactic =>
-                                                     apply hRetFalse curLnxt _ hLen; framecalc
+                                                     apply hRetFalse curLnxt _ hLen; fperm
                                                 · ftactic =>
-                                                    apply hRetFalse curLnxt _ hLen; framecalc
+                                                    apply hRetFalse curLnxt _ hLen; fperm
                                                 · ftactic =>
                                                     have hCh10 : bufBytes[p1.toNat] = 10 := by
                                                       have h0 : BitVec.setWidth 32
@@ -1042,11 +1042,11 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                           10#32 := by
                                                         simpa +zetaDelta [hByteCh] using hc
                                                       exact u8_eq_of_zext_nat (by decide) h0
-                                                    refine ⟨by framecalc, .zero, ?_⟩
+                                                    refine ⟨by fperm, .zero, ?_⟩
                                                     rw [hParse, hp1Add]
                                                     exact parseLatchesAux_step_nl hIdxLt hNum1
                                                       hNxt1Le hp1Lt hCh10
-                                    · ftactic => apply hRetFalse curLnxt _ hLen; framecalc
+                                    · ftactic => apply hRetFalse curLnxt _ hLen; fperm
                                   · ftactic =>
                                       refine wp_join_group (ts := [])
                                         (fun () m' =>
@@ -1082,7 +1082,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                   { s with pos0 := pCur } := by
                                                 simp [‹isImpl = 0#32›]
                                               rw [hEq]
-                                              framecalc
+                                              fperm
                                           · ftactic =>
                                               have hEq : (if isImpl == 0#32 then
                                                   { s with pos0 := pCur } else
@@ -1090,7 +1090,7 @@ private theorem fd_parse_latches_core (Γ : Env)
                                                   { s with pos1 := pCur } := by
                                                 simp [beq_false_of_ne ‹isImpl ≠ 0#32›]
                                               rw [hEq]
-                                              framecalc
+                                              fperm
 
 private theorem fdArenaMem_frame_lnxt0 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs cec2Bs : List UInt8)

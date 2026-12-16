@@ -98,8 +98,7 @@ public theorem polyEvalRange_congr_prefix (nOut : Nat) (σ : Nat → Bool)
     have hsn := hSl len (Nat.lt_succ_self len)
     have hsy : symListAt pool2 (mOff2.getD (lo + len) 0#32).toNat =
         symListAt pool1 (mOff1.getD (lo + len) 0#32).toNat := by
-      rw [hmn.1]
-      simp only [symListAt, hP _ hsn.1]
+      rw [hmn.1]; simp only [symListAt, hP _ hsn.1]
       exact List.map_congr_left fun i hi =>
         by have := List.mem_range.mp hi; have := hsn.2; rw [hP _ (by omega)]
     simp only [termEval, hsy, hmn.2.1, hmn.2.2]
@@ -243,8 +242,7 @@ private theorem loadRule_step_pack
   refine ⟨hInv, fun k hk x hx => ?_, ?_⟩
   · rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hk) with rfl | hklt
     · rw [getD_set_eq tsC 0#64 sig hi_ts, ite_eq_left rfl]
-      rw [(hInv iV.toNat (Nat.lt_succ_self _)).2.2.1, ← hmOff_eq] at hx
-      exact hsig x hx
+      rw [(hInv iV.toNat (Nat.lt_succ_self _)).2.2.1, ← hmOff_eq] at hx; exact hsig x hx
     · rw [getD_set_eq tsC 0#64 sig hi_ts, ite_eq_right (by omega)]
       have hsy_old := (hInv k (by omega)).2.2.1.trans (hPrev k hklt).2.2.1.symm
       rw [getD_set_eq tmC 0#32 _ hi_tm, ite_eq_right (by omega)] at hx hsy_old
@@ -401,7 +399,12 @@ private theorem loadRule_copy_loop_wp (Γ : T.Env)
         ftactic =>
           refine hrecj (mlen.toNat + 1 - (jV + 1#32).toNat) (jV + 1#32, ⟨⟩) _ (by omega)
             ⟨by omega, rfl, poolJ.set (pt.toNat + jV.toNat) (rsPool[mOff + jV.toNat]'hj_rs),
-              by simp [hpoolJ_len], fun q hq => ?_, fun r hr => ?_, by framecalc⟩
+              by simp [hpoolJ_len], fun q hq => ?_, fun r hr => ?_,
+              by rename_i hm_s; fold_pk at hm_s
+                 rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sC ∧ _›).1]
+                 simp only [toArCtx_set_ptop,
+                   show { sC with ptop := sC.toArCtx.ptop } = sC from rfl] at hm_s
+                 fperm hm_s⟩
           · rw [getD_set_eq poolJ 0#32 _ hj_dst, ite_eq_right (by omega)]
             exact hOld q hq
           · rw [getD_set_eq poolJ 0#32 _ hj_dst]
@@ -425,16 +428,24 @@ private theorem loadRule_copy_loop_wp (Γ : T.Env)
           refine wp_call_of_spec _ _ (hMsig _ _ _ _
             ⟨s.rs_pool, rsPool, mOff, RsigJ, rfl, ⟨hm_len_pool, by rw [← hmlen_eq]; omega⟩,
               (by rw [← hmlen_eq]; exact hmlen32),
-              by dsimp only [vals, Arg.val, RsigJ]; framecalc, ?_⟩)
+              by rename_i hm_s; fold_pk at hm_s; dsimp only [vals, Arg.val, RsigJ]
+                 rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk sC ∧ _›).1]
+                 simp only [toArCtx_set_ptop,
+                   show { sC with ptop := sC.toArCtx.ptop } = sC from rfl] at hm_s
+                 fperm hm_s, ?_⟩)
           intro sig hsig
         fsteps_nogrp
         ftactic =>
           try refine FC.Head.head_wp_jump rfl rfl ?_
           refine hDone poolJ sig _ hpoolJ_len hOld hCopied' hsig ?_
+          rename_i hm_s; (iterate 4 fold_pk at hm_s)
+          rw [arCtxMem_eq_bytes (by
+            have := (‹ArCtxLengthsOk sC ∧ _›).1; dsimp only [sC] at *; ar_ctx_lengths)]
           dsimp only [sC] at *
+          simp only [toArCtx_set_ptop, hofi_eq] at hm_s ⊢
           try rw [BitVec.add_assoc pt _ 1#64] at *
           try rw [BitVec.add_comm 1#64 (BitVec.setWidth 64 _)] at *
-          framecalc
+          fperm hm_s
   · intro Jj hJj
     exact FC.Head.head_wp_jump rfl rfl (hJj (mlen.toNat + 1) (0#32, ⟨⟩) m0
       ⟨Nat.zero_le _, rfl, poolC, rfl, fun _ _ => rfl,
@@ -560,7 +571,9 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
             have := hmSlice.2; rw [← hmlen_eq] at this; omega
         fsteps_nogrp
         · ftactic =>
-            exact hFail hpt_le htmC_len htsC_len htlC_len hthC_len hpoolC_len (by framecalc)
+            exact hFail hpt_le htmC_len htsC_len htlC_len hthC_len hpoolC_len
+              (by rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk _ ∧ _›).1]
+                  simp only [toArCtx_set_rs_pool] at *; fperm)
         · ftactic =>
             have hpt_add : pt.toNat + mlen.toNat + 1 ≤ s.pcap.toNat := by
               dsimp only [mlen, mOff32]; wnf_omega
@@ -580,7 +593,8 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
               hpcap32 hpt_le hpt_add (by omega : s.pcap.toNat ≤ poolC.length)
               hm_len_pool hm_end hmlen_eq hmlen32
               hi_tm hi_ts hi_tl hi_th hofi_eq hofi_rsl hofi_rsh hmPtr
-              (by framecalc) ?_
+              (by rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk _ ∧ _›).1]
+                  simp only [toArCtx_set_rs_pool] at *; fperm) ?_
             intro poolJ sig m' hpoolJ_len hOld hCopied hsig hm'
             have hip1 : (iV + 1#32).toNat = iV.toNat + 1 := by wnf_omega
             have hpt'_nat : (pt + BitVec.setWidth 64 mlen + 1#64).toNat =
@@ -599,14 +613,17 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
                 by rw [hip1, hpt'_nat]; exact hstep.1,
                 by rw [hip1]; exact hstep.2.1,
                 by rw [hip1, hpt'_nat]; exact hstep.2.2,
-                by framecalc using hm'⟩
+                by fperm hm'⟩
       · ftactic =>
           have hi_done : iV.toNat = cnt.toNat := by wnf_omega
         fsteps_nogrp
         ftactic =>
           exact hExit iV pt tmC poolC tsC tlC thC _ hi_done hpt_le
             htmC_len htsC_len htlC_len hthC_len hpoolC_len hPrev hSigC hWords
-            (by framecalc)
+            (by rw [arCtxMem_eq_bytes (by
+                  have := (‹ArCtxLengthsOk { s with tn := 0#32, ptop := pt, qn := 0#32 } ∧ _›).1
+                  ar_ctx_lengths)]
+                simp only [toArCtx_set_tn] at *; fperm)
   · intro J hJ
     exact FC.Head.head_wp_jump rfl rfl (hJ cnt.toNat (0#32, ⟨⟩) m0
       ⟨Nat.zero_le _, rfl, 0#64, srcTm, srcPool, srcTs, srcTl, srcTh,
@@ -725,7 +742,10 @@ public theorem ar_load_rule_wp (Γ : T.Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact failExit (pt := 0#64) (Nat.zero_le _) rfl rfl rfl rfl rfl (by framecalc)
+        exact failExit (pt := 0#64) (Nat.zero_le _) rfl rfl rfl rfl rfl
+          (by rw [arCtxMem_eq_bytes (by have := (‹ArCtxLengthsOk s ∧ _›).1; ar_ctx_lengths)]
+              simp only [toArCtx_set_rule_off, toArCtx_set_tn, toArCtx_set_ptop,
+                toArCtx_set_qn] at *; fperm)
     · ftactic =>
         have hcnt_le : cnt.toNat ≤ s.tcap.toNat := by
           dsimp only [cnt]; rw [getD_eq_getElem ruleN 0#32 hv_rn]; omega
@@ -750,7 +770,10 @@ public theorem ar_load_rule_wp (Γ : T.Env)
           hpcap32 hoff_cnt hcnt_le
           (Nat.le_trans hrsn_le hrsm_len) (Nat.le_trans hrsn_le hrsl_len)
           (Nat.le_trans hrsn_le hrsh_len) htm_len hts_len htl_len hth_len hpool_len
-          hrsSlices hrsOk32 (Nat.le_trans hrspt_le hrsp_len) (by framecalc) failExit ?_
+          hrsSlices hrsOk32 (Nat.le_trans hrspt_le hrsp_len)
+          (by rw [arCtxMem_eq_bytes (by have := (‹ArCtxLengthsOk s ∧ _›).1; ar_ctx_lengths)]
+              simp only [toArCtx_set_rule_off, toArCtx_set_tn, toArCtx_set_ptop,
+                toArCtx_set_qn] at *; fperm) failExit ?_
         intro iV pt tmC poolC tsC tlC thC mE hi_done hpt_le
           htmC_len htsC_len htlC_len hthC_len hpoolC_len hPrev hSigC hWords hmE
         let s' : ArCtxState := { s with tn := cnt, ptop := pt, qn := 0#32 }

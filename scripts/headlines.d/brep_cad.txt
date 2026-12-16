@@ -70,6 +70,20 @@ LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath LeanQbe.T.Examples.BRep.Proofs.dcelFac
 LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp LeanQbe.T.Examples.BRep.Proofs.brepDcel2DCertMod_ok
 LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp LeanQbe.T.Examples.BRep.Proofs.brepDcel2DUnit
 
+# Live Silicon uv_loops_ok & hBvhModels Discharge Bridge (LiveUvBvhBridge.lean, 17/17 #assert_std3, bad=0)
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.dcel2d_check_all_discharges_uv_loops_ok
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_uv_face_entry_ok
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.convexComb_inBox3
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_plane
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_cylinder
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_cone
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_sphere
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_torus
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_hyperboloid
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_bezier
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_hBvhModels_discharge_of_face_boxes
+LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_uv_bvh_discharge_bundle
+
 # Phase 3a Universal Arb-Filtered Qqbar Geometry & Knife-Edge Curvature-Jet Sector Ordering
 # (all 23 fns + 349-fn brepQqbarGeomUnit carry in-file #assert_std3; headlines below are audit_axioms --strict-std3 bad=0)
 LeanQbe.T.Examples.BRep.Proofs.QqbarGeomOpsWp LeanQbe.T.Examples.BRep.Proofs.brep_qqbar_vec2_eq_wp
@@ -126,3 +140,58 @@ LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Amd64
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert.brepBezierCertReal
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D.brepDcel2DReal
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D.brepDcel2DReal
+
+# Phase 3d Verified 2D Algebraic CAD Cell-Sign Certifier & Tier-A AutoBarrier Synthesizer
+# (all 95 public theorems & dual-arch byteSem realizations carry in-file #assert_std3;
+#  26 headlines below verified audit_axioms --strict-std3 bad=0)
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.bracket_autoBarriers1D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.degDropQuad_autoBarriers1D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.torusClearance_autoBarriers1D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.flange_autoBarriers1D_bolt_collision_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.tripodBoss_autoBarriers1D_clearance_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.pocket2D_autoBarriers2D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.pocket2D_autoBarriers2D_proj_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.flange2D_autoBarriers2D_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.flange2D_autoBarriers2D_proj_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.bivSplitContent_preserves_rel_coeff_signs
+LeanQbe.T.Examples.BRep.Query.Proofs.AutoBarrier LeanQbe.T.Examples.BRep.Query.Proofs.symPolyResIn_high_deg_prs_exact
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath LeanQbe.T.Examples.BRep.Query.Proofs.cad2dDivFloor2s_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath LeanQbe.T.Examples.BRep.Query.Proofs.cad2dDivCeil2s_sound
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertMath LeanQbe.T.Examples.BRep.Query.Proofs.evalBivIvRaw_cases
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_eval_biv_iv_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_barriers_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertEvalWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_box_sign_inv_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertFiberWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_fiber_lift_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_leaves_disjoint_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_quadtree_cover_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bq_cad2d_check_all_wp
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bqCad2DCertSegCert
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bqCad2DCertMod_ok
+LeanQbe.T.Examples.BRep.Query.Proofs.Cad2DCertWp LeanQbe.T.Examples.BRep.Query.Proofs.bqCad2DCertUnit
+LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert.bqCad2DCertImg_ok
+LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert.bqCad2DCertImg_ok
+
+# Superpowers R^3 Set3 Soundness Lifts (Transforms, Mirror, PolarArray, Minkowski, & 2D HLR)
+# (all 86 public theorems in Proofs/SuperpowersSet3.lean carry in-file #assert_std3;
+#  21 crown-jewel headlines below verified audit_axioms --strict-std3 bad=0)
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_preserves_interior
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_preserves_closure
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_preserves_regular
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.transformSet3_commutes_regOp
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.mirrorSet3_involutive
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.mirrorSet3_det_neg_one_orientation_flip
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.polarArraySet3_cyclic_closed
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.profiles_transform_cert_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.profiles_mirror_cert_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.profiles_polar_array_cert_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.mink_opening_sandwich
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.mink_closing_sandwich
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkowski_round_cert_upper_set3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkBounds_erode_box_setEq3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.minkowski_shell_cert_wall_thickness_set3
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlrVisible2D_iff_no_forward_hit
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.ivBox3_ray_disjoint
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.ray_interior_hit_implies_boundary_hit
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_bvh_ray_disjoint_implies_visible
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_witness_hit_implies_occluded
+LeanQbe.T.Examples.BRep.Proofs.SuperpowersSet3 LeanQbe.T.Examples.BRep.Proofs.hlr_ivbox_witness_implies_occluded

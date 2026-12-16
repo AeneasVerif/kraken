@@ -49,16 +49,16 @@ open LeanQbe.T.Examples.Bitblast.Src.Full
 public section
 
 /-- Typed `bv_solve_bytes` entry arguments for `bv2XorTwice` (`8,192` B work, `fuel = 1024`). -/
-@[expose] def bvCdclArgs : Tup Val [i64, i64, i64, i64, i64] :=
+@[expose] noncomputable def bvCdclArgs : Tup Val [i64, i64, i64, i64, i64] :=
   (bvCdclProgPtr, bvCdclProgLen, bvCdclWorkPtr, bvCdclWorkCap, bvCdclFuel, ())
 
 /-- Untyped `Nat` arguments matching `bvCdclArgs` (`TupValRep`). -/
-@[expose] def bvCdclUArgs : List Nat :=
+@[expose] noncomputable def bvCdclUArgs : List Nat :=
   [bvCdclProgPtr.toNat, bvCdclProgLen.toNat, bvCdclWorkPtr.toNat, bvCdclWorkCap.toNat,
     bvCdclFuel.toNat]
 
 /-- Final post-state `WSlab` of `bv_solve_bytes` on `bv2XorTwice` (identical to `shard21Out`). -/
-@[expose] def bvCdclOutSlab : WSlab := shard21Out
+@[expose] noncomputable def bvCdclOutSlab : WSlab := shard21Out
 
 private theorem shard22_eval :
     interpUMemo 3 bvCdclUTbl [shard21Memo] 532 [] (pushListRev bvCdclUArgs []) uf_481

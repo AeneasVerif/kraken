@@ -25,7 +25,7 @@ open LeanQbe.T.Examples.Bitblast.Src.Full
 
 public section
 /-- `UFlat` for `kissat_shrink_and_minimize_impl` (id 180, `Src.Minimize[5]`). -/
-@[expose] def uf_180 : UFlat :=
+@[expose] noncomputable def uf_180 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 776) (.load 8 (.var 0) (.let2 (.add .w64) (.var 2) (.imm 192)
   (.load 8 (.var 0) (.group [(.group [(.let2 (.add .w64) (.var 4) (.imm 344) (.load 8 (.var 0)
   (.let2 (.add .w64) (.var 0) (.var 2) (.let2 (.add .w64) (.var 7) (.imm 344) (.store 8 (.var 1)
@@ -69,76 +69,89 @@ public section
   1144) (.load 8 (.var 0) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 12) (.var
   0) (.store 4 (.var 9) (.var 0) (.let2 (.add .w64) (.var 62) (.imm 1144) (.load 8 (.var 0) (.let2
   (.add .w64) (.var 0) (.imm 1) (.let2 (.add .w64) (.var 65) (.imm 1144) (.store 8 (.var 1) (.var
-  0) (.jump 0 []))))))))))) (.jump 0 []))))) (.jump 0 []))))))))))) (.group [(.let2 (.cmp .ult
-  .w64) (.var 0) (.var 4) (.jnz (.var 0) (.group [(.let2 (.add .w64) (.var 1) (.imm 1) (.jump 1
-  [(.var 0)]))] (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64) (.var 42) (.var 0) (.load 4
-  (.var 0) (.call 177 [(.var 52), (.var 0), (.imm 0), (.imm 1)] (.jnz (.var 0) (.let2 (.mul .w64)
-  (.var 5) (.imm 4) (.let2 (.add .w64) (.var 46) (.var 0) (.store 4 (.imm 4294967295) (.var 0)
-  (.jump 0 [])))) (.jump 0 []))))))) (.jump 1 [])))] (.jump 0 [(.var 24)]))))) (.jump 0 [])))))]
-  (.let2 (.cmp .ult .w64) (.var 0) (.var 40) (.jnz (.var 0) (.let2 (.mul .w64) (.var 1) (.imm 4)
-  (.let2 (.add .w64) (.var 38) (.var 0) (.load 4 (.var 0) (.let2 (.lshr .w32) (.var 0) (.imm 1)
-  (.let1 .id (.var 0) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 41) (.var 0)
-  (.load 4 (.var 0) (.let2 (.cmp .eq .w32) (.var 0) (.var 21) (.jnz (.var 0) (.let2 (.mul .w64)
-  (.var 10) (.imm 4) (.let2 (.add .w64) (.var 47) (.var 0) (.load 4 (.var 0) (.let2 (.lshr .w32)
-  (.var 0) (.imm 1) (.let1 .id (.var 0) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64)
-  (.var 48) (.var 0) (.load 4 (.var 0) (.let1 .id (.var 0) (.group [(.let2 (.add .w64) (.var 20)
-  (.imm 1) (.jump 2 [(.var 1), (.var 0)]))] (.let2 (.cmp .ugt .w64) (.var 0) (.var 20) (.jnz (.var
-  0) (.jump 0 [(.var 1)]) (.jump 0 [(.var 21)]))))))))))))) (.jump 0 []))))))))))) (.jump 0 []))))]
-  (.jump 0 [(.var 1), (.var 0)])))))))))))))))))))) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var
-  22) (.jnz (.var 0) (.group [(.let2 (.add .w64) (.var 2) (.imm 1) (.jump 1 [(.var 1), (.var 0)]))]
-  (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64) (.var 20) (.var 0) (.load 4 (.var 0)
-  (.let2 (.cmp .ne .w32) (.var 0) (.imm 4294967295) (.jnz (.var 0) (.let2 (.mul .w64) (.var 6)
-  (.imm 4) (.let2 (.add .w64) (.var 24) (.var 0) (.let2 (.mul .w64) (.var 7) (.imm 4) (.let2 (.add
-  .w64) (.var 26) (.var 0) (.load 4 (.var 0) (.store 4 (.var 0) (.var 3) (.let2 (.add .w64) (.var
-  11) (.imm 1) (.jump 0 [(.var 0)])))))))) (.jump 0 [(.var 6)]))))))) (.let2 (.add .w64) (.var 27)
-  (.imm 72) (.load 8 (.var 0) (.group [(.let2 (.add .w64) (.var 29) (.imm 272) (.store 8 (.imm 0)
-  (.var 0) (.let2 (.add .w64) (.var 30) (.imm 280) (.store 8 (.imm 0) (.var 0) (.let2 (.add .w64)
-  (.var 31) (.imm 192) (.store 8 (.var 7) (.var 0) (.group [(.let2 (.add .w64) (.var 32) (.imm 352)
-  (.load 8 (.var 0) (.let2 (.sub .w64) (.var 30) (.var 9) (.let2 (.add .w64) (.var 1) (.var 0)
-  (.let2 (.add .w64) (.var 36) (.imm 352) (.store 8 (.var 1) (.var 0) (.let2 (.add .w64) (.var 37)
-  (.imm 344) (.load 8 (.var 0) (.let2 (.add .w64) (.var 0) (.var 14) (.let2 (.add .w64) (.var 40)
-  (.imm 344) (.store 8 (.var 1) (.var 0) (.ret [(.var 26)]))))))))))))] (.let2 (.cmp .ugt .w64)
-  (.var 7) (.imm 2) (.jnz (.var 0) (.let2 (.sub .w64) (.var 8) (.imm 1) (.group [(.let2 (.cmp .ult
-  .w64) (.var 1) (.var 0) (.jnz (.var 0) (.let2 (.mul .w64) (.var 2) (.imm 4) (.let2 (.add .w64)
-  (.var 30) (.var 0) (.load 4 (.var 0) (.let2 (.mul .w64) (.var 5) (.imm 4) (.let2 (.add .w64)
-  (.var 33) (.var 0) (.let2 (.mul .w64) (.var 6) (.imm 4) (.let2 (.add .w64) (.var 35) (.var 0)
-  (.load 4 (.var 0) (.store 4 (.var 0) (.var 3) (.let2 (.mul .w64) (.var 9) (.imm 4) (.let2 (.add
-  .w64) (.var 38) (.var 0) (.store 4 (.var 7) (.var 0) (.let2 (.add .w64) (.var 12) (.imm 1) (.let2
-  (.sub .w64) (.var 12) (.imm 1) (.jump 0 [(.var 1), (.var 0)]))))))))))))))) (.group [(.let2 (.cmp
-  .ult .w64) (.var 0) (.var 13) (.jnz (.var 0) (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add
-  .w64) (.var 32) (.var 0) (.load 4 (.var 0) (.let1 .id (.var 0) (.let1 (.sext .w32 .w64) (.imm 1)
-  (.let2 (.lshr .w64) (.var 1) (.var 0) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64)
-  (.var 36) (.var 0) (.load 4 (.var 0) (.let2 (.add .w64) (.var 10) (.imm 1) (.group [(.group
-  [(.let2 (.sub .w64) (.var 0) (.imm 1) (.group [(.let2 (.cmp .ult .w64) (.var 1) (.var 0) (.jnz
-  (.var 0) (.let2 (.mul .w64) (.var 2) (.imm 4) (.let2 (.add .w64) (.var 47) (.var 0) (.load 4
-  (.var 0) (.let2 (.mul .w64) (.var 5) (.imm 4) (.let2 (.add .w64) (.var 50) (.var 0) (.let2 (.mul
-  .w64) (.var 6) (.imm 4) (.let2 (.add .w64) (.var 52) (.var 0) (.load 4 (.var 0) (.store 4 (.var
-  0) (.var 3) (.let2 (.mul .w64) (.var 9) (.imm 4) (.let2 (.add .w64) (.var 55) (.var 0) (.store 4
-  (.var 7) (.var 0) (.let2 (.add .w64) (.var 12) (.imm 1) (.let2 (.sub .w64) (.var 12) (.imm 1)
-  (.jump 0 [(.var 1), (.var 0)]))))))))))))))) (.jump 3 [(.var 4)])))] (.jump 0 [(.var 13), (.var
-  0)])))] (.let2 (.cmp .ult .w64) (.var 0) (.var 25) (.jnz (.var 0) (.let2 (.mul .w64) (.var 1)
-  (.imm 4) (.let2 (.add .w64) (.var 44) (.var 0) (.load 4 (.var 0) (.let1 .id (.var 0) (.let1
-  (.sext .w32 .w64) (.imm 1) (.let2 (.lshr .w64) (.var 1) (.var 0) (.let2 (.mul .w64) (.var 0)
-  (.imm 4) (.let2 (.add .w64) (.var 48) (.var 0) (.load 4 (.var 0) (.let2 (.cmp .eq .w32) (.var 0)
-  (.var 12) (.jnz (.var 0) (.let2 (.add .w64) (.var 11) (.imm 1) (.jump 1 [(.var 0)])) (.jump 0
-  [])))))))))))) (.jump 0 []))))] (.jump 0 [(.var 0)])))))))))))) (.jump 2 [])))] (.jump 0 [(.imm
-  1)]))))] (.jump 0 [(.imm 1), (.var 0)]))) (.jump 0 []))))))))))] (.let2 (.add .w64) (.var 29)
-  (.imm 280) (.load 8 (.var 0) (.let2 (.cmp .ne .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.group
-  [(.let2 (.cmp .ult .w64) (.var 0) (.var 31) (.jnz (.var 0) (.let2 (.add .w64) (.var 5) (.var 1)
-  (.let1 (.trunc .w8) (.imm 0) (.store 1 (.var 0) (.var 1) (.let2 (.add .w64) (.var 3) (.imm 1)
-  (.jump 0 [(.var 0)]))))) (.jump 1 [])))] (.jump 0 [(.imm 0)])) (.let2 (.add .w64) (.var 32) (.imm
-  240) (.load 8 (.var 0) (.group [(.let2 (.add .w64) (.var 35) (.imm 272) (.load 8 (.var 0) (.let2
-  (.cmp .ult .w64) (.var 2) (.var 0) (.jnz (.var 0) (.let2 (.mul .w64) (.var 3) (.imm 4) (.let2
-  (.add .w64) (.var 5) (.var 0) (.load 4 (.var 0) (.group [(.let2 (.add .w64) (.var 6) (.imm 1)
-  (.jump 1 [(.var 0)]))] (.let1 .id (.var 0) (.let2 (.cmp .ult .w64) (.var 0) (.var 40) (.jnz (.var
-  0) (.let1 .id (.var 2) (.let2 (.add .w64) (.var 15) (.var 0) (.let1 (.trunc .w8) (.imm 0) (.store
-  1 (.var 0) (.var 1) (.jump 0 []))))) (.jump 0 [])))))))) (.jump 1 [])))))] (.jump 0 [(.imm
-  0)])))))))))))))] (.jump 0 [(.imm 1), (.imm 1)]))))] (.jump 0 [(.imm 1)]))))] (.jump 0 [(.imm
-  0)]))))))))] (.jump 0 [(.imm 0), (.imm 4294967295), (.imm 1)]))))))))))))))))] (.let2 (.add .w64)
-  (.var 4) (.imm 520) (.load 8 (.var 0) (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz (.var 0)
-  (.let2 (.add .w64) (.var 7) (.imm 336) (.load 8 (.var 0) (.let2 (.add .w64) (.var 0) (.imm 1)
-  (.let2 (.add .w64) (.var 10) (.imm 336) (.store 8 (.var 1) (.var 0) (.jump 0 [])))))) (.jump 0
-  []))))))))))
+  0) (.jump 0 []))))))))))) (.jump 0 []))))) (.jump 0 []))))))))))) (.group [(.jump 1 [])] (.let2
+  (.add .w64) (.var 47) (.imm 264) (.load 8 (.var 0) (.let2 (.cmp .ne .w64) (.var 0) (.imm 0) (.jnz
+  (.var 0) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var 7) (.jnz (.var 0) (.let2 (.mul .w64)
+  (.var 1) (.imm 4) (.let2 (.add .w64) (.var 45) (.var 0) (.load 4 (.var 0) (.let2 (.lshr .w32)
+  (.var 0) (.imm 1) (.group [(.let2 (.add .w64) (.var 5) (.imm 1) (.jump 1 [(.var 0)]))] (.let1 .id
+  (.var 0) (.let2 (.cmp .ult .w64) (.var 0) (.var 55) (.jnz (.var 0) (.let2 (.add .w64) (.var 58)
+  (.imm 88) (.load 8 (.var 0) (.let1 .id (.var 4) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add
+  .w64) (.var 2) (.var 0) (.load 4 (.var 0) (.let2 (.cmp .ne .w32) (.var 0) (.imm 4294967295) (.jnz
+  (.var 0) (.let1 .id (.var 9) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 57)
+  (.var 0) (.load 4 (.var 0) (.group [(.jump 1 [])] (.group [(.group [(.jump 2 [])] (.call 177
+  [(.var 69), (.var 14), (.imm 0), (.imm 1)] (.jnz (.var 0) (.let2 (.mul .w64) (.var 19) (.imm 4)
+  (.let2 (.add .w64) (.var 63) (.var 0) (.store 4 (.imm 4294967295) (.var 0) (.jump 0 [])))) (.jump
+  0 []))))] (.let1 .id (.var 0) (.let2 (.add .w64) (.var 70) (.imm 768) (.load 8 (.var 0) (.let2
+  (.cmp .uge .w64) (.var 2) (.var 0) (.jnz (.var 0) (.jump 0 []) (.let1 .id (.var 4) (.let2 (.add
+  .w64) (.var 74) (.imm 160) (.load 8 (.var 0) (.let2 (.cmp .uge .w64) (.var 2) (.var 0) (.jnz
+  (.var 0) (.jump 0 []) (.let2 (.add .w64) (.var 77) (.imm 856) (.load 8 (.var 0) (.let1 .id (.var
+  10) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 2) (.var 0) (.load 4 (.var 0)
+  (.let2 (.cmp .ugt .w32) (.var 0) (.imm 1) (.jnz (.var 0) (.jump 0 []) (.jump 1
+  []))))))))))))))))))))))))) (.jump 0 []))))))))) (.jump 0 []))))))))) (.jump 1 [])))] (.jump 0
+  [(.var 27)])) (.jump 0 []))))))))) (.jump 0 [])))))] (.let2 (.cmp .ult .w64) (.var 0) (.var 40)
+  (.jnz (.var 0) (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64) (.var 38) (.var 0) (.load
+  4 (.var 0) (.let2 (.lshr .w32) (.var 0) (.imm 1) (.let1 .id (.var 0) (.let2 (.mul .w64) (.var 0)
+  (.imm 4) (.let2 (.add .w64) (.var 41) (.var 0) (.load 4 (.var 0) (.let2 (.cmp .eq .w32) (.var 0)
+  (.var 21) (.jnz (.var 0) (.let2 (.mul .w64) (.var 10) (.imm 4) (.let2 (.add .w64) (.var 47) (.var
+  0) (.load 4 (.var 0) (.let2 (.lshr .w32) (.var 0) (.imm 1) (.let1 .id (.var 0) (.let2 (.mul .w64)
+  (.var 0) (.imm 4) (.let2 (.add .w64) (.var 48) (.var 0) (.load 4 (.var 0) (.let1 .id (.var 0)
+  (.group [(.let2 (.add .w64) (.var 20) (.imm 1) (.jump 2 [(.var 1), (.var 0)]))] (.let2 (.cmp .ugt
+  .w64) (.var 0) (.var 20) (.jnz (.var 0) (.jump 0 [(.var 1)]) (.jump 0 [(.var 21)])))))))))))))
+  (.jump 0 []))))))))))) (.jump 0 []))))] (.jump 0 [(.var 1), (.var 0)])))))))))))))))))))) (.group
+  [(.let2 (.cmp .ult .w64) (.var 0) (.var 22) (.jnz (.var 0) (.group [(.let2 (.add .w64) (.var 2)
+  (.imm 1) (.jump 1 [(.var 1), (.var 0)]))] (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64)
+  (.var 20) (.var 0) (.load 4 (.var 0) (.let2 (.cmp .ne .w32) (.var 0) (.imm 4294967295) (.jnz
+  (.var 0) (.let2 (.mul .w64) (.var 6) (.imm 4) (.let2 (.add .w64) (.var 24) (.var 0) (.let2 (.mul
+  .w64) (.var 7) (.imm 4) (.let2 (.add .w64) (.var 26) (.var 0) (.load 4 (.var 0) (.store 4 (.var
+  0) (.var 3) (.let2 (.add .w64) (.var 11) (.imm 1) (.jump 0 [(.var 0)])))))))) (.jump 0 [(.var
+  6)]))))))) (.let2 (.add .w64) (.var 27) (.imm 72) (.load 8 (.var 0) (.group [(.let2 (.add .w64)
+  (.var 29) (.imm 272) (.store 8 (.imm 0) (.var 0) (.let2 (.add .w64) (.var 30) (.imm 280) (.store
+  8 (.imm 0) (.var 0) (.let2 (.add .w64) (.var 31) (.imm 192) (.store 8 (.var 7) (.var 0) (.group
+  [(.let2 (.add .w64) (.var 32) (.imm 352) (.load 8 (.var 0) (.let2 (.sub .w64) (.var 30) (.var 9)
+  (.let2 (.add .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.var 36) (.imm 352) (.store 8 (.var 1)
+  (.var 0) (.let2 (.add .w64) (.var 37) (.imm 344) (.load 8 (.var 0) (.let2 (.add .w64) (.var 0)
+  (.var 14) (.let2 (.add .w64) (.var 40) (.imm 344) (.store 8 (.var 1) (.var 0) (.ret [(.var
+  26)]))))))))))))] (.let2 (.cmp .ugt .w64) (.var 7) (.imm 2) (.jnz (.var 0) (.let2 (.sub .w64)
+  (.var 8) (.imm 1) (.group [(.let2 (.cmp .ult .w64) (.var 1) (.var 0) (.jnz (.var 0) (.let2 (.mul
+  .w64) (.var 2) (.imm 4) (.let2 (.add .w64) (.var 30) (.var 0) (.load 4 (.var 0) (.let2 (.mul
+  .w64) (.var 5) (.imm 4) (.let2 (.add .w64) (.var 33) (.var 0) (.let2 (.mul .w64) (.var 6) (.imm
+  4) (.let2 (.add .w64) (.var 35) (.var 0) (.load 4 (.var 0) (.store 4 (.var 0) (.var 3) (.let2
+  (.mul .w64) (.var 9) (.imm 4) (.let2 (.add .w64) (.var 38) (.var 0) (.store 4 (.var 7) (.var 0)
+  (.let2 (.add .w64) (.var 12) (.imm 1) (.let2 (.sub .w64) (.var 12) (.imm 1) (.jump 0 [(.var 1),
+  (.var 0)]))))))))))))))) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var 13) (.jnz (.var 0)
+  (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64) (.var 32) (.var 0) (.load 4 (.var 0)
+  (.let1 .id (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2 (.lshr .w64) (.var 1) (.var 0)
+  (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 36) (.var 0) (.load 4 (.var 0)
+  (.let2 (.add .w64) (.var 10) (.imm 1) (.group [(.group [(.let2 (.sub .w64) (.var 0) (.imm 1)
+  (.group [(.let2 (.cmp .ult .w64) (.var 1) (.var 0) (.jnz (.var 0) (.let2 (.mul .w64) (.var 2)
+  (.imm 4) (.let2 (.add .w64) (.var 47) (.var 0) (.load 4 (.var 0) (.let2 (.mul .w64) (.var 5)
+  (.imm 4) (.let2 (.add .w64) (.var 50) (.var 0) (.let2 (.mul .w64) (.var 6) (.imm 4) (.let2 (.add
+  .w64) (.var 52) (.var 0) (.load 4 (.var 0) (.store 4 (.var 0) (.var 3) (.let2 (.mul .w64) (.var
+  9) (.imm 4) (.let2 (.add .w64) (.var 55) (.var 0) (.store 4 (.var 7) (.var 0) (.let2 (.add .w64)
+  (.var 12) (.imm 1) (.let2 (.sub .w64) (.var 12) (.imm 1) (.jump 0 [(.var 1), (.var
+  0)]))))))))))))))) (.jump 3 [(.var 4)])))] (.jump 0 [(.var 13), (.var 0)])))] (.let2 (.cmp .ult
+  .w64) (.var 0) (.var 25) (.jnz (.var 0) (.let2 (.mul .w64) (.var 1) (.imm 4) (.let2 (.add .w64)
+  (.var 44) (.var 0) (.load 4 (.var 0) (.let1 .id (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2
+  (.lshr .w64) (.var 1) (.var 0) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 48)
+  (.var 0) (.load 4 (.var 0) (.let2 (.cmp .eq .w32) (.var 0) (.var 12) (.jnz (.var 0) (.let2 (.add
+  .w64) (.var 11) (.imm 1) (.jump 1 [(.var 0)])) (.jump 0 [])))))))))))) (.jump 0 []))))] (.jump 0
+  [(.var 0)])))))))))))) (.jump 2 [])))] (.jump 0 [(.imm 1)]))))] (.jump 0 [(.imm 1), (.var 0)])))
+  (.jump 0 []))))))))))] (.let2 (.add .w64) (.var 29) (.imm 280) (.load 8 (.var 0) (.let2 (.cmp .ne
+  .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var 31) (.jnz
+  (.var 0) (.let2 (.add .w64) (.var 5) (.var 1) (.let1 (.trunc .w8) (.imm 0) (.store 1 (.var 0)
+  (.var 1) (.let2 (.add .w64) (.var 3) (.imm 1) (.jump 0 [(.var 0)]))))) (.jump 1 [])))] (.jump 0
+  [(.imm 0)])) (.let2 (.add .w64) (.var 32) (.imm 240) (.load 8 (.var 0) (.group [(.let2 (.add
+  .w64) (.var 35) (.imm 272) (.load 8 (.var 0) (.let2 (.cmp .ult .w64) (.var 2) (.var 0) (.jnz
+  (.var 0) (.let2 (.mul .w64) (.var 3) (.imm 4) (.let2 (.add .w64) (.var 5) (.var 0) (.load 4 (.var
+  0) (.group [(.let2 (.add .w64) (.var 6) (.imm 1) (.jump 1 [(.var 0)]))] (.let1 .id (.var 0)
+  (.let2 (.cmp .ult .w64) (.var 0) (.var 40) (.jnz (.var 0) (.let1 .id (.var 2) (.let2 (.add .w64)
+  (.var 15) (.var 0) (.let1 (.trunc .w8) (.imm 0) (.store 1 (.var 0) (.var 1) (.jump 0 [])))))
+  (.jump 0 [])))))))) (.jump 1 [])))))] (.jump 0 [(.imm 0)])))))))))))))] (.jump 0 [(.imm 1), (.imm
+  1)]))))] (.jump 0 [(.imm 1)]))))] (.jump 0 [(.imm 0)]))))))))] (.jump 0 [(.imm 0), (.imm
+  4294967295), (.imm 1)]))))))))))))))))] (.let2 (.add .w64) (.var 4) (.imm 520) (.load 8 (.var 0)
+  (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.let2 (.add .w64) (.var 7) (.imm 336)
+  (.load 8 (.var 0) (.let2 (.add .w64) (.var 0) (.imm 1) (.let2 (.add .w64) (.var 10) (.imm 336)
+  (.store 8 (.var 1) (.var 0) (.jump 0 [])))))) (.jump 0 []))))))))))
 
 theorem ok_180 : UTblOkAt kbRawMod kbSigs 0 180 (.leaf uf_180) :=
   utblOkAt_lift_kissat
@@ -146,7 +159,7 @@ theorem ok_180 : UTblOkAt kbRawMod kbSigs 0 180 (.leaf uf_180) :=
       Kissat.NvCdcl.mem_of_Minimize rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_eagerly_subsume_last_learned` (id 183, `Src.Learn[2]`). -/
-@[expose] def uf_183 : UFlat :=
+@[expose] noncomputable def uf_183 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 808) (.load 8 (.var 0) (.let2 (.add .w64) (.var 3) (.imm 136)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 5) (.imm 112) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 7) (.imm 936) (.load 8 (.var 0) (.let2 (.add .w64) (.var 9) (.imm 64) (.load 8 (.var 0)
@@ -237,7 +250,7 @@ theorem ok_183 : UTblOkAt kbRawMod kbSigs 0 183 (.leaf uf_183) :=
       Kissat.NvCdcl.mem_of_Learn rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_learn_clause` (id 184, `Src.Learn[3]`). -/
-@[expose] def uf_184 : UFlat :=
+@[expose] noncomputable def uf_184 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 136) (.load 8 (.var 0) (.let2 (.add .w64) (.var 3) (.imm 80)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 5) (.imm 64) (.load 8 (.var 0) (.let1 (.sext .w32
   .w64) (.imm 0) (.let2 (.mul .w64) (.var 0) (.imm 4) (.let2 (.add .w64) (.var 6) (.var 0) (.load 4
@@ -338,7 +351,7 @@ theorem ok_184 : UTblOkAt kbRawMod kbSigs 0 184 (.leaf uf_184) :=
       Kissat.NvCdcl.mem_of_Learn rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_analyze_reason_side_literals` (id 187, `Src.Analyze[2]`). -/
-@[expose] def uf_187 : UFlat :=
+@[expose] noncomputable def uf_187 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 520) (.load 8 (.var 0) (.let2 (.cmp .ne .w64) (.var 0) (.imm 0)
   (.jnz (.var 0) (.ret []) (.let2 (.add .w64) (.var 3) (.imm 776) (.load 8 (.var 0) (.let2 (.add
   .w64) (.var 5) (.imm 1144) (.load 8 (.var 0) (.group [(.let2 (.add .w64) (.var 8) (.imm 72)
@@ -449,7 +462,7 @@ theorem ok_187 : UTblOkAt kbRawMod kbSigs 0 187 (.leaf uf_187) :=
       Kissat.NvCdcl.mem_of_Analyze rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_schedule_backbone_candidates` (id 229, `Src.Backbone[0]`). -/
-@[expose] def uf_229 : UFlat :=
+@[expose] noncomputable def uf_229 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 776) (.load 8 (.var 0) (.let2 (.add .w64) (.var 2) (.imm 800)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 4) (.imm 64) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 6) (.imm 848) (.load 8 (.var 0) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var 9) (.jnz
@@ -500,7 +513,7 @@ theorem ok_229 : UTblOkAt kbRawMod kbSigs 0 229 (.leaf uf_229) :=
       Kissat.NvCdcl.mem_of_Backbone rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_keep_backbone_candidates` (id 230, `Src.Backbone[1]`). -/
-@[expose] def uf_230 : UFlat :=
+@[expose] noncomputable def uf_230 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 800) (.load 8 (.var 0) (.let2 (.add .w64) (.var 3) (.imm 848)
   (.load 8 (.var 0) (.group [(.let2 (.cmp .ult .w64) (.var 0) (.var 7) (.jnz (.var 0) (.let2 (.mul
   .w64) (.var 1) (.imm 4) (.let2 (.add .w64) (.var 5) (.var 0) (.load 4 (.var 0) (.let2 (.lshr
@@ -536,7 +549,7 @@ theorem ok_230 : UTblOkAt kbRawMod kbSigs 0 230 (.leaf uf_230) :=
       Kissat.NvCdcl.mem_of_Backbone rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_backbone_backtrack` (id 231, `Src.Backbone[2]`). -/
-@[expose] def uf_231 : UFlat :=
+@[expose] noncomputable def uf_231 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 96) (.load 8 (.var 0) (.let2 (.add .w64) (.var 4) (.imm 64)
   (.load 8 (.var 0) (.group [(.let2 (.add .w64) (.var 6) (.imm 144) (.load 8 (.var 0) (.let2 (.cmp
   .ugt .w64) (.var 0) (.var 7) (.jnz (.var 0) (.let2 (.add .w64) (.var 9) (.imm 144) (.load 8 (.var
@@ -554,7 +567,7 @@ theorem ok_231 : UTblOkAt kbRawMod kbSigs 0 231 (.leaf uf_231) :=
       Kissat.NvCdcl.mem_of_Backbone rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_backbone_propagate` (id 232, `Src.Backbone[3]`). -/
-@[expose] def uf_232 : UFlat :=
+@[expose] noncomputable def uf_232 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 776) (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2
   (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.var 6) (.imm 64) (.load 8 (.var 0) (.let2
   (.add .w64) (.var 8) (.imm 80) (.load 8 (.var 0) (.let2 (.add .w64) (.var 10) (.imm 88) (.load 8
@@ -610,7 +623,7 @@ theorem ok_232 : UTblOkAt kbRawMod kbSigs 0 232 (.leaf uf_232) :=
       Kissat.NvCdcl.mem_of_Backbone rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_backbone_round` (id 234, `Src.Backbone[5]`). -/
-@[expose] def uf_234 : UFlat :=
+@[expose] noncomputable def uf_234 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 144) (.load 8 (.var 0) (.let2 (.add .w64) (.var 4) (.imm 776)
   (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2
   (.add .w64) (.var 8) (.imm 64) (.load 8 (.var 0) (.let2 (.add .w64) (.var 10) (.imm 80) (.load 8

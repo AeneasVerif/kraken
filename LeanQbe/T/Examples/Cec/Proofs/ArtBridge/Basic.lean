@@ -605,11 +605,10 @@ private theorem cecWasmMem_sep_iff (vmCtx memBase memCap : BitVec 64)
     have hcomb : ((cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
         cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ emp) ⋆ R) m :=
       sep_iff.mpr ⟨ml, mr, hun, hdisj, hcells, hmr⟩
-    framecalc using hcomb
+    fperm hcomb
   · rintro ⟨memLen, hle, hcells⟩
     have hcomb : ((cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ emp) ⋆ R) m := by
-      framecalc using hcells
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ emp) ⋆ R) m := fperm% hcells
     rcases sep_iff.mp hcomb with ⟨ml, mr, hun, hdisj, hml, hmr⟩
     exact sep_iff.mpr ⟨ml, mr, hun, hdisj, ⟨memLen, hle, hml⟩, hmr⟩
 
@@ -630,7 +629,7 @@ private theorem bytesMem_to_arAigDescMem {p : BitVec 64} {bs : List UInt8}
   unfold arAigDescMem
   have h1 : (cell64 p a0 ⋆ cell64 (p + 8#64) a1) ml := by
     rw [array64_cons, array64_cons, array64_nil] at hu64
-    framecalc using hu64
+    fperm hu64
   have h2 : (cell (t := i32) (p + 16#64) b0 ⋆ cell (t := i32) (p + 20#64) b1 ⋆
       cell (t := i32) (p + 24#64) b2 ⋆ cell (t := i32) (p + 28#64) b3) mr := by
     have hb4 : BitVec.ofNat 64 i32.bytes = 4#64 := by decide
@@ -639,9 +638,9 @@ private theorem bytesMem_to_arAigDescMem {p : BitVec 64} {bs : List UInt8}
     have h24 : p + 20#64 + 4#64 = p + 24#64 := by rw [BitVec.add_assoc]; rfl
     have h28 : p + 24#64 + 4#64 = p + 28#64 := by rw [BitVec.add_assoc]; rfl
     rw [h20, h24, h28] at hu32
-    framecalc using hu32
+    fperm hu32
   have hcomb := sep_iff.mpr ⟨ml, mr, hun, hdisj, h1, h2⟩
-  framecalc using hcomb
+  fperm hcomb
 
 private theorem arAigDescMem_to_bytesMem {p aigPtr olitPtr : BitVec 64} {M I A O : BitVec 32}
     {m : Mem 64} (hm : arAigDescMem p aigPtr olitPtr M I A O m) :
@@ -654,7 +653,7 @@ private theorem arAigDescMem_to_bytesMem {p aigPtr olitPtr : BitVec 64} {M I A O
     unfold arAigDescMem at hm
     rw [array64_cons, array64_cons, array64_nil,
       array_cons, array_cons, array_cons, array_cons, array_nil, hb4, h20, h24, h28]
-    framecalc using hm
+    fperm hm
   rcases sep_iff.mp hsep with ⟨ml, mr, hun, hdisj, hl, hr⟩
   obtain ⟨bs1, hlen1, hbs1⟩ := array64_to_bytesMem p [aigPtr, olitPtr] hl
   obtain ⟨bs2, hlen2, hbs2⟩ := array_i32_to_bytesMem (p + 16#64) [M, I, A, O] hr
@@ -1005,10 +1004,10 @@ public theorem cec_run_hybrid_collapse_exit {s0 s' : CecCtxState} {b' : CecBufs}
         (bytesMem s'.work_base workBs' ⋆
           (bytesMem s'.prob_ptr probBs ⋆ bytesMem s'.hints_ptr hintsBs ⋆
             cecHybExtraMem hdPtr d s0.vm_ctx memBase memCap ⋆ R)) m' :=
-    cecArenaMem_collapse_toNat_frame hex'.1.1 (by framecalc using hm')
+    cecArenaMem_collapse_toNat_frame hex'.1.1 (fperm% hm')
   rw [hwb, hwe] at hwl
   rw [hwb, hpp, hhp] at hrm
-  exact hQ res workBs' m' hwl hdom hacc hsat (by framecalc using hrm)
+  exact hQ res workBs' m' hwl hdom hacc hsat (fperm% hrm)
 
 /-! ## 4. Shared Cut-Checker Heap Predicates & WP Step Combinators -/
 
@@ -1813,8 +1812,7 @@ public theorem art_cut_work_unpack
       B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m) :
     (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
       ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
-        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m := by
-  fperm h
+        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m := fperm% h
 
 public theorem art_cut_work_repack
     {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
@@ -1823,8 +1821,7 @@ public theorem art_cut_work_repack
       ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
         H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m) :
     (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
-      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m := by
-  fperm h
+      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m := fperm% h
 
 public theorem wp_art_cmp_ne20_jnz {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ret : BitVec 64} {k : Expr Val Cont [.bool]} {m : Mem 64}

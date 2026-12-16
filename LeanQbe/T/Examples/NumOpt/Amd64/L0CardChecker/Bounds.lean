@@ -96,8 +96,8 @@ run_cmd do
     LeanQbe.T.Examples.NumOpt.Src.L0CardChecker.bwenL0CardCheckerMod.inlinePlan l0c1InlPlan
   let flats : Array TFlatFn :=
     ((inlMod.fns.drop 18).map fun f => ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 28 then
-    throwError "NumOpt.Amd64.L0CardChecker.Bounds: expected 28 L0C1 functions, got {flats.size}"
+  if flats.size != 30 then
+    throwError "NumOpt.Amd64.L0CardChecker.Bounds: expected 30 L0C1 functions, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -125,7 +125,7 @@ run_cmd do
   let slices : Array (Nat × Nat) :=
     #[(0, 3), (3, 6), (6, 7), (7, 9), (9, 10), (10, 11),
       (11, 12), (12, 14), (14, 16), (16, 18), (18, 21), (21, 24),
-      (24, 26), (26, 28)]
+      (24, 28), (28, 30)]
   let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

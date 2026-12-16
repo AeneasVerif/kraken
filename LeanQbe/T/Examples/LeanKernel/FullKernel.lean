@@ -65,7 +65,7 @@ into a **strictly acyclic 5-stage DAG** (`Layer 1 -> Layer 1b -> Layer 2 -> Laye
 packaged into three verified ELF64 `.o` objects + unified 8-byte-aligned C ABI
 (`lk_full_kernel_abi.h`):
 1. **Object 1 (`lk_rt_core_env.o` = Layer 1 + Layer 1b)**:
-   - **Layer 1 (`lkFkRtLiveMod`, `460` X64 / `461` Arm64 SWAR fns, `0` externs, `0` `callInd`,
+   - **Layer 1 (`lkFkRtLiveMod`, `465` X64 / `466` Arm64 SWAR fns, `0` externs, `0` `callInd`,
      `maxBound ≤ 4096`)**: live reachable `C0MultiHeap` + `9` `bn_*` + `Runtime` + `Core` +
      `Env/{Decl,UpstreamEnv,Environment,C0pp1Prelude,WhnfLit,Quot}` + `TypeChecker/LocalCtx`.
      On AArch64, `c0_slab_{alloc,free}` are obtained via semantics-preserving `replacePopcnt64Fn`
@@ -206,6 +206,7 @@ extern \"C\" {
   void lk_env_init(LkEnv *env, u32 trust_level);
   void lk_env_destroy(LkRuntime *rt, LkEnv *env);
   void lk_env_attach_upstream(LkEnv *env, u64 kenv, u64 gen);
+  u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
   u64 lk_env_len(LkEnv *env);
   u64 lk_up_import_obj(LkRuntime *rt, u64 foreign_o);
   u32 lk_env_add_decl(LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 check,
@@ -302,15 +303,12 @@ extern \"C\" u32 lk_fk_ind_err_to_ad_err(u32 ind_err) {
 }
 
 extern \"C\" void lk_fk_sync_ctx_env(LkTcState *st, LkEnv *env) {
-  if (st->env != env) {
+  u64 cur_ver = ((u64)env != 0ULL)
+    ? (env->version ^ (((u64)env) * 0x9E3779B97F4A7C15ULL)) : 0ULL;
+  if (st->env != env || cur_ver != st->env_ver) {
     lk_tc_state_clear_caches(st);
     st->env = env;
-    st->env_ver = ((u64)env != 0ULL) ? env->version : 0ULL;
-    return;
-  }
-  if ((u64)env != 0ULL && st->env_ver != env->version) {
-    lk_tc_state_clear_caches(st);
-    st->env_ver = env->version;
+    st->env_ver = cur_ver;
   }
 }
 
@@ -1821,18 +1819,18 @@ all top-level `lk_fk_*` C ABI entrypoints (`indBudget := 278528`, `maxBound ≤ 
   lkFkAdLayerExterns.map Extern.name ++
   lkFkShimL1Seeds
 
-/-- Materialized literal list of the `460` live reachable Layer 1 symbol names (evaluated once at
+/-- Materialized literal list of the `465` live reachable Layer 1 symbol names (evaluated once at
 elaboration time so `lkFkRtLive_fns` filters solely by `Fn.name` with zero PHOAS `callees`
 reduction in the kernel). -/
 @[expose] def lkFkRtLiveNames : List String :=
   by_elab
     return Lean.toExpr ((filterReachableFns lkFkRtLiveSeeds lkFkRtCoreEnv_fns).map Fn.name)
 
-/-- Exact live reachable Layer 1 closure (`460` fns on x86-64, `0` externs, `0` `callInd`). -/
+/-- Exact live reachable Layer 1 closure (`465` fns on x86-64, `0` externs, `0` `callInd`). -/
 @[expose] def lkFkRtLive_fns : List Fn :=
   lkFkRtCoreEnv_fns.filter fun f => lkFkRtLiveNames.contains f.name
 
-/-- Exact live reachable Layer 1 closure for AArch64 (`461` fns, verified SWAR `popcnt64`). -/
+/-- Exact live reachable Layer 1 closure for AArch64 (`466` fns, verified SWAR `popcnt64`). -/
 @[expose] def lkFkRtLiveSwar_fns : List Fn :=
   lk_popcnt64_swar ::
   lkFkRtLive_fns.map fun f =>
@@ -1851,7 +1849,7 @@ reduction in the kernel). -/
 @[expose] def lkFkObj3_fns : List Fn :=
   lkFkIndLayer_fns ++ lkFkAdLayer_fns
 
-/-- Complete live unified full Lean 4.38.0 kernel module (x86-64, `771` live fns, `0` externs). -/
+/-- Complete live unified full Lean 4.38.0 kernel module (x86-64, `776` live fns, `0` externs). -/
 @[expose] def lkFullKernelMod : LeanQbe.T.Module :=
   { fns := lkFkRtLive_fns ++ lkFkAccHook_fns ++ lkFkTcEngine_fns ++ lkFkObj3_fns
     externs := []
@@ -1991,13 +1989,13 @@ ELF64 objects (fixes P1-2 alignment UB and exports all `lkFkShimL1Seeds` prototy
 
 end
 
-#guard lkFkRtLive_fns.length == 460
-#guard lkFkRtLiveSwar_fns.length == 461
+#guard lkFkRtLive_fns.length == 465
+#guard lkFkRtLiveSwar_fns.length == 466
 #guard lkFkAccHook_fns.length == 13
 #guard lkFkTcEngine_fns.length == 135
 #guard lkFkIndLayer_fns.length == 106
 #guard lkFkAdLayer_fns.length == 57
-#guard lkFullKernelMod.fns.length == 771
+#guard lkFullKernelMod.fns.length == 776
 #guard lkFkRtLiveMod.checkAcyclicTrie == true
 #guard lkFkRtLiveSwarMod.checkAcyclicTrie == true
 #guard lkFkAccHookMod.checkAcyclicTrie == true
@@ -2056,7 +2054,7 @@ theorem lkFkRtCoreEnv_fns_wf : ∀ f ∈ lkFkRtCoreEnv_fns, f.Wf := by
     Core.Expr.lkExprMod, Core.Level.lkLevelMod, Core.Name.lkNameMod,
     Runtime.MpzBridge.lkMpzBridgeMod, List.mem_append, or_assoc] at hf
   rcases hf with
-    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact Runtime.LeanObj.lkLeanObjMod_wf f (by simp [Runtime.LeanObj.lkLeanObjMod, h])
   · exact lkMpzLimbPrims_wf f h
   · exact Runtime.LeanObj.lkObj_fns_wf f h
@@ -2072,6 +2070,7 @@ theorem lkFkRtCoreEnv_fns_wf : ∀ f ∈ lkFkRtCoreEnv_fns, f.Wf := by
   · exact Env.Decl.lkDecl_fns_wf f h
   · exact Env.UpstreamEnv.lkUpstreamEnv_fns_wf f h
   · exact Env.Environment.lkEnv_fns_wf f h
+  · exact Env.Environment.lkEnvRt_fns_wf f h
   · exact lkWhnfCore_fns_wf f h
   · exact lkC0pp1Util_fns_wf f h
   · exact lkRbMap_fns_wf f h

@@ -111,13 +111,10 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 @[scoped grind =] theorem hValEnv_empty_apply (x : Nat) : HValEnv.empty x = none := rfl
 
 @[scoped grind =] theorem hValEnv_set_self (ρ : HValEnv) (x : Nat) (ty : LcTy) (w : Word) :
-    (ρ.set x ty w) x = some (ty, w) := by
-  simp [HValEnv.set]
+    (ρ.set x ty w) x = some (ty, w) := ite_eq_left rfl
 
 @[scoped grind =] theorem hValEnv_set_ne (ρ : HValEnv) {x y : Nat} (hne : y ≠ x)
-    (ty : LcTy) (w : Word) :
-    (ρ.set x ty w) y = ρ y := by
-  simp [HValEnv.set, hne]
+    (ty : LcTy) (w : Word) : (ρ.set x ty w) y = ρ y := ite_eq_right hne
 
 /-- Bind parameters left-to-right (matching `LCtx.bindAll`). -/
 @[expose] def HValEnv.bindAll (ρ : HValEnv) : List LcParam → List Word → HValEnv
@@ -172,7 +169,8 @@ abbrev HValEnv : Type := Nat → Option (LcTy × Word)
 
 @[scoped grind =] theorem hValEnv_getBV64?_eq (ρ : HValEnv) (x : Nat) :
     ρ.getBV64? x = (ρ x).bind (fun p => p.2.toBV64?) := by
-  cases h : ρ x <;> simp [HValEnv.getBV64?, HValEnv.evalArgOwn, h]
+  dsimp only [HValEnv.getBV64?, HValEnv.evalArgOwn]
+  cases ρ x <;> rfl
 
 /-- Look up `(ty, addr64)` for variable `x`. -/
 @[expose] def HValEnv.getTypedBV64? (ρ : HValEnv) (x : Nat) : Option (LcTy × BitVec 64) :=
@@ -257,13 +255,10 @@ abbrev HJEnv : Type := Nat → List Word → HState → Prop
     HJEnv.empty j as σ = False := rfl
 
 @[scoped grind =] theorem hJEnv_set_self (J : HJEnv) (j : Nat) (Jj : List Word → HState → Prop) :
-    (J.set j Jj) j = Jj := by
-  simp [HJEnv.set]
+    (J.set j Jj) j = Jj := ite_eq_left rfl
 
 @[scoped grind =] theorem hJEnv_set_ne (J : HJEnv) {j i : Nat} (hne : i ≠ j)
-    (Jj : List Word → HState → Prop) :
-    (J.set j Jj) i = J i := by
-  simp [HJEnv.set, hne]
+    (Jj : List Word → HState → Prop) : (J.set j Jj) i = J i := ite_eq_right hne
 
 /-- Pointwise refinement order on Tier-H specs, call environments, and join environments. -/
 @[expose] def HSpec.le (S₁ S₂ : HSpec) : Prop :=
@@ -364,23 +359,24 @@ theorem HJEnv.le_set {J₁ J₂ : HJEnv} (hJ : HJEnv.le J₁ J₂) (j : Nat)
   intro i as σ h
   dsimp only [HJEnv.set] at h ⊢
   by_cases heq : i = j
-  · simp [heq] at h ⊢; exact h
-  · simp [heq] at h ⊢; exact hJ i as σ h
+  · rw [ite_eq_left heq] at h ⊢; exact h
+  · rw [ite_eq_right heq] at h ⊢; exact hJ i as σ h
 
 theorem HDecN_mono {x : BitVec 64} {ty : LcTy} {chk : Bool} {K₁ K₂ : HState → Prop}
     (hK : ∀ σ, K₁ σ → K₂ σ) :
     ∀ n σ, HDecN x ty chk n K₁ σ → HDecN x ty chk n K₂ σ
-  | 0, _, h => hK _ h
-  | n + 1, _, ⟨hpre, hcont⟩ =>
-    ⟨hpre, fun σ' hrel => HDecN_mono hK n σ' (hcont σ' hrel)⟩
+  | 0 => fun _ h => hK _ h
+  | n + 1 => fun _ h => ⟨h.1, fun σ' hrel => HDecN_mono hK n σ' (h.2 σ' hrel)⟩
 
 theorem HResetRelease_mono {addr : BitVec 64} {n : Nat} {K₁ K₂ : HPost}
     (hK : ∀ r σ, K₁ r σ → K₂ r σ) :
     ∀ k σ, HResetRelease addr n K₁ k σ → HResetRelease addr n K₂ k σ
-  | 0, _, h => hK _ _ h
-  | k + 1, _, ⟨idx, hidx, ha, hlt, hdec⟩ =>
-    ⟨idx, hidx, ha, hlt, HDecN_mono (fun _ ⟨idx2, hidx2, ha2, hrec⟩ =>
-      ⟨idx2, hidx2, ha2, HResetRelease_mono hK k _ hrec⟩) 1 _ hdec⟩
+  | 0 => fun _ h => hK _ _ h
+  | k + 1 => fun _ h =>
+    h.elim fun idx h1 => h1.elim fun hidx h2 =>
+      ⟨idx, hidx, h2.1, h2.2.1, HDecN_mono (fun _ h3 =>
+        h3.elim fun idx2 h4 => h4.elim fun hidx2 h5 =>
+          ⟨idx2, hidx2, h5.1, HResetRelease_mono hK k _ h5.2⟩) 1 _ h2.2.2⟩
 
 end LeanQbe.T.LeanLCNF.Sem
 

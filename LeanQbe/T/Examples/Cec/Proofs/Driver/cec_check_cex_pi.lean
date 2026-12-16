@@ -167,7 +167,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                   hOrigInv, hOutInv, hl2nLen, hpiLen, ?_, ?_⟩
                 · dsimp only [Arg.val]
                   rw [hgoalEq, cecCtxMem_eq_At, ← toCecCtx_set_hints_pos]
-                  framecalc
+                  fperm
                 · rintro ok2 l2n' m3 hl2n' hm3 hNonEq
                   dsimp only [Arg.val] at hm3
                   have hm3' : (cecCtxMem cxPtr s2 ⋆ array64 s2.orig_aig origW ⋆

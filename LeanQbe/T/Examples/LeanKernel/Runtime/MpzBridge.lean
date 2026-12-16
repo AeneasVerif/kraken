@@ -25,7 +25,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 /-!
 # Direct Raw-Limb `LkMpz` Arbitrary-Precision `Nat` Runtime (`MpzBridge.lean`)
 
-100% upstream-faithful `lean.h` (v4.37.0) `LkMpz` (`m_tag = 250`, 24B LP64 layout:
+100% upstream-faithful `lean.h` (v4.38.0 @ `6cb9bf8b09`) `LkMpz` (`m_tag = 250`, 24B LP64 layout:
 `{ LkObj m_header; i32 mp_alloc; i32 mp_size; u64 *mp_d; }`) arbitrary-precision `Nat`
 operations executing directly over `LkMpz::mp_d` and `rt->mh` (`C0MultiHeap`) with **0**
 `BiPool` / `LeanNat` handle round-trips and **0** redundant limb copies, preserving the exact
@@ -165,6 +165,9 @@ u64 lk_nat_to_u64_sat(u64 o) {
     return o >> 1ULL;
   }
   LkMpz *z = (LkMpz *)o;
+  if (z->mp_size == 0) {
+    return 0ULL;
+  }
   if (z->mp_size == 1) {
     return z->mp_d[0ULL];
   }
@@ -183,7 +186,7 @@ u64 lk_nat_to_u64_mod(u64 a) {
   return z->mp_d[0ULL];
 }
 
-/* Matches upstream `lean_nat_size_in_bytes` (`object.cpp:1711-1738`): `8` bytes for scalars,
+/* Matches upstream `lean_nat_size_in_bytes` (`object.cpp:1741-1745`): `8` bytes for scalars,
    `|mp_size| * 8` bytes for `LkMpz` (needed by `g_nat_max_size = 128 MB` checks). */
 u64 lk_nat_size_in_bytes(u64 a) {
   if ((a & LK_SCALAR_MASK) != 0ULL) {

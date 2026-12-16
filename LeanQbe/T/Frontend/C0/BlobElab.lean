@@ -9,6 +9,8 @@ public import LeanQbe.T.WP
 import LeanQbe.T.RodataLemmas
 public meta import Lean.Elab.Command
 public meta import Lean.Elab.Eval
+public meta import Lean.Compiler.LCNF.PhaseExt
+public meta import Lean.Compiler.LCNF.AuxDeclCache
 
 /-!
 # Large Read-Only Constant Data Blobs (`c0_rodata_blob!`)
@@ -547,6 +549,16 @@ private meta def parseHexToByteArray (s : String) : Except String ByteArray := d
     ba := ba.push (UInt8.ofNat ((hi <<< 4) ||| lo))
   pure ba
 
+private meta def snapshotLcnfState : CoreM (
+    Lean.Compiler.LCNF.DeclExtState .pure ×
+    Lean.Compiler.LCNF.DeclExtState .pure ×
+    (List Lean.Compiler.LCNF.AuxDeclCacheKey ×
+      PersistentHashMap Lean.Compiler.LCNF.AuxDeclCacheKey Name)) := do
+  let env ← getEnv
+  return (Lean.Compiler.LCNF.baseExt.getState env,
+    Lean.Compiler.LCNF.monoExt.getState env,
+    Lean.Compiler.LCNF.auxDeclCacheExt.toEnvExtension.getState env)
+
 private meta def elabBlobCmdStr (src : String) : Elab.Command.CommandElabM Unit := do
   match Parser.runParserCategory (← getEnv) `command src "<c0_rodata_blob!>" with
   | .ok stx => Elab.Command.elabCommand stx
@@ -737,7 +749,13 @@ meta unsafe def elabC0RodataBlob : Elab.Command.CommandElab := fun stx => do
   }
   Elab.Command.liftCoreM do
     addDecl hexDecl (forceExpose := false)
-    compileDecl hexDecl
+    withOptions (Elab.async.set · false) do
+      let (baseBefore, monoBefore, auxBefore) ← snapshotLcnfState
+      compileDecl hexDecl
+      modifyEnv fun env =>
+        let env := Lean.Compiler.LCNF.baseExt.setState env baseBefore
+        let env := Lean.Compiler.LCNF.monoExt.setState env monoBefore
+        Lean.Compiler.LCNF.auxDeclCacheExt.toEnvExtension.setState env auxBefore
     enableRealizationsForConst hexName
   let readExpr :=
     if elemBytes == 1 then s!"LeanQbe.T.Frontend.C0.bytesReadU8 {nm}.bytes i"

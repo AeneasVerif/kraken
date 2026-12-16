@@ -87,7 +87,7 @@ public theorem cec_art_map_cut_wp (Γ : Env)
               tactic =>
                 refine ⟨s, n2l.set 0 0#32, l2n.set 0 0#32, Nat.zero_le _, rfl, hstr,
                   cutMapInv_init_zero hnew1 hnewLe hcapLt hclr hl2nLen, ?_⟩
-                framecalc)
+                rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s)
           (fun J (nv, k, _ok, _nd, ()) ml ⟨sL, n2lL, l2nL, hkLe, hsEq, hstrL, hcmL, hml⟩ ih => by
             have hclearExit : ∀ (sE : CecCtxState) (mE : Mem 64),
                 sE = { s with hints_pos := sE.hints_pos } →
@@ -192,7 +192,7 @@ public theorem cec_art_map_cut_wp (Γ : Env)
                                       cutMapInv_insert hcmL hnvLt hcapLt hndPos hndLt hndNone
                                   refine ⟨s1, n2lL.set nd.toNat nv, l2nL.set nv.toNat nd,
                                     hk1 ▸ Nat.succ_le_of_lt hkLt, hs1Eq, hstr1, hcmNext, ?_⟩
-                                  framecalc
+                                  rename_i hm_s; (iterate 2 fold_pk at hm_s); fperm hm_s
                     · simp only [hrem, ↓reduceIte]
                       sym =>
                         fsteps

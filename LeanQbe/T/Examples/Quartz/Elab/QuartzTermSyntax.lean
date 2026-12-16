@@ -24,6 +24,9 @@ Defines the `qterm` / `qpat` / `qletPat` / `qcallArg` / `qbvWidth` syntax catego
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
 
 public section
 
@@ -238,312 +241,300 @@ public def parenthesizeQuartzTerm : PrettyPrinter.Parenthesizer := do
   PrettyPrinter.Parenthesizer.addPrecCheck Parser.maxPrec
   modify fun st => { st with contPrec := some (Parser.maxPrec - 1) }
 
-private def ppQuartzEnabled : DelabM Bool := do
-  if ← getPPOption getPPExplicit then return false
-  return (← getOptions).getBool `pp.quartz true
+private abbrev QDelabRec := UInt8 → DelabM (TSyntax `qterm)
 
-private def mkQSpliceIdent (id : Ident) : TSyntax `qterm :=
-  ⟨Syntax.node .none ``qSpliceIdent #[mkAtom "$", id]⟩
+@[noinline] private def qNs : Name := `LeanQbe.T.Examples.Quartz
+@[noinline] private def qElabNs : Name := Name.str qNs "Elab"
+@[noinline] private def qElabName (s : String) : Name := Name.str qElabNs s
+@[noinline] private def qName (a b : String) : Name := Name.str (Name.str qNs a) b
+@[noinline] private def isQApp (e : Expr) (a b : String) (n : Nat) : Bool :=
+  e.isAppOfArity (qName a b) n
+@[noinline] private def isQAppFn (e : Expr) (a b : String) : Bool :=
+  e.isAppOf (qName a b)
 
-private def mkQSpliceTerm (t : Term) : TSyntax `qterm :=
-  ⟨Syntax.node .none ``qSpliceTerm #[mkAtom "$", mkAtom "(", t, mkAtom ")"]⟩
+@[noinline] private def qKindTag (k : SyntaxNodeKind) : String :=
+  match k with | .str p s => if p == qElabNs then s else "" | _ => ""
 
-private def mkQSpliceCall (f : Term) (args : Array (TSyntax `qcallArg)) : TSyntax `qterm :=
-  let argsNode := mkNullNode (mkSepArray (args.map (·.raw)) (mkAtom ","))
-  ⟨Syntax.node .none ``qCallExpr
-    #[(mkQSpliceTerm f).raw, mkAtom "(", argsNode, mkAtom ")"]⟩
+@[noinline] private def hasTag (tags t : String) : Bool :=
+  !t.isEmpty && (tags.splitOn ("|" ++ t ++ "|")).length > 1
 
-private def qtermPrec (s : TSyntax `qterm) : Nat :=
-  match s.raw.getKind with
-  | ``qLet | ``qLetPat | ``qUseFn | ``qLetFn | ``qRetFn | ``qRetFnDyn
-  | ``qIte | ``qFun | ``qFunTyped | ``qMatch => 10
-  | ``qBoolOr => 30
-  | ``qBoolAnd => 35
-  | ``qEq | ``qNe | ``qLt | ``qLe | ``qGt | ``qGe
-  | ``qSlt | ``qSle | ``qSgt | ``qSge => 50
-  | ``qBitOr => 55
-  | ``qBitXor => 58
-  | ``qBitAnd => 60
-  | ``qAdd | ``qSub | ``qAppend => 65
-  | ``qMul => 70
-  | ``qShl | ``qShr | ``qSrs => 75
-  | ``qNeg | ``qBitNot | ``qBoolNot | ``qInl | ``qInr => 85
-  | ``qProjNum | ``qProjSci | ``qProjField | ``qSliceRange
-  | ``qIndexNum | ``qArrayUpdNum | ``qArrayUpd | ``qIndex | ``qCallExpr => 90
-  | _ => 1024
+@[noinline] private def splitQHead (e : Expr) (fo ho : String) : Option (String × Nat) :=
+  match e.getAppFn with
+  | .const (.str (.str p ns) s) _ =>
+    if p == qNs then
+      if ns == fo then some (s, 1) else if ns == ho then some (s, 0) else none
+    else none
+  | _ => none
 
-private def qParenIf (cond : Bool) (s : TSyntax `qterm) : DelabM (TSyntax `qterm) :=
-  if cond then `(qterm| ($s)) else pure s
+@[noinline] private def qHeadTag? (e : Expr) (ty : String) : Option String :=
+  match e.getAppFn with
+  | .const (.str (.str p ns) s) _ => if p == qNs && ns == ty then some s else none
+  | _ => none
 
-/-- Returns `true` if `s` ends in a trailing `let` binder that would capture a following `;`. -/
+@[noinline] private def strLit? (e : Expr) : Option String :=
+  match e with | .lit (.strVal s) => some s | _ => none
+
+@[noinline] private def mkQNode (kind : String) (args : Array Syntax) : Syntax :=
+  Syntax.node .none (qElabName kind) args
+@[noinline] private def mkQTerm (kind : String) (args : Array Syntax) : TSyntax `qterm :=
+  ⟨mkQNode kind args⟩
+@[noinline] private def mkQSep (xs : Array Syntax) (sep : String) : Syntax :=
+  mkNullNode (mkSepArray xs (mkAtom sep))
+@[noinline] private def mkQUnitStx : TSyntax `qterm := mkQTerm "qUnit" #[mkAtom "(", mkAtom ")"]
+@[noinline] private def mkQBoolStx (b : Bool) : TSyntax `qterm :=
+  if b then mkQTerm "qTrue" #[mkAtom "true"] else mkQTerm "qFalse" #[mkAtom "false"]
+@[noinline] private def mkQSpliceIdent (id : Ident) : TSyntax `qterm :=
+  mkQTerm "qSpliceIdent" #[mkAtom "$", id]
+@[noinline] private def mkQSpliceTerm (t : Term) : TSyntax `qterm :=
+  mkQTerm "qSpliceTerm" #[mkAtom "$", mkAtom "(", t, mkAtom ")"]
+@[noinline] private def mkQCall1Stx (fStx : Term) (arg : TSyntax `qterm) : TSyntax `qterm :=
+  let ca := mkQNode "qCallArgQTerm" #[arg.raw]
+  let fnNode := if fStx.raw.isIdent then mkQNode "qIdent" #[fStx.raw] else (mkQSpliceTerm fStx).raw
+  mkQTerm "qCallExpr" #[fnNode, mkAtom "(", mkQSep #[ca] ",", mkAtom ")"]
+@[noinline] private def mkQBvWidthNum (w : Nat) : TSyntax `qbvWidth :=
+  ⟨mkQNode "qBvWidthNum" #[(Syntax.mkNumLit (toString w)).raw]⟩
+@[noinline] private def mkQBvLitStx (v : Nat) (wStx : TSyntax `qbvWidth) : TSyntax `qterm :=
+  mkQTerm "qBvLit" #[(Syntax.mkNumLit (toString v)).raw, mkAtom "#", wStx.raw]
+@[noinline] private def mkQPatBvStx (v : Nat) (wStx : TSyntax `qbvWidth) : TSyntax `qpat :=
+  ⟨mkQNode "qPatBv" #[(Syntax.mkNumLit (toString v)).raw, mkAtom "#", wStx.raw]⟩
+@[noinline] private def mkQBvSpliceTermStx (vStx : Term) (wStx : TSyntax `qbvWidth) :
+    TSyntax `qterm :=
+  let lhs := if vStx.raw.isIdent then mkQSpliceIdent ⟨vStx.raw⟩ else mkQSpliceTerm vStx
+  mkQTerm "qBvLitSplice" #[lhs.raw, mkAtom "#", wStx.raw]
+@[noinline] private def mkQPatBvSpliceStx (vStx : Term) (wStx : TSyntax `qbvWidth) :
+    TSyntax `qpat :=
+  let lhs : Syntax :=
+    if vStx.raw.isIdent then mkQNode "qPatSpliceIdent" #[mkAtom "$", vStx.raw]
+    else mkQNode "qPatSpliceTerm" #[mkAtom "$", mkAtom "(", vStx.raw, mkAtom ")"]
+  ⟨mkQNode "qPatBvSplice" #[lhs, mkAtom "#", wStx.raw]⟩
+@[noinline] private def mkQMatchArm (pats : Array (TSyntax `qpat)) (body : TSyntax `qterm) :
+    TSyntax `qmatchArm :=
+  ⟨mkQNode "qMatchArmStx" #[mkAtom "|", mkQSep (pats.map (·.raw)) "|", mkAtom "=>", body.raw]⟩
+@[noinline] private def mkQMatchStx (scrut : TSyntax `qterm) (arms : Array (TSyntax `qmatchArm)) :
+    TSyntax `qterm :=
+  mkQTerm "qMatch" #[mkAtom "match", scrut.raw, mkAtom "with", mkNullNode (arms.map (·.raw))]
+@[noinline] private def mkQStructStx (isLit : Bool) (baseOrTy : Syntax)
+    (assigns : Array (List String × TSyntax `qterm)) : TSyntax `qterm :=
+  let aNodes := assigns.map fun (fs, v) =>
+    let nm := fs.foldl (fun acc s => Name.str acc s) Name.anonymous
+    mkQNode "qFieldAssignStx" #[(mkIdent nm).raw, mkAtom ":=", v.raw]
+  let sep := mkQSep aNodes ","
+  if isLit then
+    mkQTerm "qStructLit" #[mkAtom "{", sep, mkNullNode #[mkAtom ":", baseOrTy], mkAtom "}"]
+  else mkQTerm "qStructUpd" #[mkAtom "{", baseOrTy, mkAtom "with", sep, mkAtom "}"]
+@[noinline] private def mkQIteStx (c t f : TSyntax `qterm) : TSyntax `qterm :=
+  mkQTerm "qIte" #[mkAtom "if", c.raw, mkAtom "then", t.raw, mkAtom "else", f.raw]
+@[noinline] private def mkQLetStx (xId : Ident) (rhs body : TSyntax `qterm) : TSyntax `qterm :=
+  mkQTerm "qLet" #[mkAtom "let", xId.raw, mkNullNode, mkAtom ":=", rhs.raw,
+    mkNullNode #[mkAtom ";"], body.raw]
+@[noinline] private def mkQResizeStx (signed : Bool) (mStx : Term) (a : TSyntax `qterm) :
+    TSyntax `qterm :=
+  let (kind, tok) := if signed then ("qSext", "sext") else ("qZext", "zext")
+  mkQTerm kind #[mkAtom tok, mkAtom "(", mStx.raw, mkAtom ",", a.raw, mkAtom ")"]
+@[noinline] private def mkQSliceFnStx (aRaw : TSyntax `qterm) (sStx lStx : Term) : TSyntax `qterm :=
+  mkQTerm "qSliceFn" #[mkAtom "slice", mkAtom "(", aRaw.raw, mkAtom ",", sStx.raw, mkAtom ",",
+    lStx.raw, mkAtom ")"]
+@[noinline] private def mkQMulFnStx (zStx : Term) (aRaw bRaw : TSyntax `qterm) : TSyntax `qterm :=
+  mkQTerm "qMulFn" #[mkAtom "mul", mkAtom "(", zStx.raw, mkAtom ",", aRaw.raw, mkAtom ",",
+    bRaw.raw, mkAtom ")"]
+@[noinline] private def mkQLetFnStx (fId xId : Ident) (faStx fbStx : Term)
+    (body contStx : TSyntax `qterm) : TSyntax `qterm :=
+  mkQTerm "qLetFn" #[mkAtom "let", mkAtom "fn", fId.raw, mkAtom "(", xId.raw,
+    mkAtom ":", faStx.raw, mkAtom ")", mkNullNode #[mkAtom ":", fbStx.raw],
+    mkAtom ":=", body.raw, mkNullNode #[mkAtom ";"], contStx.raw]
+@[noinline] private def mkQRetFnStx (s : String) (xId : Ident) (body : TSyntax `qterm) :
+    TSyntax `qterm :=
+  mkQTerm "qRetFn" #[mkAtom "fn", (mkIdent (Name.mkSimple s)).raw,
+    mkAtom "(", xId.raw, mkNullNode, mkAtom ")", mkNullNode, mkAtom ":=", body.raw]
+@[noinline] private def mkQRetFnDynStx (fnTerm : Term) (xId : Ident) (body : TSyntax `qterm) :
+    TSyntax `qterm :=
+  mkQTerm "qRetFnDyn" #[mkAtom "fn", mkAtom "$", mkAtom "(", fnTerm.raw, mkAtom ")",
+    mkAtom "(", xId.raw, mkNullNode, mkAtom ")", mkNullNode, mkAtom ":=", body.raw]
+
+@[noinline] private def qtermPrec (s : TSyntax `qterm) : Nat :=
+  let t := qKindTag s.raw.getKind
+  if hasTag "|qLet|qLetPat|qUseFn|qLetFn|qRetFn|qRetFnDyn|qIte|qFun|qFunTyped|qMatch|" t then 10
+  else if t == "qBoolOr" then 30
+  else if t == "qBoolAnd" then 35
+  else if hasTag "|qEq|qNe|qLt|qLe|qGt|qGe|qSlt|qSle|qSgt|qSge|" t then 50
+  else if t == "qBitOr" then 55
+  else if t == "qBitXor" then 58
+  else if t == "qBitAnd" then 60
+  else if hasTag "|qAdd|qSub|qAppend|" t then 65
+  else if t == "qMul" then 70
+  else if hasTag "|qShl|qShr|qSrs|" t then 75
+  else if hasTag "|qNeg|qBitNot|qBoolNot|qInl|qInr|" t then 85
+  else if hasTag
+    "|qProjNum|qProjSci|qProjField|qSliceRange|qIndexNum|qArrayUpdNum|qArrayUpd|qIndex|qCallExpr|"
+    t then 90
+  else 1024
+
+@[noinline] private def qParenIf (cond : Bool) (s : TSyntax `qterm) : TSyntax `qterm :=
+  if cond then mkQTerm "qParen" #[mkAtom "(", s.raw, mkAtom ")"] else s
+
+@[noinline] private def mkQPrefixStx (kind tok : String) (aRaw : TSyntax `qterm) : TSyntax `qterm :=
+  mkQTerm kind #[mkAtom tok, (qParenIf (qtermPrec aRaw < 85) aRaw).raw]
+
+@[noinline] private def mkQInfixStx (kind tok : String) (precL precR : Nat)
+    (strictL strictR : Bool) (aRaw bRaw : TSyntax `qterm) : TSyntax `qterm :=
+  let a := qParenIf (if strictL then qtermPrec aRaw ≤ precL else qtermPrec aRaw < precL) aRaw
+  let b := qParenIf (if strictR then qtermPrec bRaw ≤ precR else qtermPrec bRaw < precR) bRaw
+  mkQTerm kind #[a.raw, mkAtom tok, b.raw]
+
 private partial def endsWithLet (s : Syntax) : Bool :=
-  match s.getKind with
-  | ``qLet | ``qLetPat | ``qUseFn | ``qLetFn => true
-  | ``qIte => endsWithLet s[5]
-  | ``qMatch =>
-    let arms := s[3].getArgs
-    !arms.isEmpty && endsWithLet arms.back![3]
+  let t := qKindTag s.getKind
+  if hasTag "|qLet|qLetPat|qUseFn|qLetFn|" t then true
+  else if t == "qIte" then endsWithLet (s.getArg 5)
+  else if t == "qMatch" then
+    let arms := (s.getArg 3).getArgs
+    !arms.isEmpty && endsWithLet (arms.back!.getArg 3)
+  else false
+
+@[noinline] private def delabNatLit? (e : Expr) : Option Nat :=
+  if e.isAppOfArity ``OfNat.ofNat 3 then (e.getArg! 1).rawNatLit?
+  else e.rawNatLit?
+
+@[noinline] private def isZeroBitType (t : Expr) : Bool :=
+  isQApp t "QType" "unit" 0 || (isQApp t "QType" "bits" 1 && delabNatLit? (t.getArg! 0) == some 0)
+
+@[noinline] private def isZeroBitVec0 (e : Expr) : Bool :=
+  match splitQHead e "QExpr" "QFnExpr" with
+  | some ("tt", off) => e.getAppNumArgs == 1 + off
+  | some ("const", off) => e.getAppNumArgs == 3 + off && isZeroBitType (e.getArg! (1 + off))
   | _ => false
 
-private def delabNatLit? (e : Expr) : Option Nat :=
-  match_expr e with
-  | OfNat.ofNat _ n _ => n.rawNatLit?
-  | _ => e.rawNatLit?
+@[noinline] private def isBitsWidthOne (t : Expr) : Bool :=
+  isQApp t "QType" "bool" 0 || (isQApp t "QType" "bits" 1 && delabNatLit? (t.getArg! 0) == some 1)
 
-private def isZeroBitType (t : Expr) : Bool :=
-  match_expr t with
-  | QType.unit => true
-  | QType.bits n => delabNatLit? n == some 0
-  | _ => false
-
-private def isZeroBitVec0 (e : Expr) : Bool :=
-  match_expr e with
-  | QExpr.tt _ _ => true
-  | QFnExpr.tt _ => true
-  | QExpr.const _ _ t _ => isZeroBitType t
-  | QFnExpr.const _ t _ => isZeroBitType t
-  | _ => false
-
-private def delabRawQuartz : DelabM Term :=
-  withOptions (·.setBool `pp.quartz false) delab
-
-private def delabQBvWidthNum (w : Nat) : DelabM (TSyntax `qbvWidth) :=
-  `(qbvWidth| $(Syntax.mkNumLit (toString w)):num)
-
-private def isBitsWidthOne (t : Expr) : Bool :=
-  match_expr t with
-  | QType.bool => true
-  | QType.bits n => delabNatLit? n == some 1
-  | _ => false
-
-private def extractBitVecConst? (c : Expr) : Option (Nat × Nat) :=
-  match_expr c with
-  | BitVec.ofNat w v =>
-    match delabNatLit? w, delabNatLit? v with
+@[noinline] private def extractBitVecConst? (c : Expr) : Option (Nat × Nat) :=
+  let (wE?, vE?) : Option Expr × Option Expr :=
+    if c.isAppOfArity ``BitVec.ofNat 2 then (some (c.getArg! 0), some (c.getArg! 1))
+    else if c.isAppOfArity ``OfNat.ofNat 3 then
+      let ty := c.getArg! 0
+      if ty.isAppOfArity ``BitVec 1 then (some (ty.getArg! 0), some (c.getArg! 1))
+      else (none, none)
+    else (none, none)
+  match wE?, vE? with
+  | some wE, some vE =>
+    match delabNatLit? wE, delabNatLit? vE with
     | some wn, some vn => some (vn, wn)
     | _, _ => none
-  | OfNat.ofNat ty v _ =>
-    match_expr ty with
-    | BitVec w =>
-      match delabNatLit? w, delabNatLit? v with
-      | some wn, some vn => some (vn, wn)
-      | _, _ => none
-    | _ => none
-  | _ => none
+  | _, _ => none
 
 private def isSimpleIdentStr (s : String) : Bool :=
   !s.isEmpty && s != "_" &&
   match s.toList with
   | c :: cs =>
-    (c.isAlpha || c == '_') && cs.all (fun ch => ch.isAlphanum || ch == '_' || ch == '\'')
+    (c.isAlpha || c == '_') && cs.all fun ch => ch.isAlphanum || ch == '_' || ch == '\''
   | [] => false
 
 private partial def extractStructPathFields? (p : Expr) : Option (List String) :=
-  match_expr p with
-  | QPath.hole => some []
-  | QPath.struct _ _ fname inner _ =>
-    match fname with
-    | .lit (.strVal s) =>
-      if isSimpleIdentStr s then
-        (extractStructPathFields? inner).map (s :: ·)
-      else none
-    | _ => none
-  | _ => none
+  if isQApp p "QPath" "hole" 0 then some []
+  else if isQApp p "QPath" "struct" 5 then
+    match strLit? (p.getArg! 2) with
+    | some s =>
+      if isSimpleIdentStr s then (extractStructPathFields? (p.getArg! 3)).map (s :: ·) else none
+    | none => none
+  else none
 
-private def mkDottedIdent (parts : List String) : Ident :=
-  let nm := parts.foldl (fun acc s => Name.str acc s) Name.anonymous
-  mkIdent nm
-
-private def mkQBvWidthStx (t : Term) (e : Expr) : DelabM (TSyntax `qbvWidth) := do
-  if let some n := delabNatLit? e then
-    `(qbvWidth| $(Syntax.mkNumLit (toString n)):num)
-  else if t.raw.isIdent then
-    let id : Ident := ⟨t.raw⟩
-    `(qbvWidth| $id:ident)
-  else
-    `(qbvWidth| ($t:term))
-
-private def mkQBvLitFromWidth (v : Nat) (wStx : TSyntax `qbvWidth) : DelabM (TSyntax `qterm) :=
-  `(qterm| $(Syntax.mkNumLit (toString v)):num#$wStx:qbvWidth)
-
-private def mkQBvSpliceTermStx (vStx : Term) (wStx : TSyntax `qbvWidth) : TSyntax `qterm :=
-  let lhs := if vStx.raw.isIdent then mkQSpliceIdent ⟨vStx.raw⟩ else mkQSpliceTerm vStx
-  ⟨Syntax.node .none ``qBvLitSplice #[lhs.raw, mkAtom "#", wStx.raw]⟩
-
-private def mkQPatBvSpliceStx (vStx : Term) (wStx : TSyntax `qbvWidth) : TSyntax `qpat :=
-  let lhs : Syntax :=
-    if vStx.raw.isIdent then Syntax.node .none ``qPatSpliceIdent #[mkAtom "$", vStx.raw]
-    else Syntax.node .none ``qPatSpliceTerm #[mkAtom "$", mkAtom "(", vStx.raw, mkAtom ")"]
-  ⟨Syntax.node .none ``qPatBvSplice #[lhs, mkAtom "#", wStx.raw]⟩
-
-private def delabFallbackSplice (disableQuartzAtRoot : Bool) : DelabM (TSyntax `qterm) := do
-  let t ← if disableQuartzAtRoot then delabRawQuartz else delab
-  if t.raw.isIdent then
-    return mkQSpliceIdent ⟨t.raw⟩
-  else
-    return mkQSpliceTerm t
-
-private def delabBinderWithName (argIdx : Nat) (hintStr? : Option String)
-    (delabBody : DelabM (TSyntax `qterm)) : DelabM (Ident × TSyntax `qterm) :=
-  withNaryArg argIdx do
-    let e ← getExpr
-    let .lam nm _ _ _ := e | failure
-    let _ :=
-      let clean := nm.eraseMacroScopes
-      if clean.isAnonymous || clean == `_ then
-        match hintStr? with
-        | some s => if isSimpleIdentStr s then Name.mkSimple s else `x
-        | none => `x
-      else clean
-    withBindingBodyUnusedName fun stx => do
-      let body ← delabBody
-      return (⟨stx⟩, body)
-
-private def mkQPrefixStx (kind : Name) (tok : String) (aRaw : TSyntax `qterm) :
-    DelabM (TSyntax `qterm) := do
-  let a ← qParenIf (qtermPrec aRaw < 85) aRaw
-  return ⟨Syntax.node .none kind #[mkAtom tok, a.raw]⟩
-
-private def mkQInfixStx (kind : Name) (tok : String) (precL precR : Nat)
-    (strictL strictR : Bool) (aRaw bRaw : TSyntax `qterm) : DelabM (TSyntax `qterm) := do
-  let a ← qParenIf (if strictL then qtermPrec aRaw ≤ precL else qtermPrec aRaw < precL) aRaw
-  let b ← qParenIf (if strictR then qtermPrec bRaw ≤ precR else qtermPrec bRaw < precR) bRaw
-  return ⟨Syntax.node .none kind #[a.raw, mkAtom tok, b.raw]⟩
-
-private def mkQRetFnDynStx (fnTerm : Term) (xId : Ident) (body : TSyntax `qterm) : TSyntax `qterm :=
-  ⟨Syntax.node .none ``qRetFnDyn
-    #[mkAtom "fn", mkAtom "$", mkAtom "(", fnTerm.raw, mkAtom ")",
-      mkAtom "(", xId.raw, mkNullNode, mkAtom ")", mkNullNode, mkAtom ":=", body.raw]⟩
-
-private def isQuartzExprHead (e : Expr) : Bool :=
+@[noinline] private def isQuartzExprHead (e : Expr) : Bool :=
   match e.getAppFn with
-  | .const (.str p s) _ =>
-    if p == ``QExpr || p == ``QFnExpr then
-      s == "const" || s == "var" || s == "get" || s == "unop" || s == "binop" ||
-      s == "ite" || s == "call" || s == "tt" || s == "btrue" || s == "bfalse" || s == "zero"
-    else if p == ``QEExpr || p == ``QFnEExpr then
-      s == "ret" || s == "letE" || s == "bind" || s == "ite" || s == "case" || s == "upd"
-    else if p == ``QFns then s == "letFn" || s == "retFn"
-    else p == ``QFn && s == "mk"
+  | .const (.str (.str p ns) s) _ =>
+    if p != qNs then false
+    else if ns == "QExpr" || ns == "QFnExpr" then
+      hasTag "|const|var|get|unop|binop|ite|call|tt|btrue|bfalse|zero|" s
+    else if ns == "QEExpr" || ns == "QFnEExpr" then
+      hasTag "|ret|letE|bind|ite|case|upd|" s
+    else if ns == "QFns" then s == "letFn" || s == "retFn"
+    else ns == "QFn" && s == "mk"
   | _ => false
 
-/-- Check if `baseExpr` is `.const structTy (QType.default structTy')`. -/
-private def extractDefaultStructConst? (off : Nat) (baseExpr : Expr) : Option Expr :=
-  if off == 1 && baseExpr.isAppOfArity ``QExpr.const 4 then
-    let tE := baseExpr.getArg! 2
-    let cE := baseExpr.getArg! 3
-    if cE.isAppOfArity ``QType.default 1 then some tE else none
-  else if off == 0 && baseExpr.isAppOfArity ``QFnExpr.const 3 then
-    let tE := baseExpr.getArg! 1
-    let cE := baseExpr.getArg! 2
-    if cE.isAppOfArity ``QType.default 1 then some tE else none
+@[noinline] private def isQBinop (off : Nat) (e : Expr) : Bool :=
+  isQApp e (if off == 1 then "QExpr" else "QFnExpr") "binop" (7 + off)
+
+@[noinline] private def isQIte (off : Nat) (isExt : Bool) (e : Expr) : Bool :=
+  let ns := if isExt then (if off == 1 then "QEExpr" else "QFnEExpr")
+            else (if off == 1 then "QExpr" else "QFnExpr")
+  isQApp e ns "ite" (5 + off)
+
+@[noinline] private def isQUpd (off : Nat) (e : Expr) : Bool :=
+  isQApp e (if off == 1 then "QEExpr" else "QFnEExpr") "upd" (6 + off)
+
+@[noinline] private def isQBind (off : Nat) (e : Expr) : Bool :=
+  isQApp e (if off == 1 then "QEExpr" else "QFnEExpr") "bind" (6 + off)
+
+@[noinline] private def isQVarOf (off : Nat) (e : Expr) (fvarId : FVarId) : Bool :=
+  isQApp e (if off == 1 then "QExpr" else "QFnExpr") "var" (3 + off) &&
+    e.getArg! (2 + off) == Expr.fvar fvarId
+
+@[noinline] private def extractConstExpr? (off : Nat) (e : Expr) : Option Expr :=
+  if isQApp e (if off == 1 then "QExpr" else "QFnExpr") "const" (3 + off) then
+    some (e.getArg! (2 + off))
   else none
 
-/-- Extract the concrete field names of a `QType.struct` expression (for struct-literal folding). -/
-private partial def extractStructFieldNames? (structTy : Expr) : MetaM (Option (List String)) := do
-  let tyW ← whnf structTy
-  match_expr tyW with
-  | QType.struct _ fieldsExpr =>
-    let rec go (e : Expr) : MetaM (Option (List String)) := do
-      let e ← whnf e
-      match_expr e with
-      | List.nil _ => return some []
-      | List.cons _ hd tl =>
-        let hd ← whnf hd
-        match_expr hd with
-        | Prod.mk _ _ nmE _ =>
-          let nmE ← whnf nmE
-          let .lit (.strVal nm) := nmE | return none
-          let some rest ← go tl | return none
-          return some (nm :: rest)
-        | _ => return none
-      | _ => return none
-    go fieldsExpr
-  | _ => return none
+@[noinline] private def extractDefaultStructConst? (off : Nat) (e : Expr) : Option Expr :=
+  if isQApp e (if off == 1 then "QExpr" else "QFnExpr") "const" (3 + off) &&
+      isQApp (e.getArg! (2 + off)) "QType" "default" 1 then
+    some (e.getArg! (1 + off))
+  else none
 
-/-- Check whether `assigns` covers all fields of `structTy` with single-level unique field names. -/
-private def coversAllStructFields (structTy : Expr)
+@[noinline] private def isQArrayIdx (off : Nat) (idxExpr : Expr) : Bool :=
+  isQBinop off idxExpr &&
+    isQAppFn (idxExpr.getArg! (4 + off)) "QBinop" "mkPair" &&
+    isZeroBitVec0 (idxExpr.getArg! (6 + off))
+
+private partial def extractStructFieldsList? (e : Expr) : MetaM (Option (List String)) := do
+  let e ← whnf e
+  if e.isAppOfArity ``List.nil 1 then return some []
+  if e.isAppOfArity ``List.cons 3 then
+    let hd ← whnf (e.getArg! 1)
+    if hd.isAppOfArity ``Prod.mk 4 then
+      let nmE ← whnf (hd.getArg! 2)
+      let some nm := strLit? nmE | return none
+      let some rest ← extractStructFieldsList? (e.getArg! 2) | return none
+      return some (nm :: rest)
+  return none
+
+private def checkStructFieldsCovered (expected seen : List String) :
+    List (List String × TSyntax `qterm) → Bool
+  | [] => seen.length == expected.length
+  | ([f], _) :: rest =>
+    if seen.contains f || !expected.contains f then false
+    else checkStructFieldsCovered expected (f :: seen) rest
+  | _ => false
+
+@[noinline] private def coversAllStructFields (structTy : Expr)
     (assigns : Array (List String × TSyntax `qterm)) : MetaM Bool := do
-  let some expected ← extractStructFieldNames? structTy | return false
-  let mut seen : Std.HashSet String := {}
-  for (fields, _) in assigns do
-    match fields with
-    | [f] =>
-      if seen.contains f || !expected.contains f then return false
-      seen := seen.insert f
-    | _ => return false
-  return seen.size == expected.length
+  let tyW ← whnf structTy
+  if !isQApp tyW "QType" "struct" 2 then return false
+  let some expected ← extractStructFieldsList? (tyW.getArg! 1) | return false
+  return checkStructFieldsCovered expected [] assigns.toList
 
-/-- Build a `b"10??"` bitmask string from `(w, mask, val)` if valid (non-trivial mask,
-all don't-care bits in `val` are 0). -/
-private def formatBitMaskStr? (w mask val : Nat) : Option String :=
-  if w == 0 || mask == 0 || mask >= (1 <<< w) - 1 then none
-  else if (val &&& mask) != val then none
-  else
-    let chars := (List.range w).map fun idx =>
-      let bitPos := w - 1 - idx
-      let mBit := (mask >>> bitPos) &&& 1
-      let vBit := (val >>> bitPos) &&& 1
-      if mBit == 0 then '?'
-      else if vBit == 1 then '1'
+private def mkMaskChars (mask val : Nat) : Nat → List Char → List Char
+  | 0, acc => acc
+  | n + 1, acc =>
+    let ch :=
+      if ((mask >>> n) &&& 1) == 0 then '?'
+      else if ((val >>> n) &&& 1) == 1 then '1'
       else '0'
-    some (String.ofList chars)
+    mkMaskChars mask val n (ch :: acc)
 
-private inductive DelabMatchPat where
-  | exactLit (v w : Nat)
-  | exactParam (wArgPath : Bool) -- delaborated directly via `delabMatchPatAt`
-  | mask (str : String)
+@[noinline] private def formatBitMaskStr? (w mask val : Nat) : Option String :=
+  if w == 0 || mask == 0 || mask >= (1 <<< w) - 1 || (val &&& mask) != val then none
+  else some (String.ofList (mkMaskChars mask val w []).reverse)
 
-/-- Test whether `e` is `QExpr.binop` / `QFnExpr.binop` with matching `off`. -/
-private def isQBinop (off : Nat) (e : Expr) : Bool :=
-  (off == 1 && e.isAppOfArity ``QExpr.binop 8) ||
-  (off == 0 && e.isAppOfArity ``QFnExpr.binop 7)
-
-private def isQIte (off : Nat) (isExt : Bool) (e : Expr) : Bool :=
-  if isExt then
-    (off == 1 && e.isAppOfArity ``QEExpr.ite 6) ||
-    (off == 0 && e.isAppOfArity ``QFnEExpr.ite 5)
-  else
-    (off == 1 && e.isAppOfArity ``QExpr.ite 6) ||
-    (off == 0 && e.isAppOfArity ``QFnExpr.ite 5)
-
-private def isQUpd (off : Nat) (e : Expr) : Bool :=
-  (off == 1 && e.isAppOfArity ``QEExpr.upd 7) ||
-  (off == 0 && e.isAppOfArity ``QFnEExpr.upd 6)
-
-private def isQBind (off : Nat) (e : Expr) : Bool :=
-  (off == 1 && e.isAppOfArity ``QEExpr.bind 7) ||
-  (off == 0 && e.isAppOfArity ``QFnEExpr.bind 6)
-
-private def isQVarOf (off : Nat) (e : Expr) (fvarId : FVarId) : Bool :=
-  if off == 1 && e.isAppOfArity ``QExpr.var 4 then
-    e.getArg! 3 == Expr.fvar fvarId
-  else if off == 0 && e.isAppOfArity ``QFnExpr.var 3 then
-    e.getArg! 2 == Expr.fvar fvarId
-  else false
-
-private def extractConstExpr? (off : Nat) (e : Expr) : Option Expr :=
-  if off == 1 && e.isAppOfArity ``QExpr.const 4 then some (e.getArg! 3)
-  else if off == 0 && e.isAppOfArity ``QFnExpr.const 3 then some (e.getArg! 2)
-  else none
-
-/-- Extract `(scrutExpr, isMask)` from a single atomic match condition `scrut == c` or
-`(scrut &&& mask) == val`. -/
-private def matchAtomicCond? (off : Nat) (condExpr : Expr) : Option (Expr × Bool) :=
-  if isQBinop off condExpr && (condExpr.getArg! (4 + off)).isAppOf ``QBinop.eqBits then
+@[noinline] private def matchAtomicCond? (off : Nat) (condExpr : Expr) : Option (Expr × Bool) :=
+  if isQBinop off condExpr && isQAppFn (condExpr.getArg! (4 + off)) "QBinop" "eqBits" then
     let lhs := condExpr.getArg! (5 + off)
-    let rhs := condExpr.getArg! (6 + off)
-    match extractConstExpr? off rhs with
+    match extractConstExpr? off (condExpr.getArg! (6 + off)) with
     | some valC =>
-      if isQBinop off lhs && (lhs.getArg! (4 + off)).isAppOf ``QBinop.and then
-        let scrut := lhs.getArg! (5 + off)
-        let maskE := lhs.getArg! (6 + off)
-        match extractConstExpr? off maskE with
+      if isQBinop off lhs && isQAppFn (lhs.getArg! (4 + off)) "QBinop" "and" then
+        match extractConstExpr? off (lhs.getArg! (6 + off)) with
         | some maskC =>
           match extractBitVecConst? maskC, extractBitVecConst? valC with
           | some (m, w1), some (v, w2) =>
             if w1 == w2 && (formatBitMaskStr? w1 m v).isSome then
-              some (scrut, true)
+              some (lhs.getArg! (5 + off), true)
             else none
           | _, _ => none
         | none => none
@@ -553,552 +544,472 @@ private def matchAtomicCond? (off : Nat) (condExpr : Expr) : Option (Expr × Boo
     | none => none
   else none
 
-/-- Extract the scrutinee expression and `(count, anyMask)` from a possibly OR-combined
-match condition `c1 || c2 || ...` on the same scrutinee. -/
 private partial def analyzeMatchCond? (off : Nat) (condExpr : Expr) :
     Option (Expr × Nat × Bool) :=
   if isQBinop off condExpr then
     let op := condExpr.getArg! (4 + off)
-    match_expr op with
-    | QBinop.or wE =>
-      if delabNatLit? wE == some 1 then
-        match analyzeMatchCond? off (condExpr.getArg! (5 + off)),
-              analyzeMatchCond? off (condExpr.getArg! (6 + off)) with
-        | some (s1, n1, m1), some (s2, n2, m2) =>
-          if s1 == s2 then some (s1, n1 + n2, m1 || m2) else none
-        | _, _ => none
-      else none
-    | _ =>
-      (matchAtomicCond? off condExpr).map fun (s, m) => (s, 1, m)
+    if isQApp op "QBinop" "or" 1 && delabNatLit? (op.getArg! 0) == some 1 then
+      match analyzeMatchCond? off (condExpr.getArg! (5 + off)),
+            analyzeMatchCond? off (condExpr.getArg! (6 + off)) with
+      | some (s1, n1, m1), some (s2, n2, m2) =>
+        if s1 == s2 then some (s1, n1 + n2, m1 || m2) else none
+      | _, _ => none
+    else (matchAtomicCond? off condExpr).map fun (s, m) => (s, 1, m)
   else none
 
-mutual
+@[noinline] private def ppQuartzEnabled : DelabM Bool := do
+  if ← getPPOption getPPExplicit then return false
+  return (← getOptions).getBool `pp.quartz true
 
-private partial def delabQExprAt : DelabM (TSyntax `qterm) := do
-  try delabQExprCore catch _ =>
-    delabFallbackSplice (isQuartzExprHead (← getExpr))
+@[noinline] private def delabRawQuartz : DelabM Term :=
+  withOptions (·.setBool `pp.quartz false) delab
 
-private partial def delabQTupleTail (off : Nat) : DelabM (Array (TSyntax `qterm)) := do
-  let e ← getExpr
-  let isPair :=
-    (off == 1 && e.isAppOfArity ``QExpr.binop 8 &&
-      (e.getArg! 5).isAppOf ``QBinop.mkPair) ||
-    (off == 0 && e.isAppOfArity ``QFnExpr.binop 7 &&
-      (e.getArg! 4).isAppOf ``QBinop.mkPair)
-  if isPair then
-    let a ← withNaryArg (5 + off) delabQExprAt
-    let bs ← withNaryArg (6 + off) (delabQTupleTail off)
-    return #[a] ++ bs
+@[noinline] private def atArgQ (i : Nat) (d : DelabM (TSyntax `qterm)) :
+    DelabM (TSyntax `qterm) := withNaryArg i d
+@[noinline] private def atArg2Q (i j : Nat) (d : DelabM (TSyntax `qterm)) :
+    DelabM (TSyntax `qterm) := withNaryArg i (withNaryArg j d)
+@[noinline] private def atArgRaw (i : Nat) : DelabM Term := withNaryArg i delabRawQuartz
+@[noinline] private def atArgDelab (i : Nat) : DelabM Term := withNaryArg i delab
+@[noinline] private def atArg2Delab (i j : Nat) : DelabM Term := withNaryArg i (withNaryArg j delab)
+
+@[noinline] private def mkQBvWidthStx (t : Term) (e : Expr) : TSyntax `qbvWidth :=
+  if let some n := delabNatLit? e then mkQBvWidthNum n
+  else if t.raw.isIdent then ⟨mkQNode "qBvWidthIdent" #[t.raw]⟩
+  else ⟨mkQNode "qBvWidthParen" #[mkAtom "(", t.raw, mkAtom ")"]⟩
+
+@[noinline] private def delabBitVecOfNat (cExpr : Expr) :
+    DelabM (TSyntax `qbvWidth × Option Nat × Option Term) := do
+  let wTerm ← atArgRaw 0
+  let wStx := mkQBvWidthStx wTerm (cExpr.getArg! 0)
+  if let some vn := delabNatLit? (cExpr.getArg! 1) then return (wStx, some vn, none)
+  return (wStx, none, some (← atArgRaw 1))
+
+@[noinline] private def delabFallbackSplice (disableQuartzAtRoot : Bool) :
+    DelabM (TSyntax `qterm) := do
+  let t ← if disableQuartzAtRoot then delabRawQuartz else delab
+  return if t.raw.isIdent then mkQSpliceIdent ⟨t.raw⟩ else mkQSpliceTerm t
+
+@[noinline] private def delabOrSplice (d : DelabM (TSyntax `qterm)) : DelabM (TSyntax `qterm) :=
+  try d catch _ => do delabFallbackSplice (isQuartzExprHead (← getExpr))
+
+@[noinline] private def delabBinderWithName (argIdx : Nat) (delabBody : DelabM (TSyntax `qterm)) :
+    DelabM (Ident × TSyntax `qterm) :=
+  withNaryArg argIdx do
+    unless (← getExpr).isLambda do failure
+    withBindingBodyUnusedName fun stx => do return (⟨stx⟩, ← delabBody)
+
+@[noinline] private def failQ : DelabM (TSyntax `qterm) := failure
+
+@[noinline] private def pureMatchPat? (off : Nat) (lhs valC : Expr) : Option (TSyntax `qpat) :=
+  if isQBinop off lhs && isQAppFn (lhs.getArg! (4 + off)) "QBinop" "and" then
+    match extractConstExpr? off (lhs.getArg! (6 + off)) with
+    | some maskC =>
+      match extractBitVecConst? maskC, extractBitVecConst? valC with
+      | some (m, w1), some (v, w2) =>
+        if w1 == w2 then
+          (formatBitMaskStr? w1 m v).map fun ms =>
+            ⟨mkQNode "qPatMask" #[mkAtom "b", (Syntax.mkStrLit ms).raw]⟩
+        else none
+      | _, _ => none
+    | none => none
+  else (extractBitVecConst? valC).map fun (v, w) => mkQPatBvStx v (mkQBvWidthNum w)
+
+@[noinline] private def pureQConst? (off : Nat) (e : Expr) : Option (TSyntax `qterm) :=
+  if isZeroBitVec0 e then some mkQUnitStx
   else
-    return #[← delabQExprAt]
+    let cExpr := e.getArg! (2 + off)
+    let boolHit? :=
+      if isBitsWidthOne (e.getArg! (1 + off)) then
+        match extractBitVecConst? cExpr with
+        | some (1, 1) => some (mkQBoolStx true)
+        | some (0, 1) => some (mkQBoolStx false)
+        | _ => none
+      else none
+    match boolHit? with
+    | some r => some r
+    | none => (extractBitVecConst? cExpr).map fun (v, w) => mkQBvLitStx v (mkQBvWidthNum w)
 
-private partial def delabMatchScrutFromCond (off : Nat) : DelabM (TSyntax `qterm) := do
+@[noinline] private def pureShortQExpr? (tag : String) (off : Nat) (e : Expr) :
+    Option (TSyntax `qterm) :=
+  if e.getAppNumArgs == 1 + off then
+    if tag == "tt" then some mkQUnitStx
+    else if tag == "btrue" then some (mkQBoolStx true)
+    else if tag == "bfalse" then some (mkQBoolStx false)
+    else none
+  else if tag == "zero" && e.getAppNumArgs == 2 + off then
+    (delabNatLit? (e.getArg! (1 + off))).map fun w => mkQBvLitStx 0 (mkQBvWidthNum w)
+  else none
+
+@[noinline] private def classifyQGet? (off : Nat) (pExpr idxExpr : Expr) :
+    Option (UInt8 × String) :=
+  match qHeadTag? pExpr "QPath" with
+  | none => none
+  | some tag =>
+    if tag == "pairL" && pExpr.getAppNumArgs == 2 &&
+        isQApp (pExpr.getArg! 0) "QPath" "hole" 0 && isZeroBitVec0 idxExpr then some (0, "1")
+    else if tag == "pairR" && pExpr.getAppNumArgs == 2 &&
+        isQApp (pExpr.getArg! 1) "QPath" "hole" 0 && isZeroBitVec0 idxExpr then some (0, "2")
+    else if tag == "struct" && pExpr.getAppNumArgs == 5 &&
+        isQApp (pExpr.getArg! 3) "QPath" "hole" 0 && isZeroBitVec0 idxExpr then
+      match strLit? (pExpr.getArg! 2) with
+      | some s => if isSimpleIdentStr s then some (1, s) else none
+      | none => none
+    else if tag == "array" && pExpr.getAppNumArgs == 3 &&
+        isQApp (pExpr.getArg! 1) "QPath" "hole" 0 && isQArrayIdx off idxExpr then some (2, "")
+    else none
+
+@[noinline] private def mkQGetProjStx (kind : UInt8) (fld : String) (rRaw : TSyntax `qterm) :
+    TSyntax `qterm :=
+  let r := (qParenIf (qtermPrec rRaw < 90) rRaw).raw
+  if kind == 0 then mkQTerm "qProjNum" #[r, mkAtom ".", (Syntax.mkNumLit fld).raw]
+  else mkQTerm "qProjField" #[r, mkAtom ".", (mkIdent (Name.mkSimple fld)).raw]
+
+@[noinline] private def unopPrefix? (tag : String) (nArgs : Nat) : Option (String × String) :=
+  if nArgs == 1 then
+    if tag == "not" then some ("qBitNot", "~~~")
+    else if tag == "opp" then some ("qNeg", "-")
+    else none
+  else if nArgs == 2 then
+    if tag == "left" then some ("qInl", "inl")
+    else if tag == "right" then some ("qInr", "inr")
+    else none
+  else none
+
+@[noinline] private def mkQSliceLitStx (aRaw : TSyntax `qterm) (s l : Nat) : TSyntax `qterm :=
+  if l == 1 then
+    let a := (qParenIf (qtermPrec aRaw < 90) aRaw).raw
+    mkQTerm "qIndexNum" #[a, mkAtom "[", (Syntax.mkNumLit (toString s)).raw, mkAtom "]"]
+  else if l > 1 then
+    let a := (qParenIf (qtermPrec aRaw < 90) aRaw).raw
+    mkQTerm "qSliceRange" #[a, mkAtom "[", (Syntax.mkNumLit (toString (s + l - 1))).raw,
+      mkAtom ":", (Syntax.mkNumLit (toString s)).raw, mkAtom "]"]
+  else mkQSliceFnStx aRaw (Syntax.mkNumLit (toString s)) (Syntax.mkNumLit "0")
+
+private def lookupInfixSpec (t : String) :
+    List (String × String × String × Nat) → Option (String × String × Nat)
+  | [] => none
+  | (k, stxK, tok, prec) :: rest =>
+    if k == t then some (stxK, tok, prec) else lookupInfixSpec t rest
+
+@[noinline] private def pureQBinop? (tag : String) (opExpr : Expr) (aRaw bRaw : TSyntax `qterm) :
+    Option (TSyntax `qterm) :=
+  let n := opExpr.getAppNumArgs
+  if tag == "app" && n == 2 then some (mkQInfixStx "qAppend" "++" 65 65 true false bRaw aRaw)
+  else if n == 1 then
+    if tag == "eqBits" then some (mkQInfixStx "qEq" "==" 50 50 true true aRaw bRaw)
+    else if tag == "and" then
+      if delabNatLit? (opExpr.getArg! 0) == some 1 then
+        some (mkQInfixStx "qBoolAnd" "&&" 35 35 true false aRaw bRaw)
+      else some (mkQInfixStx "qBitAnd" "&&&" 60 60 false true aRaw bRaw)
+    else if tag == "or" then
+      if delabNatLit? (opExpr.getArg! 0) == some 1 then
+        some (mkQInfixStx "qBoolOr" "||" 30 30 true false aRaw bRaw)
+      else some (mkQInfixStx "qBitOr" "|||" 55 55 false true aRaw bRaw)
+    else
+      (lookupInfixSpec tag [("add", "qAdd", "+", 65), ("sub", "qSub", "-", 65),
+        ("xor", "qBitXor", "^^^", 58), ("slu", "qShl", "<<<", 75),
+        ("sru", "qShr", ">>>", 75), ("srs", "qSrs", ".>>>", 75)]).map fun (k, tok, p) =>
+          mkQInfixStx k tok p p false true aRaw bRaw
+  else if tag == "compare" && n == 3 then
+    let signed := (opExpr.getArg! 0).isConstOf ``Bool.true
+    match qHeadTag? (opExpr.getArg! 1) "QCompare" with
+    | some ct =>
+      let tbl := if signed then [("lt", "qSlt", ".<", 50), ("le", "qSle", ".<=", 50),
+          ("gt", "qSgt", ".>", 50), ("ge", "qSge", ".>=", 50)]
+        else [("lt", "qLt", "<", 50), ("le", "qLe", "<=", 50),
+          ("gt", "qGt", ">", 50), ("ge", "qGe", ">=", 50)]
+      (lookupInfixSpec ct tbl).map fun (k, tok, p) => mkQInfixStx k tok p p true true aRaw bRaw
+    | none => none
+  else none
+
+@[noinline] private def checkStructUpdNode? (off : Nat) (updE : Expr)
+    (hintE? : Option Expr) (expectedFVar? : Option FVarId) : Option (List String) :=
+  if !isQUpd off updE then none
+  else
+    match extractStructPathFields? (updE.getArg! (2 + off)) with
+    | none => none
+    | some fields =>
+      if fields.isEmpty || !isZeroBitVec0 (updE.getArg! (3 + off)) then none
+      else if match hintE? with
+        | some hE => strLit? hE != some ("upd_" ++ "_".intercalate fields)
+        | none => false then none
+      else if match expectedFVar? with
+        | some fv => !isQVarOf off (updE.getArg! (4 + off)) fv ||
+                     (updE.getArg! (5 + off)).containsFVar fv
+        | none => false then none
+      else some fields
+
+private partial def delabQTupleTail (rec : QDelabRec) (off : Nat) :
+    DelabM (Array (TSyntax `qterm)) := do
+  let e ← getExpr
+  if isQBinop off e && isQAppFn (e.getArg! (4 + off)) "QBinop" "mkPair" then
+    let a ← atArgQ (5 + off) (rec 0)
+    let bs ← withNaryArg (6 + off) (delabQTupleTail rec off)
+    return #[a] ++ bs
+  return #[← rec 0]
+
+private partial def delabMatchScrutFromCond (rec : QDelabRec) (off : Nat) :
+    DelabM (TSyntax `qterm) := do
   let e ← getExpr
   if isQBinop off e then
     let op := e.getArg! (4 + off)
-    if op.isAppOf ``QBinop.or then
-      return ← withNaryArg (5 + off) (delabMatchScrutFromCond off)
-    if op.isAppOf ``QBinop.eqBits then
+    if isQAppFn op "QBinop" "or" then
+      return ← atArgQ (5 + off) (delabMatchScrutFromCond rec off)
+    if isQAppFn op "QBinop" "eqBits" then
       let lhs := e.getArg! (5 + off)
-      if isQBinop off lhs && (lhs.getArg! (4 + off)).isAppOf ``QBinop.and then
-        return ← withNaryArg (5 + off) (withNaryArg (5 + off) delabQExprAt)
-      return ← withNaryArg (5 + off) delabQExprAt
-  failure
+      if isQBinop off lhs && isQAppFn (lhs.getArg! (4 + off)) "QBinop" "and" then
+        return ← atArg2Q (5 + off) (5 + off) (rec 0)
+      return ← atArgQ (5 + off) (rec 0)
+  failQ
 
 private partial def delabMatchCondPats (off : Nat) : DelabM (Array (TSyntax `qpat)) := do
   let e ← getExpr
   if isQBinop off e then
     let op := e.getArg! (4 + off)
-    match_expr op with
-    | QBinop.or wE =>
-      if delabNatLit? wE == some 1 then
-        let pL ← withNaryArg (5 + off) (delabMatchCondPats off)
-        let pR ← withNaryArg (6 + off) (delabMatchCondPats off)
-        return pL ++ pR
-      failure
-    | QBinop.eqBits _ =>
-      let lhs := e.getArg! (5 + off)
-      let rhs := e.getArg! (6 + off)
-      let some valC := extractConstExpr? off rhs | failure
-      if isQBinop off lhs && (lhs.getArg! (4 + off)).isAppOf ``QBinop.and then
-        let maskE := lhs.getArg! (6 + off)
-        let some maskC := extractConstExpr? off maskE | failure
-        let (some (m, w1), some (v, w2)) := (extractBitVecConst? maskC, extractBitVecConst? valC)
-          | failure
-        let some ms := formatBitMaskStr? w1 m v | failure
-        unless w1 == w2 do failure
-        let strStx : TSyntax `str := Syntax.mkStrLit ms
-        let pat : TSyntax `qpat := ⟨Syntax.node .none ``qPatMask #[mkAtom "b", strStx.raw]⟩
-        return #[pat]
-      if let some (v, w) := extractBitVecConst? valC then
-        let wStx ← delabQBvWidthNum w
-        let pat ← `(qpat| $(Syntax.mkNumLit (toString v)):num#$wStx:qbvWidth)
-        return #[pat]
-      if valC.isAppOfArity ``BitVec.ofNat 2 then
-        let wArg := valC.getArg! 0
-        let vArg := valC.getArg! 1
-        let wTerm ← withNaryArg (6 + off) (withNaryArg (2 + off) (withNaryArg 0 delabRawQuartz))
-        let wStx ← mkQBvWidthStx wTerm wArg
-        if let some vn := delabNatLit? vArg then
-          let pat ← `(qpat| $(Syntax.mkNumLit (toString vn)):num#$wStx:qbvWidth)
+    if isQApp op "QBinop" "or" 1 && delabNatLit? (op.getArg! 0) == some 1 then
+      let pL ← withNaryArg (5 + off) (delabMatchCondPats off)
+      let pR ← withNaryArg (6 + off) (delabMatchCondPats off)
+      return pL ++ pR
+    if isQApp op "QBinop" "eqBits" 1 then
+      if let some valC := extractConstExpr? off (e.getArg! (6 + off)) then
+        if let some pat := pureMatchPat? off (e.getArg! (5 + off)) valC then
           return #[pat]
-        let vTerm ← withNaryArg (6 + off) (withNaryArg (2 + off) (withNaryArg 1 delabRawQuartz))
-        return #[mkQPatBvSpliceStx vTerm wStx]
-      failure
-    | _ => failure
+        if valC.isAppOfArity ``BitVec.ofNat 2 then
+          let (wStx, vn?, vT?) ←
+            withNaryArg (6 + off) (withNaryArg (2 + off) (delabBitVecOfNat valC))
+          if let some vn := vn? then return #[mkQPatBvStx vn wStx]
+          if let some vTerm := vT? then return #[mkQPatBvSpliceStx vTerm wStx]
   failure
 
-private partial def collectMatchChain (off : Nat) (isExt : Bool) (targetScrut : Expr) :
+private partial def collectMatchChain (rec : QDelabRec) (off : Nat) (isExt : Bool)
+    (targetScrut : Expr) :
     DelabM (Array (TSyntax `qmatchArm) × TSyntax `qterm × Nat × Bool) := do
   let e ← getExpr
+  let bodyMode : UInt8 := if isExt then 1 else 0
   if isQIte off isExt e then
-    let condExpr := e.getArg! (2 + off)
-    if let some (s, nPats, hasMask) := analyzeMatchCond? off condExpr then
+    if let some (s, nPats, hasMask) := analyzeMatchCond? off (e.getArg! (2 + off)) then
       if s == targetScrut then
         let pats ← withNaryArg (2 + off) (delabMatchCondPats off)
-        let bodyStx ← withNaryArg (3 + off) (if isExt then delabQEExprAt else delabQExprAt)
-        let arm ← `(qmatchArm| | $[$pats]|* => $bodyStx)
+        let bodyStx ← atArgQ (3 + off) (rec bodyMode)
         let (restArms, defStx, restPats, restMask) ←
-          withNaryArg (4 + off) (collectMatchChain off isExt targetScrut)
-        return (#[arm] ++ restArms, defStx, nPats + restPats, hasMask || restMask)
-  let defStx ← if isExt then delabQEExprAt else delabQExprAt
-  return (#[], defStx, 0, false)
+          withNaryArg (4 + off) (collectMatchChain rec off isExt targetScrut)
+        return (#[mkQMatchArm pats bodyStx] ++ restArms, defStx,
+          nPats + restPats, hasMask || restMask)
+  return (#[], ← rec bodyMode, 0, false)
 
-private partial def tryDelabIteAsMatch (off : Nat) (isExt : Bool) :
+@[noinline] private def tryDelabIteAsMatch (rec : QDelabRec) (off : Nat) (isExt : Bool) :
     DelabM (Option (TSyntax `qterm)) := do
   let e ← getExpr
-  let condExpr := e.getArg! (2 + off)
-  let some (scrutExpr, _, _) := analyzeMatchCond? off condExpr | return none
-  let (arms, defStx, totalPats, anyMask) ← collectMatchChain off isExt scrutExpr
-  -- Fold into `match` if ≥2 arms, or 1 arm with an OR-pattern or bitmask pattern
+  let some (scrutExpr, _, _) := analyzeMatchCond? off (e.getArg! (2 + off)) | return none
+  let (arms, defStx, totalPats, anyMask) ← collectMatchChain rec off isExt scrutExpr
   if arms.size ≥ 2 || (arms.size == 1 && (totalPats ≥ 2 || anyMask)) then
-    let scrutStx ← withNaryArg (2 + off) (delabMatchScrutFromCond off)
-    let wildArm ← `(qmatchArm| | _ => $defStx)
-    let allArms := arms.push wildArm
-    return some (← `(qterm| match $scrutStx with $[$allArms]*))
+    let scrutStx ← atArgQ (2 + off) (delabMatchScrutFromCond rec off)
+    let wildArm := mkQMatchArm #[⟨mkQNode "qPatWild" #[mkAtom "_"]⟩] defStx
+    return some (mkQMatchStx scrutStx (arms.push wildArm))
   return none
 
-private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
-  let e ← getExpr
-  -- Shorthand constant helpers
-  if e.isAppOfArity ``QExpr.tt 2 || e.isAppOfArity ``QFnExpr.tt 1 then
-    return ← `(qterm| ())
-  if e.isAppOfArity ``QExpr.btrue 2 || e.isAppOfArity ``QFnExpr.btrue 1 then
-    return ← `(qterm| true)
-  if e.isAppOfArity ``QExpr.bfalse 2 || e.isAppOfArity ``QFnExpr.bfalse 1 then
-    return ← `(qterm| false)
-  if e.isAppOfArity ``QExpr.zero 3 || e.isAppOfArity ``QFnExpr.zero 2 then
-    let wArg := if e.isAppOfArity ``QExpr.zero 3 then e.getArg! 2 else e.getArg! 1
-    if let some w := delabNatLit? wArg then
-      return ← mkQBvLitFromWidth 0 (← delabQBvWidthNum w)
-    failure
-  -- Determine `off`: `1` for `QExpr` (has `fn`), `0` for `QFnExpr`
-  let fnName := e.getAppFn.constName?
-  let some nm := fnName | failure
-  match nm with
-  | ``QExpr.const | ``QFnExpr.const =>
-    let off := if nm == ``QExpr.const then 1 else 0
-    unless e.getAppNumArgs == 3 + off do failure
-    let tExpr := e.getArg! (1 + off)
-    let cExpr := e.getArg! (2 + off)
-    if isZeroBitVec0 e then
-      return ← `(qterm| ())
-    if isBitsWidthOne tExpr then
-      if let some (v, 1) := extractBitVecConst? cExpr then
-        if v == 1 then return ← `(qterm| true)
-        if v == 0 then return ← `(qterm| false)
-    if let some (v, w) := extractBitVecConst? cExpr then
-      return ← mkQBvLitFromWidth v (← delabQBvWidthNum w)
-    -- Parametric value and/or width: `BitVec.ofNat w v`
-    if cExpr.isAppOfArity ``BitVec.ofNat 2 then
-      let wArg := cExpr.getArg! 0
-      let vArg := cExpr.getArg! 1
-      let wTerm ← withNaryArg (2 + off) (withNaryArg 0 delabRawQuartz)
-      let wStx ← mkQBvWidthStx wTerm wArg
-      if let some vn := delabNatLit? vArg then
-        return ← mkQBvLitFromWidth vn wStx
-      let vTerm ← withNaryArg (2 + off) (withNaryArg 1 delabRawQuartz)
-      return mkQBvSpliceTermStx vTerm wStx
-    let cStx ← withNaryArg (2 + off) delabRawQuartz
-    `(qterm| const($cStx))
-  | ``QExpr.var | ``QFnExpr.var =>
-    let off := if nm == ``QExpr.var then 1 else 0
-    unless e.getAppNumArgs == 3 + off do failure
-    let xStx ← withNaryArg (2 + off) delab
-    if xStx.raw.isIdent then
-      let id : Ident := ⟨xStx.raw⟩
-      if id.getId != `_ then
-        return ← `(qterm| $id:ident)
-    failure
-  | ``QExpr.get | ``QFnExpr.get =>
-    let off := if nm == ``QExpr.get then 1 else 0
-    unless e.getAppNumArgs == 5 + off do failure
-    let pExpr := e.getArg! (2 + off)
-    let idxExpr := e.getArg! (4 + off)
-    let delabRec := do
-      let rRaw ← withNaryArg (3 + off) delabQExprAt
-      qParenIf (qtermPrec rRaw < 90) rRaw
-    match_expr pExpr with
-    | QPath.pairL inner _ =>
-      unless inner.isConstOf ``QPath.hole && isZeroBitVec0 idxExpr do failure
-      let r ← delabRec
-      `(qterm| $r.$(Syntax.mkNumLit "1"):num)
-    | QPath.pairR _ inner =>
-      unless inner.isConstOf ``QPath.hole && isZeroBitVec0 idxExpr do failure
-      let r ← delabRec
-      `(qterm| $r.$(Syntax.mkNumLit "2"):num)
-    | QPath.struct _ _ fname inner _ =>
-      unless inner.isConstOf ``QPath.hole && isZeroBitVec0 idxExpr do failure
-      let .lit (.strVal s) := fname | failure
-      unless isSimpleIdentStr s do failure
-      let r ← delabRec
-      let fId := mkIdent (Name.mkSimple s)
-      `(qterm| $r.$fId:ident)
-    | QPath.array _ inner _ =>
-      unless inner.isConstOf ``QPath.hole do failure
-      let idxOk :=
-        (off == 1 && idxExpr.isAppOfArity ``QExpr.binop 8 &&
-          (idxExpr.getArg! 5).isAppOf ``QBinop.mkPair && isZeroBitVec0 (idxExpr.getArg! 7)) ||
-        (off == 0 && idxExpr.isAppOfArity ``QFnExpr.binop 7 &&
-          (idxExpr.getArg! 4).isAppOf ``QBinop.mkPair && isZeroBitVec0 (idxExpr.getArg! 6))
-      unless idxOk do failure
-      let r ← delabRec
-      let iStx ← withNaryArg (4 + off) (withNaryArg (5 + off) delabQExprAt)
-      `(qterm| $r[$iStx:qterm])
-    | _ => failure
-  | ``QExpr.unop | ``QFnExpr.unop =>
-    let off := if nm == ``QExpr.unop then 1 else 0
-    unless e.getAppNumArgs == 5 + off do failure
-    let opExpr := e.getArg! (3 + off)
-    let argExpr := e.getArg! (4 + off)
-    match_expr opExpr with
-    | QUnop.isZero _ =>
-      -- Sugar `!(a == b)` → `a != b`
-      let isEqBits :=
-        (off == 1 && argExpr.isAppOfArity ``QExpr.binop 8 &&
-          (argExpr.getArg! 5).isAppOf ``QBinop.eqBits) ||
-        (off == 0 && argExpr.isAppOfArity ``QFnExpr.binop 7 &&
-          (argExpr.getArg! 4).isAppOf ``QBinop.eqBits)
-      if isEqBits then
-        let aRaw ← withNaryArg (4 + off) (withNaryArg (5 + off) delabQExprAt)
-        let bRaw ← withNaryArg (4 + off) (withNaryArg (6 + off) delabQExprAt)
-        return ← mkQInfixStx ``qNe "!=" 50 50 true true aRaw bRaw
-      let aRaw ← withNaryArg (4 + off) delabQExprAt
-      mkQPrefixStx ``qBoolNot "!" aRaw
-    | QUnop.not _ => mkQPrefixStx ``qBitNot "~~~" (← withNaryArg (4 + off) delabQExprAt)
-    | QUnop.opp _ => mkQPrefixStx ``qNeg "-" (← withNaryArg (4 + off) delabQExprAt)
-    | QUnop.left _ _ => mkQPrefixStx ``qInl "inl" (← withNaryArg (4 + off) delabQExprAt)
-    | QUnop.right _ _ => mkQPrefixStx ``qInr "inr" (← withNaryArg (4 + off) delabQExprAt)
-    | QUnop.resize signedE _ _ =>
-      let mStx ← withNaryArg (3 + off) (withNaryArg 2 delab)
-      let a ← withNaryArg (4 + off) delabQExprAt
-      if signedE.isConstOf ``Bool.true then `(qterm| sext($mStx, $a))
-      else if signedE.isConstOf ``Bool.false then `(qterm| zext($mStx, $a))
-      else failure
-    | QUnop.slice _ startE lenE =>
-      let aRaw ← withNaryArg (4 + off) delabQExprAt
-      match delabNatLit? startE, delabNatLit? lenE with
-      | some s, some 1 =>
-        let a ← qParenIf (qtermPrec aRaw < 90) aRaw
-        `(qterm| $a[$(Syntax.mkNumLit (toString s)):num])
-      | some s, some l =>
-        if l > 1 then
-          let a ← qParenIf (qtermPrec aRaw < 90) aRaw
-          let hi : Term := Syntax.mkNumLit (toString (s + l - 1))
-          let lo : Term := Syntax.mkNumLit (toString s)
-          `(qterm| $a[$hi:term : $lo:term])
-        else
-          let sStx : Term := Syntax.mkNumLit (toString s)
-          let lStx : Term := Syntax.mkNumLit "0"
-          `(qterm| slice($aRaw, $sStx, $lStx))
-      | _, _ =>
-        let sStx ← withNaryArg (3 + off) (withNaryArg 1 delab)
-        let lStx ← withNaryArg (3 + off) (withNaryArg 2 delab)
-        `(qterm| slice($aRaw, $sStx, $lStx))
-    | _ => failure
-  | ``QExpr.binop | ``QFnExpr.binop =>
-    let off := if nm == ``QExpr.binop then 1 else 0
-    unless e.getAppNumArgs == 7 + off do failure
-    let opExpr := e.getArg! (4 + off)
-    let aRaw ← withNaryArg (5 + off) delabQExprAt
-    let bRaw ← withNaryArg (6 + off) delabQExprAt
-    match_expr opExpr with
-    | QBinop.mkPair _ _ =>
-      let rest ← withNaryArg (6 + off) (delabQTupleTail off)
-      `(qterm| ($aRaw, $[$rest],*))
-    | QBinop.app _ _ =>
-      -- MSB-first: `.binop .app lo hi` prints `hi ++ lo` (right-assoc prec 65)
-      mkQInfixStx ``qAppend "++" 65 65 true false bRaw aRaw
-    | QBinop.add _ => mkQInfixStx ``qAdd "+" 65 65 false true aRaw bRaw
-    | QBinop.sub _ => mkQInfixStx ``qSub "-" 65 65 false true aRaw bRaw
-    | QBinop.mul nE mE zE =>
-      if (← isDefEq nE mE) && (← isDefEq mE zE) then
-        mkQInfixStx ``qMul "*" 70 70 false true aRaw bRaw
-      else
-        let zStx ← withNaryArg (4 + off) (withNaryArg 2 delab)
-        `(qterm| mul($zStx, $aRaw, $bRaw))
-    | QBinop.and wE =>
-      if delabNatLit? wE == some 1 then
-        mkQInfixStx ``qBoolAnd "&&" 35 35 true false aRaw bRaw
-      else
-        mkQInfixStx ``qBitAnd "&&&" 60 60 false true aRaw bRaw
-    | QBinop.or wE =>
-      if delabNatLit? wE == some 1 then
-        mkQInfixStx ``qBoolOr "||" 30 30 true false aRaw bRaw
-      else
-        mkQInfixStx ``qBitOr "|||" 55 55 false true aRaw bRaw
-    | QBinop.xor _ => mkQInfixStx ``qBitXor "^^^" 58 58 false true aRaw bRaw
-    | QBinop.slu _ => mkQInfixStx ``qShl "<<<" 75 75 false true aRaw bRaw
-    | QBinop.sru _ => mkQInfixStx ``qShr ">>>" 75 75 false true aRaw bRaw
-    | QBinop.srs _ => mkQInfixStx ``qSrs ".>>>" 75 75 false true aRaw bRaw
-    | QBinop.eqBits _ => mkQInfixStx ``qEq "==" 50 50 true true aRaw bRaw
-    | QBinop.compare signedE cmpE _ =>
-      let signed := signedE.isConstOf ``Bool.true
-      match cmpE.constName? with
-      | some ``QCompare.lt =>
-        mkQInfixStx (if signed then ``qSlt else ``qLt) (if signed then ".<" else "<")
-          50 50 true true aRaw bRaw
-      | some ``QCompare.le =>
-        mkQInfixStx (if signed then ``qSle else ``qLe) (if signed then ".<=" else "<=")
-          50 50 true true aRaw bRaw
-      | some ``QCompare.gt =>
-        mkQInfixStx (if signed then ``qSgt else ``qGt) (if signed then ".>" else ">")
-          50 50 true true aRaw bRaw
-      | some ``QCompare.ge =>
-        mkQInfixStx (if signed then ``qSge else ``qGe) (if signed then ".>=" else ">=")
-          50 50 true true aRaw bRaw
-      | _ => failure
-    | _ => failure
-  | ``QExpr.ite | ``QFnExpr.ite =>
-    let off := if nm == ``QExpr.ite then 1 else 0
-    unless e.getAppNumArgs == 5 + off do failure
-    if let some matchStx ← tryDelabIteAsMatch off false then
-      return matchStx
-    let c ← withNaryArg (2 + off) delabQExprAt
-    let t ← withNaryArg (3 + off) delabQExprAt
-    let f ← withNaryArg (4 + off) delabQExprAt
-    `(qterm| if $c then $t else $f)
-  | ``QExpr.call | ``QFnExpr.call =>
-    let off := if nm == ``QExpr.call then 1 else 0
-    unless e.getAppNumArgs == 5 + off do failure
-    let fStx ← withNaryArg (3 + off) delabRawQuartz
-    let argStx ← withNaryArg (4 + off) delabQExprAt
-    let argCall ← `(qcallArg| $argStx:qterm)
-    if fStx.raw.isIdent then
-      let fId : Ident := ⟨fStx.raw⟩
-      `(qterm| $fId:ident($argCall))
-    else
-      return mkQSpliceCall fStx #[argCall]
-  | _ => failure
+@[noinline] private def delabQConst (off : Nat) (e : Expr) : DelabM (TSyntax `qterm) := do
+  if e.getAppNumArgs != 3 + off then return ← failQ
+  if let some s := pureQConst? off e then return s
+  let cExpr := e.getArg! (2 + off)
+  if cExpr.isAppOfArity ``BitVec.ofNat 2 then
+    let (wStx, vn?, vT?) ← withNaryArg (2 + off) (delabBitVecOfNat cExpr)
+    if let some vn := vn? then return mkQBvLitStx vn wStx
+    if let some vTerm := vT? then return mkQBvSpliceTermStx vTerm wStx
+  let cStx ← atArgRaw (2 + off)
+  return mkQTerm "qConst" #[mkAtom "const", mkAtom "(", cStx.raw, mkAtom ")"]
 
-private partial def collectStructUpdTail (off : Nat) (expectedFVar : FVarId) :
+@[noinline] private def delabQGet (rec : QDelabRec) (off : Nat) (e : Expr) :
+    DelabM (TSyntax `qterm) := do
+  if e.getAppNumArgs != 5 + off then return ← failQ
+  let some (kind, fld) := classifyQGet? off (e.getArg! (2 + off)) (e.getArg! (4 + off))
+    | return ← failQ
+  let rRaw ← atArgQ (3 + off) (rec 0)
+  if kind < 2 then return mkQGetProjStx kind fld rRaw
+  let iStx ← atArg2Q (4 + off) (5 + off) (rec 0)
+  return mkQTerm "qIndex" #[(qParenIf (qtermPrec rRaw < 90) rRaw).raw, mkAtom "[", iStx.raw,
+    mkAtom "]"]
+
+@[noinline] private def delabQUnop (rec : QDelabRec) (off : Nat) (e : Expr) :
+    DelabM (TSyntax `qterm) := do
+  if e.getAppNumArgs != 5 + off then return ← failQ
+  let opExpr := e.getArg! (3 + off)
+  let some tag := qHeadTag? opExpr "QUnop" | return ← failQ
+  if let some (k, tok) := unopPrefix? tag opExpr.getAppNumArgs then
+    return mkQPrefixStx k tok (← atArgQ (4 + off) (rec 0))
+  if tag == "isZero" && opExpr.getAppNumArgs == 1 then
+    let argExpr := e.getArg! (4 + off)
+    if isQBinop off argExpr && isQAppFn (argExpr.getArg! (4 + off)) "QBinop" "eqBits" then
+      let aRaw ← atArg2Q (4 + off) (5 + off) (rec 0)
+      let bRaw ← atArg2Q (4 + off) (6 + off) (rec 0)
+      return mkQInfixStx "qNe" "!=" 50 50 true true aRaw bRaw
+    return mkQPrefixStx "qBoolNot" "!" (← atArgQ (4 + off) (rec 0))
+  if tag == "resize" && opExpr.getAppNumArgs == 3 then
+    let signedE := opExpr.getArg! 0
+    if signedE.isConstOf ``Bool.true || signedE.isConstOf ``Bool.false then
+      return mkQResizeStx (signedE.isConstOf ``Bool.true) (← atArg2Delab (3 + off) 2)
+        (← atArgQ (4 + off) (rec 0))
+  if tag == "slice" && opExpr.getAppNumArgs == 3 then
+    let aRaw ← atArgQ (4 + off) (rec 0)
+    match delabNatLit? (opExpr.getArg! 1), delabNatLit? (opExpr.getArg! 2) with
+    | some s, some l => return mkQSliceLitStx aRaw s l
+    | _, _ => return mkQSliceFnStx aRaw (← atArg2Delab (3 + off) 1) (← atArg2Delab (3 + off) 2)
+  failQ
+
+@[noinline] private def delabQBinop (rec : QDelabRec) (off : Nat) (e : Expr) :
+    DelabM (TSyntax `qterm) := do
+  if e.getAppNumArgs != 7 + off then return ← failQ
+  let opExpr := e.getArg! (4 + off)
+  let some tag := qHeadTag? opExpr "QBinop" | return ← failQ
+  let aRaw ← atArgQ (5 + off) (rec 0)
+  let bRaw ← atArgQ (6 + off) (rec 0)
+  if let some res := pureQBinop? tag opExpr aRaw bRaw then return res
+  if tag == "mkPair" && opExpr.getAppNumArgs == 2 then
+    let rest ← withNaryArg (6 + off) (delabQTupleTail rec off)
+    return mkQTerm "qTuple"
+      #[mkAtom "(", aRaw.raw, mkAtom ",", mkQSep (rest.map (·.raw)) ",", mkAtom ")"]
+  if tag == "mul" && opExpr.getAppNumArgs == 3 then
+    if (← isDefEq (opExpr.getArg! 0) (opExpr.getArg! 1)) &&
+       (← isDefEq (opExpr.getArg! 1) (opExpr.getArg! 2)) then
+      return mkQInfixStx "qMul" "*" 70 70 false true aRaw bRaw
+    return mkQMulFnStx (← atArg2Delab (4 + off) 2) aRaw bRaw
+  failQ
+
+@[noinline] private def delabQExprCore (rec : QDelabRec) : DelabM (TSyntax `qterm) := do
+  let e ← getExpr
+  let some (tag, off) := splitQHead e "QExpr" "QFnExpr" | return ← failQ
+  if let some s := pureShortQExpr? tag off e then return s
+  if tag == "const" then return ← delabQConst off e
+  if tag == "var" && e.getAppNumArgs == 3 + off then
+    let xStx ← atArgDelab (2 + off)
+    if xStx.raw.isIdent && xStx.raw.getId != `_ then return mkQTerm "qIdent" #[xStx.raw]
+  if tag == "get" then return ← delabQGet rec off e
+  if tag == "unop" then return ← delabQUnop rec off e
+  if tag == "binop" then return ← delabQBinop rec off e
+  if tag == "ite" && e.getAppNumArgs == 5 + off then
+    if let some matchStx ← tryDelabIteAsMatch rec off false then return matchStx
+    return mkQIteStx (← atArgQ (2 + off) (rec 0)) (← atArgQ (3 + off) (rec 0))
+      (← atArgQ (4 + off) (rec 0))
+  if tag == "call" && e.getAppNumArgs == 5 + off then
+    return mkQCall1Stx (← atArgRaw (3 + off)) (← atArgQ (4 + off) (rec 0))
+  failQ
+
+private partial def collectStructUpdTail (rec : QDelabRec) (off : Nat) (expectedFVar : FVarId) :
     DelabM (Option (Array (List String × TSyntax `qterm))) := do
   let e ← getExpr
-  if isQUpd off e then
-    let pExpr := e.getArg! (2 + off)
-    let idxExpr := e.getArg! (3 + off)
-    let baseExpr := e.getArg! (4 + off)
-    let valExpr := e.getArg! (5 + off)
-    let some fields := extractStructPathFields? pExpr | return none
-    if fields.isEmpty || !isZeroBitVec0 idxExpr then return none
-    if !isQVarOf off baseExpr expectedFVar || valExpr.containsFVar expectedFVar then
-      return none
-    let vStx ← withNaryArg (5 + off) delabQExprAt
-    return some #[(fields, vStx)]
-  if isQBind off e then
-    let hintStr? := match e.getArg! (1 + off) with
-      | .lit (.strVal s) => some s
-      | _ => none
-    let rhs := e.getArg! (4 + off)
-    let cont := e.getArg! (5 + off)
-    if !isQUpd off rhs || cont.containsFVar expectedFVar then return none
-    let pExpr := rhs.getArg! (2 + off)
-    let idxExpr := rhs.getArg! (3 + off)
-    let baseExpr := rhs.getArg! (4 + off)
-    let valExpr := rhs.getArg! (5 + off)
-    let some fields := extractStructPathFields? pExpr | return none
-    if fields.isEmpty || !isZeroBitVec0 idxExpr then return none
-    if hintStr? != some ("upd_" ++ "_".intercalate fields) then return none
-    if !isQVarOf off baseExpr expectedFVar || valExpr.containsFVar expectedFVar then
-      return none
-    let vStx ← withNaryArg (4 + off) (withNaryArg (5 + off) delabQExprAt)
-    let tail? ← withNaryArg (5 + off) do
-      let lamE ← getExpr
-      unless lamE.isLambda do return none
-      withBindingBodyUnusedName fun uStx => do
-        let some uDecl := (← getLCtx).findFromUserName? uStx.getId | return none
-        collectStructUpdTail off uDecl.fvarId
-    let some tail := tail? | return none
-    return some (#[(fields, vStx)] ++ tail)
+  if let some fields := checkStructUpdNode? off e none (some expectedFVar) then
+    return some #[(fields, ← atArgQ (5 + off) (rec 0))]
+  if isQBind off e && !(e.getArg! (5 + off)).containsFVar expectedFVar then
+    if let some fields := checkStructUpdNode? off (e.getArg! (4 + off))
+        (some (e.getArg! (1 + off))) (some expectedFVar) then
+      let vStx ← atArg2Q (4 + off) (5 + off) (rec 0)
+      let tail? ← withNaryArg (5 + off) do
+        unless (← getExpr).isLambda do return none
+        withBindingBodyUnusedName fun uStx => do
+          let some uDecl := (← getLCtx).findFromUserName? uStx.getId | return none
+          collectStructUpdTail rec off uDecl.fvarId
+      if let some tail := tail? then return some (#[(fields, vStx)] ++ tail)
   return none
 
-private partial def mkStructAssignsStx (assigns : Array (List String × TSyntax `qterm)) :
-    DelabM (Array (TSyntax `qfieldAssign)) :=
-  assigns.mapM fun (fields, vStx) => do
-    let fId := mkDottedIdent fields
-    `(qfieldAssign| $fId:ident := $vStx)
+@[noinline] private def delabStructLitOrUpd (rec : QDelabRec) (off : Nat) (inBind : Bool)
+    (baseExpr : Expr) (assigns : Array (List String × TSyntax `qterm)) :
+    DelabM (TSyntax `qterm) := do
+  if let some structTy := extractDefaultStructConst? off baseExpr then
+    if ← coversAllStructFields structTy assigns then
+      let tyStx ←
+        if inBind then withNaryArg (4 + off) (withNaryArg (4 + off) (atArgRaw (1 + off)))
+        else withNaryArg (4 + off) (atArgRaw (1 + off))
+      return mkQStructStx true tyStx.raw assigns
+  let baseStx ← if inBind then atArg2Q (4 + off) (4 + off) (rec 0) else atArgQ (4 + off) (rec 0)
+  return mkQStructStx false baseStx.raw assigns
 
-private partial def tryDelabBindStructChain (off : Nat) :
+@[noinline] private def tryDelabBindStructChain (rec : QDelabRec) (off : Nat) :
     DelabM (Option (TSyntax `qterm)) := do
   let e ← getExpr
-  let hintStr? := match e.getArg! (1 + off) with
-    | .lit (.strVal s) => some s
-    | _ => none
   let rhs := e.getArg! (4 + off)
-  unless isQUpd off rhs do return none
-  let pExpr := rhs.getArg! (2 + off)
-  let idxExpr := rhs.getArg! (3 + off)
-  let baseExpr := rhs.getArg! (4 + off)
-  let some fields1 := extractStructPathFields? pExpr | return none
-  if fields1.isEmpty || !isZeroBitVec0 idxExpr then return none
-  if hintStr? != some ("upd_" ++ "_".intercalate fields1) then return none
-  let v1Stx ← withNaryArg (4 + off) (withNaryArg (5 + off) delabQExprAt)
+  let some fields1 := checkStructUpdNode? off rhs (some (e.getArg! (1 + off))) none | return none
+  let v1Stx ← atArg2Q (4 + off) (5 + off) (rec 0)
   let tail? ← withNaryArg (5 + off) do
-    let lamE ← getExpr
-    unless lamE.isLambda do return none
+    unless (← getExpr).isLambda do return none
     withBindingBodyUnusedName fun uStx => do
       let some uDecl := (← getLCtx).findFromUserName? uStx.getId | return none
-      collectStructUpdTail off uDecl.fvarId
+      collectStructUpdTail rec off uDecl.fvarId
   let some tail := tail? | return none
-  let allAssigns := #[(fields1, v1Stx)] ++ tail
-  let assignStxs ← mkStructAssignsStx allAssigns
-  -- Check if this is a complete struct literal starting from `.const (QType.default T)`
-  if let some structTy := extractDefaultStructConst? off baseExpr then
-    if ← coversAllStructFields structTy allAssigns then
-      let tyStx ← withNaryArg (4 + off) (withNaryArg (4 + off) (withNaryArg (1 + off)
-        delabRawQuartz))
-      return some (← `(qterm| { $[$assignStxs],* : $tyStx }))
-  let baseStx ← withNaryArg (4 + off) (withNaryArg (4 + off) delabQExprAt)
-  return some (← `(qterm| { $baseStx with $[$assignStxs],* }))
+  return some (← delabStructLitOrUpd rec off true (rhs.getArg! (4 + off))
+    (#[(fields1, v1Stx)] ++ tail))
 
-private partial def delabQEExprAt : DelabM (TSyntax `qterm) := do
-  try delabQEExprCore catch _ =>
-    delabFallbackSplice (isQuartzExprHead (← getExpr))
+@[noinline] private def delabQUpd (rec : QDelabRec) (off : Nat) (e : Expr) :
+    DelabM (TSyntax `qterm) := do
+  if e.getAppNumArgs != 6 + off then return ← failQ
+  if let some fields := checkStructUpdNode? off e none none then
+    let v ← atArgQ (5 + off) (rec 0)
+    return ← delabStructLitOrUpd rec off false (e.getArg! (4 + off)) #[(fields, v)]
+  let pExpr := e.getArg! (2 + off)
+  if isQApp pExpr "QPath" "array" 3 && isQApp (pExpr.getArg! 1) "QPath" "hole" 0 &&
+      isQArrayIdx off (e.getArg! (3 + off)) then
+    let sRaw ← atArgQ (4 + off) (rec 0)
+    let i ← atArg2Q (3 + off) (5 + off) (rec 0)
+    let v ← atArgQ (5 + off) (rec 0)
+    return mkQTerm "qArrayUpd" #[(qParenIf (qtermPrec sRaw < 90) sRaw).raw,
+      mkAtom "[", i.raw, mkAtom ":=", v.raw, mkAtom "]"]
+  failQ
 
-private partial def delabQEExprCore : DelabM (TSyntax `qterm) := do
+@[noinline] private def delabQEExprCore (rec : QDelabRec) : DelabM (TSyntax `qterm) := do
   let e ← getExpr
-  let some nm := e.getAppFn.constName? | failure
-  match nm with
-  | ``QEExpr.ret | ``QFnEExpr.ret =>
-    let off := if nm == ``QEExpr.ret then 1 else 0
-    unless e.getAppNumArgs == 3 + off do failure
-    withNaryArg (2 + off) delabQExprAt
-  | ``QEExpr.letE | ``QFnEExpr.letE | ``QEExpr.bind | ``QFnEExpr.bind =>
-    let off := if nm == ``QEExpr.letE || nm == ``QEExpr.bind then 1 else 0
-    let isBind := nm == ``QEExpr.bind || nm == ``QFnEExpr.bind
-    unless e.getAppNumArgs == 6 + off do failure
+  let some (tag, off) := splitQHead e "QEExpr" "QFnEExpr" | return ← failQ
+  if tag == "ret" && e.getAppNumArgs == 3 + off then return ← atArgQ (2 + off) (rec 0)
+  if (tag == "letE" || tag == "bind") && e.getAppNumArgs == 6 + off then
+    let isBind := tag == "bind"
     if isBind then
-      if let some structStx ← tryDelabBindStructChain off then
-        return structStx
-    let hintStr? := match e.getArg! (1 + off) with
-      | .lit (.strVal s) => some s
-      | _ => none
-    let rhsRaw ← withNaryArg (4 + off) (if isBind then delabQEExprAt else delabQExprAt)
-    let rhs ← qParenIf (endsWithLet rhsRaw.raw) rhsRaw
-    let (xId, body) ← delabBinderWithName (5 + off) hintStr? delabQEExprAt
-    `(qterm| let $xId:ident := $rhs; $body)
-  | ``QEExpr.ite | ``QFnEExpr.ite =>
-    let off := if nm == ``QEExpr.ite then 1 else 0
-    unless e.getAppNumArgs == 5 + off do failure
-    if let some matchStx ← tryDelabIteAsMatch off true then
-      return matchStx
-    let c ← withNaryArg (2 + off) delabQExprAt
-    let t ← withNaryArg (3 + off) delabQEExprAt
-    let f ← withNaryArg (4 + off) delabQEExprAt
-    `(qterm| if $c then $t else $f)
-  | ``QEExpr.case | ``QFnEExpr.case =>
-    let off := if nm == ``QEExpr.case then 1 else 0
-    unless e.getAppNumArgs == 7 + off do failure
-    let scrut ← withNaryArg (4 + off) delabQExprAt
-    let (lId, lBody) ← delabBinderWithName (5 + off) (some "l") delabQEExprAt
-    let (rId, rBody) ← delabBinderWithName (6 + off) (some "r") delabQEExprAt
-    let armL ← `(qmatchArm| | inl $lId:ident => $lBody)
-    let armR ← `(qmatchArm| | inr $rId:ident => $rBody)
-    `(qterm| match $scrut with $armL $armR)
-  | ``QEExpr.upd | ``QFnEExpr.upd =>
-    let off := if nm == ``QEExpr.upd then 1 else 0
-    unless e.getAppNumArgs == 6 + off do failure
-    let pExpr := e.getArg! (2 + off)
-    let idxExpr := e.getArg! (3 + off)
-    let baseExpr := e.getArg! (4 + off)
-    if let some fields := extractStructPathFields? pExpr then
-      unless !fields.isEmpty && isZeroBitVec0 idxExpr do failure
-      let v ← withNaryArg (5 + off) delabQExprAt
-      if let some structTy := extractDefaultStructConst? off baseExpr then
-        if ← coversAllStructFields structTy #[(fields, v)] then
-          let tyStx ← withNaryArg (4 + off) (withNaryArg (1 + off) delabRawQuartz)
-          let fId := mkDottedIdent fields
-          let assign ← `(qfieldAssign| $fId:ident := $v)
-          return ← `(qterm| { $assign : $tyStx })
-      let s ← withNaryArg (4 + off) delabQExprAt
-      let fId := mkDottedIdent fields
-      return ← `(qterm| { $s with $fId:ident := $v })
-    match_expr pExpr with
-    | QPath.array _ inner _ =>
-      unless inner.isConstOf ``QPath.hole do failure
-      let idxOk :=
-        (off == 1 && idxExpr.isAppOfArity ``QExpr.binop 8 &&
-          (idxExpr.getArg! 5).isAppOf ``QBinop.mkPair && isZeroBitVec0 (idxExpr.getArg! 7)) ||
-        (off == 0 && idxExpr.isAppOfArity ``QFnExpr.binop 7 &&
-          (idxExpr.getArg! 4).isAppOf ``QBinop.mkPair && isZeroBitVec0 (idxExpr.getArg! 6))
-      unless idxOk do failure
-      let sRaw ← withNaryArg (4 + off) delabQExprAt
-      let s ← qParenIf (qtermPrec sRaw < 90) sRaw
-      let i ← withNaryArg (3 + off) (withNaryArg (5 + off) delabQExprAt)
-      let v ← withNaryArg (5 + off) delabQExprAt
-      `(qterm| $s[$i:qterm := $v])
-    | _ => failure
-  | _ => failure
+      if let some structStx ← tryDelabBindStructChain rec off then return structStx
+    let rhsRaw ← atArgQ (4 + off) (rec (if isBind then 1 else 0))
+    let (xId, body) ← delabBinderWithName (5 + off) (rec 1)
+    return mkQLetStx xId (qParenIf (endsWithLet rhsRaw.raw) rhsRaw) body
+  if tag == "ite" && e.getAppNumArgs == 5 + off then
+    if let some matchStx ← tryDelabIteAsMatch rec off true then return matchStx
+    return mkQIteStx (← atArgQ (2 + off) (rec 0)) (← atArgQ (3 + off) (rec 1))
+      (← atArgQ (4 + off) (rec 1))
+  if tag == "case" && e.getAppNumArgs == 7 + off then
+    let scrut ← atArgQ (4 + off) (rec 0)
+    let (lId, lBody) ← delabBinderWithName (5 + off) (rec 1)
+    let (rId, rBody) ← delabBinderWithName (6 + off) (rec 1)
+    return mkQMatchStx scrut #[
+      mkQMatchArm #[⟨mkQNode "qPatInl" #[mkAtom "inl", lId.raw]⟩] lBody,
+      mkQMatchArm #[⟨mkQNode "qPatInr" #[mkAtom "inr", rId.raw]⟩] rBody]
+  if tag == "upd" then return ← delabQUpd rec off e
+  failQ
 
-private partial def delabQFnsAt : DelabM (TSyntax `qterm) := do
-  try delabQFnsCore catch _ =>
-    delabFallbackSplice (isQuartzExprHead (← getExpr))
-
-private partial def delabQFnsCore : DelabM (TSyntax `qterm) := do
+@[noinline] private def delabQFnsCore (rec : QDelabRec) : DelabM (TSyntax `qterm) := do
   let e ← getExpr
-  let some nm := e.getAppFn.constName? | failure
-  match nm with
-  | ``QFns.letFn =>
-    unless e.getAppNumArgs == 10 do failure
-    let fnHintE := e.getArg! 6
-    let argHintE := e.getArg! 7
-    let fnHint? := match fnHintE with | .lit (.strVal s) => some s | _ => none
-    let argHint? := match argHintE with | .lit (.strVal s) => some s | _ => none
-    let faStx ← withNaryArg 4 delabRawQuartz
-    let fbStx ← withNaryArg 5 delabRawQuartz
-    let (xId, bodyRaw) ← delabBinderWithName 8 argHint? delabQEExprAt
-    let body ← qParenIf (endsWithLet bodyRaw.raw) bodyRaw
-    let (fId, contStx) ← delabBinderWithName 9 fnHint? delabQFnsAt
-    -- Ensure `fnNameHint` matches the binder name so round-tripping stays `isDefEq`
-    if let some s := fnHint? then
-      unless s == fId.getId.eraseMacroScopes.toString do failure
-    else failure
-    if let some s := argHint? then
-      unless s == xId.getId.eraseMacroScopes.toString do failure
-    else failure
-    `(qterm| let fn $fId:ident($xId:ident : $faStx:term) : $fbStx:term := $body; $contStx)
-  | ``QFns.retFn =>
-    unless e.getAppNumArgs == 7 do failure
-    let fnHintE := e.getArg! 4
-    let argHintE := e.getArg! 5
-    let argHint? := match argHintE with | .lit (.strVal s) => some s | _ => none
-    let (xId, body) ← delabBinderWithName 6 argHint? delabQEExprAt
-    if let some s := argHint? then
-      unless s == xId.getId.eraseMacroScopes.toString do failure
-    else failure
-    match fnHintE with
-    | .lit (.strVal s) =>
-      if isSimpleIdentStr s then
-        let fnId := mkIdent (Name.mkSimple s)
-        return ← `(qterm| fn $fnId:ident($xId:ident) := $body)
-      let fnTerm ← withNaryArg 4 delabRawQuartz
-      return mkQRetFnDynStx fnTerm xId body
-    | _ =>
-      let fnTerm ← withNaryArg 4 delabRawQuartz
-      return mkQRetFnDynStx fnTerm xId body
-  | _ => failure
+  let some tag := qHeadTag? e "QFns" | return ← failQ
+  if tag == "letFn" && e.getAppNumArgs == 10 then
+    if let (some fnS, some argS) := (strLit? (e.getArg! 6), strLit? (e.getArg! 7)) then
+      let faStx ← atArgRaw 4
+      let fbStx ← atArgRaw 5
+      let (xId, bodyRaw) ← delabBinderWithName 8 (rec 1)
+      let (fId, contStx) ← delabBinderWithName 9 (rec 2)
+      if fnS == fId.getId.eraseMacroScopes.toString &&
+          argS == xId.getId.eraseMacroScopes.toString then
+        return mkQLetFnStx fId xId faStx fbStx (qParenIf (endsWithLet bodyRaw.raw) bodyRaw) contStx
+  if tag == "retFn" && e.getAppNumArgs == 7 then
+    if let some argS := strLit? (e.getArg! 5) then
+      let (xId, body) ← delabBinderWithName 6 (rec 1)
+      if argS == xId.getId.eraseMacroScopes.toString then
+        if let some s := strLit? (e.getArg! 4) then
+          if isSimpleIdentStr s then return mkQRetFnStx s xId body
+        return mkQRetFnDynStx (← atArgRaw 4) xId body
+  failQ
 
-end
+private partial def delabQMode (mode : UInt8) : DelabM (TSyntax `qterm) :=
+  delabOrSplice <|
+    if mode == 0 then delabQExprCore delabQMode
+    else if mode == 1 then delabQEExprCore delabQMode
+    else delabQFnsCore delabQMode
+
+@[noinline] private def runQuartzDelab (core : DelabM (TSyntax `qterm)) : Delab := do
+  unless ← ppQuartzEnabled do failure
+  let s ← core
+  annotateTermInfo ⟨mkQNode "quartzTerm" #[mkAtom "(quartz|", s.raw, mkAtom ")"]⟩
 
 @[app_delab QExpr.const, app_delab QExpr.var, app_delab QExpr.get,
   app_delab QExpr.unop, app_delab QExpr.binop, app_delab QExpr.ite,
@@ -1108,38 +1019,22 @@ end
   app_delab QFnExpr.unop, app_delab QFnExpr.binop, app_delab QFnExpr.ite,
   app_delab QFnExpr.call, app_delab QFnExpr.tt, app_delab QFnExpr.btrue,
   app_delab QFnExpr.bfalse, app_delab QFnExpr.zero]
-public def delabQExprTerm : Delab := do
-  unless ← ppQuartzEnabled do failure
-  let s ← delabQExprCore
-  let qt ← `(quartzTerm| (quartz| $s))
-  annotateTermInfo ⟨qt.raw⟩
+public def delabQExprTerm : Delab := runQuartzDelab (delabQExprCore delabQMode)
 
 @[app_delab QEExpr.ret, app_delab QEExpr.letE, app_delab QEExpr.bind,
   app_delab QEExpr.ite, app_delab QEExpr.case, app_delab QEExpr.upd,
   app_delab QFnEExpr.ret, app_delab QFnEExpr.letE, app_delab QFnEExpr.bind,
   app_delab QFnEExpr.ite, app_delab QFnEExpr.case, app_delab QFnEExpr.upd]
-public def delabQEExprTerm : Delab := do
-  unless ← ppQuartzEnabled do failure
-  let s ← delabQEExprCore
-  let qt ← `(quartzTerm| (quartz| $s))
-  annotateTermInfo ⟨qt.raw⟩
+public def delabQEExprTerm : Delab := runQuartzDelab (delabQEExprCore delabQMode)
 
 @[app_delab QFn.mk]
-public def delabQFnTerm : Delab := do
-  unless ← ppQuartzEnabled do failure
-  let e ← getExpr
-  unless e.isAppOfArity ``QFn.mk 4 do failure
-  let (xId, body) ← delabBinderWithName 3 (some "x") delabQEExprAt
-  let fnStx ← `(qterm| fun $xId:ident => $body)
-  let qt ← `(quartzTerm| (quartz| $fnStx))
-  annotateTermInfo ⟨qt.raw⟩
+public def delabQFnTerm : Delab := runQuartzDelab do
+  unless isQApp (← getExpr) "QFn" "mk" 4 do failure
+  let (xId, body) ← delabBinderWithName 3 (delabQMode 1)
+  return mkQTerm "qFun" #[mkAtom "fun", xId.raw, mkAtom "=>", body.raw]
 
 @[app_delab QFns.letFn, app_delab QFns.retFn]
-public def delabQFnsTerm : Delab := do
-  unless ← ppQuartzEnabled do failure
-  let s ← delabQFnsCore
-  let qt ← `(quartzTerm| (quartz| $s))
-  annotateTermInfo ⟨qt.raw⟩
+public def delabQFnsTerm : Delab := runQuartzDelab (delabQFnsCore delabQMode)
 
 end LeanQbe.T.Examples.Quartz.Elab
 

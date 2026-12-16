@@ -238,8 +238,7 @@ private abbrev stepFrame (cfg : RwCfg) (mp : List (BitVec 32)) (R : Mem 64 → P
 private theorem stepFrame_mem {cfg : RwCfg} {s : RwState} {mp : List (BitVec 32)}
     {R : Mem 64 → Prop} {mem : Mem 64}
     (hmR : (RwMem cfg s ⋆ bytes cfg.inPtr cfg.inBs ⋆ array (t := i32) cfg.mpPtr mp ⋆ R) mem) :
-    (RwMem cfg s ⋆ stepFrame cfg mp R) mem := by
-  unfold stepFrame; framecalc using hmR
+    (RwMem cfg s ⋆ stepFrame cfg mp R) mem := by fperm [stepFrame] hmR
 
 private structure StepWords (inBs : List UInt8) (i op32 w32 a32 b32 c32 : BitVec 32) : Prop where
   op_n : op32.toNat = stepOp inBs i
@@ -334,17 +333,6 @@ private theorem inNodes_bv2_some {α : Type _} {t : BinTree ProgNode} {i1 i2 : N
   | some (.bv w1 e1), some (.bv w2 e2) => exact ⟨w1, e1, w2, e2, rfl, rfl, h⟩
   | none, _ | some (.bool _), _ | some (.bv _ _), none | some (.bv _ _), some (.bool _) => cases h
 
-private theorem inNodes_bool2_some {α : Type _} {t : BinTree ProgNode} {i1 i2 : Nat}
-    {f : BVLogicalExpr → BVLogicalExpr → Option α} {y : α}
-    (h : (match t.get? i1, t.get? i2 with
-      | some (.bool e1), some (.bool e2) => f e1 e2 | _, _ => none) = some y) :
-    ∃ e1 e2, t.get? i1 = some (.bool e1) ∧ t.get? i2 = some (.bool e2) ∧
-      f e1 e2 = some y := by
-  generalize _hg1 : t.get? i1 = o1 at h; generalize _hg2 : t.get? i2 = o2 at h
-  match o1, o2 with
-  | some (.bool e1), some (.bool e2) => exact ⟨e1, e2, rfl, rfl, h⟩
-  | none, _ | some (.bv _ _), _ | some (.bool _), none | some (.bool _), some (.bv _ _) => cases h
-
 private theorem inNodes_bool3_some {t : BinTree ProgNode} {i1 i2 i3 : Nat} {y : ProgNode}
     (h : (match t.get? i1, t.get? i2, t.get? i3 with
       | some (.bool e1), some (.bool e2), some (.bool e3) => some (.bool (.ite e1 e2 e3))
@@ -395,7 +383,7 @@ private theorem StepNodeCtx.finBv {cfg inCw inNodes inProg s mp i ndIn R} {Q : P
     (hr : res ≠ rwErr → res.toNat < s'.nn ∧ ∃ e' : BVExpr ew,
       s'.ndMap.get? res.toNat = some (.bv ew e') ∧ ∀ env, e'.eval env = eIn.eval env) :
     Q (res, ()) m' :=
-  hBox.hQ res s' m' hInv' hExt' (by unfold stepFrame at hm'; framecalc using hm') fun hne => by
+  hBox.hQ res s' m' hInv' hExt' (by fperm [stepFrame] hm') fun hne => by
     obtain ⟨hlt, e', hgr, hev⟩ := hr hne
     exact ⟨hlt, ndIn, .bv ew e', hBox.hndIn, hgr, by rw [hnd]; exact .bv e' eIn hev⟩
 
@@ -408,7 +396,7 @@ private theorem StepNodeCtx.finBool {cfg inCw inNodes inProg s mp i ndIn R} {Q :
     (hr : res ≠ rwErr → res.toNat < s'.nn ∧ ∃ e' : BVLogicalExpr,
       s'.ndMap.get? res.toNat = some (.bool e') ∧ ∀ env, e'.eval env = eIn.eval env) :
     Q (res, ()) m' :=
-  hBox.hQ res s' m' hInv' hExt' (by unfold stepFrame at hm'; framecalc using hm') fun hne => by
+  hBox.hQ res s' m' hInv' hExt' (by fperm [stepFrame] hm') fun hne => by
     obtain ⟨hlt, e', hgr, hev⟩ := hr hne
     exact ⟨hlt, ndIn, .bool e', hBox.hndIn, hgr, by rw [hnd]; exact .bool e' eIn hev⟩
 
@@ -591,7 +579,7 @@ private theorem step_var_spec {cfg : RwCfg} {inCw : BinTree Nat} {inNodes : BinT
     rw [hw.w_n, hw.a_n, decodeNode_var]; exact hdec
   refine ⟨cfg, s, ndIn, stepFrame cfg mp R, rfl, hBox.hCfg, hBox.hInv, hm,
     by rw [hw.w_n, hw.a_n]; exact hwf, hdec_v, fun res s' m' hInv' hExt' hm' hres =>
-      hBox.hQ res s' m' hInv' hExt' (by unfold stepFrame at hm'; framecalc using hm') fun hne => by
+      hBox.hQ res s' m' hInv' hExt' (by fperm [stepFrame] hm') fun hne => by
         obtain ⟨hlt, hgr⟩ := hres hne
         exact ⟨hlt, ndIn, ndIn, hBox.hndIn, hgr,
           match ndIn with
@@ -840,7 +828,7 @@ private theorem step_const_gt64_spec {cfg : RwCfg} {inCw : BinTree Nat}
   refine ⟨cfg, s1, ndIn, stepFrame cfg mp R, rfl, hBox.hCfg, hInv1, hm1,
     by rw [hw.w_n, hnc32]; exact hwf_c, hdec_c, fun res s2 m2 hInv2 hExt2 hm2 hres =>
       hBox.hQ res s2 m2 hInv2 (hExt1.trans hExt2)
-        (by unfold stepFrame at hm2; framecalc using hm2) fun hne => by
+        (by fperm [stepFrame] hm2) fun hne => by
           obtain ⟨hlt, hgr⟩ := hres hne
           exact ⟨hlt, ndIn, ndIn, hBox.hndIn, hgr,
             match ndIn with
@@ -1451,7 +1439,7 @@ private theorem step_rd_in {Γ : Env} {X : XPost} {cfg : RwCfg} {s : RwState}
     Γ "rw_rd32" [i64, i64] [i32] (cfg.inPtr, idx64, ()) mem K X :=
   hRd (cfg.inPtr, idx64, ()) mem K X
     ⟨cfg.inBs, RwMem cfg s ⋆ array (t := i32) cfg.mpPtr mp ⋆ R,
-      by framecalc using hmR, hlt, hInFit, hK⟩
+      by fperm hmR, hlt, hInFit, hK⟩
 
 private theorem step_const_wp {Γ : Env} {cfg : RwCfg} {inCw : BinTree Nat}
     {inNodes : BinTree ProgNode} {inProg : BVLogicalExpr} {s : RwState}
@@ -1554,7 +1542,7 @@ private theorem step_const_wp {Γ : Env} {cfg : RwCfg} {inCw : BinTree Nat}
                 step_const_loop_arith hBox hw hcwOff64 hop1 hnc_nw hk_lt
               refine wp_call_of_spec _ _ (hRd (cfg.inPtr, _, ()) mL _ X
                 ⟨cfg.inBs, RwMem cfg { s with outCw := ocw } ⋆ array (t := i32) cfg.mpPtr mp ⋆ R,
-                  by framecalc using hmL0,
+                  by fperm hmL0,
                   by
                     dsimp (config := { zeta := false }) only [Arg.val]
                     erw [hidx]; exact hbnd, hInFit, ?_⟩)
@@ -1565,7 +1553,8 @@ private theorem step_const_wp {Γ : Env} {cfg : RwCfg} {inCw : BinTree Nat}
                 · ftactic =>
                     refine ⟨by erw [hk1]; wnf_omega, ?_⟩; erw [hk1]
                     exact constCopyInv_step hBox.hCfg (by wnf_omega) hocwLen hkeep hcopied hd1
-                      (by dsimp only; unfold RwMem; rw [rwStWords_mk]; framecalc)
+                      (by dsimp only; unfold RwMem; rw [rwStWords_mk, hd1, Nat.add_comm s.nc]
+                          dsimp only; rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm')
           · ftactic =>
               unfold RwMem rwStWords at hmL
               have hk_eq : k.toNat = stepNw cfg.inBs i := by
@@ -1584,7 +1573,7 @@ private theorem step_const_wp {Γ : Env} {cfg : RwCfg} {inCw : BinTree Nat}
                 refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 1#32, w32,
                   BitVec.setWidth 32 (BitVec.ofNat 64 s.nc), 0#32, 0#32, ()) mSt _ X ?_)
                 exact step_const_gt64_spec hBox.retPost hw hop1 hwgt hnc_nw hocwLen hkeep hcopied
-                  (by unfold RwMem rwStWords stepFrame; rw [hnc_add] at hmSt; framecalc using hmSt)
+                  (by unfold RwMem rwStWords stepFrame; rw [hnc_add] at hmSt; fperm hmSt)
 
 private abbrev stepPredBoolExpr (cfg : RwCfg) (op32 a32 b32 c32 : BitVec 32) :
     Expr Val Cont [i32] :=

@@ -24,6 +24,8 @@ flattened `Quartz` hardware specifications directly to binary AIGER 1.0/1.9 and 
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 namespace LeanQbe.T.Examples.Quartz.Backend
 
@@ -32,6 +34,12 @@ open LeanQbe.T.Examples.Cec.Seq
 @[expose] public section
 
 /-! ## 1. First-Order Word-Level Operators & `WordModule` -/
+
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 /-- One word-level DAG operation referencing earlier slots by 0-based index. -/
 inductive WordOp where
@@ -55,30 +63,38 @@ inductive WordOp where
   | sext (aw w' : Nat) (a : Nat)
   | rep (ew n : Nat) (a : Nat)
   | ite (w : Nat) (c t f : Nat)
-  deriving DecidableEq, Repr
+
+end
 
 /-- Result bit width of a `WordOp`. -/
-def WordOp.outWidth : WordOp → Nat
-  | .const w _ => w
-  | .not w _ => w
-  | .and w _ _ => w
-  | .or w _ _ => w
-  | .xor w _ _ => w
-  | .add w _ _ => w
-  | .sub w _ _ => w
-  | .mul w _ _ => w
-  | .shl w _ _ _ => w
-  | .lshr w _ _ _ => w
-  | .ashr w _ _ _ => w
-  | .eq _ _ _ => 1
-  | .ult _ _ _ => 1
-  | .slt _ _ _ => 1
-  | .extract _ _ len _ => len
-  | .concat w1 w2 _ _ => w1 + w2
-  | .zext _ w' _ => w'
-  | .sext _ w' _ => w'
-  | .rep ew n _ => ew * n
-  | .ite w _ _ _ => w
+def WordOp.outWidth (op : WordOp) : Nat :=
+  WordOp.casesOn op
+    (fun w _ => w)
+    (fun w _ => w)
+    (fun w _ _ => w)
+    (fun w _ _ => w)
+    (fun w _ _ => w)
+    (fun w _ _ => w)
+    (fun w _ _ => w)
+    (fun w _ _ => w)
+    (fun w _ _ _ => w)
+    (fun w _ _ _ => w)
+    (fun w _ _ _ => w)
+    (fun _ _ _ => 1)
+    (fun _ _ _ => 1)
+    (fun _ _ _ => 1)
+    (fun _ _ len _ => len)
+    (fun w1 w2 _ _ => w1 + w2)
+    (fun _ w' _ => w')
+    (fun _ w' _ => w')
+    (fun ew n _ => ew * n)
+    (fun w _ _ _ => w)
+
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 /-- Flat first-order word-level sequential circuit module. -/
 structure WordModule (In Reg Out : List Nat) where
@@ -88,21 +104,12 @@ structure WordModule (In Reg Out : List Nat) where
   outSlots     : Array Nat
   badSlots     : Array Nat := #[]
 
+end
+
 /-- Combinational `WordModule` (`Reg = []`). -/
 abbrev WordCombModule (In Out : List Nat) : Type := WordModule In [] Out
 
 namespace WordModule
-
-/-- Construct a `WordModule` from a word-level `ResetSpec Reg`. -/
-def ofResetSpec {In Reg Out : List Nat}
-    (initRegs : ResetSpec Reg) (stmts : Array WordOp)
-    (nextRegSlots outSlots : Array Nat) (badSlots : Array Nat := #[]) :
-    WordModule In Reg Out where
-  latchReset := initRegs.toLatchResets
-  stmts := stmts
-  nextRegSlots := nextRegSlots
-  outSlots := outSlots
-  badSlots := badSlots
 
 /-- Construct a combinational `WordCombModule`. -/
 def ofComb {In Out : List Nat}
@@ -120,33 +127,32 @@ end WordModule
 
 /-- Check that slot `idx` exists in `widths` with exact bit width `w`. -/
 def checkSlotWidth (widths : Array Nat) (idx w : Nat) : Bool :=
-  match widths[idx]? with
-  | some w' => w' == w
-  | none => false
+  Option.casesOn widths[idx]? false fun w' => w' == w
 
 /-- Check that all operand references of `op` are in-bounds and width-matched in `widths`. -/
-def checkWordOpWf (widths : Array Nat) : WordOp → Bool
-  | .const _ _ => true
-  | .not w a => checkSlotWidth widths a w
-  | .and w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .or w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .xor w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .add w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .sub w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .mul w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .shl w nw a s => checkSlotWidth widths a w && checkSlotWidth widths s nw
-  | .lshr w nw a s => checkSlotWidth widths a w && checkSlotWidth widths s nw
-  | .ashr w nw a s => checkSlotWidth widths a w && checkSlotWidth widths s nw
-  | .eq w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .ult w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .slt w a b => checkSlotWidth widths a w && checkSlotWidth widths b w
-  | .extract aw _ _ a => checkSlotWidth widths a aw
-  | .concat w1 w2 hi lo => checkSlotWidth widths hi w1 && checkSlotWidth widths lo w2
-  | .zext aw _ a => checkSlotWidth widths a aw
-  | .sext aw _ a => checkSlotWidth widths a aw
-  | .rep ew _ a => checkSlotWidth widths a ew
-  | .ite w c t f =>
-    checkSlotWidth widths c 1 && checkSlotWidth widths t w && checkSlotWidth widths f w
+def checkWordOpWf (widths : Array Nat) (op : WordOp) : Bool :=
+  WordOp.casesOn op
+    (fun _ _ => true)
+    (fun w a => checkSlotWidth widths a w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w nw a s => checkSlotWidth widths a w && checkSlotWidth widths s nw)
+    (fun w nw a s => checkSlotWidth widths a w && checkSlotWidth widths s nw)
+    (fun w nw a s => checkSlotWidth widths a w && checkSlotWidth widths s nw)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun w a b => checkSlotWidth widths a w && checkSlotWidth widths b w)
+    (fun aw _ _ a => checkSlotWidth widths a aw)
+    (fun w1 w2 hi lo => checkSlotWidth widths hi w1 && checkSlotWidth widths lo w2)
+    (fun aw _ a => checkSlotWidth widths a aw)
+    (fun aw _ a => checkSlotWidth widths a aw)
+    (fun ew _ a => checkSlotWidth widths a ew)
+    (fun w c t f =>
+      checkSlotWidth widths c 1 && checkSlotWidth widths t w && checkSlotWidth widths f w)
 
 /-- Fold `checkWordOpWf` over a statement list, growing the width table. -/
 def checkWordOpsWf (widths : Array Nat) : List WordOp → Option (Array Nat)
@@ -171,9 +177,7 @@ def checkBadSlots (widths : Array Nat) : List Nat → Bool
 /-- Total decidable structural & width validator for a `WordModule`. -/
 def WordModule.checkWf {In Reg Out : List Nat} (m : WordModule In Reg Out) : Bool :=
   (m.latchReset.size == Reg.sum) &&
-  match checkWordOpsWf (In ++ Reg).toArray m.stmts.toList with
-  | none => false
-  | some widths =>
+  Option.casesOn (checkWordOpsWf (In ++ Reg).toArray m.stmts.toList) false fun widths =>
     (m.nextRegSlots.size == Reg.length) &&
     (m.outSlots.size == Out.length) &&
     checkSlotsList widths m.nextRegSlots Reg 0 &&
@@ -185,37 +189,36 @@ def WordModule.checkWf {In Reg Out : List Nat} (m : WordModule In Reg Out) : Boo
 /-- Append an `HVec V ws` onto a flat heterogeneous slot array. -/
 def pushHVec {V : Nat → Type} :
     {ws : List Nat} → HVec V ws → Array (Σ w : Nat, V w) → Array (Σ w : Nat, V w)
-  | [], (), acc => acc
-  | w :: _, (x, xs), acc => pushHVec xs (acc.push ⟨w, x⟩)
+  | [], _, acc => acc
+  | w :: _, xs, acc => pushHVec xs.2 (acc.push ⟨w, xs.1⟩)
 
 /-- Look up slot `idx` with expected width `w` as a `BitVec w` (defaulting to `0#w`). -/
 def lookupBv (env : Array (Σ w : Nat, BitVec w)) (w idx : Nat) : BitVec w :=
-  match env[idx]? with
-  | some ⟨w', v⟩ => if h : w' = w then h ▸ v else 0#w
-  | none => 0#w
+  Option.casesOn env[idx]? 0#w fun p => if h : p.1 = w then h ▸ p.2 else 0#w
 
 /-- Evaluate a single `WordOp` directly on concrete `BitVec`s in `env`. -/
-def evalWordOp (env : Array (Σ w : Nat, BitVec w)) : (op : WordOp) → BitVec op.outWidth
-  | .const _ val => val
-  | .not w a => ~~~(lookupBv env w a)
-  | .and w a b => lookupBv env w a &&& lookupBv env w b
-  | .or w a b => lookupBv env w a ||| lookupBv env w b
-  | .xor w a b => lookupBv env w a ^^^ lookupBv env w b
-  | .add w a b => lookupBv env w a + lookupBv env w b
-  | .sub w a b => lookupBv env w a - lookupBv env w b
-  | .mul w a b => lookupBv env w a * lookupBv env w b
-  | .shl w nw a s => lookupBv env w a <<< lookupBv env nw s
-  | .lshr w nw a s => lookupBv env w a >>> lookupBv env nw s
-  | .ashr w nw a s => BitVec.sshiftRight' (lookupBv env w a) (lookupBv env nw s)
-  | .eq w a b => if lookupBv env w a == lookupBv env w b then 1#1 else 0#1
-  | .ult w a b => if lookupBv env w a < lookupBv env w b then 1#1 else 0#1
-  | .slt w a b => if BitVec.slt (lookupBv env w a) (lookupBv env w b) then 1#1 else 0#1
-  | .extract aw lo len a => (lookupBv env aw a).extractLsb' lo len
-  | .concat w1 w2 hi lo => lookupBv env w1 hi ++ lookupBv env w2 lo
-  | .zext aw w' a => (lookupBv env aw a).setWidth w'
-  | .sext aw w' a => (lookupBv env aw a).signExtend w'
-  | .rep ew n a => BitVec.replicate n (lookupBv env ew a)
-  | .ite w c t f => if lookupBv env 1 c == 1#1 then lookupBv env w t else lookupBv env w f
+def evalWordOp (env : Array (Σ w : Nat, BitVec w)) (op : WordOp) : BitVec op.outWidth :=
+  WordOp.casesOn (motive := fun op => BitVec op.outWidth) op
+    (fun _ val => val)
+    (fun w a => ~~~(lookupBv env w a))
+    (fun w a b => lookupBv env w a &&& lookupBv env w b)
+    (fun w a b => lookupBv env w a ||| lookupBv env w b)
+    (fun w a b => lookupBv env w a ^^^ lookupBv env w b)
+    (fun w a b => lookupBv env w a + lookupBv env w b)
+    (fun w a b => lookupBv env w a - lookupBv env w b)
+    (fun w a b => lookupBv env w a * lookupBv env w b)
+    (fun w nw a s => lookupBv env w a <<< lookupBv env nw s)
+    (fun w nw a s => lookupBv env w a >>> lookupBv env nw s)
+    (fun w nw a s => BitVec.sshiftRight' (lookupBv env w a) (lookupBv env nw s))
+    (fun w a b => if lookupBv env w a == lookupBv env w b then 1#1 else 0#1)
+    (fun w a b => if lookupBv env w a < lookupBv env w b then 1#1 else 0#1)
+    (fun w a b => if BitVec.slt (lookupBv env w a) (lookupBv env w b) then 1#1 else 0#1)
+    (fun aw lo len a => (lookupBv env aw a).extractLsb' lo len)
+    (fun w1 w2 hi lo => lookupBv env w1 hi ++ lookupBv env w2 lo)
+    (fun aw w' a => (lookupBv env aw a).setWidth w')
+    (fun aw w' a => (lookupBv env aw a).signExtend w')
+    (fun ew n a => BitVec.replicate n (lookupBv env ew a))
+    (fun w c t f => if lookupBv env 1 c == 1#1 then lookupBv env w t else lookupBv env w f)
 
 /-- Fold `evalWordOp` over a list of `WordOp`s on concrete `BitVec` values. -/
 def evalWordOps (env : Array (Σ w : Nat, BitVec w)) :
@@ -309,9 +312,106 @@ end
 
 public section
 
-/-! ## 4. Trace & `SeqCircuit` Correspondence Lemmas -/
+/-! ## 4. Non-Exposed `WordOp` Instances & Trace / `SeqCircuit` Lemmas -/
+
+private def WordOp.toKey (op : WordOp) : Nat × Nat × Nat × Nat × Nat :=
+  WordOp.casesOn op
+    (fun w v => (0, w, v.toNat, 0, 0))
+    (fun w a => (1, w, a, 0, 0))
+    (fun w a b => (2, w, a, b, 0))
+    (fun w a b => (3, w, a, b, 0))
+    (fun w a b => (4, w, a, b, 0))
+    (fun w a b => (5, w, a, b, 0))
+    (fun w a b => (6, w, a, b, 0))
+    (fun w a b => (7, w, a, b, 0))
+    (fun w nw a s => (8, w, nw, a, s))
+    (fun w nw a s => (9, w, nw, a, s))
+    (fun w nw a s => (10, w, nw, a, s))
+    (fun w a b => (11, w, a, b, 0))
+    (fun w a b => (12, w, a, b, 0))
+    (fun w a b => (13, w, a, b, 0))
+    (fun aw lo len a => (14, aw, lo, len, a))
+    (fun w1 w2 hi lo => (15, w1, w2, hi, lo))
+    (fun aw w' a => (16, aw, w', a, 0))
+    (fun aw w' a => (17, aw, w', a, 0))
+    (fun ew n a => (18, ew, n, a, 0))
+    (fun w c t f => (19, w, c, t, f))
+
+private noncomputable def WordOp.ofKey (k : Nat × Nat × Nat × Nat × Nat) : WordOp :=
+  let t := k.1; let a := k.2.1; let b := k.2.2.1; let c := k.2.2.2.1; let d := k.2.2.2.2
+  if t == 0 then .const a (BitVec.ofNat a b)
+  else if t == 1 then .not a b
+  else if t == 2 then .and a b c
+  else if t == 3 then .or a b c
+  else if t == 4 then .xor a b c
+  else if t == 5 then .add a b c
+  else if t == 6 then .sub a b c
+  else if t == 7 then .mul a b c
+  else if t == 8 then .shl a b c d
+  else if t == 9 then .lshr a b c d
+  else if t == 10 then .ashr a b c d
+  else if t == 11 then .eq a b c
+  else if t == 12 then .ult a b c
+  else if t == 13 then .slt a b c
+  else if t == 14 then .extract a b c d
+  else if t == 15 then .concat a b c d
+  else if t == 16 then .zext a b c
+  else if t == 17 then .sext a b c
+  else if t == 18 then .rep a b c
+  else .ite a b c d
+
+private theorem WordOp.ofKey_toKey (op : WordOp) : WordOp.ofKey op.toKey = op := by
+  cases op with
+  | const w val =>
+    dsimp only [toKey, ofKey]
+    exact congrArg (WordOp.const w)
+      (BitVec.eq_of_toNat_eq ((BitVec.toNat_ofNat _ _).trans (Nat.mod_eq_of_lt val.isLt)))
+  | _ => rfl
+
+private theorem WordOp.eq_of_toKey_eq {a b : WordOp} (h : a.toKey = b.toKey) : a = b := by
+  rw [← WordOp.ofKey_toKey a, ← WordOp.ofKey_toKey b, h]
+
+private theorem WordOp.ne_of_toKey_ne {a b : WordOp} (h : a.toKey ≠ b.toKey) : a ≠ b :=
+  fun hab => h (congrArg WordOp.toKey hab)
+
+def WordOp.decEq (a b : WordOp) : Decidable (a = b) :=
+  if h : a.toKey = b.toKey then isTrue (WordOp.eq_of_toKey_eq h)
+  else isFalse (WordOp.ne_of_toKey_ne h)
+
+instance instDecidableEqWordOp : DecidableEq WordOp := WordOp.decEq
+
+private def WordOp.tagName (op : WordOp) : String :=
+  WordOp.casesOn op
+    (fun _ _ => "const") (fun _ _ => "not") (fun _ _ _ => "and") (fun _ _ _ => "or")
+    (fun _ _ _ => "xor") (fun _ _ _ => "add") (fun _ _ _ => "sub") (fun _ _ _ => "mul")
+    (fun _ _ _ _ => "shl") (fun _ _ _ _ => "lshr") (fun _ _ _ _ => "ashr")
+    (fun _ _ _ => "eq") (fun _ _ _ => "ult") (fun _ _ _ => "slt")
+    (fun _ _ _ _ => "extract") (fun _ _ _ _ => "concat") (fun _ _ _ => "zext")
+    (fun _ _ _ => "sext") (fun _ _ _ => "rep") (fun _ _ _ _ => "ite")
+
+def WordOp.reprPrec (op : WordOp) (p : Nat) : Std.Format :=
+  let (_, a, b, c, d) := op.toKey
+  Repr.addAppParen (.text s!"WordOp.{op.tagName} {a} {b} {c} {d}") p
+
+instance instReprWordOp : Repr WordOp := ⟨WordOp.reprPrec⟩
+
+theorem WordOp.const.injEq (w : Nat) (val : BitVec w) (w_1 : Nat) (val_1 : BitVec w_1) :
+    (WordOp.const w val = WordOp.const w_1 val_1) = (w = w_1 ∧ val ≍ val_1) :=
+  propext ⟨fun h => WordOp.noConfusion h fun h1 h2 => ⟨h1, h2⟩,
+    fun ⟨h1, h2⟩ => by subst h1; cases h2; rfl⟩
 
 namespace WordModule
+
+/-- Construct a `WordModule` from a word-level `ResetSpec Reg`. -/
+def ofResetSpec {In Reg Out : List Nat}
+    (initRegs : ResetSpec Reg) (stmts : Array WordOp)
+    (nextRegSlots outSlots : Array Nat) (badSlots : Array Nat := #[]) :
+    WordModule In Reg Out where
+  latchReset := initRegs.toLatchResets
+  stmts := stmts
+  nextRegSlots := nextRegSlots
+  outSlots := outSlots
+  badSlots := badSlots
 
 @[simp] theorem stateAt_zero {In Reg Out : List Nat} (m : WordModule In Reg Out)
     (s0 : BitVecs Reg) (tr : Nat → BitVecs In) :
@@ -347,13 +447,16 @@ theorem toSeqCircuit_stateAt {In Reg Out : List Nat} (m : WordModule In Reg Out)
     (piConsts : List (Nat × Bool)) (s0 : BitVecs Reg) (tr : Nat → BitVecs In) :
     ∀ t : Nat,
       Cec.Seq.stateAt (m.toSeqCircuit piConsts) (packBits s0) (fun k => packBits (tr k)) t =
-        packBits (m.stateAt s0 tr t)
-  | 0 => rfl
-  | t + 1 => by
+        packBits (m.stateAt s0 tr t) := by
+  intro t
+  induction t with
+  | zero => rfl
+  | succ t ih =>
     change (m.toSeqCircuit piConsts).nextState (packBits (tr t))
       (Cec.Seq.stateAt (m.toSeqCircuit piConsts) (packBits s0) (fun k => packBits (tr k)) t) = _
-    rw [toSeqCircuit_stateAt m piConsts s0 tr t, stateAt_succ]
-    simp [toSeqCircuit, unpackBits_packBits]
+    rw [ih, stateAt_succ]
+    dsimp only [toSeqCircuit]
+    rw [unpackBits_packBits, unpackBits_packBits]
 
 theorem toSeqCircuit_runTrace_snd {In Reg Out : List Nat} (m : WordModule In Reg Out)
     (piConsts : List (Nat × Bool)) (s0 : BitVecs Reg) (tr : Nat → BitVecs In) (t : Nat) :
@@ -362,7 +465,8 @@ theorem toSeqCircuit_runTrace_snd {In Reg Out : List Nat} (m : WordModule In Reg
   change (m.toSeqCircuit piConsts).outFn (packBits (tr t))
     (Cec.Seq.stateAt (m.toSeqCircuit piConsts) (packBits s0) (fun k => packBits (tr k)) t) = _
   rw [toSeqCircuit_stateAt, runTrace_snd]
-  simp [toSeqCircuit, unpackBits_packBits]
+  dsimp only [toSeqCircuit]
+  rw [unpackBits_packBits, unpackBits_packBits]
 
 theorem checkWf_latchReset_size {In Reg Out : List Nat} {m : WordModule In Reg Out}
     (hwf : m.checkWf = true) : m.latchReset.size = Reg.sum := by

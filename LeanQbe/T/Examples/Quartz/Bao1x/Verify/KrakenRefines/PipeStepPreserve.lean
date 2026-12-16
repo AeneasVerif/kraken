@@ -19,7 +19,6 @@ Re-exports `PipeStepStages`, `PipeStepHelpers`, `PipeInv`, and `PipeInvBase`.
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
@@ -270,9 +269,9 @@ theorem memStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
             m'.inst.extractLsb' 13 1 := by
           rw [show (cpuStages s.1).2.1.2.2.1.2.2.2.1 = m'.inst.extractLsb' 12 3 from
             hMs.stageMatch.2.1]
-          apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-            show 1 + i < 3 by omega, show 12 + (1 + i) = 13 + i by omega]
+          apply BitVec.eq_of_getLsbD_eq; intro i hi; cases Nat.lt_one_iff.mp hi
+          simp only [BitVec.getLsbD_extractLsb', show (0 : Nat) < 1 by decide,
+            show (1 + 0 : Nat) < 3 by decide, decide_true, Bool.true_and]
         dsimp only [divIn]; rw [hF3_1]
         have hEx := hMs.execMatch.2; dsimp only [InstExecMatchesDatapath] at hEx
         have hDecP := rv32Decode_bareMMode_props m'.inst hMs.execMatch.1
@@ -790,9 +789,7 @@ private theorem jumpArb_full_spec {st : CpuAclkState.interp} {inp : CpuAclkIn.in
       else if (v.jumpIn.2.2.1.1 != 0#1) = true then v.jumpIn.2.2.1.2.1
       else if (v.jumpIn.2.2.2.1.1 != 0#1) = true then v.jumpIn.2.2.2.1.2.1
       else v.jumpIn.2.2.2.2.1.2.1 := by
-  rw [v.hJmp.1]; rcases v.jumpIn with ⟨⟨a1, a2, ⟨⟩⟩, ⟨b1, b2, ⟨⟩⟩, ⟨c1, c2, ⟨⟩⟩,
-    ⟨d1, d2, ⟨⟩⟩, ⟨e1, e2, ⟨⟩⟩, ⟨⟩⟩
-  exact ⟨rfl, rfl⟩
+  rw [v.hJmp.1]; exact ⟨rfl, rfl⟩
 
 public section
 

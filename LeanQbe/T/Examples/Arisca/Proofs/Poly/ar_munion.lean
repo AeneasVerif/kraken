@@ -46,11 +46,9 @@ private theorem slicePref_set_eq {xs : List (BitVec 32)} {k : Nat} {x : BitVec 3
       (List.range (k - 1)).map (fun t => (xs.getD (1 + t) 0#32).toNat) := by
     apply List.map_congr_left
     intro t ht
-    rw [List.mem_range] at ht
-    rw [getD_set_eq xs 0#32 x hklt]
+    rw [List.mem_range] at ht; rw [getD_set_eq xs 0#32 x hklt]
     simp [show 1 + t ≠ k by omega]
-  dsimp only [slicePref]
-  rw [Nat.add_sub_cancel]
+  dsimp only [slicePref]; rw [Nat.add_sub_cancel]
   conv => lhs; rhs; rw [hk_succ]
   rw [List.range_succ, List.map_append, List.map_cons, List.map_nil, hhead, htail]
 
@@ -85,8 +83,7 @@ private theorem sliceSuf_head_lt {xs : List (BitVec 32)} {off i : Nat}
     show off + 1 + (i + t) = off + (i + 1) + t by omega] at hlt
 
 private theorem sliceSuf_gt_eq_nil {xs : List (BitVec 32)} {off len i : Nat} (hi : len < i) :
-    sliceSuf xs off len i = [] := by
-  simp [sliceSuf, show len + 1 - i = 0 by omega]
+    sliceSuf xs off len i = [] := by simp [sliceSuf, show len + 1 - i = 0 by omega]
 
 private def MunionInv (outPtr aBase bBase : BitVec 64)
     (out0 aArr bArr : List (BitVec 32)) (aOff bOff idx0 la lb : Nat)
@@ -150,8 +147,7 @@ private theorem munion_step_write {out0 aArr bArr outCur : List (BitVec 32)}
     rcases hz with rfl | hz
     · rw [BitVec.ofNat_toNat]; exact or_and_sigBit_ne_zero g x
     · have ho := hsig_inv z hz
-      rw [BitVec.or_comm]
-      exact and_sigBit_or_left ho |> fun h => by rwa [BitVec.or_comm] at h
+      rw [BitVec.or_comm]; exact and_sigBit_or_left ho |> fun h => by rwa [BitVec.or_comm] at h
 
 private theorem munion_step_sort {aArr bArr outCur : List (BitVec 32)}
     {aOff bOff la lb : Nat} {i j k : BitVec 32}
@@ -482,13 +478,9 @@ public theorem ar_munion_wp (Γ : T.Env)
     dsimp only [la]; rw [getD_eq_getElem aArr 0#32 hA0]
   have hlb_elem : (bArr[bOff]'hB0).toNat = lb := by
     dsimp only [lb]; rw [getD_eq_getElem bArr 0#32 hB0]
-  have hA_len : aOff + 1 + (aArr[aOff]'hA0).toNat ≤ aArr.length := by
-    rw [hla_elem]; exact hA.2
-  have hB_len : bOff + 1 + (bArr[bOff]'hB0).toNat ≤ bArr.length := by
-    rw [hlb_elem]; exact hB.2
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  have hA_len : aOff + 1 + (aArr[aOff]'hA0).toNat ≤ aArr.length := by rw [hla_elem]; exact hA.2
+  have hB_len : bOff + 1 + (bArr[bOff]'hB0).toNat ≤ bArr.length := by rw [hlb_elem]; exact hB.2
+  sym => fsteps_nogrp; ftactic =>
       refine wp_loop_group
         (MunionInv outPtr aBase bBase out0 aArr bArr aOff bOff idx0 la lb sym R) ?_ ?_
       · intro J rem ⟨i, j, k, g, ⟨⟩⟩ m' hrec
@@ -536,7 +528,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                       hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_a rfl hne_s
                       (fun h => hne_s (by rw [h, hidx_eq])) ‹_ = sigBit _›
                       (fun _ y hy => by rw [sliceSuf_gt_eq_nil hj_gt_lb] at hy; simp at hy)
-                      (by framecalc))
+                      (by rename_i hm_s _ _; fold_pk at hm_s; fperm hm_s))
           · -- 3. `i <= la`, `a[i] != sym`, `j <= lb`, `a[i] < b[j]`: push `a[i]`
             ftactic =>
               have hi_le_la : i.toNat ≤ la := by
@@ -573,7 +565,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                         · rwa [getD_eq_getElem bArr 0#32 hlt_b]
                         · have := sliceSuf_head_lt hmsB hj1 hj_le_lb y hy'
                           rw [getD_eq_getElem bArr 0#32 hlt_b] at this; omega)
-                      (by framecalc))
+                      (by rename_i hm_s _ _; fold_pk at hm_s; fperm hm_s))
           · -- 4. `i <= la`, `a[i] != sym`, `j <= lb`, `b[j] < a[i]`: push `b[j]`
             ftactic =>
               have hi_le_la : i.toNat ≤ la := by
@@ -614,7 +606,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                         · rwa [getD_eq_getElem aArr 0#32 hlt_a]
                         · have := sliceSuf_head_lt hmsA hi1 hi_le_la y hy'
                           rw [getD_eq_getElem aArr 0#32 hlt_a] at this; omega)
-                      (by framecalc))
+                      (by rename_i hm_s _ _; fold_pk at hm_s; fperm hm_s))
           · -- 5. `i <= la`, `a[i] != sym`, `j <= lb`, `a[i] == b[j]`: push `a[i]`, advance both
             ftactic =>
               have hi_le_la : i.toNat ≤ la := by
@@ -646,7 +638,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                     (munion_push_ab_inv hla32 hlb32 hsum32 hi1 hi_le_la hj1 hj_le_lb hk1
                       hk_lt_len hk_bd hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv
                       hlt_a hlt_b rfl rfl hne_s (fun h => hne_s (by rw [h, hidx_eq])) heq_ab
-                      ‹_ = sigBit _› (by framecalc))
+                      ‹_ = sigBit _› (by rename_i hm_s _ _; fold_pk at hm_s; fperm hm_s))
           · -- 6. `i > la`, `j <= lb`: push `b[j]`
             ftactic =>
               have hi_gt_la : la < i.toNat := by
@@ -672,7 +664,7 @@ public theorem ar_munion_wp (Γ : T.Env)
                       hout_cur_len hk_lt_out hpres hmem_inv hsig_inv hsort_inv hlt_b rfl
                       ‹_ = sigBit _›
                       (fun _ y hy => by rw [sliceSuf_gt_eq_nil hi_gt_la] at hy; simp at hy)
-                      (by framecalc))
+                      (by rename_i hm_s _ _; fold_pk at hm_s; fperm hm_s))
           · -- 7. `i > la` and `j > lb`: exit loop
             ftactic =>
               have hi_done : i.toNat = la + 1 := by
@@ -690,11 +682,9 @@ public theorem ar_munion_wp (Γ : T.Env)
                 simp only [hif, ↓reduceIte] at hk_bd; omega
               exact munion_exit_post (outPtr := outPtr) (aBase := aBase) (bBase := bBase)
                 (R := R) hk1 hkl h0_lt hout_cur_len hi_done hj_done hpres
-                hmem_inv hsig_inv hsort_inv (by framecalc) hQ
+                hmem_inv hsig_inv hsort_inv (by rename_i hm_s; fold_pk at hm_s; fperm hm_s) hQ
       · intro J hJ
-        sym =>
-          fsteps_nogrp
-          ftactic =>
+        sym => fsteps_nogrp; ftactic =>
             have h1_32 : (1#32 : BitVec 32).toNat = 1 := rfl
             have hnot1 : ¬ idx0 < 1 := by omega
             refine hJ ((la + 1 - 1) + (lb + 1 - 1)) (1#32, 1#32, 1#32, 0#64, ⟨⟩) m

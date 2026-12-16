@@ -3,8 +3,8 @@
 
 /*
  * bwen_l0_card_checker.h - Verified Stage-2 C0 batched B_tile=16 L0C1 proof-tree checker
- * (Ext 1/3, COMP_DISTINCT, MinEffect, EL0PS-1/2/4, nonneg OBBT tag 15, unseen-X self-cert).
- * Includes ONLY iv64.h (18 fns) + 28 modular BWEN_FN fns (46 total). Strict C0, <= 100 cols.
+ * (Ext 1/3, COMP_DISTINCT, MinEffect, EL0PS-1/2/4, nonneg OBBT tag 15, sharded frontier tag 16).
+ * Includes ONLY iv64.h (18 fns) + 30 modular BWEN_FN fns (48 total). Strict C0, <= 100 cols.
  */
 
 #include "iv64.h"
@@ -24,6 +24,8 @@
 #define L0C1_FLAG_COMP_DISTINCT 2ULL
 #define L0C1_FLAG_MIN_EFFECT 4ULL
 #define L0C1_FLAG_OBBT 8ULL
+#define L0C1_FLAG_SHARD_DEFER 16ULL
+#define L0C1_FLAG_SHARD_INIT 32ULL
 #define L0C1_OP_SPARSE_BETA 1ULL
 #define L0C1_OP_BRANCH 2ULL
 #define L0C1_OP_SOS1_BRANCH 3ULL
@@ -39,6 +41,7 @@
 #define L0C1_OP_MULTICUT_PRUNE 13ULL
 #define L0C1_OP_MULTICUT_SCREEN 14ULL
 #define L0C1_OP_OBBT_TIGHTEN 15ULL
+#define L0C1_OP_FRONTIER_DEFER 16ULL
 #define L0C1_OBBT_DUAL_XJ 0ULL
 #define L0C1_OBBT_PRIMAL_XJ 1ULL
 #define L0C1_SCR_KIND_FIX0 0ULL
@@ -1344,9 +1347,14 @@ BWEN_FN bool l0c1_step_buffer_leaf(const BwenL0C1Prob *prob, const u64 *cert_w,
       if (cons && hit_a == st->pool_len) { hit_a = a; }
       a = a + 1ULL;
     }
-    if (hit_a >= st->pool_len) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+    if (hit_a < st->pool_len) {
+      cut = st->pool_pHi[hit_a];
+    } else if (st->pool_len == st->pool_M) {
+      cut = st->pool_pHi[st->pool_M - 1ULL];
+    } else {
+      st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+    }
     mu = 0.0;
-    cut = st->pool_pHi[hit_a];
   }
   if (k1 > K || !iv_is_finite(mu) || !(mu >= 0.0) || !iv_is_finite(cut)) {
     st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
@@ -1430,26 +1438,33 @@ BWEN_FN bool l0c1_obbt_dual_radius(const BwenL0C1Prob *prob, const f64 *lam0, co
   st->cert.tmp_hi = r_hi; return true;
 }
 
-/* 17c. Strict-root nonnegative u = X_j OBBT step (OP_OBBT_TIGHTEN, tag 15) */
+/* 17c. Strict-root / SHARD_INIT-primal nonnegative u = X_j OBBT step (tag 15) */
 BWEN_FN bool l0c1_step_obbt(const BwenL0C1Prob *prob, const f64 *lam0, const u64 *comp_id,
                             const u64 *cert_w, u64 clen_w, BwenL0C1State *st) {
   u64 pos = st->cur_pos; u64 n = prob->n; u64 p = prob->p;
   if ((st->flags & L0C1_FLAG_OBBT) == 0ULL || st->sp != 1ULL || st->tile_cnt != 0ULL ||
-      st->leaves_checked != 0ULL || st->stack_mm[0] != 0ULL ||
-      st->pool_len != st->pool_M || pos + 2ULL > clen_w) {
+      st->leaves_checked != 0ULL || st->pool_len != st->pool_M || pos + 2ULL > clen_w) {
     st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
   }
+  bool is_shard = (st->flags & L0C1_FLAG_SHARD_INIT) != 0ULL;
   u64 j = 0ULL;
-  while (j < p) {
-    if (st->stack_assign[j] != L0C1_UNDEC) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
-    j = j + 1ULL;
+  if (!is_shard) {
+    if (st->stack_mm[0] != 0ULL) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+    while (j < p) {
+      if (st->stack_assign[j] != L0C1_UNDEC) {
+        st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+      }
+      j = j + 1ULL;
+    }
   }
   u64 mode = cert_w[pos]; f64 mu = c0_bits_to_f64(cert_w[pos + 1ULL]); pos = pos + 2ULL;
   if (mode > L0C1_OBBT_PRIMAL_XJ || !iv_is_finite(mu) || !(mu >= 0.0)) {
     st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
   }
   bool use_dual = (mode == L0C1_OBBT_DUAL_XJ);
-  if (use_dual && pos + n > clen_w) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+  if (use_dual && (is_shard || pos + n > clen_w)) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
   f64 r_hi = 0.0;
   if (use_dual) {
     const f64 *th = (const f64 *)(cert_w + pos);
@@ -1498,16 +1513,113 @@ BWEN_FN bool l0c1_certify_unseen_x(const BwenL0C1Prob *prob, BwenL0C1State *st) 
   return true;
 }
 
+/* 17e. Initialize stack[0] from root (all UNDEC, mm=0) or SHARD_INIT header tail */
+BWEN_FN bool l0c1_init_root_node(u64 p, const u64 *comp_id, const u64 *cert_w,
+                                 u64 clen_w, BwenL0C1State *st) {
+  bool is_init = (st->flags & L0C1_FLAG_SHARD_INIT) != 0ULL;
+  if (!is_init) {
+    u64 j = 0ULL;
+    while (j < p) { st->stack_assign[j] = L0C1_UNDEC; j = j + 1ULL; }
+    st->stack_mm[0] = 0ULL;
+    st->sp = 1ULL;
+    return true;
+  }
+  u64 stride = st->stride;
+  u64 n_aw = stride >> 3ULL;
+  u64 pos = st->cur_pos;
+  if (pos + 1ULL + n_aw > clen_w) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  u64 init_mm = cert_w[pos];
+  bool comp_d = (st->flags & L0C1_FLAG_COMP_DISTINCT) != 0ULL;
+  u64 g = 0ULL;
+  while (g < 64ULL) { st->tile_mp_cnt[g] = 0ULL; g = g + 1ULL; }
+  u64 k1 = 0ULL;
+  u64 j = 0ULL;
+  while (j < stride) {
+    u64 w = cert_w[pos + 1ULL + (j >> 3ULL)];
+    u64 sh = (j & 7ULL) * 8ULL;
+    u8 s = (u8)((w >> sh) & 255ULL);
+    if (j >= p) {
+      if (s != 0u) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+    } else {
+      if (s == L0C1_FIXED1) {
+        k1 = k1 + 1ULL;
+      } else if (s >= L0C1_MP_BASE) {
+        u64 mg = (u64)(s - L0C1_MP_BASE);
+        if (mg >= 64ULL || ((init_mm >> mg) & 1ULL) == 0ULL) {
+          st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+        }
+        if (comp_d) {
+          u64 cid = comp_id[j];
+          if (st->tile_mp_cnt[mg] == 0ULL) {
+            st->tile_mp_cnt[mg] = cid + 1ULL;
+          } else if (st->tile_mp_cnt[mg] != cid + 1ULL) {
+            st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+          }
+        } else {
+          st->tile_mp_cnt[mg] = 1ULL;
+        }
+      }
+      st->stack_assign[j] = s;
+    }
+    j = j + 1ULL;
+  }
+  if (k1 > st->card_K) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+  g = 0ULL;
+  while (g < 64ULL) {
+    if (((init_mm >> g) & 1ULL) != 0ULL && st->tile_mp_cnt[g] == 0ULL) {
+      st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+    }
+    g = g + 1ULL;
+  }
+  st->stack_mm[0] = init_mm;
+  st->sp = 1ULL;
+  st->cur_pos = pos + 1ULL + n_aw;
+  return true;
+}
+
+/* 17f. Verbatim zero-hash frontier defer step (OP_FRONTIER_DEFER, tag 16) */
+BWEN_FN bool l0c1_step_frontier_defer(u64 p, const u64 *cert_w, u64 clen_w,
+                                      BwenL0C1State *st) {
+  u64 stride = st->stride;
+  u64 n_aw = stride >> 3ULL;
+  u64 pos = st->cur_pos;
+  if ((st->flags & L0C1_FLAG_SHARD_DEFER) == 0ULL || st->sp == 0ULL ||
+      st->tile_cnt != 0ULL || pos + 2ULL + n_aw > clen_w) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  u64 shard_id = cert_w[pos];
+  u64 exp_mm = cert_w[pos + 1ULL];
+  if (shard_id == 0ULL || exp_mm != st->stack_mm[st->sp - 1ULL]) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  const u8 *top = st->stack_assign + (st->sp - 1ULL) * stride;
+  u64 j = 0ULL;
+  while (j < stride) {
+    u64 w = cert_w[pos + 2ULL + (j >> 3ULL)];
+    u64 sh = (j & 7ULL) * 8ULL;
+    u8 b = (u8)((w >> sh) & 255ULL);
+    if (j < p) {
+      if (b != top[j]) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+    } else {
+      if (b != 0u) { st->cert.err_code = L0C1_ERR_BAD_CERT; return false; }
+    }
+    j = j + 1ULL;
+  }
+  st->sp = st->sp - 1ULL;
+  st->leaves_checked = st->leaves_checked + 1ULL;
+  st->cur_pos = pos + 2ULL + n_aw;
+  return true;
+}
+
 /* 18. Single-pass DFS L0C1 proof-tree stream verifier */
 BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
                                 const u64 *comp_id, const u64 *cert_w,
                                 u64 clen_w, BwenL0C1State *st) {
   u64 p = prob->p;
   f64 tol = c0_bits_to_f64(cert_w[2ULL]);
-  u64 j = 0ULL;
-  while (j < p) { st->stack_assign[j] = L0C1_UNDEC; j = j + 1ULL; }
-  st->stack_mm[0] = 0ULL;
-  st->sp = 1ULL;
+  if (!l0c1_init_root_node(p, comp_id, cert_w, clen_w, st)) { return false; }
   st->tile_cnt = 0ULL;
   bool last_scr_valid = false;
   u64 ev = 0ULL;
@@ -1556,6 +1668,12 @@ BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
     } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
       last_scr_valid = false;
       if (!l0c1_step_obbt(prob, lam0, comp_id, cert_w, clen_w, st)) { return false; }
+    } else if (tag == L0C1_OP_FRONTIER_DEFER) {
+      last_scr_valid = false;
+      if (st->tile_cnt > 0ULL && !l0c1_check_dual_tile(prob, lam0, comp_id, st, tol)) {
+        return false;
+      }
+      if (!l0c1_step_frontier_defer(p, cert_w, clen_w, st)) { return false; }
     } else {
       st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
     }
@@ -1564,9 +1682,15 @@ BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
   if (st->tile_cnt > 0ULL && !l0c1_check_dual_tile(prob, lam0, comp_id, st, tol)) {
     return false;
   }
-  if (st->cur_pos != clen_w || st->sp != 0ULL || st->pool_len == 0ULL ||
-      st->leaves_checked == 0ULL || !iv_is_finite(st->min_D_lo)) {
+  bool is_sharded = (st->flags & (L0C1_FLAG_SHARD_DEFER | L0C1_FLAG_SHARD_INIT)) != 0ULL;
+  if (st->cur_pos != clen_w || st->sp != 0ULL || st->pool_len == 0ULL) {
     st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  if (!is_sharded && (st->leaves_checked == 0ULL || !iv_is_finite(st->min_D_lo))) {
+    st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
+  }
+  if (is_sharded && !iv_is_finite(st->min_D_lo)) {
+    st->min_D_lo = st->pool_pHi[0ULL];
   }
   return true;
 }
@@ -1594,7 +1718,7 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   u64 n_comps = cw[6ULL]; u64 n_events = cw[7ULL];
   if (magic != L0C1_MAGIC || ver != L0C1_VERSION ||
       !iv_is_finite(tol) || !(tol >= 0.0) ||
-      (flags & 0xFFFFFFFF000000F0ULL) != 0ULL) {
+      (flags & 0xFFFFFFFF000000C0ULL) != 0ULL) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_CERT); return 0ULL;
   }
   u64 pool_M = (flags >> 8ULL) & 255ULL;

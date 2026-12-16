@@ -34,19 +34,12 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 
-open Std Std.ExtHashMap
-open Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.FC
+open Std Std.ExtHashMap Std.Tactic.BVDecide LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Validate
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Proofs.Validate
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Rewrite.Program
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Proofs.Validate
+open LeanQbe.T.Examples.Bitblast.Src LeanQbe.T.Examples.Bitblast.Rewrite.Program
 
 /-- End-to-end semantic equivalence specification for `bvp1_rewrite_bytes`. -/
 public def bvp1RewriteBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -515,7 +508,8 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 Nat.mod_eq_of_lt (by omega)]
             let ht' := ht.set hi.toNat 0#32
             refine ⟨by rw [hhi1]; omega, by rw [hhi1]; omega, ht', by simp [ht', hhtLen], ?_⟩
-            unfold RwMem rwStWords; dsimp only [ht']; framecalc
+            rename_i m' pk hpk _ hm'
+            unfold RwMem rwStWords; dsimp only [cfg, ht']; rw [hpk] at hm'; fperm hm'
     · ftactic =>
         let s0 : RwState :=
           { nc := 0, nn := 0, outCw := cw0, outNd := nd0,
@@ -587,7 +581,9 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 ← List.getD_eq_getElem?_getD]
                             rw [hget]; exact (hMapS.mono hExt1).mapped j (by omega)
                         refine ⟨by rw [hi1]; omega, by rw [hi1]; omega, s1, mp', hInv1, hMap1, ?_⟩
-                        dsimp only [mp']; framecalc
+                        rename_i m' pk hpk _ hm'
+                        dsimp only [cfg, mp'] at hm' ⊢; rw [hpk] at hm'; try rw [h1] at hm'
+                        fperm hm'
           · ftactic =>
               have hi_eq : i.toNat = nn := by omega
               rw [hi_eq] at hMapS
@@ -960,11 +956,9 @@ private def rwOnlySpecs : List SpecEntry :=
     ⟨"rw_dce_pack", [i64, i64, i64, i32], [i64], rwDcePackSpec, true⟩,
     ⟨"bvp1_rewrite_bytes", [i64, i64, i64, i64, i64, i64], [i64], bvp1RewriteBytesSpec, true⟩ ]
 
-private def rwFullSpecs : List SpecEntry :=
-  Spec.Validate.specs ++ rwOnlySpecs
+private def rwFullSpecs : List SpecEntry := Spec.Validate.specs ++ rwOnlySpecs
 
-public def rwEnv : Env :=
-  Env.ofTable rwFullSpecs
+public def rwEnv : Env := Env.ofTable rwFullSpecs
 
 private theorem rwFullSpecs_nodup : (rwFullSpecs.map SpecEntry.name).Nodup := by
   show (["bv_read_u32", "bv_count_atoms", "bv_validate_node", "bv_validate",
@@ -978,8 +972,7 @@ private theorem rwFullSpecs_nodup : (rwFullSpecs.map SpecEntry.name).Nodup := by
     List String).Nodup
   decide
 
-private theorem rwModule_checkAcyclic : rwModule.checkAcyclic = true := by
-  bitblast_kernel_rfl
+private theorem rwModule_checkAcyclic : rwModule.checkAcyclic = true := by bitblast_kernel_rfl
 
 private theorem rwEnv_row (i : Nat) (e : SpecEntry)
     (hi : rwFullSpecs[i]? = some e := by rfl)

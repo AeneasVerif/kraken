@@ -3,55 +3,89 @@
   "erc_tool": "built_in_sexpr_pin_to_wire_netlist_erc (kicad-cli not installed on host)",
   "files": {
     "sigelink_eval_carrier.kicad_pro": 310,
-    "sigelink_eval_carrier.kicad_sch": 1693,
-    "sheet_power_monitor.kicad_sch": 96695,
-    "sheet_analog_frontend.kicad_sch": 78835,
-    "sheet_dut_host.kicad_sch": 54632,
-    "sigelink_eval_bom.csv": 20498,
-    "pcb_stackup_and_drc.json": 1903
+    "sigelink_eval_carrier.kicad_sch": 2654,
+    "sheet_power_inlet_ldos.kicad_sch": 69205,
+    "sheet_power_monitors_psrr.kicad_sch": 40772,
+    "sheet_analog_frontend.kicad_sch": 87353,
+    "sheet_dut_interlock_thermal.kicad_sch": 77057,
+    "sheet_usb_ft232h_host.kicad_sch": 79332,
+    "sigelink_eval_bom.csv": 37572,
+    "pcb_stackup_and_drc.json": 4644
   },
-  "max_file_bytes": 96695,
+  "max_file_bytes": 87353,
   "all_files_le_100kib": true,
-  "bom_line_items": 129,
-  "bom_key_components_usd": 196.35,
-  "parsed_components": 129,
-  "parsed_pins_total": 408,
-  "parsed_nets_total": 77,
+  "bom_line_items": 255,
+  "bom_key_components_usd": 177.57,
+  "parsed_components": 255,
+  "parsed_pins_total": 802,
+  "parsed_nets_total": 141,
   "single_pin_nets_count": 0,
   "single_pin_nets": [],
   "unconnected_pins_count": 0,
   "unconnected_pins": [],
   "unconnected_power_or_protection_pins": [],
+  "explicit_no_connect_pins_count": 13,
+  "explicit_no_connect_pins": [
+    "D7.10",
+    "D7.6",
+    "D7.7",
+    "D7.9",
+    "J10.A8",
+    "J10.B8",
+    "U15.32",
+    "U15.33",
+    "U15.43",
+    "U15.44",
+    "U15.45",
+    "U18.17",
+    "U26.1"
+  ],
   "shorted_distinct_nets": [],
   "label_coordinate_collisions": [],
+  "dock_40pin_mismatches": [],
+  "banned_legacy_mpns_found": [],
   "schematic_checks": {
     "sigelink_eval_carrier.kicad_sch": {
       "balanced_sexpr": true,
-      "sexpr_nodes": 68,
-      "bytes": 1693,
+      "sexpr_nodes": 106,
+      "bytes": 2654,
       "le_100kib": true,
-      "uuids": 4
+      "uuids": 6
     },
-    "sheet_power_monitor.kicad_sch": {
+    "sheet_power_inlet_ldos.kicad_sch": {
       "balanced_sexpr": true,
-      "sexpr_nodes": 5673,
-      "bytes": 96695,
+      "sexpr_nodes": 4193,
+      "bytes": 69205,
       "le_100kib": true,
-      "uuids": 473
+      "uuids": 313
+    },
+    "sheet_power_monitors_psrr.kicad_sch": {
+      "balanced_sexpr": true,
+      "sexpr_nodes": 2467,
+      "bytes": 40772,
+      "le_100kib": true,
+      "uuids": 169
     },
     "sheet_analog_frontend.kicad_sch": {
       "balanced_sexpr": true,
-      "sexpr_nodes": 4680,
-      "bytes": 78835,
+      "sexpr_nodes": 5358,
+      "bytes": 87353,
       "le_100kib": true,
-      "uuids": 369
+      "uuids": 385
     },
-    "sheet_dut_host.kicad_sch": {
+    "sheet_dut_interlock_thermal.kicad_sch": {
       "balanced_sexpr": true,
-      "sexpr_nodes": 3333,
-      "bytes": 54632,
+      "sexpr_nodes": 4846,
+      "bytes": 77057,
       "le_100kib": true,
-      "uuids": 230
+      "uuids": 317
+    },
+    "sheet_usb_ft232h_host.kicad_sch": {
+      "balanced_sexpr": true,
+      "sexpr_nodes": 4984,
+      "bytes": 79332,
+      "le_100kib": true,
+      "uuids": 328
     }
   },
   "bounded_set_network_audit": {
@@ -60,8 +94,14 @@
       "jumper_ref": "JP1",
       "pot_ref": "U3",
       "zero_bare_50k_pot_on_set": true,
+      "pgfb_not_gnd": true,
+      "pgfb_v_trip_V": 0.963,
+      "pgfb_divider_ok": true,
+      "ep_gnd_connected": true,
       "pot_vdd_is_5v0": true,
-      "pot_vlogic_is_3v3": true,
+      "pot_pin6_is_gnd": true,
+      "pot_pin10_is_cs_n": true,
+      "pot_pin5_extcap_1uF": true,
       "r_fixed_ohm": 12000.0,
       "v_por_fixed_V": 1.2,
       "r_ser_ohm": 10800.0,
@@ -80,8 +120,14 @@
       "jumper_ref": "JP2",
       "pot_ref": "U4",
       "zero_bare_50k_pot_on_set": true,
+      "pgfb_not_gnd": true,
+      "pgfb_v_trip_V": 2.661,
+      "pgfb_divider_ok": true,
+      "ep_gnd_connected": true,
       "pot_vdd_is_5v0": true,
-      "pot_vlogic_is_3v3": true,
+      "pot_pin6_is_gnd": true,
+      "pot_pin10_is_cs_n": true,
+      "pot_pin5_extcap_1uF": true,
       "r_fixed_ohm": 33000.0,
       "v_por_fixed_V": 3.3,
       "r_ser_ohm": 29400.0,
@@ -97,68 +143,90 @@
     }
   },
   "hardware_protection_checks": {
-    "ina228_alert_to_safe_kill_n_and_ldo_en_gate": true,
-    "jp_sleep_10k_parallel_100m_both_rails": true,
+    "system_power_inlet_spdt_ptc_pmos_softstart_tvs": true,
+    "ina228_alert_to_safe_kill_n_and_4k7_por_pulldowns": true,
+    "jp_sleep_10k_parallel_100m_and_ina228_vbus_upstream": true,
     "dac80504_2to1_divider_buffer_bav199_ua4_le_1v25": true,
-    "psrr_zfbt_jp_decap_snubber_tvs_and_kelvin_ua5": true,
-    "wideband_ltc6268_lmh6702_sma2_with_neg5v_and_cfb_fb": true,
-    "ads127l11_ref6225_2v50_and_buffered_1v25_ainn": true,
-    "thermal_tmp117_and_pt1000_rtd_connected": true,
-    "host_spi_coupled_to_dut_and_all_cs_wired": true
+    "psrr_coax_smas_j17_j18_jp3_snubber_tvs_and_kelvin_ua5": true,
+    "wideband_jp8_upstream_tap_ltc6268_lmh6702_c79_ac_sma2": true,
+    "ads127l11_ref6225_22uF_esr_and_matched_100r_1nf_u23_ainn": true,
+    "thermal_tmp117_and_exact_max31865_pt1000_rtd": true,
+    "sma1_ref_clk_50r_ac_schmitt_u26_conditioning": true,
+    "u25_miso_tristate_isolator_and_7x_spi_cs_pullups": true,
+    "ft232hl_vregin_5v_ldo_usb_c_abm3b_pmod_12pin_jp9": true,
+    "dock_40pin_100pct_parity": true,
+    "zero_banned_legacy_mpns": true,
+    "zero_pin_type_conflicts": true
   },
   "rail_decoupling_audit": {
     "+5V0_IN": {
-      "cap_count": 4,
-      "has_10uF": true,
+      "cap_count": 7,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "+5V0_ANA": {
-      "cap_count": 7,
-      "has_10uF": true,
+      "cap_count": 9,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "-5V0_ANA": {
       "cap_count": 3,
-      "has_10uF": true,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "+3V3_IO": {
-      "cap_count": 11,
-      "has_10uF": true,
+      "cap_count": 20,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
+      "pass": true
+    },
+    "FT_3V3": {
+      "cap_count": 5,
+      "has_bulk_ge_4u7": true,
+      "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "VDPWR_LDO": {
       "cap_count": 2,
-      "has_10uF": true,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "VDPWR_DUT": {
       "cap_count": 2,
-      "has_10uF": true,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "VAPWR_LDO": {
       "cap_count": 2,
-      "has_10uF": true,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "VAPWR_PRE_BT": {
       "cap_count": 2,
-      "has_10uF": true,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": null,
       "pass": true
     },
     "VREF_2V50": {
       "cap_count": 2,
-      "has_10uF": true,
+      "has_bulk_ge_4u7": true,
       "has_100nF": true,
+      "esr_stability_band_20_100mOhm": true,
       "pass": true
     }
   },
@@ -166,5 +234,12 @@
   "unique_refdes": true,
   "unique_uuids": true,
   "missing_required_safety_mpns": [],
+  "erc_mutation_tests": {
+    "m1_dangling_net_caught": true,
+    "m2_duplicate_uuid_caught": true,
+    "m3_lt3045_pgfb_gnd_short_caught": true,
+    "m4_banned_legacy_mpn_caught": true,
+    "pass": true
+  },
   "erc_all_pass": true
 }

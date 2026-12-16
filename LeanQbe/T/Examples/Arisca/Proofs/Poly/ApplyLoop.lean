@@ -135,8 +135,7 @@ private theorem rSymLenSum_mono {rp rm : List (BitVec 32)} {a b : Nat} (hab : a 
     induction d with
     | zero => simp
     | succ d ih =>
-      rw [← Nat.add_assoc, rSymLenSum_succ]
-      exact Nat.le_trans ih (Nat.le_add_right _ _)
+      rw [← Nat.add_assoc, rSymLenSum_succ]; exact Nat.le_trans ih (Nat.le_add_right _ _)
   have hd := hdiff (b - a)
   rwa [show a + (b - a) = b by omega] at hd
 
@@ -162,10 +161,8 @@ private theorem apply_je_step_bd {pool tm rp rm bx : List (BitVec 32)}
     (bx := bx) (nR := nR) (b := b) (r := r)
   have hrm : (r + 1) * la ≤ nR * la := Nat.mul_le_mul_right la hr
   have hrs : rSymLenSum rp rm (r + 1) ≤ rSymLenSum rp rm nR := rSymLenSum_mono hr
-  dsimp only at hrow h2
-  rw [← hla] at hrow h2
-  rw [← hlb] at h2
-  omega
+  dsimp only at hrow h2; rw [← hla] at hrow h2
+  rw [← hlb] at h2; omega
 
 private theorem apply_je_munion_pre
     {cx : BitVec 64} {sym : BitVec 32} {s0 s : ArCtxState}
@@ -287,8 +284,7 @@ private theorem apply_je_munion_pre
     refine ⟨1 + idx, by omega, by omega, BitVec.eq_of_toNat_eq ?_⟩
     simpa only [Nat.add_assoc] using hidx_eq
   have hla_pre : (poolPre.getD mOffBv.toNat 0#32).toNat = la := by
-    dsimp only [la, poolPre]
-    rw [list_getD_take poolI 0#32 (lt_of_lt_of_le hmSl_eq.1.1 hspt_I)]
+    dsimp only [la, poolPre]; rw [list_getD_take poolI 0#32 (lt_of_lt_of_le hmSl_eq.1.1 hspt_I)]
   refine ⟨poolTail, s.pool.getD s.pc.toNat 0#64, poolPre, mOffBv.toNat,
     s.cur_rp, curRp, mrOffBv.toNat, _,
     apply_je_ptr4 (s.pool.getD s.pc.toNat 0#64) mOffBv, apply_je_ptr4 s.cur_rp mrOffBv,
@@ -308,10 +304,8 @@ private theorem apply_je_munion_pre
         array (t := i32) (s.pool.getD s.pc.toNat 0#64 + ptI * 4#64) out' ⋆
         (array (t := i32) s.cur_rp curRp ⋆
           (arCtxMem cx s ⋆ array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
-            array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp))) mU := by
-      fperm hmU
-    rw [hsp] at hmU0; dsimp only [Rloop4, RnoRp, poolI'] at hmU0 ⊢
-    fperm hmU0
+            array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp))) mU := by fperm hmU
+    rw [hsp] at hmU0; dsimp only [Rloop4, RnoRp, poolI'] at hmU0 ⊢; fperm hmU0
   rw [hla_pre] at hout_bd
   exact hPost sig out' mU hout_len' hout_bd hout_sy hout_so hsig_u hpt_le_pool hstep_bd hsym_pre
     hmrSo hmU'
@@ -589,6 +583,7 @@ private theorem apply_je_wp (Γ : T.Env)
   have hr_nr0 : rI.toNat < s0.cur_nr.toNat := by rw [← hnr_eq]; exact hr_lt
   obtain ⟨_, hqnI_ge, hqnI_le, hptI_ge, hptI_le, poolI, qmI, qsI, qlI, qhI,
     hlI1, hlI2, hlI3, hlI4, hlI5, hpreI, hSlI, hSoI, hSiI, hWI, hSyI, hEvI, hmI⟩ := hInvI'
+  have hls : ArCtxLengthsOk s := arCtxMem_lengths (by fperm hmI : (arCtxMem cx s ⋆ _) _)
   have mkInvI0 : True → ApplyInnerInv cx sym s pool0_1 pool1_1 qm qs ql qh curRm curRl curRh curRp
       Valid Rloop4 qnB.toNat ptB.toNat mOffBv.toNat cl ch poolB qmB qlB qhB qnI ptI rI mI :=
     fun _ => ⟨by omega, hqnI_ge, hqnI_le, hptI_ge, hptI_le, poolI, qmI, qsI, qlI, qhI,
@@ -620,9 +615,7 @@ private theorem apply_je_wp (Γ : T.Env)
       exact ⟨Nat.lt_of_lt_of_le h1.1 hpt_pi, by rw [hpre_len]; exact Nat.le_trans h1.2 hpt_pi⟩
     have hm_32_I : (poolI.getD mOffBv.toNat 0#32).toNat + 1 < 2 ^ 32 := by
       rw [hpreI mOffBv.toNat hmSl_eq.1.1]; exact hmSl_eq.2
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         refine wp_loop_group (fun remV ⟨qq, van, ⟨⟩⟩ mV =>
             mV = mI ∧ q0.toNat ≤ qq.toNat ∧ qq.toNat ≤ q1.toNat ∧
             remV = q1.toNat - qq.toNat ∧
@@ -672,12 +665,12 @@ private theorem apply_je_wp (Γ : T.Env)
                               hptI_ge hptI_le hlI1 hlI2 hlI3 hlI4 hlI5 hpreI hSlI hSoI hSiI hWI
                               hSyI hEvI hout_len' hout_bd hout_sy hout_so hsig_u hpt_le_pool
                               hstep_bd hsym_pre hmrSo
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
+                          sym => fsteps_nogrp; ftactic =>
                               try apply hJs3
                               refine hfin hpt_lt' _ ?_
-                              framecalc))
+                              rename_i hm_s; (iterate 4 fold_pk at hm_s)
+                              rw [arCtxMem_eq_bytes hls]; simp only [toArCtx_set_qm] at hm_s
+                              fperm hm_s))
               (fun Js2 hJs2 => by
                 sym =>
                   fstep; fstep
@@ -692,9 +685,7 @@ private theorem apply_je_wp (Γ : T.Env)
                               lt_of_lt_of_le hqq_lt
                                 (le_trans hq1_fin (le_trans hCtx0.hqFin_le hCtx0.hvq_len))
                             let vqVal := vq'[qq.toNat]'hqq_vq
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
+                            sym => fsteps_nogrp; ftactic =>
                                 let Rmhas := arCtxMem cx s ⋆
                                   array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
                                   array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ Rloop4
@@ -702,7 +693,8 @@ private theorem apply_je_wp (Γ : T.Env)
                                     (array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI ⋆
                                       Rmhas) mI := by
                                   dsimp only [Rmhas, Rloop4, rest4, dstTm, srcTs, srcTl, srcTh]
-                                  framecalc
+                                  rw [arCtxMem_eq_bytes hls]; simp only [toArCtx_set_vq_off] at *
+                                  fperm
                                 refine FC.Head.head_wp_call rfl (hMhas ⟨_, 1#32, vqVal, ⟨⟩⟩ mI _ X
                                   ⟨s.pool.getD s.pc.toNat 0#64, poolI, mOffBv.toNat, Rmhas,
                                     (by simp only [List.getD_eq_getElem?_getD]; congr 1
@@ -712,9 +704,7 @@ private theorem apply_je_wp (Γ : T.Env)
                                     hm_pre_m, hm_32_I, (by decide),
                                     (by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega),
                                     h_mhas, fun okV hokV _ => ?_⟩)
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
+                                sym => fsteps_nogrp; ftactic =>
                                     have hqqp1 : (qq + 1).toNat = qq.toNat + 1 :=
                                       apply_bv32_add1_lt hqq_lt q1.isLt
                                     refine hrecV (q1.toNat - (qq + 1).toNat)
@@ -729,8 +719,7 @@ private theorem apply_je_wp (Γ : T.Env)
                                         have h1 := hmSl_eq.1.2
                                         have h2 := hpreI mOffBv.toNat hmSl_eq.1.1
                                         rw [h2] at hidx_le; omega
-                                      rw [← hpreI _ hlt_pt, hidx_eq]
-                                      dsimp only [vqVal]
+                                      rw [← hpreI _ hlt_pt, hidx_eq]; dsimp only [vqVal]
                                       exact (getD_eq_getElem vq' 0#32 hqq_vq).symm
                                     exact apply_van_step_true hCtx0.hPart
                                       (hCtx0.hVqOk rI.toNat hr_nr0) hsk0_d
@@ -879,9 +868,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
                 Valid Rloop4 qnB.toNat ptB.toNat mOffBv.toNat cl ch poolB qmB qlB qhB
                 qnJ ptJ (rI + 1#32) mJ)
             (fun JJ ⟨qnJ, ptJ, ⟨⟩⟩ mJ hInvJ => by
-              sym =>
-                fsteps_nogrp
-                ftactic =>
+              sym => fsteps_nogrp; ftactic =>
                   have hrp1 : (rI + 1).toNat = rI.toNat + 1 :=
                     apply_bv32_add1_lt hr_lt s.cur_nr.isLt
                   exact hrecI (s.cur_nr.toNat - (rI + 1).toNat) (rI + 1, qnJ, ptJ, ⟨⟩) mJ
@@ -916,10 +903,10 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
                               show s.mlo = s0.mlo by conv => lhs; rw [hCtx0.hs1],
                               show s.mhi = s0.mhi by conv => lhs; rw [hCtx0.hs1]]
                             exact hmk),
-                        by dsimp only [Rloop4, rest4]; framecalc, fun l h hcmul => ?_⟩)
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                        by dsimp only [Rloop4, rest4]
+                           rw [arCtxMem_eq_bytes (‹ArCtxLengthsOk s ∧ _›).1]
+                           simp only [toArCtx_set_vq_skip] at *; fperm, fun l h hcmul => ?_⟩)
+                    sym => fsteps_nogrp; ftactic =>
                         refine wp_join_group (fun ⟨qnJ, ptJ, ⟨⟩⟩ mJ =>
                             ApplyInnerInv cx sym s pool0_1 pool1_1 qm qs ql qh
                               curRm curRl curRh curRp Valid Rloop4 qnB.toNat ptB.toNat
@@ -936,9 +923,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
                       rw [getD_eq_getElem vqSkip' 0#8 hr_skip]
                       intro hz; apply hc; simp [hz]
                     have hvan_r := (hCtx0.hVqOk rI.toNat hr_nr0).1 hsk_nz
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
+                    sym => fsteps_nogrp; ftactic =>
                         try apply hJJ
                         exact apply_inner_skip_step hr_lt (fun σ hV => by
                           dsimp only [termEval]; rw [hvan_r σ hV]; simp) (mkInvI' trivial))
@@ -949,9 +934,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
             have := hInvI.1; have : ¬ rI.toNat < s.cur_nr.toNat := hc; omega
           obtain rfl : rI = s.cur_nr := BitVec.eq_of_toNat_eq hr_done
           have mkInvI2 : True → _ := fun _ => hInvI; clear hInvI
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               try apply hJB
               exact apply_inner_row_done hb_lt hspt_le hqnB_le hptB_le hEvB hmOff_eq hcl_eq
                 hch_eq hbxM0
@@ -959,9 +942,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
                     exact hCtx0.hinc.1 bB.toNat hb_lt)
                 hSyB (by rw [hnout_eq, hnr_eq]; exact hCtx0.hCurR) (mkInvI2 trivial)
   · intro JI hJI
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         refine hJI s.cur_nr.toNat (0#32, qnB, ptB, ⟨⟩) mB ⟨rfl, ?_⟩
         dsimp only [ApplyInnerInv]
         exact ⟨Nat.zero_le _, le_refl _, by simp, le_refl _, by simp,
@@ -1092,10 +1073,8 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
         qMem s qm qs ql qh ix ix2 bx vqOff' vq' vqSkip') ⋆
         (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
           array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
-          array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆ R)) m0 := by
-      fperm hm0
-    rw [hFoc0] at hm'
-    dsimp only [Rloop4, rest4]; fperm hm'
+          array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆ R)) m0 := by fperm hm0
+    rw [hFoc0] at hm'; dsimp only [Rloop4, rest4]; fperm hm'
   clear hm0
   refine wp_loop_group (fun remB ⟨_rB, qnB, ptB, bB, ⟨⟩⟩ mB =>
       remB = nb.toNat - bB.toNat ∧
@@ -1149,9 +1128,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
           have hch_eq : ch = srcTh.getD (bx.getD bB.toNat 0#32).toNat 0#64 := by
             dsimp only [ch]; rw [← hti_eq, getD_eq_getElem srcTh 0#64 hti_th]
           have hbp1 : (bB + 1#32).toNat = bB.toNat + 1 := apply_bv32_add1_lt hb_lt nb.isLt
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               exact apply_inner_loop_wp (iEnd := iEnd) (rEnd := s.cur_nr) (qEnd := qEnd)
                 (ti := ti) (Q := Q) (X := X) Γ hMhas hMun hCmul
                 hFoc0 hCtx0 hb_lt hmSl_eq hmSo_eq hmOff_eq hcl_eq hch_eq hbxM0 (mkInvB trivial)
@@ -1166,10 +1143,10 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
           have hb_done : bB.toNat = nb.toNat := by
             have : ¬ bB.toNat < nb.toNat := hc; omega
           obtain rfl : bB = nb := BitVec.eq_of_toNat_eq hb_done
+          have hlsB : ArCtxLengthsOk { s with ptop := ptB, qn := qnB } := by
+            have := arCtxMem_lengths (by fperm hmB : (arCtxMem cx s ⋆ _) _); ar_ctx_lengths
           dsimp only [Rloop4, rest4] at hmB
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               refine wp_assert_mem (arCtxMem cx { s with ptop := ptB, qn := qnB } ⋆
                   array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolB ⋆
                   array (t := i32) s.qm qmB ⋆ array64 s.qs qsB ⋆
@@ -1177,13 +1154,12 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
                   (array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
                    array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
                    array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R))
-                (by dsimp only [Rloop4, rest4]; framecalc) fun hmA => ?_
+                (by dsimp only [Rloop4, rest4]; rw [arCtxMem_eq_bytes hlsB]
+                    simp only [toArCtx_set_ptop, toArCtx_set_qn] at *; fperm) fun hmA => ?_
               exact apply_outer_exit_wp Γ hMerge hCtx0 hqnB_le hspt_le hptB_le
                 hlB1 hlB2 hlB3 hlB4 hlB5 hpreB hSlB hSoB hSiB hWB hSyB hEvB hmA hOk
   · intro JB hJB
-    sym =>
-      fsteps_nogrp
-      ftactic =>
+    sym => fsteps_nogrp; ftactic =>
         refine hJB nb.toNat (s.cur_nr, 0#32, s.ptop, 0#32, ⟨⟩) m0 ?_
         dsimp only [ApplyOuterInv]
         exact ⟨by simp, Nat.zero_le _, by simp, le_refl _, by simp,

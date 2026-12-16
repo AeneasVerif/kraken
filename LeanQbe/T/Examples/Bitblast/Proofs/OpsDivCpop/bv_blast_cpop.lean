@@ -26,12 +26,9 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
-open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
@@ -175,9 +172,16 @@ private theorem cpop_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         fsteps_nogrp
         ftactic =>
           erw [bv32_ofNat_add1 (by c0_grind)]
-          exact hIHc (idx + 1, _) _ (by c0_grind)
+          exact hIHc (idx + 1, _) _ (Nat.sub_lt_sub_left hidx_lt (Nat.lt_succ_self _))
             (cpop_copy_out_step hidx_lt (by c0_grind) hc_len hc_pres hc_cp
-              (by rw [← hdi_i, ← hs_g hsi_lt]; framecalc))
+              (by
+                rename_i m' pk hpk _ hm'
+                rw [hpk, getElem_eq_getD lpc 0#32 (hsi_i ▸ hsi_lt), hc_pres _ (by
+                  rcases hdisj_out with h | h
+                  · exact Or.inr (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hidx_lt) _)
+                      (Nat.le_trans h (Nat.le_add_right _ _)))
+                  · exact Or.inl (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hidx_lt _) h))] at hm'
+                fperm hm'))
       · ftactic =>
           have hid : idx = w.toNat := by c0_grind
           subst hid
@@ -340,7 +344,7 @@ private theorem cpop_loops_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hiw_le : i * w.toNat + w.toNat ≤ w.toNat * w.toNat := by
             calc i * w.toNat + w.toNat = (i + 1) * w.toNat := by rw [Nat.add_mul, Nat.one_mul]
               _ ≤ w.toNat * w.toNat := Nat.mul_le_mul_right w.toNat (Nat.succ_le_of_lt hi_lt)
-          obtain ⟨_, hd_i, hs_lt, hd_lt, hs_get⟩ :=
+          obtain ⟨hs_i, hd_i, hs_lt, hd_lt, hs_get⟩ :=
             cpop_init_outer_bounds (a_off := a_off) (buf0 := buf0) (hdr3 := hdr3)
               hi_lt hw2_32 (by c0_grind) (by c0_grind) (by c0_grind) (by c0_grind) hk_pres
         fsteps_nogrp
@@ -355,10 +359,11 @@ private theorem cpop_loops_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               ⟨Nat.le_refl _, by c0_grind, by simp [lpR0],
                 fun p _ => getD_set_ne _ _ _ _ _ (by c0_grind),
                 fun _ h0 h1 => by c0_grind, rfl, ?_⟩
-            have heq : lpk.set (buf0 + BitVec.ofNat 32 i * w).toNat
-                lpk[(a_off + BitVec.ofNat 32 i).toNat] = lpR0 := by
-              dsimp only [lpR0]; rw [hd_i, hs_get hs_lt]
-            rw [← heq]; framecalc
+            rename_i m' pk hpk _ hm'
+            dsimp only [lpR0]
+            rw [hpk, getElem_eq_getD lpk 0#32 (hs_i ▸ hs_lt),
+              hk_pres _ (Or.inl (by c0_grind))] at hm'
+            fperm hm'
           · rintro Jj ⟨k, lpj⟩ mj_m
               ⟨hk1, hk_lew, hj_len, hj_pres, hj_zero, hj_bit0, hj_m⟩ hIHj
             clear hk_m
@@ -375,9 +380,10 @@ private theorem cpop_loops_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 fsteps_nogrp
                 ftactic =>
                   erw [bv32_ofNat_add1 (by c0_grind)]
-                  exact hIHj (k + 1, _) _ (by c0_grind)
-                    (cpop_init_inner_step hk1 hk_lt (by c0_grind) hj_len hj_pres hj_zero hj_bit0
-                      (by rw [← hrk]; framecalc))
+                  exact hIHj (k + 1, _) _ (Nat.sub_lt_sub_left hk_lt (Nat.lt_succ_self _))
+                    (cpop_init_inner_step hk1 hk_lt (by c0_grind)
+                      hj_len hj_pres hj_zero hj_bit0
+                      (by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm'))
               · ftactic =>
                   have hkw : k = w.toNat := by c0_grind
                   subst hkw
@@ -463,7 +469,7 @@ public theorem bv_blast_cpop_wp (Γ : Env)
                   have ha_lp : a_off.toNat < lp.length := by c0_grind
                   have hout_lp : hdr.lits_len.toNat < lp.length := by c0_grind
                   exact cpop_w1_post ho hc ha_lp hout_lp hl1_nat hl1_cap hinv hwf_a
-                    (by framecalc) hpost
+                    (by rename_i m' pk hpk _ hm'; rw [hpk] at hm'; fperm hm') hpost
               · ftactic =>
                   have hnw1 : w ≠ 1#32 := hc
                   have hnw0 : w ≠ 0#32 := by assumption

@@ -59,14 +59,14 @@ private theorem rollback_copy_wp {Γ : Env} (hCopy : Γ.Has "vsb1_copy_u32" vsb1
       array (t := i32) (work + 131072#64) ordWs ⋆ array (t := i32) (work + 196608#64) suppWs ⋆
       array (t := i32) (work + 262144#64) permWs ⋆ array (t := i32) (work + 327680#64) markWs ⋆
       array (t := i32) (work + 393216#64) seenWs ⋆ R,
-      by unfold Vsb1WorkSlices at hm; framecalc using hm,
+      by fperm [Vsb1WorkSlices] hm,
       by rw [hlens.1]; wnf_omega, htotLeCs, by rw [hlens.1]; decide, by wnf_omega, ?_⟩)
   intro outR mR houtRL htkR _ hmR
   sym => fsteps; tactic =>
     have houtRL16 : outR.length = 16384 := houtRL.trans hlens.1
     rw [htotEq] at htkR
     exact hQ 0#64 outR ordWs suppWs permWs markWs seenWs mR ⟨houtRL16, hlens.2⟩ (Or.inl rfl)
-      (by unfold Vsb1WorkSlices; framecalc using hmR)
+      (by fperm [Vsb1WorkSlices] hmR)
       ⟨nv0, F0, cnf1Decoded_of_copy hdec houtRL16 hcsL htkR, Iff.rfl⟩
 
 private theorem rollback_reset_copy_wp {Γ : Env}
@@ -96,7 +96,7 @@ private theorem rollback_reset_copy_wp {Γ : Env}
       array (t := i32) work outWs ⋆ array (t := i32) (work + 65536#64) offsWs ⋆
       array (t := i32) (work + 131072#64) ordWs ⋆ array (t := i32) (work + 327680#64) markWs ⋆
       array (t := i32) (work + 393216#64) seenWs ⋆ R,
-      by unfold Vsb1WorkSlices at hm; framecalc using hm,
+      by fperm [Vsb1WorkSlices] hm,
       by rw [hnvEq]; exact hnv8192, by rw [hnvEq, hlens.2.2.2.1]; wnf_omega,
       by rw [hnvEq, hlens.2.2.2.2.1]; wnf_omega,
       by rw [hlens.2.2.2.1]; decide, by rw [hlens.2.2.2.2.1]; decide, ?_⟩)
@@ -104,7 +104,7 @@ private theorem rollback_reset_copy_wp {Γ : Env}
   exact rollback_copy_wp hCopy
     ⟨hlens.1, hlens.2.1, hlens.2.2.1, hsuppRL.trans hlens.2.2.2.1,
       hpermRL.trans hlens.2.2.2.2.1, hlens.2.2.2.2.2⟩
-    hcsL hdec htotEq (by unfold Vsb1WorkSlices; framecalc using hm1) hQ
+    hcsL hdec htotEq (by fperm [Vsb1WorkSlices] hm1) hQ
 
 private structure Vsb1GenCtx (Γ : Env) (cnf cert work nvBv nClsBv totWBv nOrdBv nGensBv : BitVec 64)
     (cs certs offsWs ord1 : List (BitVec 32)) (nv0 : Nat) (F0 : List (List Nat))
@@ -215,7 +215,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
     ⟨certs, suppL, permL, array (t := i32) cnf cs ⋆ array (t := i32) work outL ⋆
       array (t := i32) (work + 65536#64) offsWs ⋆ array (t := i32) (work + 131072#64) ord1 ⋆
       array (t := i32) (work + 327680#64) markL ⋆ array (t := i32) (work + 393216#64) seenL ⋆ R,
-      by unfold Vsb1WorkSlices at hml; framecalc using hml, by wnf_omega,
+      by fperm [Vsb1WorkSlices] hml, by wnf_omega,
       by rw [hnvBvNat]; exact hnv8192, by rw [hnvBvNat, hlL.2.2.2.1]; wnf_omega,
       by rw [hnvBvNat, hlL.2.2.2.2.1]; wnf_omega, hcert60, by rw [hlL.2.2.2.1]; decide,
       by rw [hlL.2.2.2.2.1]; decide, by rw [hnvBvNat]; exact hidL, ?_⟩)
@@ -227,7 +227,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
           ⟨hlL.1, hlL.2.1, hlL.2.2.1, hsuppGL.trans hlL.2.2.2.1,
             hpermGL.trans hlL.2.2.2.2.1, hlL.2.2.2.2.2⟩
           hnv8192 hnvBvNat ctx.hcs16384 ctx.hdec ctx.htotWBvNat
-          (by unfold Vsb1WorkSlices; framecalc using hmG) ctx.hQ
+          (by fperm [Vsb1WorkSlices] hmG) ctx.hQ
     · ftactic =>
         have ⟨hpermGBnd, hidG⟩ :=
           hloadOk (by rcases hrLoad01 with rfl | rfl <;> first | contradiction | rfl)
@@ -238,7 +238,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
             array (t := i32) (work + 65536#64) offsWs ⋆ array (t := i32) (work + 131072#64) ord1 ⋆
             array (t := i32) (work + 262144#64) permG ⋆
             array (t := i32) (work + 327680#64) markL ⋆ R,
-            by framecalc using hmG, by wnf_omega, by rw [hnvBvNat]; exact hnv8192,
+            by fperm hmG, by wnf_omega, by rw [hnvBvNat]; exact hnv8192,
             by rw [hsuppGL, hnvBvNat, hlL.2.2.2.1]; wnf_omega,
             by rw [hnvBvNat, hlL.2.2.2.2.2.2]; wnf_omega, hcert60,
             by rw [hsuppGL, hlL.2.2.2.1]; decide, by rw [hlL.2.2.2.2.2.2]; decide, ?_⟩)
@@ -251,13 +251,13 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
           · tactic =>
               exact rollback_reset_copy_wp ctx.hReset ctx.hCopy hlGB hnv8192 hnvBvNat
                 ctx.hcs16384 ctx.hdec ctx.htotWBvNat
-                (by unfold Vsb1WorkSlices; framecalc using hmB) ctx.hQ
+                (by fperm [Vsb1WorkSlices] hmB) ctx.hQ
           · ftactic =>
               refine wp_call_of_spec _ _ (ctx.hCheckCls
                 (cnf, nClsBv, cert, tposBv, nTouchBv, work, ()) mB _ X
                 ⟨cs, certs, outL, offsWs, ord1, suppG, permG, markL, seenG,
                   nv0, (cs.getD 3 0#32).toNat, F0, R,
-                  by unfold Vsb1WorkSlices; framecalc using hmB, hlGB, hnv8192,
+                  by fperm [Vsb1WorkSlices] hmB, hlGB, hnv8192,
                   by rw [ctx.hnClsBvNat]; exact ctx.hnClsLe, ctx.htot4, ctx.htotCs,
                   by have := ctx.hcs16384; wnf_omega,
                   by wnf_omega, hcert60, by rw [ctx.hnClsBvNat]; exact ctx.hscan,
@@ -284,7 +284,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                           array (t := i32) (work + 262144#64) permG ⋆
                           array (t := i32) (work + 327680#64) markG ⋆
                           array (t := i32) (work + 393216#64) seenG ⋆ R,
-                        by unfold Vsb1WorkSlices at hmC; framecalc using hmC,
+                        by fperm [Vsb1WorkSlices] hmC,
                         by rw [hlGC.2.2.1]; wnf_omega, by wnf_omega,
                         by rw [hlGC.2.2.2.1]; wnf_omega,
                         by rw [hlGC.2.2.2.2.1]; wnf_omega, by rw [hlGC.2.2.1]; decide, hcert60,
@@ -308,7 +308,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                 array (t := i32) (work + 327680#64) markG ⋆
                                 array (t := i32) (work + 393216#64) seenG ⋆ R,
                               by unfold Vsb1WorkSlices at hmC
-                                 framecalc using hmC,
+                                 fperm hmC,
                               hlGC.1, hlGC.2.2.1, hlGC.2.2.2.2.1, by wnf_omega, by wnf_omega,
                               hcert60,
                               hsbp1, hinvL.mv_le, hnv8192, hdecL, ctx.hordBnd, hpermGBnd, hidxSl,
@@ -322,7 +322,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                 exact rollback_reset_copy_wp ctx.hReset ctx.hCopy hlGE hnv8192
                                   hnvBvNat ctx.hcs16384 ctx.hdec ctx.htotWBvNat
                                   (by unfold Vsb1WorkSlices
-                                      framecalc using hmE) ctx.hQ
+                                      fperm hmE) ctx.hQ
                             · ftactic =>
                                 have hdecNext := hemitOk
                                   (by rcases hrEmit01 with rfl | rfl <;>
@@ -335,7 +335,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                     array (t := i32) (work + 131072#64) ord1 ⋆
                                     array (t := i32) (work + 327680#64) markG ⋆
                                     array (t := i32) (work + 393216#64) seenG ⋆ R,
-                                    by framecalc using hmE, by rw [hnvBvNat]; exact hnv8192,
+                                    by fperm hmE, by rw [hnvBvNat]; exact hnv8192,
                                     by rw [hlGE.2.2.2.1, hnvBvNat]; wnf_omega,
                                     by rw [hlGE.2.2.2.2.1, hnvBvNat]; wnf_omega,
                                     by rw [hlGE.2.2.2.1]; decide, by rw [hlGE.2.2.2.2.1]; decide,
@@ -364,7 +364,7 @@ private theorem vsb1_gen_calls_wp {Γ : Env}
                                         by wnf_omega, hdecNext,
                                         vsb1StreamInv_step hinvL hpresG hordPref hpB, hidN, hmzG,
                                         by unfold Vsb1WorkSlices
-                                           framecalc using hmN⟩
+                                           fperm hmN⟩
 
 public theorem vsb1_verify_and_emit_wp (Γ : Env)
     (hCopy : Γ.Has "vsb1_copy_u32" vsb1CopySpec)
@@ -398,7 +398,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
           array (t := i32) (work + 131072#64) ordWs ⋆ array (t := i32) (work + 196608#64) suppWs ⋆
           array (t := i32) (work + 262144#64) permWs ⋆ array (t := i32) (work + 327680#64) markWs ⋆
           array (t := i32) (work + 393216#64) seenWs ⋆ R,
-          by unfold Vsb1WorkSlices at hm; framecalc using hm,
+          by fperm [Vsb1WorkSlices] hm,
           by rw [htotWBvNat, hlens.1]; wnf_omega, by rw [htotWBvNat]; exact htotCs,
           by rw [hlens.1]; decide, by wnf_omega, ?_⟩)
       intro out0 m0 hout0L htk0 _ hm0; clear hm
@@ -407,7 +407,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
       have hdec0 := cnf1Decoded_of_copy hdec hout0L16 hcs16384 htk0
       have hm0w : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
           Vsb1WorkSlices work out0 offsWs ordWs suppWs permWs markWs seenWs ⋆ R) m0 := by
-        unfold Vsb1WorkSlices; framecalc using hm0
+        unfold Vsb1WorkSlices; fperm hm0
       have retInit0 : Q (0#64, ()) m0 :=
         hQ 0#64 out0 ordWs suppWs permWs markWs seenWs m0 ⟨hout0L16, hlens.2⟩ (Or.inl rfl)
           hm0w ⟨nv0, F0, hdec0, Iff.rfl⟩
@@ -436,7 +436,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
               array (t := i32) (work + 196608#64) suppWs ⋆
               array (t := i32) (work + 262144#64) permWs ⋆
               array (t := i32) (work + 327680#64) markWs ⋆ R,
-              by unfold Vsb1WorkSlices at hm0w; framecalc using hm0w,
+              by fperm [Vsb1WorkSlices] hm0w,
               h4OrdLe, by rw [hlens.2.2.1]; wnf_omega,
               by rw [hnvBvNat, hlens.2.2.2.2.2.2]; wnf_omega,
               hcert60, by rw [hlens.2.2.1]; decide, by rw [hlens.2.2.2.2.2.2]; decide, ?_⟩)
@@ -448,7 +448,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                 exact hQ 0#64 out0 ord1 suppWs permWs markWs seen1 m1
                   ⟨hout0L16, hlens.2.1, hord1L.trans hlens.2.2.1, hlens.2.2.2.1, hlens.2.2.2.2.1,
                     hlens.2.2.2.2.2.1, hseen1L.trans hlens.2.2.2.2.2.2⟩
-                  (Or.inl rfl) (by unfold Vsb1WorkSlices; framecalc using hm1)
+                  (Or.inl rfl) (by fperm [Vsb1WorkSlices] hm1)
                   ⟨nv0, F0, hdec0, Iff.rfl⟩
             · ftactic =>
                 have hrOrd1 : rOrd = 1#64 := by
@@ -464,7 +464,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                     array (t := i32) (work + 393216#64) seen1 ⋆ array (t := i32) cnf cs ⋆
                     array (t := i32) (work + 65536#64) offsWs ⋆
                     array (t := i32) (work + 327680#64) markWs ⋆ R,
-                    by framecalc using hm1, by rw [hnvBvNat]; exact hnv8192,
+                    by fperm hm1, by rw [hnvBvNat]; exact hnv8192,
                     by rw [hnvBvNat, hlens.2.2.2.1]; wnf_omega,
                     by rw [hnvBvNat, hlens.2.2.2.2.1]; wnf_omega,
                     by rw [hlens.2.2.2.1]; decide, by rw [hlens.2.2.2.2.1]; decide, ?_⟩)
@@ -478,7 +478,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                         array (t := i32) work out0 ⋆ array (t := i32) (work + 131072#64) ord1 ⋆
                         array (t := i32) (work + 393216#64) seen1 ⋆ array (t := i32) cnf cs ⋆
                         array (t := i32) (work + 65536#64) offsWs ⋆ R,
-                        by framecalc using hm2, by rw [h2nvEq, hlens.2.2.2.2.2.1]; wnf_omega,
+                        by fperm hm2, by rw [h2nvEq, hlens.2.2.2.2.2.1]; wnf_omega,
                         by rw [hlens.2.2.2.2.2.1]; decide, ?_⟩)
                     intro mark1 m3 hmark1L hmark1Z hm3; clear hm2
                     rw [h2nvEq] at hmark1Z; rw [hnvBvNat] at hid1
@@ -498,7 +498,7 @@ public theorem vsb1_verify_and_emit_wp (Γ : Env)
                           vsb1StreamInv_init ordList (scanClausesRel_varsBounded hcs4 hscan)
                         have hm3' : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
                             Vsb1WorkSlices work out0 offsWs ord1 supp1 perm1 mark1 seen1 ⋆ R) m3 :=
-                          by unfold Vsb1WorkSlices; framecalc using hm3
+                          by unfold Vsb1WorkSlices; fperm hm3
                         clear hordOk h2nvEq hout0L16 hord1L hseen1L hsupp1L hperm1L hmark1L hm3
                         refine wp_loop_inv (ts := [i64, i64])
                           (fun (_, g, ()) ml =>

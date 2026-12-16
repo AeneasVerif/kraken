@@ -85,8 +85,7 @@ private theorem init_meta_region_pop (base : BitVec 64) {k np : Nat}
       base + BitVec.ofNat 64 (48 * (k + 1)) := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     exact congrArg (base + ·) (congrArg (BitVec.ofNat 64) (by omega))
-  rw [← hadd]
-  exact (region_merge_eq hsum hfit).symm
+  rw [← hadd]; exact (region_merge_eq hsum hfit).symm
 
 private def mkInitHdr (poolBase poolCap : BitVec 64) : C0HeapHdr :=
   let np := calcNumPages poolBase poolCap.toNat
@@ -121,8 +120,7 @@ private theorem init_np_arith {poolBase poolCap : BitVec 64}
   have hnp_max : np ≤ maxPages := calcNumPages_le_max poolBase poolCap.toNat
   have h64 : (BitVec.ofNat 64 np).toNat = np := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold maxPages at hnp_max; omega)]
-  have h32 : (BitVec.ofNat 32 np).toNat = np :=
-    ofNat32_toNat_of_le hnp_max
+  have h32 : (BitVec.ofNat 32 np).toNat = np := ofNat32_toNat_of_le hnp_max
   have hsw : BitVec.setWidth 32 (BitVec.ofNat 64 np) = BitVec.ofNat 32 np := by
     apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth, h64, BitVec.toNat_ofNat]
   have hmul : h + 272#64 + BitVec.ofNat 64 np * 48#64 = h + BitVec.ofNat 64 (272 + 48 * np) := by
@@ -219,8 +217,7 @@ private theorem init_region_split {poolBase poolCap : BitVec 64} {R : Mem 64 →
       unfold heapBytes pageStride at htot; omega
     have hadd : h + 272#64 + BitVec.ofNat 64 (48 * np) = h + BitVec.ofNat 64 (272 + 48 * np) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [← hadd]
-    exact (region_merge_eq hsum (by omega)).symm
+    rw [← hadd]; exact (region_merge_eq hsum (by omega)).symm
   have hsp4 : region (h + BitVec.ofNat 64 (272 + 48 * np)) (poolCap.toNat - pad - 272 - 48 * np) =
       (region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
         region (h + BitVec.ofNat 64 (272 + 4144 * np))
@@ -232,24 +229,21 @@ private theorem init_region_split {poolBase poolCap : BitVec 64} {R : Mem 64 →
         h + BitVec.ofNat 64 (272 + 4144 * np) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
       exact congrArg (h + ·) (congrArg (BitVec.ofNat 64) (by unfold pageSize; omega))
-    rw [← hadd]
-    exact (region_merge_eq hsum (by omega)).symm
+    rw [← hadd]; exact (region_merge_eq hsum (by omega)).symm
   rw [hsp1, hsp2, hsp2a, hsp3, hsp4] at hm
   have h1 : (region h 80 ⋆
       (region (h + 80#64) 96 ⋆ region (h + 176#64) 92 ⋆ region (h + 268#64) 4 ⋆
        region poolBase pad ⋆ region (h + 272#64) (48 * np) ⋆
        region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
        region (h + BitVec.ofNat 64 (272 + 4144 * np))
-         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by
-    framecalc using hm
+         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by fperm hm
   obtain ⟨hdr0, h1⟩ := C0HeapHdr.of_region_frame h1
   have h2 : (region (h + 80#64) (4 * 24) ⋆
       (bytes h hdr0.toBytes ⋆ region (h + 176#64) 92 ⋆ region (h + 268#64) 4 ⋆
        region poolBase pad ⋆ region (h + 272#64) (48 * np) ⋆
        region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
        region (h + BitVec.ofNat 64 (272 + 4144 * np))
-         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by
-    framecalc using h1
+         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by fperm h1
   have h2' := sep_mono (fun _ hx => region_to_array_bits (b := 4) (h + 80#64) 24 (by decide) hx) h2
   rw [sep_ex_l] at h2'; obtain ⟨bh0, h2'⟩ := h2'; rw [sep_pure_l] at h2'
   obtain ⟨hbh0, h2'⟩ := h2'
@@ -258,8 +252,7 @@ private theorem init_region_split {poolBase poolCap : BitVec 64} {R : Mem 64 →
        region poolBase pad ⋆ region (h + 272#64) (48 * np) ⋆
        region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
        region (h + BitVec.ofNat 64 (272 + 4144 * np))
-         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by
-    framecalc using h2'
+         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by fperm h2'
   have h3' := sep_mono (fun _ hx => region_to_array_bits (b := 4) (h + 176#64) 23 (by decide) hx) h3
   rw [sep_ex_l] at h3'; obtain ⟨sh0, h3'⟩ := h3'; rw [sep_pure_l] at h3'
   obtain ⟨hsh0, h3'⟩ := h3'
@@ -269,12 +262,11 @@ private theorem init_region_split {poolBase poolCap : BitVec 64} {R : Mem 64 →
        region poolBase pad ⋆ region (h + 272#64) (48 * np) ⋆
        region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
        region (h + BitVec.ofNat 64 (272 + 4144 * np))
-         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by
-    framecalc using h3'
+         (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) m := by fperm h3'
   have h4' := sep_mono (fun _ hx => region_to_cell_bits (b := 4) hx) h4
   rw [sep_ex_l] at h4'; obtain ⟨fl0, h4'⟩ := h4'
   refine ⟨hdr0, bh0, sh0, fl0, hbh0, hsh0, ?_⟩
-  framecalc using h4'
+  fperm h4'
 
 private theorem init_heapState_ready {poolBase poolCap : BitVec 64}
     (hcap : poolBase.toNat + poolCap.toNat < 2 ^ 64)
@@ -307,16 +299,14 @@ private theorem init_heapState_ready {poolBase poolCap : BitVec 64}
   let h := poolBase + BitVec.ofNat 64 (initPad poolBase)
   have hnp_pos : 1 ≤ np := calcNumPages_pos hmin
   have hnp_max : np ≤ maxPages := calcNumPages_le_max poolBase poolCap.toNat
-  have hnp_toNat : (BitVec.ofNat 32 np).toNat = np :=
-    ofNat32_toNat_of_le hnp_max
+  have hnp_toNat : (BitVec.ofNat 32 np).toNat = np := ofNat32_toNat_of_le hnp_max
   have hcap_bv : BitVec.ofNat 64 poolCap.toNat = poolCap := by
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
   have hall_int : ∀ j, j < (List.replicate np initPageMeta).length →
       ((List.replicate np initPageMeta).getD j default).state = pageInterior := by
     intro j hj
     rw [List.length_replicate] at hj
-    rw [getD_eq_getElem_pm _ (by rw [List.length_replicate]; exact hj), List.getElem_replicate]
-    rfl
+    rw [getD_eq_getElem_pm _ (by rw [List.length_replicate]; exact hj), List.getElem_replicate]; rfl
   let stInit : HeapState :=
     { poolBase := poolBase, poolCap := poolCap.toNat,
       hdr := mkInitHdr poolBase poolCap, buddyHeads := bh, slabHeads := sh, flags := 0#32,
@@ -370,10 +360,8 @@ private theorem init_heapState_ready {poolBase poolCap : BitVec 64}
             cases Nat.lt_or_ge _ stInit.pages.length with
             | inl hlt => exact hlt
             | inr hge => rw [List.getElem?_eq_none hge] at heq; nomatch heq
-          rw [List.getElem?_eq_getElem hlt] at heq
-          dsimp only [stInit] at heq
-          rw [List.getElem_replicate] at heq
-          exact (Option.some.inj heq).symm
+          rw [List.getElem?_eq_getElem hlt] at heq; dsimp only [stInit] at heq
+          rw [List.getElem_replicate] at heq; exact (Option.some.inj heq).symm
         subst hpm; rfl
       · rfl
     · rfl
@@ -382,12 +370,10 @@ private theorem init_heapState_ready {poolBase poolCap : BitVec 64}
   exact ⟨hlay, hbm, hnob, hfp, hunc, hcov, hlive, hdata⟩
 
 private theorem init_wrap_of_add_lt {b c : Nat} (hb : b < 2 ^ 64) (hc : c < 2 ^ 64)
-    (hlt : (b + c) % 2 ^ 64 < b) : 2 ^ 64 ≤ b + c := by
-  omega
+    (hlt : (b + c) % 2 ^ 64 < b) : 2 ^ 64 ≤ b + c := by omega
 
 private theorem init_nowrap_of_not_add_lt {b c : Nat} (hb : b < 2 ^ 64) (hc : c < 2 ^ 64)
-    (hge : ¬ ((b + c) % 2 ^ 64 < b)) : b + c < 2 ^ 64 := by
-  omega
+    (hge : ¬ ((b + c) % 2 ^ 64 < b)) : b + c < 2 ^ 64 := by omega
 
 private theorem focus_nil_head_cell (h off : BitVec 64) {arr : List (BitVec 32)} (i : BitVec 32)
     {F : Mem 64 → Prop} {m : Mem 64} (hi : i.toNat < arr.length)
@@ -398,7 +384,7 @@ private theorem focus_nil_head_cell (h off : BitVec 64) {arr : List (BitVec 32)}
       (array (t := i32) (h + off + BitVec.ofNat 64 (4 * i.toNat) + 4#64)
         (arr.drop (i.toNat + 1)) ⋆ F))) m := by
   rw [array_focus (t := i32) (h + off) arr hi, show i32.bytes = 4 from rfl] at hm
-  exact ⟨bv32_sw64_mul4_i i, by framecalc using hm⟩
+  exact ⟨bv32_sw64_mul4_i i, by fperm hm⟩
 
 private theorem finish_nil_head_step (h off : BitVec 64) {arr : List (BitVec 32)} {i : BitVec 32}
     {n : Nat} (F : Mem 64 → Prop) {m' : Mem 64}
@@ -416,7 +402,7 @@ private theorem finish_nil_head_step (h off : BitVec 64) {arr : List (BitVec 32)
   have hi_arr : i.toNat < arr.length := by omega
   refine ⟨by omega, ⟨by omega, hl1, hp1⟩, ?_⟩
   rw [array_set (t := i32) (h + off) arr hi_arr nilPage, show i32.bytes = 4 from rfl]
-  unfold nilPage; framecalc using hm'
+  unfold nilPage; fperm hm'
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_heap_init`. -/
 public theorem c0_heap_init_wp (Γ : Env)
     (hFreeRange : Γ.Has "c0_buddy_free_range" c0BuddyFreeRangeSpec) :
@@ -463,8 +449,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                   (fun _ => BitVec.ofNat 64 (calcNumPages poolBase poolCap.toNat))
                   (fun _ m2 => m2 = m) ?_ ?_
                 · intro _J2 () m2 hm2
-                  subst m2
-                  dsimp only [Blocks.get]
+                  subst m2; dsimp only [Blocks.get]
                   let pad := initPad poolBase
                   let np := calcNumPages poolBase poolCap.toNat
                   let h := poolBase + BitVec.ofNat 64 pad
@@ -480,9 +465,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                      region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
                      region (h + BitVec.ofNat 64 (272 + 4144 * np))
                        (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R) = F0 at hm_sp
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
+                  sym => fsteps_nogrp; ftactic =>
                       rename_i mH hmH
                       have hmH_hdr : (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆ F0) mH := by
                         unfold mkInitHdr; dsimp only [pad, np, h] at hmH ⊢
@@ -495,7 +478,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                            region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
                            region (h + BitVec.ofNat 64 (272 + 4144 * np))
                              (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆ R)) mH := by
-                        framecalc using hmH_hdr
+                        fperm hmH_hdr
                       clear hmH_hdr
                       generalize hF1_eq :
                         (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆ region poolBase pad ⋆
@@ -518,17 +501,13 @@ public theorem c0_heap_init_wp (Γ : Env)
                         by_cases hilt : i.toNat < 24
                         · obtain ⟨hmul4, hm1'⟩ := focus_nil_head_cell h 80#64 i (by omega) hm1
                           clear hm1
-                          sym =>
-                            fsteps
-                            tactic =>
+                          sym => fsteps; tactic =>
                               rename_i m1' hm1''
                               obtain ⟨hdec, hinv', harr'⟩ :=
                                 finish_nil_head_step h 80#64 F1 hilt (by decide) hbh_l hbh_p hm1''
                               exact ih1 (i + 1, bh.set i.toNat nilPage) m1' hdec hinv' harr'
                         · have hi24 : i.toNat = 24 := by omega
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
+                          sym => fsteps_nogrp; ftactic =>
                               rw [← hF1_eq] at hm1
                               have hm1_sh : (array (t := i32) (h + 176#64) sh0 ⋆
                                   (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆
@@ -538,8 +517,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                    region (h + BitVec.ofNat 64 (272 + 48 * np)) (np * pageSize) ⋆
                                    region (h + BitVec.ofNat 64 (272 + 4144 * np))
                                      (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆
-                                   R)) m1 := by
-                                framecalc using hm1
+                                   R)) m1 := by fperm hm1
                               clear hm1
                               generalize hF2_eq :
                                 (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆
@@ -566,9 +544,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                 · obtain ⟨hmul4, hm2'⟩ :=
                                     focus_nil_head_cell h 176#64 j (by omega) hm2
                                   clear hm2
-                                  sym =>
-                                    fsteps
-                                    tactic =>
+                                  sym => fsteps; tactic =>
                                       rename_i m2' hm2''
                                       obtain ⟨hdec, hinv', harr'⟩ := finish_nil_head_step h 176#64
                                         F2 hjlt (by decide) hsh_l hsh_p hm2''
@@ -584,8 +560,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                          (np * pageSize) ⋆
                                        region (h + BitVec.ofNat 64 (272 + 4144 * np))
                                          (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆
-                                       R)) m2 := by
-                                    framecalc using hm2
+                                       R)) m2 := by fperm hm2
                                   clear hm2
                                   generalize hF2b_eq :
                                     (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆
@@ -597,11 +572,8 @@ public theorem c0_heap_init_wp (Γ : Env)
                                      region (h + BitVec.ofNat 64 (272 + 4144 * np))
                                        (poolCap.toNat - (pad + heapBytes + pageStride * np)) ⋆
                                      R) = F2b at hm2_fl
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      rename_i mF hmF
-                                      rw [← hF2b_eq] at hmF
+                                  sym => fsteps_nogrp; ftactic =>
+                                      rename_i mF hmF; rw [← hF2b_eq] at hmF
                                       have hmF3 : (region (h + 272#64) (48 * np) ⋆
                                           (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆
                                            region poolBase pad ⋆
@@ -613,8 +585,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                            region (h + BitVec.ofNat 64 (272 + 4144 * np))
                                              (poolCap.toNat -
                                                (pad + heapBytes + pageStride * np)) ⋆
-                                           R)) mF := by
-                                        framecalc using hmF
+                                           R)) mF := by fperm hmF
                                       clear hmF
                                       generalize hF3_eq :
                                         (bytes h (mkInitHdr poolBase poolCap).toBytes ⋆
@@ -658,8 +629,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                                   BitVec.ofNat 64 (48 * (k.toNat + 1)))
                                                   (48 * (np - (k.toNat + 1))) ⋆ F3)) m3 := by
                                             fperm hm3
-                                          obtain ⟨pm0, hm3_pm⟩ :=
-                                            C0PageMeta.of_region_frame hm3_reg
+                                          obtain ⟨pm0, hm3_pm⟩ := C0PageMeta.of_region_frame hm3_reg
                                           clear hm3 hm3_reg
                                           generalize hF3k_eq :
                                             (pageMetaArray (h + 272#64)
@@ -677,8 +647,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                             · tactic => omega
                                             · tactic => omega
                                             · tactic =>
-                                                rename_i hm3'
-                                                rw [← hF3k_eq] at hm3'
+                                                rename_i hm3'; rw [← hF3k_eq] at hm3'
                                                 rw [hk1, List.replicate_succ', pageMetaArray_append,
                                                   List.length_replicate, pageMetaArray_cons,
                                                   pageMetaArray_nil, sep_emp]
@@ -692,12 +661,9 @@ public theorem c0_heap_init_wp (Γ : Env)
                                                        state := 0#8, sc_or_ord := 0#8 } :
                                                       C0PageMeta) = initPageMeta := by
                                                   rw [c0Arr4_set_all_zero]; rfl
-                                                rw [← hpm_eq]
-                                                framecalc using hm3'
+                                                rw [hpm_eq] at hm3'; fperm hm3'
                                         · have hkeq : k.toNat = np := by omega
-                                          sym =>
-                                            fsteps_nogrp
-                                            ftactic =>
+                                          sym => fsteps_nogrp; ftactic =>
                                               rw [← hF3_eq] at hm3
                                               have ⟨hlayI, hbmI, hnobI, hfpI, huncI, hcovI,
                                                   hliveI, hdataI⟩ :=
@@ -732,8 +698,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                                   sep_emp] at hm3
                                                 rw [hnp_sw32, hnp_toNat32,
                                                   show ((0 : BitVec 32)).toNat = 0 from rfl]
-                                                unfold heapMem
-                                                rw [hdataI]
+                                                unfold heapMem; rw [hdataI]
                                                 dsimp only [stInit, HeapState.hdrAddr,
                                                   HeapState.prefixPad, HeapState.metaAddr,
                                                   HeapState.dataBase, HeapState.dataEnd,
@@ -742,12 +707,10 @@ public theorem c0_heap_init_wp (Γ : Env)
                                                 rw [hnp_toNat32, Nat.zero_mul,
                                                   show BitVec.ofNat 64 0 = 0#64 from rfl,
                                                   BitVec.add_zero]
-                                                framecalc using hm3
+                                                fperm hm3
                                               · intro stF mF hlayF hbmF hnobF hsameF hfpF_add
                                                   hfpF_cnt hcovF hliveF hmF
-                                                sym =>
-                                                  fsteps
-                                                  tactic =>
+                                                sym => fsteps; tactic =>
                                                     have hfit_pad :
                                                         poolBase.toNat + initPad poolBase <
                                                           2 ^ 64 := by
@@ -782,14 +745,12 @@ public theorem c0_heap_init_wp (Γ : Env)
                     · tactic =>
                         rw [hdiv_eq] at hc
                         have hle : (poolCap.toNat - initPad poolBase - heapBytes) / pageStride ≤
-                            maxPages := by
-                          unfold maxPages; change ¬ (2147483647 < _) at hc; omega
+                            maxPages := by unfold maxPages; change ¬ (2147483647 < _) at hc; omega
                         have hbv_eq : (poolCap - BitVec.ofNat 64 (initPad poolBase) -
                             (272 : BitVec 64)) / (4144 : BitVec 64) =
                             BitVec.ofNat 64 (calcNumPages poolBase poolCap.toNat) := by
                           apply BitVec.eq_of_toNat_eq
-                          rw [hdiv_eq, BitVec.toNat_ofNat]
-                          unfold calcNumPages
+                          rw [hdiv_eq, BitVec.toNat_ofNat]; unfold calcNumPages
                           rw [Nat.min_eq_left hle,
                             Nat.mod_eq_of_lt (by unfold maxPages at hle; omega)]
                         rw [hbv_eq]; exact hJ2 () m rfl

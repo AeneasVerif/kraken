@@ -238,6 +238,45 @@ def main() -> int:
         json_checked.append(jp.name)
     base["checks"]["signoff_jsons_zero_nan_inf"] = {"pass": json_ok and len(json_checked) >= 7, "checked_jsons": json_checked}
 
+    # Companion Eval PCB ERC, DRC, live ngspice PCB-SIM, and 132-item azonenberg/pcb-checklist cross-check
+    pcb_dir = ROOT / "eval_pcb" / "tt27a_eval_carrier"
+    pcb_erc = json.loads((pcb_dir / "tt27a_eval_erc_report.json").read_text())
+    pcb_drc = json.loads((pcb_dir / "tt27a_eval_drc_report.json").read_text())
+    pcb_chk = json.loads((pcb_dir / "azonenberg_checklist_audit.json").read_text())
+    pcb_sim = json.loads((ROOT / "sim/results/tt27a_eval_pcb_sim.json").read_text())
+    pcb_doc = (ROOT / "docs/tt27a_eval_pcb_design.md").read_text()
+
+    def eval_pcb(erc_d: dict, drc_d: dict, chk_d: dict, sim_d: dict, doc_s: str, rd_s: str) -> dict:
+        erc_m = erc_d.get("erc_mutation_tests", {})
+        drc_m = drc_d.get("drc_mutation_tests", {})
+        ok = (
+            bool(erc_d.get("all_pass"))
+            and bool(erc_d.get("erc", {}).get("rtl_dut_pin_parity_pass"))
+            and bool(erc_m.get("pass")) and len(erc_m.get("tests", {})) >= 7
+            and bool(drc_d.get("all_pass"))
+            and bool(drc_m.get("pass")) and len(drc_m.get("tests", {})) >= 8
+            and drc_d.get("drc_summary", {}).get("pcb_file_bytes", 999999) <= 102400
+            and drc_d.get("drc_summary", {}).get("bom_footprint_count") == 90
+            and bool(chk_d.get("all_automated_applicable_pass"))
+            and chk_d.get("summary_counts", {}).get("total_items") == 132
+            and chk_d.get("summary_counts", {}).get("FAIL") == 0
+            and bool(sim_d.get("all_pass"))
+            and "132" in doc_s and "TC1-1T+" in doc_s and "TPS7A9401DSCR" in doc_s and "BAT54SDW" in doc_s
+            and "eval_pcb" in rd_s
+        )
+        return {
+            "pass": ok,
+            "erc_all_pass": bool(erc_d.get("all_pass")),
+            "drc_all_pass": bool(drc_d.get("all_pass")),
+            "pcb_bytes": drc_d.get("drc_summary", {}).get("pcb_file_bytes"),
+            "pcb_sim_all_pass": bool(sim_d.get("all_pass")),
+            "checklist_counts": chk_d.get("summary_counts"),
+        }
+
+    base["checks"]["companion_eval_pcb_erc_drc_sim_checklist"] = eval_pcb(
+        pcb_erc, pcb_drc, pcb_chk, pcb_sim, pcb_doc, readme_txt
+    )
+
     mut_results = {}
     if args.run_mutation_tests:
         mutations = [
@@ -257,7 +296,15 @@ def main() -> int:
             kw.update(ov)
             r = evaluate(**kw)
             mut_results[mname] = {"caught": not r["all_checks_pass"]}
-        base["checks"]["mutation_self_test_7_of_7"] = {
+        # PCB consistency mutations (Neon P1-7)
+        bad_drc = dict(pcb_drc, all_pass=False)
+        mut_results["broken_pcb_drc_caught"] = {
+            "caught": not eval_pcb(pcb_erc, bad_drc, pcb_chk, pcb_sim, pcb_doc, readme_txt)["pass"]
+        }
+        mut_results["wrong_pcb_balun_doc_caught"] = {
+            "caught": not eval_pcb(pcb_erc, pcb_drc, pcb_chk, pcb_sim, pcb_doc.replace("TC1-1T+", "ADT1-1WT+"), readme_txt)["pass"]
+        }
+        base["checks"]["mutation_self_test_9_of_9"] = {
             "pass": all(v["caught"] for v in mut_results.values()),
             "mutations": mut_results,
         }

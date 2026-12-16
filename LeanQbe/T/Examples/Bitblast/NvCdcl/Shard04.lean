@@ -26,15 +26,15 @@ open LeanQbe.T.Examples
 
 public section
 
-@[expose] def shard7Args : List Nat :=
+@[expose] noncomputable def shard7Args : List Nat :=
   [6584]
 
-@[expose] def shard7Rets : List Nat := [0]
+@[expose] noncomputable def shard7Rets : List Nat := [0]
 
-@[expose] def shard7In : WSlab :=
+@[expose] noncomputable def shard7In : WSlab :=
 shard3Out
 
-@[expose] def shard7Out : WSlab :=
+@[expose] noncomputable def shard7Out : WSlab :=
   (shard7In.patchWords [(52, 116), (318, 109), (332, 994), (333, 0), (369, 60), (377, 2), (495,
   21474836496), (496, 8589934603), (502, 12884901888), (503, 1), (504, 8589934592), (566, 2), (572,
   73014444031), (573, 18446744069414584331), (581, 34359738465), (582, 34359738457), (583,
@@ -63,7 +63,7 @@ shard3Out
   (992, 12884901904), (993, 8589934616), (994, 77309411339), (995, 42949672976), (996,
   73014444056), (997, 128849018891)])
 
-@[expose] def shard7Memo : UCallMemo :=
+@[expose] noncomputable def shard7Memo : UCallMemo :=
   { fnId := 206, args := shard7Args, memIn := shard7In,
     rets := shard7Rets, memOut := shard7Out }
 
@@ -81,15 +81,15 @@ theorem shard7_run :
     rfl shard6_run (fnId := 206) (by t_kernel_rfl) (by t_kernel_rfl)
     shard7_eval
 
-@[expose] def shard8Args : List Nat :=
+@[expose] noncomputable def shard8Args : List Nat :=
   [6584]
 
-@[expose] def shard8Rets : List Nat := [0]
+@[expose] noncomputable def shard8Rets : List Nat := [0]
 
-@[expose] def shard8In : WSlab :=
+@[expose] noncomputable def shard8In : WSlab :=
 shard7Out
 
-@[expose] def shard8Out : WSlab :=
+@[expose] noncomputable def shard8Out : WSlab :=
   (shard8In.patchWords [(317, 48), (369, 72), (372, 8), (374, 2), (583, 4294967333), (584,
   4294967305), (595, 21474836537), (596, 4294967361), (601, 73), (784, 17179869187), (785,
   21474836496), (918, 9223372114164187135), (919, 18446744073709551615), (922, 17179869183), (923,
@@ -102,7 +102,7 @@ shard7Out
   42949672990), (963, 47244640268), (964, 68719476754), (965, 42949672996), (966,
   18446744069414584362)])
 
-@[expose] def shard8Memo : UCallMemo :=
+@[expose] noncomputable def shard8Memo : UCallMemo :=
   { fnId := 149, args := shard8Args, memIn := shard8In,
     rets := shard8Rets, memOut := shard8Out }
 

@@ -149,7 +149,7 @@ public theorem vsb1_check_gen_clauses_wp (Γ : Env)
                             array (t := i32) (work + 131072#64) ordWs ⋆
                             array (t := i32) (work + 196608#64) suppWs ⋆
                             array (t := i32) (work + 393216#64) seenWs ⋆ R,
-                          by framecalc, by rw [hcOffEq]; exact hciLk.1,
+                          by fperm [Vsb1WorkSlices], by rw [hcOffEq]; exact hciLk.1,
                           by rw [hcOffEq]; exact hciLk.2.1,
                           by rw [hwOffEq]; exact hwiLk.1,
                           by rw [hwOffEq]; exact hwiLk.2.1,
@@ -160,7 +160,7 @@ public theorem vsb1_check_gen_clauses_wp (Γ : Env)
                       intro r markWs'' m2 hml2 hr01 hmz2 hm2 hrSub
                       have hm2Pack : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
                           Vsb1WorkSlices work outWs offsWs ordWs suppWs permWs markWs'' seenWs ⋆
-                            R) m2 := by framecalc
+                            R) m2 := by fperm [Vsb1WorkSlices]
                       sym =>
                         fsteps
                         · tactic => exact fail0 markWs'' m2 (hml2.trans hmlen) hmz2 hm2Pack
@@ -190,7 +190,7 @@ public theorem vsb1_check_gen_clauses_wp (Γ : Env)
                         array (t := i32) (work + 262144#64) permWs ⋆
                         array (t := i32) (work + 327680#64) markWs' ⋆
                         array (t := i32) (work + 393216#64) seenWs ⋆ R,
-                      by framecalc, by rw [hcOffEq]; exact hciLk.1,
+                      by fperm [Vsb1WorkSlices], by rw [hcOffEq]; exact hciLk.1,
                       by rw [hcOffEq]; exact hciLk.2.1,
                       by rw [hcOffEq]; exact hciLk.2.2.1,
                       by wnf_omega, by wnf_omega, by wnf_omega, ?_⟩)
@@ -229,7 +229,7 @@ public theorem vsb1_check_gen_clauses_wp (Γ : Env)
                       array (t := i32) (work + 262144#64) permWs ⋆
                       array (t := i32) (work + 327680#64) markWs' ⋆
                       array (t := i32) (work + 393216#64) seenWs ⋆ R,
-                    by framecalc, by rw [hcOffEq]; exact hciLk.1,
+                    by fperm [Vsb1WorkSlices], by rw [hcOffEq]; exact hciLk.1,
                     by rw [hcOffEq]; exact hciLk.2.1,
                     by rw [hcOffEq]; exact hciLk.2.2.1,
                     by wnf_omega, by wnf_omega, by wnf_omega, ?_⟩)
@@ -1161,7 +1161,7 @@ public theorem vsb1_emit_sbp_wp (Γ : Env) :
                     by rw [hlenC, hlenB, hlenA, houtL], by decide, hsbp1,
                     by rw [hw0Add3]; wnf_omega, by rw [hw0Add3]; wnf_omega,
                     by rw [List.length_append, hoffs0Len]; rfl, hu0Lt, hl0Lt, hsn0.1,
-                    by rw [hw0Add3]; exact hsn0.2, ?_, by framecalc⟩
+                    by rw [hw0Add3]; exact hsn0.2, ?_, by fperm⟩
                   rw [hfullCons, hl0Eq, hu0Eq]
                   simp only [show (1 : BitVec 64).toNat = 1 from rfl, Nat.sub_self,
                     Nat.add_zero, ↓reduceIte, sbpGenClauses, List.append_assoc,
@@ -1216,7 +1216,7 @@ public theorem vsb1_emit_sbp_wp (Γ : Env) :
                             exact emit_sbp_post_join_step hcertLen hmvLe hmvFit hwFit ht1Ge htLt
                               hw4 hwBnd hoffsTLen htk4 htailEq hwsMidL hwMidEq hoffsMidL htkMid
                               hscanMid hFmidEq huEq (by rw [hlEq, huEq]) huLt hlLt hnegYNat ht1Step
-                              hpk1 hpk2 hpk3 hpk4 hl1 hl2 hl3 hl4 (by framecalc)
+                              hpk1 hpk2 hpk3 hpk4 hl1 hl2 hl3 hl4 (by fperm)
                     · by_cases htEq1 : t = 1#64
                       · sym =>
                           fsteps
@@ -1227,7 +1227,7 @@ public theorem vsb1_emit_sbp_wp (Γ : Env) :
                             exact emit_sbp_mid_t1_inv hwsTLen hw4
                               (by dsimp only [tailLen] at hwFit; wnf_omega)
                               hmvLe hmvFit hprevU hprevL htLt htEq1 hposYNat hscanT
-                              hpk1 hpk2 hpk3 hpk4 hpk5 hpk6 hl1 hl2 hl3 hl4 hl5 hl6 (by framecalc)
+                              hpk1 hpk2 hpk3 hpk4 hpk5 hpk6 hl1 hl2 hl3 hl4 hl5 hl6 (by fperm)
                       · have htGe2 : 2 ≤ t.toNat := by
                           have hne1 : t.toNat ≠ 1 := fun h =>
                             htEq1 (BitVec.eq_of_toNat_eq (by rw [h]; rfl))
@@ -1243,7 +1243,7 @@ public theorem vsb1_emit_sbp_wp (Γ : Env) :
                               (by dsimp only [tailLen] at hwFit; wnf_omega)
                               hmvLe hmvFit hprevU hprevL htGe2 htLt hauxNat hposYNat hscanT
                               hpk1 hpk2 hpk3 hpk4 hpk5 hpk6 hpk7 hpk8
-                              hl1 hl2 hl3 hl4 hl5 hl6 hl7 hl8 (by framecalc)
+                              hl1 hl2 hl3 hl4 hl5 hl6 hl7 hl8 (by fperm)
               · have hws1 : 1 < wsT.length := by wnf_omega
                 have hws2 : 2 < wsT.length := by wnf_omega
                 have hws3 : 3 < wsT.length := by wnf_omega
@@ -1265,7 +1265,7 @@ public theorem vsb1_emit_sbp_wp (Γ : Env) :
                       (by rw [← hwBv] at hpkW; exact hpkW)
                     have hauxEq := sbpAuxCount_decode ordWs certs permWs ipos.toNat sbpLen.toNat
                       hsbp1 hcertLen
-                    refine hQ 1#64 pkW mEnd hpkWL (Or.inr rfl) (by framecalc) (fun _ => ?_)
+                    refine hQ 1#64 pkW mEnd hpkWL (Or.inr rfl) (by fperm) (fun _ => ?_)
                     dsimp only
                     change Cnf1Decoded pkW (curMv + sbpAuxCount fullPairs)
                       (Facc ++ sbpGenClauses curMv fullPairs)

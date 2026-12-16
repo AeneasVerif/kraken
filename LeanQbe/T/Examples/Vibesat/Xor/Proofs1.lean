@@ -102,7 +102,7 @@ public theorem vxg2_clear_marks_wp (Γ : Env) :
                 · tactic =>
                     rename_i m1 pk hpkeq hlenPk hmem1
                     simp only [getElem_eq_getD_u32] at hpkeq
-                    refine ⟨pk, by wnf_omega, by wnf_omega, fun v hv hne => ?_, by framecalc⟩
+                    refine ⟨pk, by wnf_omega, by wnf_omega, fun v hv hne => ?_, by fperm⟩
                     rw [hi1]; rw [hpkeq] at hne
                     by_cases hvq : v = (qs.getD i.toNat 0#32).toNat
                     · subst hvq; rw [getD_set_self _ _ _ _ (by wnf_omega)] at hne
@@ -141,7 +141,8 @@ public theorem vxg2_append_clause_wp (Γ : Env) :
   have hscan := scanClausesRel_untake htotLe hscanTk
   let keep0 : Q (0#64, ()) mem :=
     hQ 0#64 outWs mem houtLen (Or.inl rfl)
-      ⟨Facc, ⟨by wnf_omega, hmagic, hnvEq, hnv28, htot4, htotLe, offs, hoffsLen, hscanTk⟩, hinv⟩ hm
+      ⟨Facc, ⟨houtLen ▸ by decide, hmagic, hnvEq, hnv28, htot4, htotLe, offs, hoffsLen, hscanTk⟩,
+        hinv⟩ hm
   unfold Func.wp vxg2_append_clause_body
   sym =>
     fsteps_nogrp
@@ -167,7 +168,7 @@ public theorem vxg2_append_clause_wp (Γ : Env) :
         · sym => fsteps; tactic =>
             refine ⟨pk0, by wnf_omega, Nat.zero_le _, ?_, ?_,
               by simp only [slice32, show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero],
-              by framecalc⟩
+              by fperm⟩
             · rw [hpkeq0, List.take_set_of_le (Nat.le_refl _)]
             · rw [hpkeq0, getD_set_self _ _ _ _ (by wnf_omega)]
               exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat])
@@ -184,8 +185,9 @@ public theorem vxg2_append_clause_wp (Γ : Env) :
               · tactic =>
                   rename_i pkJ hpkeqJ hlenJ hmemJ
                   rw [hw3Eq, show j.toNat + wpos + 1 = wpos + 1 + j.toNat by wnf_omega] at hpkeqJ
-                  refine ⟨pkJ, by wnf_omega, by wnf_omega, ?_, ?_, ?_, by framecalc⟩
-                  · rw [hpkeqJ, List.take_set_of_le (by wnf_omega), htkW]
+                  refine ⟨pkJ, by wnf_omega, by wnf_omega, ?_, ?_, ?_, by fperm⟩
+                  · rw [hpkeqJ, List.take_set_of_le
+                      (Nat.le_trans (Nat.le_succ _) (Nat.le_add_right _ _)), htkW]
                   · rw [hpkeqJ, getD_set_ne _ _ _ (by wnf_omega), hhdrW]
                   · have hslStep := slice32_set_snoc wsJ (wpos + 1) (wpos + 1 + j.toNat)
                       (litWs[j.toNat]'(by wnf_omega)) (by wnf_omega) (by wnf_omega)
@@ -237,7 +239,7 @@ public theorem vxg2_append_clause_wp (Γ : Env) :
                     offs ++ [BitVec.ofNat 32 wpos],
                     by rw [hget2', List.length_append, hoffsLen]; rfl,
                     by rw [hget3']; exact scanClausesRel_take_self (by wnf_omega) hscanPk⟩,
-                    vxg2StreamInv_snoc hinv hlitsBnd hent⟩ (by framecalc)
+                    vxg2StreamInv_snoc hinv hlitsBnd hent⟩ (by fperm)
 
 public theorem vxg2_scan_clauses_wp (Γ : Env) :
     ∀ xs m Q X, vxg2ScanClausesSpec xs m Q X → Func.wp Γ vxg2_scan_clauses_body xs m Q X :=

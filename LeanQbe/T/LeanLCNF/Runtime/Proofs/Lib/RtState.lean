@@ -169,23 +169,36 @@ public theorem smallFreeNode_to_region {bytes : Nat} {p nxt : BitVec 64} {m : Me
     (hlo : 16 ≤ bytes) (hhi : bytes ≤ 2 ^ 64) (h : smallFreeNode bytes p nxt m) :
     region p bytes m := by
   unfold smallFreeNode at h
+  have h1 : (region (p + 8#64) 8 ⋆ (region p 8 ⋆ region (p + 16#64) (bytes - 16))) m :=
+    sep_mono (fun _ hc => cell64_to_region hc) (fperm!% h)
   refine regionSeq_eq [(p, 8), (p + 8#64, 8), (p + 16#64, bytes - 16)] (h := ?_)
-  dsimp only [regionSeq]
-  framecalc [→ fc_cell64_to_region, -FC.cell64_eq_bytes, -FC.region_open]
+  dsimp only [regionSeq]; fperm! h1
 
 private theorem region_to_smallFreeNode {bytes : Nat} {p : BitVec 64} {m : Mem 64}
     (hlo : 16 ≤ bytes) (hhi : bytes ≤ 2 ^ 64) (h : region p bytes m) :
     ∃ curNxt : BitVec 64, smallFreeNode bytes p curNxt m := by
-  unfold smallFreeNode; framecalc
+  have h8 : 8 ≤ bytes := Nat.le_trans (by decide) hlo
+  have h16 : 8 + (bytes - 16) = bytes - 8 := by
+    rw [show (16 : Nat) = 8 + 8 from rfl, ← Nat.sub_sub,
+      Nat.add_sub_of_le (Nat.le_sub_of_add_le hlo)]
+  rw [← region_merge_eq (a := p) (n1 := 8) (n2 := bytes - 8) (Nat.add_sub_of_le h8) hhi,
+      ← region_merge_eq (a := p + 8#64) (n1 := 8) (n2 := bytes - 16) h16
+        (Nat.le_trans (Nat.sub_le _ _) hhi)] at h
+  obtain ⟨m1, m2, rfl, hd1, h1, h2⟩ := sep_iff.mp h
+  obtain ⟨m2a, m2b, rfl, hd2, h2a, h2b⟩ := sep_iff.mp h2
+  obtain ⟨v, hv⟩ := region_to_cell64 h2a
+  rw [BitVec.add_assoc] at h2b
+  exact ⟨v, by rw [smallFreeNode, sep_assoc]; exact sep_iff.mpr ⟨m1, m2a.union m2b, rfl, hd1, h1,
+    sep_iff.mpr ⟨m2a, m2b, rfl, hd2, hv, h2b⟩⟩⟩
 
 private theorem smallPoolsExcl_eq_self (excl : Nat) (freeList : List (BitVec 64))
     (pools : Nat → List (BitVec 64)) : ∀ m, m ≤ excl →
     smallPoolsExcl excl freeList pools m = smallPoolsAt freeList pools m
   | 0, _ => rfl
   | m + 1, hm => by
-    have hne : m ≠ excl := by omega
+    have hne : m ≠ excl := Nat.ne_of_lt hm
     simp only [smallPoolsExcl, smallPoolsAt, hne, ↓reduceIte]
-    rw [smallPoolsExcl_eq_self excl freeList pools m (by omega)]
+    rw [smallPoolsExcl_eq_self excl freeList pools m (Nat.le_of_succ_le hm)]
 
 public theorem smallPoolsAt_split {cls : Nat} : ∀ (n : Nat) (freeList : List (BitVec 64))
     (pools : Nat → List (BitVec 64)),
@@ -193,13 +206,13 @@ public theorem smallPoolsAt_split {cls : Nat} : ∀ (n : Nat) (freeList : List (
     smallPoolsAt freeList pools n =
       (smallPoolSlot cls (freeList.getD cls 0#64) (pools cls) ⋆
        smallPoolsExcl cls freeList pools n)
-  | 0, _, _, h => by omega
+  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
   | n + 1, freeList, pools, h => by
     by_cases hne : n = cls
     · subst hne
       simp only [smallPoolsAt, smallPoolsExcl, ↓reduceIte, sep_emp]
       rw [← smallPoolsExcl_eq_self n freeList pools n (Nat.le_refl n), sep_comm]
-    · have hlt : cls < n := by omega
+    · have hlt : cls < n := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h) (Ne.symm hne)
       have ih := smallPoolsAt_split n freeList pools hlt
       simp only [smallPoolsAt, smallPoolsExcl, hne, ↓reduceIte]
       rw [ih, sep_assoc]
@@ -450,8 +463,7 @@ private theorem header_field_masks (o : LcnfObj) (hcs : o.csSz < 65536) (hoth : 
     bv_field_val_in_mask (off := 56) (len := 8) (by decide) htag'⟩
 
 private theorem submask_and_self {x m1 m2 : BitVec 64} (hx : (x &&& m1) = x)
-    (hd : (m1 &&& m2) = m1) : (x &&& m2) = x := by
-  rw [← hx, BitVec.and_assoc, hd]
+    (hd : (m1 &&& m2) = m1) : (x &&& m2) = x := by rw [← hx, BitVec.and_assoc, hd]
 
 public theorem LcnfObj.header_tag (o : LcnfObj) (hcs : o.csSz < 65536) (hoth : o.other < 256)
     (htag : o.tag < 256) : (o.header >>> 56) = BitVec.ofNat 64 o.tag := by
@@ -663,8 +675,7 @@ public theorem lcnfObjMem_to_freeObjLayout {o : LcnfObj} (hwf : o.Wf) {m : Mem 6
           · simp only [lcnfObjMem, hc, ha, hsa, hstr, hmpz, ↓reduceIte] at hm
             simp only [hc, ha, hsa, hstr, hmpz, ↓reduceIte] at hspec
             rcases hspec with ⟨_, _, hle, _⟩
-            have htb : o.totalBytes = o.csSz := by
-              simp [LcnfObj.totalBytes, ha, hsa, hstr, hmpz]
+            have htb : o.totalBytes = o.csSz := by simp [LcnfObj.totalBytes, ha, hsa, hstr, hmpz]
             have h8f : 8 * o.fields.length ≤ 2 ^ 64 := by omega
             simp only [freeObjLayout, htagN, ha, hsa, hstr, hmpz, ↓reduceIte]
             refine ⟨by rw [hcsN, htb], regionSeq_frame

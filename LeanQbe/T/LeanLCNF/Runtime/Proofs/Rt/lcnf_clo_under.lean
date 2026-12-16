@@ -177,15 +177,26 @@ private theorem split_clo_region {c : BitVec 64} {nfix k : Nat}
     ∃ (v0 v8 v16 : BitVec 64) (dst : List (BitVec 64)), dst.length = nfix ∧
       (cell64 c v0 ⋆ cell64 (c + 8#64) v8 ⋆ cell64 (c + 16#64) v16 ⋆ array64 (c + 24#64) dst ⋆
         region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k)) m := by
+  rw [← region_merge_eq (a := c) (n1 := 24) (n2 := 8 * (nfix + k)) (by omega) hb,
+      ← region_merge_eq (a := c + 24#64) (n1 := 8 * nfix) (n2 := 8 * k) (by omega) (by omega),
+      BitVec.add_assoc, show (24#64 : BitVec 64) + BitVec.ofNat 64 (8 * nfix) =
+        BitVec.ofNat 64 (24 + 8 * nfix) by rw [BitVec.ofNat_add]] at hr
   have h1 : (region (c + 24#64) (8 * nfix) ⋆
-      (region c 24 ⋆ region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k))) m := by framecalc
+      (region c 24 ⋆ region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k))) m := fperm!% hr
   obtain ⟨dst, h2⟩ := sep_extract_ex (fun _ => region_to_array64 nfix (by omega)) h1
   obtain ⟨hlen, h3⟩ := sep_pure_l.mp h2
-  have h4 : ∃ v0 v8 v16, (cell64 c v0 ⋆ cell64 (c + 8#64) v8 ⋆ cell64 (c + 16#64) v16 ⋆
-      array64 (c + 24#64) dst ⋆ region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k)) m := by
-    framecalc using h3
-  rcases h4 with ⟨v0, v8, v16, h4⟩
-  exact ⟨v0, v8, v16, dst, hlen, h4⟩
+  rw [← region_merge_eq (a := c) (n1 := 8) (n2 := 16) (by decide) (by decide),
+      ← region_merge_eq (a := c + 8#64) (n1 := 8) (n2 := 8) (by decide) (by decide)] at h3
+  obtain ⟨v0, ha⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_cell64) (fperm!% h3 :
+    (region c 8 ⋆ (region (c + 8#64) 8 ⋆ region (c + 16#64) 8 ⋆ array64 (c + 24#64) dst ⋆
+      region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k))) m))
+  obtain ⟨v8, hb'⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_cell64) (fperm!% ha :
+    (region (c + 8#64) 8 ⋆ (cell64 c v0 ⋆ region (c + 16#64) 8 ⋆ array64 (c + 24#64) dst ⋆
+      region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k))) m))
+  obtain ⟨v16, hc'⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_cell64) (fperm!% hb' :
+    (region (c + 16#64) 8 ⋆ (cell64 c v0 ⋆ cell64 (c + 8#64) v8 ⋆ array64 (c + 24#64) dst ⋆
+      region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k))) m))
+  exact ⟨v0, v8, v16, dst, hlen, fperm!% hc'⟩
 
 private theorem cloMetaWord_arity (a n : Nat) (ha : a < 65536) :
     cloMetaWord a n &&& 65535#64 = BitVec.ofNat 64 a := by
@@ -239,8 +250,7 @@ private theorem lcnfObjMem_clo_eq (fc : LcnfObj) (ht : fc.tag = closureTag) :
       (cell64 fc.addr fc.header ⋆ cell64 (fc.addr + 8#64) fc.funId ⋆
       cell64 (fc.addr + 16#64) fc.cloMeta ⋆ array64 (fc.addr + 24#64) fc.fields ⋆
       region (fc.addr + BitVec.ofNat 64 (24 + 8 * fc.fields.length))
-        (fc.csSz - (24 + 8 * fc.fields.length))) := by
-  unfold lcnfObjMem; rw [ite_eq_left ht]
+        (fc.csSz - (24 + 8 * fc.fields.length))) := by unfold lcnfObjMem; rw [ite_eq_left ht]
 
 private def cloNewObjMem (c : BitVec 64) (fc : LcnfObj) (sz k : Nat)
     (extra : List (BitVec 64)) : Mem 64 → Prop :=
@@ -263,8 +273,7 @@ private theorem clo_mul8_div8 {i : Nat} (hi : i < 65536) :
 
 private theorem clo_rc_eq_zero_of_ne1_not_gt1 {rc : BitVec 32}
     (h1 : ¬BitVec.ofNat 64 rc.toNat = 1#64)
-    (hlt : ¬(1#64 : BitVec 64).toNat % 2 ^ 64 < rc.toNat % 2 ^ 64) : rc = 0#32 := by
-  wnf_omega
+    (hlt : ¬(1#64 : BitVec 64).toNat % 2 ^ 64 < rc.toNat % 2 ^ 64) : rc = 0#32 := by wnf_omega
 
 private theorem clo_even_not_odd {f : BitVec 64} (hal : f.toNat % 8 = 0) :
     ¬(f &&& 1#64 ≠ 0#64) := fun h => h
@@ -284,8 +293,7 @@ private theorem clo_rc_bound_lt {rc : BitVec 32} (hnn : 0 ≤ rc.toInt) (hb : rc
 
 private theorem clo_rc_sum_lt {r0 r1 : Int} {c1 c2 : Nat}
     (hsum : r1 = r0 + (c1 : Int)) (hle : c1 + 1 ≤ c2) (hb : r0 + (c2 : Int) < 2147483648) :
-    r1 < 2147483647 := by
-  omega
+    r1 < 2147483647 := by omega
 
 section
 attribute [local framecalc] lcnfObjMem_clo_eq
@@ -353,8 +361,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                    region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
                    rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R
                  have hm1_r : (region c sz ⋆ (cell64 (f + 8#64) fc.funId ⋆ F_tail)) m1 := by
-                   rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr] at hm1
-                   fperm [F_tail, nfix] hm1
+                   rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr] at hm1; fperm [F_tail, nfix] hm1
                  obtain ⟨v0, h0⟩ :=
                    sep_extract_ex (fun _ => split_clo_region (by omega)) hm1_r
                  obtain ⟨v8, h1⟩ := sep_ex_l.mp h0
@@ -390,13 +397,11 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                          F_L1) m4 := by
                        dsimp only [F_tail, F_L1] at hm4Raw ⊢
                        have hcHdr' : (1#64 ||| BitVec.ofNat 64 sz <<< 32 |||
-                           17654110539292344320#64) = cHdr := by
-                         dsimp [cHdr, closureTag]
+                           17654110539292344320#64) = cHdr := by dsimp [cHdr, closureTag]
                        have hcMeta' : (BitVec.ofNat 64 fc.arity |||
                            (BitVec.ofNat 64 nfix + k) <<< 16) = cMeta := by
                          dsimp [cMeta, cloMetaWord]; rw [hv9]
-                       rw [hcHdr', hcMeta'] at hm4Raw
-                       fperm hm4Raw
+                       rw [hcHdr', hcMeta'] at hm4Raw; fperm hm4Raw
                      clear hm4Raw
                      refine rt_wp_while_state
                        (fun (s : Nat × List (BitVec 64)) => (BitVec.ofNat 64 s.1, ()))

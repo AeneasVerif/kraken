@@ -278,7 +278,7 @@ public theorem wc_load_latches_wp (Γ : Env)
                          by
                            rw [bytesMem_eq_bytes s.lrst _ (by simp [hLrFit])]
                            rw [← list_take_set_drop_byte (hLrLen ▸ hIdxLt)]
-                           framecalc⟩,
+                           rename_i hm_s; (iterate 2 fold_pk at hm_s); dsimp only; fperm hm_s⟩,
                         by rw [hIdxAdd]; exact Nat.sub_succ_lt_self s.L.toNat idx.toNat hIdxLt⟩
                 · intro J hJ
                   sym =>
@@ -447,7 +447,7 @@ public theorem wc_load_lits_wp (Γ : Env)
                  rw [hJAdd] at hk
                  exact list_set_pref_push (hDstLen ▸ hJLt) hAcc rfl hPref k hk,
                by rw [hJAdd]; exact hPNext,
-               by framecalc⟩,
+               by rename_i hm_s; fold_pk at hm_s; dsimp only; fperm hm_s⟩,
               by rw [hJAdd]; exact Nat.sub_succ_lt_self cnt.toNat j.toNat hJLt⟩
       · ftactic =>
           have hJEq : j.toNat = cnt.toNat :=
@@ -660,7 +660,9 @@ public theorem wc_load_ands_wp (Γ : Env)
                    rw [hJAdd] at hk
                    exact wcAnds_pref_step hALen hJLt hAcc hr1Eq hr0Eq hPref k hk,
                  by rw [hJAdd]; exact hPNext,
-                 by rw [← h2j1, ← h2j]; framecalc⟩,
+                 by
+                   rename_i hm_s; (iterate 2 fold_pk at hm_s)
+                   dsimp only [r0bv, r1bv]; fperm hm_s⟩,
                 by rw [hJAdd]; exact Nat.sub_succ_lt_self s.A.toNat j.toNat hJLt⟩
       · ftactic =>
           have hJEq : j.toNat = s.A.toNat :=

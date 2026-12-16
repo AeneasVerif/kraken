@@ -418,7 +418,7 @@ private theorem card_pass4_mark_wp {Γ : Env}
                   rw [h1]
                 rw [hpk_eq] at hm_s
                 refine ⟨pusedC.set (litBv.toNat / 2) 1#32, by simp [hpuL], ?_, ?_,
-                  by framecalc using hm_s⟩
+                  fperm!% hm_s⟩
                 · intro v hv hp1
                   by_cases hvv : v = litBv.toNat / 2
                   · subst hvv; exact List.getElem?_set_self (by omega)
@@ -490,7 +490,7 @@ private theorem card_pass4_mark_wp {Γ : Env}
           unfold dimacsBound at hMvLt; omega
         have hUnsat : F0.Unsat := card_unsat_of_pigeons_gt_holes hw.ext_sound hFlat hPigN hGt
         exact hRet20 hUnsat pusedC _ hpuL
-          (by dsimp only [CardMem, FullHdr.set_inconsistent]; framecalc)
+          (by dsimp only [CardMem, FullHdr.set_inconsistent]; fperm!)
     · ftactic =>
         -- jC >= sz && pigeons + 1 <= holes -> J_mark (pigeons + 1, sz, ())
         have hj_eq : jC.toNat = sz.toNat := by wnf_omega

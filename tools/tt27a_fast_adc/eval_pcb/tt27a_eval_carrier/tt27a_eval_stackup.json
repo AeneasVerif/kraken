@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.1-tt27a-eval-stackup",
+  "board_name": "TT27a Fast ADC Companion Evaluation Carrier (Rev1.1)",
+  "board_revision": "Rev1.1",
+  "pcb_dimensions_mm": [
+    100.0,
+    70.0
+  ],
+  "layer_count": 4,
+  "surface_finish": "ENIG (Electroless Nickel Immersion Gold, 2-5 uin Au over 120-240 uin Ni)",
+  "solder_mask": "Green LPI (er=3.8, 20 um over Cu; NSMD pads with 50 um mask expansion)",
+  "silkscreen": "White LPI (min 0.80 mm height / 0.15 mm stroke; S/N box & rev/date on F.SilkS; mirrored B.SilkS)",
+  "panelization": "Single-board rout or tabbed V-score panel (all 0805/1206/1210 MLCCs >= 3.0 mm from edge, parallel to nearest edge; panel location fiducials on rails if panelized)",
+  "controlled_impedance_with_soldermask": {
+    "cpwg_50ohm_se": {
+      "layer": "F.Cu over In1.Cu GND (254 um RO4350B, er=3.66, soldermask er=3.8 20 um modeled)",
+      "trace_width_mm": 0.483,
+      "coplanar_gap_mm": 0.2,
+      "target_ohm": 50.0,
+      "tolerance_pct": 10.0
+    },
+    "cpwg_100ohm_diff_vin": {
+      "layer": "F.Cu over In1.Cu GND",
+      "trace_width_mm": 0.365,
+      "intra_pair_gap_mm": 0.25,
+      "target_ohm": 100.0,
+      "tolerance_pct": 10.0,
+      "max_skew_mm": 0.05
+    }
+  },
+  "stackup": [
+    {
+      "layer": "F.Cu (L1)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "role": "RF/Clock/Analog + High-Z Guard Ring"
+    },
+    {
+      "dielectric": "Core1",
+      "material": "Rogers RO4350B",
+      "er_10ghz": 3.66,
+      "df_10ghz": 0.0037,
+      "thickness_um": 254.0
+    },
+    {
+      "layer": "In1.Cu (L2)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "role": "Solid Unbroken GND Plane + 5x SMA Antipads + T1 Balun Core Cutout"
+    },
+    {
+      "dielectric": "Core2",
+      "material": "Isola 370HR FR-4",
+      "er_10ghz": 4.04,
+      "df_10ghz": 0.016,
+      "thickness_um": 1000.0
+    },
+    {
+      "layer": "In2.Cu (L3)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "role": "Split Power Planes (V5_PROT / V5A / V3V3 / VDPWR)"
+    },
+    {
+      "dielectric": "Prepreg",
+      "material": "Isola 370HR FR-4",
+      "er_10ghz": 4.04,
+      "df_10ghz": 0.016,
+      "thickness_um": 200.0
+    },
+    {
+      "layer": "B.Cu (L4)",
+      "copper_oz": 1.0,
+      "thickness_um": 35.0,
+      "role": "Low-Speed Digital / Control / Bottom Fiducials"
+    }
+  ],
+  "fab_capability_envelope": {
+    "min_trace_width_mm": 0.127,
+    "min_clearance_mm": 0.127,
+    "min_via_drill_mm": 0.2,
+    "min_via_annular_ring_mm": 0.125,
+    "copper_to_edge_edge_launch_sma": "PRE_FAB_SIGNOFF: edge-launch SMA pads extend to board edge (0.00 mm) on J2..J6 (requires fab confirmation); all other copper >= 0.30 mm from edge",
+    "layer_number_markers": [
+      "L1",
+      "L2",
+      "L3",
+      "L4"
+    ]
+  },
+  "ic_thermal_budget_50C_ambient": {
+    "U2_TPS7A2033PDBVR": {
+      "p_nom_W": 0.085,
+      "p_max_W": 0.204,
+      "rth_ja_C_W": 190.0,
+      "tj_max_est_C": 88.8,
+      "tj_rating_C": 125.0,
+      "heatsink_needed": false
+    },
+    "U3_TPS7A9401DSCR": {
+      "p_nom_W": 0.076,
+      "p_max_W": 0.19,
+      "rth_ja_C_W": 46.1,
+      "tj_max_est_C": 58.8,
+      "tj_rating_C": 125.0,
+      "heatsink_needed": false
+    },
+    "U5_REF6225IDGKR": {
+      "p_nom_W": 0.018,
+      "p_max_W": 0.03,
+      "rth_ja_C_W": 158.5,
+      "tj_max_est_C": 54.8,
+      "tj_rating_C": 125.0,
+      "heatsink_needed": false
+    },
+    "U6_OPA2320AIDGKR": {
+      "p_nom_W": 0.015,
+      "p_max_W": 0.045,
+      "rth_ja_C_W": 158.5,
+      "tj_max_est_C": 57.1,
+      "tj_rating_C": 125.0,
+      "heatsink_needed": false
+    }
+  },
+  "errata_audit": {
+    "TPS7A94_SBVS336C": "I_NR/SS = 150 uA (not 100 uA); SNS tied locally to VD_LDO before R13/R14 so sleep shunt stays outside loop; FB_PG divider R7=365k/RN6=100k (R_par=78.5k -> 58% I_CL, worst-case rising PG=0.992V < 1.080V SS); PG & KILL_N PU RN11 2x10.0k (Fig 8-1) + Q2 LED buffer.",
+    "TPS7A2033_SBVS338H": "Stable with >= 0.5 uF effective X7R ceramic (10 uF 16V 0805 gives > 6 uF effective); active 500k EN pulldown when floating (tied to V5P).",
+    "REF6225_SBOS748": "VIN = +5.0V (V5A >= 3.00V min); EN gated by VD_PG (zero back-powering when VDPWR OFF); Pin 3 SS left open (10.5mA default I_SC); CFILT=10uF (>=1uF mandatory); COUT=47uF KEMET T520B476M010ATE040 conductive-polymer (40mOhm max ESR inside 5-100mOhm stability window, 0% C/V loss).",
+    "TC1_1T_AT224": "50 Ohm 0.4-500 MHz 1:1 CT RF balun (exact AT224-1A 5-pin footprint; 0.1dB amp / 2deg phase unbalance; L2 GND cutout under magnetic core).",
+    "OPA2320_SBOS513F": "Real open-loop Ro ~90 Ohm modeled in SPICE; R19=10R, R20=100k, C17=10nF C0G achieves UGF=2.0MHz, PM=88.1deg, min_PM_inband=37.4deg into 10uF C18.",
+    "TMP117_SNOSD82D": "Thermal pad is NOT connected to GND internally and should be left unsoldered for best accuracy (p.35).",
+    "INA228_SBOS996A": "VBUS Pin 8 tied upstream to VD_LDO (bypasses R14 sleep shunt); ALERT defaults disabled at POR until I2C config -> hardware protection guaranteed by TPS7A94 100k EN pulldown + JP1 fixed 8.00k (1.200V) + 58% I_CL + F1 750mA PTC."
+  }
+}

@@ -1,0 +1,1102 @@
+{
+  "schema_version": "1.1-azonenberg-pcb-checklist-signoff",
+  "generator_script": "eval_pcb/verify_azonenberg_checklist.py",
+  "checklist_source": "azonenberg/pcb-checklist (60 schematic + 72 layout = 132 verbatim items)",
+  "boards_audited": [
+    "eval_pcb/sigelink_eval_carrier (Rev 7.1)",
+    "eval_pcb/sigelink_combo_adapter (Rev 2.1)"
+  ],
+  "verification_mode": "live_full_pcb",
+  "carrier_pcb_present": true,
+  "combo_pcb_present": true,
+  "carrier_pcb_sha256_verified": true,
+  "combo_pcb_sha256_verified": true,
+  "carrier_pcb_sha256": "c9ca53c526a7f066d30919b0f187808a84d5c4c5ad50ae12b4ab478a15e88355",
+  "combo_pcb_sha256": "512950511641f9d55e97870017620b5e2dde85c1bc78f326159534764e3c0935",
+  "elapsed_s": 5.64,
+  "summary": {
+    "total_items": 132,
+    "schematic_items": 60,
+    "layout_items": 72,
+    "pass_count": 112,
+    "na_justified_count": 15,
+    "pre_fab_gate_documented_count": 5,
+    "failed_count": 0,
+    "open_count": 0
+  },
+  "failed_ids": [],
+  "open_ids": [],
+  "mutation_tests": {
+    "m1_j20_pin1_swap_breaks_sch06": true,
+    "m2_banned_mpn_breaks_lay17_sch03": true,
+    "m3_pgfb_gnd_breaks_sch13_sch25": true,
+    "m4_missing_miso_pu_breaks_sch28": true,
+    "m5_silkscreen_overlap_breaks_lay62": true,
+    "m6_symmetric_fiducials_breaks_lay14": true,
+    "m7_bypass_u25_miso_isolator_breaks_sch32": true,
+    "m8_carrier_non_thermal_vip_breaks_lay55": true,
+    "caught_count": 8,
+    "total_count": 8,
+    "pass": true
+  },
+  "nan_count": 0,
+  "all_pass": true,
+  "items": [
+    {
+      "id": "SCH-01",
+      "checklist": "schematic",
+      "section": "General",
+      "item": "CAD ERC 100% clean. If some errors are invalid due to toolchain quirks, each exception must be inspected and signed off as invalid.",
+      "status": "PASS",
+      "evidence": "Carrier 255c/141n/0 single-pin/0 unconn/13 NC/0 pin-type conflicts; Combo 97c/63n/0 single-pin/0 unconn/10 PWR_FLAGs."
+    },
+    {
+      "id": "SCH-02",
+      "checklist": "schematic",
+      "section": "General",
+      "item": "Verify pin numbers of all schematic symbols against datasheet or external interface specification document (if not yet board proven).",
+      "status": "PASS",
+      "evidence": "36/36 VERIFIED_IC_PINOUTS exact (incl. U25 SN74LVC1G125 & U26 SN74LVC1G17); FT232HL 48/48; USB4105 J10 12+S1; U23 31+EP=32."
+    },
+    {
+      "id": "SCH-03",
+      "checklist": "schematic",
+      "section": "General",
+      "item": "Schematic symbol matches chosen component package",
+      "status": "PASS",
+      "evidence": "MAX31865 5x5 TQFN-20, DAC80504 RTE0016D, LT3045 DFN-10, LDL1117 SOT-223, TMP117 WSON-6, ABM3B 5032, RG1608P-1082-B-T5, J17/J18 SMAs (fake SMD U13 removed); banned MPNs=0."
+    },
+    {
+      "id": "SCH-04",
+      "checklist": "schematic",
+      "section": "General",
+      "item": "Thermal pads are connected to correct power rail (may not always be ground)",
+      "status": "PASS",
+      "evidence": "LT3045/DAC80504/MAX31865/U23 EP=GND; LDL1117 Tab P4=+3V3_IO; TMP117 EP floating (TI s10.1)."
+    },
+    {
+      "id": "SCH-05",
+      "checklist": "schematic",
+      "section": "General",
+      "item": "Debug interfaces are not power gated in sleep mode",
+      "status": "PASS",
+      "evidence": "FT232HL VREGIN=+5V0_IN -> FT_3V3 internal LDO; TCA9534/INA228/TMP117 on always-on +3V3_IO (live when DUT LDOs OFF/sleep)."
+    },
+    {
+      "id": "SCH-06",
+      "checklist": "schematic",
+      "section": "General",
+      "item": "Verify pinning of all cables to other boards in the system (straight through vs mirror)",
+      "status": "PASS",
+      "evidence": "Both J3 & J20 use TST-120-01-G-D (IDSD-20-D-04.00-G 1:1 cable), 40/40 parity (11 GND, err=0), right-handed det J3=6.4516/J20=6.4516 (>0); J4 12-pin Digilent Pmod Type 2 SPI + JP9."
+    },
+    {
+      "id": "SCH-07",
+      "checklist": "schematic",
+      "section": "Passive components",
+      "item": "Power/voltage/tolerance ratings specified as required",
+      "status": "PASS",
+      "evidence": "100% of 116 MLCCs specify V/diel; 100% resistors specify tol; shunts 0.5W; F1 1.1A 16V."
+    },
+    {
+      "id": "SCH-08",
+      "checklist": "schematic",
+      "section": "Passive components",
+      "item": "Ceramic capacitors appropriately de-rated for C/V curve",
+      "status": "PASS",
+      "evidence": "MPN-decoded 116 MLCCs vs real net voltages: 0 X5R/X7R mislabels (diel_err=0), min GND-ref derating=3.20x (>=3.0x), cross-rail C51=2.50x (>=2.5x)."
+    },
+    {
+      "id": "SCH-09",
+      "checklist": "schematic",
+      "section": "Passive components",
+      "item": "Polarized components specified in schematic if using electrolytic caps etc",
+      "status": "PASS",
+      "evidence": "0 electrolytic/tantalum caps (100% MLCC); polarized D1..D7/DS1..2/Q1..2 carry explicit polarity pins & Pin-1 marks."
+    },
+    {
+      "id": "SCH-10",
+      "checklist": "schematic",
+      "section": "Power supply / System power input",
+      "item": "Fusing and/or reverse voltage protection at system power inlet",
+      "status": "PASS",
+      "evidence": "Inlet J8/J10 -> JP7 SPDT -> F1 1.1A PTC -> Q2 AO3401A PMOS RP w/ R39=100k + C82=100nF soft-start -> +5V0_IN."
+    },
+    {
+      "id": "SCH-11",
+      "checklist": "schematic",
+      "section": "Power supply / System power input",
+      "item": "TVS at system power inlet",
+      "status": "PASS",
+      "evidence": "D5 SMBJ5.0A (600W TVS) on +5V0_IN after Q2; D6 USBLC6-2SC6 clamps USB-C VBUS."
+    },
+    {
+      "id": "SCH-12",
+      "checklist": "schematic",
+      "section": "Power supply / System power input",
+      "item": "Check total input capacitance and add inrush limiter if needed",
+      "status": "PASS",
+      "evidence": "Total +5V0_IN C=40.6uF (<=50uF); inrush controlled by F1 PTC + Q2 AO3401A w/ R39/C82 10ms soft-start."
+    },
+    {
+      "id": "SCH-13",
+      "checklist": "schematic",
+      "section": "Power supply / Regulators",
+      "item": "Under/overvoltage protection configured correctly if used",
+      "status": "PASS",
+      "evidence": "PGFB dividers (0 GND shorts): U1=0.963V, U2=2.661V, U20=0.963V; SET <=1.317/3.297/1.317V; SMF3.3A+BAV199; U19/U24 kill gates."
+    },
+    {
+      "id": "SCH-14",
+      "checklist": "schematic",
+      "section": "Power supply / Regulators",
+      "item": "Verify estimated power usage per rail against regulator rating",
+      "status": "PASS",
+      "evidence": "U22 250/1200mA (4.8x), U1/U2/U20 100/500mA (5.0x), U17 25/60mA (2.4x), F1 480/1100mA (2.3x)."
+    },
+    {
+      "id": "SCH-15",
+      "checklist": "schematic",
+      "section": "Power supply / Regulators",
+      "item": "Current-sense resistors on power rails after regulator output caps, not in switching loop",
+      "status": "PASS",
+      "evidence": "Shunts downstream of LDO output caps (C4/5, C8/9, C20); INA228 U5.8/U6.8/U21.8 VBUS tied upstream of sleep shunts (0 VBUS leakage)."
+    },
+    {
+      "id": "SCH-16",
+      "checklist": "schematic",
+      "section": "Power supply / Regulators",
+      "item": "Remote sense used on low voltage or high current rails",
+      "status": "PASS",
+      "evidence": "Kelvin OUTS on U1/U2/U20; REF6225 OUT_S/GND_S; INA228 diff INP/INM; passive ua[5] -> SMA_KELVIN_UA5 & TP28."
+    },
+    {
+      "id": "SCH-17",
+      "checklist": "schematic",
+      "section": "Power supply / Regulators",
+      "item": "Linear regulators and voltage reference ICs are stable with selected output cap ESR",
+      "status": "PASS",
+      "evidence": "LDL1117S33R ceramic-stable; REF6225 R55=50mOhm before C36=22uF 1206 + C37=100nF (VREF_CL_MID) + C53=1uF FILT; LT3045 10uF + 4.7uF SET."
+    },
+    {
+      "id": "SCH-18",
+      "checklist": "schematic",
+      "section": "Power supply / Regulators",
+      "item": "Confirm power rail sequencing against device datasheets",
+      "status": "PASS",
+      "evidence": "R25/R26/R62/Combo R21 <=4.7k defeat FT232HL 75k POR PU (V_POR=0.195V << 0.80V); 100k LDO EN PDs + U24 PGOOD sequencing."
+    },
+    {
+      "id": "SCH-19",
+      "checklist": "schematic",
+      "section": "Power supply / Decoupling",
+      "item": "Decoupling present for all ICs",
+      "status": "PASS",
+      "evidence": "Every non-GND power_in pin across all 25 Carrier + 5 Combo ICs (49 pins) has decoupling cap on its net (missing=0)."
+    },
+    {
+      "id": "SCH-20",
+      "checklist": "schematic",
+      "section": "Power supply / Decoupling",
+      "item": "Decoupling meets/exceeds vendor recommendations if specified",
+      "status": "PASS",
+      "evidence": "AD5270 1uF EXT_CAP (0 GND), LMH6702 C51, ADS127L11 CAPA/VCM/CAPD, FT232HL VPHY/VPLL/FT_3V3/VCCA, Combo 4-decade + C52/C53 10uF S2/S3 bulk."
+    },
+    {
+      "id": "SCH-21",
+      "checklist": "schematic",
+      "section": "Power supply / Decoupling",
+      "item": "Bulk decoupling present at PSU",
+      "status": "PASS",
+      "evidence": "10/10 Carrier rails (incl. FT_3V3) + all Combo PSU & die rails (incl. C52/C53 10uF on PAD_VDPWR_S2/PAD_VDD_S3) have bulk + HF decap."
+    },
+    {
+      "id": "SCH-22",
+      "checklist": "schematic",
+      "section": "Power supply / General",
+      "item": "All power inputs fed by correct voltage",
+      "status": "PASS",
+      "evidence": "All 49 non-GND IC power_in pins across all 30 ICs (incl. FT232HL VREGIN=+5V0_IN -> FT_3V3) verified within datasheet supply limits (err=0)."
+    },
+    {
+      "id": "SCH-23",
+      "checklist": "schematic",
+      "section": "Power supply / General",
+      "item": "Check high-power discrete semiconductors and passives to confirm they can handle expected load",
+      "status": "PASS",
+      "evidence": "Q2 4A, F1 1.1A, D5 600W, FB1 2A, CSR1206FTR100 shunts 0.5W vs 1mW (500x margin)."
+    },
+    {
+      "id": "SCH-24",
+      "checklist": "schematic",
+      "section": "Power supply / General",
+      "item": "Analog rails filtered/isolated from digital circuitry as needed",
+      "status": "PASS",
+      "evidence": "FB1 isolates +5V0_ANA; FB2/3 isolate VPHY/VPLL from FT_3V3; 6 split In2.Cu power zones (Carrier) + JP23..27 (Combo)."
+    },
+    {
+      "id": "SCH-25",
+      "checklist": "schematic",
+      "section": "Power supply / Errata",
+      "item": "Read errata sheets (if available) for all major devices",
+      "status": "PASS",
+      "evidence": "Errata mitigated: LT3045 PGFB, AD5270 SDO PU & EXT_CAP, REF6225 R55+22uF, MAX31865 Mode 1/3 & P17 NC, INA228 VBUS upstream & ALERT POR off, FT232HL 75k PU defeated, TMP117 EP float."
+    },
+    {
+      "id": "SCH-26",
+      "checklist": "schematic",
+      "section": "Power supply / Errata",
+      "item": "STM32: do not use JTRST pin as an I/O",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No STM32 MCU on either board (USB host is FTDI FT232HL)."
+    },
+    {
+      "id": "SCH-27",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "Signals are correct logic level for input pin",
+      "status": "PASS",
+      "evidence": "Unified 3.3V logic (+3V3_IO / FT_3V3); AD5270 VDD=5V accepts 3.3V SPI (V_IH=2.0V) w/ open-drain SDO PU; U25 tri-states DUT MISO."
+    },
+    {
+      "id": "SCH-28",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "Pullups on all open-drain outputs",
+      "status": "PASS",
+      "evidence": "Pull-ups to +3V3_IO verified on 10/10 open-drain nets (I2C R22/R23=2.20k, R24, R20/21/63/Combo R22, R46, R64, R71; missing=[])."
+    },
+    {
+      "id": "SCH-29",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "Pulldowns on all PECL outputs",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No PECL/LVPECL outputs (Site 3 RF is AC-coupled 100R diff CML)."
+    },
+    {
+      "id": "SCH-30",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "Termination on all high-speed signals",
+      "status": "PASS",
+      "evidence": "R13=49.9R + C79=100nF AC-coupled SMA2; J9 49.9R R80 + C80 + U26 Schmitt; R33..35=33R SPI; 50R/90R/100R CPWG."
+    },
+    {
+      "id": "SCH-31",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "AC coupling caps on gigabit transceivers",
+      "status": "PASS",
+      "evidence": "Combo C26..C29 ATC 550L (100nF 16V 40GHz) AC-couple Site 3 TX/RX to K-connectors J21..24."
+    },
+    {
+      "id": "SCH-32",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "TX/RX paired correctly for UART, SPI, MGT, etc",
+      "status": "PASS",
+      "evidence": "SPI SCLK/MOSI/MISO + 7 CS_N paired across FT232HL/targets/DUT; U25 SN74LVC1G125 tri-state isolates SPI_MISO_DUT gated by SPI_CS_N_DUT."
+    },
+    {
+      "id": "SCH-33",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "Differential pair polarity / pairing correct",
+      "status": "PASS",
+      "evidence": "USB DP/DN (planar uncrossed D6 USBLC6-2SC6, 0 P/N swap), Site 3 TX/RX, ua[2]/ua[3] T&H, and INA228 INP/INM diff polarities verified."
+    },
+    {
+      "id": "SCH-34",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "Active high/low enable signal polarity correct",
+      "status": "PASS",
+      "evidence": "Active-HIGH EN (LT3045/REF6225/ADC START) and active-LOW OE_N/SHDN_N/RESET_N (FT_RESET_N->FT_3V3)/SAFE_KILL_N polarities verified."
+    },
+    {
+      "id": "SCH-35",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "I/O banking rules met on FPGAs etc",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No FPGA on either board (fixed-pin FT232HL)."
+    },
+    {
+      "id": "SCH-36",
+      "checklist": "schematic",
+      "section": "Signals / Digital",
+      "item": "When using auto-sensing level shifters, ensure the intended receiver doesn't have a pullup/down",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No auto-sensing level shifters (unified 3.3V logic)."
+    },
+    {
+      "id": "SCH-37",
+      "checklist": "schematic",
+      "section": "Signals / Analog",
+      "item": "RC time constant for attenuators sane given ADC sampling frequency",
+      "status": "PASS",
+      "evidence": "Matched ADS127L11 RC filters R59/C57 (AINP) & R72=100R/C38=1nF C0G (AINN) -> f_c=1.59MHz; UA1 2:1 tap matched (10.0ns)."
+    },
+    {
+      "id": "SCH-38",
+      "checklist": "schematic",
+      "section": "Signals / Analog",
+      "item": "Verify frequency response of RF components across entire operating range. Don't assume a \"1-100 MHz\" amplifier has the same gain across the whole range.",
+      "status": "PASS",
+      "evidence": "Off-board coaxial ZFBT-4R2GW+ via J17/J18 SMAs (4.2GHz), LTC6268+LMH6702+C79 (720MHz), ATC 550L & 145-0701-841 (40GHz) verified in ngspice/openEMS."
+    },
+    {
+      "id": "SCH-39",
+      "checklist": "schematic",
+      "section": "Signals / Analog",
+      "item": "Verify polarity of op-amp feedback",
+      "status": "PASS",
+      "evidence": "Unity -IN==OUT on U8/U9/U16/U23 (U23 isolated from C38 by R72=100R); LMH6702 U10 CFB Rf=Rg=237R (Av=+2) on -IN."
+    },
+    {
+      "id": "SCH-40",
+      "checklist": "schematic",
+      "section": "Signals / Clocks",
+      "item": "All oscillators meet required jitter / frequency tolerance. Be extra cautious with MEMS oscillators as these tend to have higher jitter.",
+      "status": "PASS",
+      "evidence": "Y1 ABM3B-12.000MHZ-B2-T (18pF, <=70R ESR, 0 MEMS); lab RF ref clock via J9 -> 49.9R/C80/U26 Schmitt."
+    },
+    {
+      "id": "SCH-41",
+      "checklist": "schematic",
+      "section": "Signals / Clocks",
+      "item": "Correct load caps provided for discrete crystals",
+      "status": "PASS",
+      "evidence": "C64=C65=27pF C0G -> C_load=18.0pF (w/ 4.5pF stray), exact 18pF ABM3B match."
+    },
+    {
+      "id": "SCH-42",
+      "checklist": "schematic",
+      "section": "Signals / Clocks",
+      "item": "Crystals only used if IC has an integrated crystal driver",
+      "status": "PASS",
+      "evidence": "Sole crystal Y1 drives FT232HL U15 Pins 1/2 (integrated 12MHz oscillator driver)."
+    },
+    {
+      "id": "SCH-43",
+      "checklist": "schematic",
+      "section": "Signals / Clocks",
+      "item": "Banking / clock capable input rules met for clocks going to FPGAs",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No FPGA on either board."
+    },
+    {
+      "id": "SCH-44",
+      "checklist": "schematic",
+      "section": "Signals / Clocks",
+      "item": "Xilinx FPGAs: single ended clocks use \\_P half of differential pairs",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No Xilinx FPGA on either board."
+    },
+    {
+      "id": "SCH-45",
+      "checklist": "schematic",
+      "section": "Signals / Clocks",
+      "item": "If possible, create dummy design with all clocks and other key signals and verify it P&R's properly",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No FPGA on either board (ASIC PnR/GLS verified in rtl_gls_pnr_signoff.json)."
+    },
+    {
+      "id": "SCH-46",
+      "checklist": "schematic",
+      "section": "Signals / Strap/init pins",
+      "item": "Pullup/pulldowns on all signals that need defined state at boot",
+      "status": "PASS",
+      "evidence": "Boot PU/PDs on 27/27 nets (incl. 4.7k R25/26/62/Combo R21 & 7x 10k SPI CS_N PUs R73..R79)."
+    },
+    {
+      "id": "SCH-47",
+      "checklist": "schematic",
+      "section": "Signals / Strap/init pins",
+      "item": "Strap pins connected to correct rail for desired state",
+      "status": "PASS",
+      "evidence": "5/5 unique I2C addrs (0x20/40/41/44/48) + DAC80504/ADS127L11/MAX31865 straps verified."
+    },
+    {
+      "id": "SCH-48",
+      "checklist": "schematic",
+      "section": "Signals / Strap/init pins",
+      "item": "JTAG/ICSP connector provided for all programmable devices",
+      "status": "NA_JUSTIFIED",
+      "evidence": "0 programmable MCUs/FPGAs/CPLDs in either BOM (FT232HL is fixed USB-MPSSE; DUT uses SPI)."
+    },
+    {
+      "id": "SCH-49",
+      "checklist": "schematic",
+      "section": "Signals / Strap/init pins",
+      "item": "Config/boot flash provided for all FPGAs or MPUs without internal flash",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No FPGA/MPU requiring boot flash (FT232HL internal ROM; EE pins 43..45 explicit NC)."
+    },
+    {
+      "id": "SCH-50",
+      "checklist": "schematic",
+      "section": "Signals / Strap/init pins",
+      "item": "Reference resistors correct value and reference rail",
+      "status": "PASS",
+      "evidence": "R69=12.0k, R38=4.02k (BIAS<->REFIN_N), R1/R2/R20=1.50k ILIM, R3/R4/R23 SET & RG1608P-1082-B-T5 (10.8k) verified."
+    },
+    {
+      "id": "SCH-51",
+      "checklist": "schematic",
+      "section": "Signals / External interface protection",
+      "item": "Power outputs (USB etc) current limited",
+      "status": "PASS",
+      "evidence": "USB-C J10 UFP sink (5.1k Rd, JP7 isolated); Pmod power gated via JP9; DUT rails clamped 100mA + 1.1A PTC F1."
+    },
+    {
+      "id": "SCH-52",
+      "checklist": "schematic",
+      "section": "Signals / External interface protection",
+      "item": "ESD protection on data lines going off board",
+      "status": "PASS",
+      "evidence": "ESD: USBLC6-2SC6 D6 (USB-C), TPD4E05U06DQA D7 (0.5pF Pmod SPI), BAV199 D1/D3/D4 (analog dock)."
+    },
+    {
+      "id": "SCH-53",
+      "checklist": "schematic",
+      "section": "Signals / Debugging / reworkability",
+      "item": "Use 0-ohm resistors vs direct hard-wiring for strap pins when possible",
+      "status": "PASS",
+      "evidence": "13 reworkable 0R straps: Carrier ['R47', 'R48', 'R49', 'R50', 'R51', 'R52', 'R53', 'R54', 'R57', 'R65', 'R66'] + Combo ['R36', 'R37']."
+    },
+    {
+      "id": "SCH-54",
+      "checklist": "schematic",
+      "section": "Signals / Debugging / reworkability",
+      "item": "Provide multiple ground clips/points for scope probes",
+      "status": "PASS",
+      "evidence": "Carrier 4 Keystone GND clips (['TPG1', 'TPG2', 'TPG3', 'TPG4']); Combo 3 GND points (['TPG1', 'TPG2', 'TPG3'])."
+    },
+    {
+      "id": "SCH-55",
+      "checklist": "schematic",
+      "section": "Signals / Debugging / reworkability",
+      "item": "Dedicated ground in close proximity to analog test points",
+      "status": "PASS",
+      "evidence": "Carrier TPG2 4.272mm from TP7/TP8; Combo TPG3 2.970mm from TP28."
+    },
+    {
+      "id": "SCH-56",
+      "checklist": "schematic",
+      "section": "Signals / Debugging / reworkability",
+      "item": "Test points on all power rails",
+      "status": "PASS",
+      "evidence": "All power rails probed: Carrier TP1..7 (7/7); Combo TP20..23/30..32 (7/7 incl. TP32 PAD_VDPWR_S2)."
+    },
+    {
+      "id": "SCH-57",
+      "checklist": "schematic",
+      "section": "Signals / Debugging / reworkability",
+      "item": "Test points on interesting signals which may need probing for bringup/debug",
+      "status": "PASS",
+      "evidence": "Debug TPs verified: Carrier TP8..12 + J5/J11/J1/J6/J7; Combo TP24..29."
+    },
+    {
+      "id": "SCH-58",
+      "checklist": "schematic",
+      "section": "Thermal",
+      "item": "Power estimates for all large / high power ICs",
+      "status": "PASS",
+      "evidence": "Power budgets: U22 425mW, U1/U20 380-403mW, U2 170-217mW, U15 410mW (5V VREGIN), U10 250mW, U23 die 150mW."
+    },
+    {
+      "id": "SCH-59",
+      "checklist": "schematic",
+      "section": "Thermal",
+      "item": "Thermal calculations for all large / high power ICs",
+      "status": "PASS",
+      "evidence": "LT3045 Tj<=67.33C @ 50C amb (62.9C w/ VIP), LDL1117 76.0C @ 25C, FT232HL 47.6C, U23 dT=4.5C."
+    },
+    {
+      "id": "SCH-60",
+      "checklist": "schematic",
+      "section": "Thermal",
+      "item": "Specify heatsinks as needed",
+      "status": "PASS",
+      "evidence": "No add-on heatsinks needed (peak Tj<=84C @ 50C amb, >=41C margin to 125C); PCB thermal pads & SOT-223 tab suffice."
+    },
+    {
+      "id": "LAY-01",
+      "checklist": "layout",
+      "section": "General",
+      "item": "[Schematic review](schematic-checklist.md) complete and signed off, including pin swaps done during layout",
+      "status": "PASS",
+      "evidence": "60/60 SCH clean (0 FAIL); 100% BOM/net/pad parity (Carrier 255/141, Combo 97/63; pad_err=0)."
+    },
+    {
+      "id": "LAY-02",
+      "checklist": "layout",
+      "section": "General",
+      "item": "Layout DRC 100% clean",
+      "status": "PASS",
+      "evidence": "Mode=live_full_pcb; 25/25 Carrier & 32/32 Combo DRC checks pass, CCW pad_rot/offboard=0, NC=0/0, U14_under=0, no_FCu_GND_crutch=True (m4_caught), max_decap=8.27mm<=10mm."
+    },
+    {
+      "id": "LAY-03",
+      "checklist": "layout",
+      "section": "Decoupling",
+      "item": "Decoupling caps as close to power pins as possible",
+      "status": "PASS",
+      "evidence": "Critical decaps <=10mm on both boards: Carrier max=8.27mm (24 pairs); Combo U23 max=9.78mm."
+    },
+    {
+      "id": "LAY-04",
+      "checklist": "layout",
+      "section": "Decoupling",
+      "item": "Low inductance mounting used for decoupling (prefer ViP if available, otherwise \"[]8\" shaped side vias)",
+      "status": "PASS",
+      "evidence": "Low-ESL GND vias verified on both boards: Carrier 129 GND vias (>=120); Combo 10 dual-GND '[]8' vias (>=10)."
+    },
+    {
+      "id": "LAY-05",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "All design rules within manufacturer's capability",
+      "status": "PASS",
+      "evidence": "Carrier trk=0.15/clr=0.135/edge=0.675mm; Combo 0.16/0.175/0.875mm; via 0.20/0.45mm (AR 0.125mm)."
+    },
+    {
+      "id": "LAY-06",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Minimize use of vias/traces that push fab limits",
+      "status": "PASS",
+      "evidence": "0 traces <0.15mm (0.20/0.25mm nominal); 100% standard 0.20/0.45mm through-vias (0 microvias)."
+    },
+    {
+      "id": "LAY-07",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Controlled impedance specified in fab notes if applicable",
+      "status": "PASS",
+      "evidence": "Controlled impedance specified in F.Fab notes (Carrier 50R-CPWG/90R-USB; Combo 50R/100R CPWG 0.483/0.365/0.250mm)."
+    },
+    {
+      "id": "LAY-08",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Confirm impedance calculations include soldermask, or mask removed from RF traces",
+      "status": "PASS",
+      "evidence": "RF F.Mask removed: Carrier 10 F.Mask openings (all 5 RF CPWG runs) + note; Combo 21 F.Mask strips (min w=0.865mm)."
+    },
+    {
+      "id": "LAY-09",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Stackup verified with manufacturer and specified in fab notes",
+      "status": "PASS",
+      "evidence": "4L 1.6mm Rogers RO4350B (254um) + Isola 370HR stackup in KiCad setup, F.Fab notes & stackup JSONs."
+    },
+    {
+      "id": "LAY-10",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Board finish specified in fab notes",
+      "status": "PASS",
+      "evidence": "Board finish in setup & F.Fab: Carrier=ENIG; Combo=ENEPIG (soft Au wirebondable)."
+    },
+    {
+      "id": "LAY-11",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "If panelizing, add panel location indicators for identifying location-specific reflow issues",
+      "status": "NA_JUSTIFIED",
+      "evidence": "Single-board non-panelized Edge.Cuts rect (1 rect, 0 V-score/mouse-bites) on both 120x90mm & 75x65mm PCBs."
+    },
+    {
+      "id": "LAY-12",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "(recommended) Layer number markers specified to ensure correct assembly",
+      "status": "PASS",
+      "evidence": "Staggered copper layer markers on all 4 layers (Carrier '1'..'4'; Combo 'L1'..'L4' w/ mirrored L4)."
+    },
+    {
+      "id": "LAY-13",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Fiducials present (on both sides of board) if targeting automated assembly",
+      "status": "PASS",
+      "evidence": "3 Top (F.Cu) + 3 Bottom (B.Cu) = 6 global 1.0mm fiducials on both boards."
+    },
+    {
+      "id": "LAY-14",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Fiducial pattern asymmetric to detect rotated or flipped boards",
+      "status": "PASS",
+      "evidence": "Asymmetric fiducials >=5mm under 180deg/X/Y flip: Carrier (top=16.0/bot=73.0mm); Combo (top=31.0/bot=23.0mm)."
+    },
+    {
+      "id": "LAY-15",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Soldermask/copper clearance on fiducials respected",
+      "status": "PASS",
+      "evidence": "1mm Cu/2mm mask/3mm Cu keepout on FID1..6: Carrier violations=0; Combo violations=0."
+    },
+    {
+      "id": "LAY-16",
+      "checklist": "layout",
+      "section": "DFM / yield enhancement",
+      "item": "Panelization specified if required",
+      "status": "NA_JUSTIFIED",
+      "evidence": "Single-board routed prototypes (1 Edge.Cuts rect, 0 panelization V-score/mouse-bites)."
+    },
+    {
+      "id": "LAY-17",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "Confirm components are available in the selected package",
+      "status": "PASS",
+      "evidence": "All 352 BOM items (255 Carrier + 97 Combo) use active verified MPNs; banned=0."
+    },
+    {
+      "id": "LAY-18",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "Confirm components (especially connectors and power regulators) are capable of desired current in the selected package",
+      "status": "PASS",
+      "evidence": "Dock J3/J20 TST-120-01-G-D (3.4A/pin, 2x +5V0_IN=6.8A, 11x GND), J8 1725669 (6A datasheet), J10 (5A), U22 (1.2A), LT3045 (500mA) >=2.4x margin."
+    },
+    {
+      "id": "LAY-19",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "Verify schematic symbol matches the selected package",
+      "status": "PASS",
+      "evidence": "100% schematic symbol to PCB footprint pad parity (mismatches=0)."
+    },
+    {
+      "id": "LAY-20",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "Confirm pinout diagram is from top vs bottom of package",
+      "status": "PASS",
+      "evidence": "Top-view CCW pin numbering verified; Pin-1 dots adjacent to Pad 1 <=2.5mm on all ICs (C=1.46mm, M=1.89mm)."
+    },
+    {
+      "id": "LAY-21",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "FPC connectors: Verify top/bottom entry and validate pinout",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No FPC/FFC connectors (keyed 2.54mm 2x20 TST-120-01-G-D dock J3/J20 + IDSD cable)."
+    },
+    {
+      "id": "LAY-22",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "(recommended) PCB printed 1:1 on paper and checked against physical parts",
+      "status": "PRE_FAB_GATE_DOCUMENTED",
+      "evidence": "Pre-fab bench gate: run `kicad-cli pcb export pdf` 1:1 printout vs physical J3/J20, U15, U18, J10, J21..26 samples."
+    },
+    {
+      "id": "LAY-23",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "3D models obtained (if available) and checked against footprints",
+      "status": "PRE_FAB_GATE_DOCUMENTED",
+      "evidence": "Pre-fab KiCad 8 3D STEP inspection gate (`kicad-cli pcb export step` not yet run on headless host); 2D courtyard overlaps=0 and Combo SE tall-part keepout=24.74mm>=12mm verified by geometric DRC."
+    },
+    {
+      "id": "LAY-24",
+      "checklist": "layout",
+      "section": "Footprints",
+      "item": "Soldermask apertures on all SMT lands and PTH pads",
+      "status": "PASS",
+      "evidence": "100% of SMT lands & PTH pads have soldermask apertures (missing C=0, M=0)."
+    },
+    {
+      "id": "LAY-25",
+      "checklist": "layout",
+      "section": "Differential pairs",
+      "item": "Routed differentially",
+      "status": "PASS",
+      "evidence": "Carrier USB 90R diff (0.38/0.18mm, 100% F.Cu, 0 vias); Combo TX/RX 100R diff CPWG (0.365/0.250mm)."
+    },
+    {
+      "id": "LAY-26",
+      "checklist": "layout",
+      "section": "Differential pairs",
+      "item": "Skew matched",
+      "status": "PASS",
+      "evidence": "Exact 0.000mm skew: Carrier USB=0.000mm (6.7/6.7mm); Combo TX=0.0000mm, RX=0.0000mm."
+    },
+    {
+      "id": "LAY-27",
+      "checklist": "layout",
+      "section": "Differential pairs",
+      "item": "Correct clearance to non-coupled nets",
+      "status": "PASS",
+      "evidence": "0 diff clearance violations (min_clr=0.135/0.175mm; Combo 0.8mm GND via fences)."
+    },
+    {
+      "id": "LAY-28",
+      "checklist": "layout",
+      "section": "High-speed signals",
+      "item": "Sufficient clearance to potential aggressors",
+      "status": "PASS",
+      "evidence": "RF CPWG perimeter-isolated w/ GND fences; U17 15.403mm from U11 & 36.503mm from U12."
+    },
+    {
+      "id": "LAY-29",
+      "checklist": "layout",
+      "section": "High-speed signals",
+      "item": "Length matched if required",
+      "status": "PASS",
+      "evidence": "Length match: Carrier Thru=20/Line=30/Short=10mm, USB=0; Combo Thru=20mm, TX/RX=0."
+    },
+    {
+      "id": "LAY-30",
+      "checklist": "layout",
+      "section": "High-speed signals",
+      "item": "Minimize crossing reference plane splits/slots or changing layers, use caps/stitching vias if unavoidable",
+      "status": "PASS",
+      "evidence": "Unbroken In1.Cu L2 GND on both boards; Combo has F.Cu CPWG GND pour (0.20mm gap); Carrier USB_DP/DN 100% F.Cu (0 vias) & all RF on F.Cu."
+    },
+    {
+      "id": "LAY-31",
+      "checklist": "layout",
+      "section": "High-speed signals",
+      "item": "Confirm fab can do copper to edge of PCB for edge launch connectors",
+      "status": "PASS",
+      "evidence": "Edge-launch 12x SMAs (Carrier) & 6x 40GHz K-connectors (Combo) flush to board edge; 'Cu-to-edge J21-26' in F.Fab."
+    },
+    {
+      "id": "LAY-32",
+      "checklist": "layout",
+      "section": "High-speed signals",
+      "item": "Double-check pad width on connectors and add plane cutouts if needed to minimize impedance discontinuities",
+      "status": "PASS",
+      "evidence": "Combo: 10 openEMS L2 antipads (4x C26..29 + 6x J21..26); Carrier: 14 L2 voids (U10 + 12x SMA antipads)."
+    },
+    {
+      "id": "LAY-33",
+      "checklist": "layout",
+      "section": "High-speed signals",
+      "item": "Add stitching vias to ground plane in large top layer ground pads (SMA etc) to avoid resonances",
+      "status": "PASS",
+      "evidence": "GND stitching vias on every RF launch & ground pour (Carrier 129 GND vias; Combo 98 GND/total vias)."
+    },
+    {
+      "id": "LAY-34",
+      "checklist": "layout",
+      "section": "Power",
+      "item": "Minimal slots in planes from via antipads",
+      "status": "PASS",
+      "evidence": "Solid In1.Cu GND planes + 6 non-overlapping In2.Cu power zones (Carrier); 0 via-wall slots."
+    },
+    {
+      "id": "LAY-35",
+      "checklist": "layout",
+      "section": "Power",
+      "item": "Sufficient width for planes/traces for required current",
+      "status": "PASS",
+      "evidence": "1 oz In2.Cu power planes + 0.25mm power tracks (>=0.8A @ 10C rise vs <=0.10-0.48A)."
+    },
+    {
+      "id": "LAY-36",
+      "checklist": "layout",
+      "section": "Sensitive analog",
+      "item": "Guard ring / EMI cages provided if needed",
+      "status": "PASS",
+      "evidence": "F.Cu coplanar GND pour + 11x dock GND shields isolating ua[0..5] + U8/U9 <=6.5mm from J3."
+    },
+    {
+      "id": "LAY-37",
+      "checklist": "layout",
+      "section": "Sensitive analog",
+      "item": "Physically separated from high current SMPS or other noise sources",
+      "status": "PASS",
+      "evidence": "0 inductive SMPS; U17 charge pump isolated 15.403mm from U11 & 36.503mm from U12."
+    },
+    {
+      "id": "LAY-38",
+      "checklist": "layout",
+      "section": "Sensitive analog",
+      "item": "Consider microphone effect on MLCCs if near strong sound sources",
+      "status": "PASS",
+      "evidence": "Signal-path/timing caps piezo-free C0G/NP0 (C38/44/45/57/63/64/65); quiet lab bench."
+    },
+    {
+      "id": "LAY-39",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Confirm all connectors to other systems comply with the appropriate mechanical standard (connector orientation, key position, etc)",
+      "status": "PASS",
+      "evidence": "Both J3 & J20 use keyed TST-120-01-G-D (det=6.4516/6.4516>0, IDSD-20-D-04.00-G cable), 12-pin Pmod J4, edge USB-C J10 & SMA/K launches."
+    },
+    {
+      "id": "LAY-40",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "LEDs, buttons, and other UI elements on outward-facing side of board",
+      "status": "PASS",
+      "evidence": "Outward South-edge UI on Carrier F.Cu: DS1 green PWR LED, DS2 red FAULT LED, SW1 E-stop button."
+    },
+    {
+      "id": "LAY-41",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Keep-outs around PCB perimeter, card guides, panelization mouse-bites, etc respected",
+      "status": "PASS",
+      "evidence": "Edge clearance >=0.30mm (0.675/0.875mm); Combo SE probe keepout >=12mm (min tall=24.74mm)."
+    },
+    {
+      "id": "LAY-42",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Stress-sensitive components (MLCC) sufficiently clear from V-score or mouse bite locations, and oriented to reduce bending stress",
+      "status": "PASS",
+      "evidence": "MLCCs >=3.0mm from edges/MHs: Carrier 5.1/8.919mm; Combo 8.675/11.245mm."
+    },
+    {
+      "id": "LAY-43",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Clearance around large ICs for heatsinks/fans if required",
+      "status": "NA_JUSTIFIED",
+      "evidence": "No add-on heatsinks/fans required (verified in SCH-60)."
+    },
+    {
+      "id": "LAY-44",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Clearance around pluggable connectors for mating cable/connector",
+      "status": "PASS",
+      "evidence": "Pluggable connectors (J3/J20, J10, J4, 12x SMA, 6x K on 12mm pitch) have 0 courtyard collisions."
+    },
+    {
+      "id": "LAY-45",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Clearance around mounting holes for screws",
+      "status": "PASS",
+      "evidence": "4x M3 mounting holes (3.2mm drill) enforce >=6.5mm screw-head clearance on both boards (0 violations)."
+    },
+    {
+      "id": "LAY-46",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Plane keepouts and clearance provided for shielded connectors, magnetics, etc",
+      "status": "PASS",
+      "evidence": "L2 plane keepouts under RF launches & U10 CFB amp (10 antipads Combo + 14 L2 voids Carrier); J10 shield GND; 0 magnetics."
+    },
+    {
+      "id": "LAY-47",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Confirm PCB dimensions and mounting hole size/placement against enclosure or card rack design",
+      "status": "PASS",
+      "evidence": "Outlines & M3 grids: Carrier 120x90mm (110x80mm); Combo 75x65mm (67x57mm)."
+    },
+    {
+      "id": "LAY-48",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Verify mounting hole connection/isolation",
+      "status": "PASS",
+      "evidence": "Carrier MH1..4 plated GND chassis ref; Combo MH1..4 NPTH isolated (prevents probe-chuck ground loops)."
+    },
+    {
+      "id": "LAY-49",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Components not physically overlapping/colliding",
+      "status": "PASS",
+      "evidence": "0 courtyard overlaps across Carrier (255+6) and Combo (97+6)."
+    },
+    {
+      "id": "LAY-50",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Clearance provided around solder-in test points for probe tips",
+      "status": "PASS",
+      "evidence": "Probe tip clearance clean: Combo min TP spacing=2.54mm; Carrier >=4.27mm."
+    },
+    {
+      "id": "LAY-51",
+      "checklist": "layout",
+      "section": "Mechanical",
+      "item": "Mounting hole positions compatible with enclosure design rules (keepouts around bends/welds etc respected)",
+      "status": "PASS",
+      "evidence": "Open-frame lab/chuck standoffs (no bent sheet-metal enclosure); corner M3 holes inset 4-5mm w/ 6.5mm clearance."
+    },
+    {
+      "id": "LAY-52",
+      "checklist": "layout",
+      "section": "Thermal",
+      "item": "Thermal reliefs used for plane connections (unless via is used for heatsinking)",
+      "status": "PASS",
+      "evidence": "All copper pour zones specify thermal reliefs (gap=0.25mm, bridge=0.30mm) on both boards."
+    },
+    {
+      "id": "LAY-53",
+      "checklist": "layout",
+      "section": "Thermal",
+      "item": "Solid connections used to planes if heatsinking",
+      "status": "PASS",
+      "evidence": "Solid plane connection (`zone_connect 2`) verified on ALL heatsinking thermal pads on BOTH boards (Carrier U1/U2/U7/U18/U22; Combo U20/U23)."
+    },
+    {
+      "id": "LAY-54",
+      "checklist": "layout",
+      "section": "Thermal",
+      "item": "Ensure thermal balance on SMT chip components to minimize risk of tombstoning",
+      "status": "PASS",
+      "evidence": "Symmetric 2-terminal SMT pads + uniform thermal reliefs prevent tombstoning on both boards."
+    },
+    {
+      "id": "LAY-55",
+      "checklist": "layout",
+      "section": "Solder paste",
+      "item": "No uncapped vias in pads (except low-power QFNs where some voiding is acceptable)",
+      "status": "PASS",
+      "evidence": "Unconditional non-thermal SMT VIP check (0 bypasses): Carrier=0 ([]), Combo=0."
+    },
+    {
+      "id": "LAY-56",
+      "checklist": "layout",
+      "section": "Solder paste",
+      "item": "QFN paste prints segmented",
+      "status": "PASS",
+      "evidence": "2x2 segmented QFN/DFN paste: Carrier U1/U2/U7/U18 (4x); Combo U20 (65.52%)."
+    },
+    {
+      "id": "LAY-57",
+      "checklist": "layout",
+      "section": "Solder paste",
+      "item": "Small pads 100% size, larger pads reduced to avoid excessive solder volume",
+      "status": "PASS",
+      "evidence": "Small SMT pads 100% paste; QFN/DFN thermal pads reduced via 2x2 window-pane stencil (65.5%/64%)."
+    },
+    {
+      "id": "LAY-58",
+      "checklist": "layout",
+      "section": "Solder paste",
+      "item": "No paste apertures on card edge connectors or test points",
+      "status": "PASS",
+      "evidence": "Uniform 0 paste on Carrier 12x SMAs, Combo 6x K-conns, TP*/TPG*/FID*/MH*/Combo U23 COB/Carrier U14 EP (C=0, M=0)."
+    },
+    {
+      "id": "LAY-59",
+      "checklist": "layout",
+      "section": "Solder mask",
+      "item": "Confirm SMD vs NSMD pad geometry",
+      "status": "PASS",
+      "evidence": "NSMD pad geometry verified on both boards ('NSMD 50um mask clearance' in F.Fab notes)."
+    },
+    {
+      "id": "LAY-60",
+      "checklist": "layout",
+      "section": "Solder mask",
+      "item": "Adequate clearance around pads (typ. 50 um)",
+      "status": "PASS",
+      "evidence": "KiCad setup pad_to_mask_clearance = 50um (Carrier) & 50um (Combo)."
+    },
+    {
+      "id": "LAY-61",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Text size within fab limits",
+      "status": "PASS",
+      "evidence": "All silkscreen text >=0.80mm height & >=0.15mm stroke width (within fab limits)."
+    },
+    {
+      "id": "LAY-62",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Text not overlapping drills or component pads",
+      "status": "PASS",
+      "evidence": "0 full-bbox silkscreen collisions vs all pads, via drills & Edge.Cuts (Carrier=0, Combo=0)."
+    },
+    {
+      "id": "LAY-63",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Text removed entirely in, or moved outside of, high component/via density areas",
+      "status": "PASS",
+      "evidence": "Dense R*/C* refs placed on F.Fab; ICs/connectors/TPs cleanly placed on F.SilkS."
+    },
+    {
+      "id": "LAY-64",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Traceability markings (rev, date, name, etc) provided",
+      "status": "PASS",
+      "evidence": "Title/rev/date on F.SilkS: 'SiGeLink-Ultra Carrier Rev7.1 2026-12' & 'SiGeLink-Ultra Combo v2.1 2026-12'."
+    },
+    {
+      "id": "LAY-65",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Silkscreen box provided for writing/sticking serial number",
+      "status": "PASS",
+      "evidence": "'SN:' label + F.SilkS box on both Carrier and Combo."
+    },
+    {
+      "id": "LAY-66",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Text mirrored properly on bottom layer",
+      "status": "PASS",
+      "evidence": "100% of B.SilkS text (+ B.Cu L4 markers) carries explicit `(justify mirror)`."
+    },
+    {
+      "id": "LAY-67",
+      "checklist": "layout",
+      "section": "Silkscreen",
+      "item": "Test points labeled if space permits",
+      "status": "PASS",
+      "evidence": "100% of TPs (Carrier TP1..12/TPG1..4; Combo TP20..32/TPG1..3) labeled on F.SilkS."
+    },
+    {
+      "id": "LAY-68",
+      "checklist": "layout",
+      "section": "Flex specific",
+      "item": "Components oriented to reduce bending forces",
+      "status": "NA_JUSTIFIED",
+      "evidence": "Verified rigid 1.6mm 4L Rogers RO4350B + Isola 370HR FR-4 PCBs (no flex substrates; rigid MLCC stress in LAY-42)."
+    },
+    {
+      "id": "LAY-69",
+      "checklist": "layout",
+      "section": "Flex specific",
+      "item": "Teardrops on all wire-to-pad connections",
+      "status": "NA_JUSTIFIED",
+      "evidence": "Flex-specific section (both PCBs are rigid 1.6mm 4L Rogers RO4350B / Isola 370HR FR-4 boards; no flex substrates)."
+    },
+    {
+      "id": "LAY-70",
+      "checklist": "layout",
+      "section": "CAM production",
+      "item": "KiCAD specific: rerun DRC and zone fills before exporting CAM files to ensure proper results",
+      "status": "PRE_FAB_GATE_DOCUMENTED",
+      "evidence": "Pre-fab workstation gate: refill KiCad 8 zones ('B') & run `kicad-cli pcb drc --severity-all`; built-in CCW geometric DRC clean."
+    },
+    {
+      "id": "LAY-71",
+      "checklist": "layout",
+      "section": "CAM production",
+      "item": "Export gerber/drill files at the same time to ensure consistency",
+      "status": "PRE_FAB_GATE_DOCUMENTED",
+      "evidence": "Pre-fab workstation gate: export Gerbers + Excellon drills + CPL atomically via `kicad-cli pcb export gerbers/drill/pos`."
+    },
+    {
+      "id": "LAY-72",
+      "checklist": "layout",
+      "section": "CAM production",
+      "item": "Visually verify final CAM files to ensure no obvious misalignments",
+      "status": "PRE_FAB_GATE_DOCUMENTED",
+      "evidence": "Pre-fab workstation gate: visually inspect Gerber/drill overlay in `gerbv`/KiCad Gerber Viewer; pre-CAM 300-DPI plots in fig8/fig9."
+    }
+  ]
+}

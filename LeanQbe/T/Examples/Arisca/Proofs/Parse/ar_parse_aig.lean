@@ -66,8 +66,8 @@ private theorem aig_fail_collapse {cx b w : BitVec 64} {s2 : ArCtxState}
       region (w + s2.top) (wlen - s2.top.toNat) ⋆ bytes b aigBytes ⋆ R) m) :
     (arCtxMem cx s2 ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes b aigBytes ⋆ R) m := by
   have hcol := aigArraysPre_collapse (m := m) (R := arCtxMem cx s2 ⋆ bytes b aigBytes ⋆ R)
-    hfit htop2 hle2 haig hol (by framecalc)
-  clear hm; framecalc using hcol
+    hfit htop2 hle2 haig hol (by fperm hm)
+  fperm hcol
 
 private theorem parseAig_header (bs : List UInt8) (M I O A p_hdr : Nat)
     (h4 : 4 ≤ bs.length) (hb0 : bs[0].toNat = 97) (hb1 : bs[1].toNat = 105)
@@ -225,9 +225,7 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
           pandsGo fail k (A.toNat - st.j.toNat) (2 * (I.toNat + 1 + st.j.toNat))
             acc2 ((toNatBytes aigBytes).drop st.p.toNat)))
     (fun J2 hJ2 => by
-      sym =>
-        fsteps
-        ftactic =>
+      sym => fsteps; ftactic =>
           exact hJ2 ⟨pStart, okStart, 0#32⟩ m_start ⟨aig, [], by simp, haig_len, rfl,
             hp_le, hm_start, fun k hk => by simp at hk, fun k hk => by simp at hk,
             fun _ _ => rfl⟩)
@@ -245,8 +243,7 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
               array (t := i32) s2.olit olitCur ⋆
               region (s2.w + s2.top) (s2.wlen.toNat - s2.top.toNat) ⋆ R
             have hm2_bytes : (bytes b aigBytes ⋆ frameA2) m2 := by
-              clear hinv2_eq hinv2_wf hands_fn hm_start
-              dsimp only [frameA2]; framecalc using hm2
+              clear hinv2_eq hinv2_wf hands_fn hm_start; dsimp only [frameA2]; fperm hm2
             refine wp_call_of_spec _ _ (hPvar _ _ _ _
               ⟨aigBytes, frameA2, by dsimp only [vals, Arg.val]; omega, by omega,
                 hm2_bytes, ?_⟩)
@@ -267,12 +264,11 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
           ftactic =>
             have hokD1 : okD1 = true := by c0_grind
             dsimp (config := { failIfUnchanged := false }) only [vals, Arg.val] at hd1
-            obtain ⟨_, hpD1_le, hd1_fn⟩ := hd1 hokD1; clear hokD1 hd1
+            obtain ⟨_hpD0_lt, hpD1_le, hd1_fn⟩ := hd1 hokD1; clear hokD1 hd1
             have hI_le : I.toNat ≤ 0x3FFFFFF0 := by omega
             have hj_le : st2.j.toNat < 0x3FFFFFF0 := by omega
             let nd := I + 1#32 + st2.j
-            have hnd_nat : nd.toNat = I.toNat + 1 + st2.j.toNat := by
-              dsimp only [nd]; wnf_omega
+            have hnd_nat : nd.toNat = I.toNat + 1 + st2.j.toNat := by dsimp only [nd]; wnf_omega
             have hnd_lt : nd.toNat < aigCur.length := by omega
             let lhs := 2#32 * nd
             have hlhs_nat : lhs.toNat = 2 * (I.toNat + 1 + st2.j.toNat) := by
@@ -311,9 +307,9 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
                 by dsimp only; rw [hj2'_eq]; exact hj2_lt, by simp [haigc],
                 by simp [hj2'_eq, hacc2], Nat.le_trans hpD1_le (hn ▸ Nat.le_refl _),
                 (by clear hinv2_eq hinv2_wf hands_fn hm2 hm_start
-                    have hidx : (BitVec.setWidth 64 (I + 1 + st2.j)).toNat =
-                        I.toNat + 1 + st2.j.toNat := by wnf_omega
-                    dsimp only [packed, r0, r1, lhs, nd]; rw [← hidx]; framecalc),
+                    dsimp only [packed, r0, r1, lhs, nd]; rw [arCtxMem_eq_bytes hs2_len]
+                    rename_i hm_s; fold_pk at hm_s; simp only [toArCtx_set_aig] at hm_s
+                    fperm hm_s),
                 fun k hk => ?_, fun k hk => ?_, fun fail k => ?_⟩
             · dsimp only at hk; rw [hj2'_eq] at hk
               rw [getD_set_nat 0#64 aigCur (I.toNat + 1 + st2.j.toNat) packed (by omega),
@@ -371,8 +367,7 @@ private theorem parse_aig_ands_wp (Γ : LeanQbe.T.Env)
               haig_fin (by rw [hMIA_g]; exact hol_fin)
               (by rw [hMIA_g, hg_outs]; exact htop2_nat)
               htop2_le (by
-                clear hinv1 hinv2_eq hinv2_wf hands_fn hparse hparse_outs hrep
-                framecalc using hm2))
+                clear hinv1 hinv2_eq hinv2_wf hands_fn hparse hparse_outs hrep; fperm hm2))
 
 private theorem parse_aig_outs_wp (Γ : LeanQbe.T.Env)
     (hPnum : Γ.Has "ar_pnum" arPnumSpec)
@@ -425,9 +420,7 @@ private theorem parse_aig_outs_wp (Γ : LeanQbe.T.Env)
         poutsGo fail k O.toNat [] ((toNatBytes aigBytes).drop pAc.toNat) =
           poutsGo fail k (O.toNat - st.j.toNat) acc ((toNatBytes aigBytes).drop st.p.toNat)))
     (fun J hJ => by
-      sym =>
-        fsteps
-        ftactic =>
+      sym => fsteps; ftactic =>
           exact hJ ⟨pAc, okAc, 0#32⟩ m_init ⟨olit, [], by simp, hol_len, rfl,
             hpAc_le, hm_pop, fun k hk => by simp at hk, fun _ _ => rfl⟩)
     (fun J1 st1 m1 ⟨olitCur, acc1, hj1, hol_cur, hacc1, hp1_le, hm1, hinv1, houts_fn⟩ hJ1 => by
@@ -442,8 +435,7 @@ private theorem parse_aig_outs_wp (Γ : LeanQbe.T.Env)
               array (t := i32) s2.olit olitCur ⋆
               region (s2.w + s2.top) (s2.wlen.toNat - s2.top.toNat) ⋆ R
             have hm1_bytes : (bytes b aigBytes ⋆ frameO1) m1 := by
-              clear hm_pop hm_fail2 hparse_hdr hinv1 houts_fn
-              dsimp only [frameO1]; framecalc using hm1
+              clear hm_pop hm_fail2 hparse_hdr hinv1 houts_fn; dsimp only [frameO1]; fperm hm1
             refine wp_call_of_spec _ _ (hPnum _ _ _ _
               ⟨aigBytes, frameO1, by dsimp only [vals, Arg.val]; omega, by omega, hm1_bytes, ?_⟩)
             intro okO1 pO1 vO1 hvO1
@@ -466,7 +458,7 @@ private theorem parse_aig_outs_wp (Γ : LeanQbe.T.Env)
             rcases pch_ok_extract (bs := aigBytes) (n := n) (p := pO1) (p' := pOc1)
                 (c := 10#8) (by rw [hokOc1] at hOc1a hOc1b; exact ⟨hOc1a, hOc1b⟩) with
               ⟨hpO1_lt, hOc1_eq, -, hpOc1_nat, hpOc1_le⟩
-            have _ : pOc1.toNat ≤ aigBytes.length := by omega
+            have _hpOc1_aig : pOc1.toNat ≤ aigBytes.length := by omega
             clear hOc1a hOc1b hm1_bytes frameO1
           fsteps
           all_goals ftactic => try exact hm1_fail
@@ -480,7 +472,10 @@ private theorem parse_aig_outs_wp (Γ : LeanQbe.T.Env)
               ⟨olitCur.set st1.j.toNat vO1, vO1.toNat :: acc1,
                by dsimp only; rw [hj1'_eq]; exact hj1_lt, by simp [hol_cur],
                by simp [hj1'_eq, hacc1], by dsimp only; omega,
-               by clear hinv1 houts_fn hm1; framecalc, fun k hk => ?_, fun fail k => ?_⟩
+               by
+                 rw [arCtxMem_eq_bytes hs2_len]
+                 rename_i hm_s; fold_pk at hm_s; simp only [toArCtx_set_olit] at hm_s
+                 fperm hm_s, fun k hk => ?_, fun fail k => ?_⟩
             · dsimp only at hk; rw [hj1'_eq] at hk
               rw [getD_set_nat 0#32 olitCur st1.j.toNat vO1 (by omega),
                 getD_reverse_append 0 acc1 vO1.toNat k, hacc1]
@@ -570,9 +565,14 @@ private theorem parse_aig_aalloc_wp (Γ : LeanQbe.T.Env)
       refine wp_call_of_spec _ _ (ar_aalloc_seq_step Γ hAlloc (s := s0) (baseTop := 776)
         (R := bytes b aigBytes ⋆ R)
         hwpos hfit (by rw [htop0]; decide) (by rw [htop0]; exact hw776)
-        (by dsimp only [vals, Arg.val]
-            have : s0.top.toNat = 776 := by simp [s0, htop0]
-            clear hm; framecalc) ?_)
+        (by rename_i hm_s
+            rw [toArCtx_set_M, toArCtx_set_I, toArCtx_set_A, toArCtx_set_O,
+              ← arCtxMem_eq_bytes hs0_len] at hm_s
+            dsimp only [vals, Arg.val]
+            rw [show s0.w = s.w from rfl, show s0.top = 776#64 from htop0,
+              show s0.wlen = s.wlen from rfl,
+              show (776#64 : BitVec 64).toNat = 776 from rfl, Nat.sub_self, region_zero]
+            fperm hm_s) ?_)
       intro aigPtr top1 m_a1 hbase1 htop1 hstep1 hm_a1
     fsteps
     ftactic =>
@@ -580,7 +580,9 @@ private theorem parse_aig_aalloc_wp (Γ : LeanQbe.T.Env)
       have hs1_len : ArCtxLengthsOk s1 := by dsimp only [s1, s0]; ar_ctx_lengths
       refine wp_call_of_spec _ _ (ar_aalloc_seq_step Γ hAlloc (s := s1) (baseTop := 776)
         (R := bytes b aigBytes ⋆ R)
-        hwpos hfit hbase1 htop1 (by dsimp only [vals, Arg.val]; clear hm hm_a1; framecalc) ?_)
+        hwpos hfit hbase1 htop1 (by
+          rename_i hm_s; rw [toArCtx_set_aig, ← arCtxMem_eq_bytes hs1_len] at hm_s
+          dsimp only [vals, Arg.val]; fperm hm_s) ?_)
       intro olitPtr top2 m_a2 hbase2 htop2 hstep2 hm_a2
       let s2 : ArCtxState :=
         { s with M := M, I := I, A := A, O := O, top := top2, aig := aigPtr, olit := olitPtr }
@@ -591,7 +593,20 @@ private theorem parse_aig_aalloc_wp (Γ : LeanQbe.T.Env)
         hm_fail s2 rfl rfl rfl rfl rfl rfl rfl rfl rfl
       clear hm hm_a1 hm_fail
     fsteps
-    all_goals ftactic => try (apply hm_fail2; have := s.w.isLt; clear hm_a2; framecalc)
+    · ftactic =>
+        have hmg := region_merge_eq (a := s.w + 776#64) (n1 := top2.toNat - 776)
+          (n2 := s.wlen.toNat - top2.toNat) (n := s.wlen.toNat - 776) (by omega) (by omega)
+        rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl, BitVec.add_assoc,
+          ← BitVec.ofNat_add, Nat.add_sub_cancel' hbase2, BitVec.ofNat_toNat] at hmg
+        exact hm_fail2 _ (by
+          rw [← hmg, arCtxMem_eq_bytes hs2_len]; simp only [toArCtx_set_olit] at *; fperm)
+    · ftactic =>
+        have hmg := region_merge_eq (a := s.w + 776#64) (n1 := top2.toNat - 776)
+          (n2 := s.wlen.toNat - top2.toNat) (n := s.wlen.toNat - 776) (by omega) (by omega)
+        rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl, BitVec.add_assoc,
+          ← BitVec.ofNat_add, Nat.add_sub_cancel' hbase2, BitVec.ofNat_toNat] at hmg
+        exact hm_fail2 _ (by
+          rw [← hmg, arCtxMem_eq_bytes hs2_len]; simp only [toArCtx_set_olit] at *; fperm)
     ftactic =>
       have haig_ne : aigPtr ≠ 0#64 := by wnf_omega
       have holit_ne : olitPtr ≠ 0#64 := by wnf_omega
@@ -615,7 +630,7 @@ private theorem parse_aig_aalloc_wp (Γ : LeanQbe.T.Env)
         (region (s.w + 776#64) (top2.toNat - 776) ⋆
           region (s.w + top2) (s.wlen.toNat - top2.toNat) ⋆
           (arCtxMem cx s2 ⋆ bytes b aigBytes ⋆ R))
-      · clear hm_a2; framecalc
+      · rw [arCtxMem_eq_bytes hs2_len]; simp only [toArCtx_set_olit] at *; fperm
       clear hm_a2 htop1_nat hn4O hn8M ha8M holit_ne haig_ne ht2_eq hol_eq ht1_eq haig_eq
         hbase2 htop1 hbase1 hwpos hw776 htop0
       intro m_init hm_init
@@ -626,7 +641,8 @@ private theorem parse_aig_aalloc_wp (Γ : LeanQbe.T.Env)
       refine parse_aig_outs_wp Γ hPnum hPch hPvar (s2 := s2)
         hn hpAc_le hM_le hMIA hfit (by dsimp only [s2]; exact htop2_nat)
         (by dsimp only [s2]; exact htop2) haig_fin hol_fin rfl rfl rfl rfl hs2_len
-        haig_len hol_len hm_fail2 hparse_hdr (by framecalc using hm_pop)
+        haig_len hol_len hm_fail2 hparse_hdr (by
+          rw [← haig_fin, ← hol_fin] at hm_pop; fperm hm_pop)
         fun g aigC olitC m2 hpg haigR hgle hsm hsi hsa hso haigf holf htopf htlef hm2 =>
           hQ_ok g aigC olitC s2 m2 hpg haigR hgle rfl rfl rfl rfl rfl rfl rfl rfl rfl
             rfl rfl rfl rfl rfl rfl hsm hsi hsa hso haigf holf htopf htlef hm2
@@ -674,9 +690,8 @@ private theorem parse_aig_hdr_tail_wp (Γ : LeanQbe.T.Env)
       Q (true, ⟨⟩) m2) :
     wp Γ Q X (parseAigHdrTailExpr cx b n M I pIc) m := by
   have hfail0 : Q (false, ⟨⟩) m := hm_fail s rfl rfl rfl rfl rfl rfl rfl rfl rfl m hm
-  let frameBytes : Mem 64 → Prop :=
-    arCtxMem cx s ⋆ (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R)
-  have hm_bytes : (bytes b aigBytes ⋆ frameBytes) m := by dsimp only [frameBytes]; framecalc
+  let frameBytes : Mem 64 → Prop := arCtxMem cx s ⋆ (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R)
+  have hm_bytes : (bytes b aigBytes ⋆ frameBytes) m := by dsimp only [frameBytes]; fperm
   delta parseAigHdrTailExpr
   sym =>
     frecipe aig_hdr_num 32 okL pL L okLc pLc hL_step
@@ -687,8 +702,7 @@ private theorem parse_aig_hdr_tail_wp (Γ : LeanQbe.T.Env)
       exact parse_aig_aalloc_wp Γ hPnum hPch hPvar hAlloc
         (M := M) (I := I) (L := L) (O := O) (A := A) (pAc := pAc) (okAc := okAc)
         hwpos htop0 hw776 hfit hn haig4 (by omega) hb0 hb1 hb2 hb3
-        (fun fail k => by
-          rw [hparse_mi fail, hL_step fail, hO_step fail, hA_step fail])
+        (fun fail k => by rw [hparse_mi fail, hL_step fail, hO_step fail, hA_step fail])
         hm hm_fail hQ_ok
 
 /-- WP soundness proof for `ar_parse_aig` against `arParseAigSpec`. -/
@@ -736,7 +750,7 @@ public theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
         exact u8_setWidth32_eq_nat (by omega) (by decide) h
       let frameBytes : Mem 64 → Prop :=
         arCtxMem cx s ⋆ (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R)
-      have hm_bytes : (bytes b aigBytes ⋆ frameBytes) m := by dsimp only [frameBytes]; framecalc
+      have hm_bytes : (bytes b aigBytes ⋆ frameBytes) m := by dsimp only [frameBytes]; fperm
     frecipe aig_hdr_num 32 okM pM M okMc pMc hM_step
     frecipe aig_hdr_num 32 okI pI I okIc pIc hI_step
     ftactic =>

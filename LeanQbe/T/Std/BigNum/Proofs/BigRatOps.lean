@@ -41,13 +41,11 @@ open scoped LeanQbe.T.FC
 /-! ## 1. Shared FrameCalc V2.8 `BigRat` Combinators & Bounds -/
 
 private theorem brMono {st st' : PoolState} (h : st.Extends st') {p : BitVec 64} {q : BigRat} :
-    ∀ m, BigRat.At st p q m → BigRat.At st' p q m :=
-  fun _ => BigRat.At.mono h
+    ∀ m, BigRat.At st p q m → BigRat.At st' p q m := fun _ => BigRat.At.mono h
 
 private noncomputable abbrev callNz3 (fn : String) (a0 a1 a2 : Val i64)
     (k : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  .call (as := [i64, i64, i64]) (bs := [i64]) fn
-    (Arg.var a0, Arg.var a1, Arg.var a2, ()) fun p =>
+  .call (as := [i64, i64, i64]) (bs := [i64]) fn (Arg.var a0, Arg.var a1, Arg.var a2, ()) fun p =>
   .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl, (Arg.var p.1, Arg.imm 0, ())⟩ fun c =>
   .jnz (Arg.var c.1) (.ret (Arg.imm 0, ())) (k p)
 
@@ -62,20 +60,16 @@ private theorem wp_call_nz {Γ : Env} {fn : String} {as rs : List Ty}
     {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64} {Q : Post rs} {X : XPost}
     (hHas : Γ.Has fn S)
     (hPre : S (vals args) m (fun r m' => r.1 ≠ 0#64 ∧ wp Γ Q X (k r) m') X) :
-    wp Γ Q X
-      (.call (as := as) (bs := [i64]) fn args fun p =>
-        .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl, (Arg.var p.1, Arg.imm 0, ())⟩ fun p1 =>
-          .jnz (Arg.var p1.1) (.ret failRet) (k p)) m := by
+    wp Γ Q X (.call (as := as) (bs := [i64]) fn args fun p =>
+      .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl, (Arg.var p.1, Arg.imm 0, ())⟩ fun p1 =>
+        .jnz (Arg.var p1.1) (.ret failRet) (k p)) m := by
   refine ⟨_, X, hHas _ m _ X hPre, fun ⟨r, ⟨⟩⟩ m' ⟨hne, hk⟩ => ?_, fun _ _ _ _ h => h⟩
-  sym =>
-    fsteps_nogrp
-    tactic => exact hk
+  sym => fsteps_nogrp; tactic => exact hk
 
 private theorem br_at_of_cells {st : PoolState} {out hn hd : BitVec 64} {q : BigRat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hdn : BigInt.Denotes st hn q.num) (hdd : BigInt.Denotes st hd (q.den : Int))
-    (hm : (cell64 out hn ⋆ cell64 (out + 8#64) hd ⋆ R) m) :
-    (BigRat.At st out q ⋆ R) m := by
+    (hm : (cell64 out hn ⋆ cell64 (out + 8#64) hd ⋆ R) m) : (BigRat.At st out q ⋆ R) m := by
   have hm' : ((cell64 out hn ⋆ cell64 (out + 8#64) hd) ⋆ R) m := by fperm hm
   rcases sep_iff.mp hm' with ⟨m1, m2, hunion, hdisj, hm1, hm2⟩
   exact sep_iff.mpr ⟨m1, m2, hunion, hdisj, ⟨hn, hd, hm1, hdn, hdd⟩, hm2⟩
@@ -100,27 +94,19 @@ private theorem wp_store_br_ret {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm0 : (cell64 out w0 ⋆ cell64 (out + 8#64) w1 ⋆ R) m := by
     have h12 := sep_iff.mpr ⟨m1, m2, hun, hdj, hm1, hm2⟩; fperm h12
   clear hm hm1 hm2 hun hdj
-  sym =>
-    fsteps
-    tactic =>
-      rename_i m' hm'
-      exact br_at_of_cells hdn hdd (by fperm hm')
+  sym => fsteps; tactic => rename_i m' hm'; exact br_at_of_cells hdn hdd (by fperm hm')
 
 private theorem br_unary_load_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {st : PoolState} {a : BitVec 64} {qa : BigRat} {P : Mem 64 → Prop} {m : Mem 64}
-    {k : Val i64 → Val i64 → Expr Val Cont rs}
-    (hm : (BigRat.At st a qa ⋆ P) m)
+    {k : Val i64 → Val i64 → Expr Val Cont rs} (hm : (BigRat.At st a qa ⋆ P) m)
     (hk : ∀ an ad, BigInt.Denotes st an qa.num → BigInt.Denotes st ad (qa.den : Int) →
       wp Γ Q X (k an ad) m) :
     wp Γ Q X (.load i64 (Arg.var a) fun an =>
       .let_ ⟨OpCode.add i64, (Arg.var a, Arg.imm 8, ())⟩ fun pa =>
       .load i64 (Arg.var pa.1) fun ad => k an ad) m := by
   obtain ⟨an, ad, hdan, hdad, hma⟩ := br_at_unpack hm
-  have hGoal := hk an ad hdan hdad
-  clear hm hk
-  sym =>
-    fsteps_nogrp
-    tactic => exact hGoal
+  have hGoal := hk an ad hdan hdad; clear hm hk
+  sym => fsteps_nogrp; tactic => exact hGoal
 
 private theorem br_binop_load_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {st : PoolState} {a b : BitVec 64} {qa qb : BigRat} {P : Mem 64 → Prop} {m : Mem 64}
@@ -139,11 +125,8 @@ private theorem br_binop_load_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   obtain ⟨an, ad, hdan, hdad, hma⟩ := br_at_unpack (R := BigRat.At st b qb ⋆ P) (by fperm hm)
   obtain ⟨bn, bd, hdbn, hdbd, hmab⟩ := br_at_unpack (p := b)
     (R := cell64 a an ⋆ cell64 (a + 8#64) ad ⋆ P) (by fperm hma)
-  have hGoal := hk an ad bn bd hdan hdad hdbn hdbd
-  clear hm hma hk
-  sym =>
-    fsteps_nogrp
-    tactic => exact hGoal
+  have hGoal := hk an ad bn bd hdan hdad hdbn hdbd; clear hm hma hk
+  sym => fsteps_nogrp; tactic => exact hGoal
 
 private theorem wp_bi_mul_nz {Γ : Env} (hMul : Γ.Has "bi_mul" biMulSpec)
     {pool a b : BitVec 64} {failRet : Tup (Arg Val) [i64]}
@@ -186,23 +169,76 @@ private theorem wp_bi_div_null_nz {Γ : Env} (hDiv : Γ.Has "bi_divmod" biDivMod
         .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl, (Arg.var p.1, Arg.imm 0, ())⟩ fun p1 =>
           .jnz (Arg.var p1.1) (.ret (Arg.imm 0, ())) (k p)) m := by
   refine wp_call_nz hDiv ?_; dsimp only [vals, Arg.val]
-  have h00 : ((0 : BitVec 64) = 0#64) = True := by decide
+  have h00 : ((0 : BitVec 64) = 0#64) = True := eq_true rfl
   refine ⟨st, za, zg, 0#64, R, hwf, hda, hdg, haLim, hgLim, hfree, hscr,
     by unfold optCell64; simp only [h00, ↓reduceIte, sep_emp]; exact hm,
     fun h0 => absurd h0 hgNe0,
     fun _ qh _ st' m' hwf' hExt hlen' hne hden _ hm' => ⟨hne, ?_⟩⟩
   simp only [h00, ↓reduceIte] at hlen'
   unfold optCell64 at hm'; simp only [h00, ↓reduceIte, sep_emp] at hm'
-  exact hk qh st' m' hwf' hExt (by omega) hden hm'
+  exact hk qh st' m' hwf' hExt (by rwa [← Nat.add_assoc] at hlen') hden hm'
 
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+private theorem le_add_add_r (a b c : Nat) : a ≤ a + b + c :=
+  Nat.le_trans (Nat.le_add_right a b) (Nat.le_add_right _ c)
+private theorem step_free {l0 l1 cap a b : Nat} (h1 : l1 ≤ l0 + a) (hf : a + b ≤ cap - l0) :
+    b ≤ cap - l1 :=
+  Nat.le_trans (Nat.le_sub_of_add_le (Nat.add_comm a b ▸ hf))
+    (Nat.sub_sub cap l0 a ▸ Nat.sub_le_sub_left h1 cap)
+private theorem lin_le {a1 a2 c1 c2 s : Nat} (ha : a1 ≤ a2) (hc : c1 ≤ c2) :
+    a1 * s + c1 ≤ a2 * s + c2 := Nat.add_le_add (Nat.mul_le_mul_right s ha) hc
+private theorem lin1_le {a c1 c2 s : Nat} (ha : 1 ≤ a) (hc : c1 ≤ c2) : s + c1 ≤ a * s + c2 := by
+  have h := lin_le (s := s) ha hc; rwa [Nat.one_mul] at h
+private theorem x_add_le {x a c k s b : Nat} (hx : x ≤ s) (ha : 1 ≤ a) (hc : k ≤ c)
+    (hb : a * s + c ≤ b) : x + k ≤ b :=
+  Nat.le_trans (Nat.add_le_add_right hx k) (Nat.le_trans (lin1_le ha hc) hb)
+private theorem xy_add_le {x y a c k s b : Nat} (hx : x ≤ s) (hy : y ≤ s) (ha : 2 ≤ a)
+    (hc : k ≤ c) (hb : a * s + c ≤ b) : x + y + k ≤ b :=
+  Nat.le_trans (Nat.add_le_add_right (Nat.two_mul s ▸ Nat.add_le_add hx hy) k)
+    (Nat.le_trans (lin_le ha hc) hb)
+private theorem scr_div_le {x y ml scr : Nat} (hx : x ≤ ml) (hy : y ≤ ml)
+    (hs : 6 * ml + 1 ≤ scr) : 3 * x + 3 * y + 1 ≤ scr :=
+  Nat.le_trans (Nat.add_le_add_right (Nat.add_mul 3 3 ml ▸
+    Nat.add_le_add (Nat.mul_le_mul_left 3 hx) (Nat.mul_le_mul_left 3 hy)) 1) hs
+private theorem lin_step_1 {l0 l1 x c s : Nat} (hx : x ≤ s) (h1 : l1 ≤ l0 + x + c) :
+    l1 ≤ l0 + 1 * s + c := by
+  rw [Nat.one_mul]; exact Nat.le_trans h1 (Nat.add_le_add_right (Nat.add_le_add_left hx l0) c)
+private theorem lin_add (a b c d s : Nat) :
+    (a * s + c) + (b * s + d) = (a + b) * s + (c + d) := by
+  rw [Nat.add_mul, Nat.add_assoc, ← Nat.add_assoc c, Nat.add_comm c (b * s),
+    Nat.add_assoc (b * s), ← Nat.add_assoc]
+private theorem lin_chain {l0 l1 l2 a1 c1 a2 c2 s : Nat}
+    (h1 : l1 ≤ l0 + a1 * s + c1) (h2 : l2 ≤ l1 + a2 * s + c2) :
+    l2 ≤ l0 + (a1 + a2) * s + (c1 + c2) := by
+  have h := Nat.le_trans h2 (Nat.add_le_add_right (Nat.add_le_add_right h1 (a2 * s)) c2)
+  rwa [Nat.add_assoc l0 (a1 * s) c1, Nat.add_assoc (l0 + (a1 * s + c1)),
+    Nat.add_assoc l0, lin_add, ← Nat.add_assoc] at h
+private theorem lin_free {l0 l1 cap a c b d s : Nat}
+    (h1 : l1 ≤ l0 + a * s + c) (hf : (a + b) * s + (c + d) ≤ cap - l0) :
+    b * s + d ≤ cap - l1 := step_free (by rwa [← Nat.add_assoc]) (by rwa [lin_add])
+private theorem lin_bound_up {l0 l1 a1 c1 a2 c2 s : Nat}
+    (h1 : l1 ≤ l0 + a1 * s + c1) (ha : a1 ≤ a2) (hc : c1 ≤ c2) : l1 ≤ l0 + a2 * s + c2 :=
+  Nat.le_trans h1 (Nat.add_le_add (Nat.add_le_add_left (Nat.mul_le_mul_right s ha) l0) hc)
+private theorem lin_step_xy {l0 l1 x y s : Nat} (hx : x ≤ s) (hy : y ≤ s)
+    (h1 : l1 ≤ l0 + x + y + 1) : l1 ≤ l0 + 2 * s + 1 := by
+  rw [Nat.add_assoc l0 x y] at h1
+  exact Nat.le_trans h1 (Nat.add_le_add_right
+    (Nat.add_le_add_left (Nat.two_mul s ▸ Nat.add_le_add hx hy) l0) 1)
+private theorem lin_step_k {l0 l1 x c s k : Nat} (hx : x ≤ k * s)
+    (h1 : l1 ≤ l0 + x + c) : l1 ≤ l0 + k * s + c :=
+  Nat.le_trans h1 (Nat.add_le_add_right (Nat.add_le_add_left hx l0) c)
+private theorem mul2_xy_le {x y a c s scr : Nat} (hx : x ≤ s) (hy : y ≤ s)
+    (ha : 4 ≤ a) (hscr : a * s + c ≤ scr) : 2 * (x + y) ≤ scr := by
+  have h1 : 2 * (x + y) ≤ 4 * s := by
+    rw [show (4 : Nat) * s = 2 * (s + s) by rw [Nat.mul_add, ← Nat.add_mul]]
+    exact Nat.mul_le_mul_left 2 (Nat.add_le_add hx hy)
+  exact Nat.le_trans h1 (Nat.le_trans (Nat.le_add_right _ c)
+    (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right s ha) c) hscr))
 private theorem le_opLimit_of_size_mul {k s : Nat} (hs : s ≤ brSizeLimit) (hk : k ≤ 2 * s + 1) :
-    k ≤ biOpLimbLimit := by
-  unfold brSizeLimit at hs; unfold biOpLimbLimit; omega
-
+    k ≤ biOpLimbLimit :=
+  Nat.le_trans hk (Nat.le_trans (Nat.succ_le_succ (Nat.mul_le_mul_left 2 hs)) (d_true rfl))
 private theorem le_opLimit_of_le_size {k s : Nat} (hs : s ≤ brSizeLimit) (hk : k ≤ s) :
-    k ≤ biOpLimbLimit := by
-  unfold brSizeLimit at hs; unfold biOpLimbLimit; omega
-
+    k ≤ biOpLimbLimit := Nat.le_trans hk (Nat.le_trans hs (d_true rfl))
 private theorem br_size_bounds (qa qb : BigRat) :
     let s := max qa.size qb.size
     biLimbs qa.num ≤ s ∧ biLimbs (qa.den : Int) ≤ s ∧
@@ -211,24 +247,33 @@ private theorem br_size_bounds (qa qb : BigRat) :
    Nat.le_trans (biLimbs_den_le_size qa) (Nat.le_max_left _ _),
    Nat.le_trans (biLimbs_num_le_size qb) (Nat.le_max_right _ _),
    Nat.le_trans (biLimbs_den_le_size qb) (Nat.le_max_right _ _)⟩
-
 private theorem br_muldiv_bounds {s x1 y1 x2 y2 rn rd cap0 l0 scr0 : Nat}
     (hx1 : x1 ≤ s) (hy1 : y1 ≤ s) (hx2 : x2 ≤ s) (hy2 : y2 ≤ s)
     (hrn : rn ≤ 2 * s) (hrd : rd ≤ 2 * s)
     (hfree : 16 * s + 12 ≤ cap0 - l0) (hscr : 12 * s + 7 ≤ scr0) :
-    l0 ≤ l0 + 16 * s + 12 ∧
-    x1 + y1 + 1 ≤ cap0 - l0 ∧ 2 * (x1 + y1) ≤ scr0 ∧
+    l0 ≤ l0 + 16 * s + 12 ∧ x1 + y1 + 1 ≤ cap0 - l0 ∧ 2 * (x1 + y1) ≤ scr0 ∧
     ∀ {l1}, l1 ≤ l0 + x1 + y1 + 1 →
-      l1 ≤ l0 + 16 * s + 12 ∧
-      x2 + y2 + 1 ≤ cap0 - l1 ∧ 2 * (x2 + y2) ≤ scr0 ∧
+      l1 ≤ l0 + 16 * s + 12 ∧ x2 + y2 + 1 ≤ cap0 - l1 ∧ 2 * (x2 + y2) ≤ scr0 ∧
       ∀ {l2}, l2 ≤ l1 + x2 + y2 + 1 →
         6 * max rn rd + 6 ≤ cap0 - l2 ∧ 6 * max rn rd + 1 ≤ scr0 ∧
         ∀ {l3}, l3 ≤ l2 + 6 * max rn rd + 6 → l3 ≤ l0 + 16 * s + 12 := by
-  have hm : max rn rd ≤ 2 * s := Nat.max_le.mpr ⟨hrn, hrd⟩
-  generalize max rn rd = mr at hm ⊢
-  exact ⟨by omega, by omega, by omega, fun _ =>
-    ⟨by omega, by omega, by omega, fun _ =>
-      ⟨by omega, by omega, fun _ => by omega⟩⟩⟩
+  have h6m : 6 * max rn rd ≤ 12 * s := by
+    have := Nat.mul_le_mul_left 6 (Nat.max_le.mpr ⟨hrn, hrd⟩); rwa [← Nat.mul_assoc] at this
+  refine ⟨le_add_add_r _ _ _, xy_add_le hx1 hy1 (d_true rfl) (d_true rfl) hfree,
+    mul2_xy_le hx1 hy1 (d_true rfl) hscr, fun {l1} hl1 => ?_⟩
+  have hl1s := lin_step_xy hx1 hy1 hl1
+  have hf1 : 14 * s + 11 ≤ cap0 - l1 := lin_free (a := 2) (c := 1) (b := 14) (d := 11) hl1s hfree
+  refine ⟨lin_bound_up hl1s (d_true rfl) (d_true rfl),
+    xy_add_le hx2 hy2 (d_true rfl) (d_true rfl) hf1,
+    mul2_xy_le hx2 hy2 (d_true rfl) hscr, fun {l2} hl2 => ?_⟩
+  have hl2s := lin_chain hl1s (lin_step_xy hx2 hy2 hl2)
+  have hf2 : 12 * s + 10 ≤ cap0 - l2 := lin_free (a := 4) (c := 2) (b := 12) (d := 10) hl2s hfree
+  refine ⟨Nat.le_trans (Nat.add_le_add_right h6m 6) (Nat.le_trans (lin_le (Nat.le_refl 12)
+    (d_true rfl)) hf2),
+    Nat.le_trans (Nat.add_le_add_right h6m 1) (Nat.le_trans (lin_le (Nat.le_refl 12)
+      (d_true rfl)) hscr),
+    fun {l3} hl3 =>
+      lin_bound_up (lin_chain hl2s (lin_step_k h6m hl3)) (Nat.le_refl 16) (d_true rfl)⟩
 
 private theorem br_mul2_norm_wp {Γ : Env}
     (hMul : Γ.Has "bi_mul" biMulSpec) (hNorm : Γ.Has "br_normalize" brNormalizeSpec)
@@ -366,13 +411,23 @@ private theorem br_norm_reduce_wp {Γ : Env}
   have hmaxEq : max (biLimbs n') (biLimbs d') = ml := by rw [hn'Lim, hd'Lim, hmlDef]
   have hgLim : biLimbs (Nat.gcd n'.natAbs d'.natAbs : Int) ≤ ml := by
     have := biLimbs_gcd_le n' d'; rwa [hmaxEq] at this
+  have hf1 : 4 * ml + 4 ≤ st.limbs.length - st1.len :=
+    lin_free (a := 2) (c := 2) (b := 4) (d := 4) hlen1 hfree
   refine wp_call_nz hGcd ?_; dsimp only [vals, Arg.val]
   refine ⟨st1, n', d', BigRat.Slot out ⋆ R, hwf1, hdn1, hdd1,
     Nat.le_trans hnn hmLim, Nat.le_trans hdn hmLim,
-    by unfold PoolState.freeLimbs; rw [hExt1.2.2.1, hmaxEq]; omega,
-    by rw [hExt1.2.2.2.1, hmaxEq]; omega, by fperm hm1,
+    by unfold PoolState.freeLimbs; rw [hExt1.2.2.1, hmaxEq]
+       exact Nat.le_trans (lin1_le (d_true rfl) (d_true rfl)) hf1,
+    by rw [hExt1.2.2.2.1, hmaxEq]
+       exact Nat.le_trans (Nat.le_add_right _ 1)
+         (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right ml (d_true rfl)) 1) hscr),
+    by fperm hm1,
     fun g st2 m2 hwf2 hExt12 hlen2 hgNe hgDen hm2 => ⟨hgNe, ?_⟩⟩
   rw [hmaxEq] at hlen2
+  have hlen02 : st2.len ≤ st.len + 3 * ml + 3 :=
+    lin_chain hlen1 (Nat.one_mul ml ▸ hlen2)
+  have hf2 : 3 * ml + 3 ≤ st.limbs.length - st2.len :=
+    lin_free (a := 3) (c := 3) (b := 3) (d := 3) hlen02 hfree
   have hExt02 := PoolState.Extends.trans hExt1 hExt12
   have hdn2 := BigInt.Denotes.mono hExt12 hdn1
   have hdd2 := BigInt.Denotes.mono hExt12 hdd1
@@ -391,27 +446,36 @@ private theorem br_norm_reduce_wp {Γ : Env}
         refine wp_store_br_ret (q := ⟨n', d'.natAbs, hd'AbsPos, hgEq1⟩) hdn2 hdd2'
           (by fperm hm2) fun m3 hm3 => ?_
         rw [← hmkG1] at hm3
-        exact hOk hzd st2 m3 hwf2 hExt02 (by omega) (by fperm hm3)
+        exact hOk hzd st2 m3 hwf2 hExt02 (lin_bound_up hlen02 (d_true rfl) (d_true rfl))
+          (by fperm hm3)
     · tactic =>
         refine wp_bi_div_null_nz hDiv hwf2 hdn2 hgDen hgNe0
           (Nat.le_trans hnn hmLim) (Nat.le_trans hgLim hmLim)
-          (by unfold PoolState.freeLimbs; rw [hExt02.2.2.1]; omega)
-          (by rw [hExt02.2.2.2.1]; omega) hm2
+          (by
+            unfold PoolState.freeLimbs; rw [hExt02.2.2.1]
+            exact xy_add_le hnn hgLim (d_true rfl) (d_true rfl) hf2)
+          (by rw [hExt02.2.2.2.1]; exact scr_div_le hnn hgLim hscr) hm2
           fun nq st3 m3 hwf3 hExt23 hlen3 hnqDen hm3 => ?_
+        have hlen03 : st3.len ≤ st.len + 4 * ml + 4 := lin_chain hlen02 (lin_step_1 hnn hlen3)
+        have hf3 : 2 * ml + 2 ≤ st.limbs.length - st3.len :=
+          lin_free (a := 4) (c := 4) (b := 2) (d := 2) hlen03 hfree
         have hExt03 := PoolState.Extends.trans hExt02 hExt23
         refine wp_bi_div_null_nz hDiv hwf3
           (BigInt.Denotes.mono hExt23 hdd2) (BigInt.Denotes.mono hExt23 hgDen) hgNe0
           (Nat.le_trans hdn hmLim) (Nat.le_trans hgLim hmLim)
-          (by unfold PoolState.freeLimbs; rw [hExt03.2.2.1]; omega)
-          (by rw [hExt03.2.2.2.1]; omega) hm3
+          (by
+            unfold PoolState.freeLimbs; rw [hExt03.2.2.1]
+            exact xy_add_le hdn hgLim (Nat.le_refl 2) (Nat.le_refl 2) hf3)
+          (by rw [hExt03.2.2.2.1]; exact scr_div_le hdn hgLim hscr) hm3
           fun dq st4 m4 hwf4 hExt34 hlen4 hdqDen hm4 => ?_
-        have hExt04 := PoolState.Extends.trans hExt03 hExt34
+        have hlen04 : st4.len ≤ st.len + 5 * ml + 5 := lin_chain hlen03 (lin_step_1 hdn hlen4)
         have ⟨hnumDiv, hdenDiv⟩ := BigRat.mkNorm_pos_div (n := n') hd'Pos
         rw [hmkEq] at hnumDiv hdenDiv
         refine wp_store_br_ret (q := BigRat.mkNorm zn zd hzd)
-          (hnumDiv ▸ BigInt.Denotes.mono hExt34 hnqDen) (hdenDiv ▸ hdqDen)
-          (by fperm hm4) fun m5 hm5 =>
-          hOk hzd st4 m5 hwf4 hExt04 (by omega) (by fperm hm5)
+          (hnumDiv ▸ BigInt.Denotes.mono hExt34 hnqDen) (hdenDiv ▸ hdqDen) (by
+            fperm hm4) fun m5 hm5 =>
+          hOk hzd st4 m5 hwf4 (PoolState.Extends.trans hExt03 hExt34)
+            (lin_bound_up hlen04 (d_true rfl) (d_true rfl)) (by fperm hm5)
 
 public section
 
@@ -435,7 +499,7 @@ theorem br_normalize_wp (Γ : Env)
         refine wp_store_br_ret (q := BigRat.zero) (BigInt.Denotes.zero st) (BigInt.Denotes.one st)
           (by fperm hm) fun m1 hm1 => ?_
         rw [← hmk0] at hm1
-        exact hOk hzd st m1 hwf (PoolState.Extends.refl st) (by omega) (by fperm hm1)
+        exact hOk hzd st m1 hwf (PoolState.Extends.refl st) (le_add_add_r _ _ _) (by fperm hm1)
     · tactic =>
         have hzd : zd ≠ 0 := fun h =>
           (by assumption : den ≠ 1#64) ((BigInt.Denotes.eq_one_iff hdd).mpr h)
@@ -443,11 +507,10 @@ theorem br_normalize_wp (Γ : Env)
         let d' : Int := (zd.natAbs : Int)
         have hd'Pos : 0 < d' := Int.natCast_pos.mpr (Int.natAbs_pos.mpr hzd)
         have hn'Lim : biLimbs n' = biLimbs zn := by
-          dsimp only [n']; split
-          · exact biLimbs_neg zn
-          · rfl
+          by_cases h : zd < 0 <;> simp only [n', h, ↓reduceIte]
+          exact biLimbs_neg zn
         have hd'Lim : biLimbs d' = biLimbs zd := by simp only [d', biLimbs, Int.natAbs_natCast]
-        have hmkEq : BigRat.mkNorm n' d' (by omega) = BigRat.mkNorm zn zd hzd := by
+        have hmkEq : BigRat.mkNorm n' d' (Int.ne_of_gt hd'Pos) = BigRat.mkNorm zn zd hzd := by
           dsimp only [n', d']
           by_cases hneg : zd < 0
           · simp only [hneg, ↓reduceIte, Int.ofNat_natAbs_of_nonpos (Int.le_of_lt hneg)]
@@ -465,13 +528,14 @@ theorem br_normalize_wp (Γ : Env)
                 have hd'1 : d' = 1 := (BigInt.Denotes.eq_three_iff hdd1).mp hc
                 have hmk1 : BigRat.mkNorm zn zd hzd = BigRat.ofInt n' := by
                   rw [← hmkEq]
-                  have h1 : BigRat.mkNorm n' d' (by omega) = BigRat.mkNorm n' 1 (by omega) := by
-                    simp only [hd'1]
+                  have h1 : BigRat.mkNorm n' d' (Int.ne_of_gt hd'Pos) =
+                      BigRat.mkNorm n' 1 Int.one_ne_zero := by simp only [hd'1]
                   rw [h1]; exact BigRat.mkNorm_den_one n'
                 refine wp_store_br_ret (q := BigRat.ofInt n') hdn1 (BigInt.Denotes.one st1)
                   (by fperm hm1) fun m2 hm2 => ?_
                 rw [← hmk1] at hm2
-                exact hOk hzd st1 m2 hwf1 hExt1 (by omega) (by fperm hm2)
+                exact hOk hzd st1 m2 hwf1 hExt1
+                  (lin_bound_up hlen1 (d_true rfl) (d_true rfl)) (by fperm hm2)
             · tactic =>
                 exact br_norm_reduce_wp hGcd hDiv hzd hwf1 hExt1 hlen1 hd'Pos hn'Lim hd'Lim
                   hmkEq hmLim hfree' hscr hdn1 hdd1 hm1 hOk
@@ -483,32 +547,39 @@ theorem br_normalize_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               tactic =>
+                have hznL : biLimbs zn ≤ ml := Nat.le_max_left _ _
+                have hzdL : biLimbs zd ≤ ml := Nat.le_max_right _ _
                 refine wp_call_nz hNeg ?_; dsimp only [vals, Arg.val]
                 refine ⟨st, zn, BigRat.Slot out ⋆ R, hwf, hdn,
-                  by unfold PoolState.freeLimbs; omega, by fperm hm,
+                  x_add_le hznL (d_true rfl) (d_true rfl) hfree', by fperm hm,
                   fun num1 st1 m1 hwf1 hExt1 hlen1 hnum1Ne hdn1 hm1 => ⟨hnum1Ne, ?_⟩⟩
-                have hwf1_l := hExt1.2.2.1
+                have hlen1' : st1.len ≤ st.len + 1 * ml + 1 := lin_step_1 hznL hlen1
+                have hf1 : 5 * ml + 5 ≤ st.limbs.length - st1.len :=
+                  lin_free (a := 1) (c := 1) (b := 5) (d := 5) hlen1' hfree'
                 refine wp_call_nz hNeg ?_; dsimp only [vals, Arg.val]
                 refine ⟨st1, zd, BigRat.Slot out ⋆ R, hwf1, BigInt.Denotes.mono hExt1 hdd,
-                  by unfold PoolState.freeLimbs; omega, hm1,
-                  fun den1 st2 m2 hwf2 hExt12 hlen2 hden1Ne hdd2 hm2 => ⟨hden1Ne, ?_⟩⟩
+                  by
+                    unfold PoolState.freeLimbs; rw [hExt1.2.2.1]
+                    exact x_add_le hzdL (d_true rfl) (d_true rfl) hf1,
+                  hm1, fun den1 st2 m2 hwf2 hExt12 hlen2 hden1Ne hdd2 hm2 => ⟨hden1Ne, ?_⟩⟩
                 have hExt02 := PoolState.Extends.trans hExt1 hExt12
                 sym =>
                   fsteps
                   tactic =>
-                    refine ⟨st2, hwf2, hExt02, by omega, ?_, ?_, by fperm hm2⟩
+                    refine ⟨st2, hwf2, hExt02, lin_chain hlen1' (lin_step_1 hzdL hlen2),
+                      ?_, ?_, by fperm hm2⟩
                     · dsimp only [n']; simp only [hneg, ↓reduceIte]
                       exact BigInt.Denotes.mono hExt12 hdn1
                     · change BigInt.Denotes st2 den1 (zd.natAbs : Int)
-                      rw [show (zd.natAbs : Int) = -zd by omega]; exact hdd2
+                      rw [Int.ofNat_natAbs_of_nonpos (Int.le_of_lt hneg)]; exact hdd2
           · simp only [hneg, ↓reduceIte]
             sym =>
               fsteps
               tactic =>
-                refine ⟨st, hwf, PoolState.Extends.refl st, by omega, ?_, ?_, hm⟩
+                refine ⟨st, hwf, PoolState.Extends.refl st, le_add_add_r _ _ _, ?_, ?_, hm⟩
                 · dsimp only [n']; simp only [hneg, ↓reduceIte]; exact hdn
                 · change BigInt.Denotes st den (zd.natAbs : Int)
-                  rw [show (zd.natAbs : Int) = zd by omega]; exact hdd
+                  rw [Int.natAbs_of_nonneg (Int.not_lt.mp hneg)]; exact hdd
 
 /-! ## 3. `br_from_i64_wp` & `br_from_i64_pair_wp` -/
 
@@ -529,23 +600,38 @@ theorem br_from_i64_pair_wp (Γ : Env)
   have hfree' : 16 ≤ st.limbs.length - st.len := hfree
   dsimp only [Func.wp, br_from_i64_pair, br_from_i64_pair_body]
   refine wp_call_nz hFrom ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, BigRat.Slot out ⋆ R, hwf, by unfold PoolState.freeLimbs; omega, by fperm hm,
-    fun hn st1 m1 hwf1 hExt1 hlen1 hnNe hdn hm1 => ⟨hnNe, ?_⟩⟩
-  have hwf1_l := hExt1.2.2.1
+  refine ⟨st, BigRat.Slot out ⋆ R, hwf, Nat.le_trans (d_true (p := 2 ≤ 16) rfl) hfree',
+    by fperm hm, fun hn st1 m1 hwf1 hExt1 hlen1 hnNe hdn hm1 => ⟨hnNe, ?_⟩⟩
+  have hf1 : 14 ≤ st.limbs.length - st1.len := step_free (a := 2) (b := 14) hlen1 hfree'
   refine wp_call_nz hFrom ?_; dsimp only [vals, Arg.val]
-  refine ⟨st1, BigRat.Slot out ⋆ R, hwf1, by unfold PoolState.freeLimbs; omega, hm1,
+  refine ⟨st1, BigRat.Slot out ⋆ R, hwf1,
+    by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact Nat.le_trans (d_true rfl) hf1, hm1,
     fun hd st2 m2 hwf2 hExt12 hlen2 hdNe hdd hm2 => ⟨hdNe, ?_⟩⟩
   have hExt02 := PoolState.Extends.trans hExt1 hExt12
-  have hwf2_l := hExt02.2.2.1; have hwf2_s := hExt02.2.2.2.1
-  have hln := biLimbs_of_toInt num; have hld := biLimbs_of_toInt den
+  have hlen02 : st2.len ≤ st.len + 4 :=
+    Nat.le_trans hlen2 (Nat.add_assoc st.len 2 2 ▸ Nat.add_le_add_right hlen1 2)
+  have hf2 : 12 ≤ st.limbs.length - st2.len := step_free (a := 4) (b := 12) hlen02 hfree'
+  have hm1 : max (biLimbs num.toInt) (biLimbs den.toInt) ≤ 1 :=
+    Nat.max_le.mpr ⟨biLimbs_of_toInt num, biLimbs_of_toInt den⟩
   have hm2' : (BiPool.At pool st2 ⋆ BigRat.Slot out ⋆ R) m2 := by fperm hm2
   refine wp_call_spec hNorm ?_; dsimp only [vals, Arg.val]
   refine ⟨st2, num.toInt, den.toInt, R, hwf2, BigInt.Denotes.mono hExt12 hdn, hdd,
-    by unfold biOpLimbLimit; omega, by unfold PoolState.freeLimbs; omega, by omega, hm2',
+    Nat.le_trans hm1 (d_true rfl),
+    by unfold PoolState.freeLimbs; rw [hExt02.2.2.1]
+       exact Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 6 hm1) 6) hf2,
+    by rw [hExt02.2.2.2.1]
+       exact Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 6 hm1) 1) hscr, hm2',
     fun hden0 => ?_, fun hdenNe st3 m3 hwf3 hExt23 hlen3 hm3 => ?_⟩
-  · sym => fsteps; tactic => exact hZero hden0 st2 m2 hwf2 hExt02 (by omega) hm2'
   · sym => fsteps; tactic =>
-      exact hOk hdenNe st3 m3 hwf3 (PoolState.Extends.trans hExt02 hExt23) (by omega) hm3
+      exact hZero hden0 st2 m2 hwf2 hExt02
+        (Nat.le_trans hlen02 (Nat.add_le_add_left (d_true rfl) st.len)) hm2'
+  · sym => fsteps; tactic =>
+      have hlen3' : st3.len ≤ st2.len + 12 := by
+        rw [Nat.add_assoc] at hlen3
+        exact Nat.le_trans hlen3 (Nat.add_le_add_left
+          (Nat.add_le_add_right (Nat.mul_le_mul_left 6 hm1) 6) st2.len)
+      exact hOk hdenNe st3 m3 hwf3 (PoolState.Extends.trans hExt02 hExt23)
+        (Nat.le_trans hlen3' (Nat.add_assoc st.len 4 12 ▸ Nat.add_le_add_right hlen02 12)) hm3
 
 /-! ## 4. `br_add_wp` & `br_sub_wp` -/
 
@@ -631,39 +717,60 @@ private theorem br_addsub_wp (Γ : Env) (opName : String)
     let R0 := BigRat.Slot out ⋆ BigRat.At st a qa ⋆ BigRat.At st b qb ⋆ R
     refine wp_bi_mul_nz hMul hwf hdan hdbd
       (le_opLimit_of_le_size hsLim hanL) (le_opLimit_of_le_size hsLim hbdL)
-      (by unfold PoolState.freeLimbs; omega) (by omega) (R := R0) (by dsimp only [R0]; fperm hm)
+      (xy_add_le hanL hbdL (d_true rfl) (d_true rfl) hfree')
+      (mul2_xy_le hanL hbdL (d_true rfl) hscr) (R := R0) (by dsimp only [R0]; fperm hm)
       fun n1 st1 m1 hwf1 hExt1 hlen1 hdn1 hm1 => ?_
+    have hl1 := lin_step_xy hanL hbdL hlen1
+    have hf1 : 18 * s + 17 ≤ st.limbs.length - st1.len :=
+      lin_free (a := 2) (c := 1) (b := 18) (d := 17) hl1 hfree'
     refine wp_bi_mul_nz hMul hwf1
       (BigInt.Denotes.mono hExt1 hdbn) (BigInt.Denotes.mono hExt1 hdad)
       (le_opLimit_of_le_size hsLim hbnL) (le_opLimit_of_le_size hsLim hadL)
-      (by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; omega)
-      (by rw [hExt1.2.2.2.1]; omega) hm1
+      (by
+        unfold PoolState.freeLimbs; rw [hExt1.2.2.1]
+        exact xy_add_le hbnL hadL (d_true rfl) (d_true rfl) hf1)
+      (by rw [hExt1.2.2.2.1]; exact mul2_xy_le hbnL hadL (d_true rfl) hscr) hm1
       fun n2 st2 m2 hwf2 hExt12 hlen2 hdn2 hm2 => ?_
     have hExt02 := PoolState.Extends.trans hExt1 hExt12
+    have hl2 := lin_chain hl1 (lin_step_xy hbnL hadL hlen2)
+    have hf2 : 16 * s + 16 ≤ st.limbs.length - st2.len :=
+      lin_free (a := 4) (c := 2) (b := 16) (d := 16) hl2 hfree'
     refine wp_call_nz hOp ?_; dsimp only [vals, Arg.val]
     refine ⟨st2, qa.num * (qb.den : Int), qb.num * (qa.den : Int), R0, hwf2,
       BigInt.Denotes.mono hExt12 hdn1, hdn2,
       le_opLimit_of_size_mul hsLim (Nat.le_succ_of_le hn1L),
       le_opLimit_of_size_mul hsLim (Nat.le_succ_of_le hn2L),
       by unfold PoolState.freeLimbs; rw [hExt02.2.2.1]
-         generalize max (biLimbs (qa.num * ↑qb.den)) (biLimbs (qb.num * ↑qa.den)) = mn at hmN12 ⊢
-         omega,
+         exact Nat.le_trans (Nat.add_le_add_right hmN12 2) (Nat.le_trans (lin_le (d_true rfl)
+           (d_true rfl)) hf2),
       by rw [hExt02.2.2.2.1]
-         generalize max (biLimbs (qa.num * ↑qb.den)) (biLimbs (qb.num * ↑qa.den)) = mn at hmN12 ⊢
-         omega, hm2, fun rn st3 m3 hwf3 hExt23 hlen3 hrnNe hdrn hm3 => ⟨hrnNe, ?_⟩⟩
+         have h6s : biLimbs (qa.num * ↑qb.den) + biLimbs (qb.num * ↑qa.den) +
+             max (biLimbs (qa.num * ↑qb.den)) (biLimbs (qb.num * ↑qa.den)) + 1 ≤ 6 * s + 1 := by
+           rw [show (6 : Nat) * s = 2 * s + 2 * s + 2 * s by rw [← Nat.add_mul, ← Nat.add_mul]]
+           exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add hn1L hn2L) hmN12) 1
+         exact Nat.le_trans h6s (Nat.le_trans (lin_le (d_true rfl) (d_true rfl)) hscr),
+      hm2, fun rn st3 m3 hwf3 hExt23 hlen3 hrnNe hdrn hm3 => ⟨hrnNe, ?_⟩⟩
     have hExt03 := PoolState.Extends.trans hExt02 hExt23
-    have hlen3' : st3.len ≤ st2.len + 2 * s + 2 := by
-      generalize max (biLimbs (qa.num * ↑qb.den)) (biLimbs (qb.num * ↑qa.den)) = mn at hmN12 hlen3
-      omega
+    have hl3 := lin_chain hl2 (lin_step_k hmN12 hlen3)
+    have hf3 : 14 * s + 14 ≤ st.limbs.length - st3.len :=
+      lin_free (a := 6) (c := 4) (b := 14) (d := 14) hl3 hfree'
     refine wp_bi_mul_nz hMul hwf3
       (BigInt.Denotes.mono hExt03 hdad) (BigInt.Denotes.mono hExt03 hdbd)
       (le_opLimit_of_le_size hsLim hadL) (le_opLimit_of_le_size hsLim hbdL)
-      (by unfold PoolState.freeLimbs; rw [hExt03.2.2.1]; omega)
-      (by rw [hExt03.2.2.2.1]; omega) hm3
+      (by
+        unfold PoolState.freeLimbs; rw [hExt03.2.2.1]
+        exact xy_add_le hadL hbdL (d_true rfl) (d_true rfl) hf3)
+      (by rw [hExt03.2.2.2.1]; exact mul2_xy_le hadL hbdL (d_true rfl) hscr) hm3
       fun rd st4 m4 hwf4 hExt34 hlen4 hdrd hm4 => ?_
     have hExt04 := PoolState.Extends.trans hExt03 hExt34
+    have hl4 := lin_chain hl3 (lin_step_xy hadL hbdL hlen4)
+    have hf4 : 12 * s + 13 ≤ st.limbs.length - st4.len :=
+      lin_free (a := 8) (c := 5) (b := 12) (d := 13) hl4 hfree'
+    have h6mr : 6 * max (biLimbs (opInt (qa.num * ↑qb.den) (qb.num * ↑qa.den)))
+        (biLimbs (↑qa.den * ↑qb.den)) ≤ 12 * s + 6 := by
+      have := Nat.mul_le_mul_left 6 hmRND; rwa [Nat.mul_add, ← Nat.mul_assoc] at this
     have hrdNe0 : (qa.den : Int) * (qb.den : Int) ≠ 0 := by
-      rw [← Int.natCast_mul]
+      rw [← Int.natCast_mul];
       exact Int.ofNat_ne_zero.mpr (Nat.ne_of_gt (Nat.mul_pos qa.den_pos qb.den_pos))
     refine wp_call_spec hNorm ?_; dsimp only [vals, Arg.val]
     refine ⟨st4, opInt (qa.num * (qb.den : Int)) (qb.num * (qa.den : Int)),
@@ -672,35 +779,40 @@ private theorem br_addsub_wp (Γ : Env) (opName : String)
       Nat.max_le.mpr ⟨le_opLimit_of_size_mul hsLim hrnL,
         le_opLimit_of_size_mul hsLim (Nat.le_succ_of_le hrdL)⟩,
       by unfold PoolState.freeLimbs; rw [hExt04.2.2.1]
-         generalize max (biLimbs (opInt (qa.num * ↑qb.den) (qb.num * ↑qa.den)))
-           (biLimbs (↑qa.den * ↑qb.den)) = mr at hmRND ⊢; omega,
-      by rw [hExt04.2.2.2.1]
-         generalize max (biLimbs (opInt (qa.num * ↑qb.den) (qb.num * ↑qa.den)))
-           (biLimbs (↑qa.den * ↑qb.den)) = mr at hmRND ⊢; omega,
+         have h12 := Nat.add_le_add_right h6mr 6; rw [Nat.add_assoc] at h12
+         exact Nat.le_trans h12 (Nat.le_trans (lin_le (Nat.le_refl 12) (d_true rfl)) hf4),
+      by
+        rw [hExt04.2.2.2.1]; have h7 := Nat.add_le_add_right h6mr 1
+        rw [Nat.add_assoc] at h7; exact Nat.le_trans h7 hscr,
       by dsimp only [R0] at hm4; fperm hm4,
       fun h0 => absurd h0 hrdNe0, fun hdenNe st5 m5 hwf5 hExt45 hlen5 hm5 => ?_⟩
     have hExt05 := PoolState.Extends.trans hExt04 hExt45
-    have hlen5' : st5.len ≤ st.len + 20 * s + 18 := by
-      generalize max (biLimbs (opInt (qa.num * ↑qb.den) (qb.num * ↑qa.den)))
-        (biLimbs (↑qa.den * ↑qb.den)) = mr at hmRND hlen5; omega
+    have hlen5a : st5.len ≤ st4.len + 12 * s + 12 := by
+      have h := Nat.le_trans hlen5 (Nat.add_le_add_right (Nat.add_le_add_left h6mr st4.len) 6)
+      rwa [← Nat.add_assoc st4.len (12 * s) 6, Nat.add_assoc (st4.len + 12 * s) 6 6] at h
     rw [hNormEq qa qb hdenNe] at hm5
     sym =>
       fsteps
       tactic =>
-        exact hQ st5 m5 hwf5 hExt05 hlen5'
+        exact hQ st5 m5 hwf5 hExt05 (lin_bound_up (lin_chain hl4 hlen5a) (Nat.le_refl 20)
+          (d_true rfl))
           (by sep_frame hm5 using [brMono hExt05, brMono hExt05])
   · intro J hJ
     refine br_den1_fast_wp (lenBound := 20 * s + 18) hOp hdad hdbd (fun h1 h2 => hDen1 h1 h2)
       (fun _ _ => ⟨st, qa.num, qb.num, BigRat.Slot out ⋆ BigRat.At st a qa ⋆ BigRat.At st b qb ⋆ R,
         hwf, hdan, hdbn, le_opLimit_of_le_size hsLim hanL, le_opLimit_of_le_size hsLim hbnL,
-        by unfold PoolState.freeLimbs
-           generalize max (biLimbs qa.num) (biLimbs qb.num) = mab at hmAB ⊢; omega,
-        by generalize max (biLimbs qa.num) (biLimbs qb.num) = mab at hmAB ⊢; omega,
+        x_add_le hmAB (d_true rfl) (d_true rfl) hfree',
+        by have h3s : biLimbs qa.num + biLimbs qb.num +
+               max (biLimbs qa.num) (biLimbs qb.num) + 1 ≤ 3 * s + 1 := by
+             rw [Nat.succ_mul 2, Nat.two_mul]
+             exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add hanL hbnL) hmAB) 1
+           exact Nat.le_trans h3s (Nat.le_trans (lin_le (d_true rfl) (d_true rfl)) hscr),
         by fperm hm, fun res st1 m1 hwf1 hExt1 hlen1 hresNe hdres hm1 =>
           ⟨hresNe, st1, hwf1, hExt1,
-           by generalize max (biLimbs qa.num) (biLimbs qb.num) = mab at hmAB hlen1; omega,
-           hdres, by fperm hm1⟩⟩)
-      (hJ () m rfl) hQ
+           by
+             rw [← Nat.add_assoc]
+             exact lin_bound_up (lin_step_1 hmAB hlen1) (d_true rfl) (d_true rfl),
+           hdres, by fperm hm1⟩⟩) (hJ () m rfl) hQ
 
 theorem br_add_wp (Γ : Env)
     (hAdd : Γ.Has "bi_add" biAddSpec) (hMul : Γ.Has "bi_mul" biMulSpec)
@@ -827,19 +939,25 @@ theorem br_cmp_wp (Γ : Env)
           fsteps
           tactic =>
             rw [← BigRat.cmp64_of_den_eq hdenEq]
-            exact hQ st m hwf (PoolState.Extends.refl st) (by omega) hm
+            exact hQ st m hwf (PoolState.Extends.refl st) (le_add_add_r _ _ _) hm
     · tactic =>
         let R0 := BigRat.At st a qa ⋆ BigRat.At st b qb ⋆ R
         refine wp_bi_mul_nz hMul hwf hdan hdbd
           (le_opLimit_of_le_size hsLim hanL) (le_opLimit_of_le_size hsLim hbdL)
-          (by unfold PoolState.freeLimbs; omega) (by omega)
-          (R := R0) (by dsimp only [R0]; fperm hm)
+          (xy_add_le hanL hbdL (d_true rfl) (d_true rfl) hfree')
+          (mul2_xy_le (c := 0) hanL hbdL (Nat.le_refl 4) hscr) (R :=
+            R0) (by dsimp only [R0]; fperm hm)
           fun lhs st1 m1 hwf1 hExt1 hlen1 hdlhs hm1 => ?_
+        have hl1 := lin_step_xy hanL hbdL hlen1
+        have hf1 : 2 * s + 1 ≤ st.limbs.length - st1.len :=
+          lin_free (a := 2) (c := 1) (b := 2) (d := 1) hl1 hfree'
         refine wp_bi_mul_nz hMul hwf1
           (BigInt.Denotes.mono hExt1 hdbn) (BigInt.Denotes.mono hExt1 hdad)
           (le_opLimit_of_le_size hsLim hbnL) (le_opLimit_of_le_size hsLim hadL)
-          (by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; omega)
-          (by rw [hExt1.2.2.2.1]; omega) hm1
+          (by
+            unfold PoolState.freeLimbs; rw [hExt1.2.2.1]
+            exact xy_add_le hbnL hadL (Nat.le_refl 2) (Nat.le_refl 1) hf1)
+          (by rw [hExt1.2.2.2.1]; exact mul2_xy_le (c := 0) hbnL hadL (Nat.le_refl 4) hscr) hm1
           fun rhs st2 m2 hwf2 hExt12 hlen2 hdrhs hm2 => ?_
         have hExt02 := PoolState.Extends.trans hExt1 hExt12
         refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
@@ -849,39 +967,31 @@ theorem br_cmp_wp (Γ : Env)
           fsteps
           tactic =>
             dsimp only [R0] at hm2
-            exact hQ st2 m2 hwf2 hExt02 (by omega)
+            exact hQ st2 m2 hwf2 hExt02 (lin_chain hl1 (lin_step_xy hbnL hadL hlen2))
               (by sep_frame hm2 using [brMono hExt02, brMono hExt02])
 
 theorem br_floor_wp (Γ : Env) (hDiv : Γ.Has "bi_divmod" biDivModSpec) :
     ∀ xs m Q X, brFloorSpec xs m Q X → Func.wp Γ br_floor.body xs m Q X := by
   rintro ⟨pool, a, ⟨⟩⟩ m Q X ⟨st, qa, R, hwf, hsLim, hfree, hscr, hm, hQ⟩
-  have hsLim' : qa.size ≤ brSizeLimit := hsLim
-  have hfree' : 2 * qa.size + 2 ≤ st.limbs.length - st.len := hfree
-  have hscr' : 6 * qa.size + 1 ≤ st.scratch.length := hscr
-  have hanL : biLimbs qa.num ≤ qa.size := biLimbs_num_le_size qa
-  have hadL : biLimbs (qa.den : Int) ≤ qa.size := biLimbs_den_le_size qa
+  have hanL := biLimbs_num_le_size qa; have hadL := biLimbs_den_le_size qa
   dsimp only [Func.wp, br_floor, br_floor_body]
   refine br_unary_load_wp (st := st) (a := a) (qa := qa)
     (P := BiPool.At pool st ⋆ R) (by fperm hm) fun an ad hdan hdad => ?_
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hqa1 : qa.den = 1 :=
-          Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp hc)
+        have hqa1 : qa.den = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp hc)
         rw [← BigRat.floor_of_den_one hqa1] at hdan
-        exact hQ an st m hwf (PoolState.Extends.refl st) (by omega)
+        exact hQ an st m hwf (PoolState.Extends.refl st) (le_add_add_r _ _ _)
           (BigInt.Denotes.ne_zero hdan) hdan hm
     · tactic =>
         have hdenNe0 : (qa.den : Int) ≠ 0 := Int.ofNat_ne_zero.mpr (Nat.ne_of_gt qa.den_pos)
-        have h00 : ((0 : BitVec 64) = 0#64) = True := by decide
+        have h00 : ((0 : BitVec 64) = 0#64) = True := eq_true rfl
         refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
         refine ⟨st, qa.num, (qa.den : Int), 0#64, BigRat.At st a qa ⋆ R, hwf, hdan, hdad,
-          le_opLimit_of_le_size hsLim' hanL, le_opLimit_of_le_size hsLim' hadL,
-          Nat.le_trans (Nat.add_le_add (Nat.add_le_add hanL hadL) (Nat.le_refl 2))
-            (by unfold PoolState.freeLimbs; omega),
-          Nat.le_trans (Nat.add_le_add
-            (Nat.add_le_add (Nat.mul_le_mul_left 3 hanL) (Nat.mul_le_mul_left 3 hadL))
-            (Nat.le_refl 1)) (by omega),
+          le_opLimit_of_le_size hsLim hanL, le_opLimit_of_le_size hsLim hadL,
+          xy_add_le hanL hadL (Nat.le_refl 2) (Nat.le_refl 2) hfree,
+          scr_div_le hanL hadL hscr,
           by unfold optCell64; simp only [h00, ↓reduceIte, sep_emp]; fperm hm,
           fun h0 => absurd h0 hdenNe0,
           fun _ qh _ st1 m1 hwf1 hExt1 hlen1 hqhNe hqDen _ hm1 => ?_⟩
@@ -890,8 +1000,10 @@ theorem br_floor_wp (Γ : Env) (hDiv : Γ.Has "bi_divmod" biDivModSpec) :
         sym =>
           fsteps
           tactic =>
-            exact hQ qh st1 m1 hwf1 hExt1 (by omega) hqhNe hqDen
-              (by sep_frame hm1 using [brMono hExt1])
+            rw [← Nat.add_assoc] at hlen1
+            exact hQ qh st1 m1 hwf1 hExt1
+              (lin_bound_up (lin_step_1 hanL hlen1) (d_true rfl) (d_true rfl))
+              hqhNe hqDen (by sep_frame hm1 using [brMono hExt1])
 
 end
 

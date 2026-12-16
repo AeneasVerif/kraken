@@ -13,6 +13,11 @@ and `runSearch`. Builds on `LeanQbe.T.Logic.FrameCalc.Match`.
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace FC
 
@@ -21,49 +26,215 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 
 meta section
 
-@[noinline] private def withCtxMeta {α : Type} (k : MetaM α) : GrindContextM α := do
+private structure CEnv where
+  fRef   : IO.Ref FrameState
+  gtCtx  : Lean.Elab.Tactic.Grind.Context
+  gtSt   : IO.Ref Lean.Elab.Tactic.Grind.State
+  tCtx   : Elab.Term.Context
+  tSt    : IO.Ref Elab.Term.State
+  mCtx   : Meta.Context
+  mSt    : IO.Ref Meta.State
+  cCtx   : Core.Context
+  cSt    : IO.Ref Core.State
+  errRef : IO.Ref (Option Exception)
+
+private abbrev RulesM := ReaderT CEnv BaseIO
+
+@[noinline] private def withCEnv {α : Type} (k : RulesM α) : GrindContextM α :=
+  fun fRef gtCtx gtSt tCtx tSt mCtx mSt cCtx cSt => do
+    let errRef ← IO.mkRef (none : Option Exception)
+    let res ← k { fRef, gtCtx, gtSt, tCtx, tSt, mCtx, mSt, cCtx, cSt, errRef }
+    if let some ex ← errRef.get then throw ex
+    return res
+
+@[noinline] private def catchGC {α : Type} (d : α) (k : GrindContextM α) : RulesM α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    match ← (k e.fRef e.gtCtx e.gtSt e.tCtx e.tSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+
+@[noinline] private def withCtxMetaD {α : Type} (d : α) (k : MetaM α) : RulesM α :=
+  fun e => do
+    if (← e.errRef.get).isSome then return d
+    let s ← e.fRef.get
+    match ← (withLCtx s.lctx s.insts k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => e.errRef.set (some ex); return d
+
+@[noinline] private def withCtxMeta {α : Type} [Inhabited α] (k : MetaM α) : RulesM α :=
+  withCtxMetaD default k
+
+@[noinline] private def liftGC {α : Type} [Inhabited α] (k : GrindContextM α) : RulesM α :=
+  catchGC default k
+
+@[noinline] private def withCtxMetaGC {α : Type} (k : MetaM α) : GrindContextM α := do
   let s ← get
   withLCtx s.lctx s.insts k
 
-@[noinline] private def traceSearch {α : Type}
-    (header : Except Exception α → GrindContextM MessageData)
-    (k : GrindContextM α) : GrindContextM α :=
-  withTraceNode `framecalc.search header k
+@[inline] private def getFState : RulesM FrameState :=
+  fun e => e.fRef.get
 
-@[noinline] private def throwFc {α : Type} (msg : MessageData) : MetaM α :=
-  throwError msg
+@[inline] private def modifyFState (f : FrameState → FrameState) : RulesM Unit :=
+  fun e => do if (← e.errRef.get).isNone then e.fRef.modify f
+
+@[inline] private def getEnvR : RulesM Environment :=
+  fun e => return (← e.cSt.get).env
+
+@[inline] private def getOptsR : RulesM Options :=
+  fun e => return e.cCtx.options
+
+@[inline] private def getMCtxR : RulesM MetavarContext :=
+  fun e => return (← e.mSt.get).mctx
+
+@[inline] private def hasErrR : RulesM Bool :=
+  fun e => return (← e.errRef.get).isSome
+
+@[inline] private def instPure (mctx : MetavarContext) (e : Expr) : Expr :=
+  if !e.hasMVar then e else (instantiateMVarsCore mctx e).1
 
 @[noinline] private def instExpr (e : Expr) : MetaM Expr :=
   instantiateMVars e
 
-@[noinline] private def instExprs (xs : Array Expr) : MetaM (Array Expr) :=
-  xs.mapM instantiateMVars
+@[noinline] private def instExprR (e : Expr) : RulesM Expr :=
+  fun eEnv => do
+    if (← eEnv.errRef.get).isSome then return e
+    match ← (instExpr e eEnv.mCtx eEnv.mSt eEnv.cCtx eEnv.cSt).toBaseIO with
+    | .ok v => return v
+    | .error ex => eEnv.errRef.set (some ex); return e
+
+@[noinline] private def instExprsPure (mctx : MetavarContext) (xs : Array Expr) : Array Expr :=
+  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
+    | 0 => acc
+    | rem + 1 => go (i + 1) (acc.push (instPure mctx xs[i]!)) rem
+  go 0 (Array.mkEmpty xs.size) xs.size
 
 @[noinline] private def natContains (xs : Array Nat) (x : Nat) : Bool :=
-  xs.contains x
+  let rec go : Nat → Bool
+    | 0 => false
+    | i + 1 => xs[i]! == x || go i
+  go xs.size
 
 @[noinline] private def nameContains (xs : Array Name) (x : Name) : Bool :=
-  xs.contains x
+  let rec go : Nat → Bool
+    | 0 => false
+    | i + 1 => xs[i]! == x || go i
+  go xs.size
 
 @[noinline] private def allMatched (ms : Array (Option (Nat × AtomMatch))) : Bool :=
-  ms.all Option.isSome
+  let rec go : Nat → Bool
+    | 0 => true
+    | i + 1 => ms[i]!.isSome && go i
+  go ms.size
 
 @[noinline] private def exprMsgs (xs : Array Expr) : List MessageData :=
-  xs.toList.map toMessageData
+  let rec go (acc : List MessageData) : Nat → List MessageData
+    | 0 => acc
+    | i + 1 => go (toMessageData xs[i]! :: acc) i
+  go [] xs.size
 
 @[noinline] private def usedSrcIndices (ms : Array (Option (Nat × AtomMatch))) : Array Nat :=
-  ms.filterMap (·.map (·.1))
+  let rec go (i : Nat) (acc : Array Nat) : Nat → Array Nat
+    | 0 => acc
+    | rem + 1 =>
+      let acc' := match ms[i]! with | some (idx, _) => acc.push idx | none => acc
+      go (i + 1) acc' rem
+  go 0 #[] ms.size
 
 @[noinline] private def frontOrder (n idx : Nat) : Array Nat :=
-  Array.ofFn fun (p : Fin n) =>
-    if p.1 == 0 then idx else if p.1 ≤ idx then p.1 - 1 else p.1
+  let rec go (p : Nat) (acc : Array Nat) : Nat → Array Nat
+    | 0 => acc
+    | rem + 1 =>
+      let v := if p == 0 then idx else if p ≤ idx then p - 1 else p
+      go (p + 1) (acc.push v) rem
+  go 0 (Array.mkEmpty n) n
 
 @[noinline] private def spliceOrder (i k restSize : Nat) : Array Nat :=
-  Array.ofFn fun (p : Fin (i + k + (restSize - i))) =>
-    if p.1 < i then p.1 + k else if p.1 < i + k then p.1 - i else p.1
+  let n := i + k + (restSize - i)
+  let rec go (p : Nat) (acc : Array Nat) : Nat → Array Nat
+    | 0 => acc
+    | rem + 1 =>
+      let v := if p < i then p + k else if p < i + k then p - i else p
+      go (p + 1) (acc.push v) rem
+  go 0 (Array.mkEmpty n) n
+
+@[noinline] private def permuteExprs (xs : Array Expr) (order : Array Nat) : Array Expr :=
+  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
+    | 0 => acc
+    | rem + 1 => go (i + 1) (acc.push xs[order[i]!]!) rem
+  go 0 (Array.mkEmpty order.size) order.size
 
 @[noinline] private def fmtBlocked (d : MessageData) (cs : Array MessageData) : MessageData :=
   m!"{d}: blocked by {MessageData.joinSep cs.toList ", "}"
+
+@[noinline] private def throwFc {α : Type} (msg : MessageData) : MetaM α := do
+  throw (.error (← getRef) (← addMessageContext msg))
+
+@[noinline] private def throwFcR {α : Type} [Inhabited α] (msg : MessageData) : RulesM α :=
+  fun e => do
+    if (← e.errRef.get).isNone then
+      match ← (throwFc (α := Unit) msg e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+      | .ok () => pure ()
+      | .error ex => e.errRef.set (some ex)
+    return default
+
+@[noinline] private def isSearchTracingMeta : CoreM Bool :=
+  Lean.isTracingEnabledFor `framecalc.search
+
+@[noinline] private def finishSearchTraceMeta (oldTraces : PersistentArray TraceElem)
+    (msg : MessageData) : MetaM Unit := do
+  let newTraces := (← getThe Core.State).traceState.traces
+  let rec collect (i : Nat) (acc : Array MessageData) : Nat → Array MessageData
+    | 0 => acc
+    | rem + 1 => collect (i + 1) (acc.push newTraces[i]!.msg) rem
+  let children := collect 0 (Array.mkEmpty newTraces.size) newTraces.size
+  let msg ← addMessageContext msg
+  let node : TraceElem := {
+    ref := ← getRef
+    msg := .trace { cls := `framecalc.search, collapsed := true } msg children
+  }
+  modifyThe Core.State fun s =>
+    { s with traceState := { s.traceState with traces := oldTraces.push node } }
+
+@[noinline] private def traceSearch {α : Type}
+    (header : Except Exception α → RulesM MessageData)
+    (k : RulesM α) : RulesM α := fun e => do
+  if (← e.errRef.get).isSome then return ← k e
+  let enabled ← match ← (isSearchTracingMeta e.cCtx e.cSt).toBaseIO with
+    | .ok b => pure b
+    | .error ex => e.errRef.set (some ex); pure false
+  if !enabled then return ← k e
+  let oldTraces := (← e.cSt.get).traceState.traces
+  e.cSt.modify fun s => { s with traceState := { s.traceState with traces := {} } }
+  let val ← k e
+  let errSaved ← e.errRef.get
+  let res : Except Exception α := match errSaved with
+    | some ex => .error ex
+    | none => .ok val
+  e.errRef.set none
+  let msg ← header res e
+  let _ ← (finishSearchTraceMeta oldTraces msg e.mCtx e.mSt e.cCtx e.cSt).toBaseIO
+  if errSaved.isSome then e.errRef.set errSaved
+  return val
+
+@[noinline] private def tracePass2MatchMeta (t : Expr) (src : Array Expr) : MetaM Unit := do
+  if ← Lean.isTracingEnabledFor `framecalc.match then
+    let rec mapHeads (i : Nat) (acc : Array (Option Name)) : Nat → Array (Option Name)
+      | 0 => acc
+      | rem + 1 => mapHeads (i + 1) (acc.push (headName? src[i]!)) rem
+    let hs := mapHeads 0 (Array.mkEmpty src.size) src.size
+    let msg ← addMessageContext m!"pass 2 for {t}: source heads {hs}"
+    let node : TraceElem := {
+      ref := ← getRef
+      msg := .trace { cls := `framecalc.match, collapsed := true } msg #[]
+    }
+    modifyThe Core.State fun s =>
+      { s with traceState := { s.traceState with traces := s.traceState.traces.push node } }
+
+@[noinline] private def tracePass2Match (t : Expr) (src : Array Expr) : RulesM Unit :=
+  fun e => do
+    if (← e.errRef.get).isSome then return
+    let _ ← (tracePass2MatchMeta t src e.mCtx e.mSt e.cCtx e.cSt).toBaseIO
 
 @[noinline] private def mkHeapImp (memTy dom : Expr)
     (body : Expr → Expr → MetaM Expr) : MetaM Expr :=
@@ -71,112 +242,165 @@ meta section
     withLocalDeclD `h (mkApp dom m) fun hh => do
       mkLambdaFVars #[m, hh] (← body m hh)
 
-@[noinline] private def addCandStats (n : Nat) : GrindContextM Unit := do
+@[noinline] private def setCurSearch (c : Search) : RulesM Unit :=
+  modifyFState fun s => { s with cur? := some c }
+
+@[noinline] private def setSolverCallerR (c : SolverCaller) : RulesM Unit :=
+  fun e => e.fRef.modify fun s => { s with solverCaller := c }
+
+@[noinline] private def bumpAddrStat (kind : UInt8) (n : Nat) : RulesM Unit := do
   if n > 0 then
-    recordAddrStat fun st => { st with candidates := st.candidates + n }
+    liftGC (recordAddrStat fun st =>
+      if kind == 0 then { st with candidates := st.candidates + n }
+      else if kind == 1 then { st with procs := st.procs + n }
+      else { st with candidatesPruned := st.candidatesPruned + n })
+
+@[noinline] private def addCandStats (n : Nat) : RulesM Unit :=
+  bumpAddrStat 0 n
+
+@[noinline] private def saveGrindStateR : RulesM (Option Lean.Elab.Tactic.Grind.SavedState) :=
+  catchGC none (some <$> (saveState : GrindTacticM _))
+
+@[noinline] private def allRulesPure (cfg : Config) (env : Environment) : Array RuleEntry :=
+  let base := (registryExt.getState env).rules
+  let all := base ++ cfg.extra
+  let rec go (i : Nat) (acc : Array RuleEntry) : Nat → Array RuleEntry
+    | 0 => acc
+    | rem + 1 =>
+      let r := all[i]!
+      let acc' :=
+        if r.expr?.isSome || !nameContains cfg.disabled r.declName then acc.push r else acc
+      go (i + 1) acc' rem
+  go 0 (Array.mkEmpty all.size) all.size
 
 public def allRules : GrindContextM (Array RuleEntry) := do
-  let cfg := (← get).cfg
-  let base := (registryExt.getState (← getEnv)).rules
-  return (base ++ cfg.extra).filter fun r =>
-    r.expr?.isSome || !nameContains cfg.disabled r.declName
+  return allRulesPure (← get).cfg (← getEnv)
+
+private def allRulesR : RulesM (Array RuleEntry) := do
+  return allRulesPure (← getFState).cfg (← getEnvR)
+
+private def curSearchR : RulesM Search :=
+  liftGC curSearch
+
+private def getSCR : RulesM SepCtx :=
+  liftGC getSC
 
 /-- Outcome of running a rule or proc on one candidate. -/
-inductive Attempt where
+private inductive Attempt where
   | none
   | blocked (conds : Array MessageData)
   | applied
 
+private instance : Inhabited Attempt := ⟨.none⟩
+
+@[noinline] private def withRuleCaller (k : RulesM Attempt) : RulesM Attempt := do
+  let prev := (← getFState).solverCaller
+  setSolverCallerR .rule
+  let r ← k
+  setSolverCallerR prev
+  return r
+
 /-- Instantiate a rule entry (local expression or global constant) in the session's local
 context. -/
-def instRuleEntry (r : RuleEntry) (drop : Nat := 0) : GrindContextM (Expr × Array Expr × Expr) :=
+@[noinline] private def instRuleEntry (r : RuleEntry) (drop : Nat := 0) :
+    RulesM (Expr × Array Expr × Expr) :=
   match r.expr? with
   | some e => withCtxMeta (instRuleExprMeta e drop)
   | none => withCtxMeta (instRuleMeta r.declName drop)
 
+@[noinline] private def precheckMatchRuleMeta (atom pat : Expr) :
+    MetaM (Option (Expr × Array Expr × Array Expr × FunInfo)) := do
+  let fa := atom.getAppFn
+  let fp := pat.getAppFn
+  unless fa.isConst && fp.isConst && fa.constName! == fp.constName! do return none
+  let aa := atom.getAppArgs
+  let pa := pat.getAppArgs
+  unless aa.size == pa.size do return none
+  unless ← isDefEq fa fp do return none
+  let mctx ← getMCtx
+  let rec preCheck (i : Nat) : Nat → Bool
+    | 0 => true
+    | rem + 1 =>
+      let a := instPure mctx aa[i]!
+      let b := instPure mctx pa[i]!
+      if !a.hasExprMVar && !b.hasExprMVar && (distinctLits a b || distinctAffine a b) then false
+      else preCheck (i + 1) rem
+  unless preCheck 0 aa.size do return none
+  return some (fa, aa, pa, ← getFunInfoNArgs fa aa.size)
+
+@[noinline] private def stepCongrFun (pf : Pf) (a : Expr) : MetaM Pf :=
+  match pf with
+  | some h => some <$> mkCongrFun h a
+  | none => pure none
+
+@[noinline] private def stepRuleArgMeta (a0 b0 : Expr) (dep : Bool) (pf : Pf) :
+    MetaM (Option (Expr × Pf) ⊕ (Expr × Expr)) := do
+  let a ← instExpr a0
+  let b ← instExpr b0
+  if a == b then
+    return .inl (some (a, ← stepCongrFun pf a))
+  if a.hasExprMVar || b.hasExprMVar || dep || (← isProof a) || (← isType a) then
+    unless ← withReducible (isDefEq b a) do return .inl none
+    let a' ← instExpr a
+    return .inl (some (a', ← stepCongrFun pf a'))
+  return .inr (a, b)
+
 /-- Match rule pattern `pat` against `atom` at reducible transparency; for local rules (`isLocal`),
 fall back to E-graph matching when concrete arguments differ only up to equalities in context.
 Returns `some pf` where `pf : Pf` proves `atom = pat` (or `none` if no match). -/
-partial def matchRuleAtom (atom pat : Expr) (isLocal : Bool) : GrindContextM (Option Pf) := do
+@[noinline] private def matchRuleAtom (atom pat : Expr) (isLocal : Bool) : RulesM (Option Pf) := do
   if ← withCtxMeta (withReducible (isDefEq pat atom)) then
     return some none
   unless isLocal do return none
-  let atom ← instExpr atom
-  let pat ← instExpr pat
+  let atom ← instExprR atom
+  let pat ← instExprR pat
   if !atom.hasExprMVar then
-    match ← matchAtom atom pat with
+    match ← catchGC (.error ⟨atom, pat, m!""⟩) (matchAtom atom pat) with
     | .ok am => return some am.pf
     | .error _ => return none
   else if !pat.hasExprMVar then
-    match ← matchAtom pat atom with
+    match ← catchGC (.error ⟨pat, atom, m!""⟩) (matchAtom pat atom) with
     | .ok am => return some (← withCtxMeta (pSymm am.pf))
     | .error _ => return none
   else
-    let pre? ← withCtxMeta do
-      let fa := atom.getAppFn
-      let fp := pat.getAppFn
-      unless fa.isConst && fp.isConst && fa.constName! == fp.constName! do return none
-      let aa := atom.getAppArgs
-      let pa := pat.getAppArgs
-      unless aa.size == pa.size do return none
-      unless ← isDefEq fa fp do return none
-      let rec preCheck (i : Nat) : MetaM Bool := do
-        if i ≥ aa.size then return true
-        let a ← instantiateMVars aa[i]!
-        let b ← instantiateMVars pa[i]!
-        if !a.hasExprMVar && !b.hasExprMVar && (distinctLits a b || distinctAffine a b) then
-          return false
-        preCheck (i + 1)
-      unless ← preCheck 0 do return none
-      return some (fa, aa, pa, ← getFunInfoNArgs fa aa.size)
-    let some (fa, aa, pa, info) := pre? | return none
-    let rec matchArgs (i : Nat) (lhs : Expr) (pf : Pf) : GrindContextM (Option Pf) := do
-      if i ≥ aa.size then return some pf
-      let dep := (info.paramInfo[i]?.map (·.hasFwdDeps)).getD true
-      let step ← withCtxMeta do
-        let a ← instantiateMVars aa[i]!
-        let b ← instantiateMVars pa[i]!
-        if a == b then
-          return Sum.inl (some (a, ← pf.mapM (mkCongrFun · a)))
-        if a.hasExprMVar || b.hasExprMVar || dep || (← isProof a) || (← isType a) then
-          unless ← withReducible (isDefEq b a) do return Sum.inl none
-          let a' ← instantiateMVars a
-          return Sum.inl (some (a', ← pf.mapM (mkCongrFun · a')))
-        return Sum.inr (a, b)
-      match step with
-      | .inl none => return none
-      | .inl (some (a', pf')) => matchArgs (i + 1) (mkApp lhs a') pf'
-      | .inr (a, b) =>
-        let pf'? ← match ← proveArgEq? a b true with
-          | some none => withCtxMeta do pure (some (← pf.mapM (mkCongrFun · a)))
-          | some (some h) => withCtxMeta do
-            return some (some (← mkCongr (← pGet pf lhs) h))
-          | none => pure none
-        let some pf' := pf'? | return none
-        matchArgs (i + 1) (mkApp lhs (← instExpr a)) pf'
-    let r ← commitWhenSomeF? (matchArgs 0 fa none)
+    let some (fa, aa, pa, info) ← withCtxMeta (precheckMatchRuleMeta atom pat) | return none
+    let rec matchArgs (i : Nat) (lhs : Expr) (pf : Pf) : Nat → RulesM (Option Pf)
+      | 0 => return some pf
+      | rem + 1 => do
+        let dep := (info.paramInfo[i]?.map (·.hasFwdDeps)).getD true
+        match ← withCtxMetaD (.inl none) (stepRuleArgMeta aa[i]! pa[i]! dep pf) with
+        | .inl none => return none
+        | .inl (some (a', pf')) => matchArgs (i + 1) (mkApp lhs a') pf' rem
+        | .inr (a, b) =>
+          let pf'? ← match ← catchGC none (proveArgEq? a b true) with
+            | some none => withCtxMeta (some <$> stepCongrFun pf a)
+            | some (some h) => withCtxMeta do
+              return some (some (← mkCongr (← pGet pf lhs) h))
+            | none => pure none
+          let some pf' := pf'? | return none
+          matchArgs (i + 1) (mkApp lhs (← instExprR a)) pf' rem
+    let r ← catchGC none (commitWhenSomeF? (withCEnv (matchArgs 0 fa none aa.size)))
     if let some pf := r then
-      withCtx (checkEq "matchRuleAtom" pf (← instExpr atom) (← instExpr pat))
+      let mctx ← getMCtxR
+      liftGC (withCtx (checkEq "matchRuleAtom" pf (instPure mctx atom) (instPure mctx pat)))
     return r
 
 /-- Instantiate equation rule entry `r`, unify its LHS with `atom` at reducible transparency
 (falling back to E-graph matching for local rules), and discharge its hypotheses. Returns `none`
 if it does not match, or `.error` if blocked. -/
-def matchEqnRuleEntry (r : RuleEntry) (atom : Expr) (unknowns := false) :
-    GrindContextM (Except (Array MessageData) (Option (Expr × Expr))) := do
+@[noinline] private def matchEqnRuleEntry (r : RuleEntry) (atom : Expr) (unknowns := false) :
+    RulesM (Except (Array MessageData) (Option (Expr × Expr))) := do
   let (pf, xs, body) ← instRuleEntry r
   let some (_, lhs, rhs) := body.eq? | return .ok none
-  -- rule heads match at reducible transparency: unfolding a predicate's body (`cell` into
-  -- `Int.toBytes …`) to compare it is exponential and never what a rule means
   let some atomEqLhs ← matchRuleAtom atom lhs r.expr?.isSome | return .ok none
-  let blocked ← dischargeRuleHyps xs (unknowns := unknowns)
+  let blocked ← liftGC (dischargeRuleHyps xs (unknowns := unknowns))
   unless blocked.isEmpty do return .error blocked
   let (rhs', pf') ← withCtxMeta do
-    let pf ← instantiateMVars pf
+    let pf ← instExpr pf
     let pf' ← match atomEqLhs with
-      | some h => mkEqTrans (← instantiateMVars h) pf
+      | some h => mkEqTrans (← instExpr h) pf
       | none => pure pf
-    return (← instantiateMVars rhs, pf')
+    return (← instExpr rhs, pf')
   return .ok (some (rhs', pf'))
 
 end
@@ -196,7 +420,8 @@ inductive ProcResult where
   | blocked (conds : Array MessageData)
   /-- `eq : src = rhs` with `rhs` a `⋆`-tree; `fold` undoes the step for repack -/
   | rewrite (rhs eq : Expr) (describe : MessageData) (fold : Fold)
-  deriving Inhabited
+
+instance instInhabitedProcResult : Inhabited ProcResult := ⟨.noProgress⟩
 
 abbrev FrameProc := ProcInput → GrindContextM ProcResult
 
@@ -210,7 +435,8 @@ inductive TProcResult where
   | noProgress
   /-- replace the target atom by the `⋆`-tree `P`, with `imp : ∀ m, P m → tgt m` -/
   | split (P imp : Expr) (describe : MessageData)
-  deriving Inhabited
+
+instance instInhabitedTProcResult : Inhabited TProcResult := ⟨.noProgress⟩
 
 /-- A target procedure (`@[frametproc head]`): expands an unmatched target atom with the given
 head, e.g. merging adjacent source pieces into one target buffer. -/
@@ -246,248 +472,300 @@ meta section
 
 /-! ## Source and target transformations -/
 
+@[noinline] private def rewriteSrcMeta (sc : SepCtx) (L : Array Expr) (i : Nat) (eq rhs : Expr) :
+    MetaM (Array Expr × Pf) := do
+  let L1 := L.set! i rhs
+  let hs := (Array.replicate L.size (none : Pf)).set! i (some eq)
+  let h1 ← sc.atomsCongr L L1 hs
+  let (L2, h2) ← sc.toCanon (sc.canon L1)
+  return (L2, ← pTrans h1 h2)
+
 /-- Replace source atom `i` by the atoms of `rhs`, given `eq : src[i] = rhs`. -/
-def rewriteSrcAt (i : Nat) (eq : Expr) (rhs : Expr) : GrindContextM (Nat × Nat) := do
-  let sc ← getSC
-  let rhs ← instExpr rhs
-  let c ← curSearch
+@[noinline] private def rewriteSrcAt (i : Nat) (eq : Expr) (rhs : Expr) : RulesM (Nat × Nat) := do
+  let sc ← getSCR
+  let rhs ← instExprR rhs
+  let c ← curSearchR
   let L := c.src
-  let (L2, h) ← withCtxMeta do
-    let L1 := L.set! i rhs
-    let hs := (Array.replicate L.size (none : Pf)).set! i (some eq)
-    let h1 ← sc.atomsCongr L L1 hs
-    let (L2, h2) ← sc.toCanon (sc.canon L1)
-    return (L2, ← pTrans h1 h2)
-  withCtx (checkEq "rewriteSrcAt" h (sc.canon L) (sc.canon L2))
+  let (L2, h) ← withCtxMeta (rewriteSrcMeta sc L i eq rhs)
+  liftGC (withCtx (checkEq "rewriteSrcAt" h (sc.canon L) (sc.canon L2)))
   let pf ← withCtxMeta (castHeap c.srcPf h c.mem)
   let k := L2.size - (L.size - 1)
-  modify fun s => { s with cur? := some { c with src := L2, srcPf := pf } }
+  setCurSearch { c with src := L2, srcPf := pf }
   return (i, k)
+
+@[noinline] private def forwardSrcHeadMeta (sc : SepCtx) (c : Search) (i : Nat) (hf : Expr) :
+    MetaM (Expr × Expr × Array Expr) := do
+  let L := c.src
+  let hperm ← sc.permute L (frontOrder L.size i)
+  let pf0 ← castHeap c.srcPf hperm c.mem
+  let rest := L.eraseIdx! i
+  let hfTy ← whnfR (← inferType (mkApp hf c.mem))
+  let .forallE _ _ concl _ := hfTy | throwFc m!"framecalc: bad forward proof"
+  if rest.isEmpty then
+    return (mkApp2 hf c.mem pf0, concl, rest)
+  let pf ← if concl.isAppOfArity ``Exists 2 then
+      let withPure := match concl.appArg! with
+        | .lam _ _ b _ => b.isAppOfArity ``And 2
+        | _ => false
+      mkAppM (if withPure then ``LeanQbe.T.FC.sep_ex_l else ``LeanQbe.T.FC.sep_ex_l') #[hf, pf0]
+    else mkAppM ``LeanQbe.T.FC.sep_imp_l #[hf, pf0]
+  return (pf, concl, rest)
+
+@[noinline] private def forwardSrcTailMeta (sc : SepCtx) (mem pf : Expr) (i restSize : Nat) :
+    MetaM (Array Expr × Expr × Nat) := do
+  let pfTy ← instExpr (← inferType pf)
+  unless pfTy.isApp && (pfTy.appArg! == mem || (← isDefEq pfTy.appArg! mem)) do
+    throwFc m!"framecalc: forward rule conclusion{indentExpr pfTy}\n\
+      is not a heap predicate on{indentExpr mem}"
+  let (L2, h2) ← sc.toCanon pfTy.appFn!
+  let pf' ← castHeap pf h2 mem
+  let k := L2.size - restSize
+  let order := spliceOrder i k restSize
+  let h3 ← sc.permute L2 order
+  return (permuteExprs L2 order, ← castHeap pf' h3 mem, k)
 
 /-- Apply `hf : ∀ m, src[i] m → …` to source atom `i`, frame-preserving. -/
-def forwardSrcAt (i : Nat) (hf : Expr) (origin : MessageData) : GrindContextM (Nat × Nat) := do
-  let sc ← getSC
-  let c ← curSearch
-  let (pf, newHead, rest) ← withCtxMeta do
-    let L := c.src
-    let hperm ← sc.permute L (frontOrder L.size i)
-    let pf0 ← castHeap c.srcPf hperm c.mem
-    let rest := L.eraseIdx! i
-    let hfTy ← whnfR (← inferType (mkApp hf c.mem))
-    let .forallE _ _ concl _ := hfTy | throwFc m!"framecalc: bad forward proof"
-    if rest.isEmpty then
-      return (mkApp2 hf c.mem pf0, concl, rest)
-    else
-      let pf ← if concl.isAppOfArity ``Exists 2 then
-          let withPure := match concl.appArg! with
-            | .lam _ _ b _ => b.isAppOfArity ``And 2
-            | _ => false
-          mkAppM (if withPure then ``LeanQbe.T.FC.sep_ex_l else ``LeanQbe.T.FC.sep_ex_l') #[hf, pf0]
-        else mkAppM ``LeanQbe.T.FC.sep_imp_l #[hf, pf0]
-      return (pf, concl, rest)
-  -- open an existential if the conclusion has one
-  let mut pf := pf
-  if newHead.isAppOfArity ``Exists 2 then
-    let name? := match newHead.appArg! with
-      | .lam n .. => some n
-      | _ => none
-    let (_, hx) ← openExists pf origin name?
-    let hxTy ← withCtxMeta do instantiateMVars (← inferType hx)
-    if hxTy.isAppOfArity ``And 2 then
-      let pureP := hxTy.appFn!.appArg!
-      let (pl, pr) ← withCtxMeta do pure (← mkAppM ``And.left #[hx], ← mkAppM ``And.right #[hx])
-      addFact pureP pl
-      pf := pr
-    else
-      pf := hx
-  let c ← curSearch
-  let (L3, pf'', k) ← withCtxMeta do
-    let pfTy ← instantiateMVars (← inferType pf)
-    unless pfTy.isApp && (pfTy.appArg! == c.mem || (← isDefEq pfTy.appArg! c.mem)) do
-      throwFc m!"framecalc: forward rule conclusion{indentExpr pfTy}\n\
-        is not a heap predicate on{indentExpr c.mem}"
-    let pred := pfTy.appFn!
-    let (L2, h2) ← sc.toCanon pred
-    let pf' ← castHeap pf h2 c.mem
-    -- move the new atoms back to position `i`
-    let k := L2.size - rest.size
-    let order := spliceOrder i k rest.size
-    let h3 ← sc.permute L2 order
-    let L3 := order.map (L2[·]!)
-    return (L3, ← castHeap pf' h3 c.mem, k)
-  modify fun s => { s with cur? := some { c with src := L3, srcPf := pf'' } }
+@[noinline] private def forwardSrcAt (i : Nat) (hf : Expr) (origin : MessageData) :
+    RulesM (Nat × Nat) := do
+  let sc ← getSCR
+  let c ← curSearchR
+  let (pf0, newHead, rest) ← withCtxMeta (forwardSrcHeadMeta sc c i hf)
+  let pf ← if newHead.isAppOfArity ``Exists 2 then do
+      let name? := match newHead.appArg! with
+        | .lam n .. => some n
+        | _ => none
+      let (_, hx) ← liftGC (openExists pf0 origin name?)
+      let hxTy ← withCtxMeta do instExpr (← inferType hx)
+      if hxTy.isAppOfArity ``And 2 then
+        let pureP := hxTy.appFn!.appArg!
+        let (pl, pr) ← withCtxMeta do pure (← mkAppM ``And.left #[hx], ← mkAppM ``And.right #[hx])
+        liftGC (addFact pureP pl)
+        pure pr
+      else pure hx
+    else pure pf0
+  let c ← curSearchR
+  let (L3, pf'', k) ← withCtxMeta (forwardSrcTailMeta sc c.mem pf i rest.size)
+  setCurSearch { c with src := L3, srcPf := pf'' }
   return (i, k)
 
+@[noinline] private def rewriteTgtMeta (sc : SepCtx) (c : Search) (j : Nat) (P imp : Expr) :
+    MetaM (Array Expr × Expr) := do
+  let T := instExprsPure (← getMCtx) c.tgt
+  let hperm ← sc.permute T (frontOrder T.size j)
+  let others := T.eraseIdx! j
+  let (Pf, hp) ← sc.toCanon P
+  let T' := Pf ++ others
+  let newImp ← withLocalDeclD `h (mkApp (sc.canon T') c.mem) fun hh => do
+    let pfFront ← if others.isEmpty then do
+        let hP ← castHeap hh (← pSymm hp) c.mem
+        pure (mkApp2 imp c.mem hP)
+      else do
+        let hsplit ← pSymm (← sc.appendCanon Pf others)
+        let h1 ← castHeap hh hsplit c.mem
+        let hcong ← sc.congrSep (sc.canon Pf) (sc.canon others) (← pSymm hp) none
+        let h2 ← castHeap h1 hcong c.mem
+        mkAppM ``LeanQbe.T.FC.sep_imp_l #[imp, h2]
+    let pfT ← castHeap pfFront (← pSymm hperm) c.mem
+    mkLambdaFVars #[hh] pfT
+  return (T', newImp)
+
 /-- Replace target atom `j` by the tree `P`, given `imp : ∀ m, P m → tgt[j] m`. -/
-def rewriteTgtAt (j : Nat) (P imp : Expr) : GrindContextM Unit := do
-  let sc ← getSC
-  let c ← curSearch
-  let (T', newImp) ← withCtxMeta do
-    let T ← instExprs c.tgt
-    let hperm ← sc.permute T (frontOrder T.size j)
-    let others := T.eraseIdx! j
-    let (Pf, hp) ← sc.toCanon P
-    let T' := Pf ++ others
-    let newImp ← withLocalDeclD `h (mkApp (sc.canon T') c.mem) fun hh => do
-      let pfFront ← if others.isEmpty then do
-          let hP ← castHeap hh (← pSymm hp) c.mem
-          pure (mkApp2 imp c.mem hP)
-        else do
-          let hsplit ← pSymm (← sc.appendCanon Pf others)
-          let h1 ← castHeap hh hsplit c.mem
-          let hcong ← sc.congrSep (sc.canon Pf) (sc.canon others) (← pSymm hp) none
-          let h2 ← castHeap h1 hcong c.mem
-          mkAppM ``LeanQbe.T.FC.sep_imp_l #[imp, h2]
-      let pfT ← castHeap pfFront (← pSymm hperm) c.mem
-      mkLambdaFVars #[hh] pfT
-    return (T', newImp)
-  modify fun s => { s with cur? := some { c with tgt := T', tgtImps := c.tgtImps.push newImp } }
+@[noinline] private def rewriteTgtAt (j : Nat) (P imp : Expr) : RulesM Unit := do
+  let sc ← getSCR
+  let c ← curSearchR
+  let (T', newImp) ← withCtxMeta (rewriteTgtMeta sc c j P imp)
+  setCurSearch { c with tgt := T', tgtImps := c.tgtImps.push newImp }
 
 /-- Replace target atom `j` by `rhs` using `eq : tgt[j] = rhs`. -/
-def rewriteTgtEqn (j : Nat) (rhs eq : Expr) : GrindContextM Unit := do
-  let sc ← getSC
+@[noinline] private def rewriteTgtEqn (j : Nat) (rhs eq : Expr) : RulesM Unit := do
+  let sc ← getSCR
   let imp ← withCtxMeta <| mkHeapImp sc.memTy rhs fun m hh => do
     castHeap hh (some (← mkEqSymm eq)) m
   rewriteTgtAt j rhs imp
 
 /-! ## Step recording -/
 
-def pushStep (st : Step) : GrindContextM Unit :=
-  modify fun s => { s with cur? := s.cur?.map fun c => { c with steps := c.steps.push st } }
+@[noinline] private def pushStep (st : Step) : RulesM Unit := do
+  if let some c := (← getFState).cur? then
+    setCurSearch { c with steps := c.steps.push st }
 
 /-- Replace source atom `i` by `rhs` using `eq : src[i] = rhs`, recording a repack step
 via `positionalEqReplay` (in-place `atomsCongr` when `k == 1`, `positionalReplay` otherwise). -/
-def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr) (describe : MessageData)
-    (expr? : Option Expr := none) : GrindContextM Nat := do
-  let sc ← getSC
+@[noinline] private def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr)
+    (describe : MessageData) (expr? : Option Expr := none) : RulesM Nat := do
+  let sc ← getSCR
   let (p, k) ← rewriteSrcAt i eq rhs
   pushStep { describe, replay := some (positionalEqReplay sc p k declName expr?) }
   return k
 
 /-! ## Pass 0: `norm` rewrites on atoms -/
 
+private def allMVarsAssignedPure (mctx : MetavarContext) (xs : Array Expr) : Bool :=
+  let rec go : Nat → Bool
+    | 0 => true
+    | i + 1 =>
+      let id := xs[i]!.mvarId!
+      ((mctx.getExprAssignmentCore? id).isSome || (mctx.getDelayedMVarAssignmentCore? id).isSome) &&
+        go i
+  go xs.size
+
+@[noinline] private def tryNormRuleMeta (r : RuleEntry) (e : Expr) :
+    MetaM (Option (RuleEntry × Expr × Expr)) :=
+  withNewMCtxDepth do
+    let (pf, xs, body) ← match r.expr? with
+      | some ex => instRuleExprMeta ex
+      | none => instRuleMeta r.declName
+    let some (_, lhs, rhs) := body.eq? | return none
+    unless ← withReducible (isDefEq lhs e) do return none
+    let mctx ← getMCtx
+    unless allMVarsAssignedPure mctx xs do return none
+    return some (r, instPure mctx rhs, instPure mctx pf)
+
+@[noinline] private def normOneAtomMeta (rules : Array RuleEntry) (e0 : Expr) :
+    MetaM (Option (RuleEntry × Expr × Expr)) := do
+  let e ← instExpr e0
+  let some eh := headName? e | return none
+  let rec loop (idx : Nat) : Nat → MetaM (Option (RuleEntry × Expr × Expr))
+    | 0 => return none
+    | rem + 1 => do
+      let r := rules[idx]!
+      if r.lhsHead != eh then return ← loop (idx + 1) rem
+      match ← tryNormRuleMeta r e with
+      | some res => return some res
+      | none => loop (idx + 1) rem
+  loop 0 rules.size
+
 /-- Normalise one atom `e` by the first matching `@[framecalc norm]` rule (`withReducible`
 unification on the LHS). Norm rules do not chain: at most one rule is applied per atom. -/
 public def normOneAtom (rules : Array RuleEntry) (e : Expr) :
-    GrindContextM (Option (RuleEntry × Expr × Expr)) := withCtxMeta do
-  let e ← instantiateMVars e
-  let some eh := headName? e | return none
-  let rec loop (idx : Nat) : MetaM (Option (RuleEntry × Expr × Expr)) := do
-    if idx ≥ rules.size then return none
-    let r := rules[idx]!
-    if r.lhsHead != eh then return ← loop (idx + 1)
-    let res? ← withNewMCtxDepth do
-      let (pf, xs, body) ← match r.expr? with
-        | some ex => instRuleExprMeta ex
-        | none => instRuleMeta r.declName
-      let some (_, lhs, rhs) := body.eq? | return none
-      unless ← withReducible (isDefEq lhs e) do return none
-      unless ← xs.allM (·.mvarId!.isAssigned) do return none
-      return some (r, ← instantiateMVars rhs, ← instantiateMVars pf)
-    if res?.isSome then return res?
-    loop (idx + 1)
-  loop 0
+    GrindContextM (Option (RuleEntry × Expr × Expr)) :=
+  withCtxMetaGC (normOneAtomMeta rules e)
+
+private def filterNormRules (rules : Array RuleEntry) : Array RuleEntry :=
+  let rec go (i : Nat) (acc : Array RuleEntry) : Nat → Array RuleEntry
+    | 0 => acc
+    | rem + 1 =>
+      let r := rules[i]!
+      go (i + 1) (if r.kind == .norm then acc.push r else acc) rem
+  go 0 #[] rules.size
 
 /-- Normalise every source atom (recording repack steps) and every target atom. -/
-partial def pass0 : GrindContextM Unit :=
+@[noinline] private def pass0 : RulesM Unit :=
   traceSearch
     (fun _ => do
-      let n := ((← get).cur?.map (·.steps.size)).getD 0
+      let n := ((← getFState).cur?.map (·.steps.size)).getD 0
       return m!"pass 0: {n} step(s)")
     do
-      let normRules := (← allRules).filter (·.kind == .norm)
+      let normRules := filterNormRules (← allRulesR)
       if normRules.isEmpty then return
-      let rec normSrc (i : Nat) : GrindContextM Unit := do
-        let src := (← curSearch).src
-        if i ≥ src.size then return
-        let a := src[i]!
-        if let some (r, rhs, eq) ← normOneAtom normRules a then
-          let k ← rewriteSrcEqn r.declName i rhs eq m!"norm {a} ↦ {rhs}" r.expr?
-          normSrc (i + k)
-        else
-          normSrc (i + 1)
-      let rec normTgt (j : Nat) : GrindContextM Unit := do
-        let c ← curSearch
-        let nT := if c.hasFrame then c.tgt.size - 1 else c.tgt.size
-        if j ≥ nT then return
-        let t ← instExpr c.tgt[j]!
-        if let some (_, rhs, eq) ← normOneAtom normRules t then
-          let oldSize := c.tgt.size
-          rewriteTgtEqn j rhs eq
-          let k := (← curSearch).tgt.size - (oldSize - 1)
-          normTgt (j + k)
-        else
-          normTgt (j + 1)
-      normSrc 0
-      normTgt 0
+      let c0 ← curSearchR
+      let rec normSrc (i : Nat) : Nat → RulesM Unit
+        | 0 => return
+        | rem + 1 => do
+          let src := (← curSearchR).src
+          if i ≥ src.size then return
+          let a := src[i]!
+          if let some (r, rhs, eq) ← withCtxMeta (normOneAtomMeta normRules a) then
+            let k ← rewriteSrcEqn r.declName i rhs eq m!"norm {a} ↦ {rhs}" r.expr?
+            normSrc (i + k) rem
+          else
+            normSrc (i + 1) rem
+      let rec normTgt (j : Nat) : Nat → RulesM Unit
+        | 0 => return
+        | rem + 1 => do
+          let c ← curSearchR
+          let nT := if c.hasFrame then c.tgt.size - 1 else c.tgt.size
+          if j ≥ nT then return
+          let t ← instExprR c.tgt[j]!
+          if let some (_, rhs, eq) ← withCtxMeta (normOneAtomMeta normRules t) then
+            let oldSize := c.tgt.size
+            rewriteTgtEqn j rhs eq
+            let k := (← curSearchR).tgt.size - (oldSize - 1)
+            normTgt (j + k) rem
+          else
+            normTgt (j + 1) rem
+      normSrc 0 c0.src.size
+      let nT0 := if c0.hasFrame then c0.tgt.size - 1 else c0.tgt.size
+      normTgt 0 nT0
 
 /-! ## Pass 2: forward rules and procs on source atoms -/
 
 /-- Run `k`; keep its effects only when it applied. -/
-def attempt (k : GrindContextM Attempt) : GrindContextM Attempt := do
-  let s ← get
-  let b : Lean.Elab.Tactic.Grind.SavedState ← (saveState : GrindTacticM _)
-  let r ← try k catch e => pure (.blocked #[e.toMessageData])
+@[noinline] private def attempt (k : RulesM Attempt) : RulesM Attempt := fun e => do
+  if (← e.errRef.get).isSome then return .none
+  let s ← e.fRef.get
+  let some b ← saveGrindStateR e | return .none
+  let r0 ← k e
+  let r ← match ← e.errRef.get with
+    | some ex =>
+      e.errRef.set none
+      pure (.blocked #[ex.toMessageData])
+    | none => pure r0
   match r with
   | .applied =>
-    -- a step back to atom lists seen before (rules undoing each other) is not progress
-    let some c := (← get).cur? | return r
-    let fp := hash (← instExprs c.src, ← instExprs c.tgt)
+    let some c := (← e.fRef.get).cur? | return r
+    let mctx := (← e.mSt.get).mctx
+    let fp := hash (instExprsPure mctx c.src, instExprsPure mctx c.tgt)
     if c.seen.contains fp then
-      rollbackTo s b
+      liftGC (rollbackTo s b) e
       return .none
-    modify fun st => { st with cur? := some { c with seen := c.seen.push fp } }
+    setCurSearch { c with seen := c.seen.push fp } e
     return r
   | _ =>
-    rollbackTo s b
+    liftGC (rollbackTo s b) e
     return r
 
 /-- `@[framecalc]` equation on source atom `i`. -/
-def applySrcEqn (r : RuleEntry) (i : Nat) : GrindContextM Attempt := withSolverCaller .rule do
-  let c ← curSearch
-  let s := c.src[i]!
-  match ← matchEqnRuleEntry r s with
-  | .error blocked => return .blocked blocked
-  | .ok none => return .none
-  | .ok (some (rhs, eq)) =>
-    if rhs.hasExprMVar then
-      return .blocked #[m!"{r.declName}: right-hand side not determined{indentExpr rhs}"]
-    discard <| rewriteSrcEqn r.declName i rhs eq m!"unfold {s} by {r.declName}" r.expr?
-    return .applied
+@[noinline] private def applySrcEqn (r : RuleEntry) (i : Nat) : RulesM Attempt :=
+  withRuleCaller do
+    let c ← curSearchR
+    let s := c.src[i]!
+    match ← matchEqnRuleEntry r s with
+    | .error blocked => return .blocked blocked
+    | .ok none => return .none
+    | .ok (some (rhs, eq)) =>
+      if rhs.hasExprMVar then
+        return .blocked #[m!"{r.declName}: right-hand side not determined{indentExpr rhs}"]
+      discard <| rewriteSrcEqn r.declName i rhs eq m!"unfold {s} by {r.declName}" r.expr?
+      return .applied
+
+@[noinline] private def buildFwdProofMeta (sc : SepCtx) (pf s : Expr) (sEqH : Pf) :
+    MetaM Expr := do
+  let hf ← instExpr pf
+  match sEqH with
+  | none => pure hf
+  | some eq =>
+    let eq ← instExpr eq
+    let s ← instExpr s
+    mkHeapImp sc.memTy s fun m hh => do
+      return mkApp2 hf m (← castHeap hh (some eq) m)
 
 /-- `@[framecalc →]` rule on source atom `i`. -/
-def applySrcFwd (r : RuleEntry) (i : Nat) : GrindContextM Attempt := withSolverCaller .rule do
-  let sc ← getSC
-  let c ← curSearch
-  let s := c.src[i]!
-  let (pf, xs, body) ← instRuleEntry r 2
-  let .forallE _ _ (.forallE _ prem _ _) _ := body | return .none
-  let H := prem.appFn!
-  if H.hasLooseBVars then return .none
-  let some sEqH ← matchRuleAtom s H r.expr?.isSome | return .none
-  let blocked ← dischargeRuleHyps xs
-  unless blocked.isEmpty do return .blocked blocked
-  let hf ← withCtxMeta do
-    let hf ← instantiateMVars pf
-    match sEqH with
-    | none => pure hf
-    | some eq =>
-      let eq ← instantiateMVars eq
-      let s ← instantiateMVars s
-      mkHeapImp sc.memTy s fun m hh => do
-        return mkApp2 hf m (← castHeap hh (some eq) m)
-  let (p, k) ← forwardSrcAt i hf m!"{r.declName}"
-  let replay := r.repack?.map fun thm => positionalReplay sc p k (ruleFold sc thm false)
-  pushStep { describe := m!"forward {s} by {r.declName}", replay }
-  return .applied
+@[noinline] private def applySrcFwd (r : RuleEntry) (i : Nat) : RulesM Attempt :=
+  withRuleCaller do
+    let sc ← getSCR
+    let c ← curSearchR
+    let s := c.src[i]!
+    let (pf, xs, body) ← instRuleEntry r 2
+    let .forallE _ _ (.forallE _ prem _ _) _ := body | return .none
+    let H := prem.appFn!
+    if H.hasLooseBVars then return .none
+    let some sEqH ← matchRuleAtom s H r.expr?.isSome | return .none
+    let blocked ← liftGC (dischargeRuleHyps xs)
+    unless blocked.isEmpty do return .blocked blocked
+    let hf ← withCtxMeta (buildFwdProofMeta sc pf s sEqH)
+    let (p, k) ← forwardSrcAt i hf m!"{r.declName}"
+    let replay := r.repack?.map fun thm => positionalReplay sc p k (ruleFold sc thm false)
+    pushStep { describe := m!"forward {s} by {r.declName}", replay }
+    return .applied
 
 /-- A registered proc on source atom `i`. -/
-def applyProc (f : FrameProc) (i : Nat) (t : Expr) : GrindContextM Attempt := do
-  recordAddrStat fun st => { st with procs := st.procs + 1 }
-  let sc ← getSC
-  let c ← curSearch
+@[noinline] private def applyProc (f : FrameProc) (i : Nat) (t : Expr) : RulesM Attempt := do
+  bumpAddrStat 1 1
+  let sc ← getSCR
+  let c ← curSearchR
   let s := c.src[i]!
-  match ← withCtx (f { src := s, tgt := t, mem := c.mem }) with
+  match ← liftGC (withCtx (f { src := s, tgt := t, mem := c.mem })) with
   | .noProgress => return .none
   | .blocked cs => return .blocked cs
   | .rewrite rhs eq d fold =>
@@ -495,388 +773,464 @@ def applyProc (f : FrameProc) (i : Nat) (t : Expr) : GrindContextM Attempt := do
     pushStep { describe := d, replay := some (positionalReplay sc p k fold) }
     return .applied
 
-def pruneCheckCand (d : MessageData) (t : Expr) (k : GrindContextM Attempt) :
-    GrindContextM Unit := do
-  let st0 ← get
-  let b0 : Lean.Elab.Tactic.Grind.SavedState ← (saveState : GrindTacticM _)
-  let r ← attempt k
-  rollbackTo st0 b0
-  if let .applied := r then
-    recordFalsePrune m!"pass2 pruned {d} for {t} but it applied"
+private inductive Pass2Cand where
+  | proc (f : FrameProc) (i : Nat) (t : Expr) (d : MessageData)
+  | eqn (r : RuleEntry) (i : Nat) (d : MessageData)
+  | fwd (r : RuleEntry) (i : Nat) (d : MessageData)
 
-def passTraceHeader (label : String) :
-    Except Exception (Bool × Array MessageData) → GrindContextM MessageData
+private def Pass2Cand.describe : Pass2Cand → MessageData
+  | .proc _ _ _ d | .eqn _ _ d | .fwd _ _ d => d
+
+@[noinline] private def Pass2Cand.run : Pass2Cand → RulesM Attempt
+  | .proc f i t _ => applyProc f i t
+  | .eqn r i _ => applySrcEqn r i
+  | .fwd r i _ => applySrcFwd r i
+
+@[noinline] private def pruneCheckCand (c : Pass2Cand) (t : Expr) : RulesM Unit := do
+  let st0 ← getFState
+  let some b0 ← saveGrindStateR | return
+  let r ← attempt c.run
+  liftGC (rollbackTo st0 b0)
+  if let .applied := r then
+    liftGC (recordFalsePrune m!"pass2 pruned {c.describe} for {t} but it applied")
+
+private def passTraceHeader (label : String) :
+    Except Exception (Bool × Array MessageData) → RulesM MessageData
   | .ok (true, _) => return m!"{label}: applied"
   | .ok (false, _) => return m!"{label}: no progress"
   | .error _ => return m!"{label}: failed"
 
-@[noinline] private def tracePass2Match (t : Expr) (src : Array Expr) : MetaM Unit := do
-  trace[framecalc.match] "pass 2 for {t}: source heads {src.map headName?}"
-
-structure Pass2Buckets where
-  exactProcs       : Array (MessageData × GrindContextM Attempt) := #[]
-  exactRules       : Array (MessageData × GrindContextM Attempt) := #[]
-  baseProcs        : Array (MessageData × GrindContextM Attempt) := #[]
-  baseRules        : Array (MessageData × GrindContextM Attempt) := #[]
-  otherStructRules : Array (MessageData × GrindContextM Attempt) := #[]
-  otherProcs       : Array (Expr × MessageData × GrindContextM Attempt) := #[]
-  otherLeafRules   : Array (MessageData × GrindContextM Attempt) := #[]
+private structure Pass2Buckets where
+  exactProcs       : Array Pass2Cand := #[]
+  exactRules       : Array Pass2Cand := #[]
+  baseProcs        : Array Pass2Cand := #[]
+  baseRules        : Array Pass2Cand := #[]
+  otherStructRules : Array Pass2Cand := #[]
+  otherProcs       : Array (Expr × Pass2Cand) := #[]
+  otherLeafRules   : Array Pass2Cand := #[]
   prunedAny        : Bool := false
 
-partial def runCands (cands : Array (MessageData × GrindContextM Attempt)) (idx : Nat)
-    (blockedAny : Bool) (notes : Array MessageData) :
-    GrindContextM (Bool × Bool × Array MessageData) := do
-  if h : idx < cands.size then
-    let (d, k) := cands[idx]
-    match ← attempt k with
-    | .applied => return (true, blockedAny, notes)
-    | .blocked cs =>
-      runCands cands (idx + 1) true (notes.push (fmtBlocked d cs))
-    | .none =>
-      runCands cands (idx + 1) blockedAny (notes.push m!"{d}: not applicable")
-  else
-    return (false, blockedAny, notes)
+@[noinline] private def runCands (cands : Array Pass2Cand) :
+    RulesM (Bool × Bool × Array MessageData) :=
+  let rec go (idx : Nat) (blockedAny : Bool) (notes : Array MessageData) :
+      Nat → RulesM (Bool × Bool × Array MessageData)
+    | 0 => return (false, blockedAny, notes)
+    | rem + 1 => do
+      if h : idx < cands.size then
+        let c := cands[idx]
+        match ← attempt c.run with
+        | .applied => return (true, blockedAny, notes)
+        | .blocked cs => go (idx + 1) true (notes.push (fmtBlocked c.describe cs)) rem
+        | .none => go (idx + 1) blockedAny (notes.push m!"{c.describe}: not applicable") rem
+      else return (false, blockedAny, notes)
+  go 0 false #[] cands.size
 
-partial def filterOtherProcs (mayAlign : Expr → Expr → GrindContextM Bool) (t : Expr)
-    (procs : Array (Expr × MessageData × GrindContextM Attempt)) (idx : Nat)
-    (acc : Array (MessageData × GrindContextM Attempt)) :
-    GrindContextM (Array (MessageData × GrindContextM Attempt)) := do
-  if h : idx < procs.size then
-    let (s, d, k) := procs[idx]
-    let acc ← if ← mayAlign s t then pure (acc.push (d, k)) else pure acc
-    filterOtherProcs mayAlign t procs (idx + 1) acc
+@[noinline] private def filterOtherProcs (mayAlign : Expr → Expr → GrindContextM Bool) (t : Expr)
+    (procs : Array (Expr × Pass2Cand)) : RulesM (Array Pass2Cand) :=
+  let rec go (idx : Nat) (acc : Array Pass2Cand) : Nat → RulesM (Array Pass2Cand)
+    | 0 => return acc
+    | rem + 1 => do
+      if h : idx < procs.size then
+        let (s, c) := procs[idx]
+        let acc' ← if ← liftGC (mayAlign s t) then pure (acc.push c) else pure acc
+        go (idx + 1) acc' rem
+      else return acc
+  go 0 #[] procs.size
+
+private def mapOtherProcs (procs : Array (Expr × Pass2Cand)) : Array Pass2Cand :=
+  let rec go (idx : Nat) (acc : Array Pass2Cand) : Nat → Array Pass2Cand
+    | 0 => acc
+    | rem + 1 =>
+      if h : idx < procs.size then go (idx + 1) (acc.push procs[idx].2) rem else acc
+  go 0 (Array.mkEmpty procs.size) procs.size
+
+private def anyRhsReaches (rules : Array RuleEntry) (rhsHeads : Array Name) (th : Name) : Bool :=
+  let rec go : Nat → Bool
+    | 0 => false
+    | i + 1 => nameContains (reachableHeads rules rhsHeads[i]!) th || go i
+  go rhsHeads.size
+
+private def allNamesIn (xs pool : Array Name) : Bool :=
+  let rec go : Nat → Bool
+    | 0 => true
+    | i + 1 => nameContains pool xs[i]! && go i
+  go xs.size
+
+private def anyNameIn (xs pool : Array Name) : Bool :=
+  let rec go : Nat → Bool
+    | 0 => false
+    | i + 1 => nameContains pool xs[i]! || go i
+  go xs.size
+
+@[noinline] private def pushBucketCand (bkts : Pass2Buckets) (aff : Nat)
+    (isProc isStruct : Bool) (c : Pass2Cand) : Pass2Buckets :=
+  if aff ≥ 64 then
+    if isProc then { bkts with exactProcs := bkts.exactProcs.push c }
+    else { bkts with exactRules := bkts.exactRules.push c }
+  else if aff ≥ 8 then
+    if isProc then { bkts with baseProcs := bkts.baseProcs.push c }
+    else { bkts with baseRules := bkts.baseRules.push c }
+  else if isStruct then
+    { bkts with otherStructRules := bkts.otherStructRules.push c }
   else
-    return acc
+    { bkts with otherLeafRules := bkts.otherLeafRules.push c }
+
+private def collectRulesForSrc (rules : Array RuleEntry) (i aff : Nat) (s : Expr) (sh th : Name)
+    (bkts0 : Pass2Buckets) : Pass2Buckets × Nat :=
+  let rec go (rIdx added : Nat) (bkts : Pass2Buckets) : Nat → Pass2Buckets × Nat
+    | 0 => (bkts, added)
+    | rem + 1 =>
+      let r := rules[rIdx]!
+      if r.lhsHead != sh || !anyRhsReaches rules r.rhsHeads th then
+        go (rIdx + 1) added bkts rem
+      else
+        let d := m!"{r.declName} on {s}"
+        let c? : Option Pass2Cand :=
+          if r.kind == .eqn then some (.eqn r i d)
+          else if r.kind == .fwd then some (.fwd r i d)
+          else none
+        match c? with
+        | none => go (rIdx + 1) added bkts rem
+        | some c =>
+          let bkts' := pushBucketCand bkts aff false (r.rhsHeads.size > 1) c
+          go (rIdx + 1) (added + 1) bkts' rem
+  go 0 0 bkts0 rules.size
+
+@[noinline] private def lookupProcsWithWhnf {α : Type} (ext : KeyedDeclsAttribute α)
+    (env : Environment) (e : Expr) (h : Name) :
+    RulesM (List (KeyedDeclsAttribute.AttributeEntry α)) := do
+  let es0 := (ext.getEntries env h).reverse
+  if !es0.isEmpty then return es0
+  withCtxMeta do
+    match headName? (← whnfR e) with
+    | some h' => return if h' == h then [] else (ext.getEntries env h').reverse
+    | none => return []
+
+@[noinline] private def collectProcsForSrc (disabled : Array Name) (doPrune doPruneCheck : Bool)
+    (i aff : Nat) (s t : Expr) (pes : List (KeyedDeclsAttribute.AttributeEntry FrameProc))
+    (bkts0 : Pass2Buckets) (notes0 : Array MessageData) :
+    RulesM (Pass2Buckets × Array MessageData) := do
+  let mayOwnRef ← IO.mkRef (none : Option Bool)
+  let rec go (bkts : Pass2Buckets) (notes : Array MessageData) :
+      List (KeyedDeclsAttribute.AttributeEntry FrameProc) →
+      RulesM (Pass2Buckets × Array MessageData)
+    | [] => return (bkts, notes)
+    | pe :: rest => do
+      if nameContains disabled pe.declName then return ← go bkts notes rest
+      let d := m!"proc {pe.declName} on {s}"
+      let c := Pass2Cand.proc pe.value i t d
+      addCandStats 1
+      if aff ≥ 8 then
+        go (pushBucketCand bkts aff true false c) notes rest
+      else
+        let mayOwn ← match ← mayOwnRef.get with
+          | some b => pure b
+          | none =>
+            if !doPrune then pure true
+            else
+              let b ← liftGC do (← addrMayOwnHookRef.get) s t
+              mayOwnRef.set (some b)
+              pure b
+        if mayOwn then
+          go { bkts with otherProcs := bkts.otherProcs.push (s, c) } notes rest
+        else
+          bumpAddrStat 2 1
+          if doPruneCheck then pruneCheckCand c t
+          go { bkts with prunedAny := true } (notes.push m!"{d}: not applicable") rest
+  go bkts0 notes0 pes
 
 /-- Candidate policy: commit to the first applied candidate; blocked candidates are recorded with
 their blocking conditions for the failure report. -/
-partial def pass2 (ms : Array (Option (Nat × AtomMatch))) :
-    GrindContextM (Bool × Array MessageData) :=
+@[noinline] private def pass2 (ms : Array (Option (Nat × AtomMatch))) :
+    RulesM (Bool × Array MessageData) :=
   traceSearch (passTraceHeader "pass 2") do
-    let c ← curSearch
-    let rules ← allRules
-    let env ← getEnv
-    let disabled := (← get).cfg.disabled
-    let opts ← getOptions
+    let c ← curSearchR
+    let rules ← allRulesR
+    let env ← getEnvR
+    let disabled := (← getFState).cfg.disabled
+    let opts ← getOptsR
     let doPrune := framecalc.addr.prune.get opts
     let doPruneCheck := framecalc.addr.pruneCheck.get opts
     let doCanon := framecalc.canonAddr.get opts
     let usedSrc := usedSrcIndices ms
-    let rec collectProcs (i aff : Nat) (s t : Expr)
-        (mayOwnRef : IO.Ref (Option Bool))
-        (pes : List (KeyedDeclsAttribute.AttributeEntry FrameProc))
-        (bkts : Pass2Buckets) (notes : Array MessageData) :
-        GrindContextM (Pass2Buckets × Array MessageData) := do
-      match pes with
-      | [] => return (bkts, notes)
-      | pe :: rest =>
-        if nameContains disabled pe.declName then
-          return ← collectProcs i aff s t mayOwnRef rest bkts notes
-        let d := m!"proc {pe.declName} on {s}"
-        let k := applyProc pe.value i t
-        addCandStats 1
-        if aff ≥ 64 then
-          collectProcs i aff s t mayOwnRef rest
-            { bkts with exactProcs := bkts.exactProcs.push (d, k) } notes
-        else if aff ≥ 8 then
-          collectProcs i aff s t mayOwnRef rest
-            { bkts with baseProcs := bkts.baseProcs.push (d, k) } notes
-        else
-          let mayOwn ← match ← mayOwnRef.get with
-            | some b => pure b
-            | none =>
-              if !doPrune then pure true
-              else
-                let b ← (← addrMayOwnHookRef.get) s t
-                mayOwnRef.set (some b)
-                pure b
-          if mayOwn then
-            collectProcs i aff s t mayOwnRef rest
-              { bkts with otherProcs := bkts.otherProcs.push (s, d, k) } notes
-          else
-            recordAddrStat fun st => { st with candidatesPruned := st.candidatesPruned + 1 }
-            if doPruneCheck then pruneCheckCand d t k
-            collectProcs i aff s t mayOwnRef rest
-              { bkts with prunedAny := true } (notes.push m!"{d}: not applicable")
-    let rec collectRules (i aff : Nat) (s : Expr) (sh th : Name) (rIdx added : Nat)
-        (bkts : Pass2Buckets) : Pass2Buckets × Nat :=
-      if rIdx ≥ rules.size then (bkts, added)
-      else
-        let r := rules[rIdx]!
-        if r.lhsHead != sh ||
-            !(r.rhsHeads.any fun h => nameContains (reachableHeads rules h) th) then
-          collectRules i aff s sh th (rIdx + 1) added bkts
-        else
-          let k? :=
-            if r.kind == .eqn then some (applySrcEqn r i)
-            else if r.kind == .fwd then some (applySrcFwd r i)
-            else none
-          match k? with
-          | none => collectRules i aff s sh th (rIdx + 1) added bkts
-          | some k =>
-            let d := m!"{r.declName} on {s}"
-            let bkts :=
-              if aff ≥ 64 then { bkts with exactRules := bkts.exactRules.push (d, k) }
-              else if aff ≥ 8 then { bkts with baseRules := bkts.baseRules.push (d, k) }
-              else if r.rhsHeads.size > 1 then
-                { bkts with otherStructRules := bkts.otherStructRules.push (d, k) }
-              else { bkts with otherLeafRules := bkts.otherLeafRules.push (d, k) }
-            collectRules i aff s sh th (rIdx + 1) (added + 1) bkts
     let rec collectSrcs (scored : Array (Nat × Nat)) (sIdx : Nat) (t : Expr) (th : Name)
         (bkts : Pass2Buckets) (notes : Array MessageData) :
-        GrindContextM (Pass2Buckets × Array MessageData) := do
-      if sIdx ≥ scored.size then return (bkts, notes)
-      let (i, aff) := scored[sIdx]!
-      if natContains usedSrc i then
-        return ← collectSrcs scored (sIdx + 1) t th bkts notes
-      let s := c.src[i]!
-      let some sh := headName? s | return ← collectSrcs scored (sIdx + 1) t th bkts notes
-      let mayOwnRef ← IO.mkRef (none : Option Bool)
-      let pes0 := (frameProcExt.getEntries env sh).reverse
-      let pes ← if !pes0.isEmpty then pure pes0 else
-        withCtxMeta do
-          let sW ← whnfR s
-          match headName? sW with
-          | some sh' =>
-            pure (if sh' == sh then [] else (frameProcExt.getEntries env sh').reverse)
-          | none => pure []
-      let (bkts, notes) ← collectProcs i aff s t mayOwnRef pes bkts notes
-      let (bkts, added) := collectRules i aff s sh th 0 0 bkts
-      addCandStats added
-      collectSrcs scored (sIdx + 1) t th bkts notes
+        Nat → RulesM (Pass2Buckets × Array MessageData)
+      | 0 => return (bkts, notes)
+      | rem + 1 => do
+        let (i, aff) := scored[sIdx]!
+        if natContains usedSrc i then return ← collectSrcs scored (sIdx + 1) t th bkts notes rem
+        let s := c.src[i]!
+        let some sh := headName? s | return ← collectSrcs scored (sIdx + 1) t th bkts notes rem
+        let pes ← lookupProcsWithWhnf frameProcExt env s sh
+        let (bkts1, notes1) ←
+          collectProcsForSrc disabled doPrune doPruneCheck i aff s t pes bkts notes
+        let (bkts2, added) := collectRulesForSrc rules i aff s sh th bkts1
+        addCandStats added
+        collectSrcs scored (sIdx + 1) t th bkts2 notes1 rem
     let rec loopTargets (j : Nat) (notes : Array MessageData) :
-        GrindContextM (Bool × Array MessageData) := do
-      if j ≥ ms.size then return (false, notes)
-      if ms[j]!.isSome then return ← loopTargets (j + 1) notes
-      let t ← instExpr c.tgt[j]!
-      let some th := headName? t | return ← loopTargets (j + 1) notes
-      tracePass2Match t c.src
-      let srcI ← instExprs c.src
-      let scored ← byAffinityScoredM srcI t
-      let (bkts, notes) ← collectSrcs scored 0 t th {} notes
-      let sameBucketCands := bkts.exactProcs ++ bkts.exactRules ++ bkts.baseProcs ++ bkts.baseRules
-      let (ok, baseBlocked, notes) ← runCands sameBucketCands 0 false notes
-      if ok then return (true, notes)
-      let filteredOtherProcs ←
-        if doCanon && baseBlocked then
-          filterOtherProcs (← addrMayAlignEGraphHookRef.get) t bkts.otherProcs 0 #[]
-        else
-          pure (bkts.otherProcs.map fun (_, d, k) => (d, k))
-      let otherCands := bkts.otherStructRules ++ filteredOtherProcs ++ bkts.otherLeafRules
-      let (ok, _, notes) ← runCands otherCands 0 false notes
-      if ok then return (true, notes)
-      let notes :=
-        if sameBucketCands.isEmpty && otherCands.isEmpty && !bkts.prunedAny then
-          notes.push m!"no rule or proc applies to a source atom for {t}"
-        else notes
-      loopTargets (j + 1) notes
-    loopTargets 0 #[]
+        Nat → RulesM (Bool × Array MessageData)
+      | 0 => return (false, notes)
+      | rem + 1 => do
+        if ms[j]!.isSome then return ← loopTargets (j + 1) notes rem
+        let t ← instExprR c.tgt[j]!
+        let some th := headName? t | return ← loopTargets (j + 1) notes rem
+        tracePass2Match t c.src
+        let srcI := instExprsPure (← getMCtxR) c.src
+        let scored ← liftGC (byAffinityScoredM srcI t)
+        let (bkts, notes1) ← collectSrcs scored 0 t th {} notes scored.size
+        let sameBucketCands :=
+          bkts.exactProcs ++ bkts.exactRules ++ bkts.baseProcs ++ bkts.baseRules
+        let (ok, baseBlocked, notes2) ← runCands sameBucketCands
+        let notes := notes1 ++ notes2
+        if ok then return (true, notes)
+        let filteredOtherProcs ←
+          if doCanon && baseBlocked then
+            filterOtherProcs (← addrMayAlignEGraphHookRef.get) t bkts.otherProcs
+          else
+            pure (mapOtherProcs bkts.otherProcs)
+        let otherCands := bkts.otherStructRules ++ filteredOtherProcs ++ bkts.otherLeafRules
+        let (ok2, _, notes3) ← runCands otherCands
+        let notes := notes ++ notes3
+        if ok2 then return (true, notes)
+        let notes :=
+          if sameBucketCands.isEmpty && otherCands.isEmpty && !bkts.prunedAny then
+            notes.push m!"no rule or proc applies to a source atom for {t}"
+          else notes
+        loopTargets (j + 1) notes rem
+    loopTargets 0 #[] ms.size
 
 /-! ## Pass 3: backward expansion of target atoms -/
 
-partial def pass3 (ms : Array (Option (Nat × AtomMatch))) :
-    GrindContextM (Bool × Array MessageData) :=
+@[noinline] private def buildBwdImpMeta (sc : SepCtx) (P pf : Expr) (tEqH : Pf) :
+    MetaM (Expr × Expr) := do
+  let P ← instExpr P
+  let pf ← instExpr pf
+  let imp ← match tEqH with
+    | none => pure pf
+    | some eq =>
+      let eq ← instExpr eq
+      mkHeapImp sc.memTy P fun m hh => do
+        castHeap (mkApp2 pf m hh) (some (← mkEqSymm eq)) m
+  return (P, imp)
+
+@[noinline] private def tryOneBwdRule (r : RuleEntry) (j : Nat) (t : Expr) : RulesM Attempt := do
+  let (pf, xs, body) ← instRuleEntry r 2
+  let .forallE _ _ (.forallE _ prem concl _) _ := body | return .none
+  let P := prem.appFn!
+  let H := concl.appFn!
+  if P.hasLooseBVars || H.hasLooseBVars then return .none
+  let some tEqH ← matchRuleAtom t H r.expr?.isSome | return .none
+  let blocked ← liftGC (dischargeRuleHyps xs (unknowns := true))
+  unless blocked.isEmpty do return .blocked blocked
+  let sc ← getSCR
+  let (P', imp) ← withCtxMeta (buildBwdImpMeta sc P pf tEqH)
+  rewriteTgtAt j P' imp
+  return .applied
+
+@[noinline] private def tryOneEqnRuleTgt (r : RuleEntry) (j : Nat) (t : Expr) : RulesM Attempt := do
+  match ← matchEqnRuleEntry r t (unknowns := true) with
+  | .error blocked => return .blocked blocked
+  | .ok none => return .none
+  | .ok (some (rhs, eq)) =>
+    rewriteTgtEqn j rhs eq
+    return .applied
+
+private def collectUnusedSrcsPure (mctx : MetavarContext) (src : Array Expr)
+    (usedSrc : Array Nat) : Array Expr :=
+  let rec go (i : Nat) (acc : Array Expr) : Nat → Array Expr
+    | 0 => acc
+    | rem + 1 =>
+      let acc' := if natContains usedSrc i then acc else acc.push (instPure mctx src[i]!)
+      go (i + 1) acc' rem
+  go 0 #[] src.size
+
+private def collectUnusedSrcHeads (src : Array Expr) (usedSrc : Array Nat) : Array Name :=
+  let rec go (i : Nat) (acc : Array Name) : Nat → Array Name
+    | 0 => acc
+    | rem + 1 =>
+      let acc' :=
+        if natContains usedSrc i then acc
+        else match headName? src[i]! with | some h => acc.push h | none => acc
+      go (i + 1) acc' rem
+  go 0 #[] src.size
+
+@[noinline] private def tryOneTProc (c : Search) (usedSrc : Array Nat) (j : Nat) (t : Expr)
+    (tp : TargetProc) : RulesM Attempt := do
+  let srcs := collectUnusedSrcsPure (← getMCtxR) c.src usedSrc
+  match ← liftGC (withCtx (tp { tgt := t, srcs, mem := c.mem })) with
+  | .noProgress => return .none
+  | .split P imp _ =>
+    rewriteTgtAt j (← instExprR P) (← instExprR imp)
+    return .applied
+
+@[noinline] private def pass3 (ms : Array (Option (Nat × AtomMatch))) :
+    RulesM (Bool × Array MessageData) :=
   traceSearch (passTraceHeader "pass 3") do
-    let c ← curSearch
-    let rules ← allRules
-    let env ← getEnv
-    let disabled := (← get).cfg.disabled
+    let c ← curSearchR
+    let rules ← allRulesR
+    let env ← getEnvR
+    let disabled := (← getFState).cfg.disabled
     let usedSrc := usedSrcIndices ms
-    let rec collectSrcHeads (i : Nat) (acc : Array Name) : Array Name :=
-      if i ≥ c.src.size then acc
-      else
-        let acc := match if natContains usedSrc i then none else headName? c.src[i]! with
-          | some h => acc.push h
-          | none => acc
-        collectSrcHeads (i + 1) acc
-    let prodSrc := producibleHeads rules (collectSrcHeads 0 #[])
-    let rec collectUnusedSrcs (i : Nat) (acc : Array Expr) : MetaM (Array Expr) := do
-      if i ≥ c.src.size then return acc
-      if natContains usedSrc i then return ← collectUnusedSrcs (i + 1) acc
-      collectUnusedSrcs (i + 1) (acc.push (← instExpr c.src[i]!))
-    let rec tryTProcs (j : Nat) (t : Expr)
-        (tps : List (KeyedDeclsAttribute.AttributeEntry TargetProc)) :
-        GrindContextM Bool := do
-      match tps with
+    let prodSrc := producibleHeads rules (collectUnusedSrcHeads c.src usedSrc)
+    let rec tryTProcs (j : Nat) (t : Expr) :
+        List (KeyedDeclsAttribute.AttributeEntry TargetProc) → RulesM Bool
       | [] => return false
-      | tp :: rest =>
-        if nameContains disabled tp.declName then
-          return ← tryTProcs j t rest
-        let res ← attempt do
-          let srcs ← collectUnusedSrcs 0 #[]
-          match ← withCtx (tp.value { tgt := t, srcs, mem := c.mem }) with
-          | .noProgress => return .none
-          | .split P imp _ =>
-            rewriteTgtAt j (← instExpr P) (← instExpr imp)
-            return .applied
-        if let .applied := res then return true
+      | tp :: rest => do
+        if nameContains disabled tp.declName then return ← tryTProcs j t rest
+        if let .applied ← attempt (tryOneTProc c usedSrc j t tp.value) then return true
         tryTProcs j t rest
-    let rec tryBwdRules (j : Nat) (t : Expr) (th : Name) (rIdx : Nat)
-        (notes : Array MessageData) : GrindContextM (Bool × Array MessageData) := do
-      if rIdx ≥ rules.size then return (false, notes)
-      let r := rules[rIdx]!
-      if r.lhsHead != th || r.kind != .bwd || !(r.rhsHeads.all (nameContains prodSrc ·)) then
-        return ← tryBwdRules j t th (rIdx + 1) notes
-      let res ← attempt do
-        let (pf, xs, body) ← instRuleEntry r 2
-        let .forallE _ _ (.forallE _ prem concl _) _ := body | return .none
-        let P := prem.appFn!
-        let H := concl.appFn!
-        if P.hasLooseBVars || H.hasLooseBVars then return .none
-        let some tEqH ← matchRuleAtom t H r.expr?.isSome | return .none
-        let blocked ← dischargeRuleHyps xs (unknowns := true)
-        unless blocked.isEmpty do return .blocked blocked
-        let sc ← getSC
-        let (P, imp) ← withCtxMeta do
-          let P ← instantiateMVars P
-          let pf ← instantiateMVars pf
-          let imp ← match tEqH with
-            | none => pure pf
-            | some eq =>
-              let eq ← instantiateMVars eq
-              mkHeapImp sc.memTy P fun m hh => do
-                castHeap (mkApp2 pf m hh) (some (← mkEqSymm eq)) m
-          return (P, imp)
-        rewriteTgtAt j P imp
-        return .applied
-      match res with
-      | .applied => return (true, notes)
-      | .blocked cs =>
-        tryBwdRules j t th (rIdx + 1) (notes.push (fmtBlocked m!"{r.declName} on {t}" cs))
-      | .none => tryBwdRules j t th (rIdx + 1) notes
-    let rec tryEqnRules (j : Nat) (t : Expr) (th : Name) (rIdx : Nat)
-        (notes : Array MessageData) : GrindContextM (Bool × Array MessageData) := do
-      if rIdx ≥ rules.size then return (false, notes)
-      let r := rules[rIdx]!
-      -- an `emp`-valued rule (`a = 0 → Tr a = emp`) needs no source atom
-      if r.lhsHead != th || r.kind != .eqn ||
-          !(r.rhsHeads.isEmpty || r.rhsHeads.any (nameContains prodSrc ·)) then
-        return ← tryEqnRules j t th (rIdx + 1) notes
-      let res ← attempt do
-        match ← matchEqnRuleEntry r t (unknowns := true) with
-        | .error blocked => return .blocked blocked
-        | .ok none => return .none
-        | .ok (some (rhs, eq)) =>
-          rewriteTgtEqn j rhs eq
-          return .applied
-      match res with
-      | .applied => return (true, notes)
-      | .blocked cs =>
-        tryEqnRules j t th (rIdx + 1) (notes.push (fmtBlocked m!"{r.declName} on {t}" cs))
-      | .none => tryEqnRules j t th (rIdx + 1) notes
+    let rec tryRules (isBwd : Bool) (j : Nat) (t : Expr) (th : Name) (rIdx : Nat)
+        (notes : Array MessageData) : Nat → RulesM (Bool × Array MessageData)
+      | 0 => return (false, notes)
+      | rem + 1 => do
+        let r := rules[rIdx]!
+        let eligible :=
+          if isBwd then
+            r.lhsHead == th && r.kind == .bwd && allNamesIn r.rhsHeads prodSrc
+          else
+            r.lhsHead == th && r.kind == .eqn &&
+              (r.rhsHeads.isEmpty || anyNameIn r.rhsHeads prodSrc)
+        unless eligible do return ← tryRules isBwd j t th (rIdx + 1) notes rem
+        let res ← attempt (if isBwd then tryOneBwdRule r j t else tryOneEqnRuleTgt r j t)
+        match res with
+        | .applied => return (true, notes)
+        | .blocked cs =>
+          tryRules isBwd j t th (rIdx + 1) (notes.push (fmtBlocked m!"{r.declName} on {t}" cs)) rem
+        | .none => tryRules isBwd j t th (rIdx + 1) notes rem
     let rec loopTargets (j : Nat) (notes : Array MessageData) :
-        GrindContextM (Bool × Array MessageData) := do
-      if j ≥ ms.size then return (false, notes)
-      if ms[j]!.isSome then return ← loopTargets (j + 1) notes
-      let t ← instExpr c.tgt[j]!
-      let some th := headName? t | return ← loopTargets (j + 1) notes
-      let tps0 := (targetProcExt.getEntries env th).reverse
-      let tps ← if !tps0.isEmpty then pure tps0 else
-        withCtxMeta do
-          let tW ← whnfR t
-          match headName? tW with
-          | some th' =>
-            pure (if th' == th then [] else (targetProcExt.getEntries env th').reverse)
-          | none => pure []
-      if ← tryTProcs j t tps then
-        return (true, notes)
-      let (ok, notes) ← tryBwdRules j t th 0 notes
-      if ok then return (true, notes)
-      let (ok, notes) ← tryEqnRules j t th 0 notes
-      if ok then return (true, notes)
-      loopTargets (j + 1) notes
-    loopTargets 0 #[]
+        Nat → RulesM (Bool × Array MessageData)
+      | 0 => return (false, notes)
+      | rem + 1 => do
+        if ms[j]!.isSome then return ← loopTargets (j + 1) notes rem
+        let t ← instExprR c.tgt[j]!
+        let some th := headName? t | return ← loopTargets (j + 1) notes rem
+        let tps ← lookupProcsWithWhnf targetProcExt env t th
+        if ← tryTProcs j t tps then return (true, notes)
+        let (ok, notes1) ← tryRules true j t th 0 notes rules.size
+        if ok then return (true, notes1)
+        let (ok2, notes2) ← tryRules false j t th 0 notes1 rules.size
+        if ok2 then return (true, notes2)
+        loopTargets (j + 1) notes2 rem
+    loopTargets 0 #[] ms.size
 
 /-! ## Search loop -/
 
-partial def diagnose (ms : Array (Option (Nat × AtomMatch))) (fails : Array MatchFailure)
-    (notes : Array MessageData := #[]) : GrindContextM MessageData := do
-  let c ← curSearch
-  withCtxMeta do
-    let rec collectUnmatched (j : Nat) (acc : Array Expr) : MetaM (Array Expr) := do
-      if j ≥ ms.size then return acc
-      if ms[j]!.isNone then
-        return ← collectUnmatched (j + 1) (acc.push (← instExpr c.tgt[j]!))
-      collectUnmatched (j + 1) acc
-    let unmatched ← collectUnmatched 0 #[]
-    let lines := unmatched.map fun t =>
-      let same := c.src.filter fun s => headName? s == headName? t
-      let reasons := fails.filter fun f => f.tgt == t
-      let rs := reasons.toList.map fun f => m!"{f.src}: {f.reason}"
+@[noinline] private def diagnoseMeta (c : Search) (ms : Array (Option (Nat × AtomMatch)))
+    (fails : Array MatchFailure) (notes : Array MessageData) : MetaM MessageData := do
+  let mctx ← getMCtx
+  let rec collectUnmatched (j : Nat) (acc : Array Expr) : Nat → Array Expr
+    | 0 => acc
+    | rem + 1 =>
+      let acc' := if ms[j]!.isNone then acc.push (instPure mctx c.tgt[j]!) else acc
+      collectUnmatched (j + 1) acc' rem
+  let unmatched := collectUnmatched 0 #[] ms.size
+  let rec filterSameHead (th : Option Name) (i : Nat) (acc : Array Expr) : Nat → Array Expr
+    | 0 => acc
+    | rem + 1 =>
+      let s := c.src[i]!
+      filterSameHead th (i + 1) (if headName? s == th then acc.push s else acc) rem
+  let rec collectFailMsgs (t : Expr) (acc : List MessageData) : Nat → List MessageData
+    | 0 => acc
+    | i + 1 =>
+      let acc' :=
+        if h : i < fails.size then
+          let f := fails[i]
+          if f.tgt == t then m!"{f.src}: {f.reason}" :: acc else acc
+        else acc
+      collectFailMsgs t acc' i
+  let rec buildLines (acc : List MessageData) : Nat → List MessageData
+    | 0 => acc
+    | i + 1 =>
+      let t := unmatched[i]!
+      let same := filterSameHead (headName? t) 0 #[] c.src.size
+      let rs := collectFailMsgs t [] fails.size
       let sameMsg := if same.isEmpty then m!"(no source atom with this head)"
         else MessageData.joinSep (exprMsgs same) ", "
       let rsMsg := if rs.isEmpty then m!"" else indentD (MessageData.joinSep rs "\n")
-      m!"{t}\n  same-head source atoms: {sameMsg}{rsMsg}"
-    let candMsg : MessageData := if notes.isEmpty then m!"" else
-      m!"\ncandidates considered:{indentD (MessageData.joinSep notes.toList "\n")}"
-    let env ← getEnv
-    let hintMsg : MessageData :=
-      if env.contains `LeanQbe.T.FC.length_take_ite &&
-          !((Meta.simpExtension.ext.getState env).stateStack.head?.any
-            (·.activeScopes.contains `LeanQbe.T.FC)) then
-        let msg :=
-          "\nhint: `open scoped LeanQbe.T.FC` is not active; " ++
-          "add `open scoped LeanQbe.T.FC` to enable framecalc's `[grind hom]` rules"
-        m!"{msg}"
-      else m!""
-    let srcList := MessageData.joinSep (exprMsgs c.src) "\n"
-    let unmatchedMsg := MessageData.joinSep lines.toList "\n"
-    addMessageContext <|
-      m!"unmatched target atoms:{indentD unmatchedMsg}" ++
-      m!"\nsource atoms ({c.hypName}):{indentD srcList}{candMsg}{hintMsg}"
+      buildLines (m!"{t}\n  same-head source atoms: {sameMsg}{rsMsg}" :: acc) i
+  let lines := buildLines [] unmatched.size
+  let candMsg : MessageData := if notes.isEmpty then m!"" else
+    m!"\ncandidates considered:{indentD (MessageData.joinSep notes.toList "\n")}"
+  let env ← getEnv
+  let hintMsg : MessageData :=
+    if env.contains `LeanQbe.T.FC.length_take_ite &&
+        !((Meta.simpExtension.ext.getState env).stateStack.head?.any
+          (·.activeScopes.contains `LeanQbe.T.FC)) then
+      let msg :=
+        "\nhint: `open scoped LeanQbe.T.FC` is not active; " ++
+        "add `open scoped LeanQbe.T.FC` to enable framecalc's `[grind hom]` rules"
+      m!"{msg}"
+    else m!""
+  let srcList := MessageData.joinSep (exprMsgs c.src) "\n"
+  let unmatchedMsg := MessageData.joinSep lines "\n"
+  addMessageContext <|
+    m!"unmatched target atoms:{indentD unmatchedMsg}" ++
+    m!"\nsource atoms ({c.hypName}):{indentD srcList}{candMsg}{hintMsg}"
+
+@[noinline] private def diagnose (ms : Array (Option (Nat × AtomMatch)))
+    (fails : Array MatchFailure) (notes : Array MessageData := #[]) : RulesM MessageData := do
+  let c ← curSearchR
+  withCtxMeta (diagnoseMeta c ms fails notes)
 
 /-- Leftover source atoms that an `emp`-valued equation removes (`a = 0 → Tr a = emp`), when the
 goal has no frame to absorb them. -/
-partial def dropEmpSources (ms : Array (Option (Nat × AtomMatch))) : GrindContextM Bool :=
+@[noinline] private def dropEmpSources (ms : Array (Option (Nat × AtomMatch))) : RulesM Bool :=
   traceSearch
     (fun
       | .ok true => return m!"dropEmpSources: dropped"
       | .ok false => return m!"dropEmpSources: none"
       | .error _ => return m!"dropEmpSources: failed")
     do
-      let c ← curSearch
+      let c ← curSearchR
       if c.hasFrame then return false
       let used := usedSrcIndices ms
-      let rules ← allRules
-      let rec tryRules (i : Nat) (sh : Name) (rIdx : Nat) : GrindContextM Bool := do
-        if rIdx ≥ rules.size then return false
-        let r := rules[rIdx]!
-        unless (r.kind == .eqn || r.kind == .fwd) && r.lhsHead == sh && r.rhsHeads.isEmpty do
-          return ← tryRules i sh (rIdx + 1)
-        let k := if r.kind == .eqn then applySrcEqn r i else applySrcFwd r i
-        if let .applied ← attempt k then return true
-        tryRules i sh (rIdx + 1)
-      let rec trySrcs (i : Nat) : GrindContextM Bool := do
-        if i ≥ c.src.size then return false
-        if natContains used i then return ← trySrcs (i + 1)
-        let some sh := headName? (← instExpr c.src[i]!)
-          | return ← trySrcs (i + 1)
-        if ← tryRules i sh 0 then return true
-        trySrcs (i + 1)
-      trySrcs 0
+      let rules ← allRulesR
+      let rec tryRules (i : Nat) (sh : Name) (rIdx : Nat) : Nat → RulesM Bool
+        | 0 => return false
+        | rem + 1 => do
+          let r := rules[rIdx]!
+          unless (r.kind == .eqn || r.kind == .fwd) && r.lhsHead == sh && r.rhsHeads.isEmpty do
+            return ← tryRules i sh (rIdx + 1) rem
+          let k := if r.kind == .eqn then applySrcEqn r i else applySrcFwd r i
+          if let .applied ← attempt k then return true
+          tryRules i sh (rIdx + 1) rem
+      let rec trySrcs (i : Nat) : Nat → RulesM Bool
+        | 0 => return false
+        | rem + 1 => do
+          if natContains used i then return ← trySrcs (i + 1) rem
+          let some sh := headName? (← instExprR c.src[i]!) | return ← trySrcs (i + 1) rem
+          if ← tryRules i sh 0 rules.size then return true
+          trySrcs (i + 1) rem
+      trySrcs 0 c.src.size
 
-public partial def runSearchWithInfo : GrindContextM (Array Step × Array Expr × Nat) := do
+@[noinline] private def runSearchCore : RulesM (Array Step × Array Expr × Nat) := do
   pass0
-  let maxSteps := (← get).cfg.maxSteps
-  let rec loop (rem : Nat) : GrindContextM (Array Step × Array Expr × Nat) := do
-    if rem == 0 then
-      return ← throwFc m!"framecalc: step budget ({maxSteps}) exhausted"
-    let (ms, fails) ← pass1
-    if allMatched ms then
-      if ← dropEmpSources ms then return ← loop (rem - 1)
-      return ← finishSearchWithInfo ms
-    let (p2, notes2) ← pass2 ms
-    if p2 then pass0; return ← loop (rem - 1)
-    let (p3, notes3) ← pass3 ms
-    if p3 then pass0; return ← loop (rem - 1)
-    -- candidate policy: a sole unification with an undecided coupled goal commits, and the goal
-    -- becomes residual
-    let (ms', _) ← pass1 (allowUndecided := true)
-    if allMatched ms' then
-      return ← finishSearchWithInfo ms'
-    let diag ← diagnose ms fails (notes2 ++ notes3)
-    throwFc m!"framecalc: cannot frame the goal\n{diag}"
+  if ← hasErrR then return (#[], #[], 0)
+  let maxSteps := (← getFState).cfg.maxSteps
+  let rec loop : Nat → RulesM (Array Step × Array Expr × Nat)
+    | 0 => throwFcR m!"framecalc: step budget ({maxSteps}) exhausted"
+    | rem + 1 => do
+      if ← hasErrR then return (#[], #[], 0)
+      let (ms, fails) ← liftGC pass1
+      if ← hasErrR then return (#[], #[], 0)
+      if allMatched ms then
+        if ← dropEmpSources ms then return ← loop rem
+        return ← liftGC (finishSearchWithInfo ms)
+      let (p2, notes2) ← pass2 ms
+      if p2 then pass0; return ← loop rem
+      let (p3, notes3) ← pass3 ms
+      if p3 then pass0; return ← loop rem
+      let (ms', _) ← liftGC (pass1 (allowUndecided := true))
+      if ← hasErrR then return (#[], #[], 0)
+      if allMatched ms' then
+        return ← liftGC (finishSearchWithInfo ms')
+      let diag ← diagnose ms fails (notes2 ++ notes3)
+      throwFcR m!"framecalc: cannot frame the goal\n{diag}"
   loop maxSteps
+
+public def runSearchWithInfo : GrindContextM (Array Step × Array Expr × Nat) :=
+  withCEnv runSearchCore
 
 public def runSearch : GrindContextM (Array Step) :=
   return (← runSearchWithInfo).1

@@ -24,7 +24,7 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
 /-- `UFlat` for `bv_read_u32` (id 418, `Src.Validate[0]`). -/
-@[expose] public def uf_418 : UFlat :=
+@[expose] public noncomputable def uf_418 : UFlat :=
   (.let1 (.sext .w32 .w64) (.imm 2) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.var
   3) (.var 0) (.let1 (.sext .w32 .w64) (.imm 0) (.let2 (.add .w64) (.var 1) (.var 0) (.load 1 (.var
   0) (.let1 .id (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2 (.add .w64) (.var 5) (.var 0)
@@ -40,7 +40,7 @@ public theorem ok_418 : UTblOkAt kbRawMod kbSigs 0 418 (.leaf uf_418) :=
     mem_of_Validate rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_count_atoms` (id 419, `Src.Validate[1]`). -/
-@[expose] public def uf_419 : UFlat :=
+@[expose] public noncomputable def uf_419 : UFlat :=
   (.group [(.let2 (.cmp .ult .w32) (.var 0) (.var 2) (.jnz (.var 0) (.let1 .id (.var 1) (.let1
   (.sext .w32 .w64) (.imm 1) (.let2 (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.imm 8) (.var
   0) (.let2 (.add .w64) (.var 0) (.imm 1) (.call 418 [(.var 9), (.var 0)] (.let1 .id (.var 0)
@@ -55,7 +55,7 @@ public theorem ok_419 : UTblOkAt kbRawMod kbSigs 0 419 (.leaf uf_419) :=
     mem_of_Validate rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_validate_node` (id 420, `Src.Validate[2]`). -/
-@[expose] public def uf_420 : UFlat :=
+@[expose] public noncomputable def uf_420 : UFlat :=
   (.let1 .id (.var 0) (.let2 (.mul .w64) (.var 0) (.imm 5) (.let2 (.add .w64) (.var 5) (.var 0)
   (.call 418 [(.var 7), (.var 0)] (.let2 (.add .w64) (.var 1) (.imm 1) (.call 418 [(.var 9), (.var
   0)] (.let2 (.add .w64) (.var 3) (.imm 2) (.call 418 [(.var 11), (.var 0)] (.let2 (.add .w64)
@@ -160,7 +160,7 @@ public theorem ok_420 : UTblOkAt kbRawMod kbSigs 0 420 (.leaf uf_420) :=
     mem_of_Validate rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_validate` (id 421, `Src.Validate[3]`). -/
-@[expose] public def uf_421 : UFlat :=
+@[expose] public noncomputable def uf_421 : UFlat :=
   (.let2 (.cmp .eq .w64) (.var 1) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.cmp .ult .w64)
   (.var 1) (.imm 32) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 .and (.var 2) (.imm 3) (.let2 (.cmp
   .ne .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.sub .w64) (.imm
@@ -189,7 +189,7 @@ public theorem ok_421 : UTblOkAt kbRawMod kbSigs 0 421 (.leaf uf_421) :=
     mem_of_Validate rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_hash_pair` (id 422, `Src.Aig[0]`). -/
-@[expose] public def uf_422 : UFlat :=
+@[expose] public noncomputable def uf_422 : UFlat :=
   (.let1 .id (.var 1) (.let2 (.mul .w64) (.var 0) (.imm 2654435761) (.let1 .id (.var 2) (.let2
   (.mul .w64) (.var 0) (.imm 2246822519) (.let2 .xor (.var 2) (.var 0) (.let1 (.sext .w32 .w64)
   (.imm 16) (.let2 (.lshr .w64) (.var 1) (.var 0) (.let2 .xor (.var 2) (.var 0) (.let2 (.mul .w64)
@@ -201,7 +201,7 @@ public theorem ok_422 : UTblOkAt kbRawMod kbSigs 0 422 (.leaf uf_422) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_aig_init` (id 423, `Src.Aig[1]`). -/
-@[expose] public def uf_423 : UFlat :=
+@[expose] public noncomputable def uf_423 : UFlat :=
   (.let2 (.add .w64) (.var 5) (.imm 24) (.store 8 (.var 5) (.var 0) (.let2 (.add .w64) (.var 6)
   (.imm 104) (.store 4 (.var 5) (.var 0) (.let2 (.add .w64) (.var 7) (.imm 32) (.store 8 (.var 5)
   (.var 0) (.let2 (.add .w64) (.var 8) (.imm 108) (.store 4 (.var 5) (.var 0) (.let2 (.add .w64)
@@ -217,7 +217,7 @@ public theorem ok_423 : UTblOkAt kbRawMod kbSigs 0 423 (.leaf uf_423) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_mk_and` (id 424, `Src.Aig[2]`). -/
-@[expose] public def uf_424 : UFlat :=
+@[expose] public noncomputable def uf_424 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 120) (.load 4 (.var 0) (.let2 (.cmp .ne .w32) (.var 0) (.imm 0)
   (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.cmp .eq .w32) (.var 4) (.imm 0) (.jnz (.var 0) (.ret
   [(.imm 0)]) (.let2 (.cmp .eq .w32) (.var 4) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2
@@ -261,7 +261,7 @@ public theorem ok_424 : UTblOkAt kbRawMod kbSigs 0 424 (.leaf uf_424) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_aig_not` (id 425, `Src.Aig[3]`). -/
-@[expose] public def uf_425 : UFlat :=
+@[expose] public noncomputable def uf_425 : UFlat :=
   (.let2 .xor (.var 0) (.imm 1) (.ret [(.var 0)]))
 
 public theorem ok_425 : UTblOkAt kbRawMod kbSigs 0 425 (.leaf uf_425) :=
@@ -269,7 +269,7 @@ public theorem ok_425 : UTblOkAt kbRawMod kbSigs 0 425 (.leaf uf_425) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_aig_or` (id 426, `Src.Aig[4]`). -/
-@[expose] public def uf_426 : UFlat :=
+@[expose] public noncomputable def uf_426 : UFlat :=
   (.let2 .xor (.var 1) (.imm 1) (.let2 .xor (.var 1) (.imm 1) (.call 424 [(.var 4), (.var 1), (.var
   0)] (.let2 .xor (.var 0) (.imm 1) (.ret [(.var 0)])))))
 
@@ -278,7 +278,7 @@ public theorem ok_426 : UTblOkAt kbRawMod kbSigs 0 426 (.leaf uf_426) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_aig_xor` (id 427, `Src.Aig[5]`). -/
-@[expose] public def uf_427 : UFlat :=
+@[expose] public noncomputable def uf_427 : UFlat :=
   (.call 424 [(.var 2), (.var 1), (.var 0)] (.let2 .xor (.var 0) (.imm 1) (.let2 .xor (.var 3)
   (.imm 1) (.let2 .xor (.var 3) (.imm 1) (.call 424 [(.var 6), (.var 1), (.var 0)] (.let2 .xor
   (.var 0) (.imm 1) (.call 424 [(.var 8), (.var 4), (.var 0)] (.ret [(.var 0)]))))))))
@@ -288,7 +288,7 @@ public theorem ok_427 : UTblOkAt kbRawMod kbSigs 0 427 (.leaf uf_427) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_aig_beq` (id 428, `Src.Aig[6]`). -/
-@[expose] public def uf_428 : UFlat :=
+@[expose] public noncomputable def uf_428 : UFlat :=
   (.call 427 [(.var 2), (.var 1), (.var 0)] (.let2 .xor (.var 0) (.imm 1) (.ret [(.var 0)])))
 
 public theorem ok_428 : UTblOkAt kbRawMod kbSigs 0 428 (.leaf uf_428) :=
@@ -296,7 +296,7 @@ public theorem ok_428 : UTblOkAt kbRawMod kbSigs 0 428 (.leaf uf_428) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_aig_ite` (id 429, `Src.Aig[7]`). -/
-@[expose] public def uf_429 : UFlat :=
+@[expose] public noncomputable def uf_429 : UFlat :=
   (.let2 (.cmp .eq .w32) (.var 2) (.imm 1) (.jnz (.var 0) (.ret [(.var 2)]) (.let2 (.cmp .eq .w32)
   (.var 3) (.imm 0) (.jnz (.var 0) (.ret [(.var 2)]) (.let2 (.cmp .eq .w32) (.var 3) (.var 2) (.jnz
   (.var 0) (.ret [(.var 4)]) (.call 424 [(.var 6), (.var 5), (.var 4)] (.let2 .xor (.var 0) (.imm
@@ -309,7 +309,7 @@ public theorem ok_429 : UTblOkAt kbRawMod kbSigs 0 429 (.leaf uf_429) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_lits_mark` (id 430, `Src.Aig[8]`). -/
-@[expose] public def uf_430 : UFlat :=
+@[expose] public noncomputable def uf_430 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 112) (.load 4 (.var 0) (.ret [(.var 0)])))
 
 public theorem ok_430 : UTblOkAt kbRawMod kbSigs 0 430 (.leaf uf_430) :=
@@ -317,7 +317,7 @@ public theorem ok_430 : UTblOkAt kbRawMod kbSigs 0 430 (.leaf uf_430) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_lits_release` (id 431, `Src.Aig[9]`). -/
-@[expose] public def uf_431 : UFlat :=
+@[expose] public noncomputable def uf_431 : UFlat :=
   (.group [(.ret [])] (.let2 (.add .w64) (.var 1) (.imm 112) (.load 4 (.var 0) (.let2 (.cmp .ule
   .w32) (.var 2) (.var 0) (.jnz (.var 0) (.let2 (.add .w64) (.var 4) (.imm 112) (.store 4 (.var 4)
   (.var 0) (.jump 0 []))) (.jump 0 []))))))
@@ -327,7 +327,7 @@ public theorem ok_431 : UTblOkAt kbRawMod kbSigs 0 431 (.leaf uf_431) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_lits_alloc` (id 432, `Src.Aig[10]`). -/
-@[expose] public def uf_432 : UFlat :=
+@[expose] public noncomputable def uf_432 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 120) (.load 4 (.var 0) (.let2 (.cmp .ne .w32) (.var 0) (.imm 0)
   (.jnz (.var 0) (.ret [(.imm 4294967295)]) (.let2 (.add .w64) (.var 4) (.imm 112) (.load 4 (.var
   0) (.let1 .id (.var 0) (.let2 (.add .w64) (.var 7) (.imm 116) (.load 4 (.var 0) (.let1 .id (.var
@@ -343,7 +343,7 @@ public theorem ok_432 : UTblOkAt kbRawMod kbSigs 0 432 (.leaf uf_432) :=
     mem_of_Aig rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_coi_mark` (id 433, `Src.Tseitin[0]`). -/
-@[expose] public def uf_433 : UFlat :=
+@[expose] public noncomputable def uf_433 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 100) (.load 4 (.var 0) (.let2 (.cmp .eq .w32) (.var 0) (.imm 0)
   (.jnz (.var 0) (.ret []) (.let2 (.add .w64) (.var 4) (.imm 64) (.load 8 (.var 0) (.let2 (.cmp .eq
   .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.ret []) (.let2 (.add .w64) (.var 7) (.imm 64) (.load 8
@@ -406,7 +406,7 @@ public theorem ok_433 : UTblOkAt kbRawMod kbSigs 0 433 (.leaf uf_433) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_dec_len` (id 434, `Src.Tseitin[1]`). -/
-@[expose] public def uf_434 : UFlat :=
+@[expose] public noncomputable def uf_434 : UFlat :=
   (.let2 (.cmp .ult .w32) (.var 0) (.imm 10) (.jnz (.var 0) (.ret [(.imm 1)]) (.group [(.let2 (.cmp
   .ugt .w32) (.var 1) (.imm 0) (.jnz (.var 0) (.let2 (.add .w64) (.var 1) (.imm 1) (.let2D .udiv
   (.var 3) (.imm 10) (.jump 0 [(.var 0), (.var 1)]))) (.ret [(.var 1)])))] (.jump 0 [(.var 1),
@@ -417,7 +417,7 @@ public theorem ok_434 : UTblOkAt kbRawMod kbSigs 0 434 (.leaf uf_434) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_lit_bytes` (id 435, `Src.Tseitin[2]`). -/
-@[expose] public def uf_435 : UFlat :=
+@[expose] public noncomputable def uf_435 : UFlat :=
   (.let2 .and (.var 0) (.imm 1) (.let1 .id (.var 0) (.let2 (.lshr .w32) (.var 2) (.imm 1) (.let2
   (.add .w32) (.var 0) (.imm 1) (.call 434 [(.var 0)] (.let2 (.add .w64) (.var 3) (.var 0) (.let2
   (.add .w64) (.var 0) (.imm 1) (.ret [(.var 0)]))))))))
@@ -427,7 +427,7 @@ public theorem ok_435 : UTblOkAt kbRawMod kbSigs 0 435 (.leaf uf_435) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_write_dec` (id 436, `Src.Tseitin[3]`). -/
-@[expose] public def uf_436 : UFlat :=
+@[expose] public noncomputable def uf_436 : UFlat :=
   (.call 434 [(.var 0)] (.let2 (.add .w64) (.var 2) (.var 0) (.let2 (.cmp .eq .w32) (.var 2) (.imm
   0) (.jnz (.var 0) (.let1 (.trunc .w8) (.imm 48) (.store 1 (.var 0) (.var 5) (.ret [(.var 2)])))
   (.group [(.let2 (.cmp .ugt .w32) (.var 1) (.imm 0) (.jnz (.var 0) (.let2 (.sub .w64) (.var 1)
@@ -440,7 +440,7 @@ public theorem ok_436 : UTblOkAt kbRawMod kbSigs 0 436 (.leaf uf_436) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_write_lit` (id 437, `Src.Tseitin[4]`). -/
-@[expose] public def uf_437 : UFlat :=
+@[expose] public noncomputable def uf_437 : UFlat :=
   (.group [(.let2 (.lshr .w32) (.var 1) (.imm 1) (.let2 (.add .w32) (.var 0) (.imm 1) (.call 436
   [(.var 2), (.var 0)] (.let1 (.trunc .w8) (.imm 32) (.store 1 (.var 0) (.var 1) (.let2 (.add .w64)
   (.var 1) (.imm 1) (.ret [(.var 0)])))))))] (.let2 .and (.var 0) (.imm 1) (.let2 (.cmp .ne .w32)
@@ -452,7 +452,7 @@ public theorem ok_437 : UTblOkAt kbRawMod kbSigs 0 437 (.leaf uf_437) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_write_dimacs_hdr` (id 438, `Src.Tseitin[5]`). -/
-@[expose] public def uf_438 : UFlat :=
+@[expose] public noncomputable def uf_438 : UFlat :=
   (.let1 (.trunc .w8) (.imm 112) (.store 1 (.var 0) (.var 3) (.let2 (.add .w64) (.var 3) (.imm 1)
   (.let1 (.trunc .w8) (.imm 32) (.store 1 (.var 0) (.var 1) (.let2 (.add .w64) (.var 5) (.imm 2)
   (.let1 (.trunc .w8) (.imm 99) (.store 1 (.var 0) (.var 1) (.let2 (.add .w64) (.var 7) (.imm 3)
@@ -469,7 +469,7 @@ public theorem ok_438 : UTblOkAt kbRawMod kbSigs 0 438 (.leaf uf_438) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_write_clause_end` (id 439, `Src.Tseitin[6]`). -/
-@[expose] public def uf_439 : UFlat :=
+@[expose] public noncomputable def uf_439 : UFlat :=
   (.let1 (.trunc .w8) (.imm 48) (.store 1 (.var 0) (.var 1) (.let2 (.add .w64) (.var 1) (.imm 1)
   (.let1 (.trunc .w8) (.imm 10) (.store 1 (.var 0) (.var 1) (.let2 (.add .w64) (.var 3) (.imm 2)
   (.ret [(.var 0)])))))))
@@ -479,7 +479,7 @@ public theorem ok_439 : UTblOkAt kbRawMod kbSigs 0 439 (.leaf uf_439) :=
     mem_of_Tseitin rfl (by t_kernel_rfl) (by t_kernel_rfl)
 
 /-- `UFlat` for `bv_dimacs_write` (id 440, `Src.Tseitin[7]`). -/
-@[expose] public def uf_440 : UFlat :=
+@[expose] public noncomputable def uf_440 : UFlat :=
   (.let2 (.cmp .eq .w32) (.var 0) (.imm 0) (.jnz (.var 0) (.load 8 (.var 2) (.let2 (.add .w64)
   (.var 0) (.imm 128) (.group [(.let2 (.add .w64) (.var 4) (.imm 120) (.store 4 (.imm 1) (.var 0)
   (.let2 (.add .w64) (.var 5) (.imm 72) (.store 8 (.imm 0) (.var 0) (.let2 (.add .w64) (.var 6)

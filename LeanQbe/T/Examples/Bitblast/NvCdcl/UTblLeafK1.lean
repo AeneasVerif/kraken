@@ -24,7 +24,7 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
 /-- `UFlat` for `f64u_div` (id 6, `Src.Float64[6]`). -/
-@[expose] public def uf_6 : UFlat :=
+@[expose] public noncomputable def uf_6 : UFlat :=
   (.let2 (.cmp .eq .w64) (.var 1) (.imm 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.cmp .eq .w64)
   (.var 1) (.imm 0) (.jnz (.var 0) (.ret [(.imm 9218868437227405312)]) (.let1 (.sext .w32 .w64)
   (.imm 52) (.let2 (.lshr .w64) (.var 4) (.var 0) (.let1 (.sext .w32 .w64) (.imm 52) (.let2 (.lshr
@@ -85,7 +85,7 @@ public theorem ok_6 : UTblOkAt kbRawMod kbSigs 0 6 (.leaf uf_6) :=
       Kissat.NvCdcl.mem_of_Float64 rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_reduce_delay` (id 89, `Src.Tiers[12]`). -/
-@[expose] public def uf_89 : UFlat :=
+@[expose] public noncomputable def uf_89 : UFlat :=
   (.let2 (.cmp .uge .w64) (.var 0) (.imm 4) (.jnz (.var 0) (.ret []) (.call 78 [(.var 2)] (.let2
   (.sub .w64) (.var 2) (.imm 2304) (.let2 (.add .w64) (.imm 20) (.var 2) (.let2 (.mul .w64) (.var
   0) (.imm 8) (.let2 (.add .w64) (.var 2) (.var 0) (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm
@@ -100,7 +100,7 @@ public theorem ok_89 : UTblOkAt kbRawMod kbSigs 0 89 (.leaf uf_89) :=
       Kissat.NvCdcl.mem_of_Tiers rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_decision_rate_allow` (id 94, `Src.Tiers[17]`). -/
-@[expose] public def uf_94 : UFlat :=
+@[expose] public noncomputable def uf_94 : UFlat :=
   (.call 78 [(.var 0)] (.let2 (.sub .w64) (.var 0) (.imm 2304) (.let2 (.mul .w64) (.imm 1) (.imm 8)
   (.let2 (.add .w64) (.var 1) (.var 0) (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm 63) (.let2
   (.lshr .w64) (.var 1) (.var 0) (.let2 (.cmp .eq .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.ret
@@ -120,7 +120,7 @@ public theorem ok_94 : UTblOkAt kbRawMod kbSigs 0 94 (.leaf uf_94) :=
       Kissat.NvCdcl.mem_of_Tiers rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_flush_binary_watches_range` (id 132, `Src.Collect[1]`). -/
-@[expose] public def uf_132 : UFlat :=
+@[expose] public noncomputable def uf_132 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 776) (.load 8 (.var 0) (.let1 (.sext .w32 .w64) (.imm 1) (.let2
   (.shl .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.var 5) (.imm 64) (.load 8 (.var 0) (.let2
   (.add .w64) (.var 7) (.imm 80) (.load 8 (.var 0) (.let2 (.add .w64) (.var 9) (.imm 800) (.load 8
@@ -220,7 +220,7 @@ public theorem ok_132 : UTblOkAt kbRawMod kbSigs 0 132 (.leaf uf_132) :=
       Kissat.NvCdcl.mem_of_Collect rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_rewatch_clauses_range` (id 133, `Src.Collect[2]`). -/
-@[expose] public def uf_133 : UFlat :=
+@[expose] public noncomputable def uf_133 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 112) (.load 8 (.var 0) (.let2 (.add .w64) (.var 4) (.imm 64)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 6) (.imm 80) (.load 8 (.var 0) (.group [(.let2 (.cmp
   .ult .w64) (.var 0) (.var 7) (.jnz (.var 0) (.let2 (.add .w64) (.var 1) (.imm 2) (.let2 (.mul
@@ -297,7 +297,7 @@ public theorem ok_133 : UTblOkAt kbRawMod kbSigs 0 133 (.leaf uf_133) :=
       Kissat.NvCdcl.mem_of_Collect rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_sparse_sweep_clause` (id 141, `Src.Collect[10]`). -/
-@[expose] public def uf_141 : UFlat :=
+@[expose] public noncomputable def uf_141 : UFlat :=
   (.let2 (.add .w64) (.var 4) (.imm 112) (.load 8 (.var 0) (.let2 (.add .w64) (.var 6) (.imm 64)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 8) (.imm 800) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 10) (.imm 80) (.load 8 (.var 0) (.let2 (.add .w64) (.var 12) (.imm 776) (.load 8 (.var 0)
@@ -376,7 +376,7 @@ public theorem ok_141 : UTblOkAt kbRawMod kbSigs 0 141 (.leaf uf_141) :=
       Kissat.NvCdcl.mem_of_Collect rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_sparse_collect_impl` (id 146, `Src.Collect[15]`). -/
-@[expose] public def uf_146 : UFlat :=
+@[expose] public noncomputable def uf_146 : UFlat :=
   (.let2 (.add .w64) (.var 1) (.imm 112) (.load 8 (.var 0) (.let2 (.add .w64) (.var 3) (.imm 64)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 5) (.imm 88) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 7) (.imm 776) (.load 8 (.var 0) (.let2 (.add .w64) (.var 9) (.imm 48) (.load 8 (.var 0)
@@ -495,7 +495,7 @@ public theorem ok_146 : UTblOkAt kbRawMod kbSigs 0 146 (.leaf uf_146) :=
       Kissat.NvCdcl.mem_of_Collect rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_sparse_collect` (id 149, `Src.Collect[18]`). -/
-@[expose] public def uf_149 : UFlat :=
+@[expose] public noncomputable def uf_149 : UFlat :=
   (.call 146 [(.var 0), (.imm 0)] (.ret [(.var 0)]))
 
 public theorem ok_149 : UTblOkAt kbRawMod kbSigs 0 149 (.leaf uf_149) :=
@@ -504,7 +504,7 @@ public theorem ok_149 : UTblOkAt kbRawMod kbSigs 0 149 (.leaf uf_149) :=
       Kissat.NvCdcl.mem_of_Collect rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_compact_flush_trail` (id 153, `Src.Compact[1]`). -/
-@[expose] public def uf_153 : UFlat :=
+@[expose] public noncomputable def uf_153 : UFlat :=
   (.group [(.call 124 [(.var 0)] (.ret [(.var 0)]))] (.let2 (.add .w64) (.var 0) (.imm 1024) (.load
   8 (.var 0) (.let2 (.cmp .ne .w64) (.var 0) (.imm 0) (.jnz (.var 0) (.jump 0 []) (.let2 (.add
   .w64) (.var 3) (.imm 512) (.load 8 (.var 0) (.let2 (.cmp .ugt .w64) (.var 0) (.imm 0) (.jnz (.var
@@ -521,7 +521,7 @@ public theorem ok_153 : UTblOkAt kbRawMod kbSigs 0 153 (.leaf uf_153) :=
       Kissat.NvCdcl.mem_of_Compact rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_compact_assign_map` (id 154, `Src.Compact[2]`). -/
-@[expose] public def uf_154 : UFlat :=
+@[expose] public noncomputable def uf_154 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 776) (.load 8 (.var 0) (.let2 (.add .w64) (.var 2) (.imm 64)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 4) (.imm 800) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 6) (.imm 80) (.load 8 (.var 0) (.let2 (.add .w64) (.var 8) (.imm 848) (.load 8 (.var 0)
@@ -558,7 +558,7 @@ public theorem ok_154 : UTblOkAt kbRawMod kbSigs 0 154 (.leaf uf_154) :=
       Kissat.NvCdcl.mem_of_Compact rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_compact_record_extend` (id 155, `Src.Compact[3]`). -/
-@[expose] public def uf_155 : UFlat :=
+@[expose] public noncomputable def uf_155 : UFlat :=
   (.let2 (.cmp .uge .w64) (.var 0) (.var 1) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.add .w64)
   (.var 3) (.imm 912) (.load 8 (.var 0) (.let2 (.add .w64) (.var 5) (.imm 904) (.load 8 (.var 0)
   (.let2 (.cmp .ugt .w64) (.var 2) (.var 0) (.jnz (.var 0) (.ret [(.imm 0)]) (.let2 (.add .w64)
@@ -605,7 +605,7 @@ public theorem ok_155 : UTblOkAt kbRawMod kbSigs 0 155 (.leaf uf_155) :=
       Kissat.NvCdcl.mem_of_Compact rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_compact` (id 162, `Src.Compact[10]`). -/
-@[expose] public def uf_162 : UFlat :=
+@[expose] public noncomputable def uf_162 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 1016) (.load 8 (.var 0) (.let2 (.cmp .ne .w64) (.var 0) (.imm
   0) (.jnz (.var 0) (.ret [(.imm 1)]) (.call 153 [(.var 3)] (.let2 (.cmp .ne .w64) (.var 0) (.imm
   1) (.jnz (.var 0) (.ret [(.var 1)]) (.let2 (.add .w64) (.var 5) (.imm 776) (.load 8 (.var 0)
@@ -697,7 +697,7 @@ public theorem ok_162 : UTblOkAt kbRawMod kbSigs 0 162 (.leaf uf_162) :=
       Kissat.NvCdcl.mem_of_Compact rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_minimize_mark` (id 175, `Src.Minimize[0]`). -/
-@[expose] public def uf_175 : UFlat :=
+@[expose] public noncomputable def uf_175 : UFlat :=
   (.let2 (.add .w64) (.var 2) (.imm 776) (.load 8 (.var 0) (.let1 .id (.var 3) (.let2 (.cmp .uge
   .w64) (.var 0) (.var 1) (.jnz (.var 0) (.ret []) (.let2 (.add .w64) (.var 6) (.imm 72) (.load 8
   (.var 0) (.let1 .id (.var 7) (.let2 (.add .w64) (.var 1) (.var 0) (.load 1 (.var 0) (.let1 .id
@@ -722,7 +722,7 @@ public theorem ok_175 : UTblOkAt kbRawMod kbSigs 0 175 (.leaf uf_175) :=
       Kissat.NvCdcl.mem_of_Minimize rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_sort_deduced_clause` (id 176, `Src.Minimize[1]`). -/
-@[expose] public def uf_176 : UFlat :=
+@[expose] public noncomputable def uf_176 : UFlat :=
   (.let2 (.add .w64) (.var 0) (.imm 192) (.load 8 (.var 0) (.let2 (.add .w64) (.var 2) (.imm 768)
   (.load 8 (.var 0) (.let2 (.cmp .ule .w64) (.var 2) (.imm 2) (.jnz (.var 0) (.ret []) (.let2 (.cmp
   .ugt .w64) (.var 3) (.var 1) (.jnz (.var 0) (.ret []) (.let2 (.add .w64) (.var 6) (.imm 136)
@@ -843,7 +843,7 @@ public theorem ok_176 : UTblOkAt kbRawMod kbSigs 0 176 (.leaf uf_176) :=
       Kissat.NvCdcl.mem_of_Minimize rfl (by t_kernel_rfl) (by t_kernel_rfl))
 
 /-- `UFlat` for `kissat_shrink_block` (id 179, `Src.Minimize[4]`). -/
-@[expose] public def uf_179 : UFlat :=
+@[expose] public noncomputable def uf_179 : UFlat :=
   (.let2 (.add .w64) (.var 4) (.imm 136) (.load 8 (.var 0) (.let2 (.add .w64) (.var 6) (.imm 72)
   (.load 8 (.var 0) (.let2 (.add .w64) (.var 8) (.imm 80) (.load 8 (.var 0) (.let2 (.add .w64)
   (.var 10) (.imm 88) (.load 8 (.var 0) (.let2 (.add .w64) (.var 12) (.imm 96) (.load 8 (.var 0)

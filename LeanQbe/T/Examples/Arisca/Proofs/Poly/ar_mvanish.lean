@@ -38,9 +38,7 @@ public theorem ar_mvanish_wp (Γ : T.Env)
     ⟨s, partnerArr, mBase, mArr, mOff, σ, R, hmPtr, hM, hlt32, hn32, hPart, hm, hQ⟩
   subst hmPtr
   have hM0 : mOff < mArr.length := hM.1
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_loop_group (fun rem ⟨i, ⟨⟩⟩ m' =>
           m' = m ∧ 1 ≤ i.toNat ∧ i.toNat ≤ (mArr.getD mOff 0#32).toNat + 1 ∧
           rem = (mArr.getD mOff 0#32).toNat + 1 - i.toNat) ?_ ?_
@@ -69,7 +67,7 @@ public theorem ar_mvanish_wp (Γ : T.Env)
                     refine wp_load_arr32_idx (base := s.partner) (xs := partnerArr) (off := 0)
                       (i := x >>> (1 : Nat))
                       (R := arCtxMem cx s ⋆ array (t := i32) mBase mArr ⋆ R)
-                      (by dsimp only [x]; simp) (by simpa using hp_lt) (by framecalc) ?_
+                      (by dsimp only [x]; simp) (by simpa using hp_lt) (by fperm hm) ?_
                     sym =>
                       fsteps
                       · ftactic =>
@@ -79,7 +77,7 @@ public theorem ar_mvanish_wp (Γ : T.Env)
                               rfl, hM, hlt32,
                               by dsimp only [Arg.val]; rw [hip1]; omega,
                               by dsimp only [Arg.val]; rw [hip1]; exact Nat.succ_le_succ hilt,
-                              by framecalc, fun ok hok _ => ?_⟩)
+                              by fperm hm, fun ok hok _ => ?_⟩)
                           sym =>
                             fsteps
                             · ftactic =>
@@ -97,8 +95,7 @@ public theorem ar_mvanish_wp (Γ : T.Env)
                                 let v := (x >>> (1 : Nat)).toNat
                                 let p := partnerArr.getD v 0#32
                                 have hp_ne : p ≠ cNone32 := by
-                                  dsimp only [p]
-                                  rw [getD_eq_getElem partnerArr 0#32 hp_lt]
+                                  dsimp only [p]; rw [getD_eq_getElem partnerArr 0#32 hp_lt]
                                   simpa [v, cNone32] using
                                     ‹¬ partnerArr[0 + (x >>> (1 : Nat)).toNat]'_ = 4294967295›
                                 have hpr := hPart.2 v hvlt hp_ne
@@ -107,8 +104,7 @@ public theorem ar_mvanish_wp (Γ : T.Env)
                                   exact ⟨i.toNat, hi1, hilt, by
                                     rw [getD_eq_getElem mArr 0#32 hlt_m, ← hx_eq]⟩
                                 have hmem2 : 2 * p.toNat ∈ symListAt mArr mOff := by
-                                  rw [mem_symListAt_iff]
-                                  dsimp only [Arg.val] at hlo hidx_eq
+                                  rw [mem_symListAt_iff]; dsimp only [Arg.val] at hlo hidx_eq
                                   rw [hip1] at hlo; simp only [Nat.zero_add] at hidx_eq
                                   refine ⟨idx, by omega, hidx_le, ?_⟩
                                   rw [hidx_eq]
@@ -130,9 +126,7 @@ public theorem ar_mvanish_wp (Γ : T.Env)
           · fsteps
             ftactic => intro h; cases h
       · intro J hJ
-        sym =>
-          fsteps_nogrp
-          ftactic =>
+        sym => fsteps_nogrp; ftactic =>
             have h1_nat : (1#32 : BitVec 32).toNat = 1 := rfl
             exact hJ ((mArr.getD mOff 0#32).toNat + 1 - 1) (1#32, ⟨⟩) m
               ⟨rfl, by decide, by rw [h1_nat]; omega, rfl⟩

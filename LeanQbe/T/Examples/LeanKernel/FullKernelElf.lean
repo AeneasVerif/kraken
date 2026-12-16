@@ -27,7 +27,7 @@ meta import LeanQbe.T.Native.Std3Guard
 `LeanQbe.T.Asm.{Elf64,EmitElf}` and `LeanQbe.T.AsmV2.Elf64Sound` for emitting, inspecting, and
 writing the three modular verified full-kernel ELF64 `.o` objects from our strictly stratified
 5-stage acyclic DAG:
-1. `lk_rt_core_env.o` — Layer 1 `lkFkRtLive{,Swar}Mod` (`460` X64 / `461` Arm64 SWAR fns, `0`
+1. `lk_rt_core_env.o` — Layer 1 `lkFkRtLive{,Swar}Mod` (`465` X64 / `466` Arm64 SWAR fns, `0`
    externs, `0` `callInd`, `maxBound ≤ 4096`) + Layer 1b `lkFkAccHookMod` (`13` fns, `indBudget :=
    2048`, `maxBound ≤ 8192`),
 2. `lk_tc_engine.o`   — Layer 2 `lkFkTcEngineSccMod` (`135` fns, `115` externs strictly in Object 1,

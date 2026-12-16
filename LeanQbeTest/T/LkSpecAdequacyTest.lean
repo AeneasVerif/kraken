@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -39,6 +40,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+open LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.EngineProofs
@@ -839,7 +841,109 @@ private theorem test_modeV_topSpec_unbounded_refInterp (H : OmegaInaccessible)
       (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv) refInterp) :=
   lkTcEngine_modeV_topSpec_unbounded_of_inaccessible H ns refInterp envOf hwf hfaith
 
+/-! ## 7. Concrete `VEnvFaithfulLqb0` Witness & `lkenv|_h` Sub-Environment Tests -/
+
+/-- Concrete inhabitant witness of unmodified `VEnvFaithfulLqb0` in BOTH bounded (`Sort 0..8`,
+unconditional `<= std3`) and unbounded (`∀ u`, `VBudget.top`) modes, plus positive (`progRet0`
+inhabited) vs negative (`progTrap` uninhabited) `CallSafeWithin` witnesses! -/
+private theorem test_faithful_lqb0_concrete_witness (H : OmegaInaccessible) :
+    (∃ ns bud env,
+      WFStd3B (fun k => k ≤ 8) bud env ∧ VEnvFaithfulLqb0 (fun k => k ≤ 8) ns bud env) ∧
+    (∃ ns env, WFStd3StdHooks env ∧ VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top env) ∧
+    (let t := VExpr.apps (.const vNameEqRefl [.succ .zero])
+        [.const vNameBool [], .const vNameBoolTrue []];
+      HasTypeB (fun k => k ≤ 8) budFaithfulLqb0_8 envFaithfulLqb0 0 (fun _ => 0) [] t
+        (vCallSafeWithinApp {} progRet0 emptyInBuf 0 4) ∧
+      envFaithfulLqb0.HasType 0 [] t (vCallSafeWithinApp {} progRet0 emptyInBuf 0 4)) ∧
+    (¬ ∃ t, HasTypeB (fun k => k ≤ 8) budFaithfulLqb0_8 envFaithfulLqb0 0 (fun _ => 0) [] t
+      (vCallSafeWithinApp {} progTrap emptyInBuf 0 4)) ∧
+    (¬ ∃ t, envFaithfulLqb0.HasType 0 [] t (vCallSafeWithinApp {} progTrap emptyInBuf 0 4)) :=
+  ⟨exists_faithful_lqb0_bounded8,
+   exists_faithful_lqb0_unbounded,
+   nv_faithful_lqb0_safe_inhabited,
+   nv_faithful_lqb0_trap_uninhabited_bounded,
+   nv_faithful_lqb0_trap_uninhabited_unbounded H⟩
+
+/-- Concrete `lkenv|_h` sub-environment projection instantiation on `subEnvProjB8Concrete` &
+`subEnvProjUnboundedConcrete`, positive polluted-env gate acceptance (`lkenvPolluted` +
+`lkenvPollutedRefl` for `CallSafeWithin progRet0`), negative rejection on `progTrap`, and
+`mutation_trSpecGate_no_std3_refuted`! -/
+private theorem test_subenv_projection_and_sorryAx_mutation (H : OmegaInaccessible) :
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel {} (fun lkenv => lkTrSubEnvGateB8 subEnvProjB8Concrete lkenv)
+        refInterp) ∧
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel {} (fun lkenv => lkTrSubEnvGate subEnvProjUnboundedConcrete lkenv)
+        refInterp) ∧
+    subEnvProjB8Concrete.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+    lkTrSubEnvGateB8 subEnvProjB8Concrete lkenvPolluted hCleanTrueIntro
+      (.const (lkStrName1 "True") []) ∧
+    lkTrSubEnvGate subEnvProjUnboundedConcrete lkenvPolluted hCleanTrueIntro
+      (.const (lkStrName1 "True") []) ∧
+    lkTrSubEnvGateB8 subEnvProjB8Concrete lkenvPollutedRefl hCleanEqReflBoolTrue
+      (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4) ∧
+    lkTrSubEnvGate subEnvProjUnboundedConcrete lkenvPollutedRefl hCleanEqReflBoolTrue
+      (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4) ∧
+    (∀ h, ¬ lkTrSubEnvGateB8 subEnvProjB8Concrete lkenvPollutedRefl h
+      (lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4)) ∧
+    (∀ h, ¬ lkTrSubEnvGate subEnvProjUnboundedConcrete lkenvPollutedRefl h
+      (lkMkCallSafeWithinType {} progTrap emptyInBuf 0 4)) ∧
+    (let lkenvSub := lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro;
+      lkenvSub.find? (lkStrName1 "sorryAx") = none ∧
+      lkenvSub.find? (lkStrName1 "boom") = none ∧
+      TrEnvStd3 lkenvSub envFaithfulLqb0 ∧
+      WFStd3StdHooks envFaithfulLqb0) ∧
+    (envFaithfulWithSorryAx.WF ∧
+      (¬ LkKernelStd3Sound {} lkenvPolluted
+        (lkTrSpecGateNoStd3 envFaithfulWithSorryAx lkenvPolluted)) ∧
+      (∀ (isPinned : LkEnv → Prop), isPinned lkenvPolluted →
+        ¬ LkWhnfAccelTopSpec
+          (mutatedTrSpecGateNoStd3Kernel {} isPinned envFaithfulWithSorryAx))) := by
+  have hS := nv_sorryAx_polluted_subEnv_trEnvStd3.{0}
+  have hD := nv_subEnvProj_polluted_dom_and_accept
+  have hA := nv_subEnvProj_polluted_callSafeWithin_accept
+  exact
+    ⟨lkTcEngine_modeV_topSpec_subEnv_bounded {} refInterp subEnvProjB8Concrete,
+     lkTcEngine_modeV_topSpec_subEnv_unbounded H {} refInterp subEnvProjUnboundedConcrete,
+     hD.1, hD.2.2.1, hD.2.2.2, hA.2.2.2.1, hA.2.2.2.2,
+     nv_subEnvProj_trap_rejected_bounded lkenvPollutedRefl,
+     nv_subEnvProj_trap_rejected_unbounded H lkenvPollutedRefl,
+     ⟨hS.2.2.2.2.2.1, hS.2.2.2.2.2.2.1, hS.2.2.2.2.2.2.2.2.2.1, hS.2.2.2.2.2.2.2.2.2.2.1⟩,
+     mutation_trSpecGate_no_std3_refuted⟩
+
+/-- Polymorphic sub-env projection `LkWhnfAccelTopSpec` check over arbitrary `(ns, PB, PU)`. -/
+private theorem test_subenv_projection_polymorphic (H : OmegaInaccessible) (ns : LkAccelNames)
+    (PB : LkSubEnvProjB (fun k => k ≤ 8) ns) (PU : LkSubEnvProjUnbounded ns) :
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel ns (fun lkenv => lkTrSubEnvGateB8 PB lkenv) refInterp) ∧
+    LkWhnfAccelTopSpec
+      (lkVerifiedAccelKernel ns (fun lkenv => lkTrSubEnvGate PU lkenv) refInterp) :=
+  ⟨lkTcEngine_modeV_topSpec_subEnv_bounded ns refInterp PB,
+   lkTcEngine_modeV_topSpec_subEnv_unbounded H ns refInterp PU⟩
+
 /-! ## `#assert_std3` Axiom Hygiene Guards -/
+
+#assert_std3 test_faithful_lqb0_concrete_witness
+#assert_std3 test_subenv_projection_and_sorryAx_mutation
+#assert_std3 test_subenv_projection_polymorphic
+#assert_std3 exists_faithful_lqb0_bounded8
+#assert_std3 exists_faithful_lqb0_unbounded
+#assert_std3 nv_faithful_lqb0_safe_inhabited
+#assert_std3 nv_faithful_lqb0_trap_uninhabited_bounded
+#assert_std3 nv_faithful_lqb0_trap_uninhabited_unbounded
+#assert_std3 lkVEnvCallSafeAdequate_of_subEnv_projection_bounded
+#assert_std3 lkVEnvCallSafeAdequate_of_subEnv_projection
+#assert_std3 lkTcEngine_modeV_topSpec_subEnv_bounded
+#assert_std3 lkTcEngine_modeV_topSpec_subEnv_unbounded
+#assert_std3 nv_sorryAx_polluted_subEnv_trEnvStd3
+#assert_std3 subEnvProjB8Concrete
+#assert_std3 subEnvProjUnboundedConcrete
+#assert_std3 nv_subEnvProj_polluted_dom_and_accept
+#assert_std3 nv_subEnvProj_polluted_callSafeWithin_accept
+#assert_std3 nv_subEnvProj_trap_rejected_bounded
+#assert_std3 nv_subEnvProj_trap_rejected_unbounded
+#assert_std3 mutation_trSpecGate_no_std3_refuted_of
+#assert_std3 mutation_trSpecGate_no_std3_refuted
 
 #assert_std3 test_bool_false_ne_true_direct_wtype
 #assert_std3 test_bool_false_ne_true_in_prelude_model

@@ -395,28 +395,32 @@ structure Sha512FinalizeContract (env : MmioEnv 32) where
       (CombohashReadsMatch pfx payload → dBytes = sha512 payload)
 
 /-- Zero-assumption concrete instantiation of `Sha512FinalizeContract env` for EVERY `env`
-satisfying `CombohashDoneLiveness env`, directly from `bao1xBoot0_sha512_finalize_framed`! -/
+satisfying `CombohashDoneLiveness env`, directly from
+`bao1xBoot0_sha512_finalize_framed_withPad`! -/
 noncomputable def sha512FinalizeContract_concrete (env : MmioEnv 32)
     (hLive : CombohashDriver.CombohashDoneLiveness env) : Sha512FinalizeContract env where
   stackWords := 76
   hStackPos := by decide
   hasherValid hasherW payload :=
-    ∀ j < 42, hasherW j =
-      CombohashDriver.bytesU32LEAt (CombohashDriver.sha512HasherStateBytes payload) (4 * j)
+    ∃ pad1 pad2 : List UInt8, pad1.length = 4 ∧ pad2.length = 7 ∧
+      ∀ j < 42, hasherW j =
+        CombohashDriver.bytesU32LEAt
+          (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2) (4 * j)
   run := fun st frame spBase hasherPtr outPtr ra stackW hasherW outW payload
       hLay hHW hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem => by
-    have hHLen : (CombohashDriver.sha512HasherStateBytes payload).length = 168 := by
-      unfold CombohashDriver.sha512HasherStateBytes
-      simp only [List.length_append, List.length_cons, List.length_nil, List.length_map,
-        List.length_range, List.length_replicate, List.length_drop]; omega
+    rcases hHW with ⟨pad1, pad2, hp1, hp2, hHW⟩
+    have hHLen :
+        (CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2).length = 168 :=
+      CombohashDriver.sha512HasherStateBytesWithPad_length payload pad1 pad2 hp1 hp2
     have hHAt : (CryptoRegionV2.word hasherPtr 42 hasherW).asSep =
-        Eq ((CombohashDriver.sha512HasherStateBytes payload).At hasherPtr) := by
+        Eq ((CombohashDriver.sha512HasherStateBytesWithPad payload pad1 pad2).At hasherPtr) := by
       rw [wordRegionV2_congr hasherPtr 42 hasherW _ (fun j hj => hHW j hj)]
       exact wordRegionV2_bytesU32LEAt hasherPtr 42 _ hHLen
     rw [hHAt] at hMem
     obtain ⟨k, st', pfxR, pfxPad, sw', hw', _, _, dBytes, hB, hL, hDL, hSep', _, _, _, _, hDig,
       hPc', hSp', hCal, hLay'⟩ :=
-      bao1xBoot0_sha512_finalize_framed env st frame spBase hasherPtr outPtr ra stackW outW payload
+      bao1xBoot0_sha512_finalize_framed_withPad env st frame spBase hasherPtr outPtr ra stackW
+        outW payload pad1 pad2 hp1 hp2
         hLay hLive hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem
     exact ⟨k, st', pfxR ++ pfxPad, sw', hw', dBytes, hB, hL, hDL, hPc', hSp', hCal, hLay', hSep',
       fun hMatch => (hDig hMatch).1⟩

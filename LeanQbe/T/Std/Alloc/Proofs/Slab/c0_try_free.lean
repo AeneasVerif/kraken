@@ -75,9 +75,7 @@ public theorem c0_try_free_wp (Γ : Env)
   by_cases hp0 : p = 0#64
   · rw [ite_eq_left hp0] at hbranch
     rcases hbranch with ⟨hm, hQ⟩
-    sym =>
-      fsteps
-      tactic => exact hm
+    sym => fsteps; tactic => exact hm
   · rw [ite_eq_right hp0] at hbranch
     have hex : ∃ st : HeapState, AllocWf st h poolBase poolCap ∧ st.liveAt = live ∧
         match st.liveAt p with
@@ -128,9 +126,7 @@ public theorem c0_try_free_wp (Γ : Env)
           | some cap => rw [hlp] at hmatch; exact ⟨region p cap ⋆ R, by fperm hmatch.1⟩
         have hm_f := hm_hdr_fn R' hm_all
         generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_f
-        sym =>
-          fsteps_nogrp
-          ftactic =>
+        sym => fsteps_nogrp; ftactic =>
             apply wp_call_of_spec; apply hSlabFree; dsimp only [vals, Arg.val]
             refine ⟨poolBase, poolCap, st, R, hawf, hp_np, hpo_lt, hsl, ?_⟩
             exact (show (let p' := st.pageAddr pidxBv.toNat + BitVec.ofNat 64 poBv.toNat
@@ -154,8 +150,7 @@ public theorem c0_try_free_wp (Γ : Env)
               rw [← hp_recon, hpo_nat0, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
             have hlive_lg : st.liveAt p =
                 some ((st.pages.getD pidxBv.toNat default).run_pages.toNat * Spec.pageSize) := by
-              unfold HeapState.liveAt
-              rw [ite_eq_left hin]; dsimp only
+              unfold HeapState.liveAt; rw [ite_eq_left hin]; dsimp only
               rw [← hpidx_toNat, ← hpo_toNat, hpo_nat0, List.getElem?_eq_getElem hp_lt,
                 ← getD_eq_getElem_pm st.pages hp_lt]
               dsimp only; rw [ite_eq_left ⟨hlg, rfl⟩]
@@ -169,9 +164,7 @@ public theorem c0_try_free_wp (Γ : Env)
               (by fperm hm)
             clear hm
             generalize haMeta : st.hdr.meta_ptr + BitVec.setWidth 64 pidxBv * 48#64 = aMeta at hm_f
-            sym =>
-              fsteps_nogrp
-              ftactic =>
+            sym => fsteps_nogrp; ftactic =>
                 rename_i m1 hm1
                 let capBv : BitVec 64 :=
                   BitVec.setWidth 64 (st.pages[pidxBv.toNat]'hp_lt).run_pages <<< 12
@@ -214,9 +207,8 @@ public theorem c0_try_free_wp (Γ : Env)
                   dsimp only [st1, hdr1]
                   rw [pageMetaArray_split_mul st.metaAddr st.pages pidxBv.toNat hp_lt]
                   rw [← haMeta, hp_eq_pa, hrun_eq, bv32_sw64_mul48] at hm1
-                  unfold pageMetaCell; unfold HeapState.metaAddr at hm1 ⊢; framecalc using hm1
-                clear hm1
-                apply wp_call_of_spec; apply hBuddyFree; dsimp only [vals, Arg.val]
+                  unfold pageMetaCell; unfold HeapState.metaAddr at hm1 ⊢; fperm hm1
+                clear hm1; apply wp_call_of_spec; apply hBuddyFree; dsimp only [vals, Arg.val]
                 refine ⟨poolBase, poolCap, st1, fun _ => False, R,
                   hawf1.1.1, hawf1.1.2.1, hawf1.1.2.2.2.1, hawf1.1.2.2.2.2,
                   by rw [hctz_eq]; exact hord24,
@@ -233,9 +225,7 @@ public theorem c0_try_free_wp (Γ : Env)
                   allocWf_of_buddy_free hawf1 hwf2 hsame2 hp_np (by rw [hlg]; decide) hlive2
                 have hlive2_eq : st2.liveAt = st.liveAt.erase p := by
                   rw [hlive2, hlive1]; exact congrArg st.liveAt.erase hp_eq_pa.symm
-                sym =>
-                  fsteps
-                  tactic =>
+                sym => fsteps; tactic =>
                     exact sep_mono (fun _ hx => ⟨st2, hawf2, hlive2_eq, hx⟩) hm2
           · -- Interior offset into a `PAGE_LARGE` block (`po != 0`): `liveAt p = none`!
             have hpo_ne0 : (p.toNat - st.dataBase.toNat) &&& pageMask ≠ 0 := fun hz =>
@@ -269,26 +259,20 @@ public theorem c0_try_free_wp (Γ : Env)
             · tactic => decide
             · tactic => exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) hm
     · -- Out-of-bounds (`p < data_base ∨ data_end ≤ p`): `liveAt p = none`, returns `freeOob`!
-      have hnone : st.liveAt p = none := by
-        unfold HeapState.liveAt; rw [ite_eq_right hin]
+      have hnone : st.liveAt p = none := by unfold HeapState.liveAt; rw [ite_eq_right hin]
       rw [hnone] at hmatch; rcases hmatch with ⟨hm, hQ⟩
       have hm_hdr := heapMem_split_hdr hha hm
-      clear hm
       by_cases hlt_db : p.toNat < st.hdr.data_base.toNat
       · sym =>
           fsteps
           · tactic => decide
-          · tactic =>
-              refine sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) ?_
-              unfold heapMem; rw [← hha]; framecalc using hm_hdr
+          · tactic => exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) hm
       · have hge_de : st.hdr.data_end.toNat ≤ p.toNat := by
           unfold HeapState.dataBase HeapState.dataEnd at hin; omega
         sym =>
           fsteps
           · tactic => decide
-          · tactic =>
-              refine sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) ?_
-              unfold heapMem; rw [← hha]; framecalc using hm_hdr
+          · tactic => exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) hm
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_free`. -/
 public theorem c0_free_wp (Γ : Env)
@@ -297,8 +281,7 @@ public theorem c0_free_wp (Γ : Env)
     c0FreeSpec xs m Q X → Func.wp Γ c0_free.body xs m Q X := by
   dsimp [c0_free]
   rintro ⟨h, p, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, R, hbranch⟩
-  unfold Func.wp c0_free_body
-  apply wp_call_of_spec; apply hTryFree; dsimp only [vals, Arg.val]
+  unfold Func.wp c0_free_body; apply wp_call_of_spec; apply hTryFree; dsimp only [vals, Arg.val]
   refine ⟨poolBase, poolCap, live, R, ?_⟩
   by_cases hp0 : p = 0#64
   · rw [ite_eq_left hp0] at hbranch ⊢
@@ -306,7 +289,6 @@ public theorem c0_free_wp (Γ : Env)
     exact ⟨hm, fun m' hm' => by sym => fsteps; tactic => exact hm'⟩
   · rw [ite_eq_right hp0] at hbranch ⊢
     rcases hbranch with ⟨cap, hlive, hm, hQ⟩
-    rw [hlive]
-    exact ⟨hm, fun m' hm' => by sym => fsteps; tactic => exact hm'⟩
+    rw [hlive]; exact ⟨hm, fun m' hm' => by sym => fsteps; tactic => exact hm'⟩
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

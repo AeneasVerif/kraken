@@ -891,7 +891,7 @@ theorem lk_ind_state_destroy_wp (Γ : Env)
   | [], _, _, _, slots, curEnv, m, Q =>
     Keep m ∧ LkEnvSlotsRefines slots kns cinfoAt cap curEnv ∧ Q slots curEnv m
   | (nmPtr, qnm) :: rest, len, tombs, ver, slots, curEnv, m, Q =>
-    Keep m ∧ nmPtr ≠ 0#64 ∧ cap ≠ 0#64 ∧ es ≠ 0#64 ∧
+    Keep m ∧ env ≠ 0#64 ∧ nmPtr ≠ 0#64 ∧ cap ≠ 0#64 ∧ es ≠ 0#64 ∧
     (cap &&& (cap - 1#64)) = 0#64 ∧ cap.toNat < 2 ^ 59 ∧ slots.length = cap.toNat ∧
     LkEnvSlotsRefines slots kns cinfoAt cap curEnv ∧
     LkNatPairCompat NatAt m ∧ LkNameMemDet NatAt m ∧
@@ -966,8 +966,9 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
     | cons hd rest ih =>
       rcases hd with ⟨nmPtr, qnm⟩
       intro l t v sl ce m0 Qrb Qend
-        ⟨hK, hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
-      refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]; rw [ite_eq_right hnm0]
+        ⟨hK, henv0, hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
+      refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]
+      rw [ite_eq_right (not_or.mpr ⟨henv0, hnm0⟩)]
       refine ⟨es, cap, l, t, qi, tl, v, upEnv, upGen, R, ?_⟩
       rw [ite_eq_right (not_or.mpr ⟨hcap0, hes0⟩)]
       refine ⟨NatAt, sl, kns, qnm, hpow, hclt, hsl, hmE, hC, hD, hNm, hMeta, ?_⟩
@@ -2265,7 +2266,7 @@ theorem nv_lk_ind_state_destroy_rollback : NvRollbackSoundProp := by
   · dsimp only [List.map, List.zip, List.reverse]
     rw [hCiName]
     refine ⟨⟨_, by framecalc using hmEnvUnf⟩,
-      by decide, by decide, by decide, by decide, by decide, rfl, hRef0,
+      by decide, by decide, by decide, by decide, by decide, by decide, rfl, hRef0,
       ⟨fun _ _ _ _ h => False.elim h, fun _ _ _ h => False.elim h⟩,
       lkNameMemDet_of_nat_det (fun _ _ _ h => False.elim h),
       rfl, fun i hi hst => ?_, _, by framecalc using hmEnv, ?_⟩

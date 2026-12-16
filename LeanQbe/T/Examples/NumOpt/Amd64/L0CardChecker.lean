@@ -45,6 +45,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ArchimedeanLift
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ParBridge
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 public theorem bwenL0CardCheckerImg_ok :
@@ -80,6 +81,7 @@ public theorem bwenL0CardCheckerX64_rashomon_sound (workLen outLen : Nat)
     (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
     (hcBytes : bytes64 cws = ins[1])
     (hpoolM : poolM = l0c1PoolM (cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
     (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
     (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
     (hret : bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
@@ -133,8 +135,8 @@ public theorem bwenL0CardCheckerX64_rashomon_sound (workLen outLen : Nat)
         (∀ i : Fin poolM, L0C1Feas P flagsBit kBit.toNat (f64ValRat dminBit) compId (f i)) →
         (∀ i j : Fin poolM, i ≠ j → ¬ suppEq (f i) (f j)) →
         pool.len = poolM) :=
-  l0_card_checker_rashomon_sound workLen outLen hout hi hpBytes hdecP hcBytes hpoolM houtFit
-    (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workLen outLen hout)
+  l0_card_checker_rashomon_sound workLen outLen hout hi hpBytes hdecP hcBytes hpoolM hNoShard
+    houtFit (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workLen outLen hout)
       List.mem_cons_self hdom hret) hrc
 
 /-- **Closed x86-64 Theorem 2 — Verified `L0C1` Proof-Tree Global Optimality (`M = 1`,
@@ -146,6 +148,7 @@ public theorem bwenL0CardCheckerX64_global_opt_sound (workLen outLen : Nat)
     (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
     (hcBytes : bytes64 cws = ins[1])
     (hpoolM1 : l0c1PoolM (cws.getD 3 0#64) = 1)
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
     (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
     (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
     (hret : bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
@@ -172,8 +175,8 @@ public theorem bwenL0CardCheckerX64_global_opt_sound (workLen outLen : Nat)
       ∀ γ : RVec P.p, L0C1Feas P flagsBit kBit.toNat (f64ValRat dminBit) compId γ →
         pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit ∧
         unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ f64ValRat tolBit :=
-  l0_card_checker_global_opt_sound workLen outLen hout hi hpBytes hdecP hcBytes hpoolM1 houtFit
-    (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workLen outLen hout)
+  l0_card_checker_global_opt_sound workLen outLen hout hi hpBytes hdecP hcBytes hpoolM1 hNoShard
+    houtFit (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workLen outLen hout)
       List.mem_cons_self hdom hret) hrc
 
 /-- **Closed x86-64 Theorem 3 — Verified `L0C1` Proof-Tree Min-Effect Non-Degenerate Rashomon
@@ -186,6 +189,7 @@ public theorem bwenL0CardCheckerX64_min_effect_rashomon_sound (workLen outLen : 
     (hcBytes : bytes64 cws = ins[1])
     (hpoolM : poolM = l0c1PoolM (cws.getD 3 0#64))
     (hMinEff : l0c1HasMinEff (cws.getD 3 0#64) = true)
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
     (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
     (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
     (hret : bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
@@ -228,7 +232,7 @@ public theorem bwenL0CardCheckerX64_min_effect_rashomon_sound (workLen outLen : 
         (∀ i j : Fin poolM, i ≠ j → ¬ suppEq (f i) (f j)) →
         pool.len = poolM) :=
   l0_card_checker_min_effect_rashomon_sound workLen outLen hout hi hpBytes hdecP hcBytes hpoolM
-    hMinEff houtFit
+    hMinEff hNoShard houtFit
     (bwenL0CardCheckerReal.returns (P := bwenL0CardCheckerProc workLen outLen hout)
       List.mem_cons_self hdom hret) hrc
 
@@ -248,6 +252,7 @@ public theorem bwenL0CardCheckerX64_wp_rashomon_archimedean (workLen outLen : Na
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
     (hcBytes : bytes64 cws = ins[1])
     (hpoolM : poolM = l0c1PoolM (cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
     (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
     (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
     (baseAddr : Int64)
@@ -321,7 +326,7 @@ public theorem bwenL0CardCheckerX64_wp_rashomon_archimedean (workLen outLen : Na
           poolLen, hVal, hO, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
           hpl1, hplM, hArch⟩ :=
           l0_card_checker_rashomon_archimedean_of_post.{u} outLen hi hpBytes hdecP hlo hhi hcurv
-            hcBytes hpoolM houtFit hq hrc
+            hcBytes hpoolM hNoShard houtFit hq hrc
         dsimp only at hO; rw [hO] at houts
         exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
           poolLen, hVal, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
@@ -339,6 +344,7 @@ public theorem bwenL0CardCheckerX64_wp_global_opt_archimedean (workLen outLen : 
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
     (hcBytes : bytes64 cws = ins[1])
     (hpoolM1 : l0c1PoolM (cws.getD 3 0#64) = 1)
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
     (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
     (hdom : bwenL0CardCheckerDom workLen outLen ins = true)
     (baseAddr : Int64)
@@ -396,11 +402,270 @@ public theorem bwenL0CardCheckerX64_wp_global_opt_archimedean (workLen outLen : 
         obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
           hVal, hO, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hArch⟩ :=
           l0_card_checker_global_opt_archimedean_of_post.{u} outLen hi hpBytes hdecP hlo hhi hcurv
-            hcBytes hpoolM1 houtFit hq hrc
+            hcBytes hpoolM1 hNoShard houtFit hq hrc
         dsimp only at hO; rw [hO] at houts
         exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
           hVal, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hArch⟩⟩)
     hev
+
+/-- **Closed x86-64 Parallel Frontier-Forest Soundness (`Returns`, `ℚ^p` and EVERY
+`[ArchimedeanField R]`, ZERO Concurrency Axioms, `<= std3`):** -/
+public theorem bwenL0CardCheckerX64_frontier_forest_sound
+    {rootWorkLen rootOutLen : Nat} (hRootOut : rootOutLen ≤ rootWorkLen := by omega)
+    {rootIns : Array (List UInt8)} {rootObs : NativeObs} (hiR : 1 < rootIns.size)
+    {pws rootCws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    (hpBytes : bytes64 pws = rootIns[0]) (hdecP : decodeProbWords pws = some P)
+    (hRootB : bytes64 rootCws = rootIns[1])
+    (hpoolM : poolM = l0c1PoolM (rootCws.getD 3 0#64))
+    (hRootNoInit : l0c1HasShardInit (rootCws.getD 3 0#64) = false)
+    (hRootDef : l0c1HasShardDefer (rootCws.getD 3 0#64) = true)
+    (hRootFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ rootOutLen)
+    (hRootDom : bwenL0CardCheckerDom rootWorkLen rootOutLen rootIns = true)
+    (hRootRet : bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
+      (bwenL0CardCheckerAbi rootWorkLen rootOutLen) rootIns rootObs)
+    (hRootRc : rootObs.rc = 1#64)
+    {S : Nat} (hSLen : S = (l0c1DeferredNodes P.n P.p rootCws).length)
+    (wWorkLen wOutLen : Fin S → Nat) (hwOut : ∀ s, wOutLen s ≤ wWorkLen s)
+    (wIns : Fin S → Array (List UInt8)) (wObs : Fin S → NativeObs)
+    (shardCws : Fin S → List (BitVec 64))
+    (hiW : ∀ s, 1 < (wIns s).size)
+    (hSameProb : ∀ s, (wIns s)[0]'(by have := hiW s; omega) = rootIns[0])
+    (hShB : ∀ s, bytes64 (shardCws s) = (wIns s)[1]'(hiW s))
+    (hShInit : ∀ s, l0c1HasShardInit ((shardCws s).getD 3 0#64) = true)
+    (hShNoDef : ∀ s, l0c1HasShardDefer ((shardCws s).getD 3 0#64) = false)
+    (hShNode : ∀ s : Fin S, l0c1InitNode P.p ((shardCws s).getD 3 0#64) (shardCws s) =
+      (l0c1DeferredNodes P.n P.p rootCws)[s.val]'(by omega))
+    (hShFit : ∀ s, bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ wOutLen s)
+    (hShDom : ∀ s, bwenL0CardCheckerDom (wWorkLen s) (wOutLen s) (wIns s) = true)
+    (hShRet : ∀ s, bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
+      (bwenL0CardCheckerAbi (wWorkLen s) (wOutLen s)) (wIns s) (wObs s))
+    (hShRc : ∀ s, (wObs s).rc = 1#64)
+    (hShMatch : ∀ s rootOutBs wOutBs, rootObs.outs = #[rootOutBs] → (wObs s).outs = #[wOutBs] →
+      L0C1ShardMatchesRoot P.p poolM rootCws (shardCws s) rootOutBs wOutBs) :
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64)) (poolLen : Nat),
+      rootObs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      let tolBit := rootCws.getD 2 0#64
+      let flagsBit := rootCws.getD 3 0#64
+      let kBit := rootCws.getD 4 0#64
+      let dminBit := rootCws.getD 5 0#64
+      let lam0 : RVec P.p := fun j => f64ValRat (rootCws.getD (l0c1HdrWords + j.val) 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if l0c1HasCompDist flagsBit then (rootCws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat
+        else 0
+      let cfg := l0c1ToParSpec P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId
+      let pool := decodePool P.p pHiWs pBetaWs poolLen
+      ParTopMRashomonOpt P cfg poolM pool (f64ValRat tolBit) ∧
+      (∀ {R : Type u} [ArchimedeanField R],
+        ParTopMRashomonOptR (R := R) P cfg poolM pool (f64ValRat tolBit)) :=
+  l0_card_checker_frontier_forest_sound.{u} hiR hpBytes hdecP hRootB hpoolM hRootNoInit hRootDef
+    hRootFit (bwenL0CardCheckerReal.returns
+      (P := bwenL0CardCheckerProc rootWorkLen rootOutLen hRootOut)
+      List.mem_cons_self hRootDom hRootRet) hRootRc hSLen wWorkLen wOutLen hwOut wIns wObs shardCws
+    hiW hSameProb hShB hShInit hShNoDef hShNode hShFit
+    (fun s => bwenL0CardCheckerReal.returns
+      (P := bwenL0CardCheckerProc (wWorkLen s) (wOutLen s) (hwOut s))
+      List.mem_cons_self (hShDom s) (hShRet s)) hShRc hShMatch
+
+/-- **Closed x86-64 Recursive Straggler Re-Split DAG Soundness (`Returns`, `ℚ^p` and EVERY
+`[ArchimedeanField R]`, ZERO Concurrency Axioms, `<= std3`):** -/
+public theorem bwenL0CardCheckerX64_resplit_dag_sound
+    {rootWorkLen rootOutLen N : Nat} (hRootOut : rootOutLen ≤ rootWorkLen := by omega)
+    {rootIns : Array (List UInt8)} {rootObs : NativeObs} (hiR : 1 < rootIns.size)
+    {pws rootCws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    (hpBytes : bytes64 pws = rootIns[0]) (hdecP : decodeProbWords pws = some P)
+    (hRootB : bytes64 rootCws = rootIns[1])
+    (hpoolM : poolM = l0c1PoolM (rootCws.getD 3 0#64))
+    (hRootNoInit : l0c1HasShardInit (rootCws.getD 3 0#64) = false)
+    (hRootDef : l0c1HasShardDefer (rootCws.getD 3 0#64) = true)
+    (hRootFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ rootOutLen)
+    (hRootDom : bwenL0CardCheckerDom rootWorkLen rootOutLen rootIns = true)
+    (hRootRet : bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
+      (bwenL0CardCheckerAbi rootWorkLen rootOutLen) rootIns rootObs)
+    (hRootRc : rootObs.rc = 1#64)
+    (wWorkLen wOutLen : Fin N → Nat) (hwOut : ∀ i, wOutLen i ≤ wWorkLen i)
+    (wIns : Fin N → Array (List UInt8)) (wObs : Fin N → NativeObs)
+    (shardCws : Fin N → List (BitVec 64)) (rank : Fin N → Nat)
+    (hiW : ∀ i, 1 < (wIns i).size)
+    (hSameProb : ∀ i, (wIns i)[0]'(by have := hiW i; omega) = rootIns[0])
+    (hShB : ∀ i, bytes64 (shardCws i) = (wIns i)[1]'(hiW i))
+    (hShInit : ∀ i, l0c1HasShardInit ((shardCws i).getD 3 0#64) = true)
+    (hShFit : ∀ i, bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ wOutLen i)
+    (hShDom : ∀ i, bwenL0CardCheckerDom (wWorkLen i) (wOutLen i) (wIns i) = true)
+    (hShRet : ∀ i, bwenL0CardCheckerImg.Returns byteSem "bwen_l0_card_check_bytes"
+      (bwenL0CardCheckerAbi (wWorkLen i) (wOutLen i)) (wIns i) (wObs i))
+    (hShRc : ∀ i, (wObs i).rc = 1#64)
+    (hShMatch : ∀ i rootOutBs wOutBs, rootObs.outs = #[rootOutBs] → (wObs i).outs = #[wOutBs] →
+      L0C1ShardMatchesRoot P.p poolM rootCws (shardCws i) rootOutBs wOutBs)
+    (hRootCov : ∀ nd ∈ l0c1DeferredNodes P.n P.p rootCws,
+      ∃ i : Fin N, l0c1InitNode P.p ((shardCws i).getD 3 0#64) (shardCws i) = nd)
+    (hDagEdges : ∀ i : Fin N, l0c1HasShardDefer ((shardCws i).getD 3 0#64) = true →
+      ∀ nd ∈ l0c1DeferredNodes P.n P.p (shardCws i),
+        ∃ j : Fin N, rank j < rank i ∧
+          l0c1InitNode P.p ((shardCws j).getD 3 0#64) (shardCws j) = nd) :
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64)) (poolLen : Nat),
+      rootObs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      let tolBit := rootCws.getD 2 0#64
+      let flagsBit := rootCws.getD 3 0#64
+      let kBit := rootCws.getD 4 0#64
+      let dminBit := rootCws.getD 5 0#64
+      let lam0 : RVec P.p := fun j => f64ValRat (rootCws.getD (l0c1HdrWords + j.val) 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if l0c1HasCompDist flagsBit then (rootCws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat
+        else 0
+      let cfg := l0c1ToParSpec P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId
+      let pool := decodePool P.p pHiWs pBetaWs poolLen
+      ParTopMRashomonOpt P cfg poolM pool (f64ValRat tolBit) ∧
+      (∀ {R : Type u} [ArchimedeanField R],
+        ParTopMRashomonOptR (R := R) P cfg poolM pool (f64ValRat tolBit)) :=
+  l0_card_checker_resplit_dag_sound.{u} hiR hpBytes hdecP hRootB hpoolM hRootNoInit hRootDef
+    hRootFit (bwenL0CardCheckerReal.returns
+      (P := bwenL0CardCheckerProc rootWorkLen rootOutLen hRootOut)
+      List.mem_cons_self hRootDom hRootRet) hRootRc wWorkLen wOutLen hwOut wIns wObs shardCws rank
+    hiW hSameProb hShB hShInit hShFit
+    (fun i => bwenL0CardCheckerReal.returns
+      (P := bwenL0CardCheckerProc (wWorkLen i) (wOutLen i) (hwOut i))
+      List.mem_cons_self (hShDom i) (hShRet i)) hShRc hShMatch hRootCov hDagEdges
+
+/-- **Closed x86-64 Unfolded Machine-Level Omnisemantic Parallel Frontier-Forest `Wp`
+(`Eventually (byteStep1 bwenL0CardCheckerImg)` + `ByteSteps` → `Spec.L0ParallelBnb`, ZERO
+Concurrency Axioms, ZERO `hRun`, `<= std3`):** -/
+public theorem bwenL0CardCheckerX64_frontier_forest_wp_archimedean
+    {rootWorkLen rootOutLen : Nat} (hRootOut : rootOutLen ≤ rootWorkLen := by omega)
+    (rootCall : ParShardCall x64Machine)
+    (hRootImg : rootCall.img = bwenL0CardCheckerImg)
+    (hRootEnt : rootCall.entry = "bwen_l0_card_check_bytes")
+    (hRootAbi : rootCall.abi = bwenL0CardCheckerAbi rootWorkLen rootOutLen)
+    (hRootDom : bwenL0CardCheckerDom rootWorkLen rootOutLen rootCall.ins = true)
+    (hiR : 1 < rootCall.ins.size)
+    {pws rootCws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    (hpBytes : bytes64 pws = rootCall.ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hRootB : bytes64 rootCws = rootCall.ins[1])
+    (hpoolM : poolM = l0c1PoolM (rootCws.getD 3 0#64))
+    (hRootNoInit : l0c1HasShardInit (rootCws.getD 3 0#64) = false)
+    (hRootDef : l0c1HasShardDefer (rootCws.getD 3 0#64) = true)
+    (hRootFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ rootOutLen)
+    {S : Nat} (hSLen : S = (l0c1DeferredNodes P.n P.p rootCws).length)
+    (wWorkLen wOutLen : Fin S → Nat) (hwOut : ∀ s, wOutLen s ≤ wWorkLen s)
+    (workerCall : Fin S → ParShardCall x64Machine)
+    (hWImg : ∀ s, (workerCall s).img = bwenL0CardCheckerImg)
+    (hWEnt : ∀ s, (workerCall s).entry = "bwen_l0_card_check_bytes")
+    (hWAbi : ∀ s, (workerCall s).abi = bwenL0CardCheckerAbi (wWorkLen s) (wOutLen s))
+    (hWDom : ∀ s, bwenL0CardCheckerDom (wWorkLen s) (wOutLen s) (workerCall s).ins = true)
+    (shardCws : Fin S → List (BitVec 64))
+    (hiW : ∀ s, 1 < (workerCall s).ins.size)
+    (hSameProb : ∀ s, (workerCall s).ins[0]'(by have := hiW s; omega) = rootCall.ins[0])
+    (hShB : ∀ s, bytes64 (shardCws s) = (workerCall s).ins[1]'(hiW s))
+    (hShInit : ∀ s, l0c1HasShardInit ((shardCws s).getD 3 0#64) = true)
+    (hShNoDef : ∀ s, l0c1HasShardDefer ((shardCws s).getD 3 0#64) = false)
+    (hShNode : ∀ s : Fin S, l0c1InitNode P.p ((shardCws s).getD 3 0#64) (shardCws s) =
+      (l0c1DeferredNodes P.n P.p rootCws)[s.val]'(by omega))
+    (hShFit : ∀ s, bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ wOutLen s) :
+    Eventually (byteStep1 bwenL0CardCheckerImg rootCall.baseAddr)
+      (fun st =>
+        st.pc = rootCall.ra ∧
+        x64Machine.abi.calleeSavedOk rootCall.s st.data ∧
+        x64Machine.abi.spRestored rootCall.s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64))
+      rootCall.initState ∧
+    (∀ s : Fin S,
+      Eventually (byteStep1 bwenL0CardCheckerImg (workerCall s).baseAddr)
+        (fun st =>
+          st.pc = (workerCall s).ra ∧
+          x64Machine.abi.calleeSavedOk (workerCall s).s st.data ∧
+          x64Machine.abi.spRestored (workerCall s).s st.data ∧
+          (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64))
+        (workerCall s).initState) ∧
+    ∃ (rootSt' : MachineState) (rootOuts : NativeOutputs)
+      (wSt' : Fin S → MachineState) (wOuts : Fin S → NativeOutputs),
+      ByteSteps bwenL0CardCheckerImg rootCall.baseAddr rootCall.initState rootSt' ∧
+      rootSt'.pc = rootCall.ra ∧
+      x64Machine.abi.calleeSavedOk rootCall.s rootSt'.data ∧
+      x64Machine.abi.spRestored rootCall.s rootSt'.data ∧
+      ArenaReadsOuts rootSt'.data.dmem rootCall.scrBufs
+        (bwenL0CardCheckerAbi rootWorkLen rootOutLen).outs rootOuts ∧
+      (∀ s : Fin S,
+        ByteSteps bwenL0CardCheckerImg (workerCall s).baseAddr (workerCall s).initState (wSt' s) ∧
+        (wSt' s).pc = (workerCall s).ra ∧
+        x64Machine.abi.calleeSavedOk (workerCall s).s (wSt' s).data ∧
+        x64Machine.abi.spRestored (workerCall s).s (wSt' s).data ∧
+        ArenaReadsOuts (wSt' s).data.dmem (workerCall s).scrBufs
+          (bwenL0CardCheckerAbi (wWorkLen s) (wOutLen s)).outs (wOuts s)) ∧
+      (rootSt'.data.regs.get64 .rax = 1#64 →
+        (∀ s : Fin S, (wSt' s).data.regs.get64 .rax = 1#64) →
+        (∀ s rootOutBs wOutBs, rootOuts = #[rootOutBs] → wOuts s = #[wOutBs] →
+          L0C1ShardMatchesRoot P.p poolM rootCws (shardCws s) rootOutBs wOutBs) →
+        ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64)) (poolLen : Nat),
+          rootOuts = #[outBs] ∧
+          bytes64 ows = outBs.take bwenOutHdrBytes ∧
+          bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+          bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+          1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+          let tolBit := rootCws.getD 2 0#64
+          let flagsBit := rootCws.getD 3 0#64
+          let kBit := rootCws.getD 4 0#64
+          let dminBit := rootCws.getD 5 0#64
+          let lam0 : RVec P.p := fun j => f64ValRat (rootCws.getD (l0c1HdrWords + j.val) 0#64)
+          let compId : Fin P.p → Nat := fun j =>
+            if l0c1HasCompDist flagsBit then (rootCws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat
+            else 0
+          let cfg := l0c1ToParSpec P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId
+          let pool := decodePool P.p pHiWs pBetaWs poolLen
+          ParTopMRashomonOpt P cfg poolM pool (f64ValRat tolBit) ∧
+          (∀ {R : Type u} [ArchimedeanField R],
+            ParTopMRashomonOptR (R := R) P cfg poolM pool (f64ValRat tolBit))) := by
+  have callEv : ∀ (wL oL : Nat) (ho : oL ≤ wL) (c : ParShardCall x64Machine),
+      c.img = bwenL0CardCheckerImg → c.entry = "bwen_l0_card_check_bytes" →
+      c.abi = bwenL0CardCheckerAbi wL oL → bwenL0CardCheckerDom wL oL c.ins = true →
+      Eventually (byteStep1 bwenL0CardCheckerImg c.baseAddr)
+        (fun st =>
+          st.pc = c.ra ∧
+          x64Machine.abi.calleeSavedOk c.s st.data ∧
+          x64Machine.abi.spRestored c.s st.data ∧
+          ∃ outs : NativeOutputs,
+            ArenaReadsOuts st.data.dmem c.scrBufs (bwenL0CardCheckerAbi wL oL).outs outs ∧
+            bwenL0CardCheckerPost oL c.ins ⟨st.data.regs.get64 .rax, outs⟩)
+        c.initState := by
+    intro wL oL ho c hImg hEnt hAbi hDom
+    rcases (bwenL0CardCheckerX64_spec wL oL ho).2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+    have hconf : X64ConformingCall bwenL0CardCheckerImg c.baseAddr (bwenL0CardCheckerAbi wL oL)
+        c.ins c.inBufs c.scrBufs c.s c.ra maxNativeStack c.Rframe := by
+      have hc := c.hconf; rwa [hImg, hAbi] at hc
+    obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+    have hev := hcall c.baseAddr (hImg ▸ c.hfit) c.off (hImg ▸ hEnt ▸ c.hent) (hImg ▸ c.hoff)
+      c.ins hDom c.inBufs c.scrBufs c.s c.ra R' hconfB
+    exact eventually_weaken _ _ _ _ (fun _ ⟨hpc, hcal, hsp, hro, _⟩ => ⟨hpc, hcal, hsp, hro⟩) hev
+  have hRootEv :=
+    callEv rootWorkLen rootOutLen hRootOut rootCall hRootImg hRootEnt hRootAbi hRootDom
+  have hWEv := fun s => callEv (wWorkLen s) (wOutLen s) (hwOut s) (workerCall s)
+    (hWImg s) (hWEnt s) (hWAbi s) (hWDom s)
+  obtain ⟨rootSt', hRootSteps, hRpc, hRcal, hRsp, rootOuts, hRro, hRpost⟩ :=
+    byte_eventually_exists_steps hRootEv
+  have hwEx := fun s => byte_eventually_exists_steps (hWEv s)
+  let wSt' : Fin S → MachineState := fun s => (hwEx s).choose
+  let wOuts : Fin S → NativeOutputs := fun s => (hwEx s).choose_spec.2.2.2.2.choose
+  have hwP := fun s => (hwEx s).choose_spec
+  have hwO := fun s => (hwEx s).choose_spec.2.2.2.2.choose_spec
+  refine ⟨eventually_weaken _ _ _ _
+      (fun _ ⟨hpc, hcal, hsp, _, _, hp⟩ => ⟨hpc, hcal, hsp, hp.1⟩) hRootEv,
+    fun s => eventually_weaken _ _ _ _
+      (fun _ ⟨hpc, hcal, hsp, _, _, hp⟩ => ⟨hpc, hcal, hsp, hp.1⟩) (hWEv s),
+    rootSt', rootOuts, wSt', wOuts, hRootSteps, hRpc, hRcal, hRsp, hRro,
+    fun s => ⟨(hwP s).1, (hwP s).2.1, (hwP s).2.2.1, (hwP s).2.2.2.1, (hwO s).1⟩,
+    fun hRrc hWrc hMatch =>
+      l0_card_checker_frontier_forest_of_posts.{u} (rootObs := ⟨rootSt'.data.regs.get64 .rax,
+          rootOuts⟩)
+        hiR hpBytes hdecP hRootB hpoolM hRootNoInit hRootDef hRootFit hRpost hRrc hSLen wOutLen
+        (fun s => (workerCall s).ins) (fun s => ⟨(wSt' s).data.regs.get64 .rax, wOuts s⟩)
+        shardCws hiW hSameProb hShB hShInit hShNoDef hShNode hShFit
+        (fun s => (hwO s).2) hWrc hMatch⟩
 
 #assert_std3 bwenL0CardCheckerReal
 #assert_std3 bwenL0CardCheckerX64_spec
@@ -409,5 +674,8 @@ public theorem bwenL0CardCheckerX64_wp_global_opt_archimedean (workLen outLen : 
 #assert_std3 bwenL0CardCheckerX64_min_effect_rashomon_sound
 #assert_std3 bwenL0CardCheckerX64_wp_rashomon_archimedean
 #assert_std3 bwenL0CardCheckerX64_wp_global_opt_archimedean
+#assert_std3 bwenL0CardCheckerX64_frontier_forest_sound
+#assert_std3 bwenL0CardCheckerX64_resplit_dag_sound
+#assert_std3 bwenL0CardCheckerX64_frontier_forest_wp_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker

@@ -96,7 +96,7 @@ public theorem ar_check_main_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
       · sym =>
           fsteps
           · ftactic => intro h; cases h
-          · ftactic => exact ⟨s', by framecalc using hm1⟩
+          · ftactic => exact ⟨s', by fperm hm1⟩
       · have hAigArr : AigArraysRep g aigArr olit :=
           ⟨hAig.aig_len, hAig.olit_len, hAig.ands_eq, hAig.olit_eq⟩
         sym =>
@@ -104,7 +104,7 @@ public theorem ar_check_main_gen_wp {P : BitVec 32 → Aig → Prop} (Γ : LeanQ
           fcall hCheckAig
           · fsteps
             · ftactic => c0_grind
-            · ftactic => rw [hs1w, hs1wl] at *; exact ⟨_, by framecalc⟩
+            · ftactic => rw [hs1w, hs1wl] at *; exact ⟨_, by fperm⟩
           all_goals ftactic => c0_grind
 
 /-- WP soundness for `ar_check_main(cx, aig, aig_len, art, art_len)`. -/

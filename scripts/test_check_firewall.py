@@ -401,42 +401,12 @@ class TestPurityFirewalls(unittest.TestCase):
             self.assertNotIn("LeanQbe/T/Examples/Xed/Spec/Ast.lean", p_spec.files)
 
     def test_bitblast_ref_grandfather_shrink_only_and_self_pruning(self) -> None:
-        self.assertEqual(
-            set(cf.PURITY_REF_GF_THEOREMS),
-            {
-                "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean",
-            },
-        )
-        for rel, gf_thms in sorted(cf.PURITY_REF_GF_THEOREMS.items()):
-            path = REPO_ROOT / rel
-            self.assertTrue(path.is_file(), f"Missing grandfathered Ref file: {rel}")
-            self.assertTrue(gf_thms, f"Empty grandfather set should be pruned: {rel}")
-            raw_viols = cf.check_purity_ref_files(REPO_ROOT, [rel], {}, gf_theorems={})
-            self.assertTrue(raw_viols, f"Fixed Ref file should be pruned: {rel}")
-            self.assertTrue(
-                all(v.kind == "ref-forbidden-decl" for v in raw_viols),
-                f"Unexpected non-decl P-Ref violation in {rel}: {raw_viols}",
-            )
-            cleaned_lines = strip_lean_code(path.read_text(encoding="utf-8")).splitlines()
-            found_thms: set[str] = set()
-            for v in raw_viols:
-                code = ANY_ATTR_RE.sub("", cleaned_lines[v.line - 1]).strip()
-                decl = cf.extract_purity_decl(code)
-                self.assertIsNotNone(decl)
-                assert decl is not None
-                self.assertEqual(decl[0], "theorem", f"Non-theorem violation in {rel}:{v.line}")
-                self.assertIsNotNone(decl[1])
-                assert decl[1] is not None
-                found_thms.add(decl[1])
-            self.assertEqual(
-                found_thms,
-                set(gf_thms),
-                f"Stale/mismatched PURITY_REF_GF_THEOREMS entries in {rel} should be pruned",
-            )
-
-        # Shrink-only: adding a new theorem, duplicate grandfathered theorem, lemma, or bad
-        # import into Bitblast/Ref/Aig.lean MUST fail P-Ref.
+        self.assertEqual(cf.PURITY_REF_GF_THEOREMS, {})
         aig_rel = "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean"
+        self.assertEqual(cf.check_purity_ref_files(REPO_ROOT, [aig_rel], {}, gf_theorems={}), [])
+
+        # Strict P-Ref: adding a theorem, duplicate grandfathered theorem, lemma, or bad
+        # import into Bitblast/Ref/Aig.lean MUST fail P-Ref.
         aig_text = (REPO_ROOT / aig_rel).read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -451,10 +421,16 @@ class TestPurityFirewalls(unittest.TestCase):
                 ("ref-forbidden-decl", "forbidden `theorem` declaration in pure `Ref/` module")
             ])
 
+            # Even with an explicit synthetic grandfather set, duplicates must still fail.
             aig_path.write_text(
-                aig_text + "\ntheorem extends_rfl : True := trivial\n", encoding="utf-8"
+                aig_text
+                + "\ntheorem extends_rfl : True := trivial\n"
+                + "theorem extends_rfl : True := trivial\n",
+                encoding="utf-8",
             )
-            viols_dup = cf.check_purity_ref_files(root, [aig_rel], {})
+            viols_dup = cf.check_purity_ref_files(
+                root, [aig_rel], {}, gf_theorems={aig_rel: frozenset({"extends_rfl"})}
+            )
             self.assertEqual(len(viols_dup), 1)
             self.assertEqual(viols_dup[0].kind, "ref-forbidden-decl")
 

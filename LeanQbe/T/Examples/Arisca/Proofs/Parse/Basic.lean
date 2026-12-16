@@ -62,8 +62,7 @@ public theorem pandsGo_succ {β : Type} (fail : β) (k : List (Nat × Nat) → �
 public theorem getD_reverse_append {α : Type} (d : α) (acc : List α) (x : α) (idx : Nat) :
     ((x :: acc).reverse.getD idx d) =
       if idx < acc.length then acc.reverse.getD idx d else if idx = acc.length then x else d := by
-  rw [List.reverse_cons]
-  simp only [List.getD_eq_getElem?_getD]
+  rw [List.reverse_cons]; simp only [List.getD_eq_getElem?_getD]
   by_cases hlt : idx < acc.length
   · have hr : idx < acc.reverse.length := by simpa using hlt
     simp [hlt, List.getElem?_append_left hr]
@@ -182,8 +181,7 @@ private theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 :
     exact (Nat.add_sub_cancel_left 776 _).symm
   refine SlabChain.to_region_frame htot (by omega) ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofArray64, pred_ofArrayAlign8_eq]
-  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, haS0, haMn, sep_emp]
-  rw [← hg.aig_eq]
+  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, haS0, haMn, sep_emp]; rw [← hg.aig_eq]
   have ha1 : s.aig + BitVec.ofNat 64 (8 * aigLen) = s.olit := by
     rw [hg.aig_eq, hg.olit_eq, addr_add_ofNat]
   have ha3 : s.olit + BitVec.ofNat 64 (align8 (4 * O)) = s.bind := by
@@ -199,52 +197,82 @@ public theorem region_merge_offset (w : BitVec 64) {a b c : Nat}
       region (w + BitVec.ofNat 64 a) (c - a) := by
   have heq : w + BitVec.ofNat 64 a + BitVec.ofNat 64 (b - a) = w + BitVec.ofNat 64 b := by
     rw [addr_add_ofNat]; congr 2; omega
-  rw [← heq]
-  exact region_merge_eq (by omega) (by omega)
+  rw [← heq]; exact region_merge_eq (by omega) (by omega)
 
 private theorem arrayPad_i32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
     arrayPad i32 a xs = (array (t := i32) a xs ⋆
       region (a + BitVec.ofNat 64 (4 * xs.length)) (align8 (4 * xs.length) - 4 * xs.length)) := by
   simp [arrayPad, Ty.bytes, Ty.size]
 
-@[local framecalc ←] private theorem reg32_of_region (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (4 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (4 * n) m) :
-    SlabChain.reg32 a n m :=
-  SlabChain.reg32_of_region hfit h
+private theorem tablesEndTop_bounds {aigLen O nNets nIn nOut top0 : Nat}
+    (ht : top0 = tablesEndTop aigLen O nNets nIn nOut) (hfit : top0 ≤ 2 ^ 64) :
+    align8 (4 * nNets) ≤ 2 ^ 64 ∧ align8 nNets ≤ 2 ^ 64 ∧
+    align8 (4 * nIn) ≤ 2 ^ 64 ∧ align8 (4 * nOut) ≤ 2 ^ 64 := by
+  unfold tablesEndTop at ht; dsimp only at ht; omega
 
-@[local framecalc ←] private theorem reg64_of_region (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) :
-    SlabChain.reg64 a n m :=
-  SlabChain.reg64_of_region hfit h
+private theorem regPad32_ex {a : BitVec 64} {n : Nat} (hf : align8 (4 * n) ≤ 2 ^ 64) (f : Mem 64)
+    (hr : region a (align8 (4 * n)) f) :
+    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs f :=
+  SlabChain.regPad32_elim (SlabChain.regPad32_of_region hf hr)
 
-@[local framecalc ←] private theorem regPad32_of_region (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (align8 (4 * n) ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 (4 * n)) m) : SlabChain.regPad32 a n m :=
-  SlabChain.regPad32_of_region hfit h
+private theorem regPad8_ex {a : BitVec 64} {n : Nat} (hf : align8 n ≤ 2 ^ 64) (f : Mem 64)
+    (hr : region a (align8 n) f) :
+    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs f :=
+  SlabChain.regPad8_elim (SlabChain.regPad8_of_region hf hr)
 
-@[local framecalc ←] private theorem regPad8_of_region (a : BitVec 64) (n : Nat)
-    (hfit : FC.Later (align8 n ≤ 2 ^ 64)) (m : Mem 64)
-    (h : region a (align8 n) m) : SlabChain.regPad8 a n m :=
-  SlabChain.regPad8_of_region hfit h
+private theorem reg64_ex {a : BitVec 64} {n : Nat} (hf : 8 * n ≤ 2 ^ 64) (f : Mem 64)
+    (hr : region a (8 * n) f) :
+    ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs f :=
+  SlabChain.reg64_elim (SlabChain.reg64_of_region hf hr)
 
-@[local framecalc →] private theorem reg32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.reg32 a n m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m :=
-  SlabChain.reg32_elim h
+private theorem ex_snoc {α β : Type} {A : α → Prop} {P : α → Mem 64 → Prop}
+    {Q1 Q2 : Mem 64 → Prop} {P2 : List β → Mem 64 → Prop} {n : Nat}
+    (h1 : ∀ f, Q1 f → ∃ x : α, A x ∧ P x f)
+    (h2 : ∀ f, Q2 f → ∃ ys : List β, ys.length = n ∧ P2 ys f)
+    (m : Mem 64) (hm : (Q1 ⋆ Q2) m) :
+    ∃ p : α × List β, (A p.1 ∧ p.2.length = n) ∧ (P p.1 ⋆ P2 p.2) m := by
+  obtain ⟨a, b, hu, hd, ha, hb⟩ := sep_iff.mp hm
+  obtain ⟨x, hx, px⟩ := h1 a ha; obtain ⟨y, hy, py⟩ := h2 b hb
+  exact ⟨(x, y), ⟨hx, hy⟩, sep_iff.mpr ⟨a, b, hu, hd, px, py⟩⟩
 
-@[local framecalc →] private theorem reg64_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m :=
-  SlabChain.reg64_elim h
+private theorem pop_netTables {s : ArCtxState} {nNets nIn nOut : Nat} {m : Mem 64}
+    (h4 : align8 (4 * nNets) ≤ 2 ^ 64) (h1 : align8 nNets ≤ 2 ^ 64)
+    (hi : align8 (4 * nIn) ≤ 2 ^ 64) (ho : align8 (4 * nOut) ≤ 2 ^ 64)
+    (hm : (region s.bind (align8 (4 * nNets)) ⋆ region s.rule_off (align8 (4 * nNets)) ⋆
+      region s.rule_n (align8 (4 * nNets)) ⋆ region s.partner (align8 (4 * nNets)) ⋆
+      region s.flipped (align8 nNets) ⋆ region s.in_net (align8 (4 * nIn)) ⋆
+      region s.out_ref (align8 (4 * nOut))) m) :
+    ∃ (b ro rn pa : List (BitVec 32)) (fl : List (BitVec 8)) (i o : List (BitVec 32)),
+      b.length = nNets ∧ ro.length = nNets ∧ rn.length = nNets ∧ pa.length = nNets ∧
+      fl.length = nNets ∧ i.length = nIn ∧ o.length = nOut ∧
+      netTablesMem s b ro rn pa fl i o m := by
+  have st := ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc
+    (regPad32_ex h4) (regPad32_ex h4)) (regPad32_ex h4)) (regPad32_ex h4))
+    (regPad8_ex h1)) (regPad32_ex hi)) (regPad32_ex ho) m hm
+  rcases st with ⟨⟨⟨⟨⟨⟨⟨b, ro⟩, rn⟩, pa⟩, fl⟩, i⟩, o⟩, ⟨⟨⟨⟨⟨⟨l1, l2⟩, l3⟩, l4⟩, l5⟩, l6⟩, l7⟩, ht⟩
+  exact ⟨b, ro, rn, pa, fl, i, o, l1, l2, l3, l4, l5, l6, l7, ht⟩
 
-@[local framecalc →] private theorem regPad32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.regPad32 a n m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m :=
-  SlabChain.regPad32_elim h
-
-@[local framecalc →] private theorem regPad8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
-    (h : SlabChain.regPad8 a n m) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m :=
-  SlabChain.regPad8_elim h
+private theorem pop_gateScratch {s : ArCtxState} {m : Mem 64}
+    (hm : (region s.stk_n (align8 (4 * arTTStk)) ⋆ region s.stk_p (align8 (4 * arTTStk)) ⋆
+      region s.memo_n (align8 (4 * arTTMaxAnd)) ⋆ region s.memo_v (8 * arTTMaxAnd) ⋆
+      region s.dense (8 * 128) ⋆ region s.gsy (align8 (4 * 85)) ⋆
+      region s.gcl (8 * 16) ⋆ region s.gch (8 * 16)) m) :
+    ∃ (sn sp mn : List (BitVec 32)) (mv dn : List (BitVec 64))
+      (gy : List (BitVec 32)) (cl ch : List (BitVec 64)),
+      sn.length = arTTStk ∧ sp.length = arTTStk ∧ mn.length = arTTMaxAnd ∧
+      mv.length = arTTMaxAnd ∧ dn.length = 128 ∧ gy.length = 85 ∧
+      cl.length = 16 ∧ ch.length = 16 ∧
+      gateScratchMem s sn sp mn mv dn gy cl ch m := by
+  have hS : align8 (4 * arTTStk) ≤ 2 ^ 64 := by decide
+  have hM4 : align8 (4 * arTTMaxAnd) ≤ 2 ^ 64 := by decide
+  have hM8 : 8 * arTTMaxAnd ≤ 2 ^ 64 := by decide
+  have st := ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc (ex_snoc
+    (regPad32_ex hS) (regPad32_ex hS)) (regPad32_ex hM4)) (reg64_ex hM8))
+    (reg64_ex (by decide))) (regPad32_ex (by decide))) (reg64_ex (by decide)))
+    (reg64_ex (by decide)) m hm
+  rcases st with ⟨⟨⟨⟨⟨⟨⟨⟨sn, sp⟩, mn⟩, mv⟩, dn⟩, gy⟩, cl⟩, ch⟩,
+    ⟨⟨⟨⟨⟨⟨⟨l1, l2⟩, l3⟩, l4⟩, l5⟩, l6⟩, l7⟩, l8⟩, ht⟩
+  exact ⟨sn, sp, mn, mv, dn, gy, cl, ch, l1, l2, l3, l4, l5, l6, l7, l8, ht⟩
 
 /-- Collapse `aigArraysMem ⋆ netTablesMem ⋆ gateScratchMem ⋆ region (w + top0)` to
 `region (s.w + 776)`. -/
@@ -275,9 +303,12 @@ public theorem tables_collapse_avail {s : ArCtxState} {aigLen O nNets nIn nOut t
     by fperm hm
   have hm1 := tables_collapse hg hle hfit haig hol hb hro hrn hp hf hin hout hsn hsp hmn hmv
     hd hgy hcl hch hm0
-  have := s.w.isLt
-  clear hg haig hol hb hro hrn hp hf hin hout hsn hsp hmn hmv hd hgy hcl hch hm hm0
-  framecalc using hm1
+  have hmg := region_merge_eq (a := s.w + 776#64) (n1 := top0 - 776) (n2 := s.wlen.toNat - top0)
+    (n := s.wlen.toNat - 776) ((Nat.add_comm _ _).trans (Nat.sub_add_sub_cancel hle h776))
+    (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt s.wlen.isLt))
+  rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl, BitVec.add_assoc,
+    ← BitVec.ofNat_add, Nat.add_sub_cancel' h776] at hmg
+  rw [← hmg]; fperm hm1
 
 public theorem ar_aalloc_seq_step (Γ : LeanQbe.T.Env)
     (hAlloc : Γ.Has "ar_aalloc" arAallocSpec)
@@ -299,12 +330,12 @@ public theorem ar_aalloc_seq_step (Γ : LeanQbe.T.Env)
     Γ "ar_aalloc" [i64, i64] [i64] (cx, nbytes, ⟨⟩) m Q X := by
   refine hAlloc (cx, nbytes, ⟨⟩) m Q X ⟨s,
     region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆ R,
-    hwpos, htop, hfit, by framecalc using hm, ?_⟩
+    hwpos, htop, hfit, by fperm hm, ?_⟩
   intro ret s' m'; dsimp only
   rintro (⟨rfl, rfl, hm'⟩ | ⟨hne, hle, rfl, rfl, hm'⟩)
   · have hctx : { s' with top := s'.top } = s' := by cases s'; rfl
     exact hk 0#64 s'.top m' hbase htop (Or.inl ⟨rfl, rfl⟩)
-      (by rw [hctx]; clear hm; framecalc using hm')
+      (by rw [hctx]; fperm hm')
   · have hpad : s.top.toNat + (8 - s.top.toNat % 8) % 8 = align8 s.top.toNat := by
       unfold align8; omega
     let newTop := BitVec.ofNat 64 (align8 s.top.toNat + nbytes.toNat)
@@ -312,10 +343,25 @@ public theorem ar_aalloc_seq_step (Γ : LeanQbe.T.Env)
       dsimp only [newTop]; rw [BitVec.toNat_ofNat, ← hpad, Nat.mod_eq_of_lt (by omega)]
     have htopEq : { s with top := BitVec.ofNat 64 (s.top.toNat + (8 - s.top.toNat % 8) % 8 +
         nbytes.toNat) } = { s with top := newTop } := by rw [hpad]
-    have := s.w.isLt; have := s.top.isLt
+    have hbase_a : baseTop ≤ align8 s.top.toNat := Nat.le_trans hbase (align8_ge _)
+    have hmg1 := region_merge_eq (a := s.w + BitVec.ofNat 64 baseTop)
+      (n1 := s.top.toNat - baseTop) (n2 := (8 - s.top.toNat % 8) % 8)
+      (n := align8 s.top.toNat - baseTop) (by rw [← Nat.sub_add_comm hbase, hpad])
+      (Nat.le_trans (Nat.sub_le _ _) (Nat.le_trans (hnew ▸ Nat.le_add_right _ _)
+        (Nat.le_of_lt newTop.isLt)))
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' hbase,
+      BitVec.ofNat_toNat] at hmg1
+    have hmg2 := region_merge_eq (a := s.w + BitVec.ofNat 64 baseTop)
+      (n1 := align8 s.top.toNat - baseTop) (n2 := nbytes.toNat)
+      (n := newTop.toNat - baseTop) (by rw [hnew, ← Nat.sub_add_comm hbase_a])
+      (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt newTop.isLt))
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' hbase_a, ← hmg1,
+      ← hpad] at hmg2
     exact hk _ newTop m' (by dsimp only [newTop]; rw [hnew, ← hpad]; omega)
       (by dsimp only [newTop]; rw [hnew, ← hpad]; omega)
-      (Or.inr ⟨hne, by rw [hpad], hnew⟩) (by rw [← htopEq]; clear hm; framecalc using hm')
+      (Or.inr ⟨hne, by rw [hpad], hnew⟩)
+      (by
+        rw [← htopEq, ← hmg2, hnew, ← hpad]; dsimp only [newTop]; rw [← hpad]; fperm hm')
 
 public theorem aig_pop_alloc {w top : BitVec 64} {aigLen O wlen : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -335,16 +381,21 @@ public theorem aig_pop_alloc {w top : BitVec 64} {aigLen O wlen : Nat}
     ⟨rfl, by rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl, addr_add_ofNat], trivial⟩
   obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
   obtain ⟨m11, m12, hu1, hd1, h11, h12⟩ := sep_iff.mp h1
-  have hm_rs : (SlabChain.regionSeq rs ⋆ region (w + top) (wlen - top.toNat) ⋆ R) m :=
-    sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨m11, m12, hu1, hd1,
-      SlabChain.region_to_regionSeq (w + 776#64) rs hcon (by rw [hsum]; omega) m11
-        (hsum ▸ h11), h12⟩, h2⟩
-  dsimp only [rs, SlabChain.regionSeq] at hm_rs
-  have hregs : (SlabChain.reg64 (w + 776#64) aigLen ⋆
-      SlabChain.reg32 (w + BitVec.ofNat 64 (776 + 8 * aigLen)) O ⋆
-      region (w + top) (wlen - top.toNat) ⋆ R) m := by
-    clear hm; framecalc [-LeanQbe.T.FC.region_open]
-  clear hm hm_rs; framecalc [-LeanQbe.T.FC.region_open]
+  have hseq := SlabChain.region_to_regionSeq (w + 776#64) rs hcon (by rw [hsum]; omega) m11
+    (hsum ▸ h11)
+  dsimp only [rs, SlabChain.regionSeq] at hseq
+  obtain ⟨ma, mr0, hua, hda, ha, hseq⟩ := sep_iff.mp hseq
+  obtain ⟨mo, me, huo, hdo, ho, he⟩ := sep_iff.mp hseq
+  obtain ⟨aig, haig, ha'⟩ := region_to_array64 aigLen (by omega) ha
+  obtain ⟨olit, holit, ho'⟩ := region_to_array_u32 O (by omega) ho
+  have h11' : (array64 (w + 776#64) aig ⋆
+      array (t := i32) (w + BitVec.ofNat 64 (776 + 8 * aigLen)) olit) m11 := by
+    have htmp : (array64 (w + 776#64) aig ⋆
+        (array (t := i32) (w + BitVec.ofNat 64 (776 + 8 * aigLen)) olit ⋆ emp)) m11 :=
+      sep_iff.mpr ⟨ma, mr0, hua, hda, ha', sep_iff.mpr ⟨mo, me, huo, hdo, ho', he⟩⟩
+    fperm htmp
+  exact ⟨aig, olit, haig, holit,
+    sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨m11, m12, hu1, hd1, h11', h12⟩, h2⟩⟩
 
 public theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
     {aig : List (BitVec 64)} {olit : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -396,8 +447,7 @@ public theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut
     have haO' : align8 (4 * O) = 4 * O + (align8 (4 * O) - 4 * O) := (Nat.add_sub_cancel' haO).symm
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, haS, haM,
       Nat.add_zero]
-    rw [htop, hs0_top, haO']
-    simp only [Nat.add_assoc, ← Nat.sub_sub, Nat.add_sub_cancel_left]
+    rw [htop, hs0_top, haO']; simp only [Nat.add_assoc, ← Nat.sub_sub, Nat.add_sub_cancel_left]
   have hcon : SlabChain.Contig (s0.w + s0.top) rs := by
     dsimp only [rs, SlabChain.Contig]
     refine ⟨?_, ?_, hg.rule_off_eq, hg.rule_n_eq, hg.partner_eq, hg.flipped_eq, hg.in_net_eq,
@@ -405,25 +455,36 @@ public theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut
       hg.dense_eq, hg.gsy_eq, hg.gcl_eq, hg.gch_eq, trivial⟩
     · rw [hol_ptr, addr_add_ofNat, ← hs0_top, addr_add_toNat]
     · rw [hg.bind_eq, hs_w, hol_ptr, addr_add_ofNat, addr_add_ofNat, Nat.add_sub_cancel' haO]
-  have hm_rs : (array64 s0.aig aig ⋆
-      (array (t := i32) s0.olit olit ⋆ (SlabChain.regionSeq rs ⋆ R))) m := by
+  obtain ⟨hN4, hN1, hIn4, hOut4⟩ := tablesEndTop_bounds hg.top_eq htop_fit
+  have hm_rs : (aigArraysMem s aig olit ⋆
+      (region s.bind (align8 (4 * nNets)) ⋆ region s.rule_off (align8 (4 * nNets)) ⋆
+        region s.rule_n (align8 (4 * nNets)) ⋆ region s.partner (align8 (4 * nNets)) ⋆
+        region s.flipped (align8 nNets) ⋆ region s.in_net (align8 (4 * nIn)) ⋆
+        region s.out_ref (align8 (4 * nOut))) ⋆
+      (region s.stk_n (align8 (4 * arTTStk)) ⋆ region s.stk_p (align8 (4 * arTTStk)) ⋆
+        region s.memo_n (align8 (4 * arTTMaxAnd)) ⋆ region s.memo_v (8 * arTTMaxAnd) ⋆
+        region s.dense (8 * 128) ⋆ region s.gsy (align8 (4 * 85)) ⋆
+        region s.gcl (8 * 16) ⋆ region s.gch (8 * 16)) ⋆ R) m := by
     have hseq : ∀ m1, region (s0.w + s0.top) (top0 - s0.top.toNat) m1 →
         SlabChain.regionSeq rs m1 := fun m1 h =>
-      SlabChain.region_to_regionSeq (s0.w + s0.top) rs hcon (by rw [hsum]; omega) m1 (hsum ▸ h)
-    sep_frame hm using [hseq]
-  dsimp only [rs, SlabChain.regionSeq] at hm_rs
-  have hregs : (array64 s.aig aig ⋆ arrayPad i32 s.olit olit ⋆
-      SlabChain.regPad32 s.bind nNets ⋆ SlabChain.regPad32 s.rule_off nNets ⋆
-      SlabChain.regPad32 s.rule_n nNets ⋆ SlabChain.regPad32 s.partner nNets ⋆
-      SlabChain.regPad8 s.flipped nNets ⋆ SlabChain.regPad32 s.in_net nIn ⋆
-      SlabChain.regPad32 s.out_ref nOut ⋆ SlabChain.regPad32 s.stk_n arTTStk ⋆
-      SlabChain.regPad32 s.stk_p arTTStk ⋆ SlabChain.regPad32 s.memo_n arTTMaxAnd ⋆
-      SlabChain.reg64 s.memo_v arTTMaxAnd ⋆ SlabChain.reg64 s.dense 128 ⋆
-      SlabChain.regPad32 s.gsy 85 ⋆ SlabChain.reg64 s.gcl 16 ⋆
-      SlabChain.reg64 s.gch 16 ⋆ R) m := by
-    have htop := hg.top_eq; unfold tablesEndTop at htop; dsimp only at htop
-    clear hm; framecalc [arrayPad_i32_eq, -LeanQbe.T.FC.region_open]
-  unfold aigArraysMem netTablesMem gateScratchMem
-  clear hm hm_rs; framecalc [-LeanQbe.T.FC.region_open]
+      SlabChain.region_to_regionSeq (s0.w + s0.top) rs hcon
+        (hsum.symm ▸ Nat.le_trans (Nat.sub_le _ _) htop_fit) m1 (hsum ▸ h)
+    have h1 : (array64 s0.aig aig ⋆
+        (array (t := i32) s0.olit olit ⋆ (SlabChain.regionSeq rs ⋆ R))) m := by
+      sep_frame hm using [hseq]
+    dsimp only [rs, SlabChain.regionSeq] at h1
+    unfold aigArraysMem; rw [arrayPad_i32_eq, hol_len, hs_aig, hs_olit]; fperm h1
+  obtain ⟨m123, mr, hur, hdr, h123, hr⟩ := sep_iff.mp hm_rs
+  obtain ⟨m12, m3, hu3, hd3, h12, h3⟩ := sep_iff.mp h123
+  obtain ⟨m1, m2, hu2, hd2, h1, h2⟩ := sep_iff.mp h12
+  obtain ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr, inNetArr, outRefArr,
+    hb, hro, hrn, hpa, hfl, hin, hout, hnet⟩ := pop_netTables hN4 hN1 hIn4 hOut4 h2
+  obtain ⟨stkN, stkP, memoN, memoV, dense, gsy, gcl, gch,
+    hsn, hsp, hmn, hmv, hdn, hgy, hcl, hch, hgate⟩ := pop_gateScratch h3
+  exact ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr, inNetArr, outRefArr,
+    stkN, stkP, memoN, memoV, dense, gsy, gcl, gch,
+    hb, hro, hrn, hpa, hfl, hin, hout, hsn, hsp, hmn, hmv, hdn, hgy, hcl, hch,
+    sep_iff.mpr ⟨m123, mr, hur, hdr, sep_iff.mpr ⟨m12, m3, hu3, hd3,
+      sep_iff.mpr ⟨m1, m2, hu2, hd2, h1, hnet⟩, hgate⟩, hr⟩⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Parse

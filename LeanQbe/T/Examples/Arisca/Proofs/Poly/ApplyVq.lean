@@ -107,21 +107,17 @@ private theorem vqRowPreOk_step {nNets sym : Nat}
       rw [getD_set_eq vqOffL 0#32 (q.setWidth 32) hr_vqoff, ite_eq_right (by omega)]
       by_cases hlast : idx + 1 = r.toNat
       · have hne : ¬ (idx + 1 = r.toNat + 1) := by omega
-        simp only [hlast, ↓reduceIte] at hpr
-        simp only [hne, ↓reduceIte]
+        simp only [hlast, ↓reduceIte] at hpr; simp only [hne, ↓reduceIte]
         rw [getD_set_eq vqOffL 0#32 (q.setWidth 32) hr_vqoff, ite_eq_left hlast, hq32]
         refine ⟨hpr.1, hq_qn, fun p hp1 hp2 => ?_⟩
         obtain ⟨w, hw1, hw2, hw3, hw4, hw5, hw6⟩ := hpr.2.2 p hp1 hp2
-        rw [hvq_pre p (lt_of_lt_of_le hp2 hpr.2.1)]
-        exact ⟨w, hw1, hw2, hw3, hw4, hw5, hw6⟩
+        rw [hvq_pre p (lt_of_lt_of_le hp2 hpr.2.1)]; exact ⟨w, hw1, hw2, hw3, hw4, hw5, hw6⟩
       · have hne : ¬ (idx + 1 = r.toNat + 1) := by omega
-        simp only [hlast, ↓reduceIte] at hpr
-        simp only [hne, ↓reduceIte]
+        simp only [hlast, ↓reduceIte] at hpr; simp only [hne, ↓reduceIte]
         rw [getD_set_eq vqOffL 0#32 (q.setWidth 32) hr_vqoff, ite_eq_right hlast]
         refine ⟨hpr.1, le_trans hpr.2.1 hq_qn, fun p hp1 hp2 => ?_⟩
         obtain ⟨w, hw1, hw2, hw3, hw4, hw5, hw6⟩ := hpr.2.2 p hp1 hp2
-        rw [hvq_pre p (lt_of_lt_of_le hp2 hpr.2.1)]
-        exact ⟨w, hw1, hw2, hw3, hw4, hw5, hw6⟩
+        rw [hvq_pre p (lt_of_lt_of_le hp2 hpr.2.1)]; exact ⟨w, hw1, hw2, hw3, hw4, hw5, hw6⟩
 
 private def vqKInv (cx : BitVec 64) (sym : BitVec 32) (s : ArCtxState)
     (partnerArr curRm curRp vqOffL' vqL : List (BitVec 32)) (vqSkipL' : List (BitVec 8))
@@ -176,10 +172,9 @@ private theorem vq_k_step_inv {cx : BitVec 64} {sym : BitVec 32} {s : ArCtxState
     rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
       Nat.mod_eq_of_lt (by omega : qk.toNat + 1 < 2 ^ 64)]
   refine ⟨vqI.set qk.toNat (2#32 * pBv), by simp [hvqI_len],
-    by rw [hqkp1]; omega, by rw [hqkp1]; omega, ?_, ?_, (by framecalc)⟩
+    by rw [hqkp1]; omega, by rw [hqkp1]; omega, ?_, ?_, (by fperm)⟩
   · intro p hp
-    rw [getD_set_eq vqI 0#32 (2#32 * pBv) hqk_vq, ite_eq_right (by omega)]
-    exact hvqI_pre p hp
+    rw [getD_set_eq vqI 0#32 (2#32 * pBv) hqk_vq, ite_eq_right (by omega)]; exact hvqI_pre p hp
   · intro p hp1 hp2
     rw [hqkp1] at hp2
     by_cases hpqk : p = qk.toNat
@@ -277,9 +272,7 @@ private theorem apply_vq_tq_focus {cx : BitVec 64} (s : ArCtxState)
   change ((qVqSchema s.vq_off s.vq s.vq_skip qRest).At
     ((((qVqStore s.vq_off s.vq s.vq_skip qRest vqOff vq vqSkip).set 0 vqOff').set 1 vq').set
       2 vqSkip') ⋆ _) m' at hu
-  rw [hst] at hu; dsimp only [qRest] at hu
-  rw [← hl1, ← hl2, ← hl3, ← qMem_eq_qvq] at hu
-  fperm hu
+  rw [hst] at hu; dsimp only [qRest] at hu; rw [← hl1, ← hl2, ← hl3, ← qMem_eq_qvq] at hu; fperm hu
 
 private theorem apply_vq_k_loop_wp (Γ : T.Env)
     {cx : BitVec 64} {sym : BitVec 32} {s : ArCtxState}
@@ -308,6 +301,7 @@ private theorem apply_vq_k_loop_wp (Γ : T.Env)
         mrOff.toNat Rtq qNext mN → Jn (qNext, ⟨⟩) mN) :
     wp Γ Q X (applyLoop3KExpr cx sym q (s.cur_rp + BitVec.setWidth 64 mrOff * 4)
       (Jn, ()) mlen) m0K := by
+  have hlsK : ArCtxLengthsOk s := arCtxMem_lengths (by fperm hm0K : (arCtxMem cx s ⋆ _) _)
   let KInv := vqKInv cx sym s partnerArr curRm curRp vqOffL' vqL vqSkipL'
     vqL.length q.toNat mrOff.toNat Rtq
   delta applyLoop3KExpr
@@ -330,9 +324,7 @@ private theorem apply_vq_k_loop_wp (Γ : T.Env)
             dsimp only [x]; rw [getD_eq_getElem curRp 0#32 hxk_lt]
           refine wp_join_group (fun ⟨qk', ⟨⟩⟩ mI' => KInv qk' mI')
             (fun Jk' ⟨qk', ⟨⟩⟩ mI' hK => by
-              sym =>
-                fsteps_nogrp
-                ftactic =>
+              sym => fsteps_nogrp; ftactic =>
                   have hkp1 : (k + 1).toNat = k.toNat + 1 := by
                     rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
                       Nat.mod_eq_of_lt (by omega)]
@@ -384,7 +376,11 @@ private theorem apply_vq_k_loop_wp (Γ : T.Env)
                                             try apply hJp
                                             exact vq_k_step_inv hNonEmpty hPart hnn32 hvqI_len
                                               hqk_vq hqk_lt hq_qk hx_mem hx_even hv_lt hv_eq
-                                              hp_eq hp_ne hp_sym hvqI_pre hvqI_new (by framecalc)
+                                              hp_eq hp_ne hp_sym hvqI_pre hvqI_new
+                                              (by rename_i hm_s; fold_pk at hm_s
+                                                  rw [arCtxMem_eq_bytes hlsK]
+                                                  simp only [toArCtx_set_n_nets] at hm_s
+                                                  fperm hm_s)
                                       · ftactic =>
                                           exact FC.Head.head_wp_jump rfl rfl
                                             (hJp (qk, ⟨⟩) mI ⟨vqI, hvqI_len, hq_qk, hqk_cap,
@@ -401,9 +397,7 @@ private theorem apply_vq_k_loop_wp (Γ : T.Env)
                     try apply hJk'
                     exact ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩)
       · ftactic =>
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               try apply hJn
               exact ⟨vqI, hvqI_len, hq_qk, hqk_cap, hvqI_pre, hvqI_new, hmI⟩
   · intro Ji hJi
@@ -507,9 +501,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : q.toNat < 2 ^ 32)]
           let vqOffL' := vqOffL.set r.toNat (q.setWidth 32)
           have hl1' : vqOffL'.length = vqOff.length := by simp [vqOffL', hl1]
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               refine wp_join_group (fun ⟨sk, ⟨⟩⟩ mS =>
                   (sk = 1#32 ∨ sk = 0#32) ∧
                   (sk = 1#32 → ∀ σ, Valid σ → monoValL σ (symListAt curRp mrOff.toNat) = false) ∧
@@ -567,8 +559,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                            have hmlen_eq : mlen.toNat = (curRp.getD mrOff.toNat 0#32).toNat :=
                              (congrArg BitVec.toNat
                                (getD_eq_getElem curRp 0#32 hmr_lt_rp)).symm
-                           have hmlen_32 : mlen.toNat + 1 < 2 ^ 32 := by
-                             rw [hmlen_eq]; exact hmr_32
+                           have hmlen_32 : mlen.toNat + 1 < 2 ^ 32 := by rw [hmlen_eq]; exact hmr_32
                            have hmlen_len : mrOff.toNat + 1 + mlen.toNat ≤ curRp.length := by
                              rw [hmlen_eq]; exact hmr_sl.2
                            sym =>
@@ -578,7 +569,10 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                                (s.cur_rp + BitVec.setWidth 64 mrOff * 4) (Jn, ()) mlen) _
                              exact apply_vq_k_loop_wp Γ hnn32 (by rw [hl2]; exact hvq_len)
                                hpart_len hNonEmpty hPart hq_cap hmlen_eq hmlen_32
-                               hmlen_len (by dsimp only [vqSkipL']; framecalc)
+                               hmlen_len (by
+                                 rename_i hm_s; fold_pk at hm_s; dsimp only [vqSkipL']
+                                 rw [arCtxMem_eq_bytes hl_ok]
+                                 simp only [toArCtx_set_vq_skip] at hm_s; fperm hm_s)
                                (fun vqI mI hvqI_len hmI => hFail vqOffL' vqI vqSkipL' mI hl1'
                                  (hvqI_len.trans hl2) hl3'
                                  (mkFull vqOffL' vqI vqSkipL' mI hl1' (hvqI_len.trans hl2)
@@ -598,7 +592,9 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                              try apply hJn
                              exact ⟨vqL, hl2, le_refl _, hq_cap, fun _ _ => rfl,
                                fun h0 => absurd hsk1 (by rw [h0]; decide),
-                               by dsimp only [vqSkipL']; framecalc⟩))
+                               by rename_i hm_s; fold_pk at hm_s; dsimp only [vqSkipL']
+                                  rw [arCtxMem_eq_bytes hl_ok]
+                                  simp only [toArCtx_set_vq_skip] at hm_s; fperm hm_s⟩))
                 (fun Js hJs => by
                   have hmrPtr : (s.cur_rp + BitVec.setWidth 64 mrOff * 4#64) =
                       s.cur_rp + BitVec.ofNat 64 (4 * mrOff.toNat) := by
@@ -610,17 +606,26 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                       Nat.mod_eq_of_lt (by omega : mrOff.toNat * 4 < 2 ^ 64),
                       Nat.mod_eq_of_lt (by omega : 4 * mrOff.toNat < 2 ^ 64), Nat.mul_comm]
                   refine wp_call_of_spec _ _ (arMvanish_forall_of_spec Γ hMvan hmrPtr
+                    (R := array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.vq_off vqOffL' ⋆
+                      array (t := i32) s.vq vqL ⋆ array (t := i8) s.vq_skip vqSkipL ⋆ Rtq)
                     hmr_sl hmr_32 (by omega) hNonEmpty hPart
-                    (by dsimp only [Arg.val, vqOffL']; framecalc) fun ok hok => ?_)
+                    (by rename_i hm_s; fold_pk at hm_s; dsimp only [Arg.val, vqOffL']
+                        rw [arCtxMem_eq_bytes hl_ok]
+                        simp only [toArCtx_set_vq_off] at hm_s; fperm hm_s) fun ok hok => ?_)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
                         try apply hJs
-                        exact ⟨Or.inl rfl, fun _ => hok hc, by dsimp only [vqOffL']; framecalc⟩
+                        exact ⟨Or.inl rfl, fun _ => hok hc, by
+                          rename_i hm_s; fold_pk at hm_s; dsimp only [vqOffL']
+                          rw [arCtxMem_eq_bytes hl_ok]
+                          simp only [toArCtx_set_vq_off] at hm_s; fperm hm_s⟩
                     · ftactic =>
                         try apply hJs
                         exact ⟨Or.inr rfl, (fun h => by cases h),
-                          by dsimp only [vqOffL']; framecalc⟩)
+                          by rename_i hm_s; fold_pk at hm_s; dsimp only [vqOffL']
+                             rw [arCtxMem_eq_bytes hl_ok]
+                             simp only [toArCtx_set_vq_off] at hm_s; fperm hm_s⟩)
       · ftactic =>
           have hmL := mkHmL trivial; clear mkHmL
           have hr_eq : r.toNat = s.cur_nr.toNat := by
@@ -651,9 +656,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
           have htl_len2 : s.tl.length = 2 := hl_s.tl
           have hth_len2 : s.th.length = 2 := hl_s.th
           dsimp only []
-          sym =>
-            fsteps_nogrp
-            ftactic =>
+          sym => fsteps_nogrp; ftactic =>
               dsimp +zetaDelta only []
               rw [← getD_eq_getElem s.pool 0#64 hp_lt,
                 ← getD_eq_getElem s.tm 0#64 htm_lt,
@@ -673,9 +676,10 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                     (Mem.storeInt m1 (s.vq_off + BitVec.setWidth 64 s.cur_nr * 4#64) 4
                       (BitVec.setWidth 32 q).toInt) :=
                   arCtxMem_iff_tables.mpr ⟨hl_s, by
+                    rename_i hm_s; fold_pk at hm_s
                     dsimp only [vqOffFin, ArCtxState.u32Blk, ArCtxState.blk2,
                       arCtxTablesMem, arCtxNonTablesEval]
-                    framecalc⟩
+                    fperm hm_s⟩
                 dsimp only [Rex] at h1; fperm h1
   · intro J hJ
     exact FC.Head.head_wp_jump rfl rfl

@@ -78,11 +78,8 @@ private theorem wp_load_u32_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPo
     (hslice : (bs.drop off).take 4 = Int.toBytes 4 v.toInt)
     (hk : wp Γ Q X (k v) m) :
     wp Γ Q X (.load i32 a k) m := by
-  have hm1 : (bytes (base + BitVec.ofNat 64 off) (Int.toBytes 4 v.toInt) ⋆
-      (bytes base (bs.take off) ⋆
-       bytes (base + BitVec.ofNat 64 (off + 4)) (bs.drop (off + 4)) ⋆ R)) m := by
-    rw [bytes_slice_rw base bs (Int.toBytes 4 v.toInt) off 4 hlen hfit hslice] at hm
-    framecalc using hm
+  have hm1 := hm
+  rw [bytes_slice_rw base bs (Int.toBytes 4 v.toInt) off 4 hlen hfit hslice, sep_assoc] at hm1
   refine FC.C0Stepper.wp_load_of Γ Q X i32 a k m v ?_ hk
   rw [ha]
   exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 32) hm1 (by decide)

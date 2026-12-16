@@ -223,40 +223,45 @@ private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : Stri
     , .imax (.succ .zero) lv
     , .imax lu (.imax lv .zero)
     , .max (.succ lm) (.max lm (.succ lu))
-    , .max (.imax (.succ (.succ lu)) lw) (.imax (.succ lu) lw) ]
+    , .max (.imax (.succ (.succ lu)) lw) (.imax (.succ lu) lw)
+    -- Wave 4d P0-01/P0-02 `Level.Canonical` witnesses (Lean 4.38.0)
+    , .imax lu (.max lv lw)
+    , .max (.imax lu lv) (.imax lu lw)
+    , .imax lu (.imax lv lw)
+    , .max (.imax lu lw) (.imax lv lw)
+    , .imax lu lv
+    , .imax (.succ lu) lu
+    , .succ lu
+    , .imax (.succ (.succ .zero)) lv
+    , .max (.succ (.succ .zero)) lv ]
   for l in levels do
     let got := fromLkLevel (toLkLevel l).normalize
     let exp := l.normalize
     assertEqIO got exp s!"LkLevel.normalize mismatch on {l}"
-  -- Exact fast-path `Lean.Level.geq.go` oracle (`Lean/Level.lean:801-816`), plus soundness against
-  -- Lean 4.38.0's `Canonical.normalize` fallback in `Lean.Level.geq` & `Lean.Level.isEquiv`.
-  let rec leanGeqGo (u v : Lean.Level) : Bool :=
-    u == v ||
-    let k := fun () =>
-      match v with
-      | .imax v1 v2 => leanGeqGo u v1 && leanGeqGo u v2
-      | _ =>
-        let v' := v.getLevelOffset
-        (u.getLevelOffset == v' || v'.isZero) && u.getOffset ≥ v.getOffset
-    match u, v with
-    | _, .zero => true
-    | u, .max v1 v2 => leanGeqGo u v1 && leanGeqGo u v2
-    | .max u1 u2, v => leanGeqGo u1 v || leanGeqGo u2 v || k ()
-    | .imax _ u2, v => leanGeqGo u2 v
-    | .succ u', .succ v' => leanGeqGo u' v'
-    | _, _ => k ()
+  -- Exact 100% parity against live Lean 4.38.0 `Lean.Level.geq` and `Lean.Level.isEquiv`
+  -- (including `Level.Canonical` distributive / nested `imax` / negative witnesses).
   for a in levels do
     for b in levels do
       let gLk := (toLkLevel a).isGeq (toLkLevel b)
-      assertEqIO gLk (leanGeqGo a.normalize b.normalize)
-        s!"LkLevel.isGeq fast-path mismatch on ({a}, {b})"
-      if gLk then
-        assertEqIO (Lean.Level.geq a b) true s!"LkLevel.isGeq soundness on ({a}, {b})"
+      assertEqIO gLk (Lean.Level.geq a b)
+        s!"LkLevel.isGeq vs Lean 4.38.0 mismatch on ({a}, {b})"
       let eLk := (toLkLevel a).isEquivalent (toLkLevel b)
-      assertEqIO eLk (a == b || a.normalize == b.normalize)
-        s!"LkLevel.isEquivalent fast-path mismatch on ({a}, {b})"
-      if eLk then
-        assertEqIO (Lean.Level.isEquiv a b) true s!"LkLevel.isEquivalent soundness on ({a}, {b})"
+      assertEqIO eLk (Lean.Level.isEquiv a b)
+        s!"LkLevel.isEquivalent vs Lean 4.38.0 mismatch on ({a}, {b})"
+  -- 2.3b Live Lean 4.38.0 `Literal.natHash` (multi-limb `mpz::hash64`) & `Expr.proj` hash parity
+  let bigNats : List Nat :=
+    [0, 1, 42, 2 ^ 63 - 1, 2 ^ 64 - 1, 2 ^ 64, 2 ^ 64 + 42, 2 ^ 128 + 7, 2 ^ 192 + 123456789]
+  for n in bigNats do
+    assertEqIO (lkNatHash n) (Lean.Literal.natHash n).toBitVec
+      s!"lkNatHash vs Lean.Literal.natHash mismatch on {n}"
+    let eLitLk := LkExpr.lit (.natVal n)
+    let eLitLn := Lean.Expr.lit (.natVal n)
+    assertEqIO eLitLk.data.toNat eLitLn.data.toNat
+      s!"Expr.lit (.natVal {n}) data mismatch"
+    let ePrjLk := LkExpr.proj (.str .anonymous "Prod".toUTF8.toList) n (.sort .zero)
+    let ePrjLn := Lean.Expr.proj `Prod n (.sort .zero)
+    assertEqIO ePrjLk.data.toNat ePrjLn.data.toNat
+      s!"Expr.proj ({n}) data mismatch"
   -- 2.4 `LkLevel.substParams` empty `vs` short-circuit (P0-4 bug)
   let luLk := toLkLevel lu
   assertEqIO (luLk.substParams [toLkName `u] []) luLk "substParams empty vs short-circuit"
@@ -307,7 +312,21 @@ extern u32 lk_obj_tag(u64 o);
 extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern u64 lk_alloc_mpz_limbs(LkRuntime *rt, u64 *limbs, u64 len);
 extern u64 lk_ctor_get(u64 o, u32 i);
+extern u64 lk_mix_hash(u64 h, u64 k);
+extern u64 lk_nat_hash(u64 n);
+extern u64 lk_level_mk_succ(LkRuntime *rt, u64 u);
+extern u64 lk_level_mk_max(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
+extern u64 lk_level_mk_imax(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
+extern u64 lk_level_mk_imax_raw(LkRuntime *rt, u64 u, u64 v);
+extern u32 lk_level_is_geq(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
+extern u32 lk_level_is_equivalent(LkRuntime *rt, BiPool *pool, u64 u, u64 v);
+extern u64 lk_level_instantiate(LkRuntime *rt, BiPool *pool, u64 u, u64 ps, u64 vs);
+extern u32 lk_expr_hash(u64 e);
+extern u64 lk_expr_mk_lit(LkRuntime *rt, u64 lit);
+extern u64 lk_expr_mk_proj(LkRuntime *rt, u64 sname, u64 idx, u64 e);
+extern u64 lk_expr_find_loose_bvar(LkRuntime *rt, u64 e, u64 target);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
 extern u64 lk_string_size(u64 o);
@@ -658,6 +677,122 @@ u64 lk2b_p0_test_rep_cache_keep_first(u64 arena, u64 arena_len) {
   lk_rt_destroy(rt);
   return 0ULL;
 }
+
+/* Test 5 (Wave 4d D1): P0-01/P0-02 `Level.Canonical`, P1-01 multi-limb `lk_nat_hash` & `proj`,
+   P1-04 `imax 1 u == u`, P1-05 `instantiate` no-op ptr-sharing, P1-07 `find_loose_bvar` guard. */
+u64 lk2b_p0_test_w4d_core_fidelity(u64 arena, u64 arena_len) {
+  LkRuntime *rt = (LkRuntime *)arena;
+  BiPool *pool = (BiPool *)0ULL;
+  lk_rt_init(rt);
+  if (lk_rt_add_region(rt, arena + 4096ULL, arena_len - 4096ULL) == 0ULL) return 501ULL;
+  u64 sU = mk_ascii_str(rt, 1ULL, (u8)117u, (u8)0u, (u8)0u, (u8)0u);
+  u64 sV = mk_ascii_str(rt, 1ULL, (u8)118u, (u8)0u, (u8)0u, (u8)0u);
+  u64 sW = mk_ascii_str(rt, 1ULL, (u8)119u, (u8)0u, (u8)0u, (u8)0u);
+  u64 nU = lk_name_mk_str(rt, lk_name_anon(), sU);
+  u64 nV = lk_name_mk_str(rt, lk_name_anon(), sV);
+  u64 nW = lk_name_mk_str(rt, lk_name_anon(), sW);
+  lk_inc(nU); u64 lu = lk_level_mk_param(rt, nU);
+  lk_inc(nV); u64 lv = lk_level_mk_param(rt, nV);
+  lk_inc(nW); u64 lw = lk_level_mk_param(rt, nW);
+  /* P0-01/P0-02 Witness 1: `imax u (max v w) == max (imax u v) (imax u w)` */
+  u64 mxVW = lk_level_mk_max(rt, pool, lv, lw);
+  u64 imU_mxVW = lk_level_mk_imax(rt, pool, lu, mxVW);
+  u64 imUV = lk_level_mk_imax(rt, pool, lu, lv);
+  u64 imUW = lk_level_mk_imax(rt, pool, lu, lw);
+  u64 mx_imUV_imUW = lk_level_mk_max(rt, pool, imUV, imUW);
+  if (lk_level_is_equivalent(rt, pool, imU_mxVW, mx_imUV_imUW) != 1u) return 502ULL;
+  if (lk_level_is_geq(rt, pool, imU_mxVW, mx_imUV_imUW) != 1u) return 503ULL;
+  if (lk_level_is_geq(rt, pool, mx_imUV_imUW, imU_mxVW) != 1u) return 504ULL;
+  /* P0-01 Witness 3: `geq (imax u (max v w)) (imax u v) == 1`, reverse `== 0` */
+  if (lk_level_is_geq(rt, pool, imU_mxVW, imUV) != 1u) return 505ULL;
+  if (lk_level_is_geq(rt, pool, imUV, imU_mxVW) != 0u) return 506ULL;
+  /* P0-02 Witness 2: `imax u (imax v w) == max (imax u w) (imax v w)` */
+  u64 imVW = lk_level_mk_imax(rt, pool, lv, lw);
+  u64 imU_imVW = lk_level_mk_imax(rt, pool, lu, imVW);
+  u64 mx_imUW_imVW = lk_level_mk_max(rt, pool, imUW, imVW);
+  if (lk_level_is_equivalent(rt, pool, imU_imVW, mx_imUW_imVW) != 1u) return 507ULL;
+  /* P0-01/P0-02 Negative Witness: `imax (u + 1) u != u + 1` */
+  lk_inc(lu); u64 lu1 = lk_level_mk_succ(rt, lu);
+  u64 imU1_U = lk_level_mk_imax(rt, pool, lu1, lu);
+  if (lk_level_is_equivalent(rt, pool, imU1_U, lu1) != 0u) return 508ULL;
+  if (lk_level_is_geq(rt, pool, lu1, imU1_U) != 1u) return 509ULL;
+  if (lk_level_is_geq(rt, pool, imU1_U, lu1) != 0u) return 510ULL;
+  /* P1-04: `lk_level_mk_imax(1, u)` returns `u` directly (`level.cpp:112`) */
+  u64 l1 = lk_level_mk_one(rt);
+  u64 im1u = lk_level_mk_imax(rt, pool, l1, lu);
+  if (im1u != lu) return 511ULL;
+  (void)lk_dec(rt, im1u);
+  /* P1-05: `lk_level_instantiate` preserves un-normalized `max`/`imax` ptr on no-op */
+  lk_inc(lu); lk_inc(lu);
+  u64 rawMx = lk_level_mk_max_raw(rt, lu, lu);
+  lk_inc(l1); lk_inc(lu);
+  u64 rawIm = lk_level_mk_imax_raw(rt, l1, lu);
+  lk_inc(nW);
+  u64 psW = lk_list_cons(rt, nW, lk_list_nil());
+  u64 vs0 = lk_list_cons(rt, lk_level_zero(), lk_list_nil());
+  u64 instMx = lk_level_instantiate(rt, pool, rawMx, psW, vs0);
+  u64 instIm = lk_level_instantiate(rt, pool, rawIm, psW, vs0);
+  if (instMx != rawMx || instIm != rawIm) return 512ULL;
+  (void)lk_dec(rt, instMx);
+  (void)lk_dec(rt, instIm);
+  (void)lk_dec(rt, psW);
+  (void)lk_dec(rt, vs0);
+  (void)lk_dec(rt, rawMx);
+  (void)lk_dec(rt, rawIm);
+  /* P1-01: multi-limb `lk_nat_hash` (`2^64 + 42`, `2^128 + 7`) & `lk_expr_mk_proj` */
+  u64 *lbuf = (u64 *)(arena + 2048ULL);
+  lbuf[0ULL] = 42ULL;
+  lbuf[1ULL] = 1ULL;
+  u64 nBig1 = lk_alloc_mpz_limbs(rt, lbuf, 2ULL);
+  if (lk_nat_hash(nBig1) != lk_mix_hash(42ULL, 1ULL)) return 513ULL;
+  lbuf[0ULL] = 7ULL;
+  lbuf[1ULL] = 0ULL;
+  lbuf[2ULL] = 1ULL;
+  u64 nBig2 = lk_alloc_mpz_limbs(rt, lbuf, 3ULL);
+  if (lk_nat_hash(nBig2) != lk_mix_hash(lk_mix_hash(7ULL, 0ULL), 1ULL)) return 514ULL;
+  u64 eS0 = lk_expr_mk_sort(rt, lk_level_zero());
+  lk_inc(nU); lk_inc(nBig1); lk_inc(eS0);
+  u64 pBig = lk_expr_mk_proj(rt, nU, nBig1, eS0);
+  lk_inc(nU); lk_inc(eS0);
+  u64 pSmall = lk_expr_mk_proj(rt, nU, lk_box(42ULL), eS0);
+  if (lk_expr_hash(pBig) != lk_expr_hash(pSmall)) return 515ULL;
+  lk_inc(nBig1);
+  u64 litBig = lk_expr_mk_lit(rt, lk_lit_mk_nat(rt, nBig1));
+  u32 expLitH = (u32)lk_mix_hash(3ULL, lk_mix_hash(42ULL, 1ULL));
+  if (lk_expr_hash(litBig) != expLitH) return 516ULL;
+  /* P1-07: `lk_expr_find_loose_bvar` overflow guard (`target = UINT64_MAX`, `off = 1`) */
+  lk_inc(eS0);
+  u64 lam0 = lk_expr_mk_lam(rt, lk_name_anon(), eS0,
+    lk_expr_mk_bvar(rt, lk_box(0ULL)), LK_BI_DEFAULT);
+  if (lk_expr_find_loose_bvar(rt, lam0, 0xFFFFFFFFFFFFFFFFULL) != 0ULL) return 517ULL;
+  (void)lk_dec(rt, lam0);
+  (void)lk_dec(rt, litBig);
+  (void)lk_dec(rt, pBig);
+  (void)lk_dec(rt, pSmall);
+  (void)lk_dec(rt, eS0);
+  (void)lk_dec(rt, nBig2);
+  (void)lk_dec(rt, nBig1);
+  (void)lk_dec(rt, l1);
+  (void)lk_dec(rt, imU1_U);
+  (void)lk_dec(rt, lu1);
+  (void)lk_dec(rt, mx_imUW_imVW);
+  (void)lk_dec(rt, imU_imVW);
+  (void)lk_dec(rt, imVW);
+  (void)lk_dec(rt, mx_imUV_imUW);
+  (void)lk_dec(rt, imUW);
+  (void)lk_dec(rt, imUV);
+  (void)lk_dec(rt, imU_mxVW);
+  (void)lk_dec(rt, mxVW);
+  (void)lk_dec(rt, lw);
+  (void)lk_dec(rt, lv);
+  (void)lk_dec(rt, lu);
+  (void)lk_dec(rt, nW);
+  (void)lk_dec(rt, nV);
+  (void)lk_dec(rt, nU);
+  if (rt->live_objs != 0ULL) return 518ULL;
+  lk_rt_destroy(rt);
+  return 0ULL;
+}
 "
 
 private def lk2bP0Mod : LeanQbe.T.Module :=
@@ -674,7 +809,8 @@ private def lk2bP0EntryNames : List Sym :=
   [ "lk2b_p0_test_dag_and_unshared"
   , "lk2b_p0_test_helpers"
   , "lk2b_p0_test_expr_map_and_pset"
-  , "lk2b_p0_test_rep_cache_keep_first" ]
+  , "lk2b_p0_test_rep_cache_keep_first"
+  , "lk2b_p0_test_w4d_core_fidelity" ]
 
 -- 3.1 `FlatInterp` parity
 #eval show IO Unit from do
@@ -718,6 +854,9 @@ private def lk2bP0AsanDriver : String :=
   "    return 1; }\n" ++
   "  r = lk2b_p0_test_rep_cache_keep_first((uint64_t)(uintptr_t)arena, sizeof(arena));\n" ++
   "  if (r != 0ULL) { fprintf(stderr, \"FAIL repcache %llu\\n\", (unsigned long long)r);\n" ++
+  "    return 1; }\n" ++
+  "  r = lk2b_p0_test_w4d_core_fidelity((uint64_t)(uintptr_t)arena, sizeof(arena));\n" ++
+  "  if (r != 0ULL) { fprintf(stderr, \"FAIL w4d %llu\\n\", (unsigned long long)r);\n" ++
   "    return 1; }\n" ++
   "  printf(\"LK2B_P0_ASAN_OK\\n\");\n" ++
   "  return 0;\n" ++

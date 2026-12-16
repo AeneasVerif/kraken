@@ -15,12 +15,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.C0Grind
-import LeanQbe.T.Logic.LimbGrind
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # Unbudgeted OOM-Tolerant WP Proofs & `bigNumOomSegCert` (`Flint/Proofs/BigNumOom.lean`)
@@ -40,57 +37,137 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Flint.Proofs
 
-open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Ext
-open LeanQbe.T.C0Grind
-open LeanQbe.T.LimbGrind
-open LeanQbe.T.LeanLCNF.Runtime.Ref
-open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
-open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
-open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
-open LeanQbe.T.Std.BigNum
-open LeanQbe.T.Std.BigNum.Src.BigInt
-open LeanQbe.T.Std.BigNum.Src.BigRat
-open LeanQbe.T.Std.BigNum.Proofs
-open LeanQbe.T.Examples.Flint.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum LeanQbe.T.Std.BigNum LeanQbe.T.Std.BigNum.Src.BigInt
+open LeanQbe.T.Std.BigNum.Src.BigRat LeanQbe.T.Std.BigNum.Proofs LeanQbe.T.Examples.Flint.Spec
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
 
 /-! ## Private Shared Pool, Scratch, & Arithmetic Helpers -/
 
+private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
+private theorem bv64_ofNat_tn {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+private theorem bv64_biMax_tn {n : Nat} (h : n < biMaxLimbs) : (BitVec.ofNat 64 n).toNat = n :=
+  bv64_ofNat_tn (Nat.lt_trans h (d_true rfl))
+private theorem nat_biMax_lt58 {n : Nat} (h : n < biMaxLimbs) : n < 2 ^ 58 :=
+  Nat.lt_trans h (d_true rfl)
+private theorem list_getD_eq_getElem {α : Type _} {xs : List α} {d : α} {i : Nat}
+    (hi : i < xs.length) : xs.getD i d = xs[i]'hi := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+private theorem list_dt_len {α : Type _} {xs : List α} {off n : Nat}
+    (h : off + n ≤ xs.length) : ((xs.drop off).take n).length = n := by
+  rw [List.length_take, List.length_drop, Nat.min_eq_left (Nat.le_sub_of_add_le' h)]
+private theorem list_drop_add_len {α : Type _} {xs : List α} {k : Nat} (h : k ≤ xs.length) :
+    k + (xs.drop k).length = xs.length := by rw [List.length_drop]; exact Nat.add_sub_of_le h
+private theorem int_natAbs_of_neg {z : Int} (h : z < 0) : (z.natAbs : Int) = -z := by
+  rw [← Int.natAbs_neg, Int.natAbs_of_nonneg (Int.le_of_lt (Int.neg_pos.mpr h))]
+private theorem int_pos_of_ne_not_lt {z : Int} (hne : z ≠ 0) (hn : ¬ z < 0) : 0 < z :=
+  Decidable.byContradiction fun h => hne (Int.le_antisymm (Int.not_lt.mp h) (Int.not_lt.mp hn))
+private theorem ite_bv01 (p : Prop) [Decidable p] :
+    (if p then (1#64 : BitVec 64) else 0#64) = 0#64 ∨
+    (if p then (1#64 : BitVec 64) else 0#64) = 1#64 := by by_cases h : p <;> simp [h]
+private theorem ite_nat01 (p : Prop) [Decidable p] :
+    (if p then 1 else 0) = 0 ∨ (if p then 1 else 0) = 1 := by by_cases h : p <;> simp [h]
+private theorem int_neg_lt_zero {z : Int} (h : 0 < z) : -z < 0 := by
+  have := Int.neg_lt_neg h; rwa [Int.neg_zero] at this
+private theorem nat_2m (a : Nat) : a + a = 2 * a := (Nat.two_mul a).symm
+private theorem nat_3m (a : Nat) : 2 * a + a = 3 * a := (Nat.succ_mul 2 a).symm
+private theorem nat_4m (a : Nat) : 3 * a + a = 4 * a := (Nat.succ_mul 3 a).symm
+private theorem nat_dm1 (a b : Nat) : a + b + a = 2 * a + b := by rw [Nat.add_right_comm, nat_2m]
+private theorem nat_dm2 (a b : Nat) : 2 * a + b + b = 2 * a + 2 * b := by rw [Nat.add_assoc, nat_2m]
+private theorem nat_dm3 (a b : Nat) : 2 * a + 2 * b + (a + 1) = 3 * a + 2 * b + 1 := by
+  rw [← Nat.add_assoc, Nat.add_right_comm (2 * a), nat_3m]
+private theorem nat_dm4 (a b : Nat) : 3 * a + 2 * b + 1 + b = 3 * a + 3 * b + 1 := by
+  rw [Nat.add_right_comm (3 * a + 2 * b), Nat.add_assoc (3 * a), nat_3m]
+private theorem bv64_mul_tn {c a : Nat} (hc : c < 2 ^ 64) (ha : a < 2 ^ 64) (hca : c * a < 2 ^ 64) :
+    (BitVec.ofNat 64 c * BitVec.ofNat 64 a).toNat = c * a := by
+  rw [BitVec.toNat_mul, bv64_ofNat_tn hc, bv64_ofNat_tn ha, Nat.mod_eq_of_lt hca]
+private theorem bv64_add_tn {x y : BitVec 64} (h : x.toNat + y.toNat < 2 ^ 64) :
+    (x + y).toNat = x.toNat + y.toNat := by rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+private theorem bi_oom_divmod_need_bv {na nb : Nat} (ha : na < biMaxLimbs) (hb : nb < biMaxLimbs) :
+    (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb + 1#64).toNat = 3 * na + 3 * nb + 1 := by
+  have h3a : 3 * na < 2 ^ 58 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left ha (d_true rfl)) (d_true rfl)
+  have h3b : 3 * nb < 2 ^ 58 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hb (d_true rfl)) (d_true rfl)
+  have hm3a : (3#64 * BitVec.ofNat 64 na).toNat = 3 * na :=
+    bv64_mul_tn (d_true rfl) (Nat.lt_trans ha (d_true rfl)) (Nat.lt_trans h3a (d_true rfl))
+  have hm3b : (3#64 * BitVec.ofNat 64 nb).toNat = 3 * nb :=
+    bv64_mul_tn (d_true rfl) (Nat.lt_trans hb (d_true rfl)) (Nat.lt_trans h3b (d_true rfl))
+  have hm3ab : (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb).toNat = 3 * na + 3 * nb := by
+    rw [bv64_add_tn (by rw [hm3a, hm3b]; exact Nat.lt_trans (Nat.add_lt_add h3a h3b) (d_true rfl)),
+      hm3a, hm3b]
+  rw [bv64_add_tn (by
+    rw [hm3ab, show (1#64).toNat = 1 from rfl]
+    exact Nat.lt_trans (Nat.add_lt_add_right (Nat.add_lt_add h3a h3b) 1) (d_true rfl)), hm3ab]; rfl
+private theorem isInlineInt_natAbs_le {z : Int} (h : isInlineInt z) : z.natAbs ≤ 2 ^ 62 := by
+  by_cases hz : z < 0
+  · exact Int.ofNat_le.mp (by rw [int_natAbs_of_neg hz]; exact Int.neg_le_of_neg_le h.1)
+  · exact Int.ofNat_le.mp (by rw [Int.natAbs_of_nonneg (Int.not_lt.mp hz)]; exact Int.le_of_lt h.2)
+private theorem list_take_append_drop_len {α : Type _} {xs ys : List α} {k n : Nat}
+    (hx : xs.length = n) (hy : ys.length = n) (hk : k ≤ n) :
+    (xs.take k ++ ys.drop k).length = n := by
+  rw [List.length_append, List.length_take_of_le (hx.symm ▸ hk), List.length_drop, hy,
+    Nat.add_sub_of_le hk]
+private theorem limbsVal_pos_of_top {xs : List (BitVec 64)} {k : Nat}
+    (hk0 : 0 < k) (hle : k ≤ xs.length) (htop : xs[k - 1]! ≠ 0#64) :
+    0 < limbsVal (xs.take k) := by
+  have hk : k - 1 < xs.length := Nat.lt_of_lt_of_le (Nat.sub_lt hk0 Nat.zero_lt_one) hle
+  have heq : xs.take k = xs.take (k - 1 + 1) := by rw [Nat.sub_add_cancel hk0]
+  rw [heq, limbsVal_take_succ hk]; rw [getElem!_pos xs (k - 1) hk] at htop
+  exact Nat.add_pos_right _ (Nat.mul_pos (Nat.two_pow_pos _) (bv64_ne_zero_toNat_pos htop))
+
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
+private theorem wp_st_imm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Expr Val Cont rs}
+    (h : storeOk m i64 p) (hk : wp Γ Q X k (storeMem m i64 p v)) :
+    wp Γ Q X (.store (t := i64) (Arg.imm v) (Arg.var p) k) m := ⟨h, hk⟩
+
+private theorem br_pack_at {st : PoolState} {pool out hn hd : BitVec 64} {q : BigRat}
+    {R : Mem 64 → Prop} {m : Mem 64} (hdn : BigInt.Denotes st hn q.num)
+    (hdd : BigInt.Denotes st hd (q.den : Int))
+    (hm : ((cell64 out hn ⋆ cell64 (out + 8#64) hd) ⋆ (BiPool.At pool st ⋆ R)) m) :
+    (BiPool.At pool st ⋆ BigRat.At st out q ⋆ R) m :=
+  fperm% (sep_mono (P' := BigRat.At st out q) (fun _ h => ⟨hn, hd, h, hdn, hdd⟩) hm)
+
 private theorem bi_oom_pool_free_bv {st : PoolState} (hwf : st.Wf) :
     (BitVec.ofNat 64 st.limbs.length - BitVec.ofNat 64 st.len).toNat = st.freeLimbs := by
-  rcases hwf with ⟨hle, hlt, _⟩
-  unfold PoolState.freeLimbs
-  have h1 : (BitVec.ofNat 64 st.limbs.length).toNat = st.limbs.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have h2 : (BitVec.ofNat 64 st.len).toNat = st.len := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  rcases hwf with ⟨hle, hlt, _⟩; unfold PoolState.freeLimbs
+  have h1 := bv64_ofNat_tn (Nat.lt_trans hlt (d_true rfl))
+  have h2 := bv64_ofNat_tn (Nat.lt_trans (Nat.lt_of_le_of_lt hle hlt) (d_true rfl))
   rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h1, h2]; exact hle), h1, h2]
 
 private theorem bi_oom_bv64_hdr_sign_bit {n : Nat} {z : Int} (hn : n < biMaxLimbs) :
     (BitVec.ofNat 64 (2 * n + if z < 0 then 1 else 0) &&& 1) =
       if z < 0 then 1#64 else 0#64 := by
-  have h1 := (bv64_hdr_decode (neg := if z < 0 then 1 else 0) hn (by split <;> decide)).1
+  have h1 := (bv64_hdr_decode (neg := if z < 0 then 1 else 0) hn (ite_nat01 _)).1
   change (BitVec.ofNat 64 (2 * n + if z < 0 then 1 else 0) &&& 1#64) = _
-  rw [h1]; split <;> rfl
+  rw [h1]; by_cases hz : z < 0 <;> simp [hz]
 
 private theorem bi_oom_bv64_hdr_limbs {n : Nat} {z : Int} (hn : n < biMaxLimbs) :
     (BitVec.ofNat 64 (2 * n + if z < 0 then 1 else 0) >>> 1) = BitVec.ofNat 64 n :=
-  (bv64_hdr_decode (neg := if z < 0 then 1 else 0) hn (by split <;> decide)).2
+  (bv64_hdr_decode (neg := if z < 0 then 1 else 0) hn (ite_nat01 _)).2
 
 private theorem bi_oom_sign_bit_xor {z : Int} (hz : z ≠ 0) {flipB : BitVec 64}
     (hf : flipB = 0#64 ∨ flipB = 1#64) :
     let z' := if flipB = 0#64 then z else -z
     ((if z < 0 then 1#64 else 0#64) ^^^ flipB) = (if z' < 0 then 1#64 else 0#64) := by
-  dsimp only
-  rcases hf with rfl | rfl
-  · simp only [↓reduceIte]; split <;> decide
-  · simp only [show (1#64 = 0#64) = False from by decide, ↓reduceIte]
+  dsimp only; rcases hf with rfl | rfl
+  · simp only [↓reduceIte]; by_cases h : z < 0 <;> simp [h]
+  · simp only [show (1#64 = 0#64) = False from d_true rfl, ↓reduceIte]
     by_cases h : z < 0
-    · simp only [h, show ¬ -z < 0 by omega, ↓reduceIte]; decide
-    · simp only [h, show -z < 0 by omega, ↓reduceIte]; decide
+    · simp only [h, Int.not_lt.mpr (Int.le_of_lt (Int.neg_pos.mpr h)), ↓reduceIte]; decide
+    · simp only [h, int_neg_lt_zero (int_pos_of_ne_not_lt hz h), ↓reduceIte]; decide
 
 private theorem bi_oom_add_same_sign (za zb' : Int)
     (hs : (if za < 0 then 1#64 else 0#64) = (if zb' < 0 then 1#64 else 0#64)) :
@@ -98,16 +175,25 @@ private theorem bi_oom_add_same_sign (za zb' : Int)
         ((za.natAbs + zb'.natAbs : Nat) : Int)
       else -((za.natAbs + zb'.natAbs : Nat) : Int)) = za + zb' := by
   by_cases ha : za < 0 <;> by_cases hb : zb' < 0 <;> simp only [ha, hb, ↓reduceIte] at hs ⊢
-  · simp only [show (1#64 = 0#64) = False from by decide, ↓reduceIte]; omega
-  · exact absurd hs (by decide)
-  · exact absurd hs (by decide)
-  · omega
+  · simp only [show (1#64 = 0#64) = False from d_true rfl, ↓reduceIte]
+    rw [Int.natCast_add, int_natAbs_of_neg ha, int_natAbs_of_neg hb, Int.neg_add,
+      Int.neg_neg, Int.neg_neg]
+  · exact absurd hs (d_true rfl)
+  · exact absurd hs (d_true rfl)
+  · rw [Int.natCast_add, Int.natAbs_of_nonneg (Int.not_lt.mp ha),
+      Int.natAbs_of_nonneg (Int.not_lt.mp hb)]
 
 private theorem bi_oom_add_opp_zero (za zb' : Int)
     (hs : (if za < 0 then 1#64 else 0#64) ≠ (if zb' < 0 then 1#64 else 0#64))
     (heq : za.natAbs = zb'.natAbs) : za + zb' = 0 := by
-  by_cases ha : za < 0 <;> by_cases hb : zb' < 0 <;> simp only [ha, hb, ↓reduceIte] at hs <;>
-    first | exact absurd rfl hs | omega
+  have heqI : (za.natAbs : Int) = (zb'.natAbs : Int) := congrArg Int.ofNat heq
+  by_cases ha : za < 0 <;> by_cases hb : zb' < 0 <;> simp only [ha, hb, ↓reduceIte] at hs
+  · exact absurd rfl hs
+  · rw [int_natAbs_of_neg ha, Int.natAbs_of_nonneg (Int.not_lt.mp hb)] at heqI
+    rw [← heqI, Int.add_right_neg]
+  · rw [Int.natAbs_of_nonneg (Int.not_lt.mp ha), int_natAbs_of_neg hb] at heqI
+    rw [heqI, Int.add_left_neg]
+  · exact absurd rfl hs
 
 private theorem bi_oom_add_opp_gt (za zb' : Int)
     (hs : (if za < 0 then 1#64 else 0#64) ≠ (if zb' < 0 then 1#64 else 0#64))
@@ -117,8 +203,12 @@ private theorem bi_oom_add_opp_gt (za zb' : Int)
       else -((za.natAbs - zb'.natAbs : Nat) : Int)) = za + zb' := by
   by_cases ha : za < 0 <;> by_cases hb : zb' < 0 <;> simp only [ha, hb, ↓reduceIte] at hs ⊢
   · exact absurd rfl hs
-  · simp only [show (1#64 = 0#64) = False from by decide, ↓reduceIte]; omega
-  · omega
+  · simp only [show (1#64 = 0#64) = False from d_true rfl, ↓reduceIte]
+    rw [Int.ofNat_sub (Nat.le_of_lt hgt), int_natAbs_of_neg ha,
+      Int.natAbs_of_nonneg (Int.not_lt.mp hb), Int.sub_eq_add_neg, Int.neg_add,
+      Int.neg_neg, Int.neg_neg]
+  · rw [Int.ofNat_sub (Nat.le_of_lt hgt), Int.natAbs_of_nonneg (Int.not_lt.mp ha),
+      int_natAbs_of_neg hb, Int.sub_eq_add_neg, Int.neg_neg]
   · exact absurd rfl hs
 
 private theorem bi_oom_add_opp_lt (za zb' : Int)
@@ -139,33 +229,31 @@ private theorem bi_oom_mul_sign_mag {za zb : Int} (ha0 : za ≠ 0) (hb0 : zb ≠
   have hcast : ((za.natAbs * zb.natAbs : Nat) : Int) = (za.natAbs : Int) * (zb.natAbs : Int) :=
     Int.natCast_mul _ _
   by_cases ha : za < 0 <;> by_cases hb : zb < 0 <;> simp only [ha, hb, ↓reduceIte]
-  · have hm : ¬ za * zb < 0 := by
-      have := Int.mul_pos (a := -za) (b := -zb) (by omega) (by omega)
-      rw [Int.neg_mul_neg] at this; omega
+  · have hm : ¬ za * zb < 0 := Int.not_lt.mpr (Int.le_of_lt (by
+      have := Int.mul_pos (Int.neg_pos.mpr ha) (Int.neg_pos.mpr hb); rwa [Int.neg_mul_neg] at this))
     have hmul : ((za.natAbs * zb.natAbs : Nat) : Int) = za * zb := by
-      rw [hcast, show (za.natAbs : Int) = -za by omega, show (zb.natAbs : Int) = -zb by omega,
-        Int.neg_mul_neg]
-    simp only [hm, ↓reduceIte, hmul]; exact ⟨Or.inl (by decide), by decide, rfl⟩
+      rw [hcast, int_natAbs_of_neg ha, int_natAbs_of_neg hb, Int.neg_mul_neg]
+    simp only [hm, ↓reduceIte, hmul]; exact ⟨Or.inl (d_true rfl), d_true rfl, rfl⟩
   · have hm : za * zb < 0 := by
-      have := Int.mul_pos (a := -za) (b := zb) (by omega) (by omega)
-      rw [Int.neg_mul] at this; omega
+      have := Int.mul_pos (Int.neg_pos.mpr ha) (int_pos_of_ne_not_lt hb0 hb)
+      rw [Int.neg_mul] at this; have h := int_neg_lt_zero this; rwa [Int.neg_neg] at h
     have hmul : -((za.natAbs * zb.natAbs : Nat) : Int) = za * zb := by
-      rw [hcast, show (za.natAbs : Int) = -za by omega, show (zb.natAbs : Int) = zb by omega,
+      rw [hcast, int_natAbs_of_neg ha, Int.natAbs_of_nonneg (Int.not_lt.mp hb),
         Int.neg_mul, Int.neg_neg]
     rw [show (1#64 ^^^ 0#64) = 1#64 by decide]; simp only [hm, ↓reduceIte]
     exact ⟨Or.inr trivial, trivial, by simpa [show (1#64 = 0#64) = False by decide] using hmul⟩
   · have hm : za * zb < 0 := by
-      have := Int.mul_pos (a := za) (b := -zb) (by omega) (by omega)
-      rw [Int.mul_neg] at this; omega
+      have := Int.mul_pos (int_pos_of_ne_not_lt ha0 ha) (Int.neg_pos.mpr hb)
+      rw [Int.mul_neg] at this; have h := int_neg_lt_zero this; rwa [Int.neg_neg] at h
     have hmul : -((za.natAbs * zb.natAbs : Nat) : Int) = za * zb := by
-      rw [hcast, show (za.natAbs : Int) = za by omega, show (zb.natAbs : Int) = -zb by omega,
+      rw [hcast, Int.natAbs_of_nonneg (Int.not_lt.mp ha), int_natAbs_of_neg hb,
         Int.mul_neg, Int.neg_neg]
     rw [show (0#64 ^^^ 1#64) = 1#64 by decide]; simp only [hm, ↓reduceIte]
     exact ⟨Or.inr trivial, trivial, by simpa [show (1#64 = 0#64) = False by decide] using hmul⟩
-  · have hm : ¬ za * zb < 0 := by
-      have := Int.mul_pos (a := za) (b := zb) (by omega) (by omega); omega
+  · have hm : ¬ za * zb < 0 := Int.not_lt.mpr (Int.le_of_lt
+      (Int.mul_pos (int_pos_of_ne_not_lt ha0 ha) (int_pos_of_ne_not_lt hb0 hb)))
     have hmul : ((za.natAbs * zb.natAbs : Nat) : Int) = za * zb := by
-      rw [hcast, show (za.natAbs : Int) = za by omega, show (zb.natAbs : Int) = zb by omega]
+      rw [hcast, Int.natAbs_of_nonneg (Int.not_lt.mp ha), Int.natAbs_of_nonneg (Int.not_lt.mp hb)]
     simp only [hm, ↓reduceIte, hmul]; exact ⟨Or.inl rfl, rfl, rfl⟩
 
 private theorem bi_oom_qneg_bit (za zb : Int) :
@@ -248,11 +336,9 @@ private theorem bi_oom_pack_join4 {Γ : Env}
     array64 st.scratchPtr aBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
     array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + outLen))) s4 ⋆ R,
-    hwf, hneg, by rw [htnToNat]; omega, by framecalc using hm4, ?_⟩
-  dsimp only
-  intro res st' m' hwf' hExt hscrEq hres hm'
-  rw [htnToNat, houtVal, hsign] at hres
-  let scr' := aBuf ++ bBuf ++ outBuf ++ s4
+    hwf, hneg, by rw [htnToNat, houtLen]; exact htnLe, fperm% hm4, ?_⟩
+  dsimp only; intro res st' m' hwf' hExt hscrEq hres hm'
+  rw [htnToNat, houtVal, hsign] at hres; let scr' := aBuf ++ bBuf ++ outBuf ++ s4
   have hscr'Len : scr'.length = st.scratch.length := by
     simp only [scr', List.length_append, haLen, hbLen, houtLen]; exact hs4Len
   let st'' : PoolState := { st' with scratch := scr' }
@@ -265,15 +351,11 @@ private theorem bi_oom_pack_join4 {Γ : Env}
     · exact Or.inl rfl
     · right; exact BigInt.Denotes.mono
         ⟨rfl, rfl, rfl, by simp only [st'', hscr'Len], Nat.le_refl _, rfl⟩ hd
-  wp_unfold
-  refine hQ res st'' m' hwf'' hExt'' hres'' ?_
-  unfold BiPool.At; unfold BiPool.LimbsAt at hm' ⊢
-  dsimp only [st'']
-  rw [hExt.2.1, hscr'Len]
+  fsteps_straight; refine hQ res st'' m' hwf'' hExt'' hres'' ?_
+  unfold BiPool.At; unfold BiPool.LimbsAt at hm' ⊢; dsimp only [st'']; rw [hExt.2.1, hscr'Len]
   have hjn := array64_join4 st.scratchPtr aBuf bBuf outBuf s4 na nb outLen haLen hbLen houtLen
-  have hsc_eq : st'.scratch.length = st.scratch.length := hExt.2.2.2.1
-  rw [hsc_eq, hExt.2.1] at hm'
-  rw [← hjn]; framecalc using hm'
+  have hsc_eq : st'.scratch.length = st.scratch.length := hExt.2.2.2.1; rw [hsc_eq, hExt.2.1] at hm'
+  rw [← hjn]; fperm hm'
 
 private theorem array64_split5_oom (a : BitVec 64) (xs : List (BitVec 64)) (k1 k2 k3 k4 : Nat)
     (hk : k1 + k2 + k3 + k4 ≤ xs.length) :
@@ -284,12 +366,11 @@ private theorem array64_split5_oom (a : BitVec 64) (xs : List (BitVec 64)) (k1 k
        array64 (a + BitVec.ofNat 64 (8 * (k1 + k2 + k3))) ((xs.drop (k1 + k2 + k3)).take k4) ⋆
        array64 (a + BitVec.ofNat 64 (8 * (k1 + k2 + k3 + k4)))
          (xs.drop (k1 + k2 + k3 + k4))) := by
-  rw [array64_split4 a xs k1 k2 k3 (by omega)]
-  have hk4 : k4 ≤ (xs.drop (k1 + k2 + k3)).length := by simp only [List.length_drop]; omega
+  rw [array64_split4 a xs k1 k2 k3 (Nat.le_trans (Nat.le_add_right _ k4) hk)]
+  have hk4 : k4 ≤ (xs.drop (k1 + k2 + k3)).length := by
+    rw [List.length_drop]; exact Nat.le_sub_of_add_le' hk
   rw [array64_split2 (a + BitVec.ofNat 64 (8 * (k1 + k2 + k3)))
-    (xs.drop (k1 + k2 + k3)) k4 hk4,
-    ptr_add_nat_bn, List.drop_drop,
-    show 8 * (k1 + k2 + k3) + 8 * k4 = 8 * (k1 + k2 + k3 + k4) by omega]
+    (xs.drop (k1 + k2 + k3)) k4 hk4, ptr_add_nat_bn, List.drop_drop, ← Nat.mul_add]
   simp only [← sep_assoc]
 
 private theorem array64_join5_oom (a : BitVec 64) (s1 s2 s3 s4 s5 : List (BitVec 64))
@@ -319,13 +400,11 @@ private theorem array64_split7_oom (a : BitVec 64) (xs : List (BitVec 64))
          ((xs.drop (k1 + k2 + k3 + k4 + k5)).take k6) ⋆
        array64 (a + BitVec.ofNat 64 (8 * (k1 + k2 + k3 + k4 + k5 + k6)))
          (xs.drop (k1 + k2 + k3 + k4 + k5 + k6))) := by
-  rw [array64_split6 a xs k1 k2 k3 k4 k5 (by omega)]
+  rw [array64_split6 a xs k1 k2 k3 k4 k5 (Nat.le_trans (Nat.le_add_right _ k6) hk)]
   have hk6 : k6 ≤ (xs.drop (k1 + k2 + k3 + k4 + k5)).length := by
-    simp only [List.length_drop]; omega
+    rw [List.length_drop]; exact Nat.le_sub_of_add_le' hk
   rw [array64_split2 (a + BitVec.ofNat 64 (8 * (k1 + k2 + k3 + k4 + k5)))
-    (xs.drop (k1 + k2 + k3 + k4 + k5)) k6 hk6,
-    ptr_add_nat_bn, List.drop_drop,
-    show 8 * (k1 + k2 + k3 + k4 + k5) + 8 * k6 = 8 * (k1 + k2 + k3 + k4 + k5 + k6) by omega]
+    (xs.drop (k1 + k2 + k3 + k4 + k5)) k6 hk6, ptr_add_nat_bn, List.drop_drop, ← Nat.mul_add]
   simp only [← sep_assoc]
 
 private theorem array64_join7_oom (a : BitVec 64) (s1 s2 s3 s4 s5 s6 s7 : List (BitVec 64))
@@ -354,40 +433,52 @@ private theorem bi_oom_trimLenLoop_eq (xs : List (BitVec 64)) (n : Nat) (hn : n 
   | zero =>
     rw [(trimLenLoop_eq_zero_iff xs n hn).mp htn]; rfl
   | succ k =>
-    have hpos : 0 < trimLenLoop xs n := by omega
-    have hlast := getLast_take_ne_zero xs n hpos hn
-    rw [htn] at hlast hle hval
-    have hlen : (xs.take (k + 1)).length = k + 1 := List.length_take_of_le (by omega)
+    have hpos : 0 < trimLenLoop xs n := htn ▸ Nat.succ_pos k
+    have hlast := getLast_take_ne_zero xs n hpos hn; rw [htn] at hlast hle hval
+    have hlen : (xs.take (k + 1)).length = k + 1 := List.length_take_of_le hle
     have hne : xs.take (k + 1) ≠ [] := by intro h; rw [h] at hlen; simp at hlen
     have hlb : 2 ^ (64 * k) ≤ limbsVal (xs.take (k + 1)) := by
       rw [list_getLast!_eq_getLast _ hne] at hlast
       simpa [hlen] using limbsVal_ge_pow_of_nonzero_last hne hlast
     have hub : limbsVal (xs.take (k + 1)) < 2 ^ (64 * (k + 1)) := limbsVal_take_lt_pow xs (k + 1)
     rw [← hval]
-    have hposv : 0 < limbsVal (xs.take (k + 1)) := Nat.lt_of_lt_of_le (Nat.two_pow_pos _) hlb
-    have hnev : limbsVal (xs.take (k + 1)) ≠ 0 := by omega
-    unfold limbLenNat; simp only [hnev, ↓reduceIte]
-    have h1 := (Nat.le_log2 hnev).mpr hlb
+    have hnev : limbsVal (xs.take (k + 1)) ≠ 0 :=
+      Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.two_pow_pos _) hlb)
+    unfold limbLenNat; simp only [hnev, ↓reduceIte]; have h1 := (Nat.le_log2 hnev).mpr hlb
     have h2 := (Nat.log2_lt hnev).mpr hub
-    omega
+    have hdiv : Nat.log2 (limbsVal (xs.take (k + 1))) / 64 = k :=
+      Nat.le_antisymm (Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (d_true rfl)).mpr
+        (Nat.mul_comm 64 _ ▸ h2)))
+        ((Nat.le_div_iff_mul_le (d_true rfl)).mpr (Nat.mul_comm 64 _ ▸ h1))
+    rw [hdiv]
 
 private theorem bi_oom_biLimbs_eq_two {z : Int} {lo hi : BitVec 64}
     (hhi : hi ≠ 0#64) (hmag : lo.toNat + 2 ^ 64 * hi.toNat = z.natAbs) :
     ¬ isInlineInt z ∧ biLimbs z = 2 := by
-  have hhiPos : 0 < hi.toNat := by
-    by_cases h0 : hi.toNat = 0
-    · exfalso; exact hhi (BitVec.eq_of_toNat_eq h0)
-    · omega
-  have hhiLt : hi.toNat < 2 ^ 64 := hi.isLt; have hloLt : lo.toNat < 2 ^ 64 := lo.isLt
-  have hge : 2 ^ 64 ≤ z.natAbs := by omega
+  have hhiPos : 1 ≤ hi.toNat := bv64_ne_zero_toNat_pos hhi
+  have hge : 2 ^ 64 ≤ z.natAbs := hmag ▸ Nat.le_trans
+    (Nat.le_mul_of_pos_right (2 ^ 64) hhiPos) (Nat.le_add_left _ _)
   have hlt : z.natAbs < 2 ^ 128 := by
-    have h1 : 2 ^ 64 * hi.toNat ≤ 2 ^ 64 * (2 ^ 64 - 1) := Nat.mul_le_mul_left _ (by omega)
-    have h2 : 2 ^ 64 * (2 ^ 64 - 1) + 2 ^ 64 = 2 ^ 128 := by decide
-    omega
-  refine ⟨by unfold isInlineInt; omega, ?_⟩
-  unfold biLimbs limbLenNat; have hnz : z.natAbs ≠ 0 := by omega
-  simp only [hnz, ↓reduceIte]
-  have := (Nat.le_log2 hnz).mpr hge; have := (Nat.log2_lt hnz).mpr hlt; omega
+    have h1 : 2 ^ 64 * hi.toNat ≤ 2 ^ 64 * (2 ^ 64 - 1) :=
+      Nat.mul_le_mul_left _ (Nat.le_sub_one_of_lt hi.isLt)
+    have h2 := Nat.add_lt_add_of_lt_of_le lo.isLt h1
+    rw [hmag, Nat.add_comm] at h2; exact Nat.lt_of_lt_of_eq h2 (d_true rfl)
+  refine ⟨fun hiInl => ?_, ?_⟩
+  · unfold isInlineInt at hiInl
+    have habs : (z.natAbs : Int) ≤ (2 ^ 62 : Int) := by
+      by_cases hz : 0 ≤ z
+      · rw [Int.natAbs_of_nonneg hz]; exact Int.le_of_lt hiInl.2
+      · rw [int_natAbs_of_neg (Int.not_le.mp hz)]
+        have := Int.neg_le_neg hiInl.1; rwa [Int.neg_neg] at this
+    exact Nat.not_lt.mpr hge (Nat.lt_of_le_of_lt (Int.ofNat_le.mp habs) (d_true rfl))
+  · unfold biLimbs limbLenNat
+    have hnz : z.natAbs ≠ 0 := Nat.ne_of_gt (Nat.lt_of_lt_of_le (d_true rfl) hge)
+    simp only [hnz, ↓reduceIte]
+    have h1 := (Nat.le_log2 hnz).mpr hge; have h2 := (Nat.log2_lt hnz).mpr hlt
+    have hdiv : Nat.log2 z.natAbs / 64 = 1 :=
+      Nat.le_antisymm (Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (d_true rfl)).mpr h2))
+        ((Nat.le_div_iff_mul_le (d_true rfl)).mpr h1)
+    rw [hdiv]
 
 private theorem bi_oom_mul_inline_2limb_denotes {st : PoolState} {rneg lo hi : BitVec 64} {z : Int}
     (hwf : st.Wf) (hfree : 3 ≤ st.limbs.length - st.len)
@@ -401,39 +492,50 @@ private theorem bi_oom_mul_inline_2limb_denotes {st : PoolState} {rneg lo hi : B
   let limbs' := ((st.limbs.set st.len (4#64 ||| rneg)).set (st.len + 1) lo).set (st.len + 2) hi
   let st' : PoolState := { st with len := st.len + 3, limbs := limbs' }
   have hL : limbs'.length = st.limbs.length := by simp only [limbs', List.length_set]
-  have hExt : st.Extends st' := ⟨rfl, rfl, hL, rfl, by dsimp [st']; omega, by
+  have hlen3 : st.len + 3 ≤ st.limbs.length := Nat.add_comm 3 _ ▸ Nat.add_le_of_le_sub hwf1 hfree
+  have hlen0Lt : st.len < st.limbs.length :=
+    Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (d_true rfl)) hlen3
+  have hlen1Lt : st.len + 1 < st.limbs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (d_true rfl) _) hlen3
+  have hlen2Lt : st.len + 2 < st.limbs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (d_true rfl) _) hlen3
+  have hExt : st.Extends st' := ⟨rfl, rfl, hL, rfl, Nat.le_add_right _ 3, by
     dsimp only [st', limbs']
-    rw [pool_set_extends_take (by omega), pool_set_extends_take (by omega),
-      pool_set_extends_take (by omega)]⟩
-  have ⟨hresEq, hresNe, hresEv, hresIdx⟩ := bv64_handle_of_idx (len := st.len) (by omega)
+    rw [pool_set_extends_take (Nat.le_add_right _ 2), pool_set_extends_take (Nat.le_succ _),
+      pool_set_extends_take (Nat.le_refl _)]⟩
+  have ⟨hresEq, hresNe, hresEv, hresIdx⟩ := bv64_handle_of_idx (len := st.len)
+    (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 3) hlen3) hwf2)
   have ⟨hni, hlim2⟩ := bi_oom_biLimbs_eq_two hhiNe hmulEq
-  have hg : limbs'[st.len]'(by rw [hL]; omega) = 4#64 ||| rneg := by
+  have hg : limbs'[st.len]'(hL ▸ hlen0Lt) = 4#64 ||| rneg := by
     simp only [limbs']
-    rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega), List.getElem_set_self]
-  have hg1 : limbs'[st.len + 1]'(by rw [hL]; omega) = lo := by
-    simp only [limbs']; rw [List.getElem_set_ne (by omega), List.getElem_set_self]
-  have hg2 : limbs'[st.len + 2]'(by rw [hL]; omega) = hi := by
-    simp only [limbs', List.getElem_set_self]
+    rw [List.getElem_set_ne (Nat.ne_of_gt (Nat.lt_add_of_pos_right (d_true rfl : 0 < 2))),
+      List.getElem_set_ne (Nat.ne_of_gt (Nat.lt_succ_self _)), List.getElem_set_self]
+  have hg1 : limbs'[st.len + 1]'(hL ▸ hlen1Lt) = lo := by
+    simp only [limbs']
+    rw [List.getElem_set_ne (Nat.ne_of_gt (Nat.add_lt_add_left (d_true rfl : 1 < 2) _)),
+      List.getElem_set_self]
+  have hg2 : limbs'[st.len + 2]'(hL ▸ hlen2Lt) = hi := by simp only [limbs', List.getElem_set_self]
   have hsl : (limbs'.drop (st.len + 1)).take 2 = [lo, hi] := by
     apply List.ext_getElem
-    · simp only [List.length_take, List.length_drop, hL, List.length_cons, List.length_nil]; omega
+    · rw [list_dt_len (by rw [hL, Nat.add_assoc]; exact hlen3)]; rfl
     · intro i h1 _; rw [List.getElem_take, List.getElem_drop]
       rcases i with _ | _ | i
       · exact hg1
       · simpa only [Nat.add_assoc, List.getElem_cons_succ, List.getElem_cons_zero] using hg2
-      · simp only [List.length_take, List.length_drop, hL] at h1; omega
+      · rw [list_dt_len (by rw [hL, Nat.add_assoc]; exact hlen3)] at h1
+        exact absurd h1 (Nat.not_lt.mpr (Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le i))))
   have h4 : (4#64 ||| rneg) = BitVec.ofNat 64 (4 + rneg.toNat) := by
     rcases hrBit with rfl | rfl <;> decide
-  refine ⟨⟨by dsimp [st']; rw [hL]; omega, by dsimp [st']; rw [hL]; omega, hwf3⟩, hExt, hresNe,
-    Or.inr ⟨hni, hresNe, hresEv, by dsimp only [st']; rw [hresIdx, hlim2]; omega,
-      by rw [hlim2]; omega, by rw [hlim2]; unfold biMaxLimbs; omega,
+  refine ⟨⟨hL.symm ▸ hlen3, hL.symm ▸ hwf2, hwf3⟩, hExt, hresNe,
+    Or.inr ⟨hni, hresNe, hresEv,
+      by dsimp only [st']; rw [hresIdx, hlim2, Nat.add_assoc]; exact Nat.le_refl _,
+      by rw [hlim2]; exact d_true rfl, by rw [hlim2]; exact d_true rfl,
       by rw [hresIdx]; exact hresEq, ?_, ?_, ?_⟩⟩
-  · dsimp only [st']; rw [hresIdx, hlim2, C0Grind.list_getD_eq_getElem (by rw [hL]; omega)]
+  · dsimp only [st']; rw [hresIdx, hlim2, list_getD_eq_getElem (hL ▸ hlen0Lt)]
     rw [hg, h4, hrSgn]; by_cases h : z < 0 <;> simp only [h, ↓reduceIte] <;> decide
   · dsimp only [st']; rw [hresIdx, hlim2, hsl, limbsVal, limbsVal, limbsVal,
       Nat.mul_zero, Nat.add_zero]; exact hmulEq
-  · dsimp only [st']; rw [hresIdx, hlim2, C0Grind.list_getD_eq_getElem (by rw [hL]; omega), hg2]
-    exact hhiNe
+  · dsimp only [st']; rw [hresIdx, hlim2, list_getD_eq_getElem (hL ▸ hlen2Lt), hg2]; exact hhiNe
 
 /-! ## 1. `bi_from_mag1_oom_wp`, `bi_pack_limbs_oom_wp`, `bi_from_i64_oom_wp`, `bi_neg_oom_wp` -/
 
@@ -447,67 +549,58 @@ theorem bi_from_mag1_oom_wp (Γ : Env) :
       fun res st' m' hwf' hExt _ hscr _ hden hm' =>
         hQ res st' m' hwf' hExt hscr (Or.inr hden) hm'⟩
   · dsimp only [Func.wp, bi_from_mag1, bi_from_mag1_body]
-    have hoom : Q (0#64, ()) m :=
-      hQ 0#64 st m hwf (PoolState.Extends.refl st) rfl (Or.inl rfl) hm
-    have hwf1 := hwf.1; have hwf2 := hwf.2.1
-    have hfr := bi_oom_pool_free_bv hwf
+    have hoom : Q (0#64, ()) m := hQ 0#64 st m hwf (PoolState.Extends.refl st) rfl (Or.inl rfl) hm
+    have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hfr := bi_oom_pool_free_bv hwf
     fbranch hmag0 hmagNz
     · have hz0 : (if neg = 0#64 then (mag.toNat : Int) else -(mag.toNat : Int)) = 0 := by
-        subst hmag0; split <;> rfl
-      wp_unfold; rw [hz0] at hQ
+        subst hmag0; by_cases h : neg = 0#64 <;> simp [h]
+      fsteps_straight; rw [hz0] at hQ
       exact hQ 1#64 st m hwf (PoolState.Extends.refl st) rfl
         (Or.inr (Or.inl ⟨isInlineInt_zero, encodeInline_zero⟩)) hm
     · refine wp_join0_same True ?_ ?_
-      · intro _ _; dsimp only [Blocks.get_here]
-        unfold BiPool.LimbsAt at hm
+      · intro _ _; dsimp only [Blocks.get_here]; unfold BiPool.LimbsAt at hm
         have hldL : loadVal m i64 (pool + 8#64) = some (BitVec.ofNat 64 st.len) :=
-          loadVal_cell64 (by framecalc using hm)
+          loadVal_cell64 (fperm% hm)
         have hldC : loadVal m i64 (pool + 16#64) = some (BitVec.ofNat 64 st.limbs.length) :=
-          loadVal_cell64 (by framecalc using hm)
-        wp_unfold
-        refine ⟨BitVec.ofNat 64 st.len, hldL, BitVec.ofNat 64 st.limbs.length, hldC, ?_⟩
+          loadVal_cell64 (fperm% hm)
+        fsteps_straight; refine wp_ld hldL ?_; fsteps_straight; refine wp_ld hldC ?_
         fbranch hlt2 hge2
         · exact hoom
-        · rw [hfr, show (2 : BitVec 64).toNat = 2 from rfl] at hge2
-          exact False.elim (hfree hge2)
+        · rw [hfr, show (2 : BitVec 64).toNat = 2 from rfl] at hge2; exact False.elim (hfree hge2)
       · intro J hJ
         fbranch hneg0 hnegNz
         · fbranch hlt hge
           · rw [show (4611686018427387904 : BitVec 64).toNat = 4611686018427387904 from rfl] at hlt
-            have hi : isInlineInt (mag.toNat : Int) := by unfold isInlineInt; omega
+            have hi : isInlineInt (mag.toNat : Int) :=
+              ⟨Int.le_trans (d_true rfl) (Int.natCast_nonneg _), Int.ofNat_lt.mpr hlt⟩
             have henc : (mag <<< 1#64) ||| 1#64 = encodeInline (mag.toNat : Int) := by
               rw [encodeInline_of_nonneg hlt, show BitVec.ofNat 64 mag.toNat = mag from by simp]
-            wp_unfold; change Q ((mag <<< 1#64) ||| 1#64, ()) m
-            rw [henc]
+            fsteps_straight; change Q ((mag <<< 1#64) ||| 1#64, ()) m; rw [henc]
             rw [show (if neg = 0#64 then (mag.toNat : Int) else -(mag.toNat : Int)) =
               (mag.toNat : Int) by simp [hneg0]] at hQ
             exact hQ (encodeInline (mag.toNat : Int)) st m hwf (PoolState.Extends.refl st) rfl
               (Or.inr (Or.inl ⟨hi, rfl⟩)) hm
-          · wp_unfold; exact hJ trivial
-        · have hneg1 : neg = 1#64 := by
-            rcases hneg with rfl | rfl
-            · exact absurd rfl hnegNz
-            · rfl
+          · fsteps_straight; exact hJ trivial
+        · have hneg1 : neg = 1#64 := hneg.resolve_left hnegNz
           fbranch hle hgt
           · rw [show (4611686018427387904 : BitVec 64).toNat = 4611686018427387904 from rfl] at hle
             have hpos : 0 < mag.toNat := bv64_ne_zero_toNat_pos hmagNz
-            have hi : isInlineInt (-(mag.toNat : Int)) := by unfold isInlineInt; omega
+            have hi : isInlineInt (-(mag.toNat : Int)) :=
+              ⟨Int.neg_le_neg (Int.ofNat_le.mpr hle),
+                Int.lt_of_le_of_lt (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) (d_true rfl)⟩
             have henc : ((0#64 - mag) <<< 1#64) ||| 1#64 = encodeInline (-(mag.toNat : Int)) := by
               rw [encodeInline_of_neg hpos hle, show BitVec.ofNat 64 mag.toNat = mag from by simp]
-            wp_unfold; change Q (((0#64 - mag) <<< 1#64) ||| 1#64, ()) m
-            rw [henc]
+            fsteps_straight; change Q (((0#64 - mag) <<< 1#64) ||| 1#64, ()) m; rw [henc]
             have hz : (if neg = 0#64 then (mag.toNat : Int) else -(mag.toNat : Int)) =
                 -(mag.toNat : Int) := by simp [hneg1]
             rw [hz] at hQ
             exact hQ (encodeInline (-(mag.toNat : Int))) st m hwf (PoolState.Extends.refl st) rfl
               (Or.inr (Or.inl ⟨hi, rfl⟩)) hm
-          · wp_unfold; exact hJ trivial
+          · fsteps_straight; exact hJ trivial
 
-theorem bi_pack_limbs_oom_wp (Γ : Env)
-    (hTrim : Γ.Has "bn_trim" bnTrimSpec)
+theorem bi_pack_limbs_oom_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
-    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
-    (hCopy : Γ.Has "bn_copy" bnCopySpec) :
+    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec) :
     ∀ xs m Q X, biPackLimbsOomSpec xs m Q X → Func.wp Γ bi_pack_limbs.body xs m Q X := by
   rintro ⟨pool, neg, src, n, ⟨⟩⟩ m Q X ⟨st, srcXs, R, hwf, hneg, hnLe, hm, hQ⟩
   let v := limbsVal (srcXs.take n.toNat)
@@ -529,127 +622,118 @@ theorem bi_pack_limbs_oom_wp (Γ : Env)
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htnLt64]
     dsimp only [Func.wp, bi_pack_limbs, bi_pack_limbs_body]
     refine wp_call_spec hTrim ?_; dsimp only [vals, Arg.val]
-    refine ⟨srcXs, BiPool.LimbsAt pool st ⋆ R, hnLe, by framecalc using hm, ?_⟩
-    rw [htnEq]
-    fbranch hbz0 hbzNe0
+    refine ⟨srcXs, BiPool.LimbsAt pool st ⋆ R, hnLe, fperm% hm, ?_⟩
+    rw [htnEq]; fbranch hbz0 hbzNe0
     · have h0 : biLimbs z = 0 := by have := congrArg BitVec.toNat hbz0; rwa [htnToNat] at this
       have hv0 : v = 0 := (trimLenLoop_eq_zero_iff srcXs n.toNat hnLe).mp (by rw [htnEq, h0])
       have hz0 : z = 0 := by
         rcases hneg with rfl | rfl <;>
           simp only [z, hv0, ↓reduceIte, Int.natCast_zero, Int.neg_zero,
             show ¬ (1#64 : BitVec 64) = 0#64 by decide]
-      wp_unfold; rw [show limbsVal (srcXs.take n.toNat) = 0 from hv0] at hQ
+      fsteps_straight; rw [show limbsVal (srcXs.take n.toNat) = 0 from hv0] at hQ
       simp only [Int.natCast_zero, Int.neg_zero, ite_self] at hQ
       exact hQ 1#64 st m hwf (PoolState.Extends.refl st) rfl
         (Or.inr (Or.inl ⟨isInlineInt_zero, encodeInline_zero⟩)) hm
     · fbranch hbz1 hbzNe1
       · have h1 : biLimbs z = 1 := by have := congrArg BitVec.toNat hbz1; rwa [htnToNat] at this
-        have hsrcPos : 0 < srcXs.length := by omega
+        have hsrcPos : 0 < srcXs.length :=
+          Nat.lt_of_lt_of_le (h1 ▸ Nat.zero_lt_one) (Nat.le_trans htnLeN hnLe)
         have hvEq : v = (srcXs[0]'hsrcPos).toNat := by
-          have htv := limbsVal_trimLenLoop srcXs n.toNat hnLe
-          rw [htnEq, h1] at htv
+          have htv := limbsVal_trimLenLoop srcXs n.toNat hnLe; rw [htnEq, h1] at htv
           rcases srcXs with _ | ⟨x0, rest⟩
           · simp at hsrcPos
           · simp only [List.take_succ_cons, List.take_zero, limbsVal_singleton] at htv
             exact htv.symm
         have hld0 : loadVal m i64 (src + (0 : BitVec 64) * 8) = some (srcXs[0]'hsrcPos) := by
-          have h := loadVal_array64 (i := 0) hsrcPos (by framecalc using hm :
-            (array64 src srcXs ⋆ (BiPool.LimbsAt pool st ⋆ R)) m)
+          have h := loadVal_array64 (i := 0) hsrcPos (fperm% hm : (array64 src srcXs ⋆ _) m)
           simpa [show (0 : BitVec 64) * 8 = 0#64 from rfl] using h
-        wp_unfold; refine ⟨srcXs[0]'hsrcPos, hld0, ?_⟩
+        fsteps_straight; refine wp_ld hld0 ?_
         refine wp_call_spec hMag1Oom ?_; dsimp only [vals, Arg.val]
-        refine ⟨st, array64 src srcXs ⋆ R, hwf, hneg, by framecalc using hm, ?_⟩
-        dsimp only; intro res st' m' hwf' hExt hscr hres hm'; wp_unfold
-        rw [← hvEq] at hres
-        exact hQ res st' m' hwf' hExt hscr hres (by framecalc using hm')
+        refine ⟨st, array64 src srcXs ⋆ R, hwf, hneg, fperm% hm, ?_⟩
+        dsimp only; intro res st' m' hwf' hExt hscr hres hm'; fsteps_straight
+        rw [← hvEq] at hres; exact hQ res st' m' hwf' hExt hscr hres (fperm% hm')
       · have hldL : loadVal m i64 (pool + 8#64) = some (BitVec.ofNat 64 st.len) := by
-          unfold BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
+          unfold BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
         have hldC : loadVal m i64 (pool + 16#64) = some (BitVec.ofNat 64 st.limbs.length) := by
-          unfold BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
+          unfold BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
         have hfr := bi_oom_pool_free_bv hwf
         have hoom : Q (0#64, ()) m :=
           hQ 0#64 st m hwf (PoolState.Extends.refl st) rfl (Or.inl rfl) hm
-        wp_unfold; refine ⟨BitVec.ofNat 64 st.len, hldL, ?_⟩
+        fsteps_straight; refine wp_ld hldL ?_
         fbranch hgeMax hltMax
         · exact hoom
         · have hltM : biLimbs z < biMaxLimbs := by
             unfold biMaxLimbs; rw [htnToNat] at hltMax; simpa using hltMax
           have hnotFree : ¬ biLimbs z + 1 ≤ st.freeLimbs := fun hf => hok ⟨hltM, hf⟩
-          refine ⟨BitVec.ofNat 64 st.limbs.length, hldC, ?_⟩
+          fsteps_straight; refine wp_ld hldC ?_
           fbranch hltNeed hgeNeed
           · exact hoom
           · exfalso
             have hneed : (BitVec.ofNat 64 (biLimbs z) + 1#64).toNat = biLimbs z + 1 := by
-              unfold biMaxLimbs at hltM; c0_grind
-            rw [show (1 : BitVec 64) = 1#64 from rfl, hfr, hneed] at hgeNeed
-            exact hnotFree hgeNeed
+              rw [← BitVec.ofNat_add, bv64_ofNat_tn (Nat.lt_trans (Nat.add_lt_add_right hltM 1)
+                (d_true rfl))]
+            rw [show (1 : BitVec 64) = 1#64 from rfl, hfr, hneed] at hgeNeed; exact hnotFree hgeNeed
 
-theorem bi_from_i64_oom_wp (Γ : Env)
-    (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
+theorem bi_from_i64_oom_wp (Γ : Env) (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
     (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec) :
     ∀ xs m Q X, biFromI64OomSpec xs m Q X → Func.wp Γ bi_from_i64.body xs m Q X := by
   rintro ⟨pool, x, ⟨⟩⟩ m Q X ⟨st, R, hwf, hm, hQ⟩
   by_cases hfree : 2 ≤ st.freeLimbs
   · exact bi_from_i64_wp Γ hMag1 _ m Q X ⟨st, R, hwf, hfree, hm,
       fun res st' m' hwf' hExt _ _ hden hm' => hQ res st' m' hwf' hExt (Or.inr hden) hm'⟩
-  · unfold Func.wp bi_from_i64 bi_from_i64_body
-    wp_unfold; constructor
-    · intro hlt
-      have h1 : (x + 0x4000000000000000#64).toNat < (0x8000000000000000#64).toNat :=
-        of_decide_eq_true hlt
-      have hi : isInlineInt x.toInt := (bv64_inline_check x).mp h1
+  · dsimp only [Func.wp, bi_from_i64, bi_from_i64_body]
+    fbranch h1 hge
+    · have hi : isInlineInt x.toInt := (bv64_inline_check x).mp h1
       have henc := bv64_ofNat_lt_2_62_encode hi
-      change Q ((x <<< 1#64) ||| 1#64, ()) m; rw [henc]
+      fsteps_straight; change Q ((x <<< 1#64) ||| 1#64, ()) m; rw [henc]
       exact hQ (encodeInline x.toInt) st m hwf (PoolState.Extends.refl st)
         (Or.inr (Or.inl ⟨hi, rfl⟩)) hm
-    · intro _
-      refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = x.toInt.natAbs) ?_ ?_
-      · rintro _ ⟨mv, ⟨⟩⟩ m1 ⟨rfl, hmv⟩
-        dsimp only [Blocks.get_here]
+    · refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = x.toInt.natAbs) ?_ ?_
+      · rintro _ ⟨mv, ⟨⟩⟩ m1 ⟨rfl, hmv⟩; dsimp only [Blocks.get_here]
         have ⟨hshr, _⟩ := bv64_sign_mag x
-        have hneg : x >>> 63#64 = 0#64 ∨ x >>> 63#64 = 1#64 := by rw [hshr]; split <;> simp
+        have hneg : x >>> 63#64 = 0#64 ∨ x >>> 63#64 = 1#64 := hshr ▸ ite_bv01 _
         refine wp_call_spec hMag1Oom ?_; dsimp only [vals, Arg.val]
         unfold BiPool.At at hm
-        refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, hneg, by framecalc using hm, ?_⟩
-        dsimp only; intro res st' m' hwf' hExt hscr hres hm'; wp_unfold
+        refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, hneg, fperm% hm, ?_⟩
+        dsimp only; intro res st' m' hwf' hExt hscr hres hm'; fsteps_straight
         have hzEq : (if x >>> 63#64 = 0#64 then (mv.toNat : Int) else -(mv.toNat : Int)) =
             x.toInt := by
           rw [hshr, hmv]
           by_cases h : x.toInt < 0
-          · simp only [h, ↓reduceIte, show (1#64 = 0#64) = False from by decide]; omega
-          · simp only [h, ↓reduceIte]; omega
-        rw [show x >>> (63 : Nat) = x >>> 63#64 from rfl, hzEq] at hres
-        refine hQ res st' m' hwf' hExt hres ?_
-        unfold BiPool.At; rw [hExt.2.1, hscr]; framecalc using hm'
-      · intro J hJ; wp_unfold; have ⟨hshr, hmag⟩ := bv64_sign_mag x
-        constructor
-        · intro hne
-          have hneg : x.toInt < 0 := by
+          · simp only [h, ↓reduceIte, show (1#64 = 0#64) = False from d_true rfl]
+            rw [int_natAbs_of_neg h, Int.neg_neg]
+          · simp only [h, ↓reduceIte, Int.natAbs_of_nonneg (Int.not_lt.mp h)]
+        change res = 0#64 ∨ BigInt.Denotes st' res
+          (if x >>> 63#64 = 0#64 then (mv.toNat : Int) else -(mv.toNat : Int)) at hres
+        rw [hzEq] at hres; refine hQ res st' m' hwf' hExt hres ?_
+        unfold BiPool.At; rw [hExt.2.1, hscr]; fperm hm'
+      · intro J hJ; have ⟨hshr, hmag⟩ := bv64_sign_mag x
+        fbranch hne h0
+        · have hneg : x.toInt < 0 := by
             by_cases h : x.toInt < 0
             · exact h
-            · rw [show x >>> 63 = x >>> 63#64 from rfl, hshr] at hne
+            · dsimp only [lift2, Arg.val] at hne
+              rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 by decide,
+                show x >>> 63 = x >>> 63#64 from rfl, hshr] at hne
               simp only [h, ↓reduceIte] at hne; exact absurd rfl hne
-          exact hJ _ _ ⟨rfl, by
+          fsteps_straight; exact hJ _ _ ⟨rfl, by
             change (0#64 - x).toNat = _; simpa only [hneg, ↓reduceIte] using hmag⟩
-        · intro h0
-          have hnn : ¬ x.toInt < 0 := fun h => by
-            rw [show x >>> 63 = x >>> 63#64 from rfl, hshr] at h0
+        · have hnn : ¬ x.toInt < 0 := fun h => by
+            dsimp only [lift2, Arg.val] at h0
+            rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 by decide,
+              show x >>> 63 = x >>> 63#64 from rfl, hshr] at h0
             simp only [h, ↓reduceIte] at h0; exact absurd h0 (by decide)
-          exact hJ _ _ ⟨rfl, by simpa only [hnn, ↓reduceIte] using hmag⟩
+          fsteps_straight; exact hJ _ _ ⟨rfl, by simpa only [hnn, ↓reduceIte] using hmag⟩
 
-theorem bi_neg_oom_wp (Γ : Env)
-    (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
-    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
-    (hCopy : Γ.Has "bn_copy" bnCopySpec) :
+theorem bi_neg_oom_wp (Γ : Env) (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec)
+    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec) :
     ∀ xs m Q X, biNegOomSpec xs m Q X → Func.wp Γ bi_neg.body xs m Q X := by
   rintro ⟨pool, a, ⟨⟩⟩ m Q X ⟨st, za, R, hwf, hden, hm, hQ⟩
   by_cases hfree : biLimbs za + 1 ≤ st.freeLimbs
   · exact bi_neg_wp Γ hMag1 hCopy _ m Q X ⟨st, za, R, hwf, hden, hfree, hm,
       fun res st' m' hwf' hExt _ _ hden' hm' => hQ res st' m' hwf' hExt (Or.inr hden') hm'⟩
-  · have hwf1 := hwf.1; have hwf2 := hwf.2.1
-    have hfr := bi_oom_pool_free_bv hwf
-    have hoom : Q (0#64, ()) m :=
-      hQ 0#64 st m hwf (PoolState.Extends.refl st) (Or.inl rfl) hm
+  · have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hfr := bi_oom_pool_free_bv hwf
+    have hoom : Q (0#64, ()) m := hQ 0#64 st m hwf (PoolState.Extends.refl st) (Or.inl rfl) hm
     dsimp only [Func.wp, bi_neg, bi_neg_body]
     fbranch haOdd haEv
     · have hi : isInlineInt za := (BigInt.Denotes.inline_iff hden).mp haOdd
@@ -658,121 +742,127 @@ theorem bi_neg_oom_wp (Γ : Env)
         · have hzaMin : za = -4611686018427387904 := by
             have h1 : encodeInline za = encodeInline (-4611686018427387904) := by
               rw [encodeInline_min]; exact hmin
-            exact encodeInline_inj hi (by unfold isInlineInt; omega) h1
+            exact encodeInline_inj hi ⟨Int.le_refl _, d_true rfl⟩ h1
           refine wp_call_spec hMag1Oom ?_; dsimp only [vals, Arg.val]
           unfold BiPool.At at hm
-          refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl,
-            by framecalc using hm, ?_⟩
-          dsimp only; intro res st' m' hwf' hExt hscr hres hm'; wp_unfold
+          refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl, fperm% hm, ?_⟩
+          dsimp only; intro res st' m' hwf' hExt hscr hres hm'; fsteps_straight
           have hzEq : (if (0#64 : BitVec 64) = 0#64 then
               ((4611686018427387904 : BitVec 64).toNat : Int)
               else -((4611686018427387904 : BitVec 64).toNat : Int)) = -za := by
-            simp only [hzaMin,
-              show (4611686018427387904 : BitVec 64).toNat = 4611686018427387904 from by decide,
-              ↓reduceIte]; omega
+            rw [hzaMin]; rfl
           rw [show (0 : BitVec 64) = 0#64 from rfl, hzEq] at hres
           refine hQ res st' m' hwf' hExt hres ?_
-          unfold BiPool.At; rw [hExt.2.1, hscr]; framecalc using hm'
+          unfold BiPool.At; rw [hExt.2.1, hscr]; fperm hm'
         · have hneMin : za ≠ -4611686018427387904 := fun h =>
             hnotMin (by rw [h]; exact encodeInline_min)
-          have hniNeg : isInlineInt (-za) := by unfold isInlineInt at hi ⊢; omega
-          wp_unfold; change Q (2#64 - encodeInline za, ()) m
-          rw [encodeInline_neg hi hneMin]
+          have hniNeg : isInlineInt (-za) := by
+            unfold isInlineInt at hi ⊢
+            refine ⟨Int.le_trans (d_true rfl) (Int.neg_le_neg (Int.le_of_lt hi.2)), ?_⟩
+            have hlt : -4611686018427387904 < za := Decidable.byContradiction fun h =>
+              hneMin (Int.le_antisymm (Int.not_lt.mp h) hi.1)
+            have := Int.neg_lt_neg hlt; rwa [Int.neg_neg] at this
+          fsteps_straight; change Q (2#64 - encodeInline za, ()) m; rw [encodeInline_neg hi hneMin]
           exact hQ (encodeInline (-za)) st m hwf (PoolState.Extends.refl st)
             (Or.inr (Or.inl ⟨hniNeg, rfl⟩)) hm
       · exact absurd hi hni
     · rcases hden with ⟨hi, rfl⟩ | ⟨hni, _, _, hlen, hn1, hnm, hbv, hhdr, hval, _⟩
       · rw [show (1 : BitVec 64) = 1#64 from rfl, encodeInline_and1] at haEv
-        exact absurd haEv (by decide)
-      · let idx := (a >>> (1 : Nat)).toNat - 1
-        let n := biLimbs za
-        have ⟨hidxBv, hidxTN⟩ := bv64_idx_of_handle (idx := idx) (by omega) hbv
-        have ⟨hdecSgn, hdecLen⟩ := bv64_hdr_decode (neg := if za < 0 then 1 else 0) hnm
-          (by split <;> decide)
+        exact absurd haEv (d_true rfl)
+      · let idx := (a >>> (1 : Nat)).toNat - 1; let n := biLimbs za
+        have hlenL : idx + 1 + n ≤ st.limbs.length := Nat.le_trans hlen hwf1
+        have hidx1Lt : idx + 1 < 2 ^ 58 :=
+          Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ n) hlenL) hwf2
+        have ⟨hidxBv, hidxTN⟩ := bv64_idx_of_handle (idx := idx) (Nat.lt_of_succ_lt hidx1Lt) hbv
+        have ⟨hdecSgn, hdecLen⟩ :=
+          bv64_hdr_decode (neg := if za < 0 then 1 else 0) hnm (ite_nat01 _)
         have hm0 := hm; unfold BiPool.At BiPool.LimbsAt at hm
-        have hldPtr : loadVal m i64 pool = some st.limbsPtr :=
-          loadVal_cell64 (by framecalc using hm)
-        have hidxLt : idx < st.limbs.length := by dsimp only [idx, n] at *; omega
+        have hldPtr : loadVal m i64 pool = some st.limbsPtr := loadVal_cell64 (fperm% hm)
+        have hidxLt : idx < st.limbs.length :=
+          Nat.lt_of_lt_of_le (Nat.lt_succ_self idx) (Nat.le_trans (Nat.le_add_right _ n) hlenL)
         have hldHdr : loadVal m i64 (st.limbsPtr + ((a >>> 1#64) - 1#64) * 8#64) =
             some (BitVec.ofNat 64 (2 * n + if za < 0 then 1 else 0)) := by
           rw [show (a >>> 1#64) = (a >>> (1 : Nat)) from rfl, hidxBv,
-            bv64_ptr_mul8 st.limbsPtr (by omega)]
-          have h := loadVal_array64 (i := idx) hidxLt
-            (by framecalc using hm : (array64 st.limbsPtr st.limbs ⋆ _) m)
-          rwa [← C0Grind.list_getD_eq_getElem hidxLt (d := 0#64), hhdr] at h
+            bv64_ptr_mul8 st.limbsPtr (Nat.lt_of_le_of_lt (Nat.le_succ idx) hidx1Lt)]
+          have h :=
+            loadVal_array64 (i := idx) hidxLt (fperm% hm : (array64 st.limbsPtr st.limbs ⋆ _) m)
+          rwa [← list_getD_eq_getElem hidxLt (d := 0#64), hhdr] at h
         have hldL : loadVal m i64 (pool + 8#64) = some (BitVec.ofNat 64 st.len) :=
-          loadVal_cell64 (by framecalc using hm)
+          loadVal_cell64 (fperm% hm)
         have hldC : loadVal m i64 (pool + 16#64) = some (BitVec.ofNat 64 st.limbs.length) :=
-          loadVal_cell64 (by framecalc using hm)
-        wp_unfold; refine ⟨st.limbsPtr, hldPtr, _, hldHdr, ?_⟩
+          loadVal_cell64 (fperm% hm)
+        fsteps_straight; refine wp_ld hldPtr ?_; fsteps_straight; refine wp_ld hldHdr ?_
         refine wp_join0_same True ?_ ?_
-        · intro _ _; dsimp only [Blocks.get_here]; wp_unfold
-          refine ⟨BitVec.ofNat 64 st.len, hldL, BitVec.ofNat 64 st.limbs.length, hldC, ?_⟩
+        · intro _ _; dsimp only [Blocks.get_here]
+          fsteps_straight; refine wp_ld hldL ?_; fsteps_straight; refine wp_ld hldC ?_
           fbranch hltNeed hgeNeed
           · exact hoom
           · exfalso
             have hneed :
                 ((BitVec.ofNat 64 (2 * n + if za < 0 then 1 else 0) >>> (1 : Nat)) + 1).toNat =
                 n + 1 := by
-              rw [hdecLen]; unfold biMaxLimbs at hnm; c0_grind
-            rw [hfr, hneed] at hgeNeed; exact hfree hgeNeed
+              rw [hdecLen, show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ← BitVec.ofNat_add,
+                bv64_ofNat_tn (Nat.lt_trans (Nat.add_lt_add_right hnm 1) (d_true rfl))]
+            dsimp only [lift2, Arg.val] at hgeNeed
+            rw [show (BitVec.toNat (1 : BitVec 64) % 64) = 1 by decide, hfr, hneed] at hgeNeed
+            exact hfree hgeNeed
         · intro J hJ
           fbranch hnEq1 hnNe1
           · fbranch hnn1 hneg1
-            · have hb1 : idx + 1 < st.limbs.length := by omega
+            · have hb1 : idx + 1 < st.limbs.length :=
+                Nat.lt_of_lt_of_le (Nat.add_lt_add_left hn1 (idx + 1)) hlenL
               have hld1 : loadVal m i64 (st.limbsPtr + (((a >>> 1#64) - 1#64) + 1#64) * 8#64) =
                   some (st.limbs[idx + 1]'hb1) := by
                 rw [show (a >>> 1#64) = (a >>> (1 : Nat)) from rfl, hidxBv,
                   show (BitVec.ofNat 64 idx + 1#64) * 8#64 = BitVec.ofNat 64 (8 * (idx + 1)) by
-                    apply BitVec.eq_of_toNat_eq; c0_grind]
-                exact loadVal_array64 hb1 (by framecalc using hm)
-              wp_unfold; refine ⟨st.limbs[idx + 1]'hb1, hld1, ?_⟩
+                    rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+                      show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+                      ← BitVec.ofNat_add, ← BitVec.ofNat_mul, Nat.mul_comm]]
+                exact loadVal_array64 hb1 (fperm% hm)
+              fsteps_straight; refine wp_ld hld1 ?_
               fbranch hlimB hlimNe
               · have hn1' : n = 1 := by
-                  rw [hdecLen] at hnEq1
-                  have := congrArg BitVec.toNat hnEq1
-                  unfold biMaxLimbs at hnm
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
-                  exact this
+                  dsimp only [lift2, Arg.val] at hnEq1
+                  rw [show (BitVec.toNat (1 : BitVec 64) % 64) = 1 by decide, hdecLen] at hnEq1
+                  have := congrArg BitVec.toNat hnEq1; rwa [bv64_biMax_tn hnm] at this
                 have hzaNn : ¬ za < 0 := fun hlt => by
                   rw [show (1 : BitVec 64) = 1#64 from rfl] at hnn1
                   change (BitVec.ofNat 64 (2 * biLimbs za + if za < 0 then 1 else 0) &&& 1#64) ^^^
                     1#64 = 1#64 at hnn1
                   rw [hdecSgn] at hnn1; simp only [hlt, ↓reduceIte] at hnn1
-                  exact absurd hnn1 (by decide)
+                  exact absurd hnn1 (d_true rfl)
                 have hsl1 : (st.limbs.drop (idx + 1)).take 1 = [st.limbs[idx + 1]'hb1] := by
                   rw [List.drop_eq_getElem_cons hb1, List.take_succ_cons, List.take_zero]
                 change limbsVal ((st.limbs.drop (idx + 1)).take n) = za.natAbs at hval
                 rw [hn1', hsl1, limbsVal_singleton, hlimB] at hval
                 have hzaEq : za = 4611686018427387904 := by
-                  rw [show (4611686018427387904 : BitVec 64).toNat = 4611686018427387904 by
-                    decide] at hval
-                  omega
-                have hminInl : isInlineInt (-za) := by unfold isInlineInt; omega
+                  rw [show (4611686018427387904 : BitVec 64).toNat = 4611686018427387904
+                    from rfl] at hval
+                  have hI : (za.natAbs : Int) = 4611686018427387904 := congrArg Int.ofNat hval.symm
+                  rwa [Int.natAbs_of_nonneg (Int.not_lt.mp hzaNn)] at hI
+                have hminInl : isInlineInt (-za) := by
+                  rw [hzaEq]; exact ⟨Int.le_refl _, d_true rfl⟩
                 change Q (0x8000000000000001#64, ()) m
-                rw [← encodeInline_min, show (-4611686018427387904 : Int) = -za by omega]
+                rw [← encodeInline_min, show (-4611686018427387904 : Int) = -za by rw [hzaEq]]
                 exact hQ (encodeInline (-za)) st m hwf (PoolState.Extends.refl st)
                   (Or.inr (Or.inl ⟨hminInl, rfl⟩)) hm0
-              · exact hJ trivial
-            · wp_unfold; exact hJ trivial
-          · wp_unfold; exact hJ trivial
+              · fsteps_straight; exact hJ trivial
+            · fsteps_straight; exact hJ trivial
+          · fsteps_straight; exact hJ trivial
 
 /-! ## 2. `bi_add_core_oom_wp`, `bi_add_oom_wp`, `bi_sub_oom_wp`, `bi_mul_oom_wp` -/
 
-theorem bi_add_core_oom_wp (Γ : Env)
-    (hNegOom : Γ.Has "bi_neg" biNegOomSpec)
-    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
-    (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hAdd : Γ.Has "bn_add" bnAddSpec)
-    (hCmp : Γ.Has "bn_cmp" bnCmpSpec)
-    (hSub : Γ.Has "bn_sub" bnSubSpec)
-    (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
+theorem bi_add_core_oom_wp (Γ : Env) (hNegOom : Γ.Has "bi_neg" biNegOomSpec)
+    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec) (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
+    (hAdd : Γ.Has "bn_add" bnAddSpec) (hCmp : Γ.Has "bn_cmp" bnCmpSpec)
+    (hSub : Γ.Has "bn_sub" bnSubSpec) (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
     ∀ xs m Q X, biAddCoreOomSpec xs m Q X → Func.wp Γ bi_add_core.body xs m Q X := by
   rintro ⟨pool, a, b, flipB, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hflip, hda, hdb, hm, hQ⟩
   let na := biLimbs za; let nb := biLimbs zb; let maxn := max na nb
   let zb' : Int := if flipB = 0#64 then zb else -zb
   let resZ : Int := if flipB = 0#64 then za + zb else za - zb
-  have hresZEq : resZ = za + zb' := by rcases hflip with rfl | rfl <;> simp [resZ, zb'] <;> omega
+  have hresZEq : resZ = za + zb' := by
+    rcases hflip with rfl | rfl <;> simp [resZ, zb', Int.sub_eq_add_neg]
   have hzb'Abs : zb'.natAbs = zb.natAbs := by rcases hflip with rfl | rfl <;> simp [zb']
   have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hwf3 := hwf.2.2
   have hnaMax : na < biMaxLimbs := BigInt.Denotes.biLimbs_lt_max hda
@@ -790,30 +880,26 @@ theorem bi_add_core_oom_wp (Γ : Env)
         · rfl
       refine wp_call_spec hNegOom ?_; dsimp only [vals, Arg.val]
       refine ⟨st, zb, R, hwf, hdb, hm, ?_⟩
-      dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
+      dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
       have hz : (if flipB = 0#64 then za + zb else za - zb) = -zb := by simp [hfl1, ha0]
       rw [hz] at hQ; exact hJ _ _ (hQ res st' m' hwf' hExt hres hm')
-    · wp_unfold
+    · fsteps_straight
       have hz : (if flipB = 0#64 then za + zb else za - zb) = zb := by simp [hfl0, ha0]
-      rw [hz] at hQ
-      exact hJ _ _ (hQ b st m hwf (PoolState.Extends.refl st) (Or.inr hdb) hm)
+      rw [hz] at hQ; exact hJ _ _ (hQ b st m hwf (PoolState.Extends.refl st) (Or.inr hdb) hm)
   · fbranch hb1 hbNe1
-    · have hb0 : zb = 0 := (BigInt.Denotes.eq_one_iff hdb).mp hb1
-      wp_unfold
+    · have hb0 : zb = 0 := (BigInt.Denotes.eq_one_iff hdb).mp hb1; fsteps_straight
       have hz : (if flipB = 0#64 then za + zb else za - zb) = za := by
         rcases hflip with rfl | rfl <;> simp [hb0]
-      rw [hz] at hQ
-      exact hQ a st m hwf (PoolState.Extends.refl st) (Or.inr hda) hm
+      rw [hz] at hQ; exact hQ a st m hwf (PoolState.Extends.refl st) (Or.inr hda) hm
     · have haNe0 : za ≠ 0 := fun h => haNe1 ((BigInt.Denotes.eq_one_iff hda).mpr h)
       have hbNe0 : zb ≠ 0 := fun h => hbNe1 ((BigInt.Denotes.eq_one_iff hdb).mpr h)
       refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
       refine ⟨st, za, R, hwf, hda, hm, ?_⟩
       refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
       refine ⟨st, zb, R, hwf, hdb, hm, ?_⟩
-      have hnaToNat : (BitVec.ofNat 64 na).toNat = na := by
-        unfold biMaxLimbs at hnaMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := by
-        unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      have hnaToNat : (BitVec.ofNat 64 na).toNat = na := bv64_biMax_tn hnaMax
+      have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := bv64_biMax_tn hnbMax
+      have hmaxLtMax : maxn < biMaxLimbs := Nat.max_lt.mpr ⟨hnaMax, hnbMax⟩
       fbranch hnaGtM hnaLeM
       · exact hoom
       fbranch hnbGtM hnbLeM
@@ -821,85 +907,73 @@ theorem bi_add_core_oom_wp (Γ : Env)
       fjoin_vars (inv := fun mx m1 => m = m1 ∧ mx = BitVec.ofNat 64 maxn)
       · rintro ⟨rfl, rfl⟩
         have hldScrC : loadVal m i64 (pool + 32#64) = some (BitVec.ofNat 64 st.scratch.length) := by
-          unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
+          unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+        have hneedLt64 : na + nb + maxn + 1 < 2 ^ 64 := Nat.lt_trans (Nat.add_lt_add_right
+          (Nat.add_lt_add (Nat.add_lt_add hnaMax hnbMax) hmaxLtMax) 1) (d_true rfl)
         have hneedBv :
             (BitVec.ofNat 64 na + BitVec.ofNat 64 nb + BitVec.ofNat 64 maxn + 1#64).toNat =
-            na + nb + maxn + 1 := by unfold biMaxLimbs at hnaMax hnbMax; c0_grind
-        wp_unfold; refine ⟨BitVec.ofNat 64 st.scratch.length, hldScrC, ?_⟩
+            na + nb + maxn + 1 := by
+          rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+            ← BitVec.ofNat_add, ← BitVec.ofNat_add, ← BitVec.ofNat_add, bv64_ofNat_tn hneedLt64]
+        fsteps_straight; refine wp_ld hldScrC ?_
         fbranch htooBig hscrOk
         · exact hoom
         · have hscr : na + nb + maxn + 1 ≤ st.scratch.length := by
             rw [show (1 : BitVec 64) = 1#64 from rfl] at hscrOk
             change (BitVec.ofNat 64 na + BitVec.ofNat 64 nb + BitVec.ofNat 64 maxn + 1#64).toNat ≤
               _ at hscrOk
-            rw [hneedBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hscrOk; exact hscrOk
+            rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
+          have hscrA : na + nb + (maxn + 1) ≤ st.scratch.length := by
+            rw [← Nat.add_assoc]; exact hscr
           have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
-            unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
-          refine ⟨st.scratchPtr, hldScrP, ?_⟩
-          let s1 := st.scratch.take na
-          let s2 := (st.scratch.drop na).take nb
+            unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+          fsteps_straight; refine wp_ld hldScrP ?_
+          let s1 := st.scratch.take na; let s2 := (st.scratch.drop na).take nb
           let s3 := (st.scratch.drop (na + nb)).take (maxn + 1)
           let s4 := st.scratch.drop (na + nb + (maxn + 1))
-          have hs1 : s1.length = na := List.length_take_of_le (by omega)
-          have hs2 : s2.length = nb := by simp [s2]; omega
-          have hs3 : s3.length = maxn + 1 := by simp [s3]; omega
-          have hs4 : na + nb + (maxn + 1) + s4.length = st.scratch.length := by simp [s4]; omega
-          have hsp := array64_split4 st.scratchPtr st.scratch na nb (maxn + 1) (by omega)
-          have hpb := bv64_ptr_mul8 st.scratchPtr (k := na) (by unfold biMaxLimbs at hnaMax; omega)
+          have hs1 : s1.length = na :=
+            List.length_take_of_le (Nat.le_trans (Nat.le_trans (Nat.le_add_right na nb)
+              (Nat.le_add_right _ (maxn + 1))) hscrA)
+          have hs2 : s2.length = nb :=
+            list_dt_len (Nat.le_trans (Nat.le_add_right _ (maxn + 1)) hscrA)
+          have hs3 : s3.length = maxn + 1 := list_dt_len hscrA
+          have hs4 : na + nb + (maxn + 1) + s4.length = st.scratch.length := list_drop_add_len hscrA
+          have hsp := array64_split4 st.scratchPtr st.scratch na nb (maxn + 1) hscrA
+          have hpb := bv64_ptr_mul8 st.scratchPtr (k := na) (nat_biMax_lt58 hnaMax)
           have hpo := bv64_ptr_add_mul8 st.scratchPtr (k1 := na) (k2 := nb)
-            (by unfold biMaxLimbs at hnaMax; omega) (by unfold biMaxLimbs at hnbMax; omega)
+            (nat_biMax_lt58 hnaMax) (nat_biMax_lt58 hnbMax)
           unfold BiPool.At at hm; rw [hsp] at hm
           refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-          refine ⟨st, za, s1,
-            cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-            cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-            cell64 (pool + 24#64) st.scratchPtr ⋆
-            cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) s2 ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆ R,
-            hwf, hda, by omega, by unfold BiPool.LimbsAt at hm; framecalc using hm, ?_⟩
-          intro aBuf m2 haBufLen haBufVal _ hm2
+          refine ⟨st, za, s1, _, hwf, hda, Nat.le_of_eq hs1.symm,
+            by unfold BiPool.LimbsAt at hm; fperm hm, ?_⟩
+          intro aBuf m2 haBufLen haBufVal _ hm2; have haL : aBuf.length = na := haBufLen.trans hs1
           have hpb' : st.scratchPtr + BitVec.ofNat 64 (biLimbs za) * (8 : BitVec 64) =
               st.scratchPtr + BitVec.ofNat 64 (8 * na) := hpb
-          refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-          refine ⟨st, zb, s2,
-            cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-            cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-            cell64 (pool + 24#64) st.scratchPtr ⋆
-            cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-            array64 st.scratchPtr aBuf ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆ R,
-            hwf, hdb, by omega, by rw [hpb']; framecalc using hm2, ?_⟩
+          refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val, lift2]
+          refine ⟨st, zb, s2, _, hwf, hdb, Nat.le_of_eq hs2.symm, by rw [hpb']; fperm hm2, ?_⟩
           intro bBuf m3 hbBufLen hbBufVal _ hm3; dsimp only; rw [hpb'] at hm3
+          have hbL : bBuf.length = nb := hbBufLen.trans hs2
           have hm3' : (BiPool.LimbsAt pool st ⋆ array64 st.scratchPtr aBuf ⋆
               array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) bBuf ⋆
               array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
               array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆
-                R) m3 := by
-            unfold BiPool.LimbsAt; framecalc using hm3
+                R) m3 := by unfold BiPool.LimbsAt; fperm hm3
           have hanegEq := bi_oom_bv64_hdr_sign_bit (z := za) hnaMax
           have hbnegEq := bi_oom_bv64_hdr_sign_bit (z := zb) hnbMax
-          have hbxor := bi_oom_sign_bit_xor hbNe0 hflip
-          dsimp only at hbxor
-          have hzaBit : (if za < 0 then 1#64 else 0#64) = 0#64 ∨
-              (if za < 0 then 1#64 else 0#64) = 1#64 := by split <;> simp
-          have hzb'Bit : (if zb' < 0 then 1#64 else 0#64) = 0#64 ∨
-              (if zb' < 0 then 1#64 else 0#64) = 1#64 := by split <;> simp
+          have hbxor := bi_oom_sign_bit_xor hbNe0 hflip; dsimp only at hbxor
+          have hzaBit := ite_bv01 (za < 0); have hzb'Bit := ite_bv01 (zb' < 0)
           have hpo' : st.scratchPtr + BitVec.ofNat 64 (8 * na) +
               BitVec.ofNat 64 (biLimbs zb) * (8 : BitVec 64) =
               st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb)) := hpo
-          wp_unfold; rw [hanegEq, hbnegEq, hbxor, hpb', hpo']
+          have hmax1Lt64 : maxn + 1 < 2 ^ 64 :=
+            Nat.lt_trans (Nat.add_lt_add_right hmaxLtMax 1) (d_true rfl)
+          fsteps_straight; rw [hanegEq, hbnegEq, hbxor, hpb', hpo']
           fbranch hsame hdiff
           · refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
-            refine ⟨aBuf, bBuf, s3,
-              BiPool.LimbsAt pool st ⋆
-              array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆ R,
-              by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
-              by rw [hnaToNat, hnbToNat]; omega,
-              by rw [hnaToNat, hnbToNat]; unfold biMaxLimbs at hnaMax hnbMax; omega,
-              by framecalc using hm3', ?_⟩
+            refine ⟨aBuf, bBuf, s3, _, by rw [hnaToNat, haL]; exact Nat.le_refl _,
+              by rw [hnbToNat, hbL]; exact Nat.le_refl _,
+              by rw [hnaToNat, hnbToNat, hs3]; exact Nat.le_refl _,
+              by rw [hnaToNat, hnbToNat]; exact hmax1Lt64, fperm% hm3', ?_⟩
             dsimp only; intro outBuf m4 houtLen htnLe houtVal hm4
             rw [hnaToNat, hnbToNat, haBufVal, hbBufVal] at htnLe houtVal ⊢
             have hsumEq : (if (if za < 0 then 1#64 else 0#64) = 0#64 then
@@ -907,114 +981,98 @@ theorem bi_add_core_oom_wp (Γ : Env)
                 else -((za.natAbs + zb.natAbs : Nat) : Int)) = resZ := by
               rw [hresZEq, ← hzb'Abs]; exact bi_oom_add_same_sign za zb' hsame
             have habsEq : za.natAbs + zb.natAbs = resZ.natAbs := by
-              rw [← hsumEq]
-              by_cases h : za < 0 <;>
-                simp only [h, ↓reduceIte, show (1#64 = 0#64) = False from by decide,
+              rw [← hsumEq]; by_cases h : za < 0 <;>
+                simp only [h, ↓reduceIte, show (1#64 = 0#64) = False from d_true rfl,
                   Int.natAbs_neg, Int.natAbs_natCast]
             rw [habsEq] at htnLe houtVal hsumEq ⊢
             exact bi_oom_pack_join4 (aBuf := aBuf) (bBuf := bBuf) hPackOom hwf hzaBit
-              (by omega) (by omega) (by omega) hs4
-              (by omega) (by unfold biMaxLimbs at hnaMax hnbMax; omega) houtVal hsumEq
-              (by framecalc using hm4) hQ
+              haL hbL (houtLen.trans hs3) hs4 (hs3 ▸ htnLe)
+              (Nat.lt_of_le_of_lt (hs3 ▸ htnLe) hmax1Lt64) houtVal hsumEq (fperm% hm4) hQ
           · refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
-            refine ⟨aBuf, bBuf,
-              BiPool.LimbsAt pool st ⋆
-              array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-              array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆ R,
-              by rw [hnaToNat]; omega, by rw [hnbToNat]; omega, by framecalc using hm3', ?_⟩
-            rw [hnaToNat, hnbToNat, haBufVal, hbBufVal]
-            fbranch hceq hcne
+            refine ⟨aBuf, bBuf, _, by rw [hnaToNat, haL]; exact Nat.le_refl _,
+              by rw [hnbToNat, hbL]; exact Nat.le_refl _, fperm% hm3', ?_⟩
+            rw [hnaToNat, hnbToNat, haBufVal, hbBufVal]; fbranch hceq hcne
             · have habEq : za.natAbs = zb.natAbs := by
-                unfold cmpResult64 at hceq
-                split at hceq
-                · exact absurd hceq (by decide)
-                · split at hceq
-                  · exact absurd hceq (by decide)
-                  · omega
+                by_cases h1 : za.natAbs < zb.natAbs
+                · simp [cmpResult64, h1] at hceq
+                · by_cases h2 : zb.natAbs < za.natAbs
+                  · simp [cmpResult64, h1, h2] at hceq
+                  · exact Nat.le_antisymm (Nat.not_lt.mp h2) (Nat.not_lt.mp h1)
               have hres0 : resZ = 0 := by
-                rw [hresZEq]; exact bi_oom_add_opp_zero za zb' hdiff (by omega)
+                rw [hresZEq]; exact bi_oom_add_opp_zero za zb' hdiff (habEq.trans hzb'Abs.symm)
               let scr' := aBuf ++ bBuf ++ s3 ++ s4
               have hscr'Len : scr'.length = st.scratch.length := by
-                simp only [scr', List.length_append, haBufLen, hbBufLen, hs1, hs2, hs3]; exact hs4
+                simp only [scr', List.length_append, haL, hbL, hs3]; exact hs4
               let st'' : PoolState := { st with scratch := scr' }
-              wp_unfold
-              refine hQ 1#64 st'' m3 ⟨hwf1, hwf2, by dsimp [st'']; omega⟩
+              fsteps_straight
+              refine hQ 1#64 st'' m3 ⟨hwf1, hwf2, by dsimp [st'']; rw [hscr'Len]; exact hwf3⟩
                 ⟨rfl, rfl, rfl, by dsimp [st'']; exact hscr'Len, Nat.le_refl _, rfl⟩
                 (Or.inr (by
                   change BigInt.Denotes st'' 1#64 resZ
                   rw [hres0]; exact Or.inl ⟨isInlineInt_zero, encodeInline_zero⟩)) ?_
-              unfold BiPool.At; unfold BiPool.LimbsAt at hm3' ⊢
-              dsimp only [st'']; rw [hscr'Len]
-              have hjn := array64_join4 st.scratchPtr aBuf bBuf s3 s4 na nb (maxn + 1)
-                (by omega) (by omega) hs3
-              rw [← hjn]; framecalc using hm3'
+              unfold BiPool.At; unfold BiPool.LimbsAt at hm3' ⊢; dsimp only [st'']; rw [hscr'Len]
+              have hjn := array64_join4 st.scratchPtr aBuf bBuf s3 s4 na nb (maxn + 1) haL hbL hs3
+              rw [← hjn]; fperm hm3'
             · fbranch hcgt hcle
               · have hgt : zb.natAbs < za.natAbs := by
-                  unfold cmpResult64 at hcgt
-                  split at hcgt
-                  · simp at hcgt
-                  · split at hcgt
-                    · assumption
-                    · simp at hcgt
+                  by_cases h1 : za.natAbs < zb.natAbs
+                  · simp [cmpResult64, h1] at hcgt
+                  · by_cases h2 : zb.natAbs < za.natAbs
+                    · exact h2
+                    · simp [cmpResult64, h1, h2] at hcgt
                 refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
-                refine ⟨aBuf, bBuf, s3,
-                  BiPool.LimbsAt pool st ⋆
-                  array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆ R,
-                  by rw [hnaToNat]; omega, by rw [hnbToNat]; omega, by rw [hnaToNat]; omega,
-                  by rw [hnaToNat, hnbToNat, haBufVal, hbBufVal]; omega,
-                  by framecalc using hm3', ?_⟩
+                refine ⟨aBuf, bBuf, s3, _, by rw [hnaToNat, haL]; exact Nat.le_refl _,
+                  by rw [hnbToNat, hbL]; exact Nat.le_refl _,
+                  by rw [hnaToNat, hs3]; exact Nat.le_trans (Nat.le_max_left na nb) (Nat.le_succ _),
+                  by rw [hnaToNat, hnbToNat, haBufVal, hbBufVal]; exact Nat.le_of_lt hgt,
+                  fperm% hm3', ?_⟩
                 dsimp only; intro outBuf m4 houtLen htnLe houtVal hm4
                 rw [hnaToNat, hnbToNat, haBufVal, hbBufVal] at htnLe houtVal ⊢
                 have hdiffEq : (if (if za < 0 then 1#64 else 0#64) = 0#64 then
                     ((za.natAbs - zb.natAbs : Nat) : Int)
                     else -((za.natAbs - zb.natAbs : Nat) : Int)) = resZ := by
-                  rw [hresZEq, ← hzb'Abs]; exact bi_oom_add_opp_gt za zb' hdiff (by omega)
+                  rw [hresZEq, ← hzb'Abs]; exact bi_oom_add_opp_gt za zb' hdiff (hzb'Abs.symm ▸ hgt)
                 have habsEq : za.natAbs - zb.natAbs = resZ.natAbs := by
                   rw [← hdiffEq]
-                  by_cases h : za < 0 <;>
-                    simp [h, show (1#64 = 0#64) = False from by decide]
+                  by_cases h : za < 0 <;> simp [h, show (1#64 = 0#64) = False from d_true rfl]
                 rw [habsEq] at htnLe houtVal hdiffEq ⊢
                 exact bi_oom_pack_join4 (aBuf := aBuf) (bBuf := bBuf) hPackOom hwf hzaBit
-                  (by omega) (by omega) (by omega) hs4
-                  (by omega) (by unfold biMaxLimbs at hnaMax hnbMax; omega) houtVal hdiffEq
-                  (by framecalc using hm4) hQ
+                  haL hbL (houtLen.trans hs3) hs4 (hs3 ▸ htnLe)
+                  (Nat.lt_of_le_of_lt (hs3 ▸ htnLe) hmax1Lt64) houtVal hdiffEq (fperm% hm4) hQ
               · have hlt : za.natAbs < zb.natAbs := by
-                  unfold cmpResult64 at hcle hcne
-                  split at hcle
-                  · assumption
-                  · split at hcle
-                    · simp at hcle
-                    · simp_all
+                  by_cases h1 : za.natAbs < zb.natAbs
+                  · exact h1
+                  · by_cases h2 : zb.natAbs < za.natAbs
+                    · simp [cmpResult64, h1, h2] at hcle
+                    · exfalso; simp [cmpResult64, h1, h2] at hcne
                 refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
-                refine ⟨bBuf, aBuf, s3,
-                  BiPool.LimbsAt pool st ⋆
-                  array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (maxn + 1)))) s4 ⋆ R,
-                  by rw [hnbToNat]; omega, by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
-                  by rw [hnaToNat, hnbToNat, haBufVal, hbBufVal]; omega,
-                  by framecalc using hm3', ?_⟩
+                refine ⟨bBuf, aBuf, s3, _, by rw [hnbToNat, hbL]; exact Nat.le_refl _,
+                  by rw [hnaToNat, haL]; exact Nat.le_refl _,
+                  by rw [hnbToNat, hs3]
+                     exact Nat.le_trans (Nat.le_max_right na nb) (Nat.le_succ _),
+                  by rw [hnaToNat, hnbToNat, haBufVal, hbBufVal]; exact Nat.le_of_lt hlt,
+                  fperm% hm3', ?_⟩
                 dsimp only; intro outBuf m4 houtLen htnLe houtVal hm4
                 rw [hnaToNat, hnbToNat, haBufVal, hbBufVal] at htnLe houtVal ⊢
                 have hdiffEq : (if (if zb' < 0 then 1#64 else 0#64) = 0#64 then
                     ((zb.natAbs - za.natAbs : Nat) : Int)
                     else -((zb.natAbs - za.natAbs : Nat) : Int)) = resZ := by
-                  rw [hresZEq, ← hzb'Abs]; exact bi_oom_add_opp_lt za zb' hdiff (by omega)
+                  rw [hresZEq, ← hzb'Abs]; exact bi_oom_add_opp_lt za zb' hdiff (hzb'Abs.symm ▸ hlt)
                 have habsEq : zb.natAbs - za.natAbs = resZ.natAbs := by
                   rw [← hdiffEq]
-                  by_cases h : zb' < 0 <;>
-                    simp [h, show (1#64 = 0#64) = False from by decide]
+                  by_cases h : zb' < 0 <;> simp [h, show (1#64 = 0#64) = False from d_true rfl]
                 rw [habsEq] at htnLe houtVal hdiffEq ⊢
                 exact bi_oom_pack_join4 (aBuf := aBuf) (bBuf := bBuf) hPackOom hwf hzb'Bit
-                  (by omega) (by omega) (by omega) hs4
-                  (by omega) (by unfold biMaxLimbs at hnaMax hnbMax; omega) houtVal hdiffEq
-                  (by framecalc using hm4) hQ
+                  haL hbL (houtLen.trans hs3) hs4 (hs3 ▸ htnLe)
+                  (Nat.lt_of_le_of_lt (hs3 ▸ htnLe) hmax1Lt64) houtVal hdiffEq (fperm% hm4) hQ
       · fbranch hgt hle
         · rw [hnaToNat, hnbToNat] at hgt
-          exact hJ (BitVec.ofNat 64 na) m ⟨rfl, by congr 1; exact (Nat.max_eq_left (by omega)).symm⟩
+          exact hJ (BitVec.ofNat 64 na) m
+            ⟨rfl, by congr 1; exact (Nat.max_eq_left (Nat.le_of_lt hgt)).symm⟩
         · rw [hnaToNat, hnbToNat] at hle
           exact hJ (BitVec.ofNat 64 nb) m ⟨rfl, by congr 1; exact (Nat.max_eq_right hle).symm⟩
 
-theorem bi_add_oom_wp (Γ : Env)
-    (hFromOom : Γ.Has "bi_from_i64" biFromI64OomSpec)
+theorem bi_add_oom_wp (Γ : Env) (hFromOom : Γ.Has "bi_from_i64" biFromI64OomSpec)
     (hCoreOom : Γ.Has "bi_add_core" biAddCoreOomSpec) :
     ∀ xs m Q X, biAddOomSpec xs m Q X → Func.wp Γ bi_add.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hda, hdb, hm, hQ⟩
@@ -1025,7 +1083,7 @@ theorem bi_add_oom_wp (Γ : Env)
     · rcases hdb with ⟨_, rfl⟩ | ⟨hni, _⟩
       · refine wp_call_spec hFromOom ?_; dsimp only [vals, Arg.val]
         refine ⟨st, R, hwf, hm, ?_⟩
-        dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
+        dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
         dsimp only [lift2, Arg.val] at hres
         rw [show (1 : BitVec 64) = 1#64 from rfl,
           show (1#64).toNat % 64 = 1 from rfl,
@@ -1038,11 +1096,10 @@ theorem bi_add_oom_wp (Γ : Env)
     · exact absurd hia hni
   · refine wp_call_spec hCoreOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st, za, zb, R, hwf, Or.inl rfl, hda, hdb, hm, ?_⟩
-    dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
+    dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
     exact hQ res st' m' hwf' hExt hres hm'
 
-theorem bi_sub_oom_wp (Γ : Env)
-    (hFromOom : Γ.Has "bi_from_i64" biFromI64OomSpec)
+theorem bi_sub_oom_wp (Γ : Env) (hFromOom : Γ.Has "bi_from_i64" biFromI64OomSpec)
     (hCoreOom : Γ.Has "bi_add_core" biAddCoreOomSpec) :
     ∀ xs m Q X, biSubOomSpec xs m Q X → Func.wp Γ bi_sub.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hda, hdb, hm, hQ⟩
@@ -1053,7 +1110,7 @@ theorem bi_sub_oom_wp (Γ : Env)
     · rcases hdb with ⟨_, rfl⟩ | ⟨hni, _⟩
       · refine wp_call_spec hFromOom ?_; dsimp only [vals, Arg.val]
         refine ⟨st, R, hwf, hm, ?_⟩
-        dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
+        dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
         dsimp only [lift2, Arg.val] at hres
         rw [show (1 : BitVec 64) = 1#64 from rfl,
           show (1#64).toNat % 64 = 1 from rfl,
@@ -1066,16 +1123,13 @@ theorem bi_sub_oom_wp (Γ : Env)
     · exact absurd hia hni
   · refine wp_call_spec hCoreOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st, za, zb, R, hwf, Or.inr rfl, hda, hdb, hm, ?_⟩
-    dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
+    dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
     simp only [show ((1 : BitVec 64) = 0#64) = False from by decide, ↓reduceIte] at hres
     exact hQ res st' m' hwf' hExt hres hm'
 
-theorem bi_mul_oom_wp (Γ : Env)
-    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
-    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
-    (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hMul : Γ.Has "bn_mul" bnMulSpec)
-    (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
+theorem bi_mul_oom_wp (Γ : Env) (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
+    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec) (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec) (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
     ∀ xs m Q X, biMulOomSpec xs m Q X → Func.wp Γ bi_mul.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hda, hdb, hm, hQ⟩
   let na := biLimbs za; let nb := biLimbs zb
@@ -1086,11 +1140,11 @@ theorem bi_mul_oom_wp (Γ : Env)
   dsimp only [Func.wp, bi_mul, bi_mul_body]
   fbranch ha1 haNe1
   · have ha0 : za = 0 := (BigInt.Denotes.eq_one_iff hda).mp ha1
-    wp_unfold; exact hQ 1#64 st m hwf (PoolState.Extends.refl st)
+    fsteps_straight; exact hQ 1#64 st m hwf (PoolState.Extends.refl st)
       (Or.inr (by rw [ha0, Int.zero_mul]; exact Or.inl ⟨isInlineInt_zero, encodeInline_zero⟩)) hm
   fbranch hb1 hbNe1
   · have hb0 : zb = 0 := (BigInt.Denotes.eq_one_iff hdb).mp hb1
-    wp_unfold; exact hQ 1#64 st m hwf (PoolState.Extends.refl st)
+    fsteps_straight; exact hQ 1#64 st m hwf (PoolState.Extends.refl st)
       (Or.inr (by rw [hb0, Int.mul_zero]; exact Or.inl ⟨isInlineInt_zero, encodeInline_zero⟩)) hm
   have haNe0 : za ≠ 0 := fun h => haNe1 ((BigInt.Denotes.eq_one_iff hda).mpr h)
   have hbNe0 : zb ≠ 0 := fun h => hbNe1 ((BigInt.Denotes.eq_one_iff hdb).mpr h)
@@ -1099,8 +1153,7 @@ theorem bi_mul_oom_wp (Γ : Env)
   · have ⟨hia, hib⟩ := bv64_inline_both hda hdb hodd
     rcases hda with ⟨_, rfl⟩ | ⟨hni, _⟩
     · rcases hdb with ⟨_, rfl⟩ | ⟨hni, _⟩
-      · have ⟨haneg, hamag⟩ := bv64_inline_mag hia
-        have ⟨hbneg, hbmag⟩ := bv64_inline_mag hib
+      · have ⟨haneg, hamag⟩ := bv64_inline_mag hia; have ⟨hbneg, hbmag⟩ := bv64_inline_mag hib
         refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = za.natAbs) ?_ ?_
         · rintro _ ⟨amag, ⟨⟩⟩ m1 ⟨hm1Eq, hamagEq⟩; subst m1; dsimp only [Blocks.get_here]
           refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = zb.natAbs) ?_ ?_
@@ -1120,22 +1173,21 @@ theorem bi_mul_oom_wp (Γ : Env)
               refine wp_call_spec hMag1Oom ?_; dsimp only [vals, Arg.val, lift2]
               unfold BiPool.At at hm
               refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf,
-                by rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 from rfl,
+                by rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 by decide,
                   show (encodeInline za >>> (63 : Nat)) = encodeInline za >>> 63#64 from rfl,
                   show (encodeInline zb >>> (63 : Nat)) = encodeInline zb >>> 63#64 from rfl,
                   hrnegEq]; exact hrBit,
-                by framecalc using hm, ?_⟩
-              dsimp only; intro res st' m' hwf' hExt hscr hres hm'; wp_unfold
-              rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 from rfl,
+                fperm% hm, ?_⟩
+              dsimp only; intro res st' m' hwf' hExt hscr hres hm'; fsteps_straight
+              rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 by decide,
                 show (encodeInline za >>> (63 : Nat)) = encodeInline za >>> 63#64 from rfl,
                 show (encodeInline zb >>> (63 : Nat)) = encodeInline zb >>> 63#64 from rfl,
                 hrnegEq, hloEq, hrVal] at hres
               refine hQ res st' m' hwf' hExt hres ?_
-              unfold BiPool.At; rw [hExt.2.1, hscr]; framecalc using hm'
+              unfold BiPool.At; rw [hExt.2.1, hscr]; fperm hm'
             · have hfr := bi_oom_pool_free_bv hwf
               by_cases hfree3 : 3 ≤ st.freeLimbs
-              · let lo := amag * bmag
-                let hi := BitVec.ofNat 64 (amag.toNat * bmag.toNat / 2 ^ 64)
+              · let lo := amag * bmag; let hi := BitVec.ofNat 64 (amag.toNat * bmag.toNat / 2 ^ 64)
                 let rneg := (encodeInline za >>> 63#64) ^^^ (encodeInline zb >>> 63#64)
                 unfold BiPool.At BiPool.LimbsAt at hm
                 sym =>
@@ -1157,25 +1209,21 @@ theorem bi_mul_oom_wp (Γ : Env)
                       rw [h1, h2]; exact hum
                     have hhiNe' : hi ≠ 0#64 := hhiNe
                     have ⟨hwf', hExt, _, hden'⟩ :=
-                      bi_oom_mul_inline_2limb_denotes (rneg := rneg) hwf
-                      (by unfold PoolState.freeLimbs at hfree3; omega)
+                      bi_oom_mul_inline_2limb_denotes (rneg := rneg) hwf hfree3
                       (by dsimp only [rneg]; rw [hrnegEq]; exact hrBit)
                       (by dsimp only [rneg]; rw [hrnegEq]; exact hrSgn) hhiNe' hmulEq
-                    have hlenBv : BitVec.ofNat 64 st.len + 3#64 = BitVec.ofNat 64 (st.len + 3) := by
-                      apply BitVec.eq_of_toNat_eq; c0_grind
+                    have hlenBv : BitVec.ofNat 64 st.len + 3#64 = BitVec.ofNat 64 (st.len + 3) :=
+                      (BitVec.ofNat_add st.len 3).symm
                     refine hQ ((BitVec.ofNat 64 st.len + 1#64) <<< 1#64) st' m4 hwf' hExt
                       (Or.inr hden') ?_
                     unfold BiPool.At BiPool.LimbsAt; dsimp only [st']
-                    rw [hlimbs'Len, ← hlenBv]; framecalc using hm4
+                    rw [hlimbs'Len, ← hlenBv]; fperm hm4
               · have hldL : loadVal m i64 (pool + 8#64) = some (BitVec.ofNat 64 st.len) := by
-                  unfold BiPool.At BiPool.LimbsAt at hm
-                  exact loadVal_cell64 (by framecalc using hm)
+                  unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
                 have hldC : loadVal m i64 (pool + 16#64) =
                     some (BitVec.ofNat 64 st.limbs.length) := by
-                  unfold BiPool.At BiPool.LimbsAt at hm
-                  exact loadVal_cell64 (by framecalc using hm)
-                wp_unfold
-                refine ⟨BitVec.ofNat 64 st.len, hldL, BitVec.ofNat 64 st.limbs.length, hldC, ?_⟩
+                  unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+                fsteps_straight; refine wp_ld hldL ?_; fsteps_straight; refine wp_ld hldC ?_
                 fbranch hlt3 hge3
                 · exact hoom
                 · rw [hfr, show (3 : BitVec 64).toNat = 3 from rfl] at hge3
@@ -1189,93 +1237,77 @@ theorem bi_mul_oom_wp (Γ : Env)
     refine ⟨st, za, R, hwf, hda, hm, ?_⟩
     refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
     refine ⟨st, zb, R, hwf, hdb, hm, ?_⟩
-    have hnaToNat : (BitVec.ofNat 64 na).toNat = na := by
-      unfold biMaxLimbs at hnaMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := by
-      unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hnaToNat : (BitVec.ofNat 64 na).toNat = na := bv64_biMax_tn hnaMax
+    have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := bv64_biMax_tn hnbMax
     fbranch hnaGt hnaLe
     · exact hoom
     fbranch hnbGt hnbLe
     · exact hoom
     have hldScrC : loadVal m i64 (pool + 32#64) = some (BitVec.ofNat 64 st.scratch.length) := by
-      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
+      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+    have h2abLt64 : 2 * (na + nb) < 2 ^ 64 := Nat.lt_trans
+      (Nat.mul_lt_mul_of_pos_left (Nat.add_lt_add hnaMax hnbMax) (d_true rfl)) (d_true rfl)
     have hneedBv : (2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb)).toNat = 2 * (na + nb) := by
-      unfold biMaxLimbs at hnaMax hnbMax; c0_grind
-    wp_unfold; refine ⟨BitVec.ofNat 64 st.scratch.length, hldScrC, ?_⟩
+      rw [show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl,
+        ← BitVec.ofNat_add, ← BitVec.ofNat_mul, bv64_ofNat_tn h2abLt64]
+    fsteps_straight; refine wp_ld hldScrC ?_
     fbranch hscrLt hscrOk
     · exact hoom
     have hscr : 2 * (na + nb) ≤ st.scratch.length := by
       rw [show (2 : BitVec 64) = 2#64 from rfl] at hscrOk
       change (2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb)).toNat ≤ _ at hscrOk
-      rw [hneedBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hscrOk; exact hscrOk
+      rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
+    have hscr2 : na + nb + (na + nb) ≤ st.scratch.length := by rw [← Nat.two_mul]; exact hscr
     have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
-      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
-    refine ⟨st.scratchPtr, hldScrP, ?_⟩
-    let s1 := st.scratch.take na
-    let s2 := (st.scratch.drop na).take nb
+      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+    fsteps_straight; refine wp_ld hldScrP ?_
+    let s1 := st.scratch.take na; let s2 := (st.scratch.drop na).take nb
     let s3 := (st.scratch.drop (na + nb)).take (na + nb)
     let s4 := st.scratch.drop (na + nb + (na + nb))
-    have hs1 : s1.length = na := List.length_take_of_le (by omega)
-    have hs2 : s2.length = nb := by simp [s2]; omega
-    have hs3 : s3.length = na + nb := by simp [s3]; omega
-    have hs4 : na + nb + (na + nb) + s4.length = st.scratch.length := by simp [s4]; omega
-    have hsp := array64_split4 st.scratchPtr st.scratch na nb (na + nb) (by omega)
-    have hpb := bv64_ptr_mul8 st.scratchPtr (k := na) (by unfold biMaxLimbs at hnaMax; omega)
+    have hs1 : s1.length = na := List.length_take_of_le
+      (Nat.le_trans (Nat.le_trans (Nat.le_add_right na nb) (Nat.le_add_right _ (na + nb))) hscr2)
+    have hs2 : s2.length = nb := list_dt_len (Nat.le_trans (Nat.le_add_right _ (na + nb)) hscr2)
+    have hs3 : s3.length = na + nb := list_dt_len hscr2
+    have hs4 : na + nb + (na + nb) + s4.length = st.scratch.length := list_drop_add_len hscr2
+    have hsp := array64_split4 st.scratchPtr st.scratch na nb (na + nb) hscr2
+    have hpb := bv64_ptr_mul8 st.scratchPtr (k := na) (nat_biMax_lt58 hnaMax)
     have hpo := bv64_ptr_add_mul8 st.scratchPtr (k1 := na) (k2 := nb)
-      (by unfold biMaxLimbs at hnaMax; omega) (by unfold biMaxLimbs at hnbMax; omega)
+      (nat_biMax_lt58 hnaMax) (nat_biMax_lt58 hnbMax)
     unfold BiPool.At at hm; rw [hsp] at hm
     refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, za, s1,
-      cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-      cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-      cell64 (pool + 24#64) st.scratchPtr ⋆
-      cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-      array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) s2 ⋆
-      array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-      array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (na + nb)))) s4 ⋆ R,
-      hwf, hda, by omega, by unfold BiPool.LimbsAt at hm; framecalc using hm, ?_⟩
-    intro aBuf m2 haBufLen haBufVal _ hm2
+    refine ⟨st, za, s1, _, hwf, hda, Nat.le_of_eq hs1.symm,
+      by unfold BiPool.LimbsAt at hm; fperm hm, ?_⟩
+    intro aBuf m2 haBufLen haBufVal _ hm2; have haL : aBuf.length = na := haBufLen.trans hs1
     have hpb' : st.scratchPtr + BitVec.ofNat 64 (biLimbs za) * (8 : BitVec 64) =
         st.scratchPtr + BitVec.ofNat 64 (8 * na) := hpb
-    refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, zb, s2,
-      cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
-      cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
-      cell64 (pool + 24#64) st.scratchPtr ⋆
-      cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-      array64 st.scratchPtr aBuf ⋆
-      array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3 ⋆
-      array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (na + nb)))) s4 ⋆ R,
-      hwf, hdb, by omega, by rw [hpb']; framecalc using hm2, ?_⟩
+    refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val, lift2]
+    refine ⟨st, zb, s2, _, hwf, hdb, Nat.le_of_eq hs2.symm, by rw [hpb']; fperm hm2, ?_⟩
     intro bBuf m3 hbBufLen hbBufVal _ hm3; dsimp only; rw [hpb'] at hm3
+    have hbL : bBuf.length = nb := hbBufLen.trans hs2
     have hanegEq := bi_oom_bv64_hdr_sign_bit (z := za) hnaMax
     have hbnegEq := bi_oom_bv64_hdr_sign_bit (z := zb) hnbMax
     have hpo' : st.scratchPtr + BitVec.ofNat 64 (8 * na) +
         BitVec.ofNat 64 (biLimbs zb) * (8 : BitVec 64) =
         st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb)) := hpo
+    have habLt64 : na + nb < 2 ^ 64 := Nat.lt_trans (Nat.add_lt_add hnaMax hnbMax) (d_true rfl)
     refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
-    refine ⟨aBuf, bBuf, s3,
-      BiPool.LimbsAt pool st ⋆
-      array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + (na + nb)))) s4 ⋆ R,
-      by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
-      by rw [hnaToNat, hnbToNat]; omega,
-      by rw [hnaToNat, hnbToNat]; unfold biMaxLimbs at hnaMax hnbMax; omega,
-      by rw [hpb', hpo']; unfold BiPool.LimbsAt; framecalc using hm3, ?_⟩
+    refine ⟨aBuf, bBuf, s3, _, by rw [hnaToNat, haL]; exact Nat.le_refl _,
+      by rw [hnbToNat, hbL]; exact Nat.le_refl _,
+      by rw [hnaToNat, hnbToNat, hs3]; exact Nat.le_refl _,
+      by rw [hnaToNat, hnbToNat]; exact habLt64,
+      by rw [hpb', hpo']; fperm hm3, ?_⟩
     dsimp only; intro outBuf m4 houtLen htnLe houtVal hm4
-    rw [hpb', hpo'] at hm4
-    rw [hnaToNat, hnbToNat, haBufVal, hbBufVal] at htnLe houtVal ⊢
+    rw [hpb', hpo'] at hm4; rw [hnaToNat, hnbToNat, haBufVal, hbBufVal] at htnLe houtVal ⊢
     have habsMul : za.natAbs * zb.natAbs = (za * zb).natAbs := (Int.natAbs_mul za zb).symm
     rw [habsMul] at htnLe houtVal hrVal ⊢
     have hanegEq' : BitVec.ofNat 64 (2 * biLimbs za + if za < 0 then 1 else 0) &&& 1 =
         if za < 0 then 1#64 else 0#64 := hanegEq
     have hbnegEq' : BitVec.ofNat 64 (2 * biLimbs zb + if zb < 0 then 1 else 0) &&& 1 =
         if zb < 0 then 1#64 else 0#64 := hbnegEq
-    dsimp only [lift2, Arg.val]
-    rw [hpb', hpo', hanegEq', hbnegEq']
+    dsimp only [lift2, Arg.val]; rw [hpb', hpo', hanegEq', hbnegEq']
     exact bi_oom_pack_join4 (aBuf := aBuf) (bBuf := bBuf) hPackOom hwf hrBit
-      (by omega) (by omega) (by omega) hs4
-      (by omega) (by unfold biMaxLimbs at hnaMax hnbMax; omega) houtVal hrVal
-      (by framecalc using hm4) hQ
+      haL hbL (houtLen.trans hs3) hs4 (hs3 ▸ htnLe) (Nat.lt_of_le_of_lt (hs3 ▸ htnLe) habLt64)
+      houtVal hrVal (fperm% [BiPool.LimbsAt] hm4) hQ
 
 /-! ## 3. `bi_divmod_oom_wp`, `bi_gcd_oom_wp`, `br_normalize_oom_wp` -/
 
@@ -1340,31 +1372,26 @@ private theorem bi_oom_divmod_pack_ret {Γ : Env}
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hrLenLt]
   let scr' := s1 ++ s2 ++ s3 ++ s4 ++ s5 ++ s6 ++ s7
   have hscr'Len : scr'.length = st.scratch.length := by
-    simp only [scr', List.length_append, hs1, hs2, hs3, hs4, hs5, hs6]; omega
+    simp only [scr', List.length_append, hs1, hs2, hs3, hs4, hs5, hs6,
+      nat_dm1, nat_dm2, nat_dm3, nat_dm4]; exact hs7
   have hjn7 : scr7 st.scratchPtr na nb s1 s2 s3 s4 s5 s6 s7 = array64 st.scratchPtr scr' := by
     have h := array64_join7_oom st.scratchPtr s1 s2 s3 s4 s5 s6 s7
       na nb na nb (na + 1) nb hs1 hs2 hs3 hs4 hs5 hs6
-    rw [show na + nb + na = 2 * na + nb by omega,
-      show 2 * na + nb + nb = 2 * na + 2 * nb by omega,
-      show 2 * na + 2 * nb + (na + 1) = 3 * na + 2 * nb + 1 by omega,
-      show 3 * na + 2 * nb + 1 + nb = 3 * na + 3 * nb + 1 by omega] at h
-    exact h
+    rw [nat_dm1, nat_dm2, nat_dm3, nat_dm4] at h; exact h
   have mkAt : ∀ (st' : PoolState) (rh : BitVec 64) (m' : Mem 64),
       st'.Wf → st.Extends st' → st'.scratch = st.scratch →
       (BiPool.LimbsAt pool st' ⋆ scr7 st.scratchPtr na nb s1 s2 s3 s4 s5 s6 s7 ⋆
         optCell64 remOut rh ⋆ R) m' →
       ∃ st'' : PoolState, st''.Wf ∧ st.Extends st'' ∧ st'.Extends st'' ∧
         (BiPool.At pool st'' ⋆ optCell64 remOut rh ⋆ R) m' := by
-    intro st' rh m' hwf' hExt hscr hmem
-    let st'' : PoolState := { st' with scratch := scr' }
+    intro st' rh m' hwf' hExt hscr hmem; let st'' : PoolState := { st' with scratch := scr' }
     refine ⟨st'', ⟨hwf'.1, hwf'.2.1, by dsimp [st'']; rw [hscr'Len]; exact hwf.2.2⟩,
       ⟨hExt.1, hExt.2.1, hExt.2.2.1, by dsimp [st'']; exact hscr'Len,
         hExt.2.2.2.2.1, hExt.2.2.2.2.2⟩,
       ⟨rfl, rfl, rfl, by simp only [st'', hscr'Len, hscr], Nat.le_refl _, rfl⟩, ?_⟩
-    unfold BiPool.At; unfold BiPool.LimbsAt at hmem ⊢; dsimp only [st'']
-    rw [hExt.2.1, hscr'Len]
+    unfold BiPool.At; unfold BiPool.LimbsAt at hmem ⊢; dsimp only [st'']; rw [hExt.2.1, hscr'Len]
     have hsc : st'.scratch.length = st.scratch.length := hExt.2.2.2.1
-    rw [hExt.2.1, hsc] at hmem; rw [← hjn7]; unfold scr7 at hmem ⊢; framecalc using hmem
+    rw [hExt.2.1, hsc] at hmem; rw [← hjn7]; unfold scr7 at hmem ⊢; fperm hmem
   refine wp_call_spec hPackOom ?_; dsimp only [vals, Arg.val]
   have hstep1 : ∃ Rq : Mem 64 → Prop,
       (BiPool.LimbsAt pool st ⋆ array64 (st.scratchPtr + BitVec.ofNat 64 (8 * qIdx)) qBuf ⋆ Rq) m ∧
@@ -1375,15 +1402,15 @@ private theorem bi_oom_divmod_pack_ret {Γ : Env}
           optCell64 remOut oldRem ⋆ R) m1) := by
     unfold scr7 at hm ⊢
     rcases hqSel with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · refine ⟨_, by framecalc using hm, fun _ _ h => by framecalc using h⟩
-    · refine ⟨_, by framecalc using hm, fun _ _ h => by framecalc using h⟩
+    · refine ⟨_, fperm% hm, fun _ _ h => fperm% h⟩
+    · refine ⟨_, fperm% hm, fun _ _ h => fperm% h⟩
   obtain ⟨Rq, hRqPre, hRqPost⟩ := hstep1
   refine ⟨st, qBuf, Rq, hwf, hqNeg, by rw [hqToNat]; exact hqBufLe, hRqPre, ?_⟩
   dsimp only; intro qh st1 m1 hwf1 hExt1 hscr1 hqRes hm1
   have hm1Full := hRqPost st1 m1 hm1; rw [hqToNat, hqVal] at hqRes
   fbranch hq0 hqNe
   · obtain ⟨st1', hwf1', hExt1', _, hm1At⟩ := mkAt st1 oldRem m1 hwf1 hExt1 hscr1 hm1Full
-    wp_unfold; exact hQ 0#64 oldRem st1' m1 hwf1' hExt1' (Or.inl rfl) hm1At
+    fsteps_straight; exact hQ 0#64 oldRem st1' m1 hwf1' hExt1' (Or.inl rfl) hm1At
   · have hqDen : BigInt.Denotes st1 qh (za.ediv zb) := by
       rcases hqRes with h | h
       · exact absurd h hqNe
@@ -1401,8 +1428,8 @@ private theorem bi_oom_divmod_pack_ret {Γ : Env}
               optCell64 remOut oldRem ⋆ R) m2) := by
         unfold scr7 at hm1Full ⊢
         rcases hrSel with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · refine ⟨_, by framecalc using hm1Full, fun _ _ h => by framecalc using h⟩
-        · refine ⟨_, by framecalc using hm1Full, fun _ _ h => by framecalc using h⟩
+        · refine ⟨_, fperm% hm1Full, fun _ _ h => fperm% h⟩
+        · refine ⟨_, fperm% hm1Full, fun _ _ h => fperm% h⟩
       obtain ⟨Rr, hRrPre, hRrPost⟩ := hstep2
       refine wp_call_spec hPackOom ?_; dsimp only [vals, Arg.val]
       refine ⟨st1, rBuf, Rr, hwf1, Or.inl rfl, by rw [hrToNat]; exact hrBufLe, hRrPre, ?_⟩
@@ -1412,26 +1439,25 @@ private theorem bi_oom_divmod_pack_ret {Γ : Env}
       fbranch hr0 hrNe
       · obtain ⟨st2', hwf2', hExt2', _, hm2At⟩ :=
           mkAt st2 oldRem m2 hwf2 hExt02 (hscr2.trans hscr1) hm2Full
-        wp_unfold; exact hQ 0#64 oldRem st2' m2 hwf2' hExt2' (Or.inl rfl) hm2At
+        fsteps_straight; exact hQ 0#64 oldRem st2' m2 hwf2' hExt2' (Or.inl rfl) hm2At
       · have hrDen : BigInt.Denotes st2 rh (za.emod zb) := by
           rcases hrRes with h | h
           · exact absurd h hrNe
           · exact h
         have hremNe' : remOut ≠ 0#64 := hremNe
         unfold optCell64 at hm2Full; simp only [hremNe', ↓reduceIte] at hm2Full
-        obtain ⟨hok, hm3⟩ := store_cell64 rh (by framecalc using hm2Full :
-          (cell64 remOut oldRem ⋆ _) m2)
+        obtain ⟨hok, hm3⟩ := store_cell64 rh (fperm% hm2Full : (cell64 remOut oldRem ⋆ _) m2)
         have hm3Full : (BiPool.LimbsAt pool st2 ⋆ scr7 st.scratchPtr na nb s1 s2 s3 s4 s5 s6 s7 ⋆
             optCell64 remOut rh ⋆ R) (storeMem m2 i64 remOut rh) := by
-          unfold optCell64 scr7; simp only [hremNe', ↓reduceIte]; framecalc using hm3
+          unfold optCell64 scr7; simp only [hremNe', ↓reduceIte]; fperm hm3
         obtain ⟨st2', hwf2', hExt2', hExt22', hm3At⟩ :=
           mkAt st2 rh _ hwf2 hExt02 (hscr2.trans hscr1) hm3Full
-        wp_unfold; refine ⟨hok, hJ (rh, ()) _ ?_⟩
+        refine wp_st hok ?_; fsteps_straight; refine hJ (rh, ()) _ ?_
         exact hQ qh rh st2' _ hwf2' hExt2'
           (Or.inr ⟨hbNe0, BigInt.Denotes.mono (PoolState.Extends.trans hExt12 hExt22') hqDen,
             fun _ => ⟨hrNe, BigInt.Denotes.mono hExt22' hrDen⟩⟩) hm3At
     · obtain ⟨st1', hwf1', hExt1', hExt11', hm1At⟩ := mkAt st1 oldRem m1 hwf1 hExt1 hscr1 hm1Full
-      wp_unfold; exact hJ (1#64, ()) m1
+      fsteps_straight; exact hJ (1#64, ()) m1
         (hQ qh oldRem st1' m1 hwf1' hExt1'
           (Or.inr ⟨hbNe0, BigInt.Denotes.mono hExt11' hqDen, fun h => absurd hrem0 h⟩) hm1At)
 
@@ -1483,17 +1509,15 @@ private theorem bi_divmod_oom_adjust_wp {Γ : Env}
             divmodPackExpr pool qn pTq ptq.fst remOut pTr ptr.fst)
             (Expr.jump Js.fst ()))
           (Expr.jump Js.fst ())) m4 := by
-  dsimp only
-  let na := biLimbs za; let nb := biLimbs zb
+  dsimp only; let na := biLimbs za; let nb := biLimbs zb
   let qLen := trimLenLoop qBuf na; let rLen := trimLenLoop rBuf nb
   have hqLenLe : qLen ≤ na := trimLenLoop_le qBuf na
   have hrLenLe : rLen ≤ nb := trimLenLoop_le rBuf nb
   have hqLenVal : limbsVal (qBuf.take qLen) = za.natAbs / zb.natAbs :=
-    (limbsVal_trimLenLoop qBuf na (by omega)).trans hqBufVal
+    (limbsVal_trimLenLoop qBuf na (Nat.le_of_eq hqLen.symm)).trans hqBufVal
   have hrLenVal : limbsVal (rBuf.take rLen) = za.natAbs % zb.natAbs :=
-    (limbsVal_trimLenLoop rBuf nb (by omega)).trans hrBufVal
-  have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := by
-    unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    (limbsVal_trimLenLoop rBuf nb (Nat.le_of_eq hrLen.symm)).trans hrBufVal
+  have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := bv64_biMax_tn hnbMax
   have ⟨hqBit, hqSignEq⟩ := bi_oom_qneg_bit za zb
   have ⟨hediv, hemod⟩ := int_ediv_emod_of_mag za zb hbNe0
   refine wp_join0_same (¬ (za < 0 ∧ za.natAbs % zb.natAbs ≠ 0)) ?_ ?_
@@ -1501,39 +1525,41 @@ private theorem bi_divmod_oom_adjust_wp {Γ : Env}
     exact bi_oom_divmod_pack_ret (s1 := aBuf) (s2 := bBuf) (s3 := qBuf) (s4 := rBuf)
       (s5 := s5) (s6 := s6) (qBuf := qBuf) (rBuf := rBuf)
       hPackOom hwf hbNe0 hqBit haLen hbLen hqLen hrLen hs5 hs6 hs7
-      (by dsimp only [qLen, na] at hqLenLe ⊢; omega)
-      (by dsimp only [rLen, nb] at hrLenLe ⊢; omega)
-      (by dsimp only [qLen, na] at hqLenLe ⊢; unfold biMaxLimbs at hnaMax; omega)
-      (by dsimp only [rLen, nb] at hrLenLe ⊢; unfold biMaxLimbs at hnbMax; omega)
+      (hqLen.symm ▸ hqLenLe) (hrLen.symm ▸ hrLenLe)
+      (Nat.lt_of_le_of_lt hqLenLe (Nat.lt_trans hnaMax (d_true rfl)))
+      (Nat.lt_of_le_of_lt hrLenLe (Nat.lt_trans hnbMax (d_true rfl)))
       (by rw [hqSignEq, hqLenVal, hediv]; simp [hnot])
       (by rw [hrLenVal, hemod]; simp [hnot])
       (Or.inl ⟨rfl, rfl⟩) (Or.inl ⟨rfl, rfl⟩) hm4Clean hQ
-  · intro J hJ; wp_unfold
-    by_cases haNeg : za < 0
-    · simp only [haNeg, ↓reduceIte]
-      refine ⟨fun _ => ⟨fun hrNe0 => ?_, fun hrEq0 => ?_⟩, fun h => absurd h (by decide)⟩
+  · intro J hJ
+    fbranch haNegB haPosB
+    · have haNeg : za < 0 :=
+        Decidable.byContradiction fun h => haNegB (by simp only [h, ↓reduceIte]; rfl)
+      fbranch hrNe0 hrEq0
       · have hr0Ne : za.natAbs % zb.natAbs ≠ 0 := fun h0 =>
           hrNe0 (by
             have : trimLenLoop rBuf nb = 0 :=
-              (trimLenLoop_eq_zero_iff rBuf nb (by omega)).mpr (by rw [hrBufVal, h0])
+              (trimLenLoop_eq_zero_iff rBuf nb (Nat.le_of_eq hrLen.symm)).mpr (by rw [hrBufVal, h0])
             rw [this]; rfl)
         have hcond : za < 0 ∧ za.natAbs % zb.natAbs ≠ 0 := ⟨haNeg, hr0Ne⟩
-        have hqLenToNat : (BitVec.ofNat 64 qLen).toNat = qLen := by
-          unfold biMaxLimbs at hnaMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hrLenToNat : (BitVec.ofNat 64 rLen).toNat = rLen := by
-          unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hqLenToNat : (BitVec.ofNat 64 qLen).toNat = qLen :=
+          bv64_biMax_tn (Nat.lt_of_le_of_lt hqLenLe hnaMax)
+        have hrLenToNat : (BitVec.ofNat 64 rLen).toNat = rLen :=
+          bv64_biMax_tn (Nat.lt_of_le_of_lt hrLenLe hnbMax)
         refine wp_call_spec hAdd1 ?_; dsimp only [vals, Arg.val]
-        refine ⟨qBuf, s5, _, by rw [hqLenToNat]; omega, by rw [hqLenToNat]; omega,
-          by rw [hqLenToNat]; unfold biMaxLimbs at hnaMax; omega,
-          by unfold scr7 at hm4Clean; framecalc using hm4Clean, ?_⟩
-        intro tqBuf m5 htqLen htqTnLe htqVal hm5
-        rw [hqLenToNat, hqLenVal] at htqTnLe htqVal ⊢
+        refine ⟨qBuf, s5, _, by rw [hqLenToNat, hqLen]; exact hqLenLe,
+          by rw [hqLenToNat, hs5]; exact Nat.add_le_add_right hqLenLe 1,
+          by rw [hqLenToNat]
+             exact Nat.lt_trans (Nat.add_lt_add_right (Nat.lt_of_le_of_lt hqLenLe hnaMax) 1)
+               (d_true rfl),
+          by unfold scr7 at hm4Clean; fperm hm4Clean, ?_⟩
+        intro tqBuf m5 htqLen htqTnLe htqVal hm5; rw [hqLenToNat, hqLenVal] at htqTnLe htqVal ⊢
         refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
-        refine ⟨bBuf, rBuf, s6, _, by rw [hnbToNat]; omega, by rw [hrLenToNat]; omega,
-          by rw [hnbToNat]; omega, by
+        refine ⟨bBuf, rBuf, s6, _, by rw [hnbToNat, hbLen]; exact Nat.le_refl _,
+          by rw [hrLenToNat, hrLen]; exact hrLenLe, by rw [hnbToNat, hs6]; exact Nat.le_refl _, by
             rw [hnbToNat, hrLenToNat, hbVal, hrLenVal]
             exact Nat.le_of_lt (Nat.mod_lt _ (Int.natAbs_pos.mpr hbNe0)),
-          by framecalc using hm5, ?_⟩
+          fperm% hm5, ?_⟩
         intro trBuf m6 htrLen htrTnLe htrVal hm6
         rw [hnbToNat, hrLenToNat, hbVal, hrLenVal] at htrTnLe htrVal ⊢
         have hqBit' : (1#64 ^^^ if zb < 0 then 1#64 else 0#64) = 0#64 ∨
@@ -1542,33 +1568,31 @@ private theorem bi_divmod_oom_adjust_wp {Γ : Env}
         have hqSignEq' : ∀ m : Nat, (if (1#64 ^^^ if zb < 0 then 1#64 else 0#64) = 0#64 then
             (m : Int) else -(m : Int)) = if (za < 0) ≠ (zb < 0) then -(m : Int) else (m : Int) :=
           fun m => by simpa [haNeg] using hqSignEq m
+        simp only [haNeg, ↓reduceIte]
         exact bi_oom_divmod_pack_ret (s1 := aBuf) (s2 := bBuf) (s3 := qBuf) (s4 := rBuf)
           (s5 := tqBuf) (s6 := trBuf) (qBuf := tqBuf) (rBuf := trBuf)
           hPackOom hwf hbNe0 hqBit' haLen hbLen hqLen hrLen
-          (by omega) (by omega) hs7 (by omega) (by omega)
-          (by unfold biMaxLimbs at hnaMax; omega) (by unfold biMaxLimbs at hnbMax; omega)
+          (htqLen.trans hs5) (htrLen.trans hs6) hs7
+          (htqLen.symm ▸ htqTnLe) (htrLen.symm ▸ htrTnLe)
+          (Nat.lt_of_le_of_lt (hs5 ▸ htqTnLe)
+            (Nat.lt_trans (Nat.add_lt_add_right hnaMax 1) (d_true rfl)))
+          (Nat.lt_of_le_of_lt (hs6 ▸ htrTnLe) (Nat.lt_trans hnbMax (d_true rfl)))
           (by rw [hqSignEq', htqVal, hediv]; simp [hcond])
           (by rw [htrVal, hemod]; simp [hcond])
-          (Or.inr ⟨rfl, rfl⟩) (Or.inr ⟨rfl, rfl⟩) (by unfold scr7; framecalc using hm6) hQ
+          (Or.inr ⟨rfl, rfl⟩) (Or.inr ⟨rfl, rfl⟩) (by unfold scr7; fperm hm6) hQ
       · have hnot : ¬ (za < 0 ∧ za.natAbs % zb.natAbs ≠ 0) := fun ⟨_, h2⟩ => by
           have hr0 : rLen = 0 := by
             have := congrArg BitVec.toNat hrEq0
-            dsimp only [rLen, nb] at hrLenLe ⊢
-            unfold biMaxLimbs at hnbMax
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; exact this
+            rwa [bv64_biMax_tn (Nat.lt_of_le_of_lt hrLenLe hnbMax)] at this
           exact h2 (by rw [← hrLenVal, hr0]; rfl)
-        exact hJ hnot
-    · simp only [haNeg, ↓reduceIte]
-      exact ⟨fun h => absurd rfl h, fun _ => hJ fun ⟨h, _⟩ => haNeg h⟩
+        fsteps_straight; exact hJ hnot
+    · have haPos : ¬ za < 0 := fun h => by simp [h] at haPosB
+      fsteps_straight; exact hJ fun ⟨h, _⟩ => haPos h
 
-theorem bi_divmod_oom_wp (Γ : Env)
-    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
-    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
-    (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
-    (hTrim : Γ.Has "bn_trim" bnTrimSpec)
-    (hAdd1 : Γ.Has "bn_add_one" bnAddOneSpec)
-    (hSub : Γ.Has "bn_sub" bnSubSpec)
+theorem bi_divmod_oom_wp (Γ : Env) (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
+    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec) (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec) (hTrim : Γ.Has "bn_trim" bnTrimSpec)
+    (hAdd1 : Γ.Has "bn_add_one" bnAddOneSpec) (hSub : Γ.Has "bn_sub" bnSubSpec)
     (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
     ∀ xs m Q X, biDivModOomSpec xs m Q X → Func.wp Γ bi_divmod.body xs m Q X := by
   rintro ⟨pool, a, b, remOut, ⟨⟩⟩ m Q X ⟨st, za, zb, oldRem, R, hwf, hda, hdb, hm, hQ⟩
@@ -1576,8 +1600,7 @@ theorem bi_divmod_oom_wp (Γ : Env)
   have hwf1 := hwf.1; have hwf2 := hwf.2.1; have hwf3 := hwf.2.2
   have hnaMax : na < biMaxLimbs := BigInt.Denotes.biLimbs_lt_max hda
   have hnbMax : nb < biMaxLimbs := BigInt.Denotes.biLimbs_lt_max hdb
-  have hoom : Q (0#64, ()) m :=
-    hQ 0#64 oldRem st m hwf (PoolState.Extends.refl st) (Or.inl rfl) hm
+  have hoom : Q (0#64, ()) m := hQ 0#64 oldRem st m hwf (PoolState.Extends.refl st) (Or.inl rfl) hm
   dsimp only [Func.wp, bi_divmod, bi_divmod_body]
   fbranch hb1 hbNe1
   · exact hoom
@@ -1586,7 +1609,7 @@ theorem bi_divmod_oom_wp (Γ : Env)
   · have ha0 : za = 0 := (BigInt.Denotes.eq_one_iff hda).mp ha1
     refine wp_join0 (fun m1 => ∃ rh, (remOut ≠ 0#64 → rh = 1#64) ∧
       (BiPool.At pool st ⋆ optCell64 remOut rh ⋆ R) m1) ?_ ?_
-    · intro _ m1 ⟨rh, hrh, hm1⟩; dsimp only [Blocks.get_here]; wp_unfold
+    · intro _ m1 ⟨rh, hrh, hm1⟩; dsimp only [Blocks.get_here]; fsteps_straight
       exact hQ 1#64 rh st m1 hwf (PoolState.Extends.refl st)
         (Or.inr ⟨hbNe0, by
             rw [ha0, show Int.ediv 0 zb = 0 from Int.zero_ediv zb]
@@ -1600,10 +1623,10 @@ theorem bi_divmod_oom_wp (Γ : Env)
       · have hremNe' : remOut ≠ 0#64 := hremNe
         unfold optCell64 at hm; simp only [hremNe', ↓reduceIte] at hm
         obtain ⟨hok, hm1⟩ := store_cell64 1#64
-          (by framecalc using hm : (cell64 remOut oldRem ⋆ _) m)
-        wp_unfold; refine ⟨hok, hJ _ ⟨1#64, fun _ => rfl, ?_⟩⟩
-        unfold optCell64; simp only [hremNe', ↓reduceIte]; framecalc using hm1
-      · wp_unfold; exact hJ m ⟨oldRem, fun h => absurd hrem0 h, hm⟩
+          (fperm% hm : (cell64 remOut oldRem ⋆ _) m)
+        refine wp_st_imm hok ?_; fsteps_straight; refine hJ _ ⟨1#64, fun _ => rfl, ?_⟩
+        unfold optCell64; simp only [hremNe', ↓reduceIte]; fperm hm1
+      · fsteps_straight; exact hJ m ⟨oldRem, fun h => absurd hrem0 h, hm⟩
   have haNe0 : za ≠ 0 := fun h => haNe1 ((BigInt.Denotes.eq_one_iff hda).mpr h)
   have ⟨hqBit, hqSignEq⟩ := bi_oom_qneg_bit za zb
   have ⟨hediv, hemod⟩ := int_ediv_emod_of_mag za zb hbNe0
@@ -1612,8 +1635,7 @@ theorem bi_divmod_oom_wp (Γ : Env)
     have ⟨hia, hib⟩ := bv64_inline_both hda hdb hodd
     rcases hda with ⟨_, rfl⟩ | ⟨hni, _⟩
     · rcases hdb with ⟨_, rfl⟩ | ⟨hni, _⟩
-      · have ⟨haneg, hamag⟩ := bv64_inline_mag hia
-        have ⟨hbneg, hbmag⟩ := bv64_inline_mag hib
+      · have ⟨haneg, hamag⟩ := bv64_inline_mag hia; have ⟨hbneg, hbmag⟩ := bv64_inline_mag hib
         refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = za.natAbs) ?_ ?_
         · rintro _ ⟨amag, ⟨⟩⟩ m1 ⟨hm1Eq, hamagEq⟩; subst m1; dsimp only [Blocks.get_here]
           refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = zb.natAbs) ?_ ?_
@@ -1627,10 +1649,9 @@ theorem bi_divmod_oom_wp (Γ : Env)
             have hqnEq : (encodeInline za >>> 63#64) ^^^ (encodeInline zb >>> 63#64) =
                 (if za < 0 then 1#64 else 0#64) ^^^ (if zb < 0 then 1#64 else 0#64) := by
               rw [haneg, hbneg]
-            wp_unfold
-            refine wp_udiv_of hbmagNe0 ?_
-            refine wp_urem_of hbmagNe0 ?_
-            wp_unfold
+            refine wp_udiv_of hbmagNe0 ?_; refine wp_urem_of hbmagNe0 ?_
+            fsteps_straight; dsimp only [lift2, Arg.val]
+            rw [show (BitVec.toNat (63 : BitVec 64) % 64) = 63 by decide]
             refine wp_join_group (ts := [i64, i64])
               (fun mv m' => m' = m ∧
                 mv.1.toNat = (if za < 0 ∧ za.natAbs % zb.natAbs ≠ 0 then
@@ -1645,7 +1666,7 @@ theorem bi_divmod_oom_wp (Γ : Env)
                 by rw [show encodeInline za >>> (63 : Nat) = encodeInline za >>> 63#64 from rfl,
                   show encodeInline zb >>> (63 : Nat) = encodeInline zb >>> 63#64 from rfl, hqnEq]
                    exact hqBit,
-                by framecalc using hm, ?_⟩
+                fperm% hm, ?_⟩
               dsimp only; intro qh st1 m4 hwf1' hExt1 hscr1 hqRes hm4
               have hqZ : (if (encodeInline za >>> 63#64) ^^^ (encodeInline zb >>> 63#64) = 0#64
                   then (qMag.toNat : Int) else -(qMag.toNat : Int)) = za.ediv zb := by
@@ -1654,8 +1675,8 @@ theorem bi_divmod_oom_wp (Γ : Env)
                 show encodeInline zb >>> (63 : Nat) = encodeInline zb >>> 63#64 from rfl,
                 hqZ] at hqRes
               fbranch hq0 hqNe
-              · wp_unfold; refine hQ 0#64 oldRem st1 m4 hwf1' hExt1 (Or.inl rfl) ?_
-                unfold BiPool.At; rw [hExt1.2.1, hscr1]; framecalc using hm4
+              · fsteps_straight; refine hQ 0#64 oldRem st1 m4 hwf1' hExt1 (Or.inl rfl) ?_
+                unfold BiPool.At; rw [hExt1.2.1, hscr1]; fperm hm4
               · have hqDen : BigInt.Denotes st1 qh (za.ediv zb) := by
                   rcases hqRes with h | h
                   · exact absurd h hqNe
@@ -1665,29 +1686,29 @@ theorem bi_divmod_oom_wp (Γ : Env)
                 fbranch hremNe hrem0
                 · refine wp_call_spec hMag1Oom ?_; dsimp only [vals, Arg.val]
                   refine ⟨st1, array64 st.scratchPtr st.scratch ⋆ optCell64 remOut oldRem ⋆ R,
-                    hwf1', Or.inl rfl, by framecalc using hm4, ?_⟩
+                    hwf1', Or.inl rfl, fperm% hm4, ?_⟩
                   dsimp only; intro rh st2 m5 hwf2' hExt12 hscr2 hrRes hm5
                   simp only [hrValEq, ← hemod] at hrRes
                   have hExt02 := PoolState.Extends.trans hExt1 hExt12
                   fbranch hr0 hrNe
-                  · wp_unfold; refine hQ 0#64 oldRem st2 m5 hwf2' hExt02 (Or.inl rfl) ?_
-                    unfold BiPool.At; rw [hExt02.2.1, hscr2, hscr1]; framecalc using hm5
+                  · fsteps_straight; refine hQ 0#64 oldRem st2 m5 hwf2' hExt02 (Or.inl rfl) ?_
+                    unfold BiPool.At; rw [hExt02.2.1, hscr2, hscr1]; fperm hm5
                   · have hrDen : BigInt.Denotes st2 rh (za.emod zb) := by
                       rcases hrRes with h | h
                       · exact absurd h hrNe
                       · exact h
                     have hremNe' : remOut ≠ 0#64 := hremNe
                     unfold optCell64 at hm5; simp only [hremNe', ↓reduceIte] at hm5
-                    obtain ⟨hok, hm6⟩ := store_cell64 rh (by framecalc using hm5 :
+                    obtain ⟨hok, hm6⟩ := store_cell64 rh (fperm% hm5 :
                       (cell64 remOut oldRem ⋆ _) m5)
-                    wp_unfold; refine ⟨hok, hJ _ ?_⟩
+                    refine wp_st hok ?_; fsteps_straight; refine hJ _ ?_
                     refine hQ qh rh st2 _ hwf2' hExt02
                       (Or.inr ⟨hbNe0, BigInt.Denotes.mono hExt12 hqDen, fun _ => ⟨hrNe, hrDen⟩⟩) ?_
                     unfold BiPool.At optCell64; simp only [hremNe', ↓reduceIte]
-                    rw [hExt02.2.1, hscr2, hscr1]; framecalc using hm6
-                · wp_unfold; refine hJ m4 (hQ qh oldRem st1 m4 hwf1' hExt1
+                    rw [hExt02.2.1, hscr2, hscr1]; fperm hm6
+                · fsteps_straight; refine hJ m4 (hQ qh oldRem st1 m4 hwf1' hExt1
                     (Or.inr ⟨hbNe0, hqDen, fun h => absurd hrem0 h⟩) ?_)
-                  unfold BiPool.At; rw [hExt1.2.1, hscr1]; framecalc using hm4
+                  unfold BiPool.At; rw [hExt1.2.1, hscr1]; fperm hm4
             · intro J hJ
               fbranch haNegB haPosB
               · have hanegT : za < 0 := by
@@ -1700,104 +1721,116 @@ theorem bi_divmod_oom_wp (Γ : Env)
                     hrNe0 (BitVec.eq_of_toNat_eq (by rw [hr0Nat, h0]; rfl))
                   have hcond : za < 0 ∧ za.natAbs % zb.natAbs ≠ 0 := ⟨hanegT, hr0Ne⟩
                   have hq1 : (amag / bmag + 1#64).toNat = za.natAbs / zb.natAbs + 1 := by
-                    rw [BitVec.toNat_add, hq0Nat, show (1#64).toNat = 1 from rfl]
-                    unfold isInlineInt at hia; have := Nat.div_le_self za.natAbs zb.natAbs
-                    rw [Nat.mod_eq_of_lt (by omega)]
+                    rw [BitVec.toNat_add, hq0Nat, show (1#64).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+                        (Nat.add_le_add_right
+                          (Nat.le_trans (Nat.div_le_self _ _) (isInlineInt_natAbs_le hia)) 1)
+                        (d_true rfl))]
                   have hr1 : (bmag - amag % bmag).toNat = zb.natAbs - za.natAbs % zb.natAbs := by
                     have hlt : (amag % bmag).toNat < bmag.toNat := by
                       rw [hr0Nat, hbmagEq]; exact Nat.mod_lt _ (Int.natAbs_pos.mpr hbNe0)
                     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_of_lt hlt)),
                       hbmagEq, hr0Nat]
-                  wp_unfold; exact hJ _ m ⟨rfl, by simp [hcond, hq1], by simp [hcond, hr1]⟩
+                  fsteps_straight; exact hJ _ m ⟨rfl, by simp [hcond, hq1], by simp [hcond, hr1]⟩
                 · have hnot : ¬ (za < 0 ∧ za.natAbs % zb.natAbs ≠ 0) := fun ⟨_, h2⟩ =>
                     h2 (by have := congrArg BitVec.toNat hrEq0; rwa [hr0Nat] at this)
-                  wp_unfold; exact hJ _ m ⟨rfl, by simp [hnot, hq0Nat], by simp [hnot, hr0Nat]⟩
+                  fsteps_straight
+                  exact hJ _ m ⟨rfl, by simp [hnot, hq0Nat], by simp [hnot, hr0Nat]⟩
               · have hnot : ¬ (za < 0 ∧ za.natAbs % zb.natAbs ≠ 0) := fun ⟨h1, _⟩ => by
                   rw [show encodeInline za >>> (63 : Nat) = encodeInline za >>> 63#64 from rfl,
                     haneg] at haPosB; simp [h1] at haPosB
-                wp_unfold; exact hJ _ m ⟨rfl, by simp [hnot, hq0Nat], by simp [hnot, hr0Nat]⟩
+                fsteps_straight; exact hJ _ m ⟨rfl, by simp [hnot, hq0Nat], by simp [hnot, hr0Nat]⟩
           · exact bi_oom_inline_mag_join hbneg hbmag
         · exact bi_oom_inline_mag_join haneg hamag
       · exact absurd hib hni
     · exact absurd hia hni
   · -- General multi-limb division path
     refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, za, optCell64 remOut oldRem ⋆ R, hwf, hda, by framecalc using hm, ?_⟩
+    refine ⟨st, za, optCell64 remOut oldRem ⋆ R, hwf, hda, fperm% hm, ?_⟩
     refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, zb, optCell64 remOut oldRem ⋆ R, hwf, hdb, by framecalc using hm, ?_⟩
+    refine ⟨st, zb, optCell64 remOut oldRem ⋆ R, hwf, hdb, fperm% hm, ?_⟩
     have hnaPos : 0 < na := biLimbs_pos_of_ne_zero haNe0
     have hnbPos : 0 < nb := biLimbs_pos_of_ne_zero hbNe0
-    have hnaToNat : (BitVec.ofNat 64 na).toNat = na := by
-      unfold biMaxLimbs at hnaMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := by
-      unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hnaToNat : (BitVec.ofNat 64 na).toNat = na := bv64_biMax_tn hnaMax
+    have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := bv64_biMax_tn hnbMax
     fbranch hnaGt hnaLe
     · exact hoom
     fbranch hnbGt hnbLe
     · exact hoom
     have hldScrC : loadVal m i64 (pool + 32#64) = some (BitVec.ofNat 64 st.scratch.length) := by
-      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
-    have hneedBv : (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb + 1#64).toNat =
-        3 * na + 3 * nb + 1 := by unfold biMaxLimbs at hnaMax hnbMax; c0_grind
-    wp_unfold; refine ⟨BitVec.ofNat 64 st.scratch.length, hldScrC, ?_⟩
+      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+    have hneedBv := bi_oom_divmod_need_bv hnaMax hnbMax; fsteps_straight; refine wp_ld hldScrC ?_
     fbranch hscrLt hscrOk
     · exact hoom
     have hscr : 3 * na + 3 * nb + 1 ≤ st.scratch.length := by
       rw [show (3 : BitVec 64) = 3#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl] at hscrOk
       change (3#64 * BitVec.ofNat 64 na + 3#64 * BitVec.ofNat 64 nb + 1#64).toNat ≤ _ at hscrOk
-      rw [hneedBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hscrOk; exact hscrOk
+      rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
     have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
-      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
-    refine ⟨st.scratchPtr, hldScrP, ?_⟩
+      unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+    fsteps_straight; refine wp_ld hldScrP ?_
     let s1 := st.scratch.take na; let s2 := (st.scratch.drop na).take nb
     let s3 := (st.scratch.drop (na + nb)).take na; let s4 := (st.scratch.drop (2 * na + nb)).take nb
     let s5 := (st.scratch.drop (2 * na + 2 * nb)).take (na + 1)
     let s6 := (st.scratch.drop (3 * na + 2 * nb + 1)).take nb
     let s7 := st.scratch.drop (3 * na + 3 * nb + 1)
-    have hs1 : s1.length = na := List.length_take_of_le (by omega)
-    have hs2 : s2.length = nb := by simp [s2]; omega
-    have hs3 : s3.length = na := by simp [s3]; omega
-    have hs4 : s4.length = nb := by simp [s4]; omega
-    have hs5 : s5.length = na + 1 := by simp [s5]; omega
-    have hs6 : s6.length = nb := by simp [s6]; omega
-    have hs7 : 3 * na + 3 * nb + 1 + s7.length = st.scratch.length := by simp [s7]; omega
+    have h6 : 3 * na + 2 * nb + 1 + nb ≤ st.scratch.length := by rw [nat_dm4]; exact hscr
+    have h5 : 2 * na + 2 * nb + (na + 1) ≤ st.scratch.length := by
+      rw [nat_dm3]; exact Nat.le_trans (Nat.le_add_right _ nb) h6
+    have h4 : 2 * na + nb + nb ≤ st.scratch.length := by
+      rw [nat_dm2]; exact Nat.le_trans (Nat.le_add_right _ (na + 1)) h5
+    have h3 : na + nb + na ≤ st.scratch.length := by
+      rw [nat_dm1]; exact Nat.le_trans (Nat.le_add_right _ nb) h4
+    have h2 : na + nb ≤ st.scratch.length := Nat.le_trans (Nat.le_add_right _ na) h3
+    have hs1 : s1.length = na := List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ nb) h2)
+    have hs2 : s2.length = nb := list_dt_len h2; have hs3 : s3.length = na := list_dt_len h3
+    have hs4 : s4.length = nb := list_dt_len h4; have hs5 : s5.length = na + 1 := list_dt_len h5
+    have hs6 : s6.length = nb := list_dt_len h6
+    have hs7 : 3 * na + 3 * nb + 1 + s7.length = st.scratch.length := list_drop_add_len hscr
     have hsp7 : array64 st.scratchPtr st.scratch =
         scr7 st.scratchPtr na nb s1 s2 s3 s4 s5 s6 s7 := by
-      have h := array64_split7_oom st.scratchPtr st.scratch na nb na nb (na + 1) nb (by omega)
-      rw [show na + nb + na = 2 * na + nb by omega,
-        show 2 * na + nb + nb = 2 * na + 2 * nb by omega,
-        show 2 * na + 2 * nb + (na + 1) = 3 * na + 2 * nb + 1 by omega,
-        show 3 * na + 2 * nb + 1 + nb = 3 * na + 3 * nb + 1 by omega] at h
-      exact h
-    have hpB := bv64_ptr_mul8 st.scratchPtr (k := na) (by unfold biMaxLimbs at hnaMax; omega)
-    have hpQ := bv64_ptr_add_mul8 st.scratchPtr (k1 := na) (k2 := nb)
-      (by unfold biMaxLimbs at hnaMax; omega) (by unfold biMaxLimbs at hnbMax; omega)
+      have h := array64_split7_oom st.scratchPtr st.scratch na nb na nb (na + 1) nb
+        (by rw [nat_dm1, nat_dm2, nat_dm3, nat_dm4]; exact hscr)
+      rw [nat_dm1, nat_dm2, nat_dm3, nat_dm4] at h; exact h
+    have hna58 : na < 2 ^ 58 := nat_biMax_lt58 hnaMax
+    have hnb58 : nb < 2 ^ 58 := nat_biMax_lt58 hnbMax
+    have h2a : 2 * na < 2 ^ 30 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hnaMax (d_true rfl)) (d_true rfl)
+    have h2b : 2 * nb < 2 ^ 30 :=
+      Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hnbMax (d_true rfl)) (d_true rfl)
+    have hpB := bv64_ptr_mul8 st.scratchPtr (k := na) hna58
+    have hpQ := bv64_ptr_add_mul8 st.scratchPtr (k1 := na) (k2 := nb) hna58 hnb58
     have hpR : st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb)) + BitVec.ofNat 64 na * 8#64 =
         st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb)) := by
       rw [show (8#64 : BitVec 64) = 8 from rfl,
         bv64_ptr_add_mul8 st.scratchPtr (k1 := na + nb) (k2 := na)
-          (by unfold biMaxLimbs at hnaMax hnbMax; omega) (by unfold biMaxLimbs at hnaMax; omega)]
-      congr 2; omega
+          (Nat.lt_trans (Nat.add_lt_add hnaMax hnbMax) (d_true rfl)) hna58, nat_dm1]
     have hpTq : st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + nb)) + BitVec.ofNat 64 nb * 8#64 =
         st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb)) := by
       rw [show (8#64 : BitVec 64) = 8 from rfl,
         bv64_ptr_add_mul8 st.scratchPtr (k1 := 2 * na + nb) (k2 := nb)
-          (by unfold biMaxLimbs at hnaMax hnbMax; omega) (by unfold biMaxLimbs at hnbMax; omega)]
-      congr 2; omega
+          (Nat.lt_trans (Nat.add_lt_add h2a
+            (Nat.lt_trans hnbMax (d_true rfl : biMaxLimbs < 2 ^ 30))) (d_true rfl)) hnb58, nat_dm2]
     have hpTr : st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb)) +
         BitVec.ofNat 64 na * 8#64 + 1#64 * 8#64 =
         st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1)) := by
-      rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-      unfold biMaxLimbs at hnaMax hnbMax; c0_grind
+      rw [show (8#64 : BitVec 64) = 8 from rfl,
+        show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
+        bv64_ptr_add_mul8 st.scratchPtr (k1 := 2 * na + 2 * nb) (k2 := na)
+          (Nat.lt_trans (Nat.add_lt_add h2a h2b) (d_true rfl)) hna58,
+        bv64_ptr_add_mul8 st.scratchPtr (k1 := 2 * na + 2 * nb + na) (k2 := 1)
+          (Nat.lt_trans (Nat.add_lt_add (Nat.add_lt_add h2a h2b)
+            (Nat.lt_trans hnaMax (d_true rfl : biMaxLimbs < 2 ^ 30))) (d_true rfl)) (d_true rfl),
+        Nat.add_assoc, nat_dm3]
     unfold BiPool.At at hm; rw [hsp7] at hm; unfold scr7 at hm
     refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, za, s1, _, hwf, hda, by omega, by unfold BiPool.LimbsAt at hm; framecalc using hm,
-      ?_⟩
+    refine ⟨st, za, s1, _, hwf, hda, Nat.le_of_eq hs1.symm,
+      by unfold BiPool.LimbsAt at hm; fperm hm, ?_⟩
     intro aBuf m2 haLen haVal _ hm2
     have hpB' : st.scratchPtr + BitVec.ofNat 64 (biLimbs za) * (8 : BitVec 64) =
         st.scratchPtr + BitVec.ofNat 64 (8 * na) := hpB
-    refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, zb, s2, _, hwf, hdb, by omega, by rw [hpB']; framecalc using hm2, ?_⟩
+    refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val, lift2]
+    refine ⟨st, zb, s2, _, hwf, hdb, Nat.le_of_eq hs2.symm, by rw [hpB']; fperm hm2, ?_⟩
     intro bBuf m3 hbLen hbVal hbTop hm3; rw [hpB'] at hm3
     have hpQ' : st.scratchPtr + BitVec.ofNat 64 (8 * na) +
         BitVec.ofNat 64 (biLimbs zb) * (8 : BitVec 64) =
@@ -1811,44 +1844,44 @@ theorem bi_divmod_oom_wp (Γ : Env)
     have hpTr' : st.scratchPtr + BitVec.ofNat 64 (8 * (2 * na + 2 * nb)) +
         BitVec.ofNat 64 (biLimbs za) * (8 : BitVec 64) + (1 : BitVec 64) * 8 =
         st.scratchPtr + BitVec.ofNat 64 (8 * (3 * na + 2 * nb + 1)) := hpTr
+    have haL : aBuf.length = na := haLen.trans hs1; have hbL : bBuf.length = nb := hbLen.trans hs2
     refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
     refine ⟨aBuf, bBuf, s3, s4, _,
-      by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
-      by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
-      by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
+      by rw [hnaToNat]; exact hnaPos, by rw [hnbToNat]; exact hnbPos,
+      by rw [hnaToNat, haL]; exact Nat.le_refl _, by rw [hnbToNat, hbL]; exact Nat.le_refl _,
+      by rw [hnaToNat, hs3]; exact Nat.le_refl _, by rw [hnbToNat, hs4]; exact Nat.le_refl _,
       by rw [hnbToNat]; exact hbTop hnbPos,
-      by rw [hpB', hpQ', hpR']; framecalc using hm3, ?_⟩
+      by rw [hpB', hpQ', hpR']; fperm hm3, ?_⟩
     intro qBuf rBuf m4 hqBufLen hrBufLen hqBufVal hrBufVal hm4
+    have hqL : qBuf.length = na := hqBufLen.trans hs3
+    have hrL : rBuf.length = nb := hrBufLen.trans hs4
     rw [hpB', hpQ', hpR'] at hm4; rw [hnaToNat, hnbToNat, haVal, hbVal] at hqBufVal hrBufVal
     refine wp_call_spec hTrim ?_; dsimp only [vals, Arg.val]
-    refine ⟨qBuf, _, by rw [hnaToNat]; omega, by rw [hpB', hpQ']; framecalc using hm4, ?_⟩
+    refine ⟨qBuf, _, by rw [hnaToNat, hqL]; exact Nat.le_refl _, by rw [hpB', hpQ']; fperm hm4, ?_⟩
     refine wp_call_spec hTrim ?_; dsimp only [vals, Arg.val]
-    refine ⟨rBuf, _, by rw [hnbToNat]; omega, by rw [hpB', hpQ', hpR']; framecalc using hm4, ?_⟩
-    rw [hnaToNat, hnbToNat]
-    have hanegEq := bi_oom_bv64_hdr_sign_bit (z := za) hnaMax
+    refine ⟨rBuf, _, by rw [hnbToNat, hrL]; exact Nat.le_refl _,
+      by rw [hpB', hpQ', hpR']; fperm hm4, ?_⟩
+    rw [hnaToNat, hnbToNat]; have hanegEq := bi_oom_bv64_hdr_sign_bit (z := za) hnaMax
     have hbnegEq := bi_oom_bv64_hdr_sign_bit (z := zb) hnbMax
     have hm4Clean : (BiPool.LimbsAt pool st ⋆
         scr7 st.scratchPtr na nb aBuf bBuf qBuf rBuf s5 s6 s7 ⋆
         optCell64 remOut oldRem ⋆ R) m4 := by
-      unfold BiPool.LimbsAt scr7; framecalc using hm4
+      unfold BiPool.LimbsAt scr7; fperm hm4
     have hanegEq' : BitVec.ofNat 64 (2 * biLimbs za + if za < 0 then 1 else 0) &&& 1 =
         if za < 0 then 1#64 else 0#64 := hanegEq
     have hbnegEq' : BitVec.ofNat 64 (2 * biLimbs zb + if zb < 0 then 1 else 0) &&& 1 =
         if zb < 0 then 1#64 else 0#64 := hbnegEq
-    wp_unfold
+    fsteps_straight; dsimp only [lift2, Arg.val]
     rw [hpB', hpQ', hpR', hpTq', hpTr', hanegEq', hbnegEq']
     exact bi_divmod_oom_adjust_wp hAdd1 hSub hPackOom hwf hbNe0 hnaMax hnbMax
-      (by omega) (by omega) (by omega) (by omega) hs5 hs6 hs7 hbVal hqBufVal hrBufVal hm4Clean hQ
+      haL hbL hqL hrL hs5 hs6 hs7 hbVal hqBufVal hrBufVal hm4Clean hQ
 
-private theorem bi_gcd_oom_loop_wp {Γ : Env}
-    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
-    (hTrim : Γ.Has "bn_trim" bnTrimSpec)
-    (hCopy : Γ.Has "bn_copy" bnCopySpec)
+private theorem bi_gcd_oom_loop_wp {Γ : Env} (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
+    (hTrim : Γ.Has "bn_trim" bnTrimSpec) (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec)
     {pool : BitVec 64} {st : PoolState} {za zb : Int}
     {u0Buf v0Buf s3 s4 s5 : List (BitVec 64)} {R : Mem 64 → Prop} {m3 : Mem 64}
-    {Q : Post [i64]} {X : XPost}
-    (hwf : st.Wf) (haNe0 : za ≠ 0) (hbNe0 : zb ≠ 0)
+    {Q : Post [i64]} {X : XPost} (hwf : st.Wf) (haNe0 : za ≠ 0) (hbNe0 : zb ≠ 0)
     (hnaMax : biLimbs za < biMaxLimbs) (hnbMax : biLimbs zb < biMaxLimbs)
     (hu0L : u0Buf.length = max (biLimbs za) (biLimbs zb))
     (hv0L : v0Buf.length = max (biLimbs za) (biLimbs zb))
@@ -1893,15 +1926,11 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
         fun Js => Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 na), Arg.var (BitVec.ofNat 64 nb), ()))
       m3 := by
   open Classical in
-  dsimp only
-  let na := biLimbs za; let nb := biLimbs zb; let maxn := max na nb
-  have hwf3 := hwf.2.2
-  have hnaPos : 0 < na := biLimbs_pos_of_ne_zero haNe0
+  dsimp only; let na := biLimbs za; let nb := biLimbs zb; let maxn := max na nb
+  have hwf3 := hwf.2.2; have hnaPos : 0 < na := biLimbs_pos_of_ne_zero haNe0
   have hnbPos : 0 < nb := biLimbs_pos_of_ne_zero hbNe0
-  have hnaToNat : (BitVec.ofNat 64 na).toNat = na := by
-    unfold biMaxLimbs at hnaMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := by
-    unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnaToNat : (BitVec.ofNat 64 na).toNat = na := bv64_biMax_tn hnaMax
+  have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := bv64_biMax_tn hnbMax
   refine wp_loop_inv
     (fun puv ml =>
       ∃ uBuf vBuf qBuf rBuf : List (BitVec 64),
@@ -1920,10 +1949,11 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
           (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆ fun _ => True) ml then
         limbsVal ((Classical.choose h).take puv.2.1.toNat)
       else 0) ?_ ?_
-  · intro J hJ; wp_unfold
+  · intro J hJ; fsteps_straight
     refine hJ (BitVec.ofNat 64 na, BitVec.ofNat 64 nb, ()) m3
       ⟨u0Buf, v0Buf, s3, s4, hu0L, hv0L, hs3, hs4,
-       by rw [hnaToNat]; omega, by rw [hnaToNat]; omega, by rw [hnbToNat]; omega,
+       hnaToNat.symm ▸ hnaPos, hnaToNat.symm ▸ Nat.le_max_left na nb,
+       hnbToNat.symm ▸ Nat.le_max_right na nb,
        fun _ => by rw [hnbToNat]; exact hv0Top hnbPos,
        by rw [hnaToNat, hnbToNat, hu0Val, hv0Val], hm3⟩
   · rintro J ⟨nuBv, nvBv, ⟨⟩⟩ ml ⟨uBuf, vBuf, qBuf, rBuf, huL, hvL, hqL, hrL, hnuPos, hnuLe,
@@ -1932,41 +1962,48 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
     fbranch hnvGt hnv0
     · have hnvPos : 0 < nvBv.toNat := by simpa using hnvGt
       have hvPosVal : 0 < limbsVal (vBuf.take nvBv.toNat) :=
-        limbsVal_pos_of_top hnvPos (by omega) (hvTop hnvPos)
+        limbsVal_pos_of_top hnvPos (hvL.symm ▸ hnvLe) (hvTop hnvPos)
       refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
-      refine ⟨uBuf, vBuf, qBuf, rBuf, _, hnuPos, hnvPos, by omega, by omega, by omega, by omega,
-        hvTop hnvPos, by framecalc using hml, ?_⟩
+      refine ⟨uBuf, vBuf, qBuf, rBuf, _, hnuPos, hnvPos, huL.symm ▸ hnuLe, hvL.symm ▸ hnvLe,
+        hqL.symm ▸ hnuLe, hrL.symm ▸ hnvLe, hvTop hnvPos, fperm% hml, ?_⟩
       intro qBuf' rBuf' m4 hq'L hr'L _ hr'Val hm4
+      have hq'Max : qBuf'.length = maxn := hq'L.trans hqL
+      have hr'Max : rBuf'.length = maxn := hr'L.trans hrL
       refine wp_call_spec hTrim ?_; dsimp only [vals, Arg.val]
-      refine ⟨rBuf', _, by omega, by framecalc using hm4, ?_⟩
+      refine ⟨rBuf', _, hr'Max.symm ▸ hnvLe, fperm% hm4, ?_⟩
       let nr := trimLenLoop rBuf' nvBv.toNat
       have hnrLe : nr ≤ nvBv.toNat := trimLenLoop_le rBuf' nvBv.toNat
-      have hnrToNat : (BitVec.ofNat 64 nr).toNat = nr := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hnrLe nvBv.isLt)]
+      have hnrMax : nr ≤ maxn := Nat.le_trans hnrLe hnvLe
+      have hnrToNat : (BitVec.ofNat 64 nr).toNat = nr :=
+        bv64_ofNat_tn (Nat.lt_of_le_of_lt hnrLe nvBv.isLt)
       have hnrVal : limbsVal (rBuf'.take nr) =
           limbsVal (uBuf.take nuBv.toNat) % limbsVal (vBuf.take nvBv.toNat) :=
-        (limbsVal_trimLenLoop rBuf' nvBv.toNat (by omega)).trans hr'Val
+        (limbsVal_trimLenLoop rBuf' nvBv.toNat (hr'Max.symm ▸ hnvLe)).trans hr'Val
       refine wp_call_spec hCopy ?_; dsimp only [vals, Arg.val]
-      refine ⟨uBuf, vBuf, _, by omega, by omega, by framecalc using hm4, ?_⟩
-      intro m5 hm5
-      let uBuf' := vBuf.take nvBv.toNat ++ uBuf.drop nvBv.toNat
+      refine ⟨uBuf, vBuf, _, huL.symm ▸ hnvLe, hvL.symm ▸ hnvLe, fperm% hm4, ?_⟩
+      intro m5 hm5; let uBuf' := vBuf.take nvBv.toNat ++ uBuf.drop nvBv.toNat
       refine wp_call_spec hCopy ?_; dsimp only [vals, Arg.val]
-      refine ⟨vBuf, rBuf', _, by rw [hnrToNat]; omega, by rw [hnrToNat]; omega,
-        by framecalc using hm5, ?_⟩
-      intro m6 hm6
-      let vBuf' := rBuf'.take nr ++ vBuf.drop nr
-      have hu'L : uBuf'.length = maxn := by simp [uBuf', huL, hvL]; omega
-      have hv'L : vBuf'.length = maxn := by simp [vBuf', hr'L, hvL, hrL]; omega
+      refine ⟨vBuf, rBuf', _, by rw [hnrToNat, hvL]; exact hnrMax,
+        by rw [hnrToNat, hr'Max]; exact hnrMax, fperm% hm5, ?_⟩
+      intro m6 hm6; let vBuf' := rBuf'.take nr ++ vBuf.drop nr
+      have hu'L : uBuf'.length = maxn := list_take_append_drop_len hvL huL hnvLe
+      have hv'L : vBuf'.length = maxn := list_take_append_drop_len hr'Max hvL hnrMax
       have hu'Tk : uBuf'.take nvBv.toNat = vBuf.take nvBv.toNat := by
-        dsimp only [uBuf']; rw [List.take_append_of_le_length (by simp [hvL]; omega),
+        dsimp only [uBuf']
+        rw [List.take_append_of_le_length
+            (Nat.le_of_eq (List.length_take_of_le (hvL.symm ▸ hnvLe)).symm),
           List.take_take, Nat.min_self]
       have hv'Tk : vBuf'.take nr = rBuf'.take nr := by
-        dsimp only [vBuf']; rw [List.take_append_of_le_length (by simp [hr'L, hrL]; omega),
+        dsimp only [vBuf']
+        rw [List.take_append_of_le_length
+          (Nat.le_of_eq (List.length_take_of_le (hr'Max.symm ▸ hnrMax)).symm),
           List.take_take, Nat.min_self]
       have hv'Top : 0 < nr → vBuf'[nr - 1]! ≠ 0#64 := fun hpos => by
-        have h1 := getLast_take_ne_zero rBuf' nvBv.toNat hpos (by omega)
-        have hlt1 : nr - 1 < (rBuf'.take nr).length := by simp [hr'L, hrL]; omega
-        have hlt2 : nr - 1 < vBuf'.length := by omega
+        have h1 := getLast_take_ne_zero rBuf' nvBv.toNat hpos (hr'Max.symm ▸ hnvLe)
+        have hltNr : nr - 1 < nr := Nat.sub_lt hpos Nat.zero_lt_one
+        have htkLen : (rBuf'.take nr).length = nr := List.length_take_of_le (hr'Max.symm ▸ hnrMax)
+        have hlt1 : nr - 1 < (rBuf'.take nr).length := htkLen.symm ▸ hltNr
+        have hlt2 : nr - 1 < vBuf'.length := hv'L.symm ▸ Nat.lt_of_lt_of_le hltNr hnrMax
         have heq : vBuf'[nr - 1]! = (rBuf'.take nr).getLast! := by
           have h1' : vBuf'[nr - 1]! = (vBuf'.take nr)[nr - 1]! := by
             rw [getElem!_pos vBuf' (nr - 1) hlt2,
@@ -1974,7 +2011,7 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
           rw [h1', hv'Tk, getElem!_pos (rBuf'.take nr) (nr - 1) hlt1]
           have hne : rBuf'.take nr ≠ [] := by intro h; rw [h] at hlt1; simp at hlt1
           rw [list_getLast!_eq_getLast _ hne, List.getLast_eq_getElem]
-          congr 1; simp [hr'L, hrL]; omega
+          congr 1; rw [htkLen]
         rwa [heq]
       have huniq : ∀ (xs ys : List (BitVec 64)) (m0 : Mem 64),
           xs.length = maxn → ys.length = maxn →
@@ -1995,13 +2032,11 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
         have hex : ∃ vb : List (BitVec 64), vb.length = maxn ∧ k.toNat ≤ maxn ∧
             (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vb ⋆ fun _ => True) m0 :=
           ⟨xs, hxl, hkl, hmx⟩
-        simp only [hex, ↓reduceDIte]
-        have hspec := Classical.choose_spec hex
+        simp only [hex, ↓reduceDIte]; have hspec := Classical.choose_spec hex
         rw [huniq (Classical.choose hex) xs m0 hspec.1 hxl hspec.2.2 hmx]
       have hmlV : (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf ⋆
           fun _ => True) ml := by
-        rw [sep_comm]
-        exact sep_mono (fun _ _ => trivial) (by rw [sep_comm]; framecalc using hml)
+        rw [sep_comm]; exact sep_mono (fun _ _ => trivial) (by rw [sep_comm]; fperm hml)
       have hm6V : (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf' ⋆
           fun _ => True) m6 := by
         have h1 : (array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) vBuf' ⋆
@@ -2009,20 +2044,18 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
              array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf' ⋆
              array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf' ⋆
              array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R)) m6 := by
-          rw [hnrToNat] at hm6; framecalc using hm6
+          rw [hnrToNat] at hm6; fperm hm6
         rw [sep_comm]; exact sep_mono (fun _ _ => trivial) (by rw [sep_comm]; exact h1)
-      wp_unfold
-      refine hBack (nvBv, BitVec.ofNat 64 nr, ()) m6 ?_
-        ⟨uBuf', vBuf', qBuf', rBuf', hu'L, hv'L, by omega, by omega, hnvPos, hnvLe,
-         by rw [hnrToNat]; omega, fun h => by rw [hnrToNat] at h ⊢; exact hv'Top h,
+      fsteps_straight; refine hBack (nvBv, BitVec.ofNat 64 nr, ()) m6 ?_
+        ⟨uBuf', vBuf', qBuf', rBuf', hu'L, hv'L, hq'Max, hr'Max, hnvPos, hnvLe,
+         hnrToNat.symm ▸ hnrMax, fun h => by rw [hnrToNat] at h ⊢; exact hv'Top h,
          by rw [hnrToNat, hu'Tk, hv'Tk, hnrVal, Nat.gcd_comm (limbsVal (vBuf.take nvBv.toNat)),
             ← Nat.gcd_rec, Nat.gcd_comm, hgcd],
-         by rw [hnrToNat] at hm6; framecalc using hm6⟩
-      rw [hmu_eq vBuf' (BitVec.ofNat 64 nr) m6 hv'L (by rw [hnrToNat]; omega) hm6V,
+         by rw [hnrToNat] at hm6; fperm hm6⟩
+      rw [hmu_eq vBuf' (BitVec.ofNat 64 nr) m6 hv'L (hnrToNat.symm ▸ hnrMax) hm6V,
         hmu_eq vBuf nvBv ml hvL hnvLe hmlV, hnrToNat, hv'Tk, hnrVal]
       exact Nat.mod_lt _ hvPosVal
-    · have hnvEq0 : nvBv.toNat = 0 := by
-        rw [show (0 : BitVec 64).toNat = 0 from rfl] at hnv0; omega
+    · have hnvEq0 : nvBv.toNat = 0 := Nat.eq_zero_of_le_zero hnv0
       have huVal : limbsVal (uBuf.take nuBv.toNat) = Nat.gcd za.natAbs zb.natAbs := by
         rw [hnvEq0, List.take_zero] at hgcd; simpa [limbsVal] using hgcd
       refine wp_call_spec hPackOom ?_; dsimp only [vals, Arg.val]
@@ -2031,12 +2064,11 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
         array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) qBuf ⋆
         array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) rBuf ⋆
         array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5 ⋆ R,
-        hwf, Or.inl rfl, by omega, by framecalc using hml, ?_⟩
-      dsimp only; intro res st' m' hwf' hExt hscrEq hres hm'; wp_unfold
-      simp only [huVal] at hres
-      let scr' := uBuf ++ vBuf ++ qBuf ++ rBuf ++ s5
+        hwf, Or.inl rfl, huL.symm ▸ hnuLe, fperm% hml, ?_⟩
+      dsimp only; intro res st' m' hwf' hExt hscrEq hres hm'; fsteps_straight
+      simp only [huVal] at hres; let scr' := uBuf ++ vBuf ++ qBuf ++ rBuf ++ s5
       have hscr'Len : scr'.length = st.scratch.length := by
-        simp only [scr', List.length_append, huL, hvL, hqL, hrL]; omega
+        simp only [scr', List.length_append, huL, hvL, hqL, hrL, nat_2m, nat_3m, nat_4m]; exact hs5
       let st'' : PoolState := { st' with scratch := scr' }
       have hwf'' : st''.Wf := ⟨hwf'.1, hwf'.2.1, by dsimp [st'']; rw [hscr'Len]; exact hwf3⟩
       have hExt'' : st.Extends st'' :=
@@ -2049,25 +2081,18 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
         · right; exact BigInt.Denotes.mono
             ⟨rfl, rfl, rfl, by simp only [st'', hscr'Len], Nat.le_refl _, rfl⟩ hd
       refine hQ res st'' m' hwf'' hExt'' hres'' ?_
-      unfold BiPool.At; unfold BiPool.LimbsAt at hm' ⊢; dsimp only [st'']
-      rw [hExt.2.1, hscr'Len]
+      unfold BiPool.At; unfold BiPool.LimbsAt at hm' ⊢; dsimp only [st'']; rw [hExt.2.1, hscr'Len]
       have hjn := array64_join5_oom st.scratchPtr uBuf vBuf qBuf rBuf s5
         maxn maxn maxn maxn huL hvL hqL hrL
-      rw [show maxn + maxn = 2 * maxn by omega, show 2 * maxn + maxn = 3 * maxn by omega,
-        show 3 * maxn + maxn = 4 * maxn by omega] at hjn
+      rw [nat_2m, nat_3m, nat_4m] at hjn
       have hsc_eq : st'.scratch.length = st.scratch.length := hExt.2.2.2.1
-      rw [hsc_eq, hExt.2.1] at hm'; rw [← hjn]; framecalc using hm'
+      rw [hsc_eq, hExt.2.1] at hm'; rw [← hjn]; fperm hm'
 
-theorem bi_gcd_oom_wp (Γ : Env)
-    (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
-    (hNegOom : Γ.Has "bi_neg" biNegOomSpec)
-    (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
-    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
-    (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
-    (hTrim : Γ.Has "bn_trim" bnTrimSpec)
-    (hCopy : Γ.Has "bn_copy" bnCopySpec)
-    (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
+theorem bi_gcd_oom_wp (Γ : Env) (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
+    (hNegOom : Γ.Has "bi_neg" biNegOomSpec) (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
+    (hLen : Γ.Has "bi_limb_len" biLimbLenSpec) (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec) (hTrim : Γ.Has "bn_trim" bnTrimSpec)
+    (hCopy : Γ.Has "bn_copy" bnCopySpec) (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
     ∀ xs m Q X, biGcdOomSpec xs m Q X → Func.wp Γ bi_gcd.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hda, hdb, hm, hQ⟩
   let na := biLimbs za; let nb := biLimbs zb; let maxn := max na nb
@@ -2080,7 +2105,7 @@ theorem bi_gcd_oom_wp (Γ : Env)
   · have ha0 : za = 0 := (BigInt.Denotes.eq_one_iff hda).mp ha1
     fbranch hb1 hbNe1
     · have hb0 : zb = 0 := (BigInt.Denotes.eq_one_iff hdb).mp hb1
-      wp_unfold; exact hQ 1#64 st m hwf (PoolState.Extends.refl st)
+      fsteps_straight; exact hQ 1#64 st m hwf (PoolState.Extends.refl st)
         (Or.inr (by
           rw [ha0, hb0]; simp [Int.natAbs_zero]
           exact Or.inl ⟨isInlineInt_zero, encodeInline_zero⟩)) hm
@@ -2095,12 +2120,15 @@ theorem bi_gcd_oom_wp (Γ : Env)
           · simp [h] at hnegB
         refine wp_call_spec hNegOom ?_; dsimp only [vals, Arg.val]
         refine ⟨st, zb, R, hwf, hdb, hm, ?_⟩
-        dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
-        have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = -zb := by rw [ha0]; simp; omega
+        dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
+        have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = -zb := by
+          rw [ha0, Int.natAbs_zero, Nat.gcd_zero_left]; exact int_natAbs_of_neg hlt
         rw [← hgEq] at hres; exact hJ _ _ (hQ res st' m' hwf' hExt hres hm')
       · have hnn : ¬ zb < 0 := fun h => by simp [h] at hnnB
-        have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = zb := by rw [ha0]; simp; omega
-        wp_unfold; exact hJ _ _ (hQ b st m hwf (PoolState.Extends.refl st)
+        have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = zb := by
+          rw [ha0, Int.natAbs_zero, Nat.gcd_zero_left]
+          exact Int.natAbs_of_nonneg (Int.not_lt.mp hnn)
+        fsteps_straight; exact hJ _ _ (hQ b st m hwf (PoolState.Extends.refl st)
           (Or.inr (by rw [hgEq]; exact hdb)) hm)
   fbranch hb1 hbNe1
   · have hb0 : zb = 0 := (BigInt.Denotes.eq_one_iff hdb).mp hb1
@@ -2115,12 +2143,15 @@ theorem bi_gcd_oom_wp (Γ : Env)
         · simp [h] at hnegA
       refine wp_call_spec hNegOom ?_; dsimp only [vals, Arg.val]
       refine ⟨st, za, R, hwf, hda, hm, ?_⟩
-      dsimp only; intro res st' m' hwf' hExt hres hm'; wp_unfold
-      have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = -za := by rw [hb0]; simp; omega
+      dsimp only; intro res st' m' hwf' hExt hres hm'; fsteps_straight
+      have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = -za := by
+        rw [hb0, Int.natAbs_zero, Nat.gcd_zero_right]; exact int_natAbs_of_neg hlt
       rw [← hgEq] at hres; exact hJ _ _ (hQ res st' m' hwf' hExt hres hm')
     · have hnn : ¬ za < 0 := fun h => by simp [h] at hnnA
-      have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = za := by rw [hb0]; simp; omega
-      wp_unfold; exact hJ _ _ (hQ a st m hwf (PoolState.Extends.refl st)
+      have hgEq : (Nat.gcd za.natAbs zb.natAbs : Int) = za := by
+        rw [hb0, Int.natAbs_zero, Nat.gcd_zero_right]
+        exact Int.natAbs_of_nonneg (Int.not_lt.mp hnn)
+      fsteps_straight; exact hJ _ _ (hQ a st m hwf (PoolState.Extends.refl st)
         (Or.inr (by rw [hgEq]; exact hda)) hm)
   have haNe0 : za ≠ 0 := fun h => haNe1 ((BigInt.Denotes.eq_one_iff hda).mpr h)
   have hbNe0 : zb ≠ 0 := fun h => hbNe1 ((BigInt.Denotes.eq_one_iff hdb).mpr h)
@@ -2129,8 +2160,7 @@ theorem bi_gcd_oom_wp (Γ : Env)
     have ⟨hia, hib⟩ := bv64_inline_both hda hdb hodd
     rcases hda with ⟨_, rfl⟩ | ⟨hni, _⟩
     · rcases hdb with ⟨_, rfl⟩ | ⟨hni, _⟩
-      · have ⟨haneg, hamag⟩ := bv64_inline_mag hia
-        have ⟨hbneg, hbmag⟩ := bv64_inline_mag hib
+      · have ⟨haneg, hamag⟩ := bv64_inline_mag hia; have ⟨hbneg, hbmag⟩ := bv64_inline_mag hib
         refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = za.natAbs) ?_ ?_
         · rintro _ ⟨u0, ⟨⟩⟩ m1 ⟨hm1Eq, hu0⟩; subst m1; dsimp only [Blocks.get_here]
           refine wp_join_group (ts := [i64]) (fun mv m' => m' = m ∧ mv.1.toNat = zb.natAbs) ?_ ?_
@@ -2140,7 +2170,7 @@ theorem bi_gcd_oom_wp (Γ : Env)
             · rintro ⟨rfl, hgcd⟩
               fbranch hvNe0 hv0
               · have hvPos : 0 < v.toNat := bv64_ne_zero_toNat_pos hvNe0
-                refine wp_urem_of hvNe0 ?_; wp_unfold
+                refine wp_urem_of hvNe0 ?_; fsteps_straight
                 exact hBack v (u % v) m (by rw [BitVec.toNat_umod]; exact Nat.mod_lt u.toNat hvPos)
                   ⟨rfl, by
                     rw [BitVec.toNat_umod, Nat.gcd_comm v.toNat, ← Nat.gcd_rec,
@@ -2150,12 +2180,12 @@ theorem bi_gcd_oom_wp (Γ : Env)
                 refine wp_call_spec hMag1Oom ?_; dsimp only [vals, Arg.val]
                 unfold BiPool.At at hm
                 refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl,
-                  by framecalc using hm, ?_⟩
-                dsimp only; intro res st' m' hwf' hExt hscr hres hm'; wp_unfold
+                  fperm% hm, ?_⟩
+                dsimp only; intro res st' m' hwf' hExt hscr hres hm'; fsteps_straight
                 simp only [huEq] at hres
                 refine hQ res st' m' hwf' hExt hres ?_
-                unfold BiPool.At; rw [hExt.2.1, hscr]; framecalc using hm'
-            · wp_unfold; exact hJ u0 v0 m ⟨rfl, by rw [hu0, hv0]⟩
+                unfold BiPool.At; rw [hExt.2.1, hscr]; fperm hm'
+            · fsteps_straight; exact hJ u0 v0 m ⟨rfl, by rw [hu0, hv0]⟩
           · exact bi_oom_inline_mag_join hbneg hbmag
         · exact bi_oom_inline_mag_join haneg hamag
       · exact absurd hib hni
@@ -2165,68 +2195,70 @@ theorem bi_gcd_oom_wp (Γ : Env)
     refine ⟨st, za, R, hwf, hda, hm, ?_⟩
     refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
     refine ⟨st, zb, R, hwf, hdb, hm, ?_⟩
-    have hnaToNat : (BitVec.ofNat 64 na).toNat = na := by
-      unfold biMaxLimbs at hnaMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := by
-      unfold biMaxLimbs at hnbMax; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    dsimp only
+    have hnaToNat : (BitVec.ofNat 64 na).toNat = na := bv64_biMax_tn hnaMax
+    have hnbToNat : (BitVec.ofNat 64 nb).toNat = nb := bv64_biMax_tn hnbMax; dsimp only
     fjoin_vars (inv := fun mx m1 => m = m1 ∧ mx = BitVec.ofNat 64 maxn)
     · rintro ⟨rfl, rfl⟩
       fbranch hmxGt hmxLe
       · exact hoom
       have hldScrC : loadVal m i64 (pool + 32#64) = some (BitVec.ofNat 64 st.scratch.length) := by
-        unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
-      have hneedBv : (4#64 * BitVec.ofNat 64 maxn).toNat = 4 * maxn := by
-        unfold biMaxLimbs at hnaMax hnbMax; c0_grind
-      wp_unfold; refine ⟨BitVec.ofNat 64 st.scratch.length, hldScrC, ?_⟩
+        unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+      have hmaxLt : maxn < biMaxLimbs := Nat.max_lt.mpr ⟨hnaMax, hnbMax⟩
+      have hneedBv : (4#64 * BitVec.ofNat 64 maxn).toNat = 4 * maxn :=
+        bv64_mul_tn (d_true rfl) (Nat.lt_trans hmaxLt (d_true rfl))
+          (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hmaxLt (d_true rfl)) (d_true rfl))
+      fsteps_straight; refine wp_ld hldScrC ?_
       fbranch hscrLt hscrOk
       · exact hoom
       have hscr : 4 * maxn ≤ st.scratch.length := by
         rw [show (4 : BitVec 64) = 4#64 from rfl] at hscrOk
-        rw [hneedBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hscrOk; exact hscrOk
+        rw [hneedBv, bv64_ofNat_tn (Nat.lt_trans hwf3 (d_true rfl))] at hscrOk; exact hscrOk
       have hldScrP : loadVal m i64 (pool + 24#64) = some st.scratchPtr := by
-        unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (by framecalc using hm)
-      refine ⟨st.scratchPtr, hldScrP, ?_⟩
-      let s1 := st.scratch.take maxn
-      let s2 := (st.scratch.drop maxn).take maxn
-      let s3 := (st.scratch.drop (2 * maxn)).take maxn
-      let s4 := (st.scratch.drop (3 * maxn)).take maxn
-      let s5 := st.scratch.drop (4 * maxn)
-      have hs1 : s1.length = maxn := List.length_take_of_le (by omega)
-      have hs2 : s2.length = maxn := by simp [s2]; omega
-      have hs3 : s3.length = maxn := by simp [s3]; omega
-      have hs4 : s4.length = maxn := by simp [s4]; omega
-      have hs5 : 4 * maxn + s5.length = st.scratch.length := by simp [s5]; omega
+        unfold BiPool.At BiPool.LimbsAt at hm; exact loadVal_cell64 (fperm% hm)
+      fsteps_straight; refine wp_ld hldScrP ?_; let s1 := st.scratch.take maxn
+      let s2 := (st.scratch.drop maxn).take maxn; let s3 := (st.scratch.drop (2 * maxn)).take maxn
+      let s4 := (st.scratch.drop (3 * maxn)).take maxn; let s5 := st.scratch.drop (4 * maxn)
+      have h4 : 3 * maxn + maxn ≤ st.scratch.length := by rw [nat_4m]; exact hscr
+      have h3 : 2 * maxn + maxn ≤ st.scratch.length := by
+        rw [nat_3m]; exact Nat.le_trans (Nat.le_add_right _ maxn) h4
+      have h2 : maxn + maxn ≤ st.scratch.length := by
+        rw [nat_2m]; exact Nat.le_trans (Nat.le_add_right _ maxn) h3
+      have hs1 : s1.length = maxn :=
+        List.length_take_of_le (Nat.le_trans (Nat.le_add_right _ maxn) h2)
+      have hs2 : s2.length = maxn := list_dt_len h2; have hs3 : s3.length = maxn := list_dt_len h3
+      have hs4 : s4.length = maxn := list_dt_len h4
+      have hs5 : 4 * maxn + s5.length = st.scratch.length := list_drop_add_len hscr
       have hsp5 : array64 st.scratchPtr st.scratch =
           (array64 st.scratchPtr s1 ⋆
            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * maxn)) s2 ⋆
            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn))) s3 ⋆
            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn))) s4 ⋆
            array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (4 * maxn))) s5) := by
-        have h := array64_split5_oom st.scratchPtr st.scratch maxn maxn maxn maxn (by omega)
-        simpa [s1, s2, s3, s4, s5, show maxn + maxn = 2 * maxn by omega,
-          show 2 * maxn + maxn = 3 * maxn by omega,
-          show 3 * maxn + maxn = 4 * maxn by omega] using h
-      have hlimM : maxn < 2 ^ 58 := by unfold biMaxLimbs at hnaMax hnbMax; omega
+        have h := array64_split5_oom st.scratchPtr st.scratch maxn maxn maxn maxn
+          (by rw [nat_2m, nat_3m, nat_4m]; exact hscr)
+        simpa [s1, s2, s3, s4, s5, nat_2m, nat_3m, nat_4m] using h
+      have hlimM : maxn < 2 ^ 58 := nat_biMax_lt58 hmaxLt
       have hpV := bv64_ptr_mul8 st.scratchPtr hlimM
       have hpQ : st.scratchPtr + BitVec.ofNat 64 (8 * maxn) + BitVec.ofNat 64 maxn * 8#64 =
           st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn)) := by
-        rw [show (8#64 : BitVec 64) = 8 from rfl, bv64_ptr_add_mul8 st.scratchPtr hlimM hlimM]
-        congr 2; omega
+        rw [show (8#64 : BitVec 64) = 8 from rfl, bv64_ptr_add_mul8 st.scratchPtr hlimM hlimM,
+          nat_2m]
       have hpR : st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn)) + BitVec.ofNat 64 maxn * 8#64 =
           st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn)) := by
         rw [show (8#64 : BitVec 64) = 8 from rfl,
-          bv64_ptr_add_mul8 st.scratchPtr (by omega) hlimM]
-        congr 2; omega
+          bv64_ptr_add_mul8 st.scratchPtr
+            (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hmaxLt (d_true rfl)) (d_true rfl)) hlimM,
+          nat_3m]
       unfold BiPool.At at hm; rw [hsp5] at hm
       refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-      refine ⟨st, za, s1, _, hwf, hda, by omega, by unfold BiPool.LimbsAt at hm; framecalc using hm,
-        ?_⟩
+      refine ⟨st, za, s1, _, hwf, hda, hs1.symm ▸ Nat.le_max_left na nb,
+        by unfold BiPool.LimbsAt at hm; fperm hm, ?_⟩
       intro u0Buf m2 hu0Len hu0Val _ hm2
       have hpV' : st.scratchPtr + BitVec.ofNat 64 maxn * (8 : BitVec 64) =
           st.scratchPtr + BitVec.ofNat 64 (8 * maxn) := hpV
-      refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val]
-      refine ⟨st, zb, s2, _, hwf, hdb, by omega, by rw [hpV']; framecalc using hm2, ?_⟩
+      refine wp_call_spec hUnpack ?_; dsimp only [vals, Arg.val, lift2]
+      refine ⟨st, zb, s2, _, hwf, hdb, hs2.symm ▸ Nat.le_max_right na nb,
+        by rw [hpV']; fperm hm2, ?_⟩
       intro v0Buf m3 hv0Len hv0Val hv0Top hm3; rw [hpV'] at hm3
       have hnu0 := bi_oom_bv64_hdr_limbs (z := za) hnaMax
       have hnv0 := bi_oom_bv64_hdr_limbs (z := zb) hnbMax
@@ -2239,48 +2271,37 @@ theorem bi_gcd_oom_wp (Γ : Env)
       have hpR' : st.scratchPtr + BitVec.ofNat 64 (8 * (2 * maxn)) +
           BitVec.ofNat 64 maxn * (8 : BitVec 64) =
           st.scratchPtr + BitVec.ofNat 64 (8 * (3 * maxn)) := hpR
-      wp_unfold; rw [hpV', hpQ', hpR', hnu0, hnv0]
+      dsimp only; fsteps_straight; dsimp only [lift2, Arg.val]; rw [hpV', hpQ', hpR', hnu0, hnv0]
       exact bi_gcd_oom_loop_wp hDiv hTrim hCopy hPackOom hwf haNe0 hbNe0 hnaMax hnbMax
-        (by omega) (by omega) hs3 hs4 hs5 hu0Val hv0Val hv0Top
-        (by unfold BiPool.LimbsAt; framecalc using hm3) hQ
+        (hu0Len.trans hs1) (hv0Len.trans hs2) hs3 hs4 hs5 hu0Val hv0Val hv0Top
+        (by unfold BiPool.LimbsAt; fperm hm3) hQ
     · fbranch hgt hle
       · rw [hnaToNat, hnbToNat] at hgt
-        exact hJ (BitVec.ofNat 64 na) m ⟨rfl, by congr 1; exact (Nat.max_eq_left (by omega)).symm⟩
+        exact hJ (BitVec.ofNat 64 na) m
+          ⟨rfl, by congr 1; exact (Nat.max_eq_left (Nat.le_of_lt hgt)).symm⟩
       · rw [hnaToNat, hnbToNat] at hle
         exact hJ (BitVec.ofNat 64 nb) m ⟨rfl, by congr 1; exact (Nat.max_eq_right hle).symm⟩
 
-theorem br_normalize_oom_wp (Γ : Env)
-    (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
-    (hNegOom : Γ.Has "bi_neg" biNegOomSpec)
-    (hGcdOom : Γ.Has "bi_gcd" biGcdOomSpec)
+theorem br_normalize_oom_wp (Γ : Env) (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
+    (hNegOom : Γ.Has "bi_neg" biNegOomSpec) (hGcdOom : Γ.Has "bi_gcd" biGcdOomSpec)
     (hDivOom : Γ.Has "bi_divmod" biDivModOomSpec) :
     ∀ xs m Q X, brNormalizeOomSpec xs m Q X → Func.wp Γ br_normalize.body xs m Q X := by
   rintro ⟨pool, out, num, den, ⟨⟩⟩ m Q X ⟨st, zn, zd, R, hwf, hdn, hdd, hm, hQ⟩
   dsimp only [Func.wp, br_normalize, br_normalize_body]
   fbranch hd1 hdNe1
-  · wp_unfold; exact (hQ 0#64 st m (Or.inl rfl) hwf (PoolState.Extends.refl st)).2 rfl hm
+  · fsteps_straight; exact (hQ 0#64 st m (Or.inl rfl) hwf (PoolState.Extends.refl st)).2 rfl hm
   have hzd : zd ≠ 0 := fun h => hdNe1 ((BigInt.Denotes.eq_one_iff hdd).mpr h)
   fbranch hn1 hnNe1
   · have hzn0 : zn = 0 := (BigInt.Denotes.eq_one_iff hdn).mp hn1
     change (BiPool.At pool st ⋆ Pair64Slot out ⋆ R) m at hm
     obtain ⟨hok0, hok1, hm2⟩ := Pair64Slot.store_cells (w0 := 1#64) (w1 := 3#64)
-      (by framecalc using hm : (Pair64Slot out ⋆ (BiPool.At pool st ⋆ R)) m)
-    wp_unfold; refine ⟨hok0, hok1, ?_⟩
+      (fperm% hm : (Pair64Slot out ⋆ (BiPool.At pool st ⋆ R)) m)
+    refine wp_st_imm hok0 ?_; fsteps_straight; dsimp only; refine wp_st_imm hok1 ?_; fsteps_straight
     refine (hQ 1#64 st _ (Or.inr rfl) hwf (PoolState.Extends.refl st)).1 rfl hzd ?_
     have hmk : BigRat.mkNorm zn zd hzd = BigRat.zero := by
       rw [hzn0]; apply BigRat.ext <;>
         simp [BigRat.mkNorm, BigRat.zero, Nat.div_self (Int.natAbs_pos.mpr hzd)]
-    rw [hmk]
-    have hpack : ((cell64 out 1#64 ⋆ cell64 (out + 8#64) 3#64) ⋆ (BiPool.At pool st ⋆ R))
-        (storeMem (storeMem m i64 out 1#64) i64 (out + 8#64) 3#64) := by
-      framecalc using hm2
-    rcases sep_iff.mp hpack with ⟨m1, m2, hu, hd, hm1', hm2'⟩
-    have hbr : (BigRat.At st out BigRat.zero ⋆ (BiPool.At pool st ⋆ R))
-        (storeMem (storeMem m i64 out 1#64) i64 (out + 8#64) 3#64) :=
-      sep_iff.mpr ⟨m1, m2, hu, hd,
-        ⟨1#64, 3#64, hm1', BigInt.Denotes.zero st, BigInt.Denotes.one st⟩,
-        hm2'⟩
-    framecalc using hbr
+    rw [hmk]; exact br_pack_at (BigInt.Denotes.zero st) (BigInt.Denotes.one st) (fperm% hm2)
   -- Sign normalization join: `(num1, den1)` with `d' > 0` and `mkNorm n' d' = mkNorm zn zd`
   fjoin_vars (inv := fun num1 den1 m1 =>
     ∃ (st1 : PoolState) (n' d' : Int) (hd'Pos : 0 < d'),
@@ -2293,68 +2314,53 @@ theorem br_normalize_oom_wp (Γ : Env)
     · have hd'1 : d' = 1 := (BigInt.Denotes.eq_three_iff hdd1).mp hd1'
       change (BiPool.At pool st1 ⋆ Pair64Slot out ⋆ R) m1 at hm1
       obtain ⟨hok0, hok1, hm2⟩ := Pair64Slot.store_cells (w0 := num1) (w1 := 3#64)
-        (by framecalc using hm1 : (Pair64Slot out ⋆ (BiPool.At pool st1 ⋆ R)) m1)
-      wp_unfold; refine ⟨hok0, hok1, ?_⟩
+        (fperm% hm1 : (Pair64Slot out ⋆ (BiPool.At pool st1 ⋆ R)) m1)
+      dsimp only; refine wp_st hok0 ?_; fsteps_straight; dsimp only
+      refine wp_st_imm hok1 ?_; fsteps_straight
       refine (hQ 1#64 st1 _ (Or.inr rfl) hwf1 hExt1).1 rfl hzd ?_
       have hmk1 : BigRat.mkNorm zn zd hzd = BigRat.ofInt n' := by
         rw [← hmkEq]; apply BigRat.ext <;>
-          simp [BigRat.mkNorm, BigRat.ofInt, hd'1, show ¬ (1 : Int) < 0 by omega]
-      rw [hmk1]
-      have hpack : ((cell64 out num1 ⋆ cell64 (out + 8#64) 3#64) ⋆ (BiPool.At pool st1 ⋆ R))
-          (storeMem (storeMem m1 i64 out num1) i64 (out + 8#64) 3#64) := by
-        framecalc using hm2
-      rcases sep_iff.mp hpack with ⟨ma, mb, hu, hd, hma, hmb⟩
-      have hbr : (BigRat.At st1 out (BigRat.ofInt n') ⋆ (BiPool.At pool st1 ⋆ R))
-          (storeMem (storeMem m1 i64 out num1) i64 (out + 8#64) 3#64) :=
-        sep_iff.mpr ⟨ma, mb, hu, hd, ⟨num1, 3#64, hma, hdn1, BigInt.Denotes.one st1⟩, hmb⟩
-      framecalc using hbr
+          simp [BigRat.mkNorm, BigRat.ofInt, hd'1, show ¬ (1 : Int) < 0 from d_true rfl]
+      rw [hmk1]; exact br_pack_at hdn1 (BigInt.Denotes.one st1) (fperm% hm2)
     · refine wp_call_spec hGcdOom ?_; dsimp only [vals, Arg.val]
-      refine ⟨st1, n', d', BigRat.Slot out ⋆ R, hwf1, hdn1, hdd1, by framecalc using hm1, ?_⟩
+      refine ⟨st1, n', d', BigRat.Slot out ⋆ R, hwf1, hdn1, hdd1, fperm% hm1, ?_⟩
       dsimp only; intro g st2 m2 hwf2 hExt12 hgRes hm2
       have hExt02 := PoolState.Extends.trans hExt1 hExt12
       fbranch hg0 hgNe
-      · wp_unfold; exact (hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02).2 rfl (by framecalc using hm2)
+      · fsteps_straight; exact (hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02).2 rfl (fperm% hm2)
       have hgDen : BigInt.Denotes st2 g (Nat.gcd n'.natAbs d'.natAbs : Int) := by
         rcases hgRes with h | h
         · exact absurd h hgNe
         · exact h
       let gNat := Nat.gcd n'.natAbs d'.natAbs
-      have hgPos : 0 < gNat := Nat.gcd_pos_of_pos_right n'.natAbs (by omega)
+      have hgPos : 0 < gNat :=
+        Nat.gcd_pos_of_pos_right n'.natAbs (Int.natAbs_pos.mpr (Int.ne_of_gt hd'Pos))
       fbranch hg1 hgNe1
-      · have hgEq1 : gNat = 1 := by
-          have := (BigInt.Denotes.eq_three_iff hgDen).mp hg1; omega
+      · have hgEq1 : gNat = 1 := Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hgDen).mp hg1)
         change (BiPool.At pool st2 ⋆ (Pair64Slot out ⋆ R)) m2 at hm2
         obtain ⟨hok0, hok1, hm3⟩ := Pair64Slot.store_cells (w0 := num1) (w1 := den1)
-          (by framecalc using hm2 : (Pair64Slot out ⋆ (BiPool.At pool st2 ⋆ R)) m2)
-        wp_unfold; refine ⟨hok0, hok1, ?_⟩
+          (fperm% hm2 : (Pair64Slot out ⋆ (BiPool.At pool st2 ⋆ R)) m2)
+        refine wp_st hok0 ?_; fsteps_straight; dsimp only; refine wp_st hok1 ?_; fsteps_straight
         refine (hQ 1#64 st2 _ (Or.inr rfl) hwf2 hExt02).1 rfl hzd ?_
         have hmk1 : BigRat.mkNorm zn zd hzd =
-            ⟨n', d'.natAbs, by omega, by simpa [gNat] using hgEq1⟩ := by
+            ⟨n', d'.natAbs, Int.natAbs_pos.mpr (Int.ne_of_gt hd'Pos),
+              by simpa [gNat] using hgEq1⟩ := by
           rw [← hmkEq]; apply BigRat.ext <;>
-            simp [BigRat.mkNorm, show ¬ d' < 0 by omega,
+            simp [BigRat.mkNorm, Int.not_lt.mpr (Int.le_of_lt hd'Pos),
               show Nat.gcd n'.natAbs d'.natAbs = 1 from hgEq1]
-        rw [hmk1]
-        have hpack : ((cell64 out num1 ⋆ cell64 (out + 8#64) den1) ⋆ (BiPool.At pool st2 ⋆ R))
-            (storeMem (storeMem m2 i64 out num1) i64 (out + 8#64) den1) := by
-          framecalc using hm3
-        rcases sep_iff.mp hpack with ⟨ma, mb, hu, hd, hma, hmb⟩
-        have hbr : (BigRat.At st2 out ⟨n', d'.natAbs, by omega, by simpa [gNat] using hgEq1⟩ ⋆
-            (BiPool.At pool st2 ⋆ R))
-            (storeMem (storeMem m2 i64 out num1) i64 (out + 8#64) den1) :=
-          sep_iff.mpr ⟨ma, mb, hu, hd, ⟨num1, den1, hma, BigInt.Denotes.mono hExt12 hdn1,
-            by simpa [show (d'.natAbs : Int) = d' by omega] using
-              BigInt.Denotes.mono hExt12 hdd1⟩, hmb⟩
-        framecalc using hbr
+        rw [hmk1]; exact br_pack_at (BigInt.Denotes.mono hExt12 hdn1)
+          (by simpa [Int.natAbs_of_nonneg (Int.le_of_lt hd'Pos)] using
+            BigInt.Denotes.mono hExt12 hdd1)
+          (fperm% hm3)
       · refine wp_call_spec hDivOom ?_; dsimp only [vals, Arg.val]
         refine ⟨st2, n', (gNat : Int), 0#64, BigRat.Slot out ⋆ R, hwf2,
           BigInt.Denotes.mono hExt12 hdn1, hgDen,
-          by unfold optCell64; simp; framecalc using hm2, ?_⟩
+          by unfold optCell64; simp; fperm hm2, ?_⟩
         dsimp only; intro nq _ st3 m3 hwf3 hExt23 hnqRes hm3
-        have hExt03 := PoolState.Extends.trans hExt02 hExt23
-        unfold optCell64 at hm3
+        have hExt03 := PoolState.Extends.trans hExt02 hExt23; unfold optCell64 at hm3
         simp only [show (0 : BitVec 64) = 0#64 from rfl, ↓reduceIte] at hm3
         fbranch hnq0 hnqNe
-        · wp_unfold; exact (hQ 0#64 st3 m3 (Or.inl rfl) hwf3 hExt03).2 rfl (by framecalc using hm3)
+        · fsteps_straight; exact (hQ 0#64 st3 m3 (Or.inl rfl) hwf3 hExt03).2 rfl (fperm% hm3)
         have hnqDen : BigInt.Denotes st3 nq (n'.ediv (gNat : Int)) := by
           rcases hnqRes with h | h
           · exact absurd h hnqNe
@@ -2363,48 +2369,39 @@ theorem br_normalize_oom_wp (Γ : Env)
         refine ⟨st3, d', (gNat : Int), 0#64, BigRat.Slot out ⋆ R, hwf3,
           BigInt.Denotes.mono (PoolState.Extends.trans hExt12 hExt23) hdd1,
           BigInt.Denotes.mono hExt23 hgDen,
-          by unfold optCell64; simp; framecalc using hm3, ?_⟩
+          by unfold optCell64; simp; fperm hm3, ?_⟩
         dsimp only; intro dq _ st4 m4 hwf4 hExt34 hdqRes hm4
-        have hExt04 := PoolState.Extends.trans hExt03 hExt34
-        unfold optCell64 at hm4
+        have hExt04 := PoolState.Extends.trans hExt03 hExt34; unfold optCell64 at hm4
         simp only [show (0 : BitVec 64) = 0#64 from rfl, ↓reduceIte] at hm4
         fbranch hdq0 hdqNe
-        · wp_unfold; exact (hQ 0#64 st4 m4 (Or.inl rfl) hwf4 hExt04).2 rfl (by framecalc using hm4)
+        · fsteps_straight; exact (hQ 0#64 st4 m4 (Or.inl rfl) hwf4 hExt04).2 rfl (fperm% hm4)
         have hdqDen : BigInt.Denotes st4 dq (d'.ediv (gNat : Int)) := by
           rcases hdqRes with h | h
           · exact absurd h hdqNe
           · exact h.2.1
         change (BiPool.At pool st4 ⋆ emp ⋆ (Pair64Slot out ⋆ R)) m4 at hm4
         obtain ⟨hok0, hok1, hm5⟩ := Pair64Slot.store_cells (w0 := nq) (w1 := dq)
-          (by framecalc using hm4 : (Pair64Slot out ⋆ (BiPool.At pool st4 ⋆ R)) m4)
-        wp_unfold; refine ⟨hok0, hok1, ?_⟩
+          (fperm% hm4 : (Pair64Slot out ⋆ (BiPool.At pool st4 ⋆ R)) m4)
+        refine wp_st hok0 ?_; fsteps_straight; dsimp only; refine wp_st hok1 ?_; fsteps_straight
         refine (hQ 1#64 st4 _ (Or.inr rfl) hwf4 hExt04).1 rfl hzd ?_
         have ⟨hnumDiv, hdenDiv⟩ := BigRat.mkNorm_pos_div (n := n') hd'Pos
         have hnqEq : n'.ediv (gNat : Int) = (BigRat.mkNorm zn zd hzd).num := by
           rw [← hmkEq]; exact hnumDiv.symm
         have hdqEq : d'.ediv (gNat : Int) = ((BigRat.mkNorm zn zd hzd).den : Int) := by
           rw [← hmkEq]; exact hdenDiv.symm
-        have hpack : ((cell64 out nq ⋆ cell64 (out + 8#64) dq) ⋆ (BiPool.At pool st4 ⋆ R))
-            (storeMem (storeMem m4 i64 out nq) i64 (out + 8#64) dq) := by
-          framecalc using hm5
-        rcases sep_iff.mp hpack with ⟨ma, mb, hu, hd, hma, hmb⟩
-        have hbr : (BigRat.At st4 out (BigRat.mkNorm zn zd hzd) ⋆ (BiPool.At pool st4 ⋆ R))
-            (storeMem (storeMem m4 i64 out nq) i64 (out + 8#64) dq) :=
-          sep_iff.mpr ⟨ma, mb, hu, hd, ⟨nq, dq, hma,
-            hnqEq ▸ BigInt.Denotes.mono hExt34 hnqDen, hdqEq ▸ hdqDen⟩, hmb⟩
-        framecalc using hbr
+        exact br_pack_at (hnqEq ▸ BigInt.Denotes.mono hExt34 hnqDen) (hdqEq ▸ hdqDen) (fperm% hm5)
   · refine wp_call_spec hIsNeg ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, zd, BigRat.Slot out ⋆ R, hwf, hdd, by framecalc using hm, ?_⟩
+    refine ⟨st, zd, BigRat.Slot out ⋆ R, hwf, hdd, fperm% hm, ?_⟩
     fbranch hnegD hnnD
     · have hlt : zd < 0 := by
         by_cases h : zd < 0
         · exact h
         · simp [h] at hnegD
       refine wp_call_spec hNegOom ?_; dsimp only [vals, Arg.val]
-      refine ⟨st, zn, BigRat.Slot out ⋆ R, hwf, hdn, by framecalc using hm, ?_⟩
+      refine ⟨st, zn, BigRat.Slot out ⋆ R, hwf, hdn, fperm% hm, ?_⟩
       dsimp only; intro num1 st1 m1 hwf1 hExt1 hn1Res hm1
       fbranch hn0 hnNe
-      · wp_unfold; exact (hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt1).2 rfl (by framecalc using hm1)
+      · fsteps_straight; exact (hQ 0#64 st1 m1 (Or.inl rfl) hwf1 hExt1).2 rfl (fperm% hm1)
       have hn1Den : BigInt.Denotes st1 num1 (-zn) := by
         rcases hn1Res with h | h
         · exact absurd h hnNe
@@ -2414,48 +2411,36 @@ theorem br_normalize_oom_wp (Γ : Env)
       dsimp only; intro den1 st2 m2 hwf2 hExt12 hd1Res hm2
       have hExt02 := PoolState.Extends.trans hExt1 hExt12
       fbranch hd0 hdNe
-      · wp_unfold; exact (hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02).2 rfl (by framecalc using hm2)
+      · fsteps_straight; exact (hQ 0#64 st2 m2 (Or.inl rfl) hwf2 hExt02).2 rfl (fperm% hm2)
       have hd1Den : BigInt.Denotes st2 den1 (-zd) := by
         rcases hd1Res with h | h
         · exact absurd h hdNe
         · exact h
-      wp_unfold
-      refine hJ num1 den1 m2 ⟨st2, -zn, -zd, by omega, hwf2, hExt02,
+      fsteps_straight; refine hJ num1 den1 m2 ⟨st2, -zn, -zd, Int.neg_pos.mpr hlt, hwf2, hExt02,
         BigInt.Denotes.mono hExt12 hn1Den, hd1Den, BigRat.mkNorm_neg_eq hzd,
-        by framecalc using hm2⟩
+        fperm% hm2⟩
     · have hpos : 0 < zd := by
         by_cases h : zd < 0
         · simp [h] at hnnD
-        · omega
-      wp_unfold
+        · exact int_pos_of_ne_not_lt hzd h
+      fsteps_straight
       exact hJ num den m ⟨st, zn, zd, hpos, hwf, PoolState.Extends.refl st, hdn, hdd, rfl, hm⟩
 
 /-! ## 4. Closed Dual-Mode Segment Certificate (`bigNumOomSegCert`) & `bigNumOomMod_ok` -/
 
 theorem bigNumOomSegCert : SegCert [] bigNumMod.fns bigNumOomSpecs := by
-  intro Γ hDeps hOwn
-  have hOrig : Γ.Sat bigNumSpecs := sat_bigNumSpecs_of_oom hOwn
+  intro Γ hDeps hOwn; have hOrig : Γ.Sat bigNumSpecs := sat_bigNumSpecs_of_oom hOwn
   have hOrigImpl : TableImpl Γ bigNumMod.fns bigNumSpecs := bigNumSegCert Γ hDeps hOrig
-  have hBi := sat_biSpecs_of_bigNumSpecs hOrig
-  have hTrim := has_bn_trim_of_bi hBi
-  have hCopy := has_bn_copy_of_bi hBi
-  have hCmp := has_bn_cmp_of_bi hBi
-  have hAdd := has_bn_add_of_bi hBi
-  have hAdd1 := has_bn_add_one_of_bi hBi
-  have hSub := has_bn_sub_of_bi hBi
-  have hMul := has_bn_mul_of_bi hBi
-  have hDiv := has_bn_divmod_of_bi hBi
-  have hIsNeg := has_bi_is_neg hBi
-  have hLen := has_bi_limb_len hBi
-  have hUnpack := has_bi_unpack_mag hBi
-  have hMag1 := has_bi_from_mag1 hBi
-  have hMag1Oom := has_bi_from_mag1_oom hOwn
-  have hPackOom := has_bi_pack_limbs_oom hOwn
-  have hFromOom := has_bi_from_i64_oom hOwn
-  have hNegOom := has_bi_neg_oom hOwn
-  have hCoreOom := has_bi_add_core_oom hOwn
-  have hGcdOom := has_bi_gcd_oom hOwn
-  have hDivOom := has_bi_divmod_oom hOwn
+  have hBi := sat_biSpecs_of_bigNumSpecs hOrig; have hTrim := has_bn_trim_of_bi hBi
+  have hCopy := has_bn_copy_of_bi hBi; have hCmp := has_bn_cmp_of_bi hBi
+  have hAdd := has_bn_add_of_bi hBi; have hAdd1 := has_bn_add_one_of_bi hBi
+  have hSub := has_bn_sub_of_bi hBi; have hMul := has_bn_mul_of_bi hBi
+  have hDiv := has_bn_divmod_of_bi hBi; have hIsNeg := has_bi_is_neg hBi
+  have hLen := has_bi_limb_len hBi; have hUnpack := has_bi_unpack_mag hBi
+  have hMag1 := has_bi_from_mag1 hBi; have hMag1Oom := has_bi_from_mag1_oom hOwn
+  have hPackOom := has_bi_pack_limbs_oom hOwn; have hFromOom := has_bi_from_i64_oom hOwn
+  have hNegOom := has_bi_neg_oom hOwn; have hCoreOom := has_bi_add_core_oom hOwn
+  have hGcdOom := has_bi_gcd_oom hOwn; have hDivOom := has_bi_divmod_oom hOwn
   simp only [TableImpl, bigNumMod, biLimbPrims, biCore_fns, brCore_fns,
     bigNumOomSpecs, bigNumSpecs, limbPrimSpecs, biCoreOomSpecs, biCoreSpecs, brCoreOomSpecs,
     brCoreSpecs, List.cons_append, List.nil_append] at hOrigImpl ⊢

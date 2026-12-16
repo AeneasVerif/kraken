@@ -30,7 +30,7 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 public section
 
 /-- Depth-3 8-way `UTbl` covering all 133 Kissat functions executed by the `3v8c` CDCL run. -/
-@[expose] def cdclUTbl : UTbl :=
+@[expose] noncomputable def cdclUTbl : UTbl :=
   (.node (.node (.node (.leaf uf_0) (.leaf uf_1) (.leaf uf_2) (.leaf uf_3) (.leaf uf_4) (.leaf
   uf_5) .empty (.leaf uf_7)) (.node (.leaf uf_8) (.leaf uf_9) (.leaf uf_10) .empty (.leaf uf_12)
   .empty (.leaf uf_14) (.leaf uf_15)) (.node (.leaf uf_16) (.leaf uf_17) (.leaf uf_18) (.leaf

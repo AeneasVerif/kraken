@@ -55,54 +55,48 @@ public section
 public theorem modWordToMiter_callSpec :
     QbeCallSpec wordAigAllUnit "check_mod_word_miter"
       modWordToMiterAbi modWordToMiterDom modWordToMiterPost := by
-  refine ⟨checkModWordMiterBody, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [wordAigAllUnit, wordAigAllMod, wordAigAllFns, wordAigFns, modWordFns, nativeSig,
-      modWordToMiterAbi, NativeAbi.ofArgs, checkModWordMiterFn]
+  refine ⟨checkModWordMiterBody, List.mem_append_right _ ?_, rfl, fun _ h => h, ?_⟩
+  · simp [modWordFns, nativeSig, modWordToMiterAbi, NativeAbi.ofArgs, checkModWordMiterFn]
   intro ins hdom inBufs scrBufs hin hscr hnwi _ m hm
-  have hdom' : modWordToMiterAbi.guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + modWordToMiterAbi.scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hwfAbi : modWordToMiterAbi.wellFormed ins.size = true :=
-    NativeAbi.wellFormed_of_guardDom hdom'
+  dsimp only [modWordToMiterDom, nativeArenaDom] at hdom
+  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom
   have hinsLen : 3 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, modWordToMiterAbi, NativeAbi.ofArgs] at hwfAbi; omega
+    simp [NativeAbi.wellFormed, modWordToMiterAbi, NativeAbi.ofArgs] at hwfAbi
+    exact hwfAbi.1.2.2
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, _⟩
-  have hinLen3 : 3 ≤ inBufs.length := by omega
-  have hscrLen0 : scrBufs.length = 0 := by
-    simpa [modWordToMiterAbi, NativeAbi.ofArgs] using hscrLen
+  have hinLen3 : 3 ≤ inBufs.length := hinLen.symm ▸ hinsLen
+  have hscrLen0 : scrBufs.length = 0 := hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | ⟨⟨p2, b2⟩, inRest⟩⟩⟩
-  · simp at hinLen3
-  · simp at hinLen3
-  · simp at hinLen3
+  · cases hinLen3
+  · cases Nat.le_of_succ_le_succ hinLen3
+  · cases Nat.le_of_succ_le_succ (Nat.le_of_succ_le_succ hinLen3)
   · rcases scrBufs with _ | ⟨_, _⟩
-    · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-      have hnw1 : p1.toNat + b1.length < 2 ^ 64 := hnwi (p1, b1) (by simp)
-      have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnwi (p2, b2) (by simp)
+    · have hlt0 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) (hnwi (p0, b0) List.mem_cons_self)
+      have hlt1 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _)
+        (hnwi (p1, b1) (List.mem_cons_of_mem _ List.mem_cons_self))
+      have hlt2 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _)
+        (hnwi (p2, b2) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
       have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m := by
         dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-        have h1 : ((Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ (Eq (b2.At p2) ⋆ arenaMem inRest)))) =
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) := by
-          simp only [sep_assoc]
-        exact sep_cast hm h1
+        exact sep_cast hm (by simp only [sep_assoc])
       exact checkModWordMiter_wp wordAigAllEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
         (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
         (nativeArgs ((p0, b0) :: (p1, b1) :: (p2, b2) :: inRest) [] modWordToMiterAbi.args.toList)
         m (fun rets m' => ∃ outs : NativeOutputs,
           ArenaReadsOuts m' [] modWordToMiterAbi.outs outs ∧ modWordToMiterPost ins ⟨rets.1, outs⟩)
         (fun _ _ _ _ => False)
-        ⟨b0, b1, b2, arenaMem inRest, rfl, rfl, rfl,
-          by omega, by omega, by omega, hm',
-          fun r hr => ⟨#[], ArenaReadsOuts.empty,
-            by rcases hr with rfl | ⟨rfl, _⟩; exact Or.inl rfl; exact Or.inr rfl,
-            fun hr1 h3 => by
-              rcases hr with rfl | ⟨_, hok⟩
-              · exact absurd hr1 (by decide)
-              · have e0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
-                have e1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
-                have e2 : b2 = ins[2]'(by omega) := hinEq 2 (by omega)
-                rw [← e0, ← e1, ← e2]; exact hok⟩⟩
-    · simp at hscrLen0
+        ⟨b0, b1, b2, arenaMem inRest, rfl, rfl, rfl, hlt0, hlt1, hlt2, hm',
+          fun r hr => ⟨#[], ArenaReadsOuts.empty, hr.imp_right (·.1), fun hr1 h3 => by
+            rcases hr with rfl | ⟨_, hok⟩
+            · exact absurd hr1 (by decide)
+            · have e0 : b0 = ins[0]'(Nat.lt_of_lt_of_le (by decide : 0 < 3) h3) :=
+                hinEq 0 (Nat.lt_of_lt_of_le (by decide : 0 < 3) h3)
+              have e1 : b1 = ins[1]'(Nat.lt_of_lt_of_le (by decide : 1 < 3) h3) :=
+                hinEq 1 (Nat.lt_of_lt_of_le (by decide : 1 < 3) h3)
+              have e2 : b2 = ins[2]'h3 := hinEq 2 h3
+              rw [← e0, ← e1, ← e2]; exact hok⟩⟩
+    · cases hscrLen0
 
 /-- Arch-free `NativeProc` for `check_mod_word_miter`. -/
 @[expose] def modWordToMiterCheckProc : NativeProc where
@@ -117,7 +111,7 @@ public theorem modWordToMiter_callSpec :
 public theorem modWordMiterRawOk_of_post {pkgBs cecBs witBs : List UInt8} {obs : NativeObs}
     (hPost : modWordToMiterPost #[pkgBs, cecBs, witBs] obs) (hrc : obs.rc = 1#64) :
     ModWordMiterRawOk pkgBs cecBs witBs :=
-  hPost.2 hrc (by simp)
+  hPost.2 hrc (Nat.le_refl 3)
 
 /-! ## Self-Checks & `<= std3` Guards -/
 

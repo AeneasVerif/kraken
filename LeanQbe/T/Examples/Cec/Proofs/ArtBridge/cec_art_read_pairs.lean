@@ -157,7 +157,7 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
                                   hbd'⟩
                             · clear hlitDef
                               subst_vars
-                              framecalc
+                              fperm
                     · simp only [hrem, ↓reduceIte]
                       sym =>
                         fsteps

@@ -23,12 +23,12 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 
 public section
 
-@[expose] def shard1Args : List Nat :=
+@[expose] noncomputable def shard1Args : List Nat :=
   [6488, 4182]
 
-@[expose] def shard1Rets : List Nat := [1]
+@[expose] noncomputable def shard1Rets : List Nat := [1]
 
-@[expose] def shard1In : WSlab :=
+@[expose] noncomputable def shard1In : WSlab :=
   ({ base := 4096, depth := 4, len := 6230, tree := (.node (.node (.node (.node (.leaf
   2320233857336680560) (.leaf 2320233632686475832) (.leaf 3687639069546842672) (.leaf
   2319966374334181408) (.leaf 3615581470844788787) (.leaf 3543499683625381152) (.leaf
@@ -65,7 +65,7 @@ public section
   18446744073709551615) (.leaf 18446744073709551615) .zero .zero .zero .zero .zero) .zero .zero)
   .zero .zero .zero .zero .zero .zero .zero) .zero .zero .zero .zero .zero .zero) } : WSlab)
 
-@[expose] def shard1Out : WSlab :=
+@[expose] noncomputable def shard1Out : WSlab :=
   (shard1In.patchWords [(301, 4182), (302, 0), (305, 48), (306, 33), (360, 8), (375, 0), (376, 2),
   (377, 2), (378, 3), (379, 3), (398, 3), (451, 4917737555065), (452, 1145), (461, 12884901889),
   (462, 5), (471, 4294967295), (472, 1), (473, 8589934593), (475, 8589934593), (476, 3), (481,
@@ -82,7 +82,7 @@ public section
   (701, 12884901918), (702, 12884901924), (703, 42), (704, 12), (705, 4294967314), (706,
   4294967332), (707, 18446744069414584362), (708, 18446744073709551615), (709, 4294967295)])
 
-@[expose] def shard1Memo : UCallMemo :=
+@[expose] noncomputable def shard1Memo : UCallMemo :=
   { fnId := 130, args := shard1Args, memIn := shard1In,
     rets := shard1Rets, memOut := shard1Out }
 

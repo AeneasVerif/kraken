@@ -43,12 +43,12 @@ public theorem ar_gallop_wp (Γ : T.Env)
   have hptr_eq : ∀ idx32 : BitVec 32,
       poolPtr + BitVec.setWidth 64 idx32 * 4 = poolPtr + BitVec.ofNat 64 (4 * idx32.toNat) := by
     intro idx32; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm _ 4]
+    rw [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      show (4 : BitVec 64).toNat = 4 from rfl,
+      Nat.mod_eq_of_lt (Nat.lt_trans idx32.isLt (by decide)), Nat.mul_comm]
   have hn64 : (n.setWidth 64).toNat = n.toNat := by
     have := n.isLt; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_join_group (fun (v : Tup Val [i64, i64, i64]) m1 =>
           m1 = m ∧ lo.toNat ≤ v.1.toNat ∧ v.1.toNat ≤ v.2.2.1.toNat ∧
           v.2.2.1.toNat ≤ n.toNat) ?_ ?_
@@ -75,15 +75,14 @@ public theorem ar_gallop_wp (Γ : T.Env)
                   rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt (by omega)]
                 have hmid_n : (l + ((h - l) >>> 1#64)).toNat < n.toNat := by omega
                 have hmid_tm : (l + ((h - l) >>> 1#64)).toNat < tmArr.length := by omega
-                sym =>
-                  fsteps
-                  ftactic =>
+                sym => fsteps; ftactic =>
                     refine FC.Head.head_wp_call rfl (hMcmp _ _ _ _
                       ⟨poolPtr, poolArr,
                         (tmArr.getD (l + ((h - l) >>> 1#64)).toNat 0#32).toNat,
                         qOff, array (t := i32) tmPtr tmArr ⋆ R,
                         ?_, hqPtr, (hTmOk _ hmid_n).1, hqSlice, (hTmOk _ hmid_n).2,
-                        by framecalc, fun cmp _ => ?_⟩)
+                        by rw [Std.ExtHashMap.sep_comm (p := array (t := i32) tmPtr tmArr),
+                             Std.ExtHashMap.sep_assoc] at hm; exact hm, fun cmp _ => ?_⟩)
                     · dsimp only [Arg.val]; simp only [hmid_lt]
                       have htm' : l.toNat + (h.toNat - l.toNat) / 2 < tmArr.length := by
                         rw [← hmid_lt]; exact hmid_tm
@@ -110,8 +109,7 @@ public theorem ar_gallop_wp (Γ : T.Env)
                   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hlo_l
               · ftactic =>
                   have := n.isLt
-                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                  exact le_trans hl_h hh_n
+                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact le_trans hl_h hh_n
         · intro J2 hJ2
           exact hJ2 (hi.toNat - base.toNat) (base, hi, ⟨⟩) m ⟨rfl, hlo_b, hb_hi, hhi_n, rfl⟩
       · intro Jbrk hJbrk
@@ -142,14 +140,13 @@ public theorem ar_gallop_wp (Γ : T.Env)
                       (2 ^ 64 - (1 : BitVec 64).toNat + (base.toNat + step.toNat)) % 2 ^ 64 := ‹_›
                   rw [Nat.mod_eq_of_lt (by omega), h1, ← hp_nat] at hnot; omega
                 have hp_tm : (base + step - 1#64).toNat < tmArr.length := by omega
-                sym =>
-                  fsteps
-                  ftactic =>
+                sym => fsteps; ftactic =>
                     refine FC.Head.head_wp_call rfl (hMcmp _ _ _ _
                       ⟨poolPtr, poolArr, (tmArr.getD (base + step - 1#64).toNat 0#32).toNat,
                         qOff, array (t := i32) tmPtr tmArr ⋆ R,
                         ?_, hqPtr, (hTmOk _ hp_lt_n).1, hqSlice, (hTmOk _ hp_lt_n).2,
-                        by framecalc, fun cmp _ => ?_⟩)
+                        by rw [Std.ExtHashMap.sep_comm (p := array (t := i32) tmPtr tmArr),
+                             Std.ExtHashMap.sep_assoc] at hm; exact hm, fun cmp _ => ?_⟩)
                     · dsimp only [Arg.val]; simp only [hp_nat]
                       have htm' : base.toNat + step.toNat - 1 < tmArr.length := by
                         rw [← hp_nat]; exact hp_tm
@@ -179,6 +176,8 @@ public theorem ar_gallop_wp (Γ : T.Env)
             have := lo.isLt; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
           exact hJ (n.toNat - lo.toNat) (lo.setWidth 64, 1#64, ⟨⟩) m
             ⟨rfl, by rw [hlo64]; exact le_refl _, by rw [hlo64]; exact hlo_le, by decide,
-              by show 1 ≤ _; omega, by rw [hlo64]⟩
+              by show 1 ≤ 2 * (n.toNat + 1)
+                 exact Nat.le_trans (by decide) (Nat.le_mul_of_pos_right 2 (Nat.succ_pos _)),
+              by rw [hlo64]⟩
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

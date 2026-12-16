@@ -186,7 +186,11 @@ private theorem nvRtSt_inv_mem {m : Mem 64} (hm : bytes nvRtAddr nvR2RtBytes m) 
   dsimp only [nvHdr, rtGlobalsOff, rtExtraSlots, rtGlobalSlots, rtNumClasses]
   rw [show (8 : Nat) * 32 = 256 by decide, show (8 : Nat) * 4096 = 32768 by decide,
     show (8 : Nat) * 64 = 512 by decide, show (8 : Nat) * 4 = 32 by rfl]
-  framecalc using hm1
+  simp only [List.length_replicate, hlenHdr] at hm1
+  have hB2R : ∀ {m}, bytes (nvRtAddr + 33672#64) (List.replicate 512 0) m →
+      region (nvRtAddr + 33672#64) 512 m := fun h => by
+    simpa only [List.length_replicate] using bytes_to_region h
+  fsep_apply [hB2R] at hm1; fperm! hm1
 
 /-- Splitting `nvR2RtBytes` establishes `rtC0Inv nvRtAddr nvRtSt` symbolically. -/
 public theorem nvRtSt_inv {R : Mem 64 → Prop} {m : Mem 64}
@@ -205,8 +209,7 @@ private theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64
   have hoth : o.other = 1 := hcanon.2.2.2.2.1
   have htot : o.totalBytes = align8 (24 + o.cap) := by
     simp [LcnfObj.totalBytes, htag, sarrayTag, arrayTag, hoth]
-  have hleS : 24 + o.scalarData.length ≤ o.totalBytes := by
-    rw [htot, ← hlenS]; unfold align8; omega
+  have hleS : 24 + o.scalarData.length ≤ o.totalBytes := by rw [htot, ← hlenS]; unfold align8; omega
   have hc0 : bytes o.addr
       [Int.toBytes 8 o.header.toInt, Int.toBytes 8 (BitVec.ofNat 64 o.arrSize).toInt,
        Int.toBytes 8 (BitVec.ofNat 64 o.cap).toInt, o.scalarData,
@@ -217,10 +220,19 @@ private theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64
     simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
       Int.toBytes_length, List.length_replicate]
     rw [htot]; unfold baMaxCap at hmaxC; unfold align8; omega) hc0
-  dsimp only [bytesSeq] at hc1
+  dsimp only [bytesSeq] at hc1; simp only [Int.toBytes_length] at hc1
+  have hB2R : ∀ {a n m}, bytes a (List.replicate n 0) m → region a n m := fun h => by
+    simpa only [List.length_replicate] using bytes_to_region h
+  fsep_apply [hB2R] at hc1
   dsimp only [lcnfObjMem]
-  simp only [htag, sarrayTag, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte]
-  framecalc using hc1
+  simp only [htag, sarrayTag, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte,
+    FC.cell64_eq_bytes]
+  rw [BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
+    show (8#64 : BitVec 64) + (8#64 + (8#64 + BitVec.ofNat 64 o.scalarData.length)) =
+      BitVec.ofNat 64 (24 + o.scalarData.length) by
+      rw [← BitVec.add_assoc, ← BitVec.add_assoc,
+        show (8#64 : BitVec 64) + 8#64 + 8#64 = 24#64 from rfl, BitVec.ofNat_add]] at hc1
+  fperm! hc1
 
 private theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 64}
     (hc : bytes o.addr (u64ListBytes ([o.header, BitVec.ofNat 64 o.fields.length,
@@ -242,11 +254,19 @@ private theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 
   have hc1 := bytesSeq_of_bytes o.addr _ (by
     simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
       Int.toBytes_length, hlenF, List.length_replicate]; unfold arrMaxCap at hmaxC; omega) hc0
-  dsimp only [bytesSeq] at hc1
+  dsimp only [bytesSeq] at hc1; simp only [Int.toBytes_length, hlenF] at hc1
+  have hB2R : ∀ {a n m}, bytes a (List.replicate n 0) m → region a n m := fun h => by
+    simpa only [List.length_replicate] using bytes_to_region h
+  fsep_apply [hB2R] at hc1
   dsimp only [lcnfObjMem]
   simp only [htag, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte,
-    array64_eq_bytes (o.addr + 24#64) o.fields hfitF]
-  framecalc using hc1
+    array64_eq_bytes (o.addr + 24#64) o.fields hfitF, FC.cell64_eq_bytes]
+  rw [BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
+    show (8#64 : BitVec 64) + (8#64 + (8#64 + BitVec.ofNat 64 (8 * o.fields.length))) =
+      BitVec.ofNat 64 (24 + 8 * o.fields.length) by
+      rw [← BitVec.add_assoc, ← BitVec.add_assoc,
+        show (8#64 : BitVec 64) + 8#64 + 8#64 = 24#64 from rfl, BitVec.ofNat_add]] at hc1
+  fperm! hc1
 
 /-! ## Non-Vacuity (`XPost := False`) Concrete `Mem 64` Theorems -/
 
@@ -321,8 +341,7 @@ public theorem bytesSeq_slab3 (b1 b2 : List UInt8) (h1 : b1.length ≤ 1000) (h2
     (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
       h0]; omega) hm'
   dsimp only [bytesSeq] at hs
-  rw [h0, Std.ExtHashMap.sep_emp] at hs
-  fperm hs
+  rw [h0, Std.ExtHashMap.sep_emp] at hs; fperm hs
 
 public theorem nvBaSlabMem_split_raw :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvBa1] ⋆ bytes nvBa2Addr nvBa2Bytes)
@@ -565,8 +584,7 @@ public theorem nv_lcnf_array_ops_and_oob_of {Γ : Env}
       rcases hf with rfl | rfl <;> exact absurd hfe (by decide)
   have hheap : (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvArr1, nvArr2]) nvArrSlabMem := by
     dsimp only [lcnfHeap, lcnfHeap._f]
-    rw [Std.ExtHashMap.sep_emp]
-    fperm nvArrSlabMem_split
+    rw [Std.ExtHashMap.sep_emp]; fperm nvArrSlabMem_split
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · apply hSet
     refine ⟨nvRtSt, [nvArr1, nvArr2], 0, by decide, Std.ExtHashMap.emp,

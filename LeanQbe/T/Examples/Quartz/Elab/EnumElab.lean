@@ -41,6 +41,9 @@ Generates in the current namespace:
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option genInjectivity false
+set_option genSizeOf false
 
 public section
 
@@ -60,152 +63,148 @@ end LeanQbe.T.Examples.Quartz.Elab
 
 end
 
-public meta section
+meta section
 
 namespace LeanQbe.T.Examples.Quartz.Elab
 
 open Lean Meta Elab Command
 
-private structure ParsedEnumCtor where
-  name : Name
-  rawName : String
-  code : Nat
-  deriving Inhabited
+private def hasEnumKey (nm : String) (k : Nat) (byCode : Bool) : List (String × Nat) → Bool
+  | [] => false
+  | (n, c) :: rest => (if byCode then c == k else n == nm) || hasEnumKey nm k byCode rest
 
-private def elabGeneratedEnumCmd (src : String) : CommandElabM Unit := do
+private def parseEnumCtors (nextCode maxCode : Nat) (acc : List (String × Nat)) :
+    List Syntax → Except (Syntax × String) (Nat × List (String × Nat))
+  | [] => .ok (maxCode, acc.reverse)
+  | c :: rest =>
+    let cid := c.getArg 1
+    if !c.isOfKind ``qenumCtor || c.getNumArgs != 3 || !cid.isIdent then
+      .error (c, "quartz_enum!: invalid variant syntax")
+    else
+      let nm := cid.getId.toString
+      if hasEnumKey nm 0 false acc then .error (cid, s!"quartz_enum!: duplicate variant `{nm}`")
+      else
+        let opt := c.getArg 2
+        let codeRef? : Option (Nat × Syntax) :=
+          if opt.isNone then some (nextCode, cid)
+          else if opt.getNumArgs == 2 then
+            let kStx := opt.getArg 1
+            kStx.isNatLit?.map fun k => (k, kStx)
+          else none
+        match codeRef? with
+        | none => .error (c, "quartz_enum!: invalid variant syntax")
+        | some (k, kRef) =>
+          if hasEnumKey "" k true acc then
+            .error (kRef, s!"quartz_enum!: duplicate encoding `{k}` for variant `{nm}`")
+          else parseEnumCtors (k + 1) (if k > maxCode then k else maxCode) ((nm, k) :: acc) rest
+
+private def checkCodesFit (w lim : Nat) (wLit : Syntax) :
+    List (String × Nat) → Except (Syntax × String) Nat
+  | [] => .ok w
+  | (nm, k) :: rest =>
+    if k ≥ lim then
+      .error (wLit, s!"quartz_enum!: variant `{nm}` code {k} does not fit in width {w}")
+    else checkCodesFit w lim wLit rest
+
+private def parseEnumSpec (stx : Syntax) :
+    Except (Syntax × String) (String × Nat × List (String × Nat)) :=
+  match (stx.getArg 4).getArgs.toList with
+  | [] => .error (stx, "quartz_enum!: enum must have at least one variant")
+  | raw =>
+    match parseEnumCtors 0 0 [] raw with
+    | .error e => .error e
+    | .ok (maxCode, ctors) =>
+      let wOpt := stx.getArg 1
+      let wRes : Except (Syntax × String) Nat :=
+        if wOpt.isNone then
+          let w := QType.indexWidth (maxCode + 1)
+          .ok (if w == 0 then 1 else w)
+        else
+          let wStx := wOpt.getArg 0
+          let wLit := wStx.getArg 3
+          if !wStx.isOfKind ``qenumWidthOpt || wStx.getNumArgs != 5 then
+            .error (wStx, "quartz_enum!: invalid width option")
+          else match wLit.isNatLit? with
+            | none => .error (wStx, "quartz_enum!: invalid width option")
+            | some 0 => .error (wLit, "quartz_enum!: width must be at least 1")
+            | some w => checkCodesFit w (2 ^ w) wLit ctors
+      match wRes with
+      | .error e => .error e
+      | .ok w => .ok ((stx.getArg 2).getId.toString, w, ctors)
+
+private def allCodesCovered (ctors : List (String × Nat)) : Nat → Bool
+  | 0 => true
+  | k + 1 => hasEnumKey "" k true ctors && allCodesCovered ctors k
+
+private def mkCasesProof : Nat → String → String
+  | 0, acc => acc ++ "\n  omega"
+  | n + 1, acc => mkCasesProof n (acc ++ "\n  cases n with\n  | zero => rfl\n  | succ n =>")
+
+private def mkEnumBody (w : Nat) (defCtor : String) :
+    List (String × Nat) → String × String × String
+  | [] => ("\n  deriving DecidableEq, Repr, BEq", "", s!".{defCtor}")
+  | (nm, k) :: rest =>
+    let (ind, toQ, ofQ) := mkEnumBody w defCtor rest
+    (s!"\n  | {nm}" ++ ind, s!"\n  | .{nm} => BitVec.ofNat {w} {k}" ++ toQ,
+     s!"if bv == BitVec.ofNat {w} {k} then .{nm} else {ofQ}")
+
+private def appendVariantCmds (p name q : String) (w : Nat) :
+    List (String × Nat) → List String
+  | [] => []
+  | (nm, k) :: rest =>
+    let bv := s!"BitVec.ofNat {w} {k}"; let qt := s!"{name}.qtype"
+    let vA := s!"\{var : {q}.QType → Type}"; let fA := s!"\{fn : {q}.QType → {q}.QType → Type}"
+    s!"{p}def {name}.val_{nm} : BitVec {w} := {bv}" ::
+    s!"{p}def {name}.expr_{nm} {vA} {fA} : {q}.QExpr var fn {qt} := .const ({bv})" ::
+    s!"{p}def {name}.fnExpr_{nm} {vA} : {q}.QFnExpr var {qt} := .const ({bv})" ::
+    (s!"{p}def {name}.is_{nm} {vA} (e : {q}.QFnExpr var {qt}) : " ++
+     s!"{q}.QFnExpr var .bool := .binop .eqBits e (.const ({bv}))") ::
+    appendVariantCmds p name q w rest
+
+@[noinline] private def buildEnumRestCmds (name : String) (isPub : Bool) (w : Nat)
+    (ctors : List (String × Nat)) (toQ ofQ : String) : List String :=
+  let q := "LeanQbe.T.Examples.Quartz"; let p := if isPub then "@[expose] " else ""
+  let pow := 2 ^ w
+  let bijCmds :=
+    if ctors.length == pow && w ≤ 6 && allCodesCovered ctors pow then
+      let pf := mkCasesProof pow "  rcases bv with ⟨⟨n, hn⟩⟩"
+      [s!"theorem {name}.toQ_ofQ (bv : ({name}.qtype).interp) :\n" ++
+        s!"    {name}.toQ ({name}.ofQ bv) = bv := by\n{pf}"]
+    else []
+  [ s!"{p}def {name}.width : Nat := {w}",
+    s!"{p}def {name}.qtype : {q}.QType := {q}.QType.bits {w}",
+    s!"{p}def {name}.toQ : {name} → ({name}.qtype).interp" ++ toQ,
+    s!"{p}def {name}.ofQ (bv : BitVec {w}) : {name} :=\n  {ofQ}",
+    s!"theorem {name}.ofQ_toQ (x : {name}) : {name}.ofQ ({name}.toQ x) = x := by cases x <;> rfl",
+    s!"theorem {name}.qtype_wf : ({name}.qtype).wf = true := rfl"
+  ] ++ bijCmds ++ appendVariantCmds p name q w ctors
+
+@[noinline] private def throwEnumErr (ref : Syntax) (msg : String) : CommandElabM Unit := do
+  let r := Elab.getBetterRef ref (← read).macroStack
+  throw (Exception.error r (MessageData.ofFormat (format msg)))
+
+@[noinline] private def elabEnumCmd (src : String) : CommandElabM Unit := do
   match Parser.runParserCategory (← getEnv) `command src "<quartz_enum!>" with
   | .ok stx => elabCommand stx
   | .error err =>
-    throwError "quartz_enum!: generated Lean command failed to parse: {err}\n{src}"
+    throwEnumErr (← getRef) s!"quartz_enum!: generated Lean command failed to parse: {err}\n{src}"
 
-private def computeMinEnumWidth (n : Nat) : Nat :=
-  let w := QType.indexWidth n
-  if w == 0 then 1 else w
+private def elabEnumCmds : List String → CommandElabM Unit
+  | [] => pure ()
+  | src :: rest => do elabEnumCmd src; elabEnumCmds rest
 
 @[command_elab quartzEnumCmd]
-def elabQuartzEnum : CommandElab := fun stx => do
-  match stx with
-  | `(quartz_enum! $[$wOpt?]? $enumId:ident where $[$ctors:qenumCtor]*) =>
-    if ctors.isEmpty then
-      throwErrorAt stx "quartz_enum!: enum must have at least one variant"
-    let enumName := enumId.getId.toString
-    let mut parsed : Array ParsedEnumCtor := #[]
-    let mut seenNames : Std.HashSet String := {}
-    let mut seenCodes : Std.HashSet Nat := {}
-    let mut nextCode : Nat := 0
-    for c in ctors do
-      match c with
-      | `(qenumCtor| | $cid:ident := $kLit:num) =>
-        let nm := cid.getId.toString
-        if seenNames.contains nm then
-          throwErrorAt cid "quartz_enum!: duplicate variant `{nm}`"
-        let k := kLit.getNat
-        if seenCodes.contains k then
-          throwErrorAt kLit "quartz_enum!: duplicate encoding `{k}` for variant `{nm}`"
-        seenNames := seenNames.insert nm
-        seenCodes := seenCodes.insert k
-        parsed := parsed.push { name := cid.getId, rawName := nm, code := k }
-        nextCode := k + 1
-      | `(qenumCtor| | $cid:ident) =>
-        let nm := cid.getId.toString
-        if seenNames.contains nm then
-          throwErrorAt cid "quartz_enum!: duplicate variant `{nm}`"
-        let k := nextCode
-        if seenCodes.contains k then
-          throwErrorAt cid "quartz_enum!: duplicate encoding `{k}` for variant `{nm}`"
-        seenNames := seenNames.insert nm
-        seenCodes := seenCodes.insert k
-        parsed := parsed.push { name := cid.getId, rawName := nm, code := k }
-        nextCode := k + 1
-      | _ => throwErrorAt c "quartz_enum!: invalid variant syntax"
-    let maxCode := parsed.foldl (fun acc c => max acc c.code) 0
-    let autoWidth := computeMinEnumWidth (maxCode + 1)
-    let width ← match wOpt? with
-      | some wStx =>
-        match wStx with
-        | `(qenumWidthOpt| (width := $wLit:num)) =>
-          let w := wLit.getNat
-          if w == 0 then
-            throwErrorAt wLit "quartz_enum!: width must be at least 1"
-          for c in parsed do
-            if c.code ≥ 2 ^ w then
-              throwErrorAt wLit
-                "quartz_enum!: variant `{c.rawName}` code {c.code} does not fit in width {w}"
-          pure w
-        | _ => throwErrorAt wStx "quartz_enum!: invalid width option"
-      | none => pure autoWidth
-    let qNs := "LeanQbe.T.Examples.Quartz"
-    -- 1. Inductive declaration
-    let ctorLines := parsed.toList.map (fun c => s!"  | {c.rawName}")
-    let indSrc :=
-      s!"inductive {enumName} where\n" ++
-      "\n".intercalate ctorLines ++
-      "\n  deriving DecidableEq, Repr, BEq"
-    elabGeneratedEnumCmd indSrc
-    let ns ← getCurrNamespace
-    let env ← getEnv
-    let pubName := ns ++ Name.mkSimple enumName
-    let isPub := env.contains pubName
-    let expPfx := if isPub then "@[expose] " else ""
-    -- 2. Width, qtype, toQ, ofQ
-    elabGeneratedEnumCmd s!"{expPfx}def {enumName}.width : Nat := {width}"
-    elabGeneratedEnumCmd
-      s!"{expPfx}def {enumName}.qtype : {qNs}.QType := {qNs}.QType.bits {width}"
-    let toQArms := parsed.toList.map (fun c =>
-      s!"  | .{c.rawName} => BitVec.ofNat {width} {c.code}")
-    elabGeneratedEnumCmd <|
-      s!"{expPfx}def {enumName}.toQ : {enumName} → ({enumName}.qtype).interp\n" ++
-      "\n".intercalate toQArms
-    let defaultCtor := parsed[0]!.rawName
-    let ofQBody := parsed.toList.foldr
-      (fun c acc =>
-        s!"if bv == BitVec.ofNat {width} {c.code} then .{c.rawName} else {acc}")
-      s!".{defaultCtor}"
-    elabGeneratedEnumCmd <|
-      s!"{expPfx}def {enumName}.ofQ (bv : BitVec {width}) : {enumName} :=\n  {ofQBody}"
-    -- 3. Round-trip and wf theorems (never @[expose])
-    elabGeneratedEnumCmd <|
-      s!"theorem {enumName}.ofQ_toQ (x : {enumName}) :\n" ++
-      s!"    {enumName}.ofQ ({enumName}.toQ x) = x := by\n" ++
-      "  cases x <;> rfl"
-    elabGeneratedEnumCmd <|
-      s!"theorem {enumName}.qtype_wf : ({enumName}.qtype).wf = true := rfl"
-    if parsed.size == 2 ^ width && width ≤ 6 then
-      let mut allCovered := true
-      for k in [:2 ^ width] do
-        if !seenCodes.contains k then
-          allCovered := false
-      if allCovered then
-        let mut proofLines : Array String := #[
-          "  rcases bv with ⟨⟨n, hn⟩⟩"
-        ]
-        for _ in [:2 ^ width] do
-          proofLines := proofLines.push "  cases n with"
-          proofLines := proofLines.push "  | zero => rfl"
-          proofLines := proofLines.push "  | succ n =>"
-        proofLines := proofLines.push "  omega"
-        elabGeneratedEnumCmd <|
-          s!"theorem {enumName}.toQ_ofQ (bv : ({enumName}.qtype).interp) :\n" ++
-          s!"    {enumName}.toQ ({enumName}.ofQ bv) = bv := by\n" ++
-          "\n".intercalate proofLines.toList
-    -- 4. Per-variant constants and expression helpers
-    for c in parsed do
-      elabGeneratedEnumCmd <|
-        s!"{expPfx}def {enumName}.val_{c.rawName} : BitVec {width} := BitVec.ofNat {width} {c.code}"
-      elabGeneratedEnumCmd <|
-        s!"{expPfx}def {enumName}.expr_{c.rawName}\n" ++
-        s!"    \{var : {qNs}.QType → Type} \{fn : {qNs}.QType → {qNs}.QType → Type} :\n" ++
-        s!"    {qNs}.QExpr var fn {enumName}.qtype :=\n" ++
-        s!"  .const (BitVec.ofNat {width} {c.code})"
-      elabGeneratedEnumCmd <|
-        s!"{expPfx}def {enumName}.fnExpr_{c.rawName} \{var : {qNs}.QType → Type} :\n" ++
-        s!"    {qNs}.QFnExpr var {enumName}.qtype :=\n" ++
-        s!"  .const (BitVec.ofNat {width} {c.code})"
-      elabGeneratedEnumCmd <|
-        s!"{expPfx}def {enumName}.is_{c.rawName} \{var : {qNs}.QType → Type}\n" ++
-        s!"    (e : {qNs}.QFnExpr var {enumName}.qtype) : {qNs}.QFnExpr var .bool :=\n" ++
-        s!"  .binop .eqBits e (.const (BitVec.ofNat {width} {c.code}))"
-  | _ => throwUnsupportedSyntax
+public def elabQuartzEnum : CommandElab := fun stx => do
+  if !stx.isOfKind ``quartzEnumCmd || stx.getNumArgs != 5 || !(stx.getArg 2).isIdent then
+    throwUnsupportedSyntax
+  match parseEnumSpec stx with
+  | .error (ref, msg) => throwEnumErr ref msg
+  | .ok (enumName, width, parsed) =>
+    let defCtor := match parsed with | (nm, _) :: _ => nm | [] => ""
+    let (ind, toQ, ofQ) := mkEnumBody width defCtor parsed
+    elabEnumCmd (s!"inductive {enumName} where" ++ ind)
+    let isPub := (← getEnv).contains ((← getCurrNamespace) ++ Name.mkSimple enumName)
+    elabEnumCmds (buildEnumRestCmds enumName isPub width parsed toQ ofQ)
 
 end LeanQbe.T.Examples.Quartz.Elab
 

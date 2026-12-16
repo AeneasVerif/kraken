@@ -19,24 +19,6 @@ Arm `ISA_A64_xml` `<regdiagram>` rows) to `LeanQbe.T.Native.CodeImage`, `CodeBlo
 2. `assembleArm64CodeImage` & `assembleArm64CodeImage_spec` (zero ELF, zero handwritten `Decode`).
 3. Layout uniformity (`arm64V2Layout_sizeBefore_eq_sum`), `assembleArm64_codeBlob_refines`,
    `Arm64V2AlignedCodeLoaded`, `arm64V2HostOfBuild`, and `arm64V2HostOfBuild_loaded_aligned`.
-
-## Alignment & Claims-Compatibility Note
-
-Unaligned `ArmXmlKrakenDecodeRel`, `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`, and
-`arm64V2HostOfBuild_loaded` do not themselves enforce `baseAddr % 4 = 0` and are retained strictly
-as internal lifting layers and for `LeanQbe/Claims/Arm64/AsmV2.lean` compatibility. External
-callers targeting AArch64 hardware (Arm ARM §D1.10.2) should use `Arm64V2AlignedCodeLoaded`
-(`ArmXmlKrakenNoPageDecodeRel`), `Arm64V2PageCodeLoaded` (`ArmXmlKrakenPageDecodeRel`), or
-`Arm64V2RoCodeLoaded` (`LeanQbe/T/Arm64/Native/ByteSemRo.lean`).
-
-## Literal pool
-
-`ArmXmlKrakenDecodeRel` takes the load address, the layout's image-relative label offsets and
-the literal-pool offsets as arguments. `Arm64V2CodeLoaded` quantifies the two tables once per
-image and ties the pool table to the image bytes (`Arm64PoolSound`): a PC-relative literal load
-that Kraken executes as "return the constant" reads eight image bytes that hold that constant.
-`assembleArm64` instantiates the tables with `lookupLabel blob.labels` and `lookupPoolAddr blob`
-(`assembleArm64_poolSound`, `arm64V2HostOfBuild_loaded_aligned`).
 -/
 
 set_option autoImplicit false
@@ -56,11 +38,12 @@ public abbrev arm64NopInstr : _root_.Instr := ⟨.W64, .NOP⟩
 
 /-- Decode the first 4 little-endian bytes of `bs` into a 32-bit A64 instruction word. -/
 @[expose] public def armDecodeWordList (bs : List UInt8) : Option (BitVec 32) :=
-  match bs with
-  | b0 :: b1 :: b2 :: b3 :: _ =>
-    some (BitVec.ofNat 32
-      (b0.toNat ||| (b1.toNat <<< 8) ||| (b2.toNat <<< 16) ||| (b3.toNat <<< 24)))
-  | _ => none
+  List.casesOn bs none fun b0 t1 =>
+    List.casesOn t1 none fun b1 t2 =>
+      List.casesOn t2 none fun b2 t3 =>
+        List.casesOn t3 none fun b3 _ =>
+          some (BitVec.ofNat 32
+            (b0.toNat ||| (b1.toNat <<< 8) ||| (b2.toNat <<< 16) ||| (b3.toNat <<< 24)))
 
 /-- AArch64 decode relations of a loaded image: indexed by the load address, the layout's
 image-relative label offsets, and the image-relative offsets of literal-pool constants. -/
@@ -70,17 +53,7 @@ public abbrev Arm64V2DecodeRel : Type :=
 
 /-- **Internal / Claims-compatibility-only** unaligned external-ISA decode relation grounded in
 the `148` official Arm `ISA_A64_xml` `<regdiagram>` rows (`ArmXmlSpec.decodeWord`) and
-`ArmMatchesKraken` against `Kraken.AArch64.Instr`.
-
-The four bytes at address `pc = baseAddr + pcOff` of an image loaded at `baseAddr` decode to a
-row that matches `ins` at image offset `pcOff`, where branch and literal targets resolve through
-the layout's label offsets `labelsNat` (each agreeing with the absolute label map `labels`) and
-literal-pool loads through `poolAddr`.
-
-Retained without a `baseAddr % 4 = 0` conjunct strictly as an internal lifting layer and for
-`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should use
-`ArmXmlKrakenNoPageDecodeRel` (`baseAddr % 4 = 0`, Arm ARM §D1.10.2) or
-`ArmXmlKrakenPageDecodeRel` (`baseAddr % 4096 = 0`). -/
+`ArmMatchesKraken` against `Kraken.AArch64.Instr`. -/
 @[expose] public def ArmXmlKrakenDecodeRel : Arm64V2DecodeRel :=
   fun baseAddr labelsNat poolAddr bs sz ins pc labels =>
     sz = 4 ∧
@@ -114,6 +87,40 @@ resolution is hardware-sound. -/
       (∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) ∧
       ArmMatchesKrakenPage dec ins pcOff labelsNat poolAddr
 
+private theorem noPageRelInstr_of_add_adrp {ins : _root_.Instr}
+    (hAdd : ∀ {w} rd rn rhs, ins = ⟨w, .ADD_e rd rn rhs⟩ →
+      noPageRelInstr ⟨w, .ADD_e rd rn rhs⟩ = true)
+    (hAdrp : ∀ dst tgt, ins = ⟨.W64, .ADRP dst tgt⟩ →
+      noPageRelInstr ⟨.W64, .ADRP dst tgt⟩ = true) :
+    noPageRelInstr ins = true :=
+  @Operation.casesOn (fun w op => ins = ⟨w, op⟩ → noPageRelInstr ⟨w, op⟩ = true)
+    ins.operation_size ins.operation
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun rd rn rhs h => hAdd rd rn rhs h)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun dst tgt h => hAdrp dst tgt h)
+    (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl) (fun _ _ _ => rfl) rfl
+
 /-- Any instruction accepted by `encodeInstr` with `resolvePage? := none` avoids 4 KiB
 page-relative label resolution (`ADRP (.label _)` and `ADD :lo12:(.label _)`). -/
 public theorem noPageRelInstr_of_encodeInstr_none
@@ -121,25 +128,25 @@ public theorem noPageRelInstr_of_encodeInstr_none
     {resolvePool : ConstExpr → Except String Int}
     {ins : _root_.Instr} {w : BitVec 32}
     (h : encodeInstr resolveLabel resolvePool ins none = .ok w) :
-    noPageRelInstr ins = true := by
-  rcases ins with ⟨_, op⟩
-  cases op with
-  | ADRP _ tgt =>
-    cases tgt with
-    | label _ => cases h
-    | _ => rfl
-  | ADD_e _ _ rhs =>
-    cases rhs with
-    | ext _ => rfl
-    | imm im =>
-      rcases im with ⟨imm, sh⟩
-      cases imm with
-      | lo12 inner =>
-        cases inner with
-        | label _ => cases sh <;> cases h
-        | _ => rfl
-      | _ => rfl
-  | _ => rfl
+    noPageRelInstr ins = true :=
+  noPageRelInstr_of_add_adrp
+    (fun _ _ rhs heq => by
+      subst heq
+      cases rhs with
+      | ext _ => rfl
+      | imm im =>
+        rcases im with ⟨imm, sh⟩
+        cases imm with
+        | lo12 inner =>
+          cases inner with
+          | label _ => cases sh <;> cases h
+          | _ => rfl
+        | _ => rfl)
+    (fun _ tgt heq => by
+      subst heq
+      cases tgt with
+      | label _ => cases h
+      | _ => rfl)
 
 /-- Any instruction satisfying non-page-relative `ArmMatchesKraken` satisfies
 `noPageRelInstr ins = true`. -/
@@ -147,27 +154,25 @@ public theorem noPageRelInstr_of_armMatchesKraken
     {dec : ArmXmlDecoded} {ins : _root_.Instr} {pc : Nat}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     (h : ArmMatchesKraken dec ins pc labels poolAddr) :
-    noPageRelInstr ins = true := by
-  rcases ins with ⟨_, op⟩
-  cases op with
-  | ADRP _ tgt =>
-    cases tgt with
-    | label _ => exact False.elim h.2.2.2
-    | _ => rfl
-  | ADD_e _ _ rhs =>
-    cases rhs with
-    | ext _ => rfl
-    | imm im =>
-      rcases im with ⟨imm, _⟩
-      cases imm with
-      | lo12 inner =>
-        cases inner with
-        | label _ =>
-          rcases h with ⟨_, _, _, _, _, _, hv, _⟩
-          cases hv
-        | _ => rfl
-      | _ => rfl
-  | _ => rfl
+    noPageRelInstr ins = true :=
+  noPageRelInstr_of_add_adrp
+    (fun _ _ rhs heq => by
+      subst heq
+      cases rhs with
+      | ext _ => rfl
+      | imm im =>
+        rcases im with ⟨imm, _⟩
+        cases imm with
+        | lo12 inner =>
+          cases inner with
+          | label _ => rcases h with ⟨_, _, _, _, _, _, hv, _⟩; cases hv
+          | _ => rfl
+        | _ => rfl)
+    (fun _ tgt heq => by
+      subst heq
+      cases tgt with
+      | label _ => exact False.elim h.2.2.2
+      | _ => rfl)
 
 /-- Upgrade `ArmXmlKrakenDecodeRel` at any 4-byte-aligned `baseAddr` to
 `ArmXmlKrakenNoPageDecodeRel`. -/
@@ -178,8 +183,9 @@ public theorem ArmXmlKrakenNoPageDecodeRel_of_decodeRel
     (hbase4 : baseAddr.toUInt64.toNat % 4 = 0)
     (h : ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels) :
     ArmXmlKrakenNoPageDecodeRel baseAddr labelsNat poolAddr bs sz ins pc labels := by
-  have ⟨_, _, _, _, _, _, _, _, hm⟩ := h
-  exact ⟨hbase4, noPageRelInstr_of_armMatchesKraken hm, h⟩
+  rcases h with ⟨hsz, w, dec, pcOff, hw, hdec, hpc, hlbl, hm⟩
+  exact ⟨hbase4, noPageRelInstr_of_armMatchesKraken hm,
+    hsz, w, dec, pcOff, hw, hdec, hpc, hlbl, hm⟩
 
 /-- `ArmXmlKrakenNoPageDecodeRel` rejects every non-4-byte-aligned load base (e.g. `0x400001`). -/
 public theorem ArmXmlKrakenNoPageDecodeRel_rejects_unaligned
@@ -199,17 +205,14 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 `e`, for `n ∈ {1, 2, 4, 8}`. -/
 @[expose] public def arm64EvalWord (n : Nat) (e : ConstExpr) : Option (List UInt8) :=
   if n != 1 && n != 2 && n != 4 && n != 8 then none
-  else
-    match evalConstInt e with
-    | .ok v => some (Int.toBytes n v)
-    | .error _ => none
+  else Except.casesOn (evalConstInt e) (fun _ => none) (fun v => some (Int.toBytes n v))
 
 /-- Constant 4-byte-per-instruction `Kraken.LayoutSpec` for AArch64 starting at `baseAddr`. -/
 @[expose, instance_reducible] public def mkArm64V2Layout (baseAddr : Int64) :
     Kraken.LayoutSpec _root_.Instr ConstExpr where
   start := baseAddr
   instrSize := fun _ => 4
-  instrSize_pos := fun _ => by decide
+  instrSize_pos := fun _ => Nat.succ_pos 3
 
 /-- Construct a Kraken AArch64 `_root_.Host` from `prog`, `layout`, and `< 2^64` byte bound. -/
 @[reducible, expose] public def mkArm64V2Host (prog : _root_.Program)
@@ -231,12 +234,14 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
   pushU64LE .empty v
 
 /-- Expand `RelaxChoices` NOP padding before each label in `dirs`. -/
-@[expose] public def expandArm64Nops (choices : RelaxChoices) : _root_.Program → _root_.Program
-  | [] => []
-  | .label l :: rest =>
-    List.replicate (choices.padNopsBeforeLabel l) (.instr arm64NopInstr) ++
-      .label l :: expandArm64Nops choices rest
-  | d :: rest => d :: expandArm64Nops choices rest
+public def expandArm64Nops (choices : RelaxChoices) (dirs : _root_.Program) : _root_.Program :=
+  List.casesOn dirs [] fun d rest =>
+    Kraken.Directive.casesOn d
+      (fun _ => d :: expandArm64Nops choices rest)
+      (fun l => List.replicate (choices.padNopsBeforeLabel l) (.instr arm64NopInstr) ++
+        .label l :: expandArm64Nops choices rest)
+      (fun _ => d :: expandArm64Nops choices rest)
+      (fun _ _ => d :: expandArm64Nops choices rest)
 
 /-- Alignment pad + deduplicated 8-byte literal-pool tail directives for `ablob`. -/
 @[expose] public def arm64PoolTailDirs (ablob : Arm64CodeBlob) : _root_.Program :=
@@ -251,48 +256,57 @@ eight in-bounds bytes of `text` that hold `v` in little-endian order. -/
 public theorem expandArm64Nops_default (dirs : _root_.Program) :
     expandArm64Nops {} dirs = dirs := by
   induction dirs with
-  | nil => rfl
+  | nil => exact (List.append_nil _).symm
   | cons d rest ih =>
-    cases d <;> simp [expandArm64Nops, ih]
+    cases d with
+    | label l =>
+      change List.replicate 0 _ ++ Kraken.Directive.label l :: expandArm64Nops {} rest =
+        .label l :: rest
+      exact congrArg (.label l :: ·) ih
+    | instr i =>
+      change Kraken.Directive.instr i :: expandArm64Nops {} rest = .instr i :: rest
+      exact congrArg (.instr i :: ·) ih
+    | byteArray b =>
+      change Kraken.Directive.byteArray b :: expandArm64Nops {} rest = .byteArray b :: rest
+      exact congrArg (.byteArray b :: ·) ih
+    | word n e =>
+      change Kraken.Directive.word n e :: expandArm64Nops {} rest = .word n e :: rest
+      exact congrArg (.word n e :: ·) ih
+
+private def lookupEntryAux (lbls : List (String × Nat)) (g : String) :
+    Except String (String × Nat) :=
+  Option.casesOn (lookupLabel lbls g)
+    (Except.error s!"assembleArm64CodeImage: missing entry symbol '{g}'")
+    (fun off => Except.ok (g, off))
 
 /-- Build a validated, relocation-free AArch64 `CodeImage` directly from `dirs` via
 `Arm64/AsmV2` (`assembleArm64`, grounded in 148 official Arm `ISA_A64_xml` rows, zero ELF). -/
-@[expose] public def assembleArm64CodeImage (choices : RelaxChoices) (globals : List String)
+public def assembleArm64CodeImage (choices : RelaxChoices) (globals : List String)
     (dirs : _root_.Program) : Except String CodeImage := do
   let ablob ← assembleArm64 dirs choices
   if !(ablob.bytes.size < 2 ^ 63) then
     throw "assembleArm64CodeImage: code image exceeds 2^63 bytes"
-  let entries ← globals.mapM fun g =>
-    match lookupLabel ablob.labels g with
-    | some off => Except.ok (g, off)
-    | none => Except.error s!"assembleArm64CodeImage: missing entry symbol '{g}'"
+  let entries ← globals.mapM (lookupEntryAux ablob.labels)
   ({ arch := .aarch64, text := ablob.bytes, entries : CodeImage }).checkValid globals
 
 private theorem mapM_entries_mem {lbls : List (String × Nat)} :
     ∀ (gs : List String) (es : List (String × Nat)),
-      gs.mapM (fun g => match lookupLabel lbls g with
-        | some off => Except.ok (g, off)
-        | none => Except.error s!"assembleArm64CodeImage: missing entry symbol '{g}'") = .ok es →
-      ∀ e ∈ es, lookupLabel lbls e.1 = some e.2
+      gs.mapM (lookupEntryAux lbls) = .ok es → ∀ e ∈ es, lookupLabel lbls e.1 = some e.2
   | [], es, h => by
-    simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h
-    subst h; intro _ hm; cases hm
+    cases Except.ok.inj h; intro _ hm; cases hm
   | g :: gs, es, h => by
     simp only [List.mapM_cons, bind, Except.bind] at h
+    dsimp only [lookupEntryAux] at h
     cases hget : lookupLabel lbls g with
     | none => rw [hget] at h; cases h
     | some off =>
       rw [hget] at h; dsimp only at h
-      cases htl : List.mapM (m := Except String) (fun g => match lookupLabel lbls g with
-          | some off => Except.ok (g, off)
-          | none => Except.error s!"assembleArm64CodeImage: missing entry symbol '{g}'") gs with
+      cases htl : List.mapM (m := Except String) (lookupEntryAux lbls) gs with
       | error _ => rw [htl] at h; cases h
       | ok tl =>
-        rw [htl] at h; simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
+        rw [htl] at h; cases Except.ok.inj h
         intro e hm
-        rcases List.mem_cons.mp hm with rfl | hm'
-        · exact hget
-        · exact mapM_entries_mem gs tl htl e hm'
+        exact (List.mem_cons.mp hm).elim (fun he => he ▸ hget) (mapM_entries_mem gs tl htl e)
 
 public theorem assembleArm64CodeImage_spec (choices : RelaxChoices) (globals : List String)
     (dirs : _root_.Program) (img : CodeImage)
@@ -303,35 +317,34 @@ public theorem assembleArm64CodeImage_spec (choices : RelaxChoices) (globals : L
       img.arch = .aarch64 ∧ 0 < img.text.size ∧ img.text.size < 2 ^ 63 ∧
       (∀ e ∈ img.entries, lookupLabel ablob.labels e.1 = some e.2) ∧
       ∀ g ∈ globals, ∃ off, img.entry? g = some off ∧ off < img.text.size := by
-  unfold assembleArm64CodeImage at h; dsimp only [bind, Except.bind] at h
+  change Except.bind (assembleArm64 dirs choices) _ = .ok img at h
   cases ha : assembleArm64 dirs choices with
   | error _ => rw [ha] at h; cases h
   | ok ablob =>
-    rw [ha] at h; dsimp only at h
-    split at h
-    · cases h
-    · next hlt =>
-      have hsz : ablob.bytes.size < 2 ^ 63 := by simpa using hlt
-      cases hm : List.mapM (m := Except String) (fun g => match lookupLabel ablob.labels g with
-          | some off => Except.ok (g, off)
-          | none => Except.error s!"assembleArm64CodeImage: missing entry symbol '{g}'")
-          globals with
+    rw [ha] at h; dsimp only [Except.bind] at h
+    cases hlt : decide (ablob.bytes.size < 2 ^ 63) with
+    | false => rw [hlt] at h; cases h
+    | true =>
+      rw [hlt] at h; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      have hsz : ablob.bytes.size < 2 ^ 63 := of_decide_eq_true hlt
+      cases hm : globals.mapM (lookupEntryAux ablob.labels) with
       | error _ => rw [hm] at h; cases h
       | ok entries =>
-        rw [hm] at h; dsimp only at h
+        rw [hm] at h; dsimp only [bind, Except.bind] at h
         obtain ⟨heq, _, _, _, _, hcov⟩ := CodeImage.checkValid_spec _ _ _ h
         refine ⟨ablob, rfl, (congrArg CodeImage.text heq).symm,
           by rw [heq], by rwa [heq], by rwa [heq], ?_, fun g hg => by rw [heq]; exact hcov g hg⟩
-        intro e he; have he' : e ∈ entries := by rw [heq] at he; exact he
-        exact mapM_entries_mem globals entries hm e he'
+        intro e he; rw [heq] at he; exact mapM_entries_mem globals entries hm e he
 
 private theorem byteArray_toList_extract (bs : ByteArray) (lo hi : Nat) :
     (bs.extract lo hi).data.toList = (bs.data.toList.drop lo).take (hi - lo) := by
   apply List.ext_getElem
-  · have h1 : (bs.extract lo hi).data.toList.length = (bs.extract lo hi).size :=
-      Array.length_toList
+  · have h1 : (bs.extract lo hi).data.toList.length = (bs.extract lo hi).size := Array.length_toList
     have h2 : bs.data.toList.length = bs.size := Array.length_toList
-    rw [h1, ByteArray.size_extract, List.length_take, List.length_drop, h2]; omega
+    rw [h1, ByteArray.size_extract, List.length_take, List.length_drop, h2]
+    cases Nat.le_total hi bs.size with
+    | inl h => rw [Nat.min_eq_left h, Nat.min_eq_left (Nat.sub_le_sub_right h lo)]
+    | inr h => rw [Nat.min_eq_right h, Nat.min_eq_right (Nat.sub_le_sub_right h lo)]
   · intro i h1 _
     have h1' : i < (bs.extract lo hi).size := by
       change i < (bs.extract lo hi).data.size; rwa [← Array.length_toList]
@@ -352,17 +365,16 @@ private theorem pushU32LE_data_toList (bs : ByteArray) (w : BitVec 32) :
 private theorem pushU64LE_data_toList (bs : ByteArray) (v : UInt64) :
     (pushU64LE bs v).data.toList = bs.data.toList ++ (u64ToLEBytes v).data.toList := by
   unfold pushU64LE u64ToLEBytes
-  rw [pushU32LE_data_toList, pushU32LE_data_toList, List.append_assoc]
-  rfl
+  rw [pushU32LE_data_toList, pushU32LE_data_toList, List.append_assoc]; rfl
 
 private theorem emitPool_data_toList (vals : List UInt64) (bs : ByteArray) :
     (emitPool vals bs).data.toList =
       bs.data.toList ++ (vals.flatMap fun v => (u64ToLEBytes v).data.toList) := by
   induction vals generalizing bs with
-  | nil => simp [emitPool]
+  | nil => exact (List.append_nil _).symm
   | cons v rest ih =>
-    simp only [emitPool, List.flatMap_cons]
-    rw [ih, pushU64LE_data_toList, List.append_assoc]
+    change (emitPool rest (pushU64LE bs v)).data.toList = _
+    rw [ih, pushU64LE_data_toList, List.flatMap_cons, List.append_assoc]
 
 private theorem u32ToLEBytes_size (w : BitVec 32) : (u32ToLEBytes w).size = 4 :=
   size_pushU32LE .empty w
@@ -370,104 +382,101 @@ private theorem u32ToLEBytes_size (w : BitVec 32) : (u32ToLEBytes w).size = 4 :=
 private theorem u64ToLEBytes_size (v : UInt64) : (u64ToLEBytes v).size = 8 :=
   size_pushU64LE .empty v
 
-private theorem assembleArm64_exact_bytes {dirs : _root_.Program} {choices : RelaxChoices}
+private theorem assembleArm64_inv {dirs : _root_.Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
-    ∃ codeBuf : ByteArray,
-      codeBuf.size = ablob.codeEnd ∧
+    ∃ (st : Pass1State) (codeBuf : ByteArray),
+      pass1Aux choices dirs {} = .ok st ∧
+      codeBuf.size = st.pc ∧
+      ablob.codeEnd = st.pc ∧
+      ablob.labels = st.labelsRev.reverse ∧
       ablob.poolStart = (if ablob.needPadWord then ablob.codeEnd + 4 else ablob.codeEnd) ∧
       ablob.bytes.data.toList = codeBuf.data.toList ++
         (if ablob.needPadWord then (u32ToLEBytes 0#32).data.toList else []) ++
         (ablob.poolEntries.flatMap fun v => (u64ToLEBytes v).data.toList) := by
-  have h0 := h
-  unfold assembleArm64 at h0; simp only [bind, Except.bind] at h0
+  dsimp only [assembleArm64, bind, Except.bind] at h
   cases h1 : pass1Aux choices dirs {} with
-  | error _ => simp [h1] at h0
+  | error _ => rw [h1] at h; cases h
   | ok st =>
-    simp only [h1] at h0
-    split at h0
-    · contradiction
-    · rename_i res h2; rcases res with ⟨endPc, codeBuf⟩
-      simp only at h0
-      split at h0
-      · cases h0
-      · next hchk =>
+    rw [h1] at h; dsimp only at h
+    split at h
+    · cases h
+    · rename_i res _; rcases res with ⟨endPc, codeBuf⟩; dsimp only at h
+      cases hcond : ((endPc != st.pc) || (codeBuf.size != st.pc)) with
+      | true => rw [hcond] at h; cases h
+      | false =>
+        rw [hcond] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
         have hce : codeBuf.size = st.pc := by
-          by_cases he : codeBuf.size = st.pc
-          · exact he
-          · exfalso; apply hchk; simp [he]
-        simp only [Except.ok.injEq] at h0
-        subst h0
-        refine ⟨codeBuf, hce, rfl, ?_⟩
+          cases hb : (codeBuf.size != st.pc)
+          · exact of_decide_eq_true (by simpa [bne] using hb)
+          · rw [hb, Bool.or_true] at hcond; cases hcond
+        cases Except.ok.inj h
+        refine ⟨st, codeBuf, rfl, hce, rfl, rfl, rfl, ?_⟩
         dsimp only [Arm64CodeBlob.bytes, CodeBlob.mkChecked]
         rw [emitPool_data_toList]
-        split <;> simp [pushU32LE_data_toList, List.append_assoc]
+        cases ((!st.poolVals.isEmpty) && (st.pc % 8 != 0)) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte, List.append_nil,
+            pushU32LE_data_toList, List.append_assoc]
+
+private theorem nat_lt_of_add_le {a k b c : Nat} (hk : k < b) (h : a + b ≤ c) : a + k < c :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk a) h
 
 private theorem armDecodeWordList_of_readU32LE (bs : ByteArray) (off : Nat)
     (hoff : off + 4 ≤ bs.size) (tail : List UInt8) :
     armDecodeWordList ((bs.extract off (off + 4)).data.toList ++ tail) =
       some (readU32LE bs off) := by
-  have hexLen : (bs.extract off (off + 4)).size = 4 := by rw [ByteArray.size_extract]; omega
-  have hlen : (bs.extract off (off + 4)).data.toList.length = 4 := by
-    rw [Array.length_toList]; exact hexLen
-  have hk : ∀ (k : Nat) (hk4 : k < 4),
-      ((bs.extract off (off + 4)).data.toList)[k]? = some (bs[off + k]'(by omega)) := by
-    intro k hk4
-    have hk' : k < (bs.extract off (off + 4)).data.toList.length := by omega
-    rw [List.getElem?_eq_getElem hk']
-    have hke : k < (bs.extract off (off + 4)).size := by omega
-    change some ((bs.extract off (off + 4))[k]'hke) = _
-    rw [ByteArray.getElem_extract hke]
-  have h0 := hk 0 (by decide); have h1 := hk 1 (by decide)
-  have h2 := hk 2 (by decide); have h3 := hk 3 (by decide)
-  cases hL : (bs.extract off (off + 4)).data.toList with
-  | nil => rw [hL] at hlen; cases hlen
-  | cons b0 l1 =>
-    cases l1 with
-    | nil => rw [hL] at hlen; cases hlen
-    | cons b1 l2 =>
-      cases l2 with
-      | nil => rw [hL] at hlen; cases hlen
-      | cons b2 l3 =>
-        cases l3 with
-        | nil => rw [hL] at hlen; cases hlen
-        | cons b3 l4 =>
-          cases l4 with
-          | cons _ _ => rw [hL] at hlen; simp at hlen
-          | nil =>
-            rw [hL] at h0 h1 h2 h3
-            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq]
-              at h0 h1 h2 h3
-            subst h0 h1 h2 h3
-            simp only [List.cons_append, List.nil_append, armDecodeWordList, Option.some.injEq,
-              readU32LE, byteAt, Nat.add_zero]
-            simp only [show off < bs.size by omega, show off + 1 < bs.size by omega,
-              show off + 2 < bs.size by omega, show off + 3 < bs.size by omega, ↓reduceDIte]
+  have hlt0 : off < bs.size :=
+    Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.succ_pos 3)) hoff
+  have hlt1 : off + 1 < bs.size := nat_lt_of_add_le (Nat.succ_lt_succ (Nat.zero_lt_succ 2)) hoff
+  have hlt2 : off + 2 < bs.size :=
+    nat_lt_of_add_le (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 1))) hoff
+  have hlt3 : off + 3 < bs.size := nat_lt_of_add_le (Nat.lt_succ_self 3) hoff
+  have hexLen : (bs.extract off (off + 4)).size = 4 := by
+    rw [ByteArray.size_extract, Nat.min_eq_left hoff, Nat.add_sub_cancel_left]
+  have hex : (bs.extract off (off + 4)).data.toList =
+      [bs[off]'hlt0, bs[off + 1]'hlt1, bs[off + 2]'hlt2, bs[off + 3]'hlt3] := by
+    apply List.ext_getElem
+    · exact (byteArray_size_eq_toList_length _).symm.trans hexLen
+    · intro i hi _
+      have hke : i < (bs.extract off (off + 4)).size :=
+        (byteArray_size_eq_toList_length _).symm ▸ hi
+      have hget : (bs.extract off (off + 4)).data.toList[i]'hi =
+          bs[off + i]'(nat_lt_of_add_le (hexLen ▸ hke) hoff) :=
+        ByteArray.getElem_extract hke
+      rw [hget]
+      rcases i with _ | _ | _ | _ | i
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rw [hexLen] at hke
+        exact absurd hke (Nat.not_lt_of_ge (Nat.le_add_left 4 i))
+  rw [hex]
+  dsimp only [List.cons_append, List.nil_append, armDecodeWordList, readU32LE, byteAt]
+  simp only [hlt0, hlt1, hlt2, hlt3, ↓reduceDIte]
 
 private theorem expandArm64Nops_definedLabels (choices : RelaxChoices) (dirs : _root_.Program) :
     _root_.Program.definedLabels (expandArm64Nops choices dirs) =
       _root_.Program.definedLabels dirs := by
   induction dirs with
-  | nil => rfl
+  | nil => exact (List.append_nil _).symm
   | cons d rest ih =>
     cases d with
     | label l =>
       have hfn : _root_.Program.definedLabels
-          (List.replicate (choices.padNopsBeforeLabel l)
-            (Kraken.Directive.instr arm64NopInstr)) = [] := by
+          (List.replicate (choices.padNopsBeforeLabel l) (.instr arm64NopInstr)) = [] := by
         induction choices.padNopsBeforeLabel l with
         | zero => rfl
-        | succ _ ihk =>
-          simp only [List.replicate_succ]
-          change List.filterMap _ (Kraken.Directive.instr arm64NopInstr :: _) = []
-          exact ihk
-      change _root_.Program.definedLabels (List.replicate _ _ ++ (.label l :: _)) =
+        | succ _ ihk => exact ihk
+      change _root_.Program.definedLabels
+          (List.replicate _ _ ++ (.label l :: expandArm64Nops choices rest)) =
         l :: _root_.Program.definedLabels rest
-      simp only [_root_.Program.definedLabels, List.filterMap_append] at *
-      rw [hfn, List.nil_append, List.filterMap_cons]
-      exact congrArg (List.cons l) ih
+      rw [_root_.Program.definedLabels, List.filterMap_append]
+      change _root_.Program.definedLabels (List.replicate _ _) ++
+          l :: _root_.Program.definedLabels (expandArm64Nops choices rest) = _
+      rw [hfn, List.nil_append, ih]
     | instr _ | byteArray _ | word _ _ =>
-      change _root_.Program.definedLabels (_ :: _) = _root_.Program.definedLabels (_ :: _)
-      simp only [_root_.Program.definedLabels, List.filterMap_cons]
+      change _root_.Program.definedLabels (expandArm64Nops choices rest) =
+        _root_.Program.definedLabels rest
       exact ih
 
 private theorem arm64PoolTailDirs_definedLabels (ablob : Arm64CodeBlob) :
@@ -479,97 +488,26 @@ private theorem arm64PoolTailDirs_definedLabels (ablob : Arm64CodeBlob) :
   have h2 : _root_.Program.definedLabels
       (ablob.poolEntries.map fun v => Kraken.Directive.byteArray (u64ToLEBytes v)) = [] := by
     induction ablob.poolEntries with
-    | nil => rfl
-    | cons _ _ ih =>
-      simp only [List.map_cons]
-      change _root_.Program.definedLabels (Kraken.Directive.byteArray _ :: _) = []
-      simp only [_root_.Program.definedLabels, List.filterMap_cons]
-      exact ih
-  unfold arm64PoolTailDirs
-  change _root_.Program.definedLabels (_ ++ _) = []
-  simp only [_root_.Program.definedLabels, List.filterMap_append] at h1 h2 ⊢
+    | nil => exact (List.append_nil _).symm
+    | cons _ _ ih => exact ih
+  change List.filterMap _ (_ ++ _) = []
+  rw [List.filterMap_append]
+  change _root_.Program.definedLabels _ ++ _root_.Program.definedLabels _ = []
   rw [h1, h2]; rfl
 
 private theorem arm64AssembledProg_definedLabels_eq (choices : RelaxChoices)
     (dirs : _root_.Program) (ablob : Arm64CodeBlob) :
     _root_.Program.definedLabels (arm64AssembledProg choices dirs ablob) =
       _root_.Program.definedLabels dirs := by
-  unfold arm64AssembledProg
-  change _root_.Program.definedLabels (expandArm64Nops choices dirs ++ arm64PoolTailDirs ablob) = _
-  simp only [_root_.Program.definedLabels, List.filterMap_append]
-  have h1 := expandArm64Nops_definedLabels choices dirs
-  have h2 := arm64PoolTailDirs_definedLabels ablob
-  simp only [_root_.Program.definedLabels] at h1 h2
-  rw [h1, h2, List.append_nil]
-
-private theorem pass1Aux_definedLabels_eq (choices : RelaxChoices) :
-    ∀ (dirs : _root_.Program) (st st' : Pass1State),
-      pass1Aux choices dirs st = .ok st' →
-      st'.labelsRev.reverse.map Prod.fst =
-        st.labelsRev.reverse.map Prod.fst ++ _root_.Program.definedLabels dirs
-  | [], st, st', h => by
-    simp only [pass1Aux, Except.ok.injEq] at h; subst h
-    simp [_root_.Program.definedLabels]
-  | d :: rest, st, st', h => by
-    cases d with
-    | label l =>
-      simp only [pass1Aux] at h
-      split at h; · contradiction
-      split at h; · contradiction
-      have ih := pass1Aux_definedLabels_eq choices rest
-        { st with
-          pc := st.pc + 4 * choices.padNopsBeforeLabel l
-          labelsMap := st.labelsMap.insert l (st.pc + 4 * choices.padNopsBeforeLabel l)
-          labelsRev := (l, st.pc + 4 * choices.padNopsBeforeLabel l) :: st.labelsRev }
-        st' h
-      simpa [_root_.Program.definedLabels, List.append_assoc] using ih
-    | instr ins =>
-      simp only [pass1Aux] at h
-      cases hp : isPoolLoad ins with
-      | none =>
-        simp only [hp] at h
-        exact pass1Aux_definedLabels_eq choices rest { st with pc := st.pc + 4 } st' h
-      | some expr =>
-        simp only [hp, bind, Except.bind] at h
-        cases hev : evalConstInt expr with
-        | error _ => simp [hev] at h
-        | ok v =>
-          simp only [hev] at h
-          split at h
-          · exact pass1Aux_definedLabels_eq choices rest { st with pc := st.pc + 4 } st' h
-          · exact pass1Aux_definedLabels_eq choices rest
-              { st with
-                pc := st.pc + 4
-                poolMap := st.poolMap.insert (UInt64.ofBitVec (BitVec.ofInt 64 v)) st.poolVals.size
-                poolVals := st.poolVals.push (UInt64.ofBitVec (BitVec.ofInt 64 v)) } st' h
-    | byteArray _ | word _ _ => simp [pass1Aux] at h
-
-private theorem assembleArm64_definedLabels_nodup {dirs : _root_.Program} {choices : RelaxChoices}
-    {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
-    (_root_.Program.definedLabels (arm64AssembledProg choices dirs ablob)).Nodup := by
-  rw [arm64AssembledProg_definedLabels_eq]
-  have hs := assembleArm64_sound dirs choices ablob h
-  have hnd := hs.2.2.2.1
-  have h0 := h
-  unfold assembleArm64 at h0; simp only [bind, Except.bind] at h0
-  cases h1 : pass1Aux choices dirs {} with
-  | error _ => simp [h1] at h0
-  | ok st =>
-    simp only [h1] at h0
-    split at h0; · contradiction
-    · rename_i res h2; rcases res with ⟨endPc, codeBuf⟩; simp only at h0
-      split at h0; · cases h0
-      · simp only [Except.ok.injEq] at h0; subst h0
-        have heq := pass1Aux_definedLabels_eq choices dirs {} st h1
-        simp only [List.reverse_nil, List.map_nil, List.nil_append] at heq
-        rwa [← heq]
+  change List.filterMap _ (_ ++ _) = _
+  rw [List.filterMap_append]
+  change _root_.Program.definedLabels (expandArm64Nops choices dirs) ++
+    _root_.Program.definedLabels (arm64PoolTailDirs ablob) = _
+  rw [expandArm64Nops_definedLabels, arm64PoolTailDirs_definedLabels, List.append_nil]
 
 /-- Uniform byte size of each AArch64 `Directive` under `mkArm64V2Layout`. -/
-@[expose] public def arm64DirSize : _root_.Directive → Nat
-  | .label _ => 0
-  | .instr _ => 4
-  | .byteArray bs => bs.size
-  | .word n _ => n
+@[expose] public def arm64DirSize : _root_.Directive → Nat :=
+  fun d => Kraken.Directive.casesOn d (fun _ => 4) (fun _ => 0) ByteArray.size (fun n _ => n)
 
 private theorem arm64V2Layout_size_eq (baseAddr : Int64) (d : _root_.Directive) (i : Nat) :
     (mkArm64V2Layout baseAddr).size d i = arm64DirSize d := by
@@ -598,182 +536,191 @@ public theorem arm64V2Layout_sizeBefore_eq_sum (baseAddr : Int64) (p : _root_.Pr
   simp only [Nat.zero_add] at h
   rw [List.map_take, h, ← List.map_take]
 
-private theorem replicate_nop_dirSize_sum (n : Nat) :
-    ((List.replicate n (Kraken.Directive.instr arm64NopInstr)).map arm64DirSize).sum = 4 * n := by
-  induction n with
-  | zero => rfl
-  | succ k ih =>
-    simp only [List.replicate_succ, List.map_cons, List.sum_cons, arm64DirSize, ih]
-    omega
+private theorem replicate_nop_dirSize_sum :
+    ∀ n : Nat, ((List.replicate n (Kraken.Directive.instr arm64NopInstr)).map arm64DirSize).sum =
+      4 * n
+  | 0 => rfl
+  | k + 1 => by
+    rw [List.replicate_succ, List.map_cons, List.sum_cons, replicate_nop_dirSize_sum k,
+      Nat.mul_succ, Nat.add_comm]; rfl
 
-private theorem pass1Aux_pc_eq_sum (choices : RelaxChoices) :
+private theorem pass1Aux_spec (choices : RelaxChoices) :
     ∀ (dirs : _root_.Program) (st st' : Pass1State),
       pass1Aux choices dirs st = .ok st' →
+      st'.labelsRev.reverse.map Prod.fst =
+        st.labelsRev.reverse.map Prod.fst ++ _root_.Program.definedLabels dirs ∧
       st'.pc = st.pc + ((expandArm64Nops choices dirs).map arm64DirSize).sum
   | [], st, st', h => by
-    simp only [pass1Aux, Except.ok.injEq] at h; subst h
-    simp [expandArm64Nops]
+    cases Except.ok.inj h
+    exact ⟨(List.append_nil _).symm, (Nat.add_zero _).symm⟩
   | d :: rest, st, st', h => by
     cases d with
     | label l =>
-      simp only [pass1Aux] at h
-      split at h; · contradiction
-      split at h; · contradiction
-      have ih := pass1Aux_pc_eq_sum choices rest
-        { st with
-          pc := st.pc + 4 * choices.padNopsBeforeLabel l
-          labelsMap := st.labelsMap.insert l (st.pc + 4 * choices.padNopsBeforeLabel l)
-          labelsRev := (l, st.pc + 4 * choices.padNopsBeforeLabel l) :: st.labelsRev }
-        st' h
-      simp only [expandArm64Nops, List.map_append, List.map_cons, List.sum_append, List.sum_cons,
-        arm64DirSize, replicate_nop_dirSize_sum]
-      dsimp only at ih; omega
+      change (if l.isEmpty then _ else if st.labelsMap.contains l then _ else
+        pass1Aux choices rest _) = .ok st' at h
+      cases hc1 : l.isEmpty with
+      | true => rw [hc1] at h; cases h
+      | false =>
+        rw [hc1] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+        cases hc2 : st.labelsMap.contains l with
+        | true => rw [hc2] at h; cases h
+        | false =>
+          rw [hc2] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h
+          obtain ⟨ihL, ihP⟩ := pass1Aux_spec choices rest _ st' h
+          refine ⟨?_, ?_⟩
+          · rw [ihL]; dsimp only
+            rw [List.reverse_cons, List.map_append, List.map_cons, List.map_nil, List.append_assoc]
+            rfl
+          · rw [ihP]
+            change st.pc + 4 * choices.padNopsBeforeLabel l + _ =
+              st.pc + ((List.replicate _ _ ++
+                Kraken.Directive.label l :: expandArm64Nops choices rest).map arm64DirSize).sum
+            rw [List.map_append, List.map_cons, List.sum_append, List.sum_cons,
+              replicate_nop_dirSize_sum]
+            change st.pc + 4 * choices.padNopsBeforeLabel l + _ =
+              st.pc + (4 * choices.padNopsBeforeLabel l + (0 + _))
+            rw [Nat.zero_add, Nat.add_assoc]
     | instr ins =>
-      simp only [pass1Aux] at h
+      change (match isPoolLoad ins with
+        | some expr => Except.bind (evalConstInt expr) fun v => _
+        | none => pass1Aux choices rest { st with pc := st.pc + 4 }) = .ok st' at h
+      have hpc : ∀ {st1 : Pass1State}, pass1Aux choices rest st1 = .ok st' →
+          st1.pc = st.pc + 4 → st1.labelsRev = st.labelsRev →
+          st'.labelsRev.reverse.map Prod.fst =
+            st.labelsRev.reverse.map Prod.fst ++ _root_.Program.definedLabels (.instr ins :: rest) ∧
+          st'.pc = st.pc +
+            ((expandArm64Nops choices (.instr ins :: rest)).map arm64DirSize).sum := by
+        intro st1 hr h1 h2
+        obtain ⟨ihL, ihP⟩ := pass1Aux_spec choices rest st1 st' hr
+        refine ⟨h2 ▸ ihL, ?_⟩
+        rw [ihP, h1]
+        change st.pc + 4 + _ = st.pc + (4 + _)
+        exact Nat.add_assoc _ _ _
       cases hp : isPoolLoad ins with
-      | none =>
-        simp only [hp] at h
-        have ih := pass1Aux_pc_eq_sum choices rest { st with pc := st.pc + 4 } st' h
-        simp only [expandArm64Nops, List.map_cons, List.sum_cons, arm64DirSize]
-        dsimp only at ih; omega
+      | none => rw [hp] at h; dsimp only at h; exact hpc h rfl rfl
       | some expr =>
-        simp only [hp, bind, Except.bind] at h
+        rw [hp] at h; dsimp only at h
         cases hev : evalConstInt expr with
-        | error _ => simp [hev] at h
+        | error _ => rw [hev] at h; cases h
         | ok v =>
-          simp only [hev] at h
-          split at h
-          · have ih := pass1Aux_pc_eq_sum choices rest { st with pc := st.pc + 4 } st' h
-            simp only [expandArm64Nops, List.map_cons, List.sum_cons, arm64DirSize]
-            dsimp only at ih; omega
-          · have ih := pass1Aux_pc_eq_sum choices rest
-              { st with
-                pc := st.pc + 4
-                poolMap := st.poolMap.insert (UInt64.ofBitVec (BitVec.ofInt 64 v)) st.poolVals.size
-                poolVals := st.poolVals.push (UInt64.ofBitVec (BitVec.ofInt 64 v)) } st' h
-            simp only [expandArm64Nops, List.map_cons, List.sum_cons, arm64DirSize]
-            dsimp only at ih; omega
-    | byteArray _ | word _ _ => simp [pass1Aux] at h
+          rw [hev] at h; dsimp only [Except.bind] at h
+          cases hpm : st.poolMap.contains (UInt64.ofBitVec (BitVec.ofInt 64 v)) with
+          | true => rw [hpm] at h; simp only [↓reduceIte] at h; exact hpc h rfl rfl
+          | false =>
+            rw [hpm] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h; exact hpc h rfl rfl
+    | byteArray _ | word _ _ => cases h
+
+private theorem assembleArm64_definedLabels_nodup {dirs : _root_.Program} {choices : RelaxChoices}
+    {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
+    (_root_.Program.definedLabels (arm64AssembledProg choices dirs ablob)).Nodup := by
+  rw [arm64AssembledProg_definedLabels_eq]
+  have hnd := (assembleArm64_sound dirs choices ablob h).2.2.2.1
+  obtain ⟨st, _, h1, _, _, hlbl, _, _⟩ := assembleArm64_inv h
+  have heq := (pass1Aux_spec choices dirs {} st h1).1
+  rw [List.reverse_nil, List.map_nil, List.nil_append] at heq
+  rw [hlbl] at hnd; rwa [← heq]
 
 private theorem assembleArm64_codeEnd_eq_sum {dirs : _root_.Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob) :
     ((expandArm64Nops choices dirs).map arm64DirSize).sum = ablob.codeEnd := by
-  have h0 := h
-  unfold assembleArm64 at h0; simp only [bind, Except.bind] at h0
-  cases h1 : pass1Aux choices dirs {} with
-  | error _ => simp [h1] at h0
-  | ok st =>
-    simp only [h1] at h0
-    split at h0; · contradiction
-    · rename_i res h2; rcases res with ⟨endPc, codeBuf⟩; simp only at h0
-      split at h0; · cases h0
-      · simp only [Except.ok.injEq] at h0; subst h0
-        have heq := pass1Aux_pc_eq_sum choices dirs {} st h1
-        change st.pc = 0 + _ at heq
-        dsimp only; omega
+  obtain ⟨st, _, h1, _, hce, _, _, _⟩ := assembleArm64_inv h
+  have heq := (pass1Aux_spec choices dirs {} st h1).2
+  change st.pc = 0 + _ at heq
+  rw [Nat.zero_add] at heq; exact heq.symm.trans hce.symm
 
 private theorem definedLabels_mem_iff {p : _root_.Program} {l : Kraken.Label} :
     l ∈ _root_.Program.definedLabels p ↔ ∃ k : Nat, p[k]? = some (.label l) := by
   induction p with
-  | nil => simp [_root_.Program.definedLabels]
+  | nil => exact Iff.intro (fun h => nomatch h) (fun h => by rcases h with ⟨_, hk⟩; cases hk)
   | cons d rest ih =>
     cases d with
     | label l₀ =>
-      dsimp only [_root_.Program.definedLabels, List.filterMap_cons]
-      rw [List.mem_cons]
-      change l = l₀ ∨ l ∈ _root_.Program.definedLabels rest ↔ _
-      rw [ih]
-      constructor
-      · intro hm
-        rcases hm with rfl | ⟨k, hk⟩
-        · exact ⟨0, rfl⟩
-        · exact ⟨k + 1, hk⟩
-      · intro ⟨k, hgk⟩
-        cases k with
-        | zero =>
-          simp only [List.getElem?_cons_zero, Option.some.injEq,
-            Kraken.Directive.label.injEq] at hgk
-          exact Or.inl hgk.symm
-        | succ k' => exact Or.inr ⟨k', hgk⟩
+      change l ∈ l₀ :: _root_.Program.definedLabels rest ↔ _
+      rw [List.mem_cons, ih]
+      exact ⟨fun hm => hm.elim (fun e => ⟨0, e ▸ rfl⟩) (fun ⟨k, hk⟩ => ⟨k + 1, hk⟩),
+        fun h => by
+          rcases h with ⟨k, hgk⟩
+          cases k with
+          | zero => exact Or.inl (Kraken.Directive.label.inj (Option.some.inj hgk)).symm
+          | succ k' => exact Or.inr ⟨k', hgk⟩⟩
     | instr _ | byteArray _ | word _ _ =>
-      dsimp only [_root_.Program.definedLabels, List.filterMap_cons]
       change l ∈ _root_.Program.definedLabels rest ↔ _
       rw [ih]
-      constructor
-      · intro ⟨k, hk⟩; exact ⟨k + 1, hk⟩
-      · intro ⟨k, hgk⟩
-        cases k with
-        | zero => simp at hgk
-        | succ k' => exact ⟨k', hgk⟩
+      exact ⟨fun ⟨k, hk⟩ => ⟨k + 1, hk⟩,
+        fun h => by
+          rcases h with ⟨k, hgk⟩; cases k with | zero => cases hgk | succ k' => exact ⟨k', hgk⟩⟩
 
 private theorem definedLabels_nodup_implies_labelsUnique :
     ∀ p : _root_.Program, (_root_.Program.definedLabels p).Nodup →
       ∀ (i j : Nat) (l : Kraken.Label),
         p[i]? = some (.label l) → p[j]? = some (.label l) → i = j
-  | [], _, i, _, _, hi, _ => by simp at hi
+  | [], _, _, _, _, hi, _ => by cases hi
   | d :: rest, hnd, i, j, l, hi, hj => by
     cases d with
     | label l₀ =>
-      simp only [_root_.Program.definedLabels, List.filterMap_cons, List.nodup_cons] at hnd
-      cases i <;> cases j
-      · rfl
-      · rename_i j'
-        simp only [List.getElem?_cons_zero, Option.some.injEq,
-          Kraken.Directive.label.injEq] at hi
-        subst hi
-        exact absurd (definedLabels_mem_iff.mpr ⟨j', hj⟩) hnd.1
-      · rename_i i'
-        simp only [List.getElem?_cons_zero, Option.some.injEq,
-          Kraken.Directive.label.injEq] at hj
-        subst hj
-        exact absurd (definedLabels_mem_iff.mpr ⟨i', hi⟩) hnd.1
-      · exact congrArg Nat.succ (definedLabels_nodup_implies_labelsUnique rest hnd.2 _ _ l hi hj)
+      change (l₀ :: _root_.Program.definedLabels rest).Nodup at hnd
+      rw [List.nodup_cons] at hnd
+      cases i with
+      | zero =>
+        cases j with
+        | zero => rfl
+        | succ j' =>
+          cases Kraken.Directive.label.inj (Option.some.inj hi)
+          exact absurd (definedLabels_mem_iff.mpr ⟨j', hj⟩) hnd.1
+      | succ i' =>
+        cases j with
+        | zero =>
+          cases Kraken.Directive.label.inj (Option.some.inj hj)
+          exact absurd (definedLabels_mem_iff.mpr ⟨i', hi⟩) hnd.1
+        | succ j' =>
+          exact congrArg Nat.succ (definedLabels_nodup_implies_labelsUnique rest hnd.2 _ _ l hi hj)
     | instr _ | byteArray _ | word _ _ =>
-      simp only [_root_.Program.definedLabels, List.filterMap_cons] at hnd
-      cases i <;> cases j <;> try simp at hi hj
-      exact congrArg Nat.succ (definedLabels_nodup_implies_labelsUnique rest hnd _ _ l hi hj)
+      cases i with
+      | zero => cases hi
+      | succ i' =>
+        cases j with
+        | zero => cases hj
+        | succ j' =>
+          exact congrArg Nat.succ (definedLabels_nodup_implies_labelsUnique rest hnd _ _ l hi hj)
 
 private theorem replicate_append_getElem?_ge {α : Type _} :
-    ∀ (n k : Nat) (x : α) (xs : List α),
-      (List.replicate n x ++ xs)[n + k]? = xs[k]?
-  | 0, _, _, _ => by simp
+    ∀ (n k : Nat) (x : α) (xs : List α), (List.replicate n x ++ xs)[n + k]? = xs[k]?
+  | 0, _, _, _ => by rw [Nat.zero_add]; rfl
   | n + 1, k, x, xs => by
-    simp only [List.replicate_succ, List.cons_append, Nat.succ_add, List.getElem?_cons_succ]
+    rw [List.replicate_succ, List.cons_append, Nat.succ_add, List.getElem?_cons_succ]
     exact replicate_append_getElem?_ge n k x xs
 
 private theorem replicate_append_getElem_lt {α : Type _} :
     ∀ (n k : Nat) (x : α) (xs : List α) (_hlt : k < n)
       (hk : k < (List.replicate n x ++ xs).length),
       (List.replicate n x ++ xs)[k] = x
-  | 0, _, _, _, hlt, _ => by omega
-  | n + 1, 0, x, xs, _, _ => rfl
-  | n + 1, k + 1, x, xs, hlt, hk => by
-    simp only [List.replicate_succ, List.cons_append, List.getElem_cons_succ]
-    exact replicate_append_getElem_lt n k x xs (by omega) _
+  | 0, _, _, _, hlt, _ => absurd hlt (Nat.not_lt_zero _)
+  | _ + 1, 0, _, _, _, _ => rfl
+  | n + 1, k + 1, x, xs, hlt, _ =>
+    replicate_append_getElem_lt n k x xs (Nat.lt_of_succ_lt_succ hlt) _
 
 private theorem replicate_append_getElem_ge {α : Type _} :
     ∀ (n m : Nat) (x : α) (xs : List α) (hm : m < xs.length)
       (hk : n + m < (List.replicate n x ++ xs).length),
       (List.replicate n x ++ xs)[n + m] = xs[m]
-  | 0, m, _, xs, _, _ => by simp
-  | n + 1, m, x, xs, hm, hk => by
+  | 0, _, _, _, _, _ => by simp only [List.replicate_zero, List.nil_append, Nat.zero_add]
+  | n + 1, m, x, xs, hm, _ => by
     simp only [List.replicate_succ, List.cons_append, Nat.succ_add, List.getElem_cons_succ]
     exact replicate_append_getElem_ge n m x xs hm _
 
 private theorem replicate_append_take_le {α : Type _} :
     ∀ (n k : Nat) (x : α) (xs : List α), k ≤ n →
       (List.replicate n x ++ xs).take k = List.replicate k x
-  | _, 0, _, _, _ => by simp
-  | n + 1, k + 1, x, xs, hk => by
-    simp only [List.replicate_succ, List.cons_append, List.take_succ_cons]
-    exact congrArg (List.cons x) (replicate_append_take_le n k x xs (by omega))
+  | _, 0, _, _, _ => rfl
+  | n + 1, k + 1, x, xs, hk =>
+    congrArg (List.cons x) (replicate_append_take_le n k x xs (Nat.le_of_succ_le_succ hk))
 
 private theorem replicate_append_take_ge {α : Type _} :
     ∀ (n k : Nat) (x : α) (xs : List α),
       (List.replicate n x ++ xs).take (n + k) = List.replicate n x ++ xs.take k
-  | 0, _, _, _ => by simp
+  | 0, _, _, _ => by rw [Nat.zero_add]; rfl
   | n + 1, k, x, xs => by
-    simp only [List.replicate_succ, List.cons_append, Nat.succ_add, List.take_succ_cons]
+    rw [List.replicate_succ, List.cons_append, Nat.succ_add, List.take_succ_cons]
     exact congrArg (List.cons x) (replicate_append_take_ge n k x xs)
 
 private theorem dirsBytesSound_label_in_expand (choices : RelaxChoices) (ablob : Arm64CodeBlob) :
@@ -786,90 +733,79 @@ private theorem dirsBytesSound_label_in_expand (choices : RelaxChoices) (ablob :
         ∃ k < (expandArm64Nops choices dirs).length,
           (expandArm64Nops choices dirs)[k]? = some (.label sym) ∧
           pc + (((expandArm64Nops choices dirs).take k).map arm64DirSize).sum = off
-  | [], _, _, _, _, hmem, _ => by simp [_root_.Program.definedLabels] at hmem
+  | [], _, _, _, _, hmem, _ => nomatch hmem
   | d :: rest, pc, hdbs, sym, off, hmem, hlook => by
     cases d with
     | label l =>
       rcases hdbs with ⟨_, hl, hrest⟩
-      simp only [_root_.Program.definedLabels, List.filterMap_cons, List.mem_cons] at hmem
-      cases hmem with
-      | inl heq =>
-        subst heq
-        rw [hl, Option.some.injEq] at hlook
-        refine ⟨choices.padNopsBeforeLabel sym, ?_, ?_, ?_⟩
-        · simp only [expandArm64Nops, List.length_append, List.length_cons, List.length_replicate]
-          omega
-        · change (List.replicate (choices.padNopsBeforeLabel sym) (.instr arm64NopInstr) ++
-            (.label sym :: expandArm64Nops choices rest))[choices.padNopsBeforeLabel sym + 0]? =
+      change sym ∈ l :: _root_.Program.definedLabels rest at hmem
+      rcases List.mem_cons.mp hmem with rfl | hmemRest
+      · rw [hl] at hlook; cases Option.some.inj hlook
+        let pad := choices.padNopsBeforeLabel sym
+        refine ⟨pad, ?_, ?_, ?_⟩
+        · change pad < (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label sym :: expandArm64Nops choices rest)).length
+          rw [List.length_append, List.length_replicate, List.length_cons]
+          exact Nat.lt_add_of_pos_right (Nat.succ_pos _)
+        · change (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label sym :: expandArm64Nops choices rest))[pad + 0]? =
             some (Kraken.Directive.label sym)
           rw [replicate_append_getElem?_ge]; rfl
-        · change pc + (((List.replicate (choices.padNopsBeforeLabel sym)
-            (Kraken.Directive.instr arm64NopInstr) ++
-            (Kraken.Directive.label sym :: expandArm64Nops choices rest)).take
-            (choices.padNopsBeforeLabel sym)).map arm64DirSize).sum = off
-          rw [replicate_append_take_le _ _ _ _ (Nat.le_refl _), replicate_nop_dirSize_sum, hlook]
-      | inr hmemRest =>
-        obtain ⟨k', hk', hgk', hpc'⟩ :=
+        · change pc + (((List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label sym :: expandArm64Nops choices rest)).take pad).map
+              arm64DirSize).sum = pc + 4 * pad
+          rw [replicate_append_take_le _ _ _ _ (Nat.le_refl _), replicate_nop_dirSize_sum]
+      · obtain ⟨k', hk', hgk', hpc'⟩ :=
           dirsBytesSound_label_in_expand choices ablob rest
             (pc + 4 * choices.padNopsBeforeLabel l) hrest sym off hmemRest hlook
-        refine ⟨choices.padNopsBeforeLabel l + (1 + k'), ?_, ?_, ?_⟩
-        · simp only [expandArm64Nops, List.length_append, List.length_cons, List.length_replicate]
-          omega
-        · change (List.replicate (choices.padNopsBeforeLabel l)
-            (Kraken.Directive.instr arm64NopInstr) ++
-            (Kraken.Directive.label l ::
-              expandArm64Nops choices rest))[choices.padNopsBeforeLabel l +
-            (1 + k')]? = some (Kraken.Directive.label sym)
-          rw [replicate_append_getElem?_ge, show 1 + k' = k' + 1 by omega]
-          exact hgk'
-        · change pc + (((List.replicate (choices.padNopsBeforeLabel l)
-            (Kraken.Directive.instr arm64NopInstr) ++
-            (Kraken.Directive.label l :: expandArm64Nops choices rest)).take
-            (choices.padNopsBeforeLabel l + (1 + k'))).map arm64DirSize).sum = off
-          rw [replicate_append_take_ge, show 1 + k' = k' + 1 by omega, List.take_succ_cons,
-            List.map_append, List.map_cons, List.sum_append, List.sum_cons, arm64DirSize,
-            replicate_nop_dirSize_sum]
-          omega
+        let pad := choices.padNopsBeforeLabel l
+        refine ⟨pad + (k' + 1), ?_, ?_, ?_⟩
+        · change pad + (k' + 1) < (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label l :: expandArm64Nops choices rest)).length
+          rw [List.length_append, List.length_replicate, List.length_cons]
+          exact Nat.add_lt_add_left (Nat.succ_lt_succ hk') pad
+        · change (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label l :: expandArm64Nops choices rest))[pad + (k' + 1)]? =
+            some (Kraken.Directive.label sym)
+          rw [replicate_append_getElem?_ge]; exact hgk'
+        · change pc + (((List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label l :: expandArm64Nops choices rest)).take (pad + (k' + 1))).map
+              arm64DirSize).sum = off
+          rw [replicate_append_take_ge, List.take_succ_cons, List.map_append, List.map_cons,
+            List.sum_append, List.sum_cons, replicate_nop_dirSize_sum]
+          change pc + (4 * pad + (0 + _)) = off
+          rw [Nat.zero_add, ← Nat.add_assoc]; exact hpc'
     | instr _ =>
       rcases hdbs with ⟨_, hrest⟩
-      simp only [_root_.Program.definedLabels, List.filterMap_cons] at hmem
       obtain ⟨k', hk', hgk', hpc'⟩ :=
         dirsBytesSound_label_in_expand choices ablob rest (pc + 4) hrest sym off hmem hlook
-      refine ⟨k' + 1, by simp only [expandArm64Nops, List.length_cons]; omega, hgk', ?_⟩
-      simp only [expandArm64Nops, List.take_succ_cons, List.map_cons, List.sum_cons, arm64DirSize]
-      omega
+      refine ⟨k' + 1, Nat.succ_lt_succ hk', hgk', ?_⟩
+      change pc + (4 + _) = off
+      rw [← Nat.add_assoc]; exact hpc'
     | byteArray _ | word _ _ => exact False.elim hdbs
 
 private theorem lookupLabel_eq_some_mem :
     ∀ (xs : List (String × Nat)) (sym : String) (off : Nat),
       lookupLabel xs sym = some off → (sym, off) ∈ xs
-  | [], _, _, h => by simp [lookupLabel] at h
+  | [], _, _, h => by cases h
   | (k, v) :: rest, sym, off, h => by
-    simp only [lookupLabel, List.find?] at h
-    by_cases hks : k == sym
-    · simp only [hks, Option.map_some, Option.some.injEq] at h
-      rw [beq_iff_eq] at hks; subst hks; subst h; exact List.mem_cons_self
-    · simp only [hks] at h
-      exact List.mem_cons_of_mem _ (lookupLabel_eq_some_mem rest sym off h)
+    dsimp only [lookupLabel, List.find?] at h
+    cases hks : (k == sym) with
+    | true =>
+      rw [hks] at h; cases Option.some.inj h; cases beq_iff_eq.mp hks
+      exact List.mem_cons_self
+    | false =>
+      rw [hks] at h; exact List.mem_cons_of_mem _ (lookupLabel_eq_some_mem rest sym off h)
 
 private theorem lookupLabel_mem_definedLabels {dirs : _root_.Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob)
     {sym : String} {off : Nat} (hlook : lookupLabel ablob.labels sym = some off) :
     sym ∈ _root_.Program.definedLabels dirs := by
   have hmem : (sym, off) ∈ ablob.labels := lookupLabel_eq_some_mem ablob.labels sym off hlook
-  have heq : ablob.labels.map Prod.fst = _root_.Program.definedLabels dirs := by
-    have h0 := h; unfold assembleArm64 at h0; simp only [bind, Except.bind] at h0
-    cases h1 : pass1Aux choices dirs {} with
-    | error _ => simp [h1] at h0
-    | ok st =>
-      simp only [h1] at h0
-      split at h0; · contradiction
-      · rename_i res _; rcases res with ⟨_, _⟩; simp only at h0
-        split at h0; · cases h0
-        · simp only [Except.ok.injEq] at h0; subst h0
-          simpa using pass1Aux_definedLabels_eq choices dirs {} st h1
-  rw [← heq, List.mem_map]
-  exact ⟨(sym, off), hmem, rfl⟩
+  obtain ⟨st, _, h1, _, _, hlbl, _, _⟩ := assembleArm64_inv h
+  have heq := (pass1Aux_spec choices dirs {} st h1).1
+  rw [List.reverse_nil, List.map_nil, List.nil_append, ← hlbl] at heq
+  rw [← heq, List.mem_map]; exact ⟨(sym, off), hmem, rfl⟩
 
 private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : Arm64CodeBlob)
     (baseAddr : Int64) (labels : Kraken.Label → Int64)
@@ -893,34 +829,36 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
           ∀ tail : List UInt8,
             ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.labels) (lookupPoolAddr ablob)
               (slice.data.toList ++ tail) sz inst (baseAddr + Int64.ofNat off) labels
-  | [], _, _, _, k, hk => by simp [expandArm64Nops] at hk
+  | [], _, _, _, _, hk => absurd hk (Nat.not_lt_zero _)
   | d :: rest, pc, hsz, hdbs, k, hk => by
     cases d with
     | label l =>
       rcases hdbs with ⟨hnops, _, hrest⟩
       let pad := choices.padNopsBeforeLabel l
-      let nops : _root_.Program := List.replicate pad (.instr arm64NopInstr)
-      have hnopsLen : nops.length = pad := List.length_replicate
       have hsz' : pc + 4 * pad + ((expandArm64Nops choices rest).map arm64DirSize).sum ≤
           ablob.bytes.size := by
-        simp only [expandArm64Nops, List.map_append, List.map_cons, List.sum_append, List.sum_cons,
-          arm64DirSize, replicate_nop_dirSize_sum] at hsz
-        dsimp only [pad]; omega
+        change pc + ((List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+          Kraken.Directive.label l :: expandArm64Nops choices rest).map arm64DirSize).sum ≤ _ at hsz
+        rw [List.map_append, List.map_cons, List.sum_append, List.sum_cons,
+          replicate_nop_dirSize_sum] at hsz
+        change pc + (4 * pad + (0 + _)) ≤ _ at hsz
+        rwa [Nat.zero_add, ← Nat.add_assoc] at hsz
       by_cases hlt : k < pad
       · have hget : (expandArm64Nops choices (.label l :: rest))[k] = .instr arm64NopInstr :=
           replicate_append_getElem_lt pad k (.instr arm64NopInstr)
             (.label l :: expandArm64Nops choices rest) hlt _
-        have htake : ((expandArm64Nops choices (.label l :: rest)).take k) =
-            List.replicate k (Kraken.Directive.instr arm64NopInstr) := by
-          change (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
-            (Kraken.Directive.label l :: expandArm64Nops choices rest)).take k = _
-          exact replicate_append_take_le pad k (Kraken.Directive.instr arm64NopInstr)
+        have htake : (expandArm64Nops choices (.label l :: rest)).take k =
+            List.replicate k (.instr arm64NopInstr) :=
+          replicate_append_take_le pad k (Kraken.Directive.instr arm64NopInstr)
             (Kraken.Directive.label l :: expandArm64Nops choices rest) (Nat.le_of_lt hlt)
         simp only [hget, htake, replicate_nop_dirSize_sum, arm64DirSize]
-        refine ⟨by decide, by decide, fun tail => ⟨rfl, ?_⟩⟩
-        have hlt4 : (pc + 4 * k) + 4 ≤ ablob.bytes.size := by
-          dsimp only [pad] at hlt; omega
-        refine ⟨readU32LE ablob.bytes (pc + 4 * k),
+        refine ⟨Nat.succ_pos 3, Nat.le_refl 4, fun tail => ⟨rfl, ?_⟩⟩
+        have h4k : 4 * k + 4 ≤ 4 * pad := by
+          rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 4 hlt
+        have hlt4 : pc + 4 * k + 4 ≤ ablob.bytes.size :=
+          Nat.le_trans (Nat.add_assoc pc (4 * k) 4 ▸ Nat.add_le_add_left h4k pc)
+            (Nat.le_trans (Nat.le_add_right _ _) hsz')
+        exact ⟨readU32LE ablob.bytes (pc + 4 * k),
           { encId := "NOP_HI_hints", op := .nop, width := .W64, vals := [] }, pc + 4 * k,
           armDecodeWordList_of_readU32LE ablob.bytes (pc + 4 * k) hlt4 tail,
           hnops k hlt, rfl, hlblMap, rfl⟩
@@ -928,47 +866,52 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
         · subst heq
           have hget : (expandArm64Nops choices (.label l :: rest))[pad] = .label l := by
             change (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
-              (.label l :: expandArm64Nops choices rest))[pad + 0] = .label l
+              (Kraken.Directive.label l :: expandArm64Nops choices rest))[pad + 0] = .label l
             exact replicate_append_getElem_ge pad 0 (.instr arm64NopInstr)
-              (.label l :: expandArm64Nops choices rest) (by simp) _
+              (.label l :: expandArm64Nops choices rest) (Nat.succ_pos _) _
           simp only [hget, arm64DirSize]
-        · have hgt : pad < k := by omega
+        · have hgt : pad + 1 ≤ k :=
+            Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm heq))
+          have hkEq : pad + ((k - (pad + 1)) + 1) = k := by
+            rw [Nat.add_comm (k - (pad + 1)) 1, ← Nat.add_assoc, Nat.add_sub_of_le hgt]
           have hk' : k - (pad + 1) < (expandArm64Nops choices rest).length := by
-            simp only [expandArm64Nops, List.length_append, List.length_cons,
-              List.length_replicate] at hk
-            dsimp only [pad] at hgt ⊢; omega
+            change k < (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+              (Kraken.Directive.label l :: expandArm64Nops choices rest)).length at hk
+            rw [List.length_append, List.length_replicate, List.length_cons,
+              Nat.add_comm _ 1, ← Nat.add_assoc] at hk
+            exact Nat.lt_of_add_lt_add_left (by
+              rw [Nat.add_sub_of_le hgt]; exact hk)
           have hget : (expandArm64Nops choices (.label l :: rest))[k] =
               (expandArm64Nops choices rest)[k - (pad + 1)] := by
-            have hkEq : k = pad + ((k - (pad + 1)) + 1) := by dsimp only [pad] at hgt ⊢; omega
             have hge := replicate_append_getElem_ge pad ((k - (pad + 1)) + 1)
               (Kraken.Directive.instr arm64NopInstr)
               (Kraken.Directive.label l :: expandArm64Nops choices rest)
-              (by simp only [List.length_cons]; omega)
-              (by rw [← hkEq]; exact hk)
+              (Nat.succ_lt_succ hk') (hkEq.symm ▸ hk)
             change (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
               (Kraken.Directive.label l :: expandArm64Nops choices rest))[k] = _
             have hcongr : (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
                 (Kraken.Directive.label l :: expandArm64Nops choices rest))[k] =
                 (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
                 (Kraken.Directive.label l :: expandArm64Nops choices rest))[pad +
-                  ((k - (pad + 1)) + 1)]'(by
-                    simp only [List.length_append, List.length_replicate, List.length_cons]
-                    dsimp only [pad] at hgt; omega) := by
-              congr 1
+                  ((k - (pad + 1)) + 1)]'(hkEq.symm ▸ hk) := by
+              congr 1; exact hkEq.symm
             exact hcongr.trans hge
           have hoff : pc + (((expandArm64Nops choices (.label l :: rest)).take k).map
               arm64DirSize).sum =
               (pc + 4 * pad) + (((expandArm64Nops choices rest).take (k - (pad + 1))).map
               arm64DirSize).sum := by
-            have hkEq : k = pad + ((k - (pad + 1)) + 1) := by dsimp only [pad] at hgt ⊢; omega
             change pc + (((List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
               (Kraken.Directive.label l :: expandArm64Nops choices rest)).take k).map
               arm64DirSize).sum = _
-            rw [hkEq, replicate_append_take_ge, List.take_succ_cons, List.map_append,
-              List.map_cons, List.sum_append, List.sum_cons, arm64DirSize,
-              replicate_nop_dirSize_sum, show pad + (k - (pad + 1) + 1) - (pad + 1) =
-                k - (pad + 1) by dsimp only [pad]; omega]
-            dsimp only [pad]; omega
+            have htk : (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+                (Kraken.Directive.label l :: expandArm64Nops choices rest)).take k =
+                (List.replicate pad (Kraken.Directive.instr arm64NopInstr) ++
+                (Kraken.Directive.label l :: expandArm64Nops choices rest)).take
+                  (pad + ((k - (pad + 1)) + 1)) := by rw [hkEq]
+            rw [htk, replicate_append_take_ge, List.take_succ_cons, List.map_append,
+              List.map_cons, List.sum_append, List.sum_cons, replicate_nop_dirSize_sum]
+            change pc + (4 * pad + (0 + _)) = _
+            rw [Nat.zero_add, Nat.add_assoc]
           simpa only [hget, hoff] using
             dirsBytesSound_expand_refines choices ablob baseAddr labels hlblMap rest
               (pc + 4 * pad) hsz' hrest (k - (pad + 1)) hk'
@@ -976,25 +919,26 @@ private theorem dirsBytesSound_expand_refines (choices : RelaxChoices) (ablob : 
       rcases hdbs with ⟨⟨dec, hdec, hmk⟩, hrest⟩
       have hsz' : (pc + 4) + ((expandArm64Nops choices rest).map arm64DirSize).sum ≤
           ablob.bytes.size := by
-        simpa [expandArm64Nops, List.map_cons, List.sum_cons, arm64DirSize, Nat.add_assoc] using hsz
+        change pc + (4 + _) ≤ _ at hsz; rwa [← Nat.add_assoc] at hsz
       cases k with
       | zero =>
-        simp only [expandArm64Nops, List.getElem_cons_zero, List.take_zero, List.map_nil,
-          List.sum_nil, Nat.add_zero, arm64DirSize]
-        refine ⟨by decide, by decide, fun tail => ⟨rfl, ?_⟩⟩
-        have hlt4 : pc + 4 ≤ ablob.bytes.size := by omega
+        change 1 ≤ 4 ∧ 4 ≤ 4 ∧ ∀ tail : List UInt8,
+          ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.labels) (lookupPoolAddr ablob)
+            ((ablob.bytes.extract (pc + 0) (pc + 0 + 4)).data.toList ++ tail) 4 ins
+            (baseAddr + Int64.ofNat (pc + 0)) labels
+        rw [Nat.add_zero]
+        refine ⟨Nat.succ_pos 3, Nat.le_refl 4, fun tail => ⟨rfl, ?_⟩⟩
+        have hlt4 : pc + 4 ≤ ablob.bytes.size := Nat.le_trans (Nat.le_add_right _ _) hsz'
         exact ⟨readU32LE ablob.bytes pc, dec, pc,
           armDecodeWordList_of_readU32LE ablob.bytes pc hlt4 tail, hdec, rfl, hlblMap, hmk⟩
       | succ k' =>
-        have hk' : k' < (expandArm64Nops choices rest).length := by
-          simp only [expandArm64Nops, List.length_cons] at hk; omega
+        have hk' : k' < (expandArm64Nops choices rest).length := Nat.lt_of_succ_lt_succ hk
         have hget : (expandArm64Nops choices (.instr ins :: rest))[k' + 1] =
             (expandArm64Nops choices rest)[k'] := rfl
         have hoff : pc + (((expandArm64Nops choices (.instr ins :: rest)).take (k' + 1)).map
             arm64DirSize).sum =
             (pc + 4) + (((expandArm64Nops choices rest).take k').map arm64DirSize).sum := by
-          simp only [expandArm64Nops, List.take_succ_cons, List.map_cons, List.sum_cons,
-            arm64DirSize]; omega
+          change pc + (4 + _) = (pc + 4) + _; exact (Nat.add_assoc _ _ _).symm
         simpa only [hget, hoff] using
           dirsBytesSound_expand_refines choices ablob baseAddr labels hlblMap rest
             (pc + 4) hsz' hrest k' hk'
@@ -1014,7 +958,8 @@ private theorem arm64PoolTailByteArrays_flatMap (ablob : Arm64CodeBlob) :
       (if ablob.needPadWord then (u32ToLEBytes 0#32).data.toList else []) ++
       (ablob.poolEntries.flatMap fun v => (u64ToLEBytes v).data.toList) := by
   simp only [arm64PoolTailByteArrays, List.flatMap_append, List.flatMap_map]
-  cases ablob.needPadWord <;> simp
+  cases ablob.needPadWord <;> simp only [Bool.false_eq_true, ↓reduceIte, List.flatMap_nil,
+    List.flatMap_cons, List.append_nil]
 
 private theorem byteArrays_slice_eq :
     ∀ (bsList : List ByteArray) (pfx : List UInt8) (bytes : ByteArray),
@@ -1022,17 +967,17 @@ private theorem byteArrays_slice_eq :
       ∀ (j : Nat) (hj : j < bsList.length),
       let off := pfx.length + ((bsList.take j).map ByteArray.size).sum
       (bytes.extract off (off + bsList[j].size)).data.toList = bsList[j].data.toList
-  | [], _, _, _, j, hj => by cases hj
+  | [], _, _, _, _, hj => absurd hj (Nat.not_lt_zero _)
   | b :: rest, pfx, bytes, hbytes, j, hj => by
     cases j with
     | zero =>
       simp only [List.take_zero, List.map_nil, List.sum_nil, Nat.add_zero, List.getElem_cons_zero]
-      rw [byteArray_toList_extract, hbytes, List.flatMap_cons, List.drop_left' rfl]
-      rw [Nat.add_sub_cancel_left]
+      rw [byteArray_toList_extract, hbytes, List.flatMap_cons, List.drop_left' rfl,
+        Nat.add_sub_cancel_left]
       have hlen : b.data.toList.length = b.size := (byteArray_size_eq_toList_length b).symm
-      rw [← hlen, List.take_left' (by omega)]
+      rw [← hlen, List.take_left' rfl]
     | succ j' =>
-      have hj' : j' < rest.length := by simpa using hj
+      have hj' : j' < rest.length := Nat.lt_of_succ_lt_succ hj
       have hbytes' : bytes.data.toList =
           (pfx ++ b.data.toList) ++ rest.flatMap (fun x => x.data.toList) := by
         rw [hbytes, List.flatMap_cons, List.append_assoc]
@@ -1040,8 +985,8 @@ private theorem byteArrays_slice_eq :
       have hlen : b.data.toList.length = b.size := (byteArray_size_eq_toList_length b).symm
       have hoff : (pfx ++ b.data.toList).length + ((rest.take j').map ByteArray.size).sum =
           pfx.length + (((b :: rest).take (j' + 1)).map ByteArray.size).sum := by
-        simp only [List.take_succ_cons, List.map_cons, List.sum_cons, List.length_append, hlen]
-        omega
+        rw [List.take_succ_cons, List.map_cons, List.sum_cons, List.length_append, hlen,
+          Nat.add_assoc]
       simpa only [hoff, List.getElem_cons_succ] using ih
 
 private theorem poolEntries_dirSize_sum :
@@ -1049,9 +994,9 @@ private theorem poolEntries_dirSize_sum :
       (xs.map (arm64DirSize ∘ Kraken.Directive.byteArray ∘ u64ToLEBytes)).sum = 8 * xs.length
   | [] => rfl
   | _ :: rest => by
-    simp only [List.map_cons, Function.comp_apply, List.sum_cons, List.length_cons,
-      arm64DirSize, u64ToLEBytes_size, poolEntries_dirSize_sum rest]
-    omega
+    rw [List.map_cons, Function.comp_apply, Function.comp_apply, List.sum_cons, List.length_cons,
+      poolEntries_dirSize_sum rest, Nat.mul_succ, Nat.add_comm]
+    exact congrArg (8 * rest.length + ·) (u64ToLEBytes_size _)
 
 /-- The assembler's literal-pool table is sound for the bytes it emits: slot `s` of the pool
 lies at `poolStart + 8 * s` inside the image and holds `poolEntries[s]`. -/
@@ -1063,8 +1008,11 @@ public theorem assembleArm64_poolSound {dirs : _root_.Program} {choices : RelaxC
   simp only [lookupPoolAddr, Option.map_eq_some_iff] at ha
   obtain ⟨slot, hidx, rfl⟩ := ha
   obtain ⟨hlt, hv, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hidx
-  have hval : ablob.poolEntries[slot] = v := by simpa using hv
-  exact ⟨by rw [hsize]; omega, (hread slot hlt).trans hval⟩
+  have hval : ablob.poolEntries[slot] = v := beq_iff_eq.mp hv
+  have hle : ablob.poolStart + 8 * slot + 8 ≤ ablob.bytes.size := by
+    rw [hsize, Nat.add_assoc, ← Nat.mul_succ]
+    exact Nat.add_le_add_left (Nat.mul_le_mul_left 8 hlt) ablob.poolStart
+  exact ⟨hle, (hread slot hlt).trans hval⟩
 
 private theorem assembleArm64_codeBlob_refines_small {dirs : _root_.Program}
     {choices : RelaxChoices} {ablob : Arm64CodeBlob}
@@ -1077,26 +1025,28 @@ private theorem assembleArm64_codeBlob_refines_small {dirs : _root_.Program}
     Kraken.Executable.sizeBefore exe prog.length < 2 ^ 64 := by
   intro prog layout exe
   have hs := assembleArm64_sound dirs choices ablob h
-  obtain ⟨_, _, hps, _⟩ := assembleArm64_exact_bytes h
+  obtain ⟨_, _, _, _, _, _, hps, _⟩ := assembleArm64_inv h
   have hce := assembleArm64_codeEnd_eq_sum h
   have htailSum : ((arm64PoolTailDirs ablob).map arm64DirSize).sum =
       (if ablob.needPadWord then 4 else 0) + 8 * ablob.poolEntries.length := by
     rw [arm64PoolTailDirs_eq_map, List.map_map, arm64PoolTailByteArrays, List.map_append,
       List.map_map, List.sum_append]
-    have h1 : ((if ablob.needPadWord then [u32ToLEBytes 0#32] else []).map
-        (arm64DirSize ∘ Kraken.Directive.byteArray)).sum = if ablob.needPadWord then 4 else 0 := by
-      cases ablob.needPadWord <;> simp [arm64DirSize, u32ToLEBytes_size]
-    have h2 : ((ablob.poolEntries.map
-        ((arm64DirSize ∘ Kraken.Directive.byteArray) ∘ u64ToLEBytes)).sum) =
-        8 * ablob.poolEntries.length :=
-      poolEntries_dirSize_sum ablob.poolEntries
-    rw [h1, h2]
+    have h2 :
+        (ablob.poolEntries.map ((arm64DirSize ∘ Kraken.Directive.byteArray) ∘ u64ToLEBytes)).sum =
+        8 * ablob.poolEntries.length := poolEntries_dirSize_sum ablob.poolEntries
+    rw [h2]
+    cases ablob.needPadWord
+    · rfl
+    · simp only [↓reduceIte, List.map_cons, List.map_nil, Function.comp_apply, List.sum_cons,
+        List.sum_nil, Nat.add_zero, arm64DirSize, u32ToLEBytes_size]
   have hbytesLen : Kraken.Executable.sizeBefore exe prog.length = ablob.bytes.size := by
     rw [arm64V2Layout_sizeBefore_eq_sum, List.take_of_length_le (Nat.le_refl _)]
-    change (((expandArm64Nops choices dirs ++ arm64PoolTailDirs ablob).map arm64DirSize).sum) = _
+    change ((expandArm64Nops choices dirs ++ arm64PoolTailDirs ablob).map arm64DirSize).sum = _
     rw [List.map_append, List.sum_append, hce, htailSum, hs.1, hps]
-    cases ablob.needPadWord <;> simp <;> omega
-  exact ⟨hbytesLen, by rw [hbytesLen]; omega⟩
+    cases ablob.needPadWord
+    · simp only [Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
+    · simp only [↓reduceIte, Nat.add_assoc]
+  exact ⟨hbytesLen, hbytesLen.symm ▸ Nat.lt_trans hsz63 (by decide)⟩
 
 private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices : RelaxChoices}
     {ablob : Arm64CodeBlob} (h : assembleArm64 dirs choices = .ok ablob)
@@ -1120,7 +1070,8 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       prog[j]? = some (Kraken.Directive.label l) → i = j :=
     definedLabels_nodup_implies_labelsUnique prog hnd
   have hs := assembleArm64_sound dirs choices ablob h
-  obtain ⟨codeBuf, hcb, hps, hexact⟩ := assembleArm64_exact_bytes h
+  obtain ⟨st, codeBuf, _, hcb, hceSt, _, hps, hexact⟩ := assembleArm64_inv h
+  have hcbEnd : codeBuf.size = ablob.codeEnd := hcb.trans hceSt.symm
   have hce := assembleArm64_codeEnd_eq_sum h
   obtain ⟨hbytesLen, hsmall⟩ := assembleArm64_codeBlob_refines_small h hsz63 baseAddr
   let hh : _root_.Host := mkArm64V2Host prog layout hsmall
@@ -1132,42 +1083,38 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
     intro sym off hlook
     obtain ⟨k, hk, hgk, hoff⟩ := dirsBytesSound_label_in_expand choices ablob dirs 0
       hs.2.2.2.2.2.1 sym off (lookupLabel_mem_definedLabels h hlook) hlook
-    have hkP : k < prog.length := by
-      simp only [prog, arm64AssembledProg, List.length_append]; omega
-    have hgkP : prog[k]? = some (Kraken.Directive.label sym) := by
-      simp only [prog, arm64AssembledProg]; rw [List.getElem?_append_left hk]; exact hgk
+    have hkP : k < prog.length :=
+      Nat.lt_of_lt_of_le hk (List.length_append ▸ Nat.le_add_right _ _)
+    have hgkP : prog[k]? = some (.label sym) := by
+      change (expandArm64Nops choices dirs ++ _)[k]? = _
+      rw [List.getElem?_append_left hk]; exact hgk
     have hoffP : Kraken.Executable.sizeBefore exe k = off := by
       rw [arm64V2Layout_sizeBefore_eq_sum]
-      simp only [prog, arm64AssembledProg]
+      change (((expandArm64Nops choices dirs ++ _).take k).map arm64DirSize).sum = off
       rw [List.take_append_of_le_length (Nat.le_of_lt hk)]
-      simpa only [Nat.zero_add] using hoff
+      exact (Nat.zero_add _).symm.trans hoff
     have hlab : arm64LabelsOf exe sym = baseAddr + Int64.ofNat off := by
       have hl : (letI := hh; Labels.label! sym = hh.addrOf k) := by
         letI : _root_.Host := hh; exact _root_.Host.label!_eq_addrOf_of_unique hu' hgkP
-      have ha : hh.addrOf k = baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore exe k) := rfl
-      exact hl.trans (ha.trans (hoffP ▸ rfl))
+      exact hl.trans (hoffP ▸ rfl)
     exact ⟨k, hkP, hgkP, hoffP, hlab⟩
   have hlblMap : ∀ sym off, lookupLabel ablob.labels sym = some off →
-      arm64LabelsOf exe sym = baseAddr + Int64.ofNat off := by
-    intro sym off hl
-    obtain ⟨_, _, _, _, hlab⟩ := hsym sym off hl
-    exact hlab
+      arm64LabelsOf exe sym = baseAddr + Int64.ofNat off :=
+    fun sym off hl => (hsym sym off hl).choose_spec.2.2.2
   refine ⟨hu, hsym, hbytesLen.symm, hsmall, fun i hi => ?_⟩
-  have hszAny : ∀ d idx, (mkArm64V2Layout baseAddr).size d idx =
-      arm64DirSize d :=
-    fun d idx => arm64V2Layout_size_eq baseAddr d idx
   by_cases hi1 : i < (expandArm64Nops choices dirs).length
   · have hsumLe : 0 + ((expandArm64Nops choices dirs).map arm64DirSize).sum ≤ ablob.bytes.size := by
-      rw [Nat.zero_add, hce, hs.1, hps]; cases ablob.needPadWord <;> simp <;> omega
+      rw [Nat.zero_add, hce, hs.1, hps]
+      cases ablob.needPadWord
+      · exact Nat.le_add_right _ _
+      · exact Nat.le_trans (Nat.le_add_right _ 4) (Nat.le_add_right _ _)
     have href := dirsBytesSound_expand_refines choices ablob baseAddr (arm64LabelsOf exe) hlblMap
       dirs 0 hsumLe hs.2.2.2.2.2.1 i hi1
-    have hget : prog[i] = (expandArm64Nops choices dirs)[i] :=
-      List.getElem_append_left hi1
+    have hget : prog[i] = (expandArm64Nops choices dirs)[i] := List.getElem_append_left hi1
     have hoff : Kraken.Executable.sizeBefore exe i =
         0 + (((expandArm64Nops choices dirs).take i).map arm64DirSize).sum := by
       rw [arm64V2Layout_sizeBefore_eq_sum, Nat.zero_add]
-      change (((expandArm64Nops choices dirs ++ arm64PoolTailDirs ablob).take i).map
-        arm64DirSize).sum = _
+      change (((expandArm64Nops choices dirs ++ _).take i).map arm64DirSize).sum = _
       rw [List.take_append_of_le_length (Nat.le_of_lt hi1)]
     have hpcEq : Kraken.Executable.addrOf exe i = baseAddr + Int64.ofNat
         (0 + (((expandArm64Nops choices dirs).take i).map arm64DirSize).sum) := by
@@ -1179,8 +1126,10 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
     have hj : j < (arm64PoolTailByteArrays ablob).length := by
       have hlenP : (arm64PoolTailDirs ablob).length = (arm64PoolTailByteArrays ablob).length := by
         rw [arm64PoolTailDirs_eq_map, List.length_map]
-      simp only [prog, arm64AssembledProg, List.length_append] at hi
-      omega
+      rw [← hlenP]
+      have hi' : i < (expandArm64Nops choices dirs).length + (arm64PoolTailDirs ablob).length :=
+        List.length_append ▸ hi
+      exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hi1) hi'
     have hget : prog[i] = .byteArray (arm64PoolTailByteArrays ablob)[j] := by
       have hj' : j < (arm64PoolTailDirs ablob).length := by
         rw [arm64PoolTailDirs_eq_map, List.length_map]; exact hj
@@ -1197,7 +1146,7 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       change (((expandArm64Nops choices dirs ++ arm64PoolTailDirs ablob).take i).map
         arm64DirSize).sum = _
       rw [List.take_append, List.take_of_length_le (Nat.le_of_not_lt hi1), List.map_append,
-        List.sum_append, hce, ← hcb, byteArray_size_eq_toList_length codeBuf,
+        List.sum_append, hce, ← hcbEnd, byteArray_size_eq_toList_length codeBuf,
         arm64PoolTailDirs_eq_map, ← List.map_take, List.map_map]
       rfl
     have hbytesEq : ablob.bytes.data.toList = codeBuf.data.toList ++
@@ -1205,33 +1154,17 @@ private theorem assembleArm64_codeBlob_refines {dirs : _root_.Program} {choices 
       rw [hexact, arm64PoolTailByteArrays_flatMap, List.append_assoc]
     have hsl := byteArrays_slice_eq (arm64PoolTailByteArrays ablob) codeBuf.data.toList ablob.bytes
       hbytesEq j hj
-    have hszEq : layout.size prog[i] i =
-        (arm64PoolTailByteArrays ablob)[j].size := by
+    have hszEq : layout.size prog[i] i = (arm64PoolTailByteArrays ablob)[j].size := by
       rw [arm64V2Layout_size_eq, hget]; rfl
-    dsimp only
-    rw [hszEq, hget]
+    dsimp only; rw [hszEq, hget]
     change (ablob.bytes.extract (Kraken.Executable.sizeBefore exe i)
       (Kraken.Executable.sizeBefore exe i + (arm64PoolTailByteArrays ablob)[j].size)).data.toList =
       (arm64PoolTailByteArrays ablob)[j].data.toList
-    rw [hoff]
-    exact hsl
+    rw [hoff]; exact hsl
 
 /-- Host-loading predicate connecting a `CodeImage` directly to `Arm64/AsmV2`'s
 `CodeBlobRefinesProg` (grounded in `148` official Arm `ISA_A64_xml` rows, zero ELF parsing and
-zero legacy `Arm64/Asm/*`).
-
-`refines_prog` fixes one label-offset table and one literal-pool table for the whole image: the
-pool table is sound for the image bytes (`Arm64PoolSound`), and every directive of `h.prog`
-refines its slice of `img.text` under `DecodeRel baseAddr labelsNat poolAddr` (instructions),
-`arm64EvalWord` (data words) or byte equality (byte arrays, including the pool tail).
-
-**Internal / Claims-compatibility note:** When instantiated with unaligned
-`ArmXmlKrakenDecodeRel`, `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` does not itself enforce
-`baseAddr % 4 = 0` and is retained strictly as an internal lifting layer and for
-`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility. External callers should use
-`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel` (`baseAddr % 4 = 0`),
-`Arm64V2PageCodeLoaded` (`baseAddr % 4096 = 0`), or `Arm64V2RoCodeLoaded`
-(`LeanQbe/T/Arm64/Native/ByteSemRo.lean`). -/
+zero legacy `Arm64/Asm/*`). -/
 public structure Arm64V2CodeLoaded (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) : Prop where
   arch_eq : img.arch = .aarch64
@@ -1261,9 +1194,9 @@ public theorem Arm64V2CodeLoaded.mono {DecodeRel₁ DecodeRel₂ : Arm64V2Decode
   fits_addr := hload.fits_addr
   layout_start := hload.layout_start
   labels_unique := hload.labels_unique
-  refines_prog :=
-    let ⟨labelsNat, poolAddr, hpool, href⟩ := hload.refines_prog
-    ⟨labelsNat, poolAddr, hpool,
+  refines_prog := by
+    rcases hload.refines_prog with ⟨labelsNat, poolAddr, hpool, href⟩
+    exact ⟨labelsNat, poolAddr, hpool,
       LeanQbe.T.Asm.CodeBlobRefinesProg.mono (himpl baseAddr labelsNat poolAddr) href⟩
   entry_addr := hload.entry_addr
 
@@ -1272,9 +1205,8 @@ public theorem Arm64V2CodeLoaded.text_size_eq {DecodeRel : Arm64V2DecodeRel}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded DecodeRel img baseAddr h) :
     img.text.size = Kraken.Executable.sizeBefore (Kraken.Layout.apply h.prog h.layout)
-      h.prog.length :=
-  let ⟨_, _, _, href⟩ := hload.refines_prog
-  href.1
+      h.prog.length := by
+  rcases hload.refines_prog with ⟨_, _, _, href⟩; exact href.1
 
 /-- Every exported entry lookup `img.entry? entry = some off` resolves to exact address
 `baseAddr + Int64.ofNat off` and is `armTarget.Defined` in `h`. -/
@@ -1284,14 +1216,11 @@ public theorem Arm64V2CodeLoaded.entry_label_eq {DecodeRel : Arm64V2DecodeRel}
     {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
     (letI := h; Labels.label! entry = baseAddr + Int64.ofNat off) ∧
     armTarget.Defined h entry := by
-  have hmem := CodeImage.entry?_mem img entry off hent
-  obtain ⟨k, hk, _, hlbl⟩ := hload.entry_addr (entry, off) hmem
+  obtain ⟨k, hk, _, hlbl⟩ := hload.entry_addr (entry, off) (CodeImage.entry?_mem img entry off hent)
   exact ⟨hlbl, k, hk⟩
 
 /-- Mandatory AArch64 4-byte-aligned (`baseAddr % 4 = 0`, Arm ARM §D1.10.2) host-loading
-predicate. Enforces `baseAddr.toUInt64.toNat % 4 = 0` explicitly on the structure, ruling out
-unaligned load bases such as `0x400001` (which raise a non-disableable PC Alignment Fault
-`EC = 0x22` on AArch64 hardware). -/
+predicate. Enforces `baseAddr.toUInt64.toNat % 4 = 0` explicitly on the structure. -/
 public structure Arm64V2AlignedCodeLoaded (DecodeRel : Arm64V2DecodeRel)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) : Prop where
   base_aligned_4 : baseAddr.toUInt64.toNat % 4 = 0
@@ -1348,9 +1277,9 @@ public theorem Arm64V2CodeLoaded.toAligned {img : CodeImage} {baseAddr : Int64} 
     fits_addr := hload.fits_addr
     layout_start := hload.layout_start
     labels_unique := hload.labels_unique
-    refines_prog :=
-      let ⟨labelsNat, poolAddr, hpool, href⟩ := hload.refines_prog
-      ⟨labelsNat, poolAddr, hpool,
+    refines_prog := by
+      rcases hload.refines_prog with ⟨labelsNat, poolAddr, hpool, href⟩
+      exact ⟨labelsNat, poolAddr, hpool,
         LeanQbe.T.Asm.CodeBlobRefinesProg.mono
           (fun _ _ _ _ _ hr => ArmXmlKrakenNoPageDecodeRel_of_decodeRel hbase4 hr) href⟩
     entry_addr := hload.entry_addr }
@@ -1363,7 +1292,7 @@ public theorem Arm64V2CodeLoaded_noPage_rejects_unaligned {img : CodeImage} {bas
     (hins : h.prog[k]? = some (.instr ins)) :
     ¬ Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel img baseAddr h := by
   intro hload
-  obtain ⟨_, _, _, href⟩ := hload.refines_prog
+  rcases hload.refines_prog with ⟨_, _, _, href⟩
   have hklt : k < h.prog.length := (List.getElem?_eq_some_iff.mp hins).1
   have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hins).2
   have hcur := href.2.2 k hklt
@@ -1371,9 +1300,7 @@ public theorem Arm64V2CodeLoaded_noPage_rejects_unaligned {img : CodeImage} {bas
   exact hne (hcur.2.2 []).1
 
 /-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) host-loading predicate for AArch64 `CodeImage`s
-that may use `ADRP (.label _)` and `ADD :lo12:(.label _)` page-relative label resolution.
-Enforces `baseAddr.toUInt64.toNat % 4096 = 0` both on the structure and inside
-`ArmXmlKrakenPageDecodeRel`, ruling out unaligned load bases such as `0x1004`. -/
+that may use `ADRP (.label _)` and `ADD :lo12:(.label _)` page-relative label resolution. -/
 public structure Arm64V2PageCodeLoaded (img : CodeImage) (baseAddr : Int64)
     (h : _root_.Host) : Prop where
   base_aligned_4096 : baseAddr.toUInt64.toNat % 4096 = 0
@@ -1401,7 +1328,8 @@ public theorem Arm64V2PageCodeLoaded.entry_label_eq {img : CodeImage} {baseAddr 
 public theorem Arm64V2PageCodeLoaded.toAligned {img : CodeImage} {baseAddr : Int64}
     {h : _root_.Host} (hload : Arm64V2PageCodeLoaded img baseAddr h) :
     Arm64V2AlignedCodeLoaded ArmXmlKrakenPageDecodeRel img baseAddr h where
-  base_aligned_4 := by have := hload.base_aligned_4096; omega
+  base_aligned_4 := by
+    rw [← Nat.mod_mod_of_dvd baseAddr.toUInt64.toNat ⟨1024, rfl⟩, hload.base_aligned_4096]
   loaded := hload.loaded
 
 /-- Construct a verified Kraken AArch64 `Host` family from any `assembleArm64CodeImage` build. -/
@@ -1420,12 +1348,7 @@ public theorem Arm64V2PageCodeLoaded.toAligned {img : CodeImage} {baseAddr : Int
 
 /-- **Internal / Claims-compatibility-only** unaligned loader lemma: every `assembleArm64CodeImage`
 build yields `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` (grounded directly in 148 official Arm
-`ISA_A64_xml` rows) at every non-wrapping `baseAddr`, with the assembler's own tables
-`lookupLabel ablob.labels` and `lookupPoolAddr ablob` as witnesses.
-
-Retained without a `baseAddr % 4 = 0` guard strictly for internal lifting and
-`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should use
-`arm64V2HostOfBuild_loaded_aligned` (or `Arm64V2RoCodeLoaded` for `.rodata` images). -/
+`ISA_A64_xml` rows) at every non-wrapping `baseAddr`. -/
 public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : List String)
     (dirs : _root_.Program) (img : CodeImage)
     (hbuild : assembleArm64CodeImage choices globals dirs = .ok img)
@@ -1443,13 +1366,13 @@ public theorem arm64V2HostOfBuild_loaded (choices : RelaxChoices) (globals : Lis
   have heqBlob : (⟨LeanQbe.T.Asm.Arch.aarch64, ablob.bytes, dig⟩ : LeanQbe.T.Asm.CodeBlob) =
       LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text := by
     rw [LeanQbe.T.Asm.CodeBlob.mkChecked]
-    congr 1
-    exact hspec.2.1
+    exact congrArg (fun b => (⟨LeanQbe.T.Asm.Arch.aarch64, b, dig⟩ : LeanQbe.T.Asm.CodeBlob))
+      hspec.2.1
   have hrefImg : LeanQbe.T.Asm.CodeBlobRefinesProg
       (ArmXmlKrakenDecodeRel baseAddr (lookupLabel ablob.labels) (lookupPoolAddr ablob)) 4
       arm64EvalWord arm64LabelsOf (arm64AssembledProg choices dirs ablob)
-      (mkArm64V2Layout baseAddr) (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text) := by
-    rwa [← heqBlob]
+      (mkArm64V2Layout baseAddr) (LeanQbe.T.Asm.CodeBlob.mkChecked .aarch64 img.text) :=
+    heqBlob ▸ href
   have hpool : Arm64PoolSound img.text (lookupPoolAddr ablob) :=
     hspec.2.1 ▸ assembleArm64_poolSound hspec.1
   refine ⟨rfl, rfl, {
@@ -1480,17 +1403,12 @@ public theorem arm64V2HostOfBuild_loaded_aligned (choices : RelaxChoices) (globa
     arm64V2HostOfBuild_loaded choices globals dirs img hbuild baseAddr hfit
   exact ⟨hprog, hlay, hload.toAligned hbase4⟩
 
-/-- **AArch64 `CodeBlobRefinesProg` Trampoline-Table Realization (`IC-4d`)**:
-For ANY host `h` with unique labels whose program refines a code blob under
-`ArmXmlKrakenDecodeRel` (covering BOTH `Arm64V2CodeLoaded` and `Arm64V2RoCodeLoaded`), every
-emitted 4-byte `.text` trampoline table `armFrame.emitTable tbl` present in `h.prog` satisfies
-`armTarget.TablesOk h tables`. -/
-public theorem arm64_tablesOk_of_refines {baseAddr : Int64}
-    {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+private theorem arm64_tablesOk_of_refines_sz4
+    {DR : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    (hsz4 : ∀ bs sz ins pc labels, DR bs sz ins pc labels → sz = 4)
     {blob : LeanQbe.T.Asm.CodeBlob} {h : _root_.Host}
     (hu : @_root_.Host.LabelsUnique h)
-    (href : LeanQbe.T.Asm.CodeBlobRefinesProg
-      (ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
+    (href : LeanQbe.T.Asm.CodeBlobRefinesProg DR 4 arm64EvalWord
       arm64LabelsOf h.prog h.layout.toSpec blob)
     {tables : List CallTable}
     (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
@@ -1501,15 +1419,31 @@ public theorem arm64_tablesOk_of_refines {baseAddr : Int64}
   have hlenE : (armFrame.emitTable tbl).length = tbl.targets.length + 1 := by
     simp [armEmitTable, emitClean]
   have hget : h.prog[k + 1 + j]? = some (.instr (armJmpI (tbl.targets[j]'hj))) := by
-    have h1 := List.isInfixAt_iff_getElem?.mp hinf (j + 1) (by rw [hlenE]; omega)
-    rw [show k + (j + 1) = k + 1 + j by omega] at h1
+    have h1 := List.isInfixAt_iff_getElem?.mp hinf (j + 1) (hlenE.symm ▸ Nat.succ_lt_succ hj)
+    rw [show k + (j + 1) = k + 1 + j from by rw [Nat.add_comm j 1, ← Nat.add_assoc]] at h1
     simpa [armEmitTable, emitClean] using h1
   have hlt : k + 1 + j < h.prog.length := (List.getElem?_eq_some_iff.mp hget).1
   have heq : h.prog[k + 1 + j]'hlt = .instr (armJmpI (tbl.targets[j]'hj)) :=
     Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hget)
   have hcur := href.2.2 (k + 1 + j) hlt
   simp only [heq] at hcur
-  exact (hcur.2.2 []).1
+  exact hsz4 _ _ _ _ _ (hcur.2.2 [])
+
+/-- **AArch64 `CodeBlobRefinesProg` Trampoline-Table Realization (`IC-4d`)**:
+For ANY host `h` with unique labels whose program refines a code blob under
+`ArmXmlKrakenDecodeRel`, every emitted 4-byte `.text` trampoline table `armFrame.emitTable tbl`
+present in `h.prog` satisfies `armTarget.TablesOk h tables`. -/
+public theorem arm64_tablesOk_of_refines {baseAddr : Int64}
+    {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+    {blob : LeanQbe.T.Asm.CodeBlob} {h : _root_.Host}
+    (hu : @_root_.Host.LabelsUnique h)
+    (href : LeanQbe.T.Asm.CodeBlobRefinesProg
+      (ArmXmlKrakenDecodeRel baseAddr labelsNat poolAddr) 4 arm64EvalWord
+      arm64LabelsOf h.prog h.layout.toSpec blob)
+    {tables : List CallTable}
+    (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
+    armTarget.TablesOk h tables :=
+  arm64_tablesOk_of_refines_sz4 (fun _ _ _ _ _ hr => hr.1) hu href htbl
 
 /-- Direct 4-byte `mkArm64V2Layout` trampoline-table realization (`IC-4d`): discharges
 `armTarget.TablesOk` in 1 line for `arm64RoHostOfBuild` and `arm64V2HostOfBuild` hosts. -/
@@ -1533,17 +1467,14 @@ public theorem arm64_tablesOk_of_v2Layout_flatMap {baseAddr : Int64} {h : _root_
   arm64_tablesOk_of_v2Layout hu hlay (emitTables_infix_of_flatMap hinf)
 
 /-- **AArch64 `CodeImage` Trampoline-Table Realization (`IC-4c`)**:
-For ANY host `h` satisfying `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h` (whether
-produced by `ImageCheck.checkImage` or `assembleArm64CodeImage`), every emitted 4-byte `.text`
-trampoline table `armFrame.emitTable tbl` present in `h.prog` automatically satisfies
-`armTarget.TablesOk h tables` (since `ArmXmlKrakenDecodeRel` forces every instruction directive to
-occupy exactly `4` bytes and `Arm64V2CodeLoaded` carries `LabelsUnique`). -/
+For ANY host `h` satisfying `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h`, every
+emitted 4-byte `.text` trampoline table present in `h.prog` satisfies `armTarget.TablesOk`. -/
 public theorem arm64_tablesOk_of_codeImage {img : CodeImage} {baseAddr : Int64}
     {h : _root_.Host} (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
     {tables : List CallTable}
     (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
     armTarget.TablesOk h tables := by
-  obtain ⟨_, _, _, href⟩ := hload.refines_prog
+  rcases hload.refines_prog with ⟨_, _, _, href⟩
   exact arm64_tablesOk_of_refines hload.labels_unique href htbl
 
 /-- Contiguous `tables.flatMap armFrame.emitTable` corollary of `arm64_tablesOk_of_codeImage`. -/
@@ -1560,23 +1491,8 @@ public theorem arm64_tablesOk_of_pageCodeImage {img : CodeImage} {baseAddr : Int
     {tables : List CallTable}
     (htbl : ∀ tbl ∈ tables, ∃ k : Nat, (armFrame.emitTable tbl).IsInfixAt h.prog k) :
     armTarget.TablesOk h tables := by
-  obtain ⟨_, _, _, href⟩ := hload.loaded.refines_prog
-  refine armEmitTable_tablesOk h (fun i j l hi hj => hload.labels_unique i j l hi hj)
-    fun tbl hmem => ?_
-  obtain ⟨k, hinf⟩ := htbl tbl hmem
-  refine ⟨k, hinf, fun j hj => ?_⟩
-  have hlenE : (armFrame.emitTable tbl).length = tbl.targets.length + 1 := by
-    simp [armEmitTable, emitClean]
-  have hget : h.prog[k + 1 + j]? = some (.instr (armJmpI (tbl.targets[j]'hj))) := by
-    have h1 := List.isInfixAt_iff_getElem?.mp hinf (j + 1) (by rw [hlenE]; omega)
-    rw [show k + (j + 1) = k + 1 + j by omega] at h1
-    simpa [armEmitTable, emitClean] using h1
-  have hlt : k + 1 + j < h.prog.length := (List.getElem?_eq_some_iff.mp hget).1
-  have heq : h.prog[k + 1 + j]'hlt = .instr (armJmpI (tbl.targets[j]'hj)) :=
-    Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hget)
-  have hcur := href.2.2 (k + 1 + j) hlt
-  simp only [heq] at hcur
-  exact (hcur.2.2 []).2.1
+  rcases hload.loaded.refines_prog with ⟨_, _, _, href⟩
+  exact arm64_tablesOk_of_refines_sz4 (fun _ _ _ _ _ hr => hr.2.1) hload.labels_unique href htbl
 
 /-- Contiguous `tables.flatMap armFrame.emitTable` corollary of
 `arm64_tablesOk_of_pageCodeImage`. -/
@@ -1601,9 +1517,11 @@ public theorem arm64_tablesOk_of_build (globals : List String) (dirs : _root_.Pr
     ?_⟩
   rw [hprog, arm64AssembledProg, expandArm64Nops_default]
   have hle : k ≤ dirs.length := by
-    have := congrArg List.length hr
-    simp only [List.length_append, List.length_drop, armEmitTable, List.length_cons] at this
-    omega
+    have hlen := congrArg List.length hr
+    rw [List.length_drop, List.length_append] at hlen
+    have hpos : 0 < dirs.length - k :=
+      hlen.symm ▸ Nat.lt_of_lt_of_le (Nat.succ_pos _) (Nat.le_add_right _ _)
+    exact Nat.le_of_lt (Nat.lt_of_sub_pos hpos)
   rw [List.drop_append_of_le_length hle, ← hr, List.append_assoc]
 
 end LeanQbe.T.Arm64.AsmV2.NativeBridge

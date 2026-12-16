@@ -31,6 +31,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 STUDIO_DIR = Path(__file__).resolve().parent
 PYTHON_DIR = STUDIO_DIR.parent / "python"
+if str(STUDIO_DIR) not in sys.path:
+    sys.path.insert(0, str(STUDIO_DIR))
+
+import drag_kkt_api as studio_drag_kkt  # noqa: E402
+import sketcher_editor as studio_authoring  # noqa: E402
 
 ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
 MODEL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -50,7 +55,9 @@ STATIC_ALLOWLIST: dict[str, tuple[str, str]] = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/renderer3d.js": ("renderer3d.js", "application/javascript; charset=utf-8"),
+    "/sketch2d.js": ("sketch2d.js", "application/javascript; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/studio_v03.js": ("studio_v03.js", "application/javascript; charset=utf-8"),
 }
 
 CSP_HEADER = (
@@ -364,14 +371,54 @@ class RealStudioBackend:
             sys.path.insert(0, target_str)
         import demos as demos_mod  # type: ignore[import-not-found]
         import pybrep_query as pq_mod  # type: ignore[import-not-found]
+        try:
+            import validmap2d as vm2d_mod  # type: ignore[import-not-found]
+        except Exception:
+            vm2d_mod = None
 
         self._demos = demos_mod
         self._pq = pq_mod
+        self._vm2d = vm2d_mod
         self.ParameterInvalidError = pq_mod.ParameterInvalidError
         self.BooleanError = getattr(pq_mod, "BooleanError", None)
 
     def backend_info(self) -> dict[str, Any]:
-        return _normalize_backend_info(self._pq.backend_info())
+        info = _normalize_backend_info(self._pq.backend_info())
+        if self._vm2d is not None:
+            try:
+                cert_stats = self._vm2d.get_verified_cert_lib().call_stats()
+                info["validmap2d_cert_x64_active"] = True
+                info["validmap2d_cert_text_bytes"] = int(cert_stats["text_bytes"])
+                info["validmap2d_cert_theorem"] = str(cert_stats["theorem"])
+                info["validmap2d_models"] = [m["id"] for m in self._vm2d.list_models_2d()]
+                info["validmap2d_live_calls"] = cert_stats
+            except Exception:
+                info["validmap2d_cert_x64_active"] = False
+                info["validmap2d_models"] = []
+        else:
+            info["validmap2d_cert_x64_active"] = False
+            info["validmap2d_models"] = []
+        return info
+
+    def list_models_2d(self) -> list[dict[str, Any]]:
+        if self._vm2d is None:
+            return []
+        return list(self._vm2d.list_models_2d())
+
+    def get_valid_map_2d(self, model_id: str) -> dict[str, Any]:
+        if self._vm2d is None:
+            raise KeyError(model_id)
+        return dict(self._vm2d.produce_valid_map_2d(model_id, run_tamper_tests=True))
+
+    def build_model_2d(
+        self,
+        model_id: str,
+        u: float | str | None = None,
+        v: float | str | None = None,
+    ) -> tuple[Any, dict[str, Any]]:
+        if self._vm2d is None:
+            raise KeyError(model_id)
+        return self._vm2d.build_model_2d(model_id, u, v)
 
     def shell_minpoly_str(self, solid: Any) -> str:
         fn = getattr(self._pq, "shell_minpoly_str", None)
@@ -447,7 +494,9 @@ class StudioServer(ThreadingHTTPServer):
         self.mesh_cache = BoundedLRU(MAX_MESH_CACHE)
         self.step_cache = BoundedLRU(MAX_STEP_CACHE)
         self.vr_cache = BoundedLRU(64)
+        self.vm2d_cache = BoundedLRU(32)
         self._known_model_ids: frozenset[str] | None = None
+        self._known_model_2d_ids: frozenset[str] | None = None
         self._model_categories: dict[str, str] = {}
         super().__init__((canonical_host, valid_port), handler_cls)
 
@@ -478,7 +527,20 @@ class StudioServer(ThreadingHTTPServer):
                     )
         return self._known_model_ids
 
+    def known_model_2d_ids(self) -> frozenset[str]:
+        if self._known_model_2d_ids is None:
+            with self.backend_lock:
+                if self._known_model_2d_ids is None:
+                    fn = getattr(self.backend, "list_models_2d", None)
+                    models_2d = fn() if callable(fn) else []
+                    self._known_model_2d_ids = frozenset(
+                        str(m["id"]) for m in models_2d if isinstance(m, dict) and "id" in m
+                    )
+        return self._known_model_2d_ids
+
     def model_category(self, model_id: str) -> str:
+        if model_id in self.known_model_2d_ids():
+            return "validMap2D"
         self.known_model_ids()
         return self._model_categories.get(model_id, "v0.1")
 
@@ -521,6 +583,8 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
     def _send_json(self, status: int, payload: Any) -> None:
         body = _safe_json_bytes(payload)
         self.send_response(status)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self._send_common_security_headers(is_api=True)
@@ -551,6 +615,25 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         if candidate not in self.server.known_model_ids():
             return None
         return candidate
+
+    def _validate_model_2d_id(self, raw_model: str | None) -> str | None:
+        if not raw_model:
+            return None
+        candidate = raw_model.strip()
+        if not MODEL_ID_RE.match(candidate):
+            return None
+        if candidate not in self.server.known_model_2d_ids():
+            return None
+        return candidate
+
+    def _validate_any_model_id(self, raw_model: str | None) -> tuple[str | None, bool]:
+        m1 = self._validate_model_id(raw_model)
+        if m1 is not None:
+            return m1, False
+        m2 = self._validate_model_2d_id(raw_model)
+        if m2 is not None:
+            return m2, True
+        return None, False
 
     def _send_method_not_allowed(self) -> None:
         self.close_connection = True
@@ -603,8 +686,77 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         if not omit_body:
             self._write_body(doc)
 
+    def _read_json_body(self) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
+        if self.headers.get("Transfer-Encoding") is not None:
+            self.close_connection = True
+            return None, (
+                HTTPStatus.BAD_REQUEST,
+                {"valid": False, "ok": False, "error": "Transfer-Encoding is not supported"},
+            )
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            self.close_connection = True
+            return None, (
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                {"valid": False, "ok": False, "error": "Content-Type must be application/json"},
+            )
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None or not re.match(r"^\d{1,7}$", raw_len.strip()):
+            self.close_connection = True
+            return None, (
+                HTTPStatus.BAD_REQUEST,
+                {"valid": False, "ok": False, "error": "Missing or invalid Content-Length header"},
+            )
+        length = int(raw_len.strip())
+        if length > studio_authoring.MAX_JSON_BYTES:
+            self.close_connection = True
+            return None, (
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                {
+                    "valid": False,
+                    "ok": False,
+                    "error": f"Payload exceeds {studio_authoring.MAX_JSON_BYTES} byte limit",
+                },
+            )
+        raw_bytes = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            parsed = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None, (
+                HTTPStatus.BAD_REQUEST,
+                {"valid": False, "ok": False, "error": "Malformed UTF-8 JSON request body"},
+            )
+        if not isinstance(parsed, dict):
+            return None, (
+                HTTPStatus.BAD_REQUEST,
+                {"valid": False, "ok": False, "error": "JSON request body must be an object"},
+            )
+        return parsed, None
+
     def do_POST(self) -> None:
-        self._send_method_not_allowed()
+        parsed = urlsplit(self.path)
+        raw_path = parsed.path
+        decoded_path = unquote(raw_path)
+        if ".." in raw_path or ".." in decoded_path or "\\" in raw_path or "\\" in decoded_path:
+            self._send_json(HTTPStatus.NOT_FOUND, {"valid": False, "error": "Not Found"})
+            return
+
+        if raw_path == "/api/author/sketch":
+            self._handle_author_sketch()
+        elif raw_path == "/api/author/sketch/export.step":
+            self._handle_author_sketch_export()
+        elif raw_path == "/api/author/eval":
+            self._handle_author_eval()
+        elif raw_path == "/api/author/eval/export.step":
+            self._handle_author_eval_export()
+        elif raw_path == "/api/drag/step":
+            self._handle_drag_step()
+        elif raw_path == "/api/kkt/optimize":
+            self._handle_kkt_optimize()
+        elif raw_path == "/api/kkt/export.step":
+            self._handle_kkt_export()
+        else:
+            self._send_method_not_allowed()
 
     def do_PUT(self) -> None:
         self._send_method_not_allowed()
@@ -632,8 +784,16 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             self._handle_health()
         elif raw_path == "/api/models":
             self._handle_models()
+        elif raw_path == "/api/author/templates":
+            self._handle_author_templates()
+        elif raw_path == "/api/drag/mechanisms":
+            self._handle_drag_mechanisms()
+        elif raw_path == "/api/kkt/problems":
+            self._handle_kkt_problems()
         elif raw_path == "/api/valid_range":
             self._handle_valid_range(query)
+        elif raw_path in ("/api/valid_map_2d", "/api/valid-map-2d"):
+            self._handle_valid_map_2d(query)
         elif raw_path == "/api/mesh":
             self._handle_mesh(query)
         elif raw_path == "/api/export.step":
@@ -664,17 +824,375 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             HTTPStatus.OK,
             {
                 "status": "ok",
+                "studio_version": "0.3",
                 "host": self.server.bound_host,
                 "port": self.server.bound_port,
                 "backend": info,
+                "modes": ["parametric_valid_range", "valid_map_2d", "drag_kkt", "sketcher_ast_editor"],
+                "drag_kkt": {
+                    "slvs2_x64": bool(
+                        isinstance(info.get("verified_x64_images"), dict)
+                        and info["verified_x64_images"].get("slvs2_krawczyk")
+                    ),
+                    "mechanisms": [m["id"] for m in studio_drag_kkt.list_drag_mechanisms()],
+                    "kkt_problems": [p["id"] for p in studio_drag_kkt.list_kkt_problems()],
+                },
+                "authoring": {
+                    "sketch2d": True,
+                    "script_eval": True,
+                    "sandbox": "ast_whitelist_zero_exec",
+                },
             },
         )
 
     def _handle_models(self) -> None:
         with self.server.backend_lock:
             models = _to_json_scalar(self.server.backend.list_models())
+            fn_2d = getattr(self.server.backend, "list_models_2d", None)
+            models_2d = _to_json_scalar(fn_2d() if callable(fn_2d) else [])
             info = _normalize_backend_info(self.server.backend.backend_info())
-        self._send_json(HTTPStatus.OK, {"models": models, "backend": info})
+        self._send_json(
+            HTTPStatus.OK,
+            {"models": models, "models_2d": models_2d, "backend": info},
+        )
+
+    def _handle_valid_map_2d(self, query: dict[str, list[str]]) -> None:
+        raw_model = query.get("model", [None])[0]
+        if raw_model is None or not raw_model.strip():
+            with self.server.backend_lock:
+                fn_list = getattr(self.server.backend, "list_models_2d", None)
+                models_2d = _to_json_scalar(fn_list() if callable(fn_list) else [])
+                info = _normalize_backend_info(self.server.backend.backend_info())
+            self._send_json(HTTPStatus.OK, {"models": models_2d, "backend": info})
+            return
+        model_id = self._validate_model_2d_id(raw_model)
+        if model_id is None:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown 2D model identifier"})
+            return
+        hit, cached = self.server.vm2d_cache.get(model_id)
+        if hit:
+            self._send_json(HTTPStatus.OK, cached)
+            return
+        try:
+            with self.server.backend_lock:
+                fn = getattr(self.server.backend, "get_valid_map_2d", None)
+                if not callable(fn):
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "validMap2D unavailable"})
+                    return
+                vm2d = _to_json_scalar(fn(model_id))
+        except KeyError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown 2D model identifier"})
+            return
+        except Exception:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"error": "Failed to compute validMap2D"},
+            )
+            return
+        self.server.vm2d_cache.put(model_id, vm2d)
+        self._send_json(HTTPStatus.OK, vm2d)
+
+    def _handle_drag_mechanisms(self) -> None:
+        self._send_json(
+            HTTPStatus.OK,
+            {"mechanisms": _to_json_scalar(studio_drag_kkt.list_drag_mechanisms())},
+        )
+
+    def _handle_drag_step(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"valid": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        mech_id = str(payload.get("mechanism_id") or "").strip()
+        if not MODEL_ID_RE.match(mech_id):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": "Invalid mechanism_id"})
+            return
+        try:
+            with self.server.backend_lock:
+                res = studio_drag_kkt.step_drag_mechanism(
+                    mech_id,
+                    payload.get("current_pose"),
+                    payload.get("target_pose"),
+                    weights=payload.get("weights"),
+                    strict=bool(payload.get("strict", False)),
+                )
+        except KeyError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"valid": False, "error": "Unknown drag mechanism"})
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"valid": False, "error": f"Drag solver failure: {type(exc).__name__}"},
+            )
+            return
+        self._send_json(HTTPStatus.OK, _to_json_scalar(res))
+
+    def _handle_kkt_problems(self) -> None:
+        self._send_json(
+            HTTPStatus.OK,
+            {"problems": _to_json_scalar(studio_drag_kkt.list_kkt_problems())},
+        )
+
+    def _handle_kkt_optimize(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"valid": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        prob_id = str(payload.get("problem_id") or "").strip()
+        if not MODEL_ID_RE.match(prob_id):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": "Invalid problem_id"})
+            return
+        try:
+            segs = _parse_segs(str(payload.get("segs")) if payload.get("segs") is not None else None)
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        try:
+            with self.server.backend_lock:
+                res = studio_drag_kkt.run_kkt_optimize(prob_id, segs=segs)
+        except KeyError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"valid": False, "error": "Unknown KKT problem"})
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"valid": False, "error": f"KKT solver failure: {type(exc).__name__}"},
+            )
+            return
+        stats = res.pop("stats")
+        mesh_obj = res.pop("mesh_obj")
+        meta = res.pop("meta", {})
+        out = {
+            "valid": True,
+            "problem_id": str(res.get("problem_id", prob_id)),
+            "kkt": _to_json_scalar(res.get("kkt", {})),
+            "all_rur_certified": bool(res.get("all_rur_certified", False)),
+            "optimum": _to_json_scalar(res.get("optimum", {})),
+            "n_candidates": int(res.get("n_candidates", 0)),
+            "elapsed_ms": res.get("elapsed_ms", 0.0),
+            "mesh": _format_mesh(mesh_obj, stats),
+            "invariants": _format_invariants(stats, mesh_obj, meta, fallback_category="kkt"),
+        }
+        self._send_json(HTTPStatus.OK, out)
+
+    def _handle_kkt_export(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        prob_id = str(payload.get("problem_id") or "").strip()
+        if not MODEL_ID_RE.match(prob_id):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid problem_id"})
+            return
+        try:
+            with self.server.backend_lock:
+                step_bytes, report, tag = studio_drag_kkt.export_kkt_step(prob_id)
+        except KeyError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Unknown KKT problem"})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"ok": False, "error": f"KKT STEP export failure: {type(exc).__name__}"},
+            )
+            return
+        self._send_verified_step(prob_id, tag, step_bytes, report)
+
+    def _handle_author_templates(self) -> None:
+        self._send_json(HTTPStatus.OK, studio_authoring.get_author_templates())
+
+    def _handle_author_sketch(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"valid": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        try:
+            segs = _parse_segs(str(payload.get("segs")) if payload.get("segs") is not None else None)
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        include_vr = bool(payload.get("include_valid_range", True))
+        try:
+            with self.server.backend_lock:
+                res = studio_authoring.solve_and_build_sketch(
+                    payload, segs=segs, include_valid_range=include_vr
+                )
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"valid": False, "error": f"Sketch solver failure: {type(exc).__name__}"},
+            )
+            return
+        if not res.get("valid"):
+            self._send_json(HTTPStatus.OK, _to_json_scalar(res))
+            return
+        stats = res.pop("stats")
+        mesh_obj = res.pop("mesh_obj")
+        meta = res.pop("meta", {})
+        out = {
+            "valid": True,
+            "mode": "sketch2d",
+            "p_exact": str(res.get("p_exact", "")),
+            "p_float": _to_json_scalar(res.get("p_float")),
+            "build_ms": res.get("build_ms", 0.0),
+            "dof": _to_json_scalar(res.get("dof", {})),
+            "solver_engine": str(res.get("solver_engine", "flint_solve")),
+            "constraints_solve_checked": bool(res.get("constraints_solve_checked", False)),
+            "rur_certified": bool(res.get("rur_certified", False)),
+            "n_roots": int(res.get("n_roots", 1)),
+            "solved_points": _to_json_scalar(res.get("solved_points", {})),
+            "solved_circles": _to_json_scalar(res.get("solved_circles", {})),
+            "valid_range": _to_json_scalar(res.get("valid_range")),
+            "mesh": _format_mesh(mesh_obj, stats),
+            "invariants": _format_invariants(stats, mesh_obj, meta, fallback_category="sketch2d"),
+        }
+        self._send_json(HTTPStatus.OK, out)
+
+    def _handle_author_sketch_export(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        invalid_err_types = self.server.invalid_param_error_types()
+        try:
+            with self.server.backend_lock:
+                step_bytes, report, p_exact = studio_authoring.export_sketch_step(payload)
+        except invalid_err_types as exc:
+            reason = getattr(exc, "reason", None) or str(exc) or "Invalid sketch"
+            self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"ok": False, "error": str(reason)})
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"ok": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"ok": False, "error": f"Sketch STEP export failure: {type(exc).__name__}"},
+            )
+            return
+        self._send_verified_step("sketch2d", p_exact, step_bytes, report)
+
+    def _handle_author_eval(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"valid": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        try:
+            segs = _parse_segs(str(payload.get("segs")) if payload.get("segs") is not None else None)
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        try:
+            with self.server.backend_lock:
+                res = studio_authoring.eval_author_script(payload, segs=segs)
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"valid": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"valid": False, "error": f"Script evaluation failure: {type(exc).__name__}"},
+            )
+            return
+        if not res.get("valid"):
+            status = (
+                HTTPStatus.BAD_REQUEST
+                if res.get("error_kind") in ("security", "syntax")
+                else HTTPStatus.OK
+            )
+            self._send_json(status, _to_json_scalar(res))
+            return
+        stats = res.pop("stats")
+        mesh_obj = res.pop("mesh_obj")
+        meta = res.pop("meta", {})
+        out = {
+            "valid": True,
+            "mode": "script",
+            "p_exact": str(res.get("p_exact", "")),
+            "p_float": _to_json_scalar(res.get("p_float")),
+            "params": _to_json_scalar(res.get("params", [])),
+            "param_values": _to_json_scalar(res.get("param_values", {})),
+            "valid_range": _to_json_scalar(res.get("valid_range")),
+            "diagnostics": _to_json_scalar(res.get("diagnostics", [])),
+            "build_ms": res.get("build_ms", 0.0),
+            "mesh": _format_mesh(mesh_obj, stats),
+            "invariants": _format_invariants(stats, mesh_obj, meta, fallback_category="script"),
+        }
+        self._send_json(HTTPStatus.OK, out)
+
+    def _handle_author_eval_export(self) -> None:
+        payload, err = self._read_json_body()
+        if err is not None or payload is None:
+            status, body = err or (HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Bad request"})
+            self._send_json(status, body)
+            return
+        invalid_err_types = self.server.invalid_param_error_types()
+        try:
+            with self.server.backend_lock:
+                step_bytes, report, p_exact = studio_authoring.export_script_step(payload)
+        except studio_authoring.AuthorSecurityError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            return
+        except invalid_err_types as exc:
+            reason = getattr(exc, "reason", None) or str(exc) or "Script rejected"
+            self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"ok": False, "error": str(reason)})
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"ok": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"ok": False, "error": f"Script STEP export failure: {type(exc).__name__}"},
+            )
+            return
+        self._send_verified_step("authored_script", p_exact, step_bytes, report)
+
+    def _send_verified_step(
+        self,
+        model_id: str,
+        p_exact: str,
+        step_bytes: bytes,
+        report: Any,
+    ) -> None:
+        report_ok = bool(_attr_or_key(report, "ok", False))
+        raw_wt = _attr_or_key(report, "watertight", None)
+        if raw_wt is not None:
+            watertight = bool(raw_wt)
+        else:
+            naked = int(_attr_or_key(report, "n_naked_edges", 0))
+            broken = int(_attr_or_key(report, "n_broken_loops", 0))
+            collapsed = int(_attr_or_key(report, "n_collapsed_verts", 0))
+            watertight = report_ok and naked == 0 and broken == 0 and collapsed == 0
+        raw_ap214 = _attr_or_key(report, "ap214_valid", None)
+        ap214_valid = bool(raw_ap214) if raw_ap214 is not None else report_ok
+        report_err = _first_present(report, ("error", "fail_reason"), "")
+        if not report_ok or not step_bytes:
+            self._send_json(
+                HTTPStatus.UNPROCESSABLE_ENTITY,
+                {
+                    "ok": False,
+                    "model_id": model_id,
+                    "error": str(report_err or "STEP export rejected by watertightness certifier"),
+                },
+            )
+            return
+        self._send_step_response(model_id, p_exact, bytes(step_bytes), watertight, ap214_valid)
 
     def _handle_valid_range(self, query: dict[str, list[str]]) -> None:
         raw_model = query.get("model", [None])[0]
@@ -712,7 +1230,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         errors while crossing exact algebraic boundaries.
         """
         raw_model = query.get("model", [None])[0]
-        model_id = self._validate_model_id(raw_model)
+        model_id, is_2d = self._validate_any_model_id(raw_model)
         if model_id is None:
             self._send_json(
                 HTTPStatus.NOT_FOUND,
@@ -720,20 +1238,32 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        raw_p = query.get("p", [None])[0]
-        try:
-            p_val, p_key = _parse_param_value(raw_p)
-        except ValueError as exc:
-            self._send_json(
-                HTTPStatus.OK,
-                {
-                    "valid": False,
-                    "model_id": model_id,
-                    "p_exact": "",
-                    "error": str(exc),
-                },
-            )
-            return
+        u_val: str | float | None = None
+        v_val: str | float | None = None
+        p_val: str | float | None = None
+        if is_2d:
+            raw_u = query.get("u", [None])[0]
+            raw_v = query.get("v", [None])[0]
+            try:
+                u_val, u_key = _parse_param_value(raw_u)
+                v_val, v_key = _parse_param_value(raw_v)
+            except ValueError as exc:
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"valid": False, "model_id": model_id, "p_exact": "", "error": str(exc)},
+                )
+                return
+            p_key = f"u={u_key}&v={v_key}"
+        else:
+            raw_p = query.get("p", [None])[0]
+            try:
+                p_val, p_key = _parse_param_value(raw_p)
+            except ValueError as exc:
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"valid": False, "model_id": model_id, "p_exact": "", "error": str(exc)},
+                )
+                return
 
         raw_segs = query.get("segs", [None])[0]
         try:
@@ -756,7 +1286,10 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         t0 = time.perf_counter()
         try:
             with self.server.backend_lock:
-                solid, meta = self.server.backend.build_model(model_id, p_val)
+                if is_2d:
+                    solid, meta = self.server.backend.build_model_2d(model_id, u_val, v_val)
+                else:
+                    solid, meta = self.server.backend.build_model(model_id, p_val)
                 try:
                     stats = solid.stats()
                     mesh = solid.to_mesh(segs_per_quad=segs)
@@ -775,13 +1308,19 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             reason = getattr(exc, "reason", None) or str(exc) or "Invalid parameter value"
             p_exact = getattr(exc, "p_exact", None)
             if p_exact is None:
-                p_exact = "" if p_val is None else str(p_val)
+                if is_2d:
+                    p_exact = f"({'' if u_val is None else u_val}, {'' if v_val is None else v_val})"
+                else:
+                    p_exact = "" if p_val is None else str(p_val)
             payload = {
                 "valid": False,
                 "model_id": model_id,
                 "p_exact": str(p_exact),
                 "error": str(reason),
             }
+            if is_2d:
+                payload["u_exact"] = "" if u_val is None else str(u_val)
+                payload["v_exact"] = "" if v_val is None else str(v_val)
             self.server.mesh_cache.put(cache_key, payload)
             self._send_json(HTTPStatus.OK, payload)
             return
@@ -830,12 +1369,17 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 fallback_category=self.server.model_category(model_id),
             ),
         }
+        if is_2d:
+            payload["u_exact"] = str(meta_dict.get("u_exact", "" if u_val is None else u_val))
+            payload["v_exact"] = str(meta_dict.get("v_exact", "" if v_val is None else v_val))
+            payload["u_float"] = _to_json_scalar(meta_dict.get("u_float"))
+            payload["v_float"] = _to_json_scalar(meta_dict.get("v_float"))
         self.server.mesh_cache.put(cache_key, payload)
         self._send_json(HTTPStatus.OK, payload)
 
     def _handle_export_step(self, query: dict[str, list[str]]) -> None:
         raw_model = query.get("model", [None])[0]
-        model_id = self._validate_model_id(raw_model)
+        model_id, is_2d = self._validate_any_model_id(raw_model)
         if model_id is None:
             self._send_json(
                 HTTPStatus.UNPROCESSABLE_ENTITY,
@@ -843,15 +1387,32 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        raw_p = query.get("p", [None])[0]
-        try:
-            p_val, p_key = _parse_param_value(raw_p)
-        except ValueError as exc:
-            self._send_json(
-                HTTPStatus.UNPROCESSABLE_ENTITY,
-                {"ok": False, "model_id": model_id, "error": str(exc)},
-            )
-            return
+        u_val: str | float | None = None
+        v_val: str | float | None = None
+        p_val: str | float | None = None
+        if is_2d:
+            raw_u = query.get("u", [None])[0]
+            raw_v = query.get("v", [None])[0]
+            try:
+                u_val, u_key = _parse_param_value(raw_u)
+                v_val, v_key = _parse_param_value(raw_v)
+            except ValueError as exc:
+                self._send_json(
+                    HTTPStatus.UNPROCESSABLE_ENTITY,
+                    {"ok": False, "model_id": model_id, "error": str(exc)},
+                )
+                return
+            p_key = f"u={u_key}&v={v_key}"
+        else:
+            raw_p = query.get("p", [None])[0]
+            try:
+                p_val, p_key = _parse_param_value(raw_p)
+            except ValueError as exc:
+                self._send_json(
+                    HTTPStatus.UNPROCESSABLE_ENTITY,
+                    {"ok": False, "model_id": model_id, "error": str(exc)},
+                )
+                return
 
         cache_key = (model_id, p_key)
         hit, cached = self.server.step_cache.get(cache_key)
@@ -863,7 +1424,10 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         invalid_err_types = self.server.invalid_param_error_types()
         try:
             with self.server.backend_lock:
-                solid, meta = self.server.backend.build_model(model_id, p_val)
+                if is_2d:
+                    solid, meta = self.server.backend.build_model_2d(model_id, u_val, v_val)
+                else:
+                    solid, meta = self.server.backend.build_model(model_id, p_val)
                 try:
                     step_bytes, report = solid.export_step_bytes()
                 finally:
@@ -918,7 +1482,12 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             return
 
         meta_dict = meta if isinstance(meta, dict) else {}
-        p_exact = str(meta_dict.get("p_exact", "" if p_val is None else p_val))
+        if is_2d:
+            ue = str(meta_dict.get("u_exact", "" if u_val is None else u_val))
+            ve = str(meta_dict.get("v_exact", "" if v_val is None else v_val))
+            p_exact = f"u{ue}_v{ve}"
+        else:
+            p_exact = str(meta_dict.get("p_exact", "" if p_val is None else p_val))
         raw_bytes = bytes(step_bytes)
         self.server.step_cache.put(cache_key, (raw_bytes, p_exact, watertight, ap214_valid))
         self._send_step_response(model_id, p_exact, raw_bytes, watertight, ap214_valid)

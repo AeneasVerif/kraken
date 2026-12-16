@@ -32,9 +32,7 @@ public theorem ar_daxpy_wp (Γ : LeanQbe.T.Env) :
     ∀ xs m Q X, arDaxpySpec xs m Q X → Func.wp Γ ar_daxpy_body xs m Q X := by
   rintro ⟨py, k, px, ⟨⟩⟩ m Q X ⟨y0, x, R, hyl0, hxl, hm, hQ⟩
   unfold Func.wp ar_daxpy_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
+  sym => fsteps_nogrp; ftactic =>
       refine wp_loop_inv (ts := [i32])
         (fun (i, ()) ml => ∃ y : List (BitVec 64),
           i.toNat ≤ 16 ∧ y.length = y0.length ∧ y.drop 16 = y0.drop 16 ∧
@@ -85,11 +83,9 @@ public theorem ar_daxpy_wp (Γ : LeanQbe.T.Env) :
                 cases denseMono σ4 i.toNat <;> simp [BitVec.mul_add, BitVec.add_assoc]
               refine ⟨y.set i.toNat v, by wnf_omega, by simp [hlen],
                 by rw [List.drop_set_of_lt hlt, hdrop], hupd', hrest', heval', ?_⟩
-              rw [hv_eq]
-              framecalc
+              rename_i hm_s; fold_pk at hm_s; rw [hv_eq]; fperm hm_s
           · tactic =>
               have heq : i.toNat = 16 := by wnf_omega
-              rw [heq] at hupd heval
-              exact hQ y ml hlen hdrop hupd heval hml
+              rw [heq] at hupd heval; exact hQ y ml hlen hdrop hupd heval hml
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

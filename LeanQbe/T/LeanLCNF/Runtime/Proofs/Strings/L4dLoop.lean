@@ -180,8 +180,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         rw [BitVec.toNat_udiv, show (10#64).toNat = 10 from rfl]
       have hmod : (v % 10#64).toNat = v.toNat % 10 := by
         rw [BitVec.toNat_umod, show (10#64).toNat = 10 from rfl]
-      have hdecLen : dec.length = cntBv.toNat := by
-        dsimp [dec]; rw [List.length_reverse, hcnt]
+      have hdecLen : dec.length = cntBv.toNat := by dsimp [dec]; rw [List.length_reverse, hcnt]
       have hin : (rem - 1#64).toNat < sBs.length := by omega
       have hdecStep := natDigitsRev_rev_take_step (val := valBv.toNat) hvPos
         (by rw [← hremLen, ← hcnt, ← hdecLen]; exact hremLe) (by rwa [← hremLen])
@@ -222,8 +221,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         by_cases heqi : i = rem.toNat - 1
         · have hidx : (rem - 1#64).toNat = i := by omega
           have hset : (sBs.set (rem - 1#64).toNat (UInt8.ofNat byteV.toNat))[i]'hi1 =
-              UInt8.ofNat byteV.toNat := by
-            simp [hidx]
+              UInt8.ofNat byteV.toNat := by simp [hidx]
           rw [hset, hbyteEq, ← hgetDec']
           congr 1
           omega
@@ -235,8 +233,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       have hrem0 : rem.toNat = 0 := by omega
       rw [wp_ret]
       apply hk
-      have hdecLen : dec.length = cntBv.toNat := by
-        dsimp [dec]; rw [List.length_reverse, hcnt]
+      have hdecLen : dec.length = cntBv.toNat := by dsimp [dec]; rw [List.length_reverse, hcnt]
       have hEq : sBs = dec := by
         apply List.ext_getElem (by omega)
         intro i hi1 hi2
@@ -245,8 +242,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
   · intro J hJ
     rw [wp_jump]; dsimp only [vals, Arg.val_var, Arg.val_imm]
     apply hJ cntBv.toNat
-    have hdecLen : dec.length = cntBv.toNat := by
-      dsimp [dec]; rw [List.length_reverse, hcnt]
+    have hdecLen : dec.length = cntBv.toNat := by dsimp [dec]; rw [List.length_reverse, hcnt]
     exact ⟨sBs0, rfl, hcnt, by omega, hlen,
       by rw [← hdecLen, List.take_length], fun _ _ hi2 hle => by omega, hm⟩
 
@@ -313,8 +309,7 @@ private theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
       have hcapVal : (dlen + 1#64).toNat = dlen.toNat + 1 := by
         rw [BitVec.toNat_add, show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
       have hbounds : dlen.toNat < strMaxCap ∧ dlen.toNat < (dlen + 1#64).toNat ∧
-          (dlen + 1#64).toNat ≤ strMaxCap := by
-        simp only [strMaxCap]; omega
+          (dlen + 1#64).toNat ≤ strMaxCap := by simp only [strMaxCap]; omega
       have h1eq : (1 : BitVec 64) = 1#64 := rfl
       have hfree' : st.hasFree (strAllocBytes (dlen.toNat + 1)) ∨
           strAllocBytes (dlen.toNat + 1) ≤ st.rem := by
@@ -333,8 +328,7 @@ private theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
         rcases hreg with ⟨sBs0, hsBs0Len, hsBs0Mem⟩
         rw [Nat.sub_self, region_zero] at hsBs0Mem
         refine ⟨sBs0, hsBs0Len, ?_⟩
-        rw [Std.ExtHashMap.sep_emp] at hsBs0Mem
-        fperm hsBs0Mem
+        rw [Std.ExtHashMap.sep_emp] at hsBs0Mem; fperm hsBs0Mem
       rcases hpop with ⟨sBs0, hsBs0Len, hmPop⟩
       refine nat_to_str_boxed_fill_wp Γ hpos hsum (by omega) hsBs0Len hmPop fun m2 hm2 => ?_
       have hcapBv : BitVec.ofNat 64 (dlen.toNat + 1) = dlen + 1#64 := by wnf_omega
@@ -356,9 +350,7 @@ private theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
               (s + 32#64 + BitVec.ofNat 64 (natDigitsRev valBv.toNat).reverse.length + 1#64)
               (strAllocBytes ((natDigitsRev valBv.toNat).reverse.length + 1) -
                 (32 + (natDigitsRev valBv.toNat).reverse.length + 1)) ⋆
-            (rtC0Inv rt st1 ⋆ R)) m2 := by
-          rw [hdecLen, hcapBv, hdlenBv]
-          fperm hm2
+            (rtC0Inv rt st1 ⋆ R)) m2 := by rw [hdecLen, hcapBv, hdlenBv]; fperm hm2
         fperm (mkStrObj_mem_of_parts (by simp only [strMaxCap]; omega) (Nat.le_refl _) hm2')
       have hcanon : StrCanon (mkStrObj s (1#32) ((natDigitsRev valBv.toNat).reverse.length + 1)
           (natDigitsRev valBv.toNat).reverse (natDigitsRev valBv.toNat).reverse.length) :=
@@ -617,14 +609,12 @@ public theorem nat_to_str_copy_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · have hiLt : i.toNat < cnBv.toNat := by simpa [BitVec.ult] using hlt
       frecipe l4d_lets
-      have hmkN : (array64 (n + 16#64) nXs ⋆ (array64 (tmp + 16#64) tmpXs ⋆ R)) mk := by
-        fperm hmk
+      have hmkN : (array64 (n + 16#64) nXs ⋆ (array64 (tmp + 16#64) tmpXs ⋆ R)) mk := by fperm hmk
       have hld := r2b_c0_load_array64_add16_mul8 (i := i) hmkN (by omega)
       rw [show (16 : BitVec 64) = 16#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl]
       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (nXs[i.toNat])
         (by simpa [Arg.val_var, lift2] using hld) ?_
-      have hmkTmp : (array64 (tmp + 16#64) tmpXs ⋆ (array64 (n + 16#64) nXs ⋆ R)) mk := by
-        fperm hmk
+      have hmkTmp : (array64 (tmp + 16#64) tmpXs ⋆ (array64 (n + 16#64) nXs ⋆ R)) mk := by fperm hmk
       have hst := r2b_c0_store_array64_add16_mul8 (i := i) nXs[i.toNat] hmkTmp (by omega)
       rw [wp_store]
       simp only [Arg.val_var]
@@ -635,8 +625,7 @@ public theorem nat_to_str_copy_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         rw [BitVec.toNat_add, show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
       have hst2 : (array64 (tmp + 16#64) (tmpXs.set i.toNat nXs[i.toNat]) ⋆
           array64 (n + 16#64) nXs ⋆ R)
-          (storeMem mk i64 (tmp + 16#64 + 8#64 * i) nXs[i.toNat]) := by
-        fperm hst.2
+          (storeMem mk i64 (tmp + 16#64 + 8#64 * i) nXs[i.toNat]) := by fperm hst.2
       refine hIH (cnBv.toNat - (i.toNat + 1)) (i + 1#64, ()) _ (by omega)
         ⟨tmpXs.set i.toNat nXs[i.toNat], by rw [hadd1], by rw [hadd1]; omega, by simp [hlen],
           ?_, hst2⟩
@@ -752,14 +741,12 @@ private theorem nat_to_str_inner_div10_wp (Γ : Env) {Q : Post [i64]} {X : XPost
         · rw [hq2Eq, hr1Eq]; exact hsp.2.1
       have hstep : carry.toNat * 2 ^ 64 + (tmpXs[j.toNat - 1]'(by omega)).toNat =
           10 * wNew.toNat + r2.toNat := by
-        have hweq : tmpXs[j.toNat - 1]'(by omega) = w := by
-          dsimp [w]; congr 1; exact hj1.symm
+        have hweq : tmpXs[j.toNat - 1]'(by omega) = w := by dsimp [w]; congr 1; exact hj1.symm
         rw [hweq, hwSplit.2.2, hwNewEq, hq1Eq, hq2Eq, hr2Eq, hr1Eq]
         exact hsp.2.2.2
       have hinvNext := mpz_div10_invariant_step (len := curLenBv.toNat) wNew hjPos hjLe
         (by omega) hstep hinv
-      have hsetIdx : tmpXs.set (j.toNat - 1) wNew = tmpXs.set (j - 1#64).toNat wNew := by
-        rw [hj1]
+      have hsetIdx : tmpXs.set (j.toNat - 1) wNew = tmpXs.set (j - 1#64).toNat wNew := by rw [hj1]
       rw [hsetIdx] at hinvNext
       have hdropNext : (tmpXs.set (j - 1#64).toNat wNew).drop curLenBv.toNat =
           tmpXs0.drop curLenBv.toNat := by
@@ -849,8 +836,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       obtain ⟨_hltCur, hlastCur⟩ := hnz hcurPos
       have hVpos : 0 < mpzLimbsVal (tmpXs.take curLen.toNat) :=
         mpzLimbsVal_pos_of_last_ne hcurPos (by omega) hlastCur
-      have hmkT : (array64 (tmp + 16#64) tmpXs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk := by
-        fperm hmk
+      have hmkT : (array64 (tmp + 16#64) tmpXs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk := by fperm hmk
       refine nat_to_str_inner_div10_wp Γ (by omega) (by unfold mpzMaxLimbsNat at hcnMax; omega)
         hmkT fun remBv tmpXs1 m1 hremLt htmp1L _ hdivEq hm1 => ?_
       refine LeanQbe.T.wp_unroll_group fun Jafter hJafter => ?_
@@ -869,8 +855,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       frecipe l4d_lets
       rw [show (24 : BitVec 64) = 24#64 from rfl, show (48 : BitVec 64) = 48#64 from rfl,
         show (1 : BitVec 64) = 1#64 from rfl]
-      have hmB : (bytes (buf + 24#64) bufBs ⋆ (array64 (tmp + 16#64) tmpXs1 ⋆ R)) m1 := by
-        fperm hm1
+      have hmB : (bytes (buf + 24#64) bufBs ⋆ (array64 (tmp + 16#64) tmpXs1 ⋆ R)) m1 := by fperm hm1
       have hst := bytes_set_store8 (a := buf) (i := dlen) (48#64 + remBv) hmB
         (by rw [hbufL]; omega) (by unfold mpzMaxLimbsNat at hcnMax; omega)
       rw [wp_store]; dsimp only [Arg.val_var]
@@ -986,8 +971,7 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
             (by rw [show (1#64).toNat = 1 from rfl]; omega))]
           rfl
         rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h1]; omega)), h1]
-      have hmkB : (bytes (buf + 24#64) bufBs ⋆ (bytes (s + 32#64) sBs ⋆ R)) mk := by
-        framecalc using hmk
+      have hmkB : (bytes (buf + 24#64) bufBs ⋆ (bytes (s + 32#64) sBs ⋆ R)) mk := fperm!% hmk
       have hld := r2_load_bytes_bv (a := buf + 24#64) (i := dlenBv - 1#64 - idx) hmkB
         (by rw [hsrcSub]; omega) hbufFit
       refine FC.C0Stepper.wp_load_of _ _ _ i8 _ _ _
@@ -995,8 +979,7 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         (by simpa [Arg.val_var, lift2] using hld) ?_
       frecipe l4d_lets
       let bV := BitVec.ofNat 8 (bufBs[(dlenBv - 1#64 - idx).toNat]).toNat
-      have hmS : (bytes (s + 32#64) sBs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk := by
-        framecalc using hmk
+      have hmS : (bytes (s + 32#64) sBs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk := fperm!% hmk
       have hst := bytes_set_store8_32 (a := s) (i := idx) bV hmS
         (by rw [hsL]; exact hiLt) (by omega)
       rw [wp_store]; dsimp only [Arg.val_var]
@@ -1009,7 +992,7 @@ public theorem nat_to_str_rev_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
           bytes (s + 32#64) (sBs.set idx.toNat (UInt8.ofNat bV.toNat)) ⋆ R)
           (storeMem mk i8 (s + 32#64 + idx) bV) := by
         have hst2 := hst.2
-        framecalc using hst2
+        fperm! hst2
       refine hIH (dlenBv.toNat - (idx.toNat + 1)) (idx + 1#64, ()) _ (by omega)
         ⟨sBs.set idx.toNat (UInt8.ofNat bV.toNat), by rw [hadd1], by rw [hadd1]; omega,
           by simp [hsL], ?_, hm2⟩

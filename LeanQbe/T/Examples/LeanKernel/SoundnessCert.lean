@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.LeanKernel.Spec.Cert
 public import LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 public import LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+public import LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.FullCert
@@ -36,8 +37,8 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` X64 / `Amd64` / `Arm64` / `AArch64` imports, `0` `sorry`, `0` custom
 axioms, `100% <= std3`) master certificate composing every verified layer of `LeanKernel`:
 
-1. **Layer 1A+1B Declarative CIC, Consistency & Adequacy (`Spec/Cert`, `Spec/Consistency`,
-   `Spec/CallSafeAdequacy`)**:
+1. **Layer 1A+1B Declarative CIC, Consistency, Adequacy & Concrete `VEnvFaithfulLqb0` Witness
+   (`Spec/Cert`, `Spec/Consistency`, `Spec/CallSafeAdequacy`, `Spec/FaithfulLqb0Witness`)**:
    - Unconditional `<= std3` bounded-universe consistency (`Sort 0 .. Sort 8`, `0` hypotheses
      beyond Lean's `std3`!) via `boundedHierarchy8` and `WFStd3B (fun k => k ≤ 8)`.
    - Unbounded-universe (`∀ u`) consistency parametric over `H : OmegaInaccessible`
@@ -46,6 +47,22 @@ axioms, `100% <= std3`) master certificate composing every verified layer of `Le
      from `Spec/CallSafeAdequacy.lean` (`lkTcEngine_modeV_topSpec_bounded_of_consistency` for
      bounded `Sort 0..8` `lkTrSpecGateB8`, and `lkTcEngine_modeV_topSpec_unbounded_of_inaccessible`
      for unmodified unbounded `lkTrSpecGate` under `OmegaInaccessible`).
+   - **Concrete non-vacuity witness of unmodified `VEnvFaithfulLqb0`** (`envFaithfulLqb0` in
+     `Spec/FaithfulLqb0Witness.lean`): compiles the full 30-opcode `InterpSpec` `Lqb0` interpreter
+     (`43` pure-CIC System-T `VDecl.defn`s + `runSafeLqb0` / `CallSafeWithin` / `CallSafe`) on top
+     of `envLqb0Base`, proving BOTH `exists_faithful_lqb0_bounded8` (`0` hypotheses beyond `std3`!)
+     and `exists_faithful_lqb0_unbounded`, plus concrete positive (`progRet0` inhabited by
+     `Eq.refl.{1} Bool Bool.true`) and negative (`progTrap` provably uninhabited) witnesses!
+   - **Coupled `LkExprClosedStd3` sub-environment restriction `lkenv|_h` & concrete
+     `LkSubEnvProj{B,Unbounded}` inhabitants** (`lkEnvRestrictClosedStd3`,
+     `lkVEnvCallSafeAdequate_of_subEnv_projection[_bounded]`,
+     `lkTcEngine_modeV_topSpec_subEnv_{bounded,unbounded}`, `subEnvProjB8Concrete`,
+     `subEnvProjUnboundedConcrete`): genuinely consumes `hstd3 : LkExprClosedStd3 lkenv h` to
+     strip ambient `sorryAx`/non-`std3`/opaque/partial declarations
+     (`nv_sorryAx_polluted_subEnv_trEnvStd3`, `nv_subEnvProj_polluted_dom_and_accept`,
+     `nv_subEnvProj_polluted_callSafeWithin_accept`) and proves that dropping `LkExprClosedStd3`
+     from `lkTrSpecGate` breaks soundness (`mutation_trSpecGate_no_std3_refuted`,
+     `mutation_trSpecGate_no_std3_refuted_pinnedOn`).
    - Concrete full-`std3` prelude witnesses (`envPreludeFullStd3` with `Eq`, `Quot`, `Nat`,
      `Bool`, `Prod`, `PUnit`, `False`, `True`, `Iff`, `Nonempty`, `propext`, `Quot.sound`,
      and `Classical.choice` simultaneously present!).
@@ -96,25 +113,41 @@ axioms, `100% <= std3`) master certificate composing every verified layer of `Le
      rejection), `Accel.Hook.ElfEmit` (`Elf64Sound` embedding corollaries), `Accel.JitWp.Cert`
      (`JitWpBackend` zero-SFI two-stage determinism).
 
-3. **Headline Master Theorems (`#assert_std3`-guarded)**:
+3. **Headline Master Theorems (all `5`, `#assert_std3`-guarded)**:
    - `lkKernel_bounded_sound_and_consistent` (`0` hypotheses beyond `std3`!)
    - `lkKernel_unbounded_sound_and_consistent` (`<= std3`, parametric over `OmegaInaccessible`)
    - `lkKernel_modeV_accel_preserves_consistency` (Mode-V zero-SFI native acceleration
      satisfies strengthened `LkWhnfAccelTopSpec`, agrees bit-for-bit with `evalFuelFree`,
-     re-exports bounded & unbounded consistency, and formally refutes ALL `10` weak-JIT mutations!)
+     re-exports bounded & unbounded consistency, and formally refutes ALL `10` `MutationTest`
+     weak-JIT mutations!)
    - `lkKernel_master_cert_bundle` (single machine-checked witness bundling every closed
-     certificate, `InductiveWp4`/`InductiveNestedWp` `QbeUnit`s, `Elf64Sound` theorems, all `10`
-     mutation refutations, and concrete `envPreludeFullStd3` consistency witnesses).
+     certificate, `InductiveWp4`/`InductiveNestedWp` `QbeUnit`s, `Elf64Sound` theorems, all `11`
+     mutation refutations — `10` `MutationTest` + `mutation11_trSpecGate_no_std3_refuted[_pinnedOn]`
+     —, concrete `VEnvFaithfulLqb0` & `LkSubEnvProj{B,Unbounded}` non-vacuity witnesses, and
+     concrete `envPreludeFullStd3` consistency witnesses).
+   - `lkKernel_faithful_lqb0_and_subEnv_sound` (packages concrete `VEnvFaithfulLqb0` and
+     `LkSubEnvProj{B,Unbounded}` non-vacuity inhabitants with polluted-env positive acceptance,
+     polymorphic sub-env projection `LkWhnfAccelTopSpec`, and the `sorryAx` gate mutation
+     refutations).
 
 ## Explicit TCB Boundary (Unverified Seams Documented Candidly)
 
 The following components lie outside the machine-checked proofs in this file and MUST be trusted
 (or discharged in future waves) for end-to-end runtime soundness of
 `leanchecker --mode full-swap`:
-1. **`VEnvFaithfulLqb0` & `envOf lkenv` Coupling:** All Mode-V theorems are parametric over
-   `VEnvFaithfulLqb0` (`runSafeLqb0_isOk_defEq`, not yet inhabited by a concrete compiled `Lqb0`
-   interpreter inside `VEnv`) and an abstract `envOf : LkEnv → SpecVEnv` without a mechanized
-   sub-environment projection `lkenv|_h → envOf lkenv` from `LkExprClosedStd3`.
+1. **General Automated `lkenv|_h → VEnv` Translator for Arbitrary `.olean` Envs:** Unmodified
+   `VEnvFaithfulLqb0` is concretely inhabited (`exists_faithful_lqb0_{bounded8,unbounded}` via
+   compiled 43-defn System-T `Lqb0` interpreter `envFaithfulLqb0`), `LkExprClosedStd3` is
+   genuinely coupled via sub-environment restriction `lkenv|_h` (`lkEnvRestrictClosedStd3`,
+   `lkVEnvCallSafeAdequate_of_subEnv_projection[_bounded]`, `nv_sorryAx_polluted_subEnv_trEnvStd3`,
+   `mutation_trSpecGate_no_std3_refuted[_pinnedOn]`), and BOTH `LkSubEnvProjB (fun k => k ≤ 8) {}`
+   and `LkSubEnvProjUnbounded {}` are concretely inhabited (`subEnvProjB8Concrete`,
+   `subEnvProjUnboundedConcrete`, positively accepting proofs on `sorryAx`-polluted `LkEnv`s).
+   What remains outside the machine-checked proofs in this seam is a general automated compiler
+   instantiating `LkSubEnvProj{B,Unbounded}` with a domain `Dom` covering kernel-accepted /
+   well-typed, prelude-compatible `LkEnvClosedSafeStd3` sub-environments `lkenv|_h` from
+   arbitrary upstream Lean 4 `.olean` environments (NOT every syntactically `LkEnvClosedSafeStd3`
+   `LkEnv`, which can contain duplicate level params, prelude shadowing, or ill-typed defs).
 2. **Host Shim Empty-`lctx` `check(proof_expr)`:** C0 `lk_hook_prepare_wp_ro` verifies trigger
    shape, groundness, structural `RoExprClosedStd3` (incl. binder depth, `Level.mvar`, and `Quot`
    anti-shadowing), and non-empty `roVerifyEnvPinnedPure` (incl. `LK_PIN_KIND_QUOT`), but does
@@ -164,6 +197,7 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.Cert
 open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+open LeanQbe.T.Examples.LeanKernel.Spec.FaithfulLqb0Witness
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
@@ -539,12 +573,27 @@ theorem lkKernel_modeV_accel_preserves_consistency.{u}
    mutation_spoofed_std3_axiom_refuted,
    mutation_unpinned_quot_refuted⟩
 
+/-- Concrete `LkEnvPinnedOn`-satisfied variant of Mutation 11
+(`mutation_trSpecGate_no_std3_refuted`): dropping `LkExprClosedStd3` from `lkTrSpecGate` breaks
+`LkWhnfAccelTopSpec` even when `isPinned` is concretely instantiated to
+`LkEnvPinnedOn {} env mutationCallDomain` (discharged on `envPinnedWithSorry {}` + `badProg`
+via `envPinnedWithSorry_pinnedOn`)! -/
+theorem mutation_trSpecGate_no_std3_refuted_pinnedOn :
+    ¬ LkWhnfAccelTopSpec
+      (mutatedTrSpecGateNoStd3Kernel {}
+        (fun env => LkEnvPinnedOn {} env mutationCallDomain)
+        envFaithfulWithSorryAx) :=
+  (mutation_trSpecGate_no_std3_refuted_of (envPinnedWithSorry {})
+    badProg badInBuf badScrLen badFuel badProg_runSafe_stuck).2.2
+    (fun env => LkEnvPinnedOn {} env mutationCallDomain) envPinnedWithSorry_pinnedOn
+
 /-! ## 3. Master Certificate Bundle (`lkKernel_master_cert_bundle`) -/
 
 /-- Single machine-checked, arch-free, `<= std3` master witness bundling EVERY closed
 `ModuleOk` certificate across `Runtime`, `Core`, `Env`, `Quot`, `AddDecl`, `Inductive`,
 `LocalCtx`, `AccelHook`, `TypeChecker`, and `DispatchWp`, plus `Elf64Sound` corollaries,
-all 10 Mode-V gate refutations, Phase 1/2 inductive soundness, and concrete `envPreludeFullStd3`
+all `11` Mode-V gate refutations, Phase 1/2 inductive soundness, concrete `VEnvFaithfulLqb0` and
+`LkSubEnvProj{B,Unbounded}` non-vacuity inhabitants, and concrete `envPreludeFullStd3`
 consistency witnesses (both bounded `Sort 0..8` and unbounded `OmegaInaccessible`). -/
 structure LkKernelMasterCertBundle.{u} : Prop where
   -- Closed whole-module `ModuleOk` certificates (`0` externs, `0` exits, `XPost := False`)
@@ -708,6 +757,69 @@ structure LkKernelMasterCertBundle.{u} : Prop where
   prelude_fullStd3_eq_bool_false_true_rejected_unbounded :
     ∀ (_ : OmegaInaccessible.{u}),
       ¬ ∃ t, envPreludeFullStd3.HasType 0 [] t vEqBoolFalseTrue
+  -- Concrete non-vacuity witness of unmodified `VEnvFaithfulLqb0` & `lkenv|_h` sub-env projection!
+  faithful_lqb0_exists_bounded8 :
+    ∃ (ns : LkAccelNames) (bud : VBudget) (env : SpecVEnv),
+      WFStd3B (fun k => k ≤ 8) bud env ∧ VEnvFaithfulLqb0 (fun k => k ≤ 8) ns bud env
+  faithful_lqb0_exists_unbounded :
+    ∃ (ns : LkAccelNames) (env : SpecVEnv),
+      WFStd3StdHooks env ∧ VEnvFaithfulLqb0 (fun _ => True) ns VBudget.top env
+  faithful_lqb0_safe_inhabited :
+    let t := VExpr.apps (.const vNameEqRefl [.succ .zero])
+      [.const vNameBool [], .const vNameBoolTrue []]
+    HasTypeB (fun k => k ≤ 8) budFaithfulLqb0_8 envFaithfulLqb0 0 (fun _ => 0) [] t
+      (vCallSafeWithinApp {} progRet0 emptyInBuf 0 4) ∧
+    envFaithfulLqb0.HasType 0 [] t (vCallSafeWithinApp {} progRet0 emptyInBuf 0 4)
+  faithful_lqb0_trap_uninhabited_bounded :
+    ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budFaithfulLqb0_8 envFaithfulLqb0 0 (fun _ => 0) [] t
+      (vCallSafeWithinApp {} progTrap emptyInBuf 0 4)
+  faithful_lqb0_trap_uninhabited_unbounded :
+    ∀ (_ : OmegaInaccessible.{u}),
+      ¬ ∃ t, envFaithfulLqb0.HasType 0 [] t (vCallSafeWithinApp {} progTrap emptyInBuf 0 4)
+  modeV_topSpec_subEnv_bounded :
+    ∀ (ns : LkAccelNames) (B : JitWpBackend) (P : LkSubEnvProjB (fun k => k ≤ 8) ns),
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSubEnvGateB8 P lkenv) B.toSoundInterp)
+  modeV_topSpec_subEnv_unbounded :
+    ∀ (_ : OmegaInaccessible.{u}) (ns : LkAccelNames) (B : JitWpBackend)
+      (P : LkSubEnvProjUnbounded ns),
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSubEnvGate P lkenv) B.toSoundInterp)
+  subEnvProj_exists_nonvacuous :
+    (∃ P : LkSubEnvProjB (fun k => k ≤ 8) {},
+      P.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+      lkTrSubEnvGateB8 P lkenvPollutedRefl hCleanEqReflBoolTrue
+        (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4)) ∧
+    (∃ P : LkSubEnvProjUnbounded {},
+      P.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+      lkTrSubEnvGate P lkenvPollutedRefl hCleanEqReflBoolTrue
+        (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4))
+  sorryAx_polluted_subEnv_trEnvStd3 :
+    let lkenvSub := lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro
+    lkenvPolluted.find? (lkStrName1 "sorryAx") = some (.axInfo lkSorryAxPollutedVal) ∧
+    lkenvPolluted.find? (lkStrName1 "boom") = some (.axInfo lkBoomAxVal) ∧
+    (∀ (_ : OmegaInaccessible.{u}), ¬ ∃ env, WFStd3StdHooks env ∧ TrEnvStd3 lkenvPolluted env) ∧
+    LkExprClosedStd3 lkenvPolluted hCleanTrueIntro ∧
+    LkEnvClosedSafeStd3 lkenvSub ∧
+    lkenvSub.find? (lkStrName1 "sorryAx") = none ∧
+    lkenvSub.find? (lkStrName1 "boom") = none ∧
+    lkenvSub.find? (lkStrName1 "badOpaque") = none ∧
+    lkenvSub.find? (lkStrName1 "badPartial") = none ∧
+    TrEnvStd3 lkenvSub envFaithfulLqb0 ∧
+    WFStd3StdHooks envFaithfulLqb0 ∧
+    TrExprS envFaithfulLqb0 lkenvSub [] .empty hCleanTrueIntro (.const vNameTrueIntro [])
+  mutation11_trSpecGate_no_std3_refuted :
+    envFaithfulWithSorryAx.WF ∧
+    (¬ LkKernelStd3Sound {} lkenvPolluted
+      (lkTrSpecGateNoStd3 envFaithfulWithSorryAx lkenvPolluted)) ∧
+    (∀ (isPinned : LkEnv → Prop), isPinned lkenvPolluted →
+      ¬ LkWhnfAccelTopSpec
+        (mutatedTrSpecGateNoStd3Kernel {} isPinned envFaithfulWithSorryAx))
+  mutation11_trSpecGate_no_std3_refuted_pinnedOn :
+    ¬ LkWhnfAccelTopSpec
+      (mutatedTrSpecGateNoStd3Kernel {}
+        (fun env => LkEnvPinnedOn {} env mutationCallDomain)
+        envFaithfulWithSorryAx)
 
 /-- **Headline Master Theorem 4 (`lkKernel_master_cert_bundle`, `<= std3`, `0` `sorry`):**
 Constructive witness inhabiting `LkKernelMasterCertBundle` across every verified layer of
@@ -766,6 +878,70 @@ theorem lkKernel_master_cert_bundle.{u} : LkKernelMasterCertBundle.{u} where
     nv_fullStd3_eq_bool_false_true_rejected_bounded
   prelude_fullStd3_eq_bool_false_true_rejected_unbounded :=
     nv_fullStd3_eq_bool_false_true_rejected_unbounded
+  faithful_lqb0_exists_bounded8 := exists_faithful_lqb0_bounded8
+  faithful_lqb0_exists_unbounded := exists_faithful_lqb0_unbounded
+  faithful_lqb0_safe_inhabited := nv_faithful_lqb0_safe_inhabited
+  faithful_lqb0_trap_uninhabited_bounded := nv_faithful_lqb0_trap_uninhabited_bounded
+  faithful_lqb0_trap_uninhabited_unbounded := nv_faithful_lqb0_trap_uninhabited_unbounded
+  modeV_topSpec_subEnv_bounded := fun ns B P =>
+    lkTcEngine_modeV_topSpec_subEnv_bounded ns B.toSoundInterp P
+  modeV_topSpec_subEnv_unbounded := fun H ns B P =>
+    lkTcEngine_modeV_topSpec_subEnv_unbounded H ns B.toSoundInterp P
+  subEnvProj_exists_nonvacuous :=
+    ⟨⟨subEnvProjB8Concrete, nv_subEnvProj_polluted_dom_and_accept.1,
+      nv_subEnvProj_polluted_callSafeWithin_accept.2.2.2.1⟩,
+     ⟨subEnvProjUnboundedConcrete, nv_subEnvProj_polluted_dom_and_accept.2.1,
+      nv_subEnvProj_polluted_callSafeWithin_accept.2.2.2.2⟩⟩
+  sorryAx_polluted_subEnv_trEnvStd3 := nv_sorryAx_polluted_subEnv_trEnvStd3.{u}
+  mutation11_trSpecGate_no_std3_refuted := mutation_trSpecGate_no_std3_refuted
+  mutation11_trSpecGate_no_std3_refuted_pinnedOn := mutation_trSpecGate_no_std3_refuted_pinnedOn
+
+/-- **Headline Master Theorem 5 (`lkKernel_faithful_lqb0_and_subEnv_sound`, `<= std3`):**
+Packages the concrete `VEnvFaithfulLqb0` witness (`envFaithfulLqb0` compiling 43 pure-CIC `Lqb0`
+interpreter definitions) together with concrete non-vacuity inhabitants of BOTH
+`LkSubEnvProjB (fun k => k ≤ 8) {}` and `LkSubEnvProjUnbounded {}` (positively accepting proofs
+on `sorryAx`-polluted `LkEnv`s), the polymorphic coupled `lkenv|_h` sub-environment projection
+(`lkTcEngine_modeV_topSpec_subEnv_{bounded,unbounded}`), and the `sorryAx` gate mutation
+refutations (`mutation_trSpecGate_no_std3_refuted[_pinnedOn]`)! -/
+theorem lkKernel_faithful_lqb0_and_subEnv_sound.{u} (ns : LkAccelNames) (B : JitWpBackend) :
+    (∃ (ns0 : LkAccelNames) (bud0 : VBudget) (env0 : SpecVEnv),
+      WFStd3B (fun k => k ≤ 8) bud0 env0 ∧ VEnvFaithfulLqb0 (fun k => k ≤ 8) ns0 bud0 env0) ∧
+    (∃ (ns0 : LkAccelNames) (env0 : SpecVEnv),
+      WFStd3StdHooks env0 ∧ VEnvFaithfulLqb0 (fun _ => True) ns0 VBudget.top env0) ∧
+    (∃ P : LkSubEnvProjB (fun k => k ≤ 8) {},
+      P.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+      lkTrSubEnvGateB8 P lkenvPollutedRefl hCleanEqReflBoolTrue
+        (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4)) ∧
+    (∃ P : LkSubEnvProjUnbounded {},
+      P.Dom (lkEnvRestrictClosedStd3 lkenvPolluted hCleanTrueIntro) ∧
+      lkTrSubEnvGate P lkenvPollutedRefl hCleanEqReflBoolTrue
+        (lkMkCallSafeWithinType {} progRet0 emptyInBuf 0 4)) ∧
+    (∀ (P : LkSubEnvProjB (fun k => k ≤ 8) ns),
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSubEnvGateB8 P lkenv) B.toSoundInterp)) ∧
+    (∀ (_ : OmegaInaccessible.{u}) (P : LkSubEnvProjUnbounded ns),
+      LkWhnfAccelTopSpec
+        (lkVerifiedAccelKernel ns (fun lkenv => lkTrSubEnvGate P lkenv) B.toSoundInterp)) ∧
+    (envFaithfulWithSorryAx.WF ∧
+      (¬ LkKernelStd3Sound {} lkenvPolluted
+        (lkTrSpecGateNoStd3 envFaithfulWithSorryAx lkenvPolluted)) ∧
+      (∀ (isPinned : LkEnv → Prop), isPinned lkenvPolluted →
+        ¬ LkWhnfAccelTopSpec
+          (mutatedTrSpecGateNoStd3Kernel {} isPinned envFaithfulWithSorryAx))) ∧
+    (¬ LkWhnfAccelTopSpec
+      (mutatedTrSpecGateNoStd3Kernel {}
+        (fun env => LkEnvPinnedOn {} env mutationCallDomain)
+        envFaithfulWithSorryAx)) :=
+  ⟨exists_faithful_lqb0_bounded8,
+   exists_faithful_lqb0_unbounded,
+   ⟨subEnvProjB8Concrete, nv_subEnvProj_polluted_dom_and_accept.1,
+    nv_subEnvProj_polluted_callSafeWithin_accept.2.2.2.1⟩,
+   ⟨subEnvProjUnboundedConcrete, nv_subEnvProj_polluted_dom_and_accept.2.1,
+    nv_subEnvProj_polluted_callSafeWithin_accept.2.2.2.2⟩,
+   fun P => lkTcEngine_modeV_topSpec_subEnv_bounded ns B.toSoundInterp P,
+   fun H P => lkTcEngine_modeV_topSpec_subEnv_unbounded H ns B.toSoundInterp P,
+   mutation_trSpecGate_no_std3_refuted,
+   mutation_trSpecGate_no_std3_refuted_pinnedOn⟩
 
 /-! ## 4. Concrete End-to-End Non-Vacuity Corollaries -/
 
@@ -797,6 +973,8 @@ end
 #assert_std3 lkKernel_unbounded_sound_and_consistent
 #assert_std3 lkKernel_modeV_accel_preserves_consistency
 #assert_std3 lkKernel_master_cert_bundle
+#assert_std3 lkKernel_faithful_lqb0_and_subEnv_sound
+#assert_std3 mutation_trSpecGate_no_std3_refuted_pinnedOn
 #assert_std3 nv_master_bounded_prelude_fullStd3
 #assert_std3 nv_master_unbounded_prelude_tcCheck_no_false
 

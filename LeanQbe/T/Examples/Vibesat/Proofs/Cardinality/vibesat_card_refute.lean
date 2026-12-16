@@ -182,7 +182,7 @@ public theorem vibesat_card_refute_wp (Γ : Env)
                 degC.set u.toNat 0#32, seenC.set u.toNat 0xFFFFFFFF#32, pusedC.set u.toNat 0#32⟩
                 m5 (by dsimp only; omega)
                 ⟨by dsimp only; omega, by simp [hparL], by simp [hcszL], by simp [hdegL],
-                  by simp [hseenL], by simp [hpusedL], ?_, ?_, ?_, by framecalc using hm5⟩
+                  by simp [hseenL], by simp [hpusedL], ?_, ?_, ?_, fperm!% hm5⟩
               · intro w hw
                 dsimp only at hw; rw [hu1] at hw
                 by_cases hwu : w = u.toNat

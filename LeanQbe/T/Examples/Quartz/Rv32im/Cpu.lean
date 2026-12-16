@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
+import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 public import LeanQbe.T.Examples.Quartz.Examples.Rv32iCore
@@ -41,8 +42,6 @@ base pipeline (`Rv32iSpec`, `Rv32iAlu`, `Rv32iCore` — strictly additive, zero 
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Quartz.Rv32im.Cpu
 
 open LeanQbe.T.Examples.Cec.Netlist
@@ -53,6 +52,8 @@ open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iCore
 open LeanQbe.T.Examples.Quartz.Rv32im.Isa
 open LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
+
+@[expose] public section
 
 /-! ## 1. RV32M Control Decoder & Structural Standard-Cell Netlist -/
 
@@ -70,8 +71,7 @@ def pMDecOp : QPath :=
 
 /-- Convert Quartz `rv32imMDecOutTy.interp` into `(isMulDiv, MulDivOp)`. -/
 def rv32imMDecToSpec (v : rv32imMDecOutTy.interp) : Bool × MulDivOp :=
-  let (isM, opBv, _) := v
-  (isM != 0#1, MulDivOp.ofBv opBv)
+  (v.1 != 0#1, MulDivOp.ofBv v.2.1)
 
 /-- Combinational Quartz body recognizing RV32M instructions (`opcode=0x33, funct7=0x01`). -/
 def rv32imMDecBody {var fn} (instr : QExpr var fn (.bits 32)) :
@@ -121,10 +121,7 @@ def rv32imDecOutTy : QType :=
 
 /-- Convert Quartz `rv32imDecOutTy.interp` into pure `Rv32im.Isa.DecodedRv32im`. -/
 def rv32imDecToSpec (v : rv32imDecOutTy.interp) : DecodedRv32im :=
-  let (baseV, isM, opBv, _) := v
-  { base := rv32iDecToSpec baseV
-    isMulDiv := isM != 0#1
-    mulDivOp := MulDivOp.ofBv opBv }
+  { base := rv32iDecToSpec v.1, isMulDiv := v.2.1 != 0#1, mulDivOp := MulDivOp.ofBv v.2.2.1 }
 
 /-- Complete RV32IM combinational decoder calling `rv32iDecodeBody` and `rv32imMDecBody`. -/
 def rv32imDecodeBody {var fn} (instr : QExpr var fn (.bits 32)) :
@@ -450,33 +447,18 @@ def pSOpsImm : QPath :=
 
 /-- Convert Quartz `rv32imStrictDecOutTy.interp` into pure `StrictDecodedRv32im`. -/
 def rv32imStrictDecToSpec (v : rv32imStrictDecOutTy.interp) : StrictDecodedRv32im :=
-  let (ctrl, ops, _) := v
-  let (aluOp, brOp, useImm, isBr, isLui, isAuipc, isJal, isJalr, isLoad, isStore, isFence,
-       isEcall, isEbreak, isIllegal, regWe, isM, mdOp, _) := ctrl
-  let (memF3, rd, rs1, rs2, imm, _) := ops
+  let c := v.1; let o := v.2.1
+  let c4 := c.2.2.2.2; let c8 := c4.2.2.2.2; let c12 := c8.2.2.2.2
   { base :=
-      { aluOp := AluOp.ofBv aluOp
-        branchOp := BranchOp.ofBv brOp
-        useImm := useImm != 0#1
-        isBranch := isBr != 0#1
-        isLui := isLui != 0#1
-        isAuipc := isAuipc != 0#1
-        isJal := isJal != 0#1
-        isJalr := isJalr != 0#1
-        isLoad := isLoad != 0#1
-        isStore := isStore != 0#1
-        isFence := isFence != 0#1
-        isEcall := isEcall != 0#1
-        isEbreak := isEbreak != 0#1
-        isIllegal := isIllegal != 0#1
-        regWe := regWe != 0#1
-        memFunct3 := memF3
-        rd := rd
-        rs1 := rs1
-        rs2 := rs2
-        imm := imm }
-    isMulDiv := isM != 0#1
-    mulDivOp := MulDivOp.ofBv mdOp }
+      { aluOp := AluOp.ofBv c.1, branchOp := BranchOp.ofBv c.2.1
+        useImm := c.2.2.1 != 0#1, isBranch := c.2.2.2.1 != 0#1
+        isLui := c4.1 != 0#1, isAuipc := c4.2.1 != 0#1
+        isJal := c4.2.2.1 != 0#1, isJalr := c4.2.2.2.1 != 0#1
+        isLoad := c8.1 != 0#1, isStore := c8.2.1 != 0#1
+        isFence := c8.2.2.1 != 0#1, isEcall := c8.2.2.2.1 != 0#1
+        isEbreak := c12.1 != 0#1, isIllegal := c12.2.1 != 0#1, regWe := c12.2.2.1 != 0#1
+        memFunct3 := o.1, rd := o.2.1, rs1 := o.2.2.1, rs2 := o.2.2.2.1, imm := o.2.2.2.2.1 }
+    isMulDiv := c12.2.2.2.1 != 0#1, mulDivOp := MulDivOp.ofBv c12.2.2.2.2.1 }
 
 /-- Strict combinational Quartz RV32IM control-flag decoder body (`32 → rv32imStrictCtrlTy`). -/
 def rv32imStrictCtrlBody {var fn} (instr : QExpr var fn (.bits 32)) :
@@ -683,15 +665,9 @@ def pFOutBus : QPath :=
 
 /-- Convert `rv32imFullStateTy.interp` + external memory `mem` into `Rv32FullState`. -/
 def fullStateToSpec (st : rv32imFullStateTy.interp) (mem : Mem32) : Rv32FullState :=
-  let (regs, pc, mtvec, mepc, mcause, mtval, trapped, _) := st
-  { pc := pc
-    regs := fun i => regs.getD 0#32 i.val
-    mem := mem
-    mtvec := mtvec
-    mepc := mepc
-    mcause := mcause
-    mtval := mtval
-    trapped := trapped != 0#1 }
+  let t := st.2.2.2
+  { pc := st.2.1, regs := fun i => st.1.getD 0#32 i.val, mem := mem, mtvec := st.2.2.1
+    mepc := t.1, mcause := t.2.1, mtval := t.2.2.1, trapped := t.2.2.2.1 != 0#1 }
 
 /-- Convert `Rv32FullState` into `rv32imFullStateTy.interp`. -/
 def specToFullState (s : Rv32FullState) : rv32imFullStateTy.interp :=
@@ -699,24 +675,11 @@ def specToFullState (s : Rv32FullState) : rv32imFullStateTy.interp :=
 
 /-- Convert `rv32imFullOutTy.interp` into pure `Rv32FullOut`. -/
 def fullOutToSpec (o : rv32imFullOutTy.interp) : Rv32FullOut :=
-  let (coreO, busO, _) := o
-  let baseO := coreOutToSpec coreO
-  let (memReq, memWe, memAddr, memWData, memWidth, trap, trapCause, trapVal, _) := busO
-  { pc := baseO.pc
-    nextPc := baseO.nextPc
-    aluOut := baseO.aluOut
-    wbData := baseO.wbData
-    wbWe := baseO.wbWe
-    wbRd := baseO.wbRd
-    branchTaken := baseO.branchTaken
-    memReq := memReq != 0#1
-    memWe := memWe != 0#1
-    memAddr := memAddr
-    memWData := memWData
-    memWidth := memWidth
-    trap := trap != 0#1
-    trapCause := trapCause
-    trapVal := trapVal }
+  let baseO := coreOutToSpec o.1; let b := o.2.1; let b4 := b.2.2.2.2
+  { pc := baseO.pc, nextPc := baseO.nextPc, aluOut := baseO.aluOut, wbData := baseO.wbData
+    wbWe := baseO.wbWe, wbRd := baseO.wbRd, branchTaken := baseO.branchTaken
+    memReq := b.1 != 0#1, memWe := b.2.1 != 0#1, memAddr := b.2.2.1, memWData := b.2.2.2.1
+    memWidth := b4.1, trap := b4.2.1 != 0#1, trapCause := b4.2.2.1, trapVal := b4.2.2.2.1 }
 
 /-- Apply a hardware memory-bus write driven by `o : Rv32FullOut` to external memory `mem`. -/
 def applyMemBusWrite (mem : Mem32) (o : Rv32FullOut) : Mem32 :=
@@ -1031,58 +994,86 @@ def rv32imFullCoreWordNetlist :
     WordModule [rv32imFullInTy.size] [rv32imFullStateTy.size] [rv32imFullOutTy.size] :=
   flattenQSeq rv32imFullCore
 
-end LeanQbe.T.Examples.Quartz.Rv32im.Cpu
+end
 
 public section
-
-namespace LeanQbe.T.Examples.Quartz.Rv32im.Cpu
-
-open LeanQbe.T.Examples.Quartz
-open LeanQbe.T.Examples.Quartz.Backend
-open LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
-open LeanQbe.T.Examples.Quartz.Examples.Rv32iAlu
-open LeanQbe.T.Examples.Quartz.Examples.Rv32iCore
-open LeanQbe.T.Examples.Quartz.Rv32im.Isa
-open LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
 
 /-! ## 5. Well-Formedness & Decoder Equivalence Theorems (`<= std3`) -/
 
 theorem rv32imMDecOutTy_wf : rv32imMDecOutTy.wf = true := rfl
 theorem rv32imDecOutTy_wf : rv32imDecOutTy.wf = true := rfl
 
-theorem rv32imMDecFns_wf : QFns.Wf (fun _ _ => rv32imMDecFns) := by
-  quartz_wf
+theorem rv32imMDecFns_wf : QFns.Wf (fun _ _ => rv32imMDecFns) :=
+  QFns.wf_of_roundtrip _ fun _ _ => rfl
 
-theorem rv32imDecodeFns_wf : QFns.Wf (fun _ _ => rv32imDecodeFns) := by
-  quartz_wf
+theorem rv32imDecodeFns_wf : QFns.Wf (fun _ _ => rv32imDecodeFns) :=
+  QFns.wf_of_roundtrip _ fun _ _ => rfl
 
-theorem rv32imCore_wf : rv32imCore.Wf := by
-  refine ⟨?_, QSeqModule.wf_bads_cons (by quartz_wf_core) QSeqModule.wf_bads_nil⟩
-  intro var1 var2 fn1 fn2
-  refine .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ =>
-      rv32imMulDivBody_rel
-        (.get _ (.var (.head _)) (.const _))
-        (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))
-        (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))) fun _ _ =>
-    .retFn _ _ fun _ _ => by quartz_wf_core
+private theorem letFn_closed {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+    {Γf : QFnCtx fn1 fn2} {fa fb a b : QType} (fnH argH : String)
+    (body : ∀ var fn, var fa → QEExpr var fn fb)
+    (hb : ∀ var fn x,
+      (FlatQEExpr.ofPhoas 1 0 (body QLevelVar QLevelFn 0)).toPhoas
+        (var := var) (fn := fn) [⟨fa, x⟩] [] = body var fn x)
+    {c1 : fn1 fa fb → QFns var1 fn1 a b} {c2 : fn2 fa fb → QFns var2 fn2 a b}
+    (hc : ∀ f1 f2, QFnsRel (⟨(fa, fb), (f1, f2)⟩ :: Γf) (c1 f1) (c2 f2)) :
+    QFnsRel Γf (.letFn fnH argH (body var1 fn1) c1) (.letFn fnH argH (body var2 fn2) c2) :=
+  .letFn fnH argH (fun x1 x2 => by
+    rw [← hb var1 fn1 x1, ← hb var2 fn2 x2]
+    exact (FlatQEExpr.toPhoas_rel (.cons .nil) .nil _).mono
+      (fun _ h => h) (fun _ h => nomatch h)) hc
 
-theorem rv32imFwdCore_wf : rv32imFwdCore.Wf := by
-  refine ⟨?_, QSeqModule.wf_bads_cons (by quartz_wf_core) QSeqModule.wf_bads_nil⟩
-  intro var1 var2 fn1 fn2
-  refine .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ =>
-      rv32imMulDivBody_rel
-        (.get _ (.var (.head _)) (.const _))
-        (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))
-        (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))) fun _ _ =>
-    .retFn _ _ fun _ _ => by quartz_wf_core
+private theorem muldiv_letFn_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
+    {Γf : QFnCtx fn1 fn2} {a b : QType}
+    {c1 : fn1 (.pair (.bits 3) (.pair (.bits 32) (.bits 32))) (.bits 32) → QFns var1 fn1 a b}
+    {c2 : fn2 (.pair (.bits 3) (.pair (.bits 32) (.bits 32))) (.bits 32) → QFns var2 fn2 a b}
+    (hc : ∀ f1 f2,
+      QFnsRel (⟨(.pair (.bits 3) (.pair (.bits 32) (.bits 32)), .bits 32), (f1, f2)⟩ :: Γf)
+        (c1 f1) (c2 f2)) :
+    QFnsRel Γf
+      (.letFn "muldiv" "mdi" (fun mdi =>
+        rv32imMulDivBody (quartz| mdi.1) (quartz| mdi.2.1) (quartz| mdi.2.2)) c1)
+      (.letFn "muldiv" "mdi" (fun mdi =>
+        rv32imMulDivBody (quartz| mdi.1) (quartz| mdi.2.1) (quartz| mdi.2.2)) c2) :=
+  .letFn _ _ (fun _ _ => rv32imMulDivBody_rel (.get _ (.var (.head _)) (.const _))
+    (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))
+    (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))) hc
+
+theorem rv32imCore_wf : rv32imCore.Wf :=
+  ⟨fun _ _ _ _ =>
+    letFn_closed _ _ (fun _ _ i => rv32iDecodeBody (quartz| i)) (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ mi => rv32imMDecBody (quartz| mi)) (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ ai => rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
+      (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ b => rv32iBranchBody (quartz| b.1) (quartz| b.2.1) (quartz| b.2.2))
+      (fun _ _ _ => rfl) fun _ _ =>
+    muldiv_letFn_rel fun _ _ =>
+      QFnsRel.of_roundtrip (.cons (.cons (.cons (.cons (.cons .nil)))))
+        (.retFn "rv32im_core_step" "si"
+          fun (si : QLevelVar (.pair rv32iCoreStateTy rv32iCoreInTy)) =>
+          (quartz|
+            let st := si.1; let inp := si.2; let rst := inp.rst; let instr := inp.instr
+            $(rv32imExecStepBody (var := QLevelVar) (fn := QLevelFn) st rst instr
+              (quartz| 0#1) (quartz| 0#5) (quartz| 0#32) 0 1 2 3 4))) rfl rfl,
+    QSeqModule.wf_bads_cons (QFns.wf_of_roundtrip _ fun _ _ => rfl) QSeqModule.wf_bads_nil⟩
+
+theorem rv32imFwdCore_wf : rv32imFwdCore.Wf :=
+  ⟨fun _ _ _ _ =>
+    letFn_closed _ _ (fun _ _ i => rv32iDecodeBody (quartz| i)) (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ mi => rv32imMDecBody (quartz| mi)) (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ ai => rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
+      (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ b => rv32iBranchBody (quartz| b.1) (quartz| b.2.1) (quartz| b.2.2))
+      (fun _ _ _ => rfl) fun _ _ =>
+    muldiv_letFn_rel fun _ _ =>
+      QFnsRel.of_roundtrip (.cons (.cons (.cons (.cons (.cons .nil)))))
+        (.retFn "rv32im_fwd_core_step" "si"
+          fun (si : QLevelVar (.pair rv32iCoreStateTy rv32iFwdInTy)) =>
+          (quartz|
+            let st := si.1; let inp := si.2; let rst := inp.rst; let instr := inp.instr
+            $(rv32imExecStepBody (var := QLevelVar) (fn := QLevelFn) st rst instr
+              (quartz| inp.fwdWe) (quartz| inp.fwdRd) (quartz| inp.fwdData) 0 1 2 3 4))) rfl rfl,
+    QSeqModule.wf_bads_cons (QFns.wf_of_roundtrip _ fun _ _ => rfl) QSeqModule.wf_bads_nil⟩
 
 theorem rv32imMDecWordNetlist_wf : rv32imMDecWordNetlist.checkWf = true :=
   flattenQFns_checkWf (fun _ _ => rv32imMDecFns) rv32imMDecFns_wf
@@ -1102,15 +1093,10 @@ theorem rv32imFwdCoreWordNetlist_wf : rv32imFwdCoreWordNetlist.checkWf = true :=
 theorem rv32imMDecBody_equiv_spec (instr : BitVec 32) :
     rv32imMDecToSpec ((rv32imMDecBody (var := QType.interp) (fn := QType.interpFn)
       (.var instr)).interp) = (isMulDivInstr instr, MulDivOp.ofBv (instrFunct3 instr)) := by
-  have hAndOfBool (x y : Bool) :
-      BitVec.ofBool x &&& BitVec.ofBool y = BitVec.ofBool (x && y) := by
-    cases x <;> cases y <;> rfl
-  dsimp only [rv32imMDecBody, rv32imMDecToSpec, isMulDivInstr,
-    instrOpcode, instrFunct7, instrFunct3,
-    QEExpr.interp, QExpr.interp,
-    QPath.upd, QType.structUpdAt, rv32imMDecOutTy, QType.default, QType.defaultStruct,
-    QUnop.interp, QBinop.interp]
-  rw [hAndOfBool, ofBool_bne_zero]
+  dsimp only [rv32imMDecBody, rv32imMDecToSpec, isMulDivInstr, instrOpcode, instrFunct7,
+    instrFunct3, QEExpr.interp, QExpr.interp, QPath.upd, QType.structUpdAt, rv32imMDecOutTy,
+    QType.default, QType.defaultStruct, QUnop.interp, QBinop.interp]
+  rw [bv1_and_ofBool, ofBool_bne_zero]
 
 theorem rv32imMDecFns_equiv_spec (instr : BitVec 32) :
     rv32imMDecToSpec ((@rv32imMDecFns QType.interp QType.interpFn).interp instr) =
@@ -1120,48 +1106,44 @@ theorem rv32imMDecFns_equiv_spec (instr : BitVec 32) :
 theorem rv32imDecodeFns_equiv_spec (instr : BitVec 32) :
     rv32imDecToSpec ((@rv32imDecodeFns QType.interp QType.interpFn).interp instr) =
       decodeRv32im instr := by
-  have hbase : rv32iDecToSpec ((rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn)
-      (.var instr)).interp) = decodeInstr instr := by
-    simpa [rv32iDecodeFns, QFns.interp] using rv32iDecodeFns_equiv_spec instr
+  have hbase := rv32iDecodeBody_interp_spec instr
   have hm := rv32imMDecBody_equiv_spec instr
   dsimp only [rv32imDecodeFns, rv32imDecodeBody, rv32imDecToSpec, decodeRv32im, QFns.interp,
-    QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt,
+    QEExpr.interp, QExpr.interp, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     rv32imDecOutTy, QType.default, QType.defaultStruct]
   rcases hmd : (rv32imMDecBody (var := QType.interp) (fn := QType.interpFn) (.var instr)).interp
-    with ⟨isM, opBv, u⟩
-  cases u
-  rw [hmd] at hm
-  dsimp only [rv32imMDecToSpec] at hm
+    with ⟨isM, opBv, u⟩; cases u
+  rw [hmd] at hm; dsimp only [rv32imMDecToSpec] at hm; dsimp only [QType.structGetAt]
   have hisM : (isM != 0#1) = isMulDivInstr instr := congrArg Prod.fst hm
   have hop : MulDivOp.ofBv opBv = MulDivOp.ofBv (instrFunct3 instr) := congrArg Prod.snd hm
-  dsimp only [QType.structGetAt]
   simp only [hbase, hisM, hop]
 
 theorem rv32imStrictDecOutTy_wf : rv32imStrictDecOutTy.wf = true := rfl
 theorem rv32imFullStateTy_wf : rv32imFullStateTy.wf = true := rfl
 theorem rv32imFullOutTy_wf : rv32imFullOutTy.wf = true := rfl
 
-theorem rv32imStrictDecodeFns_wf : QFns.Wf (fun _ _ => rv32imStrictDecodeFns) := by
-  intro var1 var2 fn1 fn2
-  refine .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .retFn _ _ fun _ _ => by quartz_wf_core
+theorem rv32imStrictDecodeFns_wf : QFns.Wf (fun _ _ => rv32imStrictDecodeFns) :=
+  QFns.wf_of_roundtrip _ fun _ _ => rfl
 
-theorem rv32imFullCore_wf : rv32imFullCore.Wf := by
-  refine ⟨?_, QSeqModule.wf_bads_cons (by quartz_wf_core) QSeqModule.wf_bads_nil⟩
-  intro var1 var2 fn1 fn2
-  refine .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .letFn _ _ (fun _ _ =>
-      rv32imMulDivBody_rel
-        (.get _ (.var (.head _)) (.const _))
-        (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))
-        (.get _ (.get _ (.var (.head _)) (.const _)) (.const _))) fun _ _ =>
-    .letFn _ _ (fun _ _ => by quartz_wf_core) fun _ _ =>
-    .retFn _ _ fun _ _ => by quartz_wf_core
+theorem rv32imFullCore_wf : rv32imFullCore.Wf :=
+  ⟨fun _ _ _ _ =>
+    letFn_closed _ _ (fun _ _ i => rv32imStrictCtrlBody (quartz| i)) (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ i => rv32imStrictOpsBody (quartz| i)) (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ ai => rv32iAluBody (quartz| ai.1) (quartz| ai.2.1) (quartz| ai.2.2))
+      (fun _ _ _ => rfl) fun _ _ =>
+    letFn_closed _ _ (fun _ _ b => rv32iBranchBody (quartz| b.1) (quartz| b.2.1) (quartz| b.2.2))
+      (fun _ _ _ => rfl) fun _ _ =>
+    muldiv_letFn_rel fun _ _ =>
+    letFn_closed _ _ (fun _ _ ti => rv32imTrapBody ti) (fun _ _ _ => rfl) fun _ _ =>
+      QFnsRel.of_roundtrip (.cons (.cons (.cons (.cons (.cons (.cons .nil))))))
+        (.retFn "rv32im_full_core_step" "si"
+          fun (si : QLevelVar (.pair rv32imFullStateTy rv32imFullInTy)) =>
+          (quartz|
+            let st := si.1; let inp := si.2; let rst := inp.rst
+            let instr := inp.instr; let memRData := inp.memRData
+            $(rv32imFullExecStepBody (var := QLevelVar) (fn := QLevelFn) st rst instr memRData
+              0 1 2 3 4 5))) rfl rfl,
+    QSeqModule.wf_bads_cons (QFns.wf_of_roundtrip _ fun _ _ => rfl) QSeqModule.wf_bads_nil⟩
 
 theorem rv32imStrictDecodeWordNetlist_wf : rv32imStrictDecodeWordNetlist.checkWf = true :=
   flattenQFns_checkWf (fun _ _ => rv32imStrictDecodeFns) rv32imStrictDecodeFns_wf
@@ -1172,24 +1154,17 @@ theorem rv32imFullCoreWordNetlist_wf : rv32imFullCoreWordNetlist.checkWf = true 
 theorem rv32imStrictDecodeFns_equiv_spec (instr : BitVec 32) :
     rv32imStrictDecToSpec ((@rv32imStrictDecodeFns QType.interp QType.interpFn).interp instr) =
       decodeRv32imStrict instr := by
-  have hAnd (x y : Bool) : BitVec.ofBool x &&& BitVec.ofBool y = BitVec.ofBool (x && y) := by
-    cases x <;> cases y <;> rfl
-  have hOr (x y : Bool) : BitVec.ofBool x ||| BitVec.ofBool y = BitVec.ofBool (x || y) := by
-    cases x <;> cases y <;> rfl
-  have hNot (x : Bool) : ~~~BitVec.ofBool x = BitVec.ofBool (!x) := by
-    cases x <;> rfl
   have hIteB (c a b : Bool) :
       (if c = true then BitVec.ofBool a else BitVec.ofBool b) =
-        BitVec.ofBool (if c = true then a else b) := by
-    cases c <;> rfl
+        BitVec.ofBool (if c = true then a else b) := by cases c <;> rfl
   have hAluIte (c : Bool) (x : BitVec 4) :
       AluOp.ofBv (if c = true then x else 0#4) = if c = true then AluOp.ofBv x else .add := by
     cases c <;> rfl
   have hBrIte (c : Bool) (x : BitVec 3) :
       BranchOp.ofBv (if c = true then x else 0#3) = if c = true then BranchOp.ofBv x else .beq := by
     cases c <;> rfl
-  have hNegBeq3 (x y : BitVec 3) : (!(x == y)) = (x != y) := rfl
-  have hNegBeq5 (x y : BitVec 5) : (!(x == y)) = (x != y) := rfl
+  have hNeg3 (x y : BitVec 3) : (!(x == y)) = (x != y) := rfl
+  have hNeg5 (x y : BitVec 5) : (!(x == y)) = (x != y) := rfl
   dsimp only [rv32imStrictDecodeFns, rv32imStrictCtrlBody, rv32imStrictOpsBody,
     rv32imStrictDecToSpec, decodeRv32imStrict, decodeRv32iStrict, isMulDivInstr,
     QFns.interp, instrOpcode, instrRd, instrFunct3, instrRs1, instrRs2, instrFunct7,
@@ -1198,31 +1173,14 @@ theorem rv32imStrictDecodeFns_equiv_spec (instr : BitVec 32) :
     rv32imStrictCtrlTy, rv32imStrictOpsTy, rv32imStrictDecOutTy,
     QType.default, QType.defaultStruct, QUnop.interp, QBinop.interp]
   simp only [show (1#1 : BitVec 1) = BitVec.ofBool true from rfl,
-    hAnd, hOr, hNot, ofBool_bne_zero, hIteB, hAluIte, hBrIte, hNegBeq3, hNegBeq5, BitVec.cast_eq]
+    bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool, ofBool_bne_zero,
+    hIteB, hAluIte, hBrIte, hNeg3, hNeg5, BitVec.cast_eq]
   by_cases hm : (instr.extractLsb' 0 7 == opcOp && instr.extractLsb' 25 7 == funct7MulDiv) = true
-  · have hmParts := Bool.and_eq_true _ _ |>.mp hm
-    have hopc : instr.extractLsb' 0 7 = opcOp := beq_iff_eq.mp hmParts.1
-    have hf7 : instr.extractLsb' 25 7 = funct7MulDiv := beq_iff_eq.mp hmParts.2
-    have hneEcall : (instr == instrEcall) = false := by
-      apply beq_false_of_ne; intro h
-      have := congrArg (fun x => x.extractLsb' 0 7) h; rw [hopc] at this; cases this
-    have hneEbreak : (instr == instrEbreak) = false := by
-      apply beq_false_of_ne; intro h
-      have := congrArg (fun x => x.extractLsb' 0 7) h; rw [hopc] at this; cases this
-    simp only [hopc, hf7, hneEcall, hneEbreak,
-      opcOp, opcOpImm, opcBranch, opcLui, opcAuipc, opcJal, opcJalr, opcLoad, opcStore,
-      opcMiscMem, funct7MulDiv]
-    simp [Bool.and_false, Bool.false_and, Bool.or_false, Bool.or_true]
-  · have hmf : (instr.extractLsb' 0 7 == opcOp && instr.extractLsb' 25 7 == funct7MulDiv) = false :=
-      Bool.eq_false_iff.mpr hm
-    simp only [hmf, Bool.false_eq_true, ↓reduceIte, Bool.or_false]
-    congr 1
-    congr 1 <;>
-      first
-      | rfl
-      | (simp only [Bool.and_assoc, Bool.or_assoc]; rfl)
-      | (by_cases hf3_1 : (instr.extractLsb' 12 3 == 1#3) = true <;>
-         by_cases hf3_5 : (instr.extractLsb' 12 3 == 5#3) = true <;>
-         simp [hf3_1, hf3_5, Bool.and_assoc, Bool.or_assoc])
+  · simp only [hm, ↓reduceIte, Bool.or_true, Bool.not_true, Bool.true_and, Bool.and_assoc,
+      Bool.or_assoc]; rfl
+  · simp only [Bool.eq_false_iff.mpr hm, Bool.false_eq_true, ↓reduceIte, Bool.or_false,
+      Bool.and_assoc, Bool.or_assoc]; rfl
+
+end
 
 end LeanQbe.T.Examples.Quartz.Rv32im.Cpu

@@ -96,20 +96,20 @@ and neither stream's writes clobber the other stream's reads (`dA ⊥ sB` and `d
   soaRangesDisjointU64 dB lenB sA lenA
 
 /-- Full 2-stream non-overlap check (`2` self + `1` cross-pair = `5` checks). -/
-@[expose, inline] public def soaNoOverlap2U64 (d0 s0 l0 d1 s1 l1 : UInt64) : Bool :=
+@[expose] public def soaNoOverlap2U64 (d0 s0 l0 d1 s1 l1 : UInt64) : Bool :=
   soaSelfOkU64 d0 s0 l0 &&
   soaSelfOkU64 d1 s1 l1 &&
   soaPairOkU64 d0 s0 l0 d1 s1 l1
 
 /-- Full 3-stream non-overlap check (`3` self + `3` cross-pairs = `12` checks). -/
-@[expose, inline] public def soaNoOverlap3U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 : UInt64) : Bool :=
+@[expose] public def soaNoOverlap3U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 : UInt64) : Bool :=
   soaNoOverlap2U64 d0 s0 l0 d1 s1 l1 &&
   soaSelfOkU64 d2 s2 l2 &&
   soaPairOkU64 d0 s0 l0 d2 s2 l2 &&
   soaPairOkU64 d1 s1 l1 d2 s2 l2
 
 /-- Full 4-stream non-overlap check (`4` self + `6` cross-pairs = `22` checks). -/
-@[expose, inline] public def soaNoOverlap4U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 d3 s3 l3 : UInt64) :
+@[expose] public def soaNoOverlap4U64 (d0 s0 l0 d1 s1 l1 d2 s2 l2 d3 s3 l3 : UInt64) :
     Bool :=
   soaNoOverlap3U64 d0 s0 l0 d1 s1 l1 d2 s2 l2 &&
   soaSelfOkU64 d3 s3 l3 &&
@@ -272,35 +272,17 @@ public theorem soaDescSlotsOkU_props {hi : ByteArray} {d : MemSoaDesc}
   | none => true
   | some _ => checkDstIdxWrap dstIdx0 nU64 d.idx32
 
-@[expose, inline] public def evalSoaSrcRange (sz i0 nU64 : UInt64) (s : @& SoaStreamDesc)
+@[expose] public def evalSoaSrcRange (sz i0 nU64 : UInt64) (s : @& SoaStreamDesc)
     (hi : @& ByteArray) (hhi : hi.size < USize.size) (hs : SoaStreamSlotOk hi s) :
     Option UInt64 :=
   checkAddrRangeU64 sz s.width i0 nU64 (soaReadBaseHi hi hhi s.src hs.1)
     (soaReadOffHi hi hhi s.src hs.1) s.src.disp s.src.sOff?.isSome s.src.off32
 
-@[expose, inline] public def evalSoaDstRange (sz dstIdx0 nU64 : UInt64) (s : @& SoaStreamDesc)
+@[expose] public def evalSoaDstRange (sz dstIdx0 nU64 : UInt64) (s : @& SoaStreamDesc)
     (hi : @& ByteArray) (hhi : hi.size < USize.size) (hs : SoaStreamSlotOk hi s) :
     Option UInt64 :=
   checkAddrRangeU64 sz s.width dstIdx0 nU64 (soaReadBaseHi hi hhi s.dst hs.2)
     (soaReadOffHi hi hhi s.dst hs.2) s.dst.disp s.dst.sOff?.isSome s.dst.off32
-
-/-- Unboxed CPS range resolver for one `SoaStreamDesc` (`0` `Option` / `Prod` allocations). -/
-@[always_inline] private def withSoaStreamRangeD {α : Type} (sz i0 dstIdx0 nU64 : UInt64)
-    (s : @& SoaStreamDesc) (hi : @& ByteArray) (hhi : hi.size < USize.size)
-    (hs : SoaStreamSlotOk hi s)
-    (onFail : (evalSoaSrcRange sz i0 nU64 s hi hhi hs = none ∨
-      evalSoaDstRange sz dstIdx0 nU64 s hi hhi hs = none) → α)
-    (k : (srcStart dstStart : UInt64) →
-      evalSoaSrcRange sz i0 nU64 s hi hhi hs = some srcStart →
-      evalSoaDstRange sz dstIdx0 nU64 s hi hhi hs = some dstStart → α) : α :=
-  withAddrRangeU64D sz s.width i0 nU64 (soaReadBaseHi hi hhi s.src hs.1)
-    (soaReadOffHi hi hhi s.src hs.1) s.src.disp s.src.sOff?.isSome s.src.off32
-    (fun hN => onFail (Or.inl hN))
-    fun srcStart hSrc =>
-      withAddrRangeU64D sz s.width dstIdx0 nU64 (soaReadBaseHi hi hhi s.dst hs.2)
-        (soaReadOffHi hi hhi s.dst hs.2) s.dst.disp s.dst.sOff?.isSome s.dst.off32
-        (fun hN => onFail (Or.inr hN))
-        fun dstStart hDst => k srcStart dstStart hSrc hDst
 
 /-- Linearly update `sIdx` (and optional `sDstIdx?`) in `hi` at `m_rc == 1`. -/
 @[expose, always_inline] public def soaFinishHi (d : @& MemSoaDesc) (hi : ByteArray)
@@ -317,7 +299,7 @@ public theorem soaDescSlotsOkU_props {hi : ByteArray} {d : MemSoaDesc}
 
 /-- Core flat-frame executor for `MemSoaDesc` once `mem.size < USize.size` and `SoaDescSlotOk`
 have been established (`0` `have`/`let_fun` barriers). -/
-@[expose, inline] public def execMemSoaHiCore (d : @& MemSoaDesc) (hi mem : ByteArray)
+@[expose] public def execMemSoaHiCore (d : @& MemSoaDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) (hs : SoaDescSlotOk hi d) : KernelLinOut Unit :=
   let i0 := Frame.get hi d.sIdx hs.sIdxOk hhi
   let limVal := soaReadLimHi hi hhi d.lim hs.limOk
@@ -401,303 +383,301 @@ via sequential `runMemCpy` (`memcpyLoopCore` at `m_rc == 1`, zero self-`copySlic
     else .fallback hi mem
   else .fallback hi mem
 
-/-- On `.fallback`, `execMemSoaHi` returns `(hi, mem)` unchanged (`0` COW clones). -/
-public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : ByteArray}
-    {hhi : hi.size < USize.size}
-    (h : execMemSoaHi d hi mem hhi = .fallback hi' mem') :
-    hi' = hi ∧ mem' = mem := by
-  have fin : (KernelLinOut.fallback hi mem : KernelLinOut Unit) = .fallback hi' mem' →
-      hi' = hi ∧ mem' = mem :=
-    fun he => by cases he; exact ⟨rfl, rfl⟩
-  dsimp only [execMemSoaHi] at h
-  by_cases hmem : mem.size < USize.size
-  · rw [dite_eq_left_of_eq_true (eq_true hmem)] at h
-    by_cases hsU : soaDescSlotsOkU hi.usize d = true
-    · rw [dite_eq_left_of_eq_true (eq_true hsU)] at h
-      let hs := soaDescSlotsOkU_props hhi hsU
-      change execMemSoaHiCore d hi mem hhi hs = .fallback hi' mem' at h
-      dsimp only [execMemSoaHiCore] at h
-      cases htc : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
-          (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated with
-      | none => rw [htc] at h; exact fin h
-      | some p =>
-        rcases p with ⟨nU64, iEnd⟩; rw [htc] at h; dsimp only at h
-        by_cases hz : (nU64 == 0) = true
-        · rw [ite_eq_left hz] at h; cases h
-        · rw [ite_eq_right hz] at h
-          by_cases hwr : soaDstWrapOk d (soaReadDstIdxHi hi hhi
-              (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk) nU64 = true
-          · rw [ite_eq_left hwr] at h
-            cases hS0 : evalSoaSrcRange mem.usize.toUInt64
-                (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s0 hi hhi hs.s0Ok with
-            | none => rw [hS0] at h; exact fin h
-            | some src0 =>
-              rw [hS0] at h; dsimp only at h
-              cases hD0 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
-                  (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk)
-                  nU64 d.s0 hi hhi hs.s0Ok with
-              | none => rw [hD0] at h; exact fin h
-              | some dst0 =>
-                rw [hD0] at h; dsimp only at h
-                cases hS1 : evalSoaSrcRange mem.usize.toUInt64
-                    (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s1 hi hhi hs.s1Ok with
-                | none => rw [hS1] at h; exact fin h
-                | some src1 =>
-                  rw [hS1] at h; dsimp only at h
-                  cases hD1 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
-                      (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk)
-                      nU64 d.s1 hi hhi hs.s1Ok with
-                  | none => rw [hD1] at h; exact fin h
-                  | some dst1 =>
-                    rw [hD1] at h; dsimp only at h
-                    generalize hs.s2Ok = p2 at h; generalize hs.s3Ok = p3 at h
-                    revert p2 p3 h
-                    generalize hm2 : d.s2? = s2?; generalize hm3 : d.s3? = s3?
-                    cases s2? <;> cases s3? <;> intro p2 p3 h <;> dsimp only at p2 p3 h
-                    · by_cases hno : soaNoOverlap2U64 dst0 src0 (soaByteLenU64 nU64 d.s0.width)
-                          dst1 src1 (soaByteLenU64 nU64 d.s1.width) = true
-                      · rw [ite_eq_left hno] at h; cases h
-                      · rw [ite_eq_right hno] at h; exact fin h
-                    · exact fin h
-                    · rename_i s2
-                      cases hS2 : evalSoaSrcRange mem.usize.toUInt64
-                          (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 s2 hi hhi p2 with
-                      | none => rw [hS2] at h; exact fin h
-                      | some src2 =>
-                        rw [hS2] at h; dsimp only at h
-                        cases hD2 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
-                            (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk)
-                            nU64 s2 hi hhi p2 with
-                        | none => rw [hD2] at h; exact fin h
-                        | some dst2 =>
-                          rw [hD2] at h; dsimp only at h
-                          by_cases hno : soaNoOverlap3U64 dst0 src0 (soaByteLenU64 nU64 d.s0.width)
-                              dst1 src1 (soaByteLenU64 nU64 d.s1.width)
-                              dst2 src2 (soaByteLenU64 nU64 s2.width) = true
-                          · rw [ite_eq_left hno] at h; cases h
-                          · rw [ite_eq_right hno] at h; exact fin h
-                    · rename_i s2 s3
-                      cases hS2 : evalSoaSrcRange mem.usize.toUInt64
-                          (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 s2 hi hhi p2 with
-                      | none => rw [hS2] at h; exact fin h
-                      | some src2 =>
-                        rw [hS2] at h; dsimp only at h
-                        cases hD2 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
-                            (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk)
-                            nU64 s2 hi hhi p2 with
-                        | none => rw [hD2] at h; exact fin h
-                        | some dst2 =>
-                          rw [hD2] at h; dsimp only at h
-                          cases hS3 : evalSoaSrcRange mem.usize.toUInt64
-                              (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 s3 hi hhi p3 with
-                          | none => rw [hS3] at h; exact fin h
-                          | some src3 =>
-                            rw [hS3] at h; dsimp only at h
-                            cases hD3 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
-                                (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk)
-                                nU64 s3 hi hhi p3 with
-                            | none => rw [hD3] at h; exact fin h
-                            | some dst3 =>
-                              rw [hD3] at h; dsimp only at h
-                              by_cases hno : soaNoOverlap4U64 dst0 src0
-                                  (soaByteLenU64 nU64 d.s0.width) dst1 src1
-                                  (soaByteLenU64 nU64 d.s1.width) dst2 src2
-                                  (soaByteLenU64 nU64 s2.width) dst3 src3
-                                  (soaByteLenU64 nU64 s3.width) = true
-                              · rw [ite_eq_left hno] at h; cases h
-                              · rw [ite_eq_right hno] at h; exact fin h
-          · rw [ite_eq_right hwr] at h; exact fin h
-    · rw [dite_eq_right_of_eq_false (eq_false hsU)] at h; exact fin h
-  · rw [dite_eq_right_of_eq_false (eq_false hmem)] at h; exact fin h
+/-- Out-of-line unboxed scalar-argument address-range check (`0` heap alloc): returns
+`0xffffffffffffffff` iff `checkAddrRangeU64` returns `none` (valid addresses satisfy
+`start + n * w ≤ sz < USize.size ≤ 2^64` with `n ≥ 1`, so `0xffffffffffffffff` is unreachable). -/
+@[noinline] private def soaCheckAddrSentinel (sz : UInt64) (w : MemWidth)
+    (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool) : UInt64 :=
+  match checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
+  | none => 0xffffffffffffffff
+  | some a => a
 
-/-- Zero-allocation CPS core for `execMemSoaHiCore`. -/
-@[always_inline] private def execMemSoaCoreCPS {α : Type} (d : @& MemSoaDesc)
-    (hi mem : ByteArray) (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
-    (hs : SoaDescSlotOk hi d)
-    (kOk : (hi' mem' : ByteArray) → execMemSoaHiCore d hi mem hhi hs = .ok () hi' mem' → α)
-    (kFail : (hi' mem' : ByteArray) → execMemSoaHiCore d hi mem hhi hs = .fallback hi' mem' → α) :
-    α :=
-  let i0 := Frame.get hi d.sIdx hs.sIdxOk hhi
-  let limVal := soaReadLimHi hi hhi d.lim hs.limOk
-  withTripCountD i0 limVal d.inclusive d.idx32 d.isRotated
-    (fun hN => kFail hi mem (by
-      unfold execMemSoaHiCore; dsimp only [i0, limVal] at *; rw [hN]))
-    fun nU64 iEnd hT =>
-      if hz : nU64 == 0 then
-        kOk hi mem (by
-          unfold execMemSoaHiCore; dsimp only [i0, limVal] at *
-          rw [hT]; simp only [hz, ↓reduceIte])
-      else
-        let dstIdx0 := soaReadDstIdxHi hi hhi i0 d.sDstIdx? hs.sDstOk
-        if hwr : soaDstWrapOk d dstIdx0 nU64 then
-          let sz : UInt64 := mem.usize.toUInt64
-          have hszEq : sz = mem.size.toUInt64 := mem_usize_toUInt64 hmem
-          withSoaStreamRangeD sz i0 dstIdx0 nU64 d.s0 hi hhi hs.s0Ok
-            (fun hF0 => kFail hi mem (by
-              unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz] at *
-              rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr]
-              rcases hF0 with hN | hN
-              · simp only [hN]
-              · cases evalSoaSrcRange mem.usize.toUInt64
-                    (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s0 hi hhi hs.s0Ok <;>
-                  simp only [hN]))
-            fun src0 dst0 hS0 hD0 =>
-          withSoaStreamRangeD sz i0 dstIdx0 nU64 d.s1 hi hhi hs.s1Ok
-            (fun hF1 => kFail hi mem (by
-              unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz] at *
-              rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0]
-              rcases hF1 with hN | hN
-              · simp only [hN]
-              · cases evalSoaSrcRange mem.usize.toUInt64
-                    (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s1 hi hhi hs.s1Ok <;>
-                  simp only [hN]))
-            fun src1 dst1 hS1 hD1 =>
-              let l0 := soaByteLenU64 nU64 d.s0.width
-              let l1 := soaByteLenU64 nU64 d.s1.width
-              have hfS0 := checkAddrRangeU64_fit hmem (hszEq ▸ hS0)
-              have hfD0 := checkAddrRangeU64_fit hmem (hszEq ▸ hD0)
-              have hfS1 := checkAddrRangeU64_fit hmem (hszEq ▸ hS1)
-              have hfD1 := checkAddrRangeU64_fit hmem (hszEq ▸ hD1)
-              match hm2 : d.s2?, hm3 : d.s3? with
-              | none, none =>
-                if hno : soaNoOverlap2U64 dst0 src0 l0 dst1 src1 l1 then
-                  let m1 := runMemCpyU d.s0.width dst0 src0 nU64 mem hmem hfD0 hfS0
-                  have hm1 : m1.size = mem.size := runMemCpyU_size ..
-                  let m2 := runMemCpyU d.s1.width dst1 src1 nU64 m1
-                    (hm1 ▸ hmem) (hm1 ▸ hfD1) (hm1 ▸ hfS1)
-                  kOk (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64) m2 (by
-                    unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz, l0, l1] at *
-                    rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                    generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                    revert p2 p3; rw [hm2, hm3]; intro _ _
-                    simp only [hno, ↓reduceIte]
-                    dsimp only [m2, m1]; rw [runMemCpyU_eq, runMemCpyU_eq])
-                else kFail hi mem (by
-                  unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz, l0, l1] at *
-                  rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                  generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                  revert p2 p3; rw [hm2, hm3]; intro _ _
-                  simp only [hno, Bool.false_eq_true, ↓reduceIte])
-              | some s2, none =>
-                have hs2 : SoaStreamSlotOk hi s2 := by
-                  have h := hs.s2Ok; simp only [hm2] at h; exact h
-                withSoaStreamRangeD sz i0 dstIdx0 nU64 s2 hi hhi hs2
-                  (fun hF2 => kFail hi mem (by
-                    unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz] at *
-                    rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                    generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                    revert p2 p3; rw [hm2, hm3]; intro p2 _; dsimp only at p2 ⊢
-                    rcases hF2 with hN | hN
-                    · simp only [hN]
-                    · cases evalSoaSrcRange mem.usize.toUInt64
-                          (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 s2 hi hhi p2 <;>
-                        simp only [hN]))
-                  fun src2 dst2 hS2 hD2 =>
-                    let l2 := soaByteLenU64 nU64 s2.width
-                    have hfS2 := checkAddrRangeU64_fit hmem (hszEq ▸ hS2)
-                    have hfD2 := checkAddrRangeU64_fit hmem (hszEq ▸ hD2)
-                    if hno : soaNoOverlap3U64 dst0 src0 l0 dst1 src1 l1 dst2 src2 l2 then
-                      let m1 := runMemCpyU d.s0.width dst0 src0 nU64 mem hmem hfD0 hfS0
-                      have hm1 : m1.size = mem.size := runMemCpyU_size ..
-                      let m2 := runMemCpyU d.s1.width dst1 src1 nU64 m1
-                        (hm1 ▸ hmem) (hm1 ▸ hfD1) (hm1 ▸ hfS1)
-                      have hm2Sz : m2.size = mem.size := (runMemCpyU_size ..).trans hm1
-                      let m3 := runMemCpyU s2.width dst2 src2 nU64 m2
-                        (hm2Sz ▸ hmem) (hm2Sz ▸ hfD2) (hm2Sz ▸ hfS2)
-                      kOk (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64) m3 (by
-                        unfold execMemSoaHiCore
-                        dsimp only [i0, limVal, dstIdx0, sz, l0, l1, l2] at *
-                        rw [hT]
-                        simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                        generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                        revert p2 p3; rw [hm2, hm3]; intro p2 _; dsimp only at p2
-                        simp only [hS2, hD2, hno, ↓reduceIte]
-                        dsimp only [m3, m2, m1]
-                        rw [runMemCpyU_eq, runMemCpyU_eq, runMemCpyU_eq])
-                    else kFail hi mem (by
-                      unfold execMemSoaHiCore
-                      dsimp only [i0, limVal, dstIdx0, sz, l0, l1, l2] at *
-                      rw [hT]
-                      simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                      generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                      revert p2 p3; rw [hm2, hm3]; intro p2 _; dsimp only at p2
-                      simp only [hS2, hD2, hno, Bool.false_eq_true, ↓reduceIte])
-              | some s2, some s3 =>
-                have hs2 : SoaStreamSlotOk hi s2 := by
-                  have h := hs.s2Ok; simp only [hm2] at h; exact h
-                have hs3 : SoaStreamSlotOk hi s3 := by
-                  have h := hs.s3Ok; simp only [hm3] at h; exact h
-                withSoaStreamRangeD sz i0 dstIdx0 nU64 s2 hi hhi hs2
-                  (fun hF2 => kFail hi mem (by
-                    unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz] at *
-                    rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                    generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                    revert p2 p3; rw [hm2, hm3]; intro p2 _; dsimp only at p2 ⊢
-                    rcases hF2 with hN | hN
-                    · simp only [hN]
-                    · cases evalSoaSrcRange mem.usize.toUInt64
-                          (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 s2 hi hhi p2 <;>
-                        simp only [hN]))
-                  fun src2 dst2 hS2 hD2 =>
-                withSoaStreamRangeD sz i0 dstIdx0 nU64 s3 hi hhi hs3
-                  (fun hF3 => kFail hi mem (by
-                    unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz] at *
-                    rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                    generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                    revert p2 p3; rw [hm2, hm3]; intro p2 p3; dsimp only at p2 p3
-                    simp only [hS2, hD2]
-                    rcases hF3 with hN | hN
-                    · simp only [hN]
-                    · cases evalSoaSrcRange mem.usize.toUInt64
-                          (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 s3 hi hhi p3 <;>
-                        simp only [hN]))
-                  fun src3 dst3 hS3 hD3 =>
-                    let l2 := soaByteLenU64 nU64 s2.width
-                    let l3 := soaByteLenU64 nU64 s3.width
-                    have hfS2 := checkAddrRangeU64_fit hmem (hszEq ▸ hS2)
-                    have hfD2 := checkAddrRangeU64_fit hmem (hszEq ▸ hD2)
-                    have hfS3 := checkAddrRangeU64_fit hmem (hszEq ▸ hS3)
-                    have hfD3 := checkAddrRangeU64_fit hmem (hszEq ▸ hD3)
-                    if hno : soaNoOverlap4U64 dst0 src0 l0 dst1 src1 l1
-                        dst2 src2 l2 dst3 src3 l3 then
-                      let m1 := runMemCpyU d.s0.width dst0 src0 nU64 mem hmem hfD0 hfS0
-                      have hm1 : m1.size = mem.size := runMemCpyU_size ..
-                      let m2 := runMemCpyU d.s1.width dst1 src1 nU64 m1
-                        (hm1 ▸ hmem) (hm1 ▸ hfD1) (hm1 ▸ hfS1)
-                      have hm2Sz : m2.size = mem.size := (runMemCpyU_size ..).trans hm1
-                      let m3 := runMemCpyU s2.width dst2 src2 nU64 m2
-                        (hm2Sz ▸ hmem) (hm2Sz ▸ hfD2) (hm2Sz ▸ hfS2)
-                      have hm3Sz : m3.size = mem.size := (runMemCpyU_size ..).trans hm2Sz
-                      let m4 := runMemCpyU s3.width dst3 src3 nU64 m3
-                        (hm3Sz ▸ hmem) (hm3Sz ▸ hfD3) (hm3Sz ▸ hfS3)
-                      kOk (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64) m4 (by
-                        unfold execMemSoaHiCore
-                        dsimp only [i0, limVal, dstIdx0, sz, l0, l1, l2, l3] at *
-                        rw [hT]
-                        simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                        generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                        revert p2 p3; rw [hm2, hm3]; intro p2 p3; dsimp only at p2 p3
-                        simp only [hS2, hD2, hS3, hD3, hno, ↓reduceIte]
-                        dsimp only [m4, m3, m2, m1]
-                        rw [runMemCpyU_eq, runMemCpyU_eq, runMemCpyU_eq,
-                          runMemCpyU_eq])
-                    else kFail hi mem (by
-                      unfold execMemSoaHiCore
-                      dsimp only [i0, limVal, dstIdx0, sz, l0, l1, l2, l3] at *
-                      rw [hT]
-                      simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                      generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                      revert p2 p3; rw [hm2, hm3]; intro p2 p3; dsimp only at p2 p3
-                      simp only [hS2, hD2, hS3, hD3, hno, Bool.false_eq_true, ↓reduceIte])
-              | none, some _ =>
-                kFail hi mem (by
-                  unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0, sz] at *
-                  rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
-                  generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
-                  revert p2 p3; rw [hm2, hm3]; intro _ _; rfl)
-        else kFail hi mem (by
-          unfold execMemSoaHiCore; dsimp only [i0, limVal, dstIdx0] at *
-          rw [hT]; simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr])
+private theorem soaCheckAddrSentinel_none {sz : UInt64} {w : MemWidth}
+    {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool}
+    {memSize : Nat} (hsz : memSize < USize.size) (hszEq : sz = memSize.toUInt64)
+    (hn : ¬ (nU64 == 0) = true)
+    (h : (soaCheckAddrSentinel sz w idx0 nU64 base off disp hasOff off32 ==
+      0xffffffffffffffff) = true) :
+    checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none := by
+  have h := beq_iff_eq.mp h; unfold soaCheckAddrSentinel at h
+  cases hc : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
+  | none => rfl
+  | some a =>
+    rw [hc] at h; dsimp only at h; subst h
+    have hfit := checkAddrRangeU64_fit hsz (hszEq ▸ hc)
+    have hnPos : 0 < nU64.toNat := Nat.pos_of_ne_zero fun hz => hn (beq_iff_eq.mpr
+      (UInt64.toNat.inj hz))
+    have hwPos : 1 ≤ w.bytes := by cases w <;> decide
+    have hmul : 1 ≤ nU64.toNat * w.bytes := Nat.mul_le_mul hnPos hwPos
+    have hlt64 : memSize < 2 ^ 64 := Nat.lt_of_lt_of_le hsz USize.size_le
+    have hff : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := by decide
+    omega
+
+private theorem soaCheckAddrSentinel_some {sz : UInt64} {w : MemWidth}
+    {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool}
+    (h : ¬ (soaCheckAddrSentinel sz w idx0 nU64 base off disp hasOff off32 ==
+      0xffffffffffffffff) = true) :
+    checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 =
+      some (soaCheckAddrSentinel sz w idx0 nU64 base off disp hasOff off32) := by
+  unfold soaCheckAddrSentinel at h ⊢
+  cases hc : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 with
+  | none => rw [hc] at h; exact absurd rfl h
+  | some a => rfl
+
+/-- Out-of-line unboxed scalar-argument copy step (`0` heap alloc, `m_rc == 1`, prevents 9× loop
+inlining bloat in `execMemSoaHiCPS`). -/
+@[noinline] private def soaCopyStep (w : MemWidth) (dstStart srcStart n : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hfitD : dstStart.toNat + n.toNat * w.bytes ≤ mem.size)
+    (hfitS : srcStart.toNat + n.toNat * w.bytes ≤ mem.size) : ByteArray :=
+  runMemCpyU w dstStart srcStart n mem hsz hfitD hfitS
+
+private theorem soaCopyStep_size {w dstStart srcStart n mem hsz hfitD hfitS} :
+    (soaCopyStep w dstStart srcStart n mem hsz hfitD hfitS).size = mem.size := runMemCpyU_size ..
+private theorem soaCopyStep_eq {w dstStart srcStart n mem hsz hfitD hfitS} :
+    soaCopyStep w dstStart srcStart n mem hsz hfitD hfitS =
+      runMemCpy w dstStart srcStart n.toNat mem := runMemCpyU_eq ..
+
+@[inline] private def soaCopy2 (wa wb : MemWidth) (d0 s0 d1 s1 n : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size)
+    (hfD0 : d0.toNat + n.toNat * wa.bytes ≤ mem.size)
+    (hfS0 : s0.toNat + n.toNat * wa.bytes ≤ mem.size)
+    (hfD1 : d1.toNat + n.toNat * wb.bytes ≤ mem.size)
+    (hfS1 : s1.toNat + n.toNat * wb.bytes ≤ mem.size) : ByteArray :=
+  let m1 := soaCopyStep wa d0 s0 n mem hsz hfD0 hfS0
+  have h1 : m1.size = mem.size := soaCopyStep_size
+  soaCopyStep wb d1 s1 n m1 (h1 ▸ hsz) (h1 ▸ hfD1) (h1 ▸ hfS1)
+
+private theorem soaCopy2_size {wa wb d0 s0 d1 s1 n mem hsz hfD0 hfS0 hfD1 hfS1} :
+    (soaCopy2 wa wb d0 s0 d1 s1 n mem hsz hfD0 hfS0 hfD1 hfS1).size = mem.size :=
+  soaCopyStep_size.trans soaCopyStep_size
+private theorem soaCopy2_eq {wa wb d0 s0 d1 s1 n mem hsz hfD0 hfS0 hfD1 hfS1} :
+    soaCopy2 wa wb d0 s0 d1 s1 n mem hsz hfD0 hfS0 hfD1 hfS1 =
+      runMemCpy wb d1 s1 n.toNat (runMemCpy wa d0 s0 n.toNat mem) := by
+  dsimp only [soaCopy2]; rw [soaCopyStep_eq, soaCopyStep_eq]
+
+@[inline] private def soaSrcSent (sz i0 nU64 : UInt64) (s : @& SoaStreamDesc)
+    (hi : @& ByteArray) (hhi : hi.size < USize.size) (hs : SoaStreamSlotOk hi s) : UInt64 :=
+  soaCheckAddrSentinel sz s.width i0 nU64 (soaReadBaseHi hi hhi s.src hs.1)
+    (soaReadOffHi hi hhi s.src hs.1) s.src.disp s.src.sOff?.isSome s.src.off32
+
+@[inline] private def soaDstSent (sz dstIdx0 nU64 : UInt64) (s : @& SoaStreamDesc)
+    (hi : @& ByteArray) (hhi : hi.size < USize.size) (hs : SoaStreamSlotOk hi s) : UInt64 :=
+  soaCheckAddrSentinel sz s.width dstIdx0 nU64 (soaReadBaseHi hi hhi s.dst hs.2)
+    (soaReadOffHi hi hhi s.dst hs.2) s.dst.disp s.dst.sOff?.isSome s.dst.off32
+
+section SoaCoreHelpers
+variable {d : MemSoaDesc} {hi mem : ByteArray} {hhi : hi.size < USize.size}
+  {hs : SoaDescSlotOk hi d}
+
+private theorem soaHi_of_core (hmem : mem.size < USize.size)
+    (hsU : soaDescSlotsOkU hi.usize d = true) {out : KernelLinOut Unit}
+    (h : execMemSoaHiCore d hi mem hhi (soaDescSlotsOkU_props hhi hsU) = out) :
+    execMemSoaHi d hi mem hhi = out := by
+  unfold execMemSoaHi; rw [dite_eq_left hmem, dite_eq_left hsU]; exact h
+
+private theorem soaCore_eq_fb_trip
+    (hN : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated = none) :
+    execMemSoaHiCore d hi mem hhi hs = .fallback hi mem := by
+  unfold execMemSoaHiCore; dsimp only; rw [hN]
+
+private theorem soaCore_eq_ok0 {nU64 iEnd : UInt64}
+    (hT : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated = some (nU64, iEnd))
+    (hz : (nU64 == 0) = true) : execMemSoaHiCore d hi mem hhi hs = .ok () hi mem := by
+  unfold execMemSoaHiCore; dsimp only; rw [hT]; dsimp only; rw [ite_eq_left hz]
+
+private theorem soaCore_eq_fb_wrap {nU64 iEnd : UInt64}
+    (hT : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated = some (nU64, iEnd))
+    (hz : ¬ (nU64 == 0) = true)
+    (hwr : ¬ soaDstWrapOk d (soaReadDstIdxHi hi hhi (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      d.sDstIdx? hs.sDstOk) nU64 = true) : execMemSoaHiCore d hi mem hhi hs = .fallback hi mem := by
+  unfold execMemSoaHiCore; dsimp only; rw [hT]; dsimp only; rw [ite_eq_right hz, ite_eq_right hwr]
+
+private theorem soaCore_eq_fb_s0 {nU64 iEnd : UInt64}
+    (hT : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated = some (nU64, iEnd))
+    (hz : ¬ (nU64 == 0) = true)
+    (hwr : soaDstWrapOk d (soaReadDstIdxHi hi hhi (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      d.sDstIdx? hs.sDstOk) nU64 = true)
+    (hF : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s0 hi hhi
+        hs.s0Ok = none ∨
+      evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
+        (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk) nU64 d.s0 hi hhi hs.s0Ok = none) :
+    execMemSoaHiCore d hi mem hhi hs = .fallback hi mem := by
+  unfold execMemSoaHiCore; dsimp only; rw [hT]; dsimp only; rw [ite_eq_right hz, ite_eq_left hwr]
+  rcases hF with h | h
+  · rw [h]
+  · cases evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s0 hi hhi
+      hs.s0Ok <;> simp only [h]
+
+private theorem soaCore_eq_fb_s1 {nU64 iEnd src0 dst0 : UInt64}
+    (hT : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated = some (nU64, iEnd))
+    (hz : ¬ (nU64 == 0) = true)
+    (hwr : soaDstWrapOk d (soaReadDstIdxHi hi hhi (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      d.sDstIdx? hs.sDstOk) nU64 = true)
+    (hS0 : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s0 hi hhi
+      hs.s0Ok = some src0)
+    (hD0 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
+      (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk) nU64 d.s0 hi hhi hs.s0Ok =
+      some dst0)
+    (hF : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s1 hi hhi
+        hs.s1Ok = none ∨
+      evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
+        (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk) nU64 d.s1 hi hhi hs.s1Ok = none) :
+    execMemSoaHiCore d hi mem hhi hs = .fallback hi mem := by
+  unfold execMemSoaHiCore; dsimp only; rw [hT]; dsimp only
+  rw [ite_eq_right hz, ite_eq_left hwr, hS0]; dsimp only; rw [hD0]; dsimp only
+  rcases hF with h | h
+  · rw [h]
+  · cases evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s1 hi hhi
+      hs.s1Ok <;> simp only [h]
+
+private def soaCoreRest (d : MemSoaDesc) (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (hs : SoaDescSlotOk hi d) (i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 : UInt64) :
+    KernelLinOut Unit :=
+  let sz := mem.usize.toUInt64
+  let l0 := soaByteLenU64 nU64 d.s0.width; let l1 := soaByteLenU64 nU64 d.s1.width
+  let n := nU64.toNat
+  match d.s2?, d.s3?, hs.s2Ok, hs.s3Ok with
+  | none, none, _, _ =>
+    if soaNoOverlap2U64 dst0 src0 l0 dst1 src1 l1 then
+      .ok () (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64)
+        (runMemCpy d.s1.width dst1 src1 n (runMemCpy d.s0.width dst0 src0 n mem))
+    else .fallback hi mem
+  | some s2, none, hs2, _ =>
+    match evalSoaSrcRange sz i0 nU64 s2 hi hhi hs2 with
+    | none => .fallback hi mem
+    | some src2 => match evalSoaDstRange sz dstIdx0 nU64 s2 hi hhi hs2 with
+      | none => .fallback hi mem
+      | some dst2 =>
+        if soaNoOverlap3U64 dst0 src0 l0 dst1 src1 l1 dst2 src2 (soaByteLenU64 nU64 s2.width) then
+          .ok () (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64)
+            (runMemCpy s2.width dst2 src2 n
+              (runMemCpy d.s1.width dst1 src1 n (runMemCpy d.s0.width dst0 src0 n mem)))
+        else .fallback hi mem
+  | some s2, some s3, hs2, hs3 =>
+    match evalSoaSrcRange sz i0 nU64 s2 hi hhi hs2 with
+    | none => .fallback hi mem
+    | some src2 => match evalSoaDstRange sz dstIdx0 nU64 s2 hi hhi hs2 with
+      | none => .fallback hi mem
+      | some dst2 => match evalSoaSrcRange sz i0 nU64 s3 hi hhi hs3 with
+        | none => .fallback hi mem
+        | some src3 => match evalSoaDstRange sz dstIdx0 nU64 s3 hi hhi hs3 with
+          | none => .fallback hi mem
+          | some dst3 =>
+            if soaNoOverlap4U64 dst0 src0 l0 dst1 src1 l1 dst2 src2 (soaByteLenU64 nU64 s2.width)
+                dst3 src3 (soaByteLenU64 nU64 s3.width) then
+              .ok () (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64)
+                (runMemCpy s3.width dst3 src3 n (runMemCpy s2.width dst2 src2 n
+                  (runMemCpy d.s1.width dst1 src1 n (runMemCpy d.s0.width dst0 src0 n mem))))
+            else .fallback hi mem
+  | none, some _, _, _ => .fallback hi mem
+
+private theorem soaCore_after01 {nU64 iEnd src0 dst0 src1 dst1 : UInt64}
+    (hT : computeTripCount? (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      (soaReadLimHi hi hhi d.lim hs.limOk) d.inclusive d.idx32 d.isRotated = some (nU64, iEnd))
+    (hz : ¬ (nU64 == 0) = true)
+    (hwr : soaDstWrapOk d (soaReadDstIdxHi hi hhi (Frame.get hi d.sIdx hs.sIdxOk hhi)
+      d.sDstIdx? hs.sDstOk) nU64 = true)
+    (hS0 : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s0 hi hhi
+      hs.s0Ok = some src0)
+    (hD0 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
+      (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk) nU64 d.s0 hi hhi hs.s0Ok =
+      some dst0)
+    (hS1 : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi d.sIdx hs.sIdxOk hhi) nU64 d.s1 hi hhi
+      hs.s1Ok = some src1)
+    (hD1 : evalSoaDstRange mem.usize.toUInt64 (soaReadDstIdxHi hi hhi
+      (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk) nU64 d.s1 hi hhi hs.s1Ok =
+      some dst1) :
+    execMemSoaHiCore d hi mem hhi hs =
+      soaCoreRest d hi mem hhi hs (Frame.get hi d.sIdx hs.sIdxOk hhi)
+        (soaReadDstIdxHi hi hhi (Frame.get hi d.sIdx hs.sIdxOk hhi) d.sDstIdx? hs.sDstOk)
+        nU64 iEnd src0 dst0 src1 dst1 := by
+  unfold execMemSoaHiCore soaCoreRest; dsimp only; rw [hT]
+  simp only [hz, Bool.false_eq_true, ↓reduceIte, hwr, hS0, hD0, hS1, hD1]
+
+variable {i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 : UInt64}
+
+private theorem soaRest_2 (hm2 : d.s2? = none) (hm3 : d.s3? = none) :
+    soaCoreRest d hi mem hhi hs i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 =
+      if soaNoOverlap2U64 dst0 src0 (soaByteLenU64 nU64 d.s0.width)
+          dst1 src1 (soaByteLenU64 nU64 d.s1.width) then
+        .ok () (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64)
+          (runMemCpy d.s1.width dst1 src1 nU64.toNat
+            (runMemCpy d.s0.width dst0 src0 nU64.toNat mem))
+      else .fallback hi mem := by
+  unfold soaCoreRest; generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
+  revert p2 p3; rw [hm2, hm3]; intro _ _; rfl
+
+private theorem soaRest_bad {s3 : SoaStreamDesc} (hm2 : d.s2? = none) (hm3 : d.s3? = some s3) :
+    soaCoreRest d hi mem hhi hs i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 = .fallback hi mem := by
+  unfold soaCoreRest; generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
+  revert p2 p3; rw [hm2, hm3]; intro _ _; rfl
+
+private theorem soaRest_fb_s2 {s2 : SoaStreamDesc} (hm2 : d.s2? = some s2)
+    (hs2 : SoaStreamSlotOk hi s2)
+    (hF : evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s2 hi hhi hs2 = none ∨
+      evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s2 hi hhi hs2 = none) :
+    soaCoreRest d hi mem hhi hs i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 = .fallback hi mem := by
+  unfold soaCoreRest; generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
+  revert p2 p3; rw [hm2]; cases d.s3? <;> (
+    intro p2 _; dsimp only at p2 ⊢
+    rcases hF with h | h; · rw [h]
+    · cases evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s2 hi hhi p2 <;> simp only [h])
+
+private theorem soaRest_3 {src2 dst2 : UInt64} {s2 : SoaStreamDesc} (hm2 : d.s2? = some s2)
+    (hm3 : d.s3? = none) {hs2 : SoaStreamSlotOk hi s2}
+    (hS2 : evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s2 hi hhi hs2 = some src2)
+    (hD2 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s2 hi hhi hs2 = some dst2) :
+    soaCoreRest d hi mem hhi hs i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 =
+      if soaNoOverlap3U64 dst0 src0 (soaByteLenU64 nU64 d.s0.width)
+          dst1 src1 (soaByteLenU64 nU64 d.s1.width) dst2 src2 (soaByteLenU64 nU64 s2.width) then
+        .ok () (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64)
+          (runMemCpy s2.width dst2 src2 nU64.toNat
+            (runMemCpy d.s1.width dst1 src1 nU64.toNat
+              (runMemCpy d.s0.width dst0 src0 nU64.toNat mem)))
+      else .fallback hi mem := by
+  unfold soaCoreRest; generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
+  revert p2 p3; rw [hm2, hm3]; intro p2 _; dsimp only at p2 ⊢; rw [hS2]; dsimp only; rw [hD2]
+
+private theorem soaRest_fb_s3 {src2 dst2 : UInt64} {s2 s3 : SoaStreamDesc} (hm2 : d.s2? = some s2)
+    (hm3 : d.s3? = some s3) {hs2 : SoaStreamSlotOk hi s2} (hs3 : SoaStreamSlotOk hi s3)
+    (hS2 : evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s2 hi hhi hs2 = some src2)
+    (hD2 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s2 hi hhi hs2 = some dst2)
+    (hF : evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s3 hi hhi hs3 = none ∨
+      evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s3 hi hhi hs3 = none) :
+    soaCoreRest d hi mem hhi hs i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 = .fallback hi mem := by
+  unfold soaCoreRest; generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
+  revert p2 p3; rw [hm2, hm3]; intro p2 p3; dsimp only at p2 p3 ⊢
+  rw [hS2]; dsimp only; rw [hD2]; dsimp only
+  rcases hF with h | h; · rw [h]
+  · cases evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s3 hi hhi p3 <;> simp only [h]
+
+private theorem soaRest_4 {src2 dst2 src3 dst3 : UInt64} {s2 s3 : SoaStreamDesc}
+    (hm2 : d.s2? = some s2) (hm3 : d.s3? = some s3)
+    {hs2 : SoaStreamSlotOk hi s2} {hs3 : SoaStreamSlotOk hi s3}
+    (hS2 : evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s2 hi hhi hs2 = some src2)
+    (hD2 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s2 hi hhi hs2 = some dst2)
+    (hS3 : evalSoaSrcRange mem.usize.toUInt64 i0 nU64 s3 hi hhi hs3 = some src3)
+    (hD3 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s3 hi hhi hs3 = some dst3) :
+    soaCoreRest d hi mem hhi hs i0 dstIdx0 nU64 iEnd src0 dst0 src1 dst1 =
+      if soaNoOverlap4U64 dst0 src0 (soaByteLenU64 nU64 d.s0.width)
+          dst1 src1 (soaByteLenU64 nU64 d.s1.width) dst2 src2 (soaByteLenU64 nU64 s2.width)
+          dst3 src3 (soaByteLenU64 nU64 s3.width) then
+        .ok () (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64)
+          (runMemCpy s3.width dst3 src3 nU64.toNat (runMemCpy s2.width dst2 src2 nU64.toNat
+            (runMemCpy d.s1.width dst1 src1 nU64.toNat
+              (runMemCpy d.s0.width dst0 src0 nU64.toNat mem))))
+      else .fallback hi mem := by
+  unfold soaCoreRest; generalize hs.s2Ok = p2; generalize hs.s3Ok = p3
+  revert p2 p3; rw [hm2, hm3]; intro p2 p3; dsimp only at p2 p3 ⊢
+  rw [hS2]; dsimp only; rw [hD2]; dsimp only; rw [hS3]; dsimp only; rw [hD3]
+
+end SoaCoreHelpers
 
 /-- Zero-allocation CPS flat-`ByteArray` executor for `MemSoaDesc`: identical semantics to
 `execMemSoaHi` with `0` `Option`/`Prod`/`KernelLinOut` heap allocations (`0 inc / 0 dec`). -/
@@ -708,82 +688,162 @@ public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : Byte
     α :=
   if hmem : mem.size < USize.size then
     if hsU : soaDescSlotsOkU hi.usize d then
-      execMemSoaCoreCPS d hi mem hhi hmem (soaDescSlotsOkU_props hhi hsU)
-        (fun hi' mem' h => kOk hi' mem' (by
-          unfold execMemSoaHi; simp only [hmem, hsU, ↓reduceDIte]; exact h))
-        (fun hi' mem' h => kFail hi' mem' (by
-          unfold execMemSoaHi; simp only [hmem, hsU, ↓reduceDIte]; exact h))
-    else kFail hi mem (by
-      unfold execMemSoaHi; simp only [hmem, hsU, Bool.false_eq_true, ↓reduceDIte])
-  else kFail hi mem (by unfold execMemSoaHi; simp only [hmem, ↓reduceDIte])
+      let hs := soaDescSlotsOkU_props hhi hsU
+      let i0 := Frame.get hi d.sIdx hs.sIdxOk hhi
+      let limVal := soaReadLimHi hi hhi d.lim hs.limOk
+      withTripCountD i0 limVal d.inclusive d.idx32 d.isRotated
+        (fun hN => kFail hi mem (soaHi_of_core hmem hsU (soaCore_eq_fb_trip hN)))
+        fun nU64 iEnd hT =>
+          if hz : nU64 == 0 then
+            kOk hi mem (soaHi_of_core hmem hsU (soaCore_eq_ok0 hT hz))
+          else
+            let dstIdx0 := soaReadDstIdxHi hi hhi i0 d.sDstIdx? hs.sDstOk
+            if hwr : soaDstWrapOk d dstIdx0 nU64 then
+              let sz : UInt64 := mem.usize.toUInt64
+              have hszEq : sz = mem.size.toUInt64 := mem_usize_toUInt64 hmem
+              let src0 := soaSrcSent sz i0 nU64 d.s0 hi hhi hs.s0Ok
+              if hS0F : src0 == 0xffffffffffffffff then
+                kFail hi mem (soaHi_of_core hmem hsU (soaCore_eq_fb_s0 hT hz hwr
+                  (Or.inl (soaCheckAddrSentinel_none hmem hszEq hz hS0F))))
+              else
+                let dst0 := soaDstSent sz dstIdx0 nU64 d.s0 hi hhi hs.s0Ok
+                if hD0F : dst0 == 0xffffffffffffffff then
+                  kFail hi mem (soaHi_of_core hmem hsU (soaCore_eq_fb_s0 hT hz hwr
+                    (Or.inr (soaCheckAddrSentinel_none hmem hszEq hz hD0F))))
+                else
+                  have hS0 : evalSoaSrcRange sz i0 nU64 d.s0 hi hhi hs.s0Ok = some src0 :=
+                    soaCheckAddrSentinel_some hS0F
+                  have hD0 : evalSoaDstRange sz dstIdx0 nU64 d.s0 hi hhi hs.s0Ok = some dst0 :=
+                    soaCheckAddrSentinel_some hD0F
+                  let src1 := soaSrcSent sz i0 nU64 d.s1 hi hhi hs.s1Ok
+                  if hS1F : src1 == 0xffffffffffffffff then
+                    kFail hi mem (soaHi_of_core hmem hsU (soaCore_eq_fb_s1 hT hz hwr hS0 hD0
+                      (Or.inl (soaCheckAddrSentinel_none hmem hszEq hz hS1F))))
+                  else
+                    let dst1 := soaDstSent sz dstIdx0 nU64 d.s1 hi hhi hs.s1Ok
+                    if hD1F : dst1 == 0xffffffffffffffff then
+                      kFail hi mem (soaHi_of_core hmem hsU (soaCore_eq_fb_s1 hT hz hwr hS0 hD0
+                        (Or.inr (soaCheckAddrSentinel_none hmem hszEq hz hD1F))))
+                    else
+                      have hS1 : evalSoaSrcRange sz i0 nU64 d.s1 hi hhi hs.s1Ok = some src1 :=
+                        soaCheckAddrSentinel_some hS1F
+                      have hD1 : evalSoaDstRange sz dstIdx0 nU64 d.s1 hi hhi hs.s1Ok = some dst1 :=
+                        soaCheckAddrSentinel_some hD1F
+                      let l0 := soaByteLenU64 nU64 d.s0.width
+                      let l1 := soaByteLenU64 nU64 d.s1.width
+                      have hfS0 := checkAddrRangeU64_fit hmem (hszEq ▸ hS0)
+                      have hfD0 := checkAddrRangeU64_fit hmem (hszEq ▸ hD0)
+                      have hfS1 := checkAddrRangeU64_fit hmem (hszEq ▸ hS1)
+                      have hfD1 := checkAddrRangeU64_fit hmem (hszEq ▸ hD1)
+                      have h01 := soaCore_after01 hT hz hwr hS0 hD0 hS1 hD1
+                      match hm2 : d.s2? with
+                      | none =>
+                        match hm3 : d.s3? with
+                        | none =>
+                          have hC := h01.trans (soaRest_2 hm2 hm3)
+                          if hno : soaNoOverlap2U64 dst0 src0 l0 dst1 src1 l1 then
+                            let m2 := soaCopy2 d.s0.width d.s1.width dst0 src0 dst1 src1 nU64 mem
+                              hmem hfD0 hfS0 hfD1 hfS1
+                            kOk (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64) m2
+                              (soaHi_of_core hmem hsU (by
+                                rw [hC, ite_eq_left hno]; dsimp only [m2]; rw [soaCopy2_eq]))
+                          else kFail hi mem (soaHi_of_core hmem hsU (hC.trans (ite_eq_right hno)))
+                        | some _ =>
+                          kFail hi mem (soaHi_of_core hmem hsU (h01.trans (soaRest_bad hm2 hm3)))
+                      | some s2 =>
+                        have hs2 : SoaStreamSlotOk hi s2 := by
+                          have h := hs.s2Ok; rw [hm2] at h; exact h
+                        let src2 := soaSrcSent sz i0 nU64 s2 hi hhi hs2
+                        if hS2F : src2 == 0xffffffffffffffff then
+                          kFail hi mem (soaHi_of_core hmem hsU (h01.trans (soaRest_fb_s2 hm2 hs2
+                            (Or.inl (soaCheckAddrSentinel_none hmem hszEq hz hS2F)))))
+                        else
+                          let dst2 := soaDstSent sz dstIdx0 nU64 s2 hi hhi hs2
+                          if hD2F : dst2 == 0xffffffffffffffff then
+                            kFail hi mem (soaHi_of_core hmem hsU (h01.trans (soaRest_fb_s2 hm2 hs2
+                              (Or.inr (soaCheckAddrSentinel_none hmem hszEq hz hD2F)))))
+                          else
+                            have hS2 : evalSoaSrcRange sz i0 nU64 s2 hi hhi hs2 = some src2 :=
+                              soaCheckAddrSentinel_some hS2F
+                            have hD2 : evalSoaDstRange sz dstIdx0 nU64 s2 hi hhi hs2 = some dst2 :=
+                              soaCheckAddrSentinel_some hD2F
+                            let l2 := soaByteLenU64 nU64 s2.width
+                            have hfS2 := checkAddrRangeU64_fit hmem (hszEq ▸ hS2)
+                            have hfD2 := checkAddrRangeU64_fit hmem (hszEq ▸ hD2)
+                            match hm3 : d.s3? with
+                            | none =>
+                              have hC := h01.trans (soaRest_3 hm2 hm3 hS2 hD2)
+                              if hno : soaNoOverlap3U64 dst0 src0 l0 dst1 src1 l1 dst2 src2 l2 then
+                                let m2 := soaCopy2 d.s0.width d.s1.width dst0 src0 dst1 src1 nU64
+                                  mem hmem hfD0 hfS0 hfD1 hfS1
+                                have hm2Sz : m2.size = mem.size := soaCopy2_size
+                                let m3 := soaCopyStep s2.width dst2 src2 nU64 m2
+                                  (hm2Sz ▸ hmem) (hm2Sz ▸ hfD2) (hm2Sz ▸ hfS2)
+                                kOk (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64) m3
+                                  (soaHi_of_core hmem hsU (by
+                                    rw [hC, ite_eq_left hno]; dsimp only [m3, m2]
+                                    rw [soaCopyStep_eq, soaCopy2_eq]))
+                              else kFail hi mem (soaHi_of_core hmem hsU
+                                (hC.trans (ite_eq_right hno)))
+                            | some s3 =>
+                              have hs3 : SoaStreamSlotOk hi s3 := by
+                                have h := hs.s3Ok; rw [hm3] at h; exact h
+                              let src3 := soaSrcSent sz i0 nU64 s3 hi hhi hs3
+                              if hS3F : src3 == 0xffffffffffffffff then
+                                kFail hi mem (soaHi_of_core hmem hsU (h01.trans
+                                  (soaRest_fb_s3 hm2 hm3 hs3 hS2 hD2
+                                    (Or.inl (soaCheckAddrSentinel_none hmem hszEq hz hS3F)))))
+                              else
+                                let dst3 := soaDstSent sz dstIdx0 nU64 s3 hi hhi hs3
+                                if hD3F : dst3 == 0xffffffffffffffff then
+                                  kFail hi mem (soaHi_of_core hmem hsU (h01.trans
+                                    (soaRest_fb_s3 hm2 hm3 hs3 hS2 hD2
+                                      (Or.inr (soaCheckAddrSentinel_none hmem hszEq hz hD3F)))))
+                                else
+                                  have hS3 :
+                                      evalSoaSrcRange sz i0 nU64 s3 hi hhi hs3 = some src3 :=
+                                    soaCheckAddrSentinel_some hS3F
+                                  have hD3 :
+                                      evalSoaDstRange sz dstIdx0 nU64 s3 hi hhi hs3 = some dst3 :=
+                                    soaCheckAddrSentinel_some hD3F
+                                  let l3 := soaByteLenU64 nU64 s3.width
+                                  have hfS3 := checkAddrRangeU64_fit hmem (hszEq ▸ hS3)
+                                  have hfD3 := checkAddrRangeU64_fit hmem (hszEq ▸ hD3)
+                                  have hC := h01.trans (soaRest_4 hm2 hm3 hS2 hD2 hS3 hD3)
+                                  if hno : soaNoOverlap4U64 dst0 src0 l0 dst1 src1 l1
+                                      dst2 src2 l2 dst3 src3 l3 then
+                                    let m2 := soaCopy2 d.s0.width d.s1.width dst0 src0 dst1 src1
+                                      nU64 mem hmem hfD0 hfS0 hfD1 hfS1
+                                    have hm2Sz : m2.size = mem.size := soaCopy2_size
+                                    let m4 := soaCopy2 s2.width s3.width dst2 src2 dst3 src3 nU64 m2
+                                      (hm2Sz ▸ hmem) (hm2Sz ▸ hfD2) (hm2Sz ▸ hfS2)
+                                      (hm2Sz ▸ hfD3) (hm2Sz ▸ hfS3)
+                                    kOk (soaFinishHi d hi hhi hs iEnd dstIdx0 nU64) m4
+                                      (soaHi_of_core hmem hsU (by
+                                        rw [hC, ite_eq_left hno]; dsimp only [m4, m2]
+                                        rw [soaCopy2_eq, soaCopy2_eq]))
+                                  else kFail hi mem (soaHi_of_core hmem hsU
+                                    (hC.trans (ite_eq_right hno)))
+            else kFail hi mem (soaHi_of_core hmem hsU (soaCore_eq_fb_wrap hT hz hwr))
+    else kFail hi mem (by unfold execMemSoaHi; rw [dite_eq_left hmem, dite_eq_right hsU])
+  else kFail hi mem (by unfold execMemSoaHi; rw [dite_eq_right hmem])
 
-private theorem soaAddrAfterD_eq {α : Type} {sz : UInt64} {w : MemWidth}
-    {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool} {x : α}
-    {onFail : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none → α}
-    {k : (a : UInt64) → checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some a → α}
-    {e0 eEnd : UInt64} {he} {heN}
-    (hF : ∀ h, onFail h = x) (hT : ∀ a h, k a h = x) :
-    withAddrRangeAfterD sz w idx0 nU64 base off disp hasOff off32 onFail k e0 eEnd he heN = x := by
-  dsimp only [withAddrRangeAfterD]
-  by_cases hbd : (base ≤ sz && disp ≤ sz - base) = true
-  · rw [dite_eq_left_of_eq_true (eq_true hbd)]
-    by_cases hsh : eEnd ≤ ((sz - (base + disp)) >>> w.shift.toUInt64)
-    · rw [dite_eq_left_of_eq_true (eq_true hsh)]; exact hT _ _
-    · rw [dite_eq_right_of_eq_false (eq_false hsh)]; exact hF _
-  · rw [dite_eq_right_of_eq_false (eq_false hbd)]; exact hF _
-
-private theorem soaAddrRangeD_eq {α : Type} {sz : UInt64} {w : MemWidth}
-    {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool} {x : α}
-    {onFail : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none → α}
-    {k : (a : UInt64) → checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = some a → α}
-    (hF : ∀ h, onFail h = x) (hT : ∀ a h, k a h = x) :
-    withAddrRangeU64D sz w idx0 nU64 base off disp hasOff off32 onFail k = x := by
-  cases hasOff <;> dsimp only [withAddrRangeU64D]
-  · by_cases h1 : nU64 ≤ 0xffffffffffffffff - idx0
-    · rw [dite_eq_left_of_eq_true (eq_true h1)]; exact soaAddrAfterD_eq hF hT
-    · rw [dite_eq_right_of_eq_false (eq_false h1)]; exact hF _
-  · by_cases h1 : off ≤ 0xffffffffffffffff - idx0
-    · rw [dite_eq_left_of_eq_true (eq_true h1)]
-      by_cases h2 : nU64 ≤ 0xffffffffffffffff - (off + idx0)
-      · rw [dite_eq_left_of_eq_true (eq_true h2)]
-        by_cases h3 : (!off32 || off + idx0 + nU64 ≤ 0x100000000) = true
-        · rw [dite_eq_left_of_eq_true (eq_true h3)]; exact soaAddrAfterD_eq hF hT
-        · rw [dite_eq_right_of_eq_false (eq_false h3)]; exact hF _
-      · rw [dite_eq_right_of_eq_false (eq_false h2)]; exact hF _
-    · rw [dite_eq_right_of_eq_false (eq_false h1)]; exact hF _
-
-private theorem soaStreamRangeD_eq {α : Type} {sz i0 dstIdx0 nU64 : UInt64}
-    {s : SoaStreamDesc} {hi : ByteArray} {hhi : hi.size < USize.size}
-    {hs : SoaStreamSlotOk hi s} {x : α}
-    {onFail : (evalSoaSrcRange sz i0 nU64 s hi hhi hs = none ∨
-      evalSoaDstRange sz dstIdx0 nU64 s hi hhi hs = none) → α}
-    {k : (srcStart dstStart : UInt64) →
-      evalSoaSrcRange sz i0 nU64 s hi hhi hs = some srcStart →
-      evalSoaDstRange sz dstIdx0 nU64 s hi hhi hs = some dstStart → α}
-    (hF : ∀ h, onFail h = x) (hT : ∀ a b ha hb, k a b ha hb = x) :
-    withSoaStreamRangeD sz i0 dstIdx0 nU64 s hi hhi hs onFail k = x := by
-  dsimp only [withSoaStreamRangeD]
-  exact soaAddrRangeD_eq (fun _ => hF _) fun a ha =>
-    soaAddrRangeD_eq (fun _ => hF _) fun b hb => hT a b ha hb
+private theorem dite_eq_const {α : Type} {p : Prop} [Decidable p] {x : α}
+    {t : p → α} {f : ¬ p → α} (ht : ∀ h, t h = x) (hf : ∀ h, f h = x) : dite p t f = x := by
+  by_cases hp : p; · rw [dite_eq_left hp]; exact ht hp
+  · rw [dite_eq_right hp]; exact hf hp
 
 private theorem soaTripAfterD_eq {α : Type} {i0 limVal : UInt64}
     {inclusive idx32 isRotated : Bool} {x : α}
     {onFail : computeTripCount? i0 limVal inclusive idx32 isRotated = none → α}
     {k : (nU64 iEnd : UInt64) →
       computeTripCount? i0 limVal inclusive idx32 isRotated = some (nU64, iEnd) → α}
-    {effLim : UInt64} {heff}
-    (hF : ∀ h, onFail h = x) (hT : ∀ n i h, k n i h = x) :
+    {effLim : UInt64} {heff} (hF : ∀ h, onFail h = x) (hT : ∀ n i h, k n i h = x) :
     withTripCountAfterD i0 limVal inclusive idx32 isRotated onFail k effLim heff = x := by
   cases isRotated <;> dsimp only [withTripCountAfterD]
-  · by_cases hlt : i0 < effLim
-    · rw [dite_eq_left_of_eq_true (eq_true hlt)]; exact hT _ _ _
-    · rw [dite_eq_right_of_eq_false (eq_false hlt)]; exact hT _ _ _
-  · by_cases hc : (if idx32 = true then i0 < 0xffffffff else i0 < 0xffffffffffffffff)
-    · rw [dite_eq_left_of_eq_true (eq_true hc)]
-      by_cases hlt : i0 + 1 < effLim
-      · rw [dite_eq_left_of_eq_true (eq_true hlt)]; exact hT _ _ _
-      · rw [dite_eq_right_of_eq_false (eq_false hlt)]; exact hT _ _ _
-    · rw [dite_eq_right_of_eq_false (eq_false hc)]; exact hF _
+  · exact dite_eq_const (fun _ => hT _ _ _) (fun _ => hT _ _ _)
+  · exact dite_eq_const (fun _ => dite_eq_const (fun _ => hT _ _ _) (fun _ => hT _ _ _))
+      (fun _ => hF _)
 
 private theorem soaTripD_eq {α : Type} {i0 limVal : UInt64}
     {inclusive idx32 isRotated : Bool} {x : α}
@@ -794,29 +854,45 @@ private theorem soaTripD_eq {α : Type} {i0 limVal : UInt64}
     withTripCountD i0 limVal inclusive idx32 isRotated onFail k = x := by
   cases idx32 <;> cases inclusive <;> dsimp only [withTripCountD]
   · exact soaTripAfterD_eq hF hT
-  · by_cases hl : limVal < 0xffffffffffffffff
-    · rw [dite_eq_left_of_eq_true (eq_true hl)]; exact soaTripAfterD_eq hF hT
-    · rw [dite_eq_right_of_eq_false (eq_false hl)]; exact hF _
-  · by_cases hl : limVal ≤ 0xffffffff
-    · rw [dite_eq_left_of_eq_true (eq_true hl)]; exact soaTripAfterD_eq hF hT
-    · rw [dite_eq_right_of_eq_false (eq_false hl)]; exact hF _
-  · by_cases hl : limVal < 0xffffffff
-    · rw [dite_eq_left_of_eq_true (eq_true hl)]; exact soaTripAfterD_eq hF hT
-    · rw [dite_eq_right_of_eq_false (eq_false hl)]; exact hF _
+  · exact dite_eq_const (fun _ => soaTripAfterD_eq hF hT) (fun _ => hF _)
+  · exact dite_eq_const (fun _ => soaTripAfterD_eq hF hT) (fun _ => hF _)
+  · exact dite_eq_const (fun _ => soaTripAfterD_eq hF hT) (fun _ => hF _)
 
-private theorem soaLinOutDispatch_ok {α : Type} {o : KernelLinOut Unit}
-    (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
-    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
-    {hi' mem' : ByteArray} (h : o = .ok () hi' mem') :
-    kOk hi' mem' h = memLinOutDispatch o kOk kFail := by
-  subst h; rfl
+private theorem execMemSoaHiCPS_const {α : Type} (d : MemSoaDesc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size) (x : α)
+    (kOk : (hi' mem' : ByteArray) → execMemSoaHi d hi mem hhi = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → execMemSoaHi d hi mem hhi = .fallback hi' mem' → α)
+    (hOk : ∀ hi' mem' h, kOk hi' mem' h = x)
+    (hFl : ∀ h, kFail hi mem h = x) :
+    execMemSoaHiCPS d hi mem hhi kOk kFail = x := by
+  unfold execMemSoaHiCPS
+  refine dite_eq_const (fun _ => ?_) (fun _ => hFl _)
+  refine dite_eq_const (fun _ => ?_) (fun _ => hFl _)
+  refine soaTripD_eq (fun _ => hFl _) fun _ _ _ => ?_
+  refine dite_eq_const (fun _ => hOk _ _ _) fun _ => ?_
+  refine dite_eq_const (fun _ => ?_) (fun _ => hFl _)
+  refine dite_eq_const (fun _ => hFl _) fun _ => dite_eq_const (fun _ => hFl _) fun _ => ?_
+  refine dite_eq_const (fun _ => hFl _) fun _ => dite_eq_const (fun _ => hFl _) fun _ => ?_
+  split
+  · dsimp (config := { zeta := false }) only; split
+    · exact dite_eq_const (fun _ => hOk _ _ _) (fun _ => hFl _)
+    · exact hFl _
+  · dsimp (config := { zeta := false }) only
+    refine dite_eq_const (fun _ => hFl _) fun _ => dite_eq_const (fun _ => hFl _) fun _ => ?_
+    split
+    · exact dite_eq_const (fun _ => hOk _ _ _) (fun _ => hFl _)
+    · refine dite_eq_const (fun _ => hFl _) fun _ => dite_eq_const (fun _ => hFl _) fun _ => ?_
+      exact dite_eq_const (fun _ => hOk _ _ _) (fun _ => hFl _)
 
-private theorem soaLinOutDispatch_fallback {α : Type} {o : KernelLinOut Unit}
+private theorem soaDispOk {α : Type} {o : KernelLinOut Unit}
     (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
-    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
-    {hi' mem' : ByteArray} (h : o = .fallback hi' mem') :
-    kFail hi' mem' h = memLinOutDispatch o kOk kFail := by
-  subst h; rfl
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α) {hi' mem' : ByteArray}
+    (h : o = .ok () hi' mem') : kOk hi' mem' h = memLinOutDispatch o kOk kFail := by subst h; rfl
+private theorem soaDispFb {α : Type} {o : KernelLinOut Unit}
+    (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
+    (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α) {hi' mem' : ByteArray}
+    (h : o = .fallback hi' mem') :
+    kFail hi' mem' h = memLinOutDispatch o kOk kFail := by subst h; rfl
 
 /-- `execMemSoaHiCPS` agrees extensionally with `execMemSoaHi` for all continuations. -/
 public theorem execMemSoaHiCPS_eq {α : Type} (d : MemSoaDesc)
@@ -824,64 +900,22 @@ public theorem execMemSoaHiCPS_eq {α : Type} (d : MemSoaDesc)
     (kOk : (hi' mem' : ByteArray) → execMemSoaHi d hi mem hhi = .ok () hi' mem' → α)
     (kFail : (hi' mem' : ByteArray) → execMemSoaHi d hi mem hhi = .fallback hi' mem' → α) :
     execMemSoaHiCPS d hi mem hhi kOk kFail =
-      memLinOutDispatch (execMemSoaHi d hi mem hhi) kOk kFail := by
-  rcases d with ⟨s0, s1, s2?, s3?, sIdx, sDstIdx?, lim, inclusive, idx32, isRotated,
-    headerOff, bodyOff, exitOff⟩
-  have hOk := fun {hi' mem'} h => soaLinOutDispatch_ok kOk kFail (hi' := hi') (mem' := mem') h
-  have hFl := fun {hi' mem'} h => soaLinOutDispatch_fallback kOk kFail (hi' := hi') (mem' := mem') h
-  dsimp only [execMemSoaHiCPS, execMemSoaCoreCPS]
-  by_cases hmem : mem.size < USize.size
-  · rw [dite_eq_left_of_eq_true (eq_true hmem)]
-    by_cases hsU : soaDescSlotsOkU hi.usize
-        ⟨s0, s1, s2?, s3?, sIdx, sDstIdx?, lim, inclusive, idx32, isRotated,
-          headerOff, bodyOff, exitOff⟩ = true
-    · rw [dite_eq_left_of_eq_true (eq_true hsU)]
-      refine soaTripD_eq (fun _ => hFl _) fun nU64 iEnd hT => ?_
-      by_cases hz : (nU64 == 0) = true
-      · rw [dite_eq_left_of_eq_true (eq_true hz)]; exact hOk _
-      · rw [dite_eq_right_of_eq_false (eq_false hz)]
-        by_cases hwr : soaDstWrapOk
-            ⟨s0, s1, s2?, s3?, sIdx, sDstIdx?, lim, inclusive, idx32, isRotated,
-              headerOff, bodyOff, exitOff⟩
-            (soaReadDstIdxHi hi hhi
-              (Frame.get hi sIdx (soaDescSlotsOkU_props hhi hsU).sIdxOk hhi)
-              sDstIdx? (soaDescSlotsOkU_props hhi hsU).sDstOk) nU64 = true
-        · rw [dite_eq_left_of_eq_true (eq_true hwr)]
-          refine soaStreamRangeD_eq (fun _ => hFl _) fun src0 dst0 _ _ => ?_
-          refine soaStreamRangeD_eq (fun _ => hFl _) fun src1 dst1 _ _ => ?_
-          cases s2? with
-          | none =>
-            cases s3? with
-            | none =>
-              dsimp only
-              by_cases hno : soaNoOverlap2U64 dst0 src0 (soaByteLenU64 nU64 s0.width)
-                  dst1 src1 (soaByteLenU64 nU64 s1.width) = true
-              · rw [dite_eq_left_of_eq_true (eq_true hno)]; exact hOk _
-              · rw [dite_eq_right_of_eq_false (eq_false hno)]; exact hFl _
-            | some _ => exact hFl _
-          | some s2 =>
-            cases s3? with
-            | none =>
-              dsimp only
-              refine soaStreamRangeD_eq (fun _ => hFl _) fun src2 dst2 _ _ => ?_
-              by_cases hno : soaNoOverlap3U64 dst0 src0 (soaByteLenU64 nU64 s0.width)
-                  dst1 src1 (soaByteLenU64 nU64 s1.width)
-                  dst2 src2 (soaByteLenU64 nU64 s2.width) = true
-              · rw [dite_eq_left_of_eq_true (eq_true hno)]; exact hOk _
-              · rw [dite_eq_right_of_eq_false (eq_false hno)]; exact hFl _
-            | some s3 =>
-              dsimp only
-              refine soaStreamRangeD_eq (fun _ => hFl _) fun src2 dst2 _ _ => ?_
-              refine soaStreamRangeD_eq (fun _ => hFl _) fun src3 dst3 _ _ => ?_
-              by_cases hno : soaNoOverlap4U64 dst0 src0 (soaByteLenU64 nU64 s0.width)
-                  dst1 src1 (soaByteLenU64 nU64 s1.width)
-                  dst2 src2 (soaByteLenU64 nU64 s2.width)
-                  dst3 src3 (soaByteLenU64 nU64 s3.width) = true
-              · rw [dite_eq_left_of_eq_true (eq_true hno)]; exact hOk _
-              · rw [dite_eq_right_of_eq_false (eq_false hno)]; exact hFl _
-        · rw [dite_eq_right_of_eq_false (eq_false hwr)]; exact hFl _
-    · rw [dite_eq_right_of_eq_false (eq_false hsU)]; exact hFl _
-  · rw [dite_eq_right_of_eq_false (eq_false hmem)]; exact hFl _
+      memLinOutDispatch (execMemSoaHi d hi mem hhi) kOk kFail :=
+  execMemSoaHiCPS_const d hi mem hhi _ kOk kFail
+    (fun _ _ h => soaDispOk kOk kFail h) (fun h => soaDispFb kOk kFail h)
+
+/-- On `.fallback`, `execMemSoaHi` returns `(hi, mem)` unchanged (`0` COW clones). -/
+public theorem execMemSoaHi_fallback_eq {d : MemSoaDesc} {hi mem hi' mem' : ByteArray}
+    {hhi : hi.size < USize.size}
+    (h : execMemSoaHi d hi mem hhi = .fallback hi' mem') :
+    hi' = hi ∧ mem' = mem := by
+  have h1 := execMemSoaHiCPS_const d hi mem hhi (hi, mem)
+    (fun _ _ _ => (hi, mem)) (fun hi1 mem1 _ => (hi1, mem1)) (fun _ _ _ => rfl) (fun _ => rfl)
+  rw [execMemSoaHiCPS_eq] at h1
+  have h2 : memLinOutDispatch (execMemSoaHi d hi mem hhi)
+      (fun _ _ _ => (hi, mem)) (fun hi1 mem1 _ => (hi1, mem1)) = (hi', mem') := by
+    generalize execMemSoaHi d hi mem hhi = o at h ⊢; subst h; rfl
+  exact Prod.mk.inj (h2.symm.trans h1)
 
 /-- Reference `List UInt64` frame + `ByteArray` evaluator for `MemSoaDesc` (matching
 `execMemKernelFrame` for differential parity tests). -/
@@ -1018,11 +1052,45 @@ public structure MemSoaSymState where
 /-- Step one straight-line instruction inside a candidate `MemSoaKernel` loop body. -/
 @[expose] public def stepMemSoaSym (sIdx : Slot) (st : MemSoaSymState) (ins : Instr) :
     Option MemSoaSymState :=
+  let scaleOff (d a : Slot) (w? : Option MemWidth) : Option MemSoaSymState :=
+    match w?, st.slots.getD a.toNat .unk with
+    | some w, .init idx => st.setSlot d (.byteOff w idx none false)
+    | some w, .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32)
+    | _, _ => none
+  let ldP (d a : Slot) (w : MemWidth) (mask : UInt64) : Option MemSoaSymState :=
+    if mask == w.loadMask then
+      match resolveSoaPtr? w (st.slots.getD a.toNat .unk) with
+      | some (idx, addr) => stepMemSoaLoad sIdx st d w idx addr
+      | none => none
+    else none
+  let ldD (d b : Slot) (w : MemWidth) (disp mask : UInt64) : Option MemSoaSymState :=
+    if mask == w.loadMask then
+      match resolveSoaPtr? w (st.slots.getD b.toNat .unk) with
+      | some (idx, addr) => stepMemSoaLoad sIdx st d w idx { addr with disp := addr.disp + disp }
+      | none => none
+    else none
+  let ldX (d b i : Slot) (w : MemWidth) (disp mask : UInt64) : Option MemSoaSymState :=
+    if mask == w.loadMask then
+      match resolveSoaIndexedAddr? st b i disp with
+      | some (idx, addr) => stepMemSoaLoad sIdx st d w idx addr
+      | none => none
+    else none
+  let stP (v a : Slot) (w : MemWidth) : Option MemSoaSymState :=
+    match resolveSoaPtr? w (st.slots.getD a.toNat .unk) with
+    | some (idx, addr) => stepMemSoaStore st w idx addr v
+    | none => none
+  let stD (v b : Slot) (w : MemWidth) (disp : UInt64) : Option MemSoaSymState :=
+    match resolveSoaPtr? w (st.slots.getD b.toNat .unk) with
+    | some (idx, addr) => stepMemSoaStore st w idx { addr with disp := addr.disp + disp } v
+    | none => none
+  let stX (v b i : Slot) (w : MemWidth) (disp : UInt64) : Option MemSoaSymState :=
+    match resolveSoaIndexedAddr? st b i disp with
+    | some (idx, addr) => stepMemSoaStore st w idx addr v
+    | none => none
   match ins with
   | .mov d a | .zext d a =>
     if a.toNat < st.slots.size then st.setSlot d (st.slots.getD a.toNat .unk) else none
-  | .movI d imm =>
-    st.setSlot d (.const imm)
+  | .movI d imm => st.setSlot d (.const imm)
   | .trunc d a mask =>
     match st.slots.getD a.toNat .unk with
     | .const c => st.setSlot d (.const (c &&& mask))
@@ -1031,42 +1099,29 @@ public structure MemSoaSymState where
     | _ => none
   | .shlI d a amt mask =>
     if mask == 0xffffffffffffffff then
-      let w? : Option MemWidth :=
-        if amt == 2 then some .w4 else if amt == 3 then some .w8 else none
-      match w?, st.slots.getD a.toNat .unk with
-      | some w, .init idx => st.setSlot d (.byteOff w idx none false)
-      | some w, .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32)
-      | _, _ => none
+      scaleOff d a (if amt == 2 then some .w4 else if amt == 3 then some .w8 else none)
     else none
   | .mulI d a imm mask =>
     if mask == 0xffffffffffffffff then
-      let w? : Option MemWidth :=
-        if imm == 4 then some .w4 else if imm == 8 then some .w8 else none
-      match w?, st.slots.getD a.toNat .unk with
-      | some w, .init idx => st.setSlot d (.byteOff w idx none false)
-      | some w, .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32)
-      | _, _ => none
+      scaleOff d a (if imm == 4 then some .w4 else if imm == 8 then some .w8 else none)
     else none
   | .addM d a b mask =>
     let va := st.slots.getD a.toNat .unk
     let vb := st.slots.getD b.toNat .unk
+    let mkOff (b32 : Bool) : Option MemSoaSymState :=
+      match va, vb with
+      | .init sA, .init sB =>
+        if sB == sIdx && sA != sIdx then st.setSlot d (.offIdx sIdx (some sA) b32)
+        else if sA == sIdx && sB != sIdx then st.setSlot d (.offIdx sIdx (some sB) b32)
+        else none
+      | _, _ => none
     if mask == 0xffffffffffffffff then
       match va, vb with
       | .init base, .byteOff w idx sOff? off32
       | .byteOff w idx sOff? off32, .init base =>
         st.setSlot d (.ptrAddr w idx { sBase := base, sOff? := sOff?, off32 := off32, disp := 0 })
-      | .init sA, .init sB =>
-        if sB == sIdx && sA != sIdx then st.setSlot d (.offIdx sIdx (some sA) false)
-        else if sA == sIdx && sB != sIdx then st.setSlot d (.offIdx sIdx (some sB) false)
-        else none
-      | _, _ => none
-    else if mask == 0xffffffff then
-      match va, vb with
-      | .init sA, .init sB =>
-        if sB == sIdx && sA != sIdx then st.setSlot d (.offIdx sIdx (some sA) true)
-        else if sA == sIdx && sB != sIdx then st.setSlot d (.offIdx sIdx (some sB) true)
-        else none
-      | _, _ => none
+      | _, _ => mkOff false
+    else if mask == 0xffffffff then mkOff true
     else none
   | .addI d a imm mask =>
     if imm == 1 && (mask == 0xffffffffffffffff || mask == 0xffffffff) then
@@ -1079,96 +1134,24 @@ public structure MemSoaSymState where
         st.setSlot d (.ptrAddr w idx { addr with disp := addr.disp + imm })
       | _ => none
     else none
-  | .ld1 d a mask =>
-    if mask == 0xff then
-      match resolveSoaPtr? .w1 (st.slots.getD a.toNat .unk) with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w1 idx addr
-      | none => none
-    else none
-  | .ld4 d a mask =>
-    if mask == 0xffffffff then
-      match resolveSoaPtr? .w4 (st.slots.getD a.toNat .unk) with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w4 idx addr
-      | none => none
-    else none
-  | .ld8 d a mask =>
-    if mask == 0xffffffffffffffff then
-      match resolveSoaPtr? .w8 (st.slots.getD a.toNat .unk) with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w8 idx addr
-      | none => none
-    else none
-  | .ld1d d b disp mask =>
-    if mask == 0xff then
-      match resolveSoaPtr? .w1 (st.slots.getD b.toNat .unk) with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w1 idx { addr with disp := addr.disp + disp }
-      | none => none
-    else none
-  | .ld4d d b disp mask =>
-    if mask == 0xffffffff then
-      match resolveSoaPtr? .w4 (st.slots.getD b.toNat .unk) with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w4 idx { addr with disp := addr.disp + disp }
-      | none => none
-    else none
-  | .ld8d d b disp mask =>
-    if mask == 0xffffffffffffffff then
-      match resolveSoaPtr? .w8 (st.slots.getD b.toNat .unk) with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w8 idx { addr with disp := addr.disp + disp }
-      | none => none
-    else none
-  | .ld1x d b i disp mask =>
-    if mask == 0xff then
-      match resolveSoaIndexedAddr? st b i disp with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w1 idx addr
-      | none => none
-    else none
-  | .ld4x d b i disp mask =>
-    if mask == 0xffffffff then
-      match resolveSoaIndexedAddr? st b i disp with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w4 idx addr
-      | none => none
-    else none
-  | .ld8x d b i disp mask =>
-    if mask == 0xffffffffffffffff then
-      match resolveSoaIndexedAddr? st b i disp with
-      | some (idx, addr) => stepMemSoaLoad sIdx st d .w8 idx addr
-      | none => none
-    else none
-  | .st1 v a =>
-    match resolveSoaPtr? .w1 (st.slots.getD a.toNat .unk) with
-    | some (idx, addr) => stepMemSoaStore st .w1 idx addr v
-    | none => none
-  | .st4 v a =>
-    match resolveSoaPtr? .w4 (st.slots.getD a.toNat .unk) with
-    | some (idx, addr) => stepMemSoaStore st .w4 idx addr v
-    | none => none
-  | .st8 v a =>
-    match resolveSoaPtr? .w8 (st.slots.getD a.toNat .unk) with
-    | some (idx, addr) => stepMemSoaStore st .w8 idx addr v
-    | none => none
-  | .st1d v b disp =>
-    match resolveSoaPtr? .w1 (st.slots.getD b.toNat .unk) with
-    | some (idx, addr) => stepMemSoaStore st .w1 idx { addr with disp := addr.disp + disp } v
-    | none => none
-  | .st4d v b disp =>
-    match resolveSoaPtr? .w4 (st.slots.getD b.toNat .unk) with
-    | some (idx, addr) => stepMemSoaStore st .w4 idx { addr with disp := addr.disp + disp } v
-    | none => none
-  | .st8d v b disp =>
-    match resolveSoaPtr? .w8 (st.slots.getD b.toNat .unk) with
-    | some (idx, addr) => stepMemSoaStore st .w8 idx { addr with disp := addr.disp + disp } v
-    | none => none
-  | .st1x v b i disp =>
-    match resolveSoaIndexedAddr? st b i disp with
-    | some (idx, addr) => stepMemSoaStore st .w1 idx addr v
-    | none => none
-  | .st4x v b i disp =>
-    match resolveSoaIndexedAddr? st b i disp with
-    | some (idx, addr) => stepMemSoaStore st .w4 idx addr v
-    | none => none
-  | .st8x v b i disp =>
-    match resolveSoaIndexedAddr? st b i disp with
-    | some (idx, addr) => stepMemSoaStore st .w8 idx addr v
-    | none => none
+  | .ld1 d a m => ldP d a .w1 m
+  | .ld4 d a m => ldP d a .w4 m
+  | .ld8 d a m => ldP d a .w8 m
+  | .ld1d d b disp m => ldD d b .w1 disp m
+  | .ld4d d b disp m => ldD d b .w4 disp m
+  | .ld8d d b disp m => ldD d b .w8 disp m
+  | .ld1x d b i disp m => ldX d b i .w1 disp m
+  | .ld4x d b i disp m => ldX d b i .w4 disp m
+  | .ld8x d b i disp m => ldX d b i .w8 disp m
+  | .st1 v a => stP v a .w1
+  | .st4 v a => stP v a .w4
+  | .st8 v a => stP v a .w8
+  | .st1d v b disp => stD v b .w1 disp
+  | .st4d v b disp => stD v b .w4 disp
+  | .st8d v b disp => stD v b .w8 disp
+  | .st1x v b i disp => stX v b i .w1 disp
+  | .st4x v b i disp => stX v b i .w4 disp
+  | .st8x v b i disp => stX v b i .w8 disp
   | _ => none
 
 /-- Walk a straight-line `MemSoaKernel` body starting at `cur` until `.jmp stopOff`
@@ -1642,57 +1625,71 @@ private theorem runMemCpy_soaTargetByte_step {rs : List SoaResolved} {n : Nat}
       subst hkEq; exact ⟨hmSz, hmInv⟩
     | succ rem' ih =>
       intro k hk mCur hmSz hmInv hfd hfs
-      have hkLt : k < n := by omega
-      have hszBit : mem0.size < 2 ^ System.Platform.numBits := hmem0
-      have hmul : (rem' + 1) * r.w.bytes = rem' * r.w.bytes + r.w.bytes :=
-        Nat.succ_mul rem' r.w.bytes
-      have hdOff : (USize.ofNat (r.dst + k * r.w.bytes)).toNat = r.dst + k * r.w.bytes :=
-        Nat.mod_eq_of_lt (by omega)
-      have hsOff : (USize.ofNat (r.src + k * r.w.bytes)).toNat = r.src + k * r.w.bytes :=
-        Nat.mod_eq_of_lt (by omega)
-      have hldEq : loadWidthBA r.w mCur (USize.ofNat (r.src + k * r.w.bytes))
-          (by rw [hsOff]; omega) (hmSz ▸ hmem0) =
-          loadWidthBA r.w mem0 (USize.ofNat (r.src + k * r.w.bytes))
-          (by rw [hsOff]; omega) hmem0 := by
-        apply loadWidthBA_congr_bytes
-        intro b hb; rw [hmInv _ (by omega)]
-        refine soaTargetByte_at_src (r := r) hval ?_ (by rw [hsplit]; simp) (by omega)
-          ⟨by rw [hsOff]; omega, by
-            have : (k + 1) * r.w.bytes ≤ n * r.w.bytes :=
-              Nat.mul_le_mul_right r.w.bytes (by omega)
-            have : (k + 1) * r.w.bytes = k * r.w.bytes + r.w.bytes := Nat.succ_mul ..
-            rw [hsOff]; omega⟩
-        intro p hp
-        rcases List.mem_append.mp hp with hpPre | hpCons
-        · exact ⟨by rw [hsplit]; exact List.mem_append_left _ (List.mem_map_of_mem hpPre),
-            hpreLe p hpPre⟩
-        · rcases List.mem_cons.mp hpCons with rfl | hpPost
-          · exact ⟨by rw [hsplit]; simp, by omega⟩
-          · exact ⟨by
-              rw [hsplit]
-              exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hpPost)),
-              hpostLe p hpPost⟩
-      have hstep := soa_elem_copy_step hmem0 hval hkLt hsplit hpreLe hmSz hmInv hdOff hsOff
-        (by rw [hdOff]; omega) (by rw [hsOff]; omega)
+      have hkLt : k < n := hk ▸ Nat.lt_add_of_pos_right (Nat.succ_pos rem')
+      have hremMul : (rem' + 1) * r.w.bytes = r.w.bytes + rem' * r.w.bytes :=
+        (Nat.succ_mul rem' r.w.bytes).trans (Nat.add_comm ..)
       have hsuccMul : (k + 1) * r.w.bytes = k * r.w.bytes + r.w.bytes := Nat.succ_mul k r.w.bytes
-      obtain ⟨hRecSz, hRecInv⟩ := ih (k + 1) (by omega) _ hstep.1 hstep.2
-        (by rw [hstep.1, hsuccMul]; omega) (by rw [hstep.1, hsuccMul]; omega)
-      have hm1Eq : storeWidthBA r.w mCur (USize.ofNat (r.dst + k * r.w.bytes))
-          (loadWidthBA r.w mCur (USize.ofNat (r.src + k * r.w.bytes))
-            (by rw [hsOff]; omega) (hmSz ▸ hmem0))
-          (by rw [hdOff]; omega) (hmSz ▸ hmem0) =
-          storeWidthBA r.w mCur (USize.ofNat (r.dst + k * r.w.bytes))
-          (loadWidthBA r.w mem0 (USize.ofNat (r.src + k * r.w.bytes))
-            (by rw [hsOff]; omega) hmem0)
-          (by rw [hdOff]; omega) (hmSz ▸ hmem0) :=
-        storeWidthBA_proof_irrel rfl hldEq
+      have hfdStep : r.dst + k * r.w.bytes + r.w.bytes ≤ mCur.size :=
+        Nat.le_trans (Nat.add_le_add_left (hremMul ▸ Nat.le_add_right ..) _) hfd
+      have hfsStep : r.src + k * r.w.bytes + r.w.bytes ≤ mCur.size :=
+        Nat.le_trans (Nat.add_le_add_left (hremMul ▸ Nat.le_add_right ..) _) hfs
+      have hfsStep0 : r.src + k * r.w.bytes + r.w.bytes ≤ mem0.size := hmSz ▸ hfsStep
+      have hdOff : (USize.ofNat (r.dst + k * r.w.bytes)).toNat = r.dst + k * r.w.bytes :=
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right ..) hfdStep)
+          (hmSz ▸ hmem0))
+      have hsOff : (USize.ofNat (r.src + k * r.w.bytes)).toNat = r.src + k * r.w.bytes :=
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right ..) hfsStep0) hmem0)
+      have hfdU : (USize.ofNat (r.dst + k * r.w.bytes)).toNat + r.w.bytes ≤ mCur.size :=
+        hdOff.symm ▸ hfdStep
+      have hfsU : (USize.ofNat (r.src + k * r.w.bytes)).toNat + r.w.bytes ≤ mCur.size :=
+        hsOff.symm ▸ hfsStep
+      have hfsU0 : (USize.ofNat (r.src + k * r.w.bytes)).toNat + r.w.bytes ≤ mem0.size :=
+        hsOff.symm ▸ hfsStep0
+      have hfdNext : r.dst + (k + 1) * r.w.bytes + rem' * r.w.bytes ≤ mem0.size := by
+        rw [hsuccMul, ← Nat.add_assoc, Nat.add_assoc (r.dst + k * r.w.bytes), ← hremMul]
+        exact hmSz ▸ hfd
+      have hfsNext : r.src + (k + 1) * r.w.bytes + rem' * r.w.bytes ≤ mem0.size := by
+        rw [hsuccMul, ← Nat.add_assoc, Nat.add_assoc (r.src + k * r.w.bytes), ← hremMul]
+        exact hmSz ▸ hfs
+      have hldEq : loadWidthBA r.w mCur (USize.ofNat (r.src + k * r.w.bytes)) hfsU (hmSz ▸ hmem0) =
+          loadWidthBA r.w mem0 (USize.ofNat (r.src + k * r.w.bytes)) hfsU0 hmem0 := by
+        apply loadWidthBA_congr_bytes
+        intro b hb
+        have hsrcb : (USize.ofNat (r.src + k * r.w.bytes)).toNat + b < mem0.size :=
+          Nat.lt_of_lt_of_le (Nat.add_lt_add_left hb _) hfsU0
+        rw [hmInv _ hsrcb]
+        refine soaTargetByte_at_src (r := r) hval ?_ (by rw [hsplit]; simp) hsrcb
+          ⟨hsOff.symm ▸ Nat.le_trans (Nat.le_add_right ..) (Nat.le_add_right ..), ?_⟩
+        · intro p hp
+          rcases List.mem_append.mp hp with hpPre | hpCons
+          · exact ⟨by rw [hsplit]; exact List.mem_append_left _ (List.mem_map_of_mem hpPre),
+              hpreLe p hpPre⟩
+          · rcases List.mem_cons.mp hpCons with rfl | hpPost
+            · exact ⟨by rw [hsplit]; simp, Nat.le_of_lt hkLt⟩
+            · exact ⟨by
+                rw [hsplit]
+                exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hpPost)),
+                hpostLe p hpPost⟩
+        · have hkn : (k + 1) * r.w.bytes ≤ n * r.w.bytes := Nat.mul_le_mul_right _ hkLt
+          rw [hsOff, Nat.add_assoc]
+          exact Nat.lt_of_lt_of_le
+            (Nat.add_lt_add_left (hsuccMul.symm ▸ Nat.add_lt_add_left hb _) _)
+            (Nat.add_le_add_left hkn _)
+      have hstep := soa_elem_copy_step hmem0 hval hkLt hsplit hpreLe hmSz hmInv hdOff hsOff
+        hfdU hfsU0
+      have hkNext : k + 1 + rem' = n :=
+        (Nat.add_right_comm k 1 rem').trans ((Nat.add_assoc k rem' 1).trans hk)
+      obtain ⟨hRecSz, hRecInv⟩ := ih (k + 1) hkNext _ hstep.1 hstep.2
+        (hstep.1.symm ▸ hfdNext) (hstep.1.symm ▸ hfsNext)
       have hcongr : seqMemCpyBA r.w (r.dst + k * r.w.bytes) (r.src + k * r.w.bytes) (rem' + 1)
           mCur (hmSz ▸ hmem0) hfd hfs =
           seqMemCpyBA r.w (r.dst + (k + 1) * r.w.bytes) (r.src + (k + 1) * r.w.bytes) rem'
-          _ (hstep.1 ▸ hmem0) (by rw [hstep.1, hsuccMul]; omega)
-          (by rw [hstep.1, hsuccMul]; omega) := by
+          _ (hstep.1 ▸ hmem0) (hstep.1.symm ▸ hfdNext) (hstep.1.symm ▸ hfsNext) := by
         conv => lhs; dsimp only [seqMemCpyBA]
-        exact seqMemCpyBA_congr (by omega) (by omega) rfl hm1Eq
+        exact seqMemCpyBA_congr
+          ((Nat.add_assoc ..).trans (congrArg (r.dst + ·) hsuccMul.symm))
+          ((Nat.add_assoc ..).trans (congrArg (r.src + ·) hsuccMul.symm))
+          rfl (storeWidthBA_proof_irrel rfl hldEq)
       exact ⟨hcongr.symm ▸ hRecSz, fun j hj =>
         (ba_getElem_eq_of_eq hcongr j _).trans (hRecInv j hj)⟩
   obtain ⟨hSzEnd, hInvEnd⟩ := haux n 0 (Nat.zero_add n) mem hmemSz hmemInv
@@ -1823,27 +1820,41 @@ private theorem unpackSoaStreams?_props {arr : Array SoaStreamDesc}
     (h : unpackSoaStreams? arr = some (s0, s1, s2?, s3?)) :
     soaStreamsOf s0 s1 s2? s3? = arr.toList ∧ (s2? = none → s3? = none) := by
   unfold unpackSoaStreams? at h
-  cases hl : arr.toList with
-  | nil => simp [hl] at h
-  | cons a0 t0 =>
-    cases t0 with
-    | nil => simp [hl] at h
-    | cons a1 t1 =>
-      cases t1 with
-      | nil =>
-        simp only [hl, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl, rfl, rfl⟩; exact ⟨rfl, fun _ => rfl⟩
-      | cons a2 t2 =>
-        cases t2 with
-        | nil =>
-          simp only [hl, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl, rfl, rfl⟩; exact ⟨rfl, fun h => by cases h⟩
-        | cons a3 t3 =>
-          cases t3 with
-          | nil =>
-            simp only [hl, Option.some.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl, rfl, rfl⟩; exact ⟨rfl, fun h => by cases h⟩
-          | cons _ _ => simp [hl] at h
+  match hl : arr.toList with
+  | [_, _] | [_, _, _] | [_, _, _, _] =>
+    rw [hl] at h; rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, h1⟩
+    rcases Prod.mk.inj h1 with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
+    exact ⟨rfl, fun hn => by cases hn <;> rfl⟩
+  | [] | [_] | _ :: _ :: _ :: _ :: _ :: _ => rw [hl] at h; cases h
+
+private theorem soaStreamsInv_mem {P : SoaStreamDesc → Prop} {s0 s1 : SoaStreamDesc}
+    {s2? s3? : Option SoaStreamDesc} (hs3 : s2? = none → s3? = none)
+    (h0 : P s0) (h1 : P s1) (h2 : ∀ s2, s2? = some s2 → P s2) (h3 : ∀ s3, s3? = some s3 → P s3) :
+    ∀ s ∈ soaStreamsOf s0 s1 s2? s3?, P s := by
+  intro s hs; cases hm2 : s2? <;> cases hm3 : s3? <;> rw [hm2, hm3] at hs
+  · simp only [soaStreamsOf, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> first | exact h0 | exact h1
+  · exact absurd (hm3.symm.trans (hs3 hm2)) (by simp)
+  · simp only [soaStreamsOf, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl | rfl <;> first | exact h0 | exact h1 | exact h2 _ hm2
+  · simp only [soaStreamsOf, List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl | rfl | rfl <;>
+      first | exact h0 | exact h1 | exact h2 _ hm2 | exact h3 _ hm3
+
+private theorem soa_lba2 {a b : Bool} {R : Prop} (h : (a && b) = true)
+    (k : a = true → b = true → R) : R :=
+  let h := (Bool.and_eq_true a b).mp h; k h.1 h.2
+private theorem soa_lba5 {a b c d e : Bool} {R : Prop} (h : (a && b && c && d && e) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → R) : R :=
+  soa_lba2 h fun h1 he => soa_lba2 h1 fun h2 hd => soa_lba2 h2 fun h3 hc =>
+    soa_lba2 h3 fun ha hb => k ha hb hc hd he
+private theorem soa_lba10 {a b c d e f g j m n : Bool} {R : Prop}
+    (h : (a && b && c && d && e && f && g && j && m && n) = true)
+    (k : a = true → b = true → c = true → d = true → e = true → f = true → g = true →
+      j = true → m = true → n = true → R) : R :=
+  soa_lba2 h fun h1 hn => soa_lba2 h1 fun h2 hm => soa_lba2 h2 fun h3 hj =>
+    soa_lba2 h3 fun h4 hg => soa_lba2 h4 fun h5 hf =>
+      soa_lba5 h5 fun ha hb hc hd he => k ha hb hc hd he hf hg hj hm hn
 
 /-- Soundness of `validateMemSoaState` (`0` `@[extern]`). -/
 public theorem validateMemSoaState_props {fn : FnInfo} {liveIn : Array (Array Bool)}
@@ -1853,103 +1864,84 @@ public theorem validateMemSoaState_props {fn : FnInfo} {liveIn : Array (Array Bo
       hCmp? st = some desc) :
     ValidMemSoaDesc fn.numSlots.toNat liveIn hdr bodyOff exitOff sIdx lim inclusive isRotated
       hCmp? st desc := by
-  unfold validateMemSoaState at hv
-  by_cases hpre : (fn.numSlots.toNat == 0 || 65536 < fn.numSlots.toNat) = true
-  · simp [hpre] at hv
-  simp only [Bool.eq_false_iff.mpr hpre, Bool.false_eq_true, ↓reduceIte] at hv
-  simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hpre
+  unfold validateMemSoaState at hv; extract_lets ns idx32? hdrLive exitLive allLoadsUsed at hv
+  by_cases hpre : (ns == 0 || 65536 < ns) = true
+  · rw [ite_eq_left hpre] at hv; cases hv
+  rw [ite_eq_right hpre] at hv
+  have hpreP : ns ≠ 0 ∧ ns ≤ 65536 := by
+    have h1 := (Bool.or_eq_false_iff ..).mp (Bool.eq_false_iff.mpr hpre)
+    exact ⟨(fun hz => by rw [hz] at h1; cases h1.1), Nat.le_of_not_lt (of_decide_eq_false h1.2)⟩
   cases hunp : unpackSoaStreams? st.streams with
-  | none => simp [hunp] at hv
+  | none => rw [hunp] at hv; cases hv
   | some tup =>
     rcases tup with ⟨s0, s1, s2?, s3?⟩
     cases hdi : st.dstIdx? with
-    | none => simp [hunp, hdi] at hv
+    | none => rw [hunp, hdi] at hv; cases hv
     | some dstIdx =>
-      simp only [hunp, hdi] at hv
+      rw [hunp, hdi] at hv; dsimp (config := { zeta := false }) only at hv
+      extract_lets streamsInv at hv
       cases hnx : st.slots.getD sIdx.toNat .unk with
       | unk | init _ | const _ | offIdx _ _ _ | byteOff _ _ _ _ | ptrAddr _ _ _ | loaded _ _ _ =>
-        rw [hnx] at hv; cases hv
+        have hI : idx32? = none := by dsimp only [idx32?]; rw [hnx]
+        rw [hI] at hv; cases hv
       | nextIdx si b32 =>
-        rw [hnx] at hv; dsimp only at hv
-        by_cases hsi : (si == sIdx) = true; rotate_left; · rw [ite_eq_right hsi] at hv; cases hv
-        rw [ite_eq_left hsi] at hv; dsimp only at hv; cases beq_iff_eq.mp hsi
-        cases hsd : (if dstIdx == sIdx then (some none : Option (Option Slot))
-            else if st.slots.getD dstIdx.toNat .unk == .nextIdx dstIdx b32 &&
-                dstIdx.toNat < fn.numSlots.toNat then
-              some (some dstIdx)
-            else none) with
-        | none => rw [hsd] at hv; cases hv
-        | some sDstIdx? =>
-        rw [hsd] at hv; dsimp only at hv
-        have hdstProp : sDstIdx?.getD sIdx = dstIdx ∧ (sDstIdx? = none ∨ ∃ sO,
-            sDstIdx? = some sO ∧ sO ≠ sIdx ∧ sO.toNat < fn.numSlots.toNat ∧
-            st.slots.getD sO.toNat .unk = .nextIdx sO b32) := by
-          by_cases heqI : (dstIdx == sIdx) = true
-          · simp only [heqI, ↓reduceIte, Option.some.injEq] at hsd; subst hsd
-            exact ⟨(beq_iff_eq.mp heqI).symm, Or.inl rfl⟩
-          simp only [Bool.eq_false_iff.mpr heqI, Bool.false_eq_true, ↓reduceIte] at hsd
-          by_cases hcO : (st.slots.getD dstIdx.toNat .unk == .nextIdx dstIdx b32 &&
-              dstIdx.toNat < fn.numSlots.toNat) = true
-          · simp only [hcO, ↓reduceIte, Option.some.injEq] at hsd; subst hsd
-            simp only [Bool.and_eq_true, decide_eq_true_eq] at hcO
-            exact ⟨rfl, Or.inr ⟨dstIdx, rfl, fun h => heqI (beq_iff_eq.mpr h), hcO.2,
-              soaBeq_nextIdx_eq hcO.1⟩⟩
-          · simp only [Bool.eq_false_iff.mpr hcO, Bool.false_eq_true, ↓reduceIte] at hsd
-            cases hsd
-        obtain ⟨hcond, rfl⟩ := ite_some_eq_some hv
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
-        rcases hcond with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hILt, hCmpB⟩, hLoads⟩, hHL⟩, hEL⟩, hWr⟩, hSl⟩,
-          hLimI⟩, hStrI⟩, hAll⟩
-        obtain ⟨hlistEq, hs3S2⟩ := unpackSoaStreams?_props hunp
-        refine ⟨Nat.pos_of_ne_zero hpre.1, Nat.le_of_not_lt hpre.2, hlistEq, hs3S2,
-          by dsimp only; rw [hdstProp.1]; exact hdi, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          hILt, hnx, hdstProp.2, ?_, soaAllBelow_mp hLoads, hHL, hEL, hWr, hSl, hLimI, ?_, ?_⟩
-        · intro hc hEq; subst hEq
-          simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at hCmpB
-          exact ⟨hCmpB.1.1.2, hCmpB.1.1.1,
-            fun sO hO => by dsimp only at hO; rw [hO] at hCmpB; exact bne_iff_ne.mp hCmpB.1.2,
-            fun sL hL => by rw [hL] at hCmpB; exact bne_iff_ne.mp hCmpB.2⟩
-        · intro s hsM
-          dsimp only [MemSoaDesc.streamsList] at hsM
-          rcases hStrI with ⟨⟨⟨hI0, hI1⟩, hI2⟩, hI3⟩
-          cases s2? with
-          | none =>
-            rw [hs3S2 rfl] at hsM
-            rcases List.mem_cons.mp hsM with rfl | hsM1
-            · exact hI0
-            · rcases List.mem_cons.mp hsM1 with rfl | hnil
-              · exact hI1
-              · cases hnil
-          | some s2 =>
-            cases s3? with
-            | none =>
-              rcases List.mem_cons.mp hsM with rfl | hsM1
-              · exact hI0
-              · rcases List.mem_cons.mp hsM1 with rfl | hsM2
-                · exact hI1
-                · rcases List.mem_cons.mp hsM2 with rfl | hnil
-                  · exact hI2
-                  · cases hnil
-            | some s3 =>
-              rcases List.mem_cons.mp hsM with rfl | hsM1
-              · exact hI0
-              · rcases List.mem_cons.mp hsM1 with rfl | hsM2
-                · exact hI1
-                · rcases List.mem_cons.mp hsM2 with rfl | hsM3
-                  · exact hI2
-                  · rcases List.mem_cons.mp hsM3 with rfl | hnil
-                    · exact hI3
-                    · cases hnil
-        · intro v hvL
-          have hP := soaAllBelow_mp hAll v hvL
-          simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, Bool.and_eq_true] at hP
-          rcases hP with ((h1 | h2) | h3) | h4
-          · exact Or.inl h1
-          · exact Or.inr (Or.inl h2)
-          · right; right; left
-            cases hsd2 : sDstIdx? with
-            | none => simp [hsd2] at h3
-            | some sO => rw [hsd2] at h3; exact ⟨sO, rfl, beq_iff_eq.mp h3⟩
-          · exact Or.inr (Or.inr (Or.inr h4))
+        by_cases hsi : (si == sIdx) = true
+        · have hI : idx32? = some b32 := by
+            dsimp only [idx32?]; rw [hnx]; dsimp only; rw [ite_eq_left hsi]
+          rw [hI] at hv; dsimp (config := { zeta := false }) only at hv; cases beq_iff_eq.mp hsi
+          extract_lets sDstIdxOpt? at hv
+          cases hsd : sDstIdxOpt? with
+          | none => rw [hsd] at hv; cases hv
+          | some sDstIdx? =>
+            rw [hsd] at hv; dsimp (config := { zeta := false }) only at hv
+            have hdstProp : sDstIdx?.getD sIdx = dstIdx ∧ (sDstIdx? = none ∨ ∃ sO,
+                sDstIdx? = some sO ∧ sO ≠ sIdx ∧ sO.toNat < ns ∧
+                st.slots.getD sO.toNat .unk = .nextIdx sO b32) := by
+              dsimp only [sDstIdxOpt?] at hsd
+              by_cases heqI : (dstIdx == sIdx) = true
+              · rw [ite_eq_left heqI] at hsd; cases Option.some.inj hsd
+                exact ⟨(beq_iff_eq.mp heqI).symm, Or.inl rfl⟩
+              rw [ite_eq_right heqI] at hsd
+              by_cases hcO : (st.slots.getD dstIdx.toNat .unk == .nextIdx dstIdx b32 &&
+                  dstIdx.toNat < ns) = true
+              · rw [ite_eq_left hcO] at hsd; cases Option.some.inj hsd
+                refine soa_lba2 hcO fun h1 h2 =>
+                  ⟨rfl, Or.inr ⟨dstIdx, rfl, fun h => heqI (beq_iff_eq.mpr h),
+                    of_decide_eq_true h2, soaBeq_nextIdx_eq h1⟩⟩
+              · rw [ite_eq_right hcO] at hsd; cases hsd
+            extract_lets hCmpOk at hv
+            obtain ⟨hcond, rfl⟩ := ite_some_eq_some hv
+            refine soa_lba10 hcond fun hILt hCmpB hLoads hHL hEL hWr hSl hLimI hStrI hAll => ?_
+            obtain ⟨hlistEq, hs3S2⟩ := unpackSoaStreams?_props hunp
+            refine ⟨Nat.pos_of_ne_zero hpreP.1, hpreP.2, hlistEq, hs3S2,
+              by dsimp only; rw [hdstProp.1]; exact hdi, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+              of_decide_eq_true hILt, hnx, hdstProp.2, ?_, soaAllBelow_mp hLoads,
+              beq_iff_eq.mp hHL, beq_iff_eq.mp hEL, beq_iff_eq.mp hWr, beq_iff_eq.mp hSl,
+              hLimI, ?_, ?_⟩
+            · intro hc hEq; subst hEq; dsimp only [hCmpOk] at hCmpB
+              refine soa_lba2 hCmpB fun h1 hL => soa_lba2 h1 fun h2 hO => soa_lba2 h2 fun hI hLt =>
+                ⟨of_decide_eq_true hLt, bne_iff_ne.mp hI,
+                 fun sO hsO => by dsimp only at hsO; rw [hsO] at hO; exact bne_iff_ne.mp hO,
+                 fun sL hsL => by rw [hsL] at hL; exact bne_iff_ne.mp hL⟩
+            · dsimp only [streamsInv] at hStrI
+              refine soa_lba2 hStrI fun h1 hI3 => soa_lba2 h1 fun h2 hI2 =>
+                soa_lba2 h2 fun hI0 hI1 =>
+                  soaStreamsInv_mem (P := fun s => soaStreamInvariant s st.written ns = true)
+                    hs3S2 hI0 hI1 (fun _ h => by dsimp only at h; rw [h] at hI2; exact hI2)
+                    (fun _ h => by dsimp only at h; rw [h] at hI3; exact hI3)
+            · intro v hvL
+              have hP := soaAllBelow_mp hAll v hvL
+              simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, Bool.and_eq_true] at hP
+              rcases hP with ((h1 | h2) | h3) | h4
+              · exact Or.inl h1
+              · exact Or.inr (Or.inl h2)
+              · right; right; left
+                cases hsd2 : sDstIdx? with
+                | none => rw [hsd2] at h3; cases h3
+                | some sO => rw [hsd2] at h3; exact ⟨sO, rfl, beq_iff_eq.mp h3⟩
+              · exact Or.inr (Or.inr (Or.inr h4))
+        · have hI : idx32? = none := by
+            dsimp only [idx32?]; rw [hnx]; dsimp only; rw [ite_eq_right hsi]
+          rw [hI] at hv; cases hv
 
 end LeanQbe.T.FastInterp

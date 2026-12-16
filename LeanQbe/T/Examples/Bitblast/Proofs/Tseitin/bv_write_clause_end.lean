@@ -19,11 +19,9 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 
 /-- WP soundness proof for `bv_write_clause_end` against `bvWriteClauseEndSpec`. -/
@@ -36,6 +34,9 @@ public theorem bv_write_clause_end_wp (Γ : Env) :
   have h10 : Int.toBytes 1 (10#8 : BitVec 8).toInt = [asciiNewline] := rfl
   sym =>
     fsteps
-    framecalc
+    ftactic =>
+      rw [show [asciiZero, asciiNewline] = [asciiZero] ++ [asciiNewline] from rfl,
+        bytes_append_split p [asciiZero] [asciiNewline] 1 rfl (by decide), ← h48, ← h10]
+      fperm!
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

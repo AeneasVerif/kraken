@@ -12,10 +12,11 @@ import LeanQbe.T.Examples.BRep.Amd64.NativeBRepProfilesCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert
 import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp
 import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk
+import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk
 
 /-!
 Standalone unified emitter invoked via `lake env lean --run scripts/EmitBRepAsm.lean`:
-emits kernel-verified SysV x86-64 `.byte` machine-code assembly directly from ALL 10
+emits kernel-verified SysV x86-64 `.byte` machine-code assembly directly from ALL 11
 closed host-free `Realization byteSem` `CodeImage`s (`<= std3`, `0 sorry`, `0` relocations):
 * `pure_gpr_full`     (`NativeBRepPureGprFull.brepPureGprFullImg`, 43 exported fns)
 * `exact_rat`         (`NativeBRepExactRat.brepExactRatImg`, 21 exported fns)
@@ -27,6 +28,7 @@ closed host-free `Realization byteSem` `CodeImage`s (`<= std3`, `0 sorry`, `0` r
 * `bezier_cert`       (`NativeBRepBezierCert.brepBezierCertImg`, 5 exported fns)
 * `rur_nfp`           (`NativeBRepRurNfp.brepRurNfpImg`, 23 exported fns / 349 total)
 * `slvs1_krawczyk`    (`NativeSlvs1Krawczyk.slvs1KrawczykImg`, 3 exported fns)
+* `slvs2_krawczyk`    (`NativeSlvs2Krawczyk.slvs2KrawczykImg`, 6 exported fns / 56 total)
 
 Usage:
   lake env lean --run scripts/EmitBRepAsm.lean [--target <name>|all] [--out <file.S>]
@@ -54,6 +56,7 @@ private def directTargets : List TargetDesc :=
   let imgBez := LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert.brepBezierCertImg
   let imgRurNfp := LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.brepRurNfpImg
   let imgSlvs := LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs1Krawczyk.slvs1KrawczykImg
+  let imgSlvs2 := LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.slvs2KrawczykImg
   [ { name := "pure_gpr_full"
       thmName := "LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.brepPureGprFullReal"
       baseSym := "brep_pure_gpr_full_img_base"
@@ -114,6 +117,12 @@ private def directTargets : List TargetDesc :=
       defaultFile := "verified_slvs1_krawczyk_x64.S"
       bytes := imgSlvs.text
       entries := imgSlvs.entries }
+  , { name := "slvs2_krawczyk"
+      thmName := "LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.slvs2KrawczykReal"
+      baseSym := "slvs2_krawczyk_img_base"
+      defaultFile := "verified_slvs2_krawczyk_x64.S"
+      bytes := imgSlvs2.text
+      entries := imgSlvs2.entries }
   ]
 
 private def allTargetNames : List String :=

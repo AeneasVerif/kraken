@@ -22,6 +22,12 @@ Provides:
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.FC.AddrCanon
 
@@ -78,13 +84,13 @@ public theorem bv64_ushiftRight_of_ge {x : BitVec 64} {sh : Nat} (h : 64 ≤ sh)
     x >>> sh = 0#64 := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, show (0#64).toNat = 0 from rfl]
-  have hpow : 2 ^ 64 ≤ 2 ^ sh := Nat.pow_le_pow_right (by decide) h
+  have hpow : 2 ^ 64 ≤ 2 ^ sh := Nat.pow_le_pow_right Nat.zero_lt_two h
   exact Nat.div_eq_of_lt (Nat.lt_of_lt_of_le x.isLt hpow)
 
 public theorem bv_setWidth_toNat_of_le {w1 w2 : Nat} (x : BitVec w1) (h : w1 ≤ w2) :
     (BitVec.setWidth w2 x).toNat = x.toNat := by
   rw [BitVec.toNat_setWidth]
-  have hpow : 2 ^ w1 ≤ 2 ^ w2 := Nat.pow_le_pow_right (by decide) h
+  have hpow : 2 ^ w1 ≤ 2 ^ w2 := Nat.pow_le_pow_right Nat.zero_lt_two h
   exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.isLt hpow)
 
 end LeanQbe.T.FC.AddrCanon
@@ -98,13 +104,148 @@ open LeanQbe.T.FC
 open LeanQbe.T.FC.AddrCanon
 open FC.Addr (FocusIndexResult)
 
+/-! ## Compact Zero-Specialization Helpers -/
+
+@[noinline] private def argAt (e : Expr) (i : Nat) : Expr :=
+  e.getArg! i
+
+@[noinline] private def natLitEq (e : Expr) (n : Nat) : Bool :=
+  match FC.natLit? e with | some v => v == n | none => false
+
+@[noinline] private def evalNatEq (e : Expr) (n : Nat) : Bool :=
+  match FC.Wnf.evalConstNat? e with | some v => v == n | none => false
+
+@[noinline] private def twoPowEq (e : Expr) (n : Nat) : Bool :=
+  match FC.Wnf.twoPowExp? e with | some v => v == n | none => false
+
+@[noinline] private def instExpr (e : Expr) : MetaM Expr := do
+  if !e.hasMVar then return e
+  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
+  modify fun s => { s with mctx := mctx' }
+  return e'
+
+@[noinline] private def mkAcConst (s : String) : Expr :=
+  mkConst (Name.mkStr5 "LeanQbe" "T" "FC" "AddrCanon" s)
+
+@[noinline] private def mkSymNatLit (n : Nat) : Expr :=
+  let raw := mkRawNatLit n
+  mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkConst ``Nat) raw
+    (mkApp (mkConst ``instOfNatNat) raw)
+
+@[noinline] private def mkBv64Ty : Expr :=
+  mkApp (mkConst ``BitVec) (mkSymNatLit 64)
+
+@[noinline] private def mkOfNat64 (t : Expr) : Expr :=
+  mkApp2 (mkConst ``BitVec.ofNat) (mkSymNatLit 64) t
+
+@[noinline] private def mkToNat (w x : Expr) : Expr :=
+  mkApp2 (mkConst ``BitVec.toNat) w x
+
+@[noinline] private def mkHomBin (opNm instHNm : Name) (ty instVal a b : Expr) : Expr :=
+  let inst := mkApp2 (mkConst instHNm [Level.zero]) ty instVal
+  mkApp6 (mkConst opNm [Level.zero, Level.zero, Level.zero]) ty ty ty inst a b
+
+@[noinline] private def mkBv64Add (a b : Expr) : Expr :=
+  mkHomBin ``HAdd.hAdd ``instHAdd mkBv64Ty (mkApp (mkConst ``BitVec.instAdd) (mkSymNatLit 64)) a b
+
+@[noinline] private def mkBv64Sub (a b : Expr) : Expr :=
+  mkHomBin ``HSub.hSub ``instHSub mkBv64Ty (mkApp (mkConst ``BitVec.instSub) (mkSymNatLit 64)) a b
+
+@[noinline] private def mkBv64Mul (a b : Expr) : Expr :=
+  mkHomBin ``HMul.hMul ``instHMul mkBv64Ty (mkApp (mkConst ``BitVec.instMul) (mkSymNatLit 64)) a b
+
+@[noinline] private def mkBv64Neg (a : Expr) : Expr :=
+  mkApp3 (mkConst ``Neg.neg [Level.zero]) mkBv64Ty
+    (mkApp (mkConst ``BitVec.instNeg) (mkSymNatLit 64)) a
+
+@[noinline] private def mkNatAddE (a b : Expr) : Expr :=
+  mkHomBin ``HAdd.hAdd ``instHAdd (mkConst ``Nat) (mkConst ``instAddNat) a b
+
+@[noinline] private def mkNatSubE (a b : Expr) : Expr :=
+  mkHomBin ``HSub.hSub ``instHSub (mkConst ``Nat) (mkConst ``instSubNat) a b
+
+@[noinline] private def mkNatMulE (a b : Expr) : Expr :=
+  mkHomBin ``HMul.hMul ``instHMul (mkConst ``Nat) (mkConst ``instMulNat) a b
+
+@[noinline] private def mkNatPow2E (sh : Expr) : Expr :=
+  let natTy := mkConst ``Nat
+  let inst := mkApp3 (mkConst ``instHPow [Level.zero, Level.zero]) natTy natTy
+    (mkApp2 (mkConst ``instPowNat [Level.zero]) natTy (mkConst ``instNatPowNat))
+  mkApp6 (mkConst ``HPow.hPow [Level.zero, Level.zero, Level.zero])
+    natTy natTy natTy inst (mkSymNatLit 2) sh
+
+@[noinline] private def mkNatLeE (a b : Expr) : Expr :=
+  mkApp4 (mkConst ``LE.le [Level.zero]) (mkConst ``Nat) (mkConst ``instLENat) a b
+
+@[noinline] private def mkExpEq (pf lhs rhs : Expr) : MetaM Expr := do
+  mkExpectedTypeHint pf (← mkEq lhs rhs)
+
+private def arrFoldGo {α β : Type} (xs : Array α) (f : β → α → β) (i : Nat) (acc : β) :
+    Nat → β
+  | 0 => acc
+  | rem + 1 =>
+    if h : i < xs.size then arrFoldGo xs f (i + 1) (f acc xs[i]) rem else acc
+
+@[noinline, nospecialize] private def arrFold {α β : Type} (xs : Array α) (init : β)
+    (f : β → α → β) : β :=
+  arrFoldGo xs f 0 init xs.size
+
+private def arrAnyGo {α : Type} (xs : Array α) (p : α → Bool) (i : Nat) : Nat → Bool
+  | 0 => false
+  | rem + 1 =>
+    if h : i < xs.size then
+      if p xs[i] then true else arrAnyGo xs p (i + 1) rem
+    else false
+
+@[noinline, nospecialize] private def arrAny {α : Type} (xs : Array α) (p : α → Bool) : Bool :=
+  arrAnyGo xs p 0 xs.size
+
+private def arrFindSomeGo {α β : Type} (xs : Array α) (f : α → Option β) (i : Nat) :
+    Nat → Option β
+  | 0 => none
+  | rem + 1 =>
+    if h : i < xs.size then
+      match f xs[i] with
+      | some v => some v
+      | none => arrFindSomeGo xs f (i + 1) rem
+    else none
+
+@[noinline, nospecialize] private def arrFindSome {α β : Type} (xs : Array α)
+    (f : α → Option β) : Option β :=
+  arrFindSomeGo xs f 0 xs.size
+
+private def arrFoldGCGo {α β : Type} (xs : Array α) (f : β → α → FC.GrindContextM β)
+    (i : Nat) (acc : β) : Nat → FC.GrindContextM β
+  | 0 => return acc
+  | rem + 1 =>
+    if h : i < xs.size then do arrFoldGCGo xs f (i + 1) (← f acc xs[i]) rem else return acc
+
+@[noinline, nospecialize] private def arrFoldGC {α β : Type} (xs : Array α) (init : β)
+    (f : β → α → FC.GrindContextM β) : FC.GrindContextM β :=
+  arrFoldGCGo xs f 0 init xs.size
+
+private def insertSortedGo {α : Type} (lt : α → α → Bool) (x : α) (src : Array α) (i : Nat)
+    (acc : Array α) (inserted : Bool) : Nat → Array α
+  | 0 => if inserted then acc else acc.push x
+  | rem + 1 =>
+    if h : i < src.size then
+      let y := src[i]
+      if !inserted && lt x y then
+        insertSortedGo lt x src (i + 1) ((acc.push x).push y) true rem
+      else
+        insertSortedGo lt x src (i + 1) (acc.push y) inserted rem
+    else if inserted then acc else acc.push x
+
+@[noinline, nospecialize] private def insertSortArr {α : Type} (lt : α → α → Bool)
+    (xs : Array α) : Array α :=
+  arrFold xs (Array.mkEmpty xs.size) fun acc x =>
+    insertSortedGo lt x acc 0 (Array.mkEmpty (acc.size + 1)) false acc.size
+
 /-! ## Polynomial Representation over `BitVec 64` Ring / `Nat` Preimages -/
 
 /-- A monomial is a sorted product of atomic expressions (`BitVec 64` atoms or `Nat` preimages). -/
 private abbrev Mono := Array Expr
 
-set_option genSizeOf false in
-set_option genInjectivity false in
 /-- Linear combination `const + Σ coeffᵢ * monoᵢ` with exact `Int` coefficients. -/
 private structure Poly where
   const : Int := 0
@@ -112,63 +253,73 @@ private structure Poly where
 
 private instance : Inhabited Poly := ⟨{}⟩
 
-private def monoCompare (a b : Mono) : Ordering :=
+private def monoCompareGo (a b : Mono) (i : Nat) : Nat → Ordering
+  | 0 => .eq
+  | rem + 1 =>
+    if h1 : i < a.size then
+      if h2 : i < b.size then
+        let ai := a[i]; let bi := b[i]
+        if ai != bi then (if Expr.lt ai bi then .lt else .gt)
+        else monoCompareGo a b (i + 1) rem
+      else .gt
+    else .eq
+
+@[noinline] private def monoCompare (a b : Mono) : Ordering :=
   if a.size < b.size then .lt
   else if a.size > b.size then .gt
-  else Id.run do
-    for i in [:a.size] do
-      let ai := a[i]!
-      let bi := b[i]!
-      if ai != bi then
-        return if Expr.lt ai bi then .lt else .gt
-    return .eq
+  else monoCompareGo a b 0 a.size
 
-private def monoMul (a b : Mono) : Mono :=
-  (a ++ b).qsort Expr.lt
+@[noinline] private def monoEq (a b : Mono) : Bool :=
+  monoCompare a b == .eq
+
+@[noinline] private def monoMul (a b : Mono) : Mono :=
+  insertSortArr Expr.lt (a ++ b)
 
 private def Poly.constOf (c : Int) : Poly := { const := c, terms := #[] }
 
 private def Poly.atom (e : Expr) : Poly := { const := 0, terms := #[(#[e], 1)] }
 
-private def Poly.addTerm (p : Poly) (m : Mono) (c : Int) : Poly :=
+private def polyAddTermGo (terms : Array (Mono × Int)) (m : Mono) (c : Int) (i : Nat) :
+    Nat → Array (Mono × Int)
+  | 0 => terms.push (m, c)
+  | rem + 1 =>
+    if h : i < terms.size then
+      if monoEq terms[i].1 m then
+        let c' := terms[i].2 + c
+        if c' == 0 then terms.eraseIdx! i else terms.set i (m, c')
+      else polyAddTermGo terms m c (i + 1) rem
+    else terms.push (m, c)
+
+@[noinline] private def Poly.addTerm (p : Poly) (m : Mono) (c : Int) : Poly :=
   if c == 0 then p
   else if m.isEmpty then { p with const := p.const + c }
-  else Id.run do
-    let terms := p.terms
-    for i in [:terms.size] do
-      if terms[i]!.1 == m then
-        let c' := terms[i]!.2 + c
-        if c' == 0 then
-          return { p with terms := terms.eraseIdx! i }
-        else
-          return { p with terms := terms.set! i (m, c') }
-    return { p with terms := terms.push (m, c) }
+  else { p with terms := polyAddTermGo p.terms m c 0 p.terms.size }
 
-private def Poly.add (p q : Poly) : Poly :=
-  q.terms.foldl (fun acc (m, c) => acc.addTerm m c) { p with const := p.const + q.const }
+@[noinline] private def Poly.add (p q : Poly) : Poly :=
+  arrFold q.terms { p with const := p.const + q.const } fun acc (m, c) => acc.addTerm m c
 
-private def Poly.scale (k : Int) (p : Poly) : Poly :=
+@[noinline] private def Poly.scale (k : Int) (p : Poly) : Poly :=
   if k == 0 then {}
-  else { const := k * p.const, terms := p.terms.map fun (m, c) => (m, k * c) }
+  else
+    { const := k * p.const
+      terms := arrFold p.terms (Array.mkEmpty p.terms.size) fun a (m, c) => a.push (m, k * c) }
 
-private def Poly.sub (p q : Poly) : Poly :=
+@[noinline] private def Poly.sub (p q : Poly) : Poly :=
   p.add (q.scale (-1))
 
-private def Poly.mul (p q : Poly) : Poly := Id.run do
-  let mut out : Poly := Poly.constOf (p.const * q.const)
-  if p.const != 0 then
-    for (mq, cq) in q.terms do
-      out := out.addTerm mq (p.const * cq)
-  if q.const != 0 then
-    for (mp, cp) in p.terms do
-      out := out.addTerm mp (cp * q.const)
-  for (mp, cp) in p.terms do
-    for (mq, cq) in q.terms do
-      out := out.addTerm (monoMul mp mq) (cp * cq)
-  return out
+@[noinline] private def Poly.mul (p q : Poly) : Poly :=
+  let out := Poly.constOf (p.const * q.const)
+  let out := if p.const != 0 then
+      arrFold q.terms out fun acc (mq, cq) => acc.addTerm mq (p.const * cq)
+    else out
+  let out := if q.const != 0 then
+      arrFold p.terms out fun acc (mp, cp) => acc.addTerm mp (cp * q.const)
+    else out
+  arrFold p.terms out fun acc (mp, cp) =>
+    arrFold q.terms acc fun acc2 (mq, cq) => acc2.addTerm (monoMul mp mq) (cp * cq)
 
 /-- Canonical signed representative modulo `2^64` in `[-2^63, 2^63)`. -/
-private def signedMod64 (c : Int) : Int :=
+@[noinline] private def signedMod64 (c : Int) : Int :=
   let m : Int := Int.ofNat (2 ^ 64)
   let half : Int := Int.ofNat (2 ^ 63)
   let r := c % m
@@ -176,22 +327,11 @@ private def signedMod64 (c : Int) : Int :=
 
 /-- True iff `p` reduces modulo `2^64` to a non-zero constant (all monomial coefficients are `0`
 mod `2^64` and `const % 2^64 ≠ 0`). -/
-private def Poly.isNonZeroConstMod64 (p : Poly) : Bool :=
+@[noinline] private def Poly.isNonZeroConstMod64 (p : Poly) : Bool :=
   signedMod64 p.const != 0 &&
-    p.terms.all fun (_, c) => signedMod64 c == 0
+    !arrAny p.terms fun (_, c) => signedMod64 c != 0
 
-private def mkSymNatLit (n : Nat) : Expr :=
-  let raw := mkRawNatLit n
-  mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkConst ``Nat) raw
-    (mkApp (mkConst ``instOfNatNat) raw)
-
-private def mkOfNat64 (t : Expr) : Expr :=
-  mkApp2 (mkConst ``BitVec.ofNat) (mkSymNatLit 64) t
-
-private def mkToNat (w x : Expr) : Expr :=
-  mkApp2 (mkConst ``BitVec.toNat) w x
-
-private def evalBvShiftAmt? (tyRhs rhs : Expr) : Option Nat :=
+@[noinline] private def evalBvShiftAmt? (tyRhs rhs : Expr) : Option Nat :=
   let tyRhs := tyRhs.consumeMData
   if tyRhs.isConstOf ``Nat then
     FC.Wnf.evalConstNat? rhs
@@ -199,220 +339,235 @@ private def evalBvShiftAmt? (tyRhs rhs : Expr) : Option Nat :=
     FC.Wnf.evalConstNat? (mkToNat tyRhs.appArg! rhs)
   else none
 
-private def mkBvShiftRightNatE (wE lhs : Expr) (sh : Nat) : Expr :=
+@[noinline] private def mkBvShiftRightNatE (wE lhs : Expr) (sh : Nat) : Expr :=
   let bvTy := mkApp (mkConst ``BitVec) wE
   let inst := mkApp (mkConst ``BitVec.instHShiftRightNat) wE
   mkApp6 (mkConst ``HShiftRight.hShiftRight [Level.zero, Level.zero, Level.zero])
     bvTy (mkConst ``Nat) bvTy inst lhs (mkSymNatLit sh)
 
-private def mkBvShiftRightNat (w : Nat) (lhs : Expr) (sh : Nat) : Expr :=
+@[noinline] private def mkBvShiftRightNat (w : Nat) (lhs : Expr) (sh : Nat) : Expr :=
   mkBvShiftRightNatE (mkSymNatLit w) lhs sh
 
-private def liftNatPolyToBv64 (p : Poly) : Poly :=
+@[noinline] private def liftNatPolyToBv64 (p : Poly) : Poly :=
   { const := p.const
-    terms := p.terms.map fun (m, c) => (m.map mkOfNat64, c) }
+    terms := arrFold p.terms (Array.mkEmpty p.terms.size) fun a (m, c) =>
+      a.push (arrFold m (Array.mkEmpty m.size) (fun b e => b.push (mkOfNat64 e)), c) }
 
-private def natBinArgs? (hNm rawNm : Name) (e : Expr) : Option (Expr × Expr) :=
-  if e.isAppOfArity hNm 6 && (e.getArg! 0).isConstOf ``Nat then
-    some (e.getArg! 4, e.getArg! 5)
+@[noinline] private def natBinArgs? (hNm rawNm : Name) (e : Expr) : Option (Expr × Expr) :=
+  if e.isAppOfArity hNm 6 && (argAt e 0).isConstOf ``Nat then
+    some (argAt e 4, argAt e 5)
   else if e.isAppOfArity rawNm 2 then
-    some (e.getArg! 0, e.getArg! 1)
+    some (argAt e 0, argAt e 1)
   else none
 
-/-- Reify a `Nat` expression into a `Poly` whose atoms are `Nat` expressions. -/
-private partial def reifyNatPoly (e0 : Expr) : Poly :=
-  let e := e0.consumeMData
-  if let some n := FC.Wnf.evalConstNat? e then
-    Poly.constOf (Int.ofNat n)
-  else if let some (a, b) := natBinArgs? ``HAdd.hAdd ``Nat.add e then
-    (reifyNatPoly a).add (reifyNatPoly b)
-  else if let some (a, b) := natBinArgs? ``HMul.hMul ``Nat.mul e then
-    (reifyNatPoly a).mul (reifyNatPoly b)
-  else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 && (e.getArg! 0).isConstOf ``Nat then
-    match FC.Wnf.evalConstNat? (e.getArg! 5) with
-    | some sh =>
-      if sh < 64 then (reifyNatPoly (e.getArg! 4)).scale (Int.ofNat (2 ^ sh))
-      else Poly.atom e
-    | none => Poly.atom e
-  else if let some (a, b) := natBinArgs? ``HShiftRight.hShiftRight ``Nat.shiftRight e then
-    if FC.Wnf.evalConstNat? b == some 0 then reifyNatPoly a else Poly.atom e
-  else if e.isAppOfArity ``BitVec.toNat 2 then
-    let wE := e.getArg! 0
-    let arg := (e.getArg! 1).consumeMData
-    if (arg.isAppOfArity ``BitVec.setWidth 3 || arg.isAppOfArity ``BitVec.zeroExtend 3) then
-      match FC.Wnf.evalConstNat? (arg.getArg! 0), FC.Wnf.evalConstNat? wE with
-      | some w1, some w2 =>
-        if w1 ≤ w2 then reifyNatPoly (mkToNat (mkSymNatLit w1) (arg.getArg! 2))
+private def reifyNatPolyGo : Nat → Expr → Poly
+  | 0, e0 => Poly.atom e0.consumeMData
+  | fuel + 1, e0 =>
+    let e := e0.consumeMData
+    if let some n := FC.Wnf.evalConstNat? e then
+      Poly.constOf (Int.ofNat n)
+    else if let some (a, b) := natBinArgs? ``HAdd.hAdd ``Nat.add e then
+      (reifyNatPolyGo fuel a).add (reifyNatPolyGo fuel b)
+    else if let some (a, b) := natBinArgs? ``HMul.hMul ``Nat.mul e then
+      (reifyNatPolyGo fuel a).mul (reifyNatPolyGo fuel b)
+    else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 && (argAt e 0).isConstOf ``Nat then
+      match FC.Wnf.evalConstNat? (argAt e 5) with
+      | some sh =>
+        if sh < 64 then (reifyNatPolyGo fuel (argAt e 4)).scale (Int.ofNat (2 ^ sh))
         else Poly.atom e
-      | _, _ => Poly.atom e
-    else if arg.isAppOfArity ``HShiftRight.hShiftRight 6 &&
-        arg.getArg! 0 == arg.getArg! 2 then
-      match FC.Wnf.evalConstNat? wE, evalBvShiftAmt? (arg.getArg! 1) (arg.getArg! 5) with
-      | some w, some 0 => reifyNatPoly (mkToNat (mkSymNatLit w) (arg.getArg! 4))
-      | some w, some sh =>
-        if w == 64 && sh ≥ 64 then Poly.constOf 0
-        else Poly.atom (mkToNat (mkSymNatLit w) (mkBvShiftRightNat w (arg.getArg! 4) sh))
-      | some _w, none =>
-        Poly.atom (mkToNat wE arg)
-      | _, _ => Poly.atom e
-    else
-      Poly.atom e
-  else
-    Poly.atom e
-
-private def isBv64Type (ty : Expr) : Bool :=
-  let ty := ty.consumeMData
-  ty.isAppOfArity ``BitVec 1 && FC.natLit? ty.appArg! == some 64
-
-private def isBv64BinApp (e : Expr) (nm : Name) : Bool :=
-  e.isAppOfArity nm 6 && isBv64Type (e.getArg! 0) &&
-    isBv64Type (e.getArg! 1) && isBv64Type (e.getArg! 2)
-
-/-- Width-exact `BitVec 64` identity-wrapper peeling (unlike heuristic `FC.Addr.peelAddr`, never
-strips `BitVec.ofNat 64 (x.toNat)` when `x`'s width differs from `64`). -/
-private partial def peelBv64Exact (e0 : Expr) : Expr :=
-  let e := e0.consumeMData
-  if e.isAppOfArity ``BitVec.setWidth 3 &&
-      FC.natLit? (e.getArg! 0) == some 64 && FC.natLit? (e.getArg! 1) == some 64 then
-    peelBv64Exact (e.getArg! 2)
-  else if e.isAppOfArity ``BitVec.extractLsb' 4 &&
-      FC.natLit? (e.getArg! 0) == some 64 &&
-      FC.natLit? (e.getArg! 1) == some 0 &&
-      FC.natLit? (e.getArg! 2) == some 64 then
-    peelBv64Exact (e.getArg! 3)
-  else if e.isAppOfArity ``BitVec.ofNat 2 && FC.natLit? (e.getArg! 0) == some 64 then
-    let t := (e.getArg! 1).consumeMData
-    let t := if t.isAppOfArity ``HShiftRight.hShiftRight 6 &&
-        (t.getArg! 0).isConstOf ``Nat && FC.natLit? (t.getArg! 5) == some 0 then
-      (t.getArg! 4).consumeMData else t
-    if t.isAppOfArity ``BitVec.toNat 2 && FC.natLit? (t.getArg! 0) == some 64 then
-      peelBv64Exact (t.getArg! 1)
-    else e
-  else if e.isAppOfArity ``Prod.fst 3 && (e.getArg! 2).consumeMData.isAppOfArity ``Prod.mk 4 then
-    peelBv64Exact ((e.getArg! 2).consumeMData.getArg! 2)
-  else e
-
-/-- Width-checked `BitVec.ofInt 64 (x.toInt + c₁ + …)` where `x : BitVec 64`. -/
-private partial def intSum64? (t0 : Expr) : Option (Expr × Int) :=
-  let t := t0.consumeMData
-  if t.isAppOfArity ``BitVec.toInt 2 && FC.natLit? (t.getArg! 0) == some 64 then
-    some (t.getArg! 1, 0)
-  else if t.isAppOfArity ``HAdd.hAdd 6 && (t.getArg! 0).isConstOf ``Int &&
-      (t.getArg! 1).isConstOf ``Int && (t.getArg! 2).isConstOf ``Int then
-    match FC.Addr.intLit? (t.getArg! 5), intSum64? (t.getArg! 4) with
-    | some c, some (x, d) => some (x, c + d)
-    | _, _ =>
-      match FC.Addr.intLit? (t.getArg! 4), intSum64? (t.getArg! 5) with
-      | some c, some (x, d) => some (x, c + d)
-      | _, _ => none
-  else none
-
-/-- Reify a `BitVec 64` expression into an exact `Poly` modulo `2^64`.
-Atoms are either `BitVec 64` expressions or `BitVec.ofNat 64 t` Nat preimages. -/
-private partial def reifyBv64Poly (e0 : Expr) : Poly :=
-  let e := peelBv64Exact e0
-  if let some n := FC.natLit? e then
-    Poly.constOf (Int.ofNat n)
-  else if e.isAppOfArity ``BitVec.ofNat 2 && FC.natLit? (e.getArg! 0) == some 64 then
-    let t := (e.getArg! 1).consumeMData
-    let t := if t.isAppOfArity ``HMod.hMod 6 && (t.getArg! 0).isConstOf ``Nat &&
-        FC.Wnf.twoPowExp? (t.getArg! 5) == some 64 then t.getArg! 4 else t
-    liftNatPolyToBv64 (reifyNatPoly t)
-  else if e.isAppOfArity ``BitVec.ofInt 2 && FC.natLit? (e.getArg! 0) == some 64 then
-    match intSum64? (e.getArg! 1) with
-    | some (x, c) => (reifyBv64Poly x).add (Poly.constOf c)
-    | none =>
-      match FC.Addr.intLit? (e.getArg! 1) with
-      | some c => Poly.constOf c
       | none => Poly.atom e
-  else if (e.isAppOfArity ``BitVec.setWidth 3 || e.isAppOfArity ``BitVec.zeroExtend 3) &&
-      FC.natLit? (e.getArg! 1) == some 64 then
-    let wE := e.getArg! 0
-    let y := e.getArg! 2
-    match FC.Wnf.evalConstNat? wE with
-    | some w =>
-      if w == 64 then reifyBv64Poly y
-      else if w < 64 then liftNatPolyToBv64 (reifyNatPoly (mkToNat wE y))
+    else if let some (a, b) := natBinArgs? ``HShiftRight.hShiftRight ``Nat.shiftRight e then
+      if evalNatEq b 0 then reifyNatPolyGo fuel a else Poly.atom e
+    else if e.isAppOfArity ``BitVec.toNat 2 then
+      let wE := argAt e 0
+      let arg := (argAt e 1).consumeMData
+      if arg.isAppOfArity ``BitVec.setWidth 3 || arg.isAppOfArity ``BitVec.zeroExtend 3 then
+        match FC.Wnf.evalConstNat? (argAt arg 0), FC.Wnf.evalConstNat? wE with
+        | some w1, some w2 =>
+          if w1 ≤ w2 then reifyNatPolyGo fuel (mkToNat (mkSymNatLit w1) (argAt arg 2))
+          else Poly.atom e
+        | _, _ => Poly.atom e
+      else if arg.isAppOfArity ``HShiftRight.hShiftRight 6 && argAt arg 0 == argAt arg 2 then
+        match FC.Wnf.evalConstNat? wE, evalBvShiftAmt? (argAt arg 1) (argAt arg 5) with
+        | some w, some 0 => reifyNatPolyGo fuel (mkToNat (mkSymNatLit w) (argAt arg 4))
+        | some w, some sh =>
+          if w == 64 && sh ≥ 64 then Poly.constOf 0
+          else Poly.atom (mkToNat (mkSymNatLit w) (mkBvShiftRightNat w (argAt arg 4) sh))
+        | some _, none => Poly.atom (mkToNat wE arg)
+        | _, _ => Poly.atom e
       else Poly.atom e
-    | none => Poly.atom e
-  else if isBv64BinApp e ``HAdd.hAdd then
-    (reifyBv64Poly (e.getArg! 4)).add (reifyBv64Poly (e.getArg! 5))
-  else if isBv64BinApp e ``HSub.hSub then
-    (reifyBv64Poly (e.getArg! 4)).sub (reifyBv64Poly (e.getArg! 5))
-  else if e.isAppOfArity ``Neg.neg 3 && isBv64Type (e.getArg! 0) then
-    (reifyBv64Poly (e.getArg! 2)).scale (-1)
-  else if isBv64BinApp e ``HMul.hMul then
-    (reifyBv64Poly (e.getArg! 4)).mul (reifyBv64Poly (e.getArg! 5))
-  else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 && isBv64Type (e.getArg! 0) &&
-      isBv64Type (e.getArg! 2) then
-    let lhs := e.getArg! 4
-    let rhs := e.getArg! 5
-    match evalBvShiftAmt? (e.getArg! 1) rhs with
-    | some sh =>
-      if sh < 64 then (reifyBv64Poly lhs).scale (Int.ofNat (2 ^ sh))
-      else Poly.atom e
-    | none => Poly.atom e
-  else if e.isAppOfArity ``HShiftRight.hShiftRight 6 && isBv64Type (e.getArg! 0) &&
-      isBv64Type (e.getArg! 2) then
-    let lhs := e.getArg! 4
-    let rhs := e.getArg! 5
-    match evalBvShiftAmt? (e.getArg! 1) rhs with
-    | some 0 => reifyBv64Poly lhs
-    | some sh =>
-      if sh ≥ 64 then Poly.constOf 0
-      else Poly.atom (mkOfNat64 (mkToNat (mkSymNatLit 64) (mkBvShiftRightNat 64 lhs sh)))
-    | none => Poly.atom (mkOfNat64 (mkToNat (mkSymNatLit 64) e))
-  else
-    Poly.atom e
+    else Poly.atom e
 
-private def atomToNatPreimage (a : Expr) : Expr :=
-  if a.isAppOfArity ``BitVec.ofNat 2 && FC.natLit? (a.getArg! 0) == some 64 then
-    a.getArg! 1
-  else
-    mkToNat (mkSymNatLit 64) a
+@[noinline] private def reifyNatPoly (e : Expr) : Poly :=
+  reifyNatPolyGo 128 e
 
-private def mkNatMul (a b : Expr) : MetaM Expr := mkAppM ``HMul.hMul #[a, b]
-private def mkNatAdd (a b : Expr) : MetaM Expr := mkAppM ``HAdd.hAdd #[a, b]
+@[noinline] private def isBv64Type (ty : Expr) : Bool :=
+  let ty := ty.consumeMData
+  ty.isAppOfArity ``BitVec 1 && natLitEq ty.appArg! 64
 
-private def monoToNatExpr (m : Mono) : MetaM Expr := do
-  let preimages := m.map atomToNatPreimage
-  let some f0 := preimages[0]? | return mkNatLit 1
-  preimages.extract 1 preimages.size |>.foldlM mkNatMul f0
+@[noinline] private def isBv64BinApp (e : Expr) (nm : Name) : Bool :=
+  e.isAppOfArity nm 6 && isBv64Type (argAt e 0) &&
+    isBv64Type (argAt e 1) && isBv64Type (argAt e 2)
+
+@[noinline] private def isOfNat64 (e : Expr) : Bool :=
+  e.isAppOfArity ``BitVec.ofNat 2 && natLitEq (argAt e 0) 64
+
+@[noinline] private def isOfInt64 (e : Expr) : Bool :=
+  e.isAppOfArity ``BitVec.ofInt 2 && natLitEq (argAt e 0) 64
+
+private def peelBv64ExactGo : Nat → Expr → Expr
+  | 0, e0 => e0.consumeMData
+  | fuel + 1, e0 =>
+    let e := e0.consumeMData
+    if e.isAppOfArity ``BitVec.setWidth 3 &&
+        natLitEq (argAt e 0) 64 && natLitEq (argAt e 1) 64 then
+      peelBv64ExactGo fuel (argAt e 2)
+    else if e.isAppOfArity ``BitVec.extractLsb' 4 &&
+        natLitEq (argAt e 0) 64 && natLitEq (argAt e 1) 0 && natLitEq (argAt e 2) 64 then
+      peelBv64ExactGo fuel (argAt e 3)
+    else if isOfNat64 e then
+      let t := (argAt e 1).consumeMData
+      let t := if t.isAppOfArity ``HShiftRight.hShiftRight 6 &&
+          (argAt t 0).isConstOf ``Nat && natLitEq (argAt t 5) 0 then
+        (argAt t 4).consumeMData else t
+      if t.isAppOfArity ``BitVec.toNat 2 && natLitEq (argAt t 0) 64 then
+        peelBv64ExactGo fuel (argAt t 1)
+      else e
+    else if e.isAppOfArity ``Prod.fst 3 && (argAt e 2).consumeMData.isAppOfArity ``Prod.mk 4 then
+      peelBv64ExactGo fuel (argAt (argAt e 2).consumeMData 2)
+    else e
+
+@[noinline] private def peelBv64Exact (e : Expr) : Expr :=
+  peelBv64ExactGo 64 e
+
+private def intSum64Go : Nat → Expr → Option (Expr × Int)
+  | 0, _ => none
+  | fuel + 1, t0 =>
+    let t := t0.consumeMData
+    if t.isAppOfArity ``BitVec.toInt 2 && natLitEq (argAt t 0) 64 then
+      some (argAt t 1, 0)
+    else if t.isAppOfArity ``HAdd.hAdd 6 && (argAt t 0).isConstOf ``Int &&
+        (argAt t 1).isConstOf ``Int && (argAt t 2).isConstOf ``Int then
+      match FC.Addr.intLit? (argAt t 5), intSum64Go fuel (argAt t 4) with
+      | some c, some (x, d) => some (x, c + d)
+      | _, _ =>
+        match FC.Addr.intLit? (argAt t 4), intSum64Go fuel (argAt t 5) with
+        | some c, some (x, d) => some (x, c + d)
+        | _, _ => none
+    else none
+
+private def reifyBv64PolyGo : Nat → Expr → Poly
+  | 0, e0 => Poly.atom (peelBv64Exact e0)
+  | fuel + 1, e0 =>
+    let e := peelBv64Exact e0
+    if let some n := FC.natLit? e then
+      Poly.constOf (Int.ofNat n)
+    else if isOfNat64 e then
+      let t := (argAt e 1).consumeMData
+      let t := if t.isAppOfArity ``HMod.hMod 6 && (argAt t 0).isConstOf ``Nat &&
+          twoPowEq (argAt t 5) 64 then argAt t 4 else t
+      liftNatPolyToBv64 (reifyNatPoly t)
+    else if isOfInt64 e then
+      match intSum64Go 64 (argAt e 1) with
+      | some (x, c) => (reifyBv64PolyGo fuel x).add (Poly.constOf c)
+      | none =>
+        match FC.Addr.intLit? (argAt e 1) with
+        | some c => Poly.constOf c
+        | none => Poly.atom e
+    else if (e.isAppOfArity ``BitVec.setWidth 3 || e.isAppOfArity ``BitVec.zeroExtend 3) &&
+        natLitEq (argAt e 1) 64 then
+      let wE := argAt e 0; let y := argAt e 2
+      match FC.Wnf.evalConstNat? wE with
+      | some w =>
+        if w == 64 then reifyBv64PolyGo fuel y
+        else if w < 64 then liftNatPolyToBv64 (reifyNatPoly (mkToNat wE y))
+        else Poly.atom e
+      | none => Poly.atom e
+    else if isBv64BinApp e ``HAdd.hAdd then
+      (reifyBv64PolyGo fuel (argAt e 4)).add (reifyBv64PolyGo fuel (argAt e 5))
+    else if isBv64BinApp e ``HSub.hSub then
+      (reifyBv64PolyGo fuel (argAt e 4)).sub (reifyBv64PolyGo fuel (argAt e 5))
+    else if e.isAppOfArity ``Neg.neg 3 && isBv64Type (argAt e 0) then
+      (reifyBv64PolyGo fuel (argAt e 2)).scale (-1)
+    else if isBv64BinApp e ``HMul.hMul then
+      (reifyBv64PolyGo fuel (argAt e 4)).mul (reifyBv64PolyGo fuel (argAt e 5))
+    else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 && isBv64Type (argAt e 0) &&
+        isBv64Type (argAt e 2) then
+      match evalBvShiftAmt? (argAt e 1) (argAt e 5) with
+      | some sh =>
+        if sh < 64 then (reifyBv64PolyGo fuel (argAt e 4)).scale (Int.ofNat (2 ^ sh))
+        else Poly.atom e
+      | none => Poly.atom e
+    else if e.isAppOfArity ``HShiftRight.hShiftRight 6 && isBv64Type (argAt e 0) &&
+        isBv64Type (argAt e 2) then
+      let lhs := argAt e 4
+      match evalBvShiftAmt? (argAt e 1) (argAt e 5) with
+      | some 0 => reifyBv64PolyGo fuel lhs
+      | some sh =>
+        if sh ≥ 64 then Poly.constOf 0
+        else Poly.atom (mkOfNat64 (mkToNat (mkSymNatLit 64) (mkBvShiftRightNat 64 lhs sh)))
+      | none => Poly.atom (mkOfNat64 (mkToNat (mkSymNatLit 64) e))
+    else Poly.atom e
+
+@[noinline] private def reifyBv64Poly (e : Expr) : Poly :=
+  reifyBv64PolyGo 128 e
+
+@[noinline] private def atomToNatPreimage (a : Expr) : Expr :=
+  if isOfNat64 a then argAt a 1 else mkToNat (mkSymNatLit 64) a
+
+@[noinline] private def monoToNatExpr (m : Mono) : Expr :=
+  if h : 0 < m.size then
+    arrFold (m.extract 1 m.size) (atomToNatPreimage m[0]) fun acc a =>
+      mkNatMulE acc (atomToNatPreimage a)
+  else mkNatLit 1
+
+private def polyDivTermsGo (sortedTerms : Array (Mono × Int)) (nI : Int) (i : Nat)
+    (posParts negParts : Array Expr) :
+    Nat → Except Nat (Array Expr × Array Expr)
+  | 0 => .ok (posParts, negParts)
+  | rem + 1 =>
+    if h : i < sortedTerms.size then
+      let (m, cRaw) := sortedTerms[i]
+      let c := signedMod64 cRaw
+      if c == 0 then polyDivTermsGo sortedTerms nI (i + 1) posParts negParts rem
+      else if c % nI != 0 then .error (c % nI).toNat
+      else
+        let q := c / nI
+        let mE := monoToNatExpr m
+        let mag := if q > 0 then q.toNat else (-q).toNat
+        let tE := if mag == 1 then mE else mkNatMulE (mkNatLit mag) mE
+        if q > 0 then
+          polyDivTermsGo sortedTerms nI (i + 1) (posParts.push tE) negParts rem
+        else if q < 0 then
+          polyDivTermsGo sortedTerms nI (i + 1) posParts (negParts.push tE) rem
+        else
+          polyDivTermsGo sortedTerms nI (i + 1) posParts negParts rem
+    else .ok (posParts, negParts)
+
+@[noinline] private def sumNatParts (parts : Array Expr) : Option Expr :=
+  if h : 0 < parts.size then
+    some (arrFold (parts.extract 1 parts.size) parts[0] mkNatAddE)
+  else none
 
 /-- Build `(pos?, neg?)` parts of a `Poly` after dividing each coefficient by stride `n`.
 Returns `.error rem` if any coefficient has non-zero residue modulo `n`. -/
-private def polyDivByStride (p : Poly) (n : Nat) :
-    MetaM (Except Nat (Option Expr × Option Expr)) := do
+@[noinline] private def polyDivByStride (p : Poly) (n : Nat) :
+    Except Nat (Option Expr × Option Expr) :=
   let nI : Int := Int.ofNat n
-  let mut posParts : Array Expr := #[]
-  let mut negParts : Array Expr := #[]
   let c0 := signedMod64 p.const
-  if c0 % nI != 0 then
-    return .error (c0 % nI).toNat
-  let q0 := c0 / nI
-  let sortedTerms := p.terms.qsort fun a b => monoCompare a.1 b.1 == .lt
-  for (m, cRaw) in sortedTerms do
-    let c := signedMod64 cRaw
-    if c == 0 then continue
-    if c % nI != 0 then
-      return .error (c % nI).toNat
-    let q := c / nI
-    let mE ← monoToNatExpr m
-    let term (mag : Nat) : MetaM Expr :=
-      if mag == 1 then pure mE else mkNatMul (mkNatLit mag) mE
-    if q > 0 then posParts := posParts.push (← term q.toNat)
-    else if q < 0 then negParts := negParts.push (← term (-q).toNat)
-  if q0 > 0 then posParts := posParts.push (mkNatLit q0.toNat)
-  else if q0 < 0 then negParts := negParts.push (mkNatLit (-q0).toNat)
-  let sumParts (parts : Array Expr) : MetaM (Option Expr) := do
-    let some p0 := parts[0]? | return none
-    return some (← parts.extract 1 parts.size |>.foldlM mkNatAdd p0)
-  return .ok (← sumParts posParts, ← sumParts negParts)
+  if c0 % nI != 0 then .error (c0 % nI).toNat
+  else
+    let q0 := c0 / nI
+    let sortedTerms := insertSortArr (fun a b => monoCompare a.1 b.1 == .lt) p.terms
+    match polyDivTermsGo sortedTerms nI 0 #[] #[] sortedTerms.size with
+    | .error r => .error r
+    | .ok (posParts, negParts) =>
+      let posParts := if q0 > 0 then posParts.push (mkNatLit q0.toNat) else posParts
+      let negParts := if q0 < 0 then negParts.push (mkNatLit (-q0).toNat) else negParts
+      .ok (sumNatParts posParts, sumNatParts negParts)
 
 /-! ## `CanonAddr` and Per-Run Reification Cache -/
 
-set_option genSizeOf false in
-set_option genInjectivity false in
 /-- Untrusted canonical view `base + poly` of a `BitVec 64` address. -/
 private structure CanonAddr where
   base?      : Option Expr
@@ -427,21 +582,38 @@ private instance : Inhabited CanonAddr :=
   ⟨{ base? := none, altBases := #[], poly := {}, fullPoly := {}, fvars := #[],
      isConst := false, isFallback := false }⟩
 
-private initialize canonCacheRef : IO.Ref (Std.HashMap Expr CanonAddr) ← IO.mkRef {}
+private initialize canonCacheRef : IO.Ref (Array (Option (Expr × CanonAddr))) ← IO.mkRef #[]
 
-initialize registerAddrCacheClearer (canonCacheRef.set {})
+initialize registerAddrCacheClearer (canonCacheRef.set #[])
 
-private def pushUniqueFVars (acc : Array FVarId) (e : Expr) : Array FVarId :=
+@[noinline] private def canonCacheGet? (e : Expr) : IO (Option CanonAddr) := do
+  let arr ← canonCacheRef.get
+  let slot := e.hash.toNat &&& 4095
+  if h : slot < arr.size then
+    match arr[slot] with
+    | some (k, v) => return if k == e then some v else none
+    | none => return none
+  return none
+
+@[noinline] private def canonCachePut (e : Expr) (ca : CanonAddr) : IO Unit :=
+  canonCacheRef.modify fun arr =>
+    let arr := if arr.size == 4096 then arr else Array.replicate 4096 none
+    let slot := e.hash.toNat &&& 4095
+    if h : slot < arr.size then arr.set slot (some (e, ca)) else arr
+
+@[noinline] private def pushUniqueFVars (acc : Array FVarId) (e : Expr) : Array FVarId :=
   let fvs := (collectFVars {} e).fvarIds
-  fvs.foldl (fun a fv => if a.contains fv then a else a.push fv) acc
+  arrFold fvs acc fun a fv => if arrAny a (· == fv) then a else a.push fv
 
-private def Poly.unitBaseAtoms (p : Poly) : Array Expr :=
-  p.terms.filterMap fun (m, c) =>
-    if signedMod64 c == 1 && m.size == 1 && !(m[0]!.isAppOfArity ``BitVec.ofNat 2) then
-      some m[0]!
-    else none
+@[noinline] private def Poly.unitBaseAtoms (p : Poly) : Array Expr :=
+  arrFold p.terms #[] fun acc (m, c) =>
+    if signedMod64 c == 1 && m.size == 1 then
+      if h : 0 < m.size then
+        if !(m[0].isAppOfArity ``BitVec.ofNat 2) then acc.push m[0] else acc
+      else acc
+    else acc
 
-private def computeCanonAddr (e : Expr) : CanonAddr :=
+@[noinline] private def computeCanonAddr (e : Expr) : CanonAddr :=
   let fullPoly := reifyBv64Poly e
   let altBases := fullPoly.unitBaseAtoms
   let base? := altBases[0]?
@@ -452,368 +624,435 @@ private def computeCanonAddr (e : Expr) : CanonAddr :=
   let isFallback := altBases.isEmpty && e.hasFVar
   let fvars :=
     if !altBases.isEmpty then
-      altBases.foldl pushUniqueFVars #[]
+      arrFold altBases #[] pushUniqueFVars
     else if e.hasFVar then
       (collectFVars {} e).fvarIds
     else #[]
   { base?, altBases, poly, fullPoly, fvars, isConst, isFallback }
 
 /-- Reify `e` into `CanonAddr`, caching pure syntax by `Expr` across the `sym =>` run. -/
-private def canonAddr (e0 : Expr) : MetaM CanonAddr := do
-  let e ← zetaReduce (← instantiateMVars e0)
+@[noinline] private def canonAddr (e0 : Expr) : MetaM CanonAddr := do
+  let e ← zetaReduce (← instExpr e0)
   if !e.hasExprMVar && !e.hasLooseBVars then
-    if let some ca := (← canonCacheRef.get)[e]? then
+    if let some ca ← canonCacheGet? e then
       return ca
     let ca := computeCanonAddr e
-    canonCacheRef.modify fun m =>
-      let m := if m.size > 16384 then {} else m
-      m.insert e ca
+    canonCachePut e ca
     return ca
   return computeCanonAddr e
 
 /-! ## Per-Epoch E-Graph Root and Literal-Pinned Index -/
 
-private def ensureAddrEpoch : FC.GrindContextM FC.AddrIndex := do
-  FC.ensureCompsSeeded
-  let s ← get
-  match s.addr? with
-  | some idx =>
-    if idx.epoch == s.egEpoch then return idx
-  | none => pure ()
-  let idx : FC.AddrIndex := { epoch := s.egEpoch }
-  modify fun st => { st with addr? := some idx }
-  return idx
+private initialize egraphBaseCacheRef :
+    IO.Ref (MVarId × Nat × Array (Option (Expr × Option Expr × Bool))) ←
+  IO.mkRef (⟨.anonymous⟩, 0, #[])
+
+initialize registerAddrCacheClearer (egraphBaseCacheRef.set (⟨.anonymous⟩, 0, #[]))
+
+@[noinline] private def egCacheLookup (arr : Array (Option (Expr × Option Expr × Bool)))
+    (e : Expr) : Option (Option Expr × Bool) :=
+  let slot := e.hash.toNat &&& 1023
+  if h : slot < arr.size then
+    match arr[slot] with
+    | some (k, r?, pin) => if k == e then some (r?, pin) else none
+    | none => none
+  else none
+
+@[noinline] private def egCacheStore (arr : Array (Option (Expr × Option Expr × Bool)))
+    (e : Expr) (info : Option Expr × Bool) : Array (Option (Expr × Option Expr × Bool)) :=
+  let arr := if arr.size == 1024 then arr else Array.replicate 1024 none
+  let slot := e.hash.toNat &&& 1023
+  if h : slot < arr.size then arr.set slot (some (e, info.1, info.2)) else arr
+
+private def queryEGraphOne (e : Expr) : Meta.Grind.GoalM (Option Expr × Bool) := do
+  let some k ← FC.FastPropBv.findKey? e | return (none, false)
+  let root ← Meta.Grind.getRoot k
+  let nodes ← FC.FastPropBv.collectEqcNodes k 64
+  return (some root, arrAny nodes fun n => (FC.natLit? n).isSome)
+
+private def queryEGraphMissingGo (missing : Array Expr) (i : Nat)
+    (out : Array (Option Expr × Bool)) : Nat → Meta.Grind.GoalM (Array (Option Expr × Bool))
+  | 0 => return out
+  | rem + 1 =>
+    if h : i < missing.size then do
+      let info ← queryEGraphOne missing[i]
+      queryEGraphMissingGo missing (i + 1) (out.push info) rem
+    else return out
+
+private def storeEGraphInfosGo (missing : Array Expr) (infos : Array (Option Expr × Bool))
+    (i : Nat) (arr : Array (Option (Expr × Option Expr × Bool))) :
+    Nat → Array (Option (Expr × Option Expr × Bool))
+  | 0 => arr
+  | rem + 1 =>
+    if h1 : i < missing.size then
+      if h2 : i < infos.size then
+        storeEGraphInfosGo missing infos (i + 1) (egCacheStore arr missing[i] infos[i]) rem
+      else arr
+    else arr
 
 /-- Read-only batched lookup of `(root?, isPinnedLit)` in `egoal` for `es`, cached per epoch. -/
-private def queryEGraphBaseInfo (es : Array Expr) :
+@[noinline] private def queryEGraphBaseInfo (es : Array Expr) :
     FC.GrindContextM (Array (Option Expr × Bool)) := do
   if es.isEmpty then return #[]
-  let mut idx ← ensureAddrEpoch
-  let mut missing : Array Expr := #[]
-  for e in es do
-    unless idx.pinnedLit.contains e do
-      unless missing.contains e do
-        missing := missing.push e
-  if !missing.isEmpty && (← get).pendingDecls?.isNone then
-    let egoal := (← get).egoal
-    let (infos, _) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run egoal do
-      let mut out : Array (Option Expr × Bool) := Array.mkEmpty missing.size
-      for e in missing do
-        let mut k ← Meta.Grind.shareCommon e
-        if !(← Meta.Grind.alreadyInternalized k) then
-          k ← Meta.Grind.shareCommon (← Meta.Grind.canon e)
-          if !(← Meta.Grind.alreadyInternalized k) then
-            out := out.push (none, false)
-            continue
-        let root ← Meta.Grind.getRoot k
-        let pinned ← Meta.Grind.foldEqc k false fun node acc => do
-          if acc then return true
-          return (FC.natLit? node.self).isSome
-        out := out.push (some root, pinned)
-      return out
-    let mut baseKey := idx.baseKey
-    let mut pinnedLit := idx.pinnedLit
-    for i in [0:missing.size] do
-      let e := missing[i]!
-      let (r?, pin) := infos[i]!
-      if let some r := r? then
-        baseKey := baseKey.insert e r
-      pinnedLit := pinnedLit.insert e pin
-    idx := { idx with baseKey, pinnedLit }
-    let s ← get
-    if s.egEpoch == idx.epoch then
-      modify fun st => { st with addr? := some idx }
-  return es.map fun e =>
-    let r? := idx.baseKey[e]?
-    let pin := idx.pinnedLit[e]?.getD false
-    (r?, pin)
+  FC.ensureCompsSeeded
+  let s ← get
+  let mid := s.egoal.mvarId
+  let ep := s.egEpoch
+  let (cMid, cEp, cArr) ← egraphBaseCacheRef.get
+  let mut arr := if cMid == mid && cEp == ep then cArr else #[]
+  let missing := arrFold es #[] fun acc e =>
+    if (egCacheLookup arr e).isSome || arrAny acc (· == e) then acc else acc.push e
+  if !missing.isEmpty && s.pendingDecls?.isNone then
+    let (infos, _) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run s.egoal <|
+      queryEGraphMissingGo missing 0 (Array.mkEmpty missing.size) missing.size
+    arr := storeEGraphInfosGo missing infos 0 arr missing.size
+    let s2 ← get
+    if s2.egEpoch == ep then
+      egraphBaseCacheRef.set (mid, ep, arr)
+  return arrFold es (Array.mkEmpty es.size) fun acc e =>
+    acc.push ((egCacheLookup arr e).getD (none, false))
 
-private def isBv64Expr (e : Expr) : MetaM Bool := do
-  let ty ← whnfR (← inferType e)
-  return isBv64Type ty
+@[noinline] private def isBv64Expr (e : Expr) : MetaM Bool := do
+  return isBv64Type (← whnfR (← inferType e))
+
+@[noinline, nospecialize] private def withFCCtx {α : Type} (x : FC.GrindContextM α) :
+    FC.GrindContextM α :=
+  FC.withCtx x
+
+@[noinline] private def isPruneEnabled : FC.GrindContextM Bool := do
+  return framecalc.addr.prune.get (← getOptions)
+
+@[noinline] private def getBv64CanonPair? (a b : Expr) :
+    MetaM (Option (CanonAddr × CanonAddr)) := do
+  unless ← isBv64Expr a do return none
+  unless ← isBv64Expr b do return none
+  return some (← canonAddr a, ← canonAddr b)
+
+@[noinline] private def sameEGraphBasePair (ba bb : Expr) : FC.GrindContextM Bool := do
+  let infos ← queryEGraphBaseInfo #[ba, bb]
+  let ra? := match infos[0]? with | some (r?, _) => r? | none => none
+  let rb? := match infos[1]? with | some (r?, _) => r? | none => none
+  return ra?.isSome && ra? == rb?
 
 /-! ## Exact Polynomial Distinctness (`distinct?`) -/
+
+@[noinline] private def bumpDistinctReject : FC.GrindContextM Bool := do
+  FC.recordAddrStat fun st => { st with distinctRejects := st.distinctRejects + 1 }
+  return true
 
 /-- Exact disequality filter for `BitVec 64` expressions: returns `true` only when `a ≠ b` holds
 for all values in the current session (syntactic `fullPoly(a) - fullPoly(b)` is a non-zero constant
 mod `2^64`, or `a` and `b` share an E-graph base root and `poly(a) - poly(b)` is a non-zero
 constant mod `2^64`). Never used as a proof; rejecting a candidate loses no completeness. -/
-private def distinct? (a b : Expr) : FC.GrindContextM Bool := FC.withCtx do
+@[noinline] private def distinct? (a b : Expr) : FC.GrindContextM Bool := do
   if a == b || a.hasExprMVar || b.hasExprMVar then return false
-  unless ← isBv64Expr a do return false
-  unless ← isBv64Expr b do return false
-  let ca ← canonAddr a
-  let cb ← canonAddr b
-  let fullDiff := ca.fullPoly.sub cb.fullPoly
-  if fullDiff.isNonZeroConstMod64 then
-    FC.recordAddrStat fun st => { st with distinctRejects := st.distinctRejects + 1 }
-    return true
+  let some (ca, cb) ← withFCCtx (getBv64CanonPair? a b) | return false
+  if (ca.fullPoly.sub cb.fullPoly).isNonZeroConstMod64 then
+    return ← bumpDistinctReject
   if (← get).pendingDecls?.isNone then
     if let (some ba, some bb) := (ca.base?, cb.base?) then
       if ba != bb then
-        let infos ← queryEGraphBaseInfo #[ba, bb]
-        let (ra?, _) := infos[0]!
-        let (rb?, _) := infos[1]!
-        if ra?.isSome && ra? == rb? then
-          let relDiff := ca.poly.sub cb.poly
-          if relDiff.isNonZeroConstMod64 then
-            FC.recordAddrStat fun st => { st with distinctRejects := st.distinctRejects + 1 }
-            return true
+        if ← sameEGraphBasePair ba bb then
+          if (ca.poly.sub cb.poly).isNonZeroConstMod64 then
+            return ← bumpDistinctReject
   return false
 
 /-! ## Base Bucketing and Tier 3 Relevance Gate (`mayOwnAddr?`, `mayOwn?`, `mayAliasBv64?`) -/
 
-private def shareBaseRoot (ca cb : CanonAddr) : FC.GrindContextM (Bool × Bool) := do
-  if ca.isConst && cb.isConst then
-    return (true, true)
-  for ba in ca.altBases do
-    if cb.altBases.contains ba then
-      return (true, true)
+private def scanRootsAGo (infos : Array (Option Expr × Bool)) (i : Nat)
+    (anyPin : Bool) (roots : Array Expr) : Nat → Bool × Array Expr
+  | 0 => (anyPin, roots)
+  | rem + 1 =>
+    if h : i < infos.size then
+      let (r?, pin) := infos[i]
+      let roots' := match r? with | some r => roots.push r | none => roots
+      scanRootsAGo infos (i + 1) (anyPin || pin) roots' rem
+    else (anyPin, roots)
+
+private def scanRootsBGo (infos : Array (Option Expr × Bool)) (rootsA : Array Expr)
+    (i : Nat) (anyPinB : Bool) : Nat → Bool × Bool
+  | 0 => (false, anyPinB)
+  | rem + 1 =>
+    if h : i < infos.size then
+      let (r?, pin) := infos[i]
+      match r? with
+      | some r =>
+        if arrAny rootsA (· == r) then (true, true)
+        else scanRootsBGo infos rootsA (i + 1) (anyPinB || pin) rem
+      | none => scanRootsBGo infos rootsA (i + 1) (anyPinB || pin) rem
+    else (false, anyPinB)
+
+@[noinline] private def shareBaseRoot (ca cb : CanonAddr) : FC.GrindContextM (Bool × Bool) := do
+  if ca.isConst && cb.isConst then return (true, true)
+  if arrAny ca.altBases (fun ba => arrAny cb.altBases (· == ba)) then return (true, true)
   let bases := ca.altBases ++ cb.altBases
-  if bases.isEmpty then
-    return (false, false)
+  if bases.isEmpty then return (false, false)
   let infos ← queryEGraphBaseInfo bases
   let nA := ca.altBases.size
-  let mut anyPinA := ca.isConst
-  let mut anyPinB := cb.isConst
-  let mut rootsA : Array Expr := #[]
-  for i in [0:nA] do
-    let (r?, pin) := infos[i]!
-    if pin then anyPinA := true
-    if let some r := r? then rootsA := rootsA.push r
-  for j in [0:cb.altBases.size] do
-    let (r?, pin) := infos[nA + j]!
-    if pin then anyPinB := true
-    if let some r := r? then
-      if rootsA.contains r then
-        return (true, true)
+  let (anyPinA, rootsA) := scanRootsAGo infos 0 ca.isConst #[] nA
+  let (hit, anyPinB) := scanRootsBGo infos rootsA nA cb.isConst cb.altBases.size
+  if hit then return (true, true)
   return (false, anyPinA && anyPinB)
+
+@[noinline] private def reduceRecProjBase (b : Expr) : MetaM Expr := do
+  match ← FC.reduceRecordProjChainProof? b (unfoldLets := true) with
+  | some (x, _) => return x
+  | none => return b
+
+@[noinline] private def checkBaseOwnership (cb ca : CanonAddr) : FC.GrindContextM Bool := do
+  let (sameRoot, bothPinned) ← shareBaseRoot cb ca
+  if sameRoot || bothPinned then return true
+  return (← get).comps.sameComponent cb.fvars ca.fvars
+
+@[noinline] private def sameRecordProjBase? (bBase aBase : Expr) : MetaM Bool := do
+  let env ← getEnv
+  if (FC.recordProjView? env bBase).isSome || (FC.recordProjView? env aBase).isSome then
+    return (← reduceRecProjBase bBase) == (← reduceRecProjBase aBase)
+  return false
 
 /-- Tier 1 bucket + Tier 3 relevance check for whether a region/array at `b` can own `a`, or
 whether `a` and `b` can alias via context facts (`proveArgEq?`).
 Respects `framecalc.addr.prune`. -/
-private def mayOwnAddr? (b a : Expr) : FC.GrindContextM Bool := FC.withCtx do
-  unless framecalc.addr.prune.get (← getOptions) do return true
+@[noinline] private def mayOwnAddr? (b a : Expr) : FC.GrindContextM Bool := do
+  unless ← isPruneEnabled do return true
   if b == a || b.hasExprMVar || a.hasExprMVar then return true
-  let cb ← canonAddr b
-  let ca ← canonAddr a
+  let (cb, ca) ← withFCCtx do return (← canonAddr b, ← canonAddr a)
   FC.ensureCompsSeeded
-  let (sameRoot, bothPinned) ← shareBaseRoot cb ca
-  if sameRoot || bothPinned then return true
-  if (← get).comps.sameComponent cb.fvars ca.fvars then return true
+  if ← checkBaseOwnership cb ca then return true
   if (← get).pendingDecls?.isSome then
     FC.ensureInternalised
-    let (sameRoot2, bothPinned2) ← shareBaseRoot cb ca
-    if sameRoot2 || bothPinned2 then return true
-    if (← get).comps.sameComponent cb.fvars ca.fvars then return true
+    if ← checkBaseOwnership cb ca then return true
   if let (some bBase, some aBase) := (cb.base?, ca.base?) then
-    let env ← getEnv
-    if (FC.recordProjView? env bBase).isSome || (FC.recordProjView? env aBase).isSome then
-      let bRed := match ← FC.reduceRecordProjChainProof? bBase (unfoldLets := true) with
-        | some (x, _) => x | none => bBase
-      let aRed := match ← FC.reduceRecordProjChainProof? aBase (unfoldLets := true) with
-        | some (x, _) => x | none => aBase
-      if bRed == aRed then return true
+    return ← withFCCtx (sameRecordProjBase? bBase aBase)
   return false
 
 /-- Relevance gate for `proveArgEq?` on `BitVec 64`: like `mayOwnAddr?`, plus if one side is a
 closed constant (`isConst`) we allow the solver (handles e.g. `x < 1 → x.setWidth 64 = 0#64`),
 and if `distinct? a b` holds we reject immediately. -/
-private def mayAliasBv64? (a b : Expr) : FC.GrindContextM Bool := FC.withCtx do
-  unless framecalc.addr.prune.get (← getOptions) do return true
+@[noinline] private def mayAliasBv64? (a b : Expr) : FC.GrindContextM Bool := do
+  unless ← isPruneEnabled do return true
   if a == b || a.hasExprMVar || b.hasExprMVar then return true
   if ← distinct? a b then return false
-  let ca ← canonAddr a
-  let cb ← canonAddr b
-  if ca.isConst || cb.isConst then
-    -- Two constants with distinct values mod 2^64 were already rejected by `distinct?`.
-    return true
+  let (ca, cb) ← withFCCtx do return (← canonAddr a, ← canonAddr b)
+  if ca.isConst || cb.isConst then return true
   mayOwnAddr? a b
 
 /-- Extract the primary `BitVec 64` address argument of a standard spatial predicate atom, if
 the predicate's ownership footprint is anchored at that address. -/
-private def standardSpatialAddr? (e : Expr) : Option Expr :=
-  if e.isAppOfArity ``LeanQbe.T.bytes 2 then some (e.getArg! 0)
-  else if e.isAppOfArity ``LeanQbe.T.region 2 then some (e.getArg! 0)
-  else if e.isAppOfArity ``LeanQbe.T.cell64 2 then some (e.getArg! 0)
-  else if e.isAppOfArity ``LeanQbe.T.cell 3 then some (e.getArg! 1)
-  else if e.isAppOfArity ``LeanQbe.T.array64 2 then some (e.getArg! 0)
-  else if e.isAppOfArity ``LeanQbe.T.array 3 then some (e.getArg! 1)
+@[noinline] private def standardSpatialAddr? (e : Expr) : Option Expr :=
+  if e.isAppOfArity ``LeanQbe.T.bytes 2 || e.isAppOfArity ``LeanQbe.T.region 2 ||
+      e.isAppOfArity ``LeanQbe.T.cell64 2 || e.isAppOfArity ``LeanQbe.T.array64 2 then
+    some (argAt e 0)
+  else if e.isAppOfArity ``LeanQbe.T.cell 3 || e.isAppOfArity ``LeanQbe.T.array 3 then
+    some (argAt e 1)
   else none
+
+private def findBv64ArgGo (args : Array Expr) (i : Nat) : Nat → MetaM (Option Expr)
+  | 0 => return none
+  | rem + 1 =>
+    if h : i < args.size then do
+      let arg := args[i]
+      if !arg.hasExprMVar then
+        if ← isBv64Expr arg then return some arg
+      findBv64ArgGo args (i + 1) rem
+    else return none
 
 /-- Extract a `BitVec 64` address argument from a target atom (standard spatial predicates, or
 first non-mvar `BitVec 64` argument). -/
-private def targetAddr? (t : Expr) : MetaM (Option Expr) := do
-  if let some a := standardSpatialAddr? t then
-    return some a
+@[noinline] private def targetAddr? (t : Expr) : MetaM (Option Expr) := do
+  if let some a := standardSpatialAddr? t then return some a
   if t.isAppOfArity ``Eq 3 then
-    let lhs := t.getArg! 1
-    if lhs.isAppOfArity ``List.At 2 then
-      return some (lhs.getArg! 1)
-  for arg in t.getAppArgs do
-    if !arg.hasExprMVar && (← isBv64Expr arg) then
-      return some arg
-  return none
+    let lhs := argAt t 1
+    if lhs.isAppOfArity ``List.At 2 then return some (argAt lhs 1)
+  let args := t.getAppArgs
+  findBv64ArgGo args 0 args.size
 
 /-- True iff source atom `src` (from a standard spatial predicate) may own/produce target atom
 `tgt`. Non-standard source predicates conservatively return `true` so custom struct unfoldings are
 never pruned. -/
-private def mayOwn? (src tgt : Expr) : FC.GrindContextM Bool := FC.withCtx do
-  unless framecalc.addr.prune.get (← getOptions) do return true
+@[noinline] private def mayOwn? (src tgt : Expr) : FC.GrindContextM Bool := do
+  unless ← isPruneEnabled do return true
   let some b := standardSpatialAddr? src | return true
-  let some a ← targetAddr? tgt | return true
+  let some a ← withFCCtx (targetAddr? tgt) | return true
   mayOwnAddr? b a
 
 /-- Return the canonical E-graph base root key for `b` (for bucketing source atoms in
 `Bytes.bytesMerge`). -/
-private def baseBucketKey? (b : Expr) : FC.GrindContextM (Option Expr) := FC.withCtx do
+@[noinline] private def baseBucketKey? (b : Expr) : FC.GrindContextM (Option Expr) := do
   if b.hasExprMVar then return none
-  let cb ← canonAddr b
+  let cb ← withFCCtx (canonAddr b)
   let some base := cb.base? | return none
   let infos ← queryEGraphBaseInfo #[base]
-  return infos[0]!.1
+  return match infos[0]? with | some (r?, _) => r? | none => none
 
 /-! ## Reflective `Sym.Arith` Proofs (`ringEq?`) -/
 
-private def Poly.isZeroMod64 (p : Poly) : Bool :=
-  signedMod64 p.const == 0 && p.terms.all fun (_, c) => signedMod64 c == 0
+@[noinline] private def Poly.isZeroMod64 (p : Poly) : Bool :=
+  signedMod64 p.const == 0 && !arrAny p.terms fun (_, c) => signedMod64 c != 0
 
-private def mkBv64OfNatLit (n : Nat) : Expr :=
+@[noinline] private def mkBv64OfNatLit (n : Nat) : Expr :=
   let w := mkSymNatLit 64
   let nLit := mkRawNatLit n
-  mkApp3 (mkConst ``OfNat.ofNat [Level.zero])
-    (mkApp (mkConst ``BitVec) w) nLit
+  mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) mkBv64Ty nLit
     (mkApp2 (mkConst ``BitVec.instOfNat) w nLit)
+
+@[noinline] private def mkBv64EqRefl (e : Expr) : Expr :=
+  mkApp2 (mkConst ``Eq.refl [Level.one]) mkBv64Ty e
 
 private def natSubArgs? (e : Expr) : Option (Expr × Expr) :=
   natBinArgs? ``HSub.hSub ``Nat.sub e
 
-private def collectNatSubPairs (es : Array Expr) : MetaM (Array (Expr × Expr)) := do
-  let pairsRef ← IO.mkRef (#[] : Array (Expr × Expr))
-  for root in es do
-    root.forEach' fun sub => do
-      let s := sub.consumeMData
-      if s.isAppOfArity ``BitVec.ofNat 2 && FC.natLit? (s.getArg! 0) == some 64 then
-        (s.getArg! 1).forEach' fun inner => do
-          if let some (a, b) := natSubArgs? inner.consumeMData then
-            pairsRef.modify fun ps => if ps.contains (a, b) then ps else ps.push (a, b)
-          return true
-      return true
-  pairsRef.get
+private def collectNatSubExprGo (inOfNat : Bool) :
+    Nat → Expr → Array (Expr × Expr) → Array (Expr × Expr)
+  | 0, _, acc => acc
+  | fuel + 1, e, acc =>
+    let s := e.consumeMData
+    let acc :=
+      if inOfNat then
+        match natSubArgs? s with
+        | some (a, b) =>
+          if arrAny acc (fun p => p.1 == a && p.2 == b) then acc else acc.push (a, b)
+        | none => acc
+      else if isOfNat64 s then
+        collectNatSubExprGo true fuel (argAt s 1) acc
+      else acc
+    match s with
+    | .app f a => collectNatSubExprGo inOfNat fuel a (collectNatSubExprGo inOfNat fuel f acc)
+    | .lam _ d b _ | .forallE _ d b _ =>
+      collectNatSubExprGo inOfNat fuel b (collectNatSubExprGo inOfNat fuel d acc)
+    | .letE _ t v b _ =>
+      let acc := collectNatSubExprGo inOfNat fuel t acc
+      let acc := collectNatSubExprGo inOfNat fuel v acc
+      collectNatSubExprGo inOfNat fuel b acc
+    | .proj _ _ a => collectNatSubExprGo inOfNat fuel a acc
+    | _ => acc
 
-private def dischargeNatSubPairs (pairs : Array (Expr × Expr)) (useSolver : Bool) :
-    FC.GrindContextM (Std.HashMap (Expr × Expr) Expr) := do
-  let mut out : Std.HashMap (Expr × Expr) Expr := {}
-  for (a, b) in pairs do
-    let leProp ← FC.withCtx (mkAppM ``LE.le #[b, a])
-    if useSolver then
-      if let some pf ← FC.discharge? leProp then
-        out := out.insert (a, b) pf
-    else if let some pf := (← get).memo[leProp]? then
-      out := out.insert (a, b) pf
-    else if (← get).cfg.fastProp then
-      if let some (true, pf) ← FC.FastProp.fastProp? (← get).egoal leProp then
-        out := out.insert (a, b) pf
-  return out
+@[noinline] private def collectNatSubPairs (es : Array Expr) : Array (Expr × Expr) :=
+  arrFold es #[] fun acc root => collectNatSubExprGo false 128 root acc
+
+private abbrev SubProofList := Array (Expr × Expr × Expr)
+
+@[noinline] private def lookupSubProof? (ps : SubProofList) (a b : Expr) : Option Expr :=
+  arrFindSome ps fun (x, y, pf) => if x == a && y == b then some pf else none
+
+@[noinline] private def lookupBaseSubst? (ss : Array (Expr × Expr × Expr)) (e : Expr) :
+    Option (Expr × Expr) :=
+  arrFindSome ss fun (b, s, h) => if b == e then some (s, h) else none
+
+@[noinline] private def dischargeNatSubPairs (pairs : Array (Expr × Expr)) (useSolver : Bool) :
+    FC.GrindContextM SubProofList :=
+  arrFoldGC pairs #[] fun out (a, b) => do
+    let leProp := mkNatLeE b a
+    let pf? ←
+      if useSolver then FC.discharge? leProp
+      else if let some pf := (← get).memo[leProp]? then pure (some pf)
+      else if (← get).cfg.fastProp then
+        match ← FC.FastProp.fastProp? (← get).egoal leProp with
+        | some (true, pf) => pure (some pf)
+        | _ => pure none
+      else pure none
+    match pf? with
+    | some pf => return out.push (a, b, pf)
+    | none => return out
 
 private abbrev Bv64Rewrite := Option (Expr × Expr × Bool)
 
-private def bv64SimpSetWidth (e0 wE y : Expr) : MetaM Bv64Rewrite := do
+@[noinline] private def bv64SimpSetWidth (e0 wE y : Expr) : MetaM Bv64Rewrite := do
   let some w := FC.Wnf.evalConstNat? wE | return none
   if w == 64 then
     let pf := mkApp2 (mkConst ``BitVec.setWidth_eq) (mkSymNatLit 64) y
-    return some (y, ← mkExpectedTypeHint pf (← mkEq e0 y), false)
+    return some (y, ← mkExpEq pf e0 y, false)
   else if w < 64 then
     let e' := mkOfNat64 (mkToNat wE y)
-    let pf := mkApp2 (mkConst ``bv64_setWidth_eq_ofNat_toNat) wE y
-    return some (e', ← mkExpectedTypeHint pf (← mkEq e0 e'), false)
+    let pf := mkApp2 (mkAcConst "bv64_setWidth_eq_ofNat_toNat") wE y
+    return some (e', ← mkExpEq pf e0 e', false)
   return none
 
-private def bv64SimpShiftLeft (e0 : Expr) : MetaM Bv64Rewrite := do
-  unless e0.getAppNumArgs == 6 && isBv64Type (e0.getArg! 0) &&
-      isBv64Type (e0.getArg! 2) do
-    return none
-  let tyR := e0.getArg! 1; let lhs := e0.getArg! 4; let rhs := e0.getArg! 5
-  let some sh := evalBvShiftAmt? tyR rhs | return none
-  unless sh < 64 do return none
-  let (shExp, pf) :=
-    if tyR.isConstOf ``Nat then (rhs, mkApp2 (mkConst ``bv64_shiftLeft_nat_eq_mul) lhs rhs)
-    else
-      let w' := tyR.appArg!
-      (mkToNat w' rhs, mkApp3 (mkConst ``bv64_shiftLeft_bv_eq_mul) w' lhs rhs)
-  let powE ← mkAppM ``HPow.hPow #[mkSymNatLit 2, shExp]
-  let e' ← mkAppM ``HMul.hMul #[lhs, mkOfNat64 powE]
-  return some (e', pf, false)
+@[noinline] private def bv64SimpShiftLeftPure (e0 : Expr) : Bv64Rewrite :=
+  if !(e0.getAppNumArgs == 6 && isBv64Type (argAt e0 0) && isBv64Type (argAt e0 2)) then none
+  else
+    let tyR := argAt e0 1; let lhs := argAt e0 4; let rhs := argAt e0 5
+    match evalBvShiftAmt? tyR rhs with
+    | none => none
+    | some sh =>
+      if !(sh < 64) then none
+      else
+        let (shExp, pf) :=
+          if tyR.isConstOf ``Nat then
+            (rhs, mkApp2 (mkAcConst "bv64_shiftLeft_nat_eq_mul") lhs rhs)
+          else
+            let w' := tyR.appArg!
+            (mkToNat w' rhs, mkApp3 (mkAcConst "bv64_shiftLeft_bv_eq_mul") w' lhs rhs)
+        some (mkBv64Mul lhs (mkOfNat64 (mkNatPow2E shExp)), pf, false)
 
-private def bv64SimpShiftRight (e0 : Expr) : MetaM Bv64Rewrite := do
+@[noinline] private def wrapEqPre (hPre? : Option Expr) (h : Expr) : MetaM Expr :=
+  match hPre? with | none => pure h | some hp => mkEqTrans hp h
+
+@[noinline] private def bv64SimpShiftRight (e0 : Expr) : MetaM Bv64Rewrite := do
   unless e0.getAppNumArgs == 6 do return none
-  let tyL := e0.getArg! 0; let lhs := e0.getArg! 4; let rhs := e0.getArg! 5
-  if tyL.isAppOfArity ``BitVec 1 && e0.getArg! 2 == tyL then
-    let wE := tyL.appArg!; let tyR := e0.getArg! 1
-    let wrapOpt (hPre? : Option Expr) (h : Expr) : MetaM Expr :=
-      match hPre? with | none => pure h | some hp => mkEqTrans hp h
+  let tyL := argAt e0 0; let lhs := argAt e0 4; let rhs := argAt e0 5
+  if tyL.isAppOfArity ``BitVec 1 && argAt e0 2 == tyL then
+    let wE := tyL.appArg!; let tyR := argAt e0 1
     if let some sh := evalBvShiftAmt? tyR rhs then
       let (shArg, hPre?) ←
         if tyR.isConstOf ``Nat then pure (rhs, none)
         else
           let w' := tyR.appArg!; let shE := mkSymNatLit sh
-          let hToNat ← mkExpectedTypeHint (← mkEqRefl shE) (← mkEq (mkToNat w' rhs) shE)
-          pure (shE, some (mkApp6 (mkConst ``bv_ushiftRight_bv_eq_nat) wE w' lhs rhs shE hToNat))
+          let hToNat ← mkExpEq (← mkEqRefl shE) (mkToNat w' rhs) shE
+          pure (shE, some (mkApp6 (mkAcConst "bv_ushiftRight_bv_eq_nat") wE w' lhs rhs shE hToNat))
       if sh == 0 then
-        return some (lhs, ← wrapOpt hPre? (mkApp2 (mkConst ``bv_ushiftRight_zero) wE lhs), false)
-      else if FC.Wnf.evalConstNat? wE == some 64 && sh ≥ 64 then
-        let hGe ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit 64, shArg])
-        let hZ := mkApp3 (mkConst ``bv64_ushiftRight_of_ge) lhs shArg hGe
-        return some (mkBv64OfNatLit 0, ← wrapOpt hPre? hZ, true)
+        let pf ← wrapEqPre hPre? (mkApp2 (mkAcConst "bv_ushiftRight_zero") wE lhs)
+        return some (lhs, pf, false)
+      else if evalNatEq wE 64 && sh ≥ 64 then
+        let hGe ← mkDecideProof (mkNatLeE (mkNatLit 64) shArg)
+        let hZ := mkApp3 (mkAcConst "bv64_ushiftRight_of_ge") lhs shArg hGe
+        return some (mkBv64OfNatLit 0, ← wrapEqPre hPre? hZ, true)
       else if let some hNat := hPre? then
-        return some (← mkAppM ``HShiftRight.hShiftRight #[lhs, shArg], hNat, false)
+        return some (mkBvShiftRightNatE wE lhs sh, hNat, false)
       else if rhs != mkSymNatLit sh then
         let e' := mkBvShiftRightNatE wE lhs sh
-        return some (e', ← mkExpectedTypeHint (← mkEqRefl e') (← mkEq e0 e'), false)
-  if tyL.isConstOf ``Nat && FC.Wnf.evalConstNat? rhs == some 0 then
+        return some (e', ← mkExpEq (← mkEqRefl e') e0 e', false)
+  if tyL.isConstOf ``Nat && evalNatEq rhs 0 then
     return some (lhs, mkApp (mkConst ``Nat.shiftRight_zero) lhs, false)
   return none
 
-private def bv64SimpOfNat (subProofs : Std.HashMap (Expr × Expr) Expr) (t : Expr) :
-    MetaM Bv64Rewrite := do
+@[noinline] private def bv64SimpOfNatPure (subProofs : SubProofList) (t : Expr) : Bv64Rewrite :=
   let w64 := mkSymNatLit 64
   if let some n := FC.Wnf.evalConstNat? t then
     let lit := mkBv64OfNatLit n
-    return some (lit, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkApp (mkConst ``BitVec) w64) lit,
-      true)
-  if let some (a, b) := natBinArgs? ``HAdd.hAdd ``Nat.add t then
-    let e' ← mkAppM ``HAdd.hAdd #[mkOfNat64 a, mkOfNat64 b]
-    return some (e', mkApp3 (mkConst ``BitVec.ofNat_add) w64 a b, false)
-  if let some (a, b) := natBinArgs? ``HMul.hMul ``Nat.mul t then
-    let e' ← mkAppM ``HMul.hMul #[mkOfNat64 a, mkOfNat64 b]
-    return some (e', mkApp3 (mkConst ``BitVec.ofNat_mul) w64 a b, false)
-  if t.isAppOfArity ``HShiftLeft.hShiftLeft 6 && (t.getArg! 0).isConstOf ``Nat then
-    let a := t.getArg! 4; let sh := t.getArg! 5
-    let powE ← mkAppM ``HPow.hPow #[mkSymNatLit 2, sh]
-    let e' ← mkAppM ``HMul.hMul #[mkOfNat64 a, mkOfNat64 powE]
-    return some (e', mkApp2 (mkConst ``bv64_ofNat_shiftLeft_nat) a sh, false)
-  if let some (a, b) := natSubArgs? t then
-    if let some hLe := subProofs[(a, b)]? then
-      let e' ← mkAppM ``HSub.hSub #[mkOfNat64 a, mkOfNat64 b]
-      return some (e', mkApp3 (mkConst ``bv64_ofNat_sub) a b hLe, false)
-  if t.isAppOfArity ``HMod.hMod 6 && (t.getArg! 0).isConstOf ``Nat &&
-      FC.Wnf.twoPowExp? (t.getArg! 5) == some 64 then
-    let a := t.getArg! 4
-    return some (mkOfNat64 a, mkApp (mkConst ``bv64_ofNat_mod64) a, false)
-  if t.isAppOfArity ``BitVec.toNat 2 && FC.natLit? (t.getArg! 0) == some 64 then
-    let x := t.getArg! 1
-    return some (x, mkApp (mkConst ``bv64_ofNat_toNat) x, false)
-  return none
+    some (lit, mkBv64EqRefl lit, true)
+  else if let some (a, b) := natBinArgs? ``HAdd.hAdd ``Nat.add t then
+    some (mkBv64Add (mkOfNat64 a) (mkOfNat64 b), mkApp3 (mkConst ``BitVec.ofNat_add) w64 a b, false)
+  else if let some (a, b) := natBinArgs? ``HMul.hMul ``Nat.mul t then
+    some (mkBv64Mul (mkOfNat64 a) (mkOfNat64 b), mkApp3 (mkConst ``BitVec.ofNat_mul) w64 a b, false)
+  else if t.isAppOfArity ``HShiftLeft.hShiftLeft 6 && (argAt t 0).isConstOf ``Nat then
+    let a := argAt t 4; let sh := argAt t 5
+    some (mkBv64Mul (mkOfNat64 a) (mkOfNat64 (mkNatPow2E sh)),
+      mkApp2 (mkAcConst "bv64_ofNat_shiftLeft_nat") a sh, false)
+  else if let some (a, b) := natSubArgs? t then
+    match lookupSubProof? subProofs a b with
+    | some hLe =>
+      some (mkBv64Sub (mkOfNat64 a) (mkOfNat64 b),
+        mkApp3 (mkAcConst "bv64_ofNat_sub") a b hLe, false)
+    | none => none
+  else if t.isAppOfArity ``HMod.hMod 6 && (argAt t 0).isConstOf ``Nat &&
+      twoPowEq (argAt t 5) 64 then
+    let a := argAt t 4
+    some (mkOfNat64 a, mkApp (mkAcConst "bv64_ofNat_mod64") a, false)
+  else if t.isAppOfArity ``BitVec.toNat 2 && natLitEq (argAt t 0) 64 then
+    let x := argAt t 1
+    some (x, mkApp (mkAcConst "bv64_ofNat_toNat") x, false)
+  else none
 
-private def bv64SimpOfInt (e0 t : Expr) : MetaM Bv64Rewrite := do
+@[noinline] private def bv64SimpOfInt (e0 t : Expr) : MetaM Bv64Rewrite := do
   let w64 := mkSymNatLit 64
-  if t.isAppOfArity ``HAdd.hAdd 6 && (t.getArg! 0).isConstOf ``Int then
-    let a := t.getArg! 4; let b := t.getArg! 5
+  if t.isAppOfArity ``HAdd.hAdd 6 && (argAt t 0).isConstOf ``Int then
+    let a := argAt t 4; let b := argAt t 5
     let mkOfInt (z : Expr) := mkApp2 (mkConst ``BitVec.ofInt) w64 z
-    let e' ← mkAppM ``HAdd.hAdd #[mkOfInt a, mkOfInt b]
-    return some (e', mkApp3 (mkConst ``BitVec.ofInt_add) w64 a b, false)
-  if t.isAppOfArity ``BitVec.toInt 2 && FC.natLit? (t.getArg! 0) == some 64 then
-    let x := t.getArg! 1
+    return some (mkBv64Add (mkOfInt a) (mkOfInt b),
+      mkApp3 (mkConst ``BitVec.ofInt_add) w64 a b, false)
+  if t.isAppOfArity ``BitVec.toInt 2 && natLitEq (argAt t 0) 64 then
+    let x := argAt t 1
     return some (x, mkApp2 (mkConst ``BitVec.ofInt_toInt) w64 x, false)
   if t.isAppOfArity ``Int.ofNat 1 then
     let n := t.appArg!
@@ -822,80 +1061,81 @@ private def bv64SimpOfInt (e0 t : Expr) : MetaM Bv64Rewrite := do
     if let some c := FC.Addr.intLit? t then
       if c < 0 && t.isAppOfArity ``Neg.neg 3 then
         let mag := mkNatLit (-c).toNat
-        let rhsNeg ← mkAppM ``Neg.neg #[mkOfNat64 mag]
-        return some (rhsNeg, mkApp (mkConst ``bv64_ofInt_neg_ofNat) mag, true)
+        return some (mkBv64Neg (mkOfNat64 mag), mkApp (mkAcConst "bv64_ofInt_neg_ofNat") mag, true)
       let lit := mkBv64OfNatLit ((BitVec.ofInt 64 c).toNat)
       if ← withReducible (isDefEq e0 lit) then
-        return some (lit,
-          mkApp2 (mkConst ``Eq.refl [Level.one]) (mkApp (mkConst ``BitVec) w64) lit, true)
+        return some (lit, mkBv64EqRefl lit, true)
   return none
 
-private def bv64Rewrite? (subProofs : Std.HashMap (Expr × Expr) Expr) (e0 : Expr) :
+@[noinline] private def bv64Rewrite? (subProofs : SubProofList) (e0 : Expr) :
     MetaM Bv64Rewrite := do
   let .const fn _ := e0.getAppFn | return none
   match fn with
   | ``Prod.fst =>
     if e0.getAppNumArgs == 3 then
-      let arg := (e0.getArg! 2).consumeMData
+      let arg := (argAt e0 2).consumeMData
       if arg.isAppOfArity ``Prod.mk 4 then
-        let x := arg.getArg! 2
+        let x := argAt arg 2
         return some (x, ← mkEqRefl x, false)
     return none
   | ``BitVec.setWidth | ``BitVec.zeroExtend =>
-    if e0.getAppNumArgs == 3 && FC.natLit? (e0.getArg! 1) == some 64 then
-      return ← bv64SimpSetWidth e0 (e0.getArg! 0) (e0.getArg! 2)
+    if e0.getAppNumArgs == 3 && natLitEq (argAt e0 1) 64 then
+      return ← bv64SimpSetWidth e0 (argAt e0 0) (argAt e0 2)
     return none
-  | ``HShiftLeft.hShiftLeft =>
-    bv64SimpShiftLeft e0
-  | ``HShiftRight.hShiftRight =>
-    bv64SimpShiftRight e0
+  | ``HShiftLeft.hShiftLeft => return bv64SimpShiftLeftPure e0
+  | ``HShiftRight.hShiftRight => bv64SimpShiftRight e0
   | ``Nat.shiftRight =>
-    if e0.getAppNumArgs == 2 && FC.Wnf.evalConstNat? (e0.getArg! 1) == some 0 then
-      let lhs := e0.getArg! 0
+    if e0.getAppNumArgs == 2 && evalNatEq (argAt e0 1) 0 then
+      let lhs := argAt e0 0
       return some (lhs, mkApp (mkConst ``Nat.shiftRight_zero) lhs, false)
     return none
   | ``BitVec.toNat =>
     if e0.getAppNumArgs == 2 then
-      let wE := e0.getArg! 0
-      let arg := (e0.getArg! 1).consumeMData
+      let wE := argAt e0 0
+      let arg := (argAt e0 1).consumeMData
       if arg.isAppOfArity ``BitVec.setWidth 3 || arg.isAppOfArity ``BitVec.zeroExtend 3 then
         if let (some w1, some w2) :=
-            (FC.Wnf.evalConstNat? (arg.getArg! 0), FC.Wnf.evalConstNat? wE) then
+            (FC.Wnf.evalConstNat? (argAt arg 0), FC.Wnf.evalConstNat? wE) then
           if w1 ≤ w2 then
-            let y := arg.getArg! 2
+            let y := argAt arg 2
             let e' := mkToNat (mkSymNatLit w1) y
-            let hLe ← mkDecideProof (← mkAppM ``LE.le #[arg.getArg! 0, wE])
-            let pf := mkApp4 (mkConst ``bv_setWidth_toNat_of_le) (arg.getArg! 0) wE y hLe
-            return some (e', ← mkExpectedTypeHint pf (← mkEq e0 e'), false)
+            let hLe ← mkDecideProof (mkNatLeE (argAt arg 0) wE)
+            let pf := mkApp4 (mkAcConst "bv_setWidth_toNat_of_le") (argAt arg 0) wE y hLe
+            return some (e', ← mkExpEq pf e0 e', false)
     return none
   | ``BitVec.ofNat =>
-    if e0.getAppNumArgs == 2 && FC.natLit? (e0.getArg! 0) == some 64 then
-      return ← bv64SimpOfNat subProofs (e0.getArg! 1).consumeMData
+    if e0.getAppNumArgs == 2 && natLitEq (argAt e0 0) 64 then
+      return bv64SimpOfNatPure subProofs (argAt e0 1).consumeMData
     return none
   | ``BitVec.ofInt =>
-    if e0.getAppNumArgs == 2 && FC.natLit? (e0.getArg! 0) == some 64 then
-      return ← bv64SimpOfInt e0 (e0.getArg! 1).consumeMData
+    if e0.getAppNumArgs == 2 && natLitEq (argAt e0 0) 64 then
+      return ← bv64SimpOfInt e0 (argAt e0 1).consumeMData
     return none
   | _ => return none
 
-private def bv64RingPreSimproc (subProofs : Std.HashMap (Expr × Expr) Expr)
-    (baseSubsts : Std.HashMap Expr (Expr × Expr)) : Sym.Simp.Simproc := fun e => do
+private def bv64RingPreSimproc (subProofs : SubProofList)
+    (baseSubsts : Array (Expr × Expr × Expr)) : Sym.Simp.Simproc := fun e => do
   let e0 := e.consumeMData
-  if let some (sib, hBase) := baseSubsts[e0]? then
+  if let some (sib, hBase) := lookupBaseSubst? baseSubsts e0 then
     return .step (← Sym.share sib) hBase
   let some (e', pf, done) ← bv64Rewrite? subProofs e0 | return .rfl
   return .step (← Sym.share e') pf (done := done)
 
-private partial def collectBv64RingAtoms (e0 : Expr) (acc : Array Expr := #[]) : Array Expr :=
-  let e := e0.consumeMData
-  if isBv64BinApp e ``HAdd.hAdd || isBv64BinApp e ``HSub.hSub || isBv64BinApp e ``HMul.hMul then
-    collectBv64RingAtoms (e.getArg! 5) (collectBv64RingAtoms (e.getArg! 4) acc)
-  else if e.isAppOfArity ``Neg.neg 3 && isBv64Type (e.getArg! 0) then
-    collectBv64RingAtoms (e.getArg! 2) acc
-  else if (FC.natLit? e).isSome || acc.contains e then acc
-  else acc.push e
+private def collectBv64RingAtomsGo : Nat → Expr → Array Expr → Array Expr
+  | 0, _, acc => acc
+  | fuel + 1, e0, acc =>
+    let e := e0.consumeMData
+    if isBv64BinApp e ``HAdd.hAdd || isBv64BinApp e ``HSub.hSub || isBv64BinApp e ``HMul.hMul then
+      collectBv64RingAtomsGo fuel (argAt e 5) (collectBv64RingAtomsGo fuel (argAt e 4) acc)
+    else if e.isAppOfArity ``Neg.neg 3 && isBv64Type (argAt e 0) then
+      collectBv64RingAtomsGo fuel (argAt e 2) acc
+    else if (FC.natLit? e).isSome || arrAny acc (· == e) then acc
+    else acc.push e
 
-private def recordProjArgEq? (x y : Expr) : FC.GrindContextM (Option FC.Pf) := do
+@[noinline] private def collectBv64RingAtoms (e : Expr) : Array Expr :=
+  collectBv64RingAtomsGo 128 e #[]
+
+@[noinline] private def recordProjArgEq? (x y : Expr) : FC.GrindContextM (Option FC.Pf) := do
   let env ← getEnv
   if (FC.recordProjView? env x).isSome || (FC.recordProjView? env y).isSome then
     return ← FC.proveArgEq? x y (useSolver := false)
@@ -903,7 +1143,7 @@ private def recordProjArgEq? (x y : Expr) : FC.GrindContextM (Option FC.Pf) := d
 
 /-- Normalize a maximally-shared `BitVec 64` ring term via precompiled `Sym.Simp.simpArith`
 without rewriting inside non-ring atoms (`BitVec.ofNat 64 …`, shifts, etc.). -/
-private def arithNormTerm (e1 : Expr) : Sym.SymM Sym.Simp.Result := do
+@[noinline] private def arithNormTerm (e1 : Expr) : Sym.SymM Sym.Simp.Result := do
   let entered ← IO.mkRef false
   let pre : Sym.Simp.Simproc := fun e => do
     if ← entered.get then
@@ -914,97 +1154,128 @@ private def arithNormTerm (e1 : Expr) : Sym.SymM Sym.Simp.Result := do
     | .step e' h _ cd => return .step e' h (done := true) (contextDependent := cd)
   Sym.simp e1 { pre }
 
+@[noinline] private def transOptEq (h1? h2? : Option Expr) : MetaM (Option Expr) :=
+  match h1?, h2? with
+  | none, h2? => pure h2?
+  | h1?, none => pure h1?
+  | some h1, some h2 => some <$> mkEqTrans h1 h2
+
+private def findDefEqAtomGo (lAtoms : Array Expr) (ra : Expr) (i : Nat) :
+    Nat → MetaM (Option Expr)
+  | 0 => return none
+  | rem + 1 =>
+    if h : i < lAtoms.size then do
+      let la := lAtoms[i]
+      if !la.hasExprMVar then
+        if ← withReducible (isDefEq ra la) then return some la
+      findDefEqAtomGo lAtoms ra (i + 1) rem
+    else return none
+
+private def buildAtomAliasMapGo (lAtoms rAtoms : Array Expr) (i : Nat)
+    (acc : Array (Expr × Expr)) : Nat → MetaM (Array (Expr × Expr))
+  | 0 => return acc
+  | rem + 1 =>
+    if h : i < rAtoms.size then do
+      let ra := rAtoms[i]
+      let acc' ←
+        if !arrAny lAtoms (· == ra) && !ra.hasExprMVar then
+          match ← findDefEqAtomGo lAtoms ra 0 lAtoms.size with
+          | some la => pure (acc.push (ra, la))
+          | none => pure acc
+        else pure acc
+      buildAtomAliasMapGo lAtoms rAtoms (i + 1) acc' rem
+    else return acc
+
+@[noinline] private def buildAtomAliasMap (lAtoms rAtoms : Array Expr) :
+    MetaM (Array (Expr × Expr)) :=
+  buildAtomAliasMapGo lAtoms rAtoms 0 #[] rAtoms.size
+
+private def preprocessSubstPairsGo (rawSubsts : Array (Expr × Expr × Expr)) (i : Nat)
+    (acc : Array (Expr × Expr × Expr)) : Nat → Sym.SymM (Array (Expr × Expr × Expr))
+  | 0 => return acc
+  | rem + 1 =>
+    if h : i < rawSubsts.size then do
+      let (b, s, hPf) := rawSubsts[i]
+      let pair := (← Sym.preprocessExpr b, ← Sym.preprocessExpr s, hPf)
+      preprocessSubstPairsGo rawSubsts (i + 1) (acc.push pair) rem
+    else return acc
+
+@[noinline] private def simpRingOne (ePre : Expr) (methods : Sym.Simp.Methods) :
+    Sym.SymM (Expr × Option Expr) := do
+  match ← Sym.simp ePre methods with
+  | .rfl _ _ => return (ePre, none)
+  | .step e' h _ _ => return (e', some h)
+
+@[noinline] private def arithNormOne (e1 : Expr) (h1? : Option Expr) :
+    Sym.SymM (Expr × Option Expr) := do
+  match ← arithNormTerm e1 with
+  | .rfl _ _ => return (e1, h1?)
+  | .step e2 h2 _ _ => return (e2, ← transOptEq h1? (some h2))
+
+@[noinline] private def runRingSymProof? (lhs eqTy lhsPre rhsPre : Expr)
+    (subProofs : SubProofList) (substPairs : Array (Expr × Expr × Expr)) :
+    Sym.SymM (Option Expr) := do
+  let simpProc := bv64RingPreSimproc subProofs substPairs
+  let methods : Sym.Simp.Methods := { pre := simpProc, post := simpProc }
+  let (l1, hl1?) ← simpRingOne lhsPre methods
+  let (r1, hr1?0) ← simpRingOne rhsPre methods
+  let mut r1' := r1
+  let mut hr1? := hr1?0
+  let lAtoms := collectBv64RingAtoms l1
+  let rAtoms := collectBv64RingAtoms r1
+  if arrAny rAtoms (fun ra => !arrAny lAtoms (· == ra)) then
+    let atomMap ← buildAtomAliasMap lAtoms rAtoms
+    if !atomMap.isEmpty then
+      let aliasProc : Sym.Simp.Simproc := fun e => do
+        let e0 := e.consumeMData
+        if let some la := arrFindSome atomMap (fun (r, l) => if r == e0 then some l else none) then
+          let laS ← Sym.share la
+          return .step laS (← mkExpEq (← mkEqRefl laS) e0 laS) (done := true)
+        return .rfl
+      match ← Sym.simp r1 { pre := aliasProc } with
+      | .rfl _ _ => pure ()
+      | .step r' hAlias _ _ =>
+        r1' := r'
+        hr1? ← transOptEq hr1? (some hAlias)
+  let (lNorm, hl?) ← arithNormOne l1 hl1?
+  let (rNorm, hr?) ← arithNormOne r1' hr1?
+  let eqOk ← if lNorm == rNorm then pure true else withReducible (isDefEq lNorm rNorm)
+  if eqOk then
+    let pf ← match hl?, hr? with
+      | none, none => mkEqRefl lhs
+      | some hl, none => pure hl
+      | none, some hr => mkEqSymm hr
+      | some hl, some hr => mkEqTrans hl (← mkEqSymm hr)
+    return some (← mkExpectedTypeHint pf eqTy)
+  return none
+
 /-- Prove `lhs = rhs` at `BitVec 64` using `bv64RingPreSimproc` (with optional E-graph base
 substitutions `baseSubsts` and session `FC.discharge?` for `Nat` subtraction guards) followed
 by `Sym.Simp.simpArith` over `CommRing (BitVec 64)`. Zero `Grind.solve` calls. -/
-private def proveBv64RingWithSubst? (lhs rhs : Expr)
+@[noinline] private def proveBv64RingWithSubst? (lhs rhs : Expr)
     (baseSubsts : Array (Expr × Expr) := #[]) (useSolver : Bool := true) :
-    FC.GrindContextM (Option Expr) := FC.withCtx do
+    FC.GrindContextM (Option Expr) := withFCCtx do
   if lhs == rhs then return some (← mkEqRefl lhs)
   let eqTy ← mkEq lhs rhs
-  let mut rawSubsts : Array (Expr × Expr × Expr) := #[]
-  for (base, sib) in baseSubsts do
-    let b := base.consumeMData
-    let s := sib.consumeMData
+  let rawSubsts ← arrFoldGC baseSubsts #[] fun acc (base, sib) => do
+    let b := base.consumeMData; let s := sib.consumeMData
     if b != s && (s.find? (· == b)).isNone then
       if let some hBase ← FC.egraphEq? b s then
-        rawSubsts := rawSubsts.push (b, s, hBase)
+        return acc.push (b, s, hBase)
       else if let some h? ← recordProjArgEq? b s then
-        rawSubsts := rawSubsts.push (b, s, ← FC.pGet h? b)
-  let lhsZ ← zetaReduce (← instantiateMVars lhs)
-  let rhsZ ← zetaReduce (← instantiateMVars rhs)
+        return acc.push (b, s, ← FC.pGet h? b)
+    return acc
+  let lhsZ ← zetaReduce (← instExpr lhs)
+  let rhsZ ← zetaReduce (← instExpr rhs)
   let (lhsPre, rhsPre, substPairs, natSubPairs) ← Elab.Tactic.Grind.liftGrindM do
     let lPre ← Sym.preprocessExpr lhsZ
     let rPre ← Sym.preprocessExpr rhsZ
-    let sPre ← rawSubsts.mapM fun (b, s, h) => do
-      pure (← Sym.preprocessExpr b, ← Sym.preprocessExpr s, h)
-    let mut exprs := #[lPre, rPre]
-    for (_, sPreE, _) in sPre do
-      exprs := exprs.push sPreE
-    let pairs ← collectNatSubPairs exprs
-    return (lPre, rPre, sPre, pairs)
+    let sPre ← preprocessSubstPairsGo rawSubsts 0 (Array.mkEmpty rawSubsts.size) rawSubsts.size
+    let exprs := arrFold sPre #[lPre, rPre] (fun a (_, sPreE, _) => a.push sPreE)
+    return (lPre, rPre, sPre, collectNatSubPairs exprs)
   let subProofs ← dischargeNatSubPairs natSubPairs useSolver
-  let mut substMap : Std.HashMap Expr (Expr × Expr) := {}
-  for (bPre, sPre, hBase) in substPairs do
-    substMap := substMap.insert bPre (sPre, hBase)
-  let res? ← Elab.Tactic.Grind.liftGrindM do
-    let simpProc := bv64RingPreSimproc subProofs substMap
-    let methods : Sym.Simp.Methods := {
-      pre := simpProc
-      post := simpProc
-    }
-    let transOpt (h1? h2? : Option Expr) : MetaM (Option Expr) := do
-      match h1?, h2? with
-      | none, h2? => pure h2?
-      | h1?, none => pure h1?
-      | some h1, some h2 => some <$> mkEqTrans h1 h2
-    let simpOne (ePre : Expr) : Sym.SymM (Expr × Option Expr) := do
-      match ← Sym.simp ePre methods with
-      | .rfl _ _ => return (ePre, none)
-      | .step e' h _ _ => return (e', some h)
-    let (l1, hl1?) ← simpOne lhsPre
-    let (r1, hr1?0) ← simpOne rhsPre
-    let mut r1' := r1
-    let mut hr1? := hr1?0
-    let lAtoms := collectBv64RingAtoms l1
-    let rAtoms := collectBv64RingAtoms r1
-    if rAtoms.any fun ra => !lAtoms.contains ra then
-      let mut atomMap : Std.HashMap Expr Expr := {}
-      for ra in rAtoms do
-        if !lAtoms.contains ra && !ra.hasExprMVar then
-          for la in lAtoms do
-            if !la.hasExprMVar then
-              if ← withReducible (isDefEq ra la) then
-                atomMap := atomMap.insert ra la
-                break
-      if !atomMap.isEmpty then
-        let aliasProc : Sym.Simp.Simproc := fun e => do
-          let e0 := e.consumeMData
-          if let some la := atomMap[e0]? then
-            let laS ← Sym.share la
-            let pf ← mkExpectedTypeHint (← mkEqRefl laS) (← mkEq e0 laS)
-            return .step laS pf (done := true)
-          return .rfl
-        match ← Sym.simp r1 { pre := aliasProc } with
-        | .rfl _ _ => pure ()
-        | .step r' hAlias _ _ =>
-          r1' := r'
-          hr1? ← transOpt hr1? (some hAlias)
-    let arithNorm (e1 : Expr) (h1? : Option Expr) : Sym.SymM (Expr × Option Expr) := do
-      match ← arithNormTerm e1 with
-      | .rfl _ _ => return (e1, h1?)
-      | .step e2 h2 _ _ => return (e2, ← transOpt h1? (some h2))
-    let (lNorm, hl?) ← arithNorm l1 hl1?
-    let (rNorm, hr?) ← arithNorm r1' hr1?
-    let eqOk ← if lNorm == rNorm then pure true else withReducible (isDefEq lNorm rNorm)
-    if eqOk then
-      let pf ← match hl?, hr? with
-        | none, none => mkEqRefl lhs
-        | some hl, none => pure hl
-        | none, some hr => mkEqSymm hr
-        | some hl, some hr => mkEqTrans hl (← mkEqSymm hr)
-      return some (← mkExpectedTypeHint pf eqTy)
-    return none
+  let res? ← Elab.Tactic.Grind.liftGrindM <|
+    runRingSymProof? lhs eqTy lhsPre rhsPre subProofs substPairs
   if let some pf := res? then
     FC.checkPf "canonAddrRing" pf eqTy
     return some pf
@@ -1012,25 +1283,20 @@ private def proveBv64RingWithSubst? (lhs rhs : Expr)
 
 /-- Reflective `Sym.Arith` equality prover for `BitVec 64` expressions, wired into
 `Session.proveArgEq?` via `addrRingEqHookRef`. -/
-private def ringEq? (a b : Expr) (useSolver : Bool := true) : FC.GrindContextM (Option Expr) :=
-    FC.withCtx do
+@[noinline] private def ringEq? (a b : Expr) (useSolver : Bool := true) :
+    FC.GrindContextM (Option Expr) := do
   if a == b || a.hasExprMVar || b.hasExprMVar then return none
-  unless ← isBv64Expr a do return none
-  unless ← isBv64Expr b do return none
-  let ca ← canonAddr a
-  let cb ← canonAddr b
+  let some (ca, cb) ← withFCCtx (getBv64CanonPair? a b) | return none
   if (ca.fullPoly.sub cb.fullPoly).isZeroMod64 then
     return ← proveBv64RingWithSubst? a b #[] useSolver
   if let (some ba, some bb) := (ca.base?, cb.base?) then
     if ba != bb && (ca.poly.sub cb.poly).isZeroMod64 then
       if (← get).pendingDecls?.isSome then
         FC.ensureInternalised
-      let infos ← queryEGraphBaseInfo #[ba, bb]
-      let (ra?, rb?) := (infos[0]!.1, infos[1]!.1)
-      if ra?.isSome && ra? == rb? then
+      if ← sameEGraphBasePair ba bb then
         return ← proveBv64RingWithSubst? a b #[(ba, bb)] useSolver
       if ba != a || bb != b then
-        if (← recordProjArgEq? ba bb).isSome then
+        if (← withFCCtx (recordProjArgEq? ba bb)).isSome then
           return ← proveBv64RingWithSubst? a b #[(ba, bb)] useSolver
   return none
 
@@ -1041,7 +1307,7 @@ private initialize wnfEnvCacheRef : IO.Ref (Option (MVarId × Nat × FC.Wnf.Inte
 
 initialize FC.registerAddrCacheClearer (wnfEnvCacheRef.set none)
 
-private def wnfExprOnSessionCached (kRaw : Expr) :
+@[noinline] private def wnfExprOnSessionCached (kRaw : Expr) :
     FC.GrindContextM (Expr × Option Expr) := do
   let s ← get
   let egoal := s.egoal
@@ -1049,36 +1315,44 @@ private def wnfExprOnSessionCached (kRaw : Expr) :
     | some (mid, ep, env) =>
       if mid == egoal.mvarId && ep == s.egEpoch then pure (some env) else pure none
     | none => pure none
-  let (kNorm, hkEq?, env) ← FC.withCtx do
+  let (kNorm, hkEq?, env) ← withFCCtx do
     Elab.Tactic.Grind.liftGrindM (FC.Wnf.wnfExprOnSession egoal kRaw env?)
   wnfEnvCacheRef.set (some (egoal.mvarId, s.egEpoch, env))
   return (kNorm, hkEq?)
 
-private def expandPolyWithSibs (base : Expr) (p : Poly) (info? : Option (Expr × Array Expr)) :
-    Array (Poly × Option (Expr × Expr)) :=
+@[noinline] private def expandPolyWithSibs (base : Expr) (p : Poly)
+    (info? : Option (Expr × Array Expr)) : Array (Poly × Option (Expr × Expr)) :=
   match info? with
   | none => #[(p, none)]
   | some (_, sibs) =>
-    sibs.foldl (init := #[(p, none)]) fun out sib =>
+    arrFold sibs #[(p, none)] fun out sib =>
       let ps := reifyBv64Poly sib
-      if ps.terms != #[(#[base], 1)] && (sib.find? (· == base)).isNone then
+      let isSameSingle :=
+        if h : 0 < ps.terms.size then
+          ps.terms.size == 1 && monoEq ps.terms[0].1 #[base] && ps.terms[0].2 == 1
+        else false
+      if !isSameSingle && (sib.find? (· == base)).isNone then
         out.push ((p.addTerm #[base] (-1)).add ps, some (base, sib))
       else out
 
-private def diffBasesCancelled (bx ax : Poly) : Bool :=
+@[noinline] private def diffBasesCancelled (bx ax : Poly) : Bool :=
   let d := ax.sub bx
   let bAtoms := bx.unitBaseAtoms
   let aAtoms := ax.unitBaseAtoms
-  let ok := bAtoms.all fun ba =>
-    !(d.terms.any fun (m, c) => m == #[ba] && signedMod64 c == -1)
+  let ok := !arrAny bAtoms fun ba =>
+    arrAny d.terms fun (m, c) => monoEq m #[ba] && signedMod64 c == -1
   ok && (!bAtoms.isEmpty || aAtoms.isEmpty)
 
-private def alignAndDiff? (b a : Expr) :
+@[noinline] private def optToArr {α : Type} : Option α → Array α
+  | none => #[]
+  | some x => #[x]
+
+@[noinline] private def alignAndDiff? (b a : Expr) :
     FC.GrindContextM (Option (Poly × Array (Expr × Expr))) := do
-  let (cb, ca) ← FC.withCtx do pure (← canonAddr b, ← canonAddr a)
+  let (cb, ca) ← withFCCtx do pure (← canonAddr b, ← canonAddr a)
   let diff0 := ca.fullPoly.sub cb.fullPoly
-  let baseCancelled := cb.altBases.all fun ba =>
-    !(diff0.terms.any fun (m, c) => m == #[ba] && signedMod64 c == -1)
+  let baseCancelled := !arrAny cb.altBases fun ba =>
+    arrAny diff0.terms fun (m, c) => monoEq m #[ba] && signedMod64 c == -1
   if baseCancelled && (!cb.isConst || ca.altBases.isEmpty) then
     return some (diff0, #[])
   if (← get).pendingDecls?.isSome then
@@ -1087,33 +1361,55 @@ private def alignAndDiff? (b a : Expr) :
   match cb.base?, ca.base? with
   | some bBase, some aBase =>
     let infos ← FC.FastProp.egraphAddrClasses egoal #[bBase, aBase]
-    let (bInfo?, aInfo?) := (infos[0]!, infos[1]!)
+    let bInfo? := (infos[0]?).join
+    let aInfo? := (infos[1]?).join
     let sameRoot := match bInfo?, aInfo? with
       | some (rb, _), some (ra, _) => rb == ra | _, _ => false
-    if sameRoot || (← recordProjArgEq? aBase bBase).isSome then
+    let aligned ← if sameRoot then pure true else pure (← recordProjArgEq? aBase bBase).isSome
+    if aligned then
       return some ((diff0.addTerm #[bBase] 1).addTerm #[aBase] (-1), #[(aBase, bBase)])
     let bExps := expandPolyWithSibs bBase cb.fullPoly bInfo?
     let aExps := expandPolyWithSibs aBase ca.fullPoly aInfo?
-    for (bx, bSub?) in bExps do
-      for (ax, aSub?) in aExps do
+    return arrFindSome bExps fun (bx, bSub?) =>
+      arrFindSome aExps fun (ax, aSub?) =>
         if diffBasesCancelled bx ax then
-          return some (ax.sub bx, bSub?.toArray ++ aSub?.toArray)
-    return none
+          some (ax.sub bx, optToArr bSub? ++ optToArr aSub?)
+        else none
   | none, some aBase =>
     if cb.isConst then
       let infos ← FC.FastProp.egraphAddrClasses egoal #[aBase]
-      for (ax, aSub?) in expandPolyWithSibs aBase ca.fullPoly infos[0]! do
+      return arrFindSome (expandPolyWithSibs aBase ca.fullPoly (infos[0]?).join) fun (ax, aSub?) =>
         if diffBasesCancelled cb.fullPoly ax then
-          return some (ax.sub cb.fullPoly, aSub?.toArray)
+          some (ax.sub cb.fullPoly, optToArr aSub?)
+        else none
     return none
   | some bBase, none =>
     if ca.isConst then
       let infos ← FC.FastProp.egraphAddrClasses egoal #[bBase]
-      for (bx, bSub?) in expandPolyWithSibs bBase cb.fullPoly infos[0]! do
+      return arrFindSome (expandPolyWithSibs bBase cb.fullPoly (infos[0]?).join) fun (bx, bSub?) =>
         if diffBasesCancelled bx ca.fullPoly then
-          return some (ca.fullPoly.sub bx, bSub?.toArray)
+          some (ca.fullPoly.sub bx, optToArr bSub?)
+        else none
     return none
   | none, none => return none
+
+@[noinline] private def proveFocusAddrEq (b a kRaw k : Expr) (n : Nat) (hkEq? : Option Expr)
+    (baseSubsts : Array (Expr × Expr)) : FC.GrindContextM (Option Expr) := do
+  let nE := mkNatLit n
+  let addrRaw := mkBv64Add b (mkOfNat64 (mkNatMulE nE kRaw))
+  let some hRaw ← proveBv64RingWithSubst? a addrRaw baseSubsts | return none
+  match hkEq? with
+  | none => return some hRaw
+  | some hkEq =>
+    withFCCtx do
+      let fn := Expr.lam `z (mkConst ``Nat)
+        (mkBv64Add b (mkOfNat64 (mkNatMulE nE (.bvar 0)))) .default
+      let hCongr ← mkCongrArg fn hkEq
+      let addrRhs := mkBv64Add b (mkOfNat64 (mkNatMulE nE k))
+      let eqTy ← mkEq a addrRhs
+      let pf ← mkExpectedTypeHint (← mkEqTrans hRaw hCongr) eqTy
+      FC.checkPf "canonAddrEq" pf eqTy
+      return some pf
 
 /-- Canonical polynomial index extraction for target address `a` against base `b` with element
 stride `n` bytes:
@@ -1122,11 +1418,11 @@ stride `n` bytes:
 * `.blocked rem msg` when in the same bucket but misaligned (`rem > 0`) or negative-offset guard
   `neg ≤ pos` fails (never scans other buckets);
 * `.notCandidate` when bases do not align. -/
-private def focusIndex? (b a : Expr) (n : Nat) : FC.GrindContextM FocusIndexResult := do
+@[noinline] private def focusIndex? (b a : Expr) (n : Nat) : FC.GrindContextM FocusIndexResult := do
   if b == a then
-    return .winner (mkNatLit 0) (FC.withCtx (Option.some <$> mkEqRefl a))
+    return .winner (mkNatLit 0) (withFCCtx (Option.some <$> mkEqRefl a))
   let some (diff, baseSubsts) ← alignAndDiff? b a | return .notCandidate
-  match ← FC.withCtx (polyDivByStride diff n) with
+  match polyDivByStride diff n with
   | .error rem =>
     let msg := m!"misaligned offset (residue {rem} mod {n}) for {a} relative to {b}"
     return .blocked rem msg
@@ -1134,36 +1430,21 @@ private def focusIndex? (b a : Expr) (n : Nat) : FC.GrindContextM FocusIndexResu
     if pos?.isNone && neg?.isSome then
       return .notCandidate
     if let (some pos, some neg) := (pos?, neg?) then
-      let leProp ← FC.withCtx (mkAppM ``LE.le #[neg, pos])
+      let leProp := mkNatLeE neg pos
       if (← FC.discharge? leProp).isNone then
         return .blocked 0 m!"{leProp} (non-negative offset guard)"
-    let kRaw ← FC.withCtx do
+    let kRaw :=
       match pos?, neg? with
-      | none, none => pure (mkNatLit 0)
-      | some pos, none => pure pos
-      | none, some _ => pure (mkNatLit 0)
-      | some pos, some neg => mkAppM ``HSub.hSub #[pos, neg]
+      | none, none => mkNatLit 0
+      | some pos, none => pos
+      | none, some _ => mkNatLit 0
+      | some pos, some neg => mkNatSubE pos neg
     let (k, hkEq?) ← wnfExprOnSessionCached kRaw
-    let proveAddrEq : FC.GrindContextM (Option Expr) := do
-      let nE := mkNatLit n
-      let addrRaw ← FC.withCtx do mkAppM ``HAdd.hAdd #[b, mkOfNat64 (← mkNatMul nE kRaw)]
-      let some hRaw ← proveBv64RingWithSubst? a addrRaw baseSubsts | return none
-      match hkEq? with
-      | none => return some hRaw
-      | some hkEq =>
-        FC.withCtx do
-          let fn ← withLocalDeclD `z (mkConst ``Nat) fun z => do
-            mkLambdaFVars #[z] (← mkAppM ``HAdd.hAdd #[b, mkOfNat64 (← mkNatMul nE z)])
-          let hCongr ← mkCongrArg fn hkEq
-          let addrRhs ← mkAppM ``HAdd.hAdd #[b, mkOfNat64 (← mkNatMul nE k)]
-          let pf ← mkExpectedTypeHint (← mkEqTrans hRaw hCongr) (← mkEq a addrRhs)
-          FC.checkPf "canonAddrEq" pf (← mkEq a addrRhs)
-          return some pf
-    return .winner k proveAddrEq
+    return .winner k (proveFocusAddrEq b a kRaw k n hkEq? baseSubsts)
 
 /-- Canonical stride-1 offset extractor for `FC.Addr.offsetChecked?` when `framecalc.canonAddr`
 is enabled. Never falls back to `(a - b).toNat`. -/
-private def canonOffsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
+@[noinline] private def canonOffsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
   match ← focusIndex? b a 1 with
   | .winner k _ => return some k
   | .blocked _ _ | .notCandidate => return none
@@ -1171,9 +1452,9 @@ private def canonOffsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) :=
 /-- True iff source atom `src` can align with target atom `tgt` in the current E-graph
 (checked by `Rules.pass2` after a same-bucket candidate is blocked, so E-graph-aliased bases are
 still checked while unrelated buckets are skipped). -/
-private def mayAlignEGraph? (src tgt : Expr) : FC.GrindContextM Bool := FC.withCtx do
+@[noinline] private def mayAlignEGraph? (src tgt : Expr) : FC.GrindContextM Bool := do
   let some b := standardSpatialAddr? src | return false
-  let some a ← targetAddr? tgt | return false
+  let some a ← withFCCtx (targetAddr? tgt) | return false
   return (← alignAndDiff? b a).isSome
 
 initialize

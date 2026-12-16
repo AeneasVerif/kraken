@@ -51,6 +51,11 @@ open LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {p v : BitVec 64} {k : Val i64 → Expr Val Cont rs}
+    (h : loadVal m i64 p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load i64 (Arg.var p) k) m := ⟨v, h, hk⟩
+
 public section
 
 /-! ## 1. `fmpz_mpoly_q_addsub` (`38`) WP Proof -/
@@ -214,7 +219,7 @@ private theorem q_addsub_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hCons04 : ar.Conserves ar4 dRes (fun k => dRes k ∨ dOut4 k) :=
     arena_conserves_trans_dom hExtArR hExtAr34 hwfAr4 hConsR (arena_conserves_pair_right hCons34)
   refine ⟨fun h1 Out hEqOut hm4 => ?_, fun h0 hm4 => ?_⟩
-  · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+  · subst h1; fguard; fsteps_straight
     have hOutCan : mpolyQIsCanonical Out := by
       rcases sep_iff.mp (fperm% hm4 : (WithDom (FmpzMpolyQAt st4 out Out) dOut4 ⋆ _) m4)
         with ⟨_, _, _, _, ⟨ho, _⟩, _⟩; exact ho.1
@@ -254,7 +259,7 @@ private theorem q_addsub_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         fmpzMpolyQ_retire_arena_dom (m := m5) hwfAr5 hExtAr05 hCons05 (fperm% hm5)
       exact (hQ 0#64 st4 ar' dRes5 m5 (Or.inl rfl) hwfSt4 hExtSt04 hwf' hExt' hCons').2
         rfl (fperm% [FmpzMpolyQBinFail] hm')
-  · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+  · subst h0; fguard; fsteps_straight
     fsep_apply [FmpzMpolyQBinPre.mono hExtSt34] at hm4
     obtain ⟨ar', hwf', hExt', hCons', hm'⟩ :=
       fmpzMpolyQ_retire_dom (m := m4) hwfAr4 hExtAr04 hCons04 (fperm% hm4)
@@ -322,7 +327,7 @@ private theorem q_addsub_try1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hExtAr05 := ArenaState.Extends.trans hExtAr04 hExtAr45
   have hCons5 := arena_conserves_q_upd5_2 hExtAr04 hExtAr45 hwfAr5 hCons4 hCons45
   refine ⟨fun h1 hm5 => ?_, fun h0 hm5 => ?_⟩
-  · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+  · subst h1; fguard; fsteps_straight
     unfold FmpzMpolyBinCapPost FmpzMpolyBinCapRest at hm5;
     simp only [hNe1, hNe2, hNe3, ↓reduceIte] at hm5
     fsep_apply [fun m0 => hFANm st4 st5 m0 hExtSt45] at hm5
@@ -344,7 +349,7 @@ private theorem q_addsub_try1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       if isSub =
         0#64 then mpolyAdd (mpolyMul A.num Q1) B.num else mpolySub (mpolyMul A.num Q1) B.num
     refine ⟨fun h1 hm6 => ?_, fun h0 hm6 => ?_⟩
-    · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+    · subst h1; fguard; fsteps_straight
       unfold FmpzMpolyBinCapPost FmpzMpolyBinCapRest at hm6;
       simp only [hNe4, hNe5, hNe6, ↓reduceIte] at hm6
       fsep_apply [fun m0 => hFBNm st5 st6 m0 hExtSt56] at hm6
@@ -362,7 +367,7 @@ private theorem q_addsub_try1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hExtAr07 := ArenaState.Extends.trans hExtAr06 hExtAr67
       have hCons7 := arena_conserves_q_upd5_5 hExtAr06 hExtAr67 hwfAr7 hCons6 hCons67
       refine ⟨fun h1 hm7 => ?_, fun h0 hm7 => ?_⟩
-      · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      · subst h1; fguard; fsteps_straight
         have hNeOB' : out + 40 ≠ bPtr + 40 := hNeOB
         unfold FmpzMpolyUnaryCapPost FmpzMpolyUnaryCapRest at hm7;
         simp only [hNeOB', ↓reduceIte] at hm7
@@ -382,7 +387,7 @@ private theorem q_addsub_try1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (mpolyQEquiv_addsub_div_b hcanA hcanB hnvEq hQ1Can
             (by rw [hQ1Nv, ← hcanB.1, hnvEq]) hQ1Div)
           (fperm% hBin7Sw))
-      · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+      · subst h0; fguard; fsteps_straight
         have hNeOB' : out + 40 ≠ bPtr + 40 := hNeOB
         unfold FmpzMpolyUnaryCapFail FmpzMpolyUnaryCapRest at hm7;
         simp only [hNeOB', ↓reduceIte] at hm7
@@ -395,7 +400,7 @@ private theorem q_addsub_try1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (POD := FmpzMpolySlotCap (out + 40#64) alOD7)
           hwfSt6 hExtSt06 hwfAr7 hExtAr07 hCons7 (fperm% hBin7Sw)
           (fun ar' hwf' hExt' hCons' => hQ0 st6 ar' m7 hwfSt6 hExtSt06 hwf' hExt' hCons')
-    · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+    · subst h0; fguard; fsteps_straight
       unfold FmpzMpolyBinCapFail FmpzMpolyBinCapRest at hm6;
       simp only [hNe4, hNe5, hNe6, ↓reduceIte] at hm6
       fsep_apply [fun m0 => hFBNm st5 st6 m0 hExtSt56] at hm6
@@ -407,7 +412,7 @@ private theorem q_addsub_try1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (PON := FmpzMpolySlotCap out alON6) (POD := FmpzMpolySlotCap (out + 40#64) 0)
         hwfSt6 hExtSt06 hwfAr6 hExtAr06 hCons6 (fperm% hBin6Sw)
         (fun ar' hwf' hExt' hCons' => hQ0 st6 ar' m6 hwfSt6 hExtSt06 hwf' hExt' hCons')
-  · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+  · subst h0; fguard; fsteps_straight
     unfold FmpzMpolyBinCapFail FmpzMpolyBinCapRest at hm5;
     simp only [hNe1, hNe2, hNe3, ↓reduceIte] at hm5
     fsep_apply [fun m0 => hFANm st4 st5 m0 hExtSt45] at hm5
@@ -479,7 +484,7 @@ private theorem q_addsub_try2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hExtAr06 := ArenaState.Extends.trans hExtAr05 hExtAr56
   have hCons6 := arena_conserves_q_upd5_2 hExtAr05 hExtAr56 hwfAr6 hCons5 hCons56
   refine ⟨fun h1 hm6 => ?_, fun h0 hm6 => ?_⟩
-  · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+  · subst h1; fguard; fsteps_straight
     unfold FmpzMpolyBinCapPost FmpzMpolyBinCapRest at hm6;
     simp only [hNe1, hNe2, hNe3, ↓reduceIte] at hm6
     fsep_apply [fun m0 => hFBNm st5 st6 m0 hExtSt56] at hm6
@@ -501,7 +506,7 @@ private theorem q_addsub_try2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       if isSub =
         0#64 then mpolyAdd A.num (mpolyMul B.num Q1) else mpolySub A.num (mpolyMul B.num Q1)
     refine ⟨fun h1 hm7 => ?_, fun h0 hm7 => ?_⟩
-    · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+    · subst h1; fguard; fsteps_straight
       unfold FmpzMpolyBinCapPost FmpzMpolyBinCapRest at hm7;
       simp only [hNe4, hNe5, hNe6, ↓reduceIte] at hm7
       fsep_apply [fun m0 => hFANm st6 st7 m0 hExtSt67] at hm7
@@ -519,7 +524,7 @@ private theorem q_addsub_try2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hExtAr08 := ArenaState.Extends.trans hExtAr07 hExtAr78
       have hCons8 := arena_conserves_q_upd5_5 hExtAr07 hExtAr78 hwfAr8 hCons7 hCons78
       refine ⟨fun h1 hm8 => ?_, fun h0 hm8 => ?_⟩
-      · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      · subst h1; fguard; fsteps_straight
         have hNeOA' : out + 40 ≠ aPtr + 40 := hNeOA
         unfold FmpzMpolyUnaryCapPost FmpzMpolyUnaryCapRest at hm8;
         simp only [hNeOA', ↓reduceIte] at hm8
@@ -537,7 +542,7 @@ private theorem q_addsub_try2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           hwfSt7 hExtSt07 hwfAr8 hExtAr08 hCons8
           (mpolyQEquiv_addsub_div_a hcanA hcanB hnvEq hQ1Can (by rw [hQ1Nv, ← hcanA.1]) hQ1Div)
           (fperm% hBin8))
-      · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+      · subst h0; fguard; fsteps_straight
         have hNeOA' : out + 40 ≠ aPtr + 40 := hNeOA
         unfold FmpzMpolyUnaryCapFail FmpzMpolyUnaryCapRest at hm8;
         simp only [hNeOA', ↓reduceIte] at hm8
@@ -550,7 +555,7 @@ private theorem q_addsub_try2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (POD := FmpzMpolySlotCap (out + 40#64) alOD8)
           hwfSt7 hExtSt07 hwfAr8 hExtAr08 hCons8 (fperm% hBin8)
           (fun ar' hwf' hExt' hCons' => hQ0 st7 ar' m8 hwfSt7 hExtSt07 hwf' hExt' hCons')
-    · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+    · subst h0; fguard; fsteps_straight
       unfold FmpzMpolyBinCapFail FmpzMpolyBinCapRest at hm7;
       simp only [hNe4, hNe5, hNe6, ↓reduceIte] at hm7
       fsep_apply [fun m0 => hFANm st6 st7 m0 hExtSt67] at hm7
@@ -561,7 +566,7 @@ private theorem q_addsub_try2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (PON := FmpzMpolySlotCap out alON7) (POD := FmpzMpolySlotCap (out + 40#64) 0)
         hwfSt7 hExtSt07 hwfAr7 hExtAr07 hCons7 (fperm% hBin7)
         (fun ar' hwf' hExt' hCons' => hQ0 st7 ar' m7 hwfSt7 hExtSt07 hwf' hExt' hCons')
-  · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+  · subst h0; fguard; fsteps_straight
     unfold FmpzMpolyBinCapFail FmpzMpolyBinCapRest at hm6;
     simp only [hNe1, hNe2, hNe3, ↓reduceIte] at hm6
     fsep_apply [fun m0 => hFBNm st5 st6 m0 hExtSt56] at hm6
@@ -636,7 +641,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hExtAr06 := ArenaState.Extends.trans hExtAr05 hExtAr56
   have hCons6 := arena_conserves_q_upd5_3 hExtAr05 hExtAr56 hwfAr6 hCons5 hCons56
   refine ⟨fun h1 hm6 => ?_, fun h0 hm6 => ?_⟩
-  · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+  · subst h1; fguard; fsteps_straight
     fsep_apply [fun m0 => hFM1m st5 st6 m0 hExtSt56] at hm6
     have hP6 := hPostM1 st6 (mpolyMul A.num B.den) alT1_6 dT1_6 m6 _ hExtSt56 (fperm% hm6)
     fsep_apply [fmpzMpolyQBinPre_swap_ab] at hP6
@@ -650,7 +655,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hExtAr07 := ArenaState.Extends.trans hExtAr06 hExtAr67
     have hCons7 := arena_conserves_q_upd5_2 hExtAr06 hExtAr67 hwfAr7 hCons6 hCons67
     refine ⟨fun h1 hm7 => ?_, fun h0 hm7 => ?_⟩
-    · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+    · subst h1; fguard; fsteps_straight
       fsep_apply [fun m0 => hFM2m st6 st7 m0 hExtSt67] at hm7
       have hP7Sw := hPostM2 st7 (mpolyMul B.num A.den) alT2_7 dT2_7 m7 _ hExtSt67 (fperm% hm7)
       fsep_apply [
@@ -668,7 +673,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hExtAr08 := ArenaState.Extends.trans hExtAr07 hExtAr78
       have hCons8 := arena_conserves_q_upd5_4 hExtAr07 hExtAr78 hwfAr8 hCons7 hCons78
       refine ⟨fun h1 hm8 => ?_, fun h0 hm8 => ?_⟩
-      · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      · subst h1; fguard; fsteps_straight
         unfold FmpzMpolyBinCapPost FmpzMpolyBinCapRest at hm8;
         simp only [hNe1, hNe2, hNe3, ↓reduceIte] at hm8
         fsep_apply [FmpzMpolyQBinPre.mono hExtSt78] at hm8
@@ -682,7 +687,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hExtAr09 := ArenaState.Extends.trans hExtAr08 hExtAr89
         have hCons9 := arena_conserves_q_upd5_5 hExtAr08 hExtAr89 hwfAr9 hCons8 hCons89
         refine ⟨fun h1 hm9 => ?_, fun h0 hm9 => ?_⟩
-        · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+        · subst h1; fguard; fsteps_straight
           fsep_apply [fun m0 => hFM3m st8 st9 m0 hExtSt89] at hm9
           have hP9 := hPostM3 st9 (mpolyMul A.den B.den) alOD9 dOD9 m9 _ hExtSt89 (fperm% hm9)
           have hRawNumEq :
@@ -707,7 +712,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (PT1 := FmpzMpolyAtCap st8 t1 (mpolyMul A.num B.den) alT1_6)
             (PT2 := FmpzMpolyAtCap st8 t2 (mpolyMul B.num A.den) alT2_7)
             hwfSt9 hExtSt09 hwfAr9 hExtAr09 hCons9 (mpolyQEquiv_refl _) (fperm% hP9))
-        · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+        · subst h0; fguard; fsteps_straight
           fsep_apply [fun m0 => hFM3m st8 st9 m0 hExtSt89] at hm9
           have hF9 := hFailM3 st9 alOD9 dOD9 m9 _ hExtSt89 (fperm% hm9)
           have hRawNumEq :
@@ -722,7 +727,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (POD := FmpzMpolySlotCap (out + 40#64) alOD9)
             hwfSt9 hExtSt09 hwfAr9 hExtAr09 hCons9 (fperm% hF9)
             (fun ar' hwf' hExt' hCons' => hQ0 st9 ar' m9 hwfSt9 hExtSt09 hwf' hExt' hCons')
-      · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+      · subst h0; fguard; fsteps_straight
         unfold FmpzMpolyBinCapFail FmpzMpolyBinCapRest at hm8;
         simp only [hNe1, hNe2, hNe3, ↓reduceIte] at hm8
         fsep_apply [FmpzMpolyQBinPre.mono hExtSt78] at hm8
@@ -732,7 +737,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (PON := FmpzMpolySlotCap out alON8) (POD := FmpzMpolySlotCap (out + 40#64) 0)
           hwfSt8 hExtSt08 hwfAr8 hExtAr08 hCons8 (fperm% hm8)
           (fun ar' hwf' hExt' hCons' => hQ0 st8 ar' m8 hwfSt8 hExtSt08 hwf' hExt' hCons')
-    · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+    · subst h0; fguard; fsteps_straight
       fsep_apply [fun m0 => hFM2m st6 st7 m0 hExtSt67] at hm7
       have hF7Sw := hFailM2 st7 alT2_7 dT2_7 m7 _ hExtSt67 (fperm% hm7)
       fsep_apply [fmpzMpolyQBinPre_swap_ab] at hF7Sw
@@ -742,7 +747,7 @@ private theorem q_addsub_gen_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (PON := FmpzMpolySlotCap out 0) (POD := FmpzMpolySlotCap (out + 40#64) 0)
         hwfSt7 hExtSt07 hwfAr7 hExtAr07 hCons7 (fperm% hF7Sw)
         (fun ar' hwf' hExt' hCons' => hQ0 st7 ar' m7 hwfSt7 hExtSt07 hwf' hExt' hCons')
-  · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+  · subst h0; fguard; fsteps_straight
     fsep_apply [fun m0 => hFM1m st5 st6 m0 hExtSt56] at hm6
     have hF6 := hFailM1 st6 alT1_6 dT1_6 m6 _ hExtSt56 (fperm% hm6)
     exact q_addsub_fail_t12 (mF := m6)
@@ -824,30 +829,31 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
   have hnvANat : (BitVec.ofNat 64 A.num.nvars).toNat = A.num.nvars := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvALt]
   have hANNat : (BitVec.ofNat 64 A.num.terms.length).toNat = A.num.terms.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hANLt (by decide))]
   have hBNNat : (BitVec.ofNat 64 B.num.terms.length).toNat = B.num.terms.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hBNLt (by decide))]
   have hADNe0 : BitVec.ofNat 64 A.den.terms.length ≠ 0#64 := fun h => hcanA.2.2.2.1
     (List.eq_nil_of_length_eq_zero (by
-      have := congrArg BitVec.toNat h;
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; exact this))
+      have := congrArg BitVec.toNat h
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hADLt (by decide))] at this
+      exact this))
   have hBDNe0 : BitVec.ofNat 64 B.den.terms.length ≠ 0#64 := fun h => hcanB.2.2.2.1
     (List.eq_nil_of_length_eq_zero (by
-      have := congrArg BitVec.toNat h;
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this; exact this))
+      have := congrArg BitVec.toNat h
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hBDLt (by decide))] at this
+      exact this))
   have hRawOk := q_addsub_raw_ok (isSub := isSub) hcanA hcanB hnvEq
   have hABEq : aPtr = bPtr → A = B := fmpzMpolyQBinPre_a_eq_b (fperm% hUnpCtx)
   have hpA56 : aPtr + 40#64 + 16#64 = aPtr + 56#64 := by rw [BitVec.add_assoc]; rfl
   have hpB56 : bPtr + 40#64 + 16#64 = bPtr + 56#64 := by rw [BitVec.add_assoc]; rfl
   rw [hpA56] at hldAD; rw [hpB56] at hldBD
   dsimp only [Func.wp, fmpz_mpoly_q_addsub, fmpz_mpoly_q_addsub_body]
-  wp_unfold
-  refine ⟨BitVec.ofNat 64 A.num.nvars, hldNvA, BitVec.ofNat 64 B.num.nvars, hldNvB,
-    fun h => absurd (by rw [hnvEq] : BitVec.ofNat 64 A.num.nvars = BitVec.ofNat 64 B.num.nvars) h,
-    fun _ => ⟨BitVec.ofNat 64 A.den.terms.length, hldAD, fun h => absurd h hADNe0,
-      fun _ => ⟨BitVec.ofNat 64 B.den.terms.length, hldBD, fun h => absurd h hBDNe0, fun _ => ?_⟩⟩⟩
-  refine ⟨arena, hldAr, pool, hldPool, BitVec.ofNat 64 A.num.nvars, hldNvA,
-    BitVec.ofNat 64 B.num.terms.length, hldBN, ?_⟩
+  have hnvEqBv : BitVec.ofNat 64 A.num.nvars = BitVec.ofNat 64 B.num.nvars := by rw [hnvEq]
+  fsteps_straight; refine wp_ld hldNvA ?_; fsteps_straight; refine wp_ld hldNvB ?_; fguard
+  fsteps_straight; refine wp_ld hldAD ?_; fguard
+  fsteps_straight; refine wp_ld hldBD ?_; fguard
+  fsteps_straight; refine wp_ld hldAr ?_; fsteps_straight; refine wp_ld hldPool ?_
+  fsteps_straight; refine wp_ld hldNvA ?_; fsteps_straight; refine wp_ld hldBN ?_
   fbranch hB0 hBNz
   · -- b->num == 0 -> return q_set(arena, res, a)
     have hBNil : B.num.terms = [] := List.eq_nil_of_length_eq_zero (by
@@ -868,7 +874,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
       fsep_apply [mpolyCtxPtrs_pack (ctxPtr := ctx), mpolyCtxPtrs_to_at] at hB1
       exact (hQ 0#64 st ar1 dRes1 m1 (Or.inl rfl) hwfSt (PoolState.Extends.refl st)
         hwf1 hExt1 hCons1).2 rfl (fperm% hB1)
-  · refine ⟨BitVec.ofNat 64 A.num.terms.length, hldAN, ?_⟩
+  · fsteps_straight; refine wp_ld hldAN ?_
     fbranch hA0 hANz
     · -- a->num == 0 -> q_set(arena, res, b); return is_sub ? neg(ctx, &res->num, &res->num) : 1
       have hANil : A.num.terms = [] := List.eq_nil_of_length_eq_zero (by
@@ -879,7 +885,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
       refine ⟨st, ar, B, dRes, dB', _, hwfSt, hwfAr, fperm% hUB, ?_⟩
       dsimp only; intro rc1 ar1 dRes1 m1 _ hwf1 hExt01 hCons01
       refine ⟨fun h1 hm1 => ?_, fun h0 hm1 => ?_⟩
-      · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+      · subst h1; fguard; fsteps_straight
         fjoin_vars (inv := fun rc2 m2 =>
           ∃ (st2 : PoolState) (ar2 : ArenaState) (dRes2 : BitVec 64 → Prop),
             (rc2 = 0#64 ∨ rc2 = 1#64) ∧ st2.Wf ∧ st.Extends st2 ∧
@@ -965,7 +971,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
               hwf1, hExt01, hCons01, fun _ => by
                 dsimp only; simp only [hSubEq0, ↓reduceIte]; exact fperm% [FmpzMpolyQBinPost] hB1,
               fun h => absurd h (by decide)⟩
-      · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+      · subst h0; fguard; fsteps_straight
         have hB1 := hFailB st dRes1 m1 _ (PoolState.Extends.refl st) (fperm% hm1)
         unfold FmpzMpolyQBinFail at hB1
         fsep_apply [
@@ -978,13 +984,13 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
       refine ⟨ar, _, hwfAr, fperm% hUnpCtx, ?_⟩
       dsimp only; intro out ar1 dOut m1 hwf1 hExt01
       refine ⟨fun h0 harEq hm1 => ?_, fun hnz hConsOut hm1 => ?_⟩
-      · subst h0; rcases harEq.symm with rfl; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+      · subst h0; rcases harEq.symm with rfl; fguard; fsteps_straight
         fsep_apply [mpolyCtxPtrs_pack (ctxPtr := ctx), mpolyCtxPtrs_to_at,
           fmpzMpolyQBinPre_to_fail] at hm1
         exact (hQ 0#64 st ar dRes m1 (Or.inl rfl) hwfSt (PoolState.Extends.refl st)
           hwfAr (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar dRes)).2 rfl
           (fperm% hm1)
-      · wp_unfold; refine ⟨fun h => absurd h hnz, fun _ => ?_⟩
+      · fguard; fsteps_straight
         rw [hnvANat] at hm1
         obtain ⟨dON, dOD, hdOEq, hOSp⟩ := fmpzMpolyQEmptySlotNv_split (fperm% hm1)
         have hCons1 := arena_conserves_q_init (dRes := dRes) hExt01 hConsOut hdOEq
@@ -1017,7 +1023,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                 (arena_conserves_pair_right (arena_conserves_pair_left hCons12))
             let N1 := if isSub = 0#64 then mpolyAdd A.num B.num else mpolySub A.num B.num
             refine ⟨fun h1 hm2 => ?_, fun h0 hm2 => ?_⟩
-            · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+            · subst h1; fguard; fsteps_straight
               fsep_apply [fun m0 => hF1m st st2 m0 hExtSt12] at hm2
               have hRest1 := hPost1 st2 N1 alON2 dON2 m2 _ hExtSt12 (fperm% hm2)
               fsep_apply [mpolyCtxPtrs_unpack] at hRest1
@@ -1036,7 +1042,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                 arena_conserves_trans_dom hExtAr02 hExtAr23 hwfAr3 hCons02
                   (arena_conserves_pair_right (arena_conserves_pair_right hCons23))
               refine ⟨fun h1 hm3 => ?_, fun h0 hm3 => ?_⟩
-              · subst h1; wp_unfold; refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
+              · subst h1; fguard; fsteps_straight
                 have hNeOA' : out + 40 ≠ aPtr + 40 := hNeOA
                 unfold FmpzMpolyUnaryCapPost FmpzMpolyUnaryCapRest at hm3;
                 simp only [hNeOA', ↓reduceIte] at hm3
@@ -1051,7 +1057,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                 exact hJout m3 ⟨st2, ar3, ⟨N1, A.den⟩, fun k => dON2 k ∨ dOD3 k, hwfSt2, hExtSt12,
                   hwfAr3, hExtAr03, hCons03, mpolyQEquiv_addsub_eq_den hcanA hcanB hnvEq hDenEq,
                   fperm% hBin3⟩
-              · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+              · subst h0; fguard; fsteps_straight
                 have hNeOA' : out + 40 ≠ aPtr + 40 := hNeOA
                 unfold FmpzMpolyUnaryCapFail FmpzMpolyUnaryCapRest at hm3;
                 simp only [hNeOA', ↓reduceIte] at hm3
@@ -1062,7 +1068,7 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                 fsep_apply [fmpzMpolyQBinPre_to_fail] at hm'
                 exact (hQ 0#64 st2 ar' dRes m3 (Or.inl rfl) hwfSt2 hExtSt12 hwf' hExt' hCons').2
                   rfl (fperm% hm')
-            · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
+            · subst h0; fguard; fsteps_straight
               fsep_apply [fun m0 => hF1m st st2 m0 hExtSt12] at hm2
               have hRest1 := hFail1 st2 alON2 dON2 m2 _ hExtSt12 (fperm% hm2)
               obtain ⟨ar', hwf', hExt', hCons', hm'⟩ :=
@@ -1108,8 +1114,8 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                     (fun _ hs => fmpzMpolySlotCapNv_to_slotCap hs),
                   fmpzMpolyQBinPre_swap_ab] at hm3O
                 refine wp_join0 OutRawPost (fun _ m' hm' =>
-                      by wp_unfold; exact hJout m' hm') (fun J1 hJ1 => ?_)
-                wp_unfold
+                      by fsteps_straight; exact hJout m' hm') (fun J1 hJ1 => ?_)
+                fsteps_straight
                 obtain ⟨al1, al2, d1, d2, FD1, hPreD1, hFD1m, hPostD1, hFailD1⟩ :=
                   fmpzMpolyQBinPre_pair_den (dstPtr := t1) (fperm% hm3O)
                 fsep_apply [mpolyCtxPtrs_pack (ctxPtr := ctx)] at hPreD1
@@ -1121,16 +1127,16 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                 have hExtAr04 := ArenaState.Extends.trans hExt03 hExtAr34
                 have hCons4 := arena_conserves_q_upd5_3 hExt03 hExtAr34 hwfAr4 hCons3 hCons34
                 refine ⟨fun h1 Q1 _ hQ1Nv hQ1Div hm4 => ?_, fun h0 hm4 => ?_⟩
-                · subst h1; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+                · subst h1; fguard; fsteps_straight
                   fsep_apply [fun m0 => hFD1m st st4 m0 hExtSt04] at hm4
                   have hP4Sw := hPostD1 st4 Q1 alT1_4 dT1_4 m4 _ hExtSt04 (fperm% hm4)
                   fsep_apply [fmpzMpolyQBinPre_swap_ab] at hP4Sw
                   exact q_addsub_try1_wp (m4 := m4) hMulCap hAddsub hSet hcanA hcanB hnvEq hQ1Nv
                     hQ1Div hwfSt4 hExtSt04 hwfAr4 hExtAr04 hCons4 (fperm% hP4Sw) hJ1 hQ0Fn
-                · subst h0; wp_unfold; refine ⟨fun h => absurd rfl h, fun _ => ?_⟩
+                · subst h0; fguard; fsteps_straight
                   refine wp_join0 OutRawPost (fun _ m' hm' =>
-                        by wp_unfold; exact hJ1 m' hm') (fun J2 hJ2 => ?_)
-                  wp_unfold
+                        by fsteps_straight; exact hJ1 m' hm') (fun J2 hJ2 => ?_)
+                  fsteps_straight
                   fsep_apply [fun m0 => hFD1m st st4 m0 hExtSt04] at hm4
                   have hF4Sw := hFailD1 st4 alT1_4 dT1_4 m4 _ hExtSt04 (fperm% hm4)
                   fsep_apply [fmpzMpolyQBinPre_swap_ab] at hF4Sw
@@ -1145,12 +1151,12 @@ theorem fmpz_mpoly_q_addsub_wp (Γ : Env)
                   have hExtAr05 := ArenaState.Extends.trans hExtAr04 hExtAr45
                   have hCons5 := arena_conserves_q_upd5_3 hExtAr04 hExtAr45 hwfAr5 hCons4 hCons45
                   refine ⟨fun h1 Q1 _ hQ1Nv hQ1Div hm5 => ?_, fun h0 hm5 => ?_⟩
-                  · subst h1; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
+                  · subst h1; fguard; fsteps_straight
                     fsep_apply [fun m0 => hFD2m st4 st5 m0 hExtSt45] at hm5
                     have hP5 := hPostD2 st5 Q1 alT1_5 dT1_5 m5 _ hExtSt45 (fperm% hm5)
                     exact q_addsub_try2_wp (m5 := m5) hMulCap hAddsub hSet hcanA hcanB hnvEq hQ1Nv
                       hQ1Div hwfSt5 hExtSt05 hwfAr5 hExtAr05 hCons5 (fperm% hP5) hJ2 hQ0Fn
-                  · subst h0; wp_unfold; refine ⟨fun h => absurd rfl h, fun _ => ?_⟩
+                  · subst h0; fguard; fsteps_straight
                     fsep_apply [fun m0 => hFD2m st4 st5 m0 hExtSt45] at hm5
                     have hF5 := hFailD2 st5 alT1_5 dT1_5 m5 _ hExtSt45 (fperm% hm5)
                     exact q_addsub_gen_wp (m5 := m5) hMulCap hAddsub hcanA hcanB hnvEq hRawOk.2.2

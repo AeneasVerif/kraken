@@ -172,7 +172,8 @@ public theorem nvCexMem_sep :
       bytesMem_eq_At nvProbPtr nvBadProbBs (by rw [hl_p]; decide),
       bytesMem_eq_At nvHintsPtr nvCexHintsBs (by rw [hl_h]; decide)]
     exact hself
-  framecalc using hbm
+  rw [sep_assoc, sep_comm] at hbm
+  rwa [Std.ExtHashMap.sep_emp]
 
 /-- Concrete `Mem 64` non-vacuity witness showing `nvMem` discharges `cec_check_bytes_sound`. -/
 public theorem nv_cec_check_bytes_wp :

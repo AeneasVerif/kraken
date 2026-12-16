@@ -7,8 +7,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LeanQbe Exact B-Rep Query — CAD Studio</title>
-  <meta name="description" content="Localhost exact algebraic B-Rep CAD Studio with certified #validRange scrubbing and watertight STEP AP214 export.">
+  <title>LeanQbe Exact B-Rep Query — CAD Studio v0.3</title>
+  <meta name="description" content="Localhost exact algebraic B-Rep CAD Studio v0.3 with #validRange, live verified x86-64 #validMap2D, SLVS2-certified DOF=1 drag & exact KKT optimization, 2D constraint sketcher, and safe AST-only live CAD editor.">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -24,12 +24,18 @@ Released under Apache 2.0 license as described in the file LICENSE.
           </svg>
         </div>
         <div class="brand-copy">
-          <h1>LeanQbe CAD Studio</h1>
-          <span class="brand-sub">Exact Algebraic B-Rep Query Engine</span>
+          <h1>LeanQbe CAD Studio v0.3</h1>
+          <span class="brand-sub">Exact Algebraic B-Rep &amp; Verified x86-64 Kernel</span>
         </div>
       </div>
 
       <div class="model-controls">
+        <div class="mode-switch" role="tablist" aria-label="Studio v0.3 workspace mode">
+          <button id="btn-mode-1d" class="mode-btn active" type="button" aria-pressed="true">1D #validRange</button>
+          <button id="btn-mode-2d" class="mode-btn" type="button" aria-pressed="false">2D #validMap2D</button>
+          <button id="btn-mode-drag" class="mode-btn" type="button" aria-pressed="false">Drag &amp; KKT</button>
+          <button id="btn-mode-author" class="mode-btn" type="button" aria-pressed="false">Sketch &amp; AST CAD</button>
+        </div>
         <label class="sr-only" for="model-select">CAD Model</label>
         <select id="model-select" class="model-select" aria-label="Select CAD model"></select>
         <div id="model-pills" class="model-pills" role="tablist" aria-label="Quick model switcher"></div>
@@ -45,6 +51,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
           </span>
           <span id="status-flint-solve" class="status-chip">
             <span class="status-dot"></span><span id="status-flint-solve-text">FLINT Solve (deg &le; 16)</span>
+          </span>
+          <span id="status-vm2d-x64" class="status-chip">
+            <span class="status-dot"></span><span id="status-vm2d-x64-text">x86-64 #validMap2D</span>
+          </span>
+          <span id="status-slvs2-x64" class="status-chip">
+            <span class="status-dot"></span><span id="status-slvs2-x64-text">x86-64 SLVS2</span>
           </span>
           <span id="status-step" class="status-chip status-on">
             <span class="status-dot"></span>Watertight AP214
@@ -169,70 +181,278 @@ Released under Apache 2.0 license as described in the file LICENSE.
       </aside>
 
       <main class="main-stage">
-        <div id="viewport-container" class="viewport-container">
-          <canvas id="cad-canvas" class="cad-canvas"></canvas>
-
-          <div class="viewport-toolbar" role="toolbar" aria-label="Viewport display controls">
-            <div class="tool-group">
-              <button id="btn-solid" class="tool-btn active" type="button" aria-pressed="true">Solid</button>
-              <button id="btn-wireframe" class="tool-btn" type="button" aria-pressed="false">Wireframe</button>
-              <button id="btn-face-colors" class="tool-btn active" type="button" aria-pressed="true">Face Colors</button>
-              <button id="btn-grid" class="tool-btn active" type="button" aria-pressed="true">Grid &amp; Axes</button>
-            </div>
-            <span class="tool-sep" aria-hidden="true"></span>
-            <div class="tool-group">
-              <button id="btn-view-iso" class="tool-btn" type="button">Iso</button>
-              <button id="btn-view-front" class="tool-btn" type="button">Front</button>
-              <button id="btn-view-top" class="tool-btn" type="button">Top</button>
-              <button id="btn-view-reset" class="tool-btn" type="button">Reset Camera</button>
-            </div>
-            <span class="tool-sep" aria-hidden="true"></span>
-            <label class="segs-control" for="segs-select">
-              <span>Segs</span>
-              <select id="segs-select" class="segs-select" aria-label="Tessellation segments per quadrant">
-                <option value="12">12</option>
-                <option value="16" selected>16</option>
-                <option value="24">24</option>
-                <option value="32">32</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="viewport-hud" aria-live="polite">
-            <span id="hud-renderer" class="hud-chip">WebGL 1.0</span>
-            <span id="hud-latency" class="hud-chip">- ms</span>
-            <span id="hud-tris" class="hud-chip">0 tris</span>
-          </div>
-
-          <div id="viewport-loading" class="viewport-loading hidden" aria-hidden="true">
-            <span class="spinner"></span>
-            <span>Evaluating exact B-Rep...</span>
-          </div>
-
-          <div id="invalid-banner" class="invalid-banner hidden" role="alert">
-            <div class="invalid-badge">FAIL-CLOSED REJECTION</div>
-            <div class="invalid-body">
-              <div class="invalid-headline">
-                Degenerate or Out-of-Range Parameter <code id="invalid-p-text">p</code>
+        <div class="stage-split">
+          <!-- Mode 2: Live Verified #validMap2D Heatmap -->
+          <section id="vm2d-pane" class="vm2d-pane hidden" aria-label="Interactive 2D validMap2D certified heatmap">
+            <div class="vm2d-header">
+              <div class="vm2d-title-cluster">
+                <h2 class="vm2d-title">Exact #validMap2D</h2>
+                <span id="vm2d-x64-badge" class="cert-pill cert-pass">x86-64 CERT</span>
+                <span id="vm2d-counts-chip" class="tag-pill">-</span>
               </div>
-              <p id="invalid-reason-text" class="invalid-reason"></p>
+              <div id="vm2d-model-tabs" class="vm2d-model-tabs" role="tablist" aria-label="2D validMap2D model switcher"></div>
             </div>
-            <button id="btn-banner-jump" class="btn-jump-inline" type="button">Jump to Valid Sample</button>
-          </div>
 
-          <div class="viewport-legend">
-            <span class="hint-text">LMB Orbit &middot; RMB / Shift Pan &middot; Wheel Zoom</span>
-            <span class="axis-legend">
-              <span class="axis-x">X</span>
-              <span class="axis-y">Y</span>
-              <span class="axis-z">Z</span>
-            </span>
-          </div>
+            <div class="vm2d-canvas-wrap">
+              <svg id="valid-map-2d-svg" class="valid-map-2d-svg" aria-label="Interactive 2D cylindrical algebraic cell decomposition map"></svg>
+              <div id="vm2d-hover-hud" class="vm2d-hover-hud mono">Hover or click (u, v) to scrub 3D model</div>
+            </div>
 
-          <div id="studio-toast" class="studio-toast hidden" role="status" aria-live="polite"></div>
+            <div class="vm2d-footer">
+              <div class="vm2d-legend">
+                <span class="vm2d-leg-item"><span class="vm2d-swatch swatch-valid"></span>Certified Valid Cell</span>
+                <span class="vm2d-leg-item"><span class="vm2d-swatch swatch-invalid"></span>Certified Invalid Cell</span>
+                <span class="vm2d-leg-item"><span class="vm2d-swatch swatch-curve"></span>Algebraic Barrier</span>
+                <span class="vm2d-leg-item"><span class="vm2d-swatch swatch-fiber"></span>Critical u-Fiber</span>
+              </div>
+              <div class="vm2d-cert-meta">
+                <code id="vm2d-cert-detail" class="vm2d-cert-detail">NativeValidMap2DCert (568 B x86-64, 0 sorry)</code>
+              </div>
+            </div>
+          </section>
+
+          <!-- Mode 3: Certified DOF=1 Mechanism Drag (SLVS2 x64) & Exact KKT Optimization -->
+          <section id="drag-kkt-pane" class="drag-kkt-pane hidden" aria-label="Certified DOF=1 Drag and Exact KKT Optimization">
+            <div class="v03-card">
+              <div class="v03-row">
+                <h3>SLVS2 Certified DOF=1 Drag</h3>
+                <span id="drag-cert-badge" class="cert-pill cert-pass">SLVS2 x64</span>
+              </div>
+              <div class="v03-row">
+                <label class="sr-only" for="drag-mech-select">Mechanism</label>
+                <select id="drag-mech-select" class="author-select" aria-label="Select DOF=1 mechanism"></select>
+                <button id="drag-btn-reset" class="tool-btn" type="button">Reset Pose</button>
+              </div>
+              <div class="drag-canvas-wrap">
+                <canvas id="drag-canvas" class="drag-canvas"></canvas>
+                <div id="drag-hud" class="drag-hud mono">Drag a joint — live verified x86-64 SLVS2 Krawczyk</div>
+              </div>
+              <div class="v03-metrics">
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Status / DOF</span>
+                  <code id="drag-status-val" class="v03-metric-v mono">-</code>
+                </div>
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Neumann kappa_inf</span>
+                  <code id="drag-kappa-val" class="v03-metric-v mono">-</code>
+                </div>
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Max Residual</span>
+                  <code id="drag-res-val" class="v03-metric-v mono">-</code>
+                </div>
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Pose</span>
+                  <code id="drag-pose-val" class="v03-metric-v mono">-</code>
+                </div>
+              </div>
+            </div>
+
+            <div class="v03-card">
+              <div class="v03-row">
+                <h3>Exact Algebraic KKT Optimization</h3>
+                <span id="kkt-cert-badge" class="cert-inline cert-pass">RUR x64</span>
+              </div>
+              <div class="v03-row">
+                <label class="sr-only" for="kkt-prob-select">KKT Problem</label>
+                <select id="kkt-prob-select" class="author-select" aria-label="Select KKT optimization problem"></select>
+                <button id="kkt-btn-solve" class="btn-primary-sm" type="button">Solve &amp; Build 3D</button>
+                <button id="kkt-btn-step" class="tool-btn" type="button">STEP</button>
+              </div>
+              <p id="kkt-desc" class="model-desc">Select a parametric bracket optimization problem and click Solve.</p>
+              <div class="v03-metrics">
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Optimal Objective</span>
+                  <code id="kkt-obj-val" class="v03-metric-v mono">-</code>
+                </div>
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Optimum (x*, r*)</span>
+                  <code id="kkt-primal-val" class="v03-metric-v mono">-</code>
+                </div>
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Active Set / Field</span>
+                  <code id="kkt-field-val" class="v03-metric-v mono">-</code>
+                </div>
+                <div class="v03-metric">
+                  <span class="v03-metric-k">Stationary Pts</span>
+                  <code id="kkt-cands-val" class="v03-metric-v mono">-</code>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Mode 4A: Interactive 2D Constraint Sketcher -->
+          <section id="author-sketch-pane" class="author-pane hidden" aria-label="Interactive 2D Constraint Sketcher">
+            <div class="author-head">
+              <div class="author-head-left">
+                <div class="author-subswitch" role="group" aria-label="Authoring editor view">
+                  <button id="btn-sub-sketch" class="tool-btn active" type="button">2D Sketcher</button>
+                  <button id="btn-sub-script" class="tool-btn" type="button">AST CAD Editor</button>
+                </div>
+                <select id="sketch-template-select" class="author-select" aria-label="Sketch template"></select>
+              </div>
+              <div class="author-head-right">
+                <span id="sketch-dof-badge" class="cert-inline cert-pass">DOF = 0</span>
+                <button id="sk-btn-step" class="tool-btn" type="button">STEP</button>
+              </div>
+            </div>
+
+            <div class="sketch-toolbar">
+              <div class="tool-group">
+                <button id="sk-tool-select" class="tool-btn active" type="button">Select</button>
+                <button id="sk-tool-point" class="tool-btn" type="button">Point</button>
+                <button id="sk-tool-line" class="tool-btn" type="button">Line</button>
+                <button id="sk-tool-circle" class="tool-btn" type="button">Circle</button>
+                <button id="sk-tool-polygon" class="tool-btn" type="button">Polygon</button>
+                <button id="sk-btn-fit" class="tool-btn" type="button">Fit</button>
+              </div>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <div class="tool-group">
+                <label class="sr-only" for="sk-constraint-val">Constraint expression or parameter p</label>
+                <input id="sk-constraint-val" class="sketch-val-input" type="text" value="p" placeholder="val or p" spellcheck="false">
+                <button id="sk-add-dist" class="tool-btn" type="button">Dist</button>
+                <button id="sk-add-coinc" class="tool-btn" type="button">Coinc</button>
+                <button id="sk-add-horiz" class="tool-btn" type="button">Horiz</button>
+                <button id="sk-add-vert" class="tool-btn" type="button">Vert</button>
+                <button id="sk-add-perp" class="tool-btn" type="button">Perp</button>
+                <button id="sk-add-tan" class="tool-btn" type="button">Tan</button>
+                <button id="sk-add-rad" class="tool-btn" type="button">Rad</button>
+                <button id="sk-add-ygt" class="tool-btn" type="button">Y&gt;</button>
+              </div>
+            </div>
+
+            <div class="sketch-canvas-wrap">
+              <canvas id="sketch2d-canvas" class="sketch2d-canvas"></canvas>
+              <div id="sketch-selection-label" class="sketch-selection-hud mono">Click entities to select</div>
+            </div>
+
+            <div class="sketch-footer-bar">
+              <div class="sketch-extrude-controls">
+                <label class="mini-field"><span>z0</span><input id="sk-z0-input" class="sketch-mini-input" type="text" value="0" spellcheck="false"></label>
+                <label class="mini-field"><span>z1</span><input id="sk-z1-input" class="sketch-mini-input" type="text" value="8" spellcheck="false"></label>
+                <label class="mini-field"><span>p</span><input id="sk-param-input" class="sketch-mini-input" type="text" value="24" spellcheck="false"></label>
+                <label class="mini-field"><span>Branch</span>
+                  <select id="sk-branch-mode" class="segs-select" aria-label="Branch selection mode">
+                    <option value="strict" selected>Strict Unique</option>
+                    <option value="nearest">Nearest</option>
+                  </select>
+                </label>
+              </div>
+              <div class="author-actions">
+                <button id="sk-btn-solve" class="btn-primary-sm" type="button">Solve &amp; Extrude 3D</button>
+              </div>
+            </div>
+
+            <div class="sketch-lists-grid">
+              <div class="sketch-list-col">
+                <div class="sub-label">Points (x, y, fixed)</div>
+                <div id="sketch-points-list" class="sketch-scroll-list"></div>
+              </div>
+              <div class="sketch-list-col">
+                <div class="sub-label">Symbolic Constraints</div>
+                <div id="sketch-constraints-list" class="sketch-scroll-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Mode 4B: Safe AST-Only Live CAD Editor -->
+          <section id="author-script-pane" class="author-pane hidden" aria-label="Sandboxed Declarative CAD Script Editor">
+            <div class="author-head">
+              <div class="author-head-left">
+                <div class="author-subswitch" role="group" aria-label="Authoring editor view">
+                  <button id="btn-sub-sketch-2" class="tool-btn" type="button">2D Sketcher</button>
+                  <button id="btn-sub-script-2" class="tool-btn active" type="button">AST CAD Editor</button>
+                </div>
+                <select id="script-template-select" class="author-select" aria-label="Script template"></select>
+              </div>
+              <div class="author-head-right">
+                <span class="cert-inline cert-pass">AST Sandbox (0 exec)</span>
+                <button id="script-btn-run" class="btn-primary-sm" type="button">Rebuild 3D</button>
+                <button id="script-btn-step" class="tool-btn" type="button">STEP</button>
+              </div>
+            </div>
+
+            <div id="script-extra-params" class="script-extra-params hidden"></div>
+
+            <div class="script-editor-wrap">
+              <label class="sr-only" for="script-code-input">Declarative pybrep_query CAD script</label>
+              <textarea id="script-code-input" class="script-code-input mono" spellcheck="false"></textarea>
+            </div>
+
+            <div class="script-diag-box">
+              <div class="panel-head">
+                <span class="sub-label">Live Diagnostics (Syntax / AST Sandbox / Constraints)</span>
+                <span id="script-diag-status" class="tag-pill">Ready</span>
+              </div>
+              <div id="script-diagnostics-list" class="script-diagnostics-list mono"></div>
+            </div>
+          </section>
+
+          <!-- Shared 3D WebGL Exact B-Rep Viewport -->
+          <div id="viewport-container" class="viewport-container">
+            <canvas id="cad-canvas" class="cad-canvas"></canvas>
+
+            <div class="viewport-toolbar" role="toolbar" aria-label="Viewport display controls">
+              <div class="tool-group">
+                <button id="btn-solid" class="tool-btn active" type="button" aria-pressed="true">Solid</button>
+                <button id="btn-wireframe" class="tool-btn" type="button" aria-pressed="false">Wireframe</button>
+                <button id="btn-face-colors" class="tool-btn active" type="button" aria-pressed="true">Face Colors</button>
+                <button id="btn-grid" class="tool-btn active" type="button" aria-pressed="true">Grid &amp; Axes</button>
+              </div>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <div class="tool-group">
+                <button id="btn-view-iso" class="tool-btn" type="button">Iso</button>
+                <button id="btn-view-front" class="tool-btn" type="button">Front</button>
+                <button id="btn-view-top" class="tool-btn" type="button">Top</button>
+                <button id="btn-view-reset" class="tool-btn" type="button">Reset Camera</button>
+              </div>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <label class="segs-control" for="segs-select">
+                <span>Segs</span>
+                <select id="segs-select" class="segs-select" aria-label="Tessellation segments per quadrant">
+                  <option value="12">12</option>
+                  <option value="16" selected>16</option>
+                  <option value="24">24</option>
+                  <option value="32">32</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="viewport-hud" aria-live="polite">
+              <span id="hud-renderer" class="hud-chip">WebGL 1.0</span>
+              <span id="hud-latency" class="hud-chip">- ms</span>
+              <span id="hud-tris" class="hud-chip">0 tris</span>
+            </div>
+
+            <div id="viewport-loading" class="viewport-loading hidden" aria-hidden="true">
+              <span class="spinner"></span>
+              <span>Evaluating exact B-Rep...</span>
+            </div>
+
+            <div id="invalid-banner" class="invalid-banner hidden" role="alert">
+              <div class="invalid-badge">FAIL-CLOSED REJECTION</div>
+              <div class="invalid-body">
+                <div class="invalid-headline">
+                  Degenerate or Out-of-Range Parameter <code id="invalid-p-text">p</code>
+                </div>
+                <p id="invalid-reason-text" class="invalid-reason"></p>
+              </div>
+              <button id="btn-banner-jump" class="btn-jump-inline" type="button">Jump to Valid Sample</button>
+            </div>
+
+            <div class="viewport-legend">
+              <span class="hint-text">LMB Orbit &middot; RMB / Shift Pan &middot; Wheel Zoom</span>
+              <span class="axis-legend">
+                <span class="axis-x">X</span>
+                <span class="axis-y">Y</span>
+                <span class="axis-z">Z</span>
+              </span>
+            </div>
+
+            <div id="studio-toast" class="studio-toast hidden" role="status" aria-live="polite"></div>
+          </div>
         </div>
 
-        <section class="scrubber-dock" aria-label="Exact validRange parameter scrubber">
+        <section id="scrubber-dock-1d" class="scrubber-dock" aria-label="Exact validRange parameter scrubber">
           <div class="scrubber-header">
             <div class="scrubber-title-group">
               <span id="param-label" class="param-label">Parameter p</span>
@@ -270,11 +490,37 @@ Released under Apache 2.0 license as described in the file LICENSE.
             <span id="slider-max-label" class="slider-bound mono">-</span>
           </div>
         </section>
+
+        <section id="scrubber-dock-2d" class="scrubber-dock hidden" aria-label="Exact 2D validMap2D parameter controls">
+          <div class="scrubber-header">
+            <div class="scrubber-title-group">
+              <span id="vm2d-param-label" class="param-label">2D Parameters (u, v)</span>
+              <code id="vm2d-current-exact" class="param-readout">(u, v) = -</code>
+              <span id="vm2d-validity-pill" class="validity-pill valid">VALID</span>
+              <span id="vm2d-active-cell-pill" class="tag-pill">cell -</span>
+            </div>
+
+            <div class="scrubber-inputs">
+              <form id="vm2d-uv-form" class="exact-form" autocomplete="off">
+                <label class="sr-only" for="vm2d-u-input">Exact rational u parameter</label>
+                <input id="vm2d-u-input" class="exact-input exact-input-short" type="text" spellcheck="false" placeholder="u (e.g. 5)">
+                <label class="sr-only" for="vm2d-v-input">Exact rational v parameter</label>
+                <input id="vm2d-v-input" class="exact-input exact-input-short" type="text" spellcheck="false" placeholder="v (e.g. 2)">
+                <button id="btn-apply-uv" class="btn-secondary" type="submit">Apply (u, v)</button>
+              </form>
+              <button id="btn-vm2d-jump-valid" class="btn-secondary btn-accent-outline" type="button">
+                Next Valid Cell
+              </button>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
 
   <script src="/renderer3d.js" defer></script>
+  <script src="/sketch2d.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/studio_v03.js" defer></script>
 </body>
 </html>

@@ -180,7 +180,7 @@ private def bufTag10Sh (probPtr stPtr : BitVec 64) (ps : BwenL0C1ProbStruct)
     cell64 (stPtr + 96#64) st0.pStackAssign ⋆ cell64 (stPtr + 104#64) st0.pStackMm ⋆
     cell64 (stPtr + 112#64) st0.pTileAssign ⋆ cell64 (stPtr + 120#64) st0.pTileTheta ⋆
     cell64 (stPtr + 128#64) st0.pTileF64 ⋆ cell64 (stPtr + 136#64) st0.pTileU64 ⋆
-    cell64 (stPtr + 192#64) st0.cardK ⋆ cell64 (stPtr + 200#64) st0.poolM ⋆
+    cell64 (stPtr + 192#64) st0.cardK ⋆
     cell64 (stPtr + 232#64) st0.stride ⋆ cell64 (stPtr + 248#64) st0.sp ⋆
     cell64 (stPtr + 256#64) st0.tileCnt ⋆ cell64 (stPtr + 264#64) (st0.curPos + 1#64) ⋆
     bufStShield stPtr st0 ⋆
@@ -387,7 +387,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0 : RVec P.p} {compId : Fin P.p → Nat} {certWs : List (BitVec 64)}
     {st0 : BwenL0C1StateStruct} {sb0 : L0C1Bufs}
-    {tileLeaves : List (L0C1TileLeaf P.p)} {tolR : Rat}
+    {tileLeaves : List (L0C1TileLeaf P.p)} {tolR : Rat} {extra : RVec P.p → Prop}
     {topRow daInit : List (BitVec 8)} {dthInit : List (BitVec 64)}
     {R RprobSh RsbSh : Mem 64 → Prop} {mJ : Mem 64}
     (hCertRo : ∀ mR, R mR → ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mR)
@@ -448,7 +448,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tolR
       (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat - 1) ::
         decodeL0C1Stack P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
-          1)) tileLeaves)
+          1)) tileLeaves extra)
     (hmJ : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
         ps.pRho, ps.pLo, ps.pHi] ⋆ RprobSh ⋆
       bufStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt (st0.curPos + 1#64) ⋆
@@ -505,6 +505,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
       (ok = true →
         st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+        st'.curPos.toNat = st0.curPos.toNat + 1 + P.n ∧
         st'.tileCnt.toNat = st0.tileCnt.toNat + 1 ∧
         ∃ tileLeaves' : List (L0C1TileLeaf P.p),
           TileBufMatches P.n P.p st'.stride.toNat sb' st'.tileCnt.toNat tileLeaves' ∧
@@ -512,7 +513,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             st0.poolM.toNat
             (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tolR
             (decodeL0C1Stack P.p st'.stride.toNat sb0.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-              tileLeaves') →
+              tileLeaves' extra) →
       Q (ok, ()) m') :
     wp Γ Q X (bufLeafPostJoinSub certWPtr stPtr ps.n ps.p st0.cardK st0.stride topPtr
       (sb0.stackMmWs.getD (st0.sp.toNat - 1) 0#64) muB cutB k1B) mJ := by
@@ -714,6 +715,7 @@ private theorem buf_leaf_post_join_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     fun _ => ?_
                   refine ⟨by dsimp only [stFin]; rw [hcurN]; omega,
                     by dsimp only [stFin]; rw [hcurN]; omega,
+                    by dsimp only [stFin]; exact hcurN,
                     by dsimp only [stFin]; exact htc1,
                     tileLeaves ++ [lfNew], ?_, ?_⟩
                   · -- `TileBufMatches` for `tileLeaves ++ [lfNew]`!
@@ -756,7 +758,7 @@ private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
     (hpre : l0c1StepBufferLeafSpec (probPtr, certWPtr, clenW, 9#64, stPtr, ()) mem Q X) :
     Func.wp Γ l0c1_step_buffer_leaf_body (probPtr, certWPtr, clenW, 9#64, stPtr, ()) mem Q X := by
   rcases hpre with
-    ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, R, hm, hCertRo, _hTag, hVal,
+    ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, extra, R, hm, hCertRo, _hTag, hVal,
      hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, hKLe, hM1, hMM, hplenLe, hPoolFin,
      hTileM, hInv0, hQ⟩
   unfold Func.wp l0c1_step_buffer_leaf_body
@@ -1050,6 +1052,7 @@ private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
           (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
           (ok = true →
             st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+            st'.curPos.toNat = st0.curPos.toNat + 1 + P.n ∧
             st'.tileCnt.toNat = st0.tileCnt.toNat + 1 ∧
             ∃ tileLeaves' : List (L0C1TileLeaf P.p),
               TileBufMatches P.n P.p st'.stride.toNat sb' st'.tileCnt.toNat tileLeaves' ∧
@@ -1057,12 +1060,12 @@ private theorem l0c1_step_buffer_tag9_wp (Γ : Env)
                 st0.poolM.toNat
                 (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
                 (decodeL0C1Stack P.p st'.stride.toNat sb0.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-                  tileLeaves') →
+                  tileLeaves' extra) →
           Q (ok, ()) m' := by
         intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hwf hm' hok
         refine hQ ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h9 h10 h7 h8 hwf hm' fun ht => ?_
-        obtain ⟨c1, c2, c3, tl', htm, hinv⟩ := hok ht
-        refine ⟨c1, c2, c3, tl', htm, ?_⟩
+        obtain ⟨c1, c2, cEq, c3, tl', htm, hinv⟩ := hok ht
+        refine ⟨c1, c2, by simp [l0c1OpBodyWords, cEq]; omega, c3, tl', htm, ?_⟩
         dsimp only; rw [h1, h5, h6, h7, h8]; exact hinv
       have hPost9 := buf_leaf_post_join_wp (Γ := Γ) (X := X) (muB := muB)
         (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
@@ -1095,7 +1098,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {topRow : List (BitVec 8)}
     {R RprobSh RtopRest RsbSh : Mem 64 → Prop} {m10 : Mem 64}
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
-    (hMM : st0.poolM.toNat ≤ l0c1MaxM)
+    (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
     (hplLeM : st0.poolLen.toNat ≤ st0.poolM.toNat)
     (_hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hsbWf : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0)
@@ -1118,13 +1121,13 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         1)).raw k == 2#8))
     (hmTop : (cell64 (stPtr + 32#64) st0.cert.err_code ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
-        cell64 (stPtr + 240#64) st0.poolLen ⋆
+        cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
         array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
         bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m10)
     (hErr10 : ∀ m', (cell64 (stPtr + 32#64) 8#64 ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
-        cell64 (stPtr + 240#64) st0.poolLen ⋆
+        cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
         array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
         bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m' →
@@ -1133,11 +1136,14 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       k1.toNat = finCount (fun k : Fin P.p =>
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
           1)).raw k == 2#8) →
-      (∃ a < st0.poolLen.toNat,
+      (((decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).len = st0.poolM.toNat ∧
+        f64ValRat cutB = (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).pHi
+          (st0.poolM.toNat - 1)) ∨
+       (∃ a < st0.poolLen.toNat,
         f64ValRat cutB = (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).pHi a ∧
         L0C1NodeConsistent (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
           (st0.sp.toNat - 1))
-          ((decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).beta a)) →
+          ((decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).beta a))) →
       Jb (0#64, cutB, k1, ()) m10) :
     wp Γ Q X (bufTag10Loop2Sub stPtr ps.p topPtr (Jb, ()) k1 jCarry st0.poolLen) m10 := by
   unfold bufTag10Loop2Sub
@@ -1154,15 +1160,41 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun J2 (_jc, hitA, aBV, ()) ⟨haLe, hHitOk⟩ ih2 => ?_)
   have hPhiL : sb0.poolPHiWs.length = st0.poolM.toNat := hsbWf.1
   by_cases haDone : st0.poolLen.toNat ≤ aBV.toNat
-  · sym =>
+  · have hm1Nat : (st0.poolM - 1#64).toNat = st0.poolM.toNat - 1 := by
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
+        (by change 1 ≤ st0.poolM.toNat; omega))]; rfl
+    sym =>
       fsteps_nogrp
-      · tactic => framecalc
-      · tactic => exact hk1E
-      · tactic =>
-          have hHitLt : hitA.toNat < st0.poolLen.toNat := by omega
-          refine ⟨hitA.toNat, hHitLt, ?_, hHitOk hHitLt⟩
-          rw [getElem_eq_getD sb0.poolPHiWs 0#64 (by rw [hsbWf.1]; omega) rfl]
-          unfold decodePool TopMPool.pHi; simp [List.getD_eq_getElem?_getD, hHitLt, decodePoolEntry]
+      ftactic =>
+        refine wp_join_same (ts := [f64])
+          (fun (cutB, ()) =>
+            ((pool.len = st0.poolM.toNat ∧ f64ValRat cutB = pool.pHi (st0.poolM.toNat - 1)) ∨
+             (∃ a < st0.poolLen.toNat, f64ValRat cutB = pool.pHi a ∧
+               L0C1NodeConsistent ndTop (pool.beta a))))
+          (fun _ (cutB, ()) hCut => by
+            sym =>
+              fsteps_nogrp
+              · tactic => exact hk1E
+              · tactic => exact hCut)
+          (fun Js hJs => ?_)
+        sym =>
+          fsteps_nogrp
+          · -- `hit_a < st->pool_len`: direct pool hit (`closeLeaf`)
+            tactic =>
+              have hHitLt : hitA.toNat < st0.poolLen.toNat := by omega
+              refine Or.inr ⟨hitA.toNat, hHitLt, ?_, hHitOk hHitLt⟩
+              rw [getElem_eq_getD sb0.poolPHiWs 0#64 (by rw [hsbWf.1]; omega) rfl]
+              unfold pool decodePool TopMPool.pHi
+              simp [List.getD_eq_getElem?_getD, hHitLt, decodePoolEntry]
+          · -- `hit_a >= st->pool_len`: check `st->pool_len == st->pool_M` (eviction fallback!)
+            tactic =>
+              have hEqM : st0.poolLen = st0.poolM := by assumption
+              refine Or.inl ⟨by simp [pool, decodePool, TopMPool.len, hEqM], ?_⟩
+              rw [getElem_eq_getD sb0.poolPHiWs 0#64 (by rw [hsbWf.1]; omega) rfl]
+              unfold pool decodePool TopMPool.pHi
+              simp [List.getD_eq_getElem?_getD, hEqM,
+                show st0.poolM.toNat - 1 < st0.poolM.toNat by omega, decodePoolEntry]
+          · tactic => framecalc
   · have haLt : aBV.toNat < st0.poolLen.toNat := by omega
     have ha1 : (aBV + 1).toNat = aBV.toNat + 1 :=
       bv64_add1_toNat aBV (by unfold l0c1MaxM at hMM; omega)
@@ -1175,6 +1207,7 @@ private theorem buf_tag10_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     let RpbRest : Mem 64 → Prop :=
       Shield (cell64 (stPtr + 32#64) st0.cert.err_code ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
+        cell64 (stPtr + 200#64) st0.poolM ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆
         array64 st0.pPoolBeta (sb0.poolBetaWs.take (aBV.toNat * P.p)) ⋆
         array64 (st0.pPoolBeta + BitVec.ofNat 64 (8 * (aBV.toNat * P.p + P.p)))
@@ -1278,7 +1311,7 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {topRow : List (BitVec 8)}
     {R RprobSh RtopRest RsbSh : Mem 64 → Prop} {m10 : Mem 64}
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
-    (hMM : st0.poolM.toNat ≤ l0c1MaxM)
+    (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
     (hplLeM : st0.poolLen.toNat ≤ st0.poolM.toNat)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hsbWf : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0)
@@ -1293,13 +1326,13 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       1)).mm = 0#64)
     (hmTop : (cell64 (stPtr + 32#64) st0.cert.err_code ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
-        cell64 (stPtr + 240#64) st0.poolLen ⋆
+        cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
         array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
         bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m10)
     (hErr10 : ∀ m', (cell64 (stPtr + 32#64) 8#64 ⋆
         cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
-        cell64 (stPtr + 240#64) st0.poolLen ⋆
+        cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
         array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
         array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
         bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m' →
@@ -1313,11 +1346,14 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           1)).raw k = 1#8 ∨
         (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs (st0.sp.toNat -
           1)).raw k = 2#8) →
-      (∃ a < st0.poolLen.toNat,
+      (((decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).len = st0.poolM.toNat ∧
+        f64ValRat cutB = (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).pHi
+          (st0.poolM.toNat - 1)) ∨
+       (∃ a < st0.poolLen.toNat,
         f64ValRat cutB = (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).pHi a ∧
         L0C1NodeConsistent (decodeL0C1Node P.p (bwenAlign8 P.p) sb0.stackAssignBs sb0.stackMmWs
           (st0.sp.toNat - 1))
-          ((decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).beta a)) →
+          ((decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat).beta a))) →
       Jb (0#64, cutB, k1, ()) m10) :
     wp Γ Q X (bufTag10Loop1Sub stPtr ps.p topPtr (Jb, ())) m10 := by
   unfold bufTag10Loop1Sub
@@ -1343,7 +1379,7 @@ private theorem buf_tag10_loop1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ftactic =>
         have hLoop2 := buf_tag10_loop2_wp (Γ := Γ) (X := X) (Jb := Jb)
           (topPtr := st0.pStackAssign + (st0.sp - 1#64) * st0.stride) (jCarry := jBV)
-          hPp hpM hMM hplLeM hStrEq hsbWf hPoolFin h0BV
+          hPp hpM hM1 hMM hplLeM hStrEq hsbWf hPoolFin h0BV
           rfl htopRowL hTopEq hmm0 hAllDec hk1E hmTop hErr10
           (fun cutB hk1B hEx => hJb cutB k1 hk1B hAllDec hEx)
         exact hLoop2
@@ -1396,7 +1432,7 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
     (hpre : l0c1StepBufferLeafSpec (probPtr, certWPtr, clenW, 10#64, stPtr, ()) mem Q X) :
     Func.wp Γ l0c1_step_buffer_leaf_body (probPtr, certWPtr, clenW, 10#64, stPtr, ()) mem Q X := by
   rcases hpre with
-    ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, R, hm, hCertRo, _hTag, hVal,
+    ⟨ps, pb, P, lam0, compId, certWs, st0, sb0, tileLeaves, tol, extra, R, hm, hCertRo, _hTag, hVal,
      hclenEq, hclen58, hcurLe, hsbWf, hStrEq, hspLe, hmdLe, hKLe, hM1, hMM, hplenLe, hPoolFin,
      hTileM, hInv0, hQ⟩
   unfold Func.wp l0c1_step_buffer_leaf_body
@@ -1606,7 +1642,7 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
                   (sb0.stackAssignBs.drop ((st0.sp.toNat - 1) * bwenAlign8 P.p + bwenAlign8 P.p)))
             have hmTop : (cell64 (stPtr + 32#64) st0.cert.err_code ⋆
                 cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
-                cell64 (stPtr + 240#64) st0.poolLen ⋆
+                cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
                 array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
                 array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
                 bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m10 := by
@@ -1615,7 +1651,7 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
               exact sep_cast h (by ac_rfl)
             have hErr10 : ∀ m', (cell64 (stPtr + 32#64) 8#64 ⋆
                 cell64 (stPtr + 56#64) st0.pPoolPHi ⋆ cell64 (stPtr + 64#64) st0.pPoolBeta ⋆
-                cell64 (stPtr + 240#64) st0.poolLen ⋆
+                cell64 (stPtr + 200#64) st0.poolM ⋆ cell64 (stPtr + 240#64) st0.poolLen ⋆
                 array64 st0.pPoolPHi sb0.poolPHiWs ⋆ array64 st0.pPoolBeta sb0.poolBetaWs ⋆
                 array (t := i8) (st0.pStackAssign + (st0.sp - 1#64) * st0.stride) topRow ⋆
                 bufTag10Sh probPtr stPtr ps st0 sb0 RprobSh RtopRest RsbSh R) m' →
@@ -1629,13 +1665,14 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
             -- `buf_tag10_loop1_wp`!
             have hLoop1 := buf_tag10_loop1_wp (Γ := Γ) (X := X) (Jb := Jb)
               (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
-              hPp hpM hMM hplenLe hStrEq hsbWf hPoolFin h0BV
+              hPp hpM hM1 hMM hplenLe hStrEq hsbWf hPoolFin h0BV
               rfl htopRowL hTopEq hmm0 hmTop hErr10
               (fun cutB k1 hk1B hAllDec hEx =>
-                hJb (0#64, cutB, k1, ()) m10 ⟨hRej10 (), hk1B, Or.inr ⟨hmm0, hAllDec, by
-                  dsimp only [pool, ndTop]
-                  obtain ⟨a, ha, h1, h2⟩ := hEx
-                  exact ⟨a, by simp [decodePool, TopMPool.len]; exact ha, h1, h2⟩⟩⟩)
+                hJb (0#64, cutB, k1, ()) m10 ⟨hRej10 (), hk1B, by
+                  rcases hEx with hEvict | ⟨a, ha, h1, h2⟩
+                  · exact Or.inl hEvict
+                  · exact Or.inr ⟨hmm0, hAllDec, a,
+                      by simp [pool, decodePool, TopMPool.len]; exact ha, h1, h2⟩⟩)
             exact hLoop1
       have hmmGet : sb0.stackMmWs[st0.sp.toNat -
         1]'(hMmL ▸ Nat.lt_of_lt_of_le (Nat.sub_lt hspPos Nat.one_pos) hspLe) =
@@ -1655,6 +1692,7 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
           (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
           (ok = true →
             st0.curPos.toNat ≤ st'.curPos.toNat ∧ st'.curPos.toNat ≤ clenW.toNat ∧
+            st'.curPos.toNat = st0.curPos.toNat + 1 + P.n ∧
             st'.tileCnt.toNat = st0.tileCnt.toNat + 1 ∧
             ∃ tileLeaves' : List (L0C1TileLeaf P.p),
               TileBufMatches P.n P.p st'.stride.toNat sb' st'.tileCnt.toNat tileLeaves' ∧
@@ -1662,12 +1700,12 @@ private theorem l0c1_step_buffer_tag10_wp (Γ : Env)
                 st0.poolM.toNat
                 (decodePool P.p sb0.poolPHiWs sb0.poolBetaWs st0.poolLen.toNat) tol
                 (decodeL0C1Stack P.p st'.stride.toNat sb0.stackAssignBs sb0.stackMmWs st'.sp.toNat)
-                  tileLeaves') →
+                  tileLeaves' extra) →
           Q (ok, ()) m' := by
         intro ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hwf hm' hok
         refine hQ ok st' sb' m' hpt h1 h2 h3 h4 h5 h6 h9 h10 h7 h8 hwf hm' fun ht => ?_
-        obtain ⟨c1, c2, c3, tl', htm, hinv⟩ := hok ht
-        refine ⟨c1, c2, c3, tl', htm, ?_⟩
+        obtain ⟨c1, c2, cEq, c3, tl', htm, hinv⟩ := hok ht
+        refine ⟨c1, c2, by simp [l0c1OpBodyWords, cEq]; omega, c3, tl', htm, ?_⟩
         dsimp only; rw [h1, h5, h6, h7, h8]; exact hinv
       have hPost10 := buf_leaf_post_join_wp (Γ := Γ) (X := X) (muB := muB)
         (topPtr := st0.pStackAssign + (st0.sp - 1) * st0.stride)
@@ -1685,7 +1723,7 @@ theorem l0c1_step_buffer_leaf_wp (Γ : Env) :
       Func.wp Γ l0c1_step_buffer_leaf_body xs m Q X := by
   rintro ⟨probPtr, certWPtr, clenW, tag, stPtr, ⟨⟩⟩ mem Q X hpre
   have hTag : tag = 9#64 ∨ tag = 10#64 := by
-    rcases hpre with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hT, _⟩; exact hT
+    rcases hpre with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hT, _⟩; exact hT
   rcases hTag with rfl | rfl
   · exact l0c1_step_buffer_tag9_wp Γ probPtr certWPtr clenW stPtr mem Q X hpre
   · exact l0c1_step_buffer_tag10_wp Γ probPtr certWPtr clenW stPtr mem Q X hpre

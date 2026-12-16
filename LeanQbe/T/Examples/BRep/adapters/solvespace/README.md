@@ -5,12 +5,24 @@ Drop-in integration connecting the unverified exact algebraic C11 B-Rep engine
 checkers & exact-rational primitives (`NativeBRepPureGprFull` + `NativeBRepExactRat`)
 into upstream **SolveSpace**, including:
 
-> **Trust Boundary:** Only the Lean-verified `NativeBRepPureGprFull` (43 fns) and
-> `NativeBRepExactRat` (47 fns) machine-code entrypoints and lifted `NativeBRepSoundness`
-> theorems are inside the formal soundness claim; `runtime/brep_exact_core.{h,c}` and
-> `cag_bridge.{h,cpp}` / `cag_sketch_builders.*` are unverified C/C++ geometric producers
-> checked fail-closed by the verified checkers. See [`../../README.md`](../../README.md) §1.
+> **Trust Boundary:** Only the Lean-verified `NativeBRepPureGprFull` (43 fns),
+> `NativeBRepExactRat` (47 fns), and `NativeSlvs2Krawczyk` (`56` fns / `6` exported
+> symbols, `16,343 B`, `0` relocations) machine-code entrypoints and lifted soundness
+> theorems (`NativeBRepSoundness`, `NativeSlvs2KrawczykSoundness`) are inside the formal
+> soundness claim. `runtime/brep_exact_core.{h,c}`, `cag_bridge.{h,cpp}`,
+> `cag_sketch_builders.*`, and `slvs2_solve_cert.{hpp,cpp}` are unverified C/C++
+> producers/serializers checked fail-closed by the verified checkers: in particular,
+> `slvs2_solve_cert.cpp` translates SolveSpace's `System::eq` (`Expr*`) trees and
+> untrusted candidate `(x*, R, box_rad)` snapshots into the flat `SLVS2` binary tape,
+> while verified x86-64 `leanqbe_slvs2_check_krawczyk_iv64` certifies the solved snapshot's
+> residual bound, Neumann full row rank, exact `DOF = n_vars - m_eqs`, Krawczyk local
+> root existence/uniqueness, and strict domain guards (`div != 0`, `sqrt > 0`, `|asin/acos| < 1`).
+> See [`../../README.md`](../../README.md) §1.
 
+- **Live Verified `SLVS2` `System::Solve()` Constraint Certifier (`slvs2_solve_cert.{hpp,cpp}`, `test_slvs2_solve_hook.cpp`):**
+  - Hooks kernel-verified SysV x86-64 `leanqbe_slvs2_check_krawczyk_iv64` (emitted on demand by `scripts/EmitSlvs2Asm.lean`, all 13 opcodes `CONST..SQUARE + SIN/COS/ASIN/ACOS`) live right before `System::Solve()` returns `SolveResult::OKAY` (for non-empty `eq.n > 0`).
+  - Deduplicates `Expr*` trees into a compact flat topological DAG (rejecting any unsupported `Expr::Op` cleanly as `SLVS2_CERT_UNSUPPORTED_OP`, never silently certifying), partitions active vs free columns via row-equilibrated complete pivoting, computes refined $R \approx J_y(y^*)^{-1}$, and invokes live x86-64 `leanqbe_slvs2_check_krawczyk_iv64` (`< 200 us`/check on algebraic, angular `ANGLE`/`EQUAL_LINE_ARC_LEN`, crank-slider, and real `.slvs` fixtures).
+  - Exposes thread-safe, `LC_NUMERIC`-agnostic telemetry (`Slvs2SolveCertStats`) and strict fail-closed mode (`LEANQBE_SLVS2_STRICT=1`), which turns `SLVS1_ERR_{RESIDUAL,RANK,KRAWCZYK,DOMAIN,BAD_WIRE}` directly into `SolveResult::DIDNT_CONVERGE`.
 - Live exact algebraic Booleans (`UNION`, `DIFFERENCE`, `INTERSECTION`, `ASSEMBLE`)
   certified by the 5-part proof-carrying `brep_cert_check` checker.
 - Track 2 analytic sketch builders (`cag_sketch_builders.{h,cpp}`): general
@@ -79,8 +91,8 @@ sudo apt-get install -y \
 
 For emitting the kernel-verified x86-64 `.o` files on demand, Lean 4 / `lake`
 must be available in `PATH` (or pass `X64_OBJ_DIR=/path/to/prebuilt_objs` to
-reuse previously emitted `verified_brep_pure_gpr_full_x64.o` and
-`verified_brep_exact_rat_x64.o`).
+reuse previously emitted `verified_brep_pure_gpr_full_x64.o`,
+`verified_brep_exact_rat_x64.o`, and `verified_slvs2_krawczyk_x64.o`).
 
 ---
 
@@ -110,6 +122,7 @@ This builds into `$BUILD_DIR/solvespace_src/build/bin/`:
 - `solvespace` (GTK3 GUI, when `ENABLE_GUI=ON`)
 - `solvespace-cli` (headless CLI)
 - `verified_interactive_test` (headless end-to-end verification + demo generator)
+- `test_slvs2_solve_hook` (33-check live `SLVS2` `System::Solve()` certification & adversarial bug-catch suite)
 - `slvs_studio_worker` (persistent JSON-lines worker for the WebGL Studio)
 
 ---
@@ -207,7 +220,8 @@ See [`./LICENSE`](./LICENSE) for full details:
   clean-room files in this directory (`cag_bridge.{h,cpp}`,
   `cag_sketch_builders.{h,cpp}`, `cag_sketch_internal.h`, `cag_sketch_*.inc`,
   `cag_rat_patch.h`, `cag_sketch_gear_twist.{h,cpp}`, `cag_sketch_r06_r08.{h,cpp}`,
-  `r05_gear_test.cpp`, `r06_r08_torture_test.cpp`, `verified_interactive_test.cpp`,
+  `r05_gear_test.cpp`, `r06_r08_torture_test.cpp`, `slvs2_solve_cert.{hpp,cpp}`,
+  `test_slvs2_solve_hook.cpp`, `verified_interactive_test.cpp`,
   `include/`, `studio/` incl. clean-room `studio/fixtures/*.slvs.txt`, `build_solvespace.sh`,
   `Makefile`, `README.md`).
 - **GPL-3.0-or-later**: applies to `solvespace_verified_brep.patch` (derivative

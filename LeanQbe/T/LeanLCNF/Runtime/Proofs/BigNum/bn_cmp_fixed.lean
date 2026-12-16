@@ -57,9 +57,9 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
     ∀ xs m Q X, bnCmpFixedSpec xs m Q X → Func.wp Γ bn_cmp_fixed.body xs m Q X := by
   rintro ⟨a, b, n, ⟨⟩⟩ m Q X ⟨aXs, bXs, R, hna, hnb, hm, hQ⟩
   have hlenA : aXs.length ≤ 2 ^ 61 :=
-    array64_length_le_pow61 (show (array64 a aXs ⋆ (array64 b bXs ⋆ R)) m by framecalc using hm)
+    array64_length_le_pow61 (fperm% hm : (array64 a aXs ⋆ (array64 b bXs ⋆ R)) m)
   have hlenB : bXs.length ≤ 2 ^ 61 :=
-    array64_length_le_pow61 (show (array64 b bXs ⋆ (array64 a aXs ⋆ R)) m by framecalc using hm)
+    array64_length_le_pow61 (fperm% hm : (array64 b bXs ⋆ (array64 a aXs ⋆ R)) m)
   obtain ⟨hm1, hz, hp1⟩ := cmpLimbsFixed_spec aXs bXs n.toNat hna hnb
   have hcases := cmpResult64_cases hm1 hz hp1
   dsimp only [Func.wp, bn_cmp_fixed, bn_cmp_fixed_body]
@@ -76,18 +76,16 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
           have hi0 : 0 < i.toNat := by assumption
           have hlt : aXs[i.toNat - 1].toNat < bXs[i.toNat - 1].toNat := by assumption
           have hc : cmpLimbsFixed aXs bXs i.toNat = -1 := by
-            rw [cmpLimbsFixed_pos hi0 (Nat.le_trans hle hna) (Nat.le_trans hle hnb)]
-            simp only [hlt, ↓reduceIte]
-          change Q (-1#64, ()) _
-          rwa [hcases.1 (hcmp.symm.trans hc)]
+            rw [cmpLimbsFixed_pos hi0 (Nat.le_trans hle hna) (Nat.le_trans hle hnb),
+              ite_eq_left hlt]
+          change Q (-1#64, ()) _; exact hcases.1 (hcmp.symm.trans hc) ▸ hQ
       · ftactic =>
           have hi0 : 0 < i.toNat := by assumption
           have hgt : bXs[i.toNat - 1].toNat < aXs[i.toNat - 1].toNat := by assumption
           have hc : cmpLimbsFixed aXs bXs i.toNat = 1 := by
-            rw [cmpLimbsFixed_pos hi0 (Nat.le_trans hle hna) (Nat.le_trans hle hnb)]
-            simp only [Nat.not_lt_of_gt hgt, hgt, ↓reduceIte]
-          change Q (1#64, ()) _
-          rwa [hcases.2.1 (hcmp.symm.trans hc)]
+            rw [cmpLimbsFixed_pos hi0 (Nat.le_trans hle hna) (Nat.le_trans hle hnb),
+              ite_eq_right (Nat.not_lt_of_gt hgt), ite_eq_left hgt]
+          change Q (1#64, ()) _; exact hcases.2.1 (hcmp.symm.trans hc) ▸ hQ
       · ftactic =>
           have hi0 : 0 < i.toNat := by assumption
           rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1 : BitVec 64).toNat ≤ i.toNat
@@ -101,14 +99,12 @@ public theorem bn_cmp_fixed_wp (Γ : Env) :
           have h1 : ¬ aXs[i.toNat - 1].toNat < bXs[i.toNat - 1].toNat := by assumption
           have h2 : ¬ bXs[i.toNat - 1].toNat < aXs[i.toNat - 1].toNat := by assumption
           have hstep : cmpLimbsFixed aXs bXs i.toNat = cmpLimbsFixed aXs bXs (i.toNat - 1) := by
-            rw [cmpLimbsFixed_pos hi0 (Nat.le_trans hle hna) (Nat.le_trans hle hnb)]
-            simp only [h1, h2, ↓reduceIte]
-          exact ⟨rfl, by dsimp only; rw [hsub]; exact Nat.le_trans (Nat.sub_le _ _) hle,
-            by dsimp only; rw [hsub, ← hstep]; exact hcmp⟩
+            rw [cmpLimbsFixed_pos hi0 (Nat.le_trans hle hna) (Nat.le_trans hle hnb),
+              ite_eq_right h1, ite_eq_right h2]
+          exact ⟨rfl, hsub ▸ Nat.le_trans (Nat.sub_le _ _) hle, hsub ▸ hstep ▸ hcmp⟩
       · ftactic =>
           have hi0 : i.toNat = 0 := Nat.eq_zero_of_not_pos (by assumption)
           have hc : cmpLimbsFixed aXs bXs i.toNat = 0 := by rw [hi0]; rfl
-          change Q (0#64, ()) _
-          rwa [hcases.2.2 (hcmp.symm.trans hc)]
+          change Q (0#64, ()) _; exact hcases.2.2 (hcmp.symm.trans hc) ▸ hQ
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

@@ -124,8 +124,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
           have h1 : (1 : BitVec 64).toNat = 1 := rfl
           rw [BitVec.toNat_add, BitVec.toNat_ofNat, h1, Nat.mod_eq_of_lt (by omega)]
           rw [Nat.mod_eq_of_lt (by omega)]
-        have hneedLe : (BitVec.ofNat 64 (limbLenNat aVal) + 1).toNat ≤ scrLimbs.length := by
-          omega
+        have hneedLe : (BitVec.ofNat 64 (limbLenNat aVal) + 1).toNat ≤ scrLimbs.length := by omega
         rw [bigNumRtInv_eq] at hm
         sym =>
           fcall hRequireScratch
@@ -137,8 +136,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
                   cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                   cell64 obj.addr obj.header ⋆ cell64 (obj.addr + 8#64) obj.mpzMeta ⋆
                   (lcnfHeap (objs.take idx) ⋆ lcnfHeap (objs.drop (idx + 1))) ⋆ R)) m := by
-              rw [lcnfHeap_focus objs hlt, hobj, lcnfObjMem_mpz_eq htag, haddr] at hm
-              framecalc using hm
+              rw [lcnfHeap_focus objs hlt, hobj, lcnfObjMem_mpz_eq htag, haddr] at hm; fperm! hm
             apply wp_call_of
             apply hAddOne
             dsimp only [vals, Arg.val]
@@ -166,14 +164,12 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
                       (cell64 (rt + 33672#64) scr ⋆
                         cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                         array64 scr outXs' ⋆ R))) m3 := by
-                  rw [lcnfObjMem_mpz_eq htag, haddr]
-                  framecalc using hm3''
-                rw [← hobj, ← lcnfHeap_focus objs hlt] at hm3'
-                framecalc using hm3'
+                  rw [lcnfObjMem_mpz_eq htag, haddr]; fperm! hm3''
+                rw [← hobj, ← lcnfHeap_focus objs hlt] at hm3'; fperm! hm3'
               have hm3Heap : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆
                   cell64 (rt + 33672#64) scr ⋆
                   cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-                  array64 scr outXs' ⋆ R)) m3 := by framecalc using hm3Dec
+                  array64 scr outXs' ⋆ R)) m3 := fperm!% hm3Dec
               apply wp_call_of
               apply hDecNat
               unfold bnDecNatSpec
@@ -189,8 +185,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
                 rw [← hPresDec.2.2.2.1]; exact hWf.1
               have hm4' : (rtC0Inv rt st'' ⋆ array64 scr outXs' ⋆ lcnfHeap objs' ⋆
                   (cell64 (rt + 33672#64) scr ⋆
-                    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m4 := by
-                framecalc using hm4
+                    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m4 := fperm!% hm4
               have hvalOut' : limbsVal (outXs'.take (limbLenNat (aVal + 1))) = aVal + 1 := by
                 simpa [BitVec.toNat_ofNat,
                   Nat.mod_eq_of_lt (by omega : limbLenNat (aVal + 1) < 2 ^ 64)] using hvalOut
@@ -224,8 +219,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
                   Nat.ne_of_gt (limbLenNat_pos_iff.mpr (by omega))
                 have h1ne0 : (1 : BitVec 64) ≠ 0#64 := by decide
                 have htnNat : (BitVec.ofNat 64 (limbLenNat (aVal + 1))).toNat =
-                    limbLenNat (aVal + 1) := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                    limbLenNat (aVal + 1) := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
                 simp only [htnNat, htrim, htnNz, ite_false, h1ne0, hvalOut'] at hir hnew
                 have hnegEq : -(↑(aVal + 1) : Int) = zNeg := by omega
                 rw [hnegEq] at hir hnew
@@ -247,8 +241,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
                 refine hPost p st''' outXs' objs'' m5 hPresFin hRemFin hWf'' hir hObjFin ?_
                 rw [bigNumRtInv_eq]
                 have houtLen' : outXs'.length = scrLimbs.length := houtLen
-                rw [houtLen']
-                framecalc using hm5
+                rw [houtLen']; fperm! hm5
   · obtain ⟨haLt, haEnc⟩ := natRep_small_of_odd ha haEven
     have ha1 : a >>> (1 : BitVec 64) = BitVec.ofNat 64 aVal := by
       rw [haEnc]; exact natSmallEnc_ushiftRight1 haLt
@@ -262,8 +255,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
           have hleNat : (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 ≤
               (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 := by assumption
           have huNat : (BitVec.ofNat 64 (aVal + 1)).toNat =
-              (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 := by
-            rw [← hu]; wnf_omega
+              (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 := by rw [← hu]; wnf_omega
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at huNat
           have hpow : (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 = 2 ^ 62 := by decide
           rw [hpow] at hleNat
@@ -284,8 +276,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
           have hnle : ¬ (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 ≤
               (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 := by assumption
           have huNat : (BitVec.ofNat 64 (aVal + 1)).toNat =
-              (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 := by
-            rw [← hu]; wnf_omega
+              (a.toNat / 2 ^ 1 + (1 : BitVec 64).toNat) % 2 ^ 64 := by rw [← hu]; wnf_omega
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at huNat
           have hpow : (1 : BitVec 64).toNat * 2 ^ 62 % 2 ^ 64 = 2 ^ 62 := by decide
           rw [hpow] at hnle
@@ -343,8 +334,7 @@ private theorem lcnfIntConv_op2_helper (Γ : Env)
                     lcnfObjMem_mpz_eq (rfl : newObj.tag = mpzTag)]
                   have hhdr : newObj.header = obj1.header := rfl
                   have hmeta : newObj.mpzMeta = obj0.mpzMeta := rfl
-                  rw [hhdr, hmeta]
-                  framecalc using hmStore
+                  rw [hhdr, hmeta]; fperm! hmStore
 
 private theorem lcnfIntConv_op39_helper (Γ : Env)
     (hRequireScratch : Γ.Has "bn_require_scratch" bnRequireScratchSpec)
@@ -423,16 +413,14 @@ private theorem lcnfIntConv_op39_helper (Γ : Env)
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := hWf.2.2.2.2.1; omega)]
         have hneed : (BitVec.ofNat 64 (limbLenNat z.natAbs)).toNat = limbLenNat z.natAbs := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hneedLe : (BitVec.ofNat 64 (limbLenNat z.natAbs)).toNat ≤ scrLimbs.length := by
-          omega
+        have hneedLe : (BitVec.ofNat 64 (limbLenNat z.natAbs)).toNat ≤ scrLimbs.length := by omega
         rw [bigNumRtInv_eq] at hm
         sym =>
           fcall hRequireScratch
           ftactic =>
             have hm2L : (lcnfHeap objs ⋆ array64 scr scrLimbs ⋆
                 (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
-                  cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m := by
-              framecalc using hm
+                  cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m := fperm!% hm
             apply wp_call_of
             apply hLoadInt
             dsimp only [vals, Arg.val]
@@ -500,8 +488,8 @@ private theorem lcnfIntConv_op39_helper (Γ : Env)
                     rw [hm4, hs]
                     have hm4F : (rtC0Inv rt st ⋆ array64 scr scrLimbs'' ⋆ lcnfHeap objs ⋆
                         (cell64 (rt + 33672#64) scr ⋆
-                          cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m3 := by
-                      framecalc using hm3
+                          cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m3 :=
+                            fperm!% hm3
                     apply wp_call_of
                     apply hIntFromLimbs
                     dsimp only [vals, Arg.val]
@@ -546,8 +534,7 @@ private theorem lcnfIntConv_op39_helper (Γ : Env)
                           intro o ho; rw [hobjs']; exact List.mem_cons_of_mem _ ho
                       refine hPost p st'' scrLimbs'' objs' m5 hPres'' hRem'' hWf''
                         (fun _ => hir) (fun h9 => by simp at h9) hMemFin ?_
-                      rw [bigNumRtInv_eq, hlen'']
-                      framecalc using hm5
+                      rw [bigNumRtInv_eq, hlen'']; fperm! hm5
                   · intro _ _
                     sym =>
                       fsteps_nogrp
@@ -565,8 +552,8 @@ private theorem lcnfIntConv_op39_helper (Γ : Env)
                 ftactic =>
                   have hm3F : (rtC0Inv rt st ⋆ array64 scr scrLimbs'' ⋆ lcnfHeap objs ⋆
                       (cell64 (rt + 33672#64) scr ⋆
-                        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m3 := by
-                    framecalc using hm3
+                        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ R)) m3 :=
+                          fperm!% hm3
                   apply wp_call_of
                   apply hNatFromLimbs
                   dsimp only [vals, Arg.val]
@@ -591,8 +578,7 @@ private theorem lcnfIntConv_op39_helper (Γ : Env)
                         intro o ho; rw [hobjs']; exact List.mem_cons_of_mem _ ho
                     refine hPost p st'' scrLimbs'' objs' m5 hPres'' hRem'' hWf''
                       (fun h3 => by simp at h3) (fun _ => hnr) hMemFin ?_
-                    rw [bigNumRtInv_eq, hlen'']
-                    framecalc using hm5
+                    rw [bigNumRtInv_eq, hlen'']; fperm! hm5
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_int_conv` against `lcnfIntConvSpec`. -/
 public theorem lcnf_int_conv_wp (Γ : Env)

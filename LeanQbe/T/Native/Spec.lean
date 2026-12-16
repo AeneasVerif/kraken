@@ -30,17 +30,23 @@ any OS loader (`LeanQbe.Native`) or executable format (ELF/Mach-O):
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Native
 
 /-! ## 1. OS-Neutral Architecture, ABI, Scratch Buffers, and Code Image Types -/
 
+set_option genInjectivity false in
 /-- Target CPU architecture for an OS-neutral native code blob. -/
 public inductive NativeArch where
   | x86_64
   | aarch64
-  deriving Repr, BEq, DecidableEq, Inhabited
 
+set_option genInjectivity false in
 /-- Register argument descriptor for the 6-argument C ABI (`a0..a5`).
 - `.imm v`: 64-bit immediate value passed directly in the register.
 - `.ptr buf` / `.len buf`: pointer to / byte length of read-only input slice `buf` in
@@ -53,13 +59,13 @@ public inductive NativeArg where
   | len (buf : Nat)
   | scratchPtr (buf : Nat)
   | scratchLen (buf : Nat)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Byte sizes of zero-initialized mutable scratch buffers (`Buf.zeros`), allocated fresh per
 native invocation and deliberately excluded from `NativeInputs` so large workspace arenas are
 never serialized into observation-axiom terms. -/
 public abbrev ScratchSpec := Array Nat
 
+set_option genInjectivity false in
 /-- Calling convention descriptor: up to six register arguments (`args`), zero-initialized
 mutable scratch buffer sizes (`scratch`), and output slices `(scratchIdx, byteLen)` to read
 back from the final scratch buffers (`outs`). -/
@@ -67,7 +73,6 @@ public structure NativeAbi where
   args : Array NativeArg
   scratch : ScratchSpec := #[]
   outs : Array (Nat × Nat) := #[]
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Construct a `NativeAbi` from register arguments, optional mutable scratch buffer sizes, and
 optional `(scratchIdx, byteLen)` output slices to read back. -/
@@ -86,7 +91,6 @@ requested output byte slices read back from mutable scratch buffers (`abi.outs`)
 public structure NativeObs where
   rc : BitVec 64
   outs : NativeOutputs := #[]
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Decidable input-domain guard (`domOk ins = true`) restricting both `CodeImage.Spec` and
 observation-axiom elimination to inputs guaranteed to admit a safe conforming run. -/
@@ -96,13 +100,147 @@ public abbrev NativeDom := NativeInputs → Bool
 buffer slices. -/
 public abbrev NativePost := NativeInputs → NativeObs → Prop
 
+set_option genInjectivity false in
 /-- OS-neutral executable code image: target architecture, position-independent machine-code
 bytes, and named entry-point byte offsets (`(name, offset)`). -/
 public structure CodeImage where
   arch : NativeArch
   text : ByteArray
   entries : List (String × Nat) := []
-  deriving BEq, Inhabited
+
+@[inline] private def decEqField {γ α : Type} [DecidableEq α] (p : γ → α) {a b : γ}
+    (k : p a = p b → Decidable (a = b)) : Decidable (a = b) :=
+  if h : p a = p b then k h else isFalse fun hab => h (congrArg p hab)
+
+public instance : Inhabited NativeArch := ⟨.x86_64⟩
+public instance : Inhabited NativeArg := ⟨.imm 0⟩
+public instance : Inhabited NativeAbi := ⟨⟨#[], #[], #[]⟩⟩
+public instance : Inhabited NativeObs := ⟨⟨0#64, #[]⟩⟩
+public instance : Inhabited CodeImage := ⟨⟨.x86_64, ByteArray.empty, []⟩⟩
+
+@[expose] public def NativeArch.beq (a b : NativeArch) : Bool :=
+  NativeArch.casesOn a (NativeArch.casesOn b true false) (NativeArch.casesOn b false true)
+
+public instance : BEq NativeArch := ⟨NativeArch.beq⟩
+
+public def NativeArch.decEq (a b : NativeArch) : Decidable (a = b) :=
+  NativeArch.casesOn a
+    (NativeArch.casesOn b (isTrue rfl) (isFalse fun h => NativeArch.noConfusion h))
+    (NativeArch.casesOn b (isFalse fun h => NativeArch.noConfusion h) (isTrue rfl))
+
+public instance : DecidableEq NativeArch := NativeArch.decEq
+
+public def NativeArch.reprPrec (a : NativeArch) (_ : Nat) : Std.Format :=
+  .text (NativeArch.casesOn a "NativeArch.x86_64" "NativeArch.aarch64")
+
+public instance : Repr NativeArch := ⟨NativeArch.reprPrec⟩
+
+public def NativeArg.beq (a b : NativeArg) : Bool :=
+  NativeArg.casesOn a
+    (fun v => NativeArg.casesOn b (fun v' => v == v') (fun _ => false) (fun _ => false)
+      (fun _ => false) (fun _ => false))
+    (fun i => NativeArg.casesOn b (fun _ => false) (fun i' => i == i') (fun _ => false)
+      (fun _ => false) (fun _ => false))
+    (fun i => NativeArg.casesOn b (fun _ => false) (fun _ => false) (fun i' => i == i')
+      (fun _ => false) (fun _ => false))
+    (fun i => NativeArg.casesOn b (fun _ => false) (fun _ => false) (fun _ => false)
+      (fun i' => i == i') (fun _ => false))
+    (fun i => NativeArg.casesOn b (fun _ => false) (fun _ => false) (fun _ => false)
+      (fun _ => false) (fun i' => i == i'))
+
+public instance : BEq NativeArg := ⟨NativeArg.beq⟩
+
+public def NativeArg.decEq (a b : NativeArg) : Decidable (a = b) :=
+  NativeArg.casesOn a
+    (fun v => NativeArg.casesOn b
+      (fun v' => if h : v = v' then isTrue (h ▸ rfl)
+        else isFalse fun hab => h (NativeArg.noConfusion hab id))
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h))
+    (fun i => NativeArg.casesOn b
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun i' => if h : i = i' then isTrue (h ▸ rfl)
+        else isFalse fun hab => h (NativeArg.noConfusion hab id))
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h))
+    (fun i => NativeArg.casesOn b
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun i' => if h : i = i' then isTrue (h ▸ rfl)
+        else isFalse fun hab => h (NativeArg.noConfusion hab id))
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h))
+    (fun i => NativeArg.casesOn b
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun i' => if h : i = i' then isTrue (h ▸ rfl)
+        else isFalse fun hab => h (NativeArg.noConfusion hab id))
+      (fun _ => isFalse fun h => NativeArg.noConfusion h))
+    (fun i => NativeArg.casesOn b
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun _ => isFalse fun h => NativeArg.noConfusion h)
+      (fun i' => if h : i = i' then isTrue (h ▸ rfl)
+        else isFalse fun hab => h (NativeArg.noConfusion hab id)))
+
+public instance : DecidableEq NativeArg := NativeArg.decEq
+
+public def NativeArg.reprPrec (a : NativeArg) (_ : Nat) : Std.Format :=
+  .text (NativeArg.casesOn a
+    (fun v => "NativeArg.imm " ++ toString v)
+    (fun i => "NativeArg.ptr " ++ toString i)
+    (fun i => "NativeArg.len " ++ toString i)
+    (fun i => "NativeArg.scratchPtr " ++ toString i)
+    (fun i => "NativeArg.scratchLen " ++ toString i))
+
+public instance : Repr NativeArg := ⟨NativeArg.reprPrec⟩
+
+public def NativeAbi.beq (a b : NativeAbi) : Bool :=
+  a.args == b.args && a.scratch == b.scratch && a.outs == b.outs
+
+public instance : BEq NativeAbi := ⟨NativeAbi.beq⟩
+
+public def NativeAbi.decEq (a b : NativeAbi) : Decidable (a = b) :=
+  NativeAbi.casesOn a fun a1 a2 a3 => NativeAbi.casesOn b fun b1 b2 b3 =>
+    decEqField NativeAbi.args fun (h1 : a1 = b1) =>
+    decEqField NativeAbi.scratch fun (h2 : a2 = b2) =>
+    decEqField NativeAbi.outs fun (h3 : a3 = b3) => isTrue (h1 ▸ h2 ▸ h3 ▸ rfl)
+
+public instance : DecidableEq NativeAbi := NativeAbi.decEq
+
+public def NativeAbi.reprPrec (a : NativeAbi) (_ : Nat) : Std.Format :=
+  .text ("NativeAbi(args=" ++ toString a.args.size ++
+    ",scratch=" ++ toString a.scratch.size ++ ",outs=" ++ toString a.outs.size ++ ")")
+
+public instance : Repr NativeAbi := ⟨NativeAbi.reprPrec⟩
+
+public def NativeObs.beq (a b : NativeObs) : Bool :=
+  a.rc == b.rc && a.outs == b.outs
+
+public instance : BEq NativeObs := ⟨NativeObs.beq⟩
+
+public def NativeObs.decEq (a b : NativeObs) : Decidable (a = b) :=
+  NativeObs.casesOn a fun a1 a2 => NativeObs.casesOn b fun b1 b2 =>
+    decEqField NativeObs.rc fun (h1 : a1 = b1) =>
+    decEqField NativeObs.outs fun (h2 : a2 = b2) => isTrue (h1 ▸ h2 ▸ rfl)
+
+public instance : DecidableEq NativeObs := NativeObs.decEq
+
+public def NativeObs.reprPrec (o : NativeObs) (_ : Nat) : Std.Format :=
+  .text ("NativeObs(rc=" ++ toString o.rc ++
+    ",outs=" ++ toString o.outs.size ++ ")")
+
+public instance : Repr NativeObs := ⟨NativeObs.reprPrec⟩
+
+public def CodeImage.beq (a b : CodeImage) : Bool :=
+  a.arch == b.arch && a.text == b.text && a.entries == b.entries
+
+public instance : BEq CodeImage := ⟨CodeImage.beq⟩
 
 /-- Look up the byte offset of exported entry symbol `name` in `img.text`. -/
 @[expose] public def CodeImage.entry? (img : CodeImage) (name : String) : Option Nat :=
@@ -110,17 +248,13 @@ public structure CodeImage where
 
 /-- Decidable check that `entry` resolves to an in-bounds byte offset in `img.text`. -/
 @[expose] public def CodeImage.hasValidEntry (img : CodeImage) (entry : String) : Bool :=
-  match img.entry? entry with
-  | some off => decide (off < img.text.size)
-  | none => false
+  Option.casesOn (img.entry? entry) false fun off => decide (off < img.text.size)
 
 /-- Decidable check that every `(j, len)` output descriptor in `abi.outs` names an in-bounds
 scratch buffer `j < abi.scratch.size` with `len ≤ abi.scratch[j]`. -/
 @[expose] public def NativeAbi.outsWellFormed (abi : NativeAbi) : Bool :=
-  abi.outs.toList.all fun (j, len) =>
-    match abi.scratch[j]? with
-    | some cap => decide (len ≤ cap)
-    | none => false
+  abi.outs.toList.all fun p =>
+    Option.casesOn abi.scratch[p.1]? false fun cap => decide (p.2 ≤ cap)
 
 @[simp] public theorem NativeAbi.outsWellFormed_empty (args : Array NativeArg)
     (scratch : ScratchSpec) : (NativeAbi.ofArgs args scratch #[]).outsWellFormed = true := rfl
@@ -128,29 +262,24 @@ scratch buffer `j < abi.scratch.size` with `len ≤ abi.scratch[j]`. -/
 public theorem NativeAbi.outsWellFormed_bound {abi : NativeAbi}
     (h : abi.outsWellFormed = true) {k : Nat} (hk : k < abi.outs.size) :
     ∃ hj : abi.outs[k].1 < abi.scratch.size, abi.outs[k].2 ≤ abi.scratch[abi.outs[k].1] := by
-  unfold NativeAbi.outsWellFormed at h
-  simp only [List.all_eq_true] at h
-  have hmem : abi.outs[k] ∈ abi.outs.toList := by simp [Array.getElem_mem]
-  have hall := h _ hmem
+  have hall := List.all_eq_true.mp h abi.outs[k] (Array.mem_toList_iff.mpr (Array.getElem_mem hk))
   cases hget : abi.scratch[abi.outs[k].1]? with
-  | none => simp [hget] at hall
+  | none => rw [hget] at hall; cases hall
   | some cap =>
-    have ⟨hj, hcap⟩ := Array.getElem?_eq_some_iff.mp hget
+    rw [hget] at hall
+    rcases Array.getElem?_eq_some_iff.mp hget with ⟨hj, hcap⟩
     subst hcap
-    simp only [hget, decide_eq_true_eq] at hall
-    exact ⟨hj, hall⟩
+    exact ⟨hj, of_decide_eq_true hall⟩
 
 /-- Decidable check that `abi` uses at most 6 register arguments, every `.scratchPtr` /
 `.scratchLen` references a valid scratch buffer `< abi.scratch.size`, and every output slice
 in `abi.outs` is in bounds of its scratch buffer. -/
 @[expose] public def NativeAbi.scratchWellFormed (abi : NativeAbi) : Bool :=
   decide (abi.args.size ≤ 6) &&
-    (abi.args.toList.all (fun
-      | .imm _ => true
-      | .ptr _ => true
-      | .len _ => true
-      | .scratchPtr j => decide (j < abi.scratch.size)
-      | .scratchLen j => decide (j < abi.scratch.size)) &&
+    (abi.args.toList.all (fun a => NativeArg.casesOn a
+      (fun _ => true) (fun _ => true) (fun _ => true)
+      (fun j => decide (j < abi.scratch.size))
+      (fun j => decide (j < abi.scratch.size))) &&
     abi.outsWellFormed)
 
 /-- Decidable check that `abi` uses at most 6 register arguments, every `.ptr` / `.len`
@@ -159,12 +288,12 @@ a mutable scratch buffer `< abi.scratch.size`, and every output slice in `abi.ou
 bounds of its scratch buffer. -/
 @[expose] public def NativeAbi.wellFormed (abi : NativeAbi) (numInputs : Nat) : Bool :=
   decide (abi.args.size ≤ 6) &&
-    (abi.args.toList.all (fun
-      | .imm _ => true
-      | .ptr i => decide (i < numInputs)
-      | .len i => decide (i < numInputs)
-      | .scratchPtr j => decide (j < abi.scratch.size)
-      | .scratchLen j => decide (j < abi.scratch.size)) &&
+    (abi.args.toList.all (fun a => NativeArg.casesOn a
+      (fun _ => true)
+      (fun i => decide (i < numInputs))
+      (fun i => decide (i < numInputs))
+      (fun j => decide (j < abi.scratch.size))
+      (fun j => decide (j < abi.scratch.size))) &&
     abi.outsWellFormed)
 
 /-- Combine the structural ABI buffer-count guard `abi.wellFormed ins.size` with an additional
@@ -174,6 +303,7 @@ decidable input-domain predicate `extra`. -/
 
 /-! ## 2. Target Semantics (`NativeSem`) & Domain-Gated Observation Foundation -/
 
+set_option genInjectivity false in
 /-- Architecture target semantics pairing a (possibly nondeterministic) operational execution
 relation `mayReturn` with a domain-gated weakest precondition `wp`.
 
@@ -223,10 +353,10 @@ Proving `wp img entry abi domOk Q` requires safety, per-input totality on `domOk
     safe img entry abi domOk ∧
     (∀ ins, domOk ins = true → ∃ obs, exec img entry abi ins obs) ∧
     (∀ ins obs, domOk ins = true → exec img entry abi ins obs → Q ins obs)
-  wp_mono := fun himpl ⟨hs, htot, hq⟩ =>
-    ⟨hs, htot, fun ins obs hdom hx => himpl ins obs hdom (hq ins obs hdom hx)⟩
-  wp_sound := fun ⟨_, _, hq⟩ hdom hx => hq _ _ hdom hx
-  wp_total := fun ⟨_, htot, _⟩ hdom => htot _ hdom
+  wp_mono := fun himpl h =>
+    ⟨h.1, h.2.1, fun ins obs hdom hx => himpl ins obs hdom (h.2.2 ins obs hdom hx)⟩
+  wp_sound := fun h hdom hx => h.2.2 _ _ hdom hx
+  wp_total := fun h hdom => h.2.1 _ hdom
 
 /-- Structural well-formedness of `(img, entry, abi)` against target semantics `sem`:
 matching architecture, in-bounds entry offset, at most 6 register arguments, and in-bounds
@@ -289,9 +419,9 @@ public theorem CodeImage.exists_returns_of_spec
     {entry : String} {abi : NativeAbi} {Q : NativePost} {ins : NativeInputs}
     (h : img.Spec sem domOk entry abi Q)
     (hdom : domOk ins = true) :
-    ∃ obs, img.Returns sem entry abi ins obs ∧ Q ins obs := by
-  rcases sem.wp_total h.2.2 hdom with ⟨obs, hmay⟩
-  exact ⟨obs, hmay, sem.wp_sound h.2.2 hdom hmay⟩
+    ∃ obs, img.Returns sem entry abi ins obs ∧ Q ins obs :=
+  let ⟨obs, hmay⟩ := sem.wp_total h.2.2 hdom
+  ⟨obs, hmay, sem.wp_sound h.2.2 hdom hmay⟩
 
 /-- Per-input consistency (closes the `False`-equivalence hazard): for any input `ins` admitted
 by `domOk`, `Spec ... (fun ins' _ => ins' ≠ ins)` is UNPROVABLE, so minting an observation on
@@ -300,20 +430,18 @@ public theorem CodeImage.domOk_consistent
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi} {ins : NativeInputs}
     (hdom : domOk ins = true) :
-    ¬ img.Spec sem domOk entry abi (fun ins' _ => ins' ≠ ins) := by
-  intro hbad
-  rcases sem.wp_total hbad.2.2 hdom with ⟨obs, hmay⟩
-  exact sem.wp_sound hbad.2.2 hdom hmay rfl
+    ¬ img.Spec sem domOk entry abi (fun ins' _ => ins' ≠ ins) := fun hbad =>
+  let ⟨_, hmay⟩ := sem.wp_total hbad.2.2 hdom
+  sem.wp_sound hbad.2.2 hdom hmay rfl
 
 /-- Any `domOk`-valid input rules out a vacuous `Spec ... (fun _ _ => False)` proof. -/
 public theorem CodeImage.domOk_not_spec_false
     {img : CodeImage} {sem : NativeSem} {domOk : NativeDom}
     {entry : String} {abi : NativeAbi} {ins : NativeInputs}
     (hdom : domOk ins = true) :
-    ¬ img.Spec sem domOk entry abi (fun _ _ => False) := by
-  intro hfalse
-  rcases sem.wp_total hfalse.2.2 hdom with ⟨obs, hmay⟩
-  exact sem.wp_sound hfalse.2.2 hdom hmay
+    ¬ img.Spec sem domOk entry abi (fun _ _ => False) := fun hfalse =>
+  let ⟨_, hmay⟩ := sem.wp_total hfalse.2.2 hdom
+  sem.wp_sound hfalse.2.2 hdom hmay
 
 /-- Consistency / non-vacuity from a concrete domain-valid `Returns` observation. -/
 public theorem CodeImage.not_spec_false_of_returns
@@ -425,79 +553,69 @@ public theorem NativeSem.returns_iff_forall_spec_ofExec
     (hspec : img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi (fun _ _ => True))
     (hdom : domOk ins = true) :
     img.Returns (NativeSem.ofExec arch safe exec) entry abi ins obs ↔
-      ∀ Q, img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi Q → Q ins obs := by
-  constructor
-  · intro hret Q hQ
-    exact CodeImage.post_of_returns hQ hdom hret
-  · intro hall
-    exact hall (exec img entry abi)
-      ⟨hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, fun _ _ _ hx => hx⟩
+      ∀ Q, img.Spec (NativeSem.ofExec arch safe exec) domOk entry abi Q → Q ins obs :=
+  ⟨fun hret _ hQ => CodeImage.post_of_returns hQ hdom hret,
+   fun hall => hall (exec img entry abi)
+     ⟨hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2.1, fun _ _ _ hx => hx⟩⟩
 
 public theorem CodeImage.entry?_mem (img : CodeImage) (name : String) (off : Nat)
     (h : img.entry? name = some off) :
     (name, off) ∈ img.entries := by
-  unfold CodeImage.entry? at h
   cases hf : img.entries.find? (·.1 == name) with
-  | none => rw [hf] at h; cases h
+  | none => dsimp only [CodeImage.entry?] at h; rw [hf] at h; cases h
   | some e =>
+    dsimp only [CodeImage.entry?] at h
     rw [hf] at h
-    simp only [Option.map_some, Option.some.injEq] at h
     have hmem := List.mem_of_find?_eq_some hf
     have hpred := List.find?_some hf
     have hnm : e.1 = name := beq_iff_eq.mp hpred
+    have hoff : e.2 = off := Option.some.inj h
     rcases e with ⟨enm, eoff⟩
-    dsimp only at h hnm
-    subst h; subst hnm
+    cases hnm; cases hoff
     exact hmem
 
 public theorem CodeImage.hasValidEntry_iff (img : CodeImage) (entry : String) :
     img.hasValidEntry entry = true ↔ ∃ off, img.entry? entry = some off ∧ off < img.text.size := by
-  unfold CodeImage.hasValidEntry
+  dsimp only [CodeImage.hasValidEntry]
   cases h : img.entry? entry with
-  | none => simp
-  | some off => simp
+  | none =>
+    exact ⟨fun hf => Bool.noConfusion hf, fun ⟨_, heq, _⟩ => by cases heq⟩
+  | some off =>
+    exact ⟨fun hd => ⟨off, rfl, of_decide_eq_true hd⟩,
+      fun ⟨_, heq, hlt⟩ => decide_eq_true (Option.some.inj heq ▸ hlt)⟩
 
 public theorem NativeAbi.wellFormed_size_le {abi : NativeAbi} {numInputs : Nat}
-    (hwf : abi.wellFormed numInputs = true) : abi.args.size ≤ 6 := by
-  unfold NativeAbi.wellFormed at hwf
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-  exact hwf.1
+    (hwf : abi.wellFormed numInputs = true) : abi.args.size ≤ 6 :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp hwf).1
 
 public theorem NativeAbi.scratchWellFormed_size_le {abi : NativeAbi}
-    (hwf : abi.scratchWellFormed = true) : abi.args.size ≤ 6 := by
-  unfold NativeAbi.scratchWellFormed at hwf
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
-  exact hwf.1
+    (hwf : abi.scratchWellFormed = true) : abi.args.size ≤ 6 :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp hwf).1
 
 public theorem NativeAbi.scratchWellFormed_of_wellFormed {abi : NativeAbi} {numInputs : Nat}
     (hwf : abi.wellFormed numInputs = true) : abi.scratchWellFormed = true := by
-  unfold NativeAbi.wellFormed at hwf
-  unfold NativeAbi.scratchWellFormed
-  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hwf ⊢
-  refine ⟨hwf.1, fun a ha => ?_, hwf.2.2⟩
-  have harg := hwf.2.1 a ha
+  have h1 := Bool.and_eq_true_iff.mp hwf
+  have h2 := Bool.and_eq_true_iff.mp h1.2
+  have hall := List.all_eq_true.mp h2.1
+  refine Bool.and_eq_true_iff.mpr ⟨h1.1, Bool.and_eq_true_iff.mpr ⟨?_, h2.2⟩⟩
+  refine List.all_eq_true.mpr fun a ha => ?_
+  have harg := hall a ha
   cases a with
   | imm _ | ptr _ | len _ => rfl
   | scratchPtr _ | scratchLen _ => exact harg
 
 public theorem NativeAbi.outsWellFormed_of_scratchWellFormed {abi : NativeAbi}
-    (hwf : abi.scratchWellFormed = true) : abi.outsWellFormed = true := by
-  unfold NativeAbi.scratchWellFormed at hwf
-  simp only [Bool.and_eq_true] at hwf
-  exact hwf.2.2
+    (hwf : abi.scratchWellFormed = true) : abi.outsWellFormed = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hwf).2).2
 
 public theorem NativeAbi.wellFormed_of_guardDom {abi : NativeAbi} {extra : NativeDom}
     {ins : NativeInputs} (h : abi.guardDom extra ins = true) :
-    abi.wellFormed ins.size = true := by
-  unfold NativeAbi.guardDom at h
-  simp only [Bool.and_eq_true] at h
-  exact h.1
+    abi.wellFormed ins.size = true :=
+  (Bool.and_eq_true_iff.mp h).1
 
 public theorem NativeAbi.extra_of_guardDom {abi : NativeAbi} {extra : NativeDom}
     {ins : NativeInputs} (h : abi.guardDom extra ins = true) :
-    extra ins = true := by
-  unfold NativeAbi.guardDom at h
-  simp only [Bool.and_eq_true] at h
-  exact h.2
+    extra ins = true :=
+  (Bool.and_eq_true_iff.mp h).2
 
 end LeanQbe.T.Native

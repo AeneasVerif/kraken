@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 public meta import Lean
 public meta import LeanQbe.T.MainFlat
-public meta import LeanQbe.T.OracleDecoder
 public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainCertFlatDecode
 public meta import LeanQbe.T.MainCertInlineMeta
@@ -36,7 +35,7 @@ namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Elab
 meta section
 
 open Lean Elab Command Meta
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64 LeanQbe.T.Rega InlineMeta
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Rega InlineMeta
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 
 private def cfgSgMeta : OptConfig :=
@@ -148,103 +147,6 @@ private def decListPure {α : Type} (decElem : Lean.Expr → MetaM α)
     (e : Lean.Expr) : MetaM (List α) :=
   decListAux decElem #[] e
 
-private partial def decArrAux {α : Type} (decElem : Lean.Expr → MetaM α)
-    (env : Array (Array α)) (e : Lean.Expr) : MetaM (Array α) := do
-  let e ← unfoldConstOnce e
-  match e with
-  | .bvar k =>
-    if h : k < env.size then return env[env.size - 1 - k]
-    else throwError "guest_o0_cert!: unbound bvar {k} in Array literal"
-  | .letE _ _ val body _ =>
-    let v ← decArrAux decElem env val
-    decArrAux decElem (env.push v) body
-  | .app (.lam _ _ body _) val =>
-    let v ← decArrAux decElem env val
-    decArrAux decElem (env.push v) body
-  | _ =>
-    if e.isAppOfArity ``List.toArray 2 || e.isAppOfArity ``Array.mk 2 then
-      return (← decListPure decElem (e.getArg! 1)).toArray
-    if e.isAppOfArity ``Array.empty 1 || e.isAppOfArity ``Array.mkEmpty 2 ||
-        e.isAppOfArity ``Array.emptyWithCapacity 2 then
-      return #[]
-    if e.isAppOfArity ``Array.push 3 then
-      return (← decArrAux decElem env (e.getArg! 1)).push (← decElem (e.getArg! 2))
-    if e.isAppOfArity ``Array.append 3 then
-      return (← decArrAux decElem env (e.getArg! 1)) ++
-        (← decArrAux decElem env (e.getArg! 2))
-    if e.isAppOfArity ``HAppend.hAppend 6 then
-      return (← decArrAux decElem env (e.getArg! 4)) ++
-        (← decArrAux decElem env (e.getArg! 5))
-    throwError "guest_o0_cert!: expected Array literal, got {e}"
-
-private def decArrPure {α : Type} (decElem : Lean.Expr → MetaM α)
-    (e : Lean.Expr) : MetaM (Array α) :=
-  decArrAux decElem #[] e
-
-private def decReg64 (e : Lean.Expr) : MetaM Reg64 := do
-  match e.consumeMData with
-  | .const ``Reg64.rax _ => return .rax | .const ``Reg64.rbx _ => return .rbx
-  | .const ``Reg64.rcx _ => return .rcx | .const ``Reg64.rdx _ => return .rdx
-  | .const ``Reg64.rsi _ => return .rsi | .const ``Reg64.rdi _ => return .rdi
-  | .const ``Reg64.rsp _ => return .rsp | .const ``Reg64.rbp _ => return .rbp
-  | .const ``Reg64.r8 _ => return .r8   | .const ``Reg64.r9 _ => return .r9
-  | .const ``Reg64.r10 _ => return .r10 | .const ``Reg64.r11 _ => return .r11
-  | .const ``Reg64.r12 _ => return .r12 | .const ``Reg64.r13 _ => return .r13
-  | .const ``Reg64.r14 _ => return .r14 | .const ``Reg64.r15 _ => return .r15
-  | other => throwError "guest_o0_cert!: expected Reg64 literal, got {other}"
-
-private def decRegMm (e : Lean.Expr) : MetaM RegMm := do
-  match e.consumeMData with
-  | .const ``RegMm.mm0 _ => return .mm0   | .const ``RegMm.mm1 _ => return .mm1
-  | .const ``RegMm.mm2 _ => return .mm2   | .const ``RegMm.mm3 _ => return .mm3
-  | .const ``RegMm.mm4 _ => return .mm4   | .const ``RegMm.mm5 _ => return .mm5
-  | .const ``RegMm.mm6 _ => return .mm6   | .const ``RegMm.mm7 _ => return .mm7
-  | .const ``RegMm.mm8 _ => return .mm8   | .const ``RegMm.mm9 _ => return .mm9
-  | .const ``RegMm.mm10 _ => return .mm10 | .const ``RegMm.mm11 _ => return .mm11
-  | .const ``RegMm.mm12 _ => return .mm12 | .const ``RegMm.mm13 _ => return .mm13
-  | .const ``RegMm.mm14 _ => return .mm14 | .const ``RegMm.mm15 _ => return .mm15
-  | .const ``RegMm.mm16 _ => return .mm16 | .const ``RegMm.mm17 _ => return .mm17
-  | .const ``RegMm.mm18 _ => return .mm18 | .const ``RegMm.mm19 _ => return .mm19
-  | .const ``RegMm.mm20 _ => return .mm20 | .const ``RegMm.mm21 _ => return .mm21
-  | .const ``RegMm.mm22 _ => return .mm22 | .const ``RegMm.mm23 _ => return .mm23
-  | .const ``RegMm.mm24 _ => return .mm24 | .const ``RegMm.mm25 _ => return .mm25
-  | .const ``RegMm.mm26 _ => return .mm26 | .const ``RegMm.mm27 _ => return .mm27
-  | .const ``RegMm.mm28 _ => return .mm28 | .const ``RegMm.mm29 _ => return .mm29
-  | .const ``RegMm.mm30 _ => return .mm30 | .const ``RegMm.mm31 _ => return .mm31
-  | other => throwError "guest_o0_cert!: expected RegMm literal, got {other}"
-
-private def decCondCode (e : Lean.Expr) : MetaM CondCode := do
-  match e.consumeMData with
-  | .const ``CondCode.o _ => return .o   | .const ``CondCode.no _ => return .no
-  | .const ``CondCode.c _ => return .c   | .const ``CondCode.nc _ => return .nc
-  | .const ``CondCode.z _ => return .z   | .const ``CondCode.nz _ => return .nz
-  | .const ``CondCode.be _ => return .be | .const ``CondCode.a _ => return .a
-  | .const ``CondCode.s _ => return .s   | .const ``CondCode.ns _ => return .ns
-  | .const ``CondCode.p _ => return .p   | .const ``CondCode.np _ => return .np
-  | .const ``CondCode.l _ => return .l   | .const ``CondCode.ge _ => return .ge
-  | .const ``CondCode.le _ => return .le | .const ``CondCode.g _ => return .g
-  | other => throwError "guest_o0_cert!: expected CondCode literal, got {other}"
-
-private def decSlotWidth (e : Lean.Expr) : MetaM SlotWidth := do
-  match e.consumeMData with
-  | .const ``LeanQbe.T.SlotWidth.w64 _ => return .w64
-  | .const ``LeanQbe.T.SlotWidth.w128 _ => return .w128
-  | .const ``LeanQbe.T.SlotWidth.w256 _ => return .w256
-  | .const ``LeanQbe.T.SlotWidth.w512 _ => return .w512
-  | other => throwError "guest_o0_cert!: expected SlotWidth literal, got {other}"
-
-private def decLoc (e : Lean.Expr) : MetaM (Loc Reg64 RegMm CondCode) := do
-  let e := e.consumeMData
-  if e.isAppOfArity ``LeanQbe.T.Loc.gpr 4 then
-    return .gpr (← decReg64 (e.getArg! 3))
-  if e.isAppOfArity ``LeanQbe.T.Loc.vec 4 then
-    return .vec (← decRegMm (e.getArg! 3))
-  if e.isAppOfArity ``LeanQbe.T.Loc.flag 4 then
-    return .flag (← decCondCode (e.getArg! 3))
-  if e.isAppOfArity ``LeanQbe.T.Loc.slot 5 then
-    return .slot (← decNatPure (e.getArg! 3)) (← decSlotWidth (e.getArg! 4))
-  throwError "guest_o0_cert!: expected Loc literal, got {e}"
-
 private partial def decTyPure (e : Lean.Expr) : MetaM Ty := do
   let e ← unfoldConstOnce e
   if e.isConstOf ``LeanQbe.T.Ty.bool then return .bool
@@ -275,29 +177,6 @@ private def decExtEntry (e : Lean.Expr) : MetaM (SigEntry × Nat) := do
   let as ← decListPure decTyPure (arE.getArg! 2)
   let rs ← decListPure decTyPure (arE.getArg! 3)
   return ((nm, as, rs), bnd)
-
-private def decOracleHintsPure (hE : Lean.Expr) : MetaM x64Isa.Hints := do
-  let body ← unfoldConstOnce hE
-  let (fnE, args) := (body.getAppFn.consumeMData, body.getAppArgs)
-  let callE ←
-    if fnE.isConstOf ``LeanQbe.T.OracleDecoder.decHints then
-      pure body
-    else if let .const decNm [] := fnE then
-      let some ci := (← getEnv).find? decNm
-        | throwError "guest_o0_cert!: unknown decoder {decNm}"
-      let some v := ci.value?
-        | throwError "guest_o0_cert!: opaque decoder {decNm}"
-      pure (v.beta args).consumeMData
-    else
-      throwError "guest_o0_cert!: expected `_decH #[...]` hint expression, got {body}"
-  if !callE.isAppOfArity ``LeanQbe.T.OracleDecoder.decHints 8 then
-    throwError "guest_o0_cert!: expected `decHints` app, got {callE}"
-  let regs ← decArrPure decReg64 (callE.getArg! 3)
-  let vregs ← decArrPure decRegMm (callE.getArg! 4)
-  let conds ← decArrPure decCondCode (callE.getArg! 5)
-  let locs ← decArrPure decLoc (callE.getArg! 6)
-  let chunks ← decArrPure decStrPure (callE.getArg! 7)
-  return decHints regs vregs conds locs chunks
 
 /-! ## Pure `ToExpr` Encoders for Staged `Rega.lowerFlatFn` State (`<= 220`-node Chunks) -/
 
@@ -443,8 +322,8 @@ private def symStateToE (st : SymState x64RawIsa) : Lean.Expr :=
 
 /-! ## Chunked `TFlat` Sharing + `lowerFlatFn` Proof Builder (`<= 220` nodes / kernel `addDecl`) -/
 
-private def chunkThresh : Nat := 220
-private def prefixCap : Nat := 150
+private def chunkThresh : Nat := 600
+private def prefixCap : Nat := 380
 
 private def countSeqPrefix {rs : List Ty} : Nat → TFlat rs → Nat
   | 0, _ => 0
@@ -650,8 +529,8 @@ private partial def proveExpr (env : LowerEnv) (plan : ExprPlan env.rs)
         lowerFlatPrefix x64RawIsa env.h env.ext env.fn n tf vd ve le nv nl ip st
       | throwError "guest_o0_cert!: chunk lowerFlatPrefix failed"
     let cpC := Lean.mkConst (← addPrivDef (← nextTag env.pfx "cp") env.listDirTy (Lean.toExpr cp))
-    let ve1C := Lean.mkConst
-      (← addPrivDef (← nextTag env.pfx "ve") trieNatTy (trieToE natTy mkNatLit ve1))
+    let ve1C ← if vd1 == vd then pure veE else
+      Lean.mkConst <$> addPrivDef (← nextTag env.pfx "ve") trieNatTy (trieToE natTy mkNatLit ve1)
     let st1C := Lean.mkConst
       (← addPrivDef (← nextTag env.pfx "st") env.symStTy (symStateToE st1))
     let tMidTy := mkApp (Lean.mkConst ``LeanQbe.T.TFlat) env.rsE
@@ -710,12 +589,8 @@ private partial def proveExpr (env : LowerEnv) (plan : ExprPlan env.rs)
     let ftKE := optToE natTy mkNatLit ftK
     let kOut ← proveExpr env kPlan vd ve veE le' le'C nv (nl + sig.length) ip st stE
       ftK ftKE fwd' fwd'C tgts' tgts'C
-    let defsC := Lean.mkConst (← addPrivDef (← nextTag env.pfx "df")
-      (mkApp (Lean.mkConst ``LeanQbe.T.Trie) (Lean.mkConst ``DefFact))
-      (trieToE (Lean.mkConst ``DefFact) defFactToE st.defs))
-    let vwC := Lean.mkConst (← addPrivDef (← nextTag env.pfx "vw")
-      (mkApp (Lean.mkConst ``LeanQbe.T.Trie) (Lean.mkConst ``SlotWidth))
-      (trieToE (Lean.mkConst ``SlotWidth) Lean.toExpr st.vecWidths))
+    let defsC := mkApp2 (Lean.mkConst ``SymState.defs) env.rawIsaC stE
+    let vwC := mkApp2 (Lean.mkConst ``SymState.vecWidths) env.rawIsaC stE
     let bsOut ← proveBlocks env bsPlan nl vd ve veE le' le'C kOut.nv kOut.nl kOut.ip
       st.defs defsC st.vecWidths vwC ft ftE fwd' fwd'C tgts' tgts'C
     let codeE := mkAppendDir kOut.codeE bsOut.codeE
@@ -886,8 +761,8 @@ private partial def proveBlocks (env : LowerEnv) {sig : List (List Ty)}
           #[env.rawIsaC, env.hC, defsE, vwE, fwdE, mkNatLit lid, mkNatLit nv, tsE])
         (mkApp2 (Lean.mkConst ``Option.some [.zero]) env.symStTy initStC)
       let ve' := insertVLevels ts.length vd nv ve
-      let ve'C := Lean.mkConst
-        (← addPrivDef (← nextTag env.pfx "ve") trieNatTy (trieToE natTy mkNatLit ve'))
+      let ve'C ← if ts.isEmpty then pure veE else
+        Lean.mkConst <$> addPrivDef (← nextTag env.pfx "ve") trieNatTy (trieToE natTy mkNatLit ve')
       let ftB := firstNonFwdFlat fwd rest (lid + 1) ft
       let bOut ← proveExpr env bPlan (vd + ts.length) ve' ve'C le leE (nv + ts.length) nl ip
         initSt initStC ftB (optToE natTy mkNatLit ftB) fwd fwdE fwdTgts fwdTgtsE
@@ -977,8 +852,9 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
   let ns ← getCurrNamespace
   let certNm := ns ++ certId.getId
   let auxNs := certNm
-  let liveHints := isLiveHintsTerm hintsTerm
-  let (flatFnE, f, hOpt, extIn) ← liftTermElabM do
+  if !isLiveHintsTerm hintsTerm then
+    throwError "guest_o0_cert!: only (hints := live) is supported"
+  let (flatFnE, f, extIn) ← liftTermElabM do
     let flatFnE ← Term.elabTerm flatTerm (some (Lean.mkConst ``LeanQbe.T.TFlatFn))
     Term.synthesizeSyntheticMVarsNoPostponing
     let flatFnE ← instantiateMVars flatFnE
@@ -988,19 +864,11 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
       (mkApp (Lean.mkConst ``List.nil [.one]) fnTy)
     let some ([f], _, _) ← decodeFlatSliceExpr oneFnList
       | throwError "guest_o0_cert!: failed to decode TFlatFn {flatFnE}"
-    let hOpt ←
-      if liveHints then
-        pure none
-      else
-        let hTy := mkApp (Lean.mkConst ``LeanQbe.T.Isa.Hints) (Lean.mkConst ``x64Isa)
-        let hE ← Term.elabTerm hintsTerm (some hTy)
-        Term.synthesizeSyntheticMVarsNoPostponing
-        pure (some (← decOracleHintsPure (← instantiateMVars hE)))
     let tys := mkCertTypes
     let extE ← Term.elabTerm extTerm (some tys.listExtTy)
     Term.synthesizeSyntheticMVarsNoPostponing
     let extIn ← decListPure decExtEntry (← instantiateMVars extE)
-    return (flatFnE, f, hOpt, extIn)
+    return (flatFnE, f, extIn)
   if !f.wfCheck then throwError "{f.name}: flat wfCheck failed"
   if !f.supportsSource x64LegalTarget then throwError "{f.name}: supportsSource failed"
   let as' := x64LegalTarget.legalSig f.as
@@ -1021,23 +889,16 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
   let mf : TFlatFn := ⟨f.name, as', rs', mFinal⟩
   let ext := TFlat.ext mf.body
   let rawIsa : Isa := { x64Isa with postPair? := none }
-  let (hRaw, code) : Hints Reg64 RegMm CondCode × List _root_.Directive ←
-    match hOpt with
-    | some h =>
-      let hRaw : Hints Reg64 RegMm CondCode := h
-      match Rega.lowerFlatFn rawIsa hRaw ext mf with
-      | .ok c => pure (hRaw, c)
-      | .error e => throwError "{f.name}: lowerFlatFn failed: {e}"
-    | none =>
-      let h0 : Hints Reg64 RegMm CondCode := spillHintsFn rawIsa mf.toFn
-      match Rega.lowerFlatFn rawIsa h0 ext mf with
-      | .ok c => pure (h0, c)
-      | .error e0 =>
-        let h1 : Hints Reg64 RegMm CondCode :=
-          Spill.hints rawIsa mf.toFn (cfg := Spill.Cfg.legacy)
-        match Rega.lowerFlatFn rawIsa h1 ext mf with
-        | .ok c => pure (h1, c)
-        | .error e1 => throwError "{f.name}: lowerFlatFn failed (live: {e0}; legacy: {e1})"
+  let (hRaw, code) : Hints Reg64 RegMm CondCode × List _root_.Directive ← do
+    let h0 : Hints Reg64 RegMm CondCode := spillHintsFn rawIsa mf.toFn
+    match Rega.lowerFlatFn rawIsa h0 ext mf with
+    | .ok c => pure (h0, c)
+    | .error e0 =>
+      let h1 : Hints Reg64 RegMm CondCode :=
+        Spill.hints rawIsa mf.toFn (cfg := Spill.Cfg.legacy)
+      match Rega.lowerFlatFn rawIsa h1 ext mf with
+      | .ok c => pure (h1, c)
+      | .error e1 => throwError "{f.name}: lowerFlatFn failed (live: {e0}; legacy: {e1})"
   let some bnd := checkAndBoundExt rawIsa 8 [] 0 extIn hRaw ext
     | throwError "{f.name}: checkAndBoundExt failed"
   if bnd > 30720 then throwError "{f.name}: bound {bnd} > 30720"
@@ -1111,7 +972,7 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
     let (hPairPf, mFinalC, hExtNm) ← match sgMids? with
       | none =>
         let (m0C, plan?) ←
-          if tflatSize m0 > 260 then
+          if tflatSize m0 > 650 then
             let (pl, _) ← (buildExprPlan (auxNs ++ `pl) rs' tMidTy m0).run 0
             pure (pl.exprC, some pl)
           else
@@ -1163,7 +1024,7 @@ private def elabGuestFnCert (useSg : Bool) (certId : Ident) (flatTerm hintsTerm 
         let hM5 ← withCurrHeartbeats <| addPrivEq (auxNs ++ `h_m5) tMidTy
           (mkApp3 (Lean.mkConst ``LeanQbe.T.OptFlatValue.foldFlat) lAsE lRsE m4C) m5C
         let (m6C, plan?) ←
-          if tflatSize m6 > 260 then
+          if tflatSize m6 > 650 then
             let (pl, _) ← (buildExprPlan (auxNs ++ `pl) rs' tMidTy m6).run 0
             pure (pl.exprC, some pl)
           else

@@ -35,7 +35,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Replace
 /-!
 # Upstream-Faithful `instantiate`, `instantiate_rev`, `lift`/`lower`, & `instantiate_lparams`
 
-100% faithful acyclic port of Lean `4.37.0` `src/kernel/instantiate.cpp`:
+100% faithful acyclic port of Lean `4.38.0` (`6cb9bf8b09`) `src/kernel/instantiate.cpp`:
 - `lk_expr_lift_loose_bvars` (short-circuit `d == 0 || looseBVarRange <= s`)
 - `lk_expr_lower_loose_bvars` (short-circuit `d == 0 || s < d || looseBVarRange <= s`)
 - `lk_expr_instantiate_core`, `lk_expr_instantiate`, `lk_expr_instantiate1`,

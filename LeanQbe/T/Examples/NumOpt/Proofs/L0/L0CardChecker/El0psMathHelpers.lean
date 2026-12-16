@@ -1284,48 +1284,52 @@ theorem l0c1_eval_cj_mp_dom0_sound {P : UnifiedProb} {lam0 : RVec P.p} {flags : 
 theorem l0c1_poolInv_screen_top_step {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {ndCur ndNew : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [])
+    {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndCur :: rest) [] extra)
     (hfull : pool.len = M) (hMpos : 0 < M) (htol : 0 ≤ tol)
     (hwfNew : L0C1NodeWf flags compId ndNew)
     (hsound : ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β →
       L0C1NodeConsistent ndCur β → unifiedL0Obj P lam0 β ≤ pool.pHi (M - 1) →
       L0C1NodeConsistent ndNew β) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndNew :: rest) [] extra := by
   refine ⟨hinv.1, (fun nd hnd => ?_), (fun _ h => by cases h), (fun β hβ => ?_)⟩
   · simp only [List.mem_cons] at hnd
     rcases hnd with rfl | hr
     · exact hwfNew
     · exact hinv.2.1 nd (List.mem_cons_of_mem _ hr)
-  · rcases hinv.2.2.2 β hβ with hp | ⟨nd, hnd, hcons⟩ | ⟨_, htl, _⟩ | hcut
+  · rcases hinv.2.2.2 β hβ with hp | ⟨nd, hnd, hcons⟩ | ⟨_, htl, _⟩ | hcut | hex
     · exact Or.inl hp
     · simp only [List.mem_cons] at hnd
       rcases hnd with rfl | hr
       · by_cases hle : unifiedL0Obj P lam0 β ≤ pool.pHi (M - 1)
         · exact Or.inr (Or.inl ⟨ndNew, List.mem_cons_self, hsound β hβ hcons hle⟩)
-        · exact Or.inr (Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩))
+        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hfull, hMpos, by grind⟩)))
       · exact Or.inr (Or.inl ⟨nd, List.mem_cons_of_mem _ hr, hcons⟩)
     · cases htl
-    · exact Or.inr (Or.inr (Or.inr hcut))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl hcut)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 /-- `L0C1PoolInv` preservation for `OP_MULTICUT_PRUNE` (popping top when `gap_hi ≤ tol`). -/
 theorem l0c1_poolInv_multicut_prune {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64}
     {K M : Nat} {dmin tol : Rat} {compId : Fin P.p → Nat}
     {pool : TopMPool P.p} {ndTop : L0C1Node P.p} {rest : List (L0C1Node P.p)}
-    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndTop :: rest) [])
+    {extra : RVec P.p → Prop}
+    (hinv : L0C1PoolInv P lam0 flags K dmin compId M pool tol (ndTop :: rest) [] extra)
     (hfull : pool.len = M) (hMpos : 0 < M)
     (hbd : ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β → L0C1NodeConsistent ndTop β →
       pool.pHi (M - 1) - unifiedL0Obj P lam0 β ≤ tol) :
-    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest [] := by
+    L0C1PoolInv P lam0 flags K dmin compId M pool tol rest [] extra := by
   refine ⟨hinv.1, (fun nd hnd => hinv.2.1 nd (List.mem_cons_of_mem _ hnd)),
     (fun _ h => by cases h), (fun β hβ => ?_)⟩
-  rcases hinv.2.2.2 β hβ with hp | ⟨nd, hnd, hcons⟩ | ⟨_, htl, _⟩ | hcut
+  rcases hinv.2.2.2 β hβ with hp | ⟨nd, hnd, hcons⟩ | ⟨_, htl, _⟩ | hcut | hex
   · exact Or.inl hp
   · simp only [List.mem_cons] at hnd
     rcases hnd with rfl | hr
-    · exact Or.inr (Or.inr (Or.inr ⟨hfull, hMpos, hbd β hβ hcons⟩))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hfull, hMpos, hbd β hβ hcons⟩)))
     · exact Or.inr (Or.inl ⟨nd, hr, hcons⟩)
   · cases htl
-  · exact Or.inr (Or.inr (Or.inr hcut))
+  · exact Or.inr (Or.inr (Or.inr (Or.inl hcut)))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hex)))
 
 end
 

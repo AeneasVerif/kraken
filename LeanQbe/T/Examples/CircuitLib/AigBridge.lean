@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.AigRefLemmas
 public import LeanQbe.T.Examples.Arisca.Spec.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 

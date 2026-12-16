@@ -33,20 +33,20 @@ def quadArea2 (a b c d : Point64) : Int :=
   (d.x + a.x) * (a.y - d.y)
 
 /--
-  FIX M1: Orient a Minkowski parallelogram quad positively (`area2 > 0`),
-  discarding degenerate zero-area parallelograms (`area2 = 0`).
+  Orient a Minkowski parallelogram quad non-negatively (`area2 ≥ 0`), matching C++
+  `detail::Minkowski` (`clipper.minkowski.h:65-67`: `if (!IsPositive(quad)) std::reverse(...)`,
+  where `IsPositive` checks `Area >= 0`, retaining zero-area degenerate quads).
 -/
-def orientMinkQuad (isSum : Bool) (pg pi qh qj : Point64) : Option Path64 :=
+def orientMinkQuad (isSum : Bool) (pg pi qh qj : Point64) : Path64 :=
   let a := minkCombine isSum pg qh
   let b := minkCombine isSum pi qh
   let c := minkCombine isSum pi qj
   let d := minkCombine isSum pg qj
   let a2 := quadArea2 a b c d
-  if a2 == 0 then none
-  else if a2 < 0 then some #[d, c, b, a]
-  else some #[a, b, c, d]
+  if a2 < 0 then #[d, c, b, a]
+  else #[a, b, c, d]
 
-/-- Faithful translation of `detail::Minkowski` (`clipper.minkowski.h:20-72`) with Fix M1. -/
+/-- Faithful translation of `detail::Minkowski` (`clipper.minkowski.h:20-72`). -/
 def minkowskiQuads (pattern path : Path64) (isSum isClosed : Bool) : List Path64 :=
   let patLen := pattern.size
   let pathLen := path.size
@@ -64,7 +64,7 @@ def minkowskiQuads (pattern path : Path64) (isSum isClosed : Bool) : List Path64
         let h := if j == 0 then patLen - 1 else j - 1
         (pattern[h]!, pattern[j]!)
     pathEdges.flatMap fun (pg, pi) =>
-      patEdges.filterMap fun (qh, qj) =>
+      patEdges.map fun (qh, qj) =>
         orientMinkQuad isSum pg pi qh qj
 
 /-! ### Export C-Array Serialization (`clipper.export.h`) -/
@@ -143,6 +143,23 @@ def nearCollinearQ (p1 p2 p3 : Point64) (sinSqMin : Rat) : Bool :=
   else
     let cp : Int := cross2 p1 p2 p3
     decide (((cp * cp : Int) : Rat) < sinSqMin * ((d1 * d2 : Int) : Rat))
+
+/-! ### Export `InflatePathsD` Arc Tolerance Scaling & Precision Range Guard (Fix X1, M1) -/
+
+/--
+  FIX X1 (`clipper.export.h` `InflatePathsD` / `InflatePathD`):
+  Scale `arc_tolerance` by `scale` alongside `delta * scale` before passing to `ClipperOffset`,
+  matching `clipper.h`'s `InflatePaths(PathsD, ...)`.
+-/
+def scaleArcTolerance (arcTol scale : Rat) : Rat :=
+  arcTol * scale
+
+/--
+  FIX M1 (`clipper.minkowski.h` `MinkowskiSum` / `MinkowskiDiff` for `PathD`):
+  Precision range guard matching `CheckPrecisionRange(decimal_places, error_code)`.
+-/
+def checkPrecisionRange (prec maxPrec : Int) : Bool :=
+  decide (-maxPrec ≤ prec ∧ prec ≤ maxPrec)
 
 end
 

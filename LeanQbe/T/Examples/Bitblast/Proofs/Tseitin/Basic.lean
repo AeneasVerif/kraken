@@ -28,16 +28,11 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Internal.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
-open LeanQbe.T.ProofUtil
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Tseitin LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Src LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 
 open scoped LeanQbe.T.C0Grind
@@ -117,11 +112,6 @@ public theorem marksToBool_set_one (ms : List UInt8) (i : Nat) :
     have hsz : i < (ms.map (· != 0)).toArray.size := by simpa using hi
     simp only [hsz, ↓reduceDIte]; apply Array.ext'; simp [List.map_set]
   · simp [hi, Array.setIfInBounds]
-
-private theorem bv8_ofInt_ofBytes_take1_drop {bs : List UInt8} {k : Nat} (hk : k < bs.length) :
-    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
-      BitVec.ofNat 8 (bs[k]'hk).toNat :=
-  Lib.bv8_ofInt_ofBytes_take1_drop hk
 
 public theorem marksToBool_true_of_ne (ms : List UInt8) {i : Nat} (hi : i < ms.length)
     (hne : (ms[i]'hi).toNat ≠ 0) : (marksToBool ms).getD i false = true := by
@@ -582,10 +572,6 @@ public theorem int_toBytes1_bv8 (v : BitVec 8) :
     bytes a (x :: y :: xs) m :=
   FC.bytes_append_imp a [x] (y :: xs) hfit m h
 
-private theorem fc_array64_to_region (a : BitVec 64) (xs : List (BitVec 64))
-    (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
-    region a (8 * xs.length) m := array64_to_region hfit h
-
 public theorem bvCoiMemDataAt_to_hdrRegion
     {hp dataBase aigPtr marksPtr : BitVec 64} {dataAvail : Nat}
     {hdr : BVHdrState} {aigUsed : List (BitVec 64)} {marks : List UInt8} {m : Mem 64}
@@ -598,7 +584,44 @@ public theorem bvCoiMemDataAt_to_hdrRegion
     (bvHdrMem hp hdr ⋆ region dataBase dataAvail) m := by
   have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
     rw [hmptr]; exact bv64_add_ofNat_toNat (by c0_grind)
-  framecalc [→ fc_array64_to_region]
+  have hdm : dataBase.toNat ≤ marksPtr.toNat := hmptr_nat ▸ Nat.le_trans haig (Nat.le_add_right _ _)
+  have haig_eq : dataBase + BitVec.ofNat 64 (aigPtr.toNat - dataBase.toNat) = aigPtr := by
+    apply BitVec.eq_of_toNat_eq
+    rw [bv64_add_ofNat_toNat (by rw [Nat.add_sub_of_le haig]; exact aigPtr.isLt),
+      Nat.add_sub_of_le haig]
+  have hm_eq : dataBase + BitVec.ofNat 64 (marksPtr.toNat - dataBase.toNat) = marksPtr := by
+    apply BitVec.eq_of_toNat_eq
+    rw [bv64_add_ofNat_toNat (by rw [Nat.add_sub_of_le hdm]; exact marksPtr.isLt),
+      Nat.add_sub_of_le hdm]
+  have haig8 : 8 * aigUsed.length ≤ 2 ^ 64 :=
+    Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) haig_ub) hfit)
+  have h1 : (bvHdrMem hp hdr ⋆ region dataBase (aigPtr.toNat - dataBase.toNat) ⋆
+      region aigPtr (8 * aigUsed.length) ⋆ region marksPtr marks.length ⋆
+      region (marksPtr + BitVec.ofNat 64 marks.length)
+        (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length))) m := by
+    unfold bvCoiMemDataAt at hm
+    have ha := sep_mono (fun _ h => array64_to_region (xs := aigUsed) haig8 h) (by fperm hm)
+    exact by fperm (sep_mono (fun _ h => bytes_to_region h) (by fperm ha))
+  have hme1 : aigPtr.toNat - dataBase.toNat + 8 * aigUsed.length =
+      marksPtr.toNat - dataBase.toNat := by rw [hmptr_nat, ← Nat.sub_add_comm haig]
+  have hme2 : marks.length + (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)) =
+      dataBase.toNat + dataAvail - marksPtr.toNat := by
+    rw [Nat.sub_add_eq, Nat.add_sub_of_le (Nat.le_sub_of_add_le' hmarks_ub)]
+  have hme3 : marksPtr.toNat - dataBase.toNat + (dataBase.toNat + dataAvail - marksPtr.toNat) =
+      dataAvail := by
+    have hml : marksPtr.toNat ≤ dataBase.toNat + dataAvail :=
+      Nat.le_trans (Nat.le_add_right _ _) hmarks_ub
+    rw [← Nat.add_sub_assoc hml, ← Nat.add_assoc, Nat.sub_add_cancel hdm, Nat.add_sub_cancel_left]
+  have hle64 : dataAvail ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)
+  have h2 : (region dataBase (marksPtr.toNat - dataBase.toNat) ⋆
+      (region marksPtr (dataBase.toNat + dataAvail - marksPtr.toNat) ⋆ bvHdrMem hp hdr)) m := by
+    rw [← hme1, region_split (hme1.symm ▸ Nat.le_trans (Nat.le_add_right _ _) (hme3.symm ▸ hle64)),
+      haig_eq, ← hme2,
+      region_split (hme2.symm ▸ Nat.le_trans (Nat.le_add_left _ _) (hme3.symm ▸ hle64))]
+    fperm h1
+  have h3 : (region dataBase dataAvail ⋆ bvHdrMem hp hdr) m := by
+    rw [← hme3, region_split (hme3.symm ▸ hle64), hm_eq]; fperm h2
+  fperm h3
 
 public theorem bvCoiMemDataAt_to_dimacsSep
     {hp dataBase aigPtr marksPtr dimacsStart : BitVec 64}
@@ -619,8 +642,22 @@ public theorem bvCoiMemDataAt_to_dimacsSep
       region dataBase (dimacsStart.toNat - dataBase.toNat) ⋆
       bytes dimacsStart dbs ⋆ R) m := by
   have hmptr_nat : marksPtr.toNat = aigPtr.toNat + 8 * aigUsed.length := by
-    rw [hmptr]; exact bv64_add_ofNat_toNat (by c0_grind)
-  framecalc [→ fc_array64_to_region]
+    rw [hmptr]; exact bv64_add_ofNat_toNat (Nat.lt_of_le_of_lt haig_end hfit)
+  have hdd : dataBase.toNat ≤ dimacsStart.toNat :=
+    Nat.le_trans (Nat.le_trans haig_ge (hmptr_nat ▸ Nat.le_add_right _ _))
+      (Nat.le_trans (Nat.le_add_right _ _) hm_ge)
+  have hsub_eq : dataBase.toNat + (dimacsStart.toNat - dataBase.toNat) = dimacsStart.toNat :=
+    Nat.add_sub_of_le hdd
+  have hm0 : (bvCoiMemDataAt hp dataBase aigPtr marksPtr (dimacsStart.toNat - dataBase.toNat)
+      hdr' aigUsed marks ⋆ (bytes dimacsStart dbs ⋆ R)) m := by
+    unfold bvCoiMemDataAt; rw [hsub_eq]; fperm hm
+  have hm1 : ((bvHdrMem hp hdr' ⋆ region dataBase (dimacsStart.toNat - dataBase.toNat)) ⋆
+      (bytes dimacsStart dbs ⋆ R)) m :=
+    sep_mono (fun _ h => bvCoiMemDataAt_to_hdrRegion
+      (hsub_eq.symm ▸ Nat.lt_of_le_of_lt (hd_end ▸ Nat.le_add_right _ _) hfit)
+      haig_ge hmptr (hsub_eq.symm ▸ hm_ge)
+      (hsub_eq.symm ▸ Nat.le_trans (hmptr_nat ▸ Nat.le_add_right _ _) hm_ge) h) hm0
+  fperm hm1
 
 /-! ## 4. Shared Inline `detectIteExpr` AST & WP Lemma -/
 
@@ -1013,8 +1050,7 @@ public theorem pass1_ite_bb_eq {g : Aig} {msB : Array Bool} {root : BitVec 32} {
       BitVec.ofNat 64 (natToBytes (f.toBitVec >>> (1 : Nat) + 1#32).toNat).length <<< 1 +
       26#64) = BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)) := by
   have ⟨_, _, _, hbb1⟩ := pass1_succ_true_ite g msB root hk hmk hd
-  have hbd28 : g.A + 1 + g.nodes.size < 2 ^ 28 := by
-    have : bvDimacsBound = 2 ^ 28 := rfl; c0_grind
+  have hbd28 : g.A + 1 + g.nodes.size < 2 ^ 28 := by have : bvDimacsBound = 2 ^ 28 := rfl; c0_grind
   have hv39 : (BitVec.ofNat 32 (g.A + 1 + k) + 1#32).toNat = g.A + 1 + k + 1 := by wnf_omega
   have ⟨hc_val, _⟩ := bv32_lsr1_add1_lt hc_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
   have ⟨ht_val, _⟩ := bv32_lsr1_add1_lt ht_lt (by c0_grind : g.A + 1 + k < 2 ^ 28)
@@ -1046,8 +1082,7 @@ public theorem pass1_and_bb_eq {g : Aig} {msB : Array Bool} {root : BitVec 32} {
           (litToDimacs { toBitVec := (g.nodes[k]'hk).2.toBitVec ^^^ 1#32 })).length + 2#64)) =
       BitVec.ofNat 64 (pass1BodyBytes g msB root (k + 1)) := by
   have ⟨_, _, _, hbb1⟩ := pass1_succ_true_and g msB root hk hmk hd
-  have hbd28 : g.A + 1 + g.nodes.size < 2 ^ 28 := by
-    have : bvDimacsBound = 2 ^ 28 := rfl; c0_grind
+  have hbd28 : g.A + 1 + g.nodes.size < 2 ^ 28 := by have : bvDimacsBound = 2 ^ 28 := rfl; c0_grind
   have hv39 : (BitVec.ofNat 32 (g.A + 1 + k) + 1#32).toNat = g.A + 1 + k + 1 := by wnf_omega
   apply BitVec.eq_of_toNat_eq; rw [hv39]
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat,

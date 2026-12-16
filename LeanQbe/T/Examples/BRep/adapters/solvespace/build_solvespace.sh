@@ -11,8 +11,9 @@
 #   SOLVESPACE_DIR  Path to an existing clean upstream SolveSpace git checkout
 #                   (if unset, clones pinned SHA 01c8e8832613d4ab7574dd0628e64bd4512e4d55)
 #   BUILD_DIR       Output workspace (default: /tmp/leanqbe_solvespace_build)
-#   X64_OBJ_DIR     Directory containing pre-emitted verified_brep_pure_gpr_full_x64.o
-#                   and verified_brep_exact_rat_x64.o (if unset, emitted via EmitBRepAsm.lean)
+#   X64_OBJ_DIR     Directory containing pre-emitted verified_brep_pure_gpr_full_x64.o,
+#                   verified_brep_exact_rat_x64.o, and verified_slvs2_krawczyk_x64.o
+#                   (if unset, emitted via EmitBRepAsm.lean & EmitSlvs2Asm.lean)
 #   JOBS            Parallel Ninja jobs (default: 4)
 #   BUILD_TYPE      CMake build type (default: Release)
 #   ENABLE_GUI      ON (default) or OFF for headless-only builds
@@ -33,6 +34,7 @@ ADAPTER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BREP_ROOT="$(cd "$ADAPTER_DIR/../.." && pwd)"
 RUNTIME_DIR="$BREP_ROOT/runtime"
 REPO_ROOT="$(cd "$BREP_ROOT/../../../.." && pwd)"
+SLVS_RT_DIR="$REPO_ROOT/LeanQbe/T/Examples/NumOpt/Slvs/runtime"
 
 BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_solvespace_build}"
 mkdir -p "$BUILD_DIR"
@@ -59,6 +61,8 @@ else
     PURE_O="$OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
     RAT_S="$OBJ_DIR/verified_brep_exact_rat_x64.S"
     RAT_O="$OBJ_DIR/verified_brep_exact_rat_x64.o"
+    SLVS2_S="$OBJ_DIR/verified_slvs2_krawczyk_x64.S"
+    SLVS2_O="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"
 
     if [[ ! -f "$PURE_O" ]]; then
         echo "Emitting verified_brep_pure_gpr_full_x64.S via scripts/EmitBRepAsm.lean..."
@@ -70,14 +74,21 @@ else
         (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out "$RAT_S")
         "$CC" -c "$RAT_S" -o "$RAT_O"
     fi
+    if [[ ! -f "$SLVS2_O" ]]; then
+        echo "Emitting verified_slvs2_krawczyk_x64.S via scripts/EmitSlvs2Asm.lean..."
+        (cd "$REPO_ROOT" && lake env lean --run scripts/EmitSlvs2Asm.lean --out "$SLVS2_S")
+        "$CC" -c "$SLVS2_S" -o "$SLVS2_O"
+    fi
 fi
 
 PURE_OBJ="$OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
 RAT_OBJ="$OBJ_DIR/verified_brep_exact_rat_x64.o"
-if [[ ! -f "$PURE_OBJ" || ! -f "$RAT_OBJ" ]]; then
-    echo "ERROR: Expected both verified x86-64 objects in $OBJ_DIR:" >&2
+SLVS2_OBJ="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"
+if [[ ! -f "$PURE_OBJ" || ! -f "$RAT_OBJ" || ! -f "$SLVS2_OBJ" ]]; then
+    echo "ERROR: Expected all three verified x86-64 objects in $OBJ_DIR:" >&2
     echo "  - $PURE_OBJ" >&2
     echo "  - $RAT_OBJ" >&2
+    echo "  - $SLVS2_OBJ" >&2
     exit 1
 fi
 
@@ -128,6 +139,9 @@ mkdir -p "$SRC_DIR/src/verified_brep" "$SRC_DIR/studio" "$SRC_DIR/studio/demos" 
 for f in brep_exact_core.h brep_exact_core.c brep_tier0_proto.h; do
     cp "$RUNTIME_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
 done
+for f in slvs1_krawczyk_abi.h slvs2_trig_abi.h; do
+    cp "$SLVS_RT_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
+done
 for f in cag_bridge.h cag_bridge.cpp \
          cag_rat_patch.h \
          cag_sketch_builders.h cag_sketch_builders.cpp \
@@ -136,7 +150,8 @@ for f in cag_bridge.h cag_bridge.cpp \
          cag_sketch_gear_twist.h cag_sketch_gear_twist.cpp \
          cag_sketch_r06_r08.h cag_sketch_r06_r08.cpp \
          cag_sketch_r06_lathe.inc cag_sketch_r07_arrange.inc \
-         cag_sketch_r08_coinc_hourglass.inc; do
+         cag_sketch_r08_coinc_hourglass.inc \
+         slvs2_solve_cert.hpp slvs2_solve_cert.cpp; do
     cp "$ADAPTER_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
 done
 cp "$ADAPTER_DIR/studio/slvs_studio_worker.cpp" "$SRC_DIR/studio/slvs_studio_worker.cpp"
@@ -156,6 +171,7 @@ if [[ -d "$ADAPTER_DIR/studio/fixtures" ]]; then
     done
 fi
 cp "$ADAPTER_DIR/verified_interactive_test.cpp" "$SRC_DIR/test/verified_interactive_test.cpp"
+cp "$ADAPTER_DIR/test_slvs2_solve_hook.cpp" "$SRC_DIR/test/test_slvs2_solve_hook.cpp"
 
 echo "=== [4/5] Configuring SolveSpace with CMake + Ninja (-DENABLE_VERIFIED_BREP=ON) ==="
 cmake -S "$SRC_DIR" -B "$CMAKE_BUILD_DIR" -G Ninja \
@@ -167,10 +183,11 @@ cmake -S "$SRC_DIR" -B "$CMAKE_BUILD_DIR" -G Ninja \
     -DENABLE_OPENMP="$ENABLE_OPENMP" \
     -DVERIFIED_BREP_X64_OBJ_DIR="$OBJ_DIR" \
     -DVERIFIED_BREP_X64_PURE_OBJ="$PURE_OBJ" \
-    -DVERIFIED_BREP_X64_RAT_OBJ="$RAT_OBJ"
+    -DVERIFIED_BREP_X64_RAT_OBJ="$RAT_OBJ" \
+    -DVERIFIED_SLVS2_X64_OBJ="$SLVS2_OBJ"
 
 echo "=== [5/5] Building targets with ninja -j $JOBS ==="
-TARGETS=(solvespace-cli verified_interactive_test slvs_studio_worker)
+TARGETS=(solvespace-cli verified_interactive_test test_slvs2_solve_hook slvs_studio_worker)
 if [[ "$ENABLE_GUI" == "ON" ]]; then
     TARGETS=(solvespace "${TARGETS[@]}")
 fi

@@ -53,10 +53,10 @@ theorem Env.ofModuleScc_empty_off_sig {ι : Type} {M : Module} (hnd : M.namesNod
     (xs : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost) :
     ¬ Env.ofModuleScc M Γrec Γext fn.name as bs xs m Q X := by
   rintro (⟨hsig, _⟩ | ⟨hsig, _⟩)
-  · have ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
+  · obtain ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
       (mem_fns_sig_mem_sigs hsig) (mem_fns_sig_mem_sigs (List.mem_map_of_mem hfn))
     exact hne (Prod.ext ha hb)
-  · have ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
+  · obtain ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
       (mem_externs_sig_mem_sigs hsig) (mem_fns_sig_mem_sigs (List.mem_map_of_mem hfn))
     exact hne (Prod.ext ha hb)
 
@@ -66,10 +66,10 @@ theorem Env.ofModuleScc_empty_off_extern_sig {ι : Type} {M : Module} (hnd : M.n
     (xs : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost) :
     ¬ Env.ofModuleScc M Γrec Γext ex.name as bs xs m Q X := by
   rintro (⟨hsig, _⟩ | ⟨hsig, _⟩)
-  · have ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
+  · obtain ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
       (mem_fns_sig_mem_sigs hsig) (mem_externs_sig_mem_sigs (List.mem_map_of_mem hex))
     exact hne (Prod.ext ha hb)
-  · have ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
+  · obtain ⟨ha, hb⟩ := mem_unique_fst (sigs_map_fst M ▸ hnd)
       (mem_externs_sig_mem_sigs hsig) (mem_externs_sig_mem_sigs (List.mem_map_of_mem hex))
     exact hne (Prod.ext ha hb)
 
@@ -98,11 +98,10 @@ theorem Env.sound_scc_at {ι : Type} {idx : RecIdx ι} {Γrec : ι → Env} {Γe
     {strict : Bool} {M : Module} (hM : ModuleSccOk idx Γrec Γext strict M) :
     ∀ (i : ι) (fn : Fn), fn ∈ M.fns → ∀ xs m Q X,
       Γrec i fn.name fn.as fn.rs xs m Q X →
-      Func.wp (Env.ofModuleScc M Γrec Γext) fn.body xs m Q X := by
-  intro i fn hfn xs m Q X hspec
-  have ⟨_, _, hstep⟩ := hM.fnsOk fn hfn
-  exact wp_env_mono (fun _ _ _ _ _ _ _ hg => Env.stepIdx_le_ofModuleScc hg) _ m
-    (hstep i xs m Q X hspec)
+      Func.wp (Env.ofModuleScc M Γrec Γext) fn.body xs m Q X :=
+  fun i fn hfn xs m Q X hspec =>
+    wp_env_mono (fun _ _ _ _ _ _ _ hg => Env.stepIdx_le_ofModuleScc hg) _ m
+      ((hM.fnsOk fn hfn).2.2 i xs m Q X hspec)
 
 /-- Closed environment satisfaction for `Env.ofModuleScc M Γrec Γext`. -/
 theorem Env.sound_scc {ι : Type} {idx : RecIdx ι} {Γrec : ι → Env} {Γext : Env}
@@ -186,7 +185,7 @@ private theorem infix_trans {α : Type} {a b c : List α} {k₁ k₂ : Nat}
   obtain ⟨t2, ht2⟩ := h2
   refine ⟨t1 ++ t2, ?_⟩
   have hd : (b ++ t2).drop k₁ = b.drop k₁ ++ t2 := by
-    rw [List.drop_append, show k₁ - b.length = 0 by omega, List.drop_zero]
+    rw [List.drop_append, Nat.sub_eq_zero_of_le hk1, List.drop_zero]
   rw [← List.drop_drop, ← ht2, hd, ← ht1, List.append_assoc]
 
 /-- Every function `f ∈ fs` lowered by `compileModuleRecAux` is `T.Defined` in any host
@@ -209,20 +208,32 @@ private theorem fnSpec_of_spec_scc {T : Target} {h : T.mach.Host} {sym : Sym} {a
     (hf : T.FnSpec h sym spec₁ n nX) : T.FnSpec h sym spec₂ n nX :=
   fun args m Q X hs => hf args m Q X (him args m Q X hs)
 
+private theorem legalEnv_elim_k {lt : LegalTarget} {Γ : Env} {f : Sym}
+    {as' bs' : List Ty} {xs' : Tup Val as'} {m' : Mem 64} {Q' : Post bs'} {X' : XPost} {R : Prop}
+    (h : legalEnv lt Γ f as' bs' xs' m' Q' X')
+    (k : ∀ as bs (has : lt.legalSig as = as') (hbs : lt.legalSig bs = bs')
+      (xs : Tup Val as) (P : Post bs) (E : XPost),
+      cast (congrArg (Tup Val) has) (encodeTup lt as xs) = xs' →
+      (∀ r m, legalPost lt P r m → Q' (cast (congrArg (Tup Val) hbs) r) m) →
+      (∀ g cs ys m, legalXPost lt E g cs ys m → X' g cs ys m) →
+      Γ f as bs xs m' P E → R) : R := by
+  rcases h with ⟨as, bs, has, hbs, xs, P, E, hxs, hQ, hX, hΓ⟩
+  exact k as bs has hbs xs P E hxs hQ hX hΓ
+
 private theorem legalEnv_onlyFn_elim {lt : LegalTarget} {f : Fn} (Γ : Env)
     {xs' : Tup Val (lt.legalSig f.as)} {m : Mem 64}
-    {Q' : Post (lt.legalSig f.rs)} {X' : XPost}
+    {Q' : Post (lt.legalSig f.rs)} {X' : XPost} {R : Prop}
     (h : legalEnv lt (Env.onlyFn f Γ) f.name (lt.legalSig f.as) (lt.legalSig f.rs)
-      xs' m Q' X') :
-    ∃ (xs : Tup Val f.as) (P : Post f.rs) (E' : XPost),
-      encodeTup lt f.as xs = xs' ∧ (∀ r m₁, legalPost lt P r m₁ → Q' r m₁) ∧
-      (∀ g cs ys m₁, legalXPost lt E' g cs ys m₁ → X' g cs ys m₁) ∧
-      Γ f.name f.as f.rs xs m P E' := by
-  rcases h with ⟨as, bs, has, hbs, xs, P, E', hxs, hQ, hX, _, ha, hb, hΓ⟩
-  subst ha; subst hb
-  refine ⟨xs, P, E', ?_, ?_, hX, hΓ⟩
-  · simpa only [cast_eq] using hxs
-  · intro r m₁ hp; have := hQ r m₁ hp; rwa [cast_eq] at this
+      xs' m Q' X')
+    (k : ∀ (xs : Tup Val f.as) (P : Post f.rs) (E' : XPost),
+      encodeTup lt f.as xs = xs' → (∀ r m₁, legalPost lt P r m₁ → Q' r m₁) →
+      (∀ g cs ys m₁, legalXPost lt E' g cs ys m₁ → X' g cs ys m₁) →
+      Γ f.name f.as f.rs xs m P E' → R) : R :=
+  legalEnv_elim_k h fun as bs has hbs xs P E' hxs hQ hX hfn => by
+    rcases hfn with ⟨_, ha, hb, hΓ⟩
+    subst ha; subst hb
+    exact k xs P E' (by rwa [cast_eq] at hxs)
+      (fun r m₁ hp => by have hq := hQ r m₁ hp; rwa [cast_eq] at hq) hX hΓ
 
 private theorem compileFn_stepIdx_mid {ι : Type} {idx : RecIdx ι} {lt : LegalTarget} {f : Fn}
     (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSource lt = true)
@@ -233,15 +244,11 @@ private theorem compileFn_stepIdx_mid {ι : Type} {idx : RecIdx ι} {lt : LegalT
       legalEnv lt (Env.onlyFn f (Γrec i)) f.name (lt.legalSig f.as) (lt.legalSig f.rs)
         xs' m Q' X' →
       Func.spec (legalEnv lt (Env.stepIdx idx recSigs extSigs Γrec Γext strict i))
-        (f.mid lt).body xs' m Q' X' := by
-  intro xs' m Q' X' h
-  have hel := legalEnv_onlyFn_elim (Γrec i) h
-  exact @fn_mid_spec lt f hwf hsupp (Env.stepIdx idx recSigs extSigs Γrec Γext strict i)
-    hel.choose xs' hel.choose_spec.choose_spec.choose_spec.1 m
-    hel.choose_spec.choose hel.choose_spec.choose_spec.choose Q' X'
-    hel.choose_spec.choose_spec.choose_spec.2.1
-    hel.choose_spec.choose_spec.choose_spec.2.2.1
-    (hsound _ m _ _ hel.choose_spec.choose_spec.choose_spec.2.2.2)
+        (f.mid lt).body xs' m Q' X' :=
+  fun xs' m Q' X' h =>
+    legalEnv_onlyFn_elim (Γrec i) h fun xs P E' hxs hQ hX hΓ =>
+      @fn_mid_spec lt f hwf hsupp (Env.stepIdx idx recSigs extSigs Γrec Γext strict i)
+        xs xs' hxs m P E' Q' X' hQ hX (hsound xs m P E' hΓ)
 
 private theorem compileFn_correct_stepIdx {ι : Type} (idx : RecIdx ι) (T : Target)
     [PostPairOk T]
@@ -268,9 +275,9 @@ private theorem compileFn_correct_stepIdx {ι : Type} (idx : RecIdx ι) (T : Tar
       (legalEnv lt (Env.stepIdx idx recSigs extSigs Γrec Γext strict i)) n nX bound
       (fn_mid_wf hwf) hl hc hu (Nat.le_trans (Rega.effFrame_le T.toIsa hints E) hfr) hn
       (fun g as bs hg =>
-        let ⟨h1, h2⟩ := hcal g as bs hg
-        ⟨h1, Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_right
-          (Rega.effFrame_le T.toIsa hints E) _) _) h2⟩)
+        ⟨(hcal g as bs hg).1,
+         Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_right
+           (Rega.effFrame_le T.toIsa hints E) _) _) (hcal g as bs hg).2⟩)
       hex)
 
 private theorem legalEnv_stepIdx_zero_empty {ι : Type} {idx : RecIdx ι} {lt : LegalTarget}
@@ -279,14 +286,14 @@ private theorem legalEnv_stepIdx_zero_empty {ι : Type} {idx : RecIdx ι} {lt : 
     {xs' : Tup Val as} {m : Mem 64} {Q' : Post bs} {X' : XPost} :
     ¬ legalEnv lt
       (Env.stepIdx idx (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext true i)
-      g as bs xs' m Q' X' := by
-  rintro ⟨as₀, bs₀, _, _, xs₀, P₀, E₀, _, _, _, hstep⟩
-  rcases hstep with ⟨_, i', _, hlt, _⟩ | ⟨hsig, _⟩
-  · rcases hlt with h | h
-    · cases h
-    · omega
-  · obtain ⟨fn, hfn, rfl⟩ := List.mem_map.mp hg
-    exact fn_name_not_mem_externs hnd hfn hsig
+      g as bs xs' m Q' X' :=
+  fun h => legalEnv_elim_k h fun _ _ _ _ _ _ _ _ _ _ hstep => by
+    rcases hstep with ⟨_, _, _, hlt, _⟩ | ⟨hsig, _⟩
+    · rcases hlt with h | h
+      · cases h
+      · exact Nat.not_lt_zero _ (hdep ▸ h)
+    · obtain ⟨fn, hfn, rfl⟩ := List.mem_map.mp hg
+      exact fn_name_not_mem_externs hnd hfn hsig
 
 private theorem legalEnv_stepIdx_rec_mem {ι : Type} {idx : RecIdx ι} {lt : LegalTarget}
     {mod : Module} (hnd : mod.namesNodup) {Γrec : ι → Env} {Γext : Env} {strict : Bool} {i : ι}
@@ -298,17 +305,17 @@ private theorem legalEnv_stepIdx_rec_mem {ι : Type} {idx : RecIdx ι} {lt : Leg
       gfn.name (lt.legalSig gfn.as) (lt.legalSig gfn.rs) xs' m0 Q' X') :
     ∃ i', idx.lt i' i ∧ (strict = false ∨ idx.depth i' < idx.depth i) ∧
       legalEnv lt (Env.onlyFn gfn (Γrec i')) gfn.name
-        (lt.legalSig gfn.as) (lt.legalSig gfn.rs) xs' m0 Q' X' := by
-  rcases h with ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hstep⟩
-  rcases hstep with ⟨hsig, i', hlt, hst, hΓ⟩ | ⟨hsig, _⟩
-  · have hfnsNd : (mod.fns.map Fn.name).Nodup := (List.nodup_append.mp hnd).1
-    have hmapFst : (mod.fns.map Fn.sig).map Prod.fst = mod.fns.map Fn.name := by
-      simp [List.map_map, Function.comp_def, Fn.sig]
-    obtain ⟨ha, hb⟩ := mem_unique_fst (hmapFst ▸ hfnsNd) hsig (List.mem_map_of_mem hgfn)
-    subst ha; subst hb
-    exact ⟨i', hlt, hst, gfn.as, gfn.rs, has₀, hbs₀, xs₀, P₀, E₀,
-      hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hΓ⟩
-  · exact absurd hsig (fn_name_not_mem_externs hnd hgfn)
+        (lt.legalSig gfn.as) (lt.legalSig gfn.rs) xs' m0 Q' X' :=
+  legalEnv_elim_k h fun as₀ bs₀ has₀ hbs₀ xs₀ P₀ E₀ hxs₀ hQ₀ hX₀ hstep => by
+    rcases hstep with ⟨hsig, i', hlt, hst, hΓ⟩ | ⟨hsig, _⟩
+    · have hfnsNd : (mod.fns.map Fn.name).Nodup := (List.nodup_append.mp hnd).1
+      have hmapFst : (mod.fns.map Fn.sig).map Prod.fst = mod.fns.map Fn.name := by
+        rw [List.map_map]; rfl
+      obtain ⟨ha, hb⟩ := mem_unique_fst (hmapFst ▸ hfnsNd) hsig (List.mem_map_of_mem hgfn)
+      subst ha; subst hb
+      exact ⟨i', hlt, hst, gfn.as, gfn.rs, has₀, hbs₀, xs₀, P₀, E₀,
+        hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hΓ⟩
+    · exact absurd hsig (fn_name_not_mem_externs hnd hgfn)
 
 private theorem legalEnv_stepIdx_ext {ι : Type} {idx : RecIdx ι} {lt : LegalTarget}
     {mod : Module} {Γrec : ι → Env} {Γext : Env} {strict : Bool} {i : ι}
@@ -317,13 +324,13 @@ private theorem legalEnv_stepIdx_ext {ι : Type} {idx : RecIdx ι} {lt : LegalTa
     (h : legalEnv lt
       (Env.stepIdx idx (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext strict i)
       g as bs xs' m0 Q' X') :
-    legalEnv lt (Env.restrict Γext (mod.externs.map Extern.sig)) g as bs xs' m0 Q' X' := by
-  rcases h with ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hstep⟩
-  rcases hstep with ⟨hsig, _⟩ | ⟨hsig, hΓ⟩
-  · obtain ⟨fn, hfn, hfeq⟩ := List.mem_map.mp hsig
-    have hnm : fn.name = g := congrArg Prod.fst hfeq
-    exact absurd (hnm ▸ List.mem_map_of_mem hfn) hg
-  · exact ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hsig, hΓ⟩
+    legalEnv lt (Env.restrict Γext (mod.externs.map Extern.sig)) g as bs xs' m0 Q' X' :=
+  legalEnv_elim_k h fun as₀ bs₀ has₀ hbs₀ xs₀ P₀ E₀ hxs₀ hQ₀ hX₀ hstep => by
+    rcases hstep with ⟨hsig, _⟩ | ⟨hsig, hΓ⟩
+    · obtain ⟨fn, hfn, hfeq⟩ := List.mem_map.mp hsig
+      have hnm : fn.name = g := congrArg Prod.fst hfeq
+      exact absurd (hnm ▸ List.mem_map_of_mem hfn) hg
+    · exact ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hsig, hΓ⟩
 
 private def sccCallBound (mod : Module) (extCallees : List (SigEntry × Nat))
     (baseBound stepBound depth : Nat) (g : Sym) : Nat :=
@@ -392,48 +399,49 @@ theorem compileScc_sound {ι : Type} (idx : RecIdx ι) (T : Target) [PostPairOk 
         rcases Prod.mk.inj hgeq with ⟨rfl, hsig_ab⟩
         rcases Prod.mk.inj hsig_ab with ⟨rfl, rfl⟩
         have hmem_nm : gfn.name ∈ mod.fns.map Fn.name := List.mem_map_of_mem hgfn
-        have hcon : (mod.fns.map Fn.name).contains gfn.name = true := by simpa using hmem_nm
+        have hcon : (mod.fns.map Fn.name).contains gfn.name = true :=
+          List.contains_iff_mem.mpr hmem_nm
         by_cases hsz : stepBound = 0
-        · have hstrict : (stepBound != 0) = false := by simp [hsz]
+        · have hstrict : (stepBound != 0) = false := by rw [hsz]; rfl
           have hbd : bound gfn.name = baseBound := by
-            dsimp only [bound, sccCallBound]
-            rw [hcon]
-            simp [hsz]
+            dsimp only [bound, sccCallBound]; rw [hcon, ite_eq_left rfl, hsz]; rfl
           rw [hbd]
           refine ⟨?_, ?_⟩
-          · intro args m0 Q X hleg s ra R hargs hra0 hspE hmem
+          · intro args m0 Q X hleg
             rw [hstrict] at hleg
             obtain ⟨i', hlt', _, hleg'⟩ := legalEnv_stepIdx_rec_mem hM.nodup hgfn hleg
-            have hmax' : baseBound + idx.depth i' * stepBound ≤ maxBound := by
-              simpa [hsz] using hmax
-            have hra' : baseBound + idx.depth i' * stepBound + T.frame.raBytes ≤ 2 ^ 64 := by
-              simpa [hsz] using hra
-            have hih := (ih i' hlt' hmax' hra' gfn hgfn).2
-            simp only [hsz, Nat.mul_zero, Nat.add_zero] at hih
-            exact hih args m0 Q X hleg' s ra R hargs hra0 hspE hmem
-          · have hfr_sf : Rega.frame T hint + T.frame.raBytes ≤ stepBound := by
-              rw [← hsf_eq]; exact hsf
-            rw [hsz] at hfr_sf ⊢
-            omega
-        · have hstrict : (stepBound != 0) = true := by simp [hsz]
-          have hbeq : (stepBound == 0) = false := beq_false_of_ne hsz
+            have h0i : baseBound + idx.depth i * stepBound = baseBound := by
+              rw [hsz, Nat.mul_zero, Nat.add_zero]
+            have h0i' : baseBound + idx.depth i' * stepBound = baseBound := by
+              rw [hsz, Nat.mul_zero, Nat.add_zero]
+            have hih := (ih i' hlt' (h0i'.symm ▸ h0i ▸ hmax) (h0i'.symm ▸ h0i ▸ hra) gfn hgfn).2
+            rw [h0i'] at hih
+            exact hih args m0 Q X hleg'
+          · have hfr0 : Rega.frame T hint + T.frame.raBytes = 0 :=
+              Nat.le_zero.mp (hsz ▸ hsf_eq ▸ hsf)
+            rw [hfr0, Nat.zero_add, hsz, Nat.mul_zero, Nat.add_zero]
+            exact Nat.le_refl _
+        · have hbeq : (stepBound == 0) = false := beq_false_of_ne hsz
+          have hstrict : (stepBound != 0) = true := by
+            show (! (stepBound == 0)) = true; rw [hbeq]; rfl
           cases hdep : idx.depth i with
           | zero =>
               refine ⟨?_, ?_⟩
               · intro args m0 Q X hleg
                 rw [hstrict] at hleg
                 exact absurd hleg (legalEnv_stepIdx_zero_empty hM.nodup hdep hmem_nm)
-              · simp only [bound, sccCallBound, hcon, ↓reduceIte, hbeq, hdep,
-                  Nat.zero_mul, Nat.add_zero]
+              · have hbd : bound gfn.name = 0 := by
+                  dsimp only [bound, sccCallBound]
+                  rw [hcon, ite_eq_left rfl, hbeq, ite_eq_right Bool.false_ne_true, hdep]
+                rw [hbd, Nat.add_zero, Nat.zero_mul, Nat.add_zero]
                 exact Nat.le_trans hstep_b hbf
           | succ d =>
               have hbd : bound gfn.name = baseBound + d * stepBound := by
                 dsimp only [bound, sccCallBound]
-                rw [hcon]
-                simp [hbeq, hdep]
+                rw [hcon, ite_eq_left rfl, hbeq, ite_eq_right Bool.false_ne_true, hdep]
               rw [hbd]
               refine ⟨?_, ?_⟩
-              · intro args m0 Q X hleg s ra R hargs hra0 hspE hmem
+              · intro args m0 Q X hleg
                 rw [hstrict] at hleg
                 obtain ⟨i', hlt', hst', hleg'⟩ := legalEnv_stepIdx_rec_mem hM.nodup hgfn hleg
                 have hlt_d : idx.depth i' ≤ d := by
@@ -448,27 +456,27 @@ theorem compileScc_sound {ι : Type} (idx : RecIdx ι) (T : Target) [PostPairOk 
                     (Nat.mul_le_mul_right stepBound (Nat.le_succ d)) baseBound
                 have hmax' : baseBound + idx.depth i' * stepBound ≤ maxBound :=
                   Nat.le_trans hmle (Nat.le_trans hmle_i hmax)
-                have hbra : (baseBound + d * stepBound) + T.frame.raBytes ≤ 2 ^ 64 := by omega
-                have hra' : baseBound + idx.depth i' * stepBound + T.frame.raBytes ≤ 2 ^ 64 := by
-                  omega
+                have hbra : (baseBound + d * stepBound) + T.frame.raBytes ≤ 2 ^ 64 :=
+                  Nat.le_trans (Nat.add_le_add_right hmle_i _) hra
+                have hra' : baseBound + idx.depth i' * stepBound + T.frame.raBytes ≤ 2 ^ 64 :=
+                  Nat.le_trans (Nat.add_le_add_right hmle _) hbra
                 have hih := (ih i' hlt' hmax' hra' gfn hgfn).2
-                exact (Target.FnSpec.mono_stack T hih hmle hbra)
-                  args m0 Q X hleg' s ra R hargs hra0 hspE hmem
-              · have hfr_sf : Rega.frame T hint + T.frame.raBytes ≤ stepBound := by
-                  rw [← hsf_eq]; exact hsf
-                rw [Nat.succ_mul]
-                omega
+                exact Target.FnSpec.mono_stack T hih hmle hbra args m0 Q X hleg'
+              · have hfr_sf : Rega.frame T hint + T.frame.raBytes ≤ stepBound := hsf_eq ▸ hsf
+                rw [Nat.succ_mul, Nat.add_comm (Rega.frame T hint + T.frame.raBytes),
+                  ← Nat.add_assoc baseBound]
+                exact Nat.add_le_add_left hfr_sf _
       · have hmem_ext : ((g, as, bs), bg) ∈ extCallees := lookupBound_mem hlk
         have hnot_nm : g ∉ mod.fns.map Fn.name := hdisj ((g, as, bs), bg) hmem_ext
-        have hcon : (mod.fns.map Fn.name).contains g = false := by
-          simpa [List.contains_eq_mem] using hnot_nm
+        have hcon : (mod.fns.map Fn.name).contains g = false :=
+          Bool.eq_false_iff.mpr fun h => hnot_nm (List.contains_iff_mem.mp h)
         have hbd : bound g = bg := by
-          dsimp only [bound, sccCallBound]; rw [hcon]
-          simp only [Bool.false_eq_true, ↓reduceIte]
+          dsimp only [bound, sccCallBound]; rw [hcon, ite_eq_right Bool.false_ne_true]
           cases hfnd : extCallees.find? (fun q => q.1.1 == g) with
           | none =>
-              exfalso; have hnot := List.find?_eq_none.mp hfnd ((g, as, bs), bg) hmem_ext
-              simp at hnot
+              exfalso
+              have hnot := List.find?_eq_none.mp hfnd ((g, as, bs), bg) hmem_ext
+              exact hnot (beq_self_eq_true g)
           | some q =>
               have hqmem : q ∈ extCallees := List.mem_of_find?_eq_some hfnd
               have hpred : q.1.1 = g :=
@@ -482,10 +490,9 @@ theorem compileScc_sound {ι : Type} (idx : RecIdx ι) (T : Target) [PostPairOk 
         T.Defined host g ∧ nX ≤ baseBound + idx.depth i * stepBound :=
       fun g hg => ⟨hexits g (hex_b g hg).1,
         Nat.le_trans (hex_b g hg).2 (Nat.le_trans hbf (Nat.le_add_right _ _))⟩
-    have ⟨hfwf, _, hfwp⟩ := hM.fnsOk f hf
     exact ⟨hfdef, compileFn_correct_stepIdx idx T host lt hint (f.mid lt).ext f
       (mod.fns.map Fn.sig) (mod.externs.map Extern.sig) Γrec Γext (stepBound != 0) i
-      (baseBound + idx.depth i * stepBound) nX bound hfwf (hsupp f hf) hl hc_f hu
-      hfr hra (hfwp i) hcal hex⟩
+      (baseBound + idx.depth i * stepBound) nX bound (hM.fnsOk f hf).1 (hsupp f hf) hl hc_f hu
+      hfr hra ((hM.fnsOk f hf).2.2 i) hcal hex⟩
 
 end LeanQbe.T.LinkScc

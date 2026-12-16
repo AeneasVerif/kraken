@@ -51,7 +51,6 @@ concrete single-step ISA refinement theorems connecting live `CoreBridge.CoreWit
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesStep
 
@@ -147,14 +146,12 @@ theorem regFileNext_regs_noFire (rf : RegFile.RegFileState.interp)
     (hNoBoot : rf.1 = 0#1) :
     qvecGet (RegFile.qRegFileNext.stepFn rf (rst, wbRd, wbFinal, 0#1, ())).1.2.2.1 =
       qvecGet rf.2.2.1 := by
-  rcases rf with ⟨clr, buf, regs, ⟨⟩⟩
-  dsimp only at hNoBoot; subst hNoBoot
-  dsimp only [QSeqModule.stepFn, RegFile.qRegFileNext, mkSeq, RegFile.regFileNext,
-    RegFile.RegFileState, RegFile.RegFileStateRec.qtype,
-    RegFile.RegFileNextIn, RegFile.RegFileNextInRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+  have hDef : (RegFile.qRegFileNext.stepFn rf (rst, wbRd, wbFinal, 0#1, ())).1.2.2.1 =
+      (if ((rf.1 ||| 0#1) != 0#1) = true then
+        QVec.modify rf.2.2.1 (if (rf.1 != 0#1) = true then 0#5 else wbRd).toNat
+          (fun _ => if (rf.1 != 0#1) = true then 0#32 else wbFinal)
+       else rf.2.2.1) := rfl
+  rw [hDef, hNoBoot]
   simp only [bv1_zero_or, show (0#1 != 0#1) = false by decide, Bool.false_eq_true, ↓reduceIte]
 
 /-- **`RegFile` Exact `ArchState.writeReg` Semantics (`bootX0Clr = 0 ∧ wbFire = 1 ∧ rd ≠ 0`):**
@@ -167,23 +164,21 @@ theorem regFileNext_regs_fire_ne_zero (rf : RegFile.RegFileState.interp)
       fun r : Fin 32 =>
         if r = ⟨wbRd.toNat, wbRd.isLt⟩ ∧ wbRd.toNat ≠ 0 then wbFinal
         else qvecGet rf.2.2.1 r := by
-  rcases rf with ⟨clr, buf, regs, ⟨⟩⟩
-  dsimp only at hNoBoot; subst hNoBoot
-  dsimp only [QSeqModule.stepFn, RegFile.qRegFileNext, mkSeq, RegFile.regFileNext,
-    RegFile.RegFileState, RegFile.RegFileStateRec.qtype,
-    RegFile.RegFileNextIn, RegFile.RegFileNextInRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
+  have hDef : (RegFile.qRegFileNext.stepFn rf (rst, wbRd, wbFinal, 1#1, ())).1.2.2.1 =
+      (if ((rf.1 ||| 1#1) != 0#1) = true then
+        QVec.modify rf.2.2.1 (if (rf.1 != 0#1) = true then 0#5 else wbRd).toNat
+          (fun _ => if (rf.1 != 0#1) = true then 0#32 else wbFinal)
+       else rf.2.2.1) := rfl
+  rw [hDef, hNoBoot]
   simp only [bv1_zero_or, show (1#1 != 0#1) = true by decide, show (0#1 != 0#1) = false by decide,
     Bool.false_eq_true, ↓reduceIte]
   have hNatNe0 : wbRd.toNat ≠ 0 := by
     intro h0; exact hRdNe0 (BitVec.eq_of_toNat_eq h0)
   funext r
   have hMod :
-      qvecGet (QVec.modify regs (⟨wbRd.toNat, wbRd.isLt⟩ : Fin 32).val (fun _ => wbFinal)) r =
-      if r = ⟨wbRd.toNat, wbRd.isLt⟩ then wbFinal else qvecGet regs r :=
-    qvecGet_qvecUpd regs ⟨wbRd.toNat, wbRd.isLt⟩ r wbFinal
+      qvecGet (QVec.modify rf.2.2.1 (⟨wbRd.toNat, wbRd.isLt⟩ : Fin 32).val (fun _ => wbFinal)) r =
+      if r = ⟨wbRd.toNat, wbRd.isLt⟩ then wbFinal else qvecGet rf.2.2.1 r :=
+    qvecGet_qvecUpd rf.2.2.1 ⟨wbRd.toNat, wbRd.isLt⟩ r wbFinal
   exact hMod.trans (by simp only [hNatNe0, ne_eq, not_false_eq_true, and_true])
 
 /-- **`WbStageComb` No-Fire when `wbValid = 0` or `wbRfWe = 0`:**
@@ -219,16 +214,20 @@ theorem wbStageComb_alu_spec (wbIn : RegFile.WbStageIn.interp)
     (evalQFns RegFile.wbStageCombFn wbIn).1 = wbIn.2.2.1 ∧
     (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
-  rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
-    dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
-  dsimp only at hV hNoAes hNoMul hNoMem hNoPtw
-  subst hV; subst hNoAes; subst hNoMul; subst hNoMem; subst hNoPtw
-  dsimp only [evalQFns, RegFile.wbStageCombFn, RegFile.wbStageComb,
-    RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
-  simp [bv1_and_one]
+  have hStep : ∀ (v isAes isMul memE ptw rfWe : BitVec 1) (aesC mulR memR rfD : BitVec 32)
+      (dcR dcA dcM dcU dcH : BitVec 1),
+      v = 1#1 → isAes = 0#1 → isMul = 0#1 → memE = 0#1 → ptw = 0#1 →
+      let wbMem := v &&& memE
+      let redo := wbMem &&& dcR
+      let exc := wbMem &&& (BitVec.ofBool (dcR == 0#1) &&& (dcA ||| (dcM ||| dcU)))
+      let stk := dcH &&& (wbMem ||| ptw)
+      (if (isAes != 0#1) = true then aesC
+       else if ((v &&& isMul) != 0#1) = true then mulR
+       else if (wbMem != 0#1) = true then memR else rfD) = rfD ∧
+      (rfWe &&& (v &&& BitVec.ofBool ((redo ||| (stk ||| exc)) == 0#1))) = rfWe := by
+    rintro _ _ _ _ _ rfWe aesC mulR memR rfD dcR dcA dcM dcU dcH rfl rfl rfl rfl rfl
+    simp [bv1_and_one]
+  exact hStep _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hV hNoAes hNoMul hNoMem hNoPtw
 
 /-- **`WbStageComb` RV32M Multiplier Exact WriteBack Spec:**
 Directly on live `RegFile.qWbStageComb`, for a valid `MUL`/`MULH`/`MULHSU`/`MULHU` instruction
@@ -246,53 +245,69 @@ theorem wbStageComb_mul_spec (wbIn : RegFile.WbStageIn.interp)
         (wbIn.2.1.extractLsb' 0 2, wbIn.2.2.2.2.2.2.1, wbIn.2.2.2.2.2.2.2.1, ()) ∧
     (evalQFns RegFile.wbStageCombFn wbIn).2.2.2.2.1 =
       wbIn.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
-  rcases wbIn with ⟨wbV, f3, rfD, isAes, aesC, isMul, mLo, mHh, memE, lr, wr, dcD, dcEx,
-    dcR, dcA, dcM, dcU, ptw, dcH, rfWe, ⟨⟩⟩
-  dsimp only at hV hNoAes hMul hNoMem hNoPtw
-  subst hV; subst hNoAes; subst hMul; subst hNoMem; subst hNoPtw
-  dsimp only [evalQFns, RegFile.wbStageCombFn, MulDiv.mulWbResultFn,
-    RegFile.wbStageComb, MulDiv.mulWbResultCore,
-    RegFile.WbStageIn, RegFile.WbStageInRec.qtype, RegFile.WbStageOut, RegFile.WbStageOutRec.qtype,
-    MulDiv.MulWbResultIn, MulDiv.MulWbResultIn.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
-    QType.default, QType.defaultStruct, QType.interp]
-  simp [MulOp.toQ, bv1_and_one]
-  have hHiSext : (BitVec.signExtend 64 mLo).extractLsb' 32 32 =
-      BitVec.signExtend 32 (mLo.extractLsb' 32 20) := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_signExtend, hi, decide_true,
-      Bool.true_and, show 32 + i < 64 by omega, BitVec.msb_eq_getLsbD_last]
-    by_cases h20 : i < 20
-    · have h52 : 32 + i < 52 := by omega
-      simp only [h20, h52, ↓reduceIte, decide_true, Bool.true_and]
-    · have h52 : ¬(32 + i < 52) := by omega
-      simp only [h20, h52, ↓reduceIte, show 19 < 20 by omega, decide_true, Bool.true_and]
-  have hLoSext : (BitVec.signExtend 64 mLo).extractLsb' 0 32 = mLo.extractLsb' 0 32 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, BitVec.getLsbD_signExtend, hi,
-      decide_true, Bool.true_and, show i < 64 by omega, show i < 52 by omega, ↓reduceIte]
-  have hAddHi : (BitVec.signExtend 64 mLo + (mHh ++ 0#32)).extractLsb' 32 32 =
-      BitVec.signExtend 32 (mLo.extractLsb' 32 20) + mHh := by
-    rw [← hHiSext]
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_append, BitVec.toNat_ofNat,
-      Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.zero_mod, Nat.or_zero]
-    have h1 := (BitVec.signExtend 64 mLo).isLt
-    have h2 := mHh.isLt
-    omega
-  have hAddLo : (BitVec.signExtend 64 mLo + (mHh ++ 0#32)).extractLsb' 0 32 =
-      mLo.extractLsb' 0 32 := by
-    rw [← hLoSext]
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_add,
-      BitVec.toNat_append, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.zero_mod, Nat.or_zero]
-    have h1 := (BitVec.signExtend 64 mLo).isLt
-    have h2 := mHh.isLt
-    omega
-  rw [hAddHi, hAddLo]
+  let f3 := wbIn.2.1
+  let mLo := wbIn.2.2.2.2.2.2.1
+  let mHh := wbIn.2.2.2.2.2.2.2.1
+  have hStep : ∀ (v isAes isMul memE ptw rfWe : BitVec 1) (aesC memR rfD : BitVec 32)
+      (dcR dcA dcM dcU dcH : BitVec 1),
+      v = 1#1 → isAes = 0#1 → isMul = 1#1 → memE = 0#1 → ptw = 0#1 →
+      let wbMem := v &&& memE
+      let redo := wbMem &&& dcR
+      let exc := wbMem &&& (BitVec.ofBool (dcR == 0#1) &&& (dcA ||| (dcM ||| dcU)))
+      let stk := dcH &&& (wbMem ||| ptw)
+      let mulRes := if (BitVec.ofBool (f3.extractLsb' 0 2 == 0#2) != 0#1) = true
+        then mLo.extractLsb' 0 32 else BitVec.signExtend 32 (mLo.extractLsb' 32 20) + mHh
+      let full64 :=
+        BitVec.signExtend 64 mLo + BitVec.cast (by decide : 32 + 32 = 64) (mHh ++ 0#32)
+      (if (isAes != 0#1) = true then aesC
+       else if ((v &&& isMul) != 0#1) = true then mulRes
+       else if (wbMem != 0#1) = true then memR else rfD) =
+        (if (BitVec.ofBool (f3.extractLsb' 0 2 == 0#2) != 0#1) = true then
+          full64.extractLsb' 0 32
+         else
+          full64.extractLsb' 32 32) ∧
+      (rfWe &&& (v &&& BitVec.ofBool ((redo ||| (stk ||| exc)) == 0#1))) = rfWe := by
+    rintro _ _ _ _ _ rfWe aesC memR rfD dcR dcA dcM dcU dcH rfl rfl rfl rfl rfl
+    refine ⟨?_, by simp [bv1_and_one]⟩
+    have hHiSext : (BitVec.signExtend 64 mLo).extractLsb' 32 32 =
+        BitVec.signExtend 32 (mLo.extractLsb' 32 20) := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_signExtend, hi, decide_true,
+        Bool.true_and, show 32 + i < 64 by omega, BitVec.msb_eq_getLsbD_last]
+      by_cases h20 : i < 20
+      · have h52 : 32 + i < 52 := by omega
+        simp only [h20, h52, ↓reduceIte, decide_true, Bool.true_and]
+      · have h52 : ¬(32 + i < 52) := by omega
+        simp only [h20, h52, ↓reduceIte, show 19 < 20 by omega, decide_true, Bool.true_and]
+    have hLoSext : (BitVec.signExtend 64 mLo).extractLsb' 0 32 = mLo.extractLsb' 0 32 := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, BitVec.getLsbD_signExtend, hi,
+        decide_true, Bool.true_and, show i < 64 by omega, show i < 52 by omega, ↓reduceIte]
+    have hAddHi : (BitVec.signExtend 64 mLo +
+        BitVec.cast (by decide : 32 + 32 = 64) (mHh ++ 0#32)).extractLsb' 32 32 =
+        BitVec.signExtend 32 (mLo.extractLsb' 32 20) + mHh := by
+      rw [← hHiSext]
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_cast, BitVec.toNat_append,
+        BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.zero_mod, Nat.or_zero]
+      have h1 := (BitVec.signExtend 64 mLo).isLt
+      have h2 := mHh.isLt
+      omega
+    have hAddLo : (BitVec.signExtend 64 mLo +
+        BitVec.cast (by decide : 32 + 32 = 64) (mHh ++ 0#32)).extractLsb' 0 32 =
+        mLo.extractLsb' 0 32 := by
+      rw [← hLoSext]
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_add, BitVec.toNat_cast,
+        BitVec.toNat_append, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.zero_mod, Nat.or_zero]
+      have h1 := (BitVec.signExtend 64 mLo).isLt
+      have h2 := mHh.isLt
+      omega
+    simp only [show (0#1 != 0#1) = false by decide, show ((1#1 &&& 1#1) != 0#1) = true by decide,
+      Bool.false_eq_true, ↓reduceIte, hAddHi, hAddLo]
+  exact hStep _ _ _ _ _ _ _ _ _ _ _ _ _ _ hV hNoAes hMul hNoMem hNoPtw
 
 /-- **`CsrTrapEarly` Effective Privilege without Debug Godmode:**
 Directly on live `CsrTrap.csrTrapEarlyMod`, when `dbgCtrl.godmode = 0#1`, `effPriv = privilege`. -/
@@ -449,55 +464,25 @@ private theorem absCsrFile_mret_mstatus (f f' : CsrTrap.CsrFile.interp)
        f.2.1.2.2.2.2.2.2.1, f.2.1.2.2.2.2.2.2.2.1,
        if asBv2 f.2.1.1 != 3#2 then 0#1 else f.2.1.2.2.2.2.2.2.2.2.1, ())) :
     (absCsrFile f').mstatus = (mstatusOnXret (absCsrFile f).mstatus true).2 := by
-  rcases f with ⟨p, ⟨m1, m2, m3, m4, m5, m6, m7, m8, m9, ⟨⟩⟩, ⟨sa1, sa2, sa3, ⟨⟩⟩, med,
-    ⟨mt1, mt2, mt3, mt4, mt5, mt6, mt7, ⟨⟩⟩, ⟨st1, st2, st3, st4, st5, st6, st7, ⟨⟩⟩,
-    ⟨i1, i2, i3, i4, i5, i6, i7, i8, ⟨⟩⟩, ⟨mi1, mi2, ⟨⟩⟩, cy, ins, ⟨⟩⟩
-  rcases f' with ⟨p', ⟨n1, n2, n3, n4, n5, n6, n7, n8, n9, ⟨⟩⟩, ⟨sa1', sa2', sa3', ⟨⟩⟩, med',
-    ⟨mt1', mt2', mt3', mt4', mt5', mt6', mt7', ⟨⟩⟩, ⟨st1', st2', st3', st4', st5', st6', st7', ⟨⟩⟩,
-    ⟨i1', i2', i3', i4', i5', i6', i7', i8', ⟨⟩⟩, ⟨mi1', mi2', ⟨⟩⟩, cy', ins', ⟨⟩⟩
-  dsimp only at hMppArch hMs
-  injection hMs with e1 hMs; injection hMs with e2 hMs; injection hMs with e3 hMs
-  injection hMs with e4 hMs; injection hMs with e5 hMs; injection hMs with e6 hMs
-  injection hMs with e7 hMs; injection hMs with e8 hMs; injection hMs with e9 _
-  subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8; subst e9
-  rcases hMppArch with rfl | rfl | rfl <;>
-    simp [absCsrFile, mstatusOnXret, absPriv, asBv2]
+  dsimp only [absCsrFile, mstatusOnXret]
+  rw [hMs]
+  rcases hMppArch with h | h | h <;> (rw [h]; simp [absPriv, asBv2])
 
 private theorem absCsrFile_sret_mstatus (f f' : CsrTrap.CsrFile.interp)
     (hMs : f'.2.1 =
       (f.2.1.1, 0#1, f.2.1.2.2.1, f.2.1.2.2.2.1, f.2.1.2.2.2.2.2.1, 1#1,
        f.2.1.2.2.2.2.2.2.1, f.2.1.2.2.2.2.2.2.2.1, 0#1, ())) :
     (absCsrFile f').mstatus = (mstatusOnXret (absCsrFile f).mstatus false).2 := by
-  rcases f with ⟨p, ⟨m1, m2, m3, m4, m5, m6, m7, m8, m9, ⟨⟩⟩, ⟨sa1, sa2, sa3, ⟨⟩⟩, med,
-    ⟨mt1, mt2, mt3, mt4, mt5, mt6, mt7, ⟨⟩⟩, ⟨st1, st2, st3, st4, st5, st6, st7, ⟨⟩⟩,
-    ⟨i1, i2, i3, i4, i5, i6, i7, i8, ⟨⟩⟩, ⟨mi1, mi2, ⟨⟩⟩, cy, ins, ⟨⟩⟩
-  rcases f' with ⟨p', ⟨n1, n2, n3, n4, n5, n6, n7, n8, n9, ⟨⟩⟩, ⟨sa1', sa2', sa3', ⟨⟩⟩, med',
-    ⟨mt1', mt2', mt3', mt4', mt5', mt6', mt7', ⟨⟩⟩, ⟨st1', st2', st3', st4', st5', st6', st7', ⟨⟩⟩,
-    ⟨i1', i2', i3', i4', i5', i6', i7', i8', ⟨⟩⟩, ⟨mi1', mi2', ⟨⟩⟩, cy', ins', ⟨⟩⟩
-  dsimp only at hMs
-  injection hMs with e1 hMs; injection hMs with e2 hMs; injection hMs with e3 hMs
-  injection hMs with e4 hMs; injection hMs with e5 hMs; injection hMs with e6 hMs
-  injection hMs with e7 hMs; injection hMs with e8 hMs; injection hMs with e9 _
-  subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8; subst e9
-  simp [absCsrFile, mstatusOnXret]
+  dsimp only [absCsrFile, mstatusOnXret]
+  rw [hMs]; simp
 
 private theorem absCsrFile_mTrap_mstatus (f f' : CsrTrap.CsrFile.interp)
     (hMs : f'.2.1 =
       (f.1, f.2.1.2.1, 0#1, f.2.1.2.2.1, f.2.1.2.2.2.2.1, f.2.1.2.2.2.2.2.1,
        f.2.1.2.2.2.2.2.2.1, f.2.1.2.2.2.2.2.2.2.1, f.2.1.2.2.2.2.2.2.2.2.1, ())) :
     (absCsrFile f').mstatus = mstatusOnTrap (absCsrFile f).privilege (absCsrFile f).mstatus .M := by
-  rcases f with ⟨p, ⟨m1, m2, m3, m4, m5, m6, m7, m8, m9, ⟨⟩⟩, ⟨sa1, sa2, sa3, ⟨⟩⟩, med,
-    ⟨mt1, mt2, mt3, mt4, mt5, mt6, mt7, ⟨⟩⟩, ⟨st1, st2, st3, st4, st5, st6, st7, ⟨⟩⟩,
-    ⟨i1, i2, i3, i4, i5, i6, i7, i8, ⟨⟩⟩, ⟨mi1, mi2, ⟨⟩⟩, cy, ins, ⟨⟩⟩
-  rcases f' with ⟨p', ⟨n1, n2, n3, n4, n5, n6, n7, n8, n9, ⟨⟩⟩, ⟨sa1', sa2', sa3', ⟨⟩⟩, med',
-    ⟨mt1', mt2', mt3', mt4', mt5', mt6', mt7', ⟨⟩⟩, ⟨st1', st2', st3', st4', st5', st6', st7', ⟨⟩⟩,
-    ⟨i1', i2', i3', i4', i5', i6', i7', i8', ⟨⟩⟩, ⟨mi1', mi2', ⟨⟩⟩, cy', ins', ⟨⟩⟩
-  dsimp only at hMs
-  injection hMs with e1 hMs; injection hMs with e2 hMs; injection hMs with e3 hMs
-  injection hMs with e4 hMs; injection hMs with e5 hMs; injection hMs with e6 hMs
-  injection hMs with e7 hMs; injection hMs with e8 hMs; injection hMs with e9 _
-  subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8; subst e9
-  simp [absCsrFile, mstatusOnTrap]
+  dsimp only [absCsrFile, mstatusOnTrap]
+  rw [hMs]; simp
 
 private theorem absCsrFile_sTrap_mstatus (f f' : CsrTrap.CsrFile.interp)
     (hPrivUS : f.1 = 0#2 ∨ f.1 = 1#2)
@@ -506,19 +491,9 @@ private theorem absCsrFile_sTrap_mstatus (f f' : CsrTrap.CsrFile.interp)
        f.2.1.2.2.2.2.1, f.2.1.2.2.2.2.2.2.1, f.2.1.2.2.2.2.2.2.2.1,
        f.2.1.2.2.2.2.2.2.2.2.1, ())) :
     (absCsrFile f').mstatus = mstatusOnTrap (absCsrFile f).privilege (absCsrFile f).mstatus .S := by
-  rcases f with ⟨p, ⟨m1, m2, m3, m4, m5, m6, m7, m8, m9, ⟨⟩⟩, ⟨sa1, sa2, sa3, ⟨⟩⟩, med,
-    ⟨mt1, mt2, mt3, mt4, mt5, mt6, mt7, ⟨⟩⟩, ⟨st1, st2, st3, st4, st5, st6, st7, ⟨⟩⟩,
-    ⟨i1, i2, i3, i4, i5, i6, i7, i8, ⟨⟩⟩, ⟨mi1, mi2, ⟨⟩⟩, cy, ins, ⟨⟩⟩
-  rcases f' with ⟨p', ⟨n1, n2, n3, n4, n5, n6, n7, n8, n9, ⟨⟩⟩, ⟨sa1', sa2', sa3', ⟨⟩⟩, med',
-    ⟨mt1', mt2', mt3', mt4', mt5', mt6', mt7', ⟨⟩⟩, ⟨st1', st2', st3', st4', st5', st6', st7', ⟨⟩⟩,
-    ⟨i1', i2', i3', i4', i5', i6', i7', i8', ⟨⟩⟩, ⟨mi1', mi2', ⟨⟩⟩, cy', ins', ⟨⟩⟩
-  dsimp only at hPrivUS hMs
-  injection hMs with e1 hMs; injection hMs with e2 hMs; injection hMs with e3 hMs
-  injection hMs with e4 hMs; injection hMs with e5 hMs; injection hMs with e6 hMs
-  injection hMs with e7 hMs; injection hMs with e8 hMs; injection hMs with e9 _
-  subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8; subst e9
-  rcases hPrivUS with rfl | rfl <;>
-    simp [absCsrFile, mstatusOnTrap, absPriv, asBv2]
+  dsimp only [absCsrFile, mstatusOnTrap]
+  rw [hMs]
+  rcases hPrivUS with h | h <;> (rw [h]; simp [absPriv, asBv2])
 
 private theorem absCsrFile_mTrap_frame (f' : CsrTrap.CsrFile.interp)
     (epc tval : BitVec 32) (isIrq : Bool) (code : BitVec 4)
@@ -530,11 +505,8 @@ private theorem absCsrFile_mTrap_frame (f' : CsrTrap.CsrFile.interp)
     (absCsrFile f').mcause = ((if isIrq then 0x80000000#32 else 0#32) |||
       BitVec.zeroExtend 32 code) ∧
     (absCsrFile f').mtval = tval := by
-  rcases f' with ⟨p', ms', satp', med', ⟨mt1, mt2, mt3, mt4, mt5, mt6, mt7, ⟨⟩⟩,
-    st', ic', mi', cy', ins', ⟨⟩⟩
-  dsimp only at hMT
-  obtain ⟨h1, h2, h3, h4⟩ := hMT
-  subst h1; subst h2; subst h3; subst h4
+  dsimp only [absCsrFile]
+  rw [hMT.1, hMT.2.1, hMT.2.2.1, hMT.2.2.2]
   exact ⟨rfl, packTrapCause_eq_rv32Cause isIrq _, rfl⟩
 
 private theorem absCsrFile_sTrap_frame (f' : CsrTrap.CsrFile.interp)
@@ -547,11 +519,8 @@ private theorem absCsrFile_sTrap_frame (f' : CsrTrap.CsrFile.interp)
     (absCsrFile f').scause = ((if isIrq then 0x80000000#32 else 0#32) |||
       BitVec.zeroExtend 32 code) ∧
     (absCsrFile f').stval = tval := by
-  rcases f' with ⟨p', ms', satp', med', mt', ⟨st1, st2, st3, st4, st5, st6, st7, ⟨⟩⟩,
-    ic', mi', cy', ins', ⟨⟩⟩
-  dsimp only at hST
-  obtain ⟨h1, h2, h3, h4⟩ := hST
-  subst h1; subst h2; subst h3; subst h4
+  dsimp only [absCsrFile]
+  rw [hST.1, hST.2.1, hST.2.2.1, hST.2.2.2]
   exact ⟨rfl, packTrapCause_eq_rv32Cause isIrq _, rfl⟩
 
 private theorem absCsrFile_fields_of_eq (f1 f2 : CsrTrap.CsrFile.interp)
@@ -561,24 +530,8 @@ private theorem absCsrFile_fields_of_eq (f1 f2 : CsrTrap.CsrFile.interp)
     (absCsrFile f1).mstatus = (absCsrFile f2).mstatus ∧
     (absCsrFile f1).satp = (absCsrFile f2).satp ∧
     (absCsrFile f1).minstret = (absCsrFile f2).minstret := by
-  rcases f1 with ⟨p1, ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, ⟨⟩⟩, ⟨s1, s2, s3, ⟨⟩⟩,
-    m1, mt1, st1, ic1, mi1, cy1, ins1, ⟨⟩⟩
-  rcases f2 with ⟨p2, ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, ⟨⟩⟩, ⟨t1, t2, t3, ⟨⟩⟩,
-    m2, mt2, st2, ic2, mi2, cy2, ins2, ⟨⟩⟩
-  dsimp only at hPriv hMs hSatp hMinstret
-  subst hPriv; subst hMinstret
-  injection hMs with e1 hMs; subst e1
-  injection hMs with e2 hMs; subst e2
-  injection hMs with e3 hMs; subst e3
-  injection hMs with e4 hMs; subst e4
-  injection hMs with e5 hMs; subst e5
-  injection hMs with e6 hMs; subst e6
-  injection hMs with e7 hMs; subst e7
-  injection hMs with e8 hMs; subst e8
-  injection hMs with e9 _; subst e9
-  injection hSatp with u1 hSatp; subst u1
-  injection hSatp with u2 hSatp; subst u2
-  injection hSatp with u3 _; subst u3
+  dsimp only [absCsrFile]
+  rw [hPriv, hMs, hSatp, hMinstret]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-! ## 2. Concrete Stutter-Step Refinement on Live `CoreBridge.CoreWithRamsStep` -/

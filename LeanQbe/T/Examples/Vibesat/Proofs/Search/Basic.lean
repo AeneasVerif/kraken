@@ -73,7 +73,7 @@ public theorem wasmMemInv_pack {vmCtx memBase memLen memCap : BitVec 64}
     rcases h with ⟨hle, hm⟩
     refine ⟨fun _ => hle, ?_⟩
     simp only [wasmOptFrame, h0, ↓reduceIte, WasmVmCellMem]
-    framecalc using hm
+    fperm! hm
 
 public theorem wasmMemInv_unpack {vmCtx memBase memLen memCap : BitVec 64}
     (hle : vmCtx ≠ 0#64 → memLen.toNat ≤ memCap.toNat)
@@ -91,7 +91,7 @@ public theorem wasmMemInv_unpack {vmCtx memBase memLen memCap : BitVec 64}
     dsimp only [WasmMemInv]
     simp only [↓reduceIte, wasmOptFrame, h0, WasmVmCellMem] at h ⊢
     refine ⟨hle h0, ?_⟩
-    framecalc using h
+    fperm! h
 
 public theorem wasmOptFrame_pull (vmCtx memBase memLen memCap : BitVec 64)
     (B R : Mem 64 → Prop) :
@@ -102,7 +102,7 @@ public theorem wasmOptFrame_pull (vmCtx memBase memLen memCap : BitVec 64)
   by_cases h : vmCtx = 0#64
   · simp [wasmOptFrame, h]
   · simp only [wasmOptFrame, h, ↓reduceIte]
-    exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
+    exact ⟨fun hm => by fperm!, fun hm => by fperm!⟩
 
 /-! ## 2. `BitVec 64`, `region`, and `KissatDimacs` Helpers -/
 
@@ -150,7 +150,7 @@ public theorem cells3_to_region24 {a v0 v1 v2 : BitVec 64} {m : Mem 64}
     have h8 : (a + 8 : BitVec 64) = a + 8#64 := rfl
     have h16 : (a + 8 + 8 : BitVec 64) = a + 16#64 := by rw [BitVec.add_assoc]; rfl
     rw [h16, h8]
-    simpa [sep_emp, sep_assoc] using (by framecalc :
+    simpa [sep_emp, sep_assoc] using (by fperm! :
       (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ cell64 (a + 16#64) v2 ⋆ emp) m)
   exact array64_to_region (xs := [v0, v1, v2]) (by simp) ha
 
@@ -246,8 +246,7 @@ public theorem prepFrame_set_hdr
     (SearchPrepMem hp h' ext vs ⋆ F hp h' ⋆ R) m := by
   have hm1 : (SearchPrepMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchPrepMem
-    rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
-    framecalc
+    rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]; fperm!
   have hm2 : (SearchPrepMem hp h' ext vs ⋆ (F hp h' ⋆ R)) m :=
     sep_mono_r (P := SearchPrepMem hp h' ext vs) (Q := F hp h ⋆ R)
       (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
@@ -263,7 +262,7 @@ public theorem prepAll_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 
   have hsub : preprocessArrs ⊆ ArrayFieldTag.all := by decide
   rw [ArrSet.carve preprocessArrs hsub ArrayFieldTag.all_nodup preprocessArrs_nodup] at hm
   unfold SearchPrepMem
-  framecalc using hm
+  fperm! hm
 
 public theorem prepAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (BitVec 64)}
     {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -295,8 +294,7 @@ public theorem prepAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (Bit
     · rw [heq_out a hp_m, hc.expectedArrLen_eq a]; exact hl a ha
   · unfold SearchPrepMem at hm'
     rw [hset_in, hset_rest] at hm'
-    rw [ArrSet.carve preprocessArrs hsub ArrayFieldTag.all_nodup preprocessArrs_nodup]
-    framecalc using hm'
+    rw [ArrSet.carve preprocessArrs hsub ArrayFieldTag.all_nodup preprocessArrs_nodup]; fperm! hm'
 
 public theorem searchAll_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -307,7 +305,7 @@ public theorem searchAll_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVe
   have hsub : searchArrs ⊆ ArrayFieldTag.all := by decide
   rw [ArrSet.carve searchArrs hsub ArrayFieldTag.all_nodup searchArrs_nodup] at hm
   unfold SearchMem
-  framecalc using hm
+  fperm! hm
 
 public theorem searchAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (BitVec 64)}
     {vs vs' : ArrVals} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -338,8 +336,7 @@ public theorem searchAll_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (B
     · rw [heq_out a hs_m, hc.expectedArrLen_eq a]; exact hl a ha
   · unfold SearchMem at hm'
     rw [hset_in, hset_rest] at hm'
-    rw [ArrSet.carve searchArrs hsub ArrayFieldTag.all_nodup searchArrs_nodup]
-    framecalc using hm'
+    rw [ArrSet.carve searchArrs hsub ArrayFieldTag.all_nodup searchArrs_nodup]; fperm! hm'
 
 public theorem searchSparseInv_congr_prep {F0 : CNF Nat} {h : FullHdr} {vs vs' : ArrVals}
     (heq : ∀ a ∈ preprocessArrs, vs' a = vs a) (hsp : SearchSparseInv F0 h vs) :

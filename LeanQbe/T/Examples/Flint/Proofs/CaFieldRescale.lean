@@ -54,6 +54,16 @@ open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
 
+private theorem wp_ld {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {t : Ty} {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
+    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
+
+private theorem wp_st {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {t : Ty} {p : BitVec 64} {v : Val t} {k : Expr Val Cont rs}
+    (h : storeOk m t p) (hk : wp Γ Q X k (storeMem m t p v)) :
+    wp Γ Q X (.store (t := t) (Arg.var v) (Arg.var p) k) m := ⟨h, hk⟩
+
 /-! ## 1. Pure Algebra & Homogeneous Rescaling Lemmas -/
 
 private theorem int_pow_pos_rs {a : Int} (ha : 0 < a) : ∀ n : Nat, 0 < a ^ n
@@ -290,7 +300,7 @@ theorem caFieldFullAt_load_vietaScale {st : PoolState} {p : BitVec 64} {es : Lis
     ∃ hSc : BitVec 64, BigInt.Denotes st hSc sc ∧ loadVal m i64 (p + 88#64) = some hSc := by
   obtain ⟨m1, m2, rfl, hd, ⟨extP, idP, hSc, idCap, _, _, hDen, hF⟩, hR⟩ := sep_iff.mp hm
   have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, hF, hR⟩
-  exact ⟨hSc, hDen, loadVal_cell64 (by framecalc using h0)⟩
+  exact ⟨hSc, hDen, loadVal_cell64 (fperm% h0)⟩
 
 end
 
@@ -322,11 +332,10 @@ private theorem array32_append_rs {p : BitVec 64} {xs ys : List (BitVec 32)} {m 
     · intro h
       obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h
       have h2' := ih.mp h2; rw [haddr] at h2'
-      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; framecalc using h0
+      have h0 := sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2'⟩; fperm h0
     · intro h
       have h0 : (cell (t := i32) p x ⋆ (array (t := i32) (p + BitVec.ofNat 64 i32.bytes) xt ⋆
-          array (t := i32) (p + BitVec.ofNat 64 (4 * (xt.length + 1))) ys)) m := by
-        framecalc using h
+          array (t := i32) (p + BitVec.ofNat 64 (4 * (xt.length + 1))) ys)) m := fperm% h
       obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp h0
       rw [← haddr] at h2
       exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ih.mpr h2⟩
@@ -354,7 +363,7 @@ private theorem array32_length_le_rs {p : BitVec 64} {es : List (BitVec 32)}
     rw [show BitVec.ofNat 64 (4 * 2 ^ 62) = 0#64 by decide, BitVec.add_zero]
   rw [hzero] at ha
   obtain ⟨mA, mB, _, hdAB, hA, hB⟩ := sep_iff.mp
-    (by framecalc using ha : (cell (t := i32) p w0 ⋆ (cell (t := i32) p (es[2 ^ 62]'hlt) ⋆
+    (fperm% ha : (cell (t := i32) p w0 ⋆ (cell (t := i32) p (es[2 ^ 62]'hlt) ⋆
       (array (t := i32) (p + 4#64) rest ⋆ array (t := i32) (p + 4#64) (es.drop (2 ^ 62 + 1))))) ma)
   obtain ⟨mC, mD, hBeq, _, hC, _⟩ := sep_iff.mp hB
   have hp1 : p ∈ mA := by
@@ -558,22 +567,22 @@ theorem ca_bi_pow_u64_wp (Γ : Env)
           accV1 = (if e.toNat % 2 = 1 then accV * curV else accV) ∧
           (BiPool.At pool st1 ⋆ R) m1)
         (fun _ acc1 m1 ⟨st1, accV1, hStep1, hAcc1D, hCur1D, hAcc1Eq, hm1⟩ => by
-          wp_unfold
+          fsteps_straight
           refine wp_join_state1 (t := i64) (α := BitVec 64) id
             (fun cur2 m2 => ∃ (st2 : PoolState) (curV2 : Int),
               CaPoolStep st st2 ∧ BigInt.Denotes st2 acc1 accV1 ∧ BigInt.Denotes st2 cur2 curV2 ∧
               accV1 * curV2 ^ (e >>> 1#64).toNat = base ^ exp.toNat ∧
               (BiPool.At pool st2 ⋆ R) m2)
             (fun _ cur2 m2 ⟨st2, curV2, hStep2, hAcc2D, hCur2D, hInv2, hm2⟩ => by
-              wp_unfold
+              fsteps_straight
               exact hBack acc1 cur2 (e >>> 1#64) m2 hHalfLt
                 ⟨st2, accV1, curV2, hStep2, hAcc2D, hCur2D, hInv2, hm2⟩)
             (fun J2 hJ2 => by
-              wp_unfold; fbranch hHalfPos hHalfZ
+              fsteps_straight; fbranch hHalfPos hHalfZ
               · refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
                 refine ⟨st1, curV, curV, R, hStep1.1, hCur1D, hCur1D, hm1,
                   fun res st2 m2 hst2 hExt2 hRes hm2 => ?_⟩
-                wp_unfold; fbranch hOom hOk
+                fsteps_straight; fbranch hOom hOk
                 · exact hQ 0#64 st2 m2 (CaPoolStep.trans hStep1 ⟨hst2, hExt2⟩) (Or.inl rfl) hm2
                 · rcases hRes with h0 | hResD
                   · exact absurd h0 hOk
@@ -604,7 +613,7 @@ theorem ca_bi_pow_u64_wp (Γ : Env)
                   rw [he1, Int.pow_one] at hInv; exact hInv
                 exact hJ2 cur m1 ⟨st1, curV, hStep1, hAcc1D, hCur1D, hAlg, hm1⟩))
         (fun J1 hJ1 => by
-          wp_unfold; fbranch hOdd hEven
+          fsteps_straight; fbranch hOdd hEven
           · have hm1 : e.toNat % 2 = 1 := by
               have hne : (e &&& 1#64).toNat ≠ 0 := fun h0 =>
                 hOdd (BitVec.eq_of_toNat_eq h0)
@@ -612,7 +621,7 @@ theorem ca_bi_pow_u64_wp (Γ : Env)
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨stL, accV, curV, R, hStepL.1, hAccD, hCurD, hml,
               fun res st1 m1 hst1 hExt1 hRes hm1' => ?_⟩
-            wp_unfold; fbranch hOom hOk
+            fsteps_straight; fbranch hOom hOk
             · exact hQ 0#64 st1 m1 (CaPoolStep.trans hStepL ⟨hst1, hExt1⟩) (Or.inl rfl) hm1'
             · rcases hRes with h0 | hResD
               · exact absurd h0 hOk
@@ -626,9 +635,9 @@ theorem ca_bi_pow_u64_wp (Γ : Env)
         have h0 : (0 : BitVec 64).toNat = 0 := rfl; omega
       rw [he0, Int.pow_zero, Int.mul_one] at hInv
       rw [hInv] at hAccD
-      wp_unfold
+      fsteps_straight
       exact hQ acc stL ml hStepL (Or.inr hAccD) hml
-  · wp_unfold
+  · fsteps_straight
     exact hJ 3#64 baseH exp m ⟨st, 1, base, CaPoolStep.refl hst,
       BigInt.Denotes.one st, hBaseD, Int.one_mul _, hm⟩
 
@@ -643,16 +652,16 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
     ⟨st, P, sSrc, sDst, R, hst, hNv24, hSrcPos, hDstPos, hDegLe, hSrcD, hDstD, hm, hQ⟩
   obtain ⟨mP, mRest, hEqP, hdP,
     ⟨cPtr, ePtr, hs0, cTail, eTail, hCan, hU32, hHsLen, hAl56, hETLen, hDen0, hPCells⟩, hRest⟩ :=
-    sep_iff.mp (by framecalc using hm : (FmpzMpolyAt st pPtr P ⋆ (BiPool.At pool st ⋆ R)) m)
+    sep_iff.mp (fperm% hm : (FmpzMpolyAt st pPtr P ⋆ (BiPool.At pool st ⋆ R)) m)
   have hmU : (BiPool.At pool st ⋆ cell64 pPtr cPtr ⋆ cell64 (pPtr + 8#64) ePtr ⋆
       cell64 (pPtr + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆
       cell64 (pPtr + 24#64) (BitVec.ofNat 64 (hs0.length + cTail.length)) ⋆
       cell64 (pPtr + 32#64) (BitVec.ofNat 64 P.nvars) ⋆
       array64 cPtr (hs0 ++ cTail) ⋆
       array (t := i32) ePtr (mpolyEncodeExps P.terms ++ eTail) ⋆ R) m := by
-    have h0 := sep_iff.mpr ⟨mP, mRest, hEqP, hdP, hPCells, hRest⟩; framecalc using h0
+    have h0 := sep_iff.mpr ⟨mP, mRest, hEqP, hdP, hPCells, hRest⟩; fperm h0
   have hLen62 : (mpolyEncodeExps P.terms ++ eTail).length ≤ 2 ^ 62 :=
-    array32_length_le_rs (m := m) (by framecalc using hmU)
+    array32_length_le_rs (m := m) (fperm% hmU)
   have hEncLen := mpolyEncodeExps_length_rs (nv := P.nvars) (fun t ht => (hCan.1 t ht).2)
   have hNvNat : (BitVec.ofNat 64 P.nvars).toNat = P.nvars := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -676,19 +685,18 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
         cell64 (pPtr + 32#64) (BitVec.ofNat 64 P.nvars) ⋆
         array64 cPtr (hs' ++ cTail) ⋆
         array (t := i32) ePtr (mpolyEncodeExps P.terms ++ eTail)) ⋆
-        (BiPool.At pool st' ⋆ R)) m' := by framecalc using hm'
+        (BiPool.At pool st' ⋆ R)) m' := fperm% hm'
     obtain ⟨ma, mb, hEq, hd, ha, hb⟩ := sep_iff.mp hsp
     have hSl : FmpzMpolySlot pPtr ma :=
       ⟨hs0.length + cTail.length, cPtr, ePtr, BitVec.ofNat 64 P.nvars, P.terms.length,
        hs' ++ cTail, mpolyEncodeExps P.terms ++ eTail,
        by simp [hhs'], by simp [hhs', hHsLen], hAl56,
        by rw [List.length_append, hEncLen, hETLen, hNvNat, hHsLen, Nat.add_mul], ha⟩
-    have h1 := sep_iff.mpr ⟨ma, mb, hEq, hd, hSl, hb⟩; framecalc using h1
+    have h1 := sep_iff.mpr ⟨ma, mb, hEq, hd, hSl, hb⟩; fperm h1
   have hldNv0 : loadVal m i64 (pPtr + 32#64) = some (BitVec.ofNat 64 P.nvars) :=
-    loadVal_cell64 (by framecalc using hmU)
+    loadVal_cell64 (fperm% hmU)
   dsimp only [Func.wp, ca_mpoly_homog_scale, ca_mpoly_homog_scale_body]
-  wp_unfold
-  refine ⟨BitVec.ofNat 64 P.nvars, hldNv0, ?_⟩
+  fsteps_straight; refine wp_ld hldNv0 ?_; fsteps_straight
   fwhile_vars (μ := fun iv => P.terms.length - iv.toNat)
     (inv := fun iv ml =>
       ∃ (hiLe : iv.toNat ≤ P.terms.length) (stL : PoolState) (hsL : List (BitVec 64))
@@ -705,8 +713,7 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
           array64 cPtr (hsL ++ cTail) ⋆
           array (t := i32) ePtr (mpolyEncodeExps P.terms ++ eTail) ⋆ R) ml)
   · rintro ⟨hiLe, stL, hsL, hhsL, hStepL, hDoneD, hTodoD, hml⟩
-    wp_unfold
-    refine ⟨BitVec.ofNat 64 P.terms.length, loadVal_cell64 (by framecalc using hml), ?_⟩
+    fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hml)) ?_; fsteps_straight
     fbranch hiLt hiGe
     · rw [hLenNat] at hiLt
       have hi1 : (iv + 1#64).toNat = iv.toNat + 1 := by
@@ -725,11 +732,11 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
             rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
               Nat.mod_eq_of_lt (by omega)]
           have hldE : loadVal mv i64 (pPtr + 8#64) = some ePtr :=
-            loadVal_cell64 (by framecalc using hml)
+            loadVal_cell64 (fperm% hml)
           have hldExp := loadVal_mpoly_exp_rs (m := mv) hCan hNv24 hLen62
-            (by framecalc using hml) hiLt hvLt
-          wp_unfold
-          refine ⟨ePtr, hldE, BitVec.ofNat 32 _, hldExp, ?_⟩
+            (fperm% hml) hiLt hvLt
+          fsteps_straight; refine wp_ld hldE ?_; fsteps_straight
+          refine wp_ld hldExp ?_; fsteps_straight
           refine hBack _ (vv + 1#64) mv (by rw [hv1]; omega) ⟨rfl, by rw [hv1]; omega, ?_⟩
           rw [hv1]
           exact ca_mpoly_exp_step_rs hCan hU32 hNv24 hiLt hvLt hdEq
@@ -737,52 +744,55 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
           have hdEqFull : d.toNat = mpolyTermDeg (P.terms[iv.toNat]'hiLt) := by
             rw [hdEq, show vv.toNat = (P.terms[iv.toNat]'hiLt).exp.length by omega,
                 List.take_length]; rfl
-          wp_unfold; fbranch hGt hLe
+          fsteps_straight; fbranch hGt hLe
           · exfalso
             have hdeg := hDegLe (P.terms[iv.toNat]'hiLt) (List.getElem_mem hiLt)
             omega
           · refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
-            refine ⟨stL, sSrc, _, hStepL.1, BigInt.Denotes.mono hStepL.2 hSrcD,
-              by framecalc using hml, fun p1 st1 m1 hStep1 hP1 hm1 => ?_⟩
-            wp_unfold; fbranch hOom1 hOk1
-            · exact (hQ 0#64 st1 m1 (Or.inl rfl) (CaPoolStep.trans hStepL hStep1)).2 rfl
-                (hToSlot st1 hsL m1 hhsL (by framecalc using hm1))
+            refine ⟨stL, sSrc, _, hStepL.1, BigInt.Denotes.mono hStepL.2 hSrcD, fperm% hml,
+              fun p1 st1 m1 hStep1 hP1 hm1 => ?_⟩
+            fsteps_straight; fbranch hOom1 hOk1
+            · fsteps_straight
+              exact (hQ 0#64 st1 m1 (Or.inl rfl) (CaPoolStep.trans hStepL hStep1)).2 rfl
+                (hToSlot st1 hsL m1 hhsL (fperm% hm1))
             · rcases hP1 with h0 | hP1D
               · exact absurd h0 hOk1
               · have hStep01 := CaPoolStep.trans hStepL hStep1
                 have hSubNat : (maxDeg - d).toNat = maxDeg.toNat - mpolyTermDeg
                     (P.terms[iv.toNat]'hiLt) := by
                   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hLe), hdEqFull]
-                refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
-                refine ⟨st1, sDst, _, hStep01.1, BigInt.Denotes.mono hStep01.2 hDstD,
-                  by framecalc using hm1, fun p2 st2 m2 hStep2 hP2 hm2 => ?_⟩
-                wp_unfold; fbranch hOom2 hOk2
-                · exact (hQ 0#64 st2 m2 (Or.inl rfl) (CaPoolStep.trans hStep01 hStep2)).2 rfl
-                    (hToSlot st2 hsL m2 hhsL (by framecalc using hm2))
+                fsteps_straight; refine wp_call_spec hPow ?_; dsimp only [vals, Arg.val]
+                refine ⟨st1, sDst, _, hStep01.1, BigInt.Denotes.mono hStep01.2 hDstD, fperm% hm1,
+                  fun p2 st2 m2 hStep2 hP2 hm2 => ?_⟩
+                fsteps_straight; fbranch hOom2 hOk2
+                · fsteps_straight
+                  exact (hQ 0#64 st2 m2 (Or.inl rfl) (CaPoolStep.trans hStep01 hStep2)).2 rfl
+                    (hToSlot st2 hsL m2 hhsL (fperm% hm2))
                 · rcases hP2 with h0 | hP2D
                   · exact absurd h0 hOk2
                   · have hStep02 := CaPoolStep.trans hStep01 hStep2
-                    refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
+                    fsteps_straight; refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
                     refine ⟨st2, sSrc ^ d.toNat, sDst ^ (maxDeg - d).toNat, _, hStep02.1,
-                      BigInt.Denotes.mono hStep2.2 hP1D, hP2D, by framecalc using hm2,
+                      BigInt.Denotes.mono hStep2.2 hP1D, hP2D, fperm% hm2,
                       fun fac st3 m3 hst3 hExt3 hFac hm3 => ?_⟩
                     have hStep03 := CaPoolStep.trans hStep02 ⟨hst3, hExt3⟩
-                    wp_unfold; fbranch hOom3 hOk3
-                    · exact (hQ 0#64 st3 m3 (Or.inl rfl) hStep03).2 rfl
-                        (hToSlot st3 hsL m3 hhsL (by framecalc using hm3))
+                    fsteps_straight; fbranch hOom3 hOk3
+                    · fsteps_straight
+                      exact (hQ 0#64 st3 m3 (Or.inl rfl) hStep03).2 rfl
+                        (hToSlot st3 hsL m3 hhsL (fperm% hm3))
                     · rcases hFac with h0 | hFacD
                       · exact absurd h0 hOk3
                       · have hldCi : loadVal m3 i64 (cPtr + iv * 8#64) =
                             some (hsL[iv.toNat]'(by omega)) := by
                           have hlt : iv.toNat < (hsL ++ cTail).length := by simp [hhsL]; omega
                           have hld := loadVal_array64 hlt
-                            (by framecalc using hm3 : (array64 cPtr (hsL ++ cTail) ⋆ _) m3)
+                            (fperm% hm3 : (array64 cPtr (hsL ++ cTail) ⋆ _) m3)
                           rw [List.getElem_append_left (by omega)] at hld
                           have hAddr : cPtr + iv * 8#64 = cPtr + BitVec.ofNat 64 (8 * iv.toNat) :=
                             by rw [← bv64_mul_nat_ofNat 8 iv.toNat, bv64_ofNat_toNat_eq]
                           rw [hAddr]; exact hld
-                        refine ⟨cPtr, loadVal_cell64 (by framecalc using hm3),
-                          hsL[iv.toNat]'(by omega), hldCi, ?_⟩
+                        fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hm3)) ?_
+                        fsteps_straight; refine wp_ld hldCi ?_; fsteps_straight
                         have hCiD : BigInt.Denotes st3 (hsL[iv.toNat]'(by omega))
                             (P.terms[iv.toNat]'hiLt).coeff :=
                           BigInt.Denotes.mono (PoolState.Extends.trans hStep1.2
@@ -791,16 +801,17 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
                         refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
                         refine ⟨st3, (P.terms[iv.toNat]'hiLt).coeff,
                           sSrc ^ d.toNat * sDst ^ (maxDeg - d).toNat, _, hst3, hCiD, hFacD,
-                          by framecalc using hm3, fun nc st4 m4 hst4 hExt4 hNc hm4 => ?_⟩
+                          fperm% hm3, fun nc st4 m4 hst4 hExt4 hNc hm4 => ?_⟩
                         have hStep04 := CaPoolStep.trans hStep03 ⟨hst4, hExt4⟩
-                        wp_unfold; fbranch hOom4 hOk4
-                        · exact (hQ 0#64 st4 m4 (Or.inl rfl) hStep04).2 rfl
-                            (hToSlot st4 hsL m4 hhsL (by framecalc using hm4))
+                        fsteps_straight; fbranch hOom4 hOk4
+                        · fsteps_straight
+                          exact (hQ 0#64 st4 m4 (Or.inl rfl) hStep04).2 rfl
+                            (hToSlot st4 hsL m4 hhsL (fperm% hm4))
                         · rcases hNc with h0 | hNcD
                           · exact absurd h0 hOk4
                           · obtain ⟨okC, hStC⟩ := store_array64 nc (i := iv.toNat)
                               (by simp [hhsL]; omega)
-                              (by framecalc using hm4 : (array64 cPtr (hsL ++ cTail) ⋆ _) m4)
+                              (fperm% hm4 : (array64 cPtr (hsL ++ cTail) ⋆ _) m4)
                             have hAddr : cPtr + iv * (8 : BitVec 64) =
                                 cPtr + BitVec.ofNat 64 (8 * iv.toNat) := by
                               rw [show (8 : BitVec 64) = 8#64 from rfl,
@@ -810,16 +821,16 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
                               List.set_append_left (s := hsL) (t := cTail) (i := iv.toNat)
                                 (x := nc) (by omega)
                             rw [hSetApp] at hStC
-                            refine ⟨cPtr, loadVal_cell64 (by framecalc using hm4),
-                              by rw [hAddr]; exact okC, ?_⟩
+                            fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hm4)) ?_
+                            fsteps_straight; refine wp_st (by rw [hAddr]; exact okC) ?_
+                            fsteps_straight
                             rw [hAddr]
                             have hExtL4 : stL.Extends st4 := PoolState.Extends.trans hStep1.2
                               (PoolState.Extends.trans hStep2.2
                                 (PoolState.Extends.trans hExt3 hExt4))
                             refine hBackOuter (iv + 1#64) _ (by rw [hi1]; omega)
                               ⟨by rw [hi1]; omega, st4, hsL.set iv.toNat nc, by simp [hhsL],
-                               hStep04, fun k hk => ?_, fun k hk hge => ?_,
-                               by framecalc using hStC⟩
+                               hStep04, fun k hk => ?_, fun k hk hge => ?_, fperm% hStC⟩
                             · by_cases hki : k = iv.toNat
                               · subst hki
                                 rw [List.getElem_set_self (by simp [hhsL]; omega)]
@@ -836,7 +847,7 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
                             · rw [List.getElem_set_ne (by rw [hi1] at hge; omega)]
                               exact BigInt.Denotes.mono hExtL4
                                 (hTodoD k hk (by rw [hi1] at hge; omega))
-      · wp_unfold; exact hJ 0#64 0#64 ml ⟨rfl, Nat.zero_le _, rfl⟩
+      · fsteps_straight; exact hJ 0#64 0#64 ml ⟨rfl, Nat.zero_le _, rfl⟩
     · rw [hLenNat] at hiGe
       have hiEq : iv.toNat = P.terms.length := by omega
       have hDenFin : BigIntListDenotes stL hsL (scaled.terms.map fun t => t.coeff) := by
@@ -854,7 +865,7 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
           (BiPool.At pool stL ⋆ R)) ml := by
         rw [hScaledLen, hhsL, ← hHsLen, mpolyEncodeExps_homogScale]
         dsimp only [scaled, mpolyHomogScale]
-        framecalc using hml
+        fperm! hml
       obtain ⟨ma, mb, hEq, hd, ha, hb⟩ := sep_iff.mp hsp
       have hAtFin : FmpzMpolyAt stL pPtr scaled ma :=
         ⟨cPtr, ePtr, hsL, cTail, eTail,
@@ -863,8 +874,8 @@ theorem ca_mpoly_homog_scale_wp (Γ : Env)
          by rw [hhsL, hScaledLen], by rw [hhsL, ← hHsLen]; exact hAl56,
          hETLen, hDenFin, ha⟩
       have hmFin := sep_iff.mpr ⟨ma, mb, hEq, hd, hAtFin, hb⟩
-      exact (hQ 1#64 stL ml (Or.inr rfl) hStepL).1 rfl (by framecalc using hmFin)
-  · wp_unfold
+      exact (hQ 1#64 stL ml (Or.inr rfl) hStepL).1 rfl (fperm% hmFin)
+  · fsteps_straight
     refine hJ 0#64 m ⟨Nat.zero_le _, st, hs0, hHsLen, CaPoolStep.refl hst,
       fun _ hk => absurd hk (Nat.not_lt_zero _), fun k hk _ => ?_, hmU⟩
     have h := (bigIntListDenotes_getElem_rs hDen0 (by simp; exact hk)).2
@@ -886,12 +897,12 @@ private theorem fmpzMpolyAt_unpack_scan {st : PoolState} {pPtr : BitVec 64} {P :
     sep_iff.mp hm
   have hmU := sep_iff.mpr ⟨mP, mRest, hEqP, hdP, hPCells, hRest⟩
   have hLen62 : (mpolyEncodeExps P.terms ++ eTail).length ≤ 2 ^ 62 :=
-    array32_length_le_rs (m := m) (by framecalc using hmU)
+    array32_length_le_rs (m := m) (fperm% hmU)
   exact ⟨ePtr, eTail, hCan, hU32, by omega, hLen62,
-    loadVal_cell64 (by framecalc using hmU),
-    loadVal_cell64 (by framecalc using hmU),
-    loadVal_cell64 (by framecalc using hmU),
-    _, by framecalc using hmU⟩
+    loadVal_cell64 (fperm% hmU),
+    loadVal_cell64 (fperm% hmU),
+    loadVal_cell64 (fperm% hmU),
+    _, fperm% hmU⟩
 
 theorem ca_mpoly_q_rescale_wp (Γ : Env)
     (hCmp : Γ.Has "bi_cmp" biCmpSpec)
@@ -904,8 +915,8 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
   dsimp only [Func.wp, ca_mpoly_q_rescale, ca_mpoly_q_rescale_body]
   refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
   refine ⟨st, sSrc, sDst, FmpzMpolyAt st qPtr num ⋆ FmpzMpolyAt st (qPtr + 40#64) den ⋆ R,
-    hst, hSrcD, hDstD, by framecalc using hm, ?_⟩
-  wp_unfold; fbranch hEqSc hNeSc
+    hst, hSrcD, hDstD, fperm% hm, ?_⟩
+  fsteps_straight; fbranch hEqSc hNeSc
   · have hScEq : sSrc = sDst := (cmpInt64_eq_zero_iff_rs sSrc sDst).mp hEqSc
     subst hScEq
     exact (hQ 1#64 st num den 0 m (Or.inr rfl) (CaPoolStep.refl hst)).1 rfl rfl hDenNv hDenNe
@@ -914,22 +925,22 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
         exact ⟨(one_cMul_pair _).symm, (one_cMul_pair _).symm⟩)
       hm
   · obtain ⟨ePtrN, eTailN, hCanN, hU32N, hNLen56, hNLen62, hldEN, hldLN, hldNv, _, hArrN⟩ :=
-      fmpzMpolyAt_unpack_scan (by framecalc using hm : (FmpzMpolyAt st qPtr num ⋆ _) m)
+      fmpzMpolyAt_unpack_scan (fperm% hm : (FmpzMpolyAt st qPtr num ⋆ _) m)
     obtain ⟨ePtrD, eTailD, hCanD, hU32D, hDLen56, hDLen62, hldED, hldLD, _, _, hArrD⟩ :=
-      fmpzMpolyAt_unpack_scan (by framecalc using hm : (FmpzMpolyAt st (qPtr + 40#64) den ⋆ _) m)
+      fmpzMpolyAt_unpack_scan (fperm% hm : (FmpzMpolyAt st (qPtr + 40#64) den ⋆ _) m)
     have hNvNat : (BitVec.ofNat 64 num.nvars).toNat = num.nvars := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hNLenNat : (BitVec.ofNat 64 num.terms.length).toNat = num.terms.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hDLenNat : (BitVec.ofNat 64 den.terms.length).toNat = den.terms.length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    refine ⟨BitVec.ofNat 64 num.nvars, hldNv, ?_⟩
+    fsteps_straight; refine wp_ld hldNv ?_; fsteps_straight
     fwhile_vars (μ := fun _ iv => num.terms.length - iv.toNat)
       (inv := fun md iv ml => ml = m ∧
         ∃ (hiLe : iv.toNat ≤ num.terms.length),
           ∀ (k : Nat) (hk : k < iv.toNat), mpolyTermDeg (num.terms[k]'(by omega)) ≤ md.toNat)
     · rintro ⟨rfl, hiLe, hPrevN⟩
-      wp_unfold; refine ⟨BitVec.ofNat 64 num.terms.length, hldLN, ?_⟩
+      fsteps_straight; refine wp_ld hldLN ?_; fsteps_straight
       fbranch hiLt hiGe
       · rw [hNLenNat] at hiLt
         have hi1 : (iv + 1#64).toNat = iv.toNat + 1 := by
@@ -948,7 +959,8 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
               rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                 Nat.mod_eq_of_lt (by omega)]
             have hldExp := loadVal_mpoly_exp_rs hCanN hNv24 hNLen62 hArrN hiLt hvLt
-            wp_unfold; refine ⟨ePtrN, hldEN, BitVec.ofNat 32 _, hldExp, ?_⟩
+            fsteps_straight; refine wp_ld hldEN ?_; fsteps_straight
+            refine wp_ld hldExp ?_; fsteps_straight
             refine hBack _ (vv + 1#64) mv (by rw [hv1]; omega) ⟨rfl, by rw [hv1]; omega, ?_⟩
             rw [hv1]; exact ca_mpoly_exp_step_rs hCanN hU32N hNv24 hiLt hvLt hdEq
           · rw [hNvNat] at hvGe
@@ -958,17 +970,17 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
             refine wp_join_state1 (t := i64) (α := BitVec 64) id
               (fun md' m1 => m1 = mv ∧ md.toNat ≤ md'.toNat ∧ d.toNat ≤ md'.toNat)
               (fun _ md' m1 ⟨hm1Eq, h1, h2⟩ => by
-                subst hm1Eq; wp_unfold
+                subst hm1Eq; fsteps_straight
                 refine hBackN md' (iv + 1#64) m1 (by rw [hi1]; omega)
                   ⟨rfl, by rw [hi1]; omega, fun k hk => ?_⟩
                 by_cases hki : k = iv.toNat
                 · subst hki; omega
                 · have := hPrevN k (by rw [hi1] at hk; omega); omega)
               (fun Jm hJm => by
-                wp_unfold; fbranch hGt hLe
+                fsteps_straight; fbranch hGt hLe
                 · exact hJm d mv ⟨rfl, by omega, Nat.le_refl _⟩
                 · exact hJm md mv ⟨rfl, Nat.le_refl _, by omega⟩)
-        · wp_unfold; exact hJ 0#64 0#64 ml ⟨rfl, Nat.zero_le _, rfl⟩
+        · fsteps_straight; exact hJ 0#64 0#64 ml ⟨rfl, Nat.zero_le _, rfl⟩
       · rw [hNLenNat] at hiGe
         have hNumDeg : ∀ t ∈ num.terms, mpolyTermDeg t ≤ md.toNat := fun t ht => by
           obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem ht
@@ -978,10 +990,11 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
             ∃ (hjLe : jv.toNat ≤ den.terms.length),
               ∀ (k : Nat) (hk : k < jv.toNat), mpolyTermDeg (den.terms[k]'(by omega)) ≤ md2.toNat)
         · rintro ⟨rfl, hMdGe, hjLe, hPrevD⟩
-          wp_unfold
-          refine ⟨BitVec.ofNat 64 den.terms.length, by
+          fsteps_straight
+          refine wp_ld (by
             rw [show qPtr + 40#64 + 16#64 = qPtr + 56#64 by rw [BitVec.add_assoc]; rfl] at hldLD
-            exact hldLD, ?_⟩
+            exact hldLD) ?_
+          fsteps_straight
           fbranch hjLt hjGe
           · rw [hDLenNat] at hjLt
             have hj1 : (jv + 1#64).toNat = jv.toNat + 1 := by
@@ -1006,11 +1019,12 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
                       some (BitVec.ofNat 32
                         ((den.terms[jv.toNat]'hjLt).exp[vv.toNat]'(by omega))) := by
                   rw [← hDenNv]; exact hldExp
-                wp_unfold
-                refine ⟨ePtrD, by
+                fsteps_straight
+                refine wp_ld (by
                   rw [show qPtr + 40#64 + 8#64 = qPtr + 48#64 by
                     rw [BitVec.add_assoc]; rfl] at hldED
-                  exact hldED, BitVec.ofNat 32 _, hldExp', ?_⟩
+                  exact hldED) ?_
+                fsteps_straight; refine wp_ld hldExp' ?_; fsteps_straight
                 have hStepD := ca_mpoly_exp_step_rs (iv := jv) (vv := vv) (d := d)
                   hCanD hU32D (by omega) hjLt (by omega) hdEq
                 refine hBack _ (vv + 1#64) mv (by rw [hv1]; omega) ⟨rfl, by rw [hv1]; omega, ?_⟩
@@ -1022,17 +1036,17 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
                 refine wp_join_state1 (t := i64) (α := BitVec 64) id
                   (fun md' m1 => m1 = mv ∧ md2.toNat ≤ md'.toNat ∧ d.toNat ≤ md'.toNat)
                   (fun _ md' m1 ⟨hm1Eq, h1, h2⟩ => by
-                    subst hm1Eq; wp_unfold
+                    subst hm1Eq; fsteps_straight
                     refine hBackD md' (jv + 1#64) m1 (by rw [hj1]; omega)
                       ⟨rfl, by omega, by rw [hj1]; omega, fun k hk => ?_⟩
                     by_cases hkj : k = jv.toNat
                     · subst hkj; omega
                     · have := hPrevD k (by rw [hj1] at hk; omega); omega)
                   (fun Jm hJm => by
-                    wp_unfold; fbranch hGt hLe
+                    fsteps_straight; fbranch hGt hLe
                     · exact hJm d mv ⟨rfl, by omega, Nat.le_refl _⟩
                     · exact hJm md2 mv ⟨rfl, Nat.le_refl _, by omega⟩)
-            · wp_unfold; exact hJ 0#64 0#64 mj ⟨rfl, Nat.zero_le _, rfl⟩
+            · fsteps_straight; exact hJ 0#64 0#64 mj ⟨rfl, Nat.zero_le _, rfl⟩
           · rw [hDLenNat] at hjGe
             have hNumDeg2 : ∀ t ∈ num.terms, mpolyTermDeg t ≤ md2.toNat := fun t ht =>
               Nat.le_trans (hNumDeg t ht) hMdGe
@@ -1041,26 +1055,26 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
               exact hPrevD k (by omega)
             refine wp_call_spec hScale ?_; dsimp only [vals, Arg.val]
             refine ⟨st, num, sSrc, sDst, FmpzMpolyAt st (qPtr + 40#64) den ⋆ R,
-              hst, hNv24, hSrcPos, hDstPos, hNumDeg2, hSrcD, hDstD, by framecalc using hm,
+              hst, hNv24, hSrcPos, hDstPos, hNumDeg2, hSrcD, hDstD, fperm% hm,
               fun rc1 st1 m1 _ hStep1 => ⟨fun _ hm1 => ?_, fun _ hm1 => ?_⟩⟩
-            · wp_unfold; fbranch hBad0 _hNz; · exact absurd hBad0 (by decide)
+            · fsteps_straight; fbranch hBad0 _hNz; · exact absurd hBad0 (by decide)
               have hDen1 := sep_mono (P := FmpzMpolyAt st (qPtr + 40#64) den)
                 (P' := FmpzMpolyAt st1 (qPtr + 40#64) den)
                 (fun _ h => FmpzMpolyAt.mono hStep1.2 h)
-                (by framecalc using hm1 : (FmpzMpolyAt st (qPtr + 40#64) den ⋆ _) m1)
+                (fperm% hm1 : (FmpzMpolyAt st (qPtr + 40#64) den ⋆ _) m1)
               refine wp_call_spec hScale ?_; dsimp only [vals, Arg.val]
               refine ⟨st1, den, sSrc, sDst,
                 FmpzMpolyAt st1 qPtr (mpolyHomogScale num sSrc sDst md2.toNat) ⋆ R,
                 hStep1.1, by omega, hSrcPos, hDstPos, hDenDeg2,
                 BigInt.Denotes.mono hStep1.2 hSrcD, BigInt.Denotes.mono hStep1.2 hDstD,
-                by framecalc using hDen1,
+                fperm% hDen1,
                 fun rc2 st2 m2 _ hStep2 => ⟨fun _ hm2 => ?_, fun _ hm2 => ?_⟩⟩
               · have hStep12 := CaPoolStep.trans hStep1 hStep2
                 have hNum2 := sep_mono
                   (P := FmpzMpolyAt st1 qPtr (mpolyHomogScale num sSrc sDst md2.toNat))
                   (P' := FmpzMpolyAt st2 qPtr (mpolyHomogScale num sSrc sDst md2.toNat))
                   (fun _ h => FmpzMpolyAt.mono hStep2.2 h)
-                  (by framecalc using hm2 : (FmpzMpolyAt st1 qPtr _ ⋆ _) m2)
+                  (fperm% hm2 : (FmpzMpolyAt st1 qPtr _ ⋆ _) m2)
                 have hDenNe' : (mpolyHomogScale den sSrc sDst md2.toNat).terms ≠ [] := by
                   simp [mpolyHomogScale, hDenNe]
                 exact (hQ 1#64 st2 (mpolyHomogScale num sSrc sDst md2.toNat)
@@ -1068,27 +1082,27 @@ theorem ca_mpoly_q_rescale_wp (Γ : Env)
                   rfl rfl hDenNv hDenNe'
                   (fun α => ⟨evalMpolyC_mpolyHomogScale num sSrc sDst md2.toNat hNumDeg2 α,
                              evalMpolyC_mpolyHomogScale den sSrc sDst md2.toNat hDenDeg2 α⟩)
-                  (by framecalc using hNum2)
+                  (fperm% hNum2)
               · have hStep12 := CaPoolStep.trans hStep1 hStep2
                 have hNumSl := sep_mono
                   (P := FmpzMpolyAt st1 qPtr (mpolyHomogScale num sSrc sDst md2.toNat))
                   (P' := FmpzMpolySlot qPtr)
                   (fun _ h => fmpzMpolyAt_to_slot_rs (by simp [mpolyHomogScale]; omega) h)
-                  (by framecalc using hm2 : (FmpzMpolyAt st1 qPtr _ ⋆ _) m2)
+                  (fperm% hm2 : (FmpzMpolyAt st1 qPtr _ ⋆ _) m2)
                 exact (hQ 0#64 st2 num den 0 m2 (Or.inl rfl) hStep12).2 rfl
-                  (by framecalc using hNumSl)
-            · wp_unfold; fbranch _h0 hBad0
+                  (fperm% hNumSl)
+            · fsteps_straight; fbranch _h0 hBad0
               · have hDenSl := sep_mono (P := FmpzMpolyAt st (qPtr + 40#64) den)
                   (P' := FmpzMpolySlot (qPtr + 40#64))
                   (fun _ h => fmpzMpolyAt_to_slot_rs (by omega) h)
-                  (by framecalc using hm1 : (FmpzMpolyAt st (qPtr + 40#64) den ⋆ _) m1)
+                  (fperm% hm1 : (FmpzMpolyAt st (qPtr + 40#64) den ⋆ _) m1)
                 exact (hQ 0#64 st1 num den 0 m1 (Or.inl rfl) hStep1).2 rfl
-                  (by framecalc using hDenSl)
+                  (fperm% hDenSl)
               · exact absurd rfl hBad0
-        · wp_unfold
+        · fsteps_straight
           exact hJ md 0#64 ml ⟨rfl, Nat.le_refl _, Nat.zero_le _,
             fun _ h => absurd h (Nat.not_lt_zero _)⟩
-    · wp_unfold
+    · fsteps_straight
       exact hJ 0#64 0#64 m ⟨rfl, Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩
 
 #assert_std3 ca_mpoly_q_rescale_wp

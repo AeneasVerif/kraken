@@ -282,7 +282,7 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
         array (t := i32) (work + 65536#64) offsWs ⋆ array (t := i32) (work + 196608#64) poolL ⋆
         array (t := i32) (work + 262144#64) mrkL ⋆ array (t := i32) (work + 327680#64) tqL ⋆
         array (t := i32) (work + 393216#64) tmpL ⋆ R,
-      by framecalc using hml, by rw [hcOffNat]; exact hcLtCs,
+      by fperm hml, by rw [hcOffNat]; exact hcLtCs,
       by rw [hcOffNat]; exact hcPlus, by rw [hcOffNat]; exact hcBnd,
       by rw [hlL.2.2.1]; wnf_omega, by have := hctx.hcs16384; wnf_omega,
       by rw [hlL.2.2.1]; decide, ?_⟩)
@@ -316,7 +316,8 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
               array (t := i32) (work + 65536#64) offsWs ⋆
               array (t := i32) (work + 196608#64) poolL ⋆
               array (t := i32) (work + 262144#64) mrkL ⋆
-              array (t := i32) (work + 327680#64) tqL ⋆ R)) ml := by framecalc using hml
+              array (t := i32) (work + 327680#64) tqL ⋆ R)) ml :=
+          by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hml
         clear hml
         sym =>
           fsteps_nogrp
@@ -344,7 +345,7 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
                     array (t := i32) (work + 196608#64) poolL ⋆
                     array (t := i32) (work + 262144#64) mrkL ⋆
                     array (t := i32) (work + 327680#64) tqL ⋆ R,
-                  by framecalc using hmBcp1, hlL.1,
+                  by fperm hmBcp1, hlL.1,
                   by rw [htmp1L16]; decide, by rw [htmp1L16]; decide, hdecL, hinvL,
                   by rw [show (1#64).toNat = 1 from rfl, htmp1Tk]
                      intro l hl; rcases List.mem_singleton.mp hl with rfl; exact hulLt,
@@ -357,7 +358,7 @@ private theorem vxg2_call_bcp_step_wp {Γ : Env}
                     ⟨hout1L, hlL.2.1, hvals1L16, hlL.2.2.2.1,
                       hlL.2.2.2.2.1, hlL.2.2.2.2.2.1, htmp1L16⟩,
                     hdec1, hinv1, hvals1Eq ▸ valsSound_set hvalsL huEnt, hpoolL, hmrkLZ,
-                    by unfold Vxg2WorkSlices WasmCnfWorkSlices; framecalc using hmBcp2⟩
+                    by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hmBcp2⟩
 
 private theorem vxg2_call_base_step_wp {Γ : Env}
     {cnf cert cwords work cpos nXors : BitVec 64}
@@ -433,7 +434,7 @@ private theorem vxg2_call_comb_step_wp {Γ : Env}
   have := hctx.hcert32
   refine wp_call_of_spec _ _ (hctx.hComb (cert, cpos, work, nXors, nvBv, ()) ml _ X
     ⟨certs, outL, offsWs, valsL, poolL, mrkL, tqL, tmpL, F0, Facc, array (t := i32) cnf cs ⋆ R,
-      by framecalc using hml, hlL, by rw [hnvBvNat]; exact hctx.hnv8192, hrem5, by wnf_omega,
+      by fperm hml, hlL, by rw [hnvBvNat]; exact hctx.hnv8192, hrem5, by wnf_omega,
       hcombFit,
       by rw [hnvBvNat]; exact hdecL, by rw [hnvBvNat]; exact hinvL,
       by rw [hnvBvNat]; exact hvalsL, by rw [hnvBvNat]; exact hpoolL,
@@ -442,8 +443,7 @@ private theorem vxg2_call_comb_step_wp {Γ : Env}
     ⟨Facc3, hdec3, hinv3⟩ hpool3 hunsat3 hmComb
   rw [hnvBvNat] at hmrk3Z hvals3 hdec3 hinv3 hpool3
   have hmCombF : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
-      Vxg2WorkSlices work out3 offsWs vals3 pool3 mrk3 tq3 tmp3 ⋆ R) mComb := by
-    framecalc using hmComb
+      Vxg2WorkSlices work out3 offsWs vals3 pool3 mrk3 tq3 tmp3 ⋆ R) mComb := by fperm hmComb
   refine wp_vxg2_st_dispatch hst012
     (hctx.hQ 1#64 out3 vals3 pool3 mrk3 tq3 tmp3 mComb hl3 (Or.inl rfl) hmCombF
       (fun h => absurd h (by decide)) (fun _ => ⟨Facc3, hdec3, vxg2StreamInv_equisat hinv3⟩))
@@ -483,7 +483,7 @@ private theorem vxg2_call_cert_step_wp {Γ : Env}
   have := hctx.hcert32
   refine wp_call_of_spec _ _ (hctx.hCert (cert, cpos, work, nXors, nvBv, ()) ml _ X
     ⟨certs, outL, offsWs, valsL, poolL, mrkL, tqL, tmpL, F0, Facc, array (t := i32) cnf cs ⋆ R,
-      by framecalc using hml, hlL, by rw [hnvBvNat]; exact hctx.hnv8192, hrem4, by wnf_omega,
+      by fperm hml, hlL, by rw [hnvBvNat]; exact hctx.hnv8192, hrem4, by wnf_omega,
       hcertFit,
       by rw [hnvBvNat]; exact hdecL, by rw [hnvBvNat]; exact hinvL,
       by rw [hnvBvNat]; exact hvalsL, by rw [hnvBvNat]; exact hpoolL,
@@ -492,8 +492,7 @@ private theorem vxg2_call_cert_step_wp {Γ : Env}
     ⟨Facc4, hdec4, hinv4⟩ hunsat4 hmCert
   rw [hnvBvNat] at hmrk4Z hvals4 hdec4 hinv4
   have hmCertF : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
-      Vxg2WorkSlices work out4 offsWs vals4 poolL mrk4 tq4 tmp4 ⋆ R) mCert := by
-    framecalc using hmCert
+      Vxg2WorkSlices work out4 offsWs vals4 poolL mrk4 tq4 tmp4 ⋆ R) mCert := by fperm hmCert
   exact wp_vxg2_st_dispatch hst012
     (hctx.hQ 1#64 out4 vals4 poolL mrk4 tq4 tmp4 mCert hl4 (Or.inl rfl) hmCertF
       (fun h => absurd h (by decide)) (fun _ => ⟨Facc4, hdec4, vxg2StreamInv_equisat hinv4⟩))
@@ -539,7 +538,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
           array (t := i32) (work + 131072#64) valsWs ⋆ array (t := i32) (work + 196608#64) poolWs ⋆
           array (t := i32) (work + 262144#64) mrkWs ⋆ array (t := i32) (work + 327680#64) tqWs ⋆
           array (t := i32) (work + 393216#64) tmpWs ⋆ R,
-          by unfold Vxg2WorkSlices WasmCnfWorkSlices at hm; framecalc using hm,
+          by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm,
           by rw [htotWBvNat, hlens.1]; have := hctx.hcs16384; wnf_omega,
           by rw [htotWBvNat]; exact htotCs,
           by rw [hlens.1]; decide, by have := hctx.hcs16384; wnf_omega, ?_⟩)
@@ -549,7 +548,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
       have hdec0 := cnf1Decoded_of_copy hctx.hdec hout0L16 hctx.hcs16384 htk0
       have hm0w : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
           Vxg2WorkSlices work out0 offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆ R) m0 := by
-        unfold Vxg2WorkSlices WasmCnfWorkSlices; framecalc using hm0
+        unfold Vxg2WorkSlices WasmCnfWorkSlices; fperm hm0
       have retInit1 : Q (1#64, ()) m0 :=
         hctx.hQ 1#64 out0 valsWs poolWs mrkWs tqWs tmpWs m0 ⟨hout0L16, hlens.2⟩ (Or.inl rfl)
           hm0w (fun h => absurd h (by decide)) (fun _ => ⟨F0, hdec0, Iff.rfl⟩)
@@ -569,7 +568,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
               array (t := i32) (work + 262144#64) mrkWs ⋆
               array (t := i32) (work + 327680#64) tqWs ⋆
               array (t := i32) (work + 393216#64) tmpWs ⋆ R,
-              by unfold Vxg2WorkSlices WasmCnfWorkSlices at hm0w; framecalc using hm0w,
+              by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hm0w,
               by rw [h2nvNat, hlens.2.2.1]; have := hctx.hnv8192; wnf_omega,
               by rw [hlens.2.2.1]; decide, ?_⟩)
           intro vals0 m1 hvals0L hvals0Z hm1; clear hm0w
@@ -580,7 +579,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
               array (t := i32) (work + 196608#64) poolWs ⋆
               array (t := i32) (work + 327680#64) tqWs ⋆
               array (t := i32) (work + 393216#64) tmpWs ⋆ R,
-              by framecalc using hm1,
+              by fperm hm1,
               by rw [hnvBvNat, hlens.2.2.2.2.1]; have := hctx.hnv8192; wnf_omega,
               by rw [hlens.2.2.2.2.1]; decide, ?_⟩)
           intro mrk0 m2 hmrk0L hmrk0Z hm2; clear hm1
@@ -590,7 +589,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
               hmrk0L.trans hlens.2.2.2.2.1, hlens.2.2.2.2.2⟩
           have hm2w : (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
               Vxg2WorkSlices work out0 offsWs vals0 poolWs mrk0 tqWs tmpWs ⋆ R) m2 := by
-            unfold Vxg2WorkSlices WasmCnfWorkSlices; framecalc using hm2
+            unfold Vxg2WorkSlices WasmCnfWorkSlices; fperm hm2
           clear hm2 hvals0L hmrk0L hout0L16
           refine wp_loop_inv (ts := [i64, i64, i64])
             (fun (nXors, _, s, ()) ml =>
@@ -696,7 +695,7 @@ public theorem vxg2_verify_and_apply_wp (Γ : Env)
                                 at hcLtCs hcPlus hcMem hcBnd ⊢
                               exact vxg2_call_bcp_step_wp hctx hlL hdecL hinvL hvalsL hpoolL
                                 hmrkLZ hret1Cur hulitCase hcLtCs hcPlus hcMem hcBnd
-                                (by unfold Vxg2WorkSlices WasmCnfWorkSlices; framecalc using hml)
+                                (by fperm [Vxg2WorkSlices, WasmCnfWorkSlices] hml)
                                 hJstep
                     · fstep; fsteps_nogrp
                       · ftactic =>

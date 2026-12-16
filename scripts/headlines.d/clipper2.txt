@@ -1,8 +1,8 @@
 # One per line: <module to import> <fully qualified constant>.
-# Verified Clipper2 2D Polygon Clipping, Triangulation, RectClip, Offset, Minkowski & Export
-# (7 Proof modules over 6 pure Ref modules; all <= std3, 0 sorry, 0 native_decide).
+# Verified Clipper2 2D Polygon Clipping, RectClip, Offset, Minkowski, Export & Triangulation
+# (8 Proof modules over 6 pure Ref modules; all <= std3, 0 sorry, 0 native_decide).
 
-# Core arithmetic, exact predicates, intersection rounding, shoelace area, bounds & scaling
+# Core arithmetic, bounded coord range, exact predicates, intersection rounding, shoelace area, bounds & scaling
 LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.multiplyUInt64_exact
 LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.productsAreEqualFallback_iff
 LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.crossProductSign64_exact
@@ -18,6 +18,11 @@ LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.a
 LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.area2Unrolled_eq_shoelace2
 LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.getBoundsPath_contains
 LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.scaleBoundsInRange_sound
+LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.inCoordRange_iff_validPoint
+LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.inCoordRange_diff_no_int64_overflow
+LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.cross2Arg_eq_cross3Arg_origin
+LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.dot2Arg_eq_dot3Arg_origin
+LeanQbe.T.Examples.Clipper2.Proofs.CoreMath LeanQbe.T.Examples.Clipper2.Proofs.scaleBoundsInRangeWithFallback_sound
 
 # Point-in-polygon exact equivalence to rational ray-casting
 LeanQbe.T.Examples.Clipper2.Proofs.CorePipMath LeanQbe.T.Examples.Clipper2.Proofs.issue1071_pointInPolygonQ_isInside
@@ -40,6 +45,21 @@ LeanQbe.T.Examples.Clipper2.Proofs.EngineMath LeanQbe.T.Examples.Clipper2.Proofs
 LeanQbe.T.Examples.Clipper2.Proofs.EngineMath LeanQbe.T.Examples.Clipper2.Proofs.checkSplitOwnerWF_sound
 LeanQbe.T.Examples.Clipper2.Proofs.EngineMath LeanQbe.T.Examples.Clipper2.Proofs.issue1084_cyclic_splits_terminates
 
+# PolyClipping #24, #25, #27, #28 & refined E2 CheckJoin rounded-crossing Hausdorff bound
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.bboxDisjoint_ring_zero_winding
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.ringBBoxDisjoint_zero_winding
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.bboxDisjoint_no_edge_enters_tri
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.dedupMinima_no_shared_vertex
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.dedupMinima_preserves_metadata
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.div3Floor_spec
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.crossCentroid3_eq_sum
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.centroid3_strictly_inside_triangle
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.issue27_halfUnit_fails_centroid3_succeeds
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.isValidAelOrder_zeroTurn_exactX_all_y
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.issue28_concrete_order
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.checkJoin_roundedCrossing_dist_bound
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSweepMath LeanQbe.T.Examples.Clipper2.Proofs.checkJoin_identical_edges_rounded_crossing_nonzero_dist
+
 # RectClip exact axis-aligned boundary intersection soundness and completeness
 LeanQbe.T.Examples.Clipper2.Proofs.RectClipMath LeanQbe.T.Examples.Clipper2.Proofs.getLocation_sound
 LeanQbe.T.Examples.Clipper2.Proofs.RectClipMath LeanQbe.T.Examples.Clipper2.Proofs.getSegmentIntersection_on_axis_edge
@@ -47,7 +67,7 @@ LeanQbe.T.Examples.Clipper2.Proofs.RectClipMath LeanQbe.T.Examples.Clipper2.Proo
 LeanQbe.T.Examples.Clipper2.Proofs.RectClipMath LeanQbe.T.Examples.Clipper2.Proofs.getRectIntersection_on_boundary
 LeanQbe.T.Examples.Clipper2.Proofs.RectClipMath LeanQbe.T.Examples.Clipper2.Proofs.issue1095_rectclip_exact_boundary
 
-# Constrained Delaunay Triangulation: T-junctions, edge Y-order, wedge visibility, flip Lyapunov, rollback
+# Constrained Delaunay Triangulation: T-junctions, edge Y-order, wedge visibility, flip Lyapunov, rollback, bit-widths
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.triSegsIntersect_shared_endpoints
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.triSegsIntersect_iff_exact
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.issue1069b_tjunction_detected
@@ -64,25 +84,41 @@ LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.rollbackPath_preserves_incidence
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.dot2_pos_iff_strictly_between
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.isHorzBetween_iff
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.compareEdgeYAtX_bitwidth_bound
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.compareEdgeYAtX_bitwidth_maxCoord
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.compareEdgeYAtX_bitwidth_int128
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.inCircleDet_bitwidth_bound
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.inCircleDet_bitwidth_maxCoord
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.inCircleDet_bitwidth_int128
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationMath LeanQbe.T.Examples.Clipper2.Proofs.inCircleDet_exceeds_double_small_coords
 
-# Polygon offsetting: miter equidistance, circumscribed round-arc bounds, concave strip, hole cleanup, ZCB
+# Polygon offsetting: miter equidistance, INSCRIBED round-arc bounds, valid-input hole cleanup & Bevel leak, ZCB
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.doMiterQ_equidistant_both_lines
-LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.tangentChord_normSq_formula
-LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.tangentChord_dist_ge_R
-LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.tangentChord_midpoint_tangent
-LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.tangentChord_le_R_plus_tol
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.inscribedChord_normSq_formula
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.inscribedChord_endpoints_on_circle
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.inscribedChord_dist_le_R
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.inscribedChord_dist_ge_R_minus_tol
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.inscribedChord_midpoint_below_R
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.concaveStripCorner_inside_next_disk
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.cleanHoleWinding_no_outer_leak
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.cleanHoleWinding_inside_outer_iff
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.issue1110_uncleaned_leaks_fixed_clean
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.validInput_outerCoversHole_masks_positive_loop
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.validInput_outerCoversAllHoles_zero_outer_safe
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.bevelConstDelta_holeLoop_leaks_and_cleaned_safe
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.roundConstDelta_holeLoop_protrudes_within_arcTol
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.issue1087_zcbOrig_suppresses
 LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.zcbFixed_spec
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetMath LeanQbe.T.Examples.Clipper2.Proofs.zcbFixed_invoked_on_coincident_xy
 
-# Minkowski quads orientation, C export wire-format round-trip, and NearCollinear coincidence
+# Minkowski quads orientation, precision guard, C export wire-format & arc_tolerance scaling, NearCollinear
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.minkQuad_area2_exact
+LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.orientMinkQuad_nonneg
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.orientMinkQuad_pos
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.minkowskiQuads_all_valid
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.createCPaths64_header_len_exact
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.convertCPaths64_createCPaths64_roundtrip
 LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.nearCollinearQ_coincident_true
+LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.exportInflateD_arcTolerance_matches_cpp
+LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.checkPrecisionRange_iff
+LeanQbe.T.Examples.Clipper2.Proofs.MinkowskiMath LeanQbe.T.Examples.Clipper2.Proofs.minkowskiD_precision_guard_sound

@@ -254,9 +254,9 @@ public theorem bytes64_word0_toNat_eq_land {sb : SizedBytes} {ws : List (BitVec 
     (ws.getD 0 0#64).toNat = Nat.land sb.n mask64 := by
   simpa [Nat.shiftRight] using bytes64_word_toNat_eq_land h (k := 0) (by omega)
 
-private theorem decodeProbWords_p_eq {pws : List (BitVec 64)} {P : UnifiedProb}
+private theorem decodeProbWords_np_eq {pws : List (BitVec 64)} {P : UnifiedProb}
     (hdec : decodeProbWords pws = some P) :
-    3 < pws.length ∧ (pws.getD 3 0#64).toNat = P.p := by
+    3 < pws.length ∧ (pws.getD 2 0#64).toNat = P.n ∧ (pws.getD 3 0#64).toNat = P.p := by
   unfold decodeProbWords buildUnifiedProbFromValidated at hdec
   split at hdec
   · cases hdec
@@ -264,9 +264,14 @@ private theorem decodeProbWords_p_eq {pws : List (BitVec 64)} {P : UnifiedProb}
     split at hdec
     · rename_i hge _
       split at hdec
-      · cases hdec; exact ⟨by omega, rfl⟩
+      · cases hdec; exact ⟨by omega, rfl, rfl⟩
       · cases hdec
     · cases hdec
+
+private theorem decodeProbWords_p_eq {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hdec : decodeProbWords pws = some P) :
+    3 < pws.length ∧ (pws.getD 3 0#64).toNat = P.p :=
+  ⟨(decodeProbWords_np_eq hdec).1, (decodeProbWords_np_eq hdec).2.2⟩
 
 public theorem bwenCheckerCertified_of_post {probSb certSb : SizedBytes}
     {outs : NativeOutputs}
@@ -557,6 +562,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Specs
 open LeanQbe.T.Examples.NumOpt.Proofs.DualShard.Helpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ParBridge
 
 /-- **`O(1)` Zero-Concurrency-Axiom 2-Shard Kernel Bridge (`<= std3`):**
 Composes two `bwenDualShardWorkerProc.Returns` observations (`[0, p/2)` and `[p/2, p)`) and one
@@ -1143,7 +1149,7 @@ attested output `outSb` (`<= std3`). -/
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-    (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64 ∧
+    (flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64 ∧
     poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
     (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
      else dminBit = 0#64) ∧
@@ -1197,6 +1203,7 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
     {in0 in1 out0 probSb certSb outSb : SizedBytes}
     (h0 : in0 = probSb) (h1 : in1 = certSb) (ho : out0 = outSb)
     (hprobOk : sbDecodeProbOk probSb = true)
+    (hNoShard : l0c1IsSharded (sbWord64 certSb 3) = false)
     (houtHdrFit : bwenOutHdrBytes ≤ outLen)
     (houtFit : bwenOutHdrBytes + 8 * sbL0c1PoolM certSb +
       8 * (sbL0c1PoolM certSb * sbWord64Nat probSb 3) ≤ outLen)
@@ -1227,10 +1234,13 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
       exact hw3
     rw [hMDef, ← hFlagsW, hbv3]; rfl
+  have hNoShCws : l0c1IsSharded (cws.getD 3 0#64) = false := by
+    rw [sbWord64_eq hcSb (k := 3) (by unfold l0c1HdrWords at hcLen; omega)]; exact hNoShard
+  have hNoShF : l0c1IsSharded flagsBit = false := by rwa [← hFlagsW]
   refine ⟨pws, cws, ows, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit, poolM, poolLen,
     hpSb, hcSb, htakeHdr0 ▸ hows0, hcLen, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
     hTolF, hTolNN, hFMask.1, hMDef, hM1, hMM, hDmOk, hpl1, hplM, howL, how0, how1, how2, how3,
-    how4, how5, how6, how7, P, hdecP, ?_⟩
+    how4, how5 hNoShF, how6, how7, P, hdecP, ?_⟩
   have ⟨h3lt, hpEq⟩ := decodeProbWords_p_eq hdecP
   have hpSbEq : sbWord64Nat probSb 3 = P.p :=
     (bytes64_word_toNat_eq_land hpSb (k := 3) h3lt).symm.trans hpEq
@@ -1241,7 +1251,7 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
     _, _, _, _, _, _, _, _, _, hkLeP, _, _, _, _, _, _, _, _, how6', _,
     hpHiL, hpBetaL, _, _, hPFin, hValid, hLamF, hPV, hDom, hPerS, hComp⟩ :=
     l0_card_checker_rashomon_sound workLen outLen hout hi hpB hdecP hcB
-      (hMDef.trans (congrArg l0c1PoolM hFlagsW.symm)) hFitP hret rfl
+      (hMDef.trans (congrArg l0c1PoolM hFlagsW.symm)) hNoShCws hFitP hret rfl
   have houtEq : outBs = outSb.toList := by
     have h1 : #[outBs] = #[outSb.toList] := by simpa [sizedOutputs] using houts.symm
     exact (List.cons.inj (congrArg Array.toList h1)).1
@@ -1264,6 +1274,246 @@ public theorem bwenL0C1CheckerCertified_of_returns_eq {workLen outLen : Nat}
   subst hTEq; subst hFEq; subst hKEq; subst hDEq; subst hNEq
   exact ⟨hkLeP, hLamF, pHiWs, pBetaWs, houtEq ▸ hpHi, houtEq ▸ hpBeta, hpHiL, hpBetaL, hPFin,
     hValid, hPV, hDom, hPerS, hComp⟩
+
+@[expose] public def sbWord64Z (sb : SizedBytes) (k : Nat) : BitVec 64 :=
+  if 8 * (k + 1) ≤ sb.len then sbWord64 sb k else 0#64
+
+private theorem sbWord64Z_eq {sb : SizedBytes} {ws : List (BitVec 64)}
+    (h : bytes64 ws = sb.toList) (k : Nat) : ws.getD k 0#64 = sbWord64Z sb k := by
+  have hlen : 8 * ws.length = sb.len := by
+    have hl := congrArg List.length h; rwa [bytes64_length_eq, SizedBytes.toList_length] at hl
+  unfold sbWord64Z
+  by_cases hk : k < ws.length
+  · rw [ite_eq_left (by omega)]; exact sbWord64_eq h hk
+  · rw [ite_eq_right (by omega), List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none (by omega)]; rfl
+
+@[expose] public def sbL0c1OpBodyWords (n p : Nat) (sb : SizedBytes)
+    (tag : BitVec 64) (pos : Nat) : Nat :=
+  if tag = 1#64 then 1 + 2 * (sbWord64Z sb pos).toNat
+  else if tag = 2#64 then 1
+  else if tag = 3#64 || tag = 4#64 then 2 + (sbWord64Z sb (pos + 1)).toNat
+  else if tag = 5#64 then 2
+  else if tag = 6#64 || tag = 7#64 || tag = 8#64 then 0
+  else if tag = 9#64 || tag = 10#64 then 1 + n
+  else if tag = 11#64 then 2 + (sbWord64Z sb (pos + 1)).toNat + n
+  else if tag = 12#64 then 2 + (sbWord64Z sb (pos + 1)).toNat
+  else if tag = 13#64 then let t := (sbWord64Z sb (pos + 1)).toNat; 2 + t + t * n
+  else if tag = 14#64 then
+    let t := (sbWord64Z sb (pos + 1)).toNat; 3 + t + (sbWord64Z sb (pos + 2)).toNat + t * n
+  else if tag = 15#64 then 2 + (if sbWord64Z sb pos = 0#64 then n else 0)
+  else if tag = 16#64 then 2 + bwenAlign8 p / 8
+  else 0
+
+@[expose] public def sbL0c1DeferPosAux (n p : Nat) (sb : SizedBytes) : Nat → Nat → List Nat
+  | 0, _ => []
+  | ev + 1, pos =>
+    let tag := sbWord64Z sb pos; let bp := pos + 1
+    let rest := sbL0c1DeferPosAux n p sb ev (bp + sbL0c1OpBodyWords n p sb tag bp)
+    if tag = 16#64 then bp :: rest else rest
+
+@[expose] public def sbL0c1DeferPos (n p : Nat) (sb : SizedBytes) : List Nat :=
+  let fl := sbWord64Z sb 3
+  if !l0c1HasShardDefer fl then []
+  else sbL0c1DeferPosAux n p sb (sbWord64Z sb 7).toNat (l0c1StreamStart p fl)
+
+@[expose] public def sbL0c1ShardHdrMatches (p : Nat) (rootSb shardSb : SizedBytes) : Bool :=
+  let rf := sbWord64Z rootSb 3; let sf := sbWord64Z shardSb 3
+  (sbWord64Z shardSb 2 == sbWord64Z rootSb 2) && (l0c1CoreFlags sf == l0c1CoreFlags rf) &&
+  (sbWord64Z shardSb 4 == sbWord64Z rootSb 4) && (sbWord64Z shardSb 5 == sbWord64Z rootSb 5) &&
+  sbAllRange 0 p (fun j => sbWord64Z shardSb (l0c1HdrWords + j) ==
+    sbWord64Z rootSb (l0c1HdrWords + j)) &&
+  (!l0c1HasCompDist rf || sbAllRange 0 p (fun j =>
+    sbWord64Z shardSb (l0c1HdrWords + p + j) == sbWord64Z rootSb (l0c1HdrWords + p + j)))
+
+@[expose] public def sbL0c1ShardInitMatchesPos (p : Nat) (rootSb shardSb : SizedBytes)
+    (bp : Nat) : Bool :=
+  let sf := sbWord64Z shardSb 3
+  let ht := l0c1HdrWords + p + (if l0c1HasCompDist sf then p else 0)
+  l0c1HasShardInit sf && (sbWord64Z shardSb ht == sbWord64Z rootSb (bp + 1)) &&
+  sbAllRange 0 (bwenAlign8 p / 8) (fun w =>
+    sbWord64Z shardSb (ht + 1 + w) == sbWord64Z rootSb (bp + 2 + w))
+
+private theorem sbL0c1DeferPos_sound {n p : Nat} {sb : SizedBytes} {cws : List (BitVec 64)}
+    (hc : bytes64 cws = sb.toList) :
+    l0c1DeferredNodes n p cws = (sbL0c1DeferPos n p sb).map (l0c1DeferNodeAt p cws) := by
+  have haux : ∀ nev pos, l0c1ExtractDefersAux n p cws nev pos =
+      (sbL0c1DeferPosAux n p sb nev pos).map (l0c1DeferNodeAt p cws) := by
+    intro nev; induction nev with
+    | zero => intro _; rfl
+    | succ k ih =>
+      intro pos
+      have hbw : ∀ t q, l0c1OpBodyWords n p cws t q = sbL0c1OpBodyWords n p sb t q := fun t q => by
+        unfold l0c1OpBodyWords sbL0c1OpBodyWords; simp only [sbWord64Z_eq hc]
+      unfold l0c1ExtractDefersAux sbL0c1DeferPosAux; dsimp only
+      rw [sbWord64Z_eq hc pos, hbw, ih]; split <;> simp
+  unfold l0c1DeferredNodes sbL0c1DeferPos; dsimp only
+  rw [sbWord64Z_eq hc 3, sbWord64Z_eq hc 7]; split
+  · rfl
+  · exact haux _ _
+
+@[expose] public def sbL0c1ParShardOk (p poolM : Nat)
+    (rootCertSb rootOutSb shardCertSb shardOutSb : SizedBytes) (bp : Nat) : Bool :=
+  l0c1HasShardInit (sbWord64Z shardCertSb 3) && !l0c1HasShardDefer (sbWord64Z shardCertSb 3) &&
+  sbL0c1ShardHdrMatches p rootCertSb shardCertSb &&
+  sbL0c1ShardInitMatchesPos p rootCertSb shardCertSb bp &&
+  decide (bwenOutHdrBytes + 8 * poolM + 8 * (poolM * p) ≤ shardOutSb.len) &&
+  (natSlice shardOutSb.n 48 8 == natSlice rootOutSb.n 48 8) &&
+  (natSlice shardOutSb.n bwenOutHdrBytes (8 * poolM) ==
+    natSlice rootOutSb.n bwenOutHdrBytes (8 * poolM)) &&
+  (natSlice shardOutSb.n (bwenOutHdrBytes + 8 * poolM) (8 * (poolM * p)) ==
+    natSlice rootOutSb.n (bwenOutHdrBytes + 8 * poolM) (8 * (poolM * p)))
+
+/-- **Certified Parallel Multi-Shard `L0C1` Frontier-Forest Best-`M` Rashomon Optimality** over
+`ℚ^p` AND EVERY `[ArchimedeanField R]` (`ℝ^p`), `S ≥ 2` shards (`0` concurrency axioms). -/
+@[expose] public def BwenL0C1ParFrontierCertified (probSb rootCertSb rootOutSb : SizedBytes) :
+    Prop :=
+  ∃ (pws rootCws ows pHiWs pBetaWs : List (BitVec 64)) (P : UnifiedProb) (poolM poolLen : Nat),
+    bytes64 pws = probSb.toList ∧ decodeProbWords pws = some P ∧
+    bytes64 rootCws = rootCertSb.toList ∧ poolM = l0c1PoolM (rootCws.getD 3 0#64) ∧
+    l0c1HasShardInit (rootCws.getD 3 0#64) = false ∧
+    l0c1HasShardDefer (rootCws.getD 3 0#64) = true ∧
+    2 ≤ (l0c1DeferredNodes P.n P.p rootCws).length ∧
+    bytes64 ows = rootOutSb.toList.take bwenOutHdrBytes ∧
+    bytes64 pHiWs = (rootOutSb.toList.drop bwenOutHdrBytes).take (8 * poolM) ∧
+    bytes64 pBetaWs =
+      (rootOutSb.toList.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+    1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+    let flagsBit := rootCws.getD 3 0#64
+    let lam0 : RVec P.p := fun j => f64ValRat (rootCws.getD (l0c1HdrWords + j.val) 0#64)
+    let compId : Fin P.p → Nat := fun j =>
+      if l0c1HasCompDist flagsBit then (rootCws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0
+    let cfg := l0c1ToParSpec P lam0 flagsBit (rootCws.getD 4 0#64).toNat
+      (f64ValRat (rootCws.getD 5 0#64)) compId
+    let pool := decodePool P.p pHiWs pBetaWs poolLen
+    ParTopMRashomonOpt P cfg poolM pool (f64ValRat (rootCws.getD 2 0#64)) ∧
+    ∀ {R : Type} [ArchimedeanField R],
+      ParTopMRashomonOptR (R := R) P cfg poolM pool (f64ValRat (rootCws.getD 2 0#64))
+
+/-- **`O(1)` Zero-Concurrency-Axiom Parallel `L0C1` Frontier-Forest Kernel Bridge (`<= std3`):**
+Composes `T_root` and `S ≥ 2` concurrent worker observations via `l0_topm_frontier_union_sound`. -/
+public theorem bwenL0C1ParFrontierCertified_of_returns {S rWorkLen rOutLen wWorkLen wOutLen : Nat}
+    {hROut : rOutLen ≤ rWorkLen} {hWOut : wOutLen ≤ wWorkLen}
+    {probSb rootCertSb rootOutSb : SizedBytes}
+    (shardCertSbs shardOutSbs : Fin S → SizedBytes) (hS2 : 2 ≤ S)
+    (hprobOk : sbDecodeProbOk probSb = true)
+    (hRootOk : l0c1HasShardInit (sbWord64Z rootCertSb 3) = false ∧
+      l0c1HasShardDefer (sbWord64Z rootCertSb 3) = true ∧
+      (sbL0c1DeferPos (sbWord64Nat probSb 2) (sbWord64Nat probSb 3) rootCertSb).length = S ∧
+      bwenOutHdrBytes + 8 * sbL0c1PoolM rootCertSb +
+        8 * (sbL0c1PoolM rootCertSb * sbWord64Nat probSb 3) ≤
+        min rOutLen (min wOutLen rootOutSb.len))
+    (hShAll : (List.finRange S).all (fun s =>
+      sbL0c1ParShardOk (sbWord64Nat probSb 3) (sbL0c1PoolM rootCertSb) rootCertSb rootOutSb
+        (shardCertSbs s) (shardOutSbs s)
+        ((sbL0c1DeferPos (sbWord64Nat probSb 2) (sbWord64Nat probSb 3) rootCertSb).getD s.val 0))
+      = true)
+    (hRootRet : (bwenL0CardCheckerProc rWorkLen rOutLen hROut).Returns
+      (sizedInputs #[probSb, rootCertSb]) ⟨1#64, sizedOutputs #[rootOutSb]⟩)
+    (hShRet : ∀ s : Fin S, (bwenL0CardCheckerProc wWorkLen wOutLen hWOut).Returns
+      (sizedInputs #[probSb, shardCertSbs s]) ⟨1#64, sizedOutputs #[shardOutSbs s]⟩) :
+    BwenL0C1ParFrontierCertified probSb rootCertSb rootOutSb := by
+  rcases hRootOk with ⟨hRootNoInit, hRootDef, hSLen, hMinFit⟩
+  have hiR : 1 < (sizedInputs #[probSb, rootCertSb]).size := by simp [sizedInputs]
+  have hiW : ∀ s : Fin S, 1 < (sizedInputs #[probSb, shardCertSbs s]).size := fun _ => by
+    simp [sizedInputs]
+  obtain ⟨_, _, _, _, _, hRW⟩ := NativeProc.post_of_returns hRootRet
+  obtain ⟨pws, rootCws, _, _, _, _, _, _, _, _, _, _, poolM, _, hpB, hRootB, _, hrcLen, _, _, _,
+    hFlW, _, _, _, _, _, _, _, hMDef, _⟩ := hRW rfl hiR
+  have hpSb : bytes64 pws = probSb.toList := by simpa [sizedInputs] using hpB
+  have hRootSb : bytes64 rootCws = rootCertSb.toList := by simpa [sizedInputs] using hRootB
+  obtain ⟨P, hdecP⟩ := decodeProbWords_exists_of_sbDecodeProbOk hpSb hprobOk
+  have ⟨h3lt, hnEq, hpEq⟩ := decodeProbWords_np_eq hdecP
+  have hnSb : sbWord64Nat probSb 2 = P.n :=
+    (bytes64_word_toNat_eq_land hpSb (k := 2) (by omega)).symm.trans hnEq
+  have hpSbNat : sbWord64Nat probSb 3 = P.p :=
+    (bytes64_word_toNat_eq_land hpSb (k := 3) h3lt).symm.trans hpEq
+  have hPoolMSb : sbL0c1PoolM rootCertSb = poolM := by
+    rw [hMDef, ← hFlW, sbWord64_eq hRootSb (k := 3) (by unfold l0c1HdrWords at hrcLen; omega)]; rfl
+  have hMRoot : poolM = l0c1PoolM (rootCws.getD 3 0#64) := by rw [hMDef, ← hFlW]
+  have hShCwsEx : ∀ s : Fin S, ∃ scws : List (BitVec 64),
+      bytes64 scws = (sizedInputs #[probSb, shardCertSbs s])[1]'(hiW s) := fun s => by
+    obtain ⟨_, _, _, _, _, hSW⟩ := NativeProc.post_of_returns (hShRet s)
+    obtain ⟨_, scws, _, _, _, _, _, _, _, _, _, _, _, _, _, hScB, _⟩ := hSW rfl (hiW s)
+    exact ⟨scws, hScB⟩
+  let shardCws : Fin S → List (BitVec 64) := fun s => Classical.choose (hShCwsEx s)
+  have hShB : ∀ s, bytes64 (shardCws s) = (sizedInputs #[probSb, shardCertSbs s])[1]'(hiW s) :=
+    fun s => Classical.choose_spec (hShCwsEx s)
+  have hShSb : ∀ s : Fin S, bytes64 (shardCws s) = (shardCertSbs s).toList := fun s => by
+    simpa [sizedInputs] using hShB s
+  have hShOk : ∀ s : Fin S, sbL0c1ParShardOk P.p poolM rootCertSb rootOutSb (shardCertSbs s)
+      (shardOutSbs s) ((sbL0c1DeferPos P.n P.p rootCertSb)[s.val]'(by
+        rw [← hnSb, ← hpSbNat]; omega)) = true := fun s => by
+    have h1 := List.all_eq_true.mp hShAll s (List.mem_finRange s)
+    rw [hnSb, hpSbNat, hPoolMSb, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem (by rw [← hnSb, ← hpSbNat]; omega), Option.getD_some] at h1
+    exact h1
+  have hDefEq := sbL0c1DeferPos_sound (n := P.n) (p := P.p) hRootSb
+  have hSLen' : S = (l0c1DeferredNodes P.n P.p rootCws).length := by
+    rw [hDefEq, List.length_map, ← hnSb, ← hpSbNat]; exact hSLen.symm
+  rw [hPoolMSb, hpSbNat] at hMinFit
+  have hShParts : ∀ s : Fin S,
+      l0c1HasShardInit ((shardCws s).getD 3 0#64) = true ∧
+      l0c1HasShardDefer ((shardCws s).getD 3 0#64) = false ∧
+      l0c1InitNode P.p ((shardCws s).getD 3 0#64) (shardCws s) =
+        (l0c1DeferredNodes P.n P.p rootCws)[s.val]'(by omega) ∧
+      L0C1ShardMatchesRoot P.p poolM rootCws (shardCws s) rootOutSb.toList
+        (shardOutSbs s).toList := fun s => by
+    have hk := hShOk s
+    simp only [sbL0c1ParShardOk, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq,
+      decide_eq_true_eq] at hk
+    rcases hk with ⟨⟨⟨⟨⟨⟨⟨hIn, hNd⟩, hHd⟩, hInM⟩, hSL⟩, hEqLen⟩, hEqPHi⟩, hEqPB⟩
+    have hInC : l0c1HasShardInit ((shardCws s).getD 3 0#64) = true := by
+      rw [sbWord64Z_eq (hShSb s) 3]; exact hIn
+    have hNdC : l0c1HasShardDefer ((shardCws s).getD 3 0#64) = false := by
+      rw [sbWord64Z_eq (hShSb s) 3]; exact hNd
+    refine ⟨hInC, hNdC, ?_, ?_⟩
+    · simp only [sbL0c1ShardInitMatchesPos, Bool.and_eq_true, beq_iff_eq] at hInM
+      simp only [hDefEq, List.getElem_map]; unfold l0c1InitNode l0c1DeferNodeAt
+      simp only [hInC, ↓reduceIte]; congr 1
+      · funext j; unfold l0c1ByteOfWords
+        have hw := beq_iff_eq.mp (sbAllRange_sound hInM.2 (j.val / 8)
+          (by unfold bwenAlign8; have := j.isLt; omega))
+        simp only [Nat.zero_add] at hw
+        simp only [sbWord64Z_eq (hShSb s), sbWord64Z_eq hRootSb]; rw [hw]
+      · simp only [sbWord64Z_eq (hShSb s), sbWord64Z_eq hRootSb]; exact hInM.1.2
+    · simp only [sbL0c1ShardHdrMatches, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hHd
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_,
+        sb_slice_eq (by omega) (by omega) hEqPHi,
+        sb_slice_eq (by omega) (by omega) hEqPB,
+        sb_slice_eq (by unfold bwenOutHdrBytes at hSL; omega)
+          (by unfold bwenOutHdrBytes at hMinFit; omega) hEqLen⟩
+      · rw [sbWord64Z_eq (hShSb s) 2, sbWord64Z_eq hRootSb 2]; exact hHd.1.1.1.1.1
+      · rw [sbWord64Z_eq (hShSb s) 3, sbWord64Z_eq hRootSb 3]; exact hHd.1.1.1.1.2
+      · rw [sbWord64Z_eq (hShSb s) 4, sbWord64Z_eq hRootSb 4]; exact hHd.1.1.1.2
+      · rw [sbWord64Z_eq (hShSb s) 5, sbWord64Z_eq hRootSb 5]; exact hHd.1.1.2
+      · intro j; have hj := beq_iff_eq.mp (sbAllRange_sound hHd.1.2 j.val j.isLt)
+        simp only [Nat.zero_add] at hj; rw [sbWord64Z_eq (hShSb s), sbWord64Z_eq hRootSb]; exact hj
+      · intro hcd j; rw [sbWord64Z_eq hRootSb 3] at hcd
+        rcases hHd.2 with hno | hall
+        · rw [hcd] at hno; cases hno
+        · have hj := beq_iff_eq.mp (sbAllRange_sound hall j.val j.isLt)
+          simp only [Nat.zero_add] at hj
+          rw [sbWord64Z_eq (hShSb s), sbWord64Z_eq hRootSb]; exact hj
+  obtain ⟨outBs, ows, pHiWs, pBetaWs, poolLen, houts, hows, hpHi, hpBeta, hpl1, hplM,
+    hOptQ, hOptR⟩ :=
+    l0_card_checker_frontier_forest_sound.{0} hiR hpB hdecP hRootB hMRoot
+      (by rw [sbWord64Z_eq hRootSb 3]; exact hRootNoInit)
+      (by rw [sbWord64Z_eq hRootSb 3]; exact hRootDef) (by omega) hRootRet rfl hSLen'
+      (fun _ => wWorkLen) (fun _ => wOutLen) (fun _ => hWOut)
+      (fun s => sizedInputs #[probSb, shardCertSbs s])
+      (fun s => ⟨1#64, sizedOutputs #[shardOutSbs s]⟩) shardCws hiW (fun _ => by simp [sizedInputs])
+      hShB (fun s => (hShParts s).1) (fun s => (hShParts s).2.1) (fun s => (hShParts s).2.2.1)
+      (fun _ => by omega) hShRet (fun _ => rfl) fun s rB wB hR hW => by
+        have hrEq : rB = rootOutSb.toList := by symm; simpa [sizedOutputs] using hR
+        have hwEq : wB = (shardOutSbs s).toList := by symm; simpa [sizedOutputs] using hW
+        subst hrEq; subst hwEq; exact (hShParts s).2.2.2
+  have houtEq : outBs = rootOutSb.toList := by symm; simpa [sizedOutputs] using houts
+  subst houtEq
+  exact ⟨pws, rootCws, ows, pHiWs, pBetaWs, P, poolM, poolLen, hpSb, hdecP, hRootSb, hMRoot,
+    by rw [sbWord64Z_eq hRootSb 3]; exact hRootNoInit,
+    by rw [sbWord64Z_eq hRootSb 3]; exact hRootDef,
+    by omega, hows, hpHi, hpBeta, hpl1, hplM, hOptQ, fun {_} _ => hOptR⟩
 
 end MultiShardAndL0C1Bridges
 
@@ -1459,6 +1709,9 @@ def closeL0C1CheckerGoal (probSbE certSbE : Expr) : MetaM Expr := do
   let ho ← mkEqRefl out0E
   let hprobOk ← mkDecideProof
     (← mkAppM ``Eq #[← mkAppM ``sbDecodeProbOk #[probSbE], mkConst ``true])
+  let hNoShard ← mkDecideProof
+    (← mkAppM ``Eq #[← mkAppM ``LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs.l0c1IsSharded
+      #[← mkAppM ``sbWord64 #[certSbE, mkNatLit 3]], mkConst ``false])
   let houtHdrFit ← mkDecideProof (← mkAppM ``LE.le #[mkConst ``bwenOutHdrBytes, mkNatLit outLen])
   let poolME ← mkAppM ``sbL0c1PoolM #[certSbE]
   let probPE ← mkAppM ``sbWord64Nat #[probSbE, mkNatLit 3]
@@ -1468,7 +1721,7 @@ def closeL0C1CheckerGoal (probSbE certSbE : Expr) : MetaM Expr := do
   let houtFit ← mkDecideProof (← mkAppM ``LE.le #[fitLhs, mkNatLit outLen])
   mkAppM ``Exists.intro #[out0E,
     ← mkAppM ``bwenL0C1CheckerCertified_of_returns_eq
-      #[h0, h1, ho, hprobOk, houtHdrFit, houtFit, hRet]]
+      #[h0, h1, ho, hprobOk, hNoShard, houtHdrFit, houtFit, hRet]]
 
 def closeCheckOutGoal (probSbE certSbE : Expr) (outSbE? : Option Expr := none) : MetaM Expr := do
   let (_, probBA) ← evalSizedBytes probSbE
@@ -2088,26 +2341,22 @@ theorem bwen_checker_suboptimal_gap_impossible :
     have h1 := congrArg List.length hc
     rw [bytes64_length_eq, SizedBytes.toList_length] at h1
     have h24 : demoBadGapCertSb.len = 24 := rfl; omega
-  have hwn : (pws.getD 2 0#64).toNat = 1 := by
-    rw [bytes64_word_toNat_eq_land hp (k := 2) (by omega)]; rfl
-  have hwp : (pws.getD 3 0#64).toNat = 1 := by
-    rw [bytes64_word_toNat_eq_land hp (k := 3) (by omega)]; rfl
-  have hwng : (pws.getD 4 0#64).toNat = 0 := by
-    rw [bytes64_word_toNat_eq_land hp (k := 4) (by omega)]; rfl
-  have hwX : pws.getD 8 0#64 = 0x3ff0000000000000#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 8) (by omega)]; rfl)
-  have hwY : pws.getD 9 0#64 = 0x3ff0000000000000#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 9) (by omega)]; rfl)
-  have hwLp : pws.getD 10 0#64 = 0#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 10) (by omega)]; rfl)
-  have hwLn : pws.getD 11 0#64 = 0#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 11) (by omega)]; rfl)
-  have hwRho : pws.getD 12 0#64 = 0#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 12) (by omega)]; rfl)
-  have hwLo : pws.getD 13 0#64 = 0xfff0000000000000#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 13) (by omega)]; rfl)
-  have hwHi : pws.getD 14 0#64 = 0x7ff0000000000000#64 :=
-    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 14) (by omega)]; rfl)
+  have hwn : (pws.getD 2 0#64).toNat = 1 :=
+    (bytes64_word_toNat_eq_land hp (k := 2) (by omega)).trans rfl
+  have hwp : (pws.getD 3 0#64).toNat = 1 :=
+    (bytes64_word_toNat_eq_land hp (k := 3) (by omega)).trans rfl
+  have hwng : (pws.getD 4 0#64).toNat = 0 :=
+    (bytes64_word_toNat_eq_land hp (k := 4) (by omega)).trans rfl
+  have hpW : ∀ k (v : BitVec 64), k < pws.length →
+      Nat.land (Nat.shiftRight demoBadGapProbSb.n (64 * k)) mask64 = v.toNat →
+      pws.getD k 0#64 = v := fun k v hk hv =>
+    BitVec.eq_of_toNat_eq ((bytes64_word_toNat_eq_land hp hk).trans hv)
+  have hwX := hpW 8 0x3ff0000000000000#64 (by omega) rfl
+  have hwY := hpW 9 0x3ff0000000000000#64 (by omega) rfl
+  have hwLp := hpW 10 0#64 (by omega) rfl; have hwLn := hpW 11 0#64 (by omega) rfl
+  have hwRho := hpW 12 0#64 (by omega) rfl
+  have hwLo := hpW 13 0xfff0000000000000#64 (by omega) rfl
+  have hwHi := hpW 14 0x7ff0000000000000#64 (by omega) rfl
   have hwtol : cws.getD 0 0#64 = 0x3fd0000000000000#64 :=
     BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hc (k := 0) (by omega)]; rfl)
   have hwb0 : cws.getD 2 0#64 = 0#64 :=
@@ -2115,21 +2364,17 @@ theorem bwen_checker_suboptimal_gap_impossible :
   have hf0 : f64ValRat 0#64 = 0 := f64ValRat_zero
   have hf1 : f64ValRat 0x3ff0000000000000#64 = 1 := by
     unfold f64ValRat f64MagRat
-    have hs : f64Sign 0x3ff0000000000000#64 = false := rfl
-    have he : f64Exp 0x3ff0000000000000#64 = 1023 := rfl
-    have hm : f64Mant 0x3ff0000000000000#64 = 0 := rfl
-    rw [hs, he, hm]
+    rw [show f64Sign 0x3ff0000000000000#64 = false from rfl,
+      show f64Exp 0x3ff0000000000000#64 = 1023 from rfl,
+      show f64Mant 0x3ff0000000000000#64 = 0 from rfl]
     change ((2 ^ 52 : Nat) : Rat) * pow2Z (-52) = 1
-    rw [← pow2Nat_eq_natCast 52]
-    have hpos : (0 : Rat) < pow2Nat 52 := pow2Nat_pos 52
-    have h52 : pow2Z (-52) = 1 / pow2Nat 52 := rfl
-    rw [h52]; grind
+    rw [← pow2Nat_eq_natCast 52, show pow2Z (-52) = 1 / pow2Nat 52 from rfl]
+    have hpos : (0 : Rat) < pow2Nat 52 := pow2Nat_pos 52; grind
   have hfQuarter : f64ValRat 0x3fd0000000000000#64 = 1 / 4 := by
     unfold f64ValRat f64MagRat
-    have hs : f64Sign 0x3fd0000000000000#64 = false := rfl
-    have he : f64Exp 0x3fd0000000000000#64 = 1021 := rfl
-    have hm : f64Mant 0x3fd0000000000000#64 = 0 := rfl
-    rw [hs, he, hm]
+    rw [show f64Sign 0x3fd0000000000000#64 = false from rfl,
+      show f64Exp 0x3fd0000000000000#64 = 1021 from rfl,
+      show f64Mant 0x3fd0000000000000#64 = 0 from rfl]
     change ((2 ^ 52 : Nat) : Rat) * pow2Z (-54) = 1 / 4
     have h52 : pow2Z (-52) = 4 * pow2Z (-54) := by
       have h1 : pow2Z (-52) = 2 * pow2Z (-53) := by
@@ -2138,10 +2383,8 @@ theorem bwen_checker_suboptimal_gap_impossible :
         rw [show (-53 : Int) = -54 + 1 by decide]; exact pow2Z_add_one (-54)
       rw [h1, h2]; grind
     have h1 : ((2 ^ 52 : Nat) : Rat) * pow2Z (-52) = 1 := by
-      rw [← pow2Nat_eq_natCast 52]
-      have hpos : (0 : Rat) < pow2Nat 52 := pow2Nat_pos 52
-      have h52' : pow2Z (-52) = 1 / pow2Nat 52 := rfl
-      rw [h52']; grind
+      rw [← pow2Nat_eq_natCast 52, show pow2Z (-52) = 1 / pow2Nat 52 from rfl]
+      have hpos : (0 : Rat) < pow2Nat 52 := pow2Nat_pos 52; grind
     rw [h52] at h1; grind
   have htolEq : ci.tol = 1 / 4 ∧ ci.betaBits.getD 0 0#64 = 0#64 := by
     obtain ⟨_, _, hbetaW, htolV⟩ := decodeCertWords_fields hdecC
@@ -2166,57 +2409,33 @@ theorem bwen_checker_suboptimal_gap_impossible :
       dsimp only at hdecP
       split at hdecP
       · cases hdecP
+        have hnp : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
         refine ⟨hwn, hwp, hwng, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-        · intro i j
-          have hi0 : i.val = 0 := by have h := i.isLt; dsimp only at h; omega
+        · intro i j; have hi0 : i.val = 0 := by have h := i.isLt; dsimp only at h; omega
           have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
-          have hmul : j.val * (pws.getD 2 0#64).toNat = 0 := by rw [hj0]; exact Nat.zero_mul _
-          have hoff : 8 + j.val * (pws.getD 2 0#64).toNat + i.val = 8 := by omega
-          dsimp only; rw [hoff, hwX, hf1]
-        · intro i
-          have hi0 : i.val = 0 := by have h := i.isLt; dsimp only at h; omega
-          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat + i.val = 9 := by
-            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
-            omega
-          dsimp only; rw [hoff, hwY, hf1]
-        · intro j
-          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
-          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
-              (pws.getD 2 0#64).toNat + j.val = 10 := by
-            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
-            omega
-          dsimp only; rw [hoff, hwLp, hf0]
-        · intro j
-          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
-          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
-              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 11 := by
-            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
-            omega
-          dsimp only; rw [hoff, hwLn, hf0]
-        · intro j
-          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
-          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
-              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
-              j.val = 12 := by
-            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
-            omega
-          dsimp only; rw [hoff, hwRho, hf0]
-        · intro j
-          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
-          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
-              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
-              (pws.getD 3 0#64).toNat + j.val = 13 := by
-            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
-            omega
-          dsimp only; rw [hoff, hwLo]; rfl
-        · intro j
-          have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
-          have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
-              (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
-              (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 14 := by
-            have h1 : (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat = 1 := by rw [hwn, hwp]
-            omega
-          dsimp only; rw [hoff, hwHi]; rfl
+          dsimp only; rw [show 8 + j.val * (pws.getD 2 0#64).toNat + i.val = 8 by
+            rw [hj0, hi0]; omega, hwX, hf1]
+        · intro i; have hi0 : i.val = 0 := by have h := i.isLt; dsimp only at h; omega
+          dsimp only; rw [show 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat + i.val = 9
+            by omega, hwY, hf1]
+        · intro j; have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          dsimp only; rw [show 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+            (pws.getD 2 0#64).toNat + j.val = 10 by omega, hwLp, hf0]
+        · intro j; have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          dsimp only; rw [show 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+            (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 11 by omega, hwLn, hf0]
+        · intro j; have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          dsimp only; rw [show 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+            (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 12
+            by omega, hwRho, hf0]
+        · intro j; have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          dsimp only; rw [show 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+            (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
+            (pws.getD 3 0#64).toNat + j.val = 13 by omega, hwLo]; rfl
+        · intro j; have hj0 : j.val = 0 := by have h := j.isLt; dsimp only at h; omega
+          dsimp only; rw [show 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+            (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
+            (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat + j.val = 14 by omega, hwHi]; rfl
         · intro g; unfold probGKindOpt; simp only [hwng, beq_self_eq_true, ↓reduceIte]; rfl
       · cases hdecP
     · cases hdecP
@@ -2237,17 +2456,12 @@ theorem bwen_checker_suboptimal_gap_impossible :
   have hpen0 : ∀ (g : Fin P.effNg) (β : RVec P.p) (sv : Rat), P.blockPen g β sv = 0 :=
     fun g β sv => by
       unfold UnifiedProb.blockPen UnifiedProb.penCoord rangeSum
-      rw [hPgk g]; dsimp only
-      rw [hfin1 _ hPp, hPlp, hPln, hPrho]
+      rw [hPgk g]; dsimp only; rw [hfin1 _ hPp, hPlp, hPln, hPrho]
       split <;> simp [ratSq] <;> grind
   unfold UnifiedProb.unifiedObj normSq UnifiedProb.res vecSub UnifiedProb.matVec at hsub
-  rw [hfin1 _ hPn, hfin1 _ hPn, hfin1 _ heff1, hfin1 _ heff1, hpen0, hpen0,
-    hfin1 _ hPp, hfin1 _ hPp] at hsub
-  rw [hPy, hPX, htolEq.1] at hsub
-  dsimp only at hsub
-  rw [htolEq.2, hf0] at hsub
-  unfold ratSq at hsub
-  grind
+  rw [hfin1 _ hPn, hfin1 _ hPn, hfin1 _ heff1, hfin1 _ heff1, hpen0, hpen0, hfin1 _ hPp,
+    hfin1 _ hPp, hPy, hPX, htolEq.1] at hsub
+  dsimp only at hsub; rw [htolEq.2, hf0] at hsub; unfold ratSq at hsub; grind
 
 end
 

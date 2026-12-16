@@ -1,130 +1,256 @@
 RefDes,Qty,Value,MPN,Footprint,Sheet,Supply,Unit_USD,Ext_USD,Notes
-J8,1,J_PWR_5V_IN,1725669,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_power_monitor,+5.0V_IN,0.75,0.75,Bench +5.0V main supply input terminal
-FB1,1,120R@100MHz,BLM18PG121SN1D,Inductor_SMD:L_0603_1608Metric,sheet_power_monitor,+5.0V,0.12,0.12,Ferrite bead isolating +5V0_ANA from +5V0_IN
-U22,1,LD1117S33TR,LD1117S33TR,Package_TO_SOT_SMD:SOT-223-3_TabPin2,sheet_power_monitor,+5.0V -> +3.3V,0.55,0.55,On-board +3.3V logic/IO rail LDO (800 mA)
-C2,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_monitor,+5V0_IN,0.12,0.12,+5V0_IN bulk decoupling capacitor
-C3,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,+5V0_IN,0.05,0.05,+5V0_IN HF decoupling capacitor
-C19,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_monitor,+3V3_IO,0.12,0.12,+3V3_IO LDO output bulk capacitor
-C20,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,+3V3_IO,0.05,0.05,+3V3_IO HF decoupling capacitor
-U1,1,LT3045EDD,LT3045EDD#PBF,Package_DFN_QFN:DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm,sheet_power_monitor,+5.0V_IN,6.80,6.80,"VDPWR LDO (0.8uVrms, 76dB PSRR); R_ILIM=1.50k (100mA); 100k EN PD; SAFE_KILL gated"
-R1,1,1.50k 0.1%,ERA-3AEB152V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR_ILIM,0.15,0.15,LT3045 U1 100.0 mA hardware current limit
-R18,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR_EN,0.05,0.05,LT3045 U1 EN/UV POR safe-off pull-down
-R20,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR_PG,0.05,0.05,LT3045 U1 open-drain PGOOD pull-up
-R3,1,12.0k 0.1%,ERA-3AEB123V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR_SET,0.15,0.15,Fixed POR 1.200V setpoint (JP_VDPWR_SAFE pos 1-2)
-JP1,1,JP_VDPWR_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_power_monitor,VDPWR_SET,0.30,0.30,SPDT jumper: pos 1-2 fixed 12.0k POR; pos 2-3 bounded trim
-R14,1,10.8k 0.1%,ERA-3AEB1082V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR_SET,0.15,0.15,R_SER_VDPWR: sets VDPWR min=1.080V (-10.0%) at pot code 0
-R15,1,2.37k 0.1%,ERA-3AEB2371V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR_SET,0.15,0.15,"R_PAR_VDPWR: bounds code 1023=1.306V, open-pot=1.317V<=1.320V"
-C12,1,4.7uF X7R,GRM188R61C475KAAJ,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VDPWR_SET,0.08,0.08,LT3045 U1 SET low-noise bypass capacitor
-U3,1,AD5270BRMZ-50,AD5270BRMZ-50,Package_SO:MSOP-10_3x3mm_P0.5mm,sheet_power_monitor,+5.0V VDD/+3.3V VLOGIC,4.90,4.90,10-bit 50k SPI rheostat (bounded by R14/R15) for VDPWR margining
-C14,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,+5V0_IN,0.05,0.05,AD5270 U3 +5V VDD local decoupling
-C15,1,1uF X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,U3_EXTCAP,0.06,0.06,AD5270 U3 EXT_CAP datasheet bypass
-C16,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,+3V3_IO,0.05,0.05,AD5270 U3/U4 +3.3V VLOGIC local decoupling
-C4,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_monitor,VDPWR_LDO,0.12,0.12,LT3045 U1 VDPWR_LDO output 10uF cap
-C5,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VDPWR_LDO,0.05,0.05,LT3045 U1 VDPWR_LDO HF decap
-C6,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_monitor,VDPWR_DUT,0.12,0.12,DUT VDPWR bulk decoupling capacitor
-C7,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VDPWR_DUT,0.05,0.05,DUT VDPWR HF decoupling capacitor
-U2,1,LT3045EDD,LT3045EDD#PBF,Package_DFN_QFN:DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm,sheet_power_monitor,+5.0V_IN,6.80,6.80,VAPWR LDO (<=3.300V HV-MOS safe); R_ILIM=1.50k (100mA); 100k EN PD; SAFE_KILL gated
-R2,1,1.50k 0.1%,ERA-3AEB152V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_ILIM,0.15,0.15,LT3045 U2 100.0 mA hardware current limit
-R19,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_EN,0.05,0.05,LT3045 U2 EN/UV POR safe-off pull-down
-R21,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_PG,0.05,0.05,LT3045 U2 open-drain PGOOD pull-up
-R4,1,33.0k 0.1%,ERA-3AEB333V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_SET,0.15,0.15,Fixed POR 3.300V setpoint (JP_VAPWR_SAFE pos 1-2)
-JP2,1,JP_VAPWR_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_power_monitor,VAPWR_SET,0.30,0.30,SPDT jumper: pos 1-2 fixed 33.0k POR; pos 2-3 bounded trim
-R16,1,29.4k 0.1%,ERA-3AEB2942V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_SET,0.15,0.15,R_SER_VAPWR: sets VAPWR min=2.940V at pot code 0
-R17,1,3.57k 0.1%,ERA-3AEB3571V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_SET,0.15,0.15,"R_PAR_VAPWR: bounds code 1023=3.273V, open-pot=3.297V<=3.300V"
-C13,1,4.7uF X7R,GRM188R61C475KAAJ,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VAPWR_SET,0.08,0.08,LT3045 U2 SET low-noise bypass capacitor
-U4,1,AD5270BRMZ-50,AD5270BRMZ-50,Package_SO:MSOP-10_3x3mm_P0.5mm,sheet_power_monitor,+5.0V VDD/+3.3V VLOGIC,4.90,4.90,10-bit 50k SPI rheostat (bounded by R16/R17) for VAPWR margining
-C17,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,+5V0_IN,0.05,0.05,AD5270 U4 +5V VDD local decoupling
-C18,1,1uF X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,U4_EXTCAP,0.06,0.06,AD5270 U4 EXT_CAP datasheet bypass
-C8,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_monitor,VAPWR_LDO,0.12,0.12,LT3045 U2 VAPWR_LDO output 10uF cap
-C9,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VAPWR_LDO,0.05,0.05,LT3045 U2 VAPWR_LDO HF decap
-C10,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_monitor,VAPWR_PRE_BT,0.12,0.12,VAPWR pre-bias-T 10uF bulk cap (bypassed via JP3)
-C11,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VAPWR_PRE_BT,0.05,0.05,VAPWR pre-bias-T 100nF HF decap
-JP4,1,JP_SLEEP1,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_power_monitor,VDPWR,0.20,0.20,CLOSED=active 100mOhm R5; OPEN=sleep 10.0k R6 (0.1nA floor)
-R5,1,0.100 0.5% 4T,CSNL1206FT100M,Resistor_SMD:R_1206_3216Metric,sheet_power_monitor,VDPWR,0.45,0.45,100 mOhm Kelvin active shunt for INA228 U5 (switched via JP_SLEEP1)
-R6,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VDPWR,0.15,0.15,Precision 10.0k sleep-sense shunt in parallel with JP_SLEEP1+R5
-JP5,1,JP_SLEEP2,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_power_monitor,VAPWR,0.20,0.20,CLOSED=active 100mOhm R7; OPEN=sleep 10.0k R8 (0.1nA floor)
-R7,1,0.100 0.5% 4T,CSNL1206FT100M,Resistor_SMD:R_1206_3216Metric,sheet_power_monitor,VAPWR,0.45,0.45,100 mOhm Kelvin active shunt for INA228 U6 (switched via JP_SLEEP2)
-R8,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR,0.15,0.15,Precision 10.0k sleep-sense shunt in parallel with JP_SLEEP2+R7
-U5,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,sheet_power_monitor,+3.3V,4.10,4.10,20-bit I2C VDPWR monitor; open-drain ALERT -> SAFE_KILL_N
-U6,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,sheet_power_monitor,+3.3V,4.10,4.10,20-bit I2C VAPWR monitor; open-drain ALERT -> SAFE_KILL_N
-R22,1,4.70k 1%,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,I2C,0.05,0.05,I2C SCL pull-up to +3V3_IO
-R23,1,4.70k 1%,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,I2C,0.05,0.05,I2C SDA pull-up to +3V3_IO
-R24,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,SAFE_KILL_N,0.05,0.05,Open-drain INA228 ALERT / SAFE_KILL_N pull-up
-U19,1,SN74LVC2G08DCUR,SN74LVC2G08DCUR,Package_SO:VSSOP-8_2.3x2mm_P0.5mm,sheet_power_monitor,+3.3V,0.35,0.35,Hardware shutdown gate: LT3045 EN = HOST_EN AND SAFE_KILL_N (instant hardware kill on ALERT/E-stop)
-R25,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,HOST_VDPWR_EN,0.05,0.05,POR pull-down on HOST_VDPWR_EN input
-R26,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,HOST_VAPWR_EN,0.05,0.05,POR pull-down on HOST_VAPWR_EN input
-U13,1,ZFBT-4R2GW+,ZFBT-4R2GW+,Connector_Coaxial:SMA_Amphenol_132289_EdgeMount,sheet_power_monitor,VAPWR,58.00,58.00,0.1 MHz - 4.2 GHz bias-T (4.5 Ohm DCR) for Test 9a PSRR; bypassed by JP_PSRR_DECAP
-J6,1,SMA_PSRR_INJ,142-0701-851,Connector_Coaxial:SMA_Amphenol_132289_EdgeMount,sheet_power_monitor,SMA_PSRR_INJ,4.50,4.50,RF PSRR VNA/sig-gen injection SMA into ZFBT-4R2GW+
-JP3,1,JP_PSRR_DECAP,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_power_monitor,VAPWR,0.20,0.20,CLOSED normal ops (bypasses bias-T); OPEN Test 9a PSRR only
-R9,1,10.0 1%,RC0603FR-0710RL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitor,VAPWR_DUT,0.05,0.05,PSRR bias-T damping snubber R (10 Ohm + 100 nF C1)
-C1,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitor,VAPWR_DUT,0.05,0.05,PSRR bias-T damping snubber C
-D2,1,SMF3V6A,SMF3V6A,Diode_SMD:D_SOD-123F,sheet_power_monitor,VAPWR_DUT,0.22,0.22,3.6V unidirectional TVS clamp on DUT VAPWR rail
-J1,1,SMA_PSRR_REF,142-0701-851,Connector_Coaxial:SMA_Amphenol_132289_EdgeMount,sheet_power_monitor,VAPWR_DUT,4.50,4.50,Local Kelvin RF sense SMA right at DUT VAPWR pin
-U17,1,TPS60403DBVR,TPS60403DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+5V0_ANA -> -5V0_ANA,1.35,1.35,Inverting charge pump generating -5V0_ANA for LMH6702 bipolar 50 Ohm driver
-C25,1,1uF X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,TPS60403,0.06,0.06,TPS60403 U17 charge-pump flying capacitor
-C21,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,+5V0_ANA,0.12,0.12,+5V0_ANA rail bulk decoupling
-C22,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,+5V0_ANA rail HF decoupling
-C23,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,-5V0_ANA,0.12,0.12,-5V0_ANA rail bulk decoupling
-C24,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,-5V0_ANA,0.05,0.05,-5V0_ANA rail HF decoupling
-U7,1,DAC80504RTER,DAC80504RTER,Package_DFN_QFN:WQFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm,sheet_analog_frontend,+3.3V,9.20,9.20,"Quad 16-bit DAC (+3.3V, REF-DIV/2, GAINx2, RSTSEL=GND, 0-2.500V); ChB -> 2:1 -> UA4_VREF_EXT"
-C26,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,+3V3_IO,0.12,0.12,DAC80504 U7 VDD bulk decoupling
-C27,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,DAC80504 U7 VDD HF decoupling
-C28,1,1uF X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,DAC_VREF,0.06,0.06,DAC80504 U7 internal 2.500V VREFIO bypass cap
-J5,1,J_DAC_AUX,TSW-104-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical,sheet_analog_frontend,DAC_AUX,0.35,0.35,Auxiliary bench header for DAC80504 Ch A/C/D
-R10,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,VREF_DIV,0.15,0.15,Top leg of 2:1 hardware ceiling divider (<=1.250V on ua[4])
-R11,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,VREF_DIV,0.15,0.15,Bottom leg of 2:1 hardware ceiling divider (<=1.250V)
-U16,1,OPA320AIDBVR,OPA320AIDBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+3.3V,2.10,2.10,Unity-gain RRIO precision buffer after 2:1 VREF divider
-C39,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,OPA320 U16 local VDD decoupling
-R12,1,1.00k 0.1%,ERA-3AEB102V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,UA4_VREF_EXT,0.15,0.15,Series current limit before BAV199 clamp (<5uV @ <5nA)
-D1,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_analog_frontend,VAPWR/GND,0.12,0.12,Ultra-low-leakage (<5nA) dual clamp on UA4_VREF_EXT
-D3,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_analog_frontend,VAPWR/GND,0.12,0.12,Ultra-low-leakage (<5nA) dual clamp on UA0_ATEST_OUT
-D4,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_analog_frontend,VAPWR/GND,0.12,0.12,Ultra-low-leakage (<5nA) dual clamp on UA1_VCO_DIV_ANA
-U8,1,LTC6268IS6,LTC6268IS6#TRMPBF,Package_TO_SOT_SMD:TSOT-23-6,sheet_analog_frontend,+5.0V,5.90,5.90,Mezzanine <=1cm high-Z follower (C_in=0.45pF) for UA0_ATEST_OUT
-C29,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,LTC6268 U8 local +5V0_ANA decoupling
-R27,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.15,0.15,Top R of 2:1 cap-compensated tap on UA1_VCO_DIV_ANA
-C44,1,1.0pF NP0,GRM1885C1H1R0BA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.08,0.08,Top compensation C of 2:1 wideband tap (235.6 V/us < 400 V/us)
-R28,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.15,0.15,Bottom R of 2:1 cap-compensated tap on UA1_VCO_DIV_ANA
-C45,1,1.0pF NP0,GRM1885C1H1R0BA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.08,0.08,Bottom compensation C of 2:1 wideband tap
-U9,1,LTC6268IS6,LTC6268IS6#TRMPBF,Package_TO_SOT_SMD:TSOT-23-6,sheet_analog_frontend,+5.0V,5.90,5.90,Mezzanine <=1cm high-Z follower for UA1_TAP_IN
-C30,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,LTC6268 U9 local +5V0_ANA decoupling
-U10,1,LMH6702MF,LMH6702MF/NOPB,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+/-5.0V,4.70,4.70,"Wideband 50 Ohm CFB cable driver (>100mA, 3100 V/us, Av=+2) -> 49.9 Ohm -> SMA2"
-C31,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,LMH6702 U10 +5V0_ANA local decoupling
-C32,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,-5V0_ANA,0.05,0.05,LMH6702 U10 -5V0_ANA local decoupling
-R29,1,237 1%,RC0603FR-07237RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,SMA2_FB,0.05,0.05,LMH6702 CFB optimal feedback resistor Rf=237 Ohm
-R30,1,237 1%,RC0603FR-07237RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,SMA2_FB,0.05,0.05,LMH6702 CFB gain resistor Rg=237 Ohm (Av=+2 -> 0dB into 50R)
-R13,1,49.9 0.5%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,SMA2,0.15,0.15,50 Ohm back-termination for FSWP/E5052B phase-noise analyzer
-J2,1,SMA2_VCO_DIV,142-0701-851,Connector_Coaxial:SMA_Amphenol_132289_EdgeMount,sheet_analog_frontend,SMA2,4.50,4.50,50 Ohm SMA output for f_VCO/128 (ua[1])
-J7,1,SMA_KELVIN_UA5,142-0701-851,Connector_Coaxial:SMA_Amphenol_132289_EdgeMount,sheet_analog_frontend,UA5_KELVIN_VSENSE,4.50,4.50,Direct passive Kelvin sense SMA on ua[5] (UA5_KELVIN_VSENSE)
-JP6,1,JP_ADC_SRC,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_analog_frontend,ADC_AINP,0.30,0.30,Selects ADS127L11 AINP: pos 1-2 ua[0] ATEST; pos 2-3 ua[5] Kelvin
-U12,1,REF6225IDGKR,REF6225IDGKR,Package_SO:VSSOP-8_3.0x3.0mm_P0.65mm,sheet_analog_frontend,+5.0V,4.40,4.40,2.500V ultra-low-noise precision voltage reference
-C36,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,VREF_2V50,0.12,0.12,REF6225 VREF_2V50 10uF output reservoir capacitor
-C37,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,VREF_2V50,0.05,0.05,REF6225 VREF_2V50 100nF HF decoupling
-R31,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_AINN,0.15,0.15,Top R of 2:1 divider generating +1.250V AINN mid-reference
-R32,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_AINN,0.15,0.15,Bottom R of 2:1 divider generating +1.250V AINN mid-reference
-U23,1,OPA320AIDBVR,OPA320AIDBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+5.0V,2.10,2.10,Unity-gain buffer driving ADS127L11 AINN = +1.250V (-1.25..+3.75V span)
-C38,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,ADC_AINN_1V25,0.05,0.05,ADC_AINN_1V25 local reference bypass capacitor
-U11,1,ADS127L11IPWR,ADS127L11IPWR,Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm,sheet_analog_frontend,+5.0V AVDD1/+3.3V IOVDD,11.50,11.50,"24-bit wideband delta-sigma ADC (VREF=2.500V, AINN=+1.250V -> -1.25..+3.75V AINP span)"
-C33,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,+5V0_ANA,0.12,0.12,ADS127L11 U11 AVDD1 10uF bulk decoupling
-C34,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,ADS127L11 U11 AVDD1 100nF HF decoupling
-C35,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,ADS127L11 U11 IOVDD 100nF HF decoupling
-J3,1,J_TT_QFN_DOCK,SSW-120-02-G-D,Connector_PinSocket_2.54mm:PinSocket_2x20_P2.54mm_Vertical,sheet_dut_host,VDPWR_DUT/VAPWR_DUT,3.50,3.50,"Official breakout-ihp-qfn dock (VDPWR, VAPWR, GND, SPI, SAFE_KILL, ua[0..7], clk)"
-J9,1,SMA1_REF_CLK,142-0701-851,Connector_Coaxial:SMA_Amphenol_132289_EdgeMount,sheet_dut_host,REF_CLK,4.50,4.50,Dedicated 10-50 MHz bench reference clock input SMA1
-R33,1,33.0 1%,RC0603FR-0733RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,SPI,0.05,0.05,Series damping resistor coupling HOST_SPI_SCLK -> SPI_SCLK_DUT
-R34,1,33.0 1%,RC0603FR-0733RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,SPI,0.05,0.05,Series damping resistor coupling HOST_SPI_MOSI -> SPI_MOSI_DUT
-R35,1,33.0 1%,RC0603FR-0733RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,SPI,0.05,0.05,Series damping resistor coupling HOST_SPI_MISO -> SPI_MISO_DUT
-SW1,1,SW_ESTOP_KILL,PTS645SM43SMTR92LFS,Button_Switch_SMD:SW_SPST_PTS645,sheet_dut_host,SAFE_KILL,0.35,0.35,Hardware E-stop switch asserting ui_in[7]=1 AND pulling SAFE_KILL_N LOW
-R36,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,SAFE_KILL,0.05,0.05,Pull-down keeping SW_ESTOP_HI LOW when E-stop unpressed
-Q1,1,2N7002,2N7002-7-F,Package_TO_SOT_SMD:SOT-23,sheet_dut_host,SAFE_KILL,0.10,0.10,Pulls SAFE_KILL_N LOW on SW1 E-stop -> shuts down both LT3045 LDOs
-U20,1,SN74LVC1G00DBVR,SN74LVC1G00DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_dut_host,+3.3V,0.25,0.25,Inverts active-low SAFE_KILL_N (INA228 ALERT) -> ALERT_KILL_HI
-U21,1,SN74LVC1G32DBVR,SN74LVC1G32DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_dut_host,+3.3V,0.25,0.25,Hardware OR: SAFE_KILL_UI7 = ALERT_KILL_HI | SW_ESTOP_HI
-R37,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,SAFE_KILL,0.05,0.05,Fail-safe pull-down on DUT SAFE_KILL_UI7 (ui_in[7])
-U14,1,TMP117AIDRVR,TMP117AIDRVR,Package_SON:WSON-6-1EP_2x2mm_P0.65mm_EP1x1.6mm,sheet_dut_host,+3.3V,3.20,3.20,+/-0.1 C I2C PCB temp sensor in via-stitched pocket 1.5mm from DUT
-C40,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_host,+3V3_IO,0.05,0.05,TMP117 U14 local VDD decoupling
-T1,1,PT1000_CHUCK_RTD,NB-PTCO-006,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_dut_host,RTD,5.50,5.50,Exposed-paddle / thermal-chuck Pt1000 RTD header
-U18,1,MAX31865ATP,MAX31865ATP+T,Package_DFN_QFN:TQFN-20-1EP_4x4mm_P0.5mm_EP2.7x2.7mm,sheet_dut_host,+3.3V,5.20,5.20,15-bit SPI RTD-to-digital converter reading chuck Pt1000 T1
-R38,1,4.02k 0.1%,ERA-3AEB4021V,Resistor_SMD:R_0603_1608Metric,sheet_dut_host,RTD,0.15,0.15,Precision 4.02k reference resistor for MAX31865 Pt1000 bridge
-C43,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_host,+3V3_IO,0.05,0.05,MAX31865 U18 local VDD decoupling
-U15,1,FT232HL-REEL,FT232HL-REEL,Package_QFP:LQFP-48_7x7mm_P0.5mm,sheet_dut_host,+3.3V,5.80,5.80,USB-C MPSSE SPI (<=10MHz) + I2C + CS/EN/PGOOD host (sigelink_bringup.py --backend ftdi)
-C41,1,10uF X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_dut_host,+3V3_IO,0.12,0.12,FT232HL U15 +3V3_IO bulk decoupling
-C42,1,100nF X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_host,+3V3_IO,0.05,0.05,FT232HL U15 +3V3_IO HF decoupling
-J4,1,J_PMOD_DIG_OPT,PPPC062LJBN-RC,Connector_PinHeader_2.54mm:PinHeader_2x06_P2.54mm_Horizontal,sheet_dut_host,+3.3V,0.90,0.90,Low-cost ~$25 digital-only Pmod option for Option B (0x22C4) SPI bring-up on TT demoboard
+J8,1,J_PWR_5V_IN,1725669,"TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",sheet_power_inlet_ldos,+5V0_BENCH_RAW,0.75,0.75,Bench +5.0V input terminal (1.20 mm drill)
+JP7,1,JP_PWR_SRC,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_power_inlet_ldos,+5V0_RAW,0.30,0.30,"SPDT selector: pos 1-2 bench J8, pos 2-3 USB-C VBUS"
+F1,1,1.1A 16V PTC,MF-MSMF110/16-2,Fuse:Fuse_1812_4532Metric,sheet_power_inlet_ldos,+5V0_FUSED,0.32,0.32,1.1A hold / 2.2A trip 1812 PTC inlet fuse
+Q2,1,AO3401A,AO3401A,Package_TO_SOT_SMD:SOT-23,sheet_power_inlet_ldos,+5V0_IN,0.14,0.14,"PMOS reverse-polarity + 10ms soft-start (R39=100k, C82=100nF)"
+R39,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,PMOS_RP_G,0.05,0.05,Q2 gate pulldown setting ~10ms inrush soft-start w/ C82
+C82,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,PMOS_RP_G,0.05,0.05,Q2 Gate-to-Source 100nF soft-start inrush limiter cap
+D5,1,SMBJ5.0A,SMBJ5.0A,Diode_SMD:D_SMB,sheet_power_inlet_ldos,+5V0_IN,0.28,0.28,5.0V 600W unidirectional SMB TVS at +5V0_IN inlet
+DS1,1,LED_GREEN_PWR,LTST-C190KGKT,LED_SMD:LED_0603_1608Metric,sheet_power_inlet_ldos,+3V3_IO,0.12,0.12,Outward-edge Green PWR_OK indicator LED on +3V3_IO
+R40,1,1.00k 1%,RC0603FR-071KL,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,+3V3_IO,0.05,0.05,Current-limit resistor for green PWR_OK LED DS1
+FB1,1,120R@100MHz,BLM18PG121SN1D,Inductor_SMD:L_0603_1608Metric,sheet_power_inlet_ldos,+5V0_ANA,0.12,0.12,Ferrite bead isolating +5V0_ANA from +5V0_IN
+U22,1,LDL1117S33R,LDL1117S33R,Package_TO_SOT_SMD:SOT-223-3_TabPin2,sheet_power_inlet_ldos,+5V0_IN -> +3V3_IO,0.68,0.68,"Ceramic-stable +3.3V LDO (1.2A, 87 dB PSRR)"
+C2,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,+5V0_IN,0.12,0.12,+5V0_IN bulk decoupling capacitor
+C3,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,+5V0_IN,0.05,0.05,+5V0_IN HF decoupling capacitor
+C19,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,+3V3_IO,0.12,0.12,U22 LDL1117S33R output bulk capacitor (<=10mm)
+C20,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,+3V3_IO,0.05,0.05,U22 LDL1117S33R output HF decap (<=10mm)
+U1,1,LT3045EDD,LT3045EDD#PBF,Package_DFN_QFN:DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm,sheet_power_inlet_ldos,+5V0_IN,6.80,6.80,VDPWR LDO (R_ILIM=1.50k; PGFB=0.963V; 11:EP_GND)
+C46,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,+5V0_IN,0.12,0.12,Local 10uF input cap at U1 IN1/IN2
+R42,1,22.1k 0.1%,ERA-3AEB2212V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_PGFB,0.15,0.15,U1 PGFB top divider (V_PG_trip=0.963V)
+R43,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_PGFB,0.15,0.15,U1 PGFB bottom divider
+R1,1,1.50k 0.1%,ERA-3AEB152V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_ILIM,0.15,0.15,U1 100.0 mA hardware current limit
+R18,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_EN,0.05,0.05,U1 EN/UV POR safe-off pull-down
+R20,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_PG,0.05,0.05,U1 open-drain PGOOD pull-up
+R3,1,12.0k 0.1%,ERA-3AEB123V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_SET,0.15,0.15,Fixed POR 1.200V setpoint (JP1 pos 1-2)
+JP1,1,JP_VDPWR_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_power_inlet_ldos,VDPWR_SET,0.30,0.30,SPDT jumper: pos 1-2 fixed 12.0k; pos 2-3 bounded trim
+R14,1,10.8k 0.1%,RG1608P-1082-B-T5,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_SET,0.18,0.18,Susumu E192 R_SER_VDPWR (min 1.080V at code 0)
+R15,1,2.37k 0.1%,ERA-3AEB2371V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_SET,0.15,0.15,R_PAR_VDPWR: open-pot=1.317V <= 1.320V
+C12,1,4.7uF 16V X7R,GRM21BR71C475KA73L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,VDPWR_SET,0.10,0.10,Genuine X7R 0805 U1 SET low-noise bypass
+U3,1,AD5270BRMZ-50,AD5270BRMZ-50,Package_SO:MSOP-10_3x3mm_P0.5mm,sheet_power_inlet_ldos,+5V0_IN,4.90,4.90,10-bit 50k SPI rheostat (bounded by R14/R15)
+C14,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,+5V0_IN,0.05,0.05,U3 VDD local decoupling
+C15,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,U3_EXTCAP,0.06,0.06,U3 pin 5 EXT_CAP bypass
+C16,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,+3V3_IO,0.05,0.05,+3V3_IO local decoupling
+C4,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,VDPWR_LDO,0.12,0.12,U1 VDPWR_LDO output 10uF cap (<=10mm)
+C5,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_LDO,0.05,0.05,U1 VDPWR_LDO HF decap (<=10mm)
+C6,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,VDPWR_DUT,0.12,0.12,DUT VDPWR bulk cap
+C7,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,VDPWR_DUT,0.05,0.05,DUT VDPWR HF decap
+U2,1,LT3045EDD,LT3045EDD#PBF,Package_DFN_QFN:DFN-10-1EP_3x3mm_P0.5mm_EP1.65x2.38mm,sheet_power_inlet_ldos,+5V0_IN,6.80,6.80,VAPWR LDO (R_ILIM=1.50k; PGFB=2.661V; 11:EP_GND)
+C47,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,+5V0_IN,0.12,0.12,Local 10uF input cap at U2 IN1/IN2
+R44,1,78.7k 0.1%,ERA-3AEB7872V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_PGFB,0.15,0.15,U2 PGFB top divider (V_PG_trip=2.661V)
+R45,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_PGFB,0.15,0.15,U2 PGFB bottom divider
+R2,1,1.50k 0.1%,ERA-3AEB152V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_ILIM,0.15,0.15,U2 100.0 mA hardware current limit
+R19,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_EN,0.05,0.05,U2 EN/UV POR safe-off pull-down
+R21,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_PG,0.05,0.05,U2 open-drain PGOOD pull-up
+R4,1,33.0k 0.1%,ERA-3AEB333V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_SET,0.15,0.15,Fixed POR 3.300V setpoint (JP2 pos 1-2)
+JP2,1,JP_VAPWR_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_power_inlet_ldos,VAPWR_SET,0.30,0.30,SPDT jumper: pos 1-2 fixed 33.0k; pos 2-3 bounded trim
+R16,1,29.4k 0.1%,ERA-3AEB2942V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_SET,0.15,0.15,R_SER_VAPWR: sets VAPWR min=2.940V
+R17,1,3.57k 0.1%,ERA-3AEB3571V,Resistor_SMD:R_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_SET,0.15,0.15,R_PAR_VAPWR: open-pot=3.297V <= 3.300V
+C13,1,4.7uF 16V X7R,GRM21BR71C475KA73L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,VAPWR_SET,0.10,0.10,Genuine X7R 0805 U2 SET low-noise bypass
+U4,1,AD5270BRMZ-50,AD5270BRMZ-50,Package_SO:MSOP-10_3x3mm_P0.5mm,sheet_power_inlet_ldos,+5V0_IN,4.90,4.90,10-bit 50k SPI rheostat (bounded by R16/R17)
+C17,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,+5V0_IN,0.05,0.05,U4 VDD local decoupling
+C18,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,U4_EXTCAP,0.06,0.06,U4 pin 5 EXT_CAP bypass
+C8,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,VAPWR_LDO,0.12,0.12,U2 VAPWR_LDO output 10uF cap (<=10mm)
+C9,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_LDO,0.05,0.05,U2 VAPWR_LDO HF decap (<=10mm)
+C10,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_power_inlet_ldos,VAPWR_PRE_BT,0.12,0.12,VAPWR pre-bias-T 10uF bulk cap
+C11,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_inlet_ldos,VAPWR_PRE_BT,0.05,0.05,VAPWR pre-bias-T 100nF HF decap
+JP4,1,JP_SLEEP1,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_power_monitors_psrr,VDPWR,0.20,0.20,CLOSED=100mOhm R5; OPEN=10.0k R6 sleep sense
+R5,1,0.100 1% 0.5W,CSR1206FTR100,Resistor_SMD:R_1206_3216Metric,sheet_power_monitors_psrr,VDPWR,0.45,0.45,100 mOhm active shunt for INA228 U5
+R6,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,VDPWR,0.15,0.15,Precision 10.0k sleep-sense shunt (U5)
+JP5,1,JP_SLEEP2,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_power_monitors_psrr,VAPWR,0.20,0.20,CLOSED=100mOhm R7; OPEN=10.0k R8 sleep sense
+R7,1,0.100 1% 0.5W,CSR1206FTR100,Resistor_SMD:R_1206_3216Metric,sheet_power_monitors_psrr,VAPWR,0.45,0.45,100 mOhm active shunt for INA228 U6
+R8,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,VAPWR,0.15,0.15,Precision 10.0k sleep-sense shunt (U6)
+U5,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,sheet_power_monitors_psrr,+3V3_IO,4.10,4.10,20-bit I2C VDPWR monitor (0x40); VBUS tied upstream to VDPWR_LDO (0 sleep shunt leakage)
+R47,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,U5_A1,0.03,0.03,0R strap: U5 A1=GND (0x40)
+R48,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,U5_A0,0.03,0.03,0R strap: U5 A0=GND (0x40)
+C48,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitors_psrr,+3V3_IO,0.05,0.05,U5 VS local decoupling (<=10mm)
+U6,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,sheet_power_monitors_psrr,+3V3_IO,4.10,4.10,20-bit I2C VAPWR monitor (0x41); VBUS tied upstream to VAPWR_LDO (0 sleep shunt leakage)
+R49,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,U6_A1,0.03,0.03,0R strap: U6 A1=GND (0x41)
+R50,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,U6_A0,0.03,0.03,0R strap: U6 A0=+3V3_IO (0x41)
+C49,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitors_psrr,+3V3_IO,0.05,0.05,U6 VS local decoupling (<=10mm)
+R24,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SAFE_KILL_N,0.05,0.05,Open-drain SAFE_KILL_N pull-up
+U19,1,SN74LVC2G08DCUR,SN74LVC2G08DCUR,Package_SO:VSSOP-8_2.3x2mm_P0.5mm,sheet_power_monitors_psrr,+3V3_IO,0.35,0.35,Hardware shutdown gate: LT3045 EN = HOST_EN AND SAFE_KILL_N
+C58,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitors_psrr,+3V3_IO,0.05,0.05,U19 VCC local decoupling (<=10mm)
+R25,1,4.70k 1%,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,HOST_VDPWR_EN,0.05,0.05,Strong 4.70k POR pull-down overcoming FT232HL 75k PU (0.195V)
+R26,1,4.70k 1%,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,HOST_VAPWR_EN,0.05,0.05,Strong 4.70k POR pull-down overcoming FT232HL 75k PU (0.195V)
+J17,1,SMA_BT_DC_OUT,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_power_monitors_psrr,VAPWR_PRE_BT,4.50,4.50,Coax feed to off-board ZFBT-4R2GW+ DC port (JP3 OPEN)
+J18,1,SMA_BT_RFDC_IN,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_power_monitors_psrr,VAPWR_DUT,4.50,4.50,Coax return from off-board ZFBT-4R2GW+ RF+DC port
+J6,1,SMA_VDPWR_REF,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_power_monitors_psrr,VDPWR_DUT,4.50,4.50,Dedicated Kelvin RF sense SMA on VDPWR_DUT rail
+JP3,1,JP_PSRR_DECAP,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_power_monitors_psrr,VAPWR,0.20,0.20,CLOSED normal ops (bypasses external bias-T); OPEN Test 9a
+R9,1,10.0 1%,RC0603FR-0710RL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,VAPWR_DUT,0.05,0.05,PSRR damping snubber R (10R + 100nF C1)
+C1,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_power_monitors_psrr,VAPWR_DUT,0.05,0.05,PSRR damping snubber C
+D2,1,SMF3.3A,SMF3.3A,Diode_SMD:D_SOD-123F,sheet_power_monitors_psrr,VAPWR_DUT,0.24,0.24,Littelfuse SMF3.3A (VRWM=3.3V) TVS clamp on VAPWR_DUT
+J1,1,SMA_PSRR_REF,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_power_monitors_psrr,VAPWR_DUT,4.50,4.50,Local Kelvin RF sense SMA right at DUT VAPWR rail
+R73,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,SPI_CS_N_DUT POR pull-up
+R74,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,HOST_SPI_CS_POT1 POR pull-up
+R75,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,HOST_SPI_CS_POT2 POR pull-up
+R76,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,HOST_SPI_CS_POT3 POR pull-up
+R77,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,HOST_SPI_CS_DAC POR pull-up
+R78,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,HOST_SPI_CS_ADC POR pull-up
+R79,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_power_monitors_psrr,SPI_CS,0.05,0.05,HOST_SPI_CS_RTD POR pull-up
+U17,1,TPS60403DBVR,TPS60403DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+5V0_ANA -> -5V0_ANA,1.35,1.35,Inverting charge pump for LMH6702 (isolated from AFE)
+C25,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,TPS60403,0.06,0.06,U17 flying cap
+C21,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,+5V0_ANA,0.12,0.12,+5V0_ANA bulk decoupling
+C22,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,+5V0_ANA HF decoupling
+C23,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,-5V0_ANA,0.12,0.12,-5V0_ANA bulk decoupling
+C24,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,-5V0_ANA,0.05,0.05,-5V0_ANA HF decoupling
+U7,1,DAC80504RTER,DAC80504RTER,Package_DFN_QFN:Texas_RTE0016D_WQFN-16-1EP_3x3mm_P0.5mm_EP1.65x1.65mm,sheet_analog_frontend,+3V3_IO,9.20,9.20,"Quad 16-bit DAC (exact 17p WQFN-16-1EP, 0R straps R51..54)"
+R51,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,U7_GAIN,0.03,0.03,U7 GAINx2 strap
+R52,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,U7_RSTSEL,0.03,0.03,U7 zero-scale POR strap
+R53,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,U7_REFDIV,0.03,0.03,U7 DIV/2 strap
+R54,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,U7_LDAC_N,0.03,0.03,U7 sync LDAC strap
+C26,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,+3V3_IO,0.12,0.12,U7 VDD bulk
+C27,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,U7 VDD HF
+C50,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,U7 VIO HF
+C28,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,DAC_VREF,0.06,0.06,U7 REF bypass
+J5,1,J_DAC_AUX,TSW-104-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical,sheet_analog_frontend,DAC_AUX,0.35,0.35,Aux header for DAC80504 Ch A/C/D
+R10,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,VREF_DIV,0.15,0.15,2:1 divider top (<=1.250V)
+R11,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,VREF_DIV,0.15,0.15,2:1 divider bot
+U16,1,OPA320AIDBVR,OPA320AIDBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+3V3_IO,2.10,2.10,Unity-gain RRIO buffer for 2:1 VREF divider
+C39,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,U16 local decoupling (<=10mm)
+R12,1,1.00k 0.1%,ERA-3AEB102V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,UA4_VREF_EXT,0.15,0.15,Series current limit before BAV199
+D1,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_analog_frontend,VAPWR/GND,0.12,0.12,Dual <5nA clamp on UA4_VREF_EXT
+D3,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_analog_frontend,VAPWR/GND,0.12,0.12,Dual <5nA clamp on UA0_ATEST_OUT
+D4,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_analog_frontend,VAPWR/GND,0.12,0.12,Dual <5nA clamp on UA1_VCO_DIV_ANA
+U8,1,LTC6268IS6,LTC6268IS6#TRMPBF,Package_TO_SOT_SMD:TSOT-23-6,sheet_analog_frontend,+5V0_ANA,5.90,5.90,<=1cm high-Z follower for UA0_ATEST_OUT
+C29,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,U8 local decoupling
+JP8,1,JP_DIV_SRC,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_analog_frontend,DIV_MUX_PRE,0.30,0.30,"UPSTREAM of 2:1 tap: pos 1-2 UA1_VCO_DIV_ANA (/128), pos 2-3 UO_DIV_MON (/512) -> 0 clipping!"
+R27,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.15,0.15,Top R of 2:1 wideband tap (post-JP8)
+C44,1,1.0pF 50V C0G,GRM1885C1H1R0BA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.08,0.08,Top comp C of 2:1 wideband tap
+R28,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.15,0.15,Bot R of 2:1 wideband tap
+C45,1,1.0pF 50V C0G,GRM1885C1H1R0BA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,UA1_TAP,0.08,0.08,Bot comp C of 2:1 wideband tap
+U9,1,LTC6268IS6,LTC6268IS6#TRMPBF,Package_TO_SOT_SMD:TSOT-23-6,sheet_analog_frontend,+5V0_ANA,5.90,5.90,<=1cm high-Z follower for 2:1-attenuated UA1_TAP_IN
+C30,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,U9 local decoupling
+U10,1,LMH6702MF,LMH6702MF/NOPB,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+/-5.0V,4.70,4.70,Wideband 50R CFB driver (L2 void strictly under -IN/OUT)
+C31,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,U10 +5V0_ANA decap
+C32,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,-5V0_ANA,0.05,0.05,U10 -5V0_ANA decap
+C51,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+/-5V0_ANA,0.05,0.05,U10 TI cross-supply decoupling cap
+R29,1,237 1%,RC0603FR-07237RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,SMA2_FB,0.05,0.05,LMH6702 Rf=237R
+R30,1,237 1%,RC0603FR-07237RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,SMA2_FB,0.05,0.05,LMH6702 Rg=237R (Av=+2)
+R13,1,49.9 0.1%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,SMA2,0.15,0.15,50 Ohm back-term before C79 DC block
+C79,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,SMA2,0.05,0.05,DC-blocking cap protecting 50R FSWP/E5052B input
+J2,1,SMA2_VCO_DIV,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_analog_frontend,SMA2,4.50,4.50,AC-coupled 50R SMA output for f_VCO/128 or /512
+J7,1,SMA_KELVIN_UA5,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_analog_frontend,UA5_KELVIN_VSENSE,4.50,4.50,Passive Kelvin sense SMA on ua[5]
+JP6,1,JP_ADC_SRC,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,sheet_analog_frontend,ADC_AINP,0.30,0.30,Selects AINP: pos 1-2 ATEST_BUF; pos 2-3 UA5_KELVIN
+R59,1,100 0.1%,ERA-3AEB101V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_AINP_FILT,0.15,0.15,AINP anti-alias RC R (f_c=1.59MHz)
+C57,1,1.0nF 50V C0G,GRM1885C1H102JA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,ADC_AINP_FILT,0.08,0.08,AINP anti-alias C0G cap
+U12,1,REF6225IDGKR,REF6225IDGKR,Package_SO:VSSOP-8_3.0x3.0mm_P0.65mm,sheet_analog_frontend,+5V0_ANA,4.40,4.40,2.500V ref (C36=22uF 1206 + C37=100nF both behind R55=50mR!)
+C52,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,U12 VIN decap
+C53,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,REF_FILT,0.06,0.06,U12 pin 4 FILT 1uF cap
+R55,1,0.050 1%,RL0603FR-070R05L,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,VREF_2V50,0.18,0.18,50mOhm ESR stability R in series with C36+C37
+C36,1,22uF 16V X7R,GRM31CR71C226KE15L,Capacitor_SMD:C_1206_3216Metric,sheet_analog_frontend,VREF_CL_MID,0.35,0.35,22uF 1206 reservoir cap behind R55 (derated >=16uF @ 2.5V)
+C37,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,VREF_CL_MID,0.05,0.05,100nF HF cap behind R55 (does NOT bypass ESR resistor!)
+R31,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_AINN,0.15,0.15,Top R of +1.250V AINN divider
+R32,1,10.0k 0.1% 15ppm,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_AINN,0.15,0.15,Bot R of +1.250V AINN divider
+U23,1,OPA320AIDBVR,OPA320AIDBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_analog_frontend,+5V0_ANA,2.10,2.10,Unity-gain AINN buffer isolated by R72=100R + C38=1.0nF C0G
+C61,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,U23 +5V0_ANA decap
+R72,1,100 0.1%,ERA-3AEB101V,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_AINN_1V25,0.15,0.15,OPA320 U23 output isolation R matching R59=100R (zero oscillation!)
+C38,1,1.0nF 50V C0G,GRM1885C1H102JA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,ADC_AINN_1V25,0.08,0.08,AINN 1.0nF C0G cap matching C57=1.0nF (zero OPA320 oscillation!)
+U11,1,ADS127L11IPWR,ADS127L11IPWR,Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm,sheet_analog_frontend,+5V0_ANA/+3V3_IO,11.50,11.50,24-bit delta-sigma ADC (matched 100R/1nF AINP & AINN)
+C54,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,ADC_CAPA,0.06,0.06,U11 CAPA bypass
+C55,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,ADC_VCM,0.05,0.05,U11 VCM bypass
+C56,1,1uF 25V X7R,GRM188R71E105KA12D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,ADC_CAPD,0.06,0.06,U11 CAPD bypass
+R56,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_RESET_N,0.05,0.05,U11 RESET_N PU
+R57,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_CLK_SEL,0.03,0.03,U11 CLK=GND internal osc
+R58,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_analog_frontend,ADC_START,0.05,0.05,U11 START PU
+C33,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_analog_frontend,+5V0_ANA,0.12,0.12,U11 AVDD bulk
+C34,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+5V0_ANA,0.05,0.05,U11 AVDD HF
+C35,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_analog_frontend,+3V3_IO,0.05,0.05,U11 IOVDD HF
+J3,1,J_TT_QFN_DOCK,TST-120-01-G-D,Connector_IDC:IDC-Header_2x20_P2.54mm_Vertical,sheet_dut_interlock_thermal,40-Pin Dock,3.50,3.50,Keyed 2x20 IDC header (mates via IDSD-20-D-04.00-G 1:1 ribbon to Combo J20; det>0)
+J9,1,SMA1_REF_CLK,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_dut_interlock_thermal,SMA1_RF_IN,4.50,4.50,10-50 MHz bench ref clock SMA1 -> 50R/AC/Schmitt U26
+R80,1,49.9 0.1%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,SMA1_RF_IN,0.15,0.15,50 Ohm input termination on SMA1_REF_CLK
+C80,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,CLK_AC_BIAS,0.05,0.05,AC coupling cap into U26 Schmitt clock squarer
+R81,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,CLK_AC_BIAS,0.05,0.05,Mid-rail bias top R for U26 Schmitt input
+R82,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,CLK_AC_BIAS,0.05,0.05,Mid-rail bias bot R for U26 Schmitt input
+D8,1,BAV199,BAV199-7-F,Package_TO_SOT_SMD:SOT-23,sheet_dut_interlock_thermal,+3V3_IO/GND,0.12,0.12,ESD/overdrive clamp on SMA1 clock input
+U26,1,SN74LVC1G17DBVR,SN74LVC1G17DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_dut_interlock_thermal,+3V3_IO,0.28,0.28,Schmitt-trigger clock squarer (0-3.3V clean REF_CLK_SMA1)
+C81,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U26 Schmitt trigger local decap
+J11,1,J_UA23_TH_DIFF,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_dut_interlock_thermal,UA2/UA3,0.20,0.20,2-pin diff header for ua[2]/ua[3] SEF T&H
+R33,1,33.0 1%,RC0603FR-0733RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,SPI,0.05,0.05,HOST_SPI_SCLK -> SPI_SCLK_DUT damping
+R34,1,33.0 1%,RC0603FR-0733RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,SPI,0.05,0.05,HOST_SPI_MOSI -> SPI_MOSI_DUT damping
+U25,1,SN74LVC1G125DBVR,SN74LVC1G125DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_dut_interlock_thermal,+3V3_IO,0.28,0.28,Tri-state MISO isolator (OE_N=SPI_CS_N_DUT): eliminates non-tristate ASIC bus contention!
+C78,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U25 tri-state buffer local decap
+R35,1,33.0 1%,RC0603FR-0733RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,SPI,0.05,0.05,HOST_SPI_MISO -> SPI_MISO_DUT_BUF (post-U25) damping
+R60,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,DUT_RST_N,0.05,0.05,DUT_RST_N pull-up
+R61,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,UO_SYNC_ERR,0.05,0.05,UO_SYNC_ERR pull-down
+R62,1,4.70k 1%,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,HOST_VCC_S3_EN,0.05,0.05,Strong 4.70k POR pull-down overcoming FT232HL 75k PU
+R63,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,VCC_S3_PG,0.05,0.05,VCC_S3_PG open-drain PU
+SW1,1,SW_ESTOP_KILL,PTS645SM43SMTR92LFS,Button_Switch_SMD:SW_SPST_PTS645,sheet_dut_interlock_thermal,SAFE_KILL,0.35,0.35,4-pad gull-wing hardware E-stop switch
+R36,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,SAFE_KILL,0.05,0.05,SW_ESTOP_HI pull-down
+Q1,1,2N7002,2N7002-7-F,Package_TO_SOT_SMD:SOT-23,sheet_dut_interlock_thermal,SAFE_KILL,0.10,0.10,Pulls SAFE_KILL_N LOW on E-stop
+U20,1,SN74LVC1G00DBVR,SN74LVC1G00DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_dut_interlock_thermal,+3V3_IO,0.25,0.25,Inverts SAFE_KILL_N -> ALERT_KILL_HI
+C59,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U20 local decap
+U21,1,SN74LVC1G32DBVR,SN74LVC1G32DBVR,Package_TO_SOT_SMD:SOT-23-5,sheet_dut_interlock_thermal,+3V3_IO,0.25,0.25,OR gate: SAFE_KILL_UI7 = ALERT_KILL_HI | SW_ESTOP_HI
+C60,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U21 local decap
+R37,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,SAFE_KILL,0.05,0.05,SAFE_KILL_UI7 pull-down
+DS2,1,LED_RED_FAULT,LTST-C190KRKT,LED_SMD:LED_0603_1608Metric,sheet_dut_interlock_thermal,ALERT_KILL_HI,0.12,0.12,Red FAULT LED driven by buffered ALERT_KILL_HI
+R41,1,1.00k 1%,RC0603FR-071KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,ALERT_KILL_HI,0.05,0.05,DS2 current-limit resistor
+U14,1,TMP117AIDRVR,TMP117AIDRVR,Package_SON:WSON-6-1EP_2x2mm_P0.65mm_EP1x1.6mm,sheet_dut_interlock_thermal,+3V3_IO,3.20,3.20,"+/-0.1C I2C temp sensor (0x48, floating EP, 0 traces under body)"
+R64,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,TMP117_ALERT,0.05,0.05,U14 ALERT PU
+R65,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,U14_ADD0,0.03,0.03,U14 ADD0=GND (0x48)
+C40,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U14 local decap
+T1,1,J_RTD_PT1000,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_dut_interlock_thermal,RTD,0.25,0.25,2-pin header for off-board Pt1000 chuck sensor (NB-PTCO-006)
+U18,1,MAX31865ATP,MAX31865ATP+T,Package_DFN_QFN:TQFN-20-1EP_5x5mm_P0.65mm_EP3.25x3.25mm,sheet_dut_interlock_thermal,+3V3_IO,5.20,5.20,"15-bit SPI RTD ADC (5x5mm TQFN-20-1EP, R38=4.02k)"
+R38,1,4.02k 0.1%,ERA-3AEB4021V,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,RTD,0.15,0.15,MAX31865 4.02k R_REF
+R66,1,0R 1%,RC0603JR-070RL,Resistor_SMD:R_0603_1608Metric,sheet_dut_interlock_thermal,U18_FORCE2,0.03,0.03,U18 FORCE2=GND strap
+C43,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U18 VDD decap
+C62,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,+3V3_IO,0.05,0.05,U18 DVDD decap
+C63,1,10nF 50V C0G,GRM1885C1H103JA01D,Capacitor_SMD:C_0603_1608Metric,sheet_dut_interlock_thermal,RTD,0.08,0.08,RTD differential EMI cap
+J12,1,SMA_CAL_THRU_A,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_dut_interlock_thermal,CAL_THRU_20MM,4.50,4.50,PCB_THRU_20MM port A
+J13,1,SMA_CAL_THRU_B,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_dut_interlock_thermal,CAL_THRU_20MM,4.50,4.50,PCB_THRU_20MM port B
+J14,1,SMA_CAL_LINE_A,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_dut_interlock_thermal,CAL_TRL_LINE_30MM,4.50,4.50,PCB_TRL_LINE_30MM port A
+J15,1,SMA_CAL_LINE_B,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_dut_interlock_thermal,CAL_TRL_LINE_30MM,4.50,4.50,PCB_TRL_LINE_30MM port B
+J16,1,SMA_CAL_SHORT,142-0701-851,Connector_Coaxial:SMA_Cinch_142-0701-851_EdgeMount,sheet_dut_interlock_thermal,PCB_TRL_SHORT,4.50,4.50,PCB_TRL_SHORT 10mm reflect short
+MH1,1,M3_GND_NW,M3-PLATED-GND,MountingHole:MountingHole_3.2mm_M3_Pad_Via,sheet_dut_interlock_thermal,GND,0.00,0.00,M3 plated MH NW
+MH2,1,M3_GND_NE,M3-PLATED-GND,MountingHole:MountingHole_3.2mm_M3_Pad_Via,sheet_dut_interlock_thermal,GND,0.00,0.00,M3 plated MH NE
+MH3,1,M3_GND_SW,M3-PLATED-GND,MountingHole:MountingHole_3.2mm_M3_Pad_Via,sheet_dut_interlock_thermal,GND,0.00,0.00,M3 plated MH SW
+MH4,1,M3_GND_SE,M3-PLATED-GND,MountingHole:MountingHole_3.2mm_M3_Pad_Via,sheet_dut_interlock_thermal,GND,0.00,0.00,M3 plated MH SE
+J10,1,USB_C_HOST,USB4105-GF-A,Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal,sheet_usb_ft232h_host,+5V0_USB_RAW,1.15,1.15,GCT USB4105-GF-A (12 merged physical Cu pads + 2x0.65mm NPTH pegs + 4xTH shield stakes)
+R67,1,5.10k 1%,RC0603FR-075K1L,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,USB_CC1,0.05,0.05,USB-C CC1 Rd
+R68,1,5.10k 1%,RC0603FR-075K1L,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,USB_CC2,0.05,0.05,USB-C CC2 Rd
+D6,1,USBLC6-2SC6,USBLC6-2SC6,Package_TO_SOT_SMD:SOT-23-6,sheet_usb_ft232h_host,+5V0_USB_RAW,0.42,0.42,Zero-crossover flow-through USB 2.0 ESD suppressor
+U15,1,FT232HL-REEL,FT232HL-REEL,Package_QFP:LQFP-48_7x7mm_P0.5mm,sheet_usb_ft232h_host,+5V0_IN -> FT_3V3,5.80,5.80,48-pin MPSSE USB host: VREGIN=+5V0_IN -> internal 3.3V LDO outputs FT_3V3 (DS_FT232H Fig 6.2)
+Y1,1,12.000MHz 18pF,ABM3B-12.000MHZ-B2-T,Crystal:Crystal_SMD_5032-4Pin_5.0x3.2mm,sheet_usb_ft232h_host,FT_XTAL,0.65,0.65,12.000 MHz 18pF <=70R ESR 5.0x3.2mm crystal (matched to 27pF)
+C64,1,27pF 50V C0G,GRM1885C1H270JA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_XCSI,0.05,0.05,Y1 load cap C1
+C65,1,27pF 50V C0G,GRM1885C1H270JA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_XCSO,0.05,0.05,Y1 load cap C2
+FB2,1,600R@100MHz,BLM18PG601SN1D,Inductor_SMD:L_0603_1608Metric,sheet_usb_ft232h_host,FT_VPHY,0.12,0.12,U15 VPHY ferrite from FT_3V3
+C66,1,4.7uF 16V X7R,GRM21BR71C475KA73L,Capacitor_SMD:C_0805_2012Metric,sheet_usb_ft232h_host,FT_VPHY,0.10,0.10,Genuine X7R 0805 VPHY bulk
+C67,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_VPHY,0.05,0.05,U15 VPHY HF
+FB3,1,600R@100MHz,BLM18PG601SN1D,Inductor_SMD:L_0603_1608Metric,sheet_usb_ft232h_host,FT_VPLL,0.12,0.12,U15 VPLL ferrite from FT_3V3
+C68,1,4.7uF 16V X7R,GRM21BR71C475KA73L,Capacitor_SMD:C_0805_2012Metric,sheet_usb_ft232h_host,FT_VPLL,0.10,0.10,Genuine X7R 0805 VPLL bulk
+C69,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_VPLL,0.05,0.05,U15 VPLL HF
+R69,1,12.0k 1%,ERA-3AEB123V,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,FT_REF,0.15,0.15,U15 pin 5 REF resistor
+R70,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,FT_RESET_N,0.05,0.05,U15 pin 34 RESET_N PU to FT_3V3
+C41,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,sheet_usb_ft232h_host,+3V3_IO,0.12,0.12,SW zone +3V3_IO bulk decoupling
+C42,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,+5V0_IN,0.05,0.05,U15 pin 40 VREGIN +5V0_IN local HF decap
+C70,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_3V3,0.05,0.05,U15 pin 12 VCCIO1 decap
+C71,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_3V3,0.05,0.05,U15 pin 24 VCCIO2 decap
+C72,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_3V3,0.05,0.05,U15 pin 46 VCCIO3 decap
+C73,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_VCCA,0.05,0.05,U15 pin 37 VCCA 1.8V decap (<=10mm)
+C74,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_VCCCORE,0.05,0.05,U15 pin 38 VCCCORE 1.8V decap (<=10mm)
+C75,1,4.7uF 16V X7R,GRM21BR71C475KA73L,Capacitor_SMD:C_0805_2012Metric,sheet_usb_ft232h_host,FT_3V3,0.10,0.10,Genuine X7R 0805 U15 pin 39 VCCD LDO bulk
+C76,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,FT_3V3,0.05,0.05,U15 pin 39 VCCD HF decoupling
+U24,1,TCA9534PWR,TCA9534PWR,Package_SO:TSSOP-16_4.4x5mm_P0.65mm,sheet_usb_ft232h_host,+3V3_IO,0.85,0.85,8-bit I2C GPIO expander (0x20) reading all PG/ALERT/DRDY flags
+C77,1,100nF 25V X7R,GRM188R71E104KA01D,Capacitor_SMD:C_0603_1608Metric,sheet_usb_ft232h_host,+3V3_IO,0.05,0.05,U24 VCC local decap
+R71,1,10.0k 1%,RC0603FR-0710KL,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,U24_INT_N,0.05,0.05,U24 INT_N PU
+R22,1,2.20k 1%,RC0603FR-072K2L,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,I2C,0.05,0.05,400kHz Fast-mode I2C SCL pull-up
+R23,1,2.20k 1%,RC0603FR-072K2L,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,I2C,0.05,0.05,400kHz Fast-mode I2C SDA pull-up
+R46,1,4.70k 1%,RC0603FR-074K7L,Resistor_SMD:R_0603_1608Metric,sheet_usb_ft232h_host,HOST_SPI_MISO,0.05,0.05,Mandatory 4.70k PU for AD5270 open-drain SDO
+J4,1,J_PMOD_DIG_OPT,PPPC062LJBN-RC,Connector_PinSocket_2.54mm:PinSocket_2x06_P2.54mm_Horizontal,sheet_usb_ft232h_host,PMOD_VCC,0.90,0.90,Real 12-pin 2x6 Digilent Pmod Type 2 SPI header (power isolated via JP9)
+JP9,1,JP_PMOD_PWR,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,sheet_usb_ft232h_host,PMOD_VCC,0.20,0.20,Default OPEN when plugging into self-powered TT demoboard
+D7,1,TPD4E05U06DQA,TPD4E05U06DQA,Package_SON:USON-10_2.5x1.0mm_P0.5mm,sheet_usb_ft232h_host,PMOD_ESD,0.38,0.38,0.5 pF 4-ch ESD array on J4 Pmod SPI lines
+TP1,1,TP_5V0_IN,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,+5V0_IN,0.00,0.00,TP +5V0_IN
+TP2,1,TP_5V0_ANA,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,+5V0_ANA,0.00,0.00,TP +5V0_ANA
+TP3,1,TP_N5V0_ANA,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,-5V0_ANA,0.00,0.00,TP -5V0_ANA
+TP4,1,TP_3V3_IO,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,+3V3_IO,0.00,0.00,TP +3V3_IO
+TP5,1,TP_VDPWR_DUT,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,VDPWR_DUT,0.00,0.00,TP VDPWR_DUT
+TP6,1,TP_VAPWR_DUT,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,VAPWR_DUT,0.00,0.00,TP VAPWR_DUT
+TP7,1,TP_VREF_2V50,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,VREF_2V50,0.00,0.00,TP VREF_2V50
+TP8,1,TP_AINN_1V25,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,ADC_AINN_1V25,0.00,0.00,TP ADC_AINN_1V25
+TP9,1,TP_SAFE_KILL_N,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,SAFE_KILL_N,0.00,0.00,TP SAFE_KILL_N
+TP10,1,TP_SPI_SCLK,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,SPI_SCLK_DUT,0.00,0.00,TP SPI_SCLK_DUT
+TP11,1,TP_I2C_SCL,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,I2C_SCL,0.00,0.00,TP I2C_SCL
+TP12,1,TP_UO_DIV_MON,PCB-TP-ENIG-1MM,TestPoint:TestPoint_Pad_D1.0mm,sheet_usb_ft232h_host,UO_DIV_MON,0.00,0.00,TP UO_DIV_MON
+TPG1,1,TP_GND_PWR,5001,TestPoint:TestPoint_Keystone_5000-5004_Miniature,sheet_usb_ft232h_host,GND,0.25,0.25,Scope GND clip Power zone
+TPG2,1,TP_GND_VREF,5001,TestPoint:TestPoint_Keystone_5000-5004_Miniature,sheet_usb_ft232h_host,GND,0.25,0.25,Scope GND clip adjacent TP7/TP8
+TPG3,1,TP_GND_AFE,5001,TestPoint:TestPoint_Keystone_5000-5004_Miniature,sheet_usb_ft232h_host,GND,0.25,0.25,Scope GND clip AFE/LMH6702
+TPG4,1,TP_GND_DIG,5001,TestPoint:TestPoint_Keystone_5000-5004_Miniature,sheet_usb_ft232h_host,GND,0.25,0.25,Scope GND clip FT232HL/Pmod

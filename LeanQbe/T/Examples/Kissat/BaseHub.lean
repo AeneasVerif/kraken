@@ -256,7 +256,6 @@ public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard1
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard10
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard11
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard12
-public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard13
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard2
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard3
 public import LeanQbe.T.Examples.Kissat.NvCdcl.Shard4

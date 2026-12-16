@@ -233,7 +233,7 @@ private theorem ii_init_split_mem {workPtr workCap padBv : BitVec 64}
   rw [bytesMem_split workPtr workBs (by omega : iiPad64 workPtr ≤ workBs.length)] at hm
   have hm1 : (bytesMem (workPtr + BitVec.ofNat 64 (iiPad64 workPtr))
       (workBs.drop (iiPad64 workPtr)) ⋆
-      (bytesMem workPtr (workBs.take (iiPad64 workPtr)) ⋆ R)) m := by framecalc using hm
+      (bytesMem workPtr (workBs.take (iiPad64 workPtr)) ⋆ R)) m := fperm% hm
   rcases sep_iff.mp hm1 with ⟨mW, mRest, hun, hd, hW, hRest⟩
   have hRegAll : region (workPtr + BitVec.ofNat 64 (iiPad64 workPtr))
       (workCap.toNat - iiPad64 workPtr) mW :=
@@ -247,10 +247,10 @@ private theorem ii_init_split_mem {workPtr workCap padBv : BitVec 64}
   have hmReg : (region (workPtr + BitVec.ofNat 64 (iiPad64 workPtr)) wcCtxBytesNat ⋆
       (bytesMem workPtr (workBs.take (iiPad64 workPtr)) ⋆
         region (workPtr + BitVec.ofNat 64 (iiPad64 workPtr) + BitVec.ofNat 64 wcCtxBytesNat)
-          (workCap.toNat - iiPad64 workPtr - wcCtxBytesNat) ⋆ R)) m := by framecalc using hJoin
+          (workCap.toNat - iiPad64 workPtr - wcCtxBytesNat) ⋆ R)) m := fperm% hJoin
   obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
   rw [wcCtxMem_eq_At] at hm0
-  exact ⟨s0, by framecalc using hm0⟩
+  exact ⟨s0, fperm% hm0⟩
 
 private theorem ii_init_post {aigPtr aigLen invPtr invLen workPtr workCap padBv : BitVec 64}
     {workBs : List UInt8} {s0 : WcCtxState} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -308,7 +308,7 @@ private theorem ii_init_post {aigPtr aigLen invPtr invLen workPtr workCap padBv 
       0#64).set_wit_ptr invPtr).set_wit_len invLen).set_wit_pos
         0#64).set_work_ptr (workPtr + padBv)).set_work_cap (workCap - padBv) := rfl
   rw [hCtx]
-  framecalc using hm'
+  fperm hm'
 
 /-- FrameCalc V2 WP soundness for `ii_init`. -/
 public theorem ii_init_wp (Γ : Env) :
@@ -347,7 +347,7 @@ public theorem ii_init_wp (Γ : Env) :
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact ii_init_post (s0 := s0) hQ hPadN hAigNw hInvNw hWkNw hCap (by framecalc)
+                exact ii_init_post (s0 := s0) hQ hPadN hAigNw hInvNw hWkNw hCap (by fperm)
         · tactic =>
             have hPadN : ((8#64 - (workPtr &&& 7#64)) &&& 7#64).toNat = iiPad64 workPtr := by
               have hWnz : workPtr ≠ 0#64 := ‹_›
@@ -368,6 +368,6 @@ public theorem ii_init_wp (Γ : Env) :
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact ii_init_post (s0 := s0) hQ hPadN hAigNw hInvNw hWkNw hCap (by framecalc)
+                exact ii_init_post (s0 := s0) hQ hPadN hAigNw hInvNw hWkNw hCap (by fperm)
 
 end LeanQbe.T.Examples.Cec.IndInv.Proofs

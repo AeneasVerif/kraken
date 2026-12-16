@@ -46,10 +46,10 @@ namespace LeanQbe.T.Examples.Crypto.Sha512.Spec
 
 public theorem hmacNormalizeKey_length (key : List UInt8) :
     (hmacNormalizeKey key).length = 128 := by
-  dsimp only [hmacNormalizeKey]
-  split
-  · simp [sha512_length]
-  · simp; omega
+  dsimp only [hmacNormalizeKey]; by_cases h : 128 < key.length
+  · simp [h, sha512_length]
+  · simp only [h, ↓reduceIte, List.length_append, List.length_replicate]
+    exact Nat.add_sub_of_le (Nat.le_of_not_lt h)
 
 public theorem hmacSha512_length (key msg : List UInt8) :
     (hmacSha512 key msg).length = 64 :=
@@ -93,15 +93,15 @@ public theorem hkdfExpandBlocks_length (prk info : List UInt8) (rem ctr : Nat)
   | zero => rfl
   | succ k ih =>
     simp only [hkdfExpandBlocks, List.length_append, hmacSha512_length, ih]
-    omega
+    rw [Nat.mul_succ, Nat.add_comm]
 
 public theorem hkdfExpandSha512_length (prk info : List UInt8) (okmLen : Nat)
     (_h : okmLen ≤ hkdfMaxOkmBytes512) :
     (hkdfExpandSha512 prk info okmLen).length = okmLen := by
-  dsimp only [hkdfExpandSha512]
-  rw [List.length_take_of_le]
-  rw [hkdfExpandBlocks_length]
-  omega
+  dsimp only [hkdfExpandSha512]; apply List.length_take_of_le; rw [hkdfExpandBlocks_length]
+  have hr : (okmLen + 63) % 64 ≤ 63 := Nat.le_of_lt_succ (Nat.mod_lt _ (of_decide_eq_true rfl))
+  have hle := Nat.add_le_add_left hr (64 * ((okmLen + 63) / 64))
+  rw [Nat.div_add_mod] at hle; exact Nat.le_of_add_le_add_right hle
 
 public theorem hkdfExpandSha512_zero (prk info : List UInt8) :
     hkdfExpandSha512 prk info 0 = [] := rfl
@@ -126,45 +126,54 @@ public theorem hkdfExpandLoopState512_fst_length (prk info : List UInt8) (L : Na
       (hkdfExpandLoopState512 prk info L idx).1.length = min (64 * idx) L
   | 0, _ => by simp [hkdfExpandLoopState512]
   | idx + 1, hle => by
-    have ih := hkdfExpandLoopState512_fst_length prk info L idx (by omega)
+    have ih := hkdfExpandLoopState512_fst_length prk info L idx (Nat.le_of_succ_le hle)
     dsimp only [hkdfExpandLoopState512]
     rw [List.length_append, ih, List.length_take, hmacSha512_length]
-    omega
+    have hleL : 64 * idx ≤ L := Nat.le_of_add_le_add_right (b := 63) (Nat.le_trans
+      (Nat.add_le_add_left (of_decide_eq_true rfl : 63 ≤ 64) _)
+      (Nat.mul_succ 64 idx ▸ Nat.le_trans (Nat.mul_le_mul_left 64 hle) (Nat.mul_div_le _ 64)))
+    rw [Nat.min_eq_left hleL]; by_cases hrem : 64 ≤ L - 64 * idx
+    · have hle1 : 64 * (idx + 1) ≤ L :=
+        Nat.mul_succ 64 idx ▸ Nat.add_sub_of_le hleL ▸ Nat.add_le_add_left hrem _
+      rw [Nat.min_eq_left hrem, Nat.min_eq_right (Nat.le_refl 64), Nat.min_eq_left hle1,
+        Nat.mul_succ]
+    · have hlt : L - 64 * idx < 64 := Nat.lt_of_not_le hrem
+      have hle2 : L ≤ 64 * (idx + 1) :=
+        Nat.mul_succ 64 idx ▸ Nat.add_sub_of_le hleL ▸ Nat.add_le_add_left (Nat.le_of_lt hlt) _
+      rw [Nat.min_eq_right (Nat.le_of_lt hlt), Nat.min_eq_left (Nat.le_of_lt hlt),
+        Nat.add_sub_of_le hleL, Nat.min_eq_right hle2]
 
 private theorem hkdfExpandBlocks_split (prk info : List UInt8) :
-    ∀ (idx rem : Nat) (L : Nat),
-      idx + rem = (L + 63) / 64 →
+    ∀ (idx rem : Nat) (L : Nat), idx + rem = (L + 63) / 64 →
       let st := hkdfExpandLoopState512 prk info L idx
       (hkdfExpandBlocks prk info (idx + rem) 1 []).take L =
         st.1 ++ (hkdfExpandBlocks prk info rem (idx + 1) st.2).take (L - 64 * idx)
   | 0, rem, L, _ => by simp [hkdfExpandLoopState512]
   | idx + 1, rem, L, hsum => by
-    have ih := hkdfExpandBlocks_split prk info idx (rem + 1) L (by omega)
-    dsimp only at ih ⊢
-    rw [show idx + 1 + rem = idx + (rem + 1) by omega, ih]
+    have hadd : idx + 1 + rem = idx + (rem + 1) := by rw [Nat.add_right_comm, Nat.add_assoc]
+    have ih := hkdfExpandBlocks_split prk info idx (rem + 1) L (hadd ▸ hsum)
+    dsimp only at ih ⊢; rw [hadd, ih]
     let st := hkdfExpandLoopState512 prk info L idx
     let ti := hmacSha512 prk (st.2 ++ info ++ [UInt8.ofNat (idx + 1)])
     have htiLen : ti.length = 64 := hmacSha512_length _ _
     change st.1 ++ (ti ++ hkdfExpandBlocks prk info rem (idx + 1 + 1) ti).take (L - 64 * idx) =
       (st.1 ++ ti.take (min 64 (L - 64 * idx))) ++
         (hkdfExpandBlocks prk info rem (idx + 1 + 1) ti).take (L - 64 * (idx + 1))
-    rw [List.append_assoc]
-    congr 1
-    rw [List.take_append, htiLen, show L - 64 * idx - 64 = L - 64 * (idx + 1) by omega]
+    rw [List.append_assoc]; congr 1
+    rw [List.take_append, htiLen, Nat.sub_sub, ← Nat.mul_succ]
     by_cases hle64 : L - 64 * idx ≤ 64
     · rw [Nat.min_eq_right hle64]
-    · rw [Nat.min_eq_left (by omega), List.take_of_length_le (by omega : ti.length ≤ 64),
-        List.take_of_length_le (by omega : ti.length ≤ L - 64 * idx)]
+    · have hge : 64 ≤ L - 64 * idx := Nat.le_of_lt (Nat.lt_of_not_le hle64)
+      rw [Nat.min_eq_left hge, List.take_of_length_le (l := ti) (htiLen ▸ hge),
+        List.take_of_length_le (l := ti) (htiLen ▸ Nat.le_refl 64)]
 
 /-- Forward loop equivalence: after `nBlocks = (L + 63) / 64` iterations,
 `(hkdfExpandLoopState512 prk info L nBlocks).1` equals `hkdfExpandSha512 prk info L`. -/
 public theorem hkdfExpandLoopState512_eq_hkdfExpandSha512 (prk info : List UInt8) (L : Nat) :
     (hkdfExpandLoopState512 prk info L ((L + 63) / 64)).1 = hkdfExpandSha512 prk info L := by
   let nBlocks := (L + 63) / 64
-  have h := hkdfExpandBlocks_split prk info nBlocks 0 L (by omega)
-  dsimp only [hkdfExpandSha512]
-  rw [show nBlocks + 0 = nBlocks by omega] at h
-  simpa [hkdfExpandBlocks] using h.symm
+  have h := hkdfExpandBlocks_split prk info nBlocks 0 L (Nat.add_zero nBlocks)
+  dsimp only [hkdfExpandSha512]; rw [Nat.add_zero] at h; simpa [hkdfExpandBlocks] using h.symm
 
 /-! ## 3. Streaming SHA-512 State & Chain Lemmas -/
 
@@ -186,7 +195,8 @@ public theorem sha512State_toBytesBE (msg : List UInt8) :
 
 public theorem sha512Tail_length (acc : List UInt8) :
     (sha512Tail acc).length = acc.length % 128 := by
-  dsimp only [sha512Tail]; rw [List.length_drop]; omega
+  dsimp only [sha512Tail]; rw [List.length_drop]
+  exact Nat.sub_eq_of_eq_add' (Nat.div_add_mod acc.length 128).symm
 
 public theorem sha512Chain_nil : sha512Chain [] = initState512 := rfl
 public theorem sha512Tail_nil : sha512Tail [] = [] := rfl
@@ -195,12 +205,14 @@ public theorem sha512Chain_append_aligned (acc bs : List UInt8) (hal : acc.lengt
     sha512Chain (acc ++ bs) = sha512CompressBlocks (bs.length / 128) (sha512Chain acc) bs 0 ∧
     sha512Tail (acc ++ bs) = bs.drop (128 * (bs.length / 128)) := by
   let p := acc.length / 128; let q := bs.length / 128
-  have hp : acc.length = 128 * p := by omega
-  have hdiv : (acc ++ bs).length / 128 = p + q := by rw [List.length_append, hp]; omega
+  have hp : acc.length = 128 * p := by
+    have hd := Nat.div_add_mod acc.length 128; rw [hal, Nat.add_zero] at hd; exact hd.symm
+  have hdiv : (acc ++ bs).length / 128 = p + q := by
+    rw [List.length_append, hp, Nat.mul_add_div (of_decide_eq_true rfl)]
   exact ⟨by dsimp only [sha512Chain]; rw [hdiv, sha512CompressBlocks_append_exact p q _ acc bs hp],
-    by dsimp only [sha512Tail]; rw [hdiv, show 128 * (p + q) = acc.length + 128 * q by omega,
-      List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-      show acc.length + 128 * q - acc.length = 128 * q by omega]⟩
+    by dsimp only [sha512Tail]
+       rw [hdiv, Nat.mul_add, ← hp, List.drop_append,
+         List.drop_of_length_le (Nat.le_add_right _ _), List.nil_append, Nat.add_sub_cancel_left]⟩
 
 public theorem sha512Chain_fill_partial (acc bs : List UInt8)
     (hcan : 128 - acc.length % 128 ≤ bs.length) :
@@ -210,19 +222,24 @@ public theorem sha512Chain_fill_partial (acc bs : List UInt8)
     sha512Chain acc1 = sha512Compress (sha512Chain acc)
       (Block512.ofBytesBE (sha512Tail acc ++ bs.take need) 0) ∧ acc1 ++ bs1 = acc ++ bs := by
   intro need acc1 bs1; have htake : (bs.take need).length = need := List.length_take_of_le hcan
-  refine ⟨by dsimp only [acc1]; rw [List.length_append, htake]; omega, ?_, by
+  have hmlt : acc.length % 128 ≤ 128 := Nat.le_of_lt (Nat.mod_lt _ (of_decide_eq_true rfl))
+  refine ⟨by dsimp only [acc1, need]
+             rw [List.length_append, htake, (Nat.div_add_mod acc.length 128).symm, Nat.add_assoc,
+               Nat.add_sub_of_le hmlt, ← Nat.mul_succ, Nat.mul_mod_right], ?_, by
     simp [acc1, bs1, List.append_assoc]⟩
   let q := acc.length / 128; let full := acc.take (128 * q); let tail := sha512Tail acc
   have hfull : full.length = 128 * q := List.length_take_of_le (Nat.mul_div_le _ 128)
   have hacc : full ++ tail = acc := List.take_append_drop (128 * q) acc
   have hblk : (tail ++ bs.take need).length = 128 := by
-    rw [List.length_append, sha512Tail_length, htake]; omega
+    rw [List.length_append, sha512Tail_length, htake, Nat.add_sub_of_le hmlt]
   have hacc1_eq : acc1 = full ++ (tail ++ bs.take need) := by
     dsimp only [acc1]; rw [← hacc, List.append_assoc]
   have hdiv1 : acc1.length / 128 = q + 1 := by
-    rw [hacc1_eq, List.length_append, hfull, hblk]; omega
+    rw [hacc1_eq, List.length_append, hfull, hblk, ← Nat.mul_succ,
+      Nat.mul_div_right _ (of_decide_eq_true rfl)]
   have hpref : sha512CompressBlocks q initState512 full 0 = sha512Chain acc := by
-    have hsp := sha512CompressBlocks_split q 0 initState512 full tail 0 (by omega)
+    have hsp := sha512CompressBlocks_split q 0 initState512 full tail 0
+      (by rw [Nat.zero_add, hfull]; exact Nat.le_refl _)
     dsimp only [sha512CompressBlocks] at hsp; rw [Nat.add_zero, hacc] at hsp; exact hsp.symm
   dsimp only [sha512Chain]
   rw [hdiv1, hacc1_eq, sha512CompressBlocks_append_exact q 1 initState512 full _ hfull, hpref]; rfl
@@ -231,9 +248,12 @@ public theorem sha512Chain_append_short (acc bs : List UInt8)
     (hlt : acc.length % 128 + bs.length < 128) :
     sha512Chain (acc ++ bs) = sha512Chain acc ∧ sha512Tail (acc ++ bs) = sha512Tail acc ++ bs := by
   let q := acc.length / 128
-  have hdiv : (acc ++ bs).length / 128 = q := by rw [List.length_append]; omega
+  have hdiv : (acc ++ bs).length / 128 = q := by
+    rw [List.length_append, (Nat.div_add_mod acc.length 128).symm, Nat.add_assoc,
+      Nat.mul_add_div (of_decide_eq_true rfl), Nat.div_eq_of_lt hlt, Nat.add_zero]
   exact ⟨by dsimp only [sha512Chain]; rw [hdiv]
-            have hsp := sha512CompressBlocks_split q 0 initState512 acc bs 0 (by dsimp [q]; omega)
+            have hsp := sha512CompressBlocks_split q 0 initState512 acc bs 0
+              (Nat.zero_add _ ▸ Nat.mul_div_le _ 128)
             dsimp only [sha512CompressBlocks] at hsp; rw [Nat.add_zero] at hsp; exact hsp,
     by dsimp only [sha512Tail]; rw [hdiv, List.drop_append_of_le_length (Nat.mul_div_le _ 128)]⟩
 
@@ -333,27 +353,27 @@ public theorem Sha512CtxState.nh_nl_eq (c : Sha512CtxState) :
     c.nl = BitVec.ofNat 64 (8 * c.totalBytes) := by
   have hhi : c.bytesHigh.toNat < 2 ^ 32 := c.bytesHigh.toBitVec.isLt
   have hlo : c.bytesLow.toNat < 2 ^ 64 := c.bytesLow.toBitVec.isLt
+  have hmul : 8 * (c.bytesHigh.toNat * 2 ^ 64 + c.bytesLow.toNat) =
+      2 ^ 64 * (c.bytesHigh.toNat * 2 ^ 3) + 8 * c.bytesLow.toNat := by
+    rw [Nat.mul_add, Nat.mul_comm 8 (c.bytesHigh.toNat * 2 ^ 64),
+      Nat.mul_comm c.bytesHigh.toNat (2 ^ 64), Nat.mul_assoc]
   constructor
-  · apply BitVec.eq_of_toNat_eq
-    dsimp only [Sha512CtxState.nh, Sha512CtxState.totalBytes]
-    rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-    simp only [UInt64.toNat_toBitVec]
-    rw [Nat.mod_eq_of_lt (by omega : c.bytesHigh.toNat < 2 ^ 64), Nat.shiftLeft_eq,
-      Nat.shiftRight_eq_div_pow,
-      Nat.mod_eq_of_lt (by omega : c.bytesHigh.toNat * 2 ^ 3 < 2 ^ 64)]
-    have hlt8 : c.bytesLow.toNat / 2 ^ 61 < 2 ^ 3 := by omega
-    rw [← Nat.shiftLeft_eq, ← Nat.shiftLeft_add_eq_or_of_lt hlt8, Nat.shiftLeft_eq]
-    have hdiv : (8 * (c.bytesHigh.toNat * 2 ^ 64 + c.bytesLow.toNat)) / 2 ^ 64 =
-        c.bytesHigh.toNat * 2 ^ 3 + c.bytesLow.toNat / 2 ^ 61 := by omega
-    rw [hdiv, Nat.mod_eq_of_lt (by omega)]
-  · apply BitVec.eq_of_toNat_eq
-    dsimp only [Sha512CtxState.nl, Sha512CtxState.totalBytes]
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
-    simp only [UInt64.toNat_toBitVec, Nat.shiftLeft_eq]
-    have hmod : (8 * (c.bytesHigh.toNat * 2 ^ 64 + c.bytesLow.toNat)) % 2 ^ 64 =
-        (c.bytesLow.toNat * 2 ^ 3) % 2 ^ 64 := by omega
-    exact hmod.symm
+  · apply BitVec.eq_of_toNat_eq; dsimp only [Sha512CtxState.nh, Sha512CtxState.totalBytes]
+    rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+      BitVec.toNat_ofNat]; simp only [UInt64.toNat_toBitVec]
+    have hhi8 : c.bytesHigh.toNat * 2 ^ 3 < 2 ^ 35 :=
+      Nat.mul_lt_mul_of_pos_right hhi (of_decide_eq_true rfl)
+    have hlt8 : c.bytesLow.toNat / 2 ^ 61 < 2 ^ 3 := Nat.div_lt_of_lt_mul hlo
+    rw [Nat.mod_eq_of_lt (Nat.lt_trans hhi (of_decide_eq_true rfl)), Nat.shiftLeft_eq,
+      Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (Nat.lt_trans hhi8 (of_decide_eq_true rfl)),
+      ← Nat.shiftLeft_eq, ← Nat.shiftLeft_add_eq_or_of_lt hlt8, Nat.shiftLeft_eq, hmul,
+      Nat.mul_add_div (of_decide_eq_true rfl),
+      show 8 * c.bytesLow.toNat / 2 ^ 64 = c.bytesLow.toNat / 2 ^ 61 from
+        Nat.mul_div_mul_left _ (2 ^ 61) (of_decide_eq_true rfl),
+      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add hhi8 hlt8) (of_decide_eq_true rfl))]
+  · apply BitVec.eq_of_toNat_eq; dsimp only [Sha512CtxState.nl, Sha512CtxState.totalBytes]
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]; simp only [UInt64.toNat_toBitVec]
+    rw [Nat.shiftLeft_eq, hmul, Nat.mul_add_mod, Nat.mul_comm 8]
 
 /-! ## 5. Official RFC 5869 SHA-512 & Short-PRK (`prk_len < 64`) KAT Guards -/
 

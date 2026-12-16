@@ -211,7 +211,7 @@ public theorem bytes_focus_sortRec {base : BitVec 64} {bs : List UInt8} {off : N
        bytes (base + BitVec.ofNat 64 (off + 16)) (bs.drop (off + 16)) ⋆ R)) m := by
   rw [bytes_slice_rw base bs (sortRecAt bs off).toBytes off 16 hlen hfit
     (sortRecAt_toBytes hlen).symm] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem bytes_focus_symRec {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hlen : off + 16 ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
@@ -221,7 +221,7 @@ public theorem bytes_focus_symRec {base : BitVec 64} {bs : List UInt8} {off : Na
        bytes (base + BitVec.ofNat 64 (off + 16)) (bs.drop (off + 16)) ⋆ R)) m := by
   rw [bytes_slice_rw base bs (symRecAt bs off).toBytes off 16 hlen hfit
     (symRecAt_toBytes hlen).symm] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem bytes_focus_nodeRec {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hlen : off + 16 ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
@@ -231,7 +231,7 @@ public theorem bytes_focus_nodeRec {base : BitVec 64} {bs : List UInt8} {off : N
        bytes (base + BitVec.ofNat 64 (off + 16)) (bs.drop (off + 16)) ⋆ R)) m := by
   rw [bytes_slice_rw base bs (nodeRecAt bs off).toBytes off 16 hlen hfit
     (nodeRecAt_toBytes hlen).symm] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem bytes_focus_stepHdr {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hlen : off + 16 ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
@@ -241,7 +241,7 @@ public theorem bytes_focus_stepHdr {base : BitVec 64} {bs : List UInt8} {off : N
        bytes (base + BitVec.ofNat 64 (off + 16)) (bs.drop (off + 16)) ⋆ R)) m := by
   rw [bytes_slice_rw base bs (stepHdrAt bs off).toBytes off 16 hlen hfit
     (stepHdrAt_toBytes hlen).symm] at hm
-  framecalc using hm
+  fperm hm
 
 public theorem cpcBufs_in0 {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -256,7 +256,7 @@ public theorem cpcBufs_cert {isCert : Bool} {in0Ptr certPtr : BitVec 64}
   subst hc
   unfold cpcBufs at hm
   simp only [↓reduceIte] at hm
-  framecalc using hm
+  fperm hm
 
 /-! ### Section Bounds Consequences of `RawProbFramed` / `RawCertFramed` / `RawDagFramed` -/
 
@@ -509,8 +509,7 @@ public theorem focus_probHdr_and_rawNodeRec {isCert : Bool} {in0Ptr certPtr : Bi
     have hm0 := bytes_focus_probHdr hpf.1 hin0Le (cpcBufs_in0 hm)
     have hm1 : (bytes (in0Ptr + 64#64) (in0.drop 64) ⋆
         (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-         (if isCert then bytes certPtr cert ⋆ R else R))) m := by
-      framecalc using hm0
+         (if isCert then bytes certPtr cert ⋆ R else R))) m := fperm% hm0
     have hdropLe : (in0.drop 64).length ≤ 2 ^ 64 := by simp only [List.length_drop]; omega
     have hm2 := bytes_focus_nodeRec (off := relOff) hrelBound hdropLe hm1
     have hptrEq : in0Ptr + 64#64 + BitVec.ofNat 64 relOff =
@@ -527,8 +526,7 @@ public theorem focus_probHdr_and_rawNodeRec {isCert : Bool} {in0Ptr certPtr : Bi
         (bytes (in0Ptr + 64#64) ((in0.drop 64).take relOff) ⋆
          bytes (in0Ptr + 64#64 + BitVec.ofNat 64 (relOff + 16))
            ((in0.drop 64).drop (relOff + 16)) ⋆
-         (if isCert then bytes certPtr cert ⋆ R else R))) m := by
-      framecalc using hm2
+         (if isCert then bytes certPtr cert ⋆ R else R))) m := fperm% hm2
     exact ⟨_, hm3⟩
   · have hisCert : isCert = true := by
       cases isCert with
@@ -553,8 +551,7 @@ public theorem focus_probHdr_and_rawNodeRec {isCert : Bool} {in0Ptr certPtr : Bi
     simp only [↓reduceIte] at hm0
     have hm1 : (bytes certPtr cert ⋆
         (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-      framecalc using hm0
+         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm0
     have hm2 := bytes_focus_nodeRec hoffBound hcertLe hm1
     have hA : rawNodeAddr in0Ptr certPtr in0 cert nid = certPtr + BitVec.ofNat 64 cOff := by
       unfold rawNodeAddr; simp [hlt, cOff]
@@ -565,8 +562,7 @@ public theorem focus_probHdr_and_rawNodeRec {isCert : Bool} {in0Ptr certPtr : Bi
         bytes (rawNodeAddr in0Ptr certPtr in0 cert nid) (rawNodeRec in0 cert nid).toBytes ⋆
         (bytes certPtr (cert.take cOff) ⋆
          bytes (certPtr + BitVec.ofNat 64 (cOff + 16)) (cert.drop (cOff + 16)) ⋆
-         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-      framecalc using hm2
+         bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm2
     exact ⟨_, hm3⟩
 
 public theorem focus_probHdr_certHdr_and_certNodeRec {in0Ptr certPtr : BitVec 64}
@@ -597,14 +593,12 @@ public theorem focus_probHdr_certHdr_and_certNodeRec {in0Ptr certPtr : BitVec 64
   simp only [↓reduceIte] at hm0
   have hm1 : (bytes certPtr cert ⋆
       (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-       bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-    framecalc using hm0
+       bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm0
   have hm2 := bytes_focus_certHdr hcf.1 hcertLe hm1
   have hm3 : (bytes (certPtr + 64#64) (cert.drop 64) ⋆
       (bytes in0Ptr (probHdrAt in0).toBytes ⋆
        bytes certPtr (certHdrAt cert).toBytes ⋆
-       bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-    framecalc using hm2
+       bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm2
   have hdropLe : (cert.drop 64).length ≤ 2 ^ 64 := by simp only [List.length_drop]; omega
   have hm4 := bytes_focus_nodeRec (off := relOff) hrelBound hdropLe hm3
   have hptrEq : certPtr + 64#64 + BitVec.ofNat 64 relOff =
@@ -624,8 +618,7 @@ public theorem focus_probHdr_certHdr_and_certNodeRec {in0Ptr certPtr : BitVec 64
       (bytes (certPtr + 64#64) ((cert.drop 64).take relOff) ⋆
        bytes (certPtr + 64#64 + BitVec.ofNat 64 (relOff + 16))
          ((cert.drop 64).drop (relOff + 16)) ⋆
-       bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-    framecalc using hm4
+       bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm4
   exact ⟨_, hm5⟩
 
 /-! ## 2. Foundational WP Soundness Proofs (`<= std3`) -/
@@ -648,7 +641,7 @@ public theorem cpc_rd_u8_wp (Γ : Env) :
        bytes (base + BitVec.ofNat 64 (baseByte + byteOff.toNat + 1))
          (bs.drop (baseByte + byteOff.toNat + 1)) ⋆ R)) m := by
     rw [bytes_slice base bs (baseByte + byteOff.toNat) 1 (by omega) (by omega)] at hm
-    framecalc using hm
+    fperm hm
   clear hm
   sym =>
     fsteps
@@ -683,7 +676,7 @@ public theorem cpc_rd_u32_wp (Γ : Env) :
        bytes (base + BitVec.ofNat 64 (4 * (baseWord + wordIdx.toNat) + 4))
          (bs.drop (4 * (baseWord + wordIdx.toNat) + 4)) ⋆ R)) m := by
     rw [bytes_slice base bs (4 * (baseWord + wordIdx.toNat)) 4 hlt (by omega)] at hm
-    framecalc using hm
+    fperm hm
   clear hm
   sym =>
     fsteps
@@ -708,7 +701,7 @@ public theorem cpc_rd_u64_wp (Γ : Env) :
        bytes (base + BitVec.ofNat 64 (byteOff + 8 * qwordIdx.toNat + 8))
          (bs.drop (byteOff + 8 * qwordIdx.toNat + 8)) ⋆ R)) m := by
     rw [bytes_slice base bs (byteOff + 8 * qwordIdx.toNat) 8 hlt (by omega)] at hm
-    framecalc using hm
+    fperm hm
   clear hm
   unfold u64AtByteOff at hQ
   sym => fsteps
@@ -1020,10 +1013,9 @@ public theorem cpc_node_addr_wp (Γ : Env) :
       simp only [↓reduceIte] at hm1
       have hm2 : (bytes certPtr cert ⋆
           (bytes in0Ptr (probHdrAt in0).toBytes ⋆
-           bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := by
-        framecalc using hm1
+           bytes (in0Ptr + 64#64) (in0.drop 64) ⋆ R)) m := fperm% hm1
       have hm3 := bytes_focus_certHdr hcf.1 hcertLe hm2
-      framecalc using hm3
+      fperm hm3
     clear hm
     have hge : (probHdrAt in0).n_nodes.toNat ≤ nid.toNat := by omega
     have hsub :

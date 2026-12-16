@@ -1550,17 +1550,29 @@ theorem bv32_and_112_eq (k : Nat) (hk : k < 128) :
 theorem list_replicate_getD_zero (n i : Nat) : (List.replicate n (0 : UInt8)).getD i 0 = 0 := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
 
-theorem sha512HasherStateBytes_split (hasherPtr : BitVec 32) (payload : List UInt8) :
+private theorem bytesU32LEAt_flatMap_u32LE (f : Nat → BitVec 32) (j : Nat) (hj : j < 8) :
+    let u32LE (w : BitVec 32) : List UInt8 :=
+      [UInt8.ofBitVec (w.setWidth 8), UInt8.ofBitVec ((w >>> 8).setWidth 8),
+       UInt8.ofBitVec ((w >>> 16).setWidth 8), UInt8.ofBitVec ((w >>> 24).setWidth 8)]
+    f j = bytesU32LEAt ((List.range 8).flatMap fun i => u32LE (f i)) (4 * j) := by
+  intro u32LE
+  rcases ch_lt8_cases hj with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    (simp only [show List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] by decide, List.flatMap_cons,
+      List.flatMap_nil, u32LE, List.cons_append, List.nil_append, List.append_nil]
+     exact (bytesU32LEAt_of_u32 (f _)).symm)
+
+theorem sha512HasherStateBytesWithPad_split (hasherPtr : BitVec 32)
+    (payload pad1 pad2 : List UInt8) (hp1 : pad1.length = 4) (hp2 : pad2.length = 7) :
     let blocks := payload.length / 128; let pos := payload.length % 128
     let tail := payload.drop (128 * blocks)
     let hdrW : Nat → BitVec 32 := fun i => match i with
       | 0 => HW_SEG_LKEY_MEM + 0x600#32 | 1 => 16#32
       | 2 => BitVec.ofNat 32 blocks | 3 => BitVec.ofNat 32 (blocks >>> 32)
       | 4 => BitVec.ofNat 32 (blocks >>> 64) | 5 => BitVec.ofNat 32 (blocks >>> 96)
-      | 6 => HW_COMBOHASH_BASE | _ => 0#32
+      | 6 => HW_COMBOHASH_BASE | _ => bytesU32LEAt pad1 0
     let blkF : Nat → UInt8 := fun i => if i < pos then tail.getD i 0 else 0
-    let tailF : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else 0
-    Eq ((sha512HasherStateBytes payload).At hasherPtr) =
+    let tailF : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else pad2.getD (i - 1) 0
+    Eq ((sha512HasherStateBytesWithPad payload pad1 pad2).At hasherPtr) =
       (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ (CryptoRegionV2.byte (hasherPtr +
           32#32) 128 blkF).asSep ⋆
       (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF).asSep := by
@@ -1572,16 +1584,31 @@ theorem sha512HasherStateBytes_split (hasherPtr : BitVec 32) (payload : List UIn
     UInt8.ofNat ((n >>> (8 * i)) % 256)
   let hdrB :=
     u32LE (HW_SEG_LKEY_MEM + 0x600#32) ++ u32LE 16#32 ++ u128LE blocks ++ u32LE HW_COMBOHASH_BASE ++
-      List.replicate 4 0
+      pad1
   let blkB := tail ++ List.replicate (128 - pos) 0
-  let tailB := [UInt8.ofNat pos] ++ List.replicate 7 0
+  let tailB := [UInt8.ofNat pos] ++ pad2
   have hTailLen : tail.length = pos := by
     dsimp only [tail, blocks, pos]; rw [List.length_drop]
     exact Nat.sub_eq_of_eq_add' (Nat.div_add_mod payload.length 128).symm
-  have hHdrLen : hdrB.length = 32 := by simp [hdrB, u32LE, u128LE]
+  have hHdrLen : hdrB.length = 32 := by simp [hdrB, u32LE, u128LE, hp1]
   have hBlkLen : blkB.length = 128 := by
     simp only [blkB, List.length_append, hTailLen, List.length_replicate]
     exact Nat.add_sub_cancel' (Nat.le_of_lt (Nat.mod_lt _ (by decide)))
+  have hTailBLen : tailB.length = 8 := by simp [tailB, hp2]
+  have hPad1Eq : pad1 = u32LE (bytesU32LEAt pad1 0) := by
+    apply List.ext_getElem (by simp [u32LE, hp1])
+    intro k hk1 _
+    have hk4 : k < 4 := by omega
+    have hU := u8_le_of_bytesU32LEAt pad1 0 k hk4
+    rw [Nat.zero_add, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk1, Option.getD_some]
+      at hU
+    rw [← hU]
+    have hCases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+    rcases hCases with rfl | rfl | rfl | rfl
+    · simp only [u32LE, List.getElem_cons_zero, Nat.mul_zero, BitVec.ushiftRight_zero]
+    · simp only [u32LE, List.getElem_cons_succ, List.getElem_cons_zero]
+    · simp only [u32LE, List.getElem_cons_succ, List.getElem_cons_zero]
+    · simp only [u32LE, List.getElem_cons_succ, List.getElem_cons_zero]
   have hW : (CryptoRegionV2.word hasherPtr 8 hdrW).asSep = Eq (hdrB.At hasherPtr) := by
     rw [← wordRegionV2_bytesU32LEAt hasherPtr 8 hdrB hHdrLen]
     refine wordRegionV2_congr hasherPtr 8 hdrW _ fun j hj => ?_
@@ -1618,15 +1645,11 @@ theorem sha512HasherStateBytes_split (hasherPtr : BitVec 32) (payload : List UIn
       have h0 := hSeg 0; have h1 := hSeg 1; have h2 := hSeg 2; have h3 := hSeg 3
       dsimp only [Function.comp_def]; rw [h0, h1, h2, h3]; rfl
     have hHdrEq : hdrB = (List.range 8).flatMap (fun i => u32LE (hdrW i)) := by
-      dsimp only [hdrB]; rw [hU128]
+      dsimp only [hdrB]; rw [hU128, hPad1Eq]
       simp only [show List.range 8 = [0,1,2,3,4,5,6,7] by decide, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil, List.append_assoc, hdrW,
-        show List.replicate 4 (0 : UInt8) = u32LE 0#32 by decide]
+        List.flatMap_nil, List.append_nil, List.append_assoc, hdrW]
     rw [hHdrEq]
-    rcases ch_lt8_cases hj with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;>
-      (simp only [show List.range 8 = [0,1,2,3,4,5,6,7] by decide, List.flatMap_cons,
-        List.flatMap_nil, u32LE, List.cons_append, List.nil_append, List.append_nil]
-       exact (bytesU32LEAt_of_u32 _).symm)
+    exact bytesU32LEAt_flatMap_u32LE hdrW j hj
   have hB : (CryptoRegionV2.byte (hasherPtr + 32#32) 128 blkF).asSep =
     Eq (blkB.At (hasherPtr + 32#32)) := by
     rw [← byteRegionV2_eq_list, hBlkLen]; refine byteRegionV2_congr _ 128 blkF _ fun i hi => ?_
@@ -1639,19 +1662,46 @@ theorem sha512HasherStateBytes_split (hasherPtr : BitVec 32) (payload : List UIn
         hTailLen, Nat.sub_lt_sub_right hge hi, Option.getD_some]
   have hT : (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF).asSep =
     Eq (tailB.At (hasherPtr + 160#32)) := by
-    rw [← byteRegionV2_eq_list, show tailB.length = 8 by simp [tailB]]
-    refine byteRegionV2_congr _ 8 tailF _ fun i hi => ?_
+    rw [← byteRegionV2_eq_list, hTailBLen]
+    refine byteRegionV2_congr _ 8 tailF _ fun i _ => ?_
     dsimp only [tailF, tailB]; cases i with | zero => simp | succ m =>
       simp only [beq_false_of_ne (Nat.succ_ne_zero m), Bool.false_eq_true, ↓reduceIte,
-        List.cons_append, List.nil_append, List.getD_eq_getElem?_getD, List.getElem?_cons_succ,
-        List.getElem?_replicate, Nat.lt_of_succ_lt_succ hi, Option.getD_some]
-  rw [show sha512HasherStateBytes payload = hdrB ++ blkB ++ tailB by
-        unfold sha512HasherStateBytes
+        List.cons_append, List.nil_append, Nat.add_sub_cancel, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_succ]
+  rw [show sha512HasherStateBytesWithPad payload pad1 pad2 = hdrB ++ blkB ++ tailB by
+        unfold sha512HasherStateBytesWithPad
         simp only [hdrB, blkB, tailB, u32LE, u128LE, blocks, pos, tail, List.append_assoc],
       hW, hB, hT, Mem.At_append_sep (hdrB ++ blkB) tailB hasherPtr (by
-        rw [List.length_append, hHdrLen, hBlkLen, show tailB.length = 8 by simp [tailB]]; decide),
+        rw [List.length_append, hHdrLen, hBlkLen, hTailBLen]; decide),
       Mem.At_append_sep hdrB blkB hasherPtr (by rw [hHdrLen, hBlkLen]; decide),
       hHdrLen, List.length_append, hHdrLen, hBlkLen]
+
+theorem sha512HasherStateBytes_split (hasherPtr : BitVec 32) (payload : List UInt8) :
+    let blocks := payload.length / 128; let pos := payload.length % 128
+    let tail := payload.drop (128 * blocks)
+    let hdrW : Nat → BitVec 32 := fun i => match i with
+      | 0 => HW_SEG_LKEY_MEM + 0x600#32 | 1 => 16#32
+      | 2 => BitVec.ofNat 32 blocks | 3 => BitVec.ofNat 32 (blocks >>> 32)
+      | 4 => BitVec.ofNat 32 (blocks >>> 64) | 5 => BitVec.ofNat 32 (blocks >>> 96)
+      | 6 => HW_COMBOHASH_BASE | _ => 0#32
+    let blkF : Nat → UInt8 := fun i => if i < pos then tail.getD i 0 else 0
+    let tailF : Nat → UInt8 := fun i => if i == 0 then UInt8.ofNat pos else 0
+    Eq ((sha512HasherStateBytes payload).At hasherPtr) =
+      (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ (CryptoRegionV2.byte (hasherPtr +
+          32#32) 128 blkF).asSep ⋆
+      (CryptoRegionV2.byte (hasherPtr + 160#32) 8 tailF).asSep := by
+  intro blocks pos tail hdrW blkF tailF
+  have h := sha512HasherStateBytesWithPad_split hasherPtr payload
+    (List.replicate 4 0) (List.replicate 7 0) List.length_replicate List.length_replicate
+  dsimp only at h
+  rw [sha512HasherStateBytesWithPad_zero] at h
+  rw [h,
+    wordRegionV2_congr hasherPtr 8 _ hdrW (fun j _ => by
+      rcases j with _ | _ | _ | _ | _ | _ | _ | _ <;> rfl),
+    byteRegionV2_congr (hasherPtr + 160#32) 8 _ tailF (fun i _ => by
+      cases i with
+      | zero => rfl
+      | succ m => exact list_replicate_getD_zero 7 m)]
 
 private noncomputable def tr_fin_ro_body : List (BitVec 32 × Nat × Operation) :=
   [(0x60006efc#32, 4, .SRLI .a5 .a3 24), (0x60006f00#32, 4, .SRLI .s1 .a3 16),

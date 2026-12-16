@@ -1,0 +1,91 @@
+RefDes,Qty,Value,MPN,Footprint,Rating_Spec,Dielectric_Or_Tol,Sheet,Rail_Or_Net,Unit_USD,Ext_USD,Notes
+J1,1,USB4125-GF-A,USB4125-GF-A,Connector_USB:USB_C_Receptacle_GCT_USB4125-GF-A,3.0A VBUS / 20V,USB-C 6-pin PWR,sheet_power_vref,V5R,0.72,0.72,USB-C power-only +5.0V inlet w/ 5.1k CC1/CC2 & 4 shield legs (usb4125.pdf p.1)
+RN3,1,2x5.10k 1%,YC162-FR-075K1L,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_power_vref,CC1,0.06,0.06,USB-C UFP CC1 & CC2 5.1k Rd pull-downs
+F1,1,750mA PTC,MF-MSMF075/24,Fuse:Fuse_1812_4532Metric,0.75A hold / 1.5A trip / 24V,PTC 0.11-0.45R,sheet_power_vref,V5F,0.38,0.38,Input resettable polyfuse (mfmsmf.pdf)
+D1,1,SMBJ5.0A,SMBJ5.0A,Diode_SMD:D_SMB,600W / 5.0V VRWM / 9.2V Vc,Unidir TVS,sheet_power_vref,V5F,0.45,0.45,System power inlet surge & overvoltage TVS
+Q1,1,DMP2035U,DMP2035U-7,Package_TO_SOT_SMD:SOT-23,-20V / -4.6A / 30mOhm,P-MOSFET,sheet_power_vref,V5P,0.35,0.35,"Reverse-polarity protection PMOS (dmp2035u.pdf: 1=G,2=S,3=D)"
+D2,1,BZT52C5V1,BZT52C5V1-7-F,Diode_SMD:D_SOD-123,5.1V / 500mW,Zener,sheet_power_vref,V5P,0.12,0.12,Clamps Q1 |V_GS| <= 5.1 V
+R3,1,100k 1%,RC0603FR-07100KL,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,1% ThickFilm,sheet_power_vref,Q1G,0.05,0.05,Q1 gate pull-down
+C1,1,47uF 16V Poly,EEEFK1C470P,Capacitor_SMD:CP_Elec_6.3x5.8,16V (>=3.2x derated),Polymer Elec 40mR,sheet_power_vref,V5P,0.55,0.55,Polarized bulk PSU input decoupling (explicit + polarity)
+U2,1,TPS7A2033PDBVR,TPS7A2033PDBVR,Package_TO_SOT_SMD:SOT-23-5,6.0V / 300mA / 6.5uVrms,Low-noise LDO,sheet_power_vref,V3V3,0.85,0.85,Ultra-low-noise +3.30 V digital/IO LDO w/ 300mA current limit & soft-start (tps7a20.pdf; fed by C1 47uF)
+C3,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=4.8x),X7R 10%,sheet_power_vref,V3V3,0.15,0.15,TPS7A2033 +3.30V output cap (eff >= 6uF >> 0.5uF min)
+FB1,1,BLM18PG121SN1D,BLM18PG121SN1D,Inductor_SMD:L_0603_1608Metric,2.0A / 55mOhm,120R@100MHz,sheet_power_vref,V5A,0.10,0.10,Isolates quiet analog +5V_ANA rail from digital +5V_PROT
+R6,1,1.00 1%,RC0603FR-071RL,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,1% ThickFilm,sheet_power_vref,V5A,0.05,0.05,Damps FB1+C4 Pi-filter resonance (Q < 0.7)
+C4,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=3.2x),X7R 10%,sheet_power_vref,V5A,0.15,0.15,Damped +5V_ANA analog bulk reservoir
+U3,1,TPS7A9401DSCR,TPS7A9401DSCR,Package_SON:WSON-10-1EP_3x3mm_P0.5mm_EP1.65x2.4mm,5.7V / 1A / 0.46uVrms,Ultra-low-noise LDO,sheet_vdpwr_vref,VDPWR,4.15,4.15,"DUT VDPWR 1.200V LDO (I_NR=150uA, 100dB PSRR, EPAD=GND; SNS tied to VD_LDO before R13/R14 so sleep shunt is outside loop!)"
+C5,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=3.2x),X7R 10%,sheet_vdpwr_vref,V5P,0.15,0.15,TPS7A94 IN decoupling
+C6,1,4.7uF 16V X7R,GRM188R71C475KE15D,Capacitor_SMD:C_0603_1608Metric,16V (>=13x),X7R 10%,sheet_vdpwr_vref,VD_NR,0.10,0.10,TPS7A94 NR/SS noise-reduction & 2.5ms soft-start
+C7,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=13x),X7R 10%,sheet_vdpwr_vref,VD_LDO,0.15,0.15,TPS7A94 output cap (strictly BEFORE INA228 shunt!)
+R7,1,365k 1%,RC0603FR-07365KL,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,1% ThickFilm,sheet_vdpwr_vref,VD_FB,0.05,0.05,"TPS7A94 FB_PG top (R_par=78.5k -> 58% I_CL, worst-case rising PG=0.992V < 1.080V SS!)"
+RN11,1,2x10.0k 1%,YC162-FR-0710KL,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_vdpwr_vref,VD_PG,0.06,0.06,Open-drain 10.0k pull-ups for TPS7A94 PG (SBVS336C Fig 8-1 10k-100k) & wired-OR KILL_N (INA228/TMP117/SW1)
+RN6,1,2x100k 1%,YC162-FR-07100KL,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_vdpwr_vref,VD_EN,0.06,0.06,"TPS7A94 FB_PG bot (100k, R_par=78.5k->58% I_CL) & fail-safe EN_UV pull-down (100k)"
+JP1,1,JP_VDPWR_SAFE,TSW-103-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical,3A / 100V,SPDT jumper,sheet_vdpwr_vref,VD_NR,0.30,0.30,1-2=8.00k (1.200V POR); 2-3=7.20k (1.080V SS corner; <=1.200V hard cap)
+R11,1,8.00k 0.1%,ERA-3AEB8001V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_vdpwr_vref,VD_R1,0.18,0.18,Fixed POR setpoint: 150uA * 8.00k = 1.2000 V exact
+R12,1,7.20k 0.1%,ERA-3AEB7201V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_vdpwr_vref,VD_R2,0.18,0.18,SS corner proxy: 150uA * 7.20k = 1.0800 V exact
+R13,1,0.100 0.5%,CSNL1206FT100M,Resistor_SMD:R_1206_3216Metric,1.0W / 3A,0.5% MetalFoil,sheet_vdpwr_vref,VDPWR,0.45,0.45,Active 100mOhm Kelvin shunt (AFTER C7!; 2mV drop @ 20mA)
+JP2,1,JP_SLEEP,TSW-102-07-G-S,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,3A / 100V,2-pin jumper,sheet_vdpwr_vref,VDPWR,0.20,0.20,Closed=100mOhm active; Open=10.0k sleep shunt (empty-socket baseline subtraction)
+R14,1,10.0k 0.1%,ERA-3AEB103V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_vdpwr_vref,VDPWR,0.15,0.15,Precision 10.0k sleep-leakage shunt (outside U3 loop; resolves 0.478uA)
+U4,1,INA228AIDGSR,INA228AIDGSR,Package_SO:VSSOP-10_3x3mm_P0.5mm,5.5V / 20-bit I2C,Power monitor,sheet_vdpwr_vref,V3V3,4.10,4.10,20-bit VDPWR monitor (addr 0x40; VBUS upstream on VD_LDO so VBUS bias bypasses R14 sleep shunt!)
+C8,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (7.5x),X7R 10%,sheet_vdpwr_vref,V3V3,0.05,0.05,INA228 VS bypass
+C9,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=13x),X7R 10%,sheet_vdpwr_vref,VDPWR,0.15,0.15,4-decade PDN bulk MLCC at DUT VDPWR
+C10,1,1uF 16V X7R,GRM155R71C105KA12D,Capacitor_SMD:C_0402_1005Metric,16V (>=13x),X7R 10%,sheet_vdpwr_vref,VDPWR,0.06,0.06,4-decade PDN mid-band MLCC at DUT VDPWR
+C11,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (>=20x),X7R 10%,sheet_vdpwr_vref,VDPWR,0.05,0.05,4-decade PDN HF MLCC at DUT VDPWR
+C12,1,10nF 25V C0G,GRM0335C1E103JA01D,Capacitor_SMD:C_0201_0603Metric,25V (>=20x),C0G 5%,sheet_vdpwr_vref,VDPWR,0.06,0.06,4-decade PDN UHF C0G MLCC at DUT VDPWR
+R16,1,1.00 1%,RC0402FR-071RL,Resistor_SMD:R_0402_1005Metric,0.063W / 50V,1% ThickFilm,sheet_vdpwr_vref,VDPWR,0.04,0.04,PDN damping snubber resistor (damps HF anti-resonance; |Z|<=0.105R)
+C13,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (>=20x),X7R 10%,sheet_vdpwr_vref,VD_SN,0.05,0.05,PDN damping snubber capacitor
+U5,1,REF6225IDGKR,REF6225IDGKR,Package_SO:VSSOP-8_3x3mm_P0.65mm,5.5V / 2.500V 3ppm/C,Buffered Ref,sheet_vdpwr_vref,VR25,4.60,4.60,2.500 V reference on +5V_ANA (EN=VD_PG power-sequenced; Pin 3 SS left open per SBOS748 Sec 6/7.3)
+C14,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=6x),X7R 10%,sheet_vdpwr_vref,R_FLT,0.15,0.15,REF6225 FILT cap (>= 1uF mandatory!)
+C15,1,47uF 10V Poly,T520B476M010ATE040,Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B,10V (4x derated),Polymer 40mR ESR,sheet_vdpwr_vref,VR25,0.58,0.58,REF6225 47uF conductive-polymer reservoir (40mR max ESR dead-center inside 5-100mR SBOS748 stability window; 0% C/V loss)
+R17,1,16.0k 0.1%,ERA-3AEB163V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% 15ppm,sheet_vdpwr_vref,VR_DIV,0.18,0.18,VREF top: 2.500 * 9/(16+9) = 0.9000 V exact
+R18,1,9.00k 0.1%,ERA-3AEB9001V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% 15ppm,sheet_vdpwr_vref,VR_DIV,0.18,0.18,VREF bottom (0.9000 V)
+C16,1,1uF 16V X7R,GRM155R71C105KA12D,Capacitor_SMD:C_0402_1005Metric,16V (>=17x),X7R 10%,sheet_vdpwr_vref,VR_DIV,0.06,0.06,27.6 Hz LPF on 0.900 V reference input
+U6,1,OPA2320AIDGKR,OPA2320AIDGKR,Package_SO:VSSOP-8_3x3mm_P0.65mm,5.5V / 20MHz / 0.2pA,Dual RRO buf,sheet_vdpwr_vref,V5A,2.95,2.95,"Dual OPA2320 on +5V_ANA: ChA=0.900V VREF buf (sinks clamp current!), ChB=guard-ringed ua[4] ATEST buf (opa320.pdf p.4)"
+R19,1,10.0 1%,RC0603FR-0710RL,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,1% ThickFilm,sheet_vdpwr_vref,UA2,0.05,0.05,In-loop isolation R for 10uF C18 (unconditionally stable w/ real Ro=90R: min_PM=37.4deg!)
+R20,1,100k 0.1%,ERA-3AEB104V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_vdpwr_vref,VR_FB,0.18,0.18,DC Kelvin feedback from UA2 to U6 INA- (matched w/ C17=10nF to Ro*C18)
+C17,1,10nF 25V C0G,GRM1555C1E103JA01D,Capacitor_SMD:C_0402_1005Metric,25V,C0G 5%,sheet_vdpwr_vref,VR_FB,0.06,0.06,"HF local feedback (UGF=2.0MHz, PM=88.1deg, min_PM_inband=37.4deg @ Ro=90R)"
+C18,1,10uF 16V X7R,GRM21BR71C106KE15L,Capacitor_SMD:C_0805_2012Metric,16V (>=17x),X7R 10%,sheet_vdpwr_vref,UA2,0.15,0.15,0.900 V VREF local reservoir at DUT ua[2]
+R21,1,21.0k 0.1%,ERA-3AEB213V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% 15ppm,sheet_vdpwr_vref,VCM04,0.18,0.18,VCM top (0.4017 V for RF balun CT)
+R22,1,4.02k 0.1%,ERA-3AEB4021V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% 15ppm,sheet_vdpwr_vref,VCM04,0.18,0.18,VCM bottom (0.4017 V)
+C19,1,1uF 16V X7R,GRM155R71C105KA12D,Capacitor_SMD:C_0402_1005Metric,16V (>=40x),X7R 10%,sheet_vdpwr_vref,VCM04,0.06,0.06,Low-Z AC ground for balun secondary CT
+J2,1,SMA_VIN,142-0701-851,Connector_Coaxial:SMA_Amphenol_142-0701-851_EdgeMount,50 Ohm / 18GHz,Edge-Launch,sheet_analog_afe,VIN,6.20,6.20,50 Ohm RF/Nyquist tone input into 50 Ohm 1:1 balun T1
+T1,1,TC1-1T+,TC1-1T+,Transformer_SMD:Transformer_MiniCircuits_AT224,50 Ohm / 0.4-500MHz,1:1 50R RF Balun,sheet_analog_afe,BALUN,3.45,3.45,50 Ohm 1:1 CT RF balun (exact TC1-1T+.pdf p.2 AT224-1A 5-pin; CT=0.40V; L2 cutout under core)
+R23,1,24.9 0.1%,ERA-3AEB24R9V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_analog_afe,UA0,0.15,0.15,Matched diff AAF & 50R balun termination (+)
+R24,1,24.9 0.1%,ERA-3AEB24R9V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_analog_afe,UA1,0.15,0.15,Matched diff AAF & 50R balun termination (-)
+R45,1,49.9 0.1%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_analog_afe,BAL_P,0.15,0.15,50 Ohm broadband secondary load across T1 (matches 50 Ohm J2)
+C20,1,100pF 50V C0G,GRM1555C1H101JA01D,Capacitor_SMD:C_0402_1005Metric,50V,C0G 5%,sheet_analog_afe,UA0,0.05,0.05,"Diff C0G AAF cap (f_3dB~22MHz, tau~5ns)"
+D3,1,BAT54SDW,BAT54SDW-7-F,Package_TO_SOT_SMD:SOT-363_SC-70-6,30V / Vf<=0.38V,Dual Schottky clamp,sheet_analog_afe,UA0,0.18,0.18,"Clamps ua[0] & ua[1] to [GND, UA2=0.900V] <=1.28V (0 VDPWR pumping; DS30152 p.1)"
+D4,1,BAT54SDW,BAT54SDW-7-F,Package_TO_SOT_SMD:SOT-363_SC-70-6,30V / Vf<=0.38V,Dual Schottky clamp,sheet_analog_afe,UA3,0.18,0.18,"Clamps ua[3] & ua[5] to [GND, UA2=0.900V] <=1.28V (0 VDPWR pumping; DS30152 p.1)"
+J3,1,SMA_RC_IN,142-0701-851,Connector_Coaxial:SMA_Amphenol_142-0701-851_EdgeMount,50 Ohm / 18GHz,Edge-Launch,sheet_analog_afe,RC_I,6.20,6.20,Step/VNA drive into ua[3] RC-pole test hook
+R25,1,49.9 0.1%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_analog_afe,RC_I,0.15,0.15,50 Ohm termination on SMA_RC_IN
+RN10,1,2x100R 1%,YC162-FR-07100RL,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_analog_afe,UA3,0.06,0.06,Series fault-current limiters on ua[3] (RC_I->UA3) and ua[5] (UA5->RC_O) into D4 Schottky clamps
+J4,1,SMA_RC_OUT,142-0701-851,Connector_Coaxial:SMA_Amphenol_142-0701-851_EdgeMount,50 Ohm / 18GHz,Edge-Launch,sheet_analog_afe,RC_O,6.20,6.20,ESD/clamp-protected high-Z active-probe tap on ua[5] rc_out
+C21,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (5x),X7R 10%,sheet_analog_afe,V5A,0.05,0.05,U6 OPA2320 +5V_ANA local bypass
+R26,1,49.9 0.1%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_analog_afe,AT_S,0.15,0.15,50 Ohm series isolator into SMA_ATEST
+J5,1,SMA_ATEST,142-0701-851,Connector_Coaxial:SMA_Amphenol_142-0701-851_EdgeMount,50 Ohm / 18GHz,Edge-Launch,sheet_analog_afe,AT_S,6.20,6.20,Buffered ua[4] ATEST / ETS v_hold scope & DMM tap
+Y1,1,83.333MHz XO,SG-210STF 83.3333ML,Oscillator:Oscillator_SMD_SeikoEpson_SG210-4Pin_2.5x2.0mm,3.3V / <0.5ps rms,Quartz XO (non-MEMS),sheet_clocks_host_dut,V3V3,2.40,2.40,Low-jitter quartz XO matching dig_backend 83.33MHz SS Fmax (OE gated by VD_PG -> 0 clock into unpowered core!)
+C22,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (7.5x),X7R 10%,sheet_clocks_host_dut,V3V3,0.05,0.05,Y1 quartz XO VCC bypass
+J6,1,SMA_EXT_CLK,142-0701-851,Connector_Coaxial:SMA_Amphenol_142-0701-851_EdgeMount,50 Ohm / 18GHz,Edge-Launch,sheet_clocks_host_dut,EC_S,6.20,6.20,External 50R RF/AC-coupled SAR clock SMA (<=125 MHz -> ui_in[3])
+R28,1,49.9 0.1%,ERA-3AEB49R9V,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,0.1% ThinFilm,sheet_clocks_host_dut,EC_S,0.15,0.15,50 Ohm RF generator termination on SMA_EXT_CLK
+C25,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V,X7R 10%,sheet_clocks_host_dut,EC_AC,0.05,0.05,AC-coupling cap isolating 0V-centered RF clock gen into V3V3/2-biased Schmitt U8
+RN9,1,2x10.0k 1%,YC162-FR-0710KL,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_clocks_host_dut,EC_AC,0.06,0.06,Biases AC-coupled ext_clk (EC_AC) symmetrically to V3V3/2 = 1.65V inside U8 Schmitt window
+U8,1,SN74LVC1G17DBVR,SN74LVC1G17DBVR,Package_TO_SOT_SMD:SOT-23-5,5.5V / Schmitt,3.3V CMOS buf,sheet_clocks_host_dut,V3V3,0.25,0.25,Schmitt squarer for AC-coupled external SAR clock (sn74lvc1g17.pdf)
+C23,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (7.5x),X7R 10%,sheet_clocks_host_dut,V3V3,0.05,0.05,U8/U11 logic VCC bypass
+RN8,1,2x33.0R 1%,YC162-FR-0733RL,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_clocks_host_dut,D_CLK,0.06,0.06,Series 33R damping for 83.333MHz XO (D_CLK) & external SAR clock (UI3)
+U9,1,USBLC6-4SC6,USBLC6-4SC6,Package_TO_SOT_SMD:SOT-23-6,15kV air / 3pF,4-ch ESD,sheet_clocks_host_dut,V3V3,0.32,0.32,"ESD protection at J7 on SPI lines (H_CK, H_MO, H_MI, H_CS; usblc6_4.pdf Fig 1)"
+U10,1,USBLC6-4SC6,USBLC6-4SC6,Package_TO_SOT_SMD:SOT-23-6,15kV air / 3pF,4-ch ESD,sheet_clocks_host_dut,V3V3,0.32,0.32,"ESD protection at J7 on control lines (RST_N, ENA, UI4, UI5; usblc6_4.pdf Fig 1)"
+U13,1,USBLC6-4SC6,USBLC6-4SC6,Package_TO_SOT_SMD:SOT-23-6,15kV air / 3pF,4-ch ESD,sheet_clocks_host_dut,V3V3,0.32,0.32,"ESD protection at J7 & SW1 on I2C/interlock lines (SCL, SDA, H_VEN, KILL_N; usblc6_4.pdf Fig 1)"
+D5,1,TPD1E10B06,TPD1E10B06DPYR,Diode_SMD:D_0402_1005Metric,30kV air / 12pF,Bi-dir ESD,sheet_clocks_host_dut,VD_PG,0.14,0.14,ESD protection at J7.13 VD_PG (protects Q2 2N7002 gate; tpd1e10b06.pdf SLLSEB1G)
+SW1,1,SW_KILL_MOM,PTS810SJM250SMTRLFS,Button_Switch_SMD:SW_SPST_PTS810,50mA / 16V,Outward tactile,sheet_clocks_host_dut,KILL_N,0.35,0.35,Outward-edge momentary push-to-kill switch pulling KILL_N low (latched faults via INA228/TMP117/host)
+U11,1,SN74LVC1G08DBVR,SN74LVC1G08DBVR,Package_TO_SOT_SMD:SOT-23-5,5.5V / 32mA,2-in AND gate,sheet_clocks_host_dut,V3V3,0.22,0.22,Hardware interlock: VDPWR_EN = H_VEN & SAFE_KILL_N (sn74lvc1g08.pdf)
+Q2,1,2N7002LT1G,2N7002LT1G,Package_TO_SOT_SMD:SOT-23,60V / 115mA,N-MOSFET buf,sheet_clocks_host_dut,VD_PG,0.08,0.08,Buffers VDPWR_PG (RN11 10k PU) to drive D8 without loading PG logic-high
+D8,1,LED_AMB_PG,LTST-C190KFKT,LED_SMD:LED_0603_1608Metric,20mA / 2.0V Vf,Amber LED,sheet_clocks_host_dut,VD_PG,0.12,0.12,Outward-edge VDPWR Power-Good LED (buffered by Q2)
+R4,1,1.00k 1%,RC0603FR-071KL,Resistor_SMD:R_0603_1608Metric,0.1W / 75V,1% ThickFilm,sheet_clocks_host_dut,V3V3,0.05,0.05,D8 VDPWR_PG amber LED current-limit resistor (1.23 mA)
+U12,1,TMP117AIDRVR,TMP117AIDRVR,Package_SON:WSON-6_2x2mm_P0.65mm,5.5V / +-0.1C,I2C Temp 0x48,sheet_clocks_host_dut,V3V3,2.35,2.35,PCB thermal sensor near DUT; OD ALERT_N wired-OR into SAFE_KILL_N (tmp117.pdf: thermal pad unsoldered p.35)
+C24,1,100nF 25V X7R,GRM155R71E104KE14D,Capacitor_SMD:C_0402_1005Metric,25V (7.5x),X7R 10%,sheet_clocks_host_dut,V3V3,0.05,0.05,TMP117 V+ bypass
+RN5,1,2x4.70k 1%,YC162-FR-074K7L,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_clocks_host_dut,SCL,0.06,0.06,I2C SCL & SDA open-drain 4.7k pull-ups to V3V3
+J7,1,J_HOST_MPSSE,SBH11-PBPC-D08-ST-BK,Connector_PinHeader_2.54mm:PinHeader_2x08_P2.54mm_Vertical_Shrouded,3A / 100V,Keyed shrouded 2x8,sheet_clocks_host_dut,V3V3,1.25,1.25,Keyed FT232H/RP2040 SPI(<=10MHz)+I2C+GPIO header (never power-gated in sleep)
+RN1,1,4x33R 1%,YC164-FR-0733RL,Resistor_SMD:R_Array_Convex_4x0603,0.063W / 50V,1% 4x isolated,sheet_clocks_host_dut,SPI_BUS,0.08,0.08,"4x 33R SPI series damping array (CS_N, MISO, MOSI, SCLK; zero-crossover match to U9 & J7 rot=180)"
+RN2,1,4x10.0k 1%,YC164-FR-0710KL,Resistor_SMD:R_Array_Convex_4x0603,0.063W / 50V,1% 4x isolated,sheet_clocks_host_dut,BOOT_STRAPS,0.08,0.08,4x 10k boot-state strap array (DUT_ENA/DUT_RST_N/H_VEN PD to GND; CS_N PU to V3V3; aligned to J7 rot=180)
+RN7,1,2x100k 1%,YC162-FR-07100KL,Resistor_SMD:R_Array_Convex_2x0603,0.063W / 50V,1% 2x isolated,sheet_clocks_host_dut,UI6,0.06,0.06,Overdrivable 100k boot straps on ui_in[6] mode_8b (0=10b) & ui_in[7] mode_1x (0=4x TI)
+J8,1,J_TT27A_DUT_DOCK,SSW-114-02-G-D,Connector_PinSocket_2.54mm:PinSocket_2x14_P2.54mm_Vertical,3A / 100V,Keyed 2x14 socket,sheet_clocks_host_dut,DUT_DOCK,2.25,2.25,TT27a Fast ADC breakout dock (exact rtl/tt_um_tt27a_fast_adc_dig.v pinout)
+TP1,0,TP_ANA,DNP_BARE_PAD,TestPoint:TestPoint_3Pads_Pitch2.54mm_D1.2mm,3x bare Cu pads,No paste / DNP,sheet_vdpwr_vref,VDPWR,0.00,0.00,"DNP bare 0-paste PCB scope probe strip: 1=VDPWR, 2=GND (2.54mm proximity spring!), 3=UA2 (0.900V VREF)"

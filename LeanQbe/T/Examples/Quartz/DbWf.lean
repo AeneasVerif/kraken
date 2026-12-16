@@ -25,12 +25,20 @@ and **zero metaprogramming / zero custom axioms** (`<= std3`):
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option compiler.extract_closed false
 
 namespace LeanQbe.T.Examples.Quartz
 
 @[expose] public section
 
 /-! ## 1. First-Order De Bruijn AST (`FlatQExpr`, `FlatQEExpr`, `FlatQFns`) -/
+
+section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 /-- First-order de Bruijn expression indexed by Quartz result type `t`. -/
 inductive FlatQExpr : QType → Type where
@@ -61,6 +69,8 @@ inductive FlatQFns : QType → QType → Type where
       (body : FlatQEExpr fb) (cont : FlatQFns a b) : FlatQFns a b
   | retFn {a b : QType} (fnH argH : String) (body : FlatQEExpr b) : FlatQFns a b
 
+end
+
 /-! ## 2. Flattening PHOAS → De Bruijn (`ofPhoas`) -/
 
 /-- Level-instantiated PHOAS variable representation (`Nat` de Bruijn level). -/
@@ -70,33 +80,39 @@ abbrev QLevelVar (_t : QType) : Type := Nat
 abbrev QLevelFn (_a _b : QType) : Type := Nat
 
 /-- Flatten a level-instantiated `QExpr` at current variable depth `vd` and function depth `fd`. -/
-def FlatQExpr.ofPhoas (vd fd : Nat) : {t : QType} → QExpr QLevelVar QLevelFn t → FlatQExpr t
-  | _, .const c => .const c
-  | t, .var lvl => .var t (vd - 1 - lvl)
-  | _, .get p r i => .get p (ofPhoas vd fd r) (ofPhoas vd fd i)
-  | _, .unop op e => .unop op (ofPhoas vd fd e)
-  | _, .binop op a b => .binop op (ofPhoas vd fd a) (ofPhoas vd fd b)
-  | _, .ite c a b => .ite (ofPhoas vd fd c) (ofPhoas vd fd a) (ofPhoas vd fd b)
-  | _, .call flvl e => .call (fd - 1 - flvl) (ofPhoas vd fd e)
+noncomputable def FlatQExpr.ofPhoas (vd fd : Nat) {t : QType}
+    (e : QExpr QLevelVar QLevelFn t) : FlatQExpr t :=
+  QExpr.rec (motive := fun t _ => FlatQExpr t)
+    (fun c => .const c)
+    (fun {t} lvl => .var t (vd - 1 - lvl))
+    (fun p _ _ rr ri => .get p rr ri)
+    (fun op _ re => .unop op re)
+    (fun op _ _ ra rb => .binop op ra rb)
+    (fun _ _ _ rc ra rb => .ite rc ra rb)
+    (fun flvl _ re => .call (fd - 1 - flvl) re)
+    e
 
 /-- Flatten a level-instantiated `QEExpr` at variable depth `vd` and function depth `fd`. -/
-def FlatQEExpr.ofPhoas (vd fd : Nat) : {t : QType} → QEExpr QLevelVar QLevelFn t → FlatQEExpr t
-  | _, .ret e => .ret (FlatQExpr.ofPhoas vd fd e)
-  | _, .letE h a b => .letE h (FlatQExpr.ofPhoas vd fd a) (ofPhoas (vd + 1) fd (b vd))
-  | _, .bind h a b => .bind h (ofPhoas vd fd a) (ofPhoas (vd + 1) fd (b vd))
-  | _, .ite c a b => .ite (FlatQExpr.ofPhoas vd fd c) (ofPhoas vd fd a) (ofPhoas vd fd b)
-  | _, .case s onL onR =>
-      .case (FlatQExpr.ofPhoas vd fd s) (ofPhoas (vd + 1) fd (onL vd))
-        (ofPhoas (vd + 1) fd (onR vd))
-  | _, .upd p i s v =>
-      .upd p (FlatQExpr.ofPhoas vd fd i) (FlatQExpr.ofPhoas vd fd s) (FlatQExpr.ofPhoas vd fd v)
+noncomputable def FlatQEExpr.ofPhoas (vd fd : Nat) {t : QType}
+    (e : QEExpr QLevelVar QLevelFn t) : FlatQEExpr t :=
+  @QEExpr.rec QLevelVar QLevelFn (fun t _ => Nat → FlatQEExpr t)
+    (fun {_} e d => .ret (FlatQExpr.ofPhoas d fd e))
+    (fun h {_ _} a _ rb d => .letE h (FlatQExpr.ofPhoas d fd a) (rb d (d + 1)))
+    (fun h {_ _} _ _ ra rb d => .bind h (ra d) (rb d (d + 1)))
+    (fun {_} c _ _ ra rb d => .ite (FlatQExpr.ofPhoas d fd c) (ra d) (rb d))
+    (fun {_ _ _} s _ _ rL rR d => .case (FlatQExpr.ofPhoas d fd s) (rL d (d + 1)) (rR d (d + 1)))
+    (fun {_} p i s v d => .upd p (FlatQExpr.ofPhoas d fd i) (FlatQExpr.ofPhoas d fd s)
+      (FlatQExpr.ofPhoas d fd v))
+    t e vd
 
 /-- Flatten a level-instantiated `QFns` starting at function depth `fd`. -/
-def FlatQFns.ofPhoas {a b : QType} (fd : Nat) : QFns QLevelVar QLevelFn a b → FlatQFns a b
-  | .letFn (fa := fa) fnH argH body cont =>
-      .letFn (fa := fa) fnH argH (FlatQEExpr.ofPhoas 1 fd (body 0)) (ofPhoas (fd + 1) (cont fd))
-  | .retFn fnH argH body =>
-      .retFn fnH argH (FlatQEExpr.ofPhoas 1 fd (body 0))
+noncomputable def FlatQFns.ofPhoas {a b : QType} (fd : Nat) (fs : QFns QLevelVar QLevelFn a b) :
+    FlatQFns a b :=
+  @QFns.rec QLevelVar QLevelFn a b (fun _ => Nat → FlatQFns a b)
+    (fun {fa _} fnH argH body _ rcont d =>
+      .letFn (fa := fa) fnH argH (FlatQEExpr.ofPhoas 1 d (body 0)) (rcont d (d + 1)))
+    (fun fnH argH body d => .retFn fnH argH (FlatQEExpr.ofPhoas 1 d (body 0)))
+    fs fd
 
 /-! ## 3. Reconstruction De Bruijn → PHOAS (`toPhoas`) -/
 
@@ -107,60 +123,69 @@ abbrev FlatVarEnv (var : QType → Type) := List (Σ t : QType, var t)
 abbrev FlatFnEnv (fn : QType → QType → Type) := List (Σ sig : QType × QType, fn sig.1 sig.2)
 
 /-- Look up de Bruijn variable `idx` in `envV`, falling back to `.const t.default` on mismatch. -/
-def lookupFlatVar {var : QType → Type} {fn : QType → QType → Type} :
-    FlatVarEnv var → Nat → (t : QType) → QExpr var fn t
-  | [], _, t => .const t.default
-  | ⟨t', x⟩ :: _, 0, t => if h : t' = t then .var (h ▸ x) else .const t.default
-  | _ :: rest, n + 1, t => lookupFlatVar rest n t
+noncomputable def lookupFlatVar {var : QType → Type} {fn : QType → QType → Type}
+    (envV : FlatVarEnv var) (idx : Nat) (t : QType) : QExpr var fn t :=
+  List.rec (motive := fun _ => Nat → QExpr var fn t)
+    (fun _ => .const t.default)
+    (fun hd _ ih n => Nat.casesOn n
+      (if h : hd.1 = t then .var (h ▸ hd.2) else .const t.default)
+      ih)
+    envV idx
 
 /-- Look up de Bruijn function `fidx` in `envF` and apply it to `arg`, falling back to
 `.const t.default` on mismatch. -/
-def lookupFlatCall {var : QType → Type} {fn : QType → QType → Type} :
-    FlatFnEnv fn → Nat → {a t : QType} → QExpr var fn a → QExpr var fn t
-  | [], _, _, t, _ => .const t.default
-  | ⟨(a', t'), f⟩ :: _, 0, a, t, arg =>
-      if ha : a' = a then
-        if ht : t' = t then .call (ha ▸ ht ▸ f) arg else .const t.default
-      else .const t.default
-  | _ :: rest, n + 1, _, _, arg => lookupFlatCall rest n arg
+noncomputable def lookupFlatCall {var : QType → Type} {fn : QType → QType → Type}
+    (envF : FlatFnEnv fn) (fidx : Nat) {a t : QType} (arg : QExpr var fn a) : QExpr var fn t :=
+  List.rec (motive := fun _ => Nat → QExpr var fn t)
+    (fun _ => .const t.default)
+    (fun hd _ ih n => Nat.casesOn n
+      (if ha : hd.1.1 = a then
+        if ht : hd.1.2 = t then .call (ha ▸ ht ▸ hd.2) arg else .const t.default
+       else .const t.default)
+      ih)
+    envF fidx
 
 /-- Reconstruct a PHOAS `QExpr` from a `FlatQExpr`. -/
-def FlatQExpr.toPhoas {var : QType → Type} {fn : QType → QType → Type}
-    (envV : FlatVarEnv var) (envF : FlatFnEnv fn) : {t : QType} → FlatQExpr t → QExpr var fn t
-  | _, .const c => .const c
-  | t, .var _ idx => lookupFlatVar envV idx t
-  | _, .get p r i => .get p (toPhoas envV envF r) (toPhoas envV envF i)
-  | _, .unop op e => .unop op (toPhoas envV envF e)
-  | _, .binop op a b => .binop op (toPhoas envV envF a) (toPhoas envV envF b)
-  | _, .ite c a b => .ite (toPhoas envV envF c) (toPhoas envV envF a) (toPhoas envV envF b)
-  | _, .call fidx e => lookupFlatCall envF fidx (toPhoas envV envF e)
+noncomputable def FlatQExpr.toPhoas {var : QType → Type} {fn : QType → QType → Type}
+    (envV : FlatVarEnv var) (envF : FlatFnEnv fn) {t : QType} (d : FlatQExpr t) : QExpr var fn t :=
+  FlatQExpr.rec (motive := fun t _ => QExpr var fn t)
+    (fun c => .const c)
+    (fun t idx => lookupFlatVar envV idx t)
+    (fun p _ _ rr ri => .get p rr ri)
+    (fun op _ re => .unop op re)
+    (fun op _ _ ra rb => .binop op ra rb)
+    (fun _ _ _ rc ra rb => .ite rc ra rb)
+    (fun fidx _ re => lookupFlatCall envF fidx re)
+    d
 
 /-- Reconstruct a PHOAS `QEExpr` from a `FlatQEExpr`. -/
-def FlatQEExpr.toPhoas {var : QType → Type} {fn : QType → QType → Type}
-    (envV : FlatVarEnv var) (envF : FlatFnEnv fn) : {t : QType} → FlatQEExpr t → QEExpr var fn t
-  | _, .ret e => .ret (FlatQExpr.toPhoas envV envF e)
-  | _, .letE h (tx := tx) a body =>
-      .letE h (FlatQExpr.toPhoas envV envF a) fun x => toPhoas (⟨tx, x⟩ :: envV) envF body
-  | _, .bind h (tx := tx) a body =>
-      .bind h (toPhoas envV envF a) fun x => toPhoas (⟨tx, x⟩ :: envV) envF body
-  | _, .ite c a b =>
-      .ite (FlatQExpr.toPhoas envV envF c) (toPhoas envV envF a) (toPhoas envV envF b)
-  | _, .case (l := l) (r := r) s onL onR =>
-      .case (FlatQExpr.toPhoas envV envF s)
-        (fun x => toPhoas (⟨l, x⟩ :: envV) envF onL)
-        (fun x => toPhoas (⟨r, x⟩ :: envV) envF onR)
-  | _, .upd p i s v =>
-      .upd p (FlatQExpr.toPhoas envV envF i) (FlatQExpr.toPhoas envV envF s)
-        (FlatQExpr.toPhoas envV envF v)
+noncomputable def FlatQEExpr.toPhoas {var : QType → Type} {fn : QType → QType → Type}
+    (envV : FlatVarEnv var) (envF : FlatFnEnv fn) {t : QType} (d : FlatQEExpr t) :
+    QEExpr var fn t :=
+  @FlatQEExpr.rec (fun t _ => FlatVarEnv var → QEExpr var fn t)
+    (fun {_} e ev => .ret (FlatQExpr.toPhoas ev envF e))
+    (fun h {tx _} a _ rb ev =>
+      .letE h (FlatQExpr.toPhoas ev envF a) fun x => rb (⟨tx, x⟩ :: ev))
+    (fun h {tx _} _ _ ra rb ev =>
+      .bind h (ra ev) fun x => rb (⟨tx, x⟩ :: ev))
+    (fun {_} c _ _ ra rb ev => .ite (FlatQExpr.toPhoas ev envF c) (ra ev) (rb ev))
+    (fun {l r _} s _ _ rL rR ev =>
+      .case (FlatQExpr.toPhoas ev envF s) (fun x => rL (⟨l, x⟩ :: ev))
+        (fun x => rR (⟨r, x⟩ :: ev)))
+    (fun {_} p i s v ev => .upd p (FlatQExpr.toPhoas ev envF i) (FlatQExpr.toPhoas ev envF s)
+      (FlatQExpr.toPhoas ev envF v))
+    t d envV
 
 /-- Reconstruct a PHOAS `QFns` from a `FlatQFns`. -/
-def FlatQFns.toPhoas {var : QType → Type} {fn : QType → QType → Type}
-    (envF : FlatFnEnv fn) : {a b : QType} → FlatQFns a b → QFns var fn a b
-  | _, _, .letFn (fa := fa) (fb := fb) fnH argH body cont =>
-      .letFn fnH argH (fun x => FlatQEExpr.toPhoas [⟨fa, x⟩] envF body)
-        fun f => toPhoas (⟨(fa, fb), f⟩ :: envF) cont
-  | a, _, .retFn fnH argH body =>
-      .retFn fnH argH fun x => FlatQEExpr.toPhoas [⟨a, x⟩] envF body
+noncomputable def FlatQFns.toPhoas {var : QType → Type} {fn : QType → QType → Type}
+    (envF : FlatFnEnv fn) {a b : QType} (d : FlatQFns a b) : QFns var fn a b :=
+  @FlatQFns.rec (fun a b _ => FlatFnEnv fn → QFns var fn a b)
+    (fun {fa fb _ _} fnH argH body _ rcont ef =>
+      .letFn fnH argH (fun x => FlatQEExpr.toPhoas [⟨fa, x⟩] ef body)
+        fun f => rcont (⟨(fa, fb), f⟩ :: ef))
+    (fun {a _} fnH argH body ef =>
+      .retFn fnH argH fun x => FlatQEExpr.toPhoas [⟨a, x⟩] ef body)
+    a b d envF
 
 /-! ## 4. Parametricity Theorem: Every Reconstructed `FlatQFns` Is Well-Formed (`<= std3`) -/
 
@@ -191,7 +216,7 @@ theorem FlatFnEnvRel.length_eq {fn1 fn2 : QType → QType → Type}
     (h : FlatFnEnvRel e1 e2 Γf) : e1.length = e2.length := by
   induction h with
   | nil => rfl
-  | cons _ ih => simp [ih]
+  | cons _ ih => exact congrArg Nat.succ ih
 
 private theorem lookupFlatVar_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     {e1 : FlatVarEnv var1} {e2 : FlatVarEnv var2}
@@ -203,10 +228,13 @@ private theorem lookupFlatVar_rel {var1 var2 : QType → Type} {fn1 fn2 : QType 
   | @cons t' x1 x2 l1 l2 Γv _ ih =>
     cases idx with
     | zero =>
-      dsimp only [lookupFlatVar]
-      split
-      · next heq => subst heq; exact .var (.head _)
-      · exact .const t.default
+      change QExprRel _ _
+        (if h : t' = t then .var (h ▸ x1) else .const t.default)
+        (if h : t' = t then .var (h ▸ x2) else .const t.default)
+      if h : t' = t then
+        subst h; simp only [↓reduceDIte]; exact .var (.head _)
+      else
+        simp only [h, ↓reduceDIte]; exact .const t.default
     | succ n =>
       exact (ih n).mono (fun _ hp => .tail _ hp) (fun _ hp => hp)
 
@@ -225,63 +253,74 @@ private theorem lookupFlatCall_rel_sub {var1 var2 : QType → Type} {fn1 fn2 : Q
   | @cons fa fb g1 g2 l1 l2 Γf' _ ih =>
     cases fidx with
     | zero =>
-      dsimp only [lookupFlatCall]
-      split
-      · next ha =>
+      change QExprRel _ _
+        (if ha : fa = a then if ht : fb = t then .call (ha ▸ ht ▸ g1) arg1 else .const t.default
+         else .const t.default)
+        (if ha : fa = a then if ht : fb = t then .call (ha ▸ ht ▸ g2) arg2 else .const t.default
+         else .const t.default)
+      if ha : fa = a then
         subst ha
-        split
-        · next ht => subst ht; exact .call (hSub _ (.head _)) harg
-        · exact .const t.default
-      · exact .const t.default
+        if ht : fb = t then
+          subst ht; simp only [↓reduceDIte]; exact .call (hSub _ (.head _)) harg
+        else
+          simp only [↓reduceDIte, ht]; exact .const t.default
+      else
+        simp only [ha, ↓reduceDIte]; exact .const t.default
     | succ n =>
       exact ih (fun _ hp => hSub _ (.tail _ hp)) n
 
 theorem FlatQExpr.toPhoas_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     {e1 : FlatVarEnv var1} {e2 : FlatVarEnv var2} {Γv : QVarCtx var1 var2}
     {f1 : FlatFnEnv fn1} {f2 : FlatFnEnv fn2} {Γf : QFnCtx fn1 fn2}
-    (hV : FlatVarEnvRel e1 e2 Γv) (hF : FlatFnEnvRel f1 f2 Γf) :
-    {t : QType} → (d : FlatQExpr t) →
-      QExprRel Γv Γf (d.toPhoas e1 f1) (d.toPhoas e2 f2)
-  | _, .const c => .const c
-  | t, .var _ idx => lookupFlatVar_rel hV idx t
-  | _, .get p r i => .get p (toPhoas_rel hV hF r) (toPhoas_rel hV hF i)
-  | _, .unop op e => .unop op (toPhoas_rel hV hF e)
-  | _, .binop op a b => .binop op (toPhoas_rel hV hF a) (toPhoas_rel hV hF b)
-  | _, .ite c a b => .ite (toPhoas_rel hV hF c) (toPhoas_rel hV hF a) (toPhoas_rel hV hF b)
-  | _, .call fidx e => lookupFlatCall_rel_sub hF (fun _ hp => hp) fidx (toPhoas_rel hV hF e)
+    (hV : FlatVarEnvRel e1 e2 Γv) (hF : FlatFnEnvRel f1 f2 Γf)
+    {t : QType} (d : FlatQExpr t) :
+    QExprRel Γv Γf (d.toPhoas e1 f1) (d.toPhoas e2 f2) :=
+  @FlatQExpr.rec (fun _ d => QExprRel Γv Γf (d.toPhoas e1 f1) (d.toPhoas e2 f2))
+    (fun {_} c => .const c)
+    (fun t idx => lookupFlatVar_rel hV idx t)
+    (fun {_} p _ _ rr ri => .get p rr ri)
+    (fun {_ _} op _ re => .unop op re)
+    (fun {_ _ _} op _ _ ra rb => .binop op ra rb)
+    (fun {_} _ _ _ rc ra rb => .ite rc ra rb)
+    (fun {_ _} fidx _ re => lookupFlatCall_rel_sub hF (fun _ hp => hp) fidx re)
+    t d
 
 theorem FlatQEExpr.toPhoas_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     {e1 : FlatVarEnv var1} {e2 : FlatVarEnv var2} {Γv : QVarCtx var1 var2}
     {f1 : FlatFnEnv fn1} {f2 : FlatFnEnv fn2} {Γf : QFnCtx fn1 fn2}
-    (hV : FlatVarEnvRel e1 e2 Γv) (hF : FlatFnEnvRel f1 f2 Γf) :
-    {t : QType} → (d : FlatQEExpr t) →
-      QEExprRel Γv Γf (d.toPhoas e1 f1) (d.toPhoas e2 f2)
-  | _, .ret e => .ret (FlatQExpr.toPhoas_rel hV hF e)
-  | _, .letE h a body =>
-      .letE h (FlatQExpr.toPhoas_rel hV hF a) fun _ _ => toPhoas_rel (.cons hV) hF body
-  | _, .bind h a body =>
-      .bind h (toPhoas_rel hV hF a) fun _ _ => toPhoas_rel (.cons hV) hF body
-  | _, .ite c a b =>
-      .ite (FlatQExpr.toPhoas_rel hV hF c) (toPhoas_rel hV hF a) (toPhoas_rel hV hF b)
-  | _, .case s onL onR =>
+    (hV : FlatVarEnvRel e1 e2 Γv) (hF : FlatFnEnvRel f1 f2 Γf)
+    {t : QType} (d : FlatQEExpr t) :
+    QEExprRel Γv Γf (d.toPhoas e1 f1) (d.toPhoas e2 f2) :=
+  @FlatQEExpr.rec
+    (fun _ d => ∀ {e1 e2 Γv}, FlatVarEnvRel e1 e2 Γv →
+      QEExprRel Γv Γf (d.toPhoas e1 f1) (d.toPhoas e2 f2))
+    (fun {_} e _ _ _ hV => .ret (FlatQExpr.toPhoas_rel hV hF e))
+    (fun h {_ _} a _ rb _ _ _ hV =>
+      .letE h (FlatQExpr.toPhoas_rel hV hF a) fun _ _ => rb (.cons hV))
+    (fun h {_ _} _ _ ra rb _ _ _ hV => .bind h (ra hV) fun _ _ => rb (.cons hV))
+    (fun {_} c _ _ ra rb _ _ _ hV => .ite (FlatQExpr.toPhoas_rel hV hF c) (ra hV) (rb hV))
+    (fun {_ _ _} s _ _ rL rR _ _ _ hV =>
       .case (FlatQExpr.toPhoas_rel hV hF s)
-        (fun _ _ => toPhoas_rel (.cons hV) hF onL)
-        (fun _ _ => toPhoas_rel (.cons hV) hF onR)
-  | _, .upd p i s v =>
+        (fun _ _ => rL (.cons hV)) (fun _ _ => rR (.cons hV)))
+    (fun {_} p i s v _ _ _ hV =>
       .upd p (FlatQExpr.toPhoas_rel hV hF i) (FlatQExpr.toPhoas_rel hV hF s)
-        (FlatQExpr.toPhoas_rel hV hF v)
+        (FlatQExpr.toPhoas_rel hV hF v))
+    t d e1 e2 Γv hV
 
 theorem FlatQFns.toPhoas_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
     {f1 : FlatFnEnv fn1} {f2 : FlatFnEnv fn2} {Γf : QFnCtx fn1 fn2}
-    (hF : FlatFnEnvRel f1 f2 Γf) :
-    {a b : QType} → (d : FlatQFns a b) →
-      QFnsRel Γf (d.toPhoas (var := var1) f1) (d.toPhoas (var := var2) f2)
-  | _, _, .letFn fnH argH body cont =>
-      .letFn fnH argH
-        (fun _ _ => FlatQEExpr.toPhoas_rel (.cons .nil) hF body)
-        (fun _ _ => toPhoas_rel (.cons hF) cont)
-  | _, _, .retFn fnH argH body =>
-      .retFn fnH argH fun _ _ => FlatQEExpr.toPhoas_rel (.cons .nil) hF body
+    (hF : FlatFnEnvRel f1 f2 Γf)
+    {a b : QType} (d : FlatQFns a b) :
+    QFnsRel Γf (d.toPhoas (var := var1) f1) (d.toPhoas (var := var2) f2) :=
+  @FlatQFns.rec
+    (fun _ _ d => ∀ {f1 f2 Γf}, FlatFnEnvRel f1 f2 Γf →
+      QFnsRel Γf (d.toPhoas (var := var1) f1) (d.toPhoas (var := var2) f2))
+    (fun {_ _ _ _} fnH argH body _ rcont _ _ _ hF =>
+      .letFn fnH argH (fun _ _ => FlatQEExpr.toPhoas_rel (.cons .nil) hF body)
+        fun _ _ => rcont (.cons hF))
+    (fun {_ _} fnH argH body _ _ _ hF =>
+      .retFn fnH argH fun _ _ => FlatQEExpr.toPhoas_rel (.cons .nil) hF body)
+    a b d f1 f2 Γf hF
 
 /-! ## 5. O(1)-Term Well-Formedness Entrypoints (`wf_of_roundtrip`, `of_roundtrip`) -/
 
@@ -318,10 +357,8 @@ theorem QSeqModule.wf_of_roundtrip {In State Out : QType}
     (hStep : ∀ var fn,
       (FlatQFns.ofPhoas 0 (m.step QLevelVar QLevelFn)).toPhoas (var := var) (fn := fn) [] =
         m.step var fn) :
-    m.Wf := by
-  refine ⟨QFns.wf_of_roundtrip m.step hStep, ?_⟩
-  rw [hBads]
-  intro _ h; nomatch h
+    m.Wf :=
+  ⟨QFns.wf_of_roundtrip m.step hStep, hBads.symm ▸ QSeqModule.wf_bads_nil⟩
 
 end
 

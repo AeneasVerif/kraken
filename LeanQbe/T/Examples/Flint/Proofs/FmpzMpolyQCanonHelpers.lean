@@ -344,13 +344,13 @@ theorem fmpzMpolyQRawAt_to_caps {st : PoolState} {xPtr : BitVec 64} {X : FmpzMpo
     sep_iff.mpr ⟨m1, m2, hu, hd, ⟨hND, hdom⟩, hR⟩
   obtain ⟨dN, dD, hdSp, hmSp⟩ := withDom_sep_split hm2
   have h4nvLt : 4 * X.den.nvars < 2 ^ 64 := by
-    rcases sep_iff.mp (by framecalc using hmSp :
+    rcases sep_iff.mp (fperm% hmSp :
         (WithDom (FmpzMpolyAt st (xPtr + 40#64) X.den) dD ⋆ _) m)
       with ⟨mD, mRest, huD, hdD,
             ⟨⟨cD, eD, hsD, cTailD, eTailD, hcanD, _, hlenD, _, hetD, _, hmD⟩, _⟩, hRest⟩
     have hDflat := sep_iff.mpr ⟨mD, mRest, huD, hdD, hmD, hRest⟩
     have hbytesLt := array32_sep_cell64_lt
-      (by framecalc using hDflat :
+      (fperm% hDflat :
         (cell64 (xPtr + 40#64) cD ⋆ array (t :=
               i32) eD (mpolyEncodeExps X.den.terms ++ eTailD) ⋆ _) m)
     have hlenE : ∀ t ∈ X.den.terms, t.exp.length = X.den.nvars := fun t ht => (hcanD.1 t ht).2
@@ -365,11 +365,10 @@ theorem fmpzMpolyQRawAt_to_caps {st : PoolState} {xPtr : BitVec 64} {X : FmpzMpo
         _ ≤ (hsD.length + cTailD.length) * X.den.nvars := Nat.mul_le_mul_right _ halPos
     omega
   have hnvLt : X.num.nvars < 2 ^ 64 := by omega
-  obtain ⟨alN, hmN⟩ := fmpzMpolyAt_withDom_to_cap hnvLt
-    (by framecalc using hmSp : (WithDom (FmpzMpolyAt st xPtr X.num) dN ⋆ _) m)
+  obtain ⟨alN, hmN⟩ := fmpzMpolyAt_withDom_to_cap hnvLt (by rw [sep_assoc] at hmSp; exact hmSp)
   obtain ⟨alD, hmND⟩ := fmpzMpolyAt_withDom_to_cap (by omega)
-    (by framecalc using hmN : (WithDom (FmpzMpolyAt st (xPtr + 40#64) X.den) dD ⋆ _) m)
-  exact ⟨hnv, hDne, hnvLt, by omega, alN, alD, dN, dD, hdSp, by framecalc using hmND⟩
+    (fperm% hmN : (WithDom (FmpzMpolyAt st (xPtr + 40#64) X.den) dD ⋆ _) m)
+  exact ⟨hnv, hDne, hnvLt, by omega, alN, alD, dN, dD, hdSp, fperm% hmND⟩
 
 /-! ## 1. Reusable `q_canonicalise` Packing & Scale-In-Place Helpers -/
 
@@ -381,13 +380,12 @@ theorem fmpzMpolyQRawAt_pack_at {st : PoolState} {xPtr : BitVec 64}
       WithDom (FmpzMpolyAtCap st (xPtr + 40#64) den alD) dD ⋆ R) m) :
     (WithDom (FmpzMpolyQAt st xPtr ⟨num, den⟩) (fun k => dN k ∨ dD k) ⋆ R) m := by
   have h1 := withDom_mono_pred (fun _ ha => fmpzMpolyAtCap_to_at ha)
-    (by framecalc using hm : (WithDom (FmpzMpolyAtCap st xPtr num alN) dN ⋆ _) m)
+    (by rw [sep_assoc] at hm; exact hm)
   have h2 := withDom_mono_pred (fun _ ha => fmpzMpolyAtCap_to_at ha)
-    (by framecalc using h1 : (WithDom (FmpzMpolyAtCap st (xPtr + 40#64) den alD) dD ⋆ _) m)
-  have hM := withDom_sep_merge (by framecalc using h2 :
+    (fperm% h1 : (WithDom (FmpzMpolyAtCap st (xPtr + 40#64) den alD) dD ⋆ _) m)
+  have hM := withDom_sep_merge (fperm% h2 :
     (WithDom (FmpzMpolyAt st xPtr num) dN ⋆ WithDom (FmpzMpolyAt st (xPtr + 40#64) den) dD ⋆ _) m)
-  have hQ := withDom_mono_pred (P' := FmpzMpolyQAt st xPtr ⟨num, den⟩) (fun _ h => ⟨hCan, h⟩) hM
-  framecalc using hQ
+  exact withDom_mono_pred (P' := FmpzMpolyQAt st xPtr ⟨num, den⟩) (fun _ h => ⟨hCan, h⟩) hM
 
 theorem fmpzMpolyQSlot_pack_caps {xPtr : BitVec 64} {alN alD : Nat}
     {dN dD : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -395,12 +393,11 @@ theorem fmpzMpolyQSlot_pack_caps {xPtr : BitVec 64} {alN alD : Nat}
       WithDom (FmpzMpolySlotCap (xPtr + 40#64) alD) dD ⋆ R) m) :
     (WithDom (FmpzMpolyQSlot xPtr) (fun k => dN k ∨ dD k) ⋆ R) m := by
   have h1 := withDom_mono_pred (fun _ hs => fmpzMpolySlotCap_to_slot hs)
-    (by framecalc using hm : (WithDom (FmpzMpolySlotCap xPtr alN) dN ⋆ _) m)
+    (by rw [sep_assoc] at hm; exact hm)
   have h2 := withDom_mono_pred (fun _ hs => fmpzMpolySlotCap_to_slot hs)
-    (by framecalc using h1 : (WithDom (FmpzMpolySlotCap (xPtr + 40#64) alD) dD ⋆ _) m)
-  have hM := withDom_sep_merge (by framecalc using h2 :
+    (fperm% h1 : (WithDom (FmpzMpolySlotCap (xPtr + 40#64) alD) dD ⋆ _) m)
+  exact withDom_sep_merge (fperm% h2 :
     (WithDom (FmpzMpolySlot xPtr) dN ⋆ WithDom (FmpzMpolySlot (xPtr + 40#64)) dD ⋆ _) m)
-  unfold FmpzMpolyQSlot; framecalc using hM
 
 theorem fmpzMpolyAtCap_to_slotCap_wd {st : PoolState} {p : BitVec 64} {P : FmpzMpoly}
     {al : Nat} {d : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -598,7 +595,7 @@ theorem fmpzMpolyUnaryCapPre_disj_q {st : PoolState} {r a : BitVec 64} {A : Fmpz
     (hm : (WithDom (FmpzMpolySlotCapNv r nvR alR) dR ⋆ WithDom (FmpzMpolyAtCap st a A alA) dA ⋆
           R) m) :
     (FmpzMpolyUnaryCapPre st r a A nvR alR alA dR dA ⋆ R) m := by
-  unfold FmpzMpolyUnaryCapPre; simp only [hne, ↓reduceIte]; framecalc using hm
+  unfold FmpzMpolyUnaryCapPre; simp only [hne, ↓reduceIte]; exact hm
 
 theorem fmpzMpolyUnaryCapPost_disj_q {st : PoolState} {r a : BitVec 64} {A Res : FmpzMpoly}
     {alR alA : Nat} {dR dA : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -606,7 +603,7 @@ theorem fmpzMpolyUnaryCapPost_disj_q {st : PoolState} {r a : BitVec 64} {A Res :
     (hm : (FmpzMpolyUnaryCapPost st r a A Res alR alA dR dA ⋆ R) m) :
     (WithDom (FmpzMpolyAtCap st r Res alR) dR ⋆ WithDom (FmpzMpolyAtCap st a A alA) dA ⋆ R) m := by
   unfold FmpzMpolyUnaryCapPost FmpzMpolyUnaryCapRest at hm; simp only [hne, ↓reduceIte] at hm;
-  framecalc using hm
+  exact hm
 
 theorem fmpzMpolyUnaryCapFail_disj_q {st : PoolState} {r a : BitVec 64} {A : FmpzMpoly}
     {alR alA : Nat} {dR dA : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -614,7 +611,7 @@ theorem fmpzMpolyUnaryCapFail_disj_q {st : PoolState} {r a : BitVec 64} {A : Fmp
     (hm : (FmpzMpolyUnaryCapFail st r a A alR alA dR dA ⋆ R) m) :
     (WithDom (FmpzMpolySlotCap r alR) dR ⋆ WithDom (FmpzMpolyAtCap st a A alA) dA ⋆ R) m := by
   unfold FmpzMpolyUnaryCapFail FmpzMpolyUnaryCapRest at hm; simp only [hne, ↓reduceIte] at hm;
-  framecalc using hm
+  exact hm
 
 theorem fmpzMpolyBinCapPre_disj_q {st : PoolState} {q a b : BitVec 64} {A B : FmpzMpoly}
     {alQ alA alB : Nat} {dQ dA dB : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -622,7 +619,7 @@ theorem fmpzMpolyBinCapPre_disj_q {st : PoolState} {q a b : BitVec 64} {A B : Fm
     (hm : (WithDom (FmpzMpolySlotCap q alQ) dQ ⋆ WithDom (FmpzMpolyAtCap st a A alA) dA ⋆
       WithDom (FmpzMpolyAtCap st b B alB) dB ⋆ R) m) :
     (FmpzMpolyBinCapPre st q a b A B alQ alA alB dQ dA dB ⋆ R) m := by
-  unfold FmpzMpolyBinCapPre; simp only [hqa, hqb, hab, ↓reduceIte]; framecalc using hm
+  unfold FmpzMpolyBinCapPre; simp only [hqa, hqb, hab, ↓reduceIte]; exact hm
 
 theorem fmpzMpolyBinCapPost_disj_q {st : PoolState} {q a b : BitVec 64} {A B Res : FmpzMpoly}
     {alQ alA alB : Nat} {dQ dA dB : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -631,7 +628,7 @@ theorem fmpzMpolyBinCapPost_disj_q {st : PoolState} {q a b : BitVec 64} {A B Res
     (WithDom (FmpzMpolyAtCap st q Res alQ) dQ ⋆ WithDom (FmpzMpolyAtCap st a A alA) dA ⋆
       WithDom (FmpzMpolyAtCap st b B alB) dB ⋆ R) m := by
   unfold FmpzMpolyBinCapPost FmpzMpolyBinCapRest at hm; simp only [hqa, hqb, hab, ↓reduceIte] at hm;
-  framecalc using hm
+  rwa [← sep_assoc] at hm
 
 theorem fmpzMpolyBinCapFail_disj_q {st : PoolState} {q a b : BitVec 64} {A B : FmpzMpoly}
     {alQ alA alB : Nat} {dQ dA dB : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -640,7 +637,7 @@ theorem fmpzMpolyBinCapFail_disj_q {st : PoolState} {q a b : BitVec 64} {A B : F
     (WithDom (FmpzMpolySlotCap q alQ) dQ ⋆ WithDom (FmpzMpolyAtCap st a A alA) dA ⋆
       WithDom (FmpzMpolyAtCap st b B alB) dB ⋆ R) m := by
   unfold FmpzMpolyBinCapFail FmpzMpolyBinCapRest at hm; simp only [hqa, hqb, hab, ↓reduceIte] at hm;
-  framecalc using hm
+  rwa [← sep_assoc] at hm
 
 theorem arena_conserves_qcanon_step2 {ar0 ar1 ar2 : ArenaState}
     {dN dD dN' dD' dDead : BitVec 64 → Prop}
@@ -655,28 +652,19 @@ theorem memDom_merge3_wd {P1 P2 P3 : Mem 64 → Prop} {d1 d2 d3 : BitVec 64 → 
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (WithDom P1 d1 ⋆ WithDom P2 d2 ⋆ WithDom P3 d3 ⋆ R) m) :
     (MemDom (fun k => d1 k ∨ d2 k ∨ d3 k) ⋆ R) m := by
-  have h1 := withDom_sep_to_memDom (by framecalc using hm : (WithDom P1 d1 ⋆ _) m)
-  have h2 := withDom_sep_to_memDom (by framecalc using h1 : (WithDom P2 d2 ⋆ _) m)
-  have h3 := withDom_sep_to_memDom (by framecalc using h2 : (WithDom P3 d3 ⋆ _) m)
-  have h4 := memDom_merge (by framecalc using h3 : (MemDom d2 ⋆ MemDom d3 ⋆ _) m)
-  have h5 :=
-    memDom_merge (by framecalc using h4 : (MemDom d1 ⋆ MemDom (fun k => d2 k ∨ d3 k) ⋆ _) m)
-  framecalc using h5
+  fsep_apply! [withDom_sep_to_memDom] at hm
+  have h4 := memDom_merge (fperm% hm : (MemDom d2 ⋆ MemDom d3 ⋆ _) m)
+  exact memDom_merge (fperm% h4 : (MemDom d1 ⋆ MemDom (fun k => d2 k ∨ d3 k) ⋆ _) m)
 
 theorem memDom_merge3_with_base {P1 P2 P3 : Mem 64 → Prop} {d1 d2 d3 dBase : BitVec 64 → Prop}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (WithDom P1 d1 ⋆ WithDom P2 d2 ⋆ WithDom P3 d3 ⋆ MemDom dBase ⋆ R) m) :
     (MemDom (fun k => d1 k ∨ d2 k ∨ d3 k ∨ dBase k) ⋆ R) m := by
-  have h1 := withDom_sep_to_memDom (by framecalc using hm : (WithDom P1 d1 ⋆ _) m)
-  have h2 := withDom_sep_to_memDom (by framecalc using h1 : (WithDom P2 d2 ⋆ _) m)
-  have h3 := withDom_sep_to_memDom (by framecalc using h2 : (WithDom P3 d3 ⋆ _) m)
-  have h4 := memDom_merge (by framecalc using h3 : (MemDom d3 ⋆ MemDom dBase ⋆ _) m)
+  fsep_apply! [withDom_sep_to_memDom] at hm
+  have h4 := memDom_merge (fperm% hm : (MemDom d3 ⋆ MemDom dBase ⋆ _) m)
   have h5 :=
-    memDom_merge (by framecalc using h4 : (MemDom d2 ⋆ MemDom (fun k => d3 k ∨ dBase k) ⋆ _) m)
-  have h6 :=
-    memDom_merge (by framecalc using h5 : (MemDom d1 ⋆ MemDom (fun k =>
-          d2 k ∨ d3 k ∨ dBase k) ⋆ _) m)
-  framecalc using h6
+    memDom_merge (fperm% h4 : (MemDom d2 ⋆ MemDom (fun k => d3 k ∨ dBase k) ⋆ _) m)
+  exact memDom_merge (fperm% h5 : (MemDom d1 ⋆ MemDom (fun k => d2 k ∨ d3 k ∨ dBase k) ⋆ _) m)
 
 end
 

@@ -50,7 +50,8 @@ Because Figures 1–7 evaluate the flagship schematic SPICE library (`spice/sg13
 
 ## 2. Differential TDR ($Z_{\text{diff}}(t)$), Broadband S-Parameters (`0.5–50 GHz`), Transfer/Group Delay, `$S_{cd21}$`, & Exact IEEE `ERL`
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 1: Rev 6.3 Differential TDR (99.9 Ohm Centered), Broadband S-Parameters, Transfer/Group Delay, S_cd21 MC, and IEEE 802.3cd ERL (`figures/fig_si_1_tdr_sparam_erl.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_1_tdr_sparam_erl.png`):** *Figure 1: Rev 6.3 Differential TDR (99.9 Ohm Centered), Broadband S-Parameters, Transfer/Group Delay, S_cd21 MC, and IEEE 802.3cd ERL.*
+
 In Rev 6.3, `rterm_50_v5` was trimmed to `47.22 Ω` bare so that in series with the exact `openEMS PML_8` T-coil metal resistance (`2.37 Ω`) and package bond resistance (`0.35 Ω`), the pad-plane differential TDR lands dead-on **`99.88 Ω`** (`99.80 Ω` transient settled) and remains strictly inside **`100 Ω ± 10%`** (`91.24–108.36 Ω`) across `res_bcs / res_typ / res_wcs`:
 
 | Launch Configuration / Corner (Rev 6.3 Live `ngspice-47`) | TDR $Z_{\text{diff}}$ Range (`Ω`) | Settled DC $Z_{\text{diff}}$ (`Ω`) | Peak `$|\rho|$` | RX `$S_{dd11}$` `16 / 28 / 40 GHz` (`dB`) | IEEE `ERL` `10.3G / 32G / PAM-4` (`dB`) |
@@ -70,7 +71,8 @@ In Rev 6.3, `rterm_50_v5` was trimmed to `47.22 Ω` bare so that in series with 
 
 ## 3. Multi-Thousand-UI `.trannoise` Persistence Eyes & Rev 6.3 3-Corner `.noise` Budget
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 2: Six-Mode Multi-Thousand-UI ngspice-47 .trannoise Persistence Eyes and Exact 1e-6/1e-9/1e-12 BER Contours (`figures/fig_si_2_persistence_eyes_ber.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_2_persistence_eyes_ber.png`):** *Figure 2: Six-Mode Multi-Thousand-UI ngspice-47 .trannoise Persistence Eyes and Exact 1e-6/1e-9/1e-12 BER Contours.*
+
 ### 3.1 Live Rev 6.3 3-Corner Foundry `.noise` Integration (`1 MHz – 50 GHz`, with `Xc_nb1` CH-LA TAS Trim)
 
 | PVT Corner | Linear CTLE Output (`linp - linn`) | Linear Input-Referred | Cherry-Hooper LA Output (`outp - outn`) | CH-LA Input-Referred |
@@ -94,7 +96,8 @@ In Rev 6.3, `rterm_50_v5` was trimmed to `47.22 Ω` bare so that in series with 
 
 ## 4. Rev 6.3 4-Mechanism Jitter Decomposition (`dcc_hr_v5` + CH-LA TAS Trim) & Log-BER Bathtubs
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 3: Rev 6.3 4-Mechanism Zero-Crossing Jitter Histograms with dcc_hr_v5 and CH-LA Noise Trim, plus Horizontal/Vertical Log-BER Bathtubs (`figures/fig_si_3_jitter_hist_bathtub.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_3_jitter_hist_bathtub.png`):** *Figure 3: Rev 6.3 4-Mechanism Zero-Crossing Jitter Histograms with dcc_hr_v5 and CH-LA Noise Trim, plus Horizontal/Vertical Log-BER Bathtubs.*
+
 Rev 6.3 introduces two surgical jitter-reduction circuits verified live in `ngspice-47`: (1) **`dcc_hr_v5`** analog half-rate duty-cycle corrector suppressing `±2.0 ps` injected 16 GHz clock DCD by **`13.3×–66.7×`** down to **`max |residual DCD| = 0.15 ps`** (`+2.00 → +0.03 ps`, `-1.99 → -0.15 ps`), and (2) **`Xc_nb1`** (`2.5 × 2.5 µm cap_cmim`) on the Cherry-Hooper TAS differential output trimming `35–60 GHz` out-of-band noise power by **`-8.8%`** (`-1.09 dB` @ `50 GHz`, reducing TT CH-LA `.noise` `3.026 → 2.874 mV_rms`).
 
 | Observation Plane (`32.0 Gb/s` `ch_sr_12db_skinf`, `1 UI = 31.25 ps`) | Crossings (`N`) | `RJ_rms` (`fs`) | `DDJ_pp` (`ps`) | `DCD` (`ps`) | `PJ_pp` (`ps`) | Dual-Dirac `DJ_pp` (`ps`) | **`TJ @ 10^-12` (`ps` / `UI`)** | **`EW @ 10^-12` (`UI` / `ps`)** |
@@ -110,7 +113,8 @@ Rev 6.3 introduces two surgical jitter-reduction circuits verified live in `ngsp
 
 ## 5. Rev 6.3 4-Bit TX FFE, Clock-Notch Fix, 2-Bit `slew_cfg[1:0]`, Soft Preset Stepping & PAM-4 `RLM`/`SNDR`
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 4: Rev 6.3 4-Bit Digital TX FFE, Variable Swing, 2-Bit Pre-Driver Slew Control, 1-LSB/Word Soft Preset Stepping, S_dd22 Invariance, and PAM-4 RLM/SNDR (`figures/fig_si_4_tx_ffe_presets_swing.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_4_tx_ffe_presets_swing.png`):** *Figure 4: Rev 6.3 4-Bit Digital TX FFE, Variable Swing, 2-Bit Pre-Driver Slew Control, 1-LSB/Word Soft Preset Stepping, S_dd22 Invariance, and PAM-4 RLM/SNDR.*
+
 ### 5.1 Rev 6.3 4-Bit Digital TX FFE Preset Table (`tx_pmux_ffe_v5` w/ Clock-Crossing Squaring Limiter `-42.7%` Notch)
 
 | Preset Name | Hex Config (`pre/main/post`, `sign`) | `$h_{-1}$` (`mV` / `%`) | `$h_0$` (`mV`) | `$h_{+1}$` (`mV` / `%`) | `V_edge` (`mVppd`) | `V_DC` (`mVppd`) | Measured Emphasis (`dB`) |
@@ -138,7 +142,8 @@ Rev 6.3 introduces two surgical jitter-reduction circuits verified live in `ngsp
 
 ## 6. Pulse Response (`pre=7` Headroom), 5-Bit VCO + 3rd-Order RC LPF, `< 0.71 LSB` PI, & RTL CDR `JTOL`
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 5: Rev 6.3 Single-Bit Pulse Response with pre=7 Headroom, 5-Bit VCO & 3rd-Order LPF Phase Noise, Sub-LSB 128-Code PI, and RTL CDR JTOL (`figures/fig_si_5_pulse_vco_pi_jtol.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_5_pulse_vco_pi_jtol.png`):** *Figure 5: Rev 6.3 Single-Bit Pulse Response with pre=7 Headroom, 5-Bit VCO & 3rd-Order LPF Phase Noise, Sub-LSB 128-Code PI, and RTL CDR JTOL.*
+
 - **Single-Bit Pulse & Pre-Cursor Headroom (`32.0 Gb/s`, `-22 dB` `ch_lr_22db`, Fig. 5a):**
   * *Un-equalized:* `$h_0 = 23.41\text{ mV}$`, `Σ|ISI|/h_0 = 1.932`.
   * *TX `3/A/6` + RX CTLE:* `$h_0 = 123.40\text{ mV}$`, `$h_{-1} = 34.33\text{ mV}$`, `$h_{+1} = 35.95\text{ mV}$`, `Σ|ISI|/h_0 = 0.783`.
@@ -152,7 +157,8 @@ Rev 6.3 introduces two surgical jitter-reduction circuits verified live in `ngsp
 
 ## 7. 2D Shmoo Grids, Rev 6.3 `lin_hi` RX Overload, Package Xtalk, 3D `openEMS` Coils, Power & 125 °C EM/IR
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 6: Rev 6.3 2D Rate x Loss & V x T Shmoo Grids, Standard vs lin_hi RX AM-to-AM Overload, Package Crosstalk, and Finalized 3D openEMS Coil-to-Coil Isolation (`figures/fig_si_6_shmoo_overload_xtalk.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_6_shmoo_overload_xtalk.png`):** *Figure 6: Rev 6.3 2D Rate x Loss & V x T Shmoo Grids, Standard vs lin_hi RX AM-to-AM Overload, Package Crosstalk, and Finalized 3D openEMS Coil-to-Coil Isolation.*
+
 - **2D Reach & PVT Shmoo Grids (Figs. 6a–b):** Positive `10^-12` eye margin across the entire 80-point `10–44 Gb/s × 0–26 dB` Nyquist-loss grid (`180+ mV` for `10GbE`, `25GbE`, `PCIe5 SR`, `40G VSR`; `81.5 mV` at `32G -22 dB LR+DFE`; `13.2 mV` uncoded / `24.4 mV` KP4-FEC at `44 Gb/s -26 dB`). Across the 49-point `-10%..+10% V × -40..+125 °C` Shmoo (`32G` SR), `10^-12` eye height spans `83.6–208.5 mV` with peak `V_CE ≤ 1.202 V` inside `±5%` and **`≤ 1.266 V`** even at `+10% / -40 °C` (`<< 1.40 V BV_CEO`).
 - **Rev 6.3 RX High-Linearity `lin_hi = 1.2` Overload Mode (Fig. 6c):** Enabling `lin_hi = 1.2` (`290 Ω` emitter degeneration, `C_deg` OFF) extends RX linear overload from `IP1dB = 684 mVppd` (`eq_lo = 1.2`) to **`IP1dB = 965.4 mVppd`** (bare RX, `rev63_si_polish.json`) / **`992.8 mVppd`** (with C4 pad), lifting PAM-4 linearity at `800 mVppd` from `RLM = 0.81` → **`RLM = 0.9815`** (bare) / **`0.9679`** (with C4 pad) and flattening `1–20 GHz` group delay to **`19.54 ps`**! Paired with the recommended **`~500 mVppd`** TX short-cable PAM-4 preset (`ffe_main_cfg = 0x6`), `lin_hi = 1.2` operates with **`+5.7 dB` backoff below `IP1dB` (`THD < 0.7%`, `RLM > 0.99`)**!
 - **Multi-Lane Package Crosstalk & Finalized 3D `openEMS PML_8` Coil-to-Coil Isolation (Fig. 6d):**
@@ -187,7 +193,8 @@ Rev 6.3 introduces two surgical jitter-reduction circuits verified live in `ngsp
 
 ## 8. Acquisition Waterfall & `JTF`, Continuous `PSRR`/`PSI-J`/`Z_PDN`, `N = 100` MC, DFE/KP4-FEC, & `100 ns` TLP ESD
 
-> **Figure (reproducible via `sim/generate_*` / `sim/si_char_*.py`):** Figure 7: Rev 6.3 Power-On Acquisition Waterfall & CDR JTF, PSRR/PDN/PSI-J (with LDO C_ff Guard), N=100 MC Yield (6-Bit +-50 mV SAR), DFE Bursts & KP4-FEC UBER, and 100 ns TLP ESD I-V (+1.33 A Base Ammeter) (`figures/fig_si_7_acq_psrr_mc_fec_esd.png`)
+> **Figure (reproducible via `./scripts/reproduce_all.sh --si` → `docs/figures/fig_si_7_acq_psrr_mc_fec_esd.png`):** *Figure 7: Rev 6.3 Power-On Acquisition Waterfall & CDR JTF, PSRR/PDN/PSI-J (with LDO C_ff Guard), N=100 MC Yield (6-Bit +-50 mV SAR), DFE Bursts & KP4-FEC UBER, and 100 ns TLP ESD I-V (+1.33 A Base Ammeter).*
+
 - **Power-On → Lock Timeline, `L0s` Wake & CDR `JTF` (Fig. 7a):** LDO soft-start `1.02 µs` → 5-bit AFC `5.55 µs` → 6-bit SAR `5.98 µs` → CDR lock under `+200 ppm` & `-5000 ppm` `33 kHz` SSC **`7.04 µs`** → Clause 49 `64b/66b` `block_lock` **`7.76 µs`**; `L0s` electrical-idle analog wake **`0.18 ns`** (enter `0.47 ns`), CDR fast re-lock **`0.844 µs`**; closed-loop CDR JTF peaking **`+0.099 dB` (`gain=10`) / `+0.184 dB` (`gain=01`) / `+0.191 dB` (`gain=11`) — strictly `< 0.3 dB`!**
 - **Continuous `PSRR(f)`, `PSI-J(f)`, `$Z_{\text{PDN}}(f)$`, & Honest LDO `C_ff` Guard Audit (Fig. 7b):** Damped on-die `cap_cmim` + HV-MOSCAP eliminates the `80–400 MHz` COB package-die anti-resonance peak **`16.20 → 1.24 Ω` (`13.1×`)** (`1.75 Ω` QFN-64), bounding live `PSI-J(f) ≤ 9.74 fs/mV` while RX differential PSRR (`1σ` MC) holds `45.42 dB @ 100M / 30.55 dB @ 1G`.
   > [!NOTE]

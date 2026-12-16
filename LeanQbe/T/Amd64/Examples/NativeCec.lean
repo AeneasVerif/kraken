@@ -14,7 +14,6 @@ public import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 public import LeanQbe.T.Amd64.Examples.NativeCec.Meta
 public import LeanQbe.T.Amd64.Examples.NativeCec.Lit
 import LeanQbe.T.Amd64.Examples.NativeCec.Check0
-import LeanQbe.T.Amd64.Examples.NativeCec.Check1
 import LeanQbe.T.Native.ExampleKit
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
@@ -22,14 +21,13 @@ meta import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Meta
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Lit
 meta import LeanQbe.T.Amd64.Examples.NativeCec.Check0
-meta import LeanQbe.T.Amd64.Examples.NativeCec.Check1
 
 /-!
 # Closed x86-64 Realization of Combinational CEC (`LeanQbe.T.Amd64.Examples.NativeCec`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 - `cecImg`: kernel-validated `Nat`-literal image of `Cec.Build.Amd64.Linked.cecCert.code`
-  (`556` functions, assembled from `2` coalesced `ImageCheck` shards over `54` slices).
+  (`556` functions, assembled from coalesced `ImageCheck` shards over `54` slices).
 - `cecRealX64 : Realization byteSem cecUnit`: closed host-free realization for
   `["cec_check_bytes"]`, checked for `abiClean` (`DF`/`MXCSR`/raw-data cleanliness).
 - Closed operational `ByteSteps` (`byteSem`) `Returns` and `NativeProc.Returns` witnesses for
