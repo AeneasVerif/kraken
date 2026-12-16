@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.IselStepAttr
 public import LeanQbe.T.Amd64.Isel
-public import LeanQbe.T.Amd64.IselVec
+public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Logic.BvBitTactics
 public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
@@ -94,16 +94,6 @@ theorem x64_wp_step_last [Host] {E : Int64 → MachineData → Prop}
 @[simp, grind =] theorem AvxReg.base_ymm (r : RegMm) : (AvxReg.ymm r).base = r := rfl
 @[simp, grind =] theorem AvxReg.base_zmm (r : RegMm) : (AvxReg.zmm r).base = r := rfl
 
-@[simp] theorem x64AvxRegOf_base (w : SlotWidth) (r : RegMm) :
-    (x64AvxRegOf w r).base = r := by
-  cases w <;> rfl
-
-@[simp] theorem RegZmms.get512_set_avx_same (s : RegZmms) (w : SlotWidth) (r : RegMm)
-    (v : (x64AwOf w).type) :
-    (s.set (x64AvxRegOf w r) v).get512 r = v.setWidth 512 := by
-  have h := RegZmms.get512_set_same s (x64AvxRegOf w r) v
-  cases w <;> exact h
-
 @[grind =] theorem RegZmms.get512_set_of_ne (s : RegZmms)
     {aw : AvxWidth} {r : AvxReg aw} {r' : RegMm}
     (h : r.base ≠ r') (v : aw.type) : (s.set r v).get512 r' = s.get512 r' := by
@@ -112,11 +102,6 @@ theorem x64_wp_step_last [Host] {E : Int64 → MachineData → Prop}
 @[grind =] theorem RegZmms.get512_set_xmm_of_ne (s : RegZmms) {r r' : RegMm} (h : r ≠ r')
     (v : BitVec 128) : (s.set (.xmm r) v).get512 r' = s.get512 r' :=
   RegZmms.get512_set_of_ne s (r := .xmm r) h v
-
-theorem RegZmms.get512_set_avx_of_ne (s : RegZmms) (w : SlotWidth) {r r' : RegMm}
-    (h : r ≠ r') (v : (x64AwOf w).type) : (s.set (x64AvxRegOf w r) v).get512 r' = s.get512 r' := by
-  apply RegZmms.get512_set_of_ne
-  cases w <;> exact h
 
 @[simp, grind =] theorem RegZmms.get512_setLegacy_xmm (s : RegZmms) (r : RegMm) (v : BitVec 128) :
     (s.setLegacy (.xmm r) v).get512 r = (s.get512 r).replaceLow v := by
@@ -434,91 +419,6 @@ theorem fallsTo_decW (w : Width) (s : MachineData) (rd : Reg64) :
     fallsTo_decW_z w s rd _ _ _ _ fun s' ⟨rv, st, h1, _, _, hcf, h2⟩ =>
       hk s' ⟨rv, st, h1, hcf, h2⟩
 
-@[scoped isel_step]
-theorem fallsTo_vmovdqu32_reg (w : SlotWidth) (vd vs : RegMm) (s : MachineData) :
-    Directive.FallsTo
-      (x64Avx w (.vmovdqu32 (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w vs)))) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (x64AvxRegOf w vd)
-        ((s.zmms.get512 vs).setWidth (x64AwOf w).bits)) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_movups_reg (vd vs : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.movups (.avx (.xmm vd)) (.avx (.xmm vs)))) s
-      (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
-        ((s.zmms.get512 vs).setWidth 128)) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_vmovIn64_reg (vd : RegMm) (rs : Reg64) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vmovIn .W64 (.xmm vd) (.reg (q rs)))) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        ((s.regs.get64 rs).setWidth 128)) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, MachineData.setAvxReg, BitVec.zeroExtend_eq_setWidth]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_vmovq_reg (vd vs : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vmovq (.xmm vd) (.xmm vs))) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        (((s.zmms.get512 vs).setWidth 64).setWidth 128)) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, MachineData.setAvxReg, RegZmms.get_eq_setWidth,
-    AvxReg.base, take_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
-    BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_pshufd_reg (vd vs : RegMm) (c : Int64) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.pshufd (.avx (.xmm vd)) (.avx (.xmm vs)) (.int64 c))) s
-      (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
-        (((s.zmms.get512 vs).setWidth 128).shuffleDwords (c.toBitVec.setWidth 8))) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
-    take_eq_setWidth]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_vpternlogd_reg (w : SlotWidth) (vd s2 s3 : RegMm) (c : Int64) (s : MachineData) :
-    Directive.FallsTo
-      (x64Avx w (.vpternlogd (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w s2))
-        (.avx (x64AvxRegOf w s3)) (.int64 c))) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (x64AvxRegOf w vd)
-        (BitVec.ternaryLogic
-          ((s.zmms.get512 vd).setWidth (x64AwOf w).bits)
-          ((s.zmms.get512 s2).setWidth (x64AwOf w).bits)
-          ((s.zmms.get512 s3).setWidth (x64AwOf w).bits) (c.toBitVec.setWidth 8))) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!,
-    take_eq_setWidth]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_vpternlogd_128 (vd s2 s3 : RegMm) (c : Int64) (s : MachineData) :
-    Directive.FallsTo
-      (x64Avx128 (.vpternlogd (.avx (.xmm vd)) (.avx (.xmm s2)) (.avx (.xmm s3)) (.int64 c))) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        (BitVec.ternaryLogic
-          ((s.zmms.get512 vd).setWidth 128)
-          ((s.zmms.get512 s2).setWidth 128)
-          ((s.zmms.get512 s3).setWidth 128) (c.toBitVec.setWidth 8))) }) :=
-  fallsTo_vpternlogd_reg .w128 vd s2 s3 c s
-
 theorem x64_step_mov_cons [Host] {E : Int64 → MachineData → Prop}
     {rd rs : Reg64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
     (hk : _root_.Program.wp rest Q E { s with regs := s.regs.set64 rd (s.regs.get64 rs) }) :
@@ -534,33 +434,6 @@ theorem x64_step_mov_last [Host] {E : Int64 → MachineData → Prop}
 theorem get64_ne_of_not_mem (r : Reg64) (g : List Reg64)
     (h : r ∉ g) (x : Reg64) (hx : x ∈ g) : x ≠ r :=
   fun e => h (e ▸ hx)
-
-@[scoped isel_step]
-theorem fallsTo_vmovOut64_reg (rd : Reg64) (vs : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vmovOut .W64 (.reg (q rd)) (.xmm vs))) s
-      (fun s' => s' = { s with regs := s.regs.set64 rd ((s.zmms.get512 vs).setWidth 64) }) := by
-  intro _ _ _ _ _ hk
-  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, RegZmms.get_eq_setWidth, AvxReg.base,
-    take_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
-  exact hk _ rfl
-
-@[scoped isel_step]
-theorem fallsTo_x64TernlogD (w : SlotWidth) (vd s2 s3 : RegMm) (imm : BitVec 8)
-    (s : MachineData) :
-    Directive.FallsTo (x64TernlogD w vd s2 s3 imm) s
-      (fun s' => s' = { s with zmms := (s.zmms.set (x64AvxRegOf w vd)
-        (BitVec.ternaryLogic
-          ((s.zmms.get512 vd).setWidth (x64AwOf w).bits)
-          ((s.zmms.get512 s2).setWidth (x64AwOf w).bits)
-          ((s.zmms.get512 s3).setWidth (x64AwOf w).bits) imm)) }) := by
-  intro _ _ _ _ _ hk
-  have himm : (Int64.ofNat imm.toNat).toBitVec.take 8 = imm := imm8_take imm
-  dsimp only [x64TernlogD, x64TernlogI, Directive.interp, Instr.interp, AvxOperation.interp]
-  simp only [t_step_simp, AvxRegOrMem.interp,
-    MachineData.setAvx, MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base,
-    ConstExpr.interp!, himm]
-  exact hk _ rfl
 
 @[scoped isel_step]
 theorem fallsTo_or64_reg (rd rs : Reg64) (s : MachineData) :
@@ -586,7 +459,6 @@ fc_recipe! iselX64FrameR := "
       | done | rfl
       | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_xmm_of_ne _ (by rintro rfl; simp at hvr)])
       | (rw [LeanQbe.T.Amd64.RegZmms.get512_setLegacy_xmm_of_ne _ (by rintro rfl; simp at hvr)])
-      | (rw [LeanQbe.T.Amd64.RegZmms.get512_set_avx_of_ne _ _ (by rintro rfl; simp at hvr)])
       | (rw [LeanQbe.T.Amd64.RegZmms.get512_set512_of_ne _ (by rintro rfl; simp at hvr)])
       | grind
   · first
