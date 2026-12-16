@@ -549,18 +549,18 @@ public theorem bvh_enclosure_discharges_hBvhModels_plane (O e1 e2 : Pt3)
 /-! ### Exact Pure-`ℚ` Stereographic `(1, 1, 2)` Basis & 1D/2D Control-Net Enclosure Lemmas -/
 
 /-- Exact stereographic quarter-circle cosine `(1 - u²) / (1 + u²)` on `u ∈ [0, 1]`. -/
-@[expose] public noncomputable def stereoCos (u : CReal) : CReal :=
+@[expose] public noncomputable def liveStereoCos (u : CReal) : CReal :=
   ((1 : CReal) - u * u) / ((1 : CReal) + u * u)
 
 /-- Exact stereographic quarter-circle sine `(2u) / (1 + u²)` on `u ∈ [0, 1]`. -/
-@[expose] public noncomputable def stereoSin (u : CReal) : CReal :=
+@[expose] public noncomputable def liveStereoSin (u : CReal) : CReal :=
   ((2 : CReal) * u) / ((1 : CReal) + u * u)
 
 /-- Exact stereographic unit-circle identity and `[0, 1]` range on `u ∈ [0, 1]`. -/
 public theorem stereoArc90_range_and_circle {u : CReal} (hu0 : (0 : CReal) ≤ u) (hu1 : u ≤ 1) :
-    (0 : CReal) ≤ stereoCos u ∧ stereoCos u ≤ (1 : CReal) ∧
-    (0 : CReal) ≤ stereoSin u ∧ stereoSin u ≤ (1 : CReal) ∧
-    stereoCos u * stereoCos u + stereoSin u * stereoSin u = (1 : CReal) := by
+    (0 : CReal) ≤ liveStereoCos u ∧ liveStereoCos u ≤ (1 : CReal) ∧
+    (0 : CReal) ≤ liveStereoSin u ∧ liveStereoSin u ≤ (1 : CReal) ∧
+    liveStereoCos u * liveStereoCos u + liveStereoSin u * liveStereoSin u = (1 : CReal) := by
   have hu2 : (0 : CReal) ≤ u * u := CReal.sq_nonneg u
   have hden : (0 : CReal) < (1 : CReal) + u * u := by grind
   have hne : (1 : CReal) + u * u ≠ (0 : CReal) := hden.2.symm
@@ -573,7 +573,7 @@ public theorem stereoArc90_range_and_circle {u : CReal} (hu0 : (0 : CReal) ≤ u
           (lb_div_le_iff hden).mpr (by grind),
           (lb_le_div_iff hden).mpr (by grind),
           (lb_div_le_iff hden).mpr (by grind), ?_⟩
-  unfold stereoCos stereoSin
+  unfold liveStereoCos liveStereoSin
   rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
   calc ((1 : CReal) - u * u) * ((1 : CReal) + u * u)⁻¹ *
           (((1 : CReal) - u * u) * ((1 : CReal) + u * u)⁻¹) +
@@ -584,15 +584,15 @@ public theorem stereoArc90_range_and_circle {u : CReal} (hu0 : (0 : CReal) ≤ u
     _ = (1 : CReal) := by rw [hcan]; grind
 
 /-- **Core `(1, 1, 2)` Stereographic Convex-Hull Identity:**
-for ANY `a, b, c : CReal` and `u ∈ [0, 1]`, `c + a * stereoCos u + b * stereoSin u` is a
+for ANY `a, b, c : CReal` and `u ∈ [0, 1]`, `c + a * liveStereoCos u + b * liveStereoSin u` is a
 positive-weight rational Bézier convex combination of the 3 control values `{c+a, c+a+b, c+b}`! -/
 private theorem stereo1d_ctrl_bounds {a b c lo hi u : CReal}
     (hu0 : (0 : CReal) ≤ u) (hu1 : u ≤ 1)
     (h0 : lo ≤ c + a ∧ c + a ≤ hi)
     (h1 : lo ≤ c + a + b ∧ c + a + b ≤ hi)
     (h2 : lo ≤ c + b ∧ c + b ≤ hi) :
-    lo ≤ c + a * stereoCos u + b * stereoSin u ∧
-    c + a * stereoCos u + b * stereoSin u ≤ hi := by
+    lo ≤ c + a * liveStereoCos u + b * liveStereoSin u ∧
+    c + a * liveStereoCos u + b * liveStereoSin u ≤ hi := by
   have hden : (0 : CReal) < (1 : CReal) + u * u := by
     have := CReal.sq_nonneg u; grind
   have hw0 : (0 : CReal) ≤ ((1 : CReal) - u) * ((1 : CReal) - u) := CReal.sq_nonneg _
@@ -600,13 +600,13 @@ private theorem stereo1d_ctrl_bounds {a b c lo hi u : CReal}
     CReal.mul_nonneg (CReal.mul_nonneg (by grind) hu0) (by grind)
   have hw2 : (0 : CReal) ≤ (2 : CReal) * (u * u) := CReal.mul_nonneg (by grind) (CReal.sq_nonneg u)
   have hNumEq :
-      c + a * stereoCos u + b * stereoSin u =
+      c + a * liveStereoCos u + b * liveStereoSin u =
       (((1 : CReal) - u) * ((1 : CReal) - u) * (c + a) +
        (2 : CReal) * u * ((1 : CReal) - u) * (c + a + b) +
        (2 : CReal) * (u * u) * (c + b)) / ((1 : CReal) + u * u) := by
     have hcan : ((1 : CReal) + u * u) * ((1 : CReal) + u * u)⁻¹ = (1 : CReal) :=
       CReal.mul_inv_cancel hden.2.symm
-    unfold stereoCos stereoSin
+    unfold liveStereoCos liveStereoSin
     rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
     calc c + a * (((1 : CReal) - u * u) * ((1 : CReal) + u * u)⁻¹) +
           b * ((2 : CReal) * u * ((1 : CReal) + u * u)⁻¹)
@@ -645,14 +645,14 @@ private theorem stereo21_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
       let f1 (c : Pt3 → CReal) := ((1 : CReal) - v) * c (P 1 0) + v * c (P 1 1)
       let f2 (c : Pt3 → CReal) := ((1 : CReal) - v) * c (P 2 0) + v * c (P 2 1)
       (eval u v).1   = (f0 (·.1) + f2 (·.1) - f1 (·.1)) +
-                        (f1 (·.1) - f2 (·.1)) * stereoCos u +
-                        (f1 (·.1) - f0 (·.1)) * stereoSin u ∧
+                        (f1 (·.1) - f2 (·.1)) * liveStereoCos u +
+                        (f1 (·.1) - f0 (·.1)) * liveStereoSin u ∧
       (eval u v).2.1 = (f0 (·.2.1) + f2 (·.2.1) - f1 (·.2.1)) +
-                        (f1 (·.2.1) - f2 (·.2.1)) * stereoCos u +
-                        (f1 (·.2.1) - f0 (·.2.1)) * stereoSin u ∧
+                        (f1 (·.2.1) - f2 (·.2.1)) * liveStereoCos u +
+                        (f1 (·.2.1) - f0 (·.2.1)) * liveStereoSin u ∧
       (eval u v).2.2 = (f0 (·.2.2) + f2 (·.2.2) - f1 (·.2.2)) +
-                        (f1 (·.2.2) - f2 (·.2.2)) * stereoCos u +
-                        (f1 (·.2.2) - f0 (·.2.2)) * stereoSin u)
+                        (f1 (·.2.2) - f2 (·.2.2)) * liveStereoCos u +
+                        (f1 (·.2.2) - f0 (·.2.2)) * liveStereoSin u)
     (hCtrl : ∀ i j, i < 3 → j < 2 → InBox3 (P i j) box)
     {u v : CReal} (hu0 : (0 : CReal) ≤ u) (hu1 : u ≤ 1)
     (hv0 : (0 : CReal) ≤ v) (hv1 : v ≤ 1) :
@@ -662,8 +662,9 @@ private theorem stereo21_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
       let f0 := ((1 : CReal) - v) * c (P 0 0) + v * c (P 0 1)
       let f1 := ((1 : CReal) - v) * c (P 1 0) + v * c (P 1 1)
       let f2 := ((1 : CReal) - v) * c (P 2 0) + v * c (P 2 1)
-      CReal.ofRat lo ≤ (f0 + f2 - f1) + (f1 - f2) * stereoCos u + (f1 - f0) * stereoSin u ∧
-      (f0 + f2 - f1) + (f1 - f2) * stereoCos u + (f1 - f0) * stereoSin u ≤ CReal.ofRat hi := by
+      CReal.ofRat lo ≤ (f0 + f2 - f1) + (f1 - f2) * liveStereoCos u + (f1 - f0) * liveStereoSin u ∧
+      (f0 + f2 - f1) + (f1 - f2) * liveStereoCos u +
+        (f1 - f0) * liveStereoSin u ≤ CReal.ofRat hi := by
     intro c lo hi hc
     have hb0 := lerp1d_bounds hv0 hv1
       (hc 0 0 (by decide) (by decide)) (hc 0 1 (by decide) (by decide))
@@ -690,17 +691,17 @@ private theorem stereo22_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
     (hEq : ∀ u v : CReal,
       let g (i : Nat) (c : Pt3 → CReal) :=
         (c (P i 0) + c (P i 2) - c (P i 1)) +
-        (c (P i 1) - c (P i 2)) * stereoCos v +
-        (c (P i 1) - c (P i 0)) * stereoSin v
+        (c (P i 1) - c (P i 2)) * liveStereoCos v +
+        (c (P i 1) - c (P i 0)) * liveStereoSin v
       (eval u v).1   = (g 0 (·.1) + g 2 (·.1) - g 1 (·.1)) +
-                        (g 1 (·.1) - g 2 (·.1)) * stereoCos u +
-                        (g 1 (·.1) - g 0 (·.1)) * stereoSin u ∧
+                        (g 1 (·.1) - g 2 (·.1)) * liveStereoCos u +
+                        (g 1 (·.1) - g 0 (·.1)) * liveStereoSin u ∧
       (eval u v).2.1 = (g 0 (·.2.1) + g 2 (·.2.1) - g 1 (·.2.1)) +
-                        (g 1 (·.2.1) - g 2 (·.2.1)) * stereoCos u +
-                        (g 1 (·.2.1) - g 0 (·.2.1)) * stereoSin u ∧
+                        (g 1 (·.2.1) - g 2 (·.2.1)) * liveStereoCos u +
+                        (g 1 (·.2.1) - g 0 (·.2.1)) * liveStereoSin u ∧
       (eval u v).2.2 = (g 0 (·.2.2) + g 2 (·.2.2) - g 1 (·.2.2)) +
-                        (g 1 (·.2.2) - g 2 (·.2.2)) * stereoCos u +
-                        (g 1 (·.2.2) - g 0 (·.2.2)) * stereoSin u)
+                        (g 1 (·.2.2) - g 2 (·.2.2)) * liveStereoCos u +
+                        (g 1 (·.2.2) - g 0 (·.2.2)) * liveStereoSin u)
     (hCtrl : ∀ i j, i < 3 → j < 3 → InBox3 (P i j) box)
     {u v : CReal} (hu0 : (0 : CReal) ≤ u) (hu1 : u ≤ 1)
     (hv0 : (0 : CReal) ≤ v) (hv1 : v ≤ 1) :
@@ -709,17 +710,18 @@ private theorem stereo22_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
       (∀ i j, i < 3 → j < 3 → CReal.ofRat lo ≤ c (P i j) ∧ c (P i j) ≤ CReal.ofRat hi) →
       let g (i : Nat) :=
         (c (P i 0) + c (P i 2) - c (P i 1)) +
-        (c (P i 1) - c (P i 2)) * stereoCos v +
-        (c (P i 1) - c (P i 0)) * stereoSin v
-      CReal.ofRat lo ≤ (g 0 + g 2 - g 1) + (g 1 - g 2) * stereoCos u + (g 1 - g 0) * stereoSin u ∧
-      (g 0 + g 2 - g 1) + (g 1 - g 2) * stereoCos u + (g 1 - g 0) * stereoSin u ≤
+        (c (P i 1) - c (P i 2)) * liveStereoCos v +
+        (c (P i 1) - c (P i 0)) * liveStereoSin v
+      CReal.ofRat lo ≤ (g 0 + g 2 - g 1) + (g 1 - g 2) * liveStereoCos u +
+        (g 1 - g 0) * liveStereoSin u ∧
+      (g 0 + g 2 - g 1) + (g 1 - g 2) * liveStereoCos u + (g 1 - g 0) * liveStereoSin u ≤
         CReal.ofRat hi := by
     intro c lo hi hc
     have hgi : ∀ i, i < 3 →
         CReal.ofRat lo ≤ (c (P i 0) + c (P i 2) - c (P i 1)) +
-          (c (P i 1) - c (P i 2)) * stereoCos v + (c (P i 1) - c (P i 0)) * stereoSin v ∧
+          (c (P i 1) - c (P i 2)) * liveStereoCos v + (c (P i 1) - c (P i 0)) * liveStereoSin v ∧
         (c (P i 0) + c (P i 2) - c (P i 1)) +
-          (c (P i 1) - c (P i 2)) * stereoCos v + (c (P i 1) - c (P i 0)) * stereoSin v ≤
+          (c (P i 1) - c (P i 2)) * liveStereoCos v + (c (P i 1) - c (P i 0)) * liveStereoSin v ≤
           CReal.ofRat hi := fun i hi3 =>
       stereo1d_ctrl_bounds hv0 hv1
         ⟨by have := hc i 0 hi3 (by decide); grind, by have := hc i 0 hi3 (by decide); grind⟩
@@ -756,7 +758,8 @@ private theorem stereo22_inBox3 (P : Nat → Nat → Pt3) (eval : CReal → CRea
 (mirrors `surf_eval_rat`). -/
 @[expose] public noncomputable def cylPatchEval (O e1 e2 ax : Pt3) (R z0 z1 u v : CReal) : Pt3 :=
   let zv := ((1 : CReal) - v) * z0 + v * z1
-  pt3Add O (pt3Add (pt3Scale R (pt3Add (pt3Scale (stereoCos u) e1) (pt3Scale (stereoSin u) e2)))
+  pt3Add O (pt3Add
+    (pt3Scale R (pt3Add (pt3Scale (liveStereoCos u) e1) (pt3Scale (liveStereoSin u) e2)))
                    (pt3Scale zv ax))
 
 /-- Exact 6-point `(1,1,2)×(1,1)` stereographic cylinder control net
@@ -786,7 +789,7 @@ public theorem bvh_enclosure_discharges_hBvhModels_cylinder
 @[expose] public noncomputable def conePatchEval (O e1 e2 ax : Pt3) (k z0 z1 u v : CReal) : Pt3 :=
   let zv := ((1 : CReal) - v) * z0 + v * z1
   pt3Add O (pt3Add
-    (pt3Scale (k * zv) (pt3Add (pt3Scale (stereoCos u) e1) (pt3Scale (stereoSin u) e2)))
+    (pt3Scale (k * zv) (pt3Add (pt3Scale (liveStereoCos u) e1) (pt3Scale (liveStereoSin u) e2)))
     (pt3Scale zv ax))
 
 /-- Exact 6-point `(1,1,2)×(1,1)` stereographic cone control net
@@ -817,9 +820,10 @@ public theorem bvh_enclosure_discharges_hBvhModels_cone
 mirrors `surf_eval_rat`). -/
 @[expose] public noncomputable def spherePatchEval (O e1 e2 ax : Pt3) (R : CReal) (hemi : Bool)
     (u v : CReal) : Pt3 :=
-  let rr := if hemi then R * stereoCos v else R * stereoSin v
-  let aa := if hemi then R * stereoSin v else -(R * stereoCos v)
-  pt3Add O (pt3Add (pt3Scale rr (pt3Add (pt3Scale (stereoCos u) e1) (pt3Scale (stereoSin u) e2)))
+  let rr := if hemi then R * liveStereoCos v else R * liveStereoSin v
+  let aa := if hemi then R * liveStereoSin v else -(R * liveStereoCos v)
+  pt3Add O (pt3Add
+    (pt3Scale rr (pt3Add (pt3Scale (liveStereoCos u) e1) (pt3Scale (liveStereoSin u) e2)))
                    (pt3Scale aa ax))
 
 /-- Exact 9-point `(1,1,2)×(1,1,2)` stereographic sphere octant control net. -/
@@ -882,17 +886,17 @@ public theorem sphere_analytic_radius_inBox3 (O p : Pt3) {R : CReal} {box : Box3
 (mirrors `surf_eval_rat`). -/
 @[expose] public noncomputable def torusMinorRho (qv : Nat) (v : CReal) : CReal :=
   match qv % 4 with
-  | 0 => stereoCos v
-  | 1 => -(stereoSin v)
-  | 2 => -(stereoCos v)
-  | _ => stereoSin v
+  | 0 => liveStereoCos v
+  | 1 => -(liveStereoSin v)
+  | 2 => -(liveStereoCos v)
+  | _ => liveStereoSin v
 
 @[expose] public noncomputable def torusMinorZeta (qv : Nat) (v : CReal) : CReal :=
   match qv % 4 with
-  | 0 => stereoSin v
-  | 1 => stereoCos v
-  | 2 => -(stereoSin v)
-  | _ => -(stereoCos v)
+  | 0 => liveStereoSin v
+  | 1 => liveStereoCos v
+  | 2 => -(liveStereoSin v)
+  | _ => -(liveStereoCos v)
 
 @[expose] public noncomputable def torusCtrlRho (qv j : Nat) : CReal :=
   match qv % 4 with
@@ -913,7 +917,8 @@ public theorem sphere_analytic_radius_inBox3 (O p : Pt3) {R : CReal} {box : Box3
     (u v : CReal) : Pt3 :=
   let rad := R + r * torusMinorRho qv v
   let za  := r * torusMinorZeta qv v
-  pt3Add O (pt3Add (pt3Scale rad (pt3Add (pt3Scale (stereoCos u) e1) (pt3Scale (stereoSin u) e2)))
+  pt3Add O (pt3Add
+    (pt3Scale rad (pt3Add (pt3Scale (liveStereoCos u) e1) (pt3Scale (liveStereoSin u) e2)))
                    (pt3Scale za ax))
 
 /-- Exact 9-point `(1,1,2)×(1,1,2)` stereographic torus control net
@@ -947,8 +952,8 @@ public theorem bvh_enclosure_discharges_hBvhModels_torus
     (R0 sl z0 z1 u v : CReal) : Pt3 :=
   let zv := ((1 : CReal) - v) * z0 + v * z1
   let sz := sl * zv
-  let c1 := R0 * stereoCos u - sz * stereoSin u
-  let c2 := R0 * stereoSin u + sz * stereoCos u
+  let c1 := R0 * liveStereoCos u - sz * liveStereoSin u
+  let c2 := R0 * liveStereoSin u + sz * liveStereoCos u
   pt3Add O (pt3Add (pt3Scale c1 e1) (pt3Add (pt3Scale c2 e2) (pt3Scale zv ax)))
 
 /-- Exact 6-point `(1,1,2)×(1,1)` stereographic hyperboloid control net. -/

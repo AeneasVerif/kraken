@@ -232,7 +232,7 @@ end
 
 /-- Structural validity predicate for a bottom-up multi-level BVH cover-tree certificate
 (covering `LEAF`, `SPLIT_A`, and `SPLIT_B` steps terminating at root pair `(0, 0)`). -/
-def BvhCoverStepsValid (nodesA nodesB : List BvhNodeModel)
+def FullBvhCoverStepsValid (nodesA nodesB : List BvhNodeModel)
     (items : List DisjointItemModel) (steps : List BvhCoverStepModel) : Prop :=
   0 < nodesA.length ∧ 0 < nodesB.length ∧ 0 < steps.length ∧
   (∀ (k : Nat) (hk : k < steps.length),
@@ -545,7 +545,7 @@ private theorem bv64_ofNat_ne0_of_pos {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 56
   change n = 0 at h1; omega
 
 /-- **Completeness WP for `brep_check_bvh_cover_tree`:**
-Any valid bottom-up multi-level BVH cover-tree certificate (`BvhCoverStepsValid`, including
+Any valid bottom-up multi-level BVH cover-tree certificate (`FullBvhCoverStepsValid`, including
 arbitrary `SPLIT_A` and `SPLIT_B` internal steps) provably returns `BREP_OK (1#64)`! -/
 public theorem brep_check_bvh_cover_tree_ok_wp (Γ : Env)
     {viewPtr itemsPtr stepsPtr : BitVec 64}
@@ -553,7 +553,7 @@ public theorem brep_check_bvh_cover_tree_ok_wp (Γ : Env)
     {items : List DisjointItemModel} {steps : List BvhCoverStepModel}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hIt56 : items.length < 2 ^ 56) (hSt56 : steps.length < 2 ^ 56)
-    (hValid : BvhCoverStepsValid nodesA nodesB items steps)
+    (hValid : FullBvhCoverStepsValid nodesA nodesB items steps)
     (hm : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
            DisjointItemArrayAt itemsPtr items ⋆
            BvhCoverStepArrayAt stepsPtr steps ⋆ R) m) :
@@ -736,7 +736,7 @@ public theorem brepCheckBvhCoverTree_ok_nativeSpec
     {items : List DisjointItemModel} {steps : List BvhCoverStepModel}
     {R : Mem 64 → Prop} {m : Mem 64} {X : XPost}
     (hIt56 : items.length < 2 ^ 56) (hSt56 : steps.length < 2 ^ 56)
-    (hValid : BvhCoverStepsValid nodesA nodesB items steps)
+    (hValid : FullBvhCoverStepsValid nodesA nodesB items steps)
     (hm : (BvhPairViewAt viewPtr nodesA nodesB surfsA surfsB ⋆
            DisjointItemArrayAt itemsPtr items ⋆
            BvhCoverStepArrayAt stepsPtr steps ⋆ R) m) :
@@ -1454,9 +1454,9 @@ theorem witBvhItems_disjoint :
         (ivBox3_wf_of_dec (by decide)) (ivBox3_wf_of_dec (by decide)) (by decide)⟩
 
 /-- Non-vacuity witness: the 7-step depth-2 cover tree (4 `LEAF`, 2 `SPLIT_B`, 1 `SPLIT_A`)
-satisfies `BvhCoverStepsValid`. -/
+satisfies `FullBvhCoverStepsValid`. -/
 theorem witBvhSteps_valid :
-    BvhCoverStepsValid witBvhNodesA witBvhNodesB witBvhItems witBvhSteps := by
+    FullBvhCoverStepsValid witBvhNodesA witBvhNodesB witBvhItems witBvhSteps := by
   refine ⟨by simp [witBvhNodesA], by simp [witBvhNodesB], by decide, fun k hk => ?_,
     by decide, rfl, rfl⟩
   match k with
