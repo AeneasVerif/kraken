@@ -252,10 +252,7 @@ inductive Operation (w : Width)
   | jmp (target : RelRegOrMem)
   | call (target : RelRegOrMem)
   | ret
-  | nop (length : Nat)
-  -- TODO: optiona third argument, with the caveat that `.align 16,,0` is valid
-  -- syntax
-  | nopalign (alignment : Nat) (pad : Option Nat)
+  | nop
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 

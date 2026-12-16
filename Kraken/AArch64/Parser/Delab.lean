@@ -926,6 +926,30 @@ private def delabDirectiveCore : DelabM (TSyntax `aarch64_directive) := do
   | Kraken.Directive.instr _ _ _ =>
     let ins ← withAppArg delabInstr
     annotateStx (← `(aarch64_directive| $ins:aarch64_instr))
+  | Kraken.Directive.align _ _ alignExpr padOpt =>
+    let some align := evalNat? alignExpr | failure
+    let alignStx := Syntax.mkNumLit (toString align)
+    match_expr padOpt with
+    | Option.none _ =>
+      annotateStx (← `(aarch64_directive| .align $alignStx:num))
+    | Option.some _ padExpr =>
+      let some pad := evalNat? padExpr | failure
+      let padStx := Syntax.mkNumLit (toString pad)
+      annotateStx (← `(aarch64_directive| .align $alignStx:num, $padStx:num))
+    | _ => failure
+  | Kraken.Directive.nop _ _ szOpt =>
+    match_expr szOpt with
+    | Option.none _ =>
+      annotateStx (← `(aarch64_directive| .nop))
+    | Option.some _ szExpr =>
+      let some sz := evalNat? szExpr | failure
+      let szStx := Syntax.mkNumLit (toString sz)
+      annotateStx (← `(aarch64_directive| .nop $szStx:num))
+    | _ => failure
+  | Kraken.Directive.nops _ _ bytesExpr =>
+    let some bytes := evalNat? bytesExpr | failure
+    let bytesStx := Syntax.mkNumLit (toString bytes)
+    annotateStx (← `(aarch64_directive| .nops $bytesStx:num))
   | _ => failure
 
 /-- Delaborate a `Directive` into an `aarch64_directive`, falling back to `❰t❱` for open or non-canonical terms. -/
@@ -949,7 +973,9 @@ private partial def delabDirectiveListSpine :
   | _ =>
     return (#[], some (← delab))
 
-@[app_delab Kraken.Directive.instr, app_delab Kraken.Directive.label, app_delab Kraken.Directive.byteArray, app_delab Kraken.Directive.word]
+@[app_delab Kraken.Directive.instr, app_delab Kraken.Directive.label, app_delab Kraken.Directive.byteArray,
+  app_delab Kraken.Directive.word, app_delab Kraken.Directive.align, app_delab Kraken.Directive.nop,
+  app_delab Kraken.Directive.nops]
 def delabDirective' : Delab := do
   if ← getPPOption getPPExplicit then failure
   let stx ← delabDirectiveCore

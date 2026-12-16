@@ -57,6 +57,10 @@ inductive Directive (Instr Const : Type) where
   difference of labels (a relocation). It is never executed. Jump tables (`.long .Lcase - .Ltable`)
   and pointer tables (`.quad fn`) are the typical uses. -/
   | word (bytes : Nat) (e : Const)
+  -- TODO: optional third argument, with the caveat that `.align 16,,0` is valid syntax
+  | align (alignment : Nat) (pad : Option Nat)
+  | nop (size : Option Nat)
+  | nops (bytes : Nat)
   deriving DecidableEq, Repr, Hashable, BEq, Lean.ToExpr
 
 structure Sized Directive where
@@ -84,6 +88,7 @@ class Layout (p : Program Instr Const) where
   start : Int64 -- NOTE: Why is `start` a `Int64`?
   instrSize : Nat → Nat
   instrSize_pos : ∀ i, 0 < instrSize i
+  alignSize : Nat → Nat
 
 def Layout.size {p : Program Instr Const} [l : Layout p] (i : Nat) : Nat :=
   match p[i]? with
@@ -91,6 +96,9 @@ def Layout.size {p : Program Instr Const} [l : Layout p] (i : Nat) : Nat :=
   | some <| .label _ => 0
   | some <| .byteArray arr => arr.size
   | some <| .word bytes _ => bytes
+  | some <| .align _ _ => l.alignSize i
+  | some <| .nop _ => l.instrSize i
+  | some <| .nops bytes => bytes
   | none => 0
 
 def Program.size (p : Program Instr Const) [layout : Layout p] := p.mapIdx (fun idx _ => layout.size idx) |>.sum
@@ -116,12 +124,14 @@ def Layout.drop (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)] 
   start := l.start + .ofNat (p₁.mapIdx (fun i _ => l.size i) |>.sum)
   instrSize i := l.instrSize (i + p₁.length)
   instrSize_pos i := l.instrSize_pos (i + p₁.length)
+  alignSize i := l.alignSize (i + p₁.length)
 
 @[instance_reducible]
 def Layout.take (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)] : Layout p₁ where
   start := l.start
   instrSize i := l.instrSize i
   instrSize_pos := l.instrSize_pos
+  alignSize i := l.alignSize i
 
 @[simp]
 theorem Layout.size_drop (p₁ : Program Instr Const) {p₂} [l : Layout (p₁ ++ p₂)]

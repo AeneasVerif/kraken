@@ -4,6 +4,7 @@ import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.OmniSemantics
 import Kraken.X64.Parser
+meta import Kraken.X64.Parser
 import Kraken.Tactics
 
 open Kraken (Labels)
@@ -264,3 +265,81 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
+
+section nop_and_align
+
+private def nopAlignProg : Program := ⸨prog|
+  .align 16
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+  .nops 0
+  nop
+  nopl (%rax)
+⸩
+
+example [l : Kraken.Layout nopAlignProg] :
+    l.size 0 = l.alignSize 0 ∧
+    l.size 1 = l.alignSize 1 ∧
+    l.size 2 = l.instrSize 2 ∧
+    l.size 3 = l.instrSize 3 ∧
+    l.size 4 = 5 ∧
+    l.size 5 = 0 ∧
+    l.size 6 = l.instrSize 6 ∧
+    l.size 7 = l.instrSize 7 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 none) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0x90)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0)) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop none) s ⟨0, 1⟩ (fun st => .done ⟨st, 1⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 1⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop (some 4)) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 4⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 0) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 5) s ⟨0, 5⟩ (fun st => .done ⟨st, 5⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 5⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+
+example [Kraken.WellFormedLayout nopAlignProg] :
+    FragmentSpec nopAlignProg (fun _ => True) (fun s s' => s' = s) := by
+  intro s _
+  kprologue nopAlignProg with s
+  sym => kstep; tactic =>
+  exact Eventually.done _ ⟨rfl, rfl⟩
+
+end nop_and_align
+
+#eval repr <$> Kraken.X64.Parser.Meta.parse "
+  jmp b
+a:
+  .long 0
+b:
+  leaq b - a(%rip), %rax
+"

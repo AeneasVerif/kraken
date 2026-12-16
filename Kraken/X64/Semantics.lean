@@ -838,7 +838,7 @@ set_option maxHeartbeats 1000000
     jmp (.ofBitVec ra) { s with regs := s.regs.set64 .rsp (rsp + 8) })
   | .cld => next { s with df := false }
   | .std => next { s with df := true }
-  | nop _ | nopalign _ _ => next s
+  | .nop => next s
   | .prefetch _ _ => next s
 
 -- AVX Operations Interpreter
@@ -1036,8 +1036,30 @@ def Instr.interp [Labels]
   | .byteArray bs =>
     if bs.isEmpty then next s
     else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
-  | .word 0 _ => next s
-  | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .word bytes _ =>
+    if bytes == 0 then next s
+    else .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .align alignment pad =>
+    if alignment == 0 || p.lower == p.upper then next s
+    else match pad with
+      | none =>
+        /- "If it is omitted, the padding bytes are normally zero. However, on most
+        systems, if the section is marked as containing code and the fill value
+        is omitted, the space is filled with no-op instructions."
+        (https://sourceware.org/binutils/docs-2.46/as/Align.html)
+
+        We therefore assume that we are here on "most systems", but we could be
+        conservative and abort execution here. -/
+        require_exec_access p (fun _ => next s)
+      | some b =>
+        if b == 0x90 then
+          require_exec_access p (fun _ => next s)
+        else
+          .unimplemented s!"Unimplemented: execution reached non-nop alignment padding at {p.1}"
+  | .nop _ => require_exec_access p (fun _ => next s)
+  | .nops bytes =>
+    if bytes == 0 then next s
+    else require_exec_access p (fun _ => next s)
 
 def Directives.interp [Labels]
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
@@ -1052,15 +1074,18 @@ open Kraken (Layout WellFormedLayout)
 
 theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
+    (hp : p.lower = p.upper)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
   unfold Kraken.Layout.size at hz
   rw [hd] at hz
   cases d with
-  | instr _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
+  | instr _ | nop _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
   | label _ => rfl
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
+  | align _ _ => simp [Directive.interp, hp]
+  | nops bytes => simp [Directive.interp, show bytes = 0 from hz]
 
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
@@ -1077,9 +1102,7 @@ partial def Executable.eval (e : Executable) (s : MachineState) (until_ : Machin
     eval e s' until_
 
 def Instr.fakeSize (hashOfProgram : UInt64) (i : Instr) : Nat :=
-  match i with
-  | .regular _ _ (.nop sz) => max 1 sz
-  | i => 1 + (hash (hashOfProgram, i) % 15).toNat
+  1 + (hash (hashOfProgram, i) % 15).toNat
 
 def Directive.fakeSize (hashOfProgram : UInt64) (d : Directive) : Nat :=
   match d with
@@ -1087,6 +1110,10 @@ def Directive.fakeSize (hashOfProgram : UInt64) (d : Directive) : Nat :=
   | .byteArray arr => arr.size
   | .instr instr => instr.fakeSize hashOfProgram
   | .word bytes _ => bytes
+  | .align a _ => if a == 0 then 0 else (hash (hashOfProgram, d)).toNat % a
+  | .nop none => 1
+  | .nop (some sz) => max 1 sz
+  | .nops bytes => bytes
 
 
 def Program.fakeLayout (prog : Program) : Executable :=
@@ -1095,11 +1122,16 @@ def Program.fakeLayout (prog : Program) : Executable :=
     start := h.toInt64<<<16
     instrSize i := match prog[i]? with
       | some (.instr instr) => instr.fakeSize h
+      | some (.nop (some sz)) => max 1 sz
       | _ => 1
     instrSize_pos i := by
       split
-      · unfold Instr.fakeSize; split <;> omega
+      · unfold Instr.fakeSize; omega
       · omega
+      · omega
+    alignSize i := match prog[i]? with
+      | some d@(.align _ _) => d.fakeSize h
+      | _ => 0
   }
   layout.apply prog
 

@@ -19,6 +19,7 @@ attribute [ksimp]
   BitVec.ofInt_toInt
   BitVec.ofNat_uInt64ToNat
   BitVec.setWidth_eq
+  ite_true
   Nat.shiftRight_zero
   UInt64.sub_add_cancel
   UInt64.toBitVec_ofNat

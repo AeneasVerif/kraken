@@ -1718,6 +1718,18 @@ def elabDirective (stx : TSyntax `aarch64_directive) : TermElabM Expr := withRef
   | `(aarch64_directive| $ins:aarch64_instr) =>
     let ins ← ins.raw.replaceM resolveRegOrConstChoice
     return mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← (elabInstr ⟨ins⟩).run')
+  | `(aarch64_directive| .align $align:num $[, $pad?:num]?) =>
+    return mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))
+  | `(aarch64_directive| .nop) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (none : Option Nat))
+  | `(aarch64_directive| .nop $sz:num) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (some (getAsmNat sz)))
+  | `(aarch64_directive| .nops $bytes:num) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat bytes))
   | `(aarch64_directive| ❰ $t:term ❱) =>
     elabAntiquot t (mkConst ``_root_.Directive)
   | _ => throwError "invalid assembly directive"
