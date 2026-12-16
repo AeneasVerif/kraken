@@ -37,6 +37,95 @@ public theorem qbeUnit_opsDet_of_exprOpsDet (U : QbeUnit) (h : U.mod.exprOpsDet 
     obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hfn
     exact (U.bodyEnv_ok.fnsOk pre fn post hsplit).1) h
 
+mutual
+private theorem denote_opsDet_of_tflat {rs : List Ty} :
+    ∀ (tf : LeanQbe.T.TFlat rs) (vs : List ((_ : LeanQbe.T.Ty) × Unit))
+      (ls : List ((_ : List LeanQbe.T.Ty) × Unit)),
+      tf.opsDet = true →
+      (LeanQbe.T.denote (fun _ => Unit) (fun _ => Unit) tf vs ls).opsDet = true
+  | .let_ op k, vs, ls, h => by
+    simp only [LeanQbe.T.TFlat.opsDet, Bool.and_eq_true] at h
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArgs vs op.args with
+    | none => rfl
+    | some _ =>
+      simp only [LeanQbe.T.Expr.opsDet, h.1, Bool.true_and]
+      exact denote_opsDet_of_tflat k _ ls h.2
+  | .roAddr _ k, vs, ls, h => denote_opsDet_of_tflat k _ ls h
+  | .fnAddr _ k, vs, ls, h => denote_opsDet_of_tflat k _ ls h
+  | .load _ a k, vs, ls, h => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArg vs a with
+    | none => rfl
+    | some _ => exact denote_opsDet_of_tflat k _ ls h
+  | .store v a k, vs, ls, h => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArg vs v <;> cases LeanQbe.T.denoteArg vs a <;>
+      first | rfl | exact denote_opsDet_of_tflat k vs ls h
+  | .call _ _ args k _, vs, ls, h => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArgs vs args with
+    | none => rfl
+    | some _ => exact denote_opsDet_of_tflat k _ ls h
+  | .callTable _ _ idx args k, vs, ls, h => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArg vs idx <;> cases LeanQbe.T.denoteArgs vs args <;>
+      first | rfl | exact denote_opsDet_of_tflat k _ ls h
+  | .callInd fn _ args k, vs, ls, h => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArg vs fn <;> cases LeanQbe.T.denoteArgs vs args <;>
+      first | rfl | exact denote_opsDet_of_tflat k _ ls h
+  | .stackalloc _ _ _ _ _, _, _, h => nomatch h
+  | .jnz c t e, vs, ls, h => by
+    simp only [LeanQbe.T.TFlat.opsDet, Bool.and_eq_true] at h
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArg vs c with
+    | none => rfl
+    | some _ =>
+      simp only [LeanQbe.T.Expr.opsDet, denote_opsDet_of_tflat t vs ls h.1,
+        denote_opsDet_of_tflat e vs ls h.2, Bool.and_self]
+  | .jump (ts := ts) j args, vs, ls, _ => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.lookupL ls ts j <;> first | rfl | (
+      cases LeanQbe.T.denoteArgs vs args <;> rfl)
+  | .ret args, vs, _, _ => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArgs vs args <;> rfl
+  | .exit _ args, vs, _, _ => by
+    dsimp only [LeanQbe.T.denote]
+    cases LeanQbe.T.denoteArgs vs args <;> rfl
+  | .hlt, _, _, _ => rfl
+  | .group bodies k, vs, ls, h => by
+    simp only [LeanQbe.T.TFlat.opsDet, Bool.and_eq_true] at h
+    dsimp only [LeanQbe.T.denote, LeanQbe.T.Expr.opsDet]
+    rw [denoteBlocks_opsDet_of_tblocks bodies vs _ h.1,
+      denote_opsDet_of_tflat k vs _ h.2]
+    rfl
+
+private theorem denoteBlocks_opsDet_of_tblocks {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : LeanQbe.T.TBlocks rs sig)
+      (vs : List ((_ : LeanQbe.T.Ty) × Unit)) (ls : List ((_ : List LeanQbe.T.Ty) × Unit)),
+      bs.opsDet = true →
+      (LeanQbe.T.denoteB (fun _ => Unit) (fun _ => Unit) bs vs ls).opsDet = true
+  | [], .nil, _, _, _ => rfl
+  | _ :: _, .cons b bs, vs, ls, h => by
+    simp only [LeanQbe.T.TBlocks.opsDet, Bool.and_eq_true] at h
+    dsimp only [LeanQbe.T.denoteB, LeanQbe.T.Blocks.opsDet]
+    rw [denote_opsDet_of_tflat b _ ls h.1, denoteBlocks_opsDet_of_tblocks bs vs ls h.2]
+    rfl
+end
+
+/-- Fast first-order `opsDet` certificate for materialized `TFlatFn` modules (avoids PHOAS
+`denoteFunc` reduction in the kernel!). -/
+public theorem qbeUnit_opsDet_of_flatFns (U : QbeUnit) (flatFns : List LeanQbe.T.TFlatFn)
+    (heq : U.mod.fns = flatFns.map LeanQbe.T.TFlatFn.toFn)
+    (hdet : flatFns.all (fun tf => tf.body.opsDet) = true) :
+    U.mod.opsDet = true := by
+  refine qbeUnit_opsDet_of_exprOpsDet U ?_
+  rw [LeanQbe.T.Module.exprOpsDet, heq, List.all_map, List.all_eq_true]
+  intro tf htf
+  exact denote_opsDet_of_tflat tf.body _ [] (List.all_eq_true.mp hdet tf htf)
+
 /-- Computable check that `wrapNm` does not collide with any function name in `mod.fns`. -/
 @[expose] public def qbe3AllNameNe (mod : LeanQbe.T.Module) (wrapNm : LeanQbe.T.Sym) : Bool :=
   mod.fns.all (fun f => f.name != wrapNm)
@@ -73,6 +162,30 @@ public theorem qbe3PackBufs_fit_of_lens (bs : Array SizedBytes) (scratch : Scrat
   dsimp only [qbe3PackBufs]
   rw [qbe3PackSlot_size, qbe3PackSlot_size, qbe3PackSlot_size]
   exact h
+
+/-- Parametric `O(1)` `qbe3PackBufs` unfolding lemmas for all 10 `(numIns, numScratch)` shapes
+with `numIns + numScratch ≤ 3` (never unfolds `SizedBytes.toByteArray` in the kernel!). -/
+public theorem qbe3PackBufs_0_0 :
+    qbe3PackBufs #[] #[] = (ByteArray.empty, ByteArray.empty, ByteArray.empty) := rfl
+public theorem qbe3PackBufs_0_1 (w0 : Nat) :
+    qbe3PackBufs #[] #[w0] = (zeroByteArray w0, ByteArray.empty, ByteArray.empty) := rfl
+public theorem qbe3PackBufs_0_2 (w0 w1 : Nat) :
+    qbe3PackBufs #[] #[w0, w1] = (zeroByteArray w0, zeroByteArray w1, ByteArray.empty) := rfl
+public theorem qbe3PackBufs_0_3 (w0 w1 w2 : Nat) :
+    qbe3PackBufs #[] #[w0, w1, w2] = (zeroByteArray w0, zeroByteArray w1, zeroByteArray w2) := rfl
+public theorem qbe3PackBufs_1_0 (sb0 : SizedBytes) :
+    qbe3PackBufs #[sb0] #[] = (sb0.toByteArray, ByteArray.empty, ByteArray.empty) := rfl
+public theorem qbe3PackBufs_1_1 (sb0 : SizedBytes) (w0 : Nat) :
+    qbe3PackBufs #[sb0] #[w0] = (sb0.toByteArray, zeroByteArray w0, ByteArray.empty) := rfl
+public theorem qbe3PackBufs_1_2 (sb0 : SizedBytes) (w0 w1 : Nat) :
+    qbe3PackBufs #[sb0] #[w0, w1] = (sb0.toByteArray, zeroByteArray w0, zeroByteArray w1) := rfl
+public theorem qbe3PackBufs_2_0 (sb0 sb1 : SizedBytes) :
+    qbe3PackBufs #[sb0, sb1] #[] = (sb0.toByteArray, sb1.toByteArray, ByteArray.empty) := rfl
+public theorem qbe3PackBufs_2_1 (sb0 sb1 : SizedBytes) (w0 : Nat) :
+    qbe3PackBufs #[sb0, sb1] #[w0] = (sb0.toByteArray, sb1.toByteArray, zeroByteArray w0) := rfl
+public theorem qbe3PackBufs_3_0 (sb0 sb1 sb2 : SizedBytes) :
+    qbe3PackBufs #[sb0, sb1, sb2] #[] =
+      (sb0.toByteArray, sb1.toByteArray, sb2.toByteArray) := rfl
 
 /-- Canonical-`mod`/`fn` `O(1)` wrapper around `qbe3WpSingleton_of_in2Scr1`. -/
 public theorem qbe3WpSingleton_of_in2Scr1_canon {P : NativeProc} {mod : LeanQbe.T.Module}
@@ -327,11 +440,22 @@ syntax (name := qbeOpsDetAttr) "qbe_ops_det" (ppSpace ident)? : attr
 end
 
 #assert_std3 qbeUnit_opsDet_of_exprOpsDet
+#assert_std3 qbeUnit_opsDet_of_flatFns
 #assert_std3 qbe3AllNameNe
 #assert_std3 qbe3_fresh_of_all_ne
 #assert_std3 qbe3PackSlotLen
 #assert_std3 qbe3PackSlot_size
 #assert_std3 qbe3PackBufs_fit_of_lens
+#assert_std3 qbe3PackBufs_0_0
+#assert_std3 qbe3PackBufs_0_1
+#assert_std3 qbe3PackBufs_0_2
+#assert_std3 qbe3PackBufs_0_3
+#assert_std3 qbe3PackBufs_1_0
+#assert_std3 qbe3PackBufs_1_1
+#assert_std3 qbe3PackBufs_1_2
+#assert_std3 qbe3PackBufs_2_0
+#assert_std3 qbe3PackBufs_2_1
+#assert_std3 qbe3PackBufs_3_0
 #assert_std3 qbe3WpSingleton_of_in2Scr1_canon
 #assert_std3 qbe3WpSingleton_of_in1Scr2_canon
 #assert_std3 qbe3WpSingleton_of_in3Scr0_canon
@@ -604,6 +728,22 @@ private def mkSlotLenSum (bsE scratchE : Lean.Expr) : Lean.Expr :=
   let s (k : Nat) := mkApp3 (mkConst ``qbe3PackSlotLen) bsE scratchE (mkRawNatLit k)
   mkNatAdd (mkNatAdd (s 0) (s 1)) (s 2)
 
+private def mkPackBufsProof (sbEs : Array Lean.Expr) (scratch : ScratchSpec) :
+    MetaM Lean.Expr := do
+  let wEs := scratch.map mkRawNatLit
+  match sbEs.size, wEs.size with
+  | 0, 0 => return mkConst ``qbe3PackBufs_0_0
+  | 0, 1 => return mkApp (mkConst ``qbe3PackBufs_0_1) wEs[0]!
+  | 0, 2 => return mkApp2 (mkConst ``qbe3PackBufs_0_2) wEs[0]! wEs[1]!
+  | 0, 3 => return mkApp3 (mkConst ``qbe3PackBufs_0_3) wEs[0]! wEs[1]! wEs[2]!
+  | 1, 0 => return mkApp (mkConst ``qbe3PackBufs_1_0) sbEs[0]!
+  | 1, 1 => return mkApp2 (mkConst ``qbe3PackBufs_1_1) sbEs[0]! wEs[0]!
+  | 1, 2 => return mkApp3 (mkConst ``qbe3PackBufs_1_2) sbEs[0]! wEs[0]! wEs[1]!
+  | 2, 0 => return mkApp2 (mkConst ``qbe3PackBufs_2_0) sbEs[0]! sbEs[1]!
+  | 2, 1 => return mkApp3 (mkConst ``qbe3PackBufs_2_1) sbEs[0]! sbEs[1]! wEs[0]!
+  | 3, 0 => return mkApp3 (mkConst ``qbe3PackBufs_3_0) sbEs[0]! sbEs[1]! sbEs[2]!
+  | n, m => throwError "attest: unsupported (inputs={n}, scratch={m}) buffer shape (> 3)"
+
 private def mkOutsSpec1 (outLen : Nat) : Lean.Expr :=
   let pairTy := mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) (mkConst ``Nat) (mkConst ``Nat)
   mkApp2 (mkConst ``Array.mk [Level.zero]) pairTy
@@ -682,11 +822,7 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
         (mkConst ``SizedBytes) bsE) (mkApp2 (mkConst ``Array.size [Level.zero]) (mkConst ``Nat)
         scratchE)) (mkRawNatLit 3)
       let hfit ← mkDecideLeProof (mkSlotLenSum bsE scratchE) maxE
-      let baTy := mkConst ``ByteArray
-      let packTuple := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) baTy
-        (mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) baTy baTy) b0E
-        (mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) baTy baTy b1E b2E)
-      let hpack ← mkEqRefl packTuple
+      let hpack ← mkPackBufsProof sbEs prep.abi.scratch
       let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_wrapped_canon)
         #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E,
           hmodRefl, prep.hext, prep.hdet, hfresh, h3, hdom, hfit, hpack]
@@ -775,11 +911,7 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
         (mkConst ``SizedBytes) bsE) (mkApp2 (mkConst ``Array.size [Level.zero]) (mkConst ``Nat)
         scratchE)) (mkRawNatLit 3)
       let hfit ← mkDecideLeProof (mkSlotLenSum bsE scratchE) maxE
-      let baTy := mkConst ``ByteArray
-      let packTuple := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) baTy
-        (mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) baTy baTy) b0E
-        (mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) baTy baTy b1E b2E)
-      let hpack ← mkEqRefl packTuple
+      let hpack ← mkPackBufsProof sbEs prep.abi.scratch
       match outInfo? with
       | none =>
         let obsE ← mkObsExpr rc #[]
@@ -821,6 +953,130 @@ def runQbe3Item (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
         pure (outs, obsE, hRet)
   let prf := mkApp4 (mkConst ``NativeProc.post_of_returns) prep.proc insE obsE hRet
   return ({ rc, outputs := outs, mechanism := mech }, prf)
+
+private def decodeProbeSlice (env : Environment) (bufE : Lean.Expr) (off len : Nat) :
+    MetaM ByteArray := do
+  match bufE.consumeMData.getAppFnArgs with
+  | (``zeroByteArray, #[_]) =>
+    return ByteArray.mk (Array.replicate len 0)
+  | (``paddedByteArray, #[pfxLenE, pfxNatE, wE]) =>
+    let pfxLen ← kNatLit env pfxLenE
+    let pfxNat ← kNatLit env pfxNatE
+    let w ← kNatLit env wE
+    return (paddedByteArray pfxLen pfxNat w).extract off (off + len)
+  | _ =>
+    let ba ← kDecodeByteArrayExpr env bufE
+    return ba.extract off (off + len)
+
+/-- Unattested `0`-axiom `probeExec` via in-kernel `evalQbe3Wp`: executes natively and slices
+arbitrary `(scratchIdx, byteOff, byteLen)` ranges directly from the returned 3-buffer tuple. -/
+def runQbe3Probe (prep : Qbe3BatchPrep) (inputs : Array ByteArray)
+    (bsE hdom : Lean.Expr) (rs : ProbeSlices) (mech : ExecMechanism) : MetaM ExecResult := do
+  let env := (← getEnv).setExporting false
+  let maxE := mkConst ``qbe3MaxBytes
+  let fnLit := mkStrLit prep.fn
+  let sbEs := inputs.map mkSbExpr
+  let hmodRefl ← mkEqRefl prep.callModConst
+  let hfnRefl ← mkEqRefl fnLit
+  let (callFnE, b0E, b1E, b2E, hwp) ← match prep.shape with
+    | .directIn2Scr1 w outLen? =>
+      let (sb0E, sb1E) := (sbEs[0]!, sbEs[1]!)
+      let (b0E, b1E, b2E) := (mkApp (mkConst ``SizedBytes.toByteArray) sb0E,
+        mkApp (mkConst ``SizedBytes.toByteArray) sb1E,
+        mkApp (mkConst ``zeroByteArray) (mkRawNatLit w))
+      let outsSpecE := match outLen? with | none => mkOutsSpec0 | some ol => mkOutsSpec1 ol
+      let layAbi := mkApp (mkConst ``Qbe3Layout.abi)
+        (mkApp2 (mkConst ``Qbe3Layout.in2Scr1) (mkRawNatLit w) outsSpecE)
+      let habi ← mkEqRefl layAbi
+      let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
+        (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkRawNatLit w)
+      let hfit ← mkDecideLeProof sumE maxE
+      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in2Scr1_canon)
+        #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w, outsSpecE, sb0E, sb1E,
+          hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
+      pure (fnLit, b0E, b1E, b2E, hwp)
+    | .directIn1Scr2 w0 w1 =>
+      let sb0E := sbEs[0]!
+      let (b0E, b1E, b2E) := (mkApp (mkConst ``SizedBytes.toByteArray) sb0E,
+        mkApp (mkConst ``zeroByteArray) (mkRawNatLit w0),
+        mkApp (mkConst ``zeroByteArray) (mkRawNatLit w1))
+      let layAbi := mkApp (mkConst ``Qbe3Layout.abi)
+        (mkApp2 (mkConst ``Qbe3Layout.in1Scr2) (mkRawNatLit w0) (mkRawNatLit w1))
+      let habi ← mkEqRefl layAbi
+      let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E) (mkRawNatLit w0))
+        (mkRawNatLit w1)
+      let hfit ← mkDecideLeProof sumE maxE
+      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in1Scr2_canon)
+        #[prep.proc, prep.callModConst, fnLit, mkRawNatLit w0, mkRawNatLit w1, sb0E,
+          hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
+      pure (fnLit, b0E, b1E, b2E, hwp)
+    | .directIn3Scr0 =>
+      let (sb0E, sb1E, sb2E) := (sbEs[0]!, sbEs[1]!, sbEs[2]!)
+      let (b0E, b1E, b2E) := (mkApp (mkConst ``SizedBytes.toByteArray) sb0E,
+        mkApp (mkConst ``SizedBytes.toByteArray) sb1E,
+        mkApp (mkConst ``SizedBytes.toByteArray) sb2E)
+      let habi ← mkEqRefl (mkApp (mkConst ``Qbe3Layout.abi) (mkConst ``Qbe3Layout.in3Scr0))
+      let sumE := mkNatAdd (mkNatAdd (mkApp (mkConst ``SizedBytes.len) sb0E)
+        (mkApp (mkConst ``SizedBytes.len) sb1E)) (mkApp (mkConst ``SizedBytes.len) sb2E)
+      let hfit ← mkDecideLeProof sumE maxE
+      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_in3Scr0_canon)
+        #[prep.proc, prep.callModConst, fnLit, sb0E, sb1E, sb2E,
+          hmodRefl, hfnRefl, prep.hext, prep.hdet, habi, hdom, hfit]
+      pure (fnLit, b0E, b1E, b2E, hwp)
+    | .wrapped _ =>
+      let some hfresh := prep.hfresh? | throwError "attest: missing hfresh"
+      let wrapLit := mkStrLit prep.wrapNm
+      let (b0E, b1E, b2E) := (mkPackedSlotExpr inputs prep.abi.scratch 0,
+        mkPackedSlotExpr inputs prep.abi.scratch 1, mkPackedSlotExpr inputs prep.abi.scratch 2)
+      let scratchE := mkApp (mkConst ``NativeAbi.scratch)
+        (mkApp (mkConst ``NativeProc.abi) prep.proc)
+      let h3 ← mkDecideLeProof (mkNatAdd (mkApp2 (mkConst ``Array.size [Level.zero])
+        (mkConst ``SizedBytes) bsE) (mkApp2 (mkConst ``Array.size [Level.zero]) (mkConst ``Nat)
+        scratchE)) (mkRawNatLit 3)
+      let hfit ← mkDecideLeProof (mkSlotLenSum bsE scratchE) maxE
+      let hpack ← mkPackBufsProof sbEs prep.abi.scratch
+      let hwp := mkAppN (mkConst ``qbe3WpSingleton_of_wrapped_canon)
+        #[prep.proc, prep.callModConst, wrapLit, bsE, b0E, b1E, b2E,
+          hmodRefl, prep.hext, prep.hdet, hfresh, h3, hdom, hfit, hpack]
+      pure (wrapLit, b0E, b1E, b2E, hwp)
+  let evalE := mkApp6 (mkConst ``evalQbe3Wp) prep.callModConst callFnE b0E b1E b2E hwp
+  let (rcRawE, b0OutE, b1OutE, b2OutE) ← extractProd4 env evalE
+  let rcNat ← kNatLit env (mkApp (mkConst ``UInt64.toNat) rcRawE)
+  let outs ← rs.mapM fun (j, off, len) =>
+    let bufE := match inputs.size + j with | 0 => b0OutE | 1 => b1OutE | _ => b2OutE
+    decodeProbeSlice env bufE off len
+  return { rc := rcNat.toUInt64, outputs := outs, mechanism := mech }
+
+/-- Kernel-check that `prf` has type definitionally equal to `expTy` in the current environment. -/
+def kCheckOfType (prf expTy : Lean.Expr) : MetaM Unit := do
+  let env := (← getEnv).setExporting false
+  match Kernel.check env {} prf >>= fun ty => Kernel.isDefEq env {} ty expTy with
+  | .ok true => pure ()
+  | .ok false => throwError "attest: proof type mismatch"
+  | .error ex => throwError "attest: {ex.toMessageData (← getOptions)}"
+
+/-- Execute a full attested batch through `evalQbe3Wp` (`0` minted axioms, kernel-checked). -/
+def runQbe3Batch (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
+    (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr)) (mech : ExecMechanism) :
+    MetaM (Array (ExecResult × Lean.Expr)) := do
+  let prep0 ← prepareQbe3Batch proc unit modE uc fn abi encs[0]!.1.size
+  encs.mapM fun (ins, bsE, insE, hdom) => do
+    let prep ← if ins.size == prep0.numIns then pure prep0
+      else prepareQbe3Batch proc unit modE uc fn abi ins.size
+    let (res, prf) ← runQbe3Item prep ins bsE insE hdom mech
+    let obsE ← mkObsExpr res.rc res.outputs
+    kCheckOfType prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE)
+    pure (res, prf)
+
+/-- Execute a full unattested `probeExec` batch through `evalQbe3Wp` with dynamic slice reads. -/
+def runQbe3ProbeBatch (proc unit modE : Lean.Expr) (uc : Name) (fn : String) (abi : NativeAbi)
+    (encs : Array (Array ByteArray × Lean.Expr × Lean.Expr × Lean.Expr)) (rs : ProbeSlices)
+    (mech : ExecMechanism) : MetaM (Array ExecResult) := do
+  let prep0 ← prepareQbe3Batch proc unit modE uc fn abi encs[0]!.1.size
+  encs.mapM fun (ins, bsE, _, hdom) => do
+    let prep ← if ins.size == prep0.numIns then pure prep0
+      else prepareQbe3Batch proc unit modE uc fn abi ins.size
+    runQbe3Probe prep ins bsE hdom rs mech
 
 end
 

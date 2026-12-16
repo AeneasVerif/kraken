@@ -113,14 +113,17 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (proc : Expr) (real? : Op
   if real?.isNone && pol == .kernelOnly then return ← encs.mapM fun (_, bE, iE, _) => do
     let (r, oE, p) ← mkKernelExec env proc unit abiE bE iE lenOnly fuel
     ensureStd3ClosedOfTypeIn sess p (mkApp3 (mkConst ``NativeProc.post) proc iE oE) *> pure (r, p)
+  let chkR := rs?.isSome || real?.isSome || !cfg.realizations.isEmpty || pol == .nativeOnly
   let nat? ← match ← kSelectNativeCand env uc pol (hostArch?.map toNArch) real? cfg.realizations,
       hostArch? with
     | some r, some a =>
-      let (_, _, _, t, e) ← verifyReal pinOf a env sess uc fn unit fnE r
-      if rs?.isSome then match ← loadNatOnce a t with
-        | .ok c => pure (some (some c, a, e))
-        | .error m => if real?.isNone && pol == .auto then pure none else throwError "{m}"
-      else pure (some (none, a, e))
+      if chkR then
+        let (_, _, _, t, e) ← verifyReal pinOf a env sess uc fn unit fnE r
+        if rs?.isSome then match ← loadNatOnce a t with
+          | .ok c => pure (some (some c, a, e))
+          | .error m => if real?.isNone && pol == .auto then pure none else throwError "{m}"
+        else pure (some (none, a, e))
+      else pinOf a *> pure (some (none, a, 0))
     | _, _ => pure none
   if let some _ := rs? then
     let results ← match nat? with
@@ -133,14 +136,20 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (proc : Expr) (real? : Op
           return { rc := o.rc, outputs := o.outputs, mechanism := .native (toNArch a) })
       | _ =>
         if real?.isSome || pol == .nativeOnly then throwError "attest: no Realization for `{uc}`"
-        let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
-        let (fnNatE, _) := (mkApp2 (mkConst ``InterpRealization.flatNat) unit irE,
-          ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit]))
-        let some fm ← loadFlatOnce (← kNatLit env fnNatE) | throwError "attest: bad FlatModule"
-        runParallelIO jobs (batch.map fun i => match interpFlatProbeBA fm fn abi i rs fuel with
-          | .ok rc o => pure { rc, outputs := o, mechanism := .interp }
-          | .outOfFuel => throw (.userError s!"attest: interpreter ran out of fuel ({fuel})")
-          | _ => throw (.userError "attest: verified interpreter error"))
+        if cfg.interpFuel.isNone then
+          if let some irC := findInterpRealization? env uc cfg.interpRealizations then
+            let _ ← ensureStd3ClosedOfTypeIn sess (mkConst irC)
+              (← mkAppM ``InterpRealization #[unit])
+          runQbe3ProbeBatch proc unit modE uc fn abi encs rs .interp
+        else
+          let irE ← kInterpTarget env unit modE uc cfg.interpRealizations
+          let (fnNatE, _) := (mkApp2 (mkConst ``InterpRealization.flatNat) unit irE,
+            ← ensureStd3ClosedOfTypeIn sess irE (← mkAppM ``InterpRealization #[unit]))
+          let some fm ← loadFlatOnce (← kNatLit env fnNatE) | throwError "attest: bad FlatModule"
+          runParallelIO jobs (batch.map fun i => match interpFlatProbeBA fm fn abi i rs fuel with
+            | .ok rc o => pure { rc, outputs := o, mechanism := .interp }
+            | .outOfFuel => throw (.userError s!"attest: interpreter ran out of fuel ({fuel})")
+            | _ => throw (.userError "attest: verified interpreter error"))
     return results.map (·, mkConst ``True.intro)
   let mech ← match nat? with
     | some (_, a, _) => pure (.native (toNArch a))
@@ -149,14 +158,7 @@ private def runCoreBatch (pinOf : Arch → MetaM Name) (proc : Expr) (real? : Op
       if let some irC := findInterpRealization? env uc cfg.interpRealizations then
         let _ ← ensureStd3ClosedOfTypeIn sess (mkConst irC) (← mkAppM ``InterpRealization #[unit])
       pure .interp
-  let prep0 ← prepareQbe3Batch proc unit modE uc fn abi batch[0]!.size
-  encs.mapM fun (ins, bsE, insE, hdom) => do
-    let prep ← if ins.size == prep0.numIns then pure prep0
-      else prepareQbe3Batch proc unit modE uc fn abi ins.size
-    let (res, prf) ← runQbe3Item prep ins bsE insE hdom mech
-    let obsE ← mkObsExpr res.rc res.outputs
-    ensureStd3ClosedOfTypeIn sess prf (mkApp3 (mkConst ``NativeProc.post) proc insE obsE) *>
-      pure (res, prf)
+  runQbe3Batch proc unit modE uc fn abi encs mech
 
 private def mkRR : ExecResult × Expr → RunResult × Expr | (r, h) => (⟨r.rc, r.outputs⟩, h)
 /-- Mechanism-agnostic attested batch execution of verified `proc : NativeProc` (`0` axioms). -/

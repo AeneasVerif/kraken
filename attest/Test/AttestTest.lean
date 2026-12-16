@@ -69,7 +69,9 @@ run_meta do
   let (resPtr, hp) ← runAttestedWith toyPins (mkConst ``toyPtrProc) good #[bytes [1, 2, 3]]
   let p := resPtr.rc
   unless p != 0 && p % 4096 == 0 do throwError "ptr: unexpected arena address {p}"
-  Meta.check hp
+  match Kernel.check ((← getEnv).setExporting false) {} hp with
+  | .ok _ => pure ()
+  | .error ex => throwError "ptr: kernel check failed: {ex.toMessageData (← getOptions)}"
   -- A second valid realization passes gate and executes with 0 attest-side loads.
   let good2 := host ``good2X64 ``good2Arm64
   discard <| expectRc "seven (image 2)" 7 (mkConst ``toySevenProc) good2 #[]
@@ -127,19 +129,17 @@ example : True := by
   trivial
 
 /--
-info: '_private.AttestTest.0.AttestTest.two_entries_async' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
+info: '_private.AttestTest.0.AttestTest.two_entries_async' depends on axioms:
+[propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in
+#guard_msgs (whitespace := lax) in
 #print axioms two_entries_async
 
 /--
-info: '_private.AttestTest.0.AttestTest.seven_sync' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
+info: '_private.AttestTest.0.AttestTest.seven_sync' depends on axioms:
+[propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in
+#guard_msgs (whitespace := lax) in
 #print axioms seven_sync
 
 open Lean Meta Elab in

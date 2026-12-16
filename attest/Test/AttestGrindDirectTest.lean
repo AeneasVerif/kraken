@@ -37,6 +37,12 @@ open LeanQbe.T.Examples.GrindCheckers.Linarith
 open LeanQbe.T.Examples.GrindCheckers.WasmHost
 open LeanQbe.T.Examples.GrindCheckers.LinarithDirect
 
+set_option maxRecDepth 8192 in
+/-- Pre-proved first-order `TFlat` `opsDet` certificate for `lfkDirectFlatUnit` (`O(1)` lookup). -/
+@[qbe_ops_det lfkDirectFlatUnit] public theorem lfkDirectFlatUnit_opsDet :
+    lfkDirectFlatUnit.mod.opsDet = true :=
+  qbeUnit_opsDet_of_flatFns lfkDirectFlatUnit lfkDirectFlat.flatFns rfl rfl
+
 private abbrev cycle3Words : List (BitVec 64) :=
   [BitVec.ofNat 64 (lfkMagic + 3 * 2 ^ 32), BitVec.ofNat 64 (3 + 9 * 2 ^ 32),
    BitVec.ofNat 64 (0 + 3 * 256), 0#64, 3#64, 1#64, 18446744073709551614#64,
