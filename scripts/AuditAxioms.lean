@@ -207,8 +207,8 @@ private def hasUnboundLevelParam (allowed : List Name) (e : Expr) : Bool :=
   e.hasLevelParam && (Lean.collectLevelParams {} e).params.any (!allowed.contains ·)
 private def isTrustedMeta (env : Environment) (isRoot : Bool) (c : Name) (ci : ConstantInfo) :=
   isTrustedMetaName (getModuleName? env) isRoot ci.isUnsafe (ci.type == .const ``Lean.Syntax []) c
-private def isPartialPanicSite (initMods : Std.HashSet Name) (env : Environment) (c : Name) :=
-  isPartialPanicSiteName initMods.contains (getModuleName? env) c
+private def isPartialPanicSite (tS iM : Std.HashSet Name) (env : Environment) (c : Name) :=
+  isPartialPanicSiteName iM.contains (getModuleName? env) c tS.contains
 private abbrev AuditCSimpMap := Std.HashMap Name (Array Lean.Compiler.CSimp.Entry)
 private def pushCSimpEntry (out : AuditCSimpMap) (e : Lean.Compiler.CSimp.Entry) : AuditCSimpMap :=
   let arr := out[e.fromDeclName]?.getD #[]
@@ -265,7 +265,7 @@ private def hasForgedLcnfExt (env : Environment) (trustedStd initMods : Std.Hash
     (Lean.Compiler.LCNF.getSigCore? env Lean.Compiler.LCNF.impureSigExt c).isSome)
 private structure PurityStepAcc where
   (stk irRoots : Array Name) (errs : Array String) (needsPriv : Bool)
-  (allowedImp : Std.HashSet Name) (nonStdDecls : Std.HashMap Name ConstantInfo)
+  (nonStdDecls : Std.HashMap Name ConstantInfo)
   (axClean : Std.HashSet Name := {}) (hasCsimpErr : Bool := false)
 private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashSet Name)
     (kernelVerified : Std.HashSet Name) (csimpMap : AuditCSimpMap) (isPriv : Bool)
@@ -313,9 +313,9 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
           (Lean.Compiler.getImplementedBy? env c).isNone then
         (errs.push s!"impure Init decl {c} (from {root})", acc.needsPriv)
       else (errs, acc.needsPriv)
-    let (errs, needsPriv, allowedImp, irRoots) :=
+    let (errs, needsPriv, irRoots) :=
       match Lean.Compiler.getImplementedBy? env c with
-      | none => (errs, needsPriv, acc.allowedImp, irRoots)
+      | none => (errs, needsPriv, irRoots)
       | some impName =>
         let errs := if !isInitModule initMods env c &&
             #[c, c ++ `_redArg, c ++ `_boxed].any (IR.findEnvDecl env · |>.isSome) then
@@ -329,12 +329,10 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
           let errs' := if checkImp && hasForgedLcnfExt env trustedStd initMods impName then
             errs.push s!"forged LCNF ext entry on non-recompilable decl {impName} (from {root})"
             else errs
-          (errs', needsPriv, acc.allowedImp.insert impName, irRoots')
+          (errs', needsPriv, irRoots')
         else if !isPriv && (c matches .str _ "ctorIdx") && impName == Name.str c "_impl" then
-          (errs, true, acc.allowedImp, irRoots)
-        else
-          (errs.push s!"@[implemented_by {impName}] on {c} (from {root})",
-            needsPriv, acc.allowedImp, irRoots)
+          (errs, true, irRoots)
+        else (errs.push s!"@[implemented_by {impName}] on {c} (from {root})", needsPriv, irRoots)
     let errs := if Lean.isExtern env c && !isTrustedInitDef initMods env c ci then
         errs.push s!"@[extern] decl {c} (from {root})" else errs
     let errs := if (Lean.Compiler.isUnsafeRecName? c).isSome then
@@ -354,7 +352,7 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
           if env.getModuleIdxFor? ur == env.getModuleIdxFor? c then (acc.stk, errs)
           else (acc.stk, errs.push s!"shadowing _unsafe_rec decl {ur} on {c} (from {root})")
         else if isValidUnsafeRecPair env c ur ci uci then
-          let skipP := isPartialPanicSite initMods env c
+          let skipP := isPartialPanicSite trustedStd initMods env c
           let stk1 := match uci with
             | .defnInfo uv => uv.value.foldConsts acc.stk fun d s =>
                 if (skipP && isPanicLeaf d) || uv.all.contains d || vis.contains d then s
@@ -385,13 +383,13 @@ private def checkPurityNode (env : Environment) (trustedStd initMods : Std.HashS
     let stk := pushUsedConsts vis stk ci.type
     let stk := match ci.value? (allowOpaque := true) with
       | some val =>
-        let stk := pushUsedConsts vis stk val (isPartialPanicSite initMods env c)
+        let stk := pushUsedConsts vis stk val (isPartialPanicSite trustedStd initMods env c)
         match ci with | .defnInfo dv => pushUnvisitedList vis stk dv.all | _ => stk
       | none => match ci with
         | .inductInfo v => pushUnvisitedList vis (pushUnvisitedList vis stk v.all) v.ctors
         | .ctorInfo v => if vis.contains v.induct then stk else stk.push v.induct
         | .recInfo v => pushUnvisitedList vis stk v.all | _ => stk
-    { stk, errs, needsPriv, allowedImp, nonStdDecls, irRoots, axClean, hasCsimpErr }
+    { stk, errs, needsPriv, nonStdDecls, irRoots, axClean, hasCsimpErr }
 private def isIndFamilyInfo : ConstantInfo → Bool
   | .inductInfo _ | .ctorInfo _ | .recInfo _ => true | _ => false
 private def declGroupRep (decls : Std.HashMap Name ConstantInfo) (n : Name) : Name :=
@@ -707,18 +705,17 @@ private def replayNonStdDeclsIO (env : Environment) (trustedStd : Std.HashSet Na
     let suffix := if (msg.splitOn "not a proposition").length > 1 &&
         (msg.splitOn "not Prop").length <= 1 then " (not Prop)" else ""
     return .error #[s!"kernel replay failed for {root}: {msg}{suffix}"]
-private partial def collectIRCallsGo (stk : Array IR.FnBody) (out : Array Name) : Array Name :=
-  match stk.back? with
-  | none => out
-  | some b => let stk := stk.pop; match b with
+private def collectIRCalls (body : IR.FnBody) : Array Name := Id.run do
+  let mut (stk, out) : Array IR.FnBody × Array Name := (#[body], #[])
+  while !stk.isEmpty do
+    let b := stk.back!; stk := stk.pop
+    match b with
     | .vdecl _ _ (.fap f _) n | .vdecl _ _ (.pap f _) n =>
-      collectIRCallsGo (stk.push n) (if out.contains f then out else out.push f)
-    | .jdecl _ _ v n => collectIRCallsGo ((stk.push n).push v) out
-    | .vdecl _ _ _ n | .set _ _ _ n | .setTag _ _ n | .uset _ _ _ n | .sset _ _ _ _ _ n
-    | .inc _ _ _ _ n | .dec _ _ _ _ n | .del _ n => collectIRCallsGo (stk.push n) out
-    | .case _ _ _ alts => collectIRCallsGo (alts.foldl (fun s a => s.push a.body) stk) out
-    | _ => collectIRCallsGo stk out
-private def collectIRCalls (body : IR.FnBody) : Array Name := collectIRCallsGo #[body] #[]
+      stk := stk.push n; if !out.contains f then out := out.push f
+    | .jdecl _ _ v n => stk := (stk.push n).push v
+    | .case _ _ _ alts => stk := alts.foldl (·.push ·.body) stk
+    | _ => if !b.isTerminal then stk := stk.push b.body
+  return out
 private def irOwnerOf (env : Environment) : Name → Name
   | n@(.str p _) | n@(.num p _) => if (env.find? n).isSome then n else irOwnerOf env p | n => n
 private def irHasReuse (b : IR.FnBody) : Bool := Id.run do
@@ -731,46 +728,35 @@ private def irHasReuse (b : IR.FnBody) : Bool := Id.run do
     | .jdecl _ _ u k => s := (s.push k).push u | .case _ _ _ as => s := as.foldl (·.push ·.body) s
     | _ => if !c.isTerminal then s := s.push c.body
   return false
+private partial def collectLcnfCodeConsts (cd : Lean.Compiler.LCNF.Code .pure) (a : Array Name) :
+    Array Name := match cd with
+  | .let d k => collectLcnfCodeConsts k (match d.value with | .const n _ _ => a.push n | _ => a)
+  | .fun d k | .jp d k => collectLcnfCodeConsts k (collectLcnfCodeConsts d.value a)
+  | .cases cs => cs.alts.foldl (fun r alt => collectLcnfCodeConsts alt.getCode r) a | _ => a
 private def irOwnedBy (env : Environment) (b n : Name) : Bool :=
-  match env.getModuleIdxFor? b, env.getModuleIdxFor? n with
-  | some mb, some mn =>
-    mb == mn && (IR.findEnvDecl env n).isSome && !(IR.getDecls env).any (·.name == n)
+  (IR.findEnvDecl env b).isSome && match env.getModuleIdxFor? b, env.getModuleIdxFor? n with
+  | some mb, some mn => mb == mn && (IR.findEnvDecl env n).isSome &&
+      !(IR.getDecls env).any (·.name == n)
   | none, none => (IR.getDecls env).any (·.name == n) | _, _ => false
-private def redArgOk (env : Environment) (b : Name) : Bool :=
-  let r := b ++ `_redArg
-  irOwnedBy env b r && (Lean.Compiler.LCNF.getDeclCore? env Lean.Compiler.LCNF.monoExt b).all
-    (fun md => md.inlineAttr? == some .inline &&
-      (Lean.Compiler.LCNF.getDeclCore? env Lean.Compiler.LCNF.monoExt r).isSome) &&
-  match IR.findEnvDecl env b, IR.findEnvDecl env r with
-  | some (.fdecl _ xB _ _ _), some (.fdecl _ xR _ _ _)
-  | some (.extern _ xB _ _), some (.fdecl _ xR _ _ _) =>
-    xR.size < xB.size || (xR.size == 1 && (xR[0]!.ty == .erased || xR[0]!.ty == .void))
-  | _, some (.fdecl ..) | _, some (.extern _ _ _ { entries := [.opaque] }) => true | _, _ => false
-private def auxAfter (w : Name) : Name → Bool
-  | .str p s => if p == w then s.startsWith "_" || s.startsWith "spec_" else auxAfter w p
-  | .num p _ => p == w || auxAfter w p | _ => false
 private def irNormTy : IR.IRType → IR.IRType | .object => .tobject | t => t
-private def irNormParams (xs : Array IR.Param) : Array IR.Param :=
-  xs.map fun p => { p with ty := irNormTy p.ty }
+private def irNormParams (xs : Array IR.Param) := xs.map fun p => { p with ty := irNormTy p.ty }
 private def addArgU (s : Std.HashSet Nat) : IR.Arg → Std.HashSet Nat
   | .var v => s.insert v.idx | .erased => s
-private def addArgsU (s : Std.HashSet Nat) (xs : Array IR.Arg) : Std.HashSet Nat :=
-  xs.foldl addArgU s
+private def addArgsU (s : Std.HashSet Nat) (xs : Array IR.Arg) := xs.foldl addArgU s
 private def addExprU (s : Std.HashSet Nat) : IR.Expr → Std.HashSet Nat
   | .ctor _ ys | .fap _ ys | .pap _ ys => addArgsU s ys
   | .reuse x _ _ ys | .ap x ys => addArgsU (s.insert x.idx) ys
   | .reset _ x | .proj _ x | .uproj _ x | .sproj _ _ x | .box _ x | .unbox x | .isShared x =>
     s.insert x.idx | .lit _ => s
-private partial def irStripAuxGo (env : Environment) (b : IR.FnBody) :
-    IR.FnBody × Array Name × Std.HashSet Nat :=
+private partial def irStripAuxGo (env : Environment) (okRed? : Option (Name → Bool))
+    (b : IR.FnBody) : IR.FnBody × Array Name × Std.HashSet Nat :=
   let (stmts, term) := b.flatten
   let (term', aux0, u0) : IR.FnBody × Array Name × Std.HashSet Nat := match term with
     | .case t v vt as =>
-      let (as', aa, uu) := as.foldl
-        (init := ((#[] : Array IR.Alt), (#[] : Array Name), ({} : Std.HashSet Nat).insert v.idx))
-        fun (r, a, u) x =>
-          let (b', ab, ub) := irStripAuxGo env x.body
-          (r.push (x.setBody b'), a ++ ab, ub.fold (·.insert ·) u)
+      let (as', aa, uu) := as.foldl (init := ((#[] : Array IR.Alt), (#[] : Array Name),
+          ({} : Std.HashSet Nat).insert v.idx)) fun (r, a, u) x =>
+        let (b', ab, ub) := irStripAuxGo env okRed? x.body
+        (r.push (x.setBody b'), a ++ ab, ub.fold (·.insert ·) u)
       (.case t v (irNormTy vt) as', aa, uu)
     | .ret y => (term, #[], addArgU {} y)
     | .jmp _ ys => (term, #[], addArgsU {} ys) | _ => (term, #[], {})
@@ -780,23 +766,24 @@ private partial def irStripAuxGo (env : Environment) (b : IR.FnBody) :
       idx := idx - 1
       match stmts[idx]! with
       | .inc .. | .dec .. => pure ()
-      | .vdecl v t e _ =>
-        let isDeadDrop := !u.contains v.idx && match e with
-          | .lit _ => true
-          | .fap f _ => f == ``Array.mkEmpty || f == ``Array.emptyWithCapacity | _ => false
-        if !isDeadDrop then
-          let (e', aux') : IR.Expr × Array Name := match e with
-            | .fap f xs =>
-              let f' := match f with
-                | .str b "_redArg" => if (env.find? b).isSome && redArgOk env b then b else f
-                | _ => f
-              if (env.find? f').isSome then (.fap f' (xs.filter (· != .erased)), aux)
-              else (.fap `_a xs, aux.push f)
-            | .pap f xs => if (env.find? f).isSome then (e, aux) else (.pap `_a xs, aux.push f)
-            | _ => (e, aux)
-          k := .vdecl v (irNormTy t) e' k; aux := aux'; u := addExprU u e'
+      | .vdecl v t e _ => match okRed? with
+        | none => k := .vdecl v (irNormTy t) e k; u := addExprU u e
+        | some okR =>
+          let isDeadDrop := !u.contains v.idx && match e with
+            | .lit _ => true
+            | .fap f _ => f == ``Array.mkEmpty || f == ``Array.emptyWithCapacity | _ => false
+          if !isDeadDrop then
+            let (e', aux') : IR.Expr × Array Name := match e with
+              | .fap f xs =>
+                let f' := match f with
+                  | .str b "_redArg" => if (env.find? b).isSome && okR b then b else f | _ => f
+                if (env.find? f').isSome then (.fap f' (xs.filter (· != .erased)), aux)
+                else (.fap `_a xs, aux.push f)
+              | .pap f xs => if (env.find? f).isSome then (e, aux) else (.pap `_a xs, aux.push f)
+              | _ => (e, aux)
+            k := .vdecl v (irNormTy t) e' k; aux := aux'; u := addExprU u e'
       | .jdecl j p v _ =>
-        let (v', av, uv) := irStripAuxGo env v
+        let (v', av, uv) := irStripAuxGo env okRed? v
         k := .jdecl j (irNormParams p) v' k; aux := av ++ aux; u := uv.fold (·.insert ·) u
       | .set x i y _ => k := .set x i y k; u := addArgU (u.insert x.idx) y
       | .uset x i y _ => k := .uset x i y k; u := (u.insert x.idx).insert y.idx
@@ -805,8 +792,28 @@ private partial def irStripAuxGo (env : Environment) (b : IR.FnBody) :
       | .del x _ => k := .del x k; u := u.insert x.idx
       | _ => pure ()
     return (k, aux, u)
-private def irStripAux (env : Environment) (b : IR.FnBody) : IR.FnBody × Array Name :=
-  let (b', a, _) := irStripAuxGo env b; (b', a)
+private def redArgOk (env : Environment) (iM : Std.HashSet Name) (b : Name) : Bool :=
+  let (r, gD) := (b ++ `_redArg, Lean.Compiler.LCNF.getDeclCore? env Lean.Compiler.LCNF.monoExt)
+  let aOk (xB xR : Array IR.Param) :=
+    xR.size < xB.size || (xR.size == 1 && (xR[0]!.ty == .erased || xR[0]!.ty == .void))
+  let (mB, mR) := (gD b, gD r); let inl := mB.any (·.inlineAttr? == some .inline)
+  let mC := inl && mR.isSome && mB.any fun d =>
+    if let .code cd := d.value then (collectLcnfCodeConsts cd #[]).contains r else false
+  let op (x : ExternAttrData) := x.entries == [ExternEntry.opaque]
+  let eqB (xB : Array IR.Param) bB (xR : Array IR.Param) bR :=
+    let (b1, _, u1) := irStripAuxGo env none bB; let (b2, _, u2) := irStripAuxGo env none bR
+    let kp (xs : Array IR.Param) u := irNormParams (xs.filter (u.contains ·.x.idx))
+    (IR.addParamsRename ∅ (kp xB u1) (kp xR u2)).any (IR.FnBody.alphaEqv · b1 b2)
+  irOwnedBy env b r && match IR.findEnvDecl env b, IR.findEnvDecl env r with
+  | some (.fdecl _ xB rB bB _), some (.fdecl _ xR rR bR _) => aOk xB xR && (mC ||
+      (mB.isNone && mR.isNone && collectIRCalls bB == #[r]) ||
+      (inl && irNormTy rB == irNormTy rR && eqB xB bB xR bR))
+  | some (.extern _ xB _ _), some (.fdecl _ xR _ _ _) => isInitModule iM env b && aOk xB xR && mC
+  | some (.fdecl _ xB _ _ _), some (.extern _ xR _ er) => op er && aOk xB xR && mC
+  | some (.extern _ xB _ eb), some (.extern _ xR _ er) =>
+      op eb && op er && aOk xB xR && (inl || mB.isNone && mR.isNone) | _, _ => false
+private def irStripAux (env : Environment) (iM : Std.HashSet Name) (b : IR.FnBody) :=
+  let (b', a, _) := irStripAuxGo env (some (redArgOk env iM)) b; (b', a)
 private abbrev JmpLog := Std.HashMap (Nat × Nat) (Array (Array IR.Arg × Array IR.Arg))
 private def renIRArg (ρ : IR.IndexRenaming) : IR.Arg → IR.Arg
   | .var v => .var ⟨ρ.getD v.idx v.idx⟩ | .erased => .erased
@@ -876,14 +883,14 @@ private partial def irBodyEq (ρ0 : IR.IndexRenaming) (jMap : Std.HashMap Nat Na
     | .ret y0, .ret y1 => return if IR.aeqv ρ y0 y1 then some jmps0 else none
     | .unreachable, .unreachable => return some jmps0 | _, _ => return none
   return none
-private partial def irSubgraphEqGo (env : Environment) (newMap : Std.HashMap Name IR.Decl)
-    (stk : Array (Name × Name)) (vis : Std.HashSet (Name × Name)) :
-    Option (Std.HashSet (Name × Name)) :=
+private partial def irSubgraphEqGo (env : Environment) (initMods : Std.HashSet Name)
+    (newMap : Std.HashMap Name IR.Decl) (stk : Array (Name × Name))
+    (vis : Std.HashSet (Name × Name)) : Option (Std.HashSet (Name × Name)) :=
   match stk.back? with
   | none => some vis
   | some (n0, n1) =>
     let stk := stk.pop
-    if vis.contains (n0, n1) then irSubgraphEqGo env newMap stk vis
+    if vis.contains (n0, n1) then irSubgraphEqGo env initMods newMap stk vis
     else
       let vis := vis.insert (n0, n1)
       match IR.findEnvDecl env n0, newMap[n1]? with
@@ -892,25 +899,26 @@ private partial def irSubgraphEqGo (env : Environment) (newMap : Std.HashMap Nam
             IR.addParamsRename ∅ (irNormParams x0) (irNormParams x1) else none with
         | none => none
         | some ρ =>
-          let ((b0', a0), (b1', a1)) := (irStripAux env b0, irStripAux env b1)
+          let ((b0', a0), (b1', a1)) := (irStripAux env initMods b0, irStripAux env initMods b1)
           if a0.size != a1.size || (irBodyEq ρ {} {} b0' b1').isNone then none else
             let (ok, stk') := (a0.zip a1).foldl (init := (true, stk)) fun (ok, s) (f0, f1) =>
               if !ok then (false, s) else if newMap.contains f1 then (true, s.push (f0, f1))
               else if f0 == f1 then (true, s) else (false, s)
-            if !ok then none else irSubgraphEqGo env newMap stk' vis
+            if !ok then none else irSubgraphEqGo env initMods newMap stk' vis
       | some (.extern _ x0 t0 e0), some (.extern _ x1 t1 e1) =>
         if irNormTy t0 != irNormTy t1 || e0.entries != e1.entries ||
             (IR.addParamsRename ∅ (irNormParams x0) (irNormParams x1)).isNone then none
-        else irSubgraphEqGo env newMap stk vis
+        else irSubgraphEqGo env initMods newMap stk vis
       | _, _ => none
-private def irDeclTopEqVis (env : Environment) (newMap : Std.HashMap Name IR.Decl) (c : Name) :
-    Option (Std.HashSet Name) :=
+private def irDeclTopEqVis (env : Environment) (initMods : Std.HashSet Name)
+    (newMap : Std.HashMap Name IR.Decl) (c : Name) : Option (Std.HashSet Name) :=
   let roots := #[c, c ++ `_boxed, c ++ `_redArg, c ++ `_redArg ++ `_boxed].filter fun r =>
     r == c || (IR.findEnvDecl env r).isSome
-  (irSubgraphEqGo env newMap (roots.map fun r => (r, r)) {}).map fun vis =>
+  (irSubgraphEqGo env initMods newMap (roots.map fun r => (r, r)) {}).map fun vis =>
     vis.fold (init := ({} : Std.HashSet Name)) fun s (n0, _) => s.insert n0
-private def irDeclTopEq (env : Environment) (newMap : Std.HashMap Name IR.Decl) (c : Name) : Bool :=
-  (irDeclTopEqVis env newMap c).isSome
+private def irDeclTopEq (env : Environment) (initMods : Std.HashSet Name)
+    (newMap : Std.HashMap Name IR.Decl) (c : Name) : Bool :=
+  (irDeclTopEqVis env initMods newMap c).isSome
 private def isCompilerAuxSuffix (s : String) : Bool :=
   s == "_redArg" || s == "_boxed" || s.startsWith "_lam_" || s.startsWith "_closed_" ||
   s.startsWith "spec_" || s.startsWith "_spec_" || s.startsWith "_elam_" ||
@@ -1058,15 +1066,6 @@ private def impureSigMatchesIR (s0 : Lean.Compiler.LCNF.Signature .impure) (d : 
       impureExprToIRType? s0.params[k]!.type == some xs[k]!.ty &&
       s0.params[k]!.borrow == xs[k]!.borrow
   | _ => false
-private partial def collectLcnfCodeConsts (cd : Lean.Compiler.LCNF.Code .pure)
-    (acc : Array Name) : Array Name :=
-  match cd with
-  | .let d k =>
-    let acc := match d.value with | .const n _ _ => acc.push n | _ => acc
-    collectLcnfCodeConsts k acc
-  | .fun d k | .jp d k => collectLcnfCodeConsts k (collectLcnfCodeConsts d.value acc)
-  | .cases cs => cs.alts.foldl (init := acc) fun a alt => collectLcnfCodeConsts alt.getCode a
-  | _ => acc
 private def collectLcnfAuxClosure (env : Environment) (trustedStd : Std.HashSet Name)
     (owners seeds : List Name) : List Name := Id.run do
   let mut (vis, stk, out) : Std.HashSet Name × Array Name × List Name := ({}, seeds.toArray, [])
@@ -1111,7 +1110,7 @@ private def compileLcnfPhaseToIR (env : Environment) (isBase : Bool)
       out := out ++ chunk
     return out
   return irDs.foldl (init := ({} : Std.HashMap Name IR.Decl)) fun acc d => acc.insert d.name d
-private def checkStoredLcnf (env cleanEnv e1 : Environment) (trustedStd : Std.HashSet Name)
+private def checkStoredLcnf (env cleanEnv e1 : Environment) (trustedStd initMods : Std.HashSet Name)
     (newMap : Std.HashMap Name IR.Decl) (irVis : Std.HashSet Name) (recompDecls : List Name)
     (opts : Options) : IO Bool := do
   let topCands := recompDecls.flatMap fun a =>
@@ -1144,7 +1143,7 @@ private def checkStoredLcnf (env cleanEnv e1 : Environment) (trustedStd : Std.Ha
       let runEnv := if isBase then stripNames Lean.Compiler.LCNF.monoExt rm
         (stripNames Lean.Compiler.LCNF.baseExt rm cleanEnv) else cleanEnv
       let irM ← compileLcnfPhaseToIR runEnv isBase (grp.toArray.map (·.2)) opts noExt
-      return grp.all fun (a, _) => irM.contains a && irDeclTopEq env irM a
+      return grp.all fun (a, _) => irM.contains a && irDeclTopEq env initMods irM a
     if isBase then chkGroup stored false
     else
       let (cls, main) := stored.partition fun (a, _) => isClosedAux a
@@ -1644,9 +1643,9 @@ private def compileAndCheckOne (env cleanEnv : Environment) (trustedStd initMods
     let mut irVis : Std.HashSet Name := {}
     for a in recompDecls do
       if !newMap.contains a then return false
-      let some vs := irDeclTopEqVis env newMap a | return false
+      let some vs := irDeclTopEqVis env initMods newMap a | return false
       irVis := vs.fold (·.insert ·) irVis
-    checkStoredLcnf env cleanEnv e1 trustedStd newMap irVis recompDecls opts
+    checkStoredLcnf env cleanEnv e1 trustedStd initMods newMap irVis recompDecls opts
   try
     let (ec, ru) := (Lean.Compiler.LCNF.compiler.extract_closed, Lean.Compiler.LCNF.compiler.reuse)
     let sm0 := Lean.Compiler.LCNF.compiler.small.set {} 0
@@ -1720,21 +1719,33 @@ private partial def purityDfsGo (env : Environment) (trustedStd initMods : Std.H
     else purityDfsGo env trustedStd initMods kernelVerified csimpMap isPriv root (vis.insert c)
       (checkPurityNode env trustedStd initMods kernelVerified csimpMap isPriv root c
         (vis.insert c) acc)
-private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Name)
-    (isPriv : Bool) (root origC : Name) (vis allowedImp : Std.HashSet Name)
-    (stk : Array Name) (irVis : Std.HashSet Name) (errs : Array String) :
-    Std.HashSet Name × Array String :=
+private def existsInClosure (env : Environment) (origC : Name)
+    (p : Name → ConstantInfo → Bool) : Bool := Id.run do
+  let mut (seen, stk) : Std.HashSet Name × Array Name := ({}, #[origC])
+  while !stk.isEmpty do
+    let b := stk.back!; stk := stk.pop; if seen.contains b then continue
+    seen := seen.insert b
+    if let some ci := env.find? b then
+      if p b ci then return true
+      if let some v := ci.value? (allowOpaque := true) then
+        stk := v.foldConsts stk fun d s => if seen.contains d then s else s.push d
+      if let .defnInfo dv := ci then stk := pushUnvisitedList seen stk dv.all
+  return false
+private partial def scanIRFastGo (env : Environment) (trustedStd initMods : Std.HashSet Name)
+    (isPriv : Bool) (root origC : Name) (vis : Std.HashSet Name) (stk : Array Name)
+    (irVis : Std.HashSet Name) (errs : Array String) : Std.HashSet Name × Array String :=
   match stk.back? with
   | none => (irVis, errs)
   | some f =>
     let stk := stk.pop
     if irVis.contains f then
-      scanIRFastGo env initMods isPriv root origC vis allowedImp stk irVis errs
+      scanIRFastGo env trustedStd initMods isPriv root origC vis stk irVis errs
     else
       let irVis := irVis.insert f
       let isOkInit (cal : Name) : Bool := isInitModule initMods env cal &&
-        ((isPartialPanicSite initMods env origC && (isPanicLeaf cal ||
-          cal == ``mkPanicMessageWithDecl)) || (!isImpureInitDecl cal && !isPanicLeaf cal &&
+        (((isPanicLeaf cal || cal == ``mkPanicMessageWithDecl) &&
+          existsInClosure env origC fun b _ => isPartialPanicSite trustedStd initMods env b) ||
+          (!isImpureInitDecl cal && !isPanicLeaf cal &&
           (#[``Array.getInternalBorrowed, ``Array.get!InternalBorrowed,
             ``Array.ugetBorrowed].contains cal || (cal == ``getObjTagNat && vis.any (· matches
               .str _ "ctorIdx" | .str _ "casesOn")) || (cal != ``unsafeCast && (getModuleName? env
@@ -1745,14 +1756,16 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
             !(ci matches .defnInfo { safety := .partial, .. }) && !ci.isUnsafe &&
               !(ci.isAxiom && !op && !dS) && (!op || isTrustedOpaque initMods env true cal ci) &&
               (!dS || (getModuleName? env cal).any isPureInitStubModule)))))
-      let isOkIRCallee (cal : Name) : Bool := isOkInit cal || allowedImp.contains cal ||
-        (isInitModule initMods env cal && !isImpureInitDecl cal &&
-          allowedImp.contains (Lean.privateToUserName cal).getPrefix) ||
-        vis.contains cal || match cal with
-        | .str b "_impl" | .str b "_override" => Lean.Compiler.getImplementedBy? env b == some cal
-          && vis.contains b && (env.find? b).any fun bci =>
-            isGenuineCtorIdxImpl env b cal bci || isAllowedNonCtorImpl initMods env isPriv b cal bci
-        | _ => false
+      let isOkIRCallee (cal : Name) : Bool := cal == origC || isOkInit cal || vis.contains cal ||
+        (((isInitModule initMods env cal && !isImpureInitDecl cal) ||
+          (cal matches .str _ "_impl" | .str _ "_override")) &&
+          existsInClosure env origC fun b ci => (Lean.Compiler.getImplementedBy? env b).any fun imp
+            => let sameSub := (Lean.privatePrefix? cal).isSome && env.getModuleIdxFor? cal ==
+                env.getModuleIdxFor? imp && (Lean.privateToUserName cal).getPrefix == imp
+              (isTrustedInitImplementedBy initMods env b imp ci && (imp == cal || (sameSub &&
+                isInitModule initMods env cal && !isImpureInitDecl cal))) || (imp == cal &&
+                (isGenuineCtorIdxImpl env b imp ci ||
+                  isAllowedNonCtorImpl initMods env isPriv b imp ci)))
       let ownAt n := irOwnerOf env ((nameAfterLastAt n).getD n)
       let extMsg x := s!"@[csimp] baked IR extern {origC} -> {x} (from {root})"
       let (stk, errs) := match IR.findEnvDecl env f with
@@ -1764,13 +1777,12 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
               else (s, es)
             else
               let badA := match cal with
-                | .str b "_redArg" => (env.find? b).isSome && !redArgOk env b
+                | .str b "_redArg" => (env.find? b).isSome && !redArgOk env initMods b
                 | .str (.str b "_redArg") "_boxed" =>
-                  (env.find? b).isSome && !(irOwnedBy env b cal && redArgOk env b)
+                  (env.find? b).isSome && !(irOwnedBy env b cal && redArgOk env initMods b)
                 | .str b "_boxed" => (env.find? b).isSome && !irOwnedBy env b cal
                 | _ => (nameAfterLastAt cal).isNone && let w := irOwnerOf env cal
-                  isInitModule initMods env w && !isInitModule initMods env cal &&
-                  (!(env.find? w matches some (.inductInfo _)) || auxAfter w cal)
+                  isInitModule initMods env w && !isInitModule initMods env cal
               let es' := if badA then es.push
                 s!"@[csimp] baked IR call {origC} -> {cal} forged aux ownership (from {root})"
                 else es
@@ -1783,7 +1795,7 @@ private partial def scanIRFastGo (env : Environment) (initMods : Std.HashSet Nam
           else if f != origC && !isOkIRCallee (ownAt f) then
             (stk, errs.push s!"{extMsg f} outside kernel closure") else (stk, errs)
         | none => (stk, errs)
-      scanIRFastGo env initMods isPriv root origC vis allowedImp stk irVis errs
+      scanIRFastGo env trustedStd initMods isPriv root origC vis stk irVis errs
 private def commitKReplay (kCommit? : Option KReplayCommit) : IO Unit := do
   if let some (loadedStd, kEnv', kAdded, newSealed, workDecls, expanded) := kCommit? then
     checkedKEnvRef.set (some (loadedStd, kEnv'))
@@ -1812,38 +1824,29 @@ private def runReplayAndIRIO (env : Environment) (trustedStd initMods : Std.Hash
     errs := errs ++ irErrs
     if allowCommit && !added.isEmpty then irVerifiedRef.modify fun s => added.foldl (·.insert ·) s
   return errs
-private def scanIRRootsFast (env : Environment) (initMods : Std.HashSet Name) (isPriv : Bool)
-    (root : Name) (vis allowedImp : Std.HashSet Name) (irRoots : Array Name) (errs : Array String) :
-    Array String :=
-  (irRoots.foldl (init := (({} : Std.HashSet Name), errs)) fun (iv, es) origC =>
-    let es := if (IR.findEnvDecl env (origC ++ `_redArg)).isSome && !redArgOk env origC then
-      es.push s!"@[csimp] baked IR call {origC} -> {origC ++ `_redArg} forged aux (from {root})"
-      else es
-    let es := if (IR.findEnvDecl env (origC ++ `_boxed)).isSome &&
-        !irOwnedBy env origC (origC ++ `_boxed) then
-      es.push s!"@[csimp] baked IR call {origC} -> {origC ++ `_boxed} forged aux (from {root})"
-      else es
-    let seeds := #[origC, origC ++ `_redArg, origC ++ `_boxed].filter
-      (fun n => n == origC || (IR.findEnvDecl env n).isSome)
-    scanIRFastGo env initMods isPriv root origC vis allowedImp seeds iv es).2
+private def scanIRRootsFast (env : Environment) (tS iM : Std.HashSet Name) (isPriv : Bool)
+    (root : Name) (vis : Std.HashSet Name) (irRoots : Array Name) (errs : Array String) :=
+  irRoots.foldl (init := errs) fun es origC =>
+    let (rN, bN) := (origC ++ `_redArg, origC ++ `_boxed)
+    let addF (es : Array String) n ok := if (IR.findEnvDecl env n).isSome && !ok then
+      es.push s!"@[csimp] baked IR call {origC} -> {n} forged aux (from {root})" else es
+    let es := addF (addF es rN (redArgOk env iM origC)) bN (irOwnedBy env origC bN)
+    let seeds := #[origC, rN, bN].filter (fun n => n == origC || (IR.findEnvDecl env n).isSome)
+    (scanIRFastGo env tS iM isPriv root origC vis seeds {} es).2
 @[noinline] private def checkPurityIO (env : Environment) (trustedStd initMods : Std.HashSet Name)
     (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (root : Name)
-    (visited axClean : Std.HashSet Name) (errors : Array String)
-    (sealUnexposed : Bool := false) :
+    (visited axClean : Std.HashSet Name) (errors : Array String) (sealUnexposed := false) :
     IO (Std.HashSet Name × Std.HashSet Name × Array String × Bool) := do
   let errsBefore := errors.size
-  let initAcc : PurityStepAcc :=
-    { stk := #[root], errs := errors, needsPriv := false, allowedImp := {}, nonStdDecls := {},
-      irRoots := #[], axClean := axClean }
+  let initAcc : PurityStepAcc := ⟨#[root], #[], errors, false, {}, axClean, false⟩
   let (vis', acc) := purityDfsGo env trustedStd initMods (← kernelVerifiedRef.get) csimpMap
     isPriv root visited initAcc
   if allowDeferPriv && acc.needsPriv then return (visited, acc.axClean, errors, true)
-  let errsFast := scanIRRootsFast env initMods isPriv root vis' acc.allowedImp acc.irRoots acc.errs
+  let errsFast := scanIRRootsFast env trustedStd initMods isPriv root vis' acc.irRoots acc.errs
   let errs ← runReplayAndIRIO env trustedStd initMods acc.nonStdDecls acc.irRoots root
     sealUnexposed (!acc.needsPriv && !acc.hasCsimpErr) errsFast errsBefore
   if errs.size == errsBefore && !acc.needsPriv && !acc.hasCsimpErr then
-    return (vis', acc.axClean, errs, false)
-  else return (visited, acc.axClean, errs, acc.needsPriv)
+    return (vis', acc.axClean, errs, false) else return (visited, acc.axClean, errs, acc.needsPriv)
 private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
   let (q, pp) := (modNm ++ constNm, (Name.mkSimple "_private" ++ modNm).num 0)
   (if modNm != Name.anonymous then #[q, constNm, pp ++ q, pp ++ constNm]
@@ -2058,14 +2061,12 @@ private def auditResolvedConst (qEnv : Environment) (trustedStd initMods : Std.H
   let st1 := unresolved.foldl (init := st1) fun st u =>
     { st with errs := st.errs.push s!"unresolved constant {u} in axiom closure (from {thmLabel})" }
   let (kVerified, errsBefore) := (← kernelVerifiedRef.get, st1.errs.size)
-  let initAcc : PurityStepAcc :=
-    { stk := #[resolvedNm], errs := st1.errs, needsPriv := false, allowedImp := {},
-      nonStdDecls := {}, irRoots := #[], axClean := st1.axClean }
+  let initAcc : PurityStepAcc := ⟨#[resolvedNm], #[], st1.errs, false, {}, st1.axClean, false⟩
   let (vis', acc) := purityDfsGo qEnv trustedStd initMods kVerified csimpMap isPriv resolvedNm
     st1.vis initAcc
   if allowDeferPriv && acc.needsPriv then
     return { st1 with axClean := acc.axClean, needsPriv := true }
-  let errsFast := scanIRRootsFast qEnv initMods isPriv resolvedNm vis' acc.allowedImp acc.irRoots
+  let errsFast := scanIRRootsFast qEnv trustedStd initMods isPriv resolvedNm vis' acc.irRoots
     acc.errs
   if errsFast.size == errsBefore && !acc.needsPriv && !acc.hasCsimpErr then
     let pendingNonStd := acc.nonStdDecls.fold (init := st1.pendingNonStd) fun m k v =>
