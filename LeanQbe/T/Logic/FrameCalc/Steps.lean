@@ -14,12 +14,18 @@ Builds on `LeanQbe.T.Logic.FrameCalc.AC`.
 -/
 
 set_option autoImplicit false
-
-public meta section
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option genInjectivity false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genCtorIdx false
 
 namespace FC
 
 open Lean Meta
+
+public meta section
 
 /-! ## Steps, trace and replay -/
 
@@ -37,7 +43,7 @@ structure Step where
   describe : MessageData
   replay   : Option Replay := none
 
-instance : Inhabited Step := ⟨{ describe := m!"" }⟩
+instance : Inhabited Step := ⟨{ describe := MessageData.ofFormat "" }⟩
 
 structure ArgBridge where
   idx    : Nat
@@ -45,6 +51,94 @@ structure ArgBridge where
   tgtArg : Expr
   eq     : Expr
   deriving Inhabited
+
+/-- A refold for repack: given the current atoms produced by the step, the source atom they fold
+back into, a proof `∀ m, canon atoms m → atom m`, and the hypotheses the proof still needs, as
+metavariables. The session discharges them (`dischargeRuleHyps`); if one cannot be proved, the
+step cannot replay. -/
+abbrev Fold := Array Expr → Sym.SymM (Option (Expr × Expr × Array Expr))
+
+end
+
+meta section
+
+private structure SEnv where
+  sCtx   : Meta.Sym.Context
+  sSt    : IO.Ref Meta.Sym.State
+  mCtx   : Meta.Context
+  mSt    : IO.Ref Meta.State
+  cCtx   : Core.Context
+  cSt    : IO.Ref Core.State
+  errRef : IO.Ref (Option Exception)
+
+private abbrev StepS := ReaderT SEnv BaseIO
+
+@[noinline] private def withSEnv {α : Type} (k : StepS α) : Sym.SymM α :=
+  fun sCtx sSt mCtx mSt cCtx cSt => do
+    let errRef ← IO.mkRef (none : Option Exception)
+    let res ← k { sCtx, sSt, mCtx, mSt, cCtx, cSt, errRef }
+    if let some ex ← errRef.get then throw ex
+    return res
+
+@[noinline, nospecialize] private def catchSym {α : Type} (d : α) (k : Sym.SymM α) :
+    StepS α := fun e => do
+  if (← e.errRef.get).isSome then return d
+  match ← (k e.sCtx e.sSt e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+  | .ok v => return v
+  | .error ex => e.errRef.set (some ex); return d
+
+@[noinline, nospecialize] private def catchMeta {α : Type} (d : α) (k : MetaM α) :
+    StepS α := fun e => do
+  if (← e.errRef.get).isSome then return d
+  match ← (k e.mCtx e.mSt e.cCtx e.cSt).toBaseIO with
+  | .ok v => return v
+  | .error ex => e.errRef.set (some ex); return d
+
+@[noinline] private def failMeta {α : Type} (msg : String) : MetaM α := do
+  throw (.error (← getRef) (MessageData.ofFormat msg))
+
+@[noinline] private def instMeta (e : Expr) : MetaM Expr := do
+  if !e.hasMVar then return e
+  let (e', mctx') := Lean.instantiateMVarsCore (← getMCtx) e
+  modify fun s => { s with mctx := mctx' }
+  return e'
+
+@[noinline] private def instS (e : Expr) : StepS Expr := fun ev => do
+  if (← ev.errRef.get).isSome || !e.hasMVar then return e
+  let s ← ev.mSt.get
+  let (e', mctx') := Lean.instantiateMVarsCore s.mctx e
+  ev.mSt.set { s with mctx := mctx' }
+  return e'
+
+@[noinline] private def isAssignedS (id : MVarId) : StepS Bool := fun ev =>
+  return ((← ev.mSt.get).mctx.getExprAssignmentCore? id).isSome
+
+@[noinline] private def isTracingCore (cls : Name) : CoreM Bool :=
+  isTracingEnabledFor cls
+
+@[noinline] private def addTraceCore (cls : Name) (msg : String) : CoreM Unit :=
+  addTrace cls (MessageData.ofFormat msg)
+
+@[noinline] private def traceRepackS (msg : String) : StepS Unit := fun ev => do
+  if (← ev.errRef.get).isSome then return ()
+  let enabled ← match ← (isTracingCore `framecalc.repack ev.cCtx ev.cSt).toBaseIO with
+    | .ok b => pure b
+    | .error _ => pure false
+  if enabled then
+    let _ ← (addTraceCore `framecalc.repack msg ev.cCtx ev.cSt).toBaseIO
+
+private def pushRange (off : Nat) : Nat → Nat → Array Nat → Array Nat
+  | 0, _, acc => acc
+  | rem + 1, i, acc => pushRange off rem (i + 1) (acc.push (i + off))
+
+private def permuteExprArr (arr : Array Expr) (perm : Array Nat) :
+    Nat → Nat → Array Expr → Array Expr
+  | 0, _, acc => acc
+  | rem + 1, i, acc => permuteExprArr arr perm rem (i + 1) (acc.push arr[perm[i]!]!)
+
+private def invertPermLoop (order : Array Nat) : Nat → Nat → Array Nat → Array Nat
+  | 0, _, inv => inv
+  | rem + 1, j, inv => invertPermLoop order rem (j + 1) (inv.set! order[j]! j)
 
 private def hasLeadingForalls : Nat → Expr → Bool
   | 0, _ => true
@@ -65,7 +159,7 @@ private def exposeForallsR : Nat → Expr → MetaM Expr
 
 private def instRuleTelescope (fn ty : Expr) (drop : Nat) :
     MetaM (Expr × Array Expr × Expr) := do
-  let ty ← instantiateMVars ty
+  let ty ← instMeta ty
   let (xs, _, body) ←
     if drop == 0 then forallMetaTelescopeReducing ty
     else
@@ -79,100 +173,205 @@ private def instRuleTelescope (fn ty : Expr) (drop : Nat) :
         pure (xs, bis, body)
   return (mkAppN fn xs, xs, body)
 
-/-- Instantiate a rule constant with fresh metavariables up to (excluding) the last `drop`
-binders. -/
-def instRuleMeta (declName : Name) (drop : Nat := 0) : MetaM (Expr × Array Expr × Expr) := do
-  let info ← getConstInfo declName
+private def instRuleMetaGo (declName : Name) (drop : Nat) : MetaM (Expr × Array Expr × Expr) := do
+  let some info := (← getEnv).find? declName
+    | failMeta ("FC.instRuleMeta: unknown constant " ++ toString declName)
   let us ← mkFreshLevelMVarsFor info
   instRuleTelescope (mkConst declName us) (info.type.instantiateLevelParams info.levelParams us)
     drop
 
-/-- Instantiate a local rule expression `e` with fresh metavariables up to (excluding) the last
-`drop` binders. -/
-def instRuleExprMeta (e : Expr) (drop : Nat := 0) : MetaM (Expr × Array Expr × Expr) := do
+private def instRuleExprMetaGo (e : Expr) (drop : Nat) : MetaM (Expr × Array Expr × Expr) := do
   instRuleTelescope e (← inferType e) drop
 
-/-- A refold for repack: given the current atoms produced by the step, the source atom they fold
-back into, a proof `∀ m, canon atoms m → atom m`, and the hypotheses the proof still needs, as
-metavariables. The session discharges them (`dischargeRuleHyps`); if one cannot be proved, the
-step cannot replay. -/
-abbrev Fold := Array Expr → Sym.SymM (Option (Expr × Expr × Array Expr))
+private def unifyAtomsLoop (pat outs : Array Expr) : Nat → Nat → StepS Bool
+  | 0, _ => pure true
+  | rem + 1, i => do
+    if ← catchMeta false (withReducible (isDefEq pat[i]! outs[i]!)) then
+      unifyAtomsLoop pat outs rem (i + 1)
+    else pure false
 
-/-- Replay of a step that replaced the atom at `p` by `k` atoms. -/
-def positionalReplay (sc : SepCtx) (p k : Nat) (fold : Fold) : Replay := fun rs => do
-  if p + k > rs.atoms.size then return none
+private def collectOpenPropHypsLoop (xs : Array Expr) :
+    Nat → Nat → Array Expr → StepS (Option (Array Expr))
+  | 0, _, hyps => pure (some hyps)
+  | rem + 1, i, hyps => do
+    let x := xs[i]!
+    let id := x.mvarId!
+    if ← isAssignedS id then
+      collectOpenPropHypsLoop xs rem (i + 1) hyps
+    else
+      let ok ← catchMeta false do
+        let xty ← instMeta (← id.getType)
+        -- keep type annotations (`autoParam`, `FC.Later`) so `dischargeRuleHyps` handles them
+        isProp xty.consumeTypeAnnotations
+      if !ok then return none
+      collectOpenPropHypsLoop xs rem (i + 1) (hyps.push x)
+
+private def ensureCanonTypeS (pf : Expr) (sc : SepCtx) (atoms : Array Expr) (mem : Expr) :
+    StepS Expr := do
+  let expTy := mkApp (sc.canon atoms) mem
+  catchMeta pf do
+    if (← inferType pf) == expTy then pure pf else mkExpectedTypeHint pf expTy
+
+private def positionalReplayS (sc : SepCtx) (p k : Nat) (fold : Fold) (rs : RState) :
+    StepS (Option (RState × Array Expr)) := do
   let L := rs.atoms
+  if p + k > L.size then return none
   let outs := L.extract p (p + k)
-  let some (atom, imp, hyps) ← fold outs | return none
+  let some (atom, imp, hyps) ← catchSym none (fold outs) | return none
   let others := L.extract 0 p ++ L.extract (p + k) L.size
-  -- bring the k atoms to the front
-  let order := (List.range k).toArray.map (· + p) ++ (List.range p).toArray ++
-    ((List.range (L.size - p - k)).toArray.map (· + p + k))
-  let hperm ← sc.permute L order
-  let pf0 ← castHeap rs.pf hperm rs.mem
-  let (pf1, L1) ← if others.isEmpty then
+  let order := pushRange (p + k) (L.size - p - k) 0
+    (pushRange 0 p 0 (pushRange p k 0 (Array.mkEmpty L.size)))
+  let hperm ← catchSym none (sc.permute L order)
+  let pf0 ← catchMeta rs.pf (castHeap rs.pf hperm rs.mem)
+  let (pf1, L1) ←
+    if others.isEmpty then
       pure (mkApp2 imp rs.mem pf0, #[atom])
     else do
-      -- canon (outs ++ others) = canon outs ⋆ canon others
-      let hsplit ← pSymm (← sc.appendCanon outs others)
-      let pfa ← castHeap pf0 hsplit rs.mem
-      let pf ← mkAppM ``LeanQbe.T.FC.sep_imp_l #[imp, pfa]
-      let (L1, h) ← sc.toCanon (sc.mkSep atom (sc.canon others))
-      pure (← castHeap pf h rs.mem, L1)
-  -- move the folded atom back to position p
-  let back := (List.range p).toArray.map (· + 1) ++ #[0] ++
-    (List.range (L1.size - p - 1)).toArray.map (· + p + 1)
-  let hback ← sc.permute L1 back
-  let L2 := back.map (L1[·]!)
-  let pf ← castHeap pf1 hback rs.mem
-  let expTy := mkApp (sc.canon L2) rs.mem
-  let pf ← if (← inferType pf) == expTy then pure pf else mkExpectedTypeHint pf expTy
+      let hsplit ← catchSym none (do pSymm (← sc.appendCanon outs others))
+      let pfa ← catchMeta pf0 (castHeap pf0 hsplit rs.mem)
+      let pf ← catchMeta pfa (mkAppM ``LeanQbe.T.FC.sep_imp_l #[imp, pfa])
+      let (L1, h) ← catchSym (#[], none) (sc.toCanon (sc.mkSep atom (sc.canon others)))
+      let pf' ← catchMeta pf (castHeap pf h rs.mem)
+      pure (pf', L1)
+  let back := pushRange (p + 1) (L1.size - p - 1) 0
+    ((pushRange 1 p 0 (Array.mkEmpty L1.size)).push 0)
+  let hback ← catchSym none (sc.permute L1 back)
+  let L2 := permuteExprArr L1 back back.size 0 (Array.mkEmpty back.size)
+  let pf ← catchMeta pf1 (castHeap pf1 hback rs.mem)
+  let pf ← ensureCanonTypeS pf sc L2 rs.mem
   return some ({ rs with atoms := L2, pf }, hyps)
+
+private def ruleFoldS (sc : SepCtx) (declName : Name) (isEqn : Bool) (expr? : Option Expr)
+    (outs : Array Expr) : StepS (Option (Expr × Expr × Array Expr)) := do
+  let drop := if isEqn then 0 else 2
+  let (pf0, xs, body) ← catchMeta (default, #[], default) <|
+    match expr? with
+    | some e => instRuleExprMetaGo e drop
+    | none => instRuleMetaGo declName drop
+  let some (patExpr, resExpr) :=
+    if isEqn then
+      match body.eq? with
+      | some (_, lhs, rhs) => some (rhs, lhs)
+      | none => none
+    else
+      match body with
+      | .forallE _ _ (.forallE _ prem concl _) _ =>
+        let Q := prem.appFn!
+        let H := concl.appFn!
+        if Q.hasLooseBVars || H.hasLooseBVars then none else some (Q, H)
+      | _ => none
+    | return none
+  let (pat, hPat) ← catchSym (#[], none) (sc.toCanon patExpr)
+  unless pat.size == outs.size do return none
+  unless ← unifyAtomsLoop pat outs pat.size 0 do return none
+  let some hyps ← collectOpenPropHypsLoop xs xs.size 0 #[] | return none
+  let pf ← instS pf0
+  let atom ← instS resExpr
+  let imp ← catchMeta default do
+    withLocalDeclD `m sc.memTy fun m =>
+      withLocalDeclD `h (mkApp (sc.canon outs) m) fun hh => do
+        if isEqn then
+          let h ← pTrans (← pSymm hPat) (some (← mkEqSymm pf))
+          mkLambdaFVars #[m, hh] (← castHeap hh h m)
+        else
+          let hQ ← castHeap hh (← pSymm hPat) m
+          mkLambdaFVars #[m, hh] (mkApp2 pf m hQ)
+  return some (atom, imp, hyps)
+
+private def positionalEqReplay1S (sc : SepCtx) (p : Nat) (declName : Name)
+    (expr? : Option Expr) (rs : RState) : StepS (Option (RState × Array Expr)) := do
+  let L := rs.atoms
+  if p + 1 > L.size then return none
+  let out := L[p]!
+  let (pf0, xs, body) ← catchMeta (default, #[], default) <|
+    match expr? with
+    | some e => instRuleExprMetaGo e 0
+    | none => instRuleMetaGo declName 0
+  let some (_, lhs, rhs) := body.eq? | return none
+  let (pat, hPat) ← catchSym (#[], none) (sc.toCanon rhs)
+  unless pat.size == 1 do return none
+  unless ← catchMeta false (withReducible (isDefEq pat[0]! out)) do return none
+  let some hyps ← collectOpenPropHypsLoop xs xs.size 0 #[] | return none
+  let pf ← instS pf0
+  let atom ← instS lhs
+  let hEq ← catchMeta none do pTrans (← pSymm hPat) (some (← mkEqSymm pf))
+  let L2 := L.set! p atom
+  let hs := (Array.replicate L.size (none : Pf)).set! p hEq
+  let hCongr ← catchSym none (sc.atomsCongr L L2 hs)
+  let pf' ← catchMeta rs.pf (castHeap rs.pf hCongr rs.mem)
+  return some ({ rs with atoms := L2, pf := pf' }, hyps)
+
+private def undoOneAtomBridges (bs : Array ArgBridge) :
+    Nat → Nat → Expr → Pf → StepS (Expr × Pf)
+  | 0, _, a, h => pure (a, h)
+  | rem + 1, i, a, h => do
+    let b := bs[i]!
+    let args := a.getAppArgs
+    if hlt : b.idx < args.size then
+      if args[b.idx] == b.tgtArg then
+        let fn := a.getAppFn
+        let h' ← catchMeta h do
+          let ty ← inferType b.tgtArg
+          let motive := Expr.lam `x ty (mkAppN fn (args.set b.idx (.bvar 0))) .default
+          let step ← mkCongrArg motive (← mkEqSymm b.eq)
+          pTrans h (some step)
+        undoOneAtomBridges bs rem (i + 1) (mkAppN fn (args.set b.idx b.srcArg)) h'
+      else
+        undoOneAtomBridges bs rem (i + 1) a h
+    else
+      undoOneAtomBridges bs rem (i + 1) a h
+
+private def undoBridgesLoop (bridges : Array (Nat × Array ArgBridge)) :
+    Nat → Nat → Array Expr → Array Pf → StepS (Array Expr × Array Pf)
+  | 0, _, L, hs => pure (L, hs)
+  | rem + 1, i, L, hs => do
+    let (j, bs) := bridges[i]!
+    let (a, h) ← undoOneAtomBridges bs bs.size 0 L[j]! none
+    undoBridgesLoop bridges rem (i + 1) (L.set! j a) (hs.set! j h)
+
+private def finalReplayS (sc : SepCtx) (order : Array Nat)
+    (bridges : Array (Nat × Array ArgBridge)) (rs : RState) :
+    StepS (Option (RState × Array Expr)) := do
+  if rs.atoms.size != order.size then
+    traceRepackS ("atom count changed (" ++ toString rs.atoms.size ++
+      " vs " ++ toString order.size ++ "); stop")
+    return none
+  let (L, hs) ← undoBridgesLoop bridges bridges.size 0 rs.atoms (Array.replicate rs.atoms.size none)
+  let hcong ← catchSym none (sc.atomsCongr rs.atoms L hs)
+  let pf ← catchMeta rs.pf (castHeap rs.pf hcong rs.mem)
+  let n := order.size
+  let inv := invertPermLoop order n 0 (Array.replicate n 0)
+  let h ← catchSym none (sc.permute L inv)
+  let L' := permuteExprArr L inv inv.size 0 (Array.mkEmpty inv.size)
+  let pf ← catchMeta pf (castHeap pf h rs.mem)
+  let pf ← ensureCanonTypeS pf sc L' rs.mem
+  return some ({ rs with atoms := L', pf }, #[])
+
+end
+
+public meta section
+
+/-- Instantiate a rule constant with fresh metavariables up to (excluding) the last `drop`
+binders. -/
+def instRuleMeta (declName : Name) (drop : Nat := 0) : MetaM (Expr × Array Expr × Expr) :=
+  instRuleMetaGo declName drop
+
+/-- Instantiate a local rule expression `e` with fresh metavariables up to (excluding) the last
+`drop` binders. -/
+def instRuleExprMeta (e : Expr) (drop : Nat := 0) : MetaM (Expr × Array Expr × Expr) :=
+  instRuleExprMetaGo e drop
+
+/-- Replay of a step that replaced the atom at `p` by `k` atoms. -/
+def positionalReplay (sc : SepCtx) (p k : Nat) (fold : Fold) : Replay := fun rs =>
+  withSEnv (positionalReplayS sc p k fold rs)
 
 /-- Fold for a rule used in reverse: an equation `lhs = rhs` (`isEqn := true`) or a `repack := thm`
 theorem `∀ …, Q m → H m` (`isEqn := false`). Unifies the `⋆`-pattern (`rhs` or `Q`) with `outs`
 up to reducible unfolding; unassigned proposition arguments become open hypotheses for the
 session to discharge, and any other unassigned argument causes the fold to fail. -/
 def ruleFold (sc : SepCtx) (declName : Name) (isEqn : Bool) (expr? : Option Expr := none) :
-    Fold := fun outs => do
-  let drop := if isEqn then 0 else 2
-  let (pf0, xs, body) ← match expr? with
-    | some e => instRuleExprMeta e drop
-    | none => instRuleMeta declName drop
-  let (patExpr, resExpr) ←
-    if isEqn then
-      let some (_, lhs, rhs) := body.eq? | return none
-      pure (rhs, lhs)
-    else
-      let .forallE _ _ (.forallE _ prem concl _) _ := body | return none
-      let Q := prem.appFn!
-      let H := concl.appFn!
-      if Q.hasLooseBVars || H.hasLooseBVars then return none
-      pure (Q, H)
-  let (pat, hPat) ← sc.toCanon patExpr
-  unless pat.size == outs.size do return none
-  for (a, b) in pat.zip outs do
-    unless ← withReducible (isDefEq a b) do return none
-  let mut hyps := #[]
-  for x in xs do
-    let id := x.mvarId!
-    unless ← id.isAssigned do
-      let xty ← instantiateMVars (← id.getType)
-      -- keep type annotations (`autoParam`, `FC.Later`) so `dischargeRuleHyps` handles them
-      unless ← isProp xty.consumeTypeAnnotations do return none
-      hyps := hyps.push x
-  let pf ← instantiateMVars pf0
-  let atom ← instantiateMVars resExpr
-  let imp ← withLocalDeclD `m sc.memTy fun m => do
-    withLocalDeclD `h (mkApp (sc.canon outs) m) fun hh => do
-      if isEqn then
-        -- canon outs = rhs = lhs
-        let h ← pTrans (← pSymm hPat) (some (← mkEqSymm pf))
-        mkLambdaFVars #[m, hh] (← castHeap hh h m)
-      else
-        let hQ ← castHeap hh (← pSymm hPat) m
-        mkLambdaFVars #[m, hh] (mkApp2 pf m hQ)
-  return some (atom, imp, hyps)
+    Fold := fun outs =>
+  withSEnv (ruleFoldS sc declName isEqn expr? outs)
 
 /-- In-place replay for a 1-atom equation rule (`k == 1`, e.g. `cell64_eq_bytes`,
 `cell_i32_eq_bytes`, `eq_At_eq_bytes`): folds `rs.atoms[p]` directly via `atomsCongr` +
@@ -182,69 +381,14 @@ def positionalEqReplay (sc : SepCtx) (p k : Nat) (declName : Name)
     (expr? : Option Expr := none) : Replay :=
   if k != 1 then
     positionalReplay sc p k (ruleFold sc declName true expr?)
-  else fun rs => do
-    if p + 1 > rs.atoms.size then return none
-    let out := rs.atoms[p]!
-    let (pf0, xs, body) ← match expr? with
-      | some e => instRuleExprMeta e 0
-      | none => instRuleMeta declName 0
-    let some (_, lhs, rhs) := body.eq? | return none
-    let (pat, hPat) ← sc.toCanon rhs
-    unless pat.size == 1 do return none
-    unless ← withReducible (isDefEq pat[0]! out) do return none
-    let mut hyps := #[]
-    for x in xs do
-      let id := x.mvarId!
-      unless ← id.isAssigned do
-        let xty ← instantiateMVars (← id.getType)
-        unless ← isProp xty.consumeTypeAnnotations do return none
-        hyps := hyps.push x
-    let pf ← instantiateMVars pf0
-    let atom ← instantiateMVars lhs
-    let hEq ← pTrans (← pSymm hPat) (some (← mkEqSymm pf))
-    let L := rs.atoms
-    let L2 := L.set! p atom
-    let hs := (Array.replicate L.size (none : Pf)).set! p hEq
-    let hCongr ← sc.atomsCongr L L2 hs
-    let pf' ← castHeap rs.pf hCongr rs.mem
-    return some ({ rs with atoms := L2, pf := pf' }, hyps)
+  else fun rs => withSEnv (positionalEqReplay1S sc p declName expr? rs)
 
 /-- Replay of the final match: post-heap atoms in target order back to source order, undoing the
 address bridges of atoms whose bridged arguments are unchanged. -/
 def finalReplay (sc : SepCtx) (order : Array Nat) (bridges : Array (Nat × Array ArgBridge)) :
-    Replay := fun rs => do
-  if rs.atoms.size != order.size then
-    trace[framecalc.repack] "atom count changed ({rs.atoms.size} vs {order.size}); stop"
-    return none
-  -- undo bridges on the first atoms (target positions)
-  let mut L := rs.atoms
-  let mut hs : Array Pf := Array.replicate L.size none
-  for (j, bs) in bridges do
-    let mut a := L[j]!
-    let mut h : Pf := none
-    for b in bs do
-      let args := a.getAppArgs
-      if hlt : b.idx < args.size then
-        if args[b.idx] == b.tgtArg then
-          let fn := a.getAppFn
-          let ty ← inferType b.tgtArg
-          let motive := Expr.lam `x ty (mkAppN fn (args.set b.idx (.bvar 0))) .default
-          let step ← mkCongrArg motive (← mkEqSymm b.eq)
-          h ← pTrans h (some step)
-          a := mkAppN fn (args.set b.idx b.srcArg)
-    L := L.set! j a
-    hs := hs.set! j h
-  let hcong ← sc.atomsCongr rs.atoms L hs
-  let pf ← castHeap rs.pf hcong rs.mem
-  -- inverse permutation: position j holds source atom order[j]
-  let n := order.size
-  let mut inv := Array.replicate n 0
-  for j in [0:n] do inv := inv.set! order[j]! j
-  let h ← sc.permute L inv
-  let L' := inv.map (L[·]!)
-  let pf ← castHeap pf h rs.mem
-  let expTy := mkApp (sc.canon L') rs.mem
-  let pf ← if (← inferType pf) == expTy then pure pf else mkExpectedTypeHint pf expTy
-  return some ({ rs with atoms := L', pf }, #[])
+    Replay := fun rs =>
+  withSEnv (finalReplayS sc order bridges rs)
+
+end
 
 end FC
