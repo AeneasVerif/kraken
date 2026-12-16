@@ -39,6 +39,13 @@ constants (`plan`, `hints`, `ext`) with **zero** `meta import LeanQbe.T.Spill` a
 -/
 
 set_option autoImplicit false
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 public section
 
@@ -51,23 +58,110 @@ open InlineMeta
 
 /-! ## 1. Shared Meta Helpers (Zero `Spill` Usage) -/
 
+@[noinline] private def failCmd {α : Type _} (msg : String) : CommandElabM α := do
+  throw (Exception.error (← getRef) (MessageData.ofFormat msg))
+
+@[noinline] private def failTerm {α : Type _} (msg : String) : TermElabM α := do
+  throw (Exception.error (← getRef) (MessageData.ofFormat msg))
+
+@[noinline] private def foldNameSegs (base : Name) : List String → Name
+  | [] => base
+  | s :: ss => foldNameSegs (Name.str base s) ss
+
+@[noinline] private def tNm (s : String) : Name :=
+  foldNameSegs (`LeanQbe ++ `T) (s.splitOn ".")
+
+@[noinline] private def tc (s : String) : Lean.Expr :=
+  Lean.mkConst (tNm s)
+
+@[noinline] private def tcL (s : String) (ls : List Level) : Lean.Expr :=
+  Lean.mkConst (tNm s) ls
+
+@[noinline] private def appList (fn : Lean.Expr) : List Lean.Expr → Lean.Expr
+  | [] => fn
+  | a :: as => appList (mkApp fn a) as
+
+@[noinline] private def tApp (s : String) (args : List Lean.Expr) : Lean.Expr :=
+  appList (tc s) args
+
+@[noinline] private def tAppL (s : String) (ls : List Level) (args : List Lean.Expr) : Lean.Expr :=
+  appList (tcL s ls) args
+
+@[noinline] private def listTy0 (a : Lean.Expr) : Lean.Expr :=
+  mkApp (Lean.mkConst ``List [.zero]) a
+
+@[noinline] private def listTy1 (a : Lean.Expr) : Lean.Expr :=
+  mkApp (Lean.mkConst ``List [.one]) a
+
+@[noinline] private def listNil0 (a : Lean.Expr) : Lean.Expr :=
+  mkApp (Lean.mkConst ``List.nil [.zero]) a
+
+@[noinline] private def listNil1 (a : Lean.Expr) : Lean.Expr :=
+  mkApp (Lean.mkConst ``List.nil [.one]) a
+
+@[noinline] private def listCons1 (a h t : Lean.Expr) : Lean.Expr :=
+  mkApp3 (Lean.mkConst ``List.cons [.one]) a h t
+
+@[noinline] private def listApp1 (a x y : Lean.Expr) : Lean.Expr :=
+  mkApp3 (Lean.mkConst ``List.append [.one]) a x y
+
+@[noinline] private def mapFlatToFnE (flatTy fnTy xsE : Lean.Expr) : Lean.Expr :=
+  mkApp4 (Lean.mkConst ``List.map [.zero, .one]) flatTy fnTy (tc "TFlatFn.toFn") xsE
+
+@[noinline] private def eqTy2 (ty l r : Lean.Expr) : Lean.Expr :=
+  mkApp3 (Lean.mkConst ``Eq [2]) ty l r
+
+@[noinline] private def excStrTy (a : Lean.Expr) : Lean.Expr :=
+  mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String) a
+
+@[noinline] private def natLeProp (lhs rhs : Lean.Expr) : Lean.Expr :=
+  mkApp4 (Lean.mkConst ``LE.le [.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instLENat) lhs rhs
+
+@[noinline] private def addBoolEq (nm : Name) (lhs : Lean.Expr) : CoreM Unit :=
+  addKernelEqThm nm (Lean.mkConst ``Bool) lhs (Lean.mkConst ``Bool.true) .zero
+
+@[noinline] private def elabInstTerm (t : Term) (ty : Lean.Expr) : TermElabM Lean.Expr := do
+  instantiateMVars (← Term.elabTerm t (some ty))
+
+@[noinline] private def restoreCoreEnv (env : Environment) : CoreM Unit :=
+  Lean.setEnv env
+
+@[noinline] private def mkMemFnE (fnTy listFnTy xs e : Lean.Expr) : Lean.Expr :=
+  mkApp5 (Lean.mkConst ``Membership.mem [1, 1]) fnTy listFnTy
+    (mkApp (Lean.mkConst ``List.instMembership [1]) fnTy) xs e
+
+@[noinline] private def mapListRev {α β : Type _} (f : α → β) (acc : List β) :
+    List α → List β
+  | [] => acc.reverse
+  | x :: xs => mapListRev f (f x :: acc) xs
+
+@[noinline] private def mapList {α β : Type _} (f : α → β) (xs : List α) : List β :=
+  mapListRev f [] xs
+
 private def isLiveHintsTerm (t : Term) : Bool :=
   t.raw.isIdent && t.raw.getId.eraseMacroScopes == `live
 
-private def collectTasks {α : Type _} :
+private def collectTasksRev {α : Type _} (acc : List α) :
     List (Task (Except String α)) → Except String (List α)
-  | [] => .ok []
-  | t :: ts => do let v ← t.get; .ok (v :: (← collectTasks ts))
+  | [] => .ok acc.reverse
+  | t :: ts =>
+    match t.get with
+    | .error e => .error e
+    | .ok v => collectTasksRev (v :: acc) ts
+
+private def collectTasks {α : Type _} (ts : List (Task (Except String α))) :
+    Except String (List α) :=
+  collectTasksRev [] ts
 
 private def evalLoweredFlatAux (I : Isa) (lt : LegalTarget)
     (items : List (TFlatFn × Except (Fn → I.Hints) I.Hints × Bool))
     (emitCross : Bool := false) :
     Except String (List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool)) :=
-  let tasks := items.map fun (f, hSrc, excluded) => Task.spawn fun () =>
-    if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  let tasks := mapList (fun (f, hSrc, excluded) => Task.spawn fun () =>
+    if !f.wfCheck then .error (f.name ++ ": flat wfCheck failed")
     else
       let ef := earlyOptFlat f
-      if !ef.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
+      if !ef.supportsSource lt then .error (f.name ++ ": unsupported source op for target")
       else
         let (h, mf) := match hSrc with
           | .ok h => (h, midStageFlatWith lt h.crossData ef)
@@ -85,16 +179,16 @@ private def evalLoweredFlatAux (I : Isa) (lt : LegalTarget)
         else
           match Rega.lowerFlatFn I h ext mf with
           | .ok c => .ok (f.name, h, I.postPair c, ext, mf.sig, false)
-          | .error e => .error s!"{f.name}: {e}"
+          | .error e => .error (f.name ++ ": " ++ e)) items
   collectTasks tasks
 
 private def evalLoweredPhoasAux (I : Isa) (lt : LegalTarget)
     (items : List (Fn × Except (Fn → I.Hints) I.Hints × Bool)) :
     Except String (List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool)) :=
-  let tasks := items.map fun (f, hSrc, excluded) => Task.spawn fun () =>
+  let tasks := mapList (fun (f, hSrc, excluded) => Task.spawn fun () =>
     let ef0 := f.earlyOpt
     let ef : Fn := ⟨ef0.name, ef0.as, ef0.rs, denoteFunc (reifyFunc ef0.body)⟩
-    if !ef.body.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
+    if !ef.body.supportsSource lt then .error (f.name ++ ": unsupported source op for target")
     else
       let (h, mf) := match hSrc with
         | .ok h => (h, Fn.midFromEarlyWith lt h.crossData ef)
@@ -107,7 +201,7 @@ private def evalLoweredPhoasAux (I : Isa) (lt : LegalTarget)
       else
         match Rega.lowerFn I h ext mf with
         | .ok c => .ok (f.name, h, I.postPair c, ext, mf.sig, false)
-        | .error e => .error s!"{f.name}: {e}"
+        | .error e => .error (f.name ++ ": " ++ e)) items
   collectTasks tasks
 
 /-- Evaluated sub-run of non-excluded functions within a subsystem for `seg_cert!`. -/
@@ -121,88 +215,97 @@ structure EvalSegRun where
   autoFlats? : Option (List TFlatFn) := none
   deriving Inhabited
 
-private def computeChunkExts (pruneExt : Bool) (initAcc : List (SigEntry × Nat))
-    (fnMeta : List (SigEntry × Nat × List SigEntry)) :
-    List EvalChunkData → Array (List (SigEntry × Nat)) :=
-  let rec go (acc : List (SigEntry × Nat)) (rem : List (SigEntry × Nat × List SigEntry))
-      (out : Array (List (SigEntry × Nat))) :
-      List EvalChunkData → Array (List (SigEntry × Nat))
-    | [] => out
-    | ch :: chs =>
-      let grp := rem.take ch.fnCount
-      let rest := rem.drop ch.fnCount
-      let chunkExt :=
-        if pruneExt then
-          pruneExtCallees (grp.foldr (fun x cs => x.2.2 ++ cs) []) acc
-        else acc
-      let sigs := grp.map fun x => (x.1, x.2.1)
-      go (sigs.reverse ++ acc) rest (out.push chunkExt) chs
-  go initAcc fnMeta #[]
+private def computeChunkExtsGo (pruneExt : Bool) (acc : List (SigEntry × Nat))
+    (rem : List (SigEntry × Nat × List SigEntry))
+    (out : Array (List (SigEntry × Nat))) :
+    List EvalChunkData → Array (List (SigEntry × Nat))
+  | [] => out
+  | ch :: chs =>
+    let grp := rem.take ch.fnCount
+    let rest := rem.drop ch.fnCount
+    let chunkExt :=
+      if pruneExt then
+        pruneExtCallees (grp.foldr (fun x cs => x.2.2 ++ cs) []) acc
+      else acc
+    let sigs := mapList (fun x => (x.1, x.2.1)) grp
+    computeChunkExtsGo pruneExt (sigs.reverse ++ acc) rest (out.push chunkExt) chs
 
-private def splitSegRuns (I : Isa) (raBytes : Nat)
-    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
-    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool)
-    (excludeNames : List Sym)
-    (lowered : List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool))
-    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
-    Except String (List EvalSegRun) :=
-  let rec go (idx : Nat) (acc : List (SigEntry × Nat))
-      (curStart : Nat) (curAcc : List (SigEntry × Nat))
-      (curRev : List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry))
-      (curMetaRev : List (SigEntry × Nat × List SigEntry))
-      (outRev : List EvalSegRun) :
-      List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool) →
-      Except String (List EvalSegRun)
-    | [] => do
+private def computeChunkExts (pruneExt : Bool) (initAcc : List (SigEntry × Nat))
+    (fnMeta : List (SigEntry × Nat × List SigEntry)) (chs : List EvalChunkData) :
+    Array (List (SigEntry × Nat)) :=
+  computeChunkExtsGo pruneExt initAcc fnMeta #[] chs
+
+@[nospecialize] private def splitSegRunsGo (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
+    (idx : Nat) (acc : List (SigEntry × Nat))
+    (curStart : Nat) (curAcc : List (SigEntry × Nat))
+    (curRev : List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry))
+    (curMetaRev : List (SigEntry × Nat × List SigEntry))
+    (outRev : List EvalSegRun) :
+    List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool) →
+    Except String (List EvalSegRun)
+  | [] => do
+    let outRev' ←
+      if curRev.isEmpty && !outRev.isEmpty then pure outRev
+      else
+        let md ← evalLinkedChunksCore I raBytes curAcc exits nX chunkSize maxBound maxDirs
+          pruneExt curRev.reverse
+        let chunkExts := computeChunkExts pruneExt curAcc curMetaRev.reverse md.chunks
+        let run : EvalSegRun := {
+          startIdx := curStart, fnCount := curRev.length,
+          isLastFull := curStart == 0 && excludeNames.isEmpty,
+          data := md, chunkExts
+        }
+        pure (run :: outRev)
+    pure outRev'.reverse
+  | (nm, h, c, ext, sig, excluded) :: rest => do
+    let b ← evalOneFnBoundCheck I raBytes exits nX maxBound acc nm h ext
+    let acc' := (sig, b) :: acc
+    if excluded then
       let outRev' ←
-        if curRev.isEmpty && !outRev.isEmpty then pure outRev
+        if curRev.isEmpty then pure outRev
         else
           let md ← evalLinkedChunksCore I raBytes curAcc exits nX chunkSize maxBound maxDirs
             pruneExt curRev.reverse
           let chunkExts := computeChunkExts pruneExt curAcc curMetaRev.reverse md.chunks
-          let run : EvalSegRun := {
-            startIdx := curStart, fnCount := curRev.length,
-            isLastFull := curStart == 0 && excludeNames.isEmpty,
-            data := md, chunkExts
-          }
-          pure (run :: outRev)
-      pure outRev'.reverse
-    | (nm, h, c, ext, sig, excluded) :: rest => do
-      let b ← evalOneFnBoundCheck I raBytes exits nX maxBound acc nm h ext
-      let acc' := (sig, b) :: acc
-      if excluded then
-        let outRev' ←
-          if curRev.isEmpty then pure outRev
-          else
-            let md ← evalLinkedChunksCore I raBytes curAcc exits nX chunkSize maxBound maxDirs
-              pruneExt curRev.reverse
-            let chunkExts := computeChunkExts pruneExt curAcc curMetaRev.reverse md.chunks
-            pure ({ startIdx := curStart, fnCount := curRev.length, isLastFull := false,
-                    data := md, chunkExts } :: outRev)
-        go (idx + 1) acc' (idx + 1) acc' [] [] outRev' rest
-      else
-        let curStart' := if curRev.isEmpty then idx else curStart
-        let curAcc' := if curRev.isEmpty then acc else curAcc
-        go (idx + 1) acc' curStart' curAcc' ((nm, h, c, ext, sig) :: curRev)
-          ((sig, b, ext.callees) :: curMetaRev) outRev rest
-  go 0 ext0 0 ext0 [] [] [] lowered
+          pure ({ startIdx := curStart, fnCount := curRev.length, isLastFull := false,
+                  data := md, chunkExts } :: outRev)
+      splitSegRunsGo I raBytes exits nX chunkSize maxBound maxDirs pruneExt excludeNames
+        (idx + 1) acc' (idx + 1) acc' [] [] outRev' rest
+    else
+      let curStart' := if curRev.isEmpty then idx else curStart
+      let curAcc' := if curRev.isEmpty then acc else curAcc
+      splitSegRunsGo I raBytes exits nX chunkSize maxBound maxDirs pruneExt excludeNames
+        (idx + 1) acc' curStart' curAcc' ((nm, h, c, ext, sig) :: curRev)
+        ((sig, b, ext.callees) :: curMetaRev) outRev rest
+
+@[nospecialize] private def splitSegRuns (I : Isa) (raBytes : Nat)
+    (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+    (lowered : List (Sym × I.Hints × List I.Directive × Rega.Ext × SigEntry × Bool))
+    [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
+    Except String (List EvalSegRun) :=
+  splitSegRunsGo I raBytes exits nX chunkSize maxBound maxDirs pruneExt excludeNames
+    0 ext0 0 ext0 [] [] [] lowered
 
 /-- Evaluate a subsystem's `TFlatFn` list with precomputed oracle `hints` and `ext0`, optionally
 splitting around excluded heavy function names while threading their stack bounds accurately. -/
-def evalSegCertRuns (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def evalSegCertRuns (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool)
     (excludeNames : List Sym) (fs : List TFlatFn) (hs : List I.Hints)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     Except String (List EvalSegRun) := do
   if fs.length != hs.length then
-    throw s!"seg_cert!: fn/hints length mismatch ({fs.length} fns vs {hs.length} hints)"
-  let paired := (fs.zip hs).map fun (f, h) => (f, .ok h, excludeNames.contains f.name)
+    throw ("seg_cert!: fn/hints length mismatch (" ++ toString fs.length ++ " fns vs " ++
+      toString hs.length ++ " hints)")
+  let paired := mapList (fun (f, h) => (f, .ok h, excludeNames.contains f.name)) (fs.zip hs)
   let lowered ← evalLoweredFlatAux I lt paired
   splitSegRuns I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt excludeNames lowered
 
 /-- Curried oracle-hint evaluator for `seg_cert!` over decoded `List TFlatFn`. -/
-def makeSegCertEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeSegCertEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hs : List I.Hints)
@@ -214,22 +317,20 @@ def makeSegCertEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
 
 /-- Curried live-hint evaluator (`hints := live`) for `seg_cert!` / `linked_seg_cert!` over
 decoded `List TFlatFn`, attaching the synthesized `hintsLit?` for optional staged emission. -/
-private def makeSegCertLiveEvaluatorCore (emitCross : Bool) (I : Isa) (lt : LegalTarget)
-    (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
-    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+@[nospecialize] private def makeSegCertLiveEvaluatorCore (emitCross : Bool) (I : Isa)
+    (lt : LegalTarget) (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym)
+    (nX : Nat) (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun fs => do
   let lowered ← evalLoweredFlatAux I lt
-    (fs.map fun f => (f, .error hintsOf, excludeNames.contains f.name)) emitCross
+    (mapList (fun f => (f, .error hintsOf, excludeNames.contains f.name)) fs) emitCross
   let runs ← splitSegRuns I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
     excludeNames lowered
-  let hintsLit := Lean.toExpr (lowered.map (·.2.1))
-  pure <| match runs with
-    | [] => []
-    | r :: rs => { r with hintsLit? := some hintsLit } :: rs
+  let hintsLit := Lean.toExpr (mapList (·.2.1) lowered)
+  pure <| List.casesOn runs [] fun r rs => { r with hintsLit? := some hintsLit } :: rs
 
-def makeSegCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeSegCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints)
@@ -238,7 +339,7 @@ def makeSegCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   makeSegCertLiveEvaluatorCore false I lt raBytes ext0 exits nX chunkSize maxBound maxDirs
     pruneExt excludeNames hintsOf
 
-def makeLinkedCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeLinkedCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints)
@@ -249,12 +350,12 @@ def makeLinkedCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
 
 /-- Reify a list of PHOAS `Fn`s into `Type 0` `TFlatFn`s for auto-materialization. -/
 def evalReifyFns (fs : List Fn) : List TFlatFn :=
-  fs.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
+  mapList (fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩) fs
 
 /-- PHOAS fallback live-hint evaluator (`hints := live`) for `seg_cert!` / `linked_seg_cert!`. -/
-private def evalSegCertPhoasLiveCore (emitCross : Bool) (I : Isa) (lt : LegalTarget)
-    (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
-    (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
+@[nospecialize] private def evalSegCertPhoasLiveCore (emitCross : Bool) (I : Isa)
+    (lt : LegalTarget) (raBytes : Nat) (ext0 : List (SigEntry × Nat)) (exits : List Sym)
+    (nX : Nat) (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints) (fs : List Fn)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun _ => do
@@ -262,19 +363,17 @@ private def evalSegCertPhoasLiveCore (emitCross : Bool) (I : Isa) (lt : LegalTar
   let wfOk := tfs.all TFlatFn.wfCheck
   let lowered ← if wfOk then
     evalLoweredFlatAux I lt
-      (tfs.map fun f => (f, .error hintsOf, excludeNames.contains f.name)) emitCross
+      (mapList (fun f => (f, .error hintsOf, excludeNames.contains f.name)) tfs) emitCross
   else
     evalLoweredPhoasAux I lt
-      (fs.map fun f => (f, .error hintsOf, excludeNames.contains f.name))
+      (mapList (fun f => (f, .error hintsOf, excludeNames.contains f.name)) fs)
   let runs ← splitSegRuns I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
     excludeNames lowered
-  let hintsLit := Lean.toExpr (lowered.map (·.2.1))
+  let hintsLit := Lean.toExpr (mapList (·.2.1) lowered)
   let autoFlats? := if wfOk then some tfs else none
-  pure <| match runs with
-    | [] => []
-    | r :: rs => { r with hintsLit? := some hintsLit, autoFlats? } :: rs
+  pure <| List.casesOn runs [] fun r rs => { r with hintsLit? := some hintsLit, autoFlats? } :: rs
 
-def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints) (fs : List Fn)
@@ -283,7 +382,7 @@ def evalSegCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   evalSegCertPhoasLiveCore false I lt raBytes ext0 exits nX chunkSize maxBound maxDirs
     pruneExt excludeNames hintsOf fs
 
-def evalLinkedCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def evalLinkedCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hintsOf : Fn → I.Hints) (fs : List Fn)
@@ -293,103 +392,103 @@ def evalLinkedCertPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     pruneExt excludeNames hintsOf fs
 
 /-- PHOAS fallback oracle-hint evaluator for `seg_cert!` / `linked_seg_cert!`. -/
-def evalSegCertPhoasHints (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def evalSegCertPhoasHints (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (excludeNames : List Sym)
     (hs : List I.Hints) (fs : List Fn)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun _ => do
   if fs.length != hs.length then
-    throw s!"seg_cert!: fn/hints length mismatch ({fs.length} fns vs {hs.length} hints)"
+    throw ("seg_cert!: fn/hints length mismatch (" ++ toString fs.length ++ " fns vs " ++
+      toString hs.length ++ " hints)")
   let tfs := evalReifyFns fs
   let wfOk := tfs.all TFlatFn.wfCheck
   let lowered ← if wfOk then
     evalLoweredFlatAux I lt
-      ((tfs.zip hs).map fun (f, h) => (f, .ok h, excludeNames.contains f.name))
+      (mapList (fun (f, h) => (f, .ok h, excludeNames.contains f.name)) (tfs.zip hs))
   else
     evalLoweredPhoasAux I lt
-      ((fs.zip hs).map fun (f, h) => (f, .ok h, excludeNames.contains f.name))
+      (mapList (fun (f, h) => (f, .ok h, excludeNames.contains f.name)) (fs.zip hs))
   let runs ← splitSegRuns I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
     excludeNames lowered
   let autoFlats? := if wfOk then some tfs else none
-  pure <| match runs with
-    | [] => []
-    | r :: rs => { r with autoFlats? } :: rs
+  pure <| List.casesOn runs [] fun r rs => { r with autoFlats? } :: rs
 
 /-- Single-function oracle-hint evaluator for `fn_cert!` over a decoded `TFlatFn`. -/
-def makeFnCertEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeFnCertEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (pruneExt : Bool) (h : I.Hints)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String EvalModuleData :=
   fun fs => do
-    let lowered ← evalLoweredFlatAux I lt (fs.map fun f => (f, .ok h, false))
-    let stripped := lowered.map fun (nm, hi, c, ext, sig, _) => (nm, hi, c, ext, sig)
+    let lowered ← evalLoweredFlatAux I lt (mapList (fun f => (f, .ok h, false)) fs)
+    let stripped := mapList (fun (nm, hi, c, ext, sig, _) => (nm, hi, c, ext, sig)) lowered
     evalLinkedChunksCore I raBytes ext0 exits nX 1 maxBound 0 pruneExt stripped
 
 /-- Single-function live-hint evaluator (`hints := live`) for unstaged `fn_cert!`. -/
-def makeFnCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeFnCertLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (pruneExt : Bool) (hintsOf : Fn → I.Hints)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String EvalModuleData := fun fs => do
-  let lowered ← evalLoweredFlatAux I lt (fs.map fun f => (f, .error hintsOf, false))
-  let stripped := lowered.map fun (nm, hi, c, ext, sig, _) => (nm, hi, c, ext, sig)
+  let lowered ← evalLoweredFlatAux I lt (mapList (fun f => (f, .error hintsOf, false)) fs)
+  let stripped := mapList (fun (nm, hi, c, ext, sig, _) => (nm, hi, c, ext, sig)) lowered
   evalLinkedChunksCore I raBytes ext0 exits nX 1 maxBound 0 pruneExt stripped
 
 /-- Single-function live-hint evaluator (`hints := live`) for staged `fn_cert!`. -/
-def makeFnCertStagedLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeFnCertStagedLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX maxBound : Nat)
     (pruneExt : Bool) (hintsOf : Fn → I.Hints)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)]
     (layoutRunner? : Option (List I.Directive → Option EvalLayoutStageData) := none) :
     List TFlatFn → Except String EvalStagedFnData := fun fs => do
-  let [f] := fs
-    | throw s!"staged fn cert: expected singleton TFlatFn list, got {fs.length}"
-  if !f.wfCheck then throw s!"{f.name}: flat wfCheck failed"
-  let mf := midStageFlat lt (earlyOptFlat f)
-  let h := hintsOf mf.toFn
-  makeStagedFnEvaluator I lt raBytes ext0 exits nX maxBound pruneExt [h] layoutRunner? [f]
+  match fs with
+  | [f] =>
+    if !f.wfCheck then throw (f.name ++ ": flat wfCheck failed")
+    let mf := midStageFlat lt (earlyOptFlat f)
+    let h := hintsOf mf.toFn
+    makeStagedFnEvaluator I lt raBytes ext0 exits nX maxBound pruneExt [h] layoutRunner? [f]
+  | _ => throw ("staged fn cert: expected singleton TFlatFn list, got " ++ toString fs.length)
+
+private def tryPeelListElemsGo :
+    Nat → Lean.Expr → Array Lean.Expr → MetaM (Option (Array Lean.Expr))
+  | 0, _, _ => pure none
+  | fuel + 1, cur, out => do
+    let w ← whnf cur
+    if w.isAppOfArity ``List.nil 1 then pure (some out)
+    else if w.isAppOfArity ``List.cons 3 then
+      let args := w.getAppArgs
+      tryPeelListElemsGo fuel args[2]! (out.push args[1]!)
+    else pure none
 
 /-- Peel a concrete `List` expression into element `Lean.Expr`s using `whnf` (returns `none`
 if the tail is not a concrete `List.cons`/`List.nil` spine). -/
-private def tryPeelListElems (listE : Lean.Expr) : MetaM (Option (Array Lean.Expr)) := do
-  let mut cur := listE
-  let mut out : Array Lean.Expr := #[]
-  while true do
-    let w ← whnf cur
-    if w.isAppOfArity ``List.nil 1 then
-      return some out
-    else if w.isAppOfArity ``List.cons 3 then
-      let args := w.getAppArgs
-      out := out.push args[1]!
-      cur := args[2]!
-    else
-      return none
-  return none
+private def tryPeelListElems (listE : Lean.Expr) : MetaM (Option (Array Lean.Expr)) :=
+  tryPeelListElemsGo 1000000 listE #[]
+
+private def mkListMemAtProofGo (u : Level) (elemTy : Lean.Expr)
+    (elems : Array Lean.Expr) (idx : Nat) : Nat → Nat → Lean.Expr
+  | 0, i =>
+    let tailE := mkExprList u elemTy (elems.extract (i + 1) elems.size).toList
+    mkApp3 (Lean.mkConst ``List.mem_cons_self [u]) elemTy elems[i]! tailE
+  | rem + 1, i =>
+    let tailE := mkExprList u elemTy (elems.extract (i + 1) elems.size).toList
+    mkApp5 (Lean.mkConst ``List.mem_cons_of_mem [u]) elemTy elems[i]! elems[idx]! tailE
+      (mkListMemAtProofGo u elemTy elems idx rem (i + 1))
 
 /-- Build a proof of `elem ∈ [a0, a1, ..., a_{n-1}]` at index `idx` in `O(idx)` without unfolding
 elements. -/
 private def mkListMemAtProof (u : Level) (elemTy : Lean.Expr)
     (elems : Array Lean.Expr) (idx : Nat) : Lean.Expr :=
-  let rec go (i : Nat) : Lean.Expr :=
-    let tailE := mkExprList u elemTy (elems.extract (i + 1) elems.size).toList
-    if h : i < idx then
-      mkApp5 (Lean.mkConst ``List.mem_cons_of_mem [u]) elemTy elems[i]! elems[idx]! tailE
-        (go (i + 1))
-    else
-      mkApp3 (Lean.mkConst ``List.mem_cons_self [u]) elemTy elems[i]! tailE
-  termination_by idx - i
-  decreasing_by omega
-  go 0
+  mkListMemAtProofGo u elemTy elems idx idx 0
 
 /-- Evaluate `inlineFnsPlan` and reify each post-inline function body to `TFlatFn`. -/
 def evalInlSegData (plan : InlPlan) (deps src : List Fn) : List TFlatFn :=
-  (inlineFnsPlan plan deps src).map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
+  mapList (fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩) (inlineFnsPlan plan deps src)
 
 /-- Curried `inline_seg!` evaluator over decoded `TFlatFn` lists. -/
 def evalInlSegFlat (plan : InlPlan) (depsFns srcFns : List TFlatFn) : List TFlatFn :=
-  evalInlSegData plan (depsFns.map TFlatFn.toFn) (srcFns.map TFlatFn.toFn)
+  evalInlSegData plan (mapList TFlatFn.toFn depsFns) (mapList TFlatFn.toFn srcFns)
 
 /-! ## 2. `inline_seg!` Command Elaborator -/
 
@@ -410,6 +509,66 @@ private def parseInlSegOptions (optKeys : TSyntaxArray `ident) (optVals : TSynta
       | `compile => some { opts with compileT? := some v }
       | _ => none) optKeys optVals
 
+private def emitInlStepsLoop (segNm : Name) (fnTy planE : Lean.Expr)
+    (srcArr fnArr : Array Lean.Expr) :
+    Nat → Nat → Lean.Expr → Array Name → Array Lean.Expr →
+    CoreM (Array Name × Array Lean.Expr)
+  | 0, _, _, stepNms, candsPfx => pure (stepNms, candsPfx)
+  | rem + 1, i, candsE, stepNms, candsPfx => do
+    let sE := srcArr[i]!
+    let fnOutE := fnArr[i]!
+    let csE := tApp "selectPlanCands" [planE, candsE, tApp "Fn.name" [sE]]
+    let rhsStep := tApp "Fn.renorm" [tApp "Fn.inline" [csE, sE]]
+    let stNm := segNm ++ `step ++ Name.mkSimple ("f" ++ toString i)
+    addKernelEqThm stNm fnTy fnOutE rhsStep .one
+    let nextCands := listCons1 fnTy fnOutE candsE
+    emitInlStepsLoop segNm fnTy planE srcArr fnArr rem (i + 1) nextCands
+      (stepNms.push stNm) (candsPfx.push nextCands)
+
+private def buildInlEqProofLoop (fnTy planE : Lean.Expr)
+    (srcArr fnArr candsPfx : Array Lean.Expr) (stepNms : Array Name) :
+    Nat → Lean.Expr → Lean.Expr → Lean.Expr → Lean.Expr
+  | 0, restProof, _, _ => restProof
+  | i + 1, restProof, restSrcE, restOutE =>
+    let sE := srcArr[i]!
+    let fnOutE := fnArr[i]!
+    let pf' := tApp "inlineFnsPlan_cons_eq"
+      [planE, candsPfx[i]!, sE, fnOutE, restSrcE, restOutE, Lean.mkConst stepNms[i]!, restProof]
+    buildInlEqProofLoop fnTy planE srcArr fnArr candsPfx stepNms i pf'
+      (listCons1 fnTy sE restSrcE) (listCons1 fnTy fnOutE restOutE)
+
+private def emitExportMemLoop (segNm fnsNm : Name) (fnTy : Lean.Expr)
+    (evalSymName : Lean.Expr → TermElabM Sym)
+    (expElems fnArr : Array Lean.Expr) (tfArr : Array TFlatFn) :
+    Nat → Nat → Array (Lean.Expr × Lean.Expr) →
+    CommandElabM (Array (Lean.Expr × Lean.Expr))
+  | 0, _, out => pure out
+  | rem + 1, j, out => do
+    let eExpr := expElems[j]!
+    let eNm ← liftTermElabM do
+      match ← decodeFlatSliceExpr (mkExprList 1 fnTy [eExpr]) with
+      | some ([tf], _, _) => pure tf.name
+      | _ => evalSymName eExpr
+    let some idx := tfArr.findIdx? (fun tf => tf.name == eNm)
+      | failCmd ("inline_seg!: exported fn '" ++ eNm ++ "' not found in segment '" ++
+          toString segNm ++ "'")
+    let eqNm := segNm ++ `exp_eq ++ Name.mkSimple ("e" ++ toString j)
+    liftCoreM <| addKernelEqThm eqNm fnTy eExpr fnArr[idx]! .one
+    let memAt := mkListMemAtProof 1 fnTy fnArr idx
+    let memPf := tAppL "InlSeg.mem_of_eq_mem" [1]
+      [fnTy, eExpr, fnArr[idx]!, Lean.mkConst fnsNm, Lean.mkConst eqNm, memAt]
+    emitExportMemLoop segNm fnsNm fnTy evalSymName expElems fnArr tfArr rem (j + 1)
+      (out.push (eExpr, memPf))
+
+private def buildExportsSubLoop (fnTy predE : Lean.Expr)
+    (expProofs : Array (Lean.Expr × Lean.Expr)) :
+    Nat → Lean.Expr → Lean.Expr → Lean.Expr
+  | 0, subPf, _ => subPf
+  | j + 1, subPf, tailE =>
+    let (eExpr, memPf) := expProofs[j]!
+    let pf' := tAppL "InlSeg.forall_mem_cons" [1] [fnTy, predE, eExpr, tailE, memPf, subPf]
+    buildExportsSubLoop fnTy predE expProofs j pf' (listCons1 fnTy eExpr tailE)
+
 /-- `inline_seg! segId srcFnsExpr [(plan := ...)] [(deps := ...)] [(exports := ...)]
 [(compile := ...)]` materializes a subsystem's plan-inlined functions as `TFlatFn` literals,
 proves per-function `rfl` step theorems (no cascading reduction), emits `segId.seg : InlSeg`,
@@ -422,20 +581,16 @@ elab_rules : command
     let segNm := ns ++ segId.getId
     let opts ← parseInlSegOptions optKeys optVals
     let tys := mkCertTypes
-    let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-    let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
-    let inlPlanTy := Lean.mkConst ``LeanQbe.T.InlPlan
+    let flatTy := tc "TFlatFn"
+    let listFlatTy := listTy0 flatTy
+    let inlPlanTy := tc "InlPlan"
     let (srcFnsE, planE, depsE, exportsE?, compile, tfs) ← liftTermElabM do
       let srcFnsE ← Term.elabTerm srcFnsT (some tys.listFnTy)
       let planE ← elabOptTerm opts.planT? inlPlanTy
-        (mkApp (Lean.mkConst ``List.nil [.zero])
-          (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) tys.symTy
-            (mkApp (Lean.mkConst ``List [.zero]) tys.symTy)))
-      let depsE ← elabOptTerm opts.depsT? tys.listFnTy
-        (mkApp (Lean.mkConst ``List.nil [1]) tys.fnTy)
-      let exportsE? ← match opts.exportsT? with
-        | some t => some <$> Term.elabTerm t (some tys.listFnTy)
-        | none => pure none
+        (listNil0 (mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) tys.symTy (listTy0 tys.symTy)))
+      let depsE ← elabOptTerm opts.depsT? tys.listFnTy (listNil1 tys.fnTy)
+      let exportsE? ← Option.casesOn opts.exportsT? (pure none) fun t =>
+        some <$> Term.elabTerm t (some tys.listFnTy)
       let compile ← evalBoolOpt opts.compileT? false
       Term.synthesizeSyntheticMVarsNoPostponing
       let srcFnsE ← instantiateMVars srcFnsE
@@ -449,7 +604,7 @@ elab_rules : command
         | some (srcFlats, _, _), some (depsFlats, _, _) =>
           pure (evalInlSegFlat planVal depsFlats srcFlats)
         | _, _ =>
-          let callE := mkApp3 (Lean.mkConst ``LeanQbe.T.evalInlSegData) planE depsE srcFnsE
+          let callE := tApp "evalInlSegData" [planE, depsE, srcFnsE]
           unsafe evalExpr (List TFlatFn) listFlatTy callE
       return (srcFnsE, planE, depsE, exportsE?, compile, tfs)
     let (flatConsts, fnConsts) ← liftCoreM <| emitMatFnDefs segNm tfs compile
@@ -460,93 +615,47 @@ elab_rules : command
     liftCoreM do
       addCertDef flatFnsNm listFlatTy (mkListLit .zero flatTy flatConsts) compile
       addCertDef fnsNm tys.listFnTy (mkListLit .one tys.fnTy fnConsts) compile
-      let mapFlatE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-        flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst flatFnsNm)
-      addKernelEqThm fnsFlatEqNm tys.listFnTy (Lean.mkConst fnsNm) mapFlatE .one
-    let rhsFull := mkApp3 (Lean.mkConst ``LeanQbe.T.inlineFnsPlan) planE depsE srcFnsE
+      addKernelEqThm fnsFlatEqNm tys.listFnTy (Lean.mkConst fnsNm)
+        (mapFlatToFnE flatTy tys.fnTy (Lean.mkConst flatFnsNm)) .one
+    let rhsFull := tApp "inlineFnsPlan" [planE, depsE, srcFnsE]
     let srcElems? ← liftTermElabM <| tryPeelListElems srcFnsE
     match srcElems? with
     | some srcArr =>
       if srcArr.size != fnConsts.length then
-        throwError "inline_seg!: peeled srcFns length {srcArr.size} != output {fnConsts.length}"
+        failCmd ("inline_seg!: peeled srcFns length " ++ toString srcArr.size ++ " != output " ++
+          toString fnConsts.length)
       let fnArr := fnConsts.toArray
-      let mut stepNms : Array Name := #[]
-      let mut candsE := depsE
-      for i in [:srcArr.size] do
-        let sE := srcArr[i]!
-        let fnOutE := fnArr[i]!
-        let csE := mkApp3 (Lean.mkConst ``LeanQbe.T.selectPlanCands) planE candsE
-          (mkApp (Lean.mkConst ``LeanQbe.T.Fn.name) sE)
-        let rhsStep := mkApp (Lean.mkConst ``LeanQbe.T.Fn.renorm)
-          (mkApp2 (Lean.mkConst ``LeanQbe.T.Fn.inline) csE sE)
-        let stNm := segNm ++ `step ++ Name.mkSimple s!"f{i}"
-        liftCoreM <| addKernelEqThm stNm tys.fnTy fnOutE rhsStep .one
-        stepNms := stepNms.push stNm
-        candsE := mkApp3 (Lean.mkConst ``List.cons [1]) tys.fnTy fnOutE candsE
-      let mut candsPrefix : Array Lean.Expr := #[depsE]
-      for i in [:srcArr.size] do
-        candsPrefix := candsPrefix.push
-          (mkApp3 (Lean.mkConst ``List.cons [1]) tys.fnTy fnArr[i]! candsPrefix[i]!)
-      let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) tys.fnTy
-      let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) tys.listFnTy nilFnE
-      let mut restSrcE := nilFnE
-      let mut restOutE := nilFnE
-      for revIdx in [:srcArr.size] do
-        let i := srcArr.size - 1 - revIdx
-        let sE := srcArr[i]!
-        let fnOutE := fnArr[i]!
-        restProof := mkAppN (Lean.mkConst ``LeanQbe.T.inlineFnsPlan_cons_eq)
-          #[planE, candsPrefix[i]!, sE, fnOutE, restSrcE, restOutE,
-            Lean.mkConst stepNms[i]!, restProof]
-        restSrcE := mkApp3 (Lean.mkConst ``List.cons [1]) tys.fnTy sE restSrcE
-        restOutE := mkApp3 (Lean.mkConst ``List.cons [1]) tys.fnTy fnOutE restOutE
-      let inlEqTy := mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy (Lean.mkConst fnsNm) rhsFull
-      liftCoreM <| addCertThm inlEqNm inlEqTy restProof
+      let (stepNms, candsPfx) ← liftCoreM <|
+        emitInlStepsLoop segNm tys.fnTy planE srcArr fnArr srcArr.size 0 depsE #[] #[depsE]
+      let nilFnE := listNil1 tys.fnTy
+      let initPf := mkApp2 (Lean.mkConst ``Eq.refl [2]) tys.listFnTy nilFnE
+      let restProof := buildInlEqProofLoop tys.fnTy planE srcArr fnArr candsPfx stepNms
+        srcArr.size initPf nilFnE nilFnE
+      liftCoreM <| addCertThm inlEqNm (eqTy2 tys.listFnTy (Lean.mkConst fnsNm) rhsFull) restProof
     | none =>
       liftCoreM <| addKernelEqThm inlEqNm tys.listFnTy (Lean.mkConst fnsNm) rhsFull .one
     let segDefNm := segNm ++ `seg
-    let segVal := mkAppN (Lean.mkConst ``LeanQbe.T.InlSeg.mk)
-      #[srcFnsE, planE, depsE, Lean.mkConst flatFnsNm, Lean.mkConst fnsNm,
+    let segVal := tApp "InlSeg.mk"
+      [srcFnsE, planE, depsE, Lean.mkConst flatFnsNm, Lean.mkConst fnsNm,
         Lean.mkConst fnsFlatEqNm, Lean.mkConst inlEqNm]
-    liftCoreM <| addCertDef segDefNm (Lean.mkConst ``LeanQbe.T.InlSeg) segVal compile
+    liftCoreM <| addCertDef segDefNm (tc "InlSeg") segVal compile
     if let some expE := exportsE? then
       let some expElems ← liftTermElabM (tryPeelListElems expE)
-        | throwError "inline_seg!: exports must be a concrete list of exported Fn constants"
-      let fnArr := fnConsts.toArray
-      let tfArr := tfs.toArray
-      let mut expProofs : Array (Lean.Expr × Lean.Expr) := #[]
-      for j in [:expElems.size] do
-        let eExpr := expElems[j]!
-        let eNm ← liftTermElabM do
-          match ← decodeFlatSliceExpr (mkExprList 1 tys.fnTy [eExpr]) with
-          | some ([tf], _, _) => pure tf.name
-          | _ =>
-            let nmE := mkApp (Lean.mkConst ``LeanQbe.T.Fn.name) eExpr
+        | failCmd "inline_seg!: exports must be a concrete list of exported Fn constants"
+      let evalSymName (eExpr : Lean.Expr) : TermElabM Sym := do
+            let nmE := tApp "Fn.name" [eExpr]
             unsafe evalExpr Sym tys.symTy nmE
-        let some idx := tfArr.findIdx? (fun tf => tf.name == eNm)
-          | throwError "inline_seg!: exported fn '{eNm}' not found in segment '{segNm}'"
-        let eqNm := segNm ++ `exp_eq ++ Name.mkSimple s!"e{j}"
-        liftCoreM <| addKernelEqThm eqNm tys.fnTy eExpr fnArr[idx]! .one
-        let memAt := mkListMemAtProof 1 tys.fnTy fnArr idx
-        let memPf := mkAppN (Lean.mkConst ``LeanQbe.T.InlSeg.mem_of_eq_mem [1])
-          #[tys.fnTy, eExpr, fnArr[idx]!, Lean.mkConst fnsNm, Lean.mkConst eqNm, memAt]
-        expProofs := expProofs.push (eExpr, memPf)
-      let (predE, subTy) ← liftTermElabM do
-        let predE ← withLocalDeclD `e tys.fnTy fun e => do
-          mkLambdaFVars #[e] (← mkAppM ``Membership.mem #[Lean.mkConst fnsNm, e])
-        let subTy ← withLocalDeclD `e tys.fnTy fun e => do
-          let hIn ← mkAppM ``Membership.mem #[expE, e]
-          let hOut ← mkAppM ``Membership.mem #[Lean.mkConst fnsNm, e]
-          mkForallFVars #[e] (Lean.mkForall `_ .default hIn hOut)
-        return (← instantiateMVars predE, ← instantiateMVars subTy)
-      let mut subPf := mkApp2 (Lean.mkConst ``LeanQbe.T.InlSeg.forall_mem_nil [1]) tys.fnTy predE
-      let mut tailE := mkApp (Lean.mkConst ``List.nil [1]) tys.fnTy
-      for revIdx in [:expProofs.size] do
-        let j := expProofs.size - 1 - revIdx
-        let (eExpr, memPf) := expProofs[j]!
-        subPf := mkAppN (Lean.mkConst ``LeanQbe.T.InlSeg.forall_mem_cons [1])
-          #[tys.fnTy, predE, eExpr, tailE, memPf, subPf]
-        tailE := mkApp3 (Lean.mkConst ``List.cons [1]) tys.fnTy eExpr tailE
+      let expProofs ← emitExportMemLoop segNm fnsNm tys.fnTy evalSymName expElems
+        fnConsts.toArray tfs.toArray expElems.size 0 #[]
+      let predE := Lean.mkLambda `e .default tys.fnTy
+        (mkMemFnE tys.fnTy tys.listFnTy (Lean.mkConst fnsNm) (.bvar 0))
+      let subTy := Lean.mkForall `e .default tys.fnTy
+        (Lean.mkForall `_ .default
+          (mkMemFnE tys.fnTy tys.listFnTy expE (.bvar 0))
+          (mkMemFnE tys.fnTy tys.listFnTy (Lean.mkConst fnsNm) (.bvar 1)))
+      let initSub := tAppL "InlSeg.forall_mem_nil" [1] [tys.fnTy, predE]
+      let subPf := buildExportsSubLoop tys.fnTy predE expProofs expProofs.size initSub
+        (listNil1 tys.fnTy)
       liftCoreM <| addCertThm (segNm ++ `exports_sub) subTy subPf
 
 /-! ## 3. `seg_cert!`, `linked_seg_cert!`, & `fn_cert!` Command Elaborators -/
@@ -604,24 +713,40 @@ private def stagedAutoThreshold : Nat := 120
 
 private def stagedAutoCarryOpThreshold : Nat := 16
 
-private def isCarryMulOp {as rs : List Ty} : OpCode as rs → Bool
-  | .umulw _ | .smulw _ | .addc _ | .subb _ => true
-  | _ => false
+private def isCarryMulOp {as rs : List Ty} (op : OpCode as rs) : Bool :=
+  let f0 : Bool := false
+  let f1 {α : Type} : α → Bool := fun _ => false
+  let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+  let f3 {α β γ : Type} : α → β → γ → Bool := fun _ _ _ => false
+  let f4p {α β γ : Type} {P : α → β → γ → Prop} : (a : α) → (b : β) → (c : γ) → P a b c → Bool :=
+    fun _ _ _ _ => false
+  let f3p {α β : Type} {P : α → β → Prop} : (a : α) → (b : β) → P a b → Bool :=
+    fun _ _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) op
+    f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+    f4p f1 f3p f2 f2 f2 f1 (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
+    f1 f1 f1 f1 f1 f1 f1 f1 f2 f2 f3p f2 f1 f2 f2 f0 f0 f0 f2 f1 f2 f3 f3 f2 f2
+    f1 f1 f1 f1 f1 f1 f1 f1 f4p f2 f2 f2 f2 f2 f2 f1 f1
 
 mutual
-private def tflatCarryMulOps {rs : List Ty} : TFlat rs → Nat
-  | .let_ op k => (if isCarryMulOp op.code then 1 else 0) + tflatCarryMulOps k
-  | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
-    tflatCarryMulOps k
-  | .stackalloc _ _ _ body k => tflatCarryMulOps body + tflatCarryMulOps k
-  | .jnz _ t e => tflatCarryMulOps t + tflatCarryMulOps e
-  | .group bodies k => tblocksCarryMulOps bodies + tflatCarryMulOps k
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+private def tflatCarryMulOps {rs : List Ty} (tf : TFlat rs) : Nat :=
+  TFlat.casesOn (motive_1 := fun _ => Nat) tf
+    (fun op k => (if isCarryMulOp op.code then 1 else 0) + tflatCarryMulOps k)
+    (fun _ k => tflatCarryMulOps k) (fun _ k => tflatCarryMulOps k)
+    (fun _ _ k => tflatCarryMulOps k) (fun _ _ k => tflatCarryMulOps k)
+    (fun _ _ _ _ k _ => tflatCarryMulOps k) (fun _ _ _ _ _ k => tflatCarryMulOps k)
+    (fun _ _ _ _ k => tflatCarryMulOps k)
+    (fun _ _ _ body k => tflatCarryMulOps body + tflatCarryMulOps k)
+    (fun _ t e => tflatCarryMulOps t + tflatCarryMulOps e)
+    (fun _ _ => 0) (fun _ => 0) (fun _ _ _ => 0) 0
+    (fun bodies k => tblocksCarryMulOps bodies + tflatCarryMulOps k)
+termination_by structural tf
 
-private def tblocksCarryMulOps {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
-  | _, .nil => 0
-  | _, .cons b bs => tflatCarryMulOps b + tblocksCarryMulOps bs
+private def tblocksCarryMulOps {rs : List Ty} {sig : List (List Ty)}
+    (bs : TBlocks rs sig) : Nat :=
+  TBlocks.casesOn (motive_2 := fun _ _ => Nat) bs 0 fun b rest =>
+    tflatCarryMulOps b + tblocksCarryMulOps rest
+termination_by structural bs
 end
 
 private def needsAutoStaged (f : TFlatFn) : Bool :=
@@ -638,14 +763,13 @@ private structure StagedRunCtx where
 private def makeElabStagedRunner (b : CertBaseEnv) (hintsE : Lean.Expr) :
     TermElabM (Nat → List (SigEntry × Nat) → TFlatFn → Except String EvalStagedPassData) := do
   let tys := mkCertTypes
-  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-  let outTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String)
-    (Lean.mkConst ``LeanQbe.T.EvalStagedPassData)
+  let flatTy := tc "TFlatFn"
+  let outTy := excStrTy (tc "EvalStagedPassData")
   let runnerTy := Lean.mkForall `_ .default tys.natTy
     (Lean.mkForall `_ .default tys.listExtTy (Lean.mkForall `_ .default flatTy outTy))
   let layoutRunnerE ← mkLayoutRunnerExpr b
-  let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.makeStagedPassRunner)
-    #[b.isaE, b.ltE, b.raE, b.exitsE, b.nXE, b.maxBE, hintsE,
+  let callE ← instantiateMVars (tApp "makeStagedPassRunner"
+    [b.isaE, b.ltE, b.raE, b.exitsE, b.nXE, b.maxBE, hintsE,
       b.toExprHintsInst, b.toExprDirInst, layoutRunnerE])
   unsafe evalExpr
     (Nat → List (SigEntry × Nat) → TFlatFn → Except String EvalStagedPassData) runnerTy callE
@@ -653,40 +777,41 @@ private def makeElabStagedRunner (b : CertBaseEnv) (hintsE : Lean.Expr) :
 private def runStagedFnEval (cmd : String) (b : CertBaseEnv) (pruneExt : Bool)
     (hintsE : Lean.Expr) (flatFns : List TFlatFn) (isLive : Bool := false) :
     TermElabM EvalStagedFnData := do
-  let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.TFlatFn)
+  let listFlatTy := listTy0 (tc "TFlatFn")
   let pruneExtE := Lean.mkConst (if pruneExt then ``Bool.true else ``Bool.false)
-  let outTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String)
-    (Lean.mkConst ``LeanQbe.T.EvalStagedFnData)
-  let runnerTy := Lean.mkForall `_ .default listFlatTy outTy
-  let evalFn := if isLive then ``LeanQbe.T.makeFnCertStagedLiveEvaluator
-    else ``LeanQbe.T.makeStagedFnEvaluator
+  let runnerTy := Lean.mkForall `_ .default listFlatTy (excStrTy (tc "EvalStagedFnData"))
+  let evalNm := if isLive then "makeFnCertStagedLiveEvaluator" else "makeStagedFnEvaluator"
   let layoutRunnerE ← mkLayoutRunnerExpr b
-  let callE ← instantiateMVars (mkAppN (Lean.mkConst evalFn)
-    #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, b.maxBE, pruneExtE, hintsE,
+  let callE ← instantiateMVars (tApp evalNm
+    [b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, b.maxBE, pruneExtE, hintsE,
       b.toExprHintsInst, b.toExprDirInst, layoutRunnerE])
   let runner ← unsafe evalExpr (List TFlatFn → Except String EvalStagedFnData) runnerTy callE
   match runner flatFns with
-  | .error e => throwError "{cmd}: {e}"
+  | .error e => failTerm (cmd ++ ": " ++ e)
   | .ok sd => return sd
 
-private def chunkNeedsAutoStaged (szThresh : Nat) (flatFns : Array TFlatFn) (runStartIdx : Nat)
-    (ch : EvalChunkData) : Bool := Id.run do
-  let mut szSum : Nat := 0
-  let mut carrySum : Nat := 0
-  for j in [:ch.fnCount] do
-    let idx := runStartIdx + ch.startIdx + j
+private def chunkNeedsAutoStagedGo (szThresh : Nat) (flatFns : Array TFlatFn) (base : Nat) :
+    Nat → Nat → Nat → Nat → Bool
+  | 0, _, szSum, carrySum => szSum >= szThresh || carrySum >= stagedAutoCarryOpThreshold
+  | rem + 1, j, szSum, carrySum =>
+    let idx := base + j
     if h : idx < flatFns.size then
       let f := flatFns[idx]
-      szSum := szSum + tflatSize f.body
-      carrySum := carrySum + tflatCarryMulOps f.body
-  return szSum >= szThresh || carrySum >= stagedAutoCarryOpThreshold
+      let sz' := szSum + tflatSize f.body
+      let cy' := carrySum + tflatCarryMulOps f.body
+      if sz' >= szThresh || cy' >= stagedAutoCarryOpThreshold then true
+      else chunkNeedsAutoStagedGo szThresh flatFns base rem (j + 1) sz' cy'
+    else chunkNeedsAutoStagedGo szThresh flatFns base rem (j + 1) szSum carrySum
+
+private def chunkNeedsAutoStaged (szThresh : Nat) (flatFns : Array TFlatFn) (runStartIdx : Nat)
+    (ch : EvalChunkData) : Bool :=
+  chunkNeedsAutoStagedGo szThresh flatFns (runStartIdx + ch.startIdx) ch.fnCount 0 0 0
 
 private def shouldStageChunk (ctx : StagedRunCtx) (runStartIdx : Nat)
     (ch : EvalChunkData) : Bool :=
   if ch.fnCount == 0 then false
-  else match ctx.stagedOpt with
-  | some b => b
-  | none => chunkNeedsAutoStaged ctx.szThresh ctx.flatFns runStartIdx ch
+  else Option.casesOn ctx.stagedOpt
+    (chunkNeedsAutoStaged ctx.szThresh ctx.flatFns runStartIdx ch) id
 
 private def privatizeCmFlat (ac : AcycChunkNames) : CoreM AcycChunkNames := do
   let env ← getEnv
@@ -696,6 +821,31 @@ private def privatizeCmFlat (ac : AcycChunkNames) : CoreM AcycChunkNames := do
   else
     return ac
 
+private def emitAutoFlatBridgesLoop (auxRoot : Name) (fnTy : Lean.Expr)
+    (fnEs flatArr : Array Lean.Expr) : Nat → Nat → Array Name → CoreM (Array Name)
+  | 0, _, out => pure out
+  | rem + 1, i, out => do
+    let brNm := Lean.mkPrivateName (← getEnv)
+      (auxRoot ++ `autoFlat ++ `bridge ++ Name.mkSimple ("f" ++ toString i))
+    addKernelEqThm brNm fnTy fnEs[i]! (tApp "TFlatFn.toFn" [flatArr[i]!]) .one
+    emitAutoFlatBridgesLoop auxRoot fnTy fnEs flatArr rem (i + 1) (out.push brNm)
+
+private def buildConsEqLoop (fnTy listFnTy consFnE consArrowTy : Lean.Expr)
+    (fnEs flatArr : Array Lean.Expr) (bridgeNms : Array Name) :
+    Nat → Lean.Expr → Lean.Expr → Lean.Expr → Lean.Expr
+  | 0, consPf, _, _ => consPf
+  | i + 1, consPf, restLhs, restRhs =>
+    let l2 := Level.succ (.succ .zero)
+    let fnLhs := fnEs[i]!
+    let fnRhs := tApp "TFlatFn.toFn" [flatArr[i]!]
+    let hCons := mkApp6 (Lean.mkConst ``congrArg [l2, l2])
+      fnTy consArrowTy fnLhs fnRhs consFnE (Lean.mkConst bridgeNms[i]!)
+    let pf' := mkAppN (Lean.mkConst ``congr [l2, l2])
+      #[listFnTy, listFnTy, mkApp consFnE fnLhs, mkApp consFnE fnRhs,
+        restLhs, restRhs, hCons, consPf]
+    buildConsEqLoop fnTy listFnTy consFnE consArrowTy fnEs flatArr bridgeNms i pf'
+      (mkApp2 consFnE fnLhs restLhs) (mkApp2 consFnE fnRhs restRhs)
+
 /-- Auto-materialize a raw PHOAS `List Fn` expression into private `compile := false` `TFlatFn`
 definitions with isolated per-function `rfl` bridges assembled via `List.cons` congruence,
 returning `(flatFns, flatListExpr, flatFnsConstExpr, fnsFlatEqNm)`. -/
@@ -703,66 +853,124 @@ private def tryAutoMaterializePhoas (cmd : String) (auxRoot : Name)
     (fnsE : Lean.Expr) (tfs : List TFlatFn) (stagedOpt : Option Bool) :
     TermElabM (Option (List TFlatFn × Lean.Expr × Lean.Expr × Name)) := do
   let tys := mkCertTypes
-  let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-  let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
+  let flatTy := tc "TFlatFn"
+  let listFlatTy := listTy0 flatTy
   let fnEs? ← match ← resolveFnListExpr fnsE with
     | some arr => pure (some arr)
     | none => tryPeelListElems fnsE
   let some fnEs := fnEs?
     | if stagedOpt == some true then
-        throwError "{cmd}: (staged := true) requires a concrete or materialized TFlatFn/Fn list"
+        failTerm (cmd ++ ": (staged := true) requires a concrete or materialized TFlatFn/Fn list")
       return none
   if tfs.length != fnEs.size || !tfs.all TFlatFn.wfCheck then
     if stagedOpt == some true then
-      throwError "{cmd}: auto-materialized TFlatFn count/wfCheck mismatch \
-        ({tfs.length} vs {fnEs.size})"
+      failTerm (cmd ++ ": auto-materialized TFlatFn count/wfCheck mismatch (" ++
+        toString tfs.length ++ " vs " ++ toString fnEs.size ++ ")")
     return none
   let savedEnv ← getEnv
   try
     let (flatConsts, _) ← emitMatFnDefs (auxRoot ++ `autoFlat) tfs false (priv := true)
     let flatArr := flatConsts.toArray
-    let mut bridgeNms : Array Name := Array.mkEmpty fnEs.size
-    for i in [:fnEs.size] do
-      let brNm := Lean.mkPrivateName (← getEnv)
-        (auxRoot ++ `autoFlat ++ `bridge ++ Name.mkSimple s!"f{i}")
-      let rhsFn := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatArr[i]!
-      addKernelEqThm brNm tys.fnTy fnEs[i]! rhsFn .one
-      bridgeNms := bridgeNms.push brNm
+    let bridgeNms ← emitAutoFlatBridgesLoop auxRoot tys.fnTy fnEs flatArr
+      fnEs.size 0 (Array.mkEmpty fnEs.size)
     let l2 := Level.succ (.succ .zero)
     let listFnTy := tys.listFnTy
     let consFnE := mkApp (Lean.mkConst ``List.cons [.one]) tys.fnTy
     let consArrowTy := Lean.mkForall `_ .default listFnTy listFnTy
-    let nilFnE := mkApp (Lean.mkConst ``List.nil [.one]) tys.fnTy
-    let mut consPf := mkApp2 (Lean.mkConst ``Eq.refl [l2]) listFnTy nilFnE
-    let mut restLhs := nilFnE
-    let mut restRhs := nilFnE
-    for revIdx in [:fnEs.size] do
-      let i := fnEs.size - 1 - revIdx
-      let fnLhs := fnEs[i]!
-      let fnRhs := mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatArr[i]!
-      let hCons := mkAppN (Lean.mkConst ``congrArg [l2, l2])
-        #[tys.fnTy, consArrowTy, fnLhs, fnRhs, consFnE, Lean.mkConst bridgeNms[i]!]
-      consPf := mkAppN (Lean.mkConst ``congr [l2, l2])
-        #[listFnTy, listFnTy, mkApp consFnE fnLhs, mkApp consFnE fnRhs,
-          restLhs, restRhs, hCons, consPf]
-      restLhs := mkApp2 consFnE fnLhs restLhs
-      restRhs := mkApp2 consFnE fnRhs restRhs
+    let nilFnE := listNil1 tys.fnTy
+    let initPf := mkApp2 (Lean.mkConst ``Eq.refl [l2]) listFnTy nilFnE
+    let consPf := buildConsEqLoop tys.fnTy listFnTy consFnE consArrowTy fnEs flatArr bridgeNms
+      fnEs.size initPf nilFnE nilFnE
     let flatListE := mkExprList .zero flatTy flatConsts
     let env ← getEnv
     let flatFnsNm := Lean.mkPrivateName env (auxRoot ++ `flatFns)
     let fnsFlatEqNm := Lean.mkPrivateName env (auxRoot ++ `fns_flat_eq)
     let flatFnsConstE := Lean.mkConst flatFnsNm
-    let rhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-      flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatFnsConstE
-    let eqTy := mkApp3 (Lean.mkConst ``Eq [l2]) listFnTy fnsE rhsE
+    let rhsE := mapFlatToFnE flatTy tys.fnTy flatFnsConstE
     addPrivCertDef flatFnsNm listFlatTy flatListE
-    addCertThm fnsFlatEqNm eqTy consPf
+    addCertThm fnsFlatEqNm (eqTy2 listFnTy fnsE rhsE) consPf
     return some (tfs, flatListE, flatFnsConstE, fnsFlatEqNm)
   catch e =>
-    setEnv savedEnv
+    restoreCoreEnv savedEnv
     if stagedOpt == some true then
-      throwError "{cmd}: PHOAS auto-materialization failed: {e.toMessageData}"
+      throw (Exception.error (← getRef)
+        (MessageData.ofFormat (cmd ++ ": PHOAS auto-materialization failed: ") ++ e.toMessageData))
     return none
+
+private def emitChunkDefsLoop (auxNs : Name) (b : CertBaseEnv) (runFnsE : Lean.Expr)
+    (flatBaseE? : Option Lean.Expr) (privFlat : Bool) :
+    Nat → List EvalChunkData → Array AcycChunkNames → CommandElabM (Array AcycChunkNames)
+  | _, [], out => pure out
+  | ci, ch :: chs, out => do
+    let ac ← emitAcycChunkDefs auxNs ("c" ++ toString ci) b.compileCert runFnsE
+      b.listHintsTy b.listDirTy ch flatBaseE? privFlat
+    emitChunkDefsLoop auxNs b runFnsE flatBaseE? privFlat (ci + 1) chs
+      (out.push (← liftCoreM <| privatizeCmFlat ac))
+
+private def emitRunChunkThmsLoop (auxNs : Name) (b : CertBaseEnv) (runFnsE : Lean.Expr)
+    (flatCtx? : Option (Lean.Expr × Name))
+    (thmFlatCtx? : Option (Lean.Expr × Lean.Expr × Name))
+    (run : EvalSegRun) (stagedCtx? : Option StagedRunCtx)
+    (chunkNames : Array AcycChunkNames) (chunksArr : Array EvalChunkData) :
+    Nat → Nat → CommandElabM Unit
+  | 0, _ => pure ()
+  | rem + 1, i => do
+    let ac := chunkNames[i]!
+    let ch := chunksArr[i]!
+    let stageThis := Option.casesOn stagedCtx? false fun ctx =>
+      shouldStageChunk ctx run.startIdx ch
+    match stagedCtx?, stageThis with
+    | some ctx, true =>
+      let some (flatBaseE, fnsFlatEqNm) := flatCtx?
+        | failCmd "seg_cert!: staged chunk emission requires TFlatFn context"
+      let fnIdx0 := run.startIdx + ac.startIdx
+      let chunkFlatEs := ctx.flatExprs.extract fnIdx0 (fnIdx0 + ac.fnCount)
+      let chunkFlats := ctx.flatFns.extract fnIdx0 (fnIdx0 + ac.fnCount)
+      let chunkExt := run.chunkExts[i]!
+      liftCoreM <| emitStagedChunkThms (auxNs ++ Name.mkSimple ("c" ++ toString i)) b ac
+        runFnsE flatBaseE fnsFlatEqNm chunkFlatEs chunkFlats fnIdx0 chunkExt ctx.runner
+    | _, _ =>
+      liftCoreM <| emitAcycChunkThms b ac thmFlatCtx?
+    emitRunChunkThmsLoop auxNs b runFnsE flatCtx? thmFlatCtx? run stagedCtx?
+      chunkNames chunksArr rem (i + 1)
+
+private def emitTablesThmsLoop (b : CertBaseEnv) (tablesE : Lean.Expr)
+    (thmFlatCtx? : Option (Lean.Expr × Lean.Expr × Name))
+    (chunkNames : Array AcycChunkNames) : Nat → Nat → CoreM Unit
+  | 0, _ => pure ()
+  | rem + 1, i => do
+    emitAcycChunkTablesThms b tablesE chunkNames[i]! thmFlatCtx?
+    emitTablesThmsLoop b tablesE thmFlatCtx? chunkNames rem (i + 1)
+
+private def emitChunkEntriesLoop (b : CertBaseEnv) (tablesE? : Option Lean.Expr)
+    (chunkNames : Array AcycChunkNames) :
+    Nat → Nat → List Lean.Expr → CoreM (List Lean.Expr)
+  | 0, _, acc => pure acc.reverse
+  | rem + 1, i, acc => do
+    let e ← Option.casesOn tablesE?
+      (emitAcycCompiledChunk b chunkNames[i]!)
+      (fun tE => emitAcycCompiledChunkTables b tE chunkNames[i]!)
+    emitChunkEntriesLoop b tablesE? chunkNames rem (i + 1) (e :: acc)
+
+private def buildSliceMaxProofLoop (fnTy runFnsE chunkTy maxBE : Lean.Expr)
+    (consMaxPrefix : List Lean.Expr) (consMaxNm : String)
+    (chunkNames : Array AcycChunkNames) (chunkEntries : Array Lean.Expr) :
+    Nat → Bool → Lean.Expr → Lean.Expr → Lean.Expr → Lean.Expr → (Lean.Expr × Lean.Expr)
+  | 0, _, fnsEqProof, _, maxBProof, _ => (fnsEqProof, maxBProof)
+  | i + 1, isLast, fnsEqProof, restFnsE, maxBProof, restChunksE =>
+    let ac := chunkNames[i]!
+    let chunkVal := chunkEntries[i]!
+    let fnsPf' := if isLast then
+      tAppL "slice_last_eq" [1] [fnTy, runFnsE, mkNatLit ac.startIdx]
+    else tAppL "slice_cons_eq" [1]
+      [fnTy, runFnsE, restFnsE, mkNatLit ac.startIdx, mkNatLit ac.fnCount, fnsEqProof]
+    let maxPf' := tApp consMaxNm
+      (consMaxPrefix ++
+        [chunkVal, restChunksE, mkApp (Lean.mkConst ``Nat.le_refl) maxBE, maxBProof])
+    buildSliceMaxProofLoop fnTy runFnsE chunkTy maxBE consMaxPrefix consMaxNm
+      chunkNames chunkEntries i false fnsPf'
+      (listApp1 fnTy (Lean.mkConst ac.fnsNm) restFnsE) maxPf'
+      (listCons1 chunkTy chunkVal restChunksE)
 
 private def emitSegChunksFromRunCore (auxNs : Name) (b : CertBaseEnv)
     (runFnsE : Lean.Expr) (flatCtx? : Option (Lean.Expr × Name))
@@ -773,70 +981,26 @@ private def emitSegChunksFromRunCore (auxNs : Name) (b : CertBaseEnv)
   let flatBaseE? := flatCtx?.map Prod.fst
   let thmFlatCtx? := flatCtx?.map fun (flatBaseE, fnsFlatEqNm) =>
     (runFnsE, flatBaseE, fnsFlatEqNm)
-  let mut chunkNames : Array AcycChunkNames := #[]
-  let mut ci : Nat := 0
-  for ch in run.data.chunks do
-    let ac ← emitAcycChunkDefs auxNs s!"c{ci}" b.compileCert runFnsE b.listHintsTy b.listDirTy ch
-      flatBaseE? privFlat
-    chunkNames := chunkNames.push (← liftCoreM <| privatizeCmFlat ac)
-    ci := ci + 1
-  let chunksArr := run.data.chunks.toArray
-  for i in [:chunkNames.size] do
-    let ac := chunkNames[i]!
-    let ch := chunksArr[i]!
-    let stageThis := match stagedCtx? with
-      | some ctx => shouldStageChunk ctx run.startIdx ch
-      | none => false
-    match stagedCtx?, stageThis with
-    | some ctx, true =>
-      let some (flatBaseE, fnsFlatEqNm) := flatCtx?
-        | throwError "seg_cert!: staged chunk emission requires TFlatFn context"
-      let fnIdx0 := run.startIdx + ac.startIdx
-      let chunkFlatEs := ctx.flatExprs.extract fnIdx0 (fnIdx0 + ac.fnCount)
-      let chunkFlats := ctx.flatFns.extract fnIdx0 (fnIdx0 + ac.fnCount)
-      let chunkExt := run.chunkExts[i]!
-      liftCoreM <| emitStagedChunkThms (auxNs ++ Name.mkSimple s!"c{i}") b ac
-        runFnsE flatBaseE fnsFlatEqNm chunkFlatEs chunkFlats fnIdx0 chunkExt ctx.runner
-    | _, _ =>
-      liftCoreM <| emitAcycChunkThms b ac thmFlatCtx?
-  let mut chunkEntries : List Lean.Expr := []
-  for ac in chunkNames do
-    chunkEntries := chunkEntries ++ [← liftCoreM <| emitAcycCompiledChunk b ac]
-  let chunkTy := mkAppN (Lean.mkConst ``LeanQbe.T.CompiledChunk)
-    #[b.targE, b.ltE, b.exitsE, b.nXE]
+  let chunkNames ← emitChunkDefsLoop auxNs b runFnsE flatBaseE? privFlat 0 run.data.chunks #[]
+  emitRunChunkThmsLoop auxNs b runFnsE flatCtx? thmFlatCtx? run stagedCtx?
+    chunkNames run.data.chunks.toArray chunkNames.size 0
+  let chunkEntries ← liftCoreM <| emitChunkEntriesLoop b none chunkNames chunkNames.size 0 []
+  let hdr := [b.targE, b.ltE, b.exitsE, b.nXE]
+  let chunkTy := tApp "CompiledChunk" hdr
   let chunksNm := auxNs ++ `chunks
-  liftCoreM <| addCertDef chunksNm (mkApp (Lean.mkConst ``List [1]) chunkTy)
-    (mkExprList 1 chunkTy chunkEntries) b.compileCert
+  liftCoreM <| addCertDef chunksNm (listTy1 chunkTy) (mkExprList 1 chunkTy chunkEntries)
+    b.compileCert
   let fnsEqNm := auxNs ++ `fns_eq
   let maxBLeNm := auxNs ++ `maxBound_le
-  let chunksFnsE := mkAppN (Lean.mkConst ``LeanQbe.T.chunksFns)
-    #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-  let mut fnsEqProof : Lean.Expr := default
-  let mut restFnsE := mkApp (Lean.mkConst ``List.nil [1]) tys.fnTy
-  let mut maxBProof := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBound_nil)
-    #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]
-  let mut restChunksE := mkApp (Lean.mkConst ``List.nil [1]) chunkTy
-  let nChunks := chunkNames.size
-  for revIdx in [:nChunks] do
-    let i := nChunks - 1 - revIdx
-    let ac := chunkNames[i]!
-    let chunkVal := chunkEntries[i]!
-    fnsEqProof := if revIdx == 0 then
-      mkApp3 (Lean.mkConst ``LeanQbe.T.slice_last_eq [1]) tys.fnTy runFnsE (mkNatLit ac.startIdx)
-    else mkApp6 (Lean.mkConst ``LeanQbe.T.slice_cons_eq [1])
-      tys.fnTy runFnsE restFnsE (mkNatLit ac.startIdx) (mkNatLit ac.fnCount) fnsEqProof
-    maxBProof := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBound_cons)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE, chunkVal, restChunksE,
-        mkApp (Lean.mkConst ``Nat.le_refl) b.maxBE, maxBProof]
-    restFnsE := mkApp3 (Lean.mkConst ``List.append [1]) tys.fnTy (Lean.mkConst ac.fnsNm) restFnsE
-    restChunksE := mkApp3 (Lean.mkConst ``List.cons [1]) chunkTy chunkVal restChunksE
-  liftCoreM <| addCertThm fnsEqNm
-    (mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy runFnsE chunksFnsE) fnsEqProof
-  let maxBLeProp ← liftTermElabM do
-    let lhs := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBound)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-    instantiateMVars (← mkAppM ``LE.le #[lhs, b.maxBE])
-  liftCoreM <| addCertThm maxBLeNm maxBLeProp maxBProof
+  let chunksFnsE := tApp "chunksFns" (hdr ++ [Lean.mkConst chunksNm])
+  let hdrB := hdr ++ [b.maxBE]
+  let (fnsEqProof, maxBProof) := buildSliceMaxProofLoop tys.fnTy runFnsE chunkTy b.maxBE
+    hdrB "chunksMaxBound_cons" chunkNames chunkEntries.toArray chunkNames.size true default
+    (listNil1 tys.fnTy) (tApp "chunksMaxBound_nil" hdrB) (listNil1 chunkTy)
+  liftCoreM do
+    addCertThm fnsEqNm (eqTy2 tys.listFnTy runFnsE chunksFnsE) fnsEqProof
+    addCertThm maxBLeNm (natLeProp (tApp "chunksMaxBound" (hdr ++ [Lean.mkConst chunksNm])) b.maxBE)
+      maxBProof
   return (chunksNm, fnsEqNm, maxBLeNm)
 
 private def emitSegChunksFromRun (segNm auxNs : Name) (b : CertBaseEnv)
@@ -846,22 +1010,20 @@ private def emitSegChunksFromRun (segNm auxNs : Name) (b : CertBaseEnv)
   let (chunksNm, fnsEqNm, maxBLeNm) ←
     emitSegChunksFromRunCore auxNs b runFnsE flatCtx? run stagedCtx? privFlat
   liftCoreM do
-    let segTy := mkAppN (Lean.mkConst ``LeanQbe.T.SegChunks)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]
-    let segVal := mkAppN (Lean.mkConst ``LeanQbe.T.SegChunks.mk)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE,
-        runFnsE, Lean.mkConst chunksNm, Lean.mkConst fnsEqNm, Lean.mkConst maxBLeNm]
-    addCertDef segNm segTy segVal b.compileCert
+    let hdrB := [b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]
+    let segVal := tApp "SegChunks.mk"
+      (hdrB ++ [runFnsE, Lean.mkConst chunksNm, Lean.mkConst fnsEqNm, Lean.mkConst maxBLeNm])
+    addCertDef segNm (tApp "SegChunks" hdrB) segVal b.compileCert
 
 private def evalLoweredFlatTablesAux (I : Isa) (lt : LegalTarget)
     (items : List (TFlatFn × Except (Fn → I.Hints) I.Hints)) :
     Except String
       (List (Sym × I.Hints × List I.Directive × Rega.Ext × List CallTable × SigEntry)) :=
-  let tasks := items.map fun (f, hSrc) => Task.spawn fun () =>
-    if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  let tasks := mapList (fun (f, hSrc) => Task.spawn fun () =>
+    if !f.wfCheck then .error (f.name ++ ": flat wfCheck failed")
     else
       let ef := earlyOptFlat f
-      if !ef.supportsSourceTables lt then .error s!"{f.name}: unsupported source op for target"
+      if !ef.supportsSourceTables lt then .error (f.name ++ ": unsupported source op for target")
       else
         let (h, mf) := match hSrc with
           | .ok h => (h, midStageFlatWithTables lt h.crossData ef)
@@ -871,17 +1033,17 @@ private def evalLoweredFlatTablesAux (I : Isa) (lt : LegalTarget)
         let ext := TFlat.ext mf.body; let ftbls := TFlat.tables mf.body
         match Rega.lowerFlatFnTables I h ext mf ftbls with
         | .ok c => .ok (f.name, h, I.postPair c, ext, ftbls, mf.sig)
-        | .error e => .error s!"{f.name}: {e}"
+        | .error e => .error (f.name ++ ": " ++ e)) items
   collectTasks tasks
 
 private def evalLoweredPhoasTablesAux (I : Isa) (lt : LegalTarget)
     (items : List (Fn × Except (Fn → I.Hints) I.Hints)) :
     Except String
       (List (Sym × I.Hints × List I.Directive × Rega.Ext × List CallTable × SigEntry)) :=
-  let tasks := items.map fun (f, hSrc) => Task.spawn fun () =>
+  let tasks := mapList (fun (f, hSrc) => Task.spawn fun () =>
     let ef0 := f.earlyOpt
     let ef : Fn := ⟨ef0.name, ef0.as, ef0.rs, denoteFunc (reifyFunc ef0.body)⟩
-    if !ef.body.supportsSourceTables lt then .error s!"{f.name}: unsupported source op for target"
+    if !ef.body.supportsSourceTables lt then .error (f.name ++ ": unsupported source op for target")
     else
       let (h, mf) := match hSrc with
         | .ok h => (h, Fn.midFromEarlyWithTables lt h.crossData ef)
@@ -891,54 +1053,56 @@ private def evalLoweredPhoasTablesAux (I : Isa) (lt : LegalTarget)
       let ext := mf.ext; let ftbls := mf.tables
       match Rega.lowerFn I h ext mf ftbls with
       | .ok c => .ok (f.name, h, I.postPair c, ext, ftbls, mf.sig)
-      | .error e => .error s!"{f.name}: {e}"
+      | .error e => .error (f.name ++ ": " ++ e)) items
   collectTasks tasks
 
 private def wrapTablesRun (fnCount : Nat) (md : EvalModuleData) : List EvalSegRun :=
   [{ startIdx := 0, fnCount, isLastFull := true, data := md, chunkExts := #[] }]
 
-def makeLinkedTablesFlatEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeLinkedTablesFlatEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (tablesOpt : Option (List CallTable))
     (hs : List I.Hints) [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun fs => do
   if fs.length != hs.length then
-    throw s!"linked_seg_cert_tables!: fn/hints length mismatch ({fs.length} vs {hs.length})"
-  let lowered ← evalLoweredFlatTablesAux I lt ((fs.zip hs).map fun (f, h) => (f, .ok h))
+    throw ("linked_seg_cert_tables!: fn/hints length mismatch (" ++ toString fs.length ++ " vs " ++
+      toString hs.length ++ ")")
+  let lowered ← evalLoweredFlatTablesAux I lt (mapList (fun (f, h) => (f, .ok h)) (fs.zip hs))
   wrapTablesRun fs.length <$>
     evalLinkedChunksTablesCore I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
       tablesOpt lowered
 
-def makeLinkedTablesFlatLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def makeLinkedTablesFlatLiveEvaluator (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (tablesOpt : Option (List CallTable))
     (hintsOf : Fn → I.Hints) [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun fs => do
-  let lowered ← evalLoweredFlatTablesAux I lt (fs.map fun f => (f, .error hintsOf))
+  let lowered ← evalLoweredFlatTablesAux I lt (mapList (fun f => (f, .error hintsOf)) fs)
   wrapTablesRun fs.length <$>
     evalLinkedChunksTablesCore I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
       tablesOpt lowered
 
-def evalLinkedTablesPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def evalLinkedTablesPhoasLive (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (tablesOpt : Option (List CallTable))
     (hintsOf : Fn → I.Hints) (fs : List Fn)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun _ => do
-  let lowered ← evalLoweredPhoasTablesAux I lt (fs.map fun f => (f, .error hintsOf))
+  let lowered ← evalLoweredPhoasTablesAux I lt (mapList (fun f => (f, .error hintsOf)) fs)
   wrapTablesRun fs.length <$>
     evalLinkedChunksTablesCore I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
       tablesOpt lowered
 
-def evalLinkedTablesPhoasHints (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+@[nospecialize] def evalLinkedTablesPhoasHints (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (ext0 : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (chunkSize maxBound maxDirs : Nat) (pruneExt : Bool) (tablesOpt : Option (List CallTable))
     (hs : List I.Hints) (fs : List Fn)
     [Lean.ToExpr (List I.Hints)] [Lean.ToExpr (List I.Directive)] :
     List TFlatFn → Except String (List EvalSegRun) := fun _ => do
   if fs.length != hs.length then
-    throw s!"linked_seg_cert_tables!: fn/hints length mismatch ({fs.length} vs {hs.length})"
-  let lowered ← evalLoweredPhoasTablesAux I lt ((fs.zip hs).map fun (f, h) => (f, .ok h))
+    throw ("linked_seg_cert_tables!: fn/hints length mismatch (" ++ toString fs.length ++ " vs " ++
+      toString hs.length ++ ")")
+  let lowered ← evalLoweredPhoasTablesAux I lt (mapList (fun (f, h) => (f, .ok h)) (fs.zip hs))
   wrapTablesRun fs.length <$>
     evalLinkedChunksTablesCore I raBytes ext0 exits nX chunkSize maxBound maxDirs pruneExt
       tablesOpt lowered
@@ -950,92 +1114,60 @@ private def emitLinkedTablesChunks (auxNs : Name) (b : CertBaseEnv) (tablesE : L
   let flatBaseE? := flatCtx?.map Prod.fst
   let thmFlatCtx? := flatCtx?.map fun (flatBaseE, fnsFlatEqNm) =>
     (runFnsE, flatBaseE, fnsFlatEqNm)
-  let mut chunkNames : Array AcycChunkNames := #[]; let mut ci : Nat := 0
-  for ch in md.chunks do
-    let ac ← emitAcycChunkDefs auxNs s!"c{ci}" b.compileCert runFnsE b.listHintsTy b.listDirTy ch
-      flatBaseE?
-    chunkNames := chunkNames.push (← liftCoreM <| privatizeCmFlat ac)
-    ci := ci + 1
-  for ac in chunkNames do
-    liftCoreM <| emitAcycChunkTablesThms b tablesE ac thmFlatCtx?
-  let mut chunkEntries : List Lean.Expr := []
-  for ac in chunkNames do
-    chunkEntries := chunkEntries ++ [← liftCoreM <| emitAcycCompiledChunkTables b tablesE ac]
-  let chunkTy := mkAppN (Lean.mkConst ``LeanQbe.T.CompiledChunkTables)
-    #[b.targE, b.ltE, tablesE, b.exitsE, b.nXE]
+  let chunkNames ← emitChunkDefsLoop auxNs b runFnsE flatBaseE? false 0 md.chunks #[]
+  liftCoreM <| emitTablesThmsLoop b tablesE thmFlatCtx? chunkNames chunkNames.size 0
+  let chunkEntries ← liftCoreM <|
+    emitChunkEntriesLoop b (some tablesE) chunkNames chunkNames.size 0 []
+  let hdr := [b.targE, b.ltE, tablesE, b.exitsE, b.nXE]
+  let chunkTy := tApp "CompiledChunkTables" hdr
   let chunksNm := auxNs ++ `chunks
-  liftCoreM <| addCertDef chunksNm (mkApp (Lean.mkConst ``List [1]) chunkTy)
-    (mkExprList 1 chunkTy chunkEntries) b.compileCert
+  liftCoreM <| addCertDef chunksNm (listTy1 chunkTy) (mkExprList 1 chunkTy chunkEntries)
+    b.compileCert
   let fnsEqNm := auxNs ++ `fns_eq; let maxBLeNm := auxNs ++ `maxBound_le
-  let chunksFnsE := mkAppN (Lean.mkConst ``LeanQbe.T.chunksFnsTables)
-    #[b.targE, b.ltE, tablesE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-  let mut fnsEqProof : Lean.Expr := default
-  let mut restFnsE := mkApp (Lean.mkConst ``List.nil [1]) tys.fnTy
-  let mut maxBProof := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBoundTables_nil)
-    #[b.targE, b.ltE, tablesE, b.exitsE, b.nXE, b.maxBE]
-  let mut restChunksE := mkApp (Lean.mkConst ``List.nil [1]) chunkTy
-  let nChunks := chunkNames.size
-  for revIdx in [:nChunks] do
-    let i := nChunks - 1 - revIdx
-    let ac := chunkNames[i]!; let chunkVal := chunkEntries[i]!
-    fnsEqProof := if revIdx == 0 then
-      mkApp3 (Lean.mkConst ``LeanQbe.T.slice_last_eq [1]) tys.fnTy runFnsE (mkNatLit ac.startIdx)
-    else mkApp6 (Lean.mkConst ``LeanQbe.T.slice_cons_eq [1])
-      tys.fnTy runFnsE restFnsE (mkNatLit ac.startIdx) (mkNatLit ac.fnCount) fnsEqProof
-    maxBProof := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBoundTables_cons)
-      #[b.targE, b.ltE, tablesE, b.exitsE, b.nXE, b.maxBE, chunkVal, restChunksE,
-        mkApp (Lean.mkConst ``Nat.le_refl) b.maxBE, maxBProof]
-    restFnsE := mkApp3 (Lean.mkConst ``List.append [1]) tys.fnTy (Lean.mkConst ac.fnsNm) restFnsE
-    restChunksE := mkApp3 (Lean.mkConst ``List.cons [1]) chunkTy chunkVal restChunksE
-  liftCoreM <| addCertThm fnsEqNm
-    (mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy runFnsE chunksFnsE) fnsEqProof
-  let maxBLeProp ← liftTermElabM do
-    let lhs := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBoundTables)
-      #[b.targE, b.ltE, tablesE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-    instantiateMVars (← mkAppM ``LE.le #[lhs, b.maxBE])
-  liftCoreM <| addCertThm maxBLeNm maxBLeProp maxBProof
+  let chunksFnsE := tApp "chunksFnsTables" (hdr ++ [Lean.mkConst chunksNm])
+  let hdrB := hdr ++ [b.maxBE]
+  let (fnsEqProof, maxBProof) := buildSliceMaxProofLoop tys.fnTy runFnsE chunkTy b.maxBE
+    hdrB "chunksMaxBoundTables_cons" chunkNames chunkEntries.toArray chunkNames.size true default
+    (listNil1 tys.fnTy) (tApp "chunksMaxBoundTables_nil" hdrB) (listNil1 chunkTy)
+  liftCoreM do
+    addCertThm fnsEqNm (eqTy2 tys.listFnTy runFnsE chunksFnsE) fnsEqProof
+    addCertThm maxBLeNm
+      (natLeProp (tApp "chunksMaxBoundTables" (hdr ++ [Lean.mkConst chunksNm])) b.maxBE) maxBProof
   return (chunksNm, fnsEqNm, maxBLeNm)
 
 private def emitLinkedTablesCert (certNm auxRoot : Name) (b : CertBaseEnv)
     (modE fnsBaseE : Lean.Expr) (flatCtx? : Option (Lean.Expr × Name)) (md : EvalModuleData)
     (userTablesE? tCleanE? : Option Lean.Expr) : CommandElabM Unit := do
   let tys := mkCertTypes
-  let listTblTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.CallTable)
+  let listTblTy := listTy0 (tc "CallTable")
   let tables := md.tables
   let tablesLitE := Lean.toExpr tables
   let tablesDefNm := certNm ++ `tables
   liftCoreM <| addCertDef tablesDefNm listTblTy (userTablesE?.getD tablesLitE) b.compileCert
-  let tablesE := match userTablesE? with
-    | some ue => ue
-    | none => if tables.isEmpty then tablesLitE else Lean.mkConst tablesDefNm
+  let tablesE := Option.casesOn userTablesE?
+    (if tables.isEmpty then tablesLitE else Lean.mkConst tablesDefNm) id
   let (chunksNm, fnsEqNm, maxBLeNm) ←
     emitLinkedTablesChunks auxRoot b tablesE fnsBaseE flatCtx? md
   let linkCheckNm := auxRoot ++ `link_check
-  let linkLhs := mkAppN (Lean.mkConst ``LeanQbe.T.checkLinkListTables)
-    #[b.targE, b.layoutE, b.ltE, tablesE, b.exitsE, b.nXE, b.ext0E, Lean.mkConst chunksNm]
-  liftCoreM <| addKernelEqThm linkCheckNm (Lean.mkConst ``Bool) linkLhs
-    (Lean.mkConst ``Bool.true) .zero
+  liftCoreM <| addBoolEq linkCheckNm
+    (tApp "checkLinkListTables"
+      [b.targE, b.layoutE, b.ltE, tablesE, b.exitsE, b.nXE, b.ext0E, Lean.mkConst chunksNm])
   let suppAllNm := auxRoot ++ `supportsAll
   let (suppAllTy, suppAllVal) ← liftTermElabM do
     let sVal ← mkAppM ``LeanQbe.T.supportsTablesAll_of_eq #[Lean.mkConst fnsEqNm,
-      mkAppN (Lean.mkConst ``LeanQbe.T.supportsTablesAll_of_chunks)
-        #[b.targE, b.ltE, tablesE, b.exitsE, b.nXE, Lean.mkConst chunksNm]]
+      tApp "supportsTablesAll_of_chunks" [b.targE, b.ltE, tablesE, b.exitsE, b.nXE,
+        Lean.mkConst chunksNm]]
     return (← instantiateMVars (← inferType sVal), ← instantiateMVars sVal)
   liftCoreM <| addCertThm suppAllNm suppAllTy suppAllVal
-  let certTy := mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCertTables)
-    #[b.targE, b.layoutE, b.ltE, b.clE, modE, tablesE, b.ext0E, b.exitsE, b.nXE, b.maxBE]
+  let hdr := [b.targE, b.layoutE, b.ltE, b.clE, modE, tablesE, b.ext0E, b.exitsE, b.nXE, b.maxBE]
+  let tailArgs := [Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst fnsEqNm,
+    Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
   let certVal ← match tCleanE? with
-    | some htclE =>
-      pure <| mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCertTables.ofClean)
-        #[b.targE, b.layoutE, b.ltE, b.clE, modE, tablesE, b.ext0E, b.exitsE, b.nXE, b.maxBE,
-          htclE, Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst fnsEqNm,
-          Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
+    | some htclE => pure <| tApp "LinkedCertTables.ofClean" (hdr ++ htclE :: tailArgs)
     | none =>
       if tables.isEmpty && userTablesE?.isNone then
-        pure <| mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCertTables.ofNil)
-          #[b.targE, b.layoutE, b.ltE, b.clE, modE, b.ext0E, b.exitsE, b.nXE, b.maxBE,
-            Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst fnsEqNm,
-            Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
+        pure <| tApp "LinkedCertTables.ofNil"
+          ([b.targE, b.layoutE, b.ltE, b.clE, modE, b.ext0E, b.exitsE, b.nXE, b.maxBE] ++ tailArgs)
       else
         let nodupNm := auxRoot ++ `labels_nodup
         let nodupLhs ← liftTermElabM do
@@ -1045,15 +1177,71 @@ private def emitLinkedTablesCert (certNm auxRoot : Name) (b : CertBaseEnv)
           let exLabels ← mkAppM ``List.map #[b.labelE, b.exitsE]
           let prog ← mkAppM ``HAppend.hAppend #[fullCode, exLabels]
           instantiateMVars (← mkAppM ``LeanQbe.T.TargetLayout.labelsNodup #[b.layoutE, prog])
-        liftCoreM <| addKernelEqThm nodupNm (Lean.mkConst ``Bool) nodupLhs
-          (Lean.mkConst ``Bool.true) .zero
-        pure <| mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCertTables.ofLabelsNodup)
-          #[b.targE, b.layoutE, b.ltE, b.clE, modE, tablesE, b.ext0E, b.exitsE, b.nXE, b.maxBE,
-            Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst nodupNm,
-            Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]
+        liftCoreM <| addBoolEq nodupNm nodupLhs
+        pure <| tApp "LinkedCertTables.ofLabelsNodup"
+          (hdr ++ [Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst nodupNm,
+            Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm])
   liftCoreM do
-    addCertDef certNm certTy certVal b.compileCert
+    addCertDef certNm (tApp "LinkedCertTables" hdr) certVal b.compileCert
     addCertDef (certNm ++ `exportedExt) tys.listExtTy md.finalExtLit b.compileExt
+
+private def mkSegRunnerCallE (isTables isLinked hasFlat liveHints : Bool)
+    (b : CertBaseEnv) (chunkSize : Nat)
+    (pruneExtE exclE tablesOptE hintsArgE fnsE : Lean.Expr) : TermElabM Lean.Expr := do
+  let fnNm :=
+    if !isTables then
+      if hasFlat then
+        if !liveHints then "makeSegCertEvaluator"
+        else if isLinked then "makeLinkedCertLiveEvaluator" else "makeSegCertLiveEvaluator"
+      else if liveHints then
+        if isLinked then "evalLinkedCertPhoasLive" else "evalSegCertPhoasLive"
+      else "evalSegCertPhoasHints"
+    else if hasFlat then
+      if liveHints then "makeLinkedTablesFlatLiveEvaluator" else "makeLinkedTablesFlatEvaluator"
+    else if liveHints then "evalLinkedTablesPhoasLive" else "evalLinkedTablesPhoasHints"
+  let midArg := if isTables then tablesOptE else exclE
+  let baseArgs := [b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize,
+    b.maxBE, b.maxDirsE, pruneExtE, midArg, hintsArgE]
+  let args :=
+    if hasFlat then baseArgs ++ [b.toExprHintsInst, b.toExprDirInst]
+    else baseArgs ++ [fnsE, b.toExprHintsInst, b.toExprDirInst]
+  instantiateMVars (tApp fnNm args)
+
+private def emitPartRunsLoop (certNm : Name) (b : CertBaseEnv) (fnTy flatTy listFlatTy : Lean.Expr)
+    (fnsBaseE : Lean.Expr) (flatCtx? : Option (Lean.Expr × Name))
+    (stagedCtx? : Option StagedRunCtx) (privFlat : Bool) :
+    Nat → List EvalSegRun → CommandElabM Unit
+  | _, [] => pure ()
+  | pi, run :: rest => do
+    let pNm := certNm ++ Name.mkSimple ("part" ++ toString pi)
+    let pAux := pNm ++ `aux
+    let pFnsNm := pAux ++ `runFns
+    let sliceFnsE := mkSliceExpr fnTy fnsBaseE run.startIdx run.fnCount false 1
+    liftCoreM <| addCertDef pFnsNm (listTy1 fnTy) sliceFnsE b.compileCert
+    let pFlatCtx? ← match flatCtx? with
+      | some (flatFnsConstE, fnsFlatEqNm) =>
+        let env ← getEnv
+        let pFlatNm :=
+          if privFlat then Lean.mkPrivateName env (pAux ++ `runFlat) else pAux ++ `runFlat
+        let pEqNm :=
+          if privFlat then Lean.mkPrivateName env (pAux ++ `run_flat_eq)
+          else pAux ++ `run_flat_eq
+        let sliceFlatE :=
+          mkSliceExpr flatTy flatFnsConstE run.startIdx run.fnCount false .zero
+        let sliceEqPf := tAppL "map_slice_eq" [.zero, .one]
+          [flatTy, fnTy, tc "TFlatFn.toFn", fnsBaseE, flatFnsConstE, Lean.mkConst fnsFlatEqNm,
+            mkNatLit run.startIdx, mkNatLit run.fnCount]
+        let pEqTy := eqTy2 (listTy1 fnTy) (Lean.mkConst pFnsNm)
+          (mapFlatToFnE flatTy fnTy (Lean.mkConst pFlatNm))
+        liftCoreM do
+          if privFlat then addPrivCertDef pFlatNm listFlatTy sliceFlatE
+          else addCertDef pFlatNm listFlatTy sliceFlatE false
+          addCertThm pEqNm pEqTy sliceEqPf
+        pure (some (Lean.mkConst pFlatNm, pEqNm))
+      | none => pure none
+    emitSegChunksFromRun pNm pAux b (Lean.mkConst pFnsNm) pFlatCtx? run stagedCtx? privFlat
+    emitPartRunsLoop certNm b fnTy flatTy listFlatTy fnsBaseE flatCtx? stagedCtx? privFlat
+      (pi + 1) rest
 
 private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
     (targT layoutT ltT clT targetT : Term)
@@ -1066,9 +1254,9 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
     let opts ← parseSegCertOptions cmd optKeys optVals
       (allowExclude := !isLinked) (allowCompileExt := isLinked) (allowTables := isTables)
     let tys := mkCertTypes
-    let listTblTy := mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.CallTable)
-    let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-    let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
+    let listTblTy := listTy0 (tc "CallTable")
+    let flatTy := tc "TFlatFn"
+    let listFlatTy := listTy0 flatTy
     let (b, modE?, fnsBaseE, flatOut?, runs, hasExcl, stagedCtx?, privFlat,
         userTablesE?, tCleanE?) ← liftTermElabM do
       let b ← elabCertBase targT layoutT ltT clT opts.base
@@ -1080,103 +1268,47 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
           let e ← Term.elabTerm t (some tys.natTy)
           Term.synthesizeSyntheticMVarsNoPostponing
           unsafe evalExpr Nat tys.natTy (← instantiateMVars e)
-      let exclE ← elabOptTerm opts.excludeT?
-        (mkApp (Lean.mkConst ``List [.zero]) tys.symTy)
-        (mkApp (Lean.mkConst ``List.nil [.zero]) tys.symTy)
+      let listSymTy := listTy0 tys.symTy
+      let exclE ← elabOptTerm opts.excludeT? listSymTy (listNil0 tys.symTy)
       let exclNames ← unsafe evalExpr (List Sym)
-        (mkApp (Lean.mkConst ``List [.zero]) tys.symTy) (← instantiateMVars exclE)
+        listSymTy (← instantiateMVars exclE)
       let (liveHints, hintsArgE) ← match opts.hintsT? with
         | some hintsT =>
           if isLiveHintsTerm hintsT then pure (true, ← elabSpillHintsFn b.isaE)
           else pure (false, ← instantiateMVars (← Term.elabTerm hintsT (some b.listHintsTy)))
         | none =>
           if isTables then pure (true, ← elabSpillHintsFn b.isaE)
-          else throwError "{cmd}: required option `(hints := ...)` missing"
-      let userTablesE? ← match opts.tablesT? with
-        | none => pure none
-        | some t => some <$> (instantiateMVars (← Term.elabTerm t (some listTblTy)))
-      let tablesOptE := match userTablesE? with
-        | none => mkApp (Lean.mkConst ``Option.none [.zero]) listTblTy
-        | some te => mkApp2 (Lean.mkConst ``Option.some [.zero]) listTblTy te
-      let tCleanE? ← match opts.tableCleanT? with
-        | none => pure none
-        | some t =>
-          let tcTy := mkApp (Lean.mkConst ``LeanQbe.T.EmitTableClean) b.isaE
-          some <$> (instantiateMVars (← Term.elabTerm t (some tcTy)))
+          else failTerm (cmd ++ ": required option `(hints := ...)` missing")
+      let userTablesE? ← Option.casesOn opts.tablesT? (pure none) fun t =>
+        some <$> elabInstTerm t listTblTy
+      let tablesOptE := Option.casesOn userTablesE?
+        (mkApp (Lean.mkConst ``Option.none [.zero]) listTblTy)
+        (fun te => mkApp2 (Lean.mkConst ``Option.some [.zero]) listTblTy te)
+      let tCleanE? ← Option.casesOn opts.tableCleanT? (pure none) fun t =>
+        some <$> elabInstTerm t (tApp "EmitTableClean" [b.isaE])
       let (modE?, fnsE) ←
         if isLinked then
-          let modE ← instantiateMVars
-            (← Term.elabTerm targetT (some (Lean.mkConst ``LeanQbe.T.Module)))
-          pure (some modE, mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) modE)
+          let modE ← elabInstTerm targetT (tc "Module")
+          pure (some modE, tApp "Module.fns" [modE])
         else
-          let fnsE ← instantiateMVars (← Term.elabTerm targetT (some tys.listFnTy))
+          let fnsE ← elabInstTerm targetT tys.listFnTy
           pure (none, fnsE)
       Term.synthesizeSyntheticMVarsNoPostponing
       let fnsE ← instantiateMVars fnsE
       let flatDec? ← decodeFlatSliceExpr fnsE
       let pruneExtE := Lean.mkConst (if pruneExt then ``Bool.true else ``Bool.false)
-      let outTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String)
-        (mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``LeanQbe.T.EvalSegRun))
-      let runnerTy := Lean.mkForall `_ .default listFlatTy outTy
-      let (flatInfo?, callE, evalInput) ← match isTables, flatDec?, liveHints with
-        | false, some (flatFns, flatListE, pf), false =>
-          let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.makeSegCertEvaluator)
-            #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-              b.maxDirsE, pruneExtE, exclE, hintsArgE, b.toExprHintsInst, b.toExprDirInst])
-          pure (some (flatFns, flatListE, pf), callE, flatFns)
-        | false, some (flatFns, flatListE, pf), true =>
-          let fnNm := if isLinked then ``LeanQbe.T.makeLinkedCertLiveEvaluator
-            else ``LeanQbe.T.makeSegCertLiveEvaluator
-          let callE ← instantiateMVars (mkAppN (Lean.mkConst fnNm)
-            #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-              b.maxDirsE, pruneExtE, exclE, hintsArgE, b.toExprHintsInst, b.toExprDirInst])
-          pure (some (flatFns, flatListE, pf), callE, flatFns)
-        | false, none, true =>
-          let fnNm := if isLinked then ``LeanQbe.T.evalLinkedCertPhoasLive
-            else ``LeanQbe.T.evalSegCertPhoasLive
-          let callE ← instantiateMVars (mkAppN (Lean.mkConst fnNm)
-            #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-              b.maxDirsE, pruneExtE, exclE, hintsArgE, fnsE, b.toExprHintsInst, b.toExprDirInst])
-          pure (none, callE, [])
-        | false, none, false =>
-          let callE ← instantiateMVars (mkAppN (Lean.mkConst ``LeanQbe.T.evalSegCertPhoasHints)
-            #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-              b.maxDirsE, pruneExtE, exclE, hintsArgE, fnsE, b.toExprHintsInst, b.toExprDirInst])
-          pure (none, callE, [])
-        | true, some (flatFns, flatListE, pf), false =>
-          let callE ← instantiateMVars
-            (mkAppN (Lean.mkConst ``LeanQbe.T.makeLinkedTablesFlatEvaluator)
-              #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-                b.maxDirsE, pruneExtE, tablesOptE, hintsArgE, b.toExprHintsInst, b.toExprDirInst])
-          pure (some (flatFns, flatListE, pf), callE, flatFns)
-        | true, some (flatFns, flatListE, pf), true =>
-          let callE ← instantiateMVars
-            (mkAppN (Lean.mkConst ``LeanQbe.T.makeLinkedTablesFlatLiveEvaluator)
-              #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-                b.maxDirsE, pruneExtE, tablesOptE, hintsArgE, b.toExprHintsInst, b.toExprDirInst])
-          pure (some (flatFns, flatListE, pf), callE, flatFns)
-        | true, none, true =>
-          let callE ← instantiateMVars
-            (mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedTablesPhoasLive)
-              #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-                b.maxDirsE, pruneExtE, tablesOptE, hintsArgE, fnsE,
-                b.toExprHintsInst, b.toExprDirInst])
-          pure (none, callE, [])
-        | true, none, false =>
-          let callE ← instantiateMVars
-            (mkAppN (Lean.mkConst ``LeanQbe.T.evalLinkedTablesPhoasHints)
-              #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, mkNatLit chunkSize, b.maxBE,
-                b.maxDirsE, pruneExtE, tablesOptE, hintsArgE, fnsE,
-                b.toExprHintsInst, b.toExprDirInst])
-          pure (none, callE, [])
+      let runnerTy := Lean.mkForall `_ .default listFlatTy (excStrTy (listTy0 (tc "EvalSegRun")))
+      let callE ← mkSegRunnerCallE isTables isLinked flatDec?.isSome liveHints b chunkSize
+        pruneExtE exclE tablesOptE hintsArgE fnsE
+      let evalInput := Option.casesOn flatDec? [] Prod.fst
       let evalRuns ← unsafe evalExpr (List TFlatFn → Except String (List EvalSegRun))
         runnerTy callE
       let runs ← match evalRuns evalInput with
-        | .error e => throwError "{cmd}: {e}"
+        | .error e => failTerm (cmd ++ ": " ++ e)
         | .ok rs => pure rs
       let (flatResolved?, privFlat) :
           Option (List TFlatFn × Lean.Expr × Sum Lean.Expr (Lean.Expr × Name)) × Bool ←
-        match flatInfo? with
+        match flatDec? with
         | some (flatFns, flatListE, pf) =>
           pure (some (flatFns, flatListE, .inl pf), false)
         | none =>
@@ -1189,7 +1321,8 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
               | none => pure (none, false)
             | none =>
               if stagedOpt == some true then
-                throwError "{cmd}: (staged := true) requires a materialized TFlatFn/denoteFunc list"
+                failTerm (cmd ++
+                  ": (staged := true) requires a materialized TFlatFn/denoteFunc list")
               pure (none, false)
           else
             pure (none, false)
@@ -1199,18 +1332,17 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
         | some (flatFns, flatListE, pfOrEmitted) =>
           let flatArr := flatFns.toArray
           let szThresh := if isLinked then 100 else stagedAutoThreshold
-          let needsRunner := !isTables && match stagedOpt with
-            | some flag => flag
-            | none => runs.any fun r =>
-              r.data.chunks.any (chunkNeedsAutoStaged szThresh flatArr r.startIdx)
+          let needsRunner := !isTables && Option.casesOn stagedOpt
+            (runs.any fun r => r.data.chunks.any (chunkNeedsAutoStaged szThresh flatArr r.startIdx))
+            id
           let stagedCtx? : Option StagedRunCtx ←
             if needsRunner then
               let some flatExprs ← tryPeelListElems flatListE
-                | throwError "{cmd}: failed to peel decoded TFlatFn list"
+                | failTerm (cmd ++ ": failed to peel decoded TFlatFn list")
               let hintsForStagedE ←
                 if liveHints then
                   let some hLit := runs.head?.bind (·.hintsLit?)
-                    | throwError "{cmd}: internal error (missing live hints literal)"
+                    | failTerm (cmd ++ ": internal error (missing live hints literal)")
                   pure hLit
                 else
                   pure hintsArgE
@@ -1218,7 +1350,7 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
               pure (some { flatExprs, flatFns := flatArr, stagedOpt, szThresh, runner })
             else
               pure none
-          let out := match pfOrEmitted with
+          let out : Sum (Lean.Expr × Lean.Expr) (Lean.Expr × Name) := match pfOrEmitted with
             | .inl pf => .inl (flatListE, pf)
             | .inr emitted => .inr emitted
           pure (some out, stagedCtx?)
@@ -1230,12 +1362,10 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
         let flatFnsNm := auxRoot ++ `flatFns
         let fnsFlatEqNm := auxRoot ++ `fns_flat_eq
         let flatFnsConstE := Lean.mkConst flatFnsNm
-        let rhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-          flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatFnsConstE
-        let eqTy := mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy fnsBaseE rhsE
+        let rhsE := mapFlatToFnE flatTy tys.fnTy flatFnsConstE
         liftCoreM do
           addCertDef flatFnsNm listFlatTy flatListE false
-          addCertThm fnsFlatEqNm eqTy pf
+          addCertThm fnsFlatEqNm (eqTy2 tys.listFnTy fnsBaseE rhsE) pf
         pure (some (flatFnsConstE, fnsFlatEqNm))
       | some (.inr (flatFnsConstE, fnsFlatEqNm)) =>
         pure (some (flatFnsConstE, fnsFlatEqNm))
@@ -1243,71 +1373,36 @@ private def elabSegCertImpl (cmd : String) (isLinked : Bool) (certId : Ident)
     match modE? with
     | some modE =>
       let some run := runs.head?
-        | throwError "{cmd}: internal error (empty run list)"
+        | failCmd (cmd ++ ": internal error (empty run list)")
       if isTables then
         emitLinkedTablesCert certNm auxRoot b modE fnsBaseE flatCtx? run.data userTablesE? tCleanE?
       else
         let (chunksNm, fnsEqNm, maxBLeNm) ←
           emitSegChunksFromRunCore auxRoot b fnsBaseE flatCtx? run stagedCtx? privFlat
         let linkCheckNm := auxRoot ++ `link_check
-        let linkLhs := mkAppN (Lean.mkConst ``LeanQbe.T.checkLinkList)
-          #[b.targE, b.layoutE, b.ltE, b.exitsE, b.nXE, b.ext0E, Lean.mkConst chunksNm]
-        liftCoreM <| addKernelEqThm linkCheckNm (Lean.mkConst ``Bool) linkLhs
-          (Lean.mkConst ``Bool.true) .zero
+        liftCoreM <| addBoolEq linkCheckNm
+          (tApp "checkLinkList"
+            [b.targE, b.layoutE, b.ltE, b.exitsE, b.nXE, b.ext0E, Lean.mkConst chunksNm])
         let suppAllNm := auxRoot ++ `supportsAll
         let (suppAllTy, suppAllVal) ← liftTermElabM do
           let sVal ← mkAppM ``LeanQbe.T.supportsAll_of_eq #[Lean.mkConst fnsEqNm,
-            mkAppN (Lean.mkConst ``LeanQbe.T.supportsAll_of_chunks)
-              #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]]
+            tApp "supportsAll_of_chunks" [b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]]
           return (← instantiateMVars (← inferType sVal), ← instantiateMVars sVal)
+        let hdr := [b.targE, b.layoutE, b.ltE, b.clE, modE, b.ext0E, b.exitsE, b.nXE, b.maxBE]
         liftCoreM do
           addCertThm suppAllNm suppAllTy suppAllVal
-          addCertDef certNm
-            (mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCert)
-              #[b.targE, b.layoutE, b.ltE, b.clE, modE, b.ext0E, b.exitsE, b.nXE, b.maxBE])
-            (mkAppN (Lean.mkConst ``LeanQbe.T.LinkedCert.mk)
-              #[b.targE, b.layoutE, b.ltE, b.clE, modE, b.ext0E, b.exitsE, b.nXE, b.maxBE,
-                Lean.mkConst chunksNm, Lean.mkConst linkCheckNm, Lean.mkConst fnsEqNm,
-                Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm]) b.compileCert
+          addCertDef certNm (tApp "LinkedCert" hdr)
+            (tApp "LinkedCert.mk" (hdr ++ [Lean.mkConst chunksNm, Lean.mkConst linkCheckNm,
+              Lean.mkConst fnsEqNm, Lean.mkConst suppAllNm, Lean.mkConst maxBLeNm])) b.compileCert
           addCertDef (certNm ++ `exportedExt) tys.listExtTy run.data.finalExtLit b.compileExt
     | none =>
       if !hasExcl then
         let some run := runs.head?
-          | throwError "{cmd}: internal error (empty run list)"
+          | failCmd (cmd ++ ": internal error (empty run list)")
         emitSegChunksFromRun certNm auxRoot b fnsBaseE flatCtx? run stagedCtx? privFlat
       else
-        let mut pi : Nat := 0
-        for run in runs do
-          let pNm := certNm ++ Name.mkSimple s!"part{pi}"
-          let pAux := pNm ++ `aux
-          let pFnsNm := pAux ++ `runFns
-          let sliceFnsE := mkSliceExpr tys.fnTy fnsBaseE run.startIdx run.fnCount false 1
-          liftCoreM <| addCertDef pFnsNm tys.listFnTy sliceFnsE b.compileCert
-          let pFlatCtx? ← match flatCtx? with
-            | some (flatFnsConstE, fnsFlatEqNm) =>
-              let env ← getEnv
-              let pFlatNm :=
-                if privFlat then Lean.mkPrivateName env (pAux ++ `runFlat) else pAux ++ `runFlat
-              let pEqNm :=
-                if privFlat then Lean.mkPrivateName env (pAux ++ `run_flat_eq)
-                else pAux ++ `run_flat_eq
-              let sliceFlatE :=
-                mkSliceExpr flatTy flatFnsConstE run.startIdx run.fnCount false .zero
-              let sliceEqPf := mkAppN (Lean.mkConst ``LeanQbe.T.map_slice_eq [.zero, .one])
-                #[flatTy, tys.fnTy, Lean.mkConst ``LeanQbe.T.TFlatFn.toFn, fnsBaseE,
-                  flatFnsConstE, Lean.mkConst fnsFlatEqNm, mkNatLit run.startIdx,
-                  mkNatLit run.fnCount]
-              let pEqTy := mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy (Lean.mkConst pFnsNm)
-                (mkApp4 (Lean.mkConst ``List.map [.zero, .one]) flatTy tys.fnTy
-                  (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst pFlatNm))
-              liftCoreM do
-                if privFlat then addPrivCertDef pFlatNm listFlatTy sliceFlatE
-                else addCertDef pFlatNm listFlatTy sliceFlatE false
-                addCertThm pEqNm pEqTy sliceEqPf
-              pure (some (Lean.mkConst pFlatNm, pEqNm))
-            | none => pure none
-          emitSegChunksFromRun pNm pAux b (Lean.mkConst pFnsNm) pFlatCtx? run stagedCtx? privFlat
-          pi := pi + 1
+        emitPartRunsLoop certNm b tys.fnTy flatTy listFlatTy fnsBaseE flatCtx? stagedCtx? privFlat
+          0 runs
 
 /-- `seg_cert! segCertId target layout legalTarget labelClean fnsExpr (hints := ...|live)
 [(ext := ...)] [(exits := ...)] [(nX := ...)] [(maxBound := ...)] [(maxDirs := ...)]
@@ -1340,7 +1435,7 @@ private def emitStagedSegChunksPriv (segNm auxNs : Name) (b : CertBaseEnv)
     (flatFnE : Lean.Expr) (sd : EvalStagedFnData) : CommandElabM Unit :=
   withScope (fun sc => { sc with opts := Elab.async.set sc.opts false }) do
   let some ch := sd.md.chunks.head?
-    | throwError "emitStagedSegChunksPriv: empty chunk list"
+    | failCmd "emitStagedSegChunksPriv: empty chunk list"
   let tys := mkCertTypes
   let ac0 ← emitAcycChunkDefs auxNs "c0" b.compileCert runFnsE b.listHintsTy b.listDirTy ch
     (some flatBaseE)
@@ -1348,36 +1443,25 @@ private def emitStagedSegChunksPriv (segNm auxNs : Name) (b : CertBaseEnv)
   liftCoreM <| emitStagedChunkThms auxNs b ac runFnsE flatBaseE fnsFlatEqNm
     #[flatFnE] #[default] 0 [] (fun _ _ _ => pure sd.pass)
   let chunkEntry ← liftCoreM <| emitAcycCompiledChunk b ac
-  let chunkTy := mkAppN (Lean.mkConst `LeanQbe.T.CompiledChunk)
-    #[b.targE, b.ltE, b.exitsE, b.nXE]
+  let hdr := [b.targE, b.ltE, b.exitsE, b.nXE]
+  let hdrB := hdr ++ [b.maxBE]
+  let chunkTy := tApp "CompiledChunk" hdr
   let chunksNm := auxNs ++ `chunks
-  liftCoreM <| addCertDef chunksNm (mkApp (Lean.mkConst ``List [1]) chunkTy)
-    (mkExprList 1 chunkTy [chunkEntry]) b.compileCert
   let fnsEqNm := auxNs ++ `fns_eq
   let maxBLeNm := auxNs ++ `maxBound_le
-  let chunksFnsE := mkAppN (Lean.mkConst `LeanQbe.T.chunksFns)
-    #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-  let fnsEqProof := mkApp3 (Lean.mkConst `LeanQbe.T.slice_last_eq [1])
-    tys.fnTy runFnsE (mkNatLit 0)
-  let maxBProof := mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound_cons)
-    #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE, chunkEntry,
-      mkApp (Lean.mkConst ``List.nil [1]) chunkTy, mkApp (Lean.mkConst ``Nat.le_refl) b.maxBE,
-      mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound_nil)
-        #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]]
-  liftCoreM <| addCertThm fnsEqNm
-    (mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy runFnsE chunksFnsE) fnsEqProof
-  let maxBLeProp ← liftTermElabM do
-    let lhs := mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-    instantiateMVars (← mkAppM ``LE.le #[lhs, b.maxBE])
   liftCoreM do
-    addCertThm maxBLeNm maxBLeProp maxBProof
-    let segTy := mkAppN (Lean.mkConst `LeanQbe.T.SegChunks)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]
-    let segVal := mkAppN (Lean.mkConst `LeanQbe.T.SegChunks.mk)
-      #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE,
-        runFnsE, Lean.mkConst chunksNm, Lean.mkConst fnsEqNm, Lean.mkConst maxBLeNm]
-    addCertDef segNm segTy segVal b.compileCert
+    addCertDef chunksNm (listTy1 chunkTy) (mkExprList 1 chunkTy [chunkEntry]) b.compileCert
+    let chunksFnsE := tApp "chunksFns" (hdr ++ [Lean.mkConst chunksNm])
+    let fnsEqProof := tAppL "slice_last_eq" [1] [tys.fnTy, runFnsE, mkNatLit 0]
+    let maxBProof := tApp "chunksMaxBound_cons"
+      (hdrB ++ [chunkEntry, listNil1 chunkTy, mkApp (Lean.mkConst ``Nat.le_refl) b.maxBE,
+        tApp "chunksMaxBound_nil" hdrB])
+    addCertThm fnsEqNm (eqTy2 tys.listFnTy runFnsE chunksFnsE) fnsEqProof
+    addCertThm maxBLeNm (natLeProp (tApp "chunksMaxBound" (hdr ++ [Lean.mkConst chunksNm])) b.maxBE)
+      maxBProof
+    let segVal := tApp "SegChunks.mk"
+      (hdrB ++ [runFnsE, Lean.mkConst chunksNm, Lean.mkConst fnsEqNm, Lean.mkConst maxBLeNm])
+    addCertDef segNm (tApp "SegChunks" hdrB) segVal b.compileCert
 
 /-- `fn_cert! fnCertId target layout legalTarget labelClean flatFnExpr (hints := hintExpr|live)
 [(ext := ...)] [(exits := ...)] [(nX := ...)] [(maxBound := ...)] [(pruneExt := true)]
@@ -1395,54 +1479,46 @@ elab_rules : command
     let auxNs := certNm ++ `aux
     let opts ← parseSegCertOptions "fn_cert!" optKeys optVals
     let some hintT := opts.hintsT?
-      | throwError "fn_cert!: required option `(hints := ...)` missing"
+      | failCmd "fn_cert!: required option `(hints := ...)` missing"
     let tys := mkCertTypes
-    let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
-    let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
+    let flatTy := tc "TFlatFn"
+    let listFlatTy := listTy0 flatTy
     let (b, flatFnE, evalRes) ← liftTermElabM do
       let b ← elabCertBase targT layoutT ltT clT opts.base
       let pruneExt ← evalBoolOpt opts.base.pruneExtT? true
       let stagedOpt ← evalOptBoolOpt opts.stagedT?
-      let hintTy := mkApp (Lean.mkConst ``LeanQbe.T.Isa.Hints) b.isaE
+      let hintTy := tApp "Isa.Hints" [b.isaE]
       let liveHints := isLiveHintsTerm hintT
       let hintE ←
-        if liveHints then
-          elabSpillHintsFn b.isaE
-        else
-          instantiateMVars (← Term.elabTerm hintT (some hintTy))
-      let flatFnE ← instantiateMVars (← Term.elabTerm flatFnT (some flatTy))
+        if liveHints then elabSpillHintsFn b.isaE
+        else elabInstTerm hintT hintTy
+      let flatFnE ← elabInstTerm flatFnT flatTy
       Term.synthesizeSyntheticMVarsNoPostponing
-      let singleFnE := mkExprList 1 tys.fnTy
-        [mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatFnE]
+      let singleFnE := mkExprList 1 tys.fnTy [tApp "TFlatFn.toFn" [flatFnE]]
       let some (flatFns, _, _) ← decodeFlatSliceExpr singleFnE
-        | throwError "fn_cert!: flatFnExpr must decode to a concrete TFlatFn literal"
+        | failTerm "fn_cert!: flatFnExpr must decode to a concrete TFlatFn literal"
       let [f] := flatFns
-        | throwError "fn_cert!: expected singleton TFlatFn"
-      let useStaged := stagedOpt.getD (needsAutoStaged f)
+        | failTerm "fn_cert!: expected singleton TFlatFn"
+      let useStaged := match stagedOpt with | some b => b | none => needsAutoStaged f
       if useStaged then
         let hintsE := if liveHints then hintE else mkExprList .zero hintTy [hintE]
         let sd ← runStagedFnEval "fn_cert!" b pruneExt hintsE flatFns liveHints
         return (b, flatFnE, Sum.inr sd)
       let pruneExtE := Lean.mkConst (if pruneExt then ``Bool.true else ``Bool.false)
-      let outTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String)
-        (Lean.mkConst ``LeanQbe.T.EvalModuleData)
-      let runnerTy := Lean.mkForall `_ .default listFlatTy outTy
-      let evalFn := if liveHints then ``LeanQbe.T.makeFnCertLiveEvaluator
-        else ``LeanQbe.T.makeFnCertEvaluator
-      let callE ← instantiateMVars (mkAppN (Lean.mkConst evalFn)
-        #[b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, b.maxBE, pruneExtE, hintE,
+      let runnerTy := Lean.mkForall `_ .default listFlatTy (excStrTy (tc "EvalModuleData"))
+      let evalNm := if liveHints then "makeFnCertLiveEvaluator" else "makeFnCertEvaluator"
+      let callE ← instantiateMVars (tApp evalNm
+        [b.isaE, b.ltE, b.raE, b.ext0E, b.exitsE, b.nXE, b.maxBE, pruneExtE, hintE,
           b.toExprHintsInst, b.toExprDirInst])
       let runner ← unsafe evalExpr (List TFlatFn → Except String EvalModuleData) runnerTy callE
       match runner flatFns with
-      | .error e => throwError "fn_cert!: {e}"
+      | .error e => failTerm ("fn_cert!: " ++ e)
       | .ok md => return (b, flatFnE, Sum.inl md)
-    let fnSingletonE := mkExprList 1 tys.fnTy
-      [mkApp (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) flatFnE]
+    let fnSingletonE := mkExprList 1 tys.fnTy [tApp "TFlatFn.toFn" [flatFnE]]
     let flatSingletonE := mkExprList .zero flatTy [flatFnE]
     let flatFnsNm := auxNs ++ `flatFns
     let fnsFlatEqNm := auxNs ++ `fns_flat_eq
-    let rhsE := mkApp4 (Lean.mkConst ``List.map [.zero, .one])
-      flatTy tys.fnTy (Lean.mkConst ``LeanQbe.T.TFlatFn.toFn) (Lean.mkConst flatFnsNm)
+    let rhsE := mapFlatToFnE flatTy tys.fnTy (Lean.mkConst flatFnsNm)
     liftCoreM do
       addCertDef flatFnsNm listFlatTy flatSingletonE false
       addKernelEqThm fnsFlatEqNm tys.listFnTy fnSingletonE rhsE .one

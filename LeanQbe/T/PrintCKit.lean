@@ -24,8 +24,13 @@ Common pure emitter infrastructure shared by `LeanQbe.T.PrintC` and `LeanQbe.T.P
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.PrintCKit
 
@@ -47,7 +52,6 @@ structure Block where
   body : String
   /-- Target block IDs jumped to directly from this block body. -/
   outJumps : Array Nat := #[]
-  deriving Repr
 
 /-- Mutable emitter state for emitting a single C/C++ function. -/
 structure EmitState where
@@ -101,19 +105,21 @@ def allDigits (cs : List Char) : Bool :=
 
 /-- Return `true` when `s` matches an emitter-reserved local identifier. -/
 def isLocalPatternWith (reserveS : Bool) (s : String) : Bool :=
-  match s.toList with
-  | 'v' :: rest => allDigits rest
-  | 'p' :: rest => allDigits rest
-  | 's' :: rest => reserveS && allDigits rest
-  | 'L' :: '_' :: rest => allDigits rest
-  | '_' :: 's' :: 'a' :: '_' :: rest => allDigits rest
-  | 'b' :: rest =>
-    let lhs := rest.takeWhile Char.isDigit
-    let after := rest.dropWhile Char.isDigit
-    !lhs.isEmpty && match after with
-      | '_' :: 'p' :: rhs => allDigits rhs
-      | _ => false
-  | _ => false
+  List.casesOn s.toList false fun c rest =>
+    if c == 'v' || c == 'p' then allDigits rest
+    else if c == 's' then reserveS && allDigits rest
+    else if c == 'L' then
+      List.casesOn rest false fun c2 r2 => c2 == '_' && allDigits r2
+    else if c == '_' then
+      List.casesOn rest false fun c2 r2 =>
+        c2 == 's' && List.casesOn r2 false fun c3 r3 =>
+          c3 == 'a' && List.casesOn r3 false fun c4 r4 => c4 == '_' && allDigits r4
+    else if c == 'b' then
+      let lhs := rest.takeWhile Char.isDigit
+      let after := rest.dropWhile Char.isDigit
+      !lhs.isEmpty && List.casesOn after false fun c2 r2 =>
+        c2 == '_' && List.casesOn r2 false fun c3 rhs => c3 == 'p' && allDigits rhs
+    else false
 
 /-- Deterministically mangle a QBE symbol into a safe C/C++ identifier base. -/
 def baseMangleWith (keywords : List String) (reserveTqbePfx reserveS : Bool)
@@ -130,28 +136,29 @@ def baseMangleWith (keywords : List String) (reserveTqbePfx reserveS : Bool)
     else
       cleaned
 
+private def findFreshCand (used : List String) (base : String) : Nat → Nat → String
+  | 0, k => s!"{base}_{k}"
+  | fuel + 1, k =>
+    let cand := s!"{base}_{k}"
+    if used.contains cand then findFreshCand used base fuel (k + 1) else cand
+
+private def buildSymMapGo (mangle : Sym → String) (defaultPfx : String)
+    (seen : List Sym) (used : List String) (pairs : List (Sym × String)) :
+    List (Sym × String) → Except String SymMap
+  | [] =>
+    .ok fun s =>
+      Option.casesOn (pairs.find? fun p => p.1 == s) (mangle (defaultPfx ++ s)) Prod.snd
+  | (name, pfx) :: rest =>
+    if seen.contains name then .error s!"duplicate function symbol: {name}"
+    else
+      let base := mangle (pfx ++ name)
+      let cand := if used.contains base then findFreshCand used base (used.length + 1) 2 else base
+      buildSymMapGo mangle defaultPfx (name :: seen) (cand :: used) ((name, cand) :: pairs) rest
+
 /-- Build an injective `Sym → String` map from `(sym, prefix)` pairs, rejecting duplicates. -/
 def buildSymMapPrefixedWith (mangle : Sym → String) (entries : List (Sym × String))
-    (defaultPfx : String := "") : Except String SymMap := do
-  let mut seen : List Sym := []
-  let mut used : List String := []
-  let mut pairs : List (Sym × String) := []
-  for (name, pfx) in entries do
-    if seen.contains name then
-      throw s!"duplicate function symbol: {name}"
-    seen := name :: seen
-    let base := mangle (pfx ++ name)
-    let mut cand := base
-    let mut k : Nat := 2
-    while used.contains cand do
-      cand := s!"{base}_{k}"
-      k := k + 1
-    used := cand :: used
-    pairs := (name, cand) :: pairs
-  pure fun s =>
-    match pairs.find? (fun p => p.1 == s) with
-    | some (_, id) => id
-    | none => mangle (defaultPfx ++ s)
+    (defaultPfx : String := "") : Except String SymMap :=
+  buildSymMapGo mangle defaultPfx [] [] [] entries
 
 /-- Build an injective `Sym → String` map, rejecting exact duplicate symbols. -/
 def buildSymMapNamesWith (mangle : Sym → String) (syms : List Sym) : Except String SymMap :=
@@ -178,22 +185,12 @@ def escapeCString (s : String) : String :=
   ) []
 
 /-- Render `Fmt` to single-char tag `h`/`s`/`d`/`q`. -/
-def ppFmtChar : Fmt → String
-  | .h => "h"
-  | .s => "s"
-  | .d => "d"
-  | .q => "q"
+def ppFmtChar (f : Fmt) : String :=
+  Fmt.casesOn f "h" "s" "d" "q"
 
 /-- Render `FCmpOp` to its lowercase mnemonic (`eq`, `ne`, ..., `uno`). -/
-def ppFCmpName : FCmpOp → String
-  | .eq  => "eq"
-  | .ne  => "ne"
-  | .lt  => "lt"
-  | .le  => "le"
-  | .gt  => "gt"
-  | .ge  => "ge"
-  | .ord => "ord"
-  | .uno => "uno"
+def ppFCmpName (o : FCmpOp) : String :=
+  FCmpOp.casesOn o "eq" "ne" "lt" "le" "gt" "ge" "ord" "uno"
 
 /-- Render a natural number in base-16 without prefix. -/
 def natToHex (n : Nat) : String :=
@@ -213,29 +210,36 @@ def wrapDo (stmts : String) : String :=
   "  do { " ++ stmts ++ " } while (0);\n"
 
 /-- Render an `Arg SV t` operand using `ppVal`. -/
-def ppArgWith (ppVal : (t : Ty) → Val t → String) : {t : Ty} → Arg SV t → String
-  | _, .var s => s
-  | t, .imm v => ppVal t v
+def ppArgWith (ppVal : (t : Ty) → Val t → String) {t : Ty} (a : Arg SV t) : String :=
+  Arg.casesOn a id (ppVal t)
 
 /-- Flatten a `Tup (Arg SV) ts` into rendered expressions using `ppVal`. -/
-def ppArgsListWith (ppVal : (t : Ty) → Val t → String) :
-    {ts : List Ty} → Tup (Arg SV) ts → List String
-  | [], _ => []
-  | _ :: _, (a, as) => ppArgWith ppVal a :: ppArgsListWith ppVal as
+def ppArgsListWith (ppVal : (t : Ty) → Val t → String) {ts : List Ty} :
+    Tup (Arg SV) ts → List String :=
+  List.casesOn (motive := fun ts => Tup (Arg SV) ts → List String) ts
+    (fun _ => [])
+    (fun _ _ p => ppArgWith ppVal p.1 :: ppArgsListWith ppVal p.2)
+termination_by structural ts
 
 /-- Flatten a `Tup SV ts` into variable names. -/
-def ppTupVars : {ts : List Ty} → Tup SV ts → List String
-  | [], _ => []
-  | _ :: _, (v, vs) => v :: ppTupVars vs
+def ppTupVars {ts : List Ty} : Tup SV ts → List String :=
+  List.casesOn (motive := fun ts => Tup SV ts → List String) ts
+    (fun _ => [])
+    (fun _ _ p => p.1 :: ppTupVars p.2)
+termination_by structural ts
 
 /-- Register a `Ty` as used during emission. -/
 def noteTy (t : Ty) : EmitM Unit :=
   modify fun st =>
     if st.usedTys.contains t then st else { st with usedTys := st.usedTys.push t }
 
+private def noteTys : List Ty → EmitM Unit
+  | [] => pure ()
+  | t :: ts => do noteTy t; noteTys ts
+
 /-- Register a return signature list as used during emission. -/
 def noteRet (ts : List Ty) : EmitM Unit := do
-  for t in ts do noteTy t
+  noteTys ts
   modify fun st =>
     if ts.length < 2 || st.usedRets.contains ts then st
     else { st with usedRets := st.usedRets.push ts }
@@ -293,24 +297,26 @@ def collectJumpPairsWith (ppVal : (t : Ty) → Val t → String) :
   | t :: ts, (p, ps), (a, as) =>
     (t, p, ppArgWith ppVal a) :: collectJumpPairsWith ppVal ts ps as
 
+private def ppJumpArgsLoop {m : Type → Type} [Monad m]
+    (mkTmp : Nat → Ty → String → m (String × String))
+    (idx : Nat) (tmpsRev assignsRev : List String) :
+    List (Ty × String × String) → m (List String × List String)
+  | [] => pure (tmpsRev.reverse, assignsRev.reverse)
+  | (t, p, a) :: rest => do
+    let (j, decl) ← mkTmp idx t a
+    ppJumpArgsLoop mkTmp (idx + 1) (decl :: tmpsRev) (s!"    {p} = {j};" :: assignsRev) rest
+
 /-- Render simultaneous assignments to block parameters before a `goto`. -/
 def ppJumpArgsWith {m : Type → Type} [Monad m]
     (ppVal : (t : Ty) → Val t → String)
     (mkTmp : Nat → Ty → String → m (String × String))
     {ts : List Ty} (ps : Tup SV ts) (as : Tup (Arg SV) ts) : m String := do
-  let pairs := (collectJumpPairsWith ppVal ts ps as).filter fun (_, p, a) => p != a
+  let pairs := (collectJumpPairsWith ppVal ts ps as).filter fun x => x.2.1 != x.2.2
   match pairs with
   | [] => pure ""
   | [(_, p, a)] => pure s!"  {p} = {a};\n"
   | _ =>
-    let mut tmps : List String := []
-    let mut assigns : List String := []
-    let mut idx : Nat := 0
-    for (t, p, a) in pairs do
-      let (j, decl) ← mkTmp idx t a
-      tmps := tmps ++ [decl]
-      assigns := assigns ++ [s!"    {p} = {j};"]
-      idx := idx + 1
+    let (tmps, assigns) ← ppJumpArgsLoop mkTmp 0 [] [] pairs
     pure ("  do {\n" ++ String.intercalate "\n" tmps ++ "\n"
       ++ String.intercalate "\n" assigns ++ "\n  } while (0);\n")
 
@@ -364,14 +370,18 @@ def ppAssignCallWith {m : Type → Type} [Monad m]
     let stmt ← ppCallBindWith isCpp scratch ppRetTyFn bs outs callExpr
     pure (if isCpp then s!"  {stmt}\n" else wrapDo stmt)
 
+private def noteTysM {m : Type → Type} [Monad m] (noteTyFn : Ty → m Unit) : List Ty → m Unit
+  | [] => pure ()
+  | t :: ts => do noteTyFn t; noteTysM noteTyFn ts
+
 /-- Render an indirect `callTable` dispatch via a `static const` function-pointer table. -/
 def ppAssignCallTableWith {m : Type → Type} [Monad m]
     (isCpp : Bool) (noteTyFn : Ty → m Unit) (noteRetFn : List Ty → m Unit)
     (scratch : String → m String) (ppTyFn : Ty → String) (ppRetTyFn : List Ty → String)
     (tbl : CallTable) (as bs : List Ty) (outs : Tup SV bs)
     (idxExpr : String) (args : List String) (symMap : SymMap) : m String := do
-  for t in as do noteTyFn t
-  for t in bs do noteTyFn t
+  noteTysM noteTyFn as
+  noteTysM noteTyFn bs
   if bs.length >= 2 then noteRetFn bs
   let ubMacro := if isCpp then "TQBE_UB" else "TQBE_C_UB"
   if tbl.targets.isEmpty then
@@ -412,8 +422,8 @@ def ppAssignCallIndWith {m : Type → Type} [Monad m]
     (isCpp : Bool) (noteTyFn : Ty → m Unit) (noteRetFn : List Ty → m Unit)
     (scratch : String → m String) (ppTyFn : Ty → String) (ppRetTyFn : List Ty → String)
     (as bs : List Ty) (outs : Tup SV bs) (fnExpr : String) (args : List String) : m String := do
-  for t in as do noteTyFn t
-  for t in bs do noteTyFn t
+  noteTysM noteTyFn as
+  noteTysM noteTyFn bs
   if bs.length >= 2 then noteRetFn bs
   let ubMacro := if isCpp then "TQBE_UB" else "TQBE_C_UB"
   let fnTy ← if isCpp then pure "_ci_fn" else scratch "_cif"
@@ -444,25 +454,21 @@ def ppAssignCallIndWith {m : Type → Type} [Monad m]
     if isCpp then "  do {\n    " ++ String.intercalate "\n    " lines ++ "\n  } while (0);\n"
     else wrapDo (String.intercalate " " lines)
 
+private def hexDigitChar (n : Nat) : Char :=
+  Char.ofNat (if n < 10 then 48 + n else 55 + n)
+
 /-- Format a single byte as a C99/C++20 unsigned hex literal (`0x00U`). -/
 def ppHexByte (b : UInt8) : String :=
-  let digits := "0123456789ABCDEF".toList
-  let hi := digits.getD (b.toNat / 16) '0'
-  let lo := digits.getD (b.toNat % 16) '0'
-  s!"0x{hi}{lo}U"
+  String.ofList ['0', 'x', hexDigitChar (b.toNat / 16), hexDigitChar (b.toNat % 16), 'U']
+
+private def chunkBytes16Go : Nat → List UInt8 → List (List UInt8) → List (List UInt8)
+  | 0, _, acc => acc.reverse
+  | _, [], acc => acc.reverse
+  | fuel + 1, xs, acc => chunkBytes16Go fuel (xs.drop 16) (xs.take 16 :: acc)
 
 /-- Chunk a byte list into rows of at most 16 bytes for clean C99/C++20 array emission. -/
-def chunkBytes16 : List UInt8 → List (List UInt8)
-  | [] => []
-  | x :: tl =>
-    let xs := x :: tl
-    let row := xs.take 16
-    let rest := xs.drop 16
-    row :: chunkBytes16 rest
-termination_by xs => xs.length
-decreasing_by
-  simp [List.length_drop]
-  omega
+def chunkBytes16 (xs : List UInt8) : List (List UInt8) :=
+  chunkBytes16Go xs.length xs []
 
 /-- Coalesced item list for emitting a relocatable `.data.rel.ro` struct definition. -/
 inductive CoalescedRoItem where
@@ -470,23 +476,24 @@ inductive CoalescedRoItem where
   | fnPtr (sym : Sym)
   | roPtr (sym : Sym) (addend : Int64)
 
-def coalesceRodataItemsAux (pending : List UInt8) :
-    List RodataItem → List CoalescedRoItem
-  | [] => if pending.isEmpty then [] else [.bytes pending]
-  | .bytes d :: rest => coalesceRodataItemsAux (pending ++ d.data.toList) rest
-  | .zero n :: rest => coalesceRodataItemsAux (pending ++ List.replicate n 0) rest
-  | .fnPtr sym :: rest =>
-    let pfx := if pending.isEmpty then [] else [.bytes pending]
-    pfx ++ [.fnPtr sym] ++ coalesceRodataItemsAux [] rest
-  | .roPtr sym add :: rest =>
-    let pfx := if pending.isEmpty then [] else [.bytes pending]
-    pfx ++ [.roPtr sym add] ++ coalesceRodataItemsAux [] rest
+def coalesceRodataItemsAux (pending : List UInt8) (items : List RodataItem) :
+    List CoalescedRoItem :=
+  List.casesOn items (if pending.isEmpty then [] else [.bytes pending]) fun it rest =>
+    RodataItem.casesOn it
+      (fun d => coalesceRodataItemsAux (pending ++ d.data.toList) rest)
+      (fun n => coalesceRodataItemsAux (pending ++ List.replicate n 0) rest)
+      (fun sym =>
+        let pfx := if pending.isEmpty then [] else [.bytes pending]
+        pfx ++ [.fnPtr sym] ++ coalesceRodataItemsAux [] rest)
+      (fun sym add =>
+        let pfx := if pending.isEmpty then [] else [.bytes pending]
+        pfx ++ [.roPtr sym add] ++ coalesceRodataItemsAux [] rest)
+termination_by structural items
 
 /-- Collect all `.roPtr` target symbols referenced by `d`. -/
 def roPtrDeps (d : RodataDef) : List Sym :=
-  d.items.filterMap fun
-    | .roPtr sym _ => some sym
-    | _ => none
+  d.items.filterMap fun it =>
+    RodataItem.casesOn it (fun _ => none) (fun _ => none) (fun _ => none) (fun sym _ => some sym)
 
 /-- Iteratively order relocatable `RodataDef`s so `.roPtr` targets precede referrers. -/
 def topoOrderRelocRodata : Nat → List Sym → List RodataDef → List RodataDef
@@ -607,19 +614,20 @@ def ppRetStmtWith {m : Type → Type} [Monad m]
       pure (wrapDo stmt)
 
 /-- C99/C++ `.first`/`.second` field path to the `i`-th `e`-typed subtree of `v`. -/
-def laneFieldPath? (e : Ty) : Ty → Nat → Option String
-  | .bool, i => if e.beq .bool && i == 0 then some "" else none
-  | .bits n, i => if e.beq (.bits n) && i == 0 then some "" else none
-  | .float f, i => if e.beq (.float f) && i == 0 then some "" else none
-  | .pair a b, i =>
-    if e.beq (.pair a b) then
-      if i == 0 then some "" else none
-    else match factorLanes e a, factorLanes e b with
-      | some na, some nb =>
-        if i < na then (laneFieldPath? e a i).map (".first" ++ ·)
-        else if i < na + nb then (laneFieldPath? e b (i - na)).map (".second" ++ ·)
-        else none
-      | _, _ => none
+def laneFieldPath? (e v : Ty) (i : Nat) : Option String :=
+  Ty.casesOn v
+    (if e.beq .bool && i == 0 then some "" else none)
+    (fun n => if e.beq (.bits n) && i == 0 then some "" else none)
+    (fun f => if e.beq (.float f) && i == 0 then some "" else none)
+    (fun a b =>
+      if e.beq (.pair a b) then
+        if i == 0 then some "" else none
+      else Option.casesOn (factorLanes e a) none fun na =>
+        Option.casesOn (factorLanes e b) none fun nb =>
+          if i < na then (laneFieldPath? e a i).map (".first" ++ ·)
+          else if i < na + nb then (laneFieldPath? e b (i - na)).map (".second" ++ ·)
+          else none)
+termination_by structural v
 
 /-- Language hooks for shared SIMD lane operations (`splat`, `insertLane`, `permd`, etc.). -/
 structure SimdCfg (m : Type → Type) where
@@ -769,154 +777,85 @@ structure OpCfg (m : Type → Type) where
   vfcvt : Ty → Ty → String → String → m String
 
 /-- Render any `OpCode sig rs` statement binding `outs` from `args` via `cfg`. -/
-def ppOpCodeWith {m : Type → Type} [Monad m] (cfg : OpCfg m) :
-    {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig → m String
-  | _, _, .copy t, (v, _), (a, _) | _, _, .declassify t, (v, _), (a, _) =>
-    cfg.copy t v (ppArgWith cfg.ppVal a)
-  | _, _, .add t, (v, _), (a, b, _) =>
-    cfg.binTy "add" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .sub t, (v, _), (a, b, _) =>
-    cfg.binTy "sub" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .mul t, (v, _), (a, b, _) =>
-    cfg.binTy "mul" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .neg t, (v, _), (a, _) => cfg.unTy "neg" t v (ppArgWith cfg.ppVal a)
-  | _, _, .and t, (v, _), (a, b, _) =>
-    cfg.binTy "and" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .or t, (v, _), (a, b, _) =>
-    cfg.binTy "or" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .xor t, (v, _), (a, b, _) =>
-    cfg.binTy "xor" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .not t, (v, _), (a, _) => cfg.unTy "not" t v (ppArgWith cfg.ppVal a)
-  | _, _, .ternlog t imm, (v, _), (a, b, c, _) =>
-    cfg.ternlog t imm.toNat v (ppArgWith cfg.ppVal a)
-      (ppArgWith cfg.ppVal b) (ppArgWith cfg.ppVal c)
-  | _, _, .shl t, (v, _), (a, s, _) =>
-    cfg.binTy "shl" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal s)
-  | _, _, .lshr t, (v, _), (a, s, _) =>
-    cfg.binTy "lshr" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal s)
-  | _, _, .ashr t, (v, _), (a, s, _) =>
-    cfg.binTy "ashr" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal s)
-  | _, _, .rotl t, (v, _), (a, s, _) =>
-    cfg.binTy "rotl" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal s)
-  | _, _, .rotr t, (v, _), (a, s, _) =>
-    cfg.binTy "rotr" t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal s)
-  | _, _, .fshl n, (v, _), (a, b, c, _) =>
-    cfg.fsh "fshl" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b) (ppArgWith cfg.ppVal c)
-  | _, _, .fshr n, (v, _), (a, b, c, _) =>
-    cfg.fsh "fshr" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b) (ppArgWith cfg.ppVal c)
-  | _, _, .bswap t, (v, _), (a, _) => cfg.unTy "bswap" t v (ppArgWith cfg.ppVal a)
-  | _, _, .clz n, (v, _), (a, _) => cfg.bitsUn "clz" n v (ppArgWith cfg.ppVal a)
-  | _, _, .cls n, (v, _), (a, _) => cfg.bitsUn "cls" n v (ppArgWith cfg.ppVal a)
-  | _, _, .rbit n, (v, _), (a, _) => cfg.bitsUn "rbit" n v (ppArgWith cfg.ppVal a)
-  | _, _, .ctz n, (v, _), (a, _) => cfg.bitsUn "ctz" n v (ppArgWith cfg.ppVal a)
-  | _, _, .popcnt n, (v, _), (a, _) => cfg.bitsUn "popcnt" n v (ppArgWith cfg.ppVal a)
-  | _, _, .cmp op t m _, (v, _), (a, b, _) =>
-    cfg.cmp op t m v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .select t, (v, _), (c, a, b, _) =>
-    cfg.select t v (ppArgWith cfg.ppVal c) (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .blend t m _, (v, _), (mask, a, b, _) =>
-    cfg.blend t m v (ppArgWith cfg.ppVal mask) (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .zext m n, (v, _), (a, _) => cfg.widthConv "zext" m n v (ppArgWith cfg.ppVal a)
-  | _, _, .sext m n, (v, _), (a, _) => cfg.widthConv "sext" m n v (ppArgWith cfg.ppVal a)
-  | _, _, .trunc m n, (v, _), (a, _) => cfg.widthConv "trunc" m n v (ppArgWith cfg.ppVal a)
-  | _, _, .ofBool n, (v, _), (a, _) => cfg.ofBool n v (ppArgWith cfg.ppVal a)
-  | _, _, .addc n, (s, c, _), (a, b, cin, _) =>
-    cfg.carryMulw "addc" n s c (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-      (some (ppArgWith cfg.ppVal cin))
-  | _, _, .subb n, (d, b, _), (x, y, bin, _) =>
-    cfg.carryMulw "subb" n d b (ppArgWith cfg.ppVal x) (ppArgWith cfg.ppVal y)
-      (some (ppArgWith cfg.ppVal bin))
-  | _, _, .umulw n, (lo, hi, _), (a, b, _) =>
-    cfg.carryMulw "umulw" n lo hi (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b) none
-  | _, _, .smulw n, (lo, hi, _), (a, b, _) =>
-    cfg.carryMulw "smulw" n lo hi (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b) none
-  | _, _, .udiv n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "udiv" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .sdiv n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "sdiv" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .urem n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "urem" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .srem n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "srem" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .udiv0 n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "udiv0" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .sdiv0 n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "sdiv0" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .urem0 n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "urem0" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .srem0 n, (v, _), (a, b, _) =>
-    cfg.bitsDiv "srem0" n v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .mkpair a b, (v, _), (x, y, _) =>
-    cfg.mkpair a b v (ppArgWith cfg.ppVal x) (ppArgWith cfg.ppVal y)
-  | _, _, .unpair a b, (x, y, _), (p, _) => cfg.unpair a b x y (ppArgWith cfg.ppVal p)
-  | _, _, .bitcast s u _, (v, _), (a, _) => cfg.bitcast s u v (ppArgWith cfg.ppVal a)
-  | _, _, .shufd t imm, (v, _), (a, _) =>
-    cfg.simdPack "shufd" t v (ppArgWith cfg.ppVal a) none (some imm.toNat)
-  | _, _, .shufb t, (v, _), (a, b, _) =>
-    cfg.simdPack "shufb" t v (ppArgWith cfg.ppVal a) (some (ppArgWith cfg.ppVal b)) none
-  | _, _, .alignr t imm, (v, _), (hi, lo, _) =>
-    cfg.simdPack "alignr" t v (ppArgWith cfg.ppVal hi)
-      (some (ppArgWith cfg.ppVal lo)) (some imm.toNat)
-  | _, _, .blendw t imm, (v, _), (a, b, _) =>
-    cfg.simdPack "blendw" t v (ppArgWith cfg.ppVal a)
-      (some (ppArgWith cfg.ppVal b)) (some imm.toNat)
-  | _, _, .sha256rnds2, (v, _), (cdgh, abef, wk, _) =>
-    cfg.sha "sha256rnds2" v
-      [ppArgWith cfg.ppVal cdgh, ppArgWith cfg.ppVal abef, ppArgWith cfg.ppVal wk]
-  | _, _, .sha256msg1, (v, _), (w0123, w4, _) =>
-    cfg.sha "sha256msg1" v [ppArgWith cfg.ppVal w0123, ppArgWith cfg.ppVal w4]
-  | _, _, .sha256msg2, (v, _), (sums, w, _) =>
-    cfg.sha "sha256msg2" v [ppArgWith cfg.ppVal sums, ppArgWith cfg.ppVal w]
-  | _, _, .pcmpMask op t, (v, _), (a, b, _) =>
-    cfg.pcmpMask op t v (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .vmovemask t, (v, _), (a, _) =>
-    emitVmovemaskWith cfg.simd t v (ppArgWith cfg.ppVal a)
-  | _, _, .splat s dstTy, (v, _), (a, _) =>
-    emitSplatWith cfg.simd (if cfg.simd.isCpp then "_sa" else "_spl") s dstTy v
-      (ppArgWith cfg.ppVal a)
-  | _, _, .insertLane vecTy elemTy i, (v, _), (a, b, _) =>
-    emitInsertLaneWith cfg.simd (if cfg.simd.isCpp then "_va" else "_insv")
-      (if cfg.simd.isCpp then "_ve" else "_inse") vecTy elemTy i v
-      (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .extractLane vecTy elemTy i, (v, _), (a, _) =>
-    emitExtractLaneWith cfg.simd (if cfg.simd.isCpp then "_va" else "_extv")
-      vecTy elemTy i v (ppArgWith cfg.ppVal a)
-  | _, _, .perm128 t imm, (v, _), (a, b, _) =>
-    emitPerm128With cfg.simd (if cfg.simd.isCpp then "_pa" else "_p128a")
-      (if cfg.simd.isCpp then "_pb" else "_p128b") t imm v
-      (ppArgWith cfg.ppVal a) (ppArgWith cfg.ppVal b)
-  | _, _, .permd idxTy t, (v, _), (idx, src, _) =>
-    emitPermdWith cfg.simd (if cfg.simd.isCpp then "_pi" else "_pmdi")
-      (if cfg.simd.isCpp then "_ps" else "_pmds")
-      (if cfg.simd.isCpp then "_arrS" else "_pms")
-      (if cfg.simd.isCpp then "_arrI" else "_pmi")
-      idxTy t v (ppArgWith cfg.ppVal idx) (ppArgWith cfg.ppVal src)
-  | _, _, .fadd t, (v, _), (a, b, _) =>
-    cfg.flt "fadd" none t none v [ppArgWith cfg.ppVal a, ppArgWith cfg.ppVal b]
-  | _, _, .fsub t, (v, _), (a, b, _) =>
-    cfg.flt "fsub" none t none v [ppArgWith cfg.ppVal a, ppArgWith cfg.ppVal b]
-  | _, _, .fmul t, (v, _), (a, b, _) =>
-    cfg.flt "fmul" none t none v [ppArgWith cfg.ppVal a, ppArgWith cfg.ppVal b]
-  | _, _, .fdiv t, (v, _), (a, b, _) =>
-    cfg.flt "fdiv" none t none v [ppArgWith cfg.ppVal a, ppArgWith cfg.ppVal b]
-  | _, _, .ffma t, (v, _), (a, b, c, _) =>
-    cfg.flt "ffma" none t none v
-      [ppArgWith cfg.ppVal a, ppArgWith cfg.ppVal b, ppArgWith cfg.ppVal c]
-  | _, _, .fsqrt t, (v, _), (a, _) =>
-    cfg.flt "fsqrt" none t none v [ppArgWith cfg.ppVal a]
-  | _, _, .fneg t, (v, _), (a, _) =>
-    cfg.flt "fneg" none t none v [ppArgWith cfg.ppVal a]
-  | _, _, .fabs t, (v, _), (a, _) =>
-    cfg.flt "fabs" none t none v [ppArgWith cfg.ppVal a]
-  | _, _, .fcmp op t m _, (v, _), (a, b, _) =>
-    cfg.flt "fcmp" (some op) t (some m) v [ppArgWith cfg.ppVal a, ppArgWith cfg.ppVal b]
-  | _, _, .fptoui f n, (v, _), (a, _) => cfg.fptoi false f n v (ppArgWith cfg.ppVal a)
-  | _, _, .fptosi f n, (v, _), (a, _) => cfg.fptoi true f n v (ppArgWith cfg.ppVal a)
-  | _, _, .uitofp n f, (v, _), (a, _) => cfg.itofp false n f v (ppArgWith cfg.ppVal a)
-  | _, _, .sitofp n f, (v, _), (a, _) => cfg.itofp true n f v (ppArgWith cfg.ppVal a)
-  | _, _, .fcvt src dst, (v, _), (a, _) => cfg.fcvt src dst v (ppArgWith cfg.ppVal a)
-  | _, _, .vfcvt src dst, (v, _), (a, _) => cfg.vfcvt src dst v (ppArgWith cfg.ppVal a)
-  | _, _, .prefetch _, _, (a, _) => pure s!"  (void)({ppArgWith cfg.ppVal a});\n"
+def ppOpCodeWith {m : Type → Type} [Monad m] (cfg : OpCfg m) {sig rs : List Ty}
+    (code : OpCode sig rs) (outs : Tup SV rs) (args : Tup (Arg SV) sig) : m String :=
+  let pa {t : Ty} (a : Arg SV t) : String := ppArgWith cfg.ppVal a
+  let unT (nm : String) (t : Ty) (o : Tup SV [t]) (a : Tup (Arg SV) [t]) :=
+    cfg.unTy nm t o.1 (pa a.1)
+  let binT (nm : String) (t : Ty) (o : Tup SV [t]) (a : Tup (Arg SV) [t, t]) :=
+    cfg.binTy nm t o.1 (pa a.1) (pa a.2.1)
+  let bUn (nm : String) (n : Nat) (o : Tup SV [.bits n]) (a : Tup (Arg SV) [.bits n]) :=
+    cfg.bitsUn nm n o.1 (pa a.1)
+  let bDiv (nm : String) (n : Nat) (o : Tup SV [.bits n]) (a : Tup (Arg SV) [.bits n, .bits n]) :=
+    cfg.bitsDiv nm n o.1 (pa a.1) (pa a.2.1)
+  let wConv (nm : String) (m n : Nat) (o : Tup SV [.bits n]) (a : Tup (Arg SV) [.bits m]) :=
+    cfg.widthConv nm m n o.1 (pa a.1)
+  let fshH (nm : String) (n : Nat) (o : Tup SV [.bits n])
+      (a : Tup (Arg SV) [.bits n, .bits n, .bits n]) :=
+    cfg.fsh nm n o.1 (pa a.1) (pa a.2.1) (pa a.2.2.1)
+  let flt1 (nm : String) (t : Ty) (o : Tup SV [t]) (a : Tup (Arg SV) [t]) :=
+    cfg.flt nm none t none o.1 [pa a.1]
+  let flt2 (nm : String) (t : Ty) (o : Tup SV [t]) (a : Tup (Arg SV) [t, t]) :=
+    cfg.flt nm none t none o.1 [pa a.1, pa a.2.1]
+  let copyH (t : Ty) (o : Tup SV [t]) (a : Tup (Arg SV) [t]) := cfg.copy t o.1 (pa a.1)
+  OpCode.casesOn (motive := fun s r _ => Tup SV r → Tup (Arg SV) s → m String) code
+    copyH (binT "add") (binT "sub") (binT "mul") (unT "neg")
+    (binT "and") (binT "or") (binT "xor") (unT "not")
+    (fun t imm o a => cfg.ternlog t imm.toNat o.1 (pa a.1) (pa a.2.1) (pa a.2.2.1))
+    (binT "shl") (binT "lshr") (binT "ashr") (binT "rotl") (binT "rotr")
+    (fshH "fshl") (fshH "fshr")
+    (unT "bswap") (bUn "clz") (bUn "cls") (bUn "rbit") (bUn "ctz") (bUn "popcnt")
+    (fun op t m _ o a => cfg.cmp op t m o.1 (pa a.1) (pa a.2.1))
+    (fun t o a => cfg.select t o.1 (pa a.1) (pa a.2.1) (pa a.2.2.1))
+    (fun t m _ o a => cfg.blend t m o.1 (pa a.1) (pa a.2.1) (pa a.2.2.1))
+    (wConv "zext") (wConv "sext") (wConv "trunc")
+    (fun n o a => cfg.ofBool n o.1 (pa a.1))
+    (fun n o a => cfg.carryMulw "addc" n o.1 o.2.1 (pa a.1) (pa a.2.1) (some (pa a.2.2.1)))
+    (fun n o a => cfg.carryMulw "subb" n o.1 o.2.1 (pa a.1) (pa a.2.1) (some (pa a.2.2.1)))
+    (fun n o a => cfg.carryMulw "umulw" n o.1 o.2.1 (pa a.1) (pa a.2.1) none)
+    (fun n o a => cfg.carryMulw "smulw" n o.1 o.2.1 (pa a.1) (pa a.2.1) none)
+    (bDiv "udiv") (bDiv "sdiv") (bDiv "urem") (bDiv "srem")
+    (bDiv "udiv0") (bDiv "sdiv0") (bDiv "urem0") (bDiv "srem0")
+    (fun a b o xs => cfg.mkpair a b o.1 (pa xs.1) (pa xs.2.1))
+    (fun a b o xs => cfg.unpair a b o.1 o.2.1 (pa xs.1))
+    (fun s u _ o a => cfg.bitcast s u o.1 (pa a.1))
+    (fun t imm o a => cfg.simdPack "shufd" t o.1 (pa a.1) none (some imm.toNat))
+    (fun t o a => cfg.simdPack "shufb" t o.1 (pa a.1) (some (pa a.2.1)) none)
+    (fun t imm o a => cfg.simdPack "alignr" t o.1 (pa a.1) (some (pa a.2.1)) (some imm.toNat))
+    (fun t imm o a => cfg.simdPack "blendw" t o.1 (pa a.1) (some (pa a.2.1)) (some imm.toNat))
+    (fun o a => cfg.sha "sha256rnds2" o.1 [pa a.1, pa a.2.1, pa a.2.2.1])
+    (fun o a => cfg.sha "sha256msg1" o.1 [pa a.1, pa a.2.1])
+    (fun o a => cfg.sha "sha256msg2" o.1 [pa a.1, pa a.2.1])
+    (fun op t o a => cfg.pcmpMask op t o.1 (pa a.1) (pa a.2.1))
+    (fun t o a => emitVmovemaskWith cfg.simd t o.1 (pa a.1))
+    (fun s dstTy o a =>
+      emitSplatWith cfg.simd (if cfg.simd.isCpp then "_sa" else "_spl") s dstTy o.1 (pa a.1))
+    (fun vecTy elemTy i o a =>
+      emitInsertLaneWith cfg.simd (if cfg.simd.isCpp then "_va" else "_insv")
+        (if cfg.simd.isCpp then "_ve" else "_inse") vecTy elemTy i o.1 (pa a.1) (pa a.2.1))
+    (fun vecTy elemTy i o a =>
+      emitExtractLaneWith cfg.simd (if cfg.simd.isCpp then "_va" else "_extv")
+        vecTy elemTy i o.1 (pa a.1))
+    (fun t imm o a =>
+      emitPerm128With cfg.simd (if cfg.simd.isCpp then "_pa" else "_p128a")
+        (if cfg.simd.isCpp then "_pb" else "_p128b") t imm o.1 (pa a.1) (pa a.2.1))
+    (fun idxTy t o a =>
+      emitPermdWith cfg.simd (if cfg.simd.isCpp then "_pi" else "_pmdi")
+        (if cfg.simd.isCpp then "_ps" else "_pmds")
+        (if cfg.simd.isCpp then "_arrS" else "_pms")
+        (if cfg.simd.isCpp then "_arrI" else "_pmi") idxTy t o.1 (pa a.1) (pa a.2.1))
+    (flt2 "fadd") (flt2 "fsub") (flt2 "fmul") (flt2 "fdiv")
+    (fun t o a => cfg.flt "ffma" none t none o.1 [pa a.1, pa a.2.1, pa a.2.2.1])
+    (flt1 "fsqrt") (flt1 "fneg") (flt1 "fabs")
+    (fun op t m _ o a => cfg.flt "fcmp" (some op) t (some m) o.1 [pa a.1, pa a.2.1])
+    (fun f n o a => cfg.fptoi false f n o.1 (pa a.1))
+    (fun f n o a => cfg.fptoi true f n o.1 (pa a.1))
+    (fun n f o a => cfg.itofp false n f o.1 (pa a.1))
+    (fun n f o a => cfg.itofp true n f o.1 (pa a.1))
+    (fun src dst o a => cfg.fcvt src dst o.1 (pa a.1))
+    (fun src dst o a => cfg.vfcvt src dst o.1 (pa a.1))
+    (fun _ _ a => pure s!"  (void)({pa a.1});\n")
+    copyH outs args
 
 /-- Language configuration for shared PHOAS `Expr` / `Blocks` traversal (`ppE`, `ppB`). -/
 structure EmitCfg where
@@ -941,110 +880,115 @@ structure EmitCfg where
 
 mutual
   /-- Directly emit C/C++ statements from a PHOAS `Expr SV SL rs`. -/
-  def ppE (cfg : EmitCfg) (symMap : SymMap) {rs : List Ty} : Expr SV SL rs → EmitM String
-    | .let_ (ts := ts) op k => do
-      let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) ts
-      let s ← cfg.ppOpCode op.code outs op.args
-      let rest ← ppE cfg symMap (k outs)
-      pure (s ++ rest)
-    | .roAddr sym k =>
-      match cfg.roAddrExpr? with
-      | some mkExpr => do
-        let out ← freshVarWith cfg.noteUsed cfg.declVar i64
-        let s := s!"  {out} = {mkExpr symMap sym};\n"
-        let rest ← ppE cfg symMap (k out)
-        pure (s ++ rest)
-      | none => pure cfg.hltStmt
-    | .fnAddr sym k => do
-      let out ← freshVarWith cfg.noteUsed cfg.declVar i64
-      let s ← cfg.emitFnAddr symMap out sym
-      let rest ← ppE cfg symMap (k out)
-      pure (s ++ rest)
-    | .load t a k => do
-      let out ← freshVarWith cfg.noteUsed cfg.declVar t
-      let s ← cfg.emitLoad t out (ppArgWith cfg.ppVal a)
-      let rest ← ppE cfg symMap (k out)
-      pure (s ++ rest)
-    | .store (t := t) v a k => do
-      let s ← cfg.emitStore t (ppArgWith cfg.ppVal v) (ppArgWith cfg.ppVal a)
-      let rest ← ppE cfg symMap k
-      pure (s ++ rest)
-    | .call f (bs := bs) args k _ => do
-      let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
-      let s ← cfg.ppAssignCall bs outs (symMap f) (ppArgsListWith cfg.ppVal args)
-      let rest ← ppE cfg symMap (k outs)
-      pure (s ++ rest)
-    | .callTable tbl (as := as) (bs := bs) idx args k => do
-      let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
-      let s ← cfg.ppAssignCallTable tbl as bs outs
-        (ppArgWith cfg.ppVal idx) (ppArgsListWith cfg.ppVal args) symMap
-      let rest ← ppE cfg symMap (k outs)
-      pure (s ++ rest)
-    | .callInd fn (as := as) (bs := bs) args k => do
-      let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
-      let s ← cfg.ppAssignCallInd as bs outs
-        (ppArgWith cfg.ppVal fn) (ppArgsListWith cfg.ppVal args)
-      let rest ← ppE cfg symMap (k outs)
-      pure (s ++ rest)
-    | .stackalloc size align (ts := ts) body k => do
-      if !checkStackAllocOk size align then
-        pure cfg.stackallocUb
-      else
+  def ppE (cfg : EmitCfg) (symMap : SymMap) {rs : List Ty} (e : Expr SV SL rs) : EmitM String :=
+    Expr.casesOn (motive_1 := fun _ => EmitM String) e
+      (fun {ts} op k => do
         let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) ts
-        let (exitId, exitLbl) ← freshLabel
-        let done : SL ts := (exitId, exitLbl, outs)
-        let pVar ← freshVarWith cfg.noteUsed cfg.declVar i64
-        let buf ← freshStackBuf
-        let savedBlocks := (← get).blocks
-        let savedJumps := (← get).curJumps
-        modify fun st => { st with blocks := #[], curJumps := #[] }
-        let bodyEntry ← ppE cfg symMap (body pVar done)
-        let stBody ← get
-        let liveBodyBlocks :=
-          PrintUtil.liveSortedBlocks Block.id Block.outJumps stBody.blocks stBody.curJumps
-        set { stBody with blocks := savedBlocks, curJumps := savedJumps }
-        let bodyBlocksStr := String.join <| liveBodyBlocks.map fun blk =>
-          s!"{blk.label}:\n{blk.body}"
-        let header := cfg.stackallocHeader size align buf pVar
-        let blockStr := header ++ bodyEntry ++ bodyBlocksStr ++ "  }\n"
-        let exitUsed := stBody.curJumps.contains exitId ||
-          liveBodyBlocks.any fun b => b.outJumps.contains exitId
-        if exitUsed then
-          let rest ← ppE cfg symMap (k outs)
-          pure (blockStr ++ s!"  {exitLbl}: ;\n" ++ rest)
+        let s ← cfg.ppOpCode op.code outs op.args
+        let rest ← ppE cfg symMap (k outs)
+        pure (s ++ rest))
+      (fun sym k =>
+        Option.casesOn cfg.roAddrExpr? (pure cfg.hltStmt) fun mkExpr => do
+          let out ← freshVarWith cfg.noteUsed cfg.declVar i64
+          let s := "  " ++ out ++ " = " ++ mkExpr symMap sym ++ ";\n"
+          let rest ← ppE cfg symMap (k out)
+          pure (s ++ rest))
+      (fun sym k => do
+        let out ← freshVarWith cfg.noteUsed cfg.declVar i64
+        let s ← cfg.emitFnAddr symMap out sym
+        let rest ← ppE cfg symMap (k out)
+        pure (s ++ rest))
+      (fun t a k => do
+        let out ← freshVarWith cfg.noteUsed cfg.declVar t
+        let s ← cfg.emitLoad t out (ppArgWith cfg.ppVal a)
+        let rest ← ppE cfg symMap (k out)
+        pure (s ++ rest))
+      (fun {t} v a k => do
+        let s ← cfg.emitStore t (ppArgWith cfg.ppVal v) (ppArgWith cfg.ppVal a)
+        let rest ← ppE cfg symMap k
+        pure (s ++ rest))
+      (fun f _ bs args k _ => do
+        let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
+        let s ← cfg.ppAssignCall bs outs (symMap f) (ppArgsListWith cfg.ppVal args)
+        let rest ← ppE cfg symMap (k outs)
+        pure (s ++ rest))
+      (fun tbl as bs idx args k => do
+        let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
+        let s ← cfg.ppAssignCallTable tbl as bs outs
+          (ppArgWith cfg.ppVal idx) (ppArgsListWith cfg.ppVal args) symMap
+        let rest ← ppE cfg symMap (k outs)
+        pure (s ++ rest))
+      (fun fn as bs args k => do
+        let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) bs
+        let s ← cfg.ppAssignCallInd as bs outs
+          (ppArgWith cfg.ppVal fn) (ppArgsListWith cfg.ppVal args)
+        let rest ← ppE cfg symMap (k outs)
+        pure (s ++ rest))
+      (fun size align {ts} body k => do
+        if !checkStackAllocOk size align then
+          pure cfg.stackallocUb
         else
-          pure blockStr
-    | .jnz c t e => do
-      let st ← ppE cfg symMap t
-      let se ← ppE cfg symMap e
-      pure (s!"  if ({ppArgWith cfg.ppVal c}) " ++ "{\n" ++ st ++ "  } else {\n" ++ se ++ "  }\n")
-    | .jump j args => do
-      recordJump j.1
-      let ja ← cfg.ppJumpArgs j.2.2 args
-      pure (ja ++ s!"  goto {j.2.1};\n")
-    | .ret vs => cfg.ppRetStmt vs
-    | .exit (as := as) f args => cfg.emitExit f as args
-    | .hlt => pure cfg.hltStmt
-    | .group (sig := sig) bodies k => do
-      let ls ← allocLabelsWith cfg.noteUsed cfg.declVar sig
-      ppB cfg symMap ls (bodies ls)
-      ppE cfg symMap (k ls)
+          let outs ← freshTupWith (freshVarWith cfg.noteUsed cfg.declVar) ts
+          let (exitId, exitLbl) ← freshLabel
+          let done : SL ts := (exitId, exitLbl, outs)
+          let pVar ← freshVarWith cfg.noteUsed cfg.declVar i64
+          let buf ← freshStackBuf
+          let savedBlocks := (← get).blocks
+          let savedJumps := (← get).curJumps
+          modify fun st => { st with blocks := #[], curJumps := #[] }
+          let bodyEntry ← ppE cfg symMap (body pVar done)
+          let stBody ← get
+          let liveBodyBlocks :=
+            PrintUtil.liveSortedBlocks Block.id Block.outJumps stBody.blocks stBody.curJumps
+          set { stBody with blocks := savedBlocks, curJumps := savedJumps }
+          let bodyBlocksStr := String.join <| liveBodyBlocks.map fun blk =>
+            blk.label ++ ":\n" ++ blk.body
+          let header := cfg.stackallocHeader size align buf pVar
+          let blockStr := header ++ bodyEntry ++ bodyBlocksStr ++ "  }\n"
+          let exitUsed := stBody.curJumps.contains exitId ||
+            liveBodyBlocks.any fun b => b.outJumps.contains exitId
+          if exitUsed then
+            let rest ← ppE cfg symMap (k outs)
+            pure (blockStr ++ "  " ++ exitLbl ++ ": ;\n" ++ rest)
+          else
+            pure blockStr)
+      (fun c t e => do
+        let st ← ppE cfg symMap t
+        let se ← ppE cfg symMap e
+        pure ("  if (" ++ ppArgWith cfg.ppVal c ++ ") {\n" ++ st ++ "  } else {\n" ++ se ++
+          "  }\n"))
+      (fun j args => do
+        recordJump j.1
+        let ja ← cfg.ppJumpArgs j.2.2 args
+        pure (ja ++ "  goto " ++ j.2.1 ++ ";\n"))
+      (fun vs => cfg.ppRetStmt vs)
+      (fun f as args => cfg.emitExit f as args)
+      (pure cfg.hltStmt)
+      (fun {sig} bodies k => do
+        let ls ← allocLabelsWith cfg.noteUsed cfg.declVar sig
+        ppB cfg symMap ls (bodies ls)
+        ppE cfg symMap (k ls))
+  termination_by structural e
 
   /-- Emit all blocks of a mutually recursive PHOAS `Blocks SV SL rs sig`. -/
-  def ppB (cfg : EmitCfg) (symMap : SymMap) {rs : List Ty} :
-      {sig : List (List Ty)} → Tup SL sig → Blocks SV SL rs sig → EmitM Unit
-    | [], _, .nil => pure ()
-    | _ :: _, (l, ls), .cons b bs => do
-      let savedJumps := (← get).curJumps
-      modify fun st => { st with curJumps := #[] }
-      let bodyStr ← ppE cfg symMap (b l.2.2)
-      let blkJumps := (← get).curJumps
-      modify fun st =>
-        { st with
-          curJumps := savedJumps
-          blocks := st.blocks.push
-            { id := l.1, label := l.2.1, body := bodyStr, outJumps := blkJumps } }
-      ppB cfg symMap ls bs
+  def ppB (cfg : EmitCfg) (symMap : SymMap) {rs : List Ty} {sig : List (List Ty)}
+      (ls : Tup SL sig) (bs : Blocks SV SL rs sig) : EmitM Unit :=
+    Blocks.casesOn (motive_2 := fun s _ => Tup SL s → EmitM Unit) bs
+      (fun _ => pure ())
+      (fun b rest p => do
+        let l := p.1
+        let savedJumps := (← get).curJumps
+        modify fun st => { st with curJumps := #[] }
+        let bodyStr ← ppE cfg symMap (b l.2.2)
+        let blkJumps := (← get).curJumps
+        modify fun st =>
+          { st with
+            curJumps := savedJumps
+            blocks := st.blocks.push
+              { id := l.1, label := l.2.1, body := bodyStr, outJumps := blkJumps } }
+        ppB cfg symMap p.2 rest)
+      ls
+  termination_by structural bs
 end
 
 /-- Render a forward declaration for a function or extern signature. -/
