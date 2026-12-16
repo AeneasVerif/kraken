@@ -15,7 +15,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
 1. Architecture-isolation `#eval` audit (`0` `Kraken.AArch64` / `LeanQbe.T.Arm64` imports).
 2. Structural guards verifying genuine 2-function mutual recursion (`roseSum → forestSum`,
    `forestSum → {roseSum, forestSum}`), single-chunk `.recBudgetSCC` compilation (`numChunks = 1`),
-   depth `D = 16` / bound `1040 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 48`,
+   depth `D = 16` / bound `1144 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 48`,
    `minEntry < 272`).
 3. Single-line `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
@@ -52,7 +52,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 #guard mutRecDemoForestFn.callees.any (fun s => s.1 == "lcnf_dec_ref_cold")
 #guard !mutRecDemoProgMod.checkAcyclic
 #guard LinkRec.checkCyclic
-  ⟨mutRecDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms⟩
+  ⟨mutRecDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms, []⟩
 #guard checkLegalSigAll x64LegalTarget mutRecDemoProgMod.fns
 example : MutRecDemo.roseDepth sampleRose = 7 := rfl
 example : MutRecDemo.forestDepth sampleForest = 6 := rfl
@@ -65,17 +65,17 @@ example : boxNat 80 = 161#64 := rfl
 #eval show Lean.CoreM Unit from do
   let rtSigs := rtC0CoreMod.fns.map Fn.sig
   let badFrame : List BudgetFn :=
-    [⟨mutRecDemoRoseFn, 40, 272⟩, ⟨mutRecDemoForestFn, 40, 272⟩]
+    [⟨mutRecDemoRoseFn, 40, 376⟩, ⟨mutRecDemoForestFn, 40, 376⟩]
   let badEntry : List BudgetFn :=
-    [⟨mutRecDemoRoseFn, 48, 264⟩, ⟨mutRecDemoForestFn, 48, 264⟩]
+    [⟨mutRecDemoRoseFn, 48, 368⟩, ⟨mutRecDemoForestFn, 48, 368⟩]
   if (evalLinkedBudgetSccChunks x64Isa x64LegalTarget (Spill.hints x64Isa)
-      x64Frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badFrame 1 1040 0
+      x64Frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badFrame 1 1144 0
       mutRecDemoExportBounds).toOption.isSome then
     throwError "expected maxFrame=40 < 48 rejection on x64 for mutual SCC"
   if (evalLinkedBudgetSccChunks x64Isa x64LegalTarget (Spill.hints x64Isa)
-      x64Frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badEntry 1 1040 0
+      x64Frame.raBytes rtC0CoreAllExt rtSigs rtExitSyms 64 badEntry 1 1144 0
       mutRecDemoExportBounds).toOption.isSome then
-    throwError "expected minEntry=264 < 272 rejection on x64 for mutual SCC"
+    throwError "expected minEntry=368 < 376 rejection on x64 for mutual SCC"
 
 #assert_std3 LeanQbe.T.LeanLCNF.mutRec_budgetSemScc
 #assert_std3 LeanQbe.T.Amd64.mutRecDemoX64ProgCert

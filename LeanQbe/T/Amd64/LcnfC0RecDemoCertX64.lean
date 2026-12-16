@@ -21,7 +21,7 @@ meta import LeanQbe.T.MainHints
 # SysV x86-64 `compile_linked_budget_scc!` Certificate for `RecDemo.listSum`
 
 Structurally recursive Lean `LCNF` program certified through `compile_linked_budget_scc!`
-(`maxFrame = 32`, `minEntry = 256`, depth `D = 16`, `exportBound = 768 ≤ 2048`) and
+(`maxFrame = 32`, `minEntry = 360`, depth `D = 16`, `exportBound = 872 ≤ 2048`) and
 compositionally appended onto `rtC0CoreSccCertX64` (`80` pure-C0 runtime functions,
 `exits = ["lcnf_panic"]`, `nX = 64`).
 -/
@@ -45,7 +45,7 @@ compile_linked_budget_scc! recDemoX64ProgCert x64Target x64Layout x64LegalTarget
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
 /-- Full `81`-function SysV x86-64 `LinkedCertScc` combining `rtC0CoreCert` (`80` fns)
-and `recDemoX64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 2048`). -/
+and `recDemoX64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 872`, `maxBound = 2048`). -/
 @[expose] noncomputable def recDemoX64Cert :
     LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean
       recDemoLinkedMod [] rtExitSyms 64 (Nat.max 2048 recDemoExportBound) [] :=
@@ -54,7 +54,7 @@ and `recDemoX64ProgCert` (`1` `.recBudgetSCC` fn, `bound = 768`, `maxBound = 204
 theorem recDemoX64ProgCert_numChunks : recDemoX64ProgCert.numChunks = 1 := rfl
 
 theorem recDemoX64Cert_listSum_bound :
-    recDemoX64Cert.bound recDemoListSumName = 768 := rfl
+    recDemoX64Cert.bound recDemoListSumName = 872 := rfl
 
 /-! ## 2. Semantic Bridge & `x64Target.FnSpec` (`fnSpec_host_src_of_le`) -/
 

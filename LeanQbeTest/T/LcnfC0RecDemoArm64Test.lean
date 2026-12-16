@@ -14,7 +14,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 
 1. Architecture-isolation `#eval` audit (`0` `Kraken.X64` / `LeanQbe.T.Amd64` imports).
 2. Structural guards verifying genuine non-tail self-recursive `.call` SCC lowering, exact
-   depth `D = 16` / bound `768 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 32`,
+   depth `D = 16` / bound `872 ≤ 2048`, and fail-closed budget rejection (`maxFrame < 32`,
    `minEntry < 256`).
 3. Single-line `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
@@ -47,7 +47,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 #guard recDemoListSumFn.callees.any (fun s => s.1 == "lcnf_dec_ref_cold")
 #guard !recDemoProgMod.checkAcyclic
 #guard LinkRec.checkCyclic
-  ⟨recDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms⟩
+  ⟨recDemoProgMod.fns, externsOfSigs (rtC0CoreMod.fns.map Fn.sig), rtExitSyms, []⟩
 #guard checkLegalSigAll armLegalTarget recDemoProgMod.fns
 #guard RecDemo.listSum [10, 20, 30] == 60
 example : boxNat 60 = 121#64 := rfl
@@ -58,12 +58,12 @@ example : boxNat 60 = 121#64 := rfl
   let badFrame : List BudgetFn := [⟨recDemoListSumFn, 24, 256⟩]
   let badEntry : List BudgetFn := [⟨recDemoListSumFn, 32, 248⟩]
   if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
-      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 768 0
-      [(recDemoListSumName, 768)]).toOption.isSome then
+      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badFrame 1 872 0
+      [(recDemoListSumName, 872)]).toOption.isSome then
     throwError "expected maxFrame=24 < 32 rejection on arm64"
   if (evalLinkedBudgetSccChunks armIsa armLegalTarget (Spill.hints armIsa)
-      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 768 0
-      [(recDemoListSumName, 768)]).toOption.isSome then
+      armFrame.raBytes rtC0CoreArm64AllExt rtSigs rtExitSyms 64 badEntry 1 872 0
+      [(recDemoListSumName, 872)]).toOption.isSome then
     throwError "expected minEntry=248 < 256 rejection on arm64"
 
 #assert_std3 LeanQbe.T.LeanLCNF.listSum_budgetSemScc

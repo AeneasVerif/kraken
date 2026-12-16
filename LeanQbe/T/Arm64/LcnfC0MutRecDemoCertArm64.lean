@@ -17,8 +17,8 @@ meta import LeanQbe.T.MainHints
 # AAPCS64 AArch64 `compile_linked_budget_scc!` Certificate for Mutual `{roseSum, forestSum}` SCC
 
 First AAPCS64 AArch64 (`armTarget`) multi-function mutually-recursive Lean `LCNF` SCC certified as
-a **single 2-function `.recBudgetSCC` chunk** (`maxFrame = 48`, `minEntry = 272`, depth `D = 16`,
-`exportBound = 1040 ≤ 2048`) and appended onto `LinkedCertScc.ofLinkedCert rtC0CoreArm64Cert`
+a **single 2-function `.recBudgetSCC` chunk** (`maxFrame = 48`, `minEntry = 376`, depth `D = 16`,
+`exportBound = 1144 ≤ 2048`) and appended onto `LinkedCertScc.ofLinkedCert rtC0CoreArm64Cert`
 (`80` pure-C0 runtime functions, `exits = ["lcnf_panic"]`, `nX = 64`, `0` externs):
 
 1. `mutRecDemoArm64ProgCert`: `1`-chunk 2-function `.recBudgetSCC` user certificate (`roseSum`,
@@ -49,7 +49,7 @@ compile_linked_budget_scc! mutRecDemoArm64ProgCert armTarget armLayout armLegalT
   (exits := rtExitSyms) (nX := 64) (flat := true)
 
 /-- Full `82`-function AAPCS64 AArch64 `LinkedCertScc` combining `rtC0CoreArm64Cert` (`80` fns)
-and `mutRecDemoArm64ProgCert` (`1` 2-fn `.recBudgetSCC` chunk, `bound = 1040`, `maxBound = 2048`).
+and `mutRecDemoArm64ProgCert` (`1` 2-fn `.recBudgetSCC` chunk, `bound = 1144`, `maxBound = 2048`).
 -/
 @[expose] noncomputable def mutRecDemoArm64Cert :
     LinkedCertScc armTarget armLayout armLegalTarget armLabelClean
@@ -59,10 +59,10 @@ and `mutRecDemoArm64ProgCert` (`1` 2-fn `.recBudgetSCC` chunk, `bound = 1040`, `
 theorem mutRecDemoArm64ProgCert_numChunks : mutRecDemoArm64ProgCert.numChunks = 1 := rfl
 
 theorem mutRecDemoArm64Cert_roseSum_bound :
-    mutRecDemoArm64Cert.bound mutRecDemoRoseName = 1040 := rfl
+    mutRecDemoArm64Cert.bound mutRecDemoRoseName = 1144 := rfl
 
 theorem mutRecDemoArm64Cert_forestSum_bound :
-    mutRecDemoArm64Cert.bound mutRecDemoForestName = 1040 := rfl
+    mutRecDemoArm64Cert.bound mutRecDemoForestName = 1144 := rfl
 
 /-! ## 2. Semantic Bridges & `armTarget.FnSpec` (`fnSpec_host_src_of_le`) -/
 

@@ -61,7 +61,7 @@ lcnf_lower_thm! recDemoTfs recDemoLcMod
 
 /-- Exact entry headroom (`32 + max(224, 112) = 256`) covering `lcnf_nat_slow` and
 `lcnf_dec_ref_cold` on both x86-64 and AArch64. -/
-@[expose] def recDemoMinEntry : Nat := 256
+@[expose] def recDemoMinEntry : Nat := 360
 
 /-- Certified maximum `List Nat` recursion depth (`D = 16`). -/
 @[expose] def recDemoDepthBudget : Nat := 16

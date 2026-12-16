@@ -336,7 +336,7 @@ def arrayDemoEnv : Env :=
   Env.ofTable arrayDemoSpecEntries
 
 /-- Combined linked environment (`rtC0CoreEnv` on runtime, `arrayDemoEnv` on user functions). -/
-def arrayDemoLinkedEnv : Env :=
+@[expose] def arrayDemoLinkedEnv : Env :=
   linkRtC0Env arrayDemoEnv
 
 private theorem arrayDemoSpecEntries_nodup : (arrayDemoSpecEntries.map SpecEntry.name).Nodup := by
