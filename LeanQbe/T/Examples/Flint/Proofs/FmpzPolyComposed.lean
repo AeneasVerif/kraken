@@ -75,9 +75,9 @@ theorem zPolyPowerSumSpec_eq (p : FmpzPoly) (k : Nat) :
   induction k using Nat.strongRecOn with
   | ind m ih =>
     cases m with
-    | zero => unfold zPolyPowerSumSpec zPolyPowerSum; rfl
+    | zero => rw [zPolyPowerSumSpec_zero, zPolyPowerSum_zero]
     | succ k' =>
-      simp only [zPolyPowerSumSpec, zPolyPowerSum]
+      rw [zPolyPowerSumSpec_succ, zPolyPowerSum_succ]; dsimp only
       rw [zPolyIntSumSpec_eq_intSum]
       congr 2; apply intSum_congr; intro j hj
       rw [ih (k' - j) (by omega)]
