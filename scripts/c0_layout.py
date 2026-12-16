@@ -77,7 +77,7 @@ WP_THM_START_RE = re.compile(
 SCC_PRAGMA_RE = re.compile(r"^\s*--\s*c0-scc:\s*(.+)$", re.MULTILINE)
 
 _C_TYPE_RE = (
-    r"(?:static\s+)?(?:inline\s+)?(?:const\s+)?"
+    r'(?:"\s*)?(?:extern\s+(?:\\)?"C(?:\\)?"\s+)?(?:static\s+)?(?:inline\s+)?(?:const\s+)?'
     r"(?:unsigned\s+|signed\s+|struct\s+)?[A-Za-z_][A-Za-z0-9_]*(?:\s*\*+\s*|\s+)"
 )
 C_FN_DEF_RE = re.compile(
@@ -626,6 +626,28 @@ def find_scope_for_new_tree(rel: str) -> tuple[C0Scope, str, str] | None:
     return None
 
 
+def _resolve_sub_rel(
+    scope: C0Scope,
+    sub_rel: str,
+    root: Path,
+) -> tuple[bool, str, str]:
+    """Split `sub_rel` under `<root>{Spec,Proofs}/` into `(is_leaf, subsys, sub_rest)`.
+
+    Supports both single-segment subsystems (`Reduce`) and nested upstream paths
+    (`Crypto/Bytestring/Cbs`) declared in `scope.src_map` or `scope.exempt_spec_top`.
+    """
+    stem_path = sub_rel[:-5] if sub_rel.endswith(".lean") else sub_rel
+    src_map = resolve_scope_src_map(scope, root) or {}
+    if "/" not in sub_rel or stem_path in src_map or stem_path in scope.exempt_spec_top:
+        return False, "", stem_path
+    candidates = sorted(set(src_map) | set(scope.lib_subsys), key=len, reverse=True)
+    for k in candidates:
+        if sub_rel.startswith(k + "/"):
+            return True, k, sub_rel[len(k) + 1 :]
+    subsys, sub_rest = sub_rel.split("/", 1)
+    return True, subsys, sub_rest
+
+
 def _check_spec_file(
     scope: C0Scope,
     rel: str,
@@ -638,9 +660,9 @@ def _check_spec_file(
 ) -> list[str]:
     """Enforce R4, R5, R6 on `<root>/Spec/`."""
     errs: list[str] = []
-    if "/" not in sub_rel:
-        top_stem = Path(sub_rel).stem
-        if top_stem not in scope.exempt_spec_top:
+    is_leaf, subsys, sub_rest = _resolve_sub_rel(scope, sub_rel, root)
+    if not is_leaf:
+        if sub_rest not in scope.exempt_spec_top:
             for sd in extract_spec_defs(raw_lines, cleaned_lines):
                 errs.append(
                     f"{rel}:{sd.start_ln}: function `Spec` contract `{sd.name}` forbidden in "
@@ -648,7 +670,6 @@ def _check_spec_file(
                 )
         return errs
 
-    subsys, sub_rest = sub_rel.split("/", 1)
     if sub_rest == "Base.lean":
         allowed_defs = scope.gf_spec_base_defs.get(rel, frozenset())
         for sd in extract_spec_defs(raw_lines, cleaned_lines):
@@ -766,9 +787,7 @@ def _check_proofs_file(
     scc_fns = parse_scc_pragma(raw_text)
     all_cfns = extract_scope_all_cfns(scope, root, cfn_cache)
     stem = Path(rel).stem
-    is_leaf = "/" in sub_rel
-    subsys = sub_rel.split("/", 1)[0] if is_leaf else ""
-    sub_rest = sub_rel.split("/", 1)[1] if is_leaf else ""
+    is_leaf, subsys, sub_rest = _resolve_sub_rel(scope, sub_rel, root)
     cfns = (
         extract_subsys_cfns(scope, subsys, root, cfn_cache)
         if (is_leaf and subsys not in scope.lib_subsys)
@@ -863,7 +882,9 @@ def check_changed_file(
                 break
 
     # R9: One-way hubs on leaves (`Spec/<F>/*`, `Proofs/<F>/*`)
-    if "/" in sub_rel:
+    is_leaf_rel, _, _ = _resolve_sub_rel(scope, sub_rel, root)
+    if is_leaf_rel:
+        src_map = resolve_scope_src_map(scope, root) or {}
         spec_pfx = f"{scope.mod_prefix}.Spec."
         proofs_pfx = f"{scope.mod_prefix}.Proofs."
         allowed_hubs = scope.gf_hub_imports.get(rel, frozenset())
@@ -872,14 +893,18 @@ def check_changed_file(
                 continue
             if imp.module.startswith(spec_pfx):
                 rest = imp.module[len(spec_pfx) :]
-                if "." not in rest and rest not in scope.exempt_spec_top:
+                rest_slash = rest.replace(".", "/")
+                if ("." not in rest or rest_slash in src_map) and (
+                    rest_slash not in scope.exempt_spec_top
+                ):
                     errs.append(
                         f"{rel}:{imp.line}: one-way hub violation: leaf `{rel}` must not "
                         f"import `{imp.module}` hub (import per-fn `Spec.<File>.<fn>` instead)"
                     )
             elif imp.module.startswith(proofs_pfx):
                 rest = imp.module[len(proofs_pfx) :]
-                if "." not in rest:
+                rest_slash = rest.replace(".", "/")
+                if "." not in rest or rest_slash in src_map:
                     errs.append(
                         f"{rel}:{imp.line}: one-way hub violation: leaf `{rel}` must not "
                         f"import `{imp.module}` hub"
@@ -1083,10 +1108,8 @@ def _collect_ported_fns(scope: C0Scope, root: Path) -> dict[str, str]:
     ported: dict[str, str] = {}
     for p in sorted(proofs_dir.rglob("*.lean")):
         sub = p.relative_to(proofs_dir)
-        if len(sub.parts) != 2:
-            continue
-        subsys = sub.parts[0]
-        if subsys in scope.lib_subsys:
+        is_leaf, subsys, sub_rest = _resolve_sub_rel(scope, sub.as_posix(), root)
+        if not is_leaf or "/" in sub_rest or subsys in scope.lib_subsys:
             continue
         stem = p.stem
         if not stem or not stem[0].islower() or stem.startswith(("wp_", "spec_", "contracts_")):

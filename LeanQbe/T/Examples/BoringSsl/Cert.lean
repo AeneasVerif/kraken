@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.BoringSsl.DirectCtx
-public import LeanQbe.T.Examples.BoringSsl.FullMod
-public import LeanQbe.T.Examples.BoringSsl.Proofs.Base
-public import LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
+public import LeanQbe.T.Examples.BoringSsl.Src.Full
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
 public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.Native.RealizeRoCommon
 public import LeanQbe.T.Native.Spec
@@ -54,14 +54,15 @@ open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.BoringSsl
 open LeanQbe.T.Examples.BoringSsl.DirectCtx
-open LeanQbe.T.Examples.BoringSsl.Types
-open LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Record
-open LeanQbe.T.Examples.BoringSsl.KeySchedule
-open LeanQbe.T.Examples.BoringSsl.Handshake
-open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.Proofs.Base
-open LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
+open LeanQbe.T.Examples.BoringSsl.Spec
+open LeanQbe.T.Examples.BoringSsl.Src
+open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslX509
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Client
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Handshake
+open LeanQbe.T.Examples.BoringSsl.Src.Full
+open LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+open LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
 open scoped LeanQbe.T.FC
 
 export LeanQbe.T.Examples.BoringSsl.DirectCtx (bsslIndBudget bsslDirectCtx bsslTargetsBounded)
@@ -1257,8 +1258,9 @@ private theorem bsslCtMemeq_callSpec_gen (M : Module) (targets : List Sym) (indB
             (fun r m' => ∃ outs, ArenaReadsOuts m' [] bsslCtMemeqAbi.outs outs ∧
               bsslCtMemeqPost ins ⟨r.1, outs⟩)
             (fun _ _ _ _ => False)
-            ⟨b0.2, b1.2, _, _, by simp [Nat.mod_eq_of_lt hlenLt],
-              by rw [← hlen_eq]; simp [Nat.mod_eq_of_lt hlenLt], hm1, hm2,
+            ⟨b0.2, b1.2, by simp [Nat.mod_eq_of_lt hlenLt],
+              by rw [← hlen_eq]; simp [Nat.mod_eq_of_lt hlenLt],
+              Or.inl ⟨_, hm1⟩, Or.inl ⟨_, hm2⟩,
               ⟨#[], ⟨rfl, fun _ hj => by simp [bsslCtMemeqAbi] at hj⟩, by
                 simp only [bsslCtMemeqPost, Array.getElem?_eq_getElem hlt0,
                   Array.getElem?_eq_getElem hlt1, ← hb0, ← hb1, true_and]⟩⟩
@@ -1274,8 +1276,9 @@ public theorem bsslCtMemeq_native_callSpec (indBudget : Nat) (bounds : List (Sym
   bsslCtMemeq_callSpec_gen bsslTls13NativeMod (addrTakenSyms bsslTls13NativeMod)
     indBudget bounds (by
     simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-      List.mem_append]
-    left; right; left; simp [bssl_lc_core_fns, bsslCtMemeqFn]
+      bssl_lc_core_fns, List.mem_append]
+    left; right; left; left; left; left; left; left; left; left; left; left; left; left
+    dsimp only [Crypto.Mem.bssl_mem_fns, bsslCtMemeqFn]
     repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
 public theorem cert_ui8_toBytes_one (b : UInt8) :
@@ -1434,7 +1437,9 @@ private theorem bsslExpectFlight_common (M : Module) (targets : List Sym) (indBu
 
 private theorem bsslExpectFlightFn_mem_full : bsslExpectFlightFn ∈ bsslTls13FullMod.fns :=
   hs_fsm_mem_full (g := bsslExpectFlightFn) (by
-    dsimp only [bsslExpectFlightFn, bssl_hs_fsm_fns]
+    simp only [bsslExpectFlightFn, bssl_hs_fsm_fns, List.mem_append]
+    left; left; left; right
+    dsimp only [Ssl.Tls13Client.bssl_tls13_client_fns]
     repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
 
 public theorem bsslExpectFlight_native_callSpec (indBudget : Nat) (bounds : List (Sym × Nat))

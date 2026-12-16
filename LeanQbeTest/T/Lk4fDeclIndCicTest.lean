@@ -29,8 +29,8 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Arch-free (`0` X64/Arm64 imports, `<= std3`, `0` `sorry`, `0` custom axioms) verification and
 non-vacuity test suite for `Env/AddDeclFullCert`, `Env/InductiveCicBridge`, and `Env/DeclCicBridge`:
 1. Compile-time arch-isolation guards (`checkEnvNoArm` + `checkEnvNoX64`) & `#assert_std3` audit.
-2. Structural checks on `600`-fn `lkAddDeclIndFullMod` (`100%` of `Inductive`/`Nested`/`Quot`/
-   `AddDecl`, `checkAcyclicTrie = true`, `roOk = true`, `5` externs, `LkIndNestedAllExtOk`).
+2. Structural checks on `609`-fn `lkAddDeclIndFullMod` (`100%` of `Inductive`/`Nested`/`Quot`/
+   `AddDecl`, `checkAcyclicTrie = true`, `roOk = true`, `7` externs, `LkIndNestedAllExtOk`).
 3. Concrete finite-`Mem 64` closed-module witnesses (`Γext := False`, `Ψ := False`, ZERO mocks!):
    `nv_full_mod_add_decl_quot_idempotent` (`rc = 0#32`) &
    `nv_full_mod_add_decl_mutual_rejects_safe` (`rc = 13#32`).
@@ -125,12 +125,12 @@ private theorem test_exported_bridges_std3 : True := by
 
 #assert_std3 test_exported_bridges_std3
 
-/-! ## 3. Structural Module & Coverage Checks (`600`-Fn `lkAddDeclIndFullMod`) -/
+/-! ## 3. Structural Module & Coverage Checks (`609`-Fn `lkAddDeclIndFullMod`) -/
 
 theorem test_full_mod_structure :
     lkAddDeclIndFullMod.checkAcyclicTrie = true ∧
     lkAddDeclIndFullMod.fns.all (fun fn => fn.checkRoOk []) = true ∧
-    lkAddDeclIndFullMod.fns.length = 600 ∧ lkAddDeclIndFullMod.externs.length = 5 ∧
+    lkAddDeclIndFullMod.fns.length = 609 ∧ lkAddDeclIndFullMod.externs.length = 7 ∧
     lk_env_add_decl ∈ lkAddDeclIndFullMod.fns ∧ lk_env_add_quot ∈ lkAddDeclIndFullMod.fns ∧
     lk_env_add_inductive ∈ lkAddDeclIndFullMod.fns ∧
     lk_ind_add_core ∈ lkAddDeclIndFullMod.fns :=
@@ -150,7 +150,7 @@ theorem test_full_moduleOkRoInd (Γext : Env) (Ψ : RoState → CodeSpecEnv)
 /-! ## 4. Concrete Finite-`Mem 64` Closed-Module Witnesses (`Γext := False`, `Ψ := False`) -/
 
 /-- **Concrete Finite-`Mem 64` Witness 1 (`lk_env_add_decl` on `quotDecl` idempotent path)**:
-executes compiled `lk_env_add_decl.body` inside `600`-fn `lkAddDeclIndFullMod_moduleOkRoInd`
+executes compiled `lk_env_add_decl.body` inside `609`-fn `lkAddDeclIndFullMod_moduleOkRoInd`
 (`Γext := False`, `Ψ := False`) on `decl = 9#64` (`quotDecl`) with concrete `LkEnv` (`quot_init=1`,
 `upstream_env = NULL`), returning `rc = 0#32` with `m' = m0`! -/
 theorem nv_full_mod_add_decl_quot_idempotent :
@@ -196,7 +196,7 @@ theorem nv_full_mod_add_decl_quot_idempotent :
     ↓reduceIte]; exact ⟨trivial, trivial⟩
 
 /-- **Concrete Finite-`Mem 64` Witness 2 (`lk_env_add_decl` rejects safe `mutualDefnDecl` even when
-`check = 0`)**: executes compiled `lk_env_add_decl.body` inside `600`-fn
+`check = 0`)**: executes compiled `lk_env_add_decl.body` inside `609`-fn
 `lkAddDeclIndFullMod_moduleOkRoInd` (`Γext := False`, `Ψ := False`) on a concrete `mutualDefnDecl`
 (`safety = 1#8`), returning `rc = 13#32` (`LK_ERR_OTHER`) with `m' = m0`! -/
 theorem nv_full_mod_add_decl_mutual_rejects_safe :
@@ -304,7 +304,7 @@ private def nvSeqStaticMem : Mem 64 → Prop :=
 
 private def nvSeqEnvFrame (len ver : BitVec 64) (m : Mem 64) : Prop :=
   ∃ (errB qi tl : BitVec 32) (upGen : BitVec 64) (slots : List LkEnvSlot) (R : Mem 64 → Prop),
-    slots.length = 4 ∧ (∀ s ∈ slots, s.state ≠ 2#64) ∧
+    slots.length = 4 ∧ (∀ s ∈ slots, (s.state &&& 3#64) ≠ 2#64) ∧
     (cell (t := i32) (0x7000#64 + 48#64) errB ⋆ nvSeqRoStaticMem ⋆
      lkEnvFullMem 0x3000#64 0x3100#64 4#64 len 0#64 qi tl ver 0#64 upGen ⋆
      lkEnvSlots 0x3100#64 slots ⋆ R) m
@@ -357,17 +357,20 @@ private def nvSeqDen : LkHeapDen :=
        (lkenv = nvLkEnv4 ∧ nvSeqEnvFrame 1#64 4#64 m) ∨
        (lkenv = nvLkEnv5 ∧ nvSeqEnvFrame 2#64 5#64 m)) }
 
-/-- Concrete `Γext` providing only `lk_expr_check_structural` returning `0#32` on our 4 well-formed
-concrete `Expr` pointers (`0x44E0`, `0x44C0`, `0x45E0`, `0x45C0`). -/
+/-- Concrete `Γext` providing `lk_expr_check_structural` returning `0#32` on our 4 well-formed
+concrete `Expr` pointers and `lk_env_update_clean_single` preserving heap memory. -/
 private def nvSeqGammaExt : Env :=
   fun f as bs xs m Q _ =>
-    f = "lk_expr_check_structural" ∧ ∃ (ha : as = [i64, i64]) (hb : bs = [i32]),
+    (f = "lk_expr_check_structural" ∧ ∃ (ha : as = [i64, i64]) (hb : bs = [i32]),
       (ha ▸ xs : Tup Val [i64, i64]).1 = 0x1000#64 ∧
       ((ha ▸ xs : Tup Val [i64, i64]).2.1 = 0x44E0#64 ∨
        (ha ▸ xs : Tup Val [i64, i64]).2.1 = 0x44C0#64 ∨
        (ha ▸ xs : Tup Val [i64, i64]).2.1 = 0x45E0#64 ∨
        (ha ▸ xs : Tup Val [i64, i64]).2.1 = 0x45C0#64) ∧
-      Q (hb ▸ (0#32, ())) m
+      Q (hb ▸ (0#32, ())) m) ∨
+    (f = "lk_env_update_clean_single" ∧ ∃ (ha : as = [i64, i64, i64, i64]) (hb : bs = [i32]),
+      (ha ▸ xs : Tup Val [i64, i64, i64, i64]).1 = 0x1000#64 ∧
+      Q (hb ▸ (0#32, ())) m)
 
 /-- Concrete monotonic `CodeSpecEnv` `Ψ` for the 5-declaration witness:
 - `addIndFn = 0xA020`: advances `LkEnv.ver` (`0 → 1 → 2 → 3`) at `0x3028` and returns `0#32`
@@ -850,7 +853,7 @@ private theorem nv_expr_flags_fwd {ePtr d : BitVec 64} {hdr : LeanObjHdr} {m : M
   have hStMem : "lk_expr_check_structural" ∉ lkAddDeclIndFullFns.map Fn.name := by decide +kernel
   dsimp only [lkExpVoidCps, lkCps, cSpec, cCall]
   refine ⟨_, ⟨_, _, Or.inl (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-    ⟨hStMem, rfl, rfl, rfl, rfl, hPtr, ?_⟩))))))), fun _ _ h => h, fun _ _ _ _ h => h⟩,
+    ⟨hStMem, Or.inl ⟨rfl, rfl, rfl, rfl, hPtr, ?_⟩⟩))))))), fun _ _ h => h, fun _ _ _ _ h => h⟩,
     fun _ _ h => h⟩
   dsimp only [lkExpectOkRcSpec]; rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
   have hT : ¬ hdr.tag.setWidth 32 = 2#32 ∧ ¬ (11#32 : BitVec 32).ult (hdr.tag.setWidth 32) = true ∧
@@ -876,13 +879,6 @@ private theorem nv_expr_flags_fwd {ePtr d : BitVec 64} {hdr : LeanObjHdr} {m : M
   rw [ite_eq_right (by simp [hFlags.2.2.2])]
   simp only [Bool.true_eq_false, ↓reduceIte]
   exact hCont
-private theorem nv_addConst_has :
-    (lkEnvCertEnv : Env).Has (as := [i64, i64, i64, i64]) (bs := [i32]) "lk_env_add_const"
-      (fun (rt, pool, env, ci, ()) m Q X =>
-        lkEnvInsertCoreSpec (rt, pool, env, ci, 0#32, ()) m Q X) :=
-  Env.Sat.has_of_noExit_false lkEnvCertEnv_sat (by
-    dsimp only [lkEnvCertSpecs]; apply List.mem_append_left; apply List.mem_append_right
-    exact List.mem_of_getElem? (i := 20) rfl) rfl
 private theorem nv_mod4 (x : BitVec 64) : (x &&& 3#64).toNat < 4 :=
   bv64_and_mask_lt (n := 4#64) (by decide) (by decide)
 private theorem nv_slot0 {j : Nat} (hj : j < 4) :
@@ -1049,11 +1045,12 @@ private theorem nv_store_fwd {len ver ciPtr nmPtr dst : BitVec 64} {nm : LkName}
         (slots.set dst.toNat ⟨nmPtr, nm.hash, ciPtr, 1#64⟩) ⋆ R) m' → Q (0#32, ()) m') :
     let Γb := lkFullLayer3Base nvSeqGammaExt nvSeqPsi RoState.empty
     lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
-      (cSpec Γb "lk_env_set_const" t4 [i32]) (0x1000#64, 0x2000#64, 0x3000#64, ciPtr, 1#32, ()) m
+      (cSpec Γb "lk_env_set_const" t4 [i32])
+      (cSpec Γb "lk_env_update_clean_single" t4 [i32])
+      (0x1000#64, 0x2000#64, 0x3000#64, ciPtr, 1#32, ()) m
       (fun (ok, err, ()) m' => Q (if ok then 0#32 else err, ()) m') (fun _ _ _ _ => False) := by
   dsimp only [lkEnvStoreConstSpec, cSpec, cCall]; rw [ite_eq_left (by decide)]
-  refine ⟨_, ⟨_, _, Or.inl (Or.inl (Or.inr (Or.inl (nv_addConst_has _ m _ _ ?_)))),
-    fun _ _ h => h, fun _ _ _ _ h => h⟩, fun _ _ h => h⟩
+  refine ⟨_, lkFullLayer3Base_enter_add_const ?_, fun _ _ h => h⟩
   dsimp only [lkEnvInsertCoreSpec, lkCinfoKindSpec, lkObjTagSpec, lkCinfoCValFieldSpec]
   have hS := hMem
   unfold nvSeqStateMem nvSeqStaticMem nvSeqRoStaticMem lkEnvFullMem lkEnvStructMem at hMem
@@ -1075,9 +1072,9 @@ private theorem nv_store_fwd {len ver ciPtr nmPtr dst : BitVec 64} {nm : LkName}
     rw [ite_eq_left (by decide)]; refine ⟨kns, by decide, by decide, hLen, hMeta, ?_⟩
     rw [show (4#64 : BitVec 64) - 1#64 = 3#64 by decide, show (4#64 : BitVec 64).toNat = 4 from rfl,
         hFind]
-    dsimp only [lkEnvInsertAfterLocalSpec]
+    dsimp only [lkEnvInsertAfterLocalSpec, lkEnvInsertAfterUpSpec]
     rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide)]
-    dsimp only [lkEnvInsertPhase2Spec]
+    dsimp only [lkEnvInsertSlotWrap, lkEnvInsertPhase2Spec]; rw [ite_eq_left rfl]
     refine ⟨by decide, by decide, by decide, hLen,
       by unfold nvSeqStateMem at hS; framecalc using hS, ?_⟩
     rw [show (4#64 : BitVec 64) - 1#64 = 3#64 by decide, show (4#64 : BitVec 64).toNat = 4 from rfl,
@@ -1093,7 +1090,15 @@ private theorem nv_store_fwd {len ver ciPtr nmPtr dst : BitVec 64} {nm : LkName}
     | (refine ⟨⟨0#32, 16#16, 1#8, 2#8⟩, _, by framecalc using hm6, fun m7 hm7 => ?_⟩
        rw [show lkIncRcN ⟨0#32, 16#16, 1#8, 2#8⟩ 1 = ⟨0#32, 16#16, 1#8, 2#8⟩ from rfl] at hm7)
     refine ⟨by unfold nvSeqStaticMem nvSeqRoStaticMem; framecalc using hm7, fun m8 hm8 => ?_⟩
-    rw [ite_eq_right (by decide)]; exact hCont m8 (by unfold nvSeqStateMem; framecalc using hm8)
+    rw [ite_eq_right (by decide), ite_eq_left (by decide)]
+    simp only [↓reduceIte]
+    have hUpdMem : "lk_env_update_clean_single" ∉ lkAddDeclIndFullFns.map Fn.name := by
+      decide +kernel
+    exact ⟨fun _ m'' => Q (0#32, ()) m'', ⟨fun _ m'' => Q (0#32, ()) m'', _,
+      Or.inl (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        ⟨hUpdMem, Or.inr ⟨rfl, rfl, rfl, rfl,
+          hCont m8 (by unfold nvSeqStateMem; framecalc using hm8)⟩⟩))))))),
+      fun _ _ h => h, fun _ _ _ _ h => h⟩, fun _ _ h => h⟩
 private theorem nv_defn_add_decl_step {m : Mem 64} {R : Mem 64 → Prop} {Q : Post [i32]}
     (hMem : (nvSeqStateMem 0#64 3#64 nvSlots0 ⋆ R) m)
     (hCont : ∀ m', (nvSeqStateMem 1#64 4#64 nvSlots4 ⋆ R) m' → Q (0#32, ()) m') :
@@ -1208,12 +1213,13 @@ private theorem nv_thm_add_decl_step {m : Mem 64} {R : Mem 64 → Prop} {Q : Pos
         rw [List.getElem?_set_ne (by omega), nv_slot0 hNLt]
       refine ⟨?_, (iOk + 1#64) &&& 3#64, ?_⟩
       · dsimp only [lkEnvFindSlot]; rw [hG1]; dsimp only [sl4]
-        rw [ite_eq_right (by decide : ¬ (1#64 : BitVec 64) = 0#64),
+        rw [ite_eq_right (by decide : ¬ (1#64 &&& 3#64 : BitVec 64) = 0#64),
           ite_eq_right (by intro h; rw [hEq, ite_eq_left rfl] at h
                            exact hneNm (Option.some.inj h.2.2)), hG2]; rfl
       · dsimp only [lkEnvFindInsertSlot]; rw [hG1]; dsimp only [sl4]
-        rw [ite_eq_right (by decide : ¬ (1#64 : BitVec 64) = 0#64),
-          ite_eq_right (by decide : ¬ ((1#64 : BitVec 64) = 2#64 ∧ (4#64 : BitVec 64) = 4#64)),
+        rw [ite_eq_right (by decide : ¬ (1#64 &&& 3#64 : BitVec 64) = 0#64),
+          ite_eq_right (by decide :
+            ¬ ((1#64 &&& 3#64 : BitVec 64) = 2#64 ∧ (4#64 : BitVec 64) = 4#64)),
           hG2]; rfl
     · have hG1 : (nvSlots0.set i4.toNat sl4)[iOk.toNat]? = some ⟨0#64, 0#64, 0#64, 0#64⟩ := by
         rw [List.getElem?_set_ne (Ne.symm hEq), nv_slot0 hltOk]
@@ -1281,7 +1287,7 @@ private theorem nv_cell8_eq {m : Mem 64} {a : BitVec 64} {v1 v2 : BitVec 8}
     {R1 R2 : Mem 64 → Prop} (h1 : (cell (t := i8) a v1 ⋆ R1) m)
     (h2 : (cell (t := i8) a v2 ⋆ R2) m) : v1 = v2 :=
   Option.some.inj ((loadVal_cell (by decide) h1).symm.trans (loadVal_cell (by decide) h2))
-private theorem nv_slots0_no_tomb : ∀ s ∈ nvSlots0, s.state ≠ 2#64 := by
+private theorem nv_slots0_no_tomb : ∀ s ∈ nvSlots0, (s.state &&& 3#64) ≠ 2#64 := by
   intro s hs; simp [nvSlots0] at hs; subst hs; decide
 private theorem nv_list_set_all {α : Type} {P : α → Prop} {x : α} (hx : P x) :
     ∀ {l : List α} {i : Nat}, (∀ y ∈ l, P y) → ∀ y ∈ l.set i x, P y
@@ -1294,11 +1300,11 @@ private theorem nv_list_set_all {α : Type} {P : α → Prop} {x : α} (hx : P x
     rcases List.mem_cons.mp hy with rfl | h'
     · exact hl _ List.mem_cons_self
     · exact nv_list_set_all hx (fun z hz => hl z (List.mem_cons_of_mem _ hz)) _ h'
-private theorem nv_slots4_no_tomb : ∀ s ∈ nvSlots4, s.state ≠ 2#64 :=
+private theorem nv_slots4_no_tomb : ∀ s ∈ nvSlots4, (s.state &&& 3#64) ≠ 2#64 :=
   nv_list_set_all (by decide) nv_slots0_no_tomb
 private theorem nv_denEnv_of_state {len ver : BitVec 64} {slots : List LkEnvSlot}
     {m : Mem 64} {R : Mem 64 → Prop} (hMem : (nvSeqStateMem len ver slots ⋆ R) m)
-    (hLenS : slots.length = 4) (hNoT : ∀ s ∈ slots, s.state ≠ 2#64) :
+    (hLenS : slots.length = 4) (hNoT : ∀ s ∈ slots, (s.state &&& 3#64) ≠ 2#64) :
     (len = 0#64 ∧ ver = 0#64 → nvSeqDen.denEnv m 0x3000#64 {}) ∧
     (len = 0#64 ∧ ver = 1#64 → nvSeqDen.denEnv m 0x3000#64 nvLkEnv1) ∧
     (len = 0#64 ∧ ver = 2#64 → nvSeqDen.denEnv m 0x3000#64 nvLkEnv2) ∧
@@ -1554,14 +1560,82 @@ private theorem nv_unwrap_struct {eP : BitVec 64} {m : Mem 64} {Q : Post [i32]}
       rw [ite_eq_right (by decide), ite_eq_right (by decide)] at hI
       rcases hI with ⟨Q3, hb0, hQ3⟩; exact ⟨Q3, _, hb0, hQ3⟩
   rcases hB0 with ⟨Q3, _, hb0, hQ3⟩
-  rcases hb0 with h1 | h2 | h3 | h4 | h5 | h6 | ⟨_, _, _, _, _, hPtr, hq3⟩
+  rcases hb0 with h1 | h2 | h3 | h4 | h5 | h6 | ⟨_, hExt⟩
   · exact False.elim (hNotin (by decide +kernel) h1)
   · exact False.elim (hNotin (by decide +kernel) h2)
   · exact False.elim (hNotin (by decide +kernel) h3)
   · exact False.elim (hNotin (by decide +kernel) h4)
   · exact False.elim (hNotin (by decide +kernel) h5)
   · exact False.elim (hNotin (by decide +kernel) h6)
-  · exact ⟨hQ0 _ _ (hQ1 _ _ (hQ2 _ _ (hQ3 _ _ hq3))), hPtr⟩
+  · rcases hExt with ⟨_, _, _, _, hPtr, hq3⟩ | ⟨hNe, _⟩
+    · exact ⟨hQ0 _ _ (hQ1 _ _ (hQ2 _ _ (hQ3 _ _ hq3))), hPtr⟩
+    · cases hNe
+private theorem nv_cleanUpd_faithful {declPtr : BitVec 64} :
+    CleanUpdFaithful nvSeqDen
+      (cSpec (lkFullLayer3Base nvSeqGammaExt nvSeqPsi RoState.empty)
+        "lk_env_update_clean_single" t4 [i32])
+      0x1000#64 0x2000#64 0x3000#64 declPtr := by
+  intro lkenv' m Q hEnv h
+  have hNotin : ∀ {tbl : List SpecEntry} {f : Sym} {as bs : List Ty} {xs : Tup Val as}
+      {m0 : Mem 64} {Q0 : Post bs} {X0 : XPost},
+      f ∉ tbl.map (·.name) → Env.ofTable tbl f as bs xs m0 Q0 X0 → False := by
+    intro tbl; induction tbl with
+    | nil => intro _ _ _ _ _ _ _ _ h0; exact h0
+    | cons e es ih =>
+      intro f as bs xs m0 Q0 X0 hni h0
+      rcases h0 with ⟨⟨h1, _, _⟩, _⟩ | ⟨_, h2⟩
+      · exact hni (by simp [h1])
+      · exact ih (fun hm => hni (List.mem_cons_of_mem _ hm)) h2
+  rcases h with ⟨Q0, ⟨Q1, X1, hL2, hQ1, _⟩, hQ0⟩
+  have hL1 : ∃ Q2 X2, lkFullLayer1Env nvSeqGammaExt nvSeqPsi RoState.empty
+      "lk_env_update_clean_single" t4 [i32] (0x1000#64, 0x2000#64, 0x3000#64, declPtr, ())
+      m Q2 X2 ∧ ∀ r m', Q2 r m' → Q1 r m' := by
+    rcases hL2 with h1 | hN
+    · exact ⟨Q1, X1, h1, fun _ _ hx => hx⟩
+    · dsimp only [lkIndNestedAllEnv] at hN
+      have hniN : "lk_env_update_clean_single" ∉
+          (lkIndNestedAllSteps (nvSeqPsi RoState.empty)).map (·.fn.name) := by
+        have hEq : (lkIndNestedAllSteps (nvSeqPsi RoState.empty)).map (·.fn.name) =
+            lkIndNested_fns.map Fn.name := by
+          change (lkIndNestedAllSteps (nvSeqPsi RoState.empty)).map (Fn.name ∘ EnvStep.fn) = _
+          rw [← List.map_map]; rfl
+        rw [hEq]; decide
+      rw [envFold_notin _ _ "lk_env_update_clean_single" t4 [i32] hniN] at hN
+      rcases hN with ⟨Q2, ⟨_, h1⟩, hQ2⟩; exact ⟨Q2, _, h1, hQ2⟩
+  rcases hL1 with ⟨Q2, X2, h1, hQ2⟩
+  have hB0 : ∃ Q3 X3, lkFullBase0Env nvSeqGammaExt "lk_env_update_clean_single" t4 [i32]
+      (0x1000#64, 0x2000#64, 0x3000#64, declPtr, ()) m Q3 X3 ∧ ∀ r m', Q3 r m' → Q2 r m' := by
+    rcases h1 with hb0 | hI
+    · exact ⟨Q2, X2, hb0, fun _ _ hx => hx⟩
+    · dsimp only [lkIndFullEnv] at hI
+      have hniI : "lk_env_update_clean_single" ∉
+          (lkIndSteps (nvSeqPsi RoState.empty)).map (·.fn.name) := by
+        have hEq : (lkIndSteps (nvSeqPsi RoState.empty)).map (·.fn.name) = lkIndOwnNames := by
+          change (lkIndSteps (nvSeqPsi RoState.empty)).map
+            (Fn.name ∘ LeanQbe.T.Examples.LeanKernel.Env.InductiveWp5.EnvStep.fn) = _
+          rw [← List.map_map]; rfl
+        rw [hEq]; decide
+      rw [LeanQbe.T.Examples.LeanKernel.Env.InductiveWp5.envFold_notin _ _
+        "lk_env_update_clean_single" t4 [i32] hniI] at hI
+      dsimp only [lkIndBaseEnv] at hI
+      rw [ite_eq_right (by decide), ite_eq_right (by decide)] at hI
+      rcases hI with ⟨Q3, hb0, hQ3⟩; exact ⟨Q3, _, hb0, hQ3⟩
+  rcases hB0 with ⟨Q3, _, hb0, hQ3⟩
+  have hq : Q (0#32, ()) m := by
+    rcases hb0 with h1 | h2 | h3 | h4 | h5 | h6 | ⟨_, hExt⟩
+    · exact False.elim (hNotin (by decide +kernel) h1)
+    · exact False.elim (hNotin (by decide +kernel) h2)
+    · exact False.elim (hNotin (by decide +kernel) h3)
+    · exact False.elim (hNotin (by decide +kernel) h4)
+    · exact False.elim (hNotin (by decide +kernel) h5)
+    · exact False.elim (hNotin (by decide +kernel) h6)
+    · rcases hExt with ⟨hNe, _⟩ | ⟨_, _, _, _, hq3⟩
+      · cases hNe
+      · exact hQ0 _ _ (hQ1 _ _ (hQ2 _ _ (hQ3 _ _ hq3)))
+  have hUpdMem : "lk_env_update_clean_single" ∉ lkAddDeclIndFullFns.map Fn.name := by decide +kernel
+  exact ⟨_, ⟨_, _, Or.inl (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+    ⟨hUpdMem, Or.inr ⟨rfl, rfl, rfl, rfl, ⟨hq, hEnv⟩⟩⟩))))))),
+    fun _ _ hx => hx, fun _ _ _ _ hx => hx⟩, fun _ _ hx => hx⟩
 private theorem nv_cval_faithful {env : CicEnv} {lkenv : LkEnv} {cvalPtr : BitVec 64}
     {cv : LkConstantVal}
     (hCase : (lkenv = nvLkEnv3 ∧ cvalPtr = 0x4480#64 ∧ cv = nvLkIdBoolDefn.toConstantVal) ∨
@@ -1660,8 +1734,8 @@ private theorem nv_cval_faithful {env : CicEnv} {lkenv : LkEnv} {cvalPtr : BitVe
           · exact fun _ h => nomatch h
           · exact fun _ h => nomatch h
         exact ⟨_, ⟨_, _, Or.inl (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-          ⟨hStMem, rfl, rfl, rfl, rfl, hPtr, hq,
-            fun _ => ⟨hBnd, hEnv, hExpr, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩⟩))))))),
+          ⟨hStMem, Or.inl ⟨rfl, rfl, rfl, rfl, hPtr, hq,
+            fun _ => ⟨hBnd, hEnv, hExpr, fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩⟩⟩))))))),
           fun _ _ h => h, fun _ _ _ _ h => h⟩, fun _ _ h => h⟩
     , expr_data_faithful := @fun eP eE hdr d R m hExpr hmD => by
         rcases hExpr with ⟨rfl, rfl, R1, hm1⟩ | ⟨rfl, rfl, R1, hm1⟩ | ⟨rfl, rfl, R1, hm1⟩ |
@@ -1739,7 +1813,7 @@ private theorem nv_slots_eq_of_mem {a : BitVec 64} :
       (by framecalc using h1) (by framecalc using h2)
     rw [htl]
 private theorem nv_findInsert_not_reused {slots : List LkEnvSlot} {mask cap : BitVec 64}
-    (hNoT : ∀ s ∈ slots, s.state ≠ 2#64) :
+    (hNoT : ∀ s ∈ slots, (s.state &&& 3#64) ≠ 2#64) :
     ∀ (fuel : Nat) (idx : BitVec 64) {dst : BitVec 64} {reused : Bool},
       lkEnvFindInsertSlot slots mask idx cap cap fuel = some (dst, reused) → reused = false
   | 0, _, _, _, h => by
@@ -1750,11 +1824,11 @@ private theorem nv_findInsert_not_reused {slots : List LkEnvSlot} {mask cap : Bi
     | none => rw [hg] at h; cases h
     | some s =>
       rw [hg] at h; dsimp only at h
-      by_cases hs0 : s.state = 0#64
+      by_cases hs0 : (s.state &&& 3#64) = 0#64
       · rw [ite_eq_left hs0, ite_eq_right (Nat.lt_irrefl _)] at h
         injection h with hEq; exact (Prod.mk.inj hEq).2.symm
       · rw [ite_eq_right hs0] at h
-        have hsNe2 : s.state ≠ 2#64 := hNoT s (List.mem_of_getElem? hg)
+        have hsNe2 : (s.state &&& 3#64) ≠ 2#64 := hNoT s (List.mem_of_getElem? hg)
         rw [ite_eq_right (fun hx => hsNe2 hx.1)] at h
         exact nv_findInsert_not_reused hNoT fuel _ h
 private theorem nv_envFull_slots_sing {es cap len tombs ver upEnv upGen : BitVec 64}
@@ -1908,11 +1982,12 @@ private theorem nv_addConst_faithful {lkenv lkenv' : LkEnv} {declPtr : BitVec 64
     have hmR2 : (cell (t := i32) (0x7000#64 + 48#64) errB ⋆ nvSeqRoStaticMem ⋆ R0) mR2 :=
       sep_sing_cancel_eq nv_envFull_slots_sing (by framecalc using hmf0) hmTight
     refine ⟨mR2, hR2, hmTight, ?_⟩
-    dsimp only [lkEnvInsertAfterLocalSpec] at hA ⊢
+    dsimp only [lkEnvInsertAfterLocalSpec, lkEnvInsertAfterUpSpec] at hA ⊢
     rw [ite_eq_right (by decide : ¬ (0#32 = 0#32 ∧ (0#64 : BitVec 64) ≠ 0#64)),
         ite_eq_right (by decide : ¬ (4#64 : BitVec 64) = 0#64),
         ite_eq_right (by rw [hNoReh]; decide)] at hA ⊢
-    dsimp only [lkEnvInsertPhase2Spec] at hA ⊢
+    dsimp only [lkEnvInsertSlotWrap, lkEnvInsertPhase2Spec] at hA ⊢
+    rw [ite_eq_left rfl] at hA ⊢
     rcases hA with ⟨h1', h2', h3', h4', _, hbr'⟩
     refine ⟨h1', h2', h3', h4', by framecalc using hmTight, ?_⟩
     cases hIns : lkEnvFindInsertSlot slots (4#64 - 1#64) (qnm.hash &&& (4#64 - 1#64)) 4#64 4#64
@@ -1970,7 +2045,8 @@ private theorem nv_addConst_faithful {lkenv lkenv' : LkEnv} {declPtr : BitVec 64
           0#64 upGen0 ⋆ lkEnvSlots 0x3100#64 (slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩) ⋆
           R2) m3 := sep_iff.mpr ⟨mA3, mR2, hu3, hd3, hA3, hR2⟩
       refine ⟨hk2 m3 hm3R2, fun _ => ⟨lkenv', ?_, hAddPure⟩⟩
-      have hNoT' : ∀ s ∈ slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩, s.state ≠ 2#64 :=
+      have hNoT' : ∀ s ∈ slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩,
+          (s.state &&& 3#64) ≠ 2#64 :=
         nv_list_set_all (by dsimp only; decide) hNoT0
       have hFr3 : nvSeqEnvFrame (len + 1#64) (ver + 1#64) m3 :=
         ⟨errB, qi0, tl0, upGen0, slots.set dst.toNat ⟨nm0, qnm.hash, declPtr, 1#64⟩, R0,
@@ -2120,7 +2196,7 @@ private theorem nv_defn_payload_u {env : CicEnv} {m : Mem 64}
       have e4 : saf = 1#8 := nv_cell8_eq hmsaf (by framecalc using hRo); subst e4
       exact ⟨fun _ => rfl, Or.inr (Or.inl ⟨rfl, rfl, _, by framecalc using hRo⟩),
         nv_cval_faithful (Or.inl ⟨rfl, rfl, rfl⟩)⟩,
-    nv_addConst_faithful (Or.inl ⟨rfl, rfl, rfl, rfl⟩) hAdd4⟩
+    nv_addConst_faithful (Or.inl ⟨rfl, rfl, rfl, rfl⟩) hAdd4, nv_cleanUpd_faithful⟩
 private theorem nv_thm_payload_u {env : CicEnv} {m : Mem 64}
     (hEnv : nvSeqDen.denEnv m 0x3000#64 nvLkEnv4)
     (hAdd5 : nvLkEnv4.addConst (.thmInfo nvLkTrueOkThm) = some nvLkEnv5) :
@@ -2140,7 +2216,7 @@ private theorem nv_thm_payload_u {env : CicEnv} {m : Mem 64}
       exact ⟨Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, by framecalc using hRo⟩)),
         Or.inr (Or.inr (Or.inr ⟨rfl, rfl, _, by framecalc using hRo⟩)),
         nv_cval_faithful (Or.inr ⟨rfl, rfl, rfl⟩)⟩,
-    nv_addConst_faithful (Or.inr ⟨rfl, rfl, rfl, rfl⟩) hAdd5⟩
+    nv_addConst_faithful (Or.inr ⟨rfl, rfl, rfl, rfl⟩) hAdd5, nv_cleanUpd_faithful⟩
 private theorem nv_idBool_hooks :
     ∀ ty' val',
       RespectsStdHooks (.defn (lkNameToVName nvLkIdBoolDefn.toConstantVal.name) 0 ty' val') :=
@@ -2319,7 +2395,7 @@ private theorem nv_seq_5decl_unbounded_std3_check : True := by
 #assert_std3 nv_seq_5decl_cic_sound_bounded
 #assert_std3 nv_seq_5decl_unbounded_std3_check
 
-#eval IO.println ("[Lk4fDeclIndCicTest] PASS: 600-fn lkAddDeclIndFullMod + " ++
+#eval IO.println ("[Lk4fDeclIndCicTest] PASS: 609-fn lkAddDeclIndFullMod + " ++
   "AddDecl/Quot/Inductive/Nested CIC bridges + 5-decl non-vacuity witnesses (<= std3, 0 ISA)")
 
 end LeanQbeTest.T.Lk4fDeclIndCicTest

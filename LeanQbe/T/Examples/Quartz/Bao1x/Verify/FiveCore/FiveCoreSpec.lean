@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 
 Strictly Tier-0 (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/`unsafe`)
 foundation module for the Baochip-1x 5-Core (`VexRiscv` + all `4` BIO `PicoRV32` cores)
-end-to-end verification demo over the 5-model-reviewed conservative AMBA bus (`AmbaBus.lean`):
+end-to-end verification demo over the conservative AMBA bus (`AmbaBus.lean`):
 
 1. **Pure 5-Core Mathematical Spec:**
    - `bioCore0Spec x = 3 * x + 1`
@@ -126,7 +126,7 @@ theorem fiveCoreMailbox_valid :
 
 /-- Readable `Kraken.RISCV.Program` for BIO Core 0 (`7` words):
 sets `event[1]` (READY), pops `x` from `x16`, computes `3 * x + 1`, pushes to `x17`, parks. -/
-def bioProg0Prog : Kraken.RISCV.Program :=
+noncomputable def bioProg0Prog : Kraken.RISCV.Program :=
   [ .instr ⟨.ADDI .x28 .x0  (.int64 2)⟩
   , .instr ⟨.ADDI .x10 .x16 (.int64 0)⟩
   , .instr ⟨.ADDI .x11 .x0  (.int64 3)⟩
@@ -137,7 +137,7 @@ def bioProg0Prog : Kraken.RISCV.Program :=
 
 /-- Readable `Kraken.RISCV.Program` for BIO Core 1 (`4` words):
 pops `y0` from `x17`, computes `y0 ^^^ 0x4A`, pushes to `x18`, parks. -/
-def bioProg1Prog : Kraken.RISCV.Program :=
+noncomputable def bioProg1Prog : Kraken.RISCV.Program :=
   [ .instr ⟨.ADDI .x10 .x17 (.int64 0)⟩
   , .instr ⟨.XORI .x10 .x10 (.int64 0x4A)⟩
   , .instr ⟨.ADDI .x18 .x10 (.int64 0)⟩
@@ -145,7 +145,7 @@ def bioProg1Prog : Kraken.RISCV.Program :=
 
 /-- Readable `Kraken.RISCV.Program` for BIO Core 2 (`6` words):
 pops `y1` from `x18`, computes `5 * y1 + 7`, pushes to `x19`, parks. -/
-def bioProg2Prog : Kraken.RISCV.Program :=
+noncomputable def bioProg2Prog : Kraken.RISCV.Program :=
   [ .instr ⟨.ADDI .x10 .x18 (.int64 0)⟩
   , .instr ⟨.ADDI .x11 .x0  (.int64 5)⟩
   , .instr ⟨.MUL  .x10 .x10 .x11⟩
@@ -156,7 +156,7 @@ def bioProg2Prog : Kraken.RISCV.Program :=
 /-- Readable `Kraken.RISCV.Program` for BIO Core 3 (`8` words):
 pops `y2` from `x19`, extracts `cid = 3` from `x31` via two `srli 15` (avoiding E2 `shamt=20`),
 adds `3`, pushes `fiveCoreSpec x` to `x16`, sets `event[0]` (DONE) and `gpio[0]`, parks. -/
-def bioProg3Prog : Kraken.RISCV.Program :=
+noncomputable def bioProg3Prog : Kraken.RISCV.Program :=
   [ .instr ⟨.ADDI .x10 .x19 (.int64 0)⟩
   , .instr ⟨.SRLI .x11 .x31 15⟩
   , .instr ⟨.SRLI .x11 .x11 15⟩
@@ -279,12 +279,43 @@ def VEX_SKIP_WR_PC      : BitVec 32 := 0x6002_03A8#32  -- +0x3A8: advance pointe
 def VEX_RODATA_OFF      : Nat       := 0x3BC           -- 768 + 47 * 4 = 956 bytes
 def VEX_RODATA_PC       : BitVec 32 := 0x6002_03BC#32  -- +0x3BC: 25-word `allBioProgWords`
 
+/-- Real RFC 8032 Ed25519ph (`dom2(1, "")`, `aadLen = 0`) 64-byte (`16`-word) signature over
+`vexStage1Bytes[0x84..0x420]` (`signedLen = 924`), signed with the public Baochip-1x developer
+key matching burned-in slot `3` (`TAG_DEV = "dev "` in `bao1x-boot0.img`). -/
+def vexStage1SigWords : List (BitVec 32) :=
+  [ 0x368dead7#32, 0x6d226ef7#32, 0x27ba0d10#32, 0xec113a7d#32
+  , 0x11715ee4#32, 0xf92c005d#32, 0xd75eaa6d#32, 0xba00ebaf#32
+  , 0xb9383abd#32, 0xbb32f13d#32, 0x75380a39#32, 0xab4f4f46#32
+  , 0xfd0872e4#32, 0xa6c9b8aa#32, 0xd1831b7e#32, 0x0eb5deb2#32 ]
+
+/-- Exact `36`-word (`144`-byte) burned-in 4-pubkey table (`bao1`, `bao2`, `beta`, `dev `) copied
+from `bao1x-boot0.img[0xbc..0x14c]` into `vexStage1Bytes[0xbc..0x14c]` (required by `boot0`'s
+second `compare_refkeys` check on `boot1`'s `SignatureInFlash` header). -/
+def vexStage1PubkeyWords : List (BitVec 32) :=
+  [ 0x985f7aa8#32, 0x51fbabda#32, 0xe5c2c32f#32, 0xeb3b9b74#32
+  , 0xd2882319#32, 0xdda76001#32, 0x9dfb8858#32, 0x3a5209a4#32
+  , 0x316f6162#32, 0xc65d1379#32, 0xf7f4af67#32, 0x03b952d3#32
+  , 0xbf8e7828#32, 0x7886c792#32, 0x77b33821#32, 0x19150b37#32
+  , 0x8828314e#32, 0x326f6162#32, 0x29999780#32, 0x404ed0ed#32
+  , 0xca524b12#32, 0xb254aee9#32, 0x2af7df4b#32, 0x4c008a7b#32
+  , 0xd15b0641#32, 0xa7782040#32, 0x61746562#32, 0xe3ea9b1c#32
+  , 0x75c8ea2a#32, 0x9480c107#32, 0x1cff7e38#32, 0x82426174#32
+  , 0x5281fdaf#32, 0x2e3571d8#32, 0xbb583fdf#32, 0x20766564#32 ]
+
+/-- Lower 256 bits (`R` compressed curve point) of `vexStage1SigHeader.signature`. -/
+def vexStage1SigLo256 : BitVec 256 :=
+  0xba00ebafd75eaa6df92c005d11715ee4ec113a7d27ba0d106d226ef7368dead7#256
+
+/-- Upper 256 bits (`S` canonical scalar `< edL`) of `vexStage1SigHeader.signature`. -/
+def vexStage1SigHi256 : BitVec 256 :=
+  0x0eb5deb2d1831b7ea6c9b8aafd0872e4ab4f4f4675380a39bb32f13db9383abd#256
+
 /-- Parsed Bao1x `SignatureInFlash` header embedded at `BOOT1_START = 0x6002_0000` in
 `vexStage1Bytes`: passes every `bao1x-boot0.img` `validate_image` header/bounds/function-code/ARB
-check (`version = 0x100`, `magic = "yumyBao3"`, `signedLen = 924`, `functionCode = 2` [`Boot1`],
-`antiRollback = 1`, `aadLen = 0`). -/
+and RFC 8032 Ed25519ph signature check (`version = 0x100`, `magic = "yumyBao3"`, `signedLen = 924`,
+`functionCode = 2` [`Boot1`], `antiRollback = 1`, `aadLen = 0`, valid `dev.key` Ed25519ph sig). -/
 def vexStage1SigHeader : SigBlockHeader where
-  signature    := 0#512
+  signature    := vexStage1SigHi256 ++ vexStage1SigLo256
   aadLen       := 0#32
   version      := BAOCHIP_SIG_VER
   magic0       := MAGIC_WORD0
@@ -295,15 +326,21 @@ def vexStage1SigHeader : SigBlockHeader where
 
 /-- Genuine `768`-byte (`192`-word) Bao1x `SignatureInFlash` header prefix for `vexStage1Bytes`:
 - Word `0` (`+0x00`): `0x3000_006f` (`jal x0, +0x300` -> `VEX_STAGE1_CODE_PC = 0x6002_0300`),
-- Words `1..32` (`+0x04..+0x83`): 64-byte signature + `aad_len = 0` + 60-byte AAD,
+- Words `1..16` (`+0x04..+0x43`): real 64-byte `dev.key` Ed25519ph signature (`vexStage1SigWords`),
+- Words `17..32` (`+0x44..+0x83`): `aad_len = 0` + 60-byte zero AAD,
 - Words `33..38` (`+0x84..+0x98`): `version`, `magic0`, `magic1`, `signedLen = 924`,
   `functionCode = 2` (`Boot1`), `antiRollback = 1`,
-- Words `39..191` (`+0x9c..+0x2ff`): zero-padded remainder of `SIGBLOCK_LEN = 768` bytes. -/
+- Words `39..46` (`+0x9c..+0xbb`): `8` zero words,
+- Words `47..82` (`+0xbc..+0x14b`): `36`-word burned-in 4-pubkey table (`vexStage1PubkeyWords`),
+- Words `83..191` (`+0x14c..+0x2ff`): `109` zero-padded remainder words (`SIGBLOCK_LEN = 768`). -/
 def vexStage1SigHeaderWords : List (BitVec 32) :=
   [0x3000_006f#32] ++
-  List.replicate 32 0#32 ++
+  vexStage1SigWords ++
+  List.replicate 16 0#32 ++
   [ BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32 ] ++
-  List.replicate 153 0#32
+  List.replicate 8 0#32 ++
+  vexStage1PubkeyWords ++
+  List.replicate 109 0#32
 
 /-- Readable `Kraken.RISCV.Program` for VexRiscv Stage-1 (`47` RV32IM instructions at
 `VEX_STAGE1_CODE_PC = 0x6002_0300`, reached via `0x6002_0000: jal x0, +0x300`).
@@ -315,7 +352,7 @@ as later `SW SFR_CTRL, 0x0FF`, so per-address FIFO orders them strictly) and pol
 atomically by `SFR_CTRL := 0x0FF` in `finishRestart`). Loads seed `x` from M2 RRAM
 `FIVE_CORE_SEED_ADDR = 0x6002_0500` (surviving `_start`'s 2 MiB SRAM zeroing) and stores
 `fiveCoreSpec x` to Main SRAM `FIVE_CORE_RESULT_ADDR = 0x6101_0004`. -/
-def vexStage1CodeProg : Kraken.RISCV.Program :=
+noncomputable def vexStage1CodeProg : Kraken.RISCV.Program :=
   [ -- Phase 1: disable BIO & sync unreset `pclkSnap` (`+0x300..+0x310`)
     .instr ⟨.LUI  .s0 (.int64 0x50124)⟩
   , .instr ⟨.SW   .x0 { base := .s0, offset := .int64 0 }⟩
@@ -377,7 +414,7 @@ def vexStage1CodeProg : Kraken.RISCV.Program :=
 
 /-- Exact resolved `Kraken.RISCV.Instr` sequence expected from `decode32 .RV32` on all `47`
 code words of `vexStage1CodeWords`. -/
-def vexStage1ExpectedInstrs : List Instr :=
+noncomputable def vexStage1ExpectedInstrs : List Instr :=
   [ ⟨.LUI  .s0 (.int64 0x50124)⟩
   , ⟨.SW   .x0 { base := .s0, offset := .int64 0 }⟩
   , ⟨.LW   .t0 { base := .s0, offset := .int64 0x40 }⟩
@@ -462,7 +499,7 @@ theorem vexStage1Code_assemble_exact :
   ⟨rfl, rfl⟩
 
 theorem vexStage1SigHeaderWords_length : vexStage1SigHeaderWords.length = 192 := by
-  unfold vexStage1SigHeaderWords
+  unfold vexStage1SigHeaderWords vexStage1SigWords vexStage1PubkeyWords
   simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
 
 theorem vexStage1CodeWords_length : vexStage1CodeWords.length = 47 := rfl
@@ -695,39 +732,99 @@ private theorem vexStage1Words_hdr_get (idx : Nat) (hi : idx < 192) :
   rw [List.getElem_append_left h1,
       List.getElem_append_left (by rw [vexStage1SigHeaderWords_length]; exact hi)]
 
-private theorem vexStage1SigHeaderWords_get_zero (idx : Nat) (h1 : 1 ≤ idx) (h2 : idx < 33) :
-    vexStage1SigHeaderWords[idx]'(by rw [vexStage1SigHeaderWords_length]; omega) = 0#32 := by
-  unfold vexStage1SigHeaderWords
-  have hA : idx < (([0x3000_006f#32] ++ List.replicate 32 0#32) ++
-      [BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32]).length := by
-    simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]; omega
-  have hB : idx < ([0x3000_006f#32] ++ List.replicate 32 0#32).length := by
-    simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]; omega
-  rw [List.getElem_append_left hA, List.getElem_append_left hB,
-      List.getElem_append_right (by simp; omega), List.getElem_replicate]
+private def vexHdrPfx39 : List (BitVec 32) :=
+  [0x3000_006f#32] ++ vexStage1SigWords ++ List.replicate 16 0#32 ++
+  [BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32]
 
-private theorem vexStage1SigHeaderWords_get_meta (k : Nat) (hk : k < 6) :
-    vexStage1SigHeaderWords[33 + k]'(by rw [vexStage1SigHeaderWords_length]; omega) =
-      ([BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32])[k]'(by simpa using hk) := by
-  unfold vexStage1SigHeaderWords
-  have hL : ([0x3000_006f#32] ++ List.replicate 32 0#32).length = 33 := by
+private theorem vexHdrPfx39_length : vexHdrPfx39.length = 39 := by
+  unfold vexHdrPfx39 vexStage1SigWords
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
+
+private theorem vexStage1SigHeaderWords_get_pfx39 (idx : Nat) (hi : idx < 39) :
+    vexStage1SigHeaderWords[idx]'(by rw [vexStage1SigHeaderWords_length]; omega) =
+      vexHdrPfx39[idx]'(by rw [vexHdrPfx39_length]; exact hi) := by
+  have hEq : vexStage1SigHeaderWords =
+      vexHdrPfx39 ++ List.replicate 8 0#32 ++ vexStage1PubkeyWords ++ List.replicate 109 0#32 := rfl
+  have h1 : idx < (vexHdrPfx39 ++ List.replicate 8 0#32 ++ vexStage1PubkeyWords).length := by
+    simp only [List.length_append, vexHdrPfx39_length, List.length_replicate]
+    have hp : vexStage1PubkeyWords.length = 36 := rfl; omega
+  have h2 : idx < (vexHdrPfx39 ++ List.replicate 8 0#32).length := by
+    simp only [List.length_append, vexHdrPfx39_length, List.length_replicate]; omega
+  simp only [hEq]
+  rw [List.getElem_append_left h1, List.getElem_append_left h2,
+      List.getElem_append_left (by rw [vexHdrPfx39_length]; exact hi)]
+
+private theorem vexStage1SigHeaderWords_get_sig (j : Fin 16) :
+    vexStage1SigHeaderWords[1 + j.val]'(by rw [vexStage1SigHeaderWords_length]; omega) =
+      vexStage1SigWords[j.val]'(by have := j.isLt; exact this) := by
+  rw [vexStage1SigHeaderWords_get_pfx39 (1 + j.val) (by omega)]
+  revert j; decide
+
+private theorem vexStage1SigHeaderWords_get_aad :
+    vexStage1SigHeaderWords[17]'(by rw [vexStage1SigHeaderWords_length]; decide) = 0#32 := by
+  rw [vexStage1SigHeaderWords_get_pfx39 17 (by decide)]; decide
+
+private theorem vexStage1SigHeaderWords_get_meta (k : Fin 6) :
+    vexStage1SigHeaderWords[33 + k.val]'(by rw [vexStage1SigHeaderWords_length]; omega) =
+      ([BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32])[k.val]'(by
+        have := k.isLt; exact this) := by
+  rw [vexStage1SigHeaderWords_get_pfx39 (33 + k.val) (by omega)]
+  revert k; decide
+
+/-- Exact `231`-word (`924`-byte) signed payload of `vexStage1Bytes` (`[0x84..0x420)`),
+excluding the leading trampoline/signature/AAD region `[0x00..0x84)`. -/
+def vexStage1SignedWords : List (BitVec 32) :=
+  [ BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32 ] ++
+  List.replicate 8 0#32 ++
+  vexStage1PubkeyWords ++
+  List.replicate 109 0#32 ++
+  vexStage1CodeWords ++
+  allBioProgWords
+
+theorem vexStage1SignedWords_length : vexStage1SignedWords.length = 231 := by
+  unfold vexStage1SignedWords vexStage1PubkeyWords vexStage1CodeWords
+  simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate,
+    allBioProgWords_length]
+
+/-- Every signed word `j < 231` of `vexStage1Bytes` at `0x84 + 4*j` equals
+`vexStage1SignedWords[j]`. -/
+theorem vexStage1Bytes_signedWord_eq (j : Nat) (hj : j < 231) :
+    readU32LE vexStage1Bytes (UNSIGNED_LEN + 4 * j) =
+      vexStage1SignedWords[j]'(by rw [vexStage1SignedWords_length]; exact hj) := by
+  have hW := vexStage1_partition_and_rodata_exact.2.2.2.2.1
+  have hOff : UNSIGNED_LEN + 4 * j = 4 * (33 + j) := by unfold UNSIGNED_LEN; omega
+  rw [hOff, hW (33 + j) (by rw [vexStage1Words_length]; omega)]
+  have hSplit : vexStage1Words =
+      ([0x3000_006f#32] ++ vexStage1SigWords ++ List.replicate 16 0#32) ++
+      vexStage1SignedWords := by
+    unfold vexStage1Words vexStage1SigHeaderWords vexStage1SignedWords
+    simp only [List.append_assoc]
+  have hPfxLen : ([0x3000_006f#32] ++ vexStage1SigWords ++ List.replicate 16 0#32).length = 33 := by
+    unfold vexStage1SigWords
     simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
-  have hA : 33 + k < (([0x3000_006f#32] ++ List.replicate 32 0#32) ++
-      [BAOCHIP_SIG_VER, MAGIC_WORD0, MAGIC_WORD1, 924#32, 2#32, 1#32]).length := by
-    rw [List.length_append, hL]; simp; omega
-  rw [List.getElem_append_left hA, List.getElem_append_right (by omega)]
-  simp
+  simp only [hSplit]
+  rw [List.getElem_append_right (by omega)]
+  congr 1; omega
+
+/-- Each of the `16` signature words in `vexStage1SigWords` matches the corresponding 32-bit
+little-endian slice of `vexStage1SigHeader.signature`. -/
+theorem vexStage1SigWords_eq_sig_slice (j : Fin 16) :
+    vexStage1SigWords[j.val] =
+      if h : j.val < 8 then vexStage1SigLo256.extractLsb' (32 * j.val) 32
+      else vexStage1SigHi256.extractLsb' (32 * (j.val - 8)) 32 := by
+  revert j; decide
 
 /-- **Genuine Bao1x `SignatureInFlash` Header Certificate (`vexStage1_sigHeader_valid`):**
 Certifies directly on `vexStage1Bytes` at `BOOT1_START = 0x6002_0000` that:
 1. Entry trampoline word `+0x00` is `0x3000_006f` (`jal x0, +0x300` -> `VEX_STAGE1_CODE_PC`),
-2. Header fields `+0x04..+0x98` in `vexStage1Bytes` match `vexStage1SigHeader` bit-for-bit,
+2. Signature words `+0x04..+0x43` match `vexStage1SigWords` (real `dev.key` Ed25519ph signature)
+   and header fields `+0x44..+0x98` match `vexStage1SigHeader` bit-for-bit,
 3. `version = BAOCHIP_SIG_VER`, `magic0 = MAGIC_WORD0`, `magic1 = MAGIC_WORD1`,
    `signedLen = 924 = vexStage1Bytes.size - UNSIGNED_LEN ≤ ONEWAY_START - 132 - BOOT1_START`,
    `ValidTargetFunctionCode BOOT1_START 2#32`, and `antiRollback = 1#32`! -/
 theorem vexStage1_sigHeader_valid :
     readU32LE vexStage1Bytes 0x00 = 0x3000_006f#32 ∧
-    (∀ j : Fin 16, readU32LE vexStage1Bytes (0x04 + 4 * j.val) = 0#32) ∧
+    (∀ j : Fin 16, readU32LE vexStage1Bytes (0x04 + 4 * j.val) = vexStage1SigWords[j.val]) ∧
     readU32LE vexStage1Bytes 0x44 = vexStage1SigHeader.aadLen ∧
     readU32LE vexStage1Bytes 0x84 = vexStage1SigHeader.version ∧
     readU32LE vexStage1Bytes 0x88 = vexStage1SigHeader.magic0 ∧
@@ -750,27 +847,26 @@ theorem vexStage1_sigHeader_valid :
     intro idx hi
     rw [hW idx (by rw [vexStage1Words_length]; omega), vexStage1Words_hdr_get idx hi]
   refine ⟨(hHdr 0 (by decide)).trans rfl, fun j => ?_,
+    by simpa [vexStage1SigHeader] using (hHdr 17 (by decide)).trans vexStage1SigHeaderWords_get_aad,
     by simpa [vexStage1SigHeader] using
-      (hHdr 17 (by decide)).trans (vexStage1SigHeaderWords_get_zero 17 (by decide) (by decide)),
+      (hHdr 33 (by decide)).trans (vexStage1SigHeaderWords_get_meta ⟨0, by decide⟩),
     by simpa [vexStage1SigHeader] using
-      (hHdr 33 (by decide)).trans (vexStage1SigHeaderWords_get_meta 0 (by decide)),
+      (hHdr 34 (by decide)).trans (vexStage1SigHeaderWords_get_meta ⟨1, by decide⟩),
     by simpa [vexStage1SigHeader] using
-      (hHdr 34 (by decide)).trans (vexStage1SigHeaderWords_get_meta 1 (by decide)),
+      (hHdr 35 (by decide)).trans (vexStage1SigHeaderWords_get_meta ⟨2, by decide⟩),
     by simpa [vexStage1SigHeader] using
-      (hHdr 35 (by decide)).trans (vexStage1SigHeaderWords_get_meta 2 (by decide)),
+      (hHdr 36 (by decide)).trans (vexStage1SigHeaderWords_get_meta ⟨3, by decide⟩),
     by simpa [vexStage1SigHeader] using
-      (hHdr 36 (by decide)).trans (vexStage1SigHeaderWords_get_meta 3 (by decide)),
+      (hHdr 37 (by decide)).trans (vexStage1SigHeaderWords_get_meta ⟨4, by decide⟩),
     by simpa [vexStage1SigHeader] using
-      (hHdr 37 (by decide)).trans (vexStage1SigHeaderWords_get_meta 4 (by decide)),
-    by simpa [vexStage1SigHeader] using
-      (hHdr 38 (by decide)).trans (vexStage1SigHeaderWords_get_meta 5 (by decide)),
+      (hHdr 38 (by decide)).trans (vexStage1SigHeaderWords_get_meta ⟨5, by decide⟩),
     rfl, rfl, rfl, by rw [hSz]; decide, by decide,
     by unfold ValidTargetFunctionCode vexStage1SigHeader
        simp [show BOOT1_START ≠ BOOT0_START by decide],
     rfl⟩
   have hj : 0x04 + 4 * j.val = 4 * (1 + j.val) := by omega
   rw [hj, hHdr (1 + j.val) (by have := j.isLt; omega)]
-  exact vexStage1SigHeaderWords_get_zero (1 + j.val) (by omega) (by have := j.isLt; omega)
+  exact vexStage1SigHeaderWords_get_sig j
 
 /-! ## 5. Coupled 5-Core State Machine (`FiveCoreState`, `FiveCoreStep`, `FiveCoreSteps`) -/
 

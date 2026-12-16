@@ -25,6 +25,11 @@ Correctness (`LeanQbe/T/InlineLemmas.lean`): `spliceRet_wp`, `inline_wp`, `inlin
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 @[expose] public section
 
@@ -34,30 +39,29 @@ namespace LeanQbe.T
 
 mutual
 /-- Count IR nodes of a unit-erased expression (`0`-cost PHOAS traversal). -/
-def exprSize {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
-  | .let_ _ k => 1 + exprSize (k (Tup.units _))
-  | .roAddr _ k => 1 + exprSize (k ())
-  | .fnAddr _ k => 1 + exprSize (k ())
-  | .load _ _ k => 1 + exprSize (k ())
-  | .store _ _ k => 1 + exprSize k
-  | .call _ (bs := bs) _ k _ => 1 + exprSize (k (Tup.units bs))
-  | .callTable _ (bs := bs) _ _ k => 1 + exprSize (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k => 1 + exprSize (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
-      1 + exprSize (body () ()) + exprSize (k (Tup.units ts))
-  | .jnz _ t e => 1 + exprSize t + exprSize e
-  | .jump _ _ => 1
-  | .ret _ => 1
-  | .exit _ _ => 1
-  | .hlt => 1
-  | .group (sig := sig) bodies k =>
-      1 + blocksSize (bodies (Tup.units sig)) + exprSize (k (Tup.units sig))
+def exprSize {rs : List Ty} (e : Expr (fun _ => Unit) (fun _ => Unit) rs) : Nat :=
+  Expr.casesOn (motive_1 := fun _ => Nat) e
+    (fun {ts} _ k => 1 + exprSize (k (Tup.units ts)))
+    (fun _ k => 1 + exprSize (k ()))
+    (fun _ k => 1 + exprSize (k ()))
+    (fun _ _ k => 1 + exprSize (k ()))
+    (fun _ _ k => 1 + exprSize k)
+    (fun _ _ bs _ k _ => 1 + exprSize (k (Tup.units bs)))
+    (fun _ _ bs _ _ k => 1 + exprSize (k (Tup.units bs)))
+    (fun _ _ bs _ k => 1 + exprSize (k (Tup.units bs)))
+    (fun _ _ {ts} body k => 1 + exprSize (body () ()) + exprSize (k (Tup.units ts)))
+    (fun _ t e => 1 + exprSize t + exprSize e)
+    (fun _ _ => 1) (fun _ => 1) (fun _ _ _ => 1) 1
+    (fun {sig} bodies k =>
+      1 + blocksSize (bodies (Tup.units sig)) + exprSize (k (Tup.units sig)))
+termination_by structural e
 
 /-- Count IR nodes across a block list. -/
-def blocksSize {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Nat
-  | _, .nil => 0
-  | _, .cons b bs => exprSize (b (Tup.units _)) + blocksSize bs
+def blocksSize {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) : Nat :=
+  Blocks.casesOn (motive_2 := fun _ _ => Nat) bs 0 fun {ts} {_} b rest =>
+    exprSize (b (Tup.units ts)) + blocksSize rest
+termination_by structural bs
 end
 
 /-- Body node count of a closed function `Func`. -/
@@ -130,134 +134,138 @@ def Fn.stackBodiesNoRet (fn : Fn) : Bool :=
 mutual
 /-- Splice a `.ret`-free callee subexpression (such as a `.stackalloc` body) into a caller
 returning `callerRs`, flattening two-level operands and replacing unreachable `.ret` with `.hlt`. -/
-def spliceNoRet {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty} :
-    Expr (Arg V) L calleeRs → Expr V L callerRs
-  | .let_ op k => .let_ (flattenOp op) fun xs => spliceNoRet (k (toArgTup xs))
-  | .roAddr sym k => .roAddr sym fun p => spliceNoRet (k (.var p))
-  | .fnAddr sym k => .fnAddr sym fun p => spliceNoRet (k (.var p))
-  | .load t a k => .load t (flattenArg a) fun v => spliceNoRet (k (.var v))
-  | .store v a k => .store (flattenArg v) (flattenArg a) (spliceNoRet k)
-  | .call f (hint := h) args k =>
-      .call f (hint := h) (flattenArgs args) fun xs => spliceNoRet (k (toArgTup xs))
-  | .callTable tbl idx args k =>
+def spliceNoRet {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty}
+    (e : Expr (Arg V) L calleeRs) : Expr V L callerRs :=
+  Expr.casesOn (motive_1 := fun _ => Expr V L callerRs) e
+    (fun op k => .let_ (flattenOp op) fun xs => spliceNoRet (k (toArgTup xs)))
+    (fun sym k => .roAddr sym fun p => spliceNoRet (k (.var p)))
+    (fun sym k => .fnAddr sym fun p => spliceNoRet (k (.var p)))
+    (fun t a k => .load t (flattenArg a) fun v => spliceNoRet (k (.var v)))
+    (fun v a k => .store (flattenArg v) (flattenArg a) (spliceNoRet k))
+    (fun f _ _ args k h =>
+      .call f (hint := h) (flattenArgs args) fun xs => spliceNoRet (k (toArgTup xs)))
+    (fun tbl _ _ idx args k =>
       .callTable tbl (flattenArg idx) (flattenArgs args) fun xs =>
-        spliceNoRet (k (toArgTup xs))
-  | .callInd fn args k =>
+        spliceNoRet (k (toArgTup xs)))
+    (fun fn _ _ args k =>
       .callInd (flattenArg fn) (flattenArgs args) fun xs =>
-        spliceNoRet (k (toArgTup xs))
-  | .stackalloc size align body k =>
+        spliceNoRet (k (toArgTup xs)))
+    (fun size align _ body k =>
       .stackalloc size align
         (fun p d => spliceNoRet (body (.var p) d))
-        (fun xs => spliceNoRet (k (toArgTup xs)))
-  | .jnz c t e => .jnz (flattenArg c) (spliceNoRet t) (spliceNoRet e)
-  | .jump j args => .jump j (flattenArgs args)
-  | .ret _ => .hlt
-  | .exit f args => .exit f (flattenArgs args)
-  | .hlt => .hlt
-  | .group bodies k =>
-      .group (fun Js => spliceNoRetB (bodies Js)) (fun Js => spliceNoRet (k Js))
+        (fun xs => spliceNoRet (k (toArgTup xs))))
+    (fun c t e => .jnz (flattenArg c) (spliceNoRet t) (spliceNoRet e))
+    (fun j args => .jump j (flattenArgs args))
+    (fun _ => .hlt)
+    (fun f _ args => .exit f (flattenArgs args))
+    .hlt
+    (fun bodies k =>
+      .group (fun Js => spliceNoRetB (bodies Js)) (fun Js => spliceNoRet (k Js)))
+termination_by structural e
 
 /-- Block-list companion of `spliceNoRet`. -/
-def spliceNoRetB {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty} :
-    {sig : List (List Ty)} → Blocks (Arg V) L calleeRs sig → Blocks V L callerRs sig
-  | _, .nil => .nil
-  | _, .cons b bs =>
-      .cons (fun xs => spliceNoRet (b (toArgTup xs))) (spliceNoRetB bs)
+def spliceNoRetB {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty}
+    {sig : List (List Ty)} (bs : Blocks (Arg V) L calleeRs sig) : Blocks V L callerRs sig :=
+  Blocks.casesOn (motive_2 := fun s _ => Blocks V L callerRs s) bs .nil fun b rest =>
+    .cons (fun xs => spliceNoRet (b (toArgTup xs))) (spliceNoRetB rest)
+termination_by structural bs
 end
 
 mutual
 /-- Splice a callee body instantiated at `Arg V` and caller label type `L` into a caller
 returning `callerRs`, turning every `.ret vs` into `.jump joinLbl (flattenArgs vs)`. -/
 def spliceRet {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty}
-    (joinLbl : L calleeRs) : Expr (Arg V) L calleeRs → Expr V L callerRs
-  | .let_ op k => .let_ (flattenOp op) fun xs => spliceRet joinLbl (k (toArgTup xs))
-  | .roAddr sym k => .roAddr sym fun p => spliceRet joinLbl (k (.var p))
-  | .fnAddr sym k => .fnAddr sym fun p => spliceRet joinLbl (k (.var p))
-  | .load t a k => .load t (flattenArg a) fun v => spliceRet joinLbl (k (.var v))
-  | .store v a k => .store (flattenArg v) (flattenArg a) (spliceRet joinLbl k)
-  | .call f (hint := h) args k =>
-      .call f (hint := h) (flattenArgs args) fun xs => spliceRet joinLbl (k (toArgTup xs))
-  | .callTable tbl idx args k =>
+    (joinLbl : L calleeRs) (e : Expr (Arg V) L calleeRs) : Expr V L callerRs :=
+  Expr.casesOn (motive_1 := fun _ => Expr V L callerRs) e
+    (fun op k => .let_ (flattenOp op) fun xs => spliceRet joinLbl (k (toArgTup xs)))
+    (fun sym k => .roAddr sym fun p => spliceRet joinLbl (k (.var p)))
+    (fun sym k => .fnAddr sym fun p => spliceRet joinLbl (k (.var p)))
+    (fun t a k => .load t (flattenArg a) fun v => spliceRet joinLbl (k (.var v)))
+    (fun v a k => .store (flattenArg v) (flattenArg a) (spliceRet joinLbl k))
+    (fun f _ _ args k h =>
+      .call f (hint := h) (flattenArgs args) fun xs => spliceRet joinLbl (k (toArgTup xs)))
+    (fun tbl _ _ idx args k =>
       .callTable tbl (flattenArg idx) (flattenArgs args) fun xs =>
-        spliceRet joinLbl (k (toArgTup xs))
-  | .callInd fn args k =>
+        spliceRet joinLbl (k (toArgTup xs)))
+    (fun fn _ _ args k =>
       .callInd (flattenArg fn) (flattenArgs args) fun xs =>
-        spliceRet joinLbl (k (toArgTup xs))
-  | .stackalloc size align body k =>
+        spliceRet joinLbl (k (toArgTup xs)))
+    (fun size align _ body k =>
       .stackalloc size align
         (fun p d => spliceNoRet (body (.var p) d))
-        (fun xs => spliceRet joinLbl (k (toArgTup xs)))
-  | .jnz c t e => .jnz (flattenArg c) (spliceRet joinLbl t) (spliceRet joinLbl e)
-  | .jump j args => .jump j (flattenArgs args)
-  | .ret vs => .jump joinLbl (flattenArgs vs)
-  | .exit f args => .exit f (flattenArgs args)
-  | .hlt => .hlt
-  | .group bodies k =>
-      .group (fun Js => spliceRetB joinLbl (bodies Js)) (fun Js => spliceRet joinLbl (k Js))
+        (fun xs => spliceRet joinLbl (k (toArgTup xs))))
+    (fun c t e => .jnz (flattenArg c) (spliceRet joinLbl t) (spliceRet joinLbl e))
+    (fun j args => .jump j (flattenArgs args))
+    (fun vs => .jump joinLbl (flattenArgs vs))
+    (fun f _ args => .exit f (flattenArgs args))
+    .hlt
+    (fun bodies k =>
+      .group (fun Js => spliceRetB joinLbl (bodies Js)) (fun Js => spliceRet joinLbl (k Js)))
+termination_by structural e
 
 /-- Block-list companion of `spliceRet`. -/
 def spliceRetB {V : Ty → Type} {L : List Ty → Type} {calleeRs callerRs : List Ty}
-    (joinLbl : L calleeRs) :
-    {sig : List (List Ty)} → Blocks (Arg V) L calleeRs sig → Blocks V L callerRs sig
-  | _, .nil => .nil
-  | _, .cons b bs =>
-      .cons (fun xs => spliceRet joinLbl (b (toArgTup xs))) (spliceRetB joinLbl bs)
+    (joinLbl : L calleeRs) {sig : List (List Ty)}
+    (bs : Blocks (Arg V) L calleeRs sig) : Blocks V L callerRs sig :=
+  Blocks.casesOn (motive_2 := fun s _ => Blocks V L callerRs s) bs .nil fun b rest =>
+    .cons (fun xs => spliceRet joinLbl (b (toArgTup xs))) (spliceRetB joinLbl rest)
+termination_by structural bs
 end
 
 /-! ## Callee lookup and PHOAS callsite inlining -/
 
 /-- Look up an inlineable callee matching `(f, as, bs)` in `cands`, returning its typed body. -/
-def lookupCallee : List Fn → Sym → (as bs : List Ty) → Option (Func as bs)
-  | [], _, _, _ => none
-  | fn :: rest, f, as, bs =>
-      if fn.name == f && fn.stackBodiesNoRet then
-        match listTyDecEq fn.as as, listTyDecEq fn.rs bs with
-        | isTrue ha, isTrue hr => some (ha ▸ hr ▸ fn.body)
-        | _, _ => lookupCallee rest f as bs
-      else lookupCallee rest f as bs
+def lookupCallee (cands : List Fn) (f : Sym) (as bs : List Ty) : Option (Func as bs) :=
+  List.casesOn cands none fun fn rest =>
+    if fn.name == f && fn.stackBodiesNoRet then
+      match listTyDecEq fn.as as with
+      | isFalse _ => lookupCallee rest f as bs
+      | isTrue ha =>
+        match listTyDecEq fn.rs bs with
+        | isFalse _ => lookupCallee rest f as bs
+        | isTrue hr => some (ha ▸ hr ▸ fn.body)
+    else lookupCallee rest f as bs
+termination_by structural cands
 
 mutual
 /-- Inline calls to `cands` in `Expr V L rs`, splicing callee bodies via a 1-block join
 `.group` around the call continuation. -/
-def inlineExpr (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    Expr V L rs → Expr V L rs
-  | .let_ op k => .let_ op fun xs => inlineExpr cands (k xs)
-  | .roAddr sym k => .roAddr sym fun p => inlineExpr cands (k p)
-  | .fnAddr sym k => .fnAddr sym fun p => inlineExpr cands (k p)
-  | .load t a k => .load t a fun v => inlineExpr cands (k v)
-  | .store v a k => .store v a (inlineExpr cands k)
-  | .call f (as := as) (bs := bs) (hint := h) args k =>
+def inlineExpr (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (e : Expr V L rs) : Expr V L rs :=
+  Expr.casesOn (motive_1 := fun _ => Expr V L rs) e
+    (fun op k => .let_ op fun xs => inlineExpr cands (k xs))
+    (fun sym k => .roAddr sym fun p => inlineExpr cands (k p))
+    (fun sym k => .fnAddr sym fun p => inlineExpr cands (k p))
+    (fun t a k => .load t a fun v => inlineExpr cands (k v))
+    (fun v a k => .store v a (inlineExpr cands k))
+    (fun f as bs args k h =>
       if h == .noinline then
         .call f (hint := h) args fun xs => inlineExpr cands (k xs)
       else
-        match lookupCallee cands f as bs with
-        | some callee =>
+        Option.casesOn (lookupCallee cands f as bs)
+          (.call f (hint := h) args fun xs => inlineExpr cands (k xs))
+          fun callee =>
             .group (sig := [bs])
               (fun _ => .cons (fun xs => inlineExpr cands (k xs)) .nil)
-              (fun Js => spliceRet Js.1 (callee (Arg V) L args))
-        | none =>
-            .call f (hint := h) args fun xs => inlineExpr cands (k xs)
-  | .callTable tbl idx args k =>
-      .callTable tbl idx args fun xs => inlineExpr cands (k xs)
-  | .callInd fn args k =>
-      .callInd fn args fun xs => inlineExpr cands (k xs)
-  | .stackalloc size align body k =>
+              (fun Js => spliceRet Js.1 (callee (Arg V) L args)))
+    (fun tbl _ _ idx args k => .callTable tbl idx args fun xs => inlineExpr cands (k xs))
+    (fun fn _ _ args k => .callInd fn args fun xs => inlineExpr cands (k xs))
+    (fun size align _ body k =>
       .stackalloc size align
         (fun p d => inlineExpr cands (body p d))
-        (fun xs => inlineExpr cands (k xs))
-  | .jnz c t e => .jnz c (inlineExpr cands t) (inlineExpr cands e)
-  | .jump j args => .jump j args
-  | .ret vs => .ret vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group bodies k =>
-      .group (fun Js => inlineBlocks cands (bodies Js)) (fun Js => inlineExpr cands (k Js))
+        (fun xs => inlineExpr cands (k xs)))
+    (fun c t e => .jnz c (inlineExpr cands t) (inlineExpr cands e))
+    (fun j args => .jump j args) (fun vs => .ret vs) (fun f _ args => .exit f args) .hlt
+    (fun bodies k =>
+      .group (fun Js => inlineBlocks cands (bodies Js)) (fun Js => inlineExpr cands (k Js)))
+termination_by structural e
 
 /-- Block-list companion of `inlineExpr`. -/
-def inlineBlocks (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (fun xs => inlineExpr cands (b xs)) (inlineBlocks cands bs)
+def inlineBlocks (cands : List Fn) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    {sig : List (List Ty)} (bs : Blocks V L rs sig) : Blocks V L rs sig :=
+  Blocks.casesOn (motive_2 := fun s _ => Blocks V L rs s) bs .nil fun b rest =>
+    .cons (fun xs => inlineExpr cands (b xs)) (inlineBlocks cands rest)
+termination_by structural bs
 end
 
 /-- Inline calls to `cands` inside a closed function `Func`. -/
@@ -271,43 +279,42 @@ def Fn.inline (cands : List Fn) (fn : Fn) : Fn :=
 /-! ## Module-level acyclic small-callee and policy-driven inliner -/
 
 /-- Increment the static call-site count for `sym` in an association list. -/
-def incCallSite : List (Sym × Nat) → Sym → List (Sym × Nat)
-  | [], s => [(s, 1)]
-  | (k, n) :: rest, s =>
-      if k == s then (k, n + 1) :: rest else (k, n) :: incCallSite rest s
+def incCallSite (xs : List (Sym × Nat)) (s : Sym) : List (Sym × Nat) :=
+  List.casesOn xs [(s, 1)] fun kn rest =>
+    if kn.1 == s then (kn.1, kn.2 + 1) :: rest else kn :: incCallSite rest s
+termination_by structural xs
 
 /-- Look up the static call-site count for `sym` (`0` if absent). -/
-def lookupCallSite : List (Sym × Nat) → Sym → Nat
-  | [], _ => 0
-  | (k, n) :: rest, s => if k == s then n else lookupCallSite rest s
+def lookupCallSite (xs : List (Sym × Nat)) (s : Sym) : Nat :=
+  List.casesOn xs 0 fun kn rest => if kn.1 == s then kn.2 else lookupCallSite rest s
+termination_by structural xs
 
 mutual
 /-- Count static `.call` occurrences per callee symbol inside `Expr`. -/
-def exprCallSites {rs : List Ty} (acc : List (Sym × Nat)) :
-    Expr (fun _ => Unit) (fun _ => Unit) rs → List (Sym × Nat)
-  | .let_ _ k => exprCallSites acc (k (Tup.units _))
-  | .roAddr _ k => exprCallSites acc (k ())
-  | .fnAddr _ k => exprCallSites acc (k ())
-  | .load _ _ k => exprCallSites acc (k ())
-  | .store _ _ k => exprCallSites acc k
-  | .call f (bs := bs) _ k _ =>
-      exprCallSites (incCallSite acc f) (k (Tup.units bs))
-  | .callTable tbl (bs := bs) _ _ k =>
-      exprCallSites (tbl.targets.foldl incCallSite acc) (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k => exprCallSites acc (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
-      exprCallSites (exprCallSites acc (body () ())) (k (Tup.units ts))
-  | .jnz _ t e => exprCallSites (exprCallSites acc t) e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => acc
-  | .group (sig := sig) bodies k =>
-      exprCallSites (blocksCallSites acc (bodies (Tup.units sig))) (k (Tup.units sig))
+def exprCallSites {rs : List Ty} (acc : List (Sym × Nat))
+    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) : List (Sym × Nat) :=
+  Expr.casesOn (motive_1 := fun _ => List (Sym × Nat)) e
+    (fun {ts} _ k => exprCallSites acc (k (Tup.units ts)))
+    (fun _ k => exprCallSites acc (k ()))
+    (fun _ k => exprCallSites acc (k ()))
+    (fun _ _ k => exprCallSites acc (k ()))
+    (fun _ _ k => exprCallSites acc k)
+    (fun f _ bs _ k _ => exprCallSites (incCallSite acc f) (k (Tup.units bs)))
+    (fun tbl _ bs _ _ k => exprCallSites (tbl.targets.foldl incCallSite acc) (k (Tup.units bs)))
+    (fun _ _ bs _ k => exprCallSites acc (k (Tup.units bs)))
+    (fun _ _ {ts} body k => exprCallSites (exprCallSites acc (body () ())) (k (Tup.units ts)))
+    (fun _ t e => exprCallSites (exprCallSites acc t) e)
+    (fun _ _ => acc) (fun _ => acc) (fun _ _ _ => acc) acc
+    (fun {sig} bodies k =>
+      exprCallSites (blocksCallSites acc (bodies (Tup.units sig))) (k (Tup.units sig)))
+termination_by structural e
 
 /-- Block-list companion of `exprCallSites`. -/
-def blocksCallSites {rs : List Ty} (acc : List (Sym × Nat)) :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig →
-    List (Sym × Nat)
-  | _, .nil => acc
-  | _, .cons b bs => blocksCallSites (exprCallSites acc (b (Tup.units _))) bs
+def blocksCallSites {rs : List Ty} (acc : List (Sym × Nat)) {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) : List (Sym × Nat) :=
+  Blocks.casesOn (motive_2 := fun _ _ => List (Sym × Nat)) bs acc fun {ts} {_} b rest =>
+    blocksCallSites (exprCallSites acc (b (Tup.units ts))) rest
+termination_by structural bs
 end
 
 /-- Count static `.call` occurrences for every callee across a function list. -/
@@ -319,27 +326,29 @@ def fnsCallSites (fns : List Fn) : List (Sym × Nat) :=
 
 mutual
 /-- Count `.call` nodes in `Expr`. -/
-def exprNumCalls {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
-  | .let_ _ k => exprNumCalls (k (Tup.units _))
-  | .roAddr _ k => exprNumCalls (k ())
-  | .fnAddr _ k => exprNumCalls (k ())
-  | .load _ _ k => exprNumCalls (k ())
-  | .store _ _ k => exprNumCalls k
-  | .call _ (bs := bs) _ k _ => 1 + exprNumCalls (k (Tup.units bs))
-  | .callTable _ (bs := bs) _ _ k => 1 + exprNumCalls (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k => 1 + exprNumCalls (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
-      exprNumCalls (body () ()) + exprNumCalls (k (Tup.units ts))
-  | .jnz _ t e => exprNumCalls t + exprNumCalls e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
-  | .group (sig := sig) bodies k =>
-      blocksNumCalls (bodies (Tup.units sig)) + exprNumCalls (k (Tup.units sig))
+def exprNumCalls {rs : List Ty} (e : Expr (fun _ => Unit) (fun _ => Unit) rs) : Nat :=
+  Expr.casesOn (motive_1 := fun _ => Nat) e
+    (fun {ts} _ k => exprNumCalls (k (Tup.units ts)))
+    (fun _ k => exprNumCalls (k ()))
+    (fun _ k => exprNumCalls (k ()))
+    (fun _ _ k => exprNumCalls (k ()))
+    (fun _ _ k => exprNumCalls k)
+    (fun _ _ bs _ k _ => 1 + exprNumCalls (k (Tup.units bs)))
+    (fun _ _ bs _ _ k => 1 + exprNumCalls (k (Tup.units bs)))
+    (fun _ _ bs _ k => 1 + exprNumCalls (k (Tup.units bs)))
+    (fun _ _ {ts} body k => exprNumCalls (body () ()) + exprNumCalls (k (Tup.units ts)))
+    (fun _ t e => exprNumCalls t + exprNumCalls e)
+    (fun _ _ => 0) (fun _ => 0) (fun _ _ _ => 0) 0
+    (fun {sig} bodies k =>
+      blocksNumCalls (bodies (Tup.units sig)) + exprNumCalls (k (Tup.units sig)))
+termination_by structural e
 
 /-- Block-list companion of `exprNumCalls`. -/
-def blocksNumCalls {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Nat
-  | _, .nil => 0
-  | _, .cons b bs => exprNumCalls (b (Tup.units _)) + blocksNumCalls bs
+def blocksNumCalls {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) : Nat :=
+  Blocks.casesOn (motive_2 := fun _ _ => Nat) bs 0 fun {ts} {_} b rest =>
+    exprNumCalls (b (Tup.units ts)) + blocksNumCalls rest
+termination_by structural bs
 end
 
 /-- True iff `fn` makes zero `.call`s (a leaf function). -/
@@ -352,61 +361,65 @@ def Fn.numCalls (fn : Fn) : Nat :=
 
 mutual
 /-- True iff `Expr` contains a `.jump` targeting label ID `target`. -/
-def exprJumpsTo (target : Nat) {rs : List Ty} (nl : Nat) :
-    Expr (fun _ => Unit) (fun _ => Nat) rs → Bool
-  | .let_ _ k => exprJumpsTo target nl (k (Tup.units _))
-  | .roAddr _ k => exprJumpsTo target nl (k ())
-  | .fnAddr _ k => exprJumpsTo target nl (k ())
-  | .load _ _ k => exprJumpsTo target nl (k ())
-  | .store _ _ k => exprJumpsTo target nl k
-  | .call _ (bs := bs) _ k _ => exprJumpsTo target nl (k (Tup.units bs))
-  | .callTable _ (bs := bs) _ _ k => exprJumpsTo target nl (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k => exprJumpsTo target nl (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) _ k => exprJumpsTo target nl (k (Tup.units ts))
-  | .jnz _ t e => exprJumpsTo target nl t || exprJumpsTo target nl e
-  | .jump j _ => j == target
-  | .ret _ | .exit _ _ | .hlt => false
-  | .group (sig := sig) bodies k =>
+def exprJumpsTo (target : Nat) {rs : List Ty} (nl : Nat)
+    (e : Expr (fun _ => Unit) (fun _ => Nat) rs) : Bool :=
+  Expr.casesOn (motive_1 := fun _ => Bool) e
+    (fun {ts} _ k => exprJumpsTo target nl (k (Tup.units ts)))
+    (fun _ k => exprJumpsTo target nl (k ()))
+    (fun _ k => exprJumpsTo target nl (k ()))
+    (fun _ _ k => exprJumpsTo target nl (k ()))
+    (fun _ _ k => exprJumpsTo target nl k)
+    (fun _ _ bs _ k _ => exprJumpsTo target nl (k (Tup.units bs)))
+    (fun _ _ bs _ _ k => exprJumpsTo target nl (k (Tup.units bs)))
+    (fun _ _ bs _ k => exprJumpsTo target nl (k (Tup.units bs)))
+    (fun _ _ {ts} _ k => exprJumpsTo target nl (k (Tup.units ts)))
+    (fun _ t e => exprJumpsTo target nl t || exprJumpsTo target nl e)
+    (fun j _ => j == target) (fun _ => false) (fun _ _ _ => false) false
+    (fun {sig} bodies k =>
       let ls := Tup.levels sig nl
       let nl' := nl + sig.length
-      blocksJumpsTo target nl' (bodies ls) || exprJumpsTo target nl' (k ls)
+      blocksJumpsTo target nl' (bodies ls) || exprJumpsTo target nl' (k ls))
+termination_by structural e
 
 /-- Block-list companion of `exprJumpsTo`. -/
-def blocksJumpsTo (target : Nat) {rs : List Ty} (nl : Nat) :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Nat) rs sig → Bool
-  | _, .nil => false
-  | _, .cons b bs => exprJumpsTo target nl (b (Tup.units _)) || blocksJumpsTo target nl bs
+def blocksJumpsTo (target : Nat) {rs : List Ty} (nl : Nat) {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Nat) rs sig) : Bool :=
+  Blocks.casesOn (motive_2 := fun _ _ => Bool) bs false fun {ts} {_} b rest =>
+    exprJumpsTo target nl (b (Tup.units ts)) || blocksJumpsTo target nl rest
+termination_by structural bs
 end
 
 mutual
 /-- Count self-jumping single-block loop `.group`s in `Expr`. -/
-def exprLoopsAux {rs : List Ty} (nl : Nat) : Expr (fun _ => Unit) (fun _ => Nat) rs → Nat
-  | .let_ _ k => exprLoopsAux nl (k (Tup.units _))
-  | .roAddr _ k => exprLoopsAux nl (k ())
-  | .fnAddr _ k => exprLoopsAux nl (k ())
-  | .load _ _ k => exprLoopsAux nl (k ())
-  | .store _ _ k => exprLoopsAux nl k
-  | .call _ (bs := bs) _ k _ => exprLoopsAux nl (k (Tup.units bs))
-  | .callTable _ (bs := bs) _ _ k => exprLoopsAux nl (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k => exprLoopsAux nl (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
-      exprLoopsAux 1 (body () 0) + exprLoopsAux nl (k (Tup.units ts))
-  | .jnz _ t e => exprLoopsAux nl t + exprLoopsAux nl e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
-  | .group (sig := sig) bodies k =>
+def exprLoopsAux {rs : List Ty} (nl : Nat)
+    (e : Expr (fun _ => Unit) (fun _ => Nat) rs) : Nat :=
+  Expr.casesOn (motive_1 := fun _ => Nat) e
+    (fun {ts} _ k => exprLoopsAux nl (k (Tup.units ts)))
+    (fun _ k => exprLoopsAux nl (k ()))
+    (fun _ k => exprLoopsAux nl (k ()))
+    (fun _ _ k => exprLoopsAux nl (k ()))
+    (fun _ _ k => exprLoopsAux nl k)
+    (fun _ _ bs _ k _ => exprLoopsAux nl (k (Tup.units bs)))
+    (fun _ _ bs _ _ k => exprLoopsAux nl (k (Tup.units bs)))
+    (fun _ _ bs _ k => exprLoopsAux nl (k (Tup.units bs)))
+    (fun _ _ {ts} body k => exprLoopsAux 1 (body () 0) + exprLoopsAux nl (k (Tup.units ts)))
+    (fun _ t e => exprLoopsAux nl t + exprLoopsAux nl e)
+    (fun _ _ => 0) (fun _ => 0) (fun _ _ _ => 0) 0
+    (fun {sig} bodies k =>
       let ls := Tup.levels sig nl
       let nl' := nl + sig.length
       let bs := bodies ls
-      let lp := match sig with
-        | [_] => if blocksJumpsTo nl nl' bs then 1 else 0
-        | _ => 0
-      lp + blocksLoopsAux nl' bs + exprLoopsAux nl' (k ls)
+      let lp := List.casesOn sig 0 fun _ r =>
+        List.casesOn r (if blocksJumpsTo nl nl' bs then 1 else 0) fun _ _ => 0
+      lp + blocksLoopsAux nl' bs + exprLoopsAux nl' (k ls))
+termination_by structural e
 
 /-- Block-list companion of `exprLoopsAux`. -/
-def blocksLoopsAux {rs : List Ty} (nl : Nat) :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Nat) rs sig → Nat
-  | _, .nil => 0
-  | _, .cons b bs => exprLoopsAux nl (b (Tup.units _)) + blocksLoopsAux nl bs
+def blocksLoopsAux {rs : List Ty} (nl : Nat) {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Nat) rs sig) : Nat :=
+  Blocks.casesOn (motive_2 := fun _ _ => Nat) bs 0 fun {ts} {_} b rest =>
+    exprLoopsAux nl (b (Tup.units ts)) + blocksLoopsAux nl rest
+termination_by structural bs
 end
 
 /-- Number of self-jumping loop `.group`s inside `fn`. -/
@@ -415,54 +428,55 @@ def Fn.numLoops (fn : Fn) : Nat :=
 
 mutual
 /-- Accumulate static `.call` sites occurring inside self-jumping loop `.group`s. -/
-def exprLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym × Nat)) :
-    Expr (fun _ => Unit) (fun _ => Nat) rs → List (Sym × Nat)
-  | .let_ _ k => exprLoopSitesAux nl inLoop acc (k (Tup.units _))
-  | .roAddr _ k => exprLoopSitesAux nl inLoop acc (k ())
-  | .fnAddr _ k => exprLoopSitesAux nl inLoop acc (k ())
-  | .load _ _ k => exprLoopSitesAux nl inLoop acc (k ())
-  | .store _ _ k => exprLoopSitesAux nl inLoop acc k
-  | .call f (bs := bs) _ k _ =>
+def exprLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym × Nat))
+    (e : Expr (fun _ => Unit) (fun _ => Nat) rs) : List (Sym × Nat) :=
+  Expr.casesOn (motive_1 := fun _ => List (Sym × Nat)) e
+    (fun {ts} _ k => exprLoopSitesAux nl inLoop acc (k (Tup.units ts)))
+    (fun _ k => exprLoopSitesAux nl inLoop acc (k ()))
+    (fun _ k => exprLoopSitesAux nl inLoop acc (k ()))
+    (fun _ _ k => exprLoopSitesAux nl inLoop acc (k ()))
+    (fun _ _ k => exprLoopSitesAux nl inLoop acc k)
+    (fun f _ bs _ k _ =>
       let acc' := if inLoop then incCallSite acc f else acc
-      exprLoopSitesAux nl inLoop acc' (k (Tup.units bs))
-  | .callTable tbl (bs := bs) _ _ k =>
+      exprLoopSitesAux nl inLoop acc' (k (Tup.units bs)))
+    (fun tbl _ bs _ _ k =>
       let acc' := if inLoop then tbl.targets.foldl incCallSite acc else acc
-      exprLoopSitesAux nl inLoop acc' (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k =>
-      exprLoopSitesAux nl inLoop acc (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
+      exprLoopSitesAux nl inLoop acc' (k (Tup.units bs)))
+    (fun _ _ bs _ k => exprLoopSitesAux nl inLoop acc (k (Tup.units bs)))
+    (fun _ _ {ts} body k =>
       let acc1 := exprLoopSitesAux 1 inLoop acc (body () 0)
-      exprLoopSitesAux nl inLoop acc1 (k (Tup.units ts))
-  | .jnz _ t e => exprLoopSitesAux nl inLoop (exprLoopSitesAux nl inLoop acc t) e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => acc
-  | .group (sig := sig) bodies k =>
+      exprLoopSitesAux nl inLoop acc1 (k (Tup.units ts)))
+    (fun _ t e => exprLoopSitesAux nl inLoop (exprLoopSitesAux nl inLoop acc t) e)
+    (fun _ _ => acc) (fun _ => acc) (fun _ _ _ => acc) acc
+    (fun {sig} bodies k =>
       let ls := Tup.levels sig nl
       let nl' := nl + sig.length
       let bs := bodies ls
-      let isLp := match sig with
-        | [_] => blocksJumpsTo nl nl' bs
-        | _ => false
+      let isLp := List.casesOn sig false fun _ r =>
+        List.casesOn r (blocksJumpsTo nl nl' bs) fun _ _ => false
       let acc1 := blocksLoopSitesAux nl' (inLoop || isLp) acc bs
-      exprLoopSitesAux nl' inLoop acc1 (k ls)
+      exprLoopSitesAux nl' inLoop acc1 (k ls))
+termination_by structural e
 
 /-- Block-list companion of `exprLoopSitesAux`. -/
-def blocksLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym × Nat)) :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Nat) rs sig → List (Sym × Nat)
-  | _, .nil => acc
-  | _, .cons b bs =>
-      blocksLoopSitesAux nl inLoop (exprLoopSitesAux nl inLoop acc (b (Tup.units _))) bs
+def blocksLoopSitesAux {rs : List Ty} (nl : Nat) (inLoop : Bool) (acc : List (Sym × Nat))
+    {sig : List (List Ty)} (bs : Blocks (fun _ => Unit) (fun _ => Nat) rs sig) :
+    List (Sym × Nat) :=
+  Blocks.casesOn (motive_2 := fun _ _ => List (Sym × Nat)) bs acc fun {ts} {_} b rest =>
+    blocksLoopSitesAux nl inLoop (exprLoopSitesAux nl inLoop acc (b (Tup.units ts))) rest
+termination_by structural bs
 end
 
 /-- Record the minimum transitive hop distance `d` from a loop-hot call site for `k`. -/
-def setMinLoopDepth : List (Sym × Nat) → Sym → Nat → List (Sym × Nat)
-  | [], k, d => [(k, d)]
-  | (s, n) :: rest, k, d =>
-      if s == k then (s, Nat.min n d) :: rest else (s, n) :: setMinLoopDepth rest k d
+def setMinLoopDepth (xs : List (Sym × Nat)) (k : Sym) (d : Nat) : List (Sym × Nat) :=
+  List.casesOn xs [(k, d)] fun sn rest =>
+    if sn.1 == k then (sn.1, Nat.min sn.2 d) :: rest else sn :: setMinLoopDepth rest k d
+termination_by structural xs
 
 /-- Look up the minimum transitive hop distance from a loop (`none` if unreachable). -/
-def lookupLoopDepth? : List (Sym × Nat) → Sym → Option Nat
-  | [], _ => none
-  | (s, n) :: rest, k => if s == k then some n else lookupLoopDepth? rest k
+def lookupLoopDepth? (xs : List (Sym × Nat)) (k : Sym) : Option Nat :=
+  List.casesOn xs none fun sn rest => if sn.1 == k then some sn.2 else lookupLoopDepth? rest k
+termination_by structural xs
 
 /-- Count static `.call` sites inside loops across `fns`, propagating loop-hotness
 top-down across caller-before-callee `fns.reverse` up to `maxHops` callee hops. -/
@@ -473,18 +487,16 @@ def fnsLoopCallSitesBounded (maxHops : Nat) (fns : List Fn) : List (Sym × Nat) 
     let direct := exprLoopSitesAux 0 false [] bodyLoop
     let acc1 := exprLoopSitesAux 0 false acc bodyLoop
     let depths1 := direct.foldl (fun dep (s, _) => setMinLoopDepth dep s 0) depths
-    match lookupLoopDepth? depths fn.name with
-    | some d =>
-        if d < maxHops then
-          let bodyCalls := fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)
-          let callees := exprCallSites [] bodyCalls
-          let acc2 := callees.foldl
-            (fun a (s, _) => if lookupCallSite a s > 0 then a else incCallSite a s) acc1
-          let depths2 := callees.foldl
-            (fun dep (s, _) => setMinLoopDepth dep s (d + 1)) depths1
-          (acc2, depths2)
-        else (acc1, depths1)
-    | none => (acc1, depths1)
+    Option.casesOn (lookupLoopDepth? depths fn.name) (acc1, depths1) fun d =>
+      if d < maxHops then
+        let bodyCalls := fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as)
+        let callees := exprCallSites [] bodyCalls
+        let acc2 := callees.foldl
+          (fun a (s, _) => if lookupCallSite a s > 0 then a else incCallSite a s) acc1
+        let depths2 := callees.foldl
+          (fun dep (s, _) => setMinLoopDepth dep s (d + 1)) depths1
+        (acc2, depths2)
+      else (acc1, depths1)
   (fns.reverse.foldl step ([], [])).1
 
 /-- Count static `.call` sites occurring inside loops across a function list,
@@ -495,9 +507,19 @@ def fnsLoopCallSites (fns : List Fn) : List (Sym × Nat) :=
 /-! ## Generic `W6-E` Size, Loop-Depth, and Register-Pressure Cost Model -/
 
 /-- True iff `op` is a zero-cost register copy or width-truncation/zero-extension cast. -/
-def isZeroCostInlOp : {sig rs : List Ty} → OpCode sig rs → Bool
-  | _, _, .copy _ | _, _, .zext _ _ | _, _, .trunc _ _ => true
-  | _, _, _ => false
+def isZeroCostInlOp {sig rs : List Ty} (code : OpCode sig rs) : Bool :=
+  let f1 {α : Type} : α → Bool := fun _ => false
+  let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+  let f3 {α β γ : Type} : α → β → γ → Bool := fun _ _ _ => false
+  OpCode.casesOn (motive := fun _ _ _ => Bool) code
+    (fun _ => true) f1 f1 f1 f1 f1 f1 f1 f1 f2
+    f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+    (fun _ _ _ _ => false) f1 (fun _ _ _ => false)
+    (fun _ _ => true) f2 (fun _ _ => true) f1 f1 f1 f1 f1
+    f1 f1 f1 f1 f1 f1 f1 f1 f2 f2 (fun _ _ _ => false)
+    f2 f1 f2 f2 false false false f2 f1 f2 f3 f3 f2 f2
+    f1 f1 f1 f1 f1 f1 f1 f1 (fun _ _ _ _ => false)
+    f2 f2 f2 f2 f2 f2 f1 f1
 
 /-- Insert `x` into a deduplicated `Nat` list. -/
 def inlNatAdd (x : Nat) (xs : List Nat) : List Nat :=
@@ -509,16 +531,55 @@ def inlNatUnion (a b : List Nat) : List Nat :=
 
 /-- Variable IDs (`Nat`) referenced in a single `Arg (fun _ => Nat) t`. -/
 def inlArgVars {t : Ty} (a : Arg (fun _ => Nat) t) : List Nat :=
-  match a with | .var i => [i] | .imm _ => []
+  Arg.casesOn a (fun i => [i]) fun _ => []
 
 /-- Variable IDs (`Nat`) referenced across a `Tup (Arg (fun _ => Nat)) ts`. -/
-def inlTupVars : {ts : List Ty} → Tup (Arg (fun _ => Nat)) ts → List Nat
-  | [], () => []
-  | _ :: _, (a, as) => inlNatUnion (inlArgVars a) (inlTupVars as)
+def inlTupVars {ts : List Ty} : Tup (Arg (fun _ => Nat)) ts → List Nat :=
+  List.casesOn (motive := fun s => Tup (Arg (fun _ => Nat)) s → List Nat) ts (fun _ => [])
+    fun _ _ xs => inlNatUnion (inlArgVars xs.1) (inlTupVars xs.2)
+termination_by structural ts
 
 /-- Variable IDs (`Nat`) referenced by an `Op (fun _ => Nat) rs`. -/
 def inlOpVars {rs : List Ty} (op : Op (fun _ => Nat) rs) : List Nat :=
   inlTupVars op.args
+
+/-- Coalesce single-variable `.copy`/`.zext`/`.trunc` ops directly to their source variable ID. -/
+def inlCoalesceVar? {ts : List Ty} (op : Op (fun _ => Nat) ts) :
+    Option (Tup (fun _ => Nat) ts) :=
+  let d1t : ∀ t, Tup (Arg (fun _ => Nat)) [t] → Option (Tup (fun _ => Nat) [t]) :=
+    fun _ _ => none
+  let d2t : ∀ t, Tup (Arg (fun _ => Nat)) [t, t] → Option (Tup (fun _ => Nat) [t]) :=
+    fun _ _ => none
+  let d1n : ∀ n, Tup (Arg (fun _ => Nat)) [Ty.bits n] →
+      Option (Tup (fun _ => Nat) [Ty.bits n]) := fun _ _ => none
+  let d2n : ∀ n, Tup (Arg (fun _ => Nat)) [Ty.bits n, Ty.bits n] →
+      Option (Tup (fun _ => Nat) [Ty.bits n]) := fun _ _ => none
+  let d3n : ∀ n, Tup (Arg (fun _ => Nat)) [Ty.bits n, Ty.bits n, Ty.bits n] →
+      Option (Tup (fun _ => Nat) [Ty.bits n]) := fun _ _ => none
+  let d2ti : ∀ t, BitVec 8 → Tup (Arg (fun _ => Nat)) [t, t] → Option (Tup (fun _ => Nat) [t]) :=
+    fun _ _ _ => none
+  let dAddc : ∀ n, Tup (Arg (fun _ => Nat)) [Ty.bits n, Ty.bits n, Ty.bool] →
+      Option (Tup (fun _ => Nat) [Ty.bits n, Ty.bool]) := fun _ _ => none
+  let dMulw : ∀ n, Tup (Arg (fun _ => Nat)) [Ty.bits n, Ty.bits n] →
+      Option (Tup (fun _ => Nat) [Ty.bits n, Ty.bits n]) := fun _ _ => none
+  let var1 {u v : Ty} (xs : Tup (Arg (fun _ => Nat)) [u]) : Option (Tup (fun _ => Nat) [v]) :=
+    Arg.casesOn xs.1 (fun src => some (src, ())) fun _ => none
+  OpCode.casesOn (motive := fun s r _ => Tup (Arg (fun _ => Nat)) s → Option (Tup (fun _ => Nat) r))
+    op.code
+    (fun _ xs => var1 xs)
+    d2t d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none)
+    d2t d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
+    (fun _ _ _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none)
+    (fun _ _ xs => var1 xs) (fun _ _ _ => none) (fun _ _ xs => var1 xs)
+    (fun _ _ => none) dAddc dAddc dMulw dMulw d2n d2n d2n d2n d2n d2n d2n d2n
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+    (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none)
+    (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t
+    d2t d2t d2t (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ => none) d1t
+    op.args
 
 mutual
 /-- Compact first-order control/dataflow skeleton reified in `O(N)` from PHOAS `Expr`
@@ -539,120 +600,125 @@ inductive InlCBlocks where
 end
 
 /-- True if an `InlCNode` arm performs only straight-line steps before `.jmp` or `.term`. -/
-def isTrivInlCNode : InlCNode → Bool
-  | .step _ _ _ k => isTrivInlCNode k
-  | .jmp _ _ | .term _ _ => true
-  | _ => false
+def isTrivInlCNode (n : InlCNode) : Bool :=
+  InlCNode.casesOn (motive_1 := fun _ => Bool) n
+    (fun _ _ _ k => isTrivInlCNode k)
+    (fun _ _ _ _ => false) (fun _ _ _ _ _ => false)
+    (fun _ _ => true) (fun _ _ => true)
+    (fun _ _ _ => false) (fun _ _ _ _ => false)
+termination_by structural n
 
 /-- Number of blocks in an `InlCBlocks` list. -/
-def inlCBlocksLen : InlCBlocks → Nat
-  | .nil => 0
-  | .cons _ _ bs => 1 + inlCBlocksLen bs
+def inlCBlocksLen (bs : InlCBlocks) : Nat :=
+  InlCBlocks.casesOn (motive_2 := fun _ => Nat) bs 0 fun _ _ rest => 1 + inlCBlocksLen rest
+termination_by structural bs
 
 mutual
 /-- Reify a PHOAS `Expr` once in `O(N)` into an `InlCNode`, coalescing `.copy`, `.zext`,
 and `.trunc` single-variable bindings directly at PHOAS binder instantiation time. -/
-def toInlCNode {rs : List Ty} (nv nl : Nat) :
-    Expr (fun _ => Nat) (fun _ => Nat) rs → InlCNode
-  | .let_ ⟨.copy _, (.var src, ())⟩ k => toInlCNode nv nl (k (src, ()))
-  | .let_ ⟨.zext _ _, (.var src, ())⟩ k => toInlCNode nv nl (k (src, ()))
-  | .let_ ⟨.trunc _ _, (.var src, ())⟩ k => toInlCNode nv nl (k (src, ()))
-  | .let_ (ts := ts) op k =>
-      let c := if isZeroCostInlOp op.code then 0 else 1
-      .step c nv (inlOpVars op) (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
-  | .roAddr _ k =>
-      .step 1 nv [] (toInlCNode (nv + 1) nl (k nv))
-  | .fnAddr _ k =>
-      .step 1 nv [] (toInlCNode (nv + 1) nl (k nv))
-  | .load _ a k =>
-      .step 1 nv (inlArgVars a) (toInlCNode (nv + 1) nl (k nv))
-  | .store v a k =>
-      .step 1 nv (inlNatUnion (inlArgVars v) (inlArgVars a)) (toInlCNode nv nl k)
-  | .call f (bs := bs) args k _ =>
+def toInlCNode {rs : List Ty} (nv nl : Nat)
+    (e : Expr (fun _ => Nat) (fun _ => Nat) rs) : InlCNode :=
+  Expr.casesOn (motive_1 := fun _ => InlCNode) e
+    (fun {ts} op k =>
+      Option.casesOn (inlCoalesceVar? op)
+        (let c := if isZeroCostInlOp op.code then 0 else 1
+         .step c nv (inlOpVars op) (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv))))
+        fun vs => toInlCNode nv nl (k vs))
+    (fun _ k => .step 1 nv [] (toInlCNode (nv + 1) nl (k nv)))
+    (fun _ k => .step 1 nv [] (toInlCNode (nv + 1) nl (k nv)))
+    (fun _ a k => .step 1 nv (inlArgVars a) (toInlCNode (nv + 1) nl (k nv)))
+    (fun v a k => .step 1 nv (inlNatUnion (inlArgVars v) (inlArgVars a)) (toInlCNode nv nl k))
+    (fun f _ bs args k _ =>
       .call f nv (inlTupVars args)
-        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
-  | .callTable _ (bs := bs) idx args k =>
+        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv))))
+    (fun _ _ bs idx args k =>
       .step 1 nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
-        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
-  | .callInd fn (bs := bs) args k =>
+        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv))))
+    (fun fn _ bs args k =>
       .step 1 nv (inlNatUnion (inlArgVars fn) (inlTupVars args))
-        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
-  | .stackalloc _ _ (ts := ts) body k =>
+        (toInlCNode (nv + bs.length) nl (k (Tup.levels bs nv))))
+    (fun _ _ {ts} body k =>
       .stack nv (toInlCNode (nv + 1) 1 (body nv 0))
-        (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
-  | .jnz c t e =>
+        (toInlCNode (nv + ts.length) nl (k (Tup.levels ts nv))))
+    (fun c t e =>
       let ct := toInlCNode nv nl t
       let ce := toInlCNode nv nl e
-      .jnz (inlArgVars c) (isTrivInlCNode ct) (isTrivInlCNode ce) ct ce
-  | .jump j args => .jmp j (inlTupVars args)
-  | .ret vs | .exit _ vs => .term 1 (inlTupVars vs)
-  | .hlt => .term 1 []
-  | .group (sig := sig) bodies k =>
+      .jnz (inlArgVars c) (isTrivInlCNode ct) (isTrivInlCNode ce) ct ce)
+    (fun j args => .jmp j (inlTupVars args))
+    (fun vs => .term 1 (inlTupVars vs))
+    (fun _ _ vs => .term 1 (inlTupVars vs))
+    (.term 1 [])
+    (fun {sig} bodies k =>
       let ls := Tup.levels sig nl
       let nl' := nl + sig.length
-      .grp nv nl (toInlCBlocks nv nl nl' (bodies ls)) (toInlCNode nv nl' (k ls))
+      .grp nv nl (toInlCBlocks nv nl nl' (bodies ls)) (toInlCNode nv nl' (k ls)))
+termination_by structural e
 
 /-- Block-list companion of `toInlCNode`. -/
-def toInlCBlocks {rs : List Ty} (nv curLbl nl' : Nat) :
-    {sig : List (List Ty)} → Blocks (fun _ => Nat) (fun _ => Nat) rs sig → InlCBlocks
-  | _, .nil => .nil
-  | ts :: _, .cons b bs =>
-      .cons curLbl (toInlCNode (nv + ts.length) nl' (b (Tup.levels ts nv)))
-        (toInlCBlocks nv (curLbl + 1) nl' bs)
+def toInlCBlocks {rs : List Ty} (nv curLbl nl' : Nat) {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Nat) (fun _ => Nat) rs sig) : InlCBlocks :=
+  Blocks.casesOn (motive_2 := fun _ _ => InlCBlocks) bs .nil fun {ts} {_} b rest =>
+    .cons curLbl (toInlCNode (nv + ts.length) nl' (b (Tup.levels ts nv)))
+      (toInlCBlocks nv (curLbl + 1) nl' rest)
+termination_by structural bs
 end
 
 /-- Look up a `Nat`-keyed entry in an association list (`d` if absent). -/
-def inlLookupNatMap {α : Type} (d : α) : List (Nat × α) → Nat → α
-  | [], _ => d
-  | (k, v) :: rest, q => if k == q then v else inlLookupNatMap d rest q
+def inlLookupNatMap {α : Type} (d : α) (xs : List (Nat × α)) (q : Nat) : α :=
+  List.casesOn xs d fun kv rest => if kv.1 == q then kv.2 else inlLookupNatMap d rest q
+termination_by structural xs
 
 /-- Insert or overwrite a `Nat`-keyed entry in an association list. -/
-def inlSetNatMap {α : Type} : List (Nat × α) → Nat → α → List (Nat × α)
-  | [], k, v => [(k, v)]
-  | (k0, v0) :: rest, k, v =>
-      if k0 == k then (k, v) :: rest else (k0, v0) :: inlSetNatMap rest k v
+def inlSetNatMap {α : Type} (xs : List (Nat × α)) (k : Nat) (v : α) : List (Nat × α) :=
+  List.casesOn xs [(k, v)] fun kv rest =>
+    if kv.1 == k then (k, v) :: rest else kv :: inlSetNatMap rest k v
+termination_by structural xs
 
 mutual
 /-- Single `O(N)` bottom-up sweep updating scoped label reachability and header liveness. -/
-def sweepInlCNode (lblReach lblLive : List (Nat × List Nat)) :
-    InlCNode → List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat)
-  | .step _ nv uses k =>
+def sweepInlCNode (lblReach lblLive : List (Nat × List Nat)) (n : InlCNode) :
+    List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat) :=
+  let res := List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat)
+  InlCNode.casesOn (motive_1 := fun _ => res) n
+    (fun _ nv uses k =>
       let (rk, lk, lr, ll) := sweepInlCNode lblReach lblLive k
-      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
-  | .call _ nv uses k =>
+      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll))
+    (fun _ nv uses k =>
       let (rk, lk, lr, ll) := sweepInlCNode lblReach lblLive k
-      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll)
-  | .jnz uses _ _ t e =>
+      (rk, inlNatUnion (lk.filter (· < nv)) uses, lr, ll))
+    (fun uses _ _ t e =>
       let (rt, lt, lr1, ll1) := sweepInlCNode lblReach lblLive t
       let (re, le, lr2, ll2) := sweepInlCNode lr1 ll1 e
-      (inlNatUnion rt re, inlNatUnion uses (inlNatUnion lt le), lr2, ll2)
-  | .jmp j uses =>
+      (inlNatUnion rt re, inlNatUnion uses (inlNatUnion lt le), lr2, ll2))
+    (fun j uses =>
       let rj := inlNatAdd j (inlLookupNatMap [] lblReach j)
       let lj := inlNatUnion uses (inlLookupNatMap [] lblLive j)
-      (rj, lj, lblReach, lblLive)
-  | .term _ uses => ([], uses, lblReach, lblLive)
-  | .stack nv body k =>
+      (rj, lj, lblReach, lblLive))
+    (fun _ uses => ([], uses, lblReach, lblLive))
+    (fun nv body k =>
       let (_, lb, _, _) := sweepInlCNode [] [] body
       let (rk, lk, lr1, ll1) := sweepInlCNode lblReach lblLive k
-      (rk, inlNatUnion (lb.filter (· < nv)) (lk.filter (· < nv)), lr1, ll1)
-  | .grp nv nl blocks k =>
+      (rk, inlNatUnion (lb.filter (· < nv)) (lk.filter (· < nv)), lr1, ll1))
+    (fun nv nl blocks k =>
       let nl' := nl + inlCBlocksLen blocks
       let (rk, lk, lr0, ll0) := sweepInlCNode lblReach lblLive k
       let (rBs, lBs, lr1, ll1) := sweepInlCBlocks nv nl' lr0 ll0 blocks
-      ((inlNatUnion rk rBs).filter (· < nl), inlNatUnion lk lBs, lr1, ll1)
+      ((inlNatUnion rk rBs).filter (· < nl), inlNatUnion lk lBs, lr1, ll1))
+termination_by structural n
 
 /-- Block-list companion of `sweepInlCNode`. -/
-def sweepInlCBlocks (nv nl' : Nat) (lr ll : List (Nat × List Nat)) :
-    InlCBlocks → List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat)
-  | .nil => ([], [], lr, ll)
-  | .cons lbl b bs =>
-      let (rb, lb, lr1, ll1) := sweepInlCNode lr ll b
-      let rbScoped := rb.filter (· < nl')
-      let lbOuter := lb.filter (· < nv)
-      let lr2 := inlSetNatMap lr1 lbl rbScoped
-      let ll2 := inlSetNatMap ll1 lbl lbOuter
-      let (rRest, lRest, lr3, ll3) := sweepInlCBlocks nv nl' lr2 ll2 bs
-      (inlNatUnion rbScoped rRest, inlNatUnion lbOuter lRest, lr3, ll3)
+def sweepInlCBlocks (nv nl' : Nat) (lr ll : List (Nat × List Nat)) (bs : InlCBlocks) :
+    List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat) :=
+  let res := List Nat × List Nat × List (Nat × List Nat) × List (Nat × List Nat)
+  InlCBlocks.casesOn (motive_2 := fun _ => res) bs ([], [], lr, ll) fun lbl b rest =>
+    let (rb, lb, lr1, ll1) := sweepInlCNode lr ll b
+    let rbScoped := rb.filter (· < nl')
+    let lbOuter := lb.filter (· < nv)
+    let lr2 := inlSetNatMap lr1 lbl rbScoped
+    let ll2 := inlSetNatMap ll1 lbl lbOuter
+    let (rRest, lRest, lr3, ll3) := sweepInlCBlocks nv nl' lr2 ll2 rest
+    (inlNatUnion rbScoped rRest, inlNatUnion lbOuter lRest, lr3, ll3)
+termination_by structural bs
 end
 
 /-- Aggregated static call-edge summary for `(caller, callee)` inside one caller function. -/
@@ -662,24 +728,21 @@ structure InlCallEdge where
   maxDepth : Nat
   maxLive : Nat
   allTriv : Bool
-  deriving DecidableEq, Repr
 
 /-- Record one call-site observation `(f, d, lv, triv)` into an `InlCallEdge` list. -/
-def addInlCallEdge (f : Sym) (d lv : Nat) (triv : Bool) :
-    List InlCallEdge → List InlCallEdge
-  | [] => [⟨f, 1, d, lv, triv⟩]
-  | e :: rest =>
-      if e.callee == f then
-        ⟨f, e.count + 1, Nat.max e.maxDepth d, Nat.max e.maxLive lv,
-         e.allTriv && triv⟩ :: rest
-      else e :: addInlCallEdge f d lv triv rest
+def addInlCallEdge (f : Sym) (d lv : Nat) (triv : Bool)
+    (xs : List InlCallEdge) : List InlCallEdge :=
+  List.casesOn xs [⟨f, 1, d, lv, triv⟩] fun e rest =>
+    if e.callee == f then
+      ⟨f, e.count + 1, Nat.max e.maxDepth d, Nat.max e.maxLive lv, e.allTriv && triv⟩ :: rest
+    else e :: addInlCallEdge f d lv triv rest
+termination_by structural xs
 
 /-- Merge two `InlCallEdge` summaries across sibling control-flow subtrees. -/
 def mergeInlCallEdges (a b : List InlCallEdge) : List InlCallEdge :=
   b.foldl (fun acc x =>
-    match acc.find? (fun y => y.callee == x.callee) with
-    | none => acc ++ [x]
-    | some _ => acc.map fun y =>
+    Option.casesOn (acc.find? (fun y => y.callee == x.callee)) (acc ++ [x]) fun _ =>
+      acc.map fun y =>
         if y.callee == x.callee then
           ⟨y.callee, y.count + x.count, Nat.max y.maxDepth x.maxDepth,
            Nat.max y.maxLive x.maxLive, y.allTriv && x.allTriv⟩
@@ -689,37 +752,39 @@ mutual
 /-- Collect effective post-simplification instruction count, peak live GPR pressure, total
 `.call` count, and per-callee `InlCallEdge` summaries in `O(N)`. -/
 def collectInlCNode (loopLbls : List Nat) (lblReach lblLive : List (Nat × List Nat))
-    (enclLoops : List Nat) (inTriv : Bool) :
-    InlCNode → List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge
-  | .step cost nv uses k =>
+    (enclLoops : List Nat) (inTriv : Bool) (n : InlCNode) :
+    List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge :=
+  let res := List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge
+  InlCNode.casesOn (motive_1 := fun _ => res) n
+    (fun cost nv uses k =>
       let (rk, lk, szK, pkK, nCalls, csK) :=
         collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
       let lkPre := lk.filter (· < nv)
       let lv0 := inlNatUnion lkPre uses
-      (rk, lv0, cost + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls, csK)
-  | .call f nv uses k =>
+      (rk, lv0, cost + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls, csK))
+    (fun f nv uses k =>
       let (rk, lk, szK, pkK, nCalls, csK) :=
         collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
       let lkPre := lk.filter (· < nv)
       let lv0 := inlNatUnion lkPre uses
       let activeLoops := enclLoops.filter (fun lp => rk.contains lp)
       let cs' := addInlCallEdge f activeLoops.length lkPre.length inTriv csK
-      (rk, lv0, 2 + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls + 1, cs')
-  | .jnz uses tTriv eTriv t e =>
+      (rk, lv0, 2 + szK, Nat.max pkK (Nat.max lv0.length lk.length), nCalls + 1, cs'))
+    (fun uses tTriv eTriv t e =>
       let (rt, lt, szT, pkT, ncT, csT) :=
         collectInlCNode loopLbls lblReach lblLive enclLoops (inTriv || eTriv) t
       let (re, le, szE, pkE, ncE, csE) :=
         collectInlCNode loopLbls lblReach lblLive enclLoops (inTriv || tTriv) e
       let lv0 := inlNatUnion uses (inlNatUnion lt le)
       (inlNatUnion rt re, lv0, 1 + szT + szE,
-       Nat.max (Nat.max pkT pkE) lv0.length, ncT + ncE, mergeInlCallEdges csT csE)
-  | .jmp j uses =>
+       Nat.max (Nat.max pkT pkE) lv0.length, ncT + ncE, mergeInlCallEdges csT csE))
+    (fun j uses =>
       let rj := inlNatAdd j (inlLookupNatMap [] lblReach j)
       let lj := inlNatUnion uses (inlLookupNatMap [] lblLive j)
       let jmpCost := if loopLbls.contains j then 1 else 0
-      (rj, lj, jmpCost, lj.length, 0, [])
-  | .term cost uses => ([], uses, cost, uses.length, 0, [])
-  | .stack nv body k =>
+      (rj, lj, jmpCost, lj.length, 0, []))
+    (fun cost uses => ([], uses, cost, uses.length, 0, []))
+    (fun nv body k =>
       let (_, _, lr1, ll1) := sweepInlCNode [] [] body
       let (_, _, lr2, ll2) := sweepInlCNode lr1 ll1 body
       let bodyLoops :=
@@ -729,33 +794,35 @@ def collectInlCNode (loopLbls : List Nat) (lblReach lblLive : List (Nat × List 
         collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
       let lv0 := inlNatUnion (lb.filter (· < nv)) (lk.filter (· < nv))
       (rk, lv0, 1 + szB + szK, Nat.max (Nat.max pkB pkK) lv0.length,
-       ncB + ncK, mergeInlCallEdges csB csK)
-  | .grp nv nl blocks k =>
+       ncB + ncK, mergeInlCallEdges csB csK))
+    (fun nv nl blocks k =>
       let (rk, lk, szK, pkK, ncK, csK) :=
         collectInlCNode loopLbls lblReach lblLive enclLoops inTriv k
       let (rBs, lBs, szBs, pkBs, ncBs, csBs) :=
         collectInlCBlocks nv loopLbls lblReach lblLive enclLoops inTriv blocks
       let lv0 := inlNatUnion lk lBs
       ((inlNatUnion rk rBs).filter (· < nl), lv0, szK + szBs,
-       Nat.max (Nat.max pkK pkBs) lv0.length, ncK + ncBs, mergeInlCallEdges csBs csK)
+       Nat.max (Nat.max pkK pkBs) lv0.length, ncK + ncBs, mergeInlCallEdges csBs csK))
+termination_by structural n
 
 /-- Block-list companion of `collectInlCNode`. -/
 def collectInlCBlocks (nv : Nat) (loopLbls : List Nat)
-    (lblReach lblLive : List (Nat × List Nat)) (enclLoops : List Nat) (inTriv : Bool) :
-    InlCBlocks → List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge
-  | .nil => ([], [], 0, 0, 0, [])
-  | .cons lbl b bs =>
-      let isLp := loopLbls.contains lbl
-      let encl' := if isLp then lbl :: enclLoops else enclLoops
-      let triv' := if isLp then false else inTriv
-      let (rb, lb, szB, pkB, ncB, csB) :=
-        collectInlCNode loopLbls lblReach lblLive encl' triv' b
-      let lbOuter := lb.filter (· < nv)
-      let (rRest, lRest, szRest, pkRest, ncRest, csRest) :=
-        collectInlCBlocks nv loopLbls lblReach lblLive enclLoops inTriv bs
-      (inlNatUnion rb rRest, inlNatUnion lbOuter lRest,
-       (if isLp then 1 else 0) + szB + szRest, Nat.max pkB pkRest, ncB + ncRest,
-       mergeInlCallEdges csB csRest)
+    (lblReach lblLive : List (Nat × List Nat)) (enclLoops : List Nat) (inTriv : Bool)
+    (bs : InlCBlocks) : List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge :=
+  let res := List Nat × List Nat × Nat × Nat × Nat × List InlCallEdge
+  InlCBlocks.casesOn (motive_2 := fun _ => res) bs ([], [], 0, 0, 0, []) fun lbl b rest =>
+    let isLp := loopLbls.contains lbl
+    let encl' := if isLp then lbl :: enclLoops else enclLoops
+    let triv' := if isLp then false else inTriv
+    let (rb, lb, szB, pkB, ncB, csB) :=
+      collectInlCNode loopLbls lblReach lblLive encl' triv' b
+    let lbOuter := lb.filter (· < nv)
+    let (rRest, lRest, szRest, pkRest, ncRest, csRest) :=
+      collectInlCBlocks nv loopLbls lblReach lblLive enclLoops inTriv rest
+    (inlNatUnion rb rRest, inlNatUnion lbOuter lRest,
+     (if isLp then 1 else 0) + szB + szRest, Nat.max pkB pkRest, ncB + ncRest,
+     mergeInlCallEdges csB csRest)
+termination_by structural bs
 end
 
 /-- Structural cost-model summary of a function `Fn`. -/
@@ -766,7 +833,6 @@ structure FnCostSummary where
   numCalls : Nat
   peakLive : Nat
   edges : List InlCallEdge
-  deriving DecidableEq, Repr
 
 /-- Compute `FnCostSummary` in `O(N)` (reify once + 3 linear dataflow sweeps + 1 collect). -/
 def Fn.costSummary (fn : Fn) : FnCostSummary :=
@@ -823,7 +889,7 @@ structure InlineCostModel where
   /-- Default post-inline caller `effSize` cap (and elevated cap for tiny leaves). -/
   maxCallerCap : Nat := 1250
   tinyCallerCap : Nat := 2400
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Evaluate whether `callee` is profitable and register-pressure-safe to inline along `edge`
 into `caller` given module-wide static call count `sites`. -/
@@ -896,14 +962,15 @@ def InlineCostModel.allowEdge (cm : InlineCostModel) (sites : Nat)
         clp ≤ 2 && csz ≤ 80 && (singleCaller || netDup ≤ 360) && fsz ≤ 480
 
 /-- Insert a `FnCostSummary` ascending by `effSize`. -/
-def insertSummaryByEff (p : FnCostSummary) : List FnCostSummary → List FnCostSummary
-  | [] => [p]
-  | q :: qs => if p.effSize ≤ q.effSize then p :: q :: qs else q :: insertSummaryByEff p qs
+def insertSummaryByEff (p : FnCostSummary) (xs : List FnCostSummary) : List FnCostSummary :=
+  List.casesOn xs [p] fun q qs =>
+    if p.effSize ≤ q.effSize then p :: q :: qs else q :: insertSummaryByEff p qs
+termination_by structural xs
 
 /-- Sort `FnCostSummary` entries ascending by `effSize`. -/
-def sortSummariesByEff : List FnCostSummary → List FnCostSummary
-  | [] => []
-  | p :: ps => insertSummaryByEff p (sortSummariesByEff ps)
+def sortSummariesByEff (xs : List FnCostSummary) : List FnCostSummary :=
+  List.casesOn xs [] fun p ps => insertSummaryByEff p (sortSummariesByEff ps)
+termination_by structural xs
 
 /-- Select eligible callee names for `fn` under `cm : InlineCostModel` and `siteCounts`. -/
 def selectCandsGenericNames (cm : InlineCostModel) (keepOutOfLine : List String)
@@ -914,16 +981,13 @@ def selectCandsGenericNames (cm : InlineCostModel) (keepOutOfLine : List String)
   let elig := caller.edges.filterMap fun edge =>
     if keepOutOfLine.contains edge.callee then none
     else
-      match cands.find? (fun c => c.name == edge.callee) with
-      | none => none
-      | some cFn =>
-          let cal := cFn.costSummary
-          let sites := lookupCallSite siteCounts cal.name
-          if cm.allowEdge sites caller edge cal then some cal else none
+      Option.casesOn (cands.find? (fun c => c.name == edge.callee)) none fun cFn =>
+        let cal := cFn.costSummary
+        let sites := lookupCallSite siteCounts cal.name
+        if cm.allowEdge sites caller edge cal then some cal else none
   let sorted := sortSummariesByEff elig
   let (_, chosen) := sorted.foldl (fun (curSz, acc) cal =>
-    let k := match caller.edges.find? (fun e => e.callee == cal.name) with
-      | some e => e.count | none => 1
+    let k := Option.casesOn (caller.edges.find? (fun e => e.callee == cal.name)) 1 (·.count)
     let tiny :=
       (cal.numLoops == 0 && cal.numCalls == 0 && cal.effSize ≤ cm.tinyLeafMax) ||
       (cal.numLoops == 1 && cal.numCalls == 0 &&
@@ -1031,7 +1095,7 @@ def InlinePolicy.structuralOk (policy : InlinePolicy) (sites loopSites sz : Nat)
         Nat.max policy.maxTotalDup policy.leafNoLoopMaxDup
       else policy.maxTotalDup
     (policy.maxCalleeCalls == 0 || fn.numCalls ≤ policy.maxCalleeCalls) &&
-    (match policy.maxCalleeLoops with | none => true | some cap => fn.numLoops ≤ cap) &&
+    (Option.casesOn policy.maxCalleeLoops true fun cap => fn.numLoops ≤ cap) &&
     (dupCap == 0 || sites * sz ≤ dupCap) &&
     (!policy.requireLoopSite || loopSites > 0)
 
@@ -1078,19 +1142,14 @@ def fnsPositiveHintTargets (fns : List Fn) : List Sym :=
 /-- Base heuristic/attribute candidate eligibility (ignoring `posHintTargets` retention). -/
 def inlineCandidateBaseOkPolicy (policy : InlinePolicy) (sites loopSites : Nat) (fn : Fn) :
     Bool :=
-  match lookupFnInlineAttr policy.fnAttrs fn.name with
-  | .noinline | .cold => false
-  | .alwaysInline | .inline => !policy.keepOutOfLine.contains fn.name
-  | .auto =>
-      match policy.costModel? with
-      | some cm =>
-          !policy.keepOutOfLine.contains fn.name &&
-          Nat.ble fn.effSize cm.maxCandEffSize
-      | none =>
-          let sz := fn.size
-          !policy.keepOutOfLine.contains fn.name &&
-          policy.structuralOk sites loopSites sz fn &&
-          Nat.ble sz (policy.effectiveBudget sites fn.isLeaf fn.name)
+  let okKeep := !policy.keepOutOfLine.contains fn.name
+  FnInlineAttr.casesOn (lookupFnInlineAttr policy.fnAttrs fn.name)
+    (Option.casesOn policy.costModel?
+      (let sz := fn.size
+       okKeep && policy.structuralOk sites loopSites sz fn &&
+         Nat.ble sz (policy.effectiveBudget sites fn.isLeaf fn.name))
+      fun cm => okKeep && Nat.ble fn.effSize cm.maxCandEffSize)
+    okKeep false okKeep false
 
 /-- True iff `fn` passes `checkCallsOk` and either satisfies `inlineCandidateBaseOkPolicy` or is
 retained for a positive `.inline`/`.alwaysInline` call-site override in `posHintTargets`. -/
@@ -1103,80 +1162,81 @@ def inlineCandidateOkPolicy (policy : InlinePolicy) (sites loopSites : Nat)
 /-- Keep only candidates actually called in `callerCalls`, caching each candidate's `Fn.size`
 once and gating `> budget` candidates by `allowElevated`. -/
 def filterRelevantCands (callerCalls : List (Sym × Nat)) (allowElevated : Bool)
-    (budget : Sym → Nat) : List Fn → List (Fn × Nat)
-  | [] => []
-  | c :: cs =>
-      let rest := filterRelevantCands callerCalls allowElevated budget cs
-      if lookupCallSite callerCalls c.name == 0 then rest
-      else
-        let sz := c.size
-        if allowElevated || sz ≤ budget c.name then (c, sz) :: rest else rest
+    (budget : Sym → Nat) (xs : List Fn) : List (Fn × Nat) :=
+  List.casesOn xs [] fun c cs =>
+    let rest := filterRelevantCands callerCalls allowElevated budget cs
+    if lookupCallSite callerCalls c.name == 0 then rest
+    else
+      let sz := c.size
+      if allowElevated || sz ≤ budget c.name then (c, sz) :: rest else rest
+termination_by structural xs
 
 /-- Insert `(fn, sz)` into a list sorted ascending by cached size `sz`. -/
-def insertPairBySize (p : Fn × Nat) : List (Fn × Nat) → List (Fn × Nat)
-  | [] => [p]
-  | q :: qs => if p.2 ≤ q.2 then p :: q :: qs else q :: insertPairBySize p qs
+def insertPairBySize (p : Fn × Nat) (xs : List (Fn × Nat)) : List (Fn × Nat) :=
+  List.casesOn xs [p] fun q qs =>
+    if p.2 ≤ q.2 then p :: q :: qs else q :: insertPairBySize p qs
+termination_by structural xs
 
 /-- Sort `(fn, sz)` pairs ascending by cached `sz` so smallest callees fit first. -/
-def sortPairsBySize : List (Fn × Nat) → List (Fn × Nat)
-  | [] => []
-  | p :: ps => insertPairBySize p (sortPairsBySize ps)
+def sortPairsBySize (xs : List (Fn × Nat)) : List (Fn × Nat) :=
+  List.casesOn xs [] fun p ps => insertPairBySize p (sortPairsBySize ps)
+termination_by structural xs
 
 /-- Greedily filter cached `(callee, sz)` pairs so `curSz + ∑ (k * sz) ≤ maxSz`. -/
-def selectCandsAux (callerCalls : List (Sym × Nat)) (maxSz : Nat) :
-    Nat → List (Fn × Nat) → List Fn
-  | _, [] => []
-  | curSz, (c, csz) :: cs =>
-      let k := lookupCallSite callerCalls c.name
-      let add := k * csz
-      if curSz + add ≤ maxSz then
-        c :: selectCandsAux callerCalls maxSz (curSz + add) cs
-      else
-        selectCandsAux callerCalls maxSz curSz cs
+def selectCandsAux (callerCalls : List (Sym × Nat)) (maxSz : Nat)
+    (curSz : Nat) (xs : List (Fn × Nat)) : List Fn :=
+  List.casesOn xs [] fun p cs =>
+    let k := lookupCallSite callerCalls p.1.name
+    let add := k * p.2
+    if curSz + add ≤ maxSz then
+      p.1 :: selectCandsAux callerCalls maxSz (curSz + add) cs
+    else
+      selectCandsAux callerCalls maxSz curSz cs
+termination_by structural xs
 
 /-- True if a branch arm contains only pure `let_` bindings before `.jump` or `.ret`. -/
-def isTrivialArm {L : List Ty → Type} {rs : List Ty} :
-    Expr (fun _ => Unit) L rs → Bool
-  | .let_ _ k => isTrivialArm (k (Tup.units _))
-  | .jump _ _ | .ret _ => true
-  | _ => false
+def isTrivialArm {L : List Ty → Type} {rs : List Ty} (e : Expr (fun _ => Unit) L rs) : Bool :=
+  Expr.casesOn (motive_1 := fun _ => Bool) e
+    (fun {ts} _ k => isTrivialArm (k (Tup.units ts)))
+    (fun _ _ => false) (fun _ _ => false) (fun _ _ _ => false) (fun _ _ _ => false)
+    (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ => false)
+    (fun _ _ _ _ _ => false) (fun _ _ _ => false)
+    (fun _ _ => true) (fun _ => true) (fun _ _ _ => false) false (fun _ _ => false)
+termination_by structural e
 
 mutual
 /-- Collect `(callee, inTrivialSiblingGuard)` pairs across all call sites of an `Expr`. -/
-def exprTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool) :
-    Expr (fun _ => Unit) (fun _ => Nat) rs → List (Sym × Bool)
-  | .let_ _ k => exprTrivGuardCalls nl inTriv (k (Tup.units _))
-  | .roAddr _ k => exprTrivGuardCalls nl inTriv (k ())
-  | .fnAddr _ k => exprTrivGuardCalls nl inTriv (k ())
-  | .load _ _ k => exprTrivGuardCalls nl inTriv (k ())
-  | .store _ _ k => exprTrivGuardCalls nl inTriv k
-  | .call f (bs := bs) _ k _ =>
-      (f, inTriv) :: exprTrivGuardCalls nl inTriv (k (Tup.units bs))
-  | .callTable tbl (bs := bs) _ _ k =>
-      tbl.targets.map (fun f => (f, inTriv)) ++ exprTrivGuardCalls nl inTriv (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k =>
-      exprTrivGuardCalls nl inTriv (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
+def exprTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool)
+    (e : Expr (fun _ => Unit) (fun _ => Nat) rs) : List (Sym × Bool) :=
+  Expr.casesOn (motive_1 := fun _ => List (Sym × Bool)) e
+    (fun {ts} _ k => exprTrivGuardCalls nl inTriv (k (Tup.units ts)))
+    (fun _ k => exprTrivGuardCalls nl inTriv (k ()))
+    (fun _ k => exprTrivGuardCalls nl inTriv (k ()))
+    (fun _ _ k => exprTrivGuardCalls nl inTriv (k ()))
+    (fun _ _ k => exprTrivGuardCalls nl inTriv k)
+    (fun f _ bs _ k _ => (f, inTriv) :: exprTrivGuardCalls nl inTriv (k (Tup.units bs)))
+    (fun tbl _ bs _ _ k =>
+      tbl.targets.map (fun f => (f, inTriv)) ++ exprTrivGuardCalls nl inTriv (k (Tup.units bs)))
+    (fun _ _ bs _ k => exprTrivGuardCalls nl inTriv (k (Tup.units bs)))
+    (fun _ _ {ts} body k =>
       exprTrivGuardCalls 1 inTriv (body () 0) ++
-        exprTrivGuardCalls nl inTriv (k (Tup.units ts))
-  | .jnz _ t e =>
+        exprTrivGuardCalls nl inTriv (k (Tup.units ts)))
+    (fun _ t e =>
       exprTrivGuardCalls nl (inTriv || isTrivialArm e) t ++
-        exprTrivGuardCalls nl (inTriv || isTrivialArm t) e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => []
-  | .group (sig := sig) bodies k =>
+        exprTrivGuardCalls nl (inTriv || isTrivialArm t) e)
+    (fun _ _ => []) (fun _ => []) (fun _ _ _ => []) []
+    (fun {sig} bodies k =>
       let ls := Tup.levels sig nl
       let nl' := nl + sig.length
-      blocksTrivGuardCalls nl' inTriv (bodies ls) ++
-        exprTrivGuardCalls nl' inTriv (k ls)
+      blocksTrivGuardCalls nl' inTriv (bodies ls) ++ exprTrivGuardCalls nl' inTriv (k ls))
+termination_by structural e
 
 /-- Collect `(callee, inTrivialSiblingGuard)` pairs across all blocks of a `Blocks`. -/
-def blocksTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool) :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Nat) rs sig →
-    List (Sym × Bool)
-  | _, .nil => []
-  | _, .cons b bs =>
-      exprTrivGuardCalls nl inTriv (b (Tup.units _)) ++
-        blocksTrivGuardCalls nl inTriv bs
+def blocksTrivGuardCalls {rs : List Ty} (nl : Nat) (inTriv : Bool) {sig : List (List Ty)}
+    (bs : Blocks (fun _ => Unit) (fun _ => Nat) rs sig) : List (Sym × Bool) :=
+  Blocks.casesOn (motive_2 := fun _ _ => List (Sym × Bool)) bs [] fun {ts} {_} b rest =>
+    exprTrivGuardCalls nl inTriv (b (Tup.units ts)) ++ blocksTrivGuardCalls nl inTriv rest
+termination_by structural bs
 end
 
 /-- Compute `(effAllow, effBudget, initCallerSz, maxCallerSz)` for caller `fn`, supporting both
@@ -1184,14 +1244,46 @@ legacy `InlinePolicy` gates and `policy.costModel?` (`InlineCostModel`). -/
 def callerEffectiveGates (policy : InlinePolicy) (siteCounts : List (Sym × Nat))
     (callerCalls : List (Sym × Nat)) (cands : List Fn) (fn : Fn) :
     Bool × (Sym → Nat) × Nat × Nat :=
-  match policy.costModel? with
-  | some cm =>
+  Option.casesOn policy.costModel?
+    (let callerNCalls := callerCalls.foldl (fun a p => a + p.2) 0
+     let allowElevated := policy.maxCallerCalls == 0 || callerNCalls ≤ policy.maxCallerCalls
+     let useGates :=
+       policy.maxCallerLoopDup > 0 || policy.coldLoopGuardMax > 0 ||
+         policy.exemptNoLoopMax > 0
+     let effAllow := if useGates then false else allowElevated
+     let effBudget : Sym → Nat :=
+       if !useGates then policy.budget
+       else
+         let callerLoops := fn.numLoops
+         let trivCalls :=
+           if policy.coldLoopGuardMax > 0 && callerLoops == 0 then
+             exprTrivGuardCalls 0 false
+               (fn.body (fun _ => Unit) (fun _ => Nat) (Tup.units fn.as))
+           else []
+         fun s =>
+           Option.casesOn (cands.find? (fun c => c.name == s)) (policy.budget s) fun c =>
+             let k := lookupCallSite callerCalls s
+             let csz := c.size
+             let clp := c.numLoops
+             let lpDupFail :=
+               policy.maxCallerLoopDup > 0 && clp > 0 &&
+                 k * clp > policy.maxCallerLoopDup
+             let coldGuardFail :=
+               policy.coldLoopGuardMax > 0 && callerLoops == 0 && clp > 0 &&
+                 csz ≥ policy.coldLoopGuardMin && csz ≤ policy.coldLoopGuardMax &&
+                 trivCalls.any (fun p => p.1 == s) &&
+                 trivCalls.all (fun p => p.1 != s || p.2)
+             if lpDupFail || coldGuardFail then 0
+             else if allowElevated || (policy.exemptNoLoopMax > 0 && clp == 0 &&
+                 csz ≤ policy.exemptNoLoopMax) then
+               Nat.max (policy.budget s) csz
+             else policy.budget s
+     (effAllow, effBudget, fn.size, policy.maxCallerSize))
+    fun cm =>
       let chosen := selectCandsGenericNames cm policy.keepOutOfLine siteCounts cands fn
       let b : Sym → Nat := fun s =>
         if chosen.contains s then
-          match cands.find? (fun c => c.name == s) with
-          | some c => c.size
-          | none => 0
+          Option.casesOn (cands.find? (fun c => c.name == s)) 0 (·.size)
         else 0
       let totRaw := cands.foldl
         (fun acc c =>
@@ -1199,43 +1291,6 @@ def callerEffectiveGates (policy : InlinePolicy) (siteCounts : List (Sym × Nat)
           else acc)
         1
       (false, b, 0, totRaw)
-  | none =>
-      let callerNCalls := callerCalls.foldl (fun a p => a + p.2) 0
-      let allowElevated := policy.maxCallerCalls == 0 || callerNCalls ≤ policy.maxCallerCalls
-      let useGates :=
-        policy.maxCallerLoopDup > 0 || policy.coldLoopGuardMax > 0 ||
-          policy.exemptNoLoopMax > 0
-      let effAllow := if useGates then false else allowElevated
-      let effBudget : Sym → Nat :=
-        if !useGates then policy.budget
-        else
-          let callerLoops := fn.numLoops
-          let trivCalls :=
-            if policy.coldLoopGuardMax > 0 && callerLoops == 0 then
-              exprTrivGuardCalls 0 false
-                (fn.body (fun _ => Unit) (fun _ => Nat) (Tup.units fn.as))
-            else []
-          fun s =>
-            match cands.find? (fun c => c.name == s) with
-            | none => policy.budget s
-            | some c =>
-              let k := lookupCallSite callerCalls s
-              let csz := c.size
-              let clp := c.numLoops
-              let lpDupFail :=
-                policy.maxCallerLoopDup > 0 && clp > 0 &&
-                  k * clp > policy.maxCallerLoopDup
-              let coldGuardFail :=
-                policy.coldLoopGuardMax > 0 && callerLoops == 0 && clp > 0 &&
-                  csz ≥ policy.coldLoopGuardMin && csz ≤ policy.coldLoopGuardMax &&
-                  trivCalls.any (fun p => p.1 == s) &&
-                  trivCalls.all (fun p => p.1 != s || p.2)
-              if lpDupFail || coldGuardFail then 0
-              else if allowElevated || (policy.exemptNoLoopMax > 0 && clp == 0 &&
-                  csz ≤ policy.exemptNoLoopMax) then
-                Nat.max (policy.budget s) csz
-              else policy.budget s
-      (effAllow, effBudget, fn.size, policy.maxCallerSize)
 
 /-- Filter `cands` for caller `fn` using `policy`, module-wide `siteCounts`, and the 3-level
 precedence lattice (call-site `InlineHint` > callee `FnInlineAttr` > `policy` heuristic). -/
@@ -1269,9 +1324,8 @@ def selectCandsForCallerWithSites (policy : InlinePolicy) (siteCounts : List (Sy
         !policy.keepOutOfLine.contains s &&
         lookupFnInlineAttr policy.fnAttrs s == .inline
       if hasPosSite || hasPosAttr then
-        match remCands.find? (fun c => c.name == s) with
-        | some c => Nat.max (g.2.1 s) c.size
-        | none => g.2.1 s
+        Option.casesOn (remCands.find? (fun c => c.name == s)) (g.2.1 s) fun c =>
+          Nat.max (g.2.1 s) c.size
       else g.2.1 s
     let rel := filterRelevantCands callerCalls g.1 boostHintBudget remCands
     let budgeted :=
@@ -1291,22 +1345,22 @@ def selectCandsForCaller (policy : InlinePolicy) (cands : List Fn) (fn : Fn) : L
 /-- Incrementally inline prior eligible callees across a callee-first function list under
 `policy` and precomputed `(siteCounts, loopCounts)`, preserving function order and sigs. -/
 def inlineFnsPolicy (policy : InlinePolicy) (siteCounts loopCounts : List (Sym × Nat))
-    (extSigs : List SigEntry) (exits : List Sym) :
-    List SigEntry → List Fn → List Fn → List Fn
-  | _, _, [] => []
-  | seenSigs, cands, fn :: rest =>
-      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
-      let fn' := fn.inline candsFn
-      let allowed := seenSigs ++ extSigs
-      let sites := lookupCallSite siteCounts fn'.name
-      let loopSites := lookupCallSite loopCounts fn'.name
-      let cands' :=
-        if inlineCandidateOkPolicy policy sites loopSites allowed exits fn' then
-          fn' :: cands
-        else
-          cands
-      fn' :: inlineFnsPolicy policy siteCounts loopCounts extSigs exits
-        (seenSigs ++ [fn.sig]) cands' rest
+    (extSigs : List SigEntry) (exits : List Sym)
+    (seenSigs : List SigEntry) (cands : List Fn) (fns : List Fn) : List Fn :=
+  List.casesOn fns [] fun fn rest =>
+    let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
+    let fn' := fn.inline candsFn
+    let allowed := seenSigs ++ extSigs
+    let sites := lookupCallSite siteCounts fn'.name
+    let loopSites := lookupCallSite loopCounts fn'.name
+    let cands' :=
+      if inlineCandidateOkPolicy policy sites loopSites allowed exits fn' then
+        fn' :: cands
+      else
+        cands
+    fn' :: inlineFnsPolicy policy siteCounts loopCounts extSigs exits
+      (seenSigs ++ [fn.sig]) cands' rest
+termination_by structural fns
 
 /-- Attach `fnsPositiveHintTargets fns` onto `policy.posHintTargets` when `fns` contains any
 positive `.inline` or `.alwaysInline` call-site override. -/

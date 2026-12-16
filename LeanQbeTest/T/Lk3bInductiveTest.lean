@@ -612,7 +612,7 @@ private def lk3bLiveOraclePart1 : String :=
   "  uint64_t cap     = *(uint64_t *)(uintptr_t)(env_ptr + 8ULL);\n" ++
   "  for (uint64_t i = 0ULL; i < cap; i++) {\n" ++
   "    uint64_t slot = entries + i * 32ULL;\n" ++
-  "    if (*(uint64_t *)(uintptr_t)(slot + 24ULL) == 1ULL) {\n" ++
+  "    if ((*(uint64_t *)(uintptr_t)(slot + 24ULL) & 3ULL) == 1ULL) {\n" ++
   "      uint64_t ci = *(uint64_t *)(uintptr_t)(slot + 16ULL);\n" ++
   "      lean_object *lci = c0_to_lean(ci);\n" ++
   "      if (safety == 0u) {\n" ++

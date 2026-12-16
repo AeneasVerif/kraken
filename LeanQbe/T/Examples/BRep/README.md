@@ -179,13 +179,15 @@ geometric producer/driver**:
   - `MasterSoundness`: composes Cond 1–5 + `Set3` `dense_agreement_uniqueness` + L3 Nullstellensatz +
     `triMeshWatertight_zero_naked_edges` + `toponame_bsearch_tnp_immune`.
 - **Kernel-Verified Dual-Arch Machine Code (`Amd64` + `Arm64`, `Realization byteSem`, `<= std3`, `0 sorry`):**
-  All **10** core/Query/Superpowers closed host-free images (`150` exported verified SysV x86-64 symbols,
-  `200,266 B` total, `0` relocations) are emitted directly in one Lean session by
+  All **10** core/Query/Superpowers closed host-free images (`151` exported verified SysV x86-64 symbols,
+  `204,228 B` total, `0` relocations) are emitted directly in one Lean session by
   `scripts/EmitBRepAsm.lean --target all` (plus `NativeBRepDcel2D`, `NativeCad2DCert`, and `NativeBRepBsp3D`
-  via `scripts/EmitBRepCertsAsm.lean`, and `NativeBRepQuadricSsi` via `scripts/EmitQuadricSsiAsm.lean`):
+  via `scripts/EmitBRepCertsAsm.lean`, `NativeBRepQuadricSsi` via `scripts/EmitQuadricSsiAsm.lean`, and
+  `NativeBRepStepVerify` via `scripts/EmitStepVerifyAsm.lean`):
   - `NativeBRepPureGprFull` (**43** exported functions, `14,317 B` x64, SysV x86-64 + AAPCS64).
   - `NativeBRepExactRat` (**47** functions, **21** exported `BigInt`/`BigRat` + B-Rep symbols, `15,502 B` x64, SysV x86-64 + AAPCS64).
-  - `NativeBRepStepExport` (**12** exported ISO 10303-21 AP214 STEP validation & canonical emitter functions, `9,030 B` x64, SysV x86-64 + AAPCS64).
+  - `NativeBRepStepExport` (**33** pure-GPR fns, **13** exported ISO 10303-21 AP214 Ed.3 / AP242 canonical STEP v2 emitter functions with `#1..#17` root context + `ABSR`/`SDR` + `CONICAL_SURFACE` `(radius, semi_angle)`, `12,992 B` x64 + `14,688 B` AAPCS64, `0` relocations, SysV x86-64 + AAPCS64).
+  - `NativeBRepStepVerify` (**31** pure-GPR fns, **8** exported `.step`-on-disk AP214 Ed.3 / AP242 validator functions checking Part 21 envelope, entity IDs, ASCII alphabetical complex entities, zero dangling `#ref`s in `raw[body_st..body_en)`, AIC 514 `WR1–WR6` including `WR5` `.F.` void shells, AIC 511 `WR1–WR10`, `VERTEX_POINT :=:` loop closure, shared-`CLOSED_SHELL` memoization, and 2-manifold degree-2 pairing, backed by 5-layer relational spec `Ref/StepRelSpec.lean` + `Proofs/StepRelSpecMath.lean`, `20,230 B` x64 + `19,028 B` AAPCS64, `0` relocations, SysV x86-64 + AAPCS64, emitted by `scripts/EmitStepVerifyAsm.lean`).
   - `NativeConstraintsSolve` (`Query/{Amd64,Arm64}/`, **26** exported exact 2D solver & Sturm/bisection functions, `17,632 B` x64, SysV x86-64 + AAPCS64).
   - `NativeValidMap2DCert` (**3** exported pure-GPR `#validMap2D` cover-certificate checkers `bq_check_vm2d_{cell_bounds,fiber_partition,cover_all}`, `568 B` x64, SysV x86-64 + AAPCS64).
   - `NativeCad2DCert` (`Query/{Amd64,Arm64}/`, **22** exported pure-GPR 2D algebraic CAD & IA box-exclusion certifiers, `6,207 B` x64 + `4,784 B` AAPCS64, `0` relocations).
@@ -289,7 +291,31 @@ geometric producer/driver**:
     `brep_qssi_check_all`); and (b) `ALG_VANISH`/`MONOTONE` curve flags, per-sector `(tx, ty, kappa)`
     tangent/curvature-jet values, `in_a`/`in_b` 3-cell membership bits,
     `uv_curve_a`/`uv_curve_b`/`uv_loop_id` UV links, and geometric `QssiCellsDisjoint` remain
-    trusted producer witnesses (no unverified C11 SSI solver sits inside the formal proof).
+    trusted producer witnesses (no unverified C11 SSI solver sits inside the formal proof). For
+    `StepRelSpec` / `NativeBRepStepVerify` / `NativeBRepStepExport`: (a) in `NativeBRepStepVerify`,
+    `StepVHeaderOk` (Part 21 envelope + strict AP214 Ed.3 / AP242 schema OIDs in `flags = 1` mode,
+    with legacy AP214 Ed.1 & bare-integer compat in `flags = 0` mode for `brep_profiles` legacy
+    outputs), `StepVComplexSortedRange` (strict ASCII keyword ordering), `StepVAllRefsOk`
+    (inductive `StepVBodyRefsOk` zero-dangling-`#ref` scan over every populated slot's
+    `raw[body_st..body_en)`), and `StepVShellOk` (both Pass-0 AIC 511 face checks and Pass-1
+    opposite-sense `0x00010001` edge pairing verified over the *same* deterministic
+    `stepVReadRefList raw ms (slotA2 ws csId + 1)` face list, with `StepVShellMemoOk` soundness for
+    shared `CLOSED_SHELL` memoization) are proved directly on `raw`; per-entity field-extraction
+    invariants (`a0`/`a1`/`a2` bounds, strict closing `)` / arity checks, `CONICAL_SURFACE`
+    `semi_angle < 1.57079632 < π/2`, `10^8` exponent clamp, `APD -> APPCTX`, `SDR -> PDS`,
+    `ABSR -> CTX3D`, `SURF_* -> AX2 -> CP(3)`, `LINE -> CP(3) + VEC -> DIR(3)`, `StepVEdgeLoopOk`,
+    `StepVFaceOk`, `StepVBwvVoidsOk` `WR5` `.F.`, `StepVRootsOk`) are verified on the Pass-1 slot
+    table `ws`; (b) `StepRelSpec` (`Ref/StepRelSpec.lean`) defines the 5-layer relational
+    specification `StoresBRep` with exact `CReal` analytic geometry for the 5 elementary surfaces
+    (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`)
+    and 3 elementary curves (`LINE`, `CIRCLE`, `ELLIPSE`), including ISO 10303-42 `first_proj_axis`
+    fallback `(0, 1, 0)` when `axis ∥ (1, 0, 0)`, explicit `FACE_BOUND` / `ORIENTED_EDGE` witness
+    wiring (`w.phiFb`), and cavity `ORIENTED_CLOSED_SHELL` `.F.` witness wiring (`w.phiVoid`),
+    while `DEGENERATE_TOROIDAL_SURFACE`, `POLYLINE`, and B-spline/NURBS/PCURVE entities carry
+    structural placeholders (positive rational weights, knot/pole arities, ASCII complex order)
+    rather than full Cox–de Boor evaluation; and (c) `stepVerify_sound_watertight` states the validator's
+    exact machine-checked Part-21 / AIC-511 / AIC-514 postconditions without claiming a full
+    byte-to-`StoresBRep` decompiler or verifying geometric surface-curve incidence over $\mathbb{R}$.
 
 ### B. Unverified C11 Geometric Producer & Driver (`runtime/brep_exact_core.{h,c}`, `runtime/brep_profiles.{h,c}`, `runtime/brep_minkowski.{h,c}`, `runtime/brep_hlr.{h,c}`, `runtime/brep_freeform.{h,c}`)
 - `runtime/brep_exact_core.c` is an **unverified** GMP-free C11 solid-modeling engine (exact $\mathbb{Q}(\theta)$
@@ -616,6 +642,9 @@ lake env lean --run scripts/EmitBRepCertsAsm.lean --target bsp3d --out "$X64_OBJ
 lake env lean --run scripts/EmitQuadricSsiAsm.lean --out "$X64_OBJ_DIR/verified_brep_quadric_ssi_x64.S" --stats
 # Emit verified SLVS2 transcendental Krawczyk image (6 exported symbols, 16,343 B, 0 relocations):
 lake env lean --run scripts/EmitSlvs2Asm.lean --out "$X64_OBJ_DIR/verified_slvs2_krawczyk_x64.S"
+# Emit verified .step-on-disk validator (8 symbols, 20,230 B) & STEP exporter v2 (13 symbols, 12,992 B, 0 relocations):
+lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$X64_OBJ_DIR/verified_brep_step_verify_x64.S"
+lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$X64_OBJ_DIR/verified_brep_step_export_x64.S"
 ```
 
 ### Run Standalone Verified Silicon + FreeCAD Adapter + `T25` 8-Thread Stress Suite

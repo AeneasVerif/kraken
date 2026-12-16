@@ -72,9 +72,10 @@ static bool ff_step_dir3(FILE *fp, u32 id, double x, double y, double z) {
     return true;
 }
 
-u64 brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,
-                                          const char *path,
-                                          const char *model_name) {
+static u64 ff_export_step_impl(const BrepFreeformSolid *sol,
+                               const char *path,
+                               const char *model_name,
+                               bool is_ap242) {
     if (!sol || !path || sol->n_faces == 0u) return BREP_ERR_DEGENERATE;
     /* Pre-validate curves & patches before opening output file (P2-4: never emit #0 or NaN!) */
     for (u32 i = 0; i < sol->n_curves; i++) {
@@ -97,13 +98,19 @@ u64 brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,
     bool ok = true;
 
     fprintf(fp, "ISO-10303-21;\nHEADER;\n");
-    fprintf(fp, "FILE_DESCRIPTION(('LeanQbe Freeform Exact Rational B-Rep AP214'),'2;1');\n");
+    fprintf(fp, "FILE_DESCRIPTION(('LeanQbe Freeform Exact Rational B-Rep %s'),'2;1');\n",
+            is_ap242 ? "AP242" : "AP214 Ed3");
     fprintf(fp, "FILE_NAME('%s','2026-12-15T00:00:00',('leanqbe'),(''),'','','');\n", safe_path);
-    fprintf(fp, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n");
+    fprintf(fp, "FILE_SCHEMA(('%s'));\n",
+            is_ap242 ? "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }"
+                     : "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }");
     fprintf(fp, "ENDSEC;\nDATA;\n");
 
-    fprintf(fp, "#1=APPLICATION_CONTEXT('automotive design');\n");
-    fprintf(fp, "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n");
+    fprintf(fp, "#1=APPLICATION_CONTEXT('%s');\n",
+            is_ap242 ? "managed model based 3d engineering" : "automotive design");
+    fprintf(fp, "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','%s',%d,#1);\n",
+            is_ap242 ? "ap242_managed_model_based_3d_engineering_mim_lf" : "automotive_design",
+            is_ap242 ? 2013 : 2010);
     fprintf(fp, "#3=PRODUCT_CONTEXT('',#1,'mechanical');\n");
     fprintf(fp, "#4=PRODUCT('%s','%s','',(#3));\n", safe_name, safe_name);
     fprintf(fp, "#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n");
@@ -287,6 +294,18 @@ u64 brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,
 
     free(af_ids); free(gc_ec); free(gv_cp); free(gv_vp); free(face_surf_id);
     return ok ? BREP_OK : BREP_ERR_DEGENERATE;
+}
+
+u64 brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,
+                                          const char *path,
+                                          const char *model_name) {
+    return ff_export_step_impl(sol, path, model_name, false);
+}
+
+u64 brep_freeform_solid_export_step_ap242(const BrepFreeformSolid *sol,
+                                          const char *path,
+                                          const char *model_name) {
+    return ff_export_step_impl(sol, path, model_name, true);
 }
 
 /* ============================================================================

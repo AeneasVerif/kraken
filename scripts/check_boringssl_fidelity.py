@@ -10,19 +10,32 @@ import re
 import sys
 
 BORINGSSL_C0_FILES: tuple[str, ...] = (
-    "LibCrypto.lean",
-    "Record.lean",
-    "KeySchedule.lean",
-    "Asymmetric.lean",
-    "Handshake.lean",
-    "WireTransport.lean",
-    "ServerHandshake.lean",
+    "Src/Crypto/Mem.lean",
+    "Src/Crypto/Bytestring/Cbs.lean",
+    "Src/Crypto/Bytestring/Cbb.lean",
+    "Src/Crypto/Fipsmodule/Digest/Digests.lean",
+    "Src/Crypto/Fipsmodule/Cipher/EAes.lean",
+    "Src/Crypto/Cipher/EChaCha20Poly1305.lean",
+    "Src/Crypto/Bio/BioMem.lean",
+    "Src/Crypto/Curve25519/Curve25519.lean",
+    "Src/Crypto/X509/X509.lean",
+    "Src/Ssl/SslTranscript.lean",
+    "Src/Ssl/SslAeadCtx.lean",
+    "Src/Ssl/TlsRecord.lean",
+    "Src/Ssl/Tls13Enc.lean",
+    "Src/Ssl/SslX509.lean",
+    "Src/Ssl/Tls13Both.lean",
+    "Src/Ssl/Tls13Client.lean",
+    "Src/Ssl/Handshake.lean",
+    "Src/Ssl/HandshakeClient.lean",
+    "Src/Ssl/Tls13Server.lean",
 )
 
 BORINGSSL_ALL_CODE_FILES: tuple[str, ...] = (
-    "Types.lean",
+    "Src/Header.lean",
     "Cert.lean",
     "CertNative.lean",
+    "CertProtocol.lean",
 ) + BORINGSSL_C0_FILES
 
 DEFAULT_UPSTREAM_ROOT = Path(
@@ -120,7 +133,7 @@ def check_repo(root: Path, verify_upstream: bool) -> tuple[int, list[str]]:
                     errors.append(
                         f"{rel}:{lineno}: tag [{tag_id}] missing from active ledger Sections 1-2"
                     )
-            if BARE_LOCAL_BUGFIX_RE.search(line) and "Section 3" not in line and fname != "Types.lean":
+            if BARE_LOCAL_BUGFIX_RE.search(line) and "Section 3" not in line and fname != "Src/Header.lean":
                 pass  # local bugfix tags allowed inside C++0
 
         if fname not in BORINGSSL_C0_FILES:

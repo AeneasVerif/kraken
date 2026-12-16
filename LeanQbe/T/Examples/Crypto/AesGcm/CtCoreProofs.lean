@@ -941,7 +941,11 @@ theorem aesEncrypt4BlocksRounds_ct_sound (Γ : WpEnvG LeakTrace) :
     refine hL (k + 1) _ m' _ (Nat.lt_succ_self _)
       ⟨Nat.succ_pos k, Nat.le_of_succ_le hnLe, rfl, ?_, hm', ?_⟩
     · rw [show done + 2 = midN - (k + 1) + 1 from congrArg (· + 1) (sub_add2_add1 hnLe)]
-    · dsimp only [aesMidRoundsLeak] at htrInv; rw [hptr] at htrInv
+    · rw [show aesMidRoundsLeak (k + 2) (rk_buf + BitVec.ofNat 64 (64 * (done + 1))) =
+          load8Leak (rk_buf + BitVec.ofNat 64 (64 * (done + 1))) ++ [.branch true] ++
+            aesMidRoundsLeak (k + 1) (rk_buf + BitVec.ofNat 64 (64 * (done + 1)) + 64)
+          from rfl] at htrInv
+      rw [hptr] at htrInv
       simpa only [List.append_assoc] using htrInv
   · intro hk hcond; subst hk; rw [hcond, hptr]
     refine hB _ m' _ ⟨hm', ?_, ?_⟩
@@ -1080,7 +1084,14 @@ theorem ghashBlocks_ct_sound (Γ : WpEnvG LeakTrace) :
               refine hL (k + 1) _ m' _ (Nat.lt_succ_self _)
                 ⟨Nat.succ_pos k, Nat.le_of_succ_le hnLe, rfl, ?_, hm', ?_⟩
               · rw [sub_add2_add1 hnLe]
-              · rw [htr2]; dsimp only [ghashOuterLeak] at htrInv; rw [← hptr]
+              · rw [htr2]
+                rw [show ghashOuterLeak (k + 2) (data_ptr + BitVec.ofNat 64 (16 * done)) =
+                    [.load i64 (data_ptr + BitVec.ofNat 64 (16 * done)),
+                      .load i64 (data_ptr + BitVec.ofNat 64 (16 * done) + 8)] ++
+                      gf128InnerLeak 16 ++ [.branch true] ++
+                      ghashOuterLeak (k + 1) (data_ptr + BitVec.ofNat 64 (16 * done) + 16)
+                    from rfl] at htrInv
+                rw [← hptr]
                 simpa [trIn, done, List.append_assoc] using htrInv)
             (fun hk hc => by
               subst hk; rw [hc]; refine hB _ m' _ ⟨hm', ?_⟩

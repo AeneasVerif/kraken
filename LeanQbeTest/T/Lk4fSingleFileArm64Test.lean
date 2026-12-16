@@ -22,7 +22,7 @@ Strictly Arm64-isolated (`checkEnvNoX64`) leaf test (`0` `public import`, `<= st
    with `nxValid lkSfPublicSyms = true`, `img.rodataOff == img.text.size`, and `img.text.size > 0`.
 3. Emits all 3 verified AArch64 ELF64 `.o` objects (`lk_sf_rt_core_env.o`, `lk_sf_tc_engine.o`,
    `lk_sf_add_decl_ind.o`), verifies `readelf -h -S -s` (`AArch64`, `ET_REL`, NX
-   `.note.GNU-stack`, `$x` mapping symbols), `ld.lld -r` combined relocatable link (`862` `T`, `0`
+   `.note.GNU-stack`, `$x` mapping symbols), `ld.lld -r` combined relocatable link (`900` `T`, `0`
    `U` undefined symbols!), and all 20 `lkSfPublicSyms`.
 4. Audits `<= std3` axioms (`checkAllowedAxioms` + `#assert_std3` bundle) across ALL exported
    `MatMod_eq`, `Cert_code_eq`, `len`, `bound_le`, `ext_bounds_sound`, `fnAddr_bounds_sound`,
@@ -114,8 +114,8 @@ private def resolveLld : IO String := do
     let lines := nmOut.splitOn "\n"
     let defCount := (lines.filter fun l => hasSubstr l " T ").length
     let undefLines := lines.filter fun l => hasSubstr l " U "
-    if defCount != 862 then
-      throw (IO.userError s!"expected 862 defined T syms, got {defCount}")
+    if defCount != 900 then
+      throw (IO.userError s!"expected 900 defined T syms, got {defCount}")
     if !undefLines.isEmpty then
       throw (IO.userError s!"unexpected undefined syms: {undefLines}")
     for sym in lkSfPublicSyms do

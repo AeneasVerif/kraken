@@ -8,16 +8,6 @@ public import LeanQbe.T.Det.RelocLockstep
 public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check01
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check02
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check03
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check04
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check05
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check06
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check07
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check08
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check09
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check10
-public import LeanQbe.T.Examples.Kissat.DetReloc.Check11
 public import LeanQbe.T.Examples.Kissat.DetReloc.Check12
 import LeanQbe.T.FlatLemmas
 

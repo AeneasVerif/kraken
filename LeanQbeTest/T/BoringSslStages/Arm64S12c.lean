@@ -17,5 +17,5 @@ set_option autoImplicit false
 public section
 namespace LeanQbeTest.T.BoringSslStages.Arm64S12c
 bssl_arm64_stage_staged! Common.nat_s12c Common.armExt12c
-  LeanQbe.T.Examples.BoringSsl.Asymmetric.asym_check_v3_extensions
+  LeanQbe.T.Examples.BoringSsl.Src.Crypto.X509.X509.asym_check_v3_extensions
 end LeanQbeTest.T.BoringSslStages.Arm64S12c

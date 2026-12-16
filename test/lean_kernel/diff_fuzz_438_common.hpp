@@ -862,7 +862,7 @@ static inline LObj diff_add_decl(
     LkFkEnv* lk_env = (LkFkEnv*)&lk_env_buf;
     bool up_quot_after =
         lean_ctor_get_uint8(up_new, lean_ctor_num_objs(up_new) * sizeof(void*)) != 0u;
-    bool our_quot_after = (lk_env->quot_init != 0u) || up_quot_before;
+    bool our_quot_after = ((lk_env->quot_init & 1u) != 0u) || up_quot_before;
     if (our_quot_after != up_quot_after) {
       case_ok = false;
       st.record_mismatch(cid, "QUOT_INIT_MISMATCH",
@@ -873,7 +873,7 @@ static inline LObj diff_add_decl(
     uint64_t ours_added = 0;
     if (lk_env->entries && lk_env->cap > 0) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
-        if (lk_env->entries[i].state == 1ULL) {
+        if ((lk_env->entries[i].state & 3ULL) == 1ULL) {
           ours_added++;
           LObj nm_lean = c0_name_to_lean(lk_env->entries[i].name);
           LObj opt(lean_environment_find(new_kenv.inc(), nm_lean.inc()));

@@ -1493,14 +1493,16 @@ theorem lk_env_init_wp (Γ : Env) :
 theorem lk_env_attach_upstream_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvAttachUpstreamSpec xs m Q X →
       Func.wp Γ lk_env_attach_upstream.body xs m Q X := by
-  dsimp [lk_env_attach_upstream]; rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨ver, oldUp, oldGen, R, hm, hQ⟩
+  dsimp [lk_env_attach_upstream]
+  rintro ⟨env, kenv, gen, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
   unfold Func.wp lk_env_attach_upstream_body
   sym => fsteps; tactic => rename_i hm1; framecalc using hm1
 
 theorem lk_env_detach_upstream_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvDetachUpstreamSpec xs m Q X →
       Func.wp Γ lk_env_detach_upstream.body xs m Q X := by
-  dsimp [lk_env_detach_upstream]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨ver, oldUp, oldGen, R, hm, hQ⟩
+  dsimp [lk_env_detach_upstream]
+  rintro ⟨env, ⟨⟩⟩ m Q X ⟨oldQi, ver, oldUp, oldGen, R, hm, hQ⟩
   unfold Func.wp lk_env_detach_upstream_body
   sym => fsteps; tactic => rename_i hm1; framecalc using hm1
 
@@ -1522,8 +1524,8 @@ theorem lk_env_is_quot_init_wp (Γ : Env)
       Func.wp Γ lk_env_is_quot_init.body xs m Q X := by
   dsimp [lk_env_is_quot_init]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨q, upEnv, R, hm, hbr⟩
   unfold Func.wp lk_env_is_quot_init_body
-  by_cases hq : q = 0#32
-  · subst hq; simp only [ne_eq, not_true_eq_false, ↓reduceIte] at hbr
+  by_cases hq : (q &&& 1#32) = 0#32
+  · simp only [hq, ne_eq, not_true_eq_false, ↓reduceIte] at hbr
     by_cases hu : upEnv = 0#64
     · subst hu; simp only [↓reduceIte] at hbr; sym => fsteps
     · rw [ite_eq_right hu] at hbr

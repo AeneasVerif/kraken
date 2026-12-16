@@ -36,6 +36,11 @@ decidable/computable `TFlat.isLegal` / `Func.isLegal` predicate:
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 @[expose] public section
 
@@ -50,9 +55,8 @@ structure PackOracle where
   keepPacked : Ty → Bool
 
 /-- True iff `t` is a `.pair` that the oracle keeps packed. -/
-@[reducible] def PackOracle.isPackedPair (o : PackOracle) : Ty → Bool
-  | .pair a b => o.keepPacked (.pair a b)
-  | _ => false
+@[reducible] def PackOracle.isPackedPair (o : PackOracle) (t : Ty) : Bool :=
+  Ty.casesOn t false (fun _ => false) (fun _ => false) fun a b => o.keepPacked (.pair a b)
 
 /-- Oracle that splits every `.pair` down to scalar leaves (e.g. scalar AArch64). -/
 def PackOracle.none : PackOracle := ⟨fun _ => false⟩
@@ -70,12 +74,9 @@ def matchVecOf (vecLeaves : List Ty) (t : Ty) : Option (Nat × Ty) :=
 when `leaf ∈ vecLeaves`, `t` is a `.pair`, and `t.size ∈ vecWidths`; splits all other pairs. -/
 def PackOracle.g13 (vecWidths : List Nat) (vecLeaves : List Ty) : PackOracle where
   keepPacked t :=
-    match t with
-    | .pair _ _ =>
-      match matchVecOf vecLeaves t with
-      | some _ => t.size ∈ vecWidths
-      | Option.none => false
-    | _ => false
+    Ty.casesOn t false (fun _ => false) (fun _ => false) fun a b =>
+      Option.casesOn (matchVecOf vecLeaves (.pair a b)) false fun _ =>
+        (Ty.pair a b).size ∈ vecWidths
 
 /-- Target capability specification for IR legalization and register allocation (`Rega`). -/
 structure LegalTarget where
@@ -145,19 +146,35 @@ def LegalTarget.x64 (vecWidths : List Nat := [128, 256, 512]) : LegalTarget wher
   allowPackBridge := !vecWidths.isEmpty
   bitWidths := [8, 16, 32, 64]
   floatFmts := [.s, .d]
-  vecIntOpSupported {as rs} code t uniformImm :=
-    match code with
-    | .copy _ | .declassify _ => true
-    | .add _ => isI32Vec t
-    | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
-    | .rotr _ | .lshr _ => isI32Vec t && uniformImm
-    | .shufd _ _ | .shufb _ | .alignr _ _ | .blendw _ _ => t.size != 0 && t.size % 128 == 0
-    | .sha256rnds2 | .sha256msg1 | .sha256msg2 => t == v4i32
-    | _ => false
-  vecFloatOpSupported {_as _rs} code t :=
-    match code with
-    | .fadd _ | .fsub _ => isF32Vec t
-    | _ => false
+  vecIntOpSupported {_ _} code t uniformImm :=
+    let f1 {α : Type} : α → Bool := fun _ => false
+    let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+    let f3 {α β γ : Type} : α → β → γ → Bool := fun _ _ _ => false
+    let t1 {α : Type} : α → Bool := fun _ => true
+    let sh1 : Ty → Bool := fun _ => isI32Vec t && uniformImm
+    let s1 : Ty → Bool := fun _ => simd128Ok t
+    let s2 : Ty → BitVec 8 → Bool := fun _ _ => simd128Ok t
+    let isSha (_ : Unit) : Bool := t == v4i32
+    OpCode.casesOn (motive := fun _ _ _ => Bool) code
+      t1 (fun _ => isI32Vec t) f1 f1 f1 t1 t1 t1 t1 (fun _ _ => true)
+      f1 sh1 f1 f1 sh1 f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f1 (fun _ _ _ => false)
+      f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      f2 f2 (fun _ _ _ => false) s2 s1 s2 s2 (isSha ()) (isSha ()) (isSha ())
+      f2 f1 f2 f3 f3 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 t1
+  vecFloatOpSupported {_ _} code t :=
+    let f1 {α : Type} : α → Bool := fun _ => false
+    let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+    let f3 {α β γ : Type} : α → β → γ → Bool := fun _ _ _ => false
+    let ok : Ty → Bool := fun _ => isF32Vec t
+    OpCode.casesOn (motive := fun _ _ _ => Bool) code
+      f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f1 (fun _ _ _ => false)
+      f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      f2 f2 (fun _ _ _ => false) f2 f1 f2 f2 false false false
+      f2 f1 f2 f3 f3 f2 f2 ok ok f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 f1
 
 abbrev LegalTarget.x64SSE : LegalTarget := LegalTarget.x64 [128]
 abbrev LegalTarget.x64AVX2 : LegalTarget := LegalTarget.x64 [128, 256]
@@ -184,25 +201,40 @@ def LegalTarget.simd (vecWidths : List Nat := [128, 256]) : LegalTarget where
   bitWidths := [8, 16, 32, 64]
   floatFmts := [.s, .d]
   vecIntOpSupported {_ _} code t uniformImm :=
-    match code with
-    | .copy _ | .declassify _ => true
-    | .add _ | .sub _ => isStdIntVec t
-    | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
-    | .shl _ | .lshr _ | .ashr _ | .rotr _ => isStdIntVec t && uniformImm
-    | .shufd _ _ | .shufb _ | .alignr _ _ | .blendw _ _ => t.size != 0 && t.size % 128 == 0
-    | .pcmpMask _ _ => isStdIntVec t
-    | .vmovemask _ => isStdIntVec t && leafCount t ≤ 64
-    | .splat s v => (factorLanes s v).isSome
-    | .insertLane v e i | .extractLane v e i =>
-      match factorLanes e v with | some n => decide (i < n) | none => false
-    | .perm128 _ _ => t.size == 256
-    | .permd idxTy v => idxTy.beq v8i32 && v.beq v8i32 && t.beq v8i32
-    | .sha256rnds2 | .sha256msg1 | .sha256msg2 => t == v4i32
-    | _ => false
+    let f1 {α : Type} : α → Bool := fun _ => false
+    let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+    let t1 {α : Type} : α → Bool := fun _ => true
+    let iv : Ty → Bool := fun _ => isStdIntVec t
+    let sh : Ty → Bool := fun _ => isStdIntVec t && uniformImm
+    let s1 : Ty → Bool := fun _ => simd128Ok t
+    let s2 : Ty → BitVec 8 → Bool := fun _ _ => simd128Ok t
+    let isSha (_ : Unit) : Bool := t == v4i32
+    let laneOk (v e : Ty) (i : Nat) : Bool :=
+      Option.casesOn (factorLanes e v) false fun n => decide (i < n)
+    OpCode.casesOn (motive := fun _ _ _ => Bool) code
+      t1 iv iv f1 f1 t1 t1 t1 t1 (fun _ _ => true)
+      sh sh sh f1 sh f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f1 (fun _ _ _ => false)
+      f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      f2 f2 (fun _ _ _ => false) s2 s1 s2 s2 (isSha ()) (isSha ()) (isSha ())
+      (fun _ _ => isStdIntVec t) (fun _ => isStdIntVec t && leafCount t ≤ 64)
+      (fun s v => (factorLanes s v).isSome) laneOk laneOk
+      (fun _ _ => t.size == 256)
+      (fun idxTy v => idxTy.beq v8i32 && v.beq v8i32 && t.beq v8i32)
+      f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 t1
   vecFloatOpSupported {_ _} code t :=
-    match code with
-    | .fadd _ | .fsub _ | .fmul _ | .fdiv _ => isStdFloatVec t
-    | _ => false
+    let f1 {α : Type} : α → Bool := fun _ => false
+    let f2 {α β : Type} : α → β → Bool := fun _ _ => false
+    let f3 {α β γ : Type} : α → β → γ → Bool := fun _ _ _ => false
+    let ok : Ty → Bool := fun _ => isStdFloatVec t
+    OpCode.casesOn (motive := fun _ _ _ => Bool) code
+      f1 f1 f1 f1 f1 f1 f1 f1 f1 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      (fun _ _ _ _ => false) f1 (fun _ _ _ => false)
+      f2 f2 f2 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1 f1
+      f2 f2 (fun _ _ _ => false) f2 f1 f2 f2 false false false
+      f2 f1 f2 f3 f3 f2 f2 ok ok ok ok f1 f1 f1 f1
+      (fun _ _ _ _ => false) f2 f2 f2 f2 f2 f2 f1 f1
 
 abbrev LegalTarget.simd128 : LegalTarget := LegalTarget.simd [128]
 abbrev LegalTarget.simd256 : LegalTarget := LegalTarget.simd [128, 256]
@@ -236,11 +268,9 @@ Only packs `.pair`s when `allowPackBridge = true` and every leaf of `t` is alrea
 
 /-- Single legal leaf check (`bool`, `bits w` with `w ∈ bitWidths`, `float f` with `f ∈ floatFmts`,
 or packed pair). -/
-def LegalTarget.isLegalTy (target : LegalTarget) : Ty → Bool
-  | .bool => true
-  | .bits n => n ∈ target.bitWidths
-  | .float f => f ∈ target.floatFmts
-  | .pair a b => target.keepsPacked (.pair a b)
+def LegalTarget.isLegalTy (target : LegalTarget) (t : Ty) : Bool :=
+  Ty.casesOn t true (fun n => n ∈ target.bitWidths) (fun f => f ∈ target.floatFmts)
+    fun a b => target.keepsPacked (.pair a b)
 
 /-- Signature check: every type in `ts` is a single legal type. -/
 def LegalTarget.isLegalSig (target : LegalTarget) (ts : List Ty) : Bool :=
@@ -249,7 +279,8 @@ def LegalTarget.isLegalSig (target : LegalTarget) (ts : List Ty) : Bool :=
 /-- True iff `x` is already a single legal type requiring zero bit-width widening
 (`target.legalTys x = [x]`). -/
 def LegalTarget.isNativeTy (target : LegalTarget) (x : Ty) : Bool :=
-  target.isLegalTy x && match x with | .bits n => target.widenWidth n == n | _ => true
+  target.isLegalTy x &&
+    Ty.casesOn x true (fun n => target.widenWidth n == n) (fun _ => true) (fun _ _ => true)
 
 /-- Legalized type list for a source type `t`: scalar leaves are widened if needed, packed pairs
 stay as `[t]`, and non-packed pairs flatten recursively to their leaves. -/
@@ -303,16 +334,18 @@ def varsTup {V : Ty → Type} : {ts : List Ty} → Tup V ts → Tup (Arg V) ts
   | _ :: _, (v, vs) => (.var v, varsTup vs)
 
 /-- Map `Member a as` through `g` to `Member (g a) (as.map g)`. -/
-def Member.map {α β : Type} (g : α → β) : {a : α} → {as : List α} → Member a as →
-    Member (g a) (as.map g)
-  | _, _ :: _, .here => .here
-  | _, _ :: _, .there i => .there (Member.map g i)
+def Member.map {α β : Type} (g : α → β) {a : α} {as : List α} (m : Member a as) :
+    Member (g a) (as.map g) :=
+  Member.casesOn (motive := fun as _ => Member (g a) (as.map g)) m
+    .here (fun i => .there (Member.map g i))
+termination_by structural m
 
 /-- Reinterpret `Tup f (as.map g)` as `Tup (fun a => f (g a)) as`. -/
-def tupLiftMap {α β : Type} (g : α → β) (f : β → Type) :
-    {as : List α} → Tup f (as.map g) → Tup (fun a => f (g a)) as
-  | [], () => ()
-  | _ :: _, (x, xs) => (x, tupLiftMap g f xs)
+def tupLiftMap {α β : Type} (g : α → β) (f : β → Type) {as : List α}
+    (xs : Tup f (as.map g)) : Tup (fun a => f (g a)) as :=
+  List.casesOn (motive := fun as => Tup f (as.map g) → Tup (fun a => f (g a)) as) as
+    (fun _ => ()) (fun _ _ xs => (xs.1, tupLiftMap g f xs.2)) xs
+termination_by structural as
 
 /-- Variable representation in input expressions during legalisation: each source variable of type
 `t` maps to a tuple of target operands of types `target.legalTys t`. -/
@@ -330,57 +363,74 @@ def castArgBits {V : Ty → Type} {m n : Nat} (h : m = n) (x : Arg V (.bits m)) 
   h ▸ x
 
 /-- Encode a concrete source value directly into `.imm` leaf operands (`leafTys t`). -/
-def leafImm {V : Ty → Type} (target : LegalTarget) : (t : Ty) → Val t →
-  Tup (Arg V) (target.leafTys t)
-  | .bool, b => (.imm b, ())
-  | .bits n, x => (.imm (x.setWidth (target.widenWidth n)), ())
-  | .float _, x => (.imm x, ())
-  | .pair a b, p => tupAppend (leafImm target a p.1) (leafImm target b p.2)
+def leafImm {V : Ty → Type} (target : LegalTarget) (t : Ty) (v : Val t) :
+    Tup (Arg V) (target.leafTys t) :=
+  Ty.casesOn (motive := fun t => Val t → Tup (Arg V) (target.leafTys t)) t
+    (fun b => (.imm b, ()))
+    (fun n x => (.imm (x.setWidth (target.widenWidth n)), ()))
+    (fun _ x => (.imm x, ()))
+    (fun a b p => tupAppend (leafImm target a p.1) (leafImm target b p.2)) v
+termination_by structural t
+
+theorem legalTys_pair_true {target : LegalTarget} {a b : Ty}
+    (h : target.keepsPacked (.pair a b) = true) :
+    target.legalTys (.pair a b) = [.pair a b] := by
+  dsimp only [LegalTarget.legalTys]; rw [h]; rfl
+
+theorem legalTys_pair_false {target : LegalTarget} {a b : Ty}
+    (h : target.keepsPacked (.pair a b) = false) :
+    target.legalTys (.pair a b) = target.legalTys a ++ target.legalTys b := by
+  dsimp only [LegalTarget.legalTys]; rw [h]; rfl
 
 /-- Reinterpret `Tup (Arg V) (target.legalTys (.pair a b))` as `[.pair a b]` when packed. -/
 def packedToTup {target : LegalTarget} {V : Ty → Type} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true) :
     Tup (Arg V) (target.legalTys (.pair a b)) → Tup (Arg V) [.pair a b] :=
-  fun xs => cast (by simp [LegalTarget.legalTys, h]) xs
+  fun xs => cast (congrArg (Tup (Arg V)) (legalTys_pair_true h)) xs
 
 /-- Reinterpret `Tup (Arg V) [.pair a b]` as `target.legalTys (.pair a b)` when packed. -/
 def tupToPacked {target : LegalTarget} {V : Ty → Type} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true) :
     Tup (Arg V) [.pair a b] → Tup (Arg V) (target.legalTys (.pair a b)) :=
-  fun xs => cast (by simp [LegalTarget.legalTys, h]) xs
+  fun xs => cast (congrArg (Tup (Arg V)) (legalTys_pair_true h).symm) xs
 
 /-- Reinterpret `Tup (Arg V) (target.legalTys (.pair a b))` as split leaves when unpacked. -/
 def splitToTup {target : LegalTarget} {V : Ty → Type} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false) :
     Tup (Arg V) (target.legalTys (.pair a b)) →
       Tup (Arg V) (target.legalTys a ++ target.legalTys b) :=
-  fun xs => cast (by simp [LegalTarget.legalTys, h]) xs
+  fun xs => cast (congrArg (Tup (Arg V)) (legalTys_pair_false h)) xs
 
 /-- Reinterpret split leaves as `Tup (Arg V) (target.legalTys (.pair a b))` when unpacked. -/
 def tupToSplit {target : LegalTarget} {V : Ty → Type} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false) :
     Tup (Arg V) (target.legalTys a ++ target.legalTys b) →
       Tup (Arg V) (target.legalTys (.pair a b)) :=
-  fun xs => cast (by simp [LegalTarget.legalTys, h]) xs
+  fun xs => cast (congrArg (Tup (Arg V)) (legalTys_pair_false h).symm) xs
 
 /-- Encode a concrete source value `Val t` into its legalized target tuple (zero-extending widened
 `bits n` and flattening split pairs). -/
-def encodeVal (target : LegalTarget) : (t : Ty) → Val t → Tup Val (target.legalTys t)
-  | .bool, b => (b, ())
-  | .bits n, x => (x.setWidth (target.widenWidth n), ())
-  | .float _, x => (x, ())
-  | .pair a b, p =>
-    if h : target.keepsPacked (.pair a b) then
-      cast (by simp [LegalTarget.legalTys, h]) (show Tup Val [.pair a b] from (p, ()))
-    else
-      let hf := Bool.eq_false_iff.mpr h
-      cast (by simp [LegalTarget.legalTys, hf])
-        (tupAppend (encodeVal target a p.1) (encodeVal target b p.2))
+def encodeVal (target : LegalTarget) (t : Ty) (v : Val t) : Tup Val (target.legalTys t) :=
+  Ty.casesOn (motive := fun t => Val t → Tup Val (target.legalTys t)) t
+    (fun b => (b, ()))
+    (fun n x => (x.setWidth (target.widenWidth n), ()))
+    (fun _ x => (x, ()))
+    (fun a b p =>
+      if h : target.keepsPacked (.pair a b) then
+        cast (congrArg (Tup Val) (legalTys_pair_true h).symm)
+          (show Tup Val [.pair a b] from (p, ()))
+      else
+        let hf := Bool.eq_false_iff.mpr h
+        cast (congrArg (Tup Val) (legalTys_pair_false hf).symm)
+          (tupAppend (encodeVal target a p.1) (encodeVal target b p.2))) v
+termination_by structural t
 
 /-- Encode a concrete source tuple `Tup Val ts` into `Tup Val (target.legalSig ts)`. -/
-def encodeTup (target : LegalTarget) : (ts : List Ty) → Tup Val ts → Tup Val (target.legalSig ts)
-  | [], () => ()
-  | t :: ts, (x, xs) => tupAppend (encodeVal target t x) (encodeTup target ts xs)
+def encodeTup (target : LegalTarget) (ts : List Ty) (xs : Tup Val ts) :
+    Tup Val (target.legalSig ts) :=
+  List.casesOn (motive := fun ts => Tup Val ts → Tup Val (target.legalSig ts)) ts
+    (fun _ => ()) (fun t ts xs => tupAppend (encodeVal target t xs.1) (encodeTup target ts xs.2)) xs
+termination_by structural ts
 
 /-- Encode a concrete source value into a tuple of `.imm` operands. -/
 def encodeImm {V : Ty → Type} (target : LegalTarget) :
@@ -396,25 +446,25 @@ def encodeImm {V : Ty → Type} (target : LegalTarget) :
       tupToSplit hf (tupAppend (encodeImm target a p.1) (encodeImm target b p.2))
 
 /-- Lower an operand `Arg (LVar target V) t` into a tuple of target operands. -/
-def legalArg (target : LegalTarget) {V : Ty → Type} {t : Ty} :
-    Arg (LVar target V) t → Tup (Arg V) (target.legalTys t)
-  | .var xs => xs
-  | .imm c => encodeImm target t c
+def legalArg (target : LegalTarget) {V : Ty → Type} {t : Ty} (a : Arg (LVar target V) t) :
+    Tup (Arg V) (target.legalTys t) :=
+  Arg.casesOn a (fun xs => xs) (fun c => encodeImm target t c)
 
 /-- Split a flat tuple of target variables `Tup V (target.legalSig ts)` into `Tup (LVar target V)
   ts`. -/
-def splitParams (target : LegalTarget) {V : Ty → Type} :
-    (ts : List Ty) → Tup V (target.legalSig ts) → Tup (LVar target V) ts
-  | [], () => ()
-  | _ :: ts, xs =>
-    let (xt, xts) := tupSplit xs
-    (varsTup xt, splitParams target ts xts)
+def splitParams (target : LegalTarget) {V : Ty → Type}
+    (ts : List Ty) (xs : Tup V (target.legalSig ts)) : Tup (LVar target V) ts :=
+  List.casesOn (motive := fun ts => Tup V (target.legalSig ts) → Tup (LVar target V) ts) ts
+    (fun _ => ())
+    (fun _ ts xs => let sp := tupSplit xs; (varsTup sp.1, splitParams target ts sp.2)) xs
+termination_by structural ts
 
 /-- Flatten a tuple of source arguments `Tup (Arg (LVar target V)) ts` into target arguments. -/
-def joinArgs (target : LegalTarget) {V : Ty → Type} :
-    {ts : List Ty} → Tup (Arg (LVar target V)) ts → Tup (Arg V) (target.legalSig ts)
-  | [], () => ()
-  | _ :: _, (a, as) => tupAppend (legalArg target a) (joinArgs target as)
+def joinArgs (target : LegalTarget) {V : Ty → Type} {ts : List Ty}
+    (xs : Tup (Arg (LVar target V)) ts) : Tup (Arg V) (target.legalSig ts) :=
+  List.casesOn (motive := fun ts => Tup (Arg (LVar target V)) ts → Tup (Arg V) (target.legalSig ts))
+    ts (fun _ => ()) (fun _ _ xs => tupAppend (legalArg target xs.1) (joinArgs target xs.2)) xs
+termination_by structural ts
 
 /-! ## Low-level bitvector and packed-pair CPS emitters -/
 
@@ -462,81 +512,93 @@ def emitCountModMul {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (w n
 (for powers of two) or widened Granlund-Montgomery constant multiplication (never `.urem`). -/
 def emitCountMod {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (n w : Nat)
     (c : Arg V (.bits w)) (k : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
-  match c with
-  | .imm cb => k (.imm (BitVec.ofNat w (cb.toNat % n)))
-  | .var _ =>
-    if n ≤ 1 then k (.imm 0#w)
-    else if w ≤ n then k c
-    else if (n &&& (n - 1)) == 0 then
-      .let_ (op2 (.and (.bits w)) c (.imm (BitVec.ofNat w (n - 1)))) fun (r, ()) => k (.var r)
-    else if w == 32 || 64 ≤ w then
-      emitCountModMul w n c k
-    else
-      .let_ (op1 (.zext w 64) c) fun (xw, ()) =>
-      emitCountModMul 64 n (.var xw) fun rem =>
-      .let_ (op1 (.trunc 64 w) rem) fun (r, ()) => k (.var r)
+  Arg.casesOn c
+    (fun _ =>
+      if n ≤ 1 then k (.imm 0#w)
+      else if w ≤ n then k c
+      else if (n &&& (n - 1)) == 0 then
+        .let_ (op2 (.and (.bits w)) c (.imm (BitVec.ofNat w (n - 1)))) fun (r, ()) => k (.var r)
+      else if w == 32 || 64 ≤ w then
+        emitCountModMul w n c k
+      else
+        .let_ (op1 (.zext w 64) c) fun (xw, ()) =>
+        emitCountModMul 64 n (.var xw) fun rem =>
+        .let_ (op1 (.trunc 64 w) rem) fun (r, ()) => k (.var r))
+    (fun cb => k (.imm (BitVec.ofNat w (cb.toNat % n))))
 
 /-- Unpack an `Arg V t` into scalar leaves `target.leafTys t` via `.unpair` and `.zext`. -/
-def unpackToLeaves (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (t : Ty) → Arg V t → (Tup (Arg V) (target.leafTys t) → Expr V L rs) → Expr V L rs
-  | .bool, x, k => k (x, ())
-  | .bits n, x, k =>
-    let w := target.widenWidth n
-    if h : n = w then k (castArgBits h x, ())
-    else if n ≤ w then .let_ (op1 (.zext n w) x) fun (r, ()) => k (.var r, ())
-    else k (.imm 0#w, ())
-  | .float _, x, k => k (x, ())
-  | .pair a b, p, k =>
-    match p with
-    | .imm c => k (leafImm target (.pair a b) c)
-    | .var v =>
-      .let_ (op1 (.unpair a b) (.var v)) fun (va, vb, ()) =>
-        unpackToLeaves target a (.var va) fun la =>
-          unpackToLeaves target b (.var vb) fun lb =>
-            k (tupAppend la lb)
+def unpackToLeaves (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (t : Ty) (x : Arg V t)
+    (k : Tup (Arg V) (target.leafTys t) → Expr V L rs) : Expr V L rs :=
+  Ty.casesOn (motive := fun t => Arg V t → (Tup (Arg V) (target.leafTys t) → Expr V L rs) →
+      Expr V L rs) t
+    (fun x k => k (x, ()))
+    (fun n x k =>
+      let w := target.widenWidth n
+      if h : n = w then k (castArgBits h x, ())
+      else if n ≤ w then .let_ (op1 (.zext n w) x) fun (r, ()) => k (.var r, ())
+      else k (.imm 0#w, ()))
+    (fun _ x k => k (x, ()))
+    (fun a b p k =>
+      Arg.casesOn p
+        (fun v =>
+          .let_ (op1 (.unpair a b) (.var v)) fun (va, vb, ()) =>
+            unpackToLeaves target a (.var va) fun la =>
+              unpackToLeaves target b (.var vb) fun lb =>
+                k (tupAppend la lb))
+        (fun c => k (leafImm target (.pair a b) c))) x k
+termination_by structural t
 
 /-- Unpack an `Arg V t` into `target.legalTys t` (stopping at packed nodes). -/
-def unpackToLegal (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (t : Ty) → Arg V t → (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
-  | .bool, x, k => k (x, ())
-  | .bits n, x, k =>
-    let w := target.widenWidth n
-    if h : n = w then k (castArgBits h x, ())
-    else if n ≤ w then .let_ (op1 (.zext n w) x) fun (r, ()) => k (.var r, ())
-    else k (.imm 0#w, ())
-  | .float _, x, k => k (x, ())
-  | .pair a b, p, k =>
-    if h : target.keepsPacked (.pair a b) then
-      k (tupToPacked h (p, ()))
-    else
-      let hf := Bool.eq_false_iff.mpr h
-      match p with
-      | .imm c => k (encodeImm target (.pair a b) c)
-      | .var v =>
-        .let_ (op1 (.unpair a b) (.var v)) fun (va, vb, ()) =>
-          unpackToLegal target a (.var va) fun la =>
-            unpackToLegal target b (.var vb) fun lb =>
-              k (tupToSplit hf (tupAppend la lb))
+def unpackToLegal (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (t : Ty) (x : Arg V t)
+    (k : Tup (Arg V) (target.legalTys t) → Expr V L rs) : Expr V L rs :=
+  Ty.casesOn (motive := fun t => Arg V t → (Tup (Arg V) (target.legalTys t) → Expr V L rs) →
+      Expr V L rs) t
+    (fun x k => k (x, ()))
+    (fun n x k =>
+      let w := target.widenWidth n
+      if h : n = w then k (castArgBits h x, ())
+      else if n ≤ w then .let_ (op1 (.zext n w) x) fun (r, ()) => k (.var r, ())
+      else k (.imm 0#w, ()))
+    (fun _ x k => k (x, ()))
+    (fun a b p k =>
+      if h : target.keepsPacked (.pair a b) then
+        k (tupToPacked h (p, ()))
+      else
+        let hf := Bool.eq_false_iff.mpr h
+        Arg.casesOn p
+          (fun v =>
+            .let_ (op1 (.unpair a b) (.var v)) fun (va, vb, ()) =>
+              unpackToLegal target a (.var va) fun la =>
+                unpackToLegal target b (.var vb) fun lb =>
+                  k (tupToSplit hf (tupAppend la lb)))
+          (fun c => k (encodeImm target (.pair a b) c))) x k
+termination_by structural t
 
 /-- Pack `Tup (Arg V) (target.legalTys t)` back into `Arg V t`. -/
-def packFromLegal (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    (t : Ty) → Tup (Arg V) (target.legalTys t) → (Arg V t → Expr V L rs) → Expr V L rs
-  | .bool, (x, ()), k => k x
-  | .bits n, (x, ()), k =>
-    let w := target.widenWidth n
-    if h : n = w then k (castArgBits h.symm x)
-    else if n ≤ w then .let_ (op1 (.trunc w n) x) fun (r, ()) => k (.var r)
-    else k (.imm default)
-  | .float _, (x, ()), k => k x
-  | .pair a b, xs, k =>
-    if h : target.keepsPacked (.pair a b) then
-      k (packedToTup h xs).1
-    else
-      let hf := Bool.eq_false_iff.mpr h
-      let (la, lb) := tupSplit (splitToTup hf xs)
-      packFromLegal target a la fun va =>
-        packFromLegal target b lb fun vb =>
-          .let_ (op2 (.mkpair a b) va vb) fun (p, ()) => k (.var p)
+def packFromLegal (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (t : Ty) (xs : Tup (Arg V) (target.legalTys t))
+    (k : Arg V t → Expr V L rs) : Expr V L rs :=
+  Ty.casesOn (motive := fun t => Tup (Arg V) (target.legalTys t) →
+      (Arg V t → Expr V L rs) → Expr V L rs) t
+    (fun xs k => k xs.1)
+    (fun n xs k =>
+      let w := target.widenWidth n
+      if h : n = w then k (castArgBits h.symm xs.1)
+      else if n ≤ w then .let_ (op1 (.trunc w n) xs.1) fun (r, ()) => k (.var r)
+      else k (.imm default))
+    (fun _ xs k => k xs.1)
+    (fun a b xs k =>
+      if h : target.keepsPacked (.pair a b) then
+        k (packedToTup h xs).1
+      else
+        let hf := Bool.eq_false_iff.mpr h
+        let sp := tupSplit (splitToTup hf xs)
+        packFromLegal target a sp.1 fun va =>
+          packFromLegal target b sp.2 fun vb =>
+            .let_ (op2 (.mkpair a b) va vb) fun (p, ()) => k (.var p)) xs k
+termination_by structural t
 
 /-- Convert `Tup (Arg V) (target.legalTys t)` into `Tup (Arg V) (target.leafTys t)`. -/
 def splitLegalToLeaves (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
@@ -612,6 +674,7 @@ where
         go (idx + 1) (some (.var acc')) a b c na nb nc
     else go (idx + 1) acc a b c na nb nc
   termination_by 8 - idx
+  decreasing_by all_goals exact Nat.sub_succ_lt_self 8 idx (Nat.lt_of_not_le ‹_›)
 
 /-- Expand `ternlog (.bits w) imm` into `not`/`and`/`or` on `.bits w`. -/
 def emitTernlogBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (w : Nat)
@@ -628,23 +691,23 @@ def emitTernlogBool {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 /-- Expand `cmp o .bool a b` into pure `.bool` logic (`not`/`and`/`or`/`xor`). -/
 def emitBoolCmp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (o : CmpOp) (a b : Arg V .bool) (k : Arg V .bool → Expr V L rs) : Expr V L rs :=
-  match o with
-  | .eq =>
-    .let_ (op2 (.xor .bool) a b) fun (x, ()) =>
-    .let_ (op1 (.not .bool) (.var x)) fun (r, ()) => k (.var r)
-  | .ne => .let_ (op2 (.xor .bool) a b) fun (r, ()) => k (.var r)
-  | .ult | .sgt =>
+  let notAAnd (_ : Unit) : Expr V L rs :=
     .let_ (op1 (.not .bool) a) fun (na, ()) =>
-    .let_ (op2 (.and .bool) (.var na) b) fun (r, ()) => k (.var r)
-  | .ule | .sge =>
+      .let_ (op2 (.and .bool) (.var na) b) fun (r, ()) => k (.var r)
+  let notAOr (_ : Unit) : Expr V L rs :=
     .let_ (op1 (.not .bool) a) fun (na, ()) =>
-    .let_ (op2 (.or .bool) (.var na) b) fun (r, ()) => k (.var r)
-  | .ugt | .slt =>
+      .let_ (op2 (.or .bool) (.var na) b) fun (r, ()) => k (.var r)
+  let andNotB (_ : Unit) : Expr V L rs :=
     .let_ (op1 (.not .bool) b) fun (nb, ()) =>
-    .let_ (op2 (.and .bool) a (.var nb)) fun (r, ()) => k (.var r)
-  | .uge | .sle =>
+      .let_ (op2 (.and .bool) a (.var nb)) fun (r, ()) => k (.var r)
+  let orNotB (_ : Unit) : Expr V L rs :=
     .let_ (op1 (.not .bool) b) fun (nb, ()) =>
-    .let_ (op2 (.or .bool) a (.var nb)) fun (r, ()) => k (.var r)
+      .let_ (op2 (.or .bool) a (.var nb)) fun (r, ()) => k (.var r)
+  CmpOp.casesOn (motive := fun _ => Unit → Expr V L rs) o
+    (fun _ => .let_ (op2 (.xor .bool) a b) fun (x, ()) =>
+      .let_ (op1 (.not .bool) (.var x)) fun (r, ()) => k (.var r))
+    (fun _ => .let_ (op2 (.xor .bool) a b) fun (r, ()) => k (.var r))
+    notAAnd notAOr andNotB orNotB andNotB orNotB notAAnd notAOr ()
 
 /-- Expand `select .bool c a b` into `(c && a) || (!c && b)`. -/
 def emitBoolSelect {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -667,11 +730,11 @@ def uniformShiftLeaf? : (t : Ty) → Val t → Option (Nat × Nat)
   | _, _ => none
 
 /-- Construct a `Val t` filling every `.bits w` leaf with `v`. -/
-def splatBits (w : Nat) (v : BitVec w) : (t : Ty) → Val t
-  | .bool => false
-  | .bits n => if h : n = w then h ▸ v else 0#n
-  | .float f => 0#f.width
-  | .pair a b => (splatBits w v a, splatBits w v b)
+def splatBits (w : Nat) (v : BitVec w) (t : Ty) : Val t :=
+  Ty.casesOn (motive := fun t => Val t) t
+    false (fun n => if h : n = w then h ▸ v else 0#n) (fun f => 0#f.width)
+    (fun a b => (splatBits w v a, splatBits w v b))
+termination_by structural t
 
 /-! ## General 64-bit word stream packing/unpacking (`bitcast`, unaligned `load`/`store`, scalar
   128-bit ops) -/
@@ -708,34 +771,37 @@ where
   go (u : Ty) (xs : Tup (Arg V) (target.leafTys u))
       (ws : List (Arg V i64)) (acc : Arg V i64) (accBits : Nat)
       (cont : List (Arg V i64) → Arg V i64 → Nat → Expr V L rs) : Expr V L rs :=
-    match u, xs with
-    | .bool, (b, ()) =>
-      .let_ (op1 (.ofBool 64) b) fun (w64, ()) => pushLeafWord64 1 (.var w64) ws acc accBits cont
-    | .bits n, (x, ()) =>
-      let wn := target.widenWidth n
-      if n == 0 then cont ws acc accBits
-      else if h : wn = 64 then
-        pushLeafWord64 (min n 64) (castArgBits h x) ws acc accBits cont
-      else if wn < 64 then
-        .let_ (op1 (.zext wn 64) x) fun (w64, ()) => pushLeafWord64 n (.var w64) ws acc accBits cont
-      else
-        .let_ (op1 (.trunc wn 64) x) fun (w64, ()) =>
-          pushLeafWord64 (min n 64) (.var w64) ws acc accBits cont
-    | .float f, (x, ()) =>
-      let fw := f.width
-      .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) x) fun (bi, ()) =>
-        if h : fw = 64 then
-          pushLeafWord64 64 (castArgBits h (.var bi)) ws acc accBits cont
-        else if fw < 64 then
-          .let_ (op1 (.zext fw 64) (.var bi)) fun (w64, ()) =>
-            pushLeafWord64 fw (.var w64) ws acc accBits cont
+    Ty.casesOn (motive := fun u => Tup (Arg V) (target.leafTys u) → Expr V L rs) u
+      (fun xs =>
+        .let_ (op1 (.ofBool 64) xs.1) fun (w64, ()) =>
+          pushLeafWord64 1 (.var w64) ws acc accBits cont)
+      (fun n xs =>
+        let wn := target.widenWidth n
+        if n == 0 then cont ws acc accBits
+        else if h : wn = 64 then
+          pushLeafWord64 (min n 64) (castArgBits h xs.1) ws acc accBits cont
+        else if wn < 64 then
+          .let_ (op1 (.zext wn 64) xs.1) fun (w64, ()) =>
+            pushLeafWord64 n (.var w64) ws acc accBits cont
         else
-          .let_ (op1 (.trunc fw 64) (.var bi)) fun (w64, ()) =>
-            pushLeafWord64 64 (.var w64) ws acc accBits cont
-    | .pair a b, xs =>
-      let (fa, fb) := tupSplit xs
-      go a fa ws acc accBits fun ws1 acc1 bits1 =>
-        go b fb ws1 acc1 bits1 cont
+          .let_ (op1 (.trunc wn 64) xs.1) fun (w64, ()) =>
+            pushLeafWord64 (min n 64) (.var w64) ws acc accBits cont)
+      (fun f xs =>
+        let fw := f.width
+        .let_ (op1 (.bitcast (.float f) (.bits fw) rfl) xs.1) fun (bi, ()) =>
+          if h : fw = 64 then
+            pushLeafWord64 64 (castArgBits h (.var bi)) ws acc accBits cont
+          else if fw < 64 then
+            .let_ (op1 (.zext fw 64) (.var bi)) fun (w64, ()) =>
+              pushLeafWord64 fw (.var w64) ws acc accBits cont
+          else
+            .let_ (op1 (.trunc fw 64) (.var bi)) fun (w64, ()) =>
+              pushLeafWord64 64 (.var w64) ws acc accBits cont)
+      (fun a b xs =>
+        let sp := tupSplit xs
+        go a sp.1 ws acc accBits fun ws1 acc1 bits1 =>
+          go b sp.2 ws1 acc1 bits1 cont) xs
+  termination_by structural u
 
 /-- Extract `w ≤ 64` bits at bit offset `off` from `words : List (Arg V i64)` as an `Arg V i64`
 (with upper `64 - w` bits zero). -/
@@ -779,8 +845,7 @@ def unpackWords64ToLeaves (target : LegalTarget) {V : Ty → Type} {L : List Ty 
     let fw := f.width
     extractBitsFromWords64 words off (min fw 64) fun raw =>
       if h : fw = 64 then
-        have hsz : (Ty.bits 64).size = (Ty.float f).size := by simpa [Ty.size, fw] using h.symm
-        .let_ (op1 (.bitcast (.bits 64) (.float f) hsz) raw) fun (r, ()) => k (.var r, ())
+        .let_ (op1 (.bitcast (.bits 64) (.float f) h.symm) raw) fun (r, ()) => k (.var r, ())
       else if fw < 64 then
         .let_ (op1 (.trunc 64 fw) raw) fun (bi, ()) =>
         .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var bi)) fun (r, ()) => k (.var r, ())
@@ -795,11 +860,11 @@ def unpackWords64ToLeaves (target : LegalTarget) {V : Ty → Type} {L : List Ty 
 /-! ## Byte-chunked memory helpers for widened `bits n` and unaligned pairs -/
 
 /-- Largest byte count `c` such that `c ≤ b`, `8 * c ∈ bitWidths`, and `0 < c`. -/
-def maxByteChunk (b : Nat) : List Nat → Nat
-  | [] => 0
-  | w :: ws =>
+def maxByteChunk (b : Nat) (ws : @& List Nat) : Nat :=
+  List.casesOn ws 0 fun w ws =>
     let best := maxByteChunk b ws
     if w % 8 == 0 && 0 < w && w / 8 ≤ b && best < w / 8 then w / 8 else best
+termination_by structural ws
 
 /-- Decompose `b` bytes into a list of byte-chunk sizes `c` with `8 * c ∈ bitWidths`. -/
 def chunkBytes (bitWidths : List Nat) (b : Nat) : List Nat :=
@@ -807,40 +872,41 @@ def chunkBytes (bitWidths : List Nat) (b : Nat) : List Nat :=
   | 0 => []
   | b' + 1 =>
     let c := maxByteChunk (b' + 1) bitWidths
-    if _h : 0 < c ∧ c ≤ b' + 1 then
+    if h : 0 < c ∧ c ≤ b' + 1 then
       c :: chunkBytes bitWidths (b' + 1 - c)
     else []
 termination_by b
+decreasing_by exact Nat.sub_lt (Nat.succ_pos b') h.1
 
 /-- Load `cs` byte chunks starting at `ptr + byteOff`, packing them into `i64` words. -/
 def loadByteChunksToWords64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (ptr : Arg V i64) (byteOff : Nat) :
-    List Nat → List (Arg V i64) → Arg V i64 → Nat →
-    (List (Arg V i64) → Expr V L rs) → Expr V L rs
-  | [], ws, acc, accBits, k =>
-    if accBits == 0 then k ws else k (ws ++ [acc])
-  | c :: cs, ws, acc, accBits, k =>
-    let w := 8 * c
-    let emitAddr (cont : Arg V i64 → Expr V L rs) : Expr V L rs :=
-      if byteOff == 0 then cont ptr
-      else .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, ()) =>
-        cont (.var ap)
-    emitAddr fun ap =>
-      .load (.bits w) ap fun raw =>
-        let asWord (cont : Arg V i64 → Expr V L rs) : Expr V L rs :=
-          if h : w = 64 then cont (castArgBits h (.var raw))
-          else if w < 64 then .let_ (op1 (.zext w 64) (.var raw)) fun (z, ()) => cont (.var z)
-          else .let_ (op1 (.trunc w 64) (.var raw)) fun (z, ()) => cont (.var z)
-        asWord fun wd =>
-          pushLeafWord64 (min w 64) wd ws acc accBits fun ws' acc' bits' =>
-            loadByteChunksToWords64 ptr (byteOff + c) cs ws' acc' bits' k
+    (ptr : Arg V i64) (byteOff : Nat) (cs : List Nat)
+    (ws : List (Arg V i64)) (acc : Arg V i64) (accBits : Nat)
+    (k : List (Arg V i64) → Expr V L rs) : Expr V L rs :=
+  List.casesOn cs
+    (if accBits == 0 then k ws else k (ws ++ [acc]))
+    fun c cs =>
+      let w := 8 * c
+      let emitAddr (cont : Arg V i64 → Expr V L rs) : Expr V L rs :=
+        if byteOff == 0 then cont ptr
+        else .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, ()) =>
+          cont (.var ap)
+      emitAddr fun ap =>
+        .load (.bits w) ap fun raw =>
+          let asWord (cont : Arg V i64 → Expr V L rs) : Expr V L rs :=
+            if h : w = 64 then cont (castArgBits h (.var raw))
+            else if w < 64 then .let_ (op1 (.zext w 64) (.var raw)) fun (z, ()) => cont (.var z)
+            else .let_ (op1 (.trunc w 64) (.var raw)) fun (z, ()) => cont (.var z)
+          asWord fun wd =>
+            pushLeafWord64 (min w 64) wd ws acc accBits fun ws' acc' bits' =>
+              loadByteChunksToWords64 ptr (byteOff + c) cs ws' acc' bits' k
+termination_by structural cs
 
 /-- Store `cs` byte chunks from `words : List (Arg V i64)` starting at `ptr + byteOff`. -/
 def storeByteChunksFromWords64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (words : List (Arg V i64)) (ptr : Arg V i64) (byteOff : Nat) :
-    List Nat → Expr V L rs → Expr V L rs
-  | [], k => k
-  | c :: cs, k =>
+    (words : List (Arg V i64)) (ptr : Arg V i64) (byteOff : Nat) (cs : List Nat)
+    (k : Expr V L rs) : Expr V L rs :=
+  List.casesOn cs k fun c cs =>
     let w := 8 * c
     extractBitsFromWords64 words (8 * byteOff) (min w 64) fun raw =>
       let toChunk (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
@@ -854,6 +920,7 @@ def storeByteChunksFromWords64 {V : Ty → Type} {L : List Ty → Type} {rs : Li
       toChunk fun val =>
         emitAddr fun ap =>
           .store (t := .bits w) val ap (storeByteChunksFromWords64 words ptr (byteOff + c) cs k)
+termination_by structural cs
 
 /-- Load `n`-bit widened integer as `w := target.widenWidth n` from `ptr` using legal byte chunks.
   -/
@@ -866,35 +933,32 @@ def emitLoadBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     go 0 (chunkBytes bitWidths b) none
 where
   go (byteOff : Nat) (cs : List Nat) (acc : Option (Arg V (.bits w))) : Expr V L rs :=
-    match cs with
-    | [] =>
-      match acc with
-      | none => k (.imm 0#w)
-      | some v => emitMaskToN n w v k
-    | c :: rest =>
-      let cw := 8 * c
-      let emitAddr (cont : Arg V i64 → Expr V L rs) : Expr V L rs :=
-        if byteOff == 0 then cont ptr
-        else .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, ()) =>
-          cont (.var ap)
-      emitAddr fun ap =>
-        .load (.bits cw) ap fun raw =>
-          let toW (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
-            if h : cw = w then cont (castArgBits h (.var raw))
-            else if cw < w then .let_ (op1 (.zext cw w) (.var raw)) fun (z, ()) => cont (.var z)
-            else .let_ (op1 (.trunc cw w) (.var raw)) fun (z, ()) => cont (.var z)
-          toW fun vw =>
-            let shifted (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
-              if byteOff == 0 then cont vw
-              else .let_ (op2 (.shl (.bits w)) vw (.imm (BitVec.ofNat w (8 * byteOff))))
-                fun (s, ()) =>
-                cont (.var s)
-            shifted fun sv =>
-              match acc with
-              | none => go (byteOff + c) rest (some sv)
-              | some prev =>
-                .let_ (op2 (.or (.bits w)) prev sv) fun (u, ()) =>
-                go (byteOff + c) rest (some (.var u))
+    List.casesOn cs
+      (Option.casesOn acc (k (.imm 0#w)) fun v => emitMaskToN n w v k)
+      fun c rest =>
+        let cw := 8 * c
+        let emitAddr (cont : Arg V i64 → Expr V L rs) : Expr V L rs :=
+          if byteOff == 0 then cont ptr
+          else .let_ (op2 (.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, ()) =>
+            cont (.var ap)
+        emitAddr fun ap =>
+          .load (.bits cw) ap fun raw =>
+            let toW (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
+              if h : cw = w then cont (castArgBits h (.var raw))
+              else if cw < w then .let_ (op1 (.zext cw w) (.var raw)) fun (z, ()) => cont (.var z)
+              else .let_ (op1 (.trunc cw w) (.var raw)) fun (z, ()) => cont (.var z)
+            toW fun vw =>
+              let shifted (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
+                if byteOff == 0 then cont vw
+                else .let_ (op2 (.shl (.bits w)) vw (.imm (BitVec.ofNat w (8 * byteOff))))
+                  fun (s, ()) => cont (.var s)
+              shifted fun sv =>
+                Option.casesOn acc
+                  (go (byteOff + c) rest (some sv))
+                  fun prev =>
+                    .let_ (op2 (.or (.bits w)) prev sv) fun (u, ()) =>
+                      go (byteOff + c) rest (some (.var u))
+  termination_by structural cs
 
 /-- Store `n`-bit widened integer (held zero-extended in `v : Arg V (.bits w)`) to `ptr` using
 legal byte chunks. -/
@@ -905,9 +969,8 @@ def emitStoreBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   if b == 0 then k
   else go 0 (chunkBytes bitWidths b)
 where
-  go (byteOff : Nat) : List Nat → Expr V L rs
-    | [] => k
-    | c :: rest =>
+  go (byteOff : Nat) (cs : List Nat) : Expr V L rs :=
+    List.casesOn cs k fun c rest =>
       let cw := 8 * c
       let shifted (cont : Arg V (.bits w) → Expr V L rs) : Expr V L rs :=
         if byteOff == 0 then cont v
@@ -925,6 +988,7 @@ where
         toCw fun val =>
           emitAddr fun ap =>
             .store (t := .bits cw) val ap (go (byteOff + c) rest)
+  termination_by structural cs
 
 /-! ## Scalarization of 128-bit shuffles (`shufd`, `shufb`, `alignr`, `blendw`) and SHA-256 -/
 
@@ -1019,16 +1083,13 @@ def scalarBlendwLane {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (cont : Arg V i32 → Expr V L rs) : Expr V L rs :=
   let loSel := imm.getLsbD (2 * idx)
   let hiSel := imm.getLsbD (2 * idx + 1)
-  match loSel, hiSel with
-  | false, false => cont ai
-  | true, true => cont bi
-  | true, false =>
-    .let_ (op2 (.and i32) ai (.imm 0xffff0000#32)) fun (am, ()) =>
-    .let_ (op2 (.and i32) bi (.imm 0x0000ffff#32)) fun (bm, ()) =>
-    .let_ (op2 (.or i32) (.var am) (.var bm)) fun (r, ()) => cont (.var r)
-  | false, true =>
-    .let_ (op2 (.and i32) ai (.imm 0x0000ffff#32)) fun (am, ()) =>
-    .let_ (op2 (.and i32) bi (.imm 0xffff0000#32)) fun (bm, ()) =>
+  if loSel == hiSel then
+    if loSel then cont bi else cont ai
+  else
+    let mA := if loSel then 0xffff0000#32 else 0x0000ffff#32
+    let mB := if loSel then 0x0000ffff#32 else 0xffff0000#32
+    .let_ (op2 (.and i32) ai (.imm mA)) fun (am, ()) =>
+    .let_ (op2 (.and i32) bi (.imm mB)) fun (bm, ()) =>
     .let_ (op2 (.or i32) (.var am) (.var bm)) fun (r, ()) => cont (.var r)
 
 /-- Scalarized 128-bit `blendw` over 4 `i32`s using static 16-bit masks. -/
@@ -1079,6 +1140,7 @@ where
       .let_ (op3 (.select i8) (.var neg) (.imm 0#8) sel) fun (res, ()) =>
       doBytes abs mbs (i + 1) (acc ++ [.var res])
   termination_by 16 - i
+  decreasing_by exact Nat.sub_succ_lt_self 16 i (Nat.lt_of_not_le ‹_›)
 
 section Sha256Scalar
 

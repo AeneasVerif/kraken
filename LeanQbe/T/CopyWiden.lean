@@ -42,6 +42,11 @@ Correctness (`LeanQbe/T/CopyWidenLemmas.lean`): `TFlat.wfCheck_copyWidenWith`,
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 public section
 
@@ -58,7 +63,7 @@ structure CopyWidenConfig where
   useVec16U32 : Bool := true
   /-- Skip rewriting functions with `zpSize tf ≥ maxFnSize` to bound compile time (`4000`). -/
   maxFnSize : Nat := 4000
-  deriving Repr, DecidableEq, Inhabited
+  deriving Inhabited
 
 namespace CopyWiden
 
@@ -81,10 +86,11 @@ open ZeroPeel (isTotalPureOp zpSize zpJumps allIdxPairs letBindTup unshiftLabels
   if isTwo then 2 else 1
 
 /-- Extract IV param `idx ∈ {0, 1}` from entry arg tuple `Tup (Arg K) (ivSig w isTwo)`. -/
-@[expose] def getIVArg (w : Nat) :
-    (isTwo : Bool) → Tup (Arg K) (ivSig w isTwo) → Nat → Arg K (.bits w)
-  | false, (a0, ()), _ => a0
-  | true, (a0, a1, ()), idx => if idx == 0 then a0 else a1
+@[expose] def getIVArg (w : Nat) (isTwo : Bool) :
+    Tup (Arg K) (ivSig w isTwo) → Nat → Arg K (.bits w) :=
+  Bool.casesOn (motive := fun b => Tup (Arg K) (ivSig w b) → Nat → Arg K (.bits w)) isTwo
+    (fun xs _ => xs.1)
+    (fun xs idx => if idx == 0 then xs.1 else xs.2.1)
 
 /-- De Bruijn index of IV parameter `idx` after `d` local bindings inside a loop block with
 signature `ivSig w isTwo` (`pushTypes [t0, t1] G = t1 :: t0 :: G`). -/
@@ -96,22 +102,29 @@ signature `ivSig w isTwo` (`pushTypes [t0, t1] G = t1 :: t0 :: G`). -/
   if t == i32 then some false else if t == i64 then some true else none
 
 /-- Classify a single-block loop signature `ts0` as `ivSig (ivW is32) isTwo`. -/
-@[expose] def matchIvShape : List Ty → Option (Bool × Bool)
-  | [t0] =>
-    if t0 == i32 then some (true, false)
-    else if t0 == i64 then some (false, false)
-    else none
-  | [t0, t1] =>
-    if t0 == i32 && t1 == i32 then some (true, true)
-    else if t0 == i64 && t1 == i64 then some (false, true)
-    else none
-  | _ => none
+@[expose] def matchIvShape (ts0 : List Ty) : Option (Bool × Bool) :=
+  List.casesOn ts0 none fun t0 r0 =>
+    List.casesOn r0
+      (if t0 == i32 then some (true, false)
+       else if t0 == i64 then some (false, false)
+       else none)
+      fun t1 r1 =>
+        List.casesOn r1
+          (if t0 == i32 && t1 == i32 then some (true, true)
+           else if t0 == i64 && t1 == i64 then some (false, true)
+           else none)
+          fun _ _ => none
 
 /-- Match `k` as `.jump (ts := tsExpected) 0 args`. -/
-@[expose] def matchJump0As {rs : List Ty} (tsExpected : List Ty) :
-    TFlat rs → Option (Tup (Arg K) tsExpected)
-  | .jump (ts := ts) j args => if j == 0 then castListTy ts tsExpected args else none
-  | _ => none
+@[expose] def matchJump0As {rs : List Ty} (tsExpected : List Ty) (tf : TFlat rs) :
+    Option (Tup (Arg K) tsExpected) :=
+  let n1 {α : Type} : α → TFlat rs → Option (Tup (Arg K) tsExpected) := fun _ _ => none
+  TFlat.casesOn (motive_1 := fun _ => Option (Tup (Arg K) tsExpected)) tf
+    (fun _ _ => none) n1 n1 (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun {ts} j args => if j == 0 then castListTy ts tsExpected args else none)
+    (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 
 -- `@[expose]`: derived `DecidableEq` instances and projections are evaluated by the kernel
 -- (`Eq.refl`) in importing modules.
@@ -129,7 +142,6 @@ structure CopyStream where
   is64 : Bool
   src : AddrSpec
   dst : AddrSpec
-  deriving DecidableEq
 
 /-- Recognized loop bound and counted-IV index (`ivIdx < numIVs isTwo`) at width `w`. -/
 structure CopyBound (w : Nat) where
@@ -149,16 +161,16 @@ end
 
 /-- Elements processed per wide-loop iteration:
 `8` for single-stream `u32` (`32B`), `4` for single-stream `u64` (`32B`), `2` for multi-stream. -/
-@[expose] def copyStride : List CopyStream → Nat
-  | [st] => if st.is64 then 4 else 8
-  | _ => 2
+@[expose] def copyStride (streams : List CopyStream) : Nat :=
+  List.casesOn streams 2 fun st r => List.casesOn r (if st.is64 then 4 else 8) fun _ _ => 2
 
 /-- Effective wide-loop stride taking `useVec16` into account: multi-stream scalar GPR
 (`!useVec16`, e.g., Arm64 `armTarget`) widens by `4` elements (`2 × i64` / `4 × i64`, fusing
 cleanly into `ldp`/`stp`), while `useVec16` keeps `2` elements (`16B` vector per `u64` stream). -/
-@[expose] def copyStrideFor (useVec16 : Bool) : List CopyStream → Nat
-  | [st] => if st.is64 then 4 else 8
-  | _ => if useVec16 then 2 else 4
+@[expose] def copyStrideFor (useVec16 : Bool) (streams : List CopyStream) : Nat :=
+  let fb (_ : Unit) : Nat := if useVec16 then 2 else 4
+  List.casesOn streams (fb ()) fun st r =>
+    List.casesOn r (if st.is64 then 4 else 8) fun _ _ => fb ()
 
 /-- Minimum remaining trip count required to enter the runtime alias guard and wide loop:
 `32` for `≥ 3` streams, `16` for `2` streams (skipping pairwise alias checks on short runs),
@@ -188,235 +200,277 @@ inductive SymCopy
   deriving Inhabited
 
 /-- Resolve an operand against local symbolic stack `env` (with `nIV` IV parameters below it). -/
-@[expose] def argToSym (is32 : Bool) (nIV : Nat) (env : Array SymCopy) {t : Ty} :
-    Arg K t → SymCopy
-  | .imm v =>
-    match t, v with
-    | .bits w, bv => .const w bv
-    | _, _ => .other
-  | .var idx =>
-    let d := env.size
-    if idx < d then env[d - 1 - idx]!
-    else if idx < d + nIV then
-      if t == .bits (ivW is32) then .iv (d + nIV - 1 - idx) else .other
-    else if t == i64 then .outer 64 (idx - (d + nIV))
-    else if t == i32 then .outer 32 (idx - (d + nIV))
-    else .other
+@[expose] def argToSym (is32 : Bool) (nIV : Nat) (env : Array SymCopy) {t : Ty}
+    (a : Arg K t) : SymCopy :=
+  Arg.casesOn a
+    (fun idx =>
+      let d := env.size
+      if idx < d then env[d - 1 - idx]!
+      else if idx < d + nIV then
+        if t == .bits (ivW is32) then .iv (d + nIV - 1 - idx) else .other
+      else if t == i64 then .outer 64 (idx - (d + nIV))
+      else if t == i32 then .outer 32 (idx - (d + nIV))
+      else .other)
+    (Ty.casesOn (motive := fun u => Val u → SymCopy) t
+      (fun _ => .other) (fun w bv => .const w bv) (fun _ _ => .other) (fun _ _ _ => .other))
 
 /-- Convert a loop-invariant symbolic value to an `Arg K (.bits w)` in `.group`-enclosing scope. -/
-@[expose] def symToOuter (w : Nat) : SymCopy → Option (Arg K (.bits w))
-  | .outer w' idx0 => if w' == w then some (.var idx0) else none
-  | .const w' v => if h : w' = w then some (.imm (h ▸ v)) else none
-  | _ => none
+@[expose] def symToOuter (w : Nat) (s : SymCopy) : Option (Arg K (.bits w)) :=
+  let n1 {α : Type} : α → Option (Arg K (.bits w)) := fun _ => none
+  SymCopy.casesOn s n1 n1
+    (fun w' idx0 => if w' == w then some (.var idx0) else none)
+    (fun w' v => if h : w' = w then some (.imm (h ▸ v)) else none)
+    (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) (fun _ _ => none) none
 
 /-- Extract IV index `k` of a widened 64-bit loop index (`ivZext k` if `is32`, `iv k` else). -/
-@[expose] def matchLoopIdx64 (is32 : Bool) : SymCopy → Option Nat
-  | .ivZext k => if is32 then some k else none
-  | .iv k => if !is32 then some k else none
-  | _ => none
+@[expose] def matchLoopIdx64 (is32 : Bool) (s : SymCopy) : Option Nat :=
+  SymCopy.casesOn s
+    (fun k => if !is32 then some k else none)
+    (fun k => if is32 then some k else none)
+    (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none) (fun _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ => none) none
 
 /-- Match `iv64(k)` or `off + iv64(k)` / `iv64(k) + off` with loop-invariant `off : Arg K i64`. -/
-@[expose] def matchOffLoop (is32 : Bool) : SymCopy → Option (Nat × Option (Arg K i64))
-  | .add w a b =>
-    if w == 64 then
-      match matchLoopIdx64 is32 a with
-      | some k => (symToOuter 64 b).map (k, some ·)
-      | none =>
-        match matchLoopIdx64 is32 b with
-        | some k => (symToOuter 64 a).map (k, some ·)
-        | none => none
-    else none
-  | s => (matchLoopIdx64 is32 s).map (·, none)
+@[expose] def matchOffLoop (is32 : Bool) (s : SymCopy) : Option (Nat × Option (Arg K i64)) :=
+  let fb (_ : Unit) : Option (Nat × Option (Arg K i64)) := (matchLoopIdx64 is32 s).map (·, none)
+  SymCopy.casesOn s (fun _ => fb ()) (fun _ => fb ()) (fun _ _ => fb ()) (fun _ _ => fb ())
+    (fun w a b =>
+      if w == 64 then
+        Option.casesOn (matchLoopIdx64 is32 a)
+          (Option.casesOn (matchLoopIdx64 is32 b) none fun k =>
+            (symToOuter 64 a).map (k, some ·))
+          (fun k => (symToOuter 64 b).map (k, some ·))
+      else none)
+    (fun _ _ => fb ()) (fun _ _ _ _ => fb ()) (fun _ _ => fb ()) (fb ())
 
+set_option backward.match.sparseCases true in
 /-- Match `base + (idx <<< sExpected)` (in either addition order) with `sExpected ∈ {2, 3}`. -/
-@[expose] def matchAddr (is32 : Bool) (sExpected : Nat) : SymCopy → Option AddrSpec
-  | .add w x y =>
-    if w == 64 then
-      let check (p idx : SymCopy) : Option AddrSpec :=
-        match symToOuter 64 p, idx with
-        | some base, .shlConst64 inner s =>
-          if s == sExpected then
-            (matchOffLoop is32 inner).map fun (ivIdx, off?) => { base, off?, ivIdx }
-          else none
-        | _, _ => none
-      match check x y with
-      | some r => some r
-      | none => check y x
-    else none
-  | _ => none
+@[expose] def matchAddr (is32 : Bool) (sExpected : Nat) (s : SymCopy) : Option AddrSpec :=
+  SymCopy.casesOn s (fun _ => none) (fun _ => none) (fun _ _ => none) (fun _ _ => none)
+    (fun w x y =>
+      if w == 64 then
+        let check (p idx : SymCopy) : Option AddrSpec :=
+          match symToOuter 64 p, idx with
+          | some base, .shlConst64 inner sc =>
+            if sc == sExpected then
+              (matchOffLoop is32 inner).map fun (ivIdx, off?) => { base, off?, ivIdx }
+            else none
+          | _, _ => none
+        match check x y with
+        | some r => some r
+        | none => check y x
+      else none)
+    (fun _ _ => none) (fun _ _ _ _ => none) (fun _ _ => none) none
 
 /-- True iff `s` is `.const w 1`. -/
-@[expose] def isSymConst1 (w : Nat) : SymCopy → Bool
-  | .const w' v => if h : w' = w then (h ▸ v) == BitVec.ofNat w 1 else false
-  | _ => false
+@[expose] def isSymConst1 (w : Nat) (s : SymCopy) : Bool :=
+  SymCopy.casesOn s (fun _ => false) (fun _ => false) (fun _ _ => false)
+    (fun w' v => if h : w' = w then (h ▸ v) == BitVec.ofNat w 1 else false)
+    (fun _ _ _ => false) (fun _ _ => false) (fun _ _ _ _ => false) (fun _ _ => false) false
 
 /-- True iff `s` is `.iv k`. -/
-@[expose] def isSymIv (k : Nat) : SymCopy → Bool
-  | .iv j => j == k
-  | _ => false
+@[expose] def isSymIv (k : Nat) (s : SymCopy) : Bool :=
+  SymCopy.casesOn s (fun j => j == k) (fun _ => false) (fun _ _ => false) (fun _ _ => false)
+    (fun _ _ _ => false) (fun _ _ => false) (fun _ _ _ _ => false) (fun _ _ => false) false
 
 /-- Match `iv(k) + 1` or `1 + iv(k)` at width `ivW is32`. -/
-@[expose] def matchInc1 (is32 : Bool) (k : Nat) : SymCopy → Bool
-  | .add w a b =>
-    w == ivW is32 && ((isSymIv k a && isSymConst1 w b) || (isSymConst1 w a && isSymIv k b))
-  | _ => false
+@[expose] def matchInc1 (is32 : Bool) (k : Nat) (s : SymCopy) : Bool :=
+  SymCopy.casesOn s (fun _ => false) (fun _ => false) (fun _ _ => false) (fun _ _ => false)
+    (fun w a b =>
+      w == ivW is32 &&
+        ((isSymIv k a && isSymConst1 w b) || (isSymConst1 w a && isSymIv k b)))
+    (fun _ _ => false) (fun _ _ _ _ => false) (fun _ _ => false) false
 
 /-- Symbolic unsigned comparison helper at width `w`. -/
 @[expose] def evalSymCmp (w : Nat) (o : CmpOp) (sa sb : SymCopy) : SymCopy :=
-  (match o, sa, sb with
-    | .ult, .iv k, _ => (symToOuter w sb).map (SymCopy.cmpU w true k)
-    | .ule, .iv k, _ => (symToOuter w sb).map (SymCopy.cmpU w false k)
-    | .ugt, _, .iv k => (symToOuter w sa).map (SymCopy.cmpU w true k)
-    | .uge, _, .iv k => (symToOuter w sa).map (SymCopy.cmpU w false k)
-    | _, _, _ => none).getD .other
+  let ivOpt (s : SymCopy) : Option Nat :=
+    SymCopy.casesOn s some (fun _ => none) (fun _ _ => none) (fun _ _ => none)
+      (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) (fun _ _ => none) none
+  let mk (isLt : Bool) (lhs rhs : SymCopy) : SymCopy :=
+    Option.casesOn (ivOpt lhs) .other fun k =>
+      ((symToOuter w rhs).map (SymCopy.cmpU w isLt k)).getD .other
+  CmpOp.casesOn o .other .other
+    (mk true sa sb) (mk false sa sb) (mk true sb sa) (mk false sb sa)
+    .other .other .other .other
 
 /-- Symbolic evaluator for single-result `copy`/`zext 32 64`/`add`/`shl`/`cmp` ops. -/
 @[expose] def evalSymOp1 (is32 : Bool) (nIV : Nat) (env : Array SymCopy) {ts : List Ty}
     (op : Op K ts) : Option SymCopy :=
-  let ⟨code, args⟩ := op
-  match code with
-  | .copy t =>
-    if t == i64 || t == i32 then some (argToSym is32 nIV env args.1) else none
-  | .zext m n =>
-    if m == 32 && n == 64 && is32 then
-      match argToSym is32 nIV env args.1 with
-      | .iv k => some (.ivZext k)
-      | _ => none
-    else none
-  | .add t =>
-    match t with
-    | .bits w =>
-      if w == 32 || w == 64 then
-        some (.add w (argToSym is32 nIV env args.1) (argToSym is32 nIV env args.2.1))
-      else none
-    | _ => none
-  | .shl t =>
-    if t == i64 then
-      some (match argToSym is32 nIV env args.2.1 with
-        | .const w v =>
-          if h : w = 64 then .shlConst64 (argToSym is32 nIV env args.1) ((h ▸ v).toNat % 64)
-          else .other
-        | _ => .other)
-    else none
-  | .cmp o t _ _ =>
-    let w := ivW is32
-    if t == .bits w then
-      some (evalSymCmp w o (argToSym is32 nIV env args.1) (argToSym is32 nIV env args.2.1))
-    else none
-  | _ => none
+  let d1t : ∀ t, Tup (Arg K) [t] → Option SymCopy := fun _ _ => none
+  let d2t : ∀ t, Tup (Arg K) [t, t] → Option SymCopy := fun _ _ => none
+  let d1n : ∀ n, Tup (Arg K) [.bits n] → Option SymCopy := fun _ _ => none
+  let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → Option SymCopy := fun _ _ => none
+  let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → Option SymCopy := fun _ _ => none
+  let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → Option SymCopy := fun _ _ _ => none
+  let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → Option SymCopy := fun _ _ _ => none
+  let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → Option SymCopy := fun _ _ => none
+  OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → Option SymCopy) op.code
+    (fun t args => if t == i64 || t == i32 then some (argToSym is32 nIV env args.1) else none)
+    (fun t => Ty.casesOn (motive := fun u => Tup (Arg K) [u, u] → Option SymCopy) t
+      (fun _ => none)
+      (fun w args =>
+        if w == 32 || w == 64 then
+          some (.add w (argToSym is32 nIV env args.1) (argToSym is32 nIV env args.2.1))
+        else none)
+      (fun _ _ => none) (fun _ _ _ => none))
+    d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none)
+    (fun t args =>
+      if t == i64 then
+        some (SymCopy.casesOn (argToSym is32 nIV env args.2.1)
+          (fun _ => .other) (fun _ => .other) (fun _ _ => .other)
+          (fun w v =>
+            if h : w = 64 then .shlConst64 (argToSym is32 nIV env args.1) ((h ▸ v).toNat % 64)
+            else .other)
+          (fun _ _ _ => .other) (fun _ _ => .other) (fun _ _ _ _ => .other)
+          (fun _ _ => .other) .other)
+      else none)
+    d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
+    (fun o t _ _ args =>
+      let w := ivW is32
+      if t == .bits w then
+        some (evalSymCmp w o (argToSym is32 nIV env args.1) (argToSym is32 nIV env args.2.1))
+      else none)
+    (fun _ _ => none) (fun _ _ _ _ => none)
+    (fun m n args =>
+      if m == 32 && n == 64 && is32 then
+        SymCopy.casesOn (argToSym is32 nIV env args.1)
+          (fun k => some (.ivZext k)) (fun _ => none) (fun _ _ => none) (fun _ _ => none)
+          (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) (fun _ _ => none) none
+      else none)
+    dExt dExt (fun _ _ => none)
+    dAddc dAddc d2n d2n d2n d2n d2n d2n d2n d2n
+    d2n d2n (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+    (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none)
+    (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t
+    d2t d2t d2t (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ => none) d1t
+    op.args
 
 /-- Abstractly evaluate `op` to a list of `SymCopy` values of length `ts.length`. -/
 @[expose] def evalSymOp (is32 : Bool) (nIV : Nat) (env : Array SymCopy) {ts : List Ty}
     (op : Op K ts) : List SymCopy :=
-  match ts, evalSymOp1 is32 nIV env op with
-  | [_], some s => [s]
-  | _, _ => ts.map fun _ => .other
+  let fb (_ : Unit) : List SymCopy := ts.map fun _ => .other
+  List.casesOn ts (fb ()) fun _ rest =>
+    List.casesOn rest (Option.casesOn (evalSymOp1 is32 nIV env op) (fb ()) fun s => [s])
+      fun _ _ => fb ()
 
 /-- Check that `jump 0 args` passes `iv(k) + 1` for every IV `k < numIVs isTwo`. -/
 @[expose] def checkJump0Inc (is32 isTwo : Bool) (env : Array SymCopy) {ts : List Ty}
     (args : Tup (Arg K) ts) : Bool :=
-  match castListTy ts (ivSig (ivW is32) isTwo) args with
-  | none => false
-  | some ivArgs =>
-    match isTwo, ivArgs with
-    | false, (a0, ()) => matchInc1 is32 0 (argToSym is32 1 env a0)
-    | true, (a0, a1, ()) =>
-      matchInc1 is32 0 (argToSym is32 2 env a0) &&
-      matchInc1 is32 1 (argToSym is32 2 env a1)
+  Option.casesOn (castListTy ts (ivSig (ivW is32) isTwo) args) false
+    (Bool.casesOn (motive := fun b => Tup (Arg K) (ivSig (ivW is32) b) → Bool) isTwo
+      (fun xs => matchInc1 is32 0 (argToSym is32 1 env xs.1))
+      (fun xs =>
+        matchInc1 is32 0 (argToSym is32 2 env xs.1) &&
+        matchInc1 is32 1 (argToSym is32 2 env xs.2.1)))
 
 /-- Match the true arm of a counted copy loop: interleaved total-pure `.let_`s, `i32`/`i64`
 indexed `.load`s, `1..4` `.store`s of loaded values, plus an optional constant `u32` poison store
 to `srcAddr` on a single `u32` stream, ending in `jump 0 (iv + 1, ...)`. -/
 @[expose] def matchCopyTail (is32 isTwo : Bool) (env : Array SymCopy) (acc : List CopyStream)
-    (poison? : Option (BitVec 32)) {rs : List Ty} :
-    TFlat rs → Option (List CopyStream × Option (BitVec 32))
-  | .let_ op k =>
-    if isTotalPureOp op.code then
-      matchCopyTail is32 isTwo (env ++ (evalSymOp is32 (numIVs isTwo) env op).toArray)
-        acc poison? k
-    else none
-  | .load t a k =>
-    if poison?.isSome then none
-    else
-      match elemIs64? t with
-      | some is64 =>
-        match matchAddr is32 (if is64 then 3 else 2) (argToSym is32 (numIVs isTwo) env a) with
-        | some addr => matchCopyTail is32 isTwo (env.push (.loaded is64 addr)) acc none k
-        | none => none
-      | none => none
-  | .store (t := t) v a k =>
-    if poison?.isSome then none
-    else
-      let nIV := numIVs isTwo
-      match argToSym is32 nIV env v with
-      | .loaded is64 srcAddr =>
-        if acc.length ≥ 4 then none
-        else if t == (if is64 then i64 else i32) then
-          match matchAddr is32 (if is64 then 3 else 2) (argToSym is32 nIV env a) with
-          | some dstAddr =>
-            let st : CopyStream := { is64, src := srcAddr, dst := dstAddr }
-            matchCopyTail is32 isTwo env (st :: acc) none k
-          | none => none
-        else none
-      | .const w' c =>
-        if h32 : w' = 32 then
-          if t == i32 then
-            match acc with
-            | [st] =>
-              if !st.is64 then
-                match matchAddr is32 2 (argToSym is32 nIV env a) with
-                | some pAddr =>
-                  if pAddr == st.src then matchCopyTail is32 isTwo env [st] (some (h32 ▸ c)) k
-                  else none
-                | none => none
+    (poison? : Option (BitVec 32)) {rs : List Ty} (tf : TFlat rs) :
+    Option (List CopyStream × Option (BitVec 32)) :=
+  TFlat.casesOn (motive_1 := fun _ => Option (List CopyStream × Option (BitVec 32))) tf
+    (fun op k =>
+      if isTotalPureOp op.code then
+        matchCopyTail is32 isTwo (env ++ (evalSymOp is32 (numIVs isTwo) env op).toArray)
+          acc poison? k
+      else none)
+    (fun _ _ => none) (fun _ _ => none)
+    (fun t a k =>
+      if poison?.isSome then none
+      else
+        Option.casesOn (elemIs64? t) none fun is64 =>
+          Option.casesOn
+            (matchAddr is32 (if is64 then 3 else 2) (argToSym is32 (numIVs isTwo) env a)) none
+            fun addr => matchCopyTail is32 isTwo (env.push (.loaded is64 addr)) acc none k)
+    (fun {t} v a k =>
+      if poison?.isSome then none
+      else
+        let nIV := numIVs isTwo
+        SymCopy.casesOn (argToSym is32 nIV env v)
+          (fun _ => none) (fun _ => none) (fun _ _ => none)
+          (fun w' c =>
+            if h32 : w' = 32 then
+              if t == i32 then
+                List.casesOn acc none fun st r =>
+                  List.casesOn r
+                    (if !st.is64 then
+                      Option.casesOn (matchAddr is32 2 (argToSym is32 nIV env a)) none fun pAddr =>
+                        if pAddr == st.src then
+                          matchCopyTail is32 isTwo env [st] (some (h32 ▸ c)) k
+                        else none
+                    else none)
+                    (fun _ _ => none)
               else none
-            | _ => none
-          else none
-        else none
-      | _ => none
-  | .jump j args =>
-    if j == 0 && !acc.isEmpty && checkJump0Inc is32 isTwo env args then
-      some (acc.reverse, poison?)
-    else none
-  | _ => none
+            else none)
+          (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none)
+          (fun is64 srcAddr =>
+            if acc.length ≥ 4 then none
+            else if t == (if is64 then i64 else i32) then
+              Option.casesOn
+                (matchAddr is32 (if is64 then 3 else 2) (argToSym is32 nIV env a)) none
+                fun dstAddr =>
+                  let st : CopyStream := { is64, src := srcAddr, dst := dstAddr }
+                  matchCopyTail is32 isTwo env (st :: acc) none k
+            else none)
+          none)
+    (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun j args =>
+      if j == 0 && !acc.isEmpty && checkJump0Inc is32 isTwo env args then
+        some (acc.reverse, poison?)
+      else none)
+    (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
+termination_by structural tf
 
 /-- Match a counted copy loop body: total-pure `.let_` header, `.jnz` on `iv <u bnd` or
 `iv ≤u bnd`, and a `matchCopyTail` true arm. -/
-@[expose] def matchCopyBody (is32 isTwo : Bool) (env : Array SymCopy) {rs : List Ty} :
-    TFlat rs → Option (CopyBound (ivW is32) × List CopyStream × Option (BitVec 32))
-  | .let_ op k =>
-    if isTotalPureOp op.code then
-      matchCopyBody is32 isTwo (env ++ (evalSymOp is32 (numIVs isTwo) env op).toArray) k
-    else none
-  | .jnz c t _ =>
-    let nIV := numIVs isTwo
-    match argToSym is32 nIV env c with
-    | .cmpU w isLt ivIdx bnd =>
-      if hw : w = ivW is32 then
-        if ivIdx < nIV then
-          (matchCopyTail is32 isTwo env [] none t).map fun (sts, p?) =>
-            (⟨isLt, ivIdx, hw ▸ bnd⟩, sts, p?)
-        else none
-      else none
-    | _ => none
-  | _ => none
+@[expose] def matchCopyBody (is32 isTwo : Bool) (env : Array SymCopy) {rs : List Ty}
+    (tf : TFlat rs) : Option (CopyBound (ivW is32) × List CopyStream × Option (BitVec 32)) :=
+  TFlat.casesOn
+    (motive_1 := fun _ => Option (CopyBound (ivW is32) × List CopyStream × Option (BitVec 32))) tf
+    (fun op k =>
+      if isTotalPureOp op.code then
+        matchCopyBody is32 isTwo (env ++ (evalSymOp is32 (numIVs isTwo) env op).toArray) k
+      else none)
+    (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    (fun _ _ _ _ _ => none)
+    (fun c t _ =>
+      let nIV := numIVs isTwo
+      SymCopy.casesOn (argToSym is32 nIV env c)
+        (fun _ => none) (fun _ => none) (fun _ _ => none) (fun _ _ => none)
+        (fun _ _ _ => none) (fun _ _ => none)
+        (fun w isLt ivIdx bnd =>
+          if hw : w = ivW is32 then
+            if ivIdx < nIV then
+              (matchCopyTail is32 isTwo env [] none t).map fun (sts, p?) =>
+                (⟨isLt, ivIdx, hw ▸ bnd⟩, sts, p?)
+            else none
+          else none)
+        (fun _ _ => none) none)
+    (fun _ _ => none) (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
+termination_by structural tf
 
 /-! ## 3. Wide Copy Loop Body Builder (`mkCopyWideBody`) -/
 
 /-- Emit `.jump 0 (iv_0 + step, ...)` at local depth `d` inside the wide loop. -/
-@[expose] def mkStepJump {rs : List Ty} (w : Nat) : (isTwo : Bool) → Nat → Nat → TFlat rs
-  | false, d, step =>
-    .let_ (op2 (.add (.bits w)) (.var d) (.imm (BitVec.ofNat w step)))
-      (.jump (ts := ivSig w false) 0 (.var 0, ()))
-  | true, d, step =>
-    .let_ (op2 (.add (.bits w)) (.var (d + 1)) (.imm (BitVec.ofNat w step)))
+@[expose] def mkStepJump {rs : List Ty} (w : Nat) (isTwo : Bool) (d step : Nat) : TFlat rs :=
+  Bool.casesOn isTwo
+    (.let_ (op2 (.add (.bits w)) (.var d) (.imm (BitVec.ofNat w step)))
+      (.jump (ts := ivSig w false) 0 (.var 0, ())))
+    (.let_ (op2 (.add (.bits w)) (.var (d + 1)) (.imm (BitVec.ofNat w step)))
       (.let_ (op2 (.add (.bits w)) (.var (d + 1)) (.imm (BitVec.ofNat w step)))
-        (.jump (ts := ivSig w true) 0 (.var 1, .var 0, ())))
+        (.jump (ts := ivSig w true) 0 (.var 1, .var 0, ()))))
 
 /-- Emit `.jump 1 (iv_0, ...)` (scalar tail fallback) at local depth `d` inside the wide loop. -/
-@[expose] def mkTailJump {rs : List Ty} (w : Nat) : (isTwo : Bool) → Nat → TFlat rs
-  | false, d => .jump (ts := ivSig w false) 1 (.var d, ())
-  | true, d => .jump (ts := ivSig w true) 1 (.var (d + 1), .var d, ())
+@[expose] def mkTailJump {rs : List Ty} (w : Nat) (isTwo : Bool) (d : Nat) : TFlat rs :=
+  Bool.casesOn isTwo
+    (.jump (ts := ivSig w false) 1 (.var d, ()))
+    (.jump (ts := ivSig w true) 1 (.var (d + 1), .var d, ()))
 
 /-- Reference the 64-bit value of IV `idx` at local depth `d` inside `bodyTrue`:
 for `w = 32`, uses the hoisted `zext 32 64` at level `1` (`idx = 0`) or `2` (`idx = 1`);
@@ -439,9 +493,7 @@ local depth `d` (with `outerShift` outer guard bindings above `GOuter`), passing
     .let_ (op2 (.shl i64) idxVar (.imm (BitVec.ofNat 64 sh)))
       (.let_ (op2 (.add i64) (tArgShift (d1 + 1 + nIV + outerShift) addr.base) (.var 0))
         (cont (d1 + 1) (d1 + 2)))
-  match addr.off? with
-  | none => withIdx d idx0
-  | some off =>
+  Option.casesOn addr.off? (withIdx d idx0) fun off =>
     .let_ (op2 (.add i64) idx0 (tArgShift (d + nIV + outerShift) off))
       (withIdx (d + 1) (.var 0))
 
@@ -512,9 +564,8 @@ to `dstLvl` (pushes 4 bindings: `[i64, ty, i64, ty]`). -/
 /-- Emit 2-element wide copy operations for every stream in a multi-stream loop, then jump back
 to label `0` with all IVs incremented by `+2`. -/
 @[expose] def emitWideCopyStreams {rs : List Ty} (w : Nat) (isTwo useVec16 : Bool)
-    (outerShift : Nat) : List CopyStream → Nat → TFlat rs
-  | [], d => mkStepJump w isTwo d 2
-  | st :: rest, d =>
+    (outerShift : Nat) (streams : List CopyStream) (d : Nat) : TFlat rs :=
+  List.casesOn streams (mkStepJump w isTwo d 2) fun st rest =>
     emitBodyAddr w isTwo outerShift st.src st.shift d fun srcLvl d1 =>
     emitBodyAddr w isTwo outerShift st.dst st.shift d1 fun dstLvl d2 =>
       if !st.is64 then
@@ -526,14 +577,14 @@ to label `0` with all IVs incremented by `+2`. -/
       else
         emitCopyPairAt i64 8#64 srcLvl dstLvl d2
           (emitWideCopyStreams w isTwo useVec16 outerShift rest (d2 + 4))
+termination_by structural streams
 
 /-- Emit 4-element scalar GPR wide copy operations (`2 × i64` for `u32`, `4 × i64` for `u64`,
 fusing cleanly into `ldp`/`stp` on Arm64) for every stream in a multi-stream loop, then jump
 back to label `0` with all IVs incremented by `+4`. -/
 @[expose] def emitWideCopyStreams4 {rs : List Ty} (w : Nat) (isTwo : Bool)
-    (outerShift : Nat) : List CopyStream → Nat → TFlat rs
-  | [], d => mkStepJump w isTwo d 4
-  | st :: rest, d =>
+    (outerShift : Nat) (streams : List CopyStream) (d : Nat) : TFlat rs :=
+  List.casesOn streams (mkStepJump w isTwo d 4) fun st rest =>
     emitBodyAddr w isTwo outerShift st.src st.shift d fun srcLvl d1 =>
     emitBodyAddr w isTwo outerShift st.dst st.shift d1 fun dstLvl d2 =>
       if !st.is64 then
@@ -542,6 +593,7 @@ back to label `0` with all IVs incremented by `+4`. -/
       else
         emitCopyQuad64 srcLvl dstLvl d2
           (emitWideCopyStreams4 w isTwo outerShift rest (d2 + 10))
+termination_by structural streams
 
 /-- Hoist `zext 32 64` of the `1` or `2` loop IVs when `w == 32` before calling `emitCore`. -/
 @[expose] def wrapWideBodyZext {rs : List Ty} (w : Nat) (isTwo : Bool)
@@ -565,13 +617,14 @@ outer scalar tail loop), using the precomputed `limit = bound - stride` bound at
   let nIV := numIVs isTwo
   let hMask : (Ty.bits w).mask = Ty.bool := rfl
   let emitCore (d : Nat) : TFlat rs :=
-    match streams with
-    | [st] =>
-      let useVec := cfg.useVec16 && (st.is64 || cfg.useVec16U32)
-      emitWideCopySingle32B w isTwo useVec outerShift st poison? d
-    | _ =>
+    let multi (_ : Unit) : TFlat rs :=
       if cfg.useVec16 then emitWideCopyStreams w isTwo true outerShift streams d
       else emitWideCopyStreams4 w isTwo outerShift streams d
+    List.casesOn streams (multi ()) fun st r =>
+      List.casesOn r
+        (let useVec := cfg.useVec16 && (st.is64 || cfg.useVec16U32)
+         emitWideCopySingle32B w isTwo useVec outerShift st poison? d)
+        (fun _ _ => multi ())
   .let_ (op2 (.cmp .ule (.bits w) .bool hMask) (.var (ivVarIdx 0 isTwo ivIdx)) (.var nIV))
     (.jnz (.var 0) (wrapWideBodyZext w isTwo emitCore) (mkTailJump w isTwo 1))
 
@@ -582,12 +635,12 @@ outer scalar tail loop), using the precomputed `limit = bound - stride` bound at
   if p.1.1 < p.2.1 || (p.1.1 == p.2.1 && p.1.2 ≤ p.2.2) then p else (p.2, p.1)
 
 /-- Deduplicate unordered interval pairs (`(a, b)` and `(b, a)` represent the same check). -/
-@[expose] def dedupIntervalPairs :
-    List ((Nat × Nat) × (Nat × Nat)) → List ((Nat × Nat) × (Nat × Nat))
-  | [] => []
-  | p :: rest =>
+@[expose] def dedupIntervalPairs (ps : List ((Nat × Nat) × (Nat × Nat))) :
+    List ((Nat × Nat) × (Nat × Nat)) :=
+  List.casesOn ps [] fun p rest =>
     let rest' := dedupIntervalPairs rest
     if rest'.any (fun q => normPairKey q == normPairKey p) then rest' else p :: rest'
+termination_by structural ps
 
 /-- Emit the wide-loop leaf at guard depth `d`: computes `limit = bound - stride` once all alias
 checks have passed (zero live-range pressure across alias checks!), then enters the inner `.group`
@@ -604,10 +657,10 @@ checks have passed (zero live-range pressure across alias checks!), then enters 
 /-- Emit runtime pairwise disjointness checks `(hiA ≤u loB) || (hiB ≤u loA)` over recorded
 `(loLvl, hiLvl)` pairs; invokes `onPass d` if all pass, else jumps to `label 0` (scalar loop). -/
 @[expose] def mkPairChecksTup {rs : List Ty} (w : Nat) (isTwo : Bool)
-    (initArgs : Tup (Arg K) (ivSig w isTwo)) (onPass : Nat → TFlat rs) :
-    List ((Nat × Nat) × (Nat × Nat)) → Nat → TFlat rs
-  | [], d => onPass d
-  | ((loA, hiA), (loB, hiB)) :: rest, d =>
+    (initArgs : Tup (Arg K) (ivSig w isTwo)) (onPass : Nat → TFlat rs)
+    (ps : List ((Nat × Nat) × (Nat × Nat))) (d : Nat) : TFlat rs :=
+  List.casesOn ps (onPass d) fun p rest =>
+    let ((loA, hiA), (loB, hiB)) := p
     let hM : i64.mask = Ty.bool := rfl
     .let_ (op2 (.cmp .ule i64 .bool hM) (.var (d - 1 - hiA)) (.var (d - 1 - loB)))
       (.let_ (op2 (.cmp .ule i64 .bool hM) (.var (d - hiB)) (.var (d - loA)))
@@ -615,6 +668,7 @@ checks have passed (zero live-range pressure across alias checks!), then enters 
           (.jnz (.var 0)
             (mkPairChecksTup w isTwo initArgs onPass rest (d + 3))
             (.jump (ts := ivSig w isTwo) 0 (shiftTupAbove 0 (d + 3) initArgs)))))
+termination_by structural ps
 
 /-- Emit single-stream forward-safe separation check `(sHi ≤u dLo) || (dLo + 32 ≤u sLo)`:
 accepts both completely disjoint buffers and forward-overlapping moves (`dLo + 32 ≤ sLo`),
@@ -652,62 +706,62 @@ verify no 64-bit address wrap (`lo ≤u hi`); passes `(loLvl, hiLvl, d')` to `co
                 (.jnz (.var 0)
                   (cont loLvl hiLvl (d5 + 1))
                   (.jump (ts := ivSig w isTwo) 0 (shiftTupAbove 0 (d5 + 1) initArgs)))))))
-  match addr.off? with
-  | none => withIdx d (.var (d - 1 - initLvl))
-  | some off =>
+  Option.casesOn addr.off? (withIdx d (.var (d - 1 - initLvl))) fun off =>
     .let_ (op2 (.add i64) (.var (d - 1 - initLvl)) (tArgShift d off))
       (withIdx (d + 1) (.var 0))
 
 /-- Look up an already-computed `(loLvl, hiLvl)` interval for `(addr, sh)` in `seen`. -/
-@[expose] def lookupGuardInterval (addr : AddrSpec) (sh : Nat) :
-    List ((AddrSpec × Nat) × (Nat × Nat)) → Option (Nat × Nat)
-  | [] => none
-  | (k, v) :: rest => if k == (addr, sh) then some v else lookupGuardInterval addr sh rest
+@[expose] def lookupGuardInterval (addr : AddrSpec) (sh : Nat)
+    (seen : List ((AddrSpec × Nat) × (Nat × Nat))) : Option (Nat × Nat) :=
+  List.casesOn seen none fun kv rest =>
+    if kv.1 == (addr, sh) then some kv.2 else lookupGuardInterval addr sh rest
+termination_by structural seen
 
 /-- Compute or reuse cached `[lo, hi)` bounds for `(addr, sh)`. -/
 @[expose] def emitGuardIntervalCached {rs : List Ty} (w : Nat) (isTwo : Bool)
     (initArgs : Tup (Arg K) (ivSig w isTwo)) (rem64Lvl init64Lvl0 init64Lvl1 : Nat)
     (addr : AddrSpec) (sh d : Nat) (seen : List ((AddrSpec × Nat) × (Nat × Nat)))
     (cont : Nat → Nat → Nat → List ((AddrSpec × Nat) × (Nat × Nat)) → TFlat rs) : TFlat rs :=
-  match lookupGuardInterval addr sh seen with
-  | some (loLvl, hiLvl) => cont loLvl hiLvl d seen
-  | none =>
-    emitGuardInterval w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 addr sh d
-      fun loLvl hiLvl d' => cont loLvl hiLvl d' (((addr, sh), (loLvl, hiLvl)) :: seen)
+  Option.casesOn (lookupGuardInterval addr sh seen)
+    (emitGuardInterval w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 addr sh d
+      fun loLvl hiLvl d' => cont loLvl hiLvl d' (((addr, sh), (loLvl, hiLvl)) :: seen))
+    fun lh => cont lh.1 lh.2 d seen
 
 /-- Compute cached `[sLo, sHi)` and `[dLo, dHi)` bounds for multi-stream copies, then emit
 deduplicated pairwise disjointness checks over `(src_a, dst_b)` and `(dst_a, dst_b)` (`a < b`). -/
 @[expose] def mkCopyBoundsMulti {rs : List Ty} (w : Nat) (isTwo : Bool)
     (initArgs : Tup (Arg K) (ivSig w isTwo)) (onPass : Nat → TFlat rs)
-    (rem64Lvl init64Lvl0 init64Lvl1 : Nat) :
-    List CopyStream → Nat → List ((AddrSpec × Nat) × (Nat × Nat)) →
-      List (Nat × Nat) → List (Nat × Nat) → TFlat rs
-  | [], d, _, srcIvs, dstIvs =>
-    let sdPairs := srcIvs.flatMap fun s => dstIvs.map (s, ·)
-    let ddPairs := allIdxPairs dstIvs
-    mkPairChecksTup w isTwo initArgs onPass (dedupIntervalPairs (sdPairs ++ ddPairs)) d
-  | st :: rest, d, seen, srcIvs, dstIvs =>
-    emitGuardIntervalCached w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.src st.shift d seen
-      fun sLo sHi d1 seen1 =>
-    emitGuardIntervalCached w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.dst st.shift d1 seen1
-      fun dLo dHi d2 seen2 =>
-        mkCopyBoundsMulti w isTwo initArgs onPass rem64Lvl init64Lvl0 init64Lvl1 rest d2 seen2
-          ((sLo, sHi) :: srcIvs) ((dLo, dHi) :: dstIvs)
+    (rem64Lvl init64Lvl0 init64Lvl1 : Nat)
+    (streams : List CopyStream) (d : Nat) (seen : List ((AddrSpec × Nat) × (Nat × Nat)))
+    (srcIvs dstIvs : List (Nat × Nat)) : TFlat rs :=
+  List.casesOn streams
+    (let sdPairs := srcIvs.flatMap fun s => dstIvs.map (s, ·)
+     let ddPairs := allIdxPairs dstIvs
+     mkPairChecksTup w isTwo initArgs onPass (dedupIntervalPairs (sdPairs ++ ddPairs)) d)
+    fun st rest =>
+      emitGuardIntervalCached w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.src st.shift d seen
+        fun sLo sHi d1 seen1 =>
+      emitGuardIntervalCached w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.dst st.shift d1
+        seen1 fun dLo dHi d2 seen2 =>
+          mkCopyBoundsMulti w isTwo initArgs onPass rem64Lvl init64Lvl0 init64Lvl1 rest d2 seen2
+            ((sLo, sHi) :: srcIvs) ((dLo, dHi) :: dstIvs)
+termination_by structural streams
 
 /-- Compute stream bounds and alias checks: single-stream uses forward-safe separation
 `(sHi ≤u dLo) || (dLo + 32 ≤u sLo)`, multi-stream uses cached + deduplicated pairwise checks. -/
 @[expose] def mkCopyBounds {rs : List Ty} (w : Nat) (isTwo : Bool)
     (initArgs : Tup (Arg K) (ivSig w isTwo)) (onPass : Nat → TFlat rs)
     (rem64Lvl init64Lvl0 init64Lvl1 : Nat) (streams : List CopyStream) (d : Nat) : TFlat rs :=
-  match streams with
-  | [st] =>
-    emitGuardInterval w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.src st.shift d
-      fun sLo sHi d1 =>
-    emitGuardInterval w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.dst st.shift d1
-      fun dLo _dHi d2 =>
-        mkForwardCheckTup w isTwo initArgs onPass sLo sHi dLo d2
-  | _ =>
+  let multi (_ : Unit) : TFlat rs :=
     mkCopyBoundsMulti w isTwo initArgs onPass rem64Lvl init64Lvl0 init64Lvl1 streams d [] [] []
+  List.casesOn streams (multi ()) fun st r =>
+    List.casesOn r
+      (emitGuardInterval w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.src st.shift d
+        fun sLo sHi d1 =>
+       emitGuardInterval w isTwo initArgs rem64Lvl init64Lvl0 init64Lvl1 st.dst st.shift d1
+        fun dLo _dHi d2 =>
+          mkForwardCheckTup w isTwo initArgs onPass sLo sHi dLo d2)
+      (fun _ _ => multi ())
 
 /-- Build the guarded wide copy wrapper (`label 0` in enclosing scope is the scalar tail loop):
 checks `cmpOp initC bound`, `rem ≥ minTrip`, `rem64` / secondary `i32` IV no-wrap, per-stream
@@ -778,176 +832,247 @@ structure FillVec16Spec where
 /-- Match `op` as `add (.bits w) (.var p) (.imm off)` (in either operand order). -/
 @[expose] def matchAddVarImm (w : Nat) {ts : List Ty} (op : Op K ts) :
     Option (Nat × BitVec w) :=
-  let ⟨code, args⟩ := op
-  match code with
-  | .add t =>
-    if h : t = .bits w then
-      let (a, b, ()) := h ▸ args
-      match a, b with
-      | .var p, .imm off => some (p, off)
-      | .imm off, .var p => some (p, off)
-      | _, _ => none
-    else none
-  | _ => none
+  let res := Option (Nat × BitVec w)
+  let d1t : ∀ t, Tup (Arg K) [t] → res := fun _ _ => none
+  let d2t : ∀ t, Tup (Arg K) [t, t] → res := fun _ _ => none
+  let d1n : ∀ n, Tup (Arg K) [.bits n] → res := fun _ _ => none
+  let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → res := fun _ _ => none
+  let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → res := fun _ _ => none
+  let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → res := fun _ _ _ => none
+  let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → res := fun _ _ _ => none
+  let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → res := fun _ _ => none
+  OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → res) op.code
+    d1t
+    (fun t args =>
+      if h : t = .bits w then
+        let (a, b, ()) := h ▸ args
+        Arg.casesOn a
+          (fun p => Arg.casesOn b (fun _ => none) fun off => some (p, off))
+          (fun off => Arg.casesOn b (fun p => some (p, off)) fun _ => none)
+      else none)
+    d2t d2t d1t d2t d2t d2t d1t (fun _ _ _ => none)
+    d2t d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
+    (fun _ _ _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) dExt dExt dExt
+    (fun _ _ => none) dAddc dAddc d2n d2n d2n d2n d2n d2n d2n d2n
+    d2n d2n (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+    (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none)
+    (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t
+    d2t d2t d2t (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ => none) d1t
+    op.args
 
 /-- Match `op` as `add i64 (.var targetIdx) (.imm targetOff)` (in either operand order). -/
 @[expose] def matchAddImm64 (targetIdx : Nat) (targetOff : BitVec 64) {ts : List Ty}
     (op : Op K ts) : Bool :=
-  match matchAddVarImm 64 op with
-  | some (p, off) => p == targetIdx && off == targetOff
-  | none => false
+  Option.casesOn (matchAddVarImm 64 op) false fun po => po.1 == targetIdx && po.2 == targetOff
 
 /-- Match `let i' = add (.bits w) (.var iIdx) (.imm step); jump 0 (.var 0)` (either add order). -/
-@[expose] def matchStepTail (w : Nat) {rs : List Ty} : TFlat rs → Option (Nat × BitVec w)
-  | .let_ op k =>
-    match matchAddVarImm w op, matchJump0As [.bits w] k with
-    | some res, some (.var idx, ()) => if idx == 0 then some res else none
-    | _, _ => none
-  | _ => none
+@[expose] def matchStepTail (w : Nat) {rs : List Ty} (tf : TFlat rs) : Option (Nat × BitVec w) :=
+  let res := Option (Nat × BitVec w)
+  let n1 {α : Type} : α → TFlat rs → res := fun _ _ => none
+  TFlat.casesOn (motive_1 := fun _ => res) tf
+    (fun op k =>
+      Option.casesOn (matchAddVarImm w op) none fun r =>
+        Option.casesOn (matchJump0As [.bits w] k) none fun xs =>
+          Arg.casesOn xs.1 (fun idx => if idx == 0 then some r else none) fun _ => none)
+    n1 n1 (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    (fun _ _ _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none)
+    (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
 
 /-- Match `2 * halfN - 1` (`2 ≤ halfN ≤ 32`) contiguous `i64` constant stores at offsets
 `8, 16, ..., 8 * (2 * halfN - 1)` from `ptrIdx`, followed by `matchStepTail w`. -/
 @[expose] def matchContigI64Stores (w : Nat) (fill64 : BitVec 64) (ptrIdx : Nat) (k : Nat)
     {rs : List Ty} (tf : TFlat rs) : Option (Nat × Nat × BitVec w) :=
-  let checkTail : Option (Nat × Nat × BitVec w) :=
-    if 4 ≤ k && k % 2 == 0 then
-      (matchStepTail w tf).map fun (iIdx, step) => (k / 2, iIdx, step)
-    else none
-  match tf with
-  | .let_ op k1 =>
-    match k1 with
-    | .store (t := t) v a rest =>
-      if ht : t = i64 then
-        match ht ▸ v, a with
-        | .imm c, .var idx =>
-          if idx == 0 && k < 64 &&
-              matchAddImm64 (ptrIdx + (k - 1)) (BitVec.ofNat 64 (8 * k)) op &&
-              c == fill64 then
-            matchContigI64Stores w fill64 ptrIdx (k + 1) rest
-          else none
-        | _, _ => none
-      else none
-    | _ => checkTail
-  | _ => checkTail
+  let checkNone (_ : Unit) : Option (Nat × Nat × BitVec w) :=
+    if 4 ≤ k && k % 2 == 0 then none else none
+  TFlat.casesOn (motive_1 := fun _ => Option (Nat × Nat × BitVec w)) tf
+    (fun op k1 =>
+      let checkTail (_ : Unit) : Option (Nat × Nat × BitVec w) :=
+        if 4 ≤ k && k % 2 == 0 then
+          (matchStepTail w (.let_ op k1)).map fun (iIdx, step) => (k / 2, iIdx, step)
+        else none
+      TFlat.casesOn (motive_1 := fun _ => Option (Nat × Nat × BitVec w)) k1
+        (fun _ _ => checkTail ()) (fun _ _ => checkTail ()) (fun _ _ => checkTail ())
+        (fun _ _ _ => checkTail ())
+        (fun {t} v a rest =>
+          if ht : t = i64 then
+            Arg.casesOn (ht ▸ v) (fun _ => none) fun c =>
+              Arg.casesOn a
+                (fun idx =>
+                  if idx == 0 && k < 64 &&
+                      matchAddImm64 (ptrIdx + (k - 1)) (BitVec.ofNat 64 (8 * k)) op &&
+                      c == fill64 then
+                    matchContigI64Stores w fill64 ptrIdx (k + 1) rest
+                  else none)
+                (fun _ => none)
+          else none)
+        (fun _ _ _ _ _ _ => checkTail ()) (fun _ _ _ _ _ _ => checkTail ())
+        (fun _ _ _ _ _ => checkTail ()) (fun _ _ _ _ _ => checkTail ())
+        (fun _ _ _ => checkTail ()) (fun _ _ => checkTail ())
+        (fun _ => checkTail ()) (fun _ _ _ => checkTail ()) (checkTail ())
+        (fun _ _ => checkTail ()))
+    (fun _ _ => checkNone ()) (fun _ _ => checkNone ()) (fun _ _ _ => checkNone ())
+    (fun _ _ _ => checkNone ()) (fun _ _ _ _ _ _ => checkNone ())
+    (fun _ _ _ _ _ _ => checkNone ()) (fun _ _ _ _ _ => checkNone ())
+    (fun _ _ _ _ _ => checkNone ()) (fun _ _ _ => checkNone ()) (fun _ _ => checkNone ())
+    (fun _ => checkNone ()) (fun _ _ _ => checkNone ()) (checkNone ()) (fun _ _ => checkNone ())
+termination_by structural tf
 
 /-- Match the pure prefix + contiguous `i64` fill store chain inside the loop's true arm. -/
-@[expose] def matchFillVec16Prefix (w hdrDepth preDepth : Nat) {rs : List Ty} :
-    TFlat rs → Option FillVec16Spec
-  | .let_ (ts := ts) op k =>
-    if isTotalPureOp op.code then matchFillVec16Prefix w hdrDepth (preDepth + ts.length) k
-    else none
-  | .store (t := t) v a rest =>
-    if ht : t = i64 then
-      match ht ▸ v, a with
-      | .imm fill64, .var ptrIdx =>
-        if ptrIdx < 1 + hdrDepth + preDepth then
-          match matchContigI64Stores w fill64 ptrIdx 1 rest with
-          | some (halfN, iIdx, step) =>
-            let nTemps := 2 * halfN - 1
-            if nTemps ≤ iIdx && iIdx < nTemps + preDepth + hdrDepth + 1 then
-              some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
-            else none
-          | none => none
-        else none
-      | _, _ => none
-    else none
-  | _ => none
+@[expose] def matchFillVec16Prefix (w hdrDepth preDepth : Nat) {rs : List Ty} (tf : TFlat rs) :
+    Option FillVec16Spec :=
+  TFlat.casesOn (motive_1 := fun _ => Option FillVec16Spec) tf
+    (fun {ts} op k =>
+      if isTotalPureOp op.code then matchFillVec16Prefix w hdrDepth (preDepth + ts.length) k
+      else none)
+    (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun {t} v a rest =>
+      if ht : t = i64 then
+        Arg.casesOn (ht ▸ v) (fun _ => none) fun fill64 =>
+          Arg.casesOn a
+            (fun ptrIdx =>
+              if ptrIdx < 1 + hdrDepth + preDepth then
+                Option.casesOn (matchContigI64Stores w fill64 ptrIdx 1 rest) none fun r =>
+                  let (halfN, iIdx, step) := r
+                  let nTemps := 2 * halfN - 1
+                  if nTemps ≤ iIdx && iIdx < nTemps + preDepth + hdrDepth + 1 then
+                    some { w, hdrDepth, preDepth, ptrIdx, fill64, halfN, iIdx, step }
+                  else none
+              else none)
+            (fun _ => none)
+      else none)
+    (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    (fun _ _ _ _ _ => none) (fun _ _ _ => none) (fun _ _ => none)
+    (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
+termination_by structural tf
 
 mutual
 /-- True iff `tf` contains no `.call`, `.callTable`, `.callInd`, `.stackalloc`, or `.exit` nodes. -/
-@[expose] def noCallsBool {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k => noCallsBool k
-  | .jnz _ t e => noCallsBool t && noCallsBool e
-  | .jump _ _ | .ret _ | .hlt => true
-  | .call .. | .callTable .. | .callInd .. | .stackalloc .. | .exit .. => false
-  | .group bs k => noCallsBoolB bs && noCallsBool k
+@[expose] def noCallsBool {rs : List Ty} (tf : TFlat rs) : Bool :=
+  TFlat.casesOn (motive_1 := fun _ => Bool) tf
+    (fun _ k => noCallsBool k) (fun _ k => noCallsBool k) (fun _ k => noCallsBool k)
+    (fun _ _ k => noCallsBool k) (fun _ _ k => noCallsBool k)
+    (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ _ => false) (fun _ _ _ _ _ => false)
+    (fun _ _ _ _ _ => false) (fun _ t e => noCallsBool t && noCallsBool e)
+    (fun _ _ => true) (fun _ => true) (fun _ _ _ => false) true
+    (fun bs k => noCallsBoolB bs && noCallsBool k)
+termination_by structural tf
 
 /-- Block-list companion of `noCallsBool`. -/
-@[expose] def noCallsBoolB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => noCallsBool b && noCallsBoolB bs
+@[expose] def noCallsBoolB {rs : List Ty} {sig : List (List Ty)} (bs : TBlocks rs sig) : Bool :=
+  TBlocks.casesOn (motive_2 := fun _ _ => Bool) bs true fun b rest =>
+    noCallsBool b && noCallsBoolB rest
+termination_by structural bs
 end
 
 /-- Match a single-IV (`w ∈ {32, 64}`) loop body consisting of pure header ops, a `.jnz` whose
 false arm has `zpJumps 0 e == 0` and `noCallsBool e`, and a `matchFillVec16Prefix` true arm. -/
-@[expose] def matchFillVec16Header (w hdrDepth : Nat) {rs : List Ty} :
-    TFlat rs → Option FillVec16Spec
-  | .let_ (ts := ts) op k =>
-    if isTotalPureOp op.code then matchFillVec16Header w (hdrDepth + ts.length) k
-    else none
-  | .jnz _ t e =>
-    if zpJumps 0 e == 0 && noCallsBool e then matchFillVec16Prefix w hdrDepth 0 t else none
-  | _ => none
+@[expose] def matchFillVec16Header (w hdrDepth : Nat) {rs : List Ty} (tf : TFlat rs) :
+    Option FillVec16Spec :=
+  TFlat.casesOn (motive_1 := fun _ => Option FillVec16Spec) tf
+    (fun {ts} op k =>
+      if isTotalPureOp op.code then matchFillVec16Header w (hdrDepth + ts.length) k
+      else none)
+    (fun _ _ => none) (fun _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ _ => none) (fun _ _ _ _ _ => none)
+    (fun _ _ _ _ _ => none)
+    (fun _ t e =>
+      if zpJumps 0 e == 0 && noCallsBool e then matchFillVec16Prefix w hdrDepth 0 t else none)
+    (fun _ _ => none) (fun _ => none) (fun _ _ _ => none) none (fun _ _ => none)
+termination_by structural tf
 
 /-- Emit remaining `r` `v4i32` stores at offsets `16 * m, 16 * (m + 1), ...` from `ptr0`,
 reading the seeded `v4i32` constant from `vfill0 + m`, then continuing with `tail`. -/
-@[expose] def mkV4i32StoreChainGo {rs : List Ty} (vfill0 ptr0 : Nat) :
-    Nat → Nat → TFlat rs → TFlat rs
-  | _, 0, tail => tail
-  | m, r + 1, tail =>
+@[expose] def mkV4i32StoreChainGo {rs : List Ty} (vfill0 ptr0 m : Nat) (r : Nat)
+    (tail : TFlat rs) : TFlat rs :=
+  Nat.casesOn r tail fun r' =>
     .let_ (op2 (.add i64) (.var (ptr0 + (m - 1))) (.imm (BitVec.ofNat 64 (16 * m))))
       (.store (t := v4i32) (.var (vfill0 + m)) (.var 0)
-        (mkV4i32StoreChainGo vfill0 ptr0 (m + 1) r tail))
+        (mkV4i32StoreChainGo vfill0 ptr0 (m + 1) r' tail))
+termination_by structural r
 
 /-- Emit `halfN` contiguous `v4i32` stores from `vfill0` to `ptr0 + {0, 16, ...}`, then `tail`. -/
-@[expose] def mkV4i32StoreChain {rs : List Ty} (vfill0 ptr0 : Nat) :
-    Nat → TFlat rs → TFlat rs
-  | 0, _ => .hlt
-  | r + 1, tail =>
+@[expose] def mkV4i32StoreChain {rs : List Ty} (vfill0 ptr0 : Nat) (n : Nat)
+    (tail : TFlat rs) : TFlat rs :=
+  Nat.casesOn n .hlt fun r =>
     .store (t := v4i32) (.var vfill0) (.var ptr0) (mkV4i32StoreChainGo vfill0 ptr0 1 r tail)
 
 /-- Rewrite the true-arm prefix of a matched constant-fill loop body, shifting outer variables
 above `cut` by `extraDepth` and replacing the `2 * halfN` `i64` stores with `halfN` `v4i32`
 stores of `vfill` (at index `cut` right before the store chain). -/
-@[expose] def buildFillVec16Prefix (sp : FillVec16Spec) (extraDepth : Nat) {rs : List Ty} :
-    Nat → TFlat rs → TFlat rs
-  | cut, .let_ (ts := ts) op k =>
-    .let_ ⟨op.code, shiftTupAbove cut extraDepth op.args⟩
-      (buildFillVec16Prefix sp extraDepth (cut + ts.length) k)
-  | cut, _ =>
+@[expose] def buildFillVec16Prefix (sp : FillVec16Spec) (extraDepth : Nat) {rs : List Ty}
+    (cut : Nat) (tf : TFlat rs) : TFlat rs :=
+  let fb (_ : Unit) : TFlat rs :=
     let tail : TFlat rs :=
       .let_ (op2 (.add (.bits sp.w)) (.var (sp.iIdx - sp.halfN)) (.imm sp.step))
         (.jump (ts := [.bits sp.w]) 0 (.var 0, ()))
     mkV4i32StoreChain cut sp.ptrIdx sp.halfN tail
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun {ts} op k =>
+      .let_ ⟨op.code, shiftTupAbove cut extraDepth op.args⟩
+        (buildFillVec16Prefix sp extraDepth (cut + ts.length) k))
+    (fun _ _ => fb ()) (fun _ _ => fb ()) (fun _ _ _ => fb ()) (fun _ _ _ => fb ())
+    (fun _ _ _ _ _ _ => fb ()) (fun _ _ _ _ _ _ => fb ()) (fun _ _ _ _ _ => fb ())
+    (fun _ _ _ _ _ => fb ()) (fun _ _ _ => fb ()) (fun _ _ => fb ())
+    (fun _ => fb ()) (fun _ _ _ => fb ()) (fb ()) (fun _ _ => fb ())
+termination_by structural tf
 
 /-- Rewrite a matched constant-fill loop body into its `v4i32`-store counterpart (`vfill` sits
 at index `1` at block entry, i.e., top of enclosing scope after the 16B seed). -/
-@[expose] def buildFillVec16Body (sp : FillVec16Spec) (extraDepth : Nat) {rs : List Ty} :
-    Nat → TFlat rs → TFlat rs
-  | cut, .let_ (ts := ts) op k =>
-    .let_ ⟨op.code, shiftTupAbove cut extraDepth op.args⟩
-      (buildFillVec16Body sp extraDepth (cut + ts.length) k)
-  | cut, .jnz c t e =>
-    .jnz (shiftArgAbove cut extraDepth c)
-      (buildFillVec16Prefix sp extraDepth cut t)
-      (shiftTFlat cut extraDepth e)
-  | _, _ => .hlt
+@[expose] def buildFillVec16Body (sp : FillVec16Spec) (extraDepth : Nat) {rs : List Ty}
+    (cut : Nat) (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun {ts} op k =>
+      .let_ ⟨op.code, shiftTupAbove cut extraDepth op.args⟩
+        (buildFillVec16Body sp extraDepth (cut + ts.length) k))
+    (fun _ _ => .hlt) (fun _ _ => .hlt) (fun _ _ _ => .hlt) (fun _ _ _ => .hlt)
+    (fun _ _ _ _ _ _ => .hlt) (fun _ _ _ _ _ _ => .hlt) (fun _ _ _ _ _ => .hlt)
+    (fun _ _ _ _ _ => .hlt)
+    (fun c t e =>
+      .jnz (shiftArgAbove cut extraDepth c)
+        (buildFillVec16Prefix sp extraDepth cut t)
+        (shiftTFlat cut extraDepth e))
+    (fun _ _ => .hlt) (fun _ => .hlt) (fun _ _ _ => .hlt) .hlt (fun _ _ => .hlt)
+termination_by structural tf
 
 /-- Build the true arm of the 1st-iteration entry seed: runs the pure prefix, writes `fill64` to
 `ptr0` and `ptr0 + 8`, loads `vfill : v4i32` from `ptr0` (SSE2 `movups`), and enters the
 `v4i32` loop `.group`. -/
 @[expose] def buildFillVec16EntryPrefix {rs : List Ty} (sp : FillVec16Spec)
-    (initArg : Arg K (.bits sp.w)) (vecBody : TFlat rs) (extraDepth : Nat) :
-    TFlat rs → TFlat rs
-  | .let_ op k =>
-    .let_ op (buildFillVec16EntryPrefix sp initArg vecBody extraDepth k)
-  | _ =>
+    (initArg : Arg K (.bits sp.w)) (vecBody : TFlat rs) (extraDepth : Nat)
+    (tf : TFlat rs) : TFlat rs :=
+  let fb (_ : Unit) : TFlat rs :=
     .store (t := i64) (.imm sp.fill64) (.var sp.ptrIdx)
       (.let_ (op2 (.add i64) (.var sp.ptrIdx) (.imm 8#64))
         (.store (t := i64) (.imm sp.fill64) (.var 0)
           (.load v4i32 (.var (sp.ptrIdx + 1))
             (.group (sig := [[.bits sp.w]]) (.cons vecBody .nil)
               (.jump (ts := [.bits sp.w]) 0 (tArgShift extraDepth initArg, ()))))))
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k => .let_ op (buildFillVec16EntryPrefix sp initArg vecBody extraDepth k))
+    (fun _ _ => fb ()) (fun _ _ => fb ()) (fun _ _ _ => fb ()) (fun _ _ _ => fb ())
+    (fun _ _ _ _ _ _ => fb ()) (fun _ _ _ _ _ _ => fb ()) (fun _ _ _ _ _ => fb ())
+    (fun _ _ _ _ _ => fb ()) (fun _ _ _ => fb ()) (fun _ _ => fb ())
+    (fun _ => fb ()) (fun _ _ _ => fb ()) (fb ()) (fun _ _ => fb ())
+termination_by structural tf
 
 /-- Build the peeled entry check + 16B `v4i32` seed + `v4i32` loop `.group` for a matched
 constant-fill loop. -/
 @[expose] def buildFillVec16Entry {rs : List Ty} (sp : FillVec16Spec)
-    (initArg : Arg K (.bits sp.w)) (vecBody : TFlat rs) (extraDepth : Nat) :
-    TFlat rs → TFlat rs
-  | .let_ op k => .let_ op (buildFillVec16Entry sp initArg vecBody extraDepth k)
-  | .jnz c t e =>
-    .jnz c (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t) (unshiftLabelsTFlat 0 e)
-  | _ => .hlt
+    (initArg : Arg K (.bits sp.w)) (vecBody : TFlat rs) (extraDepth : Nat)
+    (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k => .let_ op (buildFillVec16Entry sp initArg vecBody extraDepth k))
+    (fun _ _ => .hlt) (fun _ _ => .hlt) (fun _ _ _ => .hlt) (fun _ _ _ => .hlt)
+    (fun _ _ _ _ _ _ => .hlt) (fun _ _ _ _ _ _ => .hlt) (fun _ _ _ _ _ => .hlt)
+    (fun _ _ _ _ _ => .hlt)
+    (fun c t e =>
+      .jnz c (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t) (unshiftLabelsTFlat 0 e))
+    (fun _ _ => .hlt) (fun _ => .hlt) (fun _ _ _ => .hlt) .hlt (fun _ _ => .hlt)
+termination_by structural tf
 
 /-- Upgrade a single-IV loop performing `2 * halfN` (`4 ≤ 2 * halfN ≤ 64`) contiguous `i64`
 constant-fill stores into `halfN` `v4i32` (`movups`) stores seeded from the first 16 written
@@ -956,30 +1081,29 @@ bytes, gated on `cfg.useVec16 = true`. -/
     (body k : TFlat rs) : Option (TFlat rs) :=
   if !cfg.useVec16 then none
   else
-    match matchIvShape ts0 with
-    | some (is32, false) =>
-      let w := ivW is32
-      match matchJump0As [.bits w] k, matchFillVec16Header w 0 body with
-      | some (initArg, ()), some sp =>
-        if hsp : sp.w = w then
-          let sp' : FillVec16Spec :=
-            { w := w, hdrDepth := sp.hdrDepth, preDepth := sp.preDepth, ptrIdx := sp.ptrIdx,
-              fill64 := sp.fill64, halfN := sp.halfN, iIdx := sp.iIdx, step := hsp ▸ sp.step }
-          let extraDepth := 1 + sp'.hdrDepth + sp'.preDepth + 2
-          let vecBody := buildFillVec16Body sp' extraDepth 1 body
-          some (letBindTup (ts := [.bits w]) (initArg, ()) 0
-            (buildFillVec16Entry sp' initArg vecBody extraDepth body))
-        else none
-      | _, _ => none
-    | _ => none
+    Option.casesOn (matchIvShape ts0) none fun sh =>
+      Bool.casesOn sh.2
+        (let w := ivW sh.1
+         Option.casesOn (matchJump0As [.bits w] k) none fun initTup =>
+           Option.casesOn (matchFillVec16Header w 0 body) none fun sp =>
+             if hsp : sp.w = w then
+               let sp' : FillVec16Spec :=
+                 { w := w, hdrDepth := sp.hdrDepth, preDepth := sp.preDepth, ptrIdx := sp.ptrIdx,
+                   fill64 := sp.fill64, halfN := sp.halfN, iIdx := sp.iIdx, step := hsp ▸ sp.step }
+               let extraDepth := 1 + sp'.hdrDepth + sp'.preDepth + 2
+               let vecBody := buildFillVec16Body sp' extraDepth 1 body
+               some (letBindTup (ts := [.bits w]) (initTup.1, ()) 0
+                 (buildFillVec16Entry sp' initTup.1 vecBody extraDepth body))
+             else none)
+        none
 
 /-! ## 5B. Constant-Trip Statically-Disjoint Same-Base Copy Unrolling -/
 
+set_option genCtorIdx true in
 /-- Canonical origin key for a 64-bit base pointer relative to enclosing bindings. -/
 inductive BaseKey where
   | local (lvl : Nat)
   | param (idx : Nat)
-  deriving Repr
 
 @[expose] section
 deriving instance DecidableEq for BaseKey
@@ -989,50 +1113,69 @@ end
 abbrev BaseOffEnv := Array (Option (BaseKey × BitVec 64))
 
 /-- Resolve an `i64` argument to `(baseKey, constOff)` relative to `benv`. -/
-@[expose] def resolveBaseOff (benv : BaseOffEnv) : Arg K i64 → Option (BaseKey × BitVec 64)
-  | .imm _ => none
-  | .var idx =>
-    let d := benv.size
-    if idx < d then
-      let lvl := d - 1 - idx
-      match benv[lvl]! with
-      | some r => some r
-      | none => some (.local lvl, 0#64)
-    else some (.param (idx - d), 0#64)
+@[expose] def resolveBaseOff (benv : BaseOffEnv) (a : Arg K i64) : Option (BaseKey × BitVec 64) :=
+  Arg.casesOn a
+    (fun idx =>
+      let d := benv.size
+      if idx < d then
+        let lvl := d - 1 - idx
+        Option.casesOn (benv[lvl]!) (some (.local lvl, 0#64)) some
+      else some (.param (idx - d), 0#64))
+    (fun _ => none)
 
 /-- Abstractly evaluate a single-result `i64` op to a `BaseOffEnv` entry. -/
 @[expose] def evalBaseOffOp1 (benv : BaseOffEnv) {ts : List Ty} (op : Op K ts) :
     Option (BaseKey × BitVec 64) :=
-  let ⟨code, args⟩ := op
-  match code with
-  | .copy t =>
-    if ht : t = i64 then resolveBaseOff benv (ht ▸ args.1) else none
-  | .add t =>
-    if ht : t = i64 then
-      match ht ▸ args.1, ht ▸ args.2.1 with
-      | a', .imm c => (resolveBaseOff benv a').map fun (k, off) => (k, off + c)
-      | .imm c, b' => (resolveBaseOff benv b').map fun (k, off) => (k, off + c)
-      | _, _ => none
-    else none
-  | .sub t =>
-    if ht : t = i64 then
-      match ht ▸ args.1, ht ▸ args.2.1 with
-      | a', .imm c => (resolveBaseOff benv a').map fun (k, off) => (k, off - c)
-      | _, _ => none
-    else none
-  | _ => none
+  let res := Option (BaseKey × BitVec 64)
+  let d1t : ∀ t, Tup (Arg K) [t] → res := fun _ _ => none
+  let d2t : ∀ t, Tup (Arg K) [t, t] → res := fun _ _ => none
+  let d1n : ∀ n, Tup (Arg K) [.bits n] → res := fun _ _ => none
+  let d2n : ∀ n, Tup (Arg K) [.bits n, .bits n] → res := fun _ _ => none
+  let d3n : ∀ n, Tup (Arg K) [.bits n, .bits n, .bits n] → res := fun _ _ => none
+  let d2ti : ∀ t, BitVec 8 → Tup (Arg K) [t, t] → res := fun _ _ _ => none
+  let dExt : ∀ m (_ : Nat), Tup (Arg K) [.bits m] → res := fun _ _ _ => none
+  let dAddc : ∀ n, Tup (Arg K) [.bits n, .bits n, .bool] → res := fun _ _ => none
+  OpCode.casesOn (motive := fun s _ _ => Tup (Arg K) s → res) op.code
+    (fun t args => if ht : t = i64 then resolveBaseOff benv (ht ▸ args.1) else none)
+    (fun t args =>
+      if ht : t = i64 then
+        let a' : Arg K i64 := ht ▸ args.1
+        let b' : Arg K i64 := ht ▸ args.2.1
+        Arg.casesOn b'
+          (fun _ => Arg.casesOn a' (fun _ => none) fun c =>
+            (resolveBaseOff benv b').map fun (k, off) => (k, off + c))
+          (fun c => (resolveBaseOff benv a').map fun (k, off) => (k, off + c))
+      else none)
+    (fun t args =>
+      if ht : t = i64 then
+        let a' : Arg K i64 := ht ▸ args.1
+        let b' : Arg K i64 := ht ▸ args.2.1
+        Arg.casesOn b' (fun _ => none) fun c =>
+          (resolveBaseOff benv a').map fun (k, off) => (k, off - c)
+      else none)
+    d2t d1t d2t d2t d2t d1t (fun _ _ _ => none)
+    d2t d2t d2t d2t d2t d3n d3n d1t d1n d1n d1n d1n d1n
+    (fun _ _ _ _ _ => none) (fun _ _ => none) (fun _ _ _ _ => none) dExt dExt dExt
+    (fun _ _ => none) dAddc dAddc d2n d2n d2n d2n d2n d2n d2n d2n
+    d2n d2n (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ _ => none)
+    (fun _ _ _ => none) d2t d2ti d2ti (fun _ => none)
+    (fun _ => none) (fun _ => none) (fun _ _ _ => none) (fun _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ => none) d2ti (fun _ _ _ => none) d2t
+    d2t d2t d2t (fun _ _ => none) d1t d1t d1t (fun _ _ _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none) (fun _ _ _ => none)
+    (fun _ _ _ => none) (fun _ _ => none) d1t
+    op.args
 
 /-- Abstractly evaluate `op` to a list of `BaseOffEnv` entries matching `ts.length`. -/
 @[expose] def evalBaseOffOp (benv : BaseOffEnv) {ts : List Ty} (op : Op K ts) :
     List (Option (BaseKey × BitVec 64)) :=
-  match ts with
-  | [t] => if t == i64 then [evalBaseOffOp1 benv op] else [none]
-  | _ => ts.map fun _ => none
+  let fb (_ : Unit) : List (Option (BaseKey × BitVec 64)) := ts.map fun _ => none
+  List.casesOn ts (fb ()) fun t rest =>
+    List.casesOn rest (if t == i64 then [evalBaseOffOp1 benv op] else [none]) fun _ _ => fb ()
 
 /-- Resolve a `BaseKey` back into an `Arg K i64` at outer local depth `d`. -/
-@[expose] def baseKeyToArg (d : Nat) : BaseKey → Arg K i64
-  | .local lvl => .var (d - 1 - lvl)
-  | .param idx => .var (d + idx)
+@[expose] def baseKeyToArg (d : Nat) (k : BaseKey) : Arg K i64 :=
+  BaseKey.casesOn k (fun lvl => .var (d - 1 - lvl)) fun idx => .var (d + idx)
 
 /-- Compute `ptrLvl + byteOff`, emitting `sub base (-off0)` at `byteOff == 0` when
 `norm0? = some (baseLvl, off0)` with `off0 ≠ 0` so `Gvn` keeps store/load `0` on the same
@@ -1041,10 +1184,8 @@ canonical base as `1..n-1` for 16B-aligned `ldp`/`stp` pairing on Arm64. -/
     (cont : Arg K i64 → Nat → TFlat rs)
     (norm0? : Option (Nat × BitVec 64) := none) : TFlat rs :=
   if byteOff == 0 then
-    match norm0? with
-    | some (baseLvl, off0) =>
-      .let_ (op2 (.sub i64) (.var (d - 1 - baseLvl)) (.imm (-off0))) (cont (.var 0) (d + 1))
-    | none => cont (.var (d - 1 - ptrLvl)) d
+    Option.casesOn norm0? (cont (.var (d - 1 - ptrLvl)) d) fun bo =>
+      .let_ (op2 (.sub i64) (.var (d - 1 - bo.1)) (.imm (-bo.2))) (cont (.var 0) (d + 1))
   else
     .let_ (op2 (.add i64) (.var (d - 1 - ptrLvl)) (.imm (BitVec.ofNat 64 byteOff)))
       (cont (.var 0) (d + 1))
@@ -1183,12 +1324,10 @@ canonical base as stores `1..n-1` for 16B-aligned `stp` pairing on Arm64. -/
           resolveBaseOff benv st.base with
     | some iv, some bv, some (key, off) =>
       if iv == 0#w && off != 0#64 then
-        match ZeroPeel.constTripCount? w isLt iv bv with
-        | some trip =>
+        Option.casesOn (ZeroPeel.constTripCount? w isLt iv bv) none fun trip =>
           if 1 ≤ trip && trip * (1 <<< st.shift) ≤ 128 then
             some (mkNormSmallFill w iv trip st (baseKeyToArg benv.size key) off fls)
           else none
-        | none => none
       else none
     | _, _, _ => none
 
@@ -1196,20 +1335,24 @@ canonical base as stores `1..n-1` for 16B-aligned `stp` pairing on Arm64. -/
 `ZeroPeel`. -/
 @[expose] def tryNormSmallFillSingle (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv)
     {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) : Option (TFlat rs) :=
-  match matchIvShape ts0 with
-  | some (true, false) =>
-    match matchJump0As [i32] k, ZeroPeel.matchMultiFillBody true #[] body with
-    | some (initArg, ()), some (.b32 isLt bnd, [st]) =>
-      tryNormSmallFillOne cenv benv 32 isLt initArg bnd st body
-    | _, _ => none
-  | some (false, false) =>
-    match matchJump0As [i64] k, ZeroPeel.matchFillBody #[] body with
-    | some (initArg, ()), some spec =>
-      let st : ZeroPeel.StoreSpec :=
-        { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
-      tryNormSmallFillOne cenv benv 64 spec.isLt initArg spec.bound st body
-    | _, _ => none
-  | _ => none
+  Option.casesOn (matchIvShape ts0) none fun sh =>
+    Bool.casesOn sh.2
+      (Bool.casesOn sh.1
+        (Option.casesOn (matchJump0As [i64] k) none fun initTup =>
+          Option.casesOn (ZeroPeel.matchFillBody #[] body) none fun spec =>
+            let st : ZeroPeel.StoreSpec :=
+              { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
+            tryNormSmallFillOne cenv benv 64 spec.isLt initTup.1 spec.bound st body)
+        (Option.casesOn (matchJump0As [i32] k) none fun initTup =>
+          Option.casesOn (ZeroPeel.matchMultiFillBody true #[] body) none fun r =>
+            ZeroPeel.FillBound.casesOn r.1
+              (fun isLt bnd =>
+                List.casesOn r.2 none fun st rest =>
+                  List.casesOn rest
+                    (tryNormSmallFillOne cenv benv 32 isLt initTup.1 bnd st body)
+                    fun _ _ => none)
+              (fun _ _ => none)))
+      none
 
 /-- Resolve optional `AddrSpec.off?` to a compile-time `BitVec 64` constant (`0` when `none`). -/
 @[expose] def resolveOptConst64 (cenv : ZeroPeel.ConstEnv) : Option (Arg K i64) → Option (BitVec 64)
@@ -1229,8 +1372,7 @@ canonical base as stores `1..n-1` for 16B-aligned `stp` pairing on Arm64. -/
           resolveOptConst64 cenv st.src.off?, resolveOptConst64 cenv st.dst.off? with
     | some iv, some bv, some (k1, c1), some (k2, c2), some o1, some o2 =>
       if k1 == k2 then
-        match ZeroPeel.constTripCount? w isLt iv bv with
-        | some trip =>
+        Option.casesOn (ZeroPeel.constTripCount? w isLt iv bv) none fun trip =>
           let bytes := trip * (1 <<< st.shift)
           let srcOff := c1 + ((iv.setWidth 64 + o1) <<< st.shift)
           let dstOff := c2 + ((iv.setWidth 64 + o2) <<< st.shift)
@@ -1239,7 +1381,6 @@ canonical base as stores `1..n-1` for 16B-aligned `stp` pairing on Arm64. -/
             some (mkSmallDisjointCopy w iv trip st o1 o2
               (baseKeyToArg benv.size k1) srcOff dstOff fls)
           else none
-        | none => none
       else none
     | _, _, _, _, _, _ => none
 
@@ -1250,84 +1391,90 @@ unrolling) on a single-block group `(body, k)`. -/
 @[expose] def widenCopySingle (cfg : CopyWidenConfig) {rs : List Ty} (ts0 : List Ty)
     (body k : TFlat rs) (cenv : ZeroPeel.ConstEnv := #[]) (benv : BaseOffEnv := #[]) :
     Option (TFlat rs) :=
-  match matchIvShape ts0 with
-  | none => none
-  | some (is32, isTwo) =>
+  Option.casesOn (matchIvShape ts0) none fun sh =>
+    let (is32, isTwo) := sh
     let w := ivW is32
-    match matchJump0As (ivSig w isTwo) k, matchCopyBody is32 isTwo #[] body with
-    | some initArgs, some (bnd, streams, poison?) =>
-      let small? :=
-        if !isTwo then
-          match streams, poison? with
-          | [st], none =>
-            trySmallDisjointCopy cenv benv w bnd.isLt (getIVArg w isTwo initArgs 0) bnd.bnd st body
-          | _, _ => none
-        else none
-      match small? with
-      | some g => some g
-      | none =>
-        if 1 ≤ streams.length && streams.length ≤ 4 then
-          some (.group (sig := [ivSig w isTwo]) (.cons body .nil)
-            (mkCopyWideWrapper cfg w isTwo bnd.isLt bnd.ivIdx initArgs bnd.bnd streams poison?))
-        else none
-    | _, _ => none
+    Option.casesOn (matchJump0As (ivSig w isTwo) k) none fun initArgs =>
+      Option.casesOn (matchCopyBody is32 isTwo #[] body) none fun r =>
+        let (bnd, streams, poison?) := r
+        let small? :=
+          if !isTwo then
+            List.casesOn streams none fun st rest =>
+              List.casesOn rest
+                (Option.casesOn poison?
+                  (trySmallDisjointCopy cenv benv w bnd.isLt (getIVArg w isTwo initArgs 0)
+                    bnd.bnd st body)
+                  fun _ => none)
+                fun _ _ => none
+          else none
+        Option.casesOn small?
+          (if 1 ≤ streams.length && streams.length ≤ 4 then
+            some (.group (sig := [ivSig w isTwo]) (.cons body .nil)
+              (mkCopyWideWrapper cfg w isTwo bnd.isLt bnd.ivIdx initArgs bnd.bnd streams poison?))
+          else none)
+          some
 
 mutual
 /-- Constant- and base-offset-tracking bottom-up worker for `copyWidenTF`. -/
 @[expose] def copyWidenTFAux (cfg : CopyWidenConfig) (cenv : ZeroPeel.ConstEnv)
-    (benv : BaseOffEnv) {rs : List Ty} : TFlat rs → TFlat rs
-  | .let_ op k =>
-    .let_ op (copyWidenTFAux cfg (cenv ++ (ZeroPeel.evalConstOp cenv op).toArray)
-      (benv ++ (evalBaseOffOp benv op).toArray) k)
-  | .roAddr sym k => .roAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
-  | .fnAddr sym k => .fnAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
-  | .load t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
-  | .store v a k => .store v a (copyWidenTFAux cfg cenv benv k)
-  | .call f bs (hint := h) args k =>
-    .call f bs (hint := h) args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
-      (benv ++ (bs.map fun _ => none).toArray) k)
-  | .callTable tbl bs idx args k =>
-    .callTable tbl bs idx args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
-      (benv ++ (bs.map fun _ => none).toArray) k)
-  | .callInd fn bs args k =>
-    .callInd fn bs args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
-      (benv ++ (bs.map fun _ => none).toArray) k)
-  | .stackalloc size align ts body k =>
-    .stackalloc size align ts (copyWidenTFAux cfg (cenv.push none) (benv.push none) body)
-      (copyWidenTFAux cfg (cenv ++ (ts.map fun _ => none).toArray)
-        (benv ++ (ts.map fun _ => none).toArray) k)
-  | .jnz c t e => .jnz c (copyWidenTFAux cfg cenv benv t) (copyWidenTFAux cfg cenv benv e)
-  | .jump j args => .jump j args
-  | .ret vs => .ret vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group (sig := sig) bs k =>
-    let bs' := copyWidenBsAux cfg cenv benv bs
-    let k' := copyWidenTFAux cfg cenv benv k
-    match sig, bs' with
-    | [ts0], .cons body .nil =>
-      match widenCopySingle cfg ts0 body k' cenv benv with
-      | some g => g
-      | none =>
-        match widenFillVec16Single cfg ts0 body k' with
-        | some g => g
-        | none =>
-          match tryNormSmallFillSingle cenv benv ts0 body k' with
-          | some g => g
-          | none =>
-            match ZeroPeel.trySmallConstFillSingle 8 cenv ts0 body k' with
-            | some g => g
-            | none => .group (sig := [ts0]) (.cons body .nil) k'
-    | _, _ => .group bs' k'
+    (benv : BaseOffEnv) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  TFlat.casesOn (motive_1 := fun _ => TFlat rs) tf
+    (fun op k =>
+      .let_ op (copyWidenTFAux cfg (cenv ++ (ZeroPeel.evalConstOp cenv op).toArray)
+        (benv ++ (evalBaseOffOp benv op).toArray) k))
+    (fun sym k => .roAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k))
+    (fun sym k => .fnAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k))
+    (fun t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k))
+    (fun v a k => .store v a (copyWidenTFAux cfg cenv benv k))
+    (fun f _ bs args k h =>
+      .call f bs (hint := h) args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+        (benv ++ (bs.map fun _ => none).toArray) k))
+    (fun tbl _ bs idx args k =>
+      .callTable tbl bs idx args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+        (benv ++ (bs.map fun _ => none).toArray) k))
+    (fun fn _ bs args k =>
+      .callInd fn bs args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+        (benv ++ (bs.map fun _ => none).toArray) k))
+    (fun size align ts body k =>
+      .stackalloc size align ts (copyWidenTFAux cfg (cenv.push none) (benv.push none) body)
+        (copyWidenTFAux cfg (cenv ++ (ts.map fun _ => none).toArray)
+          (benv ++ (ts.map fun _ => none).toArray) k))
+    (fun c t e => .jnz c (copyWidenTFAux cfg cenv benv t) (copyWidenTFAux cfg cenv benv e))
+    (fun j args => .jump j args) (fun vs => .ret vs) (fun f _ args => .exit f args) .hlt
+    (fun {sig} bs k =>
+      let bs' := copyWidenBsAux cfg cenv benv bs
+      let k' := copyWidenTFAux cfg cenv benv k
+      List.casesOn (motive := fun s => TBlocks rs s → TFlat rs) sig
+        (fun bs' => .group bs' k')
+        (fun ts0 rest =>
+          List.casesOn (motive := fun r => TBlocks rs (ts0 :: r) → TFlat rs) rest
+            (fun bs' =>
+              TBlocks.casesOn (motive_2 := fun _ _ => TFlat rs) bs' (.group bs' k')
+                fun {ts1} {_} body _ =>
+                  match widenCopySingle cfg ts1 body k' cenv benv with
+                  | some g => g
+                  | none =>
+                    match widenFillVec16Single cfg ts1 body k' with
+                    | some g => g
+                    | none =>
+                      match tryNormSmallFillSingle cenv benv ts1 body k' with
+                      | some g => g
+                      | none =>
+                        match ZeroPeel.trySmallConstFillSingle 8 cenv ts1 body k' with
+                        | some g => g
+                        | none => .group (sig := [ts1]) (.cons body .nil) k')
+            (fun _ _ bs' => .group bs' k'))
+        bs')
+termination_by structural tf
 
 /-- Block-list companion of `copyWidenTFAux`. -/
 @[expose] def copyWidenBsAux (cfg : CopyWidenConfig) (cenv : ZeroPeel.ConstEnv)
-    (benv : BaseOffEnv) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
-  | _, .nil => .nil
-  | _, .cons (ts := ts) b bs =>
+    (benv : BaseOffEnv) {rs : List Ty} {sig : List (List Ty)}
+    (bs : TBlocks rs sig) : TBlocks rs sig :=
+  TBlocks.casesOn (motive_2 := fun s _ => TBlocks rs s) bs .nil fun {ts} {_} b rest =>
     .cons (copyWidenTFAux cfg (cenv ++ (ts.map fun _ => none).toArray)
-      (benv ++ (ts.map fun _ => none).toArray) b) (copyWidenBsAux cfg cenv benv bs)
+      (benv ++ (ts.map fun _ => none).toArray) b) (copyWidenBsAux cfg cenv benv rest)
+termination_by structural bs
 end
 
 /-- Bottom-up multi-IV counted copy-loop widening & `v4i32` fill-loop vectorization on `TFlat`. -/

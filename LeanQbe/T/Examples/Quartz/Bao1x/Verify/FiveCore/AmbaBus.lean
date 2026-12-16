@@ -544,7 +544,7 @@ def isWriteToImemPort (cid : CoreId) (entry : Nat × BusOp) : Bool :=
 def isWriteToFifoId (fid : FifoId) (entry : Nat × BusOp) : Bool :=
   match entry.2 with
   | .write bw =>
-    match decodeBioWriteAddr bw.addr bw.data with
+    match decodeBioWriteAddr (bw.addr &&& ~~~3#32) bw.data with
     | some (.pushFifo f _) => f == fid
     | _ => false
   | .fifoPop _ => false

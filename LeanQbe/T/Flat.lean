@@ -20,6 +20,11 @@ typed operations and de Bruijn *indices* (`Nat`, `0` = most recently bound varia
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 @[expose] public section
 
@@ -31,6 +36,9 @@ abbrev K : Ty → Type := fun _ => Nat
 /-- Type-erased label level representation used during reification. -/
 abbrev KL : List Ty → Type := fun _ => Nat
 
+set_option genSizeOf true in
+set_option genSizeOfSpec true in
+set_option genCtorIdx true in
 mutual
 /-- Typed first-order mirror of `Expr` with de Bruijn indices (`0` = newest binder). -/
 inductive TFlat (rs : List Ty) : Type
@@ -74,9 +82,10 @@ def pushTypes {α : Type} : List α → List α → List α
 
 /-- Convert a de Bruijn level in `Expr K KL` (`0` = oldest) into a de Bruijn index (`0` = newest),
 mapping out-of-scope levels `≥ nv` to `nv`. -/
-def idxArg (nv : Nat) {t : Ty} : Arg K t → Arg K t
-  | .var lvl => .var (if lvl < nv then nv - 1 - lvl else nv)
-  | .imm c => .imm c
+def idxArg (nv : Nat) {t : Ty} (a : Arg K t) : Arg K t :=
+  Arg.casesOn a
+    (fun lvl => .var (if lvl < nv then nv - 1 - lvl else nv))
+    (fun c => .imm c)
 
 /-- Convert a tuple of operand levels to de Bruijn indices. -/
 def idxArgs (nv : Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
@@ -131,43 +140,63 @@ def listGet? {α : Type} : List α → Nat → Option α
   | _ :: as, n + 1 => listGet? as n
 
 /-- Fast structural decidable equality on `Ty` (avoids derived `DecidableEq` matcher overhead). -/
-def tyDecEq : (a b : Ty) → Decidable (a = b)
-  | .bool, .bool => isTrue rfl
-  | .bits m, .bits n =>
-    if h : m = n then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
-  | .float f, .float g =>
-    if h : f = g then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
-  | .pair a1 b1, .pair a2 b2 =>
-    match tyDecEq a1 a2, tyDecEq b1 b2 with
-    | isTrue h1, isTrue h2 => isTrue (h1 ▸ h2 ▸ rfl)
-    | isFalse h, _ => isFalse (fun e => by cases e; exact h rfl)
-    | _, isFalse h => isFalse (fun e => by cases e; exact h rfl)
-  | .bool, .bits _ | .bool, .float _ | .bool, .pair _ _
-  | .bits _, .bool | .bits _, .float _ | .bits _, .pair _ _
-  | .float _, .bool | .float _, .bits _ | .float _, .pair _ _
-  | .pair _ _, .bool | .pair _ _, .bits _ | .pair _ _, .float _ =>
-    isFalse (fun e => by cases e)
+def tyDecEq (a b : Ty) : Decidable (a = b) :=
+  Ty.casesOn (motive := fun a => Decidable (a = b)) a
+    (Ty.casesOn (motive := fun b => Decidable (Ty.bool = b)) b
+      (isTrue rfl)
+      (fun _ => isFalse fun e => nomatch e)
+      (fun _ => isFalse fun e => nomatch e)
+      (fun _ _ => isFalse fun e => nomatch e))
+    (fun m => Ty.casesOn (motive := fun b => Decidable (Ty.bits m = b)) b
+      (isFalse fun e => nomatch e)
+      (fun n => if h : m = n then isTrue (h ▸ rfl) else isFalse fun e => h (Ty.bits.inj e))
+      (fun _ => isFalse fun e => nomatch e)
+      (fun _ _ => isFalse fun e => nomatch e))
+    (fun f => Ty.casesOn (motive := fun b => Decidable (Ty.float f = b)) b
+      (isFalse fun e => nomatch e)
+      (fun _ => isFalse fun e => nomatch e)
+      (fun g => if h : f = g then isTrue (h ▸ rfl) else isFalse fun e => h (Ty.float.inj e))
+      (fun _ _ => isFalse fun e => nomatch e))
+    (fun a1 b1 => Ty.casesOn (motive := fun b => Decidable (Ty.pair a1 b1 = b)) b
+      (isFalse fun e => nomatch e)
+      (fun _ => isFalse fun e => nomatch e)
+      (fun _ => isFalse fun e => nomatch e)
+      (fun a2 b2 =>
+        match tyDecEq a1 a2, tyDecEq b1 b2 with
+        | isTrue h1, isTrue h2 => isTrue (h1 ▸ h2 ▸ rfl)
+        | isFalse h, _ => isFalse fun e => h (Ty.pair.inj e).1
+        | _, isFalse h => isFalse fun e => h (Ty.pair.inj e).2))
+termination_by structural a
 
 /-- Structural decidable equality on `List Ty`. -/
-def listTyDecEq : (a b : List Ty) → Decidable (a = b)
-  | [], [] => isTrue rfl
-  | a :: as, b :: bs =>
-    match tyDecEq a b, listTyDecEq as bs with
-    | isTrue h1, isTrue h2 => isTrue (h1 ▸ h2 ▸ rfl)
-    | isFalse h, _ => isFalse (fun e => by cases e; exact h rfl)
-    | _, isFalse h => isFalse (fun e => by cases e; exact h rfl)
-  | [], _ :: _ | _ :: _, [] => isFalse (fun e => by cases e)
+def listTyDecEq (a b : List Ty) : Decidable (a = b) :=
+  List.casesOn (motive := fun a => Decidable (a = b)) a
+    (List.casesOn (motive := fun b => Decidable ([] = b)) b
+      (isTrue rfl) (fun _ _ => isFalse fun e => nomatch e))
+    (fun x xs => List.casesOn (motive := fun b => Decidable (x :: xs = b)) b
+      (isFalse fun e => nomatch e)
+      (fun y ys =>
+        match tyDecEq x y, listTyDecEq xs ys with
+        | isTrue h1, isTrue h2 => isTrue (h1 ▸ h2 ▸ rfl)
+        | isFalse h, _ => isFalse fun e => h (List.cons.inj e).1
+        | _, isFalse h => isFalse fun e => h (List.cons.inj e).2))
+termination_by structural a
 
 /-- Cast a value `f a` to `f b` if `a = b`. -/
-def castTy {f : Ty → Type} : (a b : Ty) → f a → Option (f b)
-  | .bool, .bool, v => some v
-  | .bits m, .bits n, v => if h : m = n then some (h ▸ v) else none
-  | .float f, .float g, v => if h : f = g then some (h ▸ v) else none
-  | .pair a1 b1, .pair a2 b2, v =>
-    match tyDecEq a1 a2, tyDecEq b1 b2 with
-    | isTrue h1, isTrue h2 => some (h1 ▸ h2 ▸ v)
-    | _, _ => none
-  | _, _, _ => none
+def castTy {f : Ty → Type} (a b : Ty) (v : f a) : Option (f b) :=
+  Ty.casesOn (motive := fun a => f a → Option (f b)) a
+    (fun v => Ty.casesOn (motive := fun b => Option (f b)) b
+      (some v) (fun _ => none) (fun _ => none) (fun _ _ => none))
+    (fun m v => Ty.casesOn (motive := fun b => Option (f b)) b
+      none (fun n => if h : m = n then some (h ▸ v) else none) (fun _ => none) (fun _ _ => none))
+    (fun fm v => Ty.casesOn (motive := fun b => Option (f b)) b
+      none (fun _ => none) (fun g => if h : fm = g then some (h ▸ v) else none) (fun _ _ => none))
+    (fun a1 b1 v => Ty.casesOn (motive := fun b => Option (f b)) b
+      none (fun _ => none) (fun _ => none)
+      (fun a2 b2 =>
+        match tyDecEq a1 a2, tyDecEq b1 b2 with
+        | isTrue h1, isTrue h2 => some (h1 ▸ h2 ▸ v)
+        | _, _ => none)) v
 
 /-- Cast a label `f a` to `f b` if `a = b`. -/
 def castListTy {f : List Ty → Type} (a b : List Ty) (v : f a) : Option (f b) :=
@@ -188,10 +217,13 @@ def lookupL {L : List Ty → Type} (ls : List ((ts : List Ty) × L ts)) (ts : Li
   | some ⟨ts', l⟩ => castListTy ts' ts l
   | none => none
 
-def denoteArg {V : Ty → Type} (vs : List ((t : Ty) × V t)) {t : Ty} : Arg K t → Option (Arg V t)
-  | .var i => match lookupV vs t i with | some v => some (.var v) | none => none
-  | .imm c => some (.imm c)
+def denoteArg {V : Ty → Type} (vs : List ((t : Ty) × V t)) {t : Ty} (a : Arg K t) :
+    Option (Arg V t) :=
+  Arg.casesOn a
+    (fun i => match lookupV vs t i with | some v => some (.var v) | none => none)
+    (fun c => some (.imm c))
 
+set_option backward.match.sparseCases true in
 def denoteArgs {V : Ty → Type} (vs : List ((t : Ty) × V t)) :
     {ts : List Ty} → Tup (Arg K) ts → Option (Tup (Arg V) ts)
   | [], () => some ()
@@ -200,10 +232,11 @@ def denoteArgs {V : Ty → Type} (vs : List ((t : Ty) × V t)) :
     | some a', some as' => some (a', as')
     | _, _ => none
 
+set_option backward.match.sparseCases true in
 mutual
 /-- Denote `TFlat rs` into `Expr V L rs`; out-of-bounds or type-mismatched indices become `.hlt`. -/
 def denote (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
-    TFlat rs → List ((t : Ty) × V t) → List ((ts : List Ty) × L ts) → Expr V L rs
+    (@& TFlat rs) → List ((t : Ty) × V t) → List ((ts : List Ty) × L ts) → Expr V L rs
   | .let_ op k, vs, ls =>
     match denoteArgs vs op.args with
     | some args' => .let_ ⟨op.code, args'⟩ fun xs => denote V L k (pushTup xs vs) ls
@@ -263,7 +296,7 @@ def denote (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
 
 /-- Denote `TBlocks rs sig` into `Blocks V L rs sig`. -/
 def denoteB (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → List ((t : Ty) × V t) →
+    {sig : List (List Ty)} → (@& TBlocks rs sig) → List ((t : Ty) × V t) →
     List ((ts : List Ty) × L ts) → Blocks V L rs sig
   | _, .nil, _, _ => .nil
   | _, .cons b bs, vs, ls =>
@@ -271,12 +304,13 @@ def denoteB (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
 end
 
 /-- Computable check that an operand's de Bruijn index is in bounds at type `t`. -/
-def checkArg (Γ : List Ty) (t : Ty) : Arg K t → Bool
-  | .var i =>
-    match listGet? Γ i with
-    | some t' => match tyDecEq t' t with | isTrue _ => true | isFalse _ => false
-    | none => false
-  | .imm _ => true
+def checkArg (Γ : List Ty) (t : Ty) (a : Arg K t) : Bool :=
+  Arg.casesOn a
+    (fun i =>
+      match listGet? Γ i with
+      | some t' => match tyDecEq t' t with | isTrue _ => true | isFalse _ => false
+      | none => false)
+    (fun _ => true)
 
 /-- Computable check for a tuple of operands. -/
 def checkArgs (Γ : List Ty) : {ts : List Ty} → Tup (Arg K) ts → Bool
@@ -286,7 +320,7 @@ def checkArgs (Γ : List Ty) : {ts : List Ty} → Tup (Arg K) ts → Bool
 mutual
 /-- Total computable scope/type checker for `TFlat rs` under value context `Γ` and label
 context `Δ`. -/
-def TFlat.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) : TFlat rs → Bool
+def TFlat.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) : (@& TFlat rs) → Bool
   | .let_ (ts := ts) op k => checkArgs Γ op.args && k.wfCheck (pushTypes ts Γ) Δ
   | .roAddr _ k => k.wfCheck (i64 :: Γ) Δ
   | .fnAddr _ k => k.wfCheck (i64 :: Γ) Δ
@@ -313,34 +347,28 @@ def TFlat.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) : TFlat rs
 
 /-- Total computable scope/type checker for `TBlocks rs sig`. -/
 def TBlocks.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
+    {sig : List (List Ty)} → (@& TBlocks rs sig) → Bool
   | _, .nil => true
   | _, .cons (ts := ts) b bs => b.wfCheck (pushTypes ts Γ) Δ && bs.wfCheck Γ Δ
 end
 
 mutual
 /-- True iff `TFlat rs` contains no explicit `.hlt` node. -/
-def TFlat.noHlt {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k => k.noHlt
-  | .roAddr _ k => k.noHlt
-  | .fnAddr _ k => k.noHlt
-  | .load _ _ k => k.noHlt
-  | .store _ _ k => k.noHlt
-  | .call _ _ _ k _ => k.noHlt
-  | .callTable _ _ _ _ k => k.noHlt
-  | .callInd _ _ _ k => k.noHlt
-  | .stackalloc _ _ _ body k => body.noHlt && k.noHlt
-  | .jnz _ t e => t.noHlt && e.noHlt
-  | .jump _ _ => true
-  | .ret _ => true
-  | .exit _ _ => true
-  | .hlt => false
-  | .group bodies k => bodies.noHlt && k.noHlt
+def TFlat.noHlt {rs : List Ty} (tf : TFlat rs) : Bool :=
+  TFlat.casesOn (motive_1 := fun _ => Bool) tf
+    (fun _ k => k.noHlt) (fun _ k => k.noHlt) (fun _ k => k.noHlt)
+    (fun _ _ k => k.noHlt) (fun _ _ k => k.noHlt) (fun _ {_} _ _ k _ => k.noHlt)
+    (fun _ {_} _ _ _ k => k.noHlt) (fun _ {_} _ _ k => k.noHlt)
+    (fun _ _ _ body k => body.noHlt && k.noHlt)
+    (fun _ t e => t.noHlt && e.noHlt)
+    (fun _ _ => true) (fun _ => true) (fun _ {_} _ => true) false
+    (fun bodies k => bodies.noHlt && k.noHlt)
+termination_by structural tf
 
 /-- True iff `TBlocks rs sig` contains no explicit `.hlt` node. -/
-def TBlocks.noHlt {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, .nil => true
-  | _, .cons b bs => b.noHlt && bs.noHlt
+def TBlocks.noHlt {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) : Bool :=
+  TBlocks.casesOn (motive_2 := fun _ _ => Bool) tb true fun b bs => b.noHlt && bs.noHlt
+termination_by structural tb
 end
 
 /-- Reify a closed function `f` into its first-order de Bruijn `TFlat` representation. -/

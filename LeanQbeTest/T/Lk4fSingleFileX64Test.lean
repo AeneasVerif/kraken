@@ -22,7 +22,7 @@ Strictly X64-isolated (`checkEnvNoArm`) leaf test (`0` `public import`, `<= std3
    `nxValid lkSfPublicSyms = true`, `img.rodataOff == img.text.size`, and `img.text.size > 0`.
 3. Emits all 3 verified x86-64 ELF64 `.o` objects (`lk_sf_rt_core_env.o`, `lk_sf_tc_engine.o`,
    `lk_sf_add_decl_ind.o`), checks `readelf -h -S -s` (`Advanced Micro Devices X86-64`, `ET_REL`,
-   NX `.note.GNU-stack`), links via `ld.lld -r` (`861` `T`, `0` `U` undefined symbols!), verifies
+   NX `.note.GNU-stack`), links via `ld.lld -r` (`899` `T`, `0` `U` undefined symbols!), verifies
    all 20 `lkSfPublicSyms`, and on `x86_64` host links and runs `mkSfNativeX64SmokeC` on real
    x86-64 silicon (`LK4F_SF_X64_ELF64_LIVE_SILICON_OK`, ZERO `libleanshared.so`, ZERO C++17 shim,
    ZERO `.olean`).
@@ -114,8 +114,8 @@ private def resolveCc : IO String := do
     let lines := nmOut.splitOn "\n"
     let defCount := (lines.filter fun l => hasSubstr l " T ").length
     let undefLines := lines.filter fun l => hasSubstr l " U "
-    if defCount != 861 then
-      throw (IO.userError s!"expected 861 defined T syms, got {defCount}")
+    if defCount != 899 then
+      throw (IO.userError s!"expected 899 defined T syms, got {defCount}")
     if !undefLines.isEmpty then
       throw (IO.userError s!"unexpected undefined syms: {undefLines}")
     for sym in lkSfPublicSyms do

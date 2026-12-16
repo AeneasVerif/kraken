@@ -721,6 +721,14 @@ step_3h_olean_bloat() {
   timeout 90 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
 }
 
+step_3i_eager_fallbacks() {
+  if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    timeout 15 python3 -B "$ROOT/scripts/lint_eager_fallbacks.py" --root "$ROOT" --base "$BASE"
+  else
+    timeout 15 python3 -B "$ROOT/scripts/lint_eager_fallbacks.py" --root "$ROOT"
+  fi
+}
+
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
@@ -789,6 +797,11 @@ fi
 if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
   launch_step "3h" "== preflight: 3h. simp-bomb & .olean.private bloat ratchet (<2s) ==" \
     step_3h_olean_bloat
+fi
+
+if [ -f "$ROOT/scripts/lint_eager_fallbacks.py" ]; then
+  launch_step "3i" "== preflight: 3i. eager-fallback thunk lint (<1s) ==" \
+    step_3i_eager_fallbacks
 fi
 
 launch_step "4" "" step_4_kissat_c0

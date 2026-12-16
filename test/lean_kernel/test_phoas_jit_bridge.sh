@@ -488,7 +488,8 @@ EOF
     case "$b" in Qbe3Wp.*) continue ;; esac
     ln -s "$e" "$P02D_DIR/LeanQbe/T/Native/$b"
   done
-  sed -n '1,393p' "$REPO_ROOT/LeanQbe/T/Native/Qbe3Wp.lean" > "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.lean"
+  sed -n '1,393p' "$REPO_ROOT/LeanQbe/T/Native/Qbe3Wp.lean" \
+    > "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.lean"
   cat >> "$P02D_DIR/LeanQbe/T/Native/Qbe3Wp.lean" <<'EOF'
 
 public def evalQbe3Wp (_mod : Module) (_fn : Sym) (b0 b1 b2 : ByteArray)

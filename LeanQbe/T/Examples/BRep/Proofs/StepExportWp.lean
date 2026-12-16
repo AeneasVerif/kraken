@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.BRep.Proofs.StepExportEmit2Wp
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
@@ -47,6 +48,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.BRep.Src.StepExport
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Ref
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Call Combinators for Validators & Section Emitters -/
@@ -131,6 +133,27 @@ private theorem wp_call_emit_hdr {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XP
   rw [hBuf, hCap, hPos]
   exact ⟨emitted, R, hm, fun _ _ h' => h'⟩
 
+private theorem wp_call_emit_hdr_ap242 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {aBuf aCap aPos : Arg Val i64} {buf cap pos : BitVec 64}
+    {emitted : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hHas : Γ.Has "brep_step_emit_header_ap242" brepStepEmitHeaderAp242Spec)
+    (hm : (StepBufState buf cap.toNat pos emitted ⋆ R) m)
+    (hBuf : aBuf.val = buf := by rfl) (hCap : aCap.val = cap := by rfl)
+    (hPos : aPos.val = pos := by rfl)
+    (hk : ∀ (pos' : BitVec 64) (m' : Mem 64),
+      (StepBufState buf cap.toNat pos' (emitted ++ stepHeaderAp242Bytes) ⋆ R) m' →
+      wp Γ Q X (k (pos', PUnit.unit)) m') :
+    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64])
+      "brep_step_emit_header_ap242" (aBuf, aCap, aPos, PUnit.unit) k) m := by
+  refine ⟨fun (pos', _) m' =>
+      (StepBufState buf cap.toNat pos' (emitted ++ stepHeaderAp242Bytes) ⋆ R) m', X, ?_,
+    fun (pos', _) m' h' => hk pos' m' h', fun _ _ _ _ hx => hx⟩
+  apply hHas _ m _ X
+  dsimp only [brepStepEmitHeaderAp242Spec, vals]
+  rw [hBuf, hCap, hPos]
+  exact ⟨emitted, R, hm, fun _ _ h' => h'⟩
+
 private theorem wp_call_emit_ftr {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
     {aBuf aCap aPos : Arg Val i64} {buf cap pos : BitVec 64}
     {emitted : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -191,6 +214,7 @@ public theorem brep_step_export_canonical_wp (Γ : Env)
     (hValTopo : Γ.Has "brep_step_validate_topo" brepStepValidateTopoSpec)
     (hValLoops : Γ.Has "brep_step_validate_loops" brepStepValidateLoopsSpec)
     (hHdr : Γ.Has "brep_step_emit_header" brepStepEmitHeaderSpec)
+    (hHdr242 : Γ.Has "brep_step_emit_header_ap242" brepStepEmitHeaderAp242Spec)
     (hVerts : Γ.Has "brep_step_emit_verts" brepStepEmitVertsSpec)
     (hEdges : Γ.Has "brep_step_emit_edges" brepStepEmitEdgesSpec)
     (hHes : Γ.Has "brep_step_emit_hes" brepStepEmitHesSpec)
@@ -271,54 +295,102 @@ public theorem brep_step_export_canonical_wp (Γ : Env)
                           have hmBuf0 : (StepBufState bufPtr capBv.toNat 0#64 [] ⋆
                               (StepSceneAt descPtr sc ⋆ cell64 outLenPtr 0#64 ⋆ R)) m0 :=
                             stepBufState_init hCapLe (by fperm hm0)
-                          apply wp_call_emit_hdr hHdr hmBuf0; intro p1 m1 h1
-                          have h1' : (StepBufState bufPtr capBv.toNat p1
-                              ([] ++ stepHeaderBytes) ⋆ StepSceneAt descPtr sc ⋆
-                              (cell64 outLenPtr 0#64 ⋆ R)) m1 := by fperm h1
-                          apply wp_call_section hVerts hValid h1'; intro p2 m2 h2
-                          apply wp_call_section hEdges hValid h2; intro p3 m3 h3
-                          apply wp_call_section hHes hValid h3; intro p4 m4 h4
-                          apply wp_call_section hLoops hValid h4; intro p5 m5 h5
-                          apply wp_call_section hFaces hValid h5; intro p6 m6 h6
-                          apply wp_call_section hShells hValid h6; intro p7 m7 h7
-                          have h7' : (StepBufState bufPtr capBv.toNat p7
-                              ([] ++ stepHeaderBytes ++ stepVertsBytes sc ++ stepEdgesBytes sc ++
-                                stepHesBytes sc ++ stepLoopsBytes sc ++ stepFacesBytes sc ++
-                                stepShellsBytes sc) ⋆
-                              (StepSceneAt descPtr sc ⋆ cell64 outLenPtr 0#64 ⋆ R)) m7 := by
-                            fperm h7
-                          apply wp_call_emit_ftr hFtr h7'; intro p8 m8 h8
-                          have hAll : (StepBufState bufPtr capBv.toNat p8 (stepExportBytes sc) ⋆
-                              (StepSceneAt descPtr sc ⋆ cell64 outLenPtr 0#64 ⋆ R)) m8 := by
-                            unfold stepExportBytes
-                            simpa only [List.nil_append, List.append_assoc] using h8
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic => exact Or.inr (Or.inl rfl)
-                            · ftactic => intro h; exact absurd h (by decide)
-                            · ftactic =>
-                                intro _
-                                have hOvf : p8 = stepOvf := by assumption
-                                subst hOvf
-                                obtain ⟨hLt, hReg⟩ := stepBufState_extract_ovf hAll
-                                exact ⟨Or.inr ⟨hValid, hLt⟩, by fperm hReg⟩
-                            · ftactic => intro h; exact absurd h (by decide)
-                            · ftactic => exact Or.inl rfl
-                            · ftactic =>
-                                rename_i hmPost
-                                intro _
-                                have hNeOvf : p8 ≠ stepOvf := by assumption
-                                obtain ⟨_, hLenLe, hPosEq, _⟩ :=
-                                  stepBufState_extract_ok hNeOvf hAll
-                                refine ⟨hValid, hCapLe, hLenLe, ?_⟩
-                                obtain ⟨_, _, _, hBytes'⟩ := stepBufState_extract_ok hNeOvf
-                                  (by fperm hmPost : (StepBufState bufPtr capBv.toNat p8
-                                    (stepExportBytes sc) ⋆
-                                    (StepSceneAt descPtr sc ⋆ cell64 outLenPtr p8 ⋆ R)) _)
-                                rw [hPosEq] at hBytes'
-                                fperm hBytes'
-                            · ftactic => intro h; exact absurd h (by decide)
-                            · ftactic => intro h; exact absurd h (by decide)
+                          have hScIn := stepSceneAt_in_frame
+                            (by fperm hm0 : (StepSceneAt descPtr sc ⋆
+                              (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆ R)) m0)
+                          rcases hScIn with ⟨_, hFl64, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+                            _, _, lFlags, _, _, _, _, _⟩
+                          apply wp_join_group (ts := [i64])
+                            (P := fun (p1, ()) m1 =>
+                              (StepBufState bufPtr capBv.toNat p1
+                                ([] ++ stepSceneHeaderBytes sc) ⋆ StepSceneAt descPtr sc ⋆
+                                (cell64 outLenPtr 0#64 ⋆ R)) m1)
+                          · rintro _Jh ⟨p1, ⟨⟩⟩ m1 h1'
+                            apply wp_call_section hVerts hValid h1'; intro p2 m2 h2
+                            apply wp_call_section hEdges hValid h2; intro p3 m3 h3
+                            apply wp_call_section hHes hValid h3; intro p4 m4 h4
+                            apply wp_call_section hLoops hValid h4; intro p5 m5 h5
+                            apply wp_call_section hFaces hValid h5; intro p6 m6 h6
+                            apply wp_call_section hShells hValid h6; intro p7 m7 h7
+                            have h7' : (StepBufState bufPtr capBv.toNat p7
+                                ([] ++ stepSceneHeaderBytes sc ++ stepVertsBytes sc ++
+                                  stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+                                  stepFacesBytes sc ++ stepShellsBytes sc) ⋆
+                                (StepSceneAt descPtr sc ⋆ cell64 outLenPtr 0#64 ⋆ R)) m7 := by
+                              fperm h7
+                            apply wp_call_emit_ftr hFtr h7'; intro p8 m8 h8
+                            have hAll : (StepBufState bufPtr capBv.toNat p8 (stepExportBytes sc) ⋆
+                                (StepSceneAt descPtr sc ⋆ cell64 outLenPtr 0#64 ⋆ R)) m8 := by
+                              unfold stepExportBytes
+                              simpa only [List.nil_append, List.append_assoc] using h8
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic => exact Or.inr (Or.inl rfl)
+                              · ftactic => intro h; exact absurd h (by decide)
+                              · ftactic =>
+                                  intro _
+                                  have hOvf : p8 = stepOvf := by assumption
+                                  subst hOvf
+                                  obtain ⟨hLt, hReg⟩ := stepBufState_extract_ovf hAll
+                                  exact ⟨Or.inr ⟨hValid, hLt⟩, by fperm hReg⟩
+                              · ftactic => intro h; exact absurd h (by decide)
+                              · ftactic => exact Or.inl rfl
+                              · ftactic =>
+                                  rename_i hmPost
+                                  intro _
+                                  have hNeOvf : p8 ≠ stepOvf := by assumption
+                                  obtain ⟨_, hLenLe, hPosEq, _⟩ :=
+                                    stepBufState_extract_ok hNeOvf hAll
+                                  refine ⟨hValid, hCapLe, hLenLe, ?_⟩
+                                  obtain ⟨_, _, _, hBytes'⟩ := stepBufState_extract_ok hNeOvf
+                                    (by fperm hmPost : (StepBufState bufPtr capBv.toNat p8
+                                      (stepExportBytes sc) ⋆
+                                      (StepSceneAt descPtr sc ⋆ cell64 outLenPtr p8 ⋆ R)) _)
+                                  rw [hPosEq] at hBytes'
+                                  fperm hBytes'
+                              · ftactic => intro h; exact absurd h (by decide)
+                              · ftactic => intro h; exact absurd h (by decide)
+                          · intro Jh hJh
+                            sym => fsteps_nogrp; ftactic =>
+                            apply wp_load64_st lFlags
+                            have hAndMod : ((BitVec.ofNat 64 sc.flags &&& 1#64) : BitVec 64).toNat =
+                                sc.flags % 2 := by
+                              rw [BitVec.toNat_and, bv64_ofNat_toNat_st hFl64,
+                                show (1#64 : BitVec 64).toNat = 1 from rfl]
+                              simp [Nat.and_two_pow_sub_one_eq_mod sc.flags 1]
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  have hMod1 : sc.flags % 2 = 1 := by
+                                    have hNe : (BitVec.ofNat 64 sc.flags &&& 1#64) ≠ 0#64 := by
+                                      assumption
+                                    have hNeN :
+                                        (BitVec.ofNat 64 sc.flags &&& 1#64).toNat ≠ 0 := by
+                                      intro h0
+                                      exact hNe (BitVec.eq_of_toNat_eq (by simpa using h0))
+                                    omega
+                                  apply wp_call_emit_hdr_ap242 hHdr242 hmBuf0; intro p1 m1 h1
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      unfold stepSceneHeaderBytes
+                                      rw [ite_eq_left hMod1]
+                                      fperm h1
+                              · ftactic =>
+                                  have hMod0 : sc.flags % 2 ≠ 1 := by
+                                    have hEq : (BitVec.ofNat 64 sc.flags &&& 1#64) = 0#64 := by
+                                      assumption
+                                    have hEqN := congrArg BitVec.toNat hEq
+                                    rw [hAndMod] at hEqN
+                                    change sc.flags % 2 = 0 at hEqN
+                                    omega
+                                  apply wp_call_emit_hdr hHdr hmBuf0; intro p1 m1 h1
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      unfold stepSceneHeaderBytes
+                                      rw [ite_eq_right hMod0]
+                                      fperm h1
 
 #assert_std3 brep_step_export_canonical_wp
 
@@ -355,7 +427,15 @@ public theorem brepStepExportSegCert :
     has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
   have hBool : Γ.Has "brep_step_put_bool" brepStepPutBoolSpec :=
     has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
+  have hProd : Γ.Has "brep_step_emit_root_prod" brepStepEmitRootProdSpec :=
+    has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
+  have hUnits : Γ.Has "brep_step_emit_root_units" brepStepEmitRootUnitsSpec :=
+    has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
+  have hOrigin : Γ.Has "brep_step_emit_root_origin" brepStepEmitRootOriginSpec :=
+    has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
   have hHdr : Γ.Has "brep_step_emit_header" brepStepEmitHeaderSpec :=
+    has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
+  have hHdr242 : Γ.Has "brep_step_emit_header_ap242" brepStepEmitHeaderAp242Spec :=
     has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
   have hFtr : Γ.Has "brep_step_emit_footer" brepStepEmitFooterSpec :=
     has_of_own hOwn (by simp [brepStepExportSpecs]) (by xfree)
@@ -403,7 +483,11 @@ public theorem brepStepExportSegCert :
     ⟨⟨rfl, rfl, rfl⟩, brep_step_put_ref_wp Γ hChunk hU64⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_put_fixed6_sep_wp Γ hChunk hFix⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_put_bool_wp Γ hChunk⟩,
-    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_header_wp Γ hChunk hStr16⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_root_prod_wp Γ hChunk hStr16⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_root_units_wp Γ hChunk hStr16⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_root_origin_wp Γ hChunk hStr16⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_header_wp Γ hChunk hStr16 hProd hUnits hOrigin⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_header_ap242_wp Γ hChunk hStr16 hProd hUnits hOrigin⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_footer_wp Γ hChunk hStr16⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_validate_verts_edges_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_validate_topo_wp Γ⟩,
@@ -421,9 +505,9 @@ public theorem brepStepExportSegCert :
       hFaceFrame hFaceSurf⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_faces_wp Γ hFaceOne⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_shell_one_wp Γ hChunk hStr16 hU64 hRef⟩,
-    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_shells_wp Γ hShellOne⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_step_emit_shells_wp Γ hChunk hStr16 hRef hShellOne⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_step_export_canonical_wp Γ hValVE hValTopo hValLoops
-      hHdr hVerts hEdges hHes hLoops hFaces hShells hFtr⟩,
+      hHdr hHdr242 hVerts hEdges hHes hLoops hFaces hShells hFtr⟩,
     trivial⟩
 
 #assert_std3 brepStepExportSegCert
@@ -432,23 +516,38 @@ public theorem brepStepExportSegCert :
 
 /-- Whenever `brep_step_export_canonical` succeeds (`rc = 1#64`), the emitted bytes `out`
 stored in `[buf, buf + out.length)` simultaneously satisfy:
-1. **Valid ISO-10303-21 / AP214 framing** (prefix `"ISO-10303-21;\nHEADER;\n"`, AP214
-   `AUTOMOTIVE_DESIGN` schema, `"ENDSEC;\nDATA;\n"`, suffix `"ENDSEC;\nEND-ISO-10303-21;\n"`).
+1. **Valid ISO-10303-21 / AP214 Ed.3 or AP242 framing** (prefix `"ISO-10303-21;\nHEADER;\n"`,
+   AP214 Ed.3 when `flags % 2 = 0` or AP242 MIM LF when `flags % 2 = 1`, `"ENDSEC;\nDATA;\n"`,
+   `#9/#10/#11/#13` strictly `StepComplexSorted` under `StepRelSpec`, `ABSR` + `SDR` roots, and
+   suffix `"ENDSEC;\nEND-ISO-10303-21;\n"`).
 2. **Exact canonical `GeomVert ↔ CARTESIAN_POINT` / `VERTEX_POINT` bijection (zero vertex
-   aliasing!)** disjoint from every face placement `CARTESIAN_POINT` (`stepFaceCpId`), with
-   every active `GeomVert i` record appearing verbatim in `out`.
+   aliasing!)** strictly disjoint from `#1..#17` root entities and every face placement
+   `CARTESIAN_POINT` (`stepFaceCpId`), with every active `GeomVert i` appearing verbatim in `out`.
 3. **Zero degenerate `EDGE_CURVE`s** (`stepVpId vStart ≠ stepVpId vEnd`) and **strictly closed
    `EDGE_LOOP` vertex chains** (`>= 2` half-edges, consecutive `VERTEX_POINT` IDs match). -/
 public theorem brep_step_export_canonical_soundness {sc : StepSceneModel} (hV : StepSceneValid sc) :
     let out := stepExportBytes sc
     (∃ suf, out = asciiBytes "ISO-10303-21;\nHEADER;\n" ++ suf) ∧
-    (∃ pre suf, out = pre ++ asciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }" ++ suf) ∧
+    (sc.flags % 2 = 0 →
+      ∃ pre suf, out = pre ++ asciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }" ++ suf) ∧
+    (sc.flags % 2 = 1 →
+      ∃ pre suf, out = pre ++
+        asciiBytes "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }" ++
+        suf) ∧
     (∃ pre suf, out = pre ++ asciiBytes "ENDSEC;\nDATA;\n" ++ suf) ∧
+    (∃ pre suf, out = pre ++ stepAbsrSdrBytes sc ++ suf) ∧
     (∃ pre, out = pre ++ asciiBytes "ENDSEC;\nEND-ISO-10303-21;\n") ∧
+    (StepComplexSorted ["LENGTH_UNIT", "NAMED_UNIT", "SI_UNIT"] ∧
+     StepComplexSorted ["NAMED_UNIT", "PLANE_ANGLE_UNIT", "SI_UNIT"] ∧
+     StepComplexSorted ["NAMED_UNIT", "SI_UNIT", "SOLID_ANGLE_UNIT"] ∧
+     StepComplexSorted
+       ["GEOMETRIC_REPRESENTATION_CONTEXT", "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT",
+        "GLOBAL_UNIT_ASSIGNED_CONTEXT", "REPRESENTATION_CONTEXT"]) ∧
     (∀ i j, stepCpId i = stepCpId j → i = j) ∧
     (∀ i, geomVertOfCpId (stepCpId i) = some i) ∧
     (∀ id i, geomVertOfCpId id = some i → stepCpId i = id) ∧
     (∀ (i : Nat) (hi : i < sc.verts.length),
+      17 < stepCpId i ∧
       (∀ f, stepCpId i ≠ stepFaceCpId sc.verts.length sc.edges.length sc.hes.length
         sc.loops.length f) ∧
       ∃ pre suf, out = pre ++ stepVertOneBytes i (sc.verts[i]'hi) ++ suf) ∧
@@ -466,12 +565,16 @@ public theorem brep_step_export_canonical_soundness {sc : StepSceneModel} (hV : 
           stepVpId (stepHeStartVert sc (lp.heStart + (if k + 1 = lp.heCnt then 0 else k + 1)))) :=
   ⟨stepExportBytes_starts_with_iso sc,
    stepExportBytes_contains_ap214_schema sc,
+   stepExportBytes_contains_ap242_schema sc,
    stepExportBytes_contains_data_sec sc,
+   stepExportBytes_contains_absr_sdr sc,
    stepExportBytes_ends_with_end_iso sc,
+   stepExport_root_complex_sorted,
    fun _ _ h => stepCpId_injective h,
    geomVertOfCpId_leftInv,
    fun _ _ h => geomVertOfCpId_rightInv h,
-   fun i hi => ⟨fun _ => stepCpId_ne_faceCpId hi, stepExportBytes_contains_vert_record sc i hi⟩,
+   fun i hi => ⟨by unfold stepCpId; omega,
+     fun _ => stepCpId_ne_faceCpId hi, stepExportBytes_contains_vert_record sc i hi⟩,
    fun e he =>
      let ⟨hNe, hS, hE, _, _⟩ := stepSceneValid_zero_degenerate_edges hV e he
      ⟨hNe, hS, hE, stepExportBytes_contains_edge_record sc e he⟩,

@@ -247,7 +247,8 @@ call (unbounded):
         (cell (t := i8) (v + 16#64) iu ⋆ Riu) m →
         (av.isUnsafe = false → iu = 0#8) ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv av.toConstantVal) ∧
-      AddConstFaithful den rt pool envPtr declPtr lkenv (.axInfo av)
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.axInfo av) ∧
+      CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
   | .defnDecl dv =>
       isTaggedScalar declPtr = false ∧
       (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 1#8) ∧
@@ -259,7 +260,8 @@ call (unbounded):
         (dv.safety = .safeDef → saf = 1#8) ∧
         den.denExpr m val dv.value ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv dv.toConstantVal) ∧
-      AddConstFaithful den rt pool envPtr declPtr lkenv (.defnInfo dv)
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.defnInfo dv) ∧
+      CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
   | .thmDecl tv =>
       isTaggedScalar declPtr = false ∧
       (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 2#8) ∧
@@ -271,7 +273,8 @@ call (unbounded):
         den.denExpr m ty tv.toConstantVal.type ∧
         den.denExpr m val tv.value ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv tv.toConstantVal) ∧
-      AddConstFaithful den rt pool envPtr declPtr lkenv (.thmInfo tv)
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.thmInfo tv) ∧
+      CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
   | .opaqueDecl ov =>
       isTaggedScalar declPtr = false ∧
       (∀ hdr R, (LeanObjHdr.bytesRep.atPtr declPtr hdr ⋆ R) m → hdr.tag = 3#8) ∧
@@ -281,7 +284,8 @@ call (unbounded):
         (cell64 (v + 16#64) val ⋆ Rval) m →
         den.denExpr m val ov.value ∧
         CValHeapFaithful den addrs S_st rt pool envPtr cv opsPtr env lkenv ov.toConstantVal) ∧
-      AddConstFaithful den rt pool envPtr declPtr lkenv (.opaqueInfo ov)
+      AddConstFaithful den rt pool envPtr declPtr lkenv (.opaqueInfo ov) ∧
+      CleanUpdFaithful den (cSpec Γb "lk_env_update_clean_single" t4 [i32]) rt pool envPtr declPtr
   | .quotDecl =>
       declPtr = 9#64 ∧
       QuotHeapFaithful den (cSpec Γb "lk_expr_eqv" t4 [i32])
@@ -408,6 +412,9 @@ private theorem addStoreConst_cic_walk {Γext : Env} {Ψ : RoState → CodeSpecE
     {den : LkHeapDen} {rt pool envPtr declPtr : BitVec 64} {lkenv : LkEnv} {ci : LkConstInfo}
     {m1 : Mem 64} {Q2 Q2' : Post [.bool, i32]}
     (hAddF : AddConstFaithful den rt pool envPtr declPtr lkenv ci)
+    (hUpdF : CleanUpdFaithful den
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32])
+      rt pool envPtr declPtr)
     (hEnv1 : den.denEnv m1 envPtr lkenv) (hFresh : lkenv.find? ci.name = none)
     (hErr : ∀ e m', e ≠ 0#32 → Q2 (false, e, ()) m' → Q2' (false, e, ()) m')
     (hOk : ∀ lkenv' m', den.denEnv m' envPtr lkenv' → lkenv.addConst ci = some lkenv' →
@@ -415,10 +422,12 @@ private theorem addStoreConst_cic_walk {Γext : Env} {Ψ : RoState → CodeSpecE
     (hSpec : lkEnvStoreConstSpec
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32])
       (rt, pool, envPtr, declPtr, 1#32, ()) m1 Q2 (fun _ _ _ _ => False)) :
     lkEnvStoreConstSpec
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+      (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32])
       (rt, pool, envPtr, declPtr, 1#32, ()) m1 Q2' (fun _ _ _ _ => False) := by
   dsimp only [lkEnvStoreConstSpec, lkCps, cSpec, InductiveNestedWp2.cCall] at hSpec ⊢
   rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)] at hSpec ⊢
@@ -431,11 +440,18 @@ private theorem addStoreConst_cic_walk {Γext : Env} {Ψ : RoState → CodeSpecE
     exact hErr (lkQuotErrOfEnvRc rc) m2 (lkQuotErrOfEnvRc_ne_zero hrc)
       (by simpa only [ite_eq_left hrc] using hQb (rc, ()) m2 (hQ3 (rc, ()) m2 hq3))
   · have hrc0 : rc = 0#32 := Classical.not_not.mp hrc; subst hrc0
-    rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
+    rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32),
+      ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
     obtain ⟨lkenv', hDen', hAddLk⟩ := hres rfl
-    exact hOk lkenv' m2 hDen' hAddLk
-      (by simpa only [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
-        using hQb (0#32, ()) m2 (hQ3 (0#32, ()) m2 hq3))
+    have hUpd0 : cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]
+        (rt, pool, envPtr, declPtr, ()) m2 (fun _ m3 => Q2 (true, 0#32, ()) m3)
+        (fun _ _ _ _ => False) := by
+      simpa only [cSpec, InductiveNestedWp2.cCall,
+        ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32),
+        ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+        using hQb (0#32, ()) m2 (hQ3 (0#32, ()) m2 hq3)
+    exact cSpec_mono_cic _ _ _ _ _ (fun _ _ _ _ => False) (hUpdF hDen' hUpd0)
+      fun _ m3 ⟨hq2, hDen3⟩ => hOk lkenv' m3 hDen3 hAddLk hq2
 
 private theorem addDecl_ax_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoState → CodeSpecEnv}
     {ro : RoState} {den : LkHeapDen} {addrs : LkTcCallbackAddrs} {env : Spec.VEnv} {lkenv : LkEnv}
@@ -454,15 +470,17 @@ private theorem addDecl_ax_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoStat
     (hSpec : lkLeanAddAxiomSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddAxiomSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
   obtain ⟨hsafeFlag, hStd3Ax⟩ := hpol
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddAxiomSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
     lkScalarU8GetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
@@ -484,7 +502,8 @@ private theorem addDecl_ax_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoStat
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
   obtain ⟨hFresh, hnd, hEnv1, _, ty', u, htrTy, hHasTy, hTyWf⟩ := hres1 rfl
-  refine addStoreConst_cic_walk hAddF hEnv1 hFresh hErr (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv1 hFresh hErr
+    (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
   have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
   let env' := env.addConstRaw (lkNameToVName av.toConstantVal.name)
     ⟨av.toConstantVal.levelParams.length, ty'⟩
@@ -520,15 +539,17 @@ private theorem addDecl_ax_cic_b {allowNested : Bool} {bud : VBudget} {Γext : E
     (hSpec : lkLeanAddAxiomSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddAxiomSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
   obtain ⟨hsafeFlag, hStd3Ax⟩ := hpol
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddAxiomSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
     lkScalarU8GetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
@@ -550,7 +571,8 @@ private theorem addDecl_ax_cic_b {allowNested : Bool} {bud : VBudget} {Γext : E
     (fun m1 ⟨h1, _, hres1⟩ => ?_) hCv'
   simp only [Bool.true_eq_false, ↓reduceIte] at h1 ⊢
   obtain ⟨hFresh, hnd, hEnv1, _, ty', u, htrTy, hHasTy, hTyWf, hTyUses⟩ := hres1 rfl
-  refine addStoreConst_cic_walk hAddF hEnv1 hFresh hErr (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv1 hFresh hErr
+    (fun lkenv' m2 hDen' hadd hq2 => ?_) h1
   have hFreshV : env.constants (lkNameToVName av.toConstantVal.name) = none := hal _ hFresh
   let env' := env.addConstRaw (lkNameToVName av.toConstantVal.name)
     ⟨av.toConstantVal.levelParams.length, ty'⟩
@@ -585,15 +607,17 @@ private theorem addDecl_defn_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSt
     (hSpec : lkLeanAddDefnSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddDefnSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
   obtain ⟨hsafeDef, hHooksDef⟩ := hpol
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddDefnSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
     lkScalarU8GetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
@@ -622,7 +646,8 @@ private theorem addDecl_defn_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSt
   · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
   simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
   obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf⟩ := hres2 rfl
-  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv2 hFresh hErr
+    (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
   have hFreshV : env.constants (lkNameToVName dv.toConstantVal.name) = none := hal _ hFresh
   let df : VDefEq := ⟨dv.toConstantVal.levelParams.length,
     .const (lkNameToVName dv.toConstantVal.name)
@@ -674,15 +699,17 @@ private theorem addDecl_defn_cic_b {allowNested : Bool} {bud : VBudget} {Γext :
     (hSpec : lkLeanAddDefnSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddDefnSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
   obtain ⟨hsafeDef, hHooksDef⟩ := hpol
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddDefnSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec,
     lkScalarU8GetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
@@ -711,7 +738,8 @@ private theorem addDecl_defn_cic_b {allowNested : Bool} {bud : VBudget} {Γext :
   · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
   simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
   obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf, hValUses, hValB⟩ := hres2 rfl
-  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv2 hFresh hErr
+    (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
   have hFreshV : env.constants (lkNameToVName dv.toConstantVal.name) = none := hal _ hFresh
   let nm := lkNameToVName dv.toConstantVal.name
   let uv := dv.toConstantVal.levelParams.length
@@ -762,14 +790,16 @@ private theorem addDecl_thm_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSta
     (hSpec : lkLeanAddThmSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddThmSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddThmSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
   · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
@@ -831,7 +861,8 @@ private theorem addDecl_thm_cic_u {allowNested : Bool} {Γext : Env} {Ψ : RoSta
   · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m3 (he2 rfl) hq2
   simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
   obtain ⟨hEnv3, val', htrVal, hHasVal, hValWf⟩ := hres2 rfl
-  refine addStoreConst_cic_walk hAddF hEnv3 hFresh hErr (fun lkenv' m4 hDen' hadd hq4 => ?_) hq2
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv3 hFresh hErr
+    (fun lkenv' m4 hDen' hadd hq4 => ?_) hq2
   have hFreshV : env.constants (lkNameToVName tv.toConstantVal.name) = none := hal _ hFresh
   let env' := env.addConstRaw (lkNameToVName tv.toConstantVal.name)
     ⟨tv.toConstantVal.levelParams.length, ty'⟩
@@ -865,14 +896,16 @@ private theorem addDecl_thm_cic_b {allowNested : Bool} {bud : VBudget} {Γext : 
     (hSpec : lkLeanAddThmSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddThmSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddThmSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
   · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
@@ -934,7 +967,8 @@ private theorem addDecl_thm_cic_b {allowNested : Bool} {bud : VBudget} {Γext : 
   · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m3 (he2 rfl) hq2
   simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
   obtain ⟨hEnv3, val', htrVal, hHasVal, hValWf, hValUses, hValB⟩ := hres2 rfl
-  refine addStoreConst_cic_walk hAddF hEnv3 hFresh hErr (fun lkenv' m4 hDen' hadd hq4 => ?_) hq2
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv3 hFresh hErr
+    (fun lkenv' m4 hDen' hadd hq4 => ?_) hq2
   have hFreshV : env.constants (lkNameToVName tv.toConstantVal.name) = none := hal _ hFresh
   let nm := lkNameToVName tv.toConstantVal.name
   let uv := tv.toConstantVal.levelParams.length
@@ -974,15 +1008,17 @@ private theorem addDecl_opaque_cic_u {allowNested : Bool} {Γext : Env} {Ψ : Ro
     (hSpec : lkLeanAddOpaqueSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddOpaqueSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
   obtain ⟨hsafeOp, hHooksOp⟩ := hpol
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddOpaqueSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
   · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
@@ -1010,7 +1046,8 @@ private theorem addDecl_opaque_cic_u {allowNested : Bool} {Γext : Env} {Ψ : Ro
   · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
   simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
   obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf⟩ := hres2 rfl
-  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv2 hFresh hErr
+    (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
   have hFreshV : env.constants (lkNameToVName ov.toConstantVal.name) = none := hal _ hFresh
   let df : VDefEq := ⟨ov.toConstantVal.levelParams.length,
     .const (lkNameToVName ov.toConstantVal.name)
@@ -1049,15 +1086,17 @@ private theorem addDecl_opaque_cic_b {allowNested : Bool} {bud : VBudget} {Γext
     (hSpec : lkLeanAddOpaqueSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2 (fun _ _ _ _ => False)) :
     lkLeanAddOpaqueSpec (Ψ ro)
       (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
       (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+        (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
       (rt, pool, envPtr, declPtr, 1#32, opsPtr, ()) m Q2' (fun _ _ _ _ => False) := by
   obtain ⟨hsafeOp, hHooksOp⟩ := hpol
-  obtain ⟨hns, htag, hfields, hAddF⟩ := hpay
+  obtain ⟨hns, htag, hfields, hAddF, hUpdF⟩ := hpay
   dsimp only [lkLeanAddOpaqueSpec, lkCps, lkObjTagSpec, lkFieldGetSpec, lkCtorGetSpec] at hSpec ⊢
   by_cases h0 : rt = 0#64 ∨ envPtr = 0#64 ∨ declPtr = 0#64 ∨ isTaggedScalar declPtr = true
   · rw [ite_eq_left h0] at hSpec ⊢; exact hErr 13#32 m (by decide) hSpec
@@ -1085,7 +1124,8 @@ private theorem addDecl_opaque_cic_b {allowNested : Bool} {bud : VBudget} {Γext
   · simp only [↓reduceIte] at hq2 ⊢; exact hErr e2 m2 (he2 rfl) hq2
   simp only [Bool.true_eq_false, ↓reduceIte] at hq2 ⊢
   obtain ⟨hEnv2, val', htrVal, hHasVal, hValWf, hValUses, hValB⟩ := hres2 rfl
-  refine addStoreConst_cic_walk hAddF hEnv2 hFresh hErr (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
+  refine addStoreConst_cic_walk hAddF hUpdF hEnv2 hFresh hErr
+    (fun lkenv' m3 hDen' hadd hq3 => ?_) hq2
   have hFreshV : env.constants (lkNameToVName ov.toConstantVal.name) = none := hal _ hFresh
   let nm := lkNameToVName ov.toConstantVal.name
   let uv := ov.toConstantVal.levelParams.length
@@ -1319,13 +1359,15 @@ private theorem cSpec22_ax_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro 
       lkLeanAddAxiomSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q' (fun _ _ _ _ => False) →
       (∀ r m', Q' r m' → Q1 r m') →
       lkLeanAddAxiomSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q2 (fun _ _ _ _ => False))
     (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
           ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
@@ -1347,13 +1389,15 @@ private theorem cSpec22_defn_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {r
       lkLeanAddDefnSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q' (fun _ _ _ _ => False) →
       (∀ r m', Q' r m' → Q1 r m') →
       lkLeanAddDefnSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q2 (fun _ _ _ _ => False))
     (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
           ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
@@ -1375,13 +1419,15 @@ private theorem cSpec22_thm_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} {ro
       lkLeanAddThmSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q' (fun _ _ _ _ => False) →
       (∀ r m', Q' r m' → Q1 r m') →
       lkLeanAddThmSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q2 (fun _ _ _ _ => False))
     (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
           ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))
@@ -1403,13 +1449,15 @@ private theorem cSpec22_opaque_map {Γext : Env} {Ψ : RoState → CodeSpecEnv} 
       lkLeanAddOpaqueSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q' (fun _ _ _ _ => False) →
       (∀ r m', Q' r m' → Q1 r m') →
       lkLeanAddOpaqueSpec (Ψ ro)
         (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_expr_check_structural" t2 [i32])
         (lkEnvStoreConstSpec (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_add_const" t4 [i32])
-          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32]))
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_set_const" t4 [i32])
+          (cSpec (lkFullLayer3Base Γext Ψ ro) "lk_env_update_clean_single" t4 [i32]))
         xs m Q2 (fun _ _ _ _ => False))
     (h : cSpec (envFold (lkFullLayer3Base Γext Ψ ro)
           ((lkQuotAddDeclCoreSteps (lkFullLayer3Base Γext Ψ ro) (Ψ ro)).take 22))

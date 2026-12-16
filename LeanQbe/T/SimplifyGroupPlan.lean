@@ -86,14 +86,14 @@ def JumpMap.add (m : JumpMap) (lvl cnt : Nat) : JumpMap :=
 def JumpMap.eraseRange (m : JumpMap) (lo len : Nat) : JumpMap :=
   if m.card == 0 || len == 0 then m
   else
-    let fallback : JumpMap :=
+    let fallback (_ : Unit) : JumpMap :=
       let go : Nat → Trie Nat → Nat → Trie Nat :=
         Nat.rec (fun t _ => t) fun _ ih t cur =>
           let t' := if (t.find? cur).isSome then t.erase cur else t
           ih t' (cur + 1)
       ⟨go len m.trie lo, m.keys, m.card⟩
-    List.casesOn m.keys fallback fun k rest =>
-      List.casesOn rest (if lo ≤ k && k < lo + len then .empty else m) fun _ _ => fallback
+    List.casesOn m.keys (fallback ()) fun k rest =>
+      List.casesOn rest (if lo ≤ k && k < lo + len then .empty else m) fun _ _ => fallback ()
 
 /-- Small-to-large additive merge of two `JumpMap`s. -/
 def JumpMap.merge (a b : JumpMap) : JumpMap :=

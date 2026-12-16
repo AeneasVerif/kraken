@@ -418,6 +418,15 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Lit
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Bounds
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Cert
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Chk0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Enc0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Lit
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Meta
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.SBatch01
 public import LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve

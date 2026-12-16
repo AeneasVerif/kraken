@@ -896,7 +896,7 @@ theorem nv_lk_env_and_whnf_cache :
     unfold lkEnvStructMem at hm3
     let FSortExt := FEnvExt ⋆ FSort
     have hm3 : (cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
-        cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 0#32 ⋆
+        cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 0x100#32 ⋆
         cell (t := i32) (pEnv + 36#64) 2#32 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆
         (FSortExt ⋆ region pCtx 96)) m3 := by
       dsimp only [FSortExt, FEnvExt]; sep_ac hm3
@@ -904,22 +904,23 @@ theorem nv_lk_env_and_whnf_cache :
       cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FSortExt ⋆
       region pCtx 96
     apply lk_env_mark_quot_init_sound
-    refine ⟨0#32, 0#64, FEnvRest, ?_, fun m4 hm4 => ?_⟩
-    · change (cell (t := i32) (pEnv + 32#64) 0#32 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆ FEnvRest) m3
+    refine ⟨0x100#32, 0#64, FEnvRest, ?_, fun m4 hm4 => ?_⟩
+    · change (cell (t := i32) (pEnv + 32#64) 0x100#32 ⋆ cell64 (pEnv + 40#64) 0#64 ⋆ FEnvRest) m3
       dsimp only [FEnvRest]; sep_ac hm3
-    change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆ cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
-      FEnvRest) m4 at hm4
+    change (cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
+      cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest) m4 at hm4
     apply lk_env_is_quot_init_sound
-    refine ⟨1#32, 0#64, cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
+    refine ⟨0x100#32 ||| 1#32, 0#64, cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
       cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
       cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
       cell64 (pEnv + 56#64) 0#64 ⋆ FSort ⋆ region pCtx 96, ?_, ?_⟩
-    · change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆ cell64 (pEnv + 48#64) 0#64 ⋆ _) m4
+    · change (cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
+        cell64 (pEnv + 48#64) 0#64 ⋆ _) m4
       dsimp only [FEnvRest, FSortExt, FEnvExt] at hm4 ⊢; sep_ac hm4
-    · rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+    · rw [ite_eq_left (by decide : ((0x100#32 ||| 1#32 : BitVec 32) &&& 1#32) ≠ 0#32)]
       refine ⟨by decide, ?_⟩
       let FEnvNoTL := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
-        cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+        cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
         cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ cell64 (pEnv + 56#64) 0#64 ⋆ FSort ⋆ region pCtx 96
       apply lk_env_trust_level_sound
       refine ⟨2#32, 0#64, FEnvNoTL, ?_, ?_⟩
@@ -929,7 +930,8 @@ theorem nv_lk_env_and_whnf_cache :
         refine ⟨rfl, ?_⟩
         let FEnvAll := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
           cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
-          cell (t := i32) (pEnv + 32#64) 1#32 ⋆ cell (t := i32) (pEnv + 36#64) 2#32 ⋆
+          cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
+          cell (t := i32) (pEnv + 36#64) 2#32 ⋆
           cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FSortExt
         apply lk_whnf_ctx_init_sound
         refine ⟨FEnvAll, ?_, fun m7 hm7 => ?_⟩
@@ -951,7 +953,7 @@ theorem nv_lk_env_and_whnf_cache :
         rw [ite_eq_right (by decide : ¬ (pS = 0#64 ∨ isTaggedScalar pS = true))]
         refine ⟨hdrS, edS, ⟨cell64 (pS + 8#64) 1#64 ⋆
           cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆ cell64 (pEnv + 16#64) 0#64 ⋆
-          cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) 1#32 ⋆
+          cell64 (pEnv + 24#64) 0#64 ⋆ cell (t := i32) (pEnv + 32#64) (0x100#32 ||| 1#32) ⋆
           cell (t := i32) (pEnv + 36#64) 2#32 ⋆ cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvExt ⋆
           lkWhnfCacheMem (pCtx + 8#64) 0#64 0#64 0#64 ⋆ FCtxRest, ?_⟩, ?_⟩
         · change (LeanObjHdr.bytesRep.atPtr pS hdrS ⋆ cell64 (pS + 16#64) edS ⋆ _) m7

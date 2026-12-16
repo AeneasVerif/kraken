@@ -2194,6 +2194,133 @@ private def runR182GuardTests : MetaM Unit := do
     IO.FS.writeFile f chkSrc
     runLeanSub tmpDir f
 
+private def runR185GuardTests : MetaM Unit := do
+  -- R185 R1+R2: forged `_redArg`/`_boxed`/no-IR/`@[inline]`/`ctorIdx`/unsafe-Init/`sliceOrPanic`/
+  -- `aI` pollution/`Nat.evil`/`Std.Data.Evil.bad!ₘ` + positive `reuse false` & `UsePolyCache`.
+  let evilStdSrc := "namespace Std.Data.Evil\n" ++
+    "def bad!ₘ (n : Nat) : Nat := if n == 0 then panic! \"evil\" else n\n" ++
+    "theorem bad_ok : bad!ₘ 1 = 1 := rfl\nend Std.Data.Evil"
+  let extSrc := String.intercalate "\n" [
+    "import Lean",
+    "namespace R185Ext",
+    "@[noinline] def g (n : Nat) : Nat := n + 1",
+    "@[inline] def gInl (x y : Nat) : Nat := x + y",
+    "@[inline] def gInlU (x y : Nat) : Nat := x + y",
+    "def decoyFold (xs : Array Nat) : Nat := xs.foldl (· + ·) 0",
+    "def polyFold1 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=",
+    "  xs.foldlM (m := Id) (fun a x => pure (f a x)) 0",
+    "def polyFold2 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=",
+    "  xs.foldlM (m := Id) (fun a x => pure (f a x)) 1",
+    "inductive MyEnumRet | a | b",
+    "inductive MyEnumUnsafe | a | b",
+    "section",
+    "set_option compiler.extract_closed false",
+    "set_option compiler.reuse false",
+    "structure R185Box where (a : Nat) (b : Nat) (xs : List Nat)",
+    "def r185Bump (x : R185Box) (n : Nat) : R185Box × Nat :=",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
+    "end",
+    "theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
+    "theorem polyFold1_ok : polyFold1 #[1, 2] (· + ·) = 3 := rfl",
+    "theorem polyFold2_ok : polyFold2 #[1, 2] (· + ·) = 4 := rfl",
+    "open Lean Elab Command Meta Compiler IR in",
+    "run_cmd liftTermElabM do",
+    "  let natTy := mkConst ``Nat; let fn1 ← mkArrow natTy natTy; let fn2 ← mkArrow natTy fn1",
+    "  let xs1 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]",
+    "  let xs2 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩, ⟨⟨2⟩, false, .object⟩]",
+    "  let mkI k : IR.DeclInfo := { maxVar := k, maxJp := 0 }; let (m2, m3) := (mkI 2, mkI 3)",
+    "  let ret999 (v : Nat) : IR.FnBody := .vdecl ⟨v⟩ .object (.lit (.num 999)) (.ret (.var ⟨v⟩))",
+    "  let call1 (nm : Name) : IR.FnBody :=",
+    "    .vdecl ⟨2⟩ .object (.fap nm #[.var ⟨1⟩]) (.ret (.var ⟨2⟩))",
+    "  let call2 (nm : Name) : IR.FnBody :=",
+    "    .vdecl ⟨3⟩ .object (.fap nm #[.var ⟨1⟩, .var ⟨2⟩]) (.ret (.var ⟨3⟩))",
+    "  let addD (nm : Name) (ty val : Lean.Expr) : MetaM Unit := Lean.addDecl (.defnDecl {",
+    "    name := nm, levelParams := [], type := ty, value := val,",
+    "    hints := .regular 0, safety := .safe })",
+    "  let idB := Lean.Expr.lam `n natTy (.bvar 0) .default",
+    "  let app1 (c : Name) := Lean.Expr.lam `n natTy (.app (mkConst c) (.bvar 0)) .default",
+    "  addD `R185Ext.fA2 fn1 (app1 ``g)",
+    "  IR.addDecl (.fdecl (``g ++ `_redArg) xs1 .object (ret999 2) m2)",
+    "  IR.addDecl (.fdecl `R185Ext.fA2 xs1 .object (call1 (``g ++ `_redArg)) m2)",
+    "  addD `R185Ext.fNat2 fn2 (.lam `a natTy (.lam `b natTy",
+    "    (mkApp2 (mkConst ``Nat.add) (.bvar 1) (.bvar 0)) .default) .default)",
+    "  IR.addDecl (.fdecl `Nat.add._redArg xs2 .object (ret999 3) m3)",
+    "  IR.addDecl (.fdecl `R185Ext.fNat2 xs2 .object (call2 `Nat.add._redArg) m3)",
+    "  IR.addDecl (.fdecl ``MyEnumRet.ctorIdx #[⟨⟨1⟩, true, .uint8⟩] .object (ret999 2) m2)",
+    "  IR.addDecl (.fdecl ``MyEnumUnsafe.ctorIdx #[⟨⟨1⟩, true, .uint8⟩] .object",
+    "    (call1 ``Lean.TSyntaxArray.mkImpl) m2)",
+    "  for (nm, cal) in [(`R185Ext.fUnsafeInit, ``Lean.TSyntaxArray.mkImpl),",
+    "      (`R185Ext.fSlicePanic, ``String.Pos.sliceOrPanic),",
+    "      (`R185Ext.evilAI, ``Array.foldlMUnsafe),",
+    "      (`R185Ext.evilAIPriv, ((Name.mkSimple \"_private\" ++ `Init.Data.Array.Basic).num 0)",
+    "        ++ `Array.foldlMUnsafe.fold)] do",
+    "    addD nm fn1 idB; IR.addDecl (.fdecl nm xs1 .object (call1 cal) m2)",
+    "  for (gN, fN, sx, bd) in [(`R185Ext.gRed, `R185Ext.fGRed, `_redArg, ret999 2),",
+    "      (`R185Ext.gRedU, `R185Ext.fGRedU, `_redArg, call1 ``Lean.TSyntaxArray.mkImpl),",
+    "      (`R185Ext.gBox, `R185Ext.fGBox, `_boxed, ret999 2),",
+    "      (`R185Ext.gBoxU, `R185Ext.fGBoxU, `_boxed, call1 ``Lean.TSyntaxArray.mkImpl)] do",
+    "    addD gN fn1 idB; IR.addDecl (.fdecl (gN ++ sx) xs1 .object bd m2)",
+    "    addD fN fn1 (app1 gN); IR.addDecl (.fdecl fN xs1 .object (call1 (gN ++ sx)) m2)",
+    "  for (gN, fN, bd) in [(``gInl, `R185Ext.fInl1, ret999 2),",
+    "      (``gInlU, `R185Ext.fInl2, call1 ``Lean.TSyntaxArray.mkImpl)] do",
+    "    IR.addDecl (.fdecl (gN ++ `_redArg) xs1 .object bd m2)",
+    "    addD fN fn1 (.lam `n natTy (mkApp2 (mkConst gN) (.bvar 0) (mkNatLit 0)) .default)",
+    "    IR.addDecl (.fdecl fN xs1 .object (call1 (gN ++ `_redArg)) m2)",
+    "  addD `R185Ext.fNatEvil fn1 idB; IR.addDecl (.fdecl `Nat.evil xs1 .object (ret999 2) m2)",
+    "  IR.addDecl (.fdecl `R185Ext.fNatEvil xs1 .object (call1 `Nat.evil) m2)",
+    "theorem fA2_zero : R185Ext.fA2 0 = 1 := rfl",
+    "theorem fNat2_zero : R185Ext.fNat2 0 1 = 1 := rfl",
+    "theorem ret_a : MyEnumRet.a.ctorIdx = 0 := rfl",
+    "theorem unsafe_a : MyEnumUnsafe.a.ctorIdx = 0 := rfl",
+    "theorem fUnsafeInit_zero : R185Ext.fUnsafeInit 0 = 0 := rfl",
+    "theorem fSlicePanic_zero : R185Ext.fSlicePanic 0 = 0 := rfl",
+    "theorem thm_gRed : R185Ext.fGRed 0 = 0 := rfl",
+    "theorem thm_gRedU : R185Ext.fGRedU 0 = 0 := rfl",
+    "theorem thm_gBox : R185Ext.fGBox 0 = 0 := rfl",
+    "theorem thm_gBoxU : R185Ext.fGBoxU 0 = 0 := rfl",
+    "theorem thm_fInl1 : R185Ext.fInl1 0 = 0 := rfl",
+    "theorem thm_fInl2 : R185Ext.fInl2 0 = 0 := rfl",
+    "theorem thm_evilAI : decoyFold #[1] + R185Ext.evilAI 0 = 1 := rfl",
+    "theorem thm_evilAIPriv : decoyFold #[1] + R185Ext.evilAIPriv 0 = 1 := rfl",
+    "theorem thm_fNatEvil : R185Ext.fNatEvil 0 = 0 := rfl",
+    "end R185Ext"
+  ]
+  let chkSrc := String.intercalate "\n" [
+    "import Lean", "import R185Ext", "import Std.Data.Evil", "import LeanQbe.T.Native.Std3Guard",
+    "open Lean Elab Command Meta LeanQbe.T.Native.Std3Guard",
+    "section", "set_option compiler.extract_closed false", "set_option compiler.reuse false",
+    "structure LocBox where (a : Nat) (b : Nat) (xs : List Nat)",
+    "def locBump (x : LocBox) (n : Nat) : LocBox × Nat :=",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
+    "end",
+    "theorem locBump_ok : (locBump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
+    "#assert_std3 locBump_ok", "#assert_std3 R185Ext.r185Bump_ok",
+    "#assert_std3 R185Ext.polyFold1_ok", "#assert_std3 R185Ext.polyFold2_ok",
+    "run_cmd liftTermElabM do",
+    "  for (tag, nm) in [(\"p0_1_a2\", ``R185Ext.fA2_zero), (\"p0_1_nat2\", ``R185Ext.fNat2_zero),",
+    "      (\"p0_2_ret\", ``R185Ext.ret_a), (\"p0_2_unsafe\", ``R185Ext.unsafe_a),",
+    "      (\"p0_2_unsafe_init\", ``R185Ext.fUnsafeInit_zero),",
+    "      (\"p0_2_slice_panic\", ``R185Ext.fSlicePanic_zero),",
+    "      (\"r2_gRed\", ``R185Ext.thm_gRed), (\"r2_gRedU\", ``R185Ext.thm_gRedU),",
+    "      (\"r2_gBox\", ``R185Ext.thm_gBox), (\"r2_gBoxU\", ``R185Ext.thm_gBoxU),",
+    "      (\"r2_fInl1\", ``R185Ext.thm_fInl1), (\"r2_fInl2\", ``R185Ext.thm_fInl2),",
+    "      (\"r2_evilAI\", ``R185Ext.thm_evilAI), (\"r2_evilAIPriv\", ``R185Ext.thm_evilAIPriv),",
+    "      (\"r2_fNatEvil\", ``R185Ext.thm_fNatEvil)] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "      throwError \"R185 FAIL [{tag}]: bypass accepted (isOk={r.isOk}, cs={r.csimpDecls})!\"",
+    "  let rStd ← auditDeclStd3 ``Std.Data.Evil.bad_ok",
+    "  unless !rStd.isOk do throwError \"R185 FAIL [r2_std_evil]: Std.Data.Evil.bad!ₘ accepted!\""
+  ]
+  IO.FS.withTempDir fun tmpDir => do
+    let lib ← Lean.getLibDir (← Lean.findSysroot)
+    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked "sh" #["-c",
+      s!"mkdir -p '{tmpDir}/Std/Data' && ln -s '{lib}'/Std.* '{tmpDir}/' && " ++
+      s!"for p in '{lib}'/Std/*; do [ \"$(basename \"$p\")\" != Data ] && " ++
+      s!"ln -s \"$p\" '{tmpDir}/Std/'; done && ln -s '{lib}'/Std/Data/* '{tmpDir}/Std/Data/'"]
+    compileModSub tmpDir "Std.Data.Evil" evilStdSrc; compileModSub tmpDir "R185Ext" extSrc
+    let f := tmpDir / "CheckR185.lean"; IO.FS.writeFile f chkSrc; runLeanSub tmpDir f
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -2354,6 +2481,7 @@ private def runAllP0GuardTests : MetaM Unit := do
   runR157Round4GuardTests
   runR157HotfixGuardTests
   runR182GuardTests
+  runR185GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests

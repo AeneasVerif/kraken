@@ -15,7 +15,7 @@ import LeanQbe.T.FlatLemmas
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepStepExport.Cert`)
 
 Assembles `brepStepExportX64Cert : LinkedCert x64Target ... brepStepExportMod [] [] 0 2048`
-over all `29` functions from `5` slices (`2` `SBatch*` batches) via
+over all `33` functions from `6` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `4` chunk-aligned slices (`ds0..ds3`).
 -/
 
@@ -28,16 +28,16 @@ open LeanQbe.T.Examples.BRep.Src.StepExport
 open LeanQbe.T.Examples.BRep.Build.StepExport
 
 @[expose] public noncomputable def g0 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert00]
+  [cert00, cert01]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert01]
-
-@[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
   [cert02]
 
-@[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+@[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
   [cert03, cert04]
+
+@[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+  [cert05]
 
 @[expose] public noncomputable def brepStepExportX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
@@ -52,7 +52,7 @@ public theorem brepStepExportX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks brepStepExportX64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `29`-fn SysV x86-64 `LinkedCert` for `brepStepExportMod`. -/
+/-- Full `33`-fn SysV x86-64 `LinkedCert` for `brepStepExportMod`. -/
 @[expose] public noncomputable def brepStepExportX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       brepStepExportMod [] [] 0 2048 :=

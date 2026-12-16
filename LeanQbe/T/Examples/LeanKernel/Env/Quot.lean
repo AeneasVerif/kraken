@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Frontend.C0.Cpp.Lower
 import LeanQbe.T.FlatLemmas
@@ -47,6 +48,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 
 /-!
@@ -90,6 +92,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 
 -- Architecture & Accel isolation guard: 0 ISA / 0 Accel imports!
@@ -455,6 +458,9 @@ extern \"C\" {
   u32 lk_env_is_quot_init(LkEnv *env);
   void lk_env_mark_quot_init(LkEnv *env);
   u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+  u32 lk_env_is_entry_clean(BiPool *pool, LkEnv *env, u64 name);
+  void lk_env_mark_quot_clean4(
+      BiPool *pool, LkEnv *env, u64 nm_q, u64 nm_mk, u64 nm_lift, u64 nm_ind);
   u32 lk_quot_err_of_env_rc(u32 rc);
   u64 lk_quot_mk_lps_uv(LkRuntime *rt, u64 nm_u, u64 nm_v);
   u64 lk_quot_mk_name(LkRuntime *rt, u64 pre_borrowed, u64 spec);
@@ -651,6 +657,10 @@ expected<void, KernelErr> env_add_quot(BiPool *pool, LkEnv *env) {
   TRY_VOID(quot_add_const(pool, env, ci_ind.ref()));
   lk_env_mark_quot_init(env);
   rb.commit();
+  /* [STD3-CLEAN-CACHE] Atomic O(1) 4-const Quot block clean update. */
+  if (lk_env_is_entry_clean(pool, env, nm_eq.raw()) != 0u) {
+    lk_env_mark_quot_clean4(pool, env, nm_q.raw(), nm_mk.raw(), nm_lift.raw(), nm_ind.raw());
+  }
   return expected<void, KernelErr>::ok();
 }
 
@@ -677,7 +687,8 @@ extern \"C\" u32 lk_env_add_quot(LkRuntime *rt, void *pool, LkEnv *env) {
 
 /-- Closed acyclic `LeanQbe.T.Module` combining `lkEnvMod`, `lkExprEq_fns`, and `lkQuot_fns`. -/
 @[expose] def lkQuotMod : LeanQbe.T.Module :=
-  { fns := lkEnvMod.fns ++ lkExprEq_fns ++ lkQuot_fns, externs := [], exits := [] }
+  { fns := lkEnvMod.fns ++ lkExprEq_fns ++ lkStd3CleanCache_fns ++ lkQuot_fns
+    externs := [], exits := [] }
 
 end
 

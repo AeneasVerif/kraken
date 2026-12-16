@@ -785,10 +785,12 @@ theorem lk_sf_mk_expected_cs_type_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv
 @[expose] def lkSfListNilSpec : Spec [] [i64] := fun _ m Q _ => Q (1#64, PUnit.unit) m
 
 /-- Complete all-branch CPS contract for `lk_sf_mode_v_check_proof(rt, wctx, mctx)`:
-constructs expected `CallSafe[Within]` type, runs empty-`lctx` non-reentrant `lk_tc_check` &
-`lk_tc_is_def_eq` directly on `wctx->env`, and drops `own_exp` before returning `0#32`/`1#32`. -/
+constructs expected `CallSafe[Within]` type, tries the `~200 ns` `lk_env_const_proof_fastpath`
+(dropping `own_exp` and returning `1#32` on hit), otherwise runs empty-`lctx` non-reentrant
+`lk_tc_check` & `lk_tc_is_def_eq` directly on `wctx->env`, dropping `own_exp` on every exit. -/
 @[expose] def lkSfModeVCheckProofSpec
-    (S_mkExp : Spec [i64, i64, i64] [i64]) (S_sync : Spec [i64, i64] [])
+    (S_mkExp : Spec [i64, i64, i64] [i64]) (S_fp : Spec [i64, i64, i64, i64, i64] [i32])
+    (S_sync : Spec [i64, i64] [])
     (S_mal : Spec [i64, i64] [i64]) (S_free : Spec [i64, i64] [])
     (S_tcInit : Spec [i64, i64, i32, i64, i64, i64] []) (S_tcDest : Spec [i64] [])
     (S_chk : Spec [i64, i64, i64] [i64]) (S_deq : Spec [i64, i64, i64] [i32])
@@ -798,172 +800,199 @@ constructs expected `CallSafe[Within]` type, runs empty-`lctx` non-reentrant `lk
       (cell64 wctx env ⋆ cell64 (cbCtx + 16#64) trBuf ⋆ R0) m ∧
       lkCps S_mkExp (rt, cbCtx, trBuf, ()) (fun (expTy, ()) m4 =>
         if expTy = 0#64 then sfPropOomToWctx wctx 15#32 m4 fun m5 => Q (0#32, ()) m5
-        else ∃ (tcSt4 : BitVec 64) (Rs4 : Mem 64 → Prop),
-          (cell64 cbCtx tcSt4 ⋆ Rs4) m4 ∧
-          lkCps S_sync (tcSt4, env, ()) (fun () m5 =>
-          lkCps S_mal (rt, 120#64, ()) (fun (tcRaw, ()) m6 =>
-            if tcRaw = 0#64 then
-              sfPropOomToWctx wctx 15#32 m6 fun m7 =>
-                lkCps S_dec (rt, expTy, ()) (fun _ m8 => Q (0#32, ()) m8) m7
-            else ∃ (mrd6 fl6 : BitVec 64) (Rm6 : Mem 64 → Prop),
-              (cell64 (cbCtx + 80#64) mrd6 ⋆ cell64 (cbCtx + 88#64) fl6 ⋆ Rm6) m6 ∧
-              lkCps S_tcInit (tcRaw, tcSt4, 1#32, mrd6, fl6, 0#64, ()) (fun () m7 =>
-                ∃ (proofE7 : BitVec 64) (Rp7 : Mem 64 → Prop),
-                  (cell64 (trBuf + 40#64) proofE7 ⋆ Rp7) m7 ∧
-                lkCps S_chk (tcRaw, proofE7, 1#64, ()) (fun (infTy, ()) m8 =>
-                  ∃ (chkErr : BitVec 32) (Rc8 : Mem 64 → Prop),
-                    (cell (t := i32) (tcRaw + 72#64) chkErr ⋆ Rc8) m8 ∧
-                    if infTy = 0#64 ∨ chkErr ≠ 0#32 then
-                      let kFail (m8b : Mem 64) : Prop :=
-                        lkCps S_tcDest (tcRaw, ()) (fun () m9 =>
-                        lkCps S_free (rt, tcRaw, ()) (fun () m10 =>
-                          sfPropOomToWctx wctx chkErr m10 fun m11 =>
-                            lkCps S_dec (rt, expTy, ())
-                              (fun _ m12 => Q (0#32, ()) m12) m11) m9) m8b
-                      if infTy ≠ 0#64 then
-                        lkCps S_dec (rt, infTy, ()) (fun _ m8b => kFail m8b) m8
-                      else kFail m8
-                    else lkCps S_deq (tcRaw, infTy, expTy, ()) (fun (deq, ()) m9 =>
-                      ∃ (deqErr : BitVec 32) (Rd9 : Mem 64 → Prop),
-                        (cell (t := i32) (tcRaw + 72#64) deqErr ⋆ Rd9) m9 ∧
-                      lkCps S_dec (rt, infTy, ()) (fun _ m10 =>
-                      lkCps S_tcDest (tcRaw, ()) (fun () m11 =>
-                      lkCps S_free (rt, tcRaw, ()) (fun () m12 =>
-                        if deq ≠ 1#32 ∨ deqErr ≠ 0#32 then
-                          sfPropOomToWctx wctx deqErr m12 fun m13 =>
-                            lkCps S_dec (rt, expTy, ()) (fun _ m14 => Q (0#32, ()) m14) m13
-                        else lkCps S_dec (rt, expTy, ()) (fun _ m13 => Q (1#32, ()) m13) m12)
-                        m11) m10) m9) m8) m7) m6) m5) m4) m
+        else ∃ (proofE4 : BitVec 64) (Rp4 : Mem 64 → Prop),
+          (cell64 (trBuf + 40#64) proofE4 ⋆ Rp4) m4 ∧
+          lkCps S_fp (rt, 0#64, env, proofE4, expTy, ()) (fun (fp, ()) m4b =>
+            if fp ≠ 0#32 then
+              lkCps S_dec (rt, expTy, ()) (fun _ m4c => Q (1#32, ()) m4c) m4b
+            else ∃ (tcSt4 : BitVec 64) (Rs4 : Mem 64 → Prop),
+              (cell64 cbCtx tcSt4 ⋆ Rs4) m4b ∧
+              lkCps S_sync (tcSt4, env, ()) (fun () m5 =>
+              lkCps S_mal (rt, 120#64, ()) (fun (tcRaw, ()) m6 =>
+                if tcRaw = 0#64 then
+                  sfPropOomToWctx wctx 15#32 m6 fun m7 =>
+                    lkCps S_dec (rt, expTy, ()) (fun _ m8 => Q (0#32, ()) m8) m7
+                else ∃ (mrd6 fl6 : BitVec 64) (Rm6 : Mem 64 → Prop),
+                  (cell64 (cbCtx + 80#64) mrd6 ⋆ cell64 (cbCtx + 88#64) fl6 ⋆ Rm6) m6 ∧
+                  lkCps S_tcInit (tcRaw, tcSt4, 1#32, mrd6, fl6, 0#64, ()) (fun () m7 =>
+                    ∃ (proofE7 : BitVec 64) (Rp7 : Mem 64 → Prop),
+                      (cell64 (trBuf + 40#64) proofE7 ⋆ Rp7) m7 ∧
+                    lkCps S_chk (tcRaw, proofE7, 1#64, ()) (fun (infTy, ()) m8 =>
+                      ∃ (chkErr : BitVec 32) (Rc8 : Mem 64 → Prop),
+                        (cell (t := i32) (tcRaw + 72#64) chkErr ⋆ Rc8) m8 ∧
+                        if infTy = 0#64 ∨ chkErr ≠ 0#32 then
+                          let kFail (m8b : Mem 64) : Prop :=
+                            lkCps S_tcDest (tcRaw, ()) (fun () m9 =>
+                            lkCps S_free (rt, tcRaw, ()) (fun () m10 =>
+                              sfPropOomToWctx wctx chkErr m10 fun m11 =>
+                                lkCps S_dec (rt, expTy, ())
+                                  (fun _ m12 => Q (0#32, ()) m12) m11) m9) m8b
+                          if infTy ≠ 0#64 then
+                            lkCps S_dec (rt, infTy, ()) (fun _ m8b => kFail m8b) m8
+                          else kFail m8
+                        else lkCps S_deq (tcRaw, infTy, expTy, ()) (fun (deq, ()) m9 =>
+                          ∃ (deqErr : BitVec 32) (Rd9 : Mem 64 → Prop),
+                            (cell (t := i32) (tcRaw + 72#64) deqErr ⋆ Rd9) m9 ∧
+                          lkCps S_dec (rt, infTy, ()) (fun _ m10 =>
+                          lkCps S_tcDest (tcRaw, ()) (fun () m11 =>
+                          lkCps S_free (rt, tcRaw, ()) (fun () m12 =>
+                            if deq ≠ 1#32 ∨ deqErr ≠ 0#32 then
+                              sfPropOomToWctx wctx deqErr m12 fun m13 =>
+                                lkCps S_dec (rt, expTy, ()) (fun _ m14 => Q (0#32, ()) m14) m13
+                            else lkCps S_dec (rt, expTy, ()) (fun _ m13 => Q (1#32, ()) m13) m12)
+                            m11) m10) m9) m8) m7) m6) m5) m4b) m4) m
 
 theorem lk_sf_mode_v_check_proof_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
-    {S_mkExp : Spec [i64, i64, i64] [i64]} {S_sync : Spec [i64, i64] []}
+    {S_mkExp : Spec [i64, i64, i64] [i64]} {S_fp : Spec [i64, i64, i64, i64, i64] [i32]}
+    {S_sync : Spec [i64, i64] []}
     {S_mal : Spec [i64, i64] [i64]} {S_free : Spec [i64, i64] []}
     {S_tcInit : Spec [i64, i64, i32, i64, i64, i64] []} {S_tcDest : Spec [i64] []}
     {S_chk : Spec [i64, i64, i64] [i64]} {S_deq : Spec [i64, i64, i64] [i32]}
     {S_dec : Spec [i64, i64] [i32]}
-    (hMeM : SpecMono S_mkExp) (hSyM : SpecMono S_sync) (hMaM : SpecMono S_mal)
-    (hFrM : SpecMono S_free) (hTiM : SpecMono S_tcInit) (hTdM : SpecMono S_tcDest)
-    (hCkM : SpecMono S_chk) (hDqM : SpecMono S_deq) (hDeM : SpecMono S_dec)
+    (hMeM : SpecMono S_mkExp) (hFpM : SpecMono S_fp) (hSyM : SpecMono S_sync)
+    (hMaM : SpecMono S_mal) (hFrM : SpecMono S_free) (hTiM : SpecMono S_tcInit)
+    (hTdM : SpecMono S_tcDest) (hCkM : SpecMono S_chk) (hDqM : SpecMono S_deq)
+    (hDeM : SpecMono S_dec)
     (hMkExp : Γ.Has "lk_sf_mk_expected_cs_type" S_mkExp)
+    (hFp : Γ.Has "lk_env_const_proof_fastpath" S_fp)
     (hSync : Γ.Has "lk_sf_sync_ctx_env" S_sync)
     (hMal : Γ.Has "c0_mheap_malloc" S_mal) (hFree : Γ.Has "c0_mheap_free" S_free)
     (hTcInit : Γ.Has "lk_tc_init" S_tcInit) (hTcDest : Γ.Has "lk_tc_destroy" S_tcDest)
     (hNil : Γ.Has "lk_list_nil" lkSfListNilSpec)
     (hChk : Γ.Has "lk_tc_check" S_chk) (hDeq : Γ.Has "lk_tc_is_def_eq" S_deq)
     (hDec : Γ.Has "lk_dec" S_dec) :
-    ∀ xs m Q X, lkSfModeVCheckProofSpec S_mkExp S_sync S_mal S_free S_tcInit S_tcDest S_chk S_deq
-        S_dec xs m Q X →
+    ∀ xs m Q X, lkSfModeVCheckProofSpec S_mkExp S_fp S_sync S_mal S_free S_tcInit S_tcDest
+        S_chk S_deq S_dec xs m Q X →
       Func.wpRoInd ro Γ Ψ lk_sf_mode_v_check_proof.body xs m Q X := by
   dsimp [lk_sf_mode_v_check_proof]; rintro ⟨rt, wctx, cbCtx, ⟨⟩⟩ m Q X ⟨env, trBuf, R0, hm0, hMk⟩
   unfold Func.wpRoInd lk_sf_mode_v_check_proof_body
   sym => fsteps; ftactic =>
-    refine wpRoInd_call_m hMkExp hMeM hMk fun ⟨expTy, ⟨⟩⟩ m4 h4 => ?_
-    clear hm0; dsimp only at h4 ⊢
-    by_cases hex : expTy = 0#64
-    · rw [ite_eq_left hex] at h4; subst hex
-      dsimp only [sfPropOomToWctx] at h4; simp only [↓reduceIte] at h4
-      rcases h4 with ⟨_, _, _, _⟩; sym => fsteps; ftactic => framecalc
-    · rw [ite_eq_right hex] at h4; rcases h4 with ⟨tcSt4, Rs4, hms4, hSy⟩
+  refine wpRoInd_call_m hMkExp hMeM hMk fun r m4 h4 => ?_
+  rcases r with ⟨expTy, ⟨⟩⟩; clear hMk hm0; dsimp only at h4 ⊢
+  by_cases hex : expTy = 0#64
+  · rw [ite_eq_left hex] at h4; subst hex
+    dsimp only [sfPropOomToWctx] at h4; simp only [↓reduceIte] at h4
+    rcases h4 with ⟨_, _, _, _⟩; sym => fsteps; ftactic => framecalc
+  rw [ite_eq_right hex] at h4; rcases h4 with ⟨proofE4, Rp4, hmp4, hFpCall⟩
+  sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hFp hFpM hFpCall fun r m4b h4b => ?_
+  rcases r with ⟨fp, ⟨⟩⟩; clear hFpCall hmp4; dsimp only at h4b ⊢
+  by_cases hfp : fp ≠ 0#32
+  · rw [ite_eq_left hfp] at h4b
+    sym => fsteps; ftactic =>
+      exact wpRoInd_call_m hDec hDeM h4b fun _ _ hq => by sym => fsteps
+  rw [ite_eq_right hfp] at h4b
+  have hfp0 : fp = 0#32 := Classical.not_not.mp hfp; subst hfp0
+  rcases h4b with ⟨tcSt4, Rs4, hms4, hSy⟩
+  sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hSync hSyM hSy fun _ m5 h5 => ?_
+  clear hSy hms4; sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hMal hMaM h5 fun r m6 h6 => ?_
+  rcases r with ⟨tcRaw, ⟨⟩⟩; clear h5; dsimp only at h6 ⊢
+  by_cases htrw : tcRaw = 0#64
+  · rw [ite_eq_left htrw] at h6; subst htrw
+    dsimp only [sfPropOomToWctx] at h6; simp only [↓reduceIte] at h6
+    rcases h6 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
+      rename_i m7 hm7
+      exact wpRoInd_call_m hDec hDeM (hkw m7 (by framecalc using hm7))
+        fun _ _ hq => by sym => fsteps
+  rw [ite_eq_right htrw] at h6; rcases h6 with ⟨mrd6, fl6, Rm6, hmm6, hTi⟩
+  sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hTcInit hTiM hTi fun _ m7 h7 => ?_
+  rcases h7 with ⟨pE7, Rp7, hmp7, hCk⟩
+  clear hTi hmm6; sym => fsteps; ftactic =>
+  refine ⟨fun r m7' => r = (1#64, ()) ∧ m7' = m7, fun _ _ _ _ => False,
+    hNil _ _ _ _ ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => False.elim h⟩
+  intro r m7' hr; rcases r with ⟨nl, ⟨⟩⟩; rcases hr with ⟨hnl, rfl⟩
+  injection hnl with hnl; subst hnl
+  refine wpRoInd_call_m hChk hCkM hCk fun r m8 h8 => ?_
+  rcases r with ⟨infTy, ⟨⟩⟩; rcases h8 with ⟨cErr, Rc8, hmc8, hcBr⟩
+  clear hCk hmp7 hMkExp hFp hSync hMal hTcInit hNil hChk hMeM hFpM hSyM hMaM hTiM hCkM
+  dsimp only at hcBr ⊢
+  by_cases hcf : infTy = 0#64 ∨ cErr ≠ 0#32
+  · rw [ite_eq_left hcf] at hcBr; clear hDeq hDqM
+    by_cases hinf0 : infTy = 0#64
+    · subst hinf0; simp only [not_true_eq_false, ↓reduceIte] at hcBr
       sym => fsteps; ftactic =>
-        refine wpRoInd_call_m hSync hSyM hSy fun () m5 h5 => ?_
-        clear hms4; sym => fsteps; ftactic =>
-          refine wpRoInd_call_m hMal hMaM h5 fun ⟨tcRaw, ⟨⟩⟩ m6 h6 => ?_
-          dsimp only at h6 ⊢
-          by_cases htrw : tcRaw = 0#64
-          · rw [ite_eq_left htrw] at h6; subst htrw
-            dsimp only [sfPropOomToWctx] at h6; simp only [↓reduceIte] at h6
-            rcases h6 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
-              rename_i m7 hm7
-              exact wpRoInd_call_m hDec hDeM (hkw m7 (by framecalc using hm7))
-                fun _ _ hq => by sym => fsteps
-          · rw [ite_eq_right htrw] at h6; rcases h6 with ⟨mrd6, fl6, Rm6, hmm6, hTi⟩
-            sym => fsteps; ftactic =>
-              refine wpRoInd_call_m hTcInit hTiM hTi fun () m7 ⟨pE7, Rp7, hmp7, hCk⟩ => ?_
-              clear hmm6; sym => fsteps; ftactic =>
-                refine ⟨fun r m7' => r = (1#64, ()) ∧ m7' = m7, fun _ _ _ _ => False,
-                  hNil _ _ _ _ ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => False.elim h⟩
-                rintro ⟨nl, ⟨⟩⟩ m7' ⟨hnl, rfl⟩; injection hnl with hnl; subst hnl
-                refine wpRoInd_call_m hChk hCkM hCk
-                  fun ⟨infTy, ⟨⟩⟩ m8 ⟨cErr, Rc8, hmc8, hcBr⟩ => ?_
-                clear hmp7 hMkExp hSync hMal hTcInit hNil hChk hMeM hSyM hMaM hTiM hCkM
-                dsimp only at hcBr ⊢
-                by_cases hcf : infTy = 0#64 ∨ cErr ≠ 0#32
-                · rw [ite_eq_left hcf] at hcBr
-                  clear hDeq hDqM
-                  by_cases hinf0 : infTy = 0#64
-                  · subst hinf0; simp only [not_true_eq_false, ↓reduceIte] at hcBr
-                    sym => fsteps; ftactic =>
-                      refine wpRoInd_call_m hTcDest hTdM hcBr fun () m9 h9 => ?_
-                      sym => fsteps; ftactic =>
-                        refine wpRoInd_call_m hFree hFrM h9 fun () m10 h10 => ?_
-                        clear hTcDest hTdM hFree hFrM; dsimp only [sfPropOomToWctx] at h10
-                        by_cases hce15 : cErr = 15#32
-                        · rw [ite_eq_left hce15] at h10; subst hce15
-                          rcases h10 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
-                            rename_i m11 hm11
-                            exact wpRoInd_call_m hDec hDeM (hkw m11 (by framecalc using hm11))
-                              fun _ _ hq => by sym => fsteps
-                        · rw [ite_eq_right hce15] at h10; sym => fsteps; ftactic =>
-                            exact wpRoInd_call_m hDec hDeM h10 fun _ _ hq => by sym => fsteps
-                  · have hce0 : cErr ≠ 0#32 := hcf.resolve_left hinf0
-                    simp only [hinf0, not_false_eq_true, ↓reduceIte] at hcBr
-                    sym => fsteps; ftactic =>
-                      refine wpRoInd_call_m hDec hDeM hcBr fun _ m8b h8b => ?_
-                      sym => fsteps; ftactic =>
-                        refine wpRoInd_call_m hTcDest hTdM h8b fun () m9 h9 => ?_
-                        sym => fsteps; ftactic =>
-                          refine wpRoInd_call_m hFree hFrM h9 fun () m10 h10 => ?_
-                          clear hTcDest hTdM hFree hFrM; dsimp only [sfPropOomToWctx] at h10
-                          by_cases hce15 : cErr = 15#32
-                          · rw [ite_eq_left hce15] at h10; subst hce15
-                            rcases h10 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
-                              rename_i m11 hm11
-                              exact wpRoInd_call_m hDec hDeM (hkw m11 (by framecalc using hm11))
-                                fun _ _ hq => by sym => fsteps
-                          · rw [ite_eq_right hce15] at h10; sym => fsteps; ftactic =>
-                              exact wpRoInd_call_m hDec hDeM h10 fun _ _ hq => by sym => fsteps
-                · rw [ite_eq_right hcf] at hcBr
-                  have ⟨hinf0, hcEn⟩ := not_or.mp hcf
-                  have hcE0 : cErr = 0#32 := Classical.not_not.mp hcEn; subst hcE0
-                  clear hcf hcEn
-                  sym => fsteps; ftactic =>
-                    refine wpRoInd_call_m hDeq hDqM hcBr
-                      fun ⟨deq, ⟨⟩⟩ m9 ⟨dErr, Rd9, hmd9, hDc9⟩ => ?_
-                    clear hmc8 hinf0 hDeq hDqM
-                    sym => fsteps; ftactic =>
-                      refine wpRoInd_call_m hDec hDeM hDc9 fun _ m10 h10 => ?_
-                      clear hmd9; sym => fsteps; ftactic =>
-                        refine wpRoInd_call_m hTcDest hTdM h10 fun () m11 h11 => ?_
-                        clear hTcDest hTdM; sym => fsteps; ftactic =>
-                          refine wpRoInd_call_m hFree hFrM h11 fun () m12 h12 => ?_
-                          clear hFree hFrM
-                          by_cases hdf : deq ≠ 1#32 ∨ dErr ≠ 0#32
-                          · rw [ite_eq_left hdf] at h12; dsimp only [sfPropOomToWctx] at h12
-                            rintro ⟨_Jdeq, ⟨⟩⟩ ⟨hJdeq, _⟩; dsimp only [Blocks.get] at hJdeq
-                            have hGo : _Jdeq () m12 := by
-                              apply hJdeq
-                              by_cases hde15 : dErr = 15#32
-                              · rw [ite_eq_left hde15] at h12; subst hde15
-                                rcases h12 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
-                                  rename_i m13 hm13
-                                  exact wpRoInd_call_m hDec hDeM
-                                    (hkw m13 (by framecalc using hm13))
-                                    fun _ _ hq => by sym => fsteps
-                              · rw [ite_eq_right hde15] at h12; sym => fsteps; ftactic =>
-                                  exact wpRoInd_call_m hDec hDeM h12 fun _ _ hq => by sym => fsteps
-                            clear hJdeq h12
-                            by_cases hd1 : deq = 1#32
-                            · subst hd1
-                              have hde0 : dErr ≠ 0#32 := hdf.resolve_left (by decide)
-                              sym => fsteps
-                            · sym => fsteps
-                          · rw [ite_eq_right hdf] at h12
-                            have ⟨hd1n, hdEn⟩ := not_or.mp hdf
-                            have hd1 : deq = 1#32 := Classical.not_not.mp hd1n
-                            have hdE0 : dErr = 0#32 := Classical.not_not.mp hdEn
-                            subst hd1; subst hdE0
-                            sym => fsteps; ftactic =>
-                              exact wpRoInd_call_m hDec hDeM h12 fun _ _ hq => by sym => fsteps
+      refine wpRoInd_call_m hTcDest hTdM hcBr fun _ m9 h9 => ?_
+      clear hcBr; sym => fsteps; ftactic =>
+      refine wpRoInd_call_m hFree hFrM h9 fun _ m10 h10 => ?_
+      clear h9 hTcDest hTdM hFree hFrM
+      rintro ⟨_Joom, ⟨⟩⟩ ⟨hJoom, _⟩; dsimp only [Blocks.get] at hJoom
+      have hDecRet : ∀ m11, lkCps (as := [i64, i64]) (bs := [i32]) S_dec (rt, expTy, PUnit.unit)
+          (fun _ m12 => Q (0#32, PUnit.unit) m12) m11 → _Joom () m11 := fun m11 h11 =>
+        hJoom () m11 (wpRoInd_call_m hDec hDeM h11 fun _ _ hq => by sym => fsteps)
+      clear hJoom hDec hDeM; dsimp only [sfPropOomToWctx] at h10
+      by_cases hce15 : cErr = 15#32
+      · rw [ite_eq_left hce15] at h10; subst hce15
+        rcases h10 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
+          rename_i m11 hm11; exact hkw m11 (by framecalc using hm11)
+      · rw [ite_eq_right hce15] at h10
+        have hgo := hDecRet m10 h10; clear hDecRet; sym => fsteps
+    · have hce0 : cErr ≠ 0#32 := hcf.resolve_left hinf0
+      simp only [hinf0, not_false_eq_true, ↓reduceIte] at hcBr
+      sym => fsteps; ftactic =>
+      refine wpRoInd_call_m hDec hDeM hcBr fun _ m8b h8b => ?_
+      clear hcBr; sym => fsteps; ftactic =>
+      refine wpRoInd_call_m hTcDest hTdM h8b fun _ m9 h9 => ?_
+      clear h8b; sym => fsteps; ftactic =>
+      refine wpRoInd_call_m hFree hFrM h9 fun _ m10 h10 => ?_
+      clear h9 hTcDest hTdM hFree hFrM
+      rintro ⟨_Joom, ⟨⟩⟩ ⟨hJoom, _⟩; dsimp only [Blocks.get] at hJoom
+      have hDecRet : ∀ m11, lkCps (as := [i64, i64]) (bs := [i32]) S_dec (rt, expTy, PUnit.unit)
+          (fun _ m12 => Q (0#32, PUnit.unit) m12) m11 → _Joom () m11 := fun m11 h11 =>
+        hJoom () m11 (wpRoInd_call_m hDec hDeM h11 fun _ _ hq => by sym => fsteps)
+      clear hJoom hDec hDeM; dsimp only [sfPropOomToWctx] at h10
+      by_cases hce15 : cErr = 15#32
+      · rw [ite_eq_left hce15] at h10; subst hce15
+        rcases h10 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
+          rename_i m11 hm11; exact hkw m11 (by framecalc using hm11)
+      · rw [ite_eq_right hce15] at h10
+        have hgo := hDecRet m10 h10; clear hDecRet; sym => fsteps
+  rw [ite_eq_right hcf] at hcBr
+  have ⟨hinf0, hcEn⟩ := not_or.mp hcf
+  have hcE0 : cErr = 0#32 := Classical.not_not.mp hcEn; subst hcE0
+  clear hcf hcEn
+  sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hDeq hDqM hcBr fun r m9 h9 => ?_
+  rcases r with ⟨deq, ⟨⟩⟩; rcases h9 with ⟨dErr, Rd9, hmd9, hDc9⟩
+  clear hcBr hmc8 hinf0 hDeq hDqM
+  sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hDec hDeM hDc9 fun _ m10 h10 => ?_
+  clear hDc9 hmd9; sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hTcDest hTdM h10 fun _ m11 h11 => ?_
+  clear h10 hTcDest hTdM; sym => fsteps; ftactic =>
+  refine wpRoInd_call_m hFree hFrM h11 fun _ m12 h12 => ?_
+  clear h11 hFree hFrM
+  by_cases hdf : deq ≠ 1#32 ∨ dErr ≠ 0#32
+  · rw [ite_eq_left hdf] at h12; dsimp only [sfPropOomToWctx] at h12
+    rintro ⟨_Jdeq, ⟨⟩⟩ ⟨hJdeq, _⟩; dsimp only [Blocks.get] at hJdeq
+    have hGo : _Jdeq () m12 := by
+      apply hJdeq
+      rintro ⟨_Joom, ⟨⟩⟩ ⟨hJoom, _⟩; dsimp only [Blocks.get] at hJoom
+      have hDecRet : ∀ m13, lkCps (as := [i64, i64]) (bs := [i32]) S_dec (rt, expTy, PUnit.unit)
+          (fun _ m14 => Q (0#32, PUnit.unit) m14) m13 → _Joom () m13 := fun m13 h13 =>
+        hJoom () m13 (wpRoInd_call_m hDec hDeM h13 fun _ _ hq => by sym => fsteps)
+      clear hJoom hDec hDeM
+      by_cases hde15 : dErr = 15#32
+      · rw [ite_eq_left hde15] at h12; subst hde15
+        rcases h12 with ⟨_, _, _, hkw⟩; sym => fsteps; ftactic =>
+          rename_i m13 hm13; exact hkw m13 (by framecalc using hm13)
+      · rw [ite_eq_right hde15] at h12
+        have hgo := hDecRet m12 h12; clear hDecRet; sym => fsteps
+    clear hJdeq h12
+    by_cases hd1 : deq = 1#32
+    · subst hd1
+      have hde0 : dErr ≠ 0#32 := hdf.resolve_left (by decide)
+      sym => fsteps
+    · sym => fsteps
+  rw [ite_eq_right hdf] at h12
+  have ⟨hd1n, hdEn⟩ := not_or.mp hdf
+  have hd1 : deq = 1#32 := Classical.not_not.mp hd1n
+  have hdE0 : dErr = 0#32 := Classical.not_not.mp hdEn
+  subst hd1; subst hdE0
+  sym => fsteps; ftactic =>
+    exact wpRoInd_call_m hDec hDeM h12 fun _ _ hq => by sym => fsteps
 
 /-- Complete all-branch CPS contract for `lk_sf_mode_v_run_jit(rt, wctx, mctx, kind)`:
 invokes `callInd mctx->jit_exec_fn` via `Ψ`, frees partial outputs on failure, and builds
@@ -1822,6 +1851,8 @@ private def nv2UnitRecogSpec : Spec [i64, i64, i64, i64] [i32] := fun _ m Q _ =>
 private def nv2UnitStd3Spec : Spec [i64, i64, i64] [i32] := fun _ m Q _ => Q (1#32, ()) m
 private def nv2UnitPinSpec : Spec [i64, i64, i64, i64] [i32] := fun _ m Q _ => Q (1#32, ()) m
 private def nv2UnitMkExpSpec : Spec [i64, i64, i64] [i64] := fun _ m Q _ => Q (nv2ExpTyPtr, ()) m
+private def nv2UnitFpSpec : Spec [i64, i64, i64, i64, i64] [i32] :=
+  fun _ m Q _ => Q (0#32, ()) m
 private def nv2UnitSyncSpec : Spec [i64, i64] [] := fun _ m Q _ => Q () m
 private def nv2UnitMalSpec : Spec [i64, i64] [i64] := fun _ m Q _ => Q (nv2TcRawPtr, ()) m
 private def nv2UnitFreeSpec : Spec [i64, i64] [] := fun _ m Q _ => Q () m
@@ -1847,8 +1878,9 @@ private def nv2ModeVUnitPsi : CodeSpecEnv := fun fnAddr as bs xs m Q _ =>
   | _, _ => False
 
 private def nv2ChkPrfSpec : Spec [i64, i64, i64] [i32] :=
-  lkSfModeVCheckProofSpec nv2UnitMkExpSpec nv2UnitSyncSpec nv2UnitMalSpec nv2UnitFreeSpec
-    nv2UnitTcInitSpec nv2UnitTcDestSpec nv2UnitChkSpec nv2UnitDeqSpec nv2UnitDecSpec
+  lkSfModeVCheckProofSpec nv2UnitMkExpSpec nv2UnitFpSpec nv2UnitSyncSpec nv2UnitMalSpec
+    nv2UnitFreeSpec nv2UnitTcInitSpec nv2UnitTcDestSpec nv2UnitChkSpec nv2UnitDeqSpec
+    nv2UnitDecSpec
 
 private def nv2RunJitSpec : Spec [i64, i64, i64, i32] [i64] :=
   lkSfModeVRunJitSpec nv2ModeVUnitPsi nv2UnitDecSpec nv2UnitMkResSpec nv2UnitMkProdSpec
@@ -1869,6 +1901,8 @@ private def nv2ModeVUnitEnv : Env := fun f as bs xs m Q X =>
       nv2UnitPinSpec xs m Q X
   | "lk_sf_mk_expected_cs_type", [.bits 64, .bits 64, .bits 64], [.bits 64] =>
       nv2UnitMkExpSpec xs m Q X
+  | "lk_env_const_proof_fastpath", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 32] =>
+      nv2UnitFpSpec xs m Q X
   | "lk_sf_sync_ctx_env", [.bits 64, .bits 64], [] => nv2UnitSyncSpec xs m Q X
   | "c0_mheap_malloc", [.bits 64, .bits 64], [.bits 64] => nv2UnitMalSpec xs m Q X
   | "c0_mheap_free", [.bits 64, .bits 64], [] => nv2UnitFreeSpec xs m Q X
@@ -1901,7 +1935,10 @@ private theorem nv2ChkPrfSpec_mono : SpecMono nv2ChkPrfSpec := by
   refine ⟨env, trBuf, R0, hm0, ?_⟩
   dsimp only [lkCps, nv2UnitMkExpSpec] at h4 ⊢
   rw [ite_eq_right (by unfold nv2ExpTyPtr; decide)] at h4 ⊢
-  rcases h4 with ⟨tcSt4, Rs4, hms4, h6⟩; refine ⟨tcSt4, Rs4, hms4, ?_⟩
+  rcases h4 with ⟨pE4, Rp4, hmp4, h4b⟩; refine ⟨pE4, Rp4, hmp4, ?_⟩
+  dsimp only [lkCps, nv2UnitFpSpec] at h4b ⊢
+  rw [ite_eq_right (by decide)] at h4b ⊢
+  rcases h4b with ⟨tcSt4, Rs4, hms4, h6⟩; refine ⟨tcSt4, Rs4, hms4, ?_⟩
   dsimp only [lkCps, nv2UnitSyncSpec, nv2UnitMalSpec] at h6 ⊢
   rw [ite_eq_right (by unfold nv2TcRawPtr; decide)] at h6 ⊢
   rcases h6 with ⟨mrd6, fl6, Rm6, hmm6, pE7, Rp7, hmp7, cErr, Rc8, hmc8, hcBr⟩
@@ -2014,6 +2051,9 @@ private theorem nv2ChkPre_ok (Q1 : Post [i32])
   refine ⟨nv2EnvPtr, nv2TrigPtr, _, (by unfold lkSfModeVCtxMem at hm; framecalc using hm), ?_⟩
   dsimp only [lkCps, nv2UnitMkExpSpec]
   rw [ite_eq_right (by unfold nv2ExpTyPtr; decide)]
+  refine ⟨nv2ProofExprPtr, _, (by framecalc using hm), ?_⟩
+  dsimp only [lkCps, nv2UnitFpSpec]
+  rw [ite_eq_right (by decide)]
   refine ⟨nv2TcStPtr, _, (by unfold lkSfModeVCtxMem at hm; framecalc using hm), ?_⟩
   dsimp only [lkCps, nv2UnitSyncSpec, nv2UnitMalSpec]
   rw [ite_eq_right (by unfold nv2TcRawPtr; decide)]
@@ -2120,17 +2160,18 @@ theorem nv_lk_sf_mode_v_cb_live_fire_unit :
       (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
       _ (nv2ModeVMem 0#64 0x55430#64 3#32) _ _ nv2ExecPre_ok
   · exact lk_sf_mode_v_check_proof_wp RoState.empty nv2ModeVUnitEnv nv2ModeVUnitPsi
-      (S_mkExp := nv2UnitMkExpSpec) (S_sync := nv2UnitSyncSpec) (S_mal := nv2UnitMalSpec)
-      (S_free := nv2UnitFreeSpec) (S_tcInit := nv2UnitTcInitSpec) (S_tcDest := nv2UnitTcDestSpec)
+      (S_mkExp := nv2UnitMkExpSpec) (S_fp := nv2UnitFpSpec) (S_sync := nv2UnitSyncSpec)
+      (S_mal := nv2UnitMalSpec) (S_free := nv2UnitFreeSpec)
+      (S_tcInit := nv2UnitTcInitSpec) (S_tcDest := nv2UnitTcDestSpec)
       (S_chk := nv2UnitChkSpec) (S_deq := nv2UnitDeqSpec) (S_dec := nv2UnitDecSpec)
       (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
       (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
       (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
       (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
-      (fun _ _ _ _ _ _ h f => f _ _ h)
+      (fun _ _ _ _ _ _ h f => f _ _ h) (fun _ _ _ _ _ _ h f => f _ _ h)
       (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
       (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-      (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+      (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
       _ (nv2ModeVMem 0#64 0x55430#64 3#32) _ _ (nv2ChkPre_ok _ rfl)
   · exact lk_sf_mode_v_run_jit_wp RoState.empty nv2ModeVUnitEnv nv2ModeVUnitPsi
       (S_dec := nv2UnitDecSpec) (S_mkRes := nv2UnitMkResSpec) (S_mkProd := nv2UnitMkProdSpec)

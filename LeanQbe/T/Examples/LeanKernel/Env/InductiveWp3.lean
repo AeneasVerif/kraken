@@ -884,13 +884,13 @@ theorem lk_ind_state_destroy_wp (Γ : Env)
 @[expose] def lkIndLiveRollbackChain (rt pool env es cap : BitVec 64)
     (qi tl : BitVec 32) (upEnv upGen : BitVec 64)
     (NatAt : BitVec 64 → Nat → Prop) (kns : Nat → Option LkName)
-    (cinfoAt : Nat → Option LkConstInfo) (Keep : Mem 64 → Prop) :
-    List (BitVec 64 × LkName) → BitVec 64 → BitVec 64 → BitVec 64 →
-    List LkEnvSlot → LkEnv → Mem 64 →
-    (List LkEnvSlot → LkEnv → Mem 64 → Prop) → Prop
-  | [], _, _, _, slots, curEnv, m, Q =>
-    Keep m ∧ LkEnvSlotsRefines slots kns cinfoAt cap curEnv ∧ Q slots curEnv m
-  | (nmPtr, qnm) :: rest, len, tombs, ver, slots, curEnv, m, Q =>
+    (cinfoAt : Nat → Option LkConstInfo) (Keep : Mem 64 → Prop)
+    (ps : List (BitVec 64 × LkName)) (len tombs ver : BitVec 64)
+    (slots : List LkEnvSlot) (curEnv : LkEnv) (m : Mem 64)
+    (Q : List LkEnvSlot → LkEnv → Mem 64 → Prop) : Prop :=
+  match ps with
+  | [] => Keep m ∧ LkEnvSlotsRefines slots kns cinfoAt cap curEnv ∧ Q slots curEnv m
+  | (nmPtr, qnm) :: rest =>
     Keep m ∧ env ≠ 0#64 ∧ nmPtr ≠ 0#64 ∧ cap ≠ 0#64 ∧ es ≠ 0#64 ∧
     (cap &&& (cap - 1#64)) = 0#64 ∧ cap.toNat < 2 ^ 59 ∧ slots.length = cap.toNat ∧
     LkEnvSlotsRefines slots kns cinfoAt cap curEnv ∧
@@ -904,12 +904,15 @@ theorem lk_ind_state_destroy_wp (Γ : Env)
         lkIndLiveRollbackChain rt pool env es cap qi tl upEnv upGen NatAt kns cinfoAt Keep
           rest len tombs ver slots (curEnv.erase qnm) m Q
       | some j =>
+        let qi' :=
+          if ((slots[j]!).state &&& 0x0000000100000000#64) ≠ 0#64 then qi &&& 1#32
+          else qi &&& 0x101#32
         ∀ m1,
-          (lkEnvFullMem env es cap (len - 1#64) (tombs + 1#64) qi tl (ver + 1#64)
+          (lkEnvFullMem env es cap (len - 1#64) (tombs + 1#64) qi' tl (ver + 1#64)
             upEnv upGen ⋆ lkEnvSlots es (slots.set j LkEnvSlot.tomb) ⋆ R) m1 →
           lkCps lkDecCoreSpec (rt, (slots[j]!).name, ()) (fun _ =>
             lkCps lkDecCoreSpec (rt, (slots[j]!).cinfo, ()) (fun _ m3 =>
-              lkIndLiveRollbackChain rt pool env es cap qi tl upEnv upGen NatAt kns cinfoAt Keep
+              lkIndLiveRollbackChain rt pool env es cap qi' tl upEnv upGen NatAt kns cinfoAt Keep
                 rest (len - 1#64) (tombs + 1#64) (ver + 1#64)
                 (slots.set j LkEnvSlot.tomb) (curEnv.erase qnm) m3 Q)) m1
 
@@ -952,34 +955,34 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
   let Qpost : Post [] := fun () mEnd => ∃ slotsF : List LkEnvSlot, Q slotsF mEnd ∧
     LkEnvSlotsRefines slotsF kns cinfoAt cap env0 ∧
     ∀ nm : LkName, lkEnvSlotsLookup slotsF kns cinfoAt cap nm = env0.find? nm
-  have hStep : ∀ (ps : List (BitVec 64 × LkName)) (l t v : BitVec 64)
+  have hStep : ∀ (ps : List (BitVec 64 × LkName)) (qi0 : BitVec 32) (l t v : BitVec 64)
       (sl : List LkEnvSlot) (ce : LkEnv) (m0 : Mem 64)
       (Qrb : List LkEnvSlot → LkEnv → Mem 64 → Prop) (Qend : Mem 64 → Prop),
-      lkIndLiveRollbackChain rt pool env es cap qi tl upEnv upGen NatAt kns cinfoAt KeepA
+      lkIndLiveRollbackChain rt pool env es cap qi0 tl upEnv upGen NatAt kns cinfoAt KeepA
         ps l t v sl ce m0 Qrb →
       (∀ slF m1, Qrb slF (lkEnvRollbackPure ce (ps.map Prod.snd)) m1 →
         LkEnvSlotsRefines slF kns cinfoAt cap (lkEnvRollbackPure ce (ps.map Prod.snd)) →
         Qend m1) →
       lkIndRollbackEraseChain rt pool env KeepA (ps.map Prod.fst) m0 Qend := by
     intro ps; induction ps with
-    | nil => intro _ _ _ sl _ m0 _ _ ⟨hK, hRef, hQ⟩ hCont; exact ⟨hK, hCont sl m0 hQ hRef⟩
+    | nil => intro _ _ _ _ sl _ m0 _ _ ⟨hK, hRef, hQ⟩ hCont; exact ⟨hK, hCont sl m0 hQ hRef⟩
     | cons hd rest ih =>
       rcases hd with ⟨nmPtr, qnm⟩
-      intro l t v sl ce m0 Qrb Qend
+      intro qi0 l t v sl ce m0 Qrb Qend
         ⟨hK, henv0, hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
       refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]
       rw [ite_eq_right (not_or.mpr ⟨henv0, hnm0⟩)]
-      refine ⟨es, cap, l, t, qi, tl, v, upEnv, upGen, R, ?_⟩
+      refine ⟨es, cap, l, t, qi0, tl, v, upEnv, upGen, R, ?_⟩
       rw [ite_eq_right (not_or.mpr ⟨hcap0, hes0⟩)]
       refine ⟨NatAt, sl, kns, qnm, hpow, hclt, hsl, hmE, hC, hD, hNm, hMeta, ?_⟩
       cases hfs : lkEnvFindSlot sl kns qnm.hash qnm (cap - 1#64)
           (qnm.hash &&& (cap - 1#64)) cap.toNat with
-      | none => rw [hfs] at hM; exact ih l t v sl (ce.erase qnm) m0 Qrb Qend hM hCont
+      | none => rw [hfs] at hM; exact ih qi0 l t v sl (ce.erase qnm) m0 Qrb Qend hM hCont
       | some j =>
         rw [hfs] at hM; intro m1 hm1
         exact lkCps_mono lkDecCoreSpec_mono (hM m1 hm1) fun _ _ h2 =>
           lkCps_mono lkDecCoreSpec_mono h2 fun _ m3 h3 =>
-            ih (l - 1#64) (t + 1#64) (v + 1#64) (sl.set j LkEnvSlot.tomb) (ce.erase qnm)
+            ih _ (l - 1#64) (t + 1#64) (v + 1#64) (sl.set j LkEnvSlot.tomb) (ce.erase qnm)
               m3 Qrb Qend h3 hCont
   have hMapFst : ((added.zip (addedCIs.map LkConstInfo.name)).reverse).map Prod.fst =
       added.reverse := by rw [List.map_reverse, List.map_fst_zip (by simp [hPairsLen])]
@@ -1038,7 +1041,7 @@ theorem lk_ind_state_destroy_rollback_sound (Γ : Env)
   rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
   refine ⟨addData, addSz, addCap, added, hLenA, hFitA, ?_⟩
   rw [← hMapFst]
-  refine hStep _ len tombs ver slots0 (lkEnvAddAll env0 addedCIs) m _ _ hChain ?_
+  refine hStep _ qi len tombs ver slots0 (lkEnvAddAll env0 addedCIs) m _ _ hChain ?_
   intro slotsF m1 hAR hRefF
   rw [hMapSnd] at hRefF
   have hRef0 : LkEnvSlotsRefines slotsF kns cinfoAt cap env0 :=
@@ -2235,7 +2238,7 @@ theorem nv_lk_ind_state_destroy_rollback : NvRollbackSoundProp := by
         · unfold lkEnvFindSlot; rw [hb0]; simp [slots0]
         · unfold lkEnvFindSlot; rw [hb1]
           simp only [slots0, kns, List.getElem?_cons_succ, List.getElem?_cons_zero]
-          rw [ite_eq_right (by decide : (1#64 : BitVec 64) ≠ 0#64),
+          rw [ite_eq_right (by decide : (1#64 &&& 3#64 : BitVec 64) ≠ 0#64),
             ite_eq_right (fun h => hnm (Option.some.inj h.2.2).symm)]
           have hnxt : (((nm.hash &&& 1#64) + 1#64) &&& 1#64).toNat = 0 := by
             rw [BitVec.toNat_and, BitVec.toNat_add, hb1,

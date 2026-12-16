@@ -365,9 +365,9 @@ def armClearFlags : List Directive :=
 /-- `orr xd, xzr, xs` (`mov xd, xs`, zero-cycle register rename) for GP-to-GP moves;
 `add rd, rs, #0` when either operand is `.SP` (`Instr` builder). -/
 def armMovIns (rd rs : Reg) : List Instr :=
-  let fb := [armIselInsI (w := .W64) (.ADD_e (.low rd .W64) (.low rs .W64) imm0)]
+  let fb (_ : Unit) := [armIselInsI (w := .W64) (.ADD_e (.low rd .W64) (.low rs .W64) imm0)]
   XRegOrSp.casesOn rd (fun d => XRegOrSp.casesOn rs
-    (fun s => [armIselInsI (w := .W64) (.ORR_s (zr d .W64) (xzr .W64) (sh s))]) fb) fb
+    (fun s => [armIselInsI (w := .W64) (.ORR_s (zr d .W64) (xzr .W64) (sh s))]) (fb ())) (fb ())
 
 /-- Move `rs` into `rd` (`orr`/`mov` for GP-to-GP, `add #0` for `.SP`), preserving all flags. -/
 def armMov (rd rs : Reg) : List Directive :=

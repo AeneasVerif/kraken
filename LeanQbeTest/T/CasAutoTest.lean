@@ -8,7 +8,6 @@ import LeanQbe.T.Logic.FrameCalcExt.CasAuto
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # Regression & Smoke Tests for `FrameCalcExt.CasAuto` (`CasAutoTest`)
@@ -116,17 +115,16 @@ theorem oom_ptr_two_allocs_on_fail (Γ : Env) (X : XPost)
         (MockPool st' ⋆ cell64 r.1 0#64 ⋆ cell64 p1 0#64 ⋆ MockObjAt st' obj v ⋆ R) m'))
       X twoAllocExpr m0 := by
   unfold twoAllocExpr
-  have hm0 : (MockPool st0 ⋆ (MockObjAt st0 obj v ⋆ R)) m0 := by framecalc using hm
+  have hm0 : (MockPool st0 ⋆ (MockObjAt st0 obj v ⋆ R)) m0 := by fperm hm
   fcall_oom_ptr hAlloc => p1 st1 m1 using hm0
-    on_fail (wp_unfold; exact Or.inl ⟨st1, by fmono⟩)
+    on_fail (rw [wp_ret]; exact Or.inl ⟨rfl, st1, by fmono⟩)
   rename_i hExt1 hm1
-  have hm1' : (MockPool st1 ⋆ (cell64 p1 0#64 ⋆ MockObjAt st1 obj v ⋆ R)) m1 := by
-    framecalc using hm1
+  have hm1' : (MockPool st1 ⋆ (cell64 p1 0#64 ⋆ MockObjAt st1 obj v ⋆ R)) m1 := by fperm hm1
   fcall_oom_ptr hAlloc => p2 st2 m2 using hm1'
-    on_fail (wp_unfold; exact Or.inl ⟨st2, by fmono⟩)
+    on_fail (rw [wp_ret]; exact Or.inl ⟨rfl, st2, by fmono⟩)
   rename_i hExt2 hm2
-  wp_unfold
-  exact Or.inr ⟨hPtrNe, p1, st2, by fmono, by framecalc using hm2⟩
+  rw [wp_ret]; dsimp only [vals, Arg.val]
+  exact Or.inr ⟨hPtrNe, p1, st2, by fmono, by fperm hm2⟩
 
 /-- `fcall_oom_ptr` on `if (p != 0ULL)` (`CmpOp.ne`) without `on_fail`: verifies both the
 cleanup (`p = 0#64`) and non-null (`p ≠ 0#64`) branches with automatic `fmono`. -/
@@ -141,23 +139,23 @@ theorem oom_ptr_ne_branch (Γ : Env) (X : XPost)
         (MockPool st' ⋆ cell64 r.1 42#64 ⋆ cell64 flag oldFlag ⋆ MockObjAt st' obj v ⋆ R) m'))
       X (neAllocExpr flag) m0 := by
   unfold neAllocExpr
-  have hm0 : (MockPool st0 ⋆ (cell64 flag oldFlag ⋆ MockObjAt st0 obj v ⋆ R)) m0 := by
-    framecalc using hm
+  have hm0 : (MockPool st0 ⋆ (cell64 flag oldFlag ⋆ MockObjAt st0 obj v ⋆ R)) m0 := by fperm hm
   fcall_oom_ptr hAlloc => p st1 m1 using hm0
   · -- Null branch (`p = 0#64`): `*flag = 0; return 0;`
     rename_i hExt1 hm1
-    obtain ⟨hok, hm2⟩ :=
-      store_cell64 0#64 (by framecalc using hm1 : (cell64 flag oldFlag ⋆ _) m1)
+    obtain ⟨hok, hm2⟩ := store_cell64 0#64
+      (by fperm hm1 : (cell64 flag oldFlag ⋆ (MockPool st1 ⋆ MockObjAt st1 obj v ⋆ R)) m1)
     rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok, ?_⟩
     rw [wp_ret]
-    exact Or.inl ⟨rfl, st1, hExt1, by framecalc using hm2⟩
+    exact Or.inl ⟨rfl, st1, hExt1, by fperm hm2⟩
   · -- Non-null branch (`p ≠ 0#64`): `*p = 42; return p;`
     rename_i hExt1 hm1
-    obtain ⟨hok, hm2⟩ :=
-      store_cell64 42#64 (by framecalc using hm1 : (cell64 p 0#64 ⋆ _) m1)
+    obtain ⟨hok, hm2⟩ := store_cell64 42#64
+      (by fperm hm1 :
+        (cell64 p 0#64 ⋆ (MockPool st1 ⋆ cell64 flag oldFlag ⋆ MockObjAt st1 obj v ⋆ R)) m1)
     rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok, ?_⟩
     rw [wp_ret]; dsimp only [vals, Arg.val]
-    exact Or.inr ⟨hPtrNe, st1, hExt1, by framecalc using hm2⟩
+    exact Or.inr ⟨hPtrNe, st1, hExt1, by fperm hm2⟩
 
 /-- Direct `wp_call_oom_ptr_ne` + `oom_ptr_dispatch` combinator smoke test. -/
 theorem oom_ptr_direct_combinator (Γ : Env) (X : XPost)
@@ -174,21 +172,21 @@ theorem oom_ptr_direct_combinator (Γ : Env) (X : XPost)
       .store (t := i64) (Arg.imm 42#64) (Arg.var p) (.ret (rs := [i64]) (Arg.var p, ())))
     hAlloc ?_
   dsimp only [vals, Arg.val]
-  refine ⟨st0, cell64 flag oldFlag ⋆ R, by framecalc using hm, ?_⟩
+  refine ⟨st0, cell64 flag oldFlag ⋆ R, by fperm hm, ?_⟩
   intro p st1 m1 _ ⟨h0, h1⟩
   refine oom_ptr_dispatch (fun hp0 => ?_) (fun hpNe => ?_)
   · have hm1 := h0 hp0
-    obtain ⟨hok, hm2⟩ :=
-      store_cell64 0#64 (by framecalc using hm1 : (cell64 flag oldFlag ⋆ _) m1)
+    obtain ⟨hok, hm2⟩ := store_cell64 0#64
+      (by fperm hm1 : (cell64 flag oldFlag ⋆ (MockPool st1 ⋆ R)) m1)
     rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok, ?_⟩
     rw [wp_ret]
-    exact Or.inl ⟨rfl, st1, by framecalc using hm2⟩
+    exact Or.inl ⟨rfl, st1, by fperm hm2⟩
   · have hm1 := h1 hpNe
-    obtain ⟨hok, hm2⟩ :=
-      store_cell64 42#64 (by framecalc using hm1 : (cell64 p 0#64 ⋆ _) m1)
+    obtain ⟨hok, hm2⟩ := store_cell64 42#64
+      (by fperm hm1 : (cell64 p 0#64 ⋆ (MockPool st1 ⋆ cell64 flag oldFlag ⋆ R)) m1)
     rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok, ?_⟩
     rw [wp_ret]; dsimp only [vals, Arg.val]
-    exact Or.inr ⟨hpNe, st1, by framecalc using hm2⟩
+    exact Or.inr ⟨hpNe, st1, by fperm hm2⟩
 
 /-! ## 2. Hierarchical `CtxBorrow`, `CtxBorrow.trans`, `fborrow`, & `frestore` Tests -/
 
@@ -231,17 +229,16 @@ theorem borrow_scoped_fmono_restore (Γ : Env) (X : XPost)
                   args := (Arg.var r1.1, Arg.imm 0#64, ()) } fun c1 =>
             .jnz (Arg.var c1.1) (.ret (Arg.imm 0#64, ())) (.ret (Arg.var r1.1, ()))) m0 := by
   fborrow (MockPool st0) at hm => (
-    have hm' : (MockPool st0 ⋆ ((MockObjAt st0 a va ⋆ MockObjAt st0 b vb) ⋆ F)) m0 := by
-      framecalc using hm
+    have hm' : (MockPool st0 ⋆ ((MockObjAt st0 a va ⋆ MockObjAt st0 b vb) ⋆ F)) m0 := by fperm hm
     fcall_oom_ptr hAlloc => p st1 m1 using hm')
   · -- Null branch: `TopCtx st1 a b va vb` already restored!
     rename_i hExt1 hm1
-    wp_unfold
-    exact Or.inl ⟨st1, hExt1, by framecalc using hm1⟩
+    rw [wp_ret]
+    exact Or.inl ⟨rfl, st1, hExt1, by fperm hm1⟩
   · -- Non-null branch: `TopCtx st1 a b va vb` already restored!
     rename_i hExt1 hm1
-    wp_unfold
-    exact Or.inr ⟨hPtrNe, st1, hExt1, by framecalc using hm1⟩
+    rw [wp_ret]; dsimp only [vals, Arg.val]
+    exact Or.inr ⟨hPtrNe, st1, hExt1, by fperm hm1⟩
 
 /-- Manual `fborrow` + `fmono` + `frestore` smoke test across a 2-hop transitive lens. -/
 theorem borrow_manual_frestore (st0 st1 : MockState) (a b c w : BitVec 64) (va vb : Nat)
@@ -256,7 +253,7 @@ theorem borrow_manual_frestore (st0 st1 : MockState) (a b c w : BitVec 64) (va v
       sep_iff.mpr ⟨m21, m22, hu2, hd2, ⟨Nat.le_refl _, h21.2⟩, h22⟩⟩
   fmono at hm1
   frestore (TopCtx st1 a b va vb) at hm1
-  framecalc using hm1
+  fperm hm1
 
 /-! ## 3. `IndexedArrayAt` & `wp_while_idx*` Tests -/
 
@@ -313,7 +310,7 @@ theorem while_idx_arr_mut_inc_smoke (Γ : Env) (X : XPost)
     (fun k _ xs => xs = (xs0.take k).map (· + 1#64) ++ xs0.drop k)
     (fun _ _ _ => R) ?_ ?_ ?_
   · intro J hJ
-    wp_unfold
+    rw [wp_jump]; dsimp only [vals, Arg.val]
     exact hJ () xs0 m0 hlen (by simp) hm
   · intro J i _ xs ml hlt hxsLen _ hInv hmSplit hstep
     have haddr : p + i * 8#64 = p + BitVec.ofNat 64 (8 * i.toNat) :=
@@ -321,49 +318,62 @@ theorem while_idx_arr_mut_inc_smoke (Γ : Env) (X : XPost)
     have hcell : (cell64 (p + i * 8#64) (xs[i.toNat]'(hxsLen ▸ hlt)) ⋆
         (array64 p (xs.take i.toNat) ⋆
          array64 (p + BitVec.ofNat 64 (8 * (i.toNat + 1))) (xs.drop (i.toNat + 1)) ⋆ R)) ml := by
-      rw [haddr]; framecalc using hmSplit
+      rw [haddr]; fperm hmSplit
     have hld := loadVal_cell64 hcell
     obtain ⟨hok, hmStore⟩ := store_cell64 (xs[i.toNat]'(hxsLen ▸ hlt) + 1#64) hcell
-    wp_unfold
+    dsimp only [wp, Op.wp, OpCode.wp, vals, Arg.val, lift2]
     refine ⟨_, hld, hok, ?_⟩
     have hInvNext : xs.set i.toNat (xs[i.toNat]'(hxsLen ▸ hlt) + 1#64) =
         (xs0.take (i.toNat + 1)).map (· + 1#64) ++ xs0.drop (i.toNat + 1) := by
       have hxs0_lt : i.toNat < xs0.length := hlen ▸ hlt
-      apply List.ext_getElem (by simp [hxsLen, hlen]; omega)
+      have htk1L : ((xs0.take (i.toNat + 1)).map (· + 1#64)).length = i.toNat + 1 := by
+        rw [List.length_map, List.length_take_of_le hxs0_lt]
+      have htk0L : ((xs0.take i.toNat).map (· + 1#64)).length = i.toNat := by
+        rw [List.length_map, List.length_take_of_le (Nat.le_of_lt hxs0_lt)]
+      have hlenEq : (xs.set i.toNat (xs[i.toNat]'(hxsLen ▸ hlt) + 1#64)).length =
+          ((xs0.take (i.toNat + 1)).map (· + 1#64) ++ xs0.drop (i.toNat + 1)).length := by
+        rw [List.length_set, List.length_append, htk1L, List.length_drop,
+          Nat.add_sub_of_le hxs0_lt, hxsLen, hlen]
+      apply List.ext_getElem hlenEq
       intro j hj1 hj2
       rw [List.getElem_set]
       by_cases hji : i.toNat = j
       · subst hji
-        simp only [↓reduceIte, List.getElem_append_left (by simp; omega : i.toNat <
-          ((xs0.take (i.toNat + 1)).map (· + 1#64)).length), List.getElem_map, List.getElem_take]
+        have hlt1 : i.toNat < ((xs0.take (i.toNat + 1)).map (· + 1#64)).length := by
+          rw [htk1L]; exact Nat.lt_succ_self i.toNat
+        simp only [↓reduceIte, List.getElem_append_left hlt1, List.getElem_map, List.getElem_take]
         have hxs_i : xs[i.toNat]'(hxsLen ▸ hlt) = xs0[i.toNat]'hxs0_lt := by
           have := congrArg (fun l => l[i.toNat]?) hInv
-          rw [List.getElem?_eq_getElem (hxsLen ▸ hlt), List.getElem?_append_right (by simp; omega)]
-            at this
+          rw [List.getElem?_eq_getElem (hxsLen ▸ hlt),
+            List.getElem?_append_right (htk0L.symm ▸ Nat.le_refl _)] at this
           simp only [List.length_map, List.length_take, Nat.min_eq_left (Nat.le_of_lt hxs0_lt),
             Nat.sub_self, List.getElem?_drop, Nat.add_zero,
             List.getElem?_eq_getElem hxs0_lt] at this
           exact Option.some.inj this
         rw [hxs_i]
       · simp only [hji, ↓reduceIte]
-        have hxs_j : xs[j]'(by simp at hj1; exact hj1) =
-            ((xs0.take i.toNat).map (· + 1#64) ++ xs0.drop i.toNat)[j]'(by
-              rw [← hInv]; simp at hj1; exact hj1) := by
+        have hjXs : j < xs.length := by simpa only [List.length_set] using hj1
+        have hxs_j : xs[j]'hjXs =
+            ((xs0.take i.toNat).map (· + 1#64) ++ xs0.drop i.toNat)[j]'(hInv ▸ hjXs) := by
           simp [hInv]
         rw [hxs_j]
         by_cases hjlt : j < i.toNat
-        · rw [List.getElem_append_left (by simp; omega),
-              List.getElem_append_left (by simp; omega)]
+        · rw [List.getElem_append_left (htk0L.symm ▸ hjlt),
+              List.getElem_append_left (htk1L.symm ▸ Nat.lt_succ_of_lt hjlt)]
           simp
-        · rw [List.getElem_append_right (by simp; omega),
-              List.getElem_append_right (by simp; omega)]
-          simp only [List.length_map, List.length_take, List.getElem_drop]
-          congr 1; omega
+        · have hjge : i.toNat + 1 ≤ j :=
+            Nat.lt_of_le_of_ne (Nat.not_lt.mp hjlt) hji
+          rw [List.getElem_append_right (htk0L.symm ▸ Nat.not_lt.mp hjlt),
+              List.getElem_append_right (htk1L.symm ▸ hjge)]
+          simp only [List.length_map, List.length_take,
+            Nat.min_eq_left (Nat.le_of_lt hxs0_lt), Nat.min_eq_left hxs0_lt, List.getElem_drop]
+          congr 1
+          rw [Nat.add_sub_of_le (Nat.not_lt.mp hjlt), Nat.add_sub_of_le hjge]
     refine hstep () (xs[i.toNat]'(hxsLen ▸ hlt) + 1#64) _ hInvNext ?_
-    rw [haddr] at hmStore
-    framecalc using hmStore
+    rw [← haddr]
+    fperm hmStore
   · intro J _ xs ml _ hInv hmExit
-    wp_unfold
+    rw [wp_ret]
     have hfinal : xs = xs0.map (· + 1#64) := by
       rw [hInv, ← hlen, List.take_length, List.drop_length, List.append_nil]
     rwa [hfinal] at hmExit
@@ -392,7 +402,7 @@ theorem neg_cell_all_modes (Γ : Env) (X : XPost)
   obtain ⟨m1, m2, hu, hd, ⟨w0, hcell⟩, hF⟩ := sep_iff.mp hslot
   have hslot' : (cell64 res w0 ⋆ F) m0 := sep_iff.mpr ⟨m1, m2, hu, hd, hcell, hF⟩
   obtain ⟨hok, hm1⟩ := store_cell64 (0#64 - vx) hslot'
-  unfold negCellExpr; wp_unfold
+  dsimp only [negCellExpr, wp, Op.wp, OpCode.wp, vals, Arg.val, lift2]
   exact ⟨vx, hld, hok, hm1⟩
 
 /-- Binary 2-word addition on `Pair64At`:

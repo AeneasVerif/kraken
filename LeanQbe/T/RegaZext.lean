@@ -122,19 +122,20 @@ def baseDispPart (defs : Trie DefFact) (v : Nat) : Nat × BitVec 64 :=
 /-- Helper for `x + cc` (`cc` signed 64-bit disp) when `x` is a `.zextVar 32 64` address tree. -/
 def extractLeaZextImm (defs : Trie DefFact) (x : Nat) (cc : BitVec 64) :
     Option (Option Nat × Nat × Nat × Int64) :=
-  let fb := match zextScalePart? defs x with
+  let fb (_ : Unit) := match zextScalePart? defs x with
     | some (idx, sh, d) =>
       if Nat.blt 0 sh then some (none, idx, sh, Int64.ofBitVec (d + cc)) else none
     | none => none
-  Option.casesOn (addrDefOf true defs x) fb fun df =>
+  Option.casesOn (addrDefOf true defs x) (fb ()) fun df =>
     let onAddr (b i sh : Nat) (d : BitVec 64) :=
       (zextAddrSumVar? defs b i sh).map fun p => (some p.1, p.2.1, sh, Int64.ofBitVec (d + cc))
-    let n3 : Nat → Nat → Nat → Option (Option Nat × Nat × Nat × Int64) := fun _ _ _ => fb
-    let nb : Nat → Nat → BitVec 64 → Option (Option Nat × Nat × Nat × Int64) := fun _ _ _ => fb
-    DefFact.casesOn (motive := fun _ => Option (Option Nat × Nat × Nat × Int64)) df (fun _ _ => fb)
-      nb onAddr (fun _ => fb) n3 nb (fun _ _ _ _ => fb) (fun _ _ _ _ => fb) n3 n3 n3
-      (fun _ _ _ => fb) (fun _ _ _ _ => fb) n3 (fun _ _ _ _ => fb) (fun _ _ => fb) n3 nb
-      (fun _ _ => fb) (fun _ _ => fb) (fun _ _ _ _ _ => fb)
+    let n3 : Nat → Nat → Nat → Option (Option Nat × Nat × Nat × Int64) := fun _ _ _ => fb ()
+    let nb : Nat → Nat → BitVec 64 → Option (Option Nat × Nat × Nat × Int64) := fun _ _ _ => fb ()
+    DefFact.casesOn (motive := fun _ => Option (Option Nat × Nat × Nat × Int64)) df
+      (fun _ _ => fb ()) nb onAddr (fun _ => fb ()) n3 nb (fun _ _ _ _ => fb ())
+      (fun _ _ _ _ => fb ()) n3 n3 n3 (fun _ _ _ => fb ()) (fun _ _ _ _ => fb ()) n3
+      (fun _ _ _ _ => fb ()) (fun _ _ => fb ()) n3 nb (fun _ _ => fb ()) (fun _ _ => fb ())
+      (fun _ _ _ _ _ => fb ())
 
 /-- Extract `(base?, idx, shift, disp)` for 64-bit
 `rd := base? + ((zext 32 64 idx) <<< shift) + disp`

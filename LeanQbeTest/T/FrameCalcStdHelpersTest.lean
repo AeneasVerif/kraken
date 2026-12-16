@@ -55,10 +55,14 @@ private theorem test_bv64_stride_cancellations (a b c : BitVec 64) (k : Nat)
     ((a + BitVec.ofNat 64 k) * 8#64).toNat / 8 = a.toNat + k ∧
     ((a + BitVec.ofNat 64 k) * 4#64).toNat / 4 = a.toNat + k ∧
     ((a + BitVec.ofNat 64 k) * 2#64).toNat / 2 = a.toNat + k := by
-  refine ⟨bv64_add_mul8_div8 (by omega), bv64_add_mul4_div4 (by omega),
-    bv64_add_mul2_div2 (by omega), bv64_add3_mul8_div8 h8,
-    bv64_add_ofNat_mul8_div8 hk8, bv64_add_ofNat_mul4_div4 (by omega),
-    bv64_add_ofNat_mul2_div2 (by omega)⟩
+  have hab : a.toNat + b.toNat < 2 ^ 61 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h8
+  refine ⟨bv64_add_mul8_div8 hab,
+    bv64_add_mul4_div4 (Nat.lt_trans hab (by decide)),
+    bv64_add_mul2_div2 (Nat.lt_trans hab (by decide)),
+    bv64_add3_mul8_div8 h8,
+    bv64_add_ofNat_mul8_div8 hk8,
+    bv64_add_ofNat_mul4_div4 (Nat.lt_trans hk8 (by decide)),
+    bv64_add_ofNat_mul2_div2 (Nat.lt_trans hk8 (by decide))⟩
 
 private theorem test_bv64_slot_indices (sp : BitVec 64)
     (hlo : 1 ≤ sp.toNat) (hhi : 128 + sp.toNat < 2 ^ 61) :
@@ -66,8 +70,10 @@ private theorem test_bv64_slot_indices (sp : BitVec 64)
     ((64#64 + sp - 1#64) * 4#64).toNat / 4 = 64 + (sp.toNat - 1) ∧
     ((32#64 + sp - 1#64) * 2#64).toNat / 2 = 32 + (sp.toNat - 1) := by
   refine ⟨bv64_slot_idx_8 128 1 sp hlo hhi,
-    bv64_slot_idx_4 64 1 sp hlo (by omega),
-    bv64_slot_idx_2 32 1 sp hlo (by omega)⟩
+    bv64_slot_idx_4 64 1 sp hlo (Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_right (by decide : 64 ≤ 128) _) hhi) (by decide)),
+    bv64_slot_idx_2 32 1 sp hlo (Nat.lt_trans
+      (Nat.lt_of_le_of_lt (Nat.add_le_add_right (by decide : 32 ≤ 128) _) hhi) (by decide))⟩
 
 private theorem test_fc_scoped_grind_index64 (x : BitVec 64) (w : BitVec 32) (n k : Nat)
     (hx : x.toNat < 2 ^ 61) (hnk : n + k < 2 ^ 61) :
@@ -87,7 +93,7 @@ private theorem test_list_getD_chained_set (os : List (BitVec 64)) (a b c d : Bi
     os'.getD 0 d = a ∧ os'.getD 1 d = b ∧ os'.getD 2 d = c ∧
     os'.getD 3 d = os[3] ∧ os'.take 2 = ((os.set 0 a).set 1 b).take 2 := by
   refine ⟨by grind, by grind, by grind, by grind, ?_⟩
-  exact list_take_set_of_le _ _ (by omega)
+  exact list_take_set_of_le _ _ (by decide)
 
 /-! ## 2. `BytesU32`: 4-Byte Store Chain, Direct `i32` Store & Pack/Unpack Round-Trip -/
 
@@ -126,10 +132,13 @@ private theorem test_u32_load_pack_bytes (bs : List UInt8) (wordIdx : Nat)
     (b0.setWidth 32 ||| (b1.setWidth 32 <<< (8 : Nat)) |||
       (b2.setWidth 32 <<< (16 : Nat)) ||| (b3.setWidth 32 <<< (24 : Nat))) =
       BitVec.ofNat 32 (u32AtBytes bs wordIdx) := by
-  have h0 : 4 * wordIdx < bs.length := by omega
-  have h1 : 4 * wordIdx + 1 < bs.length := by omega
-  have h2 : 4 * wordIdx + 2 < bs.length := by omega
-  have h3 : 4 * wordIdx + 3 < bs.length := by omega
+  have h0 : 4 * wordIdx < bs.length := Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) hbnd
+  have h1 : 4 * wordIdx + 1 < bs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 1 < 4) _) hbnd
+  have h2 : 4 * wordIdx + 2 < bs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 2 < 4) _) hbnd
+  have h3 : 4 * wordIdx + 3 < bs.length :=
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 3 < 4) _) hbnd
   dsimp only
   rw [ofInt8_ofBytes_take1 bs (4 * wordIdx) h0,
     ofInt8_ofBytes_take1 bs (4 * wordIdx + 1) h1,
@@ -150,7 +159,7 @@ private theorem test_nslice_carve_and_collapse {p : BitVec 64} {k cnt rem : Nat}
   obtain ⟨wss, hlen, hlens, hmS⟩ := region_carve_array32_n h hrem hm
   rw [← hlen] at hmS
   have hfit : wss.length * (4 * cnt) + (rem - wss.length * (4 * cnt)) ≤ 2 ^ 64 := by
-    rw [hlen]; omega
+    rw [hlen, Nat.add_sub_of_le h]; exact hrem
   have hcol := array32Slices_collapse_region hlens hfit hmS
   rwa [hlen, Nat.add_sub_of_le h] at hcol
 
@@ -162,7 +171,7 @@ private theorem test_nslice64_carve_and_collapse {p : BitVec 64} {k cnt rem : Na
   obtain ⟨wss, hlen, hlens, hmS⟩ := region_carve_array64_n h hrem hm
   rw [← hlen] at hmS
   have hfit : wss.length * (8 * cnt) + (rem - wss.length * (8 * cnt)) ≤ 2 ^ 64 := by
-    rw [hlen]; omega
+    rw [hlen, Nat.add_sub_of_le h]; exact hrem
   have hcol := array64Slices_collapse_region hlens hfit hmS
   rwa [hlen, Nat.add_sub_of_le h] at hcol
 
@@ -182,12 +191,16 @@ private theorem test_carve7_keep0_collapse6 {p : BitVec 64} {cnt rem : Nat}
       array (t := i32) (p + BitVec.ofNat 64 (5 * (4 * cnt))) w5 ⋆
       array (t := i32) (p + BitVec.ofNat 64 (6 * (4 * cnt))) w6 ⋆
       region (p + BitVec.ofNat 64 (7 * (4 * cnt))) (rem - 7 * (4 * cnt)) ⋆
-      (array (t := i32) p w0 ⋆ R)) m := by
-    framecalc using hm7
-  have hm6 := region_collapse_array32_6_tail h1 h2 h3 h4 h5 h6 (by omega) hm7'
-  have hlenEq : 6 * (4 * cnt) + (rem - 7 * (4 * cnt)) = rem - 4 * cnt := by omega
+      (array (t := i32) p w0 ⋆ R)) m := fperm% hm7
+  have hlenEq : 6 * (4 * cnt) + (rem - 7 * (4 * cnt)) = rem - 4 * cnt := by
+    have h7 : 7 * (4 * cnt) = 4 * cnt + 6 * (4 * cnt) := by
+      rw [Nat.succ_mul 6, Nat.add_comm]
+    rw [h7, ← Nat.sub_sub, Nat.add_sub_of_le (Nat.le_sub_of_add_le' (h7 ▸ h))]
+  have hfit6 : 6 * (4 * cnt) + (rem - 7 * (4 * cnt)) ≤ 2 ^ 64 :=
+    hlenEq.symm ▸ Nat.le_trans (Nat.sub_le rem (4 * cnt)) hrem
+  have hm6 := region_collapse_array32_6_tail h1 h2 h3 h4 h5 h6 hfit6 hm7'
   rw [hlenEq] at hm6
-  exact ⟨w0, h0, by framecalc using hm6⟩
+  exact ⟨w0, h0, fperm% hm6⟩
 
 private theorem test_wasmMemInv_bytes_and_array32_roundtrip
     {vmCtx memBase memLen memCap : BitVec 64} {off words : Nat}
@@ -195,7 +208,8 @@ private theorem test_wasmMemInv_bytes_and_array32_roundtrip
     (hfit : off + 8 * words ≤ memCap.toNat)
     (hm : WasmMemInv true vmCtx memBase memLen memCap R m) :
     WasmMemInv true vmCtx memBase memLen memCap R m := by
-  have hfit32 : off + 4 * words ≤ memCap.toNat := by omega
+  have hfit32 : off + 4 * words ≤ memCap.toNat :=
+    Nat.le_trans (Nat.add_le_add_left (Nat.mul_le_mul_right words (by decide : 4 ≤ 8)) off) hfit
   obtain ⟨hLenCap, bs, hbs, hmBs⟩ := wasmMemInv_carve_bytes (len := 4 * words) hfit32 hm
   have hm1 := wasmMemInv_merge_bytes hLenCap hfit32 hbs hmBs
   obtain ⟨_, ws, hws, hmArr⟩ := wasmMemInv_carve_array32 hfit32 hm1
