@@ -71,7 +71,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # Phase 1 Mutual Non-Nested Inductives (`Env/Inductive`, Wave 4 `c0++1` 1:1 Port)
 
 Architecture-isolated (`0` ISA / `0` `Accel/` imports, `0` `stackalloc`, acyclic, `<= 6` args,
-`<= std3`) `c0++1` port of Lean `4.38.0` (`6cb9bf8b09`) `src/kernel/inductive.cpp:119-874,1222-1250`:
+`<= std3`) `c0++1` port of Lean `4.38.0` (`6cb9bf8b09`)
+`src/kernel/inductive.cpp:119-874,1222-1250`:
 `LkIndTcOps` (`56` B), `LkIndState` (`288` B), pre-checks (`precheck_decl`), and full 12-step
 `class add_inductive_fn` with `ScopedAxiomDecls`, `ScopedLctxCtx`, `ScopedEnvRollback`, and
 atomic `[STD3-CLEAN-CACHE]` inductive-block clean marking.

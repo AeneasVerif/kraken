@@ -1488,7 +1488,8 @@ private theorem wp_rollback_ret {Γ Γc : Env} (hsub : EnvSub Γc Γ) {Q : Post 
             mRd64 (st + 296#64) (fun addD => mRd64 (st + 304#64) (fun addSz =>
               cCall Γc "lk_env_update_clean_induct_block" t5 [i32] (rt, pool, env, addD, addSz, ())
                 (fun _ => cDec Γc rt allNms
-                  (mEnvRollback Γc rt pool env st auxEnv decl' false (true, 0#32, ()) Q)))) m2) m1) m
+                  (mEnvRollback Γc rt pool env st auxEnv decl' false
+                    (true, 0#32, ()) Q)))) m2) m1) m
   | n + 1, ai, m =>
     mRd64 (st + 232#64) (fun sz m1 =>
       ai.ult sz = true ∧

@@ -2150,7 +2150,7 @@ theorem nv_lk_env_erase_vec_rollback : NvEraseVecRollbackProp := by
         · unfold lkEnvFindSlot; rw [hb0]; simp [slots0]
         · unfold lkEnvFindSlot; rw [hb1]
           simp only [slots0, kns, List.getElem?_cons_succ, List.getElem?_cons_zero]
-          rw [ite_eq_right (by decide : (1#64 : BitVec 64) ≠ 0#64),
+          rw [ite_eq_right (by decide : (1#64 &&& 3#64 : BitVec 64) ≠ 0#64),
             ite_eq_right (fun h => hnm (Option.some.inj h.2.2).symm)]
           have hnxt : (((nm.hash &&& 1#64) + 1#64) &&& 1#64).toNat = 0 := by
             rw [BitVec.toNat_and, BitVec.toNat_add, hb1,

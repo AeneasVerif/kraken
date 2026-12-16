@@ -1816,15 +1816,20 @@ theorem nv_lk_ind_run_12step_concrete :
       (fun (ok, err, ()) m' => ok = true ∧ err = 0#32 ∧ m' = m0) (fun _ _ _ _ => False) := by
   intro Γok; let b := 0x3000#64; let mI : Mem 64 := (List.replicate 288 0).At b
   have hR : region b 288 mI := ⟨_, List.length_replicate, rfl⟩
-  rw [show (288 : Nat) = 8 + (8 + (8 + (48 + (8 + (96 + (8 + 104)))))) from rfl] at hR
+  rw [show (288 : Nat) = 8 + (8 + (8 + (48 + (8 + (96 + (8 + (56 + (8 + (8 + 32))))))))) from rfl]
+    at hR
   repeat rw [region_split (by decide)] at hR
   rw [show b + 8#64 + 8#64 = b + 16#64 by decide,
     show b + 16#64 + 8#64 + 48#64 = b + 72#64 by decide,
-    show b + 72#64 + 8#64 + 96#64 = b + 176#64 by decide] at hR
+    show b + 72#64 + 8#64 + 96#64 = b + 176#64 by decide,
+    show b + 176#64 + 8#64 + 56#64 = b + 240#64 by decide,
+    show b + 240#64 + 8#64 = b + 248#64 by decide] at hR
   obtain ⟨m1, hm1⟩ := nv_put64 0x1000#64 (show (region (b + 8#64) 8 ⋆ _) mI by framecalc using hR)
   obtain ⟨m2, hm2⟩ := nv_put64 0x2000#64 (show (region (b + 16#64) 8 ⋆ _) m1 by framecalc using hm1)
   obtain ⟨m3, hm3⟩ := nv_put64 1#64 (show (region (b + 72#64) 8 ⋆ _) m2 by framecalc using hm2)
-  obtain ⟨m0, hm0⟩ := nv_put64 1#64 (show (region (b + 176#64) 8 ⋆ _) m3 by framecalc using hm3)
+  obtain ⟨m4, hm4⟩ := nv_put64 1#64 (show (region (b + 176#64) 8 ⋆ _) m3 by framecalc using hm3)
+  obtain ⟨m5, hm5⟩ := nv_put64 0#64 (show (region (b + 240#64) 8 ⋆ _) m4 by framecalc using hm4)
+  obtain ⟨m0, hm0⟩ := nv_put64 0#64 (show (region (b + 248#64) 8 ⋆ _) m5 by framecalc using hm5)
   refine ⟨m0, lean__add_inductive_fn__run_wp Γok Γok (fun _ _ _ _ _ _ _ h => h) _ m0 _ _ ?_⟩
   refine ⟨1#64, _, by framecalc using hm0, ?_⟩
   simp only [show (1#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte]
@@ -1833,7 +1838,9 @@ theorem nv_lk_ind_run_12step_concrete :
   dsimp only [cWrapRc, cTryV]
   repeat (refine cCall_intro ?_; simp only [Γok, ne_eq, not_true_eq_false, Bool.true_eq_false,
     ↓reduceIte])
-  exact ⟨trivial, trivial, trivial⟩
+  refine ⟨0x1000#64, _, by framecalc using hm0, 0x2000#64, _, by framecalc using hm0,
+    0#64, _, by framecalc using hm0, 0#64, _, by framecalc using hm0, ?_⟩
+  refine cCall_intro ?_; exact ⟨trivial, trivial, rfl⟩
 end
 private theorem lkIndWp6_std3_bundle : True := by
   let _ := @cCall_mono; let _ := @cCall_intro; let _ := @wp_cCall
