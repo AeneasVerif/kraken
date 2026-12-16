@@ -753,26 +753,27 @@ def recordAddBase (dfx : DefFact) (y : Nat) (dfy? : Option DefFact) : Option Def
 def recordAddVarVar (defs : Trie DefFact) (x y : Nat) : DefFact :=
   let dfx? := defs.find? x
   let dfy? := defs.find? y
-  let fb :=
-    let s1 := dfx?.bind (recordAddScale defs · dfy? y)
-    let s2 := dfy?.bind (recordAddScale defs · dfx? x)
-    let b1 := dfx?.bind (recordAddBase · y dfy?)
-    let b2 := dfy?.bind (recordAddBase · x dfx?)
-    (s1 <|> s2 <|> b1 <|> b2).getD (.addrSum x y 0 0)
-  let chkY := Option.casesOn dfy? fb fun dfy =>
-    let n3 : Nat → Nat → Nat → DefFact := fun _ _ _ => fb
-    let nb : Nat → Nat → BitVec 64 → DefFact := fun _ _ _ => fb
-    DefFact.casesOn (motive := fun _ => DefFact) dfy (fun _ _ => fb) nb (fun _ _ _ _ => fb)
-      (fun c => recordAddVarImm defs x c) n3 nb (fun _ _ _ _ => fb) (fun _ _ _ _ => fb) n3 n3 n3
-      (fun _ _ _ => fb) (fun _ _ _ _ => fb) n3 (fun _ _ _ _ => fb) (fun _ _ => fb) n3 nb
-      (fun _ _ => fb) (fun _ _ => fb) (fun _ _ _ _ _ => fb)
-  Option.casesOn dfx? chkY fun dfx =>
-    let n3 : Nat → Nat → Nat → DefFact := fun _ _ _ => chkY
-    let nb : Nat → Nat → BitVec 64 → DefFact := fun _ _ _ => chkY
-    DefFact.casesOn (motive := fun _ => DefFact) dfx (fun _ _ => chkY) nb (fun _ _ _ _ => chkY)
-      (fun c => recordAddVarImm defs y c) n3 nb (fun _ _ _ _ => chkY) (fun _ _ _ _ => chkY) n3 n3
-      n3 (fun _ _ _ => chkY) (fun _ _ _ _ => chkY) n3 (fun _ _ _ _ => chkY) (fun _ _ => chkY) n3 nb
-      (fun _ _ => chkY) (fun _ _ => chkY) (fun _ _ _ _ _ => chkY)
+  let fb (_ : Unit) :=
+    ((dfx?.bind (recordAddScale defs · dfy? y)) <|>
+     (dfy?.bind (recordAddScale defs · dfx? x)) <|>
+     (dfx?.bind (recordAddBase · y dfy?)) <|>
+     (dfy?.bind (recordAddBase · x dfx?))).getD (.addrSum x y 0 0)
+  let chkY (_ : Unit) := Option.casesOn dfy? (fb ()) fun dfy =>
+    let n3 : Nat → Nat → Nat → DefFact := fun _ _ _ => fb ()
+    let nb : Nat → Nat → BitVec 64 → DefFact := fun _ _ _ => fb ()
+    DefFact.casesOn (motive := fun _ => DefFact) dfy (fun _ _ => fb ()) nb
+      (fun _ _ _ _ => fb ()) (fun c => recordAddVarImm defs x c) n3 nb (fun _ _ _ _ => fb ())
+      (fun _ _ _ _ => fb ()) n3 n3 n3 (fun _ _ _ => fb ()) (fun _ _ _ _ => fb ()) n3
+      (fun _ _ _ _ => fb ()) (fun _ _ => fb ()) n3 nb (fun _ _ => fb ()) (fun _ _ => fb ())
+      (fun _ _ _ _ _ => fb ())
+  Option.casesOn dfx? (chkY ()) fun dfx =>
+    let n3 : Nat → Nat → Nat → DefFact := fun _ _ _ => chkY ()
+    let nb : Nat → Nat → BitVec 64 → DefFact := fun _ _ _ => chkY ()
+    DefFact.casesOn (motive := fun _ => DefFact) dfx (fun _ _ => chkY ()) nb
+      (fun _ _ _ _ => chkY ()) (fun c => recordAddVarImm defs y c) n3 nb (fun _ _ _ _ => chkY ())
+      (fun _ _ _ _ => chkY ()) n3 n3 n3 (fun _ _ _ => chkY ()) (fun _ _ _ _ => chkY ()) n3
+      (fun _ _ _ _ => chkY ()) (fun _ _ => chkY ()) n3 nb (fun _ _ => chkY ()) (fun _ _ => chkY ())
+      (fun _ _ _ _ _ => chkY ())
 
 def recordRmwBin (w : Nat) (op : RmwOp) (a b : Arg VNat (.bits w)) : Option DefFact :=
   if !Nat.ble w 64 then none

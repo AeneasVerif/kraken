@@ -394,16 +394,25 @@ def selfOrrStep? (d1 d2 : Directive) : Option Directive :=
 /-- Single-step adjacency matcher combining two `STR`s into `STP`, two `LDR`s into `LDP`, or
 eliding a redundant 32-bit self-`ORR` after a upper-32-zeroing 64-bit `AND_i`/`UBFM`. -/
 def pairStep? (d1 d2 : Directive) : Option Directive :=
-  let fb := selfOrrStep? d1 d2
-  Option.casesOn (pairCand? d1) fb fun c1 => Option.casesOn (pairCand? d2) fb fun c2 =>
-    PairCand.casesOn c1
-      (fun w1 s1 b1 o1 => PairCand.casesOn c2
-        (fun w2 s2 b2 o2 => sameWidthOrZr w1 w2 s1 s2 fb fun w s1 s2 =>
-          pairStoreAux? w s1 b1 o1 s2 b2 o2)
-        (fun _ _ _ _ => fb))
-      (fun w1 r1 b1 o1 => PairCand.casesOn c2 (fun _ _ _ _ => fb)
-        (fun w2 r2 b2 o2 => sameWidthOrZr w1 w2 r1 r2 fb fun w r1 r2 =>
-          pairLoadAux? w r1 b1 o1 r2 b2 o2))
+  let fb (_ : Unit) := selfOrrStep? d1 d2
+  Option.casesOn (pairCand? d1) (fb ()) fun c1 =>
+    Option.casesOn (pairCand? d2) (fb ()) fun c2 =>
+      PairCand.casesOn c1
+        (fun w1 s1 b1 o1 => PairCand.casesOn c2
+          (fun w2 s2 b2 o2 =>
+            RegWidth.casesOn (motive := fun w1 => RegOrZr w1 → Option Directive) w1
+              (fun s1 => RegWidth.casesOn (motive := fun w2 => RegOrZr w2 → Option Directive) w2
+                (fun s2 => pairStoreAux? .W32 s1 b1 o1 s2 b2 o2) (fun _ => fb ()) s2)
+              (fun s1 => RegWidth.casesOn (motive := fun w2 => RegOrZr w2 → Option Directive) w2
+                (fun _ => fb ()) (fun s2 => pairStoreAux? .W64 s1 b1 o1 s2 b2 o2) s2) s1)
+          (fun _ _ _ _ => fb ()))
+        (fun w1 r1 b1 o1 => PairCand.casesOn c2 (fun _ _ _ _ => fb ())
+          (fun w2 r2 b2 o2 =>
+            RegWidth.casesOn (motive := fun w1 => RegOrZr w1 → Option Directive) w1
+              (fun r1 => RegWidth.casesOn (motive := fun w2 => RegOrZr w2 → Option Directive) w2
+                (fun r2 => pairLoadAux? .W32 r1 b1 o1 r2 b2 o2) (fun _ => fb ()) r2)
+              (fun r1 => RegWidth.casesOn (motive := fun w2 => RegOrZr w2 → Option Directive) w2
+                (fun _ => fb ()) (fun r2 => pairLoadAux? .W64 r1 b1 o1 r2 b2 o2) r2) r1))
 
 /-- Convert a memory-extend shift amount (`E0..E3`) to the matching arithmetic `ExtendAmount`. -/
 def memExtToExt (a : MemExtendAmount) : ExtendAmount := MemExtendAmount.casesOn a .E0 .E1 .E2 .E3
@@ -1504,18 +1513,19 @@ def pairChunks : List Directive → List PairChunk | [] => [] | ds => pairChunks
 `d2` after an `ADD` in `pairStep3Add?`, or the final directive of `pairBlock?`) or the elided
 `ORR wd, wzr, wd` second operand of `selfOrrStep?`. -/
 def isPairMemDir (d : Directive) : Bool :=
-  let fb := isSelfMov32 d || isSelfUbfm64 d
+  let fb (_ : Unit) := isSelfMov32 d || isSelfUbfm64 d
   Kraken.Directive.casesOn d
     (fun ins =>
-      let f1 {α : Type} (_ : α) := fb; let f2 {α β : Type} (_ : α) (_ : β) := fb
-      let f3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) := fb
-      let f4 {α β γ δ : Type} (_ : α) (_ : β) (_ : γ) (_ : δ) := fb
+      let f1 {α : Type} (_ : α) := fb (); let f2 {α β : Type} (_ : α) (_ : β) := fb ()
+      let f3 {α β γ : Type} (_ : α) (_ : β) (_ : γ) := fb ()
+      let f4 {α β γ δ : Type} (_ : α) (_ : β) (_ : γ) (_ : δ) := fb ()
       @Operation.casesOn (fun _ _ => Bool) ins.operation_size ins.operation
-        (fun _ src => AddrOrLit.casesOn src (fun _ => true) (fun _ => fb)) (fun _ _ => true)
+        (fun _ src => AddrOrLit.casesOn src (fun _ => true) (fun _ => fb ())) (fun _ _ => true)
         f2 f2 f3 f3 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f3
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f3 f3 f4 f4 f4 f4
         f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f2 f2 f2 f2 f2 f2 f4
-        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1 f2 f2 f3 f3 fb f2)
+        f3 f3 f3 f3 f3 f3 f3 f4 f4 f4 f4 f4 f4 f4 f4 f2 f2 f1 f2 f1 f1 f1 f1
+        f2 f2 f3 f3 (fb ()) f2)
     (fun _ => false) (fun _ => false) (fun _ _ => false)
 
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,

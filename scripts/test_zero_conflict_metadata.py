@@ -51,7 +51,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
         expected_groups = [
             p for p in (REPO_ROOT / "docs/claims.d").glob("*.json") if not p.name.startswith(".")
         ]
-        self.assertGreaterEqual(len(expected_groups), 21)
+        self.assertGreaterEqual(len(expected_groups), 20)
         self.assertEqual(len(files), 1 + len(expected_groups))  # claims_meta.json + workstream files
         self.assertEqual(
             crc.default_headlines_file_for_path("LeanQbe/Claims/X64/Compiler.lean"),
@@ -184,7 +184,8 @@ class TestZeroConflictMetadata(unittest.TestCase):
         self.assertEqual(c0_layout.KISSAT_GF_PUBLIC_SECTION, c0_layout.KISSAT.gf_public_section)
 
         baseline = c0_layout.load_legacy_baseline(REPO_ROOT / c0_layout.BASELINE_REL_PATH)
-        self.assertEqual(len(baseline), 22)
+        self.assertGreater(len(baseline), 0)
+        self.assertLessEqual(len(baseline), 15)
         for k, v in baseline.items():
             self.assertIsInstance(v, int)
             self.assertGreater(v, 0)

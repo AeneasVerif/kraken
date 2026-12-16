@@ -944,7 +944,7 @@ private theorem opBinScrIns_else_eq (scr : List (Reg64 × BitVec 64)) (k : AluBi
   have hneg : ¬(td || Width.W64 != .W64) = true := by
     rw [show td = _ from opBinScrIns_tryDispNone_eq .W64 k pa pb vh, hdi]; decide
   rw [ite_eq_right hneg]
-  have hfb_eq : fb = opBinScrFallback scr .W64 k pa pb rd vh := by
+  have hfb_eq : fb () = opBinScrFallback scr .W64 k pa pb rd vh := by
     dsimp only [fb, opBinScrFallback]
     rw [show _scr = opBinScrNext scr .W64 k pa pb rd from opBinScrNext_eq scr .W64 k pa pb rd]
   rw [hfb_eq]; delta opBinScrElse; cases pa <;> first | rfl | (cases pb <;> rfl)

@@ -538,7 +538,7 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
   let exactTable := buildExactGateTable tgt
   let resolveConcrete (ma mb : UInt32) (pin? : Option UInt32) (origHint? : Option Nat) :
       Option UInt32 :=
-    let fallback :=
+    let fallback (_ : Unit) :=
       let tryHint :=
         match origHint? with
         | some oi =>
@@ -551,8 +551,8 @@ def buildMulCutWitness (tgt : Aig) (tgtOuts : Array UInt32)
       | some tl => some tl
       | none => lookupExactOrFold exactTable ma mb
     match pin? with
-    | some tl => if gateMatch tgt nPi ma mb tl then some tl else fallback
-    | none => fallback
+    | some tl => if gateMatch tgt nPi ma mb tl then some tl else fallback ()
+    | none => fallback ()
   let mut laneToTgt : Array UInt32 := Array.mkEmpty nLane
   for i in [0:nLane] do
     let (la, lb) := lanes.nodes[i]!
@@ -825,11 +825,11 @@ def buildShellEmbedMap (label : String) (src : Aig) (srcOuts : Array UInt32)
     let (la, lb) := src.nodes[j]!
     let ma := mapShellToCecLit nSrcPi piMap srcToTgt la
     let mb := mapShellToCecLit nSrcPi piMap srcToTgt lb
-    let fallback := lookupExactOrFold exactTable ma mb
+    let fallback (_ : Unit) := lookupExactOrFold exactTable ma mb
     let tl? : Option UInt32 :=
       match pin[j]! with
-      | some tl => if gateMatch tgt nTgtPi ma mb tl then some tl else fallback
-      | none => fallback
+      | some tl => if gateMatch tgt nTgtPi ma mb tl then some tl else fallback ()
+      | none => fallback ()
     match tl? with
     | some tl => srcToTgt := srcToTgt.push tl
     | none => .error s!"buildShellEmbedMap `{label}`: gate {j} ({ma},{mb}) not found in tgt"

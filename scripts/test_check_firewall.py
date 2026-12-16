@@ -1020,5 +1020,127 @@ class TestFirewallStrCacheHelpers(unittest.TestCase):
             )
 
 
+class TestJ1bBlobShaCache(unittest.TestCase):
+    """Fail-closed unit tests for `_check_j1b_tokens` git-blob-SHA caching."""
+
+    @staticmethod
+    def _init_git(root: Path) -> None:
+        import subprocess
+
+        for cmd in (
+            ["git", "-C", str(root), "init", "-q"],
+            ["git", "-C", str(root), "config", "user.name", "Test"],
+            ["git", "-C", str(root), "config", "user.email", "test@example.com"],
+            ["git", "-C", str(root), "config", "commit.gpgsign", "false"],
+        ):
+            subprocess.run(cmd, check=True, capture_output=True)
+
+    @staticmethod
+    def _commit_all(root: Path, msg: str) -> None:
+        import subprocess
+
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", str(root), "commit", "-q", "-m", msg],
+            check=True,
+            capture_output=True,
+        )
+
+    def test_j1b_cache_warm_hit_dirty_untracked_violation_and_allowlist_safety(self) -> None:
+        import os
+        import subprocess
+        from firewall import rules_jit_tier as rjt
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            xdg = base / "xdg"
+            repo.mkdir()
+            (repo / "LeanQbe" / "T").mkdir(parents=True)
+            (repo / "LeanQbe" / "T" / "Clean.lean").write_text(
+                "module\ndef ok : Nat := 1\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe" / "T" / "AllowNd.lean").write_text(
+                "module\ntheorem nd : 1 = 1 := by native_decide\n", encoding="utf-8"
+            )
+            self._init_git(repo)
+            self._commit_all(repo, "init")
+
+            files = ["LeanQbe/T/Clean.lean", "LeanQbe/T/AllowNd.lean"]
+            env_patch = {"XDG_CACHE_HOME": str(xdg), "LEANQBE_NO_SCAN_CACHE": "0"}
+            with mock.patch.dict(os.environ, env_patch):
+                # 1. Cold run populates cache outside repo; git status stays completely clean.
+                v_cold = rjt._check_j1b_tokens(repo, files, frozenset({"LeanQbe/T/AllowNd.lean"}))
+                self.assertEqual(v_cold, [])
+                cache_file = xdg / "lean-qbe" / "firewall_j1b_scan_v1.json"
+                self.assertTrue(cache_file.is_file())
+                st = subprocess.run(
+                    ["git", "-C", str(repo), "status", "--porcelain"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(st.stdout, "")
+
+                # 2. Warm run hits cache (zero calls to `_scan_j1_tokens_one`).
+                with mock.patch.object(
+                    rjt, "_scan_j1_tokens_one", side_effect=AssertionError("should hit cache")
+                ):
+                    v_warm = rjt._check_j1b_tokens(
+                        repo, files, frozenset({"LeanQbe/T/AllowNd.lean"})
+                    )
+                self.assertEqual(v_warm, [])
+
+                # 3. Removing `AllowNd.lean` from `allowlist` must NOT reuse `nd=1` cache hit.
+                v_disallowed = rjt._check_j1b_tokens(repo, files, frozenset())
+                self.assertEqual(len(v_disallowed), 1)
+                self.assertEqual(v_disallowed[0].file, "LeanQbe/T/AllowNd.lean")
+                # Violating blobs are never persisted as clean; re-run still reports it.
+                v_disallowed_2 = rjt._check_j1b_tokens(repo, files, frozenset())
+                self.assertEqual(len(v_disallowed_2), 1)
+
+                # 4. Unstaged dirty modification introducing `sorry` is caught immediately.
+                (repo / "LeanQbe" / "T" / "Clean.lean").write_text(
+                    "module\ntheorem bad : True := by sorry\n", encoding="utf-8"
+                )
+                v_dirty = rjt._check_j1b_tokens(
+                    repo, files, frozenset({"LeanQbe/T/AllowNd.lean"})
+                )
+                self.assertEqual(len(v_dirty), 1)
+                self.assertEqual(v_dirty[0].file, "LeanQbe/T/Clean.lean")
+
+                # 5. Untracked file with `native_decide` is scanned live.
+                (repo / "LeanQbe" / "T" / "Untracked.lean").write_text(
+                    "module\ntheorem bad2 : 1 = 1 := by native_decide\n", encoding="utf-8"
+                )
+                v_untr = rjt._check_j1b_tokens(
+                    repo,
+                    ["LeanQbe/T/Untracked.lean"],
+                    frozenset({"LeanQbe/T/AllowNd.lean"}),
+                )
+                self.assertEqual(len(v_untr), 1)
+                self.assertEqual(v_untr[0].file, "LeanQbe/T/Untracked.lean")
+
+    def test_j1b_cache_version_invalidation_and_disable_flag(self) -> None:
+        import os
+        from firewall import rules_jit_tier as rjt
+
+        v_cur = rjt._j1b_cache_version()
+        self.assertEqual(len(v_cur), 16)
+        orig_read_bytes = Path.read_bytes
+        allowlists_path = (Path(rjt.__file__).resolve().parent / "allowlists.py").resolve()
+
+        def patched_read_bytes(self_p: Path) -> bytes:
+            data = orig_read_bytes(self_p)
+            return data + b"\n# rule change\n" if self_p.resolve() == allowlists_path else data
+
+        with mock.patch.object(Path, "read_bytes", patched_read_bytes):
+            v_next = rjt._j1b_cache_version()
+        self.assertNotEqual(v_cur, v_next)
+
+        with mock.patch.dict(os.environ, {"LEANQBE_NO_SCAN_CACHE": "1"}):
+            self.assertIsNone(rjt._j1b_cache_path())
+
+
 if __name__ == "__main__":
     unittest.main()
