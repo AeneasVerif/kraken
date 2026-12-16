@@ -97,6 +97,11 @@ struct VerifiedTopoShape {
 
     /* Resolve via kernel-verified x86-64 O(log n) toponame_bsearch on x64_sorted_map! */
     int32_t resolve_element_x64(const BrepX64TopoName &key, BrepCtx *ctx = nullptr) const;
+
+    /* Live verified STEP v2 export (AP214 Ed.3 / AP242) + on-disk NativeBRepStepVerify --strict */
+    bool export_step(const std::string &path, bool ap242 = false, BrepCtx *ctx = nullptr) const;
+    static bool verify_step_file_x64(const std::string &path, BrepStepVerifyReport *rep,
+                                     bool strict = true, BrepCtx *ctx = nullptr);
 };
 
 } // namespace freecad_verified

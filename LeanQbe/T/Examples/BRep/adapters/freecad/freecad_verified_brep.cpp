@@ -369,4 +369,17 @@ int32_t VerifiedTopoShape::resolve_element_x64(const BrepX64TopoName &key, BrepC
     return (int32_t)x64_sorted_map[idx].entity_idx;
 }
 
+bool VerifiedTopoShape::export_step(const std::string &path, bool ap242, BrepCtx *ctx) const {
+    if (!valid || path.empty()) return false;
+    u64 flags = ap242 ? BREP_STEP_FLAG_AP242 : BREP_STEP_FLAG_AP214;
+    return brep_export_step_verified_v2(ctx, &shell, path.c_str(), "FreeCAD_VerifiedBRep", flags) == BREP_OK;
+}
+
+bool VerifiedTopoShape::verify_step_file_x64(const std::string &path, BrepStepVerifyReport *rep,
+                                             bool strict, BrepCtx *ctx) {
+    if (path.empty()) return false;
+    u64 sflags = strict ? BREP_STEPV_FLAG_STRICT : BREP_STEPV_FLAG_COMPAT;
+    return brep_verify_step_file_x64(ctx, path.c_str(), sflags, rep) == BREP_OK;
+}
+
 } // namespace freecad_verified

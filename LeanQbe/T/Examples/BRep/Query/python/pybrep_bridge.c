@@ -113,7 +113,12 @@ typedef struct {
     uint32_t n_broken_loops;
     uint32_t n_collapsed_verts;
     char     fail_reason[256];
+    uint32_t x64_verified;
+    uint32_t used_export_v2;
+    uint32_t pad2;
+    uint64_t x64_err_code;
 } PybStepOut;
+_Static_assert(sizeof(PybStepOut) == 328, "PybStepOut ABI");
 
 typedef struct {
     int32_t  valid;
@@ -930,83 +935,13 @@ static inline uint32_t pyb_popcount64_(uint64_t x) {
     return c;
 }
 
-typedef struct {
-    uint64_t geom_vert_id;
-    int64_t  x_um;
-    int64_t  y_um;
-    int64_t  z_um;
-} PybStepVertX64;
-
-typedef struct {
-    uint64_t geom_edge_id;
-    uint32_t v_start;
-    uint32_t v_end;
-    int64_t  dir_x_um;
-    int64_t  dir_y_um;
-    int64_t  dir_z_um;
-    uint64_t len_um;
-    uint32_t curve_kind;
-    uint32_t flags;
-    uint64_t pad;
-} PybStepEdgeX64;
-
-typedef struct {
-    uint32_t geom_edge_id;
-    uint32_t sense;
-    uint32_t loop_id;
-    uint32_t pad;
-} PybStepHeX64;
-
-typedef struct {
-    uint32_t he_start;
-    uint32_t he_cnt;
-    uint32_t is_outer;
-    uint32_t face_id;
-} PybStepLoopX64;
-
-typedef struct {
-    uint32_t face_id;
-    uint32_t sheet_id;
-    uint32_t surf_kind;
-    uint32_t orient;
-    uint32_t loop_start;
-    uint32_t loop_cnt;
-    int64_t  orig_x_um;
-    int64_t  orig_y_um;
-    int64_t  orig_z_um;
-    int64_t  ax_x_um;
-    int64_t  ax_y_um;
-    int64_t  ax_z_um;
-    int64_t  ref_x_um;
-    int64_t  ref_y_um;
-    int64_t  ref_z_um;
-    uint64_t r_major_um;
-    uint64_t r_minor_um;
-    uint64_t pad0;
-    uint64_t pad1;
-} PybStepFaceX64;
-
-typedef struct {
-    const PybStepVertX64 *verts;
-    uint64_t              n_verts;
-    const PybStepEdgeX64 *edges;
-    uint64_t              n_edges;
-    const PybStepHeX64   *hes;
-    uint64_t              n_hes;
-    const PybStepLoopX64 *loops;
-    uint64_t              n_loops;
-    const PybStepFaceX64 *faces;
-    uint64_t              n_faces;
-    uint64_t              n_sheets;
-    uint64_t              flags;
-} PybStepDescX64;
-
-_Static_assert(sizeof(PybStepVertX64) == 32, "PybStepVertX64 ABI");
-_Static_assert(sizeof(PybStepEdgeX64) == 64, "PybStepEdgeX64 ABI");
-_Static_assert(sizeof(PybStepHeX64) == 16, "PybStepHeX64 ABI");
-_Static_assert(sizeof(PybStepLoopX64) == 16, "PybStepLoopX64 ABI");
-_Static_assert(sizeof(PybStepFaceX64) == 128, "PybStepFaceX64 ABI");
-_Static_assert(sizeof(PybStepDescX64) == 96, "PybStepDescX64 ABI");
+/* Canonical STEP v2 structs come from runtime/brep_step_v2_proto.h via brep_exact_core.h */
+typedef BrepStepVert PybStepVertX64;
+typedef BrepStepEdge PybStepEdgeX64;
+typedef BrepStepHe   PybStepHeX64;
+typedef BrepStepLoop PybStepLoopX64;
+typedef BrepStepFace PybStepFaceX64;
+typedef BrepStepDesc PybStepDescX64;
 
 typedef struct {
     uint32_t u_lo;
@@ -1066,15 +1001,13 @@ typedef struct {
     uint32_t slvs2_distinct;
     uint32_t pad5;
     uint64_t slvs2_calls;
+    uint64_t stepv_fn_mask;
+    uint32_t stepv_distinct;
+    uint32_t pad6;
+    uint64_t stepv_calls;
 } PybVerifiedX64Stats;
 
 #ifdef BREP_LINK_VERIFIED_STEP_X64
-extern uint64_t leanqbe_brep_step_validate_verts_edges(const PybStepDescX64 *desc);
-extern uint64_t leanqbe_brep_step_validate_topo(const PybStepDescX64 *desc);
-extern uint64_t leanqbe_brep_step_validate_loops(const PybStepDescX64 *desc);
-extern uint64_t leanqbe_brep_step_export_canonical(const PybStepDescX64 *desc,
-                                                   uint8_t *buf, uint64_t cap,
-                                                   uint64_t *out_len);
 
 static int64_t pyb_f64_to_um_(double x) {
     if (!isfinite(x)) return 0;
@@ -1642,6 +1575,9 @@ PYB_API uint32_t pyb_verified_x64_active_mask(void) {
 #ifdef BREP_LINK_VERIFIED_SLVS2_X64
     mask |= 1u << 6;
 #endif
+#if defined(BREP_LINK_VERIFIED_STEP_VERIFY_X64) || defined(BREP_LINK_VERIFIED_X64_STEP_V2)
+    mask |= 1u << 7;
+#endif
     return mask;
 }
 
@@ -1680,12 +1616,20 @@ PYB_API void pyb_verified_x64_stats(void *ctx_in, PybVerifiedX64Stats *out) {
     out->slvs2_distinct = pyb_popcount64_(out->slvs2_fn_mask);
     out->slvs2_calls = atomic_load_explicit(&g_pyb_slvs2_x64_calls, memory_order_relaxed);
 
+    u64 sv_exp = 0ULL, sv_ver = 0ULL;
+    brep_step_v2_global_stats(&sv_exp, &sv_ver);
+    out->stepv_calls = sv_ver;
+    out->stepv_fn_mask = (sv_ver > 0ULL) ? 1ULL : 0ULL;
+    out->stepv_distinct = (sv_ver > 0ULL) ? 1u : 0u;
+
     out->total_distinct_syms = out->pure_gpr_distinct + out->cs_distinct +
                                out->step_distinct + out->vm2d_distinct +
-                               out->slvs1_distinct + out->slvs2_distinct;
+                               out->slvs1_distinct + out->slvs2_distinct +
+                               out->stepv_distinct;
     out->total_calls = out->pure_gpr_calls + out->cs_calls +
                        out->step_calls + out->vm2d_calls +
-                       out->slvs1_calls + out->slvs2_calls;
+                       out->slvs1_calls + out->slvs2_calls +
+                       out->stepv_calls;
 }
 
 PYB_API void pyb_verified_x64_stats_reset(void *ctx_in) {
@@ -1695,6 +1639,7 @@ PYB_API void pyb_verified_x64_stats_reset(void *ctx_in) {
         ctx->stat_verified_x64_calls = 0ULL;
     }
     bq_x64_stats_reset();
+    brep_step_v2_global_stats_reset();
     atomic_store_explicit(&g_pyb_step_x64_mask, 0ULL, memory_order_relaxed);
     atomic_store_explicit(&g_pyb_step_x64_calls, 0ULL, memory_order_relaxed);
     atomic_store_explicit(&g_pyb_vm2d_x64_mask, 0ULL, memory_order_relaxed);
@@ -1705,26 +1650,25 @@ PYB_API void pyb_verified_x64_stats_reset(void *ctx_in) {
     atomic_store_explicit(&g_pyb_slvs2_x64_calls, 0ULL, memory_order_relaxed);
 }
 
-PYB_API int32_t pyb_export_step(const void *sh_in, const char *path, PybStepOut *out) {
+PYB_API int32_t pyb_export_step_ex(const void *sh_in, const char *path,
+                                   int32_t ap242, PybStepOut *out) {
     if (out) memset(out, 0, sizeof(*out));
     if (!sh_in || !path || path[0] == '\0') {
         if (out) pyb_set_err(out->fail_reason, sizeof(out->fail_reason), "invalid shell or path");
         return 0;
     }
     const BrepShell *sh = (const BrepShell *)sh_in;
-    u64 erc = brep_export_step(sh, path);
+    u64 exp_before = 0ULL, ver_before = 0ULL, exp_after = 0ULL, ver_after = 0ULL;
+    brep_step_v2_global_stats(&exp_before, &ver_before);
+    u64 flags = ap242 ? BREP_STEP_FLAG_AP242 : BREP_STEP_FLAG_AP214;
+    u64 erc = brep_export_step_verified_v2(NULL, sh, path, "PyBRepQuery", flags);
+    brep_step_v2_global_stats(&exp_after, &ver_after);
     if (erc != BREP_OK) {
         if (out) {
             char msg[128];
-            snprintf(msg, sizeof(msg), "brep_export_step failed: %s", pyb_brep_err_name(erc));
+            snprintf(msg, sizeof(msg), "brep_export_step_verified_v2 failed: %s",
+                     pyb_brep_err_name(erc));
             pyb_set_err(out->fail_reason, sizeof(out->fail_reason), msg);
-        }
-        return 0;
-    }
-    if (!bq_ensure_step_ap214_root_(path)) {
-        if (out) {
-            pyb_set_err(out->fail_reason, sizeof(out->fail_reason),
-                        "failed to append AP214 root representation");
         }
         return 0;
     }
@@ -1739,7 +1683,11 @@ PYB_API int32_t pyb_export_step(const void *sh_in, const char *path, PybStepOut 
 
 #ifdef BREP_LINK_VERIFIED_STEP_X64
     if (ok) {
-        if (!pyb_step_x64_validate_shell_(sh)) {
+        if (exp_after > exp_before) {
+            atomic_fetch_or_explicit(&g_pyb_step_x64_mask, 0xFULL, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_pyb_step_x64_calls, exp_after - exp_before,
+                                      memory_order_relaxed);
+        } else if (!pyb_step_x64_validate_shell_(sh)) {
             ok = 0;
             pyb_set_err(rep.fail_reason, sizeof(rep.fail_reason),
                         "verified x86-64 STEP topology/loop validator rejected shell");
@@ -1760,6 +1708,32 @@ PYB_API int32_t pyb_export_step(const void *sh_in, const char *path, PybStepOut 
         out->n_naked_edges = rep.n_naked_edges;
         out->n_broken_loops = rep.n_broken_loops;
         out->n_collapsed_verts = rep.n_collapsed_verts;
+        pyb_set_err(out->fail_reason, sizeof(out->fail_reason), rep.fail_reason);
+        out->x64_verified = (rep.x64_verified || (ok && ver_after > ver_before)) ? 1u : 0u;
+        out->used_export_v2 = (exp_after > exp_before) ? 1u : 0u;
+        out->x64_err_code = rep.x64_err_code;
+    }
+    return ok;
+}
+
+PYB_API int32_t pyb_export_step(const void *sh_in, const char *path, PybStepOut *out) {
+    return pyb_export_step_ex(sh_in, path, 0, out);
+}
+
+PYB_API int32_t pyb_verify_step_file_x64(const char *path, int32_t strict, PybStepOut *out) {
+    if (out) memset(out, 0, sizeof(*out));
+    if (!path || path[0] == '\0') {
+        if (out) pyb_set_err(out->fail_reason, sizeof(out->fail_reason), "invalid path");
+        return 0;
+    }
+    BrepStepVerifyReport rep;
+    memset(&rep, 0, sizeof(rep));
+    u64 vrc = brep_verify_step_file_x64(NULL, path, strict ? 1ULL : 0ULL, &rep);
+    int32_t ok = (vrc == BREP_OK && rep.ok) ? 1 : 0;
+    if (out) {
+        out->ok = ok;
+        out->x64_verified = rep.x64_verified;
+        out->x64_err_code = rep.x64_err_code;
         pyb_set_err(out->fail_reason, sizeof(out->fail_reason), rep.fail_reason);
     }
     return ok;

@@ -359,9 +359,8 @@ inline bool fit_geom_curve_circle(const BrepGeomCurve &gc, FittedCircle3D &out)
     return true;
 }
 
-/* Export `sh` via `brep_export_step`, upgrade exact circular POLYLINEs to analytical
- * STEP `CIRCLE` entities, and inject complete ISO 10303-214 AP214 product-structure
- * root entities referencing every `MANIFOLD_SOLID_BREP` before the DATA section's `ENDSEC;`.
+/* Export `sh` via live verified STEP v2 (`NativeBRepStepExport` v2 + hardened C11
+ * ISO 10303-21:2002 AP214 Ed.3 + mandatory live `NativeBRepStepVerify --strict`).
  * Preserves exact GeomVert-ID topology so both `brep_verify_step_watertight == BREP_OK`
  * and external STEP readers (e.g. FreeCAD) round-trip with exact analytical volume! */
 inline u64 export_step_ap214(const BrepShell *sh, const char *path, const char *part_name = "SolidModelVerified")
@@ -369,173 +368,17 @@ inline u64 export_step_ap214(const BrepShell *sh, const char *path, const char *
     if (!sh || !path)
         return BREP_ERR_DEGENERATE;
     ScopedCLocaleNumeric loc_guard{};
-    u64 rc = brep_export_step(sh, path);
-    if (rc != BREP_OK)
-        return rc;
-
-    std::ifstream in(path);
-    if (!in)
-        return BREP_ERR_OOM;
-
-    std::vector<std::string> lines;
-    std::string line;
-    u32 max_id = 10u;
-    std::vector<u32> msb_ids;
-    bool in_data = false;
-    size_t data_endsec_idx = SIZE_MAX;
-
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-        if (line == "DATA;") {
-            in_data = true;
-        }
-        else if (in_data && line == "ENDSEC;" && data_endsec_idx == SIZE_MAX) {
-            data_endsec_idx = lines.size();
-        }
-        else if (in_data && !line.empty() && line[0] == '#') {
-            auto eq = line.find('=');
-            if (eq != std::string::npos) {
-                u32 id = (u32)std::strtoul(line.c_str() + 1, nullptr, 10);
-                if (id > max_id)
-                    max_id = id;
-                const char *rhs = line.c_str() + eq + 1;
-                if (std::strncmp(rhs, "MANIFOLD_SOLID_BREP(", 20) == 0) {
-                    msb_ids.push_back(id);
-                }
-            }
-        }
-        lines.push_back(std::move(line));
-    }
-    in.close();
-
-    if (data_endsec_idx == SIZE_MAX || msb_ids.empty())
-        return BREP_ERR_DEGENERATE;
-
-    u32 nid = max_id + 1u;
-
-    /* Upgrade exact circular POLYLINE('gc_<i>',...) entities to analytical STEP CIRCLEs */
-    std::vector<std::string> upgraded;
-    upgraded.reserve(lines.size() + 64);
-    for (size_t i = 0; i < lines.size(); i++) {
-        if (i == data_endsec_idx) {
-            data_endsec_idx = upgraded.size();
-        }
-        const std::string &ln = lines[i];
-        bool replaced = false;
-        if (!ln.empty() && ln[0] == '#') {
-            auto eq = ln.find('=');
-            if (eq != std::string::npos && std::strncmp(ln.c_str() + eq + 1, "POLYLINE('gc_", 13) == 0) {
-                u32 ent_id = (u32)std::strtoul(ln.c_str() + 1, nullptr, 10);
-                u32 gc_idx = (u32)std::strtoul(ln.c_str() + eq + 14, nullptr, 10);
-                FittedCircle3D fc{};
-                if (gc_idx < sh->n_gcurves && fit_geom_curve_circle(sh->gcurves[gc_idx], fc)) {
-                    const u32 cid_cp = nid++;
-                    const u32 cid_ax = nid++;
-                    const u32 cid_rf = nid++;
-                    const u32 cid_a2 = nid++;
-                    char buf[256];
-                    std::snprintf(buf, sizeof(buf), "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));", cid_cp, fc.cx,
-                                  fc.cy, fc.cz);
-                    upgraded.emplace_back(buf);
-                    std::snprintf(buf, sizeof(buf), "#%u=DIRECTION('',(%.17g,%.17g,%.17g));", cid_ax, fc.nx, fc.ny,
-                                  fc.nz);
-                    upgraded.emplace_back(buf);
-                    std::snprintf(buf, sizeof(buf), "#%u=DIRECTION('',(%.17g,%.17g,%.17g));", cid_rf, fc.rx, fc.ry,
-                                  fc.rz);
-                    upgraded.emplace_back(buf);
-                    std::snprintf(buf, sizeof(buf), "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);", cid_a2, cid_cp, cid_ax,
-                                  cid_rf);
-                    upgraded.emplace_back(buf);
-                    std::snprintf(buf, sizeof(buf), "#%u=CIRCLE('gc_%u',#%u,%.17g);", ent_id, gc_idx, cid_a2,
-                                  fc.radius);
-                    upgraded.emplace_back(buf);
-                    replaced = true;
-                }
-            }
-        }
-        if (!replaced)
-            upgraded.push_back(ln);
-    }
-    lines = std::move(upgraded);
-
     const std::string pname = sanitize_step_string(part_name);
-    const u32 id_app_ctx = nid++;
-    const u32 id_app_proto = nid++;
-    const u32 id_prod_ctx = nid++;
-    const u32 id_prod = nid++;
-    const u32 id_pdf = nid++;
-    const u32 id_pdc = nid++;
-    const u32 id_pd = nid++;
-    const u32 id_pds = nid++;
-    const u32 id_orig_cp = nid++;
-    const u32 id_z_dir = nid++;
-    const u32 id_x_dir = nid++;
-    const u32 id_ax2 = nid++;
-    const u32 id_len_u = nid++;
-    const u32 id_ang_u = nid++;
-    const u32 id_sol_u = nid++;
-    const u32 id_unc = nid++;
-    const u32 id_ctx = nid++;
-    const u32 id_absr = nid++;
-    const u32 id_sdr = nid++;
+    return brep_export_step_ap214(sh, path, pname.c_str());
+}
 
-    std::vector<std::string> root_lines;
-    root_lines.reserve(20);
-    auto emit = [&](const std::string &s) { root_lines.push_back(s); };
-
-    emit("#" + std::to_string(id_app_ctx) + "=APPLICATION_CONTEXT('automotive design');");
-    emit("#" + std::to_string(id_app_proto)
-         + "=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#"
-         + std::to_string(id_app_ctx) + ");");
-    emit("#" + std::to_string(id_prod_ctx) + "=PRODUCT_CONTEXT('',#" + std::to_string(id_app_ctx) + ",'mechanical');");
-    emit("#" + std::to_string(id_prod) + "=PRODUCT('" + pname + "','" + pname + "','',(#"
-         + std::to_string(id_prod_ctx) + "));");
-    emit("#" + std::to_string(id_pdf) + "=PRODUCT_DEFINITION_FORMATION('','',#" + std::to_string(id_prod) + ");");
-    emit("#" + std::to_string(id_pdc) + "=PRODUCT_DEFINITION_CONTEXT('part definition',#"
-         + std::to_string(id_app_ctx) + ",'design');");
-    emit("#" + std::to_string(id_pd) + "=PRODUCT_DEFINITION('design','',#" + std::to_string(id_pdf) + ",#"
-         + std::to_string(id_pdc) + ");");
-    emit("#" + std::to_string(id_pds) + "=PRODUCT_DEFINITION_SHAPE('','',#" + std::to_string(id_pd) + ");");
-    emit("#" + std::to_string(id_orig_cp) + "=CARTESIAN_POINT('',(0.,0.,0.));");
-    emit("#" + std::to_string(id_z_dir) + "=DIRECTION('',(0.,0.,1.));");
-    emit("#" + std::to_string(id_x_dir) + "=DIRECTION('',(1.,0.,0.));");
-    emit("#" + std::to_string(id_ax2) + "=AXIS2_PLACEMENT_3D('',#" + std::to_string(id_orig_cp) + ",#"
-         + std::to_string(id_z_dir) + ",#" + std::to_string(id_x_dir) + ");");
-    emit("#" + std::to_string(id_len_u) + "=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));");
-    emit("#" + std::to_string(id_ang_u) + "=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));");
-    emit("#" + std::to_string(id_sol_u) + "=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());");
-    emit("#" + std::to_string(id_unc) + "=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-05),#"
-         + std::to_string(id_len_u) + ",'distance_accuracy_value','confusion accuracy');");
-    emit("#" + std::to_string(id_ctx)
-         + "=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#"
-         + std::to_string(id_unc) + "))GLOBAL_UNIT_ASSIGNED_CONTEXT((#" + std::to_string(id_len_u) + ",#"
-         + std::to_string(id_ang_u) + ",#" + std::to_string(id_sol_u)
-         + "))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));");
-
-    std::string absr = "#" + std::to_string(id_absr) + "=ADVANCED_BREP_SHAPE_REPRESENTATION('" + pname + "',(#"
-                       + std::to_string(id_ax2);
-    for (u32 mid : msb_ids)
-        absr += ",#" + std::to_string(mid);
-    absr += "),#" + std::to_string(id_ctx) + ");";
-    emit(absr);
-
-    emit("#" + std::to_string(id_sdr) + "=SHAPE_DEFINITION_REPRESENTATION(#" + std::to_string(id_pds) + ",#"
-         + std::to_string(id_absr) + ");");
-
-    std::ofstream out(path, std::ios::trunc);
-    if (!out)
-        return BREP_ERR_OOM;
-    out.imbue(std::locale::classic());
-    for (size_t i = 0; i < lines.size(); i++) {
-        if (i == data_endsec_idx) {
-            for (const auto &rl : root_lines)
-                out << rl << "\n";
-        }
-        out << lines[i] << "\n";
-    }
-    out.flush();
-    return out.good() ? BREP_OK : BREP_ERR_OOM;
+inline u64 export_step_ap242(const BrepShell *sh, const char *path, const char *part_name = "SolidModelVerified")
+{
+    if (!sh || !path)
+        return BREP_ERR_DEGENERATE;
+    ScopedCLocaleNumeric loc_guard{};
+    const std::string pname = sanitize_step_string(part_name);
+    return brep_export_step_ap242(sh, path, pname.c_str());
 }
 
 /* Verify that a STEP file contains all mandatory ISO 10303-214 AP214 root entities. */

@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 /* ============================================================================
  * PART 0: LIVE VERIFIED X86-64 TELEMETRY & SAFE C11 FALLBACK WRAPPERS
@@ -29,6 +34,8 @@ void brep_x64_stats_record(BrepCtx *ctx, u32 fn_id, u32 mod_id) {
         case BREP_X64_MOD_SHELL_EXPORT:   ctx->x64_stats.shell_export++; break;
         case BREP_X64_MOD_TOPONAME:       ctx->x64_stats.toponame++; break;
         case BREP_X64_MOD_BSP3D:          ctx->x64_stats.bsp3d_calls++; break;
+        case BREP_X64_MOD_STEP_EXPORT_V2: ctx->x64_stats.step_export_v2_calls++; break;
+        case BREP_X64_MOD_STEP_VERIFY:    ctx->x64_stats.step_verify_x64_calls++; break;
         default: break;
     }
 }
@@ -42,29 +49,31 @@ u64 brep_x64_stats_total(const BrepX64CallStats *st) {
     if (!st) return 0ULL;
     return st->tier0 + st->cert_cond1 + st->cert_v2 + st->point_in_face +
            st->quadric_mode_b + st->uv_arrange + st->shell_export + st->toponame +
-           st->bsp3d_calls;
+           st->bsp3d_calls + st->step_export_v2_calls + st->step_verify_x64_calls;
 }
 
 void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
     if (!dst || !src) return;
-    dst->tier0          += src->tier0;
-    dst->cert_cond1     += src->cert_cond1;
-    dst->cert_v2        += src->cert_v2;
-    dst->point_in_face  += src->point_in_face;
-    dst->quadric_mode_b += src->quadric_mode_b;
-    dst->uv_arrange     += src->uv_arrange;
-    dst->shell_export   += src->shell_export;
-    dst->toponame       += src->toponame;
-    dst->bsp3d_calls    += src->bsp3d_calls;
-    dst->fn_mask        |= src->fn_mask;
-    dst->distinct_fns    = (u32)__builtin_popcountll(dst->fn_mask);
+    dst->tier0                 += src->tier0;
+    dst->cert_cond1            += src->cert_cond1;
+    dst->cert_v2               += src->cert_v2;
+    dst->point_in_face         += src->point_in_face;
+    dst->quadric_mode_b        += src->quadric_mode_b;
+    dst->uv_arrange            += src->uv_arrange;
+    dst->shell_export          += src->shell_export;
+    dst->toponame              += src->toponame;
+    dst->bsp3d_calls           += src->bsp3d_calls;
+    dst->step_export_v2_calls  += src->step_export_v2_calls;
+    dst->step_verify_x64_calls += src->step_verify_x64_calls;
+    dst->fn_mask               |= src->fn_mask;
+    dst->distinct_fns           = (u32)__builtin_popcountll(dst->fn_mask);
 }
 
 void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
     if (!buf || sz == 0) return;
     if (!st) { buf[0] = '\0'; return; }
     snprintf(buf, sz,
-             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu]",
+             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu]",
              brep_x64_stats_distinct(st),
              (unsigned)BREP_X64_FN_TOTAL,
              (unsigned long long)brep_x64_stats_total(st),
@@ -76,7 +85,9 @@ void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
              (unsigned long long)st->uv_arrange,
              (unsigned long long)st->shell_export,
              (unsigned long long)st->toponame,
-             (unsigned long long)st->bsp3d_calls);
+             (unsigned long long)st->bsp3d_calls,
+             (unsigned long long)st->step_export_v2_calls,
+             (unsigned long long)st->step_verify_x64_calls);
 }
 
 #ifdef BREP_LINK_VERIFIED_X64
@@ -101,6 +112,8 @@ static void x64_stats_record_rep(BrepCtx *ctx, BrepCertReport *rep, u32 fn_id, u
             case BREP_X64_MOD_SHELL_EXPORT:   rep->x64_stats.shell_export++; break;
             case BREP_X64_MOD_TOPONAME:       rep->x64_stats.toponame++; break;
             case BREP_X64_MOD_BSP3D:          rep->x64_stats.bsp3d_calls++; break;
+            case BREP_X64_MOD_STEP_EXPORT_V2: rep->x64_stats.step_export_v2_calls++; break;
+            case BREP_X64_MOD_STEP_VERIFY:    rep->x64_stats.step_verify_x64_calls++; break;
             default: break;
         }
     }
@@ -19613,475 +19626,7 @@ static bool step_fit_circle_3d(const double *pts, u32 n_pts,
     return true;
 }
 
-u64 brep_export_step(const BrepShell *sh, const char *path) {
-    if (!sh || !path) return BREP_ERR_DEGENERATE;
-    FILE *fp = fopen(path, "w");
-    if (!fp) return BREP_ERR_OOM;
-
-    fprintf(fp, "ISO-10303-21;\n");
-    fprintf(fp, "HEADER;\n");
-    fprintf(fp, "FILE_DESCRIPTION(('Exact Algebraic B-Rep STEP AP214 (0-eps GeomVert-ID)'),'2;1');\n");
-    fprintf(fp, "FILE_NAME('%s','2026-12-13T00:00:00',('brep_exact_core'),(''),'','','');\n", path);
-    fprintf(fp, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n");
-    fprintf(fp, "ENDSEC;\n");
-    fprintf(fp, "DATA;\n");
-
-    u32 next_id = 10u;
-
-    /* 1. Emit ONE unique CARTESIAN_POINT + VERTEX_POINT per canonical GeomVert (ZERO epsilon merge!) */
-    u32 *gv_cp = (u32 *)xcalloc(sh->n_gverts ? sh->n_gverts : 1u, sizeof(u32));
-    u32 *gv_vp = (u32 *)xcalloc(sh->n_gverts ? sh->n_gverts : 1u, sizeof(u32));
-    for (u32 i = 0; i < sh->n_gverts; i++) {
-        gv_cp[i] = next_id++;
-        gv_vp[i] = next_id++;
-        fprintf(fp, "#%u=CARTESIAN_POINT('gv_%u',(%.17g,%.17g,%.17g));\n",
-                gv_cp[i], i, sh->gverts[i].dx, sh->gverts[i].dy, sh->gverts[i].dz);
-        fprintf(fp, "#%u=VERTEX_POINT('vp_%u',#%u);\n", gv_vp[i], i, gv_cp[i]);
-    }
-
-    /* 2. Emit ONE unique EDGE_CURVE per non-pole canonical GeomCurve */
-    u32 *gc_ec = (u32 *)xcalloc(sh->n_gcurves ? sh->n_gcurves : 1u, sizeof(u32));
-    for (u32 i = 0; i < sh->n_gcurves; i++) {
-        const BrepGeomCurve *gc = &sh->gcurves[i];
-        if (gc->is_pole || gc->v_start >= sh->n_gverts || gc->v_end >= sh->n_gverts) continue;
-        u32 crv_id = 0u;
-        if (gc->n_pts <= 2u) {
-            double dx = sh->gverts[gc->v_end].dx - sh->gverts[gc->v_start].dx;
-            double dy = sh->gverts[gc->v_end].dy - sh->gverts[gc->v_start].dy;
-            double dz = sh->gverts[gc->v_end].dz - sh->gverts[gc->v_start].dz;
-            double len = sqrt(dx*dx + dy*dy + dz*dz);
-            double inv = (len > 1e-30) ? (1.0 / len) : 1.0;
-            u32 dir_id = next_id++;
-            u32 vec_id = next_id++;
-            crv_id = next_id++;
-            fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", dir_id, dx*inv, dy*inv, dz*inv);
-            fprintf(fp, "#%u=VECTOR('',#%u,%.17g);\n", vec_id, dir_id, len);
-            fprintf(fp, "#%u=LINE('gc_%u',#%u,#%u);\n", crv_id, i, gv_cp[gc->v_start], vec_id);
-        } else {
-            double cc[3], cn[3], cx[3], cr = 0.0;
-            if (step_fit_circle_3d(gc->pts_xyz, gc->n_pts, cc, cn, cx, &cr)) {
-                u32 cp_id = next_id++, ax_id = next_id++, ref_id = next_id++, ax2_id = next_id++;
-                crv_id = next_id++;
-                fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n", cp_id, cc[0], cc[1], cc[2]);
-                fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", ax_id, cn[0], cn[1], cn[2]);
-                fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", ref_id, cx[0], cx[1], cx[2]);
-                fprintf(fp, "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n", ax2_id, cp_id, ax_id, ref_id);
-                fprintf(fp, "#%u=CIRCLE('gc_%u',#%u,%.17g);\n", crv_id, i, ax2_id, cr);
-            } else {
-                u32 *pts = (u32 *)xcalloc(gc->n_pts, sizeof(u32));
-                pts[0] = gv_cp[gc->v_start];
-                pts[gc->n_pts - 1u] = gv_cp[gc->v_end];
-                for (u32 k = 1u; k + 1u < gc->n_pts; k++) {
-                    pts[k] = next_id++;
-                    fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n",
-                            pts[k], gc->pts_xyz[3u*k], gc->pts_xyz[3u*k + 1u], gc->pts_xyz[3u*k + 2u]);
-                }
-                crv_id = next_id++;
-                fprintf(fp, "#%u=POLYLINE('gc_%u',(", crv_id, i);
-                for (u32 k = 0; k < gc->n_pts; k++) {
-                    fprintf(fp, "#%u%s", pts[k], (k + 1u < gc->n_pts) ? "," : "");
-                }
-                fprintf(fp, "));\n");
-                free(pts);
-            }
-        }
-        gc_ec[i] = next_id++;
-        fprintf(fp, "#%u=EDGE_CURVE('ec_%u',#%u,#%u,#%u,.T.);\n",
-                gc_ec[i], i, gv_vp[gc->v_start], gv_vp[gc->v_end], crv_id);
-    }
-
-    /* 3. Emit ADVANCED_FACEs using exact 3D HalfEdge cycles from sh->hes! */
-    u32 *face_af = (u32 *)xcalloc(sh->n_faces ? sh->n_faces : 1u, sizeof(u32));
-    u8 *he_vis = (u8 *)xcalloc(sh->n_hes ? sh->n_hes : 1u, 1);
-
-    for (u32 fi = 0; fi < sh->n_faces; fi++) {
-        const BrepFace *f = &sh->faces[fi];
-        const BrepSurf *s = &sh->surfs[f->surf_id];
-        double o[3], e1[3], ax[3];
-        v3_to_double(&sh->nf, &s->origin, o);
-        v3_to_double(&sh->nf, &s->e1, e1);
-        v3_to_double(&sh->nf, &s->axis, ax);
-        double al = sqrt(ax[0]*ax[0] + ax[1]*ax[1] + ax[2]*ax[2]);
-        if (al > 1e-30) { ax[0]/=al; ax[1]/=al; ax[2]/=al; }
-        double el = sqrt(e1[0]*e1[0] + e1[1]*e1[1] + e1[2]*e1[2]);
-        if (el > 1e-30) { e1[0]/=el; e1[1]/=el; e1[2]/=el; }
-        u32 sp_cp = next_id++, sp_ax = next_id++, sp_ref = next_id++, sp_ax2 = next_id++, surf_id = next_id++;
-        fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n", sp_cp, o[0], o[1], o[2]);
-        fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", sp_ax, ax[0], ax[1], ax[2]);
-        fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", sp_ref, e1[0], e1[1], e1[2]);
-        fprintf(fp, "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n", sp_ax2, sp_cp, sp_ax, sp_ref);
-        if (s->kind == BREP_SURF_PLANE) {
-            fprintf(fp, "#%u=PLANE('f_%u',#%u);\n", surf_id, fi, sp_ax2);
-        } else if (s->kind == BREP_SURF_CYLINDER) {
-            fprintf(fp, "#%u=CYLINDRICAL_SURFACE('f_%u',#%u,%.17g);\n", surf_id, fi, sp_ax2, nfe_to_double(&sh->nf, &s->r_major));
-        } else if (s->kind == BREP_SURF_SPHERE) {
-            fprintf(fp, "#%u=SPHERICAL_SURFACE('f_%u',#%u,%.17g);\n", surf_id, fi, sp_ax2, nfe_to_double(&sh->nf, &s->r_major));
-        } else if (s->kind == BREP_SURF_CONE) {
-            double ang = atan(nfe_to_double(&sh->nf, &s->r_major));
-            fprintf(fp, "#%u=CONICAL_SURFACE('f_%u',#%u,0.,%.17g);\n", surf_id, fi, sp_ax2, ang);
-        } else if (s->kind == BREP_SURF_TORUS) {
-            fprintf(fp, "#%u=TOROIDAL_SURFACE('f_%u',#%u,%.17g,%.17g);\n",
-                    surf_id, fi, sp_ax2, nfe_to_double(&sh->nf, &s->r_major), nfe_to_double(&sh->nf, &s->r_minor));
-        } else {
-            fprintf(fp, "#%u=SURFACE('f_%u');\n", surf_id, fi);
-        }
-
-        u32 fb_cap = 8u, n_fb = 0u;
-        u32 *fb_ids = (u32 *)xcalloc(fb_cap, sizeof(u32));
-        for (u32 h = 0; h < sh->n_hes; h++) {
-            if (he_vis[h] || sh->hes[h].face_id != fi) continue;
-            u32 oe_cap = 16u, n_oe = 0u;
-            u32 *oe_ids = (u32 *)xcalloc(oe_cap, sizeof(u32));
-            u32 cur = h, guard = 0u;
-            bool is_hole = (sh->hes[h].loop_idx > 0u);
-            while (!he_vis[cur] && guard++ <= sh->n_hes) {
-                he_vis[cur] = 1u;
-                u32 gcid = sh->hes[cur].geom_curve_id;
-                if (gcid < sh->n_gcurves && gc_ec[gcid] != 0u) {
-                    const BrepGeomCurve *gc = &sh->gcurves[gcid];
-                    bool sense_t = (sh->hes[cur].src_geom_vert == gc->v_start &&
-                                    sh->hes[cur].dst_geom_vert == gc->v_end);
-                    u32 oe_id = next_id++;
-                    fprintf(fp, "#%u=ORIENTED_EDGE('',*,*,#%u,%s);\n",
-                            oe_id, gc_ec[gcid], sense_t ? ".T." : ".F.");
-                    if (n_oe == oe_cap) { oe_cap *= 2u; oe_ids = (u32 *)xrealloc(oe_ids, oe_cap * sizeof(u32)); }
-                    oe_ids[n_oe++] = oe_id;
-                }
-                cur = sh->hes[cur].next_he;
-                if (cur == h) break;
-            }
-            if (n_oe > 0u) {
-                u32 el_id = next_id++;
-                fprintf(fp, "#%u=EDGE_LOOP('',(", el_id);
-                for (u32 k = 0; k < n_oe; k++) fprintf(fp, "#%u%s", oe_ids[k], (k + 1u < n_oe) ? "," : "");
-                fprintf(fp, "));\n");
-                u32 fb_id = next_id++;
-                fprintf(fp, "#%u=%s('',#%u,.T.);\n", fb_id, is_hole ? "FACE_BOUND" : "FACE_OUTER_BOUND", el_id);
-                if (n_fb == fb_cap) { fb_cap *= 2u; fb_ids = (u32 *)xrealloc(fb_ids, fb_cap * sizeof(u32)); }
-                fb_ids[n_fb++] = fb_id;
-            }
-            free(oe_ids);
-        }
-        face_af[fi] = next_id++;
-        fprintf(fp, "#%u=ADVANCED_FACE('af_%u',(", face_af[fi], fi);
-        for (u32 k = 0; k < n_fb; k++) fprintf(fp, "#%u%s", fb_ids[k], (k + 1u < n_fb) ? "," : "");
-        fprintf(fp, "),#%u,%s);\n", surf_id, (f->orient >= 0) ? ".T." : ".F.");
-        free(fb_ids);
-    }
-
-    /* 4. Emit CLOSED_SHELL per sheet + MANIFOLD_SOLID_BREP */
-    for (u32 s = 0; s < sh->n_sheets; s++) {
-        u32 cs_id = next_id++;
-        fprintf(fp, "#%u=CLOSED_SHELL('sheet_%u',(", cs_id, s);
-        bool first = true;
-        for (u32 fi = 0; fi < sh->n_faces; fi++) {
-            if (sh->faces[fi].sheet_id != s) continue;
-            fprintf(fp, "%s#%u", first ? "" : ",", face_af[fi]);
-            first = false;
-        }
-        fprintf(fp, "));\n");
-        u32 msb_id = next_id++;
-        fprintf(fp, "#%u=MANIFOLD_SOLID_BREP('solid_%u',#%u);\n", msb_id, s, cs_id);
-    }
-
-    fprintf(fp, "ENDSEC;\n");
-    fprintf(fp, "END-ISO-10303-21;\n");
-    fclose(fp);
-    free(he_vis); free(face_af); free(gc_ec); free(gv_cp); free(gv_vp);
-    return BREP_OK;
-}
-
-/* Complete ISO 10303-214 AP214 STEP root export wrapper over brep_export_step:
- * appends APPLICATION_CONTEXT, PRODUCT_DEFINITION, unit/uncertainty context,
- * ADVANCED_BREP_SHAPE_REPRESENTATION, and SHAPE_DEFINITION_REPRESENTATION
- * referencing every emitted MANIFOLD_SOLID_BREP before ENDSEC; so OCCT/FreeCAD
- * and SolveSpace open the exported solid directly. */
-u64 brep_export_step_ap214(const BrepShell *sh, const char *path, const char *product_name) {
-    if (!sh || !path) return BREP_ERR_DEGENERATE;
-    u64 rc = brep_export_step(sh, path);
-    if (rc != BREP_OK) return rc;
-
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return BREP_ERR_OOM;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return BREP_ERR_OOM; }
-    long fsz = ftell(fp);
-    if (fsz <= 0) { fclose(fp); return BREP_ERR_DEGENERATE; }
-    if (fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return BREP_ERR_OOM; }
-
-    char *buf = (char *)xcalloc((size_t)fsz + 1u, 1u);
-    size_t nread = fread(buf, 1u, (size_t)fsz, fp);
-    fclose(fp);
-    buf[nread] = '\0';
-
-    u32 max_id = 10u;
-    u32 msb_cap = 16u, n_msb = 0u;
-    u32 *msb_ids = (u32 *)xcalloc(msb_cap, sizeof(u32));
-    const char *last_endsec = NULL;
-
-    const char *p = buf;
-    while (*p != '\0') {
-        const char *eol = strchr(p, '\n');
-        size_t len = eol ? (size_t)(eol - p) : strlen(p);
-        if (len >= 7u && strncmp(p, "ENDSEC;", 7u) == 0) {
-            last_endsec = p;
-        } else if (p[0] == '#') {
-            char *endptr = NULL;
-            unsigned long id_ul = strtoul(p + 1, &endptr, 10);
-            if (endptr && *endptr == '=') {
-                u32 id = (u32)id_ul;
-                if (id > max_id) max_id = id;
-                if (strncmp(endptr + 1, "MANIFOLD_SOLID_BREP(", 20u) == 0) {
-                    if (n_msb == msb_cap) {
-                        msb_cap *= 2u;
-                        msb_ids = (u32 *)xrealloc(msb_ids, (size_t)msb_cap * sizeof(u32));
-                    }
-                    msb_ids[n_msb++] = id;
-                }
-            }
-        }
-        if (!eol) break;
-        p = eol + 1;
-    }
-
-    if (!last_endsec || n_msb == 0u) {
-        free(msb_ids);
-        free(buf);
-        return BREP_ERR_DEGENERATE;
-    }
-
-    char clean_name[128];
-    const char *src_name = (product_name && product_name[0] != '\0') ? product_name : "LeanQbe_BRep";
-    size_t ni = 0u;
-    for (size_t k = 0; src_name[k] != '\0' && ni + 1u < sizeof(clean_name); k++) {
-        unsigned char ch = (unsigned char)src_name[k];
-        if (ch < 32u || ch > 126u || ch == '\'' || ch == '\\') clean_name[ni++] = '_';
-        else clean_name[ni++] = (char)ch;
-    }
-    clean_name[ni] = '\0';
-
-    FILE *out = fopen(path, "wb");
-    if (!out) {
-        free(msb_ids);
-        free(buf);
-        return BREP_ERR_OOM;
-    }
-
-    size_t prefix_len = (size_t)(last_endsec - buf);
-    const char *old_sc = "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));";
-    const char *new_sc = "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));";
-    const char *sc_hit = strstr(buf, old_sc);
-    if (sc_hit && sc_hit < last_endsec) {
-        size_t pre1 = (size_t)(sc_hit - buf);
-        size_t old_len = strlen(old_sc);
-        size_t new_len = strlen(new_sc);
-        size_t tail_len = prefix_len - (pre1 + old_len);
-        if (fwrite(buf, 1u, pre1, out) != pre1 ||
-            fwrite(new_sc, 1u, new_len, out) != new_len ||
-            fwrite(sc_hit + old_len, 1u, tail_len, out) != tail_len) {
-            fclose(out);
-            free(msb_ids);
-            free(buf);
-            return BREP_ERR_OOM;
-        }
-    } else if (fwrite(buf, 1u, prefix_len, out) != prefix_len) {
-        fclose(out);
-        free(msb_ids);
-        free(buf);
-        return BREP_ERR_OOM;
-    }
-
-    u32 nid = max_id + 1u;
-    u32 app_ctx  = nid++;
-    u32 app_pd   = nid++;
-    u32 prod_ctx = nid++;
-    u32 prod_id  = nid++;
-    u32 prod_cat = nid++;
-    u32 pdf_id   = nid++;
-    u32 pdc_id   = nid++;
-    u32 pd_id    = nid++;
-    u32 pds_id   = nid++;
-    u32 len_u    = nid++;
-    u32 ang_u    = nid++;
-    u32 sa_u     = nid++;
-    u32 unc_id   = nid++;
-    u32 gctx_id  = nid++;
-    u32 w_cp     = nid++;
-    u32 w_dz     = nid++;
-    u32 w_dx     = nid++;
-    u32 w_ax2    = nid++;
-    u32 absr_id  = nid++;
-    u32 sdr_id   = nid++;
-
-    fprintf(out, "#%u=APPLICATION_CONTEXT('automotive design');\n", app_ctx);
-    fprintf(out, "#%u=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2010,#%u);\n",
-            app_pd, app_ctx);
-    fprintf(out, "#%u=PRODUCT_CONTEXT('',#%u,'mechanical');\n", prod_ctx, app_ctx);
-    fprintf(out, "#%u=PRODUCT('%s','%s','',(#%u));\n", prod_id, clean_name, clean_name, prod_ctx);
-    fprintf(out, "#%u=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#%u));\n", prod_cat, prod_id);
-    fprintf(out, "#%u=PRODUCT_DEFINITION_FORMATION('','',#%u);\n", pdf_id, prod_id);
-    fprintf(out, "#%u=PRODUCT_DEFINITION_CONTEXT('part definition',#%u,'design');\n", pdc_id, app_ctx);
-    fprintf(out, "#%u=PRODUCT_DEFINITION('design','',#%u,#%u);\n", pd_id, pdf_id, pdc_id);
-    fprintf(out, "#%u=PRODUCT_DEFINITION_SHAPE('','',#%u);\n", pds_id, pd_id);
-    fprintf(out, "#%u=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n", len_u);
-    fprintf(out, "#%u=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n", ang_u);
-    fprintf(out, "#%u=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n", sa_u);
-    fprintf(out, "#%u=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#%u,'distance_accuracy_value','confusion accuracy');\n",
-            unc_id, len_u);
-    fprintf(out, "#%u=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#%u))GLOBAL_UNIT_ASSIGNED_CONTEXT((#%u,#%u,#%u))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'));\n",
-            gctx_id, unc_id, len_u, ang_u, sa_u);
-    fprintf(out, "#%u=CARTESIAN_POINT('',(0.,0.,0.));\n", w_cp);
-    fprintf(out, "#%u=DIRECTION('',(0.,0.,1.));\n", w_dz);
-    fprintf(out, "#%u=DIRECTION('',(1.,0.,0.));\n", w_dx);
-    fprintf(out, "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n", w_ax2, w_cp, w_dz, w_dx);
-    fprintf(out, "#%u=ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#%u", absr_id, clean_name, w_ax2);
-    for (u32 i = 0; i < n_msb; i++) {
-        fprintf(out, ",#%u", msb_ids[i]);
-    }
-    fprintf(out, "),#%u);\n", gctx_id);
-    fprintf(out, "#%u=SHAPE_DEFINITION_REPRESENTATION(#%u,#%u);\n", sdr_id, pds_id, absr_id);
-    fprintf(out, "ENDSEC;\n");
-    fprintf(out, "END-ISO-10303-21;\n");
-
-    fclose(out);
-    free(msb_ids);
-    free(buf);
-    return BREP_OK;
-}
-
-/* Independent disk round-trip STEP AP214 topology & watertightness verifier (T31)! */
-u64 brep_verify_step_watertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep) {
-    memset(rep, 0, sizeof(*rep));
-    FILE *fp = fopen(path, "r");
-    if (!fp) {
-        snprintf(rep->fail_reason, sizeof(rep->fail_reason), "Could not open STEP file %s", path);
-        return BREP_ERR_CERT_FAIL;
-    }
-
-    typedef struct { u32 id, cp_id; } StepVP;
-    typedef struct { u32 id, v0, v1, fwd_cnt, rev_cnt; } StepEC;
-    typedef struct { u32 id, ec_id; bool sense_t; } StepOE;
-
-    u32 vp_cap = 64u, ec_cap = 64u, oe_cap = 128u;
-    StepVP *vps = (StepVP *)xcalloc(vp_cap, sizeof(StepVP));
-    StepEC *ecs = (StepEC *)xcalloc(ec_cap, sizeof(StepEC));
-    StepOE *oes = (StepOE *)xcalloc(oe_cap, sizeof(StepOE));
-    u32 n_vp = 0u, n_ec = 0u, n_oe = 0u;
-
-    /* Pass 1: parse CARTESIAN_POINT, VERTEX_POINT, EDGE_CURVE, ORIENTED_EDGE, ADVANCED_FACE, CLOSED_SHELL */
-    char line[4096];
-    while (fgets(line, sizeof(line), fp)) {
-        if (line[0] != '#') continue;
-        u32 id = 0u;
-        char *eq = strchr(line, '=');
-        if (!eq) continue;
-        id = (u32)strtoul(line + 1, NULL, 10);
-        const char *rhs = eq + 1;
-        if (strncmp(rhs, "CARTESIAN_POINT(", 16) == 0) {
-            rep->n_cartesian_points++;
-        } else if (strncmp(rhs, "VERTEX_POINT(", 13) == 0) {
-            const char *h = strchr(rhs, '#');
-            u32 cp = h ? (u32)strtoul(h + 1, NULL, 10) : 0u;
-            if (n_vp == vp_cap) { vp_cap *= 2u; vps = (StepVP *)xrealloc(vps, vp_cap * sizeof(StepVP)); }
-            vps[n_vp++] = (StepVP){ id, cp };
-        } else if (strncmp(rhs, "EDGE_CURVE(", 11) == 0) {
-            const char *p = strchr(rhs, '#');
-            u32 v0 = p ? (u32)strtoul(p + 1, NULL, 10) : 0u;
-            p = p ? strchr(p + 1, '#') : NULL;
-            u32 v1 = p ? (u32)strtoul(p + 1, NULL, 10) : 0u;
-            if (v0 == 0u || v1 == 0u || v0 == v1) rep->n_degenerate_edges++;
-            if (n_ec == ec_cap) { ec_cap *= 2u; ecs = (StepEC *)xrealloc(ecs, ec_cap * sizeof(StepEC)); }
-            ecs[n_ec++] = (StepEC){ id, v0, v1, 0u, 0u };
-        } else if (strncmp(rhs, "ORIENTED_EDGE(", 14) == 0) {
-            const char *p = strchr(rhs, '#');
-            u32 ec = p ? (u32)strtoul(p + 1, NULL, 10) : 0u;
-            bool st = (strstr(rhs, ".T.") != NULL);
-            if (n_oe == oe_cap) { oe_cap *= 2u; oes = (StepOE *)xrealloc(oes, oe_cap * sizeof(StepOE)); }
-            oes[n_oe++] = (StepOE){ id, ec, st };
-        } else if (strncmp(rhs, "ADVANCED_FACE(", 14) == 0) {
-            rep->n_advanced_faces++;
-        } else if (strncmp(rhs, "CLOSED_SHELL(", 13) == 0) {
-            rep->n_closed_shells++;
-        }
-    }
-    rep->n_vertex_points = n_vp;
-    rep->n_edge_curves = n_ec;
-    rep->n_oriented_edges = n_oe;
-
-    /* Count forward/reverse sense references on every EDGE_CURVE */
-    for (u32 i = 0; i < n_oe; i++) {
-        for (u32 j = 0; j < n_ec; j++) {
-            if (ecs[j].id == oes[i].ec_id) {
-                if (oes[i].sense_t) ecs[j].fwd_cnt++; else ecs[j].rev_cnt++;
-                break;
-            }
-        }
-    }
-    for (u32 j = 0; j < n_ec; j++) {
-        if (ecs[j].fwd_cnt == 0u || ecs[j].fwd_cnt != ecs[j].rev_cnt) rep->n_naked_edges++;
-    }
-
-    /* Pass 2: verify EVERY EDGE_LOOP is a strictly closed vertex chain! */
-    rewind(fp);
-    while (fgets(line, sizeof(line), fp)) {
-        if (line[0] != '#') continue;
-        char *eq = strchr(line, '=');
-        if (!eq || strncmp(eq + 1, "EDGE_LOOP(", 10) != 0) continue;
-        rep->n_edge_loops++;
-        u32 loop_oe[256], nl = 0u;
-        const char *p = eq + 11;
-        while ((p = strchr(p, '#')) != NULL && nl < 256u) {
-            loop_oe[nl++] = (u32)strtoul(p + 1, NULL, 10);
-            p++;
-        }
-        if (nl < 2u) { rep->n_broken_loops++; continue; }
-        bool loop_ok = true;
-        for (u32 k = 0; k < nl && loop_ok; k++) {
-            u32 oe0 = loop_oe[k], oe1 = loop_oe[(k + 1u) % nl];
-            u32 end0 = 0u, start1 = 0u;
-            for (u32 a = 0; a < n_oe; a++) {
-                if (oes[a].id == oe0) {
-                    for (u32 b = 0; b < n_ec; b++) {
-                        if (ecs[b].id == oes[a].ec_id) { end0 = oes[a].sense_t ? ecs[b].v1 : ecs[b].v0; break; }
-                    }
-                    break;
-                }
-            }
-            for (u32 a = 0; a < n_oe; a++) {
-                if (oes[a].id == oe1) {
-                    for (u32 b = 0; b < n_ec; b++) {
-                        if (ecs[b].id == oes[a].ec_id) { start1 = oes[a].sense_t ? ecs[b].v0 : ecs[b].v1; break; }
-                    }
-                    break;
-                }
-            }
-            if (end0 == 0u || end0 != start1) loop_ok = false;
-        }
-        if (!loop_ok) rep->n_broken_loops++;
-    }
-    fclose(fp);
-    free(vps); free(ecs); free(oes);
-
-    if (ref_sh && ref_sh->n_gverts > rep->n_vertex_points) {
-        rep->n_collapsed_verts = ref_sh->n_gverts - rep->n_vertex_points;
-    }
-    bool ok = (rep->n_degenerate_edges == 0u && rep->n_naked_edges == 0u &&
-               rep->n_broken_loops == 0u && rep->n_collapsed_verts == 0u &&
-               rep->n_edge_curves > 0u && rep->n_closed_shells > 0u);
-    if (ref_sh) {
-        if (rep->n_vertex_points != ref_sh->n_gverts ||
-            rep->n_advanced_faces != ref_sh->n_faces ||
-            rep->n_closed_shells != ref_sh->n_sheets) {
-            ok = false;
-        }
-    }
-    rep->ok = ok;
-    if (!ok) {
-        snprintf(rep->fail_reason, sizeof(rep->fail_reason),
-                 "STEP verify failed: deg=%u naked=%u broken_loops=%u collapsed_v=%u",
-                 rep->n_degenerate_edges, rep->n_naked_edges, rep->n_broken_loops, rep->n_collapsed_verts);
-    }
-    return ok ? BREP_OK : BREP_ERR_CERT_FAIL;
-}
+#include "brep_step_v2_live.inc"
 
 u64 brep_x64_disjoint_sheet_map_supports_r3_p1_1(void) {
 #ifdef BREP_LINK_VERIFIED_X64

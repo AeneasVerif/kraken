@@ -1566,13 +1566,24 @@ bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_spl
 
 bool CagExportToStep(const BrepShell *sh, const char *path) {
     if (!sh || !path) return false;
-    u64 rc = brep_export_step_ap214(sh, path, "SolveSpace_VerifiedBRep");
-    if (rc == BREP_OK) return true;
-    return brep_export_step(sh, path) == BREP_OK;
+    return brep_export_step_verified_v2(
+        &CagThreadLocalCtx(), sh, path, "SolveSpace_VerifiedBRep", BREP_STEP_FLAG_AP214) == BREP_OK;
+}
+
+bool CagExportToStepAp242(const BrepShell *sh, const char *path) {
+    if (!sh || !path) return false;
+    return brep_export_step_verified_v2(
+        &CagThreadLocalCtx(), sh, path, "SolveSpace_VerifiedBRep", BREP_STEP_FLAG_AP242) == BREP_OK;
 }
 
 bool CagVerifyStepWatertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep) {
     return brep_verify_step_watertight(path, ref_sh, rep) == BREP_OK;
+}
+
+bool CagVerifyStepFileX64(const char *path, BrepStepVerifyReport *rep, bool strict) {
+    return brep_verify_step_file_x64(
+        &CagThreadLocalCtx(), path,
+        strict ? BREP_STEPV_FLAG_STRICT : BREP_STEPV_FLAG_COMPAT, rep) == BREP_OK;
 }
 
 bool CagVerifyShellSheetsX64(BrepCtx *ctx, const BrepShell *sh) {

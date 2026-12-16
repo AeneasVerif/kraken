@@ -321,6 +321,10 @@ class _PybStepOut(ctypes.Structure):
         ("n_broken_loops", ctypes.c_uint32),
         ("n_collapsed_verts", ctypes.c_uint32),
         ("fail_reason", ctypes.c_char * 256),
+        ("x64_verified", ctypes.c_uint32),
+        ("used_export_v2", ctypes.c_uint32),
+        ("pad2", ctypes.c_uint32),
+        ("x64_err_code", ctypes.c_uint64),
     ]
 
 
@@ -486,6 +490,10 @@ class _PybVerifiedX64Stats(ctypes.Structure):
         ("slvs2_distinct", ctypes.c_uint32),
         ("pad5", ctypes.c_uint32),
         ("slvs2_calls", ctypes.c_uint64),
+        ("stepv_fn_mask", ctypes.c_uint64),
+        ("stepv_distinct", ctypes.c_uint32),
+        ("pad6", ctypes.c_uint32),
+        ("stepv_calls", ctypes.c_uint64),
     ]
 
 
@@ -602,6 +610,19 @@ def _bind_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
 
     lib.pyb_export_step.argtypes = [c_vp, ctypes.c_char_p, ctypes.POINTER(_PybStepOut)]
     lib.pyb_export_step.restype = c_i32
+    lib.pyb_export_step_ex.argtypes = [
+        c_vp,
+        ctypes.c_char_p,
+        c_i32,
+        ctypes.POINTER(_PybStepOut),
+    ]
+    lib.pyb_export_step_ex.restype = c_i32
+    lib.pyb_verify_step_file_x64.argtypes = [
+        ctypes.c_char_p,
+        c_i32,
+        ctypes.POINTER(_PybStepOut),
+    ]
+    lib.pyb_verify_step_file_x64.restype = c_i32
 
     lib.pyb_solve_2d.argtypes = [
         ctypes.POINTER(_PybConstraint),
@@ -1076,6 +1097,10 @@ class StepReport:
     n_broken_loops: int
     n_collapsed_verts: int
     fail_reason: str
+    step_verified_x64: bool = False
+    step_export_v2_used: bool = False
+    schema: str = "ap214"
+    x64_err_code: int = 0
 
 
 @dataclass(frozen=True)
@@ -1519,6 +1544,7 @@ def backend_info() -> dict[str, Any]:
             "slvs1_krawczyk": bool(x64_mask & (1 << 4)),
             "rur_nfp": bool(x64_mask & (1 << 5)),
             "slvs2_krawczyk": bool(x64_mask & (1 << 6)),
+            "step_verify": bool(x64_mask & (1 << 7)),
         },
         "so_path": info.get("so_path"),
         "flint_archive": info.get("flint_archive"),
@@ -1577,6 +1603,12 @@ def verified_x64_stats() -> dict[str, Any]:
             "fn_mask": int(st.slvs2_fn_mask),
             "distinct_syms": int(st.slvs2_distinct),
             "calls": int(st.slvs2_calls),
+        },
+        "step_verify": {
+            "active": bool(st.active_mask & (1 << 7)),
+            "fn_mask": int(st.stepv_fn_mask),
+            "distinct_syms": int(st.stepv_distinct),
+            "calls": int(st.stepv_calls),
         },
     }
 
@@ -2082,11 +2114,21 @@ class Solid:
     def check_watertight(self, segs_per_quad: int = 16) -> bool:
         return self.to_mesh(segs_per_quad=segs_per_quad).watertight_ok
 
-    def export_step(self, path: str | os.PathLike[str]) -> StepReport:
+    def export_step(
+        self, path: str | os.PathLike[str], *, schema: str = "ap214"
+    ) -> StepReport:
+        norm_schema = str(schema).strip().lower()
+        if norm_schema not in ("ap214", "ap242"):
+            raise ValueError(f"Unsupported STEP schema '{schema}' (expected 'ap214' or 'ap242')")
         lib = _get_lib()
         out_path = os.fspath(path)
         rep = _PybStepOut()
-        lib.pyb_export_step(self._require_ptr(), out_path.encode("utf-8"), ctypes.byref(rep))
+        lib.pyb_export_step_ex(
+            self._require_ptr(),
+            out_path.encode("utf-8"),
+            1 if norm_schema == "ap242" else 0,
+            ctypes.byref(rep),
+        )
         return StepReport(
             ok=bool(rep.ok),
             path=out_path,
@@ -2102,13 +2144,17 @@ class Solid:
             n_broken_loops=int(rep.n_broken_loops),
             n_collapsed_verts=int(rep.n_collapsed_verts),
             fail_reason=rep.fail_reason.decode("utf-8", errors="replace"),
+            step_verified_x64=bool(rep.x64_verified),
+            step_export_v2_used=bool(rep.used_export_v2),
+            schema=norm_schema,
+            x64_err_code=int(rep.x64_err_code),
         )
 
-    def export_step_bytes(self) -> tuple[bytes, StepReport]:
+    def export_step_bytes(self, *, schema: str = "ap214") -> tuple[bytes, StepReport]:
         fd, tmp_name = tempfile.mkstemp(prefix="pybrep_", suffix=".step")
         os.close(fd)
         try:
-            rep = self.export_step(tmp_name)
+            rep = self.export_step(tmp_name, schema=schema)
             data = Path(tmp_name).read_bytes() if os.path.isfile(tmp_name) else b""
             return data, rep
         finally:
@@ -2532,11 +2578,43 @@ class Workplane:
     def to_mesh(self, segs_per_quad: int = 16) -> MeshData:
         return self.val().to_mesh(segs_per_quad=segs_per_quad)
 
-    def export_step(self, path: str | os.PathLike[str]) -> StepReport:
-        return self.val().export_step(path)
+    def export_step(
+        self, path: str | os.PathLike[str], *, schema: str = "ap214"
+    ) -> StepReport:
+        return self.val().export_step(path, schema=schema)
 
     def minpoly_str(self) -> str:
         return self.val().minpoly_str()
+
+
+def verify_step_file_x64(path: str | os.PathLike[str], *, strict: bool = True) -> StepReport:
+    """Verify a `.step` file on disk via live verified x86-64 `NativeBRepStepVerify`."""
+    lib = _get_lib()
+    in_path = os.fspath(path)
+    rep = _PybStepOut()
+    lib.pyb_verify_step_file_x64(
+        in_path.encode("utf-8"), 1 if strict else 0, ctypes.byref(rep)
+    )
+    return StepReport(
+        ok=bool(rep.ok),
+        path=in_path,
+        n_cartesian_points=int(rep.n_cartesian_points),
+        n_vertex_points=int(rep.n_vertex_points),
+        n_edge_curves=int(rep.n_edge_curves),
+        n_oriented_edges=int(rep.n_oriented_edges),
+        n_edge_loops=int(rep.n_edge_loops),
+        n_advanced_faces=int(rep.n_advanced_faces),
+        n_closed_shells=int(rep.n_closed_shells),
+        n_degenerate_edges=int(rep.n_degenerate_edges),
+        n_naked_edges=int(rep.n_naked_edges),
+        n_broken_loops=int(rep.n_broken_loops),
+        n_collapsed_verts=int(rep.n_collapsed_verts),
+        fail_reason=rep.fail_reason.decode("utf-8", errors="replace"),
+        step_verified_x64=bool(rep.x64_verified),
+        step_export_v2_used=bool(rep.used_export_v2),
+        schema="strict" if strict else "compat",
+        x64_err_code=int(rep.x64_err_code),
+    )
 
 
 try:

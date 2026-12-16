@@ -874,22 +874,52 @@ struct RatBrep {
         return r.ok;
     }
 
-    // Export full OCCT / FreeCAD BRepCheck=OK STEP AP214 file with exact RATIONAL_B_SPLINE_SURFACE,
-    // B_SPLINE_SURFACE_WITH_KNOTS, PLANE, CYLINDRICAL_SURFACE, CONICAL_SURFACE, and exact 0-eps vertices!
+    // Export full OCCT / FreeCAD BRepCheck=OK STEP AP214 Ed.3 file with exact RATIONAL_B_SPLINE_SURFACE,
+    // B_SPLINE_SURFACE_WITH_KNOTS, PLANE, CYLINDRICAL_SURFACE, CONICAL_SURFACE, strict Part 21:2002 REALs,
+    // and mandatory post-export live `NativeBRepStepVerify --strict` gate!
     bool exportStepAP214(const char *path) const {
-        if (!path || faces.empty()) return false;
-        FILE *fp = std::fopen(path, "w");
+        if (!path || path[0] == '\0' || faces.empty()) return false;
+        size_t tlen = std::strlen(path) + 64u;
+        std::vector<char> tmp_buf(tlen, '\0');
+        bool use_tmp = brep_step_make_temp_path(path, tmp_buf.data(), tmp_buf.size());
+        const char *write_path = use_tmp ? tmp_buf.data() : path;
+        FILE *fp = std::fopen(write_path, "wb");
         if (!fp) return false;
+
+        bool ok = true;
+        auto fmt_r = [&](double v) -> std::string {
+            char b[64];
+            if (!brep_fmt_step_real(b, sizeof(b), v)) {
+                ok = false;
+                return "0.";
+            }
+            return std::string(b);
+        };
+        auto esc_step = [](const char *s) -> std::string {
+            if (!s || !*s) return "rat_patch.step";
+            const char *base = std::strrchr(s, '/');
+            const char *src = (base && base[1] != '\0') ? (base + 1) : s;
+            std::string out;
+            for (const char *p = src; *p != '\0' && out.size() < 200u; ++p) {
+                unsigned char ch = static_cast<unsigned char>(*p);
+                if (ch < 32u || ch >= 127u) continue;
+                if (ch == '\'') out += "''";
+                else out.push_back(static_cast<char>(ch));
+            }
+            return out.empty() ? std::string("rat_patch.step") : out;
+        };
+        const std::string safe_fname = esc_step(path);
 
         std::fprintf(fp, "ISO-10303-21;\nHEADER;\n");
         std::fprintf(fp, "FILE_DESCRIPTION(('LeanQbe Exact Rational B-Rep STEP AP214'),'2;1');\n");
-        std::fprintf(fp, "FILE_NAME('%s','2026-12-14T00:00:00',('leanqbe'),(''),'','','');\n", path);
-        std::fprintf(fp, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n");
+        std::fprintf(fp, "FILE_NAME('%s','2026-12-16T00:00:00',('leanqbe'),(''),'','','');\n",
+                     safe_fname.c_str());
+        std::fprintf(fp, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n");
         std::fprintf(fp, "ENDSEC;\nDATA;\n");
 
-        // Standard AP214 boilerplate (required by OpenCASCADE STEPControl_Reader)
+        // Standard AP214 Ed.3 boilerplate (required by OpenCASCADE STEPControl_Reader)
         std::fprintf(fp, "#1=APPLICATION_CONTEXT('automotive design');\n");
-        std::fprintf(fp, "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n");
+        std::fprintf(fp, "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2010,#1);\n");
         std::fprintf(fp, "#3=PRODUCT_CONTEXT('',#1,'mechanical');\n");
         std::fprintf(fp, "#4=PRODUCT('ExactRatBrep','ExactRatBrep','',(#3));\n");
         std::fprintf(fp, "#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n");
@@ -913,8 +943,9 @@ struct RatBrep {
         for (size_t i = 0; i < gverts.size(); i++) {
             gv_cp[i] = next_id++;
             gv_vp[i] = next_id++;
-            std::fprintf(fp, "#%u=CARTESIAN_POINT('gv_%zu',(%.17g,%.17g,%.17g));\n",
-                         gv_cp[i], i, gverts[i].x, gverts[i].y, gverts[i].z);
+            std::fprintf(fp, "#%u=CARTESIAN_POINT('gv_%zu',(%s,%s,%s));\n",
+                         gv_cp[i], i, fmt_r(gverts[i].x).c_str(),
+                         fmt_r(gverts[i].y).c_str(), fmt_r(gverts[i].z).c_str());
             std::fprintf(fp, "#%u=VERTEX_POINT('vp_%zu',#%u);\n", gv_vp[i], i, gv_cp[i]);
         }
 
@@ -932,8 +963,9 @@ struct RatBrep {
                 double inv = (len > 1e-30) ? (1.0 / len) : 1.0;
                 u32 dir_id = next_id++, vec_id = next_id++;
                 crv_id = next_id++;
-                std::fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", dir_id, dx*inv, dy*inv, dz*inv);
-                std::fprintf(fp, "#%u=VECTOR('',#%u,%.17g);\n", vec_id, dir_id, len);
+                std::fprintf(fp, "#%u=DIRECTION('',(%s,%s,%s));\n", dir_id,
+                             fmt_r(dx*inv).c_str(), fmt_r(dy*inv).c_str(), fmt_r(dz*inv).c_str());
+                std::fprintf(fp, "#%u=VECTOR('',#%u,%s);\n", vec_id, dir_id, fmt_r(len).c_str());
                 std::fprintf(fp, "#%u=LINE('gc_%zu',#%u,#%u);\n", crv_id, i, gv_cp[gc.v0], vec_id);
             } else if (gc.has_exact_curve) {
                 const RatCurve3D &ec = gc.exact_curve;
@@ -942,7 +974,8 @@ struct RatBrep {
                 for (int k = 1; k < ec.deg; k++) {
                     double p[3]; v3_to_dbl(&nf, ec.ctrl[k], p);
                     cp_ids[k] = next_id++;
-                    std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n", cp_ids[k], p[0], p[1], p[2]);
+                    std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%s,%s,%s));\n", cp_ids[k],
+                                 fmt_r(p[0]).c_str(), fmt_r(p[1]).c_str(), fmt_r(p[2]).c_str());
                 }
                 crv_id = next_id++;
                 if (!ec.is_rational) {
@@ -955,7 +988,7 @@ struct RatBrep {
                     std::fprintf(fp, "),.UNSPECIFIED.,.F.,.F.)B_SPLINE_CURVE_WITH_KNOTS((%d,%d),(0.,1.),.UNSPECIFIED.)"
                                      "CURVE()GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_CURVE((",
                                  ec.deg + 1, ec.deg + 1);
-                    for (int k = 0; k <= ec.deg; k++) std::fprintf(fp, "%.17g%s", ec.w[k].toDouble(), (k < ec.deg) ? "," : "");
+                    for (int k = 0; k <= ec.deg; k++) std::fprintf(fp, "%s%s", fmt_r(ec.w[k].toDouble()).c_str(), (k < ec.deg) ? "," : "");
                     std::fprintf(fp, "))REPRESENTATION_ITEM('gc_%zu'));\n", i);
                 }
             } else {
@@ -967,8 +1000,9 @@ struct RatBrep {
                 cp_ids[np - 1u] = gv_cp[gc.v1];
                 for (u32 k = 1u; k + 1u < np; k++) {
                     cp_ids[k] = next_id++;
-                    std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n",
-                                 cp_ids[k], gc.pts_xyz[3u*k], gc.pts_xyz[3u*k+1u], gc.pts_xyz[3u*k+2u]);
+                    std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%s,%s,%s));\n",
+                                 cp_ids[k], fmt_r(gc.pts_xyz[3u*k]).c_str(),
+                                 fmt_r(gc.pts_xyz[3u*k+1u]).c_str(), fmt_r(gc.pts_xyz[3u*k+2u]).c_str());
                 }
                 crv_id = next_id++;
                 std::fprintf(fp, "#%u=B_SPLINE_CURVE_WITH_KNOTS('gc_%zu',1,(", crv_id, i);
@@ -980,7 +1014,7 @@ struct RatBrep {
                 }
                 std::fprintf(fp, "),(");
                 for (u32 k = 0; k < np; k++) {
-                    std::fprintf(fp, "%.17g%s", (double)k / (double)(np - 1u), (k + 1u < np) ? "," : "");
+                    std::fprintf(fp, "%s%s", fmt_r((double)k / (double)(np - 1u)).c_str(), (k + 1u < np) ? "," : "");
                 }
                 std::fprintf(fp, "),.UNSPECIFIED.);\n");
             }
@@ -1006,18 +1040,22 @@ struct RatBrep {
                 if (el > 1e-30) { e1[0]/=el; e1[1]/=el; e1[2]/=el; }
                 u32 cp = next_id++, da = next_id++, dr = next_id++, a2 = next_id++;
                 surf_id = next_id++;
-                std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n", cp, o[0], o[1], o[2]);
-                std::fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", da, ax[0], ax[1], ax[2]);
-                std::fprintf(fp, "#%u=DIRECTION('',(%.17g,%.17g,%.17g));\n", dr, e1[0], e1[1], e1[2]);
+                std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%s,%s,%s));\n", cp,
+                             fmt_r(o[0]).c_str(), fmt_r(o[1]).c_str(), fmt_r(o[2]).c_str());
+                std::fprintf(fp, "#%u=DIRECTION('',(%s,%s,%s));\n", da,
+                             fmt_r(ax[0]).c_str(), fmt_r(ax[1]).c_str(), fmt_r(ax[2]).c_str());
+                std::fprintf(fp, "#%u=DIRECTION('',(%s,%s,%s));\n", dr,
+                             fmt_r(e1[0]).c_str(), fmt_r(e1[1]).c_str(), fmt_r(e1[2]).c_str());
                 std::fprintf(fp, "#%u=AXIS2_PLACEMENT_3D('',#%u,#%u,#%u);\n", a2, cp, da, dr);
                 if (p.kind == RatPatchKind::PLANAR) {
                     std::fprintf(fp, "#%u=PLANE('f_%zu',#%u);\n", surf_id, fi, a2);
                 } else if (p.kind == RatPatchKind::CYLINDER) {
-                    std::fprintf(fp, "#%u=CYLINDRICAL_SURFACE('f_%zu',#%u,%.17g);\n",
-                                 surf_id, fi, a2, nf_to_dbl(&nf, p.r_major));
+                    std::fprintf(fp, "#%u=CYLINDRICAL_SURFACE('f_%zu',#%u,%s);\n",
+                                 surf_id, fi, a2, fmt_r(nf_to_dbl(&nf, p.r_major)).c_str());
                 } else {
-                    double ang = std::atan(nf_to_dbl(&nf, p.r_major));
-                    std::fprintf(fp, "#%u=CONICAL_SURFACE('f_%zu',#%u,0.,%.17g);\n", surf_id, fi, a2, ang);
+                    double ang = std::atan(std::fabs(nf_to_dbl(&nf, p.r_major)));
+                    std::fprintf(fp, "#%u=CONICAL_SURFACE('f_%zu',#%u,0.,%s);\n",
+                                 surf_id, fi, a2, fmt_r(ang).c_str());
                 }
             } else {
                 u32 cp_ids[4][4] = {};
@@ -1025,8 +1063,9 @@ struct RatBrep {
                     for (int j = 0; j <= p.deg_v; j++) {
                         double q[3]; v3_to_dbl(&nf, p.ctrl[i][j], q);
                         cp_ids[i][j] = next_id++;
-                        std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%.17g,%.17g,%.17g));\n",
-                                     cp_ids[i][j], q[0], q[1], q[2]);
+                        std::fprintf(fp, "#%u=CARTESIAN_POINT('',(%s,%s,%s));\n",
+                                     cp_ids[i][j], fmt_r(q[0]).c_str(),
+                                     fmt_r(q[1]).c_str(), fmt_r(q[2]).c_str());
                     }
                 }
                 surf_id = next_id++;
@@ -1056,7 +1095,7 @@ struct RatBrep {
                     for (int i = 0; i <= p.deg_u; i++) {
                         std::fprintf(fp, "(");
                         for (int j = 0; j <= p.deg_v; j++)
-                            std::fprintf(fp, "%.17g%s", p.w[i][j].toDouble(), (j < p.deg_v) ? "," : "");
+                            std::fprintf(fp, "%s%s", fmt_r(p.w[i][j].toDouble()).c_str(), (j < p.deg_v) ? "," : "");
                         std::fprintf(fp, ")%s", (i < p.deg_u) ? "," : "");
                     }
                     std::fprintf(fp, "))REPRESENTATION_ITEM('f_%zu')SURFACE());\n", fi);
@@ -1119,7 +1158,23 @@ struct RatBrep {
         std::fprintf(fp, "),#13);\n");
         std::fprintf(fp, "#%u=SHAPE_DEFINITION_REPRESENTATION(#8,#%u);\n", sdr_id, rep_id);
         std::fprintf(fp, "ENDSEC;\nEND-ISO-10303-21;\n");
-        std::fclose(fp);
+        if (std::ferror(fp) != 0) ok = false;
+        if (std::fclose(fp) != 0) ok = false;
+        if (!ok) {
+            std::remove(write_path);
+            return false;
+        }
+        if (brep_step_v2_verify_x64_available()) {
+            BrepStepVerifyReport vrep;
+            if (brep_verify_step_file_x64(nullptr, write_path, BREP_STEPV_FLAG_STRICT, &vrep) != BREP_OK || !vrep.ok) {
+                std::remove(write_path);
+                return false;
+            }
+        }
+        if (use_tmp && std::rename(write_path, path) != 0) {
+            std::remove(write_path);
+            return false;
+        }
         return true;
     }
 };

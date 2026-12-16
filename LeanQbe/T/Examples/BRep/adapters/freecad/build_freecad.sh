@@ -109,19 +109,31 @@ mkdir -p "$BUILD_DIR" "$OBJ_DIR"
 echo "=== 1. Resolving kernel-verified SysV x86-64 objects ==="
 if [ -n "$X64_OBJ_DIR" ] && \
    [ -f "$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.o" ] && \
-   [ -f "$X64_OBJ_DIR/verified_brep_exact_rat_x64.o" ]; then
+   [ -f "$X64_OBJ_DIR/verified_brep_exact_rat_x64.o" ] && \
+   [ -f "$X64_OBJ_DIR/verified_brep_step_export_x64.o" ] && \
+   [ -f "$X64_OBJ_DIR/verified_brep_step_verify_x64.o" ]; then
   PURE_O="$X64_OBJ_DIR/verified_brep_pure_gpr_full_x64.o"
   RAT_O="$X64_OBJ_DIR/verified_brep_exact_rat_x64.o"
+  STEP_EXP_O="$X64_OBJ_DIR/verified_brep_step_export_x64.o"
+  STEP_VER_O="$X64_OBJ_DIR/verified_brep_step_verify_x64.o"
   echo "Reusing pre-emitted verified x86-64 objects from X64_OBJ_DIR=$X64_OBJ_DIR"
 else
   PURE_S="$BUILD_DIR/verified_brep_pure_gpr_full_x64.S"
   PURE_O="$BUILD_DIR/verified_brep_pure_gpr_full_x64.o"
   RAT_S="$BUILD_DIR/verified_brep_exact_rat_x64.S"
   RAT_O="$BUILD_DIR/verified_brep_exact_rat_x64.o"
+  STEP_EXP_S="$BUILD_DIR/verified_brep_step_export_x64.S"
+  STEP_EXP_O="$BUILD_DIR/verified_brep_step_export_x64.o"
+  STEP_VER_S="$BUILD_DIR/verified_brep_step_verify_x64.S"
+  STEP_VER_O="$BUILD_DIR/verified_brep_step_verify_x64.o"
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target pure_gpr_full --out "$PURE_S")
   (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean --target exact_rat --out "$RAT_S")
+  (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$STEP_EXP_S")
+  (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$STEP_VER_S")
   gcc -c "$PURE_S" -o "$PURE_O"
   gcc -c "$RAT_S" -o "$RAT_O"
+  gcc -c "$STEP_EXP_S" -o "$STEP_EXP_O"
+  gcc -c "$STEP_VER_S" -o "$STEP_VER_O"
 fi
 
 OCCT_LIBS=(
@@ -130,27 +142,27 @@ OCCT_LIBS=(
 )
 
 echo "=== 2. Building libverified_brep_fc.so -> $BUILD_DIR/libverified_brep_fc.so ==="
-gcc -std=c11 -O3 -fPIC -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 \
+gcc -std=c11 -O3 -fPIC -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
   -I"$RUNTIME_DIR" -c "$RUNTIME_DIR/brep_exact_core.c" -o "$OBJ_DIR/brep_exact_core_pic.o"
-g++ -std=c++17 -O3 -fPIC -Wall -Wextra -DBREP_LINK_VERIFIED_X64 \
+g++ -std=c++17 -O3 -fPIC -Wall -Wextra -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
   -I"$RUNTIME_DIR" -I"$SCRIPT_DIR" \
   -c "$SCRIPT_DIR/freecad_verified_brep.cpp" -o "$OBJ_DIR/freecad_verified_brep_pic.o"
-g++ -std=c++17 -O3 -fPIC -Wall -Wextra -DBREP_LINK_VERIFIED_X64 \
+g++ -std=c++17 -O3 -fPIC -Wall -Wextra -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
   -I"$RUNTIME_DIR" -I"$SCRIPT_DIR" -I"$OCCT_INC_DIR" \
   -c "$SCRIPT_DIR/fc_c_api.cpp" -o "$OBJ_DIR/fc_c_api_pic.o"
 g++ -shared -o "$BUILD_DIR/libverified_brep_fc.so" \
   "$OBJ_DIR/brep_exact_core_pic.o" \
   "$OBJ_DIR/freecad_verified_brep_pic.o" \
   "$OBJ_DIR/fc_c_api_pic.o" \
-  "$PURE_O" "$RAT_O" \
+  "$PURE_O" "$RAT_O" "$STEP_EXP_O" "$STEP_VER_O" \
   "${OCCT_LIBS[@]}" -lm -lpthread
 
 echo "=== 3. Building occt_ab_visual_bench -> $BUILD_DIR/occt_ab_visual_bench ==="
-g++ -std=c++17 -O3 -Wall -Wextra -DBREP_LINK_VERIFIED_X64 \
+g++ -std=c++17 -O3 -Wall -Wextra -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
   -I"$RUNTIME_DIR" -I"$TEST_DIR" -I"$SCRIPT_DIR" -I"$OCCT_INC_DIR" \
   "$SCRIPT_DIR/occt_ab_visual_bench.cpp" \
   "$OBJ_DIR/brep_exact_core_pic.o" \
-  "$PURE_O" "$RAT_O" \
+  "$PURE_O" "$RAT_O" "$STEP_EXP_O" "$STEP_VER_O" \
   "${OCCT_LIBS[@]}" -lm -lpthread \
   -o "$BUILD_DIR/occt_ab_visual_bench"
 

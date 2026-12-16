@@ -94,8 +94,11 @@ uint64_t fc_shape_verify_mesh_watertight(FcBrepCtx *ctx, const FcBrepShape *sh, 
 /* Exact Watertight Exports & Native OCCT 7.9.2 TopoDS_Shape Interop */
 uint64_t fc_export_stl(FcBrepCtx *ctx, const FcBrepShape *sh, const char *path, uint32_t curve_segs);
 uint64_t fc_export_step(const FcBrepShape *sh, const char *path);
+uint64_t fc_export_step_ap242(FcBrepCtx *ctx, const FcBrepShape *sh, const char *path);
 uint64_t fc_verify_step_watertight(const FcBrepShape *sh, const char *path,
                                    BrepStepVerifyReport *rep);
+uint64_t fc_verify_step_file_x64(FcBrepCtx *ctx, const char *path,
+                                 uint64_t strict_flags, BrepStepVerifyReport *rep);
 /* Builds a native OCCT 7.9.2 TopoDS_Shape, verifies BRepCheck_Analyzer, and writes .brep */
 uint64_t fc_export_occt_brep(FcBrepCtx *ctx, const FcBrepShape *sh, const char *path,
                              uint32_t curve_segs, int *out_occt_valid, double *out_occt_vol);

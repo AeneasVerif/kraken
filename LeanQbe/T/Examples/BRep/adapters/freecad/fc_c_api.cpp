@@ -835,13 +835,26 @@ uint64_t fc_export_stl(FcBrepCtx *ctx, const FcBrepShape *sh, const char *path, 
 
 uint64_t fc_export_step(const FcBrepShape *sh, const char *path) {
     if (!sh || !sh->ptr || !path) return BREP_ERR_DEGENERATE;
-    return brep_export_step(&sh->ptr->shell, path);
+    return brep_export_step_ap214(&sh->ptr->shell, path, "FreeCAD_VerifiedBRep");
+}
+
+uint64_t fc_export_step_ap242(FcBrepCtx *ctx, const FcBrepShape *sh, const char *path) {
+    if (!sh || !sh->ptr || !path) return BREP_ERR_DEGENERATE;
+    return brep_export_step_verified_v2(
+        ctx ? &ctx->ctx : nullptr, &sh->ptr->shell, path,
+        "FreeCAD_VerifiedBRep", BREP_STEP_FLAG_AP242);
 }
 
 uint64_t fc_verify_step_watertight(const FcBrepShape *sh, const char *path,
                                    BrepStepVerifyReport *rep) {
     if (!path || !rep) return BREP_ERR_DEGENERATE;
     return brep_verify_step_watertight(path, (sh && sh->ptr) ? &sh->ptr->shell : nullptr, rep);
+}
+
+uint64_t fc_verify_step_file_x64(FcBrepCtx *ctx, const char *path,
+                                 uint64_t strict_flags, BrepStepVerifyReport *rep) {
+    if (!path) return BREP_ERR_DEGENERATE;
+    return brep_verify_step_file_x64(ctx ? &ctx->ctx : nullptr, path, strict_flags, rep);
 }
 
 uint64_t fc_export_occt_brep(FcBrepCtx *ctx, const FcBrepShape *sh, const char *path,
