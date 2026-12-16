@@ -540,8 +540,7 @@ private theorem tree_semChunks_append {T : Target} {lt : LegalTarget} {exits : L
   induction cs₁ generalizing extSigs Γ₀ with
   | nil => rfl
   | cons c rest ih =>
-    simpa only [List.cons_append, semChunks, sccChunksSigAcc] using
-      ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
+    exact ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
 
 /-- Structural shape witness for a `treeDemoLinkedMod` certificate whose tail consists of the two
 `.recBudgetSCC` chunks for `treeSum` and `treeSize`. -/
