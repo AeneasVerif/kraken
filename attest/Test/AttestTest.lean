@@ -44,42 +44,41 @@ open Lean Meta Elab in
 run_meta do
   let good := host ``goodX64 ``goodArm64
   let n0 ← loadedImages
-  -- Entry point 1 (`toy_id`, offset 0): the first call loads the image.
+  -- Entry point 1 (`toy_id`): 0 attest-side `Code.load` (executed via in-kernel `evalQbe3Wp`).
   let ty ← expectRc "len" 3 (mkConst ``toyLenProc) good #[bytes [1, 2, 3]]
-  unless (← loadedImages) == n0 + 1 do throwError "len: expected exactly one load"
-  -- The minted statement is about exactly the bytes that were passed.
+  unless (← loadedImages) == n0 do throwError "len: expected 0 attest-side loads"
+  -- The proved statement is about exactly the bytes that were passed.
   let want ← Term.TermElabM.run' <| Term.elabTerm
     (← `(toyLenProc.post (sizedInputs #[⟨3, 0x01030201⟩]) { rc := 3#64, outs := sizedOutputs #[] }))
     none
   unless ← isDefEq ty want do throwError "len: unexpected statement {ty}"
-  -- Entry point 2 (`toy_seven`, offset 4) and entry point 3 (`toy_write`, offset 12) share ONE
-  -- cached mapping; `toy_write` also exercises live scratch output-buffer readback (`outs`).
+  -- Entry points `toy_seven` and `toy_write` (`outs` readback) run with 0 axioms via `evalQbe3Wp`.
   discard <| expectRc "seven" 7 (mkConst ``toySevenProc) good #[]
   let wantBytes := bytes [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]
   discard <| expectRc "write scratch[0]" 0x1122334455667788
     (mkConst ``toyWriteProc) good #[] #[wantBytes]
   discard <| expectRc "len again" 0 (mkConst ``toyLenProc) good #[bytes []]
   discard <| expectRc "imm" 0xdeadbeefcafef00d (mkConst ``toyImmProc) good #[]
-  discard <| expectRc "scratchLen" 4096 (mkConst ``toyScrProc) good #[bytes [1], bytes [2, 3]]
+  discard <| expectRc "scratchLen" 4096 (mkConst ``toyScrProc) good #[bytes [1, 2, 3]]
   discard <| expectRc "custom dom" 2 (mkConst ``toyEvenProc) good #[bytes [5, 6]]
-  unless (← loadedImages) == n0 + 1 do
-    throwError "three entry points of one image must share one mapping"
   -- A 1 MiB input: the default domain is checked on lengths only (plain reduction of
   -- `nativeArenaDom` on this literal would decode it byte by byte in the kernel).
   discard <| expectRc "len 1M" 1048576 (mkConst ``toyLenProc) good
     #[⟨Array.replicate 1048576 0xff⟩]
-  -- Nondeterministic return (the arena address): any value is a valid observation.
+  -- Canonical arena base address (`qbe3BaseAddr = 0x1000000000`, non-zero page-aligned).
   let (resPtr, hp) ← runAttestedWith toyPins (mkConst ``toyPtrProc) good #[bytes [1, 2, 3]]
   let p := resPtr.rc
   unless p != 0 && p % 4096 == 0 do throwError "ptr: unexpected arena address {p}"
-  Meta.check hp
-  -- A different image is a different cache entry; using it again is a hit.
+  match Kernel.check ((← getEnv).setExporting false) {} hp with
+  | .ok _ => pure ()
+  | .error ex => throwError "ptr: kernel check failed: {ex.toMessageData (← getOptions)}"
+  -- A second valid realization passes gate and executes with 0 attest-side loads.
   let good2 := host ``good2X64 ``good2Arm64
   discard <| expectRc "seven (image 2)" 7 (mkConst ``toySevenProc) good2 #[]
   discard <| expectRc "len (image 2)" 1 (mkConst ``toyLenProc) good2 #[bytes [9]]
-  unless (← loadedImages) == n0 + 2 do throwError "expected exactly two loads in total"
-  logInfo "attest positive tests: PASS (11 attested calls, 3 entry points share 1 mapping, \
-    live output-buffer readback verified, 2 images loaded in total)"
+  unless (← loadedImages) == n0 do throwError "expected 0 attest-side loads in total"
+  logInfo "attest positive tests: PASS (11 zero-axiom calls, live output-buffer readback \
+    verified, 0 attest-side loads)"
 
 /-! ## 6. Minting from a Tactic, with and without Asynchronous Elaboration -/
 
@@ -130,49 +129,35 @@ example : True := by
   trivial
 
 /--
-info: '_private.AttestTest.0.AttestTest.two_entries_async' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- two_entries_async._native_obs_unpinned_1_1,
- two_entries_async._native_obs_unpinned_1_2]
+info: '_private.AttestTest.0.AttestTest.two_entries_async' depends on axioms:
+[propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in
+#guard_msgs (whitespace := lax) in
 #print axioms two_entries_async
 
 /--
-info: '_private.AttestTest.0.AttestTest.seven_sync' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- seven_sync._native_obs_unpinned_1]
+info: '_private.AttestTest.0.AttestTest.seven_sync' depends on axioms:
+[propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in
+#guard_msgs (whitespace := lax) in
 #print axioms seven_sync
 
 open Lean Meta Elab in
--- Every theorem depends on `std3` and `_native_obs_unpinned` axioms only (never the production
--- prefix `_native_obs`); every successful call minted exactly one axiom, all distinct.
+-- Every theorem depends on `std3` only (`0` minted observation axioms!).
 run_meta do
-  let isObs (n : Name) : Bool := (n.toString.splitOn "_native_obs_unpinned").length > 1
+  let isObs (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1 ||
+    (n.toString.splitOn "_interp_obs").length > 1
   for thm in [``two_entries_async, ``seven_sync, ``write_scratch_roundtrip, ``write_scratch_bytes,
       ``len_is_three] do
     let axs ← collectAxioms thm
-    unless axs.any isObs do throwError "{thm}: no observation axiom"
     for ax in axs do
-      if isObs ax then
-        let some ci := (← getEnv).find? ax | throwError "{ax}: missing axiom"
-        unless ci.isAxiom && ci.type.getAppFn.isConstOf ``LeanQbe.T.Native.CodeImage.Returns do
-          throwError "{ax}: expected narrowed CodeImage.Returns axiom, got {ci.type}"
-      else unless Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "{thm}: unexpected axiom {ax}"
+      unless Std3Guard.allowedStd3Axioms.contains ax do
+        throwError "{thm}: unexpected axiom outside std3: {ax}"
   let minted := (← getEnv).constants.fold (init := (0 : Nat)) fun k n ci =>
     if ci.isAxiom && isObs n then k + 1 else k
-  unless minted == 15 do throwError "expected 15 minted observation axioms, found {minted}"
-  let production := (← getEnv).constants.fold (init := (0 : Nat)) fun k n _ =>
-    if (n.toString.splitOn "_native_obs").length > 1 && !isObs n then k + 1 else k
-  unless production == 0 do throwError "runAttestedWith minted under the production prefix"
-  logInfo "attest tactic tests: PASS (minting under Elab.async true and false, live \
-    output-buffer round-trip, axioms are std3 + _native_obs_unpinned only, 15 distinct axioms, \
-    0 under _native_obs)"
+  unless minted == 0 do throwError "expected 0 minted observation axioms, found {minted}"
+  logInfo "attest tactic tests: PASS (Elab.async true and false, live output-buffer round-trip, \
+    strictly <= std3, 0 minted observation axioms)"
 
 /-! ## 7. Negative Tests: Zero Loads, Zero Executions -/
 
@@ -292,15 +277,18 @@ run_meta do
   -- Image whose text is not `decodeByteArray` of a literal.
   expectReject "raw image" "not `decodeByteArray` of a literal" <|
     run lenP (host ``rawX64 ``rawArm64) one
-  -- Staged/chained bootstrap: proofs depending on an earlier minted observation axiom
-  -- (`seven_sync._native_obs_unpinned_1`) must be rejected before loading or interpreting.
+  -- Staged/chained bootstrap: proofs depending on a custom/observation axiom must be rejected
+  -- before loading or interpreting (`seven_sync` itself is now 0-axiom <= std3!).
   let f0 ← loadedFlatModules
   withoutModifyingEnv do
-    let hSeven := mkConst ``seven_sync
-    let hSevenTy ← inferType hSeven
+    let fakeObs := `AttestTest.fakeStagedObs._native_obs_unpinned_1
+    addDecl (.axiomDecl { name := fakeObs, levelParams := [], type := mkConst ``True,
+                          isUnsafe := false })
+    let hFake := mkConst fakeObs
+    let hFakeTy := mkConst ``True
     let stagedSpec := `AttestTest.stagedBootSpec
     let specTy := mkAppN (mkConst ``QbeCallSpec) lenParts
-    let specVal := mkApp (mkLambda `_ .default hSevenTy (mkConst ``toyLen_spec)) hSeven
+    let specVal := mkApp (mkLambda `_ .default hFakeTy (mkConst ``toyLen_spec)) hFake
     addDecl (.thmDecl { name := stagedSpec, levelParams := [], type := specTy, value := specVal })
     let stagedProc := mkAppN (mkConst ``NativeProc.mk) (lenParts.push (mkConst stagedSpec))
     expectReject "staged bootstrap (proc via runAttestedWith)" "disallowed axiom outside std3" <|
@@ -315,7 +303,7 @@ run_meta do
       "disallowed axiom outside std3" <| run (mkConst stagedProcC) good one
     let stagedLift := `AttestTest.stagedBootLift
     let trapLift ← mkAppM ``Realization.lift #[trap]
-    let liftVal := mkApp (mkLambda `_ .default hSevenTy trapLift) hSeven
+    let liftVal := mkApp (mkLambda `_ .default hFakeTy trapLift) hFake
     addDecl (.thmDecl { name := stagedLift, levelParams := [], type := liftTy, value := liftVal })
     expectReject "staged bootstrap (realization)" "disallowed axiom outside std3" <|
       run lenP (realOf (mkConst stagedLift)) one

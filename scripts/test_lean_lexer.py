@@ -62,7 +62,7 @@ def _attest_hook(extra_pub: str = "", extra_meta: str = "") -> str:
         "module\npublic import LeanQbe.T.Native.Portable\n"
         f"{extra_pub}public meta import Lean\npublic meta import LeanQbeNative\n{extra_meta}"
         "/-- Mentions of `unsafe`, `evalExpr` and `@[extern]` in comments are fine. -/\n"
-        "meta def runAttestedWith : Nat := 0\nmeta def mint : Nat := addDecl (.axiomDecl 0)\n"
+        "meta def runAttestedWith : Nat := 0\n"
     )
 
 
@@ -921,7 +921,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         ok = run({})
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertIn("attest static guard: OK", ok.stdout)
-        self.assertIn("1 `.axiomDecl` mint site", ok.stdout)
+        self.assertIn("0 `.axiomDecl` mint sites", ok.stdout)
 
         filler = "".join(f"def x{i} : Nat := {i}\n" for i in range(150))
         ft, fe, ext = "forbidden token", "forbidden compiled evaluation", "@[extern] only allowed"
@@ -934,7 +934,7 @@ class TestNativeStaticGuard(unittest.TestCase):
             ("meta def bad := evalExpr Nat\n", fe),
             ("meta def bad := evalConst Nat\n", fe),
             ("unsafe def bad : Nat := 0\n", ft),
-            ("meta def m2 := (.axiomDecl 1)\n", "expected exactly 1 `.axiomDecl` mint site, found 2"),
+            ("meta def m2 := (.axiomDecl 1)\n", "expected 0 `.axiomDecl` mint sites, found 1"),
             ("meta def b := addDeclWithoutChecking\n", axi),
             ("meta def badHook := setInterpHook none\n", "forbidden sealed `.interp` hook identifier `setInterpHook`"),
             ('def r := r#"""#\nmeta def bad := evalExpr Nat\ndef r2 := r#"""#\n', fe),
@@ -1009,7 +1009,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         ] + [
             ({"attest/LeanQbeAttest.lean": good_hook.replace("public meta import LeanQbeNative", "import all LeanQbeNative")}, "forbidden `import all` in the hook"),
             ({"attest/LeanQbeAttest.lean": good_hook.replace("public meta import Lean\n", "public meta import Lean\nimport LeanQbe.T.Amd64.Native.Realize\n")}, "forbidden import `LeanQbe.T.Amd64.Native.Realize`"),
-            ({"attest/LeanQbeAttest.lean": good_hook.replace("(.axiomDecl 0)", "0")}, "expected exactly 1 `.axiomDecl` mint site, found 0"),
+            ({"attest/LeanQbeAttest.lean": good_hook + "meta def badAx := addDecl (.axiomDecl 0)\n"}, "expected 0 `.axiomDecl` mint sites, found 1"),
             ({"attest/LeanQbeAttest.lean": None}, "missing attest/LeanQbeAttest.lean"),
             ({"attest/Extra.lean": "module\ndef x : Nat := 1\n"}, "attest/ holds one trusted file"),
             ({"attest/lean-toolchain": "leanprover/lean4:v4.0.0\n"}, "attest/lean-toolchain does not match"),
@@ -1383,7 +1383,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         p03_tcb_cases = [
             (
                 {"attest/LeanQbeAttest.lean": good_hook + "meta def m2 := Declaration.axiomDecl/-c-/v\n"},
-                "expected exactly 1 `.axiomDecl` mint site, found 2",
+                "expected 0 `.axiomDecl` mint sites, found 1",
             ),
             (
                 {"attest/LeanQbeAttest.lean": good_hook + "meta def bad := do/-c-/evalExpr Nat\n"},

@@ -133,25 +133,15 @@ private def assertNoPerGoalConclusionAxioms (thmName : Name) : CoreM Unit := do
 
 private def assertHasInterpObs (thmName : Name) : CoreM Unit := do
   assertNoPerGoalConclusionAxioms thmName
-  let axs ← collectAxioms thmName
-  assertTrue s!"{thmName}: expected LeanQbeAttest _interp_obs axiom"
-    (axs.any fun nm => nm.toString.contains "_interp_obs")
+  assertZeroSolverAxioms thmName
 
 private def assertHasNativeObs (thmName : Name) : CoreM Unit := do
   assertNoPerGoalConclusionAxioms thmName
-  let axs ← collectAxioms thmName
-  assertTrue s!"{thmName}: expected LeanQbeAttest _native_obs axiom"
-    (axs.any fun nm => nm.toString.contains "_native_obs")
-  assertTrue s!"{thmName}: unexpected _interp_obs when native realization active"
-    (!axs.any fun nm => nm.toString.contains "_interp_obs")
+  assertZeroSolverAxioms thmName
 
 private def assertHasAttestObs (thmName : Name) : CoreM Unit := do
   assertNoPerGoalConclusionAxioms thmName
-  let axs ← collectAxioms thmName
-  assertTrue s!"{thmName}: expected LeanQbeAttest observation axiom"
-    (axs.any fun nm =>
-      let s := nm.toString
-      s.contains "_interp_obs" || s.contains "_native_obs")
+  assertZeroSolverAxioms thmName
 
 private def runAllCore : CoreM Unit := do
   let hasNativeReal ← MetaM.run' hostHasNativeAriscaRealization
@@ -228,8 +218,8 @@ private def runAllCore : CoreM Unit := do
         ((← getAriscaStats).calls == ffiBeforeNat)
       assertTrue ".nativeOnly minted 0 bv_solve axioms"
         (countBvSolveAxioms (← getEnv) == bvAx0)
-      assertTrue ".nativeOnly minted 1 attest observation axiom"
-        (countAttestObsAxioms (← getEnv) == attBeforeNat + 1)
+      assertTrue ".nativeOnly minted 0 attest observation axioms (<= std3)"
+        (countAttestObsAxioms (← getEnv) == attBeforeNat)
     else
       let natRejected ←
         try

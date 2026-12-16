@@ -86,42 +86,36 @@ trap 'rm -rf "$TMP"' EXIT
 
 check_demo_log() {
   local label="$1" log="$2" expect_mode="$3" imgs_key="$4"
+  local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
+  if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
+    echo "FAIL [$label]: unexpected non-std3 axiom in log" >&2; cat "$log" >&2; exit 1
+  fi
+  grep -qE "$std3_re" "$log" || {
+    echo "FAIL [$label]: missing std3 axiom list" >&2; cat "$log" >&2; exit 1; }
+  if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
+    echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
+  fi
   if [ "$expect_mode" = "native" ]; then
-    grep -q "_native_obs" "$log" || {
-      echo "FAIL [$label]: missing _native_obs" >&2; cat "$log" >&2; exit 1; }
-    if grep -q "_interp_obs" "$log"; then
-      echo "FAIL [$label]: unexpected _interp_obs in native mode" >&2; cat "$log" >&2; exit 1
-    fi
     grep -q "${imgs_key}=1" "$log" || {
       echo "FAIL [$label]: expected ${imgs_key}=1" >&2; cat "$log" >&2; exit 1; }
   else
-    grep -q "_interp_obs" "$log" || {
-      echo "FAIL [$label]: missing _interp_obs" >&2; cat "$log" >&2; exit 1; }
-    if grep -q "_native_obs" "$log"; then
-      echo "FAIL [$label]: unexpected _native_obs in interp mode" >&2; cat "$log" >&2; exit 1
-    fi
     grep -q "${imgs_key}=0" "$log" || {
       echo "FAIL [$label]: expected ${imgs_key}=0" >&2; cat "$log" >&2; exit 1; }
   fi
 }
 
 check_onefile_log() {
-  local label="$1" log="$2" expect_mode="$3"
-  if [ "$expect_mode" = "native" ]; then
-    grep -q "collatz_27\._native_obs" "$log" && grep -q "collatz_837799\._native_obs" "$log" || {
-      echo "FAIL [$label]: missing _native_obs" >&2; cat "$log" >&2; exit 1; }
-    if grep -q "_interp_obs" "$log"; then
-      echo "FAIL [$label]: unexpected _interp_obs in native mode" >&2; cat "$log" >&2; exit 1
-    fi
-  else
-    grep -q "collatz_27\._interp_obs" "$log" && grep -q "collatz_837799\._interp_obs" "$log" || {
-      echo "FAIL [$label]: missing _interp_obs" >&2; cat "$log" >&2; exit 1; }
-    if grep -q "_native_obs" "$log"; then
-      echo "FAIL [$label]: unexpected _native_obs in interp mode" >&2; cat "$log" >&2; exit 1
-    fi
+  local label="$1" log="$2" _expect_mode="$3"
+  local std3_re='depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]$'
+  if grep -qE "_native_obs|_interp_obs|sorryAx" "$log"; then
+    echo "FAIL [$label]: unexpected non-std3 axiom in log" >&2; cat "$log" >&2; exit 1
   fi
-  if grep -q "sorryAx" "$log"; then
-    echo "FAIL [$label]: unexpected sorryAx" >&2; cat "$log" >&2; exit 1
+  for thm in collatz_27 collatz_837799; do
+    grep -qE "${thm}' (${std3_re%\$}|does not depend on any axioms)" "$log" || {
+      echo "FAIL [$label]: missing std3 axiom output for ${thm}" >&2; cat "$log" >&2; exit 1; }
+  done
+  if grep -E "depends on axioms: " "$log" | grep -qvE "$std3_re"; then
+    echo "FAIL [$label]: non-std3 axiom in #print axioms output" >&2; cat "$log" >&2; exit 1
   fi
 }
 

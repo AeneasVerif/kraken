@@ -324,16 +324,17 @@ def benchGrindGoalPrint (sid : String) (sz : Nat) (code : String) : MetaM Unit :
       s!"GRIND|{sid}|{sz}|ok=1|tac_ns={tacNs}|ker_ns={kerNs}|" ++
       s!"dag={gm.dag}|eager={gm.eager}|rfl={gm.rfls}")
 
-/-- Verify `thmName` depends only on `allowedStd3Axioms` plus exactly one observation axiom
-containing `obsMarker` (e.g. `"_native_obs"` or `"_interp_obs"`). -/
+/-- Verify `thmName` depends only on `allowedStd3Axioms` (`0` observation axioms, `<= std3`). -/
 def auditAttestedObsAxioms (label : String) (thmName : Name)
-    (obsMarker : String := "_obs") : MetaM Unit := do
+    (_obsMarker : String := "_obs") : MetaM Unit := do
   let axs ← collectAxioms thmName
-  let isObs (nm : Name) : Bool := (nm.toString.splitOn obsMarker).length > 1
-  unless (axs.filter isObs).size == 1 do
-    throwError "{label}: expected 1 {obsMarker} axiom, got {axs}"
+  let isObs (nm : Name) : Bool :=
+    (nm.toString.splitOn "_native_obs").length > 1 ||
+    (nm.toString.splitOn "_interp_obs").length > 1
+  unless (axs.filter isObs).isEmpty do
+    throwError "{label}: expected 0 obs axioms (<= std3), got {axs}"
   for ax in axs do
-    unless isObs ax || allowedStd3Axioms.contains ax do
+    unless allowedStd3Axioms.contains ax do
       throwError "{label}: disallowed axiom {ax}"
 
 structure C0ProofMeas where

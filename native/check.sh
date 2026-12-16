@@ -286,7 +286,6 @@ def _is_protected_native_or_attest_mod(mod: str) -> bool:
 # in-process mint site; every other entry is listed explicitly.
 attest_rel = "attest/LeanQbeAttest.lean"
 axiom_decl_allow = {
-    attest_rel,
     # Wave-1 `.so`-path conclusion axioms (outside the in-process consolidation).
     "bv_decide_qbe/BvDecideQbe/FFI.lean",
     # Tests (negative tests declare fake axioms).
@@ -294,9 +293,6 @@ axiom_decl_allow = {
     "attest/Test/AttestTest.lean",
     "attest/Test/AttestInterpTest.lean",
     "tier1/Bao1xNetlist/AuditObsNegativeTest.lean",
-    # Standalone pedagogical 1-file showcase (mirrors attest/LeanQbeAttest.lean inline for
-    # exposition; not a production hook).
-    "examples/collatz_onefile/CollatzOneFile.lean",
 }
 axiom_decl_seen: set[str] = set()
 # 3c. Other routes to an axiom that bypass `.axiomDecl` or the kernel (`ConstantInfo.axiomInfo`,
@@ -418,6 +414,7 @@ elif attest_mod.is_file() and native_mod.is_file():
         "LeanQbe.T.Native.Std3GuardElab",
         "LeanQbe.T.Native.ExecConfig",
         "LeanQbe.T.Native.InterpCodec",
+        "LeanQbe.T.Native.Qbe3WpElab",
     }
     attest_tc = attest_dir / "lean-toolchain"
     root_tc = repo_root / "lean-toolchain"
@@ -480,14 +477,14 @@ elif attest_mod.is_file() and native_mod.is_file():
         errs.append(
             f"{attest_rel}: {attest_code_lines} code lines exceeds <= {attest_max_code_lines} limit"
         )
-    if attest_mints != 1:
+    if attest_mints != 0:
         errs.append(
-            f"{attest_rel}: expected exactly 1 `.axiomDecl` mint site, found {attest_mints}"
+            f"{attest_rel}: expected 0 `.axiomDecl` mint sites, found {attest_mints}"
         )
     attest_summary = (
         f"attest static guard: OK (LeanQbeAttest.lean: {attest_code_lines} code lines <= "
         f"{attest_max_code_lines}, 0 @[extern], 0 evalExpr/evalConst, 0 `import all`, "
-        f"1 `.axiomDecl` mint site; `runAttestedWith` under attest/Test/ only; "
+        f"0 `.axiomDecl` mint sites; `runAttestedWith` under attest/Test/ only; "
         f"`.axiomDecl` in {len(axiom_decl_seen)} and `axiomInfo` in {len(axiom_bypass_seen)} "
         "allowlisted file(s) repo-wide, 0 `AxiomVal` / `addDeclWithoutChecking`)"
     )
