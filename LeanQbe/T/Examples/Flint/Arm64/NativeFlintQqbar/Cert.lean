@@ -11,17 +11,13 @@ public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch00
 public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch01
 public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch02
 public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch03
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch04
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch05
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch06
-public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.SBatch07
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeFlintQqbar.Cert`)
 
 Assembles `flintQqbarArm64Cert : LinkedCert armTarget ... flintQqbarMod [] [] 0 4096`
-over all `289` functions from `82` slices (`8` `SBatch*` batches) via
+over all `289` functions from `82` slices (`4` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `16` chunk-aligned slices (`ds0..ds15`).
 -/
 

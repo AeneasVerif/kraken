@@ -9,31 +9,22 @@ public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertModule
 public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Cert
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Meta
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Lit
-import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk0
-import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Amd64.Native.RealizeElab
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Amd64.Native.RealizeElab
+meta import LeanQbe.T.Examples.Flint.Proofs.CaCertModule
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Cert
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Meta
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Lit
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.Chk0
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeFlintCaCert`)
 
-Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `flintCaCertX64Cert`: sharded SysV x86-64 `LinkedCert` over all `45` functions
-  of `flintCaCertUnit.mod` (`11` slices in `2` `SBatch*` batches).
-* `flintCaCertImg`: kernel-validated relocation-free code image assembled from `6`
-  multi-file `ImageCheck` shards exporting `1` symbol(s).
-* `@[native_realization] flintCaCertReal : Realization byteSem flintCaCertUnit`
-  (guarded by `#assert_std3`).
+Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
+* Reuses sharded `flintCaCertX64Cert` (`45` fns across `11` `Seg*` files).
+* Emits `flintCaCertImg` & `@[native_realization] flintCaCertReal` via `qbe_realize`.
 -/
 
 set_option autoImplicit false
@@ -45,54 +36,9 @@ open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_chain_image flintCaCertImg := flintCaCertX64Cert.code
-  from [ds0, ds1, ds2, ds3, ds4, ds5]
-  with [chk0, chk1, chk2, chk3, chk4, chk5]
-  using flintCaCertMeta
-  proof flintCaCertCode_eq_flatten
-
-public theorem flintCaCert_abiClean : abiClean flintCaCertX64Cert.code = true := by
-  rw [flintCaCertCode_eq_flatten]
-  refine abiClean_flatten fun ds hds => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact abiClean_ds0
-  · exact abiClean_ds1
-  · exact abiClean_ds2
-  · exact abiClean_ds3
-  · exact abiClean_ds4
-  · exact abiClean_ds5
-
-public theorem flintCaCert_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + flintCaCertImg.text.size < 2 ^ 64 →
-      noBareRelLabelProg (flintCaCertImg.hostOf base).prog = true := by
-  intro base _
-  change noBareRelLabelProg flintCaCertX64Cert.code = true
-  rw [flintCaCertCode_eq_flatten]
-  refine noBareRelLabelProg_flatten fun ds hds => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact noBareRel_ds0
-  · exact noBareRel_ds1
-  · exact noBareRel_ds2
-  · exact noBareRel_ds3
-  · exact noBareRel_ds4
-  · exact noBareRel_ds5
-
-public theorem flintCaCertImg_ok : ImageOk flintCaCertImg
-    ["flint_ca_cert_exec"] :=
-  ImageOk.of_checkValidNat flintCaCertImg.valid
-
-/-- Closed host-free SysV x86-64 `byteSem` realization of `flintCaCertUnit`
-(`0` `hbuild`, `0` Arm64 imports, `abiClean`, `<= std3`). -/
-@[expose, native_realization] public noncomputable def flintCaCertReal :
-    Realization byteSem flintCaCertUnit :=
-  realizeLinked flintCaCertUnit flintCaCertX64Cert (by decide)
-    flintCaCertImg
-    ["flint_ca_cert_exec"]
-    flintCaCertImg_ok flintCaCertImg.hostOf flintCaCertImg.loaded
-    flintCaCert_abiClean flintCaCert_noBareRelLabel
+qbe_realize flintCaCertUnit
+  exports ["flint_ca_cert_exec"]
+  (name := flintCaCert) (cert := flintCaCertX64Cert) (imageShards := 6)
 
 #assert_std3 flintCaCertReal
 

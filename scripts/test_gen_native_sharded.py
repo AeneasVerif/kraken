@@ -32,7 +32,7 @@ class TestGenNativeSharded(unittest.TestCase):
         cacert = by_id["FlintCaCert"]
         self.assertTrue(cacert.enabled)
         self.assertEqual(cacert.fn_count, 45)
-        self.assertTrue(cacert.multi_file_image)
+        self.assertFalse(cacert.multi_file_image)
         self.assertEqual(len(cacert.lifted_specs), 1)
 
         arf = by_id["FlintArf"]
@@ -40,7 +40,7 @@ class TestGenNativeSharded(unittest.TestCase):
         self.assertEqual(arf.fn_count, 102)
         self.assertEqual(len(arf.slices), 19)
         self.assertEqual(len(arf.image_groups), 7)
-        self.assertTrue(arf.multi_file_image)
+        self.assertFalse(arf.multi_file_image)
         self.assertEqual(len(arf.lifted_specs), 6)
 
         qqbar = by_id["FlintQqbar"]
@@ -229,9 +229,9 @@ class TestGenNativeSharded(unittest.TestCase):
         by_id = {t.id: t for t in targets}
 
         expected_sharding = {
-            "FlintCaCert": (6, 0, 1, 1, 0, 2, "live", True),
-            "FlintArf": (7, 0, 1, 1, 0, 2, "live", True),
-            "FlintQqbar": (16, 0, 1, 2, 0, 8, "live", True),
+            "FlintCaCert": (6, 2, 2, 3, 0, 2, "live", False),
+            "FlintArf": (7, 2, 2, 4, 0, 2, "live", False),
+            "FlintQqbar": (16, 0, 1, 1, 0, 4, "live", True),
             "FlintQqbarRoots": (16, 8, 8, 16, 8, 0, "precomputed", False),
             "FlintCalcium": (24, 12, 12, 24, 16, 0, "precomputed", False),
         }

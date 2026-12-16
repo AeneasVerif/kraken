@@ -14,7 +14,6 @@ public import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Lit
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Meta
 import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Chk0
-import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Chk1
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -23,7 +22,6 @@ meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Cert
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Meta
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Lit
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Chk0
-meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Chk1
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -31,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `flintQqbarArm64Cert`: sharded AAPCS64 Arm64 `LinkedCert` over all `289` functions
-  of `flintQqbarUnit.mod` (`82` slices in `8` `SBatch*` batches).
+  of `flintQqbarUnit.mod` (`82` slices in `4` `SBatch*` batches).
 * `flintQqbarImg`: kernel-validated relocation-free code image assembled from `16`
   multi-file `ImageCheck` shards exporting `18` symbol(s).
 * `@[native_realization] flintQqbarReal : Realization byteSem flintQqbarUnit`

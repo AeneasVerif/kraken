@@ -9,31 +9,22 @@ public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Examples.Flint.Proofs.ArfUnit
 public import LeanQbe.T.Native.ExecConfig
+public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Cert
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Meta
-public import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Lit
-import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Chk0
-import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Amd64.Native.RealizeElab
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
+meta import LeanQbe.T.Amd64.Native.RealizeElab
+meta import LeanQbe.T.Examples.Flint.Proofs.ArfUnit
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Cert
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Meta
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Lit
-meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.Chk0
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeFlintArf`)
 
-Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `flintArfX64Cert`: sharded SysV x86-64 `LinkedCert` over all `102` functions
-  of `flintArfUnit.mod` (`19` slices in `2` `SBatch*` batches).
-* `flintArfImg`: kernel-validated relocation-free code image assembled from `7`
-  multi-file `ImageCheck` shards exporting `14` symbol(s).
-* `@[native_realization] flintArfReal : Realization byteSem flintArfUnit`
-  (guarded by `#assert_std3`).
+Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
+* Reuses sharded `flintArfX64Cert` (`102` fns across `19` `Seg*` files).
+* Emits `flintArfImg` & `@[native_realization] flintArfReal` via `qbe_realize`.
 -/
 
 set_option autoImplicit false
@@ -46,60 +37,12 @@ open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
 
-open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_chain_image flintArfImg := flintArfX64Cert.code
-  from [ds0, ds1, ds2, ds3, ds4, ds5, ds6]
-  with [chk0, chk1, chk2, chk3, chk4, chk5, chk6]
-  using flintArfMeta
-  proof flintArfCode_eq_flatten
-
-public theorem flintArf_abiClean : abiClean flintArfX64Cert.code = true := by
-  rw [flintArfCode_eq_flatten]
-  refine abiClean_flatten fun ds hds => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact abiClean_ds0
-  · exact abiClean_ds1
-  · exact abiClean_ds2
-  · exact abiClean_ds3
-  · exact abiClean_ds4
-  · exact abiClean_ds5
-  · exact abiClean_ds6
-
-public theorem flintArf_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + flintArfImg.text.size < 2 ^ 64 →
-      noBareRelLabelProg (flintArfImg.hostOf base).prog = true := by
-  intro base _
-  change noBareRelLabelProg flintArfX64Cert.code = true
-  rw [flintArfCode_eq_flatten]
-  refine noBareRelLabelProg_flatten fun ds hds => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact noBareRel_ds0
-  · exact noBareRel_ds1
-  · exact noBareRel_ds2
-  · exact noBareRel_ds3
-  · exact noBareRel_ds4
-  · exact noBareRel_ds5
-  · exact noBareRel_ds6
-
-public theorem flintArfImg_ok : ImageOk flintArfImg
-    ["arf_is_zero", "arf_is_finite", "arf_is_nan", "arf_set_fmpz", "arf_sgn", "arf_cmp",
-      "arf_add_err", "arf_sub_err", "arf_mul_err", "arf_div_err", "arf_set_fmpq_err",
-      "arf_sqrt_err", "mag_cmp", "mag_isqrt_ceil"] :=
-  ImageOk.of_checkValidNat flintArfImg.valid
-
-/-- Closed host-free SysV x86-64 `byteSem` realization of `flintArfUnit`
-(`0` `hbuild`, `0` Arm64 imports, `abiClean`, `<= std3`). -/
-@[expose, native_realization] public noncomputable def flintArfReal :
-    Realization byteSem flintArfUnit :=
-  realizeLinked flintArfUnit flintArfX64Cert (by decide)
-    flintArfImg
+qbe_realize flintArfUnit
+  exports
     ["arf_is_zero", "arf_is_finite", "arf_is_nan", "arf_set_fmpz", "arf_sgn", "arf_cmp",
       "arf_add_err", "arf_sub_err", "arf_mul_err", "arf_div_err", "arf_set_fmpq_err",
       "arf_sqrt_err", "mag_cmp", "mag_isqrt_ceil"]
-    flintArfImg_ok flintArfImg.hostOf flintArfImg.loaded
-    flintArf_abiClean flintArf_noBareRelLabel
+  (name := flintArf) (cert := flintArfX64Cert) (imageShards := 7)
 
 #assert_std3 flintArfReal
 
