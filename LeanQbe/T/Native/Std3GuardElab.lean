@@ -545,18 +545,18 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI iS : NS) (ps : PS) (c
   let ((r, _), s1) ← (Meta.MetaM.run (compExpr dI gC (← IO.mkRef {}) dv.value) {} ((← msR.get)[dI]?
   |>.getD {})); msR.modify (·.insert dI s1); ds := r.toArray; ccM := ccM.insert (dI, u) ds }; for d
   in ds ++ dv.all.toArray do { if !cV.contains d then { cV := cV.insert d; if !isInitM iI cE d then
-  { cS := cS.push d } } } } }; let okIB := isPI t && !isImp t && Id.run do { let mut (iv, iq) :=
-  (({} : NS), cV.fold (fun a d => if isPI d then a.push d else a) #[]); while !iq.isEmpty do { let b
-  := iq.back!; iq:=iq.pop; if iv.contains b then { continue }; iv := iv.insert b; if (gIB cE b).any
-  (fun imp => (imp==t || ((privatePrefix? t).isSome && gM cE t==gM cE imp && (privateToUserName
-  t).getPrefix == imp)) && (cC.find? b).any (isTrInitIB iI cE cC cfg b imp ·)) then { return true };
-  if let some v := (cC.find? b).bind (·.value? true) then { iq := v.foldConsts iq fun d s => if isPI
-  d && !iv.contains d then s.push d else s } }; return false }; unless cV.contains t ||
-  (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any (· matches .str _ "ctorIdx" | .str _
-  "casesOn")) || ((isPanicLeaf% t || t == ``mkPanicMessageWithDecl) && cV.any isPS) || okIB)) ||
-  (if let .str b s := t then (s == "_impl" ||
-  s == "_override") && gIB cE b == some t && cV.contains b && (cC.find? b).any (isExtraImpl iI cE cC
-  cfg b t ·) else false) do { cs := pU cs (o, cal, tag) } } }; return cs }; if nw <= 1 then (runSl
+  { cS := cS.push d } } } } }; let okIB (_ : Unit) := isPI t && !isImp t && Id.run do {
+  let mut (iv, iq) := (({} : NS), cV.fold (fun a d => if isPI d then a.push d else a) #[]);
+  while !iq.isEmpty do { let b := iq.back!; iq := iq.pop; if iv.contains b then { continue };
+  iv := iv.insert b; if (gIB cE b).any (fun imp => (imp == t || ((privatePrefix? t).isSome &&
+  gM cE t == gM cE imp && (privateToUserName t).getPrefix == imp)) && (cC.find? b).any (isTrInitIB
+  iI cE cC cfg b imp ·)) then { return true }; if let some v := (cC.find? b).bind (·.value? true)
+  then { iq := v.foldConsts iq fun d s => if isPI d && !iv.contains d then s.push d else s } };
+  return false }; unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any
+  (· matches .str _ "ctorIdx" | .str _ "casesOn")) || ((isPanicLeaf% t || t ==
+  ``mkPanicMessageWithDecl) && cV.any isPS) || okIB ())) || (if let .str b s := t then (s == "_impl"
+  || s == "_override") && gIB cE b == some t && cV.contains b && (cC.find? b).any (isExtraImpl iI cE
+  cC cfg b t ·) else false) do { cs := pU cs (o, cal, tag) } } }; return cs }; if nw<=1 then (runSl
   c0 rs) else ((Array.range nw).mapM fun k => BaseIO.asTask do ((runSl #[] (rs.extract (k*sz) (min
   rs.size ((k+1)*sz)))).toIO ctx { env := pe }).toBaseIO) >>= (·.foldlM (init := c0) fun cs tk =>
   match tk.get with | .ok (a, _) => pure (a.foldl pU cs) | .error ex => throwError "{ex}") }
@@ -827,27 +827,26 @@ private def chkUR1 (cE : Env) (c : Name) (dv uv : DefinitionVal) : CoreM (Option
  let mv ← mkFreshExprSyntheticOpaqueMVar eqTy; if ← solveK 96 mv.mvarId! (xs[si.recArgPos]?.elim #[]
  (#[·.fvarId!])) then { return (chkPrfK cE (← getEnv) (← mkLambdaFVars xs (← instantiateMVars mv))
  (← mkForallFVars xs eqTy)) }; return none }) } }; return none } } catch _ => { pure none } } }
-private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) := withoutExporting
- <| Core.withCurrHeartbeats <| withTheReader Core.Context (fun c =>
- { c with maxHeartbeats := max c.maxHeartbeats 2000000000 }) <| show CoreM _ from do { let (pe,
- (sp, _, p)) := ((← getEnv).setExporting false, ← (privCache.atomically syncPriv : IO _)); let addI
- (s : NS) n := (let o := if ((cK pe).find? n).isSome then n else irOwn (cK pe) (atT n); if (gM pe
- o).isSome then s.insert o else s); let impOvr := (IR.getDecls pe).foldl (fun a d => addI a d.name)
- ((#[bExt, mExt].foldl (fun s e => (e.getState pe).foldl (fun a n _ => addI a n) s) {}) |> fun s =>
- (sExt.getState pe).foldl (fun a n _ => addI a n) s); let ((iI, iS0, pfx, modC), csE, csM, al) :=
- (← getBase pe sp, CSimp.ext.ext.getState pe, (CSimp.ext.getState pe).map, cfg.allowInitRuntime);
- let mut (ps, iS) := (p, iS0); for (_, x) in ps do { iS ← addStd sp pfx iS x.1 }; let allC :=
- csE.stateStack.foldl (init := csE.newEntries.foldl addCS modC) fun m fr => fr.state.map.map₂.foldl
- (init := m) fun a _ e => addCS a (.global e); let mut vis := roots.foldl (init := vI) fun s r =>
- if isMarkedMeta pe r || (privatePrefix? r).isSome then s.erase (0, r) else s; let mut (axs, nI,
- locs, stk, irs, mis, met, uns, opq, ext, ib, cs, aV) := (({} : NS), #[], #[], roots.map (0, ·),
- #[], #[], #[], #[], #[], #[], #[], #[], ({} : HashMap Nat NS)); let recI (a : Array (Nat × Name))
- i n := if (i > 0 || (gM pe n).isSome) && !vI.contains (i, n) then a.push (i, n) else a; while
- !stk.isEmpty do { let (eI, c) := stk.back!; stk := stk.pop; if vis.contains (eI, c) then
- { continue }; Core.checkSystem "assert_std3"; if vis.size > 4000000 then { throwError "std3: >4M"
- }; vis := vis.insert (eI, c); nI := recI nI eI c; let (ps', res?) ← resolveN pe iI ps eI c; if
- ps'.size > ps.size then { if let some (_, x) := ps'.back? then { iS ← addStd sp pfx iS x.1 } }; ps
- := ps'; match res? with
+private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) := show CoreM _ from
+ do { let (pe, c0) := ((← getEnv).setExporting false, ← readThe Core.Context); let c1 := { c0 with
+ maxHeartbeats := max c0.maxHeartbeats 2000000000 }; let go : CoreM _ := Core.withCurrHeartbeats
+ (do { let (sp, _, p) ← (privCache.atomically syncPriv : IO _); let addI (s : NS) n :=
+  (let o := if ((cK pe).find? n).isSome then n else irOwn (cK pe) (atT n); if (gM pe o).isSome then
+  s.insert o else s); let fE {α} s (m : PHashMap Name α) := m.foldl (fun a n _ => addI a n) s;
+  let impOvr := (IR.getDecls pe).foldl (fun a d => addI a d.name) (fE (fE (fE {} (bExt.getState pe))
+  (mExt.getState pe)) (sExt.getState pe)); let ((iI, iS0, pfx, modC), csE, csM, al) := (← getBase pe
+  sp, CSimp.ext.ext.getState pe, (CSimp.ext.getState pe).map, cfg.allowInitRuntime); let mut (ps,iS)
+  := (p, iS0); for (_, x) in ps do { iS ← addStd sp pfx iS x.1 }; let allC := csE.stateStack.foldl
+  (init := csE.newEntries.foldl addCS modC) fun m fr => fr.state.map.map₂.foldl (init := m) fun a _
+  e => addCS a (.global e); let mut vis := roots.foldl (init := vI) fun s r => if isMarkedMeta pe r
+  || (privatePrefix? r).isSome then s.erase (0, r) else s; let mut (axs, nI, locs, stk, irs, mis,
+  met, uns, opq, ext, ib, cs, aV) := (({} : NS), #[], #[], roots.map (0, ·), #[], #[], #[], #[],
+  #[], #[], #[], #[], ({} : HashMap Nat NS)); let recI (a : Array (Nat × Name)) i n := if (i > 0 ||
+  (gM pe n).isSome) && !vI.contains (i, n) then a.push (i, n) else a; while !stk.isEmpty do { let
+  (eI, c) := stk.back!; stk := stk.pop; if vis.contains (eI, c) then { continue }; Core.checkSystem
+ "assert_std3"; if vis.size > 4000000 then { throwError "std3: >4M" }; vis := vis.insert (eI, c);
+ nI := recI nI eI c; let (ps', res?) ← resolveN pe iI ps eI c; if ps'.size > ps.size then { if let
+ some (_, x) := ps'.back? then { iS ← addStd sp pfx iS x.1 } }; ps := ps'; match res? with
  | none => { mis := pU mis c; if isMarkedMeta pe c || (ps.any fun (g, p) => g == eI && isMarkedMeta
   p.1 c) then { met := pU met c } }
  | some (cI, cE, cC, cCS, ci) => { if cI != eI && vis.contains (cI, c) && !roots.contains c then {
@@ -913,7 +912,8 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : VS := {}) 
   then [v.induct] else if let .inductInfo v := ci then v.all ++ v.ctors else []).foldl (pK · cI) stk
   } }; let (axA, kE?) := (axs.toArray.qsort Name.lt, ← chkDeclsK pe locs true); return ((⟨axA,
   axA.filter (!allowedStd3Axioms%.contains ·), uns, ext, met, opq, mis, ib, ← checkIRRoots cfg pe iI
-  iS ps cs irs, #[], #[], false, false, false, kE?⟩ : Std3Report), nI) }
+  iS ps cs irs, #[], #[], false, false, false, kE?⟩ : Std3Report), nI) }); return (← IO.ofExcept (←
+  BaseIO.asTask (prio := .dedicated) do (go.toIO c1 { env := pe }).toBaseIO).get).1 }
 private def mkReport (r : Std3Report) (fv : Array String) (hM hLM hLP : Bool) (kE? : Option String)
  := Id.run do { let (tc, tr) := (" in transitive closure", " declaration in transitive closure: ");
  let mut v := #[]; for (b, m) in #[(!fv.isEmpty, "local hypothesis / section variable (FVar): " ++
