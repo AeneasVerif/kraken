@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Module
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Frontend.C0
@@ -37,14 +36,19 @@ set_option autoImplicit false
 namespace LeanQbe.T.Std.BigNum.Src.BigInt
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 
-@[expose] public section
+local syntax (name := biC0Cmd) "bi_c0! " ident str : command
 
-local elab "bi_c0! " pfx:ident src:str : command =>
+private meta def elabBiC0 : Lean.Elab.Command.CommandElab := fun stx => do
+  let pfx : Lean.Ident := ⟨stx[1]⟩
+  let src : Lean.TSyntax `str := ⟨stx[2]⟩
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
     (forceExpose := true) (emitWf := true)
+
+attribute [local command_elab biC0Cmd] elabBiC0
+
+@[expose] public section
 
 c0_header! "c0_std_bignum.h" "
 #define BI_OOM       0ULL

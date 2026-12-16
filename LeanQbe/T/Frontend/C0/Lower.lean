@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.LowerBase
 public import LeanQbe.T.Frontend.C0.LowerSwitch
 public import LeanQbe.T.Frontend.C0.ConstStructLower
@@ -2281,5 +2282,40 @@ public def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := 
     extraStrRodata ++ constStructList.map (·.rodata)
   pure { fns := lfns, externs := externList, exits,
          callTables := callTableList, rodata := rodataList }
+
+section
+set_option compiler.extract_closed true
+
+/-- Compile C0 source into a list of `TFlatFn`s. -/
+@[expose] public def compileC0Source (exits : List Sym) (src : String)
+    (flattenElseIf : Bool := false) : Except String (List TFlatFn) := do
+  let tu ← parseC0 src
+  let lmod ← lowerTranslationUnit tu (flattenElseIf := flattenElseIf)
+  lmod.fns.mapM (lFnToTFlatFn exits)
+
+/-- Compile C0 source with first-class `.rodata` lowering for `static const` byte/word/bool
+tables, returning both scope-checked `TFlatFn`s and PIC `RodataDef`s. -/
+@[expose] public def compileC0SourceRo (exits : List Sym) (src : String)
+    (flattenElseIf : Bool := false) : Except String (List TFlatFn × List RodataDef) := do
+  let tu ← parseC0 src
+  let lmod ← lowerTranslationUnit tu (flattenElseIf := flattenElseIf) (rodataTables := true)
+  let tfs ← lmod.fns.mapM (lFnToTFlatFn exits)
+  pure (tfs, lmod.rodata)
+
+/-- Compile C0 source with first-class `.rodata` lowering directly into a `LeanQbe.T.Module`. -/
+@[expose] public def compileC0SourceToModuleRo (exits : List Sym) (src : String)
+    (flattenElseIf : Bool := false) : Except String Module :=
+  match parseC0 src with
+  | .error e => .error e
+  | .ok tu =>
+    match lowerTranslationUnit tu (flattenElseIf := flattenElseIf) (rodataTables := true) with
+    | .error e => .error e
+    | .ok lmod =>
+      match lmod.fns.mapM (lFnToTFlatFn exits) with
+      | .error e => .error e
+      | .ok tfs =>
+        .ok { fns := tflatFnsToFns tfs, externs := lmod.externs, exits, rodata := lmod.rodata }
+
+end
 
 end LeanQbe.T.Frontend.C0

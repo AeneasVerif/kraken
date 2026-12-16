@@ -58,6 +58,7 @@ public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.LayoutElab
 public import LeanQbe.T.Frontend.C0.Lexer
+public import LeanQbe.T.Frontend.C0.Lir
 public import LeanQbe.T.Frontend.C0.Lower
 public import LeanQbe.T.Frontend.C0.LowerBase
 public import LeanQbe.T.Frontend.C0.LowerSwitch
