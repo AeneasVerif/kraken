@@ -290,6 +290,7 @@ public import LeanQbe.T.Amd64.Native.CtInstrSound
 public import LeanQbe.T.Amd64.Native.CtOpSound
 public import LeanQbe.T.Amd64.Native.CtSem
 public import LeanQbe.T.Amd64.Native.Qbe3WpByteSem
+public import LeanQbe.T.Amd64.Native.QbePhoasJitBridge
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.Native.RealizeElab
 public import LeanQbe.T.Amd64.Native.RealizeRo
