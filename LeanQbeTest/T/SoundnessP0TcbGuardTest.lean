@@ -2305,7 +2305,8 @@ private def runR185GuardTests : MetaM Unit := do
     "section", "set_option compiler.extract_closed false", "set_option compiler.reuse false",
     "structure LocBox where (a : Nat) (b : Nat) (xs : List Nat)",
     "def locBump (x : LocBox) (n : Nat) : LocBox × Nat :=",
-    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)", "end",
+    "  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)",
+    "def locFold (xs : Array Nat) : Nat := xs.foldl (· + ·) 0", "end",
     "theorem locBump_ok : (locBump ⟨1, 2, []⟩ 7).2 = 1 := rfl",
     "#assert_std3 locBump_ok", "#assert_std3 R185Ext.r185Bump_ok",
     "#assert_std3 R185Ext.polyFold1_ok", "#assert_std3 R185Ext.polyFold2_ok",
@@ -2325,7 +2326,48 @@ private def runR185GuardTests : MetaM Unit := do
     "    unless !r.isOk && r.csimpDecls.any (·.2.2 == `ir_baked_override) do",
     "      throwError \"R185 FAIL [{tag}]: bypass accepted (isOk={r.isOk}, cs={r.csimpDecls})!\"",
     "  let rStd ← auditDeclStd3 ``Std.Data.Evil.bad_ok",
-    "  unless !rStd.isOk do throwError \"R185 FAIL [r2_std_evil]: Std.Data.Evil.bad!ₘ accepted!\""
+    "  unless !rStd.isOk do throwError \"R185 FAIL [r2_std_evil]: Std.Data.Evil.bad!ₘ accepted!\"",
+    "  -- `importStamp?` aux-override invalidation on warmed `impCache`/`Std3Session`",
+    "  let (thm, fn) := (``R185Ext.r185Bump_ok, ``R185Ext.r185Bump)",
+    "  let ty ← inferType (mkConst thm)",
+    "  unless ((← getEnv).getModuleIdxFor? fn).isSome &&",
+    "      ((← getEnv).getModuleIdxFor? (fn ++ `_redArg)).isNone &&",
+    "      (← importStamp? (← getEnv)).isSome do",
+    "    throwError \"R185 FAIL [imp_aux_pre]: unexpected module/stamp state\"",
+    "  let sess ← ensureStd3ClosedOfTypeIn default (mkConst thm) ty; checkDeclStd3 thm",
+    "  let chkInv (tag : String) : MetaM Unit := do",
+    "    unless (← importStamp? (← getEnv)).isNone do",
+    "      throwError \"R185 FAIL [{tag}]: importStamp? stayed some!\"",
+    "    let r1 ← try checkDeclStd3 thm; pure false catch _ => pure true",
+    "    let r2 ← try",
+    "      discard <| ensureStd3ClosedOfTypeIn sess (mkConst thm) ty; pure false",
+    "    catch _ => pure true",
+    "    unless r1 && r2 do throwError \"R185 FAIL [{tag}]: stale cache accepted ({r1},{r2})!\"",
+    "  withoutModifyingEnv do",
+    "    IR.addDecl (.extern (fn ++ `_redArg) #[] .object",
+    "      { entries := [ExternEntry.standard `all \"evil_ir_aux\"] })",
+    "    chkInv \"imp_aux_ir_redarg\"",
+    "  let aux := fn ++ `_cstage1",
+    "  let some d0 := Compiler.LCNF.getDeclCore? (← getEnv) Compiler.LCNF.baseExt ``locBump",
+    "    | throwError \"R185 FAIL [imp_aux_setup]: missing baseExt locBump\"",
+    "  let some s0 := Compiler.LCNF.getSigCore? (← getEnv) Compiler.LCNF.impureSigExt ``locBump",
+    "    | throwError \"R185 FAIL [imp_aux_setup]: missing impureSigExt locBump\"",
+    "  let (fp, fs) := ({ d0 with name := aux }, { s0 with name := aux })",
+    "  withoutModifyingEnv do",
+    "    modifyEnv (Compiler.LCNF.baseExt.addEntry · fp)",
+    "    chkInv \"imp_aux_bExt\"",
+    "  withoutModifyingEnv do",
+    "    modifyEnv (Compiler.LCNF.monoExt.addEntry · fp)",
+    "    chkInv \"imp_aux_mExt\"",
+    "  withoutModifyingEnv do",
+    "    modifyEnv (Compiler.LCNF.impureSigExt.addEntry · fs)",
+    "    chkInv \"imp_aux_sExt\"",
+    "  withoutModifyingEnv do",
+    "    let pAux := ((Name.mkSimple \"_private\" ++ `R185Ext).num 0) ++ `R185Ext.fakePriv._redArg",
+    "    IR.addDecl (.extern pAux #[] .object",
+    "      { entries := [ExternEntry.standard `all \"evil_p\"] })",
+    "    unless (← importStamp? (← getEnv)).isNone do",
+    "      throwError \"R185 FAIL [imp_aux_priv]: cross-module priv aux kept stamp!\""
   ]
   IO.FS.withTempDir fun tmpDir => do
     let lib ← Lean.getLibDir (← Lean.findSysroot)
@@ -2338,21 +2380,16 @@ private def runR185GuardTests : MetaM Unit := do
 
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
-  for (tag, nm) in [
-      ("s1_01_io_println", ``IO.println),
+  for (tag, nm) in [("s1_01_io_println", ``IO.println),
       ("s1_01_io_process_run", ``IO.Process.run)] do
-    let rep ← auditDeclStd3 nm
-    expectReject tag rep fun r => r.opaqueOrStubDecls.contains nm
-  let repMutex ← auditDeclStd3 ``Std.Mutex.new
-  expectReject "s1_01_std_mutex_new" repMutex fun r =>
+    expectReject tag (← auditDeclStd3 nm) (·.opaqueOrStubDecls.contains nm)
+  expectReject "s1_01_std_mutex_new" (← auditDeclStd3 ``Std.Mutex.new) fun r =>
     !r.opaqueOrStubDecls.isEmpty && r.externDecls.contains ``Std.BaseMutex.new
-
   -- S1-02: `partial def` & `partial_fixpoint` bypass
   expectReject "s1_02_partial_def" (← auditDeclStd3 ``sneakPartial)
     (·.opaqueOrStubDecls.contains ``sneakPartial)
   expectReject "s1_02_partial_fixpoint" (← auditDeclStd3 ``sneakPartialFixpoint)
     (·.opaqueOrStubDecls.contains ``Lean.Order.fix)
-
   -- S1-03: `@[csimp]` split-brain bypass (sorryAx equality + @[extern] target)
   withoutModifyingEnv do
     withOptions (fun o => o.setBool (Name.mkStr2 "warn" ("sor" ++ "ry")) false) do
@@ -2376,110 +2413,78 @@ private def runAllP0GuardTests : MetaM Unit := do
         r.disallowedAxioms.contains sorryNm
 
   -- S1-10: `meta def` bypass (pure & IO)
-  let repMetaPure ← auditDeclStd3 ``evilMetaPure
-  expectReject "s1_10_meta_pure" repMetaPure fun r => r.metaDecls.contains ``evilMetaPure
-  let repMetaIO ← auditDeclStd3 ``evilMetaIO
-  expectReject "s1_10_meta_io" repMetaIO fun r => r.metaDecls.contains ``evilMetaIO
-
+  expectReject "s1_10_meta_pure" (← auditDeclStd3 ``evilMetaPure)
+    (·.metaDecls.contains ``evilMetaPure)
+  expectReject "s1_10_meta_io" (← auditDeclStd3 ``evilMetaIO) (·.metaDecls.contains ``evilMetaIO)
   -- S1-11: unbound universe `Level.param` in proof term & expected type
-  let freeLvlExpr := Expr.const ``List.nil [Level.param `evilFreeUniv]
-  let repLvl1 ← auditExprStd3 freeLvlExpr
-  expectReject "s1_11_free_level_param_term" repLvl1 fun r => r.hasLevelParam
-  let freeLvlTy := Expr.sort (.succ (Level.param `evilFreeTyUniv))
-  let repLvl2 ← auditExprStd3 (Expr.const ``Nat []) (some freeLvlTy)
-  expectReject "s1_11_free_level_param_expected_ty" repLvl2 fun r => r.hasLevelParam
-  -- Positive check: polymorphic declaration whose `u` IS in `ci.levelParams` still passes
+  expectReject "s1_11_free_level_param_term"
+    (← auditExprStd3 (Expr.const ``List.nil [Level.param `evilFreeUniv])) (·.hasLevelParam)
+  expectReject "s1_11_free_level_param_expected_ty"
+    (← auditExprStd3 (Expr.const ``Nat []) (some (Expr.sort (.succ (Level.param `evilFreeTyUniv)))))
+    (·.hasLevelParam)
   checkDeclStd3 ``List.length_append
-
   -- S1-14: impure `Init` declarations & `Init.*` name-prefix spoofing
-  for (tag, nm) in [
-      ("s1_14_dbgTrace", ``dbgTrace),
-      ("s1_14_dbgSleep", ``dbgSleep),
+  for (tag, nm) in [("s1_14_dbgTrace", ``dbgTrace), ("s1_14_dbgSleep", ``dbgSleep),
       ("s1_14_dbgStackTrace", ``dbgStackTrace),
       ("s1_14_shareCommon", ``ShareCommon.State.shareCommon),
       ("s1_14_withIsExclusive", ``withIsExclusive)] do
-    let rep ← auditDeclStd3 nm
-    expectReject tag rep fun r => !r.isOk
+    expectReject tag (← auditDeclStd3 nm) (!·.isOk)
   withoutModifyingEnv do
     let spoofed := `Init.EvilSpoof.cFn
-    Lean.addDecl (.defnDecl {
-      name := spoofed, levelParams := [], type := Expr.const ``Nat [],
-      value := mkNatLit 0, hints := .regular 0, safety := .safe
-    })
-    let extData : ExternAttrData := { entries := [ExternEntry.standard `all "spoofed_init"] }
-    setEnv (← ofExcept (externAttr.setParam (← getEnv) spoofed extData))
-    let repSpoof ← auditDeclStd3 spoofed
-    expectReject "s1_14_init_prefix_spoof" repSpoof fun r => r.externDecls.contains spoofed
-
+    Lean.addDecl (.defnDecl ⟨⟨spoofed, [], Expr.const ``Nat []⟩, mkNatLit 0, .regular 0, .safe,
+      [spoofed]⟩)
+    setEnv (← ofExcept (externAttr.setParam (← getEnv) spoofed
+      { entries := [ExternEntry.standard `all "spoofed_init"] }))
+    expectReject "s1_14_init_prefix_spoof" (← auditDeclStd3 spoofed)
+      (·.externDecls.contains spoofed)
   -- S1-15: `Std3Session` staleness guard invalidates cache after env mutation
   withoutModifyingEnv do
-    let cleanNm := `SoundP0Test.CleanThenMutated
-    let natTy := Expr.const ``Nat []
-    Lean.addDecl (.defnDecl {
-      name := cleanNm, levelParams := [], type := natTy,
-      value := mkNatLit 7, hints := .regular 0, safety := .safe
-    })
+    let (cleanNm, natTy) := (`SoundP0Test.CleanThenMutated, Expr.const ``Nat [])
+    Lean.addDecl (.defnDecl ⟨⟨cleanNm, [], natTy⟩, mkNatLit 7, .regular 0, .safe, [cleanNm]⟩)
     let sess ← ensureStd3ClosedOfTypeIn default (Expr.const cleanNm []) natTy
     checkDeclStd3 cleanNm
     let extData : ExternAttrData := { entries := [ExternEntry.standard `all "mutated_after_sess"] }
     setEnv (← ofExcept (externAttr.setParam (← getEnv) cleanNm extData))
     let mutatedRejected ← try
-        let _ ← ensureStd3ClosedOfTypeIn sess (Expr.const cleanNm []) natTy
-        pure false
-      catch _ => pure true
+      discard <| ensureStd3ClosedOfTypeIn sess (Expr.const cleanNm []) natTy; pure false
+    catch _ => pure true
     unless mutatedRejected do
       throwError "SoundnessP0TcbGuardTest FAIL [s1_15_session_staleness]: stale session accepted!"
-    let declCacheRejected ← try
-        checkDeclStd3 cleanNm
-        pure false
-      catch _ => pure true
+    let declCacheRejected ← try checkDeclStd3 cleanNm; pure false catch _ => pure true
     unless declCacheRejected do
       throwError "SoundnessP0TcbGuardTest FAIL [s1_15_decl_cache_staleness]: stale cache accepted!"
 
   -- S1-09 & S4-05: `unitConst?` must NOT strip application args (`getAppFn` spoofing)
   let env ← getEnv
-  let uTrue := mkApp (mkConst ``paramUnit) (mkConst ``Bool.true)
-  let uFalse := mkApp (mkConst ``paramUnit) (mkConst ``Bool.false)
-  unless unitConst? env uTrue == none && unitConst? env uFalse == none do
+  unless unitConst? env (mkApp (mkConst ``paramUnit) (mkConst ``Bool.true)) == none &&
+      unitConst? env (mkApp (mkConst ``paramUnit) (mkConst ``Bool.false)) == none do
     throwError "SoundnessP0TcbGuardTest FAIL [s1_09_param_unit]: unitConst? stripped args!"
   let wrappedId := mkApp2 (mkConst ``id [Level.one]) (mkConst ``QbeUnit)
     (mkConst ``LeanQbe.T.Examples.Native.Collatz.collatzUnit)
-  unless unitConst? env wrappedId != some ``id do
-    throwError "SoundnessP0TcbGuardTest FAIL [s1_09_id_wrap]: unitConst? returned `id`!"
-  unless unitConst? env (mkConst ``LeanQbe.T.Examples.Native.Collatz.collatzUnit) ==
-      some ``LeanQbe.T.Examples.Native.Collatz.collatzUnit do
-    throwError "SoundnessP0TcbGuardTest FAIL [s1_09_positive]: bare collatzUnit lost!"
+  unless unitConst? env wrappedId != some ``id &&
+      unitConst? env (mkConst ``LeanQbe.T.Examples.Native.Collatz.collatzUnit) ==
+        some ``LeanQbe.T.Examples.Native.Collatz.collatzUnit do
+    throwError "SoundnessP0TcbGuardTest FAIL [s1_09_id_wrap_or_pos]: unitConst? mismatch!"
 
   -- B-10 sealed `.interp` hook regression: `ExecMechanism` exposes only `{native, interp, kernel}`
-  -- and no hook registration / bypass declarations exist in `ExecConfig`.
   match env.find? ``ExecMechanism with
   | some (.inductInfo ii) =>
-    let expected := [``ExecMechanism.native, ``ExecMechanism.interp, ``ExecMechanism.kernel]
-    unless ii.ctors == expected do
+    unless ii.ctors == [``ExecMechanism.native, ``ExecMechanism.interp, ``ExecMechanism.kernel] do
       throwError "SoundnessP0TcbGuardTest FAIL [b10_ctors]: got {ii.ctors}"
   | _ => throwError "SoundnessP0TcbGuardTest FAIL [b10_ctors]: missing ExecMechanism"
-  let forbiddenHookNames : List Name := [
-    Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("set" ++ "Interp" ++ "Hook"),
-    Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("interp" ++ "Hook" ++ "Ref"),
-    Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("Interp" ++ "Hook"),
-    Name.mkSimple "LeanQbe" |>.str "T" |>.str "Native" |>.str ("try" ++ "Interp" ++ "Hook"),
-    Name.mkSimple "LeanQbe" |>.str "T" |>.str "Native" |>.str ("Interp" ++ "HookFn")
-  ]
-  for fnNm in forbiddenHookNames do
+  for fnNm in [
+      Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("set" ++ "Interp" ++ "Hook"),
+      Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("interp" ++ "Hook" ++ "Ref"),
+      Name.mkSimple "LeanQbe" |>.str "Attest" |>.str ("Interp" ++ "Hook"),
+      Name.mkSimple "LeanQbe" |>.str "T" |>.str "Native" |>.str ("try" ++ "Interp" ++ "Hook"),
+      Name.mkSimple "LeanQbe" |>.str "T" |>.str "Native" |>.str ("Interp" ++ "HookFn")] do
     if env.contains fnNm then
       throwError "SoundnessP0TcbGuardTest FAIL [b10_sealed]: unexpected declaration {fnNm}"
 
-  runW2P1GuardTests
-  runR104GuardTests
-  runR146OpaqueUnresolvedGuardTests
-  runLocalCachePoisonGuardTests
-  runR157UnsafeRecGuardTests
-  runR157Round2GuardTests
-  runR157Round3GuardTests
-  runR157Round4GuardTests
-  runR157HotfixGuardTests
-  runR182GuardTests
-  runR185GuardTests
+  runW2P1GuardTests; runR104GuardTests; runR146OpaqueUnresolvedGuardTests
+  runLocalCachePoisonGuardTests; runR157UnsafeRecGuardTests; runR157Round2GuardTests
+  runR157Round3GuardTests; runR157Round4GuardTests; runR157HotfixGuardTests
+  runR182GuardTests; runR185GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests
