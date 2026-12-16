@@ -185,6 +185,7 @@ M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
 )
 M3_EXACT_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
     "LeanQbe/T/FlatLemmas.lean": frozenset({"Lean.Elab.Tactic.Basic"}),
+    "LeanQbe/T/Trie.lean": frozenset({"Lean.ToExpr"}),
 }
 M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
     {"LeanQbe.T.Logic.ControlComb", "Kraken.SeparationTactics"}
@@ -225,7 +226,7 @@ J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
         "LeanQbeBedrock2.lean Kraken.lean KrakenAArch64.lean KrakenRISCV.lean "
         "Main.lean MainArm64.lean Att2Intel.lean Bedrock2C.lean "
         "KrakenRunnerX64.lean KrakenRunnerAArch64.lean KrakenRunnerRISCV.lean "
-        "scripts/AuditAxioms.lean"
+        "scripts/AuditAxioms.lean scripts/AuditAxiomsIR.lean"
     ).split()
 )
 J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES: tuple[str, ...] = tuple(

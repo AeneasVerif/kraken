@@ -31,8 +31,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap
-open Std.Tactic.BVDecide.LRAT.Internal
-open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf

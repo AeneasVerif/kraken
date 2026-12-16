@@ -28,3 +28,7 @@ LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cp
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExtSundanceProc_consistent
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExtSundanceProc_exists_returns
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExt_sundance_unsatDt_sound
+
+# Mode-parameterized PROB || CERT decode & typing bridge (2/2 verified bad=0)
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CertModeBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.certTablesValidMode_bridge
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CertModeBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawDagCtx_of_rawCertTablesValidMode

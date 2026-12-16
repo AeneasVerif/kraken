@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import json
 import os
 import posixpath
 import re
+import subprocess
+import sys
 import tomllib
 from collections.abc import Callable, Mapping, Set as AbstractSet
 from pathlib import Path
 
+from _lean_lexer import (
+    BANNED_TOKEN_ALLOWLIST,
+    DYNAMIC_SET_BOOL_TEST_ALLOWLIST,
+    EXTERN_C_INLINE_FFI_ALLOWLIST,
+    EXTERN_C_INLINE_POLYFILL_ALLOWLIST,
+    SKIP_KERNEL_TC_READONLY_FILES,
+)
 from lean_imports import (
     ImportStmt,
     _ATTR_BLOCK_RE,
@@ -295,6 +305,183 @@ def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str], bool]) -> list[V
     return viols
 
 
+_J1B_CACHE_MAX_ENTRIES = 30000
+
+
+def _j1b_cache_path() -> Path | None:
+    """Return path to `~/.cache/lean-qbe/firewall_j1b_scan_v1.json`, or None if disabled."""
+    if os.environ.get("LEANQBE_NO_SCAN_CACHE") == "1":
+        return None
+    xdg = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return Path(xdg) / "lean-qbe" / "firewall_j1b_scan_v1.json"
+
+
+def _j1b_cache_version() -> str:
+    """Return a short hash invalidating cached clean J1-b verdicts if rules/lexer change."""
+    h = hashlib.sha256()
+    this_path = Path(__file__).resolve()
+    allowlists_path = this_path.parent / "allowlists.py"
+    lean_imports_mod = sys.modules.get("lean_imports")
+    lean_imports_file = getattr(lean_imports_mod, "__file__", None)
+    lean_imports_path = (
+        Path(lean_imports_file).resolve()
+        if lean_imports_file
+        else (this_path.parent.parent / "lean_imports.py")
+    )
+    lexer_mod = sys.modules.get("_lean_lexer") or sys.modules.get(
+        strip_lean_code_checked.__module__
+    )
+    lexer_file = getattr(lexer_mod, "__file__", None)
+    lexer_path = (
+        Path(lexer_file).resolve()
+        if lexer_file
+        else (this_path.parent.parent / "_lean_lexer.py")
+    )
+    seen_paths: set[Path] = set()
+    for src_path in (this_path, allowlists_path, lean_imports_path, lexer_path):
+        if src_path in seen_paths:
+            continue
+        seen_paths.add(src_path)
+        try:
+            h.update(src_path.read_bytes())
+        except OSError:
+            return ""
+        h.update(b"\0")
+    h.update(_BANNED_PRE_BYTES_RE.pattern)
+    h.update(b"\0")
+    for pat in (
+        J1_BANNED_TOKEN_PRE_RE.pattern,
+        J1_BANNED_TOKEN_RE.pattern,
+        _ATTR_BLOCK_RE.pattern,
+    ):
+        h.update(pat.encode("utf-8"))
+        h.update(b"\0")
+    for rel, attrs in sorted(J1_ALLOWED_ATTR_EXACT.items()):
+        h.update(f"j1attr:{rel}:{','.join(sorted(attrs))}\0".encode("utf-8"))
+    for label, entries in (
+        ("j1sa", J1_SORRY_AX_TEST_ALLOWLIST),
+        ("polyfill", EXTERN_C_INLINE_POLYFILL_ALLOWLIST),
+        ("ffi", EXTERN_C_INLINE_FFI_ALLOWLIST),
+        ("dynbool", DYNAMIC_SET_BOOL_TEST_ALLOWLIST),
+        ("skiptc_ro", SKIP_KERNEL_TC_READONLY_FILES),
+    ):
+        for rel in sorted(entries):
+            h.update(f"{label}:{rel}\0".encode("utf-8"))
+    for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
+        h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def _j1b_path_allowlisted(norm_rel: str, allowlist: AbstractSet[str]) -> bool:
+    """Return True if `norm_rel` has any path-sensitive J1-b allowlist exemption."""
+    return (
+        norm_rel in allowlist
+        or norm_rel in J1_ALLOWED_ATTR_EXACT
+        or norm_rel in J1_SORRY_AX_TEST_ALLOWLIST
+        or norm_rel in BANNED_TOKEN_ALLOWLIST
+        or norm_rel in DYNAMIC_SET_BOOL_TEST_ALLOWLIST
+        or norm_rel in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+        or norm_rel in EXTERN_C_INLINE_FFI_ALLOWLIST
+        or norm_rel in SKIP_KERNEL_TC_READONLY_FILES
+    )
+
+
+def _load_j1b_clean_blob_cache(cache_path: Path | None, version: str) -> set[str]:
+    """Load clean git-blob SHAs matching `version`."""
+    if cache_path is None or not version or not cache_path.is_file():
+        return set()
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(data, dict) or data.get("version") != version:
+        return set()
+    keys = data.get("clean")
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else set()
+
+
+def _save_j1b_clean_blob_cache(
+    cache_path: Path | None, version: str, known_clean: set[str], new_clean: set[str]
+) -> None:
+    """Atomically merge `new_clean` blob SHAs into the persistent J1-b scan cache."""
+    if cache_path is None or not version or not new_clean:
+        return
+    try:
+        merged = _load_j1b_clean_blob_cache(cache_path, version) | known_clean | new_clean
+        if len(merged) > _J1B_CACHE_MAX_ENTRIES:
+            keep = set(new_clean)
+            for k in sorted(merged):
+                if len(keep) >= _J1B_CACHE_MAX_ENTRIES:
+                    break
+                keep.add(k)
+            merged = keep
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}")
+        payload = json.dumps({"version": version, "clean": sorted(merged)}, separators=(",", ":"))
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+
+
+def _j1b_git_blob_index(root: Path) -> tuple[dict[str, str], set[str]] | None:
+    """Return `(stage0_blob_sha_by_rel, dirty_rels)` when `root` is a git repo toplevel."""
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    root_str = os.fspath(root)
+    top_res = subprocess.run(
+        ["git", "-C", root_str, "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    if top_res.returncode != 0:
+        return None
+    top_str = top_res.stdout.strip()
+    if not top_str or os.path.realpath(top_str) != os.path.realpath(root_str):
+        return None
+    ls_res = subprocess.run(
+        ["git", "-C", root_str, "ls-files", "-s", "-v", "-z", "--cached", "--", "*.lean"],
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    if ls_res.returncode != 0:
+        return None
+    diff_res = subprocess.run(
+        ["git", "-C", root_str, "diff-files", "--name-only", "-z", "--", "*.lean"],
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    if diff_res.returncode != 0:
+        return None
+    dirty: set[str] = set()
+    for raw_b in diff_res.stdout.split(b"\0"):
+        if raw_b and raw_b.endswith(b".lean"):
+            dirty.add(raw_b.decode("utf-8"))
+    blob_by_rel: dict[str, str] = {}
+    for rec in ls_res.stdout.split(b"\0"):
+        if not rec:
+            continue
+        meta, _, path_b = rec.partition(b"\t")
+        if not path_b.endswith(b".lean"):
+            continue
+        rel = path_b.decode("utf-8")
+        parts = meta.split()
+        if (
+            len(parts) == 4
+            and parts[0] == b"H"
+            and parts[1] in (b"100644", b"100755")
+            and parts[3] == b"0"
+            and rel not in blob_by_rel
+        ):
+            blob_by_rel[rel] = parts[2].decode("ascii")
+        else:
+            dirty.add(rel)
+    return blob_by_rel, dirty
+
+
 def _check_j1b_tokens(
     root: Path,
     candidate_files: list[str],
@@ -302,20 +489,54 @@ def _check_j1b_tokens(
 ) -> list[Violation]:
     """[J1-b] Ban `native_decide`/`+native`/`bv_decide`/`ofReduce*`/`trustCompiler`/`sorry*`/`axiom`."""
     root_str = os.fspath(root)
+    cache_path = _j1b_cache_path()
+    cache_ver = _j1b_cache_version() if cache_path is not None else ""
+    git_info = _j1b_git_blob_index(root) if (cache_path is not None and cache_ver) else None
+    clean_shas = (
+        _load_j1b_clean_blob_cache(cache_path, cache_ver) if git_info is not None else set()
+    )
+    blob_by_rel, dirty_rels = git_info if git_info is not None else ({}, set())
+
     work_items: list[tuple[str, str, AbstractSet[str], bool]] = []
+    cacheable_key_by_rel: dict[str, str] = {}
     for rel in candidate_files:
         if _is_lakefile_lean(rel):
             continue
         if rel.startswith(J1_TOKEN_SCAN_EXCLUDED_PREFIXES) or rel in J1_TOKEN_SCAN_EXCLUDED_FILES:
             continue
-        allowed = frozenset({"native_decide"}) if rel in allowlist else frozenset()
+        norm = rel.lstrip("./")
+        in_nd_allow = rel in allowlist
+        if git_info is not None:
+            sha = blob_by_rel.get(norm)
+            if sha is not None and norm not in dirty_rels:
+                if in_nd_allow or _j1b_path_allowlisted(norm, allowlist):
+                    ckey = f"{sha}:{norm}:nd={int(in_nd_allow)}"
+                else:
+                    ckey = sha
+                if ckey in clean_shas:
+                    continue
+                cacheable_key_by_rel[rel] = ckey
+        allowed = frozenset({"native_decide"}) if in_nd_allow else frozenset()
         allow_quoted_sa = rel in J1_SORRY_AX_TEST_ALLOWLIST
         work_items.append((root_str, rel, allowed, allow_quoted_sa))
+
     out: list[Violation] = []
-    for file_viols in _map_fork_or_inline(
-        _scan_j1_tokens_one, work_items, threshold=64, chunksize=128
+    viol_rels: set[str] = set()
+    for (_, rel, _, _), file_viols in zip(
+        work_items,
+        _map_fork_or_inline(_scan_j1_tokens_one, work_items, threshold=64, chunksize=128),
     ):
-        out.extend(file_viols)
+        if file_viols:
+            out.extend(file_viols)
+            viol_rels.add(rel)
+
+    if cacheable_key_by_rel:
+        new_clean = {
+            ckey
+            for rel, ckey in cacheable_key_by_rel.items()
+            if rel not in viol_rels and os.path.isfile(os.path.join(root_str, rel))
+        }
+        _save_j1b_clean_blob_cache(cache_path, cache_ver, clean_shas, new_clean)
     return out
 
 
@@ -689,7 +910,8 @@ def _collect_reach_violations(
 def _is_test_or_driver_rel(rel: str) -> bool:
     """Return True for test/driver `.lean` files permitted to import `LeanQbeTest.*`."""
     return rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/", "test/", "tools/")) or (
-        rel.startswith("scripts/") and rel != "scripts/AuditAxioms.lean"
+        rel.startswith("scripts/")
+        and rel not in ("scripts/AuditAxioms.lean", "scripts/AuditAxiomsIR.lean")
     )
 
 

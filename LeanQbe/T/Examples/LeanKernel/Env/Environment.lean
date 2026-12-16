@@ -92,6 +92,18 @@ c0_header! "lk_env.h" "
 #define LK_LEVEL_STRUCT_MVAR 4ULL
 #define LK_LEVEL_STRUCT_BAD  6ULL
 
+/* [STD3-CLEAN-CACHE] Zero-overhead cache bits (`sizeof(LkEnv)==64`, `sizeof(LkEnvEntry)==32`):
+ * - `LkEnvEntry.state`: low 2 bits = slot state (`0/1/2`), bit 32 = `LK_ENTRY_STD3_CLEAN`.
+ * - `LkEnv.quot_init`: bit 0 = `quot_init`, bit 8 = `clean_valid`, bit 9 = `pins_verified`,
+ *   bits 16..31 = cached `num_pins` (paired with `upstream_gen == (u64)pins` when local). */
+#define LK_SLOT_STATE_MASK          3ULL
+#define LK_ENTRY_STD3_CLEAN         0x0000000100000000ULL
+#define LK_ENV_FLAG_QUOT_INIT       0x00000001u
+#define LK_ENV_FLAG_CLEAN_VALID     0x00000100u
+#define LK_ENV_FLAG_PINS_VERIFIED   0x00000200u
+#define LK_ENV_FLAG_KEEP_CLEAN      0x00000101u
+#define LK_ENV_PINS_COUNT_SHIFT     16u
+
 typedef struct {
   u64 name;
   u64 hash;
@@ -157,7 +169,7 @@ void lk_env_init(LkEnv *env, u32 trust_level) {
   env->cap = 0ULL;
   env->len = 0ULL;
   env->tombstones = 0ULL;
-  env->quot_init = 0u;
+  env->quot_init = LK_ENV_FLAG_CLEAN_VALID;
   env->trust_level = trust_level;
   env->version = 0ULL;
   env->upstream_env = 0ULL;
@@ -165,12 +177,14 @@ void lk_env_init(LkEnv *env, u32 trust_level) {
 }
 
 void lk_env_attach_upstream(LkEnv *env, u64 kenv, u64 gen) {
+  env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
   env->upstream_env = kenv;
   env->upstream_gen = gen;
   env->version = env->version + 1ULL;
 }
 
 void lk_env_detach_upstream(LkEnv *env) {
+  env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
   env->upstream_env = 0ULL;
   env->upstream_gen = 0ULL;
   env->version = env->version + 1ULL;
@@ -181,12 +195,12 @@ u64 lk_env_len(LkEnv *env) {
 }
 
 void lk_env_mark_quot_init(LkEnv *env) {
-  env->quot_init = 1u;
+  env->quot_init = env->quot_init | LK_ENV_FLAG_QUOT_INIT;
   env->version = env->version + 1ULL;
 }
 
 u32 lk_env_is_quot_init(LkEnv *env) {
-  if (env->quot_init != 0u) {
+  if ((env->quot_init & LK_ENV_FLAG_QUOT_INIT) != 0u) {
     return 1u;
   }
   if (env->upstream_env != 0ULL) {
@@ -208,7 +222,7 @@ void lk_env_destroy(LkRuntime *rt, LkEnv *env) {
   if ((u64)es != 0ULL) {
     u64 i = 0ULL;
     while (i < cap) {
-      if (es[i].state == LK_SLOT_USED) {
+      if ((es[i].state & LK_SLOT_STATE_MASK) == LK_SLOT_USED) {
         (void)lk_dec(rt, es[i].name);
         (void)lk_dec(rt, es[i].cinfo);
       }
@@ -250,16 +264,16 @@ u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap) {
   if ((u64)oe != 0ULL) {
     i = 0ULL;
     while (i < old_cap) {
-      if (oe[i].state == LK_SLOT_USED) {
+      if ((oe[i].state & LK_SLOT_STATE_MASK) == LK_SLOT_USED) {
         u64 h = oe[i].hash;
         u64 idx = h & mask;
-        while (ne[idx].state == LK_SLOT_USED) {
+        while ((ne[idx].state & LK_SLOT_STATE_MASK) == LK_SLOT_USED) {
           idx = (idx + 1ULL) & mask;
         }
         ne[idx].name = oe[i].name;
         ne[idx].hash = h;
         ne[idx].cinfo = oe[i].cinfo;
-        ne[idx].state = LK_SLOT_USED;
+        ne[idx].state = oe[i].state;
       }
       i = i + 1ULL;
     }
@@ -284,7 +298,7 @@ u64 lk_env_find_raw(BiPool *pool, LkEnv *env, u64 name) {
     u64 idx = h & mask;
     u64 step = 0ULL;
     while (step < cap) {
-      u64 st = es[idx].state;
+      u64 st = es[idx].state & LK_SLOT_STATE_MASK;
       if (st == LK_SLOT_EMPTY) {
         break;
       }
@@ -360,7 +374,7 @@ u32 lk_env_insert_slot(LkEnv *env, u64 name, u64 h, u64 cinfo) {
   u64 step = 0ULL;
   u64 dst = cap;
   while (step < cap && dst == cap) {
-    u64 st = es[idx].state;
+    u64 st = es[idx].state & LK_SLOT_STATE_MASK;
     if (st == LK_SLOT_EMPTY) {
       dst = (first_tomb < cap) ? first_tomb : idx;
     } else {
@@ -410,7 +424,7 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
     u64 idx0 = h & mask0;
     u64 step0 = 0ULL;
     while (step0 < cap) {
-      u64 st0 = es0[idx0].state;
+      u64 st0 = es0[idx0].state & LK_SLOT_STATE_MASK;
       if (st0 == LK_SLOT_EMPTY) {
         break;
       }
@@ -431,6 +445,8 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
           es0[idx0].name = name;
           es0[idx0].hash = h;
           es0[idx0].cinfo = cinfo;
+          es0[idx0].state = LK_SLOT_USED;
+          env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
           env->version = env->version + 1ULL;
           (void)lk_dec(rt, old_n);
           (void)lk_dec(rt, old_c);
@@ -455,6 +471,9 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
     if (lk_env_rehash(&rt->mh, env, target) == 0ULL) {
       return LK_ENV_OOM;
     }
+  }
+  if (allow_overwrite != 0u) {
+    env->quot_init = env->quot_init & LK_ENV_FLAG_QUOT_INIT;
   }
   return lk_env_insert_slot(env, name, h, cinfo);
 }
@@ -481,7 +500,8 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
   u64 idx = h & mask;
   u64 step = 0ULL;
   while (step < cap) {
-    u64 st = es[idx].state;
+    u64 raw_st = es[idx].state;
+    u64 st = raw_st & LK_SLOT_STATE_MASK;
     if (st == LK_SLOT_EMPTY) {
       return 0u;
     }
@@ -495,6 +515,9 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
         es[idx].state = LK_SLOT_TOMB;
         env->len = env->len - 1ULL;
         env->tombstones = env->tombstones + 1ULL;
+        env->quot_init = ((raw_st & LK_ENTRY_STD3_CLEAN) != 0ULL)
+          ? (env->quot_init & LK_ENV_FLAG_QUOT_INIT)
+          : (env->quot_init & LK_ENV_FLAG_KEEP_CLEAN);
         env->version = env->version + 1ULL;
         (void)lk_dec(rt, kn);
         (void)lk_dec(rt, old_c);
@@ -556,7 +579,7 @@ u64 lk_env_find_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
     u64 idx = h & mask;
     u64 step = 0ULL;
     while (step < cap) {
-      u64 st = es[idx].state;
+      u64 st = es[idx].state & LK_SLOT_STATE_MASK;
       if (st == LK_SLOT_EMPTY) {
         break;
       }
@@ -611,7 +634,7 @@ u32 lk_env_contains_rt(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
     u64 idx = h & mask;
     u64 step = 0ULL;
     while (step < cap) {
-      u64 st = es[idx].state;
+      u64 st = es[idx].state & LK_SLOT_STATE_MASK;
       if (st == LK_SLOT_EMPTY) {
         break;
       }

@@ -8,6 +8,7 @@ import LeanQbe.T.AbiLemmas
 import LeanQbe.T.ZeroPeelLemmas1
 import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import Lean.Elab.Deriving.ToExpr
 meta import Kraken.Mem
 
 /-!
@@ -31,9 +32,6 @@ open LeanQbe.T
 
 public section
 
-deriving instance Lean.ToExpr for Fmt
-deriving instance Lean.ToExpr for Ty
-
 /-! ## 1. Conditions, Flag Masks, Operands, and Instructions -/
 
 section DataTypes
@@ -42,7 +40,7 @@ set_option genInjectivity false
 
 inductive Cond where
   | cf | ncf | zf | nzf | of | nof
-  deriving DecidableEq, Repr, Inhabited, Lean.ToExpr
+  deriving DecidableEq, Repr, Inhabited
 
 @[expose] def maskCF : FlagMask := 0x01#8
 @[expose] def maskZF : FlagMask := 0x08#8
@@ -60,17 +58,17 @@ inductive Cond where
 inductive Src where
   | reg (r : Nat)
   | imm (c : BitVec 64)
-  deriving Repr, Lean.ToExpr
+  deriving Repr
 
 inductive Addr where
   | bd (base : Nat) (disp : BitVec 64)
   | bid (base idx : Nat) (scale : Nat) (disp : BitVec 64)
   | abs (a : BitVec 64)
-  deriving Repr, Lean.ToExpr
+  deriving Repr
 
 inductive BinK where
   | add | sub | and | or | xor | shl | lshr
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving DecidableEq, Repr
 
 inductive Instr where
   | label (l : String)
@@ -117,7 +115,17 @@ inductive Instr where
   | vst (w : SlotWidth) (i : Nat) (v : Nat)
   /-- Load `w.slots` words from `8 i(%rsp)` into `d`. -/
   | vld (w : SlotWidth) (d : Nat) (i : Nat)
-  deriving Repr, Lean.ToExpr
+  deriving Repr
+
+public meta section
+deriving instance Lean.ToExpr for Fmt
+deriving instance Lean.ToExpr for Ty
+deriving instance Lean.ToExpr for Cond
+deriving instance Lean.ToExpr for Src
+deriving instance Lean.ToExpr for Addr
+deriving instance Lean.ToExpr for BinK
+deriving instance Lean.ToExpr for Instr
+end
 
 theorem Instr.label.inj {l₁ l₂ : String} (h : Instr.label l₁ = Instr.label l₂) : l₁ = l₂ :=
   Instr.noConfusion h id

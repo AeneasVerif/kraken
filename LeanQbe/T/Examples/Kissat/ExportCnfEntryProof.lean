@@ -35,7 +35,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
-open Std.Internal.Sat Kraken LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil LeanQbe.T.Examples.LratBytes
+open Std.Internal.Sat LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding isDimacsWs isDimacsDigit dimacsBound
   skipWsCommentsAux skipWsComments skipWs skipWs1 parseDigitsAux parseNat

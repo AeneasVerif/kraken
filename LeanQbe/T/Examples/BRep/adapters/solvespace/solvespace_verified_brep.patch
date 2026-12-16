@@ -58,7 +58,7 @@ diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index 9574a5b..ddca598 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -173,6 +173,67 @@ if(ENABLE_GUI OR ENABLE_CLI)
+@@ -173,6 +173,77 @@ if(ENABLE_GUI OR ENABLE_CLI)
      target_link_libraries(solvespace-core PRIVATE slvs-solver)
      target_link_libraries(solvespace-core PUBLIC slvs_deps)
 
@@ -78,6 +78,8 @@ index 9574a5b..ddca598 100644
 +        else()
 +            set(VERIFIED_SLVS2_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_slvs2_krawczyk_x64.o")
 +        endif()
++        set(VERIFIED_BREP_STEP_EXP_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_step_export_x64.o")
++        set(VERIFIED_BREP_STEP_VER_OBJ "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_step_verify_x64.o")
 +        if(NOT EXISTS "${VERIFIED_BREP_PURE_GPR_OBJ}")
 +            message(FATAL_ERROR "Missing verified x64 object: ${VERIFIED_BREP_PURE_GPR_OBJ}")
 +        endif()
@@ -98,6 +100,9 @@ index 9574a5b..ddca598 100644
 +            ${CMAKE_CURRENT_SOURCE_DIR}/verified_brep)
 +        target_compile_definitions(brep-exact-core PUBLIC
 +            BREP_LINK_VERIFIED_X64=1)
++        if(EXISTS "${VERIFIED_BREP_STEP_EXP_OBJ}" AND EXISTS "${VERIFIED_BREP_STEP_VER_OBJ}")
++            target_compile_definitions(brep-exact-core PUBLIC BREP_LINK_VERIFIED_X64_STEP_V2=1)
++        endif()
 +        if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
 +            target_compile_options(brep-exact-core PRIVATE
 +                -Wall -Wextra -Werror)
@@ -121,12 +126,16 @@ index 9574a5b..ddca598 100644
 +            "${VERIFIED_BREP_EXACT_RAT_OBJ}"
 +            "${VERIFIED_SLVS2_OBJ}"
 +            m)
++        if(EXISTS "${VERIFIED_BREP_STEP_EXP_OBJ}" AND EXISTS "${VERIFIED_BREP_STEP_VER_OBJ}")
++            target_link_libraries(solvespace-core PUBLIC
++                "${VERIFIED_BREP_STEP_EXP_OBJ}" "${VERIFIED_BREP_STEP_VER_OBJ}")
++        endif()
 +    endif()
 +
      # solvespace translations
 
      if(HAVE_GETTEXT)
-@@ -471,7 +532,7 @@ target_include_directories(solvespace-headless
+@@ -471,7 +542,7 @@ target_include_directories(solvespace-headless
      PUBLIC ${EIGEN3_INCLUDE_DIRS})
 
  target_link_libraries(solvespace-headless

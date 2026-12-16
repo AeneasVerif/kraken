@@ -7,6 +7,14 @@
  * Rotations around Arbitrary Rational Axes (included by brep_profiles.c).
  */
 
+/* Forward declaration for live NativeBRepXformProd polar-array fast-path */
+static bool xform_try_live_polar_array(BrepCtx *ctx, BrepShell *out, const BrepShell *src,
+                                       const BrepNumField *work_nf,
+                                       const BrepVec3Nf *p0_nf, const BrepVec3Nf *a_hat,
+                                       u32 count, i32 off_red, i32 stp_red, u32 q,
+                                       const BrepNfElem *cos_1, const BrepNfElem *sin_1,
+                                       u64 flags, u64 *rc_out);
+
 /* ============================================================================
  * 1. Exact Univariate Q[t] Polynomial Arithmetic for Cyclotomic Minpolys
  * ============================================================================ */
@@ -797,6 +805,18 @@ u64 brep_make_polar_array_rat(BrepCtx *ctx,
         return BREP_ERR_CERT_FAIL;
     }
 
+    {
+        u64 live_rc = BREP_OK;
+        if (xform_try_live_polar_array(ctx, out, src, &work_nf, &p0_nf, &a_hat,
+                                       count, off_red, stp_red, q, &cos_1, &sin_1,
+                                       flags, &live_rc)) {
+            prof_v3_clear(&a_hat); prof_v3_clear(&p0_nf);
+            nfe_clear(&one); nfe_clear(&cos_1); nfe_clear(&sin_1);
+            nf_clear_field(&work_nf);
+            return live_rc;
+        }
+    }
+
     /* Precompute Rodrigues skew matrix K and K^2 = a_hat*a_hat^T - I */
     BrepNfElem K[3][3], K2[3][3], R[3][3];
     for (int i = 0; i < 3; i++) {
@@ -999,6 +1019,18 @@ u64 brep_make_polar_array_nf(BrepCtx *ctx,
         nfe_clear(&one); nfe_clear(&cos_1); nfe_clear(&sin_1);
         nf_clear_field(&work_nf);
         return BREP_ERR_DEGENERATE;
+    }
+
+    {
+        u64 live_rc = BREP_OK;
+        if (xform_try_live_polar_array(ctx, out, src, &work_nf, &p0_nf, &a_hat,
+                                       count, off_red, stp_red, q, &cos_1, &sin_1,
+                                       flags, &live_rc)) {
+            prof_v3_clear(&a_hat); prof_v3_clear(&p0_nf);
+            nfe_clear(&one); nfe_clear(&cos_1); nfe_clear(&sin_1);
+            nf_clear_field(&work_nf);
+            return live_rc;
+        }
     }
 
     BrepNfElem K[3][3], K2[3][3], R[3][3];

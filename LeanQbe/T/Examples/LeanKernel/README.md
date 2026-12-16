@@ -1,430 +1,197 @@
-# LeanKernel Port & Verified Kernel-Reduction Acceleration (`LeanQbe/T/Examples/LeanKernel`)
+# LeanKernel: Lean `4.38.0` Kernel Port & Verified Reduction Acceleration
 
-This directory contains two related components targeting Lean `4.37.0-nightly-2026-11-08`
-(LP64 Linux on x86-64 and AArch64):
+This directory (`LeanQbe/T/Examples/LeanKernel/`, `342` `.lean` files at `59efc5fc4`) contains a
+verified C0 / C++0 / `c0++1` port of the Lean `4.38.0-nightly-2026-12-07` (`6cb9bf8b09`) kernel
+targeting LP64 Linux (x86-64 and AArch64), together with a soundness-gated reduction-acceleration
+subsystem (`Accel/`), declarative CIC soundness specifications (`Spec/`), and dual-arch ELF64
+assembly certificates.
 
-1. **LeanKernel Port (`Spec/`, `Runtime/`, `Core/`, `Env/`, `TypeChecker/`):** a 2-layer
-   declarative CIC specification (`Spec/`) plus an Extended C0 / C++0 port of core Lean 4 kernel
-   data structures, `UpstreamEnv` (`ConstMap`) bridge, `LocalCtx` / `NameGen`, reduction routines,
-   and an optional native-acceleration hook for `type_checker::whnf_core`, matching upstream
-   `lean.h` object layouts and verified with `FrameCalc` separation-logic weakest preconditions
-   (`<= std3` axioms, `0` `sorry`).
-2. **Kernel Reduction Acceleration (`Accel/`):** a verified bytecode VM (`CoreVM`), verified
-   Mode-S SFI-wrapped JIT backends (`JitA64/`, `JitX64/`), verified Mode-V zero-SFI, zero-fuel
-   `Wp`-driven JIT backends (`JitWp/`, `JitWpA64/`, `JitWpX64/`), a read-only Lean kernel hook and
-   `<= std3` proof gate (`Accel/Hook/`), verified dual-arch ELF64 native realizations
-   (`lk_wp_hook.o` + `jit_wp_emit.o`), and a swapped-`leanchecker` test harness
-   (`test/lean_kernel/`) that accelerates ground `runSafeLqb0` and proof-gated `runSafeLqb0Wp`
-   reductions inside `type_checker::whnf_core` while preserving definitional soundness
-   (`Kernel_accel ⊆ Kernel_0`).
+## Fidelity Ledger & Reversible Deviations
 
----
+Upstream fidelity is tracked function-by-function against pinned Lean `4.38.0` (`6cb9bf8b09`) and
+checked mechanically by [`scripts/check_lk_upstream_fidelity.py`](../../../../scripts/check_lk_upstream_fidelity.py):
 
-## 1. Directory Layout (`211` `.lean` files)
+- **[`UPSTREAM_FIDELITY.md`](UPSTREAM_FIDELITY.md)** — complete bijection ledger covering all `37`
+  C0 / C++0 / `c0++1` implementation files (`1,053` compiled functions, `0` undocumented, `0`
+  stale), bounded divergence conventions (`[DIV-*]`), omitted upstream items, and audit closure
+  history.
+- **[`deviations/01_jit_hook.md`](deviations/01_jit_hook.md) +
+  [`deviations/01_jit_hook.patch`](deviations/01_jit_hook.patch)** (`[DIV-ACCEL]`) — Mode-V
+  zero-SFI reduction hook in `TypeChecker/` / `FullKernel` / `SingleFile`.
+- **[`deviations/02_std3_clean_caching.md`](deviations/02_std3_clean_caching.md) +
+  [`deviations/02_std3_clean_caching.patch`](deviations/02_std3_clean_caching.patch)**
+  (`[DIV-STD3-CACHE]`) — Phase 2 incremental `std3Clean` / `EnvPinned` / `.olean` `Std3CleanExt`
+  and `const`-proof fast-path caching (`Env/Std3CleanCacheC0.lean` + call-sites + `3` read-only
+  helpers in `Accel/Hook/ProofGate.lean`).
 
-### Declarative Specification & Kernel Port (`Spec/`, `Runtime/`, `Core/`, `Env/`, `TypeChecker/`)
-- **`Spec/` (`11` files):** 2-layer declarative CIC specification (`0` `sorry`, `<= std3`, `0`
-  `import Lean`):
-  - **Layer 1A** (`VName.lean`, `VLevel.lean`, `VExpr.lean`, `VDecl.lean`, `VEnv.lean`,
-    `Quot.lean`, `Inductive.lean`, `Typing.lean`): pure declarative CIC environment/typing/def-eq
-    judgments (`VEnv.WF`, `VEnv.WFStd3`, `VInductDecl.WF`, `QuotPrecond`, structural metatheory).
-  - **Layer 1B** (`TrExpr.lean`, `TrEnv.lean`) & **`Cert.lean`**: translation bridge relating
-    kernel `Core`/`Env` ASTs and all 7 `AddLkDecl` transitions (`AddAxiom`, `AddDefn`, `AddThm`,
-    `AddOpaque`, `AddMutual`, `AddQuot`, `AddInduct`) to `VEnv.WF`/`VEnv.WFStd3`, with concrete
-    non-vacuity witnesses (`Eq`, `Quot`, `Nat`, `Bool`, `Prod`, `PUnit`, `False`, `True`, `id`,
-    `TrExprS`/`TrProj`/`TrEnvStd3`).
-- **`Runtime/` (`24` files):** Lean `4.37.0` LP64 `lean_object` headers and 5-band sequential
-  reference counting (`LeanObj.lean`, `ObjectRef.lean`: persistent `m_rc == 0`, ST `> 0`, and
-  sticky/MT `< 0`, two-zone `H_heap ∪ H_persist`), GMP/multi-limb `Nat` bridge (`MpzBridge.lean`),
-  growable buffers (`Buffer.lean`), C++0 containers (`ContainersCpp.lean`), `RbMap`
-  (`RbMap.lean`), `HashMap` (`HashMap.lean`), specs (`Spec.lean`), proofs (`Proofs*.lean`), and
-  closed `174`-function WP certificate (`Cert.lean`).
-- **`Core/` (`22` files):** `Name.lean`, `Level.lean`, `Expr.lean` (matching Lean `4.37.0`
-  64-bit `Expr.Data` layout), `ExprEq.lean`, `ExprMap.lean`, `ForEach.lean`, `Abstract.lean`,
-  `Instantiate.lean`, `Replace.lean`, specs (`Spec.lean`), proofs (`Proofs*.lean`), and closed
-  `164`-function WP certificate (`Cert.lean`).
-- **`Env/` (`16` files):** `Decl.lean` (`ConstantInfo` variants `0..7`), `UpstreamEnv.lean`
-  (read-only `ConstMap` / `PersistentHashMap` / `ImportedTree` / `ConstTrie` traversal +
-  `lk_up_import_obj` DAG ingress copier sharing `m_rc == 0` persistent objects zero-copy),
-  `Environment.lean` (open-addressed linear-probing hash table `LkEnvEntry *entries` over
-  `C0MultiHeap` + `UpstreamEnv.lean` `ConstMap` fallback), `WhnfCore.lean` & `WhnfLit.lean`
-  (iterative, fuel-bounded βδιζ `whnf_core`, `unfold_definition`, `is_def_eq_core`, `Nat.*`
-  literal reductions, and `String` literal-to-ctor conversion), specs/proofs (`Spec.lean`,
-  `Proofs*.lean`, `CertSegs.lean`), and closed `235`-function WP certificate (`Cert.lean`).
-- **`TypeChecker/` (`8` files):** self-contained C++0 `type_checker::whnf_core`
-  native-acceleration hook (`AccelHook.lean`, `Spec.lean`, `Proofs.lean`, `ProofsAccelExt.lean`,
-  `MutationTest.lean`, `Cert.lean` — `138`-fn `lkTcHelpersMod` / `142`-fn `lkTcFullMod` with
-  `LkConstSafeStd3`) plus upstream-faithful `LocalCtx` & `NameGenerator` (`LocalCtx.lean`,
-  `LocalCtxProofs.lean`, `<= std3`, `0` ISA imports).
-
-### Kernel Acceleration (`Accel/`)
-- **Shared specification & front door (`Accel/*.lean`, `8` files; legacy `FromRB64*` lockstep
-  cross-translator retired, `-4,073` LOC):**
-  - `Lqb0.lean`: 64-bit word-aligned `LQB0` / `"LQBA"` (`0x4142514C`) wire format (`30` opcodes,
-    `6`-register ABI `(inPtr, inLen, outPtr, outLen, scrPtr, scrLen) -> rc`), `SizedBytes`
-    (`encodeBytesNat`), and `FlatMod0` decoder/encoder.
-  - `InterpSpec.lean`: pure-`Nat` / `List` reference interpreter (`stepMod0`, `runSteps`,
-    `runSafeMod0`, `runSafeLqb0`).
-  - `EvalFuelFree.lean`: constructive fuel search (`evalFuelFree`), definitional proof
-    irrelevance (`evalFuelFree_irrel`), and propositional bridge (`evalFuelFree_eq_of_runSafe`).
-  - `SfiWrap.lean`: unconditional inline software fault isolation (`sfiWrap`) inserting bounds
-    and recursion-depth checks so native execution cannot fault or exceed bounds.
-  - `Det.lean`: `Lqb0.Wp` weakest-precondition semantics and singleton determinism
-    (`soundOutcome_det`, `soundInterp_det`, `evalFuelFree_eq_soundOutcome`), decoupling the
-    reference interpreter from any verified VM or JIT backend (superseding `FromRB64*`).
-  - `WpTrigger.lean`: `CallSafeWithin`, 5-arg `Kernel_0`-reducible `runSafeLqb0Wp`, and 4-arg
-    fuel-free `evalWpLqb0`, with `rfl` proof irrelevance (`runSafeLqb0Wp_irrel`,
-    `evalWpLqb0_irrel`) and fuel-free `SoundInterp` agreement
-    (`runSafeLqb0Wp_eq_ok_of_soundInterp`, `evalWpLqb0_eq_soundInterp`,
-    `evalWpLqb0_det_between`).
-  - `Proofs.lean`, `Cert.lean`: `S0` soundness proofs and closed certificate.
-- **Verified VM (`Accel/CoreVM/`, `8` files):** closed C0 interpreter (`lqb0_validate_mod`,
-  `lqb0_exec`, `lqb0_load_le`) refined against `InterpSpec.runSafeLqb0` (`0` externs, `0`
-  syscalls, `0` stackalloc).
-- **Read-only kernel hook, `<= std3` proof gate, & dual-arch realizations (`Accel/Hook/`,
-  `40` files):**
-  - `Codec.lean`: `lk_accel_hook.h` matching `lean.h` LP64 layouts and read-only `lean_object*`
-    / `Mpz` / `Nat` / `String` / `SizedBytes` primitives (`0` refcount mutations, `m_rc == 0`
-    safe), plus `C0MultiHeap` marshalers used by `LK-3c` tests.
-  - `EnvPinned.lean`: read-only `Name` / `Level` / `Expr` equality (with `MData` transparency),
-    `ConstMap` (`PHashMap` + `ImportedTree` / `ConstTrie`) lookup, and `lk_ro_verify_env_pinned`.
-  - `Dispatch.lean`: `lk_ro_extract_nat_lit`, `lk_ro_recognize_trigger`, `lk_hook_prepare_ro`,
-    and `lk_hook_eval_ro` (`54`-function `lkHookDispatchMod`, wiring into `CoreVM.lqb0_exec`).
-  - `ProofGate.lean`, `ProofGateSpec.lean`, `ProofGateCoreProofs.lean`, `ProofGateProofs.lean`:
-    `lk_proof_gate.h` and `14` strictly read-only C0 functions implementing
-    `lk_ro_check_expr_std3` (`CollectAxioms`-parity declaration/axiom traversal, `Quot`
-    whitelist, `Expr.Data` child flag checks, structural `fvar`/`mvar` rejection).
-  - `DispatchWp.lean`, `DispatchWpProofs.lean`, `DispatchWpCert.lean`: `3` read-only `Wp`-trigger
-    functions (`lk_ro_fill_wp_base`, `lk_ro_recognize_wp_trigger`, `lk_hook_prepare_wp_ro`),
-    forming the closed `71`-function `lkWpHookMod` (`ModuleOk`, `ModuleNoStackAlloc`,
-    `LinkedCertScc` lifting, and `Mem 64` non-vacuity witnesses).
-  - `DispatchWpX64{Bounds,SegS0..S5,SegCert,Real}.lean` &
-    `DispatchWpA64{Bounds,SegS0..S5,SegCert,Real}.lean`: sharded host-free SysV x86-64 and
-    AAPCS64 AArch64 `qbe_realize` artifacts (`lkWpHookX64Real`, `lkWpHookA64Real`, both
-    `#assert_std3`-guarded) emitting the verified `lk_wp_hook.o` ELF64 object.
-  - `Spec.lean`, `SpecEnv.lean`, `Proofs*.lean`, `Cert.lean`: read-only separation-logic specs
-    (`Eq m_ro` preserved unchanged), `WP` proofs, tamper-rejection theorems over
-    `SpecEnv.roVerifyEnvPinnedPure`, concrete `Mem 64` non-vacuity witness
-    (`nv_lk_hook_eval_ro_sat`), and `#assert_std3` guards.
-- **Mode-S SFI-wrapped JIT backends (`Accel/JitCommon/`, `4` files; `Accel/SfiWrapC0/`, `4` files;
-  `Accel/JitA64/`, `16` files; `Accel/JitX64/`, `17` files):**
-  - `JitCommon/` provides the arch-parametric fuel-metered 6-register JIT ABI (`jitAbiFuel`,
-    structural `jitFuelDomTotal`, total 3-way `JitExecRel3`), `JitEmitMeta` contract
-    (`JitEmitMetaRelOf`), and `JitBackend` reflection (`emitC0_meta_returns_ok_reflect`).
-  - `SfiWrapC0/` provides the shared strictly-linear `O(total_words)` `15`-function C0 `LQBA`
-    validator and `sfiWrap` materializer (`sfi_materialize_mod`) reused by both Mode-S emitters.
-  - `JitA64/` contains the verified Mode-S `LQBA -> AArch64` lowering (`Lower.lean`,
-    `Proofs*.lean`, `Cert.lean`) and `30`-function C0 byte emitter (`jita64_emit`).
-  - `JitX64/` contains the verified Mode-S `LQBA -> x86-64` lowering (`Lower.lean`,
-    `Proofs*.lean`, `Cert.lean`), `31`-function C0 byte emitter (`jit_x64_emit_lqb0`), and its
-    closed SysV x86-64 `qbe_realize` certificate (`EmitC0X64SegCert.lean`, `EmitC0X64Real.lean`,
-    `EmitC0Cert.lean`).
-- **Mode-V zero-SFI, zero-fuel `Wp`-driven JIT backends (`Accel/JitWp/`, `2` files;
-  `Accel/JitWpA64/`, `16` files; `Accel/JitWpX64/`, `15` files):**
-  - `JitWp/` (`Spec.lean`, `Cert.lean`): arch-free `5`-register Mode-V ABI (`jitWpAbi`,
-    `jitWpDom_of_modCallSpec`), `JitWpBackend` interface with zero fuel cap on `JitWpBackend.Dom`,
-    `JitWpBackend.toSoundInterp`, `JitWpBackend.returns_eq_evalFuelFree`, and two-stage C0
-    composition (`JitWpBackend.emitC0_wp_returns_eq_evalFuelFree`).
-  - `JitWpA64/` (`16` files): direct `Lqb0.Wp -> AArch64` lowering (`Lower.lean`, `Proofs*.lean`,
-    `Cert.lean`) with zero `SfiWrapC0`, zero fuel checks, and zero-byte erasure of
-    `sfiCheckMem`/`sfiCheckDepth`, the strictly-linear `O(total_words)` `17`-function C0 emitter
-    (`EmitC0*.lean`, `3` reused `CoreVM` wire helpers + `14` backend functions, entry
-    `jitwpa64_emit`), closed AAPCS64 AArch64 `Arm64.Native.byteSem` realization
-    (`EmitC0A64SegCert.lean`, `EmitC0A64Real.lean`, `#assert_std3`-guarded
-    `jitWpA64EmitA64Real`), and two-stage theorem `emitC0A64_wp_compiled_returns_eq_evalFuelFree`.
-  - `JitWpX64/` (`15` files): direct `Lqb0.Wp -> x86-64` lowering (`Lower.lean`, `Proofs*.lean`,
-    `Cert.lean`), strictly-linear `O(total_words)` `17`-function C0 emitter (`EmitC0*.lean`,
-    `3` reused `CoreVM` wire helpers + `14` backend functions, entry `jitwpx64_emit`), closed
-    SysV x86-64 `Amd64.Native.byteSem` realization (`EmitC0X64SegCert.lean`, `EmitC0X64Real.lean`,
-    `#assert_std3`-guarded `jitWpX64EmitX64Real`), and two-stage theorem
-    `emitC0X64_wp_compiled_returns_eq_evalFuelFree`.
-
-### Tooling & Test Suites
-- **`test/lean_kernel/build_swapped_toolchain.sh`:** builds an isolated copy of the active Lean
-  sysroot whose `bin/leanchecker` is statically relinked with `ld.lld --wrap=` around
-  `lean::type_checker::whnf_core` (plus stats counters), emitting and linking the verified
-  LeanQbe ELF64 objects (`lk_wp_hook.o` from `lkWpHook{X64,A64}Real` for the `71`-fn
-  `lkWpHookUnit` + `jit_wp_emit.o` from `jitWp{X64,A64}Emit{X64,A64}Real` for the `17`-fn
-  `jitWp{X64,A64}EmitUnit`) and the build-time `585`-constant pinned-environment DAG.
-- **`test/lean_kernel/run_lk_test_matrix.py`:** runs Stage T0 (`10` hostile/corner checks),
-  Stage T1 (`9` CoreVM replay/shadow checks), and Stage T2 (`6` Mode-V hostile/shadow/benchmark
-  checks — `25/25` total), writing `test/lean_kernel/STAGE_T0_T1_REPORT.md`.
-- **`LeanQbeTest/T/Lk*.lean`:** Lean-side unit, dual-arch, ABI oracle, differential, and
-  `#assert_std3` suites (`LkSpecCicTest`, `Lk2a*`, `Lk2b*`, `Lk2c*`, `Lk3aLocalCtxTest`,
-  `Lk3aUpstreamEnvTest`, `LkS0AccelTest`, `LkS1HookTest`, `LkWpProofGateTest`, `LkSfiWrapC0Test`,
-  `LkM1CoreVm*`, `LkM2JitA64Test`, `LkM2JitX64Test`, `LkM2cJitA64EmitC0Arm64*`,
-  `LkM2dJitX64EmitC0X64Test`, `LkM2eJitWpA64Test`, `LkM2eJitWpX64Test`,
-  `LkM2fJitWpA64EmitC0Arm64*`, `LkM2fJitWpX64EmitC0X64Test`,
-  `LkTypeCheckerAccel{Common,X64,Arm64}Test`).
+Reverting the two-patch LIFO stack (`git apply -R ...02_std3_clean_caching.patch` followed by
+`git apply -R ...01_jit_hook.patch`) strips both deviations back to the pure upstream-faithful
+Lean `4.38.0` kernel port.
 
 ---
 
-## 2. Semantics, Determinism, & Mode-V Zero-SFI Execution (`Kernel_accel ⊆ Kernel_0`)
+## 1. Directory Layout (`342` `.lean` Files)
 
-The acceleration hook does not add new axioms or change Lean's typing rules. It accelerates
-definitional reduction (`whnf_core`) of two transparent `Kernel_0`-reducible triggers:
-
-```lean
--- Mode-S / CoreVM trigger (runtime fuel + SFI checks):
-runSafeLqb0   (prog inBuf scrLen fuel : Nat) : Res (Nat × Nat)
-
--- Mode-V proof-gated trigger (zero runtime SFI, zero runtime fuel checks):
-CallSafeWithin (prog inBuf scrLen fuel : Nat) : Prop :=
-  (runSafeLqb0 prog inBuf scrLen fuel).isOk = true
-
-runSafeLqb0Wp (prog inBuf scrLen fuel : Nat)
-    (_h : CallSafeWithin prog inBuf scrLen fuel) : Res (Nat × Nat) :=
-  runSafeLqb0 prog inBuf scrLen fuel
-```
-
-- **Why `runSafeLqb0` / `runSafeLqb0Wp` rather than `evalFuelFree` / `evalWpLqb0` are hooked in
-  `whnf_core`:** `evalFuelFree` passes a `Prop`-typed theorem (`fuelAcc : Acc fuelStepRel 0`) as
-  the major premise to `Acc.rec`. Although upstream Lean 4 `Kernel_0` *does* unfold `thmInfo` in
-  `is_delta` (`src/kernel/declaration.h:447`), `inductive.h:106` skips `whnf(major)` during
-  recursor reduction whenever `is_prop(infer_type(major))`, which blocks `Acc.rec` on `fuelAcc`
-  from reducing to `Acc.intro` (and under Lean's module system, imported `thmInfo` bodies may also
-  be pruned to axiom stubs). Consequently `evalFuelFree ... = res` does not reduce definitionally
-  by `rfl`. Both `runSafeLqb0` and `runSafeLqb0Wp` are transparent `def`s that reduce by `rfl` in
-  `Kernel_0`, preserving literal inclusion `Kernel_accel ⊆ Kernel_0`. Proofs needing a fuel-free
-  statement compose propositionally via `evalFuelFree_eq_of_runSafe` or
-  `runSafeLqb0Wp_eq_ok_evalWpLqb0`.
-- **Determinism bridge (`Accel/Det.lean` & `Accel/WpTrigger.lean`):** `runSafeLqb0` is linked to
-  weakest-precondition semantics (`Lqb0.Wp` / `CallSpec`). Any verified runner (`CoreVM`, Mode-S
-  `Jit{A64,X64}`, or Mode-V `JitWp{A64,X64}`) satisfying `CallSpec` agrees on the unique result
-  (`soundOutcome_det`, `runSafeLqb0Wp_eq_ok_of_soundInterp`), without a lockstep bisimulation
-  against Lean's kernel reducer.
-- **Mode-V zero-SFI, zero-fuel lowering (`Accel/JitWp{,A64,X64}/`):** given `ModCallSpec` (implied
-  by a verified `CallSafeWithin` / `CallSafe` proof), every executed load/store and call depth is
-  already guaranteed in-bounds and terminating. `JitWpA64` and `JitWpX64` therefore lower
-  `FlatMod0` directly by structural induction on `Lqb0.Wp` with no `SfiWrapC0` pass, no per-op
-  fuel decrement, and zero-byte erasure of `sfiCheckMem` / `sfiCheckDepth`, using the 5-register
-  ABI `(inPtr, inLen, arenaBase, arenaLen, frameBase) -> rc` (zeroing unwritten `out`/`scr` arena
-  bytes in the entry stub). Both C0 emitters (`jitwpa64_emit`, `jitwpx64_emit`) run in two
-  strictly linear `O(total_words)` passes and carry closed two-stage native-to-native theorems
-  `emitC0A64_wp_compiled_returns_eq_evalFuelFree` and
-  `emitC0X64_wp_compiled_returns_eq_evalFuelFree`.
-- **Measured Mode-V vs Mode-S code size & dynamic `stepB` counts (host-free ISA semantics):**
-
-| Target & Fixture | Mode-V Size | Mode-S Size | Mode-V `stepB` | Mode-S `stepB` |
-| --- | ---: | ---: | ---: | ---: |
-| AArch64 `progCopyXor` (`LkM2eJitWpA64Test`) | 520 B | 1108 B | 509 | 781 |
-| AArch64 `progAll30Ops` (`LkM2eJitWpA64Test`) | 908 B | 2076 B | 592 | 776 |
-| x86-64 `progCopyXor` (`LkM2eJitWpX64Test`) | 503 B | 1313 B | 547 | 1067 |
-| x86-64 `progAll30Ops` (`LkM2eJitWpX64Test`) | 1055 B | 2738 B | 677 | 1029 |
-
-  Both suites also check `progReadZeroTail` under `dirtyFill = 0xAA` (AArch64: `240 B`, `209`
-  steps; x86-64: `224 B`, `240` steps; `24` unwritten `out`/`scr` bytes zeroed) alongside full
-  Arm XML / Intel XED decoder cleanliness and callee-saved register canary preservation.
-- **Fail-closed fallback:** whenever a term does not match, is non-ground, fails `EnvPinned`,
-  fails the `<= std3` proof gate or empty-`lctx` typecheck, fails module validation, or overflows
-  buffers, the hook returns control to vanilla `whnf_core`.
+- **`Spec/` (`42` files):** 2-layer declarative CIC specification (`0` `sorry`, `<= std3`, `0`
+  `import Lean`, `0` ISA imports): Layer 1A typing/def-eq/quotient/inductive judgments
+  (`VEnv.WF`, `VEnv.WFStd3`), Layer 1B kernel-AST translation (`TrExpr`, `TrEnv`), bounded
+  (`Sort 0..8`, `0` extra hypotheses beyond `std3`) and unbounded (`OmegaInaccessible`)
+  consistency & `CallSafe` adequacy (`Consistency.lean`, `CallSafeAdequacy.lean`), faithful LQB0
+  reduction models, and Phase 1 incremental / `.olean` `std3Clean` caching theory
+  (`Std3CleanCache.lean`).
+- **`Runtime/` (`24` files):** LP64 `lean_object` layouts and sequential 5-band reference counting
+  (`m_rc == 0` persistent `.olean` objects, ST `> 0`, sticky/MT `< 0`, two-zone
+  `H_heap ∪ H_persist`), multi-limb `Nat` arithmetic (`MpzBridge.lean`), growable `C0MultiHeap`
+  containers (`Buffer`, `HashMap`, `RbMap`, `ObjectRef`, `ContainersCpp`), and FrameCalc WPs.
+- **`Core/` (`53` files):** `Name` (with `_hyg` macro-scope hygiene and full multi-limb
+  `lk_nat_hash`), `Level` (with Lean `4.38.0` `Level.Canonical` normalization/subsumption),
+  `Expr` (64-bit `Expr.Data`), `ExprEq`, `Abstract`, `Instantiate`, `Replace`, `ForEach`,
+  `ExprMap`, specs, and FrameCalc WPs.
+- **`Env/` (`43` files):** `Decl` (`ConstantInfo` `0..7`), `UpstreamEnv` (read-only
+  `PersistentHashMap` / `ImportedTree` / `ConstTrie` traversal + zero-copy `m_rc == 0` DAG
+  ingress), `Environment` (open-addressed `LkEnv` + cache-distrusting O(DAG) structural ingress
+  validators `lk_{expr,level}_check_structural`), `Quot`, `AddDecl`, `Inductive`,
+  `InductiveNested`, `WhnfLit`, standalone `LK-2c` `WhnfCore`, reversible `Std3CleanCacheC0` +
+  `Std3CleanCacheWp`, and the `609`-fn declaration/inductive CIC soundness bridge
+  (`AddDeclFullCert.lean`, `DeclCicBridge.lean`, `InductiveCicBridge.lean`).
+- **`TypeChecker/` (`34` files):** `LocalCtx` / `NameGenerator`, `State`, `Recursor`, `Whnf`,
+  `Infer`, `DefEq`, `Engine`, reversible Mode-V hook `AccelHook`, formal gate-omission refutations
+  (`MutationTest.lean`), and the `438`-fn cyclic `TypeChecker` + live-accel CIC soundness proof
+  (`EngineWpFull{Rec,Cic,Sound,Witness}.lean`, `LiveAccel{Wp,Witness}.lean`).
+- **Top-level assembly (`FullKernel.lean`, `FullKernelElf.lean`, `SingleFile/`, `12` files):**
+  - `FullKernel{,Elf}.lean`: strictly stratified 5-stage ELF64 DAG (`lk_rt_core_env.o`,
+    `lk_tc_engine.o`, `lk_add_decl_ind.o`) and C ABI (`lk_full_kernel_abi.h`) linking against
+    upstream `.olean` `UpstreamEnv` graphs.
+  - `SingleFile/{Decode,Kernel,Wp,Wp2,WpDecode,ByteSemBridge,ConcreteWitnesses*,MutationTest}.lean`:
+    zero-`UpstreamEnv` (`0` `lk_up_*`) position-independent single-file kernel checking flat `LKSF`
+    declaration streams (and optional separate caller-owned `LKMV` Mode-V pins) inside a single
+    caller-supplied memory slab.
+- **`Accel/` (`134` files):** verified bytecode VM (`CoreVM/`), read-only `<= std3` proof gate &
+  `EnvPinned` verifier (`Hook/`), Mode-S SFI-wrapped JIT backends (`SfiWrapC0/`, `JitA64/`,
+  `JitX64/`), Mode-V zero-SFI, zero-fuel `Wp`-driven JIT backends (`JitWp/`, `JitWpA64/`,
+  `JitWpX64/`), and PHOAS 3-`ByteArray` `evalQbe3Wp` kernel-reduction soundness & witnesses
+  (`Qbe3WpKernelSound.lean`, `Qbe3WpKernelWitness*.lean`).
 
 ---
 
-## 3. Trigger Recognition, Read-Only `<= std3` Proof Gate, & `EnvPinned`
+## 2. What Is Proved on `main` (`59efc5fc4`, `<= std3`, `0` `sorry`)
 
-### Mode-S Trigger (`lk_ro_recognize_trigger`, `Accel/Hook/Dispatch.lean`)
-A strictly read-only, `0`-stackalloc C0 function that inspects an `Expr` pointer without modifying
-`m_rc` or heap memory (safe for persistent `m_rc == 0`, ST, and MT objects):
+All theorems below are checked with `#assert_std3` (`propext`, `Classical.choice`, `Quot.sound`
+only; `0` `sorry`, `0` custom axioms):
 
-1. Zero-initializes `*out` (`kind = LK_TRIG_NONE`) and checks `expr_o` has `m_tag == LK_H_EXPR_APP`.
-2. Checks `lk_ro_expr_is_ground(expr_o)` via the 64-bit `Expr.Data` mask
-   `(data & 0xFFFFFF0000000000ULL) == 0ULL` (bits `40..63`: `hasFVar`, `hasExprMVar`,
-   `hasLevelMVar`, `hasLevelParam`, `looseBVarRange`; proved equivalent in
-   `Proofs.exprDataIsGround_iff`).
-3. Peels the 4-argument `Expr.app` spine onto `Expr.const rsl_name []`, extracts four `Nat`
-   literals via `lk_ro_extract_nat_lit`, decodes `scr_len <= LK_LQB0_MAX_ARENA_LEN` (`256 MiB`)
-   and `fuel`, and leaves `prog_nat` / `inbuf_nat` as arbitrary-size `Nat` pointers.
-
-### Mode-V Proof-Gated Prepare (`lk_ro_check_expr_std3` & `lk_hook_prepare_wp_ro`)
-`lkWpHookMod` (`71` functions = `54` `lkHookDispatchMod` + `14` `ProofGate` + `3` `DispatchWp`)
-extends the read-only hook for 5-arg `runSafeLqb0Wp` (`LK_TRIG_RUN_SAFE_LQB0_WP = 2`) and 4-arg
-`evalWpLqb0` (`LK_TRIG_EVAL_WP_LQB0 = 3`) while preserving `Eq m_ro` unchanged:
-
-- **`lk_ro_recognize_wp_trigger` (`DispatchWp.lean`):** checks groundness of the full trigger and
-  proof term `h`, decodes `prog_nat`, `inbuf_nat`, `scr_len <= 256 MiB` (plus `fuel` for
-  `runSafeLqb0Wp`), and records `out->proof_expr = h`.
-- **`lk_ro_check_expr_std3` (`ProofGate.lean`):** bounded iterative expression scanner + BFS
-  worklist over `sc->vis_buf` checking that `proof_o` and its entire `CollectAxioms`-complete
-  transitive closure in `env` are closed and `<= std3`:
-  - **Groundness & child-flag defense-in-depth:** checks `Expr.Data` groundness on `proof_o`,
-    rejects `Expr.Data` bits `40..43` (`hasFVar | hasExprMVar | hasLevelMVar | hasLevelParam`) on
-    every popped node of `proof_o` and monomorphic decls (bits `40..42` on universe-polymorphic
-    env decls, preserving valid `looseBVarRange > 0` under binders), and structurally rejects any
-    `Expr.fvar` or `Expr.mvar` node even if `Expr.Data` cache bits were forged.
-  - **`CollectAxioms` parity:** traverses not only `ConstantVal.type`, `defnInfo.value`,
-    `thmInfo.value`, and `recInfo.rules[].rhs`, but also `Expr.proj.typeName`,
-    `InductiveVal.{all, ctors}`, `ConstructorVal.induct`, and `RecursorVal.{all, rules[].ctor}`.
-  - **Declaration & `Quot` safety (`lk_ro_cinfo_is_safe_decl`):** fails closed on missing entries
-    or unforced `Thunk`s, rejects `opaqueInfo`, `unsafeDef`/`partialDef`, unsafe
-    `induct`/`ctor`/`rec`, and any `axiomInfo` outside `{propext, Quot.sound, Classical.choice}`;
-    whitelists `quotInfo` strictly to `{Quot, Quot.mk, Quot.lift, Quot.ind}` with matching
-    `QuotVal.kind` (`0..3`) and lookup-key anti-spoofing.
-- **`lk_hook_prepare_wp_ro`:** composes `lk_ro_recognize_wp_trigger`, `lk_ro_check_expr_std3`,
-  and `lk_ro_verify_env_pinned`. Verified with arch-parametric `LinkedCertScc` lifting and
-  concrete persistent (`m_rc == 0`) `Mem 64` non-vacuity witnesses (`nv_roThmValAt_sat`,
-  `nv_lk_hook_prepare_wp_ro_sat`).
-
-### Environment Pinning (`EnvPinned`)
-At build time, `build_swapped_toolchain.sh` walks the closed transitive dependency graph and
-emits the exact expected `ConstantInfo` DAG into `lk_trusted_pins.c`, rejecting unsafe/non-safe
-declarations, unexpected `quotInfo`, and any axiom outside `{propext, Quot.sound,
-Classical.choice}`:
-- **Base `runSafeLqb0` closure (`579` pinned constants):** seeded with `runSafeLqb0`, `Nat`,
-  `Prod`, `Res`, and `{propext, Quot.sound, Classical.choice}`.
-- **Full Mode-V `runSafeLqb0Wp` closure (`585` pinned constants):** extends the `579`-constant
-  base closure with `runSafeLqb0Wp`, `CallSafeWithin`, and their transitive dependencies.
-- At runtime, `lk_ro_verify_env_pinned` checks every pin in `env` (`map₂` local `PHashMap` first,
-  then `map₁.tree` `ImportedTree`, failing closed on missing entries or unforced `Thunk`s).
-- For `runSafeLqb0` (Mode-S), the hook does not check the user module's axioms because it only
-  evaluates a closed definitional reduction. For `runSafeLqb0Wp` (Mode-V zero-SFI), both the
-  read-only `lk_ro_check_expr_std3` proof gate AND empty-`lctx` kernel typechecking of `h` are
-  mandatory before running zero-SFI native code.
+1. **Dual-arch verified ELF64 object emission (`0` `PrintC`, `0` host `cc` on verified kernel
+   code):**
+   - **FullKernel** (`lk_rt_core_env.o`, `lk_tc_engine.o`, `lk_add_decl_ind.o`):
+     `817 T` / `0 U` on x86-64 (`LeanQbeTest.T.Lk3cFullKernelX64Test`) and `818 T` / `0 U` on
+     AArch64 (`LeanQbeTest.T.Lk3cFullKernelArm64Test`), with certified `Obj{1,2,3}_elf_sound`
+     theorems.
+   - **SingleFile** (`lk_sf_rt_core_env.o`, `lk_sf_tc_engine.o`, `lk_sf_add_decl_ind.o`):
+     `899 T` / `0 U` on x86-64 (`LeanQbeTest.T.Lk4fSingleFileX64Test`, live x86-64 silicon smoke
+     passing with zero `libleanshared.so` / zero `.olean`) and `900 T` / `0 U` on AArch64
+     (`LeanQbeTest.T.Lk4fSingleFileArm64Test`).
+2. **Cyclic `TypeChecker` (`438` fns) & declaration-layer (`609` fns) CIC bridges:**
+   - `TypeChecker/EngineWpFullRec.lean` & `EngineWpFullSound.lean`: `102`-fn cyclic `ModuleRecOk`
+     composed with `336`-fn live `LiveAccelWp` (`438` total certified functions) proved sound
+     against CIC typing/def-eq with concrete non-vacuity witnesses (`EngineWpFullWitness.lean`).
+   - `Env/AddDeclFullCert.lean` & `Env/DeclCicBridge.lean`: unified `609`-fn acyclic
+     `AddDecl` + `Inductive` + `InductiveNested` module proved sound against `VEnv.WF` /
+     `VEnv.WFStd3` (`Lk4fDeclIndCicTest.lean`).
+3. **Real dual-arch SingleFile `byteSemRoRel` stack stratification & concrete witnesses:**
+   - `Lk4fSingleFile{X64,Arm64}Emit.lean` prove real `Amd64.Native.byteSemRoRel` /
+     `Arm64.Native.byteSemRoRel` realization with 2-pass stack stratification (`L1 ≤ 1,280 B`,
+     `L3b ≤ 32,768 B`) and NX `RoCodeImage` checks.
+   - `SingleFile/ConcreteWitnesses.lean` provides pure-Lean concrete non-vacuity witnesses for
+     both Plain mode (`sfWitness1Bytes`, `7` declarations including `False : Prop`) and 8-pin
+     Mode-V (`sfWitness2FileBytes` separated from caller-owned trusted `sfWitness2MvBytes`,
+     coupled to faithful `LQB0` execution and `JitWpBackend` agreement).
+4. **Phase 1 + Phase 2 `std3Clean` / `EnvPinned` / `.olean` hint caching:**
+   - `Spec/Std3CleanCache.lean` (invariant `Std3CleanInv`, incremental `add_decl` / mutual
+     inductive / `Quot` preservation, monotonic `EnvPinned`, `const`-proof fast-path soundness,
+     Mode 3A DAG induction, and Mode 3B zero-trust linear hint verification).
+   - `Env/Std3CleanCache{C0,Wp}.lean`, `Accel/Hook/ProofGateCacheProofs.lean`, and
+     `SingleFile/Wp{,2,Decode}.lean`: verified C0 realizations preserving zero-overhead struct
+     layouts (`sizeof(LkEnv) == 64 B`, `sizeof(LkEnvEntry) == 32 B`), FNV-1a content-hashed
+     `EnvPinned` cache keys, and fail-closed invalidation on `check == 0`, overwrites, or
+     `attach_upstream`/`detach_upstream`.
+5. **PHOAS 3-`ByteArray` `evalQbe3Wp` kernel-reduction soundness & float-determinism bridge:**
+   - `Accel/Qbe3WpKernelSound.lean` & `Qbe3WpKernelWitness*.lean`: bounded (`Sort 0..8`, `0` extra
+     hyps beyond `std3`) and unbounded (`OmegaInaccessible`) kernel-reduction soundness,
+     definitional conservativity, and `False`-unprovability preservation, plus `6` explicit
+     negative mutation counterexamples (`M1–M6`: dropping closed `lctx`, `<= std3`, `EnvPinned`,
+     singleton determinism on `f64NanStoreMod`, `hooks = NULL`, or the `0` `@[extern]` gate).
+   - `LeanQbe/T/Native/Qbe3WpFloatDet.lean`: exact per-operand `opCodeDetAt` bridge covering all
+     `76` `OpCode`s (lifting `Qbe3WpSingleton` to IEEE-754 floating-point modules without global
+     `opsDet = true`), with concrete positive (`f64_add`) and negative (`f64_nan`) sharpness
+     witnesses.
+   - `LeanQbe/T/Native/QbePhoasJitBridge*.lean` & `LeanQbe/T/Amd64/Native/QbePhoasJitBridge.lean`:
+     hardened PHOAS LeanQbe-JIT compiler/assembler bridge and `evalQbe3Wp` Mode-V hook
+     (`ae3984800` + `f9999cc9a`, audited `0 P0 / 0 P1`, with live regression suite
+     `test/lean_kernel/test_phoas_jit_bridge.sh`).
+   - `TypeChecker/MutationTest.lean`: formal refutations of dropping any of the 3 Mode-V gates
+     (closed empty `lctx`, `<= std3` axiom check, or `EnvPinned`).
 
 ---
 
-## 4. C++0 `TypeChecker/` Integration & Formal Mutation Refutations
+## 3. Empirical Parity & Benchmark Coverage
 
-### Upstreamable C++0 Hook (`LeanKernel/TypeChecker/`)
-To keep `Runtime/`, `Core/`, and `Env/` free of `Accel/` dependencies and OS syscalls,
-`TypeChecker/AccelHook.lean` defines a self-contained C++0 integration layer (`lk_tc_accel.hpp`,
-`0` edits to `Runtime/`/`Core/`/`Env/`, `0` ISA imports, `realFnPtr := true`):
+All live tests link the verified LeanQbe ELF64 `.o`s against upstream Lean
+`4.38.0-nightly-2026-12-07` (`6cb9bf8b09`):
 
-- **`lean::AccelHooks` (`48 B` POD):** holds optional real 8-byte function pointers
-  `AccelReduceCb` / `FallbackWhnfCb`, `cb_ctx`, `in_accel_hook`, `wp_mode_enabled`, and stats
-  counters (`hits`, `misses`, `rejected`). When `hooks == nullptr` or `accel_cb == nullptr`,
-  `lk_cpp0_try_reduce_accel` is an O(1) pass-through.
-- **`lean::ScopedAccelGuard` (`16 B`, `.sroa`):** lexical C++0 RAII guard setting
-  `hooks->in_accel_hook = 1u` on entry and restoring the prior value on every exit path.
-- **`lean::scoped_obj_ref` ownership & builders:** `lk_cpp0_try_reduce_accel` checks O(1) guards
-  (null, disabled, re-entrant, non-`Expr.app`, non-ground), invokes `hooks->accel_cb` via real
-  8-byte `callInd`, and defensively verifies `lk_expr_is_ground(r) != 0u` (calling `lk_dec` with
-  zero leak on rejection). `lk_cpp0_whnf_cache_put_ground`, `lk_cpp0_whnf_core_accel`,
-  `lk_cpp0_mk_nat_lit_expr`, and `lk_cpp0_mk_res_ok_pair_expr` preserve `WhnfCacheInv` and clean
-  up deterministically on OOM.
-- **High-fidelity proofs & dual-arch realizations (`Spec.lean`, `Proofs.lean`, `Cert.lean`):**
-  - Closed `138`-function `lkTcHelpersMod` (`ModuleOk`) and `142`-function `lkTcFullMod`
-    (`wpRoInd` over arbitrary open-world callback environments `Ψ`).
-  - Proven directly against `Env/Spec.lean` (`LkWhnfRel`, `LkDefEqRel`, `WhnfCacheInv`,
-    `LkTwoZoneInv`), universally quantified over **arbitrary local contexts `lctx`** (including
-    contradictory `lctx = [(x, False)]`), with concrete `Mem 64` non-vacuity witnesses
-    (`nv_lk_tc_accel_end_to_end`, `nv_lk_cpp0_whnf_core_accel_sound_nonvacuous`) and
-    arch-parametric `JitWpBackend` composition (`lk_cpp0_whnf_core_accel_with_jitWpBackend`).
-  - Dual-arch real 8-byte fnptr `byteSemRoRel` realizations over a 22-function, 7-scenario driver
-    in `LkTypeCheckerAccelCommon.lean`, `LkTypeCheckerAccelX64Test.lean` (wired to
-    `JitWpX64.jitWpX64Backend`), and `LkTypeCheckerAccelArm64Test.lean` (wired to
-    `JitWpA64.jitWpA64Backend`).
-
-### Formal Mutation Refutations (`TypeChecker/MutationTest.lean`)
-`MutationTest.lean` proves that the top-level kernel specification `LkWhnfAccelTopSpec` is strong
-enough to formally refute any weakened kernel that drops any one of the three Mode-V gates (using
-the concrete OOB-trapping program `progOobLoad` where `¬ CallSafe`):
-
-1. **Drop Gate 1 (closedness / empty-`lctx` typing) — `mutation_axioms_only_refuted` &
-   `mutation_axioms_only_refuted_concrete`:** keeping `axioms ⊆ std3` and `EnvPinned`, under
-   contradictory `lctx = [(x, False)]`, `h = False.elim (fvar x)` uses `0` axioms yet types
-   `CallSafeWithin progOobLoad ...`, refuting `LkWhnfAccelTopSpec`.
-2. **Drop Gate 2 (`<= std3` axiom gate) — `mutation_closed_no_std3_refuted` &
-   `mutation_closed_no_std3_refuted_concrete`:** keeping empty `lctx = []` and `EnvPinned`,
-   admitting `sorryAx` lets a closed `h` type `CallSafeWithin progOobLoad ...`, refuting
-   `LkWhnfAccelTopSpec`.
-3. **Drop Gate 3 (`EnvPinned`) — `mutation_no_env_pin_refuted`:** keeping empty `lctx = []` and
-   `0` axioms, a shadowed `LkEnv` defining `CallSafeWithin := fun _ _ _ _ => True` lets closed
-   `h = True.intro` type `CallSafeWithin progOobLoad ...`, refuting `LkWhnfAccelTopSpec`.
+| Campaign | Scope | Result |
+|---|---|---|
+| **Lean `4.38.0` Differential Fuzzer — Seed `0x4380F022`** ([`DIFF_FUZZ_438_REPORT.md`](../../../../test/lean_kernel/DIFF_FUZZ_438_REPORT.md)) | `6,290` cases across Levels, TypeChecker, Inductive, Exceptions `0..16` & Mutations (`1,232/1,232` `ConstantInfo`s) + `16` `Init.*`/`Std.*` modules (`8,200` decls) | **`14,490 / 14,490` PASS**, `0` mismatches, `0` leaks, `up_tc == 0` (`6,290/6,290` re-verified post-WT43 on `89af78c8f`) |
+| **Lean `4.38.0` Differential Fuzzer — 4-Seed Sweep** | `0x4380F022`, `0x1337BEEF`, `0xCAFEBABE`, `0xDEADBEEF` (`4,967/4,967` `ConstantInfo` exact matches) | **`25,160 / 25,160` PASS**, `0` mismatches, `0` leaks |
+| **Full Live Mathlib4 + 8 Deps Build from Scratch** | Swapped `bin/lean` linking verified ELF64 `.o`s with upstream `type_checker` trapped (`up_tc == 0`) | **`9,208 / 9,208` (`100.00%`)**, `693,982` live decls (`704,190` `ConstantInfo`s), `0` leaks, `up_tc == 0` |
+| **Mathlib4 Sharded `full-shadow` Replay** | `4,272` live-built Mathlib4 modules (Campaigns B-2 + B-3, `967.7M` upstream `type_checker` calls) + `1,581` cached B-1 modules | **`288,600 / 288,600`** (B-2+B-3) + **`98,979 / 98,979`** (B-1) exact matches, `0` mismatches, `0` leaks |
+| **Phase 2 `std3Clean` / `EnvPinned` / `.olean` `Std3CleanExt` (`T3-10a..i`)** (`test/lean_kernel/run_std3_clean_cache_test.sh`) | Incremental `add_decl`, mutual inductive, Mode 3A DAG, Mode 3B zero-trust hint verifier, `T3-10a..i` attacks (`sorryAx`, spoofed `propext`, pruned body, cycles, `check == 0`, key/name spoof, tagged scalar) | **ALL `T3-10a..i` PASS**, `0` leaks; **`~256–345 ns`** cached `const`-proof fast path (**`14.6×–18.9×`** speedup), **`2.2–2.9 ns`** `EnvPinned` hit |
+| **Swapped-`leanchecker` Stage T0 + T1 + T2 Matrix** ([`STAGE_T0_T1_REPORT.md`](../../../../test/lean_kernel/STAGE_T0_T1_REPORT.md)) | `10` hostile/corner (`T0`), `9` CoreVM replay (`T1`), `6` Mode-V zero-SFI hostile/shadow/bench (`T2`) | **`25 / 25` PASS**; Mode-V `10m` (`60M` ops) in `19.05 ms` (`35.1×` faster than CoreVM) |
 
 ---
 
-## 5. Stage T2 Swapped-`leanchecker` Mode-V Integration & Benchmarks (`test/lean_kernel/`)
+## 4. Explicit TCB Boundaries & Open Items
 
-Outside the kernel, `build_swapped_toolchain.sh` links `lk_kernel_shim.cpp` around
-`lean::type_checker::whnf_core` via `ld.lld --wrap=` (using a non-trivial 8-byte `LkExprRet`
-return wrapper matching both x86-64 SysV and AArch64 AAPCS64 `sret` conventions):
+### Outside the Lean Proof (Trusted Host Glue)
+- Verified ELF64 objects (`lk_rt_core_env.o`, `lk_tc_engine.o`, `lk_add_decl_ind.o`,
+  `lk_sf_*.o`, `lk_wp_hook.o`, `jit_wp_emit.o`) are emitted directly from LeanQbe-certified
+  `Cert.code` streams without `PrintC` or a host C compiler.
+- Host-side C++17 integration shims (`test/lean_kernel/lk_full_kernel_shim.cpp`,
+  `lk_phoas_jit_bridge.cpp`, and `lk_kernel_shim.cpp` generated by `build_swapped_toolchain.sh`),
+  the build-time pin table generator (`lk_trusted_pins.c`, generated by
+  `build_swapped_toolchain.sh`), the ~30-line `W^X` `mmap`/`mprotect` trampoline, and the `.olean`
+  `Std3CleanExt` C++ driver (`test/lean_kernel/lk_std3_clean_hints.hpp`) remain outside the Lean
+  proof. Mode 3B hint verification delegates all soundness checks strictly to verified ELF64
+  `lk_verify_module_clean_hints`.
+- Non-semantic upstream features intentionally omitted from the port (tracing, `diagnostics`,
+  `sharecommon`, multi-threaded atomic RC, `lean_int_*`, formatted `Kernel.Exception` strings) are
+  itemized in [`UPSTREAM_FIDELITY.md`](UPSTREAM_FIDELITY.md) Section 4.
 
-1. **Fast O(1) pre-filter + groundness check** (`lk_ro_expr_is_ground`) under `LkInHookGuard`.
-2. **Per-`ConstMap` verified LRU cache** (mutex-protected, retaining a `ConstMap` reference to
-   prevent pointer-reuse ABA): forces lazy `ImportedTree` thunks via `lean_thunk_get`, verifies
-   `lean_environment_find` `LookupCache` parity, and runs verified `lk_ro_verify_env_pinned` on
-   all `585` pinned constants (incl. `{propext, Quot.sound, Classical.choice, runSafeLqb0Wp,
-   CallSafeWithin}`).
-3. **Stage T1 (`runSafeLqb0`, 4 args):** normalizes arguments, runs `lk_hook_eval_ro` ->
-   `CoreVM.lqb0_exec`, and builds `Res.ok (Prod.mk rc out)` via GMP `__gmpz_import`.
-4. **Stage T2 (`runSafeLqb0Wp`, 5 args):**
-   - Runs strictly read-only `lk_hook_prepare_wp_ro` (trigger recognition + `lk_ro_check_expr_std3`
-     + `EnvPinned`).
-   - Instantiates a **fresh empty-`lctx` `lean::type_checker`** to verify
-     `h : CallSafeWithin prog inBuf scrLen fuel` (catching kernel exceptions fail-closed).
-   - Invokes verified `jitwpx64_emit` (x86-64) or `jitwpa64_emit` (AArch64), maps emitted bytes
-     through a ~30-line strict `W^X` trampoline (`mmap(PROT_READ|PROT_WRITE)` -> `memcpy` ->
-     `mprotect(PROT_READ|PROT_EXEC)` [+ `__builtin___clear_cache` on AArch64], cached by program
-     bytes), runs the 5-arg native entrypoint, and builds `Res.ok (Prod.mk rc out)`.
-
-### Live Stage T0 + T1 + T2 Matrix (`25/25` PASS; see `test/lean_kernel/STAGE_T0_T1_REPORT.md`)
-- **Stage T0 (`10/10`):** hostile rejection & corner checks (`sorryAx`, open `FVar False`, forged
-  bad `.olean`, fuel-0 out-of-fuel, unconfounded tampered `runSafeLqb0`, forged legacy magic,
-  forged wrong RHS with `hook_hits = 1`, malformed `LkMpz`/bad hints, `Nat.zero`/bignat/multi-limb
-  parity, and 70 KiB `work_buf` growth).
-- **Stage T1 (`9/9`):** `CoreVM` replay and structural `lk_ro_expr_eq` + `is_def_eq` shadow parity
-  (`Init.Prelude`, `Init.Data.Nat.Basic`, `Std.Data.HashMap.Basic`, `Lean.Data.Name`,
-  `Accel.Lqb0`, `Hook.Cert`, `LkS1HookTest`).
-- **Stage T2 (`6/6`):** Mode-V hostile rejection (`sorryAx`, custom `badAx`, shadowed `propext`
-  pin check `base=579 wp=585`, ill-typed `h`, contradictory `h_false : False` OOB without crash,
-  forged wrong RHS with genuine proof), positive `progCopyXor` + loop shadow parity + JIT cache
-  hit + `#assert_std3`, and the 3-tier compute benchmark (`benchLoopMod` with closed `<= std3`
-  `CallSafeWithin` proof):
-
-| Workload | Ops | Upstream | T1 `CoreVM` (wall / `eval_ro`) | T2 Mode-V (wall / JIT) | vs CoreVM |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `1k` (1,000) | 6,008 | 13.304 s | 2.469 s / 5.930 ms | 2.540 s / 0.003 ms | 1976.7× |
-| `50k` (50,000) | 300,008 | >15 s timeout | 2.582 s / 9.836 ms | 2.663 s / 0.133 ms | 74.0× |
-| `10m` (10M) | 60,000,008 | infeasible | 3.686 s / 1070.700 ms | 2.806 s / 17.236 ms | 62.1× |
-
-Wall-clock times include full `leanchecker` `.olean` loading (~2.5–3.0 s) running against the
-verified LeanQbe-emitted ELF64 objects (`lk_wp_hook.o` + `jit_wp_emit.o`); `eval_ro` includes a
-fixed `EnvPinned` scan per call, so steady-state compute speedup is best represented by `10m`
-(`60M` ops in `17.24 ms`, `62.1×` faster than `CoreVM`).
+### Remaining Work in Progress
+- **Final SingleFile concrete-witness headline glue (`WT44`):** connecting
+  `SingleFile/ConcreteWitnesses.lean`'s Plain and 8-pin Mode-V witnesses directly to the real
+  dual-arch `Amd64`/`Arm64` `RoCodeImage` realizations in a single top-level theorem.
+- **Full `tier1/` self-hosting integration:** wiring the verified single-file / full-kernel
+  reduction pipeline across the broader `tier1/` proof suites.
 
 ---
 
-## 6. Explicit TCB Boundaries & Open Gaps
-
-- **Verified native objects vs trusted host glue:**
-  - `build_swapped_toolchain.sh` now emits and links the verified LeanQbe ELF64 objects
-    `lk_wp_hook.o` (`lkWpHook{X64,A64}Real`, `71` functions) and `jit_wp_emit.o`
-    (`jitWp{X64,A64}Emit{X64,A64}Real`, `17` functions) directly — removing `PrintC` and the
-    host C compiler from the verified hook & JIT emitter compilation path.
-  - The C++ host shim (`lk_kernel_shim.cpp`), the build-time pin generator (`lk_trusted_pins.c`),
-    and the ~30-line `W^X` `mmap`/`mprotect` trampoline in `build_swapped_toolchain.sh` remain
-    outside the Lean proof.
-- **Upcoming full kernel port items (`LK-3a..3c`):**
-  - `Inductive` and `Quotient` declaration checkers (`LK-3b`),
-  - full `TypeChecker` C0 loop WPs (`infer_type`, `is_def_eq`, full `whnf`, `LK-3a`),
-  - and full `libleancpp.a` object swap-in (`LK-3c`).
-
----
-
-## 7. Build & Test Commands
+## 5. Verification Commands
 
 ```bash
-# Build Mode-V, ProofGate, and C++0 TypeChecker certificates
-scripts/build_bounded.sh -j 2 -m 20G \
-  LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger \
-  LeanQbe.T.Examples.LeanKernel.Accel.JitWp.Cert \
-  LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64.EmitC0Cert \
-  LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0Cert \
-  LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert \
-  LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert \
-  LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest --wfail
+# 1. Verify upstream Lean 4.38.0 fidelity ledger (1,053 fns) & LIFO deviation patch stack
+python3 scripts/check_lk_upstream_fidelity.py --verify-revert
 
-# Build dual-arch Mode-V, ProofGate, and TypeChecker test suites
-scripts/build_bounded.sh -j 2 -m 20G \
-  LeanQbeTest.T.LkM2eJitWpA64Test LeanQbeTest.T.LkM2fJitWpA64EmitC0Arm64Test \
-  LeanQbeTest.T.LkM2eJitWpX64Test LeanQbeTest.T.LkM2fJitWpX64EmitC0X64Test \
-  LeanQbeTest.T.LkWpProofGateTest LeanQbeTest.T.LkS1HookTest \
-  LeanQbeTest.T.LkTypeCheckerAccelX64Test LeanQbeTest.T.LkTypeCheckerAccelArm64Test --wfail
+# 2. Build dual-arch FullKernel & SingleFile ELF64 suites + Qbe3Wp & Std3CleanCache proofs
+bash scripts/build_bounded.sh -j 4 -m 24G -t 600 \
+  LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp \
+  LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateCacheProofs \
+  LeanQbe.T.Examples.LeanKernel.Accel.Qbe3WpKernelSound \
+  LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnesses \
+  LeanQbeTest.T.Lk3cFullKernelX64Test LeanQbeTest.T.Lk3cFullKernelArm64Test \
+  LeanQbeTest.T.Lk4fSingleFileX64Test LeanQbeTest.T.Lk4fSingleFileArm64Test --wfail
 
-# Build and smoke-test swapped leanchecker (Init.Prelude + Stage T1 & T2 triggers)
-bash test/lean_kernel/build_swapped_toolchain.sh --mode smoke
+# 3. Run Phase 2 std3Clean / EnvPinned / .olean Std3CleanExt & T3-10a..i benchmark suite
+bash test/lean_kernel/run_std3_clean_cache_test.sh
 
-# Run full Stage T0 + T1 + T2 (25/25) matrix and benchmarks
-python3 test/lean_kernel/run_lk_test_matrix.py
+# 4. Run live Lean 4.38.0 differential fuzzer (Suites 1-4; omit --skip-stdlib for Suite 5)
+bash test/lean_kernel/diff_fuzz_438.sh --skip-stdlib --seed 0x4380F022
 ```

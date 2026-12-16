@@ -49,7 +49,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Vibesat.Src
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Proofs.Search
-open Kraken.Bedrock2.Test
 
 /-! ## 1. Canonical Host Specification Table & Environment -/
 

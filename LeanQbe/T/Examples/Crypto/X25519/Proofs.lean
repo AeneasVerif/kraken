@@ -62,10 +62,12 @@ def ladderArithLeak (tmp : BitVec 64) : LeakTrace :=
 /-- Public leakage trace of `n` remaining iterations of the Montgomery ladder (`n = 255`..`1`). -/
 def ladderLoopLeak (out : BitVec 64) : Nat → LeakTrace
   | 0 => []
-  | 1 => callCswap4Leak ++ callCswap4Leak ++ ladderArithLeak out ++ [.branch false]
-  | k + 2 =>
-    callCswap4Leak ++ callCswap4Leak ++ ladderArithLeak out ++ [.branch true] ++
-      ladderLoopLeak out (k + 1)
+  | k + 1 =>
+    match k with
+    | 0 => callCswap4Leak ++ callCswap4Leak ++ ladderArithLeak out ++ [.branch false]
+    | _ =>
+      callCswap4Leak ++ callCswap4Leak ++ ladderArithLeak out ++ [.branch true] ++
+        ladderLoopLeak out k
 
 /-- Public inputs `(out, pscalar, pu)` for `x25519_scalarmult`. -/
 structure X25519Pub where

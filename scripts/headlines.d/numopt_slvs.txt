@@ -15,3 +15,7 @@ LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Sp
 LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.certifyBox_root_lipschitz
 LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.param_sensitivity_of_dag_slopes
 LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.certifyBox_root_sheet
+# CertifyBox box-containment lemmas (R196 sweep: +2 live-verified bad=0; embedActive_in_productBoxIv
+# deferred: `@[csimp] baked IR mismatch` in LeanQbe.T.Examples.Flint.Proofs.CReal.pow)
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.inParamBox_self
+LeanQbe.T.Examples.NumOpt.Slvs.Spec.CertifyBox LeanQbe.T.Examples.NumOpt.Slvs.Spec.combineFreeFixed_inParamBox

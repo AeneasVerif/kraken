@@ -1,7 +1,7 @@
 module
 
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
 meta import LeanQbe.T.Frontend.C0
@@ -24,12 +24,24 @@ Design invariants:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
+
+local syntax (name := rtR1C0Cmd) "rt_r1_c0! " ident str : command
+
+private meta def elabRtR1C0 : Lean.Elab.Command.CommandElab := fun stx => do
+  let pfx : Lean.Ident := ⟨stx[1]⟩
+  let src : Lean.TSyntax `str := ⟨stx[2]⟩
+  if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
+    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
+  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
+    (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
+
+attribute [local command_elab rtR1C0Cmd] elabRtR1C0
+
+@[expose] public section
 
 def LcnfC0BaseRt.sizeof : Nat := 33672
 
@@ -77,13 +89,6 @@ def LcnfC0BigNumRt.At (p : BitVec 64) (s : LcnfC0BigNumRt) :
     LeanQbe.T.cell (t := .bits 64) (p + 33664) s.base_s_st_bytes ⋆
     LeanQbe.T.cell (t := .bits 64) (p + 33672) s.scratch ⋆
     LeanQbe.T.cell (t := .bits 64) (p + 33680) s.scratch_cap
-
-local elab "rt_r1_c0! " pfx:ident src:str : command => do
-  if !(getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
-    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
-    Lean.modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
 /-! ## Pure C0 `Nat` & `Int` Kernel (`rt_r1_c0!`) -/
 
@@ -1840,5 +1845,7 @@ def rtR1Mod : LeanQbe.T.Module :=
 
 theorem rtR1_checkAcyclic : rtR1Mod.checkAcyclic = true := by
   t_kernel_rfl
+
+end
 
 end LeanQbe.T.LeanLCNF

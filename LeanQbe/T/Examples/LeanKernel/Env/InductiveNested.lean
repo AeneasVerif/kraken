@@ -407,11 +407,11 @@ extern \"C\" LkEnv * lk_env_clone_for_nested(LkRuntime *rt, BiPool *pool, LkEnv 
   }
   LkEnv *dst = (LkEnv *)raw;
   lk_env_init(dst, src->trust_level);
-  dst->quot_init = src->quot_init;
+  dst->quot_init = src->quot_init & LK_ENV_FLAG_QUOT_INIT;
   if (src->cap != 0ULL && (u64)src->entries != 0ULL) {
     u64 i = 0ULL;
     while (i < src->cap) {
-      if (src->entries[i].state == LK_SLOT_USED) {
+      if ((src->entries[i].state & LK_SLOT_STATE_MASK) == LK_SLOT_USED) {
         u32 rc = lk_env_add_const(rt, pool, dst, src->entries[i].cinfo);
         if (rc != LK_ENV_OK) {
           lk_env_destroy(rt, dst);
@@ -1279,6 +1279,9 @@ expected<void, KernelErr> env_add_inductive(
   /* Pass 3: Defensive post-restoration `tc.check` on ctors & recs (`inductive.cpp:1339-1353`). */
   TRY_VOID(res->post_checks(decl));
   rb.commit();
+  /* [STD3-CLEAN-CACHE] Atomic O(|B|) nested-inductive block clean update. */
+  (void)lk_env_update_clean_induct_block(
+      __lk_rt, pool, env, st->restored_names.data, st->restored_names.size);
   return expected<void, KernelErr>::ok();
 }
 

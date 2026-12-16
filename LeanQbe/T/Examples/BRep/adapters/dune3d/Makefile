@@ -11,6 +11,8 @@ TEST_DIR := $(BREP_ROOT)/test
 BUILD_DIR ?= /tmp/leanqbe_brep_build
 X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
 BEZIER_X64_OBJ ?= $(BUILD_DIR)/verified_brep_bezier_cert_x64.o
+STEP_EXPORT_X64_OBJ ?= $(BUILD_DIR)/verified_brep_step_export_x64.o
+STEP_VERIFY_X64_OBJ ?= $(BUILD_DIR)/verified_brep_step_verify_x64.o
 X64_LINK ?= 1
 DUNE3D_DIR ?=
 EXTRA_CFLAGS ?=
@@ -33,17 +35,22 @@ CFLAGS += -DBREP_LINK_VERIFIED_X64_CERTS
 CXXFLAGS += -DBREP_LINK_VERIFIED_X64_CERTS
 LINK_OBJS += $(BEZIER_X64_OBJ)
 endif
+ifneq ($(and $(wildcard $(STEP_EXPORT_X64_OBJ)),$(wildcard $(STEP_VERIFY_X64_OBJ))),)
+CFLAGS += -DBREP_LINK_VERIFIED_X64_STEP_V2
+CXXFLAGS += -DBREP_LINK_VERIFIED_X64_STEP_V2
+LINK_OBJS += $(STEP_EXPORT_X64_OBJ) $(STEP_VERIFY_X64_OBJ)
+endif
 else
 LINK_OBJS :=
 endif
 
 all: $(BUILD_DIR)/dune3d_verified_bench
 
-$(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h
+$(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h $(RUNTIME_DIR)/brep_bsp3d_proto.h $(RUNTIME_DIR)/brep_bsp3d_fastpath.inc $(RUNTIME_DIR)/brep_step_v2_proto.h $(RUNTIME_DIR)/brep_step_v2_live.inc
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_exact_core.h
+$(BUILD_DIR)/brep_profiles_d3d.o: $(RUNTIME_DIR)/brep_profiles.c $(RUNTIME_DIR)/brep_profiles.h $(RUNTIME_DIR)/brep_profiles_extrude.inc $(RUNTIME_DIR)/brep_profiles_revolve.inc $(RUNTIME_DIR)/brep_profiles_xform.inc $(RUNTIME_DIR)/brep_profiles_polar.inc $(RUNTIME_DIR)/brep_xform_prod_proto.h $(RUNTIME_DIR)/brep_xform_prod_live.inc $(RUNTIME_DIR)/brep_exact_core.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

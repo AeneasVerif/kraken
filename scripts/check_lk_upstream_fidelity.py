@@ -15,7 +15,10 @@ Checks:
    UPSTREAM_FIDELITY.md.
 
 Optional flags:
-  --verify-revert            Run `git apply --check -R` on every deviations/*.patch.
+  --verify-revert            Verify LIFO reverse application (`git apply --check -R`
+                             and `git apply -R`) of all `deviations/*.patch` (individually
+                             from top of stack and stacked together back to pure upstream)
+                             plus byte-for-byte forward round-trip in a temporary copy.
   --verify-upstream <PATH>   Verify every `src/...:L1[-L2]` citation against an
                              upstream Lean 4.38.0 checkout.
 """
@@ -25,8 +28,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 NON_LEAN_LIMIT = 100 * 1024  # 102,400 B (matches scripts/preflight.sh step_1c)
 UPSTREAM_PIN_SHA = "6cb9bf8b09"
@@ -73,6 +78,12 @@ NOT_FN_NAMES: frozenset[str] = frozenset(
     }
 )
 
+COMPILED_BLOCK_PRE_RE = re.compile(
+    r"^[ \t]*(?:(?:lk_c0!|lk_cpp0!|lk_c0pp1!|lk_c0pp1_cyclic!|c0!|cpp0!)\s+\w+"
+    r"|(?:private\s+)?meta\s+def\s+lkTc\w+CppSrc\d*\s*:)",
+    re.MULTILINE,
+)
+
 COMPILED_BLOCK_PREFIX_RE = re.compile(
     r"^(?:(?:lk_c0!|lk_cpp0!|lk_c0pp1!|lk_c0pp1_cyclic!|c0!|cpp0!)\s+\w+"
     r"|(?:private\s+)?meta\s+def\s+lkTc\w+CppSrc\d*\s*:\s*String\s*:=)$"
@@ -84,37 +95,33 @@ FN_HDR_RE = re.compile(
 )
 
 FILE_SECTION_RE = re.compile(r"^####\s+`([^`]+\.lean)`")
-DIV_TAG_RE = re.compile(r"\[DIV-[A-Z0-9_]+\]")
-DIV_DEF_RE = re.compile(r"\*\*`(\[DIV-[A-Z0-9_]+\])`")
+DIV_TAG_RE = re.compile(r"\[DIV-[A-Z0-9_-]+\]")
+DIV_DEF_RE = re.compile(r"\*\*`(\[DIV-[A-Z0-9_-]+\])`")
 BACKTICK_TOK_RE = re.compile(r"`([^`]+)`")
 UPSTREAM_CITE_RE = re.compile(
     r"`(src/[A-Za-z0-9_./-]+\.(?:h|hpp|cpp|lean)):(\d+)(?:-(\d+))?`"
 )
 
 
+_C_COMMENT_OR_STR_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/'
+)
+_NON_NL_RE = re.compile(r"[^\n]")
+_LEAN_SCAN_RE = re.compile(r'--|/-|"')
+_LEAN_STR_BODY_RE = re.compile(r'(?:\\.|[^"\\])*"', re.DOTALL)
+_UNESC_RE = re.compile(r"\\(.)", re.DOTALL)
+_C_TOK_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[{}]')
+
+
 def strip_c_comments(s: str) -> str:
-    """Replace // and /* */ comments with spaces while preserving line structure."""
-    out: list[str] = []
-    i = 0
-    n = len(s)
-    while i < n:
-        if s[i : i + 2] == "//":
-            while i < n and s[i] != "\n":
-                out.append(" ")
-                i += 1
-        elif s[i : i + 2] == "/*":
-            out.append("  ")
-            i += 2
-            while i < n and s[i : i + 2] != "*/":
-                out.append("\n" if s[i] == "\n" else " ")
-                i += 1
-            if i < n:
-                out.append("  ")
-                i += 2
-        else:
-            out.append(s[i])
-            i += 1
-    return "".join(out)
+    """Replace // and /* */ comments with spaces while preserving strings and line structure."""
+    def _repl(m: re.Match[str]) -> str:
+        tok = m.group(0)
+        if tok[0] in ('"', "'"):
+            return tok
+        return _NON_NL_RE.sub(" ", tok)
+
+    return _C_COMMENT_OR_STR_RE.sub(_repl, s)
 
 
 def extract_compiled_c_blocks(src: str) -> list[str]:
@@ -123,45 +130,45 @@ def extract_compiled_c_blocks(src: str) -> list[str]:
     i = 0
     n = len(src)
     while i < n:
-        if src[i : i + 2] == "--":
-            nl = src.find("\n", i)
+        m = _LEAN_SCAN_RE.search(src, i)
+        if m is None:
+            break
+        pos = m.start()
+        tok = m.group(0)
+        if tok == "--":
+            nl = src.find("\n", pos + 2)
             i = n if nl == -1 else nl + 1
             continue
-        if src[i : i + 2] == "/-":
+        if tok == "/-":
             depth = 1
-            i += 2
+            i = pos + 2
             while i < n and depth > 0:
-                if src[i : i + 2] == "/-":
-                    depth += 1
-                    i += 2
-                elif src[i : i + 2] == "-/":
-                    depth -= 1
-                    i += 2
-                else:
-                    i += 1
-            continue
-        if src[i] == '"':
-            line_start = src.rfind("\n", 0, i) + 1
-            prefix = src[line_start:i].strip()
-            j = i + 1
-            buf: list[str] = []
-            while j < n:
-                ch = src[j]
-                if ch == "\\" and j + 1 < n:
-                    nxt = src[j + 1]
-                    buf.append({"n": "\n", '"': '"', "\\": "\\"}.get(nxt, nxt))
-                    j += 2
-                    continue
-                if ch == '"':
+                nxt_open = src.find("/-", i)
+                nxt_close = src.find("-/", i)
+                if nxt_close == -1:
+                    i = n
                     break
-                buf.append(ch)
-                j += 1
-            body = "".join(buf)
-            if COMPILED_BLOCK_PREFIX_RE.match(prefix) and "{" in body and "}" in body:
-                blocks.append(body)
-            i = j + 1
+                if nxt_open != -1 and nxt_open < nxt_close:
+                    depth += 1
+                    i = nxt_open + 2
+                else:
+                    depth -= 1
+                    i = nxt_close + 2
             continue
-        i += 1
+        # Double-quoted string literal
+        line_start = src.rfind("\n", 0, pos) + 1
+        prefix = src[line_start:pos].strip()
+        ms = _LEAN_STR_BODY_RE.match(src, pos + 1)
+        if ms is None:
+            break
+        raw_body = src[pos + 1 : ms.end() - 1]
+        i = ms.end()
+        if COMPILED_BLOCK_PREFIX_RE.match(prefix) and "{" in raw_body and "}" in raw_body:
+            body = _UNESC_RE.sub(
+                lambda em: {"n": "\n", '"': '"', "\\": "\\"}.get(em.group(1), em.group(1)),
+                raw_body,
+            )
+            blocks.append(body)
     return blocks
 
 
@@ -171,10 +178,17 @@ def extract_compiled_fns_from_block(raw_text: str) -> list[str]:
     n = len(cleaned)
     stack: list[str] = []
     fns: list[str] = []
-    i = 0
-    while i < n:
-        ch = cleaned[i]
-        if ch == "{":
+    pos = 0
+    while pos < n:
+        m = _C_TOK_RE.search(cleaned, pos)
+        if m is None:
+            break
+        tok = m.group(0)
+        i = m.start()
+        if tok[0] in ('"', "'"):
+            pos = m.end()
+            continue
+        if tok == "{":
             j = i - 1
             while j >= 0 and cleaned[j] not in ";{}":
                 j -= 1
@@ -183,13 +197,13 @@ def extract_compiled_fns_from_block(raw_text: str) -> list[str]:
             hdr_clean = " ".join(l.strip() for l in hdr_lines).strip()
             if any(x == "fn" for x in stack):
                 stack.append("other")
-                i += 1
+                pos = i + 1
                 continue
             if re.match(r'^extern\s+"C"\s*$', hdr_clean) or re.match(
                 r"^namespace\b", hdr_clean
             ):
                 stack.append("ns")
-                i += 1
+                pos = i + 1
                 continue
             mc = re.match(
                 r"^(?:template\s*<[^>]*>\s*)?(?:class|struct)\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -197,14 +211,14 @@ def extract_compiled_fns_from_block(raw_text: str) -> list[str]:
             )
             if mc and "(" not in hdr_clean:
                 stack.append(f"class:{mc.group(1)}")
-                i += 1
+                pos = i + 1
                 continue
             if (
                 re.match(r"^(?:typedef\s+)?(?:struct|union|enum)\b", hdr_clean)
                 and "(" not in hdr_clean
             ):
                 stack.append("other")
-                i += 1
+                pos = i + 1
                 continue
             m_fn = FN_HDR_RE.search(hdr_clean)
             if m_fn:
@@ -214,25 +228,29 @@ def extract_compiled_fns_from_block(raw_text: str) -> list[str]:
                     depth = 1
                     k = i + 1
                     while k < n and depth > 0:
-                        if cleaned[k] == "{":
+                        mk = _C_TOK_RE.search(cleaned, k)
+                        if mk is None:
+                            k = n
+                            break
+                        tk = mk.group(0)
+                        k = mk.end()
+                        if tk == "{":
                             depth += 1
-                        elif cleaned[k] == "}":
+                        elif tk == "}":
                             depth -= 1
-                        k += 1
                     in_class = any(x.startswith("class:") for x in stack)
                     if not in_class and not re.search(r"\binline\b", hdr_clean):
                         fns.append(fname)
-                    i = k
+                    pos = k
                     continue
             stack.append("other")
-            i += 1
+            pos = i + 1
             continue
-        elif ch == "}":
+        else:  # "}"
             if stack:
                 stack.pop()
-            i += 1
+            pos = i + 1
             continue
-        i += 1
     return fns
 
 
@@ -244,6 +262,8 @@ def collect_leankernel_c0_fns(lk_root: Path) -> dict[str, list[str]]:
         if rel.startswith("Accel/") or rel in EXCLUDED_REL_FILES:
             continue
         txt = p.read_text(encoding="utf-8")
+        if not COMPILED_BLOCK_PRE_RE.search(txt):
+            continue
         fns: list[str] = []
         for blk in extract_compiled_c_blocks(txt):
             fns.extend(extract_compiled_fns_from_block(blk))
@@ -343,8 +363,9 @@ def check_deviations(
 
     patch_stems = {p.stem for p in patches}
     doc_stems = {d.stem for d in docs}
-    if "01_jit_hook" not in patch_stems:
-        errors.append("deviations/: missing required `01_jit_hook.patch`")
+    for req in ("01_jit_hook", "02_std3_clean_caching"):
+        if req not in patch_stems:
+            errors.append(f"deviations/: missing required `{req}.patch`")
     for stem in sorted(patch_stems - doc_stems):
         errors.append(f"deviations/: `{stem}.patch` missing companion `{stem}.md`")
     for stem in sorted(doc_stems - patch_stems):
@@ -364,13 +385,14 @@ def check_deviations(
                 f"UPSTREAM_FIDELITY.md: missing cross-reference to `deviations/{entry.name}`"
             )
 
+    all_touched_rels: set[str] = set()
     for patch in patches:
         rel = patch.relative_to(repo_root).as_posix()
         txt = patch.read_text(encoding="utf-8")
-        if "@@ " not in txt or ("--- " not in txt) or ("+++ " not in txt):
-            errors.append(f"{rel}: not a valid unified diff (missing ---/+++/@@ headers)")
-            continue
         targets_checked = 0
+        has_minus_hdr = False
+        has_plus_hdr = False
+        has_hunk = False
         in_file_hdr = False
         for ln in txt.splitlines():
             if ln.startswith("diff --git "):
@@ -378,35 +400,110 @@ def check_deviations(
                 continue
             if ln.startswith("@@ "):
                 in_file_hdr = False
+                has_hunk = True
                 continue
-            if in_file_hdr or ln.startswith("+++ "):
-                if ln.startswith("+++ a/"):
-                    errors.append(
-                        f"{rel}: reversed diff header `{ln}` (expected canonical `+++ b/...`)"
-                    )
-                elif ln.startswith("+++ b/"):
-                    targets_checked += 1
-                    target = repo_root / ln[6:].strip()
-                    if not target.is_file():
+            if in_file_hdr:
+                if ln.startswith("--- "):
+                    has_minus_hdr = True
+                    if ln.startswith("--- b/"):
                         errors.append(
-                            f"{rel}: patch target `{ln[6:].strip()}` does not exist in repository"
+                            f"{rel}: reversed diff header `{ln}` (expected canonical `--- a/...`)"
                         )
+                    elif ln.startswith("--- a/"):
+                        all_touched_rels.add(ln[6:].strip())
+                elif ln.startswith("+++ "):
+                    has_plus_hdr = True
+                    if ln.startswith("+++ a/"):
+                        errors.append(
+                            f"{rel}: reversed diff header `{ln}` (expected canonical `+++ b/...`)"
+                        )
+                    elif ln.startswith("+++ b/"):
+                        targets_checked += 1
+                        target_rel = ln[6:].strip()
+                        all_touched_rels.add(target_rel)
+                        target = repo_root / target_rel
+                        if not target.is_file():
+                            errors.append(
+                                f"{rel}: patch target `{target_rel}` does not exist in repository"
+                            )
+        if not (has_minus_hdr and has_plus_hdr and has_hunk):
+            errors.append(f"{rel}: not a valid unified diff (missing ---/+++/@@ headers)")
+            continue
         if targets_checked == 0:
             errors.append(
                 f"{rel}: 0 canonical `+++ b/...` patch targets verified (vacuous diff)"
             )
-        if verify_revert:
+
+    if verify_revert and patches and not errors:
+        errors.extend(_verify_patch_stack_revert(repo_root, patches, all_touched_rels))
+
+    return len(patches), errors
+
+
+def _verify_patch_stack_revert(
+    repo_root: Path,
+    patches: list[Path],
+    touched_rels: set[str],
+) -> list[str]:
+    """Verify LIFO reverse patch stack (`git apply -R` top-to-bottom) and forward round-trip."""
+    errors: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="lk_verify_revert_") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        subprocess.run(
+            ["git", "-C", str(tmp_root), "init", "-q"],
+            capture_output=True,
+            check=False,
+        )
+        for rel_s in sorted(touched_rels):
+            src = repo_root / rel_s
+            if src.is_file():
+                dst = tmp_root / rel_s
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+
+        # 1. LIFO reverse stack: verifies top patch alone (e.g. 02) and stacked revert (02 -> 01).
+        for patch in reversed(patches):
+            rel = patch.relative_to(repo_root).as_posix()
+            for flags in (["apply", "--check", "-R"], ["apply", "-R"]):
+                proc = subprocess.run(
+                    ["git", "-C", str(tmp_root), *flags, str(patch)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    msg = (proc.stderr or proc.stdout).strip().splitlines()[:3]
+                    errors.append(
+                        f"{rel}: `git {' '.join(flags)}` failed in LIFO stack: {' | '.join(msg)}"
+                    )
+                    return errors
+
+        # 2. Forward round-trip: re-apply 01 -> 02 and check byte-for-byte identity with repo_root.
+        for patch in patches:
+            rel = patch.relative_to(repo_root).as_posix()
             proc = subprocess.run(
-                ["git", "-C", str(repo_root), "apply", "--check", "-R", str(patch)],
+                ["git", "-C", str(tmp_root), "apply", str(patch)],
                 capture_output=True,
                 text=True,
                 check=False,
             )
             if proc.returncode != 0:
                 msg = (proc.stderr or proc.stdout).strip().splitlines()[:3]
-                errors.append(f"{rel}: `git apply --check -R` failed: {' | '.join(msg)}")
+                errors.append(
+                    f"{rel}: forward round-trip `git apply` failed: {' | '.join(msg)}"
+                )
+                return errors
 
-    return len(patches), errors
+        for rel_s in sorted(touched_rels):
+            orig = repo_root / rel_s
+            rt_f = tmp_root / rel_s
+            if orig.is_file() != rt_f.is_file() or (
+                orig.is_file() and orig.read_bytes() != rt_f.read_bytes()
+            ):
+                errors.append(
+                    f"{rel_s}: forward round-trip mismatch after LIFO revert + re-apply"
+                )
+    return errors
 
 
 def verify_upstream_citations(ledger_text: str, upstream_root: Path) -> list[str]:

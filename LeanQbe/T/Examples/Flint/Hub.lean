@@ -223,7 +223,6 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthBody
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIso
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIsoBody
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIsoStep
-public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAudit
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsBisect
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsCmp
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsDfs

@@ -46,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Driver
-open Kraken Kraken.Bedrock2.Test
+open Kraken
 
 /-! ## 1. `Kissat.Ref.parseDimacs` vs `LratBytes.parseDimacs` Equivalence -/
 

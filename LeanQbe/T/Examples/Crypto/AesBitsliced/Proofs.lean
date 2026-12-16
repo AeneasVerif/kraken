@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Crypto.AesBitsliced
 
-open Std.ExtHashMap LeanQbe.Bedrock2.Test
+open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt
 open scoped LeanQbe.T.FC
 
@@ -94,8 +94,10 @@ private theorem wpGen_loop_break_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W}
 /-- Deterministic leakage trace of `n` middle rounds starting at round-key pointer `rkp`. -/
 @[expose] public def aesMidRoundsLeak : Nat → BitVec 64 → LeakTrace
   | 0, _ => []
-  | 1, rkp => load8Leak rkp ++ [.branch false]
-  | n + 2, rkp => load8Leak rkp ++ [.branch true] ++ aesMidRoundsLeak (n + 1) (rkp + 64)
+  | n + 1, rkp =>
+    match n with
+    | 0 => load8Leak rkp ++ [.branch false]
+    | _ => load8Leak rkp ++ [.branch true] ++ aesMidRoundsLeak n (rkp + 64)
 
 /-- Deterministic leakage trace of `$aes_encrypt_4blocks_rounds` (`1 ≤ midN`). -/
 @[expose] public def aesEncrypt4RoundsLeak (out_ptr rk_buf pt_ptr : BitVec 64) (midN : Nat) :
@@ -108,16 +110,20 @@ private theorem wpGen_loop_break_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W}
 /-- Deterministic leakage trace of 16 inner `gf128Step8K` iterations (15 `true`, 1 `false`). -/
 @[expose] public def gf128InnerLeak : Nat → LeakTrace
   | 0 => []
-  | 1 => [.branch false]
-  | k + 2 => [.branch true] ++ gf128InnerLeak (k + 1)
+  | k + 1 =>
+    match k with
+    | 0 => [.branch false]
+    | _ => [.branch true] ++ gf128InnerLeak k
 
 /-- Deterministic leakage trace of `n` outer GHASH block iterations starting at `dp`. -/
 @[expose] public def ghashOuterLeak : Nat → BitVec 64 → LeakTrace
   | 0, _ => []
-  | 1, dp => [.load i64 dp, .load i64 (dp + 8)] ++ gf128InnerLeak 16 ++ [.branch false]
-  | n + 2, dp =>
+  | n + 1, dp =>
+    match n with
+    | 0 => [.load i64 dp, .load i64 (dp + 8)] ++ gf128InnerLeak 16 ++ [.branch false]
+    | _ =>
       [.load i64 dp, .load i64 (dp + 8)] ++ gf128InnerLeak 16 ++ [.branch true] ++
-        ghashOuterLeak (n + 1) (dp + 16)
+        ghashOuterLeak n (dp + 16)
 
 /-- Deterministic leakage trace of `$ghash_blocks(out16, h16, data_ptr, nBlk)`. -/
 @[expose] public def ghashBlocksLeak (out16 h16 data_ptr : BitVec 64) (nBlk : Nat) : LeakTrace :=
@@ -984,7 +990,11 @@ public theorem aesEncrypt4BlocksRounds_isCT (Γ : WpEnvG LeakTrace) :
     · intro k hk hcond hsub; subst hk; rw [hcond, hsub, hptr]
       refine hL (k + 1) _ sec.m _ (by omega)
         ⟨rfl, by omega, by omega, rfl, by rw [show done + 2 = midN - (k + 1) + 1 by omega], ?_⟩
-      dsimp only [aesMidRoundsLeak] at htrInv; rw [hptr] at htrInv
+      rw [show aesMidRoundsLeak (k + 2) (rk_buf + BitVec.ofNat 64 (64 * (done + 1))) =
+          load8Leak (rk_buf + BitVec.ofNat 64 (64 * (done + 1))) ++ [.branch true] ++
+            aesMidRoundsLeak (k + 1) (rk_buf + BitVec.ofNat 64 (64 * (done + 1)) + 64)
+          from rfl] at htrInv
+      rw [hptr] at htrInv
       simpa only [List.append_assoc] using htrInv
     · intro hk hcond; subst hk; rw [hcond, hptr]
       refine hB _ sec.m _ ⟨rfl, by rw [show done + 2 = midN + 1 by omega], ?_⟩
@@ -1325,7 +1335,6 @@ public theorem ghashBlocks_isCT (Γ : WpEnvG LeakTrace) :
         · intro j hj hc hsub; subst hj; rw [hc, hsub, hdp]
           refine hL (j + 1) _ sec.m _ (by omega)
             ⟨rfl, by omega, by omega, rfl, by rw [show done + 1 = nBlk - (j + 1) by omega], ?_⟩
-          dsimp only [ghashOuterLeak] at htrInv
           change tr' ++ ([.load i64 curDp, .load i64 (curDp + 8)] ++ gf128InnerLeak 16 ++
             [.branch true] ++ ghashOuterLeak (j + 1) (curDp + 16)) = _ at htrInv
           rw [hdp] at htrInv

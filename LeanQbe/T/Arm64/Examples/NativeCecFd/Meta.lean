@@ -6,29 +6,15 @@ module
 
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch0
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch1
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch2
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch3
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch4
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch5
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch6
-import LeanQbe.T.Arm64.Examples.NativeCec.Sketch7
-import LeanQbe.T.Arm64.Examples.NativeCecFd.Sketch8
+import LeanQbe.T.Arm64.Examples.NativeCec.Sketch
+import LeanQbe.T.Arm64.Examples.NativeCecFd.Chunks
 meta import Lean
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch0
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch1
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch2
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch3
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch4
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch5
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch6
-meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch7
-meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Sketch8
+meta import LeanQbe.T.Arm64.Examples.NativeCec.Sketch
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Chunks
 
 /-!
-# Global Metadata & Label Table for Arm64 `NativeCecFd` (`52` Shards)
+# Global Metadata & Label Table for Arm64 `NativeCecFd` (`56` Shards)
 -/
 
 set_option autoImplicit false
@@ -36,6 +22,9 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.NativeCecFd
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
+
+arm64_meta_shard sk54 := ds54
+arm64_meta_shard sk55 := ds55
 
 arm64_img_meta cecFdMeta :=
   [ NativeCec.sk0, NativeCec.sk1, NativeCec.sk2, NativeCec.sk3, NativeCec.sk4, NativeCec.sk5
@@ -46,7 +35,8 @@ arm64_img_meta cecFdMeta :=
   , NativeCec.sk30, NativeCec.sk31, NativeCec.sk32, NativeCec.sk33, NativeCec.sk34, NativeCec.sk35
   , NativeCec.sk36, NativeCec.sk37, NativeCec.sk38, NativeCec.sk39, NativeCec.sk40, NativeCec.sk41
   , NativeCec.sk42, NativeCec.sk43, NativeCec.sk44, NativeCec.sk45, NativeCec.sk46, NativeCec.sk47
-  , NativeCec.sk48, NativeCec.sk49, sk50, sk51 ]
+  , NativeCec.sk48, NativeCec.sk49, NativeCec.sk50, NativeCec.sk51, NativeCec.sk52, NativeCec.sk53
+  , sk54, sk55 ]
   exports ["cec_fd_check_bytes"] allowDup
 
 end LeanQbe.T.Arm64.Examples.NativeCecFd

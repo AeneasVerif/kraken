@@ -1,5 +1,8 @@
 # One per line: <module to import> <fully qualified constant>.
 # Verified Std/Containers ({Arena, Vec, HashMap} + C0Alloc) whole-module certificates & non-vacuity.
+# R196 sweep (bad513302): remaining 14 in-file `#assert_std3` decls in `Std.Containers.Proofs.Cert`
+# are either `private` (`c0ContainersOnly{Specs_sigs,Cert}`, plus 7 `*_sigs`/`*Cert` helpers) or hit
+# `@[csimp] baked IR mismatch` in `c0AllocMod`/`c0ArenaMod`/`c0VecMod`/`c0HashMapMod` under `AuditAxioms`.
 LeanQbe.T.Std.Containers.Proofs.Cert LeanQbe.T.Std.Containers.Proofs.Cert.c0ArenaMod_moduleOk
 LeanQbe.T.Std.Containers.Proofs.Cert LeanQbe.T.Std.Containers.Proofs.Cert.c0VecMod_moduleOk
 LeanQbe.T.Std.Containers.Proofs.Cert LeanQbe.T.Std.Containers.Proofs.Cert.c0HashMapMod_moduleOk

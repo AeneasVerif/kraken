@@ -27,7 +27,6 @@ namespace LeanQbe.T.Examples.Vibesat.Spec
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
-open Kraken.Bedrock2.Test
 
 /-- Host-guest linear-memory separation invariant for `WasmMemInv true`:
 `vmCtx` stores `[memBase, memLen, memCap]` (`cell64` at `+0`, `+8`, `+16`),

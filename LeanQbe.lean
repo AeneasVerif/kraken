@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.BRep.Hub
 public import LeanQbe.T.Examples.BoringSsl.Hub
 public import LeanQbe.T.Examples.Flint.Hub
 public import LeanQbe.T.Examples.NumOpt.Hub
+public import LeanQbe.T.Examples.Quartz.Hub
 public import LeanQbe.T.Examples.Kissat.BaseHub
 
 set_option autoImplicit false

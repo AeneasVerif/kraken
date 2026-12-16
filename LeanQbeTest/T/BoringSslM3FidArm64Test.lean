@@ -57,7 +57,7 @@ meta import LeanQbe.T.Asm.EmitElf
 meta import LeanQbe.T.MainGen
 meta import LeanQbe.T.Native.RoPortable
 meta import LeanQbe.T.Frontend.C0.Cpp.RodataElab
-meta import LeanQbe.T.Examples.BoringSsl.FullMod
+meta import LeanQbe.T.Examples.BoringSsl.Src.Full
 meta import LeanQbe.T.Examples.BoringSsl.Cert
 meta import LeanQbe.T.Examples.BoringSsl.CertNative
 meta import LeanQbe.T.Examples.BoringSsl.CertProtocol
@@ -119,11 +119,11 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.Crypto LeanQbe.T.Examples.Crypto.Tls13
 open LeanQbe.T.Examples.BoringSsl.DirectCtx
-open LeanQbe.T.Examples.BoringSsl.Types
 open LeanQbe.T.Examples.BoringSsl.Spec
-open LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Record
-open LeanQbe.T.Examples.BoringSsl.FullMod
+open LeanQbe.T.Examples.BoringSsl.Src
+open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.TlsRecord
+open LeanQbe.T.Examples.BoringSsl.Src.Full
 open LeanQbe.T.Examples.BoringSsl.Cert
 open LeanQbe.T.Examples.BoringSsl.CertNative
 open LeanQbe.T.Examples.BoringSsl.CertProtocol
@@ -372,9 +372,9 @@ private noncomputable def armBsslRealization {img : RoCodeImage}
 
 private theorem mem_nat_ctMemeq : bsslCtMemeqFn ∈ bsslTls13NativeMod.fns := by
   simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-    List.mem_append]
-  left; right; left; left; left; left; left; left; left; left; left; left
-  simp [bssl_lc_core_fns, bsslCtMemeqFn]
+    bssl_lc_core_fns, List.mem_append]
+  left; right; left; left; left; left; left; left; left; left; left; left; left; left
+  dsimp only [bssl_mem_fns, bsslCtMemeqFn]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem mem_nat_wrapper (f : Fn) (hf : f ∈ bsslNativeWrapperFns) :
@@ -429,16 +429,16 @@ private theorem mem_nat_hkdf256 :
 
 private theorem mem_nat_tlsSeal : bssl_tls_seal_record ∈ bsslTls13NativeMod.fns := by
   simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-    List.mem_append]
-  left; right; left; left; left; left; left; left; left; left; right
-  dsimp only [bssl_rec_fns]
+    bssl_rec_fns, List.mem_append]
+  left; right; left; left; left; left; left; left; left; left; right; right
+  dsimp only [bssl_tls_record_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 private theorem mem_nat_tlsOpen : bssl_tls_open_record ∈ bsslTls13NativeMod.fns := by
   simp only [bsslTls13NativeMod, bsslTls13FullMod, bsslTls13FullFns, bsslC0ppFns,
-    List.mem_append]
-  left; right; left; left; left; left; left; left; left; left; right
-  dsimp only [bssl_rec_fns]
+    bssl_rec_fns, List.mem_append]
+  left; right; left; left; left; left; left; left; left; left; right; right
+  dsimp only [bssl_tls_record_fns]
   repeat first | exact List.mem_cons_self | apply List.mem_cons_of_mem
 
 theorem arm64_bssl_ct_memeq_spec {img : RoCodeImage} (hbuilt : armBsslBuilt img) :
@@ -631,12 +631,13 @@ theorem arm64_bssl_tls_seal_open_err_witnesses {img : RoCodeImage} (hbuilt : arm
       (List.mem_map_of_mem mem_nat_tlsSeal)
       (bsslTlsSealRecordErr_native_callSpec 0x17 2 bsslIndBudget armBsslCert.bounds)
       (ins := #[actx]) hdom
-    have hpost' : obs.rc =
+    have hpost' :
         (if readU64LeAt actx 8 = 0xffffffffffffffff#64 ∨
             BitVec.setWidth 8 ((0x17 : UInt64).toBitVec &&& 0xff#64) = 0#8 ∨
             readU64LeAt actx 16 = 0#64
-         then -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdInternalError.toNat)
-         else -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdRecordOverflow.toNat)) ∧
+         then obs.rc = -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdInternalError.toNat)
+         else obs.rc = -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdRecordOverflow.toNat) ∨
+              obs.rc = -(BitVec.ofNat 64 Examples.BoringSsl.Spec.sslAdInternalError.toNat)) ∧
         obs.outs = #[] := hpost
     refine ⟨obs, hret, ?_, hpost'.2⟩
     have hrc := hpost'.1

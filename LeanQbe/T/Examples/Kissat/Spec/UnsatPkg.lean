@@ -22,7 +22,6 @@ namespace LeanQbe.T.Examples.Kissat.Spec
 open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
-open Kraken.Bedrock2.Test
 
 /-- Concrete UNSAT DIMACS input (`p cnf 1 2\n1 0\n-1 0\n`, 19 bytes). -/
 @[expose] def fullNvUnsatBytes : List UInt8 :=

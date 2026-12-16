@@ -1235,7 +1235,8 @@ theorem lean__check_uniform_ind_occs_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
   , ⟨"lk_name_replace_prefix", t5, t1⟩, ⟨"lk_ngen_init", t2, []⟩
   , ⟨"lk_pset_destroy", t2, []⟩, ⟨"lk_pset_init", t1, []⟩
   , ⟨"lk_pset_insert", t4, [i32]⟩, ⟨"lk_rec_rule_mk", t4, t1⟩
-  , ⟨"lk_rec_val_finish", [i64, i64, i64, i64, i32], t1⟩, ⟨"lk_rec_val_mk", t6, t1⟩ ]
+  , ⟨"lk_rec_val_finish", [i64, i64, i64, i64, i32], t1⟩, ⟨"lk_rec_val_mk", t6, t1⟩
+  , ⟨"lk_env_update_clean_induct_block", t5, [i32]⟩ ]
 
 /-- Closed acyclic `247`-fn module covering `100%` (`69/69`) of `lkInd_fns`. -/
 @[expose] def lkIndFullMod : LeanQbe.T.Module :=

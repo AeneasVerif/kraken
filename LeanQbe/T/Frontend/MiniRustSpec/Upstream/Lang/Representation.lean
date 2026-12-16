@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Mem.Concurrent
+public import LeanQbe.T.Frontend.MiniRustSpec.Upstream.Mem.Basic
 
 set_option autoImplicit false
 

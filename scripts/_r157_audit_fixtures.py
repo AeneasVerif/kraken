@@ -607,3 +607,176 @@ def run_r182_p0_checks(case, d, env) -> None:
             res = case._r157_audit(d, env, f"GROUP {tag}\n{mod} {const}\n")
             case.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
             case.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
+    run_r185_p0_checks(case, d, env)
+
+
+R185_STD_EVIL_SRC = """namespace Std.Data.Evil
+def bad!ₘ (n : Nat) : Nat := if n == 0 then panic! "evil" else n
+theorem bad_ok : bad!ₘ 1 = 1 := rfl
+end Std.Data.Evil
+"""
+
+R185_STD_LIST_EVIL_SRC = """namespace Std.Internal.List.Evil
+def bad!ₘ (n : Nat) : Nat := if n == 0 then panic! "evil" else n
+theorem bad_ok : bad!ₘ 1 = 1 := rfl
+end Std.Internal.List.Evil
+"""
+
+R185_P0_SRC = """import Lean
+namespace R185Ext
+@[noinline] def g (n : Nat) : Nat := n + 1
+@[inline] def gInl (x y : Nat) : Nat := x + y
+@[inline] def gInlU (x y : Nat) : Nat := x + y
+def decoyFold (xs : Array Nat) : Nat := xs.foldl (· + ·) 0
+def polyFold1 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=
+  xs.foldlM (m := Id) (fun a x => pure (f a x)) 0
+def polyFold2 {α : Type} (xs : Array α) (f : Nat → α → Nat) : Nat :=
+  xs.foldlM (m := Id) (fun a x => pure (f a x)) 1
+structure R185Mach where (Addr : Type) (addrEq : Addr = UInt64) (tag : Nat := 0)
+def R185Mach.toAddr (m : R185Mach) (x : UInt64) : m.Addr := m.addrEq ▸ x
+@[inline] def R185Mach.toAddrBad (m : R185Mach) (x : UInt64) : m.Addr :=
+  m.addrEq ▸ (x + m.tag.toUInt64)
+def gConstPrune (_ : Type) (_ : Nat) : List Nat := [1, 2, 3]
+inductive MyEnumRet | a | b
+inductive MyEnumUnsafe | a | b
+section
+set_option compiler.extract_closed false
+set_option compiler.reuse false
+structure R185Box where (a : Nat) (b : Nat) (xs : List Nat)
+def r185Bump (x : R185Box) (n : Nat) : R185Box × Nat :=
+  ({ x with a := x.a + 1, xs := n :: x.xs }, x.a)
+end
+theorem r185Bump_ok : (r185Bump ⟨1, 2, []⟩ 7).2 = 1 := rfl
+theorem polyFold1_ok : polyFold1 #[1, 2] (· + ·) = 3 := rfl
+theorem polyFold2_ok : polyFold2 #[1, 2] (· + ·) = 4 := rfl
+theorem toAddr_ok : (⟨UInt64, rfl, 0⟩ : R185Mach).toAddr 42 = (42 : UInt64) := rfl
+theorem constPrune_ok : (gConstPrune Nat 0).length = 3 := rfl
+open Lean Elab Command Meta Compiler IR in
+run_cmd liftTermElabM do
+  modifyEnv fun e => LCNF.monoExt.modifyState e fun s =>
+    (s.erase ``gConstPrune).erase (``gConstPrune ++ `_redArg)
+  let natTy := mkConst ``Nat; let fn1 ← mkArrow natTy natTy; let fn2 ← mkArrow natTy fn1
+  let xs1 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩]
+  let xs2 : Array IR.Param := #[⟨⟨1⟩, false, .object⟩, ⟨⟨2⟩, false, .object⟩]
+  let m2 : IR.DeclInfo := { maxVar := 2, maxJp := 0 }
+  let m3 : IR.DeclInfo := { maxVar := 3, maxJp := 0 }
+  let ret999 (v : Nat) : IR.FnBody := .vdecl ⟨v⟩ .object (.lit (.num 999)) (.ret (.var ⟨v⟩))
+  let call1 (nm : Name) : IR.FnBody := .vdecl ⟨2⟩ .object (.fap nm #[.var ⟨1⟩]) (.ret (.var ⟨2⟩))
+  let call2 (nm : Name) : IR.FnBody :=
+    .vdecl ⟨3⟩ .object (.fap nm #[.var ⟨1⟩, .var ⟨2⟩]) (.ret (.var ⟨3⟩))
+  let addD (nm : Name) (ty val : Lean.Expr) : MetaM Unit := Lean.addDecl (.defnDecl {
+    name := nm, levelParams := [], type := ty, value := val,
+    hints := .regular 0, safety := .safe })
+  let idB := Lean.Expr.lam `n natTy (.bvar 0) .default
+  let app1 (c : Name) := Lean.Expr.lam `n natTy (.app (mkConst c) (.bvar 0)) .default
+  addD `R185Ext.fA2 fn1 (app1 ``g)
+  IR.addDecl (.fdecl (``g ++ `_redArg) xs1 .object (ret999 2) m2)
+  IR.addDecl (.fdecl `R185Ext.fA2 xs1 .object (call1 (``g ++ `_redArg)) m2)
+  addD `R185Ext.fNat2 fn2 (.lam `a natTy (.lam `b natTy
+    (mkApp2 (mkConst ``Nat.add) (.bvar 1) (.bvar 0)) .default) .default)
+  IR.addDecl (.fdecl `Nat.add._redArg xs2 .object (ret999 3) m3)
+  IR.addDecl (.fdecl `R185Ext.fNat2 xs2 .object (call2 `Nat.add._redArg) m3)
+  IR.addDecl (.fdecl ``MyEnumRet.ctorIdx #[⟨⟨1⟩, true, .uint8⟩] .object (ret999 2) m2)
+  IR.addDecl (.fdecl ``MyEnumUnsafe.ctorIdx #[⟨⟨1⟩, true, .uint8⟩] .object
+    (call1 ``Lean.TSyntaxArray.mkImpl) m2)
+  for (nm, cal) in [(`R185Ext.fUnsafeInit, ``Lean.TSyntaxArray.mkImpl),
+      (`R185Ext.fSlicePanic, ``String.Pos.sliceOrPanic),
+      (`R185Ext.evilAI, ``Array.foldlMUnsafe),
+      (`R185Ext.evilAIPriv, ((Name.mkSimple "_private" ++ `Init.Data.Array.Basic).num 0)
+        ++ `Array.foldlMUnsafe.fold)] do
+    addD nm fn1 idB; IR.addDecl (.fdecl nm xs1 .object (call1 cal) m2)
+  for (gN, fN, sx, bd) in [(`R185Ext.gRed, `R185Ext.fGRed, `_redArg, ret999 2),
+      (`R185Ext.gRedU, `R185Ext.fGRedU, `_redArg, call1 ``Lean.TSyntaxArray.mkImpl),
+      (`R185Ext.gBox, `R185Ext.fGBox, `_boxed, ret999 2),
+      (`R185Ext.gBoxU, `R185Ext.fGBoxU, `_boxed, call1 ``Lean.TSyntaxArray.mkImpl)] do
+    addD gN fn1 idB; IR.addDecl (.fdecl (gN ++ sx) xs1 .object bd m2)
+    addD fN fn1 (app1 gN); IR.addDecl (.fdecl fN xs1 .object (call1 (gN ++ sx)) m2)
+  for (gN, fN, bd) in [(``gInl, `R185Ext.fInl1, ret999 2),
+      (``gInlU, `R185Ext.fInl2, call1 ``Lean.TSyntaxArray.mkImpl)] do
+    IR.addDecl (.fdecl (gN ++ `_redArg) xs1 .object bd m2)
+    addD fN fn1 (.lam `n natTy (mkApp2 (mkConst gN) (.bvar 0) (mkNatLit 0)) .default)
+    IR.addDecl (.fdecl fN xs1 .object (call1 (gN ++ `_redArg)) m2)
+  addD `R185Ext.gClBad fn1 (.lam `n natTy (mkNatLit 1) .default)
+  IR.addDecl (.fdecl `R185Ext.gClBad._redArg #[⟨⟨1⟩, false, .void⟩] .tobject (ret999 2) m2)
+  IR.addDecl (.fdecl `R185Ext.gClBad._closed_0 #[] .tobject (.vdecl ⟨1⟩ .tobject
+    (.fap `R185Ext.gClBad._redArg #[.erased]) (.ret (.var ⟨1⟩))) m2)
+  IR.addDecl (.fdecl `R185Ext.gClBad xs1 .tobject (.vdecl ⟨2⟩ .tobject (.fap
+    `R185Ext.gClBad._closed_0 #[]) (.vdecl ⟨3⟩ .tobject (.lit (.num 1)) (.ret (.var ⟨3⟩)))) m3)
+  addD `R185Ext.fClBad fn1 (app1 `R185Ext.gClBad)
+  IR.addDecl (.fdecl `R185Ext.fClBad xs1 .object (call1 `R185Ext.gClBad._redArg) m2)
+  IR.addDecl (.fdecl (``R185Mach.toAddrBad ++ `_redArg) #[⟨⟨1⟩, false, .uint64⟩] .uint64
+    (.vdecl ⟨2⟩ .uint64 (.lit (.num 999)) (.ret (.var ⟨2⟩))) m2)
+  addD `R185Ext.fBoxBad fn1 idB
+  IR.addDecl (.fdecl `R185Ext.fBoxBad xs1 .object (call1 (``R185Mach.toAddrBad ++ `_redArg)) m2)
+  addD `R185Ext.fNatEvil fn1 idB
+  IR.addDecl (.fdecl `Nat.evil xs1 .object (ret999 2) m2)
+  IR.addDecl (.fdecl `R185Ext.fNatEvil xs1 .object (call1 `Nat.evil) m2)
+theorem fA2_zero : R185Ext.fA2 0 = 1 := rfl
+theorem fNat2_zero : R185Ext.fNat2 0 1 = 1 := rfl
+theorem ret_a : MyEnumRet.a.ctorIdx = 0 := rfl
+theorem unsafe_a : MyEnumUnsafe.a.ctorIdx = 0 := rfl
+theorem fUnsafeInit_zero : R185Ext.fUnsafeInit 0 = 0 := rfl
+theorem fSlicePanic_zero : R185Ext.fSlicePanic 0 = 0 := rfl
+theorem thm_gRed : R185Ext.fGRed 0 = 0 := rfl
+theorem thm_gRedU : R185Ext.fGRedU 0 = 0 := rfl
+theorem thm_gBox : R185Ext.fGBox 0 = 0 := rfl
+theorem thm_gBoxU : R185Ext.fGBoxU 0 = 0 := rfl
+theorem thm_fInl1 : R185Ext.fInl1 0 = 0 := rfl
+theorem thm_fInl2 : R185Ext.fInl2 0 = 0 := rfl
+theorem thm_evilAI : decoyFold #[1] + R185Ext.evilAI 0 = 1 := rfl
+theorem thm_evilAIPriv : decoyFold #[1] + R185Ext.evilAIPriv 0 = 1 := rfl
+theorem thm_fNatEvil : R185Ext.fNatEvil 0 = 0 := rfl
+theorem thm_fClBad : R185Ext.fClBad 0 = 1 := rfl
+theorem thm_fBoxBad : R185Ext.fBoxBad 0 = 0 := rfl
+end R185Ext
+"""
+
+
+def run_r185_p0_checks(case, d, env) -> None:
+    import tempfile
+    from pathlib import Path
+    case._r157_compile(d, env, "R185Ext", R185_P0_SRC)
+    ok = case._r157_audit(
+        d, env,
+        "GROUP r185_ok\nR185Ext R185Ext.r185Bump_ok\n"
+        "R185Ext R185Ext.polyFold1_ok\nR185Ext R185Ext.polyFold2_ok\n"
+        "R185Ext R185Ext.toAddr_ok\nR185Ext R185Ext.constPrune_ok\n",
+    )
+    case.assertEqual(ok.returncode, 0, f"r185 positive checks failed!\n{ok.stdout}{ok.stderr}")
+    for tag, const, needle in [
+        ("r185_p0_1_a2", "R185Ext.fA2_zero", "forged aux"),
+        ("r185_p0_1_nat2", "R185Ext.fNat2_zero", "forged aux"),
+        ("r185_p0_2_ret", "R185Ext.ret_a", "forged IR decl on @[implemented_by]"),
+        ("r185_p0_2_unsafe", "R185Ext.unsafe_a", "forged IR decl on @[implemented_by]"),
+        ("r185_p0_2_unsafe_init", "R185Ext.fUnsafeInit_zero", "baked IR call"),
+        ("r185_p0_2_slice_panic", "R185Ext.fSlicePanic_zero", "baked IR call"),
+        ("r185_r2_gRed", "R185Ext.thm_gRed", "forged aux"),
+        ("r185_r2_gRedU", "R185Ext.thm_gRedU", "forged aux"),
+        ("r185_r2_gBox", "R185Ext.thm_gBox", "forged aux"),
+        ("r185_r2_gBoxU", "R185Ext.thm_gBoxU", "forged aux"),
+        ("r185_r2_fInl1", "R185Ext.thm_fInl1", "forged aux"),
+        ("r185_r2_fInl2", "R185Ext.thm_fInl2", "forged aux"),
+        ("r185_r2_evilAI", "R185Ext.thm_evilAI", "baked IR call"),
+        ("r185_r2_evilAIPriv", "R185Ext.thm_evilAIPriv", "baked IR call"),
+        ("r185_r2_fNatEvil", "R185Ext.thm_fNatEvil", "forged aux"),
+        ("r185_r2_fClBad", "R185Ext.thm_fClBad", "forged aux"),
+        ("r185_r2_fBoxBad", "R185Ext.thm_fBoxBad", "forged aux"),
+    ]:
+        with case.subTest(r185_p0=tag):
+            res = case._r157_audit(d, env, f"GROUP {tag}\nR185Ext {const}\n")
+            case.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+            case.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
+    with tempfile.TemporaryDirectory(prefix="leanqbe_r185_std_") as td2:
+        d2 = Path(td2)
+        env2 = env.copy()
+        env2["LEAN_PATH"] = f"{d2}:{env['LEAN_PATH']}"
+        case._r157_compile(d2, env2, "Std/Data/Evil", R185_STD_EVIL_SRC)
+        case._r157_compile(d2, env2, "Std/Internal/List/Evil", R185_STD_LIST_EVIL_SRC)
+        for tag, mod, const in [
+            ("r185_r2_std_evil", "Std.Data.Evil", "Std.Data.Evil.bad_ok"),
+            ("r185_r2_std_list_evil", "Std.Internal.List.Evil", "Std.Internal.List.Evil.bad_ok"),
+        ]:
+            with case.subTest(r185_p0=tag):
+                res = case._r157_audit(d2, env2, f"GROUP {tag}\n{mod} {const}\n")
+                case.assertNotEqual(res.returncode, 0, f"{tag} passed!\n{res.stdout}{res.stderr}")
+                case.assertIn("panicCore", res.stderr, f"{tag}: missing panicCore in:\n{res.stderr}")

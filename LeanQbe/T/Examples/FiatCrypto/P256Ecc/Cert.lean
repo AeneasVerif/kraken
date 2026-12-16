@@ -444,8 +444,10 @@ def eccPointSelLeak (out pa pb : BitVec 64) : LeakTrace :=
   eccCallSelLeak (out + 64#64) (pa + 64#64) (pb + 64#64)
 def feSqrNBodyLeak (px : BitVec 64) : Nat → LeakTrace
   | 0 => []
-  | 1 => eccCall2Leak "p256_sqr" px px ++ [.branch false]
-  | k + 2 => eccCall2Leak "p256_sqr" px px ++ [.branch true] ++ feSqrNBodyLeak px (k + 1)
+  | k + 1 =>
+    match k with
+    | 0 => eccCall2Leak "p256_sqr" px px ++ [.branch false]
+    | _ => eccCall2Leak "p256_sqr" px px ++ [.branch true] ++ feSqrNBodyLeak px k
 def feSqrNCallLeak (px : BitVec 64) (n : Nat) : LeakTrace :=
   .call "p256_fe_sqr_n" :: feSqrNBodyLeak px n
 
@@ -527,15 +529,17 @@ def pointAddCallLeak (out pp pq ws : BitVec 64) : LeakTrace :=
 
 def scalarmultLoopLeak (ws : BitVec 64) : Nat → LeakTrace
   | 0 => []
-  | 1 =>
+  | k + 1 =>
+    match k with
+    | 0 =>
       pointDoubleCallLeak (ws + 480#64) (ws + 480#64) ws ++
       pointAddCallLeak (ws + 576#64) (ws + 480#64) (ws + 384#64) ws ++
       eccPointSelLeak (ws + 480#64) (ws + 480#64) (ws + 576#64) ++ [.branch false]
-  | k + 2 =>
+    | _ =>
       pointDoubleCallLeak (ws + 480#64) (ws + 480#64) ws ++
       pointAddCallLeak (ws + 576#64) (ws + 480#64) (ws + 384#64) ws ++
       eccPointSelLeak (ws + 480#64) (ws + 480#64) (ws + 576#64) ++ [.branch true] ++
-      scalarmultLoopLeak ws (k + 1)
+      scalarmultLoopLeak ws k
 
 /-- Deterministic public leakage trace for `p256_point_neg`. -/
 def p256PointNegPubLeak (pub : P256PointNegPub) : LeakTrace :=

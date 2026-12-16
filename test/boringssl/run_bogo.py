@@ -25,7 +25,8 @@ FULLMOD_OLEAN_REL = (
     / "T"
     / "Examples"
     / "BoringSsl"
-    / "FullMod.olean"
+    / "Src"
+    / "Full.olean"
 )
 
 GO_PACKAGES = [
@@ -180,10 +181,12 @@ def ensure_bssl_obj(
 
 
 def extract_header(root: Path, out_hdr: Path) -> None:
-    types_src = (root / "LeanQbe" / "T" / "Examples" / "BoringSsl" / "Types.lean").read_text()
+    types_src = (
+        root / "LeanQbe" / "T" / "Examples" / "BoringSsl" / "Src" / "Header.lean"
+    ).read_text()
     m = re.search(r'cpp0_header!\s+"bssl_tls13\.hpp"\s+"(.*?)\n"\n', types_src, re.S)
     if not m:
-        raise RuntimeError("failed to extract bssl_tls13.hpp from Types.lean")
+        raise RuntimeError("failed to extract bssl_tls13.hpp from Src/Header.lean")
     out_hdr.write_text(m.group(1) + "\n")
 
 

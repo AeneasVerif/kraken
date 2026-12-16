@@ -18,6 +18,7 @@ LeanQbe/T/Examples/BRep/Hub.lean merge=leanqbe-hub
 LeanQbe/T/Examples/BoringSsl/Hub.lean merge=leanqbe-hub
 LeanQbe/T/Examples/Flint/Hub.lean merge=leanqbe-hub
 LeanQbe/T/Examples/NumOpt/Hub.lean merge=leanqbe-hub
+LeanQbe/T/Examples/Quartz/Hub.lean merge=leanqbe-hub
 LeanQbe/T/Examples/Kissat/BaseHub.lean merge=leanqbe-hub
 
 # Vendored upstream Intel XED datafiles (preserve exact byte-for-byte SHA-256).

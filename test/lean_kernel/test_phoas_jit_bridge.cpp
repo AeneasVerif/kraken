@@ -27,6 +27,10 @@ extern lean_object* l_Lean_importModules(
     lean_object* plugins, uint8_t leak_env, uint8_t load_exts,
     uint8_t level, lean_object* arts);
 extern lean_object* lean_name_mk_string(lean_object* pre, lean_object* str);
+extern lean_object* lean_name_mk_numeral(lean_object* pre, lean_object* num);
+extern lean_object* lean_mk_definition_val(
+    lean_object* name, lean_object* lparams, lean_object* type, lean_object* value,
+    lean_object* hints, uint8_t safety, lean_object* all);
 extern lean_object* lean_expr_mk_const(lean_object* nm, lean_object* lvls);
 extern lean_object* lean_expr_mk_app(lean_object* fn, lean_object* arg);
 extern lean_object* lean_expr_mk_lit(lean_object* lit);
@@ -75,6 +79,12 @@ static lean_object* mk_str_lit_e(const char* s) {
   return lean_expr_mk_lit(lit);
 }
 
+static lean_object* mk_str_lit_bytes_e(const char* s, size_t len) {
+  lean_object* lit = lean_alloc_ctor(1u, 1u, 0u);
+  lean_ctor_set(lit, 0u, lean_mk_string_from_bytes(s, len));
+  return lean_expr_mk_lit(lit);
+}
+
 static uint64_t now_ns() {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -92,6 +102,33 @@ static lean_object* mk_name(const char* dotted) {
     p = dot + 1;
   }
   return nm;
+}
+
+static lean_object* add_mod_alias_defn(
+    lean_object* kenv, lean_object* nm, lean_object* target_mod_nm) {
+  lean_object* mod_ty = lean_expr_mk_const(mk_name("LeanQbe.T.Module"), lean_box(0));
+  lean_inc(target_mod_nm);
+  lean_object* mod_val = lean_expr_mk_const(target_mod_nm, lean_box(0));
+  lean_object* all_list = lean_alloc_ctor(1u, 2u, 0u);
+  lean_inc(nm);
+  lean_ctor_set(all_list, 0u, nm);
+  lean_ctor_set(all_list, 1u, lean_box(0));
+  lean_inc(nm);
+  lean_object* dv = lean_mk_definition_val(
+      nm, lean_box(0), mod_ty, mod_val, lean_box(1) /* abbrev */, 1u /* safe */, all_list);
+  lean_object* decl = lean_alloc_ctor(1u /* defnDecl */, 1u, 0u);
+  lean_ctor_set(decl, 0u, dv);
+  lean_inc(kenv);
+  lean_object* add_r = lean_add_decl(kenv, 0u, 1024u, decl, lean_box(0));
+  lean_dec_ref(decl);
+  if (lean_is_scalar(add_r) || lean_obj_tag(add_r) != 1u) {
+    lean_dec_ref(add_r);
+    return nullptr;
+  }
+  lean_object* next_kenv = lean_ctor_get(add_r, 0u);
+  lean_inc(next_kenv);
+  lean_dec_ref(add_r);
+  return next_kenv;
 }
 
 static lean_object* mk_import(const char* mod_name, uint8_t is_meta) {
@@ -704,6 +741,206 @@ int main(int argc, char** argv) {
       return 64;
     }
     printf("PASS[T6d P1-2 arena_stride overflow rejected]: %s\n", err);
+
+    /* =========================================================================
+     * TEST 7: Audit R193-P0-1 (Embedded-NUL fn) & R193-P0-2 (Injective Name Keys)
+     * ========================================================================= */
+    /* T7a: Direct injective key verification across all 4 collision families + edge cases. */
+    {
+      lean_object* nm_A = lean_name_mk_string(lean_box(0), lean_mk_string("A"));
+      lean_inc(nm_A);
+      lean_object* fam1_a = lean_name_mk_string(nm_A, lean_mk_string("b.c"));     /* A.«b.c» */
+      lean_inc(nm_A);
+      lean_object* fam1_b = lean_name_mk_string(
+          lean_name_mk_string(nm_A, lean_mk_string("b")), lean_mk_string("c"));   /* A.b.c */
+      lean_inc(nm_A);
+      lean_object* fam2_a = lean_name_mk_string(nm_A, lean_mk_string("1"));       /* A.«1» */
+      lean_inc(nm_A);
+      lean_object* fam2_b = lean_name_mk_numeral(nm_A, lean_box(1));              /* .num A 1 */
+      lean_inc(nm_A);
+      lean_object* fam3_a = lean_name_mk_string(nm_A, lean_mk_string(""));        /* A.«» */
+      lean_object* fam3_b = lean_name_mk_string(lean_box(0), lean_mk_string("A.")); /* «A.» */
+      lean_object* fam4_a = lean_name_mk_string(
+          lean_box(0), lean_mk_string_from_bytes("f\0x", 3u));                    /* «f\0x» */
+      lean_object* fam4_b = lean_name_mk_string(lean_box(0), lean_mk_string("f")); /* f */
+      lean_dec(nm_A);
+
+      auto enc_key = [](lean_object* nm, std::string& out) -> bool {
+        char buf[512];
+        size_t n = 0u;
+        if (!lk_phoas_jit_encode_name_key(nm, buf, sizeof(buf), &n)) return false;
+        out.assign(buf, n);
+        return true;
+      };
+
+      struct ColPair { const char* label; lean_object* a; lean_object* b; };
+      ColPair pairs[4] = {
+        {"A.«b.c» vs A.b.c", fam1_a, fam1_b},
+        {"A.«1» vs .num A 1", fam2_a, fam2_b},
+        {"A.«» vs «A.»", fam3_a, fam3_b},
+        {"«f\\0x» vs f", fam4_a, fam4_b},
+      };
+      for (int i = 0; i < 4; i++) {
+        std::string ka, kb;
+        if (!enc_key(pairs[i].a, ka) || !enc_key(pairs[i].b, kb) || ka == kb) {
+          fprintf(stderr, "FAIL[T7a %s]: injective key collision or encode error!\n",
+                  pairs[i].label);
+          return 70;
+        }
+      }
+      /* Verify exact byte-for-byte encoding of embedded-NUL Name.str component. */
+      std::string k_nul, k_f;
+      if (!enc_key(fam4_a, k_nul) || !enc_key(fam4_b, k_f) ||
+          k_nul != std::string("AS3:f\0x", 7u) || k_f != std::string("AS1:f", 5u)) {
+        fprintf(stderr, "FAIL[T7a embedded-NUL bytes]: len=%zu/%zu\n", k_nul.size(), k_f.size());
+        return 71;
+      }
+
+      /* Fail-closed: big GMP/mpz Name.num MUST be rejected. */
+      TestRawMpz bigz{};
+      __gmpz_init(&bigz);
+      uint64_t* bl = static_cast<uint64_t*>(__gmpz_realloc(&bigz, 2));
+      bl[0] = 0ULL;
+      bl[1] = 1ULL;
+      bigz._mp_size = 2;
+      lean_object* big_nat = lean_alloc_mpz(&bigz);
+      __gmpz_clear(&bigz);
+      lean_object* nm_bignum = lean_name_mk_numeral(lean_box(0), big_nat);
+      char tmpbuf[128];
+      size_t tmplen = 999u;
+      if (lk_phoas_jit_encode_name_key(nm_bignum, tmpbuf, sizeof(tmpbuf), &tmplen) != 0) {
+        fprintf(stderr, "FAIL[T7a big-nat Name.num]: expected rejection!\n");
+        return 72;
+      }
+      lean_dec(nm_bignum);
+
+      /* Fail-closed: recursion depth > 256 MUST be rejected. */
+      lean_object* nm_deep = lean_box(0);
+      for (int d = 0; d < 260; d++) {
+        nm_deep = lean_name_mk_string(nm_deep, lean_mk_string("x"));
+      }
+      if (lk_phoas_jit_encode_name_key(nm_deep, tmpbuf, sizeof(tmpbuf), &tmplen) != 0) {
+        fprintf(stderr, "FAIL[T7a depth>256 Name]: expected rejection!\n");
+        return 73;
+      }
+      lean_dec(nm_deep);
+      printf("PASS[T7a R193-P0-2 injective name keys]: 4 collision families + big-nat + depth>256\n");
+
+      /* T7b: Live cache separation in g_lookup_cache & g_ir_code_cache across all 4 families! */
+      lk_phoas_jit_clear_lookup_cache();
+      lean_inc(kenv);
+      lean_object* kenv_col = kenv;
+      for (int i = 0; i < 4; i++) {
+        lean_object* next1 = add_mod_alias_defn(kenv_col, pairs[i].a, nm_three);
+        lean_dec(kenv_col);
+        if (!next1) {
+          fprintf(stderr, "FAIL[T7b setup %s a]: add_mod_alias_defn failed\n", pairs[i].label);
+          return 74;
+        }
+        lean_object* next2 = add_mod_alias_defn(next1, pairs[i].b, nm_collatz);
+        lean_dec(next1);
+        if (!next2) {
+          fprintf(stderr, "FAIL[T7b setup %s b]: add_mod_alias_defn failed\n", pairs[i].label);
+          return 74;
+        }
+        kenv_col = next2;
+      }
+      for (int i = 0; i < 4; i++) {
+        LkPhoasJitCode c_a{}, c_bad{}, c_b{}, c_a2{}, c_b2{};
+        err[0] = '\0';
+        rc = lk_phoas_jit_compile_and_load(
+            kenv_col, 1, pairs[i].a, "three_buf_mix", &c_a, err, sizeof(err));
+        if (rc != LK_PHOAS_JIT_OK || c_a.cache_hit != 0u || c_a.arity != 6u) {
+          fprintf(stderr, "FAIL[T7b %s cold a]: rc=%d hit=%u arity=%u err=%s\n",
+                  pairs[i].label, rc, c_a.cache_hit, c_a.arity, err);
+          return 75;
+        }
+        /* Must NOT hit cached `pairs[i].a` when compiling colliding `pairs[i].b`! */
+        err[0] = '\0';
+        rc = lk_phoas_jit_compile_and_load(
+            kenv_col, 1, pairs[i].b, "three_buf_mix", &c_bad, err, sizeof(err));
+        if (rc != LK_PHOAS_JIT_ERR_GATE) {
+          fprintf(stderr, "FAIL[T7b %s collision]: expected ERR_GATE, got rc=%d hit=%u!\n",
+                  pairs[i].label, rc, c_bad.cache_hit);
+          return 76;
+        }
+        err[0] = '\0';
+        rc = lk_phoas_jit_compile_and_load(
+            kenv_col, 1, pairs[i].b, "collatz_check", &c_b, err, sizeof(err));
+        if (rc != LK_PHOAS_JIT_OK || c_b.cache_hit != 0u || c_b.arity != 2u) {
+          fprintf(stderr, "FAIL[T7b %s cold b]: rc=%d hit=%u arity=%u err=%s\n",
+                  pairs[i].label, rc, c_b.cache_hit, c_b.arity, err);
+          return 77;
+        }
+        /* Both entries must remain independently cached with distinct code handles. */
+        rc = lk_phoas_jit_compile_and_load(
+            kenv_col, 1, pairs[i].a, "three_buf_mix", &c_a2, err, sizeof(err));
+        if (rc != LK_PHOAS_JIT_OK || c_a2.cache_hit != 1u || c_a2.arity != 6u ||
+            c_a2.code_base != c_a.code_base) {
+          fprintf(stderr, "FAIL[T7b %s rehit a]: rc=%d hit=%u arity=%u\n",
+                  pairs[i].label, rc, c_a2.cache_hit, c_a2.arity);
+          return 78;
+        }
+        rc = lk_phoas_jit_compile_and_load(
+            kenv_col, 1, pairs[i].b, "collatz_check", &c_b2, err, sizeof(err));
+        if (rc != LK_PHOAS_JIT_OK || c_b2.cache_hit != 1u || c_b2.arity != 2u ||
+            c_b2.code_base != c_b.code_base) {
+          fprintf(stderr, "FAIL[T7b %s rehit b]: rc=%d hit=%u arity=%u\n",
+                  pairs[i].label, rc, c_b2.cache_hit, c_b2.arity);
+          return 79;
+        }
+      }
+      printf("PASS[T7b R193-P0-2 live cache separation]: 0 cross-hits across all 4 collision families\n");
+      lean_dec(kenv_col);
+      lean_dec(fam1_a); lean_dec(fam1_b);
+      lean_dec(fam2_a); lean_dec(fam2_b);
+      lean_dec(fam3_a); lean_dec(fam3_b);
+      lean_dec(fam4_a); lean_dec(fam4_b);
+    }
+
+    /* T7c (R193-P0-1): Empty and embedded-NUL `fn` literals MUST be rejected fail-closed! */
+    {
+      lean_object* fn_empty = mk_str_lit_bytes_e("", 0u);
+      lean_object* fn_nul_mid = mk_str_lit_bytes_e("lrat_check_bytes\0extra", 22u);
+      lean_object* fn_nul_lead = mk_str_lit_bytes_e("\0lrat_check_bytes", 17u);
+      lean_object* bad_fns[3] = {fn_empty, fn_nul_mid, fn_nul_lead};
+      const char* bad_lbls[3] = {"empty", "mid-NUL", "lead-NUL"};
+      for (int i = 0; i < 3; i++) {
+        err[0] = '\0';
+        lean_object* bad_out = lk_phoas_jit_eval_qbe3wp_expr(
+            kenv, 1, mod_e, bad_fns[i], b0_e, b1_e, b2_e, hwp_real,
+            &q3_code, &q3_res, err, sizeof(err));
+        if (bad_out != nullptr || strstr(err, "empty or NUL-containing fn literal") == nullptr) {
+          fprintf(stderr, "FAIL[T7c R193-P0-1 %s]: out=%p err=%s\n",
+                  bad_lbls[i], (void*)bad_out, err);
+          return 80;
+        }
+      }
+      printf("PASS[T7c R193-P0-1 empty/embedded-NUL fn literals rejected]: %s\n", err);
+      lean_dec(fn_empty);
+      lean_dec(fn_nul_mid);
+      lean_dec(fn_nul_lead);
+    }
+
+    /* T7d (Bonus R193-P0-2): Single-component `«LeanQbe.T.Native.zeroByteArray»` spoof MUST fail! */
+    {
+      lean_object* spoof_nm = lean_name_mk_string(
+          lean_box(0), lean_mk_string("LeanQbe.T.Native.zeroByteArray"));
+      lean_object* spoof_b2 = lean_expr_mk_app(
+          lean_expr_mk_const(spoof_nm, lean_box(0)), mk_nat_lit_e(67108864ULL));
+      err[0] = '\0';
+      lean_object* bad_spoof = lk_phoas_jit_eval_qbe3wp_expr(
+          kenv, 1, mod_e, fn_e, b0_e, b1_e, spoof_b2, hwp_real,
+          &q3_code, &q3_res, err, sizeof(err));
+      if (bad_spoof != nullptr ||
+          strstr(err, "unrecognized or non-canonical ByteArray") == nullptr) {
+        fprintf(stderr, "FAIL[T7d dotted-name ByteArray spoof]: out=%p err=%s\n",
+                (void*)bad_spoof, err);
+        return 81;
+      }
+      printf("PASS[T7d dotted-name ByteArray constant spoof rejected]: %s\n", err);
+      lean_dec(spoof_b2);
+    }
 
     lean_dec(hwp_real);
     lean_dec(b2_e);

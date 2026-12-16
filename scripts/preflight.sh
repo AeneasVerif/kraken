@@ -354,6 +354,26 @@ step_4c_boringssl_fidelity() {
   fi
 }
 
+step_4d_leankernel_fidelity() {
+  local lk_changed
+  lk_changed="$({
+    if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+      git diff --name-only --diff-filter=ACMRD "$BASE" -- \
+        LeanQbe/T/Examples/LeanKernel scripts/check_lk_upstream_fidelity.py 2>/dev/null || true
+    else
+      git diff --name-only --diff-filter=ACMRD HEAD -- \
+        LeanQbe/T/Examples/LeanKernel scripts/check_lk_upstream_fidelity.py 2>/dev/null || true
+    fi
+    git ls-files --others --exclude-standard -- \
+      LeanQbe/T/Examples/LeanKernel scripts/check_lk_upstream_fidelity.py 2>/dev/null || true
+  } | sed '/^$/d' | head -n 1 || true)"
+
+  if [ -n "$lk_changed" ] && [ -f "$ROOT/scripts/check_lk_upstream_fidelity.py" ]; then
+    echo "== preflight: 4d. LeanKernel upstream fidelity & deviation revert guard (<2s) =="
+    timeout 30 python3 -B "$ROOT/scripts/check_lk_upstream_fidelity.py" --root "$ROOT" --verify-revert
+  fi
+}
+
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     timeout 90 bash "$ROOT/native/check.sh" --static-only
@@ -721,6 +741,14 @@ step_3h_olean_bloat() {
   timeout 90 python3 -B "$ROOT/scripts/audit_olean_bloat.py" "${args[@]}"
 }
 
+step_3i_eager_fallbacks() {
+  if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    timeout 15 python3 -B "$ROOT/scripts/lint_eager_fallbacks.py" --root "$ROOT" --base "$BASE"
+  else
+    timeout 15 python3 -B "$ROOT/scripts/lint_eager_fallbacks.py" --root "$ROOT"
+  fi
+}
+
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
@@ -791,8 +819,14 @@ if [ -f "$ROOT/scripts/audit_olean_bloat.py" ]; then
     step_3h_olean_bloat
 fi
 
+if [ -f "$ROOT/scripts/lint_eager_fallbacks.py" ]; then
+  launch_step "3i" "== preflight: 3i. eager-fallback thunk lint (<1s) ==" \
+    step_3i_eager_fallbacks
+fi
+
 launch_step "4" "" step_4_kissat_c0
 launch_step "4c" "" step_4c_boringssl_fidelity
+launch_step "4d" "" step_4d_leankernel_fidelity
 
 for i in "${!STEP_PIDS[@]}"; do
   pid="${STEP_PIDS[$i]}"

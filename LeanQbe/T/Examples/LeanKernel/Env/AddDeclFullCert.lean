@@ -10,6 +10,7 @@ public import LeanQbe.T.MainLinkGen
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Examples.LeanKernel.Core.FullCert
 public import LeanQbe.T.Examples.LeanKernel.Env.Cert
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
@@ -60,6 +61,8 @@ open LeanQbe.T.Examples.LeanKernel.Env.AddDecl LeanQbe.T.Examples.LeanKernel.Env
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl LeanQbe.T.Examples.LeanKernel.Env.ProofsEnv
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 open LeanQbe.T.Examples.LeanKernel.Env.Cert LeanQbe.T.Examples.LeanKernel.Env.QuotProofs
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp
 open LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
 open LeanQbe.T.Examples.LeanKernel.Env.Inductive LeanQbe.T.Examples.LeanKernel.Env.InductiveNested
 open LeanQbe.T.Examples.LeanKernel.Env.InductiveProofs
@@ -97,19 +100,22 @@ public section
   , lk_whnf_cache_init, lk_whnf_cache_lookup
   , lk_whnf_ctx_init, lk_whnf_ctx_set_fuel, lk_whnf_ctx_last_err ]
 
-/-- Exact `5` remaining external callees across the unified `600`-fn declaration-checking layer. -/
+/-- Exact `7` remaining external callees across the unified `609`-fn declaration-checking layer. -/
 @[expose] def lkAddDeclIndFullExterns : List Extern :=
   [ ⟨"lk_env_find_rt", [i64, i64, i64, i64], [i64]⟩
   , ⟨"lk_expr_check_structural", [i64, i64], [i32]⟩
   , ⟨"lk_lctx_get_type", [i64, i64], [i64]⟩
   , ⟨"lk_lctx_mk_lambda", [i64, i64, i64, i64, i64, i32], [i64]⟩
-  , ⟨"lk_lctx_mk_pi", [i64, i64, i64, i64, i64, i32], [i64]⟩ ]
+  , ⟨"lk_lctx_mk_pi", [i64, i64, i64, i64, i64, i32], [i64]⟩
+  , ⟨"lk_env_update_clean_single", [i64, i64, i64, i64], [i32]⟩
+  , ⟨"lk_env_update_clean_induct_block", [i64, i64, i64, i64, i64], [i32]⟩ ]
 
-/-- Deduplicated `569`-fn prefix containing all `6` closed `ModuleOk` base modules plus all
-`69/69` `Inductive` + `25/25` `InductiveNested` + `17` `QuotBuild` + `6` `AddDeclChecks`. -/
+/-- Deduplicated `578`-fn prefix containing all `6` closed `ModuleOk` base modules plus
+`9` `Std3CleanFlags`, `69/69` `Inductive`, `25/25` `InductiveNested`, `17` `QuotBuild`, and `6`
+`AddDeclChecks`. -/
 @[expose] def lkAddDeclIndPrefixFns : List Fn :=
   lkCoreFullCertMod.fns ++ lkEnvRuntimeExtra_fns ++ lkEnvDeclFull_fns ++
-  lkEnvUpstreamCert_fns ++ lkEnvTableFull_fns ++ lkEnvWhnfExtra_fns ++
+  lkEnvUpstreamCert_fns ++ lkEnvTableFull_fns ++ lkStd3CleanFlags_fns ++ lkEnvWhnfExtra_fns ++
   lkLocalCtxCore_fns ++ lkLocalCtxValidateOwn_fns ++
   lkIndCoreOwn_fns ++ lkIndWpOwn_fns ++ lkIndWp4Own_fns ++ lkIndRem37_fns ++
   lkIndNested_fns ++ lkQuotBuild_fns ++ lkAddDeclChecks_fns
@@ -118,11 +124,11 @@ public section
 @[expose] def lkQuotAddDeclTailFns : List Fn :=
   lkQuotCore_fns ++ lkAddDeclCore_fns
 
-/-- Full deduplicated `600`-fn list for `lkAddDeclIndFullMod`. -/
+/-- Full deduplicated `609`-fn list for `lkAddDeclIndFullMod`. -/
 @[expose] def lkAddDeclIndFullFns : List Fn :=
   lkAddDeclIndPrefixFns ++ lkQuotAddDeclTailFns
 
-/-- Unified closed acyclic declaration-checking module (`600` fns, `5` externs, `0` exits). -/
+/-- Unified closed acyclic declaration-checking module (`609` fns, `7` externs, `0` exits). -/
 @[expose] def lkAddDeclIndFullMod : LeanQbe.T.Module :=
   { fns := lkAddDeclIndFullFns
     externs := lkAddDeclIndFullExterns
@@ -135,7 +141,7 @@ theorem lkAddDeclIndFullMod_roOk :
     lkAddDeclIndFullMod.fns.all (fun fn => fn.checkRoOk []) = true := by
   t_kernel_rfl
 
-theorem lkAddDeclIndFullMod_fns_length : lkAddDeclIndFullMod.fns.length = 600 := by
+theorem lkAddDeclIndFullMod_fns_length : lkAddDeclIndFullMod.fns.length = 609 := by
   have hCore : lkCoreFullCertMod.fns.length = lkCoreFullCertSpecs.length := by
     have h := congrArg List.length lkCoreFullCertSpecs_sigs
     simpa only [List.length_map] using h.symm
@@ -146,6 +152,7 @@ theorem lkAddDeclIndFullMod_fns_length : lkAddDeclIndFullMod.fns.length = 600 :=
   have hDecl : lkEnvDeclFull_fns.length = 129 := rfl
   have hUp : lkEnvUpstreamCert_fns.length = 15 := rfl
   have hTbl : lkEnvTableFull_fns.length = 23 := rfl
+  have hSc : lkStd3CleanFlags_fns.length = 9 := rfl
   have hLctx : lkLocalCtxCore_fns.length = 23 := rfl
   have hQCore : lkQuotCore_fns.length = 8 := rfl
   have hQBuild : lkQuotBuild_fns.length = 17 := rfl
@@ -156,9 +163,9 @@ theorem lkAddDeclIndFullMod_fns_length : lkAddDeclIndFullMod.fns.length = 600 :=
     lkQuotAddDeclTailFns, List.length_append, hCore, lkCoreFullCertSpecs, lkCoreCertSpecs, hMh,
     lkCoreLeanObjSpecs, lkCoreNameLevelSpecs, lkCoreExprReplaceSpecs, lkCoreStrUpdatersSpecs,
     lkCoreHashMapSpecs, lkCoreAlgBaseSpecs, lkCoreAlgLevelInstSpecs, lkCoreAlgExprMapSpecs,
-    lkEnvRuntimeExtra_fns, hDecl, hUp, hTbl, lkEnvWhnfExtra_fns, hLctx, lkLocalCtxValidateOwn_fns,
-    lkIndCoreOwn_fns, lkIndWpOwn_fns, lkIndWp4Own_fns, lkIndRem37_fns, hNest, hQBuild, hQCore,
-    hAChk, hACore, List.length_cons, List.length_nil]
+    lkEnvRuntimeExtra_fns, hDecl, hUp, hTbl, hSc, lkEnvWhnfExtra_fns, hLctx,
+    lkLocalCtxValidateOwn_fns, lkIndCoreOwn_fns, lkIndWpOwn_fns, lkIndWp4Own_fns, lkIndRem37_fns,
+    hNest, hQBuild, hQCore, hAChk, hACore, List.length_cons, List.length_nil]
 
 end
 
@@ -227,7 +234,7 @@ private theorem wpRoInd_of_ofTable_sub {ro : RoState} {Γ : Env} {Ψ : CodeSpecE
 private theorem mem_pfx_coreFull {f : Fn} (h : f ∈ lkCoreFullCertMod.fns) :
     f ∈ lkAddDeclIndPrefixFns := by
   simp only [lkAddDeclIndPrefixFns, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl
-    (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h)))))))))))))
+    (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h))))))))))))))
 
 private theorem mem_pfx_coreBase {f : Fn} (h : f ∈ lkCoreCertMod.fns) :
     f ∈ lkAddDeclIndPrefixFns :=
@@ -250,6 +257,11 @@ private theorem mem_pfx_envUp {f : Fn} (h : f ∈ lkEnvUpstreamCert_fns) :
   repeat (first | (apply List.mem_append_right; exact h; done) | apply List.mem_append_left)
 
 private theorem mem_pfx_envTbl {f : Fn} (h : f ∈ lkEnvTableFull_fns) :
+    f ∈ lkAddDeclIndPrefixFns := by
+  dsimp only [lkAddDeclIndPrefixFns]
+  repeat (first | (apply List.mem_append_right; exact h; done) | apply List.mem_append_left)
+
+private theorem mem_pfx_cleanFlags {f : Fn} (h : f ∈ lkStd3CleanFlags_fns) :
     f ∈ lkAddDeclIndPrefixFns := by
   dsimp only [lkAddDeclIndPrefixFns]
   repeat (first | (apply List.mem_append_right; exact h; done) | apply List.mem_append_left)
@@ -330,6 +342,14 @@ private theorem lkEnvCertMod_sub_pfx : ∀ f ∈ lkEnvCertMod.fns, f ∈ lkAddDe
       | (refine mem_pfx_whnfExtra ?_; simp [lkEnvWhnfExtra_fns]; done)
       | (refine mem_pfx_coreFull ?_; simp [lkCoreFullCertMod, lkCoreHashMap_fns]; done)
 
+private theorem lkStd3CleanFlagsCertMod_sub_pfx :
+    ∀ f ∈ lkStd3CleanFlagsCertMod.fns, f ∈ lkAddDeclIndPrefixFns := by
+  intro f hf
+  simp only [lkStd3CleanFlagsCertMod, List.mem_append] at hf
+  rcases hf with hEnv | hSc
+  · exact lkEnvCertMod_sub_pfx f hEnv
+  · exact mem_pfx_cleanFlags hSc
+
 private theorem lkLocalCtxValidateCertMod_sub_pfx :
     ∀ f ∈ lkLocalCtxValidateCertMod.fns, f ∈ lkAddDeclIndPrefixFns := by
   intro f hf
@@ -406,7 +426,7 @@ public section
 `lkAddDeclIndFullMod.fns`. -/
 @[expose] def lkFullBase0Env (Γext : Env) : Env :=
   envOr lkCoreFullCertEnv
-    (envOr lkEnvCertEnv
+    (envOr lkStd3CleanFlagsCertEnv
       (envOr lkLocalCtxValidateCertEnv
         (envOr lkQuotBuildCertEnv
           (envOr lkAddDeclChecksCertEnv
@@ -436,7 +456,9 @@ feeding the `31` `QuotCore` + `AddDeclCore` steps. -/
   let S_set  : Spec [i64, i64, i64, i64] [i32] := cSpec Γbase "lk_env_set_const" t4 [i32]
   let S_find : Spec [i64, i64, i64, i64] [i64] := cSpec Γbase "lk_env_find_rt" t4 t1
   let S_st   : Spec [i64, i64] [i32]           := cSpec Γbase "lk_expr_check_structural" t2 [i32]
-  let S_sto  : Spec [i64, i64, i64, i64, i32] [.bool, i32] := lkEnvStoreConstSpec S_add S_set
+  let S_upd  : Spec [i64, i64, i64, i64] [i32] :=
+    cSpec Γbase "lk_env_update_clean_single" t4 [i32]
+  let S_sto  : Spec [i64, i64, i64, i64, i32] [.bool, i32] := lkEnvStoreConstSpec S_add S_set S_upd
   [ ⟨lean__quot_check_fresh, fun _ => lkQuotCheckFreshSpec⟩
   , ⟨lean__quot_add_const, fun _ => lkQuotAddConstExpSpec S_add⟩
   , ⟨lean__quot_mk_name_exp, fun _ => lkQuotMkNameExpSpec⟩
@@ -500,6 +522,11 @@ private theorem sat_coreFull : lkCoreFullCertEnv.Sat lkCoreFullCertSpecs :=
     (by have h := congrArg (List.map Prod.fst) lkCoreFullCertSpecs_sigs
         simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h))
 
+private theorem sat_cleanFlags : lkStd3CleanFlagsCertEnv.Sat lkStd3CleanFlagsCertSpecs :=
+  Env.Sat.ofTable_self (nodup_of_checkAcyclicTrie lkStd3CleanFlagsCertMod_checkAcyclicTrie
+    (by have h := congrArg (List.map Prod.fst) lkStd3CleanFlagsCertSpecs_sigs
+        simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h))
+
 private theorem sat_quotBuild : lkQuotBuildCertEnv.Sat lkQuotBuildCertSpecs :=
   Env.Sat.ofTable_self (nodup_of_checkAcyclicTrie lkQuotBuildCertMod_checkAcyclicTrie
     (by have h := congrArg (List.map Prod.fst) lkQuotBuildCertSpecs_sigs
@@ -538,7 +565,14 @@ private theorem base0_has_core {Γext : Env} {nm : Sym} {as bs : List Ty} {S : S
 private theorem base0_has_env {Γext : Env} {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (hm : ⟨nm, as, bs, S, false⟩ ∈ lkEnvCertSpecs) : (lkFullBase0Env Γext).Has nm S :=
   has_of_sub_full (fun _ _ _ _ _ _ _ h => Or.inr (Or.inl h))
-    (Env.Sat.has_of_noExit_false lkEnvCertEnv_sat hm rfl)
+    (Env.Sat.has_of_noExit_false sat_cleanFlags (by
+      dsimp only [lkStd3CleanFlagsCertSpecs]; exact List.mem_append_left _ hm) rfl)
+
+private theorem base0_has_cleanFlags {Γext : Env} {nm : Sym} {as bs : List Ty} {S : Spec as bs}
+    (hm : ⟨nm, as, bs, S, false⟩ ∈ lkStd3CleanFlagsOwnSpecs) : (lkFullBase0Env Γext).Has nm S :=
+  has_of_sub_full (fun _ _ _ _ _ _ _ h => Or.inr (Or.inl h))
+    (Env.Sat.has_of_noExit_false sat_cleanFlags (by
+      dsimp only [lkStd3CleanFlagsCertSpecs]; exact List.mem_append_right _ hm) rfl)
 
 private theorem base0_has_quotBuild {Γext : Env} {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (hm : ⟨nm, as, bs, S, false⟩ ∈ lkQuotBuildOwnSpecs) : (lkFullBase0Env Γext).Has nm S :=
@@ -696,7 +730,7 @@ private theorem base0_empty_on_tail (Γext : Env) {nm : Sym}
     (h : lkFullBase0Env Γext nm as bs xs m Q X) : False := by
   rcases h with h1 | h2 | h3 | h4 | h5 | h6 | ⟨hni, _⟩
   · exact tail_not_in_ofTable lkCoreFullCertSpecs_sigs (fun _ => mem_pfx_coreFull) hnm h1
-  · exact tail_not_in_ofTable lkEnvCertSpecs_sigs lkEnvCertMod_sub_pfx hnm h2
+  · exact tail_not_in_ofTable lkStd3CleanFlagsCertSpecs_sigs lkStd3CleanFlagsCertMod_sub_pfx hnm h2
   · exact tail_not_in_ofTable lkLocalCtxValidateCertSpecs_sigs lkLocalCtxValidateCertMod_sub_pfx
       hnm h3
   · exact tail_not_in_ofTable lkQuotBuildCertSpecs_sigs lkQuotBuildCertMod_sub_pfx hnm h4
@@ -804,9 +838,10 @@ private theorem step_ok_full {ro : RoState} {Ψ : CodeSpecEnv} {Γ₀ Γbase : E
     rw [heq.1] at hm; exact hnd'.1 hm
   · exact hemp t (List.mem_cons_of_mem _ ht) xs m Q X h
 
-private theorem lkEnvStoreConstSpec_mono_full {S_add S_set : Spec [i64, i64, i64, i64] [i32]}
-    (hA : SpecMono S_add) (hS : SpecMono S_set) :
-    SpecMono (lkEnvStoreConstSpec S_add S_set) := by
+private theorem lkEnvStoreConstSpec_mono_full
+    {S_add S_set S_upd : Spec [i64, i64, i64, i64] [i32]}
+    (hA : SpecMono S_add) (hS : SpecMono S_set) (hU : SpecMono S_upd) :
+    SpecMono (lkEnvStoreConstSpec S_add S_set S_upd) := by
   rintro ⟨rt, pool, env, ci, chk, ⟨⟩⟩ m Q1 Q2 _ _ h hi
   dsimp only [lkEnvStoreConstSpec] at h ⊢
   by_cases hc : chk ≠ 0#32
@@ -815,13 +850,15 @@ private theorem lkEnvStoreConstSpec_mono_full {S_add S_set : Spec [i64, i64, i64
       dsimp only at h' ⊢
       by_cases hrc : rc ≠ 0#32
       · rw [ite_eq_left hrc] at h' ⊢; exact hi _ _ h'
-      · rw [ite_eq_right hrc] at h' ⊢; exact hi _ _ h'
+      · rw [ite_eq_right hrc, ite_eq_left hc] at h' ⊢
+        exact lkCps_mono hU h' fun _ _ => hi _ _
   · rw [ite_eq_right hc] at h ⊢
     exact lkCps_mono hS h fun ⟨rc, ⟨⟩⟩ m' h' => by
       dsimp only at h' ⊢
       by_cases hrc : rc ≠ 0#32
       · rw [ite_eq_left hrc] at h' ⊢; exact hi _ _ h'
-      · rw [ite_eq_right hrc] at h' ⊢; exact hi _ _ h'
+      · rw [ite_eq_right hrc, ite_eq_right hc] at h' ⊢
+        exact lkCps_mono lkEnvInvalidateCleanSpec_mono h' fun _ _ => hi _ _
 
 private theorem stepBindSub {Γ₀ : Env} {s : InductiveNestedWp2.EnvStep}
     {ss : List InductiveNestedWp2.EnvStep}
@@ -850,6 +887,7 @@ private theorem lkQuotAddDeclCoreSteps_ok (Γext : Env) (Ψ : RoState → CodeSp
   have hsub0 : EnvSub Γb Γb := fun _ _ _ _ _ _ _ h => h
   have hStM := lkEnvStoreConstSpec_mono_full
     (cSpec_mono Γb "lk_env_add_const" t4 [i32]) (cSpec_mono Γb "lk_env_set_const" t4 [i32])
+    (cSpec_mono Γb "lk_env_update_clean_single" t4 [i32])
   have hPsi := hΨm ro
   dsimp only [lkQuotAddDeclCoreSteps] at hnd0 hemp0 ⊢
   -- 1. lean__quot_check_fresh
@@ -904,6 +942,8 @@ private theorem lkQuotAddDeclCoreSteps_ok (Γext : Env) (Ψ : RoState → CodeSp
       (hB hb (base0_has_core (mem_core_nl (by fmem lkCoreNameLevelSpecs))) (fun _ _ _ _ x => x))
       (hB hb (base0_has_env (mem_env_tbl (by fmem lkEnvTableFullSpecs))) (fun _ _ _ _ x => x))
       (hB hb (base0_has_env (mem_env_tbl (by fmem lkEnvTableFullSpecs))) (fun _ _ _ _ x => x))
+      (hB hb (base0_has_cleanFlags (by fmem lkStd3CleanFlagsOwnSpecs)) (fun _ _ _ _ x => x))
+      (hB hb (base0_has_cleanFlags (by fmem lkStd3CleanFlagsOwnSpecs)) (fun _ _ _ _ x => x))
       (hB hb (base0_has_env (mem_env_tbl (by fmem lkEnvTableFullSpecs))) (fun _ _ _ _ x => x))
       (hB hb (base0_has_quotBuild (by fmem lkQuotBuildOwnSpecs)) (fun _ _ _ _ x => x))
       (hB hb (base0_has_quotBuild (by fmem lkQuotBuildOwnSpecs)) (fun _ _ _ _ x => x))
@@ -955,8 +995,9 @@ private theorem lkQuotAddDeclCoreSteps_ok (Γext : Env) (Ψ : RoState → CodeSp
     lean__expect_ok_rc_wp ro Γ (Ψ ro) xs m Q X h) fun hsub14 hemp14 hnd14 => ?_
   -- 15. lean__env_store_const
   refine step_ok_full hsub14 hemp14 hnd14 (fun Γ hb _ hm xs m Q X h =>
-    lean__env_store_const_wp ro Γ (Ψ ro) _ _ (cSpec_mono _ _ _ _) (cSpec_mono _ _ _ _)
-      (cSpec_has hb hm _ _ _) (cSpec_has hb hm _ _ _)
+    lean__env_store_const_wp ro Γ (Ψ ro) _ _ _ (cSpec_mono _ _ _ _) (cSpec_mono _ _ _ _)
+      (cSpec_mono _ _ _ _) (cSpec_has hb hm _ _ _) (cSpec_has hb hm _ _ _) (cSpec_has hb hm _ _ _)
+      (hB hb (base0_has_cleanFlags (by fmem lkStd3CleanFlagsOwnSpecs)) (fun _ _ _ _ x => x))
       (hB hb (base0_has_quotBuild (by fmem lkQuotBuildOwnSpecs)) (fun _ _ _ _ x => x))
       xs m Q X h) fun hsub15 hemp15 hnd15 => ?_
   have h9to10 := stepBindSub hemp9
@@ -1179,8 +1220,8 @@ theorem lkAddDeclIndFullMod_fns_wf : ∀ fn ∈ lkAddDeclIndFullMod.fns, fn.Wf :
   intro fn hfn
   simp only [lkAddDeclIndFullMod, lkAddDeclIndFullFns, lkAddDeclIndPrefixFns,
     lkQuotAddDeclTailFns, List.mem_append] at hfn
-  rcases hfn with ((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) | h10) |
-      h11) | h12) | h13) | h14) | h15) | (h16 | h17)
+  rcases hfn with (((((((((((((((h1 | h2) | h3) | h4) | h5) | hSc) | h6) | h7) | h8) | h9) |
+      h10) | h11) | h12) | h13) | h14) | h15) | (h16 | h17)
   · exact lkCoreFullCertMod_allFns_wf.mem fn h1
   · simp only [lkEnvRuntimeExtra_fns, List.mem_cons, List.not_mem_nil, or_false] at h2
     rcases h2 with rfl | rfl | rfl | rfl
@@ -1191,6 +1232,7 @@ theorem lkAddDeclIndFullMod_fns_wf : ∀ fn ∈ lkAddDeclIndFullMod.fns, fn.Wf :
   · exact lkEnvDeclFull_allFns_wf.mem fn h3
   · exact lkEnvUpstreamCert_allFns_wf.mem fn h4
   · exact lkEnvTableFull_allFns_wf.mem fn h5
+  · exact lkStd3CleanFlags_fns_wf fn hSc
   · simp only [lkEnvWhnfExtra_fns, List.mem_cons, List.not_mem_nil, or_false] at h6
     rcases h6 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact lk_expr_is_ground_wf
@@ -1288,8 +1330,8 @@ theorem lkAddDeclIndFullMod_moduleOkRoInd (Γext : Env) (Ψ : RoState → CodeSp
     · exact wpRoInd_of_ofTable_sub lkCoreFullCertMod_moduleOk lkCoreFullCertSpecs_sigs
         (fun f hf => mem_full_of_pfx (mem_pfx_coreFull hf))
         (InductiveNestedWp2.envSub_trans (fun _ _ _ _ _ _ _ h => Or.inl h) hSubB0) hmem h1
-    · exact wpRoInd_of_ofTable_sub lkEnvCertMod_moduleOk lkEnvCertSpecs_sigs
-        (fun f hf => mem_full_of_pfx (lkEnvCertMod_sub_pfx f hf))
+    · exact wpRoInd_of_ofTable_sub lkStd3CleanFlagsCertMod_moduleOk lkStd3CleanFlagsCertSpecs_sigs
+        (fun f hf => mem_full_of_pfx (lkStd3CleanFlagsCertMod_sub_pfx f hf))
         (InductiveNestedWp2.envSub_trans (fun _ _ _ _ _ _ _ h => Or.inr (Or.inl h)) hSubB0)
         hmem h2
     · exact wpRoInd_of_ofTable_sub lkLocalCtxValidateCertMod_moduleOk
@@ -1737,7 +1779,10 @@ theorem lkFullLayer3Base_unwrap_add_const {Γext : Env} {Ψ : RoState → CodeSp
     · exact False.elim (hNotin (by decide) hw)
   rcases hb0 with hc | he | hl | hq | ha | hi | ⟨hni, _⟩
   · exact False.elim (hNotin (by decide) hc)
-  · exact hFromEnvCert he
+  · dsimp only [lkStd3CleanFlagsCertEnv, lkStd3CleanFlagsCertSpecs] at he
+    rcases hApp he with he0 | hsc
+    · exact hFromEnvCert he0
+    · exact False.elim (hNotin (by decide) hsc)
   · exact False.elim (hNotin (by decide) hl)
   · exact False.elim (hNotin (by decide) hq)
   · dsimp only [lkAddDeclChecksCertEnv, lkAddDeclChecksCertSpecs] at ha
@@ -1947,7 +1992,8 @@ theorem lkQuotAddDeclCoreSteps_take22_17 (Γb : Env) (Ψ : CodeSpecEnv) :
         ⟨lean__add_axiom, fun _ => lkLeanAddAxiomSpec Ψ
           (cSpec Γb "lk_expr_check_structural" t2 [i32])
           (lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
-            (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
+            (cSpec Γb "lk_env_set_const" t4 [i32])
+            (cSpec Γb "lk_env_update_clean_single" t4 [i32]))⟩ ::
         ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 18 := rfl
 
 /-- List split exposing `lean__add_defn` at index 18 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`. -/
@@ -1957,7 +2003,8 @@ theorem lkQuotAddDeclCoreSteps_take22_18 (Γb : Env) (Ψ : CodeSpecEnv) :
         ⟨lean__add_defn, fun _ => lkLeanAddDefnSpec Ψ
           (cSpec Γb "lk_expr_check_structural" t2 [i32])
           (lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
-            (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
+            (cSpec Γb "lk_env_set_const" t4 [i32])
+            (cSpec Γb "lk_env_update_clean_single" t4 [i32]))⟩ ::
         ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 19 := rfl
 
 /-- List split exposing `lean__add_thm` at index 19 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`. -/
@@ -1967,7 +2014,8 @@ theorem lkQuotAddDeclCoreSteps_take22_19 (Γb : Env) (Ψ : CodeSpecEnv) :
         ⟨lean__add_thm, fun _ => lkLeanAddThmSpec Ψ
           (cSpec Γb "lk_expr_check_structural" t2 [i32])
           (lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
-            (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
+            (cSpec Γb "lk_env_set_const" t4 [i32])
+            (cSpec Γb "lk_env_update_clean_single" t4 [i32]))⟩ ::
         ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 20 := rfl
 
 /-- List split exposing `lean__add_opaque` at index 20 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`.
@@ -1978,7 +2026,8 @@ theorem lkQuotAddDeclCoreSteps_take22_20 (Γb : Env) (Ψ : CodeSpecEnv) :
         ⟨lean__add_opaque, fun _ => lkLeanAddOpaqueSpec Ψ
           (cSpec Γb "lk_expr_check_structural" t2 [i32])
           (lkEnvStoreConstSpec (cSpec Γb "lk_env_add_const" t4 [i32])
-            (cSpec Γb "lk_env_set_const" t4 [i32]))⟩ ::
+            (cSpec Γb "lk_env_set_const" t4 [i32])
+            (cSpec Γb "lk_env_update_clean_single" t4 [i32]))⟩ ::
         ((lkQuotAddDeclCoreSteps Γb Ψ).take 22).drop 21 := rfl
 
 /-- List split exposing `lean__add_mutual` at index 21 of `(lkQuotAddDeclCoreSteps Γb Ψ).take 22`.
@@ -2016,8 +2065,8 @@ theorem lkQuotAddDeclCoreSteps_take22_20_ni (Γb : Env) (Ψ : CodeSpecEnv) :
 structure LkAddDeclIndFullCert : Prop where
   acyclicTrie : lkAddDeclIndFullMod.checkAcyclicTrie = true
   roOk        : lkAddDeclIndFullMod.fns.all (fun fn => fn.checkRoOk []) = true
-  fnCount     : lkAddDeclIndFullMod.fns.length = 600
-  extCount    : lkAddDeclIndFullMod.externs.length = 5
+  fnCount     : lkAddDeclIndFullMod.fns.length = 609
+  extCount    : lkAddDeclIndFullMod.externs.length = 7
   indCovered  : ∀ fn ∈ lkInd_fns, fn ∈ lkAddDeclIndFullMod.fns
   nestCovered : ∀ fn ∈ lkIndNested_fns, fn ∈ lkAddDeclIndFullMod.fns
   quotCovered : ∀ fn ∈ lkQuot_fns, fn ∈ lkAddDeclIndFullMod.fns

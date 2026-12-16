@@ -13,9 +13,9 @@ eliding redundant `B` jumps and preserving `STP`/`LDP` pairs verbatim.
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Arm64
+
+@[expose] public section
 
 open LeanQbe.T
 open LeanQbe.T.BlockLayout
@@ -28,23 +28,6 @@ inductive ArmBrCond where
   | tbz (w : RegWidth) (r : RegOrZr w) (bit : Nat)
   | tbnz (w : RegWidth) (r : RegOrZr w) (bit : Nat)
   deriving Repr, DecidableEq
-
-/-- `Lean.ToExpr` instance enabling staged `BlockLayout` elaboration (`MainCertLayoutStaged`)
-on all AAPCS64 Arm64 certificates. -/
-instance : Lean.ToExpr ArmBrCond where
-  toTypeExpr := Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond
-  toExpr
-    | .cond c => Lean.mkApp (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cond) (Lean.toExpr c)
-    | .cbz w r =>
-      Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbz) (Lean.toExpr w) (Lean.toExpr r)
-    | .cbnz w r =>
-      Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbnz) (Lean.toExpr w) (Lean.toExpr r)
-    | .tbz w r b =>
-      Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbz)
-        (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
-    | .tbnz w r b =>
-      Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbnz)
-        (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
 
 /-- Logical negation of an `ArmBrCond`. -/
 def ArmBrCond.neg : ArmBrCond → ArmBrCond
@@ -196,5 +179,51 @@ def armLayoutOps : LayoutOps Directive ArmBrCond where
 /-- AAPCS64 AArch64 verified profile-free block-placement & branch-polarity layout pass. -/
 def armLayoutDirs (dirs : List Directive) : List Directive :=
   layoutDirs armLayoutOps dirs
+
+end
+
+public meta section
+
+/-- `Lean.ToExpr` instance enabling staged `BlockLayout` elaboration (`MainCertLayoutStaged`)
+on all AAPCS64 Arm64 certificates. -/
+instance : Lean.ToExpr ArmBrCond where
+  toTypeExpr := Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond
+  toExpr bc :=
+    let wE : RegWidth → Lean.Expr
+      | .W32 => Lean.mkConst ``RegWidth.W32
+      | .W64 => Lean.mkConst ``RegWidth.W64
+    let xE : XReg → Lean.Expr
+      | .X0 => Lean.mkConst ``XReg.X0 | .X1 => Lean.mkConst ``XReg.X1
+      | .X2 => Lean.mkConst ``XReg.X2 | .X3 => Lean.mkConst ``XReg.X3
+      | .X4 => Lean.mkConst ``XReg.X4 | .X5 => Lean.mkConst ``XReg.X5
+      | .X6 => Lean.mkConst ``XReg.X6 | .X7 => Lean.mkConst ``XReg.X7
+      | .X8 => Lean.mkConst ``XReg.X8 | .X9 => Lean.mkConst ``XReg.X9
+      | .X10 => Lean.mkConst ``XReg.X10 | .X11 => Lean.mkConst ``XReg.X11
+      | .X12 => Lean.mkConst ``XReg.X12 | .X13 => Lean.mkConst ``XReg.X13
+      | .X14 => Lean.mkConst ``XReg.X14 | .X15 => Lean.mkConst ``XReg.X15
+      | .X16 => Lean.mkConst ``XReg.X16 | .X17 => Lean.mkConst ``XReg.X17
+      | .X18 => Lean.mkConst ``XReg.X18 | .X19 => Lean.mkConst ``XReg.X19
+      | .X20 => Lean.mkConst ``XReg.X20 | .X21 => Lean.mkConst ``XReg.X21
+      | .X22 => Lean.mkConst ``XReg.X22 | .X23 => Lean.mkConst ``XReg.X23
+      | .X24 => Lean.mkConst ``XReg.X24 | .X25 => Lean.mkConst ``XReg.X25
+      | .X26 => Lean.mkConst ``XReg.X26 | .X27 => Lean.mkConst ``XReg.X27
+      | .X28 => Lean.mkConst ``XReg.X28 | .X29 => Lean.mkConst ``XReg.X29
+      | .X30 => Lean.mkConst ``XReg.X30
+    let rE {w : RegWidth} : RegOrZr w → Lean.Expr
+      | .low (.reg r) w' =>
+        Lean.mkApp2 (Lean.mkConst ``RegOrZr.low)
+          (Lean.mkApp (Lean.mkConst ``XRegOrXzr.reg) (xE r)) (wE w')
+      | .low .XZR w' =>
+        Lean.mkApp2 (Lean.mkConst ``RegOrZr.low) (Lean.mkConst ``XRegOrXzr.XZR) (wE w')
+    match bc with
+    | .cond c => Lean.mkApp (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cond) (Lean.toExpr c)
+    | .cbz w r => Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbz) (wE w) (rE r)
+    | .cbnz w r => Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbnz) (wE w) (rE r)
+    | .tbz w r b =>
+      Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbz) (wE w) (rE r) (Lean.toExpr b)
+    | .tbnz w r b =>
+      Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbnz) (wE w) (rE r) (Lean.toExpr b)
+
+end
 
 end LeanQbe.T.Arm64

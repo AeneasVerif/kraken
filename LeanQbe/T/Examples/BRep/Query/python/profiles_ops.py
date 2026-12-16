@@ -928,6 +928,10 @@ def export_step_ap214(
         n_broken_loops=int(rep.n_broken_loops),
         n_collapsed_verts=int(rep.n_collapsed_verts),
         fail_reason=rep.fail_reason.decode("utf-8", errors="replace"),
+        step_verified_x64=bool(rep.x64_verified),
+        step_export_v2_used=bool(rep.used_export_v2),
+        schema="ap214",
+        x64_err_code=int(rep.x64_err_code),
     )
 
 

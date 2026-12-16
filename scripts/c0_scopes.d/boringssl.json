@@ -1,0 +1,94 @@
+{
+  "name": "BoringSsl",
+  "root": "LeanQbe/T/Examples/BoringSsl/",
+  "mod_prefix": "LeanQbe.T.Examples.BoringSsl",
+  "src_map": {
+    "Crypto/Mem": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Mem.lean"
+    ],
+    "Crypto/Bytestring/Cbs": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Bytestring/Cbs.lean"
+    ],
+    "Crypto/Bytestring/Cbb": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Bytestring/Cbb.lean"
+    ],
+    "Crypto/Fipsmodule/Digest/Digests": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Fipsmodule/Digest/Digests.lean"
+    ],
+    "Crypto/Fipsmodule/Cipher/EAes": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Fipsmodule/Cipher/EAes.lean"
+    ],
+    "Crypto/Cipher/EChaCha20Poly1305": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Cipher/EChaCha20Poly1305.lean"
+    ],
+    "Crypto/Bio/BioMem": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Bio/BioMem.lean"
+    ],
+    "Crypto/Curve25519/Curve25519": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/Curve25519/Curve25519.lean"
+    ],
+    "Crypto/X509/X509": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Crypto/X509/X509.lean"
+    ],
+    "Ssl/SslTranscript": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/SslTranscript.lean"
+    ],
+    "Ssl/SslAeadCtx": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/SslAeadCtx.lean"
+    ],
+    "Ssl/TlsRecord": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/TlsRecord.lean"
+    ],
+    "Ssl/Tls13Enc": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13Enc.lean"
+    ],
+    "Ssl/SslX509": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/SslX509.lean"
+    ],
+    "Ssl/Tls13Both": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13Both.lean"
+    ],
+    "Ssl/Tls13Client": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13Client.lean"
+    ],
+    "Ssl/Handshake": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Handshake.lean"
+    ],
+    "Ssl/HandshakeClient": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/HandshakeClient.lean"
+    ],
+    "Ssl/Tls13Server": [
+      "LeanQbe/T/Examples/BoringSsl/Src/Ssl/Tls13Server.lean"
+    ]
+  },
+  "legacy_globs": [],
+  "legacy_import_re": "(?:^|\\.)BoringSsl\\.Proofs(?:Core|Handshake|Server)(?:\\.|$)",
+  "legacy_label": "BoringSsl.Proofs{Core,Handshake,Server}",
+  "exempt_spec_top": [
+    "Core",
+    "Ref",
+    "Crypto/Mem",
+    "Crypto/Bytestring/Cbs",
+    "Crypto/Bytestring/Cbb",
+    "Crypto/Fipsmodule/Digest/Digests",
+    "Crypto/Fipsmodule/Cipher/EAes",
+    "Crypto/Cipher/EChaCha20Poly1305",
+    "Crypto/Bio/BioMem",
+    "Crypto/Curve25519/Curve25519",
+    "Crypto/X509/X509",
+    "Ssl/SslTranscript",
+    "Ssl/SslAeadCtx",
+    "Ssl/TlsRecord",
+    "Ssl/Tls13Enc",
+    "Ssl/SslX509",
+    "Ssl/Tls13Both",
+    "Ssl/Tls13Client",
+    "Ssl/Handshake",
+    "Ssl/HandshakeClient",
+    "Ssl/Tls13Server"
+  ],
+  "gf_public_section": [],
+  "gf_spec_fn_universe": [],
+  "gf_proofs_fn_home": [],
+  "gf_hub_imports": {}
+}

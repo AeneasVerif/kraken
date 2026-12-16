@@ -10,6 +10,7 @@
 #define BREP_PROFILES_H
 
 #include "brep_exact_core.h"
+#include "brep_xform_prod_proto.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -270,6 +271,16 @@ u64 brep_make_polar_array_nf(BrepCtx *ctx,
                              i32 step_num,
                              u32 angle_den,
                              u64 flags);
+
+/* Phase 6 Wave P6-1 verified NativeBRepXformProd public helpers & live call telemetry */
+u64 brep_xform_prod_live_calls(void);
+u64 brep_make_cayley_polar_array_z_rat(BrepCtx *ctx, BrepShell *out, const BrepShell *src,
+                                       const BrepBigRat center[3],
+                                       i64 step_p, i64 step_q, u32 count, u64 flags);
+u64 brep_shell_transform_verified_xform(BrepCtx *ctx, BrepShell *out, const BrepShell *src,
+                                        const BrepXformMat3 *mat);
+u64 brep_shell_rotate_cayley_quat(BrepCtx *ctx, BrepShell *out, const BrepShell *src,
+                                  i64 w, i64 x, i64 y, i64 z);
 
 /* ============================================================================
  * 4. ISO 10303-214 AP214 STEP Root Export Helper

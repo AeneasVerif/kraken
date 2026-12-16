@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge3
-public import LeanQbe.T.Frontend.C0.Layout
+public import LeanQbe.T.Frontend.C0.Lir
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC FC.Head LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC FC.Head
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Src.Checker
 open LeanQbe.T.Examples.NumOpt.Proofs

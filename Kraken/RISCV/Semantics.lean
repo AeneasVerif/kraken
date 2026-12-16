@@ -7,12 +7,11 @@ public import Kraken.Effects
 meta import Kraken.Effects
 public import Kraken.Mem
 meta import Kraken.Mem
-public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
-@[expose] public section
-
 namespace Kraken.RISCV
+
+@[expose] public section
 
 -- Injective coercions only (matching AArch64/X64 Semantics)
 attribute [-instance] BitVec.instNatCast
@@ -55,7 +54,7 @@ structure RegFile (w : Nat) where
   X29 : BitVec w := 0#w
   X30 : BitVec w := 0#w
   X31 : BitVec w := 0#w
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 @[kstep] def RegFile.get {w : Nat} (regs : RegFile w) (r : Reg) : BitVec w :=
   match r with
@@ -98,7 +97,7 @@ structure CsrFile (w : Nat) where
   mim      : BitVec w := 0#w   -- VexRiscv custom CSR 0xBC0 (`mExtIrqMask`)
   mip      : BitVec w := 0#w   -- VexRiscv custom CSR 0xFC0 (`mExtIrqPending`)
   lrRes    : Bool     := false -- 1-bit addressless LR.W/SC.W reservation
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 /-- Whether CSR address `csr` is implemented in `CsrFile`. Unimplemented CSRs (e.g. `misa`,
 `satp`, `mcycle`) trap instead of silently succeeding with `.done`. -/
@@ -1043,5 +1042,14 @@ def Program.fakeLayout (prog : Program) (start : Int64 := 0x10000) : Executable 
   let data : MachineData 32 := { dmem := Mem.storeInt {} 0x100#32 4 42, regs := { X2 := 0x100#32 } }
   (Executable.eval .rv32im exe { data, pc := start }
     (fun st => st.pc == exe.addrOf prog.length)).map (·.data.regs.X11)
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for RegFile
+deriving instance Lean.ToExpr for CsrFile
+
+end
 
 end Kraken.RISCV

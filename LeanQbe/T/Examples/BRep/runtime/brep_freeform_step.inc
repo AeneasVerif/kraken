@@ -22,6 +22,7 @@ static bool ff_fmt_step_real(double v, char *buf, size_t sz) {
     size_t e_idx = len;
     bool has_dot = false;
     for (size_t i = 0; i < len; i++) {
+        if (tmp[i] == ',') tmp[i] = '.';
         if (tmp[i] == 'e') tmp[i] = 'E';
         if (tmp[i] == 'E' && e_idx == len) e_idx = i;
         if (tmp[i] == '.') has_dot = true;
@@ -89,8 +90,15 @@ static u64 ff_export_step_impl(const BrepFreeformSolid *sol,
         if (sol->faces[fi].patch_id >= sol->n_patches) return BREP_ERR_DEGENERATE;
     }
 
-    FILE *fp = fopen(path, "w");
-    if (!fp) return BREP_ERR_DEGENERATE;
+    size_t tlen = strlen(path) + 64u;
+    char *tmp_path = (char *)malloc(tlen);
+    bool use_tmp = (tmp_path != NULL && brep_step_make_temp_path(path, tmp_path, tlen));
+    const char *write_path = use_tmp ? tmp_path : path;
+    FILE *fp = fopen(write_path, "wb");
+    if (!fp) {
+        free(tmp_path);
+        return BREP_ERR_OOM;
+    }
     char safe_path[256], safe_name[128];
     ff_step_escape_str(path, safe_path, sizeof(safe_path));
     ff_step_escape_str((model_name && *model_name) ? model_name : "LeanQbe_Freeform",
@@ -293,7 +301,27 @@ static u64 ff_export_step_impl(const BrepFreeformSolid *sol,
     if (fclose(fp) != 0) ok = false;
 
     free(af_ids); free(gc_ec); free(gv_cp); free(gv_vp); free(face_surf_id);
-    return ok ? BREP_OK : BREP_ERR_DEGENERATE;
+    if (!ok) {
+        remove(write_path);
+        free(tmp_path);
+        return BREP_ERR_DEGENERATE;
+    }
+    if (brep_step_v2_verify_x64_available()) {
+        BrepStepVerifyReport vrep;
+        u64 vrc = brep_verify_step_file_x64(NULL, write_path, BREP_STEPV_FLAG_STRICT, &vrep);
+        if (vrc != BREP_OK || !vrep.ok) {
+            remove(write_path);
+            free(tmp_path);
+            return BREP_ERR_CERT_FAIL;
+        }
+    }
+    if (use_tmp && rename(tmp_path, path) != 0) {
+        remove(tmp_path);
+        free(tmp_path);
+        return BREP_ERR_OOM;
+    }
+    free(tmp_path);
+    return BREP_OK;
 }
 
 u64 brep_freeform_solid_export_step_ap214(const BrepFreeformSolid *sol,

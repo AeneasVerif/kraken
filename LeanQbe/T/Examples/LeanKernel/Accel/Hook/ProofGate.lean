@@ -865,6 +865,185 @@ u32 lk_ro_check_expr_std3(u64 env, u64 proof_o, LkProofGateScratch *sc) {
 }
 "
 
+/-! ### [STD3-CLEAN-CACHE] Read-Only `LkEnv` Clean-Bit Lookup, Leaf-Pruned Gate, & Fast Path -/
+
+lk_hook_c0! lkHookProofGateCache "
+#include \"c0_growable_alloc.h\"
+#include \"lk_proof_gate.h\"
+
+extern u32 lk_ro_is_ptr(u64 o);
+extern u32 lk_ro_obj_tag(u64 o);
+extern u64 lk_ro_ctor_get(u64 o, u32 i);
+extern u64 lk_ro_name_hash(u64 n);
+extern u32 lk_ro_name_eq(u64 a, u64 b);
+extern u32 lk_ro_expr_is_ground(u64 o);
+extern u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl);
+extern u64 lk_ro_env_find(u64 env, u64 name, u64 *path_buf, u64 path_cap);
+extern u32 lk_ro_name_is_std3_axiom(u64 nm_o);
+extern u32 lk_ro_name_is_std_quot(u64 nm_o);
+extern u32 lk_ro_cinfo_is_safe_decl(u64 ci_o);
+extern u32 lk_ro_enqueue_cinfo_names(u64 ci_o, u64 *vis, u64 vis_cap, u64 *vis_len_out);
+extern u32 lk_ro_push_cinfo_exprs(u64 ci_o, u64 *stk, u64 cap, u64 *sp_out);
+extern u64 lk_ro_scan_expr_stk(LkProofGateScratch *sc, u64 data_mask, u64 steps);
+extern u32 lk_ro_check_expr_std3(u64 env, u64 proof_o, LkProofGateScratch *sc);
+
+/* Strictly read-only O(1) lookup of `LK_ENTRY_STD3_CLEAN` on a local `LkEnv *` (`64` B):
+ * returns the verified clean `cinfo` pointer iff `upstream_env == 0`, `clean_valid == 1`,
+ * and the matching `LK_SLOT_USED` entry has `LK_ENTRY_STD3_CLEAN` set; else `0ULL`. */
+u64 lk_ro_env_clean_lookup(u64 lk_env_ptr, u64 nm) {
+  if (lk_env_ptr == 0ULL || nm == 0ULL) {
+    return 0ULL;
+  }
+  if (*(u64 *)(lk_env_ptr + 48ULL) != 0ULL) {
+    return 0ULL;
+  }
+  if ((*(u32 *)(lk_env_ptr + 32ULL) & 0x00000100u) == 0u) {
+    return 0ULL;
+  }
+  u64 es = *(u64 *)lk_env_ptr;
+  u64 cap = *(u64 *)(lk_env_ptr + 8ULL);
+  if (es == 0ULL || cap == 0ULL || (cap & (cap - 1ULL)) != 0ULL) {
+    return 0ULL;
+  }
+  u64 h = lk_ro_name_hash(nm);
+  u64 mask = cap - 1ULL;
+  u64 idx = h & mask;
+  u64 step = 0ULL;
+  while (step < cap) {
+    u64 base = es + (idx << 5ULL);
+    u64 raw_st = *(u64 *)(base + 24ULL);
+    u64 st = raw_st & 3ULL;
+    if (st == 0ULL) {
+      return 0ULL;
+    }
+    if (st == 1ULL && *(u64 *)(base + 8ULL) == h) {
+      u64 kn = *(u64 *)base;
+      if (kn == nm || lk_ro_name_eq(kn, nm) != 0u) {
+        if ((raw_st & 0x0000000100000000ULL) != 0ULL) {
+          return *(u64 *)(base + 16ULL);
+        }
+        return 0ULL;
+      }
+    }
+    idx = (idx + 1ULL) & mask;
+    step = step + 1ULL;
+  }
+  return 0ULL;
+}
+
+/* Strictly read-only cached `<= std3` proof gate:
+ * - O(1) top-level `.const c []` fast path when `lk_ro_env_clean_lookup(lk_env_ptr, c) != 0`.
+ * - O(|h|) leaf-pruned BFS treating already-clean constants as leaves.
+ * - Falls back cleanly to `lk_ro_check_expr_std3` when `lk_env_ptr == 0` or `clean_valid == 0`. */
+u32 lk_ro_check_expr_std3_cached(
+    u64 env, u64 proof_o, LkProofGateScratch *sc, u64 lk_env_ptr) {
+  if (lk_env_ptr == 0ULL) {
+    return lk_ro_check_expr_std3(env, proof_o, sc);
+  }
+  if (lk_ro_is_ptr(proof_o) != 0u && lk_ro_expr_is_ground(proof_o) != 0u &&
+      lk_ro_obj_tag(proof_o) == LK_H_EXPR_CONST &&
+      lk_ro_ctor_get(proof_o, 1u) == LK_H_LIST_NIL &&
+      lk_ro_env_clean_lookup(lk_env_ptr, lk_ro_ctor_get(proof_o, 0u)) != 0ULL) {
+    return 1u;
+  }
+  if (lk_ro_is_ptr(env) == 0u || (u64)sc == 0ULL || (u64)sc->expr_stk == 0ULL ||
+      sc->expr_cap == 0ULL || (u64)sc->vis_buf == 0ULL || sc->vis_cap == 0ULL ||
+      (u64)sc->wl.pairs == 0ULL || sc->wl.cap_pairs < 64ULL) {
+    return 0u;
+  }
+  if (lk_ro_is_ptr(proof_o) == 0u || lk_ro_expr_is_ground(proof_o) == 0u) {
+    return 0u;
+  }
+  u64 *stk = sc->expr_stk;
+  u64 expr_cap = sc->expr_cap;
+  u64 *vis = sc->vis_buf;
+  u64 vis_cap = sc->vis_cap;
+  u64 max_steps = sc->max_steps;
+  u64 *path_buf = sc->wl.pairs;
+  stk[0ULL] = proof_o;
+  sc->expr_sp = 1ULL;
+  sc->vis_len = 0ULL;
+  u64 steps = lk_ro_scan_expr_stk(sc, LK_EXPR_NO_FVAR_MVAR_LPARAM_MASK, 0ULL);
+  if (sc->expr_sp != 0ULL) {
+    return 0u;
+  }
+  u64 vis_head = 0ULL;
+  while (vis_head < sc->vis_len) {
+    if (steps >= max_steps) {
+      return 0u;
+    }
+    steps = steps + 1ULL;
+    u64 nm = vis[vis_head];
+    vis_head = vis_head + 1ULL;
+    if (lk_ro_env_clean_lookup(lk_env_ptr, nm) != 0ULL) {
+      continue;
+    }
+    u64 ci = lk_ro_env_find(env, nm, path_buf, 64ULL);
+    if (ci == 0ULL || lk_ro_cinfo_is_safe_decl(ci) == 0u) {
+      return 0u;
+    }
+    u32 ci_tag = lk_ro_obj_tag(ci);
+    if (ci_tag == LK_CINFO_AXIOM) {
+      if (lk_ro_name_is_std3_axiom(nm) == 0u) {
+        return 0u;
+      }
+    } else if (ci_tag == LK_CINFO_QUOT) {
+      if (lk_ro_name_is_std_quot(nm) == 0u) {
+        return 0u;
+      }
+    } else {
+      if (lk_ro_name_is_std_quot(nm) != 0u) {
+        return 0u;
+      }
+    }
+    if (lk_ro_enqueue_cinfo_names(ci, vis, vis_cap, &sc->vis_len) == 0u) {
+      return 0u;
+    }
+    sc->expr_sp = 0ULL;
+    if (lk_ro_push_cinfo_exprs(ci, stk, expr_cap, &sc->expr_sp) == 0u) {
+      return 0u;
+    }
+    u64 v = lk_ro_ctor_get(ci, 0u);
+    u64 cval = lk_ro_ctor_get(v, 0u);
+    u64 dmask = LK_EXPR_NO_FVAR_MVAR_MASK;
+    if (lk_ro_ctor_get(cval, 1u) == LK_H_LIST_NIL) {
+      dmask = LK_EXPR_NO_FVAR_MVAR_LPARAM_MASK;
+    }
+    steps = lk_ro_scan_expr_stk(sc, dmask, steps);
+    if (sc->expr_sp != 0ULL) {
+      return 0u;
+    }
+  }
+  sc->expr_sp = 0ULL;
+  return 1u;
+}
+
+/* Strictly read-only O(1) top-level `const`-proof fast path on `LkEnv *`. */
+u32 lk_ro_const_proof_fastpath(
+    u64 lk_env_ptr, u64 proof_o, u64 expected_ty, LkHookWorklist *wl) {
+  if (lk_env_ptr == 0ULL || lk_ro_is_ptr(proof_o) == 0u || expected_ty == 0ULL) {
+    return 0u;
+  }
+  if (lk_ro_obj_tag(proof_o) != LK_H_EXPR_CONST ||
+      lk_ro_ctor_get(proof_o, 1u) != LK_H_LIST_NIL) {
+    return 0u;
+  }
+  u64 ci = lk_ro_env_clean_lookup(lk_env_ptr, lk_ro_ctor_get(proof_o, 0u));
+  if (lk_ro_is_ptr(ci) == 0u) {
+    return 0u;
+  }
+  u64 v = lk_ro_ctor_get(ci, 0u);
+  if (lk_ro_is_ptr(v) == 0u) {
+    return 0u;
+  }
+  u64 cval = lk_ro_ctor_get(v, 0u);
+  if (lk_ro_is_ptr(cval) == 0u || lk_ro_ctor_get(cval, 1u) != LK_H_LIST_NIL) {
+    return 0u;
+  }
+  return lk_ro_expr_eq(lk_ro_ctor_get(cval, 2u), expected_ty, wl);
+}
+"
+
 @[expose] def lkHookProofGate_fns : List Fn :=
   lkHookProofGateCore_fns ++ lkHookProofGateWalk_fns
 
@@ -873,18 +1052,37 @@ u32 lk_ro_check_expr_std3(u64 env, u64 proof_o, LkProofGateScratch *sc) {
     externs := []
     exits := [] }
 
+@[expose] def lkHookProofGateCacheMod : LeanQbe.T.Module :=
+  { fns := lkHookProofGateMod.fns ++ lkHookProofGateCache_fns
+    externs := []
+    exits := [] }
+
 end
 
 #guard lkHookProofGateCore_fns.length == 6
 #guard lkHookProofGateWalk_fns.length == 8
 #guard lkHookProofGate_fns.length == 14
+#guard lkHookProofGateCache_fns.length == 3
 #guard lkHookProofGateMod.checkAcyclic == true
+#guard lkHookProofGateCacheMod.checkAcyclic == true
 #guard lkHookProofGate_fns.all (fun f => f.as.length <= 6)
+#guard lkHookProofGateCache_fns.all (fun f => f.as.length <= 6)
 
 public section
 
 theorem lkHookProofGateMod_checkAcyclic : lkHookProofGateMod.checkAcyclic = true := by
   t_kernel_rfl
+
+theorem lkHookProofGateCacheMod_checkAcyclic : lkHookProofGateCacheMod.checkAcyclic = true := by
+  t_kernel_rfl
+
+theorem lkHookProofGateCache_fns_wf : ∀ f ∈ lkHookProofGateCache_fns, f.Wf := by
+  intro f hf
+  simp only [lkHookProofGateCache_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl
+  · exact lk_ro_env_clean_lookup_wf
+  · exact lk_ro_check_expr_std3_cached_wf
+  · exact lk_ro_const_proof_fastpath_wf
 
 theorem lkHookProofGate_fns_wf : ∀ f ∈ lkHookProofGate_fns, f.Wf := by
   intro f hf

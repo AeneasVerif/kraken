@@ -13,14 +13,16 @@ all: $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/br
      $(BUILD_DIR)/brep_hlr.o $(BUILD_DIR)/brep_freeform.o
 
 $(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_proto.h \
-  brep_bsp3d_proto.h brep_bsp3d_fastpath.inc brep_cert_live_bridge.inc \
-  brep_cert_live_alg.inc brep_cert_live_alg_cross.inc brep_cert_live_uv.inc brep_cert_live_bvh.inc \
-  brep_cert_live_rays.inc brep_superpowers_certs_proto.h
+  brep_bsp3d_proto.h brep_bsp3d_fastpath.inc brep_step_v2_proto.h brep_step_v2_live.inc \
+  brep_cert_live_bridge.inc brep_cert_live_alg.inc brep_cert_live_alg_cross.inc \
+  brep_cert_live_uv.inc brep_cert_live_bvh.inc brep_cert_live_rays.inc \
+  brep_superpowers_certs_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD_DIR)/brep_profiles.o: brep_profiles.c brep_profiles.h brep_profiles_extrude.inc \
   brep_profiles_revolve.inc brep_profiles_xform.inc brep_profiles_polar.inc \
+  brep_xform_prod_proto.h brep_xform_prod_live.inc \
   brep_exact_core.h brep_tier0_proto.h
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<

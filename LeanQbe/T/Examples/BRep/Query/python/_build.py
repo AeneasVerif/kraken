@@ -54,7 +54,7 @@ BREP_DIR = QUERY_DIR.parent
 BREP_RUNTIME_DIR = BREP_DIR / "runtime"
 
 CACHE_DIR = Path(tempfile.gettempdir()) / f"pybrep_query_cache_{os.getuid()}"
-BUILD_SCHEMA_VERSION = "pybrep_bridge_v6"
+BUILD_SCHEMA_VERSION = "pybrep_bridge_v7"
 MAX_COMPILE_WORKERS = 4
 
 VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
@@ -95,6 +95,17 @@ VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
+STEP_VERIFY_X64_TARGET: tuple[str, str, str] = (
+    "step_verify",
+    "verified_brep_step_verify_x64",
+    "LeanQbe/T/Examples/BRep/Amd64/NativeBRepStepVerify.lean",
+)
+
+ALL_VERIFIED_X64_TARGETS: tuple[tuple[str, str, str], ...] = (
+    *VERIFIED_X64_TARGETS,
+    STEP_VERIFY_X64_TARGET,
+)
+
 VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
     "LeanQbe/T/Examples/BRep/Src/PureGprFull.lean",
     "LeanQbe/T/Examples/BRep/Src/Tier0.lean",
@@ -106,6 +117,7 @@ VERIFIED_X64_C0_SOURCES: tuple[str, ...] = (
     "LeanQbe/T/Examples/BRep/Src/ShellExport.lean",
     "LeanQbe/T/Examples/BRep/Src/TopoName.lean",
     "LeanQbe/T/Examples/BRep/Src/StepExport.lean",
+    "LeanQbe/T/Examples/BRep/Src/StepVerify.lean",
     "LeanQbe/T/Examples/BRep/Src/NumFieldPrim.lean",
     "LeanQbe/T/Examples/BRep/Src/RurNfpMod.lean",
     "LeanQbe/T/Examples/BRep/Query/Src/ConstraintsSolve.lean",
@@ -524,9 +536,12 @@ def ensure_flint_vr_pic_archive(
 
 
 def _verified_x64_source_paths(repo_root: Path) -> list[Path]:
-    paths: list[Path] = [repo_root / "scripts" / "EmitBRepAsm.lean"]
+    paths: list[Path] = [
+        repo_root / "scripts" / "EmitBRepAsm.lean",
+        repo_root / "scripts" / "EmitStepVerifyAsm.lean",
+    ]
     olean_root = repo_root / ".lake" / "build" / "lib" / "lean"
-    for _, _, rel in VERIFIED_X64_TARGETS:
+    for _, _, rel in ALL_VERIFIED_X64_TARGETS:
         p = repo_root / rel
         if p.is_file():
             paths.append(p)
@@ -557,15 +572,15 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
     prebuilt_dir = os.environ.get("PYBREP_VERIFIED_X64_OBJ_DIR", "").strip()
     if prebuilt_dir and not force:
         pdir = Path(prebuilt_dir).expanduser()
-        cand = [pdir / f"{stem}.o" for _, stem, _ in VERIFIED_X64_TARGETS]
+        cand = [pdir / f"{stem}.o" for _, stem, _ in ALL_VERIFIED_X64_TARGETS]
         if all(p.is_file() for p in cand):
             vhash = _hash_files("verified_x64_prebuilt", cand)
             return cand, vhash
 
     src_paths = _verified_x64_source_paths(repo_root)
-    vhash = _hash_files("verified_x64_objs_v1", src_paths)
+    vhash = _hash_files("verified_x64_objs_v2", src_paths)
     obj_dir = cache_dir / f"verified_x64_{vhash}"
-    cached_objs = [obj_dir / f"{stem}.o" for _, stem, _ in VERIFIED_X64_TARGETS]
+    cached_objs = [obj_dir / f"{stem}.o" for _, stem, _ in ALL_VERIFIED_X64_TARGETS]
     if not force and all(p.is_file() for p in cached_objs):
         return cached_objs, vhash
 
@@ -596,12 +611,38 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
                 f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
             )
 
+        sv_stem = STEP_VERIFY_X64_TARGET[1]
+        sv_s = tmp_dir / f"{sv_stem}.S"
+        sv_cmd = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            str(repo_root / "scripts" / "EmitStepVerifyAsm.lean"),
+            "--target",
+            "step_verify",
+            "--out",
+            str(sv_s),
+        ]
+        sv_proc = subprocess.run(
+            sv_cmd,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if sv_proc.returncode != 0:
+            raise RuntimeError(
+                f"Verified x86-64 step_verify emission failed (rc={sv_proc.returncode}): "
+                f"{' '.join(sv_cmd)}\n--- stdout ---\n{sv_proc.stdout}\n--- stderr ---\n{sv_proc.stderr}"
+            )
+
         asm_jobs: list[tuple[list[str], Path]] = []
-        for _, stem, _ in VERIFIED_X64_TARGETS:
+        for _, stem, _ in ALL_VERIFIED_X64_TARGETS:
             s_path = tmp_dir / f"{stem}.S"
             o_path = tmp_dir / f"{stem}.o"
             if not s_path.is_file():
-                raise RuntimeError(f"EmitBRepAsm.lean did not produce expected file: {s_path}")
+                raise RuntimeError(f"Emitter did not produce expected file: {s_path}")
             asm_jobs.append((["gcc", "-c", str(s_path), "-o", str(o_path)], o_path))
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_COMPILE_WORKERS) as pool:
@@ -610,7 +651,7 @@ def ensure_verified_x64_objects(force: bool = False) -> tuple[list[Path], str]:
                 fut.result()
 
         obj_dir.mkdir(mode=0o700, exist_ok=True)
-        for _, stem, _ in VERIFIED_X64_TARGETS:
+        for _, stem, _ in ALL_VERIFIED_X64_TARGETS:
             src_o = tmp_dir / f"{stem}.o"
             dst_o = obj_dir / f"{stem}.o"
             tmp_o = obj_dir / f".{stem}.{os.getpid()}.tmp.o"
@@ -698,6 +739,10 @@ def ensure_bridge_library(
 
     bridge_sources = [
         BREP_RUNTIME_DIR / "brep_tier0_proto.h",
+        BREP_RUNTIME_DIR / "brep_bsp3d_proto.h",
+        BREP_RUNTIME_DIR / "brep_bsp3d_fastpath.inc",
+        BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
+        BREP_RUNTIME_DIR / "brep_step_v2_live.inc",
         BREP_RUNTIME_DIR / "brep_exact_core.h",
         BREP_RUNTIME_DIR / "brep_exact_core.c",
         QUERY_RUNTIME_DIR / "constraints_solve.h",
@@ -721,6 +766,8 @@ def ensure_bridge_library(
             "brep_profiles_revolve.inc",
             "brep_profiles_polar.inc",
             "brep_profiles_xform.inc",
+            "brep_xform_prod_proto.h",
+            "brep_xform_prod_live.inc",
         ):
             pp = BREP_RUNTIME_DIR / pname
             if pp.is_file():
@@ -769,13 +816,19 @@ def ensure_bridge_library(
         else:
             vr_defs.append("-DBQ_HAS_FLINT_SOLVE=0")
 
-        x64_core_defs = ["-DBREP_LINK_VERIFIED_X64"] if use_verified_x64 else []
+        x64_core_defs = (
+            ["-DBREP_LINK_VERIFIED_X64", "-DBREP_LINK_VERIFIED_X64_STEP_V2"]
+            if use_verified_x64
+            else []
+        )
         x64_cs_defs = ["-DBQ_LINK_VERIFIED_X64"] if use_verified_x64 else []
         x64_bridge_defs = (
             [
                 "-DBREP_LINK_VERIFIED_X64",
+                "-DBREP_LINK_VERIFIED_X64_STEP_V2",
                 "-DBQ_LINK_VERIFIED_X64",
                 "-DBREP_LINK_VERIFIED_STEP_X64",
+                "-DBREP_LINK_VERIFIED_STEP_VERIFY_X64",
                 "-DBREP_LINK_VERIFIED_VM2D_X64",
                 "-DBREP_LINK_VERIFIED_SLVS1_X64",
                 "-DBREP_LINK_VERIFIED_SLVS2_X64",

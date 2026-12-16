@@ -22,7 +22,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # X64 SingleFile Layer 1 (`Rt`) + Layer 1b (`Acc` & `AccPlain`) Verified `DirectCertGen` Plan
 
 Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `0` `maxHeartbeats`: lowers SingleFile Layer 1
-(`554` fns, `0` externs, `0` `callInd`, `0` `UpstreamEnv`, `maxBound ≤ 1280`), Layer 1b Mode-V
+(`592` fns, `0` externs, `0` `callInd`, `0` `UpstreamEnv`, `maxBound ≤ 1280`), Layer 1b Mode-V
 (`13` fns, `indBudget := 8192`, `maxBound ≤ 8704`), and Pass-1 Layer 1b Plain (`13` fns,
 `indBudget := 0`, `maxBound ≤ 1536`, sharing the EXACT SAME `lkSfAccX64AllCode`)!
 -/

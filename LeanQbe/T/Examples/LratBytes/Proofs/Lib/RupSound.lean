@@ -6,11 +6,13 @@ module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
+import Std.Data.HashMap.Lemmas
 
 /-!
 # Pure RUP Soundness (`LratBytes.Proofs.Lib.RupSound`)
 
-Proves `assignBytes_getD` and `rupCheckPure_sound` via Kraken's Bedrock2 RUP proof library.
+Proves literal/assignment bridge lemmas, `assignBytes_getD`, and `rupCheckPure_sound`
+directly over `Std.Internal.Sat.CNF`.
 -/
 
 set_option autoImplicit false
@@ -18,11 +20,419 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.Internal.Sat
-open Std.Tactic.BVDecide.LRAT.Internal
-open LeanQbe.Bedrock2.Test
+open LeanQbe.T
 open scoped LeanQbe.T.FC.Wnf
 
 local fc_simp_set! rupCond := [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false]
+
+/-! ## 0. Partial `Assignment`, signed literal & trail lemmas -/
+
+namespace Assignment
+
+@[simp] public theorem get?_empty {atom : Nat} : Assignment.empty.get? atom = none := by
+  simp [get?, empty]
+
+@[simp] public theorem get?_insert_of_eq {a : Assignment} {atom atom' : Nat} {b : Bool}
+    (h : atom = atom') : (a.insert atom b).get? atom' = some b := by
+  simp [insert, get?, h]
+
+@[simp] public theorem get?_insert_of_ne {a : Assignment} {atom atom' : Nat} {b : Bool}
+    (h : atom ≠ atom') : (a.insert atom b).get? atom' = a.get? atom' := by
+  simp [insert, get?, Std.HashMap.getElem?_insert, h]
+
+private theorem sat_foldl_add_unit_iff {a : Nat → Bool} {l : List (Nat × Bool)}
+    {init : CNF Nat} :
+    (l.foldl (fun acc p => acc.add (.unit p.1 p.2)) init).Sat a ↔
+      (init.Sat a ∧ ∀ p ∈ l, a p.1 = p.2) := by
+  induction l generalizing init with
+  | nil => simp
+  | cons x xs ih =>
+    rcases x with ⟨atom, pol⟩
+    rw [List.foldl_cons, ih]
+    simp [and_assoc, and_left_comm]
+
+public theorem sat_toCNF_iff {assign : Assignment} (a : Nat → Bool) :
+    assign.toCNF.Sat a ↔ (∀ atom pol, assign.get? atom = some pol → a atom = pol) := by
+  rw [toCNF, sat_foldl_add_unit_iff]
+  simp only [CNF.sat_empty, true_and, Prod.forall]
+  constructor
+  · intro h atom pol hget
+    exact h atom pol (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr hget)
+  · intro h atom pol hmem
+    exact h atom pol (Std.HashMap.mem_toList_iff_getElem?_eq_some.mp hmem)
+
+public theorem not_sat_of_forall_falsified {assign : Assignment} {c : CNF.Clause Nat}
+    {a : Nat → Bool} (h1 : assign.toCNF.Sat a)
+    (h2 : ∀ lit ∈ c, assign.get? lit.1 = some !lit.2) : ¬c.Sat a := by
+  rw [CNF.Clause.not_sat_iff_forall_mem_ne]
+  intro lit hlit
+  have := (sat_toCNF_iff a).mp h1 lit.1 (!lit.2) (h2 lit hlit)
+  simp [this]
+
+public theorem unit_propagation {assign : Assignment} {c : CNF.Clause Nat}
+    {unit : Literal Nat} {a : Nat → Bool} (h1 : assign.toCNF.Sat a) (h2 : c.Sat a)
+    (h3 : ∀ lit ∈ c, lit = unit ∨ assign.get? lit.1 = some !lit.2) :
+    a unit.1 = unit.2 := by
+  obtain ⟨lit, hmem, heval⟩ := CNF.Clause.sat_iff_exists_mem_eq.mp h2
+  rcases h3 lit hmem with rfl | hfals
+  · exact heval
+  · have := (sat_toCNF_iff a).mp h1 lit.1 (!lit.2) hfals
+    rw [heval] at this; simp at this
+
+public theorem toCNF_add_entails_toCNF_insert {assign : Assignment} {atom : Nat} {pol : Bool} :
+    CNF.Entails (assign.toCNF.add (.unit atom pol)) (assign.insert atom pol).toCNF := by
+  rw [CNF.entails_def]
+  intro a ha
+  rw [CNF.sat_add, CNF.Clause.sat_unit_iff, sat_toCNF_iff] at ha
+  rw [sat_toCNF_iff]
+  intro k v hget
+  by_cases hk : atom = k
+  · rw [get?_insert_of_eq hk] at hget
+    obtain rfl := Option.some.inj hget
+    exact hk ▸ ha.1
+  · rw [get?_insert_of_ne hk] at hget
+    exact ha.2 k v hget
+
+end Assignment
+
+@[simp] public theorem literals_toClause (lits : List (BitVec 64)) :
+    (toClause lits).literals = lits.map toLiteral :=
+  CNF.Clause.literals_ofLiterals
+
+public theorem bvAbs_pos {max_var : Nat} {lit : BitVec 64} (h : IsValidLit max_var lit) :
+    0 < (bvAbs lit).toNat := by
+  unfold IsValidLit bvAbs IsInt32 at *; grind
+
+public theorem bvAbs_neg {max_var : Nat} {lit : BitVec 64} (h : IsValidLit max_var lit) :
+    bvAbs (-lit) = bvAbs lit := by
+  unfold IsValidLit bvAbs IsInt32 at *; grind
+
+public theorem neg_slt_zero {max_var : Nat} {lit : BitVec 64} (h : IsValidLit max_var lit) :
+    (-lit).slt 0 = !lit.slt 0 := by
+  unfold IsValidLit bvAbs IsInt32 at *; grind
+
+@[simp] public theorem toLiteral_neg {max_var : Nat} {lit : BitVec 64}
+    (h : IsValidLit max_var lit) :
+    toLiteral (-lit) = ((toLiteral lit).1, !(toLiteral lit).2) := by
+  simp only [toLiteral, bvAbs_neg h, neg_slt_zero h]
+
+public theorem toLiteral_inj {l1 l2 : BitVec 64} :
+    toLiteral l1 = toLiteral l2 ↔ l1 = l2 := by
+  refine ⟨fun h => ?_, fun h => h ▸ rfl⟩
+  unfold toLiteral bvAbs at h; grind
+
+public theorem isValidLit_neg {max_var : Nat} {lit : BitVec 64} (h : IsValidLit max_var lit) :
+    IsValidLit max_var (-lit) := by
+  obtain ⟨h32, hne, hle, hmax⟩ := h
+  have hnotmin : lit ≠ 0xffffffff80000000#64 := by
+    rintro rfl; simp [bvAbs] at hle; omega
+  refine ⟨?_, ?_, (bvAbs_neg ⟨h32, hne, hle, hmax⟩) ▸ hle, hmax⟩ <;>
+    · unfold IsInt32 at *; grind
+
+public theorem ofNat_bvAbs_toNat (lit : BitVec 64) :
+    BitVec.ofNat 64 (bvAbs lit).toNat = bvAbs lit :=
+  BitVec.eq_of_toNat_eq (by simp)
+
+public theorem bvSignByte_eq {lit : BitVec 64} :
+    bvSignByte lit = if lit.slt 0 then -1 else 1 := by
+  have h : lit.sshiftRight 63 = if lit.slt 0 then -1 else 0 := by
+    apply BitVec.eq_of_toInt_eq
+    simp only [BitVec.toInt_sshiftRight, BitVec.slt]
+    split <;> simp <;> grind
+  unfold bvSignByte
+  rw [h]; split <;> decide
+
+public theorem isInt8_assignByte (assign : Assignment) (i : Nat) :
+    IsInt8 (assignByte assign i) := by
+  simp only [assignByte]
+  split
+  · decide
+  · rcases assign.get? i with _ | ⟨_ | _⟩ <;> decide
+
+@[simp] public theorem length_assignBytes (max_var : Nat) (assign : Assignment) :
+    (assignBytes max_var assign).length = max_var + 1 := by
+  simp [assignBytes]
+
+@[simp] public theorem getElem_assignBytes (max_var : Nat) (assign : Assignment) {i : Nat}
+    (hi : i < max_var + 1) :
+    (assignBytes max_var assign)[i]'(by simp [hi]) = assignByte assign i := by
+  simp [assignBytes]
+
+@[simp] public theorem assignBytes_empty (max_var : Nat) :
+    assignBytes max_var Assignment.empty = List.replicate (max_var + 1) 0 := by
+  apply List.ext_getElem (by simp)
+  intro i _ hi
+  simp [assignBytes, assignByte]
+
+public theorem assignBytes_set_insert (max_var : Nat) (assign : Assignment) {lit : BitVec 64}
+    (hlit : IsValidLit max_var lit) :
+    (assignBytes max_var assign).set (toLiteral lit).1 (bvSignByte lit) =
+      assignBytes max_var (assign.insert (toLiteral lit).1 (toLiteral lit).2) := by
+  have hpos := bvAbs_pos hlit
+  apply List.ext_getElem (by simp)
+  intro i _ hi
+  rw [getElem_assignBytes _ _ (by simpa using hi)]
+  by_cases heq : i = (toLiteral lit).1
+  · subst heq
+    simp [toLiteral, assignByte, Nat.ne_of_gt hpos, Assignment.get?_insert_of_eq rfl,
+      bvSignByte_eq]
+    cases lit.slt 0 <;> rfl
+  · rw [List.getElem_set_ne (Ne.symm heq), getElem_assignBytes _ _ (by simpa using hi)]
+    by_cases h0 : i = 0 <;> simp [assignByte, h0, Assignment.get?_insert_of_ne (Ne.symm heq)]
+
+@[simp] public theorem clearTrailBytes_nil (bs : List (BitVec 64)) :
+    clearTrailBytes bs [] = bs := rfl
+
+@[simp] public theorem clearTrailBytes_cons (bs : List (BitVec 64)) (t : BitVec 64)
+    (ts : List (BitVec 64)) :
+    clearTrailBytes bs (t :: ts) = clearTrailBytes (bs.set (bvAbs t).toNat 0) ts := rfl
+
+@[simp] public theorem length_clearTrailBytes (bs : List (BitVec 64))
+    (trail : List (BitVec 64)) :
+    (clearTrailBytes bs trail).length = bs.length := by
+  induction trail generalizing bs with
+  | nil => rfl
+  | cons t ts ih => rw [clearTrailBytes_cons, ih, List.length_set]
+
+private theorem getElem?_clearTrailBytes (bs : List (BitVec 64)) (trail : List (BitVec 64))
+    {i : Nat} (hi : i < bs.length) :
+    (clearTrailBytes bs trail)[i]? =
+      some (if ∃ tlit ∈ trail, (bvAbs tlit).toNat = i then 0 else bs[i]) := by
+  induction trail generalizing bs with
+  | nil => simp [List.getElem?_eq_getElem hi]
+  | cons t ts ih =>
+    rw [clearTrailBytes_cons, ih _ (by simp [hi])]
+    apply congrArg some
+    by_cases hex : ∃ tlit ∈ ts, (bvAbs tlit).toNat = i
+    · simp [hex]
+    · by_cases ht : (bvAbs t).toNat = i
+      · subst ht; simp [hex, List.getElem_set_self]
+      · simp [hex, ht, List.getElem_set_ne ht]
+
+public theorem getElem_clearTrailBytes (bs : List (BitVec 64)) (trail : List (BitVec 64))
+    {i : Nat} (hi : i < bs.length) :
+    (clearTrailBytes bs trail)[i]'(by simpa using hi) =
+      if ∃ tlit ∈ trail, (bvAbs tlit).toNat = i then 0 else bs[i] := by
+  have h := getElem?_clearTrailBytes bs trail hi
+  rw [List.getElem?_eq_getElem (by simpa using hi)] at h
+  exact Option.some.inj h
+
+private theorem clearTrailBytes_append (bs t1 t2 : List (BitVec 64)) :
+    clearTrailBytes bs (t1 ++ t2) = clearTrailBytes (clearTrailBytes bs t1) t2 :=
+  List.foldl_append
+
+public theorem clearTrailBytes_take_succ (bs trail : List (BitVec 64))
+    {i : Nat} (hi : i < trail.length) :
+    (clearTrailBytes bs (trail.take i)).set (bvAbs trail[i]).toNat 0 =
+      clearTrailBytes bs (trail.take (i + 1)) := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some,
+    clearTrailBytes_append, clearTrailBytes_cons, clearTrailBytes_nil]
+
+private theorem clearTrailBytes_eq_replicate_zero {bs trail : List (BitVec 64)}
+    (hcov : ∀ (i : Nat) (hi : i < bs.length),
+      bs[i] ≠ 0 → ∃ tlit ∈ trail, (bvAbs tlit).toNat = i) :
+    clearTrailBytes bs trail = List.replicate bs.length 0 := by
+  apply List.ext_getElem (by simp)
+  intro i _ hi
+  rw [getElem_clearTrailBytes bs trail (by simpa using hi), List.getElem_replicate]
+  split <;> grind
+
+@[simp] public theorem assignByte_empty (i : Nat) : assignByte Assignment.empty i = 0 := by
+  unfold assignByte; split <;> simp
+
+public theorem trailCoversAssign_empty (max_var : Nat) :
+    TrailCoversAssign max_var Assignment.empty [] := by
+  grind [TrailCoversAssign, assignByte_empty]
+
+public theorem trailCoversAssign_insert {max_var : Nat} {assign : Assignment}
+    {trail : List (BitVec 64)} (lit : BitVec 64)
+    (hcov : TrailCoversAssign max_var assign trail) :
+    TrailCoversAssign max_var (assign.insert (toLiteral lit).1 (toLiteral lit).2)
+      (trail ++ [lit]) := by
+  intro i hi hne
+  by_cases heq : i = (toLiteral lit).1
+  · exact ⟨lit, by simp, heq.symm⟩
+  · obtain ⟨tlit, hmem, habs⟩ := hcov i hi (by
+      by_cases hi0 : i = 0 <;>
+        simp_all [assignByte, Assignment.get?_insert_of_ne (Ne.symm heq)])
+    exact ⟨tlit, by simp [hmem], habs⟩
+
+public theorem clearTrailBytes_assignBytes {max_var : Nat} {assign : Assignment}
+    {trail : List (BitVec 64)} (hcov : TrailCoversAssign max_var assign trail) :
+    clearTrailBytes (assignBytes max_var assign) trail =
+      assignBytes max_var Assignment.empty := by
+  rw [assignBytes_empty, clearTrailBytes_eq_replicate_zero]
+  · simp
+  · grind [length_assignBytes, getElem_assignBytes, TrailCoversAssign]
+
+public theorem entailsClause_of_tautology {f : CNF Nat} {clause : CNF.Clause Nat}
+    (h : ∃ atom pol, (atom, pol) ∈ clause ∧ (atom, !pol) ∈ clause) :
+    CNF.EntailsClause f clause :=
+  let ⟨_, _, h1, h2⟩ := h
+  CNF.entails_clause_of_forall_sat (CNF.Clause.sat_of_mem_of_mem_neg h1 h2)
+
+public theorem isNegationOf_of_iff_falsified {clause : CNF.Clause Nat} {assign : Assignment}
+    (h : ∀ lit : Literal Nat, lit ∈ clause ↔ assign.get? lit.1 = some !lit.2) :
+    CNF.IsNegationOf assign.toCNF clause := by
+  rw [CNF.isNegationOf_def]
+  intro a
+  simp only [Assignment.sat_toCNF_iff, CNF.Clause.not_sat_iff_forall_mem_ne]
+  constructor
+  · intro ha lit hmem
+    have := ha lit.1 (!lit.2) ((h lit).mp hmem)
+    grind
+  · intro hne atom pol hget
+    simpa using hne (atom, !pol) ((h (atom, !pol)).mpr (by simpa using hget))
+
+public theorem entailsClause_of_unsat_of_iff_falsified {f : CNF Nat} {clause : CNF.Clause Nat}
+    {assign : Assignment}
+    (h1 : ∀ lit : Literal Nat, lit ∈ clause ↔ assign.get? lit.1 = some !lit.2)
+    (h2 : CNF.Unsat (f ++ assign.toCNF)) :
+    CNF.EntailsClause f clause :=
+  CNF.entails_clause_of_unsat_of_isNegationOf (isNegationOf_of_iff_falsified h1) h2
+
+private theorem unsat_of_all_falsified {f : CNF Nat} {initAssign curAssign : Assignment}
+    {c : CNF.Clause Nat} (hc : c ∈ f)
+    (hent : CNF.Entails (f ++ initAssign.toCNF) (f ++ curAssign.toCNF))
+    (hall : ∀ lit ∈ c, curAssign.get? lit.1 = some !lit.2) :
+    CNF.Unsat (f ++ initAssign.toCNF) :=
+  CNF.unsat_of_entails_unsat
+    (CNF.unsat_iff_not_sat.mpr fun _ hsat => by
+      rw [CNF.sat_append] at hsat
+      exact Assignment.not_sat_of_forall_falsified hsat.2 hall (CNF.sat_of_mem hsat.1 hc))
+    hent
+
+private theorem entails_insert_of_unit_prop {f : CNF Nat} {initAssign curAssign : Assignment}
+    {c : CNF.Clause Nat} {unit : Literal Nat} (hc : c ∈ f)
+    (hent : CNF.Entails (f ++ initAssign.toCNF) (f ++ curAssign.toCNF))
+    (hall : ∀ lit ∈ c, lit = unit ∨ curAssign.get? lit.1 = some !lit.2) :
+    CNF.Entails (f ++ initAssign.toCNF) (f ++ (curAssign.insert unit.1 unit.2).toCNF) := by
+  refine CNF.entails_trans hent (CNF.entails_append_of_entails CNF.append_entails_left ?_)
+  refine CNF.entails_trans (h2 := Assignment.toCNF_add_entails_toCNF_insert) ?_
+  rw [CNF.entails_add_iff]
+  refine ⟨CNF.append_entails_right, CNF.entails_clause_def.mpr fun _ ha => ?_⟩
+  rw [CNF.sat_append] at ha
+  rw [CNF.Clause.sat_unit_iff]
+  exact Assignment.unit_propagation ha.2 (CNF.sat_of_mem ha.1 hc) hall
+
+public theorem evalAssignedLit_cases {max_var : Nat} (assign : Assignment) {lit : BitVec 64}
+    (hlit : IsValidLit max_var lit) :
+    let v := evalAssignedLit (assignByte assign (toLiteral lit).1) lit
+    (v.slt 0 = true → assign.get? (toLiteral lit).1 = some !(toLiteral lit).2) ∧
+    (v.slt 0 = false ∧ (0#64).slt v = true →
+      assign.get? (toLiteral lit).1 = some (toLiteral lit).2) ∧
+    (v.slt 0 = false ∧ (0#64).slt v = false →
+      assign.get? (toLiteral lit).1 = none ∧ v = 0) := by
+  have hpos := bvAbs_pos hlit
+  dsimp only
+  simp only [assignByte, toLiteral, Nat.ne_of_gt hpos, ↓reduceIte, evalAssignedLit]
+  rcases assign.get? (bvAbs lit).toNat with _ | (_ | _) <;>
+    cases lit.slt 0 <;> simp <;> decide
+
+private theorem phase1_step_already_falsified {lits : List (BitVec 64)} {i : Nat}
+    {assign : Assignment} (hlt : i < lits.length)
+    (hinv : ∀ x : Literal Nat, x ∈ (lits.take i).map toLiteral ↔ assign.get? x.1 = some !x.2)
+    (hfals : assign.get? (toLiteral lits[i]).1 = some !(toLiteral lits[i]).2) :
+    ∀ x : Literal Nat, x ∈ (lits.take (i + 1)).map toLiteral ↔ assign.get? x.1 = some !x.2 := by
+  intro x
+  simp only [List.take_add_one, List.getElem?_eq_getElem hlt, Option.toList_some,
+    List.map_append, List.map_singleton, List.mem_append, List.mem_singleton, hinv x]
+  grind
+
+private theorem phase1_step_tautology {lits : List (BitVec 64)} {i : Nat} {assign : Assignment}
+    (hlt : i < lits.length)
+    (hinv : ∀ x : Literal Nat, x ∈ (lits.take i).map toLiteral ↔ assign.get? x.1 = some !x.2)
+    (hsat : assign.get? (toLiteral lits[i]).1 = some (toLiteral lits[i]).2) :
+    ∃ atom pol, (atom, pol) ∈ toClause lits ∧ (atom, !pol) ∈ toClause lits := by
+  have h1 : toLiteral lits[i] ∈ toClause lits := by
+    rw [← CNF.Clause.mem_literals_iff, literals_toClause]
+    exact List.mem_map_of_mem (List.getElem_mem hlt)
+  have h2_pre :
+      ((toLiteral lits[i]).1, !(toLiteral lits[i]).2) ∈ (lits.take i).map toLiteral := by
+    rw [hinv]; simpa using hsat
+  rcases List.mem_map.mp h2_pre with ⟨y, hy_take, hy_eq⟩
+  refine ⟨_, _, h1, ?_⟩
+  rw [← CNF.Clause.mem_literals_iff, literals_toClause]
+  exact List.mem_map.mpr ⟨y, List.mem_of_mem_take hy_take, by rw [hy_eq]; simp [toLiteral]⟩
+
+private theorem phase1_step_insert {max_var : Nat} {lits : List (BitVec 64)} {i : Nat}
+    {assign : Assignment} (hlt : i < lits.length) (hlit : IsValidLit max_var lits[i])
+    (hinv : ∀ x : Literal Nat, x ∈ (lits.take i).map toLiteral ↔ assign.get? x.1 = some !x.2)
+    (hun : assign.get? (toLiteral lits[i]).1 = none) :
+    ∀ x : Literal Nat,
+      x ∈ (lits.take (i + 1)).map toLiteral ↔
+        (assign.insert (toLiteral (-lits[i])).1 (toLiteral (-lits[i])).2).get? x.1 =
+          some !x.2 := by
+  intro x
+  rw [toLiteral_neg hlit, List.take_add_one, List.getElem?_eq_getElem hlt, Option.toList_some,
+    List.map_append, List.map_singleton, List.mem_append, List.mem_singleton]
+  by_cases h_atom : (toLiteral lits[i]).1 = x.1
+  · rw [Assignment.get?_insert_of_eq h_atom]
+    have hnot_in : x ∉ (lits.take i).map toLiteral := by
+      intro hmem; have := (hinv x).mp hmem; rw [← h_atom, hun] at this; contradiction
+    rcases x with ⟨xa, xp⟩
+    simp only [hnot_in, false_or, Option.some.injEq]
+    constructor <;> grind
+  · rw [Assignment.get?_insert_of_ne h_atom, ← hinv x]
+    have : x ≠ toLiteral lits[i] := fun heq => h_atom (congrArg Prod.fst heq).symm
+    simp [this]
+
+private theorem phase2_inner_falsified_unit0 {clits : List (BitVec 64)}
+    {curAssign : Assignment} {i : Nat} (hlt : i < clits.length)
+    (hinv : ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral →
+      curAssign.get? x.1 = some !x.2)
+    (hfals : curAssign.get? (toLiteral clits[i]).1 = some !(toLiteral clits[i]).2) :
+    ∀ x : Literal Nat, x ∈ (clits.take (i + 1)).map toLiteral →
+      curAssign.get? x.1 = some !x.2 := by
+  simp only [List.take_add_one, List.getElem?_eq_getElem hlt, Option.toList_some,
+    List.map_append, List.map_singleton, List.mem_append, List.mem_singleton]
+  grind
+
+private theorem phase2_inner_falsified_unit_ne0 {max_var : Nat} {clits : List (BitVec 64)}
+    {curAssign assign : Assignment} {unit : BitVec 64} {i : Nat}
+    (hlt : i < clits.length) (hlit : IsValidLit max_var clits[i])
+    (hunit_sat : assign.get? (toLiteral unit).1 = some (toLiteral unit).2)
+    (hrel : (curAssign.get? (toLiteral unit).1 = none ∧
+              assign = curAssign.insert (toLiteral unit).1 (toLiteral unit).2) ∨
+            assign = curAssign)
+    (hinv : ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral →
+      x = toLiteral unit ∨ curAssign.get? x.1 = some !x.2)
+    (hfals : assign.get? (toLiteral clits[i]).1 = some !(toLiteral clits[i]).2)
+    (hne_neg : unit ≠ -clits[i]) :
+    ∀ x : Literal Nat, x ∈ (clits.take (i + 1)).map toLiteral →
+      x = toLiteral unit ∨ curAssign.get? x.1 = some !x.2 := by
+  have hatom_ne : (toLiteral clits[i]).1 ≠ (toLiteral unit).1 := by
+    intro heq
+    rw [heq, hunit_sat] at hfals
+    exact hne_neg (toLiteral_inj.mp (by
+      rw [toLiteral_neg hlit]; exact Prod.ext heq.symm (Option.some.inj hfals)))
+  have hfals_cur : curAssign.get? (toLiteral clits[i]).1 = some !(toLiteral clits[i]).2 := by
+    rcases hrel with ⟨_, rfl⟩ | rfl
+    · rwa [Assignment.get?_insert_of_ne (Ne.symm hatom_ne)] at hfals
+    · exact hfals
+  simp only [List.take_add_one, List.getElem?_eq_getElem hlt, Option.toList_some,
+    List.map_append, List.map_singleton, List.mem_append, List.mem_singleton]
+  grind
+
+private theorem phase2_inner_new_unit {clits : List (BitVec 64)} {curAssign : Assignment}
+    {i : Nat} (hlt : i < clits.length)
+    (hinv : ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral →
+      curAssign.get? x.1 = some !x.2) :
+    ∀ x : Literal Nat, x ∈ (clits.take (i + 1)).map toLiteral →
+      x = toLiteral clits[i] ∨ curAssign.get? x.1 = some !x.2 := by
+  simp only [List.take_add_one, List.getElem?_eq_getElem hlt, Option.toList_some,
+    List.map_append, List.map_singleton, List.mem_append, List.mem_singleton]
+  grind
+
+private theorem phase2_inner_dup_unit {clits : List (BitVec 64)} {curAssign : Assignment}
+    {unit : BitVec 64} {i : Nat} (hlt : i < clits.length) (heq : unit = clits[i])
+    (hinv : ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral →
+      x = toLiteral unit ∨ curAssign.get? x.1 = some !x.2) :
+    ∀ x : Literal Nat, x ∈ (clits.take (i + 1)).map toLiteral →
+      x = toLiteral unit ∨ curAssign.get? x.1 = some !x.2 := by
+  simp only [List.take_add_one, List.getElem?_eq_getElem hlt, Option.toList_some,
+    List.map_append, List.map_singleton, List.mem_append, List.mem_singleton]
+  grind
 
 public theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 64}
     (hlit : IsValidLit mv lit) :

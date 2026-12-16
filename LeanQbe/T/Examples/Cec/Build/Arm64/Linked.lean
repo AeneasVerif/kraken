@@ -73,7 +73,7 @@ theorem cec_fns_eq : EmitData.fns = LeanQbe.T.chunksFns (cecCert).chunks :=
 theorem cec_bound_le : (cecCert).bound "cec_check_bytes" ≤ 4096 :=
   LeanQbe.T.Examples.Bitblast.Build.LinkedElab.bound_le_maxBound cecCert "cec_check_bytes"
 
-theorem cec_bound_eq : (cecCert).bound "cec_check_bytes" = 1904 := by
+theorem cec_bound_eq : (cecCert).bound "cec_check_bytes" = 1968 := by
   t_kernel_rfl
 
 theorem cec_bound_le_2048 : (cecCert).bound "cec_check_bytes" ≤ 2048 :=

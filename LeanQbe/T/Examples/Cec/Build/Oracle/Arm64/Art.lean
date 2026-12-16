@@ -142,7 +142,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "4000X///yZ/xN000224600"]
 @[expose] def ext_cec_exec_hint_op_hybrid : List (SigEntry × Nat) :=
   [(("cec_hint_u32", [i64], [.bool, i32]), 32),
-   (("cec_exec_hint_op", [i64], [.bool]), 1856),
+   (("cec_exec_hint_op", [i64], [.bool]), 1920),
    (("cec_check_equiv_art_cut_aux", [i64, i64, i32], [.bool]), 31008),
    (("cec_re_strash", [i64, i32], [.bool]), 144),
    (("cec_check_equiv_art_cut", [i64, i64, i32], [.bool]), 30992)]
@@ -152,7 +152,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "WY50eeW00emaWeG000X/tk/n/kV0000346000"]
 @[expose] def ext_cec_run_ctx_hybrid : List (SigEntry × Nat) :=
   [(("cec_exec_hint_op_hybrid", [i64, i64], [.bool]), 31056),
-   (("cec_run_ctx", [i64], [i64]), 1888)]
+   (("cec_run_ctx", [i64], [i64]), 1952)]
 
 @[expose] def hint_cec_check_bytes_hybrid : armIsa.Hints := _decH #[
   "560031N102N200130010000000030A04D0D90B10930154230E322E00be8000Y1000//xT00011400"]
@@ -173,8 +173,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880),
    (("cec_subst_lit", [i64, i32], [i32]), 0),
    (("cec_mk_and", [i64, i32, i32], [i32]), 64),
-   (("cec_exec_hint_op", [i64], [.bool]), 1856),
-   (("cec_run_ctx", [i64], [i64]), 1888),
+   (("cec_exec_hint_op", [i64], [.bool]), 1920),
+   (("cec_run_ctx", [i64], [i64]), 1952),
    (("cec_init_ctx", [i64, i64, i64, i64, i64, i64], [i64]), 272)]
 
 end LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Art

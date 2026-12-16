@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.Logic.Mem
@@ -33,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 

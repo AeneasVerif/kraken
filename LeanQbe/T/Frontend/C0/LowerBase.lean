@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Frontend.C0.Lir
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
@@ -9,7 +10,8 @@ public import Std.Data.HashSet
 /-!
 # C0 Lowering Core IR, Monad, Type & Memory Helpers (`LowerBase`)
 
-Shared lowered IR (`LVar`, `LArg`, `LOp`, `LExpr`, `LFn`, `LModule`, `FnShape`), lowering state/ctx
+Shared lowered IR (`LVar`, `LArg`, `LOp`, `LExpr` re-exported from `Frontend.C0.Lir`;
+`LFn`, `LModule`, `FnShape`), lowering state/ctx
 (`LowerCtx`, `LowerState`, `LowerM`), local environment helpers, C0 scalar/aggregate type lowering
 and ABI checks (`checkMultiRetAbi`), memory/bitfield read/write helpers, and `promoteExitCalls`.
 -/
@@ -28,45 +30,7 @@ public section
 
 open LeanQbe.T
 
-/-! ## Lowered IR (`LExpr` / `LFn`) & `#c0_shape` Metadata -/
-
-structure LVar : Type where
-  id : Nat
-  name : String
-  ty : Ty
-
-inductive LArg : Type
-  | var (id : Nat) (ty : Ty)
-  | imm (t : Ty) (v : Val t)
-
-def LArg.ty : LArg → Ty
-  | .var _ t => t
-  | .imm t _ => t
-
-structure LOp : Type where
-  rs : List Ty
-  sig : List Ty
-  code : OpCode sig rs
-  args : List LArg
-
-inductive LExpr : Type
-  | let_ (op : LOp) (binders : List LVar) (k : LExpr)
-  | load (t : Ty) (addr : LArg) (binder : LVar) (k : LExpr)
-  | store (t : Ty) (val addr : LArg) (k : LExpr)
-  | call (f : Sym) (as bs : List Ty) (args : List LArg) (binders : List LVar) (k : LExpr)
-  | jnz (c : LArg) (t e : LExpr)
-  | jump (lblId : Nat) (ts : List Ty) (args : List LArg)
-  | ret (rs : List Ty) (args : List LArg)
-  | exit (f : Sym) (as : List Ty) (args : List LArg)
-  | hlt
-  | group (blocks : List (Nat × List LVar × LExpr)) (k : LExpr)
-  | callTable (tbl : CallTable) (as bs : List Ty) (idx : LArg) (args : List LArg)
-      (binders : List LVar) (k : LExpr)
-  | roAddr (sym : Sym) (binder : LVar) (k : LExpr)
-  | fnAddr (sym : Sym) (binder : LVar) (k : LExpr)
-  | callInd (as bs : List Ty) (fp : LArg) (args : List LArg) (binders : List LVar) (k : LExpr)
-  | stackalloc (size align : Nat) (ptr : LVar) (doneLbl : Nat) (outs : List LVar)
-      (body : LExpr) (k : LExpr)
+/-! ## Lowered IR (`LFn` / `LModule`) & `#c0_shape` Metadata -/
 
 structure GroupShape : Type where
   kind : String
@@ -1014,5 +978,20 @@ public instance instReprFnShape : Repr FnShape := ⟨FnShape.reprPrec⟩
 public instance instReprResolvedCallTable : Repr ResolvedCallTable := ⟨ResolvedCallTable.reprPrec⟩
 public instance instReprVarVal : Repr VarVal := ⟨VarVal.reprPrec⟩
 public instance instReprEnvEntry : Repr EnvEntry := ⟨EnvEntry.reprPrec⟩
+
+section
+set_option compiler.extract_closed true
+
+/-- Lower a C0 `LFn` to `TFlatFn` after promoting exits and checking `TFlat.wfCheck`. -/
+@[expose] public def lFnToTFlatFn (exits : List Sym) (lfn : LFn) : Except String TFlatFn := do
+  let body := promoteExitCalls exits lfn.body
+  let c0 := ({} : LFlatCtx).pushVars lfn.params
+  let tf ← lExprToTFlat c0 lfn.rs body
+  let as := lfn.params.map (·.ty)
+  if tf.wfCheck (pushTypes as []) [] then
+    pure { name := lfn.name, as, rs := lfn.rs, flat := tf }
+  else throw s!"lFnToTFlatFn: wfCheck failed on '{lfn.name}'"
+
+end
 
 end LeanQbe.T.Frontend.C0
