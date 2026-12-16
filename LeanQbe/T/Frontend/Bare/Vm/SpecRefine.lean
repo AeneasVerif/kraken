@@ -262,7 +262,7 @@ private theorem nodeDepth_union {r : BareRom} {tid : Nat} (htid : tid < r.nodes.
   dsimp only [nodeDepth]
   rw [romNodeDepth.eq_def]
   simp only [htid, ↓reduceDIte]
-  rw [hUni]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+  rw [hUni]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]; rfl
 
 private theorem nodeDepth_struct {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
     (hStr : r.nodes[tid].opc = opStruct) :
@@ -272,7 +272,7 @@ private theorem nodeDepth_struct {r : BareRom} {tid : Nat} (htid : tid < r.nodes
   dsimp only [nodeDepth]
   rw [romNodeDepth.eq_def]
   simp only [htid, ↓reduceDIte]
-  rw [hStr]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+  rw [hStr]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]; rfl
 
 private theorem romToResolvedTy?_fixed_step {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
     (h2 : r.nodes[tid].opc = opFixed) :
@@ -1102,7 +1102,7 @@ private theorem vmRunFuel_list_aux {r : BareRom} {wire : ByteArray} {elemTid : N
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, nat_sub1_add1 hf1⟩
     have hstep : vmStep r wire p ks (.list elemTid 0 :: rest) = some (p, ks, rest, none) := rfl
     have hdec0 : decodeListAt ety 0 wire p = some ([], p) := by
-      rw [decodeListAt.eq_def]; simp only [hple, ↓reduceIte]
+      dsimp only [decodeListAt, decodeListLoop]; simp only [hple, ↓reduceIte]
     rw [hdec0]
     refine ⟨[], Nat.le_refl _, hple, encodeTapeNodes_nil_extract wire p, f1, Nat.le_succ f1,
       nat_fuel_pop (Nat.le_add_left 1 _) hf, ?_⟩
@@ -1120,7 +1120,7 @@ private theorem vmRunFuel_list_aux {r : BareRom} {wire : ByteArray} {elemTid : N
         some (p, ks, .val elemTid :: .list elemTid k :: rest, none) := rfl
     have hhead := hElem p hple (.list elemTid k :: rest) f1
       (Nat.le_of_succ_le_succ (Nat.le_trans hswNext hf))
-    rw [decodeListAt.eq_def]
+    dsimp only [decodeListAt, decodeListLoop]
     cases hd1 : decodeAt ety wire p with
     | none =>
       rw [hd1] at hhead; dsimp only at hhead ⊢
@@ -1129,7 +1129,8 @@ private theorem vmRunFuel_list_aux {r : BareRom} {wire : ByteArray} {elemTid : N
       rcases p1 with ⟨x, mid⟩; rw [hd1] at hhead; dsimp only at hhead ⊢
       obtain ⟨em1, hle1, hmidLe, henc1, f2, hf2le, hf2sw, hrun1⟩ := hhead
       have htail := ihk mid f2 hmidLe hf2sw
-      cases hd2 : decodeListAt ety k wire mid with
+      dsimp only [decodeListAt] at htail
+      cases hd2 : decodeListLoop (decodeAt ety) k wire mid with
       | none =>
         rw [hd2] at htail; dsimp only at htail ⊢
         rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun1, htail]; rfl
@@ -1196,7 +1197,7 @@ private theorem vmRunFuel_map_aux {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
     have hf1 : 1 ≤ f := nat_pos_of_add_le (Nat.le_add_left 1 _) hf
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, nat_sub1_add1 hf1⟩
     have hdec0 : decodeMapAt k vty 0 wire p = some ([], p) := by
-      rw [decodeMapAt.eq_def]; simp only [hple, ↓reduceIte]
+      dsimp only [decodeMapAt, decodeMapLoop]; simp only [hple, ↓reduceIte]
     rw [hdec0]
     refine ⟨[], [], Nat.le_refl _, hple, encodeTapeNodes_nil_extract wire p, rfl,
       fun _ hi _ => by simp at hi, ?_⟩
@@ -1226,7 +1227,7 @@ private theorem vmRunFuel_map_aux {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
     have hf1 : 1 ≤ f := Nat.le_trans (Nat.le_add_left 1 _) (Nat.le_trans hswNext hf)
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, nat_sub1_add1 hf1⟩
     obtain ⟨hlSome, hlNone⟩ := vmEvalLeaf_refines_decodeAt hwf hkbd hkty hkLeaf wire hw64 p
-    rw [decodeMapAt.eq_def]
+    dsimp only [decodeMapAt, decodeMapLoop]
     cases hkl : vmEvalLeaf r r.nodes[ktid] wire p with
     | none =>
       have hkd : decodeKeyAt k wire p = none := by rw [← hkRes p]; exact hlNone hkl
@@ -1255,7 +1256,8 @@ private theorem vmRunFuel_map_aux {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
         rcases pv with ⟨vv, mid2⟩; rw [hdv] at hval; dsimp only at hval ⊢
         obtain ⟨emV, hleV, hmid2Le, hencV, f2, hf2le, hf2sw, hrunV⟩ := hval
         have htail := ihm mid2 (acc ++ [(p, kend - p)]) f2 hmid2Le hf2sw
-        cases hdm : decodeMapAt k vty m wire mid2 with
+        dsimp only [decodeMapAt] at htail
+        cases hdm : decodeMapLoop k (decodeAt vty) m wire mid2 with
         | none =>
           rw [hdm] at htail; dsimp only at htail ⊢
           rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrunV, htail]; rfl
@@ -1500,7 +1502,8 @@ private theorem vmRunFuel_val_map_case {r : BareRom} (hwf : r.Wf) {wire : ByteAr
         (fun p hp ks' r' f hf => ih _ hvlt hvbd hvty p hp ks' r' f hf)
         cnt.toNat ip [] fuel' hipLe (nat_fuel_step hWlt hfuel)
       simp only [List.append_nil, List.nil_append] at hM
-      cases hdm : decodeMapAt k vty cnt.toNat wire ip with
+      dsimp only [decodeMapAt] at hM
+      cases hdm : decodeMapLoop k (decodeAt vty) cnt.toNat wire ip with
       | none =>
         rw [hdm] at hM; dsimp only at hM ⊢
         rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hM]
@@ -1661,7 +1664,8 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
               (ety := ety) (ks := ks) (rest := rest)
               (fun p hp r' f hf => ih _ halt habd hety p hp ks r' f hf)
               cnt.toNat ip fuel' hipLe (nat_fuel_step hWlt hfuel)
-            cases hdl : decodeListAt ety cnt.toNat wire ip with
+            dsimp only [decodeListAt] at hL
+            cases hdl : decodeListLoop (decodeAt ety) cnt.toNat wire ip with
             | none =>
               rw [hdl] at hL; dsimp only at hL ⊢
               rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hL]
@@ -1704,7 +1708,8 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
               (ety := ety) (ks := ks) (rest := rest)
               (fun p hp r' f hf => ih _ halt habd hety p hp ks r' f hf)
               r.nodes[tid].b.toNat pos fuel' hposLe (nat_fuel_step hWlt hfuel)
-            cases hdl : decodeListAt ety r.nodes[tid].b.toNat wire pos with
+            dsimp only [decodeListAt] at hL
+            cases hdl : decodeListLoop (decodeAt ety) r.nodes[tid].b.toNat wire pos with
             | none =>
               rw [hdl] at hL; dsimp only at hL ⊢
               rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hL]
