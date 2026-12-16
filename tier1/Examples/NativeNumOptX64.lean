@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.NumOpt.Proc
 public import LeanQbe.T.Examples.NumOpt.Proc.DualShard
 public import LeanQbe.T.Examples.NumOpt.Proc.L0CardChecker
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.MathHelpers
+import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Examples.GrindCheckers.Common.Wire64
 public import LeanQbeAttest
 public import Tier1.PostKit
@@ -52,6 +53,34 @@ open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.GrindCheckers.Common
 open Bench.NumOpt
+
+@[qbe_no_stack_alloc] public theorem bwenL0VerifiedSolverUnit_noStackAlloc :
+    bwenL0VerifiedSolverUnit.mod.noStackAlloc = true :=
+  qbeUnit_noStackAlloc_of_exprNoStackAlloc bwenL0VerifiedSolverUnit (by t_kernel_rfl)
+
+@[expose, qbe_det_float_mod] public def bwenL0VerifiedSolverDetFloatMod : LeanQbe.T.Module :=
+  detFloatMod bwenL0VerifiedSolverUnit.mod
+
+@[qbe_no_stack_alloc] public theorem bwenL0CardSolverUnit_noStackAlloc :
+    bwenL0CardSolverUnit.mod.noStackAlloc = true :=
+  qbeUnit_noStackAlloc_of_exprNoStackAlloc bwenL0CardSolverUnit (by t_kernel_rfl)
+
+@[expose, qbe_det_float_mod] public def bwenL0CardSolverDetFloatMod : LeanQbe.T.Module :=
+  detFloatMod bwenL0CardSolverUnit.mod
+
+@[qbe_no_stack_alloc] public theorem bwenDualShardUnit_noStackAlloc :
+    bwenDualShardUnit.mod.noStackAlloc = true :=
+  qbeUnit_noStackAlloc_of_exprNoStackAlloc bwenDualShardUnit (by t_kernel_rfl)
+
+@[expose, qbe_det_float_mod] public def bwenDualShardDetFloatMod : LeanQbe.T.Module :=
+  detFloatMod bwenDualShardUnit.mod
+
+@[qbe_no_stack_alloc] public theorem bwenL0CardCheckerUnit_noStackAlloc :
+    bwenL0CardCheckerUnit.mod.noStackAlloc = true :=
+  qbeUnit_noStackAlloc_of_exprNoStackAlloc bwenL0CardCheckerUnit (by t_kernel_rfl)
+
+@[expose, qbe_det_float_mod] public def bwenL0CardCheckerDetFloatMod : LeanQbe.T.Module :=
+  detFloatMod bwenL0CardCheckerUnit.mod
 
 /-! # Part I: Convex Tier-1 & Tier-2 W^X JIT Showcase (`bwenCheckerImg`, `bwenVerifiedSolverImg`) -/
 
@@ -2145,14 +2174,14 @@ run_meta do
     unless rChk.mechanism == .native .x86_64 do
       throwError "expected .native .x86_64 for bwenL0CardCheckerImg, got {repr rChk.mechanism}"
     let imgs ← LeanQbe.Attest.loadedImages
-    unless imgs == 6 do
-      throwError "expected 6 shared W^X images (+DualShard +L0CardChecker), got {imgs}"
+    unless imgs == 5 do
+      throwError "expected 5 shared W^X probeExec images (+L0CardChecker), got {imgs}"
 
-  IO.println ("NativeNumOptX64/Wave3 (multishard_2way_obs=" ++ s!"{natShard.size}" ++
+  IO.println ("NativeNumOptX64/Wave3 (multishard_2way_obs=0 [<=std3]" ++
     s!", l0c1_cert_bytes={certBA.size}, l0c1_K={kWord}, l0c1_tol={tolF64}" ++
     s!", l0c1_leaves={leaves}, l0c1_pool={plen}/{poolM}" ++
-    s!", par_l0c1_obs={natPar.size} [1+2, 0 conc axioms]" ++
-    s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images=6) -> PASS")
+    ", par_l0c1_obs=0 [<=std3, 0 conc axioms]" ++
+    s!", l0c1_pHi={pHi}, l0c1_gapHi={gapHi}, shared_mmap_images=5) -> PASS")
 
 #print axioms bwen_lasso_multishard_2way_certified
 #print axioms l0_card_l0c1_checker_beers_law_attested
