@@ -203,7 +203,12 @@ extra_digest_args: list[str] = []
 
 
 def run_git(*args: str, stdin_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", "-C", str(root), *args], input=stdin_bytes, capture_output=True, check=False)
+    return subprocess.run(
+        ["git", "--no-replace-objects", "-C", str(root), *args],
+        input=stdin_bytes,
+        capture_output=True,
+        check=False,
+    )
 
 
 def is_bio_guarded_path(rel: str) -> bool:
@@ -453,7 +458,7 @@ def resolve_history_range() -> tuple[list[str] | None, str, list[str], str | Non
 
 def _is_dag_anchor_safe(has_replace_refs: bool) -> bool:
     """Return True iff repo DAG is non-shallow with no grafts or replace refs."""
-    if has_replace_refs:
+    if has_replace_refs or os.environ.get("GIT_REPLACE_REF_BASE"):
         return False
     res = run_git("rev-parse", "--is-shallow-repository", "--git-path", "info/grafts")
     if res.returncode != 0:

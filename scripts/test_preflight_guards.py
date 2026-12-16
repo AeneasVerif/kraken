@@ -1370,6 +1370,68 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             self.assertIn("--allow-attest-obs", marker.read_text(encoding="utf-8"))
             self.assertTrue((repo / ".lake" / "build" / "bin" / "audit_axioms.key").is_file())
 
+    def test_r195_p2_1_preflight_step_4d_leankernel_fidelity(self) -> None:
+        pf = (REPO_ROOT / "scripts" / "preflight.sh").read_text(encoding="utf-8")
+        m_fn = re.search(r"(step_4d_leankernel_fidelity\(\) \{.*?\n\})\n", pf, re.S)
+        self.assertIsNotNone(m_fn)
+        self.assertIn('launch_step "4d" "" step_4d_leankernel_fidelity', pf)
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@t",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@t",
+            }
+            for cmd in (
+                ["git", "init", "-q"],
+                ["git", "config", "user.name", "t"],
+                ["git", "config", "user.email", "t@t"],
+            ):
+                subprocess.run(cmd, cwd=repo, env=env, check=True)
+            _write_files(repo, {
+                "unrelated.txt": "v1\n",
+                "LeanQbe/T/Examples/LeanKernel/README.md": "v1\n",
+                "scripts/check_lk_upstream_fidelity.py": (
+                    "import os, sys\n"
+                    "print('ARGS:' + ' '.join(sys.argv[1:]))\n"
+                    "sys.exit(int(os.environ.get('FAKE_LK_RC', '0')))\n"
+                ),
+            })
+            subprocess.run(["git", "add", "."], cwd=repo, env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+            harness = Path(td) / "run_4d.sh"
+            harness.write_text(
+                f"#!/usr/bin/env bash\nset -euo pipefail\nROOT=\"{repo}\"\n"
+                f"BASE=\"{base_sha}\"\nHAS_BASE_COMMIT=1\ncd \"$ROOT\"\n"
+                f"{m_fn.group(1)}\nstep_4d_leankernel_fidelity\n",  # type: ignore[union-attr]
+                encoding="utf-8",
+            )
+            # 1. Unrelated edit skips step 4d cleanly.
+            (repo / "unrelated.txt").write_text("v2\n", encoding="utf-8")
+            r_skip = subprocess.run(["bash", str(harness)], env=env, capture_output=True, text=True)
+            self.assertEqual(r_skip.returncode, 0, r_skip.stdout + r_skip.stderr)
+            self.assertEqual(r_skip.stdout.strip(), "")
+            # 2. LeanKernel edit triggers --verify-revert and passes on rc=0.
+            (repo / "LeanQbe/T/Examples/LeanKernel/README.md").write_text("v2\n", encoding="utf-8")
+            r_ok = subprocess.run(["bash", str(harness)], env=env, capture_output=True, text=True)
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            self.assertIn("4d. LeanKernel upstream fidelity", r_ok.stdout)
+            self.assertIn("--verify-revert", r_ok.stdout)
+            # 3. Failing fidelity script fails closed (non-zero exit).
+            r_fail = subprocess.run(
+                ["bash", str(harness)],
+                env={**env, "FAKE_LK_RC": "1"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(r_fail.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

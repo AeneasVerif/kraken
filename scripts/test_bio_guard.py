@@ -547,6 +547,20 @@ class TestBioGuardMerkleAnchorCache(unittest.TestCase):
             finally:
                 _git(repo, "update-ref", "-d", f"refs/replace/{base_sha}")
 
+            # Non-default GIT_REPLACE_REF_BASE MUST also disable anchor usage fail-closed (R196-P2-1).
+            _git(repo, "update-ref", f"refs/custom_replace/{base_sha}", rep_target)
+            try:
+                r_crep = _run_guard(
+                    repo,
+                    "--base",
+                    "HEAD~1",
+                    extra_env={**env, "GIT_REPLACE_REF_BASE": "refs/custom_replace/"},
+                )
+                self.assertEqual(r_crep.returncode, 0, r_crep.stdout + r_crep.stderr)
+                self.assertNotIn("anchor=", r_crep.stdout)
+            finally:
+                _git(repo, "update-ref", "-d", f"refs/custom_replace/{base_sha}")
+
             # 3. Shallow clone MUST NOT use or record anchors.
             shallow_repo = tmp_path / "shallow_repo"
             subprocess.run(
