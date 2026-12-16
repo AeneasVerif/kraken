@@ -1487,81 +1487,117 @@ private def collapseSingleAlt (x : Nat) : List (LcPat × LcCode) → LcCode
   | [(_, b)] => b
   | alts => .cases x alts
 
-mutual
-/-- Dominator-scoped value simplification & constant folding on `LcCode`. -/
-private def simpCode (env : SEnv) : LcCode → LcCode
-  | .let_ x ty v k =>
-    let v' := substVal env.sub v
-    match simpVal ty v' env.consts env.ctors with
-    | .copyVar y =>
-      if !codeMutatesVar x k && !codeBindsOrMutates y k then
-        let envDrop : SEnv :=
-          { env with sub := (x, y) :: env.sub.filter fun p => p.1 != x }
-        simpCode envDrop k
-      else
-        .let_ x ty v' (simpCode (recordLet env x ty v') k)
-    | .foldLit vl _ =>
-      .let_ x ty vl (simpCode (recordLet env x ty vl) k)
-    | .keep =>
-      .let_ x ty v' (simpCode (recordLet env x ty v') k)
-  | .jp j ps b k =>
-    let envB : SEnv :=
-      { sub := env.sub.filter fun p => !paramsHasId p.1 ps
-        consts := killConstsParams ps env.consts
-        tags := killTagsParams ps env.tags
-        ctors := killCtorsParams ps env.ctors }
-    .jp j ps (simpCode envB b) (simpCode env k)
-  | .jmp j as => .jmp j (as.map (substArg env.sub))
-  | .cases x alts =>
-    let x' := substVar env.sub x
-    match lookupTag env.tags env.consts x' with
-    | some tag =>
-      match simpSelectCtor env tag alts (simpSelectDflt env alts) with
-      | some res => res
-      | none => collapseSingleAlt x' (simpAlts env x' alts)
-    | none => collapseSingleAlt x' (simpAlts env x' alts)
-  | .ret a => .ret (substArg env.sub a)
-  | .unreach => .unreach
-  | .oset x i y k =>
-    .oset x i (substArg env.sub y) (simpCode (envAfterMut env x) k)
-  | .uset x i y k =>
-    .uset x i (substVar env.sub y) (simpCode (envAfterMut env x) k)
-  | .sset x n off y ty k =>
-    .sset x n off (substVar env.sub y) ty (simpCode (envAfterMut env x) k)
-  | .setTag x cidx k =>
-    .setTag x cidx (simpCode (envAfterMut env x (some cidx)) k)
-  | .inc x n chk k => .inc (substVar env.sub x) n chk (simpCode env k)
-  | .dec x n chk k => .dec (substVar env.sub x) n chk (simpCode env k)
-  | .del x k => .del (substVar env.sub x) (simpCode env k)
+private def codeChildren : LcCode → List LcCode
+  | .let_ _ _ _ k | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k
+  | .inc _ _ _ k | .dec _ _ _ k | .del _ k => [k]
+  | .jp _ _ b k => [b, k]
+  | .cases _ alts => alts.map Prod.snd
+  | .jmp _ _ | .ret _ | .unreach => []
+
+private theorem sizeOf_lt_of_mem_codeChildren {c c' : LcCode}
+    (h : c' ∈ codeChildren c) : sizeOf c' < sizeOf c := by
+  cases c with
+  | cases x alts =>
+    obtain ⟨⟨p, b⟩, hm, rfl⟩ := List.mem_map.mp h
+    have h1 := List.sizeOf_lt_of_mem hm
+    have h2 : sizeOf b < sizeOf (p, b) := by simp +arith
+    have h3 : sizeOf alts < sizeOf (LcCode.cases x alts) := by simp +arith
+    exact Nat.lt_trans h2 (Nat.lt_trans h1 h3)
+  | jp _ _ b k =>
+    rcases List.mem_cons.mp h with rfl | h2
+    · simp +arith
+    · rcases List.mem_cons.mp h2 with rfl | h3
+      · simp +arith
+      · cases h3
+  | jmp _ _ | ret _ | unreach => cases h
+  | let_ _ _ _ k | oset _ _ _ k | uset _ _ _ k | sset _ _ _ _ _ k | setTag _ _ k
+  | inc _ _ _ k | dec _ _ _ k | del _ k =>
+    rcases List.mem_cons.mp h with rfl | h2
+    · simp +arith
+    · cases h2
+
+/-- Depth of an `LcCode` tree (exact upper bound on recursion depth of `simpCode`). -/
+private def codeDepth (c : LcCode) : Nat :=
+  (codeChildren c).attach.foldl
+    (fun acc ⟨c', h⟩ =>
+      have : sizeOf c' < sizeOf c := sizeOf_lt_of_mem_codeChildren h
+      max acc (codeDepth c')) 0 + 1
 
 /-- Simplify all arms of `cases x'`, refining `x'`'s known tag inside each `.ctor` arm. -/
-private def simpAlts (env : SEnv) (x' : Nat) :
+private def simpAlts (go : SEnv → LcCode → LcCode) (env : SEnv) (x' : Nat) :
     List (LcPat × LcCode) → List (LcPat × LcCode)
   | [] => []
   | (.ctor ci nm, b) :: rest =>
-    (.ctor ci nm, simpCode { env with tags := (x', ci) :: env.tags } b) :: simpAlts env x' rest
+    (.ctor ci nm, go { env with tags := (x', ci) :: env.tags } b) :: simpAlts go env x' rest
   | (.dflt, b) :: rest =>
-    (.dflt, simpCode env b) :: simpAlts env x' rest
+    (.dflt, go env b) :: simpAlts go env x' rest
 
-/-- Pass 1 of known-tag `cases` folding: simplify first `.ctor tag _` arm, else `kDflt`. -/
-private def simpSelectCtor (env : SEnv) (tag : Nat) :
+/-- Pass 1 of known-tag `cases` folding: find first `.ctor tag _` arm, else `kDflt`. -/
+private def simpSelectCtor (tag : Nat) :
     List (LcPat × LcCode) → Option LcCode → Option LcCode
   | [], kDflt => kDflt
   | (.ctor ci _, b) :: rest, kDflt =>
-    if ci == tag then some (simpCode env b)
-    else simpSelectCtor env tag rest kDflt
-  | (.dflt, _) :: rest, kDflt => simpSelectCtor env tag rest kDflt
+    if ci == tag then some b else simpSelectCtor tag rest kDflt
+  | (.dflt, _) :: rest, kDflt => simpSelectCtor tag rest kDflt
 
-/-- Pass 2 of known-tag `cases` folding: simplify first `.dflt` arm, else `none`. -/
-private def simpSelectDflt (env : SEnv) : List (LcPat × LcCode) → Option LcCode
+/-- Pass 2 of known-tag `cases` folding: find first `.dflt` arm, else `none`. -/
+private def simpSelectDflt : List (LcPat × LcCode) → Option LcCode
   | [] => none
-  | (.dflt, b) :: _ => some (simpCode env b)
-  | (.ctor _ _, _) :: rest => simpSelectDflt env rest
-end
+  | (.dflt, b) :: _ => some b
+  | (.ctor _ _, _) :: rest => simpSelectDflt rest
+
+/-- Fuel-indexed dominator-scoped value simplification & constant folding on `LcCode`. -/
+private def simpCode : Nat → SEnv → LcCode → LcCode
+  | 0, env, c => substCode env.sub c
+  | fuel + 1, env, c =>
+    match c with
+    | .let_ x ty v k =>
+      let v' := substVal env.sub v
+      match simpVal ty v' env.consts env.ctors with
+      | .copyVar y =>
+        if !codeMutatesVar x k && !codeBindsOrMutates y k then
+          let envDrop : SEnv :=
+            { env with sub := (x, y) :: env.sub.filter fun p => p.1 != x }
+          simpCode fuel envDrop k
+        else
+          .let_ x ty v' (simpCode fuel (recordLet env x ty v') k)
+      | .foldLit vl _ =>
+        .let_ x ty vl (simpCode fuel (recordLet env x ty vl) k)
+      | .keep =>
+        .let_ x ty v' (simpCode fuel (recordLet env x ty v') k)
+    | .jp j ps b k =>
+      let envB : SEnv :=
+        { sub := env.sub.filter fun p => !paramsHasId p.1 ps
+          consts := killConstsParams ps env.consts
+          tags := killTagsParams ps env.tags
+          ctors := killCtorsParams ps env.ctors }
+      .jp j ps (simpCode fuel envB b) (simpCode fuel env k)
+    | .jmp j as => .jmp j (as.map (substArg env.sub))
+    | .cases x alts =>
+      let x' := substVar env.sub x
+      match lookupTag env.tags env.consts x' with
+      | some tag =>
+        match simpSelectCtor tag alts (simpSelectDflt alts) with
+        | some b => simpCode fuel env b
+        | none => collapseSingleAlt x' (simpAlts (simpCode fuel) env x' alts)
+      | none => collapseSingleAlt x' (simpAlts (simpCode fuel) env x' alts)
+    | .ret a => .ret (substArg env.sub a)
+    | .unreach => .unreach
+    | .oset x i y k =>
+      .oset x i (substArg env.sub y) (simpCode fuel (envAfterMut env x) k)
+    | .uset x i y k =>
+      .uset x i (substVar env.sub y) (simpCode fuel (envAfterMut env x) k)
+    | .sset x n off y ty k =>
+      .sset x n off (substVar env.sub y) ty (simpCode fuel (envAfterMut env x) k)
+    | .setTag x cidx k =>
+      .setTag x cidx (simpCode fuel (envAfterMut env x (some cidx)) k)
+    | .inc x n chk k => .inc (substVar env.sub x) n chk (simpCode fuel env k)
+    | .dec x n chk k => .dec (substVar env.sub x) n chk (simpCode fuel env k)
+    | .del x k => .del (substVar env.sub x) (simpCode fuel env k)
 
 /-- Top-level value-simplification & constant-folding pass on `LcCode`. -/
 public def simpValue (c : LcCode) : LcCode :=
-  simpCode {} c
+  simpCode (codeDepth c) {} c
 
 private theorem PWp_cases_singleton {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} {x : Nat} {p : LcPat} {b : LcCode}
@@ -1626,237 +1662,10 @@ private theorem senvOk_alt_head {env : SEnv} {ρ₁ ρ₂ : PValEnv} {p : LcPat}
    fun q hq => (Bool.or_eq_false_iff.mp (hnm q hq)).1,
    hc, ht, hk⟩
 
-mutual
-private theorem simpCode_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
-    ∀ (c : LcCode) (env : SEnv) {J : PJEnv} {ρ₁ ρ₂ : PValEnv},
-      SEnvOk env ρ₁ ρ₂ c →
-      PWp ar Δ J ρ₁ Q X c → PWp ar Δ J ρ₂ Q X (simpCode env c)
-  | .let_ x ty v k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode]
-    have hwp2 : PVal.wp ar Δ ρ₂ ty (substVal env.sub v)
-        (fun r => PWp ar Δ J (ρ₁.set x r) Q X k) X :=
-      PVal.wp_subst (fun y hy => hok y (by simp [codeUsesVar, hy])) hwp
-    have hnsK := noShadow_letK hns
-    have hnmK := noMutKey_letK hnm
-    have hact := simpVal_sound hc hk hwp2
-    have hkeep : PWp ar Δ J ρ₂ Q X
-        (.let_ x ty (substVal env.sub v)
-          (simpCode (recordLet env x ty (substVal env.sub v)) k)) := by
-      dsimp only [PWp]
-      refine recordLet_wp (x := x) hc ht hk hwp2 fun r hc' ht' hk' hkr => ?_
-      have hsubEq := recordLet_sub_eq env x ty (substVal env.sub v)
-      exact simpCode_sound_go k _
-        ⟨hsubEq ▸ SubstOk.keepLet r hok hns, hsubEq ▸ hnsK, hsubEq ▸ hnmK, hc', ht', hk'⟩ hkr
-    cases hsa : simpVal ty (substVal env.sub v) env.consts env.ctors with
-    | keep => exact hkeep
-    | copyVar y =>
-      rw [hsa] at hact
-      dsimp only
-      by_cases hsafe : (!codeMutatesVar x k && !codeBindsOrMutates y k) = true
-      · rw [ite_eq_left hsafe]
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsafe
-        obtain ⟨r, hρy, hkr⟩ := hact
-        have hns' : NoShadow ((x, y) :: env.sub.filter fun p => p.1 != x) k := by
-          intro p hp; rcases List.mem_cons.mp hp with rfl | htl
-          · exact hsafe.2
-          · exact hnsK p htl
-        have hnm' : NoMutKey ((x, y) :: env.sub.filter fun p => p.1 != x) k := by
-          intro p hp; rcases List.mem_cons.mp hp with rfl | htl
-          · exact hsafe.1
-          · exact hnmK p htl
-        exact simpCode_sound_go k _ ⟨SubstOk.dropLet hok hρy, hns', hnm', hc, ht, hk⟩ hkr
-      · rw [ite_eq_right hsafe]; exact hkeep
-    | foldLit vl pv =>
-      rw [hsa] at hact
-      dsimp only [PWp]
-      refine recordLet_wp (x := x) hc ht hk hact.2 fun r hc' ht' hk' hkr => ?_
-      have hsubEq := recordLet_sub_eq env x ty vl
-      exact simpCode_sound_go k _
-        ⟨hsubEq ▸ SubstOk.keepLet r hok hns, hsubEq ▸ hnsK, hsubEq ▸ hnmK, hc', ht', hk'⟩ hkr
-  | .jp j ps b k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    intro Jj hcl
-    have hnsK : NoShadow env.sub k := fun p hp => by
-      have h0 := hns p hp
-      simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
-    have hnmK : NoMutKey env.sub k := fun p hp => by
-      have h0 := hnm p hp
-      simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2
-    have hokK : SubstOk env.sub ρ₁ ρ₂ k := fun y hy => hok y (by simp [codeUsesVar, hy])
-    refine simpCode_sound_go k env ⟨hokK, hnsK, hnmK, hc, ht, hk⟩ (hwp Jj fun as hlen hb => ?_)
-    have hnsB : NoShadow (env.sub.filter fun p => !paramsHasId p.1 ps) b := fun p hp => by
-      have h0 := hns p (List.mem_filter.mp hp).1
-      simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.1.2
-    have hnmB : NoMutKey (env.sub.filter fun p => !paramsHasId p.1 ps) b := fun p hp => by
-      have h0 := hnm p (List.mem_filter.mp hp).1
-      simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.1
-    exact hcl as hlen (simpCode_sound_go b _
-      ⟨SubstOk.jpBody hlen hok hns, hnsB, hnmB,
-       hc.bindAll ps as, ht.bindAll ps as, hk.bindAll ps as⟩ hb)
-  | .jmp j as, env, J, ρ₁, ρ₂, ⟨hok, _, _, _, _, _⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    rw [← evalArgs_subst (fun y hy => hok y (by simpa [codeUsesVar] using hy))]
-    exact hwp
-  | .cases x alts, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode]
-    have hxEq : ρ₁ x = ρ₂ (substVar env.sub x) := hok x (by simp [codeUsesVar])
-    have hwpCases : PWp ar Δ J ρ₂ Q X (.cases (substVar env.sub x)
-        (simpAlts env (substVar env.sub x) alts)) := by
-      dsimp only [PWp] at hwp ⊢
-      rw [← hxEq]
-      cases htag : (ρ₁ x).bind PVal.tag? with
-      | none => rw [htag] at hwp; exact False.elim hwp
-      | some tag =>
-        rw [htag] at hwp; dsimp only at hwp ⊢
-        have htag2 : (ρ₂ (substVar env.sub x)).bind PVal.tag? = some tag := by
-          rw [← hxEq]; exact htag
-        exact simpAlts_ctor_sound alts env (substVar env.sub x) htag2
-          (fun y hy => hok y (by simp [codeUsesVar, hy]))
-          (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
-          (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
-          hc ht hk
-          (simpAlts_dflt_sound alts env (substVar env.sub x)
-            (fun y hy => hok y (by simp [codeUsesVar, hy]))
-            (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
-            (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
-            hc ht hk)
-          hwp
-    have hfallback := PWp_cases_collapse hwpCases
-    cases hlt : lookupTag env.tags env.consts (substVar env.sub x) with
-    | none => exact hfallback
-    | some tag =>
-      dsimp only
-      cases hsel : simpSelectCtor env tag alts (simpSelectDflt env alts) with
-      | none => exact hfallback
-      | some res =>
-        have htag2 := lookupTag_sound ht hc hlt
-        have htag1 : (ρ₁ x).bind PVal.tag? = some tag := by rw [hxEq]; exact htag2
-        dsimp only [PWp] at hwp
-        rw [htag1] at hwp
-        exact simpSelectCtor_sound alts env tag
-          (fun y hy => hok y (by simp [codeUsesVar, hy]))
-          (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
-          (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
-          hc ht hk
-          (fun res' hs' hd => simpSelectDflt_sound alts env
-            (fun y hy => hok y (by simp [codeUsesVar, hy]))
-            (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
-            (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
-            hc ht hk hs' hd)
-          hsel hwp
-  | .ret a, env, J, ρ₁, ρ₂, ⟨hok, _, _, _, _, _⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    rw [← evalArg_subst (fun y hy => hok y (by simpa [codeUsesVar] using hy))]
-    exact hwp
-  | .unreach, _, _, _, _, _, hwp => hwp
-  | .oset x i y k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq, ← evalArg_subst (fun z hz => hok z (by simp [codeUsesVar, hz]))]
-    cases hx : ρ₁ x with
-    | none => rw [hx] at hwp; exact False.elim hwp
-    | some xv =>
-      cases hy' : ρ₁.evalArg y with
-      | none => rw [hx, hy'] at hwp; exact False.elim hwp
-      | some yv =>
-        rw [hx, hy'] at hwp; dsimp only at hwp ⊢
-        cases hs : xv.setObj i yv with
-        | none => rw [hs] at hwp; exact False.elim hwp
-        | some xv' =>
-          rw [hs] at hwp; dsimp only at hwp ⊢
-          exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
-            (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
-            (fun z hz => by simp [codeUsesVar, hz])
-            (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
-            (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
-  | .uset x i y k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
-    cases hx : ρ₁ x with
-    | none => rw [hx] at hwp; exact False.elim hwp
-    | some xv =>
-      cases hy' : ρ₁ y with
-      | none => rw [hx, hy'] at hwp; exact False.elim hwp
-      | some yv =>
-        rw [hx, hy'] at hwp; dsimp only at hwp ⊢
-        cases hs : xv.setUsize i yv with
-        | none => rw [hs] at hwp; exact False.elim hwp
-        | some xv' =>
-          rw [hs] at hwp; dsimp only at hwp ⊢
-          exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
-            (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
-            (fun z hz => by simp [codeUsesVar, hz])
-            (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
-            (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
-  | .sset x n off y ty k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
-    cases hx : ρ₁ x with
-    | none => rw [hx] at hwp; exact False.elim hwp
-    | some xv =>
-      cases hy' : ρ₁ y with
-      | none => rw [hx, hy'] at hwp; exact False.elim hwp
-      | some yv =>
-        rw [hx, hy'] at hwp; dsimp only at hwp ⊢
-        cases hs : xv.setScalar n off ty yv with
-        | none => rw [hs] at hwp; exact False.elim hwp
-        | some xv' =>
-          rw [hs] at hwp; dsimp only at hwp ⊢
-          exact simpCode_sound_go k _ (senvOk_mut x xv' hok hns hnm hc ht hk
-            (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
-            (fun z hz => by simp [codeUsesVar, hz])
-            (fun z hz => by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
-            (fun z hz => by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
-  | .setTag x cidx k, env, J, ρ₁, ρ₂, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp => by
-    dsimp only [simpCode, PWp] at hwp ⊢
-    have hx_self : substVar env.sub x = x :=
-      substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
-    have hx_eq : ρ₁ x = ρ₂ x := by
-      have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
-    rw [← hx_eq]
-    cases hs : (ρ₁ x).bind (·.setTag cidx) with
-    | none => rw [hs] at hwp; exact False.elim hwp
-    | some xv' =>
-      rw [hs] at hwp; dsimp only at hwp ⊢
-      have htagNew : TagOk ((x, cidx) :: killTags x env.tags) (ρ₂.set x xv') := by
-        intro y t hm
-        rcases List.mem_cons.mp hm with heq | htl
-        · cases heq
-          cases hx0 : ρ₁ x with
-          | none => rw [hx0] at hs; cases hs
-          | some xv =>
-            rw [hx0] at hs; dsimp only [Option.bind] at hs
-            have hset : (ρ₂.set x xv') x = some xv' := by simp [PValEnv.set]
-            rw [hset]
-            cases xv <;> cases hs <;> rfl
-        · exact ht.set x xv' y t htl
-      exact simpCode_sound_go k (envAfterMut env x (some cidx))
-        ⟨SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
-          (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]),
-         fun p hp => by
-           have h0 := hns p hp
-           simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2,
-         fun p hp => by
-           have h0 := hnm p hp
-           simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2,
-         hc.set x xv', htagNew, hk.set x xv'⟩ hwp
-  | .inc _ _ _ k, env, _, _, _, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp =>
-    simpCode_sound_go k env
-      ⟨fun z hz => hok z (by simp [codeUsesVar, hz]), hns, hnm, hc, ht, hk⟩ hwp
-  | .dec _ _ _ k, env, _, _, _, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp =>
-    simpCode_sound_go k env
-      ⟨fun z hz => hok z (by simp [codeUsesVar, hz]), hns, hnm, hc, ht, hk⟩ hwp
-  | .del _ k, env, _, _, _, ⟨hok, hns, hnm, hc, ht, hk⟩, hwp =>
-    simpCode_sound_go k env
-      ⟨fun z hz => hok z (by simp [codeUsesVar, hz]), hns, hnm, hc, ht, hk⟩ hwp
-
 private theorem simpAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    {J : PJEnv} {ρ₁ ρ₂ : PValEnv} {tag : Nat} :
+    {J : PJEnv} {ρ₁ ρ₂ : PValEnv} {tag : Nat} {go : SEnv → LcCode → LcCode}
+    (hgo : ∀ (b : LcCode) (env' : SEnv),
+      SEnvOk env' ρ₁ ρ₂ b → PWp ar Δ J ρ₁ Q X b → PWp ar Δ J ρ₂ Q X (go env' b)) :
     ∀ (alts : List (LcPat × LcCode)) (env : SEnv) (x' : Nat)
       {kD₁ kD₂ : Prop},
       (ρ₂ x').bind PVal.tag? = some tag →
@@ -1866,7 +1675,7 @@ private theorem simpAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : P
       ConstOk env.consts ρ₂ → TagOk env.tags ρ₂ → CtorOk env.ctors ρ₂ →
       (kD₁ → kD₂) →
       PWpCtorAlts ar Δ J ρ₁ Q X tag alts kD₁ →
-      PWpCtorAlts ar Δ J ρ₂ Q X tag (simpAlts env x' alts) kD₂
+      PWpCtorAlts ar Δ J ρ₂ Q X tag (simpAlts go env x' alts) kD₂
   | [], _, _, _, _, _, _, _, _, _, _, _, hkD, h => hkD h
   | (.ctor ci nm, b) :: rest, env, x', _, _, htag2, hok, hns, hnm, hc, ht, hk, hkD, hwp => by
     dsimp only [simpAlts, PWpCtorAlts] at hwp ⊢
@@ -1876,34 +1685,36 @@ private theorem simpAlts_ctor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : P
         intro y t hm; rcases List.mem_cons.mp hm with heq | htl
         · cases heq; rwa [hci]
         · exact ht y t htl
-      exact simpCode_sound_go b { env with tags := (x', ci) :: env.tags }
+      exact hgo b { env with tags := (x', ci) :: env.tags }
         (senvOk_alt_head (env := { env with tags := (x', ci) :: env.tags }) hok hns hnm hc ht' hk)
         hwp
     · rw [ite_eq_right hci] at hwp ⊢
-      exact simpAlts_ctor_sound rest env x' htag2
+      exact simpAlts_ctor_sound hgo rest env x' htag2
         (fun y hy => hok y (by simp [altsUseVar, hy]))
         (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
         (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) hc ht hk hkD hwp
   | (.dflt, _) :: rest, env, x', _, _, htag2, hok, hns, hnm, hc, ht, hk, hkD, hwp =>
-    simpAlts_ctor_sound rest env x' htag2
+    simpAlts_ctor_sound hgo rest env x' htag2
       (fun y hy => hok y (by simp [altsUseVar, hy]))
       (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
       (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) hc ht hk hkD hwp
 
 private theorem simpAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
-    {J : PJEnv} {ρ₁ ρ₂ : PValEnv} :
+    {J : PJEnv} {ρ₁ ρ₂ : PValEnv} {go : SEnv → LcCode → LcCode}
+    (hgo : ∀ (b : LcCode) (env' : SEnv),
+      SEnvOk env' ρ₁ ρ₂ b → PWp ar Δ J ρ₁ Q X b → PWp ar Δ J ρ₂ Q X (go env' b)) :
     ∀ (alts : List (LcPat × LcCode)) (env : SEnv) (x' : Nat),
       (∀ y, altsUseVar y alts = true → ρ₁ y = ρ₂ (substVar env.sub y)) →
       (∀ p ∈ env.sub, altsBindOrMutate p.2 alts = false) →
       (∀ p ∈ env.sub, altsMutateVar p.1 alts = false) →
       ConstOk env.consts ρ₂ → TagOk env.tags ρ₂ → CtorOk env.ctors ρ₂ →
       PWpDfltAlts ar Δ J ρ₁ Q X alts →
-      PWpDfltAlts ar Δ J ρ₂ Q X (simpAlts env x' alts)
+      PWpDfltAlts ar Δ J ρ₂ Q X (simpAlts go env x' alts)
   | [], _, _, _, _, _, _, _, _, h => False.elim h
   | (.dflt, b) :: _, env, _, hok, hns, hnm, hc, ht, hk, hwp =>
-    simpCode_sound_go b env (senvOk_alt_head hok hns hnm hc ht hk) hwp
+    hgo b env (senvOk_alt_head hok hns hnm hc ht hk) hwp
   | (.ctor _ _, _) :: rest, env, x', hok, hns, hnm, hc, ht, hk, hwp =>
-    simpAlts_dflt_sound rest env x'
+    simpAlts_dflt_sound hgo rest env x'
       (fun y hy => hok y (by simp [altsUseVar, hy]))
       (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
       (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) hc ht hk hwp
@@ -1911,22 +1722,22 @@ private theorem simpAlts_dflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : P
 private theorem simpSelectCtor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
     {J : PJEnv} {ρ₁ ρ₂ : PValEnv} :
     ∀ (alts : List (LcPat × LcCode)) (env : SEnv) (tag : Nat)
-      {kD : Prop} {oDflt : Option LcCode} {res : LcCode},
+      {kD : Prop} {oDflt : Option LcCode} {b : LcCode},
       (∀ y, altsUseVar y alts = true → ρ₁ y = ρ₂ (substVar env.sub y)) →
       (∀ p ∈ env.sub, altsBindOrMutate p.2 alts = false) →
       (∀ p ∈ env.sub, altsMutateVar p.1 alts = false) →
       ConstOk env.consts ρ₂ → TagOk env.tags ρ₂ → CtorOk env.ctors ρ₂ →
-      (∀ res', oDflt = some res' → kD → PWp ar Δ J ρ₂ Q X res') →
-      simpSelectCtor env tag alts oDflt = some res →
+      (∀ b', oDflt = some b' → kD → SEnvOk env ρ₁ ρ₂ b' ∧ PWp ar Δ J ρ₁ Q X b') →
+      simpSelectCtor tag alts oDflt = some b →
       PWpCtorAlts ar Δ J ρ₁ Q X tag alts kD →
-      PWp ar Δ J ρ₂ Q X res
+      SEnvOk env ρ₁ ρ₂ b ∧ PWp ar Δ J ρ₁ Q X b
   | [], _, _, _, _, _, _, _, _, _, _, _, hkD, hsel, hwp => hkD _ hsel hwp
   | (.ctor ci _, b) :: rest, env, tag, _, _, res, hok, hns, hnm, hc, ht, hk, hkD, hsel, hwp => by
     dsimp only [simpSelectCtor, PWpCtorAlts] at hsel hwp
     by_cases hci : ci = tag
     · rw [ite_eq_left (beq_iff_eq.mpr hci), Option.some.injEq] at hsel
       rw [ite_eq_left hci] at hwp; subst hsel
-      exact simpCode_sound_go b env (senvOk_alt_head hok hns hnm hc ht hk) hwp
+      exact ⟨senvOk_alt_head hok hns hnm hc ht hk, hwp⟩
     · rw [ite_eq_right (by simp [hci])] at hsel; rw [ite_eq_right hci] at hwp
       exact simpSelectCtor_sound rest env tag
         (fun y hy => hok y (by simp [altsUseVar, hy]))
@@ -1940,31 +1751,274 @@ private theorem simpSelectCtor_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : 
 
 private theorem simpSelectDflt_sound {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost}
     {J : PJEnv} {ρ₁ ρ₂ : PValEnv} :
-    ∀ (alts : List (LcPat × LcCode)) (env : SEnv) {res : LcCode},
+    ∀ (alts : List (LcPat × LcCode)) (env : SEnv) {b : LcCode},
       (∀ y, altsUseVar y alts = true → ρ₁ y = ρ₂ (substVar env.sub y)) →
       (∀ p ∈ env.sub, altsBindOrMutate p.2 alts = false) →
       (∀ p ∈ env.sub, altsMutateVar p.1 alts = false) →
       ConstOk env.consts ρ₂ → TagOk env.tags ρ₂ → CtorOk env.ctors ρ₂ →
-      simpSelectDflt env alts = some res →
+      simpSelectDflt alts = some b →
       PWpDfltAlts ar Δ J ρ₁ Q X alts →
-      PWp ar Δ J ρ₂ Q X res
+      SEnvOk env ρ₁ ρ₂ b ∧ PWp ar Δ J ρ₁ Q X b
   | [], _, _, _, _, _, _, _, _, _, h => False.elim h
   | (.dflt, b) :: _, env, _, hok, hns, hnm, hc, ht, hk, hsel, hwp => by
     dsimp only [simpSelectDflt] at hsel; cases hsel
-    exact simpCode_sound_go b env (senvOk_alt_head hok hns hnm hc ht hk) hwp
+    exact ⟨senvOk_alt_head hok hns hnm hc ht hk, hwp⟩
   | (.ctor _ _, _) :: rest, env, _, hok, hns, hnm, hc, ht, hk, hsel, hwp =>
     simpSelectDflt_sound rest env
       (fun y hy => hok y (by simp [altsUseVar, hy]))
       (fun p hp => (Bool.or_eq_false_iff.mp (hns p hp)).2)
       (fun p hp => (Bool.or_eq_false_iff.mp (hnm p hp)).2) hc ht hk hsel hwp
-end
+
+private theorem simpCode_sound_go {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXPost} :
+    ∀ (fuel : Nat) (c : LcCode) (env : SEnv) {J : PJEnv} {ρ₁ ρ₂ : PValEnv},
+      SEnvOk env ρ₁ ρ₂ c →
+      PWp ar Δ J ρ₁ Q X c → PWp ar Δ J ρ₂ Q X (simpCode fuel env c)
+  | 0, c, env, _, _, _, ⟨hok, hns, hnm, _, _, _⟩, hwp =>
+    PWp_substCode c env.sub hok hns hnm hwp
+  | fuel + 1, c, env, J, ρ₁, ρ₂, henv, hwp => by
+    rcases henv with ⟨hok, hns, hnm, hc, ht, hk⟩
+    cases c with
+    | let_ x ty v k =>
+      dsimp only [simpCode]
+      have hwp2 : PVal.wp ar Δ ρ₂ ty (substVal env.sub v)
+          (fun r => PWp ar Δ J (ρ₁.set x r) Q X k) X :=
+        PVal.wp_subst (fun y hy => hok y (by simp [codeUsesVar, hy])) hwp
+      have hnsK := noShadow_letK hns
+      have hnmK := noMutKey_letK hnm
+      have hact := simpVal_sound hc hk hwp2
+      have hkeep : PWp ar Δ J ρ₂ Q X
+          (.let_ x ty (substVal env.sub v)
+            (simpCode fuel (recordLet env x ty (substVal env.sub v)) k)) := by
+        dsimp only [PWp]
+        refine recordLet_wp (x := x) hc ht hk hwp2 fun r hc' ht' hk' hkr => ?_
+        have hsubEq := recordLet_sub_eq env x ty (substVal env.sub v)
+        exact simpCode_sound_go fuel k _
+          ⟨hsubEq ▸ SubstOk.keepLet r hok hns, hsubEq ▸ hnsK, hsubEq ▸ hnmK, hc', ht', hk'⟩ hkr
+      cases hsa : simpVal ty (substVal env.sub v) env.consts env.ctors with
+      | keep => exact hkeep
+      | copyVar y =>
+        rw [hsa] at hact
+        dsimp only
+        by_cases hsafe : (!codeMutatesVar x k && !codeBindsOrMutates y k) = true
+        · rw [ite_eq_left hsafe]
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hsafe
+          obtain ⟨r, hρy, hkr⟩ := hact
+          have hns' : NoShadow ((x, y) :: env.sub.filter fun p => p.1 != x) k := by
+            intro p hp; rcases List.mem_cons.mp hp with rfl | htl
+            · exact hsafe.2
+            · exact hnsK p htl
+          have hnm' : NoMutKey ((x, y) :: env.sub.filter fun p => p.1 != x) k := by
+            intro p hp; rcases List.mem_cons.mp hp with rfl | htl
+            · exact hsafe.1
+            · exact hnmK p htl
+          exact simpCode_sound_go fuel k _ ⟨SubstOk.dropLet hok hρy, hns', hnm', hc, ht, hk⟩ hkr
+        · rw [ite_eq_right hsafe]; exact hkeep
+      | foldLit vl pv =>
+        rw [hsa] at hact
+        dsimp only [PWp]
+        refine recordLet_wp (x := x) hc ht hk hact.2 fun r hc' ht' hk' hkr => ?_
+        have hsubEq := recordLet_sub_eq env x ty vl
+        exact simpCode_sound_go fuel k _
+          ⟨hsubEq ▸ SubstOk.keepLet r hok hns, hsubEq ▸ hnsK, hsubEq ▸ hnmK, hc', ht', hk'⟩ hkr
+    | jp j ps b k =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      intro Jj hcl
+      have hnsK : NoShadow env.sub k := fun p hp => by
+        have h0 := hns p hp
+        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2
+      have hnmK : NoMutKey env.sub k := fun p hp => by
+        have h0 := hnm p hp
+        simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2
+      have hokK : SubstOk env.sub ρ₁ ρ₂ k := fun y hy => hok y (by simp [codeUsesVar, hy])
+      refine simpCode_sound_go fuel k env ⟨hokK, hnsK, hnmK, hc, ht, hk⟩
+        (hwp Jj fun as hlen hb => ?_)
+      have hnsB : NoShadow (env.sub.filter fun p => !paramsHasId p.1 ps) b := fun p hp => by
+        have h0 := hns p (List.mem_filter.mp hp).1
+        simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.1.2
+      have hnmB : NoMutKey (env.sub.filter fun p => !paramsHasId p.1 ps) b := fun p hp => by
+        have h0 := hnm p (List.mem_filter.mp hp).1
+        simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.1
+      exact hcl as hlen (simpCode_sound_go fuel b _
+        ⟨SubstOk.jpBody hlen hok hns, hnsB, hnmB,
+         hc.bindAll ps as, ht.bindAll ps as, hk.bindAll ps as⟩ hb)
+    | jmp j as =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      rw [← evalArgs_subst (fun y hy => hok y (by simpa [codeUsesVar] using hy))]
+      exact hwp
+    | cases x alts =>
+      dsimp only [simpCode]
+      have hxEq : ρ₁ x = ρ₂ (substVar env.sub x) := hok x (by simp [codeUsesVar])
+      have hgo : ∀ (b : LcCode) (env' : SEnv),
+          SEnvOk env' ρ₁ ρ₂ b → PWp ar Δ J ρ₁ Q X b → PWp ar Δ J ρ₂ Q X (simpCode fuel env' b) :=
+        fun b env' hok' hwp' => simpCode_sound_go fuel b env' hok' hwp'
+      have hwpCases : PWp ar Δ J ρ₂ Q X (.cases (substVar env.sub x)
+          (simpAlts (simpCode fuel) env (substVar env.sub x) alts)) := by
+        dsimp only [PWp] at hwp ⊢
+        rw [← hxEq]
+        cases htag : (ρ₁ x).bind PVal.tag? with
+        | none => rw [htag] at hwp; exact False.elim hwp
+        | some tag =>
+          rw [htag] at hwp; dsimp only at hwp ⊢
+          have htag2 : (ρ₂ (substVar env.sub x)).bind PVal.tag? = some tag := by
+            rw [← hxEq]; exact htag
+          exact simpAlts_ctor_sound hgo alts env (substVar env.sub x) htag2
+            (fun y hy => hok y (by simp [codeUsesVar, hy]))
+            (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
+            (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
+            hc ht hk
+            (simpAlts_dflt_sound hgo alts env (substVar env.sub x)
+              (fun y hy => hok y (by simp [codeUsesVar, hy]))
+              (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
+              (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
+              hc ht hk)
+            hwp
+      have hfallback := PWp_cases_collapse hwpCases
+      cases hlt : lookupTag env.tags env.consts (substVar env.sub x) with
+      | none => exact hfallback
+      | some tag =>
+        dsimp only
+        cases hsel : simpSelectCtor tag alts (simpSelectDflt alts) with
+        | none => exact hfallback
+        | some b =>
+          have htag2 := lookupTag_sound ht hc hlt
+          have htag1 : (ρ₁ x).bind PVal.tag? = some tag := by rw [hxEq]; exact htag2
+          dsimp only [PWp] at hwp
+          rw [htag1] at hwp
+          obtain ⟨hokB, hwpB⟩ := simpSelectCtor_sound alts env tag
+            (fun y hy => hok y (by simp [codeUsesVar, hy]))
+            (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
+            (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
+            hc ht hk
+            (fun b' hs' hd => simpSelectDflt_sound alts env
+              (fun y hy => hok y (by simp [codeUsesVar, hy]))
+              (fun p hp => by simpa [codeBindsOrMutates] using hns p hp)
+              (fun p hp => by simpa [codeMutatesVar] using hnm p hp)
+              hc ht hk hs' hd)
+            hsel hwp
+          exact simpCode_sound_go fuel b env hokB hwpB
+    | ret a =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      rw [← evalArg_subst (fun y hy => hok y (by simpa [codeUsesVar] using hy))]
+      exact hwp
+    | unreach => exact hwp
+    | oset x i y k =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
+      have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+      rw [← hx_eq, ← evalArg_subst (fun z hz => hok z (by simp [codeUsesVar, hz]))]
+      cases hx : ρ₁ x with
+      | none => rw [hx] at hwp; exact False.elim hwp
+      | some xv =>
+        cases hy' : ρ₁.evalArg y with
+        | none => rw [hx, hy'] at hwp; exact False.elim hwp
+        | some yv =>
+          rw [hx, hy'] at hwp; dsimp only at hwp ⊢
+          cases hs : xv.setObj i yv with
+          | none => rw [hs] at hwp; exact False.elim hwp
+          | some xv' =>
+            rw [hs] at hwp; dsimp only at hwp ⊢
+            exact simpCode_sound_go fuel k _ (senvOk_mut x xv' hok hns hnm hc ht hk
+              (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
+              (fun z hz => by simp [codeUsesVar, hz])
+              (fun z hz =>
+                by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
+              (fun z hz =>
+                by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
+    | uset x i y k =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
+      have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+      rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
+      cases hx : ρ₁ x with
+      | none => rw [hx] at hwp; exact False.elim hwp
+      | some xv =>
+        cases hy' : ρ₁ y with
+        | none => rw [hx, hy'] at hwp; exact False.elim hwp
+        | some yv =>
+          rw [hx, hy'] at hwp; dsimp only at hwp ⊢
+          cases hs : xv.setUsize i yv with
+          | none => rw [hs] at hwp; exact False.elim hwp
+          | some xv' =>
+            rw [hs] at hwp; dsimp only at hwp ⊢
+            exact simpCode_sound_go fuel k _ (senvOk_mut x xv' hok hns hnm hc ht hk
+              (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
+              (fun z hz => by simp [codeUsesVar, hz])
+              (fun z hz =>
+                by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
+              (fun z hz =>
+                by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
+    | sset x n off y ty k =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      have hx_self := substVar_eq_self_of_noMutKey (x := x) hnm (by simp [codeMutatesVar])
+      have hx_eq : ρ₁ x = ρ₂ x := by have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+      rw [← hx_eq, ← hok y (by simp [codeUsesVar])]
+      cases hx : ρ₁ x with
+      | none => rw [hx] at hwp; exact False.elim hwp
+      | some xv =>
+        cases hy' : ρ₁ y with
+        | none => rw [hx, hy'] at hwp; exact False.elim hwp
+        | some yv =>
+          rw [hx, hy'] at hwp; dsimp only at hwp ⊢
+          cases hs : xv.setScalar n off ty yv with
+          | none => rw [hs] at hwp; exact False.elim hwp
+          | some xv' =>
+            rw [hs] at hwp; dsimp only at hwp ⊢
+            exact simpCode_sound_go fuel k _ (senvOk_mut x xv' hok hns hnm hc ht hk
+              (by simp [codeBindsOrMutates]) (by simp [codeMutatesVar])
+              (fun z hz => by simp [codeUsesVar, hz])
+              (fun z hz =>
+                by simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hz; exact hz.2)
+              (fun z hz =>
+                by simp only [codeMutatesVar, Bool.or_eq_false_iff] at hz; exact hz.2)) hwp
+    | setTag x cidx k =>
+      dsimp only [simpCode, PWp] at hwp ⊢
+      have hx_self : substVar env.sub x = x :=
+        substVar_eq_self_of_noMutKey hnm (by simp [codeMutatesVar])
+      have hx_eq : ρ₁ x = ρ₂ x := by
+        have h0 := hok x (by simp [codeUsesVar]); rwa [hx_self] at h0
+      rw [← hx_eq]
+      cases hs : (ρ₁ x).bind (·.setTag cidx) with
+      | none => rw [hs] at hwp; exact False.elim hwp
+      | some xv' =>
+        rw [hs] at hwp; dsimp only at hwp ⊢
+        have htagNew : TagOk ((x, cidx) :: killTags x env.tags) (ρ₂.set x xv') := by
+          intro y t hm
+          rcases List.mem_cons.mp hm with heq | htl
+          · cases heq
+            cases hx0 : ρ₁ x with
+            | none => rw [hx0] at hs; cases hs
+            | some xv =>
+              rw [hx0] at hs; dsimp only [Option.bind] at hs
+              have hset : (ρ₂.set x xv') x = some xv' := by simp [PValEnv.set]
+              rw [hset]
+              cases xv <;> cases hs <;> rfl
+          · exact ht.set x xv' y t htl
+        exact simpCode_sound_go fuel k (envAfterMut env x (some cidx))
+          ⟨SubstOk.mutStep xv' hok hns hnm (by simp [codeBindsOrMutates])
+            (by simp [codeMutatesVar]) (fun z hz => by simp [codeUsesVar, hz]),
+           fun p hp => by
+             have h0 := hns p hp
+             simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at h0; exact h0.2,
+           fun p hp => by
+             have h0 := hnm p hp
+             simp only [codeMutatesVar, Bool.or_eq_false_iff] at h0; exact h0.2,
+           hc.set x xv', htagNew, hk.set x xv'⟩ hwp
+    | inc _ _ _ k =>
+      exact simpCode_sound_go fuel k env
+        ⟨fun z hz => hok z (by simp [codeUsesVar, hz]), hns, hnm, hc, ht, hk⟩ hwp
+    | dec _ _ _ k =>
+      exact simpCode_sound_go fuel k env
+        ⟨fun z hz => hok z (by simp [codeUsesVar, hz]), hns, hnm, hc, ht, hk⟩ hwp
+    | del _ k =>
+      exact simpCode_sound_go fuel k env
+        ⟨fun z hz => hok z (by simp [codeUsesVar, hz]), hns, hnm, hc, ht, hk⟩ hwp
 
 /-- Unconditional Tier-P soundness of `simpValue` against `LeanQbe.T.LeanLCNF.Sem.PWp`. -/
 public theorem simpValue_sound {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv}
     {Q : PPost} {X : PXPost} (c : LcCode)
     (h : PWp ar Δ J ρ Q X c) :
     PWp ar Δ J ρ Q X (simpValue c) := by
-  refine simpCode_sound_go c {} ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ h
+  refine simpCode_sound_go (codeDepth c) c {} ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ h
   · intro _ _; rfl
   · intro _ hp; cases hp
   · intro _ hp; cases hp
