@@ -367,6 +367,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Lit
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricSsi
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Cert
