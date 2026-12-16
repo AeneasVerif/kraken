@@ -2295,4 +2295,59 @@ info: ⸨prog|
 
 end prefetch_instructions
 
+section nop_and_align
+
+#guard ⸨prog|
+    .align 4
+    .align 4, 0
+    .nop
+    .nop 4
+    .nops 8
+    .nops 0
+    nop
+  ⸩ = [
+    .align 4 none,
+    .align 4 (some 0),
+    .nop none,
+    .nop (some 4),
+    .nops 8,
+    .nops 0,
+    .instr ⟨.W64, .NOP⟩
+  ]
+
+/--
+info: ⸨prog|
+  .align 4
+  .align 4, 0
+  .nop
+  .nop 4
+  .nops 8
+  nop⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  .align 4
+  .align 4, 0
+  .nop
+  .nop 4
+  .nops 8
+  nop
+⸩
+
+local elab "elabAArch64Nop% " s:str : term => elabAArch64 s.getString
+
+/-- error: <input>:1:5: unexpected element; expected numeral -/
+#guard_msgs in
+#check elabAArch64Nop% ".nop foo"
+
+/-- error: <input>:1:5: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabAArch64Nop% ".nops"
+
+/-- error: <input>:1:6: unexpected end of input; expected numeral -/
+#guard_msgs in
+#check elabAArch64Nop% ".align"
+
+end nop_and_align
+
 end Tests

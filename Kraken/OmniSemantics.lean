@@ -96,6 +96,11 @@ namespace Kraken
   dsimp only [require_access]
   split <;> rfl
 
+@[ksimp] theorem Effects.All_ite_require_exec_access {Data : Type} (c : Prop) [Decidable c]
+    (p : Std.Rco Int64) (e : Effects Data) (post : MachineState Data → Prop) :
+    (if c then e else .require_exec_access p (fun _ => e)).All post = e.All post := by
+  split <;> rfl
+
 namespace CallSpec
 
 scoped macro "solve_side" : tactic =>
