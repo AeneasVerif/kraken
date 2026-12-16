@@ -1,6 +1,5 @@
 module
 
-public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 meta import Lean.Elab.Command
 public import LeanQbe.T.CodeLayout
@@ -249,7 +248,17 @@ end
 /-- The 14 genuine invertible AArch64 NZCV conditions (excluding `AL` and `NV`). -/
 inductive ArmCond
   | eq | ne | cs | cc | mi | pl | vs | vc | hi | ls | ge | lt | gt | le
-  deriving DecidableEq, Repr, Inhabited, Hashable, Lean.ToExpr
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for ArmCond
+
+end
+
+@[expose] public section
 
 /-- Lower `ArmCond` to Kraken's architectural `CondCode`. -/
 def ArmCond.toKraken : ArmCond → CondCode

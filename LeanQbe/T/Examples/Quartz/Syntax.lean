@@ -25,6 +25,11 @@ Key invariants:
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 namespace LeanQbe.T.Examples.Quartz
 
@@ -70,6 +75,7 @@ end QVec
 
 /-! ## 2. Quartz Hardware Types (`QType`) -/
 
+set_option genCtorIdx true in
 /-- Quartz hardware type universe. -/
 inductive QType where
   | bits (sz : Nat)
@@ -185,10 +191,12 @@ mutual
     | .either a b => 1 + max a.size b.size
     | .struct _ fs => QType.sizeStruct fs
     | .array t n => t.size * n
+  termination_by structural t => t
   /-- Packed bitwidth of a struct field list. -/
   def QType.sizeStruct : QStruct → Nat
     | [] => 0
     | (_, t) :: rest => t.size + QType.sizeStruct rest
+  termination_by structural fs => fs
 end
 
 mutual
@@ -199,10 +207,12 @@ mutual
     | .either a b => a.interp ⊕ b.interp
     | .struct _ fs => QType.interpStruct fs
     | .array t n => QVec t.interp n
+  termination_by structural t => t
   /-- Denotational Lean type of a struct field list (right-nested products ending in `Unit`). -/
   @[reducible] def QType.interpStruct : QStruct → Type
     | [] => Unit
     | (_, t) :: rest => t.interp × QType.interpStruct rest
+  termination_by structural fs => fs
 end
 
 /-- Denotational function type between Quartz types. -/
@@ -217,10 +227,12 @@ mutual
     | .either a _ => Sum.inl a.default
     | .struct _ fs => QType.defaultStruct fs
     | .array t n => QVec.replicate n t.default
+  termination_by structural t => t
   /-- Default value of a struct field list. -/
   def QType.defaultStruct : (fs : QStruct) → QType.interpStruct fs
     | [] => ()
     | (_, t) :: rest => (t.default, QType.defaultStruct rest)
+  termination_by structural fs => fs
 end
 
 /-- Canonical unit value `0#0`. -/
@@ -314,7 +326,12 @@ def QUnop.interp {a b : QType} (op : QUnop a b) : a.interp → b.interp :=
 /-- Ordering predicate selector for `QBinop.compare`. -/
 inductive QCompare where
   | lt | gt | le | ge
-  deriving DecidableEq, BEq
+
+/-- Compact ordinal for `QCompare`. -/
+def QCompare.tagIdx (c : QCompare) : Nat := QCompare.casesOn c 0 1 2 3
+/-- Boolean equality on `QCompare`. -/
+def QCompare.beq (a b : QCompare) : Bool := a.tagIdx == b.tagIdx
+instance instBEqQCompare : BEq QCompare := ⟨QCompare.beq⟩
 
 /-- Binary hardware operators. -/
 inductive QBinop : QType → QType → QType → Type where
@@ -481,7 +498,12 @@ noncomputable def QFnExpr.interp {t : QType} (e : QFnExpr QType.interp t) : t.in
 /-- Standalone single-bit latch reset polarity (mapped to `Cec.Seq.LatchReset` in Backend). -/
 inductive QResetBit where
   | zero | one | undef
-  deriving DecidableEq, BEq
+
+/-- Compact ordinal for `QResetBit`. -/
+def QResetBit.tagIdx (b : QResetBit) : Nat := QResetBit.casesOn b 0 1 2
+/-- Boolean equality on `QResetBit`. -/
+def QResetBit.beq (a b : QResetBit) : Bool := a.tagIdx == b.tagIdx
+instance instBEqQResetBit : BEq QResetBit := ⟨QResetBit.beq⟩
 
 mutual
   /-- Per-field / per-element reset specification supporting mixed deterministic control
@@ -539,16 +561,19 @@ mutual
     | _, .pair ra rb => (ra.defaultState, rb.defaultState)
     | _, .struct _ rfs => QResetFields.defaultState rfs
     | _, .array elems => QResetArray.defaultState elems
+  termination_by structural _ r => r
 
   /-- Canonical concrete initial state for struct fields. -/
   def QResetFields.defaultState : {fs : QStruct} → QResetFields fs → QType.interpStruct fs
     | [], .nil => ()
     | (_, _) :: _, .cons hd tl => (hd.defaultState, QResetFields.defaultState tl)
+  termination_by structural _ rfs => rfs
 
   /-- Canonical concrete initial state for arrays. -/
   def QResetArray.defaultState {t : QType} : {n : Nat} → QResetArray t n → QVec t.interp n
     | 0, .nil => .nil
     | _ + 1, .cons rh rt => .cons rh.defaultState (QResetArray.defaultState rt)
+  termination_by structural _ elems => elems
 end
 
 /-- Splice a child `QFns` telescope as a local `letFn` into a parent `QFns` telescope
@@ -783,9 +808,23 @@ instance instBEqQPath : BEq QPath := ⟨QPath.beq⟩
 instance instDecidableEqQPath : DecidableEq QPath := QPath.decEq
 instance instReprQPath : Repr QPath := ⟨QPath.reprPrec⟩
 
+theorem QCompare.eq_of_tagIdx {a b : QCompare} (h : a.tagIdx = b.tagIdx) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
+instance instDecidableEqQCompare : DecidableEq QCompare := fun a b =>
+  if h : a.tagIdx = b.tagIdx then isTrue (QCompare.eq_of_tagIdx h)
+  else isFalse fun he => h (congrArg QCompare.tagIdx he)
+
 def QCompare.reprPrec (c : QCompare) (_ : Nat) : Std.Format :=
   QCompare.casesOn c "QCompare.lt" "QCompare.gt" "QCompare.le" "QCompare.ge"
 instance instReprQCompare : Repr QCompare := ⟨QCompare.reprPrec⟩
+
+theorem QResetBit.eq_of_tagIdx {a b : QResetBit} (h : a.tagIdx = b.tagIdx) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
+instance instDecidableEqQResetBit : DecidableEq QResetBit := fun a b =>
+  if h : a.tagIdx = b.tagIdx then isTrue (QResetBit.eq_of_tagIdx h)
+  else isFalse fun he => h (congrArg QResetBit.tagIdx he)
 
 def QResetBit.reprPrec (b : QResetBit) (_ : Nat) : Std.Format :=
   QResetBit.casesOn b "QResetBit.zero" "QResetBit.one" "QResetBit.undef"

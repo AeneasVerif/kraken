@@ -1,15 +1,16 @@
 module
 
 import Kraken.ForLean
-public import Lean.ToExpr
-
-@[expose] public section
+public meta import Lean.ToExpr
+meta import Lean.Elab.Deriving.ToExpr
 
 /-
 Common Kraken executable layout.
 -/
 
 namespace Kraken
+
+@[expose] public section
 
 
 abbrev Label := String
@@ -48,8 +49,6 @@ theorem Labels.label!_mono {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂) {l : Label}
 
 instance : Repr ByteArray where reprPrec _ _ := "<opaque byte array>"
 
-deriving instance Lean.ToExpr for ByteArray
-
 inductive Directive (Instr Const : Type) where
   | instr (_ : Instr)
   | label (_ : Label)
@@ -58,7 +57,7 @@ inductive Directive (Instr Const : Type) where
   difference of labels (a relocation). It is never executed. Jump tables (`.long .Lcase - .Ltable`)
   and pointer tables (`.quad fn`) are the typical uses. -/
   | word (bytes : Nat) (e : Const)
-  deriving DecidableEq, Repr, Hashable, BEq, Lean.ToExpr
+  deriving DecidableEq, Repr, Hashable, BEq
 
 structure Sized Directive where
   directive : Directive
@@ -651,4 +650,14 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
         List.map_append]
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hc
       exact (hw₁'_prop x hx).2
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for ByteArray
+deriving instance Lean.ToExpr for Directive
+
+end
+
 end Kraken

@@ -18,7 +18,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.Examples.GrindCheckers
 open LeanQbe.T.Examples.GrindCheckers.Common
 

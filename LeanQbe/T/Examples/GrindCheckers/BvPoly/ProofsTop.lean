@@ -26,7 +26,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open LeanQbe.T.Examples.GrindCheckers
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 

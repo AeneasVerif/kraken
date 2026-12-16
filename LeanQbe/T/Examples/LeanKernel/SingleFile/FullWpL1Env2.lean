@@ -127,7 +127,8 @@ private theorem lkCore_sub_rtCoreEnv {fs : List Fn}
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _))
+    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
+    (List.sublist_append_left _ _))
 
 private theorem sfL1_has_of_sub (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     {callees : List Fn} {f : Fn} {S : Spec f.as f.rs}
@@ -1042,11 +1043,12 @@ private theorem lkExprMap_sub_rtCoreEnv {fs : List Fn}
   dsimp only [lkSfRtCoreEnv_fns]
   have hL : List.Sublist fs
       (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
+       Env.Std3CleanCacheC0.lkStd3CleanCache_fns ++
        lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns) :=
     hCore.trans ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      (List.sublist_append_left _ _)))))))
+      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))
   exact (hL.append hEm).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     (List.sublist_append_left _ _))))
@@ -1958,11 +1960,13 @@ private theorem lkLocalCtx_sub_rtCoreEnv {fs : List Fn}
   dsimp only [lkSfRtCoreEnv_fns]
   have hL : List.Sublist fs
       (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
+       Env.Std3CleanCacheC0.lkStd3CleanCache_fns ++
        lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns ++ lkExprMap_fns) :=
     hCore.trans ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))
+      ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+      (List.sublist_append_left _ _)))))))))
   exact (hL.append hLc).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _)))
 

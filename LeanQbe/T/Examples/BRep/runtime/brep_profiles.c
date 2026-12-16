@@ -1392,3 +1392,4 @@ static i32 prof_seg_loop_area_sgn(const BrepProfSeg2D *segs, u32 n_segs) {
 #include "brep_profiles_revolve.inc"
 #include "brep_profiles_xform.inc"
 #include "brep_profiles_polar.inc"
+#include "brep_xform_prod_live.inc"

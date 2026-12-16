@@ -28,7 +28,6 @@ open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Full
-open Kraken.Bedrock2.Test
 
 /-- Concrete `8,192 B` `Mem 64` UNSAT non-vacuity (`r = 20#64`, `nvM6UnsatCnf.Unsat`,
 `XPost := False`) for `Src.Search.kissat_solve_bytes_body` inside `fullEnv` (`454` fns). -/

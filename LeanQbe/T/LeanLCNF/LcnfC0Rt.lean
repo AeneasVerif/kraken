@@ -1,8 +1,9 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Lower
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.Logic.Mem
+import LeanQbe.T.Frontend.C0.LayoutElab
 meta import LeanQbe.T.Frontend.C0
 
 /-!
@@ -56,12 +57,9 @@ byte boundary rather than a shared in-memory heap ABI:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
 
 /-- Base-only `#include "lcnf_c0_rt.h"` layout header shared between `elabC0Layout` and `rtR0`. -/
 private meta def lcnfC0LayoutSrc : String := "
@@ -347,17 +345,20 @@ u64 lcnf_clo_under(u64 rt, u64 f, u64 k) {
 }
 "
 
-section ElabLayoutAndCode
-open Lean Elab Command in
-local elab "lcnf_c0_r0_rt!" : command => do
+local syntax (name := lcnfC0R0RtCmd) "lcnf_c0_r0_rt!" : command
+
+private meta def elabLcnfC0R0Rt : Lean.Elab.Command.CommandElab := fun _ => do
   let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
-  modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
-  elabC0Layout lcnfC0RtSrc
-  elabC0Module (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])
+  Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
+  LeanQbe.T.Frontend.C0.elabC0Layout lcnfC0RtSrc
+  LeanQbe.T.Frontend.C0.elabC0Module (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])
     (forceExpose := true) (emitModule := false) (emitWf := true)
 
+attribute [local command_elab lcnfC0R0RtCmd] elabLcnfC0R0Rt
+
+@[expose] public section
+
 lcnf_c0_r0_rt!
-end ElabLayoutAndCode
 
 /-- Exact byte size of `LcnfC0Rt` (`32*8 + 4096*8 + 64*8 + 17*8 = 33672`), matching `LcnfRt` in
 `test/lcnf/lcnf_rt.h` byte-for-byte. -/
@@ -378,5 +379,7 @@ theorem rtR0Mod_wf : ∀ fn ∈ rtR0Mod.fns, Fn.Wf fn := by
   · exact lcnf_clo_under_wf
 
 theorem rtR0Mod_checkAcyclic : rtR0Mod.checkAcyclic = true := by decide
+
+end
 
 end LeanQbe.T.LeanLCNF

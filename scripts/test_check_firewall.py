@@ -263,6 +263,7 @@ class TestPurityFirewalls(unittest.TestCase):
             "Kissat",
             "Arisca",
             "Bitblast",
+            "BoringSsl",
             "LeanLCNF/Runtime",
             "LratBytes",
             "Cec",
@@ -1140,6 +1141,78 @@ class TestJ1bBlobShaCache(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"LEANQBE_NO_SCAN_CACHE": "1"}):
             self.assertIsNone(rjt._j1b_cache_path())
+
+        # Audit R192 P2-3: both `lean_imports.py` AND `_lean_lexer.py` must affect cache version.
+        scripts_dir = Path(rjt.__file__).resolve().parent.parent
+        for dep_name in ("lean_imports.py", "_lean_lexer.py"):
+            dep_path = (scripts_dir / dep_name).resolve()
+            with self.subTest(dep=dep_name):
+                def _bump_dep(self_p: Path, target: Path = dep_path) -> bytes:
+                    data = orig_read_bytes(self_p)
+                    return data + b"\n# dep change\n" if self_p.resolve() == target else data
+
+                with mock.patch.object(Path, "read_bytes", _bump_dep):
+                    v_dep = rjt._j1b_cache_version()
+                self.assertNotEqual(v_cur, v_dep, f"mutating {dep_name} did not invalidate cache")
+
+    def test_j1b_assume_unchanged_and_skip_worktree_marked_dirty_and_scanned_live(self) -> None:
+        """Audit R192 P2-3: `--assume-unchanged` (`h`) and `--skip-worktree` (`S`) bypass cache."""
+        import os
+        import subprocess
+        from firewall import rules_jit_tier as rjt
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            xdg = base / "xdg"
+            repo.mkdir()
+            (repo / "LeanQbe" / "T").mkdir(parents=True)
+            f_assume = repo / "LeanQbe" / "T" / "AssumeUnchanged.lean"
+            f_skip = repo / "LeanQbe" / "T" / "SkipWorktree.lean"
+            f_normal = repo / "LeanQbe" / "T" / "Normal.lean"
+            for f in (f_assume, f_skip, f_normal):
+                f.write_text("module\ndef ok : Nat := 1\n", encoding="utf-8")
+            self._init_git(repo)
+            self._commit_all(repo, "init")
+
+            files = [
+                "LeanQbe/T/AssumeUnchanged.lean",
+                "LeanQbe/T/SkipWorktree.lean",
+                "LeanQbe/T/Normal.lean",
+            ]
+            env_patch = {"XDG_CACHE_HOME": str(xdg), "LEANQBE_NO_SCAN_CACHE": "0"}
+            with mock.patch.dict(os.environ, env_patch):
+                # Warm cache while all three files are clean.
+                self.assertEqual(rjt._check_j1b_tokens(repo, files, frozenset()), [])
+
+                # Mark two files assume-unchanged / skip-worktree and smuggle `sorry` into both.
+                subprocess.run(
+                    ["git", "-C", str(repo), "update-index", "--assume-unchanged", files[0]],
+                    check=True,
+                    capture_output=True,
+                )
+                subprocess.run(
+                    ["git", "-C", str(repo), "update-index", "--skip-worktree", files[1]],
+                    check=True,
+                    capture_output=True,
+                )
+                f_assume.write_text("module\ntheorem bad1 : True := by sorry\n", encoding="utf-8")
+                f_skip.write_text("module\ntheorem bad2 : True := by sorry\n", encoding="utf-8")
+
+                # Verify `git diff-files` alone does NOT report them, yet `_j1b_git_blob_index` does!
+                git_info = rjt._j1b_git_blob_index(repo)
+                self.assertIsNotNone(git_info)
+                assert git_info is not None
+                blob_by_rel, dirty_rels = git_info
+                self.assertIn(files[0], dirty_rels)
+                self.assertIn(files[1], dirty_rels)
+                self.assertNotIn(files[0], blob_by_rel)
+                self.assertNotIn(files[1], blob_by_rel)
+                self.assertIn(files[2], blob_by_rel)
+                self.assertNotIn(files[2], dirty_rels)
+
+                viols = rjt._check_j1b_tokens(repo, files, frozenset())
+                self.assertEqual({v.file for v in viols}, {files[0], files[1]})
 
 
 if __name__ == "__main__":

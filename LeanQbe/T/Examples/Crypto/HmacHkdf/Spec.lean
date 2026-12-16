@@ -18,8 +18,10 @@ streaming equivalence theorems, and official RFC 4231 / RFC 5869 test vectors:
 - RFC 2104 HMAC-SHA256 (`hmacNormalizeKey`, `xorPad`, `hmacSha256`, `hmacSha256Verify`).
 - RFC 5869 HKDF-SHA256 Extract (`hkdfExtract`, `hkdfExtract_eq_hmacSha256`), Expand
   (`hkdfExpandBlocks`, `hkdfExpand`, forward loop decomposition), and one-shot `hkdfSha256`.
-- Kernel-verified (`decide`) NIST FIPS 180-4, RFC 4231 (`TC1..TC7`), and RFC 5869 (`Case 1..3`)
-  test vectors.
+- Kernel-verified (`decide`) canonical RFC 4231 (`TC1`, `TC6`) and RFC 5869 (`Case 1`, `Case 3`)
+  vector theorems (complementing the kernel-verified NIST FIPS 180-4 SHA-256 vectors in
+  `Sha256.Spec`), plus `#guard` regression checks across NIST FIPS 180-4, RFC 4231
+  (`TC2..TC5`, `TC7`), and RFC 5869 (`Case 2`) vectors.
 -/
 
 set_option autoImplicit false
@@ -483,9 +485,9 @@ theorem hkdfSha256_length (salt ikm info : List UInt8) (okmLen : Nat) :
 
 /-! ## 6. Official NIST FIPS 180-4, RFC 4231 (TC1..TC7), & RFC 5869 (Case 1..3) Vectors -/
 
-/-- Convert ASCII string to `List UInt8`. -/
+/-- Pure kernel-reducible ASCII string-to-bytes conversion (avoids `@[extern]` `String.toUTF8`). -/
 def asciiBytes (s : String) : List UInt8 :=
-  s.toUTF8.data.toList
+  s.toList.map fun c => UInt8.ofNat c.toNat
 
 /-- Hex nibble decoder (`0..15`). -/
 def hexVal (c : Char) : Nat :=
@@ -592,35 +594,73 @@ def rfc5869Tc3OkmExpected : List UInt8 :=
   hexToBytes
     "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
 
+section RfcVectors
+set_option maxRecDepth 16384
+
+/-- Kernel-verified (`decide`) RFC 4231 Test Case 1 HMAC-SHA256 vector. -/
+theorem rfc4231_tc1_hmacSha256 :
+    hmacSha256 rfc4231Tc1Key rfc4231Tc1Msg = rfc4231Tc1Expected := by
+  decide
+
+/-- Kernel-verified (`decide`) RFC 4231 Test Case 6 HMAC-SHA256 vector (`|K| = 131 > 64`). -/
+theorem rfc4231_tc6_hmacSha256 :
+    hmacSha256 rfc4231Tc6Key rfc4231Tc6Msg = rfc4231Tc6Expected := by
+  decide
+
+/-- Kernel-verified (`decide`) RFC 5869 Appendix A.1 (`Case 1`) HKDF-Extract vector. -/
+theorem rfc5869_tc1_hkdfExtract :
+    hkdfExtract rfc5869Tc1Salt rfc5869Tc1Ikm = rfc5869Tc1PrkExpected := by
+  decide
+
+/-- Kernel-verified (`decide`) RFC 5869 Appendix A.1 (`Case 1`) HKDF-Expand vector. -/
+theorem rfc5869_tc1_hkdfExpand :
+    hkdfExpand rfc5869Tc1PrkExpected rfc5869Tc1Info rfc5869Tc1Len = rfc5869Tc1OkmExpected := by
+  decide
+
+/-- Kernel-verified RFC 5869 Appendix A.1 (`Case 1`) one-shot HKDF-SHA256 vector. -/
+theorem rfc5869_tc1_hkdfSha256 :
+    hkdfSha256 rfc5869Tc1Salt rfc5869Tc1Ikm rfc5869Tc1Info rfc5869Tc1Len =
+      rfc5869Tc1OkmExpected := by
+  rw [hkdfSha256, rfc5869_tc1_hkdfExtract, rfc5869_tc1_hkdfExpand]
+
+/-- Kernel-verified (`decide`) RFC 5869 Appendix A.3 (`Case 3`, empty salt/info)
+HKDF-Extract vector. -/
+theorem rfc5869_tc3_hkdfExtract :
+    hkdfExtract rfc5869Tc3Salt rfc5869Tc3Ikm = rfc5869Tc3PrkExpected := by
+  decide
+
+/-- Kernel-verified (`decide`) RFC 5869 Appendix A.3 (`Case 3`, empty salt/info)
+HKDF-Expand vector. -/
+theorem rfc5869_tc3_hkdfExpand :
+    hkdfExpand rfc5869Tc3PrkExpected rfc5869Tc3Info rfc5869Tc3Len = rfc5869Tc3OkmExpected := by
+  decide
+
+/-- Kernel-verified RFC 5869 Appendix A.3 (`Case 3`, empty salt/info) one-shot
+HKDF-SHA256 vector. -/
+theorem rfc5869_tc3_hkdfSha256 :
+    hkdfSha256 rfc5869Tc3Salt rfc5869Tc3Ikm rfc5869Tc3Info rfc5869Tc3Len =
+      rfc5869Tc3OkmExpected := by
+  rw [hkdfSha256, rfc5869_tc3_hkdfExtract, rfc5869_tc3_hkdfExpand]
+
+end RfcVectors
+
 end
 
 #guard sha256Digest [] == nistEmptyExpected
 #guard sha256Digest nistAbcMsg == nistAbcExpected
 #guard sha256Digest nist448Msg == nist448Expected
 
-#guard hmacSha256 rfc4231Tc1Key rfc4231Tc1Msg == rfc4231Tc1Expected
 #guard hmacSha256 rfc4231Tc2Key rfc4231Tc2Msg == rfc4231Tc2Expected
 #guard hmacSha256 rfc4231Tc3Key rfc4231Tc3Msg == rfc4231Tc3Expected
 #guard hmacSha256 rfc4231Tc4Key rfc4231Tc4Msg == rfc4231Tc4Expected
 #guard hmacSha256 rfc4231Tc5Key rfc4231Tc5Msg == rfc4231Tc5FullExpected
 #guard (hmacSha256 rfc4231Tc5Key rfc4231Tc5Msg).take 16 == rfc4231Tc5Trunc16Expected
-#guard hmacSha256 rfc4231Tc6Key rfc4231Tc6Msg == rfc4231Tc6Expected
 #guard hmacSha256 rfc4231Tc7Key rfc4231Tc7Msg == rfc4231Tc7Expected
-
-#guard hkdfExtract rfc5869Tc1Salt rfc5869Tc1Ikm == rfc5869Tc1PrkExpected
-#guard hkdfExpand rfc5869Tc1PrkExpected rfc5869Tc1Info rfc5869Tc1Len == rfc5869Tc1OkmExpected
-#guard hkdfSha256 rfc5869Tc1Salt rfc5869Tc1Ikm rfc5869Tc1Info rfc5869Tc1Len ==
-  rfc5869Tc1OkmExpected
 
 #guard hkdfExtract rfc5869Tc2Salt rfc5869Tc2Ikm == rfc5869Tc2PrkExpected
 #guard hkdfExpand rfc5869Tc2PrkExpected rfc5869Tc2Info rfc5869Tc2Len == rfc5869Tc2OkmExpected
 #guard hkdfSha256 rfc5869Tc2Salt rfc5869Tc2Ikm rfc5869Tc2Info rfc5869Tc2Len ==
   rfc5869Tc2OkmExpected
-
-#guard hkdfExtract rfc5869Tc3Salt rfc5869Tc3Ikm == rfc5869Tc3PrkExpected
-#guard hkdfExpand rfc5869Tc3PrkExpected rfc5869Tc3Info rfc5869Tc3Len == rfc5869Tc3OkmExpected
-#guard hkdfSha256 rfc5869Tc3Salt rfc5869Tc3Ikm rfc5869Tc3Info rfc5869Tc3Len ==
-  rfc5869Tc3OkmExpected
 
 @[expose] public section
 

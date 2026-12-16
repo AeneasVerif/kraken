@@ -734,7 +734,8 @@ private theorem lkCorePrim_sublist_rtCoreEnv_l1d {fs : List Fn}
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _))
+    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
+    (List.sublist_append_left _ _))
 
 private theorem sfL1Core_has (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     {callees : List Fn} {f : Fn} {S : Spec f.as f.rs}
@@ -785,7 +786,7 @@ private theorem sfL1Dec_has (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn.name
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-      (List.sublist_append_left _ _))
+      (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _))
   have hSub0 := sublist_rtLive_filter_split hSubAll
   have hfLive : ((coreCallees ++ declCallees ++ decCallees) ++ [f]).filter
       (fun g => sfIsLiveName g.name) = (coreCallees ++ declCallees ++ decCallees) ++ [f] :=
@@ -888,7 +889,7 @@ theorem sfCanonΓL1_has_rh_abbrev (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map F
             (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
             (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
             (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-            (List.sublist_append_left _ _)))
+            (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _)))
   have hlive : [lk_rh_abbrev].filter (fun g => sfIsLiveName g.name) = [lk_rh_abbrev] := by
     have ha : (([lk_rh_abbrev]).map Fn.name).all sfIsLiveName = true := by t_kernel_rfl
     exact List.filter_eq_self.mpr fun g hg => List.all_eq_true.mp ha g.name (List.mem_map_of_mem hg)

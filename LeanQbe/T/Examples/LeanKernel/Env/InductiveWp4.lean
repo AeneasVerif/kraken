@@ -230,34 +230,34 @@ theorem lk_env_erase_vec_rollback_sound (Γ : Env)
       (fun _ _ _ _ => False) := by
   let KeepA : Mem 64 → Prop := fun m' =>
     ∃ Rk, (lkIndObjVecMem names addData addSz addCap ⋆ lkU64Array addData added ⋆ Rk) m'
-  have hStep : ∀ (ps : List (BitVec 64 × LkName)) (l t v : BitVec 64)
+  have hStep : ∀ (ps : List (BitVec 64 × LkName)) (qi0 : BitVec 32) (l t v : BitVec 64)
       (sl : List LkEnvSlot) (ce : LkEnv) (m0 : Mem 64)
       (Qrb : List LkEnvSlot → LkEnv → Mem 64 → Prop) (Qend : Mem 64 → Prop),
-      lkIndLiveRollbackChain rt pool env es cap qi tl upEnv upGen NatAt kns cinfoAt KeepA
+      lkIndLiveRollbackChain rt pool env es cap qi0 tl upEnv upGen NatAt kns cinfoAt KeepA
         ps l t v sl ce m0 Qrb →
       (∀ slF m1, Qrb slF (lkEnvRollbackPure ce (ps.map Prod.snd)) m1 →
         LkEnvSlotsRefines slF kns cinfoAt cap (lkEnvRollbackPure ce (ps.map Prod.snd)) →
         Qend m1) →
       lkIndRollbackEraseChain rt pool env KeepA (ps.map Prod.fst) m0 Qend := by
     intro ps; induction ps with
-    | nil => intro _ _ _ sl _ m0 _ _ ⟨hK, hRef, hQ⟩ hCont; exact ⟨hK, hCont sl m0 hQ hRef⟩
+    | nil => intro _ _ _ _ sl _ m0 _ _ ⟨hK, hRef, hQ⟩ hCont; exact ⟨hK, hCont sl m0 hQ hRef⟩
     | cons hd rest ih =>
       rcases hd with ⟨nmPtr, qnm⟩
-      intro l t v sl ce m0 Qrb Qend
+      intro qi0 l t v sl ce m0 Qrb Qend
         ⟨hK, henv0', hnm0, hcap0, hes0, hpow, hclt, hsl, hRef, hC, hD, hNm, hMeta, R, hmE, hM⟩ hCont
       refine ⟨hK, ?_⟩; dsimp only [lkCps, lkEnvEraseCoreSpec]
       rw [ite_eq_right (not_or.mpr ⟨henv0', hnm0⟩)]
-      refine ⟨es, cap, l, t, qi, tl, v, upEnv, upGen, R, ?_⟩
+      refine ⟨es, cap, l, t, qi0, tl, v, upEnv, upGen, R, ?_⟩
       rw [ite_eq_right (not_or.mpr ⟨hcap0, hes0⟩)]
       refine ⟨NatAt, sl, kns, qnm, hpow, hclt, hsl, hmE, hC, hD, hNm, hMeta, ?_⟩
       cases hfs : lkEnvFindSlot sl kns qnm.hash qnm (cap - 1#64)
           (qnm.hash &&& (cap - 1#64)) cap.toNat with
-      | none => rw [hfs] at hM; exact ih l t v sl (ce.erase qnm) m0 Qrb Qend hM hCont
+      | none => rw [hfs] at hM; exact ih qi0 l t v sl (ce.erase qnm) m0 Qrb Qend hM hCont
       | some j =>
         rw [hfs] at hM; intro m1 hm1
         exact lkCps_mono lkDecCoreSpec_mono (hM m1 hm1) fun _ _ h2 =>
           lkCps_mono lkDecCoreSpec_mono h2 fun _ m3 h3 =>
-            ih (l - 1#64) (t + 1#64) (v + 1#64) (sl.set j LkEnvSlot.tomb) (ce.erase qnm)
+            ih _ (l - 1#64) (t + 1#64) (v + 1#64) (sl.set j LkEnvSlot.tomb) (ce.erase qnm)
               m3 Qrb Qend h3 hCont
   have hMapFst : ((added.zip (addedCIs.map LkConstInfo.name)).reverse).map Prod.fst =
       added.reverse := by rw [List.map_reverse, List.map_fst_zip (by simp [hPairsLen])]
@@ -268,7 +268,7 @@ theorem lk_env_erase_vec_rollback_sound (Γ : Env)
   dsimp only [lkEnvEraseVecSpec]; rw [ite_eq_right (not_or.mpr ⟨henv0, hnames0⟩)]
   refine ⟨addData, addSz, addCap, ?_⟩; rw [ite_eq_right hdata0]
   refine ⟨added, hLenA, hFitA, ?_⟩; rw [← hMapFst]
-  refine hStep _ len tombs ver slots0 (lkEnvAddAll env0 addedCIs) m _ _ hChain ?_
+  refine hStep _ qi len tombs ver slots0 (lkEnvAddAll env0 addedCIs) m _ _ hChain ?_
   intro slotsF m1 hQ hRefF
   rw [hMapSnd] at hRefF
   have hRef0 : LkEnvSlotsRefines slotsF kns cinfoAt cap env0 :=
@@ -2150,7 +2150,7 @@ theorem nv_lk_env_erase_vec_rollback : NvEraseVecRollbackProp := by
         · unfold lkEnvFindSlot; rw [hb0]; simp [slots0]
         · unfold lkEnvFindSlot; rw [hb1]
           simp only [slots0, kns, List.getElem?_cons_succ, List.getElem?_cons_zero]
-          rw [ite_eq_right (by decide : (1#64 : BitVec 64) ≠ 0#64),
+          rw [ite_eq_right (by decide : (1#64 &&& 3#64 : BitVec 64) ≠ 0#64),
             ite_eq_right (fun h => hnm (Option.some.inj h.2.2).symm)]
           have hnxt : (((nm.hash &&& 1#64) + 1#64) &&& 1#64).toNat = 0 := by
             rw [BitVec.toNat_and, BitVec.toNat_add, hb1,

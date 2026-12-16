@@ -120,7 +120,7 @@ private theorem lkCoreDecl_sublist_rtCoreEnv :
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-    (List.sublist_append_left _ _)
+    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _)
 
 /-! ## 1. Embedding Core `LeanObj` + `Mpz` + `HashMap`/`PSet` Functions from `Runtime/Cert.lean` -/
 

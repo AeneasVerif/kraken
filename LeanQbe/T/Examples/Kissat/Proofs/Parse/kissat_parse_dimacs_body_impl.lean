@@ -37,7 +37,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Parse
 open LeanQbe.T.Examples.Kissat.Src.Parse
-open Kraken.Bedrock2.Test
 
 private theorem parseM6Mem_recover {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}

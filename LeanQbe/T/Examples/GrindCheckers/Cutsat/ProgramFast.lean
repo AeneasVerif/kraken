@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
 import LeanQbe.T.Examples.GrindCheckers.Common.Elab
@@ -32,7 +31,6 @@ public section
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
 
 grind_c0! liaFast "
 u64 lia_acc128_mul_add(u64 *acc, u64 w, u64 a) {

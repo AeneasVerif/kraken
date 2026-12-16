@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
+public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
@@ -22,8 +23,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap Std.Internal.Sat
-open Std.Tactic.BVDecide.LRAT.Internal
-open LeanQbe.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.FC.SliceCarve
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf

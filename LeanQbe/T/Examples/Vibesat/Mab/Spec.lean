@@ -33,7 +33,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Mab.Ref
-open Kraken.Bedrock2.Test
 
 /-- Exact `5`-array footprint of `vibesat_mab_apply_arm(h, arm)`. -/
 @[expose] def mabApplyArrs : List ArrayFieldTag :=

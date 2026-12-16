@@ -22,7 +22,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # Arm64 SingleFile Layer 1 (`Rt`) + Layer 1b (`Acc` & `AccPlain`) Verified `DirectCertGen` Plan
 
 Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `0` `maxHeartbeats`: lowers Layer 1 SWAR
-(`555` fns, `0` externs, `allowCallInd := false`, `maxBound <= 1280`), Layer 1b Mode-V (`13` fns,
+(`593` fns, `0` externs, `allowCallInd := false`, `maxBound <= 1280`), Layer 1b Mode-V (`13` fns,
 `indBudget := 8192`, `maxBound <= 8704`), and Pass-1 Layer 1b Plain (`13` fns, `indBudget := 0`,
 `maxBound <= 1536`, sharing the EXACT SAME `lkSfAccArm64AllCode`)!
 -/

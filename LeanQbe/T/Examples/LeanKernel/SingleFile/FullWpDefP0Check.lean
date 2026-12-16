@@ -229,7 +229,7 @@ theorem sf_check_cval_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
     (hwfO : o.Wf) (hlv1NeS1 : o.lv1 ≠ o.s1)
     (hlo10 : rm.liveObjs = 10) (hbud : SfHeapBudget1 regs live 40)
     (hm : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
-           lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+           lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
            sfTcStateMem st rt 0#64 env ngPfx 0#64
              0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
              0#64 0#64 0#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -256,7 +256,7 @@ theorem sf_check_cval_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
         ⟨o.s1, s2, lkDataHash sfSort1Data, 1#32⟩
       SfHeapBudget1 regs' live' 36 →
       (MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt { rm with liveObjs := 12 } ⋆
-       lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+       lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
        sfTcStateMem st rt 0#64 env ngPfx 0#64
          chkEs 16#64 1#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
          0#64 0#64 0#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -294,11 +294,11 @@ theorem sf_check_cval_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
   refine ⟨hrt, henv, hcvNe, hnsCv, hops, pChk, pEs, o.nm, o.s1, _, hpChk, hpEs,
     by unfold sfAdOpsMem at hm; framecalc using hm, ?_⟩
   -- 1. `lk_check_name` (empty env)
-  refine ⟨henv, hnmNe, 0#64, 0#64, 0#64, 0#32, 0#32, 0#64, 0#64, 0#64, _,
+  refine ⟨henv, hnmNe, 0#64, 0#64, 0#64, 256#32, 0#32, 0#64, 0#64, 0#64, _,
     by framecalc using hm, rfl, rfl, ?_⟩
   -- 2. `lk_expr_check_structural` on `o.s1` (`Sort lv1`, `lv1 = Succ 0`)
   refine ⟨hrt, hs1Ne, hnsS1, regs, live, lkMkCtorHdr 3 1 8, o.lv1, sfSort1Data,
-    lkRtMetaMem rt rm ⋆ lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+    lkRtMetaMem rt rm ⋆ lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
     sfTcStateMem st rt 0#64 env ngPfx 0#64
       0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
       0#64 0#64 0#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -327,7 +327,7 @@ theorem sf_check_cval_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
     cell64 (ops + 24#64) pDeq ⋆ cell64 (ops + 32#64) pInd ⋆ cell64 (ops + 40#64) ctx ⋆
     cell (t := i32) (ops + 52#64) 0#32
   let EnvRest : Mem 64 → Prop :=
-    lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 0#32 ⋆ cell64 (env + 48#64) 0#64 ⋆
+    lkEnvStructMem env 0#64 0#64 0#64 0#64 256#32 0#32 ⋆ cell64 (env + 48#64) 0#64 ⋆
       cell64 (env + 56#64) 0#64
   refine ⟨hctx, henv, hops48, st, 0#64, 0#64, 0#64, 0#32, 0#32, rt, 0#64, 0#64, regs1, live, 0#32,
     lkRtMetaMem rt rm ⋆ EnvRest ⋆ StRest ⋆ lkExprMapHdrMem (st + 40#64) 0#64 0#64 0#64 ⋆ Fops1 ⋆
@@ -527,7 +527,7 @@ theorem sf_check_val_has_type_defP0_step2 {L1Mod L2PlainMod L2Mod : Module}
         ⟨o.s0, s1', lkDataHash sfSort0Data, 1#32⟩
       (MultiHeapInv rt regs6 ((live.insert lv1' lv1'Cap).insert s1' s1'Cap) ⋆
        lkRtMetaMem rt { rm with liveObjs := 14 } ⋆
-       lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+       lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
        sfTcStateMem st rt 0#64 env ngPfx 0#64
          chkEs 16#64 (1#64 + 1#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
          0#64 0#64 0#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -559,7 +559,7 @@ theorem sf_check_val_has_type_defP0_step2 {L1Mod L2PlainMod L2Mod : Module}
         ⟨s1', o.s1, lkDataHash sfSort1Data, lkDataHash sfSort1Data, 1#64⟩
       SfHeapBudget1 regs9 live' 31 →
       (MultiHeapInv rt regs9 live' ⋆ lkRtMetaMem rt { rm with liveObjs := 14 } ⋆
-       lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+       lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
        sfTcStateMem st rt 0#64 env ngPfx 0#64
          chkEs 16#64 2#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
          dsEs 16#64 1#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -602,7 +602,7 @@ theorem sf_check_val_has_type_defP0_step2 {L1Mod L2PlainMod L2Mod : Module}
     lkExprMapHdrMem (st + 112#64) 0#64 0#64 0#64 ⋆ lkExprMapHdrMem (st + 136#64) 0#64 0#64 0#64 ⋆
     lkExprPsetHdrMem (st + 184#64) 0#64 0#64 0#64
   let EnvRest : Mem 64 → Prop :=
-    lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 0#32 ⋆ cell64 (env + 48#64) 0#64 ⋆
+    lkEnvStructMem env 0#64 0#64 0#64 0#64 256#32 0#32 ⋆ cell64 (env + 48#64) 0#64 ⋆
       cell64 (env + 56#64) 0#64
   let Fops : Mem 64 → Prop :=
     cell64 ops pChk ⋆ cell64 (ops + 8#64) pEs ⋆ cell64 (ops + 16#64) pProp ⋆
@@ -794,7 +794,7 @@ theorem sf_check_val_has_type_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plai
     (hDeqA : ro.codeAddr "lk_sf_ad_is_def_eq" = some pDeq)
     (hwfO : o.Wf) (hlo12 : rm.liveObjs = 12) (hbud : SfHeapBudget1 regs live 36)
     (hm : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
-           lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+           lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
            sfTcStateMem st rt 0#64 env ngPfx 0#64
              chkEs 16#64 1#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
              0#64 0#64 0#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -828,7 +828,7 @@ theorem sf_check_val_has_type_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plai
         ⟨s1', o.s1, lkDataHash sfSort1Data, lkDataHash sfSort1Data, 1#64⟩
       SfHeapBudget1 regs' live' 31 →
       (MultiHeapInv rt regs' live' ⋆ lkRtMetaMem rt { rm with liveObjs := 14 } ⋆
-       lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+       lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
        sfTcStateMem st rt 0#64 env ngPfx 0#64
          chkEs 16#64 2#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
          dsEs 16#64 1#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆
@@ -873,7 +873,7 @@ theorem sf_check_val_has_type_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plai
     lkExprMapHdrMem (st + 112#64) 0#64 0#64 0#64 ⋆ lkExprMapHdrMem (st + 136#64) 0#64 0#64 0#64 ⋆
     lkExprPsetHdrMem (st + 184#64) 0#64 0#64 0#64
   let EnvRest : Mem 64 → Prop :=
-    lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 0#32 ⋆ cell64 (env + 48#64) 0#64 ⋆
+    lkEnvStructMem env 0#64 0#64 0#64 0#64 256#32 0#32 ⋆ cell64 (env + 48#64) 0#64 ⋆
       cell64 (env + 56#64) 0#64
   let Fops : Mem 64 → Prop :=
     cell64 ops pChk ⋆ cell64 (ops + 8#64) pEs ⋆ cell64 (ops + 16#64) pProp ⋆
@@ -883,7 +883,7 @@ theorem sf_check_val_has_type_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plai
     by unfold sfAdOpsMem at hm; framecalc using hm, ?_⟩
   -- 1. `lk_expr_check_structural` on `o.s0` (`Sort 0`, scalar level `1#64`)
   refine ⟨hrt, hs0Ne, hnsS0, regs, live, lkMkCtorHdr 3 1 8, 1#64, sfSort0Data,
-    lkRtMetaMem rt rm ⋆ lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+    lkRtMetaMem rt rm ⋆ lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
     sfTcStateMem st rt 0#64 env ngPfx 0#64
       chkEs 16#64 1#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
       0#64 0#64 0#64 0#64 0#64 0#64 (sfEnvVerTag env 0#64) ⋆

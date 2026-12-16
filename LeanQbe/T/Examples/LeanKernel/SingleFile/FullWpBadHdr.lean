@@ -669,7 +669,8 @@ private theorem lkRt_sublist_rtCoreEnv :
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-      (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _)
+      (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
+      (List.sublist_append_left _ _)
   exact h2.trans (h3.trans h4)
 
 theorem sfCanonΓL1_has_rt_init (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
@@ -843,7 +844,8 @@ private theorem decodeFile_callees_sublist_rtCoreEnv :
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
     (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _))
+    (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
+    (List.sublist_append_left _ _))
 
 private theorem decodeFile_callsOk :
     lk_sf_decode_file.callsOk

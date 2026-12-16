@@ -58,6 +58,7 @@ globs = [
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBezierCert",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepDcel2D",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepBsp3D",
+  "LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricSsi",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport",
   "LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.+",
@@ -155,6 +156,7 @@ globs = [
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepDcel2D",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepBsp3D",
+  "LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricSsi",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport",
   "LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.+",
@@ -300,6 +302,10 @@ name = "leanqbe-arm64"
 root = "MainArm64"
 
 # Optional compiled single-session `.olean` axiom and `isUnsafe` auditor (Step 4 of check.sh).
+[[lean_lib]]
+name = "AuditAxiomsIR"
+roots = ["scripts.AuditAxiomsIR"]
+
 [[lean_exe]]
 name = "audit_axioms"
 root = "scripts.AuditAxioms"

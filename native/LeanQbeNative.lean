@@ -518,6 +518,7 @@ def Code.runWithRoAndWork (c : Code) (entry : Nat) (roBufs : Array RoBuf)
   try
     let mut seenRo : Array Nat := Array.mkEmpty args.size
     let mut seenWork : Array Nat := Array.mkEmpty args.size
+    let mut seenWorkPtr : Array Nat := Array.mkEmpty args.size
     for x in args do
       match x with
       | .imm _ => pure ()
@@ -532,7 +533,19 @@ def Code.runWithRoAndWork (c : Code) (entry : Nat) (roBufs : Array RoBuf)
             seenRo := seenRo.push i
         else
           fail "bad robuf index"
-      | .workPtr i | .workLen i =>
+      | .workPtr i =>
+        if h : i < workBufs.size then
+          if seenWorkPtr.contains i then
+            fail "workbuf already busy (aliased or concurrent use)"
+          seenWorkPtr := seenWorkPtr.push i
+          unless seenWork.contains i do
+            let w := workBufs[i]
+            if let some err ← w.acquire then fail err
+            pinnedWorkRef.modify (·.push w)
+            seenWork := seenWork.push i
+        else
+          fail "bad workbuf index"
+      | .workLen i =>
         if h : i < workBufs.size then
           unless seenWork.contains i do
             let w := workBufs[i]

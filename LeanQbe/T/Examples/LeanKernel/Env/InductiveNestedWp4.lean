@@ -1481,9 +1481,15 @@ private theorem wp_rollback_ret {Γ Γc : Env} (hsub : EnvSub Γc Γ) {Q : Post 
       ai.ult sz = false ∧
       cCall Γc "lean__elim_nested_inductive_result__post_checks" t3 tExpV (rt, st, decl, ())
         (fun (okP, errP, ()) m2 =>
-          cDec Γc rt allNms (if okP = false then
-            mEnvRollback Γc rt pool env st auxEnv decl' true (false, errP, ()) Q
-          else mEnvRollback Γc rt pool env st auxEnv decl' false (true, 0#32, ()) Q) m2) m1) m
+          if okP = false then
+            cDec Γc rt allNms (mEnvRollback Γc rt pool env st auxEnv decl' true
+              (false, errP, ()) Q) m2
+          else
+            mRd64 (st + 296#64) (fun addD => mRd64 (st + 304#64) (fun addSz =>
+              cCall Γc "lk_env_update_clean_induct_block" t5 [i32] (rt, pool, env, addD, addSz, ())
+                (fun _ => cDec Γc rt allNms
+                  (mEnvRollback Γc rt pool env st auxEnv decl' false
+                    (true, 0#32, ()) Q)))) m2) m1) m
   | n + 1, ai, m =>
     mRd64 (st + 232#64) (fun sz m1 =>
       ai.ult sz = true ∧
@@ -1835,6 +1841,7 @@ theorem lean__env_add_inductive_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
         · simp only [↓reduceIte] at hA; refine wp_jnz_f rfl ?_
           cdec hsub hA; exact wp_rollback_ret hsub hA
         · simp only [Bool.true_eq_false, ↓reduceIte] at hA; refine wp_jnz_t rfl ?_
+          mrd hA addD; mrd hA addSz; refine wp_cCall hsub hA ?_; clear hA; rintro _ _ hA
           cdec hsub hA; exact wp_rollback_ret hsub hA
       | succ na' =>
         mrd hA sz; rcases hA with ⟨hT, hA⟩; apply wp_ult64; refine wp_jnz_t hT ?_

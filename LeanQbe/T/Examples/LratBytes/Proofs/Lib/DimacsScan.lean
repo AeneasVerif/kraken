@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState
 import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WsAccessors
+import LeanQbe.T.Examples.LratBytes.Proofs.Lib.RupSound
 
 /-!
 # DIMACS Byte-Scanner Specifications & Pure Round-Trip Proofs (`LratBytes.Proofs.Lib.DimacsScan`)
@@ -24,8 +25,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap Std.Internal.Sat
-open Std.Tactic.BVDecide.LRAT.Internal
-open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.LratBytes

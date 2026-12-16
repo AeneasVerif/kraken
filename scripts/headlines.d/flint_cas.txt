@@ -9,6 +9,9 @@ LeanQbe.T.Examples.Flint.Proofs.Module LeanQbe.T.Examples.Flint.Proofs.flintNmod
 LeanQbe.T.Examples.Flint.Proofs.Module LeanQbe.T.Examples.Flint.Proofs.flintNmod_callSpec
 LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCertUnit
 LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCert_callSpec
+LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCertModule_ok
+LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCertProc
+LeanQbe.T.Examples.Flint.Proofs.CaCertModule LeanQbe.T.Examples.Flint.Proofs.flintCaCert_spec6At
 LeanQbe.T.Examples.Flint.Proofs.Mag LeanQbe.T.Examples.Flint.Proofs.flintMagMod_ok
 LeanQbe.T.Examples.Flint.Proofs.ArfUnit LeanQbe.T.Examples.Flint.Proofs.flintArfUnit
 LeanQbe.T.Examples.Flint.Proofs.ArbModule LeanQbe.T.Examples.Flint.Proofs.flintArbMod_ok
@@ -52,10 +55,42 @@ LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proo
 LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_nullstellensatz_surface_inclusion_R3_sound
 LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_divrem_ideal_q_R3_sound
 LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge LeanQbe.T.Examples.Flint.Proofs.flintGroebner_buchberger_incidence_R3_sound
+LeanQbe.T.Examples.Flint.Proofs.GroebnerCert LeanQbe.T.Examples.Flint.Proofs.gb_check_ideal_mem_wp
+LeanQbe.T.Examples.Flint.Proofs.GroebnerCert LeanQbe.T.Examples.Flint.Proofs.gb_check_ideal_mem_complex_zero_sound
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_check_root_sound_ball
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.exact_semialg_list_of_univariate_elim
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_completeness_of_rouillier_xgcd
 LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_sound_and_complete
+# RurCert algebraic/ideal/Bezout headlines (R196 sweep: +28 live-verified bad=0; remaining 31 decls
+# hit `@[csimp] baked IR mismatch` in CReal.pow/evalExps/evalRealPoly/mpolyEval/ruffiniReal/evalExpVecAux/sumOverMonomials)
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.qPolyDivides_of_divrem_zero
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_refl
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_symm
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_trans
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_add
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_neg
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_sub
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_scale
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_mul_right
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_mul_comm
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_mul
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_one_mul
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_mul_add
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_add_mul
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_mul_assoc
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_zero
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_mem
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_of_polyEq
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_add
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_neg
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_sub
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.inIdeal_mul_left
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_composeUni_add
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_composeUni_mul
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.polyEq_composeUni_one
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_ineq_of_ball
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_param_inIdeal_of_bezout
+LeanQbe.T.Examples.Flint.Proofs.RurCert LeanQbe.T.Examples.Flint.Proofs.rur_param_rem_inIdeal_of_bezout
 
 # Closed dual-arch Amd64 + Arm64 byteSem native realizations (NativeFlint{Nmod,CaCert,Arf,Qqbar})
 LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod.flintNmod_x64_spec

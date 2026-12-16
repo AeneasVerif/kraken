@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.Env.Quot
 public import LeanQbe.T.Frontend.C0.Cpp.Lower
@@ -48,6 +49,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.Env.Quot
 
@@ -92,6 +94,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheC0
 open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.Env.Quot
 
@@ -297,6 +300,8 @@ extern \"C\" {
   u64 lk_cinfo_mk_defn(LkRuntime *rt, u64 v);
   u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
   u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+  u32 lk_env_update_clean_single(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+  void lk_env_invalidate_clean(LkEnv *env);
   u32 lk_quot_err_of_env_rc(u32 rc);
   u32 lk_env_add_quot(LkRuntime *rt, void *pool, LkEnv *env);
   u32 lk_check_name(void *pool, LkEnv *env, u64 name);
@@ -459,6 +464,12 @@ expected<void, KernelErr> env_store_const(
     : lk_env_set_const(__lk_rt, pool, env, ci.raw());
   if (rc != LK_ENV_OK) {
     return expected<void, KernelErr>::err(lk_quot_err_of_env_rc(rc));
+  }
+  /* [STD3-CLEAN-CACHE] Incremental O(|d|) clean update (check==1); fail-closed (check==0). */
+  if (check != 0u) {
+    (void)lk_env_update_clean_single(__lk_rt, pool, env, ci.raw());
+  } else {
+    lk_env_invalidate_clean(env);
   }
   return expected<void, KernelErr>::ok();
 }

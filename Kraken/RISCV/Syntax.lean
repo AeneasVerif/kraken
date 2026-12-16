@@ -2,12 +2,11 @@ module
 
 import Kraken.Attribute
 public import Kraken.Layout
-public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
-@[expose] public section
-
 namespace Kraken.RISCV
+
+@[expose] public section
 
 /--
 Base integer ISA width (`XLEN`).
@@ -15,7 +14,7 @@ Base integer ISA width (`XLEN`).
 - `RV64`: 64-bit registers and address arithmetic (`XLEN = 64`).
 -/
 inductive Xlen | RV32 | RV64
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 instance : ToString Xlen where
   toString | .RV32 => "rv32" | .RV64 => "rv64"
@@ -28,7 +27,7 @@ end Xlen
 Memory access width.
 -/
 inductive MemWidth | W8 | W16 | W32 | W64
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 instance : ToString MemWidth where
   toString | .W8 => "w8" | .W16 => "w16" | .W32 => "w32" | .W64 => "w64"
@@ -53,7 +52,7 @@ unif_hint (w : MemWidth) where
 
 /-- Architectural privilege level (`U` user-mode or `M` machine-mode). -/
 inductive PrivMode | U | M
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 instance : ToString PrivMode where
   toString | .U => "u" | .M => "m"
@@ -77,7 +76,7 @@ structure Config where
   hasZbkb   : Bool := false
   hasZbkc   : Bool := false
   hasZicond : Bool := false
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 namespace Config
 @[kstep, simp, reducible] def bits (cfg : Config) : Nat := cfg.xlen.bits
@@ -138,7 +137,7 @@ inductive Reg
   | x8  | x9  | x10 | x11 | x12 | x13 | x14 | x15
   | x16 | x17 | x18 | x19 | x20 | x21 | x22 | x23
   | x24 | x25 | x26 | x27 | x28 | x29 | x30 | x31
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 namespace Reg
 @[match_pattern] abbrev zero := Reg.x0
@@ -242,7 +241,7 @@ inductive ConstExpr
   | sub (_ _ : ConstExpr)
   | hi20 (_ : ConstExpr)
   | lo12 (_ : ConstExpr)
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 instance : Coe Label ConstExpr where coe := .label
 instance : Coe Int64 ConstExpr where coe := .int64
@@ -254,12 +253,12 @@ attribute [coe] ConstExpr.int64
 structure MemExpr where
   base : Reg
   offset : ConstExpr := .int64 0
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 /-- RISC-V A-extension atomic memory operation (32-bit `AMO*.W`). -/
 inductive AmoOp
   | swap | add | xor | and | or | min | max | minu | maxu
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 /--
 RISC-V RV32IMAC / RV64IMAC (+ Zicsr, Zifencei, M-mode, Bao1x `cflush.d.l1`) instructions
@@ -405,11 +404,11 @@ inductive Operation
   | MRET
   | WFI
   | CFLUSH_D_L1
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 structure Instr where
   op : Operation
-  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+  deriving Repr, BEq, DecidableEq, Hashable
 
 instance : Coe Operation Instr where coe := Instr.mk
 
@@ -418,5 +417,22 @@ abbrev Directive := Kraken.Directive Instr ConstExpr
 abbrev Program := Kraken.Program Instr ConstExpr
 
 abbrev Executable := Kraken.Executable Instr ConstExpr
+
+end
+
+public meta section
+
+deriving instance Lean.ToExpr for Xlen
+deriving instance Lean.ToExpr for MemWidth
+deriving instance Lean.ToExpr for PrivMode
+deriving instance Lean.ToExpr for Config
+deriving instance Lean.ToExpr for Reg
+deriving instance Lean.ToExpr for ConstExpr
+deriving instance Lean.ToExpr for MemExpr
+deriving instance Lean.ToExpr for AmoOp
+deriving instance Lean.ToExpr for Operation
+deriving instance Lean.ToExpr for Instr
+
+end
 
 end Kraken.RISCV

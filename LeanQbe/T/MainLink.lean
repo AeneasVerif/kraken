@@ -352,7 +352,7 @@ theorem compileModule_append {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     (fnNames exits : List Sym) (maxBound : Nat) : Bool :=
   checkCompileResult label progSmall (.ok (code, bounds)) fnNames exits maxBound
 
-def checkCompileLitWithLabels {D : Type} (label : Sym → D)
+@[expose] def checkCompileLitWithLabels {D : Type} (label : Sym → D)
     (labelsNodup progSmall : List D → Bool)
     (code : List D) (bounds : List (Sym × Nat))
     (fnNames exits : List Sym) (maxBound : Nat) : Bool :=
@@ -452,7 +452,7 @@ def compileCheckedLitWithLabels (T : Target) (L : TargetLayout T) (lt : LegalTar
 
 /-! ## 3. Pairwise O(N) metadata-only linker (`checkLink`, `linkCompiled`) -/
 
-def checkLink {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+@[expose] def checkLink {T : Target} (L : TargetLayout T) {lt : LegalTarget}
     {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs₁ : List Fn} {hints₁ : List T.toIsa.Hints} {maxB₁ : Nat}
     {fs₂ : List Fn} {hints₂ : List T.toIsa.Hints} {maxB₂ : Nat}
@@ -462,7 +462,7 @@ def checkLink {T : Target} (L : TargetLayout T) {lt : LegalTarget}
   let prog := M₁.code ++ M₂.code ++ exits.map T.frame.label
   fnNames.all fnNameOk && exits.all fnNameOk && stringsNodup (fnNames ++ exits) && L.progSmall prog
 
-def checkLinkWithLabels {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+@[expose] def checkLinkWithLabels {T : Target} (L : TargetLayout T) {lt : LegalTarget}
     {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
     {fs₁ : List Fn} {hints₁ : List T.toIsa.Hints} {maxB₁ : Nat}
     {fs₂ : List Fn} {hints₂ : List T.toIsa.Hints} {maxB₂ : Nat}
@@ -809,7 +809,7 @@ end GenericChunkBounds
   checkChunksExt ext₀ chunks && fnNames.all fnNameOk && exits.all fnNameOk &&
   stringsNodup (fnNames ++ exits) && L.progSmall prog
 
-def checkLinkListWithLabels {T : Target} (L : TargetLayout T) {lt : LegalTarget}
+@[expose] def checkLinkListWithLabels {T : Target} (L : TargetLayout T) {lt : LegalTarget}
     {exits : List Sym} {nX : Nat} (ext₀ : List (SigEntry × Nat))
     (chunks : List (CompiledChunk T lt exits nX)) : Bool :=
   let fnNames := (chunksFns chunks).map Fn.name
@@ -1258,7 +1258,7 @@ theorem fnSpec_noExit_id [PostPairOkTables T]
 
 end CompiledTables
 
-def checkCompileTables (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+@[expose] def checkCompileTables (T : Target) (L : TargetLayout T) (lt : LegalTarget)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (tables : List CallTable) (fs : List Fn) (hints : List T.toIsa.Hints)
     (maxBound : Nat := 2048) : Bool :=
@@ -1300,7 +1300,7 @@ def compileCheckedTables (T : Target) (L : TargetLayout T) (lt : LegalTarget)
         ⟨List.all_append.trans ((Bool.and_eq_true _ _).mpr ⟨hp.2.1, hp.2.2.1⟩), hp.2.2.2.1⟩))
       i j l hi hj
 
-def checkCompileTablesWithLabels (T : Target) (L : TargetLayout T) (lt : LegalTarget)
+@[expose] def checkCompileTablesWithLabels (T : Target) (L : TargetLayout T) (lt : LegalTarget)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (tables : List CallTable) (fs : List Fn) (hints : List T.toIsa.Hints)
     (maxBound : Nat := 2048) : Bool :=

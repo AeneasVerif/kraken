@@ -46,6 +46,19 @@ LeanQbe.T.Examples.NumOpt.Amd64.L0Solver LeanQbe.T.Examples.NumOpt.Amd64.L0Solve
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.fcvt_s_to_d_exact
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec
 LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_mixed_prec_sharded
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.f32ToF64_sign
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.dot_vecScale_left
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.pow2Z_abs
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.scaled_dot_f32_err
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.pow2_scale_exact
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.halfConjHi_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.coordConjHi_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.bwen_coord_conj_x32_fast_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.bwen_block_x32_fast_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.sgl_group_conj_x32_fast_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.elitist_argmax_prune_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.elitist_block_x32_pruned_sound
+LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert LeanQbe.T.Examples.NumOpt.Spec.elitist_soft_abs_hi_of_enc
 LeanQbe.T.Examples.NumOpt.Spec.WireCsc LeanQbe.T.Examples.NumOpt.Spec.finSum_eq_csc_sum
 LeanQbe.T.Examples.NumOpt.Spec.WireCsc LeanQbe.T.Examples.NumOpt.Spec.finSum_eq_csc_sum_slice
 LeanQbe.T.Examples.NumOpt.Spec.WireShard LeanQbe.T.Examples.NumOpt.Spec.unified_weak_duality_of_shards
@@ -652,3 +665,12 @@ LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_frontier_forest_wp_archimedean
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_resplit_dag_sound
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_avx512_resplit_dag_sound
+
+# Convex Checker CertScreen/CheckCert & L0Solver LeafCertify WP certificates (7/7 verified bad=0)
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CertScreen LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen.bwen_cert_screen_flag_cert_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CertScreen LeanQbe.T.Examples.NumOpt.Proofs.Checker.CertScreen.bwen_cert_screen_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_cert_validated_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_cert_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_check_work_bytes_wp
+LeanQbe.T.Examples.NumOpt.Proofs.Convex.Checker.CheckCert LeanQbe.T.Examples.NumOpt.Proofs.Checker.CheckCert.bwen_finalize_gap_wp
+LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafCertify LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCertify.bwen_l0_vsolv_leaf_certify_wp

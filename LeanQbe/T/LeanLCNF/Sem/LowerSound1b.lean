@@ -201,8 +201,8 @@ theorem lcnfObjMem_store_i32_rc {o : LcnfObj} (rc' : BitVec 32) {F : Mem 64 → 
   refine ⟨hok, ?_⟩
   have hrcEq : rc'.setWidth 64 = BitVec.setWidth 64 (BitVec.setWidth 32 (o.withRc rc').header) := by
     rw [lcnfObj_header_setWidth32 (o.withRc rc')]; rfl
-  rw [show Kraken.Bedrock2.Test.int4 o.addr (rc'.setWidth 64) =
-      Kraken.Bedrock2.Test.int4 o.addr (o.withRc rc').header by rw [hrcEq, int4_setWidth32]] at hm'
+  rw [show int4 o.addr (rc'.setWidth 64) =
+      int4 o.addr (o.withRc rc').header by rw [hrcEq, int4_setWidth32]] at hm'
   rwa [lcnfObjMem_eq_header_body, lcnfObjBody_withRc, sep_assoc, cell64_eq_word8,
     word8_eq_int4_sep, hdrop, show (o.withRc rc').addr = o.addr from rfl, sep_assoc]
 

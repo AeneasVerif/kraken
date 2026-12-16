@@ -1947,18 +1947,23 @@ void STEPExporter::write(const std::filesystem::path &path) const
         throw std::runtime_error("STEPExporter::write: no MANIFOLD_SOLID_BREP entities produced");
 
     const std::string aname = brep_common::sanitize_step_string(m_impl->assy_name.c_str());
-    std::ofstream out(path, std::ios::trunc);
+    const std::string out_p = path_to_string(path);
+    std::vector<char> tmp_buf(out_p.size() + 64u, '\0');
+    const bool use_tmp = brep_step_make_temp_path(out_p.c_str(), tmp_buf.data(), tmp_buf.size());
+    const std::filesystem::path write_path = use_tmp ? std::filesystem::path(tmp_buf.data()) : path;
+    const std::string write_p = use_tmp ? std::string(tmp_buf.data()) : out_p;
+    std::ofstream out(write_path, std::ios::binary | std::ios::trunc);
     if (!out)
         throw std::runtime_error("STEPExporter::write: cannot open output STEP file");
     out.imbue(std::locale::classic());
 
     out << "ISO-10303-21;\nHEADER;\n";
     out << "FILE_DESCRIPTION(('Dune 3D Zero-OCCT Verified B-Rep AP214 Assembly'),'2;1');\n";
-    out << "FILE_NAME('" << aname << ".step','2026-01-01T00:00:00',('Dune 3D'),('LeanQbe'),'LeanQbe Verified B-Rep','Dune 3D Zero-OCCT','');\n";
-    out << "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n";
+    out << "FILE_NAME('" << aname << ".step','2026-12-16T00:00:00',('Dune 3D'),('LeanQbe'),'LeanQbe Verified B-Rep','Dune 3D Zero-OCCT','');\n";
+    out << "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n";
     out << "ENDSEC;\nDATA;\n";
     out << "#1=APPLICATION_CONTEXT('automotive design');\n";
-    out << "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n";
+    out << "#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2010,#1);\n";
     out << "#3=PRODUCT_CONTEXT('',#1,'mechanical');\n";
     out << "#4=PRODUCT('" << aname << "','" << aname << "','',(#3));\n";
     out << "#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n";
@@ -1983,8 +1988,29 @@ void STEPExporter::write(const std::filesystem::path &path) const
     out << "#19=SHAPE_DEFINITION_REPRESENTATION(#8,#18);\n";
     out << "ENDSEC;\nEND-ISO-10303-21;\n";
     out.flush();
-    if (!out.good())
+    out.close();
+    if (!out.good()) {
+        std::error_code ec;
+        std::filesystem::remove(write_path, ec);
         throw std::runtime_error("STEPExporter::write: write error");
+    }
+    if (brep_step_v2_verify_x64_available()) {
+        BrepStepVerifyReport vrep;
+        if (brep_verify_step_file_x64(nullptr, write_p.c_str(), BREP_STEPV_FLAG_STRICT, &vrep) != BREP_OK || !vrep.ok) {
+            std::error_code ec;
+            std::filesystem::remove(write_path, ec);
+            throw std::runtime_error(std::string("STEPExporter::write: NativeBRepStepVerify --strict failed: ")
+                                     + vrep.fail_reason);
+        }
+    }
+    if (use_tmp) {
+        std::error_code ec;
+        std::filesystem::rename(write_path, path, ec);
+        if (ec) {
+            std::filesystem::remove(write_path, ec);
+            throw std::runtime_error("STEPExporter::write: atomic rename failed");
+        }
+    }
 }
 
 /* ============================================================================

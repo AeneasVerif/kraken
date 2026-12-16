@@ -102,7 +102,6 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib
-open Kraken.Bedrock2.Test
 
 /-- Byte-buffer & workspace-region bounds precondition shared by `kissat_solve_bytes` and
 `kissat_solve_bytes_seeded`. -/

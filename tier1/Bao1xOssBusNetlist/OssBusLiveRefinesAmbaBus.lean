@@ -297,7 +297,8 @@ theorem synthesized_oss_path1_refines_ambaBus
         let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
         let b1 := postWriteBusState b bw
         let b2 : AmbaBusState :=
-          { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+          { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                    cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
         CommitOpSem b1 bio (.write bw) bio' imemLatch' restartActive' →
         let pxPostQ := qOssPxbar2x15Full.stateAt px0.toQ (fun k => (pxInputs k).toQ) (8 + w)
         let rPre  := runBioChan (bioPortBase24 port) ch0 insPre
@@ -443,7 +444,8 @@ theorem synthesized_oss_path2_refines_ambaBus
         let bw : BusWrite := { addr := addr, data := data, strb := 0xF#4 }
         let b1 := postWriteBusState b bw
         let b2 : AmbaBusState :=
-          { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive' }
+          { b1 with wq := b.wq, imemLatch := imemLatch', restartActive := restartActive',
+                    cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bw) }
         CommitOpSem b1 bio (.write bw) bio' imemLatch' restartActive' →
         (∀ t, t ≤ 3 →
           netOutAt syNet aSy0 (fun k => OssAhbToAhbSyncIn.qtype.pack (syncIn k).toQ) t =
@@ -574,7 +576,7 @@ theorem synthesized_oss_bus_refines_ambaBus_nonvacuous :
     let imem0Addr : BitVec 32 := imemWordAddr ⟨0, by decide⟩ 0#10
     let b0 : AmbaBusState :=
       { wq := [], next := 0, pclkCtrlEn := 0#4, pclkSnap := snapOfBio BioSystem.init
-      , imemLatch := 0#32, restartActive := 0#4 }
+      , imemLatch := 0#32, restartActive := 0#4, cfgTainted := false }
     let bwIm : BusWrite := { addr := imem0Addr, data := 0x0000_0013#32, strb := 0xF#4 }
     let bwCtrl : BusWrite := { addr := HW_BIO_SFR_CTRL, data := 1#32, strb := 0xF#4 }
     -- Part 1: Path 1 LIVE chained 4-op execution on `pxbar_2x15` + `bio_chan_imem0` + `bio_chan`
@@ -694,7 +696,8 @@ theorem synthesized_oss_bus_refines_ambaBus_nonvacuous :
   let b1 := postWriteBusState b0 bwIm
   let eff1 := canonicalCommitWrite b1 BioSystem.init bwIm
   let b2 : AmbaBusState :=
-    { b1 with wq := b0.wq, imemLatch := eff1.2.1, restartActive := eff1.2.2 }
+    { b1 with wq := b0.wq, imemLatch := eff1.2.1, restartActive := eff1.2.2,
+              cfgTainted := b1.cfgTainted || !isModeledBusOp (.write bwIm) }
   rcases bioApbReadSpec_total b2 eff1.1 imem0Addr with ⟨prIm, b3, hSpIm⟩
   have hB3Wq : b3.wq = [] := by
     dsimp only [BioApbReadSpec] at hSpIm
@@ -709,7 +712,8 @@ theorem synthesized_oss_bus_refines_ambaBus_nonvacuous :
   let b4 := postWriteBusState b3 bwCtrl
   let eff2 := canonicalCommitWrite b4 eff1.1 bwCtrl
   let b5 : AmbaBusState :=
-    { b4 with wq := b3.wq, imemLatch := eff2.2.1, restartActive := eff2.2.2 }
+    { b4 with wq := b3.wq, imemLatch := eff2.2.1, restartActive := eff2.2.2,
+              cfgTainted := b4.cfgTainted || !isModeledBusOp (.write bwCtrl) }
   rcases bioApbReadSpec_total b5 eff2.1 HW_BIO_SFR_EVENT_STATUS with ⟨prEv, b6, hSpEv⟩
   constructor
   · -- Part 1: Path 1 LIVE chained 4-op execution

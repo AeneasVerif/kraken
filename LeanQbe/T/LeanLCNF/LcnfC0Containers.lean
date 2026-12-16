@@ -1,6 +1,5 @@
 module
 
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
@@ -17,20 +16,25 @@ R0's `LcnfC0Rt` (`sizeof = 33672`, `s.ba_empty @ 33544`).
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
 
-local elab "rt_r2_c0_file! " pfx:ident path:str : command => do
-  if !(getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
+local syntax (name := rtR2C0FileCmd) "rt_r2_c0_file! " ident str : command
+
+private meta def elabRtR2C0File : Lean.Elab.Command.CommandElab := fun stx => do
+  let pfx : Lean.Ident := ⟨stx[1]⟩
+  let path : Lean.TSyntax `str := ⟨stx[2]⟩
+  if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
     let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
-    Lean.modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
+    Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   let content ← IO.FS.readFile path.getString
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) content
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
+
+attribute [local command_elab rtR2C0FileCmd] elabRtR2C0File
+
+@[expose] public section
 
 rt_r2_c0_file! rtR2 "LeanQbe/T/LeanLCNF/c0/lcnf_c0_containers.c"
 
@@ -78,5 +82,7 @@ def rtR2Mod : LeanQbe.T.Module :=
 
 theorem rtR2_checkAcyclic : rtR2Mod.checkAcyclic = true := by
   t_kernel_rfl
+
+end
 
 end LeanQbe.T.LeanLCNF

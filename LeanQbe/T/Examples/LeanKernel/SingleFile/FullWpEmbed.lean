@@ -414,7 +414,8 @@ theorem c0MultiHeapMod_sublist_rtCoreEnv :
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
       (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
-      (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _)
+      (List.sublist_append_left _ _) |>.trans (List.sublist_append_left _ _) |>.trans
+      (List.sublist_append_left _ _)
   exact h1.trans (h2.trans h3)
 
 theorem lkWpHookMod_sublist_rtCoreEnv :

@@ -49,7 +49,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Spec
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
-open Kraken.Bedrock2.Test
 
 /-! ## 1. Pure GF(2) Soundness Bridges -/
 

@@ -102,22 +102,15 @@ end
 
 /-- Build Hare Core expression decoding `k` bytes of `s` into unsigned `IntTy` `it`. -/
 def endianGetStep {V L F retTy} (isBig : Bool) (it : IntTy) (nBytes : Nat)
-    (s : V (.slice .u8)) : Nat → Expr V L F retTy (.int it)
-  | 0 => .const (t := .int it) 0#it.width
-  | 1 =>
-      let sh := endianShift isBig nBytes 0
-      let byteExpr : Expr V L F retTy (.int it) :=
-        .cast (.intCast .u8 it) (.sliceIndex (.var s) (size 0#64))
+    (s : V (.slice .u8)) : Nat → Expr V L F retTy (.int it) :=
+  Nat.rec (.const (t := .int it) 0#it.width) fun k ih =>
+    let sh := endianShift isBig nBytes k
+    let byteExpr : Expr V L F retTy (.int it) :=
+      .cast (.intCast .u8 it) (.sliceIndex (.var s) (size (BitVec.ofNat 64 k)))
+    let termExpr : Expr V L F retTy (.int it) :=
       if sh == 0 then byteExpr
       else byteExpr <<ₕ .const (t := .u32) (BitVec.ofNat 32 sh)
-  | k + 2 =>
-      let sh := endianShift isBig nBytes (k + 1)
-      let byteExpr : Expr V L F retTy (.int it) :=
-        .cast (.intCast .u8 it) (.sliceIndex (.var s) (size (BitVec.ofNat 64 (k + 1))))
-      let termExpr : Expr V L F retTy (.int it) :=
-        if sh == 0 then byteExpr
-        else byteExpr <<ₕ .const (t := .u32) (BitVec.ofNat 32 sh)
-      Builders.bitOr (endianGetStep isBig it nBytes s (k + 1)) termExpr
+    Nat.casesOn k termExpr fun _ => Builders.bitOr ih termExpr
 
 /-- Hare Core `endian` getter body returning `(.int it | errTruncated)`. -/
 def endianGetBody {V L F} (isBig : Bool) (it : IntTy) (nBytes : Nat)
@@ -130,22 +123,15 @@ def endianGetBody {V L F} (isBig : Bool) (it : IntTy) (nBytes : Nat)
 
 /-- Build Hare Core expression writing `k` bytes of `v : .int it` into `s`. -/
 def endianPutStep {V L F retTy} (isBig : Bool) (it : IntTy) (nBytes : Nat)
-    (s : V (.slice .u8)) (v : V (.int it)) : Nat → Expr V L F retTy .void
-  | 0 => Expr.voidLit
-  | 1 =>
-      let sh := endianShift isBig nBytes 0
-      let shifted : Expr V L F retTy (.int it) :=
-        if sh == 0 then .var v
-        else .var v >>ₕ .const (t := .u32) (BitVec.ofNat 32 sh)
-      .sliceStore (.var s) (size 0#64) (.cast (.intCast it .u8) shifted)
-  | k + 2 =>
-      let sh := endianShift isBig nBytes (k + 1)
-      let shifted : Expr V L F retTy (.int it) :=
-        if sh == 0 then .var v
-        else .var v >>ₕ .const (t := .u32) (BitVec.ofNat 32 sh)
-      let writeOne : Expr V L F retTy .void :=
-        .sliceStore (.var s) (size (BitVec.ofNat 64 (k + 1))) (.cast (.intCast it .u8) shifted)
-      (endianPutStep isBig it nBytes s v (k + 1)) ;ₕ writeOne
+    (s : V (.slice .u8)) (v : V (.int it)) : Nat → Expr V L F retTy .void :=
+  Nat.rec Expr.voidLit fun k ih =>
+    let sh := endianShift isBig nBytes k
+    let shifted : Expr V L F retTy (.int it) :=
+      if sh == 0 then .var v
+      else .var v >>ₕ .const (t := .u32) (BitVec.ofNat 32 sh)
+    let writeOne : Expr V L F retTy .void :=
+      .sliceStore (.var s) (size (BitVec.ofNat 64 k)) (.cast (.intCast it .u8) shifted)
+    Nat.casesOn k writeOne fun _ => ih ;ₕ writeOne
 
 /-- Hare Core `endian` putter body returning `(.void | errTruncated)`. -/
 def endianPutBody {V L F} (isBig : Bool) (it : IntTy) (nBytes : Nat)
@@ -1172,7 +1158,9 @@ private theorem endianGetStep_wf {V₁ V₂ : HareTy → Type} {L₁ L₂ : Hare
       (endianGetStep isBig it nBytes s₁ k) (endianGetStep isBig it nBytes s₂ k)
   | 0 => .const _
   | 1 => by
-      dsimp only [endianGetStep]
+      change Expr.Wf Gv Gl Gf
+        (if endianShift isBig nBytes 0 == 0 then _ else _)
+        (if endianShift isBig nBytes 0 == 0 then _ else _)
       split
       · exact .cast _ (.sliceIndex (.var hs) (.const _))
       · exact .binop _ (.cast _ (.sliceIndex (.var hs) (.const _))) (.const _)
@@ -1196,7 +1184,9 @@ private theorem endianPutStep_wf {V₁ V₂ : HareTy → Type} {L₁ L₂ : Hare
       (endianPutStep isBig it nBytes s₁ v₁ k) (endianPutStep isBig it nBytes s₂ v₂ k)
   | 0 => .const _
   | 1 => by
-      dsimp only [endianPutStep]
+      change Expr.Wf Gv Gl Gf
+        (.sliceStore _ _ (.cast _ (if endianShift isBig nBytes 0 == 0 then _ else _)))
+        (.sliceStore _ _ (.cast _ (if endianShift isBig nBytes 0 == 0 then _ else _)))
       refine .sliceStore (.var hs) (.const _) (.cast _ ?_)
       split
       · exact .var hv

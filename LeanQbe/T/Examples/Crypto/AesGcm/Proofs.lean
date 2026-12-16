@@ -28,7 +28,7 @@ public section
 
 namespace LeanQbe.T.Examples.Crypto.AesGcm
 
-open Std.ExtHashMap LeanQbe.Bedrock2.Test
+open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.CtKit

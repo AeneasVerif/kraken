@@ -108,7 +108,8 @@ private theorem lkCore_sub_rtCoreEnv {fs : List Fn}
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-    ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))))))
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    (List.sublist_append_left _ _)))))))))))))
 
 theorem lkCore_sub_of_parts {m o nm lv ex hm eq : List Fn}
     (hM : List.Sublist m c0MultiHeapMod.fns)
@@ -136,7 +137,7 @@ private theorem lkEnvLocalCore_sub_rtCoreEnv {fs : List Fn}
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-    (List.sublist_append_left _ _))))))))))
+    ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _)))))))))))
 
 private theorem lkEnvLocalRt_sub_rtCoreEnv {fs : List Fn}
     (hPre : List.Sublist fs (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns))
@@ -147,7 +148,8 @@ private theorem lkEnvLocalRt_sub_rtCoreEnv {fs : List Fn}
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-    ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _)))))))))
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    (List.sublist_append_left _ _))))))))))
 
 private theorem sfL1_has_of_sub (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     {callees : List Fn} {f : Fn} {S : Spec f.as f.rs}
@@ -659,7 +661,7 @@ theorem sfCanonΓL1_has_hmap_insert_empty (ro : RoState)
     ∃ (es0 c0 l0 t0 : BitVec 64) (q0 tl0 : BitVec 32) (v0 u0 g0 : BitVec 64)
       (R : Mem 64 → Prop),
       (lkEnvFullMem env es0 c0 l0 t0 q0 tl0 v0 u0 g0 ⋆ R) m ∧
-      ∀ m', (lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 tl 0#64 0#64 0#64 ⋆ R) m' → Q () m'
+      ∀ m', (lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 tl 0#64 0#64 0#64 ⋆ R) m' → Q () m'
 
 theorem sfCanonΓL1_has_env_init (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
     (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_init" sfEnvInitSpec := by
@@ -1035,22 +1037,23 @@ theorem sfCanonΓL1_has_env_insert_core_empty_defn (ro : RoState)
                 simp only [↓reduceIte] at hm1
                 sym => fsteps_nogrp; ftactic =>
                   apply hJ2; clear hJ2
-                  apply wp_call_of_spec; apply hSlot; dsimp only [vals, Arg.val,
-                    sfEnvInsertSlotEmpty16Spec]
-                  refine ⟨ne, qi, tl, ver + 1#64, upEnv, upGen,
-                    (MultiHeapInv rt regs1 (AllocMap.insert live ne newAlloc) ⋆
-                     region (ne + 512#64) (newAlloc - 512) ⋆ R),
-                    by framecalc using hm1, ?_⟩
-                  have hInc1 := hK ne regs1 newAlloc m1 hgeom1 hne hal hle hcap hfit hnone
-                    (by framecalc using hm1)
-                  exact Core.ProofsNameLevelCtors.lkIncSpec_mono hInc1 fun () m2 hInc2 =>
-                    Core.ProofsNameLevelCtors.lkIncSpec_mono hInc2 fun () m3 ⟨R3, hm3, hk4⟩ =>
-                      ⟨MultiHeapInv rt regs1 (AllocMap.insert live ne newAlloc) ⋆
-                       region (ne + 512#64) (newAlloc - 512) ⋆ R3,
-                       by framecalc using hm3, fun m4 hm4 => by
-                        apply hk4; rw [show ver + 1#64 + 1#64 = ver + 2#64 by
-                          rw [BitVec.add_assoc]; rfl] at hm4
-                        framecalc using hm4⟩
+                  sym => fsteps; ftactic =>
+                    apply wp_call_of_spec; apply hSlot; dsimp only [vals, Arg.val,
+                      sfEnvInsertSlotEmpty16Spec]
+                    refine ⟨ne, qi, tl, ver + 1#64, upEnv, upGen,
+                      (MultiHeapInv rt regs1 (AllocMap.insert live ne newAlloc) ⋆
+                       region (ne + 512#64) (newAlloc - 512) ⋆ R),
+                      by framecalc using hm1, ?_⟩
+                    have hInc1 := hK ne regs1 newAlloc m1 hgeom1 hne hal hle hcap hfit hnone
+                      (by framecalc using hm1)
+                    exact Core.ProofsNameLevelCtors.lkIncSpec_mono hInc1 fun () m2 hInc2 =>
+                      Core.ProofsNameLevelCtors.lkIncSpec_mono hInc2 fun () m3 ⟨R3, hm3, hk4⟩ =>
+                        ⟨MultiHeapInv rt regs1 (AllocMap.insert live ne newAlloc) ⋆
+                         region (ne + 512#64) (newAlloc - 512) ⋆ R3,
+                         by framecalc using hm3, fun m4 hm4 => by
+                          apply hk4; rw [show ver + 1#64 + 1#64 = ver + 2#64 by
+                            rw [BitVec.add_assoc]; rfl] at hm4
+                          framecalc using hm4⟩
 
 /-- Exact non-OOM `lk_env_add_const` spec for a `Defn` into an empty (`cap = 0`) env. -/
 @[expose] def sfEnvAddConstEmptyDefnSpec : Spec [i64, i64, i64, i64] [i32] :=

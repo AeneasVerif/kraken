@@ -1,6 +1,5 @@
 module
 
-public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
@@ -34,12 +33,11 @@ sentineled `Nat`-as-Bytes specification bridging `LeanLCNF` carriers (`ByteArray
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
-open LeanQbe.T.Frontend.C0
+
+public section
 
 /-! ## 1. Pure Lean FFI Carrier Types & Layout Constants -/
 
@@ -540,17 +538,22 @@ u64 lcnf_ffi_nat_s_to_ba(u64 rt, u64 a) {
 }
 "
 
-section ElabFfiC0
-open Lean Elab Command in
-local elab "lcnf_c0_ffi!" : command => do
-  if !(getC0Headers (← getEnv)).contains "lcnf_c0_rt.h" then
+end
+
+local syntax (name := lcnfC0FfiCmd) "lcnf_c0_ffi!" : command
+
+private meta def elabLcnfC0Ffi : Lean.Elab.Command.CommandElab := fun _ => do
+  if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
     let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
-    modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
-  elabC0Module (some `lcnfFfi) lcnfC0FfiSrc (exits := [])
+    Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
+  LeanQbe.T.Frontend.C0.elabC0Module (some `lcnfFfi) lcnfC0FfiSrc (exits := [])
     (forceExpose := true) (emitWf := true)
 
+attribute [local command_elab lcnfC0FfiCmd] elabLcnfC0Ffi
+
+public section
+
 lcnf_c0_ffi!
-end ElabFfiC0
 
 /-- Verified C0 FFI adapter module (`15` acyclic functions, `<= 3` args/fn, `0` exits, calling
 only `lcnf_alloc` and `r2_mem_copy_bytes` from `rtC0CoreMod`). -/
@@ -589,5 +592,7 @@ theorem ffiMod_fns_length : ffiMod.fns.length = 15 := rfl
 
 theorem ffiMod_sysv_args_le_6 : ∀ fn ∈ ffiMod.fns, fn.as.length ≤ 6 := by
   decide
+
+end
 
 end LeanQbe.T.LeanLCNF

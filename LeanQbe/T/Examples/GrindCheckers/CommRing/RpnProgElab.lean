@@ -21,12 +21,18 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
-open Lean Elab Command
 open LeanQbe.T.Examples.GrindCheckers
 
 public section
 
+/-- Elaborate Profile A (`crpBv64Core`) from `mkCommRingRpnProg bv64RpnProgCfg`. -/
+syntax (name := elabCrpBv64CoreCmd) "elab_crp_bv64_core!" : command
+
+/-- Elaborate Profile B (`crpIntCore`) from `mkCommRingRpnProg intRpnProgCfg`. -/
+syntax (name := elabCrpIntCoreCmd) "elab_crp_int_core!" : command
+
 meta section
+open Lean Elab Command
 
 /-- Emit `@[expose] public def <pfx>_src : String := <src>` and elaborate `src` via `elabGrindC0`.
 -/
@@ -35,11 +41,11 @@ def emitCommRingRpnC0 (pfx : Name) (src : String) : CommandElabM Unit := do
   elabCommand (← `(@[expose] public def $srcId : String := $(Lean.Syntax.mkStrLit src)))
   elabGrindC0 pfx src
 
-/-- Elaborate Profile A (`crpBv64Core`) from `mkCommRingRpnProg bv64RpnProgCfg`. -/
-elab "elab_crp_bv64_core!" : command => emitCommRingRpnC0 `crpBv64Core crpBv64CoreSrc
+@[command_elab elabCrpBv64CoreCmd] def elabCrpBv64Core : CommandElab := fun _ =>
+  emitCommRingRpnC0 `crpBv64Core crpBv64CoreSrc
 
-/-- Elaborate Profile B (`crpIntCore`) from `mkCommRingRpnProg intRpnProgCfg`. -/
-elab "elab_crp_int_core!" : command => emitCommRingRpnC0 `crpIntCore crpIntCoreSrc
+@[command_elab elabCrpIntCoreCmd] def elabCrpIntCore : CommandElab := fun _ =>
+  emitCommRingRpnC0 `crpIntCore crpIntCoreSrc
 
 end
 

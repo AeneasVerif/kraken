@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.Basic
 public import LeanQbe.T.LeanLCNF.PrimOp
-public import LeanQbe.T.Frontend.C0
+public import LeanQbe.T.Frontend.C0.Lir
 public import LeanQbe.T.Module
 
 /-!

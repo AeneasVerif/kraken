@@ -178,7 +178,7 @@ class TestZeroConflictMetadata(unittest.TestCase):
         self.assertTrue((REPO_ROOT / "scripts/c0_scopes.d").is_dir())
 
         scopes = c0_layout.load_scopes()
-        self.assertEqual(len(scopes), 7)
+        self.assertEqual(len(scopes), 8)
         self.assertEqual(c0_layout.SCOPES, c0_layout.C0_SCOPES)
         self.assertEqual(c0_layout.KISSAT.name, "Kissat")
         self.assertEqual(c0_layout.KISSAT_GF_PUBLIC_SECTION, c0_layout.KISSAT.gf_public_section)

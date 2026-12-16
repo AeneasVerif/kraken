@@ -118,8 +118,10 @@ if [ -n "${X64_OBJ_DIR:-}" ]; then
   RAT_O="$X64_OBJ_DIR/verified_brep_exact_rat_x64.o"
   BEZ_O="$X64_OBJ_DIR/verified_brep_bezier_cert_x64.o"
   SLVS2_O="$X64_OBJ_DIR/verified_slvs2_krawczyk_x64.o"
-  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ] || [ ! -f "$SLVS2_O" ]; then
-    echo "Error: X64_OBJ_DIR=$X64_OBJ_DIR must contain verified_brep_pure_gpr_full_x64.o, verified_brep_exact_rat_x64.o, verified_brep_bezier_cert_x64.o, and verified_slvs2_krawczyk_x64.o" >&2
+  STEP_EXP_O="$X64_OBJ_DIR/verified_brep_step_export_x64.o"
+  STEP_VER_O="$X64_OBJ_DIR/verified_brep_step_verify_x64.o"
+  if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ] || [ ! -f "$SLVS2_O" ] || [ ! -f "$STEP_EXP_O" ] || [ ! -f "$STEP_VER_O" ]; then
+    echo "Error: X64_OBJ_DIR=$X64_OBJ_DIR must contain verified_brep_{pure_gpr_full,exact_rat,bezier_cert,step_export,step_verify}_x64.o and verified_slvs2_krawczyk_x64.o" >&2
     exit 1
   fi
   echo "=== Using pre-emitted verified x86-64 objects from $X64_OBJ_DIR ==="
@@ -134,6 +136,10 @@ else
   BEZ_O="$OBJ_OUT/verified_brep_bezier_cert_x64.o"
   SLVS2_S="$OBJ_OUT/verified_slvs2_krawczyk_x64.S"
   SLVS2_O="$OBJ_OUT/verified_slvs2_krawczyk_x64.o"
+  STEP_EXP_S="$OBJ_OUT/verified_brep_step_export_x64.S"
+  STEP_EXP_O="$OBJ_OUT/verified_brep_step_export_x64.o"
+  STEP_VER_S="$OBJ_OUT/verified_brep_step_verify_x64.S"
+  STEP_VER_O="$OBJ_OUT/verified_brep_step_verify_x64.o"
   if [ ! -f "$PURE_O" ] || [ ! -f "$RAT_O" ] || [ ! -f "$BEZ_O" ]; then
     echo "=== Emitting kernel-verified SysV x86-64 B-Rep objects via scripts/EmitBRepAsm.lean ==="
     (cd "$REPO_ROOT" && lake env lean --run scripts/EmitBRepAsm.lean \
@@ -141,6 +147,13 @@ else
     gcc -c "$PURE_S" -o "$PURE_O"
     gcc -c "$RAT_S" -o "$RAT_O"
     gcc -c "$BEZ_S" -o "$BEZ_O"
+  fi
+  if [ ! -f "$STEP_EXP_O" ] || [ ! -f "$STEP_VER_O" ]; then
+    echo "=== Emitting kernel-verified SysV x86-64 STEP v2 objects via scripts/EmitStepVerifyAsm.lean ==="
+    (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$STEP_EXP_S")
+    (cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$STEP_VER_S")
+    gcc -c "$STEP_EXP_S" -o "$STEP_EXP_O"
+    gcc -c "$STEP_VER_S" -o "$STEP_VER_O"
   fi
   if [ ! -f "$SLVS2_O" ]; then
     echo "=== Emitting kernel-verified SysV x86-64 SLVS2 object via scripts/EmitSlvs2Asm.lean ==="
@@ -209,6 +222,16 @@ mkdir -p "$DEST_VB"
 cp "$BREP_ROOT/runtime/brep_exact_core.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_exact_core.c" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_tier0_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_bsp3d_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_bsp3d_fastpath.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_step_v2_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_step_v2_live.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_cert_live_bridge.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_cert_live_alg.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_cert_live_alg_cross.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_cert_live_uv.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_cert_live_bvh.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_cert_live_rays.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_superpowers_certs_proto.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles.c" "$DEST_VB/"
@@ -216,6 +239,8 @@ cp "$BREP_ROOT/runtime/brep_profiles_extrude.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles_revolve.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles_xform.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_profiles_polar.inc" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_xform_prod_proto.h" "$DEST_VB/"
+cp "$BREP_ROOT/runtime/brep_xform_prod_live.inc" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_minkowski.h" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_minkowski.c" "$DEST_VB/"
 cp "$BREP_ROOT/runtime/brep_minkowski_poly.inc" "$DEST_VB/"
@@ -247,6 +272,8 @@ cp "$SCRIPT_DIR/verified_brep/dune3d_verified_doc_test_freeform.inc" "$DEST_VB/"
 cp "$PURE_O" "$DEST_VB/verified_brep_pure_gpr_full_x64.o"
 cp "$RAT_O" "$DEST_VB/verified_brep_exact_rat_x64.o"
 cp "$BEZ_O" "$DEST_VB/verified_brep_bezier_cert_x64.o"
+cp "$STEP_EXP_O" "$DEST_VB/verified_brep_step_export_x64.o"
+cp "$STEP_VER_O" "$DEST_VB/verified_brep_step_verify_x64.o"
 cp "$SLVS2_O" "$DEST_VB/verified_slvs2_krawczyk_x64.o"
 
 DEST_SLVS2="$STAGE_DIR/3rd_party/solvespace/src/verified_slvs2"

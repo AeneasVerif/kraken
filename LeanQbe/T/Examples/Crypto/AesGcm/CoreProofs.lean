@@ -42,7 +42,7 @@ public section
 
 namespace LeanQbe.T.Examples.Crypto.AesGcm
 
-open Std.ExtHashMap LeanQbe.Bedrock2.Test
+open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open scoped LeanQbe.T.FC
@@ -1047,7 +1047,7 @@ theorem gcm_store_zero_aes32 (p : BitVec 64) {xs : List (BitVec 64)} {R : Mem 64
   have hsp : word8Array p [x0, x1, x2, x3] =
       (word8Array p [x0, x1] ⋆ word8Array (p + 16) [x2, x3]) := by
     rw [show [x0, x1, x2, x3] = [x0, x1] ++ [x2, x3] from rfl,
-      word8Array_append p [x0, x1] [x2, x3] (by simp)]; rfl
+      word8Array_append p [x0, x1] [x2, x3]]; rfl
   rw [hsp, sep_assoc] at hm
   obtain ⟨ok0, ok1, hm2⟩ := gcm_store_zero_aes16 p (xs := [x0, x1]) rfl hm
   obtain ⟨ok2, ok3, hm4⟩ := gcm_store_zero_aes16 (p + 16) (xs := [x2, x3])

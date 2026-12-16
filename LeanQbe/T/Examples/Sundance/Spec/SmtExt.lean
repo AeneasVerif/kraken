@@ -154,6 +154,24 @@ def extendDag (p : SundanceProb) (c : SundanceCert) : DagTable :=
     pool  := p.pool ++ c.poolX
     lits  := p.lits ++ c.litX }
 
+/-- Structural fuel helper for `resolveSort` (zero `WellFounded.fix`, zero `._unsafe_rec`). -/
+def resolveSortAux (sorts : Array SortRec) : Nat → Nat → Option SmtSort :=
+  Nat.rec (fun _ => none) fun _ ih id =>
+    Option.casesOn sorts[id]? none fun r =>
+      SortKind.casesOn r.kind
+        (some .bool) (some .int) (some .real)
+        (if 0 < r.a.toNat then some (.bv r.a.toNat) else none)
+        (if _ : r.a.toNat < id then
+          if _ : r.b.toNat < id then do
+            let si ← ih r.a.toNat
+            let se ← ih r.b.toNat
+            some (.array si se)
+          else none
+         else none)
+        (some (.usort r.a.toNat))
+        (if _ : r.a.toNat < id then (ih r.a.toNat).map .seq else none)
+        (some .char) (some .regLan) (some (.dt r.a.toNat))
+
 /-- Fuel-free topological sort decoder (`a < id`, `b < id` for compound sorts). -/
 def resolveSort (sorts : Array SortRec) (id : Nat) : Option SmtSort :=
   Option.casesOn sorts[id]? none fun r =>
@@ -162,15 +180,14 @@ def resolveSort (sorts : Array SortRec) (id : Nat) : Option SmtSort :=
       (if 0 < r.a.toNat then some (.bv r.a.toNat) else none)
       (if _ : r.a.toNat < id then
         if _ : r.b.toNat < id then do
-          let si ← resolveSort sorts r.a.toNat
-          let se ← resolveSort sorts r.b.toNat
+          let si ← resolveSortAux sorts id r.a.toNat
+          let se ← resolveSortAux sorts id r.b.toNat
           some (.array si se)
         else none
        else none)
       (some (.usort r.a.toNat))
-      (if _ : r.a.toNat < id then (resolveSort sorts r.a.toNat).map .seq else none)
+      (if _ : r.a.toNat < id then (resolveSortAux sorts id r.a.toNat).map .seq else none)
       (some .char) (some .regLan) (some (.dt r.a.toNat))
-termination_by id
 
 /-- Resolve a list of `SortId` words from `pool[off .. off + count)` into `List SmtSort`. -/
 def resolveSortList (sorts : Array SortRec) (pool : Array UInt32) (off : Nat) (k : Nat) :
@@ -857,30 +874,56 @@ private theorem nat_fix_eq_of_eq {α : Type} {β : α → Sort _} {f : α → Na
     g x = F x (fun y _ => g y) := by
   subst hg; exact WellFounded.Nat.fix_eq f F x
 
-/-- **Sort-table extension invariance:** appending `CERT.SORTX` preserves `resolveSort` on
-all existing `PROB` sort indices `id < sorts.size`. -/
-theorem resolveSort_append {sorts extra : Array SortRec} (id : Nat) (hid : id < sorts.size) :
-    resolveSort (sorts ++ extra) id = resolveSort sorts id := by
-  induction id using Nat.strongRecOn with
-  | ind id ih =>
-    rw [nat_fix_eq_of_eq (g := resolveSort (sorts ++ extra)) (by delta resolveSort; rfl),
-        nat_fix_eq_of_eq (g := resolveSort sorts) (by delta resolveSort; rfl)]
-    dsimp only; rw [Array.getElem?_append_left hid]
-    cases sorts[id]? with
-    | none => rfl
-    | some r =>
-      rcases r with ⟨selfId, kind, a, b⟩
-      cases kind <;> dsimp only <;> try rfl
-      · by_cases ha : a.toNat < id
-        · rw [dite_eq_left ha, dite_eq_left ha]
-          by_cases hb : b.toNat < id
-          · rw [dite_eq_left hb, dite_eq_left hb,
-                ih a.toNat ha (Nat.lt_trans ha hid), ih b.toNat hb (Nat.lt_trans hb hid)]
-          · rw [dite_eq_right hb, dite_eq_right hb]
-        · rw [dite_eq_right ha, dite_eq_right ha]
-      · by_cases ha : a.toNat < id
-        · rw [dite_eq_left ha, dite_eq_left ha, ih a.toNat ha (Nat.lt_trans ha hid)]
-        · rw [dite_eq_right ha, dite_eq_right ha]
+private theorem resolveSortStep_congr {f g : Nat → Option SmtSort} {r : SortRec} {id : Nat}
+    (h : ∀ k < id, f k = g k) :
+    (SortKind.casesOn r.kind
+      (some .bool) (some .int) (some .real)
+      (if _ : 0 < r.a.toNat then some (.bv r.a.toNat) else none)
+      (if _ : r.a.toNat < id then
+        if _ : r.b.toNat < id then do
+          let si ← f r.a.toNat; let se ← f r.b.toNat; some (.array si se)
+        else none
+       else none)
+      (some (.usort r.a.toNat))
+      (if _ : r.a.toNat < id then (f r.a.toNat).map .seq else none)
+      (some .char) (some .regLan) (some (.dt r.a.toNat)) : Option SmtSort) =
+    (SortKind.casesOn r.kind
+      (some .bool) (some .int) (some .real)
+      (if _ : 0 < r.a.toNat then some (.bv r.a.toNat) else none)
+      (if _ : r.a.toNat < id then
+        if _ : r.b.toNat < id then do
+          let si ← g r.a.toNat; let se ← g r.b.toNat; some (.array si se)
+        else none
+       else none)
+      (some (.usort r.a.toNat))
+      (if _ : r.a.toNat < id then (g r.a.toNat).map .seq else none)
+      (some .char) (some .regLan) (some (.dt r.a.toNat)) : Option SmtSort) := by
+  rcases r with ⟨_, k, a, b⟩
+  cases k <;> try rfl
+  · exact dite_congr rfl (fun ha =>
+      dite_congr rfl (fun hb => by dsimp only; rw [h _ ha, h _ hb]) (fun _ => rfl)) (fun _ => rfl)
+  · exact dite_congr rfl (fun ha => by dsimp only; rw [h _ ha]) (fun _ => rfl)
+
+private theorem resolveSortAux_eq_of_lt (sorts : Array SortRec)
+    (fuel₁ fuel₂ id : Nat) (h1 : id < fuel₁) (h2 : id < fuel₂) :
+    resolveSortAux sorts fuel₁ id = resolveSortAux sorts fuel₂ id := by
+  induction fuel₁ generalizing fuel₂ id with
+  | zero => exact absurd h1 (Nat.not_lt_zero _)
+  | succ f1 ih =>
+    cases fuel₂ with
+    | zero => exact absurd h2 (Nat.not_lt_zero _)
+    | succ f2 =>
+      delta resolveSortAux; dsimp only
+      cases sorts[id]? with
+      | none => rfl
+      | some r =>
+        exact resolveSortStep_congr fun k hk =>
+          ih f2 k (Nat.lt_of_lt_of_le hk (Nat.le_of_lt_succ h1))
+            (Nat.lt_of_lt_of_le hk (Nat.le_of_lt_succ h2))
+
+private theorem resolveSortAux_eq_resolveSort (sorts : Array SortRec) {fuel id : Nat}
+    (h : id < fuel) : resolveSortAux sorts fuel id = resolveSort sorts id :=
+  resolveSortAux_eq_of_lt sorts fuel (id + 1) id h (Nat.lt_succ_self id)
 
 private theorem resolveSort_some {sorts : Array SortRec} {id : Nat} {r : SortRec}
     (hr : sorts[id]? = some r) :
@@ -897,8 +940,23 @@ private theorem resolveSort_some {sorts : Array SortRec} {id : Nat} {r : SortRec
         (some (.usort r.a.toNat))
         (if _ : r.a.toNat < id then (resolveSort sorts r.a.toNat).map .seq else none)
         (some .char) (some .regLan) (some (.dt r.a.toNat)) := by
-  rw [nat_fix_eq_of_eq (g := resolveSort sorts) (by delta resolveSort; rfl)]
-  dsimp only; rw [hr]
+  have h0 : resolveSort sorts id = resolveSortAux sorts (id + 1) id := rfl
+  rw [h0]; delta resolveSortAux; dsimp only; rw [hr]
+  exact resolveSortStep_congr fun _ hk => resolveSortAux_eq_resolveSort sorts hk
+
+/-- **Sort-table extension invariance:** appending `CERT.SORTX` preserves `resolveSort` on
+all existing `PROB` sort indices `id < sorts.size`. -/
+theorem resolveSort_append {sorts extra : Array SortRec} (id : Nat) (hid : id < sorts.size) :
+    resolveSort (sorts ++ extra) id = resolveSort sorts id := by
+  induction id using Nat.strongRecOn with
+  | ind id ih =>
+    have hget : (sorts ++ extra)[id]? = sorts[id]? := Array.getElem?_append_left hid
+    cases hs : sorts[id]? with
+    | none =>
+      dsimp only [resolveSort]; rw [hget, hs]
+    | some r =>
+      rw [resolveSort_some (hget.trans hs), resolveSort_some hs]
+      exact resolveSortStep_congr fun k hk => ih k hk (Nat.lt_trans hk hid)
 
 /-- Unfolding lemma for `resolveSort` on a `SortKind.bool` record. -/
 theorem resolveSort_bool {sorts : Array SortRec} {id : Nat} {r : SortRec}

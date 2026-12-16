@@ -101,7 +101,8 @@ private theorem lkCore_sub_rtCoreEnv {fs : List Fn}
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-    ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))))))
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    (List.sublist_append_left _ _)))))))))))))
 
 private theorem lkExprMap_sub_rtCoreEnv {fs : List Fn}
     (hCore : List.Sublist fs lkCoreFullMod.fns) {em : List Fn}
@@ -110,11 +111,12 @@ private theorem lkExprMap_sub_rtCoreEnv {fs : List Fn}
   dsimp only [lkSfRtCoreEnv_fns]
   have hL : List.Sublist fs
       (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
+       Env.Std3CleanCacheC0.lkStd3CleanCache_fns ++
        lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns) :=
     hCore.trans ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      (List.sublist_append_left _ _)))))))
+      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))
   exact (hL.append hEm).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     (List.sublist_append_left _ _))))

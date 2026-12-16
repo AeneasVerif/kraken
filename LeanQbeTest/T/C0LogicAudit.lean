@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Frontend.C0.Lower
 meta import LeanQbe.T.Frontend.C0.ToFlat
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.C0StepAttr

@@ -112,8 +112,10 @@ def feSqrCallLeak : LeakTrace := .call "fe_sqr" :: feSqrBodyLeak
 
 def feSqrNBodyLeak : Nat → LeakTrace
   | 0 => []
-  | 1 => feSqrCallLeak ++ [.branch false]
-  | k + 2 => feSqrCallLeak ++ [.branch true] ++ feSqrNBodyLeak (k + 1)
+  | k + 1 =>
+    match k with
+    | 0 => feSqrCallLeak ++ [.branch false]
+    | _ => feSqrCallLeak ++ [.branch true] ++ feSqrNBodyLeak k
 
 def feSqrNCallLeak (n : Nat) : LeakTrace :=
   .call "fe_sqr_n" :: feSqrNBodyLeak n
@@ -688,7 +690,7 @@ theorem feSqrN_ct_gen {Γ : WpEnvG LeakTrace}
           rw [show k' + 2 = k' + 1 + 1 by omega, BitVec.ofNat_add]
           exact BitVec.add_sub_cancel _ _],
         ?_⟩
-      dsimp only [feSqrNBodyLeak] at htr
+      rw [feSqrNBodyLeak_add2] at htr
       simpa only [feSqrCallLeak, List.append_assoc, List.cons_append] using htr
   · intro _ L _ hL; dsimp only [wpGen, vals, Arg.val]
     exact hL n.toNat _ m tr₀ ⟨rfl, hn1, n.isLt, (BitVec.eq_of_toNat_eq (by simp)).symm, rfl⟩

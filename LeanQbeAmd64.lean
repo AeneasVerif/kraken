@@ -290,6 +290,7 @@ public import LeanQbe.T.Amd64.Native.CtInstrSound
 public import LeanQbe.T.Amd64.Native.CtOpSound
 public import LeanQbe.T.Amd64.Native.CtSem
 public import LeanQbe.T.Amd64.Native.Qbe3WpByteSem
+public import LeanQbe.T.Amd64.Native.QbePhoasJitBridge
 public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Amd64.Native.RealizeElab
 public import LeanQbe.T.Amd64.Native.RealizeRo
@@ -426,6 +427,7 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Lit
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepVerify.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd
 public import LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert
 public import LeanQbe.T.Examples.BRep.Query.Amd64.NativeConstraintsSolve

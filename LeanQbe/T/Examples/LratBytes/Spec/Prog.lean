@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.CanonicalEnv
+public import Std.Data.HashMap.Basic
 
 /-!
 # Coalesced Pure Specification & Executable Mirror for `LratBytes` (`LratBytes.Spec.Prog`)
@@ -31,10 +32,76 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap Std.Internal.Sat
-open Std.Tactic.BVDecide.LRAT.Internal
-open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
+
+/-! ## 0. Literal Representation & Partial Boolean Assignments -/
+
+/-- Partial Boolean assignment mapping atom indices to `Bool`. -/
+structure Assignment where
+  assign : Std.HashMap Nat Bool
+
+namespace Assignment
+
+def empty : Assignment := ⟨{}⟩
+
+def get? (a : Assignment) (atom : Nat) : Option Bool :=
+  a.assign[atom]?
+
+def insert (a : Assignment) (atom : Nat) (b : Bool) : Assignment :=
+  ⟨a.assign.insert atom b⟩
+
+def toCNF (a : Assignment) : CNF Nat :=
+  a.assign.toList.foldl (init := .empty) fun acc p =>
+    acc.add (.unit p.1 p.2)
+
+end Assignment
+
+/-- Absolute value of a signed 64-bit word (`lit < 0 ? -lit : lit`). -/
+def bvAbs (lit : BitVec 64) : BitVec 64 :=
+  if lit.slt 0 then -lit else lit
+
+/-- Sign byte of a 64-bit word (`(lit .>> 63) | 1`: `-1` if `lit < 0`, `1` if `lit ≥ 0`). -/
+def bvSignByte (lit : BitVec 64) : BitVec 64 :=
+  (lit.sshiftRight 63) ||| 1
+
+/-- `lit` represents a valid non-zero 32-bit signed DIMACS literal with var in `1..max_var`. -/
+def IsValidLit (max_var : Nat) (lit : BitVec 64) : Prop :=
+  IsInt32 lit ∧ lit ≠ 0 ∧ (bvAbs lit).toNat ≤ max_var ∧ max_var < 2 ^ 31
+
+/-- Map a signed 64-bit literal to `Std.Internal.Sat.Literal Nat`. -/
+def toLiteral (lit : BitVec 64) : Literal Nat :=
+  ((bvAbs lit).toNat, !lit.slt 0)
+
+/-- Map a list of signed 64-bit literals to `Std.Internal.Sat.CNF.Clause Nat`. -/
+def toClause (lits : List (BitVec 64)) : CNF.Clause Nat :=
+  CNF.Clause.ofLiterals (lits.map toLiteral)
+
+/-- Byte value stored at `values_begin + i` for atom `i` under `assign`. -/
+def assignByte (assign : Assignment) (i : Nat) : BitVec 64 :=
+  if i = 0 then 0
+  else match assign.get? i with
+  | none => 0
+  | some true => 1
+  | some false => -1
+
+/-- List of `max_var + 1` bytes at `values_begin[0 .. max_var]` representing `assign`. -/
+def assignBytes (max_var : Nat) (assign : Assignment) : List (BitVec 64) :=
+  (List.range (max_var + 1)).map (assignByte assign)
+
+/-- Value computed by `assignedLit` (`if lit < 0 then -b else b`) on `b = assignByte ...`. -/
+def evalAssignedLit (b lit : BitVec 64) : BitVec 64 :=
+  if lit.slt 0 then -b else b
+
+/-- Effect of backtracking `bs[(bvAbs tlit).toNat] := 0` for each `tlit ∈ trail`. -/
+def clearTrailBytes (bs : List (BitVec 64)) (trail : List (BitVec 64)) : List (BitVec 64) :=
+  trail.foldl (fun acc tlit => acc.set (bvAbs tlit).toNat 0) bs
+
+/-- Invariant relating trail `trail` to `assign`: every assigned atom appears in `trail`. -/
+def TrailCoversAssign (max_var : Nat) (assign : Assignment)
+    (trail : List (BitVec 64)) : Prop :=
+  ∀ i : Nat, i < max_var + 1 → assignByte assign i ≠ 0 →
+    ∃ tlit ∈ trail, (bvAbs tlit).toNat = i
 
 /-! ## 1. Pure executable mirror (`runLratCheckBytes`) -/
 

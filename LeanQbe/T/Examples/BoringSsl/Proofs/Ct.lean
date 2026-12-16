@@ -8,18 +8,20 @@ public import LeanQbe.T.RodataLemmas
 public import LeanQbe.T.WPGenLemmas
 public import LeanQbe.T.SemExt.CT
 public import LeanQbe.T.CT.SmoothCTAlloc
-public import LeanQbe.T.Examples.BoringSsl.Spec
-public import LeanQbe.T.Examples.BoringSsl.Types
-public import LeanQbe.T.Examples.BoringSsl.LibCrypto
-public import LeanQbe.T.Examples.BoringSsl.Record
-public import LeanQbe.T.Examples.BoringSsl.KeySchedule
-public import LeanQbe.T.Examples.BoringSsl.Asymmetric
-public import LeanQbe.T.Examples.BoringSsl.Handshake
-public import LeanQbe.T.Examples.BoringSsl.WireTransport
-public import LeanQbe.T.Examples.BoringSsl.ServerHandshake
-public import LeanQbe.T.Examples.BoringSsl.FullMod
-public import LeanQbe.T.Examples.BoringSsl.Proofs.Base
-public import LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
+public import LeanQbe.T.Examples.BoringSsl.Spec.Ref
+public import LeanQbe.T.Examples.BoringSsl.Spec.Core
+public import LeanQbe.T.Examples.BoringSsl.Src.Header
+public import LeanQbe.T.Examples.BoringSsl.Src.Crypto.Mem
+public import LeanQbe.T.Examples.BoringSsl.Src.Crypto.Bio.BioMem
+public import LeanQbe.T.Examples.BoringSsl.Src.Crypto.Curve25519.Curve25519
+public import LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslAeadCtx
+public import LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Enc
+public import LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslX509
+public import LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Client
+public import LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Server
+public import LeanQbe.T.Examples.BoringSsl.Src.Full
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+public import LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.FrameCalc
@@ -40,7 +42,7 @@ FrameCalc V2.9 security verification suite (`0` ISA imports, `<= std3`, `frameca
 1. Whole-module DOIT hardware safety (`fnIsDoitSafe`) for all 11 C++0 chunks (`218` fns),
    all `8` CryptoBase modules (`160` fns), and the closed `378`-fn `bsslTls13FullMod`.
 2. Re-export and coverage confirmation of the 8-module `bsslCryptoBaseCtEnv` /
-   `bsslCryptoBase_ct_wpGenRo` and `Proofs.LibCrypto` CT primitives.
+   `bsslCryptoBase_ct_wpGenRo` (`Proofs.Lib.Base`) and `Proofs.Crypto.Mem` CT primitives.
 3. `ObsSem.ct` (`Func.IsCTRo` / `Func.wpGenRo ro ObsSem.ct`) security proofs:
    `bssl_memcpy_u8`, `bssl_store_u64_be`, `bssl_bio_mem_bwrite`, `bssl_tls13_expect_flight`,
    `bssl_tls13_server_protocol_method`, `bssl_tls13_protocol_method`, `bssl_default_x509_method`,
@@ -59,29 +61,21 @@ namespace LeanQbe.T.Examples.BoringSsl.Proofs.Ct
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.SemExt
 open LeanQbe.T.Examples.BoringSsl.Spec
-open LeanQbe.T.Examples.BoringSsl.Types
-open LeanQbe.T.Examples.BoringSsl.LibCrypto
-open LeanQbe.T.Examples.BoringSsl.Record
-open LeanQbe.T.Examples.BoringSsl.KeySchedule
-open LeanQbe.T.Examples.BoringSsl.Asymmetric
-open LeanQbe.T.Examples.BoringSsl.Handshake
-open LeanQbe.T.Examples.BoringSsl.WireTransport
-open LeanQbe.T.Examples.BoringSsl.ServerHandshake
-open LeanQbe.T.Examples.BoringSsl.FullMod
-open LeanQbe.T.Examples.BoringSsl.Proofs.Base
-open LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
+open LeanQbe.T.Examples.BoringSsl.Src
+open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Mem
+open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Bio.BioMem
+open LeanQbe.T.Examples.BoringSsl.Src.Crypto.Curve25519.Curve25519
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslAeadCtx
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Enc
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.SslX509
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Client
+open LeanQbe.T.Examples.BoringSsl.Src.Ssl.Tls13Server
+open LeanQbe.T.Examples.BoringSsl.Src.Full
+open LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
+open LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
 open scoped LeanQbe.T.FC
 
 /-! ## 0. Private FrameCalc V2.9 Slice, Store, & `wpGenRo` Helpers -/
-
-private theorem wpGenRo_ct_let_eq {ro : RoState} {Γ : WpEnvG LeakTrace}
-    {Ψ : CodeSpecEnvG LeakTrace} {rs : List Ty} {t : Ty} {ts : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
-    (op : Op Val (t :: ts)) (k : Tup Val (t :: ts) → Expr Val (ContG LeakTrace) rs)
-    (m : Mem 64) (tr : LeakTrace) :
-    wpGenRo ro ObsSem.ct Γ Ψ Q X (.let_ op k) m tr =
-      op.wp (fun vs => OpCode.isDoitSafe op.code = true ∧
-        wpGenRo ro ObsSem.ct Γ Ψ Q X (k vs) m tr) := rfl
 
 private theorem wpGenRo_ct_jnz_eq {ro : RoState} {Γ : WpEnvG LeakTrace}
     {Ψ : CodeSpecEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
@@ -97,12 +91,6 @@ private theorem wpGenRo_ct_store_eq {ro : RoState} {Γ : WpEnvG LeakTrace}
     wpGenRo ro ObsSem.ct Γ Ψ Q X (.store (t := t) v a k) m tr =
       (storeOk m t a.val ∧
         wpGenRo ro ObsSem.ct Γ Ψ Q X k (storeMem m t a.val v.val) (tr ++ [.store t a.val])) := rfl
-
-private theorem bv64_add_sext1_toNat {i n : BitVec 64} (hlt : i.toNat < n.toNat) :
-    (i + BitVec.signExtend 64 (1 : BitVec 32)).toNat = i.toNat + 1 := by
-  have hn := n.isLt
-  have h1 : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := by decide
-  rw [h1, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem slice_unfocus (p : BitVec 64) (bs mid : List UInt8) (len off n : Nat)
     (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = len) (hmid : mid.length = n)
@@ -183,28 +171,35 @@ private theorem loadVal_bits_ro_off_nat (ro : RoState) (p : BitVec 64) (bs : Lis
   have h := loadVal_bits_ro_off ro p bs len off w v R_ro m hdisj hlen hfit hmax hslice hro
   rwa [bv64_ofInt_eq_ofNat (by omega)] at h
 
-public section
+/-! ## Re-Exports from `Proofs.Lib.Base` & `Proofs.Crypto.Mem` -/
 
-/-! ## Re-Exports from `Proofs.Base` & `Proofs.LibCrypto` -/
-
-export LeanQbe.T.Examples.BoringSsl.Proofs.Base
+export LeanQbe.T.Examples.BoringSsl.Proofs.Lib.Base
   (bsslCryptoBaseCtEnv bsslCryptoBase_ct_wpGenRo wpGenCt_to_wpGenRo)
-export LeanQbe.T.Examples.BoringSsl.Proofs.LibCrypto
-  (bssl_memzero_u8_ct bssl_ct_memeq_ct bssl_ct_zero_mask_ct)
+export LeanQbe.T.Examples.BoringSsl.Proofs.Crypto.Mem
+  (memzeroLeak memcpyLeak storeU64BeLeak
+   bssl_memzero_u8_ct_frame bssl_memzero_u8_ct
+   bssl_memcpy_u8_ct_frame bssl_memcpy_u8_ct
+   bssl_ct_memeq_ct bssl_ct_zero_mask_ct
+   bssl_store_u64_be_ct_frame bssl_store_u64_be_ct)
 
 /-! ## 1. Whole-Module DOIT Safety (`fnIsDoitSafe` — All 218 C++0 + 160 CryptoBase = 378 Fns) -/
 
 public theorem bssl_lc_core_doit : bssl_lc_core_fns.all fnIsDoitSafe = true := by t_kernel_rfl
 public theorem bssl_lc_evp_doit : bssl_lc_evp_fns.all fnIsDoitSafe = true := by t_kernel_rfl
 public theorem bssl_rec_doit : bssl_rec_fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem bssl_hs_prim_doit : bssl_hs_prim_fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem bssl_hs_enc_doit : bssl_hs_enc_fns.all fnIsDoitSafe = true := by t_kernel_rfl
+public theorem bssl_hs_prim_doit :
+    Src.Full.bssl_hs_prim_fns.all fnIsDoitSafe = true := by t_kernel_rfl
+public theorem bssl_hs_enc_doit :
+    Src.Full.bssl_hs_enc_fns.all fnIsDoitSafe = true := by t_kernel_rfl
 public theorem bssl_asym_doit : bssl_asym_fns.all fnIsDoitSafe = true := by t_kernel_rfl
 public theorem bssl_hs_fsm_doit : bssl_hs_fsm_fns.all fnIsDoitSafe = true := by t_kernel_rfl
 public theorem bssl_wire_doit : bssl_wire_fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem bssl_srv_ch_doit : bssl_srv_ch_fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem bssl_srv_flight_doit : bssl_srv_flight_fns.all fnIsDoitSafe = true := by t_kernel_rfl
-public theorem bssl_srv_fsm_doit : bssl_srv_fsm_fns.all fnIsDoitSafe = true := by t_kernel_rfl
+public theorem bssl_srv_ch_doit :
+    Src.Full.bssl_srv_ch_fns.all fnIsDoitSafe = true := by t_kernel_rfl
+public theorem bssl_srv_flight_doit :
+    Src.Full.bssl_srv_flight_fns.all fnIsDoitSafe = true := by t_kernel_rfl
+public theorem bssl_srv_fsm_doit :
+    Src.Full.bssl_srv_fsm_fns.all fnIsDoitSafe = true := by t_kernel_rfl
 
 /-- Combined boolean DOIT safety for all `218` BoringSSL C++0 functions. -/
 public theorem bsslC0ppFns_all_doit : bsslC0ppFns.all fnIsDoitSafe = true := by
@@ -288,202 +283,6 @@ public theorem bsslCryptoBase_ct_all8_coverage (ro : RoState) (Ψ : CodeSpecEnvG
   exact bsslCryptoBase_ct_wpGenRo ro Ψ hsub hfn hspec
 
 /-! ## 3. `ObsSem.ct` (`Func.IsCTRo` / `Func.wpGenRo ro ObsSem.ct`) Security Proofs -/
-
-/-- Exact DOIT leakage delta of `bssl_memzero_u8(dst, n)` (`n` byte stores). -/
-@[expose] public def memzeroLeak (dstPtr : BitVec 64) (n : Nat) : LeakTrace :=
-  (List.range n).flatMap (fun k => [.branch true, .store i8 (dstPtr + BitVec.ofNat 64 k)]) ++
-    [.branch false]
-
-/-- Exact DOIT leakage delta of `bssl_memcpy_u8(dst, src, n)` (`n` byte load/store pairs). -/
-@[expose] public def memcpyLeak (dstPtr srcPtr : BitVec 64) (n : Nat) : LeakTrace :=
-  (List.range n).flatMap (fun k =>
-    [.branch true, .load i8 (srcPtr + BitVec.ofNat 64 k),
-     .store i8 (dstPtr + BitVec.ofNat 64 k)]) ++ [.branch false]
-
-/-- Exact DOIT leakage delta of `bssl_store_u64_be(p, v)` (`8` byte stores). -/
-@[expose] public def storeU64BeLeak (p : BitVec 64) : LeakTrace :=
-  [.store i8 (p + 0#64), .store i8 (p + 1#64), .store i8 (p + 2#64), .store i8 (p + 3#64),
-   .store i8 (p + 4#64), .store i8 (p + 5#64), .store i8 (p + 6#64), .store i8 (p + 7#64)]
-
-/-- Frame-preserving `ObsSem.ct` spec for `bssl_memzero_u8(dst, n)`. -/
-public theorem bssl_memzero_u8_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
-    (Ψ : CodeSpecEnvG LeakTrace) (dstPtr n : BitVec 64) (buf : List UInt8)
-    (R : Mem 64 → Prop) (m : Mem 64) (tr₀ : LeakTrace)
-    (hlen : buf.length = n.toNat) (hn : n.toNat < 2 ^ 64) (hm : (Eq (buf.At dstPtr) ⋆ R) m)
-    (Q : PostG LeakTrace [])
-    (hQ : ∀ m', (Eq ((List.replicate n.toNat 0).At dstPtr) ⋆ R) m' →
-      Q () m' (tr₀ ++ memzeroLeak dstPtr n.toNat)) :
-    Func.wpGenRo ro ObsSem.ct Γ Ψ bssl_memzero_u8_body (dstPtr, n, ()) m tr₀ Q
-      (fun _ _ _ _ _ => False) := by
-  dsimp only [Func.wpGenRo, bssl_memzero_u8_body]; rw [wpGenRo_ct_let_eq]
-  dsimp only [Op.wp, op1, OpCode.wp, vals, Arg.val, lift1]; refine ⟨by decide, ?_⟩
-  let stepEv : Nat → LeakTrace := fun k => [.branch true, .store i8 (dstPtr + BitVec.ofNat 64 k)]
-  let Inv : Nat → Tup Val [i64] → Mem 64 → LeakTrace → Prop := fun rem (i, ()) m' tr =>
-    i.toNat ≤ n.toNat ∧ rem = n.toNat - i.toNat ∧
-    tr = tr₀ ++ (List.range i.toNat).flatMap stepEv ∧
-    (Eq ((List.replicate i.toNat 0 ++ buf.drop i.toNat).At dstPtr) ⋆ R) m'
-  dsimp only [wpGenRo]; intro ⟨J, ⟨⟩⟩ hc
-  have hJ : ∀ k xs m' tr', Inv k xs m' tr' → J xs m' tr' := by
-    intro k; induction k using Nat.strongRecOn with
-    | ind k ih =>
-      rintro ⟨i, ⟨⟩⟩ m' tr ⟨hile, hrem, rfl, hm'⟩; refine hc.1 (i, ()) m' _ ?_
-      dsimp only [wpGenRo, ObsSem.ct, Op.wp, op1, op2, OpCode.wp, OpCode.isDoitSafe,
-        vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
-      simp only [Bool.not_false, true_and]; constructor
-      · intro hlt
-        have hi_lt : i.toNat < n.toNat := bv_ult_true_lt hlt
-        have hcurL : (List.replicate i.toNat 0 ++ buf.drop i.toNat).length = n.toNat := by
-          simp [List.length_drop, hlen]; omega
-        obtain ⟨hs, hm_st⟩ := store_byte_off dstPtr (List.replicate i.toNat 0 ++ buf.drop i.toNat)
-          n.toNat i.toNat (BitVec.setWidth 8 (0 : BitVec 32)) R m' hcurL hi_lt hn hm'
-        have hof : BitVec.ofNat 64 i.toNat = i := by simp
-        rw [hof] at hs hm_st; refine ⟨hs, ?_⟩
-        have hset : (List.replicate i.toNat 0 ++ buf.drop i.toNat).set i.toNat
-            (UInt8.ofNat (BitVec.setWidth 8 (0 : BitVec 32)).toNat) =
-            List.replicate (i.toNat + 1) 0 ++ buf.drop (i.toNat + 1) := by
-          have h0 : UInt8.ofNat (BitVec.setWidth 8 (0 : BitVec 32)).toNat = (0 : UInt8) := by decide
-          rw [h0, List.set_eq_take_append_cons_drop, ite_eq_left (by omega),
-            List.take_left' (by simp), List.drop_append,
-            List.drop_eq_nil_of_le (by simp), List.nil_append, List.length_replicate,
-            show i.toNat + 1 - i.toNat = 1 by omega, List.drop_drop, List.replicate_succ',
-            List.append_assoc]; rfl
-        rw [hset] at hm_st
-        have hi1 := bv64_add_sext1_toNat hi_lt
-        refine ih (n.toNat - (i.toNat + 1)) (by omega) _ _ _ ⟨by omega, by rw [hi1], ?_, ?_⟩
-        · rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
-          simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
-        · rwa [hi1]
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_false_le hge; omega
-        rw [hge]; rw [List.drop_eq_nil_of_le (by omega), List.append_nil, hieq] at hm'
-        simpa [memzeroLeak, stepEv, hieq, List.append_assoc] using hQ m' hm'
-  dsimp only [vals, Arg.val]
-  exact hJ n.toNat (BitVec.signExtend 64 (0 : BitVec 32), ()) m tr₀
-    ⟨Nat.zero_le _, rfl, by simp, by simpa using hm⟩
-
-/-- Frame-preserving `ObsSem.ct` spec for `bssl_memcpy_u8(dst, src, n)`. -/
-public theorem bssl_memcpy_u8_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
-    (Ψ : CodeSpecEnvG LeakTrace) (dstPtr srcPtr n : BitVec 64) (dstBs srcBs : List UInt8)
-    (R : Mem 64 → Prop) (m : Mem 64) (tr₀ : LeakTrace)
-    (hdstL : dstBs.length = n.toNat) (hsrcL : srcBs.length = n.toNat) (hn : n.toNat < 2 ^ 64)
-    (hm : (Eq (dstBs.At dstPtr) ⋆ (Eq (srcBs.At srcPtr) ⋆ R)) m)
-    (Q : PostG LeakTrace [])
-    (hQ : ∀ m', (Eq (srcBs.At dstPtr) ⋆ (Eq (srcBs.At srcPtr) ⋆ R)) m' →
-      Q () m' (tr₀ ++ memcpyLeak dstPtr srcPtr n.toNat)) :
-    Func.wpGenRo ro ObsSem.ct Γ Ψ bssl_memcpy_u8_body (dstPtr, srcPtr, n, ()) m tr₀ Q
-      (fun _ _ _ _ _ => False) := by
-  dsimp only [Func.wpGenRo, bssl_memcpy_u8_body]; rw [wpGenRo_ct_let_eq]
-  dsimp only [Op.wp, op1, OpCode.wp, vals, Arg.val, lift1]; refine ⟨by decide, ?_⟩
-  let stepEv : Nat → LeakTrace := fun k =>
-    [.branch true, .load i8 (srcPtr + BitVec.ofNat 64 k),
-     .store i8 (dstPtr + BitVec.ofNat 64 k)]
-  let Inv : Nat → Tup Val [i64] → Mem 64 → LeakTrace → Prop := fun rem (i, ()) m' tr =>
-    i.toNat ≤ n.toNat ∧ rem = n.toNat - i.toNat ∧
-    tr = tr₀ ++ (List.range i.toNat).flatMap stepEv ∧
-    (Eq ((srcBs.take i.toNat ++ dstBs.drop i.toNat).At dstPtr) ⋆
-      (Eq (srcBs.At srcPtr) ⋆ R)) m'
-  dsimp only [wpGenRo]; intro ⟨J, ⟨⟩⟩ hc
-  have hJ : ∀ k xs m' tr', Inv k xs m' tr' → J xs m' tr' := by
-    intro k; induction k using Nat.strongRecOn with
-    | ind k ih =>
-      rintro ⟨i, ⟨⟩⟩ m' tr ⟨hile, hrem, rfl, hm'⟩; refine hc.1 (i, ()) m' _ ?_
-      dsimp only [wpGenRo, ObsSem.ct, Op.wp, op1, op2, OpCode.wp, OpCode.isDoitSafe,
-        vals, Arg.val, lift1, lift2, liftCmp, CmpOp.evalBits, i8, i32, i64, Ty.hasFloat]
-      simp only [Bool.not_false, true_and]; constructor
-      · intro hlt
-        have hi_lt : i.toNat < n.toNat := bv_ult_true_lt hlt
-        have hmSrc : (Eq (srcBs.At srcPtr) ⋆
-            (Eq ((srcBs.take i.toNat ++ dstBs.drop i.toNat).At dstPtr) ⋆ R)) m' := by fperm hm'
-        have hld := load_byte_off_ro ro srcPtr srcBs n.toNat i.toNat _ m' hsrcL hi_lt hn hmSrc
-        have hof : BitVec.ofNat 64 i.toNat = i := by simp
-        rw [hof] at hld
-        refine ⟨(srcBs[i.toNat]'(by omega)).toBitVec, hld, ?_⟩
-        have hcurL : (srcBs.take i.toNat ++ dstBs.drop i.toNat).length = n.toNat := by
-          simp [List.length_take_of_le (by omega : i.toNat ≤ srcBs.length),
-            List.length_drop, hdstL]; omega
-        obtain ⟨hs, hm_st⟩ := store_byte_off dstPtr (srcBs.take i.toNat ++ dstBs.drop i.toNat)
-          n.toNat i.toNat (srcBs[i.toNat]'(by omega)).toBitVec (Eq (srcBs.At srcPtr) ⋆ R) m'
-          hcurL hi_lt hn hm'
-        rw [hof] at hs hm_st; refine ⟨hs, ?_⟩
-        have htl : (srcBs.take i.toNat).length = i.toNat := List.length_take_of_le (by omega)
-        have hset : (srcBs.take i.toNat ++ dstBs.drop i.toNat).set i.toNat
-            (UInt8.ofNat (srcBs[i.toNat]'(by omega)).toBitVec.toNat) =
-            srcBs.take (i.toNat + 1) ++ dstBs.drop (i.toNat + 1) := by
-          have hb : UInt8.ofNat (srcBs[i.toNat]'(by omega)).toBitVec.toNat =
-              srcBs[i.toNat]'(by omega) := by simp
-          rw [hb, List.set_eq_take_append_cons_drop, ite_eq_left (by omega),
-            List.take_left' htl, List.drop_append,
-            List.drop_eq_nil_of_le (by omega), List.nil_append, htl,
-            show i.toNat + 1 - i.toNat = 1 by omega, List.drop_drop,
-            List.take_succ_eq_append_getElem (by omega), List.append_assoc]; rfl
-        rw [hset] at hm_st
-        have hi1 := bv64_add_sext1_toNat hi_lt
-        refine ih (n.toNat - (i.toNat + 1)) (by omega) _ _ _ ⟨by omega, by rw [hi1], ?_, ?_⟩
-        · rw [hi1, List.range_succ, List.flatMap_append, List.flatMap_singleton]
-          simp only [stepEv, hof, hlt, i8, List.append_assoc, List.cons_append, List.nil_append]
-        · rwa [hi1]
-      · intro hge; have hieq : i.toNat = n.toNat := by have := bv_ult_false_le hge; omega
-        rw [hge]; rw [List.drop_eq_nil_of_le (by omega), List.take_of_length_le (by omega),
-          List.append_nil] at hm'
-        simpa [memcpyLeak, stepEv, hieq, List.append_assoc] using hQ m' hm'
-  dsimp only [vals, Arg.val]
-  exact hJ n.toNat (BitVec.signExtend 64 (0 : BitVec 32), ()) m tr₀
-    ⟨Nat.zero_le _, rfl, by simp, by simpa using hm⟩
-
-/-- `bssl_memcpy_u8(dst, src, n)` satisfies `Func.IsCTRo`: trace depends ONLY on `(dst, src, n)`. -/
-public theorem bssl_memcpy_u8_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
-    (Ψ : CodeSpecEnvG LeakTrace) :
-    Func.IsCTRo ro Γ Ψ bssl_memcpy_u8_body
-      (Pub := BitVec 64 × BitVec 64 × BitVec 64)
-      (Sec := List UInt8 × List UInt8 × Mem 64)
-      (fun pub _ => (pub.1, pub.2.1, pub.2.2, ())) (fun _ sec => sec.2.2)
-      (fun pub sec => sec.1.length = pub.2.2.toNat ∧ sec.2.1.length = pub.2.2.toNat ∧
-        pub.2.2.toNat < 2 ^ 64 ∧
-        (Eq (sec.1.At pub.1) ⋆ (Eq (sec.2.1.At pub.2.1) ⋆ fun _ => True)) sec.2.2)
-      (fun pub => memcpyLeak pub.1 pub.2.1 pub.2.2.toNat) :=
-  fun ⟨d, s, n⟩ ⟨dB, sB, m⟩ tr₀ ⟨hd, hs, hn, hm⟩ =>
-    bssl_memcpy_u8_ct_frame ro Γ Ψ d s n dB sB (fun _ => True) m tr₀ hd hs hn hm _ (fun _ _ => rfl)
-
-/-- Frame-preserving `ObsSem.ct` spec for `bssl_store_u64_be(p, v)`. -/
-public theorem bssl_store_u64_be_ct_frame (ro : RoState) (Γ : WpEnvG LeakTrace)
-    (Ψ : CodeSpecEnvG LeakTrace) (p v : BitVec 64) (bs : List UInt8)
-    (R : Mem 64 → Prop) (m : Mem 64) (tr₀ : LeakTrace) (hlen : bs.length = 8)
-    (hm : (Eq (bs.At p) ⋆ R) m) (Q : PostG LeakTrace [])
-    (hQ : ∀ (bs' : List UInt8) m', bs'.length = 8 → (Eq (bs'.At p) ⋆ R) m' →
-      Q () m' (tr₀ ++ storeU64BeLeak p)) :
-    Func.wpGenRo ro ObsSem.ct Γ Ψ bssl_store_u64_be_body (p, v, ()) m tr₀ Q
-      (fun _ _ _ _ _ => False) := by
-  dsimp only [Func.wpGenRo, bssl_store_u64_be_body, wpGenRo, ObsSem.ct, Op.wp, op1, op2,
-    OpCode.wp, OpCode.isDoitSafe, vals, Arg.val, lift1, lift2, i8, i32, i64, Ty.hasFloat]
-  simp only [Bool.not_false, true_and]
-  let sb := fun k b8 bs' m' hl' hlt hm' => store_byte_off p bs' 8 k b8 R m' hl' hlt (by decide) hm'
-  have h0 := sb 0 (((v >>> 56) &&& 255#64).setWidth 8) bs m hlen (by omega) hm
-  have h1 := sb 1 (((v >>> 48) &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h0.2
-  have h2 := sb 2 (((v >>> 40) &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h1.2
-  have h3 := sb 3 (((v >>> 32) &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h2.2
-  have h4 := sb 4 (((v >>> 24) &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h3.2
-  have h5 := sb 5 (((v >>> 16) &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h4.2
-  have h6 := sb 6 (((v >>> 8) &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h5.2
-  have h7 := sb 7 ((v &&& 255#64).setWidth 8) _ _ (by simp [hlen]) (by omega) h6.2
-  have ha : BitVec.signExtend 64 (0 : BitVec 32) = 0#64 ∧
-      BitVec.signExtend 64 (1 : BitVec 32) = 1#64 ∧ BitVec.signExtend 64 (2 : BitVec 32) = 2#64 ∧
-      BitVec.signExtend 64 (3 : BitVec 32) = 3#64 ∧ BitVec.signExtend 64 (4 : BitVec 32) = 4#64 ∧
-      BitVec.signExtend 64 (5 : BitVec 32) = 5#64 ∧ BitVec.signExtend 64 (6 : BitVec 32) = 6#64 ∧
-      BitVec.signExtend 64 (7 : BitVec 32) = 7#64 := by decide
-  rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1,
-    ha.2.2.2.2.2.2.2]
-  refine ⟨h0.1, h1.1, h2.1, h3.1, h4.1, h5.1, h6.1, h7.1, ?_⟩
-  simpa [storeU64BeLeak, i8, List.append_assoc] using hQ _ _ (by simp [hlen]) h7.2
-
-/-- `bssl_store_u64_be(p, v)` satisfies `Func.IsCTRo`: trace depends ONLY on `p`. -/
-public theorem bssl_store_u64_be_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
-    (Ψ : CodeSpecEnvG LeakTrace) :
-    Func.IsCTRo ro Γ Ψ bssl_store_u64_be_body
-      (Pub := BitVec 64) (Sec := BitVec 64 × List UInt8 × Mem 64)
-      (fun p sec => (p, sec.1, ())) (fun _ sec => sec.2.2)
-      (fun p sec => sec.2.1.length = 8 ∧ (Eq (sec.2.1.At p) ⋆ fun _ => True) sec.2.2)
-      storeU64BeLeak :=
-  fun p ⟨v, bs, m⟩ tr₀ ⟨hl, hm⟩ =>
-    bssl_store_u64_be_ct_frame ro Γ Ψ p v bs (fun _ => True) m tr₀ hl hm _ (fun _ _ _ _ => rfl)
 
 /-- `bssl_bio_mem_bwrite(0, sec, pub)` has trace `[.branch true]` independent of payload `d`. -/
 public theorem bssl_bio_mem_bwrite_ct (ro : RoState) (Γ : WpEnvG LeakTrace)
@@ -2453,7 +2252,5 @@ public theorem bssl_fail_closed_ct_nonvacuous (ro : RoState) (Ψ : CodeSpecEnvG 
 #assert_std3 bssl_hs_hkdf_extract_smooth_ct_nonvacuous
 #assert_std3 bssl_obs_ct_nonvacuous
 #assert_std3 bssl_fail_closed_ct_nonvacuous
-
-end
 
 end LeanQbe.T.Examples.BoringSsl.Proofs.Ct

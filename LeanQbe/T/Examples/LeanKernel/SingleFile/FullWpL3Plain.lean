@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL2Plain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Decode
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Clean
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -78,6 +79,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Decode
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Env2
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Check
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Check2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Clean
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL2Plain
 open scoped LeanQbe.T.FC
 
@@ -1076,7 +1078,11 @@ theorem sfAdCodeSpec_of_cb {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 :
   fun (rt, pool, env, ci, check, ()) m Q _ =>
     check ≠ 0#32 ∧
     sfEnvAddConstEmptyDefnSpec (rt, pool, env, ci, ()) m
-      (fun (rc, ()) m1 => rc = 0#32 ∧ Q (true, 0#32, ()) m1) (fun _ _ _ _ => False)
+      (fun (rc, ()) m1 =>
+        rc = 0#32 ∧
+        sfEnvUpdateCleanSingleDefnSort01Spec (rt, pool, env, ci, ()) m1
+          (fun (_, ()) m2 => Q (true, 0#32, ()) m2) (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False)
 
 /-- Exact CPS spec for `lean__check_constant_val` on a fresh `Sort`-typed `ConstantVal` (`lps = 1`).
 -/
@@ -1160,7 +1166,10 @@ safety = 1`, `check = 1#32`) into an empty env. -/
         sfCheckValHasTypeSortSpec Ψ (rt, env, cval, val, 1#32, ops, ()) m1 (fun (ok, err, ()) m2 =>
           if ok = true then
             sfEnvAddConstEmptyDefnSpec (rt, pool, env, decl, ()) m2 (fun (rc, ()) m3 =>
-              rc = 0#32 ∧ Q (true, 0#32, ()) m3) (fun _ _ _ _ => False)
+              rc = 0#32 ∧
+              sfEnvUpdateCleanSingleDefnSort01Spec (rt, pool, env, decl, ()) m3
+                (fun (_, ()) m4 => Q (true, 0#32, ()) m4) (fun _ _ _ _ => False))
+              (fun _ _ _ _ => False)
           else Q (false, err, ()) m2) (fun _ _ _ _ => False)) (fun _ _ _ _ => False)
 
 /-- Exact CPS spec for `lk_env_add_decl` on a safe `LK_DECL_DEFN` (`tag = 1, safety = 1`,
@@ -1364,14 +1373,19 @@ private theorem sf_lean_expect_ok_rc_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpec
   unfold Func.wpRoInd lean__expect_ok_rc_body; sym => fsteps
 
 private theorem sf_lean_env_store_const_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
-    (hAdd : Γ.Has "lk_env_add_const" sfEnvAddConstEmptyDefnSpec) :
+    (hAdd : Γ.Has "lk_env_add_const" sfEnvAddConstEmptyDefnSpec)
+    (hUpd : Γ.Has "lk_env_update_clean_single" sfEnvUpdateCleanSingleDefnSort01Spec) :
     ∀ xs m Q X, sfEnvStoreConstEmptyDefnSpec xs m Q X →
       Func.wpRoInd ro Γ Ψ lean__env_store_const.body xs m Q X := by
   dsimp [lean__env_store_const]; rintro ⟨rt, pool, env, ci, check, ⟨⟩⟩ m Q X ⟨hchk, hadd⟩
   unfold Func.wpRoInd lean__env_store_const_body
   sym => fsteps_nogrp; ftactic =>
-    refine sf_wpRoInd_call hAdd hadd fun ⟨rc, ⟨⟩⟩ m1 ⟨hrc, hq⟩ => ?_
-    subst hrc; sym => fsteps
+    refine sf_wpRoInd_call hAdd hadd fun ⟨rc, ⟨⟩⟩ m1 ⟨hrc, hupd⟩ => ?_
+    subst hrc
+    sym => fsteps_nogrp; ftactic =>
+      rename_i J hJ _
+      refine sf_wpRoInd_call hUpd hupd fun ⟨_, ⟨⟩⟩ m2 hq => ?_
+      exact hJ () m2 hq
 
 private theorem sf_lean_check_constant_val_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
     (hNm : Γ.Has "lk_cval_name" (lkFieldGetSpec 0))
@@ -1844,7 +1858,7 @@ private theorem sf_lk_sf_check_decls_hooks_1_wp (ro : RoState) (Γ : Env) (Ψ : 
         SameRegionsGeom regs regs1 →
         envRaw ≠ 0#64 → 64 ≤ eCap → eCap = allocCap 64 → live envRaw = none →
         (MultiHeapInv rt regs1 (AllocMap.insert live envRaw eCap) ⋆
-         lkEnvFullMem envRaw 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+         lkEnvFullMem envRaw 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
          region (envRaw + 64#64) (eCap - 64) ⋆ R) m1 →
         sfCheckDeclsHooks1Spec ro Ψ S_stDest (rt, pool, envRaw, decls, 1#64, hooks, ()) m1
           (fun (rc, ()) m2 =>
@@ -2131,6 +2145,8 @@ theorem sfCanonΓ_has_run_arena_decoded_plain1_gen {L1Mod L2PlainMod L2Mod : Mod
       sf_lean_env_store_const_wp ro _ Ψ3b
         (hFromL1 (sfCanonΓL1_has_env_add_const_empty_defn ro hndRt) (by decide) (by decide) (by
           decide) (by decide))
+        (hFromL1 (sfCanonΓL1_has_env_update_clean_single_defnSort01 ro hndRt) (by decide)
+          (by decide) (by decide) (by decide))
         xs m Q _ hs) (fun _ _ _ _ _ h => h)
   -- Step 10..14: `lean__check_constant_val`, `lean__check_val_has_type`, `lean__add_defn`,
   -- `lean__add_decl`, `lk_env_add_decl`

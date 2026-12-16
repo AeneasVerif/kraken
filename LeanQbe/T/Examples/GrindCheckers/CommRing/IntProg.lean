@@ -35,7 +35,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.LeanLCNF
+open LeanQbe.T LeanQbe.T.LeanLCNF
 open Std.ExtHashMap
 
 @[expose] public section

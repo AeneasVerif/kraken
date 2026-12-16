@@ -74,6 +74,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Decode
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Env2
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Check
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Check2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Clean
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL1Dec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL2Api
 open LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL2Plain
@@ -693,12 +694,12 @@ private theorem sf_check_file_defP0_envDestroy
     (hdsp_ev : dsPtr ≠ envEs) (hdsp_env : dsPtr ≠ env)
     (hm13 :
       let L13 := ((live.insert env eCap).insert envEs envAlloc).insert dsPtr dsCap
-      let slotP0 : LkEnvSlot := ⟨o.nm, sfNameP0Hash, o.decl, 1#64⟩
+      let slotP0 : LkEnvSlot := ⟨o.nm, sfNameP0Hash, o.decl, 1#64 ||| 0x100000000#64⟩
       let envSlots1 := (List.replicate 16 LkEnvSlot.empty).set (sfNameP0Hash &&& 15#64).toNat slotP0
       (MultiHeapInv rt regs12 L13 ⋆
        lkRtMetaMem rt { rm with delStack := dsPtr, delLen := 0, delCap := 16, liveObjs := 8 } ⋆
        array64 dsPtr ds ⋆ region (dsPtr + 128#64) (dsCap - 128) ⋆
-       lkEnvFullMem env envEs 16#64 1#64 0#64 0#32 0#32 (0#64 + 2#64) 0#64 0#64 ⋆
+       lkEnvFullMem env envEs 16#64 1#64 0#64 256#32 0#32 (0#64 + 2#64) 0#64 0#64 ⋆
        lkEnvSlots envEs envSlots1 ⋆ region (envEs + 512#64) (envAlloc - 512) ⋆
        region (env + 64#64) (eCap - 64) ⋆ cell64 decls o.decl ⋆
        LeanObjHdr.bytesRep.atPtr o.decl (lkIncRcN (lkMkCtorHdr 1 1 0) 1) ⋆
@@ -739,13 +740,13 @@ private theorem sf_check_file_defP0_envDestroy
       (fun _ _ _ _ => False) := by
   dsimp only at hm13
   let L13 := ((live.insert env eCap).insert envEs envAlloc).insert dsPtr dsCap
-  let slotP0 : LkEnvSlot := ⟨o.nm, sfNameP0Hash, o.decl, 1#64⟩
+  let slotP0 : LkEnvSlot := ⟨o.nm, sfNameP0Hash, o.decl, 1#64 ||| 0x100000000#64⟩
   let envSlots1 := (List.replicate 16 LkEnvSlot.empty).set (sfNameP0Hash &&& 15#64).toNat slotP0
-  refine ⟨envEs, 16#64, 1#64, 0#64, 0#32, 0#32, 0#64 + 2#64, 0#64, 0#64, emp, ?_⟩
+  refine ⟨envEs, 16#64, 1#64, 0#64, 256#32, 0#32, 0#64 + 2#64, 0#64, 0#64, emp, ?_⟩
   rw [ite_eq_right henvEsNe]
   refine ⟨envSlots1, envAlloc, by simp [envSlots1], by simpa using henvEsGe, henvEsFit, ?_⟩
   refine sf_env_destroy_1slot rt _ (sfNameP0Hash &&& 15#64).toNat
-    (by rw [sf_bv64_and15_toNat]; omega) slotP0 rfl m13 _
+    (by rw [sf_bv64_and15_toNat]; omega) slotP0 (by dsimp only [slotP0]; decide) m13 _
     ⟨_, by framecalc using hm13⟩ ?_
   dsimp only [slotP0]
   refine show lkDecCoreSpec (rt, o.nm, ()) m13 _ (fun _ _ _ _ => False) from Or.inr (by
@@ -869,6 +870,85 @@ private theorem sf_check_file_erEnd {live : AllocMap}
         rw [sf_allocMap_insert_ne _ _ hds_st,
           sf_allocMap_insert_ne _ _ hds_env]; exact hds11)]
 
+private theorem sf_check_file_defP0_clean
+    {rt env envEs : BitVec 64} {o : SfDefP0Objs}
+    {regs9 : List RegionEntry} {L9 : AllocMap} {R : Mem 64 → Prop} {m10a : Mem 64} {Q : Post [i32]}
+    (hrt : rt ≠ 0#64) (henvNe : env ≠ 0#64) (henvEsNe : envEs ≠ 0#64)
+    (hwfO : o.Wf) (hbud9 : SfHeapBudget1 regs9 L9 30)
+    (hm10a :
+      let slot0 : LkEnvSlot := ⟨o.nm, sfNameP0Hash, o.decl, 1#64⟩
+      let slots0 := (List.replicate 16 LkEnvSlot.empty).set (sfNameP0Hash &&& 15#64).toNat slot0
+      (MultiHeapInv rt regs9 L9 ⋆
+       lkEnvFullMem env envEs 16#64 1#64 0#64 256#32 0#32 (0#64 + 2#64) 0#64 0#64 ⋆
+       lkEnvSlots envEs slots0 ⋆
+       LeanObjHdr.bytesRep.atPtr o.decl (lkIncRcN (lkMkCtorHdr 1 1 0) 1) ⋆
+       cell64 (o.decl + 8#64) o.dv ⋆
+       cell64 (o.dv + 8#64) o.cval ⋆ cell64 (o.dv + 16#64) o.s0 ⋆
+       cell64 (o.dv + 32#64) 1#64 ⋆ cell (t := i8) (o.dv + 40#64) 1#8 ⋆
+       cell64 (o.cval + 8#64) o.nm ⋆ cell64 (o.cval + 16#64) 1#64 ⋆
+       cell64 (o.cval + 24#64) o.s1 ⋆
+       LeanObjHdr.bytesRep.atPtr o.nm (lkIncRcN (lkMkCtorHdr 1 2 8) 1) ⋆
+       cell64 (o.nm + 8#64) 1#64 ⋆ cell64 (o.nm + 16#64) o.strP0 ⋆
+       cell64 (o.nm + 24#64) sfNameP0Hash ⋆
+       LeanObjHdr.bytesRep.atPtr o.strP0 lkStrHdr ⋆ cell64 (o.strP0 + 8#64) 3#64 ⋆
+       LeanObjHdr.bytesRep.atPtr o.s1 { lkMkCtorHdr 3 1 8 with rc := 3#32 } ⋆
+       cell64 (o.s1 + 8#64) o.lv1 ⋆
+       LeanObjHdr.bytesRep.atPtr o.lv1 (lkIncRcN (lkMkCtorHdr 1 1 8) 1) ⋆
+       cell64 (o.lv1 + 8#64) 1#64 ⋆
+       LeanObjHdr.bytesRep.atPtr o.s0 (lkIncRcN (lkMkCtorHdr 3 1 8) 1) ⋆
+       cell64 (o.s0 + 8#64) 1#64 ⋆ R) m10a)
+    (hK : ∀ regs9b m10, SameRegionsGeom regs9 regs9b →
+      (MultiHeapInv rt regs9b L9 ⋆
+       lkEnvFullMem env envEs 16#64 1#64 0#64 256#32 0#32 (0#64 + 2#64) 0#64 0#64 ⋆
+       lkEnvSlots envEs ((List.replicate 16 LkEnvSlot.empty).set (sfNameP0Hash &&& 15#64).toNat
+         ⟨o.nm, sfNameP0Hash, o.decl, 1#64 ||| 0x100000000#64⟩) ⋆
+       LeanObjHdr.bytesRep.atPtr o.decl (lkIncRcN (lkMkCtorHdr 1 1 0) 1) ⋆
+       cell64 (o.decl + 8#64) o.dv ⋆
+       cell64 (o.dv + 8#64) o.cval ⋆ cell64 (o.dv + 16#64) o.s0 ⋆
+       cell64 (o.dv + 32#64) 1#64 ⋆ cell (t := i8) (o.dv + 40#64) 1#8 ⋆
+       cell64 (o.cval + 8#64) o.nm ⋆ cell64 (o.cval + 16#64) 1#64 ⋆
+       cell64 (o.cval + 24#64) o.s1 ⋆
+       LeanObjHdr.bytesRep.atPtr o.nm (lkIncRcN (lkMkCtorHdr 1 2 8) 1) ⋆
+       cell64 (o.nm + 8#64) 1#64 ⋆ cell64 (o.nm + 16#64) o.strP0 ⋆
+       cell64 (o.nm + 24#64) sfNameP0Hash ⋆
+       LeanObjHdr.bytesRep.atPtr o.strP0 lkStrHdr ⋆ cell64 (o.strP0 + 8#64) 3#64 ⋆
+       LeanObjHdr.bytesRep.atPtr o.s1 { lkMkCtorHdr 3 1 8 with rc := 3#32 } ⋆
+       cell64 (o.s1 + 8#64) o.lv1 ⋆
+       LeanObjHdr.bytesRep.atPtr o.lv1 (lkIncRcN (lkMkCtorHdr 1 1 8) 1) ⋆
+       cell64 (o.lv1 + 8#64) 1#64 ⋆
+       LeanObjHdr.bytesRep.atPtr o.s0 (lkIncRcN (lkMkCtorHdr 3 1 8) 1) ⋆
+       cell64 (o.s0 + 8#64) 1#64 ⋆ R) m10 → Q (1#32, ()) m10) :
+    sfEnvUpdateCleanSingleDefnSort01Spec (rt, 0#64, env, o.decl, ()) m10a Q
+      (fun _ _ _ _ => False) := by
+  obtain ⟨hdNe, hnsD, _, _, hdvNe, hnsDv, _, _, hcvNe, hnsCv, _, _, hnmNe, hnsNm, _, _,
+    hstrNe, hnsStr, _, _, hlv1Ne, hnsLv1, _, _, hs1Ne, hnsS1, _, _, hs0Ne, hnsS0, _, _⟩ := hwfO
+  have hlv1Ne1 : o.lv1 ≠ 1#64 := fun h => by rw [h] at hnsLv1; exact absurd hnsLv1 (by decide)
+  have hlt : (sfNameP0Hash &&& 15#64).toNat < 16 := by rw [sf_bv64_and15_toNat]; omega
+  have hslotP0Get :
+      ((List.replicate 16 LkEnvSlot.empty).set (sfNameP0Hash &&& 15#64).toNat
+        ⟨o.nm, sfNameP0Hash, o.decl, 1#64⟩).getD (sfNameP0Hash &&& 15#64).toNat LkEnvSlot.empty =
+      ⟨o.nm, sfNameP0Hash, o.decl, 1#64⟩ := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; exact hlt),
+      Option.getD_some, List.getElem_set_self (by simp; exact hlt)]
+  refine ⟨hrt, henvNe, hdNe, hnsD, regs9, L9, envEs,
+    (List.replicate 16 LkEnvSlot.empty).set (sfNameP0Hash &&& 15#64).toNat
+      ⟨o.nm, sfNameP0Hash, o.decl, 1#64⟩,
+    1#64, 0#64, 0#64 + 2#64, 0#64, 256#32, 0#32,
+    lkIncRcN (lkMkCtorHdr 1 1 0) 1, lkIncRcN (lkMkCtorHdr 1 2 8) 1, lkStrHdr,
+    { lkMkCtorHdr 3 1 8 with rc := 3#32 }, lkIncRcN (lkMkCtorHdr 3 1 8) 1,
+    lkIncRcN (lkMkCtorHdr 1 1 8) 1,
+    o.dv, o.cval, o.nm, o.strP0, 3#64, sfNameP0Hash, 1#64, o.s1, o.s0, o.lv1, R,
+    henvEsNe, by decide, by simp, by decide, hslotP0Get,
+    by decide, hdvNe, hnsDv, hcvNe, hnsCv, hnmNe, hnsNm, by decide,
+    by decide, hstrNe, hnsStr, by decide, hs1Ne, hnsS1, by decide,
+    fun _ => ⟨hlv1Ne, hnsLv1, by decide⟩, hs0Ne, hnsS0, by decide,
+    sfHeapBudget1_mono (k1 := 3) (by decide) hbud9,
+    by dsimp only [sfScLv01Mem] at hm10a ⊢; rw [ite_eq_right hlv1Ne1]; framecalc using hm10a,
+    fun regs9b m10 hg9b hm10 => ?_⟩
+  rw [List.set_set] at hm10
+  dsimp only [sfScLv01Mem] at hm10; rw [ite_eq_right hlv1Ne1] at hm10
+  exact hK regs9b m10 hg9b (by framecalc using hm10)
+
 theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
@@ -951,7 +1031,7 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
        LeanObjHdr.bytesRep.atPtr sKf lkStrHdr ⋆
        cell64 (sKf + 8#64) 14#64 ⋆ cell64 (sKf + 16#64) 14#64 ⋆ cell64 (sKf + 24#64) 13#64 ⋆
        region (sKf + 46#64) (sKfCap - 46) ⋆
-       lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+       lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
        region (env + 64#64) (eCap - 64) ⋆
        sfTcStateMem st rt 0#64 env ngP0 ngN0 0#64 0#64 0#64 0#64 0#64 0#64
          0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
@@ -975,7 +1055,7 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
     LeanObjHdr.bytesRep.atPtr sKf lkStrHdr ⋆
     cell64 (sKf + 8#64) 14#64 ⋆ cell64 (sKf + 16#64) 14#64 ⋆ cell64 (sKf + 24#64) 13#64 ⋆
     bytes (sKf + 32#64) (sfKernelFreshBytes ++ [0]) ⋆ region (sKf + 46#64) (sKfCap - 46) ⋆
-    lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+    lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
     region (env + 64#64) (eCap - 64) ⋆
     sfTcStateMem st rt 0#64 env ngP0 ngN0 0#64 0#64 0#64 0#64 0#64 0#64
       0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64 0#64
@@ -1024,7 +1104,7 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
       LeanObjHdr.bytesRep.atPtr sKf lkStrHdr ⋆
       cell64 (sKf + 8#64) 14#64 ⋆ cell64 (sKf + 16#64) 14#64 ⋆ cell64 (sKf + 24#64) 13#64 ⋆
       bytes (sKf + 32#64) (sfKernelFreshBytes ++ [0]) ⋆ region (sKf + 46#64) (sKfCap - 46) ⋆
-      lkEnvFullMem env 0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 ⋆
+      lkEnvFullMem env 0#64 0#64 0#64 0#64 256#32 0#32 0#64 0#64 0#64 ⋆
       region (env + 64#64) (eCap - 64) ⋆
       cell64 st rt ⋆ cell64 (st + 8#64) 0#64 ⋆ cell64 (st + 16#64) env ⋆
       lkExprMapHdrMem (st + 40#64) 0#64 0#64 0#64 ⋆ lkExprMapHdrMem (st + 64#64) 0#64 0#64 0#64 ⋆
@@ -1113,7 +1193,7 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
   -- Phase C2b (`lk_env_add_const` on `o.decl` into empty `env`: allocates `envEs` 512 B, incs
   -- `o.nm` & `o.decl`)
   let L8 := ((L7.insert lv1' lv1'Cap).insert s1' s1'Cap).insert dsEs dsAlloc
-  refine ⟨hrt, henvNe, hdNe, hnsD, rfl, regs8, L8, 0#32, 0#32, 0#64, 0#64, 0#64, _,
+  refine ⟨hrt, henvNe, hdNe, hnsD, rfl, regs8, L8, 256#32, 0#32, 0#64, 0#64, 0#64, _,
     lkMkCtorHdr 1 1 0, o.dv, lkMkCtorHdr 0 4 1, o.cval, o.nm, lkMkCtorHdr 1 2 8, sfNameP0Hash,
     _, _, _, _,
     sf_noOom m8 hbud8 (by decide) (by decide) ⟨_, by framecalc using hm8⟩,
@@ -1132,8 +1212,13 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
     fun m9a hm9a => ?_⟩
   rw [ite_eq_right (by simp [hdNe, hnsD])]
   refine ⟨lkMkCtorHdr 1 1 0, _, by framecalc using hm9a, fun m9b hm9b => ?_⟩
-  refine ⟨_, by framecalc using hm9b, fun m10 hm10 => ?_⟩
-  refine ⟨rfl, ?_⟩
+  refine ⟨_, by framecalc using hm9b, fun m10a hm10a => ?_⟩
+  -- Phase C2c (`lk_env_update_clean_single` on `def P0 : Sort 1 := Sort 0`)
+  refine ⟨rfl, sf_check_file_defP0_clean hrt henvNe henvEsNe hwfO hbud9
+    (by dsimp only; framecalc using hm10a)
+    fun regs9b m10 hg9b hm10 => ?_⟩
+  have hbud9b : SfHeapBudget1 regs9b (L8.insert envEs envAlloc) 30 :=
+    sfHeapBudget1_same hbud9 hg9b
   -- Exit `lk_sf_check_decl_hooks`: free `ops` and `ctx`!
   -- First derive pairwise distinctness of all allocations in `L8.insert envEs envAlloc`
   have hND : ∀ {A : AllocMap} {p q : BitVec 64} {c : Nat},
@@ -1197,12 +1282,12 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
         sf_allocMap_erase_insert_ne hs1_ct, sf_allocMap_erase_insert_ne hl1_ct,
         sf_allocMap_erase_insert_ne hck_ct, sf_allocMap_erase_insert_ne hs2_ct,
         sf_allocMap_erase_insert_ne hl2_ct, sf_allocMap_erase_insert_eq hnoneCtx]
-  refine ⟨regs9, L9, st, 0#64, 0#64, 0#64, 0#32, 0#32, pChk, pEs, pProp, pDeq, pInd, ctx, 0#32,
+  refine ⟨regs9b, L9, st, 0#64, 0#64, 0#64, 0#32, 0#32, pChk, pEs, pProp, pDeq, pInd, ctx, 0#32,
     0#32, _,
     hL9_ops, hL9_ctx, by framecalc using hm10, fun regs10 m11 hg10 hm11 => ?_⟩
   rw [hErOpsCtx] at hm11
   have hbud10 : SfHeapBudget1 regs10 L10 30 :=
-    hErOpsCtx ▸ sfHeapBudget1_erase (sfHeapBudget1_erase hbud9 hg10) (sf_geom_refl _)
+    hErOpsCtx ▸ sfHeapBudget1_erase (sfHeapBudget1_erase hbud9b hg10) (sf_geom_refl _)
   -- 6. Phase C3 (`lk_tc_state_destroy` via `sf_destroy_tc_state_defP0`):
   -- frees `ngPfx, sKf, s2, lv2, chkEs, s1', lv1', dsEs` and grows `del_stack: 0 → 16`!
   have hL10_ng : L10 ngPfx = some ngCap := by
@@ -1278,7 +1363,7 @@ theorem sf_check_file_defP0 {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 
       hK dsPtr dsCap ds regs14 m15
         (sf_geom_trans hg1 (sf_geom_trans hg2 (sf_geom_trans hg3 (sf_geom_trans hg4
           (sf_geom_trans hg5 (sf_geom_trans hg6 (sf_geom_trans hg7 (sf_geom_trans hg8
-            (sf_geom_trans hg9 (sf_geom_trans hg10 (sf_geom_trans hg11
+            (sf_geom_trans (sf_geom_trans hg9 hg9b) (sf_geom_trans hg10 (sf_geom_trans hg11
               (sf_geom_trans hg12 hg1314))))))))))))
         hdsPtrNe hdsPtrAl hdsCapGe hdsCapEq hdsCapFit hdsp11 hdsLen hm15
 

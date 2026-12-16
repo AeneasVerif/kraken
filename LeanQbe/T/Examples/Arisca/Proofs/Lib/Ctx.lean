@@ -31,7 +31,6 @@ open Std Std.ExtHashMap
 open LeanQbe.T
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca.Spec
-open LeanQbe.Bedrock2.Test
 
 /-! ## 1. `ArCtx` `SlabChain` Region Equivalence -/
 

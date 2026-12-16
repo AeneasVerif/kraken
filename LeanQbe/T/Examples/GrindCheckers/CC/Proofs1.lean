@@ -24,7 +24,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 export Common (idx32_nat idx32_bv idx32_add_bv setWidth64_toNat_32 bv64_add1_toNat)

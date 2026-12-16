@@ -24,7 +24,7 @@ Strictly X64-isolated (`checkEnvNoArm`), `<= std3`, `#assert_std3` + `checkAllow
 
 1. Discharges `Sf5StageCanonDeps` and `SfL2BudgetApi` for the REAL 5-stage compiled x86-64
    SingleFile kernel (`lkSfRtLiveMod` + `lkSfAccHookMod` + `lkSfTcX64SccCert` (`136` fns incl.
-   56-fn cyclic SCC) + `lkSfIndLayerMod` + `lkSfAdLayerMod`, `861` functions total).
+   56-fn cyclic SCC) + `lkSfIndLayerMod` + `lkSfAdLayerMod`, `899` functions total).
 2. Plugs directly into `lkSfX64_spec_of_entries_plain` AND `lkSfX64_spec_of_entries_modeV` on the
    **EXACT SAME** compiled x86-64 `RoCodeImage` (`lkSfX64Built img`) under REAL
    `Amd64.Native.byteSemRoRel` + REAL `JitWpX64.jitWpX64Backend`:
@@ -225,7 +225,7 @@ private theorem lkSfX64_returns_defP0_rc0_aux (img : RoCodeImage) (hbuilt : lkSf
 /-- **Headline Unconditional x86-64 Plain SingleFile Soundness Theorem (`<= std3`, `0` WP hyps,
 `0` `CodeSpecOk` hyps, `0` mock `NativeSem`, `0` `UpstreamEnv`):**
 proves end-to-end bounded (`Sort 0..8`) & unbounded (`WFStd3StdHooks`) soundness on the REAL
-compiled 861-function x86-64 `RoCodeImage` under REAL `Amd64.Native.byteSemRoRel`, TOGETHER WITH:
+compiled 899-function x86-64 `RoCodeImage` under REAL `Amd64.Native.byteSemRoRel`, TOGETHER WITH:
 - non-vacuity (`¬ img.Spec ... False`),
 - **exact positive acceptance (`obs.rc = 0#64`)** on `#[sfStreamDefP0]` (`def P0 : Sort 1 := Sort
 0`),

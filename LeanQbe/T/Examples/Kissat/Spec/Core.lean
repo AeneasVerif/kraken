@@ -20,11 +20,17 @@ Pure shared Wave 0–5 definitions (`0` theorems, `0` `Proof.*` imports):
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
+set_option genCtorIdx false
 
 public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec
 
+set_option genInjectivity true in
 c0_header_record_bytes! [FullHdr] "kissat_internal.h"
 
 end LeanQbe.T.Examples.Kissat.Spec
@@ -166,7 +172,6 @@ public inductive ArrayFieldTag where
   | red_refs
   | extend_stk
   | scratch_buf
-  deriving DecidableEq, Repr
 
 namespace ArrayFieldTag
 
@@ -185,63 +190,53 @@ namespace ArrayFieldTag
 @[expose] public def all : List ArrayFieldTag :=
   coreArrays ++ scratchArrays
 
+/-- Compact constructor ordinal (`0..40`) for `ArrayFieldTag`. -/
+@[expose] public def tagIdx (a : ArrayFieldTag) : Nat :=
+  ArrayFieldTag.casesOn a
+    0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+    21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40
+
+public instance instDecidableEq : DecidableEq ArrayFieldTag := fun a b =>
+  if h : a.tagIdx = b.tagIdx then
+    isTrue (by
+      have hr : ∀ x : ArrayFieldTag, all.getD x.tagIdx .values = x := fun x => by cases x <;> rfl
+      rw [← hr a, ← hr b, h])
+  else isFalse fun he => h (congrArg tagIdx he)
+
+public def reprPrec (a : ArrayFieldTag) (_ : Nat) : Std.Format :=
+  .text ("LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag." ++
+    ArrayFieldTag.casesOn a
+      "values" "lit_mark" "mark" "flags" "level" "reason" "trail" "trail_pos" "tmp_lits"
+      "min_clr" "frame_trail" "frame_dec" "watch_vec" "repr" "min_stk" "arena" "watch_stk"
+      "walk_vals" "phases" "phases_target" "phases_best" "walk_best" "heap" "pos" "shrink_stk"
+      "q_prev" "q_next" "q_stamp" "wsort" "work_stk1" "work_stk2" "tarjan_mark" "tarjan_reach"
+      "score" "sim_sig" "glue_used" "last_learned" "delayed" "red_refs" "extend_stk"
+      "scratch_buf")
+
+public instance instRepr : Repr ArrayFieldTag := ⟨reprPrec⟩
 
 /-- C0 element type of each Kissat array (`i8`, `i32`, or `i64`). -/
-@[expose] public def elemTy : ArrayFieldTag → Ty
-  | .values | .lit_mark | .mark
-  | .walk_vals | .phases | .phases_target | .phases_best | .walk_best => i8
-  | .score | .sim_sig => i64
-  | _ => i32
+@[expose] public def elemTy (a : ArrayFieldTag) : Ty :=
+  ArrayFieldTag.casesOn a
+    i8 i8 i8 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32
+    i8 i8 i8 i8 i8 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i64
+    i32 i32 i32 i32 i32 i32
 
 /-- Base pointer stored in `FullHdr` for each Kissat array. -/
-@[expose] public def ptr (h : FullHdr) : ArrayFieldTag → BitVec 64
-  | .values => h.values
-  | .lit_mark => h.lit_mark
-  | .mark => h.mark
-  | .flags => h.flags
-  | .level => h.level
-  | .reason => h.reason
-  | .trail => h.trail
-  | .trail_pos => h.trail_pos
-  | .tmp_lits => h.tmp_lits
-  | .min_clr => h.min_clr
-  | .frame_trail => h.frame_trail
-  | .frame_dec => h.frame_dec
-  | .watch_vec => h.watch_vec
-  | .repr => h.repr
-  | .min_stk => h.min_stk
-  | .arena => h.arena
-  | .watch_stk => h.watch_stk
-  | .walk_vals => h.walk_vals
-  | .phases => h.phases
-  | .phases_target => h.phases_target
-  | .phases_best => h.phases_best
-  | .walk_best => h.walk_best
-  | .heap => h.heap
-  | .pos => h.pos
-  | .shrink_stk => h.shrink_stk
-  | .q_prev => h.q_prev
-  | .q_next => h.q_next
-  | .q_stamp => h.q_stamp
-  | .wsort => h.wsort
-  | .work_stk1 => h.work_stk1
-  | .work_stk2 => h.work_stk2
-  | .tarjan_mark => h.tarjan_mark
-  | .tarjan_reach => h.tarjan_reach
-  | .score => h.score
-  | .sim_sig => h.sim_sig
-  | .glue_used => h.glue_used
-  | .last_learned => h.last_learned
-  | .delayed => h.delayed
-  | .red_refs => h.red_refs
-  | .extend_stk => h.extend_stk
-  | .scratch_buf => h.scratch_buf
+@[expose] public def ptr (h : FullHdr) (a : ArrayFieldTag) : BitVec 64 :=
+  ArrayFieldTag.casesOn a
+    h.values h.lit_mark h.mark h.flags h.level h.reason h.trail h.trail_pos h.tmp_lits
+    h.min_clr h.frame_trail h.frame_dec h.watch_vec h.repr h.min_stk h.arena h.watch_stk
+    h.walk_vals h.phases h.phases_target h.phases_best h.walk_best h.heap h.pos h.shrink_stk
+    h.q_prev h.q_next h.q_stamp h.wsort h.work_stk1 h.work_stk2 h.tarjan_mark h.tarjan_reach
+    h.score h.sim_sig h.glue_used h.last_learned h.delayed h.red_refs h.extend_stk h.scratch_buf
 
 
 end ArrayFieldTag
 
 /-! ## 2. Typed Array Value Bundle (`ArrVals`) -/
 
+set_option genInjectivity true in
 /-- Typed map assigning each of the `41` `ArrayFieldTag`s to its exact element list
 (`List (BitVec 8)` / `List (BitVec 32)` / `List (BitVec 64)`). -/
 public structure ArrVals where
@@ -335,48 +330,13 @@ namespace ArrVals
 
 /-- Look up the typed list for tag `a`. -/
 @[expose] public def get (vs : ArrVals) (a : ArrayFieldTag) : List (Val a.elemTy) :=
-  match a with
-  | .values => vs.values
-  | .lit_mark => vs.lit_mark
-  | .mark => vs.mark
-  | .flags => vs.flags
-  | .level => vs.level
-  | .reason => vs.reason
-  | .trail => vs.trail
-  | .trail_pos => vs.trail_pos
-  | .tmp_lits => vs.tmp_lits
-  | .min_clr => vs.min_clr
-  | .frame_trail => vs.frame_trail
-  | .frame_dec => vs.frame_dec
-  | .watch_vec => vs.watch_vec
-  | .repr => vs.repr
-  | .min_stk => vs.min_stk
-  | .arena => vs.arena
-  | .watch_stk => vs.watch_stk
-  | .walk_vals => vs.walk_vals
-  | .phases => vs.phases
-  | .phases_target => vs.phases_target
-  | .phases_best => vs.phases_best
-  | .walk_best => vs.walk_best
-  | .heap => vs.heap
-  | .pos => vs.pos
-  | .shrink_stk => vs.shrink_stk
-  | .q_prev => vs.q_prev
-  | .q_next => vs.q_next
-  | .q_stamp => vs.q_stamp
-  | .wsort => vs.wsort
-  | .work_stk1 => vs.work_stk1
-  | .work_stk2 => vs.work_stk2
-  | .tarjan_mark => vs.tarjan_mark
-  | .tarjan_reach => vs.tarjan_reach
-  | .score => vs.score
-  | .sim_sig => vs.sim_sig
-  | .glue_used => vs.glue_used
-  | .last_learned => vs.last_learned
-  | .delayed => vs.delayed
-  | .red_refs => vs.red_refs
-  | .extend_stk => vs.extend_stk
-  | .scratch_buf => vs.scratch_buf
+  ArrayFieldTag.casesOn (motive := fun a => List (Val a.elemTy)) a
+    vs.values vs.lit_mark vs.mark vs.flags vs.level vs.reason vs.trail vs.trail_pos vs.tmp_lits
+    vs.min_clr vs.frame_trail vs.frame_dec vs.watch_vec vs.repr vs.min_stk vs.arena vs.watch_stk
+    vs.walk_vals vs.phases vs.phases_target vs.phases_best vs.walk_best vs.heap vs.pos
+    vs.shrink_stk vs.q_prev vs.q_next vs.q_stamp vs.wsort vs.work_stk1 vs.work_stk2
+    vs.tarjan_mark vs.tarjan_reach vs.score vs.sim_sig vs.glue_used vs.last_learned vs.delayed
+    vs.red_refs vs.extend_stk vs.scratch_buf
 
 public instance : CoeFun ArrVals (fun _ => (a : ArrayFieldTag) → List (Val a.elemTy)) where
   coe := ArrVals.get
@@ -384,48 +344,49 @@ public instance : CoeFun ArrVals (fun _ => (a : ArrayFieldTag) → List (Val a.e
 /-- Update field `a` in `vs` with `xs : List (Val a.elemTy)`. -/
 @[expose] public def set (vs : ArrVals) (a : ArrayFieldTag) (xs : List (Val a.elemTy)) :
     ArrVals :=
-  match a with
-  | .values => { vs with values := xs }
-  | .lit_mark => { vs with lit_mark := xs }
-  | .mark => { vs with mark := xs }
-  | .flags => { vs with flags := xs }
-  | .level => { vs with level := xs }
-  | .reason => { vs with reason := xs }
-  | .trail => { vs with trail := xs }
-  | .trail_pos => { vs with trail_pos := xs }
-  | .tmp_lits => { vs with tmp_lits := xs }
-  | .min_clr => { vs with min_clr := xs }
-  | .frame_trail => { vs with frame_trail := xs }
-  | .frame_dec => { vs with frame_dec := xs }
-  | .watch_vec => { vs with watch_vec := xs }
-  | .repr => { vs with repr := xs }
-  | .min_stk => { vs with min_stk := xs }
-  | .arena => { vs with arena := xs }
-  | .watch_stk => { vs with watch_stk := xs }
-  | .walk_vals => { vs with walk_vals := xs }
-  | .phases => { vs with phases := xs }
-  | .phases_target => { vs with phases_target := xs }
-  | .phases_best => { vs with phases_best := xs }
-  | .walk_best => { vs with walk_best := xs }
-  | .heap => { vs with heap := xs }
-  | .pos => { vs with pos := xs }
-  | .shrink_stk => { vs with shrink_stk := xs }
-  | .q_prev => { vs with q_prev := xs }
-  | .q_next => { vs with q_next := xs }
-  | .q_stamp => { vs with q_stamp := xs }
-  | .wsort => { vs with wsort := xs }
-  | .work_stk1 => { vs with work_stk1 := xs }
-  | .work_stk2 => { vs with work_stk2 := xs }
-  | .tarjan_mark => { vs with tarjan_mark := xs }
-  | .tarjan_reach => { vs with tarjan_reach := xs }
-  | .score => { vs with score := xs }
-  | .sim_sig => { vs with sim_sig := xs }
-  | .glue_used => { vs with glue_used := xs }
-  | .last_learned => { vs with last_learned := xs }
-  | .delayed => { vs with delayed := xs }
-  | .red_refs => { vs with red_refs := xs }
-  | .extend_stk => { vs with extend_stk := xs }
-  | .scratch_buf => { vs with scratch_buf := xs }
+  ArrayFieldTag.casesOn (motive := fun a => List (Val a.elemTy) → ArrVals) a
+    (fun xs => { vs with values := xs })
+    (fun xs => { vs with lit_mark := xs })
+    (fun xs => { vs with mark := xs })
+    (fun xs => { vs with flags := xs })
+    (fun xs => { vs with level := xs })
+    (fun xs => { vs with reason := xs })
+    (fun xs => { vs with trail := xs })
+    (fun xs => { vs with trail_pos := xs })
+    (fun xs => { vs with tmp_lits := xs })
+    (fun xs => { vs with min_clr := xs })
+    (fun xs => { vs with frame_trail := xs })
+    (fun xs => { vs with frame_dec := xs })
+    (fun xs => { vs with watch_vec := xs })
+    (fun xs => { vs with repr := xs })
+    (fun xs => { vs with min_stk := xs })
+    (fun xs => { vs with arena := xs })
+    (fun xs => { vs with watch_stk := xs })
+    (fun xs => { vs with walk_vals := xs })
+    (fun xs => { vs with phases := xs })
+    (fun xs => { vs with phases_target := xs })
+    (fun xs => { vs with phases_best := xs })
+    (fun xs => { vs with walk_best := xs })
+    (fun xs => { vs with heap := xs })
+    (fun xs => { vs with pos := xs })
+    (fun xs => { vs with shrink_stk := xs })
+    (fun xs => { vs with q_prev := xs })
+    (fun xs => { vs with q_next := xs })
+    (fun xs => { vs with q_stamp := xs })
+    (fun xs => { vs with wsort := xs })
+    (fun xs => { vs with work_stk1 := xs })
+    (fun xs => { vs with work_stk2 := xs })
+    (fun xs => { vs with tarjan_mark := xs })
+    (fun xs => { vs with tarjan_reach := xs })
+    (fun xs => { vs with score := xs })
+    (fun xs => { vs with sim_sig := xs })
+    (fun xs => { vs with glue_used := xs })
+    (fun xs => { vs with last_learned := xs })
+    (fun xs => { vs with delayed := xs })
+    (fun xs => { vs with red_refs := xs })
+    (fun xs => { vs with extend_stk := xs })
+    (fun xs => { vs with scratch_buf := xs })
+    xs
 
 /-- Build an `ArrVals` from a dependent function `(a : ArrayFieldTag) → List (Val a.elemTy)`. -/
 @[expose] public def ofFn (f : (a : ArrayFieldTag) → List (Val a.elemTy)) : ArrVals where
@@ -478,48 +439,48 @@ end ArrVals
 
 /-- Spatial predicate for a single Kissat array `a`, using `array (t := i8/i32)` or `array64`. -/
 @[expose] public def arrAtom (h : FullHdr) (a : ArrayFieldTag) (vs : ArrVals) : Mem 64 → Prop :=
-  match a with
-  | .values => array (t := i8) h.values vs.values
-  | .lit_mark => array (t := i8) h.lit_mark vs.lit_mark
-  | .mark => array (t := i8) h.mark vs.mark
-  | .flags => array (t := i32) h.flags vs.flags
-  | .level => array (t := i32) h.level vs.level
-  | .reason => array (t := i32) h.reason vs.reason
-  | .trail => array (t := i32) h.trail vs.trail
-  | .trail_pos => array (t := i32) h.trail_pos vs.trail_pos
-  | .tmp_lits => array (t := i32) h.tmp_lits vs.tmp_lits
-  | .min_clr => array (t := i32) h.min_clr vs.min_clr
-  | .frame_trail => array (t := i32) h.frame_trail vs.frame_trail
-  | .frame_dec => array (t := i32) h.frame_dec vs.frame_dec
-  | .watch_vec => array (t := i32) h.watch_vec vs.watch_vec
-  | .repr => array (t := i32) h.repr vs.repr
-  | .min_stk => array (t := i32) h.min_stk vs.min_stk
-  | .arena => array (t := i32) h.arena vs.arena
-  | .watch_stk => array (t := i32) h.watch_stk vs.watch_stk
-  | .walk_vals => array (t := i8) h.walk_vals vs.walk_vals
-  | .phases => array (t := i8) h.phases vs.phases
-  | .phases_target => array (t := i8) h.phases_target vs.phases_target
-  | .phases_best => array (t := i8) h.phases_best vs.phases_best
-  | .walk_best => array (t := i8) h.walk_best vs.walk_best
-  | .heap => array (t := i32) h.heap vs.heap
-  | .pos => array (t := i32) h.pos vs.pos
-  | .shrink_stk => array (t := i32) h.shrink_stk vs.shrink_stk
-  | .q_prev => array (t := i32) h.q_prev vs.q_prev
-  | .q_next => array (t := i32) h.q_next vs.q_next
-  | .q_stamp => array (t := i32) h.q_stamp vs.q_stamp
-  | .wsort => array (t := i32) h.wsort vs.wsort
-  | .work_stk1 => array (t := i32) h.work_stk1 vs.work_stk1
-  | .work_stk2 => array (t := i32) h.work_stk2 vs.work_stk2
-  | .tarjan_mark => array (t := i32) h.tarjan_mark vs.tarjan_mark
-  | .tarjan_reach => array (t := i32) h.tarjan_reach vs.tarjan_reach
-  | .score => array64 h.score vs.score
-  | .sim_sig => array64 h.sim_sig vs.sim_sig
-  | .glue_used => array (t := i32) h.glue_used vs.glue_used
-  | .last_learned => array (t := i32) h.last_learned vs.last_learned
-  | .delayed => array (t := i32) h.delayed vs.delayed
-  | .red_refs => array (t := i32) h.red_refs vs.red_refs
-  | .extend_stk => array (t := i32) h.extend_stk vs.extend_stk
-  | .scratch_buf => array (t := i32) h.scratch_buf vs.scratch_buf
+  ArrayFieldTag.casesOn a
+    (array (t := i8) h.values vs.values)
+    (array (t := i8) h.lit_mark vs.lit_mark)
+    (array (t := i8) h.mark vs.mark)
+    (array (t := i32) h.flags vs.flags)
+    (array (t := i32) h.level vs.level)
+    (array (t := i32) h.reason vs.reason)
+    (array (t := i32) h.trail vs.trail)
+    (array (t := i32) h.trail_pos vs.trail_pos)
+    (array (t := i32) h.tmp_lits vs.tmp_lits)
+    (array (t := i32) h.min_clr vs.min_clr)
+    (array (t := i32) h.frame_trail vs.frame_trail)
+    (array (t := i32) h.frame_dec vs.frame_dec)
+    (array (t := i32) h.watch_vec vs.watch_vec)
+    (array (t := i32) h.repr vs.repr)
+    (array (t := i32) h.min_stk vs.min_stk)
+    (array (t := i32) h.arena vs.arena)
+    (array (t := i32) h.watch_stk vs.watch_stk)
+    (array (t := i8) h.walk_vals vs.walk_vals)
+    (array (t := i8) h.phases vs.phases)
+    (array (t := i8) h.phases_target vs.phases_target)
+    (array (t := i8) h.phases_best vs.phases_best)
+    (array (t := i8) h.walk_best vs.walk_best)
+    (array (t := i32) h.heap vs.heap)
+    (array (t := i32) h.pos vs.pos)
+    (array (t := i32) h.shrink_stk vs.shrink_stk)
+    (array (t := i32) h.q_prev vs.q_prev)
+    (array (t := i32) h.q_next vs.q_next)
+    (array (t := i32) h.q_stamp vs.q_stamp)
+    (array (t := i32) h.wsort vs.wsort)
+    (array (t := i32) h.work_stk1 vs.work_stk1)
+    (array (t := i32) h.work_stk2 vs.work_stk2)
+    (array (t := i32) h.tarjan_mark vs.tarjan_mark)
+    (array (t := i32) h.tarjan_reach vs.tarjan_reach)
+    (array64 h.score vs.score)
+    (array64 h.sim_sig vs.sim_sig)
+    (array (t := i32) h.glue_used vs.glue_used)
+    (array (t := i32) h.last_learned vs.last_learned)
+    (array (t := i32) h.delayed vs.delayed)
+    (array (t := i32) h.red_refs vs.red_refs)
+    (array (t := i32) h.extend_stk vs.extend_stk)
+    (array (t := i32) h.scratch_buf vs.scratch_buf)
 
 
 /-- Right-fold separating conjunction of a list of heap predicates (namespaced under `ArrSet`). -/

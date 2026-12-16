@@ -1478,14 +1478,14 @@ theorem sf_exprPset_clear_1slot (rt es : BitVec 64) (Fc : Mem 64 → Prop)
 /-- Destroy a 1-occupied-slot `LkEnvSlot` list (`(List.replicate 16 LkEnvSlot.empty).set j slot`)
 where `slot.name` and `slot.cinfo` are non-freeing (`lkDecCoreSpec`). -/
 theorem sf_env_destroy_1slot (rt : BitVec 64) (Keep : Mem 64 → Prop)
-    (j : Nat) (hj : j < 16) (slot : LkEnvSlot) (hs1 : slot.state = 1#64)
+    (j : Nat) (hj : j < 16) (slot : LkEnvSlot) (hs1 : (slot.state &&& 3#64) = 1#64)
     (m : Mem 64) (K : Mem 64 → Prop) (hKeep0 : Keep m)
     (hStep : lkDecCoreSpec (rt, slot.name, ()) m (fun _ m1 =>
       Keep m1 ∧
       lkDecCoreSpec (rt, slot.cinfo, ()) m1 (fun _ m2 => Keep m2 ∧ K m2) (fun _ _ _ _ => False))
       (fun _ _ _ _ => False)) :
     lkEnvDestroySlotsSpec rt Keep ((List.replicate 16 LkEnvSlot.empty).set j slot) m K := by
-  have hEmpty : ∀ (ss : List LkEnvSlot) (mx : Mem 64), (∀ s ∈ ss, s.state ≠ 1#64) →
+  have hEmpty : ∀ (ss : List LkEnvSlot) (mx : Mem 64), (∀ s ∈ ss, (s.state &&& 3#64) ≠ 1#64) →
       Keep mx → K mx → lkEnvDestroySlotsSpec rt Keep ss mx K := by
     intro ss; induction ss with
     | nil => intro mx _ hkp hk; exact ⟨hkp, hk⟩
@@ -1494,7 +1494,7 @@ theorem sf_env_destroy_1slot (rt : BitVec 64) (Keep : Mem 64 → Prop)
       refine ⟨hkp, ?_⟩; rw [ite_eq_right (hall x List.mem_cons_self)]
       exact ih mx (fun y hy => hall y (List.mem_cons_of_mem _ hy)) hkp hk
   have hAux : ∀ (pre suf : List LkEnvSlot),
-      (∀ s ∈ pre, s.state ≠ 1#64) → (∀ s ∈ suf, s.state ≠ 1#64) →
+      (∀ s ∈ pre, (s.state &&& 3#64) ≠ 1#64) → (∀ s ∈ suf, (s.state &&& 3#64) ≠ 1#64) →
       lkEnvDestroySlotsSpec rt Keep (pre ++ slot :: suf) m K := by
     intro pre; induction pre with
     | nil =>

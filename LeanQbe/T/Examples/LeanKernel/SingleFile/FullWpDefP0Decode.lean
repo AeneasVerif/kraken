@@ -202,7 +202,7 @@ private theorem sfL1_has_dec_sub (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map Fn
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      (List.sublist_append_left _ _)))))))))))).append hDec
+      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))))))).append hDec
   have hSub0 := sublist_rtLive_filter_split hSub
   have hfLive : ((coreCallees ++ decCallees) ++ [f]).filter (fun g => sfIsLiveName g.name) =
       (coreCallees ++ decCallees) ++ [f] :=

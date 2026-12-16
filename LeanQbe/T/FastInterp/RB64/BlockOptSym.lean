@@ -288,38 +288,47 @@ private def cmpNat (a b : Nat) : Ordering :=
 private def ordThen (o1 o2 : Ordering) : Ordering :=
   match o1 with | .eq => o2 | _ => o1
 
-mutual
-/-- Deterministic total comparator on `SymVal` for canonical additive term sorting. -/
-private def SymVal.cmpVal : SymVal → SymVal → Ordering
-  | .slot a, .slot b => cmpNat a.toNat b.toNat
-  | .imm a, .imm b => cmpU64 a b
-  | .sp, .sp => .eq
-  | .loadRes i1 b1, .loadRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
-  | .divRes i1, .divRes i2 => cmpNat i1 i2
-  | .pureRes i1 b1, .pureRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
-  | .add ts1 o1, .add ts2 o2 => ordThen (cmpU64 o1 o2) (SymVal.cmpTerms ts1 ts2)
-  | .shlI a1 s1, .shlI a2 s2 => ordThen (cmpNat s1.toNat s2.toNat) (SymVal.cmpVal a1 a2)
-  | .andI a1 m1, .andI a2 m2 => ordThen (cmpU64 m1 m2) (SymVal.cmpVal a1 a2)
-  | .cmp o1 w1 a1 b1, .cmp o2 w2 a2 b2 =>
-    ordThen (cmpNat o1.toNat o2.toNat) <|
-      ordThen (cmpNat w1.ordCode w2.ordCode) <|
-        ordThen (SymVal.cmpVal a1 a2) (SymVal.cmpVal b1 b2)
-  | .elim1 t1 a1, .elim1 t2 a2 =>
-    let (c1, v1) := t1.ordCode
-    let (c2, v2) := t2.ordCode
-    ordThen (cmpNat c1 c2) (ordThen (cmpU64 v1 v2) (SymVal.cmpVal a1 a2))
-  | .elim2 a1 b1, .elim2 a2 b2 =>
-    ordThen (SymVal.cmpVal a1 a2) (SymVal.cmpVal b1 b2)
-  | x, y => cmpNat x.ctorCode y.ctorCode
-
-/-- Lexicographic comparator on weighted term lists. -/
-private def SymVal.cmpTerms : List (SymVal × UInt64) → List (SymVal × UInt64) → Ordering
+/-- Lexicographic comparator on weighted term lists parameterized by an element comparator. -/
+private def SymVal.cmpTermsWith (cmp : SymVal → SymVal → Ordering) :
+    List (SymVal × UInt64) → List (SymVal × UInt64) → Ordering
   | [], [] => .eq
   | [], _ :: _ => .lt
   | _ :: _, [] => .gt
   | (x, cx) :: xs, (y, cy) :: ys =>
-    ordThen (SymVal.cmpVal x y) (ordThen (cmpU64 cx cy) (SymVal.cmpTerms xs ys))
-end
+    ordThen (cmp x y) (ordThen (cmpU64 cx cy) (SymVal.cmpTermsWith cmp xs ys))
+
+/-- Fuel-bounded structural comparator on `SymVal` (plain `Nat` recursion, zero `_unsafe_rec`). -/
+private def SymVal.cmpValFuel : Nat → SymVal → SymVal → Ordering
+  | 0, x, y => cmpNat x.ctorCode y.ctorCode
+  | fuel + 1, x, y =>
+    match x, y with
+    | .slot a, .slot b => cmpNat a.toNat b.toNat
+    | .imm a, .imm b => cmpU64 a b
+    | .sp, .sp => .eq
+    | .loadRes i1 b1, .loadRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
+    | .divRes i1, .divRes i2 => cmpNat i1 i2
+    | .pureRes i1 b1, .pureRes i2 b2 => ordThen (cmpNat i1 i2) (cmpNat b1 b2)
+    | .add ts1 o1, .add ts2 o2 =>
+      ordThen (cmpU64 o1 o2) (SymVal.cmpTermsWith (SymVal.cmpValFuel fuel) ts1 ts2)
+    | .shlI a1 s1, .shlI a2 s2 =>
+      ordThen (cmpNat s1.toNat s2.toNat) (SymVal.cmpValFuel fuel a1 a2)
+    | .andI a1 m1, .andI a2 m2 =>
+      ordThen (cmpU64 m1 m2) (SymVal.cmpValFuel fuel a1 a2)
+    | .cmp o1 w1 a1 b1, .cmp o2 w2 a2 b2 =>
+      ordThen (cmpNat o1.toNat o2.toNat) <|
+        ordThen (cmpNat w1.ordCode w2.ordCode) <|
+          ordThen (SymVal.cmpValFuel fuel a1 a2) (SymVal.cmpValFuel fuel b1 b2)
+    | .elim1 t1 a1, .elim1 t2 a2 =>
+      let (c1, v1) := t1.ordCode
+      let (c2, v2) := t2.ordCode
+      ordThen (cmpNat c1 c2) (ordThen (cmpU64 v1 v2) (SymVal.cmpValFuel fuel a1 a2))
+    | .elim2 a1 b1, .elim2 a2 b2 =>
+      ordThen (SymVal.cmpValFuel fuel a1 a2) (SymVal.cmpValFuel fuel b1 b2)
+    | x, y => cmpNat x.ctorCode y.ctorCode
+
+/-- Deterministic total comparator on `SymVal` for canonical additive term sorting. -/
+private def SymVal.cmpVal (a b : SymVal) : Ordering :=
+  SymVal.cmpValFuel 64 a b
 
 end -- close `@[expose] public section` briefly so `SymVal.leVal` is public-opaque
 

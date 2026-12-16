@@ -114,7 +114,8 @@ private theorem lkCore_sub_rtCoreEnv {fs : List Fn}
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-    ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))))))
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    (List.sublist_append_left _ _)))))))))))))
 
 private theorem lkCore_and_exprMap_sub_rtCoreEnv {fs1 fs2 : List Fn}
     (h1 : List.Sublist fs1 lkCoreFullMod.fns) (h2 : List.Sublist fs2 lkExprMap_fns) :
@@ -122,11 +123,12 @@ private theorem lkCore_and_exprMap_sub_rtCoreEnv {fs1 fs2 : List Fn}
   dsimp only [lkSfRtCoreEnv_fns]
   have h1' : List.Sublist fs1
       (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
+       Env.Std3CleanCacheC0.lkStd3CleanCache_fns ++
        lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns) :=
     h1.trans ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      (List.sublist_append_left _ _)))))))
+      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))
   exact (h1'.append h2).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
     (List.sublist_append_left _ _))))
@@ -137,11 +139,13 @@ private theorem lkCore_and_localCtx_sub_rtCoreEnv {fs1 fs2 : List Fn}
   dsimp only [lkSfRtCoreEnv_fns]
   have h1' : List.Sublist fs1
       (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns ++
+       Env.Std3CleanCacheC0.lkStd3CleanCache_fns ++
        lkWhnfCore_fns ++ lkC0pp1Util_fns ++ lkRbMap_fns ++ lkSfBufferCore_fns ++ lkExprMap_fns) :=
     h1.trans ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))
+      ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+      (List.sublist_append_left _ _)))))))))
   exact (h1'.append h2).trans ((List.sublist_append_left _ _).trans
     ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _)))
 
@@ -1488,7 +1492,7 @@ theorem sfCanonΓL1_has_free_obj_array_gen (ro : RoState)
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
       ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
-      (List.sublist_append_left _ _)))))))))))).append hD
+      ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _))))))))))))).append hD
   have hFrM : SfSpecMono c0MheapFreeSpec := fun _ _ _ _ _ _ h imp => sf_c0MheapFreeSpec_mono h imp
   exact sfL1_has_of_sub ro hnd hSub (by t_kernel_rfl) lk_sf_free_obj_array_wf (by t_kernel_rfl)
     (by t_kernel_rfl) (fun _ _ _ _ _ h => h)

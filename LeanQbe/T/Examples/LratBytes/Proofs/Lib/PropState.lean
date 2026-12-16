@@ -27,8 +27,6 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LratBytes
 
 open Std Std.ExtHashMap Std.Internal.Sat
-open Std.Tactic.BVDecide.LRAT.Internal
-open LeanQbe.Bedrock2.Test
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.Ext
@@ -345,7 +343,9 @@ public theorem rupPhase1_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
                 simp [toLiteral, bvAbs_neg hlit],
               assignBytes_set_insert mv assign (isValidLit_neg hlit)] at hpure
           frecipe wpJump
-          exact ih ⟨i + 1, te + 4, _, trail ++ [-clits[i]], tf'⟩ m'' (by dsimp only; wnf_omega)
+          exact ih ⟨i + 1, te + 4,
+              assign.insert (toLiteral (-clits[i])).1 (toLiteral (-clits[i])).2,
+              trail ++ [-clits[i]], tf'⟩ m'' (by dsimp only; wnf_omega)
             ⟨hlt, hm'', by simpa only [List.length_append, List.length_singleton] using hpure⟩
       · subst heq; rw [List.drop_length, rupPhase1Pure] at hpure
         exact hph2 m' te assign trail tf hpure hm')
@@ -444,7 +444,9 @@ public theorem rupInner_ext_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                 have hidx_pos : (bvAbs alits[i]).toNat = (toLiteral alits[i]).1 := rfl
                 rw [hidx_pos, assignBytes_set_insert mv assign hlit] at hpure_su
                 rw [wp_jump]; dsimp only [vals, Arg.val]
-                exact ih ⟨i + 1, alits[i], te + 4, _, extTrail ++ [alits[i]], tf'⟩ m''
+                exact ih ⟨i + 1, alits[i], te + 4,
+                    assign.insert (toLiteral alits[i]).1 (toLiteral alits[i]).2,
+                    extTrail ++ [alits[i]], tf'⟩ m''
                   (by dsimp only; wnf_omega)
                   ⟨hlt, hclean', by rwa [List.append_assoc] at hm'', by
                     simpa only [List.length_append, List.length_singleton, Nat.add_assoc]

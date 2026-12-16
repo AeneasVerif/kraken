@@ -161,18 +161,12 @@ theorem debugAclkMooreOut_eq_of_pubEq {d₁ d₂ : Debug.DebugAclkState.interp}
     (hIdle₁ : DebugAclkIdle d₁) (hIdle₂ : DebugAclkIdle d₂) (hPub : DebugMoorePubEq d₁ d₂) :
     Debug.debugAclkMooreOut.eval d₁ = Debug.debugAclkMooreOut.eval d₂ := by
   rw [debugAclkMooreOut_eval_eq d₁, debugAclkMooreOut_eval_eq d₂]
-  rcases d₁ with ⟨⟨bps1, _, dU1, dEb1, gm1, hIt1, _, _, rIt1, rItN1, sIt1, _, _, ⟨⟩⟩,
-                  sys1, ⟨f1, rsp1, ⟨⟩⟩, inj1, ⟨⟩⟩
-  rcases d₂ with ⟨⟨bps2, _, dU2, dEb2, gm2, hIt2, _, _, rIt2, rItN2, sIt2, _, _, ⟨⟩⟩,
-                  sys2, ⟨f2, rsp2, ⟨⟩⟩, inj2, ⟨⟩⟩
-  rcases hIdle₁ with ⟨⟨_, hdU1, hdEb1, hgm1, hhIt1, hrIt1, hrItN1, hsIt1⟩, _, _, _⟩
-  rcases hIdle₂ with ⟨⟨_, hdU2, hdEb2, hgm2, hhIt2, hrIt2, hrItN2, hsIt2⟩, _, _, _⟩
+  rcases hIdle₁ with ⟨⟨_, hdU1, hdEb1, hgm1, hhIt1, _, hrItN1, hsIt1⟩, _, _, _⟩
+  rcases hIdle₂ with ⟨⟨_, hdU2, hdEb2, hgm2, hhIt2, _, hrItN2, hsIt2⟩, _, _, _⟩
   rcases hPub with ⟨hBps, _, _, hSys, hRsp, hInj⟩
   dsimp only [QPath.get, QType.structGetAt] at *
-  subst hdU1 hdEb1 hgm1 hhIt1 hrIt1 hrItN1 hsIt1
-  subst hdU2 hdEb2 hgm2 hhIt2 hrIt2 hrItN2 hsIt2
-  subst hBps hSys hRsp hInj
-  rfl
+  rw [hdU1, hdEb1, hgm1, hhIt1, hrItN1, hsIt1, hdU2, hdEb2, hgm2, hhIt2, hrItN2, hsIt2,
+    hBps, hSys, hRsp, hInj]
 
 private theorem stepDebugPluginBody_bps_indep
     (dbgRst : BitVec 1) (fsm : BitVec 3) (stepInh : BitVec 1)
@@ -277,38 +271,26 @@ private theorem stepDebugAclk_rsp_eq
           if (0#1 : BitVec 1) != 0#1 then d₂ else rd, ())
   simp
 
-theorem stepDebugAclk_preserves_debugMoorePubEq
-    {d₁ d₂ : Debug.DebugAclkState.interp} {i₁ i₂ : Debug.DebugAclkIn.interp}
-    (hIdle₁ : DebugAclkIdle d₁) (hIdle₂ : DebugAclkIdle d₂)
-    (hPub : DebugMoorePubEq d₁ d₂)
-    (hRst : i₁.1 = i₂.1) (hDbgRst : i₁.2.1 = i₂.2.1)
-    (hFcc₁ : i₁.2.2.1.1 = d₁.2.2.1.1.1) (hFcc₂ : i₂.2.2.1.1 = d₂.2.2.1.1.1) :
+private theorem stepDebugAclk_preserves_debugMoorePubEq_aux
+    (rst1 dbgRst1 : BitVec 1) (bps1 : (HwBreakpointRec.qtype.array 4).interp)
+    (bd1 bd2 : BitVec 32) (hBr1 pB1 rLo1 hBr2 pB2 rLo2 : BitVec 1)
+    (dSh1 : BitVec 67) (hSh1 : BitVec 8) (cnt1 : BitVec 3) (hLd1 : BitVec 1)
+    (sT1 sT2 : BitVec 1) (sD1 sD2 m2sP1 m2sP2 : Debug.JtagCmdPayload.interp)
+    (rv re : BitVec 1) (rd : BitVec 32) (injInst1 injInst2 : BitVec 32)
+    (c1 c2 : Debug.DebugCoreTapIn.interp) (ds1 df1 ds2 df2 : BitVec 1) :
     DebugMoorePubEq
-      (Debug.stepDebugAclk.eval (d₁, i₁)).1
-      (Debug.stepDebugAclk.eval (d₂, i₂)).1 := by
-  rcases d₁ with ⟨⟨bps1, bd1, dU1, dEb1, gm1, hIt1, hBr1, pB1, rIt1, rItN1, sIt1, cF1, rLo1, ⟨⟩⟩,
-                  ⟨dSh1, hSh1, cnt1, dLd1, hLd1, ⟨⟩⟩,
-                  ⟨⟨b0_1, b1_1, hit1, m2sV1, m2sP1, ⟨⟩⟩, rsp1, ⟨⟩⟩,
-                  ⟨fsm1, stepInh1, injInst1, ⟨⟩⟩, ⟨⟩⟩
-  rcases d₂ with ⟨⟨bps2, bd2, dU2, dEb2, gm2, hIt2, hBr2, pB2, rIt2, rItN2, sIt2, cF2, rLo2, ⟨⟩⟩,
-                  ⟨dSh2, hSh2, cnt2, dLd2, hLd2, ⟨⟩⟩,
-                  ⟨⟨b0_2, b1_2, hit2, m2sV2, m2sP2, ⟨⟩⟩, rsp2, ⟨⟩⟩,
-                  ⟨fsm2, stepInh2, injInst2, ⟨⟩⟩, ⟨⟩⟩
-  rcases i₁ with ⟨rst1, dbgRst1, ⟨sT1, sD1, ⟨⟩⟩, c1, ds1, df1, ⟨⟩⟩
-  rcases i₂ with ⟨rst2, dbgRst2, ⟨sT2, sD2, ⟨⟩⟩, c2, ds2, df2, ⟨⟩⟩
-  rcases hIdle₁ with ⟨⟨_, hdU1, hdEb1, hgm1, hhIt1, hrIt1, hrItN1, hsIt1⟩,
-                      hdLd1, ⟨hb01_1, hb1h_1, hm2s1⟩, ⟨hfsm1, hsi1⟩⟩
-  rcases hIdle₂ with ⟨⟨_, hdU2, hdEb2, hgm2, hhIt2, hrIt2, hrItN2, hsIt2⟩,
-                      hdLd2, ⟨hb01_2, hb1h_2, hm2s2⟩, ⟨hfsm2, hsi2⟩⟩
-  rcases hPub with ⟨hBps, hcF1, hcF2, hSys, hRsp, hInj⟩
-  dsimp only [QPath.get, QType.structGetAt] at *
-  subst hdU1 hdEb1 hgm1 hhIt1 hrIt1 hrItN1 hsIt1 hdLd1 hb01_1 hb1h_1 hm2s1 hfsm1 hsi1
-  subst hdU2 hdEb2 hgm2 hhIt2 hrIt2 hrItN2 hsIt2 hdLd2 hb01_2 hb1h_2 hm2s2 hfsm2 hsi2
-  subst hRst hDbgRst hFcc₁ hFcc₂ hBps hcF1 hcF2 hRsp
-  injection hSys with hdSh hSys'; injection hSys' with hhSh hSys''
-  injection hSys'' with hcnt hSys'''; injection hSys''' with _ hSys''''
-  injection hSys'''' with hhLd _
-  subst hdSh hhSh hcnt hhLd
+      (Debug.stepDebugAclk.eval
+        (((bps1, bd1, 0#1, 0#1, 0#1, 0#1, hBr1, pB1, 0#1, 0#1, 0#1, 0#1, rLo1, ()),
+          (dSh1, hSh1, cnt1, 0#1, hLd1, ()),
+          ((sT1, sT1, sT1, 0#1, m2sP1, ()), (rv, re, rd, ()), ()),
+          (0#3, 0#1, injInst1, ()), ()),
+         (rst1, dbgRst1, (sT1, sD1, ()), c1, ds1, df1, ()))).1
+      (Debug.stepDebugAclk.eval
+        (((bps1, bd2, 0#1, 0#1, 0#1, 0#1, hBr2, pB2, 0#1, 0#1, 0#1, 0#1, rLo2, ()),
+          (dSh1, hSh1, cnt1, 0#1, hLd1, ()),
+          ((sT2, sT2, sT2, 0#1, m2sP2, ()), (rv, re, rd, ()), ()),
+          (0#3, 0#1, injInst2, ()), ()),
+         (rst1, dbgRst1, (sT2, sD2, ()), c2, ds2, df2, ()))).1 := by
   let busCmd : Debug.DebugBusCmd.interp :=
     (BitVec.extractLsb' 2 6 dSh1, BitVec.extractLsb' 32 32 dSh1, BitVec.extractLsb' 64 1 dSh1,
      0#1 &&& BitVec.ofBool (hSh1 == 0#8), ())
@@ -338,8 +320,7 @@ theorem stepDebugAclk_preserves_debugMoorePubEq
       (.const dbgRst1) (.const Debug.InjectFsm.idle.toQ) (.const 0#1) (.const c2) (.const wr)
       (.const (bps1, bd2, 0#1, 0#1, 0#1, 0#1, hBr2, pB2, 0#1, 0#1, 0#1, 0#1, rLo2, ()))).interp
     exact stepDebugAclk_sysDbg_eq dbgRst1 m2sP1 m2sP2 dp1.2.1 dp2.2.1 dSh1 hSh1 cnt1 hLd1
-  · rcases rsp1 with ⟨rv, re, rd, ⟨⟩⟩
-    let dp1 := (Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
+  · let dp1 := (Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
       (.const dbgRst1) (.const Debug.InjectFsm.idle.toQ) (.const 0#1) (.const c1) (.const wr)
       (.const (bps1, bd1, 0#1, 0#1, 0#1, 0#1, hBr1, pB1, 0#1, 0#1, 0#1, 0#1, rLo1, ()))).interp
     let dp2 := (Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
@@ -354,6 +335,43 @@ theorem stepDebugAclk_preserves_debugMoorePubEq
         (.const 0#1) (.const ds2) (.const df2) (.const (0#3, 0#1, injInst2, ()))).interp
     rw [hWrInj]
     exact stepDebugAclk_inject_eq rst1 dbgRst1 ds1 ds2 df1 df2 dSh1 injInst1 injInst2
+
+theorem stepDebugAclk_preserves_debugMoorePubEq
+    {d₁ d₂ : Debug.DebugAclkState.interp} {i₁ i₂ : Debug.DebugAclkIn.interp}
+    (hIdle₁ : DebugAclkIdle d₁) (hIdle₂ : DebugAclkIdle d₂)
+    (hPub : DebugMoorePubEq d₁ d₂)
+    (hRst : i₁.1 = i₂.1) (hDbgRst : i₁.2.1 = i₂.2.1)
+    (hFcc₁ : i₁.2.2.1.1 = d₁.2.2.1.1.1) (hFcc₂ : i₂.2.2.1.1 = d₂.2.2.1.1.1) :
+    DebugMoorePubEq
+      (Debug.stepDebugAclk.eval (d₁, i₁)).1
+      (Debug.stepDebugAclk.eval (d₂, i₂)).1 := by
+  rcases d₁ with ⟨⟨bps1, bd1, dU1, dEb1, gm1, hIt1, hBr1, pB1, rIt1, rItN1, sIt1, cF1, rLo1, ⟨⟩⟩,
+                  ⟨dSh1, hSh1, cnt1, dLd1, hLd1, ⟨⟩⟩,
+                  ⟨⟨b0_1, b1_1, hit1, m2sV1, m2sP1, ⟨⟩⟩, ⟨rv1, re1, rd1, ⟨⟩⟩, ⟨⟩⟩,
+                  ⟨fsm1, stepInh1, injInst1, ⟨⟩⟩, ⟨⟩⟩
+  rcases d₂ with ⟨⟨bps2, bd2, dU2, dEb2, gm2, hIt2, hBr2, pB2, rIt2, rItN2, sIt2, cF2, rLo2, ⟨⟩⟩,
+                  ⟨dSh2, hSh2, cnt2, dLd2, hLd2, ⟨⟩⟩,
+                  ⟨⟨b0_2, b1_2, hit2, m2sV2, m2sP2, ⟨⟩⟩, rsp2, ⟨⟩⟩,
+                  ⟨fsm2, stepInh2, injInst2, ⟨⟩⟩, ⟨⟩⟩
+  rcases i₁ with ⟨rst1, dbgRst1, ⟨sT1, sD1, ⟨⟩⟩, c1, ds1, df1, ⟨⟩⟩
+  rcases i₂ with ⟨rst2, dbgRst2, ⟨sT2, sD2, ⟨⟩⟩, c2, ds2, df2, ⟨⟩⟩
+  rcases hIdle₁ with ⟨⟨_, hdU1, hdEb1, hgm1, hhIt1, hrIt1, hrItN1, hsIt1⟩,
+                      hdLd1, ⟨hb01_1, hb1h_1, hm2s1⟩, ⟨hfsm1, hsi1⟩⟩
+  rcases hIdle₂ with ⟨⟨_, hdU2, hdEb2, hgm2, hhIt2, hrIt2, hrItN2, hsIt2⟩,
+                      hdLd2, ⟨hb01_2, hb1h_2, hm2s2⟩, ⟨hfsm2, hsi2⟩⟩
+  rcases hPub with ⟨hBps, hcF1, hcF2, hSys, hRsp, _⟩
+  dsimp only [QPath.get, QType.structGetAt] at *
+  rw [hdU1, hdEb1, hgm1, hhIt1, hrIt1, hrItN1, hsIt1, hdLd1, ← hb1h_1, ← hb01_1, hm2s1,
+    hfsm1, hsi1, hcF1, hFcc₁, hdU2, hdEb2, hgm2, hhIt2, hrIt2, hrItN2, hsIt2, hdLd2,
+    ← hb1h_2, ← hb01_2, hm2s2, hfsm2, hsi2, hcF2, hFcc₂, ← hRst, ← hDbgRst, ← hBps, ← hRsp]
+  have hdSh : dSh2 = dSh1 := (congrArg Prod.fst hSys).symm
+  have hhSh : hSh2 = hSh1 := (congrArg (fun x => x.2.1) hSys).symm
+  have hcnt : cnt2 = cnt1 := (congrArg (fun x => x.2.2.1) hSys).symm
+  have hhLd : hLd2 = hLd1 := (congrArg (fun x => x.2.2.2.2.1) hSys).symm
+  rw [hdSh, hhSh, hcnt, hhLd]
+  exact stepDebugAclk_preserves_debugMoorePubEq_aux rst1 dbgRst1 bps1 bd1 bd2 hBr1 pB1 rLo1
+    hBr2 pB2 rLo2 dSh1 hSh1 cnt1 hLd1 b0_1 b0_2 sD1 sD2 m2sP1 m2sP2 rv1 re1 rd1
+    injInst1 injInst2 c1 c2 ds1 df1 ds2 df2
 
 /-- `absPc` depends only on public `(stages, decomp, csrTrap)` projections. -/
 private theorem absPc_eq_of_stages_decomp_csr
@@ -742,6 +760,25 @@ private theorem accessStartCt?_store {d : MachineData 32} {addr : BitVec 32} {mw
   · rw [accessStartCt?_req_write] at h
     exact BitVec.eq_of_toNat_eq (Option.some.inj h).symm
 
+private theorem none_ne_some {α : Type} {x : Option α} {a : α}
+    (h0 : x = none) (h1 : x = some a) : False := by
+  rw [h0] at h1; cases h1
+
+private theorem accessStartCt?_ite_none {p : Prop} [Decidable p]
+    {t e : Kraken.RISCV.Effects 32} {a : Nat}
+    (ht : accessStartCt? t = none) (he : accessStartCt? e = none)
+    (h : accessStartCt? (if p then t else e) = some a) : False := by
+  split at h
+  · exact none_ne_some ht h
+  · exact none_ne_some he h
+
+private theorem accessStartCt?_boolMatch_none {b : Bool} {f t : Kraken.RISCV.Effects 32} {a : Nat}
+    (hf : accessStartCt? f = none) (ht : accessStartCt? t = none)
+    (h : accessStartCt? (match b with | false => f | true => t) = some a) : False := by
+  cases b
+  · exact none_ne_some hf h
+  · exact none_ne_some ht h
+
 private theorem opInterp_accessStart_eq_of_leakEvents_eq [Kraken.Labels]
     (op : Operation) (p : Std.Rco Int64) (d₁ d₂ : MachineData 32)
     (next : MachineData 32 → Kraken.RISCV.Effects 32)
@@ -753,28 +790,29 @@ private theorem opInterp_accessStart_eq_of_leakEvents_eq [Kraken.Labels]
     (h₁ : accessStartCt? (op.interp .rv32im p d₁ next jmp) = some a₁.toNat)
     (h₂ : accessStartCt? (op.interp .rv32im p d₂ next jmp) = some a₂.toNat) :
     a₁ = a₂ := by
-  revert hLeak h₁ h₂
-  cases op <;>
-    (try delta Operation.leakEvents
-     try delta Operation.isSilent
-     try delta Operation.ctClass
-     try delta Operation.isTaken
-     try delta Operation.interp
-     dsimp only [MachineData.setReg, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits,
-       CtProfile.bao1x]
-     intro hLeak h₁ h₂)
-  all_goals first
-    | (rw [hNext] at h₁; cases h₁)
-    | (rw [hJmp] at h₁; cases h₁)
-    | cases h₁
-    | (split at h₁ <;>
-       first | cases h₁ | (rw [hNext] at h₁; cases h₁) | (rw [hJmp] at h₁; cases h₁))
-    | (have e₁ := accessStartCt?_load h₁; have e₂ := accessStartCt?_load h₂
-       injection hLeak with hEv _; injection hEv with hAddr _
-       exact e₁.trans (hAddr.trans e₂.symm))
-    | (have e₁ := accessStartCt?_store h₁; have e₂ := accessStartCt?_store h₂
-       injection hLeak with hEv _; injection hEv with hAddr _
-       exact e₁.trans (hAddr.trans e₂.symm))
+  have hLd {addr₁ addr₂ : BitVec 32} {mw : MemWidth}
+      {r₁ r₂ : mw.type → MachineData 32 → Kraken.RISCV.Effects 32}
+      (ha₁ : accessStartCt? (d₁.load addr₁ mw r₁) = some a₁.toNat)
+      (ha₂ : accessStartCt? (d₂.load addr₂ mw r₂) = some a₂.toNat)
+      (he : addr₁ = addr₂) : a₁ = a₂ :=
+    (accessStartCt?_load ha₁).trans (he.trans (accessStartCt?_load ha₂).symm)
+  have hSt {addr₁ addr₂ : BitVec 32} {mw : MemWidth} {v₁ v₂ : mw.type}
+      {r₁ r₂ : MachineData 32 → Kraken.RISCV.Effects 32}
+      (ha₁ : accessStartCt? (d₁.store addr₁ v₁ r₁) = some a₁.toNat)
+      (ha₂ : accessStartCt? (d₂.store addr₂ v₂ r₂) = some a₂.toNat)
+      (he : addr₁ = addr₂) : a₁ = a₂ :=
+    (accessStartCt?_store ha₁).trans (he.trans (accessStartCt?_store ha₂).symm)
+  cases op <;> first
+    | exact False.elim (none_ne_some rfl h₁)
+    | exact False.elim (none_ne_some (hNext _) h₁)
+    | exact False.elim (none_ne_some (hJmp _ _) h₁)
+    | exact False.elim (accessStartCt?_ite_none (hJmp _ _) (hNext _) h₁)
+    | exact False.elim (accessStartCt?_ite_none rfl (hJmp _ _) h₁)
+    | exact False.elim (accessStartCt?_boolMatch_none rfl (hNext _) h₁)
+    | (dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits] at h₁ h₂
+       exact hLd h₁ h₂ (LeakEvent.load.inj (List.cons.inj hLeak).1).1)
+    | (dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits] at h₁ h₂
+       exact hSt h₁ h₂ (LeakEvent.store.inj (List.cons.inj hLeak).1).1)
 
 private theorem opInterp_branchEff_eq_of_leakEvents_eq [Kraken.Labels]
     (op : Operation) (p : Std.Rco Int64) (d₁ d₂ : MachineData 32)
@@ -786,19 +824,17 @@ private theorem opInterp_branchEff_eq_of_leakEvents_eq [Kraken.Labels]
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7) =
     op.interp .rv32im p d₂ (fun _ => .divide_error)
       (fun t _ => .gp_unaligned (t.toBitVec.setWidth 32) 7) := by
-  revert hLeak hNotMem
-  cases op <;>
-    (try delta Operation.leakEvents
-     try delta Operation.isSilent
-     try delta Operation.ctClass
-     try delta Operation.isTaken
-     try delta Operation.interp
-     dsimp only [MachineData.setReg, Config.rv32im, Config.bits, Xlen.bits, CtProfile.bao1x]
-     intro hLeak hNotMem)
-  all_goals first
-    | rfl
+  cases op <;> solve
+    | exact Eq.refl Kraken.Effects.divide_error
     | exact False.elim hNotMem
-    | (injection hLeak with hEv _; injection hEv with hT; rw [hT])
+    | (dsimp only [Operation.interp, MachineData.setReg, Config.rv32im, Config.bits, Xlen.bits]
+       try rfl)
+    | (dsimp only [Operation.leakEvents, Operation.isSilent, Operation.ctClass, Operation.isTaken,
+         Operation.interp, MachineData.setReg, Config.rv32im, Config.bits, Xlen.bits,
+         CtProfile.bao1x] at hLeak ⊢
+       injection hLeak with hEv _
+       injection hEv with hT
+       rw [hT])
 
 private def padByteZeroCt (m : Mem 32) (a : BitVec 32) : Mem 32 :=
   match m.get? a with
@@ -939,10 +975,11 @@ private theorem accessStartCt?_dmem_indep [Kraken.Labels]
     split
     · rfl
     · rw [accessStartCt?_req_write, accessStartCt?_req_write]
-  cases op <;>
-    (try delta Operation.interp
-     dsimp only [MachineData.setReg, MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits])
-  all_goals first | rfl | exact hLd _ _ _ _ | exact hSt _ _ _ _ _
+  cases op <;> first
+    | exact Eq.refl none
+    | rfl
+    | (dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits]; exact hLd _ _ _ _)
+    | (dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits]; exact hSt _ _ _ _ _)
 
 private theorem not_memOp_of_no_accessStart [Kraken.Labels]
     (op : Operation) (p : Std.Rco Int64) (d : MachineData 32) {Q : MachineState 32 → Prop}
@@ -970,19 +1007,13 @@ private theorem not_memOp_of_no_accessStart [Kraken.Labels]
     · exact False.elim hs
     · rename_i hnal; simp only [hnal, Bool.false_eq_true, ↓reduceIte] at hn
       rw [accessStartCt?_req_write] at hn; cases hn
-  revert hSafe hNoAcc
-  cases op <;>
-    (try delta Operation.ctClass
-     dsimp only)
-  all_goals first
-    | (intro _ _; trivial)
-    | (try delta Operation.interp
-       dsimp only [MemExpr.eval, Config.rv32im, Config.bits, Xlen.bits]
-       intro hSafe hNoAcc
-       first
-       | exact False.elim hSafe
-       | exact hLoadNo _ _ _ _ hSafe hNoAcc
-       | exact hStoreNo _ _ _ _ _ hSafe hNoAcc)
+  cases op <;> first
+    | trivial
+    | exact False.elim hSafe
+    | (dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits] at hSafe hNoAcc
+       exact hLoadNo _ _ _ _ hSafe hNoAcc)
+    | (dsimp only [Operation.interp, Config.rv32im, Config.bits, Xlen.bits] at hSafe hNoAcc
+       exact hStoreNo _ _ _ _ _ hSafe hNoAcc)
 
 /-- **Core ISA-to-RTL `Ex`-Stage Leakage Bridge (`exLeak_of_byteStepDelta_eq`):**
 Equal `.bao1x` `byteStepDelta` across two safe RV32IM states at the same bare-M-mode instruction
