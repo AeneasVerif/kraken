@@ -74,7 +74,7 @@ public theorem arm64ByteSem_arch : arm64ByteSem.arch = .aarch64 := by
 open scoped LeanQbe.T in
 linked_seg_cert! bitsetArm64Cert
   armTarget armLayout armLegalTarget armLabelClean c0BitSetMod
-  (hints := live) (chunkSize := 4)
+  (hints := live) (chunkSize := 4) (staged := false)
 
 open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
 arm64_image_check bitsetArm64Img := bitsetArm64Cert.code exports ["c0_bitset_exec"]
@@ -146,7 +146,7 @@ public theorem bitset_arm64_exists_returns {ins : NativeInputs}
 open scoped LeanQbe.T in
 linked_seg_cert! ringArm64Cert
   armTarget armLayout armLegalTarget armLabelClean c0RingBufMod
-  (hints := live) (chunkSize := 4)
+  (hints := live) (chunkSize := 4) (staged := false)
 
 open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
 arm64_image_check ringArm64Img := ringArm64Cert.code exports ["c0_ring_exec"]
@@ -216,7 +216,7 @@ public theorem ring_arm64_exists_returns {ins : NativeInputs} (hdom : c0RingExec
 open scoped LeanQbe.T in
 linked_seg_cert! bheapArm64Cert
   armTarget armLayout armLegalTarget armLabelClean c0BinaryHeapMod
-  (hints := live) (chunkSize := 4)
+  (hints := live) (chunkSize := 4) (staged := false)
 
 open scoped LeanQbe.T.Arm64.AsmV2.ImageCheck in
 arm64_image_check bheapArm64Img := bheapArm64Cert.code exports ["c0_bheap_exec"]
