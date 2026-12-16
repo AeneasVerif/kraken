@@ -67,8 +67,17 @@ name = "Tier1HostCheckCoreExtArm64"
 roots = ["Tier1.Host.CheckCoreExtArm64"]
 
 [[lean_lib]]
+name = "Tier1HostBvSolveX64"
+roots = ["Tier1.Host.BvSolveX64"]
+
+[[lean_lib]]
+name = "Tier1HostBvSolveArm64"
+roots = ["Tier1.Host.BvSolveArm64"]
+
+[[lean_lib]]
 name = "Tier1HostOracleX64"
 roots = [
+  "Tier1.Host.BvSolveX64",
   "Tier1.Host.CecX64",
   "Tier1.Host.CecFdX64",
   "Tier1.Host.AriscaCheckX64",
@@ -82,6 +91,7 @@ roots = ["Tier1.Host.NumOptX64"]
 [[lean_lib]]
 name = "Tier1HostOracleArm64"
 roots = [
+  "Tier1.Host.BvSolveArm64",
   "Tier1.Host.CecArm64",
   "Tier1.Host.CecFdArm64",
   "Tier1.Host.AriscaCheckArm64",

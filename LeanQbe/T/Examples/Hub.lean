@@ -1480,6 +1480,7 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.Native.NativeBvSolveProc
 public import LeanQbe.T.Examples.Native.NativeCheckCoreExtFlat
 public import LeanQbe.T.Examples.Native.NativeLratBytesCommon
 public import LeanQbe.T.Examples.Native.NativeRealizationCommon

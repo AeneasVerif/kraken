@@ -13,18 +13,18 @@ public import Lean.Meta.Tactic.BVDecide.Counterexample
 public import Lean.Meta.Tactic.BVDecide.Reflect
 
 /-!
-# Trust-Pure `UnsatProver` (`Step 2`)
+# Trust-Pure `UnsatProver` (`LeanQbeAttest`-Consolidated)
 
 1. Encodes `bvExpr` via `BvDecideQbe.encodeForProver` and sizes the scratch workspace upfront via
    `estimateWorkSize` (with `2x` retry on `.workTooSmall` inside `FFI.solveBVProgArrayWithStats`
    up to `1 GiB`).
-2. Calls **ONLY** the verified in-process `bv_solve_bytes` entry point via
-   `FFI.solveBVProgArrayWithStats` (no public injectable `solveFn`, no `solveDimacsBackend`
-   fallback).
+2. Calls **ONLY** the verified in-process `bv_solve_bytes_buf` entry point via `LeanQbe.Attest`
+   (`FFI.solveBVProgArrayWithStats`, routed through `BvDecideQbe.BvSolveRunExec`, with zero
+   `libkissat_qbe.so` linking and zero `_leanqbe.bv_solve.ax` conclusion axioms).
 3. On `.unsat witness`: guards no `FVar`/`MVar`, adds `_expr_def : BVLogicalExpr` via `Lean.addDecl`
-   ONLY (no `compileDecl`), invokes `witness.addAxiomWithWsExpr` to emit `_leanqbe.bv_solve.ax` and
-   reuse the single `wsExpr`, proves `BVProg.parseWords witness.words = some _expr_def` by pure
-   kernel `Eq.refl`, applies `BVProg.unsat_of_bv_solve_words`, and closes via `satExpr.proveFalse`.
+   ONLY (no `compileDecl`), invokes `witness.buildUnsatProof?` (`<= std3` kernel `verifyBvpFraig`
+   or `<= std3 + LeanQbeAttest` single pinned `_native_obs` / `_interp_obs`), and closes via
+   `satExpr.proveFalse`.
 4. On `.sat model`: decodes via `Counterexample.lean` (`evalEfficient`-validated) and returns
    counterexample equations (zero axioms emitted).
 -/
@@ -40,9 +40,6 @@ open Lean.Meta
 open Lean.Meta.Tactic.BVDecide
 open Std.Internal.Sat
 open Std.Tactic.BVDecide
-
-private def bvProgUnsatOfPackedName : Name :=
-  `BvDecideQbe.unsat_of_bv_solve_packed
 
 register_option bv_decide_qbe.mode : String := {
   defValue := "enhanced"
@@ -188,9 +185,9 @@ def throwCounterExample {α : Type} (cex : CounterExample) : MetaM α :=
     let err ← explainCounterExampleQuality cex
     throwError (← addMessageContextFull err)
 
-/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), commit `witness.addAxiomWithPacked`
-over 2 `Nat` literals `(wordCount, packed)`, prove `parsePackedWords wc pk = some _expr_def` by
-pure kernel `Eq.refl`, and close via `unsat_of_bv_solve_packed` + `satExpr.proveFalse`. -/
+/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), invoke `witness.buildUnsatProof?`
+(producing a kernel-valid `<= std3` or `<= std3 + LeanQbeAttest` proof of `reflectedExpr.Unsat`),
+and close via `satExpr.proveFalse`. -/
 def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
     (axiomDeclRange? : Option Syntax := none) : ReifyM (Name × Name × Expr) := do
   let expr ← instantiateMVars reflectionResult.satExpr.expr
@@ -211,22 +208,11 @@ def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
       safety := .safe
     }
   let reflectedExpr := mkConst exprDefName
-  if let some buildFn := witness.buildUnsatProof? then
-    let (auxAxiomName, unsatPrf) ← buildFn reflectedExpr axiomDeclRange?
-    let falsePrf ←
-      withTraceNode `Meta.Tactic.sat (fun _ => return "Kernel-checking certified AIG proof") do
-        reflectionResult.satExpr.proveFalse unsatPrf
-    return (auxAxiomName, exprDefName, falsePrf)
-  let (auxAxiomName, wcExpr, pkExpr) ← witness.addAxiomWithPacked axiomDeclRange?
-  let bvLogTy := mkConst ``BVLogicalExpr
-  let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
-  let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
-  let hparse := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
-  let unsatPrf := mkApp5 (mkConst bvProgUnsatOfPackedName)
-    wcExpr pkExpr reflectedExpr (mkConst auxAxiomName) hparse
+  let some buildFn := witness.buildUnsatProof?
+    | throwError "Tactic `bv_decide_qbe` internal error: UnsatWitness missing buildUnsatProof?"
+  let (auxAxiomName, unsatPrf) ← buildFn reflectedExpr axiomDeclRange?
   let falsePrf ←
-    withTraceNode `Meta.Tactic.sat
-        (fun _ => return "Kernel-checking FastParse.parsePackedWords") do
+    withTraceNode `Meta.Tactic.sat (fun _ => return "Kernel-checking attested UNSAT proof") do
       reflectionResult.satExpr.proveFalse unsatPrf
   return (auxAxiomName, exprDefName, falsePrf)
 
@@ -330,8 +316,8 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
     if probeFuel > 0 then
       let probeOutcome ←
         withTraceNode `Meta.Tactic.sat (fun _ => return "Short Kissat probe before ARiSCA") do
-          (solveBVProgArrayWithStats enc.words initWork.toUInt64
-            ctx.maxWorkBytes.toUInt64 probeFuel : IO SolveOutcome)
+          solveBVProgArrayWithStats enc.words initWork.toUInt64
+            ctx.maxWorkBytes.toUInt64 probeFuel (tryDirectRunExec := false)
       match probeOutcome.result with
       | .unsat witness =>
         return .ok (witness, probeOutcome.workBytesUsed, probeOutcome.attempts)
@@ -358,9 +344,9 @@ def probeBVExpr (bvExpr : BVLogicalExpr) (ctx : QbeContext := {}) :
         throwError "Tactic `bv_decide_qbe` (`arisca := true`) requires \
           `import BvDecideQbe.AriscaRunExec`"
   let outcome ←
-    withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 problem in-process") do
-      (solveBVProgArrayWithStats enc.words initWork.toUInt64
-        ctx.maxWorkBytes.toUInt64 ctx.fuel : IO SolveOutcome)
+    withTraceNode `Meta.Tactic.sat (fun _ => return "Solving BVP1 problem via LeanQbeAttest") do
+      solveBVProgArrayWithStats enc.words initWork.toUInt64
+        ctx.maxWorkBytes.toUInt64 ctx.fuel (tryDirectRunExec := true)
   match outcome.result with
   | .unsat witness =>
     return .ok (witness, outcome.workBytesUsed, outcome.attempts)
