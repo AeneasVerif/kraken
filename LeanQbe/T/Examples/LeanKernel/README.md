@@ -1,6 +1,6 @@
 # LeanKernel: Lean `4.38.0` Kernel Port & Verified Reduction Acceleration
 
-This directory (`LeanQbe/T/Examples/LeanKernel/`, `342` `.lean` files at `89af78c8f`) contains a
+This directory (`LeanQbe/T/Examples/LeanKernel/`, `342` `.lean` files at `59efc5fc4`) contains a
 verified C0 / C++0 / `c0++1` port of the Lean `4.38.0-nightly-2026-12-07` (`6cb9bf8b09`) kernel
 targeting LP64 Linux (x86-64 and AArch64), together with a soundness-gated reduction-acceleration
 subsystem (`Accel/`), declarative CIC soundness specifications (`Spec/`), and dual-arch ELF64
@@ -74,7 +74,7 @@ Lean `4.38.0` kernel port.
 
 ---
 
-## 2. What Is Proved on `main` (`89af78c8f`, `<= std3`, `0` `sorry`)
+## 2. What Is Proved on `main` (`59efc5fc4`, `<= std3`, `0` `sorry`)
 
 All theorems below are checked with `#assert_std3` (`propext`, `Classical.choice`, `Quot.sound`
 only; `0` `sorry`, `0` custom axioms):
@@ -123,6 +123,10 @@ only; `0` `sorry`, `0` custom axioms):
      `76` `OpCode`s (lifting `Qbe3WpSingleton` to IEEE-754 floating-point modules without global
      `opsDet = true`), with concrete positive (`f64_add`) and negative (`f64_nan`) sharpness
      witnesses.
+   - `LeanQbe/T/Native/QbePhoasJitBridge*.lean` & `LeanQbe/T/Amd64/Native/QbePhoasJitBridge.lean`:
+     hardened PHOAS LeanQbe-JIT compiler/assembler bridge and `evalQbe3Wp` Mode-V hook
+     (`ae3984800` + `f9999cc9a`, audited `0 P0 / 0 P1`, with live regression suite
+     `test/lean_kernel/test_phoas_jit_bridge.sh`).
    - `TypeChecker/MutationTest.lean`: formal refutations of dropping any of the 3 Mode-V gates
      (closed empty `lctx`, `<= std3` axiom check, or `EnvPinned`).
 
@@ -151,10 +155,10 @@ All live tests link the verified LeanQbe ELF64 `.o`s against upstream Lean
   `lk_sf_*.o`, `lk_wp_hook.o`, `jit_wp_emit.o`) are emitted directly from LeanQbe-certified
   `Cert.code` streams without `PrintC` or a host C compiler.
 - Host-side C++17 integration shims (`test/lean_kernel/lk_full_kernel_shim.cpp`,
-  `lk_kernel_shim.cpp`), the build-time pin table generator (`lk_trusted_pins.c`), the ~30-line
-  `W^X` `mmap`/`mprotect` trampoline, and the `.olean` `Std3CleanExt` C++ driver
-  (`test/lean_kernel/lk_std3_clean_hints.hpp`) remain outside the Lean proof. Mode 3B hint
-  verification delegates all soundness checks strictly to verified ELF64
+  `lk_kernel_shim.cpp`, `lk_phoas_jit_bridge.cpp`), the build-time pin table generator
+  (`lk_trusted_pins.c`), the ~30-line `W^X` `mmap`/`mprotect` trampoline, and the `.olean`
+  `Std3CleanExt` C++ driver (`test/lean_kernel/lk_std3_clean_hints.hpp`) remain outside the Lean
+  proof. Mode 3B hint verification delegates all soundness checks strictly to verified ELF64
   `lk_verify_module_clean_hints`.
 - Non-semantic upstream features intentionally omitted from the port (tracing, `diagnostics`,
   `sharecommon`, multi-threaded atomic RC, `lean_int_*`, formatted `Kernel.Exception` strings) are
