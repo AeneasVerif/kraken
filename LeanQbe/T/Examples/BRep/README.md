@@ -306,14 +306,14 @@ geometric producer/driver**:
     `ABSR -> CTX3D`, `SURF_* -> AX2 -> CP(3)`, `LINE -> CP(3) + VEC -> DIR(3)`, `StepVEdgeLoopOk`,
     `StepVFaceOk`, `StepVBwvVoidsOk` `WR5` `.F.`, `StepVRootsOk`) are verified on the Pass-1 slot
     table `ws`; (b) `StepRelSpec` (`Ref/StepRelSpec.lean`) defines the 5-layer relational
-    specification `StoresBRep` with exact `CReal` analytic geometry for elementary surfaces
-    (`PLANE`, `CYLINDRICAL_SURFACE`, `SPHERICAL_SURFACE`, `CONICAL_SURFACE`, `TOROIDAL_SURFACE`,
-    `DEGENERATE_TOROIDAL_SURFACE`) and curves (`LINE`, `CIRCLE`, `ELLIPSE`, `POLYLINE`), including
-    ISO 10303-42 `first_proj_axis` fallback `(0, 1, 0)` when `axis ∥ (1, 0, 0)`, explicit
-    `FACE_BOUND` / `ORIENTED_EDGE` witness wiring (`w.phiFb`), and cavity `ORIENTED_CLOSED_SHELL`
-    `.F.` witness wiring (`w.phiVoid`), while B-spline/NURBS/PCURVE entities carry structural
-    placeholders (positive rational weights, knot/pole arities, ASCII complex order) rather than
-    full Cox–de Boor evaluation; and (c) `stepVerify_sound_watertight` states the validator's
+    specification `StoresBRep` with exact `CReal` analytic geometry for the 5 elementary surfaces
+    (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`)
+    and 3 elementary curves (`LINE`, `CIRCLE`, `ELLIPSE`), including ISO 10303-42 `first_proj_axis`
+    fallback `(0, 1, 0)` when `axis ∥ (1, 0, 0)`, explicit `FACE_BOUND` / `ORIENTED_EDGE` witness
+    wiring (`w.phiFb`), and cavity `ORIENTED_CLOSED_SHELL` `.F.` witness wiring (`w.phiVoid`),
+    while `DEGENERATE_TOROIDAL_SURFACE`, `POLYLINE`, and B-spline/NURBS/PCURVE entities carry
+    structural placeholders (positive rational weights, knot/pole arities, ASCII complex order)
+    rather than full Cox–de Boor evaluation; and (c) `stepVerify_sound_watertight` states the validator's
     exact machine-checked Part-21 / AIC-511 / AIC-514 postconditions without claiming a full
     byte-to-`StoresBRep` decompiler or verifying geometric surface-curve incidence over $\mathbb{R}$.
 
@@ -642,7 +642,7 @@ lake env lean --run scripts/EmitBRepCertsAsm.lean --target bsp3d --out "$X64_OBJ
 lake env lean --run scripts/EmitQuadricSsiAsm.lean --out "$X64_OBJ_DIR/verified_brep_quadric_ssi_x64.S" --stats
 # Emit verified SLVS2 transcendental Krawczyk image (6 exported symbols, 16,343 B, 0 relocations):
 lake env lean --run scripts/EmitSlvs2Asm.lean --out "$X64_OBJ_DIR/verified_slvs2_krawczyk_x64.S"
-# Emit verified .step-on-disk validator (8 symbols, 16,995 B) & STEP exporter v2 (13 symbols, 12,992 B, 0 relocations):
+# Emit verified .step-on-disk validator (8 symbols, 20,230 B) & STEP exporter v2 (13 symbols, 12,992 B, 0 relocations):
 lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_verify --out "$X64_OBJ_DIR/verified_brep_step_verify_x64.S"
 lake env lean --run scripts/EmitStepVerifyAsm.lean --target step_export --out "$X64_OBJ_DIR/verified_brep_step_export_x64.S"
 ```
