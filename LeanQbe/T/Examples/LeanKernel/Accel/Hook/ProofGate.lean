@@ -934,7 +934,7 @@ u64 lk_ro_env_clean_lookup(u64 lk_env_ptr, u64 nm) {
 /* Strictly read-only cached `<= std3` proof gate:
  * - O(1) top-level `.const c []` fast path when `lk_ro_env_clean_lookup(lk_env_ptr, c) != 0`.
  * - O(|h|) leaf-pruned BFS treating already-clean constants as leaves.
- * - Falls back cleanly to `lk_ro_check_expr_std3` whenever `lk_env_ptr == 0` or `clean_valid == 0`. */
+ * - Falls back cleanly to `lk_ro_check_expr_std3` when `lk_env_ptr == 0` or `clean_valid == 0`. */
 u32 lk_ro_check_expr_std3_cached(
     u64 env, u64 proof_o, LkProofGateScratch *sc, u64 lk_env_ptr) {
   if (lk_env_ptr == 0ULL) {
