@@ -578,6 +578,51 @@ class TestBioGuardMerkleAnchorCache(unittest.TestCase):
             self.assertEqual(r_sh2.returncode, 0, r_sh2.stdout + r_sh2.stderr)
             self.assertNotIn("anchor=", r_sh2.stdout)
 
+    def test_r197_p1_1_same_size_replace_ref_cannot_bypass_or_poison_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo, _, _ = _make_anchored_repo(tmp_path, "origin_repo")
+            xdg = tmp_path / "xdg"
+            env = {"XDG_CACHE_HOME": str(xdg)}
+            secret = _synth_secret_verilog()
+            benign = "x" * len(secret)
+            self.assertEqual(len(secret.encode()), len(benign.encode()))
+            (repo / "notes.txt").write_text(secret, encoding="utf-8")
+            _git(repo, "add", "notes.txt")
+            _git(repo, "commit", "-q", "-m", "leak secret in notes.txt")
+            secret_sha = _git(repo, "rev-parse", "HEAD:notes.txt").stdout.strip()
+            benign_sha = _git(
+                repo, "hash-object", "-w", "--stdin", stdin_text=benign
+            ).stdout.strip()
+
+            # 1. Default refs/replace/<secret_sha> MUST NOT hide leak or poison clean_cache.
+            _git(repo, "update-ref", f"refs/replace/{secret_sha}", benign_sha)
+            try:
+                r_rep = _run_guard(repo, "--base", "HEAD~2", extra_env=env)
+                self.assertNotEqual(r_rep.returncode, 0, r_rep.stdout + r_rep.stderr)
+                self.assertIn("confidential BIO netlist/cell marker", r_rep.stderr)
+            finally:
+                _git(repo, "update-ref", "-d", f"refs/replace/{secret_sha}")
+
+            # 2. Non-default GIT_REPLACE_REF_BASE MUST ALSO fail closed.
+            _git(repo, "update-ref", f"refs/custom_replace/{secret_sha}", benign_sha)
+            try:
+                r_crep = _run_guard(
+                    repo,
+                    "--base",
+                    "HEAD~2",
+                    extra_env={**env, "GIT_REPLACE_REF_BASE": "refs/custom_replace/"},
+                )
+                self.assertNotEqual(r_crep.returncode, 0, r_crep.stdout + r_crep.stderr)
+                self.assertIn("confidential BIO netlist/cell marker", r_crep.stderr)
+            finally:
+                _git(repo, "update-ref", "-d", f"refs/custom_replace/{secret_sha}")
+
+            # 3. After removing replace refs, subsequent run STILL fails (zero cache poison).
+            r_after = _run_guard(repo, "--base", "HEAD~2", extra_env=env)
+            self.assertNotEqual(r_after.returncode, 0, r_after.stdout + r_after.stderr)
+            self.assertIn("confidential BIO netlist/cell marker", r_after.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

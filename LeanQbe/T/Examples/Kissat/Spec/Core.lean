@@ -129,6 +129,7 @@ public structure M6Geom (hp : BitVec 64) (ext : List (BitVec 64)) : Prop where
 
 /-! ## 1. `ArrayFieldTag` (`41` Kissat Array Fields) -/
 
+set_option genCtorIdx true in
 /-- Canonical tag for each of the `41` arrays addressed by `FullHdr` (`17` core + `24` scratch). -/
 public inductive ArrayFieldTag where
   | values

@@ -644,7 +644,7 @@ if [ "$headline_total" -gt 0 ]; then
 
   want="$(wc -l <"$TMP/selected_headlines.txt" | tr -d ' ')"
   if [ "$want" -gt 0 ]; then
-    audit_key="$(cat "$ROOT/lean-toolchain" "$ROOT/scripts/AuditAxioms.lean" "$ROOT/scripts/AuditAxiomsIR.lean" | sha256sum | cut -c1-16)"
+    audit_key="$(python3 -B "$ROOT/scripts/_common.py" audit-axioms-key "$ROOT")"
     local_bin="$ROOT/.lake/build/bin/audit_axioms"
     local_key_file="$ROOT/.lake/build/bin/audit_axioms.key"
     cache_dir="${AUDIT_AXIOMS_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe}"

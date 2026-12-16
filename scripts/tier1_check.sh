@@ -131,7 +131,7 @@ ensure_audit_axioms() {
     env "LEAN_NUM_THREADS=$jobs" lake build --wfail audit_axioms) >&2
   local local_bin="$ROOT/.lake/build/bin/audit_axioms"
   local audit_key
-  audit_key="$(cat "$ROOT/lean-toolchain" "$ROOT/scripts/AuditAxioms.lean" "$ROOT/scripts/AuditAxiomsIR.lean" | sha256sum | cut -c1-16)"
+  audit_key="$(python3 -B "$ROOT/scripts/_common.py" audit-axioms-key "$ROOT")"
   printf '%s\n' "$audit_key" >"$ROOT/.lake/build/bin/audit_axioms.key" 2>/dev/null || true
   local cache_dir="${AUDIT_AXIOMS_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe}"
   if mkdir -p "$cache_dir" 2>/dev/null; then

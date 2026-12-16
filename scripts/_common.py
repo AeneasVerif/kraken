@@ -487,7 +487,7 @@ def resolve_warm_main_wt() -> Path:
 
 
 def audit_axioms_cache_key(root: Path) -> str | None:
-    """Compute 16-char SHA-256 key over `lean-toolchain` + `scripts/AuditAxioms{,IR}.lean`."""
+    """Compute 16-char SHA-256 key over `lean-toolchain` + `AuditAxioms{,IR}` + `Std3GuardElab`."""
     tc, src = root / "lean-toolchain", resolve_script(root, "AuditAxioms.lean")
     if not (tc.is_file() and src.is_file()):
         return None
@@ -497,6 +497,9 @@ def audit_axioms_cache_key(root: Path) -> str | None:
     ir_src = src.parent / "AuditAxiomsIR.lean"
     if ir_src.is_file():
         h.update(ir_src.read_bytes())
+    std3_src = root / "LeanQbe" / "T" / "Native" / "Std3GuardElab.lean"
+    if std3_src.is_file():
+        h.update(std3_src.read_bytes())
     return h.hexdigest()[:16]
 
 
@@ -799,7 +802,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args:
         print(
             "Usage: _common.py <collect-headlines|scoped-tests|audit-batches|"
-            "check-closures|find-audit-axioms>",
+            "check-closures|find-audit-axioms|audit-axioms-key>",
             file=sys.stderr,
         )
         return 2
@@ -832,6 +835,11 @@ def main(argv: list[str] | None = None) -> int:
         if p is not None:
             print(p)
         return 0 if p is not None else 1
+    if cmd == "audit-axioms-key":
+        k = audit_axioms_cache_key(Path(args[1]).resolve())
+        if k is not None:
+            print(k)
+        return 0 if k is not None else 1
     print(f"unknown _common command: {cmd}", file=sys.stderr)
     return 2
 
