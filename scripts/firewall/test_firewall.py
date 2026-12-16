@@ -604,6 +604,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     "M4",
                     "M5",
                     "M6",
+                    "M7",
                     "A7",
                     "J1",
                 ],

@@ -610,7 +610,7 @@ private theorem tblocks_supportsSourceTables_of_supportsSource (lt : LegalTarget
       tblocks_supportsSourceTables_of_supportsSource lt bs h.2⟩
 end
 
-theorem Func.supportsSourceTables_of_supportsSource {lt : LegalTarget} {as rs : List Ty}
+private theorem func_supportsSourceTables_of_supportsSource {lt : LegalTarget} {as rs : List Ty}
     {f : Func as rs} (h : f.supportsSource lt = true) : f.supportsSourceTables lt = true := by
   simp only [Func.supportsSource, Func.supportsSourceTables, Bool.and_eq_true] at h ⊢
   exact ⟨h.1, tflat_supportsSourceTables_of_supportsSource lt _ h.2⟩
@@ -645,7 +645,7 @@ theorem supportsTablesAll_of_eq {lt : LegalTarget} {fs₁ fs₂ : List Fn} (heq 
 theorem supportsTablesAll_of_supportsAll {lt : LegalTarget} {fs : List Fn}
     (h : ∀ f ∈ fs, (f.earlyOpt).body.supportsSource lt = true) :
     ∀ f ∈ fs, (f.earlyOpt).body.supportsSourceTables lt = true :=
-  fun f hf => Func.supportsSourceTables_of_supportsSource (h f hf)
+  fun f hf => func_supportsSourceTables_of_supportsSource (h f hf)
 
 theorem supportsTablesAll_of_chunks {T : Target} {lt : LegalTarget} {tables : List CallTable}
     {exits : List Sym} {nX : Nat} :

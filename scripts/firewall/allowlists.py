@@ -198,6 +198,13 @@ M5_KRAKEN_READONLY_ALLOWLIST: dict[str, frozenset[str]] = {
     "LeanQbe/T/Logic/MemLemmas.lean": frozenset({"Kraken.Separation"}),
     "LeanQbe/T/OpsLemmas.lean": frozenset({"Kraken.Mem"}),
 }
+# Pre-existing cross-file public FQN collisions pending peer-held owner cleanup (shrink-only!).
+M7_FQN_COLLISION_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        # Peer-held by BoringSsl Lead (`FlightHelpers.lean:599` vs `FsmFinHelpers.lean:283`).
+        "LeanQbe.T.Examples.BoringSsl.Proofs.Ssl.Tls13Server.srvAeadState_set_seq",
+    }
+)
 H1_CORE_FORBIDDEN_MODS: frozenset[str] = frozenset(
     {"LeanQbe.T.Live", "LeanQbe.T.LiveW62", "LeanQbe.T.Spill"}
 )

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
+import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
@@ -34,43 +35,7 @@ open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-/-! ## 1. Pure Congruence & Pool Focus Helpers -/
-
-public theorem polyEval_congr_prefix (nOut : Nat) (σ : Nat → Bool)
-    {pool1 pool2 mOff1 mOff2 : List (BitVec 32)} {cl1 ch1 cl2 ch2 : List (BitVec 64)}
-    {bd n : Nat}
-    (hSl : ∀ i < n, MonoSliceOk pool1 (mOff1.getD i 0#32).toNat bd)
-    (hP : ∀ idx < bd, pool2.getD idx 0#32 = pool1.getD idx 0#32)
-    (hM : ∀ i < n, mOff2.getD i 0#32 = mOff1.getD i 0#32 ∧
-      cl2.getD i 0#64 = cl1.getD i 0#64 ∧ ch2.getD i 0#64 = ch1.getD i 0#64) :
-    polyEval nOut σ pool2 mOff2 cl2 ch2 n = polyEval nOut σ pool1 mOff1 cl1 ch1 n := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    rw [polyEval_succ, polyEval_succ,
-      ih (fun i hi => hSl i (by omega)) (fun i hi => hM i (by omega))]
-    congr 1
-    have hmn := hM n (Nat.lt_succ_self n)
-    have hsn := hSl n (Nat.lt_succ_self n)
-    have hsy : symListAt pool2 (mOff2.getD n 0#32).toNat =
-        symListAt pool1 (mOff1.getD n 0#32).toNat := by
-      rw [hmn.1]; simp only [symListAt, hP _ hsn.1]
-      exact List.map_congr_left fun i hi =>
-        by have := List.mem_range.mp hi; have := hsn.2; rw [hP _ (by omega)]
-    simp only [termEval, hsy, hmn.2.1, hmn.2.2]
-
-public theorem monoTotalWords_congr_prefix
-    {pool1 pool2 mOff1 mOff2 : List (BitVec 32)} {bd n : Nat}
-    (hSl : ∀ i < n, MonoSliceOk pool1 (mOff1.getD i 0#32).toNat bd)
-    (hP : ∀ idx < bd, pool2.getD idx 0#32 = pool1.getD idx 0#32)
-    (hM : ∀ i < n, mOff2.getD i 0#32 = mOff1.getD i 0#32) :
-    monoTotalWords pool2 mOff2 n = monoTotalWords pool1 mOff1 n := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    rw [monoTotalWords_succ, monoTotalWords_succ,
-      ih (fun i hi => hSl i (by omega)) (fun i hi => hM i (by omega)),
-      hM n (Nat.lt_succ_self n), hP _ (hSl n (Nat.lt_succ_self n)).1]
+/-! ## 1. Pool Focus Helpers -/
 
 private theorem tMem_focus_pool (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
     (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))

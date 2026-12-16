@@ -1,4 +1,4 @@
-"""Hints (H1), RB64 A7-cleanliness (A7), and Lean 4.37 module-system (M1-M6) firewall checks."""
+"""Hints (H1), RB64 A7-cleanliness (A7), and Lean 4.37 module-system (M1-M7) firewall checks."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 from lean_imports import (
     BARRELS,
     ImportStmt,
+    _map_fork_or_inline,
     list_lean_file_strs,
     rel_path_to_mod,
     scan_import_all_sites,
@@ -32,6 +33,7 @@ from .allowlists import (
     M4_PROOF_EXACT_MODS,
     M4_PROOF_PREFIXES,
     M5_KRAKEN_READONLY_ALLOWLIST,
+    M7_FQN_COLLISION_ALLOWLIST,
     MODSYS_ROOTS,
 )
 from .models import Violation, load_imports, load_module_imports, rel_stem, root_prefix
@@ -525,6 +527,277 @@ def check_m6_hub_and_leaf_tests(
                         )
                     )
     return violations
+
+
+_M7_CMT_STR_RE = re.compile(r'/-|-/|--[^\n]*|"(?:\\.|[^"\\])*"', re.S)
+_M7_ATTR_PFX = r"(?:@\[[^\]]*\]\s*)*"
+_M7_MODS = (
+    r"(?:(?:public|private|protected|noncomputable|unsafe|partial|local|scoped|meta|nonrec)\s+)*"
+)
+_M7_IDENT = r'(?:«[^»]+»|[^\s:({\[,=<>@"`]+)'
+_M7_DECL_LINE_RE = re.compile(
+    rf"^(?P<indent>[ \t]*){_M7_ATTR_PFX}(?P<mods>{_M7_MODS})"
+    r"(?P<kw>def|abbrev|theorem|lemma|structure|inductive|class|opaque|axiom)\s+"
+    rf"(?P<name>{_M7_IDENT})"
+)
+_M7_NS_RE = re.compile(rf"^namespace\s+({_M7_IDENT})\s*$")
+_M7_SEC_RE = re.compile(
+    rf"^{_M7_ATTR_PFX}(?P<mods>(?:(?:public|private|meta|noncomputable)\s+)*)"
+    rf"section(?:\s+(?P<name>{_M7_IDENT}))?\s*$"
+)
+_M7_MUT_RE = re.compile(r"^mutual\s*$")
+_M7_END_RE = re.compile(rf"^end(?:\s+({_M7_IDENT}))?\s*$")
+_M7_MOD_RE = re.compile(r"^module\s*$")
+
+
+def _strip_cmt_str_m7(src: str) -> str:
+    """Strip Lean comments (`--`, nested `/- -/`) and string literals, preserving newlines."""
+    if "/-" not in src and '"' not in src and "--" not in src:
+        return src
+    out: list[str] = []
+    pos = 0
+    depth = 0
+    for m in _M7_CMT_STR_RE.finditer(src):
+        tok = m.group(0)
+        s, e = m.span()
+        if depth == 0:
+            if s > pos:
+                out.append(src[pos:s])
+            if tok == "/-":
+                depth = 1
+            elif tok.startswith('"'):
+                nl = tok.count("\n")
+                out.append('""' + ("\n" * nl if nl else ""))
+            elif tok.startswith("--"):
+                pass
+            else:
+                out.append(tok)
+            pos = e
+        else:
+            if tok == "/-":
+                depth += 1
+            elif tok == "-/":
+                depth -= 1
+                if depth == 0:
+                    nl = src[pos:e].count("\n")
+                    if nl:
+                        out.append("\n" * nl)
+                    pos = e
+    if depth == 0 and pos < len(src):
+        out.append(src[pos:])
+    elif depth > 0:
+        nl = src[pos:].count("\n")
+        if nl:
+            out.append("\n" * nl)
+    return "".join(out)
+
+
+def extract_public_fqns(src: str) -> list[tuple[str, int]]:
+    """Extract `(fqn, line_no)` for all top-level/mutual public declarations in Lean source."""
+    clean = _strip_cmt_str_m7(src)
+    lines = clean.splitlines()
+    is_module = False
+    for ln in lines:
+        s = ln.strip()
+        if not s:
+            continue
+        is_module = bool(_M7_MOD_RE.match(s))
+        break
+    # Scope stack entries: (kind, ns_parts, scope_name, prev_in_pub_sec)
+    stack: list[tuple[str, list[str], str | None, bool]] = []
+    ns: list[str] = []
+    in_pub_sec = not is_module
+    in_mutual = 0
+    out: list[tuple[str, int]] = []
+    for lno, raw_ln in enumerate(lines, 1):
+        if not raw_ln:
+            continue
+        c0 = raw_ln[0]
+        if c0 not in " \t@acdilmnopst":
+            continue
+        if c0 not in " \t":
+            s = raw_ln.strip()
+            if c0 == "n" and s.startswith("namespace "):
+                m_ns = _M7_NS_RE.match(s)
+                if m_ns:
+                    parts = m_ns.group(1).split(".")
+                    stack.append(("ns", parts, m_ns.group(1), in_pub_sec))
+                    ns.extend(parts)
+                    continue
+            if "section" in s:
+                m_sec = _M7_SEC_RE.match(s)
+                if m_sec:
+                    mods = m_sec.group("mods").split()
+                    if "private" in mods:
+                        new_pub = False
+                    elif "public" in mods:
+                        new_pub = True
+                    else:
+                        new_pub = in_pub_sec
+                    stack.append(("sec", [], m_sec.group("name"), in_pub_sec))
+                    in_pub_sec = new_pub
+                    continue
+            if c0 == "m" and _M7_MUT_RE.match(s):
+                stack.append(("mut", [], None, in_pub_sec))
+                in_mutual += 1
+                continue
+            if c0 == "e" and (s == "end" or s.startswith("end ")):
+                m_end = _M7_END_RE.match(s)
+                if m_end:
+                    ename = m_end.group(1)
+                    if stack:
+                        if ename is None:
+                            kind, parts, _, prev_pub = stack.pop()
+                            if kind == "ns":
+                                del ns[-len(parts) :]
+                            elif kind == "mut":
+                                in_mutual = max(0, in_mutual - 1)
+                            in_pub_sec = prev_pub
+                        else:
+                            eparts = ename.split(".")
+                            while stack:
+                                kind, parts, sname, prev_pub = stack.pop()
+                                if kind == "mut":
+                                    in_mutual = max(0, in_mutual - 1)
+                                    in_pub_sec = prev_pub
+                                    continue
+                                if kind == "sec":
+                                    in_pub_sec = prev_pub
+                                    if sname == ename:
+                                        break
+                                    continue
+                                del ns[-len(parts) :]
+                                in_pub_sec = prev_pub
+                                if parts == eparts:
+                                    break
+                                if len(parts) > len(eparts) and parts[-len(eparts) :] == eparts:
+                                    rem = parts[: -len(eparts)]
+                                    stack.append(("ns", rem, ".".join(rem), prev_pub))
+                                    ns.extend(rem)
+                                    break
+                                if len(eparts) > len(parts) and eparts[-len(parts) :] == parts:
+                                    eparts = eparts[: -len(parts)]
+                                    continue
+                                break
+                    continue
+        else:
+            if in_mutual == 0:
+                continue
+        m_d = _M7_DECL_LINE_RE.match(raw_ln)
+        if not m_d:
+            continue
+        if m_d.group("indent") and in_mutual == 0:
+            continue
+        mods = set(m_d.group("mods").split())
+        if "private" in mods:
+            continue
+        if is_module and not in_pub_sec and "public" not in mods:
+            continue
+        name = m_d.group("name")
+        if name.startswith("_root_."):
+            fqn = name[len("_root_.") :]
+        elif ns:
+            fqn = ".".join(ns) + "." + name
+        else:
+            fqn = name
+        out.append((fqn, lno))
+    return out
+
+
+def _extract_public_fqns_file(item: tuple[str, str]) -> tuple[str, list[tuple[str, int]]]:
+    abs_path, rel = item
+    try:
+        src = Path(abs_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return rel, []
+    return rel, extract_public_fqns(src)
+
+
+def check_m7_hub_fqn_collisions(
+    root: Path,
+    all_files: list[str],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    mod_by_rel: Mapping[str, str] | None = None,
+    allowlist: AbstractSet[str] | None = None,
+) -> tuple[list[str], list[Violation]]:
+    """M7: Ban cross-file public FQN collisions within any hub's `public import` closure."""
+    pfx = root_prefix(root)
+    eff_allow = M7_FQN_COLLISION_ALLOWLIST if allowlist is None else allowlist
+
+    rel_by_mod: dict[str, str] = {}
+    for rel in all_files:
+        mod = (
+            mod_by_rel[rel]
+            if (mod_by_rel is not None and rel in mod_by_rel)
+            else rel_path_to_mod(rel)
+        )
+        rel_by_mod[mod] = rel
+    for hub in sorted(BARRELS):
+        if hub not in rel_by_mod:
+            hrel = hub.replace(".", "/") + ".lean"
+            if os.path.isfile(pfx + hrel):
+                rel_by_mod[hub] = hrel
+
+    present_hubs = [hub for hub in sorted(BARRELS) if hub in rel_by_mod]
+    if not present_hubs:
+        return [], []
+
+    pub_imps: dict[str, list[str]] = {}
+    for mod, rel in rel_by_mod.items():
+        imps = load_imports(pfx + rel, cache)
+        pub_imps[mod] = [imp.module for imp in imps if imp.is_public]
+
+    hub_closures: dict[str, set[str]] = {}
+    all_hub_mods: set[str] = set()
+    for hub in present_hubs:
+        vis: set[str] = {hub}
+        q: collections.deque[str] = collections.deque([hub])
+        while q:
+            cur = q.popleft()
+            for nxt in pub_imps.get(cur, ()):
+                if nxt in rel_by_mod and nxt not in vis:
+                    vis.add(nxt)
+                    q.append(nxt)
+        hub_closures[hub] = vis
+        all_hub_mods |= vis
+
+    work = [(pfx + rel_by_mod[m], rel_by_mod[m]) for m in sorted(all_hub_mods)]
+    fqns_by_rel = dict(_map_fork_or_inline(_extract_public_fqns_file, work, chunksize=64))
+
+    collisions: dict[tuple[str, str, int, str, int], list[str]] = collections.defaultdict(list)
+    for hub, mods in sorted(hub_closures.items()):
+        owner: dict[str, tuple[str, int]] = {}
+        for mod in sorted(mods):
+            rel = rel_by_mod[mod]
+            for fqn, lno in fqns_by_rel.get(rel, ()):
+                if fqn in eff_allow:
+                    continue
+                prev = owner.get(fqn)
+                if prev is None:
+                    owner[fqn] = (mod, lno)
+                elif prev[0] != mod:
+                    (m1, l1), (m2, l2) = sorted([(prev[0], prev[1]), (mod, lno)])
+                    key = (fqn, rel_by_mod[m1], l1, rel_by_mod[m2], l2)
+                    collisions[key].append(hub)
+
+    violations: list[Violation] = []
+    for (fqn, rel1, l1, rel2, l2), hubs in sorted(collisions.items()):
+        hubs_s = ", ".join(hubs[:4]) + (f", +{len(hubs) - 4} more" if len(hubs) > 4 else "")
+        violations.append(
+            Violation(
+                leak_id="M7",
+                file=rel1,
+                line=l1,
+                module=fqn,
+                kind="m7-hub-fqn-collision",
+                detail=(
+                    f"duplicate public FQN `{fqn}` also exported by `{rel2}:{l2}` "
+                    f"(shared hub(s): {hubs_s})"
+                ),
+            )
+        )
+    return sorted(rel_by_mod[m] for m in all_hub_mods), violations
 
 
 def _reverse_bfs_reach(

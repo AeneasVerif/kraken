@@ -46,6 +46,7 @@ from .rules_modsys import (
     check_m4_proof_public_imports,
     check_m5_import_all_repo_wide,
     check_m6_hub_and_leaf_tests,
+    check_m7_hub_fqn_collisions,
     check_rb64_a7_firewall,
     format_m5_violation,
 )
@@ -138,13 +139,14 @@ def run_audit(
     modsys: bool = False,
     modsys_report_only: bool = False,
     m5_allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
+    m7_allowlist: AbstractSet[str] | None = None,
     ref_gf_theorems: Mapping[str, AbstractSet[str]] | None = None,
     spec_gf_max_viols: Mapping[str, int] | None = None,
     hints_gf_claims: AbstractSet[str] | None = None,
     j1_excluded_subdirs: tuple[str, ...] | None = None,
     j1_native_decide_allowlist: AbstractSet[str] | None = None,
 ) -> list[LeakGroupReport]:
-    """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`, `J1`) against `root`."""
+    """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M7`, `J1`) against `root`."""
     cache: dict[str, list[ImportStmt]] = {}
     path_exists: dict[str, bool] = {}
     pfx = root_prefix(root)
@@ -370,6 +372,9 @@ def run_audit(
         m6_viols = check_m6_hub_and_leaf_tests(
             root, all_modsys_files, cache, mod_by_rel=mod_by_rel
         )
+        m7_files, m7_viols = check_m7_hub_fqn_collisions(
+            root, all_modsys_files, cache, mod_by_rel=mod_by_rel, allowlist=m7_allowlist
+        )
         reports.extend(
             [
                 h1_report,
@@ -407,6 +412,13 @@ def run_audit(
                     label="Hub import ban & leaf-test hygiene (`rdeps == 0`)",
                     files=all_modsys_files,
                     violations=m6_viols,
+                    report_only=False,
+                ),
+                LeakGroupReport(
+                    leak_id="M7",
+                    label="Hub cross-file public FQN collision guard (`0` duplicate public FQNs)",
+                    files=m7_files,
+                    violations=m7_viols,
                     report_only=False,
                 ),
                 a7_report,
@@ -501,12 +513,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--modsys",
         action="store_true",
-        help="Enable Lean 4.37 module-system lints `M1`-`M6` (strict unless `--report-only`).",
+        help="Enable Lean 4.37 module-system lints `M1`-`M7` (strict unless `--report-only`).",
     )
     ap.add_argument(
         "--modsys-report-only",
         action="store_true",
-        help="Enable `M1`-`M6` in non-failing report-only mode (strict checks still fail).",
+        help="Enable `M1`-`M7` in non-failing report-only mode (strict checks still fail).",
     )
     ap.add_argument(
         "--max-per-group",

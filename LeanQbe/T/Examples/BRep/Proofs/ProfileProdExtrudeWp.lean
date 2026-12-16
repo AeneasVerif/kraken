@@ -134,7 +134,8 @@ private theorem bv64_ptr_succ64 (b : BitVec 64) (n : Nat) :
 public theorem vert3_append_raw {base p : BitVec 64} {xs : List ProfVert3Model} {rem : Nat}
     (hrem : 0 < rem) (hp : p = base + BitVec.ofNat 64 (32 * xs.length))
     (w0 w1 w2 w3 : BitVec 64) (v : ProfVert3Model)
-    (hIn : profInI64Range v.x ∧ profInI64Range v.y ∧ profInI64Range v.z ∧ profInI64Range v.w)
+    (hIn : profProdInI64Range v.x ∧ profProdInI64Range v.y ∧
+      profProdInI64Range v.z ∧ profProdInI64Range v.w)
     (hw : [w0, w1, w2, w3] = [BitVec.ofInt 64 v.x, BitVec.ofInt 64 v.y,
       BitVec.ofInt 64 v.z, BitVec.ofInt 64 v.w])
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -151,8 +152,9 @@ public theorem vert3_append_raw {base p : BitVec 64} {xs : List ProfVert3Model} 
 public theorem surf_append_raw {base p : BitVec 64} {xs : List ProfSurfModel} {rem : Nat}
     (hrem : 0 < rem) (hp : p = base + BitVec.ofNat 64 (64 * xs.length))
     (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64) (sf : ProfSurfModel)
-    (hIn : sf.kind < 2 ^ 64 ∧ profInI64Range sf.p0 ∧ profInI64Range sf.p1 ∧ profInI64Range sf.p2 ∧
-      profInI64Range sf.p3 ∧ profInI64Range sf.orient ∧ sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64)
+    (hIn : sf.kind < 2 ^ 64 ∧ profProdInI64Range sf.p0 ∧ profProdInI64Range sf.p1 ∧
+      profProdInI64Range sf.p2 ∧ profProdInI64Range sf.p3 ∧ profProdInI64Range sf.orient ∧
+      sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64)
     (hw : [w0, w1, w2, w3, w4, w5, w6, w7] = [BitVec.ofNat 64 sf.kind, BitVec.ofInt 64 sf.p0,
       BitVec.ofInt 64 sf.p1, BitVec.ofInt 64 sf.p2, BitVec.ofInt 64 sf.p3,
       BitVec.ofInt 64 sf.orient, BitVec.ofNat 64 sf.tag0, BitVec.ofNat 64 sf.tag1])
@@ -232,14 +234,14 @@ end
 private theorem profExtrudeSideSurf_inRange {z0 : Int} {s : ProfSegModel}
     (hz0 : profCoordOk z0) (hs : ProfSegWf 0 s) (he64 : s.entityId < 2 ^ 64) :
     let sf := profExtrudeSideSurf z0 s
-    sf.kind < 2 ^ 64 ∧ profInI64Range sf.p0 ∧ profInI64Range sf.p1 ∧
-    profInI64Range sf.p2 ∧ profInI64Range sf.p3 ∧ profInI64Range sf.orient ∧
+    sf.kind < 2 ^ 64 ∧ profProdInI64Range sf.p0 ∧ profProdInI64Range sf.p1 ∧
+    profProdInI64Range sf.p2 ∧ profProdInI64Range sf.p3 ∧ profProdInI64Range sf.orient ∧
     sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64 := by
   rcases hs with ⟨_, hx0, hy0, hx1, hy1, hcx, hcy, _, _, _⟩
   have hsq := profSqDist2D_bounds hx0 hy0 hcx hcy
   have hsh := profShoelaceTerm_bounds hx0 hy0 hx1 hy1
   unfold profCoordOk profCoordBound at hz0 hx0 hy0 hx1 hy1 hcx hcy
-  unfold profCoordBound at hsq hsh; dsimp only; unfold profExtrudeSideSurf profInI64Range
+  unfold profCoordBound at hsq hsh; dsimp only; unfold profExtrudeSideSurf profProdInI64Range
   by_cases hk : s.kind = 0
   · simp only [hk, ite_true, profSurfPlane, profTagWall]
     have hmul : (s.x1 - s.x0) * s.y0 - (s.y1 - s.y0) * s.x0 = s.x1 * s.y0 - s.x0 * s.y1 := by grind
@@ -405,11 +407,11 @@ public theorem brep_prof_extrude_emit_loop_wp (Γ : Env)
   have hLenN := bv64_ofNat_toNat_pp hLen64
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
   have h1N : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  have hz0R : profInI64Range ext.z0 := by
-    unfold profInI64Range profCoordOk profCoordBound at *; omega
-  have hz1R : profInI64Range ext.z1 := by
-    unfold profInI64Range profCoordOk profCoordBound at *; omega
-  have h1R : profInI64Range 1 := by unfold profInI64Range; omega
+  have hz0R : profProdInI64Range ext.z0 := by
+    unfold profProdInI64Range profCoordOk profCoordBound at *; omega
+  have hz1R : profProdInI64Range ext.z1 := by
+    unfold profProdInI64Range profCoordOk profCoordBound at *; omega
+  have h1R : profProdInI64Range 1 := by unfold profProdInI64Range; omega
   let st := lp.segStart; let cnt := lp.segCount; let mTot := segs.length
   have hMaxM : mTot ≤ 65536 := hLenMax; have hCnt2' : 2 ≤ cnt := hCnt2
   have hStLe' : st ≤ mTot := hStLe; have hCntLe' : cnt ≤ mTot - st := hCntLe
@@ -1068,15 +1070,17 @@ private theorem extrude_cap_split_pp {cntPtr vertsPtr surfsPtr facesPtr hesPtr :
   exact Eq.mp (congrFun (by sep_perm!) mC) hm
 /-! ## 4. `brep_prof_produce_extrude_wp` (`5`) -/
 private theorem profExtrudeCapSurfs_inRange {ext : ProfExtrudeParamsModel}
-    (hz0 : profInI64Range ext.z0) (hz1 : profCoordOk ext.z1)
+    (hz0 : profProdInI64Range ext.z0) (hz1 : profCoordOk ext.z1)
     (hbt : ext.botTag < 2 ^ 64) (htt : ext.topTag < 2 ^ 64) :
     let s0 := profExtrudeBotCapSurf ext; let s1 := profExtrudeTopCapSurf ext
-    (s0.kind < 2 ^ 64 ∧ profInI64Range s0.p0 ∧ profInI64Range s0.p1 ∧ profInI64Range s0.p2 ∧
-     profInI64Range s0.p3 ∧ profInI64Range s0.orient ∧ s0.tag0 < 2 ^ 64 ∧ s0.tag1 < 2 ^ 64) ∧
-    (s1.kind < 2 ^ 64 ∧ profInI64Range s1.p0 ∧ profInI64Range s1.p1 ∧ profInI64Range s1.p2 ∧
-     profInI64Range s1.p3 ∧ profInI64Range s1.orient ∧ s1.tag0 < 2 ^ 64 ∧ s1.tag1 < 2 ^ 64) := by
+    (s0.kind < 2 ^ 64 ∧ profProdInI64Range s0.p0 ∧ profProdInI64Range s0.p1 ∧
+     profProdInI64Range s0.p2 ∧ profProdInI64Range s0.p3 ∧ profProdInI64Range s0.orient ∧
+     s0.tag0 < 2 ^ 64 ∧ s0.tag1 < 2 ^ 64) ∧
+    (s1.kind < 2 ^ 64 ∧ profProdInI64Range s1.p0 ∧ profProdInI64Range s1.p1 ∧
+     profProdInI64Range s1.p2 ∧ profProdInI64Range s1.p3 ∧ profProdInI64Range s1.orient ∧
+     s1.tag0 < 2 ^ 64 ∧ s1.tag1 < 2 ^ 64) := by
   dsimp only [profExtrudeBotCapSurf, profExtrudeTopCapSurf, profSurfPlane, profTagCap0,
-    profTagCap1, profInI64Range] at hz0 ⊢; unfold profCoordOk profCoordBound at hz1
+    profTagCap1, profProdInI64Range] at hz0 ⊢; unfold profCoordOk profCoordBound at hz1
   exact ⟨⟨by omega, by omega, by omega, by omega, hz0, by omega, by omega, hbt⟩,
     ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, htt⟩⟩
 public theorem brep_prof_produce_extrude_wp (Γ : Env)
@@ -1188,7 +1192,7 @@ public theorem brep_prof_produce_extrude_wp (Γ : Env)
               ((3 : BitVec 64) * BitVec.ofNat 64 mTot) 0#64 cnt
               (by dsimp only [cnt, profExtrudeCounts]
                   exact ⟨by omega, by omega, by omega, by omega, by omega,
-                    by unfold profInI64Range; omega, by omega, by omega⟩)
+                    by unfold profProdInI64Range; omega, by omega, by omega⟩)
               (by dsimp only [cnt, profExtrudeCounts]
                   rw [hNVBv, hNSBv, hNHsBv, hEuBv, hNRBv, hNEBv])
               (fperm% hmEq0 : (ProfCountsSlot cntPtr ⋆ _) m)
@@ -1445,7 +1449,7 @@ public theorem brep_prof_revolve_measure_wp (Γ : Env)
   have hSegArrM := profSegRoArr_lift_eq hmEq0 hSArrR
   have hfN := bv64_ofNat_toNat_pp hf64; have hNSN := bv64_ofNat_toNat_pp hS64
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
   let fail6 := fun (hNV : ¬ (ProfInputWf 1 loops segs ∧ ProfRevolveParamsWf rev)) =>
     hQ 6#64 m (Or.inr rfl) (fail6_iff_pp hNV) (fun h => by cases h) (fun _ => hm0)
   unfold Func.wp brep_prof_revolve_measure_body
@@ -1644,7 +1648,7 @@ public theorem brep_prof_revolve_measure_wp (Γ : Env)
                           bv64_ofInt_add_pp, bv64_ofInt_sub_pp]; rfl
                       obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7, hmC⟩ := counts_store_raw wV wS wF wH
                         (BitVec.ofNat 64 nRings) (wV - wE + wF - BitVec.ofNat 64 nRings) wE 0#64 cnt
-                        (by dsimp only [cnt, profRevCounts, profInI64Range]
+                        (by dsimp only [cnt, profRevCounts, profProdInI64Range]
                             have hMulB : profRevNumSectors rev *
                                 profRevActivePrefix segs segs.length ≤ 4 * 65536 :=
                               Nat.mul_le_mul hSecLe (by omega)
@@ -1675,8 +1679,8 @@ public theorem brep_prof_revolve_emit_verts_wp (Γ : Env)
   have ltn := loadVal_sep_right_pp hmEq0 ltnR
   have hfN := bv64_ofNat_toNat_pp hf64; have hNSN := bv64_ofNat_toNat_pp hS64
   have h0N : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
-  have h1r : profInI64Range 1 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
+  have h1r : profProdInI64Range 1 := by unfold profProdInI64Range; omega
   rcases hInpWf with ⟨_, _, _, _, hSMax, hPart, hLpAll⟩
   have hSegWfAll : OpaqueProp (∀ i (hi : i < segs.length), ProfSegWf 1 (segs[i]'hi)) := ⟨by
     intro i hi
@@ -1896,10 +1900,10 @@ public theorem brep_prof_revolve_emit_verts_wp (Γ : Env)
 private theorem profRevEndCapSurf_inRange {rev : ProfRevolveParamsModel}
     (hWf : ProfRevolveParamsWf rev) (hf0 : rev.full360 = 0) (hc1 : rev.cap1Tag < 2 ^ 64) :
     let sf := profRevEndCapSurf rev
-    sf.kind < 2 ^ 64 ∧ profInI64Range sf.p0 ∧ profInI64Range sf.p1 ∧ profInI64Range sf.p2 ∧
-    profInI64Range sf.p3 ∧ profInI64Range sf.orient ∧ sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64 := by
-  have h0 := hWf.2 hf0
-  have hD0 : 0 ≤ rev.tDen * rev.tDen := Int.mul_nonneg (by omega) (by omega)
+    sf.kind < 2 ^ 64 ∧ profProdInI64Range sf.p0 ∧ profProdInI64Range sf.p1 ∧
+    profProdInI64Range sf.p2 ∧ profProdInI64Range sf.p3 ∧ profProdInI64Range sf.orient ∧
+    sf.tag0 < 2 ^ 64 ∧ sf.tag1 < 2 ^ 64 := by
+  have h0 := hWf.2 hf0; have hD0 : 0 ≤ rev.tDen * rev.tDen := Int.mul_nonneg (by omega) (by omega)
   have hN0 : 0 ≤ rev.tNum * rev.tNum := Int.mul_nonneg (by omega) (by omega)
   have hSq : rev.tDen * rev.tDen ≤ 16384 * 16384 := by
     unfold profCayleyDenBound at h0; exact Int.mul_le_mul h0.2.2.1 h0.2.2.1 (by omega) (by omega)
@@ -1915,7 +1919,7 @@ private theorem profRevEndCapSurf_inRange {rev : ProfRevolveParamsModel}
     Int.mul_nonneg (Int.mul_nonneg (by omega) h0.2.2.2.1) (by omega)
   rcases rev with ⟨f360, qq, tn, td, c0, c1, p0, p1⟩
   dsimp only at hWf hf0 hc1 h0 hD0 hN0 hSq hSqN h2NT h2NT0 ⊢
-  unfold profRevEndCapSurf profSurfPlane profTagCap1 profInI64Range; dsimp only
+  unfold profRevEndCapSurf profSurfPlane profTagCap1 profProdInI64Range; dsimp only
   by_cases htn : 0 < tn <;> simp only [htn, ite_true, ite_false, profRevEndTrig] <;>
     (rcases qq with _ | _ | _ | _ <;> simp only [] <;>
       exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, hc1⟩)
@@ -1936,7 +1940,7 @@ public theorem brep_prof_revolve_emit_cap_surfs_wp (Γ : Env) :
   have lsp := loadVal_sep_right_pp hmEq0 lspR; have lfp := loadVal_sep_right_pp hmEq0 lfpR
   have lq := loadVal_sep_right_pp hmEq0 lqR; have ltn := loadVal_sep_right_pp hmEq0 ltnR
   have ltd := loadVal_sep_right_pp hmEq0 ltdR; have hqN := bv64_ofNat_toNat_pp hq64
-  have h0r : profInI64Range 0 := by unfold profInI64Range; omega
+  have h0r : profProdInI64Range 0 := by unfold profProdInI64Range; omega
   have hS0Ptr : surfsPtr + (0 : BitVec 64) * (64 : BitVec 64) = surfsPtr := by simp
   have hS1Ptr : surfsPtr + (1 : BitVec 64) * (64 : BitVec 64) = surfsPtr + 64#64 := by simp
   have hF0Ptr : facesPtr + (0 : BitVec 64) * (32 : BitVec 64) = facesPtr := by simp
@@ -1958,12 +1962,11 @@ public theorem brep_prof_revolve_emit_cap_surfs_wp (Γ : Env) :
     · intro hc1; apply hJns; have hle := (bv64_ofInt_slt_false_iff_pp h0r htnr).mp hc1
       exact ⟨rfl, by simp [nSec, profRevNumSectors, hf0, show ¬ (0 < rev.tNum) by omega]⟩
   rintro _Jns ⟨nSecBv, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
-  have hSf0R : (profRevStartCapSurf rev).kind < 2 ^ 64 ∧
-      profInI64Range (profRevStartCapSurf rev).p0 ∧ profInI64Range (profRevStartCapSurf rev).p1 ∧
-      profInI64Range (profRevStartCapSurf rev).p2 ∧ profInI64Range (profRevStartCapSurf rev).p3 ∧
-      profInI64Range (profRevStartCapSurf rev).orient ∧
-      (profRevStartCapSurf rev).tag0 < 2 ^ 64 ∧ (profRevStartCapSurf rev).tag1 < 2 ^ 64 := by
-    dsimp only [profRevStartCapSurf, profSurfPlane, profTagCap0, profInI64Range]
+  let sf0 := profRevStartCapSurf rev
+  have hSf0R : sf0.kind < 2 ^ 64 ∧ profProdInI64Range sf0.p0 ∧ profProdInI64Range sf0.p1 ∧
+      profProdInI64Range sf0.p2 ∧ profProdInI64Range sf0.p3 ∧ profProdInI64Range sf0.orient ∧
+      sf0.tag0 < 2 ^ 64 ∧ sf0.tag1 < 2 ^ 64 := by
+    dsimp only [sf0, profRevStartCapSurf, profSurfPlane, profTagCap0, profProdInI64Range]
     exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, hc064⟩
   obtain ⟨s00, s01, s02, s03, s04, s05, s06, s07, ⟨P07, hP07⟩, hmS0⟩ :=
     surf_store_raw (p := surfsPtr + (0 : BitVec 64) * (64 : BitVec 64))

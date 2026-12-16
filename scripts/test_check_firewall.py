@@ -446,7 +446,7 @@ class TestPurityFirewalls(unittest.TestCase):
                 {"ref-forbidden-import", "ref-forbidden-decl"},
             )
 
-    def test_purity_spec_grandfather_ratchet_and_18_group_repo_clean(self) -> None:
+    def test_purity_spec_grandfather_ratchet_and_19_group_repo_clean(self) -> None:
         groups = cf.run_audit(
             REPO_ROOT,
             require_isa=True,
@@ -455,7 +455,7 @@ class TestPurityFirewalls(unittest.TestCase):
             purity_spec=True,
             modsys=True,
         )
-        self.assertEqual(len(groups), 18)
+        self.assertEqual(len(groups), 19)
         for grp in groups:
             self.assertEqual(grp.violations, [], f"{grp.leak_id}: {grp.violations}")
         for rel, cap in cf.PURITY_SPEC_GF_MAX_VIOLS.items():
@@ -582,7 +582,7 @@ class TestModsysFirewalls(unittest.TestCase):
 
             groups = cf.run_audit(root, modsys=True)
             by_id = {g.leak_id: g for g in groups}
-            for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
+            for mid in ("M1", "M2", "M3", "M4", "M5", "M6", "M7"):
                 self.assertIn(mid, by_id)
                 self.assertFalse(by_id[mid].report_only)
 
@@ -766,6 +766,90 @@ class TestModsysFirewalls(unittest.TestCase):
             wf("LeanQbe/T/OpsLemmas.lean", "module\nmeta import all Kraken.Mem\n")
             self.assertEqual(cf.main(["--root", str(root)]), 1)
 
+    def test_m7_hub_fqn_collision_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            # Clean hub: distinct public FQNs, same-name private/default-private decls,
+            # prime/question-mark siblings, and private-imported helper all PASS.
+            wf(
+                "LeanQbe/T/CoreHub.lean",
+                "module\n"
+                "public import LeanQbe.T.WrapA\n"
+                "public import LeanQbe.T.WrapB\n",
+            )
+            wf(
+                "LeanQbe/T/PrivOnly.lean",
+                "module\nnamespace LeanQbe.T.Demo\npublic def dupFn : Nat := 99\nend LeanQbe.T.Demo\n",
+            )
+            wf(
+                "LeanQbe/T/LeafA.lean",
+                "module\n"
+                "import LeanQbe.T.PrivOnly\n"
+                "namespace LeanQbe.T.Demo\n"
+                "private def sharedHelper : Nat := 1\n"
+                "def defaultPrivHelper : Nat := 1\n"
+                "public def foo : Nat := 1\n"
+                "public def listGet? : Nat := 1\n"
+                "public section\n"
+                "mutual\n"
+                "  def mutA : Nat := 1\n"
+                "end\n"
+                "def afterMut : Nat := 1\n"
+                "end\n"
+                "end LeanQbe.T.Demo\n",
+            )
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "namespace LeanQbe.T.Demo\n"
+                "private def sharedHelper : Nat := 2\n"
+                "def defaultPrivHelper : Nat := 2\n"
+                "public def foo' : Nat := 2\n"
+                "public theorem listGet?_spec : True := trivial\n"
+                "end LeanQbe.T.Demo\n",
+            )
+            wf("LeanQbe/T/WrapA.lean", "module\npublic import LeanQbe.T.LeafA\n")
+            wf("LeanQbe/T/WrapB.lean", "module\npublic import LeanQbe.T.LeafB\n")
+
+            groups = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            by_id = {g.leak_id: g for g in groups}
+            self.assertEqual(by_id["M7"].violations, [])
+            self.assertEqual(cf.main(["--root", str(root), "--modsys"]), 0)
+
+            # Transitive public FQN collision (including post-`mutual ... end` decl in public section).
+            wf(
+                "LeanQbe/T/LeafB.lean",
+                "module\n"
+                "namespace LeanQbe.T.Demo\n"
+                "@[expose] public section\n"
+                "def afterMut : Nat := 2\n"
+                "private def sharedHelper : Nat := 2\n"
+                "end\n"
+                "end LeanQbe.T.Demo\n",
+            )
+            groups_bad = cf.run_audit(root, modsys=True, m7_allowlist=frozenset())
+            m7_bad = {g.leak_id: g for g in groups_bad}["M7"].violations
+            self.assertEqual(len(m7_bad), 1, m7_bad)
+            self.assertEqual(m7_bad[0].kind, "m7-hub-fqn-collision")
+            self.assertEqual(m7_bad[0].module, "LeanQbe.T.Demo.afterMut")
+            self.assertEqual(m7_bad[0].file, "LeanQbe/T/LeafA.lean")
+            self.assertIn("LeanQbe/T/LeafB.lean:", m7_bad[0].detail)
+            self.assertIn("LeanQbe.T.CoreHub", m7_bad[0].detail)
+            self.assertEqual(cf.main(["--root", str(root), "--modsys"]), 1)
+            self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
+
+            # Allowlist suppresses only the allowlisted FQN.
+            groups_al = cf.run_audit(
+                root, modsys=True, m7_allowlist=frozenset({"LeanQbe.T.Demo.afterMut"})
+            )
+            self.assertEqual({g.leak_id: g for g in groups_al}["M7"].violations, [])
+
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
             REPO_ROOT,
@@ -775,7 +859,7 @@ class TestModsysFirewalls(unittest.TestCase):
             modsys_report_only=True,
         )
         by_id = {g.leak_id: g for g in groups}
-        for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
+        for mid in ("M1", "M2", "M3", "M4", "M5", "M6", "M7"):
             self.assertIn(mid, by_id)
             self.assertFalse(by_id[mid].report_only, f"{mid} should be strict (report_only=False)")
             self.assertEqual(
