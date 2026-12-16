@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioHardwar
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0Handoff
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreSiliconBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreFromBoot0Entry
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBoot0RealTrace
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.OssBus.RefinesAmbaBus
 
 /-!
@@ -71,11 +72,15 @@ end-to-end non-vacuity witness **`fiveCore_demo_nonvacuous`** strictly `<= std3`
      `fiveCore_bioSilicon_imemLoad_and_all4_cores`, `fiveCore_dual_silicon_transfer`,
      `fiveCore_dual_silicon_self_nonvacuous`.
 7. **Unified Entry From First `boot0` Instruction `pc = 0x6000_0000` Onwards
-   (`FiveCoreFromBoot0Entry`):**
+   (`FiveCoreFromBoot0Entry`, `FiveCoreBoot0RealTrace`):**
    - `fiveCoreSteps_of_boot0Steps_nonBio`, `boot0Peripherals_disjoint_bioM0`,
      `boot0Step_pc_is_pc64`, `boot0FromEntry_boot0Steps`, `fiveCore_from_boot0_entry_endToEnd`,
      `fiveCore_from_boot0_entry_dual_silicon`, `fiveCore_boot0_entry_to_coreUser_nonBio`,
-     `fiveCore_from_boot0_entry_nonvacuous`.
+     `fiveCore_from_boot0_entry_nonvacuous`,
+   - Zero-hypothesis single-execution real POR (`22.3M+` steps, RFC 8032 Ed25519ph slot-3
+     `verify_prehashed`, developer `erase_secrets`, `jump_to(0x6002_0000)` → 5-core):
+     `fiveCore_boot0_real_por_run`, `fiveCore_from_boot0_real_por_endToEnd`,
+     `fiveCore_from_boot0_real_por_dual_silicon`, `fiveCore_from_boot0_real_por_nonvacuous`.
 -/
 
 set_option autoImplicit false
@@ -393,5 +398,29 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms fiveCore_from_boot0_entry_nonvacuous
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_boot0_real_por_run'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_boot0_real_por_run
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_real_por_endToEnd'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_real_por_endToEnd
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_real_por_dual_silicon'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_real_por_dual_silicon
+
+/-- info:
+'LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.fiveCore_from_boot0_real_por_nonvacuous'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms fiveCore_from_boot0_real_por_nonvacuous
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore

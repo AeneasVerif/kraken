@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.BRep.Spec.StepExport
+public import LeanQbe.T.Examples.BRep.Ref.StepRelSpec
+import LeanQbe.T.Examples.BRep.Proofs.StepRelSpecMath
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
@@ -45,6 +47,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.Examples.BRep.Spec
+open LeanQbe.T.Examples.BRep.Ref
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Canonical `GeomVert` Entity-ID Bijection & 6-Tier Disjointness (`<= std3`) -/
@@ -60,7 +63,7 @@ public theorem stepCpId_ne_stepVpId (i j : Nat) : stepCpId i ≠ stepVpId j := b
 
 public theorem geomVertOfCpId_leftInv (i : Nat) : geomVertOfCpId (stepCpId i) = some i := by
   unfold geomVertOfCpId stepCpId
-  have h1 : 10 ≤ 10 + 2 * i ∧ (10 + 2 * i - 10) % 2 = 0 := by omega
+  have h1 : 20 ≤ 20 + 2 * i ∧ (20 + 2 * i - 20) % 2 = 0 := by omega
   rw [ite_eq_left h1]; congr 1; omega
 
 public theorem geomVertOfCpId_rightInv {id i : Nat} (h : geomVertOfCpId id = some i) :
@@ -68,13 +71,13 @@ public theorem geomVertOfCpId_rightInv {id i : Nat} (h : geomVertOfCpId id = som
   unfold geomVertOfCpId at h
   split at h
   · rename_i hc
-    have hi : (id - 10) / 2 = i := Option.some.inj h
+    have hi : (id - 20) / 2 = i := Option.some.inj h
     unfold stepCpId; omega
   · cases h
 
 public theorem geomVertOfVpId_leftInv (i : Nat) : geomVertOfVpId (stepVpId i) = some i := by
   unfold geomVertOfVpId stepVpId
-  have h1 : 10 ≤ 10 + 2 * i + 1 ∧ (10 + 2 * i + 1 - 10) % 2 = 1 := by omega
+  have h1 : 20 ≤ 20 + 2 * i + 1 ∧ (20 + 2 * i + 1 - 20) % 2 = 1 := by omega
   rw [ite_eq_left h1]; congr 1; omega
 
 public theorem geomVertOfVpId_rightInv {id i : Nat} (h : geomVertOfVpId id = some i) :
@@ -82,7 +85,7 @@ public theorem geomVertOfVpId_rightInv {id i : Nat} (h : geomVertOfVpId id = som
   unfold geomVertOfVpId at h
   split at h
   · rename_i hc
-    have hi : (id - 10) / 2 = i := Option.some.inj h
+    have hi : (id - 20) / 2 = i := Option.some.inj h
     unfold stepVpId; omega
   · cases h
 
@@ -148,13 +151,41 @@ public theorem stepSceneValid_closed_loops {sc : StepSceneModel}
   dsimp only at hL hC ⊢
   refine ⟨hL.1, fun k hk => congrArg stepVpId (hC k hk)⟩
 
-/-- Upper bound on all 6-tier entity IDs when `StepCountsValid sc` holds (`< 2^33`). -/
+/-- Upper bound on all 6-tier + ABSR/SDR entity IDs when `StepCountsValid sc` holds (`< 2^33`). -/
 public theorem stepShellBase_lt_2_33 {sc : StepSceneModel} (hC : StepCountsValid sc) :
     stepShellBase sc.verts.length sc.edges.length sc.hes.length sc.loops.length sc.faces.length +
-      2 * sc.nSheets < 2 ^ 33 := by
+      2 * sc.nSheets + 2 < 2 ^ 33 := by
   unfold StepCountsValid stepMaxCount at hC
   unfold stepShellBase stepFaceBase stepLoopBase stepHeBase stepEdgeBase
   omega
+
+/-- Root entities `#1..#17` are strictly disjoint from Tier-1..6 (`>= 20`), and `ABSR`/`SDR`
+are strictly above every shell/solid ID. -/
+public theorem stepRootIds_disjoint_tiers {nv ne nh nl nf ns i s : Nat}
+    (hs : s < ns) :
+    17 < stepCpId i ∧
+    stepMsbId nv ne nh nl nf s < stepAbsrId nv ne nh nl nf ns ∧
+    stepAbsrId nv ne nh nl nf ns < stepSdrId nv ne nh nl nf ns := by
+  simp only [stepCpId, stepMsbId, stepSdrId, stepAbsrId]
+  omega
+
+/-- All 4 complex entities emitted in `#9, #10, #11, #13` satisfy `StepRelSpec.StepComplexSorted`
+(strict ISO 10303-21 Section 12.2.5.3 ASCII alphabetical keyword ordering). -/
+public theorem stepExport_root_complex_sorted :
+    StepComplexSorted ["LENGTH_UNIT", "NAMED_UNIT", "SI_UNIT"] ∧
+    StepComplexSorted ["NAMED_UNIT", "PLANE_ANGLE_UNIT", "SI_UNIT"] ∧
+    StepComplexSorted ["NAMED_UNIT", "SI_UNIT", "SOLID_ANGLE_UNIT"] ∧
+    StepComplexSorted
+      ["GEOMETRIC_REPRESENTATION_CONTEXT", "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT",
+       "GLOBAL_UNIT_ASSIGNED_CONTEXT", "REPRESENTATION_CONTEXT"] := by
+  simp only [StepComplexSorted, stepAsciiLt]
+  refine ⟨⟨by decide +kernel, ⟨by decide +kernel, trivial⟩⟩,
+          ⟨by decide +kernel, ⟨by decide +kernel, trivial⟩⟩,
+          ⟨by decide +kernel, ⟨by decide +kernel, trivial⟩⟩,
+          ⟨by decide +kernel, ⟨by decide +kernel, ⟨by decide +kernel, trivial⟩⟩⟩⟩
+
+#assert_std3 stepRootIds_disjoint_tiers
+#assert_std3 stepExport_root_complex_sorted
 
 #assert_std3 stepCpId_injective
 #assert_std3 stepVpId_injective
@@ -177,93 +208,183 @@ private theorem asciiBytes_append (a b : String) :
   unfold asciiBytes
   rw [String.toList_append, List.map_append]
 
-private theorem stepHeaderBytes_split_prefix :
-    stepHeaderBytes = asciiBytes "ISO-10303-21;\nHEADER;\n" ++
+private theorem stepHeaderAp214Prefix_split_iso :
+    stepHeaderAp214PrefixBytes = asciiBytes "ISO-10303-21;\nHEADER;\n" ++
       asciiBytes
         ("FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
          "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
-         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n" ++
+         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n" ++
          "ENDSEC;\n" ++
-         "DATA;\n") := by
-  decide
+         "DATA;\n" ++
+         "#1=APPLICATION_CONTEXT('automotive design');\n" ++
+         "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+           "'automotive_design',2009,#1);\n") := by
+  decide +kernel
 
-private theorem stepHeaderBytes_split_data :
-    stepHeaderBytes =
+private theorem stepHeaderAp242Prefix_split_iso :
+    stepHeaderAp242PrefixBytes = asciiBytes "ISO-10303-21;\nHEADER;\n" ++
+      asciiBytes
+        ("FILE_DESCRIPTION(('LeanQbe BRep AP242'),'2;1');\n" ++
+         "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
+         "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" ++
+           " { 1 0 10303 442 1 1 4 }'));\n" ++
+         "ENDSEC;\n" ++
+         "DATA;\n" ++
+         "#1=APPLICATION_CONTEXT('managed model based 3d engineering');\n" ++
+         "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+           "'ap242_managed_model_based_3d_engineering',2013,#1);\n") := by
+  decide +kernel
+
+private theorem stepHeaderAp214Prefix_split_data :
+    stepHeaderAp214PrefixBytes =
       asciiBytes
         ("ISO-10303-21;\n" ++
          "HEADER;\n" ++
          "FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
          "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
-         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n") ++
-      asciiBytes "ENDSEC;\nDATA;\n" := by
-  decide
+         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }'));\n") ++
+      asciiBytes "ENDSEC;\nDATA;\n" ++
+      asciiBytes
+        ("#1=APPLICATION_CONTEXT('automotive design');\n" ++
+         "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+           "'automotive_design',2009,#1);\n") := by
+  decide +kernel
 
-private theorem stepHeaderBytes_split_ap214 :
-    stepHeaderBytes =
+private theorem stepHeaderAp242Prefix_split_data :
+    stepHeaderAp242PrefixBytes =
+      asciiBytes
+        ("ISO-10303-21;\n" ++
+         "HEADER;\n" ++
+         "FILE_DESCRIPTION(('LeanQbe BRep AP242'),'2;1');\n" ++
+         "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
+         "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF" ++
+           " { 1 0 10303 442 1 1 4 }'));\n") ++
+      asciiBytes "ENDSEC;\nDATA;\n" ++
+      asciiBytes
+        ("#1=APPLICATION_CONTEXT('managed model based 3d engineering');\n" ++
+         "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+           "'ap242_managed_model_based_3d_engineering',2013,#1);\n") := by
+  decide +kernel
+
+private theorem stepHeaderAp214Prefix_split_schema :
+    stepHeaderAp214PrefixBytes =
       asciiBytes
         ("ISO-10303-21;\n" ++
          "HEADER;\n" ++
          "FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
          "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
          "FILE_SCHEMA(('") ++
-      asciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }" ++
-      asciiBytes "'));\nENDSEC;\nDATA;\n" := by
-  decide
+      asciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }" ++
+      asciiBytes
+        ("'));\nENDSEC;\nDATA;\n" ++
+         "#1=APPLICATION_CONTEXT('automotive design');\n" ++
+         "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+           "'automotive_design',2009,#1);\n") := by
+  decide +kernel
+
+private theorem stepHeaderAp242Prefix_split_schema :
+    stepHeaderAp242PrefixBytes =
+      asciiBytes
+        ("ISO-10303-21;\n" ++
+         "HEADER;\n" ++
+         "FILE_DESCRIPTION(('LeanQbe BRep AP242'),'2;1');\n" ++
+         "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
+         "FILE_SCHEMA(('") ++
+      asciiBytes "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }" ++
+      asciiBytes
+        ("'));\nENDSEC;\nDATA;\n" ++
+         "#1=APPLICATION_CONTEXT('managed model based 3d engineering');\n" ++
+         "#2=APPLICATION_PROTOCOL_DEFINITION('international standard'," ++
+           "'ap242_managed_model_based_3d_engineering',2013,#1);\n") := by
+  decide +kernel
+
+private theorem list_prefix_append {α : Type} {xs p r rest : List α} (h : xs = p ++ r) :
+    ∃ suf, xs ++ rest = p ++ suf :=
+  ⟨r ++ rest, by rw [h, List.append_assoc]⟩
+
+private theorem list_mid_append {α : Type} {xs p m r rest : List α} (h : xs = p ++ m ++ r) :
+    ∃ pre suf, xs ++ rest = pre ++ m ++ suf :=
+  ⟨p, r ++ rest, by rw [h]; simp only [List.append_assoc]⟩
 
 public theorem stepExportBytes_starts_with_iso (sc : StepSceneModel) :
     ∃ suf : List UInt8,
       stepExportBytes sc = asciiBytes "ISO-10303-21;\nHEADER;\n" ++ suf := by
-  unfold stepExportBytes
-  rw [stepHeaderBytes_split_prefix]
-  refine ⟨asciiBytes
-      ("FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
-       "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
-       "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n" ++
-       "ENDSEC;\n" ++
-       "DATA;\n") ++
-      stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++
-      stepLoopsBytes sc ++ stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes, ?_⟩
-  simp only [List.append_assoc]
+  unfold stepExportBytes stepSceneHeaderBytes
+  by_cases h : sc.flags % 2 = 1
+  · rw [ite_eq_left h]
+    unfold stepHeaderAp242Bytes
+    simpa only [List.append_assoc] using
+      list_prefix_append (rest := stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes ++
+        stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+        stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes) stepHeaderAp242Prefix_split_iso
+  · rw [ite_eq_right h]
+    unfold stepHeaderBytes
+    simpa only [List.append_assoc] using
+      list_prefix_append (rest := stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes ++
+        stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+        stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes) stepHeaderAp214Prefix_split_iso
 
 public theorem stepExportBytes_ends_with_end_iso (sc : StepSceneModel) :
     ∃ pre : List UInt8,
       stepExportBytes sc = pre ++ asciiBytes "ENDSEC;\nEND-ISO-10303-21;\n" := by
   unfold stepExportBytes stepFooterBytes
-  exact ⟨stepHeaderBytes ++ stepVertsBytes sc ++ stepEdgesBytes sc ++
+  exact ⟨stepSceneHeaderBytes sc ++ stepVertsBytes sc ++ stepEdgesBytes sc ++
     stepHesBytes sc ++ stepLoopsBytes sc ++ stepFacesBytes sc ++ stepShellsBytes sc,
     by simp only [List.append_assoc]⟩
 
 public theorem stepExportBytes_contains_data_sec (sc : StepSceneModel) :
     ∃ pre suf : List UInt8,
       stepExportBytes sc = pre ++ asciiBytes "ENDSEC;\nDATA;\n" ++ suf := by
-  unfold stepExportBytes
-  rw [stepHeaderBytes_split_data]
-  refine ⟨asciiBytes
-      ("ISO-10303-21;\n" ++
-       "HEADER;\n" ++
-       "FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
-       "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
-       "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\n"),
-    stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++
-      stepLoopsBytes sc ++ stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes, ?_⟩
-  simp only [List.append_assoc]
+  unfold stepExportBytes stepSceneHeaderBytes
+  by_cases h : sc.flags % 2 = 1
+  · rw [ite_eq_left h]
+    unfold stepHeaderAp242Bytes
+    simpa only [List.append_assoc] using
+      list_mid_append (rest := stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes ++
+        stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+        stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes) stepHeaderAp242Prefix_split_data
+  · rw [ite_eq_right h]
+    unfold stepHeaderBytes
+    simpa only [List.append_assoc] using
+      list_mid_append (rest := stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes ++
+        stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+        stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes) stepHeaderAp214Prefix_split_data
 
-public theorem stepExportBytes_contains_ap214_schema (sc : StepSceneModel) :
+public theorem stepExportBytes_contains_ap214_schema (sc : StepSceneModel)
+    (hAp214 : sc.flags % 2 = 0) :
     ∃ pre suf : List UInt8,
       stepExportBytes sc =
-        pre ++ asciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }" ++ suf := by
-  unfold stepExportBytes
-  rw [stepHeaderBytes_split_ap214]
-  refine ⟨asciiBytes
-      ("ISO-10303-21;\n" ++
-       "HEADER;\n" ++
-       "FILE_DESCRIPTION(('LeanQbe BRep AP214'),'2;1');\n" ++
-       "FILE_NAME('brep.stp','2026-12-14T00:00:00',('brep'),(''),'','','');\n" ++
-       "FILE_SCHEMA(('"),
-    asciiBytes "'));\nENDSEC;\nDATA;\n" ++
-      stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++
-      stepLoopsBytes sc ++ stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes, ?_⟩
-  simp only [List.append_assoc]
+        pre ++ asciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }" ++ suf := by
+  unfold stepExportBytes stepSceneHeaderBytes
+  rw [ite_eq_right (by omega : ¬ sc.flags % 2 = 1)]
+  unfold stepHeaderBytes
+  simpa only [List.append_assoc] using
+    list_mid_append (rest := stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes ++
+      stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+      stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes) stepHeaderAp214Prefix_split_schema
+
+public theorem stepExportBytes_contains_ap242_schema (sc : StepSceneModel)
+    (hAp242 : sc.flags % 2 = 1) :
+    ∃ pre suf : List UInt8,
+      stepExportBytes sc =
+        pre ++ asciiBytes
+          "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }" ++ suf := by
+  unfold stepExportBytes stepSceneHeaderBytes
+  rw [ite_eq_left hAp242]
+  unfold stepHeaderAp242Bytes
+  simpa only [List.append_assoc] using
+    list_mid_append (rest := stepRootProdBytes ++ stepRootUnitsBytes ++ stepRootOriginBytes ++
+      stepVertsBytes sc ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
+      stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes) stepHeaderAp242Prefix_split_schema
+
+public theorem stepExportBytes_contains_absr_sdr (sc : StepSceneModel) :
+    ∃ pre suf : List UInt8,
+      stepExportBytes sc = pre ++ stepAbsrSdrBytes sc ++ suf := by
+  unfold stepExportBytes stepShellsBytes
+  exact ⟨stepSceneHeaderBytes sc ++ stepVertsBytes sc ++ stepEdgesBytes sc ++
+      stepHesBytes sc ++ stepLoopsBytes sc ++ stepFacesBytes sc ++
+      stepRangeBytes sc.nSheets (fun s => stepShellOneBytes sc s),
+    stepFooterBytes, by simp only [List.append_assoc]⟩
 
 public theorem stepRangeBytes_zero (f : Nat → List UInt8) : stepRangeBytes 0 f = [] := by
   simp [stepRangeBytes]
@@ -296,7 +417,7 @@ public theorem stepExportBytes_contains_vert_record (sc : StepSceneModel)
   rw [getD_eq_getElem_step sc.verts i hi] at hR
   unfold stepExportBytes stepVertsBytes
   rw [hR]
-  exact ⟨stepHeaderBytes ++ p,
+  exact ⟨stepSceneHeaderBytes sc ++ p,
     s ++ stepEdgesBytes sc ++ stepHesBytes sc ++ stepLoopsBytes sc ++
       stepFacesBytes sc ++ stepShellsBytes sc ++ stepFooterBytes,
     by simp only [List.append_assoc]⟩
@@ -311,7 +432,7 @@ public theorem stepExportBytes_contains_edge_record (sc : StepSceneModel)
   rw [getD_eq_getElem_step sc.edges e he] at hR
   unfold stepExportBytes stepEdgesBytes
   rw [hR]
-  exact ⟨stepHeaderBytes ++ stepVertsBytes sc ++ p,
+  exact ⟨stepSceneHeaderBytes sc ++ stepVertsBytes sc ++ p,
     s ++ stepHesBytes sc ++ stepLoopsBytes sc ++ stepFacesBytes sc ++
       stepShellsBytes sc ++ stepFooterBytes,
     by simp only [List.append_assoc]⟩
@@ -320,6 +441,8 @@ public theorem stepExportBytes_contains_edge_record (sc : StepSceneModel)
 #assert_std3 stepExportBytes_ends_with_end_iso
 #assert_std3 stepExportBytes_contains_data_sec
 #assert_std3 stepExportBytes_contains_ap214_schema
+#assert_std3 stepExportBytes_contains_ap242_schema
+#assert_std3 stepExportBytes_contains_absr_sdr
 #assert_std3 stepExportBytes_contains_vert_record
 #assert_std3 stepExportBytes_contains_edge_record
 
@@ -776,21 +899,246 @@ public theorem stepSceneAt_in_frame {descPtr : BitVec 64} {sc : StepSceneModel}
 
 /-! ## 7. Verified Literal Chunk Concatenation Identities (`<= std3`) -/
 
-public theorem stepHeaderChunks_eq :
-    chunkBytesLE 0x303330312D4F5349 8 ++ chunkBytesLE 0x45480A3B31322D33 8 ++
-    chunkBytesLE 0x49460A3B52454441 8 ++ chunkBytesLE 0x52435345445F454C 8 ++
-    chunkBytesLE 0x28284E4F49545049 8 ++ chunkBytesLE 0x6562516E61654C27 8 ++
-    chunkBytesLE 0x5041207065524220 8 ++ chunkBytesLE 0x32272C2927343132 8 ++
-    chunkBytesLE 0x49460A3B2927313B 8 ++ chunkBytesLE 0x28454D414E5F454C 8 ++
-    chunkBytesLE 0x74732E7065726227 8 ++ chunkBytesLE 0x36323032272C2770 8 ++
-    chunkBytesLE 0x305434312D32312D 8 ++ chunkBytesLE 0x2730303A30303A30 8 ++
-    chunkBytesLE 0x277065726227282C 8 ++ chunkBytesLE 0x272C292727282C29 8 ++
-    chunkBytesLE 0x2927272C27272C27 8 ++ chunkBytesLE 0x535F454C49460A3B 8 ++
-    chunkBytesLE 0x272828414D454843 8 ++ chunkBytesLE 0x49544F4D4F545541 8 ++
-    chunkBytesLE 0x47495345445F4556 8 ++ chunkBytesLE 0x20302031207B204E 8 ++
-    chunkBytesLE 0x3132203330333031 8 ++ chunkBytesLE 0x2031203120312034 8 ++
-    chunkBytesLE 0x0A3B2929277D2031 8 ++ chunkBytesLE 0x0A3B434553444E45 8 ++
-    chunkBytesLE 0x00000A3B41544144 6 = stepHeaderBytes := by decide
+public theorem stepRootProdChunks_eq :
+    chunkBytesLE (0x55444F52503D3323 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45544E4F435F5443 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x31232C2727285458 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6E616863656D272C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0A3B29276C616369 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x55444F52503D3423 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x7065726227285443 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2770657262272C27 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x293323282C27272C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x52503D35230A3B29 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45445F544355444F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4E4F4954494E4946 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4954414D524F465F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x27272C2727284E4F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x36230A3B2934232C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x544355444F52503D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x54494E494645445F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x544E4F435F4E4F49 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x7261702728545845 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x696E696665642074 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x31232C276E6F6974 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6E6769736564272C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x503D37230A3B2927 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x445F544355444F52 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4F4954494E494645 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x676973656427284E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x35232C27272C276E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x38230A3B2936232C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x544355444F52503D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x54494E494645445F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x504148535F4E4F49 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2C27272C27272845 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0000000A3B293723 : BitVec 64).toNat (5 : BitVec 64).toNat =
+      stepRootProdBytes := by decide +kernel
+
+public theorem stepRootUnitsChunks_eq :
+    chunkBytesLE (0x474E454C283D3923 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2854494E555F4854 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x555F44454D414E29 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4953292A2854494E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4D2E2854494E555F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4D2E2C2E494C4C49 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x3B29292E45525445 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x414E283D3031230A : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x54494E555F44454D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x454E414C50292A28 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x555F454C474E415F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5F4953292854494E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2E2C242854494E55 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x292E4E4149444152 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x283D3131230A3B29 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4E555F44454D414E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5F4953292A285449 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2E2C242854494E55 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4149444152455453 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x44494C4F53292E4E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x555F454C474E415F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0A3B29292854494E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45434E553D323123 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5F59544E49415452 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5F4552555341454D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x494E555F48544957 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4854474E454C2854 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4552555341454D5F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2937302D452E3128 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x736964272C39232C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x63615F65636E6174 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x765F796361727563 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x63272C2765756C61 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6E6F697375666E6F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6361727563636120 : BitVec 64).toNat (8 : BitVec 64).toNat ++
+    chunkBytesLE (0x0000000A3B292779 : BitVec 64).toNat (5 : BitVec 64).toNat =
+      stepRootUnitsBytes := by decide +kernel
+
+public theorem stepRootOriginChunks_eq :
+    chunkBytesLE (0x4F4547283D333123 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x525F43495254454D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x544E455345525045 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4F435F4E4F495441 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x293328545845544E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x555F4C41424F4C47 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4E4941545245434E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x47495353415F5954 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x544E4F435F44454E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x3231232828545845 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4C41424F4C472929 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x53415F54494E555F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x435F44454E474953 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2828545845544E4F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x232C3031232C3923 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5250455229293131 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x495441544E455345 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45544E4F435F4E4F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x746E6F4327285458 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2C27312320747865 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x746E6F4320443327 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0A3B292927747865 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x545241433D343123 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4F505F4E41495345 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x282C272728544E49 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2E302C2E302C2E30 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x3D3531230A3B2929 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4F49544345524944 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2E30282C2727284E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x29292E312C2E302C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49443D3631230A3B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x284E4F4954434552 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x302C2E31282C2727 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0A3B29292E302C2E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x534958413D373123 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4D4543414C505F32 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x272844335F544E45 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x31232C3431232C27 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0A3B293631232C35 : BitVec 64).toNat (8 : BitVec 64).toNat =
+      stepRootOriginBytes := by decide +kernel
+
+public theorem stepHeaderAp214PrefixChunks_eq :
+    chunkBytesLE (0x303330312D4F5349 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45480A3B31322D33 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49460A3B52454441 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x52435345445F454C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x28284E4F49545049 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6562516E61654C27 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5041207065524220 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x32272C2927343132 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49460A3B2927313B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x28454D414E5F454C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x74732E7065726227 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x36323032272C2770 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x305434312D32312D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2730303A30303A30 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x277065726227282C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x272C292727282C29 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2927272C27272C27 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x535F454C49460A3B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x272828414D454843 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49544F4D4F545541 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x47495345445F4556 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x20302031207B204E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x3132203330333031 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2031203120332034 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4E450A3B2929277D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x41440A3B43455344 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x413D31230A3B4154 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49544143494C5050 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45544E4F435F4E4F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6F74756127285458 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6420657669746F6D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x3B29276E67697365 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4C5050413D32230A : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5F4E4F4954414349 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4C4F434F544F5250 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x54494E494645445F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x746E6927284E4F49 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6E6F6974616E7265 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x646E617473206C61 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x7561272C27647261 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x657669746F6D6F74 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x276E67697365645F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x31232C393030322C : BitVec 64).toNat (8 : BitVec 64).toNat ++
+    chunkBytesLE (0x00000000000A3B29 : BitVec 64).toNat (3 : BitVec 64).toNat =
+      stepHeaderAp214PrefixBytes := by decide +kernel
+
+public theorem stepHeaderAp242PrefixChunks_eq :
+    chunkBytesLE (0x303330312D4F5349 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x45480A3B31322D33 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49460A3B52454441 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x52435345445F454C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x28284E4F49545049 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6562516E61654C27 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5041207065524220 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x32272C2927323432 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x49460A3B2927313B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x28454D414E5F454C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x74732E7065726227 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x36323032272C2770 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x305434312D32312D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2730303A30303A30 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x277065726227282C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x272C292727282C29 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2927272C27272C27 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x535F454C49460A3B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x272828414D454843 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x414D5F3234325041 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4F4D5F444547414E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x455341425F4C4544 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x474E455F44335F44 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x474E495245454E49 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x20464C5F4D494D5F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x303120302031207B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x2032343420333033 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x277D203420312031 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x53444E450A3B2929 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x415441440A3B4345 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5050413D31230A3B : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4E4F49544143494C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x545845544E4F435F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6567616E616D2728 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x206C65646F6D2064 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6433206465736162 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x65656E69676E6520 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x0A3B2927676E6972 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x494C5050413D3223 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x505F4E4F49544143 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5F4C4F434F544F52 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4954494E49464544 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x65746E6927284E4F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x616E6F6974616E72 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x61646E617473206C : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x327061272C276472 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x67616E616D5F3234 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x6C65646F6D5F6465 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x335F64657361625F : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x656E69676E655F64 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x322C27676E697265 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x3B2931232C333130 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x000000000000000A : BitVec 64).toNat (1 : BitVec 64).toNat =
+      stepHeaderAp242PrefixBytes := by decide +kernel
+
+public theorem chunk_absr_pre_eq :
+    chunkBytesLE (0x45434E415644413D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x535F504552425F44 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5045525F45504148 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5441544E45534552 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x65726227284E4F49 : BitVec 64).toNat (8 : BitVec 64).toNat ++
+    chunkBytesLE (0x00373123282C2770 : BitVec 64).toNat (7 : BitVec 64).toNat =
+      asciiBytes "=ADVANCED_BREP_SHAPE_REPRESENTATION('brep',(#17" := by decide
+
+public theorem chunk_absr_suf_eq :
+    chunkBytesLE (0x0A3B293331232C29 : BitVec 64).toNat (8 : BitVec 64).toNat =
+      asciiBytes "),#13);\n" := by decide
+
+public theorem chunk_sdr_pre_eq :
+    chunkBytesLE (0x445F45504148533D : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4F4954494E494645 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x5345525045525F4E : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x4E4F495441544E45 : BitVec 64).toNat 8 ++
+    chunkBytesLE (0x000000002C382328 : BitVec 64).toNat (4 : BitVec 64).toNat =
+      asciiBytes "=SHAPE_DEFINITION_REPRESENTATION(#8," := by decide
 
 public theorem stepFooterChunks_eq :
     chunkBytesLE 0x0A3B434553444E45 8 ++ chunkBytesLE 0x2D4F53492D444E45 8 ++
@@ -911,7 +1259,14 @@ public theorem stepVec3Bytes_split (x y z : Int) :
   have h1 : asciiBytes ")" ++ asciiBytes ");\n" = asciiBytes "));\n" := by decide
   simp only [List.append_assoc, h1]
 
-#assert_std3 stepHeaderChunks_eq
+#assert_std3 stepRootProdChunks_eq
+#assert_std3 stepRootUnitsChunks_eq
+#assert_std3 stepRootOriginChunks_eq
+#assert_std3 stepHeaderAp214PrefixChunks_eq
+#assert_std3 stepHeaderAp242PrefixChunks_eq
+#assert_std3 chunk_absr_pre_eq
+#assert_std3 chunk_absr_suf_eq
+#assert_std3 chunk_sdr_pre_eq
 #assert_std3 stepFooterChunks_eq
 #assert_std3 stepSceneAt_in_frame
 #assert_std3 stepRangeBytes_zero

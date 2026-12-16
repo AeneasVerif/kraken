@@ -1,7 +1,7 @@
 # One per line: <module to import> <fully qualified constant>.
-# Verified C0 Canonical GeomVert-ID STEP AP214 Serializer (29 pure-GPR fns, 0 externs,
-# 0 exits, exact GeomVert <-> CARTESIAN_POINT bijection, closed ModuleOk + QbeUnit, and
-# dual-arch Amd64 + Arm64 byteSem realizations; all <= std3, 0 sorry).
+# Verified C0 Canonical GeomVert-ID STEP AP214 Ed.3 / AP242 Serializer (33 pure-GPR fns,
+# 0 externs, 0 exits, exact GeomVert <-> CARTESIAN_POINT bijection, closed ModuleOk + QbeUnit,
+# and dual-arch Amd64 + Arm64 byteSem realizations; all <= std3, 0 sorry).
 
 LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.stepCpId_injective
 LeanQbe.T.Examples.BRep.Proofs.StepExportMath LeanQbe.T.Examples.BRep.Proofs.geomVertOfCpId_leftInv

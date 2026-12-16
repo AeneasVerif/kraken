@@ -203,60 +203,106 @@ private def checkCallArgs (sizes : List Nat) (tags : List (Ty × RoTag)) :
     okHead && checkCallArgs sizes tags ms as
   | _ :: _, [], _ => false
 
-mutual
-private def checkRo (calleeMask : Sym → List (Option Nat)) (sizes : List Nat)
-    (tags : List (Ty × RoTag)) (ltys : List (List Ty)) : {rs : List Ty} → TFlat rs → Bool
-  | _, .let_ op k =>
-    match checkOpTags tags op with
-    | some tags' => checkRo calleeMask sizes tags' ltys k
-    | none => false
-  | _, .roAddr _ _ => false
-  | _, .fnAddr _ _ => false
-  | _, .load t a k =>
-    match roArgTag tags a with
-    | some (.same _) => checkRo calleeMask sizes ((t, .same none) :: tags) ltys k
-    | some (.ro idx off) =>
-      match listGet? sizes idx with
-      | some cap =>
-        decide (off + t.bytes ≤ cap) && checkRo calleeMask sizes ((t, .same none) :: tags) ltys k
-      | none => false
-    | none => false
-  | _, .store v a k =>
-    match roArgTag tags v, roArgTag tags a with
-    | some (.same _), some (.same _) => checkRo calleeMask sizes tags ltys k
-    | _, _ => false
-  | _, .call f bs args k _ =>
-    checkCallArgs sizes tags (calleeMask f) args &&
-      checkRo calleeMask sizes (pushSameTags bs tags) ltys k
-  | _, .callTable _ _ _ _ _ => false
-  | _, .callInd _ _ _ _ => false
-  | _, .stackalloc _ _ _ _ _ => false
-  | _, .jnz c t e =>
-    match roArgTag tags c with
-    | some (.same _) => checkRo calleeMask sizes tags ltys t && checkRo calleeMask sizes tags ltys e
-    | _ => false
-  | _, .jump (ts := ts) j args =>
-    match listGet? ltys j with
-    | some ts' =>
-      match listTyDecEq ts' ts with
-      | isTrue _ => allArgsSame tags args
-      | isFalse _ => false
-    | none => false
-  | _, .ret vs => allArgsSame tags vs
-  | _, .exit _ args => allArgsSame tags args
-  | _, .hlt => true
-  | _, .group (sig := sig) bodies k =>
-    let ltys' := pushTypes sig ltys
-    checkRoB calleeMask sizes tags ltys' bodies && checkRo calleeMask sizes tags ltys' k
+private noncomputable def checkRo (calleeMask : Sym → List (Option Nat)) (sizes : List Nat)
+    (tags : List (Ty × RoTag)) (ltys : List (List Ty)) {rs : List Ty} (tf : TFlat rs) : Bool :=
+  @TFlat.rec rs
+    (fun _ => List (Ty × RoTag) → List (List Ty) → Bool)
+    (fun _ _ => List (Ty × RoTag) → List (List Ty) → Bool)
+    (fun {_} op _ ih tags ltys =>
+      match checkOpTags tags op with
+      | some tags' => ih tags' ltys
+      | none => false)
+    (fun _ _ _ _ _ => false)
+    (fun _ _ _ _ _ => false)
+    (fun t a _ ih tags ltys =>
+      match roArgTag tags a with
+      | some (.same _) => ih ((t, .same none) :: tags) ltys
+      | some (.ro idx off) =>
+        match listGet? sizes idx with
+        | some cap => decide (off + t.bytes ≤ cap) && ih ((t, .same none) :: tags) ltys
+        | none => false
+      | none => false)
+    (fun {_} v a _ ih tags ltys =>
+      match roArgTag tags v, roArgTag tags a with
+      | some (.same _), some (.same _) => ih tags ltys
+      | _, _ => false)
+    (fun f {_} bs args _ _ ih tags ltys =>
+      checkCallArgs sizes tags (calleeMask f) args && ih (pushSameTags bs tags) ltys)
+    (fun _ {_} _ _ _ _ _ _ _ => false)
+    (fun _ {_} _ _ _ _ _ _ => false)
+    (fun _ _ _ _ _ _ _ _ _ => false)
+    (fun c _ _ iht ihe tags ltys =>
+      match roArgTag tags c with
+      | some (.same _) => iht tags ltys && ihe tags ltys
+      | _ => false)
+    (fun {ts} j args tags ltys =>
+      match listGet? ltys j with
+      | some ts' =>
+        match listTyDecEq ts' ts with
+        | isTrue _ => allArgsSame tags args
+        | isFalse _ => false
+      | none => false)
+    (fun vs tags _ => allArgsSame tags vs)
+    (fun _ {_} args tags _ => allArgsSame tags args)
+    (fun _ _ => true)
+    (fun {sig} _ _ ihb ihk tags ltys =>
+      let ltys' := pushTypes sig ltys
+      ihb tags ltys' && ihk tags ltys')
+    (fun _ _ => true)
+    (fun {ts} {_} _ _ ihb ihbs tags ltys =>
+      ihb (pushSameTags ts tags) ltys && ihbs tags ltys)
+    tf tags ltys
 
-private def checkRoB (calleeMask : Sym → List (Option Nat)) (sizes : List Nat)
-    (tags : List (Ty × RoTag)) (ltys : List (List Ty)) :
-    {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Bool
-  | _, _, .nil => true
-  | _, _, .cons (ts := ts) b bs =>
-    checkRo calleeMask sizes (pushSameTags ts tags) ltys b &&
-      checkRoB calleeMask sizes tags ltys bs
-end
+private noncomputable def checkRoB (calleeMask : Sym → List (Option Nat)) (sizes : List Nat)
+    (tags : List (Ty × RoTag)) (ltys : List (List Ty))
+    {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig) : Bool :=
+  @TBlocks.rec rs
+    (fun _ => List (Ty × RoTag) → List (List Ty) → Bool)
+    (fun _ _ => List (Ty × RoTag) → List (List Ty) → Bool)
+    (fun {_} op _ ih tags ltys =>
+      match checkOpTags tags op with
+      | some tags' => ih tags' ltys
+      | none => false)
+    (fun _ _ _ _ _ => false)
+    (fun _ _ _ _ _ => false)
+    (fun t a _ ih tags ltys =>
+      match roArgTag tags a with
+      | some (.same _) => ih ((t, .same none) :: tags) ltys
+      | some (.ro idx off) =>
+        match listGet? sizes idx with
+        | some cap => decide (off + t.bytes ≤ cap) && ih ((t, .same none) :: tags) ltys
+        | none => false
+      | none => false)
+    (fun {_} v a _ ih tags ltys =>
+      match roArgTag tags v, roArgTag tags a with
+      | some (.same _), some (.same _) => ih tags ltys
+      | _, _ => false)
+    (fun f {_} bs args _ _ ih tags ltys =>
+      checkCallArgs sizes tags (calleeMask f) args && ih (pushSameTags bs tags) ltys)
+    (fun _ {_} _ _ _ _ _ _ _ => false)
+    (fun _ {_} _ _ _ _ _ _ => false)
+    (fun _ _ _ _ _ _ _ _ _ => false)
+    (fun c _ _ iht ihe tags ltys =>
+      match roArgTag tags c with
+      | some (.same _) => iht tags ltys && ihe tags ltys
+      | _ => false)
+    (fun {ts} j args tags ltys =>
+      match listGet? ltys j with
+      | some ts' =>
+        match listTyDecEq ts' ts with
+        | isTrue _ => allArgsSame tags args
+        | isFalse _ => false
+      | none => false)
+    (fun vs tags _ => allArgsSame tags vs)
+    (fun _ {_} args tags _ => allArgsSame tags args)
+    (fun _ _ => true)
+    (fun {sig} _ _ ihb ihk tags ltys =>
+      let ltys' := pushTypes sig ltys
+      ihb tags ltys' && ihk tags ltys')
+    (fun _ _ => true)
+    (fun {ts} {_} _ _ ihb ihbs tags ltys =>
+      ihb (pushSameTags ts tags) ltys && ihbs tags ltys)
+    sig tb tags ltys
 
 /-- Build initial `(tags, sizes)` from a concrete pattern `pat : List (Option Nat)`. -/
 private def initRoTagsAux :
@@ -280,7 +326,7 @@ private def expandMask : List (Option Nat) → List (List (Option Nat))
     rest.map (none :: ·) ++ rest.map (some sz :: ·)
 
 /-- Decidable check that `fn` passes `checkRo` under every concrete sub-pattern of `mask`. -/
-private def checkFuncRoMask {as rs : List Ty} (calleeMask : Sym → List (Option Nat))
+private noncomputable def checkFuncRoMask {as rs : List Ty} (calleeMask : Sym → List (Option Nat))
     (mask : List (Option Nat)) (fn : Func as rs) : Bool :=
   let tf := reifyFunc fn
   (expandMask mask).all fun pat =>
@@ -925,7 +971,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
       wp ΓR QR XR (denote Val Cont tf vsR lsR) (mW.union cfg.mR)
   | .let_ op k, Q1, Q2, QR, X1, X2, XR, hQ, hX, tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR,
       hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     cases hop : checkOpTags tgs op with
     | none => rw [hop] at hchk; cases hchk
     | some tags' =>
@@ -949,12 +995,12 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
       dsimp only [denote]
       cases ha : denoteArgs vsR args <;> simp only [ha] at hR' ⊢ <;> exact hR'
   | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _, _, _, _, _, _ => by
-    unfold checkRo at hchk; cases hchk
+    dsimp only [checkRo] at hchk; cases hchk
   | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _, _, _, _, _, _ => by
-    unfold checkRo at hchk; cases hchk
+    dsimp only [checkRo] at hchk; cases hchk
   | .load t a k, _, _, _, _, _, _, hQ, hX, tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR,
       hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     cases htg : roArgTag tgs a with
     | none => rw [htg] at hchk; cases hchk
     | some tg =>
@@ -995,7 +1041,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
             (.cons (tg := .same none) ⟨rfl, rfl, trivial⟩ hvs) hls hchkK mW hdR hd1 hd2 hk1 hk2⟩
   | .store v a k, _, _, _, _, _, _, hQ, hX, tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR,
       hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     cases htgv : roArgTag tgs v with
     | none => rw [htgv] at hchk; cases hchk
     | some tgv =>
@@ -1032,7 +1078,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
             exact ⟨hokR, denote_roRemap hwf hΓ k hQ hX hvs hls hchk _ hdR' hd1' hd2' hk1 hk2⟩
   | .call f bs args k _, _, _, _, _, _, _, hQ, hX, tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR,
       hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     rw [Bool.and_eq_true] at hchk
     obtain ⟨hcargs, hchkK⟩ := hchk
     obtain ⟨es', a1, a2, aR, ha1, ha2, haR, hwf', hrelA⟩ :=
@@ -1051,16 +1097,16 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
       exact hX g cs ys mW' hdR' hd1' hd2' (he1 g cs ys _ hex1) (he2 g cs ys _ hex2)
   | .callTable _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hchk, _, _, _, _, _, _ => by
-    unfold checkRo at hchk; cases hchk
+    dsimp only [checkRo] at hchk; cases hchk
   | .callInd _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hchk, _, _, _, _, _, _ => by
-    unfold checkRo at hchk; cases hchk
+    dsimp only [checkRo] at hchk; cases hchk
   | .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hchk, _, _, _, _, _, _ => by
-    unfold checkRo at hchk; cases hchk
+    dsimp only [checkRo] at hchk; cases hchk
   | .jnz c t e, _, _, _, _, _, _, hQ, hX, tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR,
       hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     cases htg : roArgTag tgs c with
     | none => rw [htg] at hchk; cases hchk
     | some tg =>
@@ -1082,7 +1128,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
             denote_roRemap hwf hΓ e hQ hX hvs hls hce mW hdR hd1 hd2 (h1.2 hf) (h2.2 hf)⟩
   | .jump (ts := ts) j args, _, _, _, _, _, _, _, _, tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR,
       hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     have hlk := roLs_lookup hls ts j
     cases hg : listGet? ltys j with
     | none => rw [hg] at hchk; cases hchk
@@ -1101,7 +1147,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
         exact hjRel (vals aR) mW hdR hd1 hd2 h1 h2
   | .ret vs', _, _, _, _, _, _, hQ, _, tgs, _, vs1, vs2, vsR, _, _, _,
       hvs, _, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     obtain ⟨a1, a2, aR, ha1, ha2, haR, heq1, heq2⟩ := allArgsSame_rel hvs vs' hchk
     dsimp only [denote] at h1 h2 ⊢
     rw [ha1] at h1; rw [ha2] at h2; rw [haR]
@@ -1110,7 +1156,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
     exact hQ (vals aR) mW hdR hd1 hd2 h1 h2
   | .exit f args, _, _, _, _, _, _, _, hX, tgs, _, vs1, vs2, vsR, _, _, _,
       hvs, _, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     obtain ⟨a1, a2, aR, ha1, ha2, haR, heq1, heq2⟩ := allArgsSame_rel hvs args hchk
     dsimp only [denote] at h1 h2 ⊢
     rw [ha1] at h1; rw [ha2] at h2; rw [haR]
@@ -1121,7 +1167,7 @@ private theorem denote_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
     exact False.elim h1
   | .group (sig := sig) bodies k, Q1, Q2, QR, X1, X2, XR, hQ, hX,
       tgs, ltys, vs1, vs2, vsR, ls1, ls2, lsR, hvs, hls, hchk, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRo at hchk
+    dsimp only [checkRo] at hchk
     rw [Bool.and_eq_true] at hchk
     obtain ⟨hchkB, hchkK⟩ := hchk
     dsimp only [denote, wp] at h1 h2 ⊢
@@ -1195,11 +1241,11 @@ private theorem denoteB_get_roRemap {cfg : RoCfg} (hwf : cfg.Wf)
       wp ΓR QR XR ((denoteB Val Cont tb vsR lsR).get i xs) (mW.union cfg.mR)
   | _ :: _, .cons b _, _, _, _, _, _, _, hQ, hX, _, .here, _, _, _, _, _, _, _, _,
       hvs, hls, hchk, xs, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRoB at hchk; rw [Bool.and_eq_true] at hchk
+    dsimp only [checkRoB] at hchk; rw [Bool.and_eq_true] at hchk
     exact denote_roRemap hwf hΓ b hQ hX (roVs_pushSame xs hvs) hls hchk.1 mW hdR hd1 hd2 h1 h2
   | _ :: _, .cons _ bs, _, _, _, _, _, _, hQ, hX, _, .there i, _, _, _, _, _, _, _, _,
       hvs, hls, hchk, xs, mW, hdR, hd1, hd2, h1, h2 => by
-    unfold checkRoB at hchk; rw [Bool.and_eq_true] at hchk
+    dsimp only [checkRoB] at hchk; rw [Bool.and_eq_true] at hchk
     exact denoteB_get_roRemap hwf hΓ bs hQ hX i hvs hls hchk.2 xs mW hdR hd1 hd2 h1 h2
 end
 

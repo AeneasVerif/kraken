@@ -17,8 +17,8 @@ meta import LeanQbe.T.Examples.BRep.Src.StepExport
 /-!
 # Sharded Callee Stack Bounds for `brepStepExportMod` (SysV x86-64)
 
-Computes reverse-accumulated callee stack bounds (`ext0..ext4`)
-across all `5` slices of `brepStepExportMod` (`29` functions,
+Computes reverse-accumulated callee stack bounds (`ext0..ext5`)
+across all `6` slices of `brepStepExportMod` (`33` functions,
 `maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports; hints are synthesized
 live via `(hints := live)` so zero `Hints` literals are serialized into `.olean.private`.
 -/
@@ -40,8 +40,8 @@ run_cmd do
   let flats : Array TFlatFn :=
     (LeanQbe.T.Examples.BRep.Src.StepExport.brepStepExportMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 29 then
-    throwError "Bounds (Amd64): expected 29 fns, got {flats.size}"
+  if flats.size != 33 then
+    throwError "Bounds (Amd64): expected 33 fns, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -62,7 +62,7 @@ run_cmd do
       allPairs := allPairs.push (sig, b)
     i := i + 1
   let slices : Array (Nat × Nat) :=
-    #[(0, 8), (8, 16), (16, 23), (23, 24), (24, 29)]
+    #[(0, 8), (8, 16), (16, 22), (22, 27), (27, 28), (28, 33)]
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes
   liftCoreM do

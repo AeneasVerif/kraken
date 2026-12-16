@@ -28,8 +28,8 @@ arm64_img_lit brepStepExportImg := brepStepExportMeta
   with [enc0, enc1, enc2, enc3]
   exports
     ["brep_step_validate_verts_edges", "brep_step_validate_topo", "brep_step_validate_loops",
-      "brep_step_emit_header", "brep_step_emit_footer", "brep_step_emit_verts",
-      "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops", "brep_step_emit_faces",
-      "brep_step_emit_shells", "brep_step_export_canonical"]
+      "brep_step_emit_header", "brep_step_emit_header_ap242", "brep_step_emit_footer",
+      "brep_step_emit_verts", "brep_step_emit_edges", "brep_step_emit_hes", "brep_step_emit_loops",
+      "brep_step_emit_faces", "brep_step_emit_shells", "brep_step_export_canonical"]
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport

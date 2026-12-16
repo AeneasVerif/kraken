@@ -142,6 +142,7 @@ extern u64 leanqbe_brep_step_validate_verts_edges(const BrepStepDesc *desc);
 extern u64 leanqbe_brep_step_validate_topo(const BrepStepDesc *desc);
 extern u64 leanqbe_brep_step_validate_loops(const BrepStepDesc *desc);
 extern u64 leanqbe_brep_step_emit_header(u8 *buf, u64 cap, u64 pos);
+extern u64 leanqbe_brep_step_emit_header_ap242(u8 *buf, u64 cap, u64 pos);
 extern u64 leanqbe_brep_step_emit_footer(u8 *buf, u64 cap, u64 pos);
 extern u64 leanqbe_brep_step_emit_verts(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos);
 extern u64 leanqbe_brep_step_emit_edges(const BrepStepDesc *desc, u8 *buf, u64 cap, u64 pos);
@@ -198,11 +199,16 @@ static const StepEntity *step_table_find(const StepTable *t, u64 id) {
 }
 
 static void parse_and_audit_step(const char *txt, size_t len, StepTable *out,
-                                 bool check_watertight_edges) {
+                                 bool check_watertight_edges, bool expect_ap242) {
   /* 1. Envelope markers */
   CHECK(len >= 240);
   CHECK(strncmp(txt, "ISO-10303-21;\nHEADER;\n", 22) == 0);
-  CHECK(strstr(txt, "AUTOMOTIVE_DESIGN") != NULL);
+  if (expect_ap242) {
+    CHECK(strstr(txt, "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }") !=
+          NULL);
+  } else {
+    CHECK(strstr(txt, "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }") != NULL);
+  }
   const char *data_tok = strstr(txt, "ENDSEC;\nDATA;\n");
   CHECK(data_tok != NULL);
   const char *data_start = data_tok + strlen("ENDSEC;\nDATA;\n");
@@ -210,7 +216,7 @@ static void parse_and_audit_step(const char *txt, size_t len, StepTable *out,
   CHECK(footer_tok != NULL);
   CHECK((size_t)((footer_tok + strlen("ENDSEC;\nEND-ISO-10303-21;\n")) - txt) == len);
 
-  /* 2. Parse every #<id>=<KIND>(<body>); line in DATA section */
+  /* 2. Parse every #<id>=<KIND>(<body>); or #<id>=(<complex>); line in DATA section */
   out->count = 0;
   out->cap = 256;
   out->ents = (StepEntity *)calloc(out->cap, sizeof(StepEntity));
@@ -241,9 +247,13 @@ static void parse_and_audit_step(const char *txt, size_t len, StepTable *out,
     StepEntity *e = &out->ents[out->count++];
     e->id = (u64)id_val;
     size_t klen = (size_t)(lparen - (after_id + 1));
-    CHECK(klen > 0 && klen < sizeof(e->kind));
-    memcpy(e->kind, after_id + 1, klen);
-    e->kind[klen] = '\0';
+    CHECK(klen < sizeof(e->kind));
+    if (klen == 0) {
+      strcpy(e->kind, "COMPLEX");
+    } else {
+      memcpy(e->kind, after_id + 1, klen);
+      e->kind[klen] = '\0';
+    }
 
     size_t blen = (size_t)((nl - 2) - (lparen + 1));
     CHECK(blen < sizeof(e->body));
@@ -458,48 +468,52 @@ static void test_canonical_cube(u8 **out_ref_buf, u64 *out_ref_len) {
   free(staged);
 
   StepTable tab;
-  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab, true);
+  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab, true, false);
 
-  /* Exact entity count: 2*8 + 4*12 + 24 + 2*6 + 6*6 + 2*1 = 138 */
-  CHECK(tab.count == 138);
+  /* Exact entity count: 17 roots + (2*8 + 4*12 + 24 + 2*6 + 6*6 + 2*1) + ABSR + SDR = 157 */
+  CHECK(tab.count == 157);
 
-  /* Exact canonical GeomVert bijection: cp_id = 10+2*i, vp_id = 11+2*i */
+  /* Exact canonical GeomVert bijection: cp_id = 20+2*i, vp_id = 21+2*i (disjoint from #1..#17) */
   for (u64 i = 0; i < 8; i++) {
-    const StepEntity *cp = step_table_find(&tab, 10ULL + 2ULL * i);
-    const StepEntity *vp = step_table_find(&tab, 11ULL + 2ULL * i);
+    const StepEntity *cp = step_table_find(&tab, 20ULL + 2ULL * i);
+    const StepEntity *vp = step_table_find(&tab, 21ULL + 2ULL * i);
     CHECK(cp != NULL && strcmp(cp->kind, "CARTESIAN_POINT") == 0);
     CHECK(vp != NULL && strcmp(vp->kind, "VERTEX_POINT") == 0);
     char want_vp[64];
-    snprintf(want_vp, sizeof(want_vp), "'vp_%" PRIu64 "',#%" PRIu64, i, (u64)(10ULL + 2ULL * i));
+    snprintf(want_vp, sizeof(want_vp), "'vp_%" PRIu64 "',#%" PRIu64, i, (u64)(20ULL + 2ULL * i));
     CHECK(strcmp(vp->body, want_vp) == 0);
   }
 
   /* Verify every EDGE_CURVE uses canonical VERTEX_POINT IDs (zero vertex aliasing) */
-  const u64 base_e = 10ULL + 2ULL * 8ULL;
+  const u64 base_e = 20ULL + 2ULL * 8ULL;
   for (u64 e = 0; e < 12; e++) {
     const StepEntity *ec = step_table_find(&tab, base_e + 4ULL * e + 3ULL);
     CHECK(ec != NULL && strcmp(ec->kind, "EDGE_CURVE") == 0);
     char want_ec[96];
     snprintf(want_ec, sizeof(want_ec),
              "'ec_%" PRIu64 "',#%" PRIu64 ",#%" PRIu64 ",#%" PRIu64 ",.T.",
-             e, (u64)(11ULL + 2ULL * sc.edges[e].v_start),
-             (u64)(11ULL + 2ULL * sc.edges[e].v_end),
+             e, (u64)(21ULL + 2ULL * sc.edges[e].v_start),
+             (u64)(21ULL + 2ULL * sc.edges[e].v_end),
              (u64)(base_e + 4ULL * e + 2ULL));
     CHECK(strcmp(ec->body, want_ec) == 0);
   }
 
-  /* Check CLOSED_SHELL and MANIFOLD_SOLID_BREP */
-  const u64 base_s = 10ULL + 2ULL * 8ULL + 4ULL * 12ULL + 24ULL + 2ULL * 6ULL + 6ULL * 6ULL;
+  /* Check CLOSED_SHELL, MANIFOLD_SOLID_BREP, ABSR, and SDR */
+  const u64 base_s = 20ULL + 2ULL * 8ULL + 4ULL * 12ULL + 24ULL + 2ULL * 6ULL + 6ULL * 6ULL;
   const StepEntity *cs = step_table_find(&tab, base_s);
   const StepEntity *msb = step_table_find(&tab, base_s + 1ULL);
+  const StepEntity *absr = step_table_find(&tab, base_s + 2ULL);
+  const StepEntity *sdr = step_table_find(&tab, base_s + 3ULL);
   CHECK(cs != NULL && strcmp(cs->kind, "CLOSED_SHELL") == 0);
   CHECK(msb != NULL && strcmp(msb->kind, "MANIFOLD_SOLID_BREP") == 0);
+  CHECK(absr != NULL && strcmp(absr->kind, "ADVANCED_BREP_SHAPE_REPRESENTATION") == 0);
+  CHECK(sdr != NULL && strcmp(sdr->kind, "SHAPE_DEFINITION_REPRESENTATION") == 0);
 
   step_table_free(&tab);
   *out_ref_buf = buf;
   *out_ref_len = out_len;
-  printf("[PASS] Test 1: Canonical Cube (%" PRIu64
-         " bytes, 138 unique entities, 0 naked edges, 0 vertex aliasing)\n",
+  printf("[PASS] Test 1: Canonical Cube AP214 Ed.3 (%" PRIu64
+         " bytes, 157 unique entities, #1..#17+ABSR+SDR, 0 naked edges, 0 vertex aliasing)\n",
          out_len);
 }
 
@@ -519,10 +533,10 @@ static void test_t31_zero_epsilon_vertex_aliasing(void) {
   buf[out_len] = '\0';
 
   StepTable tab1;
-  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab1, true);
-  CHECK(tab1.count == 138);
-  const StepEntity *cp0 = step_table_find(&tab1, 10ULL);
-  const StepEntity *cp1 = step_table_find(&tab1, 12ULL);
+  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab1, true, false);
+  CHECK(tab1.count == 157);
+  const StepEntity *cp0 = step_table_find(&tab1, 20ULL);
+  const StepEntity *cp1 = step_table_find(&tab1, 22ULL);
   CHECK(cp0 != NULL && strcmp(cp0->body, "'gv_0',(-0.000001,-0.000001,-0.000001)") == 0);
   CHECK(cp1 != NULL && strcmp(cp1->body, "'gv_1',(0.000000,-0.000001,-0.000001)") == 0);
   step_table_free(&tab1);
@@ -540,17 +554,17 @@ static void test_t31_zero_epsilon_vertex_aliasing(void) {
   buf[out_len] = '\0';
 
   StepTable tab2;
-  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab2, true);
-  CHECK(tab2.count == 138);
+  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab2, true, false);
+  CHECK(tab2.count == 157);
   for (u64 i = 0; i < 8; i++) {
-    const StepEntity *cp = step_table_find(&tab2, 10ULL + 2ULL * i);
-    const StepEntity *vp = step_table_find(&tab2, 11ULL + 2ULL * i);
+    const StepEntity *cp = step_table_find(&tab2, 20ULL + 2ULL * i);
+    const StepEntity *vp = step_table_find(&tab2, 21ULL + 2ULL * i);
     CHECK(cp != NULL && vp != NULL);
     char want_cp[128];
     snprintf(want_cp, sizeof(want_cp), "'gv_%" PRIu64 "',(-1234567.890123,0.000000,0.000042)", i);
     CHECK(strcmp(cp->body, want_cp) == 0);
     char want_vp[64];
-    snprintf(want_vp, sizeof(want_vp), "'vp_%" PRIu64 "',#%" PRIu64, i, (u64)(10ULL + 2ULL * i));
+    snprintf(want_vp, sizeof(want_vp), "'vp_%" PRIu64 "',#%" PRIu64, i, (u64)(20ULL + 2ULL * i));
     CHECK(strcmp(vp->body, want_vp) == 0);
   }
   step_table_free(&tab2);
@@ -649,14 +663,16 @@ static void test_quadric_surfaces_and_hole(void) {
   buf[out_len] = '\0';
 
   StepTable tab;
-  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab, false);
+  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab, false, false);
 
   CHECK(strstr((const char *)buf, "FACE_OUTER_BOUND(") != NULL);
   CHECK(strstr((const char *)buf, "FACE_BOUND(") != NULL);
   CHECK(strstr((const char *)buf, "PLANE('f_0',") != NULL);
   CHECK(strstr((const char *)buf, "CYLINDRICAL_SURFACE('f_1',") != NULL);
   CHECK(strstr((const char *)buf, "SPHERICAL_SURFACE('f_2',") != NULL);
-  CHECK(strstr((const char *)buf, "CONICAL_SURFACE('f_3',") != NULL);
+  const char *cone_p = strstr((const char *)buf, "CONICAL_SURFACE('f_3',");
+  CHECK(cone_p != NULL);
+  CHECK(strstr(cone_p, ",2.500000,0.500000);") != NULL);
   CHECK(strstr((const char *)buf, "TOROIDAL_SURFACE('f_4',") != NULL);
   CHECK(strstr((const char *)buf, ",2.500000,0.500000);") != NULL);
 
@@ -777,7 +793,68 @@ static void test_invalid_topology_rejection(void) {
   printf("[PASS] Test 5: Invalid Topology Rejection (9/9 negative cases -> BREP_ERR_CERT_FAIL)\n");
 }
 
-int main(void) {
+static void test_ap242_mode_and_write(const char *ap214_path, const char *ap242_path) {
+  CubeScene sc;
+  init_cube_scene(&sc, 0, 10000000, 0, 10000000, 0, 10000000); /* 10x10x10 mm cube */
+  const u64 cap = 32768ULL;
+  u8 *buf = (u8 *)calloc(cap + 1, 1);
+  CHECK(buf != NULL);
+
+  if (ap214_path) {
+    u64 n214 = 0ULL;
+    CHECK(leanqbe_brep_step_export_canonical(&sc.desc, buf, cap, &n214) == BREP_OK);
+    FILE *fp = fopen(ap214_path, "wb");
+    CHECK(fp != NULL);
+    CHECK(fwrite(buf, 1, (size_t)n214, fp) == (size_t)n214);
+    fclose(fp);
+  }
+
+  /* AP242 mode via desc.flags bit 0 */
+  sc.desc.flags = 1ULL;
+  u64 out_len = 0ULL;
+  CHECK(leanqbe_brep_step_export_canonical(&sc.desc, buf, cap, &out_len) == BREP_OK);
+  buf[out_len] = '\0';
+
+  /* Cross-check staged AP242 emitter matches top-level byte-for-byte */
+  u8 *staged = (u8 *)calloc(cap + 1, 1);
+  CHECK(staged != NULL);
+  u64 pos = 0ULL;
+  pos = leanqbe_brep_step_emit_header_ap242(staged, cap, pos);
+  pos = leanqbe_brep_step_emit_verts(&sc.desc, staged, cap, pos);
+  pos = leanqbe_brep_step_emit_edges(&sc.desc, staged, cap, pos);
+  pos = leanqbe_brep_step_emit_hes(&sc.desc, staged, cap, pos);
+  pos = leanqbe_brep_step_emit_loops(&sc.desc, staged, cap, pos);
+  pos = leanqbe_brep_step_emit_faces(&sc.desc, staged, cap, pos);
+  pos = leanqbe_brep_step_emit_shells(&sc.desc, staged, cap, pos);
+  pos = leanqbe_brep_step_emit_footer(staged, cap, pos);
+  CHECK(pos == out_len);
+  CHECK(memcmp(buf, staged, (size_t)out_len) == 0);
+  free(staged);
+
+  StepTable tab;
+  parse_and_audit_step((const char *)buf, (size_t)out_len, &tab, true, true);
+  CHECK(tab.count == 157);
+  step_table_free(&tab);
+
+  if (ap242_path) {
+    FILE *fp = fopen(ap242_path, "wb");
+    CHECK(fp != NULL);
+    CHECK(fwrite(buf, 1, (size_t)out_len, fp) == (size_t)out_len);
+    fclose(fp);
+  }
+
+  free(buf);
+  printf("[PASS] Test 6: AP242 Mode (flags=1, %" PRIu64 " bytes, 157 entities, 0 naked edges)\n",
+         out_len);
+}
+
+int main(int argc, char **argv) {
+  const char *ap214_path = NULL;
+  const char *ap242_path = NULL;
+  for (int i = 1; i + 1 < argc; i++) {
+    if (strcmp(argv[i], "--write-ap214") == 0) ap214_path = argv[++i];
+    else if (strcmp(argv[i], "--write-ap242") == 0) ap242_path = argv[++i];
+  }
   u8 *ref_buf = NULL;
   u64 ref_len = 0ULL;
   test_canonical_cube(&ref_buf, &ref_len);
@@ -785,7 +862,8 @@ int main(void) {
   test_quadric_surfaces_and_hole();
   test_exhaustive_bounds_sweep(ref_buf, ref_len);
   test_invalid_topology_rejection();
+  test_ap242_mode_and_write(ap214_path, ap242_path);
   free(ref_buf);
-  printf("ALL 5 VERIFIED STEP AP214 LIVE X86-64 TESTS PASSED (UBSan+ASan+LSan clean)!\n");
+  printf("ALL 6 VERIFIED STEP AP214 Ed.3 / AP242 LIVE X86-64 TESTS PASSED (UBSan+ASan+LSan clean)!\n");
   return 0;
 }

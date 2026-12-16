@@ -15,7 +15,7 @@ import LeanQbe.T.FlatLemmas
 # Whole-Module AAPCS64 Arm64 `LinkedCert` (`NativeBRepStepExport.Cert`)
 
 Assembles `brepStepExportArm64Cert : LinkedCert armTarget ... brepStepExportMod [] [] 0 2048`
-over all `29` functions from `5` slices (`2` `SBatch*` batches) via
+over all `33` functions from `6` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `4` chunk-aligned slices (`ds0..ds3`).
 -/
 
@@ -28,16 +28,16 @@ open LeanQbe.T.Examples.BRep.Src.StepExport
 open LeanQbe.T.Examples.BRep.Build.StepExport
 
 @[expose] public noncomputable def g0 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
-  [cert00]
+  [cert00, cert01]
 
 @[expose] public noncomputable def g1 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
-  [cert01]
-
-@[expose] public noncomputable def g2 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
   [cert02]
 
-@[expose] public noncomputable def g3 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
+@[expose] public noncomputable def g2 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
   [cert03, cert04]
+
+@[expose] public noncomputable def g3 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
+  [cert05]
 
 @[expose] public noncomputable def brepStepExportArm64Segs :
     List (SegChunks armTarget armLegalTarget [] 0 2048) :=
@@ -52,7 +52,7 @@ public theorem brepStepExportArm64_link :
     checkLinkList armLayout [] (SegChunks.allChunks brepStepExportArm64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `29`-fn AAPCS64 Arm64 `LinkedCert` for `brepStepExportMod`. -/
+/-- Full `33`-fn AAPCS64 Arm64 `LinkedCert` for `brepStepExportMod`. -/
 @[expose] public noncomputable def brepStepExportArm64Cert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean
       brepStepExportMod [] [] 0 2048 :=

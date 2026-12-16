@@ -606,18 +606,18 @@ set_option backward.match.sparseCases true in
     (hoists : List HoistOp) (next : Nat) (env : VEnv V) (tbl : GvnTbl V)
     (cont : Nat → VEnv V → GvnTbl V → Expr V L rs) : Expr V L rs :=
   List.casesOn hoists (cont next env tbl) fun h rest =>
-    let skip := emitHoists rest next env tbl cont
+    let skip (_ : Unit) := emitHoists rest next env tbl cont
     if h.code.isLicmPure then
       match tbl.find h.sig h.ts h.code h.args with
-      | some _ => skip
+      | some _ => skip ()
       | none =>
         match resolveArgs env h.args with
         | some vArgs =>
           .let_ ⟨h.code, vArgs⟩ fun xs =>
             emitHoists rest (next + h.ts.length) (envInsertTup env next xs)
               (tbl.insert h.sig h.ts h.code h.args (freshGVals h.ts xs next)) cont
-        | none => skip
-    else skip
+        | none => skip ()
+    else skip ()
 termination_by structural hoists
 
 mutual

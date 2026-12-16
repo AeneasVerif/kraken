@@ -251,6 +251,7 @@ private def processJnzArmH (pruneJnz : Bool) (arm : MVarId) : HeadM (Option MVar
       setGoalsH []; return none
     let sPrune ← saveH
     let ok ← fun ev => do
+      if (← ev.errRef.get).isSome then return false
       let exfRes ← (arm1.exfalso ev.mCtx ev.mSt ev.cCtx ev.cSt).toBaseIO
       match exfRes with
       | Except.error _ => return false

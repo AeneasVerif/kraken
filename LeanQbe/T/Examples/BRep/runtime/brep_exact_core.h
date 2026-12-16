@@ -7,6 +7,7 @@
 #endif
 #endif
 #include "brep_tier0_proto.h"
+#include "brep_bsp3d_proto.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -513,7 +514,8 @@ enum {
     BREP_X64_MOD_QUADRIC_MODE_B = 4,
     BREP_X64_MOD_UV_ARRANGE = 5,
     BREP_X64_MOD_SHELL_EXPORT = 6,
-    BREP_X64_MOD_TOPONAME = 7
+    BREP_X64_MOD_TOPONAME = 7,
+    BREP_X64_MOD_BSP3D = 8
 };
 
 enum {
@@ -568,7 +570,18 @@ enum {
     BREP_X64_FN_CHECK_EXPORT_LOOPS = 40,
     BREP_X64_FN_CHECK_MESH_WATERTIGHT = 41,
     BREP_X64_FN_CHECK_UV_TRIS_JACOBIAN = 42,
-    BREP_X64_FN_TOTAL = 43
+    /* NativeBRepBsp3D (43..52) */
+    BREP_X64_FN_BSP3D_EVAL_PLANE = 43,
+    BREP_X64_FN_BSP3D_CHECK_TREE_WF = 44,
+    BREP_X64_FN_BSP3D_POINT_IN_TREE = 45,
+    BREP_X64_FN_BSP3D_COMPLEMENT = 46,
+    BREP_X64_FN_BSP3D_PRUNE_INPLACE = 47,
+    BREP_X64_FN_BSP3D_BOOLEAN_MERGE = 48,
+    BREP_X64_FN_BSP3D_CLASSIFY_POLY = 49,
+    BREP_X64_FN_BSP3D_CHECK_POLY_WF = 50,
+    BREP_X64_FN_BSP3D_CLASSIFY_POLY_IN_TREE = 51,
+    BREP_X64_FN_BSP3D_FILTER_FACES = 52,
+    BREP_X64_FN_TOTAL = 53
 };
 
 typedef struct {
@@ -583,6 +596,7 @@ typedef struct {
     u64 fn_mask;          /* bitmask of distinct verified x86-64 symbols invoked directly live */
     u32 distinct_fns;     /* popcount(fn_mask) */
     u32 pad;
+    u64 bsp3d_calls;      /* Live verified NativeBRepBsp3D x86-64 calls */
 } BrepX64CallStats;
 
 #ifdef BREP_LINK_VERIFIED_X64
@@ -695,12 +709,17 @@ typedef struct {
 } BrepBoolWitness;
 
 typedef struct {
-    u64 dcel2d_uv_checks;       /* Per-face DCEL2D UV arrangement checks executed */
-    u64 dcel2d_uv_x64_calls;    /* Live verified x86-64 leanqbe_brep_dcel2d_check_all calls */
-    u64 bvh_enclosure_checks;   /* Per-face BVH AABB enclosure checks executed */
-    u64 bvh_fb64_x64_calls;     /* Live verified x86-64 leanqbe_brep_fb64_* calls in BVH checks */
-    u64 bvh_bezier_checks;      /* Bezier control-net box checks executed (x64 or C11 parity) */
-    u64 bvh_bezier_x64_calls;   /* Live verified x86-64 leanqbe_brep_bezier_check_ctrl_net_box calls */
+    u64 dcel2d_uv_checks;        /* Per-face DCEL2D UV arrangement checks executed */
+    u64 dcel2d_uv_x64_calls;     /* Live verified x86-64 leanqbe_brep_dcel2d_check_all calls */
+    u64 bvh_enclosure_checks;    /* Per-face BVH AABB enclosure checks executed */
+    u64 bvh_fb64_x64_calls;      /* Live verified x86-64 leanqbe_brep_fb64_* calls in BVH checks */
+    u64 bvh_bezier_checks;       /* Bezier control-net box checks executed (x64 or C11 parity) */
+    u64 bvh_bezier_x64_calls;    /* Live verified x86-64 leanqbe_brep_bezier_check_ctrl_net_box calls */
+    u64 face_side_witness_checks;/* Per-face +-eps*n interior witness checks executed */
+    u64 face_side_ray_samples;   /* Certified +-eps*n off-boundary ray samples verified */
+    u64 face_side_bsp3d_queries; /* Verified NativeBRepBsp3D point_in_tree probes in ray checks */
+    u64 bsp3d_fastpath_hits;     /* Pure-planar CSG Booleans routed through NativeBRepBsp3D */
+    u64 bsp3d_x64_calls;         /* Live verified x86-64 leanqbe_brep_bsp3d_* calls */
 } BrepLiveBridgeStats;
 
 #ifndef LEANQBE_BREP_DCEL2D_CERT_TYPES_H
@@ -986,6 +1005,7 @@ typedef struct {
 } BrepStepVerifyReport;
 
 u64  brep_export_step(const BrepShell *sh, const char *path);
+u64  brep_export_step_ap214(const BrepShell *sh, const char *path, const char *product_name);
 u64  brep_verify_step_watertight(const char *path, const BrepShell *ref_sh, BrepStepVerifyReport *rep);
 
 /* Exact Rigid Transformation (3x3 orthogonal matrix + translation over Q(theta)) */

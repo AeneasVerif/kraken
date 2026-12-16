@@ -193,12 +193,15 @@ u64 brep_minkowski_ball_mill_cut_i64(BrepCtx *ctx, BrepShell *out,
                                      i64 r_num, i64 r_den, BrepMinkowskiReport *rep);
 
 /* ============================================================================
- * 5. Wave 2 — OCCT 7.9 / FreeCAD 1.1.3 AP214 STEP Exporter
- *    Emits full AP214 product/unit/uncertainty context, ADVANCED_BREP_SHAPE_REPRESENTATION,
- *    BREP_WITH_VOIDS for cavity shells, and exact LINE / CIRCLE / ELLIPSE / cubic
- *    B_SPLINE_CURVE_WITH_KNOTS edge geometry for BRepCheck_Analyzer = OK.
+ * 5. Wave 2 — OCCT 7.9 / FreeCAD 1.1.3 AP214 Ed.3 & AP242 STEP Exporter
+ *    Emits full AP214 Ed.3 / AP242 product/unit/uncertainty context,
+ *    ADVANCED_BREP_SHAPE_REPRESENTATION, AIC 514 WR5-compliant BREP_WITH_VOIDS
+ *    (ORIENTED_CLOSED_SHELL .F.), and exact LINE / CIRCLE / ELLIPSE / cubic
+ *    B_SPLINE_CURVE_WITH_KNOTS + PCURVE edge geometry for BRepCheck+BOPCheck=OK.
  * ============================================================================ */
 u64 brep_minkowski_export_step_ap214(const BrepShell *sh, const char *path,
+                                     const char *model_name);
+u64 brep_minkowski_export_step_ap242(const BrepShell *sh, const char *path,
                                      const char *model_name);
 
 #ifdef __cplusplus

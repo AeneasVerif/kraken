@@ -932,7 +932,7 @@ private theorem ifOptWith_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
           · have hD₁ := TagD.append_tag hD depth Js₁ Js₂
             cases ts with
             | cons _ _ =>
-              dsimp only [tryShortGroup, Option.getD]
+              dsimp only [tryShortGroup]
               exact ihk (tagLabels depth Js₁) (tagLabels depth Js₂) hKey hG hD₁ (depth + 1) next
             | nil =>
               dsimp only [tryShortGroup]
@@ -1222,7 +1222,7 @@ private theorem ifOptWith_wp_aux {Γ : Env} {rs : List Ty}
               (fupdTup ρ next xs) (hG.freshIVals xs) m' hb'
           cases ts with
           | cons _ _ =>
-            dsimp only [tryShortGroup, Option.getD]
+            dsimp only [tryShortGroup]
             exact ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m
               (hw Js hclosed_out)
           | nil =>
@@ -1230,12 +1230,11 @@ private theorem ifOptWith_wp_aux {Γ : Env} {rs : List Ty}
             cases hcan : canShortGroup depth (((b₁ (tagLabels depth Js)).get .here) ()) next
                 (k₁ (tagLabels depth Js)) with
             | false =>
-              dsimp only [Option.getD]
               exact ihk (tagLabels depth Js) Js (TagContD.append_tag hD Js) next ρ hG m
                 (hw Js hclosed_out)
             | true =>
               rcases Js with ⟨J_out, ⟨⟩⟩
-              dsimp only [Option.getD]
+              dsimp only [id]
               simp only [canShortGroup, Bool.and_eq_true] at hcan
               let b0₁ := ((b₁ (tagLabels depth (J_out, ()))).get .here) ()
               let b0_out := ((b₂ (J_out, ())).get .here) ()
@@ -2419,7 +2418,7 @@ theorem ifOptWith_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : Lis
               (depth + 1) (next + _) (Blocks.callsOk_get hb i)
           · cases ts with
             | cons _ _ =>
-              dsimp only [tryShortGroup, Option.getD]
+              dsimp only [tryShortGroup]
               exact ihk _ (Tup.units _) (depth + 1) next hk_c
             | nil =>
               dsimp only [tryShortGroup]

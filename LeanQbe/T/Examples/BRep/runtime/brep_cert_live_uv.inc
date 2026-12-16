@@ -23,12 +23,17 @@
  * 1. Atomic Live-Bridge Telemetry & Verified x86-64 Extern Dispatch
  * ============================================================================ */
 
-static u64 g_live_dcel2d_uv_checks     = 0ULL;
-static u64 g_live_dcel2d_uv_x64_calls  = 0ULL;
-static u64 g_live_bvh_enclosure_checks = 0ULL;
-static u64 g_live_bvh_fb64_x64_calls   = 0ULL;
-static u64 g_live_bvh_bezier_checks    = 0ULL;
-static u64 g_live_bvh_bezier_x64_calls = 0ULL;
+static u64 g_live_dcel2d_uv_checks       = 0ULL;
+static u64 g_live_dcel2d_uv_x64_calls    = 0ULL;
+static u64 g_live_bvh_enclosure_checks   = 0ULL;
+static u64 g_live_bvh_fb64_x64_calls     = 0ULL;
+static u64 g_live_bvh_bezier_checks      = 0ULL;
+static u64 g_live_bvh_bezier_x64_calls   = 0ULL;
+static u64 g_live_face_side_wit_checks   = 0ULL;
+static u64 g_live_face_side_ray_samples  = 0ULL;
+static u64 g_live_face_side_bsp3d_q      = 0ULL;
+static u64 g_live_bsp3d_fastpath_hits    = 0ULL;
+static u64 g_live_bsp3d_x64_calls        = 0ULL;
 
 static inline void live_stat_inc(u64 *global_ctr, u64 *rep_ctr) {
     __atomic_fetch_add(global_ctr, 1ULL, __ATOMIC_RELAXED);
@@ -37,12 +42,17 @@ static inline void live_stat_inc(u64 *global_ctr, u64 *rep_ctr) {
 
 void brep_live_bridge_stats(BrepLiveBridgeStats *out) {
     if (!out) return;
-    out->dcel2d_uv_checks     = __atomic_load_n(&g_live_dcel2d_uv_checks, __ATOMIC_RELAXED);
-    out->dcel2d_uv_x64_calls  = __atomic_load_n(&g_live_dcel2d_uv_x64_calls, __ATOMIC_RELAXED);
-    out->bvh_enclosure_checks = __atomic_load_n(&g_live_bvh_enclosure_checks, __ATOMIC_RELAXED);
-    out->bvh_fb64_x64_calls   = __atomic_load_n(&g_live_bvh_fb64_x64_calls, __ATOMIC_RELAXED);
-    out->bvh_bezier_checks    = __atomic_load_n(&g_live_bvh_bezier_checks, __ATOMIC_RELAXED);
-    out->bvh_bezier_x64_calls = __atomic_load_n(&g_live_bvh_bezier_x64_calls, __ATOMIC_RELAXED);
+    out->dcel2d_uv_checks         = __atomic_load_n(&g_live_dcel2d_uv_checks, __ATOMIC_RELAXED);
+    out->dcel2d_uv_x64_calls      = __atomic_load_n(&g_live_dcel2d_uv_x64_calls, __ATOMIC_RELAXED);
+    out->bvh_enclosure_checks     = __atomic_load_n(&g_live_bvh_enclosure_checks, __ATOMIC_RELAXED);
+    out->bvh_fb64_x64_calls       = __atomic_load_n(&g_live_bvh_fb64_x64_calls, __ATOMIC_RELAXED);
+    out->bvh_bezier_checks        = __atomic_load_n(&g_live_bvh_bezier_checks, __ATOMIC_RELAXED);
+    out->bvh_bezier_x64_calls     = __atomic_load_n(&g_live_bvh_bezier_x64_calls, __ATOMIC_RELAXED);
+    out->face_side_witness_checks = __atomic_load_n(&g_live_face_side_wit_checks, __ATOMIC_RELAXED);
+    out->face_side_ray_samples    = __atomic_load_n(&g_live_face_side_ray_samples, __ATOMIC_RELAXED);
+    out->face_side_bsp3d_queries  = __atomic_load_n(&g_live_face_side_bsp3d_q, __ATOMIC_RELAXED);
+    out->bsp3d_fastpath_hits      = __atomic_load_n(&g_live_bsp3d_fastpath_hits, __ATOMIC_RELAXED);
+    out->bsp3d_x64_calls          = __atomic_load_n(&g_live_bsp3d_x64_calls, __ATOMIC_RELAXED);
 }
 
 void brep_live_bridge_stats_reset(void) {
@@ -52,6 +62,11 @@ void brep_live_bridge_stats_reset(void) {
     __atomic_store_n(&g_live_bvh_fb64_x64_calls, 0ULL, __ATOMIC_RELAXED);
     __atomic_store_n(&g_live_bvh_bezier_checks, 0ULL, __ATOMIC_RELAXED);
     __atomic_store_n(&g_live_bvh_bezier_x64_calls, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_live_face_side_wit_checks, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_live_face_side_ray_samples, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_live_face_side_bsp3d_q, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_live_bsp3d_fastpath_hits, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_live_bsp3d_x64_calls, 0ULL, __ATOMIC_RELAXED);
 }
 
 #if defined(BREP_LINK_VERIFIED_X64_DCEL2D)
@@ -456,66 +471,6 @@ static void lb_seg_mid_double(const BrepNumField *nf, const BrepUvSeg *seg,
     *vm_out = 0.5 * (v0 + v1);
 }
 
-/* Evaluate exact v(u_q) on a u-monotone segment (or u(v_q) on a v-monotone ALG segment). */
-static bool lb_eval_v_monotone_alg_u(const BrepNumField *nf, const BrepUvSeg *seg,
-                                     double vq, double *u_out) {
-    if (!seg->curve_g) return false;
-    double u0 = ra_to_double(nf, &seg->u0), u1 = ra_to_double(nf, &seg->u1);
-    double um = 0.0, vm = 0.0;
-    lb_seg_mid_double(nf, seg, &um, &vm);
-    double ulo = (u0 < u1) ? u0 : u1;
-    double uhi = (u0 > u1) ? u0 : u1;
-    if (um < ulo) ulo = um;
-    if (um > uhi) uhi = um;
-    BrepBigRat rvq, rlo, rhi;
-    br_init(&rvq); br_init(&rlo); br_init(&rhi);
-    br_set_double_exact(&rvq, vq);
-    double pad = 1e-6 * (uhi - ulo + 1.0);
-    br_set_double_exact(&rlo, ulo - pad);
-    br_set_double_exact(&rhi, uhi + pad);
-    BrepPoly1 fu; p2_eval_v_rat(&fu, nf, seg->curve_g, &rvq);
-    BrepRealAlg rts[BREP_POLY1_MAX_DEG];
-    for (int k = 0; k < BREP_POLY1_MAX_DEG; k++) ra_init(&rts[k], nf->deg);
-    int nr = p1_real_roots_in_range(nf, &fu, &rlo, &rhi, rts, BREP_POLY1_MAX_DEG);
-    bool ok = false;
-    if (nr > 0) {
-        double v0 = ra_to_double(nf, &seg->v0), v1 = ra_to_double(nf, &seg->v1);
-        double t = (fabs(v1 - v0) > 1e-15) ? ((vq - v0) / (v1 - v0)) : 0.5;
-        double est = u0 + t * (u1 - u0);
-        double best_d = 1e300;
-        for (int k = 0; k < nr; k++) {
-            double uk = ra_to_double(nf, &rts[k]);
-            double dk = fabs(uk - est);
-            if (dk < best_d) { best_d = dk; *u_out = uk; ok = true; }
-        }
-    }
-    for (int k = 0; k < BREP_POLY1_MAX_DEG; k++) ra_clear(&rts[k]);
-    p1_clear(&fu);
-    br_clear(&rvq); br_clear(&rlo); br_clear(&rhi);
-    return ok;
-}
-
-static bool lb_seg_eval_v_at_u(const BrepNumField *nf, const BrepUvSeg *seg,
-                               double uq, double *v_out) {
-    double u0 = ra_to_double(nf, &seg->u0), v0 = ra_to_double(nf, &seg->v0);
-    double u1 = ra_to_double(nf, &seg->u1), v1 = ra_to_double(nf, &seg->v1);
-    if (uq == u0) { *v_out = v0; return true; }
-    if (uq == u1) { *v_out = v1; return true; }
-    if (seg->kind != BREP_UV_SEG_ALG) {
-        if (u0 == u1) return false;
-        *v_out = v0 + (v1 - v0) * (uq - u0) / (u1 - u0);
-        return isfinite(*v_out);
-    }
-    if (!seg->curve_g) return false;
-    if (!seg->u_monotone) return false;
-    BrepBigRat ruq; br_init(&ruq); br_set_double_exact(&ruq, uq);
-    BrepRealAlg vra; ra_init(&vra, nf->deg);
-    bool ok = uvseg_alg_eval_v_at_rat(&vra, nf, seg, &ruq);
-    if (ok) *v_out = ra_to_double(nf, &vra);
-    ra_clear(&vra); br_clear(&ruq);
-    return ok && isfinite(*v_out);
-}
-
 static bool lb_scale_tangent_i64(double dx, double dy, i64 *tx_out, i64 *ty_out) {
     if (!isfinite(dx) || !isfinite(dy)) return false;
     double adx = fabs(dx), ady = fabs(dy);
@@ -580,437 +535,332 @@ static bool lb_seg_tangent_kappa(const BrepNumField *nf, const BrepUvSeg *seg, b
 }
 
 static i32 lb_loop_geom_orient(const BrepNumField *nf, const BrepUvLoop *lp) {
-    u32 m = lp->n_segs;
-    if (m < 2u || !lp->segs) return -1;
-    bool all_rat_line = (nf->deg == 1u && m >= 3u);
-    for (u32 i = 0; i < m && all_rat_line; i++) {
-        if (lp->segs[i].kind == BREP_UV_SEG_ALG ||
-            !lp->segs[i].u0.is_nf || !lp->segs[i].v0.is_nf) all_rat_line = false;
-    }
-    if (all_rat_line) {
-        BrepBigRat stk_u[32], stk_v[32];
-        BrepBigRat *us = (m <= 32u) ? stk_u : (BrepBigRat *)xcalloc(m, sizeof(BrepBigRat));
-        BrepBigRat *vs = (m <= 32u) ? stk_v : (BrepBigRat *)xcalloc(m, sizeof(BrepBigRat));
-        if (!us || !vs) {
-            if (us != stk_u) free(us);
-            if (vs != stk_v) free(vs);
-            return -1;
-        }
-        for (u32 i = 0; i < m; i++) {
-            br_init(&us[i]); br_init(&vs[i]);
-            br_copy(&us[i], &lp->segs[i].u0.val.c[0]);
-            br_copy(&vs[i], &lp->segs[i].v0.val.c[0]);
-        }
-        i32 sgn = poly2d_signed_area_sgn_rat(us, vs, m);
-        for (u32 i = 0; i < m; i++) { br_clear(&us[i]); br_clear(&vs[i]); }
-        if (us != stk_u) free(us);
-        if (vs != stk_v) free(vs);
-        return (sgn > 0) ? 1 : ((sgn < 0) ? 0 : -1);
-    }
-    double u_ref = ra_to_double(nf, &lp->segs[0].u0);
-    double v_ref = ra_to_double(nf, &lp->segs[0].v0);
-    if (!isfinite(u_ref) || !isfinite(v_ref)) return -1;
-    double area2 = 0.0;
-    for (u32 i = 0; i < m; i++) {
-        const BrepUvSeg *e = &lp->segs[i];
-        double x0 = ra_to_double(nf, &e->u0) - u_ref, y0 = ra_to_double(nf, &e->v0) - v_ref;
-        double x1 = ra_to_double(nf, &e->u1) - u_ref, y1 = ra_to_double(nf, &e->v1) - v_ref;
-        if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1)) return -1;
-        if (e->kind == BREP_UV_SEG_ALG) {
-            double um = 0.0, vm = 0.0;
-            lb_seg_mid_double(nf, e, &um, &vm);
-            double xm = um - u_ref, ym = vm - v_ref;
-            if (!isfinite(xm) || !isfinite(ym)) return -1;
-            area2 += (x0 * ym - xm * y0) + (xm * y1 - x1 * ym);
-        } else {
-            area2 += (x0 * y1 - x1 * y0);
-        }
-    }
-    return (area2 > 0.0) ? 1 : ((area2 < 0.0) ? 0 : -1);
+    return lb_loop_geom_orient_exact(nf, lp);
 }
 
-/* [P1-1] Check crossing/overlap when at least one segment is BREP_UV_SEG_ALG:
- *   - Rejects ALG segments missing curve_g (or non-finite endpoints) fail-closed.
- *   - Checks exact sign change of v_a(u) - v_b(u) via uvseg_alg_eval_v_at_rat across the
- *     overlapping u-interval (ZERO chord-sagitta false positives on 0.001mm concentric annuli!),
- *     plus exact vertical-line-vs-ALG intersection and chord fallback when !u_monotone! */
-static bool lb_raw_seg2d_proper_or_t(double ax0, double ay0, double ax1, double ay1,
-                                     double bx0, double by0, double bx1, double by1,
-                                     bool allow_shared_ep) {
-    double aminx = (ax0 < ax1) ? ax0 : ax1, amaxx = (ax0 > ax1) ? ax0 : ax1;
-    double aminy = (ay0 < ay1) ? ay0 : ay1, amaxy = (ay0 > ay1) ? ay0 : ay1;
-    double bminx = (bx0 < bx1) ? bx0 : bx1, bmaxx = (bx0 > bx1) ? bx0 : bx1;
-    double bminy = (by0 < by1) ? by0 : by1, bmaxy = (by0 > by1) ? by0 : by1;
-    if (amaxx < bminx - 1e-12 || bmaxx < aminx - 1e-12 ||
-        amaxy < bminy - 1e-12 || bmaxy < aminy - 1e-12) return false;
-    bool sh = (hypot(ax0 - bx0, ay0 - by0) < 1e-12 || hypot(ax0 - bx1, ay0 - by1) < 1e-12 ||
-               hypot(ax1 - bx0, ay1 - by0) < 1e-12 || hypot(ax1 - bx1, ay1 - by1) < 1e-12);
-    if (allow_shared_ep && sh) return false;
-    double c1 = (ax1 - ax0) * (by0 - ay0) - (ay1 - ay0) * (bx0 - ax0);
-    double c2 = (ax1 - ax0) * (by1 - ay0) - (ay1 - ay0) * (bx1 - ax0);
-    double c3 = (bx1 - bx0) * (ay0 - by0) - (by1 - by0) * (ax0 - bx0);
-    double c4 = (bx1 - bx0) * (ay1 - by0) - (by1 - by0) * (ax1 - bx0);
-    double sc = hypot(ax1 - ax0, ay1 - ay0) * hypot(bx1 - bx0, by1 - by0);
-    double eps = 1e-12 * sc;
-    int o1 = (c1 > eps) ? 1 : ((c1 < -eps) ? -1 : 0);
-    int o2 = (c2 > eps) ? 1 : ((c2 < -eps) ? -1 : 0);
-    int o3 = (c3 > eps) ? 1 : ((c3 < -eps) ? -1 : 0);
-    int o4 = (c4 > eps) ? 1 : ((c4 < -eps) ? -1 : 0);
-    if (o1 * o2 < 0 && o3 * o4 < 0) return true;
-    if (!sh) {
-        if (o1 == 0 && bx0 >= aminx - 1e-12 && bx0 <= amaxx + 1e-12 &&
-            by0 >= aminy - 1e-12 && by0 <= amaxy + 1e-12) return true;
-        if (o2 == 0 && bx1 >= aminx - 1e-12 && bx1 <= amaxx + 1e-12 &&
-            by1 >= aminy - 1e-12 && by1 <= amaxy + 1e-12) return true;
-        if (o3 == 0 && ax0 >= bminx - 1e-12 && ax0 <= bmaxx + 1e-12 &&
-            ay0 >= bminy - 1e-12 && ay0 <= bmaxy + 1e-12) return true;
-        if (o4 == 0 && ax1 >= bminx - 1e-12 && ax1 <= bmaxx + 1e-12 &&
-            ay1 >= bminy - 1e-12 && ay1 <= bmaxy + 1e-12) return true;
-    }
-    return false;
-}
-
-static bool lb_uv_alg_segs_cross(const BrepNumField *nf,
-                                 const BrepUvSeg *a, const BrepUvSeg *b,
-                                 bool adjacent_in_loop) {
-    if ((a->kind == BREP_UV_SEG_ALG && !a->curve_g) ||
-        (b->kind == BREP_UV_SEG_ALG && !b->curve_g)) {
-        /* Malformed ALG without defining curve_g: fall back to strict chord crossing (fail-closed) */
-        double ax0 = ra_to_double(nf, &a->u0), ay0 = ra_to_double(nf, &a->v0);
-        double ax1 = ra_to_double(nf, &a->u1), ay1 = ra_to_double(nf, &a->v1);
-        double bx0 = ra_to_double(nf, &b->u0), by0 = ra_to_double(nf, &b->v0);
-        double bx1 = ra_to_double(nf, &b->u1), by1 = ra_to_double(nf, &b->v1);
-        if (lb_raw_seg2d_proper_or_t(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1, adjacent_in_loop))
-            return true;
-        return true; /* Missing curve_g on BREP_UV_SEG_ALG is invalid fail-closed! */
-    }
-    /* Duplicate / reversed identical ALG segment check */
-    bool same_dir = (ra_cmp(nf, &a->u0, &b->u0) == 0 && ra_cmp(nf, &a->v0, &b->v0) == 0 &&
-                     ra_cmp(nf, &a->u1, &b->u1) == 0 && ra_cmp(nf, &a->v1, &b->v1) == 0);
-    bool rev_dir  = (ra_cmp(nf, &a->u0, &b->u1) == 0 && ra_cmp(nf, &a->v0, &b->v1) == 0 &&
-                     ra_cmp(nf, &a->u1, &b->u0) == 0 && ra_cmp(nf, &a->v1, &b->v0) == 0);
-    double amu = 0.0, amv = 0.0, bmu = 0.0, bmv = 0.0;
-    lb_seg_mid_double(nf, a, &amu, &amv);
-    lb_seg_mid_double(nf, b, &bmu, &bmv);
-    if ((same_dir || rev_dir) && hypot(amu - bmu, amv - bmv) < 1e-9) return true;
-
-    double ax0 = ra_to_double(nf, &a->u0), ay0 = ra_to_double(nf, &a->v0);
-    double ax1 = ra_to_double(nf, &a->u1), ay1 = ra_to_double(nf, &a->v1);
-    double bx0 = ra_to_double(nf, &b->u0), by0 = ra_to_double(nf, &b->v0);
-    double bx1 = ra_to_double(nf, &b->u1), by1 = ra_to_double(nf, &b->v1);
-
-    /* Exact u-monotone vertical-difference IVT crossing test across overlapping [uL, uR] */
-    bool a_vert = (a->kind != BREP_UV_SEG_ALG && fabs(ax0 - ax1) < 1e-14);
-    bool b_vert = (b->kind != BREP_UV_SEG_ALG && fabs(bx0 - bx1) < 1e-14);
-    double aminx = (ax0 < ax1) ? ax0 : ax1, amaxx = (ax0 > ax1) ? ax0 : ax1;
-    double bminx = (bx0 < bx1) ? bx0 : bx1, bmaxx = (bx0 > bx1) ? bx0 : bx1;
-
-    if (a_vert && !b_vert && b->u_monotone) {
-        if (ax0 > bminx + 1e-12 && ax0 < bmaxx - 1e-12) {
-            double vb = 0.0;
-            if (lb_seg_eval_v_at_u(nf, b, ax0, &vb)) {
-                double vlo = (ay0 < ay1) ? ay0 : ay1, vhi = (ay0 > ay1) ? ay0 : ay1;
-                if (vb > vlo - 1e-11 && vb < vhi + 1e-11) return true;
-            }
-        }
-        return false;
-    }
-    if (b_vert && !a_vert && a->u_monotone) {
-        if (bx0 > aminx + 1e-12 && bx0 < amaxx - 1e-12) {
-            double va = 0.0;
-            if (lb_seg_eval_v_at_u(nf, a, bx0, &va)) {
-                double vlo = (by0 < by1) ? by0 : by1, vhi = (by0 > by1) ? by0 : by1;
-                if (va > vlo - 1e-11 && va < vhi + 1e-11) return true;
-            }
-        }
-        return false;
-    }
-
-    if ((a->kind != BREP_UV_SEG_ALG || a->u_monotone) &&
-        (b->kind != BREP_UV_SEG_ALG || b->u_monotone)) {
-        double uL = (aminx > bminx) ? aminx : bminx;
-        double uR = (amaxx < bmaxx) ? amaxx : bmaxx;
-        if (uR > uL + 1e-12) {
-            static const double ts[7] = { 0.0, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0 };
-            int prev_sgn = 0;
-            for (int k = 0; k < 7; k++) {
-                double uq = uL + ts[k] * (uR - uL);
-                double va = 0.0, vb = 0.0;
-                if (!lb_seg_eval_v_at_u(nf, a, uq, &va) || !lb_seg_eval_v_at_u(nf, b, uq, &vb))
-                    continue;
-                double diff = va - vb;
-                double scale = fabs(va) + fabs(vb) + 1.0;
-                int sgn = (diff > 1e-11 * scale) ? 1 : ((diff < -1e-11 * scale) ? -1 : 0);
-                /* Interior touch / overlap on open interval (uL, uR) */
-                if (sgn == 0 && k > 0 && k < 6) return true;
-                if (sgn != 0) {
-                    if (prev_sgn != 0 && sgn != prev_sgn) return true; /* IVT strict crossing! */
-                    prev_sgn = sgn;
-                }
-            }
-        }
-        return false;
-    }
-
-    /* Fallback for v-monotone ALG: check 2-piece chord polyline (u0,v0)->(um,vm)->(u1,v1) */
-    double pa[3][2] = { {ax0, ay0}, {amu, amv}, {ax1, ay1} };
-    double pb[3][2] = { {bx0, by0}, {bmu, bmv}, {bx1, by1} };
-    int na = (a->kind == BREP_UV_SEG_ALG) ? 2 : 1;
-    int nb = (b->kind == BREP_UV_SEG_ALG) ? 2 : 1;
-    if (na == 1) { pa[1][0] = ax1; pa[1][1] = ay1; }
-    if (nb == 1) { pb[1][0] = bx1; pb[1][1] = by1; }
-    for (int ia = 0; ia < na; ia++) {
-        for (int ib = 0; ib < nb; ib++) {
-            if (lb_raw_seg2d_proper_or_t(pa[ia][0], pa[ia][1], pa[ia + 1][0], pa[ia + 1][1],
-                                         pb[ib][0], pb[ib][1], pb[ib + 1][0], pb[ib + 1][1],
-                                         true)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-/* [P1-1 + P1-2] Exact/high-precision 2D segment proper-crossing, T-intersection, and overlap detector. */
+/* [R182-P1-2] Exact algebraic 2D segment proper-crossing, T-intersection, tangency, and overlap
+ * detector (ZERO 7-sample double heuristic, ZERO 1e-12 deg > 1 fallback!). */
 static bool lb_uv_segs_cross_or_overlap(BrepCtx *ctx, const BrepNumField *nf,
                                         const BrepUvSeg *a, const BrepUvSeg *b,
                                         bool adjacent_in_loop) {
     if (a->kind == BREP_UV_SEG_ALG || b->kind == BREP_UV_SEG_ALG) {
-        return lb_uv_alg_segs_cross(nf, a, b, adjacent_in_loop);
+        return lb_alg_segs_cross_exact(nf, a, b, adjacent_in_loop);
     }
-
-    double ax0 = ra_to_double(nf, &a->u0), ay0 = ra_to_double(nf, &a->v0);
-    double ax1 = ra_to_double(nf, &a->u1), ay1 = ra_to_double(nf, &a->v1);
-    double bx0 = ra_to_double(nf, &b->u0), by0 = ra_to_double(nf, &b->v0);
-    double bx1 = ra_to_double(nf, &b->u1), by1 = ra_to_double(nf, &b->v1);
-
-    double aminx = (ax0 < ax1) ? ax0 : ax1, amaxx = (ax0 > ax1) ? ax0 : ax1;
-    double aminy = (ay0 < ay1) ? ay0 : ay1, amaxy = (ay0 > ay1) ? ay0 : ay1;
-    double bminx = (bx0 < bx1) ? bx0 : bx1, bmaxx = (bx0 > bx1) ? bx0 : bx1;
-    double bminy = (by0 < by1) ? by0 : by1, bmaxy = (by0 > by1) ? by0 : by1;
-    if (amaxx < bminx - 1e-12 || bmaxx < aminx - 1e-12 ||
-        amaxy < bminy - 1e-12 || bmaxy < aminy - 1e-12) {
-        return false;
-    }
-
-    bool sh00 = (ra_cmp(nf, &a->u0, &b->u0) == 0 && ra_cmp(nf, &a->v0, &b->v0) == 0);
-    bool sh01 = (ra_cmp(nf, &a->u0, &b->u1) == 0 && ra_cmp(nf, &a->v0, &b->v1) == 0);
-    bool sh10 = (ra_cmp(nf, &a->u1, &b->u0) == 0 && ra_cmp(nf, &a->v1, &b->v0) == 0);
-    bool sh11 = (ra_cmp(nf, &a->u1, &b->u1) == 0 && ra_cmp(nf, &a->v1, &b->v1) == 0);
-    if ((sh00 && sh11) || (sh01 && sh10)) return true;
-    if (adjacent_in_loop) {
-        double adx = ax1 - ax0, ady = ay1 - ay0;
-        double bdx = bx1 - bx0, bdy = by1 - by0;
-        double cr = adx * bdy - ady * bdx;
-        double dot = adx * bdx + ady * bdy;
-        double sc = hypot(adx, ady) * hypot(bdx, bdy);
-        if (sc > 0.0 && fabs(cr) <= 1e-12 * sc && dot < 0.0) return true;
-        return false;
-    }
-    if (sh00 || sh01 || sh10 || sh11) {
-        double adx = ax1 - ax0, ady = ay1 - ay0;
-        double bdx = bx1 - bx0, bdy = by1 - by0;
-        double cr = adx * bdy - ady * bdx;
-        double sc = hypot(adx, ady) * hypot(bdx, bdy);
-        if (sc > 0.0 && fabs(cr) <= 1e-12 * sc) {
-            double v1x = sh00 ? (ax1 - ax0) : (sh01 ? (ax1 - ax0) : (ax0 - ax1));
-            double v1y = sh00 ? (ay1 - ay0) : (sh01 ? (ay1 - ay0) : (ay0 - ay1));
-            double v2x = (sh00 || sh10) ? (bx1 - bx0) : (bx0 - bx1);
-            double v2y = (sh00 || sh10) ? (by1 - by0) : (by0 - by1);
-            if (v1x * v2x + v1y * v2y > 0.0) return true;
-        }
-        return false;
-    }
-
-    i32 o1 = 0, o2 = 0, o3 = 0, o4 = 0;
-    bool used_exact = false;
-    if (nf->deg == 1u && a->u0.is_nf && a->v0.is_nf && a->u1.is_nf && a->v1.is_nf &&
-        b->u0.is_nf && b->v0.is_nf && b->u1.is_nf && b->v1.is_nf) {
-        const BrepBigRat *rs[8] = {
-            &a->u0.val.c[0], &a->v0.val.c[0], &a->u1.val.c[0], &a->v1.val.c[0],
-            &b->u0.val.c[0], &b->v0.val.c[0], &b->u1.val.c[0], &b->v1.val.c[0]
-        };
-        u64 lcm = 1ULL;
-        bool fit = true;
-        for (int k = 0; k < 8 && fit; k++) {
-            u64 dk = 0ULL, nk = 0ULL;
-            if (!bi_fits_u64(&rs[k]->den, &dk) || !bi_fits_u64(&rs[k]->num, &nk)) { fit = false; break; }
-            u64 g = u64_gcd(lcm, dk);
-            __uint128_t nl = (__uint128_t)(lcm / g) * (__uint128_t)dk;
-            if (nl > (1ULL << 40)) { fit = false; break; }
-            lcm = (u64)nl;
-        }
-        if (fit) {
-            i64 sc[8];
-            for (int k = 0; k < 8 && fit; k++) {
-                u64 dk = 0ULL, nk = 0ULL;
-                bi_fits_u64(&rs[k]->den, &dk); bi_fits_u64(&rs[k]->num, &nk);
-                __uint128_t sv = (__uint128_t)nk * (__uint128_t)(lcm / dk);
-                if (sv >= (1ULL << 59)) { fit = false; break; }
-                sc[k] = (rs[k]->num.sign < 0) ? -(i64)sv : (i64)sv;
-            }
-            if (fit) {
-#ifdef BREP_LINK_VERIFIED_X64
-                o1 = (i32)leanqbe_brep_orient2d_i128(sc[0], sc[1], sc[2], sc[3], sc[4], sc[5]);
-                o2 = (i32)leanqbe_brep_orient2d_i128(sc[0], sc[1], sc[2], sc[3], sc[6], sc[7]);
-                o3 = (i32)leanqbe_brep_orient2d_i128(sc[4], sc[5], sc[6], sc[7], sc[0], sc[1]);
-                o4 = (i32)leanqbe_brep_orient2d_i128(sc[4], sc[5], sc[6], sc[7], sc[2], sc[3]);
-                brep_x64_stats_record(ctx, BREP_X64_FN_ORIENT2D_I128, BREP_X64_MOD_TIER0);
-#else
-                (void)ctx;
-                o1 = brep_orient2d_i128(sc[0], sc[1], sc[2], sc[3], sc[4], sc[5]);
-                o2 = brep_orient2d_i128(sc[0], sc[1], sc[2], sc[3], sc[6], sc[7]);
-                o3 = brep_orient2d_i128(sc[4], sc[5], sc[6], sc[7], sc[0], sc[1]);
-                o4 = brep_orient2d_i128(sc[4], sc[5], sc[6], sc[7], sc[2], sc[3]);
-#endif
-                used_exact = true;
-            }
-        }
-    }
-    if (!used_exact) {
-        double c1 = (ax1 - ax0) * (by0 - ay0) - (ay1 - ay0) * (bx0 - ax0);
-        double c2 = (ax1 - ax0) * (by1 - ay0) - (ay1 - ay0) * (bx1 - ax0);
-        double c3 = (bx1 - bx0) * (ay0 - by0) - (by1 - by0) * (ax0 - bx0);
-        double c4 = (bx1 - bx0) * (ay1 - by0) - (by1 - by0) * (ax1 - bx0);
-        double la = hypot(ax1 - ax0, ay1 - ay0), lb = hypot(bx1 - bx0, by1 - by0);
-        double eps = 1e-12 * la * lb;
-        o1 = (c1 > eps) ? 1 : ((c1 < -eps) ? -1 : 0);
-        o2 = (c2 > eps) ? 1 : ((c2 < -eps) ? -1 : 0);
-        o3 = (c3 > eps) ? 1 : ((c3 < -eps) ? -1 : 0);
-        o4 = (c4 > eps) ? 1 : ((c4 < -eps) ? -1 : 0);
-    }
-
-    if ((o1 * o2 < 0) && (o3 * o4 < 0)) return true;
-    /* [P1-2] Reject T-intersections: an endpoint of one non-adjacent segment lying strictly on
-     * the interior of the other segment (since shared endpoints were already excluded above!). */
-    if (o1 == 0 && bx0 >= aminx - 1e-12 && bx0 <= amaxx + 1e-12 &&
-        by0 >= aminy - 1e-12 && by0 <= amaxy + 1e-12) return true;
-    if (o2 == 0 && bx1 >= aminx - 1e-12 && bx1 <= amaxx + 1e-12 &&
-        by1 >= aminy - 1e-12 && by1 <= amaxy + 1e-12) return true;
-    if (o3 == 0 && ax0 >= bminx - 1e-12 && ax0 <= bmaxx + 1e-12 &&
-        ay0 >= bminy - 1e-12 && ay0 <= bmaxy + 1e-12) return true;
-    if (o4 == 0 && ax1 >= bminx - 1e-12 && ax1 <= bmaxx + 1e-12 &&
-        ay1 >= bminy - 1e-12 && ay1 <= bmaxy + 1e-12) return true;
-    if (o1 == 0 && o2 == 0 && o3 == 0 && o4 == 0) {
-        bool x_dom = ((amaxx - aminx) >= (amaxy - aminy));
-        double lo = x_dom ? ((aminx > bminx) ? aminx : bminx)
-                          : ((aminy > bminy) ? aminy : bminy);
-        double hi = x_dom ? ((amaxx < bmaxx) ? amaxx : bmaxx)
-                          : ((amaxy < bmaxy) ? amaxy : bmaxy);
-        if (hi > lo + 1e-12) return true;
-    }
-    return false;
+    return lb_linear_segs_cross_exact(ctx, nf, a, b, adjacent_in_loop);
 }
 
-/* [P1-3 + P2-2] Exact half-open [umin, umax) upward ray-crossing point-in-single-loop test
- * (+1 inside, 0 on boundary, -1 outside). Passing strictly below a loop vertex NEVER returns 0!
- * Supports both u-monotone and v-monotone (!e->u_monotone) algebraic curves cleanly! */
-static i32 lb_point_in_single_loop(const BrepNumField *nf, const BrepUvLoop *lp,
-                                   double uq, double vq, bool is_ccw) {
-    const double on_eps = 1e-11;
-    bool has_v_mono_alg = false;
-    for (u32 i = 0; i < lp->n_segs; i++) {
-        if (lp->segs[i].kind == BREP_UV_SEG_ALG && !lp->segs[i].u_monotone) {
-            has_v_mono_alg = true;
-            break;
+/* Exact comparison of a u-monotone segment's v(uq) against vq (returns +1 if v(uq) > vq,
+ * -1 if v(uq) < vq, 0 if on-curve/unresolved). Works for ANY nf->deg >= 1 AND irrational uq! */
+static i32 lb_seg_cmp_v_at_ra(const BrepNumField *nf, const BrepUvSeg *e,
+                              const BrepRealAlg *uq, const BrepRealAlg *vq) {
+    u32 d = nf->deg;
+    if (e->kind != BREP_UV_SEG_ALG) {
+        bool res_ok = true;
+        i32 ori = lb_ra_orient2d(nf, &e->u0, &e->v0, &e->u1, &e->v1, uq, vq, &res_ok);
+        if (!res_ok || ori == 0) return 0;
+        bool goes_right = (ra_cmp(nf, &e->u0, &e->u1) < 0);
+        return goes_right ? -ori : ori;
+    }
+    if (uq->is_nf) {
+        BrepRealAlg vseg; ra_init(&vseg, d);
+        bool ok = lb_alg_eval_v_at_nfe_exact(&vseg, nf, e, &uq->val);
+        i32 cv = ok ? ra_cmp(nf, &vseg, vq) : 0;
+        ra_clear(&vseg);
+        return cv;
+    }
+    /* Genuinely irrational uq strictly inside (umin, umax): exact certified interval check! */
+    const BrepRealAlg *umin = (ra_cmp(nf, &e->u0, &e->u1) <= 0) ? &e->u0 : &e->u1;
+    const BrepRealAlg *umax = (ra_cmp(nf, &e->u0, &e->u1) <= 0) ? &e->u1 : &e->u0;
+    BrepRealAlg ur; ra_init(&ur, d); ra_copy(&ur, uq);
+    ra_refine_bits(nf, &ur, 40);
+    BrepBigRat th_lo, th_hi, th_mid, ulo, uhi;
+    br_init(&th_lo); br_init(&th_hi); br_init(&th_mid); br_init(&ulo); br_init(&uhi);
+    br_copy(&th_lo, &nf->theta_lo); br_copy(&th_hi, &nf->theta_hi);
+    i32 slo = (d > 1u) ? nf_eval_minpoly_sgn(nf, &th_lo) : 0;
+    i32 side = 0;
+    for (int it = 0; it < 48; it++) {
+        lb_ra_get_rat_bounds(nf, &ur, &th_lo, &th_hi, &ulo, &uhi);
+        BrepRealAlg rl, rh; ra_init(&rl, d); ra_init(&rh, d);
+        ra_set_rat(&rl, nf, &ulo); ra_set_rat(&rh, nf, &uhi);
+        bool in_ok = (ra_cmp(nf, &rl, umin) > 0 && ra_cmp(nf, &rh, umax) < 0);
+        ra_clear(&rl); ra_clear(&rh);
+        if (in_ok) {
+            side = lb_seg_certified_side_of_val_on_iv(nf, e, e->curve_g, &ulo, &uhi, vq);
+            if (side != 0) break;
+        }
+        if (!ur.is_nf && ur.poly) ra_bisect_once(nf, &ur);
+        if (d > 1u && br_cmp(&th_lo, &th_hi) < 0) {
+            br_mid(&th_mid, &th_lo, &th_hi);
+            i32 sm = nf_eval_minpoly_sgn(nf, &th_mid);
+            if (sm == 0) { br_copy(&th_lo, &th_mid); br_copy(&th_hi, &th_mid); }
+            else if (sm == slo) br_copy(&th_lo, &th_mid);
+            else                br_copy(&th_hi, &th_mid);
+        }
+    }
+    br_clear(&th_lo); br_clear(&th_hi); br_clear(&th_mid);
+    br_clear(&ulo); br_clear(&uhi); ra_clear(&ur);
+    return side;
+}
+
+/* Exact upward (+v) ray winding contribution of a v-monotone BREP_UV_SEG_ALG arc `e` at x = uq!
+ * Returns false if (uq, vq) lies ON `e` (or cannot be resolved); otherwise adds exact crossing
+ * count to `*winding_io` using the same half-open u >= uq rule as u-monotone segments! */
+static bool lb_v_mono_alg_upward_ray_winding(const BrepNumField *nf, const BrepUvSeg *e,
+                                             const BrepRealAlg *uq, const BrepRealAlg *vq,
+                                             int *winding_io) {
+    if (!e || e->kind != BREP_UV_SEG_ALG || e->u_monotone || !e->curve_g) return false;
+    u32 d = nf->deg;
+    const BrepRealAlg *vmin = (ra_cmp(nf, &e->v0, &e->v1) <= 0) ? &e->v0 : &e->v1;
+    const BrepRealAlg *vmax = (ra_cmp(nf, &e->v0, &e->v1) <= 0) ? &e->v1 : &e->v0;
+    bool goes_up = (ra_cmp(nf, &e->v0, &e->v1) < 0);
+
+    BrepPoly1 fv; p1_init(&fv, d);
+    bool have_fv = false;
+    if (uq->is_nf) {
+        p2_eval_u_nf(&fv, nf, e->curve_g, &uq->val);
+        have_fv = true;
+    } else if (uq->poly && uq->poly->deg > 0) {
+        p2_resultant_u_poly1(&fv, nf, uq->poly, e->curve_g);
+        have_fv = true;
+    }
+    if (!have_fv || fv.deg < 0) { p1_clear(&fv); return false; }
+
+    /* Collect all real roots v_k of F(uq, v) = 0 lying on `e`'s selected branch */
+    BrepRealAlg part[BREP_POLY1_MAX_DEG + 4];
+    for (int i = 0; i < BREP_POLY1_MAX_DEG + 4; i++) ra_init(&part[i], d);
+    int n_part = 0;
+    bool ok = lb_ra_insert_sorted_uniq(nf, part, &n_part, BREP_POLY1_MAX_DEG + 4, vmin) &&
+              lb_ra_insert_sorted_uniq(nf, part, &n_part, BREP_POLY1_MAX_DEG + 4, vmax);
+    if (ok && fv.deg > 0) {
+        BrepRealAlg vrts[BREP_POLY1_MAX_DEG];
+        for (int i = 0; i < BREP_POLY1_MAX_DEG; i++) ra_init(&vrts[i], d);
+        int nv = lb_p1_all_real_roots(nf, &fv, vrts, BREP_POLY1_MAX_DEG);
+        for (int i = 0; i < nv && ok; i++) {
+            if (ra_cmp(nf, &vrts[i], vmin) > 0 && ra_cmp(nf, &vrts[i], vmax) < 0) {
+                if (lb_point_on_monotone_seg_branch(nf, e, uq, &vrts[i])) {
+                    if (ra_cmp(nf, &vrts[i], vq) == 0) { ok = false; break; }
+                    if (!lb_ra_insert_sorted_uniq(nf, part, &n_part, BREP_POLY1_MAX_DEG + 4, &vrts[i]))
+                        ok = false;
+                }
+            }
+        }
+        for (int i = 0; i < BREP_POLY1_MAX_DEG; i++) ra_clear(&vrts[i]);
+    }
+    p1_clear(&fv);
+
+    if (ok && n_part >= 2) {
+        /* Compute exact sign of (u(v) - uq) on each open sub-interval (part[i], part[i+1])! */
+        i32 sub_sgn[BREP_POLY1_MAX_DEG + 4];
+        BrepBigRat qi; br_init(&qi);
+        BrepRealAlg ui; ra_init(&ui, d);
+        for (int i = 0; i + 1 < n_part && ok; i++) {
+            ra_rational_between(&qi, nf, &part[i], &part[i + 1]);
+            if (!lb_alg_eval_seg_monotone_all_R(&ui, nf, e, &qi)) {
+                ok = false;
+                break;
+            }
+            sub_sgn[i] = ra_cmp(nf, &ui, uq);
+            if (sub_sgn[i] == 0) ok = false;
+        }
+        br_clear(&qi); ra_clear(&ui);
+
+        /* Each interior crossing part[k] (1 <= k <= n_part - 2) with part[k] > vq contributes
+         * when sub_sgn[k-1] != sub_sgn[k]; endpoints at u == uq follow half-open u >= uq rule! */
+        if (ok) {
+            for (int k = 1; k + 1 < n_part; k++) {
+                if (ra_cmp(nf, &part[k], vq) <= 0) continue;
+                i32 s_before = goes_up ? sub_sgn[k - 1] : sub_sgn[k];
+                i32 s_after  = goes_up ? sub_sgn[k]     : sub_sgn[k - 1];
+                if (s_before < 0 && s_after > 0) *winding_io -= 1; /* Left-to-right above vq */
+                if (s_before > 0 && s_after < 0) *winding_io += 1; /* Right-to-left above vq */
+            }
+            /* Endpoint part[0] == vmin (u == uq, vmin > vq): counts iff adjacent sub-interval is u > uq! */
+            if (ra_cmp(nf, vmin, vq) > 0) {
+                const BrepRealAlg *u_at_vmin = goes_up ? &e->u0 : &e->u1;
+                if (ra_cmp(nf, u_at_vmin, uq) == 0 && sub_sgn[0] > 0) {
+                    *winding_io += (goes_up ? -1 : 1);
+                }
+            }
+            /* Endpoint part[n_part-1] == vmax (u == uq, vmax > vq): counts iff adjacent sub-interval is u > uq! */
+            if (ra_cmp(nf, vmax, vq) > 0) {
+                const BrepRealAlg *u_at_vmax = goes_up ? &e->u1 : &e->u0;
+                if (ra_cmp(nf, u_at_vmax, uq) == 0 && sub_sgn[n_part - 2] > 0) {
+                    *winding_io += (goes_up ? 1 : -1);
+                }
+            }
         }
     }
 
+    for (int i = 0; i < BREP_POLY1_MAX_DEG + 4; i++) ra_clear(&part[i]);
+    return ok;
+}
+
+/* [R182-P1-2 / P1-3] 100% Exact algebraic half-open upward ray-crossing point-in-single-loop test
+ * (+1 inside, 0 on boundary/unresolved, -1 outside) across ALL loop types (LINE, pure u-mono ALG,
+ * pure v-mono ALG, AND mixed u+v ALG) and ANY nf->deg >= 1 (ZERO double on_eps = 1e-11 fallback!). */
+static i32 lb_point_in_single_loop_ra(const BrepNumField *nf, const BrepUvLoop *lp,
+                                      const BrepRealAlg *uq, const BrepRealAlg *vq,
+                                      bool is_ccw) {
+    bool has_v_mono_alg = false;
+    bool has_u_mono_alg = false;
+    for (u32 i = 0; i < lp->n_segs; i++) {
+        if (lp->segs[i].kind == BREP_UV_SEG_ALG) {
+            if (lp->segs[i].u_monotone) has_u_mono_alg = true;
+            else                        has_v_mono_alg = true;
+        }
+    }
+    if (has_v_mono_alg && !has_u_mono_alg) {
+        /* Pure v-monotone ALG + LINE loop: exact horizontal +u ray using half-open [vmin, vmax)! */
+        int winding = 0;
+        for (u32 i = 0; i < lp->n_segs; i++) {
+            const BrepUvSeg *e = &lp->segs[i];
+            if (lb_ra_pt_eq(nf, uq, vq, &e->u0, &e->v0) || lb_ra_pt_eq(nf, uq, vq, &e->u1, &e->v1))
+                return 0;
+            i32 cv0 = ra_cmp(nf, vq, &e->v0);
+            i32 cv1 = ra_cmp(nf, vq, &e->v1);
+            if ((cv0 < 0 && cv1 < 0) || (cv0 > 0 && cv1 > 0)) continue;
+            if (cv0 == 0 && cv1 == 0) {
+                i32 cu0 = ra_cmp(nf, uq, &e->u0), cu1 = ra_cmp(nf, uq, &e->u1);
+                if ((cu0 >= 0 && cu1 <= 0) || (cu0 <= 0 && cu1 >= 0)) return 0;
+                continue;
+            }
+            bool goes_up = (ra_cmp(nf, &e->v0, &e->v1) < 0);
+            const BrepRealAlg *vmin = goes_up ? &e->v0 : &e->v1;
+            const BrepRealAlg *vmax = goes_up ? &e->v1 : &e->v0;
+            if (ra_cmp(nf, vq, vmin) < 0 || ra_cmp(nf, vq, vmax) >= 0) continue;
+            if (e->kind != BREP_UV_SEG_ALG) {
+                bool res_ok = true;
+                i32 ori = lb_ra_orient2d(nf, &e->u0, &e->v0, &e->u1, &e->v1, uq, vq, &res_ok);
+                if (!res_ok || ori == 0) return 0;
+                if (goes_up && ori > 0)  winding += 1;
+                if (!goes_up && ori < 0) winding -= 1;
+            } else {
+                BrepUvSeg sw; BrepPoly2 swp;
+                lb_seg_make_swapped(&sw, &swp, nf, e);
+                i32 cu = lb_seg_cmp_v_at_ra(nf, &sw, vq, uq);
+                lb_seg_clear_swapped(&sw, &swp);
+                if (cu == 0) return 0;
+                if (cu > 0) winding += (goes_up ? 1 : -1);
+            }
+        }
+        int inside = is_ccw ? (winding > 0) : (winding < 0);
+        return inside ? 1 : -1;
+    }
+
+    /* General upward (+v) ray: handles pure LINE, pure u-mono ALG, AND mixed u+v ALG! */
     int winding = 0;
     for (u32 i = 0; i < lp->n_segs; i++) {
         const BrepUvSeg *e = &lp->segs[i];
-        double u0 = ra_to_double(nf, &e->u0), v0 = ra_to_double(nf, &e->v0);
-        double u1 = ra_to_double(nf, &e->u1), v1 = ra_to_double(nf, &e->v1);
-        /* Direct vertex hit */
-        if ((fabs(uq - u0) < on_eps && fabs(vq - v0) < on_eps) ||
-            (fabs(uq - u1) < on_eps && fabs(vq - v1) < on_eps)) return 0;
-
-        if (!has_v_mono_alg) {
-            /* Cast ray along +v using exact half-open [umin, umax) rule! */
-            if (u0 == u1) {
-                /* Vertical edge: only on-boundary if uq == u0 and vq in [vmin, vmax] */
-                double vlo = (v0 < v1) ? v0 : v1, vhi = (v0 > v1) ? v0 : v1;
-                if (fabs(uq - u0) < on_eps && vq >= vlo - on_eps && vq <= vhi + on_eps) return 0;
-                continue;
-            }
-            bool goes_right = (u0 < u1);
-            double umin = goes_right ? u0 : u1;
-            double umax = goes_right ? u1 : u0;
-            if (uq < umin || uq >= umax) continue;
-            double vseg = 0.0;
-            if (!lb_seg_eval_v_at_u(nf, e, uq, &vseg)) return 0;
-            if (fabs(vseg - vq) < on_eps) return 0;
-            if (vseg > vq) winding += (goes_right ? -1 : 1);
-        } else {
-            /* [P2-2] Loop has v-monotone ALG: cast horizontal ray along +u with half-open [vmin, vmax)! */
-            if (v0 == v1) {
-                double ulo = (u0 < u1) ? u0 : u1, uhi = (u0 > u1) ? u0 : u1;
-                if (fabs(vq - v0) < on_eps && uq >= ulo - on_eps && uq <= uhi + on_eps) return 0;
-                continue;
-            }
-            bool goes_up = (v0 < v1);
-            double vmin = goes_up ? v0 : v1;
-            double vmax = goes_up ? v1 : v0;
-            if (vq < vmin || vq >= vmax) continue;
-            double useg = 0.0;
-            if (vq == v0) {
-                useg = u0;
-            } else if (vq == v1) {
-                useg = u1;
-            } else if (e->kind != BREP_UV_SEG_ALG) {
-                useg = u0 + (u1 - u0) * (vq - v0) / (v1 - v0);
-            } else if (!e->u_monotone) {
-                if (!lb_eval_v_monotone_alg_u(nf, e, vq, &useg)) return 0;
-            } else {
-                /* u-monotone ALG inside a mixed loop: bisect exact v(u) = vq on [u0, u1] */
-                double a = (u0 < u1) ? u0 : u1, b = (u0 > u1) ? u0 : u1;
-                double va = (u0 < u1) ? v0 : v1, vb = (u0 > u1) ? v0 : v1;
-                if ((va - vq) * (vb - vq) > 0.0) return 0;
-                for (int it = 0; it < 48; it++) {
-                    double mid = 0.5 * (a + b), vm = 0.0;
-                    if (!lb_seg_eval_v_at_u(nf, e, mid, &vm)) return 0;
-                    if ((va - vq) * (vm - vq) <= 0.0) { b = mid; vb = vm; }
-                    else { a = mid; va = vm; }
-                }
-                useg = 0.5 * (a + b);
-            }
-            if (fabs(useg - uq) < on_eps) return 0;
-            if (useg > uq) winding += (goes_up ? 1 : -1);
+        if (lb_ra_pt_eq(nf, uq, vq, &e->u0, &e->v0) || lb_ra_pt_eq(nf, uq, vq, &e->u1, &e->v1))
+            return 0;
+        if (e->kind == BREP_UV_SEG_ALG && !e->u_monotone) {
+            if (!lb_v_mono_alg_upward_ray_winding(nf, e, uq, vq, &winding)) return 0;
+            continue;
         }
+        i32 cu0 = ra_cmp(nf, uq, &e->u0);
+        i32 cu1 = ra_cmp(nf, uq, &e->u1);
+        if ((cu0 < 0 && cu1 < 0) || (cu0 > 0 && cu1 > 0)) continue;
+        if (cu0 == 0 && cu1 == 0) {
+            i32 cv0 = ra_cmp(nf, vq, &e->v0), cv1 = ra_cmp(nf, vq, &e->v1);
+            if ((cv0 >= 0 && cv1 <= 0) || (cv0 <= 0 && cv1 >= 0)) return 0;
+            continue;
+        }
+        bool goes_right = (ra_cmp(nf, &e->u0, &e->u1) < 0);
+        const BrepRealAlg *umin = goes_right ? &e->u0 : &e->u1;
+        const BrepRealAlg *umax = goes_right ? &e->u1 : &e->u0;
+        if (ra_cmp(nf, uq, umin) < 0 || ra_cmp(nf, uq, umax) >= 0) continue;
+        i32 cv = lb_seg_cmp_v_at_ra(nf, e, uq, vq);
+        if (cv == 0) return 0;
+        if (cv > 0) winding += (goes_right ? -1 : 1);
     }
     int inside = is_ccw ? (winding > 0) : (winding < 0);
     return inside ? 1 : -1;
 }
 
-static void lb_seg_sample_at_t(const BrepNumField *nf, const BrepUvSeg *e, double t,
-                               double *u_out, double *v_out) {
-    double u0 = ra_to_double(nf, &e->u0), v0 = ra_to_double(nf, &e->v0);
-    double u1 = ra_to_double(nf, &e->u1), v1 = ra_to_double(nf, &e->v1);
-    if (e->kind == BREP_UV_SEG_ALG && t == 0.5) {
-        lb_seg_mid_double(nf, e, u_out, v_out);
-        return;
-    }
-    if (e->kind == BREP_UV_SEG_ALG && e->u_monotone) {
-        double uq = u0 + t * (u1 - u0), vq = 0.0;
-        if (lb_seg_eval_v_at_u(nf, e, uq, &vq)) { *u_out = uq; *v_out = vq; return; }
-    }
-    if (e->kind == BREP_UV_SEG_ALG && !e->u_monotone) {
-        double vq = v0 + t * (v1 - v0), uq = 0.0;
-        if (lb_eval_v_monotone_alg_u(nf, e, vq, &uq)) { *u_out = uq; *v_out = vq; return; }
-    }
-    *u_out = u0 + t * (u1 - u0);
-    *v_out = v0 + t * (v1 - v0);
-}
-
-/* Classify a hole segment against a target loop with golden-ratio parameter retries on boundary 0. */
+/* Classify a hole segment against a target loop using 100% exact rational/algebraic samples! */
 static i32 lb_classify_seg_in_loop(const BrepNumField *nf, const BrepUvSeg *seg,
                                    const BrepUvLoop *target, bool target_ccw) {
-    static const double ts[3] = { 0.5, 0.37123, 0.61803 };
-    for (int k = 0; k < 3; k++) {
-        double pu = 0.0, pv = 0.0;
-        lb_seg_sample_at_t(nf, seg, ts[k], &pu, &pv);
-        i32 cls = lb_point_in_single_loop(nf, target, pu, pv, target_ccw);
-        if (cls != 0) return cls;
+    u32 d = nf->deg;
+    if (seg->kind == BREP_UV_SEG_ALG && seg->curve_g) {
+        /* Try exact midpoint (mid_param, mid_val) first, then exact rational samples on both halves! */
+        BrepRealAlg mp_ra; ra_init(&mp_ra, d); ra_set_rat(&mp_ra, nf, &seg->mid_param);
+        i32 c0 = seg->u_monotone
+            ? lb_point_in_single_loop_ra(nf, target, &mp_ra, &seg->mid_val, target_ccw)
+            : lb_point_in_single_loop_ra(nf, target, &seg->mid_val, &mp_ra, target_ccw);
+        if (c0 != 0) { ra_clear(&mp_ra); return c0; }
+
+        const BrepRealAlg *p0 = seg->u_monotone ? &seg->u0 : &seg->v0;
+        const BrepRealAlg *p1 = seg->u_monotone ? &seg->u1 : &seg->v1;
+        const BrepRealAlg *pmin = (ra_cmp(nf, p0, p1) <= 0) ? p0 : p1;
+        const BrepRealAlg *pmax = (ra_cmp(nf, p0, p1) <= 0) ? p1 : p0;
+        const BrepRealAlg *ivs[2][2] = { { pmin, &mp_ra }, { &mp_ra, pmax } };
+        BrepBigRat q; br_init(&q);
+        BrepRealAlg q_ra, dep; ra_init(&q_ra, d); ra_init(&dep, d);
+        i32 ans = 0;
+        for (int k = 0; k < 2 && ans == 0; k++) {
+            if (ra_cmp(nf, ivs[k][0], ivs[k][1]) < 0) {
+                ra_rational_between(&q, nf, ivs[k][0], ivs[k][1]);
+                if (lb_alg_eval_seg_monotone_all_R(&dep, nf, seg, &q)) {
+                    ra_set_rat(&q_ra, nf, &q);
+                    ans = seg->u_monotone
+                        ? lb_point_in_single_loop_ra(nf, target, &q_ra, &dep, target_ccw)
+                        : lb_point_in_single_loop_ra(nf, target, &dep, &q_ra, target_ccw);
+                }
+            }
+        }
+        br_clear(&q); ra_clear(&q_ra); ra_clear(&dep); ra_clear(&mp_ra);
+        return ans;
+    }
+
+    /* Exact LINE / POLE interior sampling (ZERO double on_eps fallback!) */
+    BrepNfElem u0n, v0n, u1n, v1n;
+    nfe_init(&u0n, d); nfe_init(&v0n, d); nfe_init(&u1n, d); nfe_init(&v1n, d);
+    bool exact_ep = lb_ra_as_exact_nfe(&u0n, d, &seg->u0) && lb_ra_as_exact_nfe(&v0n, d, &seg->v0) &&
+                    lb_ra_as_exact_nfe(&u1n, d, &seg->u1) && lb_ra_as_exact_nfe(&v1n, d, &seg->v1);
+    if (exact_ep) {
+        static const i64 num_t[3] = { 1, 3, 5 };
+        static const i64 den_t[3] = { 2, 8, 8 };
+        BrepNfElem tk, onem, a1, a2, pu, pv;
+        nfe_init(&tk, d); nfe_init(&onem, d); nfe_init(&a1, d); nfe_init(&a2, d);
+        nfe_init(&pu, d); nfe_init(&pv, d);
+        BrepRealAlg pu_ra, pv_ra; ra_init(&pu_ra, d); ra_init(&pv_ra, d);
+        i32 ans = 0;
+        for (int k = 0; k < 3 && ans == 0; k++) {
+            nfe_set_i64(&tk, d, num_t[k], den_t[k]);
+            nfe_set_i64(&onem, d, den_t[k] - num_t[k], den_t[k]);
+            nfe_mul(&a1, nf, &onem, &u0n); nfe_mul(&a2, nf, &tk, &u1n); nfe_add(&pu, nf, &a1, &a2);
+            nfe_mul(&a1, nf, &onem, &v0n); nfe_mul(&a2, nf, &tk, &v1n); nfe_add(&pv, nf, &a1, &a2);
+            ra_set_nf(&pu_ra, nf, &pu); ra_set_nf(&pv_ra, nf, &pv);
+            ans = lb_point_in_single_loop_ra(nf, target, &pu_ra, &pv_ra, target_ccw);
+        }
+        nfe_clear(&tk); nfe_clear(&onem); nfe_clear(&a1); nfe_clear(&a2);
+        nfe_clear(&pu); nfe_clear(&pv); ra_clear(&pu_ra); ra_clear(&pv_ra);
+        nfe_clear(&u0n); nfe_clear(&v0n); nfe_clear(&u1n); nfe_clear(&v1n);
+        return ans;
+    }
+    nfe_clear(&u0n); nfe_clear(&v0n); nfe_clear(&u1n); nfe_clear(&v1n);
+
+    /* LINE with irrational endpoint: pick exact rational coordinate on the non-degenerate axis */
+    if (ra_cmp(nf, &seg->u0, &seg->u1) != 0) {
+        const BrepRealAlg *umin = (ra_cmp(nf, &seg->u0, &seg->u1) < 0) ? &seg->u0 : &seg->u1;
+        const BrepRealAlg *umax = (ra_cmp(nf, &seg->u0, &seg->u1) < 0) ? &seg->u1 : &seg->u0;
+        BrepBigRat q; br_init(&q); ra_rational_between(&q, nf, umin, umax);
+        BrepRealAlg q_ra, v_ra; ra_init(&q_ra, d); ra_init(&v_ra, d);
+        ra_set_rat(&q_ra, nf, &q);
+        i32 ans = 0;
+        if (lb_seg_eval_v_exact_rat(&v_ra, nf, seg, &q)) {
+            ans = lb_point_in_single_loop_ra(nf, target, &q_ra, &v_ra, target_ccw);
+        }
+        br_clear(&q); ra_clear(&q_ra); ra_clear(&v_ra);
+        if (ans != 0) return ans;
+    } else if (ra_cmp(nf, &seg->v0, &seg->v1) != 0) {
+        const BrepRealAlg *vmin = (ra_cmp(nf, &seg->v0, &seg->v1) < 0) ? &seg->v0 : &seg->v1;
+        const BrepRealAlg *vmax = (ra_cmp(nf, &seg->v0, &seg->v1) < 0) ? &seg->v1 : &seg->v0;
+        BrepBigRat q; br_init(&q); ra_rational_between(&q, nf, vmin, vmax);
+        BrepRealAlg q_ra; ra_init(&q_ra, d); ra_set_rat(&q_ra, nf, &q);
+        i32 ans = lb_point_in_single_loop_ra(nf, target, &seg->u0, &q_ra, target_ccw);
+        br_clear(&q); ra_clear(&q_ra);
+        if (ans != 0) return ans;
     }
     return 0;
 }
@@ -1056,10 +906,9 @@ static bool lb_check_face_uv_no_cross_and_nesting(BrepCtx *ctx, const BrepNumFie
                 return false;
             }
             if (cls > 0) found_strict_inside = true;
-            /* Check vertex against outer & every other hole h2 != h (catches overlapping circles!) */
-            double vu = ra_to_double(nf, &hlp->segs[i].u0);
-            double vv = ra_to_double(nf, &hlp->segs[i].v0);
-            if (lb_point_in_single_loop(nf, &f->loops[0], vu, vv, true) < 0) {
+            /* [P1-3] Exact algebraic vertex check against outer & every other hole h2 != h
+             * (ZERO double on_eps = 1e-11 tolerance: catches -1e-12 exterior hole vertices!) */
+            if (lb_point_in_single_loop_ra(nf, &f->loops[0], &hlp->segs[i].u0, &hlp->segs[i].v0, true) < 0) {
                 snprintf(reason, rsz,
                          "LiveUV: hole loop %u vert %u lies outside outer CCW loop", h, i);
                 return false;
@@ -1067,7 +916,7 @@ static bool lb_check_face_uv_no_cross_and_nesting(BrepCtx *ctx, const BrepNumFie
             for (u32 h2 = 1u; h2 < f->n_loops; h2++) {
                 if (h2 == h) continue;
                 i32 c2_seg = lb_classify_seg_in_loop(nf, &hlp->segs[i], &f->loops[h2], false);
-                i32 c2_vrt = lb_point_in_single_loop(nf, &f->loops[h2], vu, vv, false);
+                i32 c2_vrt = lb_point_in_single_loop_ra(nf, &f->loops[h2], &hlp->segs[i].u0, &hlp->segs[i].v0, false);
                 if (c2_seg > 0 || c2_vrt > 0) {
                     snprintf(reason, rsz,
                              "LiveUV: hole loop %u overlaps or nests inside hole loop %u", h, h2);
