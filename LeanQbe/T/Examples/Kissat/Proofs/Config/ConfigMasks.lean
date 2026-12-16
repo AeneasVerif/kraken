@@ -3,6 +3,8 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
+-- c0-scc: kissat_config_mask_default kissat_config_mask_plain kissat_config_mask_basic
+-- c0-scc: kissat_config_mask_sat kissat_config_mask_unsat
 
 public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Src.Config
@@ -11,7 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
-# WP Proofs for Preset Mask Accessors (`Proofs.Config.kissat_config_masks`)
+# WP Proofs for Preset Mask Accessors (`Proofs.Config.ConfigMasks`)
 
 Proves `kissat_config_mask_{default,plain,basic,sat,unsat}_wp` against `maskSpec`.
 -/

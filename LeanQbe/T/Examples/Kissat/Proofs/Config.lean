@@ -9,14 +9,14 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
-import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_masks
+import LeanQbe.T.Examples.Kissat.Proofs.Config.ConfigMasks
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_has_id
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_get
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_flag
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_stable
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_restartint
-import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_presets
+import LeanQbe.T.Examples.Kissat.Proofs.Config.ConfigPresets
 import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
 
 /-!
