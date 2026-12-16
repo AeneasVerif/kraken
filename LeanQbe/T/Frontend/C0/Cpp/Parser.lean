@@ -10,7 +10,6 @@ public import LeanQbe.T.Frontend.C0.Cpp.Lexer
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.ParserStmt
 public import Std.Data.HashMap
-public import Std.Data.HashSet
 
 /-!
 # Self-Contained C++0 Recursive-Descent Parser (`LeanQbe.T.Frontend.C0.Cpp.Parser`)

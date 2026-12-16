@@ -367,6 +367,10 @@ def checkPtr {M : Type} [inst : Memory M] (self : GlobalEnv M)
   else if let .FnPtr := ptr_ty then
     ensureElseUb (ptr.thin_pointer.addr != 0) "Value::Ptr: null function pointer"
 
+def checkArrayValsWith {Prov : Type} (chkElem : Value Prov → ResultPanicM Unit)
+    (vals : List (Value Prov)) : ResultPanicM Unit :=
+  vals.forM chkElem
+
 mutual
   def checkValue {M : Type} [inst : Memory M] (self : GlobalEnv M)
       (value : Value inst.Provenance) (ty : Ty) : ResultPanicM Unit := do
@@ -392,27 +396,19 @@ mutual
       checkTupleFields self vals sized_fields
     | .Tuple vals, .Array elem count =>
       ensureElseUb (SpecList.len vals == count) "Value::Tuple: invalid number of elements"
-      checkArrayVals self elem vals
+      checkArrayValsWith (checkValue self · elem) vals
     | .Union chunk_data, .Union _ chunks _ _ =>
       ensureElseUb (SpecList.len chunk_data == SpecList.len chunks)
         "Value::Union: invalid chunk size"
       for (data, (_, csize)) in chunk_data.zip chunks do
         ensureElseUb (SpecList.len data == csize.bytes) "Value::Union: invalid chunk data"
-    | .Variant discriminant data, .Enum variants _ _ _ _ =>
-      match hvar : variants.get discriminant with
-      | none => throwUb "Value::Variant: invalid discrimant"
-      | some ⟨vty, _vtagger⟩ =>
-        have _hlt := SpecMap.get_sizeOf_lt variants discriminant hvar
-        checkValue self data vty
+    | .Variant discriminant data, .Enum ⟨entries⟩ _ _ _ _ =>
+      checkEnumVariant self discriminant data entries
     | _, .Slice _ => liftM (specPanic "Value: slices cannot be represented as values")
     | _, .TraitObject _ =>
       liftM (specPanic "Value: trait objects cannot be represented as values")
     | _, _ => liftM (specPanic "Value: value does not match type")
-  termination_by (sizeOf ty, 0)
-  decreasing_by
-    all_goals
-      try simp only [Variant.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural ty
 
   def checkTupleFields {M : Type} [inst : Memory M] (self : GlobalEnv M) :
       List (Value inst.Provenance) → (fields : List (Offset × Ty)) → ResultPanicM Unit
@@ -421,23 +417,23 @@ mutual
     | v :: vs, (_, fty) :: rest => do
       checkValue self v fty
       checkTupleFields self vs rest
-  termination_by _ fields => (sizeOf fields, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural _ fields => fields
 
-  def checkArrayVals {M : Type} [inst : Memory M] (self : GlobalEnv M)
-      (elem : Ty) : (vals : List (Value inst.Provenance)) → ResultPanicM Unit
-    | [] => pure ()
-    | v :: vs => do
-      checkValue self v elem
-      checkArrayVals self elem vs
-  termination_by vals => (sizeOf elem, sizeOf vals)
-  decreasing_by
-    all_goals
-      apply Prod.Lex.right; simp_wf; omega
+  def checkEnumVariant {M : Type} [inst : Memory M] (self : GlobalEnv M)
+      (discriminant : _root_.Int) (data : Value inst.Provenance) :
+      List (_root_.Int × Variant) → ResultPanicM Unit
+    | [] => throwUb "Value::Variant: invalid discrimant"
+    | (ek, ⟨vty, _vtagger⟩) :: rest =>
+      if compare ek discriminant == .eq then
+        checkValue self data vty
+      else
+        checkEnumVariant self discriminant data rest
+  termination_by structural entries => entries
 end
+
+def checkArrayVals {M : Type} [inst : Memory M] (self : GlobalEnv M)
+    (elem : Ty) (vals : List (Value inst.Provenance)) : ResultPanicM Unit :=
+  checkArrayValsWith (checkValue self · elem) vals
 
 def typedStore {M : Type} [inst : Memory M] (self : GlobalEnv M) (mem : ConcurrentMemory M)
     (ptr : ThinPointer inst.Provenance) (val : Value inst.Provenance) (ty : Ty)
@@ -477,13 +473,16 @@ section
 
 @[expose] public section
 
+def stripPatternedPrim : Ty → Ty
+  | .PatternedPrim inner _ => stripPatternedPrim inner
+  | t => t
+
 mutual
   /-- Check whether two types have compatible ABIs in function calls
   (`spec/lang/step/terminators.md`). -/
   def checkAbiCompatibility (caller callee : Ty) : PanicM Bool := do
-    match caller, callee with
+    match caller, stripPatternedPrim callee with
     | .PatternedPrim caller_ty _, callee' => checkAbiCompatibility caller_ty callee'
-    | caller', .PatternedPrim callee_ty _ => checkAbiCompatibility caller' callee_ty
     | .Int caller_int, .Int callee_int => return caller_int == callee_int
     | .Bool, .Bool => return true
     | .Ptr caller_ptr, .Ptr callee_ptr => return caller_ptr.metaKind == callee_ptr.metaKind
@@ -511,8 +510,7 @@ mutual
       let varsOk ← checkVariantsAbi cEntries kEntries
       return varsOk && cDisc == kDisc && cDiscTy == kDiscTy && cSize == kSize && cAlign == kAlign
     | _, _ => return false
-  termination_by sizeOf caller + sizeOf callee
-  decreasing_by all_goals (simp_wf; omega)
+  termination_by structural caller
 
   /-- Field-by-field helper for `checkAbiCompatibility`. -/
   def checkFieldsAbi (cFields kFields : List (Offset × Ty)) : PanicM Bool :=
@@ -526,27 +524,21 @@ mutual
         return false
       checkFieldsAbi cRest kRest
     | _, _ => return false
-  termination_by sizeOf cFields + sizeOf kFields
-  decreasing_by all_goals (simp_wf; omega)
+  termination_by structural cFields
 
   /-- Enum-variant helper for `checkAbiCompatibility`. -/
   def checkVariantsAbi (cEntries kEntries : List (_root_.Int × Variant)) : PanicM Bool :=
     match cEntries with
     | [] => return true
     | (disc, ⟨cVarTy, cVarTagger⟩) :: rest =>
-      match h : kEntries.find? (fun (ek, _) => compare ek disc == .eq) with
+      match kEntries.find? (fun (ek, _) => compare ek disc == .eq) with
       | none => return false
       | some (_ek, ⟨kVarTy, kVarTagger⟩) => do
-        have _hlt := list_find?_sizeOf_lt (fun (ek, _) => compare ek disc == .eq) kEntries h
         let ok ← checkAbiCompatibility cVarTy kVarTy
         if !(ok && cVarTagger == kVarTagger) then
           return false
         checkVariantsAbi rest kEntries
-  termination_by sizeOf cEntries + sizeOf kEntries
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec, Variant.mk.sizeOf_spec] at *
-      simp_wf; omega
+  termination_by structural cEntries
 end
 
 /-- Wake all threads blocked on joining `finished`. -/

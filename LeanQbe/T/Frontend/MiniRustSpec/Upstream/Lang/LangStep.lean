@@ -281,6 +281,11 @@ def checkPtrDerefLang {M : Type} [inst : Memory M] (self : GlobalEnv M)
     let derefOk ← triggerMem (.isDereferenceable ptr.thin_pointer size)
     ensureElseUb derefOk "Value::Ptr: non-dereferenceable safe pointer"
 
+def checkArrayValsDerefLangWith {M : Type} [inst : Memory M]
+    (chkElem : Value inst.Provenance → LangStepM M Unit)
+    (vals : List (Value inst.Provenance)) : LangStepM M Unit :=
+  vals.forM chkElem
+
 mutual
   def checkValueDerefLang {M : Type} [inst : Memory M] (self : GlobalEnv M)
       (value : Value inst.Provenance) (ty : Ty) : LangStepM M Unit := do
@@ -292,23 +297,15 @@ mutual
     | .Tuple _, .Tuple _ _ (some _) =>
       liftM (specPanic "Value: unsized structs cannot be represented as values")
     | .Tuple vals, .Array elem _ =>
-      checkArrayValsDerefLang self elem vals
-    | .Variant discriminant data, .Enum variants _ _ _ _ =>
-      match hvar : variants.get discriminant with
-      | none => throwUb "Value::Variant: invalid discrimant"
-      | some ⟨vty, _vtagger⟩ =>
-        have _hlt := SpecMap.get_sizeOf_lt variants discriminant hvar
-        checkValueDerefLang self data vty
+      checkArrayValsDerefLangWith (checkValueDerefLang self · elem) vals
+    | .Variant discriminant data, .Enum ⟨entries⟩ _ _ _ _ =>
+      checkEnumVariantDerefLang self discriminant data entries
     | .Int _, .Int _ | .Bool _, .Bool | .Union _, .Union _ _ _ _ => pure ()
     | _, .Slice _ => liftM (specPanic "Value: slices cannot be represented as values")
     | _, .TraitObject _ =>
       liftM (specPanic "Value: trait objects cannot be represented as values")
     | _, _ => liftM (specPanic "Value: value does not match type")
-  termination_by (sizeOf ty, 0)
-  decreasing_by
-    all_goals
-      try simp only [Variant.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural ty
 
   def checkTupleFieldsDerefLang {M : Type} [inst : Memory M] (self : GlobalEnv M) :
       List (Value inst.Provenance) → (fields : List (Offset × Ty)) → LangStepM M Unit
@@ -317,23 +314,23 @@ mutual
     | v :: vs, (_, fty) :: rest => do
       checkValueDerefLang self v fty
       checkTupleFieldsDerefLang self vs rest
-  termination_by _ fields => (sizeOf fields, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural _ fields => fields
 
-  def checkArrayValsDerefLang {M : Type} [inst : Memory M] (self : GlobalEnv M)
-      (elem : Ty) : (vals : List (Value inst.Provenance)) → LangStepM M Unit
-    | [] => pure ()
-    | v :: vs => do
-      checkValueDerefLang self v elem
-      checkArrayValsDerefLang self elem vs
-  termination_by vals => (sizeOf elem, sizeOf vals)
-  decreasing_by
-    all_goals
-      apply Prod.Lex.right; simp_wf; omega
+  def checkEnumVariantDerefLang {M : Type} [inst : Memory M] (self : GlobalEnv M)
+      (discriminant : _root_.Int) (data : Value inst.Provenance) :
+      List (_root_.Int × Variant) → LangStepM M Unit
+    | [] => throwUb "Value::Variant: invalid discrimant"
+    | (ek, ⟨vty, _vtagger⟩) :: rest =>
+      if compare ek discriminant == .eq then
+        checkValueDerefLang self data vty
+      else
+        checkEnumVariantDerefLang self discriminant data rest
+  termination_by structural entries => entries
 end
+
+def checkArrayValsDerefLang {M : Type} [inst : Memory M] (self : GlobalEnv M)
+    (elem : Ty) (vals : List (Value inst.Provenance)) : LangStepM M Unit :=
+  checkArrayValsDerefLangWith (checkValueDerefLang self · elem) vals
 
 def typedStoreLang {M : Type} [inst : Memory M] (self : GlobalEnv M)
     (ptr : ThinPointer inst.Provenance) (val : Value inst.Provenance) (ty : Ty)
@@ -1011,6 +1008,15 @@ mutual
       return ((root, var_ty), self1)
 end
 
+def retagArrayValsLangWith {M : Type} [inst : Memory M]
+    (retagElem : Thread M → Value inst.Provenance → LangStepM M (Value inst.Provenance × Thread M))
+    (self : Thread M) (vals : List (Value inst.Provenance)) :
+    LangStepM M (List (Value inst.Provenance) × Thread M) := do
+  let (rev, thEnd) ← vals.foldlM (init := ([], self)) fun (acc, th) v => do
+    let (v', th') ← retagElem th v
+    return (v' :: acc, th')
+  return (rev.reverse, thEnd)
+
 mutual
   def retagValLang {M : Type} [inst : Memory M] (self : Thread M) (env : GlobalEnv M)
       (val : Value inst.Provenance) (ty : Ty) (fn_entry : Bool) :
@@ -1031,21 +1037,13 @@ mutual
       let (vals', self') ← retagTupleFieldsLang self env vals sized_fields fn_entry
       return (.Tuple vals', self')
     | .Tuple vals, .Array elem _ =>
-      let (vals', self') ← retagArrayValsLang self env vals elem fn_entry
+      let (vals', self') ←
+        retagArrayValsLangWith (fun th v => retagValLang th env v elem fn_entry) self vals
       return (.Tuple vals', self')
-    | .Variant discriminant data, .Enum variants _ _ _ _ =>
-      match hvar : variants.get discriminant with
-      | none => liftM (specPanic "Map::index_at: missing key")
-      | some ⟨vty, _vtagger⟩ =>
-        have _hlt := SpecMap.get_sizeOf_lt variants discriminant hvar
-        let (data', self') ← retagValLang self env data vty fn_entry
-        return (.Variant discriminant data', self')
+    | .Variant discriminant data, .Enum ⟨entries⟩ _ _ _ _ =>
+      retagEnumVariantLang self env discriminant data entries fn_entry
     | _, _ => liftM (specPanic "this value does not have that type")
-  termination_by (sizeOf ty, 0)
-  decreasing_by
-    all_goals
-      try simp only [Variant.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural ty
 
   def retagTupleFieldsLang {M : Type} [inst : Memory M] (self : Thread M) (env : GlobalEnv M) :
       List (Value inst.Provenance) → (fields : List (Offset × Ty)) → Bool →
@@ -1056,25 +1054,25 @@ mutual
       let (v', self1) ← retagValLang self env v fty fn_entry
       let (vs', self2) ← retagTupleFieldsLang self1 env vs fs fn_entry
       return (v' :: vs', self2)
-  termination_by _ fields _ => (sizeOf fields, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural _ fields _ => fields
 
-  def retagArrayValsLang {M : Type} [inst : Memory M] (self : Thread M) (env : GlobalEnv M) :
-      (vals : List (Value inst.Provenance)) → (elem : Ty) → Bool →
-      LangStepM M (List (Value inst.Provenance) × Thread M)
-    | [], _, _ => pure ([], self)
-    | v :: vs, elem, fn_entry => do
-      let (v', self1) ← retagValLang self env v elem fn_entry
-      let (vs', self2) ← retagArrayValsLang self1 env vs elem fn_entry
-      return (v' :: vs', self2)
-  termination_by vals elem _ => (sizeOf elem, sizeOf vals)
-  decreasing_by
-    all_goals
-      apply Prod.Lex.right; simp_wf; omega
+  def retagEnumVariantLang {M : Type} [inst : Memory M] (self : Thread M)
+      (env : GlobalEnv M) (discriminant : _root_.Int) (data : Value inst.Provenance) :
+      List (_root_.Int × Variant) → Bool → LangStepM M (Value inst.Provenance × Thread M)
+    | [], _ => liftM (specPanic "Map::index_at: missing key")
+    | (ek, ⟨vty, _vtagger⟩) :: rest, fn_entry =>
+      if compare ek discriminant == .eq then do
+        let (data', self') ← retagValLang self env data vty fn_entry
+        return (.Variant discriminant data', self')
+      else
+        retagEnumVariantLang self env discriminant data rest fn_entry
+  termination_by structural entries _ => entries
 end
+
+def retagArrayValsLang {M : Type} [inst : Memory M] (self : Thread M) (env : GlobalEnv M)
+    (vals : List (Value inst.Provenance)) (elem : Ty) (fn_entry : Bool) :
+    LangStepM M (List (Value inst.Provenance) × Thread M) :=
+  retagArrayValsLangWith (fun th v => retagValLang th env v elem fn_entry) self vals
 
 /-- Evaluate a single MIR-level `Statement` on `Thread M` with uninterpreted `MemSig` effects. -/
 def evalStatementLang {M : Type} [inst : Memory M] (self : Thread M) (env : GlobalEnv M)
