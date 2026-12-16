@@ -59,6 +59,16 @@ def X509FrameBytesReadable (ro : RoState) (m : Mem 64) (R : Mem 64 → Prop)
   (∀ mr, R mr → ∃ R', (Eq (bs.At p) ⋆ R') mr) ∨
   (m.inter ro.mem = ∅ ∧ ∃ R_ro, (Eq (bs.At p) ⋆ R_ro) ro.mem)
 
+/-- Read-only byte slice readable from mutable RAM frame `R` (disjoint from mutated outputs;
+required on paths invoking RAM-only `bsslCryptoBaseEnv` callees such as `bssl_ed25519_verify`). -/
+def X509FrameRamReadable (R : Mem 64 → Prop) (p : BitVec 64) (bs : List UInt8) : Prop :=
+  ∀ mr, R mr → ∃ R', (Eq (bs.At p) ⋆ R') mr
+
+/-- Pure null-address reservation predicate guaranteeing non-empty `.stackalloc` allocations
+return a non-null pointer (`p ≠ 0#64`) without polluting the spatial heap with `region 0#64 1`. -/
+def x509NullReserved (ro : RoState) (m : Mem 64) : Prop :=
+  (0#64 : BitVec 64) ∈ m ∨ (0#64 : BitVec 64) ∈ ro.mem
+
 /-- ITU-T X.690 §8.6 DER BIT STRING check matching `asym_is_valid_bitstring`. -/
 def derBitstringValid (bs : List UInt8) : Bool :=
   match bs with
@@ -517,6 +527,7 @@ def asymIsEd25519AlgSeqSpec (ro : RoState) : Spec [i64, i64] [i32] :=
     if algData = 0#64 then
       Q (0#32, ()) m
     else
+      x509NullReserved ro m ∧
       ∃ (algBs : List UInt8),
         algBs.length = algLen.toNat ∧ BytesReadable ro m algData algBs ∧
         Q (if isEd25519AlgSeq algBs then 1#32 else 0#32, ()) m
@@ -604,6 +615,7 @@ def asymCheckDerNameSpec (ro : RoState) : Spec [i64] [i32] :=
         else if cbs.data = 0#64 then
           Q (0#32, ()) m
         else
+          x509NullReserved ro m ∧
           ∃ (bs : List UInt8),
             bs.length = cbs.len.toNat ∧ cbs.data.toNat + bs.length < 2 ^ 64 ∧
             BytesReadable ro m cbs.data bs ∧
@@ -625,6 +637,7 @@ def asymCheckDerTimeSpec (ro : RoState) : Spec [i64, i64] [i32] :=
         if v.len = 0#64 then
           Q (0#32, ()) m
         else
+          x509NullReserved ro m ∧ v.data ≠ 0#64 ∧
           ∃ (bs : List UInt8) (R : Mem 64 → Prop),
             bs.length = v.len.toNat ∧
             (Eq (v.At vPtr) ⋆ region out14Ptr 14 ⋆ R) m ∧
@@ -662,6 +675,7 @@ def asymCheckV3ExtensionsSpec (ro : RoState) : Spec [i64, i8, i32, i64] [i32] :=
           Q (if checkV3ExtensionsFull [] version.toNat certMode.toNat depthBelow.toNat
              then 1#32 else 0#32, ()) m
         else
+          x509NullReserved ro m ∧
           ∃ (bs : List UInt8),
             bs.length = tbs.len.toNat ∧ tbs.data ≠ 0#64 ∧
             tbs.data.toNat + bs.length < 2 ^ 64 ∧
@@ -683,6 +697,7 @@ def asymExtractEd25519CertImplSpec (ro : RoState) :
     if certPtr = 0#64 ∨ metaPtr = 0#64 ∨ outPubPtr = 0#64 then
       Q (0#32, ()) m
     else
+      x509NullReserved ro m ∧
       ∃ (certDer : List UInt8) (R : Mem 64 → Prop),
         certDer.length = certLen.toNat ∧ certPtr.toNat + certDer.length < 2 ^ 64 ∧
         match extractEd25519CertFull certDer certMode.toNat depthBelow.toNat with
@@ -710,6 +725,7 @@ def asymExtractTbsNamesSpec (ro : RoState) : Spec [i64, i64, i64, i64] [i32] :=
     if certPtr = 0#64 ∨ outIssPtr = 0#64 ∨ outSubjPtr = 0#64 then
       Q (0#32, ()) m
     else
+      x509NullReserved ro m ∧
       ∃ (certDer : List UInt8) (R : Mem 64 → Prop),
         certDer.length = certLen.toNat ∧ certPtr.toNat + certDer.length < 2 ^ 64 ∧
         (region outIssPtr 16 ⋆ region outSubjPtr 16 ⋆ R) m ∧
@@ -741,6 +757,7 @@ def bsslX509ExtractEd25519CertSpec (ro : RoState) :
        certPtr = 0#64 ∨ outPubPtr = 0#64 then
       Q (0#32, ()) m
     else
+      x509NullReserved ro m ∧
       ∃ (certDer : List UInt8),
         certDer.length = certLen.toNat ∧ certPtr.toNat + certDer.length < 2 ^ 64 ∧
         match extractEd25519CertFull certDer 2 0 with
@@ -773,6 +790,7 @@ def x509VerifyEd25519CoreSpec (ro : RoState) (certMode depthBelow : Nat)
   if caPtr = 0#64 ∨ outPubPtr = 0#64 ∨ certPtr = 0#64 then
     Q (0#32, ()) m
   else
+    x509NullReserved ro m ∧
     ∃ (certDer : List UInt8),
       certDer.length = certLen.toNat ∧ certPtr.toNat + certDer.length < 2 ^ 64 ∧
       match extractEd25519CertFull certDer certMode depthBelow with
@@ -782,8 +800,8 @@ def x509VerifyEd25519CoreSpec (ro : RoState) (certMode depthBelow : Nat)
         ∃ (caPkBs : List UInt8) (R : Mem 64 → Prop),
           caPkBs.length = 32 ∧
           (region outPubPtr 32 ⋆ R) m ∧
-          X509FrameBytesReadable ro m R certPtr certDer ∧
-          X509FrameBytesReadable ro m R caPtr caPkBs ∧
+          X509FrameRamReadable R certPtr certDer ∧
+          X509FrameRamReadable R caPtr caPkBs ∧
           match verifyEd25519CertDepth certDer caPkBs certMode depthBelow with
           | some pub32 =>
             ∀ m', (Eq (pub32.At outPubPtr) ⋆ R) m' → Q (1#32, ()) m'
@@ -822,6 +840,7 @@ def bsslX509SubjectMatchesIssuerSpec (ro : RoState) : Spec [i64, i64, i64, i64] 
     if leafPtr = 0#64 then
       Q (0#32, ()) m
     else
+      x509NullReserved ro m ∧
       ∃ (leafDer : List UInt8),
         leafDer.length = leafLen.toNat ∧ leafPtr.toNat + leafDer.length < 2 ^ 64 ∧
         BytesReadable ro m leafPtr leafDer ∧

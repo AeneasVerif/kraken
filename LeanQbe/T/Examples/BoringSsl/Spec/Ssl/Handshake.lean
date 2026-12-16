@@ -280,21 +280,23 @@ def bsslSslHandshakeInitSpec (ro : RoState) :
         else if trCap.toNat < ch1Len.toNat then
           ∃ R : Mem 64 → Prop,
             (region hsPtr 2752 ⋆ R) m ∧
-            ∀ (rdPad wrPad : BitVec 56) (m' : Mem 64),
-              let hsErr :=
-                (hsInitVal c mPtr xPtr trBuf trCap rdPad wrPad).set_transcript
-                  { transcriptInitVal trBuf trCap with error := 1#32 }
+            ∀ (rdPad wrPad : BitVec 56) (tr' : SSL_TRANSCRIPT) (m' : Mem 64),
+              TranscriptStructMem ro (hsPtr + 48#64)
+                { BufferedTranscript.init trCap.toNat with err := true } none trBuf
+                (tr'.At (hsPtr + 48#64)) →
+              let hsErr := (hsInitVal c mPtr xPtr trBuf trCap rdPad wrPad).set_transcript tr'
               (Eq (hsErr.At hsPtr) ⋆ R) m' →
               Q (0#32, ()) m'
         else
           ∃ (ch1Bs : List UInt8) (R : Mem 64 → Prop),
             ch1Bs.length = ch1Len.toNat ∧
             (region hsPtr 2752 ⋆ region trBuf trCap.toNat ⋆ R) m ∧
-            FrameBytesReadable ro m R ch1Ptr ch1Bs ∧
-            ∀ (rdPad wrPad : BitVec 56) (m' : Mem 64),
-              let hsOk :=
-                (hsInitVal c mPtr xPtr trBuf trCap rdPad wrPad).set_transcript
-                  { transcriptInitVal trBuf trCap with buffer_len := ch1Len }
+            TrFrameBytesReadable ro m R ch1Ptr ch1Bs ∧
+            ∀ (rdPad wrPad : BitVec 56) (tr' : SSL_TRANSCRIPT) (m' : Mem 64),
+              TranscriptStructMem ro (hsPtr + 48#64)
+                ((BufferedTranscript.init trCap.toNat).update ch1Bs).2 none trBuf
+                (tr'.At (hsPtr + 48#64)) →
+              let hsOk := (hsInitVal c mPtr xPtr trBuf trCap rdPad wrPad).set_transcript tr'
               (Eq (hsOk.At hsPtr) ⋆ Eq (ch1Bs.At trBuf) ⋆
                 region (trBuf + ch1Len) (trCap.toNat - ch1Len.toNat) ⋆ R) m' →
               Q (1#32, ()) m'

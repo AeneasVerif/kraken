@@ -97,6 +97,11 @@ def PostHsRefines (hs : SSL_HANDSHAKE) (st : HandshakeSpecState) : Prop :=
   hs.key_update_count.toNat = st.keyUpdateCount ∧
   (st.hsState = .hsDead → hs.last_alert.toNat = st.lastAlert.toNat)
 
+/-- Pure null-address reservation predicate guaranteeing non-empty `.stackalloc` allocations
+return a non-null pointer (`p ≠ 0#64`) without polluting the spatial heap with `region 0#64 1`. -/
+def tlsBothNullReserved (ro : RoState) (m : Mem 64) : Prop :=
+  (0#64 : BitVec 64) ∈ m ∨ (0#64 : BitVec 64) ∈ ro.mem
+
 /-- Helper that zeroes `*outLenPtr := 0#64` when `outLenPtr ≠ 0#64` before running `K`. -/
 def withZeroOutLen (outLenPtr : BitVec 64) (m : Mem 64) (K : Mem 64 → Prop) : Prop :=
   if outLenPtr = 0#64 then K m
@@ -288,6 +293,8 @@ def bsslTls13FailEmitSpec (ro : RoState) : Spec [i64, i32, i64, i64, i8] [i32] :
               Q (-alert, ()) m'
           else
             ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys),
+              tlsBothNullReserved ro m ∧
+              (sendCcs → outPtr + 6#64 ≠ 0#64) ∧
               SslAeadCtxInv ro hs.write_aead c keys (UInt64.ofBitVec hs.write_aead.seq) ∧
               (Eq (hs.At hsPtr) ⋆ HsTrWipePre hs ⋆ region outPtr (ccsOff + 24) ⋆
                 region outLenPtr 8 ⋆ R) m ∧
@@ -394,7 +401,7 @@ def bsslTls13CloseNotifySpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
             cwFailSpec ro (hsPtr, 80#32, ()) m1 Q X
           else
             ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys) (R : Mem 64 → Prop),
-              HsPtrValid hsPtr ∧
+              HsPtrValid hsPtr ∧ tlsBothNullReserved ro m1 ∧
               SslAeadCtxInv ro hs.write_aead c keys (UInt64.ofBitVec hs.write_aead.seq) ∧
               m1.inter ro.mem = ∅ ∧ EvpAeadVtableRo ro hs.write_aead.ctx.aead ∧
               (Eq (hs.At hsPtr) ⋆ region outRecPtr 24 ⋆ cell64 outLenPtr 0#64 ⋆ R) m1 ∧
@@ -421,7 +428,8 @@ def bsslTls13AppSendRecordSpec (ro : RoState) :
       ∀ m1, (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m1 →
         if hs.dead ≠ 0#8 ∨ hs.state ≠ 14#32 then
           Q (-80#32, ()) m1
-        else if outRecPtr = 0#64 ∨ outLenPtr = 0#64 ∨ (ptPtr = 0#64 ∧ ptLen ≠ 0#64) ∨
+        else if hsPtr + 904#64 = 0#64 ∨ outRecPtr = 0#64 ∨ outLenPtr = 0#64 ∨
+                (ptPtr = 0#64 ∧ ptLen ≠ 0#64) ∨
                 hs.write_aead.seq = 0xffffffffffffffff#64 ∨
                 hs.write_aead.ctx.aead = 0#64 then
           cwFailSpec ro (hsPtr, 80#32, ()) m1 Q X
@@ -477,7 +485,7 @@ def bsslTls13SendKeyUpdateSpec (ro : RoState) :
           cwFailSpec ro (hsPtr, 80#32, ()) m1 Q X
         else
           ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys) (R : Mem 64 → Prop),
-            HsPtrValid hsPtr ∧
+            HsPtrValid hsPtr ∧ tlsBothNullReserved ro m1 ∧
             SslAeadCtxInv ro hs.write_aead c keys (UInt64.ofBitVec hs.write_aead.seq) ∧
             m1.inter ro.mem = ∅ ∧ EvpAeadVtableRo ro hs.write_aead.ctx.aead ∧
             (Eq (hs.At hsPtr) ⋆ region outRecPtr 27 ⋆ cell64 outLenPtr 0#64 ⋆ R) m1 ∧
@@ -530,6 +538,7 @@ def cwHandleHsCtrlSpec (ro : RoState) : Spec [i64, i64, i64, i64] [i32] :=
       HsPtrValid hsPtr ∧
       hs.dead = 0#8 ∧ hs.state = 14#32 ∧
       hs.key_update_count.toNat < 2 ^ 32 - 33 ∧
+      plen.toNat + 2 ^ 24 + 4 < 2 ^ 64 ∧
       bufBs.length = plen.toNat ∧
       (Eq (hs.At hsPtr) ⋆ Eq (bufBs.At bufPtr) ⋆
         region (bufPtr + plen) extraCap ⋆ R) m ∧
@@ -630,32 +639,38 @@ def bsslTls13AppRecvRecordSpec (ro : RoState) :
                 bsslTls13FailEmitSpec ro (hsPtr, 70#32, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
               else if wireLen > bsslMaxEncryptedLen then
                 bsslTls13FailEmitSpec ro (hsPtr, 22#32, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
-              else if outPtPtr = 0#64 ∨ hs.read_aead.ctx.aead = 0#64 ∨
+              else if hsPtr + 296#64 = 0#64 ∨ outPtPtr = 0#64 ∨ outLenPtr = 0#64 ∨
+                      hs.read_aead.ctx.aead = 0#64 ∨
                       hs.read_aead.seq + 1#64 = 0#64 then
                 bsslTls13FailEmitSpec ro (hsPtr, 80#32, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
-              else if wireLen < 16 then
-                bsslTls13FailEmitSpec ro (hsPtr, 20#32, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
               else
-                ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys),
-                  SslAeadCtxInv ro hs.read_aead c keys (UInt64.ofBitVec hs.read_aead.seq) ∧
-                  m1.inter ro.mem = ∅ ∧ EvpAeadVtableRo ro hs.read_aead.ctx.aead ∧
-                  match bsslOpenOutcome c keys (UInt64.ofBitVec hs.read_aead.seq)
-                      (b0 :: b1 :: b2 :: b3 :: b4 :: rest) with
-                  | .err alert =>
-                    bsslTls13FailEmitSpec ro
-                      (hsPtr, BitVec.ofNat 32 alert.toNat, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
-                  | .ok content ctype =>
-                    ∃ (outCap : Nat) (R : Mem 64 → Prop),
-                      content.length ≤ outCap ∧
-                      (Eq (hs.At hsPtr) ⋆ region outPtPtr outCap ⋆
-                        cell64 outLenPtr 0#64 ⋆ R) m1 ∧
-                      let hs1 :=
-                        hs.set_read_aead (hs.read_aead.set_seq (hs.read_aead.seq + 1#64))
-                      let tailCap := outCap - content.length
-                      let outTail : Mem 64 → Prop :=
-                        region (outPtPtr + BitVec.ofNat 64 content.length) tailCap
-                      if ctype = ssl3RtAlert then
-                        ∀ m2,
+                tlsBothNullReserved ro m1 ∧
+                if wireLen < 16 then
+                  bsslTls13FailEmitSpec ro (hsPtr, 20#32, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
+                else
+                  ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys) (R_open : Mem 64 → Prop),
+                    SslAeadCtxInv ro hs.read_aead c keys (UInt64.ofBitVec hs.read_aead.seq) ∧
+                    m1.inter ro.mem = ∅ ∧ EvpAeadVtableRo ro hs.read_aead.ctx.aead ∧
+                    (Eq (hs.At hsPtr) ⋆
+                      Eq ((b0 :: b1 :: b2 :: b3 :: b4 :: rest).At recPtr) ⋆ R_open) m1 ∧
+                    match bsslOpenOutcome c keys (UInt64.ofBitVec hs.read_aead.seq)
+                        (b0 :: b1 :: b2 :: b3 :: b4 :: rest) with
+                    | .err alert =>
+                      bsslTls13FailEmitSpec ro
+                        (hsPtr, BitVec.ofNat 32 alert.toNat, outPtPtr, outLenPtr, 0#8, ()) m1 Q X
+                    | .ok content ctype =>
+                      ∃ (outCap : Nat) (R : Mem 64 → Prop),
+                        content.length ≤ outCap ∧
+                        (Eq (hs.At hsPtr) ⋆ region outPtPtr outCap ⋆
+                          cell64 outLenPtr 0#64 ⋆ R) m1 ∧
+                        let hs1 :=
+                          hs.set_read_aead (hs.read_aead.set_seq (hs.read_aead.seq + 1#64))
+                        let tailCap := outCap - content.length
+                        let outTail : Mem 64 → Prop :=
+                          region (outPtPtr + BitVec.ofNat 64 content.length) tailCap
+                        if ctype = ssl3RtAlert then
+                          hsPtr ≠ 0#64 ∧
+                          ∀ m2,
                           (Eq (hs1.At hsPtr) ⋆
                             Eq ((List.replicate content.length 0).At outPtPtr) ⋆ outTail ⋆
                             cell64 outLenPtr 0#64 ⋆ R) m2 →
@@ -728,6 +743,7 @@ def bsslTls13AppRecvRecordSpec (ro : RoState) :
                           ∃ (hsBufPfx : List UInt8) (R_hb : Mem 64 → Prop),
                             hsBufPfx.length = hs.hs_buf_len.toNat ∧
                             hs.hs_buf_len.toNat ≤ hs.hs_buf_cap.toNat ∧
+                            hs.hs_buf_cap.toNat + 2 ^ 24 + 4 < 2 ^ 64 ∧
                             (Eq (hs.At hsPtr) ⋆ region outPtPtr outCap ⋆
                               cell64 outLenPtr 0#64 ⋆ Eq (hsBufPfx.At hs.hs_buf) ⋆
                               region (hs.hs_buf + hs.hs_buf_len)

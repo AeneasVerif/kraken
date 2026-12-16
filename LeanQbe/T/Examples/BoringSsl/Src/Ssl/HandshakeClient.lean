@@ -514,14 +514,19 @@ extern \"C\" i32 bssl_tls13_client_feed_bytes(
   size_t total_out = 0ULL;
   while (hs->read_buf_len >= 5ULL && hs->state != BSSL_STATE_DONE) {
     size_t rbody = static_cast<size_t>(cw_read_u16(hs->read_buf + 3ULL));
+    size_t step_out[1];
+    step_out[0] = 0ULL;
     if (rbody > BSSL_MAX_ENCRYPTED_RECORD) {
       u8 ap = (hs->write_aead.ctx.aead == nullptr) ? 1u : 0u;
-      return bssl_tls13_fail_emit(hs, BSSL_AD_RECORD_OVERFLOW, out_rec, out_rec_len, ap);
+      u8 *adst = (out_rec != nullptr && total_out + 64ULL <= out_cap)
+        ? (out_rec + total_out) : nullptr;
+      i32 arc = bssl_tls13_fail_emit(hs, BSSL_AD_RECORD_OVERFLOW, adst, &step_out[0], ap);
+      if (total_out + step_out[0] <= out_cap) total_out = total_out + step_out[0];
+      *out_rec_len = total_out;
+      return arc;
     }
     size_t rlen = 5ULL + rbody;
     if (rlen > hs->read_buf_len) break;
-    size_t step_out[1];
-    step_out[0] = 0ULL;
     u8 *dst = (out_rec != nullptr && total_out + 512ULL <= out_cap)
       ? (out_rec + total_out) : nullptr;
     i32 rc = bssl_tls13_client_recv_record(hs, hs->read_buf, rlen, dst, &step_out[0]);

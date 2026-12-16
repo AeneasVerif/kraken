@@ -221,6 +221,7 @@ def bsslHsDeriveSecretSpec (ro : RoState) :
         Q (0#32, ()) m
       else
         ∃ (secBs lblBs hshBs : List UInt8) (R : Mem 64 → Prop),
+          m.inter ro.mem = ∅ ∧
           secBs.length = h.digestLen ∧ lblBs.length = lblLen.toNat ∧
           hshBs.length = h.digestLen ∧
           (region outPtr h.digestLen ⋆ R) m ∧
@@ -242,6 +243,7 @@ def bsslHsExpandEmptySpec (ro : RoState) :
     | none => Q (0#32, ()) m
     | some c =>
       let h := c.hash
+      m.inter ro.mem = ∅ ∧
       if (outPtr = 0#64 ∧ outLen ≠ 0#64) ∨ 255 * h.digestLen < outLen.toNat ∨
          249 < lblLen.toNat ∨ (lblLen ≠ 0#64 ∧ lblPtr = 0#64) ∨ secPtr = 0#64 then
         Q (0#32, ()) m
@@ -277,7 +279,7 @@ def bsslTls13InitKeyScheduleSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
           if pskLen ≠ 0#64 ∧ pskPtr ≠ 0#64 then
             if pskLen.toNat < maxHashMsgBytes h then
               ∃ (pskBs : List UInt8),
-                pskBs.length = pskLen.toNat ∧ BytesReadable ro m pskPtr pskBs ∧
+                pskBs.length = pskLen.toNat ∧ FrameBytesReadable ro m R pskPtr pskBs ∧
                 let sec := (Spec.ksInit c (some pskBs)).secret
                 let hs' := hs1.set_secret (c0ArrSetPrefix hs1.secret sec)
                 ∀ m', (Eq (hs'.At hsPtr) ⋆ R) m' → Q (1#32, ()) m'

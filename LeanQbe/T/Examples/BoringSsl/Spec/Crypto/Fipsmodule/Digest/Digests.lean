@@ -27,7 +27,7 @@ imports) for all `8` C++0 functions in `Src/Crypto/Fipsmodule/Digest/Digests.lea
    (`EvpMdSha256DataMem`, `EvpMdSha384DataMem`) tying inline bytes to `Sha256.Spec` / `Sha384.Spec`.
 2. Canonical `: Spec` contracts for `bssl_md_sha256_{init,update,final}`,
    `bssl_md_sha384_{init,update,final}`, `bssl_evp_sha256`, and `bssl_evp_sha384` — supporting
-   `len = 0` (`NULL + 0`) early return, RAM & `.rodata` input reads, uninitialized output `region`s,
+   `len = 0` (`NULL + 0`) early return, framed RAM input reads, uninitialized output `region`s,
    and full context zeroization on `final`.
 -/
 
@@ -103,12 +103,11 @@ def EvpMdSha256DataMem (acc : List UInt8) (mdData : BitVec 64) : Mem 64 → Prop
 def EvpMdSha384DataMem (acc : List UInt8) (mdData : BitVec 64) : Mem 64 → Prop :=
   BsslSha384CtxMem acc mdData ⋆ region (mdData + 208#64) 32
 
-/-- Read-only byte slice readable from frame `R` (disjoint from mutated context) or disjoint
-`.rodata` `ro.mem` (implies `BytesReadable ro m p bs`). -/
-def DigestFrameBytesReadable (ro : RoState) (m : Mem 64) (R : Mem 64 → Prop)
+/-- Read-only byte slice readable from mutable RAM frame `R` (disjoint from mutated context;
+upstream `sha256_compress_blocks` and `bssl_sha384_update` in `bsslCryptoBaseEnv` require RAM). -/
+def DigestFrameBytesReadable (R : Mem 64 → Prop)
     (p : BitVec 64) (bs : List UInt8) : Prop :=
-  (∀ mr, R mr → ∃ R', (Eq (bs.At p) ⋆ R') mr) ∨
-  (m.inter ro.mem = ∅ ∧ ∃ R_ro, (Eq (bs.At p) ⋆ R_ro) ro.mem)
+  ∀ mr, R mr → ∃ R', (Eq (bs.At p) ⋆ R') mr
 
 /-! ## 2. Canonical `EVP_MD` Digest Function Specifications (`8` functions) -/
 
@@ -123,9 +122,9 @@ def bsslMdSha256InitSpec : Spec [i64] [] :=
 
 /-- Specification of `bssl_md_sha256_update(raw_ctx, data, len)` (`sha256.cc.inc:110-190`):
 - `len = 0#64`: returns immediately with `m` untouched (permits `NULL + 0` for `rawCtx` / `data`);
-- `len ≠ 0#64`: hashes `data[0..len)` (RAM in frame `R` or `.rodata`) into `BsslSha256CtxMem`,
+- `len ≠ 0#64`: hashes `data[0..len)` (readable from RAM frame `R`) into `BsslSha256CtxMem`,
   advancing accumulated stream `acc` to `acc ++ dataBs` and scrubbing stack `kbuf`/`wbuf`. -/
-def bsslMdSha256UpdateSpec (ro : RoState) : Spec [i64, i64, i64] [] :=
+def bsslMdSha256UpdateSpec (_ro : RoState) : Spec [i64, i64, i64] [] :=
   fun (rawCtx, dataPtr, len, ()) m Q _ =>
     if len = 0#64 then
       Q () m
@@ -134,7 +133,7 @@ def bsslMdSha256UpdateSpec (ro : RoState) : Spec [i64, i64, i64] [] :=
         dataBs.length = len.toNat ∧
         (acc.length + dataBs.length) * 8 < 2 ^ 64 ∧
         (BsslSha256CtxMem acc rawCtx ⋆ R) m ∧
-        DigestFrameBytesReadable ro m R dataPtr dataBs ∧
+        DigestFrameBytesReadable R dataPtr dataBs ∧
         ∀ m', (BsslSha256CtxMem (acc ++ dataBs) rawCtx ⋆ R) m' → Q () m'
 
 /-- Specification of `bssl_md_sha256_final(out32, raw_ctx)` (`sha256.cc.inc:110-220`):
@@ -160,9 +159,9 @@ def bsslMdSha384InitSpec : Spec [i64] [] :=
 
 /-- Specification of `bssl_md_sha384_update(raw_ctx, data, len)` (`sha512.cc.inc:145-185`):
 - `len = 0#64`: returns immediately with `m` untouched (permits `NULL + 0` for `rawCtx` / `data`);
-- `len ≠ 0#64`: hashes `data[0..len)` (RAM in frame `R` or `.rodata`) into `BsslSha384CtxMem`,
+- `len ≠ 0#64`: hashes `data[0..len)` (readable from RAM frame `R`) into `BsslSha384CtxMem`,
   advancing accumulated stream `acc` to `acc ++ dataBs` and scrubbing stack `kbuf`/`wbuf`. -/
-def bsslMdSha384UpdateSpec (ro : RoState) : Spec [i64, i64, i64] [] :=
+def bsslMdSha384UpdateSpec (_ro : RoState) : Spec [i64, i64, i64] [] :=
   fun (rawCtx, dataPtr, len, ()) m Q _ =>
     if len = 0#64 then
       Q () m
@@ -171,7 +170,7 @@ def bsslMdSha384UpdateSpec (ro : RoState) : Spec [i64, i64, i64] [] :=
         dataBs.length = len.toNat ∧
         acc.length + dataBs.length < 2 ^ 96 ∧
         (BsslSha384CtxMem acc rawCtx ⋆ R) m ∧
-        DigestFrameBytesReadable ro m R dataPtr dataBs ∧
+        DigestFrameBytesReadable R dataPtr dataBs ∧
         ∀ m', (BsslSha384CtxMem (acc ++ dataBs) rawCtx ⋆ R) m' → Q () m'
 
 /-- Specification of `bssl_md_sha384_final(out48, raw_ctx)` (`sha512.cc.inc:145-220`):

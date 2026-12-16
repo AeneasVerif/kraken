@@ -216,6 +216,7 @@ def bsslBioMemBputsSpec (ro : RoState) : Spec [i64, i64] [i32] :=
         n = min 65536 (strBs.takeWhile (· != (0 : UInt8))).length ∧
         (n < 65536 → strBs[n]? = some (0 : UInt8)) ∧
         n ≤ strBs.length ∧
+        strBs.length ≤ 2 ^ 64 ∧
         BytesReadable ro m s strBs ∧
         bsslBioMemBwriteSpec ro (b, s, BitVec.ofNat 32 n, ()) m Q (fun _ _ _ _ => False)
 

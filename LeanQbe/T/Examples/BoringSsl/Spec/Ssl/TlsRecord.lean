@@ -29,8 +29,9 @@ for the `3` C++0 functions in `Src.Ssl.TlsRecord` (upstream `ssl/tls_record.cc`)
    - `bsslTlsSealRecordSpec` (null `actx` guard first, deterministic `1#64` on valid inputs with
      zero spurious `-80` branch, exact `Spec.tlsRecordSealBssl` ciphertext/header/tag, `seq + 1`,
      exact `*out_len = total_len`, exact `-80` / `-22` errors & aliasing);
-   - `bsslTlsOpenRecordSpec` (complete across all error branches, RAM/`.rodata`/in-place `rec`
-     support, explicit plaintext non-leakage & stack wipe on AEAD auth failure);
+   - `bsslTlsOpenRecordSpec` (complete across all error branches, RAM/`.rodata` header checks,
+     RAM & in-place `out_pt = rec` AEAD decryption, explicit plaintext non-leakage & stack wipe
+     on AEAD auth failure);
    - `bsslTlsSealRecordCapSpec` (exact cap check delegating cleanly to `bsslTlsSealRecordSpec`).
 -/
 
@@ -168,7 +169,7 @@ plaintext:
     all-zero inner `-51`, CCS or empty alert/handshake `-10`): wipes stack `inner_buf` (`16688` B
     on AEAD failure) & `nonce` and returns `-alert` with caller heap `m` (`out_pt`, `*out_len`,
     `*out_type`, `actx`) completely untouched;
-  - on `.ok content ctype` (supporting disjoint RAM, `.rodata`, AND in-place `out_pt = rec`):
+  - on `.ok content ctype` (supporting disjoint RAM AND in-place `out_pt = rec`):
     copies `content` to `out_pt`, wipes stack `inner_buf` & `nonce`, increments `actx.seq`,
     writes `*out_len = content.length` and `*out_type = ctype`, and returns `1#64`. -/
 def bsslTlsOpenRecordSpec (ro : RoState) : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -193,9 +194,11 @@ def bsslTlsOpenRecordSpec (ro : RoState) : Spec [i64, i64, i64, i64, i64, i64] [
               if actx.ctx.aead = 0#64 ∨ actx.seq + 1#64 = 0#64 then Q (-80#64, ()) m
               else if wireLen < 16 then Q (-20#64, ()) m
               else
-                ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys),
+                ∃ (c : Tls13Cipher) (keys : Tls13TrafficKeys) (R_open : Mem 64 → Prop),
                   SslAeadCtxInv ro actx c keys (UInt64.ofBitVec actx.seq) ∧
                   m.inter ro.mem = ∅ ∧ EvpAeadVtableRo ro actx.ctx.aead ∧
+                  (Eq (actx.At actxPtr) ⋆
+                    Eq ((b0 :: b1 :: b2 :: b3 :: b4 :: rest).At recPtr) ⋆ R_open) m ∧
                   match bsslOpenOutcome c keys (UInt64.ofBitVec actx.seq)
                       (b0 :: b1 :: b2 :: b3 :: b4 :: rest) with
                   | .err alert =>

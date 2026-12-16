@@ -179,12 +179,11 @@ def TranscriptStateMem (ro : RoState) (trPtr : BitVec 64)
     Mem 64 → Prop :=
   TranscriptStructMem ro trPtr bt cid? bufPtr ⋆ TranscriptBufMem bufPtr bt
 
-/-- Read-only byte slice readable from either frame `R` (disjoint from mutated destination) or
-disjoint `.rodata` `ro.mem` (implies `BytesReadable ro m p bs`). -/
-def TrFrameBytesReadable (ro : RoState) (m : Mem 64) (R : Mem 64 → Prop)
+/-- Read-only byte-slice witness in the RAM frame `R` (matching `DigestFrameBytesReadable` so
+`bssl_transcript_update` composes directly with `bssl_md_sha{256,384}_update`). -/
+def TrFrameBytesReadable (_ro : RoState) (_m : Mem 64) (R : Mem 64 → Prop)
     (p : BitVec 64) (bs : List UInt8) : Prop :=
-  (∀ mr, R mr → ∃ R', (Eq (bs.At p) ⋆ R') mr) ∨
-  (m.inter ro.mem = ∅ ∧ ∃ R_ro, (Eq (bs.At p) ⋆ R_ro) ro.mem)
+  ∀ mr, R mr → ∃ R', (Eq (bs.At p) ⋆ R') mr
 
 /-! ## 2. Canonical `SSL_TRANSCRIPT` Specifications (`5` C++0 Functions) -/
 

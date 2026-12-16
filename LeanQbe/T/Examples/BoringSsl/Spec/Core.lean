@@ -75,8 +75,8 @@ def srvStateToSpec (st : BitVec 32) (dead : BitVec 8) : ServerHsState :=
   if dead ≠ 0#8 || st == 255#32 then .srvDead
   else if st == 0#32 then .srvReadClientHello
   else if st == 1#32 then .srvReadClientHelloAfterHrr
-  else if st == 2#32 then .srvReadClientFinished
-  else if st == 3#32 then .srvDone
+  else if st == 4#32 then .srvReadClientFinished
+  else if st == 5#32 then .srvDone
   else .srvDead
 
 /-! ## 2. Shared Spatial Memory & Well-Formedness Predicates -/

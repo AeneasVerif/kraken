@@ -625,7 +625,11 @@ static i32 srv_send_hrr(SSL_SERVER_CTX *ctx, const u8 *ch, size_t ch_total,
       !bssl_transcript_update_for_hrr(&hs->transcript)) {
     return fsm_fail(ctx, BSSL_AD_INTERNAL_ERROR);
   }
-  bssl_emit_tls13_sh_rec(hs, sid, sid_len | 0x100ULL, &k_srv_hrr_random[0], out, out_len);
+  i32 emit_ok = bssl_emit_tls13_sh_rec(hs, sid, sid_len | 0x100ULL,
+                                       &k_srv_hrr_random[0], out, out_len);
+  if (emit_ok == 0 || *out_len < 5ULL) {
+    return fsm_fail(ctx, BSSL_AD_INTERNAL_ERROR);
+  }
   size_t hrr_msg_len = *out_len - 5ULL;
   if (!bssl_transcript_update(&hs->transcript, out + 5, hrr_msg_len)) {
     return fsm_fail(ctx, BSSL_AD_INTERNAL_ERROR);
@@ -915,16 +919,21 @@ extern \"C\" i32 bssl_tls13_server_feed_bytes(
     hs->read_buf_len = hs->read_buf_len + data_len;
   }
   size_t total_out = 0ULL;
+  size_t step_out[1];
   while (hs->read_buf_len >= 5ULL && ctx->srv_state != BSSL_SRV_DONE) {
     size_t rbody = static_cast<size_t>(fsm_u16(hs->read_buf + 3ULL));
+    step_out[0] = 0ULL;
     if (rbody > BSSL_MAX_ENCRYPTED_RECORD) {
       u8 ap = (hs->write_aead.ctx.aead == nullptr) ? 1u : 0u;
-      return fsm_fail_emit(ctx, BSSL_AD_RECORD_OVERFLOW, out, out_len, ap);
+      u8 *adst = nullptr;
+      if (out != nullptr && total_out + 64ULL <= out_cap) adst = out + total_out;
+      i32 arc = fsm_fail_emit(ctx, BSSL_AD_RECORD_OVERFLOW, adst, &step_out[0], ap);
+      if (total_out + step_out[0] <= out_cap) total_out = total_out + step_out[0];
+      *out_len = total_out;
+      return arc;
     }
     size_t rlen = 5ULL + rbody;
     if (rlen > hs->read_buf_len) break;
-    size_t step_out[1];
-    step_out[0] = 0ULL;
     u8 *dst = (out != nullptr && total_out + 16384ULL <= out_cap) ? (out + total_out) : nullptr;
     i32 rc = bssl_tls13_server_step(ctx, hs->read_buf, rlen, dst, &step_out[0]);
     size_t rem = hs->read_buf_len - rlen;

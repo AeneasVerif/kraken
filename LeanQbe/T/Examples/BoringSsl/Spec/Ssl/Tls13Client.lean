@@ -272,6 +272,32 @@ def parseTls13ShRawPure (body : List UInt8) :
                              peerKsPrefix := st.peerKsPrefix, isHrr := false,
                              hadCookie := false }
 
+/-- Check that all ServerHello extensions in `body[pos..endPos)` are well-framed within `endPos`. -/
+def shExtsWellFramedAux : Nat → List UInt8 → Nat → Nat → Bool
+  | 0, _, pos, endPos => pos ≥ endPos
+  | fuel + 1, body, pos, endPos =>
+    if pos ≥ endPos then true
+    else if pos + 4 > endPos then false
+    else
+      let el := hsReadU16Nat body (pos + 2)
+      let p := pos + 4
+      if p + el > endPos then false
+      else shExtsWellFramedAux fuel body (p + el) endPos
+
+/-- Extension-framing precondition for `hs_extract_sh_p256_ks` (automatically implied by
+`parseTls13ShRawPure body = .ok _`). -/
+def shExtsWellFramed (body : List UInt8) : Bool :=
+  if body.length < 38 then true
+  else
+    let sidLen := (body.getD 34 0).toNat
+    let pos0 := 35 + sidLen + 3
+    if pos0 + 2 > body.length then true
+    else
+      let extsLen := hsReadU16Nat body pos0
+      let pos1 := pos0 + 2
+      if pos1 + extsLen != body.length then true
+      else shExtsWellFramedAux extsLen body pos1 (pos1 + extsLen)
+
 /-- Extract a 65-byte SEC1 P-256 ServerHello `key_share` (`hs_extract_sh_p256_ks`, L177–L197). -/
 def extractShP256KsAux : Nat → List UInt8 → Nat → Nat → Option (List UInt8)
   | 0, _, _, _ => none
@@ -297,6 +323,41 @@ def extractShP256KsPure (body : List UInt8) : Option (List UInt8) :=
       let pos1 := pos0 + 2
       if pos1 + extsLen != body.length then none
       else extractShP256KsAux extsLen body pos1 (pos1 + extsLen)
+
+/-- Check that all HRR extensions in `msg[pos..endPos)` are well-framed, contain at most one
+`cookie` (`44`) extension, and any valid-length cookie payload fits within its extension. -/
+def hrrCookieExtsWellFramedAux : Nat → List UInt8 → Nat → Nat → Bool → Bool
+  | 0, _, pos, endPos, _ => pos ≥ endPos
+  | fuel + 1, msg, pos, endPos, seen44 =>
+    if pos ≥ endPos then true
+    else if pos + 4 > endPos then false
+    else
+      let et := hsReadU16Nat msg pos
+      let el := hsReadU16Nat msg (pos + 2)
+      let p := pos + 4
+      if p + el > endPos then false
+      else if et == 44 then
+        if seen44 || el < 2 then false
+        else
+          let cklen := hsReadU16Nat msg p
+          if (cklen == 0 || cklen > 126 || 2 + cklen ≤ el) then
+            hrrCookieExtsWellFramedAux fuel msg (p + el) endPos true
+          else false
+      else hrrCookieExtsWellFramedAux fuel msg (p + el) endPos seen44
+
+/-- Extension-framing precondition for `hs_extract_hrr_cookie` / `hs_sh_handle_hrr_inner`
+(automatically implied by `parseTls13ShRawPure (msg.drop 4) = .ok _`). -/
+def hrrCookieExtsWellFramed (msg : List UInt8) : Bool :=
+  if msg.length < 42 then true
+  else
+    let sidLen := (msg.getD 38 0).toNat
+    let pos0 := 42 + sidLen
+    if pos0 + 2 > msg.length then true
+    else
+      let extsLen := hsReadU16Nat msg pos0
+      let pos1 := pos0 + 2
+      if pos1 + extsLen != msg.length then true
+      else hrrCookieExtsWellFramedAux extsLen msg pos1 (pos1 + extsLen) false
 
 /-- Extract optional HRR `cookie` extension (`44`, length `1..126`) matching `hs_extract_hrr_cookie`
 (`L289-L313`): `none` on framing or invalid length, `some none` if absent, `some (some ck)` if
@@ -473,6 +534,7 @@ def shCheckSvExtSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
   fun (bodyPtr, pos, endPos, ()) m Q _ =>
     ∃ body : List UInt8,
       pos.toNat ≤ endPos.toNat ∧ endPos.toNat ≤ body.length ∧
+      endPos.toNat + 65540 < 2 ^ 64 ∧ body.length < 2 ^ 64 ∧
       BytesReadable ro m bodyPtr body ∧
       match shCheckSvExtPure body pos.toNat endPos.toNat with
       | .ok () => Q (1#32, ()) m
@@ -537,7 +599,7 @@ def bsslParseTls13ShRawSpec (ro : RoState) :
 def hsExtractShP256KsSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
   fun (hsPtr, bodyPtr, bodyLen, ()) m Q _ =>
     ∃ (hs : SSL_HANDSHAKE) (body : List UInt8) (R : Mem 64 → Prop),
-      body.length = bodyLen.toNat ∧ 38 ≤ body.length ∧
+      body.length = bodyLen.toNat ∧ 38 ≤ body.length ∧ shExtsWellFramed body = true ∧
       (Eq (hs.At hsPtr) ⋆ R) m ∧ FrameBytesReadable ro m R bodyPtr body ∧
       match extractShP256KsPure body with
       | none => Q (0#32, ()) m
@@ -559,7 +621,7 @@ def hsShRunEcdhKsInnerSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
       (msg : List UInt8) (R : Mem 64 → Prop),
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ msg.length = inLen.toNat ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       if bt.err then Q (-80#32, ()) m
       else match bt.md? with
       | none =>
@@ -740,7 +802,7 @@ def hsShInstallKeysSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
 def hsExtractHrrCookieSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
   fun (hsPtr, inPtr, inLen, ()) m Q _ =>
     ∃ (hs : SSL_HANDSHAKE) (msg : List UInt8) (R : Mem 64 → Prop),
-      msg.length = inLen.toNat ∧ 42 ≤ msg.length ∧
+      msg.length = inLen.toNat ∧ 42 ≤ msg.length ∧ hrrCookieExtsWellFramed msg = true ∧
       (Eq (hs.At hsPtr) ⋆ R) m ∧ FrameBytesReadable ro m R inPtr msg ∧
       let hs0 := (hs.set_hrr_cookie_len 0#16).set_hrr_had_cookie 0#8
       match extractHrrCookiePure msg with
@@ -767,9 +829,10 @@ def hsShHandleHrrInnerSpec (ro : RoState) :
       (msg : List UInt8) (R : Mem 64 → Prop),
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ msg.length = inLen.toNat ∧ 42 ≤ msg.length ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       if hs.state = 2#32 ∨ hs.hrr_received ≠ 0#8 then Q (-10#32, ()) m
       else
+        hrrCookieExtsWellFramed msg = true ∧
         let hs0 := (hs.set_hrr_cookie_len 0#16).set_hrr_had_cookie 0#8
         match extractHrrCookiePure msg with
         | none =>
@@ -804,10 +867,12 @@ def hsShHandleHrrInnerSpec (ro : RoState) :
             | none =>
               ∀ m', (HsWithTranscriptMem ro hsPtr hsMeta bt cid? ⋆ R) m' → Q (-80#32, ()) m'
             | some c =>
+              (bt.err = false → EvpMdRo ro) ∧
               if bt.err = true ∨ (bt.md?.isSome = true ∧ cid? ≠ some c) then
                 ∀ m', (HsWithTranscriptMem ro hsPtr hsMeta bt cid? ⋆ R) m' → Q (-80#32, ()) m'
               else
                 EvpMdRo ro ∧
+                (bt.md?.isSome = true → hs.transcript.buffer = 0#64 ∨ bt.buffer.length = 0) ∧
                 let bt1 :=
                   if bt.md?.isSome then bt else (bt.initHash (UInt16.ofBitVec cipher)).2
                 let bt2 := bt1.updateForHrr.2
@@ -903,6 +968,7 @@ def hsStepServerHelloInnerSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
                         key_len := BitVec.ofNat 8 c.keyLen
                         selected_group := res.group }
                     if hs.state = 0#32 then
+                      (bt.err = false → EvpMdRo ro) ∧
                       if bt.err = true ∨ (bt.md?.isSome = true ∧ cid? ≠ some c) then
                         ∀ m', (HsWithTranscriptMem ro hsPtr hs3 bt cid? ⋆ R) m' → Q (-80#32, ()) m'
                       else
@@ -934,6 +1000,7 @@ def hsStepServerHelloInnerSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
                       key_len := BitVec.ofNat 8 c.keyLen
                       selected_group := res.group }
                   if hs.state = 0#32 then
+                    (bt.err = false → EvpMdRo ro) ∧
                     if bt.err = true ∨ (bt.md?.isSome = true ∧ cid? ≠ some c) then
                       ∀ m', (HsWithTranscriptMem ro hsPtr hs3 bt cid? ⋆ R) m' → Q (-80#32, ()) m'
                     else
@@ -981,7 +1048,7 @@ def hsStepEncryptedExtInnerSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ hs.alpn_len.toNat ≤ 32 ∧
       msg.length = inLen.toNat ∧ 4 ≤ msg.length ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       match parseEncryptedExtPure hs.ch_exts_sent_mask (c0ArrToByteList hs.alpn)
           hs.alpn_len.toNat msg with
       | .error al => Q (-BitVec.ofNat 32 al.toNat, ()) m
@@ -1022,7 +1089,7 @@ def hsParseCertRequestSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
       (msg : List UInt8) (R : Mem 64 → Prop),
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ msg.length = inLen.toNat ∧ 4 ≤ msg.length ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       match parseCertRequestPure msg with
       | .error al => Q (-BitVec.ofNat 32 al.toNat, ()) m
       | .ok () =>
@@ -1063,7 +1130,7 @@ def hsStepCertInnerSpec (ro : RoState) : Spec [i64, i64, i64, i8] [i32] :=
       (msg : List UInt8) (R : Mem 64 → Prop),
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ msg.length = inLen.toNat ∧ 4 ≤ msg.length ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       if hs.state = 4#32 ∧ mtype = 13#8 then
         hsParseCertRequestSpec ro (hsPtr, inPtr, inLen, ()) m Q X
       else if mtype ≠ 11#8 then
@@ -1071,7 +1138,7 @@ def hsStepCertInnerSpec (ro : RoState) : Spec [i64, i64, i64, i8] [i32] :=
       else if msg.length = 8 ∧ msg.getD 4 0 = 0 ∧ hsReadU24Nat msg 5 = 0 then
         Q (-116#32, ()) m
       else
-        X509MethodRo ro hs.x509_method ∧
+        X509MethodRo ro hs.x509_method ∧ inPtr + 4#64 ≠ 0#64 ∧
         let hsPre := hs.set_last_alert 50#32
         let body := msg.drop 4
         if body.length < 10 then
@@ -1086,7 +1153,10 @@ def hsStepCertInnerSpec (ro : RoState) : Spec [i64, i64, i64, i8] [i32] :=
             let hsErr :=
               ((hsPre.set_cert_verified 0#8).set_peer_pubkey (c0ArrZero 32)).set_last_alert 48#32
             ∀ m', (HsWithTranscriptMem ro hsPtr hsErr bt cid? ⋆ R) m' → Q (-48#32, ()) m'
-          else match verifyPeerCertChainFull entries (c0ArrToByteList hs.trusted_root_pubkey) with
+          else
+            sslX509NullReserved ro m ∧
+            (inPtr + 4#64).toNat + body.length < 2 ^ 64 ∧
+            match verifyPeerCertChainFull entries (c0ArrToByteList hs.trusted_root_pubkey) with
           | .error al =>
             let hsErr :=
               ((hsPre.set_cert_verified 0#8).set_peer_pubkey (c0ArrZero 32)).set_last_alert
@@ -1138,7 +1208,7 @@ def hsStepCertVerifyInnerSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
       (msg : List UInt8) (R : Mem 64 → Prop),
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ msg.length = inLen.toNat ∧ 4 ≤ msg.length ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       let blen := msg.length - 4
       if hs.cert_verified = 0#8 then Q (-10#32, ()) m
       else if blen < 4 then Q (-50#32, ()) m
@@ -1152,7 +1222,7 @@ def hsStepCertVerifyInnerSpec (ro : RoState) : Spec [i64, i64, i64] [i32] :=
         | none => Q (-80#32, ()) m
         | some th =>
           ∃ h : Tls13Hash,
-            bt.md? = some h ∧
+            bt.md? = some h ∧ inPtr + 8#64 ≠ 0#64 ∧
             let sigInput := certVerifySigInput true th
             let sig64 := (msg.drop 8).take 64
             if !ed25519VerifySpec (c0ArrToByteList hs.peer_pubkey) sigInput sig64 then
@@ -1325,13 +1395,16 @@ def hsStepServerFinishedInnerSpec (ro : RoState) :
       (msg : List UInt8) (R : Mem 64 → Prop),
       HsPtrValid hsPtr ∧ m.inter ro.mem = ∅ ∧ msg.length = inLen.toNat ∧ 4 ≤ msg.length ∧
       (HsWithTranscriptMem ro hsPtr hs bt cid? ⋆ R) m ∧
-      FrameBytesReadable ro m R inPtr msg ∧
+      TrFrameBytesReadable ro m R inPtr msg ∧
       let hlen := hs.hash_len.toNat
       if msg.length - 4 ≠ hlen then Q (-50#32, ()) m
-      else match cipherIdToCipher? hs.cipher_id, bt.getHash with
-      | some c, some th =>
-        if hs.hash_len ≠ BitVec.ofNat 8 c.hash.digestLen then Q (-80#32, ()) m
-        else
+      else match cipherIdToCipher? hs.cipher_id with
+      | none => Q (-80#32, ()) m
+      | some c =>
+        hs.hash_len = BitVec.ofNat 8 c.hash.digestLen ∧
+        match bt.getHash with
+        | none => Q (-80#32, ()) m
+        | some th =>
           bt.md? = some c.hash ∧
           let expMac := Spec.ksFinishedMac (hsToKsState c hs) true th
           if (msg.drop 4).take hlen ≠ expMac then Q (-51#32, ()) m
@@ -1344,7 +1417,6 @@ def hsStepServerFinishedInnerSpec (ro : RoState) :
               hs2 = hs1.set_transcript hs2.transcript →
               (HsWithTranscriptMem ro hsPtr hs2 bt1 cid? ⋆ R) m1 →
               hsSfInstallAppSpec ro (hsPtr, outPtr, outLenPtr, ()) m1 Q X
-      | _, _ => Q (-80#32, ()) m
 
 /-- Specification of `hs_step_server_finished(hs, in, in_len, out, out_len)`: zeroes `*out_len`
 and invokes `bssl_tls13_fail_closed` on `rc < 0`. -/
