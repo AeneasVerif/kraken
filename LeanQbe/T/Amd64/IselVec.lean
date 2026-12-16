@@ -29,9 +29,6 @@ namespace LeanQbe.T.Amd64
 
 /-! ## 1. Vector register bank, type predicates, and Kraken AVX wrappers -/
 
-/-- Scratch vector registers reserved for lowering (`%xmm14`/`%ymm14`/`%zmm14`, `15`). -/
-@[reducible] def x64VecScratch : List RegMm := [.mm14, .mm15]
-
 /-- Allocatable vector registers (`mm0..mm13`). -/
 @[reducible] def x64VecAllocatable : List RegMm :=
   [.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7,

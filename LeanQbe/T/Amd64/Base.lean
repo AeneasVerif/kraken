@@ -248,6 +248,8 @@ end
 
 /-- Caller-saved scratch GPRs reserved for lowering (`%r10`, `%r11`). -/
 @[reducible] def x64Scratch : List Reg64 := [.r10, .r11]
+/-- Scratch vector registers reserved for lowering (`%xmm14`/`%ymm14`/`%zmm14`, `15`). -/
+@[reducible] def x64VecScratch : List RegMm := [.mm14, .mm15]
 
 end
 
