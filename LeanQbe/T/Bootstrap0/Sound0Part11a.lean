@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Bootstrap0.Sound0Part10
 import LeanQbe.T.TargetLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.Bytes
 
 /-!
 # Bootstrap Stage B (`Sound0Part11a`): Straight-Line `Rega0` Runners
