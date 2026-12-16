@@ -905,7 +905,12 @@ def _scan_shard_items(
     if not items:
         return [], []
     payload = ("\n".join(sha for sha, *_ in items) + "\n").encode("ascii")
-    proc = subprocess.Popen(["git", "-C", str(root), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(
+        ["git", "--no-replace-objects", "-C", str(root), "cat-file", "--batch"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
     write_err: list[str] = []
 
@@ -1070,10 +1075,13 @@ def main(argv: list[str]) -> int:
             return 2
         CONFIDENTIAL_DIGESTS.setdefault(int(sz_s), {})[digest_low] = f"extra-pin({digest_low[:12]})"
 
+    os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"
     errors: list[str] = []
     obj_info: dict[str, tuple[str, int]] = {}
     blob_cache: dict[str, bytes] = {}
     scan_queue: dict[str, tuple[str, int, list[Context]]] = {}
+    has_replace_refs = False
+    replace_env_set = bool(os.environ.get("GIT_REPLACE_REF_BASE"))
 
     script_key = _current_script_key()
     cache_path, clean_cache, clean_anchors = (
@@ -1178,7 +1186,6 @@ def main(argv: list[str]) -> int:
         tree_refs_to_inspect: list[tuple[str, str]] = []
         direct_tag_objs: list[tuple[str, str]] = []
         direct_blob_objs: list[tuple[str, str]] = []
-        has_replace_refs = False
         fer_cmd = ["for-each-ref", "--format=%(objecttype)\t%(objectname)\t%(*objecttype)\t%(*objectname)\t%(refname)"]
         if not all_refs:
             fer_cmd.extend(["refs/notes", "refs/stash", "refs/tags", "refs/replace"])
@@ -1342,7 +1349,7 @@ def main(argv: list[str]) -> int:
             print(f"  ... ({len(deduped) - 40} more errors omitted)", file=sys.stderr)
         return 1
 
-    if cache_path is not None and script_key:
+    if cache_path is not None and script_key and not has_replace_refs and not replace_env_set:
         cache_dirty = False
         if newly_clean:
             clean_cache.update(newly_clean)
