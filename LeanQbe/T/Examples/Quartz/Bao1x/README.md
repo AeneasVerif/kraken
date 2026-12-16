@@ -21,16 +21,16 @@ Baochip-1x RISC-V SoC:
 
 | Path | Tier | Scope & Documentation |
 | :--- | :--- | :--- |
-| [`Arch/`](Arch/) | Tier-0 (`<= std3`) | Main-chip Quartz RTL (`36` `.lean` files, `14,221` LOC): top-level [`Baochip1x.lean`](Arch/Baochip1x.lean) (`qBaochip1x`, `qBaochip1xSiliconWrap`, `11,548` FF), [`VexRiscv/`](Arch/VexRiscv/README.md) (`18` files, `4,625` FF), and `Soc/` (`15` files, `5,803` FF + `1,120` FF cache SRAM wrappers). |
+| [`Arch/`](Arch/) | Tier-0 (`<= std3`) | Main-chip Quartz RTL (`38` `.lean` files, `14,258` LOC): top-level [`Baochip1x.lean`](Arch/Baochip1x.lean) (`qBaochip1x`, `qBaochip1xSiliconWrap`, `11,548` FF), [`VexRiscv/`](Arch/VexRiscv/README.md) (`18` files, `4,625` FF), and `Soc/` (`15` files, `5,803` FF + `1,120` FF cache SRAM wrappers). |
 | [`Verify/Specs/`](Verify/Specs/) & [`Verify/Invariants/`](Verify/Invariants/) | Tier-0 (`<= std3`) | Main-chip unit specs (`14` files), core/chip invariants (`12` files), top-level correctness certificate [`Baochip1xCorrectnessSpec.lean`](Verify/Baochip1xCorrectnessSpec.lean), `11` silicon datasheet/security corollaries in [`SiliconDatasheetTheorems.lean`](Verify/SiliconDatasheetTheorems.lean), and [`AuditCaveats.lean`](Verify/AuditCaveats.lean). |
-| [`Verify/KrakenRefines/`](Verify/KrakenRefines/README.md) & [`Verify/EndToEnd/`](Verify/EndToEnd/) | Tier-0 (`<= std3`) | `Kraken.RISCV` refinement (`26` direct modules + `7` `MMode/` modules, `54,437` LOC), constant-time lockstep refinement (`CT-2`), and compiled RV32IM / constant-time end-to-end execution theorems depending only on Lean's standard three axioms (`<= std3`) and the hardware/SRAM model (`33` `EndToEnd/` modules, `30,061` LOC; `Kraken.RISCV` and the RV32 compiler are eliminated from exported statements). |
-| [`Verify/Boot0/`](Verify/Boot0/README.md) | Tier-0 (`<= std3`) | Verification of `v0.10.0` `bao1x-boot0.img` (`89` `Boot0/` modules, `124,739` LOC + `7` `KrakenRefines/MMode/` modules): SHA-512 partition/code certificates, early init, CFG non-escape, boot policy, `COMBOHASH` drivers, and RFC 8032 Ed25519 / Ed25519ph machine-code proofs. |
-| [`Verify/FiveCore/`](Verify/FiveCore/README.md) | Tier-0 (`<= std3`) | 5-core Baochip-1x demo (`13` core `FiveCore/` modules, `21,481` LOC + `11` `OssBus/` modules, `17,178` LOC; `24` files, `38,659` LOC): conservative AMBA bus (`AmbaBus`, explicit `A1`–`A6` assumptions), `v0.10.0` `boot0` (`pc = 0x6000_0000`) -> `1,056`-B `SignatureInFlash` Vex Stage-1 -> 4 BIO cores (`fiveCoreSpec`) composition, `23,397`-FF dual-silicon transfer bridge, and universal open-source BIO-simulation bus refinement (`OssBus/`). |
-| [`Netlist/`](Netlist/README.md) | Tier-0 (`<= std3`) | Main-chip standard-cell library (`114` `tsmcLib` entries + `12` composite wrappers in `Cells/`), `CellLibAudit`, `62`-module `QuartzWordCerts`, `WholeChipAlign`, and miter/bridge cores (`14` `.lean` files, `7,442` LOC). |
-| [`Bio/`](Bio/README.md) | Tier-0 (`<= std3`) | BIO (`bio_bdma`) verification (`118` `.lean` files, `116,628` LOC): `Bio/Arch/` (`52` files, `48,097` LOC, `11,849`-FF `qBioBdma`), [`Bio/Netlist/`](Bio/Netlist/README.md) (`9` `.lean` files, `9,121` LOC + one-line netlist placeholder), and `Bio/Verify/` (`57` files, `59,410` LOC across `BioIsa/`, `CoreRefines/`, `Datasheet/`, `Programs/`, `Top/`). |
-| [`tier1/Bao1xNetlist/`](../../../../../tier1/Bao1xNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs`) | Main-chip Tier-1 drivers (`9` `.lean` files, `5,674` LOC): SHA-256 attestation, in-kernel `12`-wrapper audit, `WholeAttest`, synthetic CEC, and opt-in live whole-chip equivalence (`LiveWholeChip`). |
-| [`tier1/Bao1xBioNetlist/`](../../../../../tier1/Bao1xBioNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs` / QBE-IR interp / `IO`) | BIO Tier-1 drivers (`16` `.lean` files, `10,651` LOC): fail-closed netlist loader, front-end elaborator, census, Level-(a) companion cell auditor, Batch 1 + Batch 2 leaf CEC (`150` modules = `9,439` FF via QBE-IR), `BioMulArisca{Test,Live}`, `BioWholeBlockProbe`, `BioLiveWholeBlockCec` (`47/47`, `20.8 s`), and opt-in `47/47`-shard `BioLiveWholeBlock` (`<= std3` + `111` pinned `_native_obs` across `8` x86-64 images). |
-| [`tier1/Bao1xOssBusNetlist/`](../../../../../tier1/Bao1xOssBusNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs`) | Open-source BIO-simulation bus Tier-1 drivers (`21` `.lean` files, `6,375` LOC + `synth_oss_bus.sh`): CI-safe loader/test & pure `<= std3` linkage core, plus `4` opt-in live targets certifying `11/11` Yosys `0.65` netlists (`16,193` FFs), `8/8` linked mutants, and Path 1 / Path 2 `AmbaBus` refinement (`5` x86-64 images, `70` pinned `_native_obs`). |
+| [`Verify/KrakenRefines/`](Verify/KrakenRefines/README.md) & [`Verify/EndToEnd/`](Verify/EndToEnd/) | Tier-0 (`<= std3`) | `Kraken.RISCV` refinement (`26` direct modules + `7` `MMode/` modules, `54,691` LOC), constant-time lockstep refinement (`CT-2`), and compiled RV32IM / constant-time end-to-end execution theorems depending only on Lean's standard three axioms (`<= std3`) and the hardware/SRAM model (`32` `EndToEnd/` modules, `29,372` LOC; `Kraken.RISCV` and the RV32 compiler are eliminated from exported statements). |
+| [`Verify/Boot0/`](Verify/Boot0/README.md) | Tier-0 (`<= std3`) | Verification of `v0.10.0` `bao1x-boot0.img` (`89` `Boot0/` modules, `124,353` LOC + `7` `KrakenRefines/MMode/` modules): SHA-512 partition/code certificates, early init, CFG non-escape, boot policy, `COMBOHASH` drivers, and RFC 8032 Ed25519 / Ed25519ph machine-code proofs. |
+| [`Verify/FiveCore/`](Verify/FiveCore/README.md) | Tier-0 (`<= std3`) | 5-core Baochip-1x demo (`66` direct `FiveCore/` modules, `90,332` LOC + `11` `OssBus/` modules, `17,300` LOC; `77` files, `107,632` LOC): hardened conservative AMBA bus (`AmbaBus`, explicit `A1`–`A6` assumptions with `f_aclk >= 3 * f_pclk` and `cfgTainted`), zero-hypothesis continuous `22.3M+`-step POR `v0.10.0` `boot0` (`pc = 0x6000_0000`) with RFC 8032 Ed25519ph developer-key verification -> `1,056`-B `SignatureInFlash` Vex Stage-1 -> 4 BIO cores (`fiveCoreSpec`), `23,397`-FF dual-silicon transfer bridge, and universal open-source BIO-simulation bus refinement (`OssBus/`). |
+| [`Netlist/`](Netlist/README.md) | Tier-0 (`<= std3`) | Main-chip standard-cell library (`114` `tsmcLib` entries + `12` composite wrappers in `Cells/`), `CellLibAudit`, `62`-module `QuartzWordCerts`, `WholeChipAlign`, and miter/bridge cores (`14` `.lean` files, `7,441` LOC). |
+| [`Bio/`](Bio/README.md) | Tier-0 (`<= std3`) | BIO (`bio_bdma`) verification (`118` `.lean` files, `115,971` LOC): `Bio/Arch/` (`52` files, `47,832` LOC, `11,849`-FF `qBioBdma`), [`Bio/Netlist/`](Bio/Netlist/README.md) (`9` `.lean` files, `9,134` LOC + one-line netlist placeholder), and `Bio/Verify/` (`57` files, `59,005` LOC across `BioIsa/`, `CoreRefines/`, `Datasheet/`, `Programs/`, `Top/`). |
+| [`tier1/Bao1xNetlist/`](../../../../../tier1/Bao1xNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs`) | Main-chip Tier-1 drivers (`10` `.lean` files, `9,412` LOC): SHA-256 attestation, in-kernel `12`-wrapper audit, `WholeAttest`, `AuditObsNegativeTest`, synthetic CEC, and opt-in live whole-chip equivalence (`LiveWholeChip`). |
+| [`tier1/Bao1xBioNetlist/`](../../../../../tier1/Bao1xBioNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs` / QBE-IR interp / `IO`) | BIO Tier-1 drivers (`16` `.lean` files, `10,701` LOC): fail-closed netlist loader, front-end elaborator, census, Level-(a) companion cell auditor, Batch 1 + Batch 2 leaf CEC (`150` modules = `9,439` FF via QBE-IR), `BioMulArisca{Test,Live}`, `BioWholeBlockProbe`, `BioLiveWholeBlockCec` (`47/47`, `20.8 s`), and opt-in `47/47`-shard `BioLiveWholeBlock` (`<= std3` + `111` pinned `_native_obs` across `8` x86-64 images). |
+| [`tier1/Bao1xOssBusNetlist/`](../../../../../tier1/Bao1xOssBusNetlist/README.md) | Tier-1 (`<= std3` + `_native_obs`) | Open-source BIO-simulation bus Tier-1 drivers (`24` `.lean` files, `7,273` LOC + `synth_oss_bus.sh`): CI-safe loader/test & pure `<= std3` linkage core, plus `6` opt-in live targets certifying `19/20` Yosys `0.65` netlists (`37,049` FFs across all `9/9` BIO ports), `8/8` linked mutants, Path 1 / Path 2 `AmbaBus` refinement, and live chained `ElabAigWire` non-vacuity (`5` x86-64 images, `118` pinned `_native_obs`). |
 
 Additional reference documents in this directory:
 - [`BAOCHIP_VERIFICATION_ARCHITECTURE.md`](BAOCHIP_VERIFICATION_ARCHITECTURE.md): technical overview
@@ -52,8 +52,8 @@ execution-observation axioms (`_native_obs`) via `audit_axioms --allow-attest-ob
 | [`scripts/headlines.d/bao1x.txt`](../../../../../scripts/headlines.d/bao1x.txt) | Tier-0 | `333` | Main-chip `Arch`, `Verify/{Specs,Invariants,AuditCaveats,Baochip1xCorrectnessSpec,SiliconDatasheetTheorems,SramModel}`, `KrakenRefines` + `EndToEnd` (`23`), `Bao1x.Netlist` (`40`), and `Cec.Netlist.{SeqBridge,SiliconMiterBridge}` (`7`). |
 | [`scripts/headlines.d/bao1x_boot0.txt`](../../../../../scripts/headlines.d/bao1x_boot0.txt) | Tier-0 | `175` | `v0.10.0` `bao1x-boot0.img` verification (`Verify/Boot0/*`). |
 | [`scripts/headlines.d/bao1x_mmode.txt`](../../../../../scripts/headlines.d/bao1x_mmode.txt) | Tier-0 | `50` | M-mode and `boot0` hardware/silicon refinement (`Verify/KrakenRefines/MMode/*`). |
-| [`scripts/headlines.d/bao1x_fivecore.txt`](../../../../../scripts/headlines.d/bao1x_fivecore.txt) | Tier-0 | `75` | 5-core `boot0` (`pc = 0x6000_0000`) -> `SignatureInFlash` Vex Stage-1 -> `AmbaBus` -> 4 BIO cores & dual-silicon transfer (`Verify/FiveCore/*`). |
-| [`scripts/headlines.d/bao1x_ossbus.txt`](../../../../../scripts/headlines.d/bao1x_ossbus.txt) | Tier-0 | `86` | Open-source BIO-simulation bus models, `M1`–`M9` witnesses, universal unmodified `AmbaBus` refinement & netlist transfer seams (`Verify/FiveCore/OssBus/*`). |
+| [`scripts/headlines.d/bao1x_fivecore.txt`](../../../../../scripts/headlines.d/bao1x_fivecore.txt) | Tier-0 | `85` | 5-core continuous POR `boot0` (`pc = 0x6000_0000`, RFC 8032 Ed25519ph) -> `SignatureInFlash` Vex Stage-1 -> `AmbaBus` -> 4 BIO cores & dual-silicon transfer (`Verify/FiveCore/*`). |
+| [`scripts/headlines.d/bao1x_ossbus.txt`](../../../../../scripts/headlines.d/bao1x_ossbus.txt) | Tier-0 | `86` | Open-source BIO-simulation bus models, `M1`–`M9` witnesses, universal `AmbaBus` refinement & netlist transfer seams (`Verify/FiveCore/OssBus/*`). |
 | [`scripts/headlines.d/riscv.txt`](../../../../../scripts/headlines.d/riscv.txt) | Tier-0 | `62` | Shared RISC-V stack: `19` `Verify/KrakenRefines/*` + `14` `Kraken.*` + `29` `LeanQbe.T.Rv32.*`. |
 | `scripts/headlines.d/bio_*.txt` (`3` files) | Tier-0 | `1,010` | BIO subsystem (`bio_arch.txt` `565`, `bio_verify.txt` `294`, `bio_netlist.txt` `151`, incl. shared chip-agnostic `Cec.Netlist` `MulCutAigBridge` `29` + `SiliconMiterBridge`/`ZeroGap*` `20`). |
 | [`scripts/headlines.d/tier1/bao1x.txt`](../../../../../scripts/headlines.d/tier1/bao1x.txt) | Tier-1 | `20` | CI-safe main-chip Tier-1 theorems (`Sha256Attest`, `WrapperAudit`, `WholeAttest`, `Layer4ComposeTest`). |
@@ -69,14 +69,18 @@ rule `[J1]`; see [`docs/two_tier_policy.md`](../../../../../docs/two_tier_policy
 - **Tier-0 (`LeanQbe/T/Examples/Quartz/Bao1x/**`):** Pure Lean 4 definitions and proofs (`<= std3`).
   No external netlists, no `MetaM` JIT attestation, and no solver calls are needed to build or
   audit Tier-0.
-- **Tier-1 (`tier1/Bao1xNetlist/`, `tier1/Bao1xBioNetlist/`):** Separate Lake workspace
-  (`tier1/lakefile.toml`). Main-chip live equivalence runs `8` QBE-compiled, machine-checked x86-64
-  images in-process via `LeanQbe.Attest.runExec` / `runExecBatch`, introducing narrow `_native_obs`
-  axioms tied to pinned image digests. In `tier1/Bao1xBioNetlist/`, Batch 1 and Batch 2 leaf-module
-  runners (`bio_live_leaf_cec`, `bio_live_batch2_cec`) execute LeanQbe's verified QBE-IR
-  `FlatModule` interpreter in `IO`, while `BioMulArisca{Test,Live}`, `BioLivePioDividerThm` (for
-  SHA-256), `bio_live_whole_block_cec`, and opt-in `BioLiveWholeBlock` invoke verified x86-64
-  images (introducing pinned `_native_obs` axioms in theorem modules).
+- **Tier-1 (`tier1/Bao1xNetlist/`, `tier1/Bao1xBioNetlist/`, `tier1/Bao1xOssBusNetlist/`):**
+  Separate Lake workspace (`tier1/lakefile.toml`). Main-chip live equivalence runs `8` QBE-compiled,
+  machine-checked x86-64 images in-process via `LeanQbe.Attest.runExec` / `runExecBatch`,
+  introducing narrow `_native_obs` axioms tied to pinned image digests. In `tier1/Bao1xBioNetlist/`,
+  Batch 1 and Batch 2 leaf-module runners (`bio_live_leaf_cec`, `bio_live_batch2_cec`) execute
+  LeanQbe's verified QBE-IR `FlatModule` interpreter in `IO`, while `BioMulArisca{Test,Live}`,
+  `BioLivePioDividerThm` (for SHA-256), `bio_live_whole_block_cec`, and opt-in `BioLiveWholeBlock`
+  invoke verified x86-64 images (introducing pinned `_native_obs` axioms in theorem modules). In
+  `tier1/Bao1xOssBusNetlist/`, `Bao1xOssBusNetlist` and `Bao1xOssBusZeroGapCore` are CI-safe, while
+  `6` opt-in live targets run `LeanQbe.Attest.runExec` across `5` verified x86-64 images (`18/19`
+  netlists; `ahb2apb_bio_sfr_gl.v` uses direct in-kernel `ElabNetlist` + `2` images), introducing
+  `118` pinned `_native_obs` axioms in `Live.oss_bus_refines_all_verified`.
 - **Netlist elaborator and `VSP1` TCB:** For both main-chip and BIO whole-block certificates,
   `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`) verifies contiguous byte-span partitioning of
   the SHA-256-pinned netlist bytes and `ELAG` structural consistency; it does **not** parse
@@ -142,12 +146,12 @@ rule `[J1]`; see [`docs/two_tier_policy.md`](../../../../../docs/two_tier_policy
 ```bash
 # Audit Tier-0 headline manifests (no external netlists required)
 lake build audit_axioms
-lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
-lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x_boot0.txt
-lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x_mmode.txt
+lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x\n'; cat scripts/headlines.d/bao1x.txt)
+lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x_boot0\n'; cat scripts/headlines.d/bao1x_boot0.txt)
+lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x_mmode\n'; cat scripts/headlines.d/bao1x_mmode.txt)
 lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x_fivecore\n'; cat scripts/headlines.d/bao1x_fivecore.txt)
 lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x_ossbus\n'; cat scripts/headlines.d/bao1x_ossbus.txt)
-lake env .lake/build/bin/audit_axioms scripts/headlines.d/bio_*.txt
+lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bio\n'; cat scripts/headlines.d/bio_*.txt)
 
 # Build CI-safe Tier-1 targets (main-chip and BIO, no external netlists required)
 bash scripts/tier1_check.sh --suite bao1x

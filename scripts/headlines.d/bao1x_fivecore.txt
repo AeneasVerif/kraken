@@ -1,12 +1,15 @@
 # One per line: <module to import> <fully qualified constant>.
 # Baochip-1x 5-Core (VexRiscv + 4 BIO PicoRV32 cores) end-to-end <= std3 headline theorems.
-# Covers all 12 FiveCore modules (AmbaBus, FiveCoreSpec, FiveCoreBioCoreProofs,
-# FiveCoreBioIsaProof, FiveCoreVexStage1Step, FiveCoreVexStage1Proof, FiveCoreBioImemLoadHw,
-# FiveCoreBioHardwareBridge, FiveCoreBoot0Handoff, FiveCoreSiliconBridge, FiveCoreFromBoot0Entry,
-# FiveCoreSummary).
+# Registers 85 <= std3 headlines across 17 FiveCore modules: 12 core modules (AmbaBus,
+# FiveCoreSpec, FiveCoreBioCoreProofs, FiveCoreBioIsaProof, FiveCoreVexStage1Step,
+# FiveCoreVexStage1Proof, FiveCoreBioImemLoadHw, FiveCoreBioHardwareBridge, FiveCoreBoot0Handoff,
+# FiveCoreSiliconBridge, FiveCoreFromBoot0Entry, FiveCoreSummary) plus 5 real-POR Boot0 and
+# RFC 8032 Ed25519ph modules in Section 9 (FiveCoreBoot0Ed25519Sig, FiveCoreBoot0EarlyTrace,
+# FiveCoreBoot0Sc1Mid, FiveCoreBoot0ValSlot3, FiveCoreBoot0RealTrace).
 # Note: theorems referencing upstream Baochip1x @[csimp] step functions
 # (fiveCore_dual_silicon_transfer, fiveCore_dual_silicon_self_nonvacuous,
 # fiveCore_from_boot0_entry_dual_silicon, fiveCore_from_boot0_entry_nonvacuous,
+# fiveCore_from_boot0_real_por_dual_silicon, fiveCore_from_boot0_real_por_nonvacuous,
 # fiveCore_demo_nonvacuous) are verified strictly [propext, Classical.choice, Quot.sound] via
 # in-file `#guard_msgs (whitespace := lax) in #print axioms` guards in each module.
 
