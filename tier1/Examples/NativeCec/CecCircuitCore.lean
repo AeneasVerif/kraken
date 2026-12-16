@@ -5,12 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Native.CecCircuit
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbeAttest
 public import Examples.NativeCec.FastBvMiter
 public import Tier1.PostKit
 public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Examples.Native.CecCircuit
+public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public meta import Examples.NativeCec.FastBvMiter
 public meta import Tier1.PostKit
 
@@ -369,8 +371,8 @@ def auditCecCircuitDemo (posThms : List Name) (rejThm : Name) : MetaM Unit := do
     if System.Platform.target.startsWith "x86_64" then
       unless mech == .native .x86_64 do
         throwError "expected .native .x86_64, got {repr mech}"
-  unless imgs == 1 do
-    throwError "expected loadedImages=1, got {imgs}"
+  unless imgs == 0 do
+    throwError "expected loadedImages=0, got {imgs}"
   let isObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 ||
     (n.toString.splitOn "_interp_obs").length > 1

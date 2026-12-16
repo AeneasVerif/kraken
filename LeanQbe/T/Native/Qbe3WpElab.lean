@@ -594,13 +594,39 @@ private partial def extractModConst? (env : Environment) (unitE : Lean.Expr) :
       | _ => none
     | _ => none
 
+private def findLocalModConst? (env : Environment) (modVal : Lean.Expr) : Option Name :=
+  env.constants.map₂.foldl (init := none) fun acc nm ci =>
+    match acc with
+    | some _ => acc
+    | none =>
+      match ci with
+      | .defnInfo v => if v.value == modVal then some nm else none
+      | _ => none
+
+/-- Recover a monomorphic `Module` constant from a registered `@[qbe_ops_det]` theorem type
+`Module.opsDet <mc> = true`, when present. -/
+private def extractModConstFromOpsDet? (env : Environment) (uc : Name) : Option Lean.Expr := do
+  let thm ← findQbeOpsDet? env uc
+  let ci ← env.find? thm
+  match ci.type.consumeMData.getAppFnArgs with
+  | (``Eq, #[_, lhs, _]) =>
+    match lhs.consumeMData.getAppFnArgs with
+    | (``LeanQbe.T.Module.opsDet, #[m]) =>
+      match m.consumeMData with
+      | .const mc [] => some (mkConst mc)
+      | _ => none
+    | _ => none
+  | _ => none
+
 /-- Ensure `modVal : Module` is represented by a monomorphic `Expr.const c []` so the in-kernel
-`evalQbe3Wp` PHOAS JIT bridge receives a constant name (creating a transparent safe local `def`
-only when `modVal` is not already a monomorphic constant). -/
+`evalQbe3Wp` PHOAS JIT bridge receives a constant name (reusing any matching local `def` or
+creating a transparent safe local `def` only when needed). -/
 private def ensureModConst (modVal : Lean.Expr) : MetaM Lean.Expr := do
   match modVal.consumeMData with
   | .const c [] => return mkConst c
   | _ =>
+    if let some nm := findLocalModConst? (← getEnv) modVal then
+      return mkConst nm
     let nm ← mkAuxDeclName `_qbe3_mod
     addDecl (.defnDecl {
       name := nm, levelParams := [], type := mkConst ``LeanQbe.T.Module,
@@ -642,7 +668,8 @@ def prepareQbe3Batch (proc unit modE : Lean.Expr) (uc : Name)
   let eqDef x y := Kernel.isDefEq env {} x y matches .ok true
   let unitCanon := if uc != .anonymous && eqDef (mkConst uc) unit then mkConst uc else unit
   let rawMod := if unitCanon == unit then modE else mkApp (mkConst ``QbeUnit.mod) unitCanon
-  let baseMod := match extractModConst? env unitCanon with
+  let baseMod :=
+    match (extractModConst? env unitCanon).orElse (fun _ => extractModConstFromOpsDet? env uc) with
     | some mc => if eqDef mc rawMod then mc else rawMod
     | none => rawMod
   let hext ← kExternsEmpty env baseMod

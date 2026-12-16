@@ -34,7 +34,7 @@ run_meta do
   let isNat (n : Name) : Bool := (n.toString.splitOn "_native_obs").length > 1
   let isInt (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
   let probeRes ← LeanQbe.Attest.probeExec
-    (mkApp (mkConst ``RegexC0.Proc.rxProc) (mkNatLit 256))
+    (mkApp (mkConst ``RegexC0.rxProc) (mkNatLit 256))
     #[ByteArray.empty, ByteArray.empty]
   let native := probeRes.mechanism matches .native _
   let imgs ← LeanQbe.Attest.loadedImages

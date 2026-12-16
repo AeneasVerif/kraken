@@ -10,6 +10,7 @@ public import BvDecideQbe.AriscaRunExecBridge
 public import BvDecideQbe.CecInterp
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Examples.Native.CecProc
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import BvDecideQbeHost
 public import Tier1.Host
@@ -23,6 +24,7 @@ public meta import LeanQbeAttest
 public meta import LeanQbe.T.Native.ExecConfig
 public meta import LeanQbe.T.FastInterp.Realization
 public meta import LeanQbe.T.Examples.Native.CecProc
+public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public meta import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public meta import BvDecideQbeHost
 public meta import Tier1.Host

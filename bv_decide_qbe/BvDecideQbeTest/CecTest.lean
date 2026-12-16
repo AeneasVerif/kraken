@@ -164,15 +164,9 @@ private def runAllCore : CoreM Unit := do
     assertOnlyAttestOrStd3Axioms nm
   for nm in [``rca_eq_bk_16, ``cla_eq_csel_32, ``ks_eq_skl_64, ``bk_eq_hc_128,
              ``csa_ks_eq_bk_64, ``cskip_eq_lf_64] do
-    let axs ← collectAxioms nm
-    if hasNatCec then
-      assertTrue s!"{nm}: expected LeanQbeAttest _native_obs"
-        (axs.any (·.toString.contains "_native_obs"))
-    else
-      assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs"
-        (axs.any (·.toString.contains "_interp_obs"))
+    assertZeroSolverAxioms nm
   IO.println
-    s!"CEC tactic axiom audit OK ({thms.length} theorems, 0 per-goal conclusion axioms)"
+    s!"CEC tactic axiom audit OK ({thms.length} theorems, 0 minted axioms, <= std3)"
 
   -- 1b. Verify `runExec` `cecProc` attestation (`maxKernelFraigGates := 0`), `.interpOnly`
   --     fallback via `runExec`, and shared `T2a` `checkBvpAriscaCertWithStats` (`ariscaProc`)
@@ -186,8 +180,7 @@ private def runAllCore : CoreM Unit := do
     | .unsat wit zeroAx =>
       assertTrue "maxKernelFraigGates=0 selects runExec witness" (!zeroAx)
       let axNm ← verifyWitnessKernelUnsat "cec_auto_16" eAdd16 wit
-      assertTrue "cec runExec minted LeanQbeAttest observation axiom"
-        (axNm.toString.contains "_native_obs" || axNm.toString.contains "_interp_obs")
+      assertTrue "cec runExec minted 0 observation axioms (<= std3)" (axNm == .anonymous)
     | _ => throwError "expected .unsat from solveBvpCecWithStats"
 
     -- Explicit `.interpOnly` fallback on `cecProc` via `runExec` (`0` Code.load calls)
@@ -204,8 +197,8 @@ private def runAllCore : CoreM Unit := do
     | .unsat witInterp zeroAxInterp =>
       assertTrue ".interpOnly maxKernelFraigGates=0 selects runExec witness" (!zeroAxInterp)
       let axInterp ← verifyWitnessKernelUnsat "cec_interp_4" eAdd4 witInterp
-      assertTrue ".interpOnly cec minted _interp_obs"
-        (axInterp.toString.contains "_interp_obs")
+      assertTrue ".interpOnly cec minted 0 observation axioms (<= std3)"
+        (axInterp == .anonymous)
     | _ => throwError "expected .unsat from .interpOnly solveBvpCecWithStats"
 
     -- Shared `T2a` `checkBvpAriscaCertWithStats` (`ariscaProc`, 0 Wasm execution)
@@ -222,8 +215,8 @@ private def runAllCore : CoreM Unit := do
     let some (t2aWit, _, _) ← checkBvpAriscaCertWithStats encRefl8.words artBA
       | throwError "expected T2a checkBvpAriscaCertWithStats to accept valid ART v1.5 miter cert"
     let arAxNm ← verifyWitnessKernelUnsat "arisca_check_refl8" eRefl8 t2aWit
-    assertTrue "T2a arisca_check runExec minted LeanQbeAttest observation axiom"
-      (arAxNm.toString.contains "_native_obs" || arAxNm.toString.contains "_interp_obs")
+    assertTrue "T2a arisca_check runExec minted 0 observation axioms (<= std3)"
+      (arAxNm == .anonymous)
     -- Corrupt ART v1.5 certificate must be rejected with 0 minted axioms
     let attPreBad := countAttestObsAxioms (← getEnv)
     let badArt := artBA.set! 0 0xFF

@@ -165,13 +165,8 @@ def auditLimbsDemo (posThms rejThms : List Name) : MetaM Unit := do
   unless mMech == aMech && aMech == sMech do
     throwError "inconsistent mechanisms across 3 entries: {repr mMech}, {repr aMech}, {repr sMech}"
   let imgsAfter ← LeanQbe.Attest.loadedImages
-  let expectNat := mMech matches .native _
-  if expectNat then
-    unless imgsAfter == imgsBefore && imgsBefore == 1 do
-      throwError "expected shared 1-image mmap across 3 entries: {imgsBefore} -> {imgsAfter}"
-  else
-    unless imgsAfter == 0 && imgsBefore == 0 do
-      throwError "expected 0 loadedImages for {repr mMech}, got {imgsBefore} -> {imgsAfter}"
+  unless imgsAfter == 0 && imgsBefore == 0 do
+    throwError "expected 0 loadedImages for {repr mMech}, got {imgsBefore} -> {imgsAfter}"
 
   for thm in posThms do
     let axs ← collectAxioms thm

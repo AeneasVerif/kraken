@@ -5,11 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbeAttest
 public import Tier1.PostKit
 public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
+public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public meta import Tier1.PostKit
 
 /-!
@@ -199,7 +201,7 @@ def auditCecFdDemo (posThms : List Name) : MetaM Unit := do
   unless rej.rc == 0 && rej.mechanism == mech do
     throwError "malformed FDP1: expected rc=0 & {repr mech}, got rc={rej.rc}"
   let imgs ← LeanQbe.Attest.loadedImages
-  unless imgs == 1 do throwError "expected loadedImages=1, got {imgs}"
+  unless imgs == 0 do throwError "expected loadedImages=0, got {imgs}"
   let isObs (n : Name) : Bool :=
     (n.toString.splitOn "_native_obs").length > 1 ||
     (n.toString.splitOn "_interp_obs").length > 1

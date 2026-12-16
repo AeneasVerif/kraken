@@ -50,11 +50,7 @@ def auditCollatzDemo (posThms : List Name) (rejThm : Name) : MetaM Unit := do
     (n.toString.splitOn "_interp_obs").length > 1
   let imgs ← LeanQbe.Attest.loadedImages
   let (mech, _) ← runExecCollatz 200 27
-  let expectNat := mech matches .native _
-  if expectNat then
-    unless imgs == 1 do throwError "expected loadedImages=1 for {repr mech}, got {imgs}"
-  else
-    unless imgs == 0 do throwError "expected loadedImages=0 for {repr mech}, got {imgs}"
+  unless imgs == 0 do throwError "expected loadedImages=0 for {repr mech}, got {imgs}"
   for thm in posThms do
     let axs ← collectAxioms thm
     unless (axs.filter isObs).isEmpty do

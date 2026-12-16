@@ -69,11 +69,8 @@ def auditLratDemo (posThms rejThms : List Name) : MetaM Unit := do
   let rcRatRej := ratRejRes.rc
   unless rcRatRej == 0 do throwError "expected rc=0 on nvRatRejectOmitBytes, got {rcRatRej}"
   let imgs ← LeanQbe.Attest.loadedImages
-  let expectNat := rejRes.mechanism matches .native _
-  if expectNat then
-    unless imgs == 1 do throwError "expected loadedImages=1 for {repr rejRes.mechanism}, got {imgs}"
-  else
-    unless imgs == 0 do throwError "expected loadedImages=0 for {repr rejRes.mechanism}, got {imgs}"
+  unless imgs == 0 do
+    throwError "expected loadedImages=0 for {repr rejRes.mechanism}, got {imgs}"
   for thm in posThms do
     let axs ← collectAxioms thm
     unless (axs.filter isObs).isEmpty do

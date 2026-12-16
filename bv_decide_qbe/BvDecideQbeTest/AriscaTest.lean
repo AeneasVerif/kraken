@@ -144,11 +144,7 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
 
 private def assertUsesAttestNotBvSolve (thmName : Name) : CoreM Unit := do
   assertOnlyAttestOrStd3Axioms thmName
-  let axs ← collectAxioms thmName
-  let hasAttestAx := axs.any fun nm =>
-    let s := nm.toString
-    s.contains "_interp_obs" || s.contains "_native_obs"
-  assertTrue s!"{thmName}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
+  assertZeroSolverAxioms thmName
 
 private def runAllCore : CoreM Unit := do
   let hasNat ← MetaM.run' hostHasNativeAriscaRealization

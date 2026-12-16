@@ -293,9 +293,6 @@ axiom_decl_allow = {
     "attest/Test/AttestTest.lean",
     "attest/Test/AttestInterpTest.lean",
     "tier1/Bao1xNetlist/AuditObsNegativeTest.lean",
-    # Standalone pedagogical 1-file showcase (mirrors attest/LeanQbeAttest.lean inline for
-    # exposition; not a production hook).
-    "examples/collatz_onefile/CollatzOneFile.lean",
 }
 axiom_decl_seen: set[str] = set()
 # 3c. Other routes to an axiom that bypass `.axiomDecl` or the kernel (`ConstantInfo.axiomInfo`,

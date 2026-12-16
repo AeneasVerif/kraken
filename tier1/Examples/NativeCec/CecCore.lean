@@ -5,11 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Native.CecProc
+public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbeAttest
 public import Tier1.PostKit
 public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Examples.Native.CecProc
+public meta import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public meta import Tier1.PostKit
 
 /-!
@@ -226,11 +228,8 @@ def auditCecDemo (thms : List Name) : MetaM Unit := do
     (mkConst ``muxXorCircuit |>.proj ``Prod 0)
     (mkConst ``muxXorCircuit |>.proj ``Prod 1)
   let imgs ← LeanQbe.Attest.loadedImages
-  let expectNat := res.mechanism matches .native _
-  if expectNat then
-    unless imgs == 1 do throwError "expected loadedImages=1 for {repr res.mechanism}, got {imgs}"
-  else
-    unless imgs == 0 do throwError "expected loadedImages=0 for {repr res.mechanism}, got {imgs}"
+  unless imgs == 0 do
+    throwError "expected loadedImages=0 for {repr res.mechanism}, got {imgs}"
   for thm in thms do
     let axs ← collectAxioms thm
     unless (axs.filter isObs).isEmpty do

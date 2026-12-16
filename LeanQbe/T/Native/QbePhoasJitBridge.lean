@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.MainGen
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.MainHints
+public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Native.VerifiedImage
@@ -48,7 +49,7 @@ structure FnSigInfo where
 structure ModuleSummary where
   fm : FlatModule
   externsEmpty : Bool
-  exitsEmpty : Bool
+  exits : List Sym
   rodataEmpty : Bool
   deriving Inhabited
 
@@ -57,7 +58,7 @@ structure ModuleSummary where
 def ModuleSummary.ofModule (M : Module) : ModuleSummary where
   fm := FlatModule.ofModule M
   externsEmpty := M.externs.isEmpty
-  exitsEmpty := M.exits.isEmpty
+  exits := M.exits
   rodataEmpty := M.rodata.isEmpty
 
 /-- Inspect `fm` for `fnName`, requiring `rs = [i64]`, `as.length ≤ 6`, and all `i64` params. -/
@@ -96,18 +97,29 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     Except String (List I.Directive × List (Sym × Nat) × FnSigInfo) := do
   if !ms.externsEmpty then
     throw "phoas-jit: external functions are not supported in standalone JIT"
-  if !ms.exitsEmpty then
-    throw "phoas-jit: exits are not supported in standalone JIT"
   if !ms.rodataEmpty then
     throw "phoas-jit: rodata sections are not supported in standalone JIT"
   let fm := ms.fm
   let sigInfo ← checkEntrySig fm fnName
-  let flatFns := fm.fns.toList
-  if flatFns.isEmpty then
+  let flatFns0 := fm.fns.toList
+  if flatFns0.isEmpty then
     throw "phoas-jit: empty module"
-  for f in flatFns do
+  for f in flatFns0 do
     if !f.wfCheck then
       throw s!"phoas-jit: flat wfCheck failed for '{f.name}'"
+  let hasRegAbi (f : TFlatFn) : Bool :=
+    (I.assignArgs (lt.legalSig f.as)).isSome && (I.assignRets (lt.legalSig f.rs)).isSome
+  let flatFns :=
+    if flatFns0.all hasRegAbi then flatFns0
+    else
+      let badNames := flatFns0.filterMap fun f =>
+        if f.name != fnName && !hasRegAbi f then some f.name else none
+      if badNames.isEmpty then flatFns0
+      else
+        let fns0 := flatFns0.map TFlatFn.toFn
+        let plan : InlPlan := fns0.map fun f => (f.name, badNames)
+        let kept := (inlineFnsPlan plan [] fns0).filter fun f => !badNames.contains f.name
+        kept.map fun f => ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
   let tables ← collectCallTablesFlat flatFns
   let cfg := OptConfig.o0
   let allSupported := flatFns.all fun f => f.supportsSourceTables lt
@@ -115,15 +127,15 @@ def compileSummaryToDirs (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     if allSupported then
       let hints := flatFns.map fun f =>
         Spill.hints I (midStageFlatWithCfgTables cfg lt [] f).toFn
-      compileModuleFlatWithCfgTables cfg I lt raBytes [] [] 0 tables flatFns hints
+      compileModuleFlatWithCfgTables cfg I lt raBytes [] ms.exits 0 tables flatFns hints
     else
       let fns := flatFns.map TFlatFn.toFn
       let hints := fns.map (Spill.hints I)
       let ctx := CompileCtx.roInd tables [] (fns.map Fn.name) maxNativeStack
-      compileModuleGen ctx I lt raBytes [] [] 0 fns hints
+      compileModuleGen ctx I lt raBytes [] ms.exits 0 fns hints
   let fnNames := flatFns.map TFlatFn.name
   if !checkCompileGenResult I.frame.label (fun _ => true) (.ok (dirs, bounds))
-      fnNames [] tables maxNativeStack then
+      fnNames ms.exits tables maxNativeStack then
     throw "phoas-jit: checkCompileGenResult failed (names/bounds/stack ceiling)"
   pure (dirs, bounds, sigInfo)
 
