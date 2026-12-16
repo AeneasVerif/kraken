@@ -321,6 +321,7 @@ public import LeanQbe.T.Arm64.Native.CtCheck
 public import LeanQbe.T.Arm64.Native.CtEnv
 public import LeanQbe.T.Arm64.Native.CtOpSound
 public import LeanQbe.T.Arm64.Native.CtSem
+public import LeanQbe.T.Arm64.Native.Qbe3WpByteSem
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.Native.RealizeElab
 public import LeanQbe.T.Arm64.Native.RealizeRo
