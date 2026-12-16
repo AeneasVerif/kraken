@@ -69,9 +69,10 @@ public theorem bssl_ct_memeq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
       rw [hof] at hld1 hld2
       have hcmp : BitVec.ult i n = true := by
         simp only [BitVec.ult, decide_eq_true_eq]; exact hiLt
-      simp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-        liftCmp, CmpOp.evalBits, i8, i32, i64]
-      refine ⟨fun _ => ⟨_, hld1, _, hld2, ?_⟩, fun hf => by rw [hcmp] at hf; cases hf⟩
+      dsimp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, i8, i32, i64]
+      refine ⟨fun _ => ⟨_, hld1, _, hld2, ?_⟩,
+        fun hf => by simp only [liftCmp, CmpOp.evalBits, Arg.val, hcmp] at hf; cases hf⟩
+      dsimp only [wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2]
       rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]
       refine ih (_, i + 1#64, ()) m' hdec ⟨rfl, hi1Le, ?_⟩
       rw [hi1Eq, bv_or_zero_iff, diff_byte_zero_iff, hiff,
@@ -86,9 +87,10 @@ public theorem bssl_ct_memeq_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) :
     · have hiEq := bv_eq_of_le_not_lt hile hlt
       have hcmp : BitVec.ult i n = false := by
         simp only [BitVec.ult, decide_eq_false_iff_not]; omega
-      simp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-        liftCmp, CmpOp.evalBits, i8, i32, i64]
-      refine ⟨fun ht => (by rw [hcmp] at ht; cases ht), fun _ => ?_⟩
+      dsimp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, i8, i32, i64]
+      refine ⟨fun ht => (by simp only [liftCmp, CmpOp.evalBits, Arg.val, hcmp] at ht; cases ht),
+        fun _ => ?_⟩
+      dsimp only [wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2]
       rw [hiEq, ← hxL, List.take_length, hxL, ← hyL, List.take_length] at hiff
       have hres : (if xs = ys then 1#64 else 0#64) =
           1#64 ^^^ (diff ||| -diff) >>> 63 := by

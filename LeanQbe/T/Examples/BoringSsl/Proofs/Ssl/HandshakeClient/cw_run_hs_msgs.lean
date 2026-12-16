@@ -366,7 +366,8 @@ private theorem cw_run_hs_buf_exit_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEn
           Eq (bufBs'.At hs.hs_buf) ⋆ region outLenPtr 8 ⋆ R) mU)
       (fun _ _ => by
         by_cases hRemPos : 0 < rem
-        · have : 0#64 < hs.hs_buf_len - vPos := by rw [hSubEq]; exact bv64_ofNat_pos hRemPos (by omega)
+        · have : 0#64 < hs.hs_buf_len - vPos := by
+            rw [hSubEq]; exact bv64_ofNat_pos hRemPos (by omega)
           sym => fsteps; tactic =>
             refine ⟨by simp [hRemPos], ?_⟩; rw [hSubEq] at *; framecalc
         · have : hs.hs_buf_len - vPos = 0#64 := by rw [hSubEq, show rem = 0 by omega]
@@ -699,7 +700,8 @@ private theorem cw_run_hs_msgs_dir_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEn
               have hFbBv : (if isFlightBoundary hsC.state hs1.state then 1#8 else 0#8) = 1#8 :=
                 ite_eq_left hFbAndLt.1
               have hLtBv : vPos + 4#64 + vMl.setWidth 64 < hsLen := by
-                rw [hPos4MlBv, BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+                rw [hPos4MlBv, BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                omega
               sym => ro_nogrp; ftactic =>
               rename_i m2 hm2
               have hm2' : (Eq ((hs1.set_hs_has_unprocessed 1#8).At hsPtr) ⋆

@@ -204,8 +204,7 @@ private theorem discard_outer_loop {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
           | cons nextL rem' =>
             have hnextNz : nextL.ptr ≠ 0#64 := hld.2 nextL rem' rfl
             have hldN : loadVal (roLoadMem ro.mem mw) i64 curL.ptr = some nextL.ptr := hld.1
-            simp only [Blocks.get, wpRoInd, Op.wp, op2, OpCode.wp, vals, Arg.val, liftCmp,
-              CmpOp.evalBits, i64]
+            dsimp only [Blocks.get, wpRoInd, Op.wp, op2, OpCode.wp, vals, Arg.val, i64]
             refine ⟨nextL.ptr, hldN, ?_, ?_⟩
             · intro _
               refine ⟨nextL.ptr, hldN, ?_⟩
@@ -213,7 +212,7 @@ private theorem discard_outer_loop {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
                 ⟨rfl, walked ++ [curL], nextL, rem', ?_, rfl, rfl, ?_⟩
               · rw [List.append_assoc]; exact hspA
               · simp [cbbWalkParentPtr]
-            · intro hf; simp [hnextNz] at hf
+            · intro hf; simp [liftCmp, CmpOp.evalBits, hnextNz] at hf
 
 set_option maxHeartbeats 400000 in
 /-- `bssl_cbb_discard_child(cbb)` rewinds `base->len` to the outermost child's `offset` (when

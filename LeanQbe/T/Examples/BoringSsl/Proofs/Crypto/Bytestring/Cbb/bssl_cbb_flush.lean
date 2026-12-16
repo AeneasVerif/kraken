@@ -172,8 +172,7 @@ public theorem bssl_cbb_flush_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
                       have hnextNz : nextL.ptr ≠ 0#64 := hld.2 nextL rem' rfl
                       have hldN : loadVal (roLoadMem ro.mem mw) i64 curL.ptr = some nextL.ptr :=
                         hld.1
-                      simp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val,
-                        liftCmp, CmpOp.evalBits, i64]
+                      dsimp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, i64]
                       refine ⟨nextL.ptr, hldN, ?_, ?_⟩
                       · intro _
                         refine ⟨nextL.ptr, hldN, ?_⟩
@@ -182,7 +181,7 @@ public theorem bssl_cbb_flush_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
                           ⟨rfl, walked ++ [curL], nextL, rem', ?_, rfl, rfl, ?_⟩
                         · rw [List.append_assoc]; exact hspA
                         · simp [cbbWalkParentPtr]
-                      · intro hf; simp [hnextNz] at hf
+                      · intro hf; simp [liftCmp, CmpOp.evalBits, hnextNz] at hf
                     | nil =>
                       have hld0 : loadVal (roLoadMem ro.mem mw) i64 curL.ptr = some 0#64 := hld.1
                       have hlf := cbb_leaf_focus (hspA ▸ hmOF)

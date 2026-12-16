@@ -473,7 +473,8 @@ public theorem cw_gen_keypair_wp (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv)
                   unfold cwGenKeypairP256Pure; rw [hSpec1None]; dsimp only; rw [hSpec2Some]
                 rw [hPure] at hQ; dsimp only at hQ
                 sym => fsteps; tactic => exact hm3'
-        · have hSpec1Some : p256KeygenSec1Pure (c0ArrToByteList hs.ecdhe_private) = some outBs1 := by
+        · have hSpec1Some :
+              p256KeygenSec1Pure (c0ArrToByteList hs.ecdhe_private) = some outBs1 := by
             rw [p256KeygenSec1Pure_eq_spec]; exact (hrc1_1.mp rfl).2
           have hPure : cwGenKeypairP256Pure hs.ecdhe_private =
               (1#32, hs.ecdhe_private, pubP1) := by

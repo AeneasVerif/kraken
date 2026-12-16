@@ -293,8 +293,8 @@ public theorem wpRoInd_cw_ensure_hs_buf_call {ro : RoState} {Γ : Env} {Ψ : Cod
       (fun _ hx => ⟨Int.toBytes 8 (0#64 : BitVec 64).toInt, Int.toBytes_length _ _, hx.symm⟩)
       (by fperm h1 : (cell64 pCap 0#64 ⋆ _) m)
     fperm h2
-  refine FC.Head.head_wpRoInd_call (vs := (hsPtr, pBuf, pCap, ())) (by simp [vals, hAhs, hApb, hApc])
-    (hEns _ m _ X ⟨hs, F, hmReg, ?_⟩)
+  refine FC.Head.head_wpRoInd_call (vs := (hsPtr, pBuf, pCap, ()))
+    (by simp [vals, hAhs, hApb, hApc]) (hEns _ m _ X ⟨hs, F, hmReg, ?_⟩)
   rw [hEnsEq]; dsimp only
   exact fun m' hm' => hk m' hm'
 

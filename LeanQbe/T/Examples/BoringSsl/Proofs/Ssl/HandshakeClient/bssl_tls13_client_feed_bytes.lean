@@ -277,19 +277,16 @@ public theorem bssl_tls13_client_feed_bytes_wp (ro : RoState) (Γ : Env) (Ψ : C
   rintro ⟨hsPtr, dataPtr, dataLen, outPtr, outLenPtr, outCap, ⟨⟩⟩ m Q X hSpec
   unfold bsslTls13ClientFeedBytesSpec at hSpec; dsimp only at hSpec
   by_cases hHs0 : hsPtr = 0#64
-  · rw [ite_eq_left hHs0] at hSpec; subst hHs0
-    exact feed_bytes_invalid_null_hs hSpec
+  · rw [ite_eq_left hHs0] at hSpec; subst hHs0; exact feed_bytes_invalid_null_hs hSpec
   · rw [ite_eq_right hHs0] at hSpec
     by_cases hOut0 : outLenPtr = 0#64
     · rw [ite_eq_left hOut0] at hSpec; rcases hSpec with ⟨hs, R0, hm, hq⟩
       exact feed_bytes_invalid_hs hHs0 (by rw [ite_eq_left hOut0]; exact ⟨hm, hq⟩)
-    · rw [ite_eq_right hOut0] at hSpec
-      rcases hSpec with ⟨hs, R0, hm0, hAfterZero⟩
+    · rw [ite_eq_right hOut0] at hSpec; rcases hSpec with ⟨hs, R0, hm0, hAfterZero⟩
       by_cases hBad : hs.dead ≠ 0#8 ∨ hs.state = 255#32 ∨ hs.read_buf = 0#64 ∨
           hs.read_buf_cap.toNat < 5
       · exact feed_bytes_invalid_hs hHs0 (by
-          rw [ite_eq_right hOut0]
-          refine ⟨hm0, hBad, fun m1 hm1 => ?_⟩
+          rw [ite_eq_right hOut0]; refine ⟨hm0, hBad, fun m1 hm1 => ?_⟩
           have h := hAfterZero m1 hm1; rwa [ite_eq_left hBad] at h)
       · simp only [not_or, Classical.not_not, Nat.not_lt] at hBad
         rcases hBad with ⟨hDead0, hStNe255, hRbNN, hCapGe5⟩
@@ -297,20 +294,17 @@ public theorem bssl_tls13_client_feed_bytes_wp (ro : RoState) (Γ : Env) (Ψ : C
           rw [BitVec.lt_def, BitVec.toNat_ofNat]; omega
         unfold Func.wpRoInd bssl_tls13_client_feed_bytes_body
         obtain ⟨bsO, hOL, hmO⟩ := region_sep_elim (by fperm hm0 : (region outLenPtr 8 ⋆ _) m)
-        clear hm0
-        sym => ro_nogrp; ftactic =>
+        clear hm0; sym => ro_nogrp; ftactic =>
         refine wpRoInd_join (ts := [])
           (fun () m1 => (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m1)
           (fun _ _ => by sym => fsteps; tactic => framecalc) ?_
-        rintro ⟨⟩ m1 hm1
-        have hS1 := hAfterZero m1 hm1
+        rintro ⟨⟩ m1 hm1; have hS1 := hAfterZero m1 hm1
         rw [ite_eq_right (by intro h; rcases h with h | h | h | h
                              · exact h hDead0
                              · exact hStNe255 h
                              · exact hRbNN h
                              · omega)] at hS1
-        rcases hS1 with ⟨hRbLenLe, hS1⟩
-        sym => ro_nogrp; ftactic =>
+        rcases hS1 with ⟨hRbLenLe, hS1⟩; sym => ro_nogrp; ftactic =>
         refine wpRoInd_join (ts := []) (fun () _ => False) ?_ (fun _ _ h => False.elim h)
         intro _ _
         by_cases hOvf : hs.read_buf_cap.toNat - hs.read_buf_len.toNat < dataLen.toNat
@@ -340,16 +334,12 @@ public theorem bssl_tls13_client_feed_bytes_wp (ro : RoState) (Γ : Env) (Ψ : C
             rw [BitVec.lt_def, BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hRbLenLe)]
             exact hOvf
           rcases hS1 with ⟨rbBs, dataBs, R, hRbL, hDataL, hm1R, hDataRd, fuel, hLoop⟩
-          let rbBs0 :=
-            if dataLen ≠ 0#64 ∧ dataPtr ≠ 0#64 then
-              rbBs.take hs.read_buf_len.toNat ++ dataBs ++
-                rbBs.drop (hs.read_buf_len.toNat + dataLen.toNat)
-            else rbBs
-          let hs0 :=
-            if dataLen ≠ 0#64 ∧ dataPtr ≠ 0#64 then hs.set_read_buf_len (hs.read_buf_len + dataLen)
-            else hs
-          clear hm1
-          sym => ro_nogrp; ftactic =>
+          let rbBs0 := if dataLen ≠ 0#64 ∧ dataPtr ≠ 0#64 then
+            rbBs.take hs.read_buf_len.toNat ++ dataBs ++
+              rbBs.drop (hs.read_buf_len.toNat + dataLen.toNat) else rbBs
+          let hs0 := if dataLen ≠ 0#64 ∧ dataPtr ≠ 0#64 then
+            hs.set_read_buf_len (hs.read_buf_len + dataLen) else hs
+          clear hm1; sym => ro_nogrp; ftactic =>
           refine wpRoInd_join (ts := [])
             (fun () mA => (Eq (hs0.At hsPtr) ⋆ Eq (rbBs0.At hs.read_buf) ⋆
               cell64 outLenPtr 0#64 ⋆ R) mA)

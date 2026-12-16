@@ -94,18 +94,20 @@ private theorem memcpy_loop_core {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv}
       have hEx' := hExStep m' (dst + i) (srcBs[i.toNat]'(by omega)).toBitVec hEx hst
       have hcmp : BitVec.ult i n = true := by
         simp only [BitVec.ult, decide_eq_true_eq]; exact hiLt
-      simp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-        liftCmp, CmpOp.evalBits, i8, i32, i64]
-      refine ⟨fun _ => ⟨_, hld, hst, ?_⟩, fun hf => by rw [hcmp] at hf; cases hf⟩
+      dsimp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, i8, i32, i64]
+      refine ⟨fun _ => ⟨_, hld, hst, ?_⟩,
+        fun hf => by simp only [liftCmp, CmpOp.evalBits, Arg.val, hcmp] at hf; cases hf⟩
+      dsimp only [wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2]
       rw [show (1 : BitVec 32) = 1#32 from rfl, bv64_signExtend_one]
       refine ih (i + 1#64, ()) _ hdec ⟨hi1Le, hEx', ?_⟩
       rwa [hi1Eq]
     · have hiEq := bv_eq_of_le_not_lt hile hlt
       have hcmp : BitVec.ult i n = false := by
         simp only [BitVec.ult, decide_eq_false_iff_not]; omega
-      simp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-        liftCmp, CmpOp.evalBits, i8, i32, i64]
-      refine ⟨fun ht => (by rw [hcmp] at ht; cases ht), fun _ => ?_⟩
+      dsimp only [Blocks.get, wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, i8, i32, i64]
+      refine ⟨fun ht => (by simp only [liftCmp, CmpOp.evalBits, Arg.val, hcmp] at ht; cases ht),
+        fun _ => ?_⟩
+      dsimp only [wpRoInd, Op.wp, OpCode.wp, vals, Arg.val, lift2]
       rw [List.drop_eq_nil_of_le (by omega), List.take_of_length_le (by omega),
         List.append_nil] at hm'
       exact hQ m' hm'

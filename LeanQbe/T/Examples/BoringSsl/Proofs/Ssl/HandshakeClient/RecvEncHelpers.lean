@@ -327,15 +327,13 @@ public theorem recv_record_enc_err_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEn
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_cw_read_u16_rec3 hRead16 hRecRd1 (by rw [hRecL]; omega)
     (by rw [hRecL]; exact recLen.isLt) (by simp [Arg.val]) fun vBody hBodyNat => ?_
-  have hBodyEqV : vBody.toNat = recBody := by rw [hBodyNat]; rfl
-  have hBodyLt : vBody.toNat < 65536 := vBody.isLt
+  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt : vBody.toNat < 65536 := vBody.isLt
   have h5Body : 5#64 + vBody.setWidth 64 = recLen := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, bv_zext_toNat (by decide : 16 ≤ 64),
       Nat.mod_eq_of_lt (by decide : 5 < 2 ^ 64), Nat.mod_eq_of_lt (by omega), hBodyEqV]
     exact hBodyEq)
   have hLd0 := bytesReadable_load_byte0 ro m1 recPtr recBs (by simp [recBs])
-    (by rw [hRecL]; exact recLen.isLt) hRecRd1
-  dsimp only [recBs, List.getElem_cons_zero] at hLd0
+    (by rw [hRecL]; exact recLen.isLt) hRecRd1; dsimp only [recBs, List.getElem_cons_zero] at hLd0
   have hb0Ne20' : BitVec.setWidth 32 b0.toBitVec ≠ 20#32 := uint8_ne_zext32 hb0Ne20 (by decide)
   obtain ⟨mRest1, hRest1, hm1Pin⟩ : ∃ mRest1 : Mem 64,
       (cell64 outLenPtr 0#64 ⋆ R0) mRest1 ∧ (Eq (hs.At hsPtr) ⋆ Eq mRest1) m1 := by
@@ -628,19 +626,15 @@ public theorem recv_record_enc_ctrl_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecE
       (hsPtr, recPtr, recLen, outPtr, outLenPtr, ()) m Q X := by
   have hNotLt5 : ¬ (recLen < 5#64) := by rw [BitVec.lt_def, BitVec.toNat_ofNat]; omega
   unfold Func.wpRoInd bssl_tls13_client_recv_record_body; sym => ro_nogrp; ftactic =>
-  rename_i m1 hm1
-  have hm1' : (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m1 := by framecalc
-  clear hm1
-  refine wpRoInd_join (ts := []) (fun () _ => False) ?_ (fun _ _ h => False.elim h)
+  rename_i m1 hm1; have hm1' : (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m1 := by framecalc
+  clear hm1; refine wpRoInd_join (ts := []) (fun () _ => False) ?_ (fun _ _ h => False.elim h)
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_join (ts := [i32]) (fun (vAp, ()) m_ => vAp = 0#32 ∧ m1 = m_)
     (fun _ _ => by
       simp only [not_or] at hNotAllow; rcases hNotAllow with ⟨h0, h2⟩
       sym => fsteps; tactic => exact ⟨rfl, rfl⟩) ?_
-  rintro ⟨_, ⟨⟩⟩ _ ⟨rfl, rfl⟩
-  rcases hSpec m1 hm1' with ⟨hRecRdDisj, hAfterEns⟩
-  let recBs := b0 :: b1 :: b2 :: b3 :: b4 :: rest
-  let recBody := b3.toNat * 256 + b4.toNat
+  rintro ⟨_, ⟨⟩⟩ _ ⟨rfl, rfl⟩; rcases hSpec m1 hm1' with ⟨hRecRdDisj, hAfterEns⟩
+  let recBs := b0 :: b1 :: b2 :: b3 :: b4 :: rest; let recBody := b3.toNat * 256 + b4.toNat
   have hRecRd1 : BytesReadable ro m1 recPtr recBs :=
     bytesReadableDisj_to_bytesReadable ro (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64) R0 m1
       recPtr recBs (by fperm hm1') hRecRdDisj
@@ -649,15 +643,13 @@ public theorem recv_record_enc_ctrl_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecE
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_cw_read_u16_rec3 hRead16 hRecRd1 (by rw [hRecL]; omega)
     (by rw [hRecL]; exact recLen.isLt) (by simp [Arg.val]) fun vBody hBodyNat => ?_
-  have hBodyEqV : vBody.toNat = recBody := by rw [hBodyNat]; rfl
-  have hBodyLt : vBody.toNat < 65536 := vBody.isLt
+  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt : vBody.toNat < 65536 := vBody.isLt
   have h5Body : 5#64 + vBody.setWidth 64 = recLen := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, bv_zext_toNat (by decide : 16 ≤ 64),
       Nat.mod_eq_of_lt (by decide : 5 < 2 ^ 64), Nat.mod_eq_of_lt (by omega), hBodyEqV]
     exact hBodyEq)
   have hLd0 := bytesReadable_load_byte0 ro m1 recPtr recBs (by simp [recBs])
-    (by rw [hRecL]; exact recLen.isLt) hRecRd1
-  dsimp only [recBs, List.getElem_cons_zero] at hLd0
+    (by rw [hRecL]; exact recLen.isLt) hRecRd1; dsimp only [recBs, List.getElem_cons_zero] at hLd0
   have hb0Ne20' : BitVec.setWidth 32 b0.toBitVec ≠ 20#32 := uint8_ne_zext32 hb0Ne20 (by decide)
   obtain ⟨mRest1, hRest1, hm1Pin⟩ : ∃ mRest1 : Mem 64,
       (cell64 outLenPtr 0#64 ⋆ R0) mRest1 ∧ (Eq (hs.At hsPtr) ⋆ Eq mRest1) m1 := by
@@ -686,8 +678,7 @@ public theorem recv_record_enc_ctrl_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecE
   rcases hAfterEns with ⟨hPtNN, hCapGe, hRd296NN, hAeadNN, hSeqOk, hAfterEns⟩
   refine wpRoInd_cw_ensure_hs_buf_call hEnsure hEnsEq rfl rfl rfl
     (by fperm [cell64, cell, bytes] hmC0) fun mE hmE => ?_
-  clear hmC hmC0
-  obtain ⟨m2, mF, hu2, hd2, hm2Pin, hF⟩ := sep_iff.mp (by fperm hmE :
+  clear hmC hmC0; obtain ⟨m2, mF, hu2, hd2, hm2Pin, hF⟩ := sep_iff.mp (by fperm hmE :
     ((Eq (hs1.At hsPtr) ⋆ Eq mRest1) ⋆ (cell64 pBuf ptBuf ⋆ cell64 pCap ptCap)) mE)
   have hm2 : (Eq (hs1.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m2 := by
     obtain ⟨mH, _, huH, hdH, hH, rfl⟩ := sep_iff.mp hm2Pin
@@ -963,19 +954,15 @@ public theorem recv_record_enc_hs_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv
       (hsPtr, recPtr, recLen, outPtr, outLenPtr, ()) m Q X := by
   have hNotLt5 : ¬ (recLen < 5#64) := by rw [BitVec.lt_def, BitVec.toNat_ofNat]; omega
   unfold Func.wpRoInd bssl_tls13_client_recv_record_body; sym => ro_nogrp; ftactic =>
-  rename_i m1 hm1
-  have hm1' : (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m1 := by framecalc
-  clear hm1
-  refine wpRoInd_join (ts := []) (fun () _ => False) ?_ (fun _ _ h => False.elim h)
+  rename_i m1 hm1; have hm1' : (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m1 := by framecalc
+  clear hm1; refine wpRoInd_join (ts := []) (fun () _ => False) ?_ (fun _ _ h => False.elim h)
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_join (ts := [i32]) (fun (vAp, ()) m_ => vAp = 0#32 ∧ m1 = m_)
     (fun _ _ => by
       simp only [not_or] at hNotAllow; rcases hNotAllow with ⟨h0, h2⟩
       sym => fsteps; tactic => exact ⟨rfl, rfl⟩) ?_
-  rintro ⟨_, ⟨⟩⟩ _ ⟨rfl, rfl⟩
-  rcases hSpec m1 hm1' with ⟨hRecRdDisj, hAfterEns⟩
-  let recBs := b0 :: b1 :: b2 :: b3 :: b4 :: rest
-  let recBody := b3.toNat * 256 + b4.toNat
+  rintro ⟨_, ⟨⟩⟩ _ ⟨rfl, rfl⟩; rcases hSpec m1 hm1' with ⟨hRecRdDisj, hAfterEns⟩
+  let recBs := b0 :: b1 :: b2 :: b3 :: b4 :: rest; let recBody := b3.toNat * 256 + b4.toNat
   have hRecRd1 : BytesReadable ro m1 recPtr recBs :=
     bytesReadableDisj_to_bytesReadable ro (Eq (hs.At hsPtr) ⋆ cell64 outLenPtr 0#64) R0 m1
       recPtr recBs (by fperm hm1') hRecRdDisj
@@ -984,15 +971,13 @@ public theorem recv_record_enc_hs_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_cw_read_u16_rec3 hRead16 hRecRd1 (by rw [hRecL]; omega)
     (by rw [hRecL]; exact recLen.isLt) (by simp [Arg.val]) fun vBody hBodyNat => ?_
-  have hBodyEqV : vBody.toNat = recBody := by rw [hBodyNat]; rfl
-  have hBodyLt : vBody.toNat < 65536 := vBody.isLt
+  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt : vBody.toNat < 65536 := vBody.isLt
   have h5Body : 5#64 + vBody.setWidth 64 = recLen := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, bv_zext_toNat (by decide : 16 ≤ 64),
       Nat.mod_eq_of_lt (by decide : 5 < 2 ^ 64), Nat.mod_eq_of_lt (by omega), hBodyEqV]
     exact hBodyEq)
   have hLd0 := bytesReadable_load_byte0 ro m1 recPtr recBs (by simp [recBs])
-    (by rw [hRecL]; exact recLen.isLt) hRecRd1
-  dsimp only [recBs, List.getElem_cons_zero] at hLd0
+    (by rw [hRecL]; exact recLen.isLt) hRecRd1; dsimp only [recBs, List.getElem_cons_zero] at hLd0
   have hb0Ne20' : BitVec.setWidth 32 b0.toBitVec ≠ 20#32 := uint8_ne_zext32 hb0Ne20 (by decide)
   obtain ⟨mRest1, hRest1, hm1Pin⟩ : ∃ mRest1 : Mem 64,
       (cell64 outLenPtr 0#64 ⋆ R0) mRest1 ∧ (Eq (hs.At hsPtr) ⋆ Eq mRest1) m1 := by
@@ -1021,8 +1006,7 @@ public theorem recv_record_enc_hs_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv
   rcases hAfterEns with ⟨hPtNN, hCapGe, hRd296NN, hAeadNN, hSeqOk, hAfterEns⟩
   refine wpRoInd_cw_ensure_hs_buf_call hEnsure hEnsEq rfl rfl rfl
     (by fperm [cell64, cell, bytes] hmC0) fun mE hmE => ?_
-  clear hmC hmC0
-  obtain ⟨m2, mF, hu2, hd2, hm2Pin, hF⟩ := sep_iff.mp (by fperm hmE :
+  clear hmC hmC0; obtain ⟨m2, mF, hu2, hd2, hm2Pin, hF⟩ := sep_iff.mp (by fperm hmE :
     ((Eq (hs1.At hsPtr) ⋆ Eq mRest1) ⋆ (cell64 pBuf ptBuf ⋆ cell64 pCap ptCap)) mE)
   have hm2 : (Eq (hs1.At hsPtr) ⋆ cell64 outLenPtr 0#64 ⋆ R0) m2 := by
     obtain ⟨mH, _, huH, hdH, hH, rfl⟩ := sep_iff.mp hm2Pin
