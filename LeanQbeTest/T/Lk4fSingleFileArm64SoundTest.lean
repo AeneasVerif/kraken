@@ -25,7 +25,7 @@ Strictly Arm64-isolated (`checkEnvNoX64`), `<= std3`, `#assert_std3` + `checkAll
 1. Discharges `Sf5StageCanonDeps` (for SWAR `lkSfRtLiveSwarMod` via `foldFnEnv_rtLive_le_swar`!)
    and `SfL2BudgetApi` for the REAL 5-stage compiled AArch64 SingleFile kernel
    (`lkSfRtLiveSwarMod` + `lkSfAccHookMod` + `lkSfTcArm64SccCert` (`136` fns incl. 56-fn cyclic
-   SCC) + `lkSfIndLayerMod` + `lkSfAdLayerMod`, `862` functions total).
+   SCC) + `lkSfIndLayerMod` + `lkSfAdLayerMod`, `900` functions total).
 2. Plugs directly into `lkSfArm64_spec_of_entries_plain` AND `lkSfArm64_spec_of_entries_modeV` on
    the **EXACT SAME** compiled AArch64 `RoCodeImage` (`lkSfArm64Built img ablob`) under REAL
    `Arm64.Native.byteSemRoRel` + REAL `JitWpA64.jitWpA64Backend`:
@@ -250,7 +250,7 @@ private theorem lkSfArm64_returns_defP0_rc0_aux {img : RoCodeImage}
 /-- **Headline Unconditional AArch64 Plain SingleFile Soundness Theorem (`<= std3`, `0` WP hyps,
 `0` `CodeSpecOk` hyps, `0` mock `NativeSem`, `0` `UpstreamEnv`):**
 proves end-to-end bounded (`Sort 0..8`) & unbounded (`WFStd3StdHooks`) soundness on the REAL
-compiled 862-function SWAR AArch64 `RoCodeImage` under REAL `Arm64.Native.byteSemRoRel`, TOGETHER
+compiled 900-function SWAR AArch64 `RoCodeImage` under REAL `Arm64.Native.byteSemRoRel`, TOGETHER
 WITH:
 - non-vacuity (`¬ img.Spec ... False`),
 - **exact positive acceptance (`obs.rc = 0#64`)** on `#[sfStreamDefP0]` (`def P0 : Sort 1 := Sort

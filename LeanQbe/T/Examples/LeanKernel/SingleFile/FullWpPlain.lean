@@ -31,10 +31,10 @@ Architecture-free (`0` ISA imports, `0` `Core.Cert` imports, `XPost := False`,
 
 1. **Concrete Pure-CIC SingleFile Streams & Declarative Soundness:**
    - `sfSlabLen := 262144` (256 KiB scratch slab -> `calcNumPages ≥ 62` live buddy pages!).
-   - `sfStreamDefP0`: valid 69-byte `LKSF` stream encoding `def P0 : Sort 1 := Sort 0` (`safety =
+   - `sfStreamDefP0`: valid 71-byte `LKSF` stream encoding `def P0 : Sort 1 := Sort 0` (`safety =
    safe`,
      `hints = opaque`, `0` axioms, `0` inductives).
-   - `sfStreamBadSort`: ill-typed 75-byte `LKSF` stream encoding `def bad_sort : Sort 0 := Sort 0`
+   - `sfStreamBadSort`: ill-typed 77-byte `LKSF` stream encoding `def bad_sort : Sort 0 := Sort 0`
      (unsound `Type : Type` rejected by Layer 2 `lk_tc_is_def_eq` with `rc = 10#64`!).
    - `sfIsBadLksfHeader`: infinite family of malformed / truncated / bad-magic / oversized-count
      streams rejected with `rc = 13#64`.
@@ -120,12 +120,12 @@ with `n_names = 2` (`[.anon, .str .anon name]`), `n_levels = 2` (`[.zero, .succ 
   -- Decl[0]: LK_DECL_DEFN (tag 1), cval(ni=1, lparams=0, ti=tyIdx), vi=0, hints(opaque=0,0), safe=1
   ([1] ++ sfU32LE 1 ++ sfU32LE 0 ++ sfU32LE tyIdx ++ sfU32LE 0 ++ [0] ++ sfU32LE 0 ++ [1])
 
-/-- **Plain Witness #1 (`sfStreamDefP0`)**: valid pure-CIC `def P0 : Sort 1 := Sort 0` (`69` B). -/
+/-- **Plain Witness #1 (`sfStreamDefP0`)**: valid pure-CIC `def P0 : Sort 1 := Sort 0` (`71` B). -/
 @[expose] def sfStreamDefP0 : List UInt8 :=
   sfEncodeOneSortDefStream [0x50, 0x30] 1
 
 /-- **Plain Negative Type-Error Witness (`sfStreamBadSort`)**: unsound `def bad_sort : Sort 0 :=
-Sort 0` (`75` B, rejected by Layer 2 `lk_tc_is_def_eq` with `rc = 10#64`!). -/
+Sort 0` (`77` B, rejected by Layer 2 `lk_tc_is_def_eq` with `rc = 10#64`!). -/
 @[expose] def sfStreamBadSort : List UInt8 :=
   sfEncodeOneSortDefStream [0x62, 0x61, 0x64, 0x5F, 0x73, 0x6F, 0x72, 0x74] 0
 

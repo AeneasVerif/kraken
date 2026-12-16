@@ -849,8 +849,6 @@ expected<u32, KernelErr> tc_try_string_lit_expansion_core(
 /* Upstream: src/kernel/type_checker.cpp:1167-1205 @ 6cb9bf8b09
    (type_checker::is_unit_like) [DIV-EXN] [DIV-FUEL] [DIV-ALLOC] */
 expected<bool, KernelErr> tc_is_unit_like(LkTypeChecker *tc, bexpr t) {
-  ScopedRecDepth guard(tc);
-  TRY_VOID(tc_expect_guard(tc, guard.ok()));
   LkTcState *st = tc->st;
   BiPool *pool = st->pool;
   ScopedLctxCtx save_lctx(&tc->lctx);

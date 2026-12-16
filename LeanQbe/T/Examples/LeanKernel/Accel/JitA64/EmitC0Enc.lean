@@ -82,7 +82,8 @@ private theorem xRegCode_X22 : xRegCode .X22 = 22 := rfl
 /-- Finish `Except.ok (packWord row env) = Except.ok (BitVec.ofNat 32 n)`. -/
 macro "enc_fin" : tactic => `(tactic| (
   simp [packWord, packFields, FieldEnv.fget, bcat, regSpCode, regZrCode, xRegOrSpCode,
-    xRegOrZrCode, mkLdStPos, mkMovWide64, mkAddSubImm, xRegCode_X22, immShiftCode]
+    xRegOrZrCode, mkLdStPos, mkMovWide64, mkAddSubImm, xRegCode_X22, immShiftCode,
+    ImmShift.ctorIdx]
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   try simp (disch := omega) only [Nat.mod_eq_of_lt]
@@ -267,13 +268,13 @@ private theorem encWords_stub (M : FlatMod0) :
     encWords (lowerEntryStub M) = refStubWords M.outLen M.maxDepth := by
   simp (disch := omega) only [encWords, lowerEntryStub, refStubWords, List.map_cons,
     List.map_nil, ew_movz, ew_movk, List.cons.injEq]
-  and_intros <;> first | rfl | decide | (simp only [xRegCode, movShiftCode]; omega)
+  and_intros <;> first | rfl | decide | (simp only [xRegCode, movShiftCode, XReg.ctorIdx]; omega)
 
 private theorem encWords_prologue (fn : FlatFn0) (ha : fn.numArgs < 256) :
     encWords (lowerFnPrologue fn) = refPrologueWords fn.numArgs fn.numRegs := by
   simp (disch := omega) only [encWords, lowerFnPrologue, refPrologueWords, List.map_cons,
     List.map_nil, ew_movz, ew_addImm, List.cons.injEq]
-  and_intros <;> first | rfl | decide | (simp only [xRegCode]; omega)
+  and_intros <;> first | rfl | decide | (simp only [xRegCode, XReg.ctorIdx]; omega)
 
 
 private theorem opKind_ge30 {op : Nat} (h : 30 ≤ op) : opKind op = .bad := by
@@ -300,12 +301,14 @@ private theorem encWords_instr (M : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
       refInstrWords, refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
       jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
       lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
-      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx] at hcur htgt
+      ew_addImm, ew_b, ew_bl, xRegCode, XReg.ctorIdx, movShiftCode, jitTrapIdx,
+      jitOofIdx] at hcur htgt
     simp (disch := omega) [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, opKind,
       refInstrWords, refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
       jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
       lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
-      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx, u32Mod, himm]
+      ew_addImm, ew_b, ew_bl, xRegCode, XReg.ctorIdx, movShiftCode, jitTrapIdx, jitOofIdx,
+      u32Mod, himm]
     all_goals (try and_intros) <;> first | rfl | decide | omega
   | n + 30 =>
     simp only [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, instrArmLen, instrBodyArmLen,
@@ -314,12 +317,14 @@ private theorem encWords_instr (M : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
       refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
       jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
       lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
-      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx] at hcur htgt
+      ew_addImm, ew_b, ew_bl, xRegCode, XReg.ctorIdx, movShiftCode, jitTrapIdx,
+      jitOofIdx] at hcur htgt
     simp (disch := omega) [lowerInstrAt, lowerFuelPrefix, lowerInstrBodyAt, opKind,
       refInstrWords, refFuelPrefixWords, refInstrBodyWords, refTgt, instrArmLen, instrBodyArmLen,
       jitFuelPrefixLen, encWords, refBinopWords, refMemWords, refCallWords, refCheckWords,
       lowerBinOp, aluWord, csetWord, wLdrX9, wLdrX10, wStrX9, ew_ldr, ew_str, ew_movz, ew_movk,
-      ew_addImm, ew_b, ew_bl, xRegCode, movShiftCode, jitTrapIdx, jitOofIdx, u32Mod, himm]
+      ew_addImm, ew_b, ew_bl, xRegCode, XReg.ctorIdx, movShiftCode, jitTrapIdx, jitOofIdx,
+      u32Mod, himm]
     all_goals (try and_intros) <;> first | rfl | decide | omega
 
 
