@@ -36,7 +36,7 @@ def constRaw : ConstExpr → String
   | .int64 i => toString i
   | .pg_hi21 e => s!":pg_hi21:{constRaw e}"
   | .lo12 e => s!":lo12:{constRaw e}"
-  | .before_current_instruction | .after_current_instruction => "."
+  | .after_current_instruction => "."
   | .add a b => s!"({constRaw a} + {constRaw b})"
   | .sub a b => s!"({constRaw a} - {constRaw b})"
 

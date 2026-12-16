@@ -88,7 +88,7 @@ abbrev Label := String
 inductive ConstExpr
   | label (_ : Label)
   | int64 (_ : Int64)
-  | before_current_instruction | after_current_instruction
+  | after_current_instruction
   | add (_ _ : ConstExpr) | sub (_ _ : ConstExpr)
   -- Careful adding operations here! Need to match overflow behavior of all
   -- assemblers we want compatibility with. We assume oversized literals error;

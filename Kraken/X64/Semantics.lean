@@ -302,7 +302,6 @@ open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
-  | .before_current_instruction, r => r.lower
   | .after_current_instruction, r => r.upper
   | .add e1 e2, p => e1.interp! p + e2.interp! p
   | .sub e1 e2, p => e1.interp! p - e2.interp! p

@@ -105,7 +105,7 @@ instance : Gen AddrIndex := ⟨gen_ctors% AddrIndex⟩
 instance : Gen Bool := ⟨pick #[true, false]⟩
 instance : Gen Int64 := ⟨genInt64 #[3, 8, 16, 32, 64]⟩
 -- Code addresses differ between Kraken's layout and the hardware binary, so no labels, nor
--- `before/after_current_instruction`, nor rip-relative addressing.
+-- `after_current_instruction`, nor rip-relative addressing.
 instance : Gen ConstExpr := ⟨.int64 <$> gen⟩
 instance : Gen RegOrRip := ⟨.reg <$> gen⟩
 -- Indexed families, which `gen_ctors%` can't handle.
