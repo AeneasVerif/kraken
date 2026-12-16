@@ -1565,6 +1565,9 @@ bool CagExportToSShell(const BrepShell *sh, SShell *out, int *n_closed_loops_spl
 }
 
 bool CagExportToStep(const BrepShell *sh, const char *path) {
+    if (!sh || !path) return false;
+    u64 rc = brep_export_step_ap214(sh, path, "SolveSpace_VerifiedBRep");
+    if (rc == BREP_OK) return true;
     return brep_export_step(sh, path) == BREP_OK;
 }
 

@@ -83,9 +83,9 @@ LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bv
 LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.bvh_enclosure_discharges_hBvhModels_bezier
 LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_hBvhModels_discharge_of_face_boxes
 LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge LeanQbe.T.Examples.BRep.Proofs.live_uv_bvh_discharge_bundle
-# Phase 5a Verified Total 3D Polyhedral BSP/Nef Boolean Producer Core (11 pure-GPR fns, <= std3)
-# (all Set3 Regularize homomorphisms & dual-arch NativeBRepBsp3D.brepBsp3DReal carry in-file #assert_std3;
-#  all 19 headlines below are verified audit_axioms --strict-std3 bad=0 in ~11.6s)
+# Phase 5a Verified Total 3D Polyhedral BSP/Nef Boolean Producer Core (12 pure-GPR fns, <= std3)
+# (dual-arch NativeBRepBsp3D.brepBsp3DReal stays in-file #assert_std3;
+#  all 21 headlines below, incl. full-R^3 Set3 Regularize homomorphisms, are verified audit_axioms --strict-std3 bad=0)
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.evalPlaneInt_in_i64
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.planeNormalDot_in_i64
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspComplement_eval
@@ -93,12 +93,14 @@ LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspUnion
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspInter_eval
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspDiff_eval
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspApplyOp_eval
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspApplyOp_toSet3
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bspPrune_eval
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.flatToBspTree_comp
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.flatToBspTree_graft_exact
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dPruneNodes_wf
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dMergeNodes_wf
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dMerge_eval_exact
+LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3dMerge_toSet3_exact
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3d_boundary_flux_exact
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3d_coplanar_tiebreak_unique
 LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath LeanQbe.T.Examples.BRep.Proofs.bsp3d_internal_wall_flux_cancel
@@ -275,3 +277,22 @@ LeanQbe.T.Examples.BRep.Proofs.QuadricSsiWp LeanQbe.T.Examples.BRep.Proofs.brepQ
 LeanQbe.T.Examples.BRep.Proofs.QuadricSsiWp LeanQbe.T.Examples.BRep.Proofs.brepQuadricSsiUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricSsi LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricSsi.brepQuadricSsiImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricSsi LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricSsi.brepQuadricSsiImg_ok
+# Track G6a Face-Side +-eps*n Witness Checks & Mechanical RaySamplesCoverSolids Discharge
+# (all 42 public declarations in Proofs/RaySamplesBridge.lean carry in-file #assert_std3;
+#  16 flagship headlines below verified audit_axioms --strict-std3 bad=0)
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.continuousPath3_lerp
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.continuousPath3_avoids_boundary_invariant
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.plPath3_avoids_boundary_invariant
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.pathConnectedIn3_trans
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.pathConnectedIn3_avoids_union_invariant
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.faceSideStrictTransition_crosses_boundary
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.face_side_witnesses_discharge_raySamplesCoverSolids_union
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.face_side_witnesses_discharge_raySamplesCoverSolids
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.setEq3_regOp_of_face_side_witnesses
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.planar_face_side_evalPlane_signs
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.planar_pointInFace_interior_witness_sides
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.bsp3d_same_cell_segment_avoids_planes
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.bsp3d_same_cell_toSet3_iff
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.bsp3d_face_side_witnesses_discharge_setEq3
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.dual_partition_setEq3_of_face_side_witnesses
+LeanQbe.T.Examples.BRep.Proofs.RaySamplesBridge LeanQbe.T.Examples.BRep.Proofs.disjoint_boolean_setEq3_of_face_side_witnesses
