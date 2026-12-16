@@ -47,13 +47,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "YWWWWWWWWW00XXWWWWWeWW0000Zzj/////l//T000050236700"]
 @[expose] def ext_bv_eval_miter_with_retry : List (SigEntry × Nat) :=
   [(("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
-   (("bv_eval_program", [i64], [.bool]), 576)]
+   (("bv_eval_program", [i64], [.bool]), 560)]
 
 @[expose] def hint_bv_fill_miter_olit : armIsa.Hints := _decH #[
   "X9533C6C050C050D034E3E0E3F3F0E3F3F0F3E3E0E3F3F0F3E3E0E3F3F0F3E3E0C05094E3E0E3F3F0C0940",
   "0000001000000058G42587H6I1C5P11268G42587H6IOD1C6XP110MJ6367656365636563656365636563656",
   "3656A6563656ZtZtWWzuzuzuzuzuzuzuzuWWlvO0YWWWWYmWWWWWWWWWWWWWWWWYaWW20XWWWWXeWWWWWWWWWW",
-  "WWWWWWnYWW10XxnxWWkykukykukykukykuWmcuO0Xy////yd///////////////+yx//T0000000"]
+  "WWWWWWnYWW10XpXpWWiuiuiuiuiuiuiuiuWmcuO0Xy////yd///////////////+yx//T0000000"]
 @[expose] def ext_bv_fill_miter_olit : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_solve_bytes_arisca : armIsa.Hints := _decH #[
@@ -66,7 +66,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_bv_solve_bytes_arisca : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_check_miter_root", [i64], [.bool]), 32),
-   (("bv_eval_miter_with_retry", [i64, i64, i64], [i64]), 624),
+   (("bv_eval_miter_with_retry", [i64, i64, i64], [i64]), 608),
    (("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_fill_miter_olit", [i64, i64, i32, i32, i32], []), 0),
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880)]
@@ -77,7 +77,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
-   (("bv_eval_program", [i64], [.bool]), 576),
+   (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_validate", [i64, i64], [.bool]), 160),
    (("arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64]), 30880)]
 
