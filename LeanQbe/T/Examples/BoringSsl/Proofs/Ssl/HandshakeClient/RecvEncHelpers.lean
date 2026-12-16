@@ -327,7 +327,7 @@ public theorem recv_record_enc_err_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEn
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_cw_read_u16_rec3 hRead16 hRecRd1 (by rw [hRecL]; omega)
     (by rw [hRecL]; exact recLen.isLt) (by simp [Arg.val]) fun vBody hBodyNat => ?_
-  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt : vBody.toNat < 65536 := vBody.isLt
+  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt := vBody.isLt
   have h5Body : 5#64 + vBody.setWidth 64 = recLen := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, bv_zext_toNat (by decide : 16 ≤ 64),
       Nat.mod_eq_of_lt (by decide : 5 < 2 ^ 64), Nat.mod_eq_of_lt (by omega), hBodyEqV]
@@ -643,7 +643,7 @@ public theorem recv_record_enc_ctrl_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecE
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_cw_read_u16_rec3 hRead16 hRecRd1 (by rw [hRecL]; omega)
     (by rw [hRecL]; exact recLen.isLt) (by simp [Arg.val]) fun vBody hBodyNat => ?_
-  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt : vBody.toNat < 65536 := vBody.isLt
+  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt := vBody.isLt
   have h5Body : 5#64 + vBody.setWidth 64 = recLen := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, bv_zext_toNat (by decide : 16 ≤ 64),
       Nat.mod_eq_of_lt (by decide : 5 < 2 ^ 64), Nat.mod_eq_of_lt (by omega), hBodyEqV]
@@ -971,7 +971,7 @@ public theorem recv_record_enc_hs_wp {ro : RoState} {Γ : Env} {Ψ : CodeSpecEnv
   intro _ _; sym => ro_nogrp; ftactic =>
   refine wpRoInd_cw_read_u16_rec3 hRead16 hRecRd1 (by rw [hRecL]; omega)
     (by rw [hRecL]; exact recLen.isLt) (by simp [Arg.val]) fun vBody hBodyNat => ?_
-  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt : vBody.toNat < 65536 := vBody.isLt
+  have hBodyEqV : vBody.toNat = recBody := hBodyNat; have hBodyLt := vBody.isLt
   have h5Body : 5#64 + vBody.setWidth 64 = recLen := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, bv_zext_toNat (by decide : 16 ≤ 64),
       Nat.mod_eq_of_lt (by decide : 5 < 2 ^ 64), Nat.mod_eq_of_lt (by omega), hBodyEqV]
