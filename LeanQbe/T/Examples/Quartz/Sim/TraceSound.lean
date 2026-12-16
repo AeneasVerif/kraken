@@ -15,8 +15,10 @@ public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.FrameCalc
-meta import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
+meta import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 
@@ -55,13 +57,12 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Quartz.Sim
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open LeanQbe.T
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
-open scoped LeanQbe.T.FC
 
 /-! ## 1. Contiguous Multi-Cycle Input / Output Limb Buffers & `simRunTraceSpec` -/
 
@@ -152,8 +153,9 @@ theorem encodeTraceInputsFrom64_add {In : List Nat} (tr : Nat → BitVecs In) :
         encodeTraceInputsFrom64 tr t0 a ++ encodeTraceInputsFrom64 tr (t0 + a) b
   | _, 0, _ => by simp [encodeTraceInputsFrom64]
   | t0, a + 1, b => by
-    have hadd : (a + 1) + b = (a + b) + 1 := by omega
-    have ht : t0 + (a + 1) = (t0 + 1) + a := by omega
+    have hadd : (a + 1) + b = (a + b) + 1 := Nat.succ_add a b
+    have ht : t0 + (a + 1) = (t0 + 1) + a := by
+      rw [Nat.add_assoc, Nat.add_comm a 1, ← Nat.add_assoc]
     rw [hadd, encodeTraceInputsFrom64, encodeTraceInputsFrom64,
       encodeTraceInputsFrom64_add tr (t0 + 1) a b, ht, List.append_assoc]
 
@@ -182,8 +184,9 @@ theorem encodeTraceOutputsFrom64_add {In Reg Out : List Nat}
           encodeTraceOutputsFrom64 sm s0 domMask tr (t0 + a) b
   | _, 0, _ => by simp [encodeTraceOutputsFrom64]
   | t0, a + 1, b => by
-    have hadd : (a + 1) + b = (a + b) + 1 := by omega
-    have ht : t0 + (a + 1) = (t0 + 1) + a := by omega
+    have hadd : (a + 1) + b = (a + b) + 1 := Nat.succ_add a b
+    have ht : t0 + (a + 1) = (t0 + 1) + a := by
+      rw [Nat.add_assoc, Nat.add_comm a 1, ← Nat.add_assoc]
     rw [hadd, encodeTraceOutputsFrom64, encodeTraceOutputsFrom64,
       encodeTraceOutputsFrom64_add sm s0 domMask tr (t0 + 1) a b, ht,
       List.append_assoc]
@@ -194,14 +197,14 @@ theorem encodeTraceOutputs64_frame {In Reg Out : List Nat}
     (tr : Nat → BitVecs In) {t n : Nat} (ht : t < n) :
     ((encodeTraceOutputs64 sm s0 domMask tr n).drop (t * Out.length)).take Out.length =
       encodeHVec64 (sm.runTrace s0 (fun _ => domMask) tr t).2 := by
-  have hsplit : n = t + (1 + (n - t - 1)) := by omega
+  have hsplit : n = t + (1 + (n - t - 1)) := by
+    rw [Nat.sub_sub, ← Nat.add_assoc, Nat.add_sub_cancel' ht]
   unfold encodeTraceOutputs64
   rw [hsplit, encodeTraceOutputsFrom64_add sm s0 domMask tr 0 t (1 + (n - t - 1))]
   have hlen1 : (encodeTraceOutputsFrom64 sm s0 domMask tr 0 t).length = t * Out.length :=
     encodeTraceOutputsFrom64_length sm s0 domMask tr 0 t
   rw [← hlen1, List.drop_left]
-  have h1 : 1 + (n - t - 1) = (n - t - 1) + 1 := by omega
-  rw [Nat.zero_add, h1, encodeTraceOutputsFrom64]
+  rw [Nat.zero_add, Nat.add_comm 1 (n - t - 1), encodeTraceOutputsFrom64]
   have hlen2 :
       (encodeHVec64 (sm.runTrace s0 (fun _ => domMask) tr t).2).length = Out.length :=
     encodeHVec64_length _
@@ -310,7 +313,7 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
     induction rem with
     | zero =>
       intro k hkEq outRem mCur houtRem hmCur
-      have hk : k = nCycles.toNat := by omega
+      have hk : k = nCycles.toNat := Nat.add_zero k ▸ hkEq
       subst hk
       have houtNil : outRem = [] := List.eq_nil_of_length_eq_zero (by simpa using houtRem)
       subst houtNil
@@ -323,10 +326,12 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
       refine hdone () mCur (hQ mCur ?_)
       dsimp only [encodeTraceInputs64, encodeTraceOutputs64, encodeTraceInputsFrom64] at hmCur ⊢
       rw [array64_nil, array64_nil] at hmCur
-      framecalc using hmCur
+      fperm hmCur
     | succ rem ih =>
       intro k hkEq outRem mCur houtRem hmCur
-      have hkLt : k < nCycles.toNat := by omega
+      have hkLt : k < nCycles.toNat :=
+        hkEq ▸ Nat.lt_of_lt_of_le (Nat.lt_succ_self k)
+          (Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le rem)) k)
       refine hlp _ mCur ?_
       dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, liftCmp, CmpOp.evalBits]
       have hyes : BitVec.ult (BitVec.ofNat 64 k) nCycles = true :=
@@ -342,14 +347,14 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
         dsimp only [encodeTraceInputsFrom64]
         rw [array64_append, encodeHVec64_length]
       have houtGe : Out.length ≤ outRem.length := by
-        rw [houtRem, Nat.succ_mul]; omega
+        rw [houtRem, Nat.succ_mul]
+        exact Nat.le_add_left Out.length (rem * Out.length)
       have hOutSplitEq : outRem = outRem.take Out.length ++ outRem.drop Out.length :=
         (List.take_append_drop Out.length outRem).symm
       have hTakeLen : (outRem.take Out.length).length = Out.length :=
         List.length_take_of_le houtGe
       have hDropLen : (outRem.drop Out.length).length = rem * Out.length := by
-        rw [List.length_drop, houtRem, Nat.succ_mul]
-        omega
+        rw [List.length_drop, houtRem, Nat.succ_mul, Nat.add_sub_cancel]
       have hOutCons :
           array64 pOutCur outRem =
             (array64 pOutCur (outRem.take Out.length) ⋆
@@ -375,7 +380,7 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
             array64 pSt (encodeHVec64 (sm.stateAt s0 (fun _ => domMask.toNat) tr k)) ⋆
             array64 pOutCur (outRem.take Out.length) ⋆ Rcall) mCur := by
         dsimp only [Rcall]
-        framecalc using hmCur
+        fperm hmCur
       let Pcall : Post [i64] := fun _ m1 =>
         let stepRes := sm.stepMask domMask.toNat (tr k)
           (sm.stateAt s0 (fun _ => domMask.toNat) tr k)
@@ -397,7 +402,8 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
             pOut0 + BitVec.ofNat 64 (8 * ((k + 1) * Out.length)) :=
         bv64_stride_step pOut0 k Out.length
       rw [bv64_ofNat_succ_eq k, hpInStep, hpOutStep]
-      refine ih (k + 1) (by omega) (outRem.drop Out.length) m1 hDropLen ?_
+      refine ih (k + 1) (by rw [Nat.add_assoc, Nat.add_comm 1 rem, ← Nat.add_assoc]; exact hkEq)
+        (outRem.drop Out.length) m1 hDropLen ?_
       dsimp only [Pcall, Rcall] at hm1
       have hInJoin :
           array64 pIn0 (encodeTraceInputsFrom64 tr 0 (k + 1)) =
@@ -423,7 +429,7 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
             sm.stateAt s0 (fun _ => domMask.toNat) tr (k + 1) := rfl
       rw [hpInStep, hpOutStep, hStNext] at hm1
       rw [hInJoin, hOutJoin]
-      framecalc using hm1
+      fperm hm1
   have hpInInit : pIn0 + BitVec.ofNat 64 (8 * (0 * In.length)) = pIn0 := by simp
   have hpOutInit : pOut0 + BitVec.ofNat 64 (8 * (0 * Out.length)) = pOut0 := by simp
   have hmInit :
@@ -436,7 +442,7 @@ theorem simRunTrace_wp {In Reg Out : List Nat}
     dsimp only [encodeTraceInputsFrom64, encodeTraceOutputsFrom64, SimModule.stateAt]
     dsimp only [encodeTraceInputs64] at hm0
     rw [hpInInit, hpOutInit, array64_nil, array64_nil]
-    framecalc using hm0
+    fperm hm0
   have h0 := hLoop nCycles.toNat 0 (Nat.zero_add _) out0 m houtLen hmInit
   rw [hpInInit, hpOutInit] at h0
   exact h0
@@ -690,7 +696,7 @@ theorem applyAsyncResets_nonzero_head_wp {In : List Nat} {w : Nat} {ws Out : Lis
     simp [hrd, har, hassert]
   rw [happ] at hm'
   dsimp only [encodeHVec64, array64_cons] at hm'
-  framecalc using hm'
+  fperm hm'
 
 /-- **Phase 4 Async-Reset Precedence over Clock & ICG (`qz_tick_domains_mask`, `<= std3`):**
 Composes `tickMask_wp_refines_simModule` with `SimModule.asyncReset_precedence_head`: when `ar`
@@ -734,7 +740,7 @@ theorem tickMask_asyncReset_precedence_wp {In : List Nat} {w : Nat} {ws Out : Li
   dsimp only at hhead
   subst hhead
   dsimp only [encodeHVec64, array64_cons] at hm'
-  framecalc using hm'
+  fperm hm'
 
 /-- **Phase 4 Split-Bank ICG Stutter (`qz_tick_domains_mask`, `<= std3`):**
 Composes `tickMask_wp_refines_simModule` with `SimModule.icg_stutter_head`: when `rd` has no
@@ -779,7 +785,7 @@ theorem tickMask_icg_stutter_wp {In : List Nat} {w : Nat} {ws Out : List Nat}
   dsimp only at hhead
   subst hhead
   dsimp only [encodeHVec64, array64_cons] at hm'
-  framecalc using hm'
+  fperm hm'
 
 #assert_std3 simRunTrace_wp
 #assert_std3 traceSound_simModule
