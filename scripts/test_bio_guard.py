@@ -83,7 +83,7 @@ def _make_anchored_repo(base_dir: Path, name: str = "repo") -> tuple[Path, str, 
 
 
 def _load_cache_json(xdg: Path) -> dict[str, object]:
-    cfile = xdg / "lean-qbe" / "bio_guard_scan_v14.json"
+    cfile = xdg / "lean-qbe" / "bio_guard_scan_v15.json"
     return json.loads(cfile.read_text(encoding="utf-8"))
 
 
@@ -102,7 +102,7 @@ class TestBioGuardMerkleAnchorCache(unittest.TestCase):
             self.assertEqual(r_cold.returncode, 0, r_cold.stdout + r_cold.stderr)
             self.assertNotIn("anchor=", r_cold.stdout)
             cdir = xdg / "lean-qbe"
-            cfile = cdir / "bio_guard_scan_v14.json"
+            cfile = cdir / "bio_guard_scan_v15.json"
             self.assertTrue(cfile.is_file())
             self.assertEqual(os.stat(cdir).st_mode & 0o777, 0o700)
             self.assertEqual(os.stat(cfile).st_mode & 0o777, 0o600)
@@ -422,7 +422,7 @@ class TestBioGuardMerkleAnchorCache(unittest.TestCase):
             _git(repo, "commit", "-q", "-m", "orphan clean")
             orphan_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-            cfile = xdg / "lean-qbe" / "bio_guard_scan_v14.json"
+            cfile = xdg / "lean-qbe" / "bio_guard_scan_v15.json"
             data = json.loads(cfile.read_text(encoding="utf-8"))
             data["clean_anchors"] = {base_sha: [orphan_sha]}
             cfile.write_text(json.dumps(data), encoding="utf-8")
