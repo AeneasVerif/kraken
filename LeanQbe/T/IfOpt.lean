@@ -413,9 +413,9 @@ have `≤ 4` total safe `.let_`s and `≤ 2` nested `.jnz` levels jumping to `(.
     (checkDiamondWith bitsOnly jId jTs (next + bs.length) (k (dummyIVals bs next))).map .call
   | .jnz _ t e' =>
     if isSelectSigWith bitsOnly jTs then
-      let fallback := (checkStoreArms bitsOnly (.loc jId jTs) next t e').map .jnzStore
-      Option.casesOn (checkArm (.loc jId jTs) 2 4 next t) fallback fun rT =>
-        Option.casesOn (checkArm (.loc jId jTs) 2 4 next e') fallback fun rE =>
+      let fallback (_ : Unit) := (checkStoreArms bitsOnly (.loc jId jTs) next t e').map .jnzStore
+      Option.casesOn (checkArm (.loc jId jTs) 2 4 next t) (fallback ()) fun rT =>
+        Option.casesOn (checkArm (.loc jId jTs) 2 4 next e') (fallback ()) fun rE =>
           some (.jnz rT.1 rE.1)
     else none
   | _ => none
@@ -831,9 +831,9 @@ short-circuit guarded diamond. -/
     .callInd (iout fn) (tupIOut args) fun xs =>
       ifOptShort bId b0 fuel (next + bs.length) (k (freshIVals bs xs next))
   | fuel + 1, next, .jnz c t e =>
-    let fallback :=
+    let fallback (_ : Unit) :=
       .jnz (iout c) (ifOptShort bId b0 fuel next t) (ifOptShort bId b0 fuel next e)
-    (tryShortJnz bId b0 next c t e).getD fallback
+    (tryShortJnz bId b0 next c t e).getD (fallback ())
   | _ + 1, _, .jump j args =>
     Option.casesOn (unwrapJLabel j) .hlt fun l => .jump l (tupIOut args)
   | _ + 1, _, .ret vs => .ret (tupIOut vs)
@@ -1137,9 +1137,9 @@ and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are conver
       (fun p d => ifOptWith bitsOnly depth (next + 1) (body (.var p, .var next) (.outer d)))
       (fun xs => ifOptWith bitsOnly depth (next + ts.length) (k (freshIVals ts xs next)))
   | .jnz c t e =>
-    let fallback :=
+    let fallback (_ : Unit) :=
       .jnz (iout c) (ifOptWith bitsOnly depth next t) (ifOptWith bitsOnly depth next e)
-    if bitsOnly then (tryJnzDiamond bitsOnly next c t e).getD fallback else fallback
+    if bitsOnly then (tryJnzDiamond bitsOnly next c t e).getD (fallback ()) else fallback ()
   | .jump j args =>
     Option.casesOn (unwrapJLabel j) .hlt fun l => .jump l (tupIOut args)
   | .ret vs => .ret (tupIOut vs)
