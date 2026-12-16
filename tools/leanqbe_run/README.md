@@ -75,7 +75,7 @@ Supported `<INPUT>` forms:
   with `@label` blocks and `phi` joins), converted by `qbe_frontend.py`, or
   native `tqbe` typed IR.
 - **`.c0` / `.c` files:** Extended C0 source lowered through
-  `LeanQbe.T.Frontend.C0.ToFlat`. Local `#include "..."` headers are resolved
+  `LeanQbe.T.Frontend.C0.{Parser,Lower,ToFlat}`. Local `#include "..."` headers are resolved
   relative to the input file's directory and any `-I DIR` paths.
 - **Lean modules or `.lean` files:** repository module names (such as
   `LeanQbe.T.Examples.UnionFindProg` or `LeanQbe.T.Examples.LitmusProgsProg:sumto`)

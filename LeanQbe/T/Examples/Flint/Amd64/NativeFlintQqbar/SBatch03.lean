@@ -7,7 +7,7 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB1
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB2
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -16,7 +16,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` SysV x86-64 Cert Batch `SBatch03` (`24..34`, `[129..161)`, `32` fns)
+# `FlintQqbar` SysV x86-64 Cert Batch `SBatch03` (`57..81`, `[214..289)`, `75` fns)
 -/
 
 set_option autoImplicit false
@@ -27,55 +27,120 @@ open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Flint.Build.Qqbar
 open scoped LeanQbe.T
 
-set_option maxRecDepth 2048 in
-seg_cert! cert24 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice24
-  (hints := live) (ext := ext24) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
+seg_cert! cert57 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice57
+  (hints := live) (ext := ext57) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
 
-seg_cert! cert25 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice25
-  (hints := live) (ext := ext25) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert58 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice58
+  (hints := live) (ext := ext58) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 set_option maxRecDepth 2048 in
-seg_cert! cert26 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice26
-  (hints := live) (ext := ext26) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert59 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice59
+  (hints := live) (ext := ext59) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
-set_option maxRecDepth 2048 in
-seg_cert! cert27 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice27
-  (hints := live) (ext := ext27) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
-
-seg_cert! cert28 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice28
-  (hints := live) (ext := ext28) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert60 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice60
+  (hints := live) (ext := ext60) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 set_option maxRecDepth 2048 in
-seg_cert! cert29 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice29
-  (hints := live) (ext := ext29) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert61 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice61
+  (hints := live) (ext := ext61) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
-seg_cert! cert30 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice30
-  (hints := live) (ext := ext30) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert62 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice62
+  (hints := live) (ext := ext62) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 set_option maxRecDepth 2048 in
-seg_cert! cert31 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice31
-  (hints := live) (ext := ext31) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert63 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice63
+  (hints := live) (ext := ext63) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
-set_option maxRecDepth 2048 in
-seg_cert! cert32 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice32
-  (hints := live) (ext := ext32) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
-
-set_option maxRecDepth 2048 in
-seg_cert! cert33 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice33
-  (hints := live) (ext := ext33) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
-
-seg_cert! cert34 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice34
-  (hints := live) (ext := ext34) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert64 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice64
+  (hints := live) (ext := ext64) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
+
+seg_cert! cert65 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice65
+  (hints := live) (ext := ext65) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert66 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice66
+  (hints := live) (ext := ext66) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert67 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice67
+  (hints := live) (ext := ext67) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert68 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice68
+  (hints := live) (ext := ext68) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert69 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice69
+  (hints := live) (ext := ext69) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert70 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice70
+  (hints := live) (ext := ext70) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert71 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice71
+  (hints := live) (ext := ext71) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert72 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice72
+  (hints := live) (ext := ext72) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert73 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice73
+  (hints := live) (ext := ext73) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert74 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice74
+  (hints := live) (ext := ext74) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert75 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice75
+  (hints := live) (ext := ext75) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert76 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice76
+  (hints := live) (ext := ext76) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert77 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice77
+  (hints := live) (ext := ext77) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert78 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice78
+  (hints := live) (ext := ext78) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert79 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice79
+  (hints := live) (ext := ext79) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert80 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice80
+  (hints := live) (ext := ext80) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert81 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice81
+  (hints := live) (ext := ext81) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar

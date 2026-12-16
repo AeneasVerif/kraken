@@ -394,8 +394,41 @@ expected<optional<expr>, KernelErr> tc_reduce_bin_nat_pred(
   return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(res)));
 }
 
+/* Stack-safety guard for recursive `tc_reduce_nat -> tc_whnf -> tc_reduce_nat` chains (`D1`).
+   Tracked separately from `tc->rec_depth` (in `tc->diag.pad`, offset 76) so `tc->rec_depth`
+   matches upstream Lean 4.38.0's exact 3 `scope_rec_depth` sites (`infer_type_core`,
+   `whnf_core_cached`, `is_def_eq_core`), mirroring upstream's OS stack check in `check_system`. */
+#define LK_TC_MAX_NAT_REC_DEPTH 24576u
+
+class ScopedNatDepth {
+private:
+  LkTypeChecker *m_tc;
+  u32            m_ok;
+  u32            m_pad;
+public:
+  inline ScopedNatDepth(LkTypeChecker *tc) : m_tc(tc), m_ok(0u), m_pad(0u) {
+    if (tc->diag.err != LK_ERR_OK) {
+      return;
+    }
+    if (tc->diag.pad >= LK_TC_MAX_NAT_REC_DEPTH) {
+      lk_tc_set_err(tc, LK_ERR_DEEP_RECURSION, 0ULL, 0ULL, 0ULL);
+      return;
+    }
+    tc->diag.pad = tc->diag.pad + 1u;
+    m_ok = 1u;
+  }
+  ScopedNatDepth(const ScopedNatDepth &) = delete;
+  ScopedNatDepth & operator=(const ScopedNatDepth &) = delete;
+  inline ~ScopedNatDepth() {
+    if (m_ok != 0u) {
+      m_tc->diag.pad = m_tc->diag.pad - 1u;
+    }
+  }
+  inline u32 ok(void) const { return m_ok; }
+};
+
 /* Upstream: src/kernel/type_checker.cpp:671-702 @ 6cb9bf8b09 (type_checker::reduce_nat)
-   [DIV-EXN, DIV-NOGLOB] */
+   [DIV-EXN, DIV-FUEL, DIV-NOGLOB] */
 expected<optional<expr>, KernelErr> tc_reduce_nat(LkTypeChecker *tc, bexpr e) {
   u64 nargs = e.get_app_num_args();
   if (nargs == 1ULL) {
@@ -406,6 +439,8 @@ expected<optional<expr>, KernelErr> tc_reduce_nat(LkTypeChecker *tc, bexpr e) {
     if (lk_name_is_nat_op(f.const_name().raw()) != LK_NAT_OP_SUCC) {
       return expected<optional<expr>, KernelErr>::ok(std::nullopt);
     }
+    ScopedNatDepth guard(tc);
+    TRY_VOID(tc_expect_guard(tc, guard.ok()));
     TRY(expr arg, tc_whnf(tc, e.app_arg()));
     u64 v0 = lk_expr_to_nat_val(arg.raw());
     if (v0 == 0ULL) {
@@ -424,6 +459,11 @@ expected<optional<expr>, KernelErr> tc_reduce_nat(LkTypeChecker *tc, bexpr e) {
       return expected<optional<expr>, KernelErr>::ok(std::nullopt);
     }
     u32 op = lk_name_is_nat_op(f.const_name().raw());
+    if (op == 0u || op == LK_NAT_OP_SUCC) {
+      return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+    }
+    ScopedNatDepth guard(tc);
+    TRY_VOID(tc_expect_guard(tc, guard.ok()));
     if (op == LK_NAT_OP_ADD || op == LK_NAT_OP_SUB || op == LK_NAT_OP_MUL) {
       return tc_reduce_bin_nat_op(tc, op, e, true);
     }
@@ -475,7 +515,7 @@ expected<expr, KernelErr> tc_whnf(LkTypeChecker *tc, bexpr e) {
     return expected<expr, KernelErr>::ok(expr::borrow(hit));
   }
   /* Mode-V native acceleration hook at `whnf` entry (NEVER in `whnf_core`!). */
-  if (tc->hooks != nullptr) {
+  if (tc->hooks != nullptr && tag == LK_EXPR_APP) {
     TRY(optional<expr> ar_opt, tc_accel_dispatch_ext(tc, e));
     if (ar_opt.has_value()) {
       expr ar = std::move(ar_opt).value_unchecked();
@@ -486,36 +526,32 @@ expected<expr, KernelErr> tc_whnf(LkTypeChecker *tc, bexpr e) {
       return expected<expr, KernelErr>::ok(std::move(ar));
     }
   }
-  {
-    ScopedRecDepth guard(tc);
-    TRY_VOID(tc_expect_guard(tc, guard.ok()));
-    expr t = e.to_owned();
-    while (true) {
-      TRY(expr t1, tc_whnf_core(tc, t.ref(), false, false));
-      TRY(optional<expr> v_opt, tc_reduce_nat(tc, t1.ref()));
-      if (v_opt.has_value()) {
-        expr v = std::move(v_opt).value_unchecked();
-        u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), v.raw());
-        if (ins == 2u) {
-          return expected<expr, KernelErr>::err(tc_fail_oom(tc));
-        }
-        return expected<expr, KernelErr>::ok(std::move(v));
+  expr t = e.to_owned();
+  while (true) {
+    TRY(expr t1, tc_whnf_core(tc, t.ref(), false, false));
+    TRY(optional<expr> v_opt, tc_reduce_nat(tc, t1.ref()));
+    if (v_opt.has_value()) {
+      expr v = std::move(v_opt).value_unchecked();
+      u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), v.raw());
+      if (ins == 2u) {
+        return expected<expr, KernelErr>::err(tc_fail_oom(tc));
       }
-      TRY(optional<expr> next_opt, tc_unfold_definition_ext(tc, t1.ref()));
-      if (next_opt.has_value()) {
-        if (tc->fuel == 0ULL) {
-          return expected<expr, KernelErr>::err(tc_fail_code(tc, LK_ERR_FUEL));
-        }
-        tc->fuel = tc->fuel - 1ULL;
-        expr next_t = std::move(next_opt).value_unchecked();
-        t.reset_adopt(next_t.steal());
-      } else {
-        u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), t1.raw());
-        if (ins == 2u) {
-          return expected<expr, KernelErr>::err(tc_fail_oom(tc));
-        }
-        return expected<expr, KernelErr>::ok(std::move(t1));
+      return expected<expr, KernelErr>::ok(std::move(v));
+    }
+    TRY(optional<expr> next_opt, tc_unfold_definition_ext(tc, t1.ref()));
+    if (next_opt.has_value()) {
+      if (tc->fuel == 0ULL) {
+        return expected<expr, KernelErr>::err(tc_fail_code(tc, LK_ERR_FUEL));
       }
+      tc->fuel = tc->fuel - 1ULL;
+      expr next_t = std::move(next_opt).value_unchecked();
+      t.reset_adopt(next_t.steal());
+    } else {
+      u32 ins = lk_expr_map_insert(__lk_rt, pool, &st->whnf_cache, e.raw(), t1.raw());
+      if (ins == 2u) {
+        return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+      }
+      return expected<expr, KernelErr>::ok(std::move(t1));
     }
   }
   return expected<expr, KernelErr>::err(tc_fail_code(tc, LK_ERR_OTHER));

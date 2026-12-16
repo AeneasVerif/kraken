@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
-public import Std.Data.HashMap
+import Std.Data.HashMap
 public import Std.Data.HashSet
 
 /-!

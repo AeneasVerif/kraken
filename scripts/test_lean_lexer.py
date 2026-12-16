@@ -685,10 +685,6 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
         ok_files = {
             "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
             f"{bvd}Plugin.lean": 'module\n@[extern c inline "0"] private opaque f : IO Unit\n',
-            **{
-                f"{bvd}/{s}.lean": 'module\n@[extern c inline "0"] public opaque f : ByteArray\n'
-                for s in ("FFI", "CecFFI", "FFIUtil")
-            },
         }
         with tempfile.TemporaryDirectory() as td:
             root = _write_files(Path(td), ok_files)
@@ -697,8 +693,11 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
                 (f"{bvd}/Bad.lean", "theorem b : True := by sorry"),
                 (f"{bvd}/BadBvd.lean", "theorem b : True := by bv_decide"),
                 (f"{bvd}/BadExt.lean", '@[extern "f"] opaque b : Nat'),
+                (f"{bvd}/FFI.lean", '@[extern c inline "0"] public opaque f : ByteArray'),
                 (f"{bvd}/FFI.lean", "@[implemented_by f] def b := 0"),
+                (f"{bvd}/CecFFI.lean", '@[extern c inline "0"] public opaque f : ByteArray'),
                 (f"{bvd}/CecFFI.lean", '@[extern "f"] opaque b : Nat'),
+                (f"{bvd}/FFIUtil.lean", '@[extern c inline "0"] public opaque f : ByteArray'),
                 ("tier1/SundanceTactic/Bad.lean", "theorem b : 1=1 := by native_decide"),
                 ("tier1/SundanceTactic/BadAx.lean", "axiom b : False"),
                 ("native/Test/Bad.lean", '@[extern c inline "0"] private opaque b : IO Unit'),
@@ -958,6 +957,7 @@ class TestNativeStaticGuard(unittest.TestCase):
             ("Bypass.lean", "def f := runAttestedWith\n", "`runAttestedWith` may be referenced under attest/Test/ only"),
             ("examples/demo/Demo.lean", "def f := Lean.addDecl (.axiomDecl x)\n", axd),
             ("LeanQbeTest/T/WasmAriscaBVFfi.lean", "def f := addDecl (.axiomDecl x)\n", axd),
+            ("bv_decide_qbe/BvDecideQbe/FFI.lean", "def f := addDecl (.axiomDecl x)\n", axd),
             ("LeanQbeTest/T/M.lean", "def f := addDecl <| Declaration.axiomDecl x\n", axd),
             ("LeanQbeTest/T/Raw.lean", "def f := env.add (.axiomInfo v)\n", axi),
             ("Raw.lean", "def v : AxiomVal := sorry\n", axi),
@@ -1026,7 +1026,7 @@ class TestNativeStaticGuard(unittest.TestCase):
 
         ok_allow = run(
             {
-                "bv_decide_qbe/BvDecideQbe/FFI.lean": "module\ndef f := addDecl <| .axiomDecl x\n",
+                "tier1/Bao1xNetlist/AuditObsNegativeTest.lean": "module\ndef f := addDecl <| .axiomDecl x\n",
                 "bv_decide_qbe/BvDecideQbe/Prover.lean": "module\ndef g := ctx.axiomDeclRange?\n",
                 "LeanQbeTest/T/CompilerCoverageFixture.lean": "def f := fun | .axiomInfo _ => 1 | _ => 0\n",
                 "examples/regex_c0/RegexDemo.lean": "module\ndef chk := do\n  let native := 1\n  pure native\n",

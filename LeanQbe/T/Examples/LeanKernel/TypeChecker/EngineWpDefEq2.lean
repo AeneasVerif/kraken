@@ -1354,13 +1354,11 @@ theorem lk_tc_lazy_delta_proj_reduction_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ)
         · sym => fsteps
     · simp only [Bool.true_eq_false, ↓reduceIte] at h; cases v <;> (sym => fsteps)
 
-/-- Cleanup tail for `lean__tc_is_unit_like` inside `ScopedU64Vec` + `ScopedLctxCtx` +
-`ScopedRecDepth`. -/
+/-- Cleanup tail for `lean__tc_is_unit_like` inside `ScopedU64Vec` + `ScopedLctxCtx`. -/
 @[expose] def leanTcUnitClean (Γc : Env) (rt tc sh sn ind aData : BitVec 64)
     (Q : Post tExpB) (res : Tup Val tExpB) (m : Mem 64) : Prop :=
   cCall0 Γc "lk_tc_u64_vec_free" t2 (rt, aData, ())
-    (cDec Γc rt ind (mScopedLctxExit Γc rt tc sh sn
-      (scopedRecDepthExit tc (fun m' => Q res m')))) m
+    (cDec Γc rt ind (mScopedLctxExit Γc rt tc sh sn (fun m' => Q res m'))) m
 
 /-- Single field-peel step inside `leanTcUnitFieldLoop`. -/
 @[expose] def leanTcUnitFieldStep (Γc : Env) (rt tc st sh sn ind aData cTy hdDom : BitVec 64)
@@ -1466,7 +1464,7 @@ theorem lk_tc_lazy_delta_proj_reduction_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ)
   | 0, _, _ => False
   | n + 1, ind, m =>
     let cl0 (res : Tup Val tExpB) :=
-      cDec Γc rt ind (mScopedLctxExit Γc rt tc sh sn (scopedRecDepthExit tc (fun m' => Q res m')))
+      cDec Γc rt ind (mScopedLctxExit Γc rt tc sh sn (fun m' => Q res m'))
     cTag Γc ind (fun tag m1 =>
       if tag = 7#32 then
         cGet Γc ind 0#32 (fun bn => cGet Γc ind 1#32 (fun bd =>
@@ -1487,15 +1485,12 @@ theorem lk_tc_lazy_delta_proj_reduction_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ)
 
 @[expose] def leanTcIsUnitLikeSpec (Γc : Env) : Spec t3 tExpB :=
   fun (rt, tc, t, ()) m Q _ =>
-    scopedRecDepthEnter Γc tc
-      (mTcErrCode Γc tc 14#32 (fun ec m' => Q (false, false, ec, ()) m')) (
-      mTcStPool tc (fun st pool =>
-      mScopedLctxEnter Γc tc (fun sh sn =>
-      cCall1 Γc "lk_tc_whnf" t2 i64 (tc, t, ()) (fun rawInd =>
-        mAdoptTcRes Γc rt tc rawInd
-          (fun ec => mScopedLctxExit Γc rt tc sh sn
-            (scopedRecDepthExit tc (fun m' => Q (false, false, ec, ()) m')))
-          (fun ind0 m1 => ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m1))))) m
+    mTcStPool tc (fun st pool =>
+    mScopedLctxEnter Γc tc (fun sh sn =>
+    cCall1 Γc "lk_tc_whnf" t2 i64 (tc, t, ()) (fun rawInd =>
+      mAdoptTcRes Γc rt tc rawInd
+        (fun ec => mScopedLctxExit Γc rt tc sh sn (fun m' => Q (false, false, ec, ()) m'))
+        (fun ind0 m1 => ∃ n1 : Nat, leanTcUnitPiLoop Γc rt tc st pool t sh sn Q n1 ind0 m1)))) m
 
 @[expose] def lkTcIsUnitLikeSpec (Γc : Env) : Spec t2 [i32] :=
   fun (tc, t, ()) => cWrapExpB Γc "lean__tc_is_unit_like" t3 tc (fun rt => (rt, tc, t, ()))
@@ -1504,25 +1499,16 @@ private theorem wp_unitLctxRecExit {Γ Γc : Env} (hsub : EnvSub Γc Γ)
     {rt tc sh sn : BitVec 64} {Q : Post tExpB} {X : XPost} {res : Tup Val tExpB}
     {m : Mem 64} {h0 : InlineHint} {r1 r2 : Arg Val .bool} {r3 : Arg Val i32}
     (hres : res = (r1.val, r2.val, r3.val, ()))
-    (h : mScopedLctxExit Γc rt tc sh sn (scopedRecDepthExit tc (fun m' => Q res m')) m) :
+    (h : mScopedLctxExit Γc rt tc sh sn (fun m' => Q res m') m) :
     wp Γ Q X
       (.load i64 (.var (tc + 8#64)) fun cur =>
        .store (t := i64) (.var sh) (.var (tc + 8#64))
        (.let_ ⟨.add i64, (.var (tc + 8#64), .imm 8#64, ())⟩ fun (a1, ()) =>
         .store (t := i64) (.var sn) (.var a1)
         (.call "lk_dec" (hint := h0) (as := t2) (bs := [i32]) (.var rt, .var cur, ()) fun _ =>
-         .group (sig := [[]]) (fun _ => .cons (fun () => .ret (r1, r2, r3, ())) .nil)
-           fun (Jr, ()) =>
-           .let_ ⟨.cmp .ne i32, (.var 1#32, .imm 0#32, ())⟩ fun (c, ()) =>
-           .jnz (.var c)
-             (.let_ ⟨.add i64, (.var tc, .imm 48#64, ())⟩ fun (a1, ()) =>
-              .load i64 (.var a1) fun rd =>
-              .let_ ⟨.sub i64, (.var rd, .imm 1#64, ())⟩ fun (rd1, ()) =>
-              .let_ ⟨.add i64, (.var tc, .imm 48#64, ())⟩ fun (a2, ()) =>
-              .store (t := i64) (.var rd1) (.var a2) (.jump Jr ()))
-             (.jump Jr ())))) m := by
+         .ret (r1, r2, r3, ())))) m := by
   subst hres
-  exact wp_scopedLctxExit hsub h fun _ _ hr => by crexit hr
+  exact wp_scopedLctxExit hsub h fun _ _ hr => hr
 
 private theorem wp_unitClean {Γ Γc : Env} (hsub : EnvSub Γc Γ)
     {rt tc sh sn ind aData : BitVec 64} {Q : Post tExpB} {X : XPost} {res : Tup Val tExpB}
@@ -1538,16 +1524,7 @@ private theorem wp_unitClean {Γ Γc : Env} (hsub : EnvSub Γc Γ)
        (.let_ ⟨.add i64, (.var (tc + 8#64), .imm 8#64, ())⟩ fun (a1, ()) =>
         .store (t := i64) (.var sn) (.var a1)
         (.call "lk_dec" (hint := h2) (as := t2) (bs := [i32]) (.var rt, .var cur, ()) fun _ =>
-         .group (sig := [[]]) (fun _ => .cons (fun () => .ret (r1, r2, r3, ())) .nil)
-           fun (Jr, ()) =>
-           .let_ ⟨.cmp .ne i32, (.var 1#32, .imm 0#32, ())⟩ fun (c, ()) =>
-           .jnz (.var c)
-             (.let_ ⟨.add i64, (.var tc, .imm 48#64, ())⟩ fun (a1, ()) =>
-              .load i64 (.var a1) fun rd =>
-              .let_ ⟨.sub i64, (.var rd, .imm 1#64, ())⟩ fun (rd1, ()) =>
-              .let_ ⟨.add i64, (.var tc, .imm 48#64, ())⟩ fun (a2, ()) =>
-              .store (t := i64) (.var rd1) (.var a2) (.jump Jr ()))
-             (.jump Jr ())))) m := by
+         .ret (r1, r2, r3, ())))) m := by
   dsimp only [leanTcUnitClean] at h; cstep0 hsub h; cdec hsub h
   exact wp_unitLctxRecExit hsub hres h
 
@@ -1683,8 +1660,7 @@ theorem lean__tc_is_unit_like_wp (Γ Γc : Env) (hsub : EnvSub Γc Γ) :
       Func.wp Γ lean__tc_is_unit_like.body xs m Q X := by
   dsimp [lean__tc_is_unit_like]; rintro ⟨rt, tc, t, ⟨⟩⟩ m Q X h
   unfold Func.wp lean__tc_is_unit_like_body; dsimp only [leanTcIsUnitLikeSpec] at h
-  refine wp_scopedRecDepth_grp hsub h (fun ec m' hf => by sym => fsteps) fun m0 h0 => ?_
-  rcases h0 with ⟨st, R1, hm1, pool, R2, hm2, sh, sn, Rlc, hmlc, h0⟩
+  rcases h with ⟨st, R1, hm1, pool, R2, hm2, sh, sn, Rlc, hmlc, h0⟩
   sym => fsteps; ftactic =>
     clear hm1 hm2 hmlc; cstep0 hsub h0; cstep1 hsub h0 rawInd
     refine wp_adoptTcRes_grp hsub h0

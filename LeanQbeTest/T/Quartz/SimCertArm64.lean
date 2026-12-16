@@ -33,7 +33,6 @@ collision.
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbeTest.T.Quartz.SimCertArm64
 

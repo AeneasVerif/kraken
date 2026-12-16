@@ -28,7 +28,7 @@ public import LeanQbe.T.FlatLemmas
 
 Assembles the five verified `Arm64` `seg_cert!` slices (`AriscaCertS0`..`S4`) and `8` isolated
 heavy `fn_cert!` leaves (`AriscaCertFn*`) via `LinkedCert.ofSegs` into `ariscaArm64Cert` over
-all `45` functions of `ariscaModule` (`0` externs, `0` exits, max stack bound `720` bytes), and
+all `45` functions of `ariscaModule` (`0` externs, `0` exits, max stack bound `688` bytes), and
 exports:
 * standalone compiler-cert theorems (`ariscaArm64_compileModule`, `ariscaArm64_checkLit`,
   `ariscaArm64_checkCompile`, `ariscaArm64_legalSigAll`, `ariscaArm64_bounds_len`,
@@ -122,14 +122,14 @@ theorem ariscaArm64_legalSigAll : LegalSigAll armLegalTarget ariscaModule.fns :=
 theorem ariscaArm64_bounds_len : ariscaArm64Cert.bounds.length = 45 :=
   ariscaArm64Cert.bounds_length.trans ariscaModule_fns_len
 
-/-- Every stack bound in `ariscaArm64Cert.bounds` is at most `720` bytes. -/
+/-- Every stack bound in `ariscaArm64Cert.bounds` is at most `688` bytes. -/
 theorem ariscaArm64_bounds_le :
-    ariscaArm64Cert.bounds.all (fun p => Nat.ble p.2 720) = true := by
+    ariscaArm64Cert.bounds.all (fun p => Nat.ble p.2 688) = true := by
   t_kernel_rfl
 
-/-- Exact AAPCS64 Arm64 stack bound (`720` bytes) for top-level `"arisca_check_bytes"`. -/
+/-- Exact AAPCS64 Arm64 stack bound (`688` bytes) for top-level `"arisca_check_bytes"`. -/
 theorem ariscaArm64_entry_bound :
-    ariscaArm64Cert.bound "arisca_check_bytes" = 720 :=
+    ariscaArm64Cert.bound "arisca_check_bytes" = 688 :=
   arisca_entry_bound_of_getElem arm64BenchAbi ariscaArm64Cert (by t_kernel_rfl)
 
 /-- Every function's stack bound in `ariscaArm64Cert` is at most `2048` bytes. -/

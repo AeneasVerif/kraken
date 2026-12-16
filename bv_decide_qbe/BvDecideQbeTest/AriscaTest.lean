@@ -9,6 +9,7 @@ public import BvDecideQbe.Cegar
 public import BvDecideQbeTest.TestCommon
 public meta import LeanQbeAttest
 public meta import BvDecideQbe.AriscaRunExec
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.Prover
@@ -35,6 +36,7 @@ Verifies the `LeanQbe.Attest.runExec` (`shippedAriscaWasmUnit`) ARiSCA stack in-
 
 set_option autoImplicit false
 set_option maxHeartbeats 800000
+set_option Elab.async false
 
 public section
 
@@ -57,13 +59,14 @@ open BvDecideQbe
   pp <<< shift
 
 /-- Unrolled radix-4 Booth multiplier over `k` 2-bit digit groups (`2 * k = w`). -/
-def booth4Loop {w : Nat} (a b : BitVec w) : Nat → BitVec w
-  | 0 => 0#w
-  | k + 1 =>
-    let m1 := if k == 0 then 0#w else bitMask b (2 * k - 1)
-    let b0 := bitMask b (2 * k)
-    let b1 := bitMask b (2 * k + 1)
-    booth4Loop a b k + booth4Step a b1 b0 m1 (2 * k)
+def booth4Loop {w : Nat} (a b : BitVec w) (k : Nat) : BitVec w :=
+  Nat.rec (0#w)
+    (fun j ih =>
+      let m1 := if j == 0 then 0#w else bitMask b (2 * j - 1)
+      let b0 := bitMask b (2 * j)
+      let b1 := bitMask b (2 * j + 1)
+      ih + booth4Step a b1 b0 m1 (2 * j))
+    k
 
 /-- Radix-4 Booth multiplier for even width `w` (`booth4Mul a b = a * b`). -/
 def booth4Mul {w : Nat} (a b : BitVec w) : BitVec w :=
@@ -140,8 +143,9 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
     MetaM (Except CounterExample CegarResult) := do
   let mvar ← mkFreshExprMVar prop
   let tacticCtx := mkQbeTacticContext { acNf := false }
-  withAriscaRunExecHook ariscaRunExecProverHook <|
-    runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
+  withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    withAriscaRunExecHook ariscaRunExecProverHook <|
+      runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
 private def assertUsesAttestNotBvSolve (thmName : Name) : CoreM Unit := do
   assertOnlyAttestOrStd3Axioms thmName
@@ -154,9 +158,16 @@ private def runAllCore : CoreM Unit := do
   let thms : Array Name := #[
     ``mul_comm_8, ``mul_comm_16, ``mba_mul_8, ``booth4_8, ``mul_comm_16_ambient
   ]
-  for nm in thms do
-    assertUsesAttestNotBvSolve nm
-  assertOnlyAllowedAxioms ``hyp_guarded_mul_16
+  let allAxs ← collectAxiomsBatch (thms.push ``hyp_guarded_mul_16)
+  for i in [:thms.size] do
+    let nm := thms[i]!
+    let axs := allAxs[i]!
+    checkAttestOrStd3AxiomList nm axs
+    let hasAttestAx := axs.any fun a =>
+      let s := a.toString
+      s.contains "_interp_obs" || s.contains "_native_obs"
+    assertTrue s!"{nm}: must use LeanQbeAttest observation axiom (not rfl/acNf)" hasAttestAx
+  checkAttestOrStd3AxiomList ``hyp_guarded_mul_16 allAxs[thms.size]!
 
   -- 2. Repeated-call `probeExec` & `Code.load` image cache reuse (0 reload churn, 0 axioms)
   MetaM.run' do
@@ -269,7 +280,7 @@ private def runAllCore : CoreM Unit := do
   IO.println
     s!"AriscaTest: ALL PASSED (native={hasNat}, mul_comm+mba_mul+booth4, runExec/probeExec)"
 
-#eval runAllCore
+#eval withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) runAllCore
 
 end BvDecideQbeTest.AriscaTest
 

@@ -241,56 +241,64 @@ def allRomNodesWfB (nodes : Array RomNode) (tags : Array UInt64) (fields : Array
     (if h : k < nodes.size then romNodeWfB nodes tags fields k nodes[k] else false) &&
       allRomNodesWfB nodes tags fields k
 
-mutual
-  /-- Recursive structural DAG depth of ROM node `tid` (terminates via child `< tid`). -/
-  def romNodeDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
-      (tid : Nat) : Nat :=
-    if h : tid < nodes.size then
-      let n := nodes[tid]
-      if n.opc == opOpt || n.opc == opListVar || n.opc == opListFixed then
-        if hlt : n.a.toNat < tid then 1 + romNodeDepth nodes tags fields n.a.toNat else 0
-      else if n.opc == opMap then
-        if hbd : n.a.toNat + 1 < fields.size then
-          let ktid := (fields[n.a.toNat]'(by omega)).toNat
-          let vtid := fields[n.a.toNat + 1].toNat
-          let dk := if h1 : ktid < tid then romNodeDepth nodes tags fields ktid else 0
-          let dv := if h2 : vtid < tid then romNodeDepth nodes tags fields vtid else 0
-          1 + max dk dv
-        else 0
-      else if n.opc == opUnion then
-        1 + maxUnionDepth nodes tags fields tid n.a.toNat n.b.toNat
-      else if n.opc == opStruct then
-        1 + maxStructDepth nodes tags fields tid n.a.toNat n.b.toNat
+/-- Structural union-arm maximum depth loop parameterized by child depth function. -/
+def maxUnionDepthLoop (tags : Array UInt64) (tid off : Nat)
+    (getDepth : (t : Nat) → t < tid → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 =>
+    let idx := off + 2 * k + 1
+    let d :=
+      if hidx : idx < tags.size then
+        let armTid := (tags[idx] &&& 0xFFFFFFFF).toNat
+        if hlt : armTid < tid then getDepth armTid hlt else 0
       else 0
+    max d (maxUnionDepthLoop tags tid off getDepth k)
+
+/-- Structural struct-field maximum depth loop parameterized by child depth function. -/
+def maxStructDepthLoop (fields : Array UInt32) (tid off : Nat)
+    (getDepth : (t : Nat) → t < tid → Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 =>
+    let idx := off + k
+    let d :=
+      if hidx : idx < fields.size then
+        let ftid := fields[idx].toNat
+        if hlt : ftid < tid then getDepth ftid hlt else 0
+      else 0
+    max d (maxStructDepthLoop fields tid off getDepth k)
+
+/-- Recursive structural DAG depth of ROM node `tid` (terminates via child `< tid`). -/
+def romNodeDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
+    (tid : Nat) : Nat :=
+  if h : tid < nodes.size then
+    let n := nodes[tid]
+    if n.opc == opOpt || n.opc == opListVar || n.opc == opListFixed then
+      if hlt : n.a.toNat < tid then 1 + romNodeDepth nodes tags fields n.a.toNat else 0
+    else if n.opc == opMap then
+      if hbd : n.a.toNat + 1 < fields.size then
+        let ktid := (fields[n.a.toNat]'(by omega)).toNat
+        let vtid := fields[n.a.toNat + 1].toNat
+        let dk := if h1 : ktid < tid then romNodeDepth nodes tags fields ktid else 0
+        let dv := if h2 : vtid < tid then romNodeDepth nodes tags fields vtid else 0
+        1 + max dk dv
+      else 0
+    else if n.opc == opUnion then
+      1 + maxUnionDepthLoop tags tid n.a.toNat
+        (fun t _ => romNodeDepth nodes tags fields t) n.b.toNat
+    else if n.opc == opStruct then
+      1 + maxStructDepthLoop fields tid n.a.toNat
+        (fun t _ => romNodeDepth nodes tags fields t) n.b.toNat
     else 0
-  termination_by (tid, 1, 0)
+  else 0
+termination_by tid
 
-  def maxUnionDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
-      (tid off : Nat) : Nat → Nat
-    | 0 => 0
-    | k + 1 =>
-      let idx := off + 2 * k + 1
-      let d :=
-        if hidx : idx < tags.size then
-          let armTid := (tags[idx] &&& 0xFFFFFFFF).toNat
-          if hlt : armTid < tid then romNodeDepth nodes tags fields armTid else 0
-        else 0
-      max d (maxUnionDepth nodes tags fields tid off k)
-  termination_by k => (tid, 0, k)
+def maxUnionDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
+    (tid off k : Nat) : Nat :=
+  maxUnionDepthLoop tags tid off (fun t _ => romNodeDepth nodes tags fields t) k
 
-  def maxStructDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
-      (tid off : Nat) : Nat → Nat
-    | 0 => 0
-    | k + 1 =>
-      let idx := off + k
-      let d :=
-        if hidx : idx < fields.size then
-          let ftid := fields[idx].toNat
-          if hlt : ftid < tid then romNodeDepth nodes tags fields ftid else 0
-        else 0
-      max d (maxStructDepth nodes tags fields tid off k)
-  termination_by k => (tid, 0, k)
-end
+def maxStructDepth (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
+    (tid off k : Nat) : Nat :=
+  maxStructDepthLoop fields tid off (fun t _ => romNodeDepth nodes tags fields t) k
 
 /-- Maximum DAG depth check across nodes `[0 .. k)`. -/
 def allRomNodesDepthLeB (nodes : Array RomNode) (tags : Array UInt64) (fields : Array UInt32)
@@ -467,92 +475,317 @@ def collectEnumTags (tags : Array UInt64) (off cnt k : Nat) : List (String × UI
   else []
 termination_by cnt - k
 
-mutual
-  /-- Reconstruct a `ResolvedTy` from a well-ordered ROM node `tid`. -/
-  def romToResolvedTy? (r : BareRom) (tid : Nat) : Option ResolvedTy :=
-    if h : tid < r.nodes.size then
-      let n := r.nodes[tid]
-      if n.opc == opUint then some .uint
-      else if n.opc == opInt then some .int
-      else if n.opc == opBool then some .bool
-      else if n.opc == opVoid then some .void
-      else if n.opc == opStr then some .str
-      else if n.opc == opDataVar then some (.data none)
-      else if n.opc == opFixed then
-        if n.flags == fixedFlagUint then
-          if n.b == 1 then some .u8 else if n.b == 2 then some .u16
-          else if n.b == 4 then some .u32 else if n.b == 8 then some .u64 else none
-        else if n.flags == fixedFlagSint then
-          if n.b == 1 then some .i8 else if n.b == 2 then some .i16
-          else if n.b == 4 then some .i32 else if n.b == 8 then some .i64 else none
-        else if n.flags == fixedFlagFloat then
-          if n.b == 4 then some .f32 else if n.b == 8 then some .f64 else none
-        else if n.flags == fixedFlagData then some (.data (some n.b)) else none
-      else if n.opc == opEnum then
-        if n.a.toNat + n.b.toNat ≤ r.tags.size then
-          some (.enum (collectEnumTags r.tags n.a.toNat n.b.toNat 0))
-        else none
-      else if n.opc == opOpt then
-        if hlt : n.a.toNat < tid then
-          (romToResolvedTy? r n.a.toNat).map .optional
-        else none
-      else if n.opc == opListVar then
-        if hlt : n.a.toNat < tid then
-          (romToResolvedTy? r n.a.toNat).map fun et => .list et none
-        else none
-      else if n.opc == opListFixed then
-        if hlt : n.a.toNat < tid then
-          (romToResolvedTy? r n.a.toNat).map fun et => .list et (some n.b)
-        else none
-      else if n.opc == opMap then
-        if hbd : n.a.toNat + 1 < r.fields.size then
-          let ktid := (r.fields[n.a.toNat]'(by omega)).toNat
-          let vtid := r.fields[n.a.toNat + 1].toNat
-          if hk : ktid < tid then
-            if hv : vtid < tid then
-              match romToResolvedTy? r ktid, romToResolvedTy? r vtid with
-              | some kt, some vt => kt.asKeyTy?.map fun k => .map k vt
-              | _, _ => none
-            else none
-          else none
-        else none
-      else if n.opc == opUnion then
-        collectUnionArms r tid n.a.toNat n.b.toNat 0 |>.map .union
-      else if n.opc == opStruct then
-        collectStructFields r tid n.a.toNat n.b.toNat 0 |>.map .struct
+/-- Structural union-arm reconstruction loop parameterized by child type lookup. -/
+def collectUnionArmsLoop (tags : Array UInt64) (tid off : Nat)
+    (getTy : Nat → Option ResolvedTy) : Nat → Nat → Option (List (UInt64 × ResolvedTy))
+  | 0, _ => some []
+  | rem + 1, k =>
+    if hidx : off + 2 * k + 1 < tags.size then
+      let tag := tags[off + 2 * k]'(by omega)
+      let armTid := (tags[off + 2 * k + 1] &&& 0xFFFFFFFF).toNat
+      if _ : armTid < tid then
+        match getTy armTid, collectUnionArmsLoop tags tid off getTy rem (k + 1) with
+        | some ty, some rest => some ((tag, ty) :: rest)
+        | _, _ => none
       else none
     else none
-  termination_by (tid, 1, 0)
 
-  def collectUnionArms (r : BareRom) (tid off cnt k : Nat) :
-      Option (List (UInt64 × ResolvedTy)) :=
-    if h : k < cnt then
-      if hidx : off + 2 * k + 1 < r.tags.size then
-        let tag := r.tags[off + 2 * k]'(by omega)
-        let armTid := (r.tags[off + 2 * k + 1] &&& 0xFFFFFFFF).toNat
-        if hlt : armTid < tid then
-          match romToResolvedTy? r armTid, collectUnionArms r tid off cnt (k + 1) with
-          | some ty, some rest => some ((tag, ty) :: rest)
-          | _, _ => none
+/-- Structural struct-field reconstruction loop parameterized by child type lookup. -/
+def collectStructFieldsLoop (fields : Array UInt32) (tid off : Nat)
+    (getTy : Nat → Option ResolvedTy) : Nat → Nat → Option (List (String × ResolvedTy))
+  | 0, _ => some []
+  | rem + 1, k =>
+    if hidx : off + k < fields.size then
+      let ftid := fields[off + k].toNat
+      if _ : ftid < tid then
+        match getTy ftid, collectStructFieldsLoop fields tid off getTy rem (k + 1) with
+        | some ty, some rest => some ((s!"f{k}", ty) :: rest)
+        | _, _ => none
+      else none
+    else none
+
+/-- Single-step ROM type reconstruction parameterized by recursive child lookup `getTy`. -/
+def romToResolvedTyStep (r : BareRom) (getTy : Nat → Option ResolvedTy) (tid : Nat) :
+    Option ResolvedTy :=
+  if h : tid < r.nodes.size then
+    let n := r.nodes[tid]
+    if n.opc == opUint then some .uint
+    else if n.opc == opInt then some .int
+    else if n.opc == opBool then some .bool
+    else if n.opc == opVoid then some .void
+    else if n.opc == opStr then some .str
+    else if n.opc == opDataVar then some (.data none)
+    else if n.opc == opFixed then
+      if n.flags == fixedFlagUint then
+        if n.b == 1 then some .u8 else if n.b == 2 then some .u16
+        else if n.b == 4 then some .u32 else if n.b == 8 then some .u64 else none
+      else if n.flags == fixedFlagSint then
+        if n.b == 1 then some .i8 else if n.b == 2 then some .i16
+        else if n.b == 4 then some .i32 else if n.b == 8 then some .i64 else none
+      else if n.flags == fixedFlagFloat then
+        if n.b == 4 then some .f32 else if n.b == 8 then some .f64 else none
+      else if n.flags == fixedFlagData then some (.data (some n.b)) else none
+    else if n.opc == opEnum then
+      if n.a.toNat + n.b.toNat ≤ r.tags.size then
+        some (.enum (collectEnumTags r.tags n.a.toNat n.b.toNat 0))
+      else none
+    else if n.opc == opOpt then
+      if _ : n.a.toNat < tid then
+        (getTy n.a.toNat).map .optional
+      else none
+    else if n.opc == opListVar then
+      if _ : n.a.toNat < tid then
+        (getTy n.a.toNat).map fun et => .list et none
+      else none
+    else if n.opc == opListFixed then
+      if _ : n.a.toNat < tid then
+        (getTy n.a.toNat).map fun et => .list et (some n.b)
+      else none
+    else if n.opc == opMap then
+      if hbd : n.a.toNat + 1 < r.fields.size then
+        let ktid := (r.fields[n.a.toNat]'(by omega)).toNat
+        let vtid := r.fields[n.a.toNat + 1].toNat
+        if _ : ktid < tid then
+          if _ : vtid < tid then
+            match getTy ktid, getTy vtid with
+            | some kt, some vt => kt.asKeyTy?.map fun k => .map k vt
+            | _, _ => none
+          else none
         else none
       else none
-    else some []
-  termination_by (tid, 0, cnt - k)
+    else if n.opc == opUnion then
+      collectUnionArmsLoop r.tags tid n.a.toNat getTy n.b.toNat 0 |>.map .union
+    else if n.opc == opStruct then
+      collectStructFieldsLoop r.fields tid n.a.toNat getTy n.b.toNat 0 |>.map .struct
+    else none
+  else none
 
-  def collectStructFields (r : BareRom) (tid off cnt k : Nat) :
-      Option (List (String × ResolvedTy)) :=
-    if h : k < cnt then
-      if hidx : off + k < r.fields.size then
-        let ftid := r.fields[off + k].toNat
-        if hlt : ftid < tid then
-          match romToResolvedTy? r ftid, collectStructFields r tid off cnt (k + 1) with
-          | some ty, some rest => some ((s!"f{k}", ty) :: rest)
-          | _, _ => none
-        else none
-      else none
-    else some []
-  termination_by (tid, 0, cnt - k)
+/-- Structurally recursive fuel-bounded worker for `romToResolvedTy?` (`tid < fuel`). -/
+def romToResolvedTyFuel (r : BareRom) : Nat → Nat → Option ResolvedTy
+  | 0, _ => none
+  | fuel + 1, tid => romToResolvedTyStep r (romToResolvedTyFuel r fuel) tid
+
+/-- Reconstruct a `ResolvedTy` from a well-ordered ROM node `tid`. -/
+def romToResolvedTy? (r : BareRom) (tid : Nat) : Option ResolvedTy :=
+  romToResolvedTyFuel r (tid + 1) tid
+
+def collectUnionArms (r : BareRom) (tid off cnt k : Nat) :
+    Option (List (UInt64 × ResolvedTy)) :=
+  collectUnionArmsLoop r.tags tid off (romToResolvedTy? r) (cnt - k) k
+
+def collectStructFields (r : BareRom) (tid off cnt k : Nat) :
+    Option (List (String × ResolvedTy)) :=
+  collectStructFieldsLoop r.fields tid off (romToResolvedTy? r) (cnt - k) k
+
+end LeanQbe.T.Frontend.Bare
+
 end
+
+public section
+
+namespace LeanQbe.T.Frontend.Bare
+
+private theorem collectUnionArmsLoop_congr (tags : Array UInt64) (tid off : Nat)
+    {g1 g2 : Nat → Option ResolvedTy} (h : ∀ t < tid, g1 t = g2 t) :
+    ∀ rem k, collectUnionArmsLoop tags tid off g1 rem k =
+      collectUnionArmsLoop tags tid off g2 rem k
+  | 0, _ => rfl
+  | rem + 1, k => by
+    dsimp only [collectUnionArmsLoop]
+    by_cases hidx : off + 2 * k + 1 < tags.size
+    · simp only [hidx, ↓reduceDIte]
+      by_cases hlt : (tags[off + 2 * k + 1] &&& 0xFFFFFFFF).toNat < tid
+      · simp only [hlt, ↓reduceDIte, h _ hlt, collectUnionArmsLoop_congr tags tid off h rem (k + 1)]
+      · simp only [hlt, ↓reduceDIte]
+    · simp only [hidx, ↓reduceDIte]
+
+private theorem collectStructFieldsLoop_congr (fields : Array UInt32) (tid off : Nat)
+    {g1 g2 : Nat → Option ResolvedTy} (h : ∀ t < tid, g1 t = g2 t) :
+    ∀ rem k, collectStructFieldsLoop fields tid off g1 rem k =
+      collectStructFieldsLoop fields tid off g2 rem k
+  | 0, _ => rfl
+  | rem + 1, k => by
+    dsimp only [collectStructFieldsLoop]
+    by_cases hidx : off + k < fields.size
+    · simp only [hidx, ↓reduceDIte]
+      by_cases hlt : fields[off + k].toNat < tid
+      · simp only [hlt, ↓reduceDIte, h _ hlt,
+          collectStructFieldsLoop_congr fields tid off h rem (k + 1)]
+      · simp only [hlt, ↓reduceDIte]
+    · simp only [hidx, ↓reduceDIte]
+
+private theorem romToResolvedTyStep_congr (r : BareRom) (tid : Nat)
+    {g1 g2 : Nat → Option ResolvedTy} (h : ∀ t < tid, g1 t = g2 t) :
+    romToResolvedTyStep r g1 tid = romToResolvedTyStep r g2 tid := by
+  dsimp only [romToResolvedTyStep]
+  by_cases htid : tid < r.nodes.size
+  · simp only [htid, ↓reduceDIte]
+    by_cases h0 : r.nodes[tid].opc == opUint; · simp only [h0, ↓reduceIte]
+    simp only [h0, Bool.false_eq_true, ↓reduceIte]
+    by_cases h1 : r.nodes[tid].opc == opInt; · simp only [h1, ↓reduceIte]
+    simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : r.nodes[tid].opc == opBool; · simp only [h2, ↓reduceIte]
+    simp only [h2, Bool.false_eq_true, ↓reduceIte]
+    by_cases h3 : r.nodes[tid].opc == opVoid; · simp only [h3, ↓reduceIte]
+    simp only [h3, Bool.false_eq_true, ↓reduceIte]
+    by_cases h4 : r.nodes[tid].opc == opStr; · simp only [h4, ↓reduceIte]
+    simp only [h4, Bool.false_eq_true, ↓reduceIte]
+    by_cases h5 : r.nodes[tid].opc == opDataVar; · simp only [h5, ↓reduceIte]
+    simp only [h5, Bool.false_eq_true, ↓reduceIte]
+    by_cases h6 : r.nodes[tid].opc == opFixed; · simp only [h6, ↓reduceIte]
+    simp only [h6, Bool.false_eq_true, ↓reduceIte]
+    by_cases h7 : r.nodes[tid].opc == opEnum; · simp only [h7, ↓reduceIte]
+    simp only [h7, Bool.false_eq_true, ↓reduceIte]
+    by_cases h8 : r.nodes[tid].opc == opOpt
+    · simp only [h8, ↓reduceIte]
+      by_cases hlt : r.nodes[tid].a.toNat < tid
+      · simp only [hlt, ↓reduceDIte, h _ hlt]
+      · simp only [hlt, ↓reduceDIte]
+    simp only [h8, Bool.false_eq_true, ↓reduceIte]
+    by_cases h9 : r.nodes[tid].opc == opListVar
+    · simp only [h9, ↓reduceIte]
+      by_cases hlt : r.nodes[tid].a.toNat < tid
+      · simp only [hlt, ↓reduceDIte, h _ hlt]
+      · simp only [hlt, ↓reduceDIte]
+    simp only [h9, Bool.false_eq_true, ↓reduceIte]
+    by_cases h10 : r.nodes[tid].opc == opListFixed
+    · simp only [h10, ↓reduceIte]
+      by_cases hlt : r.nodes[tid].a.toNat < tid
+      · simp only [hlt, ↓reduceDIte, h _ hlt]
+      · simp only [hlt, ↓reduceDIte]
+    simp only [h10, Bool.false_eq_true, ↓reduceIte]
+    by_cases h11 : r.nodes[tid].opc == opMap
+    · simp only [h11, ↓reduceIte]
+      by_cases hbd : r.nodes[tid].a.toNat + 1 < r.fields.size
+      · simp only [hbd, ↓reduceDIte]
+        by_cases hk : (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat < tid
+        · simp only [hk, ↓reduceDIte]
+          by_cases hv : r.fields[r.nodes[tid].a.toNat + 1].toNat < tid
+          · simp only [hv, ↓reduceDIte, h _ hk, h _ hv]
+          · simp only [hv, ↓reduceDIte]
+        · simp only [hk, ↓reduceDIte]
+      · simp only [hbd, ↓reduceDIte]
+    simp only [h11, Bool.false_eq_true, ↓reduceIte]
+    by_cases h12 : r.nodes[tid].opc == opUnion
+    · simp only [h12, ↓reduceIte]
+      rw [collectUnionArmsLoop_congr r.tags tid _ h]
+    simp only [h12, Bool.false_eq_true, ↓reduceIte]
+    by_cases h13 : r.nodes[tid].opc == opStruct
+    · simp only [h13, ↓reduceIte]
+      rw [collectStructFieldsLoop_congr r.fields tid _ h]
+    simp only [h13, Bool.false_eq_true, ↓reduceIte]
+  · simp only [htid, ↓reduceDIte]
+
+private theorem romToResolvedTyFuel_eq_of_lt (r : BareRom) :
+    ∀ (fuel₁ fuel₂ tid : Nat), tid < fuel₁ → tid < fuel₂ →
+      romToResolvedTyFuel r fuel₁ tid = romToResolvedTyFuel r fuel₂ tid
+  | 0, _, _, h1, _ => absurd h1 (Nat.not_lt_zero _)
+  | _, 0, _, _, h2 => absurd h2 (Nat.not_lt_zero _)
+  | fuel₁ + 1, fuel₂ + 1, tid, h1, h2 =>
+    romToResolvedTyStep_congr r tid fun t ht =>
+      romToResolvedTyFuel_eq_of_lt r fuel₁ fuel₂ t (Nat.lt_of_lt_of_le ht (Nat.lt_succ_iff.mp h1))
+        (Nat.lt_of_lt_of_le ht (Nat.lt_succ_iff.mp h2))
+
+/-- One-step unfolding equation for `romToResolvedTy?` (replacing WF `.eq_def`). -/
+theorem romToResolvedTy?_unfold (r : BareRom) (tid : Nat) :
+    romToResolvedTy? r tid =
+      if h : tid < r.nodes.size then
+        let n := r.nodes[tid]
+        if n.opc == opUint then some .uint
+        else if n.opc == opInt then some .int
+        else if n.opc == opBool then some .bool
+        else if n.opc == opVoid then some .void
+        else if n.opc == opStr then some .str
+        else if n.opc == opDataVar then some (.data none)
+        else if n.opc == opFixed then
+          if n.flags == fixedFlagUint then
+            if n.b == 1 then some .u8 else if n.b == 2 then some .u16
+            else if n.b == 4 then some .u32 else if n.b == 8 then some .u64 else none
+          else if n.flags == fixedFlagSint then
+            if n.b == 1 then some .i8 else if n.b == 2 then some .i16
+            else if n.b == 4 then some .i32 else if n.b == 8 then some .i64 else none
+          else if n.flags == fixedFlagFloat then
+            if n.b == 4 then some .f32 else if n.b == 8 then some .f64 else none
+          else if n.flags == fixedFlagData then some (.data (some n.b)) else none
+        else if n.opc == opEnum then
+          if n.a.toNat + n.b.toNat ≤ r.tags.size then
+            some (.enum (collectEnumTags r.tags n.a.toNat n.b.toNat 0))
+          else none
+        else if n.opc == opOpt then
+          if _ : n.a.toNat < tid then
+            (romToResolvedTy? r n.a.toNat).map .optional
+          else none
+        else if n.opc == opListVar then
+          if _ : n.a.toNat < tid then
+            (romToResolvedTy? r n.a.toNat).map fun et => .list et none
+          else none
+        else if n.opc == opListFixed then
+          if _ : n.a.toNat < tid then
+            (romToResolvedTy? r n.a.toNat).map fun et => .list et (some n.b)
+          else none
+        else if n.opc == opMap then
+          if hbd : n.a.toNat + 1 < r.fields.size then
+            let ktid := (r.fields[n.a.toNat]'(by omega)).toNat
+            let vtid := r.fields[n.a.toNat + 1].toNat
+            if _ : ktid < tid then
+              if _ : vtid < tid then
+                match romToResolvedTy? r ktid, romToResolvedTy? r vtid with
+                | some kt, some vt => kt.asKeyTy?.map fun k => .map k vt
+                | _, _ => none
+              else none
+            else none
+          else none
+        else if n.opc == opUnion then
+          collectUnionArms r tid n.a.toNat n.b.toNat 0 |>.map .union
+        else if n.opc == opStruct then
+          collectStructFields r tid n.a.toNat n.b.toNat 0 |>.map .struct
+        else none
+      else none := by
+  have hstep := romToResolvedTyStep_congr r tid (g1 := romToResolvedTyFuel r tid)
+    (g2 := romToResolvedTy? r)
+    fun t ht => romToResolvedTyFuel_eq_of_lt r tid (t + 1) t ht (Nat.lt_succ_self t)
+  exact hstep
+
+/-- One-step unfolding equation for `collectUnionArms` (replacing WF `.eq_def`). -/
+theorem collectUnionArms_unfold (r : BareRom) (tid off cnt k : Nat) :
+    collectUnionArms r tid off cnt k =
+      if _ : k < cnt then
+        if hidx : off + 2 * k + 1 < r.tags.size then
+          let tag := r.tags[off + 2 * k]'(by omega)
+          let armTid := (r.tags[off + 2 * k + 1] &&& 0xFFFFFFFF).toNat
+          if _ : armTid < tid then
+            match romToResolvedTy? r armTid, collectUnionArms r tid off cnt (k + 1) with
+            | some ty, some rest => some ((tag, ty) :: rest)
+            | _, _ => none
+          else none
+        else none
+      else some [] := by
+  unfold collectUnionArms
+  by_cases hk : k < cnt
+  · have hsub : cnt - k = (cnt - (k + 1)) + 1 := by omega
+    rw [hsub]; simp only [hk, ↓reduceDIte, collectUnionArmsLoop]
+  · have hsub : cnt - k = 0 := by omega
+    rw [hsub]; simp only [hk, ↓reduceDIte, collectUnionArmsLoop]
+
+/-- One-step unfolding equation for `collectStructFields` (replacing WF `.eq_def`). -/
+theorem collectStructFields_unfold (r : BareRom) (tid off cnt k : Nat) :
+    collectStructFields r tid off cnt k =
+      if _ : k < cnt then
+        if hidx : off + k < r.fields.size then
+          let ftid := r.fields[off + k].toNat
+          if _ : ftid < tid then
+            match romToResolvedTy? r ftid, collectStructFields r tid off cnt (k + 1) with
+            | some ty, some rest => some ((s!"f{k}", ty) :: rest)
+            | _, _ => none
+          else none
+        else none
+      else some [] := by
+  unfold collectStructFields
+  by_cases hk : k < cnt
+  · have hsub : cnt - k = (cnt - (k + 1)) + 1 := by omega
+    rw [hsub]; simp only [hk, ↓reduceDIte, collectStructFieldsLoop]
+  · have hsub : cnt - k = 0 := by omega
+    rw [hsub]; simp only [hk, ↓reduceDIte, collectStructFieldsLoop]
 
 end LeanQbe.T.Frontend.Bare
 
@@ -760,7 +993,7 @@ mutual
         (fun acc ftid => max acc (romNodeDepth st2.nodes st2.tags st2.fields ftid)) 0
       emitRomNode st2 ⟨opStruct, 0, satU16 (max 1 totSum), UInt32.ofNat off,
         UInt64.ofNat fs.length⟩ (1 + md)
-  termination_by sizeOf nt
+  termination_by structural nt
 
   private def compileNormUnionArms (declTids : Array Nat) (arms : List (UInt64 × NormTy))
       (st : RomBuild) : Except RomError (List (UInt64 × Nat) × RomBuild) :=
@@ -770,7 +1003,7 @@ mutual
       let (armTid, st1) ← compileNormAux declTids ty st
       let (tail, st2) ← compileNormUnionArms declTids rest st1
       .ok ((tag, armTid) :: tail, st2)
-  termination_by sizeOf arms
+  termination_by structural arms
 
   private def compileNormStructFields (declTids : Array Nat)
       (fs : List (String × NormTy)) (st : RomBuild) : Except RomError (List Nat × RomBuild) :=
@@ -780,7 +1013,7 @@ mutual
       let (ftid, st1) ← compileNormAux declTids ft st
       let (tail, st2) ← compileNormStructFields declTids rest st1
       .ok (ftid :: tail, st2)
-  termination_by sizeOf fs
+  termination_by structural fs
 end
 
 private def finalizeRomBuild (st : RomBuild) : Except RomError BareRom :=

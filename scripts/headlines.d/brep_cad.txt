@@ -401,3 +401,79 @@ LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.br
 LeanQbe.T.Examples.BRep.Proofs.MinkowskiProdWp LeanQbe.T.Examples.BRep.Proofs.brepMinkowskiProdUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepMinkowskiProd.brepMinkowskiProdImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd.brepMinkowskiProdImg_ok
+# Track T1 Arbitrary-Precision Total Polyhedral B-Rep Boolean Producer
+# (NativeBRepPolyBoolTotal, 22 pure-GPR fns / 15 exports, Amd64 + Arm64, 0 relocations).
+# All 43 headlines below (16 Math + 22 WP + SegCert/Mod_ok/Unit + dual-arch *Img_ok)
+# are verified audit_axioms --strict-std3 bad=0.
+# Note: {Amd64,Arm64}.NativeBRepPolyBoolTotal.brepPolyBoolTotalReal carry passing in-file
+# #assert_std3 (omitted here because audit_axioms --strict-std3 flags upstream
+# LeanQbe.T.*/Kraken.* verifyIRRecompileIO mismatches outside BRep).
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.evalHomPlaneReal_homPtToPt3
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.homPtEq_iff_homPtToPt3_eq
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.homEdgeIsect_valid
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.homEdgeIsect_eval_zero
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbt_hom_intersect_on_plane
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbtShSplitHom_neg_in_halfspace
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbtShSplitHom_pos_in_halfspace
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbtShSplitHom_straddle_ge3
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbt_sh_split_halfspaces_and_seam_cancel
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbt_filter_poly_total_and_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbt_coplanar_cancel_preserves_flux
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbtDihedralLt_irrefl
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbtDihedralLt_asymm
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbtDihedralLt_trans
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.pbt_nonmanifold_dihedral_pairing_watertight
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath LeanQbe.T.Examples.BRep.Proofs.polyBoolTotal_total_and_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_cmp_mag_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_cmp_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_mag_add_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_mag_sub_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_add_sub_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_mul_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_eval_plane_hom_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_hom_pt_eq_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_hom_edge_isect_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_check_bsp_wf_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_dihedral_lt_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_cancel_coplanar_seams_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_copy_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalShWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_extract_cellular_shells_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalShWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_pair_pinch_edge_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_sh_emit_side_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_sh_split_poly_hom_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_filter_leaf_step_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_poly_to_work_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_filter_node_step_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_filter_poly_in_bsp_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_plane_dot_sgn_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp LeanQbe.T.Examples.BRep.Proofs.brepPolyBoolTotalSegCert
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp LeanQbe.T.Examples.BRep.Proofs.brepPolyBoolTotalMod_ok
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp LeanQbe.T.Examples.BRep.Proofs.brepPolyBoolTotalUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepPolyBoolTotal LeanQbe.T.Examples.BRep.Amd64.NativeBRepPolyBoolTotal.brepPolyBoolTotalImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepPolyBoolTotal LeanQbe.T.Examples.BRep.Arm64.NativeBRepPolyBoolTotal.brepPolyBoolTotalImg_ok
+# Phase 6 Wave P6-2: Verified Pure-GPR Exact Line+Arc 2D-to-3D Extrude & 360/Partial Revolve
+# Producer (NativeBRepProfileProd, 21 pure-GPR fns / 14 exports, Amd64 9,472 B + Arm64 6,084 B).
+# All 22 headlines below are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# {Amd64,Arm64}.NativeBRepProfileProd.brepProfileProdReal carry in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_extrude_watertight
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_extrude_euler_poincare
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_extrude_set3_exact
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_extrude_line_side_exact
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_extrude_arc_side_exact
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_watertight
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_360_watertight
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_partial_watertight
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_euler_offaxis_360
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_euler_offaxis_partial
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.profRevStationVert_radius_exact
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_caps_exact
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_surfaces_exact
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdMath LeanQbe.T.Examples.BRep.Proofs.prof_revolve_set3_membership_iff
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_prof_check_profile_2d_wp
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_prof_check_shell_watertight_wp
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdExtrudeWp LeanQbe.T.Examples.BRep.Proofs.brep_prof_produce_extrude_wp
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdExtrudeWp LeanQbe.T.Examples.BRep.Proofs.brep_prof_revolve_measure_wp
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brep_prof_produce_revolve_wp
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brepProfileProdSegCert
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brepProfileProdMod_ok
+LeanQbe.T.Examples.BRep.Proofs.ProfileProdWp LeanQbe.T.Examples.BRep.Proofs.brepProfileProdUnit

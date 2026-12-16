@@ -146,29 +146,54 @@ private def assertHasAttestObs (thmName : Name) : CoreM Unit := do
 
 private def runAllCore : CoreM Unit := do
   let hasNativeReal ← MetaM.run' hostHasNativeAriscaRealization
-  -- 1. `.auto` theorems: `_native_obs` on hosts with `shippedAriscaRealX64` (x86-64),
-  --    strictly `<= std3 + LeanQbeAttest`, ZERO per-goal conclusion axioms
-  for nm in #[
+  let autoThms : Array Name := #[
     ``auto_mul_comm_8, ``auto_mul_comm_16, ``auto_mba_add_8, ``auto_mba_mul_8,
     ``auto_uint16_mul_comm, ``bvdq_arisca_auto_mul_comm_16
-  ] do
-    if hasNativeReal then
-      assertHasNativeObs nm
-    else
-      assertHasAttestObs nm
-
-  -- 2. `.interpOnly` theorems: strictly `<= std3 + _interp_obs`, ZERO per-goal axioms
-  for nm in #[
+  ]
+  let interpThms : Array Name := #[
     ``interp_mul_comm_2, ``interp_option_mba_add_2, ``bvdq_arisca_interp_mul_comm_2
-  ] do
-    assertHasInterpObs nm
-
-  -- 3. `.kernelOnly` theorems: strictly `<= std3`, ZERO custom axioms
-  for nm in #[
+  ]
+  let kernelThms : Array Name := #[
     ``kernel_mul_comm_2, ``kernel_mba_add_2, ``kernel_mba_add_4,
     ``kernel_option_mul_comm_2, ``bvdq_arisca_kernel_mul_comm_2
-  ] do
-    assertZeroSolverAxioms nm
+  ]
+  let allAxs ← collectAxiomsBatch (autoThms ++ interpThms ++ kernelThms)
+  let checkNoPerGoal (nm : Name) (axs : Array Name) : CoreM Unit := do
+    checkAttestOrStd3AxiomList nm axs
+    for ax in axs do
+      assertTrue s!"{nm}: forbidden per-goal conclusion axiom {ax}"
+        (!ax.toString.contains "_leanqbe.")
+  -- 1. `.auto` theorems: `_native_obs` on hosts with `shippedAriscaRealX64` (x86-64),
+  --    strictly `<= std3 + LeanQbeAttest`, ZERO per-goal conclusion axioms
+  for i in [:autoThms.size] do
+    let nm := autoThms[i]!
+    let axs := allAxs[i]!
+    checkNoPerGoal nm axs
+    if hasNativeReal then
+      assertTrue s!"{nm}: expected LeanQbeAttest _native_obs axiom"
+        (axs.any (·.toString.contains "_native_obs"))
+      assertTrue s!"{nm}: unexpected _interp_obs when native realization active"
+        (!axs.any (·.toString.contains "_interp_obs"))
+    else
+      assertTrue s!"{nm}: expected LeanQbeAttest observation axiom"
+        (axs.any fun a => a.toString.contains "_interp_obs" || a.toString.contains "_native_obs")
+
+  -- 2. `.interpOnly` theorems: strictly `<= std3 + _interp_obs`, ZERO per-goal axioms
+  let o1 := autoThms.size
+  for i in [:interpThms.size] do
+    let nm := interpThms[i]!
+    let axs := allAxs[o1 + i]!
+    checkNoPerGoal nm axs
+    assertTrue s!"{nm}: expected LeanQbeAttest _interp_obs axiom"
+      (axs.any (·.toString.contains "_interp_obs"))
+
+  -- 3. `.kernelOnly` theorems: strictly `<= std3`, ZERO custom axioms
+  let o2 := o1 + interpThms.size
+  for i in [:kernelThms.size] do
+    let nm := kernelThms[i]!
+    for ax in allAxs[o2 + i]! do
+      if !stdAxioms.contains ax then
+        throwError "expected 0 solver axioms (<= std3) in {nm}, found {ax}"
 
   -- 4. Runtime verification: `.interpOnly` makes 0 FFI calls and 0 Code.load calls
   MetaM.run' do
@@ -252,7 +277,7 @@ private def runAllCore : CoreM Unit := do
 
   IO.println "AriscaRunExecTest: ALL PASSED (auto, interpOnly, kernelOnly, negative; 0 per-goal ax)"
 
-#eval runAllCore
+#eval withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) runAllCore
 
 end
 

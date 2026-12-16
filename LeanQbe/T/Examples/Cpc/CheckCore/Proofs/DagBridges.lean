@@ -875,27 +875,25 @@ public theorem evalNodeExt?_some_of_validate
         | none => simp [hl] at hv0
         | some limbs =>
           simp only [hl] at hv0 ⊢
-          cases op with
-          | intPos => exact mkLit (by have h :=
-            (cpc_bool_ite_some_inv hv0).1; simp at h; exact h.1) _
-          | intNeg => exact mkLit (by have h :=
-            (cpc_bool_ite_some_inv hv0).1; simp at h; exact h.1.1) _
-          | realLit =>
-            have hok :=
+          rcases NodeOp.lit_cases op with rfl | rfl | rfl | rfl | rfl | hother
+          · exact mkLit (by have h :=
+              (cpc_bool_ite_some_inv hv0).1; simp at h; exact h.1) _
+          · exact mkLit (by have h :=
+              (cpc_bool_ite_some_inv hv0).1; simp at h; exact h.1.1) _
+          · cases hbv : locSorts[r.sortId.toNat] with
+            | bv w => simp only [← hds, hbv]; exact mkLit hbv (BitVec.ofNat w (limbsToNat limbs))
+            | _ => simp [hbv] at hv0
+          · have hok :=
+              (cpc_bool_ite_some_inv hv0).1; simp only [Bool.and_eq_true, beq_iff_eq] at hok
+            rcases Option.isSome_iff_exists.mp hok.2 with ⟨cs, hcs⟩
+            simp only [hcs]; exact mkLit hok.1 cs
+          · have hok :=
               (cpc_bool_ite_some_inv hv0).1; simp only [Bool.and_eq_true, beq_iff_eq] at hok
             rcases Option.isSome_iff_exists.mp hok.2 with ⟨q, hq⟩
             letI : RealField M.R := M.realField
             simp only [hq]; exact mkLit hok.1 (RealField.ofRat (R := M.R) q)
-          | bvLit =>
-            cases hbv : locSorts[r.sortId.toNat] with
-            | bv w => simp only [← hds, hbv]; exact mkLit hbv (BitVec.ofNat w (limbsToNat limbs))
-            | _ => simp [hbv] at hv0
-          | strLit =>
-            have hok :=
-              (cpc_bool_ite_some_inv hv0).1; simp only [Bool.and_eq_true, beq_iff_eq] at hok
-            rcases Option.isSome_iff_exists.mp hok.2 with ⟨cs, hcs⟩
-            simp only [hcs]; exact mkLit hok.1 cs
-          | _ => simp at hv0
+          · change (op.casesLit _ _ _ _ _ (fun _ : Unit => none)) () = some info at hv0
+            rw [hother] at hv0; cases hv0
       | inline0 =>
         simp only [har] at hv0; rcases cpc_bool_ite_none_inv hv0 with ⟨hbad, hv0⟩
         have hty :=
@@ -1721,7 +1719,7 @@ private theorem pureDag_in2_val (hctx : PureDagEvalCtx d tm ev holds) {i : Nat} 
         first | exact ⟨h.1.2.1, h.1.2.2⟩ | exact ⟨h.1.1, h.1.2⟩ | exact h.1)
     (hevOp : ∀ x y : Value tm.R tm.U tm.D σ,
       evalTheoryOp? tm op (d.nodeSortExt i) [⟨σ, x⟩, ⟨σ, y⟩] = some ⟨σ, f x y⟩ := by
-        intro _ _; dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+        intro _ _; dsimp only [evalTheoryOp?, NodeOp.casesOn, Bind.bind, Option.bind]
         rw [castDynList?_two]; dsimp only; (try rw [foldLeft1_two]); try rfl) :
     (castDynVal? σ (ev i)).getD d₀ = f ((castDynVal? σ (ev nr.a0.toNat)).getD d₀)
         ((castDynVal? σ (ev nr.a1.toNat)).getD d₀) := by
@@ -1881,7 +1879,7 @@ private theorem pureDag_bvBin (hctx : PureDagEvalCtx d tm ev holds) (w : Nat) {o
         [⟨.bv w, bvVal nr.a0.toNat⟩, ⟨.bv w, bvVal nr.a1.toNat⟩] =
         some ⟨.bv w, bop (bvVal nr.a0.toNat) (bvVal nr.a1.toNat)⟩ := by
       rcases hdom with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-        (dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+        (dsimp only [evalTheoryOp?, NodeOp.casesOn, Bind.bind, Option.bind]
          rw [castDynList?_two]; dsimp only; rw [foldLeft1_two]; rfl)
     have hevI := hctx.in2Eq i hi nr op _ hr har hopS hnT hni hc0 hc1
       (by rw [pureDag_ev_typed hctx (Nat.lt_trans hc0 hi) hs0 0#w,
@@ -2049,7 +2047,7 @@ private theorem pureDag_orHasDisjunct (hctx : PureDagEvalCtx d tm ev holds) {P :
       hRec hAr hopS (by decide) rfl hc0 hc1
       (by rw [pureDag_ev_bool hctx (Nat.lt_trans hc0 hLt) hs0,
               pureDag_ev_bool hctx (Nat.lt_trans hc1 hLt) hs1]
-          dsimp only [evalTheoryOp?, Bind.bind, Option.bind]
+          dsimp only [evalTheoryOp?, NodeOp.casesOn, Bind.bind, Option.bind]
           rw [castDynList?_two]; dsimp only; rw [foldLeft1_two]; rfl)
     exact ⟨hs0, hs1, fun h => (hctx.holdsEq t hLt).mpr (by rw [hevI]; exact h)⟩
   induction hOr with

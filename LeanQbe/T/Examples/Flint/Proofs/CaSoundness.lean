@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Flint.Spec.Arb
 public import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
 import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
-import Init.Omega
 
 /-!
 # End-to-End Mathematical Soundness Theorems for Calcium (`Flint/Proofs/CaSoundness.lean`)

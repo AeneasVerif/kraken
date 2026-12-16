@@ -15,7 +15,6 @@ public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Decode
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
-import Init.Omega
 meta import Lean.Elab.Term
 
 /-!

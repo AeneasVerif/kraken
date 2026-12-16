@@ -859,7 +859,7 @@ theorem nv_full_defeq_whnf_live_accel (X : XPost) :
     rw [ite_eq_right (by decide : (0#64 : BitVec 64) ≠ 2#64),
       ite_eq_right (by decide : ¬ (0#64 : BitVec 64) ≠ 0#64)]
     refine ⟨nvLiveHooks, _, by framecalc using hm3, ?_⟩
-    rw [ite_eq_left (by decide : nvLiveHooks ≠ 0#64)]
+    rw [ite_eq_left (by decide : nvLiveHooks ≠ 0#64 ∧ BitVec.setWidth 32 nvHdrApp0.tag = 5#32)]
     refine cCall_fullRec_ext (ex := Extern.mk "lk_tc_accel_dispatch" t2 t1) (by exmem)
       (hasAccel _ _ _ _ (w1_accel_hit (by decide : 0 < nvLiveInitRegs.length) (by fperm hm3) ?_))
     intro regsF m4 hgeomF hm4; dsimp only [mAdoptTcOptRes, mRd32]
@@ -1905,7 +1905,7 @@ theorem nvP2_lowerDefEqInv :
     obtain ⟨hind, _⟩ := nvP2_denV_sort0 hd
     refine ⟨1, ?_⟩
     dsimp only [leanTcUnitPiLoop, leanTcUnitAfterPi, collectAppArgsSpec, leanTcUnitClean,
-      mScopedLctxExit, scopedRecDepthExit, mUpd64]
+      mScopedLctxExit]
     refine p2_ext hext (by exmem) rfl ?_; dsimp only
     rw [ite_eq_right (by decide : (3#32 : BitVec 32) ≠ 7#32)]
     refine p2_ext hext (by exmem) rfl ?_; dsimp only
@@ -1917,11 +1917,7 @@ theorem nvP2_lowerDefEqInv :
     refine ⟨cur, oldN, R', hmr', fun m1 hm1 => ?_⟩
     have hm1' := hrest' m1 hm1
     refine p2_dec hext ?_
-    rcases hm1' with ⟨hΔ, hl, er, lp, rd, fl, hlp, hfl, hmem⟩
-    unfold nvP2MemInv at hmem
-    refine ⟨rd, _, by framecalc using hmem, fun m2 hm2 =>
-      hQ true false 0#32 m2 ⟨hΔ, hl, er, lp, rd - 1#64, fl, hlp, hfl,
-        by unfold nvP2MemInv; fperm hm2⟩ fun _ hc => by cases hc⟩
+    exact hQ true false 0#32 m1 hm1' fun _ hc => by cases hc
   is_def_eq_binding_realizes := fun _ => fun _ hdt _ htB => by
     rcases hdt with ⟨_, hsort⟩
     rcases htB with ⟨_, _, _, _, hc⟩ | ⟨_, _, _, _, hc⟩ <;> rw [hsort] at hc <;> cases hc

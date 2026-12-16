@@ -12,1262 +12,37 @@ public import LeanQbe.T.Examples.Flint.Proofs.ArfConv
 public import LeanQbe.T.Examples.Flint.Proofs.Mag
 public import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 public import LeanQbe.T.Std.BigNum.Proofs.BigRatProofs
+public import LeanQbe.T.Examples.Flint.Proofs.ArfOpsBase
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Data.Rat.Lemmas
-
-/-!
-# FrameCalc WP Proofs for FLINT / Arb `arf` Ops (`28`–`32`) & `flintArfMod_ok` (`ArfOps.lean`)
-
+/-! # FrameCalc WP Proofs for FLINT / Arb `arf` Ops (`28`–`32`) & `flintArfMod_ok` (`ArfOps.lean`)
 `Γ`-parametric FrameCalc WP soundness (`set_option framecalc.check true`, `<= std3`, `0` `sorry`)
-for functions `28`–`32` of `Flint/Src/Arf.lean` and closed whole-module soundness:
-* Rigorous error-bounded arithmetic: `arf_sub_err`, `arf_mul_err`, `arf_div_err`,
-  `arf_set_fmpq_err`, `arf_sqrt_err` (reusing `ArfCore` `1`–`20` and `ArfConv` `21`–`27`)
-* Closed `106`-function module certificate: `flintArfMod_ok : ModuleOk flintArfEnv flintArfMod`
-  (`44` `Std.BigNum` + `30` `Mag` + `32` `Arf`, `0` externs, `0` exits, acyclic, `#assert_std3`).
--/
-
+for functions `28`–`32` of `Flint/Src/Arf.lean` and closed `106`-fn `flintArfMod_ok`. -/
 set_option autoImplicit false
 set_option framecalc.check true
-
 namespace LeanQbe.T.Examples.Flint.Proofs
-
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigRat LeanQbe.T.Std.BigNum.Proofs LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.Mag LeanQbe.T.Examples.Flint.Src.Arf LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
-
-private theorem d_true {p : Prop} [Decidable p] (h : decide p = true) : p := of_decide_eq_true h
-private theorem nat_le_sub_step {L s0 s1 c d : Nat}
-    (hfree : c + d ≤ L - s0) (hlen : s1 ≤ s0 + d) : c ≤ L - s1 := by
-  by_cases hc : c = 0
-  · subst hc; exact Nat.zero_le _
-  · have hpos : 0 < L - s0 := Nat.lt_of_lt_of_le (Nat.add_pos_left (Nat.pos_of_ne_zero hc) d) hfree
-    have hL : c + d + s0 ≤ L := Nat.add_le_of_le_sub (Nat.le_of_lt (Nat.lt_of_sub_pos hpos)) hfree
-    exact Nat.le_sub_of_add_le (Nat.le_trans (Nat.add_le_add_left hlen c)
-      (by rw [← Nat.add_assoc, Nat.add_right_comm]; exact hL))
-private theorem bv64_toNat_of_toInt_nn {x : BitVec 64} (h : 0 ≤ x.toInt) :
-    (x.toNat : Int) = x.toInt := by
-  have hc := x.toInt_eq_toNat_cond
-  by_cases hlt : 2 * x.toNat < 2 ^ 64
-  · simp only [hlt, ↓reduceIte] at hc; exact hc.symm
-  · simp only [hlt, ↓reduceIte] at hc
-    have hneg : (x.toNat : Int) - (2 ^ 64 : Int) < 0 := by
-      have h1 : (x.toNat : Int) < (2 ^ 64 : Int) := Int.ofNat_lt.mpr x.isLt
-      have := Int.sub_lt_sub_right h1 (2 ^ 64 : Int); rwa [Int.sub_self] at this
-    exact absurd h (Int.not_le.mpr (hc ▸ hneg))
-private theorem nat_lin_add (a b c d M : Nat) :
-    a * M + c + (b * M + d) = (a + b) * M + (c + d) := by rw [Nat.add_mul]; ac_rfl
-private theorem nat_lin_le {a b c d M : Nat} (h1 : a ≤ c) (h2 : b ≤ d) :
-    a * M + b ≤ c * M + d := Nat.add_le_add (Nat.mul_le_mul_right M h1) h2
-private theorem pool_free_mono {st st' : PoolState} {c d : Nat} (hExt : st.Extends st')
-    (hfree : c + d ≤ st.freeLimbs) (hlen : st'.len ≤ st.len + d) : c ≤ st'.freeLimbs := by
-  unfold PoolState.freeLimbs at hfree ⊢; rw [hExt.2.2.1]; exact nat_le_sub_step hfree hlen
-private theorem nat_div_6m4 {a b M : Nat} (ha : a ≤ M) (hb : b ≤ M) :
-    3 * a + 3 * b + 1 ≤ 6 * M + 4 := by
-  have h := Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_left 3 ha) (Nat.mul_le_mul_left 3 hb))
-    (d_true rfl : 1 ≤ 4)
-  rwa [← Nat.add_mul] at h
-private theorem int_natAbs_of_neg {z : Int} (h : z < 0) : (z.natAbs : Int) = -z := by
-  rw [← Int.natAbs_neg, Int.natAbs_of_nonneg (Int.le_of_lt (Int.neg_pos.mpr h))]
-private theorem int_pos_of_ne_not_lt {z : Int} (hne : z ≠ 0) (hn : ¬ z < 0) : 0 < z :=
-  Decidable.byContradiction fun h => hne (Int.le_antisymm (Int.not_lt.mp h) (Int.not_lt.mp hn))
-private theorem bv64_add_k_fit {s : BitVec 64} {c k : Nat} (hk : k ≤ c) (hc : c < 2 ^ 58)
-    (hs : 0 < s.toNat) (hfit : s.toNat + c < 2 ^ 64) :
-    0 < (s + BitVec.ofNat 64 k).toNat ∧ (s + BitVec.ofNat 64 k).toNat + (c - k) < 2 ^ 64 ∧
-    c - k < 2 ^ 58 := by
-  have hk64 : k < 2 ^ 64 := Nat.lt_trans (Nat.lt_of_le_of_lt hk hc) (d_true rfl)
-  have hadd : (s + BitVec.ofNat 64 k).toNat = s.toNat + k := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64,
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_left hk s.toNat) hfit)]
-  refine ⟨hadd ▸ Nat.lt_of_lt_of_le hs (Nat.le_add_right _ k),
-    by rw [hadd, Nat.add_assoc, Nat.add_sub_of_le hk]; exact hfit,
-    Nat.lt_of_le_of_lt (Nat.sub_le c k) hc⟩
-private theorem arfShlLimbs_le (na sh : Nat) : arfShlLimbs na sh ≤ na + sh / 64 + 1 := by
-  unfold arfShlLimbs; by_cases h : sh % 64 ≠ 0 <;> simp [h]
-private theorem arf_op_bitlen_lt {st : PoolState} {h : BitVec 64} {z : Int}
-    (hden : BigInt.Denotes st h z) : natBitLen z.natAbs < 2 ^ 34 :=
-  Nat.lt_of_le_of_lt (natBitLen_le_64_mul_biLimbs z)
-    (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left (BigInt.Denotes.biLimbs_lt_max hden)
-      (d_true rfl)) (d_true rfl))
-private theorem arf_op_exp_add_bl {e : BitVec 64} {n : Nat}
-    (hlo : -arfExpBound ≤ e.toInt) (hhi : e.toInt ≤ arfExpBound) (hn : n < 2 ^ 34) :
-    (e + BitVec.ofNat 64 n).toInt = e.toInt + (n : Int) := by
-  have hnI := bv64_toInt_ofNat_small (n := n) (Nat.lt_trans hn (d_true rfl))
-  rw [bv64_toInt_add_small (a := e) (c := BitVec.ofNat 64 n)
-    (by rw [hnI]; exact Int.le_trans (d_true rfl) (Int.add_le_add hlo (Int.natCast_nonneg n)))
-    (by rw [hnI]
-        exact Int.lt_of_lt_of_le (Int.add_lt_add_of_le_of_lt hhi (Int.ofNat_lt.mpr hn))
-          (d_true rfl)), hnI]
-private theorem nat_mul_div64_le (a b : Nat) (h : a ≤ 64 * b) : a / 64 ≤ b :=
-  Nat.le_trans (Nat.div_le_div_right h)
-    (by rw [Nat.mul_div_right _ (d_true rfl)]; exact Nat.le_refl _)
-private theorem nat_div_add_le (a b : Nat) : (a + b) / 64 ≤ a / 64 + b / 64 + 1 := by
-  have h1 : a + b < 64 * (a / 64 + b / 64 + 2) := by
-    have hda := Nat.div_add_mod a 64; have hdb := Nat.div_add_mod b 64
-    rw [Nat.mul_add, Nat.mul_add]
-    have hm : a % 64 + b % 64 < 64 * 2 :=
-      Nat.add_lt_add (Nat.mod_lt a (d_true rfl)) (Nat.mod_lt b (d_true rfl))
-    calc a + b = (64 * (a / 64) + a % 64) + (64 * (b / 64) + b % 64) := by rw [hda, hdb]
-      _ = (64 * (a / 64) + 64 * (b / 64)) + (a % 64 + b % 64) := by ac_rfl
-      _ < _ := Nat.add_lt_add_left hm _
-  exact Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (d_true rfl)).mpr (Nat.mul_comm 64 _ ▸ h1))
-private theorem nat_div64_lt30 {n M : Nat} (h : n / 64 ≤ M) (hm : M ≤ biOpLimbLimit / 2) :
-    n < 2 ^ 30 := by
-  have hdm := Nat.div_add_mod n 64
-  exact Nat.lt_of_le_of_lt (Nat.le_of_eq hdm.symm) (Nat.lt_of_lt_of_le
-    (Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_left 64 (Nat.le_trans h hm))
-      (Nat.mod_lt _ (d_true rfl))) (d_true rfl))
-private theorem nat_m1_2m3 (M : Nat) : M + 1 + 1 + (2 * M + 3) = 3 * M + 5 := by
-  rw [show (3 : Nat) = 1 + 2 from rfl, Nat.add_mul, Nat.one_mul,
-    show (5 : Nat) = 1 + 1 + (1 + 2) from rfl]; ac_rfl
-private theorem nat_newton_budget_dec {a b c d s rhs : Nat}
-    (hlt : a < b) (hstep : c ≤ d + s) (hinv : d + (b + 1) * s ≤ rhs) :
-    c + (a + 1) * s ≤ rhs := by
-  have h1 : (a + 1) * s + s ≤ (b + 1) * s := by
-    rw [← Nat.succ_mul]
-    exact Nat.mul_le_mul_right s (Nat.succ_le_of_lt (Nat.add_lt_add_right hlt 1))
-  have h2 := Nat.add_le_add_right hstep ((a + 1) * s); rw [Nat.add_assoc, Nat.add_comm s] at h2
-  exact Nat.le_trans h2 (Nat.le_trans (Nat.add_le_add_left h1 d) hinv)
-private theorem arf_div_len12 {s0 s1 s2 bx by_ M : Nat}
-    (h1 : s1 ≤ s0 + bx + 1) (h2 : s2 ≤ s1 + by_ + 1) (hM : bx + by_ + 4 ≤ M) : s2 ≤ s0 + M := by
-  have h := Nat.le_trans h2 (Nat.add_le_add_right (Nat.add_le_add_right h1 by_) 1)
-  have hle : bx + 1 + by_ + 1 ≤ M := by
-    have heq : bx + 1 + by_ + 1 = bx + by_ + 2 := by rw [show (2 : Nat) = 1 + 1 from rfl]; ac_rfl
-    rw [heq]; exact Nat.le_trans (Nat.add_le_add_left (d_true rfl) _) hM
-  rw [Nat.add_assoc s0 bx, Nat.add_assoc s0 (bx + 1), Nat.add_assoc s0 (bx + 1 + by_)] at h
-  exact Nat.le_trans h (Nat.add_le_add_left hle s0)
-private theorem arf_sqrt_need_bounds {prec prec' : BitVec 64} {bx : Nat} {z : Int}
-    (hprecEq : prec'.toNat = max 1 prec.toNat)
-    (hMlim : arfSqrtWorkLimbs bx prec.toNat ≤ biOpLimbLimit / 2) (hbxLe : biLimbs z ≤ bx) :
-    prec'.toNat / 64 = prec.toNat / 64 ∧
-    ((2 : BitVec 64) * (prec' + 2)).toInt = (2 * (prec'.toNat + 2) : Int) ∧
-    (BitVec.ofNat 64 (natBitLen z.natAbs)).toInt = (natBitLen z.natAbs : Int) ∧
-    (2 * (prec'.toNat + 2 : Int)) < (2 ^ 32 : Int) := by
-  have hpDivEq : prec'.toNat / 64 = prec.toNat / 64 := by
-    rw [hprecEq]; by_cases hp : prec.toNat = 0; · rw [hp]; rfl
-    · rw [Nat.max_eq_right (Nat.pos_of_ne_zero hp)]
-  have h2pLeM : 2 * (prec'.toNat / 64) ≤ arfSqrtWorkLimbs bx prec.toNat := by
-    rw [hpDivEq]; exact Nat.le_trans (Nat.le_add_left _ bx) (Nat.le_add_right _ 5)
-  have hprecLt : prec'.toNat < 2 ^ 30 :=
-    nat_div64_lt30 (Nat.le_trans (Nat.le_mul_of_pos_left _ (d_true rfl)) h2pLeM) hMlim
-  have hblz30 : natBitLen z.natAbs < 2 ^ 30 := Nat.lt_of_le_of_lt
-    (Nat.le_trans (natBitLen_le_64_mul_biLimbs z) (Nat.mul_le_mul_left 64 hbxLe))
-    (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 64 (Nat.le_trans
-      (Nat.le_trans (Nat.le_add_right bx _) (Nat.le_add_right _ 5)) hMlim)) (d_true rfl))
-  have hneedLt32 : 2 * (prec'.toNat + 2) < 2 ^ 32 :=
-    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left (Nat.add_lt_add_right hprecLt 2) (d_true rfl))
-      (d_true rfl)
-  have hN : ((2 : BitVec 64) * (prec' + 2)).toNat = 2 * (prec'.toNat + 2) := by
-    rw [BitVec.toNat_mul, BitVec.toNat_add, show (2 : BitVec 64).toNat = 2 from rfl,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right hprecLt 2) (d_true rfl)),
-      Nat.mod_eq_of_lt (Nat.lt_trans hneedLt32 (d_true rfl))]
-  exact ⟨hpDivEq,
-    by rw [bv64_toInt_eq_toNat_of_lt (by rw [hN]; exact Nat.lt_trans hneedLt32 (d_true rfl)),
-        hN, Int.natCast_mul, Int.natCast_add]; rfl,
-    bv64_toInt_ofNat_small (Nat.lt_trans hblz30 (d_true rfl)),
-    by have h := Int.ofNat_lt.mpr hneedLt32; rwa [Int.natCast_mul, Int.natCast_add] at h⟩
-private theorem arf_sqrt_u_k_bounds {precN prec'N bx shN M : Nat} {z : Int}
-    (hMdef : M = arfSqrtWorkLimbs bx precN) (hM5 : 5 ≤ M) (hMlim : M ≤ biOpLimbLimit / 2)
-    (hpDivEq : prec'N / 64 = precN / 64) (hbxLe : biLimbs z ≤ bx)
-    (hshLeN : shN ≤ 2 * (prec'N + 2) + 1) :
-    arfShlLimbs (biLimbs z) shN ≤ M - 2 ∧
-    ∀ zu : Nat, biLimbs (zu : Int) ≤ M - 2 → natBitLen zu < 2 ^ 30 ∧
-      (natBitLen zu + 1) / 2 ≤ 32 * M ∧ arfShlLimbs (biLimbs 1) ((natBitLen zu + 1) / 2) ≤ M := by
-  have hnoutU : arfShlLimbs (biLimbs z) shN ≤ M - 2 := by
-    have hdiv : shN / 64 ≤ 2 * (prec'N / 64) + 2 := by
-      have h1 : shN ≤ (prec'N + prec'N) + 5 := by
-        rw [Nat.mul_add, Nat.two_mul, Nat.add_assoc] at hshLeN; exact hshLeN
-      have h2 := Nat.le_trans (Nat.div_le_div_right h1) (nat_div_add_le (prec'N + prec'N) 5)
-      rw [show 5 / 64 = 0 from rfl, Nat.add_zero] at h2
-      have h3 := Nat.le_trans h2 (Nat.add_le_add_right (nat_div_add_le prec'N prec'N) 1)
-      rwa [← Nat.two_mul, Nat.add_assoc] at h3
-    have h4 := Nat.le_trans (arfShlLimbs_le _ _)
-      (Nat.add_le_add_right (Nat.add_le_add hbxLe hdiv) 1)
-    rw [Nat.add_assoc bx, Nat.add_assoc, show 2 + 1 = 3 from rfl, ← Nat.add_assoc] at h4
-    refine Nat.le_sub_of_add_le ?_; have h5 := Nat.add_le_add_right h4 2
-    rw [Nat.add_assoc, show 3 + 2 = 5 from rfl, hpDivEq] at h5; exact hMdef ▸ h5
-  refine ⟨hnoutU, fun zu hlimU2 => ?_⟩
-  have hbuLe : natBitLen zu ≤ 64 * (M - 2) := Nat.le_trans
-    (by simpa using natBitLen_le_64_mul_biLimbs (zu : Int)) (Nat.mul_le_mul_left 64 hlimU2)
-  have hbuLt64 : natBitLen zu < 2 ^ 30 := Nat.lt_of_le_of_lt hbuLe (Nat.lt_of_le_of_lt
-    (Nat.mul_le_mul_left 64 (Nat.le_trans (Nat.sub_le M 2) hMlim)) (d_true rfl))
-  let k := (natBitLen zu + 1) / 2; have hM2 : 2 ≤ M := Nat.le_trans (d_true rfl) hM5
-  have hkLe : k ≤ 32 * (M - 2) + 1 := by
-    have h1 : k ≤ (64 * (M - 2) + 1) / 2 := Nat.div_le_div_right (Nat.add_le_add_right hbuLe 1)
-    have h2 : (64 * (M - 2) + 1) / 2 = 32 * (M - 2) := by
-      rw [show 64 * (M - 2) = 2 * (32 * (M - 2)) from by rw [← Nat.mul_assoc],
-        Nat.mul_add_div (d_true rfl)]; rfl
-    exact Nat.le_succ_of_le (h2 ▸ h1)
-  have hkLe32M : k ≤ 32 * M := by
-    have heq : 32 * (M - 2) + 64 = 32 * M := by
-      rw [show (64 : Nat) = 32 * 2 from rfl, ← Nat.mul_add, Nat.sub_add_cancel hM2]
-    exact Nat.le_trans hkLe (Nat.le_trans (Nat.add_le_add_left (d_true rfl) _) (Nat.le_of_eq heq))
-  have hnoutS : arfShlLimbs (biLimbs 1) k ≤ M := by
-    rw [biLimbs_one]
-    have hdiv : k / 64 ≤ M - 2 := nat_mul_div64_le _ _ (Nat.le_trans hkLe (by
-      have hM3 : 1 ≤ M - 2 := Nat.le_sub_of_add_le (Nat.le_trans (d_true rfl) hM5)
-      have h := Nat.add_le_add_left
-        (Nat.le_trans (d_true rfl : 1 ≤ 32 * 1) (Nat.mul_le_mul_left 32 hM3)) (32 * (M - 2))
-      rwa [← Nat.add_mul] at h))
-    have h2 := Nat.le_trans (arfShlLimbs_le 1 k)
-      (Nat.add_le_add_right (Nat.add_le_add_left hdiv 1) 1)
-    have heq : 1 + (M - 2) + 1 = M := by
-      rw [Nat.add_comm 1, Nat.add_assoc, show 1 + 1 = 2 from rfl, Nat.sub_add_cancel hM2]
-    exact heq ▸ h2
-  exact ⟨hbuLt64, hkLe32M, hnoutS⟩
-private theorem region_merge_k {scrPtr : BitVec 64} {scrCap k : Nat} {P : Mem 64 → Prop}
-    {m : Mem 64} (hk : k ≤ scrCap) (hcap : scrCap < 2 ^ 58)
-    (hm : (region scrPtr k ⋆ region (scrPtr + BitVec.ofNat 64 k) (scrCap - k) ⋆ P) m) :
-    (region scrPtr scrCap ⋆ P) m := by
-  have heq : k + (scrCap - k) = scrCap := Nat.add_sub_of_le hk
-  have h := region_merge_step (a := k) (b := scrCap - k)
-    (heq.symm ▸ Nat.le_of_lt (Nat.lt_trans hcap (d_true rfl))) hm
-  rwa [heq] at h
-private def ctxStoreRetExpr (ctx scrPtr : BitVec 64) (scrCap : Nat) (rc : Arg Val i64) :
-    Expr Val Cont [i64] :=
-  .let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p =>
-  .store (Arg.var (t := i64) scrPtr) (Arg.var p.1)
-  (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p =>
-   .store (Arg.var (t := i64) (BitVec.ofNat 64 scrCap)) (Arg.var p.1) (.ret (rc, ())))
-private def roundAddErrExpr (ctx poolPtr scrPtr res err pErnd pEprev h re prec' : BitVec 64)
-    (scrCap : Nat) : Expr Val Cont [i64] :=
-  Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "arf_set_round_fmpz_err"
-    (Arg.var poolPtr, Arg.var res, Arg.var pErnd, Arg.var h, Arg.var re, Arg.var prec', ()) fun r =>
-  .group (sig := [[]]) (fun _ => .cons (fun _ => ctxStoreRetExpr ctx scrPtr scrCap (Arg.var r.1))
-    .nil) fun Js =>
-  .let_ (op2 (OpCode.cmp CmpOp.ne i64 Ty.bool rfl) (Arg.var r.1) (Arg.imm 0)) fun p =>
-  .jnz (Arg.var p.1) (Expr.call (as := [i64, i64, i64]) (bs := []) "mag_add"
-    (Arg.var err, Arg.var pErnd, Arg.var pEprev, ()) fun _ => .jump Js.1 ()) (.jump Js.1 ())
-private theorem wp_ld {Γ : Env} {t : Ty} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} {v : Val t} {k : Val t → Expr Val Cont rs}
-    (h : loadVal m t p = some v) (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load t (Arg.var p) k) m := ⟨v, h, hk⟩
-private theorem wp_store2_ret_and {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {ctx v1 v2 : BitVec 64} {a : Arg Val i64}
-    (h : storeOk m i64 (ctx + 8#64) ∧
-      storeOk (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) ∧
-      Q (a.val, ()) (storeMem (storeMem m i64 (ctx + 8#64) v1) i64 (ctx + 16#64) v2)) :
-    wp Γ Q X (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 8)) fun p1 =>
-      .store (t := i64) (Arg.var v1) (Arg.var p1.1)
-        (.let_ (op2 (OpCode.add i64) (Arg.var ctx) (Arg.imm 16)) fun p2 =>
-        .store (t := i64) (Arg.var v2) (Arg.var p2.1) (.ret (a, ())))) m := by
-  fsteps_straight; exact ⟨h.1, by fsteps_straight; exact ⟨h.2.1, by fsteps_straight; exact h.2.2⟩⟩
-private theorem alloc2_ok_true {p1 p2 : BitVec 64} {ok1 ok2 : Bool}
-    (hp1Nz : p1 ≠ 0#64) (hp2Nz : p2 ≠ 0#64)
-    (h1F : ok1 = false → true = false ∨ p1 = 0#64) (h2F : ok2 = false → ok1 = false ∨ p2 = 0#64) :
-    ok2 = true := by
-  cases h2 : ok2; rotate_left; · rfl
-  rcases h2F h2 with h1 | h0; rotate_left; · exact absurd h0 hp2Nz
-  rcases h1F h1 with h0 | h0; cases h0; exact absurd h0 hp1Nz
-private theorem arf_sqrt_restore_repack {ctx poolPtr scrPtr x xm xe xsp : BitVec 64}
-    {scrCap : Nat} {st stF : PoolState} {vx : ArfVal} {P : Mem 64 → Prop} {m : Mem 64}
-    (h32 : 32 ≤ scrCap) (hcap : scrCap < 2 ^ 58) (hExt : st.Extends stF)
-    (hwfX : ArfWord.Wf st xm xe xsp vx)
-    (hm : (BiPool.At poolPtr stF ⋆ MagSlot scrPtr ⋆ MagSlot (scrPtr + 16#64) ⋆
-      cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 32#64) ⋆
-      cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 32)) ⋆
-      region (scrPtr + 32#64) (scrCap - 32) ⋆
-      cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆ cell64 (x + 16#64) xsp ⋆ P) m) :
-    storeOk m i64 (ctx + 8#64) ∧
-    storeOk (storeMem m i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64) ∧
-    (ArbCtxAt ctx stF scrPtr scrCap ⋆ ArfAt stF x vx ⋆ P)
-      (storeMem (storeMem m i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64)
-        (BitVec.ofNat 64 scrCap)) := by
-  have hsp32 : region scrPtr 32 = (region scrPtr 16 ⋆ region (scrPtr + 16#64) 16) := by
-    rw [show (32 : Nat) = 16 + 16 by decide, region_split (d_true rfl)]
-  have h1 := magSlot_to_region16_sep (fperm% hm : (MagSlot scrPtr ⋆ _) m)
-  have h2 := magSlot_to_region16_sep (fperm% h1 : (MagSlot (scrPtr + 16#64) ⋆ _) m)
-  have h3 : ((region scrPtr 16 ⋆ region (scrPtr + 16#64) 16) ⋆ _) m := fperm% h2; rw [← hsp32] at h3
-  have h4 := region_merge_k (k := 32) h32 hcap (fperm% h3)
-  obtain ⟨hok1, hok2, hctxF⟩ := arbCtx_restore_hdr (m := m) hcap (fperm% h4)
-  exact ⟨hok1, hok2, fperm% (arfAt_pack (m := storeMem (storeMem m i64 (ctx + 8#64) scrPtr)
-    i64 (ctx + 16#64) (BitVec.ofNat 64 scrCap)) (ArfWord.Wf.mono hExt hwfX) (fperm% hctxF))⟩
+open ArfOpsBase
 public section
-theorem arf_get_mag_lower_wp (Γ : Env) (hMagZero : Γ.Has "mag_zero" magZeroSpec)
-    (hMagInf : Γ.Has "mag_inf" magInfSpec) (hBitlen : Γ.Has "arf_bi_bitlen" arfBiBitlenSpec)
-    (hTop64 : Γ.Has "arf_bi_top64" arfBiTop64Spec) :
-    ∀ xs m Q X, arfGetMagLowerSpec xs m Q X → Func.wp Γ arf_get_mag_lower.body xs m Q X := by
-  rintro ⟨pool, res, x, ⟨⟩⟩ m Q X ⟨st, vx, R, hwf, hm, hQ⟩
-  dsimp only [Func.wp, arf_get_mag_lower, arf_get_mag_lower_body]
-  obtain ⟨xm, xe, xsp, hwfX, hld0, hld1, hld2, hdrop⟩ := arfAt_load_triple
-    (fperm% hm : (ArfAt st x vx ⋆ (BiPool.At pool st ⋆ MagSlot res ⋆ R)) m)
-  clear hdrop; fsteps_straight; refine wp_ld hld2 ?_; fbranch hnan hnnan
-  · have hvn := (arfWord_wf_nan_iff hwfX).mp hnan; subst hvn
-    fcall! hMagZero; fsteps_straight; exact hQ (some 0) _ (magLe_none _) (by fperm)
-  fsteps_straight; refine wp_ld hld2 ?_; fbranch hnf hf
-  · have hopt : vx.absMagOpt = none := by
-      cases vx with | finite _ => exact absurd hwfX.1 hnf | _ => rfl
-    fcall! hMagInf; fsteps_straight; exact hQ none _ (by rw [hopt]; trivial) (by fperm)
-  obtain ⟨q, rfl⟩ := (arfWord_wf_finite_iff hwfX).mp hf
-  obtain ⟨_, z, hden, _, helo, hehi, rfl⟩ := hwfX
-  fsteps_straight; refine wp_ld hld0 ?_; fbranch hm1 hmNe1
-  · have hz0 : z = 0 := (BigInt.Denotes.eq_one_iff hden).mp hm1; fcall! hMagZero; fsteps_straight
-    refine hQ (some 0) _ (by rw [hz0, dyadicVal_zero_mant]; exact Rat.le_refl) (by fperm)
-  have hzNe : z ≠ 0 := fun h0 => hmNe1 ((BigInt.Denotes.eq_one_iff hden).mpr h0)
-  have hblLt := arf_op_bitlen_lt hden; fsteps_straight; refine wp_ld hld0 ?_; fcall! hBitlen
-  fsteps_straight; refine wp_ld hld0 ?_; fcall! hTop64; rename_i top sticky _ htopNz
-  obtain ⟨h63, _, hsm, hbg⟩ := htopNz hzNe
-  obtain ⟨hmLo, hmHi, hleAbs, _, _⟩ := arf_top30_mag_bounds hzNe xe.toInt h63 hsm hbg
-  fsteps_straight; refine wp_ld hld1 ?_; fsteps_straight
-  have hmBvN : (top >>> (34 : Nat)).toNat = top.toNat / 2 ^ 34 := bv64_shr_toNat_eq top 34
-  have heI := arf_op_exp_add_bl helo hehi hblLt
-  fbranch heLt heGeMin
-  · fcall! hMagZero; fsteps_straight; exact hQ (some 0) _ Rat.abs_nonneg (by fperm)
-  have heLo : -magExpBound ≤ (xe + BitVec.ofNat 64 (natBitLen z.natAbs)).toInt := by
-    rw [bv64_val_neg_bound_toInt] at heGeMin; exact heGeMin
-  fbranch heGt heLeMax
-  · rw [heI] at heGt
-    obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair_kit (1073741823 : BitVec 64)
-      (288230376151711744 : BitVec 64) magLimbMax_wf_overflow (fperm% hm : (MagSlot res ⋆ _) m)
-    fsteps_straight; rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok0, ?_⟩
-    fsteps_straight; rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok1, ?_⟩; fsteps_straight
-    refine hQ _ _ ?_ (fperm% hm')
-    rw [magLimbMax_val_overflow]; simp only [ArfVal.absMagOpt, magLe]
-    exact Rat.le_trans (Rat.le_of_lt (magVal_lt_of_exp_lt (xm := magLimbTop - 1)
-      (ym := top.toNat / 2 ^ 34) (xe := magExpBound)
-      (ye := xe.toInt + (natBitLen z.natAbs : Int)) (d_true rfl) hmLo heGt)) hleAbs
-  · have heHi' : (xe + BitVec.ofNat 64 (natBitLen z.natAbs)).toInt ≤ magExpBound := heLeMax
-    obtain ⟨hwfM, hvalM⟩ := magWord_wf_val_of_norm (man := top >>> (34 : Nat))
-      (exp := xe + BitVec.ofNat 64 (natBitLen z.natAbs))
-      (by rw [hmBvN]; exact hmLo) (by rw [hmBvN]; exact hmHi) heLo heHi'
-    obtain ⟨hok0, hok1, hm'⟩ := magSlot_store_pair_kit (top >>> (34 : Nat))
-      (xe + BitVec.ofNat 64 (natBitLen z.natAbs)) hwfM (fperm% hm : (MagSlot res ⋆ _) m)
-    fsteps_straight; rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok0, ?_⟩
-    fsteps_straight; rw [wp_store]; dsimp only [Arg.val]; refine ⟨hok1, ?_⟩; fsteps_straight
-    refine hQ _ _ (by rw [hvalM, hmBvN, heI]; exact hleAbs) (fperm% hm')
-
-theorem arf_get_si_floor_wp (Γ : Env) (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
-    (hBitlen : Γ.Has "arf_bi_bitlen" arfBiBitlenSpec)
-    (hShr : Γ.Has "arf_bi_shr_rnd" arfBiShrRndSpec) :
-    ∀ xs m Q X, arfGetSiFloorSpec xs m Q X → Func.wp Γ arf_get_si_floor.body xs m Q X := by
-  rintro ⟨pool, x, ⟨⟩⟩ m Q X ⟨st, vx, bx, R, hwf, hbx, hfree, hscr, hm, hQ⟩
-  dsimp only [Func.wp, arf_get_si_floor, arf_get_si_floor_body]
-  obtain ⟨xm, xe, xsp, hwfX, hld0, hld1, hld2, hdrop⟩ := arfAt_load_triple
-    (fperm% hm : (ArfAt st x vx ⋆ (BiPool.At pool st ⋆ R)) m)
-  clear hdrop
-  have hlen0 : st.len ≤ st.len + bx + 1 := Nat.le_trans (Nat.le_add_right st.len bx) (Nat.le_succ _)
-  fsteps_straight; refine wp_ld hld2 ?_; fbranch hnan _h
-  · fsteps_straight; have hvn := (arfWord_wf_nan_iff hwfX).mp hnan; subst hvn
-    exact hQ _ st m hwf (PoolState.Extends.refl st) hlen0 (fun _ h => nomatch h) hm
-  fsteps_straight; refine wp_ld hld2 ?_; fbranch hpi _h
-  · fsteps_straight; cases vx with
-    | posInf => exact hQ _ st m hwf (PoolState.Extends.refl st) hlen0 (fun _ h => nomatch h) hm
-    | _ => exact absurd (hpi.symm.trans hwfX.1) (d_true rfl)
-  fsteps_straight; refine wp_ld hld2 ?_; fbranch hni _h
-  · fsteps_straight; cases vx with
-    | negInf => exact hQ _ st m hwf (PoolState.Extends.refl st) hlen0 (fun _ h => nomatch h) hm
-    | _ => exact absurd (hni.symm.trans hwfX.1) (d_true rfl)
-  obtain ⟨q, rfl⟩ : ∃ q, vx = .finite q := by
-    cases vx with | finite q => exact ⟨q, rfl⟩ | _ => exact absurd hwfX.1 ‹_›
-  obtain ⟨_, z, hden, _, helo, hehi, rfl⟩ := hwfX
-  fsteps_straight; refine wp_ld hld0 ?_; fbranch hx0 hxNz
-  · fsteps_straight; have hz0 : z = 0 := (BigInt.Denotes.eq_one_iff hden).mp hx0
-    refine hQ _ st m hwf (PoolState.Extends.refl st) hlen0
-      (fun q' hq _ _ => by cases hq; rw [hz0, dyadicVal_zero_mant]; decide) hm
-  have hzNe : z ≠ 0 := fun h0 => hxNz ((BigInt.Denotes.eq_one_iff hden).mpr h0)
-  have hblz : biLimbs z ≤ bx := arfLimbsLe_extract hbx hld0 hden
-  have hmeI := arf_op_exp_add_bl helo hehi (arf_op_bitlen_lt hden)
-  fsteps_straight; refine wp_ld hld0 ?_; fcall! hIsNeg
-  fsteps_straight; refine wp_ld hld0 ?_; fcall! hBitlen
-  fsteps_straight; refine wp_ld hld1 ?_; fsteps_straight
-  fbranch hmeGt60 hmeLe60
-  · rw [hmeI] at hmeGt60
-    fjoin_vars (inv := fun rc ml => m = ml ∧
-      (∀ q' : Rat, ArfVal.finite (dyadicVal z xe.toInt) = .finite q' →
-        -(2 ^ 60 : Int) ≤ q'.floor → q'.floor ≤ (2 ^ 60 : Int) → rc.toInt = q'.floor))
-    · rintro ⟨rfl, hrc⟩; fsteps_straight
-      exact hQ rc st m hwf (PoolState.Extends.refl st) hlen0 hrc hm
-    · fbranch hneg hnn
-      · have hzLt : z < 0 := Decidable.byContradiction fun h => by simp [h] at hneg
-        fsteps_straight; exact hJ _ m ⟨rfl, fun q' hq hlo hhi => by
-          cases hq; rw [arf_get_si_floor_large_clamp hzNe hmeGt60 hlo hhi]; simp [hzLt]⟩
-      · have hzNlt : ¬ z < 0 := fun h => by simp [h] at hnn
-        fsteps_straight; exact hJ _ m ⟨rfl, fun q' hq hlo hhi => by
-          cases hq; rw [arf_get_si_floor_large_clamp hzNe hmeGt60 hlo hhi]; simp [hzNlt]⟩
-  rw [hmeI] at hmeLe60; fbranch hmeLe0 hmeGt0
-  · rw [hmeI] at hmeLe0
-    fjoin_vars (inv := fun rc32 ml => m = ml ∧
-      (∀ q' : Rat, ArfVal.finite (dyadicVal z xe.toInt) = .finite q' →
-        -(2 ^ 60 : Int) ≤ q'.floor → q'.floor ≤ (2 ^ 60 : Int) →
-          (BitVec.signExtend 64 rc32).toInt = q'.floor))
-    · rintro ⟨rfl, hrc⟩; fsteps_straight
-      exact hQ (BitVec.signExtend 64 rc32) st m hwf (PoolState.Extends.refl st) hlen0 hrc hm
-    · fbranch hneg hnn
-      · have hzLt : z < 0 := Decidable.byContradiction fun h => by simp [h] at hneg
-        fsteps_straight; exact hJ _ m ⟨rfl, fun q' hq _ _ => by
-          cases hq; rw [arf_get_si_floor_small_eq hzNe hmeLe0]; simp [hzLt]⟩
-      · have hzNlt : ¬ z < 0 := fun h => by simp [h] at hnn
-        fsteps_straight; exact hJ _ m ⟨rfl, fun q' hq _ _ => by
-          cases hq; rw [arf_get_si_floor_small_eq hzNe hmeLe0]; simp [hzNlt]⟩
-  rw [hmeI] at hmeGt0; fsteps_straight; refine wp_ld hld1 ?_; fbranch heGe0 heLt0
-  · have hxeEq : (xe.toNat : Int) = xe.toInt := bv64_toNat_of_toInt_nn heGe0
-    have hsum60 : xe.toNat + natBitLen z.natAbs ≤ 60 :=
-      Int.ofNat_le.mp (by rw [Int.natCast_add, hxeEq]; exact hmeLe60)
-    have hxe60 : xe.toNat ≤ 60 := Nat.le_trans (Nat.le_add_right _ _) hsum60
-    have hzLt60 : z.natAbs < 2 ^ 60 :=
-      natBitLen_le_iff.mp (Nat.le_trans (Nat.le_add_left _ _) hsum60)
-    have hi : isInlineInt z := by
-      unfold isInlineInt
-      have habs : (z.natAbs : Int) < (2 ^ 62 : Int) :=
-        Int.ofNat_lt.mpr (Nat.lt_trans hzLt60 (d_true rfl))
-      by_cases hz : 0 ≤ z
-      · rw [Int.natAbs_of_nonneg hz] at habs; exact ⟨Int.le_trans (d_true rfl) hz, habs⟩
-      · rw [int_natAbs_of_neg (Int.not_le.mp hz)] at habs
-        have h1 := Int.neg_le_neg (Int.le_of_lt habs); rw [Int.neg_neg] at h1
-        exact ⟨h1, Int.lt_trans (Int.not_le.mp hz) (d_true rfl)⟩
-    have hxmEq : xm = encodeInline z := by
-      rcases hden with ⟨_, rfl⟩ | ⟨hni, _⟩; · rfl
-      · exact absurd hi hni
-    have hmag := encodeInline_mag hi; dsimp only at hmag; unfold biSignBit at hmag
-    have hfit60 : z.natAbs * 2 ^ xe.toNat < 2 ^ 60 := by
-      have hm := Nat.mul_lt_mul_of_pos_right (natBitLen_lt_pow z.natAbs) (Nat.two_pow_pos xe.toNat)
-      rw [← Nat.pow_add] at hm
-      exact Nat.lt_of_lt_of_le hm (Nat.pow_le_pow_right (d_true rfl) (Nat.add_comm _ _ ▸ hsum60))
-    have hdyEq : dyadicVal z xe.toInt = ((z * ((2 ^ xe.toNat : Nat) : Int) : Int) : Rat) := by
-      rw [dyadicVal_eq_mul_zpow, Rat.intCast_mul, Rat.intCast_natCast, Rat.natCast_pow,
-        ← hxeEq, Rat.zpow_natCast]; rfl
-    have hflEq : (dyadicVal z xe.toInt).floor = z * ((2 ^ xe.toNat : Nat) : Int) := by
-      rw [hdyEq]; exact (rat_floor_eq_iff _ _).mpr
-        ⟨Rat.le_refl, Rat.intCast_lt_intCast.mpr (Int.lt_add_one_iff.mpr (Int.le_refl _))⟩
-    fsteps_straight; refine wp_ld hld1 ?_; fsteps_straight; refine wp_ld hld0 ?_
-    fsteps_straight; refine wp_ld hld0 ?_; fsteps_straight
-    fjoin_vars (inv := fun mag ml => m = ml ∧ mag = BitVec.ofNat 64 z.natAbs)
-    · rintro ⟨rfl, rfl⟩; have hzLt64 : z.natAbs < 2 ^ 64 := Nat.lt_trans hzLt60 (d_true rfl)
-      have hvN : (BitVec.ofNat 64 z.natAbs <<< (xe.toNat % 64)).toNat =
-          z.natAbs * 2 ^ xe.toNat := by
-        rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hxe60 (d_true rfl)),
-          bv64_shl_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hzLt64]
-                                exact Nat.lt_trans hfit60 (d_true rfl)),
-          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hzLt64]
-      have hvLt63 : (BitVec.ofNat 64 z.natAbs <<< (xe.toNat % 64)).toNat < 2 ^ 63 :=
-        hvN ▸ Nat.lt_trans hfit60 (d_true rfl)
-      fsteps_straight
-      fjoin_vars (inv := fun rc ml => m = ml ∧ rc.toInt = z * ((2 ^ xe.toNat : Nat) : Int))
-      · rintro ⟨rfl, hrcI⟩; fsteps_straight
-        exact hQ rc st m hwf (PoolState.Extends.refl st) hlen0
-          (fun q' hq _ _ => by cases hq; rw [hflEq, hrcI]) hm
-      · fbranch hneg hnn
-        · have hzLt : z < 0 := Decidable.byContradiction fun h => by simp [h] at hneg
-          fsteps_straight; refine hJ _ m ⟨rfl, ?_⟩; have h0I : (0 : BitVec 64).toInt = 0 := rfl
-          have hshI : (BitVec.ofNat 64 z.natAbs <<< (xe.toNat % 64)).toInt =
-              ((z.natAbs * 2 ^ xe.toNat : Nat) : Int) := by
-            rw [bv64_toInt_eq_toNat_of_lt hvLt63, hvN]
-          rw [bv64_toInt_sub_small
-            (by rw [h0I, hshI, Int.zero_sub]; exact Int.neg_le_neg (Int.le_of_lt
-                  (Int.ofNat_lt.mpr (Nat.lt_trans hfit60 (d_true rfl)))))
-            (by rw [h0I, hshI, Int.zero_sub]; exact Int.lt_of_le_of_lt
-                  (Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)) (d_true rfl)),
-            h0I, hshI, Int.zero_sub, Int.natCast_mul, ← Int.neg_mul, int_natAbs_of_neg hzLt,
-            Int.neg_neg]
-        · have hzNn : 0 ≤ z := Int.not_lt.mp fun h => by simp [h] at hnn
-          fsteps_straight; refine hJ _ m ⟨rfl, ?_⟩
-          rw [bv64_toInt_eq_toNat_of_lt hvLt63, hvN, Int.natCast_mul, Int.natAbs_of_nonneg hzNn]
-    · fbranch hneg hnn
-      · have hzLt : z < 0 := Decidable.byContradiction fun h => by simp [h] at hneg
-        fsteps_straight; exact hJ _ m ⟨rfl, by rw [hxmEq]; simpa [hzLt] using hmag⟩
-      · have hzNn : ¬ z < 0 := fun h => by simp [h] at hnn
-        fsteps_straight; exact hJ _ m ⟨rfl, by rw [hxmEq]; simpa [hzNn] using hmag⟩
-  · have h0subI : (0#64 - xe).toInt = -xe.toInt := by
-      rw [bv64_toInt_sub_small
-        (by rw [bv64_zero_toInt, Int.zero_sub]
-            exact Int.le_trans (d_true rfl) (Int.neg_le_neg hehi))
-        (by rw [bv64_zero_toInt, Int.zero_sub]; have h := Int.neg_le_neg helo
-            rw [Int.neg_neg] at h; exact Int.lt_of_le_of_lt h (d_true rfl)),
-        bv64_zero_toInt, Int.zero_sub]
-    have hshN : ((0#64 - xe).toNat : Int) = -xe.toInt :=
-      (bv64_toNat_of_toInt_nn (h0subI ▸ Int.le_of_lt (Int.neg_pos.mpr heLt0))).trans h0subI
-    have hshNz : 0#64 - xe ≠ 0#64 := fun h => by
-      have h0 : ((0#64 - xe).toNat : Int) = 0 := congrArg (fun b : BitVec 64 => (b.toNat : Int)) h
-      rw [hshN] at h0; exact Int.ne_of_gt (Int.neg_pos.mpr heLt0) h0
-    fsteps_straight; refine wp_ld hld1 ?_; fsteps_straight; refine wp_ld hld0 ?_; fsteps_straight
-    refine wp_call_spec hShr ?_; dsimp only [vals, Arg.val]
-    refine ⟨st, z, ArfAt st x _ ⋆ R, hwf, hden,
-      fun _ _ _ => Nat.le_trans (Nat.add_le_add_right hblz 1) hfree, fperm% hm,
-      fun q _ st1 m1 hwf1 hExt1 hlen1 hnonOom hqSpec hm1 => ?_⟩
-    dsimp only
-    have hqNz : q ≠ 0#64 := hnonOom hzNe hshNz
-      (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hblz) 1) hscr)
-    obtain ⟨zq, hdenQ, _, _, _, _, hqFloor, _⟩ := hqSpec.resolve_left hqNz
-    have hflEq : (dyadicVal z xe.toInt).floor = zq := by
-      have hfl := dyadicVal_floor_neg_exp z (0#64 - xe).toNat
-      have heEq : -((0#64 - xe).toNat : Int) = xe.toInt := by rw [hshN, Int.neg_neg]
-      rw [heEq] at hfl; exact hfl.trans (hqFloor rfl).symm
-    have hqBound : -(2 ^ 60 : Int) ≤ zq ∧ zq ≤ (2 ^ 60 : Int) :=
-      hflEq ▸ arf_get_si_floor_bound60 hmeLe60
-    have hqInl : isInlineInt zq :=
-      ⟨Int.le_trans (d_true rfl) hqBound.1, Int.lt_of_le_of_lt hqBound.2 (d_true rfl)⟩
-    have hqAnd1 : (q &&& 1#64) = 1#64 := BigInt.Denotes.and1_eq_one_of_inline hdenQ hqInl
-    refine wp_join0_same (q = 0#64 ∨ (q &&& 1#64) = 0#64) (fun _ hbad => by
-      rcases hbad with h | h; · exact absurd h hqNz
-      · rw [hqAnd1] at h; exact absurd h (d_true rfl)) fun Jb hJb => ?_
-    fbranch h0 _h; · fsteps_straight; exact hJb (Or.inl h0)
-    fbranch hev _h; · fsteps_straight; exact hJb (Or.inr hev)
-    have hqEnc : q = encodeInline zq := by
-      rcases hdenQ with ⟨_, rfl⟩ | ⟨hni, _⟩; · rfl
-      · exact absurd hqInl hni
-    have hsx := encodeInline_sx hqInl; unfold biSignBit at hsx
-    have hqNeOom : q ≠ biOom := hqNz; simp only [hqNeOom, ↓reduceIte] at hlen1
-    have hm1' := hm1; fsep_apply [ArfAt.mono (p := x) hExt1] at hm1'; fsteps_straight
-    refine hQ _ st1 m1 hwf1 hExt1
-      (Nat.le_trans hlen1 (Nat.add_le_add_right (Nat.add_le_add_left hblz st.len) 1))
-      (fun q' hq _ _ => ?_) (fperm% hm1')
-    cases hq; rw [hflEq, hqEnc, show (encodeInline zq >>> (1 : Nat)) = encodeInline zq >>> 1#64
-      from rfl, show (9223372036854775808 : BitVec 64) = 9223372036854775808#64 from rfl,
-      hsx, BitVec.toInt_ofInt, Int.bmod_eq_of_le (Int.le_trans (d_true rfl) hqBound.1)
-        (Int.lt_of_le_of_lt hqBound.2 (d_true rfl))]
-
-/-! ## 5. `arf_sub_err_wp`, `arf_mul_err_wp`, `arf_div_err_wp`,
-`arf_set_fmpq_err_wp`, `arf_sqrt_err_wp` -/
-
-theorem arf_sub_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
-    (hNeg : Γ.Has "arf_neg" arfNegSpec) (hAdd : Γ.Has "arf_add_err" arfAddErrSpec) :
-    ∀ xs m Q X, arfSubErrSpec xs m Q X → Func.wp Γ arf_sub_err.body xs m Q X := by
-  rintro ⟨ctx, res, err, x, y, prec, ⟨⟩⟩ m Q X
-    ⟨st, scrPtr, scrCap, bx, by_, vx, vy, R, hwf, hscrPos, hscrFit, hbx, hby,
-      ⟨hprecMax, hfree, hscr⟩, hm, hQ⟩
-  dsimp only [Func.wp, arf_sub_err, arf_sub_err_body]
-  obtain ⟨poolPtr, hcap58, hmU⟩ := arbCtx_unpack (fperm% hm : (ArbCtxAt ctx st scrPtr scrCap ⋆ _) m)
-  obtain ⟨xm, xe, xsp, hwfX, hmXu⟩ := arfAt_unpack (fperm% hmU : (ArfAt st x vx ⋆ _) m)
-  obtain ⟨ym, ye, ysp, hwfY, hmXYu⟩ := arfAt_unpack (fperm% hmXu : (ArfAt st y vy ⋆ _) m)
-  have hldx0 : loadVal m i64 x = some xm := loadVal_cell64 (fperm% hmXYu)
-  have hldy0 : loadVal m i64 y = some ym := loadVal_cell64 (fperm% hmXYu)
-  let xCells := cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆ cell64 (x + 16#64) xsp
-  let yCells := cell64 y ym ⋆ cell64 (y + 8#64) ye ⋆ cell64 (y + 16#64) ysp
-  fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmXYu)) ?_
-  fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmXYu)) ?_; fsteps_straight
-  refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
-  refine ⟨poolPtr, scrPtr, scrCap,
-    BiPool.At poolPtr st ⋆ ArfSlot res ⋆ MagSlot err ⋆ xCells ⋆ yCells ⋆ R,
-    hcap58, hscrPos, hscrFit, by dsimp only [xCells, yCells]; fperm hmXYu, fun ny m1 hny => ?_⟩
-  dsimp only; rcases hny with ⟨rfl, hm1⟩ | ⟨hnyEq, hnyNz, h24Le, hm1⟩
-  · fguard; fsteps_straight
-    have h2 := arfAt_pack (m := m1) hwfY (fperm% (arfAt_pack (m := m1) hwfX
-      (by dsimp only [xCells] at hm1; fperm hm1)))
-    exact (hQ 0#64 st .nan none m1 (Or.inl rfl) hwf (PoolState.Extends.refl st)
-      (Nat.le_add_right _ _)).2 rfl (fperm% (arbCtx_pack (m := m1) hcap58 (fperm% h2)))
-  rcases hnyEq.symm with rfl
-  have hal24 : (((if (24 : BitVec 64).toNat = 0 then 8 else (24 : BitVec 64).toNat) + 7) / 8) * 8 =
-      24 := d_true rfl
-  rw [hal24] at h24Le hm1; fbranch h0 _h; · exact absurd h0 hnyNz
-  fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hm1)) ?_; fsteps_straight
-  have hby1 : ArfLimbsLe st m1 y by_ := arfLimbsLe_mono_ext (PoolState.Extends.refl st) hldy0
-    (loadVal_cell64 (by dsimp only [yCells] at hm1; fperm hm1)) ⟨ye, ysp, hwfY⟩ hby
-  have hm1Slot : (BiPool.At poolPtr st ⋆ ArfSlot scrPtr ⋆ ArfAt st y vy ⋆
-      (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 24#64) ⋆
-       cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 24)) ⋆
-       region (scrPtr + 24#64) (scrCap - 24) ⋆ ArfSlot res ⋆ MagSlot err ⋆ xCells ⋆ R)) m1 := by
-    have hslot := sep_mono (P' := ArfSlot scrPtr) (fun _ h => region24_to_arfSlot h)
-      (fperm% hm1 : (region scrPtr 24 ⋆ _) m1)
-    have hyP := arfAt_pack (m := m1) hwfY (fperm% hslot); dsimp only [xCells]; fperm hyP
-  refine wp_call_spec hNeg ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, vy, by_, _, hwf, hby1,
-    Nat.le_trans (Nat.le_add_right (by_ + 1) (arfAddCost bx by_)) hfree, hm1Slot,
-    fun rc1 st1 m2 _ hwf1 hExt1 hlen1 => ?_⟩
-  constructor
-  · intro h1 hnyLimbs hm2; subst h1; dsimp only; fbranch h0' _h; · exact absurd h0' (d_true rfl)
-    have hbx2 : ArfLimbsLe st1 m2 x bx := arfLimbsLe_mono_ext hExt1 hldx0
-      (loadVal_cell64 (by dsimp only [xCells] at hm2; fperm hm2)) ⟨xe, xsp, hwfX⟩ hbx
-    obtain ⟨hscrPos2, hscrFit2, hcapSub2⟩ := bv64_add_k_fit h24Le hcap58 hscrPos hscrFit
-    have hxP := arfAt_pack (m := m2) (ArfWord.Wf.mono hExt1 hwfX)
-      (by dsimp only [xCells] at hm2; fperm hm2)
-    have hctx2 := arbCtx_pack (m := m2) (cap := scrCap - 24) hcapSub2 (fperm% hxP :
-      (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 24#64) ⋆
-        cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 24)) ⋆
-        BiPool.At poolPtr st1 ⋆ region (scrPtr + 24#64) (scrCap - 24) ⋆ _) m2)
-    refine wp_call_spec hAdd ?_; dsimp only [vals, Arg.val]
-    refine ⟨st1, scrPtr + 24#64, scrCap - 24, bx, by_, vx, vy.neg, ArfAt st1 y vy ⋆ R,
-      hwf1, hscrPos2, hscrFit2, hbx2, hnyLimbs,
-      ⟨hprecMax, pool_free_mono hExt1 (Nat.add_comm _ _ ▸ hfree) (Nat.add_assoc _ _ _ ▸ hlen1),
-        by rw [hExt1.2.2.2.1]; exact hscr⟩, fperm% hctx2,
-      fun rc2 st2 vr er m3 _ hwf2 hExt2 hlen2 => ?_⟩
-    have hrest : ∀ {P mX},
-        (ArbCtxAt ctx st2 (scrPtr + 24#64) (scrCap - 24) ⋆ ArfAt st2 scrPtr vy.neg ⋆ P) mX →
-        storeOk mX i64 (ctx + 8#64) ∧
-        storeOk (storeMem mX i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64) ∧
-        (ArbCtxAt ctx st2 scrPtr scrCap ⋆ P)
-          (storeMem (storeMem mX i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64)
-            (BitVec.ofNat 64 scrCap)) := fun {P} {mX} hmX => by
-      obtain ⟨pp, _, hmXu⟩ := arbCtx_unpack (fperm% hmX :
-        (ArbCtxAt ctx st2 (scrPtr + 24#64) (scrCap - 24) ⋆ _) mX)
-      have h1 := arfAt_to_region24_sep (fperm% hmXu : (ArfAt st2 scrPtr _ ⋆ _) mX)
-      have h2 := region_merge_k (k := 24) h24Le hcap58
-        (fperm% h1 : (region scrPtr 24 ⋆ region (scrPtr + 24#64) (scrCap - 24) ⋆ _) mX)
-      obtain ⟨hok1, hok2, hctx⟩ := arbCtx_restore_hdr (m := mX) hcap58 (fperm% h2)
-      exact ⟨hok1, hok2, fperm% hctx⟩
-    have hlen12 : st2.len ≤ st.len + arfSubCost bx by_ := by
-      dsimp only at hlen2 ⊢; unfold arfSubCost
-      exact Nat.le_trans hlen2
-        (Nat.le_trans (Nat.add_le_add_right hlen1 _) (Nat.le_of_eq (by ac_rfl)))
-    constructor
-    · intro h1 hcov hm3; subst h1; dsimp only
-      have hm3y := hm3; fsep_apply [ArfAt.mono (p := y) hExt2] at hm3y
-      obtain ⟨hok1, hok2, hctxF⟩ := hrest (mX := m3)
-        (P := ArfAt st2 res vr ⋆ MagAt err er ⋆ ArfAt st2 x vx ⋆ ArfAt st2 y vy ⋆ R) (fperm% hm3y)
-      exact wp_store2_ret_and ⟨hok1, hok2, (hQ 1#64 st2 vr er _ (Or.inr rfl) hwf2
-        (PoolState.Extends.trans hExt1 hExt2) hlen12).1 rfl
-        (fun qx qy hqx hqy _ => by
-          have h1 := hcov qx (-qy) hqx (by rw [hqy]; rfl) trivial
-          dsimp only at h1 ⊢; rwa [← Rat.sub_eq_add_neg] at h1) (fperm% hctxF)⟩
-    · intro h0 hm3; subst h0; dsimp only
-      have hm3y := hm3; fsep_apply [ArfAt.mono (p := y) hExt2] at hm3y
-      obtain ⟨hok1, hok2, hctxF⟩ := hrest (mX := m3)
-        (P := ArfSlot res ⋆ MagSlot err ⋆ ArfAt st2 x vx ⋆ ArfAt st2 y vy ⋆ R) (fperm% hm3y)
-      exact wp_store2_ret_and ⟨hok1, hok2, (hQ 0#64 st2 vr er _ (Or.inl rfl) hwf2
-        (PoolState.Extends.trans hExt1 hExt2) hlen12).2 rfl (fperm% hctxF)⟩
-  · intro h0 hm2; subst h0; dsimp only; fguard
-    have h1 := arfAt_pack (m := m2) (ArfWord.Wf.mono hExt1 hwfX)
-      (by dsimp only [xCells] at hm2; fperm hm2)
-    have h2 := arfSlot_to_region24_sep (fperm% h1 : (ArfSlot scrPtr ⋆ _) m2)
-    have h3 := region_merge_k (k := 24) h24Le hcap58
-      (fperm% h2 : (region scrPtr 24 ⋆ region (scrPtr + 24#64) (scrCap - 24) ⋆ _) m2)
-    obtain ⟨hok1, hok2, hctx⟩ := arbCtx_restore_hdr (m := m2) hcap58 (fperm% h3)
-    exact wp_store2_ret_and ⟨hok1, hok2, (hQ 0#64 st1 .nan none _ (Or.inl rfl) hwf1 hExt1
-      (by unfold arfSubCost; rw [← Nat.add_assoc]
-          exact Nat.le_trans hlen1 (Nat.le_add_right _ _))).2 rfl (fperm% hctx)⟩
-
-theorem arf_mul_err_wp (Γ : Env) (hNan : Γ.Has "arf_nan" arfNanSpec)
-    (hPosInf : Γ.Has "arf_pos_inf" arfPosInfSpec) (hNegInf : Γ.Has "arf_neg_inf" arfNegInfSpec)
-    (hZero : Γ.Has "arf_zero" arfZeroSpec) (hMagInf : Γ.Has "mag_inf" magInfSpec)
-    (hMagZero : Γ.Has "mag_zero" magZeroSpec) (hSgn : Γ.Has "arf_sgn" arfSgnSpec)
-    (hBiMul : Γ.Has "bi_mul" biMulSpec)
-    (hRound : Γ.Has "arf_set_round_fmpz_err" arfSetRoundFmpzErrSpec) :
-    ∀ xs m Q X, arfMulErrSpec xs m Q X → Func.wp Γ arf_mul_err.body xs m Q X := by
-  rintro ⟨ctx, res, err, x, y, prec, ⟨⟩⟩ m Q X
-    ⟨st, scrPtr, scrCap, bx, by_, vx, vy, R, hwf, _, _, hbx, hby,
-      ⟨hbxLim, hbyLim, hfree, hscr⟩, hm, hQ⟩
-  dsimp only [Func.wp, arf_mul_err, arf_mul_err_body]
-  obtain ⟨poolPtr, hcap58, hmU⟩ := arbCtx_unpack (fperm% hm : (ArbCtxAt ctx st scrPtr scrCap ⋆ _) m)
-  obtain ⟨xm, xe, xsp, hwfX, hldx0, hldx1, hldx2, hdrop1⟩ :=
-    arfAt_load_triple (fperm% hmU : (ArfAt st x vx ⋆ _) m)
-  obtain ⟨ym, ye, ysp, hwfY, hldy0, hldy1, hldy2, hdrop2⟩ :=
-    arfAt_load_triple (fperm% hmU : (ArfAt st y vy ⋆ _) m)
-  clear hdrop1 hdrop2; fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmU)) ?_
-  refine wp_join0_same (vx = .nan ∨ vy = .nan) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; clear hmU; fcall! hNan; fcall! hMagInf; fsteps_straight
-    exact (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-      (Nat.le_add_right _ _)).1 rfl (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (by fperm)
-  · intro Jnan hJnan; fsteps_straight; refine wp_ld hldx2 ?_
-    fbranch hxN _h; · fsteps_straight; exact hJnan (Or.inl ((arfWord_wf_nan_iff hwfX).mp hxN))
-    fsteps_straight; refine wp_ld hldy2 ?_
-    fbranch hyN _h; · fsteps_straight; exact hJnan (Or.inr ((arfWord_wf_nan_iff hwfY).mp hyN))
-    refine wp_join0_same (xsp ≠ 0#64 ∨ ysp ≠ 0#64) ?_ ?_
-    · intro _ _; dsimp only [Blocks.get_here]; clear hm; fcall! hSgn; fcall! hSgn
-      refine wp_join0 (fun m1 => ∃ vr : ArfVal, (ArbCtxAt ctx st scrPtr scrCap ⋆ ArfAt st res vr ⋆
-          MagSlot err ⋆ ArfAt st x vx ⋆ ArfAt st y vy ⋆ R) m1) ?_ ?_
-      · intro _ m1 ⟨vr, hm1⟩; dsimp only [Blocks.get_here]; fcall! hMagInf; fsteps_straight
-        exact (hQ 1#64 st vr none _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-          (Nat.le_add_right _ _)).1 rfl (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (by fperm)
-      · intro Jinf hJinf; refine wp_join0_same True ?_ ?_
-        · intro _ _; dsimp only [Blocks.get_here]
-          refine wp_call_spec hNan ?_; dsimp only [vals, Arg.val]
-          refine ⟨st, _, hwf, fperm% hmU, fun m1 hm1 => by
-            dsimp only; fsteps_straight
-            exact hJinf m1 ⟨.nan, fperm% (arbCtx_pack (m := m1) hcap58 (fperm% hm1))⟩⟩
-        · intro Jz hJz
-          fbranch _h1 _h2; · fsteps_straight; exact hJz trivial
-          fbranch _h1 _h2; · fsteps_straight; exact hJz trivial
-          refine wp_join0 (fun m1 => ∃ vr : ArfVal, (ArbCtxAt ctx st scrPtr scrCap ⋆
-              ArfAt st res vr ⋆ MagSlot err ⋆ ArfAt st x vx ⋆ ArfAt st y vy ⋆ R) m1) ?_ ?_
-          · intro _ m1 h1; dsimp only [Blocks.get_here]; fsteps_straight; exact hJinf m1 h1
-          · intro Jpn hJpn; fbranch _h1 _h2
-            · refine wp_call_spec hPosInf ?_; dsimp only [vals, Arg.val]
-              refine ⟨st, _, hwf, fperm% hmU, fun m1 hm1 => by
-                dsimp only; fsteps_straight
-                exact hJpn m1 ⟨.posInf, fperm% (arbCtx_pack (m := m1) hcap58 (fperm% hm1))⟩⟩
-            · refine wp_call_spec hNegInf ?_; dsimp only [vals, Arg.val]
-              refine ⟨st, _, hwf, fperm% hmU, fun m1 hm1 => by
-                dsimp only; fsteps_straight
-                exact hJpn m1 ⟨.negInf, fperm% (arbCtx_pack (m := m1) hcap58 (fperm% hm1))⟩⟩
-    · intro Ji hJi; fsteps_straight; refine wp_ld hldx2 ?_; fbranch hxNF hxF
-      · fsteps_straight; exact hJi (Or.inl hxNF)
-      fsteps_straight; refine wp_ld hldy2 ?_; fbranch hyNF hyF
-      · fsteps_straight; exact hJi (Or.inr hyNF)
-      obtain ⟨qx, rfl⟩ := (arfWord_wf_finite_iff hwfX).mp hxF
-      obtain ⟨qy, rfl⟩ := (arfWord_wf_finite_iff hwfY).mp hyF
-      obtain ⟨_, zx, hdx, _, hxlo, hxhi, rfl⟩ := hwfX
-      obtain ⟨_, zy, hdy, _, hylo, hyhi, rfl⟩ := hwfY
-      refine wp_join0_same (zx = 0 ∨ zy = 0) ?_ ?_
-      · intro _ hz; dsimp only [Blocks.get_here]; clear hmU; fcall! hZero; fcall! hMagZero
-        fsteps_straight
-        refine (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-          (Nat.le_add_right _ _)).1 rfl (fun qx' qy' hqx hqy _ => ?_) (by fperm)
-        cases hqx; cases hqy; dsimp only; rcases hz with rfl | rfl
-        · rw [dyadicVal_zero_mant, Rat.zero_mul]; exact arfRatErrCovers_refl 0
-        · rw [dyadicVal_zero_mant, Rat.mul_zero]; exact arfRatErrCovers_refl 0
-      · intro Jz hJz; fsteps_straight; refine wp_ld hldx0 ?_; fbranch hx0 _h
-        · fsteps_straight; exact hJz (Or.inl ((BigInt.Denotes.eq_one_iff hdx).mp hx0))
-        fsteps_straight; refine wp_ld hldy0 ?_; fbranch hy0 _h
-        · fsteps_straight; exact hJz (Or.inr ((BigInt.Denotes.eq_one_iff hdy).mp hy0))
-        have hbxLe : biLimbs zx ≤ bx := arfLimbsLe_extract hbx hldx0 hdx
-        have hbyLe : biLimbs zy ≤ by_ := arfLimbsLe_extract hby hldy0 hdy
-        have hsumLe : biLimbs zx + biLimbs zy ≤ bx + by_ := Nat.add_le_add hbxLe hbyLe
-        have h3mul : 2 * (bx + by_ + 1) + (bx + by_ + 1) = arfMulCost bx by_ := by
-          unfold arfMulCost; rw [Nat.mul_add, Nat.mul_one]
-          have h := nat_lin_add 2 1 2 1 (bx + by_); rwa [Nat.one_mul] at h
-        fsteps_straight; refine wp_ld hldx0 ?_; fsteps_straight; refine wp_ld hldx1 ?_
-        fsteps_straight; refine wp_ld hldy0 ?_; fsteps_straight; refine wp_ld hldy1 ?_
-        fsteps_straight; refine wp_call_spec hBiMul ?_; dsimp only [vals, Arg.val]
-        refine ⟨st, zx, zy, _, hwf, hdx, hdy, Nat.le_trans hbxLe hbxLim, Nat.le_trans hbyLe hbyLim,
-          Nat.le_trans (Nat.add_le_add_right hsumLe 1)
-            (Nat.le_trans (Nat.le_add_left _ _) (h3mul.symm ▸ hfree)),
-          Nat.le_trans (Nat.mul_le_mul_left 2 hsumLe) hscr, fperm% hmU,
-          fun prod st1 m1 hwf1 hExt1 hlen1 hprodNz hdenP hm1 => ?_⟩
-        dsimp only; fbranch h0 _h; · exact absurd h0 hprodNz
-        have hprodLim : biLimbs (zx * zy) ≤ bx + by_ := Nat.le_trans (biLimbs_mul_le zx zy) hsumLe
-        have hlen1' : st1.len ≤ st.len + (bx + by_ + 1) := by
-          rw [Nat.add_assoc st.len (biLimbs zx)] at hlen1
-          exact Nat.le_trans hlen1 (Nat.add_assoc _ _ _ ▸ Nat.add_le_add_right
-            (Nat.add_le_add_left hsumLe st.len) 1)
-        have haddE : (xe + ye).toInt = xe.toInt + ye.toInt := bv64_toInt_add_small
-          (Int.le_trans (d_true rfl) (Int.add_le_add hxlo hylo))
-          (Int.lt_of_le_of_lt (Int.add_le_add hxhi hyhi) (d_true rfl))
-        have hm1xy := hm1
-        fsep_apply [ArfAt.mono (p := x) hExt1, ArfAt.mono (p := y) hExt1] at hm1xy
-        fsteps_straight; refine wp_call_spec hRound ?_; dsimp only [vals, Arg.val]
-        refine ⟨st1, zx * zy, _, hwf1, hdenP,
-          Nat.le_trans (Nat.mul_le_mul_left 2 (Nat.add_le_add_right hprodLim 1))
-            (pool_free_mono hExt1 (h3mul.symm ▸ hfree) hlen1'),
-          fperm% hm1xy, fun rc st2 vr er m2 _ hwf2 hExt2 hlen2 => ?_⟩
-        have hlen12 : st2.len ≤ st.len + arfMulCost bx by_ := by
-          rw [← h3mul, Nat.add_comm (2 * _), ← Nat.add_assoc]
-          exact Nat.le_trans hlen2 (Nat.add_le_add hlen1'
-            (Nat.mul_le_mul_left 2 (Nat.add_le_add_right hprodLim 1)))
-        constructor
-        · intro h1 hcov _ hm2; subst h1; dsimp only; fsteps_straight
-          have hy := arbCtx_pack (m := m2) hcap58 (fperm% hm2)
-          fsep_apply [ArfAt.mono (p := x) hExt2, ArfAt.mono (p := y) hExt2] at hy
-          refine (hQ 1#64 st2 vr er m2 (Or.inr rfl) hwf2 (PoolState.Extends.trans hExt1 hExt2)
-            hlen12).1 rfl (fun qx' qy' hqx hqy _ => ?_) (fperm% hy)
-          cases hqx; cases hqy; dsimp only [lift2] at hcov ⊢; rwa [haddE, ← dyadicVal_mul] at hcov
-        · intro h0 hm2; subst h0; dsimp only; fsteps_straight
-          have hy := arbCtx_pack (m := m2) hcap58 (fperm% hm2)
-          fsep_apply [ArfAt.mono (p := x) hExt2, ArfAt.mono (p := y) hExt2] at hy
-          exact (hQ 0#64 st2 vr er m2 (Or.inl rfl) hwf2 (PoolState.Extends.trans hExt1 hExt2)
-            hlen12).2 rfl (fperm% hy)
-
-private theorem arf_div_split_40 (scrPtr : BitVec 64) :
-    region scrPtr 40 =
-      (region scrPtr 8 ⋆ region (scrPtr + 8#64) 16 ⋆ region (scrPtr + 24#64) 16) := by
-  have h1 := region_split (a := scrPtr) (n1 := 8) (n2 := 32) (d_true rfl)
-  have h2 := region_split (a := scrPtr + 8#64) (n1 := 16) (n2 := 16) (d_true rfl)
-  change region scrPtr (8 + 32) = _; rw [h1]
-  change region scrPtr 8 ⋆ region (scrPtr + 8#64) (16 + 16) = _; rw [h2]
-  rw [BitVec.add_assoc, show (8#64 : BitVec 64) + 16#64 = 24#64 by decide]; ac_rfl
-private theorem arf_div_collapse3 {scrPtr : BitVec 64} {scrCap : Nat} {wR : BitVec 64}
-    {P : Mem 64 → Prop} {m : Mem 64} (h40 : 40 ≤ scrCap) (hcap : scrCap < 2 ^ 58)
-    (hm : (cell64 scrPtr wR ⋆ MagSlot (scrPtr + 8#64) ⋆ MagSlot (scrPtr + 24#64) ⋆
-      region (scrPtr + 40#64) (scrCap - 40) ⋆ P) m) : (region scrPtr scrCap ⋆ P) m := by
-  have h1 := sep_mono (P' := region scrPtr 8) (fun _ h => cell64_to_region8 h)
-    (fperm% hm : (cell64 scrPtr wR ⋆ _) m)
-  have h2 := magSlot_to_region16_sep (fperm% h1 : (MagSlot (scrPtr + 8#64) ⋆ _) m)
-  have h3 := magSlot_to_region16_sep (fperm% h2 : (MagSlot (scrPtr + 24#64) ⋆ _) m)
-  have h4 : ((region scrPtr 8 ⋆ region (scrPtr + 8#64) 16 ⋆ region (scrPtr + 24#64) 16) ⋆
-      (region (scrPtr + 40#64) (scrCap - 40) ⋆ P)) m := fperm% h3
-  rw [← arf_div_split_40 scrPtr] at h4; exact region_merge_k (k := 40) h40 hcap (fperm% h4)
-private theorem arf_div_carve3 {scrPtr : BitVec 64} {P : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region scrPtr 40 ⋆ P) m) :
-    ∃ wRem : BitVec 64, (cell64 scrPtr wRem ⋆ MagSlot (scrPtr + 8#64) ⋆
-      MagSlot (scrPtr + 24#64) ⋆ P) m := by
-  rw [arf_div_split_40 scrPtr] at hm
-  have h1 := sep_mono (fun _ h => region8_to_cell64 h) (fperm% hm : (region scrPtr 8 ⋆ _) m)
-  rw [sep_ex_l] at h1; obtain ⟨wRem, h1⟩ := h1
-  have h2 := sep_mono (P' := MagSlot (scrPtr + 8#64)) (fun _ h => region16_to_magSlot h)
-    (fperm% h1 : (region (scrPtr + 8#64) 16 ⋆ _) m)
-  have h3 := sep_mono (P' := MagSlot (scrPtr + 24#64)) (fun _ h => region16_to_magSlot h)
-    (fperm% h2 : (region (scrPtr + 24#64) 16 ⋆ _) m)
-  exact ⟨wRem, fperm% h3⟩
-private theorem arf_div_exact_rem0 {znum zden re : Int} (hdenPos : 0 < zden)
-    (hrem0 : znum.emod zden = 0) :
-    (znum : Rat) / (zden : Rat) * (2 : Rat) ^ re = dyadicVal (znum.ediv zden) re := by
-  have hdm : zden * znum.ediv zden + znum.emod zden = znum := Int.mul_ediv_add_emod znum zden
-  rw [hrem0, Int.add_zero] at hdm
-  have h1 : (znum : Rat) = (zden : Rat) * (znum.ediv zden : Rat) := by
-    have := congrArg (fun u : Int => (u : Rat)) hdm.symm; simpa [Rat.intCast_mul] using this
-  have hne : (zden : Rat) ≠ 0 := Rat.ne_of_gt (Rat.intCast_pos.mpr hdenPos)
-  rw [h1, Rat.div_def, dyadicVal_eq_mul_zpow, Rat.mul_comm (zden : Rat),
-    Rat.mul_assoc (znum.ediv zden : Rat), Rat.mul_assoc (znum.ediv zden : Rat),
-    Rat.mul_inv_cancel _ hne, Rat.one_mul]
-private theorem arf_div_shift_pos_eq (a b : Nat) (e : Int) (k : Nat) :
-    (((a : Int) * ((2 ^ k : Nat) : Int) : Int) : Rat) / ((b : Int) : Rat) *
-        (2 : Rat) ^ (e - (k : Int)) = ((a : Int) : Rat) / ((b : Int) : Rat) * (2 : Rat) ^ e := by
-  simp only [Rat.intCast_mul, Rat.intCast_natCast, Rat.natCast_pow, Rat.div_def]
-  rw [show ((2 : Nat) : Rat) = (2 : Rat) from rfl, ← Rat.zpow_natCast, Rat.mul_assoc (a : Rat),
-    Rat.mul_comm ((2 : Rat) ^ (k : Int)), ← Rat.mul_assoc (a : Rat),
-    Rat.mul_assoc ((a : Rat) * (b : Rat)⁻¹), ← Rat.zpow_add (d_true rfl), Int.add_comm,
-    Int.sub_add_cancel]
-private theorem arf_div_shift_neg_eq (a b : Nat) (e : Int) (k : Nat) :
-    ((a : Int) : Rat) / (((b : Int) * ((2 ^ k : Nat) : Int) : Int) : Rat) *
-        (2 : Rat) ^ (e + (k : Int)) = ((a : Int) : Rat) / ((b : Int) : Rat) * (2 : Rat) ^ e := by
-  simp only [Rat.intCast_mul, Rat.intCast_natCast, Rat.natCast_pow, Rat.div_def, Rat.inv_mul_rev]
-  rw [show ((2 : Nat) : Rat) = (2 : Rat) from rfl, ← Rat.zpow_natCast,
-    Rat.mul_comm ((2 : Rat) ^ (k : Int))⁻¹, ← Rat.mul_assoc (a : Rat),
-    Rat.mul_assoc ((a : Rat) * (b : Rat)⁻¹), ← Rat.zpow_neg, ← Rat.zpow_add (d_true rfl),
-    Int.add_comm, Int.add_assoc, Int.add_right_neg, Int.add_zero]
-private theorem arf_div_ok3_true {p1 p2 p3 : BitVec 64} {ok1 ok2 ok3 : Bool}
-    (hp1Nz : p1 ≠ 0#64) (hp2Nz : p2 ≠ 0#64) (hp3Nz : p3 ≠ 0#64)
-    (h1F : ok1 = false → true = false ∨ p1 = 0#64) (h2F : ok2 = false → ok1 = false ∨ p2 = 0#64)
-    (h3F : ok3 = false → ok2 = false ∨ p3 = 0#64) : ok3 = true := by
-  cases h3 : ok3; rotate_left; · rfl
-  rcases h3F h3 with h2 | h0; rotate_left; · exact absurd h0 hp3Nz
-  rcases h2F h2 with h1 | h0; rotate_left; · exact absurd h0 hp2Nz
-  rcases h1F h1 with h0 | h0; cases h0; exact absurd h0 hp1Nz
-private theorem arf_div_shs_toInt {prec' : BitVec 64} {bx by_ : Nat} {zx zy : Int}
-    (hblx : natBitLen zx.natAbs ≤ 64 * bx) (hbly : natBitLen zy.natAbs ≤ 64 * by_)
-    (hmLim : bx + by_ + prec'.toNat / 64 + 4 ≤ biOpLimbLimit / 2) :
-    ((prec' + 2#64) + BitVec.ofNat 64 (natBitLen zy.natAbs) -
-      BitVec.ofNat 64 (natBitLen zx.natAbs)).toInt =
-      (prec'.toNat + 2 : Int) + (natBitLen zy.natAbs : Int) - (natBitLen zx.natAbs : Int) := by
-  have hprecLt : prec'.toNat < 2 ^ 30 := nat_div64_lt30
-    (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ 4)) hmLim
-  have hblxLt : natBitLen zx.natAbs < 2 ^ 30 := Nat.lt_of_le_of_lt hblx (Nat.lt_of_le_of_lt
-    (Nat.mul_le_mul_left 64 (Nat.le_trans (Nat.le_trans (Nat.le_add_right bx by_)
-      (Nat.le_add_right _ _)) (Nat.le_trans (Nat.le_add_right _ 4) hmLim))) (d_true rfl))
-  have hblyLt : natBitLen zy.natAbs < 2 ^ 30 := Nat.lt_of_le_of_lt hbly (Nat.lt_of_le_of_lt
-    (Nat.mul_le_mul_left 64 (Nat.le_trans (Nat.le_trans (Nat.le_add_left by_ bx)
-      (Nat.le_add_right _ _)) (Nat.le_trans (Nat.le_add_right _ 4) hmLim))) (d_true rfl))
-  have hp2N : (prec' + 2#64).toNat = prec'.toNat + 2 := by
-    rw [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right hprecLt 2) (d_true rfl))]
-  have hp2I := bv64_toInt_eq_toNat_of_lt
-    (hp2N.symm ▸ Nat.lt_trans (Nat.add_lt_add_right hprecLt 2) (d_true rfl))
-  have hyI := bv64_toInt_ofNat_small (n := natBitLen zy.natAbs) (Nat.lt_trans hblyLt (d_true rfl))
-  have hxI := bv64_toInt_ofNat_small (n := natBitLen zx.natAbs) (Nat.lt_trans hblxLt (d_true rfl))
-  have ha := bv64_toInt_add_small (a := prec' + 2#64) (c := BitVec.ofNat 64 (natBitLen zy.natAbs))
-    (by rw [hp2I, hp2N, hyI]; exact Int.le_trans (d_true rfl)
-          (Int.add_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)))
-    (by rw [hp2I, hp2N, hyI]
-        exact Int.lt_trans (Int.add_lt_add (Int.ofNat_lt.mpr (Nat.add_lt_add_right hprecLt 2))
-          (Int.ofNat_lt.mpr hblyLt)) (d_true rfl))
-  rw [bv64_toInt_sub_small
-    (by rw [ha, hp2I, hp2N, hyI, hxI]
-        exact Int.le_trans (d_true rfl) (Int.sub_le_sub (Int.add_nonneg (Int.natCast_nonneg _)
-          (Int.natCast_nonneg _)) (Int.le_of_lt (Int.ofNat_lt.mpr hblxLt))))
-    (by rw [ha, hp2I, hp2N, hyI, hxI]
-        exact Int.lt_of_le_of_lt (Int.sub_le_self _ (Int.natCast_nonneg _))
-          (Int.lt_trans (Int.add_lt_add (Int.ofNat_lt.mpr (Nat.add_lt_add_right hprecLt 2))
-            (Int.ofNat_lt.mpr hblyLt)) (d_true rfl))),
-    ha, hp2I, hp2N, hyI, hxI, Int.natCast_add]; rfl
-private theorem arf_div_ok3_nz {p1 p2 p3 s0 : BitVec 64} {ok1 ok2 ok3 : Bool}
-    (h1T : ok1 = true → true = true ∧ p1 = s0 + BitVec.ofNat 64 0 ∧ p1 ≠ 0#64)
-    (h2T : ok2 = true → ok1 = true ∧ p2 = s0 + BitVec.ofNat 64 8 ∧ p2 ≠ 0#64)
-    (h3T : ok3 = true → ok2 = true ∧ p3 = s0 + BitVec.ofNat 64 24 ∧ p3 ≠ 0#64) :
-    (p1 = 0#64 → ok3 = false) ∧ (p2 = 0#64 → ok3 = false) ∧ (p3 = 0#64 → ok3 = false) := by
-  refine ⟨?_, ?_, ?_⟩ <;> intro h0 <;> cases h : ok3 <;> try rfl
-  · exact absurd h0 (h1T (h2T (h3T h).1).1).2.2
-  · exact absurd h0 (h2T (h3T h).1).2.2
-  · exact absurd h0 (h3T h).2.2
-private theorem arf_div_restore_repack {ctx poolPtr scrPtr sCur cCur x y xm xe xsp ym ye ysp :
-      BitVec 64} {scrCap : Nat} {st stF : PoolState} {vx vy : ArfVal} {P : Mem 64 → Prop}
-    {m : Mem 64} (hcap58 : scrCap < 2 ^ 58) (hExt : st.Extends stF)
-    (hwfX : ArfWord.Wf st xm xe xsp vx) (hwfY : ArfWord.Wf st ym ye ysp vy)
-    (hm : (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) sCur ⋆ cell64 (ctx + 16#64) cCur ⋆
-      BiPool.At poolPtr stF ⋆ region scrPtr scrCap ⋆
-      cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆ cell64 (x + 16#64) xsp ⋆
-      cell64 y ym ⋆ cell64 (y + 8#64) ye ⋆ cell64 (y + 16#64) ysp ⋆ P) m) :
-    storeOk m i64 (ctx + 8#64) ∧
-    storeOk (storeMem m i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64) ∧
-    (ArbCtxAt ctx stF scrPtr scrCap ⋆ ArfAt stF x vx ⋆ ArfAt stF y vy ⋆ P)
-      (storeMem (storeMem m i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64)
-        (BitVec.ofNat 64 scrCap)) := by
-  obtain ⟨h1, h2, hctx⟩ := arbCtx_restore_hdr (m := m) hcap58 (fperm% hm)
-  have hx := arfAt_pack (m := storeMem (storeMem m i64 (ctx + 8#64) scrPtr) i64 (ctx + 16#64)
-      (BitVec.ofNat 64 scrCap)) (ArfWord.Wf.mono hExt hwfX) (fperm% hctx)
-  exact ⟨h1, h2, fperm% (arfAt_pack (m := storeMem (storeMem m i64 (ctx + 8#64) scrPtr)
-    i64 (ctx + 16#64) (BitVec.ofNat 64 scrCap)) (ArfWord.Wf.mono hExt hwfY) (fperm% hx))⟩
-private theorem arf_div_shift_pos_bounds {xe ye prec' shBv : BitVec 64} {bx by_ M : Nat}
-    {zx zy : Int} (hM : M = arfDivWorkLimbs bx by_ prec'.toNat)
-    (hmLim : M ≤ biOpLimbLimit / 2) (hbxLe : biLimbs zx ≤ bx) (hbyLe : biLimbs zy ≤ by_)
-    (hzxNe : zx ≠ 0) (hxlo : -arfExpBound ≤ xe.toInt) (hxhi : xe.toInt ≤ arfExpBound)
-    (hylo : -arfExpBound ≤ ye.toInt) (hyhi : ye.toInt ≤ arfExpBound)
-    (hre0I : (xe - ye).toInt = xe.toInt - ye.toInt)
-    (hshsI : shBv.toInt =
-      (prec'.toNat + 2 : Int) + (natBitLen zy.natAbs : Int) - (natBitLen zx.natAbs : Int))
-    (hshPos : 0 < shBv.toInt) :
-    shBv.toNat = prec'.toNat + 2 + natBitLen zy.natAbs - natBitLen zx.natAbs ∧
-    arfShlLimbs (biLimbs (zx.natAbs : Int)) shBv.toNat ≤ M ∧
-    ((xe - ye) - shBv).toInt = (xe.toInt - ye.toInt) - (shBv.toNat : Int) ∧
-    -(2 ^ 60 : Int) ≤ ((xe - ye) - shBv).toInt ∧ ((xe - ye) - shBv).toInt ≤ 2 ^ 60 := by
-  have hblyLt : natBitLen zy.natAbs ≤ 64 * by_ :=
-    Nat.le_trans (natBitLen_le_64_mul_biLimbs zy) (Nat.mul_le_mul_left 64 hbyLe)
-  have hshToI : (shBv.toNat : Int) = shBv.toInt := bv64_toNat_of_toInt_nn (Int.le_of_lt hshPos)
-  have hltSub : natBitLen zx.natAbs < prec'.toNat + 2 + natBitLen zy.natAbs :=
-    Int.ofNat_lt.mp (Int.sub_pos.mp
-      (by rw [Int.natCast_add, Int.natCast_add]; exact hshsI ▸ hshPos))
-  have hshN : shBv.toNat = prec'.toNat + 2 + natBitLen zy.natAbs - natBitLen zx.natAbs := by
-    apply Int.ofNat.inj; change (shBv.toNat : Int) =
-      ((prec'.toNat + 2 + natBitLen zy.natAbs - natBitLen zx.natAbs : Nat) : Int)
-    rw [hshToI, hshsI, Int.ofNat_sub (Nat.le_of_lt hltSub), Int.natCast_add, Int.natCast_add]; rfl
-  have hnoutLe : arfShlLimbs (biLimbs (zx.natAbs : Int)) shBv.toNat ≤ M := by
-    rw [hshN, hM, show biLimbs (zx.natAbs : Int) = biLimbs zx by simp [biLimbs]]
-    unfold arfDivWorkLimbs
-    have hdiv : (prec'.toNat + 2 + natBitLen zy.natAbs - natBitLen zx.natAbs) / 64 ≤
-        prec'.toNat / 64 + by_ + 2 := by
-      have h1 : prec'.toNat + 2 + natBitLen zy.natAbs - natBitLen zx.natAbs ≤
-          prec'.toNat + 1 + natBitLen zy.natAbs := by
-        have heq : prec'.toNat + 2 + natBitLen zy.natAbs =
-            (prec'.toNat + 1 + natBitLen zy.natAbs) + 1 := by
-          rw [show (2 : Nat) = 1 + 1 from rfl]; ac_rfl
-        rw [heq]; exact Nat.sub_le_of_le_add
-          (Nat.add_le_add_left (natBitLen_pos (Int.natAbs_pos.mpr hzxNe)) _)
-      have h2 := Nat.le_trans (Nat.div_le_div_right h1) (nat_div_add_le (prec'.toNat + 1) _)
-      have h3 : (prec'.toNat + 1) / 64 ≤ prec'.toNat / 64 + 1 :=
-        Nat.le_trans (nat_div_add_le prec'.toNat 1)
-          (by rw [show 1 / 64 = 0 from rfl]; exact Nat.le_refl _)
-      have h := Nat.add_le_add_right (Nat.add_le_add h3 (nat_mul_div64_le _ _ hblyLt)) 1
-      rw [Nat.add_right_comm (prec'.toNat / 64) 1 by_, Nat.add_assoc] at h; exact Nat.le_trans h2 h
-    have h5 := Nat.le_trans (arfShlLimbs_le _ _)
-      (Nat.add_le_add_right (Nat.add_le_add hbxLe hdiv) 1)
-    have heq : bx + (prec'.toNat / 64 + by_ + 2) + 1 = bx + by_ + prec'.toNat / 64 + 3 := by
-      rw [show (3 : Nat) = 2 + 1 from rfl]; ac_rfl
-    exact Nat.le_trans (heq ▸ h5) (Nat.le_succ _)
-  have hshLt : shBv.toNat < 2 ^ 30 := nat_div64_lt30 (by
-    have h := hnoutLe; unfold arfShlLimbs at h
-    exact Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans (Nat.le_add_right _ _) h)) hmLim
-  have hloR : -(2 ^ 60 : Int) ≤ (xe.toInt - ye.toInt) - (shBv.toNat : Int) :=
-    Int.le_trans (d_true rfl)
-      (Int.sub_le_sub (Int.sub_le_sub hxlo hyhi) (Int.le_of_lt (Int.ofNat_lt.mpr hshLt)))
-  have hhiR : (xe.toInt - ye.toInt) - (shBv.toNat : Int) ≤ 2 ^ 60 :=
-    Int.le_trans (Int.sub_le_self _ (Int.natCast_nonneg _))
-      (Int.le_trans (Int.sub_le_sub hxhi hylo) (d_true rfl))
-  have hreI : ((xe - ye) - shBv).toInt = (xe.toInt - ye.toInt) - (shBv.toNat : Int) := by
-    rw [bv64_toInt_sub_small (by rw [hre0I, ← hshToI]; exact Int.le_trans (d_true rfl) hloR)
-      (by rw [hre0I, ← hshToI]; exact Int.lt_of_le_of_lt hhiR (d_true rfl)), hre0I, ← hshToI]
-  exact ⟨hshN, hnoutLe, hreI, hreI ▸ hloR, hreI ▸ hhiR⟩
-private theorem arf_div_shift_neg_bounds {xe ye prec' shBv : BitVec 64} {bx by_ M : Nat}
-    {zx zy : Int} (hM : M = arfDivWorkLimbs bx by_ prec'.toNat)
-    (hmLim : M ≤ biOpLimbLimit / 2) (hbxLe : biLimbs zx ≤ bx) (hbyLe : biLimbs zy ≤ by_)
-    (hxlo : -arfExpBound ≤ xe.toInt) (hxhi : xe.toInt ≤ arfExpBound)
-    (hylo : -arfExpBound ≤ ye.toInt) (hyhi : ye.toInt ≤ arfExpBound)
-    (hre0I : (xe - ye).toInt = xe.toInt - ye.toInt)
-    (hshsI : shBv.toInt =
-      (prec'.toNat + 2 : Int) + (natBitLen zy.natAbs : Int) - (natBitLen zx.natAbs : Int))
-    (hshNeg : shBv.toInt < 0) :
-    (0#64 - shBv).toNat = natBitLen zx.natAbs - natBitLen zy.natAbs - (prec'.toNat + 2) ∧
-    (0#64 - shBv) ≠ 0#64 ∧
-    arfShlLimbs (biLimbs (zy.natAbs : Int)) (0#64 - shBv).toNat ≤ M ∧
-    ((xe - ye) + (0#64 - shBv)).toInt = (xe.toInt - ye.toInt) + ((0#64 - shBv).toNat : Int) ∧
-    -(2 ^ 60 : Int) ≤ ((xe - ye) + (0#64 - shBv)).toInt ∧
-    ((xe - ye) + (0#64 - shBv)).toInt ≤ 2 ^ 60 := by
-  have hblxLt : natBitLen zx.natAbs ≤ 64 * bx :=
-    Nat.le_trans (natBitLen_le_64_mul_biLimbs zx) (Nat.mul_le_mul_left 64 hbxLe)
-  have hbxM : bx ≤ M := by
-    rw [hM]; unfold arfDivWorkLimbs; exact Nat.le_trans (Nat.le_add_right bx by_)
-      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ 4))
-  have hblx30 : natBitLen zx.natAbs < 2 ^ 30 := Nat.lt_of_le_of_lt hblxLt
-    (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 64 (Nat.le_trans hbxM hmLim)) (d_true rfl))
-  have hnegPos : 0 < -shBv.toInt := Int.neg_pos.mpr hshNeg
-  have hltX : prec'.toNat + 2 + natBitLen zy.natAbs < natBitLen zx.natAbs := by
-    have h2 := Int.add_lt_add_right
-      (by rw [Int.natCast_add, Int.natCast_add]; exact hshsI ▸ hshNeg :
-        ((prec'.toNat + 2 + natBitLen zy.natAbs : Nat) : Int) - (natBitLen zx.natAbs : Int) < 0)
-      (natBitLen zx.natAbs : Int)
-    rw [Int.sub_add_cancel, Int.zero_add] at h2; exact Int.ofNat_lt.mp h2
-  have hnegEq : -shBv.toInt =
-      ((natBitLen zx.natAbs - natBitLen zy.natAbs - (prec'.toNat + 2) : Nat) : Int) := by
-    rw [Nat.sub_sub, Nat.add_comm (natBitLen zy.natAbs), Int.ofNat_sub (Nat.le_of_lt hltX),
-      hshsI, Int.natCast_add, Int.natCast_add, Int.sub_eq_add_neg, Int.sub_eq_add_neg,
-      Int.neg_add, Int.neg_neg, Int.add_comm]; rfl
-  have hlI : (0#64 - shBv).toInt = -shBv.toInt := by
-    rw [bv64_toInt_sub_small
-      (by rw [bv64_zero_toInt, Int.zero_sub]
-          exact Int.le_trans (d_true rfl) (Int.le_of_lt hnegPos))
-      (by rw [bv64_zero_toInt, Int.zero_sub, hnegEq]
-          exact Int.lt_trans (Int.ofNat_lt.mpr (Nat.lt_of_le_of_lt
-            (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)) hblx30)) (d_true rfl)),
-      bv64_zero_toInt, Int.zero_sub]
-  have hlToI : ((0#64 - shBv).toNat : Int) = (0#64 - shBv).toInt :=
-    bv64_toNat_of_toInt_nn (hlI ▸ Int.le_of_lt hnegPos)
-  have hlshN : (0#64 - shBv).toNat =
-      natBitLen zx.natAbs - natBitLen zy.natAbs - (prec'.toNat + 2) :=
-    Int.ofNat.inj (hlToI.trans (hlI.trans hnegEq))
-  have hlNz : 0#64 - shBv ≠ 0#64 := fun h => by
-    have h0 := congrArg BitVec.toNat h
-    rw [hlshN, Nat.sub_sub, Nat.add_comm (natBitLen zy.natAbs)] at h0
-    exact Nat.ne_of_gt (Nat.sub_pos_of_lt hltX) h0
-  have hlLt30 : (0#64 - shBv).toNat < 2 ^ 30 :=
-    hlshN ▸ Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)) hblx30
-  have hnoutLe : arfShlLimbs (biLimbs (zy.natAbs : Int)) (0#64 - shBv).toNat ≤ M := by
-    rw [hlshN, hM, show biLimbs (zy.natAbs : Int) = biLimbs zy by simp [biLimbs]]
-    unfold arfDivWorkLimbs
-    have hdiv : (natBitLen zx.natAbs - natBitLen zy.natAbs - (prec'.toNat + 2)) / 64 ≤ bx :=
-      nat_mul_div64_le _ _ (Nat.le_trans (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)) hblxLt)
-    have h1 := Nat.add_le_add_right (Nat.add_le_add hbyLe hdiv) 1; rw [Nat.add_comm by_ bx] at h1
-    exact Nat.le_trans (arfShlLimbs_le _ _) (Nat.le_trans h1
-      (Nat.le_trans (Nat.add_le_add_right (Nat.le_add_right _ _) 1)
-        (Nat.add_le_add_left (d_true rfl) _)))
-  have hloR : -(2 ^ 60 : Int) ≤ (xe.toInt - ye.toInt) + ((0#64 - shBv).toNat : Int) :=
-    Int.le_trans (d_true rfl) (Int.le_trans (Int.sub_le_sub hxlo hyhi)
-      (Int.le_add_of_nonneg_right (Int.natCast_nonneg _)))
-  have hhiR : (xe.toInt - ye.toInt) + ((0#64 - shBv).toNat : Int) ≤ 2 ^ 60 :=
-    Int.le_trans (Int.add_le_add (Int.sub_le_sub hxhi hylo)
-      (Int.le_of_lt (Int.ofNat_lt.mpr hlLt30))) (d_true rfl)
-  have hreI : ((xe - ye) + (0#64 - shBv)).toInt =
-      (xe.toInt - ye.toInt) + ((0#64 - shBv).toNat : Int) := by
-    rw [bv64_toInt_add_small (by rw [hre0I, ← hlToI]; exact Int.le_trans (d_true rfl) hloR)
-      (by rw [hre0I, ← hlToI]; exact Int.lt_of_le_of_lt hhiR (d_true rfl)), hre0I, ← hlToI]
-  exact ⟨hlshN, hlNz, hnoutLe, hreI, hreI ▸ hloR, hreI ▸ hhiR⟩
-private theorem arf_div_alloc3_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {ctx poolPtr scrPtr : BitVec 64} {scrCap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec) (hcap58 : scrCap < 2 ^ 58)
-    (hscrPos : 0 < scrPtr.toNat) (hscrFit : scrPtr.toNat + scrCap < 2 ^ 64)
-    (hm : (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) scrPtr ⋆
-      cell64 (ctx + 16#64) (BitVec.ofNat 64 scrCap) ⋆ region scrPtr scrCap ⋆ R) m)
-    {kFail : Expr Val Cont rs}
-    (hFail : ∀ sCur cCur m3, (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) sCur ⋆
-      cell64 (ctx + 16#64) cCur ⋆ region scrPtr scrCap ⋆ R) m3 → wp Γ Q X kFail m3)
-    {kOk : Tup Val [i64] → Tup Val [i64] → Tup Val [i64] → Expr Val Cont rs}
-    (hOk : ∀ wRem m3, 40 ≤ scrCap → scrPtr ≠ 0#64 →
-      (cell64 scrPtr wRem ⋆ MagSlot (scrPtr + 8#64) ⋆ MagSlot (scrPtr + 24#64) ⋆
-        cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 40#64) ⋆
-        cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 40)) ⋆
-        region (scrPtr + 40#64) (scrCap - 40) ⋆ R) m3 →
-      wp Γ Q X (kOk (scrPtr, ()) (scrPtr + 8#64, ()) (scrPtr + 24#64, ())) m3) :
-    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "arb_ctx_alloc"
-      (Arg.var ctx, Arg.imm 8, ()) fun p1 =>
-      Expr.call (as := [i64, i64]) (bs := [i64]) "arb_ctx_alloc"
-        (Arg.var ctx, Arg.imm 16, ()) fun p2 =>
-        Expr.call (as := [i64, i64]) (bs := [i64]) "arb_ctx_alloc"
-          (Arg.var ctx, Arg.imm 16, ()) fun p3 =>
-          .group (sig := [[]]) (fun _ => .cons (fun _ => kFail) .nil) fun Js =>
-            .let_ (op2 (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var p1.1) (Arg.imm 0)) fun c1 =>
-              .jnz (Arg.var c1.1) (.jump Js.1 ())
-                (.let_ (op2 (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var p2.1) (Arg.imm 0))
-                  fun c2 => .jnz (Arg.var c2.1) (.jump Js.1 ())
-                    (.let_ (op2 (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var p3.1) (Arg.imm 0))
-                      fun c3 => .jnz (Arg.var c3.1) (.jump Js.1 ()) (kOk p1 p2 p3)))) m := by
-  have ht0 := allocTrack_init (m := m) (ctx := ctx) (poolPtr := poolPtr) (s0 := scrPtr)
-    (c0 := scrCap) (R := R) hm
-  refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 8) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht0 fun p1 ok1 m1 h1T h1F ht1 => ?_
-  refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 16) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht1 fun p2 ok2 m2 h2T h2F ht2 => ?_
-  refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 16) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht2 fun p3 ok3 m3 h3T h3F ht3 => ?_
-  refine wp_join0_same (ok3 = false) (fun _ _ => by
-    obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap58 ht3; exact hFail sCur cCur m3 hmF)
-    fun _ hJaf => ?_
-  obtain ⟨hn1, hn2, hn3⟩ := arf_div_ok3_nz h1T h2T h3T
-  fbranch hp10 hp1Nz; · fsteps_straight; exact hJaf (hn1 hp10)
-  fbranch hp20 hp2Nz; · fsteps_straight; exact hJaf (hn2 hp20)
-  fbranch hp30 hp3Nz; · fsteps_straight; exact hJaf (hn3 hp30)
-  have hok3T : ok3 = true := arf_div_ok3_true hp1Nz hp2Nz hp3Nz h1F h2F h3F
-  obtain ⟨hok2T, hp3Eq, _⟩ := h3T hok3T; obtain ⟨hok1T, hp2Eq, _⟩ := h2T hok2T
-  obtain ⟨_, hp1Eq, hp1Ne0⟩ := h1T hok1T; obtain ⟨u3, h40Le, hu3Eq, hm3⟩ := ht3
-  have hu3 : u3 = 40 := hu3Eq hok3T
-  rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hp1Eq
-  simp only [Nat.zero_add, Nat.reduceAdd] at hp2Eq hp3Eq
-  subst hu3; rcases hp1Eq.symm with rfl; subst hp2Eq; subst hp3Eq
-  obtain ⟨wRem, hslots⟩ := arf_div_carve3 (fperm% hm3 : (region scrPtr 40 ⋆ _) m3)
-  exact hOk wRem m3 h40Le hp1Ne0 (fperm% hslots)
-private theorem arf_div_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {ctx poolPtr scrPtr res err x y xm xe xsp ym ye ysp rh qS re prec' : BitVec 64}
-    {scrCap bx by_ precN M : Nat} {st st6 : PoolState} {zx zy zqS : Int} {vediv : Option Rat}
-    {R : Mem 64 → Prop} {m9 : Mem 64}
-    (hRound : Γ.Has "arf_set_round_fmpz_err" arfSetRoundFmpzErrSpec)
-    (hMagAdd : Γ.Has "mag_add" magAddSpec) (h40Le : 40 ≤ scrCap) (hcap58 : scrCap < 2 ^ 58)
-    (hwf6 : st6.Wf) (hExt6 : st.Extends st6) (hdenQS : BigInt.Denotes st6 qS zqS)
-    (hMdef : M = arfDivWorkLimbs bx by_ precN) (hlimQS : biLimbs zqS ≤ M + 1)
-    (hlen6 : st6.len ≤ st.len + 7 * M + 12) (hfreeM : 10 * M + 16 ≤ st.freeLimbs)
-    (hwfX : ArfWord.Wf st xm xe xsp (.finite (dyadicVal zx xe.toInt)))
-    (hwfY : ArfWord.Wf st ym ye ysp (.finite (dyadicVal zy ye.toInt)))
-    (hcovSign : ArfRatErrCovers (dyadicVal zx xe.toInt / dyadicVal zy ye.toInt)
-      (.finite (dyadicVal zqS re.toInt)) vediv)
-    (hm9 : (BiPool.At poolPtr st6 ⋆ cell64 scrPtr rh ⋆ MagAt (scrPtr + 8#64) vediv ⋆
-      MagSlot (scrPtr + 24#64) ⋆ ArfSlot res ⋆ MagSlot err ⋆ cell64 ctx poolPtr ⋆
-      cell64 (ctx + 8#64) (scrPtr + 40#64) ⋆ cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 40)) ⋆
-      region (scrPtr + 40#64) (scrCap - 40) ⋆ cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆
-      cell64 (x + 16#64) xsp ⋆ cell64 y ym ⋆ cell64 (y + 8#64) ye ⋆ cell64 (y + 16#64) ysp ⋆ R) m9)
-    (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (vr : ArfVal) (er : Option Rat) (m' : Mem 64),
-      rc = 0#64 ∨ rc = 1#64 → st'.Wf → st.Extends st' → st'.len ≤ st.len + arfDivCost bx by_ precN →
-      (rc = 1#64 → (∀ qx qy, ArfVal.finite (dyadicVal zx xe.toInt) = ArfVal.finite qx →
-          ArfVal.finite (dyadicVal zy ye.toInt) = ArfVal.finite qy →
-          qy ≠ 0 → ArfRatErrCovers (qx / qy) vr er) →
-        (ArbCtxAt ctx st' scrPtr scrCap ⋆ ArfAt st' res vr ⋆ MagAt err er ⋆
-          ArfAt st' x (.finite (dyadicVal zx xe.toInt)) ⋆
-          ArfAt st' y (.finite (dyadicVal zy ye.toInt)) ⋆ R) m' → Q (1#64, ()) m') ∧
-      (rc = 0#64 → (ArbCtxAt ctx st' scrPtr scrCap ⋆ ArfSlot res ⋆ MagSlot err ⋆
-          ArfAt st' x (.finite (dyadicVal zx xe.toInt)) ⋆
-          ArfAt st' y (.finite (dyadicVal zy ye.toInt)) ⋆ R) m' → Q (0#64, ()) m')) :
-    wp Γ Q X (roundAddErrExpr ctx poolPtr scrPtr res err (scrPtr + 24#64) (scrPtr + 8#64)
-      qS re prec' scrCap) m9 := by
-  dsimp only [roundAddErrExpr]; refine wp_call_spec hRound ?_; dsimp only [vals, Arg.val]
-  let FT := cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 40#64) ⋆
-    cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 40)) ⋆ region (scrPtr + 40#64) (scrCap - 40) ⋆
-    cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆ cell64 (x + 16#64) xsp ⋆
-    cell64 y ym ⋆ cell64 (y + 8#64) ye ⋆ cell64 (y + 16#64) ysp ⋆ R
-  have h2q : 2 * (biLimbs zqS + 1) ≤ 2 * M + 4 := by
-    have h1 := Nat.mul_le_mul_left 2 (Nat.add_le_add_right hlimQS 1)
-    rwa [Nat.mul_add, Nat.mul_add] at h1
-  have hsumM : 2 * M + 4 + (7 * M + 12) ≤ 10 * M + 16 :=
-    nat_lin_add 2 7 4 12 M ▸ nat_lin_le (d_true rfl) (Nat.le_refl 16)
-  refine ⟨st6, zqS, _, hwf6, hdenQS, Nat.le_trans h2q
-      (pool_free_mono hExt6 (Nat.le_trans hsumM hfreeM) (by rw [← Nat.add_assoc]; exact hlen6)),
-    fperm% hm9, fun ok st7 vr vernd m10 _ hwf7 hExt7 hlen7 => ?_⟩
-  have hExtAll := PoolState.Extends.trans hExt6 hExt7
-  have hlenAll : st7.len ≤ st.len + arfDivCost bx by_ precN := by
-    unfold arfDivCost; rw [← hMdef]; have h1 := Nat.le_trans hlen7 (Nat.add_le_add hlen6 h2q)
-    rw [Nat.add_assoc st.len (7 * M), Nat.add_assoc st.len (7 * M + 12)] at h1
-    exact Nat.le_trans h1 (Nat.add_le_add_left (Nat.add_comm _ _ ▸ hsumM) st.len)
-  constructor
-  · intro h1 hcovRnd _ hm10; subst h1; dsimp only
-    refine wp_join0 (fun m11 => ∃ veSum : Option Rat, magLe (magAddOpt vernd vediv) veSum ∧
-      (BiPool.At poolPtr st7 ⋆ cell64 scrPtr rh ⋆ MagAt (scrPtr + 8#64) vediv ⋆
-        MagAt (scrPtr + 24#64) vernd ⋆ ArfAt st7 res vr ⋆ MagAt err veSum ⋆ FT) m11) ?_ ?_
-    rotate_left
-    · intro _ hJ; fguard
-      refine wp_mag_add_at hMagAdd (fperm% hm10 :
-          (MagSlot err ⋆ MagAt (scrPtr + 24#64) vernd ⋆ MagAt (scrPtr + 8#64) vediv ⋆ _) m10)
-        fun veSum m11 hleSum hm11 => by
-          fsteps_straight; exact hJ m11 ⟨veSum, hleSum, by dsimp only [FT]; fperm hm11⟩
-    intro _ m11 ⟨veSum, hleSum, hm11⟩; dsimp only [Blocks.get_here, FT] at hm11 ⊢; have h2 := hm11
-    fsep_apply [magAt_to_slot (p := scrPtr + 8#64), magAt_to_slot (p := scrPtr + 24#64)] at h2
-    obtain ⟨hok1, hok2, hctxF⟩ := arf_div_restore_repack (m := m11) hcap58 hExtAll hwfX hwfY
-      (fperm% (arf_div_collapse3 (m := m11) h40Le hcap58 (fperm% h2)))
-    exact wp_store2_ret_and ⟨hok1, hok2,
-      (hQ 1#64 st7 vr veSum _ (Or.inr rfl) hwf7 hExtAll hlenAll).1 rfl (fun qx' qy' hqx hqy _ => by
-        cases hqx; cases hqy; exact arfRatErrCovers_chain2 hcovSign hcovRnd hleSum) (fperm% hctxF)⟩
-  · intro h0 hm10; subst h0; dsimp only
-    refine wp_join0 (fun m11 => m11 = m10) ?_ ?_; rotate_left
-    · intro _ hJ; fguard; fsteps_straight; exact hJ m10 rfl
-    intro _ m11 rfl; dsimp only [Blocks.get_here]
-    have h1 := hm10; fsep_apply [magAt_to_slot (p := scrPtr + 8#64)] at h1
-    obtain ⟨hok1, hok2, hctxF⟩ := arf_div_restore_repack (m := m11) hcap58 hExtAll hwfX hwfY
-      (fperm% (arf_div_collapse3 (m := m11) h40Le hcap58 (fperm% h1)))
-    exact wp_store2_ret_and ⟨hok1, hok2,
-      (hQ 0#64 st7 vr vernd _ (Or.inl rfl) hwf7 hExtAll hlenAll).2 rfl (fperm% hctxF)⟩
-private theorem arf_div_shift_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {poolPtr ax ay xe ye prec' shBv re0 : BitVec 64} {bx by_ M : Nat} {st st1 st2 : PoolState}
-    {zx zy : Int} {RF : Mem 64 → Prop} {m5 : Mem 64} (hShl : Γ.Has "arf_bi_shl" arfBiShlSpec)
-    (hwf2 : st2.Wf) (hExt1 : st.Extends st1) (hExt2 : st1.Extends st2)
-    (hlen1 : st1.len ≤ st.len + bx + 1) (hlen2 : st2.len ≤ st1.len + by_ + 1)
-    (hdenAx : BigInt.Denotes st1 ax (zx.natAbs : Int))
-    (hdenAy : BigInt.Denotes st2 ay (zy.natAbs : Int))
-    (hM' : M = arfDivWorkLimbs bx by_ prec'.toNat) (hMlim : M ≤ biOpLimbLimit / 2)
-    (hMge : bx + by_ + 4 ≤ M) (hfreeM : 10 * M + 16 ≤ st.freeLimbs)
-    (hscrM : 6 * M + 4 ≤ st.scratch.length) (hbxLe : biLimbs zx ≤ bx) (hbyLe : biLimbs zy ≤ by_)
-    (hzxNe : zx ≠ 0) (hzyNe : zy ≠ 0) (hxlo : -arfExpBound ≤ xe.toInt)
-    (hxhi : xe.toInt ≤ arfExpBound) (hylo : -arfExpBound ≤ ye.toInt)
-    (hyhi : ye.toInt ≤ arfExpBound) (hre0Eq : re0 = xe - ye)
-    (hre0I : (xe - ye).toInt = xe.toInt - ye.toInt) (hshsI : shBv.toInt =
-      (prec'.toNat + 2 : Int) + (natBitLen zy.natAbs : Int) - (natBitLen zx.natAbs : Int))
-    (habsDiv : ((zx.natAbs : Int) : Rat) / ((zy.natAbs : Int) : Rat) *
-      (2 : Rat) ^ (xe.toInt - ye.toInt) = (dyadicVal zx xe.toInt / dyadicVal zy ye.toInt).abs)
-    (hm5 : (BiPool.At poolPtr st2 ⋆ RF) m5) {kOk : Tup Val [i64, i64, i64] → Expr Val Cont rs}
-    (hOk : ∀ num den re m6, (∃ (st3 : PoolState) (znum zden : Int), st3.Wf ∧ st2.Extends st3 ∧
-      st3.len ≤ st2.len + M + 1 ∧ BigInt.Denotes st3 num znum ∧ BigInt.Denotes st3 den zden ∧
-      0 < znum ∧ 0 < zden ∧ biLimbs znum ≤ M ∧ biLimbs zden ≤ M ∧ -(2 ^ 60 : Int) ≤ re.toInt ∧
-      re.toInt ≤ 2 ^ 60 ∧ (znum : Rat) / (zden : Rat) * (2 : Rat) ^ re.toInt =
-        (dyadicVal zx xe.toInt / dyadicVal zy ye.toInt).abs ∧
-      (BiPool.At poolPtr st3 ⋆ RF) m6) → wp Γ Q X (kOk (num, den, re, ())) m6) :
-    wp Γ Q X (.group (sig := [[i64, i64, i64]]) (fun _ => .cons (fun p => kOk p) .nil) fun Js =>
-      .let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0, ()) } fun p =>
-      .let_ (op2 (OpCode.cmp CmpOp.sgt i64 Ty.bool rfl) (Arg.var shBv) (Arg.var p.1)) fun p =>
-      .jnz (Arg.var p.1)
-        (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "arf_bi_shl"
-          (Arg.var poolPtr, Arg.var ax, Arg.var shBv, ()) fun p =>
-          .let_ (op2 (OpCode.sub i64) (Arg.var re0) (Arg.var shBv)) fun p1 =>
-          .jump Js.1 (Arg.var p.1, Arg.var ay, Arg.var p1.1, ()))
-        (.group (sig := [[i64, i64]])
-          (fun _ => .cons (fun p => .jump Js.1 (Arg.var ax, Arg.var p.1, Arg.var p.2.1, ())) .nil)
-          fun Js2 =>
-            .let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0, ()) } fun p =>
-            .let_ (op2 (OpCode.cmp CmpOp.slt i64 Ty.bool rfl) (Arg.var shBv) (Arg.var p.1)) fun p =>
-            .jnz (Arg.var p.1)
-              (.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0, ()) } fun p =>
-               .let_ (op2 (OpCode.sub i64) (Arg.var p.1) (Arg.var shBv)) fun p =>
-               Expr.call (as := [i64, i64, i64]) (bs := [i64]) "arf_bi_shl"
-                 (Arg.var poolPtr, Arg.var ay, Arg.var p.1, ()) fun p1 =>
-                 .let_ (op2 (OpCode.add i64) (Arg.var re0) (Arg.var p.1)) fun p2 =>
-                 .jump Js2.1 (Arg.var p1.1, Arg.var p2.1, ()))
-              (.jump Js2.1 (Arg.var ay, Arg.var re0, ())))) m5 := by
-  subst hre0Eq; have hzxLimEq : biLimbs (zx.natAbs : Int) = biLimbs zx := by simp [biLimbs]
-  have hzyLimEq : biLimbs (zy.natAbs : Int) = biLimbs zy := by simp [biLimbs]
-  have hzxPos : (0 : Int) < (zx.natAbs : Int) := Int.ofNat_lt.mpr (Int.natAbs_pos.mpr hzxNe)
-  have hzyPos : (0 : Int) < (zy.natAbs : Int) := Int.ofNat_lt.mpr (Int.natAbs_pos.mpr hzyNe)
-  have hMltMax : M < biMaxLimbs := Nat.lt_of_le_of_lt hMlim (d_true rfl)
-  have hbxM : bx ≤ M :=
-    Nat.le_trans (Nat.le_trans (Nat.le_add_right bx by_) (Nat.le_add_right _ 4)) hMge
-  have hbyM : by_ ≤ M :=
-    Nat.le_trans (Nat.le_trans (Nat.le_add_left by_ bx) (Nat.le_add_right _ 4)) hMge
-  have hfree2 : M + 1 ≤ st2.freeLimbs := pool_free_mono (PoolState.Extends.trans hExt1 hExt2)
-    (Nat.le_trans ((by rw [Nat.two_mul]; ac_rfl : M + 1 + M = 2 * M + 1) ▸
-      nat_lin_le (d_true rfl) (d_true rfl)) hfreeM) (arf_div_len12 hlen1 hlen2 hMge)
-  have hscr2 : M + M ≤ st2.scratch.length := by
-    rw [hExt2.2.2.2.1, hExt1.2.2.2.1, ← Nat.two_mul]
-    exact Nat.le_trans
-      (Nat.le_trans (Nat.mul_le_mul_right M (d_true rfl)) (Nat.le_add_right _ 4)) hscrM
-  fjoin_vars (inv := fun num den re m6 => ∃ (st3 : PoolState) (znum zden : Int),
-    st3.Wf ∧ st2.Extends st3 ∧ st3.len ≤ st2.len + M + 1 ∧
-    BigInt.Denotes st3 num znum ∧ BigInt.Denotes st3 den zden ∧
-    0 < znum ∧ 0 < zden ∧ biLimbs znum ≤ M ∧ biLimbs zden ≤ M ∧
-    -(2 ^ 60 : Int) ≤ re.toInt ∧ re.toInt ≤ 2 ^ 60 ∧
-    (znum : Rat) / (zden : Rat) * (2 : Rat) ^ re.toInt =
-      (dyadicVal zx xe.toInt / dyadicVal zy ye.toInt).abs ∧ (BiPool.At poolPtr st3 ⋆ RF) m6)
-  · intro h; exact hOk _ _ _ _ h
-  fbranch hshPos hshLe0
-  · obtain ⟨hshN, hnoutLe, hreI, hreLo, hreHi⟩ :=
-      arf_div_shift_pos_bounds hM' hMlim hbxLe hbyLe hzxNe hxlo hxhi hylo hyhi hre0I hshsI hshPos
-    refine wp_call_spec hShl ?_; dsimp only [vals, Arg.val]
-    refine ⟨st2, (zx.natAbs : Int), RF, hwf2, BigInt.Denotes.mono hExt2 hdenAx,
-      fun _ _ _ _ => ⟨Nat.lt_of_le_of_lt hnoutLe hMltMax,
-        Nat.le_trans (Nat.add_le_add_right hnoutLe 1) hfree2⟩,
-      hm5, fun num st3 m6 hwf3 hExt3 hlen3 hnonOom _ hnumSpec hm6 => ?_⟩; dsimp only
-    have hnumNz : num ≠ 0#64 := hnonOom (Int.ne_of_gt hzxPos) (fun h => by
-        have h0 : (shBv.toNat : Int) = 0 := congrArg (fun b : BitVec 64 => (b.toNat : Int)) h
-        rw [bv64_toNat_of_toInt_nn (Int.le_of_lt hshPos)] at h0; exact Int.ne_of_gt hshPos h0)
-      (Nat.lt_of_le_of_lt hnoutLe hMltMax)
-      (Nat.le_trans (Nat.add_le_add (hzxLimEq ▸ Nat.le_trans hbxLe hbxM) hnoutLe) hscr2)
-    have hnumNeOom : num ≠ biOom := hnumNz; simp only [hnumNeOom, ↓reduceIte] at hlen3
-    fsteps_straight; exact hJ num ay _ m6 ⟨st3, (zx.natAbs : Int) * ((2 ^ shBv.toNat : Nat) : Int),
-      (zy.natAbs : Int), hwf3, hExt3, Nat.le_trans hlen3 (Nat.add_assoc st2.len M 1 ▸
-        Nat.add_le_add_left (Nat.add_le_add_right hnoutLe 1) _),
-      hnumSpec.resolve_left hnumNz, BigInt.Denotes.mono hExt3 hdenAy,
-      Int.mul_pos hzxPos (Int.natCast_pos.mpr (Nat.two_pow_pos _)), hzyPos,
-      Nat.le_trans (biLimbs_mul_two_pow_le _ _) hnoutLe,
-      hzyLimEq.symm ▸ Nat.le_trans hbyLe hbyM, hreLo, hreHi,
-      by rw [hreI, arf_div_shift_pos_eq, habsDiv], hm6⟩
-  refine wp_join_vars2 (fun den re m' => J (ax, den, re, ()) m')
-    (fun _ _ _ _ hp => by dsimp only [Blocks.get_here]; fsteps_straight; exact hp) fun J2 hJ2 => ?_
-  fbranch hshNeg hshZero
-  · obtain ⟨hlshN, hlNz, hnoutLe, hreI, hreLo, hreHi⟩ :=
-      arf_div_shift_neg_bounds hM' hMlim hbxLe hbyLe hxlo hxhi hylo hyhi hre0I hshsI hshNeg
-    dsimp only [op2]; rw [wp_let_sext_eq, wp_let_sub_eq]; dsimp only [lift2, Arg.val]
-    rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 by decide]
-    refine wp_call_spec hShl ?_; dsimp only [vals, Arg.val]
-    refine ⟨st2, (zy.natAbs : Int), RF, hwf2, hdenAy,
-      fun _ _ _ _ => ⟨Nat.lt_of_le_of_lt hnoutLe hMltMax,
-        Nat.le_trans (Nat.add_le_add_right hnoutLe 1) hfree2⟩,
-      hm5, fun den st3 m6 hwf3 hExt3 hlen3 hnonOom _ hdenSpec hm6 => ?_⟩; dsimp only
-    have hdenNz : den ≠ 0#64 := hnonOom (Int.ne_of_gt hzyPos) hlNz
-      (Nat.lt_of_le_of_lt hnoutLe hMltMax)
-      (Nat.le_trans (Nat.add_le_add (hzyLimEq ▸ Nat.le_trans hbyLe hbyM) hnoutLe) hscr2)
-    have hdenNeOom : den ≠ biOom := hdenNz; simp only [hdenNeOom, ↓reduceIte] at hlen3
-    fsteps_straight; exact hJ2 den _ m6 (hJ ax den _ m6 ⟨st3, (zx.natAbs : Int),
-      (zy.natAbs : Int) * ((2 ^ (0#64 - shBv).toNat : Nat) : Int), hwf3, hExt3,
-      Nat.le_trans hlen3 (Nat.add_assoc st2.len M 1 ▸
-        Nat.add_le_add_left (Nat.add_le_add_right hnoutLe 1) _),
-      BigInt.Denotes.mono (PoolState.Extends.trans hExt2 hExt3) hdenAx,
-      hdenSpec.resolve_left hdenNz, hzxPos,
-      Int.mul_pos hzyPos (Int.natCast_pos.mpr (Nat.two_pow_pos _)),
-      hzxLimEq ▸ Nat.le_trans hbxLe hbxM, Nat.le_trans (biLimbs_mul_two_pow_le _ _) hnoutLe,
-      hreLo, hreHi, by rw [hreI, arf_div_shift_neg_eq, habsDiv], hm6⟩)
-  · fsteps_straight; exact hJ2 ay (xe - ye) m5 (hJ ax ay (xe - ye) m5 ⟨st2, (zx.natAbs : Int),
-      (zy.natAbs : Int), hwf2, PoolState.Extends.refl st2,
-      Nat.le_trans (Nat.le_add_right _ M) (Nat.le_succ _),
-      BigInt.Denotes.mono hExt2 hdenAx, hdenAy, hzxPos, hzyPos,
-      hzxLimEq ▸ Nat.le_trans hbxLe hbxM, hzyLimEq ▸ Nat.le_trans hbyLe hbyM,
-      hre0I ▸ Int.le_trans (d_true rfl) (Int.sub_le_sub hxlo hyhi),
-      hre0I ▸ Int.le_trans (Int.sub_le_sub hxhi hylo) (d_true rfl),
-      by rw [hre0I]; exact habsDiv, hm5⟩)
+private c0_subexpr_slice! divMidSlice from arf_div_err_body at [] cut [kDiv at [to_group, entry,
+  to_jnz, jnzF, to_jnz, jnzF, after_call "arf_is_zero", to_jnz, jnzF, to_group, body 0, to_jnz,
+  jnzF, to_jnz, jnzF, to_jnz, jnzF, body 0, to_group, entry, to_jnz, jnzF, to_jnz, jnzF, to_jnz,
+  jnzF, after_call "bi_is_neg", after_call "bi_is_neg", to_group, body 0, to_group, body 0,
+  to_group, entry, to_jnz, jnzF, to_jnz, jnzF, after_call "arf_bi_bitlen",
+  after_call "arf_bi_bitlen", to_group, body 0]]
 
 theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hNan : Γ.Has "arf_nan" arfNanSpec) (hPosInf : Γ.Has "arf_pos_inf" arfPosInfSpec)
@@ -1284,7 +59,9 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   rintro ⟨ctx, res, err, x, y, prec, ⟨⟩⟩ m Q X
     ⟨st, scrPtr, scrCap, bx, by_, vx, vy, R, hwf, hscrPos, hscrFit, hbx, hby,
       ⟨hmLim, hfree, hscr⟩, hm, hQ⟩
-  dsimp only [Func.wp, arf_div_err, arf_div_err_body]; let M := arfDivWorkLimbs bx by_ prec.toNat
+  dsimp only [Func.wp, arf_div_err]
+  fsplit_wp divMidSlice_eq; refine wp_let_tail fun kDiv hkDiv => ?_; unfold divMidSlice
+  let M := arfDivWorkLimbs bx by_ prec.toNat
   have hMlim : M ≤ biOpLimbLimit / 2 := hmLim
   have hMlimFull : M ≤ biOpLimbLimit := Nat.le_trans hMlim (Nat.div_le_self _ 2)
   have hMltMax : M < biMaxLimbs := Nat.lt_of_le_of_lt hMlim (d_true rfl)
@@ -1292,10 +69,8 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   have hscrM : 6 * M + 4 ≤ st.scratch.length := hscr
   have hMge : bx + by_ + 4 ≤ M := by
     unfold M arfDivWorkLimbs; rw [Nat.add_right_comm (bx + by_)]; exact Nat.le_add_right _ _
-  have hbxM : bx ≤ M :=
-    Nat.le_trans (Nat.le_trans (Nat.le_add_right bx by_) (Nat.le_add_right _ 4)) hMge
-  have hbyM : by_ ≤ M :=
-    Nat.le_trans (Nat.le_trans (Nat.le_add_left by_ bx) (Nat.le_add_right _ 4)) hMge
+  have hbxM := Nat.le_trans (Nat.le_trans (Nat.le_add_right bx by_) (Nat.le_add_right _ 4)) hMge
+  have hbyM := Nat.le_trans (Nat.le_trans (Nat.le_add_left by_ bx) (Nat.le_add_right _ 4)) hMge
   have hM4 : 4 ≤ M := Nat.le_trans (Nat.le_add_left 4 _) hMge
   have hlen0 : st.len ≤ st.len + arfDivCost bx by_ prec.toNat := Nat.le_add_right _ _
   obtain ⟨poolPtr, hcap58, hmU⟩ := arbCtx_unpack (fperm% hm : (ArbCtxAt ctx st scrPtr scrCap ⋆ _) m)
@@ -1306,43 +81,40 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   have hldy0 : loadVal m i64 y = some ym := loadVal_cell64 (fperm% hmXYu)
   have hldy2 : loadVal m i64 (y + 16#64) = some ysp := loadVal_cell64 (fperm% hmXYu)
   fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmXYu)) ?_
+  have hNanRet := wp_arf_const_mag_inf (Q := Q) (X := X) hNan hMagInf hwf (fperm% hm) fun _ hm' =>
+    (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1 rfl
+      (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (fperm% hm')
   -- 1. Special cases: NaN, y = 0, inf/inf, x/inf, inf/y, 0/y
-  refine wp_join0_same (vx = .nan ∨ vy = .nan) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; clear hmU hmXu hmXYu; fcall! hNan; fcall! hMagInf
-    fsteps_straight; exact (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-      hlen0).1 rfl (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (by fperm)
+  refine wp_join0_same (vx = .nan ∨ vy = .nan)
+    (fun _ _ => by dsimp only [Blocks.get_here]; exact hNanRet) ?_
   intro Jnan hJnan; fsteps_straight; refine wp_ld hldx2 ?_; fbranch hxN _h
   · fsteps_straight; exact hJnan (Or.inl ((arfWord_wf_nan_iff hwfX).mp hxN))
   fsteps_straight; refine wp_ld hldy2 ?_; fbranch hyN _h
   · fsteps_straight; exact hJnan (Or.inr ((arfWord_wf_nan_iff hwfY).mp hyN))
   refine wp_call_spec hIsZero ?_; dsimp only [vals, Arg.val]
   refine ⟨st, vy, ArbCtxAt ctx st scrPtr scrCap ⋆ ArfSlot res ⋆ MagSlot err ⋆ ArfAt st x vx ⋆ R,
-    hwf, fperm% hm, ?_⟩
-  dsimp only; fbranch hyZ hyNZ
-  · clear hmU hmXu hmXYu; fcall! hNan; fcall! hMagInf; fsteps_straight
-    exact (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1
-      rfl (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (by fperm)
+    hwf, fperm% hm, ?_⟩; dsimp only; fbranch hyZ hyNZ; · exact hNanRet
   have hvyNe0 : vy ≠ .finite 0 := fun h0 => by
     rw [h0] at hyNZ; simp only [↓reduceIte] at hyNZ; exact absurd hyNZ (d_true rfl)
   refine wp_join0_same (xsp = 0#64 ∨ ysp = 0#64) ?_ ?_; rotate_left
   · intro Jfin hJfin; fsteps_straight; refine wp_ld hldx2 ?_; fbranch hxNF hxF
-    · fsteps_straight; refine wp_ld hldy2 ?_; fbranch _h hyF
-      · clear hmU hmXu hmXYu; fcall! hNan; fcall! hMagInf; fsteps_straight
-        exact (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1
-          rfl (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (by fperm)
-      · fsteps_straight; exact hJfin (Or.inr hyF)
+    · fsteps_straight; refine wp_ld hldy2 ?_; fbranch _h hyF; · exact hNanRet
+      fsteps_straight; exact hJfin (Or.inr hyF)
     · fsteps_straight; exact hJfin (Or.inl hxF)
   intro _ _; dsimp only [Blocks.get_here]; fsteps_straight; refine wp_ld hldy2 ?_; fbranch hyNF hyF
-  · clear hmU hmXu hmXYu; fcall! hZero; fcall! hMagZero; fsteps_straight
-    refine (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-      hlen0).1 rfl (fun _ _ _ hqy _ => by subst hqy; exact absurd hwfY.1 hyNF) (by fperm)
+  · clear hmU hmXu hmXYu
+    exact wp_arf_zero_mag_zero hZero hMagZero hwf (fperm% hm) fun _ hm' =>
+      (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
+        hlen0).1 rfl (fun _ _ _ hqy _ => by subst hqy; exact absurd hwfY.1 hyNF) (fperm% hm')
   fsteps_straight; refine wp_ld hldx2 ?_; fbranch hxNF hxF
-  · clear hm hmXu hmXYu; fcall! hSgn; fcall! hSgn
+  · clear hm hmXu hmXYu
+    refine wp_arf_sgn_k hSgn hwf (fperm% hmU) (wp_arf_sgn_k hSgn hwf (fperm% hmU) ?_)
     refine wp_join0 (fun m1 => ∃ vr : ArfVal, (ArbCtxAt ctx st scrPtr scrCap ⋆ ArfAt st res vr ⋆
         MagSlot err ⋆ ArfAt st x vx ⋆ ArfAt st y vy ⋆ R) m1) ?_ ?_
-    · intro _ m1 ⟨vr, hm1⟩; dsimp only [Blocks.get_here]; fcall! hMagInf; fsteps_straight
-      exact (hQ 1#64 st vr none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1
-        rfl (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (by fperm)
+    · intro _ m1 ⟨vr, hm1⟩; dsimp only [Blocks.get_here]
+      exact wp_mag_inf_k hMagInf (fperm% hm1) fun _ hm2 =>
+        (hQ 1#64 st vr none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1 rfl
+          (fun _ _ _ _ _ => arfRatErrCovers_inf _ _) (fperm% hm2)
     intro Ji hJi; fbranch _h1 _h2
     · refine wp_call_spec hPosInf ?_; dsimp only [vals, Arg.val]
       refine ⟨st, _, hwf, fperm% hmU, fun m1 hm1 => by
@@ -1363,9 +135,9 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   have hzyNe : zy ≠ 0 := by intro h0; apply hvyNe0; rw [h0, dyadicVal_zero_mant]
   fsteps_straight; refine wp_ld hldx0 ?_; fbranch hx0 hxNz
   · clear hmU hmXu hmXYu; have hzx0 : zx = 0 := (BigInt.Denotes.eq_one_iff hdx).mp hx0
-    fcall! hZero; fcall! hMagZero; fsteps_straight
-    refine (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-      hlen0).1 rfl (fun _ _ hqx hqy _ => ?_) (by fperm)
+    refine wp_arf_zero_mag_zero hZero hMagZero hwf (fperm% hm) fun _ hm' =>
+      (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
+        hlen0).1 rfl (fun _ _ hqx hqy _ => ?_) (fperm% hm')
     cases hqx; cases hqy; dsimp only; rw [hzx0, dyadicVal_zero_mant, Rat.div_def, Rat.zero_mul]
     exact arfRatErrCovers_refl 0
   have hzxNe : zx ≠ 0 := fun h0 => hxNz ((BigInt.Denotes.eq_one_iff hdx).mpr h0)
@@ -1391,25 +163,25 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
         (PoolState.Extends.refl st) hlen0).2 rfl (fperm% hctx)⟩)
     fun wRem m3 h40Le hp1Ne0 hmSlots0 => ?_
   let remP := scrPtr; let edivP := scrPtr + 8#64; let erndP := scrPtr + 24#64
-  let DTail := cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 40#64) ⋆
-    cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 40)) ⋆
-    region (scrPtr + 40#64) (scrCap - 40) ⋆ xCells ⋆ yCells ⋆ R
+  have ⟨hx3_0, hx3_1, _⟩ := loadVal_cell3 (fperm% hmSlots0 : (xCells ⋆ _) m3)
+  have ⟨hy3_0, hy3_1, _⟩ := loadVal_cell3 (fperm% hmSlots0 : (yCells ⋆ _) m3)
+  obtain ⟨DT, hDT⟩ : ∃ DT : Mem 64 → Prop, DT = (cell64 ctx poolPtr ⋆
+    cell64 (ctx + 8#64) (scrPtr + 40#64) ⋆ cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 40)) ⋆
+    region (scrPtr + 40#64) (scrCap - 40) ⋆ xCells ⋆ yCells ⋆ R) := ⟨_, rfl⟩
   have hmSlots : (BiPool.At poolPtr st ⋆ cell64 remP wRem ⋆ MagSlot edivP ⋆ MagSlot erndP ⋆
-      ArfSlot res ⋆ MagSlot err ⋆ DTail) m3 := by
-    dsimp only [DTail, remP, edivP, erndP]; fperm hmSlots0
+      ArfSlot res ⋆ MagSlot err ⋆ DT) m3 := by
+    rw [hDT]; dsimp only [remP, edivP, erndP]; fperm hmSlots0
   clear hm hmU hmXu hmXYu hmSlots0
-  refine wp_ld (loadVal_cell64 (by dsimp only [DTail, xCells] at hmSlots; fperm hmSlots)) ?_
-  fsteps_straight
-  refine wp_ld (loadVal_cell64 (by dsimp only [DTail, xCells] at hmSlots; fperm hmSlots)) ?_
-  refine wp_ld (loadVal_cell64 (by dsimp only [DTail, yCells] at hmSlots; fperm hmSlots)) ?_
-  fsteps_straight
-  refine wp_ld (loadVal_cell64 (by dsimp only [DTail, yCells] at hmSlots; fperm hmSlots)) ?_
-  fcall! hIsNeg; fcall! hIsNeg; rw [wp_let_xor_eq]; dsimp only [lift2, Arg.val]
+  refine wp_ld hx3_0 ?_; fsteps_straight; refine wp_ld hx3_1 ?_
+  refine wp_ld hy3_0 ?_; fsteps_straight; refine wp_ld hy3_1 ?_
+  refine wp_bi_is_neg_k hIsNeg hwf hdx (fperm% hmSlots)
+    (wp_bi_is_neg_k hIsNeg hwf hdy (fperm% hmSlots) ?_)
+  rw [wp_let_xor_eq]; dsimp only [lift2, Arg.val]
   -- 3. `ax = |zx|`, `ay = |zy|`
   fjoin_vars (inv := fun ax m4 => ∃ st1 : PoolState, st1.Wf ∧ st.Extends st1 ∧
     st1.len ≤ st.len + bx + 1 ∧ BigInt.Denotes st1 ax (zx.natAbs : Int) ∧
     (BiPool.At poolPtr st1 ⋆ cell64 remP wRem ⋆ MagSlot edivP ⋆ MagSlot erndP ⋆
-      ArfSlot res ⋆ MagSlot err ⋆ DTail) m4); rotate_left
+      ArfSlot res ⋆ MagSlot err ⋆ DT) m4); rotate_left
   · fbranch hxneg hxnn
     · have hzxN : zx < 0 := Decidable.byContradiction fun h => by simp [h] at hxneg
       refine wp_call_spec hBiNeg ?_; dsimp only [vals, Arg.val]
@@ -1420,8 +192,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
       dsimp only; fsteps_straight
       exact hJ ax m4 ⟨st1, hwf1, hExt1,
         Nat.le_trans hlen1 (Nat.add_le_add_right (Nat.add_le_add_left hbxLe st.len) 1),
-        by rw [int_natAbs_of_neg hzxN]; exact hdenAx,
-        by dsimp only [DTail, remP, edivP, erndP, xCells, yCells]; fperm hm4⟩
+        by rw [int_natAbs_of_neg hzxN]; exact hdenAx, fperm% hm4⟩
     · have hzxNn : 0 ≤ zx := Int.not_lt.mp fun h => by simp [h] at hxnn
       fsteps_straight; exact hJ xm m3 ⟨st, hwf, PoolState.Extends.refl st,
         Nat.le_trans (Nat.le_add_right _ _) (Nat.le_succ _),
@@ -1430,7 +201,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   fjoin_vars (inv := fun ay m5 => ∃ st2 : PoolState, st2.Wf ∧ st1.Extends st2 ∧
     st2.len ≤ st1.len + by_ + 1 ∧ BigInt.Denotes st2 ay (zy.natAbs : Int) ∧
     (BiPool.At poolPtr st2 ⋆ cell64 remP wRem ⋆ MagSlot edivP ⋆ MagSlot erndP ⋆
-      ArfSlot res ⋆ MagSlot err ⋆ DTail) m5); rotate_left
+      ArfSlot res ⋆ MagSlot err ⋆ DT) m5); rotate_left
   · fbranch hyneg hynn
     · have hzyN : zy < 0 := Decidable.byContradiction fun h => by simp [h] at hyneg
       refine wp_call_spec hBiNeg ?_; dsimp only [vals, Arg.val]
@@ -1445,8 +216,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
       dsimp only; fsteps_straight
       exact hJ ay m5 ⟨st2, hwf2, hExt2,
         Nat.le_trans hlen2 (Nat.add_le_add_right (Nat.add_le_add_left hbyLe st1.len) 1),
-        by rw [int_natAbs_of_neg hzyN]; exact hdenAy,
-        by dsimp only [DTail, remP, edivP, erndP, xCells, yCells]; fperm hm5⟩
+        by rw [int_natAbs_of_neg hzyN]; exact hdenAy, fperm% hm5⟩
     · have hzyNn : 0 ≤ zy := Int.not_lt.mp fun h => by simp [h] at hynn
       fsteps_straight; exact hJ ym m4 ⟨st1, hwf1, PoolState.Extends.refl st1,
         Nat.le_trans (Nat.le_add_right _ _) (Nat.le_succ _),
@@ -1455,7 +225,8 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   refine wp_join0_same False (fun _ hf => hf.elim) fun _ _ => ?_
   fbranch h0 _h; · exact absurd h0 (BigInt.Denotes.ne_zero hdenAx)
   fbranch h0 _h; · exact absurd h0 (BigInt.Denotes.ne_zero hdenAy)
-  fcall! hBitlen; fcall! hBitlen
+  refine wp_bi_bitlen_k hBitlen hwf2 (BigInt.Denotes.mono hExt2 hdenAx) (fperm% hm5)
+    (wp_bi_bitlen_k hBitlen hwf2 hdenAy (fperm% hm5) ?_)
   rw [wp_let_add_eq, wp_let_add_eq, wp_let_sub_eq, wp_let_sub_eq]; dsimp only [lift2, Arg.val]
   have hblxLt := Nat.le_trans (natBitLen_le_64_mul_biLimbs zx) (Nat.mul_le_mul_left 64 hbxLe)
   have hblyLt := Nat.le_trans (natBitLen_le_64_mul_biLimbs zy) (Nat.mul_le_mul_left 64 hbyLe)
@@ -1477,9 +248,10 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   refine arf_div_shift_wp hShl hwf2 hExt1 hExt2 hlen1 hlen2 hdenAx hdenAy hM' hMlim hMge
     hfreeM hscrM hbxLe hbyLe hzxNe hzyNe hxlo hxhi hylo hyhi rfl hre0I hshsI habsDiv
     (fperm% hm5 : (BiPool.At poolPtr st2 ⋆ (cell64 remP wRem ⋆ MagSlot edivP ⋆
-      MagSlot erndP ⋆ ArfSlot res ⋆ MagSlot err ⋆ DTail)) m5)
-    fun num den re m6 ⟨st3, znum, zden, hwf3, hExt3, hlen3, hdenNum, hdenDen, hnumPos, hdenPos,
-      hlimNum, hlimDen, hreLo, hreHi, hdivAbsEq, hm6⟩ => ?_
+      MagSlot erndP ⋆ ArfSlot res ⋆ MagSlot err ⋆ DT)) m5)
+    fun num den re m6 h6 => ?_
+  rcases h6 with ⟨st3, znum, zden, hwf3, hExt3, hlen3, hdenNum, hdenDen, hnumPos, hdenPos,
+    hlimNum, hlimDen, hreLo, hreHi, hdivAbsEq, hm6⟩
   have hlen3S : st3.len ≤ st.len + (2 * M + 1) := by
     have h := Nat.le_trans hlen3
       (Nat.add_le_add_right (Nat.add_le_add_right (arf_div_len12 hlen1 hlen2 hMge) M) 1)
@@ -1487,6 +259,8 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
   clear hM' hblxLt hblyLt hpDivEq hshsI hre0I habsDiv hbxLe hbyLe hxlo hxhi hylo hyhi
     hxF hyF hxsp hysp hdx hdy hzx0' hzy0' hldx0 hldx2 hldy0 hldy2 hJnan hvyNe0
     hdenAx hdenAy hm5 hprecEq hscrPos hscrFit hbx hby hmLim hfree hscr hlen1 hlen2
+    hx3_0 hx3_1 hy3_0 hy3_1
+  rw [← hkDiv]
   refine wp_join0_same False (fun _ hf => hf.elim) fun _ _ => ?_
   fbranch h0 _h; · exact absurd h0 (BigInt.Denotes.ne_zero hdenNum)
   fbranch h0 _h; · exact absurd h0 (BigInt.Denotes.ne_zero hdenDen)
@@ -1526,14 +300,13 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
     ArfRatErrCovers (dyadicVal zx xe.toInt / dyadicVal zy ye.toInt).abs
       (.finite (dyadicVal zqF re.toInt)) vediv ∧
     (BiPool.At poolPtr st5 ⋆ cell64 remP rh ⋆ MagAt edivP vediv ⋆ MagSlot erndP ⋆
-      ArfSlot res ⋆ MagSlot err ⋆ DTail) m8); rotate_left
+      ArfSlot res ⋆ MagSlot err ⋆ DT) m8); rotate_left
   · fbranch hr0 hrNz'
     · have hremEq0 : znum.emod zden = 0 := (BigInt.Denotes.eq_one_iff hdenR).mp hr0
-      fcall! hMagZero; fsteps_straight
-      refine hJ qh _ ⟨st4, znum.ediv zden, some 0, hwf4, PoolState.Extends.refl st4,
+      refine wp_mag_zero_k hMagZero (fperm% hm7) fun m7z hm7z => ?_; fsteps_straight
+      refine hJ qh m7z ⟨st4, znum.ediv zden, some 0, hwf4, PoolState.Extends.refl st4,
         Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ 5), hdenQ,
-        Nat.le_succ_of_le hqLim, ?_,
-        by dsimp only [DTail, remP, edivP, erndP, xCells, yCells]; fperm⟩
+        Nat.le_succ_of_le hqLim, ?_, fperm% hm7z⟩
       rw [← hdivAbsEq, arf_div_exact_rem0 hdenPos hremEq0]; exact arfRatErrCovers_refl _
     have hremNe0 : znum.emod zden ≠ 0 := fun h0 => hrNz' ((BigInt.Denotes.eq_one_iff hdenR).mpr h0)
     have hrShl : arfShlLimbs (biLimbs (znum.emod zden)) (1 : BitVec 64).toNat =
@@ -1566,8 +339,10 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
       st5.len ≤ st4a.len + M + 2 ∧ BigInt.Denotes st5 q'
         (if zden ≤ 2 * znum.emod zden then znum.ediv zden + 1 else znum.ediv zden) ∧
       (BiPool.At poolPtr st5 ⋆ cell64 remP rh ⋆ MagSlot edivP ⋆ MagSlot erndP ⋆
-        ArfSlot res ⋆ MagSlot err ⋆ DTail) m7b); rotate_left
-    · fcall! hBiCmp; fbranch hge hlt
+        ArfSlot res ⋆ MagSlot err ⋆ DT) m7b); rotate_left
+    · refine wp_call_spec hBiCmp ⟨st4a, _, zden, _, hwf4a, hdenR2,
+        BigInt.Denotes.mono (PoolState.Extends.trans hExt4 hExt4a) hdenDen, fperm% hm7a, ?_⟩
+      dsimp only; fbranch hge hlt
       · rw [show (1 : BitVec 64).toNat = 1 from rfl] at hge
         have h2rGe : zden ≤ 2 * znum.emod zden := Decidable.byContradiction fun h => by
           have h1 : znum.emod zden * ((2 ^ 1 : Nat) : Int) < zden := by
@@ -1592,16 +367,14 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
         dsimp only; fbranch h0 _h; · exact absurd h0 hq'Nz
         fsteps_straight; exact hJ q' m7b ⟨st5, hwf5, hExt5,
           Nat.le_trans hlen5 (Nat.add_le_add_right (Nat.add_le_add_left hqMax st4a.len) 2),
-          by simp [h2rGe]; exact hdenQ',
-          by dsimp only [DTail, remP, edivP, erndP, xCells, yCells]; fperm hm7b⟩
+          by simp [h2rGe]; exact hdenQ', fperm% hm7b⟩
       · have h2rLt : ¬ zden ≤ 2 * znum.emod zden := by
           have h1 := cmpInt64_toInt_lt_zero hlt
           rw [show (1 : BitVec 64).toNat = 1 from rfl, show ((2 ^ 1 : Nat) : Int) = 2 from rfl,
             Int.mul_comm] at h1; exact Int.not_le.mpr h1
         fsteps_straight; exact hJ qh m7a ⟨st4a, hwf4a, PoolState.Extends.refl st4a,
           Nat.le_trans (Nat.le_add_right _ M) (Nat.le_add_right _ 2),
-          by simp [h2rLt]; exact BigInt.Denotes.mono hExt4a hdenQ,
-          by dsimp only [DTail, remP, edivP, erndP, xCells, yCells]; fperm hm7a⟩
+          by simp [h2rLt]; exact BigInt.Denotes.mono hExt4a hdenQ, fperm% hm7a⟩
     rintro ⟨st5, hwf5, hExt5, hlen5, hdenQ', hm7b⟩
     have hre1I : (re - BitVec.signExtend 64 (1 : BitVec 32)).toInt = re.toInt - 1 := by
       rw [bv64_toInt_sub_small
@@ -1610,7 +383,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
         (by rw [bv64_sext32_1_toInt]; exact Int.lt_of_le_of_lt (Int.sub_le_self _ (d_true rfl))
               (Int.lt_of_le_of_lt hreHi (d_true rfl))), bv64_sext32_1_toInt]
     dsimp only [op2]; rw [wp_let_sext_eq, wp_let_sub_eq]; dsimp only [lift2, Arg.val]
-    fcall! hMagUi2Exp; fsteps_straight; rename_i veD m7c hleD _
+    refine wp_mag_ui2exp_k hMagUi2Exp (fperm% hm7b) fun veD m7c hleD hm7c => ?_; fsteps_straight
     have hq'Lim : biLimbs
         (if zden ≤ 2 * znum.emod zden then znum.ediv zden + 1 else znum.ediv zden) ≤ M + 1 := by
       by_cases h : zden ≤ 2 * znum.emod zden <;> simp only [h, ↓reduceIte]
@@ -1618,7 +391,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
           (Nat.max_le.mpr ⟨hqLim, by rw [biLimbs_one]; exact Nat.le_trans (d_true rfl) hM4⟩) 1)
       · exact Nat.le_succ_of_le hqLim
     refine hJ q' m7c ⟨st5, _, veD, hwf5, PoolState.Extends.trans hExt4a hExt5, ?_,
-      hdenQ', hq'Lim, ?_, fperm% hm⟩
+      hdenQ', hq'Lim, ?_, fperm% hm7c⟩
     · have h := Nat.le_trans hlen5 (Nat.add_le_add_right (Nat.add_le_add_right hlen4aM M) 2)
       have heq : st4.len + (M + 2) + M + 2 = st4.len + 2 * M + 4 := by
         rw [Nat.two_mul, show (4 : Nat) = 2 + 2 from rfl]; ac_rfl
@@ -1628,7 +401,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
         (Int.emod_nonneg _ (Int.ne_of_gt hdenPos))
         (by have := Int.emod_lt znum (Int.ne_of_gt hdenPos)
             simpa [Int.natAbs_of_nonneg (Int.le_of_lt hdenPos)] using this)
-        _ rfl re.toInt (by rw [hre1I, show (1 : BitVec 64).toNat = 1 from rfl] at hleD; exact hleD)
+        _ rfl re.toInt (by rw [hre1I] at hleD; exact hleD)
   rintro ⟨st5, zqF, vediv, hwf5, hExt5, hlen5, hdenQF, hlimQF, hcovAbs, hm8⟩
   have hlen5S : st5.len ≤ st.len + (6 * M + 8) := by
     have h34 : st4.len ≤ st.len + (4 * M + 3) := by
@@ -1646,7 +419,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
     ArfRatErrCovers (dyadicVal zx xe.toInt / dyadicVal zy ye.toInt)
       (.finite (dyadicVal zqS re.toInt)) vediv ∧
     (BiPool.At poolPtr st6 ⋆ cell64 remP rh ⋆ MagAt edivP vediv ⋆ MagSlot erndP ⋆
-      ArfSlot res ⋆ MagSlot err ⋆ DTail) m9); rotate_left
+      ArfSlot res ⋆ MagSlot err ⋆ DT) m9); rotate_left
   · obtain ⟨hdivNeg, hdivPos⟩ :=
       dyadicVal_div_sign_eq (xe := xe.toInt) (ye := ye.toInt) hzxNe hzyNe
     fbranch hrnegNz hrneg0
@@ -1664,7 +437,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
         Nat.le_trans hlen6 (Nat.add_assoc st5.len M 2 ▸ Nat.add_le_add_left
           (Nat.add_le_add_right hlimQF 1) _), hdenNeg, by rw [biLimbs_neg]; exact hlimQF,
         by rw [hdivNeg (hrnegIff.mp hrnegNz), dyadicVal_neg]; exact arfRatErrCovers_neg hcovAbs,
-        by dsimp only [DTail, remP, edivP, erndP, xCells, yCells]; fperm hm9⟩
+        fperm% hm9⟩
     · have hsame : (zx < 0) ↔ (zy < 0) := by
         by_cases hx : zx < 0 <;> by_cases hy : zy < 0 <;> simp [hx, hy] at hrneg0 ⊢
       fsteps_straight; exact hJ qF m8 ⟨st5, zqF, hwf5, PoolState.Extends.refl st5,
@@ -1683,7 +456,7 @@ theorem arf_div_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSp
       (PoolState.Extends.trans hExt3 (PoolState.Extends.trans hExt4
         (PoolState.Extends.trans hExt5 hExt6)))))
     hdenQS rfl hlimQS hlen6S hfreeM hwfX hwfY hcovSign
-    (by dsimp only [DTail, remP, edivP, erndP, xCells, yCells] at hm9; fperm hm9) hQ
+    (by rw [hDT] at hm9; dsimp only [remP, edivP, erndP, xCells, yCells] at hm9; fperm hm9) hQ
 
 theorem arf_set_fmpq_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hNan : Γ.Has "arf_nan" arfNanSpec) (hMagInf : Γ.Has "mag_inf" magInfSpec)
@@ -1715,9 +488,9 @@ theorem arf_set_fmpq_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAl
     (c0 := scrCap) (R := BiPool.At poolPtr st ⋆ ArfSlot res ⋆ MagSlot err ⋆ qPair ⋆ R)
     (fperm% hflat)
   refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 24) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht0 fun aP ok1 mA h1T h1F ht1 => ?_
-  refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 24) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht1 fun bP ok2 mB h2T h2F ht2 => ?_
+    (d_true rfl) ht0 fun aP ok1 mA h1T h1F ht1 =>
+    allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 24) (d_true rfl) (d_true rfl)
+      (d_true rfl) ht1 fun bP ok2 mB h2T h2F ht2 => ?_
   refine wp_join0_same (ok2 = false) (fun _ _ => by
     obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap58 ht2
     obtain ⟨hok1, hok2, hctx⟩ := arbCtx_restore_hdr (m := mB) hcap58 (fperm% hmF)
@@ -1801,10 +574,9 @@ theorem arf_set_fmpq_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAl
       (fperm% hmE)
     exact wp_store2_ret_and ⟨hok1, hok2,
       (hQ 0#64 stF vr er _ (Or.inl rfl) hwfF hExtF hlenF).2 rfl (fperm% hmFin)⟩
-private theorem arf_sqrt_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {ctx poolPtr scrPtr res err x xm xe xsp sH u reBv prec' : BitVec 64}
-    {scrCap bx precN M zu k : Nat} {st st1 st2 stB : PoolState} {z : Int}
-    {R : Mem 64 → Prop} {mB : Mem 64}
+private theorem arf_sqrt_finish_wp {Γ Q X ctx poolPtr scrPtr res err x xm xe xsp sH u}
+    {reBv prec' : BitVec 64} {scrCap bx precN M} {zu : Nat} {k} {st st1 st2 stB : PoolState}
+    {z : Int} {R mB}
     (hBiMul : Γ.Has "bi_mul" biMulSpec) (hBiCmp : Γ.Has "bi_cmp" biCmpSpec)
     (hMagZero : Γ.Has "mag_zero" magZeroSpec)
     (hMagUi2Exp : Γ.Has "mag_set_ui_2exp_si" magSetUi2ExpSiSpec)
@@ -1849,9 +621,13 @@ private theorem arf_sqrt_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       (Arg.var scrPtr, Arg.imm 1, Arg.var reBv, ()) fun _ =>
                       .jump Js.1 ()))) mB := by
   let r := Nat.sqrt zu; have hrLim' : biLimbs (r : Int) ≤ M := hrLim
-  let ST := cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 32#64) ⋆
-    cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 32)) ⋆ region (scrPtr + 32#64) (scrCap - 32) ⋆
-    cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆ cell64 (x + 16#64) xsp ⋆ R
+  obtain ⟨ST, hST⟩ : ∃ ST : Mem 64 → Prop, ST =
+      (cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 32#64) ⋆
+        cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 32)) ⋆
+        region (scrPtr + 32#64) (scrCap - 32) ⋆
+        cell64 x xm ⋆ cell64 (x + 8#64) xe ⋆ cell64 (x + 16#64) xsp ⋆ R) := ⟨_, rfl⟩
+  have hmB' : (BiPool.At poolPtr stB ⋆ MagSlot scrPtr ⋆ MagSlot (scrPtr + 16#64) ⋆ ArfSlot res ⋆
+      MagSlot err ⋆ ST) mB := by rw [hST]; fperm hmB
   have hMlimFull : M ≤ biOpLimbLimit := Nat.le_trans hMlim (Nat.div_le_self _ 2)
   have hmulLe : (k + 1) * (3 * M + 5) ≤ (32 * M + 2) * (3 * M + 5) :=
     Nat.mul_le_mul_right (3 * M + 5) (Nat.le_trans (Nat.add_le_add_right hkLe 1) (Nat.le_succ _))
@@ -1876,7 +652,7 @@ private theorem arf_sqrt_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
        exact Nat.le_trans (Nat.mul_le_mul_left 2 h2r) (by
          rw [← Nat.mul_assoc]; exact Nat.le_trans (Nat.mul_le_mul_right M (d_true rfl))
            (Nat.le_trans (Nat.le_add_right _ 4) hscrM)),
-    fperm% hmB, fun sq stC mC hwfC hExtC hlenC hsqNz hdenSq hmC => ?_⟩
+    fperm% hmB', fun sq stC mC hwfC hExtC hlenC hsqNz hdenSq hmC => ?_⟩
   dsimp only; fbranch h0 _h; · exact absurd h0 hsqNz
   have hdenU' : BigInt.Denotes stC u (zu : Int) :=
     BigInt.Denotes.mono (PoolState.Extends.trans hExt2 (PoolState.Extends.trans hExtB hExtC)) hdenU
@@ -1890,14 +666,13 @@ private theorem arf_sqrt_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · have heqN : r * r = zu := by
         have h := (cmpInt64_eq_zero_iff_kit _ _).mp hsqEq; rw [← Int.natCast_mul] at h
         exact Int.ofNat.inj h
-      fcall! hMagZero; fsteps_straight
-      exact hJ _ ⟨some 0, by simp [heqN], by dsimp only [ST]; fperm⟩
+      exact wp_mag_zero_k hMagZero (fperm% hmC) fun mD hmD =>
+        hJ mD ⟨some 0, by simp [heqN], fperm% hmD⟩
     · have hneN : r * r ≠ zu := fun h =>
         hsqNe ((cmpInt64_eq_zero_iff_kit _ _).mpr (by rw [← Int.natCast_mul, h]))
-      fcall! hMagUi2Exp; fsteps_straight
-      refine hJ _ ⟨_, by simp [hneN]; simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using
-        ‹magLe _ _›, by dsimp only [ST]; fperm⟩
-  intro _ mD ⟨vesq, hesqSpec, hmD⟩; dsimp only [Blocks.get_here, ST] at hmD ⊢
+      exact wp_mag_ui2exp_k hMagUi2Exp (fperm% hmC) fun v mD hle hmD =>
+        hJ mD ⟨v, by simp [hneN]; exact hle, fperm% hmD⟩
+  intro _ mD ⟨vesq, hesqSpec, hmD⟩; dsimp only [Blocks.get_here] at hmD ⊢
   have hlenCM : stC.len ≤ stB.len + (2 * M + 1) := by
     rw [Nat.add_assoc stB.len (biLimbs (r : Int)), Nat.add_assoc stB.len] at hlenC
     exact Nat.le_trans hlenC (Nat.add_le_add_left (Nat.add_le_add_right h2r 1) stB.len)
@@ -1929,10 +704,10 @@ private theorem arf_sqrt_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · intro _ hJ; fguard
       refine wp_mag_add_at hMagAdd (fperm% hmE :
           (MagSlot err ⋆ MagAt (scrPtr + 16#64) vernd ⋆ MagAt scrPtr vesq ⋆ _) mE)
-        fun veSum mF hleSum hmF => by
-          fsteps_straight; exact hJ mF ⟨veSum, hleSum, by dsimp only [ST]; fperm hmF⟩
-    intro _ mF ⟨veSum, hleSum, hmF⟩; dsimp only [Blocks.get_here, ST] at hmF ⊢; have h2 := hmF
+        fun veSum mF hleSum hmF => by fsteps_straight; exact hJ mF ⟨veSum, hleSum, fperm% hmF⟩
+    intro _ mF ⟨veSum, hleSum, hmF⟩; dsimp only [Blocks.get_here] at hmF ⊢; have h2 := hmF
     fsep_apply [magAt_to_slot (p := scrPtr), magAt_to_slot (p := scrPtr + 16#64)] at h2
+    rw [hST] at h2
     obtain ⟨hok1, hok2, hxP⟩ :=
       arf_sqrt_restore_repack (m := mF) h32Le hcap58 hExtAll hwfX (fperm% h2)
     exact wp_store2_ret_and ⟨hok1, hok2,
@@ -1944,11 +719,17 @@ private theorem arf_sqrt_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     refine wp_join0 (fun mF => mF = mE) ?_ ?_; rotate_left
     · intro _ hJ; fguard; fsteps_straight; exact hJ mE rfl
     intro _ mF rfl; dsimp only [Blocks.get_here]
-    have h1 := hmE; fsep_apply [magAt_to_slot (p := scrPtr)] at h1
+    have h1 := hmE; fsep_apply [magAt_to_slot (p := scrPtr)] at h1; rw [hST] at h1
     obtain ⟨hok1, hok2, hxP⟩ :=
       arf_sqrt_restore_repack (m := mF) h32Le hcap58 hExtAll hwfX (fperm% h1)
     exact wp_store2_ret_and ⟨hok1, hok2,
       (hQ 0#64 stD vr vernd _ (Or.inl rfl) hwfD hExtAll hlenAll).2 rfl (fperm% hxP)⟩
+
+private c0_subexpr_slice! sqrtMidSlice from arf_sqrt_err_body at [] cut [kLoop at [to_group,
+  entry, to_jnz, jnzF, after_call "arf_sgn", to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, body 0,
+  to_group, entry, to_jnz, jnzF, to_jnz, jnzF, after_call "arf_bi_bitlen", to_group, body 0,
+  to_group, body 0, after_call "arf_bi_shl", to_jnz, jnzF, after_call "arf_bi_bitlen",
+  after_call "arf_bi_shl", to_jnz, jnzF]]
 
 theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hNan : Γ.Has "arf_nan" arfNanSpec) (hPosInf : Γ.Has "arf_pos_inf" arfPosInfSpec)
@@ -1963,7 +744,9 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
     ∀ xs m Q X, arfSqrtErrSpec xs m Q X → Func.wp Γ arf_sqrt_err.body xs m Q X := by
   rintro ⟨ctx, res, err, x, prec, ⟨⟩⟩ m Q X
     ⟨st, scrPtr, scrCap, bx, vx, R, hwf, hscrPos, hscrFit, hbx, ⟨hmLim, hfree, hscr⟩, hm, hQ⟩
-  dsimp only [Func.wp, arf_sqrt_err, arf_sqrt_err_body]; let M := arfSqrtWorkLimbs bx prec.toNat
+  dsimp only [Func.wp, arf_sqrt_err]
+  fsplit_wp sqrtMidSlice_eq; refine wp_let_tail fun kLoop hkLoop => ?_; unfold sqrtMidSlice
+  let M := arfSqrtWorkLimbs bx prec.toNat
   have hMlim : M ≤ biOpLimbLimit / 2 := hmLim
   have hMlimFull : M ≤ biOpLimbLimit := Nat.le_trans hMlim (Nat.div_le_self _ 2)
   have hMltMax : M < biMaxLimbs := Nat.lt_of_le_of_lt hMlim (d_true rfl)
@@ -1980,9 +763,10 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
   fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmXu)) ?_
   -- 1. Special cases: NaN, x < 0, +inf, 0
   refine wp_join0_same (vx = .nan ∨ arfSgnVal vx < 0) ?_ ?_
-  · intro _ _; dsimp only [Blocks.get_here]; clear hmU hmXu; fcall! hNan; fcall! hMagInf
-    fsteps_straight; exact (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-      hlen0).1 rfl (fun _ _ _ => trivial) (by fperm)
+  · intro _ _; dsimp only [Blocks.get_here]; clear hmU hmXu
+    exact wp_arf_const_mag_inf hNan hMagInf hwf (fperm% hm) fun _ hm' =>
+      (hQ 1#64 st .nan none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1 rfl
+        (fun _ _ _ => trivial) (fperm% hm')
   intro Jnan hJnan; fsteps_straight; refine wp_ld hldx2 ?_; fbranch hxN hxNN
   · fsteps_straight; exact hJnan (Or.inl ((arfWord_wf_nan_iff hwfX).mp hxN))
   refine wp_call_spec hSgn ?_; dsimp only [vals, Arg.val]
@@ -1997,9 +781,10 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
   rw [hsxI] at hsGe; fsteps_straight; refine wp_ld hldx2 ?_; fbranch hxPI hxNPI
   · cases vx with
     | posInf =>
-      clear hmU hmXu; fcall! hPosInf; fcall! hMagInf; fsteps_straight
-      exact (hQ 1#64 st .posInf none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1
-        rfl (fun _ h => nomatch h) (by fperm)
+      clear hmU hmXu
+      exact wp_arf_const_mag_inf hPosInf hMagInf hwf (fperm% hm) fun _ hm' =>
+        (hQ 1#64 st .posInf none _ (Or.inr rfl) hwf (PoolState.Extends.refl st) hlen0).1 rfl
+          (fun _ h => nomatch h) (fperm% hm')
     | _ => exact absurd (hxPI.symm.trans hwfX.1) (d_true rfl)
   obtain ⟨q, rfl⟩ : ∃ q, vx = .finite q := by
     cases vx with
@@ -2010,9 +795,9 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
     ⟨hxsp, z, hden, hz0', helo, hehi, rfl⟩
   fsteps_straight; refine wp_ld hldx0 ?_; fbranch hx0 hxNz
   · clear hmU hmXu; have hz0 : z = 0 := (BigInt.Denotes.eq_one_iff hden).mp hx0
-    fcall! hZero; fcall! hMagZero; fsteps_straight
-    refine (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
-      hlen0).1 rfl (fun q' hq _ => ?_) (by fperm)
+    refine wp_arf_zero_mag_zero hZero hMagZero hwf (fperm% hm) fun _ hm' =>
+      (hQ 1#64 st (.finite 0) (some 0) _ (Or.inr rfl) hwf (PoolState.Extends.refl st)
+        hlen0).1 rfl (fun q' hq _ => ?_) (fperm% hm')
     cases hq; rw [hz0, dyadicVal_zero_mant, cSqrt_zero_eq]
     exact ⟨Rat.le_refl,
       by rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]; exact CReal.le_refl _,
@@ -2033,9 +818,9 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
     (c0 := scrCap) (R := BiPool.At poolPtr st ⋆ ArfSlot res ⋆ MagSlot err ⋆ xCells ⋆ R)
     (by dsimp only [xCells]; fperm hmXu)
   refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 16) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht0 fun p1 ok1 m1 h1T h1F ht1 => ?_
-  refine allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 16) (d_true rfl) (d_true rfl)
-    (d_true rfl) ht1 fun p2 ok2 m2 h2T h2F ht2 => ?_
+    (d_true rfl) ht0 fun p1 ok1 m1 h1T h1F ht1 =>
+    allocTrack_step hAlloc hcap58 hscrPos hscrFit (sz := 16) (d_true rfl) (d_true rfl)
+      (d_true rfl) ht1 fun p2 ok2 m2 h2T h2F ht2 => ?_
   refine wp_join0_same (ok2 = false) (fun _ _ => by
     obtain ⟨sCur, cCur, hmF⟩ := allocTrack_to_fail hcap58 ht2
     obtain ⟨h1, h2, hctx⟩ := arbCtx_restore_hdr (m := m2) hcap58 (fperm% hmF)
@@ -2054,23 +839,23 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at hp1Eq
   simp only [Nat.zero_add] at hp2Eq; subst hu2; rcases hp1Eq.symm with rfl; subst hp2Eq
   let esqP := scrPtr; let erndP := scrPtr + 16#64
-  let STail := cell64 ctx poolPtr ⋆ cell64 (ctx + 8#64) (scrPtr + 32#64) ⋆
-    cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 32)) ⋆
-    region (scrPtr + 32#64) (scrCap - 32) ⋆ xCells ⋆ R
+  have ⟨hx2_0, hx2_1, _⟩ := loadVal_cell3 (fperm% hm2 : (xCells ⋆ _) m2)
+  obtain ⟨ST, hST⟩ : ∃ ST : Mem 64 → Prop, ST = (cell64 ctx poolPtr ⋆
+    cell64 (ctx + 8#64) (scrPtr + 32#64) ⋆ cell64 (ctx + 16#64) (BitVec.ofNat 64 (scrCap - 32)) ⋆
+    region (scrPtr + 32#64) (scrCap - 32) ⋆ xCells ⋆ R) := ⟨_, rfl⟩
   have hmSlots : (BiPool.At poolPtr st ⋆ MagSlot esqP ⋆ MagSlot erndP ⋆
-      ArfSlot res ⋆ MagSlot err ⋆ STail) m2 := by
+      ArfSlot res ⋆ MagSlot err ⋆ ST) m2 := by
     rw [region_split (a := scrPtr) (n1 := 16) (n2 := 16) (d_true rfl)] at hm2
     have h1 := sep_mono (P' := MagSlot esqP) (fun _ h => region16_to_magSlot h)
       (fperm% hm2 : (region esqP 16 ⋆ _) m2)
     have h2 := sep_mono (P' := MagSlot erndP) (fun _ h => region16_to_magSlot h)
       (fperm% h1 : (region erndP 16 ⋆ _) m2)
-    dsimp only [STail, esqP, erndP, xCells]; fperm h2
+    rw [hST]; dsimp only [esqP, erndP]; fperm h2
   clear hm hmU hmXu hm2
-  refine wp_ld (loadVal_cell64 (by dsimp only [STail, xCells] at hmSlots; fperm hmSlots)) ?_
-  fsteps_straight
-  refine wp_ld (loadVal_cell64 (by dsimp only [STail, xCells] at hmSlots; fperm hmSlots)) ?_
+  refine wp_ld hx2_0 ?_; fsteps_straight; refine wp_ld hx2_1 ?_; clear hx2_0 hx2_1
   -- 3. Scale `u = z * 2^sh` with `xe - sh` even, `re = (xe - sh) / 2`, `s0 = 2^((bl(u)+1)/2)`
-  fcall! hBitlen; rw [wp_let_add_eq, wp_let_mul_eq]; dsimp only [lift2, Arg.val]
+  refine wp_bi_bitlen_k hBitlen hwf hden (fperm% hmSlots) ?_
+  rw [wp_let_add_eq, wp_let_mul_eq]; dsimp only [lift2, Arg.val]
   obtain ⟨hpDivEq, hneedI, hbxI, hneedLtI⟩ := arf_sqrt_need_bounds hprecEq hMlim hbxLe
   fjoin_vars (inv := fun sh0 ml =>
     m2 = ml ∧ 0 ≤ sh0.toInt ∧ sh0.toInt ≤ 2 * (prec'.toNat + 2 : Int)); rotate_left
@@ -2131,8 +916,9 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
               (Nat.le_add_left _ _)) (d_true rfl)) hfreeM))⟩,
     fperm% hmSlots, fun u st1 m3 hwf1 hExt1 hlen1 _ _ huSpec hm3 => ?_⟩
   dsimp only; fbranch hu0 huNz'
-  · obtain ⟨hok1, hok2, hxP⟩ := arf_sqrt_restore_repack (m := m3) h32Le hcap58 hExt1 hwfX
-      (by dsimp only [STail, esqP, erndP, xCells] at hm3; fperm hm3)
+  · obtain ⟨hok1, hok2, hxP⟩ := arf_sqrt_restore_repack (m := m3)
+      (P := ArfSlot res ⋆ MagSlot err ⋆ R) h32Le hcap58 hExt1 hwfX
+      (by rw [hST] at hm3; dsimp only [esqP, erndP, xCells] at hm3; fperm hm3)
     have huEqOom : u = biOom := hu0; simp only [huEqOom, ↓reduceIte, Nat.add_zero] at hlen1
     exact wp_store2_ret_and ⟨hok1, hok2, (hQ 0#64 st1 .nan none _ (Or.inl rfl) hwf1 hExt1
       (Nat.le_trans hlen1 hlen0)).2 rfl (fperm% hxP)⟩
@@ -2146,7 +932,8 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
   have hlimU : biLimbs (zu : Int) ≤ M := Nat.le_trans hlimU2 (Nat.sub_le M 2)
   have hqEqZu : dyadicVal z xe.toInt = dyadicVal (zu : Int) (2 * reBv.toInt) := by
     rw [hzuEq, hre2]; exact (dyadicVal_shift_int z sh.toNat xe.toInt).symm
-  fcall! hBitlen; rw [wp_let_add_eq, wp_let_lshr_eq]; dsimp only [lift2, Arg.val]
+  refine wp_bi_bitlen_k hBitlen hwf1 hdenU (fperm% hm3) ?_
+  rw [wp_let_add_eq, wp_let_lshr_eq]; dsimp only [lift2, Arg.val]
   obtain ⟨hbuLt64, hkLe32M, hnoutS⟩ := hukBounds zu hlimU2
   have hkN : ((BitVec.ofNat 64 (natBitLen (z * ((2 ^ sh.toNat : Nat) : Int)).natAbs) +
       (1 : BitVec 64)) >>> ((1 : BitVec 64).toNat % 64)).toNat = (natBitLen zu + 1) / 2 := by
@@ -2167,9 +954,10 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
               (by rw [Nat.add_assoc]; exact Nat.le_add_left _ _)) hfreeM) hlen1M)⟩,
     fperm% hm3, fun s0H st2 m4 hwf2 hExt2 hlen2 _ _ hs0Spec hm4 => ?_⟩
   dsimp only; fbranch hs00 hs0Nz
-  · obtain ⟨hok1, hok2, hxP⟩ := arf_sqrt_restore_repack (m := m4) h32Le hcap58
+  · obtain ⟨hok1, hok2, hxP⟩ := arf_sqrt_restore_repack (m := m4)
+      (P := ArfSlot res ⋆ MagSlot err ⋆ R) h32Le hcap58
       (PoolState.Extends.trans hExt1 hExt2) hwfX
-      (by dsimp only [STail, esqP, erndP, xCells] at hm4; fperm hm4)
+      (by rw [hST] at hm4; dsimp only [esqP, erndP, xCells] at hm4; fperm hm4)
     have hs0EqOom : s0H = biOom := hs00; simp only [hs0EqOom, ↓reduceIte, Nat.add_zero] at hlen2
     exact wp_store2_ret_and ⟨hok1, hok2, (hQ 0#64 st2 .nan none _ (Or.inl rfl) hwf2
       (PoolState.Extends.trans hExt1 hExt2) (by
@@ -2186,15 +974,17 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
     rwa [heq] at h1
   obtain ⟨hs0Pos, hrLeS0, hblDiff0⟩ := newton_sqrt_init_bounds hzuPos; let r := Nat.sqrt zu
   -- 4. Newton iteration loop -> `s = Nat.sqrt zu`, then residual check + final round
+  rw [← hkLoop]
   let LpSt := PoolState × BitVec 64 × Nat; let BrkSt := PoolState × BitVec 64
-  let lpInv : LpSt → Mem 64 → Prop := fun ⟨stL, sH, zs⟩ ml =>
-    stL.Wf ∧ st2.Extends stL ∧ BigInt.Denotes stL sH (zs : Int) ∧ 1 ≤ zs ∧ r ≤ zs ∧ zs ≤ 2 ^ k ∧
-    stL.len + (natBitLen (zs - r) + 1) * (3 * M + 5) ≤ st2.len + (k + 1) * (3 * M + 5) ∧
-    (BiPool.At poolPtr stL ⋆ MagSlot esqP ⋆ MagSlot erndP ⋆ ArfSlot res ⋆ MagSlot err ⋆ STail) ml
-  let brkInv : BrkSt → Mem 64 → Prop := fun ⟨stB, sH⟩ ml =>
-    stB.Wf ∧ st2.Extends stB ∧ BigInt.Denotes stB sH (r : Int) ∧
-    stB.len ≤ st2.len + (k + 1) * (3 * M + 5) ∧
-    (BiPool.At poolPtr stB ⋆ MagSlot esqP ⋆ MagSlot erndP ⋆ ArfSlot res ⋆ MagSlot err ⋆ STail) ml
+  let lpInv : LpSt → Mem 64 → Prop := fun a ml =>
+    a.1.Wf ∧ st2.Extends a.1 ∧ BigInt.Denotes a.1 a.2.1 (a.2.2 : Int) ∧ 1 ≤ a.2.2 ∧ r ≤ a.2.2 ∧
+    a.2.2 ≤ 2 ^ k ∧
+    a.1.len + (natBitLen (a.2.2 - r) + 1) * (3 * M + 5) ≤ st2.len + (k + 1) * (3 * M + 5) ∧
+    (BiPool.At poolPtr a.1 ⋆ MagSlot esqP ⋆ MagSlot erndP ⋆ ArfSlot res ⋆ MagSlot err ⋆ ST) ml
+  let brkInv : BrkSt → Mem 64 → Prop := fun b ml =>
+    b.1.Wf ∧ st2.Extends b.1 ∧ BigInt.Denotes b.1 b.2 (r : Int) ∧
+    b.1.len ≤ st2.len + (k + 1) * (3 * M + 5) ∧
+    (BiPool.At poolPtr b.1 ⋆ MagSlot esqP ⋆ MagSlot erndP ⋆ ArfSlot res ⋆ MagSlot err ⋆ ST) ml
   refine wp_while_break_state (projBrk := fun b : BrkSt => (b.2, ())) (BrkPost := brkInv)
     (projLp := fun a : LpSt => (a.2.1, ())) (μ := fun a : LpSt => natBitLen (a.2.2 - r))
     (Inv := lpInv) ?_ ?_ ?_
@@ -2205,7 +995,7 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
     exact arf_sqrt_finish_wp hBiMul hBiCmp hMagZero hMagUi2Exp hRound hMagAdd
       h32Le hcap58 hwfB hExt1 hExt2 hExtB (by rwa [hzuEq]) hdenR rfl hMlim hfreeM hscrM
       hrLim hkLe32M hlen2B hlenB hwfX hqEqZu
-      (by dsimp only [STail, esqP, erndP, xCells] at hmB; fperm hmB) hQ
+      (by rw [hST] at hmB; dsimp only [esqP, erndP, xCells] at hmB; fperm hmB) hQ
   · rintro _ _ ⟨stL, sH, zs⟩ ml hBrk hBack ⟨hwfL, hExtL, hdenS, hzsPos, hrLeZs, hzsLe, hlenL, hml⟩
     dsimp only [Blocks.get_here]
     rw [wp_jnz]; simp only [Arg.val]; refine ⟨fun _ => ?_, fun hf => by cases hf⟩
@@ -2319,7 +1109,7 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
       fsteps_straight; refine hBrk ⟨stL3, sH⟩ mL3 ⟨hwfL3, hExtStep, by
         dsimp only [r]; rw [← hgeStep hgeN hrLeZs]; exact BigInt.Denotes.mono hExtS hdenS,
         Nat.le_trans hstepLen (Nat.le_trans (Nat.add_le_add_left hstepMul stL.len) hlenL),
-        by dsimp only [STail, esqP, erndP, xCells]; fperm hmL3⟩
+        fperm% hmL3⟩
     · have hltN : (zs + zu / zs) / 2 < zs := Int.ofNat_lt.mp (cmpInt64_toInt_lt_zero hlt)
       obtain ⟨_, _, hblDec⟩ := hltStep hltN
       have hrPos : 1 ≤ r := Nat.pos_of_ne_zero fun h0 => by
@@ -2328,28 +1118,26 @@ theorem arf_sqrt_err_wp (Γ : Env) (hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocS
       fsteps_straight; refine hBack ⟨stL3, nxtH, (zs + zu / zs) / 2⟩ mL3 hblDec
         ⟨hwfL3, hExtStep, hdenNxt, Nat.le_trans hrPos hrLeNxt, hrLeNxt,
           Nat.le_trans (Nat.le_of_lt hltN) hzsLe, nat_newton_budget_dec hblDec hstepLen hlenL,
-         by dsimp only [STail, esqP, erndP, xCells]; fperm hmL3⟩
+         fperm% hmL3⟩
   · intro _ _ _ hL; fsteps_straight
     exact hL ⟨st2, s0H, 2 ^ k⟩ m4 ⟨hwf2, PoolState.Extends.refl st2, hdenS0, hs0Pos,
       hrLeS0, Nat.le_refl _, by
         dsimp only [r, k]
         exact Nat.add_le_add_left (Nat.mul_le_mul_right (3 * M + 5)
           (Nat.add_le_add_right hblDiff0 1)) st2.len,
-      by dsimp only [STail, esqP, erndP, xCells]; fperm hm4⟩
+      fperm% hm4⟩
 
 /-! ## 6. Closed Whole-Module Soundness (`flintArfMod_ok`, `106` Fns, `#assert_std3`) -/
 
-private theorem flintMag_allFns_wf_arf : AllFns Fn.Wf flintMag_fns := by
-  simp only [flintMag_fns, AllFns]
-  exact ⟨mag_zero_wf, mag_one_wf, mag_inf_wf, mag_is_zero_wf, mag_is_inf_wf, mag_is_finite_wf,
+private theorem flintMag_allFns_wf_arf : AllFns Fn.Wf flintMag_fns :=
+  ⟨mag_zero_wf, mag_one_wf, mag_inf_wf, mag_is_zero_wf, mag_is_inf_wf, mag_is_finite_wf,
     mag_set_wf, mag_norm_u64_up_wf, mag_norm_u64_down_wf, mag_set_ui_wf, mag_set_ui_2exp_si_wf,
     mag_set_ui_lower_wf, mag_cmp_wf, mag_max_wf, mag_min_wf, mag_mul_2exp_si_wf, mag_add_raw_wf,
     mag_add_wf, mag_add_ui_2exp_si_wf, mag_sub_lower_raw_wf, mag_sub_lower_wf, mag_mul_raw_wf,
     mag_mul_wf, mag_div_raw_wf, mag_div_wf, mag_isqrt_ceil_wf, mag_sqrt_wf, mag_pow_ui_raw_wf,
     mag_pow_ui_wf, mag_geom_series_wf, trivial⟩
-private theorem flintArf_local_wf : AllFns Fn.Wf flintArf_fns := by
-  simp only [flintArf_fns, AllFns]
-  exact ⟨arb_ctx_alloc_wf, arf_bi_bitlen_wf, arf_bi_top64_wf, arf_bi_shl_wf, arf_bi_shr_rnd_wf,
+private theorem flintArf_local_wf : AllFns Fn.Wf flintArf_fns :=
+  ⟨arb_ctx_alloc_wf, arf_bi_bitlen_wf, arf_bi_top64_wf, arf_bi_shl_wf, arf_bi_shr_rnd_wf,
     arf_zero_wf, arf_one_wf, arf_pos_inf_wf, arf_neg_inf_wf, arf_nan_wf, arf_is_zero_wf,
     arf_is_finite_wf, arf_is_nan_wf, arf_sgn_wf, arf_set_wf, arf_neg_wf, arf_abs_wf,
     arf_set_si_wf, arf_set_fmpz_wf, arf_set_fmpz_2exp_wf, arf_set_round_fmpz_err_wf, arf_cmp_wf,
@@ -2358,49 +1146,48 @@ private theorem flintArf_local_wf : AllFns Fn.Wf flintArf_fns := by
     arf_sqrt_err_wf, trivial⟩
 private theorem flintArfMod_allFns_wf : AllFns Fn.Wf flintArfMod.fns :=
   AllFns.append (AllFns.append bigNumMod_allFns_wf flintMag_allFns_wf_arf) flintArf_local_wf
-private theorem flintArfMod_checkAcyclicTrie : flintArfMod.checkAcyclicTrie = true := by decide
+private theorem flintArfMod_checkAcyclicTrie : flintArfMod.checkAcyclicTrie = true := by
+  t_kernel_rfl
 private theorem flintArfSpecs_names :
     (bigNumSpecs ++ flintMagSpecs ++ flintArfSpecs).map SpecEntry.name =
       flintArfMod.fns.map Fn.name := rfl
+private theorem has_mag_at {Γ : Env} (hSat : Γ.Sat flintMagSpecs) (i : Nat) {n : String}
+    {as bs : List Ty} {S : Spec as bs} (hg : flintMagSpecs[i]? = some ⟨n, as, bs, S, true⟩)
+    (hx : Spec.XFree S) : Γ.Has n S :=
+  hSat.has (e := ⟨n, as, bs, S, true⟩) (List.mem_of_getElem? hg) hx
+private theorem has_arf_at {Γ : Env} (hSat : Γ.Sat flintArfSpecs) (i : Nat) {n : String}
+    {as bs : List Ty} {S : Spec as bs} (hg : flintArfSpecs[i]? = some ⟨n, as, bs, S, false⟩) :
+    Γ.Has n S :=
+  hSat.has_of_noExit_false (e := ⟨n, as, bs, S, false⟩) (List.mem_of_getElem? hg) rfl
 private theorem flintMagSegCert : SegCert [] flintMag_fns flintMagSpecs := by
   intro Γ _ hSat
-  have hM : ∀ {n as bs S}, ⟨n, as, bs, S, true⟩ ∈ flintMagSpecs → Spec.XFree S → Γ.Has n S :=
-    fun {n as bs S} hm hx => hSat.has (e := ⟨n, as, bs, S, true⟩) hm hx
-  have hZero : Γ.Has "mag_zero" magZeroSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hOne : Γ.Has "mag_one" magOneSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hInf : Γ.Has "mag_inf" magInfSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hSet : Γ.Has "mag_set" magSetSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hNormUp : Γ.Has "mag_norm_u64_up" magNormU64UpSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hNormDown : Γ.Has "mag_norm_u64_down" magNormU64DownSpec :=
-    hM (by simp [flintMagSpecs]) (by xfree)
-  have hCmp : Γ.Has "mag_cmp" magCmpSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hAddRaw : Γ.Has "mag_add_raw" magAddRawSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hSubRaw : Γ.Has "mag_sub_lower_raw" magSubLowerRawSpec :=
-    hM (by simp [flintMagSpecs]) (by xfree)
-  have hMulRaw : Γ.Has "mag_mul_raw" magMulRawSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hDivRaw : Γ.Has "mag_div_raw" magDivRawSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hPowRaw : Γ.Has "mag_pow_ui_raw" magPowUiRawSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  simp only [TableImpl, flintMag_fns, flintMagSpecs]
-  exact ⟨⟨⟨rfl, rfl, rfl⟩, mag_zero_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, mag_one_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_inf_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, mag_is_zero_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_is_inf_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, mag_is_finite_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_set_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, mag_norm_u64_up_wp Γ hZero hInf⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_norm_u64_down_wp Γ hZero⟩, ⟨⟨rfl, rfl, rfl⟩, mag_set_ui_wp Γ hNormUp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_set_ui_2exp_si_wp Γ hZero hInf hNormUp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_set_ui_lower_wp Γ hNormDown⟩, ⟨⟨rfl, rfl, rfl⟩, mag_cmp_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_max_wp Γ hCmp hSet⟩, ⟨⟨rfl, rfl, rfl⟩, mag_min_wp Γ hCmp hSet⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_mul_2exp_si_wp Γ hZero hInf⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_add_raw_wp Γ hInf hNormUp⟩, ⟨⟨rfl, rfl, rfl⟩, mag_add_wp Γ hAddRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_add_ui_2exp_si_wp Γ (hM (by simp [flintMagSpecs]) (by xfree)) hAddRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_sub_lower_raw_wp Γ hZero hInf hNormDown⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_sub_lower_wp Γ hSubRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_mul_raw_wp Γ hZero hInf hNormUp⟩, ⟨⟨rfl, rfl, rfl⟩, mag_mul_wp Γ hMulRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_div_raw_wp Γ hZero hInf hNormUp⟩, ⟨⟨rfl, rfl, rfl⟩, mag_div_wp Γ hDivRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_isqrt_ceil_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_sqrt_wp Γ hZero hInf (hM (by simp [flintMagSpecs]) (by xfree)) hNormUp⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_pow_ui_raw_wp Γ hZero hOne hInf hMulRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_pow_ui_wp Γ hPowRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, mag_geom_series_wp Γ hZero hOne hInf hSubRaw hPowRaw hDivRaw⟩, trivial⟩
+  have hZero : Γ.Has "mag_zero" magZeroSpec := has_mag_at hSat 0 rfl (by xfree)
+  have hOne : Γ.Has "mag_one" magOneSpec := has_mag_at hSat 1 rfl (by xfree)
+  have hInf : Γ.Has "mag_inf" magInfSpec := has_mag_at hSat 2 rfl (by xfree)
+  have hNormUp : Γ.Has "mag_norm_u64_up" magNormU64UpSpec := has_mag_at hSat 7 rfl (by xfree)
+  have hNormDown : Γ.Has "mag_norm_u64_down" magNormU64DownSpec := has_mag_at hSat 8 rfl (by xfree)
+  have hAddRaw : Γ.Has "mag_add_raw" magAddRawSpec := has_mag_at hSat 16 rfl (by xfree)
+  have hSubRaw : Γ.Has "mag_sub_lower_raw" magSubLowerRawSpec := has_mag_at hSat 19 rfl (by xfree)
+  have hMulRaw : Γ.Has "mag_mul_raw" magMulRawSpec := has_mag_at hSat 21 rfl (by xfree)
+  have hDivRaw : Γ.Has "mag_div_raw" magDivRawSpec := has_mag_at hSat 23 rfl (by xfree)
+  have hPowRaw : Γ.Has "mag_pow_ui_raw" magPowUiRawSpec := has_mag_at hSat 27 rfl (by xfree)
+  exact ⟨.of (mag_zero_wp Γ), .of (mag_one_wp Γ), .of (mag_inf_wp Γ), .of (mag_is_zero_wp Γ),
+    .of (mag_is_inf_wp Γ), .of (mag_is_finite_wp Γ), .of (mag_set_wp Γ),
+    .of (mag_norm_u64_up_wp Γ hZero hInf), .of (mag_norm_u64_down_wp Γ hZero),
+    .of (mag_set_ui_wp Γ hNormUp), .of (mag_set_ui_2exp_si_wp Γ hZero hInf hNormUp),
+    .of (mag_set_ui_lower_wp Γ hNormDown), .of (mag_cmp_wp Γ),
+    .of (mag_max_wp Γ (has_mag_at hSat 12 rfl (by xfree)) (has_mag_at hSat 6 rfl (by xfree))),
+    .of (mag_min_wp Γ (has_mag_at hSat 12 rfl (by xfree)) (has_mag_at hSat 6 rfl (by xfree))),
+    .of (mag_mul_2exp_si_wp Γ hZero hInf),
+    .of (mag_add_raw_wp Γ hInf hNormUp), .of (mag_add_wp Γ hAddRaw),
+    .of (mag_add_ui_2exp_si_wp Γ (has_mag_at hSat 10 rfl (by xfree)) hAddRaw),
+    .of (mag_sub_lower_raw_wp Γ hZero hInf hNormDown), .of (mag_sub_lower_wp Γ hSubRaw),
+    .of (mag_mul_raw_wp Γ hZero hInf hNormUp), .of (mag_mul_wp Γ hMulRaw),
+    .of (mag_div_raw_wp Γ hZero hInf hNormUp), .of (mag_div_wp Γ hDivRaw),
+    .of (mag_isqrt_ceil_wp Γ),
+    .of (mag_sqrt_wp Γ hZero hInf (has_mag_at hSat 25 rfl (by xfree)) hNormUp),
+    .of (mag_pow_ui_raw_wp Γ hZero hOne hInf hMulRaw), .of (mag_pow_ui_wp Γ hPowRaw),
+    .of (mag_geom_series_wp Γ hZero hOne hInf hSubRaw hPowRaw hDivRaw), trivial⟩
 
 /-- Closed whole-module FrameCalc soundness for all `106` functions in `flintArfMod`
 (`44` `Std.BigNum` + `30` `Mag` + `32` `Arf`, `<= std3`, `0` externs, `0` exits, acyclic). -/
@@ -2415,69 +1202,53 @@ theorem flintArfMod_ok : ModuleOk flintArfEnv flintArfMod := by
   have hFromI64 := has_bi_from_i64 hBiSat; have hBiCmp := has_bi_cmp hBiSat
   have hBiNeg := has_bi_neg hBiSat; have hBiAdd := has_bi_add hBiSat
   have hBiMul := has_bi_mul hBiSat; have hDivMod := has_bi_divmod hBiSat
-  have hM : ∀ {n as bs S}, ⟨n, as, bs, S, true⟩ ∈ flintMagSpecs → Spec.XFree S → Γ.Has n S :=
-    fun {n as bs S} hm hx => hMagSat.has (e := ⟨n, as, bs, S, true⟩) hm hx
-  have hMagZero : Γ.Has "mag_zero" magZeroSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hMagInf : Γ.Has "mag_inf" magInfSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hMagUi2Exp : Γ.Has "mag_set_ui_2exp_si" magSetUi2ExpSiSpec :=
-    hM (by simp [flintMagSpecs]) (by xfree)
-  have hMagAdd : Γ.Has "mag_add" magAddSpec := hM (by simp [flintMagSpecs]) (by xfree)
-  have hArf : ∀ {n as bs S}, ⟨n, as, bs, S, false⟩ ∈ flintArfSpecs → Γ.Has n S :=
-    fun {n as bs S} hm => hArfSat.has_of_noExit_false (e := ⟨n, as, bs, S, false⟩) hm rfl
-  have hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec := hArf (by simp [flintArfSpecs])
-  have hBitlen : Γ.Has "arf_bi_bitlen" arfBiBitlenSpec := hArf (by simp [flintArfSpecs])
-  have hTop64 : Γ.Has "arf_bi_top64" arfBiTop64Spec := hArf (by simp [flintArfSpecs])
-  have hShl : Γ.Has "arf_bi_shl" arfBiShlSpec := hArf (by simp [flintArfSpecs])
-  have hShr : Γ.Has "arf_bi_shr_rnd" arfBiShrRndSpec := hArf (by simp [flintArfSpecs])
-  have hZero : Γ.Has "arf_zero" arfZeroSpec := hArf (by simp [flintArfSpecs])
-  have hPosInf : Γ.Has "arf_pos_inf" arfPosInfSpec := hArf (by simp [flintArfSpecs])
-  have hNegInf : Γ.Has "arf_neg_inf" arfNegInfSpec := hArf (by simp [flintArfSpecs])
-  have hNan : Γ.Has "arf_nan" arfNanSpec := hArf (by simp [flintArfSpecs])
-  have hSgn : Γ.Has "arf_sgn" arfSgnSpec := hArf (by simp [flintArfSpecs])
-  have hRound : Γ.Has "arf_set_round_fmpz_err" arfSetRoundFmpzErrSpec :=
-    hArf (by simp [flintArfSpecs])
-  have hArfImpl : TableImpl Γ flintArf_fns flintArfSpecs := by
-    simp only [TableImpl, flintArf_fns, flintArfSpecs]
-    exact ⟨⟨⟨rfl, rfl, rfl⟩, arb_ctx_alloc_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, arf_bi_bitlen_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_bi_top64_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_bi_shl_wp Γ hLimbLen hUnpack hPack⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_bi_shr_rnd_wp Γ hLimbLen hUnpack hPack⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_zero_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, arf_one_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_pos_inf_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, arf_neg_inf_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_nan_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, arf_is_zero_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_is_finite_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, arf_is_nan_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_sgn_wp Γ hIsNeg⟩, ⟨⟨rfl, rfl, rfl⟩, arf_set_wp Γ⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_neg_wp Γ hNegInf hPosInf hNan hZero hBiNeg⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_abs_wp Γ hPosInf hNan hZero hIsNeg hBiNeg⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_set_si_wp Γ hZero hFromI64⟩, ⟨⟨rfl, rfl, rfl⟩, arf_set_fmpz_wp Γ hZero⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_set_fmpz_2exp_wp Γ hZero hIsNeg hNegInf hPosInf⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_set_round_fmpz_err_wp Γ hZero hNegInf hPosInf hMagZero hMagInf
-        hMagUi2Exp hIsNeg hBitlen hShr⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_cmp_wp Γ hSgn hBitlen hShl hBiCmp⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_get_mag_wp Γ hMagInf hMagZero hBitlen hTop64⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_get_mag_lower_wp Γ hMagZero hMagInf hBitlen hTop64⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_cmp_abs_mag_wp Γ hBitlen hTop64⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_get_si_floor_wp Γ hIsNeg hBitlen hShr⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_add_err_wp Γ hAlloc hNan (hArf (by simp [flintArfSpecs])) hMagInf
-        hMagAdd hRound hBitlen (hArf (by simp [flintArfSpecs])) hShl hBiAdd⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_sub_err_wp Γ hAlloc (hArf (by simp [flintArfSpecs]))
-        (hArf (by simp [flintArfSpecs]))⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_mul_err_wp Γ hNan hPosInf hNegInf hZero hMagInf hMagZero hSgn
-        hBiMul hRound⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_div_err_wp Γ hAlloc hNan hPosInf hNegInf hZero
-        (hArf (by simp [flintArfSpecs])) hSgn hMagInf hMagZero hMagUi2Exp hMagAdd hIsNeg hBiNeg
-        hBitlen hShl hDivMod hBiCmp hBiAdd hRound⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_set_fmpq_err_wp Γ hAlloc hNan hMagInf
-        (hArf (by simp [flintArfSpecs])) (hArf (by simp [flintArfSpecs]))⟩,
-      ⟨⟨rfl, rfl, rfl⟩, arf_sqrt_err_wp Γ hAlloc hNan hPosInf hZero hSgn hMagInf hMagZero
-        hMagUi2Exp hMagAdd hBitlen hShl hDivMod hBiAdd hShr hBiCmp hBiMul hRound⟩, trivial⟩
+  have hMagZero : Γ.Has "mag_zero" magZeroSpec := has_mag_at hMagSat 0 rfl (by xfree)
+  have hMagInf : Γ.Has "mag_inf" magInfSpec := has_mag_at hMagSat 2 rfl (by xfree)
+  have hMagAdd : Γ.Has "mag_add" magAddSpec := has_mag_at hMagSat 17 rfl (by xfree)
+  have hAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec := has_arf_at hArfSat 0 rfl
+  have hBitlen : Γ.Has "arf_bi_bitlen" arfBiBitlenSpec := has_arf_at hArfSat 1 rfl
+  have hTop64 : Γ.Has "arf_bi_top64" arfBiTop64Spec := has_arf_at hArfSat 2 rfl
+  have hShl : Γ.Has "arf_bi_shl" arfBiShlSpec := has_arf_at hArfSat 3 rfl
+  have hShr : Γ.Has "arf_bi_shr_rnd" arfBiShrRndSpec := has_arf_at hArfSat 4 rfl
+  have hZero : Γ.Has "arf_zero" arfZeroSpec := has_arf_at hArfSat 5 rfl
+  have hPosInf : Γ.Has "arf_pos_inf" arfPosInfSpec := has_arf_at hArfSat 7 rfl
+  have hNegInf : Γ.Has "arf_neg_inf" arfNegInfSpec := has_arf_at hArfSat 8 rfl
+  have hNan : Γ.Has "arf_nan" arfNanSpec := has_arf_at hArfSat 9 rfl
+  have hSgn : Γ.Has "arf_sgn" arfSgnSpec := has_arf_at hArfSat 13 rfl
+  have hRound : Γ.Has "arf_set_round_fmpz_err" arfSetRoundFmpzErrSpec := has_arf_at hArfSat 20 rfl
+  have hArfImpl : TableImpl Γ flintArf_fns flintArfSpecs :=
+    ⟨.of (arb_ctx_alloc_wp Γ), .of (arf_bi_bitlen_wp Γ), .of (arf_bi_top64_wp Γ),
+      .of (arf_bi_shl_wp Γ hLimbLen hUnpack hPack),
+      .of (arf_bi_shr_rnd_wp Γ hLimbLen hUnpack hPack),
+      .of (arf_zero_wp Γ), .of (arf_one_wp Γ), .of (arf_pos_inf_wp Γ), .of (arf_neg_inf_wp Γ),
+      .of (arf_nan_wp Γ), .of (arf_is_zero_wp Γ), .of (arf_is_finite_wp Γ), .of (arf_is_nan_wp Γ),
+      .of (arf_sgn_wp Γ hIsNeg), .of (arf_set_wp Γ),
+      .of (arf_neg_wp Γ hNegInf hPosInf hNan hZero hBiNeg),
+      .of (arf_abs_wp Γ hPosInf hNan hZero hIsNeg hBiNeg),
+      .of (arf_set_si_wp Γ hZero hFromI64), .of (arf_set_fmpz_wp Γ hZero),
+      .of (arf_set_fmpz_2exp_wp Γ hZero hIsNeg hNegInf hPosInf),
+      .of (arf_set_round_fmpz_err_wp Γ hZero hNegInf hPosInf hMagZero hMagInf
+        (has_mag_at hMagSat 10 rfl (by xfree)) hIsNeg hBitlen hShr),
+      .of (arf_cmp_wp Γ hSgn hBitlen hShl hBiCmp),
+      .of (arf_get_mag_wp Γ hMagInf hMagZero hBitlen hTop64),
+      .of (arf_get_mag_lower_wp Γ hMagZero hMagInf hBitlen hTop64),
+      .of (arf_cmp_abs_mag_wp Γ hBitlen hTop64), .of (arf_get_si_floor_wp Γ hIsNeg hBitlen hShr),
+      .of (arf_add_err_wp Γ hAlloc hNan (has_arf_at hArfSat 14 rfl) hMagInf hMagAdd hRound hBitlen
+        (has_arf_at hArfSat 22 rfl) hShl hBiAdd),
+      .of (arf_sub_err_wp Γ hAlloc (has_arf_at hArfSat 15 rfl) (has_arf_at hArfSat 26 rfl)),
+      .of (arf_mul_err_wp Γ hNan hPosInf hNegInf hZero hMagInf hMagZero hSgn hBiMul hRound),
+      .of (arf_div_err_wp Γ hAlloc hNan hPosInf hNegInf hZero (has_arf_at hArfSat 10 rfl) hSgn
+        hMagInf hMagZero (has_mag_at hMagSat 10 rfl (by xfree)) hMagAdd hIsNeg hBiNeg hBitlen hShl
+        hDivMod hBiCmp hBiAdd hRound),
+      .of (arf_set_fmpq_err_wp Γ hAlloc hNan hMagInf (has_arf_at hArfSat 18 rfl)
+        (has_arf_at hArfSat 29 rfl)),
+      .of (arf_sqrt_err_wp Γ hAlloc hNan hPosInf hZero hSgn hMagInf hMagZero
+        (has_mag_at hMagSat 10 rfl (by xfree)) hMagAdd hBitlen hShl hDivMod hBiAdd hShr hBiCmp
+        hBiMul hRound), trivial⟩
   change TableImpl Γ ((bigNumMod.fns ++ flintMag_fns) ++ flintArf_fns)
     ((bigNumSpecs ++ flintMagSpecs) ++ flintArfSpecs)
-  refine TableImpl.append (TableImpl.append (bigNumSegCert Γ (Env.Sat.nil Γ) hBnSat) rfl
-    (flintMagSegCert Γ (Env.Sat.nil Γ) hMagSat)) ?_ hArfImpl; decide
-
+  exact TableImpl.append (TableImpl.append (bigNumSegCert Γ (Env.Sat.nil Γ) hBnSat) rfl
+    (flintMagSegCert Γ (Env.Sat.nil Γ) hMagSat)) rfl hArfImpl
 #assert_std3 flintArfMod_ok
-
 end
-
 end LeanQbe.T.Examples.Flint.Proofs

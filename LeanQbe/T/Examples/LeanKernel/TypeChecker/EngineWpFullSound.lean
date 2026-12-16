@@ -275,9 +275,9 @@ theorem lkTcFull_ensureType_sound_hasType {env lkenv tc inv den M Γext}
   have hmem : lk_tc_ensure_type ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlistS
   have hmemL : lean__tc_ensure_type ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)
-  refine sound_fn_xpost (k := kBudget M k 5 0) (lkTcFullRecMod_mem_core hmem) X ?_
-  have hpos := kBudget_pos M k 5 0
-  rw [show kBudget M k 5 0 = (kBudget M k 5 0 - 1) + 1 by omega]
+  refine sound_fn_xpost (k := kBudget M k 9 0) (lkTcFullRecMod_mem_core hmem) X ?_
+  have hpos := kBudget_pos M k 9 0
+  rw [show kBudget M k 9 0 = (kBudget M k 9 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_core_intro (fn := lk_tc_ensure_type) hmem ?_
   dsimp only [lkTcCoreStepEnv, lkTcEnsureTypeSpec]
   exact fullWrapExpE hs (kBudget_sub1_rank (by omega) (Nat.zero_le M)) lean__tc_ensure_type hmemL
@@ -350,9 +350,9 @@ theorem lkTcFull_isDefEqUnitLike_sound {env lkenv tc inv den M Γext}
     dsimp only [lkTcCoreRecFns]; mlistS
   have hmemL : lean__tc_is_def_eq_unit_like ∈ lkTcFullRecMod.fns :=
     lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS)
-  refine sound_fn_xpost (k := kBudget M k 5 0) (lkTcFullRecMod_mem_core hmem) X ?_
-  have hpos := kBudget_pos M k 5 0
-  rw [show kBudget M k 5 0 = (kBudget M k 5 0 - 1) + 1 by omega]
+  refine sound_fn_xpost (k := kBudget M k 9 0) (lkTcFullRecMod_mem_core hmem) X ?_
+  have hpos := kBudget_pos M k 9 0
+  rw [show kBudget M k 9 0 = (kBudget M k 9 0 - 1) + 1 by omega]
   refine lkTcFullRecEnv_core_intro (fn := lk_tc_is_def_eq_unit_like) hmem ?_
   dsimp only [lkTcCoreStepEnv, lkTcIsDefEqUnitLikeSpec]
   exact fullWrapExpB hs (kBudget_sub1_rank (by omega) (Nat.zero_le M))
@@ -405,7 +405,7 @@ theorem lkTcFull_inferTypeCore_mvar_rejected {env lkenv tc inv den M Γext}
       by_cases h0 : r = 0#64
       · exact h0
       · exact False.elim (h h0), hm'⟩) fun rt =>
-      (lkTcFullCic_ind hmE hs hdI hdE k).cut.inferTypeCore_ok (Nat.le_refl k) hm hd hpre
+      (lkTcFullCic_ind hmE hs hdI hdE k).cut.inferTypeCore_plain (Nat.le_refl k) hm hd hpre
         fun _ _ _ _ hm' hok => ⟨hm', fun h =>
           let ⟨rE, _, _, _, _, hchk, _, _, _, _⟩ := hok h
           tc_check_mvar_rejected hchk⟩
@@ -526,7 +526,7 @@ theorem lkTcFull_calleeSound_discharge {env lkenv tc inv den M Γext}
   inferCore_sound := fun k _ _ _ _ _ _ hm hd hpre hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lean__tc_infer_type_core)
       (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS))
-      ((lkTcFullCic_ind hmE hs hdI hdE k).cut.inferTypeCore_ok (Nat.le_refl k) hm hd hpre hQ)
+      ((lkTcFullCic_ind hmE hs hdI hdE k).cut.inferTypeCore_plain (Nat.le_refl k) hm hd hpre hQ)
   infer_sound := fun k _ _ _ _ hm hd hpre hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lk_tc_infer)
       (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS))
@@ -552,7 +552,7 @@ theorem lkTcFull_calleeSound_discharge {env lkenv tc inv den M Γext}
   isUnitLike_sound := fun k _ _ _ _ _ _ hm hd htyT hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lean__tc_is_unit_like)
       (lkTcFullRecMod_mem_defEqExt (by dsimp only [lkTcDefEqExtFns]; mlistS))
-      ((lkTcFullCic_ind hmE hs hdI hdE k).cut.isUnitLike_ok (Nat.le_refl k) hm hd htyT hQ)
+      ((lkTcFullCic_ind hmE hs hdI hdE k).isUnitLike_ok (Nat.le_refl k) hm hd htyT hQ)
   defEq_sound := fun k _ _ _ _ _ _ _ _ hm ha hb haT hbT hQ =>
     lkTcFullRec_ofModuleRec_fn (fn := lean__tc_is_def_eq)
       (lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistS))

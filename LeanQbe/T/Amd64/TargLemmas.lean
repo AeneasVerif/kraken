@@ -25,6 +25,9 @@ import LeanQbe.T.Amd64.BlockLayoutLemmas
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 public section
 
@@ -45,7 +48,7 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   jmp tgt l := x64Gpr_jmp_noLab tgt l
   jcc cc tgt l := x64Gpr_jcc_noLab cc tgt l
   jnzGpr r tgt l := x64Gpr_jnzGpr_noLab r tgt l
-  jnzGprInv _ r inv tgt h l := by cases h; exact x64Gpr_jnzGprInv_noLab r inv tgt l
+  jnzGprInv _ r inv tgt h l := Option.some.inj h ▸ x64Gpr_jnzGprInv_noLab r inv tgt l
   op _ _ _ _ _ _ h l := x64Gpr_op_noLab h l
   testOp _ _ _ _ _ _ _ h l := x64Gpr_testOp_noLab h l
   testJcc _ _ _ _ _ _ _ h l := x64Gpr_testJcc_noLab h l
@@ -56,19 +59,20 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   jnzMem _ _ _ _ _ h l := x64Gpr_jnzMem_noLab h l
   rmwMem _ _ _ _ _ _ h l := x64Gpr_rmwMem_noLab h l
   leaArith _ _ _ _ _ _ _ _ h l := x64Gpr_leaArith_noLab h l
-  moviDeadFlags _ d c h l := by cases h; exact x64Gpr_moviDeadFlags_noLab d c l
-  storeScr _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_storeScr_noLab h2 l
-  loadScr _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_loadScr_noLab h2 l
-  opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_opScr_noLab h2 l
-  opAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact x64Gpr_opAddrScr_noLab h2 l
-  cmpMemAddrScr _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact x64Gpr_cmpMemAddrScr_noLab h2 l
-  testMemZextIdx _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact x64Gpr_testMemZextIdx_noLab h2 l
-  testOpScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact x64Gpr_testOpScr_noLab h2 l
-  testMemScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact x64Gpr_testMemScr_noLab h2 l
+  moviDeadFlags _ d c h l := Option.some.inj h ▸ x64Gpr_moviDeadFlags_noLab d c l
+  storeScr _ _ _ _ _ _ _ _ h1 h2 l := x64Gpr_storeScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  loadScr _ _ _ _ _ _ _ _ h1 h2 l := x64Gpr_loadScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := x64Gpr_opScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  opAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    x64Gpr_opAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  cmpMemAddrScr _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    x64Gpr_cmpMemAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  testMemZextIdx _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    x64Gpr_testMemZextIdx_noLab ((Option.some.inj h1).symm ▸ h2) l
+  testOpScr _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    x64Gpr_testOpScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  testMemScr _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    x64Gpr_testMemScr_noLab ((Option.some.inj h1).symm ▸ h2) l
   load _ _ _ _ _ h l := x64Gpr_load_noLab h l
   store _ _ _ _ _ h l := x64Gpr_store_noLab h l
   clearFlags l := x64Gpr_clearFlags_noLab l
@@ -79,24 +83,24 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   vop _ _ _ vh _ _ h l := x64Vop_noLab (vh := vh) h l
   vload _ _ _ _ _ h l := x64Vload_noLab h l
   vstore _ _ _ _ _ h l := x64Vstore_noLab h l
-  vffmaMem _ _ _ _ _ _ _ _ hfn h l := by cases hfn; exact x64EmitFmaMem_noLab h l
-  vfcvtMem _ _ _ _ _ _ _ hfn h l := by cases hfn; exact x64EmitVfcvtMem_noLab h l
-  fcmpJcc _ _ _ _ _ _ _ _ _ hfn h l := by cases hfn; exact x64EmitF64CmpJcc_noLab h l
+  vffmaMem _ _ _ _ _ _ _ _ hfn h l := x64EmitFmaMem_noLab ((Option.some.inj hfn).symm ▸ h) l
+  vfcvtMem _ _ _ _ _ _ _ hfn h l := x64EmitVfcvtMem_noLab ((Option.some.inj hfn).symm ▸ h) l
+  fcmpJcc _ _ _ _ _ _ _ _ _ hfn h l := x64EmitF64CmpJcc_noLab ((Option.some.inj hfn).symm ▸ h) l
   prologue := x64Prologue_noLab
   epilogue := x64Epilogue_noLab
-  enterFn _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
-  leaveFn _ nslots saved h l := by cases h; exact x64PopEpilogue_noLab nslots saved l
+  enterFn _ nslots saved h l := Option.some.inj h ▸ x64PushPrologue_noLab nslots saved l
+  leaveFn _ nslots saved h l := Option.some.inj h ▸ x64PopEpilogue_noLab nslots saved l
   slotSt := x64SlotSt_noLab
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab
   call := x64Call_noLab
-  callTable r tblName hr l := by cases hr; exact x64CallTable_noLab tblName .rax l
-  preCallVzero _ hvz _ := by cases hvz
-  epilogueVzero _ hvz l := by cases hvz; exact x64VzeroUpper_noLab l
-  roAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
-  spOff _ rd off h l := by cases h; exact x64SpOff_noLab rd off l
-  callInd r fn hr hfn l := by cases hr; cases hfn; exact x64CallReg_noLab .rax l
-  fnAddr fn rd sym hfn l := by cases hfn; exact x64SymAddr_noLab sym rd l
+  callTable _ tblName hr l := Option.some.inj hr ▸ x64CallTable_noLab tblName .rax l
+  preCallVzero _ hvz _ := nomatch hvz
+  epilogueVzero _ hvz l := Option.some.inj hvz ▸ x64VzeroUpper_noLab l
+  roAddr _ rd sym hfn l := Option.some.inj hfn ▸ x64SymAddr_noLab sym rd l
+  spOff _ rd off h l := Option.some.inj h ▸ x64SpOff_noLab rd off l
+  callInd _ _ hr hfn l := by cases hr; cases hfn; exact x64CallReg_noLab .rax l
+  fnAddr _ rd sym hfn l := Option.some.inj hfn ▸ x64SymAddr_noLab sym rd l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
   postPair_label_mem := x64LayoutDirs_label_mem_or_syn
@@ -174,14 +178,11 @@ theorem x64_postPair_lowerFn_tables_ro_correct
 @[expose, instance_reducible] def x64UniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
-  instrSize_pos _ := by decide
+  instrSize_pos _ := Nat.zero_lt_succ 3
 
 /-- Size per x64 directive under `x64UniformLayout`. -/
-@[expose, reducible] def x64DirSize : Directive → Nat
-  | .instr _ => 4
-  | .label _ => 0
-  | .byteArray arr => arr.size
-  | .word bytes _ => bytes
+@[expose, reducible] def x64DirSize (d : Directive) : Nat :=
+  Kraken.Directive.casesOn d (fun _ => 4) (fun _ => 0) (fun arr => arr.size) (fun bytes _ => bytes)
 
 /-- Kernel-reducible check that laying out `p` under `x64UniformLayout` fits in `2 ^ 64` bytes. -/
 @[expose] def x64ProgSmall (p : List Directive) : Bool :=
@@ -216,9 +217,15 @@ theorem x64UniformLayout_small (p : List Directive) (h : x64ProgSmall p = true) 
   rw [hs]
   exact of_decide_eq_true h
 
-@[expose] def x64LabelOf? : Directive → Option String
-  | .label l => some l
-  | _ => none
+@[expose] def x64LabelOf? (d : Directive) : Option String :=
+  Kraken.Directive.casesOn d (fun _ => none) (fun l => some l) (fun _ => none) (fun _ _ => none)
+
+theorem x64_definedLabels_eq (prog : List Directive) :
+    _root_.Program.definedLabels prog = prog.filterMap x64LabelOf? := by
+  induction prog with
+  | nil => rfl
+  | cons d ds ih =>
+    cases d <;> first | exact ih | exact congrArg (_ :: ·) ih
 
 /-- Concrete x64 host layout (`Host.ofLayout` with `x64UniformLayout` and `labelsNodupBy`). -/
 @[expose] def x64Layout : TargetLayout x64Target where
@@ -228,7 +235,8 @@ theorem x64UniformLayout_small (p : List Directive) (h : x64ProgSmall p = true) 
   prog_layoutOf _ _ := rfl
   labelsUnique_layoutOf {prog} h hnd :=
     letI : Host := .ofLayout prog x64UniformLayout (x64UniformLayout_small prog h)
-    Host.labelsUnique_of_nodup (labelsNodupBy_nodup x64LabelOf? hnd)
+    Host.labelsUnique_of_nodup
+      ((x64_definedLabels_eq prog).symm ▸ labelsNodupBy_nodup x64LabelOf? hnd)
 
 private theorem int64_eq_of_toBitVec {a b : Int64} (h : a.toBitVec = b.toBitVec) : a = b := by
   rw [← Int64.ofBitVec_toBitVec a, ← Int64.ofBitVec_toBitVec b, h]
@@ -420,13 +428,13 @@ theorem x64InitMem_entry (n : Nat) (ra : Int64) (bs : List UInt8)
   exact sep_mono_mid hsub hmem
 
 /-- Encode typed ABI scalar argument value into a 64-bit register word. -/
-@[expose] def valToGpr : (t : Ty) → Val t → BitVec 64
+def valToGpr : (t : Ty) → Val t → BitVec 64
   | .bool, b => BitVec.ofNat 64 b.toNat
   | .bits _, v => v.setWidth 64
   | _, _ => 0
 
 /-- Populate SysV x64 GPR and vector argument registers with `rsp = sp0`. -/
-@[expose] def setX64AbiRegsAt (sp0 : BitVec 64) :
+def setX64AbiRegsAt (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Reg64 RegMm) ts → Tup Val ts → Reg64s × RegZmms
   | [], _, _ => ({ rsp := UInt64.ofBitVec sp0 }, {})
   | t :: _, (loc, locs), (v, vs) =>
@@ -436,7 +444,7 @@ theorem x64InitMem_entry (n : Nat) (ra : Int64) (bs : List UInt8)
     | .vec vr => (p.1, p.2.set512 vr ((toBits t v).setWidth 512))
 
 /-- Populate SysV x64 GPR and vector argument registers with `rsp = 0x0ff8`. -/
-@[expose] def setX64AbiRegs :
+def setX64AbiRegs :
     {ts : List Ty} → Tup (AbiReg Reg64 RegMm) ts → Tup Val ts → Reg64s × RegZmms :=
   setX64AbiRegsAt 0x0ff8#64
 
@@ -464,17 +472,18 @@ private theorem x64AssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg64 Re
   cases t with
   | bool =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons r0 gs' =>
-      simp only [Isa.assignSig, Option.map_eq_some_iff] at h
+      dsimp only [Isa.assignSig] at h
+      rw [Option.map_eq_some_iff] at h
       obtain ⟨locs', h', hloc⟩ := h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
       exact ⟨gs', rfl, h', Or.inl rfl⟩
   | bits n =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons r0 gs' =>
-      simp only [Isa.assignSig] at h
+      dsimp only [Isa.assignSig] at h
       cases hbw : [8, 16, 32, 64].contains n
       · simp only [hbw, Bool.false_eq_true, ↓reduceIte] at h; cases h
       · simp only [hbw, ↓reduceIte, Option.map_eq_some_iff] at h
@@ -487,28 +496,30 @@ private theorem x64AssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg64 Re
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
   | float f =>
     cases vs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons vr0 vs' =>
       dsimp only [Isa.assignSig] at h
-      split at h
-      · simp only [Option.map_eq_some_iff] at h
+      cases hv : x64IsAbiVec (.float f) with
+      | false => simp only [hv, Bool.false_eq_true, ↓reduceIte] at h; cases h
+      | true =>
+        simp only [hv, ↓reduceIte, Option.map_eq_some_iff] at h
         obtain ⟨locs', h', hloc⟩ := h
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
-        exact ⟨vs', rfl, h', x64AbiVec_size_le_512 ‹_›⟩
-      · cases h
+        exact ⟨vs', rfl, h', x64AbiVec_size_le_512 hv⟩
   | pair a b =>
     cases vs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons vr0 vs' =>
       dsimp only [Isa.assignSig] at h
-      split at h
-      · simp only [Option.map_eq_some_iff] at h
+      cases hv : x64IsAbiVec (.pair a b) with
+      | false => simp only [hv, Bool.false_eq_true, ↓reduceIte] at h; cases h
+      | true =>
+        simp only [hv, ↓reduceIte, Option.map_eq_some_iff] at h
         obtain ⟨locs', h', hloc⟩ := h
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
-        exact ⟨vs', rfl, h', x64AbiVec_size_le_512 ‹_›⟩
-      · cases h
+        exact ⟨vs', rfl, h', x64AbiVec_size_le_512 hv⟩
 
-theorem setX64AbiRegsAt_get_rsp (sp0 : BitVec 64) :
+private theorem setX64AbiRegsAt_get_rsp_aux (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
       {gs : List Reg64} {vs : List RegMm},
       .rsp ∉ gs → x64Target.toIsa.assignSig ts gs vs = some locs →
@@ -522,23 +533,30 @@ theorem setX64AbiRegsAt_get_rsp (sp0 : BitVec 64) :
       have hne : r ≠ .rsp := fun e => hrsp (e ▸ List.mem_cons_self)
       dsimp only [setX64AbiRegsAt]
       rw [Reg64s.get64_set64_of_ne _ _ _ _ hne]
-      exact setX64AbiRegsAt_get_rsp sp0 (fun hm => hrsp (List.mem_cons_of_mem _ hm)) h'
+      exact setX64AbiRegsAt_get_rsp_aux sp0 (fun hm => hrsp (List.mem_cons_of_mem _ hm)) h'
     | vec vr =>
       obtain ⟨vs'', rfl, h', _⟩ := hc
       dsimp only [setX64AbiRegsAt]
-      exact setX64AbiRegsAt_get_rsp sp0 hrsp h'
+      exact setX64AbiRegsAt_get_rsp_aux sp0 hrsp h'
+
+theorem setX64AbiRegsAt_get_rsp (sp0 : BitVec 64)
+    {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
+    {gs : List Reg64} {vs : List RegMm}
+    (hrsp : .rsp ∉ gs) (h : x64Target.toIsa.assignSig ts gs vs = some locs) :
+    (setX64AbiRegsAt sp0 locs args).1.get64 .rsp = sp0 :=
+  setX64AbiRegsAt_get_rsp_aux sp0 hrsp h
 
 private theorem x64Abi_frame {g g' : Reg64s} {vf vf' : RegZmms} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
       {gs : List Reg64} {vs : List RegMm},
       (∀ r ∈ gs, g'.get64 r = g.get64 r) → (∀ vr ∈ vs, vf'.get512 vr = vf.get512 vr) →
       x64Target.toIsa.assignSig ts gs vs = some locs →
-      TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds (g.get64 r) t val
-        | .vec vr => VecHolds (vf.get512 vr) t val) locs args →
-      TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds (g'.get64 r) t val
-        | .vec vr => VecHolds (vf'.get512 vr) t val) locs args
+      TRel (fun t loc val => AbiReg.casesOn loc
+        (fun r => AbiGprHolds (g.get64 r) t val)
+        (fun vr => VecHolds (vf.get512 vr) t val)) locs args →
+      TRel (fun t loc val => AbiReg.casesOn loc
+        (fun r => AbiGprHolds (g'.get64 r) t val)
+        (fun vr => VecHolds (vf'.get512 vr) t val)) locs args
   | [], (), (), _, _, _, _, _, _ => .nil
   | _ :: _, (loc, _), (_, _), _, _, hg, hv, h, hrel => by
     cases hrel with
@@ -554,13 +572,13 @@ private theorem x64Abi_frame {g g' : Reg64s} {vf vf' : RegZmms} :
         exact .cons (by simpa [hv vr List.mem_cons_self] using h1)
           (x64Abi_frame hg (fun x hm => hv x (List.mem_cons_of_mem _ hm)) h' h2)
 
-theorem setX64AbiRegsAt_holds (sp0 : BitVec 64) :
+private theorem setX64AbiRegsAt_holds_aux (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
       {gs : List Reg64} {vs : List RegMm},
       gs.Nodup → vs.Nodup → x64Target.toIsa.assignSig ts gs vs = some locs →
-      TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds ((setX64AbiRegsAt sp0 locs args).1.get64 r) t val
-        | .vec vr => VecHolds ((setX64AbiRegsAt sp0 locs args).2.get512 vr) t val) locs args
+      TRel (fun t loc val => AbiReg.casesOn loc
+        (fun r => AbiGprHolds ((setX64AbiRegsAt sp0 locs args).1.get64 r) t val)
+        (fun vr => VecHolds ((setX64AbiRegsAt sp0 locs args).2.get512 vr) t val)) locs args
   | [], (), (), _, _, _, _, _ => .nil
   | t :: ts, (loc, locs), (v, vs), gs, vs', hgs, hvs, h => by
     have hc := x64AssignSig_cons h
@@ -578,7 +596,7 @@ theorem setX64AbiRegsAt_holds (sp0 : BitVec 64) :
         · dsimp only [setX64AbiRegsAt, valToGpr, AbiGprHolds]
           simp [hn]
       refine .cons hhead
-        (x64Abi_frame ?_ (fun _ _ => rfl) h' (setX64AbiRegsAt_holds sp0 hgs' hvs h'))
+        (x64Abi_frame ?_ (fun _ _ => rfl) h' (setX64AbiRegsAt_holds_aux sp0 hgs' hvs h'))
       intro x hx
       dsimp only [setX64AbiRegsAt]
       exact Reg64s.get64_set64_of_ne _ _ _ _ (fun e => hnmem (e ▸ hx))
@@ -594,19 +612,28 @@ theorem setX64AbiRegsAt_holds (sp0 : BitVec 64) :
         simp only [RegZmms.get512_set512_same, hsz, true_and]
         exact x64SetWidth_512_cancel hsz (toBits t v)
       refine .cons hhead
-        (x64Abi_frame (fun _ _ => rfl) ?_ h' (setX64AbiRegsAt_holds sp0 hgs hvs' h'))
+        (x64Abi_frame (fun _ _ => rfl) ?_ h' (setX64AbiRegsAt_holds_aux sp0 hgs hvs' h'))
       intro x hx
       dsimp only [setX64AbiRegsAt]
       exact RegZmms.get512_set512_of_ne _ (fun (e : vr = x) => hnmem (e ▸ hx)) _
+
+theorem setX64AbiRegsAt_holds (sp0 : BitVec 64)
+    {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
+    {gs : List Reg64} {vs : List RegMm}
+    (hgs : gs.Nodup) (hvs : vs.Nodup) (h : x64Target.toIsa.assignSig ts gs vs = some locs) :
+    TRel (fun t loc val => AbiReg.casesOn loc
+      (fun r => AbiGprHolds ((setX64AbiRegsAt sp0 locs args).1.get64 r) t val)
+      (fun vr => VecHolds ((setX64AbiRegsAt sp0 locs args).2.get512 vr) t val)) locs args :=
+  setX64AbiRegsAt_holds_aux sp0 hgs hvs h
 
 /-- Concrete initial `MachineData` with `n`-byte stack below `sp0`, return address `0x1234` at
 `sp0`, payload `bs` at `sp0 + 8`, and SysV ABI argument registers populated from `args`. -/
 @[expose] def x64InitStateAt (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
     (args : Tup Val as) : MachineData :=
-  let rv :=
-    match x64Target.toIsa.assignArgs as with
-    | some locs => setX64AbiRegsAt sp0 locs args
-    | none => ({ rsp := UInt64.ofBitVec sp0 }, {})
+  let rv : Reg64s × RegZmms :=
+    Option.casesOn (x64Target.toIsa.assignArgs as)
+      ({ rsp := UInt64.ofBitVec sp0 }, {})
+      (fun locs => setX64AbiRegsAt sp0 locs args)
   { regs := rv.1, zmms := rv.2, dmem := x64InitMemAt sp0 n 0x1234 bs }
 
 /-- Concrete initial `MachineData` with `n`-byte stack, return address `0x1234` at `0x0ff8#64`,
@@ -616,11 +643,12 @@ payload `bs` at `0x1000#64`, and SysV ABI argument registers populated from `arg
   x64InitStateAt 0x0ff8#64 n bs args
 
 private theorem trel_x64_imp {P Q : ∀ t, AbiReg Reg64 RegMm t → Val t → Prop}
-    (h : ∀ t a v, P t a v → Q t a v) :
-    ∀ {ts : List Ty} {xs : Tup (AbiReg Reg64 RegMm) ts} {ys : Tup Val ts},
-      TRel P xs ys → TRel Q xs ys
-  | [], _, _, .nil => .nil
-  | _ :: _, _, _, .cons hx hxs => .cons (h _ _ _ hx) (trel_x64_imp h hxs)
+    (h : ∀ t a v, P t a v → Q t a v)
+    {ts : List Ty} {xs : Tup (AbiReg Reg64 RegMm) ts} {ys : Tup Val ts}
+    (hrel : TRel P xs ys) : TRel Q xs ys := by
+  induction hrel with
+  | nil => exact .nil
+  | cons hx _ ih => exact .cons (h _ _ _ hx) ih
 
 theorem x64InitStateAt_get_sp (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
     (args : Tup Val as) :
@@ -639,6 +667,27 @@ theorem x64InitStateAt_argsIn (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as 
   exact trel_x64_imp (fun t loc v h => by cases loc <;> exact h)
     (setX64AbiRegsAt_holds sp0 (by simp) (by simp) hlocs)
 
+theorem x64Init_spEntry : x64Target.frameSpec.spEntry 0x0ff8#64 := by
+  dsimp only [x64Target, x64FrameTarget, x64FramePreds]; decide
+
+theorem x64Init_retsIn_singleton (v : BitVec 64) (s : MachineData)
+    (h : x64Target.RetsIn (bs := [i64]) (v, ()) s) :
+    x64Target.mach.getGpr s .rax = v := by
+  obtain ⟨locs, hlocs, hrel⟩ := h
+  change some (AbiReg.gpr .rax, ()) = some locs at hlocs
+  injection hlocs with hlocs; subst hlocs
+  cases hrel with
+  | cons h1 _ => exact h1.2.trans (by simp)
+
+theorem x64Init_argsIn_singleton (v : BitVec 64) (s : MachineData)
+    (h : x64Target.ArgsIn (as := [i64]) (v, ()) s) :
+    x64Target.mach.getGpr s .rdi = v := by
+  obtain ⟨locs, hlocs, hrel⟩ := h
+  change some (AbiReg.gpr .rdi, ()) = some locs at hlocs
+  injection hlocs with hlocs; subst hlocs
+  cases hrel with
+  | cons h1 _ => exact h1.2.trans (by simp)
+
 /-- Closed concrete execution harness for `x64Target` (`sp0 = 0x0ff8#64`, `ra0 = 0x1234`). -/
 @[expose] def x64Init : TargetInit x64Target 2048 8192 where
   sp0 := 0x0ff8#64
@@ -648,21 +697,11 @@ theorem x64InitStateAt_argsIn (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as 
   initState := x64InitState
   get_sp := x64InitStateAt_get_sp 0x0ff8#64
   argsIn := x64InitStateAt_argsIn 0x0ff8#64
-  raReg _ _ := by intros; trivial
-  spEntry := by dsimp only [x64Target, x64FrameTarget, x64FramePreds]; decide
+  raReg _ _ _ := by intro _; trivial
+  spEntry := x64Init_spEntry
   mem_entry n bs {_} _ hn hbs := x64InitMem_entry n 0x1234 bs hn hbs
-  retsIn_singleton v s h := by
-    obtain ⟨locs, hlocs, hrel⟩ := h
-    change some (AbiReg.gpr .rax, ()) = some locs at hlocs
-    injection hlocs with hlocs; subst hlocs
-    cases hrel with
-    | cons h1 _ => exact h1.2.trans (by simp)
-  argsIn_singleton v s h := by
-    obtain ⟨locs, hlocs, hrel⟩ := h
-    change some (AbiReg.gpr .rdi, ()) = some locs at hlocs
-    injection hlocs with hlocs; subst hlocs
-    cases hrel with
-    | cons h1 _ => exact h1.2.trans (by simp)
+  retsIn_singleton := x64Init_retsIn_singleton
+  argsIn_singleton := x64Init_argsIn_singleton
 
 /-! ## 4. Concrete Kraken-x64 Lifting Lemmas (`x64_of_*`) -/
 

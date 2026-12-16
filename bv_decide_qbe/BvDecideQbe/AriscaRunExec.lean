@@ -33,7 +33,7 @@ public meta import Tier1.Host
 public meta import Tier1.PostKit
 public meta import BvDecideQbe.AriscaRunExecBridge
 public meta import BvDecideQbe.CecFFI
-public meta import BvDecideQbe.FFIUtil
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.FFI
 public meta import BvDecideQbe.Encode
 public meta import BvDecideQbe.CecEncode
@@ -114,7 +114,6 @@ open LeanQbe.T.Examples.Native.AriscaWasmShipped
 open LeanQbe.T.Examples.Native.AriscaCheck
 open BvDecideQbe
 open BvDecideQbe.AriscaRunExecBridge
-open BvDecideQbe.FFIUtil (hasValidBvp1Header)
 open BvDecideQbe.CecFFI (findAttestObsAxiom)
 
 private initialize gAriscaStats : Std.Mutex AriscaStats ← Std.Mutex.new {}
@@ -225,11 +224,26 @@ private def buildPackedAriscaUnsatProof (words : Array Nat) (hPost : Expr)
   mkAppN (mkConst ``unsat_of_arisca_wasm_packed [])
     #[wcE, pkE, nE, reflectedExpr, hPost, hparse, hbound, hn]
 
+private def withAttestHeartbeats {α : Type} (act : MetaM α) : MetaM α := do
+  let cctx ← readThe Core.Context
+  let cstate ← getThe Core.State
+  let mctx ← readThe Meta.Context
+  let mstate ← getThe Meta.State
+  let t ← (IO.asTask (prio := .dedicated) do
+    (act.run mctx mstate).toIO { cctx with maxHeartbeats := 0 } cstate : IO _)
+  match ← (IO.wait t : IO _) with
+  | .ok ((val, mstate'), cstate') =>
+    set (mstate' : Meta.State)
+    set (cstate' : Core.State)
+    return val
+  | .error e =>
+    throwError "{e}"
+
 /-- Invoke `LeanQbe.Attest.runExec` on `shippedAriscaProc wmemCap workCap`. -/
 private def runExecAttested (wmemCap workCap : Nat) (progBA : ByteArray)
     (policy : ExecPolicy) : MetaM (ExecResult × Expr) :=
   let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wmemCap) (mkNatLit workCap)
-  Core.withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
+  withAttestHeartbeats <| LeanQbe.Attest.runExec procE #[progBA] { policy := some policy }
 
 private def mkRunExecWitness (words : Array Nat) (wmemCap workCap : Nat) (progBA : ByteArray)
     (policy : ExecPolicy) : UnsatWitness :=
@@ -310,7 +324,7 @@ def probeAriscaBytesWithStats (progBA : ByteArray)
       attempts := attempts + 1
       lastWork := wk
       let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
-      let res ← Core.withCurrHeartbeats <|
+      let res ← withAttestHeartbeats <|
         LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
       if res.rc == 20 then
         return (true, wk, attempts)
@@ -376,7 +390,7 @@ private def runNativeAriscaTiers (pol : ExecPolicy) (words : Array Nat) (progBA 
     Core.checkSystem "bv_decide_qbe.arisca"
     attempts := attempts + 1
     let procE := mkApp2 (mkConst ``shippedAriscaProc) (mkNatLit wm) (mkNatLit wk)
-    let res ← Core.withCurrHeartbeats <|
+    let res ← withAttestHeartbeats <|
       LeanQbe.Attest.probeExec procE #[progBA] #[] { policy := some pol }
     if res.rc == 20 then
       return some (mkRunExecWitness words wm wk progBA pol, res.mechanism, wk, attempts)
@@ -430,13 +444,13 @@ private def extractFiArtCertForAiger (aigBA : ByteArray) (maxWorkBytes : UInt64)
       | .ok out =>
         if out.rc == 20 && out.outputs.size == 1 then
           let slice := out.outputs[0]!
-          if FFIUtil.readU32LE slice 0 == 0x30474941 then
-            let nI := (FFIUtil.readU32LE slice 8).toNat
-            let nA := (FFIUtil.readU32LE slice 12).toNat
-            let nO := (FFIUtil.readU32LE slice 16).toNat
+          if readU32LE slice 0 == 0x30474941 then
+            let nI := (readU32LE slice 8).toNat
+            let nA := (readU32LE slice 12).toNat
+            let nO := (readU32LE slice 16).toNat
             let artOff := (((32 + 8 * (nI + nA + 1) + 4 * nO) + 7) / 8) * 8
-            if artOff + 40 ≤ slice.size && FFIUtil.readU32LE slice artOff == 0x31545241 then
-              let nw := (FFIUtil.readU32LE slice (artOff + 36)).toNat
+            if artOff + 40 ≤ slice.size && readU32LE slice artOff == 0x31545241 then
+              let nw := (readU32LE slice (artOff + 36)).toNat
               let artLen := 4 * nw
               if artLen >= 40 && artOff + artLen ≤ slice.size then
                 let artBA := slice.extract artOff (artOff + artLen)
@@ -451,7 +465,7 @@ acceptance (`rc == 20`, `SPEC_MITER = 2`) and `0` axioms on rejection. -/
 def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
     (workBytes : UInt64 := 4 * 1024 * 1024) (cfg : ExecConfig := {}) :
     MetaM (Option (UnsatWitness × ExecMechanism × Nat)) := do
-  if art.size < 12 || FFIUtil.readU32LE art 8 != 2 then
+  if art.size < 12 || readU32LE art 8 != 2 then
     return none
   let (pol, _) ← resolvePolicyFuel cfg
   let hasNat ← Tier1.Host.hostHasNativeRealization ``ariscaUnit
@@ -467,7 +481,7 @@ def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
   for _ in [:5] do
     Core.checkSystem "bv_decide_qbe.arisca"
     let procE := mkApp (mkConst ``ariscaProc) (mkNatLit curLen)
-    let probeRes ← Core.withCurrHeartbeats <|
+    let probeRes ← withAttestHeartbeats <|
       LeanQbe.Attest.probeExec procE #[aigBA, art] #[] cfg
     if probeRes.rc == 20 then
       acceptedMech? := some probeRes.mechanism
@@ -479,7 +493,7 @@ def checkAigerAriscaCertCore (words : Array Nat) (aigBA art : ByteArray)
   let workLen := curLen
   let procE := mkApp (mkConst ``ariscaProc) (mkNatLit workLen)
   let wit := mkAttestedWitness words fun reflectedExpr _ => do
-    let (res, hPost) ← Core.withCurrHeartbeats <|
+    let (res, hPost) ← withAttestHeartbeats <|
       LeanQbe.Attest.runExec procE #[aigBA, art] cfg
     unless res.rc == 20 do
       throwError "arisca_check: runExec returned rc={res.rc} (expected 20)"
@@ -531,8 +545,9 @@ def trySolveAriscaRunExec (words : Array Nat)
       runNativeAriscaTiers .auto words progBA maxWorkBytes
     else
       if let some aigBA := encodeBvpWordsToAigerMiter words then
-        if let some (artBA, wk, attempts) ←
-            (extractFiArtCertForAiger aigBA maxWorkBytes : IO _) then
+        let tFi ← (IO.asTask (prio := .dedicated) do
+          extractFiArtCertForAiger aigBA maxWorkBytes : IO _)
+        if let some (artBA, wk, attempts) ← (IO.ofExcept (← IO.wait tFi) : IO _) then
           if let some (wit, mech, _) ←
               checkAigerAriscaCertCore words aigBA artBA wk.toUInt64 { policy := some .auto } then
             return some (wit, mech, wk, attempts)
@@ -550,13 +565,15 @@ def ariscaRunExecProverHook : AriscaRunExecHook := fun words maxWorkBytes => do
 
 @[tactic bvDecideQbeStx]
 def evalBvDecideQbeRunExec : Tactic := fun stx =>
-  withCecRunExecHook cecRunExecProverHook <|
-    withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbe stx)
+  withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    withCecRunExecHook cecRunExecProverHook <|
+      withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbe stx)
 
 @[grind_tactic bvDecideQbeGrindStx]
 def evalBvDecideQbeGrindRunExec : Grind.GrindTactic := fun stx =>
-  withCecRunExecHook cecRunExecProverHook <|
-    withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbeGrind stx)
+  withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    withCecRunExecHook cecRunExecProverHook <|
+      withAriscaRunExecHook ariscaRunExecProverHook (evalBvDecideQbeGrind stx)
 
 /-! ## `arisca_wasm_decide` Tactic Elaborator (`runExec` / `LeanQbeAttest`) -/
 
@@ -610,7 +627,8 @@ def ariscaWasmDecideGoal (goal : MVarId) (cfg : AriscaWasmConfig := {})
       let g ← Normalize.PreProcessM.getTargetMVarId
       let rawHyps ← Normalize.PreProcessM.getHyps
       let hyps ← g.withContext <| elimSignExtendConds rawHyps
-      ReifyM.run (hypotheses := hyps) (cfg := tacticCtx.config) (epr := {}) do
+      let epr := (← get).eprBvProblem
+      ReifyM.run (hypotheses := hyps) (cfg := tacticCtx.config) (epr := epr) do
         closeWithBVReflection g fun g' reflRes => do
           let bvExpr := reflRes.satExpr.bvExpr
           let some enc := BvDecideQbe.encodeForProver bvExpr

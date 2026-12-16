@@ -603,7 +603,7 @@ theorem raii_loop_paths_wp (Γ : Env) (X : XPost) (pl : BitVec 64) (n : BitVec 3
           | exact trivial
           | bv_omega
           | (subst hc; simp only [traceAt] at *; framecalc)
-          | (rename_i st _ _ _ _ _ _ _ _ _ _ _
+          | (rename_i st _ _ _ _ _ _ _ _ _
              have hst : st = 1#32 := by bv_omega
              subst hst; simp only [traceAt] at *; framecalc)
     · fsteps_nogrp

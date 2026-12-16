@@ -28,6 +28,9 @@ import LeanQbe.T.Arm64.BlockLayoutLemmas
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 public section
 
@@ -48,61 +51,72 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   jmp := armJmp_noLab
   jcc := armJcc_noLab
   jnzGpr := armJnzGpr_noLab
-  jnzGprInv _ r inv tgt h l := by cases h; exact armJnzGprInv_noLab r inv tgt l
+  jnzGprInv _ r inv tgt h l := Option.some.inj h ▸ armJnzGprInv_noLab r inv tgt l
   op _ _ _ _ _ _ h l := armOp_noLab h l
   testOp _ _ _ _ _ _ _ h l := armTestOp_noLab h l
   cmpZeroJcc _ _ _ _ _ _ h l := armCmpZeroJcc_noLab h l
-  cmpZeroMemJcc _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
-  cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
-  opZ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
-  bitfield _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
-  selectExt _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+  cmpZeroMemJcc _ _ _ _ _ _ _ h1 h2 l := emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
+  cmpZeroMemZextIdxJcc _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
+  opZ _ _ _ _ _ _ _ _ _ _ h1 h2 l := emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
+  bitfield _ _ _ _ _ _ _ _ _ h1 h2 l := emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
+  selectExt _ _ _ _ _ _ _ _ _ _ h1 h2 l := emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
   shiftInvAlu _ _ code _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; cases code <;> first | cases h2 | exact emitCleanPair_noLab h2 l
-  shiftTest _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
-  shiftCmnZero _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
-  cmnImmZero _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact emitCleanPair_noLab h2 l
+    have h2' := (Option.some.inj h1).symm ▸ h2
+    cases code <;> first | cases h2' | exact emitCleanPair_noLab h2' l
+  shiftTest _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
+  shiftCmnZero _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
+  cmnImmZero _ _ _ _ _ _ _ _ h1 h2 l := emitCleanPair_noLab ((Option.some.inj h1).symm ▸ h2) l
   shiftCmnNegEqNe _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; dsimp only [armShiftCmnNegEqNeHook] at h2
-    split at h2; exact emitCleanPair_noLab h2 l; cases h2
+    have h2' := (Option.some.inj h1).symm ▸ h2
+    dsimp only [armShiftCmnNegEqNeHook] at h2'
+    split at h2'; exact emitCleanPair_noLab h2' l; cases h2'
   testJcc _ _ _ _ _ _ _ h l := armTestJcc_noLab h l
   load _ _ _ _ _ h l := armLoad_noLab h l
   loadSext _ _ _ _ _ _ h l := armLoadSext_noLab h l
-  loadSextAddrScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLoadSextAddrScr_noLab h2 l
+  loadSextAddrScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armLoadSextAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
   store _ _ _ _ _ h l := armStore_noLab h l
   leaArith _ _ _ _ _ _ _ _ h l := armLeaArith_noLab h l
   loadZextIdx _ _ _ _ _ _ _ _ h l := armLoadZextIdx_noLab h l
   loadSextZextIdx _ _ _ _ _ _ _ _ _ h l := armLoadSextZextIdx_noLab h l
-  loadSextZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact armLoadSextZextIdxAddrScr_noLab h2 l
+  loadSextZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armLoadSextZextIdxAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
   storeZextIdx _ _ _ _ _ _ _ _ h l := armStoreZextIdx_noLab h l
   leaArithZext _ _ _ _ _ _ _ h l := armLeaArithZext_noLab h l
   cmpMem _ _ _ _ _ _ _ h l := armCmpMem_noLab h l
-  cmpMemAddrScr _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCmpMemAddrScr_noLab h2 l
+  cmpMemAddrScr _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armCmpMemAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
   shiftAlu _ _ _ _ _ _ _ _ _ h l := armShiftedAlu_noLab h l
   shiftCmp _ _ _ _ _ _ _ _ _ _ h l := armShiftedCmp_noLab h l
-  mulHi _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armMulHi_noLab h2 l
-  storeScr _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armStoreScr_noLab h2 l
-  storeZextIdxScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armStoreZextIdxScr_noLab h2 l
-  loadScr _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLoadScr_noLab h2 l
-  loadZextIdxScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLoadZextIdxScr_noLab h2 l
-  opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armOpScr_noLab h2 l
-  ccmp _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCcmp_noLab h2 l
-  selectNeg _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armSelectNeg_noLab h2 l
-  mulAdd _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armMulAdd_noLab h2 l
+  mulHi _ _ _ _ _ _ _ _ h1 h2 l := armMulHi_noLab ((Option.some.inj h1).symm ▸ h2) l
+  storeScr _ _ _ _ _ _ _ _ h1 h2 l := armStoreScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  storeZextIdxScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armStoreZextIdxScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  loadScr _ _ _ _ _ _ _ _ h1 h2 l := armLoadScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  loadZextIdxScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armLoadZextIdxScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := armOpScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  ccmp _ _ _ _ _ _ _ _ _ _ h1 h2 l := armCcmp_noLab ((Option.some.inj h1).symm ▸ h2) l
+  selectNeg _ _ _ _ _ _ _ _ h1 h2 l := armSelectNeg_noLab ((Option.some.inj h1).symm ▸ h2) l
+  mulAdd _ _ _ _ _ _ _ _ _ h1 h2 l := armMulAdd_noLab ((Option.some.inj h1).symm ▸ h2) l
   cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ h l := armCmpMemZextIdx_noLab h l
-  cmpMemZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact armCmpMemZextIdxAddrScr_noLab h2 l
-  storeAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armStoreAddrScr_noLab h2 l
-  storeZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact armStoreZextIdxAddrScr_noLab h2 l
-  loadAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLoadAddrScr_noLab h2 l
-  loadZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact armLoadZextIdxAddrScr_noLab h2 l
-  opAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armOpAddrScr_noLab h2 l
-  leaArithScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLeaArithScr_noLab h2 l
-  leaArithZextScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
-    cases h1; exact armLeaArithZextScr_noLab h2 l
+  cmpMemZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armCmpMemZextIdxAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  storeAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armStoreAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  storeZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armStoreZextIdxAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  loadAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := armLoadAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  loadZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armLoadZextIdxAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  opAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armOpAddrScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  leaArithScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armLeaArithScr_noLab ((Option.some.inj h1).symm ▸ h2) l
+  leaArithZextScr _ _ _ _ _ _ _ _ _ _ h1 h2 l :=
+    armLeaArithZextScr_noLab ((Option.some.inj h1).symm ▸ h2) l
   clearFlags := armClearFlags_noLab
   vmov _ d := d.elim
   vmovi _ d := d.elim
@@ -115,15 +129,15 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   epilogue := armEpilogue_noLab
   slotSt := armSlotSt_noLab
   slotLd := armSlotLd_noLab
-  enterFn := fun _ nslots saved h l => by cases h; exact armEnterFn_noLab nslots saved l
-  leaveFn := fun _ nslots saved h l => by cases h; exact armLeaveFn_noLab nslots saved l
+  enterFn _ nslots saved h l := Option.some.inj h ▸ armEnterFn_noLab nslots saved l
+  leaveFn _ nslots saved h l := Option.some.inj h ▸ armLeaveFn_noLab nslots saved l
   canonAbi := armCanonAbi_noLab
   call := armCall_noLab
-  callTable := fun _ tblName hr l => by cases hr; exact armCallTable_noLab tblName (.reg .X9) l
-  roAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
-  spOff := fun _ rd off h l => by cases h; exact armSpOff_noLab rd off l
-  callInd := fun _ _ hr hfn l => by cases hr; cases hfn; exact armCallReg_noLab (.reg .X9) l
-  fnAddr := fun _ rd sym hfn l => by cases hfn; exact armSymAddrReg_noLab sym rd l
+  callTable _ tblName hr l := Option.some.inj hr ▸ armCallTable_noLab tblName (.reg .X9) l
+  roAddr _ rd sym hfn l := Option.some.inj hfn ▸ armSymAddrReg_noLab sym rd l
+  spOff _ rd off h l := Option.some.inj h ▸ armSpOff_noLab rd off l
+  callInd _ _ hr hfn l := by cases hr; cases hfn; exact armCallReg_noLab (.reg .X9) l
+  fnAddr _ rd sym hfn l := Option.some.inj hfn ▸ armSymAddrReg_noLab sym rd l
   exitJmp := armExitJmp_noLab
   ret := armRet_noLab
   postPair_label_mem := fun ds fn l h0 h =>
@@ -202,14 +216,11 @@ theorem armPostPair_lowerFn_tables_ro_correct
 @[expose, instance_reducible] def armUniformLayout : LayoutSpec where
   start := 0x1000
   instrSize _ := 4
-  instrSize_pos _ := by decide
+  instrSize_pos _ := Nat.zero_lt_succ 3
 
 /-- Size per AArch64 directive under `armUniformLayout`. -/
-@[expose, reducible] def armDirSize : Directive → Nat
-  | .instr _ => 4
-  | .label _ => 0
-  | .byteArray arr => arr.size
-  | .word bytes _ => bytes
+@[expose, reducible] def armDirSize (d : Directive) : Nat :=
+  Kraken.Directive.casesOn d (fun _ => 4) (fun _ => 0) (fun arr => arr.size) (fun bytes _ => bytes)
 
 /-- Kernel-reducible check that laying out `p` under `armUniformLayout` fits in `2 ^ 64` bytes. -/
 @[expose] def armProgSmall (p : List Directive) : Bool :=
@@ -244,9 +255,15 @@ theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) 
   rw [hs]
   exact of_decide_eq_true h
 
-@[expose] def armLabelOf? : Directive → Option String
-  | .label l => some l
-  | _ => none
+@[expose] def armLabelOf? (d : Directive) : Option String :=
+  Kraken.Directive.casesOn d (fun _ => none) (fun l => some l) (fun _ => none) (fun _ _ => none)
+
+theorem arm_definedLabels_eq (prog : List Directive) :
+    _root_.Program.definedLabels prog = prog.filterMap armLabelOf? := by
+  induction prog with
+  | nil => rfl
+  | cons d ds ih =>
+    cases d <;> first | exact ih | exact congrArg (_ :: ·) ih
 
 /-- Concrete AArch64 host layout (`Host.ofLayout` with `armUniformLayout` and `labelsNodupBy`). -/
 @[expose] def armLayout : TargetLayout armTarget where
@@ -256,7 +273,8 @@ theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) 
   prog_layoutOf _ _ := rfl
   labelsUnique_layoutOf {prog} h hnd :=
     letI : Host := .ofLayout prog armUniformLayout (armUniformLayout_small prog h)
-    Host.labelsUnique_of_nodup (labelsNodupBy_nodup armLabelOf? hnd)
+    Host.labelsUnique_of_nodup
+      ((arm_definedLabels_eq prog).symm ▸ labelsNodupBy_nodup armLabelOf? hnd)
 
 /-- Discharge `armTarget.TablesOk` on `armLayout.layoutOf prog hsmall` whenever `prog` has
 unique labels and contains each `armFrame.emitTable tbl`. -/
@@ -304,13 +322,13 @@ theorem armInitMem_entry (n : Nat) (bs : List UInt8) (hn : n ≤ 2048) (hbs : bs
   exact sep_mono_mid hsub h0
 
 /-- Encode typed ABI scalar argument value into a 64-bit register word. -/
-@[expose] def valToGpr : (t : Ty) → Val t → BitVec 64
+def valToGpr : (t : Ty) → Val t → BitVec 64
   | .bool, b => BitVec.ofNat 64 b.toNat
   | .bits _, v => v.setWidth 64
   | _, _ => 0
 
 /-- Populate AAPCS64 argument registers `x0..x7` with `SP = sp0` and `X30 = 0x1234`. -/
-@[expose] def setArmAbiRegsAt (sp0 : BitVec 64) :
+def setArmAbiRegsAt (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Reg Empty) ts → Tup Val ts → Reg64s
   | [], _, _ => { SP := UInt64.ofBitVec sp0, X30 := (0x1234 : Int64).toUInt64 }
   | t :: _, (loc, locs), (v, vs) =>
@@ -321,7 +339,7 @@ theorem armInitMem_entry (n : Nat) (bs : List UInt8) (hn : n ≤ 2048) (hbs : bs
     | .vec vr => vr.elim
 
 /-- Populate AAPCS64 argument registers `x0..x7` with `SP = 0x1000` and `X30 = 0x1234`. -/
-@[expose] def setArmAbiRegs :
+def setArmAbiRegs :
     {ts : List Ty} → Tup (AbiReg Reg Empty) ts → Tup Val ts → Reg64s :=
   setArmAbiRegsAt 0x1000#64
 
@@ -335,17 +353,18 @@ private theorem armAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg Empt
   cases t with
   | bool =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons r0 gs' =>
-      simp only [Isa.assignSig, Option.map_eq_some_iff] at h
+      dsimp only [Isa.assignSig] at h
+      rw [Option.map_eq_some_iff] at h
       obtain ⟨locs', h', hloc⟩ := h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj hloc
       exact ⟨gs', rfl, h', Or.inl rfl⟩
   | bits n =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons r0 gs' =>
-      simp only [Isa.assignSig] at h
+      dsimp only [Isa.assignSig] at h
       cases hbw : [8, 16, 32, 64].contains n
       · simp only [hbw, Bool.false_eq_true, ↓reduceIte] at h; cases h
       · simp only [hbw, ↓reduceIte, Option.map_eq_some_iff] at h
@@ -357,9 +376,11 @@ private theorem armAssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg Empt
           rcases hbw with rfl | rfl | rfl | rfl <;> decide
         exact ⟨gs', rfl, h', Or.inr ⟨n, rfl, hle⟩⟩
   | float _ | pair _ _ =>
-    cases vs with | nil => simp [Isa.assignSig] at h | cons v _ => exact v.elim
+    cases vs with
+    | nil => dsimp only [Isa.assignSig] at h; cases h
+    | cons v _ => exact v.elim
 
-theorem setArmAbiRegsAt_get_sp (sp0 : BitVec 64) :
+private theorem setArmAbiRegsAt_get_sp_aux (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       armTarget.toIsa.assignSig ts gs vs = some locs →
@@ -375,12 +396,19 @@ theorem setArmAbiRegsAt_get_sp (sp0 : BitVec 64) :
       | reg x =>
         dsimp only [setArmAbiRegsAt]
         rw [Reg64s.SP_setXReg]
-        exact setArmAbiRegsAt_get_sp sp0 (args := vs) h'
+        exact setArmAbiRegsAt_get_sp_aux sp0 (args := vs) h'
       | SP =>
         dsimp only [setArmAbiRegsAt]
-        exact setArmAbiRegsAt_get_sp sp0 (args := vs) h'
+        exact setArmAbiRegsAt_get_sp_aux sp0 (args := vs) h'
 
-theorem setArmAbiRegsAt_get_x30 (sp0 : BitVec 64) :
+theorem setArmAbiRegsAt_get_sp (sp0 : BitVec 64)
+    {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
+    {gs : List Reg} {vs : List Empty}
+    (h : armTarget.toIsa.assignSig ts gs vs = some locs) :
+    (setArmAbiRegsAt sp0 locs args).SP = UInt64.ofBitVec sp0 :=
+  setArmAbiRegsAt_get_sp_aux sp0 h
+
+private theorem setArmAbiRegsAt_get_x30_aux (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       .reg .X30 ∉ gs → armTarget.toIsa.assignSig ts gs vs = some locs →
@@ -395,7 +423,7 @@ theorem setArmAbiRegsAt_get_x30 (sp0 : BitVec 64) :
       cases r with
       | reg x =>
         have hne : x ≠ .X30 := fun e => h30 (e ▸ List.mem_cons_self)
-        have ih := setArmAbiRegsAt_get_x30 sp0 (args := vs)
+        have ih := setArmAbiRegsAt_get_x30_aux sp0 (args := vs)
           (fun hm => h30 (List.mem_cons_of_mem _ hm)) h'
         have hx : (setArmAbiRegsAt sp0 (ts := t :: ts)
             (AbiReg.gpr (.reg x), locs) (v, vs)).getXReg .X30 =
@@ -405,20 +433,27 @@ theorem setArmAbiRegsAt_get_x30 (sp0 : BitVec 64) :
         simpa [Reg64s.getXReg] using hx.trans ih
       | SP =>
         dsimp only [setArmAbiRegsAt]
-        exact setArmAbiRegsAt_get_x30 sp0 (args := vs)
+        exact setArmAbiRegsAt_get_x30_aux sp0 (args := vs)
           (fun hm => h30 (List.mem_cons_of_mem _ hm)) h'
+
+theorem setArmAbiRegsAt_get_x30 (sp0 : BitVec 64)
+    {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
+    {gs : List Reg} {vs : List Empty}
+    (h30 : .reg .X30 ∉ gs) (h : armTarget.toIsa.assignSig ts gs vs = some locs) :
+    (setArmAbiRegsAt sp0 locs args).X30 = (0x1234 : Int64).toUInt64 :=
+  setArmAbiRegsAt_get_x30_aux sp0 h30 h
 
 private theorem armAbi_frame {g g' : Reg64s} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       (∀ r ∈ gs, g'.getRegOrSp64 r = g.getRegOrSp64 r) →
       armTarget.toIsa.assignSig ts gs vs = some locs →
-      TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds (g.getRegOrSp64 r) t val
-        | .vec vr => vr.elim) locs args →
-      TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds (g'.getRegOrSp64 r) t val
-        | .vec vr => vr.elim) locs args
+      TRel (fun t loc val => AbiReg.casesOn loc
+        (fun r => AbiGprHolds (g.getRegOrSp64 r) t val)
+        (fun vr => vr.elim)) locs args →
+      TRel (fun t loc val => AbiReg.casesOn loc
+        (fun r => AbiGprHolds (g'.getRegOrSp64 r) t val)
+        (fun vr => vr.elim)) locs args
   | [], (), (), _, _, _, _, _ => .nil
   | _ :: _, (loc, _), (_, _), _, _, hg, h, hrel => by
     cases hrel with
@@ -431,13 +466,13 @@ private theorem armAbi_frame {g g' : Reg64s} :
         exact .cons (by simpa [hg r List.mem_cons_self] using h1)
           (armAbi_frame (fun x hm => hg x (List.mem_cons_of_mem _ hm)) h' h2)
 
-theorem setArmAbiRegsAt_holds (sp0 : BitVec 64) :
+private theorem setArmAbiRegsAt_holds_aux (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
       {gs : List Reg} {vs : List Empty},
       gs.Nodup → .SP ∉ gs → armTarget.toIsa.assignSig ts gs vs = some locs →
-      TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds ((setArmAbiRegsAt sp0 locs args).getRegOrSp64 r) t val
-        | .vec vr => vr.elim) locs args
+      TRel (fun t loc val => AbiReg.casesOn loc
+        (fun r => AbiGprHolds ((setArmAbiRegsAt sp0 locs args).getRegOrSp64 r) t val)
+        (fun vr => vr.elim)) locs args
   | [], (), (), _, _, _, _, _ => .nil
   | t :: ts, (loc, locs), (v, vs), gs, vs', hgs, hsp, h => by
     have hc := armAssignSig_cons h
@@ -459,7 +494,7 @@ theorem setArmAbiRegsAt_holds (sp0 : BitVec 64) :
           · change AbiGprHolds (((setArmAbiRegsAt sp0 locs vs).setXReg x
               (valToGpr (.bits n) v)).getXReg x).toBitVec (.bits n) v
             dsimp only [valToGpr, AbiGprHolds]; simp [hn]
-        refine .cons hhead (armAbi_frame ?_ h' (setArmAbiRegsAt_holds sp0 hgs'
+        refine .cons hhead (armAbi_frame ?_ h' (setArmAbiRegsAt_holds_aux sp0 hgs'
           (fun hm => hsp (List.mem_cons_of_mem _ hm)) h'))
         intro y hy
         cases y with
@@ -469,14 +504,23 @@ theorem setArmAbiRegsAt_holds (sp0 : BitVec 64) :
           dsimp only [setArmAbiRegsAt]
           exact congrArg UInt64.toBitVec (Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne)
 
+theorem setArmAbiRegsAt_holds (sp0 : BitVec 64)
+    {ts : List Ty} {locs : Tup (AbiReg Reg Empty) ts} {args : Tup Val ts}
+    {gs : List Reg} {vs : List Empty}
+    (hgs : gs.Nodup) (hsp : .SP ∉ gs) (h : armTarget.toIsa.assignSig ts gs vs = some locs) :
+    TRel (fun t loc val => AbiReg.casesOn loc
+      (fun r => AbiGprHolds ((setArmAbiRegsAt sp0 locs args).getRegOrSp64 r) t val)
+      (fun vr => vr.elim)) locs args :=
+  setArmAbiRegsAt_holds_aux sp0 hgs hsp h
+
 /-- Concrete initial `MachineData` with `n`-byte stack below `sp0`, return address `0x1234`
 in `x30`, payload `bs` at `sp0`, and AAPCS64 argument registers populated from `args`. -/
 @[expose] def armInitStateAt (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
     (args : Tup Val as) : MachineData :=
   let regs :=
-    match armTarget.toIsa.assignArgs as with
-    | some locs => setArmAbiRegsAt sp0 locs args
-    | none => { SP := UInt64.ofBitVec sp0, X30 := (0x1234 : Int64).toUInt64 }
+    Option.casesOn (armTarget.toIsa.assignArgs as)
+      { SP := UInt64.ofBitVec sp0, X30 := (0x1234 : Int64).toUInt64 }
+      (fun locs => setArmAbiRegsAt sp0 locs args)
   { regs := regs, dmem := armInitMemAt sp0 n bs }
 
 /-- Concrete initial `MachineData` with `n`-byte stack, `sp0 = 0x1000#64`, return address `0x1234`
@@ -486,11 +530,12 @@ in `x30`, payload `bs` at `0x1000#64`, and AAPCS64 argument registers populated 
   armInitStateAt 0x1000#64 n bs args
 
 private theorem trel_arm_imp {P Q : ∀ t, AbiReg Reg Empty t → Val t → Prop}
-    (h : ∀ t a v, P t a v → Q t a v) :
-    ∀ {ts : List Ty} {xs : Tup (AbiReg Reg Empty) ts} {ys : Tup Val ts},
-      TRel P xs ys → TRel Q xs ys
-  | [], _, _, .nil => .nil
-  | _ :: _, _, _, .cons hx hxs => .cons (h _ _ _ hx) (trel_arm_imp h hxs)
+    (h : ∀ t a v, P t a v → Q t a v)
+    {ts : List Ty} {xs : Tup (AbiReg Reg Empty) ts} {ys : Tup Val ts}
+    (hrel : TRel P xs ys) : TRel Q xs ys := by
+  induction hrel with
+  | nil => exact .nil
+  | cons hx _ ih => exact .cons (h _ _ _ hx) ih
 
 theorem armInitStateAt_get_sp (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
     (args : Tup Val as) :
@@ -526,6 +571,27 @@ theorem armInitStateAt_raReg (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as :
     change ((setArmAbiRegsAt sp0 locs args).X30).toBitVec = (0x1234 : Int64).toBitVec
     rw [hx]; rfl
 
+theorem armInit_spEntry : armTarget.frameSpec.spEntry 0x1000#64 := by
+  dsimp only [armTarget, armFrameTarget, armFramePreds]; decide
+
+theorem armInit_retsIn_singleton (v : BitVec 64) (s : MachineData)
+    (h : armTarget.RetsIn (bs := [i64]) (v, ()) s) :
+    armTarget.mach.getGpr s (.reg .X0) = v := by
+  obtain ⟨locs, hlocs, hrel⟩ := h
+  change some (AbiReg.gpr (.reg .X0), ()) = some locs at hlocs
+  injection hlocs with hlocs; subst hlocs
+  cases hrel with
+  | cons h1 _ => exact h1.2.trans (by simp)
+
+theorem armInit_argsIn_singleton (v : BitVec 64) (s : MachineData)
+    (h : armTarget.ArgsIn (as := [i64]) (v, ()) s) :
+    armTarget.mach.getGpr s (.reg .X0) = v := by
+  obtain ⟨locs, hlocs, hrel⟩ := h
+  change some (AbiReg.gpr (.reg .X0), ()) = some locs at hlocs
+  injection hlocs with hlocs; subst hlocs
+  cases hrel with
+  | cons h1 _ => exact h1.2.trans (by simp)
+
 /-- Closed concrete execution harness for `armTarget` (`sp0 = 0x1000#64`, `ra0 = 0x1234`). -/
 @[expose] def armInit : TargetInit armTarget 2048 8192 where
   sp0 := 0x1000#64
@@ -536,20 +602,10 @@ theorem armInitStateAt_raReg (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as :
   get_sp := armInitStateAt_get_sp 0x1000#64
   argsIn := armInitStateAt_argsIn 0x1000#64
   raReg := armInitStateAt_raReg 0x1000#64
-  spEntry := by dsimp only [armTarget, armFrameTarget, armFramePreds]; decide
+  spEntry := armInit_spEntry
   mem_entry n bs {_} _ hn hbs := armInitMem_entry n bs hn hbs
-  retsIn_singleton v s h := by
-    obtain ⟨locs, hlocs, hrel⟩ := h
-    change some (AbiReg.gpr (.reg .X0), ()) = some locs at hlocs
-    injection hlocs with hlocs; subst hlocs
-    cases hrel with
-    | cons h1 _ => exact h1.2.trans (by simp)
-  argsIn_singleton v s h := by
-    obtain ⟨locs, hlocs, hrel⟩ := h
-    change some (AbiReg.gpr (.reg .X0), ()) = some locs at hlocs
-    injection hlocs with hlocs; subst hlocs
-    cases hrel with
-    | cons h1 _ => exact h1.2.trans (by simp)
+  retsIn_singleton := armInit_retsIn_singleton
+  argsIn_singleton := armInit_argsIn_singleton
 
 /-! ## 4. Concrete Kraken-AArch64 Lifting Lemmas (`arm64_of_*`) -/
 

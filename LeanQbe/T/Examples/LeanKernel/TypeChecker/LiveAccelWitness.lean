@@ -1011,7 +1011,7 @@ theorem nv_tc_whnf_sound_live_accel (X : XPost) :
     rw [ite_eq_right (by decide : (0#64 : BitVec 64) ≠ 2#64),
       ite_eq_right (by decide : ¬ ((0#64 : BitVec 64) ≠ 0#64))]
     refine ⟨nvLiveHooks, _, by framecalc using hm2, ?_⟩
-    rw [ite_eq_left (by decide : nvLiveHooks ≠ 0#64)]
+    rw [ite_eq_left (⟨by decide, rfl⟩ : nvLiveHooks ≠ 0#64 ∧ (5#32 : BitVec 32) = 5#32)]
     refine ⟨fun (rawA, ()) m3 => rawA = nvLiveRes ∧ ∃ regsF, EndInv regsF m3, ?_, ?_⟩
     · dsimp only [nvLiveWhnfΓ]
       refine nv_live_dispatch_setup nvLivePsiHit 0#32 nvHdrLam0 nvHdrApp0 nvHdrLam0

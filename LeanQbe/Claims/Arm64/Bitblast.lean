@@ -20,8 +20,9 @@ public import LeanQbe.T.Arm64.BitblastPlanFidelity
 ## Explicit Non-Claims / Known Gaps
 * **`kbCert` is UNSAT-only (`step1` directives)**: Proves `X0 = 20#64 → prog.Unsat` at Kraken
   assembly level (not SAT models, not `stepB`); `kb_arm64_nv_unsat_run` runs `BCONST false`.
-* **`bv_decide_qbe` gaps**: Mints `_leanqbe.bv_solve.ax` outside `kbCert`'s cone; `.aot` omits
-  digest checks; `bv_decide_qbe/c/EmitArm64.lean` passes `bindDefinedGlobalsLocally = true`.
+* **`bv_decide_qbe` trust boundary**: Certifies via `LeanQbe.Attest` over `bvSolveBufUnit`
+  (`bvSolveRealArm64`, `≤ std3` + `_native_obs`, zero `_leanqbe.bv_solve.ax`); standalone `.aot`
+  omits digest checks; `bv_decide_qbe/c/EmitArm64.lean` passes `bindDefinedGlobalsLocally = true`.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/

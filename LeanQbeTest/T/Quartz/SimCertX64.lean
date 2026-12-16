@@ -32,7 +32,6 @@ Pattern A x86-64 realization leaf (`0` `Arm64`/`AArch64` imports, `0` public `Am
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbeTest.T.Quartz.SimCertX64
 

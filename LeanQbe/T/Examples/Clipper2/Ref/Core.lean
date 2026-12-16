@@ -28,7 +28,7 @@ structure Point64 where
   x : Int
   y : Int
   z : Int := 0
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- 2D coordinate equality matching C++ `Point64::operator==` (ignores `z`). -/
 def Point64.eq2D (a b : Point64) : Bool :=
@@ -41,7 +41,7 @@ structure PointQ where
   x : Rat
   y : Rat
   z : Int := 0
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 abbrev Path64 := Array Point64
 abbrev PathQ := Array PointQ
@@ -51,7 +51,7 @@ structure Rect64 where
   top : Int
   right : Int
   bottom : Int
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 def Rect64.containsPt (r : Rect64) (pt : Point64) : Bool :=
   pt.x > r.left && pt.x < r.right && pt.y > r.top && pt.y < r.bottom
@@ -67,7 +67,7 @@ def triSign (x : Int) : Int :=
 structure UInt128Struct where
   lo : UInt64 := 0
   hi : UInt64 := 0
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Exact bit-level translation of `MultiplyUInt64` (`clipper.core.h` lines 714-724). -/
 def multiplyUInt64 (a b : UInt64) : UInt128Struct :=
@@ -280,11 +280,116 @@ def roundRat (q : Rat) : Int :=
   else -((2 * (-q.num) + d) / (2 * d))
 
 /--
-  Exact rational core model of `GetLineIntersectPt` for `Point64` combined with `RectClip`
+  Exact nearest-even integer rounding of a `Rat` (matching IEEE `FE_TONEAREST` / `std::nearbyint`
+  and `RoundDivExact192` / `RoundDivExact128By64` in `clipper.core.h`).
+-/
+def roundEvenRat (q : Rat) : Int :=
+  let d : Int := q.den
+  let n : Int := q.num
+  let fl : Int := n / d
+  let r : Int := n % d
+  if 2 * r < d then fl
+  else if 2 * r > d then fl + 1
+  else if fl % 2 == 0 then fl
+  else fl + 1
+
+/--
+  Bottom-first canonical segment ordering matching `GetLineIntersectPt`
+  (`clipper.core.h:1447-1452`):
+  evaluates segments from their bottom endpoint (`y` descending, then `x` ascending).
+-/
+def canonicalizeSeg (a b : Point64) : Point64 × Point64 :=
+  if b.y > a.y || (b.y == a.y && b.x < a.x) then (b, a) else (a, b)
+
+/--
+  Exact canonicalized `GetLineIntersectPt` for `Point64` WITHOUT `733d8da` near-endpoint snapping
+  (matching `clipper.core.h:1443-1519` exact 128/192-bit round-to-nearest-even path, and always
+  active under `CLIPPER2_HI_PRECISION=ON`).
+-/
+def getLineIntersectPtExact (s1a s1b s2a s2b : Point64) : Option Point64 :=
+  let (ln1a, ln1b) := canonicalizeSeg s1a s1b
+  let (ln2a, ln2b) := canonicalizeSeg s2a s2b
+  let dx1 := ln1b.x - ln1a.x
+  let dy1 := ln1b.y - ln1a.y
+  let dx2 := ln2b.x - ln2a.x
+  let dy2 := ln2b.y - ln2a.y
+  let det := dy1 * dx2 - dy2 * dx1
+  if det == 0 then none
+  else
+    let num := (ln1a.x - ln2a.x) * dy2 - (ln1a.y - ln2a.y) * dx2
+    let t : Rat := (num : Rat) / (det : Rat)
+    if t ≤ 0 then some { ln1a with z := 0 }
+    else if t ≥ 1 then some { ln1b with z := 0 }
+    else
+      let px : Rat := (ln1a.x : Rat) + t * (dx1 : Rat)
+      let py : Rat := (ln1a.y : Rat) + t * (dy1 : Rat)
+      some { x := roundEvenRat px, y := roundEvenRat py, z := 0 }
+
+/-- Exact squared Euclidean distance between two `Point64` values (in `Int`). -/
+def distSqrInt (a b : Point64) : Int :=
+  (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)
+
+/-- Exact squared perpendicular distance from `pt` to infinite line `(a, b)` (0 if `a = b`). -/
+def perpDistSqToLineQ (pt a b : Point64) : Rat :=
+  let d2 := distSqrInt a b
+  if d2 == 0 then 0
+  else
+    let cr := (b.x - a.x) * (pt.y - a.y) - (b.y - a.y) * (pt.x - a.x)
+    ((cr * cr : Int) : Rat) / (d2 : Rat)
+
+/-- Exact predicate `perpDistSqToLineQ pt a b ≤ 1/4` (matching `PerpDistLeHalfExact`). -/
+def perpDistLeHalfQ (pt a b : Point64) : Bool :=
+  let dx := b.x - a.x
+  let dy := b.y - a.y
+  let cr := dx * (pt.y - a.y) - dy * (pt.x - a.x)
+  decide (4 * cr * cr ≤ dx * dx + dy * dy)
+
+/--
+  Exact canonicalized `GetLineIntersectPt` WITH `733d8da` near-endpoint snapping
+  (matching default `CLIPPER2_HI_PRECISION=OFF` in `clipper.core.h:1521-1560`).
+-/
+def getLineIntersectPtExactWithSnap (s1a s1b s2a s2b : Point64) : Option Point64 :=
+  let (ln1a, ln1b) := canonicalizeSeg s1a s1b
+  let (ln2a, ln2b) := canonicalizeSeg s2a s2b
+  let dx1 := ln1b.x - ln1a.x
+  let dy1 := ln1b.y - ln1a.y
+  let dx2 := ln2b.x - ln2a.x
+  let dy2 := ln2b.y - ln2a.y
+  let det := dy1 * dx2 - dy2 * dx1
+  if det == 0 then none
+  else
+    let num := (ln1a.x - ln2a.x) * dy2 - (ln1a.y - ln2a.y) * dx2
+    let t : Rat := (num : Rat) / (det : Rat)
+    if t ≤ 0 then some { ln1a with z := 0 }
+    else if t ≥ 1 then some { ln1b with z := 0 }
+    else
+      let ix := roundEvenRat ((ln1a.x : Rat) + t * (dx1 : Rat))
+      let iy := roundEvenRat ((ln1a.y : Rat) + t * (dy1 : Rat))
+      let ip0 : Point64 := { x := ix, y := iy, z := 0 }
+      if distSqrInt ln1a ln1b ≥ 64 && distSqrInt ln2a ln2b ≥ 64 then
+        let cands : List (Point64 × Bool) :=
+          [ (ln1a, perpDistLeHalfQ ln1a ln2a ln2b),
+            (ln1b, perpDistLeHalfQ ln1b ln2a ln2b),
+            (ln2a, perpDistLeHalfQ ln2a ln1a ln1b),
+            (ln2b, perpDistLeHalfQ ln2b ln1a ln1b) ]
+        let picked := cands.foldl (fun (acc : Option (Point64 × Int)) (c : Point64 × Bool) =>
+          let (e, onOther) := c
+          let ex : Int := (e.x - ip0.x).natAbs
+          let ey : Int := (e.y - ip0.y).natAbs
+          let bestD := match acc with | none => (3 : Int) | some (_, d) => d
+          if ex ≤ 1 && ey ≤ 1 && ex + ey < bestD && onOther then
+            some ({ e with z := 0 }, ex + ey)
+          else acc) none
+        match picked with
+        | some (e, _) => some e
+        | none => some ip0
+      else some ip0
+
+/--
+  Exact rational model of `GetLineIntersectPt` for `Point64` combined with `RectClip`
   axis-edge pinning (`clipper.rectclip.cpp:GetSegmentIntersection`, Fix R1 / #1095):
-  1. Evaluates `t` in exact `ℚ` with nearest-integer rounding `roundRat` (prior to IEEE `double`
-     rounding above `±10^15` and `733d8da` near-endpoint snapping on segments `≥ 8` units);
-  2. Pins `ix`/`iy` onto axis-aligned `ln2` (matching `RectClip`'s `GetSegmentIntersection`).
+  evaluates `t` in exact `ℚ` with nearest-integer rounding `roundRat` and pins `ix`/`iy`
+  onto axis-aligned `ln2` (exact 0 normal error and ≤ 0.5 tangential error across `±MAX_COORD`).
 -/
 def getLineIntersectPt64 (ln1a ln1b ln2a ln2b : Point64) : Option Point64 :=
   let dx1 := ln1b.x - ln1a.x
@@ -309,15 +414,20 @@ inductive PointInPolygonResult where
   | isOn
   | isInside
   | isOutside
-  deriving DecidableEq, Repr
+  deriving DecidableEq
+
+/-- Structural-recursion loop for `findFirstNotY64`. -/
+def findFirstNotY64Loop (pt : Point64) (polygon : Path64) : Nat → Nat → Nat
+  | 0, _ => polygon.size
+  | rem + 1, i =>
+    if h : i < polygon.size then
+      if polygon[i].y == pt.y then findFirstNotY64Loop pt polygon rem (i + 1)
+      else i
+    else polygon.size
 
 /-- First index `i < n` where `polygon[i].y ≠ pt.y`, or `n` if none. -/
 def findFirstNotY64 (pt : Point64) (polygon : Path64) (i : Nat) : Nat :=
-  if h : i < polygon.size then
-    if polygon[i].y == pt.y then findFirstNotY64 pt polygon (i + 1)
-    else i
-  else polygon.size
-termination_by polygon.size - i
+  findFirstNotY64Loop pt polygon (polygon.size - i) i
 
 /-- Single step of Clipper2's `PointInPolygon` wraparound scan. -/
 def pipScan64 (pt : Point64) (polygon : Path64) (first : Nat) :
@@ -373,12 +483,16 @@ def pointInPolygon64 (pt : Point64) (polygon : Path64) : PointInPolygonResult :=
         else
           if val then .isInside else .isOutside
 
+def findFirstNotYQLoop (pt : PointQ) (polygon : PathQ) : Nat → Nat → Nat
+  | 0, _ => polygon.size
+  | rem + 1, i =>
+    if h : i < polygon.size then
+      if polygon[i].y == pt.y then findFirstNotYQLoop pt polygon rem (i + 1)
+      else i
+    else polygon.size
+
 def findFirstNotYQ (pt : PointQ) (polygon : PathQ) (i : Nat) : Nat :=
-  if h : i < polygon.size then
-    if polygon[i].y == pt.y then findFirstNotYQ pt polygon (i + 1)
-    else i
-  else polygon.size
-termination_by polygon.size - i
+  findFirstNotYQLoop pt polygon (polygon.size - i) i
 
 def pipScanQ (pt : PointQ) (polygon : PathQ) (first : Nat) :
     Nat → Bool → Bool → (Option PointInPolygonResult × Bool × Bool)
@@ -509,6 +623,58 @@ def dot2DblSpec (vec1 vec2 : Point64) : Rat :=
 def dot3DblSpec (pt1 pt2 pt3 : Point64) : Rat :=
   ((pt2.x - pt1.x : Int) : Rat) * ((pt3.x - pt2.x : Int) : Rat) +
   ((pt2.y - pt1.y : Int) : Rat) * ((pt3.y - pt2.y : Int) : Rat)
+
+/-- Exact rational model of `NearCollinear` (`clipper.core.h:1680-1695`, fixed zero-len guard). -/
+def nearCollinearQ (p1 p2 p3 : Point64) (sinSqMin : Rat) : Bool :=
+  let d1 := distSqrInt p1 p2
+  let d2 := distSqrInt p2 p3
+  if d1 == 0 || d2 == 0 then true
+  else
+    let cr := cross2 p1 p2 p3
+    decide (((cr * cr : Int) : Rat) < sinSqMin * ((d1 * d2 : Int) : Rat))
+
+/-- Helper: remove consecutive 2D duplicates from a path. -/
+def stripConsecDups64 (p : Path64) : Path64 :=
+  p.foldl (fun acc pt =>
+    if acc.isEmpty || !(acc[acc.size - 1]!.eq2D pt) then acc.push pt else acc) #[]
+
+/-- Fuel-bounded single-pass collinear removal for `TrimCollinear` (matches `clipper.h`). -/
+def trimCollinearClosedLoop (fuel : Nat) (p : Path64) : Path64 :=
+  match fuel with
+  | 0 => p
+  | fuel' + 1 =>
+    let n := p.size
+    if n < 3 then #[]
+    else
+      let filtered := (List.range n).foldl (fun (acc : Path64) i =>
+        let prev := if acc.isEmpty then p[n - 1]! else acc[acc.size - 1]!
+        let curr := p[i]!
+        let next := p[(i + 1) % n]!
+        if curr.eq2D prev || curr.eq2D next || isCollinear64 prev curr next then acc
+        else acc.push curr) #[]
+      if filtered.size < 3 then #[]
+      else if filtered.size == n then filtered
+      else trimCollinearClosedLoop fuel' filtered
+
+/-- Exact model of `TrimCollinear` for open and closed `Path64` (`clipper.h:484-540`). -/
+def trimCollinear64 (p : Path64) (isOpen : Bool) : Path64 :=
+  let dedup := stripConsecDups64 p
+  if isOpen then
+    if dedup.size < 2 then #[]
+    else
+      let out := (List.range dedup.size).foldl (fun (acc : Path64) i =>
+        if i == 0 || i + 1 == dedup.size then acc.push dedup[i]!
+        else
+          let prev := acc[acc.size - 1]!
+          let curr := dedup[i]!
+          let next := dedup[i + 1]!
+          if isCollinear64 prev curr next then acc else acc.push curr) #[]
+      if out.size < 2 || out[0]!.eq2D out[out.size - 1]! && out.size == 2 then #[]
+      else out
+  else
+    let closed :=
+      if dedup.size ≥ 2 && dedup[0]!.eq2D dedup[dedup.size - 1]! then dedup.pop else dedup
+    trimCollinearClosedLoop (closed.size + 1) closed
 
 end
 

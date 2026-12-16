@@ -8,6 +8,7 @@ module
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB0
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB1
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -16,7 +17,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` AAPCS64 Arm64 Cert Batch `SBatch01` (`04..12`, `[20..90)`, `70` fns)
+# `FlintQqbar` AAPCS64 Arm64 Cert Batch `SBatch01` (`13..35`, `[90..167)`, `77` fns)
 -/
 
 set_option autoImplicit false
@@ -27,42 +28,108 @@ open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Flint.Build.Qqbar
 open scoped LeanQbe.T
 
-seg_cert! cert04 armTarget armLayout armLegalTarget armLabelClean fnSlice4
-  (hints := live) (ext := ext4) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+set_option maxRecDepth 2048 in
+seg_cert! cert13 armTarget armLayout armLegalTarget armLabelClean fnSlice13
+  (hints := live) (ext := ext13) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert14 armTarget armLayout armLegalTarget armLabelClean fnSlice14
+  (hints := live) (ext := ext14) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert15 armTarget armLayout armLegalTarget armLabelClean fnSlice15
+  (hints := live) (ext := ext15) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 set_option maxRecDepth 2048 in
-seg_cert! cert05 armTarget armLayout armLegalTarget armLabelClean fnSlice5
-  (hints := live) (ext := ext5) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert16 armTarget armLayout armLegalTarget armLabelClean fnSlice16
+  (hints := live) (ext := ext16) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
-seg_cert! cert06 armTarget armLayout armLegalTarget armLabelClean fnSlice6
-  (hints := live) (ext := ext6) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true)
-
-seg_cert! cert07 armTarget armLayout armLegalTarget armLabelClean fnSlice7
-  (hints := live) (ext := ext7) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true)
-
-seg_cert! cert08 armTarget armLayout armLegalTarget armLabelClean fnSlice8
-  (hints := live) (ext := ext8) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true)
-
-seg_cert! cert09 armTarget armLayout armLegalTarget armLabelClean fnSlice9
-  (hints := live) (ext := ext9) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true)
-
-seg_cert! cert10 armTarget armLayout armLegalTarget armLabelClean fnSlice10
-  (hints := live) (ext := ext10) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert17 armTarget armLayout armLegalTarget armLabelClean fnSlice17
+  (hints := live) (ext := ext17) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 set_option maxRecDepth 2048 in
-seg_cert! cert11 armTarget armLayout armLegalTarget armLabelClean fnSlice11
-  (hints := live) (ext := ext11) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert18 armTarget armLayout armLegalTarget armLabelClean fnSlice18
+  (hints := live) (ext := ext18) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
-seg_cert! cert12 armTarget armLayout armLegalTarget armLabelClean fnSlice12
-  (hints := live) (ext := ext12) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+seg_cert! cert19 armTarget armLayout armLegalTarget armLabelClean fnSlice19
+  (hints := live) (ext := ext19) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert20 armTarget armLayout armLegalTarget armLabelClean fnSlice20
+  (hints := live) (ext := ext20) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert21 armTarget armLayout armLegalTarget armLabelClean fnSlice21
+  (hints := live) (ext := ext21) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert22 armTarget armLayout armLegalTarget armLabelClean fnSlice22
+  (hints := live) (ext := ext22) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert23 armTarget armLayout armLegalTarget armLabelClean fnSlice23
+  (hints := live) (ext := ext23) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert24 armTarget armLayout armLegalTarget armLabelClean fnSlice24
+  (hints := live) (ext := ext24) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert25 armTarget armLayout armLegalTarget armLabelClean fnSlice25
+  (hints := live) (ext := ext25) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert26 armTarget armLayout armLegalTarget armLabelClean fnSlice26
+  (hints := live) (ext := ext26) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert27 armTarget armLayout armLegalTarget armLabelClean fnSlice27
+  (hints := live) (ext := ext27) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert28 armTarget armLayout armLegalTarget armLabelClean fnSlice28
+  (hints := live) (ext := ext28) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert29 armTarget armLayout armLegalTarget armLabelClean fnSlice29
+  (hints := live) (ext := ext29) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert30 armTarget armLayout armLegalTarget armLabelClean fnSlice30
+  (hints := live) (ext := ext30) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert31 armTarget armLayout armLegalTarget armLabelClean fnSlice31
+  (hints := live) (ext := ext31) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert32 armTarget armLayout armLegalTarget armLabelClean fnSlice32
+  (hints := live) (ext := ext32) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert33 armTarget armLayout armLegalTarget armLabelClean fnSlice33
+  (hints := live) (ext := ext33) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert34 armTarget armLayout armLegalTarget armLabelClean fnSlice34
+  (hints := live) (ext := ext34) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert35 armTarget armLayout armLegalTarget armLabelClean fnSlice35
+  (hints := live) (ext := ext35) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 end LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar

@@ -152,6 +152,7 @@ fi
 mkdir -p "$SRC_DIR/src/verified_brep" "$SRC_DIR/studio" "$SRC_DIR/studio/demos" "$SRC_DIR/studio/fixtures"
 for f in brep_exact_core.h brep_exact_core.c brep_tier0_proto.h \
          brep_bsp3d_proto.h brep_bsp3d_fastpath.inc \
+         brep_poly_bool_total_proto.h brep_poly_bool_total_live.inc \
          brep_step_v2_proto.h brep_step_v2_live.inc \
          brep_cert_live_bridge.inc brep_cert_live_alg.inc \
          brep_cert_live_alg_cross.inc brep_cert_live_uv.inc \

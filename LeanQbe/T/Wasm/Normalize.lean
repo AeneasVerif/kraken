@@ -780,36 +780,34 @@ end
     infos.push info) #[]
 
 mutual
-/-- Rewrite callee instructions for inlining: remap local indices and rewrite `return_` to
+/-- Rewrite callee instruction list during inlining: remap local indices and rewrite `return_` to
 `br depth` targeting the outer wrapper `block`. -/
-private def rewriteInlinedSeq (localMap : Array Nat) (depth : Nat)
-    (acc : Array RawWInstr) : List RawWInstr → Array RawWInstr
-  | [] => acc
-  | i :: rest =>
-    rewriteInlinedSeq localMap depth (rewriteInlinedInstr localMap depth acc i) rest
+@[expose] public def rewriteInlinedList (localMap : Array Nat) (depth : Nat) :
+    List RawWInstr → List RawWInstr
+  | [] => []
+  | i :: rest => rewriteInlinedOne localMap depth i :: rewriteInlinedList localMap depth rest
+termination_by structural xs => xs
 
-/-- Rewrite one callee instruction during inlining. -/
-private def rewriteInlinedInstr (localMap : Array Nat) (depth : Nat)
-    (acc : Array RawWInstr) : RawWInstr → Array RawWInstr
-  | .block bt body => acc.push (.block bt (rewriteInlinedSeq localMap (depth + 1) #[] body).toList)
-  | .loop bt body => acc.push (.loop bt (rewriteInlinedSeq localMap (depth + 1) #[] body).toList)
+@[expose] public def rewriteInlinedOne (localMap : Array Nat) (depth : Nat) : RawWInstr → RawWInstr
+  | .block bt body => .block bt (rewriteInlinedList localMap (depth + 1) body)
+  | .loop bt body => .loop bt (rewriteInlinedList localMap (depth + 1) body)
   | .if_ bt tb eb =>
-    let tb' := rewriteInlinedSeq localMap (depth + 1) #[] tb
-    let eb' := rewriteInlinedSeq localMap (depth + 1) #[] eb
-    acc.push (.if_ bt tb'.toList eb'.toList)
-  | .global_set idx => acc.push (.global_set idx)
+    .if_ bt (rewriteInlinedList localMap (depth + 1) tb)
+      (rewriteInlinedList localMap (depth + 1) eb)
+  | .global_set idx => .global_set idx
   | .leaf ins =>
     ins.casesNorm
-      (fun _ => acc.push (.leaf ins))
-      (fun _ => acc.push (.leaf ins))
+      (fun _ => .leaf ins)
+      (fun _ => .leaf ins)
       (fun kind idx =>
         let idx' := localMap.getD idx idx
         let ins' := if kind == 0 then .local_get idx'
           else if kind == 1 then .local_set idx' else .local_tee idx'
-        acc.push (.leaf ins'))
+        .leaf ins')
       (fun kind _ _ =>
-        if kind == 0 then acc.push (.leaf (.br depth)) else acc.push (.leaf ins))
-      (fun _ => acc.push (.leaf ins))
+        if kind == 0 then .leaf (.br depth) else .leaf ins)
+      (fun _ => .leaf ins)
+termination_by structural instr => instr
 end
 
 /-- Allocate or reuse scratch locals for a list of `WValTy`s during callee inlining. -/
@@ -850,7 +848,7 @@ public def emitInlinedCallee (baseNumLocals : Nat) (calleeFt : WFuncTy) (callee 
       | .i32 => WInstr.i32_const 0#32
       | .i64 => WInstr.i64_const 0#64
     o.push (.leaf z) |>.push (.leaf (.local_set locIdx))) out1
-  let rewritten := rewriteInlinedSeq localMap 0 #[] callee.body
+  let rewritten := (rewriteInlinedList localMap 0 callee.body).toArray
   let out3 :=
     if needsWrap then
       let wrapBt : WBlockTy := match calleeFt.results with

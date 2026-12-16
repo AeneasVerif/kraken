@@ -489,8 +489,7 @@ theorem x64_selectFlagSeqIns_noCtl_doit (w : Width) (cc : CondCode)
       x64InstrIsDoit (x64InsI cw (.cmovcc cond r1 r2)) = true :=
     fun _ _ _ _ => ⟨rfl, rfl⟩
   unfold selectFlagSeqIns at h
-  dsimp only at h
-  split at h
+  cases pa <;> cases pb <;> dsimp only at h <;> try contradiction
   · split at h
     · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       split
@@ -527,7 +526,6 @@ theorem x64_selectFlagSeqIns_noCtl_doit (w : Width) (cc : CondCode)
             rw [hfm] at h; obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
             exact ⟨by simp [(hmovi _ _).1, (hcmov _ _ _ _).1],
                    by simp [(hmovi _ _).2, (hcmov _ _ _ _).2]⟩
-  · cases h
 
 /-- `S-B` verification: `opSelectIns` (`.select` lowering on x86-64) never emits branches or
 variable-latency instructions. -/
@@ -542,30 +540,44 @@ theorem x64_opSelectIns_noCtl_doit (w : Width) (pc : PArg Reg64 RegMm CondCode .
   have hmovi : ∀ r imm,
       x64InstrNoCtl (moviI r imm) = true ∧ x64InstrIsDoit (moviI r imm) = true := by
     intro r imm; unfold moviI; split <;> (try split) <;> exact ⟨rfl, rfl⟩
+  have hfallback : ∀ (a b : PArg Reg64 RegMm CondCode (.bits w.bits)) (rc : Reg64),
+      Option.map (fun p => (x64InsI Width.W8 (.test (↑(b8 rc)) (.reg (b8 rc))) :: p.1, maskAll))
+        (selectFlagSeqIns w .nz a b rd) = some (seq, cl) →
+      seq.all x64InstrNoCtl = true ∧ seq.all x64InstrIsDoit = true := by
+    intro a b rc hm
+    obtain ⟨⟨s, _⟩, hs, h1⟩ := Option.map_eq_some_iff.mp hm
+    obtain ⟨rfl, _⟩ := Prod.mk.inj h1
+    have ⟨hnc, hdt⟩ := x64_selectFlagSeqIns_noCtl_doit w .nz a b rd hs
+    exact ⟨by simpa [x64InsI, x64InstrNoCtl, x64OpNoCtl] using hnc,
+           by simpa [x64InsI, x64InstrIsDoit, x64OpIsDoit] using hdt⟩
   unfold opSelectIns at h
-  split at h
-  · unfold opCopyBitsIns at h
-    split at h
-    · split at h
+  cases pc with
+  | gpr rc =>
+    dsimp only at h
+    cases pa <;> cases pb <;> dsimp only at h
+    all_goals try exact hfallback _ _ rc h
+    cases hfast : selectGprMaskIns w rc _ _ rd with
+    | some res =>
+      rw [hfast] at h; obtain rfl := Option.some.inj h
+      exact selectGprMaskIns_noCtl_doit w rc _ _ rd hfast
+    | none =>
+      rw [hfast] at h; exact hfallback _ _ rc h
+  | vec _ => cases h
+  | flag cc => exact x64_selectFlagSeqIns_noCtl_doit w cc pa pb rd h
+  | imm b =>
+    dsimp only at h
+    unfold opCopyBitsIns at h
+    cases hsrc : (if b = true then pa else pb) with
+    | gpr r =>
+      rw [hsrc] at h; dsimp only at h
+      split at h
       · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h); exact ⟨rfl, rfl⟩
       · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
         exact ⟨by simp [(hmovW _ _ _).1], by simp [(hmovW _ _ _).2]⟩
-    · obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
+    | vec _ => rw [hsrc] at h; cases h
+    | imm v =>
+      rw [hsrc] at h; dsimp only at h
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj h)
       exact ⟨by simp [(hmovi _ _).1], by simp [(hmovi _ _).2]⟩
-    · cases h
-  · exact x64_selectFlagSeqIns_noCtl_doit w _ pa pb rd h
-  · rename_i rc
-    dsimp only at h
-    split at h
-    · rename_i res hfast
-      obtain rfl := Option.some.inj h
-      cases pa <;> cases pb <;> try (simp at hfast; done)
-      exact selectGprMaskIns_noCtl_doit w rc _ _ rd hfast
-    · obtain ⟨⟨s, _⟩, hs, h1⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨rfl, _⟩ := Prod.mk.inj h1
-      have ⟨hnc, hdt⟩ := x64_selectFlagSeqIns_noCtl_doit w .nz pa pb rd hs
-      exact ⟨by simpa [x64InsI, x64InstrNoCtl, x64OpNoCtl] using hnc,
-             by simpa [x64InsI, x64InstrIsDoit, x64OpIsDoit] using hdt⟩
-  · cases h
 
 end LeanQbe.T.Amd64

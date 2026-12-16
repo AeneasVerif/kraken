@@ -30,11 +30,178 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0
 
+/-! ## 0. Arithmetic, SRAM-Span, Alignment & Interval Helpers -/
+
+private theorem vr_bv32_toNat {base : BitVec 32} {tot off : Nat}
+    (hS : InSramSpan base tot) (hle : off ≤ tot) :
+    (base + BitVec.ofNat 32 off).toNat = base.toNat + off :=
+  vc_bv32_add_ofNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hle _)
+    (Nat.lt_of_le_of_lt hS.2 vc_sram_top_lt))
+
+private theorem vr_bv32_add2_toNat {base : BitVec 32} {tot o1 o2 : Nat}
+    (hS : InSramSpan base tot) (hle : o1 + o2 ≤ tot) :
+    (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2).toNat = base.toNat + o1 + o2 := by
+  have hNw := Nat.lt_of_le_of_lt hS.2 vc_sram_top_lt
+  have h1 := vr_bv32_toNat hS (Nat.le_trans (Nat.le_add_right _ _) hle)
+  have hlt : (base + BitVec.ofNat 32 o1).toNat + o2 < 2 ^ 32 := by
+    rw [h1, Nat.add_assoc]; exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hle _) hNw
+  rw [vc_bv32_add_ofNat hlt, h1]
+
+private theorem vr_bv32_add3_toNat {base : BitVec 32} {tot o1 o2 o3 : Nat}
+    (hS : InSramSpan base tot) (hle : o1 + o2 + o3 ≤ tot) :
+    (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2 + BitVec.ofNat 32 o3).toNat =
+      base.toNat + o1 + o2 + o3 := by
+  have hNw := Nat.lt_of_le_of_lt hS.2 vc_sram_top_lt
+  have h2 := vr_bv32_add2_toNat hS (Nat.le_trans (Nat.le_add_right _ _) hle)
+  have hlt : (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2).toNat + o3 < 2 ^ 32 := by
+    rw [h2, Nat.add_assoc, Nat.add_assoc]
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_left (by rw [← Nat.add_assoc]; exact hle) _) hNw
+  rw [vc_bv32_add_ofNat hlt, h2]
+
+private theorem vr_sub_span {base : BitVec 32} {tot off len : Nat}
+    (hS : InSramSpan base tot) (hle : off + len ≤ tot) :
+    InSramSpan (base + BitVec.ofNat 32 off) len := by
+  rw [InSramSpan, vr_bv32_toNat hS (Nat.le_trans (Nat.le_add_right _ _) hle)]
+  exact ⟨Nat.le_trans hS.1 (Nat.le_add_right _ _),
+    Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left hle _) hS.2⟩
+
+private theorem vr_sub_span2 {base : BitVec 32} {tot o1 o2 len : Nat}
+    (hS : InSramSpan base tot) (hle : o1 + o2 + len ≤ tot) :
+    InSramSpan (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2) len := by
+  rw [InSramSpan, vr_bv32_add2_toNat hS (Nat.le_trans (Nat.le_add_right _ _) hle)]
+  refine ⟨Nat.le_trans hS.1 (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)), ?_⟩
+  rw [Nat.add_assoc, Nat.add_assoc]
+  exact Nat.le_trans (Nat.add_le_add_left (by rw [← Nat.add_assoc]; exact hle) _) hS.2
+
+private theorem vr_sub_span0 {base : BitVec 32} {tot len : Nat}
+    (hS : InSramSpan base tot) (hle : len ≤ tot) : InSramSpan base len :=
+  ⟨hS.1, Nat.le_trans (Nat.add_le_add_left hle _) hS.2⟩
+
+private theorem vr_align4_add {base : BitVec 32} {tot off : Nat}
+    (hAl : base.toNat % 4 = 0) (hS : InSramSpan base tot) (hle : off ≤ tot)
+    (hOffAl : off % 4 = 0) : (base + BitVec.ofNat 32 off).toNat % 4 = 0 := by
+  rw [vr_bv32_toNat hS hle, Nat.add_mod, hAl, hOffAl]
+
+private theorem vr_align4_add2 {base : BitVec 32} {tot o1 o2 : Nat}
+    (hAl : base.toNat % 4 = 0) (hS : InSramSpan base tot) (hle : o1 + o2 ≤ tot)
+    (h1 : o1 % 4 = 0) (h2 : o2 % 4 = 0) :
+    (base + BitVec.ofNat 32 o1 + BitVec.ofNat 32 o2).toNat % 4 = 0 := by
+  rw [vr_bv32_add2_toNat hS hle, Nat.add_mod, Nat.add_mod base.toNat, hAl, h1, h2]
+
+private theorem vr_disj_r {base : BitVec 32} {tot o1 l1 o2 o3 : Nat}
+    (hS : InSramSpan base tot) (h1 : o1 ≤ tot) (h2 : o2 + o3 ≤ tot)
+    (hle : o1 + l1 ≤ o2 + o3) :
+    (base + BitVec.ofNat 32 o1).toNat + l1 ≤
+      (base + BitVec.ofNat 32 o2 + BitVec.ofNat 32 o3).toNat := by
+  rw [vr_bv32_toNat hS h1, vr_bv32_add2_toNat hS h2, Nat.add_assoc, Nat.add_assoc]
+  exact Nat.add_le_add_left hle _
+
+private theorem vr_disj_r0 {base : BitVec 32} {tot l1 o2 o3 : Nat}
+    (hS : InSramSpan base tot) (h2 : o2 + o3 ≤ tot) (hle : l1 ≤ o2 + o3) :
+    base.toNat + l1 ≤ (base + BitVec.ofNat 32 o2 + BitVec.ofNat 32 o3).toNat := by
+  rw [vr_bv32_add2_toNat hS h2, Nat.add_assoc]
+  exact Nat.add_le_add_left hle _
+
+private theorem vr_out_lo {a b mid1 mid2 hi off len : Nat}
+    (h : a < b ∨ (b + mid1 ≤ a ∧ a < b + mid2) ∨ b + hi ≤ a)
+    (h1 : off + len ≤ mid1) (h2 : off + len ≤ hi) : a < b + off ∨ b + off + len ≤ a := by
+  rcases h with h | ⟨hlo, _⟩ | hhi
+  · exact Or.inl (Nat.lt_of_lt_of_le h (Nat.le_add_right _ _))
+  · exact Or.inr (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left h1 b) hlo)
+  · exact Or.inr (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left h2 b) hhi)
+
+private theorem vr_out_hi {a b mid1 mid2 hi off len : Nat}
+    (h : a < b ∨ (b + mid1 ≤ a ∧ a < b + mid2) ∨ b + hi ≤ a)
+    (h1 : mid2 ≤ off) (h2 : off + len ≤ hi) : a < b + off ∨ b + off + len ≤ a := by
+  rcases h with h | ⟨_, hhi1⟩ | hhi
+  · exact Or.inl (Nat.lt_of_lt_of_le h (Nat.le_add_right _ _))
+  · exact Or.inl (Nat.lt_of_lt_of_le hhi1 (Nat.add_le_add_left h1 b))
+  · exact Or.inr (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left h2 b) hhi)
+
+private theorem vr_out_hi2 {a b mid1 mid2 hi o1 o2 len : Nat}
+    (h : a < b ∨ (b + mid1 ≤ a ∧ a < b + mid1 + mid2) ∨ b + o1 + hi ≤ a)
+    (h1 : mid1 + mid2 ≤ o1 + o2) (h2 : o2 + len ≤ hi) :
+    a < b + o1 + o2 ∨ b + o1 + o2 + len ≤ a := by
+  rcases h with h | ⟨_, hhi1⟩ | hhi
+  · exact Or.inl (Nat.lt_of_lt_of_le h (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+  · rw [Nat.add_assoc] at hhi1 ⊢
+    exact Or.inl (Nat.lt_of_lt_of_le hhi1 (Nat.add_le_add_left h1 b))
+  · rw [Nat.add_assoc (b + o1)]
+    exact Or.inr (Nat.le_trans (Nat.add_le_add_left h2 _) hhi)
+
+private theorem vr_out_lo2 {a b mid1 mid2 hi off len : Nat}
+    (h : a < b ∨ (b + mid1 ≤ a ∧ a < b + mid1 + mid2) ∨ b + mid1 + hi ≤ a)
+    (h1 : off + len ≤ mid1) : a < b + off ∨ b + off + len ≤ a := by
+  rcases h with h | ⟨hlo, _⟩ | hhi
+  · exact Or.inl (Nat.lt_of_lt_of_le h (Nat.le_add_right _ _))
+  · exact Or.inr (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left h1 b) hlo)
+  · exact Or.inr (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left h1 b)
+      (Nat.le_trans (Nat.le_add_right _ _) hhi))
+
+private theorem vr_out_lo0 {a b mid1 mid2 hi len : Nat}
+    (h : a < b ∨ (b + mid1 ≤ a ∧ a < b + mid1 + mid2) ∨ b + mid1 + hi ≤ a)
+    (h1 : len ≤ mid1) : a < b ∨ b + len ≤ a := by
+  rcases h with h | ⟨hlo, _⟩ | hhi
+  · exact Or.inl h
+  · exact Or.inr (Nat.le_trans (Nat.add_le_add_left h1 b) hlo)
+  · exact Or.inr (Nat.le_trans (Nat.add_le_add_left h1 b) (Nat.le_trans (Nat.le_add_right _ _) hhi))
+
+private theorem vr_out_sub2 {a b hi off len : Nat}
+    (h : a < b ∨ b + hi ≤ a) (hle : off + len ≤ hi) : a < b + off ∨ b + off + len ≤ a := by
+  rcases h with h | h
+  · exact Or.inl (Nat.lt_of_lt_of_le h (Nat.le_add_right _ _))
+  · exact Or.inr (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left hle b) h)
+
+private theorem vr_out_sub3 {a b hi o1 o2 len : Nat}
+    (h : a < b ∨ b + hi ≤ a) (hle : o1 + o2 + len ≤ hi) :
+    a < b + o1 + o2 ∨ b + o1 + o2 + len ≤ a := by
+  rcases h with h | h
+  · exact Or.inl (Nat.lt_of_lt_of_le h (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+  · refine Or.inr ?_
+    rw [Nat.add_assoc b o1 o2, Nat.add_assoc b]
+    exact Nat.le_trans (Nat.add_le_add_left hle b) h
+
+private theorem vr_ro_out (a b : BitVec 32) : a.toNat < b.toNat ∨ b.toNat + 0 ≤ a.toNat :=
+  Nat.lt_or_ge a.toNat b.toNat
+
+private theorem vr_tag_lt4_absurd {tag : Nat} (h : tag + 4 < 4) : False :=
+  Nat.not_lt.mpr (Nat.le_add_left 4 tag) h
+
+private theorem vr_succ_bv32_ne_zero {m : Nat} (h : m + 1 < 256) :
+    BitVec.ofNat 32 (m + 1) ≠ 0#32 := by
+  intro hEq
+  have hN := congrArg BitVec.toNat hEq
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))] at hN
+  exact Nat.succ_ne_zero m hN
+
 /-! ## 1. Straus Loop Half-Step Checkers (All 31 Valid NAF Bytes) -/
 
 private def vrRoCfg : AvCfg :=
   { stkBytes := 0, argSize := fun t => if t == 0 then 4192 else 0
   , argWritable := fun _ => false, argAlign4 := fun t => t == 0 }
+
+private def vrRoEnv (spF : BitVec 32) (rf : RegFile 32) : AvEnv :=
+  { spBase := spF, stkBytes := 0, ra := 0#32, rf0 := rf
+  , argBase := fun t => if t == 0 then spF else 0#32
+  , argSize := vrRoCfg.argSize, argWritable := vrRoCfg.argWritable
+  , argAlign4 := vrRoCfg.argAlign4 }
+
+private theorem vrRoEnv_valid {spBase : BitVec 32} (hSpAl : spBase.toNat % 4 = 0)
+    (hSpSram : InSramSpan spBase 7584) (rf : RegFile 32) :
+    AvEnvValid (vrRoEnv (spBase + 3392#32) rf) := by
+  have hAlF : (spBase + 3392#32).toNat % 4 = 0 :=
+    vr_align4_add hSpAl hSpSram (by decide) (by decide)
+  have hSpFSram : InSramSpan (spBase + 3392#32) 4192 := vr_sub_span hSpSram (by decide)
+  refine ⟨hAlF, by change 0 % 4 = 0; decide, by change 0 ≤ 16384; decide,
+    vr_sub_span hSpSram (by change 3392 + 0 ≤ 7584; decide),
+    by change (0#32 : BitVec 32).toNat % 2 = 0; decide, fun tag hTag hP => ?_⟩
+  rcases tag with _ | _ | _ | _ | tag
+  · dsimp only [vrRoEnv, vrRoCfg]; simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
+    exact ⟨fun _ => hAlF, Or.inl hSpFSram⟩
+  · simp [vrRoEnv, vrRoCfg] at hP
+  · simp [vrRoEnv, vrRoCfg] at hP
+  · simp [vrRoEnv, vrRoCfg] at hP
+  · exact False.elim (vr_tag_lt4_absurd hTag)
 
 private def vrValidNafBytes : List UInt8 :=
   ([0] ++ (List.range 15).map (· + 1) ++ (List.range 15).map (· + 241)).map UInt8.ofNat
@@ -123,28 +290,8 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
          spBase.toNat + 3392 + 4136 ≤ a.toNat) →
         st'.mach.data.dmem.get? a = st.mach.data.dmem.get? a) := by
   let spF := spBase + 3392#32
-  have hSpNw : spBase.toNat + 7584 < 2 ^ 32 := Nat.lt_of_le_of_lt hSpSram.2 vc_sram_top_lt
-  have hSpFTo : spF.toNat = spBase.toNat + 3392 := vc_bv32_add_ofNat (by omega)
-  have hSpFSram : InSramSpan spF 4192 :=
-    ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩
-  let e : AvEnv :=
-    { spBase := spF, stkBytes := 0, ra := 0#32, rf0 := st.mach.data.regs
-    , argBase := fun t => if t == 0 then spF else 0#32
-    , argSize := vrRoCfg.argSize, argWritable := vrRoCfg.argWritable
-    , argAlign4 := vrRoCfg.argAlign4 }
-  have hE : AvEnvValid e := by
-    refine ⟨by change spF.toNat % 4 = 0; omega, (by change 0 % 4 = 0; decide),
-      (by change 0 ≤ 16384; decide),
-      ⟨by change SRAM_BASE.toNat ≤ spF.toNat; have := hSpSram.1; omega,
-       by change spF.toNat + 0 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩,
-      (by change (0#32 : BitVec 32).toNat % 2 = 0; decide), fun tag hTag hP => ?_⟩
-    rcases tag with _ | _ | _ | _ | tag
-    · dsimp only [e, vrRoCfg]; simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
-      exact ⟨fun _ => by omega, Or.inl hSpFSram⟩
-    · simp [e, vrRoCfg] at hP
-    · simp [e, vrRoCfg] at hP
-    · simp [e, vrRoCfg] at hP
-    · omega
+  let e : AvEnv := vrRoEnv spF st.mach.data.regs
+  have hE : AvEnvValid e := vrRoEnv_valid hSpAl hSpSram st.mach.data.regs
   have hM0 : AvStateMatches e (vrHalfInit (if isA then 0x6001_350a#32 else 0x6001_35be#32) b) st :=
     by
     have hG : ∀ r : Reg,
@@ -160,14 +307,14 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
     | x0 => exact regFile_get_x0 _
     | x2 =>
       refine ⟨by decide, Nat.zero_le _, ?_⟩
-      dsimp only [e]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSp, BitVec.add_zero]
+      dsimp only [e, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSp, BitVec.add_zero]
     | x9 => exact hS1
     | x22 =>
       refine ⟨by decide, by change 1136 ≤ 4192; decide, ?_⟩
-      dsimp only [e]; simp only [beq_self_eq_true, ↓reduceIte]; exact hS6
+      dsimp only [e, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]; exact hS6
     | x23 =>
       refine ⟨by decide, by change 2416 ≤ 4192; decide, ?_⟩
-      dsimp only [e]; simp only [beq_self_eq_true, ↓reduceIte]; exact hS7
+      dsimp only [e, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]; exact hS7
     | x25 => exact hS9 | x26 => exact hS10
     | x8 | x18 | x19 | x20 | x21 | x24 | x27 => rfl
     | _ => trivial
@@ -182,7 +329,8 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
     unfold vrHalfPres at hP; simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hP
     rcases hP with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hSpP⟩, hS0P⟩, hS2P⟩, hS3P⟩, hS4P⟩, hS5P⟩, hS6P⟩, hS7P⟩, hS8P⟩,
       hS9P⟩, hS10P⟩
-    refine ⟨by have h := hMA.2.1 .sp; rw [hSpP] at h; simpa [e] using h.2.2, fun r hr => ?_⟩
+    refine ⟨by have h := hMA.2.1 .sp; rw [hSpP] at h; simpa [e, vrRoEnv] using h.2.2,
+      fun r hr => ?_⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · have h := hMA.2.1 .s0; rw [hS0P] at h; exact h
@@ -190,8 +338,8 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
     · have h := hMA.2.1 .s3; rw [hS3P] at h; exact h
     · have h := hMA.2.1 .s4; rw [hS4P] at h; exact h
     · have h := hMA.2.1 .s5; rw [hS5P] at h; exact h
-    · have h := hMA.2.1 .s6; rw [hS6P] at h; simpa [e, hS6] using h.2.2
-    · have h := hMA.2.1 .s7; rw [hS7P] at h; simpa [e, hS7] using h.2.2
+    · have h := hMA.2.1 .s6; rw [hS6P] at h; simpa [e, vrRoEnv, hS6] using h.2.2
+    · have h := hMA.2.1 .s7; rw [hS7P] at h; simpa [e, vrRoEnv, hS7] using h.2.2
     · have h := hMA.2.1 .s8; rw [hS8P] at h; exact h
     · have h := hMA.2.1 .s9; rw [hS9P] at h; exact h.trans hS9.symm
     · have h := hMA.2.1 .s10; rw [hS10P] at h; exact h.trans hS10.symm
@@ -211,7 +359,7 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
         unfold vrHalfPres at hChk; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hChk
         exact hChk.2.1.1.1.1.1.1.1.1.1.1.1
       exact ⟨n1, st1, hB1, hL1, hInv1, hNs1, by have h := hM1.1; rw [hNotD, hChk.1] at h; exact h,
-        hSp1, hCal1, fun a _ => hPres1 a (by dsimp only [e]; omega) (fun _ _ hw => by cases hw)⟩
+        hSp1, hCal1, fun a _ => hPres1 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)⟩
   · have hNe0 : (b == 0) = false := beq_false_of_ne hb0
     rw [hNe0] at hChk; simp only [Bool.false_eq_true, ↓reduceIte] at hChk
     let pos : Prop := b.toNat ≤ 15
@@ -230,7 +378,7 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
       obtain ⟨n1, st1, hB1, hL1, hInv1, hNs1, hPres1, hM1, _⟩ :=
         avRunUntil_sound env hE (fun _ h => by cases h) 20 hInv hM0 hR1
       have hD1 : ∀ a, st1.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a =>
-        hPres1 a (by dsimp only [e]; omega) (fun _ _ hw => by cases hw)
+        hPres1 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
       obtain ⟨hSp1, _⟩ := hPresRegs s1 st1 hM1 h1Pres
       have h1NotD : s1.done = false := by
         unfold vrHalfPres at h1Pres; simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1Pres
@@ -238,14 +386,17 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
       -- Call `av_comp_as_ext_sound` (`0x6001_0f6a`, stk 960, a0 = spF+3976 [160], a1 = spF+3816
       -- [160])
       let spC1 := spBase + 2432#32
-      have hSpC1To : spC1.toNat = spBase.toNat + 2432 := vc_bv32_add_ofNat (by omega)
+      have hSpC1To : spC1.toNat = spBase.toNat + 2432 := vr_bv32_toNat hSpSram (by decide)
       have hSpC1Add : spC1 + 960#32 = spF := by dsimp only [spC1, spF]; rw [BitVec.add_assoc]; rfl
+      have h3976To : (spF + 3976#32).toNat = spBase.toNat + 3392 + 3976 :=
+        vr_bv32_add2_toNat hSpSram (by decide)
+      have h3816To : (spF + 3816#32).toNat = spBase.toNat + 3392 + 3816 :=
+        vr_bv32_add2_toNat hSpSram (by decide)
       obtain ⟨nC1, stC1, hBC1, hLC1, hInvC1, hNsC1, hPcC1, hSpC1, hCalC1, hOutC1⟩ :=
         av_comp_as_ext_sound env st1 spC1 ret1 (some (spF + 3976#32, 160)) hInv1
           (by have h := hM1.1; rw [h1NotD, h1Pc] at h; exact h)
-          (by rw [hSp1, ← hSpC1Add]; rfl) (by omega) (by decide)
-          ⟨by change SRAM_BASE.toNat ≤ spC1.toNat; have := hSpSram.1; omega,
-           by change spC1.toNat + 960 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+          (by rw [hSp1, ← hSpC1Add]; rfl) (vr_align4_add hSpAl hSpSram (by decide) (by decide))
+          (by decide) (vr_sub_span hSpSram (by decide))
           (by have h := hM1.2.1 .ra; rw [h1Ra] at h; exact h)
           (by
             dsimp only [ret1,
@@ -254,21 +405,15 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
             simp only [avCompAsExtSummary, Bool.false_eq_true, beq_self_eq_true, Bool.true_or,
               ↓reduceIte]
             have hA0' : st1.mach.data.regs.get .a0 = spF + 3976#32 := by
-              have h := hM1.2.1 .a0; rw [h1A0] at h; simpa [e] using h.2.2
+              have h := hM1.2.1 .a0; rw [h1A0] at h; simpa [e, vrRoEnv] using h.2.2
             have hA1' : st1.mach.data.regs.get .a1 = spF + 3816#32 := by
-              have h := hM1.2.1 .a1; rw [h1A1] at h; simpa [e] using h.2.2
-            have h3976 : (spF + 3976#32).toNat = spBase.toNat + 3392 + 3976 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
-            have h3816 : (spF + 3816#32).toNat = spBase.toNat + 3392 + 3816 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
-            exact ⟨⟨by rw [hA0']; omega,
-              by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                    by rw [hA0']; exact Or.inr (by omega)⟩,
-                   ⟨by rw [hA1']; omega,
-                     Or.inl (by
-                     rw [hA1']; exact ⟨by have := hSpSram.1; omega,
-                     by have := hSpSram.2; omega⟩)⟩,
-                   trivial, by rw [hA0']⟩)
+              have h := hM1.2.1 .a1; rw [h1A1] at h; simpa [e, vrRoEnv] using h.2.2
+            rw [hA0', hA1']
+            exact ⟨⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+              vr_sub_span2 hSpSram (by decide),
+              Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide))⟩,
+              ⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+                Or.inl (vr_sub_span2 hSpSram (by decide))⟩, trivial, rfl⟩)
       change stC1.mach.data.regs.get .sp = spC1 + 960#32 at hSpC1
       -- Run `s1' → s2` (`ret1 → tgt2`, store-free)
       let s1' : AvState := ⟨ret1, false, avRegsForgetCallerSaved s1.regs, .leaf .unk⟩
@@ -293,7 +438,7 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
         obtain ⟨n2, st2, hB2, hL2, hInv2, hNs2, hPres2, hM2, _⟩ :=
           avRunUntil_sound env hE (fun _ h => by cases h) 25 hInvC1 hM1' hR2
         have hD2 : ∀ a, st2.mach.data.dmem.get? a = stC1.mach.data.dmem.get? a := fun a =>
-          hPres2 a (by dsimp only [e]; omega) (fun _ _ hw => by cases hw)
+          hPres2 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
         obtain ⟨hSp2, hCal2⟩ := hPresRegs s2 st2 hM2 h2Pres
         have h2NotD : s2.done = false := by
           unfold vrHalfPres at h2Pres; simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2Pres
@@ -308,23 +453,35 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
             simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h2A2
             rcases h2A2 with ⟨⟨hOffLo, hOffHi⟩, hOffAl⟩
             have hA2Eq : st2.mach.data.regs.get .a2 = spF + BitVec.ofNat 32 off := by
-              have h := hM2.2.1 .a2; rw [hA2Val] at h; simpa [e] using h.2.2
+              have h := hM2.2.1 .a2; rw [hA2Val] at h; simpa [e, vrRoEnv] using h.2.2
             have hTbl : (if isA then 1136 else 2416) ≤ 2416 := by cases isA <;> decide
-            have hOffTo : (spF + BitVec.ofNat 32 off).toNat = spBase.toNat + 3392 + off := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
+            have hOff3696 : off + 160 ≤ 3696 :=
+              Nat.le_trans hOffHi (Nat.add_le_add_right hTbl 1280)
+            have hOff7584 : 3392 + off + 160 ≤ 7584 := by
+              rw [Nat.add_assoc]; exact Nat.le_trans (Nat.add_le_add_left hOff3696 3392) (by decide)
+            have hOffLe : 3392 + off ≤ 7584 := Nat.le_trans (Nat.le_add_right _ _) hOff7584
             -- Call `av_niels_add_sound` (`pos`) or `av_niels_sub_sound` (`¬pos`)!
             let spC2 := spBase + 1968#32
-            have hSpC2To : spC2.toNat = spBase.toNat + 1968 := vc_bv32_add_ofNat (by omega)
+            have hSpC2To : spC2.toNat = spBase.toNat + 1968 := vr_bv32_toNat hSpSram (by decide)
             have hSpC2Add : spC2 + 1424#32 = spF := by
               dsimp only [spC2, spF]; rw [BitVec.add_assoc]; rfl
             have hA0' : st2.mach.data.regs.get .a0 = spF + 3816#32 := by
-              have h := hM2.2.1 .a0; rw [h2A0] at h; simpa [e] using h.2.2
+              have h := hM2.2.1 .a0; rw [h2A0] at h; simpa [e, vrRoEnv] using h.2.2
             have hA1' : st2.mach.data.regs.get .a1 = spF + 3976#32 := by
-              have h := hM2.2.1 .a1; rw [h2A1] at h; simpa [e] using h.2.2
-            have h3816 : (spF + 3816#32).toNat = spBase.toNat + 3392 + 3816 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
-            have h3976 : (spF + 3976#32).toNat = spBase.toNat + 3392 + 3976 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
+              have h := hM2.2.1 .a1; rw [h2A1] at h; simpa [e, vrRoEnv] using h.2.2
+            have hSpC2Al : spC2.toNat % 4 = 0 :=
+              vr_align4_add hSpAl hSpSram (by decide) (by decide)
+            have hSpC2Sram : InSramSpan spC2 1424 := vr_sub_span hSpSram (by decide)
+            have hA0Al := vr_align4_add2 hSpAl hSpSram (o1 := 3392) (o2 := 3816)
+              (by decide) (by decide) (by decide)
+            have hA0Sp := vr_sub_span2 hSpSram (o1 := 3392) (o2 := 3816) (len := 160) (by decide)
+            have hA0Dj : SpansDisj (spF + 3816#32) 160 spC2 1424 :=
+              Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide))
+            have hA1Al := vr_align4_add2 hSpAl hSpSram (o1 := 3392) (o2 := 3976)
+              (by decide) (by decide) (by decide)
+            have hA1Sp := vr_sub_span2 hSpSram (o1 := 3392) (o2 := 3976) (len := 160) (by decide)
+            have hA2Al := vr_align4_add2 hSpAl hSpSram hOffLe (by decide) hOffAl
+            have hA2Sp := vr_sub_span2 hSpSram hOff7584
             have hC2 : ∃ nC2 stC2,
               Boot0StepsAvoids env (fun p => isCryptoPcB p = true) nC2 st2 stC2 ∧
                 stC2.mmioLog = st2.mmioLog ∧ FiveCoreRealMemInv x stC2.mach.data.dmem ∧
@@ -340,27 +497,15 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
                     (by
                       have h := hM2.1; rw [h2NotD, h2Pc] at h; simpa [pos, hPos,
                       avNielsAddSummary] using h)
-                    (by rw [hSp2, ← hSpC2Add]; rfl) (by omega) (by decide)
-                    ⟨by change SRAM_BASE.toNat ≤ spC2.toNat; have := hSpSram.1; omega,
-                     by change spC2.toNat + 1424 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+                    (by rw [hSp2, ← hSpC2Add]; rfl) hSpC2Al (by decide) hSpC2Sram
                     (by have h := hM2.2.1 .ra; rw [h2Ra] at h; exact h)
                     (by dsimp only [ret2]; simp [hPos]; cases isA <;> decide)
                     (by
                       simp only [avNielsAddSummary, Bool.false_eq_true, beq_self_eq_true,
                         Bool.true_or, ↓reduceIte]
-                      exact ⟨⟨by rw [hA0']; omega,
-                        by rw [hA0']; exact ⟨by have := hSpSram.1; omega,
-                        by have := hSpSram.2; omega⟩,
-                              by rw [hA0']; exact Or.inr (by omega)⟩,
-                             ⟨by rw [hA1']; omega,
-                               Or.inl (by
-                               rw [hA1']; exact ⟨by have := hSpSram.1; omega,
-                               by have := hSpSram.2; omega⟩)⟩,
-                             ⟨by rw [hA2Eq]; omega,
-                               Or.inl (by
-                               rw [hA2Eq]; exact ⟨by have := hSpSram.1; omega,
-                               by have := hSpSram.2; omega⟩)⟩,
-                             by rw [hA0']⟩)
+                      rw [hA0', hA1', hA2Eq]
+                      exact ⟨⟨hA0Al, hA0Sp, hA0Dj⟩, ⟨hA1Al, Or.inl hA1Sp⟩,
+                        ⟨hA2Al, Or.inl hA2Sp⟩, rfl⟩)
                 change stC2.mach.data.regs.get .sp = spC2 + 1424#32 at hSpC2
                 exact ⟨nC2, stC2, hBC2, hLC2, hInvC2, hNsC2, hPcC2, by rw [hSpC2, hSpC2Add], hCalC2,
                   hOutC2⟩
@@ -369,27 +514,15 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
                     (by
                       have h := hM2.1; rw [h2NotD, h2Pc] at h; simpa [pos, hPos,
                       avNielsSubSummary] using h)
-                    (by rw [hSp2, ← hSpC2Add]; rfl) (by omega) (by decide)
-                    ⟨by change SRAM_BASE.toNat ≤ spC2.toNat; have := hSpSram.1; omega,
-                     by change spC2.toNat + 1424 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+                    (by rw [hSp2, ← hSpC2Add]; rfl) hSpC2Al (by decide) hSpC2Sram
                     (by have h := hM2.2.1 .ra; rw [h2Ra] at h; exact h)
                     (by dsimp only [ret2]; simp [hPos]; cases isA <;> decide)
                     (by
                       simp only [avNielsSubSummary, Bool.false_eq_true, beq_self_eq_true,
                         Bool.true_or, ↓reduceIte]
-                      exact ⟨⟨by rw [hA0']; omega,
-                        by rw [hA0']; exact ⟨by have := hSpSram.1; omega,
-                        by have := hSpSram.2; omega⟩,
-                              by rw [hA0']; exact Or.inr (by omega)⟩,
-                             ⟨by rw [hA1']; omega,
-                               Or.inl (by
-                               rw [hA1']; exact ⟨by have := hSpSram.1; omega,
-                               by have := hSpSram.2; omega⟩)⟩,
-                             ⟨by rw [hA2Eq]; omega,
-                               Or.inl (by
-                               rw [hA2Eq]; exact ⟨by have := hSpSram.1; omega,
-                               by have := hSpSram.2; omega⟩)⟩,
-                             by rw [hA0']⟩)
+                      rw [hA0', hA1', hA2Eq]
+                      exact ⟨⟨hA0Al, hA0Sp, hA0Dj⟩, ⟨hA1Al, Or.inl hA1Sp⟩,
+                        ⟨hA2Al, Or.inl hA2Sp⟩, rfl⟩)
                 change stC2.mach.data.regs.get .sp = spC2 + 1424#32 at hSpC2
                 exact ⟨nC2, stC2, hBC2, hLC2, hInvC2, hNsC2, hPcC2, by rw [hSpC2, hSpC2Add], hCalC2,
                   hOutC2⟩
@@ -399,13 +532,15 @@ private theorem vr_straus_half_avoid (env : MmioEnv 32) {x : BitVec 32} (isA : B
                  (spBase.toNat + 3392 ≤ a.toNat ∧ a.toNat < spBase.toNat + 3392 + 3816) ∨
                  spBase.toNat + 3392 + 4136 ≤ a.toNat) →
                 stC2.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hA => by
-              have h1 := hOutC2 a (by omega) (by omega)
+              have h1 := hOutC2 a
+                (by rw [hSpC2To]; exact vr_out_lo2 hA (by decide))
+                (by rw [h3816To]; exact vr_out_hi2 hA (by decide) (by decide))
               have h2 := hD2 a
-              have h3 :=
-                hOutC1 a (by change a.toNat < spC1.toNat ∨ spC1.toNat + 960 ≤ a.toNat; omega)
-                (by
-                  change a.toNat < (spF + 3976#32).toNat ∨
-                  (spF + 3976#32).toNat + 160 ≤ a.toNat; omega)
+              have h3 := hOutC1 a
+                (by change a.toNat < spC1.toNat ∨ spC1.toNat + 960 ≤ a.toNat
+                    rw [hSpC1To]; exact vr_out_lo2 hA (by decide))
+                (by change a.toNat < (spF + 3976#32).toNat ∨ (spF + 3976#32).toNat + 160 ≤ a.toNat
+                    rw [h3976To]; exact vr_out_hi2 hA (by decide) (by decide))
               exact h1.trans (h2.trans (h3.trans (hD1 a)))
             have hCalAll : ∀ r ∈ [Reg.s0, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10],
                 stC2.mach.data.regs.get r = st.mach.data.regs.get r := fun r hr => by
@@ -469,9 +604,6 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
          spBase.toNat + 3392 + 4136 ≤ a.toNat) →
         stPa.mach.data.dmem.get? a = st.mach.data.dmem.get? a) := by
   let spF := spBase + 3392#32
-  have hSpNw : spBase.toNat + 7584 < 2 ^ 32 := Nat.lt_of_le_of_lt hSpSram.2 vc_sram_top_lt
-  have hSpFTo : spF.toNat = spBase.toNat + 3392 := vc_bv32_add_ofNat (by omega)
-  have hSpFSram : InSramSpan spF 4192 := ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩
   have hdAddA : boot0FetchDecode 0x6001_3502#32 = some (4, ⟨.ADD .a0 .s5 .s0⟩) :=
     boot0FetchDecode_of_fast (by decide) (by decide) (by decide) (by decide)
   have hdLbA : boot0FetchDecode 0x6001_3506#32 = some (4, ⟨.LB .s1 ⟨.a0, .int64 0⟩⟩) :=
@@ -512,26 +644,10 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
       Option.map_some]
     congr 1; unfold Int.ofBytes; simp
   have hOfInt8 : ∀ b : UInt8, BitVec.ofInt 8 (b.toNat : Int) = b.toBitVec := fun b => by
-    apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]
-    have hLt := b.toNat_lt; change ((b.toNat : Int) % 256).toNat = b.toNat; omega
-  let eR (rf : RegFile 32) : AvEnv :=
-    { spBase := spF, stkBytes := 0, ra := 0#32, rf0 := rf
-    , argBase := fun t => if t == 0 then spF else 0#32
-    , argSize := vrRoCfg.argSize, argWritable := vrRoCfg.argWritable
-    , argAlign4 := vrRoCfg.argAlign4 }
-  have hER : ∀ rf, AvEnvValid (eR rf) := fun rf => by
-    refine ⟨by change spF.toNat % 4 = 0; omega, (by change 0 % 4 = 0; decide),
-      (by change 0 ≤ 16384; decide),
-      ⟨by change SRAM_BASE.toNat ≤ spF.toNat; have := hSpSram.1; omega,
-       by change spF.toNat + 0 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩,
-      (by change (0#32 : BitVec 32).toNat % 2 = 0; decide), fun tag hTag hP => ?_⟩
-    rcases tag with _ | _ | _ | _ | tag
-    · dsimp only [eR, vrRoCfg]; simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
-      exact ⟨fun _ => by omega, Or.inl hSpFSram⟩
-    · simp [eR, vrRoCfg] at hP
-    · simp [eR, vrRoCfg] at hP
-    · simp [eR, vrRoCfg] at hP
-    · omega
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofInt, ← Int.natCast_emod, Int.toNat_natCast, Nat.mod_eq_of_lt b.toNat_lt]; rfl
+  let eR (rf : RegFile 32) : AvEnv := vrRoEnv spF rf
+  have hER : ∀ rf, AvEnvValid (eR rf) := vrRoEnv_valid hSpAl hSpSram
   -- 1. `0x6001_34ea → 0x6001_0e04` (6 store-free steps) + `av_proj_double_sound`
   have hML1 : AvStateMatches (eR st.mach.data.regs) sL1Init st := by
     have hG : ∀ r : Reg, sL1Init.regs.get r = match r with
@@ -544,7 +660,7 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
     | x0 => exact regFile_get_x0 _
     | x2 =>
       refine ⟨by decide, Nat.zero_le _, ?_⟩
-      dsimp only [eR]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSp, BitVec.add_zero]
+      dsimp only [eR, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSp, BitVec.add_zero]
     | x8 | x9 | x18 | x19 | x20 | x21 | x22 | x23 | x24 | x25 | x26 | x27 => rfl
     | _ => trivial
   cases hL1 : avRun vrRoCfg [] isCryptoPcB 6 sL1Init with
@@ -555,42 +671,39 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
     obtain ⟨n1, st1, hB1, hL1Log, hInv1, hNs1, hPres1, hM1⟩ :=
       avRun_sound env (hER _) (fun _ h => by cases h) 6 hInv hML1 hL1
     have hD1 : ∀ a, st1.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a =>
-      hPres1 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
+      hPres1 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
     rcases hL1Dec with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1D, h1Pc⟩, h1Sp⟩, h1Ra⟩, h1A0⟩, h1A1⟩, h1S0⟩, h1S2⟩,
       h1S3⟩, h1S4⟩, h1S5⟩, h1S6⟩, h1S7⟩, h1S8⟩, h1S9⟩, h1S10⟩
     let spPd := spBase + 2592#32
-    have hSpPdTo : spPd.toNat = spBase.toNat + 2592 := vc_bv32_add_ofNat (by omega)
+    have hSpPdTo : spPd.toNat = spBase.toNat + 2592 := vr_bv32_toNat hSpSram (by decide)
     have hSpPdAdd : spPd + 800#32 = spF := by dsimp only [spPd, spF]; rw [BitVec.add_assoc]; rfl
+    have h3816To : (spF + 3816#32).toNat = spBase.toNat + 3392 + 3816 :=
+      vr_bv32_add2_toNat hSpSram (by decide)
+    have h3696To : (spF + 3696#32).toNat = spBase.toNat + 3392 + 3696 :=
+      vr_bv32_add2_toNat hSpSram (by decide)
     obtain ⟨nPd, stPd, hBPd, hLPd, hInvPd, hNsPd, hPcPd, hSpPd, hCalPd, hOutPd⟩ :=
       av_proj_double_sound env st1 spPd 0x6001_3502#32 (some (spF + 3816#32, 160)) hInv1
         (by have h := hM1.1; rw [h1D, h1Pc] at h; exact h)
         (by
           have h := hM1.2.1 .sp; rw [h1Sp] at h
-          have hs : st1.mach.data.regs.get .sp = spF := by simpa [eR] using h.2.2
+          have hs : st1.mach.data.regs.get .sp = spF := by simpa [eR, vrRoEnv] using h.2.2
           rw [hs, ← hSpPdAdd]; rfl)
-        (by omega) (by decide)
-        ⟨by change SRAM_BASE.toNat ≤ spPd.toNat; have := hSpSram.1; omega,
-         by change spPd.toNat + 800 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+        (vr_align4_add hSpAl hSpSram (by decide) (by decide)) (by decide)
+        (vr_sub_span hSpSram (by decide))
         (by have h := hM1.2.1 .ra; rw [h1Ra] at h; exact h) (by decide)
         (by
           simp only [avProjDoubleSummary, Bool.false_eq_true, beq_self_eq_true, Bool.true_or,
             ↓reduceIte]
           have hA0' : st1.mach.data.regs.get .a0 = spF + 3816#32 := by
-            have h := hM1.2.1 .a0; rw [h1A0] at h; simpa [eR] using h.2.2
+            have h := hM1.2.1 .a0; rw [h1A0] at h; simpa [eR, vrRoEnv] using h.2.2
           have hA1' : st1.mach.data.regs.get .a1 = spF + 3696#32 := by
-            have h := hM1.2.1 .a1; rw [h1A1] at h; simpa [eR] using h.2.2
-          have h3816 : (spF + 3816#32).toNat = spBase.toNat + 3392 + 3816 := by
-            rw [vc_bv32_add_ofNat (by omega)]; omega
-          have h3696 : (spF + 3696#32).toNat = spBase.toNat + 3392 + 3696 := by
-            rw [vc_bv32_add_ofNat (by omega)]; omega
-          exact ⟨⟨by rw [hA0']; omega,
-            by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                  by rw [hA0']; exact Or.inr (by omega)⟩,
-                 ⟨by rw [hA1']; omega,
-                   Or.inl (by
-                   rw [hA1']; exact ⟨by have := hSpSram.1; omega,
-                   by have := hSpSram.2; omega⟩)⟩,
-                 trivial, by rw [hA0']⟩)
+            have h := hM1.2.1 .a1; rw [h1A1] at h; simpa [eR, vrRoEnv] using h.2.2
+          rw [hA0', hA1']
+          exact ⟨⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+            vr_sub_span2 hSpSram (by decide),
+            Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide))⟩,
+            ⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+              Or.inl (vr_sub_span2 hSpSram (by decide))⟩, trivial, rfl⟩)
     change stPd.mach.data.regs.get .sp = spPd + 800#32 at hSpPd
     have hPdReg : ∀ r ∈ [Reg.s0, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10],
         stPd.mach.data.regs.get r = st.mach.data.regs.get r := fun r hr => by
@@ -615,22 +728,31 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
          (spBase.toNat + 3392 ≤ a.toNat ∧ a.toNat < spBase.toNat + 3392 + 3816) ∨
          spBase.toNat + 3392 + 4136 ≤ a.toNat) →
         stPd.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hA =>
-      (hOutPd a (by change a.toNat < spPd.toNat ∨ spPd.toNat + 800 ≤ a.toNat; omega)
+      (hOutPd a (by change a.toNat < spPd.toNat ∨ spPd.toNat + 800 ≤ a.toNat
+                    rw [hSpPdTo]; exact vr_out_lo2 hA (by decide))
         (by change a.toNat < (spF + 3816#32).toNat ∨ (spF + 3816#32).toNat + 160 ≤ a.toNat
-            rw [vc_bv32_add_ofNat (by omega)]; omega)).trans (hD1 a)
+            rw [h3816To]; exact vr_out_hi2 hA (by decide) (by decide))).trans (hD1 a)
     -- 2. Load `aNaf[i]` (`0x6001_3502..0x6001_350a`) + `vr_straus_half_avoid true`
+    have hNafInA : ∀ j, j < 256 →
+        spBase.toNat + 3392 ≤ (spF + 624#32 + BitVec.ofNat 32 j).toNat ∧
+        (spF + 624#32 + BitVec.ofNat 32 j).toNat < spBase.toNat + 3392 + 3816 := fun j hj => by
+      rw [vr_bv32_add3_toNat hSpSram
+        (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))]
+      exact ⟨Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _), by
+        rw [Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.add_lt_add_left (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj 624) (by decide)) _⟩
+    have hNafInB : ∀ j, j < 256 →
+        spBase.toNat + 3392 ≤ (spF + 880#32 + BitVec.ofNat 32 j).toNat ∧
+        (spF + 880#32 + BitVec.ofNat 32 j).toNat < spBase.toNat + 3392 + 3816 := fun j hj => by
+      rw [vr_bv32_add3_toNat hSpSram
+        (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))]
+      exact ⟨Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _), by
+        rw [Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.add_lt_add_left (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj 880) (by decide)) _⟩
     have hBufAPd : NafValidBuf stPd.mach.data.dmem (spF + 624#32) := fun j hj => by
-      rw [hPdMem _
-        (Or.inr (Or.inl (by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-        vc_bv32_add_ofNat (by omega)]; omega)))]
-      exact hBufA j hj
+      rw [hPdMem _ (Or.inr (Or.inl (hNafInA j hj)))]; exact hBufA j hj
     have hBufBPd : NafValidBuf stPd.mach.data.dmem (spF + 880#32) := fun j hj => by
-      rw [hPdMem _
-        (Or.inr (Or.inl (by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-        vc_bv32_add_ofNat (by omega)]; omega)))]
-      exact hBufB j hj
+      rw [hPdMem _ (Or.inr (Or.inl (hNafInB j hj)))]; exact hBufB j hj
     obtain ⟨ba, hBaGet, hBaOk⟩ := hBufAPd _ hLt
     obtain ⟨sa1, hSta1, hLa1, hPca1, hDa1, hRa1⟩ :=
       vc_step_alu env hPcPd hdAddA (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.s5, .s0, rfl,
@@ -672,10 +794,7 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
         rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> decide), hPdReg r hr]
     -- 3. Load `bNaf[i]` (`0x6001_35b6..0x6001_35be`) + `vr_straus_half_avoid false`
     have hBufBHA : NafValidBuf stHA.mach.data.dmem (spF + 880#32) := fun j hj => by
-      rw [hMemHA _
-        (Or.inr (Or.inl (by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-        vc_bv32_add_ofNat (by omega)]; omega))), hDa2, hDa1]
+      rw [hMemHA _ (Or.inr (Or.inl (hNafInB j hj))), hDa2, hDa1]
       exact hBufBPd j hj
     obtain ⟨bb, hBbGet, hBbOk⟩ := hBufBHA _ hLt
     obtain ⟨sb1, hStb1, hLb1, hPcb1, hDb1, hRb1⟩ :=
@@ -728,7 +847,8 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
       | x0 => exact regFile_get_x0 _
       | x2 =>
         refine ⟨by decide, Nat.zero_le _, ?_⟩
-        dsimp only [eR]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSpHB, BitVec.add_zero]
+        dsimp only [eR, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]
+        rw [hSpHB, BitVec.add_zero]
       | x8 | x9 | x18 | x19 | x20 | x21 | x22 | x23 | x24 | x25 | x26 | x27 => rfl
       | _ => trivial
     cases hL2 : avRun vrRoCfg [] isCryptoPcB 6 sL2Init with
@@ -739,42 +859,35 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
       obtain ⟨n2, st2, hB2, hL2Log, hInv2, hNs2, hPres2, hM2⟩ :=
         avRun_sound env (hER _) (fun _ h => by cases h) 6 hInvHB hML2 hL2
       have hD2 : ∀ a, st2.mach.data.dmem.get? a = stHB.mach.data.dmem.get? a := fun a =>
-        hPres2 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
+        hPres2 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
       rcases hL2Dec with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h2D, h2Pc⟩, h2Sp⟩, h2Ra⟩, h2A0⟩, h2A1⟩, h2S0⟩, h2S2⟩,
         h2S3⟩, h2S4⟩, h2S5⟩, h2S6⟩, h2S7⟩, h2S8⟩, h2S9⟩, h2S10⟩
       let spPa := spBase + 2480#32
-      have hSpPaTo : spPa.toNat = spBase.toNat + 2480 := vc_bv32_add_ofNat (by omega)
+      have hSpPaTo : spPa.toNat = spBase.toNat + 2480 := vr_bv32_toNat hSpSram (by decide)
       have hSpPaAdd : spPa + 912#32 = spF := by dsimp only [spPa, spF]; rw [BitVec.add_assoc]; rfl
       obtain ⟨nPa, stPa, hBPa, hLPa, hInvPa, hNsPa, hPcPa, hSpPa, hCalPa, hOutPa⟩ :=
         av_proj_as_ext_sound env st2 spPa 0x6001_3682#32 (some (spF + 3696#32, 120)) hInv2
           (by have h := hM2.1; rw [h2D, h2Pc] at h; exact h)
           (by
             have h := hM2.2.1 .sp; rw [h2Sp] at h
-            have hs : st2.mach.data.regs.get .sp = spF := by simpa [eR] using h.2.2
+            have hs : st2.mach.data.regs.get .sp = spF := by simpa [eR, vrRoEnv] using h.2.2
             rw [hs, ← hSpPaAdd]; rfl)
-          (by omega) (by decide)
-          ⟨by change SRAM_BASE.toNat ≤ spPa.toNat; have := hSpSram.1; omega,
-           by change spPa.toNat + 912 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+          (vr_align4_add hSpAl hSpSram (by decide) (by decide)) (by decide)
+          (vr_sub_span hSpSram (by decide))
           (by have h := hM2.2.1 .ra; rw [h2Ra] at h; exact h) (by decide)
           (by
             simp only [avProjAsExtSummary, Bool.false_eq_true, beq_self_eq_true, Bool.true_or,
               ↓reduceIte]
             have hA0' : st2.mach.data.regs.get .a0 = spF + 3696#32 := by
-              have h := hM2.2.1 .a0; rw [h2A0] at h; simpa [eR] using h.2.2
+              have h := hM2.2.1 .a0; rw [h2A0] at h; simpa [eR, vrRoEnv] using h.2.2
             have hA1' : st2.mach.data.regs.get .a1 = spF + 3816#32 := by
-              have h := hM2.2.1 .a1; rw [h2A1] at h; simpa [eR] using h.2.2
-            have h3696 : (spF + 3696#32).toNat = spBase.toNat + 3392 + 3696 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
-            have h3816 : (spF + 3816#32).toNat = spBase.toNat + 3392 + 3816 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
-            exact ⟨⟨by rw [hA0']; omega,
-              by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                    by rw [hA0']; exact Or.inr (by omega)⟩,
-                   ⟨by rw [hA1']; omega,
-                     Or.inl (by
-                     rw [hA1']; exact ⟨by have := hSpSram.1; omega,
-                     by have := hSpSram.2; omega⟩)⟩,
-                   trivial, by rw [hA0']⟩)
+              have h := hM2.2.1 .a1; rw [h2A1] at h; simpa [eR, vrRoEnv] using h.2.2
+            rw [hA0', hA1']
+            exact ⟨⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+              vr_sub_span2 hSpSram (by decide),
+              Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide))⟩,
+              ⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+                Or.inl (vr_sub_span2 hSpSram (by decide))⟩, trivial, rfl⟩)
       change stPa.mach.data.regs.get .sp = spPa + 912#32 at hSpPa
       have hPaReg : ∀ r ∈ [Reg.s0, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10],
           stPa.mach.data.regs.get r = st.mach.data.regs.get r := fun r hr => by
@@ -801,14 +914,21 @@ private theorem vr_straus_iter (env : MmioEnv 32) {x : BitVec 32}
            (spBase.toNat + 3392 ≤ a.toNat ∧ a.toNat < spBase.toNat + 3392 + 3696) ∨
            spBase.toNat + 3392 + 4136 ≤ a.toNat) →
           stPa.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hA => by
-        have h1 := hOutPa a (by change a.toNat < spPa.toNat ∨ spPa.toNat + 912 ≤ a.toNat; omega)
+        have hA' : a.toNat < spBase.toNat ∨
+            (spBase.toNat + 3392 ≤ a.toNat ∧ a.toNat < spBase.toNat + 3392 + 3816) ∨
+            spBase.toNat + 3392 + 4136 ≤ a.toNat :=
+          hA.imp id (Or.imp (fun ⟨h1, h2⟩ =>
+            ⟨h1, Nat.lt_of_lt_of_le h2 (Nat.add_le_add_left (by decide) _)⟩) id)
+        have h1 := hOutPa a
+          (by change a.toNat < spPa.toNat ∨ spPa.toNat + 912 ≤ a.toNat
+              rw [hSpPaTo]; exact vr_out_lo2 hA (by decide))
           (by change a.toNat < (spF + 3696#32).toNat ∨ (spF + 3696#32).toNat + 120 ≤ a.toNat
-              rw [vc_bv32_add_ofNat (by omega)]; omega)
+              rw [h3696To]; exact vr_out_hi2 hA (by decide) (by decide))
         have h2 := hD2 a
-        have h3 := hMemHB a (by omega)
-        have h4 := hMemHA a (by omega)
+        have h3 := hMemHB a hA'
+        have h4 := hMemHA a hA'
         rw [hDb2, hDb1] at h3; rw [hDa2, hDa1] at h4
-        exact h1.trans (h2.trans (h3.trans (h4.trans (hPdMem a (by omega)))))
+        exact h1.trans (h2.trans (h3.trans (h4.trans (hPdMem a hA'))))
       have hBIter :=
         vc_b_tr
         (vc_b_tr (vc_b_tr hB1 hBPd) (vc_b_tr (vc_boot0_step_avoids hPcPd (by decide) hSta1)
@@ -850,8 +970,6 @@ private theorem vr_straus_loop_avoid (env : MmioEnv 32) {x : BitVec 32}
         (∀ a : BitVec 32, (a.toNat < spBase.toNat ∨ spBase.toNat + 3392 + 4136 ≤ a.toNat) →
           st'.mach.data.dmem.get? a = st.mach.data.dmem.get? a) := by
   let spF := spBase + 3392#32
-  have hSpNw : spBase.toNat + 7584 < 2 ^ 32 := Nat.lt_of_le_of_lt hSpSram.2 vc_sram_top_lt
-  have hSpFTo : spF.toNat = spBase.toNat + 3392 := vc_bv32_add_ofNat (by omega)
   have hdBeq : boot0FetchDecode 0x6001_3682#32 = some (2, ⟨.BEQ .s0 .x0 (.int64 6)⟩) :=
     boot0FetchDecode_of_fast (by decide) (by decide) (by decide) (by decide)
   have hdDec : boot0FetchDecode 0x6001_3684#32 = some (2, ⟨.ADDI .s0 .s0 (.int64 (-1))⟩) :=
@@ -884,8 +1002,7 @@ private theorem vr_straus_loop_avoid (env : MmioEnv 32) {x : BitVec 32}
         hS5 hS6 hS7 hS8 hS9 hS10
     have hNeZ : (stPa.mach.data.regs.get .s0 == stPa.mach.data.regs.get .x0) = false := by
       rw [hPaReg .s0 (by simp), hS0, regFile_get_x0, beq_eq_false_iff_ne]
-      intro hEq; have hN := congrArg BitVec.toNat hEq
-      simp only [BitVec.toNat_ofNat] at hN; omega
+      exact vr_succ_bv32_ne_zero hLt
     obtain ⟨sBr, hStBr, hLBr, hPcBr, hDBr, hRBr⟩ := vc_step_br env hPcPa hdBeq (cond := false)
       (by decide) (Or.inl ⟨.s0, .x0, rfl, hNeZ⟩)
     obtain ⟨sDec, hStDec, hLDec, hPcDec, hDDec, hRDec⟩ := vc_step_alu env hPcBr hdDec
@@ -900,17 +1017,28 @@ private theorem vr_straus_loop_avoid (env : MmioEnv 32) {x : BitVec 32}
           BitVec.ofNat_add, BitVec.add_assoc,
           show BitVec.ofNat 32 1 + 0xFFFF_FFFF#32 = 0#32 by decide, BitVec.add_zero]
     have hBufANext : NafValidBuf sJ.mach.data.dmem (spF + 624#32) := fun j hj => by
-      have hA : (spF + 624#32 + BitVec.ofNat 32 j).toNat = spBase.toNat + 3392 + 624 + j := by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-            vc_bv32_add_ofNat (by omega)]; omega
-      rw [hDJ, hDDec, hDBr, hPaMem _ (Or.inr (Or.inl (by omega)))]; exact hBufA j hj
+      have hA : (spF + 624#32 + BitVec.ofNat 32 j).toNat = spBase.toNat + 3392 + 624 + j :=
+        vr_bv32_add3_toNat hSpSram
+          (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))
+      rw [hDJ, hDDec, hDBr, hPaMem _ (Or.inr (Or.inl ⟨by
+        rw [hA]; exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _), by
+        rw [hA, Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.add_lt_add_left
+          (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj 624) (by decide)) _⟩))]
+      exact hBufA j hj
     have hBufBNext : NafValidBuf sJ.mach.data.dmem (spF + 880#32) := fun j hj => by
-      have hA : (spF + 880#32 + BitVec.ofNat 32 j).toNat = spBase.toNat + 3392 + 880 + j := by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-            vc_bv32_add_ofNat (by omega)]; omega
-      rw [hDJ, hDDec, hDBr, hPaMem _ (Or.inr (Or.inl (by omega)))]; exact hBufB j hj
+      have hA : (spF + 880#32 + BitVec.ofNat 32 j).toNat = spBase.toNat + 3392 + 880 + j :=
+        vr_bv32_add3_toNat hSpSram
+          (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))
+      rw [hDJ, hDDec, hDBr, hPaMem _ (Or.inr (Or.inl ⟨by
+        rw [hA]; exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _), by
+        rw [hA, Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.add_lt_add_left
+          (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj 880) (by decide)) _⟩))]
+      exact hBufB j hj
     obtain ⟨nR, sE, hBR, lR, hInvE, hNsE, pcE, hSpE, hCalE, hMemE⟩ :=
-      ih sJ (by omega) (by rw [hDJ, hDDec, hDBr]; exact hInvPa) hBufANext hBufBNext hPcJ
+      ih sJ (Nat.lt_of_succ_lt hLt) (by rw [hDJ, hDDec, hDBr]; exact hInvPa)
+        hBufANext hBufBNext hPcJ
         (by rw [hRJ, hRDec, regFile_get_set_of_ne _ (by decide), hRBr, hSpPa])
         (by rw [hRJ]; exact hS0Next)
         (by rw [hRJ, hRDec, regFile_get_set_of_ne _ (by decide), hRBr, hPaReg .s5 (by simp), hS5])
@@ -948,7 +1076,6 @@ private theorem vr_leading_zero_scan (env : MmioEnv 32) {x : BitVec 32}
       st'.mmioLog = st.mmioLog ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
       st'.mach.pc = pc64 0x6001_345e#32 ∧ st'.mach.data.regs.get .s0 = BitVec.ofNat 32 i0 ∧
       (∀ r, r ≠ .s0 → r ≠ .a0 → r ≠ .a1 → st'.mach.data.regs.get r = st.mach.data.regs.get r) := by
-  have hSpFNw : spF.toNat + 4192 < 2 ^ 32 := Nat.lt_of_le_of_lt hSpFSram.2 vc_sram_top_lt
   have hd0 : boot0FetchDecode 0x6001_3440#32 = some (4, ⟨.ADDI .a0 .x0 (.int64 255)⟩) :=
     boot0FetchDecode_of_fast (by decide) (by decide) (by decide) (by decide)
   have hd1 : boot0FetchDecode 0x6001_3444#32 = some (2, ⟨.ADD .s0 .x0 .a0⟩) :=
@@ -992,12 +1119,9 @@ private theorem vr_leading_zero_scan (env : MmioEnv 32) {x : BitVec 32}
             regFile_get_set_of_ne _ (by decide), hS1S, BitVec.add_comm]
       have hSpanA : InSramSpan (spF + 624#32 + s.mach.data.regs.get .a0) 1 := by
         rw [hA0S]
-        exact ⟨by rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-          vc_bv32_add_ofNat (by omega)]
-                  have := hSpFSram.1; omega,
-               by rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-                 vc_bv32_add_ofNat (by omega)]
-                  have := hSpFSram.2; omega⟩
+        exact vr_sub_span2 hSpFSram
+          (Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left (Nat.le_of_lt hk) 624) 1)
+            (by decide))
       obtain ⟨rawA, hRawA⟩ := vc_loadInt_sram (d2.symm ▸ d1.symm ▸ hDm.symm ▸ hInv.2.1) hSpanA
       obtain ⟨s3, st3, l3, pc3, d3, r3⟩ := vc_step_lbu env pc2 hd3
         (by
@@ -1033,8 +1157,7 @@ private theorem vr_leading_zero_scan (env : MmioEnv 32) {x : BitVec 32}
                by rw [r5]; exact hReg4 r h1 h2 h3⟩)
         | (have hNe0 : (s4.mach.data.regs.get .s0 == s4.mach.data.regs.get .x0) = false := by
              rw [hS0_4, hA0S, regFile_get_x0, beq_eq_false_iff_ne]
-             intro hE; have hN :=
-               congrArg BitVec.toNat hE; simp only [BitVec.toNat_ofNat] at hN; omega
+             exact vr_succ_bv32_ne_zero hk
            obtain ⟨s5, st5, l5, pc5, d5, r5⟩ := vc_step_br env hPc4' hd5 (cond := false) (by decide)
              (Or.inl ⟨.s0, .x0, rfl, hNe0⟩)
            obtain ⟨s6, st6, l6, pc6, d6, r6⟩ := vc_step_alu env pc5 hd6
@@ -1044,12 +1167,9 @@ private theorem vr_leading_zero_scan (env : MmioEnv 32) {x : BitVec 32}
                hReg4 .s3 (by decide) (by decide) (by decide),
                  hS3S, hS0_4, hA0S]
            have hSpanB : InSramSpan (spF + 880#32 + BitVec.ofNat 32 (m + 1)) 1 :=
-             ⟨by rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-               vc_bv32_add_ofNat (by omega)]
-                 have := hSpFSram.1; omega,
-              by rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-                vc_bv32_add_ofNat (by omega)]
-                 have := hSpFSram.2; omega⟩
+             vr_sub_span2 hSpFSram
+               (Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left (Nat.le_of_lt hk) 880) 1)
+                 (by decide))
            obtain ⟨rawB, hRawB⟩ :=
              vc_loadInt_sram
              (d6.symm ▸ d5.symm ▸ d4.symm ▸ d3.symm ▸ d2.symm ▸ d1.symm ▸ hDm.symm ▸ hInv.2.1)
@@ -1090,7 +1210,7 @@ private theorem vr_leading_zero_scan (env : MmioEnv 32) {x : BitVec 32}
                    BitVec.add_assoc, show BitVec.ofNat 32 1 + 0xFFFF_FFFF#32 = 0#32 by decide,
                      BitVec.add_zero]
              obtain ⟨nR, i0, sE, hi0, hBR, lR, dR, pcE, hS0E, hRegR⟩ :=
-               ih s9 (by omega) hD9 (by rw [hc2] at pc9; exact pc9) hA0_9
+               ih s9 (Nat.lt_of_succ_lt hk) hD9 (by rw [hc2] at pc9; exact pc9) hA0_9
                  (by rw [hReg9 .s1 (by decide) (by decide) (by decide), hS1S])
                  (by rw [hReg9 .s3 (by decide) (by decide) (by decide), hS3S])
              exact ⟨_, i0, sE, hi0, vc_b_tr hB9 hBR, lR.trans hL9, dR, pcE, hS0E,
@@ -1130,27 +1250,8 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
          spBase.toNat + 3392 + 4136 ≤ a.toNat) →
         st'.mach.data.dmem.get? a = st.mach.data.dmem.get? a) := by
   let spF := spBase + 3392#32
-  have hSpNw : spBase.toNat + 7584 < 2 ^ 32 := Nat.lt_of_le_of_lt hSpSram.2 vc_sram_top_lt
-  have hSpFTo : spF.toNat = spBase.toNat + 3392 := vc_bv32_add_ofNat (by omega)
-  have hSpFSram : InSramSpan spF 4192 := ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩
-  let eR (rf : RegFile 32) : AvEnv :=
-    { spBase := spF, stkBytes := 0, ra := 0#32, rf0 := rf
-    , argBase := fun t => if t == 0 then spF else 0#32
-    , argSize := vrRoCfg.argSize, argWritable := vrRoCfg.argWritable
-    , argAlign4 := vrRoCfg.argAlign4 }
-  have hER : ∀ rf, AvEnvValid (eR rf) := fun rf => by
-    refine ⟨by change spF.toNat % 4 = 0; omega, (by change 0 % 4 = 0; decide),
-      (by change 0 ≤ 16384; decide),
-      ⟨by change SRAM_BASE.toNat ≤ spF.toNat; have := hSpSram.1; omega,
-       by change spF.toNat + 0 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩,
-      (by change (0#32 : BitVec 32).toNat % 2 = 0; decide), fun tag hTag hP => ?_⟩
-    rcases tag with _ | _ | _ | _ | tag
-    · dsimp only [eR, vrRoCfg]; simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
-      exact ⟨fun _ => by omega, Or.inl hSpFSram⟩
-    · simp [eR, vrRoCfg] at hP
-    · simp [eR, vrRoCfg] at hP
-    · simp [eR, vrRoCfg] at hP
-    · omega
+  let eR (rf : RegFile 32) : AvEnv := vrRoEnv spF rf
+  have hER : ∀ rf, AvEnvValid (eR rf) := vrRoEnv_valid hSpAl hSpSram
   let mkS (pc : BitVec 32) : AvState :=
     ⟨pc, false, ((avRegsInit 0 .unk .unk .unk).set .ra .unk).set .sp (.argPtr 0 0), .leaf .unk⟩
   have hMkM : ∀ (pc : BitVec 32) (s : MmioState 32), s.mach.pc = pc64 pc →
@@ -1166,7 +1267,7 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
     | x0 => exact regFile_get_x0 _
     | x2 =>
       refine ⟨by decide, Nat.zero_le _, ?_⟩
-      dsimp only [eR]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSpS, BitVec.add_zero]
+      dsimp only [eR, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSpS, BitVec.add_zero]
     | x8 | x9 | x18 | x19 | x20 | x21 | x22 | x23 | x24 | x25 | x26 | x27 => rfl
     | _ => trivial
   -- 1. `0x6001_345e → tbl_build` (5 steps) + `av_tbl_build_sound` (`spF+1136`, 1280B)
@@ -1189,29 +1290,22 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
         (by
           have h := hM1.2.1 .sp; rw [h1Sp] at h
           change st1.mach.data.regs.get .sp = spBase + 3392#32
-          simpa [eR, spF] using h.2.2)
-        hSpAl (by decide) ⟨hSpSram.1,
-          by change spBase.toNat + 3392 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+          simpa [eR, vrRoEnv, spF] using h.2.2)
+        hSpAl (by decide) (vr_sub_span0 hSpSram (by decide))
         (by have h := hM1.2.1 .ra; rw [h1Ra] at h; exact h) (by decide)
         (by
           simp only [avTblBuildSummary, Bool.false_eq_true, beq_self_eq_true, Bool.true_or,
             ↓reduceIte]
           have hA0' : st1.mach.data.regs.get .a0 = spF + 1136#32 := by
-            have h := hM1.2.1 .a0; rw [h1A0] at h; simpa [eR] using h.2.2
+            have h := hM1.2.1 .a0; rw [h1A0] at h; simpa [eR, vrRoEnv] using h.2.2
           have hA1' : st1.mach.data.regs.get .a1 = spF + 464#32 := by
-            have h := hM1.2.1 .a1; rw [h1A1] at h; simpa [eR] using h.2.2
-          have h1136 : (spF + 1136#32).toNat = spBase.toNat + 3392 + 1136 := by
-            rw [vc_bv32_add_ofNat (by omega)]; omega
-          have h464 : (spF + 464#32).toNat = spBase.toNat + 3392 + 464 := by
-            rw [vc_bv32_add_ofNat (by omega)]; omega
-          exact ⟨⟨by rw [hA0']; omega,
-            by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                  by rw [hA0']; exact Or.inr (by omega)⟩,
-                 ⟨by rw [hA1']; omega,
-                   Or.inl (by
-                   rw [hA1']; exact ⟨by have := hSpSram.1; omega,
-                   by have := hSpSram.2; omega⟩)⟩,
-                 trivial, by rw [hA0']⟩)
+            have h := hM1.2.1 .a1; rw [h1A1] at h; simpa [eR, vrRoEnv] using h.2.2
+          rw [hA0', hA1']
+          exact ⟨⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+            vr_sub_span2 hSpSram (by decide),
+            Or.inr (vr_disj_r0 hSpSram (by decide) (by decide))⟩,
+            ⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+              Or.inl (vr_sub_span2 hSpSram (by decide))⟩, trivial, rfl⟩)
     change stT1.mach.data.regs.get .sp = spF at hSpT1
     -- 2. `0x6001_3470 → tbl_build` (8 steps) + `av_tbl_build_sound` (`spF+2416`, 1280B,
     -- src=0x60016880 ROM)
@@ -1235,24 +1329,21 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
           (by
             have h := hM2.2.1 .sp; rw [h2Sp] at h
             change st2.mach.data.regs.get .sp = spBase + 3392#32
-            simpa [eR, spF] using h.2.2)
-          hSpAl (by decide) ⟨hSpSram.1,
-            by change spBase.toNat + 3392 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+            simpa [eR, vrRoEnv, spF] using h.2.2)
+          hSpAl (by decide) (vr_sub_span0 hSpSram (by decide))
           (by have h := hM2.2.1 .ra; rw [h2Ra] at h; exact h) (by decide)
           (by
             simp only [avTblBuildSummary, Bool.false_eq_true, beq_self_eq_true, Bool.true_or,
               ↓reduceIte]
             have hA0' : st2.mach.data.regs.get .a0 = spF + 2416#32 := by
-              have h := hM2.2.1 .a0; rw [h2A0] at h; simpa [eR] using h.2.2
+              have h := hM2.2.1 .a0; rw [h2A0] at h; simpa [eR, vrRoEnv] using h.2.2
             have hA1' : st2.mach.data.regs.get .a1 = 0x6001_6880#32 := by
               have h := hM2.2.1 .a1; rw [h2A1] at h; exact h
-            have h2416 : (spF + 2416#32).toNat = spBase.toNat + 3392 + 2416 := by
-              rw [vc_bv32_add_ofNat (by omega)]; omega
-            exact ⟨⟨by rw [hA0']; omega,
-              by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                    by rw [hA0']; exact Or.inr (by omega)⟩,
-                   ⟨by rw [hA1']; decide, Or.inr (by rw [hA1']; exact ⟨by decide, by decide⟩)⟩,
-                   trivial, by rw [hA0']⟩)
+            rw [hA0', hA1']
+            exact ⟨⟨vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+              vr_sub_span2 hSpSram (by decide),
+              Or.inr (vr_disj_r0 hSpSram (by decide) (by decide))⟩,
+              ⟨by decide, Or.inr ⟨by decide, by decide⟩⟩, trivial, rfl⟩)
       change stT2.mach.data.regs.get .sp = spF at hSpT2
       -- 3. `0x6001_3490 → memset` (6 steps) + `av_memset_aligned_sound` (`spF+3696`, 40B)
       have hD3 : (avRun vrRoCfg [] isCryptoPcB 6 (mkS 0x6001_3490#32)).map (fun s =>
@@ -1275,22 +1366,21 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
             (by
               have h := hM3.2.1 .sp; rw [h3Sp] at h
               change st3.mach.data.regs.get .sp = spF + 0#32
-              simpa [eR] using h.2.2)
-            (by omega) (by decide)
-            ⟨by change SRAM_BASE.toNat ≤ spF.toNat; have := hSpSram.1; omega,
-             by change spF.toNat + 0 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+              simpa [eR, vrRoEnv] using h.2.2)
+            (vr_align4_add hSpAl hSpSram (by decide) (by decide)) (by decide)
+            (vr_sub_span hSpSram (by decide))
             (by have h := hM3.2.1 .ra; rw [h3Ra] at h; exact h) (by decide)
             (by
               simp only [avMemsetAlSummary, Bool.false_eq_true, ↓reduceIte]
               have hA0' : st3.mach.data.regs.get .a0 = spF + 3696#32 := by
-                have h := hM3.2.1 .a0; rw [h3A0] at h; simpa [eR] using h.2.2
+                have h := hM3.2.1 .a0; rw [h3A0] at h; simpa [eR, vrRoEnv] using h.2.2
               have hA2' : st3.mach.data.regs.get .a2 = 40#32 := by
                 have h := hM3.2.1 .a2; rw [h3A2] at h; exact h
-              have h3696 : (spF + 3696#32).toNat = spBase.toNat + 3392 + 3696 := by
-                rw [vc_bv32_add_ofNat (by omega)]; omega
-              exact ⟨40, by decide, by decide, hA2', by rw [hA0'], by rw [hA0']; omega,
-                by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                by rw [hA0']; exact Or.inr (by omega)⟩)
+              rw [hA0']
+              exact ⟨40, by decide, by decide, hA2', rfl,
+                vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+                vr_sub_span2 hSpSram (by decide),
+                Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide))⟩)
         change stMs.mach.data.regs.get .sp = spF + 0#32 at hSpMs; rw [BitVec.add_zero] at hSpMs
         -- 4. `0x6001_34a6 → memcpy(40)` (9 steps) + `av_memcpy_aligned_sound` (`spF+3736`, 40B)
         have hD4 : (avRun vrRoCfg [] isCryptoPcB 9 (mkS 0x6001_34a6#32)).map (fun s =>
@@ -1311,34 +1401,35 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
           obtain ⟨n4, st4, hB4, hL4, hInv4, hNs4, hP4, hM4⟩ :=
             avRun_sound env (hER _) (fun _ h => by cases h) 9 hInvMs (hMkM _ stMs hPcMs hSpMs) hR4
           let spMc := spBase + 3376#32
-          have hSpMcTo : spMc.toNat = spBase.toNat + 3376 := vc_bv32_add_ofNat (by omega)
+          have hSpMcTo : spMc.toNat = spBase.toNat + 3376 := vr_bv32_toNat hSpSram (by decide)
           have hSpMcAdd : spMc + 16#32 = spF := by
             dsimp only [spMc, spF]; rw [BitVec.add_assoc]; rfl
+          have hSpMcAl : spMc.toNat % 4 = 0 :=
+            vr_align4_add hSpAl hSpSram (by decide) (by decide)
+          have hSpMcSram : InSramSpan spMc 16 := vr_sub_span hSpSram (by decide)
           obtain ⟨nM1, stM1, hBM1, hLM1, hInvM1, hNsM1, hPcM1, hSpM1, hCalM1, hOutM1⟩ :=
             av_memcpy_aligned_sound env st4 spMc 0x6001_34c6#32 (some (spF + 3736#32, 40)) hInv4
               (by have h := hM4.1; rw [h4D, h4Pc] at h; exact h)
               (by
                 have h := hM4.2.1 .sp; rw [h4Sp] at h
-                have hs : st4.mach.data.regs.get .sp = spF := by simpa [eR] using h.2.2
+                have hs : st4.mach.data.regs.get .sp = spF := by simpa [eR, vrRoEnv] using h.2.2
                 rw [hs, ← hSpMcAdd]; rfl)
-              (by omega) (by decide)
-              ⟨by change SRAM_BASE.toNat ≤ spMc.toNat; have := hSpSram.1; omega,
-               by change spMc.toNat + 16 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+              hSpMcAl (by decide) hSpMcSram
               (by have h := hM4.2.1 .ra; rw [h4Ra] at h; exact h) (by decide)
               (by
                 simp only [avMemcpyAlSummary, ↓reduceIte]
                 have hA0' : st4.mach.data.regs.get .a0 = spF + 3736#32 := by
-                  have h := hM4.2.1 .a0; rw [h4A0] at h; simpa [eR] using h.2.2
+                  have h := hM4.2.1 .a0; rw [h4A0] at h; simpa [eR, vrRoEnv] using h.2.2
                 have hA1' : st4.mach.data.regs.get .a1 = 0x6001_6830#32 := by
                   have h := hM4.2.1 .a1; rw [h4A1] at h; exact h
                 have hA2' : st4.mach.data.regs.get .a2 = 40#32 := by
                   have h := hM4.2.1 .a2; rw [h4A2] at h; exact h
-                have h3736 : (spF + 3736#32).toNat = spBase.toNat + 3392 + 3736 := by
-                  rw [vc_bv32_add_ofNat (by omega)]; omega
-                exact ⟨40, by decide, by decide, hA2', by rw [hA0'], by rw [hA0']; omega,
-                  by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                  by rw [hA0']; exact Or.inr (by omega), by rw [hA1']; decide,
-                  Or.inr (by rw [hA1']; exact ⟨by decide, by decide⟩)⟩)
+                rw [hA0', hA1']
+                exact ⟨40, by decide, by decide, hA2', rfl,
+                  vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+                  vr_sub_span2 hSpSram (by decide),
+                  Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide)),
+                  by decide, Or.inr ⟨by decide, by decide⟩⟩)
           change stM1.mach.data.regs.get .sp = spMc + 16#32 at hSpM1; rw [hSpMcAdd] at hSpM1
           -- 5. `0x6001_34c6 → memcpy(40)` (7 steps) + `av_memcpy_aligned_sound` (`spF+3776`, 40B)
           let sI5Init : AvState := ⟨0x6001_34c6#32, false,
@@ -1373,26 +1464,24 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
                 (by have h := hM5.1; rw [h5D, h5Pc] at h; exact h)
                 (by
                   have h := hM5.2.1 .sp; rw [h5Sp] at h
-                  have hs : st5.mach.data.regs.get .sp = spF := by simpa [eR] using h.2.2
+                  have hs : st5.mach.data.regs.get .sp = spF := by simpa [eR, vrRoEnv] using h.2.2
                   rw [hs, ← hSpMcAdd]; rfl)
-                (by omega) (by decide)
-                ⟨by change SRAM_BASE.toNat ≤ spMc.toNat; have := hSpSram.1; omega,
-                 by change spMc.toNat + 16 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩
+                hSpMcAl (by decide) hSpMcSram
                 (by have h := hM5.2.1 .ra; rw [h5Ra] at h; exact h) (by decide)
                 (by
                   simp only [avMemcpyAlSummary, ↓reduceIte]
                   have hA0' : st5.mach.data.regs.get .a0 = spF + 3776#32 := by
-                    have h := hM5.2.1 .a0; rw [h5A0] at h; simpa [eR] using h.2.2
+                    have h := hM5.2.1 .a0; rw [h5A0] at h; simpa [eR, vrRoEnv] using h.2.2
                   have hA1' : st5.mach.data.regs.get .a1 = 0x6001_6830#32 := by
                     have h := hM5.2.1 .a1; rw [h5A1] at h; exact h
                   have hA2' : st5.mach.data.regs.get .a2 = 40#32 := by
                     have h := hM5.2.1 .a2; rw [h5A2] at h; exact h
-                  have h3776 : (spF + 3776#32).toNat = spBase.toNat + 3392 + 3776 := by
-                    rw [vc_bv32_add_ofNat (by omega)]; omega
-                  exact ⟨40, by decide, by decide, hA2', by rw [hA0'], by rw [hA0']; omega,
-                    by rw [hA0']; exact ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩,
-                    by rw [hA0']; exact Or.inr (by omega), by rw [hA1']; decide,
-                    Or.inr (by rw [hA1']; exact ⟨by decide, by decide⟩)⟩)
+                  rw [hA0', hA1']
+                  exact ⟨40, by decide, by decide, hA2', rfl,
+                    vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide),
+                    vr_sub_span2 hSpSram (by decide),
+                    Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide)),
+                    by decide, Or.inr ⟨by decide, by decide⟩⟩)
             change stM2.mach.data.regs.get .sp = spMc + 16#32 at hSpM2; rw [hSpMcAdd] at hSpM2
             -- 6. `0x6001_34de → 0x6001_34ea` (4 store-free steps)
             have hD6 : (avRun vrRoCfg [] isCryptoPcB 4 (mkS 0x6001_34de#32)).map (fun s =>
@@ -1426,114 +1515,117 @@ private theorem vr_init_avoid (env : MmioEnv 32) {x : BitVec 32}
                     (nonSramEq_trans hNsM1
                       (nonSramEq_trans hNs5 (nonSramEq_trans hNsM2 hNs6))))))))),
                 by have h := hM6.1; rw [h6D, h6Pc] at h; exact h,
-                by have h := hM6.2.1 .sp; rw [h6Sp] at h; simpa [eR] using h.2.2, ?_, ?_, ?_, ?_,
-                by have h := hM6.2.1 .s5; rw [h6S5] at h; simpa [eR] using h.2.2, ?_, ?_,
-                by have h := hM6.2.1 .s8; rw [h6S8] at h; simpa [eR] using h.2.2,
+                by have h := hM6.2.1 .sp; rw [h6Sp] at h; simpa [eR, vrRoEnv] using h.2.2,
+                ?_, ?_, ?_, ?_,
+                by have h := hM6.2.1 .s5; rw [h6S5] at h; simpa [eR, vrRoEnv] using h.2.2, ?_, ?_,
+                by have h := hM6.2.1 .s8; rw [h6S8] at h; simpa [eR, vrRoEnv] using h.2.2,
                 by have h := hM6.2.1 .s9; rw [h6S9] at h; exact h,
                 by have h := hM6.2.1 .s10; rw [h6S10] at h; exact h, ?_⟩
               · have h :=
-                  hM6.2.1 .s0; rw [h6S0] at h; dsimp only [eR] at h; rw [h,
+                  hM6.2.1 .s0; rw [h6S0] at h; dsimp only [eR, vrRoEnv] at h; rw [h,
                   hCalM2 .s0 (by simp [rvCalleeSaved])]
                 have h5 :=
-                  hM5.2.1 .s0; rw [h5S0] at h5; dsimp only [eR] at h5; rw [h5,
+                  hM5.2.1 .s0; rw [h5S0] at h5; dsimp only [eR, vrRoEnv] at h5; rw [h5,
                   hCalM1 .s0 (by simp [rvCalleeSaved])]
                 have h4 :=
-                  hM4.2.1 .s0; rw [h4S0] at h4; dsimp only [eR] at h4; rw [h4,
+                  hM4.2.1 .s0; rw [h4S0] at h4; dsimp only [eR, vrRoEnv] at h4; rw [h4,
                   hCalMs .s0 (by simp [rvCalleeSaved])]
                 have h3 :=
-                  hM3.2.1 .s0; rw [h3S0] at h3; dsimp only [eR] at h3; rw [h3,
+                  hM3.2.1 .s0; rw [h3S0] at h3; dsimp only [eR, vrRoEnv] at h3; rw [h3,
                   hCalT2 .s0 (by simp [rvCalleeSaved])]
                 have h2 :=
-                  hM2.2.1 .s0; rw [h2S0] at h2; dsimp only [eR] at h2; rw [h2,
+                  hM2.2.1 .s0; rw [h2S0] at h2; dsimp only [eR, vrRoEnv] at h2; rw [h2,
                   hCalT1 .s0 (by simp [rvCalleeSaved])]
                 have h1 := hM1.2.1 .s0; rw [h1S0] at h1; exact h1
               · have h :=
-                  hM6.2.1 .s2; rw [h6S2] at h; dsimp only [eR] at h; rw [h,
+                  hM6.2.1 .s2; rw [h6S2] at h; dsimp only [eR, vrRoEnv] at h; rw [h,
                   hCalM2 .s2 (by simp [rvCalleeSaved])]
                 have h5 :=
-                  hM5.2.1 .s2; rw [h5S2] at h5; dsimp only [eR] at h5; rw [h5,
+                  hM5.2.1 .s2; rw [h5S2] at h5; dsimp only [eR, vrRoEnv] at h5; rw [h5,
                   hCalM1 .s2 (by simp [rvCalleeSaved])]
                 have h4 :=
-                  hM4.2.1 .s2; rw [h4S2] at h4; dsimp only [eR] at h4; rw [h4,
+                  hM4.2.1 .s2; rw [h4S2] at h4; dsimp only [eR, vrRoEnv] at h4; rw [h4,
                   hCalMs .s2 (by simp [rvCalleeSaved])]
                 have h3 :=
-                  hM3.2.1 .s2; rw [h3S2] at h3; dsimp only [eR] at h3; rw [h3,
+                  hM3.2.1 .s2; rw [h3S2] at h3; dsimp only [eR, vrRoEnv] at h3; rw [h3,
                   hCalT2 .s2 (by simp [rvCalleeSaved])]
                 have h2 :=
-                  hM2.2.1 .s2; rw [h2S2] at h2; dsimp only [eR] at h2; rw [h2,
+                  hM2.2.1 .s2; rw [h2S2] at h2; dsimp only [eR, vrRoEnv] at h2; rw [h2,
                   hCalT1 .s2 (by simp [rvCalleeSaved])]
                 have h1 := hM1.2.1 .s2; rw [h1S2] at h1; exact h1
               · have h :=
-                  hM6.2.1 .s3; rw [h6S3] at h; dsimp only [eR] at h; rw [h,
+                  hM6.2.1 .s3; rw [h6S3] at h; dsimp only [eR, vrRoEnv] at h; rw [h,
                   hCalM2 .s3 (by simp [rvCalleeSaved])]
                 have h5 :=
-                  hM5.2.1 .s3; rw [h5S3] at h5; dsimp only [eR] at h5; rw [h5,
+                  hM5.2.1 .s3; rw [h5S3] at h5; dsimp only [eR, vrRoEnv] at h5; rw [h5,
                   hCalM1 .s3 (by simp [rvCalleeSaved])]
-                have h4 := hM4.2.1 .s3; rw [h4S3] at h4; simpa [eR] using h4.2.2
+                have h4 := hM4.2.1 .s3; rw [h4S3] at h4; simpa [eR, vrRoEnv] using h4.2.2
               · have h :=
-                  hM6.2.1 .s4; rw [h6S4] at h; dsimp only [eR] at h; rw [h,
+                  hM6.2.1 .s4; rw [h6S4] at h; dsimp only [eR, vrRoEnv] at h; rw [h,
                   hCalM2 .s4 (by simp [rvCalleeSaved])]
-                have h5 := hM5.2.1 .s4; rw [h5S4] at h5; simpa [eR] using h5.2.2
+                have h5 := hM5.2.1 .s4; rw [h5S4] at h5; simpa [eR, vrRoEnv] using h5.2.2
               · have h :=
-                  hM6.2.1 .s6; rw [h6S6] at h; dsimp only [eR] at h; rw [h,
+                  hM6.2.1 .s6; rw [h6S6] at h; dsimp only [eR, vrRoEnv] at h; rw [h,
                   hCalM2 .s6 (by simp [rvCalleeSaved])]
                 have h5 :=
-                  hM5.2.1 .s6; rw [h5S6] at h5; dsimp only [eR] at h5; rw [h5,
+                  hM5.2.1 .s6; rw [h5S6] at h5; dsimp only [eR, vrRoEnv] at h5; rw [h5,
                   hCalM1 .s6 (by simp [rvCalleeSaved])]
                 have h4 :=
-                  hM4.2.1 .s6; rw [h4S6] at h4; dsimp only [eR] at h4; rw [h4,
+                  hM4.2.1 .s6; rw [h4S6] at h4; dsimp only [eR, vrRoEnv] at h4; rw [h4,
                   hCalMs .s6 (by simp [rvCalleeSaved])]
                 have h3 :=
-                  hM3.2.1 .s6; rw [h3S6] at h3; dsimp only [eR] at h3; rw [h3,
+                  hM3.2.1 .s6; rw [h3S6] at h3; dsimp only [eR, vrRoEnv] at h3; rw [h3,
                   hCalT2 .s6 (by simp [rvCalleeSaved])]
                 have h2 :=
-                  hM2.2.1 .s6; rw [h2S6] at h2; dsimp only [eR] at h2; rw [h2,
+                  hM2.2.1 .s6; rw [h2S6] at h2; dsimp only [eR, vrRoEnv] at h2; rw [h2,
                   hCalT1 .s6 (by simp [rvCalleeSaved])]
-                have h1 := hM1.2.1 .s6; rw [h1S6] at h1; simpa [eR] using h1.2.2
+                have h1 := hM1.2.1 .s6; rw [h1S6] at h1; simpa [eR, vrRoEnv] using h1.2.2
               · have h :=
-                  hM6.2.1 .s7; rw [h6S7] at h; dsimp only [eR] at h; rw [h,
+                  hM6.2.1 .s7; rw [h6S7] at h; dsimp only [eR, vrRoEnv] at h; rw [h,
                   hCalM2 .s7 (by simp [rvCalleeSaved])]
                 have h5 :=
-                  hM5.2.1 .s7; rw [h5S7] at h5; dsimp only [eR] at h5; rw [h5,
+                  hM5.2.1 .s7; rw [h5S7] at h5; dsimp only [eR, vrRoEnv] at h5; rw [h5,
                   hCalM1 .s7 (by simp [rvCalleeSaved])]
                 have h4 :=
-                  hM4.2.1 .s7; rw [h4S7] at h4; dsimp only [eR] at h4; rw [h4,
+                  hM4.2.1 .s7; rw [h4S7] at h4; dsimp only [eR, vrRoEnv] at h4; rw [h4,
                   hCalMs .s7 (by simp [rvCalleeSaved])]
                 have h3 :=
-                  hM3.2.1 .s7; rw [h3S7] at h3; dsimp only [eR] at h3; rw [h3,
+                  hM3.2.1 .s7; rw [h3S7] at h3; dsimp only [eR, vrRoEnv] at h3; rw [h3,
                   hCalT2 .s7 (by simp [rvCalleeSaved])]
-                have h2 := hM2.2.1 .s7; rw [h2S7] at h2; simpa [eR] using h2.2.2
+                have h2 := hM2.2.1 .s7; rw [h2S7] at h2; simpa [eR, vrRoEnv] using h2.2.2
               · intro a hA
-                have hp6 := hP6 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
-                have hm2 :=
-                  hOutM2 a (by change a.toNat < spMc.toNat ∨ spMc.toNat + 16 ≤ a.toNat; omega)
+                have hp6 := hP6 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
+                have hm2 := hOutM2 a
+                  (by change a.toNat < spMc.toNat ∨ spMc.toNat + 16 ≤ a.toNat
+                      rw [hSpMcTo]; exact vr_out_lo2 hA (by decide))
                   (by change a.toNat < (spF + 3776#32).toNat ∨ (spF + 3776#32).toNat + 40 ≤ a.toNat
-                      rw [vc_bv32_add_ofNat (by omega)]; omega)
-                have hp5 := hP5 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
-                have hm1 :=
-                  hOutM1 a (by change a.toNat < spMc.toNat ∨ spMc.toNat + 16 ≤ a.toNat; omega)
+                      rw [vr_bv32_add2_toNat hSpSram (by decide)]
+                      exact vr_out_hi2 hA (by decide) (by decide))
+                have hp5 := hP5 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
+                have hm1 := hOutM1 a
+                  (by change a.toNat < spMc.toNat ∨ spMc.toNat + 16 ≤ a.toNat
+                      rw [hSpMcTo]; exact vr_out_lo2 hA (by decide))
                   (by change a.toNat < (spF + 3736#32).toNat ∨ (spF + 3736#32).toNat + 40 ≤ a.toNat
-                      rw [vc_bv32_add_ofNat (by omega)]; omega)
-                have hp4 := hP4 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
-                have hms :=
-                  hOutMs a (by change a.toNat < spF.toNat ∨ spF.toNat + 0 ≤ a.toNat; omega)
+                      rw [vr_bv32_add2_toNat hSpSram (by decide)]
+                      exact vr_out_hi2 hA (by decide) (by decide))
+                have hp4 := hP4 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
+                have hms := hOutMs a (vr_ro_out a spF)
                   (by change a.toNat < (spF + 3696#32).toNat ∨ (spF + 3696#32).toNat + 40 ≤ a.toNat
-                      rw [vc_bv32_add_ofNat (by omega)]; omega)
-                have hp3 := hP3 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
-                have ht2 :=
-                  hOutT2 a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 3392 ≤ a.toNat; omega)
-                  (by
-                    change a.toNat < (spF + 2416#32).toNat ∨
-                      (spF + 2416#32).toNat + 1280 ≤ a.toNat
-                    rw [vc_bv32_add_ofNat (by omega)]; omega)
-                have hp2 := hP2 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
-                have ht1 :=
-                  hOutT1 a (by change a.toNat < spBase.toNat ∨ spBase.toNat + 3392 ≤ a.toNat; omega)
-                  (by
-                    change a.toNat < (spF + 1136#32).toNat ∨
-                      (spF + 1136#32).toNat + 1280 ≤ a.toNat
-                    rw [vc_bv32_add_ofNat (by omega)]; omega)
-                have hp1 := hP1 a (by dsimp only [eR]; omega) (fun _ _ hw => by cases hw)
+                      rw [vr_bv32_add2_toNat hSpSram (by decide)]
+                      exact vr_out_hi2 hA (by decide) (by decide))
+                have hp3 := hP3 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
+                have ht2 := hOutT2 a (vr_out_lo0 hA (by decide))
+                  (by change a.toNat < (spF + 2416#32).toNat ∨
+                        (spF + 2416#32).toNat + 1280 ≤ a.toNat
+                      rw [vr_bv32_add2_toNat hSpSram (by decide)]
+                      exact vr_out_hi2 hA (by decide) (by decide))
+                have hp2 := hP2 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
+                have ht1 := hOutT1 a (vr_out_lo0 hA (by decide))
+                  (by change a.toNat < (spF + 1136#32).toNat ∨
+                        (spF + 1136#32).toNat + 1280 ≤ a.toNat
+                      rw [vr_bv32_add2_toNat hSpSram (by decide)]
+                      exact vr_out_hi2 hA (by decide) (by decide))
+                have hp1 := hP1 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
                 exact hp6.trans (hm2.trans (hp5.trans (hm1.trans (hp4.trans (hms.trans
                   (hp3.trans (ht2.trans (hp2.trans (ht1.trans hp1)))))))))
 
@@ -1643,6 +1735,44 @@ private theorem vrEpi_ok :
       s.done && (s.regs.get .sp == .spOff 7584) &&
       (vrSavedCalSlots.all fun p => s.regs.get p.2 == .symCal p.2)) = some true := by decide
 
+private theorem vrEpiInit_stk_out (idx : Nat) (hLt : idx < 4096) (hOut : idx < 1883 ∨ 1895 < idx) :
+    vrEpiInit.stk.get 6 idx = .unk := by
+  have hStep : ∀ (l : List (Nat × Reg)) (t : AvStk),
+      (∀ p ∈ l, 1883 ≤ p.1 ∧ p.1 ≤ 1894) → t.get 6 idx = .unk →
+      (l.foldl (fun t (p : Nat × Reg) => t.set 6 p.1 (.symCal p.2)) t).get 6 idx = .unk := by
+    intro l; induction l with
+    | nil => intro _ _ h; exact h
+    | cons hd tl ih =>
+      intro t hB hT
+      have hHd := hB hd (by simp)
+      apply ih _ (fun p hp => hB p (by simp [hp]))
+      have hNe : hd.1 ≠ idx := by
+        rcases hOut with h | h
+        · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le h hHd.1)
+        · exact Nat.ne_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hHd.2 (by decide)) h)
+      rw [Tree4.get_set_ne 6 t hd.1 idx (.symCal hd.2)
+        (Nat.lt_of_le_of_lt hHd.2 (by decide)) hLt hNe]; exact hT
+  apply hStep vrSavedCalSlots _ (by decide)
+  have hNe95 : 1895 ≠ idx := by
+    rcases hOut with h | h
+    · exact Nat.ne_of_gt (Nat.lt_trans h (by decide))
+    · exact Nat.ne_of_lt h
+  rw [Tree4.get_set_ne 6 (Tree4.leaf AvVal.unk) 1895 idx .symRa (by decide) hLt hNe95]
+  exact vc_tree4_get_leaf AvVal.unk 6 idx
+
+private theorem vr_idx_1883_1895 {idx : Nat} (hIn : 1883 ≤ idx ∧ idx ≤ 1895) :
+    idx = 1895 ∨ idx = 1894 ∨ idx = 1893 ∨ idx = 1892 ∨ idx = 1891 ∨ idx = 1890 ∨
+    idx = 1889 ∨ idx = 1888 ∨ idx = 1887 ∨ idx = 1886 ∨ idx = 1885 ∨ idx = 1884 ∨
+    idx = 1883 := by
+  have hFin : ∀ k : Fin 13,
+      k.val = 12 ∨ k.val = 11 ∨ k.val = 10 ∨ k.val = 9 ∨ k.val = 8 ∨ k.val = 7 ∨
+      k.val = 6 ∨ k.val = 5 ∨ k.val = 4 ∨ k.val = 3 ∨ k.val = 2 ∨ k.val = 1 ∨
+      k.val = 0 := by decide
+  have hk := hFin ⟨idx - 1883, Nat.lt_succ_of_le (Nat.sub_le_sub_right hIn.2 1883)⟩
+  dsimp only at hk
+  have hEq := (Nat.add_sub_of_le hIn.1).symm
+  rcases hk with h|h|h|h|h|h|h|h|h|h|h|h|h <;> (rw [h] at hEq; simp only [hEq, true_or, or_true])
+
 public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
     (st : MmioState 32) (spBase pOut ra : BitVec 32) (rfSaved : RegFile 32)
     (hInv : FiveCoreRealMemInv x st.mach.data.dmem)
@@ -1668,9 +1798,7 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
         (a.toNat < pOut.toNat ∨ pOut.toNat + 32 ≤ a.toNat) →
         st'.mach.data.dmem.get? a = st.mach.data.dmem.get? a) := by
   let spF := spBase + 3392#32
-  have hSpNw : spBase.toNat + 7584 < 2 ^ 32 := Nat.lt_of_le_of_lt hSpSram.2 vc_sram_top_lt
-  have hSpFTo : spF.toNat = spBase.toNat + 3392 := vc_bv32_add_ofNat (by omega)
-  have hSpFSram : InSramSpan spF 4192 := ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩
+  have hSpFSram : InSramSpan spF 4192 := vr_sub_span hSpSram (by decide)
   have hSumms : ∀ sm ∈ vrSegBCSumms, AvSummarySound env x (fun p => isCryptoPcB p = true) sm := by
     intro sm hsm; simp only [vrSegBCSumms, List.mem_cons] at hsm
     rcases hsm with rfl | rfl | rfl | hB
@@ -1686,16 +1814,15 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
     , argAlign4 := vrSegBCCfg.argAlign4 }
   have hEBC : AvEnvValid eBC := by
     refine ⟨hSpAl, (by change 7532 % 4 = 0; decide), (by change 7532 ≤ 16384; decide),
-      ⟨hSpSram.1, by change spBase.toNat + 7532 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩,
-      hRaAl, fun tag hTag hP => ?_⟩
+      vr_sub_span0 hSpSram (by change 7532 ≤ 7584; decide), hRaAl, fun tag hTag hP => ?_⟩
     rcases tag with _ | _ | _ | _ | tag
     · dsimp only [eBC, vrSegBCCfg]; simp only [beq_self_eq_true, ↓reduceIte]
       exact ⟨fun _ => hOutAl, hOutSram,
-        by rcases hOutDisj with h | h; exact Or.inl h; exact Or.inr (by omega)⟩
+        hOutDisj.imp id (Nat.le_trans (Nat.add_le_add_left (by decide) _))⟩
     · simp [eBC, vrSegBCCfg] at hP
     · simp [eBC, vrSegBCCfg] at hP
     · simp [eBC, vrSegBCCfg] at hP
-    · omega
+    · exact False.elim (vr_tag_lt4_absurd hTag)
   have hMBC : AvStateMatches eBC vrSegBCInit st := by
     have hG : ∀ r : Reg, vrSegBCInit.regs.get r = match r with
       | .x0 => .lit 0#32 | .x2 => .spOff 3392 | .x8 => .symCal .s0 | .x9 => .spOff 7368
@@ -1734,52 +1861,39 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
       · simp [eBC, vrSegBCCfg] at hWr
       · simp [eBC, vrSegBCCfg] at hWr
       · simp [eBC, vrSegBCCfg] at hWr
-      · omega)
+      · exact False.elim (vr_tag_lt4_absurd hTag))
   -- 2. First `non_adjacent_form` (`aNaf` at `spF + 624`, `spNaf = spBase + 3040`)
   let spNaf := spBase + 3040#32
-  have hSpNafTo : spNaf.toNat = spBase.toNat + 3040 := vc_bv32_add_ofNat (by omega)
+  have hSpNafTo : spNaf.toNat = spBase.toNat + 3040 := vr_bv32_toNat hSpSram (by decide)
   have hSpNafAdd : spNaf + 352#32 = spF := by dsimp only [spNaf, spF]; rw [BitVec.add_assoc]; rfl
+  have hSpNafAl : spNaf.toNat % 4 = 0 := vr_align4_add hSpAl hSpSram (by decide) (by decide)
+  have hSpNafSram : InSramSpan spNaf 352 := vr_sub_span hSpSram (by decide)
   have h4016 : spBase + 4016#32 = spF + 624#32 := by dsimp only [spF]; rw [BitVec.add_assoc]; rfl
   have h3824 : spBase + 3824#32 = spF + 432#32 := by dsimp only [spF]; rw [BitVec.add_assoc]; rfl
   have h3792 : spBase + 3792#32 = spF + 400#32 := by dsimp only [spF]; rw [BitVec.add_assoc]; rfl
   have h4272 : spBase + 4272#32 = spF + 880#32 := by dsimp only [spF]; rw [BitVec.add_assoc]; rfl
-  have hANafTo : (spF + 624#32).toNat = spBase.toNat + 3392 + 624 := by
-    rw [vc_bv32_add_ofNat (by omega)]; omega
-  have hBNafTo : (spF + 880#32).toNat = spBase.toNat + 3392 + 880 := by
-    rw [vc_bv32_add_ofNat (by omega)]; omega
+  have hANafTo : (spF + 624#32).toNat = spBase.toNat + 3392 + 624 :=
+    vr_bv32_add2_toNat hSpSram (by decide)
+  have hBNafTo : (spF + 880#32).toNat = spBase.toNat + 3392 + 880 :=
+    vr_bv32_add2_toNat hSpSram (by decide)
   obtain ⟨nN1, stN1, hBN1, hLN1, hInvN1, hNsN1, hPcN1, hSpN1, hCalN1, hBufA1, hOutN1⟩ :=
     av_naf_valid_bytes env st1 spNaf (spF + 624#32) (spF + 432#32) 0x6001_3434#32 hInv1
       (by have h := hM1.1; rw [hBCD, hBCPc] at h; exact h)
       (by have h := hM1.2.1 .sp; rw [hBCSp] at h; exact h.2.trans hSpNafAdd.symm)
-      (by omega) ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩
+      hSpNafAl hSpNafSram
       (by have h := hM1.2.1 .a0; rw [hBCA0] at h; rw [h.2, h4016])
       (by have h := hM1.2.1 .a1; rw [hBCA1] at h; rw [h.2, h3824])
       (by have h := hM1.2.1 .ra; rw [hBCRa] at h; exact h) (by decide)
-      (by omega) ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩ (Or.inr (by omega))
-      (by rw [vc_bv32_add_ofNat (by omega)]; omega)
-      (Or.inl ⟨by rw [vc_bv32_add_ofNat (by omega)]; have := hSpSram.1; omega,
-               by rw [vc_bv32_add_ofNat (by omega)]; have := hSpSram.2; omega⟩)
+      (vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide))
+      (vr_sub_span2 hSpSram (by decide))
+      (Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide)))
+      (vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide))
+      (Or.inl (vr_sub_span2 hSpSram (by decide)))
   rw [hSpNafAdd] at hSpN1
   -- 3. 4 store-free steps `0x6001_3434 → 0x6001_1882` + second `non_adjacent_form` (`bNaf` at `spF
   -- + 880`)
-  let eR2 : AvEnv :=
-    { spBase := spF, stkBytes := 0, ra := 0#32, rf0 := stN1.mach.data.regs
-    , argBase := fun t => if t == 0 then spF else 0#32
-    , argSize := vrRoCfg.argSize, argWritable := vrRoCfg.argWritable
-    , argAlign4 := vrRoCfg.argAlign4 }
-  have hER2 : AvEnvValid eR2 := by
-    refine ⟨by change spF.toNat % 4 = 0; omega, (by change 0 % 4 = 0; decide),
-      (by change 0 ≤ 16384; decide),
-      ⟨by change SRAM_BASE.toNat ≤ spF.toNat; have := hSpSram.1; omega,
-       by change spF.toNat + 0 ≤ SRAM_TOP.toNat; have := hSpSram.2; omega⟩,
-      (by change (0#32 : BitVec 32).toNat % 2 = 0; decide), fun tag hTag hP => ?_⟩
-    rcases tag with _ | _ | _ | _ | tag
-    · dsimp only [eR2, vrRoCfg]; simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
-      exact ⟨fun _ => by omega, Or.inl hSpFSram⟩
-    · simp [eR2, vrRoCfg] at hP
-    · simp [eR2, vrRoCfg] at hP
-    · simp [eR2, vrRoCfg] at hP
-    · omega
+  let eR2 : AvEnv := vrRoEnv spF stN1.mach.data.regs
+  have hER2 : AvEnvValid eR2 := vrRoEnv_valid hSpAl hSpSram stN1.mach.data.regs
   have hMN2 : AvStateMatches eR2 vrNaf2Init stN1 := by
     have hG : ∀ r : Reg, vrNaf2Init.regs.get r = match r with
       | .x0 => .lit 0#32 | .x2 => .argPtr 0 0 | .x8 => .argPtr 0 400 | .x9 => .symCal .s1
@@ -1791,10 +1905,11 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
     | x0 => exact regFile_get_x0 _
     | x2 =>
       refine ⟨by decide, Nat.zero_le _, ?_⟩
-      dsimp only [eR2]; simp only [beq_self_eq_true, ↓reduceIte]; rw [hSpN1, BitVec.add_zero]
+      dsimp only [eR2, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]
+      rw [hSpN1, BitVec.add_zero]
     | x8 =>
       refine ⟨by decide, by change 400 ≤ 4192; decide, ?_⟩
-      dsimp only [eR2]; simp only [beq_self_eq_true, ↓reduceIte]
+      dsimp only [eR2, vrRoEnv]; simp only [beq_self_eq_true, ↓reduceIte]
       rw [hCalN1 .s0 (by simp [rvCalleeSaved])]
       have h := hM1.2.1 .s0; rw [hBCS0] at h; rw [h.2, h3792]
     | x9 | x18 | x19 | x20 | x21 | x22 | x23 | x24 | x25 | x26 | x27 => rfl
@@ -1813,42 +1928,49 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
     obtain ⟨n2, st2, hB2, hL2, hInv2, hNs2, hP2, hM2⟩ :=
       avRun_sound env hER2 (fun _ h => by cases h) 4 hInvN1 hMN2 hRN2
     have hD2 : ∀ a, st2.mach.data.dmem.get? a = stN1.mach.data.dmem.get? a := fun a =>
-      hP2 a (by dsimp only [eR2]; omega) (fun _ _ hw => by cases hw)
+      hP2 a (vr_ro_out a spF) (fun _ _ hw => by cases hw)
     obtain ⟨nN2, stN2, hBN2, hLN2, hInvN2, hNsN2, hPcN2, hSpN2, hCalN2, hBufB2, hOutN2⟩ :=
       av_naf_valid_bytes env st2 spNaf (spF + 880#32) (spF + 400#32) 0x6001_3440#32 hInv2
         (by have h := hM2.1; rw [hN2D, hN2Pc] at h; exact h)
         (by
           have h := hM2.2.1 .sp; rw [hN2Sp] at h
-          have hs : st2.mach.data.regs.get .sp = spF := by simpa [eR2] using h.2.2
+          have hs : st2.mach.data.regs.get .sp = spF := by simpa [eR2, vrRoEnv] using h.2.2
           rw [hs, ← hSpNafAdd])
-        (by omega) ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩
-        (by have h := hM2.2.1 .a0; rw [hN2A0] at h; simpa [eR2] using h.2.2)
-        (by have h := hM2.2.1 .a1; rw [hN2A1] at h; simpa [eR2] using h.2.2)
+        hSpNafAl hSpNafSram
+        (by have h := hM2.2.1 .a0; rw [hN2A0] at h; simpa [eR2, vrRoEnv] using h.2.2)
+        (by have h := hM2.2.1 .a1; rw [hN2A1] at h; simpa [eR2, vrRoEnv] using h.2.2)
         (by have h := hM2.2.1 .ra; rw [hN2Ra] at h; exact h) (by decide)
-        (by omega) ⟨by have := hSpSram.1; omega, by have := hSpSram.2; omega⟩ (Or.inr (by omega))
-        (by rw [vc_bv32_add_ofNat (by omega)]; omega)
-        (Or.inl ⟨by rw [vc_bv32_add_ofNat (by omega)]; have := hSpSram.1; omega,
-                 by rw [vc_bv32_add_ofNat (by omega)]; have := hSpSram.2; omega⟩)
+        (vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide))
+        (vr_sub_span2 hSpSram (by decide))
+        (Or.inr (vr_disj_r hSpSram (by decide) (by decide) (by decide)))
+        (vr_align4_add2 hSpAl hSpSram (by decide) (by decide) (by decide))
+        (Or.inl (vr_sub_span2 hSpSram (by decide)))
     rw [hSpNafAdd] at hSpN2
     have hS1N2 : stN2.mach.data.regs.get .s1 = spF + 624#32 := by
       rw [hCalN2 .s1 (by simp [rvCalleeSaved])]
-      have h := hM2.2.1 .s1; rw [hN2S1] at h; dsimp only [eR2] at h
+      have h := hM2.2.1 .s1; rw [hN2S1] at h; dsimp only [eR2, vrRoEnv] at h
       rw [h, hCalN1 .s1 (by simp [rvCalleeSaved])]
       have h1 := hM1.2.1 .s1; rw [hBCS1] at h1; rw [h1.2, h4016]
     have hS2N2 : stN2.mach.data.regs.get .s2 = pOut := by
       rw [hCalN2 .s2 (by simp [rvCalleeSaved])]
-      have h := hM2.2.1 .s2; rw [hN2S2] at h; dsimp only [eR2] at h
+      have h := hM2.2.1 .s2; rw [hN2S2] at h; dsimp only [eR2, vrRoEnv] at h
       rw [h, hCalN1 .s2 (by simp [rvCalleeSaved])]
       have h1 := hM1.2.1 .s2; rw [hBCS2] at h1; simpa [eBC] using h1.2.2
     have hS3N2 : stN2.mach.data.regs.get .s3 = spF + 880#32 := by
       rw [hCalN2 .s3 (by simp [rvCalleeSaved])]
-      have h := hM2.2.1 .s3; rw [hN2S3] at h; dsimp only [eR2] at h
+      have h := hM2.2.1 .s3; rw [hN2S3] at h; dsimp only [eR2, vrRoEnv] at h
       rw [h, hCalN1 .s3 (by simp [rvCalleeSaved])]
       have h1 := hM1.2.1 .s3; rw [hBCS3] at h1; rw [h1.2, h4272]
     have hBufA2 : NafValidBuf stN2.mach.data.dmem (spF + 624#32) := fun j hj => by
-      have hA : (spF + 624#32 + BitVec.ofNat 32 j).toNat = spBase.toNat + 3392 + 624 + j := by
-        rw [vc_bv32_add_ofNat (by omega)]; omega
-      rw [hOutN2 _ (Or.inr (by omega)) (Or.inl (by omega)), hD2]
+      have hA : (spF + 624#32 + BitVec.ofNat 32 j).toNat = spBase.toNat + 3392 + 624 + j :=
+        vr_bv32_add3_toNat hSpSram
+          (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))
+      rw [hOutN2 _ (Or.inr (by
+        rw [hSpNafTo, hA, Nat.add_assoc spBase.toNat, Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.le_add_right _ _))
+        (Or.inl (by
+          rw [hA, hBNafTo, Nat.add_assoc (spBase.toNat + 3392)]
+          exact Nat.add_lt_add_left (Nat.add_lt_add_left hj 624) _)), hD2]
       exact hBufA1 j hj
     -- 4. Leading-zero scan (`0x6001_3440 → 0x6001_345e`)
     obtain ⟨nSc, i0, stSc, hi0, hBSc, hLSc, hDSc, hPcSc, hS0Sc, hRegSc⟩ :=
@@ -1859,10 +1981,24 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
       vr_init_avoid env spBase hSpAl hSpSram stSc (hDSc.symm ▸ hInvN2) hPcSc
         (by rw [hRegSc .sp (by decide) (by decide) (by decide), hSpN2])
     have hBufAIn : NafValidBuf stIn.mach.data.dmem (spF + 624#32) := fun j hj => by
-      rw [hMemIn _ (Or.inr (Or.inl (by rw [vc_bv32_add_ofNat (by omega)]; omega))), hDSc]
+      have hA := vr_bv32_add3_toNat hSpSram (o1 := 3392) (o2 := 624) (o3 := j)
+        (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))
+      rw [hMemIn _ (Or.inr (Or.inl ⟨by
+        rw [hA]; exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _), by
+        rw [hA, Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.add_lt_add_left
+          (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj 624) (by decide)) _⟩)),
+        hDSc]
       exact hBufA2 j hj
     have hBufBIn : NafValidBuf stIn.mach.data.dmem (spF + 880#32) := fun j hj => by
-      rw [hMemIn _ (Or.inr (Or.inl (by rw [vc_bv32_add_ofNat (by omega)]; omega))), hDSc]
+      have hA := vr_bv32_add3_toNat hSpSram (o1 := 3392) (o2 := 880) (o3 := j)
+        (Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj) _) (by decide))
+      rw [hMemIn _ (Or.inr (Or.inl ⟨by
+        rw [hA]; exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _), by
+        rw [hA, Nat.add_assoc (spBase.toNat + 3392)]
+        exact Nat.add_lt_add_left
+          (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj 880) (by decide)) _⟩)),
+        hDSc]
       exact hBufB2 j hj
     -- 6. Full 256-step Straus loop (`0x6001_34ea → 0x6001_3688`)
     obtain ⟨nLp, stLp, hBLp, hLLp, hInvLp, hNsLp, hPcLp, hSpLp, hCalLp, hMemLp⟩ :=
@@ -1872,11 +2008,16 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
     have hMemOut : ∀ a : BitVec 32, (a.toNat < spBase.toNat ∨ spBase.toNat + 7532 ≤ a.toNat) →
         (a.toNat < pOut.toNat ∨ pOut.toNat + 32 ≤ a.toNat) →
         stLp.mach.data.dmem.get? a = st.mach.data.dmem.get? a := fun a hOut hOutO => by
-      have h1 := hMemLp a (by omega)
-      have h2 :=
-        hMemIn a (by rcases hOut with h | h; exact Or.inl h; exact Or.inr (Or.inr (by omega)))
-      have h3 := hOutN2 a (by omega) (by omega)
-      have h4 := hOutN1 a (by omega) (by omega)
+      have hOut4136 : a.toNat < spBase.toNat ∨ spBase.toNat + 3392 + 4136 ≤ a.toNat :=
+        hOut.imp id (Nat.le_trans (by rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _))
+      have h1 := hMemLp a hOut4136
+      have h2 := hMemIn a (hOut4136.imp id Or.inr)
+      have h3 := hOutN2 a
+        (by rw [hSpNafTo]; exact vr_out_sub2 hOut (by decide))
+        (by rw [hBNafTo]; exact vr_out_sub3 hOut (by decide))
+      have h4 := hOutN1 a
+        (by rw [hSpNafTo]; exact vr_out_sub2 hOut (by decide))
+        (by rw [hANafTo]; exact vr_out_sub3 hOut (by decide))
       rw [hDSc] at h2; rw [hD2] at h3
       exact h1.trans (h2.trans (h3.trans (h4.trans (hD1 a hOut hOutO))))
     have hLoadTopLp : ∀ (idx : Nat), 1883 ≤ idx → idx ≤ 1895 →
@@ -1888,11 +2029,24 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
       apply congrArg (Option.map Int.ofBytes); apply congrArg (List.mapM id)
       apply List.map_congr_left
       intro j hj; rw [List.mem_range] at hj
+      have h4j : 4 * idx + j < 7584 :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _)
+          (Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 4 hHi) 4) (by decide))
       have hA : (spBase + BitVec.ofNat 32 (4 * idx) + BitVec.ofNat 32 j).toNat =
-          spBase.toNat + 4 * idx + j := by
-        rw [vc_bv32_add_ofNat (by rw [vc_bv32_add_ofNat (by omega)]; omega),
-            vc_bv32_add_ofNat (by omega)]
-      exact hMemOut _ (Or.inr (by omega)) (by rcases hOutDisj with h | h <;> omega)
+          spBase.toNat + 4 * idx + j := vr_bv32_add2_toNat hSpSram (Nat.le_of_lt h4j)
+      exact hMemOut _ (Or.inr (by
+        rw [hA, Nat.add_assoc]
+        exact Nat.add_le_add_left
+          (Nat.le_trans (by decide)
+            (Nat.le_trans (Nat.mul_le_mul_left 4 hLo) (Nat.le_add_right _ _))) _))
+        (by
+          rcases hOutDisj with h | h
+          · refine Or.inr ?_
+            rw [hA]
+            exact Nat.le_trans h (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
+          · refine Or.inl ?_
+            rw [hA, Nat.add_assoc]
+            exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left h4j _) h)
     let eEpi : AvEnv :=
       { spBase := spBase, stkBytes := 7584, ra := ra, rf0 := rfSaved
       , argBase := fun t => if t == 0 then pOut else 0#32
@@ -1907,23 +2061,7 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
       · simp [eEpi, vrEpiCfg] at hP
       · simp [eEpi, vrEpiCfg] at hP
       · simp [eEpi, vrEpiCfg] at hP
-      · omega
-    have hStkOut : ∀ idx : Nat, idx < 4096 → (idx < 1883 ∨ 1895 < idx) →
-        vrEpiInit.stk.get 6 idx = .unk := by
-      intro idx hLt hOut
-      have hStep : ∀ (l : List (Nat × Reg)) (t : AvStk),
-          (∀ p ∈ l, 1883 ≤ p.1 ∧ p.1 ≤ 1894) → t.get 6 idx = .unk →
-          (l.foldl (fun t (p : Nat × Reg) => t.set 6 p.1 (.symCal p.2)) t).get 6 idx = .unk := by
-        intro l; induction l with
-        | nil => intro _ _ h; exact h
-        | cons hd tl ih =>
-          intro t hB hT
-          have hHd := hB hd (by simp)
-          apply ih _ (fun p hp => hB p (by simp [hp]))
-          rw [Tree4.get_set_ne 6 t hd.1 idx (.symCal hd.2) (by omega) hLt (by omega)]; exact hT
-      apply hStep vrSavedCalSlots _ (by decide)
-      rw [Tree4.get_set_ne 6 (Tree4.leaf AvVal.unk) 1895 idx .symRa (by decide) hLt (by omega)]
-      exact vc_tree4_get_leaf AvVal.unk 6 idx
+      · exact False.elim (vr_tag_lt4_absurd hTag)
     have hMEpi : AvStateMatches eEpi vrEpiInit stLp := by
       have hG : ∀ r : Reg, vrEpiInit.regs.get r = match r with
         | .x0 => .lit 0#32 | .x2 => .spOff 3392 | .x18 => .argPtr 0 0
@@ -1946,10 +2084,8 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
         | _ => trivial
       · dsimp only [eEpi] at hIdx
         by_cases hIn : 1883 ≤ idx ∧ idx ≤ 1895
-        · have hDec : idx = 1895 ∨ idx = 1894 ∨ idx = 1893 ∨ idx = 1892 ∨ idx = 1891 ∨
-              idx = 1890 ∨ idx = 1889 ∨ idx = 1888 ∨ idx = 1887 ∨ idx = 1886 ∨ idx = 1885 ∨
-              idx = 1884 ∨ idx = 1883 := by omega
-          rcases hDec with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+        · rcases vr_idx_1883_1895 hIn with
+            rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
           · have hGt : vrEpiInit.stk.get 6 1895 = .symRa := by decide
             rw [hGt]; exact ⟨ra, (hLoadTopLp 1895 (by decide) (by decide)).trans hSavedRa, rfl⟩
           · have hGt : vrEpiInit.stk.get 6 1894 = .symCal .s0 := by decide
@@ -2000,7 +2136,16 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
             rw [hGt]; exact ⟨rfSaved.get .s11,
               (hLoadTopLp 1883 (by decide) (by decide)).trans
               (hSavedCal (1883, .s11) (by simp [vrSavedCalSlots])), rfl⟩
-        · exact absurd (hStkOut idx (by omega) (by omega)) hNe
+        · have hOutIdx : idx < 1883 ∨ 1895 < idx :=
+            match Nat.lt_or_ge idx 1883 with
+            | .inl h => Or.inl h
+            | .inr h => Or.inr (Nat.lt_of_not_ge fun hle => hIn ⟨h, hle⟩)
+          have hIdxLt : idx < 4096 := by
+            have h1 : 4 * idx / 4 ≤ 7584 / 4 :=
+              Nat.div_le_div_right (Nat.le_trans (Nat.le_add_right _ 4) hIdx)
+            rw [Nat.mul_div_cancel_left idx (by decide)] at h1
+            exact Nat.lt_of_le_of_lt h1 (by decide)
+          exact absurd (vrEpiInit_stk_out idx hIdxLt hOutIdx) hNe
     have hEpiDec := vrEpi_ok
     cases hEpi : avRun vrEpiCfg avBaseSumms isCryptoPcB 308 vrEpiInit with
     | none => rw [hEpi] at hEpiDec; cases hEpiDec
@@ -2045,8 +2190,9 @@ public theorem verify_raw_tail_avoid (env : MmioEnv 32) {x : BitVec 32}
           · simp [eEpi, vrEpiCfg] at hWr
           · simp [eEpi, vrEpiCfg] at hWr
           · simp [eEpi, vrEpiCfg] at hWr
-          · omega)
-        exact hEpA.trans (hMemOut a (by omega) hOutP)
+          · exact False.elim (vr_tag_lt4_absurd hTag))
+        exact hEpA.trans (hMemOut a
+          (hOutSp.imp id (Nat.le_trans (Nat.add_le_add_left (by decide) _))) hOutP)
 
 /-! ## 5. Tier-0 Axiom Hygiene Guard (`<= std3`) -/
 

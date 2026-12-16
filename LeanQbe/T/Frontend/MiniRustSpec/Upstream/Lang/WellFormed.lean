@@ -45,15 +45,15 @@ def sortIvs : List Interval → List Interval
   | [] => []
   | h :: t => insertIv h (sortIvs t)
 
+def mergeSortedAux (cur : Interval) : List Interval → List Interval
+  | [] => [cur]
+  | (s2, e2) :: rest =>
+    if cur.1 ≤ s2 && s2 ≤ cur.2 then mergeSortedAux (cur.1, max cur.2 e2) rest
+    else cur :: mergeSortedAux (s2, e2) rest
+
 def mergeSorted : List Interval → List Interval
   | [] => []
-  | [a] => [a]
-  | (s1, e1) :: (s2, e2) :: rest =>
-    if s1 ≤ s2 && s2 ≤ e1 then
-      mergeSorted ((s1, max e1 e2) :: rest)
-    else
-      (s1, e1) :: mergeSorted ((s2, e2) :: rest)
-termination_by l => l.length
+  | h :: t => mergeSortedAux h t
 
 def normIvs (ivs : List Interval) : List Interval :=
   mergeSorted (sortIvs (ivs.filter (fun (s, e) => decide (s < e))))
@@ -141,27 +141,17 @@ mutual
     | .Array elem cnt => cnt == 0 || elem.isInhabited
     | .Enum ⟨entries⟩ _ _ _ _ => enumVariantsInhabited entries
     | .Slice _ | .TraitObject _ => false
-  termination_by ty => (sizeOf ty, 0)
-  decreasing_by
-    all_goals first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural ty => ty
 
   def tupleFieldsInhabited : List (Offset × Ty) → Bool
     | [] => true
     | (_, t) :: fs => t.isInhabited && tupleFieldsInhabited fs
-  termination_by fs => (sizeOf fs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural fs => fs
 
   def enumVariantsInhabited : List (Int × Variant) → Bool
     | [] => false
     | (_, ⟨vty, _⟩) :: vs => vty.isInhabited || enumVariantsInhabited vs
-  termination_by vs => (sizeOf vs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec, Variant.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural vs => vs
 end
 
 @[inline] def shiftUsedBytes (base : Offset) (ubs : List (Offset × Size)) :
@@ -191,18 +181,12 @@ mutual
     | .Union _ chunks _ _ => chunks.filter (fun (_, csz) => 0 < csz.raw)
     | .Enum ⟨entries⟩ _ _ _ _ => enumVariantsUsedBytes T entries
     | .Slice _ | .TraitObject _ => []
-  termination_by ty => (sizeOf ty, 0)
-  decreasing_by
-    all_goals first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural ty => ty
 
   def tupleFieldsUsedBytes (T : Type) [Target T] : List (Offset × Ty) → List (Offset × Size)
     | [] => []
     | (off, fty) :: fs => shiftUsedBytes off (fty.usedBytes T) ++ tupleFieldsUsedBytes T fs
-  termination_by fs => (sizeOf fs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural fs => fs
 
   def enumVariantsUsedBytes (T : Type) [Target T] : List (Int × Variant) → List (Offset × Size)
     | [] => []
@@ -212,11 +196,7 @@ mutual
           (vtagger.entries.filter (fun (_, (ity, _)) => 0 < ity.size.raw)).map
             (fun (off, (ity, _)) => (off, ity.size))
        else []) ++ enumVariantsUsedBytes T vs
-  termination_by vs => (sizeOf vs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec, Variant.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural vs => vs
 end
 
 @[inline] def lookupScalar (env : ScalarEnv) (k : Offset × Size) : Option (List Interval) :=
@@ -260,18 +240,18 @@ mutual
         else [((Size.ZERO, psz), thinIvs), ((psz, psz), [(0, intMod psz)])]
       else []
     | .PatternedPrim inner pat =>
-      match inner, pat with
-      | .Int ity, .PatternedInt niches =>
+      match pat, inner with
+      | .PatternedInt niches, .Int ity =>
         if 0 < ity.size.raw then
           [((Size.ZERO, ity.size), toUnsignedIvs ity (subtractIvs [intTypeBounds ity] niches))]
         else []
-      | .Ptr a, .PatternedPtrNonNull =>
+      | .PatternedPtrNonNull, .Ptr _ =>
         let psz := Target.ptrSize T
         if 0 < psz.raw then
           ((Size.ZERO, psz), [(1, intMod psz)]) ::
-            ((Ty.Ptr a).validScalars T).filter (fun (k, _) => k != (Size.ZERO, psz))
+            (inner.validScalars T).filter (fun (k, _) => k != (Size.ZERO, psz))
         else []
-      | inner', _ => inner'.validScalars T
+      | _, _ => inner.validScalars T
     | .Tuple flds _ unsized => if unsized.isNone then tupleFieldsValidScalars T flds else []
     | .Array elem count =>
       let escalars := elem.validScalars T
@@ -282,18 +262,12 @@ mutual
         | _ => []
     | .Union _ _ _ _ | .Slice _ | .TraitObject _ => []
     | .Enum ⟨entries⟩ _ _ _ _ => mergeScalarEnvList (enumVariantsValidScalars T entries)
-  termination_by ty => (sizeOf ty, 0)
-  decreasing_by
-    all_goals first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural ty => ty
 
   def tupleFieldsValidScalars (T : Type) [Target T] : List (Offset × Ty) → ScalarEnv
     | [] => []
     | (off, fty) :: fs => shiftScalars off (fty.validScalars T) ++ tupleFieldsValidScalars T fs
-  termination_by fs => (sizeOf fs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural fs => fs
 
   def enumVariantsValidScalars (T : Type) [Target T] : List (Int × Variant) → List ScalarEnv
     | [] => []
@@ -301,11 +275,7 @@ mutual
       if vty.isInhabited then
         variantValidScalars (vty.validScalars T) vtagger :: enumVariantsValidScalars T vs
       else enumVariantsValidScalars T vs
-  termination_by vs => (sizeOf vs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec, Variant.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural vs => vs
 end
 
 end ComputableHelpers
@@ -334,9 +304,7 @@ mutual
       let fbUivs := subtractIvs uivs (toUnsignedIvs vty (entries.map Prod.fst))
       if !fbUivs.isEmpty then
         checkDiscrComplete expected (setScalar env (off, vty.size) fbUivs) fb
-  termination_by d => (sizeOf d, 0)
-  decreasing_by
-    all_goals first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural d => d
 
   def checkDiscrChildrenComplete (expected : Int) (env : ScalarEnv) (off : Offset) (vty : IntType)
       (uivs : List Interval) : List ((Int × Int) × Discriminator) → WfM Unit
@@ -346,11 +314,7 @@ mutual
       if !brUivs.isEmpty then
         checkDiscrComplete expected (setScalar env (off, vty.size) brUivs) child
       checkDiscrChildrenComplete expected env off vty uivs rest
-  termination_by cs => (sizeOf cs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural cs => cs
 end
 
 mutual
@@ -371,9 +335,7 @@ mutual
       let fbUivs := subtractIvs uivs (toUnsignedIvs vty (entries.map Prod.fst))
       if !fbUivs.isEmpty then
         checkDiscrTagsLeDefined variants (setScalar env (off, vty.size) fbUivs) fb
-  termination_by d => (sizeOf d, 0)
-  decreasing_by
-    all_goals first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural d => d
 
   def checkDiscrChildrenTagsLeDefined (variants : SpecMap Int Variant) (env : ScalarEnv)
       (off : Offset) (vty : IntType) (uivs : List Interval) :
@@ -384,11 +346,7 @@ mutual
       if !brUivs.isEmpty then
         checkDiscrTagsLeDefined variants (setScalar env (off, vty.size) brUivs) child
       checkDiscrChildrenTagsLeDefined variants env off vty uivs rest
-  termination_by cs => (sizeOf cs, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first | (apply Prod.Lex.left; simp_wf; omega) | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural cs => cs
 end
 
 /-- Non-recursive per-variant Galois-connection enum WF check (for use inside `Ty.checkWf`,

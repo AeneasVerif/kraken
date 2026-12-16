@@ -22,7 +22,7 @@ meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Enc0
 meta import LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.Lit
 
 /-!
-# Pass-3 Kernel Validation, `abiClean`, & `noBareRelLabelProg` Shard 0/2
+# Pass-3 Kernel Validation, `abiClean`, & `noBareRelLabelProg` Shard 0/1
 (Amd64 `NativeFlintQqbar`)
 -/
 
@@ -63,5 +63,37 @@ public theorem noBareRel_ds6 : noBareRelLabelProg ds6 = true := by t_kernel_rfl
 x64_check_shard chk7 := ds7 with enc7 on flintQqbarImg using flintQqbarMeta at 7
 public theorem abiClean_ds7 : abiClean ds7 = true := by t_kernel_rfl
 public theorem noBareRel_ds7 : noBareRelLabelProg ds7 = true := by t_kernel_rfl
+
+x64_check_shard chk8 := ds8 with enc8 on flintQqbarImg using flintQqbarMeta at 8
+public theorem abiClean_ds8 : abiClean ds8 = true := by t_kernel_rfl
+public theorem noBareRel_ds8 : noBareRelLabelProg ds8 = true := by t_kernel_rfl
+
+x64_check_shard chk9 := ds9 with enc9 on flintQqbarImg using flintQqbarMeta at 9
+public theorem abiClean_ds9 : abiClean ds9 = true := by t_kernel_rfl
+public theorem noBareRel_ds9 : noBareRelLabelProg ds9 = true := by t_kernel_rfl
+
+x64_check_shard chk10 := ds10 with enc10 on flintQqbarImg using flintQqbarMeta at 10
+public theorem abiClean_ds10 : abiClean ds10 = true := by t_kernel_rfl
+public theorem noBareRel_ds10 : noBareRelLabelProg ds10 = true := by t_kernel_rfl
+
+x64_check_shard chk11 := ds11 with enc11 on flintQqbarImg using flintQqbarMeta at 11
+public theorem abiClean_ds11 : abiClean ds11 = true := by t_kernel_rfl
+public theorem noBareRel_ds11 : noBareRelLabelProg ds11 = true := by t_kernel_rfl
+
+x64_check_shard chk12 := ds12 with enc12 on flintQqbarImg using flintQqbarMeta at 12
+public theorem abiClean_ds12 : abiClean ds12 = true := by t_kernel_rfl
+public theorem noBareRel_ds12 : noBareRelLabelProg ds12 = true := by t_kernel_rfl
+
+x64_check_shard chk13 := ds13 with enc13 on flintQqbarImg using flintQqbarMeta at 13
+public theorem abiClean_ds13 : abiClean ds13 = true := by t_kernel_rfl
+public theorem noBareRel_ds13 : noBareRelLabelProg ds13 = true := by t_kernel_rfl
+
+x64_check_shard chk14 := ds14 with enc14 on flintQqbarImg using flintQqbarMeta at 14
+public theorem abiClean_ds14 : abiClean ds14 = true := by t_kernel_rfl
+public theorem noBareRel_ds14 : noBareRelLabelProg ds14 = true := by t_kernel_rfl
+
+x64_check_shard chk15 := ds15 with enc15 on flintQqbarImg using flintQqbarMeta at 15
+public theorem abiClean_ds15 : abiClean ds15 = true := by t_kernel_rfl
+public theorem noBareRel_ds15 : noBareRelLabelProg ds15 = true := by t_kernel_rfl
 
 end LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar

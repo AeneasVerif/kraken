@@ -166,6 +166,18 @@ _FORBIDDEN_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("sky130", re.compile(r"\bsky130\b", re.IGNORECASE)),
     ("AsmAndJit", re.compile(r"\bAsmAndJit\b")),
 )
+_RETIRED_TCB_DOC_TERMS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("libkissat_qbe.so", re.compile(r"\blibkissat_qbe\.so\b")),
+    (
+        "_leanqbe.bv_solve.ax",
+        re.compile(r"(?<![A-Za-z0-9_])_leanqbe\.bv_solve\.ax(?![A-Za-z0-9_])"),
+    ),
+)
+_RETIRED_TCB_NEGATION_RE = re.compile(
+    r"(?:\b(?:zero|no|retired|removed|eliminated|without|never|formerly)\b"
+    r"|(?<![A-Za-z0-9_#])0(?![A-Za-z0-9_#]))",
+    re.IGNORECASE,
+)
 _DUAL_STACK_RE = re.compile(
     r"`?([0-9][0-9,]*)\s*B`?\s*/\s*`?([0-9][0-9,]*)\s*B`?(?:\s+host)?\s+stack"
 )
@@ -176,6 +188,8 @@ _EXACT_SINGLE_STACK_RE = re.compile(
 _CLAIMS_BOUND_THEOREM_RE = re.compile(
     r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
 )
+_MANIFEST_STACK_VERDICT_RE = re.compile(r"^stack_bound_(\d+)$")
+_CLAIMS_ARCH_FILE_RE = re.compile(r"^LeanQbe/Claims/(X64|Arm64)/([^/]+)\.lean$")
 
 
 class _PathResolveCache:
@@ -1638,6 +1652,34 @@ def check_forbidden_doc_terms(root: Path, doc_paths: list[Path]) -> list[str]:
     return errors
 
 
+def check_stale_tcb_doc_claims(root: Path, doc_paths: list[Path]) -> list[str]:
+    """Check 8b: Reject affirmative mentions of retired TCB paths (`libkissat_qbe.so`, `_leanqbe.bv_solve.ax`)."""
+    errors: list[str] = []
+    seen: set[Path] = set()
+    for doc_path in doc_paths:
+        if doc_path in seen or not doc_path.is_file():
+            continue
+        seen.add(doc_path)
+        rel_doc = doc_path.relative_to(root)
+        text = doc_path.read_text(encoding="utf-8")
+        for label, pat in _RETIRED_TCB_DOC_TERMS:
+            for m in pat.finditer(text):
+                prefix = text[max(0, m.start() - 32) : m.start()]
+                # Scope negation check to the immediate clause (rejecting cross-comma, pipe,
+                # bullet-item, and paragraph-break leakage while preserving single line-wraps).
+                clause = re.split(
+                    r"[.;!?,(:|]|\n\s*\n|\n\s*(?:[-*+#>]|\d+\.)\s+", prefix
+                )[-1]
+                if _RETIRED_TCB_NEGATION_RE.search(clause):
+                    continue
+                lineno = text.count("\n", 0, m.start()) + 1
+                errors.append(
+                    f"{rel_doc}:{lineno}: stale retired TCB claim '{label}' "
+                    "(affirmative mention; bv_decide_qbe certifies via LeanQbe.Attest)"
+                )
+    return errors
+
+
 def _extract_claims_stack_bounds(
     root: Path,
     *,
@@ -1682,6 +1724,40 @@ def _scope_stack_line(mod_stem: str, line: str) -> str | None:
             if m_hyb:
                 return line[m_cec.end() + m_hyb.start() :]
     return line
+
+
+def check_manifest_stack_bounds(
+    root: Path,
+    claims: list[dict[str, Any]],
+    *,
+    _stripped_cache: dict[Path, tuple[str, str, str | None]] | None = None,
+) -> list[str]:
+    """Check 9b: Verify `stack_bound_<N>` verdicts in docs/claims.d/*.json match Claims/ theorems."""
+    claims_bounds = _extract_claims_stack_bounds(root, _stripped_cache=_stripped_cache)
+    if not claims_bounds:
+        return []
+    errors: list[str] = []
+    for claim in claims:
+        rel_file = str(claim.get("file", ""))
+        m_file = _CLAIMS_ARCH_FILE_RE.match(rel_file)
+        if not m_file:
+            continue
+        key = (m_file.group(1), m_file.group(2))
+        if key not in claims_bounds:
+            continue
+        expected = claims_bounds[key]
+        cid = claim.get("id", "<unknown>")
+        for verdict in claim.get("verdicts", []) or []:
+            m_v = _MANIFEST_STACK_VERDICT_RE.match(str(verdict))
+            if not m_v:
+                continue
+            actual = int(m_v.group(1))
+            if actual != expected:
+                errors.append(
+                    f"claim '{cid}' ({rel_file}): verdict '{verdict}' != "
+                    f"Claims/{key[0]}/{key[1]}.lean exact stack bound {expected}"
+                )
+    return errors
 
 
 def check_readme_stack_bounds(
@@ -1951,7 +2027,8 @@ def run_checks(
             if readme_path.exists()
             else None
         )
-        for md_path in _iter_repo_markdown_files(root):
+        repo_md_paths = list(_iter_repo_markdown_files(root))
+        for md_path in repo_md_paths:
             if (
                 readme_real is not None
                 and resolve_cache.resolve_in_root(os.fspath(md_path))[0] == readme_real
@@ -1965,6 +2042,17 @@ def run_checks(
                     _resolve_cache=resolve_cache,
                 )
             )
+        claims_dir = root / "LeanQbe" / "Claims"
+        claims_lean_paths = (
+            sorted(claims_dir.rglob("*.lean")) if claims_dir.is_dir() else []
+        )
+        stale_tcb_targets = [
+            *([readme_path] if readme_path.is_file() else []),
+            *manifest_files,
+            *repo_md_paths,
+            *claims_lean_paths,
+        ]
+        errors.extend(check_stale_tcb_doc_claims(root, stale_tcb_targets))
         require_v2 = int(manifest.get("schema_version", 1)) >= 2
         errors.extend(
             check_manifest_claims(
@@ -1974,6 +2062,9 @@ def run_checks(
                 _resolve_cache=resolve_cache,
                 _stripped_cache=stripped_cache,
             )
+        )
+        errors.extend(
+            check_manifest_stack_bounds(root, claims, _stripped_cache=stripped_cache)
         )
         errors.extend(check_claims_dir_hygiene(root, _stripped_cache=stripped_cache))
 

@@ -15,7 +15,6 @@ public import LeanQbe.T.Examples.Flint.Proofs.RealTransTrig
 public import LeanQbe.T.Examples.Flint.Proofs.RealTransAtan
 import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 

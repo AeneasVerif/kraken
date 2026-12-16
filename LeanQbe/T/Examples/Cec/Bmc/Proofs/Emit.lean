@@ -494,7 +494,7 @@ public theorem bmc_emit_ands_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRemap
       · ftactic =>
           have hJEq : j.toNat = s.A.toNat :=
             Nat.le_antisymm hJ (Nat.le_of_not_lt ‹¬ j.toNat < s.A.toNat›)
-          have hEq : curDst = bmcPairsFlat (Bmc.andGates
+          have hEq : curDst = wcPairsFlat (Bmc.andGates
               (Bmc.remap s.I.toNat s.L.toNat lm pib.toNat base.toNat) ands) :=
             eq_wcPairsFlat (by simp [Bmc.andGates, hDstLen, hAnds]) (fun k hk => by
               simp only [Bmc.andGates, List.length_map, Array.length_toList] at hk

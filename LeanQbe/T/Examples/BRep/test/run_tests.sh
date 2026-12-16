@@ -135,6 +135,22 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
   -o "$BUILD_DIR/verified_minkowski_prod_test"
 "$BUILD_DIR/verified_minkowski_prod_test"
 
+echo "=== 2h. Emitting & running Track T1 Arbitrary-Precision Total Polyhedral Boolean x86-64 suite (15 exports / 22 verified fns) ==="
+PBT_S="$BUILD_DIR/verified_brep_poly_bool_total_x64.S"
+PBT_O="$BUILD_DIR/verified_brep_poly_bool_total_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitPolyBoolTotalAsm.lean --out "$PBT_S")
+gcc -c "$PBT_S" -o "$PBT_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_poly_bool_total_test.c" "$PBT_O" \
+  -o "$BUILD_DIR/verified_poly_bool_total_test" -lm
+"$BUILD_DIR/verified_poly_bool_total_test"
+
+echo "=== 2i. Emitting Phase 6 P6-2 verified NativeBRepProfileProd x86-64 image (14 exports / 21 fns) ==="
+PPROD_S="$BUILD_DIR/verified_brep_profile_prod_x64.S"
+PPROD_O="$BUILD_DIR/verified_brep_profile_prod_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitProfileProdAsm.lean --out "$PPROD_S" --stats)
+gcc -c "$PPROD_S" -o "$PPROD_O"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all
@@ -186,11 +202,24 @@ if command -v freecadcmd >/dev/null 2>&1; then
   PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" "$BUILD_DIR/p6_3_step/manifest.json"
 fi
 
+echo "=== 4a3. Running Phase 6 P6-2 live verified NativeBRepProfileProd E2E + STEP + FreeCAD suite ==="
+mkdir -p "$BUILD_DIR/p6_2_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
+  -DBREP_LINK_VERIFIED_X64_PROFILE_PROD -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_profile_prod_e2e_test.c" "$BUILD_DIR/brep_profiles.o" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$XFORM_O" "$PPROD_O" \
+  -o "$BUILD_DIR/verified_profile_prod_e2e_test" -lm
+"$BUILD_DIR/verified_profile_prod_e2e_test" --step-dir "$BUILD_DIR/p6_2_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/p6_2_step/manifest.json"
+fi
+
 echo "=== 4b. Running brep_profiles exact Arc2D/Revolve/Array/Mirror suite (live verified x86-64) ==="
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
-  -I"$BREP_ROOT/runtime" \
+  -DBREP_LINK_VERIFIED_X64_PROFILE_PROD -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/brep_profiles_test.c" "$BUILD_DIR/brep_profiles.o" \
-  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$XFORM_O" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$XFORM_O" "$PPROD_O" \
   -o "$BUILD_DIR/brep_profiles_test" -lm
 "$BUILD_DIR/brep_profiles_test"
 
@@ -207,6 +236,25 @@ if command -v freecadcmd >/dev/null 2>&1; then
     "$BUILD_DIR/xform_prod_step/manifest.json"
 fi
 
+echo "=== 4b3. Running Track T1 NativeBRepPolyBoolTotal live brep_boolean_exec runtime suite (strong + weak link + FreeCAD STEP) ==="
+mkdir -p "$BUILD_DIR/pbt_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_PBT_TEST_RUNTIME -DBREP_PBT_TEST_HAS_MINK_STEP \
+  -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_poly_bool_total_test.c" "$BUILD_DIR/brep_exact_core.o" \
+  "$BUILD_DIR/brep_minkowski.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$PBT_O" \
+  -o "$BUILD_DIR/verified_poly_bool_total_runtime_test" -lm
+"$BUILD_DIR/verified_poly_bool_total_runtime_test" --step-dir "$BUILD_DIR/pbt_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/pbt_step/manifest.json"
+fi
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_PBT_TEST_WEAK_LINK -DBREP_LINK_VERIFIED_X64 \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_poly_bool_total_test.c" "$BUILD_DIR/brep_exact_core.o" \
+  "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_poly_bool_total_weaklink_test" -lm
+"$BUILD_DIR/verified_poly_bool_total_weaklink_test"
+
 echo "=== 4c. Running brep_minkowski exact rounding/filleting/chamfer/shelling suite (live verified x86-64) ==="
 mkdir -p "$BUILD_DIR/minkowski_step"
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
@@ -222,9 +270,9 @@ fi
 echo "=== 4c2. Running 4-part 3D-printed assembly benchmark (40 features, live verified x86-64) ==="
 mkdir -p "$BUILD_DIR/assembly4_step"
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_STEP_V2 \
-  -I"$BREP_ROOT/runtime" \
+  -DBREP_LINK_VERIFIED_X64_PROFILE_PROD -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/brep_4part_assembly_test.c" "$BUILD_DIR/brep_profiles.o" "$BUILD_DIR/brep_minkowski.o" \
-  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$XFORM_O" \
+  "$BUILD_DIR/brep_exact_core.o" "$PURE_O" "$BSP3D_O" "$STEP_EXP_O" "$STEP_VER_O" "$XFORM_O" "$MINKP_O" "$PPROD_O" \
   -o "$BUILD_DIR/brep_4part_assembly_test" -lm
 "$BUILD_DIR/brep_4part_assembly_test" --step-dir "$BUILD_DIR/assembly4_step"
 if command -v freecadcmd >/dev/null 2>&1; then

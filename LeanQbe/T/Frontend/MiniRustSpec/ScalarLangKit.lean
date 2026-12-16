@@ -528,13 +528,9 @@ theorem evalUnOpLang_intNeg_noMem (env1 env2 : GlobalEnv (BasicMem X86_64))
       cases v with
       | Int i =>
           dsimp only
-          have hchk : ∀ x : Int,
-              env1.checkValue (.Int x) (.Int it) = env2.checkValue (.Int x) (.Int it) :=
-            fun x => (checkValue_int_irrel_noMem env1 env2 it (.Int x)).1
-          refine ⟨?_, ?_⟩
-          · congr 1; funext resInt; rw [hchk resInt]
-          · refine liftResult_bind_pureOrPanic _ _ fun _ => ?_
-            exact liftPanic_bind_pureOrPanic _ _ fun _ => Or.inl ⟨_, rfl⟩
+          refine ⟨rfl, ?_⟩
+          refine liftResult_bind_pureOrPanic _ _ fun _ => ?_
+          exact liftPanic_bind_pureOrPanic _ _ fun _ => Or.inl ⟨_, rfl⟩
       | _ => exact ⟨rfl, Or.inr ⟨_, _, rfl⟩⟩
   | _ => exact ⟨rfl, Or.inr ⟨_, _, rfl⟩⟩
 

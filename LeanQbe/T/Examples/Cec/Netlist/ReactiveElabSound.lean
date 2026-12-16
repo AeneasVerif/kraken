@@ -1450,18 +1450,18 @@ private theorem demoReactive_matches_raw :
   have hLib_AN2 : demoReactiveLib.lookup "AN2" =
       some (.comb { inputs := ["A", "B"], outputs := [("Y", .and (.pin "A") (.pin "B"))] }) := by
     simp only [demoReactiveLib, CellLib.ofList, List.foldl_cons, List.foldl_nil,
-      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]; decide
+      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert, beq_iff_eq]; simp
   have hLib_INV : demoReactiveLib.lookup "INV" =
       some (.comb { inputs := ["A"], outputs := [("Y", .not (.pin "A"))] }) := by
     simp only [demoReactiveLib, CellLib.ofList, List.foldl_cons, List.foldl_nil,
-      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]; decide
+      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert, beq_iff_eq]; simp
   have hLib_DFF : demoReactiveLib.lookup "DFF_ARST" =
       some (.dff { clkPin := "CLK", clkPol := .posedge
                  , lanes := [{ dPin := "D", qPin := "Q"
                              , rst := { kind := .async, pin := some "RST", pol := .high
                                       , resetVal := false } }] }) := by
     simp only [demoReactiveLib, CellLib.ofList, List.foldl_cons, List.foldl_nil,
-      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert]; decide
+      Std.HashMap.get?_eq_getElem?, Std.HashMap.getElem?_insert, beq_iff_eq]; simp
   refine
     { assign_drivers := ?_
     , comb_drivers := ?_
@@ -1475,7 +1475,7 @@ private theorem demoReactive_matches_raw :
     refine ⟨rfl, fun p hp => ?_⟩
     simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
     subst hp
-    simp [demoReactiveIdOf, liftSig, netSigToCombExpr, demoReactiveElab]
+    exact List.mem_cons_self
   · intro ci hci spec hSpec outPair hOut outSig hOutConn
     simp only [demoReactiveMod, List.mem_cons, List.not_mem_nil, or_false] at hci
     rcases hci with rfl | rfl | rfl
@@ -1487,19 +1487,19 @@ private theorem demoReactive_matches_raw :
       let pm : Std.HashMap String NetSig :=
         (({} : Std.HashMap String NetSig).insert "A" (.net 2)).insert "B" (.net 3)
       have hPmA : pm["A"]? = some (.net 2) := by
-        simp only [pm, Std.HashMap.getElem?_insert]; decide
+        simp only [pm, Std.HashMap.getElem?_insert, beq_iff_eq]; simp
       have hPmB : pm["B"]? = some (.net 3) := by
-        simp only [pm, Std.HashMap.getElem?_insert]; decide
+        simp only [pm, Std.HashMap.getElem?_insert, beq_iff_eq]; simp
       refine ⟨{ name := "w_and", bit := 0 }, pm, .and (.net 2) (.net 3), rfl, ?_, ?_, ?_⟩
       · intro p hp
         simp [CombExpr.pins] at hp
         rcases hp with rfl | rfl
-        · simp [connBitSignal?, flattenExpr, hDt_a, NetDecl.indices, demoReactiveIdOf, liftSig,
-            Std.HashMap.get?_eq_getElem?, hPmA]
-        · simp [connBitSignal?, flattenExpr, hDt_b, NetDecl.indices, demoReactiveIdOf, liftSig,
-            Std.HashMap.get?_eq_getElem?, hPmB]
+        · simp [connBitSignal?, flattenExpr, hDt_a, NetDecl.indices, liftSig,
+            Std.HashMap.get?_eq_getElem?, hPmA]; rfl
+        · simp [connBitSignal?, flattenExpr, hDt_b, NetDecl.indices, liftSig,
+            Std.HashMap.get?_eq_getElem?, hPmB]; rfl
       · simp [substCombExprPins, Std.HashMap.get?_eq_getElem?, hPmA, hPmB, bind, Except.bind]
-      · simp [demoReactiveIdOf, demoReactiveElab]
+      · exact List.mem_cons_of_mem _ List.mem_cons_self
     · rw [hLib_INV, Option.some.injEq, CellKind.comb.injEq] at hSpec
       subst spec
       simp only [List.mem_singleton] at hOut; subst outPair
@@ -1507,14 +1507,14 @@ private theorem demoReactive_matches_raw :
       subst outSig
       let pm : Std.HashMap String NetSig := ({} : Std.HashMap String NetSig).insert "A" (.net 6)
       have hPmA : pm["A"]? = some (.net 6) := by
-        simp only [pm, Std.HashMap.getElem?_insert]; decide
+        simp only [pm, Std.HashMap.getElem?_insert, beq_iff_eq]; simp
       refine ⟨{ name := "w_inv", bit := 0 }, pm, .not (.net 6), rfl, ?_, ?_, ?_⟩
       · intro p hp
         simp only [CombExpr.pins, List.mem_singleton] at hp; subst p
-        simp [connBitSignal?, flattenExpr, hDt_wand, NetDecl.indices, demoReactiveIdOf, liftSig,
-          Std.HashMap.get?_eq_getElem?, hPmA]
+        simp [connBitSignal?, flattenExpr, hDt_wand, NetDecl.indices, liftSig,
+          Std.HashMap.get?_eq_getElem?, hPmA]; rfl
       · simp [substCombExprPins, Std.HashMap.get?_eq_getElem?, hPmA, bind, Except.bind]
-      · simp [demoReactiveIdOf, demoReactiveElab]
+      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
     · rw [hLib_DFF, Option.some.injEq] at hSpec
       cases hSpec
   · intro ci hci spec hSpec clkSig hClk lane hLane dSig qNb hD hQ

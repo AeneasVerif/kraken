@@ -11,7 +11,6 @@ public import Init.Grind.Ordered.Ring
 public import Init.Grind.Ordered.Field
 import Init.Data.Rat.Lemmas
 import Init.Grind.Ordered.Rat
-import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 

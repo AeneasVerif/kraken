@@ -597,9 +597,7 @@ public theorem blake3_fastinterp_eq_spec {P : Prog}
   have h2 : runFastInterpPacked V V.pack64 blkBA ctxBA 64 hPre hFit =
       (1, ⟨(compressBytes (ctxBA.data.toList.take 32) blkBA.data.toList
         (ctxBA.data.toList.drop 32)).toArray⟩) := by
-    change runFastInterpPackedWith V V.pack64 blkBA ctxBA 64 hPre hFit
-        (fun rc mem' => (rc, extractOut blkBA.size ctxBA.size 64 mem')) = _
-    rw [runFastInterpPackedWith_eq V V.pack64 blkBA ctxBA 64 hPre hFit]
+    rw [runFastInterpPacked_eq V V.pack64 blkBA ctxBA 64 hPre hFit]
     exact h1
   exact ⟨h1, h2⟩
 

@@ -2,7 +2,7 @@
 
 - **Pinned upstream baseline:** Lean `4.38.0-nightly-2026-12-07` (`6cb9bf8b09f224acd014db1b28f06c7608bc102b`)
 - **Port baseline:** `leanqbe` commit `88dfc8fd4`
-- **Reversible patch:** `LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch` (`97,473 B < 102,400 B`, SHA-256 `45e0a1b4a39c7953dccb8c1cbc2d96a5d26158f7fffc0ccbf1ae9838c0f8ab46`)
+- **Reversible patch:** `LeanQbe/T/Examples/LeanKernel/deviations/01_jit_hook.patch` (`97,503 B < 102,400 B`, SHA-256 `e1c895f421ad2c360d7a49251719a5c0c038773750cfde8b0900bca911d13846`)
 - **Cross-reference:** `LeanQbe/T/Examples/LeanKernel/UPSTREAM_FIDELITY.md` (Section 3, `[DIV-ACCEL]`)
 
 ---
@@ -20,7 +20,7 @@ Upstream Lean `4.38.0` (`src/kernel/type_checker.{h,cpp}`) reduces terms strictl
    - Adds `lean::AccelHooks *hooks` to `LkTypeChecker` (`sizeof`: `112 B -> 120 B`, offset `104`) and forwards `hooks` in `lk_tc_init` / clears it in `lk_tc_destroy`.
    - Adds live `lk_tc_accel_dispatch` (allocating a transient `LkWhnfCtx` bridge into `lk_cpp0_try_reduce_accel_gated(..., LK_WHNF_FLAG_DELTA)`) and 0-`callInd` `lk_tc_accel_dispatch_noop` for closed pure linking.
 3. **`TypeChecker/Whnf.lean` (`tc_whnf` entry hook call-site):**
-   - Adds a 12-line `if (tc->hooks != nullptr)` check at `tc_whnf` entry (after `whnf_cache` lookup, recording hits in `st->whnf_cache`).
+   - Adds a 12-line `if (tc->hooks != nullptr && tag == LK_EXPR_APP)` check at `tc_whnf` entry (after `whnf_cache` lookup, recording hits in `st->whnf_cache`).
    - **Never called inside `tc_whnf_core_cached` / `tc_whnf_core`**, preserving upstream `whnf_core` δ-freeness.
 4. **`TypeChecker/Engine.lean` (module packaging):**
    - Adds `lkTcEngineNoAccel_fns`, `lkTcEngineLive_fns`, and `lkTcEngineLiveClosedMod` alongside the pure `136`-function `lkTcEngineOwn_fns`.

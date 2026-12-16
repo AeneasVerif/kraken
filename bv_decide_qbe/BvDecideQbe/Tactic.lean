@@ -6,6 +6,8 @@ public import LeanQbe.T.Examples.Cec.BvAigBridge
 public import LeanQbe.T.Examples.Cec.BvFraigVerify
 public import BvDecideQbe.Config
 public import BvDecideQbe.FastParse
+public import BvDecideQbe.BvSolveBridge
+public import BvDecideQbe.BvSolveRunExec
 public import BvDecideQbe.NormalizeTheorems
 public import BvDecideQbe.Syntax
 public import BvDecideQbePlugin

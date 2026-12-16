@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyMath
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyHeap
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyIdealHelpers
 import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolySortHelpers
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyBin

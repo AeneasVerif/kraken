@@ -1865,9 +1865,6 @@ EXTERN_C_INLINE_POLYFILL_ALLOWLIST: frozenset[str] = frozenset(
 EXTERN_C_INLINE_FFI_ALLOWLIST: frozenset[str] = frozenset(
     {
         "native/LeanQbeNative.lean",
-        "bv_decide_qbe/BvDecideQbe/FFI.lean",
-        "bv_decide_qbe/BvDecideQbe/CecFFI.lean",
-        "bv_decide_qbe/BvDecideQbe/FFIUtil.lean",
         "bv_decide_qbe/BvDecideQbePlugin.lean",
     }
 )

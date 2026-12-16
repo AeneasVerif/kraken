@@ -20,8 +20,10 @@ import LeanQbe.T.WfLemmas
 import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.FrameCalc
-meta import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
+meta import LeanQbe.T.Logic.FrameCalc.HypFrameSyntax
 meta import LeanQbe.T.MainCertInlineMeta
 meta import LeanQbe.T.Examples.Quartz.Sim.FrontendQuartz
 meta import LeanQbe.T.Examples.Quartz.Sim.LowerTFlat
@@ -63,11 +65,10 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Quartz.Sim
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.Exec
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
-open scoped LeanQbe.T.FC
 
 /-! ## 1. Phase 4 Multi-Domain / Async-Reset / Split-Bank ICG Canary (`serdesPhase4Sim`) -/
 
@@ -270,17 +271,15 @@ theorem qSerdesBer_safeKill_clamps (st inp : BitVec 16)
   revert mid
   decide
 
-set_option maxRecDepth 200000 in
 theorem canarySim_checkLe64 : checkSimModuleLe64 canarySim = true := by
-  decide
+  t_kernel_rfl
 
-set_option maxRecDepth 200000 in
 theorem canaryTick_compile_ok :
-    compileSimTickMask "qz_canary_tick" canarySim = .ok canaryTickTf :=
-  rfl
+    compileSimTickMask "qz_canary_tick" canarySim = .ok canaryTickTf := by
+  t_kernel_rfl
 
 theorem serdesPhase4_checkLe64 : checkSimModuleLe64 serdesPhase4Sim = true := by
-  decide
+  t_kernel_rfl
 
 /-- Phase 4 canary lowering: all three clockless / async-reset / multi-domain ICG kernels compile
 cleanly and satisfy `StepSound` (`<= std3`). -/
@@ -301,20 +300,20 @@ theorem serdesPhase4_all_kernels_sound (Γ : Env) :
   cases hc : compileSimEvalComb "qz_p4_comb" serdesPhase4Sim with
   | error _ =>
     exfalso
-    have hok : (compileSimEvalComb "qz_p4_comb" serdesPhase4Sim).isOk = true := by decide
+    have hok : (compileSimEvalComb "qz_p4_comb" serdesPhase4Sim).isOk = true := by t_kernel_rfl
     rw [hc] at hok; cases hok
   | ok tfComb =>
     cases hr : compileSimApplyAsyncResets "qz_p4_arst" serdesPhase4Sim with
     | error _ =>
       exfalso
       have hok : (compileSimApplyAsyncResets "qz_p4_arst" serdesPhase4Sim).isOk = true := by
-        decide
+        t_kernel_rfl
       rw [hr] at hok; cases hok
     | ok tfRst =>
       cases ht : compileSimTickMask "qz_p4_tick" serdesPhase4Sim with
       | error _ =>
         exfalso
-        have hok : (compileSimTickMask "qz_p4_tick" serdesPhase4Sim).isOk = true := by decide
+        have hok : (compileSimTickMask "qz_p4_tick" serdesPhase4Sim).isOk = true := by t_kernel_rfl
         rw [ht] at hok; cases hok
       | ok tfTick =>
         exact ⟨tfComb, tfRst, tfTick, rfl, rfl, rfl,
@@ -358,12 +357,13 @@ private theorem limbsToBytes_decodeBytes64 :
     ∀ (n : Nat) (bs : List UInt8),
       bs.length = 8 * n → limbsToBytes (decodeBytes64 n bs) = bs
   | 0, bs, hlen => by
-    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (Nat.mul_zero 8 ▸ hlen)
     subst hnil; rfl
   | n + 1, bs, hlen => by
-    have h8 : 8 ≤ bs.length := by omega
+    have h8 : 8 ≤ bs.length := hlen.symm ▸ Nat.mul_succ 8 n ▸ Nat.le_add_left 8 (8 * n)
     have hlen1 : (bs.take 8).length = 8 := List.length_take_of_le h8
-    have hlen2 : (bs.drop 8).length = 8 * n := by rw [List.length_drop, hlen]; omega
+    have hlen2 : (bs.drop 8).length = 8 * n := by
+      rw [List.length_drop, hlen, Nat.mul_succ, Nat.add_sub_cancel]
     change Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))).toInt ++
         limbsToBytes (decodeBytes64 n (bs.drop 8)) = bs
     rw [limbsToBytes_decodeBytes64 n (bs.drop 8) hlen2, toBytes_ofInt64_eq]
@@ -397,7 +397,7 @@ private theorem limbsToBytes_replicate_zero (n : Nat) :
       intro a b; induction a with
       | zero => simp
       | succ a iha => simp [List.replicate_succ, Nat.succ_add, iha]
-    rw [hz, ih, show 8 * (n + 1) = 8 + 8 * n by omega, hrep]
+    rw [hz, ih, Nat.mul_succ, Nat.add_comm (8 * n) 8, hrep]
 
 private theorem eq_At_zero_array64 (p : BitVec 64) (n : Nat) (hn : 8 * n ≤ 2 ^ 64) :
     Eq ((List.replicate (8 * n) 0).At p) = array64 p (List.replicate n 0#64) := by
@@ -406,7 +406,7 @@ private theorem eq_At_zero_array64 (p : BitVec 64) (n : Nat) (hn : 8 * n ≤ 2 ^
 
 private theorem bv64_ofNat_eq_40_iff {len : Nat} (hle : len ≤ maxNativeArenaBytes) :
     BitVec.ofNat 64 len = 40#64 ↔ len = 40 := by
-  have hlt : len < 2 ^ 64 := by unfold maxNativeArenaBytes at hle; omega
+  have hlt : len < 2 ^ 64 := Nat.lt_of_le_of_lt hle (by decide)
   constructor
   · intro h
     have ht := congrArg BitVec.toNat h
@@ -450,7 +450,7 @@ private theorem canarySimEntry_wp (Γ : Env)
           (Eq ((List.replicate 40 0).At outPtr) ⋆
             Eq ((List.replicate 8 0).At workPtr) ⋆ R)) m := by
       rw [← hWords, ← hAtIn]
-      framecalc using hm
+      fperm hm
     have hmCells :
         (cell64 inPtr w0 ⋆ cell64 (inPtr + 8#64) w1 ⋆
           cell64 (inPtr + 16#64) w2 ⋆ cell64 (inPtr + 24#64) w3 ⋆
@@ -466,16 +466,16 @@ private theorem canarySimEntry_wp (Γ : Env)
       have p32 : inPtr + 24#64 + 8 = inPtr + 32#64 := by
         change inPtr + 24#64 + 8#64 = inPtr + 32#64; rw [BitVec.add_assoc]; rfl
       rw [p8, p16, p24, p32, sep_emp] at hmIn5
-      framecalc using hmIn5
-    refine ⟨w0, loadVal_cell64 (by framecalc using hmCells), ?_⟩
+      fperm hmIn5
+    refine ⟨w0, loadVal_cell64 (fperm% hmCells : (cell64 inPtr w0 ⋆ _) m), ?_⟩
     try dsimp only [wp, Op.wp, OpCode.wp, lift2, op2, vals, Arg.val]
-    refine ⟨w1, loadVal_cell64 (by framecalc using hmCells), ?_⟩
+    refine ⟨w1, loadVal_cell64 (fperm% hmCells : (cell64 (inPtr + 8#64) w1 ⋆ _) m), ?_⟩
     try dsimp only [wp, Op.wp, OpCode.wp, lift2, op2, vals, Arg.val]
-    refine ⟨w2, loadVal_cell64 (by framecalc using hmCells), ?_⟩
+    refine ⟨w2, loadVal_cell64 (fperm% hmCells : (cell64 (inPtr + 16#64) w2 ⋆ _) m), ?_⟩
     try dsimp only [wp, Op.wp, OpCode.wp, lift2, op2, vals, Arg.val]
-    refine ⟨w3, loadVal_cell64 (by framecalc using hmCells), ?_⟩
+    refine ⟨w3, loadVal_cell64 (fperm% hmCells : (cell64 (inPtr + 24#64) w3 ⋆ _) m), ?_⟩
     try dsimp only [wp, Op.wp, OpCode.wp, lift2, op2, vals, Arg.val]
-    refine ⟨w4, loadVal_cell64 (by framecalc using hmCells), ?_⟩
+    refine ⟨w4, loadVal_cell64 (fperm% hmCells : (cell64 (inPtr + 32#64) w4 ⋆ _) m), ?_⟩
     try dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, lift2, op2, vals, Arg.val]
     have hCanonEq :
         (((BitVec.ult w0 65536#64 && BitVec.ult w1 65536#64) &&
@@ -521,7 +521,7 @@ private theorem canarySimEntry_wp (Γ : Env)
         have p32 : inPtr + 24#64 + 8 = inPtr + 32#64 := by
           change inPtr + 24#64 + 8#64 = inPtr + 32#64; rw [BitVec.add_assoc]; rfl
         rw [p16, p24, p32, sep_emp]
-        framecalc using hmCells
+        fperm hmCells
       obtain ⟨hStOk0, hm1⟩ := store_cell64 w0 hmStore0
       refine ⟨hStOk0, ?_⟩
       try dsimp only [wp, Op.wp, OpCode.wp, lift2, op2, vals, Arg.val]
@@ -549,7 +549,7 @@ private theorem canarySimEntry_wp (Γ : Env)
           array64 outPtr (List.replicate 4 0#64) ⋆ Rtrace) (storeMem m i64 workPtr w0)
         rw [hEncIn, hWorkCell]
         dsimp only [Rtrace]
-        framecalc using hm1
+        fperm hm1
       let Ptrace : Post [i64] := fun _ m2 =>
         (array64 (inPtr + 8#64) (encodeTraceInputs64 tr 4) ⋆
           array64 workPtr
@@ -601,15 +601,14 @@ private theorem canarySimEntry_wp (Γ : Env)
             (cell64 (outPtr + 32#64) 0#64 ⋆ array64 outPtr out4 ⋆
               array64 (inPtr + 8#64) (encodeTraceInputs64 tr 4) ⋆
               cell64 inPtr w0 ⋆ R)) m2 := by
-        framecalc using hm2
+        fperm hm2
       refine ⟨sEnd64, loadVal_cell64 hmLoadEnd, ?_⟩
       try dsimp only [wp, Op.wp, OpCode.wp, lift2, op2, vals, Arg.val]
       have hmStoreEnd :
           (cell64 (outPtr + 32#64) 0#64 ⋆
             (array64 outPtr out4 ⋆ cell64 workPtr sEnd64 ⋆
               array64 (inPtr + 8#64) (encodeTraceInputs64 tr 4) ⋆
-              cell64 inPtr w0 ⋆ R)) m2 := by
-        framecalc using hm2
+              cell64 inPtr w0 ⋆ R)) m2 := fperm% hm2
       obtain ⟨hStOkEnd, hm3⟩ := store_cell64 sEnd64 hmStoreEnd
       refine ⟨hStOkEnd, ?_⟩
       try dsimp only [wp, vals, Arg.val]
@@ -636,7 +635,7 @@ private theorem canarySimEntry_wp (Γ : Env)
               cell64 inPtr w0 ⋆ R))
             (storeMem m2 i64 (outPtr + 32#64) sEnd64) := by
         rw [← array64_eq_limbsToBytes_At outPtr finalWords hLen5, hOutJoin]
-        framecalc using hm3
+        fperm hm3
       exact hQ 1#64 (limbsToBytes finalWords) _ _
         (by rw [limbsToBytes_length]; rfl)
         (Or.inr rfl)
@@ -650,8 +649,7 @@ private theorem canarySimEntry_wp (Γ : Env)
       try dsimp only [wp, vals, Arg.val]
       have hmZero :
           (Eq ((List.replicate 40 0).At outPtr) ⋆
-            (Eq (inBs.At inPtr) ⋆ Eq ((List.replicate 8 0).At workPtr) ⋆ R)) m := by
-        framecalc using hm
+            (Eq (inBs.At inPtr) ⋆ Eq ((List.replicate 8 0).At workPtr) ⋆ R)) m := fperm% hm
       exact hQ 0#64 (List.replicate 40 0) _ m
         List.length_replicate
         (Or.inl rfl)
@@ -667,8 +665,7 @@ private theorem canarySimEntry_wp (Γ : Env)
     try dsimp only [wp, vals, Arg.val]
     have hmZero :
         (Eq ((List.replicate 40 0).At outPtr) ⋆
-          (Eq (inBs.At inPtr) ⋆ Eq ((List.replicate 8 0).At workPtr) ⋆ R)) m := by
-      framecalc using hm
+          (Eq (inBs.At inPtr) ⋆ Eq ((List.replicate 8 0).At workPtr) ⋆ R)) m := fperm% hm
     exact hQ 0#64 (List.replicate 40 0) _ m
       List.length_replicate
       (Or.inl rfl)
@@ -705,7 +702,7 @@ private theorem canarySimEntryFn_wf : canarySimEntryFn.Wf := by
   exact Func.renorm_wf _
 
 private theorem quartzSimCanaryMod_acyclic : quartzSimCanaryMod.checkAcyclic = true := by
-  decide
+  t_kernel_rfl
 
 private theorem canaryTickFn_wp_aux :
     ∀ (tf : LeanQbe.T.TFlatFn),
@@ -846,7 +843,7 @@ theorem DualArchQuartzSimCert.cross_arch_obs_eq {x64Sem arm64Sem : NativeSem}
   have hinsPos : 0 < ins.size := by
     simp [NativeAbi.wellFormed, quartzSimCanaryAbi, NativeAbi.buf1_2Scr,
       NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs] at hwf
-    omega
+    exact hwf.1
   have hiffX := hpX.2.2.2.2.1 hinsPos
   have hiffA := hpA.2.2.2.2.1 hinsPos
   have hrc_eq : obsX.rc = obsA.rc := by

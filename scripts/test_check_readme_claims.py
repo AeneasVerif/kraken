@@ -1386,6 +1386,80 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
             untracked_md.unlink()
             self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=False), [])
 
+    def test_check_stale_tcb_doc_claims(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            doc = root / "LeanQbe-README.md"
+            _write(
+                doc,
+                "All solver backends route via LeanQbe.Attest (zero `libkissat_qbe.so`, and zero\n"
+                "  `_leanqbe.bv_solve.ax` axioms).\n",
+            )
+            self.assertEqual(crc.check_stale_tcb_doc_claims(root, [doc]), [])
+
+            _write(
+                doc,
+                "Plain `bv_decide_qbe` loads `libkissat_qbe.so` and mints `_leanqbe.bv_solve.ax`.\n",
+            )
+            errs = crc.check_stale_tcb_doc_claims(root, [doc])
+            self.assertEqual(len(errs), 2, errs)
+            self.assertTrue(any("libkissat_qbe.so" in e for e in errs), errs)
+            self.assertTrue(any("_leanqbe.bv_solve.ax" in e for e in errs), errs)
+
+            # Adversarial R201-P2-1 checks: `0#64` bitvec literal and comma-separated `no` must
+            # NOT suppress affirmative mentions of retired TCB paths.
+            _write(
+                doc,
+                "Returns 0#64 on unknown and mints `_leanqbe.bv_solve.ax`.\n"
+                "Has no FFI hook, loads `libkissat_qbe.so`.\n",
+            )
+            errs_adv = crc.check_stale_tcb_doc_claims(root, [doc])
+            self.assertEqual(len(errs_adv), 2, errs_adv)
+            self.assertTrue(any("_leanqbe.bv_solve.ax" in e for e in errs_adv), errs_adv)
+            self.assertTrue(any("libkissat_qbe.so" in e for e in errs_adv), errs_adv)
+
+            # Adversarial R202-P2-1 checks: table pipes, bullet items, and paragraph breaks
+            # must NOT carry negation into affirmative mentions.
+            _write(
+                doc,
+                "| no | uses `libkissat_qbe.so` |\n"
+                "- zero axioms\n"
+                "- loads `libkissat_qbe.so`\n"
+                "No FFI\n\n"
+                "Uses `_leanqbe.bv_solve.ax`\n",
+            )
+            errs_md = crc.check_stale_tcb_doc_claims(root, [doc])
+            self.assertEqual(len(errs_md), 3, errs_md)
+
+    def test_check_manifest_stack_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root / "LeanQbe" / "Claims" / "X64" / "Sample.lean",
+                "module\n"
+                "theorem sample_x64_bound_eq : cert.bound \"f\" = 2072 := rfl\n",
+            )
+            ok_claims = [
+                {
+                    "id": "sample_x64_bounds",
+                    "file": "LeanQbe/Claims/X64/Sample.lean",
+                    "verdicts": ["sig_legality", "stack_bound_2072"],
+                }
+            ]
+            self.assertEqual(crc.check_manifest_stack_bounds(root, ok_claims), [])
+
+            stale_claims = [
+                {
+                    "id": "sample_x64_bounds",
+                    "file": "LeanQbe/Claims/X64/Sample.lean",
+                    "verdicts": ["sig_legality", "stack_bound_2120"],
+                }
+            ]
+            errs = crc.check_manifest_stack_bounds(root, stale_claims)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("stack_bound_2120", errs[0])
+            self.assertIn("2072", errs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

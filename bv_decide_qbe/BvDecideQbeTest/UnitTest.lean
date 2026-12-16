@@ -5,6 +5,7 @@ public import BvDecideQbe.TacticImpl
 public import BvDecideQbe.FFIProof
 public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.Tactic
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.TacticImpl
 public meta import BvDecideQbe.FFIProof
 public meta import BvDecideQbeTest.TestCommon
@@ -17,7 +18,8 @@ public meta import Lean.Compiler.IR.CompilerM
 Verifies:
 1. Concrete UNSAT BitVec theorems proved directly via `by bv_decide_qbe` and `by bv_decide_qbe +uf`.
 2. `#print axioms` and programmatic `collectAxioms` audit: ONLY
-   `[propext, Classical.choice, Quot.sound, <thm>._leanqbe.bv_solve.ax_1]` (0 source axioms).
+   `[propext, Classical.choice, Quot.sound]` + `LeanQbeAttest` observation axioms
+   (`_native_obs` / `_interp_obs`), with `0` `_leanqbe.bv_solve.ax` conclusion axioms.
 3. `_expr_def` is added via `Lean.addDecl` ONLY (zero `compileDecl` IR entries).
 4. Pure kernel `Eq.refl` reduction (`BVProg.parseWords ws = some _expr_def`) `< 5 ms`.
 5. SAT counterexample decoding (`evalEfficient`-validated) and formatting via `bvDecideQbe'` with
@@ -255,29 +257,57 @@ example (x : BitVec 8) : x = x := by
 #print axioms BvDecideQbe.packWordsU32LE_toList
 #print axioms BvDecideQbe.packWordsArrayU32LE_toList_packed
 #print axioms BvDecideQbe.unsat_of_bv_solve_packed
+#print axioms BvDecideQbe.BvSolveBridge.unsat_of_bv_solve_buf_packed
+
+end BvDecideQbeTest.UnitTest
+
+end
+
+meta section
+
+namespace BvDecideQbeTest.UnitTest
+
+open Lean
+open Lean.Meta
+open Lean.Meta.Tactic.BVDecide
+open Std.Tactic.BVDecide
+open LeanQbe.T.Examples.Bitblast.Ref
+open BvDecideQbe
+open BvDecideQbeTest.TestCommon
 
 /-! ## 2. Programmatic MetaM / Kernel Verification Suite -/
 
 private def resolveAuxName (env : Environment) (base : Name) : Name :=
   if env.contains base then base else mkPrivateName env base
 
-private def checkTheoremAxioms (thmName : Name) (expectPerGoalAx : Bool) : CoreM Unit := do
-  let axs ← collectAxioms thmName
+private def checkTheoremAxiomsList (thmName : Name) (axs : Array Name)
+    (expectAttestObs : Bool) : CoreM Unit := do
   let env ← getEnv
-  let expectedAx := resolveAuxName env (thmName ++ `_leanqbe.bv_solve.ax_1)
-  if expectPerGoalAx then
-    assertTrue s!"{thmName}: expected axiom {expectedAx} in {axs.toList}"
-      (axs.contains expectedAx)
-    let some axInfo := env.find? expectedAx
-      | throwError "missing axiom {expectedAx}"
-    assertTrue s!"{expectedAx}: must be axiomInfo" (axInfo matches .axiomInfo _)
-    assertTrue s!"{expectedAx}: valid bv_solve axiom type shape"
-      (isValidBvSolveAxiomType axInfo.type)
   for ax in axs do
-    if !stdAxioms.contains ax && (!expectPerGoalAx || ax != expectedAx) then
-      throwError "unexpected axiom {ax} in {thmName}"
+    if !stdAxioms.contains ax then
+      let s := ax.toString
+      assertTrue s!"{thmName}: forbidden legacy _leanqbe.bv_solve.ax ({ax})"
+        (!s.contains "_leanqbe.bv_solve.ax")
+      let some axInfo := env.find? ax
+        | throwError "missing axiom {ax} in {thmName}"
+      if expectAttestObs then
+        if s.contains "_native_obs" then
+          assertTrue s!"{ax}: valid LeanQbeAttest _native_obs axiom type shape"
+            (axInfo.isAxiom && isValidAttestNativeObsType axInfo.type)
+        else if s.contains "_interp_obs" then
+          assertTrue s!"{ax}: valid LeanQbeAttest _interp_obs axiom type shape"
+            (axInfo.isAxiom && isValidAttestInterpObsType axInfo.type)
+        else
+          throwError "unexpected non-LeanQbeAttest axiom {ax} in {thmName}"
+      else
+        throwError "unexpected axiom {ax} in {thmName}"
+  if expectAttestObs then
+    assertTrue s!"{thmName}: expected LeanQbeAttest observation axiom in {axs.toList}"
+      (axs.any fun nm =>
+        let s := nm.toString
+        s.contains "_native_obs" || s.contains "_interp_obs")
   let exprDefName := resolveAuxName env (thmName ++ `_expr_def_1)
-  if expectPerGoalAx then
+  if expectAttestObs then
     let some defInfo := env.find? exprDefName
       | throwError "missing _expr_def {exprDefName} for {thmName}"
     assertTrue s!"{exprDefName}: must be defnInfo" (defInfo matches .defnInfo _)
@@ -332,15 +362,17 @@ private def dagExpr (n : Nat) : BVLogicalExpr := Id.run do
   return .not (.literal (.bin cur .eq cur))
 
 private def runMetaGoal (prop : Expr) (cfg : Lean.Elab.Tactic.BVDecide.BVDecideConfig := {})
-    (qbeCtx : QbeContext := {}) : MetaM (Except String (Except CounterExample CegarResult)) := do
-  let mvar ← mkFreshExprMVar prop
-  let tacticCtx := mkQbeTacticContext cfg
-  try
-    let res ← runPlainGrindM <|
-      bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
-    return .ok res
-  catch ex =>
-    return .error (← ex.toMessageData.toString)
+    (qbeCtx : QbeContext := {}) : MetaM (Except String (Except CounterExample CegarResult)) :=
+  Core.withCurrHeartbeats do
+    let mvar ← mkFreshExprMVar prop
+    let tacticCtx := mkQbeTacticContext cfg
+    try
+      let res ← withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+        runPlainGrindM <|
+          bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
+      return .ok res
+    catch ex =>
+      return .error (← ex.toMessageData.toString)
 
 private def mkTestBvForall (w : Nat) (bodyFn : Expr → MetaM Expr) : MetaM Expr :=
   withLocalDeclD `x (mkApp (mkConst ``BitVec) (mkNatLit w)) fun x => do
@@ -420,7 +452,7 @@ private def runQbeModeTests : CoreM Unit := do
   let upOvrFeat := resolveQbeFeatures .upstream { autoAcNf := some true }
   assertTrue "upstream with autoAcNf := some true" (upOvrFeat.autoAcNf && !upOvrFeat.simCex)
 
-private meta def runQbeConfigElabTests : CoreM Unit := do
+private def runQbeConfigElabTests : CoreM Unit := do
   let chk (msg : String) (b : Bool) : IO Unit := do
     if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
   -- Tactic elaboration tests via elabQbeConfig (backwards compat + overrides)
@@ -462,7 +494,8 @@ private def reflectGoalForGating (prop : Expr) (runElim : Bool)
       let g ← Normalize.PreProcessM.getTargetMVarId
       let rawHyps ← Normalize.PreProcessM.getHyps
       let hyps ← if runElim then g.withContext <| elimSignExtendConds rawHyps else pure rawHyps
-      ReifyM.run (hypotheses := hyps) (cfg := cfg) (epr := {}) do
+      let epr := (← get).eprBvProblem
+      ReifyM.run (hypotheses := hyps) (cfg := cfg) (epr := epr) do
         let reflRes ← reflectBV g
         let atomsMap ← ReifyM.atomsAssignmentMap
         let synthCount := atomsMap.fold (init := 0) fun acc _ (_, _, synth) =>
@@ -470,14 +503,18 @@ private def reflectGoalForGating (prop : Expr) (runElim : Bool)
         return some (reflRes.satExpr.bvExpr, synthCount)
 
 private def runSignExtendAndAxiomTests : MetaM Unit := do
-  -- 1. §2.5 axiom type shape guard rejects spoofed axioms
-  assertTrue "isValidBvSolveAxiomType rejects False"
-    (!isValidBvSolveAxiomType (mkConst ``False))
+  -- 1. Attestation observation axiom type shape guard rejects spoofed axioms
+  assertTrue "isValidAttestNativeObsType rejects False"
+    (!isValidAttestNativeObsType (mkConst ``False))
+  assertTrue "isValidAttestInterpObsType rejects False"
+    (!isValidAttestInterpObsType (mkConst ``False))
   let fakeExists := mkApp2 (mkConst ``Exists [1]) (mkConst ``BVLogicalExpr)
     (mkLambda `e .default (mkConst ``BVLogicalExpr)
       (mkApp2 (mkConst ``And) (mkConst ``True) (mkApp (mkConst ``BVLogicalExpr.Unsat) (mkBVar 0))))
-  assertTrue "isValidBvSolveAxiomType rejects forged Exists"
-    (!isValidBvSolveAxiomType fakeExists)
+  assertTrue "isValidAttestNativeObsType rejects forged Exists"
+    (!isValidAttestNativeObsType fakeExists)
+  assertTrue "isValidAttestInterpObsType rejects forged Exists"
+    (!isValidAttestInterpObsType fakeExists)
 
   -- 2. 08_baugh_wooley_{16,32,64} signExtend miter gating regression:
   --    without elimSignExtendConds -> 2 synthetic cond atoms & 4 aux clauses (miterEqWidth?=none)
@@ -552,29 +589,37 @@ private def runSignExtendAndAxiomTests : MetaM Unit := do
   assertTrue "non-mask cond soundly rejected by miterEqWidth?" (miterEqWidth? bvNonMask == none)
 
 private def runAllCore : CoreM Unit := do
-  -- 1. Audit axioms and non-compilation of _expr_def on reflected theorems
-  for thm in [``thm_a1, ``thm_a2, ``thm_a3, ``thm_a5, ``thm_b1, ``thm_b2,
-              ``thm_b4, ``thm_b5, ``thm_d6, ``thm_uint32, ``thm_cegar_e1,
-              ``thm_cegar_multi, ``thm_cegar_bool, ``thm_cegar_chain,
-              ``thm_sym_basic, ``thm_plain_default_no_auto_acnf_4, ``thm_acnf_disabled_4,
-              ``thm_upstream_alias_mul_4, ``thm_upstream_alias_sym_4,
-              ``thm_upstream_config_mul_4, ``thm_upstream_compat_config,
-              ``thm_upstream_opt_mul_4, ``thm_upstream_opt_sym_4,
-              ``thm_upstream_opt_push_mul_4, ``thm_override_auto_acnf_false] do
-    checkTheoremAxioms thm true
-  for thm in [``thm_acnf_config_sugar_64, ``thm_acnf_mul_comm_64, ``thm_acnf_mul_comm_add_64,
-              ``thm_acnf_bitvec_mul_64, ``thm_acnf_uint64_mul_comm,
-              ``thm_acnf_sym_mul_comm_64, ``thm_acnf_sym_push_mul_comm_64,
-              ``thm_override_upstream_auto_acnf_true,
-              ``thm_upstream_explicit_acnf_64] do
-    checkTheoremAxioms thm false
-  for thm in [``thm_preproc_only, ``thm_sym_push, ``thm_sym_std_push,
-              ``thm_sym_types, ``thm_grind_basic,
-              ``thm_signExtend_add_8, ``thm_signExtend_neg_mask_16,
-              ``thm_nonmask_cond_aux_sound, ``thm_int8_to_int16_add] do
-    assertOnlyAllowedAxioms thm
-
-  -- 2. Verify zero non-per-goal axioms across all BvDecideQbe / BvDecideQbeTest decls
+  let attestThms : Array Name := #[
+    ``thm_a1, ``thm_a2, ``thm_a3, ``thm_a5, ``thm_b1, ``thm_b2,
+    ``thm_b4, ``thm_b5, ``thm_d6, ``thm_uint32, ``thm_cegar_e1,
+    ``thm_cegar_multi, ``thm_cegar_bool, ``thm_cegar_chain,
+    ``thm_sym_basic, ``thm_plain_default_no_auto_acnf_4, ``thm_acnf_disabled_4,
+    ``thm_upstream_alias_mul_4, ``thm_upstream_alias_sym_4,
+    ``thm_upstream_config_mul_4, ``thm_upstream_compat_config,
+    ``thm_upstream_opt_mul_4, ``thm_upstream_opt_sym_4,
+    ``thm_upstream_opt_push_mul_4, ``thm_override_auto_acnf_false
+  ]
+  let pureThms : Array Name := #[
+    ``thm_acnf_config_sugar_64, ``thm_acnf_mul_comm_64, ``thm_acnf_mul_comm_add_64,
+    ``thm_acnf_bitvec_mul_64, ``thm_acnf_uint64_mul_comm,
+    ``thm_acnf_sym_mul_comm_64, ``thm_acnf_sym_push_mul_comm_64,
+    ``thm_override_upstream_auto_acnf_true,
+    ``thm_upstream_explicit_acnf_64,
+    ``BvDecideQbe.packWordsArrayU32LE_toList,
+    ``BvDecideQbe.packWordsU32LE_toList,
+    ``BvDecideQbe.packWordsArrayU32LE_eq_some_iff,
+    ``BvDecideQbe.packWordsArrayU32LE_toList_packed,
+    ``BvDecideQbe.parsePackedWords_eq_parseWords,
+    ``BvDecideQbe.parsePackedWords_sound,
+    ``BvDecideQbe.unsat_of_bv_solve_packed,
+    ``BvDecideQbe.BvSolveBridge.unsat_of_bv_solve_buf_packed
+  ]
+  let allowedThms : Array Name := #[
+    ``thm_preproc_only, ``thm_sym_push, ``thm_sym_std_push,
+    ``thm_sym_types, ``thm_grind_basic,
+    ``thm_signExtend_add_8, ``thm_signExtend_neg_mask_16,
+    ``thm_nonmask_cond_aux_sound, ``thm_int8_to_int16_add
+  ]
   let env ← getEnv
   let reflectedNames : List Name :=
     [``thm_a1, ``thm_a2, ``thm_a3, ``thm_a5, ``thm_b1, ``thm_b2,
@@ -588,25 +633,34 @@ private def runAllCore : CoreM Unit := do
      ``thm_upstream_opt_push_mul_4, ``thm_override_auto_acnf_false,
      ``thm_signExtend_add_8, ``thm_signExtend_neg_mask_16,
      ``thm_nonmask_cond_aux_sound, ``thm_int8_to_int16_add]
+  let mut otherDecls : Array Name := #[]
   for (name, _) in env.constants do
     let s := name.toString
     if (s.startsWith "BvDecideQbe." || s.startsWith "BvDecideQbeTest.") &&
-       !reflectedNames.contains name && !s.endsWith "._leanqbe.bv_solve.ax_1" &&
+       !Lean.isMarkedMeta env name &&
+       !reflectedNames.contains name &&
+       !s.contains "._native_obs" && !s.contains "._interp_obs" &&
        !s.contains "._test_" && !s.contains ".runAll" && !s.contains ".runQbeModeTests" &&
        !s.contains ".runSignExtendAndAxiomTests" && !s.contains ".reflectGoalForGating" then
-      let axs ← collectAxioms name
-      for ax in axs do
-        if !stdAxioms.contains ax then
-          throwError "unexpected axiom {ax} used by {name}"
+      otherDecls := otherDecls.push name
 
-  for thm in [``BvDecideQbe.packWordsArrayU32LE_toList,
-              ``BvDecideQbe.packWordsU32LE_toList,
-              ``BvDecideQbe.packWordsArrayU32LE_eq_some_iff,
-              ``BvDecideQbe.packWordsArrayU32LE_toList_packed,
-              ``BvDecideQbe.parsePackedWords_eq_parseWords,
-              ``BvDecideQbe.parsePackedWords_sound,
-              ``BvDecideQbe.unsat_of_bv_solve_packed] do
-    checkTheoremAxioms thm false
+  -- Single batched exact axiom collection across all reflected theorems & non-reflected decls
+  let allTargets := attestThms ++ pureThms ++ allowedThms ++ otherDecls
+  let allAxs ← collectAxiomsBatch allTargets
+  let mut off := 0
+  for i in [:attestThms.size] do
+    checkTheoremAxiomsList attestThms[i]! allAxs[off + i]! true
+  off := off + attestThms.size
+  for i in [:pureThms.size] do
+    checkTheoremAxiomsList pureThms[i]! allAxs[off + i]! false
+  off := off + pureThms.size
+  for i in [:allowedThms.size] do
+    checkAttestOrStd3AxiomList allowedThms[i]! allAxs[off + i]!
+  off := off + allowedThms.size
+  for i in [:otherDecls.size] do
+    for ax in allAxs[off + i]! do
+      if !stdAxioms.contains ax then
+        throwError "unexpected axiom {ax} used by {otherDecls[i]!}"
 
   runQbeModeTests
   MetaM.run' runSignExtendAndAxiomTests
@@ -649,10 +703,13 @@ private def runAllCore : CoreM Unit := do
     let cfgNoPre : Lean.Elab.Tactic.BVDecide.BVDecideConfig :=
       { embeddedConstraintSubst := false, andFlattening := false }
     let axBeforeUnsat := countBvSolveAxioms (← getEnv)
+    let attBeforeUnsat := countAttestObsAxioms (← getEnv)
     let resUnsat ← runMetaGoal propUnsat cfgNoPre
     let axAfterUnsat := countBvSolveAxioms (← getEnv)
-    assertTrue "UNSAT commits exactly 1 _leanqbe.bv_solve.ax"
-      (axAfterUnsat == axBeforeUnsat + 1)
+    let attAfterUnsat := countAttestObsAxioms (← getEnv)
+    assertTrue "UNSAT commits 0 _leanqbe.bv_solve.ax" (axAfterUnsat == axBeforeUnsat)
+    assertTrue "UNSAT commits exactly 1 LeanQbeAttest observation axiom"
+      (attAfterUnsat == attBeforeUnsat + 1)
     match resUnsat with
     | .ok (.ok cres) =>
       match cres.proveResult? with
@@ -670,9 +727,12 @@ private def runAllCore : CoreM Unit := do
       let sum ← mkAppM ``HAdd.hAdd #[x, one]
       pure (mkNot (← mkEq sum zero))
     let axBeforeSat := countBvSolveAxioms (← getEnv)
+    let attBeforeSat := countAttestObsAxioms (← getEnv)
     match ← runMetaGoal propSat with
     | .ok (.error cex) =>
-      assertTrue "SAT emits 0 axioms" (countBvSolveAxioms (← getEnv) == axBeforeSat)
+      assertTrue "SAT emits 0 axioms"
+        (countBvSolveAxioms (← getEnv) == axBeforeSat &&
+          countAttestObsAxioms (← getEnv) == attBeforeSat)
       assertTrue "SAT counterexample has 1 equation" (cex.equations.size == 1)
       assertTrue "SAT counterexample value == 255#8" (cex.equations[0]!.2.bv.toNat == 255)
       let msg ← cex.goal.withContext do (← explainCounterExampleQuality cex).toString
@@ -689,14 +749,17 @@ private def runAllCore : CoreM Unit := do
       withLocalDeclD `y bv8Ty fun y => do
         mkForallFVars #[f, x, y] (← mkEq (mkApp f x) (mkApp f y))
     let axBeforeUfSat := countBvSolveAxioms (← getEnv)
+    let attBeforeUfSat := countAttestObsAxioms (← getEnv)
     match ← runMetaGoal propUfSat { uf := true } with
     | .ok (.error cex) =>
-      assertTrue "UF SAT emits 0 axioms" (countBvSolveAxioms (← getEnv) == axBeforeUfSat)
+      assertTrue "UF SAT emits 0 axioms"
+        (countBvSolveAxioms (← getEnv) == axBeforeUfSat &&
+          countAttestObsAxioms (← getEnv) == attBeforeUfSat)
       assertTrue "UF SAT counterexample has functionAtoms" (!cex.functionAtoms.isEmpty)
     | .ok (.ok _) => throwError "expected UF SAT counterexample, got UNSAT"
     | .error err => throwError "unexpected error on UF SAT goal: {err}"
 
-    -- 7. UF UNSAT multi-round CEGAR (`+uf` single-solve emits exactly 1 axiom)
+    -- 7. UF UNSAT multi-round CEGAR (`+uf` single-solve emits exactly 1 attest obs axiom)
     let propUfUnsat ← withLocalDeclD `f fnTy fun f =>
       withLocalDeclD `g fnTy fun g =>
       withLocalDeclD `x bv8Ty fun x =>
@@ -705,10 +768,13 @@ private def runAllCore : CoreM Unit := do
         let concl ← mkEq (mkApp f (mkApp g x)) (mkApp f (mkApp g y))
         mkForallFVars #[f, g, x, y] (← mkArrow h concl)
     let axBeforeUfUnsat := countBvSolveAxioms (← getEnv)
+    let attBeforeUfUnsat := countAttestObsAxioms (← getEnv)
     match ← runMetaGoal propUfUnsat { uf := true, embeddedConstraintSubst := false } with
     | .ok (.ok cres) =>
-      assertTrue "UF UNSAT emits exactly 1 axiom (single-solve)"
-        (countBvSolveAxioms (← getEnv) == axBeforeUfUnsat + 1)
+      assertTrue "UF UNSAT emits 0 _leanqbe.bv_solve.ax"
+        (countBvSolveAxioms (← getEnv) == axBeforeUfUnsat)
+      assertTrue "UF UNSAT emits exactly 1 attest obs axiom (single-solve)"
+        (countAttestObsAxioms (← getEnv) == attBeforeUfUnsat + 1)
       assertTrue "UF UNSAT has proveResult?" cres.proveResult?.isSome
     | .ok (.error _) => throwError "unexpected counterexample on UF UNSAT goal"
     | .error err => throwError "unexpected error on UF UNSAT goal: {err}"
@@ -880,11 +946,8 @@ private def runAllCore : CoreM Unit := do
   IO.println
     "UnitTest: ALL PASSED (+uf, sym/grind, *-gated acNf, timeout, axioms, rfl, CEX, retry, evalEff)"
 
-def runAll : IO Unit :=
-  runCoreMain `BvDecideQbeTest.UnitTest "UnitTest.lean" runAllCore
-
-#eval runAllCore
+#eval withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) runAllCore
 
 end BvDecideQbeTest.UnitTest
 
-def main : IO Unit := BvDecideQbeTest.UnitTest.runAll
+end

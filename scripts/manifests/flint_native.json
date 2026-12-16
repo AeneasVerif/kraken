@@ -30,14 +30,9 @@
       "heavy_fn_dirs": 200,
       "staged_fn_dirs": 165,
       "image_shards": 6,
-      "multi_file_image": true,
+      "multi_file_image": false,
       "hints_mode": "live",
       "seg_batches": 2,
-      "inline_sk_into_meta": true,
-      "enc_files": 1,
-      "chk_files": 1,
-      "x64_sort_shards": 0,
-      "x64_sort_slices": 6,
       "exports": [
         "flint_ca_cert_exec"
       ],
@@ -98,10 +93,9 @@
         [100, 101],
         [101, 102]
       ],
-      "multi_file_image": true,
+      "multi_file_image": false,
       "hints_mode": "live",
       "seg_batches": 2,
-      "inline_sk_into_meta": true,
       "image_groups": [
         [0, 1],
         [2, 3, 4, 5],
@@ -111,10 +105,6 @@
         [12, 13, 14],
         [15, 16, 17, 18]
       ],
-      "enc_files": 1,
-      "chk_files": 1,
-      "x64_sort_shards": 0,
-      "x64_sort_slices": 7,
       "staged_segs": [1, 2, 9, 11],
       "exports": [
         "arf_is_zero",
@@ -224,10 +214,10 @@
       "image_shards": 16,
       "multi_file_image": "auto",
       "hints_mode": "live",
-      "seg_batches": 8,
+      "seg_batches": 4,
       "inline_sk_into_meta": true,
       "enc_files": 1,
-      "chk_files": 2,
+      "chk_files": 1,
       "x64_sort_shards": 0,
       "x64_sort_slices": 16,
       "exports": [

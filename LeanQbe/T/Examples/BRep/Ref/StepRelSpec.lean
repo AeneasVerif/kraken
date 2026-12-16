@@ -924,28 +924,28 @@ def StepSchemaWf (F : StepFile) (roots : List EntityId) : Prop :=
 
 /-! ## 4. Layer R3: Exact Mathematical Denotation Over `CReal³` -/
 
-noncomputable def pt3Add (a b : Pt3) : Pt3 :=
+noncomputable def stepPt3Add (a b : Pt3) : Pt3 :=
   (a.1 + b.1, a.2.1 + b.2.1, a.2.2 + b.2.2)
 
-noncomputable def pt3Sub (a b : Pt3) : Pt3 :=
+noncomputable def stepPt3Sub (a b : Pt3) : Pt3 :=
   (a.1 - b.1, a.2.1 - b.2.1, a.2.2 - b.2.2)
 
-noncomputable def pt3Scale (s : CReal) (v : Pt3) : Pt3 :=
+noncomputable def stepPt3Scale (s : CReal) (v : Pt3) : Pt3 :=
   (s * v.1, s * v.2.1, s * v.2.2)
 
-noncomputable def pt3Neg (v : Pt3) : Pt3 :=
+noncomputable def stepPt3Neg (v : Pt3) : Pt3 :=
   (-v.1, -v.2.1, -v.2.2)
 
-noncomputable def pt3Dot (a b : Pt3) : CReal :=
+noncomputable def stepPt3Dot (a b : Pt3) : CReal :=
   a.1 * b.1 + a.2.1 * b.2.1 + a.2.2 * b.2.2
 
-noncomputable def pt3Cross (a b : Pt3) : Pt3 :=
+noncomputable def stepPt3Cross (a b : Pt3) : Pt3 :=
   (a.2.1 * b.2.2 - a.2.2 * b.2.1,
    a.2.2 * b.1 - a.1 * b.2.2,
    a.1 * b.2.1 - a.2.1 * b.1)
 
-noncomputable def pt3NormSq (v : Pt3) : CReal :=
-  pt3Dot v v
+noncomputable def stepPt3NormSq (v : Pt3) : CReal :=
+  stepPt3Dot v v
 
 /-- `L_∞` coordinate-wise proximity `‖p - q‖_∞ ≤ ε` over `CReal³`. -/
 def Pt3DistInfLe (p q : Pt3) (ε : CReal) : Prop :=
@@ -973,11 +973,12 @@ def StepDenoteVp (env : StepEnv) (sL : CReal) (vpId : EntityId) (p : Pt3) : Prop
 /-- Exact `SO(3)` right-handed orthonormal frame `(X, Y, Z)` built from `AXIS2_PLACEMENT_3D`
 via ISO 10303-42 `build_axes` + `first_proj_axis`. -/
 def StepRightHandedFrame (a r X Y Z : Pt3) : Prop :=
-  pt3NormSq X = 1 ∧ pt3NormSq Y = 1 ∧ pt3NormSq Z = 1 ∧
-  pt3Dot X Y = 0 ∧ pt3Dot X Z = 0 ∧ pt3Dot Y Z = 0 ∧
-  pt3Cross Z X = Y ∧
-  (∃ ka : CReal, (0 : CReal) < ka ∧ a = pt3Scale ka Z) ∧
-  (∃ kr : CReal, (0 : CReal) < kr ∧ pt3Sub r (pt3Scale (pt3Dot r Z) Z) = pt3Scale kr X)
+  stepPt3NormSq X = 1 ∧ stepPt3NormSq Y = 1 ∧ stepPt3NormSq Z = 1 ∧
+  stepPt3Dot X Y = 0 ∧ stepPt3Dot X Z = 0 ∧ stepPt3Dot Y Z = 0 ∧
+  stepPt3Cross Z X = Y ∧
+  (∃ ka : CReal, (0 : CReal) < ka ∧ a = stepPt3Scale ka Z) ∧
+  (∃ kr : CReal, (0 : CReal) < kr ∧
+    stepPt3Sub r (stepPt3Scale (stepPt3Dot r Z) Z) = stepPt3Scale kr X)
 
 /-- Relational frame denotation for `AXIS2_PLACEMENT_3D`. -/
 def StepDenoteAx2_3D (env : StepEnv) (sL : CReal) (ax2Id : EntityId) (O X Y Z : Pt3) : Prop :=
@@ -990,9 +991,9 @@ def StepDenoteAx2_3D (env : StepEnv) (sL : CReal) (ax2Id : EntityId) (O X Y Z : 
          a = (CReal.ofRat ax, CReal.ofRat ay, CReal.ofRat az)) ∧
     (match refOpt with
      | none =>
-         (pt3NormSq (pt3Cross a ((1 : CReal), (0 : CReal), (0 : CReal))) ≠ 0 ∧
+         (stepPt3NormSq (stepPt3Cross a ((1 : CReal), (0 : CReal), (0 : CReal))) ≠ 0 ∧
            r = ((1 : CReal), (0 : CReal), (0 : CReal))) ∨
-         (pt3NormSq (pt3Cross a ((1 : CReal), (0 : CReal), (0 : CReal))) = 0 ∧
+         (stepPt3NormSq (stepPt3Cross a ((1 : CReal), (0 : CReal), (0 : CReal))) = 0 ∧
            r = ((0 : CReal), (1 : CReal), (0 : CReal)))
      | some rId => ∃ rx ry rz, env rId = some (.direction [rx, ry, rz]) ∧
          r = (CReal.ofRat rx, CReal.ofRat ry, CReal.ofRat rz)) ∧
@@ -1008,44 +1009,50 @@ def StepDenoteSurf (env : StepEnv) (sL : CReal) (surfId : EntityId)
   match env surfId with
   | some (.plane posId) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
-        (∀ u v, S u v = pt3Add O (pt3Add (pt3Scale u X) (pt3Scale v Y))) ∧
+        (∀ u v, S u v = stepPt3Add O (stepPt3Add (stepPt3Scale u X) (stepPt3Scale v Y))) ∧
         (∀ u v, Ngeom u v = Z)
   | some (.cylSurf posId r) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
         let R := sL * CReal.ofRat r
-        (∀ u v, S u v = pt3Add O (pt3Add
-          (pt3Scale R (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale v Z))) ∧
-        (∀ u v, Ngeom u v = pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y))
+        (∀ u v, S u v = stepPt3Add O (stepPt3Add
+          (stepPt3Scale R (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale v Z))) ∧
+        (∀ u v, Ngeom u v = stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y))
   | some (.coneSurf posId r0 ang) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
         let R0 := sL * CReal.ofRat r0
         let al := CReal.ofRat ang
-        (∀ u v, S u v = pt3Add O (pt3Add
-          (pt3Scale (R0 + v * cSin al) (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale (v * cCos al) Z))) ∧
-        (∀ u v, Ngeom u v = pt3Sub
-          (pt3Scale (cCos al) (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale (cSin al) Z))
+        (∀ u v, S u v = stepPt3Add O (stepPt3Add
+          (stepPt3Scale (R0 + v * cSin al)
+            (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale (v * cCos al) Z))) ∧
+        (∀ u v, Ngeom u v = stepPt3Sub
+          (stepPt3Scale (cCos al)
+            (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale (cSin al) Z))
   | some (.sphereSurf posId r) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
         let R := sL * CReal.ofRat r
-        (∀ u v, S u v = pt3Add O (pt3Add
-          (pt3Scale (R * cCos v) (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale (R * cSin v) Z))) ∧
-        (∀ u v, Ngeom u v = pt3Add
-          (pt3Scale (cCos v) (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale (cSin v) Z))
+        (∀ u v, S u v = stepPt3Add O (stepPt3Add
+          (stepPt3Scale (R * cCos v)
+            (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale (R * cSin v) Z))) ∧
+        (∀ u v, Ngeom u v = stepPt3Add
+          (stepPt3Scale (cCos v)
+            (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale (cSin v) Z))
   | some (.torusSurf posId rMaj rMin) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
         let R := sL * CReal.ofRat rMaj
         let r := sL * CReal.ofRat rMin
-        (∀ u v, S u v = pt3Add O (pt3Add
-          (pt3Scale (R + r * cCos v) (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale (r * cSin v) Z))) ∧
-        (∀ u v, Ngeom u v = pt3Add
-          (pt3Scale (cCos v) (pt3Add (pt3Scale (cCos u) X) (pt3Scale (cSin u) Y)))
-          (pt3Scale (cSin v) Z))
+        (∀ u v, S u v = stepPt3Add O (stepPt3Add
+          (stepPt3Scale (R + r * cCos v)
+            (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale (r * cSin v) Z))) ∧
+        (∀ u v, Ngeom u v = stepPt3Add
+          (stepPt3Scale (cCos v)
+            (stepPt3Add (stepPt3Scale (cCos u) X) (stepPt3Scale (cSin u) Y)))
+          (stepPt3Scale (cSin v) Z))
   | some (.bSplineSurf _ _ _ _ _ _ _) => True
   | some (.ratBSplineSurf _ _ _ _ _ _ _ _) => True
   | some (.revSurf _ _) => True
@@ -1056,7 +1063,7 @@ def StepDenoteSurf (env : StepEnv) (sL : CReal) (surfId : EntityId)
 /-- Topological face normal `N_topo = ±N_geom` (flipped when `sameSense = false` or inside
 a void `ORIENTED_CLOSED_SHELL(..., .F.)`). -/
 noncomputable def stepEffectiveNormal (sameSense shellOrient : Bool) (Ngeom : Pt3) : Pt3 :=
-  if sameSense == shellOrient then Ngeom else pt3Neg Ngeom
+  if sameSense == shellOrient then Ngeom else stepPt3Neg Ngeom
 
 /-- Optional `PCURVE` consistency: whenever an `EDGE_CURVE` carries a `SURFACE_CURVE` with
 2D `PCURVE`s, every attached `PCURVE` `C_2D(t)` maps via its basis surface `S_f` within `ε`
@@ -1085,19 +1092,21 @@ def StepDenoteBasicCurve (env : StepEnv) (sL : CReal) (crvId : EntityId)
         StepDenotePt env sL pId P0 ∧
         env vId = some (.vector dId mag) ∧
         env dId = some (.direction [dx, dy, dz]) ∧
-        pt3NormSq du = 1 ∧
+        stepPt3NormSq du = 1 ∧
         (∃ k : CReal, (0 : CReal) < k ∧
-          (CReal.ofRat dx, CReal.ofRat dy, CReal.ofRat dz) = pt3Scale k du) ∧
-        ∀ t, C t = pt3Add P0 (pt3Scale (t * (sL * CReal.ofRat mag)) du)
+          (CReal.ofRat dx, CReal.ofRat dy, CReal.ofRat dz) = stepPt3Scale k du) ∧
+        ∀ t, C t = stepPt3Add P0 (stepPt3Scale (t * (sL * CReal.ofRat mag)) du)
   | some (.circle posId r) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
         let R := sL * CReal.ofRat r
-        ∀ t, C t = pt3Add O (pt3Scale R (pt3Add (pt3Scale (cCos t) X) (pt3Scale (cSin t) Y)))
+        ∀ t, C t = stepPt3Add O
+          (stepPt3Scale R (stepPt3Add (stepPt3Scale (cCos t) X) (stepPt3Scale (cSin t) Y)))
   | some (.ellipse posId a b) =>
       ∃ O X Y Z, StepDenoteAx2_3D env sL posId O X Y Z ∧
         let A := sL * CReal.ofRat a
         let B := sL * CReal.ofRat b
-        ∀ t, C t = pt3Add O (pt3Add (pt3Scale (A * cCos t) X) (pt3Scale (B * cSin t) Y))
+        ∀ t, C t = stepPt3Add O
+          (stepPt3Add (stepPt3Scale (A * cCos t) X) (stepPt3Scale (B * cSin t) Y))
   | some (.bSplineCrv _ _ _ _) => True
   | some (.ratBSplineCrv _ _ _ _ _) => True
   | some (.polyline _) => True

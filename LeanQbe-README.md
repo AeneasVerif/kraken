@@ -319,12 +319,15 @@ showcases (`scripts/native_ci.sh`), CLI compiler flags, and full `audit_axioms` 
   chaining the `guestWmWasmBytes` theorem in `Claims/`.
 - **Experimental tactics:**
   - *`bv_decide_qbe` / `arisca_wasm_decide`:* Under default `import BvDecideQbe`, plain `bv_decide_qbe`
-    ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean)) solves through the sole
-    `AsmV2` Kissat shared object (`libkissat_qbe.so`) via `FFI` and mints a per-goal
-    `_leanqbe.bv_solve.ax` axiom outside the compiled certificates' kernel cone, while
-    `bv_decide_qbe (arisca := true)` has no FFI path and fails closed unless
-    `BvDecideQbe.AriscaRunExec` is imported (the legacy `WasmAriscaPilotTactic` is retired to a
-    doc-only stub with `0` axioms). Importing
+    ([BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean),
+    [BvSolveRunExec.lean](bv_decide_qbe/BvDecideQbe/BvSolveRunExec.lean)) routes through
+    `LeanQbe.Attest.probeExec` / `runExec` over the closed `483`-fn `bvSolveBufUnit` (`zero`
+    `libkissat_qbe.so`, `zero` `@[extern]` solver shims, `zero` `_leanqbe.bv_solve.ax` axioms):
+    default `.auto` executes the closed `byteSem` `@[native_realization]`s
+    `bvSolveReal{X64,Arm64}` natively on x86-64 / Arm64 (`≤ std3` + `_native_obs`) and falls back
+    to pure verified `interpFlatCallBA` on hosts without a `@[native_realization]`, while
+    `bv_decide_qbe (arisca := true)` fails closed unless `BvDecideQbe.AriscaRunExec` is imported
+    (the legacy `WasmAriscaPilotTactic` is retired to a doc-only stub with `0` axioms). Importing
     [BvDecideQbe.AriscaRunExec](bv_decide_qbe/BvDecideQbe/AriscaRunExec.lean) routes
     `arisca_wasm_decide` and `bv_decide_qbe (arisca := true)` through `runExec` over `425`-fn
     `shippedAriscaWasmUnit`: default `.auto` on x86-64 runs the closed `byteSem`

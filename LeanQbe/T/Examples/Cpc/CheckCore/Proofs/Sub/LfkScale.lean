@@ -315,7 +315,7 @@ private theorem realLit_isSome_of_rawDagCtx {wfMode : WfMode} {p0 pC : BitVec 64
   · simp only [Bind.bind, Option.bind, hopS, har] at hvalEq
     split at hvalEq
     · cases hvalEq
-    · rw [hex] at hvalEq; dsimp only at hvalEq
+    · rw [hex] at hvalEq; dsimp only [NodeOp.casesOn] at hvalEq
       split at hvalEq
       · rename_i hcond
         simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hcond

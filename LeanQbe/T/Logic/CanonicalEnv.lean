@@ -19,6 +19,9 @@ glue, or re-exported lookup lemmas:
 -/
 
 set_option autoImplicit false
+set_option backward.match.sparseCases false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
 public section
 
@@ -177,13 +180,18 @@ theorem names_eq_of_sigs_eq {tbl : List SpecEntry} {fs : List Fn}
 @[expose] def SegCert (deps : List SpecEntry) (fns : List Fn) (rows : List SpecEntry) : Prop :=
   ∀ Γ : Env, Γ.Sat deps → Γ.Sat rows → TableImpl Γ fns rows
 
-theorem TableImpl.append {Γ : Env} : ∀ {f₁ f₂ : List Fn} {r₁ r₂ : List SpecEntry},
+private theorem TableImpl.append_aux {Γ : Env} : ∀ {f₁ f₂ : List Fn} {r₁ r₂ : List SpecEntry},
     TableImpl Γ f₁ r₁ → f₁.length = r₁.length → TableImpl Γ f₂ r₂ →
     TableImpl Γ (f₁ ++ f₂) (r₁ ++ r₂)
   | [], _, [], _, _, _, h₂ => h₂
-  | _ :: _, _, _ :: _, _, ⟨h, t⟩, hl, h₂ => ⟨h, TableImpl.append t (Nat.succ.inj hl) h₂⟩
+  | _ :: _, _, _ :: _, _, ⟨h, t⟩, hl, h₂ => ⟨h, TableImpl.append_aux t (Nat.succ.inj hl) h₂⟩
   | [], _, _ :: _, _, _, hl, _ => nomatch hl
   | _ :: _, _, [], _, h, _, _ => h.elim
+
+theorem TableImpl.append {Γ : Env} {f₁ f₂ : List Fn} {r₁ r₂ : List SpecEntry}
+    (h₁ : TableImpl Γ f₁ r₁) (hl : f₁.length = r₁.length) (h₂ : TableImpl Γ f₂ r₂) :
+    TableImpl Γ (f₁ ++ f₂) (r₁ ++ r₂) :=
+  TableImpl.append_aux h₁ hl h₂
 
 theorem TableImpl.append_sigs {Γ : Env} {f₁ f₂ : List Fn} {r₁ r₂ : List SpecEntry}
     (h₁ : TableImpl Γ f₁ r₁) (hsig : r₁.map SpecEntry.sig = f₁.map Fn.sig)
@@ -193,15 +201,20 @@ theorem TableImpl.append_sigs {Γ : Env} {f₁ f₂ : List Fn} {r₁ r₂ : List
     simp only [List.length_map] at hlen
     exact hlen.symm) h₂
 
-theorem AllFns.append {P : Fn → Prop} :
+private theorem AllFns.append_aux {P : Fn → Prop} :
     ∀ {f₁ f₂ : List Fn}, AllFns P f₁ → AllFns P f₂ → AllFns P (f₁ ++ f₂)
   | [], _, _, h₂ => h₂
-  | _ :: _, _, ⟨h, t⟩, h₂ => ⟨h, AllFns.append t h₂⟩
+  | _ :: _, _, ⟨h, t⟩, h₂ => ⟨h, AllFns.append_aux t h₂⟩
+
+theorem AllFns.append {P : Fn → Prop} {f₁ f₂ : List Fn}
+    (h₁ : AllFns P f₁) (h₂ : AllFns P f₂) : AllFns P (f₁ ++ f₂) :=
+  AllFns.append_aux h₁ h₂
 
 theorem Module.fns_namesNodup_of_checkAcyclic {M : Module}
     (hchk : M.checkAcyclic = true) : (M.fns.map Fn.name).Nodup := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hchk
-  exact (List.nodup_append.mp (Module.namesNodup_of_checkNamesNodup hchk.1)).1
+  dsimp only [Module.checkAcyclic] at hchk
+  exact (List.nodup_append.mp
+    (Module.namesNodup_of_checkNamesNodup ((Bool.and_eq_true _ _).mp hchk).1)).1
 
 theorem nodup_of_checkAcyclic {M : Module} {tbl : List SpecEntry}
     (hchk : M.checkAcyclic = true)
@@ -265,14 +278,11 @@ end
 @[expose] def SigTrie.findBytes : List UInt8 → SigTrie → Option (List Ty × List Ty)
   | [], .node p _ => p
   | b :: bs, .node _ cs =>
-    match SigTrieList.find b cs with
-    | some sub => SigTrie.findBytes bs sub
-    | none => none
+    Option.casesOn (SigTrieList.find b cs) none fun sub => SigTrie.findBytes bs sub
 
 @[expose] def SigTrie.hasSig (t : SigTrie) (f : Sym) (as bs : List Ty) : Bool :=
-  match t.findBytes f.toByteArray.data.toList with
-  | some (as', bs') => Ty.listBeq as' as && Ty.listBeq bs' bs
-  | none => false
+  Option.casesOn (t.findBytes f.toByteArray.data.toList) false fun p =>
+    Ty.listBeq p.1 as && Ty.listBeq p.2 bs
 
 mutual
 @[expose] def Expr.checkCallsTrie (t : SigTrie) (exits : List Sym) {rs : List Ty} :
@@ -308,24 +318,21 @@ end
 @[expose] def SigTrie.insertExterns (t : SigTrie) : List Extern → Option SigTrie
   | [] => some t
   | ex :: exs =>
-    match t.insertBytes (ex.as, ex.rs) ex.name.toByteArray.data.toList with
-    | some t' => SigTrie.insertExterns t' exs
-    | none => none
+    Option.casesOn (t.insertBytes (ex.as, ex.rs) ex.name.toByteArray.data.toList) none
+      fun t' => SigTrie.insertExterns t' exs
 
 @[expose] def Module.checkFnsCallsTrie (exits : List Sym) (t : SigTrie) : List Fn → Bool
   | [] => true
   | fn :: fns =>
     fn.checkCallsTrie t exits &&
-    match t.insertBytes (fn.as, fn.rs) fn.name.toByteArray.data.toList with
-    | some t' => Module.checkFnsCallsTrie exits t' fns
-    | none => false
+    Option.casesOn (t.insertBytes (fn.as, fn.rs) fn.name.toByteArray.data.toList) false
+      fun t' => Module.checkFnsCallsTrie exits t' fns
 
 /-- Linear-time byte-trie acyclicity and `namesNodup` check for `M : Module`,
 reducible by `t_kernel_rfl` without `O(N^2)` prefix scans. -/
 @[expose] def Module.checkAcyclicTrie (M : Module) : Bool :=
-  match SigTrie.insertExterns .empty M.externs with
-  | some t => Module.checkFnsCallsTrie M.exits t M.fns
-  | none => false
+  Option.casesOn (SigTrie.insertExterns .empty M.externs) false
+    fun t => Module.checkFnsCallsTrie M.exits t M.fns
 
 private theorem toBytes_inj {s₁ s₂ : Sym}
     (h : s₁.toByteArray.data.toList = s₂.toByteArray.data.toList) : s₁ = s₂ := by
@@ -350,42 +357,46 @@ private theorem SigTrieList.find_modify_self (k : UInt8) (f : SigTrie → Option
       ∃ sub, f ((SigTrieList.find k cs).getD .empty) = some sub ∧
         SigTrieList.find k cs' = some sub
   | .nil, cs', h => by
-    simp only [SigTrieList.modify, Option.map_eq_some_iff] at h
+    dsimp only [SigTrieList.modify] at h
+    rw [Option.map_eq_some_iff] at h
     rcases h with ⟨sub, hf, rfl⟩
-    exact ⟨sub, hf, by simp only [SigTrieList.find, beq_self_eq_true, ↓reduceIte]⟩
+    refine ⟨sub, hf, ?_⟩
+    dsimp only [SigTrieList.find]
+    simp only [beq_self_eq_true, ↓reduceIte]
   | .cons c v rest, cs', h => by
-    simp only [SigTrieList.modify] at h
+    dsimp only [SigTrieList.modify] at h
     split at h
     · rename_i hck
-      simp only [Option.map_eq_some_iff] at h
+      rw [Option.map_eq_some_iff] at h
       rcases h with ⟨sub, hf, rfl⟩
       refine ⟨sub, ?_, ?_⟩ <;>
-        simp only [SigTrieList.find, hck, ↓reduceIte, Option.getD_some, hf]
+        (dsimp only [SigTrieList.find]; simp only [hck, ↓reduceIte, Option.getD_some, hf])
     · rename_i hck
-      simp only [Option.map_eq_some_iff] at h
+      rw [Option.map_eq_some_iff] at h
       rcases h with ⟨rest', hmod, rfl⟩
       obtain ⟨sub, hf, hfind⟩ := SigTrieList.find_modify_self k f hmod
       refine ⟨sub, ?_, ?_⟩ <;>
-        simp only [SigTrieList.find, hck, Bool.false_eq_true, ↓reduceIte, hf, hfind]
+        (dsimp only [SigTrieList.find]; simp only [hck, Bool.false_eq_true, ↓reduceIte, hf, hfind])
 
 private theorem SigTrieList.find_modify_ne {k k' : UInt8} (hne : k' ≠ k)
     (f : SigTrie → Option SigTrie) :
     ∀ {cs cs' : SigTrieList}, SigTrieList.modify k f cs = some cs' →
       SigTrieList.find k' cs' = SigTrieList.find k' cs
   | .nil, cs', h => by
-    simp only [SigTrieList.modify, Option.map_eq_some_iff] at h
+    dsimp only [SigTrieList.modify] at h
+    rw [Option.map_eq_some_iff] at h
     rcases h with ⟨sub, _, rfl⟩
-    simp only [SigTrieList.find]
+    dsimp only [SigTrieList.find]
     split
     · rename_i heq; exact absurd (u8_beq_eq heq) hne.symm
     · rfl
   | .cons c v rest, cs', h => by
-    simp only [SigTrieList.modify] at h
+    dsimp only [SigTrieList.modify] at h
     split at h
     · rename_i hck
-      simp only [Option.map_eq_some_iff] at h
+      rw [Option.map_eq_some_iff] at h
       rcases h with ⟨sub, _, rfl⟩
-      simp only [SigTrieList.find]
+      dsimp only [SigTrieList.find]
       split
       · rename_i hck'
         have e1 := u8_beq_eq hck
@@ -393,9 +404,9 @@ private theorem SigTrieList.find_modify_ne {k k' : UInt8} (hne : k' ≠ k)
         exact absurd (e2.symm.trans e1) hne
       · rfl
     · rename_i hck
-      simp only [Option.map_eq_some_iff] at h
+      rw [Option.map_eq_some_iff] at h
       rcases h with ⟨rest', hmod, rfl⟩
-      simp only [SigTrieList.find]
+      dsimp only [SigTrieList.find]
       split
       · rfl
       · exact SigTrieList.find_modify_ne hne f hmod
@@ -403,17 +414,20 @@ private theorem SigTrieList.find_modify_ne {k k' : UInt8} (hne : k' ≠ k)
 private theorem SigTrie.insertBytes_self (s : List Ty × List Ty) :
     ∀ (k : List UInt8) {t t' : SigTrie},
       t.insertBytes s k = some t' → t.findBytes k = none ∧ t'.findBytes k = some s
-  | [], .node (some _) _, _, h => by simp [SigTrie.insertBytes] at h
+  | [], .node (some _) _, _, h => by dsimp only [SigTrie.insertBytes] at h; cases h
   | [], .node none cs, t', h => by
-    simp only [SigTrie.insertBytes, Option.some.injEq] at h
-    cases h
+    dsimp only [SigTrie.insertBytes] at h
+    cases Option.some.inj h
     exact ⟨rfl, rfl⟩
   | b :: bs, .node p cs, t', h => by
-    simp only [SigTrie.insertBytes, Option.map_eq_some_iff] at h
+    dsimp only [SigTrie.insertBytes] at h
+    rw [Option.map_eq_some_iff] at h
     rcases h with ⟨cs', hmod, rfl⟩
     obtain ⟨sub, hsub, hfind⟩ := SigTrieList.find_modify_self b (SigTrie.insertBytes s bs) hmod
     have ih := SigTrie.insertBytes_self s bs hsub
-    simp only [SigTrie.findBytes, hfind, ih.2, and_true]
+    dsimp only [SigTrie.findBytes]
+    rw [hfind]
+    refine ⟨?_, ih.2⟩
     cases hfb : SigTrieList.find b cs with
     | none => rfl
     | some v =>
@@ -425,16 +439,18 @@ private theorem SigTrie.insertBytes_ne (s : List Ty × List Ty) :
       t.insertBytes s k = some t' → t'.findBytes k' = t.findBytes k'
   | [], [], hne, _, _, _ => absurd rfl hne
   | [], b' :: bs', _, .node none _, t', h => by
-    simp only [SigTrie.insertBytes, Option.some.injEq] at h
-    cases h
+    dsimp only [SigTrie.insertBytes] at h
+    cases Option.some.inj h
     rfl
-  | [], b' :: bs', _, .node (some _) _, _, h => by simp [SigTrie.insertBytes] at h
+  | [], b' :: bs', _, .node (some _) _, _, h => by dsimp only [SigTrie.insertBytes] at h; cases h
   | b :: bs, [], _, .node p cs, t', h => by
-    simp only [SigTrie.insertBytes, Option.map_eq_some_iff] at h
+    dsimp only [SigTrie.insertBytes] at h
+    rw [Option.map_eq_some_iff] at h
     rcases h with ⟨_, _, rfl⟩
     rfl
   | b :: bs, b' :: bs', hne, .node p cs, t', h => by
-    simp only [SigTrie.insertBytes, Option.map_eq_some_iff] at h
+    dsimp only [SigTrie.insertBytes] at h
+    rw [Option.map_eq_some_iff] at h
     rcases h with ⟨cs', hmod, rfl⟩
     by_cases hb : b' = b
     · subst hb
@@ -442,12 +458,15 @@ private theorem SigTrie.insertBytes_ne (s : List Ty × List Ty) :
       obtain ⟨sub, hsub, hfind⟩ :=
         SigTrieList.find_modify_self b' (SigTrie.insertBytes s bs) hmod
       have ih := SigTrie.insertBytes_ne s hne' hsub
-      simp only [SigTrie.findBytes, hfind, ih]
+      dsimp only [SigTrie.findBytes]
+      rw [hfind]; dsimp only
+      rw [ih]
       cases hfb : SigTrieList.find b' cs with
-      | none => simp only [Option.getD_none, SigTrie.findBytes_empty]
+      | none => rw [Option.getD_none, SigTrie.findBytes_empty]
       | some v => rfl
     · have hne_cs := SigTrieList.find_modify_ne hb (SigTrie.insertBytes s bs) hmod
-      simp only [SigTrie.findBytes, hne_cs]
+      dsimp only [SigTrie.findBytes]
+      rw [hne_cs]
 
 private def SigTrie.Matches (t : SigTrie) (sigs : List SigEntry) : Prop :=
   (∀ f as bs, (f, as, bs) ∈ sigs → t.findBytes f.toByteArray.data.toList = some (as, bs)) ∧
@@ -491,12 +510,12 @@ private theorem SigTrie.matches_insert {t t' : SigTrie} {sigs : List SigEntry}
 private theorem SigTrie.hasSig_mem {t : SigTrie} {sigs : List SigEntry}
     (hm : t.Matches sigs) {f : Sym} {as bs : List Ty}
     (h : t.hasSig f as bs = true) : (f, as, bs) ∈ sigs := by
-  simp only [SigTrie.hasSig] at h
+  dsimp only [SigTrie.hasSig] at h
   cases hfb : t.findBytes f.toByteArray.data.toList with
-  | none => simp [hfb] at h
+  | none => rw [hfb] at h; cases h
   | some p =>
     rcases p with ⟨as', bs'⟩
-    rw [hfb] at h
+    rw [hfb] at h; dsimp only at h
     simp only [Bool.and_eq_true, Ty.listBeq_iff_eq] at h
     rcases h with ⟨rfl, rfl⟩
     obtain ⟨f', hf', hmem⟩ := hm.2 _ _ hfb
@@ -513,30 +532,36 @@ private theorem Expr.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigEnt
   | .load _ _ k, h => Expr.callsOk_of_checkCallsTrie hm (k ()) h
   | .store _ _ k, h => Expr.callsOk_of_checkCallsTrie hm k h
   | .call f (as := as) (bs := bs) _ k _, h => by
-    simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
-    exact ⟨SigTrie.hasSig_mem hm h.1, Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h.2⟩
+    dsimp only [Expr.checkCallsTrie] at h
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    exact ⟨SigTrie.hasSig_mem hm h1, Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h2⟩
   | .callTable tbl (as := as) (bs := bs) _ _ k, h => by
-    simp only [Expr.checkCallsTrie, Bool.and_eq_true, List.all_eq_true] at h
-    exact ⟨fun f hf => SigTrie.hasSig_mem hm (h.1 f hf),
-      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h.2⟩
+    dsimp only [Expr.checkCallsTrie] at h
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    exact ⟨fun f hf => SigTrie.hasSig_mem hm (List.all_eq_true.mp h1 f hf),
+      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h2⟩
   | .callInd _ (bs := bs) _ k, h => Expr.callsOk_of_checkCallsTrie hm (k (Tup.units bs)) h
   | .stackalloc _ _ (ts := ts) body k, h => by
-    simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
-    exact ⟨Expr.callsOk_of_checkCallsTrie hm (body () ()) h.1,
-      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units ts)) h.2⟩
+    dsimp only [Expr.checkCallsTrie] at h
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    exact ⟨Expr.callsOk_of_checkCallsTrie hm (body () ()) h1,
+      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units ts)) h2⟩
   | .jnz _ t' e', h => by
-    simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
-    exact ⟨Expr.callsOk_of_checkCallsTrie hm t' h.1,
-      Expr.callsOk_of_checkCallsTrie hm e' h.2⟩
+    dsimp only [Expr.checkCallsTrie] at h
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    exact ⟨Expr.callsOk_of_checkCallsTrie hm t' h1,
+      Expr.callsOk_of_checkCallsTrie hm e' h2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
   | .exit f _, h => by
-    simp only [Expr.checkCallsTrie, List.any_eq_true, beq_iff_eq] at h
+    dsimp only [Expr.checkCallsTrie] at h
+    simp only [List.any_eq_true, beq_iff_eq] at h
     rcases h with ⟨s, hs, rfl⟩
     exact hs
   | .group (sig := sig) bodies k, h => by
-    simp only [Expr.checkCallsTrie, Bool.and_eq_true] at h
-    exact ⟨Blocks.callsOk_of_checkCallsTrie hm (bodies (Tup.units sig)) h.1,
-      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units sig)) h.2⟩
+    dsimp only [Expr.checkCallsTrie] at h
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    exact ⟨Blocks.callsOk_of_checkCallsTrie hm (bodies (Tup.units sig)) h1,
+      Expr.callsOk_of_checkCallsTrie hm (k (Tup.units sig)) h2⟩
 
 private theorem Blocks.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigEntry}
     {exits : List Sym} {rs : List Ty} (hm : t.Matches sigs) :
@@ -544,9 +569,10 @@ private theorem Blocks.callsOk_of_checkCallsTrie {t : SigTrie} {sigs : List SigE
     Blocks.checkCallsTrie t exits bs = true → bs.callsOk sigs exits
   | _, .nil, _ => trivial
   | _, .cons b bs, h => by
-    simp only [Blocks.checkCallsTrie, Bool.and_eq_true] at h
-    exact ⟨Expr.callsOk_of_checkCallsTrie hm (b (Tup.units _)) h.1,
-      Blocks.callsOk_of_checkCallsTrie hm bs h.2⟩
+    dsimp only [Blocks.checkCallsTrie] at h
+    have ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h
+    exact ⟨Expr.callsOk_of_checkCallsTrie hm (b (Tup.units _)) h1,
+      Blocks.callsOk_of_checkCallsTrie hm bs h2⟩
 end
 
 private theorem SigTrie.matches_iff {t : SigTrie} {s₁ s₂ : List SigEntry}
@@ -562,15 +588,15 @@ private theorem insertExterns_ok :
         (∀ x ∈ exts.map Extern.name, x ∉ sigs.map Prod.fst) ∧
         t'.Matches (exts.map Extern.sig ++ sigs)
   | [], t, t', sigs, hm, h => by
-    simp only [SigTrie.insertExterns, Option.some.injEq] at h
-    cases h
+    dsimp only [SigTrie.insertExterns] at h
+    cases Option.some.inj h
     exact ⟨.nil, fun _ hx => by simp at hx, hm⟩
   | ex :: exs, t, t', sigs, hm, h => by
-    simp only [SigTrie.insertExterns] at h
+    dsimp only [SigTrie.insertExterns] at h
     cases hi : t.insertBytes (ex.as, ex.rs) ex.name.toByteArray.data.toList with
-    | none => simp [hi] at h
+    | none => rw [hi] at h; cases h
     | some t₁ =>
-      rw [hi] at h
+      rw [hi] at h; dsimp only at h
       obtain ⟨hnin, hm₁⟩ := SigTrie.matches_insert hm hi
       obtain ⟨hnd, hdisj, hm'⟩ := insertExterns_ok exs hm₁ h
       have hne_ex : ex.name ∉ exs.map Extern.name := fun hmem =>
@@ -604,12 +630,12 @@ private theorem checkFnsCallsTrie_ok (exits : List Sym) (extSigs : List SigEntry
   | seen, [], _, _, _ =>
     ⟨.nil, (fun _ h => nomatch h), (fun pre _ _ h => by cases pre <;> simp at h)⟩
   | seen, f :: fs, t, hm, h => by
-    simp only [Module.checkFnsCallsTrie, Bool.and_eq_true] at h
-    rcases h with ⟨hcall, hrest⟩
+    dsimp only [Module.checkFnsCallsTrie] at h
+    have ⟨hcall, hrest⟩ := (Bool.and_eq_true _ _).mp h
     cases hi : t.insertBytes (f.as, f.rs) f.name.toByteArray.data.toList with
-    | none => simp [hi] at hrest
+    | none => rw [hi] at hrest; cases hrest
     | some t₁ =>
-      rw [hi] at hrest
+      rw [hi] at hrest; dsimp only at hrest
       obtain ⟨hnin, hm₁⟩ := SigTrie.matches_insert hm hi
       have hm₁' : t₁.Matches ((seen ++ [f]).map Fn.sig ++ extSigs) :=
         SigTrie.matches_iff hm₁ fun e => by
@@ -653,11 +679,11 @@ private theorem checkAcyclicTrie_sound {M : Module} (hchk : M.checkAcyclicTrie =
     M.namesNodup ∧
       ∀ pre fn post, M.fns = pre ++ fn :: post →
         fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits := by
-  simp only [Module.checkAcyclicTrie] at hchk
+  dsimp only [Module.checkAcyclicTrie] at hchk
   cases he : SigTrie.insertExterns .empty M.externs with
-  | none => simp [he] at hchk
+  | none => rw [he] at hchk; cases hchk
   | some t₀ =>
-    rw [he] at hchk
+    rw [he] at hchk; dsimp only at hchk
     obtain ⟨hnd_ext, _, hm₀⟩ := insertExterns_ok M.externs SigTrie.matches_empty he
     have hm₀' : t₀.Matches ([].map Fn.sig ++ M.externs.map Extern.sig) := by
       simpa using hm₀

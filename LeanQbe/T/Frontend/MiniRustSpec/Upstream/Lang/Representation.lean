@@ -123,25 +123,20 @@ def decodeDiscriminant (T : Type) [Target T]
     (d : Discriminator) → m (Option Int)
   | .Known val => pure (some val)
   | .Invalid => pure none
-  | .Branch offset value_type fallback children => do
+  | .Branch offset value_type fallback ⟨entries⟩ => do
     let bytes ← accessor offset value_type.size
     match ← liftM (decodeIntBytes T value_type bytes).run with
     | none => pure none
     | some val =>
-      have _hent := SpecMap.entries_sizeOf_lt children
-      match hfind :
-          children.entries.find? (fun ((start, «end»), _) => start ≤ val && val < «end») with
-      | some (_, child) =>
-        have _hlt := list_find?_sizeOf_lt
-          (fun ((start, «end»), _) => start ≤ val && val < «end») children.entries hfind
-        decodeDiscriminant T accessor child
-      | none =>
-        decodeDiscriminant T accessor fallback
-termination_by d => sizeOf d
-decreasing_by
-  all_goals
-    try simp only [Prod.mk.sizeOf_spec] at *
-    simp_wf; omega
+      let rec go : List ((Int × Int) × Discriminator) → m (Option (Option Int))
+        | [] => pure none
+        | ((start, «end»), child) :: rest =>
+          if start ≤ val && val < «end» then some <$> decodeDiscriminant T accessor child
+          else go rest
+      match ← go entries with
+      | some res => pure res
+      | none => decodeDiscriminant T accessor fallback
+termination_by structural d => d
 
 /-- Non-recursive decoder for wide pointers matching `PtrType.asWidePair` + `Ty.decode`. -/
 def decodeWidePtr (T : Type) [Target T] {Prov : Type} [BEq Prov]
@@ -200,6 +195,15 @@ end RepresentationHelpers
 
 namespace Ty
 
+def decodeArrayElemsWith {Prov : Type}
+    (bytes : SpecList (AbstractByte Prov)) (elem_size : Size)
+    (decElem : SpecList (AbstractByte Prov) → OptionM PanicSig (Value Prov))
+    (idx : Nat) (remaining : Nat) : OptionM PanicSig (List (Value Prov)) :=
+  (List.range remaining).mapM fun k => do
+    let elem_bytes ← liftM
+      (bytes.subsliceWithLengthM (Int.ofNat (idx + k) * elem_size.bytes) elem_size.bytes)
+    decElem elem_bytes
+
 mutual
   /-- Decode a byte list into a MiniRust value according to `self`
   (`spec/lang/representation.md`). -/
@@ -253,7 +257,7 @@ mutual
       let full_size ← liftM (elem_size.mulM count)
       if bytes.len != full_size.bytes then
         liftM (specPanic "decode of Type::Array with invalid length")
-      let vals ← decodeArrayElems T bytes elem elem_size 0 count.toNat
+      let vals ← decodeArrayElemsWith bytes elem_size (Ty.decode T elem) 0 count.toNat
       return .Tuple vals
     | .Union _ chunks size _ =>
       if bytes.len != size.bytes then
@@ -261,27 +265,16 @@ mutual
       let chunk_data ← chunks.mapM fun (offset, csize) =>
         liftM (bytes.subsliceWithLengthM offset.bytes csize.bytes)
       return .Union chunk_data
-    | .Enum variants _ discriminator size _ =>
+    | .Enum ⟨entries⟩ _ discriminator size _ =>
       if bytes.len != size.bytes then
         liftM (specPanic "decode of Type::Enum with invalid length")
       let discOpt ← liftM (decodeDiscriminant T
         (fun offset sz => bytes.subsliceWithLengthM offset.bytes sz.bytes) discriminator)
       let discriminant ← liftOpt discOpt
-      match hvar : variants.get discriminant with
-      | none => liftM (specPanic "Map::index_at: missing key")
-      | some ⟨vty, _vtagger⟩ =>
-        have _hlt := SpecMap.get_sizeOf_lt variants discriminant hvar
-        let value ← Ty.decode T vty bytes
-        return .Variant discriminant value
+      decodeEnumVariant T bytes discriminant entries
     | .Slice _ => liftM (specPanic "decode of Type::Slice")
     | .TraitObject _ => liftM (specPanic "decode of Type::TraitObject")
-  termination_by (sizeOf self, 0)
-  decreasing_by
-    all_goals
-      try simp only [Variant.mk.sizeOf_spec] at *
-      first
-      | (apply Prod.Lex.left; simp_wf; omega)
-      | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural self
 
   /-- Decode tuple fields left-to-right for `Ty.decode`. -/
   def decodeTupleFields (T : Type) [Target T] {Prov : Type} [BEq Prov]
@@ -295,28 +288,37 @@ mutual
       let v ← Ty.decode T fty subslice
       let vs ← decodeTupleFields T bytes rest
       return v :: vs
-  termination_by fields => (sizeOf fields, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first
-      | (apply Prod.Lex.left; simp_wf; omega)
-      | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural fields => fields
 
-  /-- Decode array elements sequentially for `Ty.decode`. -/
-  def decodeArrayElems (T : Type) [Target T] {Prov : Type} [BEq Prov]
-      (bytes : SpecList (AbstractByte Prov)) (elem : Ty) (elem_size : Size)
-      (idx : Nat) : (remaining : Nat) → OptionM PanicSig (List (Value Prov))
-    | 0 => pure []
-    | remaining + 1 => do
-      let elem_bytes ← liftM
-        (bytes.subsliceWithLengthM (Int.ofNat idx * elem_size.bytes) elem_size.bytes)
-      let v ← Ty.decode T elem elem_bytes
-      let vs ← decodeArrayElems T bytes elem elem_size (idx + 1) remaining
-      return v :: vs
-  termination_by remaining => (sizeOf elem, remaining)
-  decreasing_by all_goals (apply Prod.Lex.right; omega)
+  def decodeEnumVariant (T : Type) [Target T] {Prov : Type} [BEq Prov]
+      (bytes : SpecList (AbstractByte Prov)) (discriminant : _root_.Int) :
+      List (_root_.Int × Variant) → OptionM PanicSig (Value Prov)
+    | [] => liftM (specPanic "Map::index_at: missing key")
+    | (ek, ⟨vty, _vtagger⟩) :: rest =>
+      if compare ek discriminant == .eq then do
+        let value ← Ty.decode T vty bytes
+        return .Variant discriminant value
+      else
+        decodeEnumVariant T bytes discriminant rest
+  termination_by structural entries => entries
 end
+
+/-- Decode array elements sequentially for `Ty.decode`. -/
+def decodeArrayElems (T : Type) [Target T] {Prov : Type} [BEq Prov]
+    (bytes : SpecList (AbstractByte Prov)) (elem : Ty) (elem_size : Size)
+    (idx : Nat) (remaining : Nat) : OptionM PanicSig (List (Value Prov)) :=
+  decodeArrayElemsWith bytes elem_size (Ty.decode T elem) idx remaining
+
+def encodeArrayElemsWith {Prov : Type}
+    (elem_size : Size) (encElem : Value Prov → PanicM (SpecList (AbstractByte Prov)))
+    (values : List (Value Prov)) : PanicM (SpecList (AbstractByte Prov)) := do
+  let mut out : SpecList (AbstractByte Prov) := []
+  for value in values do
+    let bytes ← encElem value
+    assertM (SpecList.len bytes == elem_size.bytes)
+      "encode of Type::Array: element byte length mismatch"
+    out := out ++ bytes
+  return out
 
 mutual
   /-- Encode a well-formed MiniRust value into bytes according to `self`
@@ -356,7 +358,7 @@ mutual
       assertM (SpecList.len values == count) "encode of Type::Array: element count mismatch"
       let lay ← elem.layout T
       let elem_size ← lay.expectSize "WF ensures array element is sized"
-      encodeArrayElems T elem elem_size values
+      encodeArrayElemsWith elem_size (Ty.encode T elem) values
     | .Union _ chunks size _ =>
       let .Union chunk_data := val
         | specPanic "encode of Type::Union called with non-Union value"
@@ -367,28 +369,13 @@ mutual
           "encode of Type::Union: chunk byte length mismatch"
         bytes ← SpecList.writeSubsliceAtIndexM bytes offset.bytes data
       return bytes
-    | .Enum variants _ _ _ _ =>
+    | .Enum ⟨entries⟩ _ _ _ _ =>
       let .Variant discriminant data := val
         | specPanic "encode of Type::Enum called with non-Variant value"
-      match hvar : variants.get discriminant with
-      | none => specPanic "Map::index_at: missing key"
-      | some ⟨vty, vtagger⟩ =>
-        have _hlt := SpecMap.get_sizeOf_lt variants discriminant hvar
-        let bytes0 ← Ty.encode T vty data
-        let ((), bytes1) ← StateT.run (encodeDiscriminant T (fun offset value_bytes => do
-          let cur : SpecList (AbstractByte Prov) ← get
-          let next ← liftM (SpecList.writeSubsliceAtIndexM cur offset.bytes value_bytes)
-          set next) vtagger) bytes0
-        return bytes1
+      encodeEnumVariant T discriminant data entries
     | .Slice _ => specPanic "encode of Type::Slice"
     | .TraitObject _ => specPanic "encode of Type::TraitObject"
-  termination_by (sizeOf self, 0)
-  decreasing_by
-    all_goals
-      try simp only [Variant.mk.sizeOf_spec] at *
-      first
-      | (apply Prod.Lex.left; simp_wf; omega)
-      | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural self
 
   /-- Encode tuple fields left-to-right into a byte buffer for `Ty.encode`. -/
   def encodeTupleFields (T : Type) [Target T] {Prov : Type} :
@@ -400,28 +387,30 @@ mutual
       let bytes' ← SpecList.writeSubsliceAtIndexM bytes offset.bytes enc
       encodeTupleFields T restFields restVals bytes'
     | _, _, _ => specPanic "encode of Type::Tuple: values/fields length mismatch"
-  termination_by fields _ _ => (sizeOf fields, 0)
-  decreasing_by
-    all_goals
-      try simp only [Prod.mk.sizeOf_spec] at *
-      first
-      | (apply Prod.Lex.left; simp_wf; omega)
-      | (apply Prod.Lex.right; simp_wf; omega)
+  termination_by structural fields _ _ => fields
 
-  /-- Encode array elements left-to-right for `Ty.encode`. -/
-  def encodeArrayElems (T : Type) [Target T] {Prov : Type}
-      (elem : Ty) (elem_size : Size) : (values : List (Value Prov)) →
-      PanicM (SpecList (AbstractByte Prov))
-    | [] => pure []
-    | value :: rest => do
-      let bytes ← Ty.encode T elem value
-      assertM (SpecList.len bytes == elem_size.bytes)
-        "encode of Type::Array: element byte length mismatch"
-      let restBytes ← encodeArrayElems T elem elem_size rest
-      return bytes ++ restBytes
-  termination_by values => (sizeOf elem, sizeOf values)
-  decreasing_by all_goals (apply Prod.Lex.right; simp_wf; omega)
+  def encodeEnumVariant (T : Type) [Target T] {Prov : Type}
+      (discriminant : _root_.Int) (data : Value Prov) :
+      List (_root_.Int × Variant) → PanicM (SpecList (AbstractByte Prov))
+    | [] => specPanic "Map::index_at: missing key"
+    | (ek, ⟨vty, vtagger⟩) :: rest =>
+      if compare ek discriminant == .eq then do
+        let bytes0 ← Ty.encode T vty data
+        let ((), bytes1) ← StateT.run (encodeDiscriminant T (fun offset value_bytes => do
+          let cur : SpecList (AbstractByte Prov) ← get
+          let next ← liftM (SpecList.writeSubsliceAtIndexM cur offset.bytes value_bytes)
+          set next) vtagger) bytes0
+        return bytes1
+      else
+        encodeEnumVariant T discriminant data rest
+  termination_by structural entries => entries
 end
+
+/-- Encode array elements left-to-right for `Ty.encode`. -/
+def encodeArrayElems (T : Type) [Target T] {Prov : Type}
+    (elem : Ty) (elem_size : Size) (values : List (Value Prov)) :
+    PanicM (SpecList (AbstractByte Prov)) :=
+  encodeArrayElemsWith elem_size (Ty.encode T elem) values
 
 end Ty
 

@@ -8,6 +8,7 @@
 #endif
 #include "brep_tier0_proto.h"
 #include "brep_bsp3d_proto.h"
+#include "brep_poly_bool_total_proto.h"
 #include "brep_step_v2_proto.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -520,7 +521,9 @@ enum {
     BREP_X64_MOD_STEP_EXPORT_V2 = 9,
     BREP_X64_MOD_STEP_VERIFY = 10,
     BREP_X64_MOD_XFORM_PROD = 11,
-    BREP_X64_MOD_MINK_PROD = 12
+    BREP_X64_MOD_MINK_PROD = 12,
+    BREP_X64_MOD_POLY_BOOL_TOTAL = 13,
+    BREP_X64_MOD_PROFILE_PROD = 14
 };
 
 enum {
@@ -610,7 +613,11 @@ enum {
     BREP_X64_FN_MINKP_CHAMFER = 71,
     BREP_X64_FN_MINKP_SHELL = 72,
     BREP_X64_FN_MINKP_SEP = 73,
-    BREP_X64_FN_TOTAL = 74
+    /* NativeBRepProfileProd (74..76; tracked in profile_prod_calls) */
+    BREP_X64_FN_PROF_PRODUCE_EXTRUDE = 74,
+    BREP_X64_FN_PROF_PRODUCE_REVOLVE = 75,
+    BREP_X64_FN_PROF_CHECK_WATERTIGHT = 76,
+    BREP_X64_FN_TOTAL = 77
 };
 
 typedef struct {
@@ -630,7 +637,13 @@ typedef struct {
     u64 step_verify_x64_calls; /* Live verified NativeBRepStepVerify x86-64 calls */
     u64 xform_prod_calls;      /* Live verified NativeBRepXformProd x86-64 calls */
     u64 mink_prod_calls;       /* Live verified NativeBRepMinkowskiProd x86-64 calls */
+    u64 pbt_calls;             /* Live verified NativeBRepPolyBoolTotal x86-64 calls */
+    u64 profile_prod_calls;    /* Live verified NativeBRepProfileProd x86-64 calls */
 } BrepX64CallStats;
+_Static_assert(sizeof(BrepX64CallStats) == 136, "BrepX64CallStats must be 136 bytes");
+_Static_assert(offsetof(BrepX64CallStats, pbt_calls) == 120, "BrepX64CallStats.pbt_calls");
+_Static_assert(offsetof(BrepX64CallStats, profile_prod_calls) == 128,
+               "BrepX64CallStats.profile_prod_calls must be at offset 128");
 
 #ifdef BREP_LINK_VERIFIED_X64
 /* All 43 kernel-verified SysV x86-64 symbols from verified_brep_pure_gpr_full_x64.o */
@@ -1104,6 +1117,11 @@ u64  brep_shell_finalize(BrepShell *sh);
 i32  brep_point_in_solid(BrepCtx *ctx, const BrepShell *sh, const BrepVec3Nf *pt);
 u64  brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_out,
                        const BrepShell *shA, const BrepShell *shB, u64 op_flags);
+bool brep_pbt_x64_available(void);
+bool brep_boolean_exec_poly_bool_total(BrepCtx *ctx, BrepShell *out_shell,
+                                       BrepBoolWitness *wit_out,
+                                       const BrepShell *shA, const BrepShell *shB,
+                                       u64 op_flags);
 u64  brep_cert_check(BrepCtx *ctx, BrepCertReport *report, const BrepBoolWitness *wit,
                      const BrepShell *shC, const BrepShell *shA, const BrepShell *shB);
 u64  brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,

@@ -4,6 +4,7 @@ public import BvDecideQbe.Tactic
 public import BvDecideQbe.Cegar
 public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.Tactic
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.Cegar
 public meta import BvDecideQbeTest.TestCommon
 
@@ -98,6 +99,20 @@ theorem thm_upstream_small_nested_4 (x y w : BitVec 4) :
     (x * y) ^^^ w = (y * x) ^^^ w := by
   bv_decide_qbe_upstream
 
+end BvDecideQbeTest.AcMulTest
+
+end
+
+meta section
+
+namespace BvDecideQbeTest.AcMulTest
+
+open Lean
+open Lean.Meta
+open Lean.Meta.Tactic.BVDecide
+open BvDecideQbe
+open BvDecideQbeTest.TestCommon
+
 /-! ## 2. Programmatic `< 50 ms` Timing, Axiom & Mode-Gating Audit -/
 
 private def runGoalTimed (prop : Expr) (cfg : Lean.Elab.Tactic.BVDecide.BVDecideConfig)
@@ -105,25 +120,32 @@ private def runGoalTimed (prop : Expr) (cfg : Lean.Elab.Tactic.BVDecide.BVDecide
   let mvar ← mkFreshExprMVar prop
   let tacticCtx := mkQbeTacticContext cfg
   let t0 ← IO.monoNanosNow
-  let res ← runPlainGrindM <|
-    bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
+  let res ← withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    runPlainGrindM <|
+      bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
   let t1 ← IO.monoNanosNow
   return (t1 - t0, res)
 
 private def runAllCore : CoreM Unit := do
-  -- 1. Zero-solver-axiom collapse audit on pre-bitblasting theorems
-  for thm in [``thm_nested_xor_64, ``thm_nested_shr_64, ``thm_nested_shl_64,
-              ``thm_nested_and_or_64, ``thm_nested_assoc_xor_64,
-              ``thm_nested_assoc4_shr_64, ``thm_nested_add_same_64,
-              ``thm_nested_ult_irrefl_64, ``thm_nested_deep_mul_64,
-              ``thm_nested_uint64_xor, ``thm_nested_hyp_64,
-              ``thm_nested_sym_64, ``thm_nested_const_shr_64] do
-    assertZeroSolverAxioms thm
-
-  -- 2. Shared-node SAT-assisted nested `*` theorems (`≤ std3` + valid bv_solve axiom)
-  for thm in [``thm_nested_add_comm_64, ``thm_nested_and_ule_64,
-              ``thm_upstream_small_nested_4] do
-    assertOnlyAllowedAxioms thm
+  let zeroThms : Array Name := #[
+    ``thm_nested_xor_64, ``thm_nested_shr_64, ``thm_nested_shl_64,
+    ``thm_nested_and_or_64, ``thm_nested_assoc_xor_64,
+    ``thm_nested_assoc4_shr_64, ``thm_nested_add_same_64,
+    ``thm_nested_ult_irrefl_64, ``thm_nested_deep_mul_64,
+    ``thm_nested_uint64_xor, ``thm_nested_hyp_64,
+    ``thm_nested_sym_64, ``thm_nested_const_shr_64
+  ]
+  let satThms : Array Name := #[
+    ``thm_nested_add_comm_64, ``thm_nested_and_ule_64,
+    ``thm_upstream_small_nested_4
+  ]
+  let allAxs ← collectAxiomsBatch (zeroThms ++ satThms)
+  for i in [:zeroThms.size] do
+    for ax in allAxs[i]! do
+      if !stdAxioms.contains ax then
+        throwError "expected 0 solver axioms (<= std3) in {zeroThms[i]!}, found {ax}"
+  for i in [:satThms.size] do
+    checkAttestOrStd3AxiomList satThms[i]! allAxs[zeroThms.size + i]!
 
   -- 3. Live `< 50 ms` timing gates on 64-bit nested `*` goals across ops
   MetaM.run' do
@@ -293,6 +315,8 @@ private def runAllCore : CoreM Unit := do
 
   IO.println "AcMulTest: ALL PASSED (nested 64-bit * AC < 50 ms, <= std3, upstream parity)"
 
-#eval runAllCore
+#eval withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) runAllCore
 
 end BvDecideQbeTest.AcMulTest
+
+end

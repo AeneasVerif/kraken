@@ -20,7 +20,7 @@ meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Meta
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Lit
 
 /-!
-# Pass-3 Kernel Walk, `abiClean`, & `noLitAddrProg` Shard 0/2
+# Pass-3 Kernel Walk, `abiClean`, & `noLitAddrProg` Shard 0/1
 (Arm64 `NativeFlintQqbar`)
 -/
 
@@ -61,5 +61,37 @@ public theorem noLitAddr_ds6 : noLitAddrProg ds6 = true := by t_kernel_rfl
 arm64_walk_shard wk7 := ds7 on flintQqbarImg using flintQqbarMeta at 7
 public theorem abiClean_ds7 : abiClean ds7 = true := by t_kernel_rfl
 public theorem noLitAddr_ds7 : noLitAddrProg ds7 = true := by t_kernel_rfl
+
+arm64_walk_shard wk8 := ds8 on flintQqbarImg using flintQqbarMeta at 8
+public theorem abiClean_ds8 : abiClean ds8 = true := by t_kernel_rfl
+public theorem noLitAddr_ds8 : noLitAddrProg ds8 = true := by t_kernel_rfl
+
+arm64_walk_shard wk9 := ds9 on flintQqbarImg using flintQqbarMeta at 9
+public theorem abiClean_ds9 : abiClean ds9 = true := by t_kernel_rfl
+public theorem noLitAddr_ds9 : noLitAddrProg ds9 = true := by t_kernel_rfl
+
+arm64_walk_shard wk10 := ds10 on flintQqbarImg using flintQqbarMeta at 10
+public theorem abiClean_ds10 : abiClean ds10 = true := by t_kernel_rfl
+public theorem noLitAddr_ds10 : noLitAddrProg ds10 = true := by t_kernel_rfl
+
+arm64_walk_shard wk11 := ds11 on flintQqbarImg using flintQqbarMeta at 11
+public theorem abiClean_ds11 : abiClean ds11 = true := by t_kernel_rfl
+public theorem noLitAddr_ds11 : noLitAddrProg ds11 = true := by t_kernel_rfl
+
+arm64_walk_shard wk12 := ds12 on flintQqbarImg using flintQqbarMeta at 12
+public theorem abiClean_ds12 : abiClean ds12 = true := by t_kernel_rfl
+public theorem noLitAddr_ds12 : noLitAddrProg ds12 = true := by t_kernel_rfl
+
+arm64_walk_shard wk13 := ds13 on flintQqbarImg using flintQqbarMeta at 13
+public theorem abiClean_ds13 : abiClean ds13 = true := by t_kernel_rfl
+public theorem noLitAddr_ds13 : noLitAddrProg ds13 = true := by t_kernel_rfl
+
+arm64_walk_shard wk14 := ds14 on flintQqbarImg using flintQqbarMeta at 14
+public theorem abiClean_ds14 : abiClean ds14 = true := by t_kernel_rfl
+public theorem noLitAddr_ds14 : noLitAddrProg ds14 = true := by t_kernel_rfl
+
+arm64_walk_shard wk15 := ds15 on flintQqbarImg using flintQqbarMeta at 15
+public theorem abiClean_ds15 : abiClean ds15 = true := by t_kernel_rfl
+public theorem noLitAddr_ds15 : noLitAddrProg ds15 = true := by t_kernel_rfl
 
 end LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar

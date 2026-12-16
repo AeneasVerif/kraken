@@ -100,21 +100,21 @@ mutual
       else false
     | .struct x =>
       if h : b.ctorIdx = 21 then BareVal.struct.elim b h (fun y => beqListCore x y) else false
-  termination_by sizeOf a
+  termination_by structural a
 
   private def beqOptCore : Option BareVal → Option BareVal → Bool
     | none, none => true
     | some a, some b => beqBareValCore a b
     | none, some _ => false
     | some _, none => false
-  termination_by oa => sizeOf oa
+  termination_by structural oa => oa
 
   private def beqListCore : List BareVal → List BareVal → Bool
     | [], [] => true
     | a :: as, b :: bs => beqBareValCore a b && beqListCore as bs
     | [], _ :: _ => false
     | _ :: _, [] => false
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 
   private def beqPairsCore : List (BareVal × BareVal) → List (BareVal × BareVal) → Bool
     | [], [] => true
@@ -122,7 +122,7 @@ mutual
       beqBareValCore ka kb && beqBareValCore va vb && beqPairsCore as bs
     | [], _ :: _ => false
     | _ :: _, [] => false
-  termination_by xs => sizeOf xs
+  termination_by structural xs => xs
 end
 
 /-- Structural Boolean equality on `BareVal` (including exact `ByteArray` octet comparison). -/
@@ -165,81 +165,100 @@ def valKeyB (k : KeyTy) (v : BareVal) : Bool :=
       BareVal.enum.elim v h (fun tag => vs.any (fun p => p.2 == tag))
     else false
 
-/-- Check computable value well-typedness against a `ResolvedTy`. -/
-def valWfB (t : ResolvedTy) (v : BareVal) : Bool :=
-  match t with
-  | .uint => decide (v.ctorIdx = 0)
-  | .int => decide (v.ctorIdx = 1)
-  | .u8 => decide (v.ctorIdx = 2)
-  | .u16 => decide (v.ctorIdx = 3)
-  | .u32 => decide (v.ctorIdx = 4)
-  | .u64 => decide (v.ctorIdx = 5)
-  | .i8 => decide (v.ctorIdx = 6)
-  | .i16 => decide (v.ctorIdx = 7)
-  | .i32 => decide (v.ctorIdx = 8)
-  | .i64 => decide (v.ctorIdx = 9)
-  | .f32 => decide (v.ctorIdx = 10)
-  | .f64 => decide (v.ctorIdx = 11)
-  | .bool => decide (v.ctorIdx = 12)
-  | .str =>
-    if h : v.ctorIdx = 13 then
-      BareVal.str.elim v h (fun s => decide (s.toUTF8.size < u64Limit))
-    else false
-  | .data none =>
-    if h : v.ctorIdx = 14 then
-      BareVal.data.elim v h (fun bs => decide (bs.size < u64Limit))
-    else false
-  | .data (some n) =>
-    if h : v.ctorIdx = 14 then
-      BareVal.data.elim v h (fun bs => bs.size == n.toNat)
-    else false
-  | .void => decide (v.ctorIdx = 15)
-  | .enum vs =>
-    if h : v.ctorIdx = 16 then
-      BareVal.enum.elim v h (fun tag => vs.any (fun p => p.2 == tag))
-    else false
-  | .optional inner =>
-    if h : v.ctorIdx = 17 then
-      BareVal.optional.elim v h fun
-        | none => true
-        | some x => valWfB inner x
-    else false
-  | .list elem none =>
-    if h : v.ctorIdx = 18 then
-      BareVal.list.elim v h (fun xs => decide (xs.length < u64Limit) && valListB elem xs)
-    else false
-  | .list elem (some n) =>
-    if h : v.ctorIdx = 18 then
-      BareVal.list.elim v h (fun xs => (xs.length == n.toNat) && valListB elem xs)
-    else false
-  | .map key val =>
-    if h : v.ctorIdx = 19 then
-      BareVal.map.elim v h fun kvs =>
-        decide (kvs.length < u64Limit) && hasNoDupsB (kvs.map Prod.fst) && valMapB key val kvs
-    else false
-  | .union arms =>
-    if h : v.ctorIdx = 20 then
-      BareVal.union.elim v h (fun tag payload => valUnionB tag payload arms)
-    else false
-  | .struct fields =>
-    if h : v.ctorIdx = 21 then
-      BareVal.struct.elim v h (fun vs => valStructB fields vs)
-    else false
-where
-  valListB (elem : ResolvedTy) : List BareVal → Bool
-    | [] => true
-    | x :: xs => valWfB elem x && valListB elem xs
-  valMapB (key : KeyTy) (val : ResolvedTy) : List (BareVal × BareVal) → Bool
-    | [] => true
-    | (k, v) :: rest => valKeyB key k && valWfB val v && valMapB key val rest
-  valUnionB (tag : UInt64) (payload : BareVal) : List (UInt64 × ResolvedTy) → Bool
+/-- Structural list-element well-typedness loop parameterized by element checker. -/
+def valListLoop (p : BareVal → Bool) : List BareVal → Bool
+  | [] => true
+  | x :: xs => p x && valListLoop p xs
+
+/-- Structural map-entry well-typedness loop parameterized by value checker. -/
+def valMapLoop (key : KeyTy) (p : BareVal → Bool) : List (BareVal × BareVal) → Bool
+  | [] => true
+  | (k, v) :: rest => valKeyB key k && p v && valMapLoop key p rest
+
+mutual
+  /-- Check computable value well-typedness against a `ResolvedTy`. -/
+  def valWfB (t : ResolvedTy) (v : BareVal) : Bool :=
+    match t with
+    | .uint => decide (v.ctorIdx = 0)
+    | .int => decide (v.ctorIdx = 1)
+    | .u8 => decide (v.ctorIdx = 2)
+    | .u16 => decide (v.ctorIdx = 3)
+    | .u32 => decide (v.ctorIdx = 4)
+    | .u64 => decide (v.ctorIdx = 5)
+    | .i8 => decide (v.ctorIdx = 6)
+    | .i16 => decide (v.ctorIdx = 7)
+    | .i32 => decide (v.ctorIdx = 8)
+    | .i64 => decide (v.ctorIdx = 9)
+    | .f32 => decide (v.ctorIdx = 10)
+    | .f64 => decide (v.ctorIdx = 11)
+    | .bool => decide (v.ctorIdx = 12)
+    | .str =>
+      if h : v.ctorIdx = 13 then
+        BareVal.str.elim v h (fun s => decide (s.toUTF8.size < u64Limit))
+      else false
+    | .data none =>
+      if h : v.ctorIdx = 14 then
+        BareVal.data.elim v h (fun bs => decide (bs.size < u64Limit))
+      else false
+    | .data (some n) =>
+      if h : v.ctorIdx = 14 then
+        BareVal.data.elim v h (fun bs => bs.size == n.toNat)
+      else false
+    | .void => decide (v.ctorIdx = 15)
+    | .enum vs =>
+      if h : v.ctorIdx = 16 then
+        BareVal.enum.elim v h (fun tag => vs.any (fun p => p.2 == tag))
+      else false
+    | .optional inner =>
+      if h : v.ctorIdx = 17 then
+        BareVal.optional.elim v h fun
+          | none => true
+          | some x => valWfB inner x
+      else false
+    | .list elem none =>
+      if h : v.ctorIdx = 18 then
+        BareVal.list.elim v h (fun xs =>
+          decide (xs.length < u64Limit) && valListLoop (valWfB elem) xs)
+      else false
+    | .list elem (some n) =>
+      if h : v.ctorIdx = 18 then
+        BareVal.list.elim v h (fun xs => (xs.length == n.toNat) && valListLoop (valWfB elem) xs)
+      else false
+    | .map key val =>
+      if h : v.ctorIdx = 19 then
+        BareVal.map.elim v h fun kvs =>
+          decide (kvs.length < u64Limit) && hasNoDupsB (kvs.map Prod.fst) &&
+            valMapLoop key (valWfB val) kvs
+      else false
+    | .union arms =>
+      if h : v.ctorIdx = 20 then
+        BareVal.union.elim v h (fun tag payload => valWfB.valUnionB tag payload arms)
+      else false
+    | .struct fields =>
+      if h : v.ctorIdx = 21 then
+        BareVal.struct.elim v h (fun vs => valWfB.valStructB fields vs)
+      else false
+  termination_by structural t
+
+  def valWfB.valUnionB (tag : UInt64) (payload : BareVal) : List (UInt64 × ResolvedTy) → Bool
     | [] => false
-    | (t, ty) :: rest => if t == tag then valWfB ty payload else valUnionB tag payload rest
-  valStructB : List (String × ResolvedTy) → List BareVal → Bool
+    | (t, ty) :: rest =>
+      if t == tag then valWfB ty payload else valWfB.valUnionB tag payload rest
+  termination_by structural xs => xs
+
+  def valWfB.valStructB : List (String × ResolvedTy) → List BareVal → Bool
     | [], [] => true
-    | (_, ft) :: fs, v :: vs => valWfB ft v && valStructB fs vs
+    | (_, ft) :: fs, v :: vs => valWfB ft v && valWfB.valStructB fs vs
     | [], _ :: _ => false
     | _ :: _, [] => false
+  termination_by structural fs => fs
+end
+
+def valWfB.valListB (elem : ResolvedTy) (xs : List BareVal) : Bool :=
+  valListLoop (valWfB elem) xs
+
+def valWfB.valMapB (key : KeyTy) (val : ResolvedTy) (kvs : List (BareVal × BareVal)) : Bool :=
+  valMapLoop key (valWfB val) kvs
 
 /-- Prop-level typing relation (`WellTyped t v ↔ valWfB t v = true`). -/
 def WellTyped (t : ResolvedTy) (v : BareVal) : Prop :=
@@ -270,67 +289,93 @@ def encodeKey (k : KeyTy) (v : BareVal) : ByteArray :=
     else ByteArray.empty
   | .enum _ => if h : v.ctorIdx = 16 then BareVal.enum.elim v h encodeUint else ByteArray.empty
 
-/-- Canonical wire encoder for BARE values (`draft-devault-bare-15` §3). -/
-def encode (t : ResolvedTy) (v : BareVal) : ByteArray :=
-  match t with
-  | .uint => encodeKey .uint v
-  | .int => encodeKey .int v
-  | .u8 => encodeKey .u8 v
-  | .u16 => encodeKey .u16 v
-  | .u32 => encodeKey .u32 v
-  | .u64 => encodeKey .u64 v
-  | .i8 => encodeKey .i8 v
-  | .i16 => encodeKey .i16 v
-  | .i32 => encodeKey .i32 v
-  | .i64 => encodeKey .i64 v
-  | .f32 => if h : v.ctorIdx = 10 then BareVal.f32.elim v h encodeU32 else ByteArray.empty
-  | .f64 => if h : v.ctorIdx = 11 then BareVal.f64.elim v h encodeU64 else ByteArray.empty
-  | .bool => encodeKey .bool v
-  | .str => encodeKey .str v
-  | .data none =>
-    if h : v.ctorIdx = 14 then
-      BareVal.data.elim v h (fun bs => encodeUint (UInt64.ofNat bs.size) ++ bs)
-    else ByteArray.empty
-  | .data (some _) => if h : v.ctorIdx = 14 then BareVal.data.elim v h id else ByteArray.empty
-  | .void => ByteArray.empty
-  | .enum vs => encodeKey (.enum vs) v
-  | .optional inner =>
-    if h : v.ctorIdx = 17 then
-      BareVal.optional.elim v h fun
-        | none => [0].toByteArray
-        | some x => [1].toByteArray ++ encode inner x
-    else ByteArray.empty
-  | .list elem none =>
-    if h : v.ctorIdx = 18 then
-      BareVal.list.elim v h (fun xs => encodeUint (UInt64.ofNat xs.length) ++ encodeList elem xs)
-    else ByteArray.empty
-  | .list elem (some _) =>
-    if h : v.ctorIdx = 18 then BareVal.list.elim v h (encodeList elem) else ByteArray.empty
-  | .map key val =>
-    if h : v.ctorIdx = 19 then
-      BareVal.map.elim v h
-        (fun kvs => encodeUint (UInt64.ofNat kvs.length) ++ encodeMap key val kvs)
-    else ByteArray.empty
-  | .union arms =>
-    if h : v.ctorIdx = 20 then
-      BareVal.union.elim v h (fun tag payload => encodeUint tag ++ encodeUnion tag payload arms)
-    else ByteArray.empty
-  | .struct fields =>
-    if h : v.ctorIdx = 21 then BareVal.struct.elim v h (encodeStruct fields) else ByteArray.empty
-where
-  encodeList (elem : ResolvedTy) : List BareVal → ByteArray
+/-- Structural list-element wire encoder loop parameterized by element encoder. -/
+def encodeListLoop (encElem : BareVal → ByteArray) : List BareVal → ByteArray
+  | [] => ByteArray.empty
+  | x :: xs => encElem x ++ encodeListLoop encElem xs
+
+/-- Structural map-entry wire encoder loop parameterized by value encoder. -/
+def encodeMapLoop (key : KeyTy) (encVal : BareVal → ByteArray) :
+    List (BareVal × BareVal) → ByteArray
+  | [] => ByteArray.empty
+  | (k, v) :: rest => encodeKey key k ++ encVal v ++ encodeMapLoop key encVal rest
+
+mutual
+  /-- Canonical wire encoder for BARE values (`draft-devault-bare-15` §3). -/
+  def encode (t : ResolvedTy) (v : BareVal) : ByteArray :=
+    match t with
+    | .uint => encodeKey .uint v
+    | .int => encodeKey .int v
+    | .u8 => encodeKey .u8 v
+    | .u16 => encodeKey .u16 v
+    | .u32 => encodeKey .u32 v
+    | .u64 => encodeKey .u64 v
+    | .i8 => encodeKey .i8 v
+    | .i16 => encodeKey .i16 v
+    | .i32 => encodeKey .i32 v
+    | .i64 => encodeKey .i64 v
+    | .f32 => if h : v.ctorIdx = 10 then BareVal.f32.elim v h encodeU32 else ByteArray.empty
+    | .f64 => if h : v.ctorIdx = 11 then BareVal.f64.elim v h encodeU64 else ByteArray.empty
+    | .bool => encodeKey .bool v
+    | .str => encodeKey .str v
+    | .data none =>
+      if h : v.ctorIdx = 14 then
+        BareVal.data.elim v h (fun bs => encodeUint (UInt64.ofNat bs.size) ++ bs)
+      else ByteArray.empty
+    | .data (some _) => if h : v.ctorIdx = 14 then BareVal.data.elim v h id else ByteArray.empty
+    | .void => ByteArray.empty
+    | .enum vs => encodeKey (.enum vs) v
+    | .optional inner =>
+      if h : v.ctorIdx = 17 then
+        BareVal.optional.elim v h fun
+          | none => [0].toByteArray
+          | some x => [1].toByteArray ++ encode inner x
+      else ByteArray.empty
+    | .list elem none =>
+      if h : v.ctorIdx = 18 then
+        BareVal.list.elim v h (fun xs =>
+          encodeUint (UInt64.ofNat xs.length) ++ encodeListLoop (encode elem) xs)
+      else ByteArray.empty
+    | .list elem (some _) =>
+      if h : v.ctorIdx = 18 then
+        BareVal.list.elim v h (encodeListLoop (encode elem))
+      else ByteArray.empty
+    | .map key val =>
+      if h : v.ctorIdx = 19 then
+        BareVal.map.elim v h (fun kvs =>
+          encodeUint (UInt64.ofNat kvs.length) ++ encodeMapLoop key (encode val) kvs)
+      else ByteArray.empty
+    | .union arms =>
+      if h : v.ctorIdx = 20 then
+        BareVal.union.elim v h (fun tag payload =>
+          encodeUint tag ++ encode.encodeUnion tag payload arms)
+      else ByteArray.empty
+    | .struct fields =>
+      if h : v.ctorIdx = 21 then
+        BareVal.struct.elim v h (encode.encodeStruct fields)
+      else ByteArray.empty
+  termination_by structural t
+
+  def encode.encodeUnion (tag : UInt64) (payload : BareVal) :
+      List (UInt64 × ResolvedTy) → ByteArray
     | [] => ByteArray.empty
-    | x :: xs => encode elem x ++ encodeList elem xs
-  encodeMap (key : KeyTy) (val : ResolvedTy) : List (BareVal × BareVal) → ByteArray
-    | [] => ByteArray.empty
-    | (k, v) :: rest => encodeKey key k ++ encode val v ++ encodeMap key val rest
-  encodeUnion (tag : UInt64) (payload : BareVal) : List (UInt64 × ResolvedTy) → ByteArray
-    | [] => ByteArray.empty
-    | (t, ty) :: rest => if t == tag then encode ty payload else encodeUnion tag payload rest
-  encodeStruct : List (String × ResolvedTy) → List BareVal → ByteArray
-    | (_, ft) :: fs, v :: vs => encode ft v ++ encodeStruct fs vs
+    | (t, ty) :: rest =>
+      if t == tag then encode ty payload else encode.encodeUnion tag payload rest
+  termination_by structural xs => xs
+
+  def encode.encodeStruct : List (String × ResolvedTy) → List BareVal → ByteArray
+    | (_, ft) :: fs, v :: vs => encode ft v ++ encode.encodeStruct fs vs
     | [], _ => ByteArray.empty
     | _ :: _, [] => ByteArray.empty
+  termination_by structural fs => fs
+end
+
+def encode.encodeList (elem : ResolvedTy) (xs : List BareVal) : ByteArray :=
+  encodeListLoop (encode elem) xs
+
+def encode.encodeMap (key : KeyTy) (val : ResolvedTy) (kvs : List (BareVal × BareVal)) :
+    ByteArray :=
+  encodeMapLoop key (encode val) kvs
 
 /-- Canonical wire decoder for BARE `map` key types starting at `pos`. -/
 def decodeKeyAt : KeyTy → ByteArray → Nat → Option (BareVal × Nat)
@@ -363,6 +408,35 @@ def decodeKeyAt : KeyTy → ByteArray → Nat → Option (BareVal × Nat)
     match decodeUintAt bs pos with
     | some (tag, endPos) =>
       if vs.any (fun p => p.2 == tag) then some (.enum tag, endPos) else none
+    | none => none
+
+/-- Structural fixed-count list decoder loop parameterized by element decoder. -/
+def decodeListLoop (decElem : ByteArray → Nat → Option (BareVal × Nat))
+    (n : Nat) (bs : ByteArray) (pos : Nat) : Option (List BareVal × Nat) :=
+  match n with
+  | 0 => if pos ≤ bs.size then some ([], pos) else none
+  | k + 1 =>
+    match decElem bs pos with
+    | some (x, mid) =>
+      match decodeListLoop decElem k bs mid with
+      | some (xs, endPos) => some (x :: xs, endPos)
+      | none => none
+    | none => none
+
+/-- Structural fixed-count map decoder loop parameterized by value decoder. -/
+def decodeMapLoop (key : KeyTy) (decVal : ByteArray → Nat → Option (BareVal × Nat))
+    (n : Nat) (bs : ByteArray) (pos : Nat) : Option (List (BareVal × BareVal) × Nat) :=
+  match n with
+  | 0 => if pos ≤ bs.size then some ([], pos) else none
+  | k + 1 =>
+    match decodeKeyAt key bs pos with
+    | some (kv, mid1) =>
+      match decVal bs mid1 with
+      | some (vv, mid2) =>
+        match decodeMapLoop key decVal k bs mid2 with
+        | some (rest, endPos) => some ((kv, vv) :: rest, endPos)
+        | none => none
+      | none => none
     | none => none
 
 mutual
@@ -410,14 +484,14 @@ mutual
       match decodeUintAt bs pos with
       | some (count, itemsPos) =>
         if count.toNat ≤ bs.size - itemsPos then
-          match decodeListAt elem count.toNat bs itemsPos with
+          match decodeListLoop (decodeAt elem) count.toNat bs itemsPos with
           | some (xs, endPos) => some (.list xs, endPos)
           | none => none
         else none
       | none => none
     | .list elem (some n) =>
       if n.toNat ≤ bs.size - pos then
-        match decodeListAt elem n.toNat bs pos with
+        match decodeListLoop (decodeAt elem) n.toNat bs pos with
         | some (xs, endPos) => some (.list xs, endPos)
         | none => none
       else none
@@ -425,7 +499,7 @@ mutual
       match decodeUintAt bs pos with
       | some (count, itemsPos) =>
         if count.toNat ≤ bs.size - itemsPos then
-          match decodeMapAt key val count.toNat bs itemsPos with
+          match decodeMapLoop key (decodeAt val) count.toNat bs itemsPos with
           | some (kvs, endPos) =>
             if hasNoDupsB (kvs.map Prod.fst) then some (.map kvs, endPos) else none
           | none => none
@@ -439,38 +513,7 @@ mutual
       match decodeStructFields fields bs pos with
       | some (vs, endPos) => some (.struct vs, endPos)
       | none => none
-  termination_by (sizeOf t, 0)
-
-  /-- Decode exactly `n` elements of `elem` starting at `pos`. -/
-  def decodeListAt (elem : ResolvedTy) (n : Nat) (bs : ByteArray) (pos : Nat) :
-      Option (List BareVal × Nat) :=
-    match n with
-    | 0 => if pos ≤ bs.size then some ([], pos) else none
-    | k + 1 =>
-      match decodeAt elem bs pos with
-      | some (x, mid) =>
-        match decodeListAt elem k bs mid with
-        | some (xs, endPos) => some (x :: xs, endPos)
-        | none => none
-      | none => none
-  termination_by (sizeOf elem, n + 1)
-
-  /-- Decode exactly `n` entries `(key, val)` starting at `pos`. -/
-  def decodeMapAt (key : KeyTy) (val : ResolvedTy) (n : Nat) (bs : ByteArray) (pos : Nat) :
-      Option (List (BareVal × BareVal) × Nat) :=
-    match n with
-    | 0 => if pos ≤ bs.size then some ([], pos) else none
-    | k + 1 =>
-      match decodeKeyAt key bs pos with
-      | some (kv, mid1) =>
-        match decodeAt val bs mid1 with
-        | some (vv, mid2) =>
-          match decodeMapAt key val k bs mid2 with
-          | some (rest, endPos) => some ((kv, vv) :: rest, endPos)
-          | none => none
-        | none => none
-      | none => none
-  termination_by (sizeOf val, n + 1)
+  termination_by structural t
 
   /-- Dispatch parsed union `tag` across `arms` and decode its payload at `pos`. -/
   def decodeUnionArms (tag : UInt64) (arms : List (UInt64 × ResolvedTy))
@@ -484,7 +527,7 @@ mutual
         | none => none
       else
         decodeUnionArms tag rest bs pos
-  termination_by (sizeOf arms, 0)
+  termination_by structural arms
 
   /-- Decode all fields of a BARE `struct` sequentially starting at `pos`. -/
   def decodeStructFields (fields : List (String × ResolvedTy))
@@ -498,8 +541,18 @@ mutual
         | some (vs, endPos) => some (v :: vs, endPos)
         | none => none
       | none => none
-  termination_by (sizeOf fields, 0)
+  termination_by structural fields
 end
+
+/-- Decode exactly `n` elements of `elem` starting at `pos`. -/
+def decodeListAt (elem : ResolvedTy) (n : Nat) (bs : ByteArray) (pos : Nat) :
+    Option (List BareVal × Nat) :=
+  decodeListLoop (decodeAt elem) n bs pos
+
+/-- Decode exactly `n` entries `(key, val)` starting at `pos`. -/
+def decodeMapAt (key : KeyTy) (val : ResolvedTy) (n : Nat) (bs : ByteArray) (pos : Nat) :
+    Option (List (BareVal × BareVal) × Nat) :=
+  decodeMapLoop key (decodeAt val) n bs pos
 
 /-- Whole-buffer BARE decoder: decodes starting at offset `0` and rejects trailing octets. -/
 def decodeExact (t : ResolvedTy) (bs : ByteArray) : Option BareVal :=
@@ -1111,7 +1164,7 @@ mutual
       rw [ByteArray.size_append]; omega
     | .struct fields =>
       rcases hv with ⟨vs, rfl, hvs⟩
-      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true] at hwf
       dsimp only [ResolvedTy.minWireBytes]; rw [encode.eq_def]; dsimp only
       simp only [BareVal.ctorIdx, ↓reduceDIte]
@@ -1124,10 +1177,11 @@ mutual
     match xs with
     | [] => simp only [List.length_nil, Nat.zero_mul]; exact Nat.zero_le _
     | x :: tl =>
-      unfold valWfB.valListB at hl; rw [Bool.and_eq_true] at hl
+      dsimp only [valWfB.valListB, valListLoop] at hl; rw [Bool.and_eq_true] at hl
       have hx := minWireBytes_le_encode_aux elem x hwf hl.1
       have hxs := encodeList_size_ge elem tl hwf hl.2
-      unfold encode.encodeList
+      dsimp only [encode.encodeList] at hxs
+      dsimp only [encode.encodeList, encodeListLoop]
       simp only [ByteArray.size_append, List.length_cons, Nat.succ_mul]; omega
   termination_by (sizeOf elem, sizeOf xs + 1)
 
@@ -1166,12 +1220,13 @@ private theorem list_len_le_encodeList {elem : ResolvedTy} {xs : List BareVal}
 private theorem map_len_le_encodeMap {key : KeyTy} {val : ResolvedTy} :
     ∀ {kvs : List (BareVal × BareVal)},
       valWfB.valMapB key val kvs = true → kvs.length ≤ (encode.encodeMap key val kvs).size
-  | [], _ => by unfold encode.encodeMap; exact Nat.zero_le _
+  | [], _ => by dsimp only [encode.encodeMap, encodeMapLoop]; exact Nat.zero_le _
   | (_, _) :: _, hm => by
-    unfold valWfB.valMapB at hm; simp only [Bool.and_eq_true] at hm
+    dsimp only [valWfB.valMapB, valMapLoop] at hm; simp only [Bool.and_eq_true] at hm
     have hk := encodeKey_size_pos hm.1.1
     have hrest := map_len_le_encodeMap hm.2
-    unfold encode.encodeMap
+    dsimp only [encode.encodeMap] at hrest
+    dsimp only [encode.encodeMap, encodeMapLoop]
     simp only [ByteArray.size_append, List.length_cons]
     omega
 
@@ -1273,6 +1328,7 @@ mutual
         (bs0 ++ encodeUint (UInt64.ofNat xs.length)) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encodeUint (UInt64.ofNat xs.length))
         (encode.encodeList elem xs) bs1] at hrec
+      dsimp only [decodeListAt, encode.encodeList] at hrec hu hguard
       unfold decodeAt; rw [encode.eq_def]; dsimp only; simp only [BareVal.ctorIdx, ↓reduceDIte]
       rw [ba_split2, hu]; dsimp only; rw [hcnt_nat]
       simp only [hguard, ↓reduceIte, hrec]; simp only [ByteArray.size_append, Nat.add_assoc]
@@ -1285,6 +1341,7 @@ mutual
       have hguard : n.toNat ≤ (bs0 ++ encode.encodeList elem xs ++ bs1).size - bs0.size := by
         simp only [ByteArray.size_append]; omega
       have hrec := decodeListAt_encode_append elem xs hwf.1.2 hl bs0 bs1
+      dsimp only [decodeListAt, encode.encodeList] at hrec hguard
       unfold decodeAt; rw [encode.eq_def]; dsimp only; simp only [BareVal.ctorIdx, ↓reduceDIte]
       simp only [hguard, ↓reduceIte]; rw [← hlen, hrec]
     | .map key val =>
@@ -1306,13 +1363,14 @@ mutual
         (bs0 ++ encodeUint (UInt64.ofNat kvs.length)) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encodeUint (UInt64.ofNat kvs.length))
         (encode.encodeMap key val kvs) bs1] at hrec
+      dsimp only [decodeMapAt, encode.encodeMap] at hrec hu hguard
       unfold decodeAt; rw [encode.eq_def]; dsimp only; simp only [BareVal.ctorIdx, ↓reduceDIte]
       rw [ba_split2, hu]; dsimp only; rw [hcnt_nat]
       simp only [hguard, ↓reduceIte, hrec]
       simp only [hnodup, ↓reduceIte, ByteArray.size_append, Nat.add_assoc]
     | .union arms =>
       rcases hv with ⟨tag, payload, rfl, hu_wt⟩
-      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfUnionArmsB at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true] at hwf
       have hu := decodeUintAt_encodeUint_append tag bs0 (encode.encodeUnion tag payload arms ++ bs1)
       have harm := decodeUnionArms_encode_append tag payload arms hwf.2 hu_wt
@@ -1324,7 +1382,7 @@ mutual
       rw [harm]; simp only [ByteArray.size_append, Nat.add_assoc]
     | .struct fields =>
       rcases hv with ⟨vs, rfl, hvs⟩
-      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true] at hwf
       have hrec := decodeStructFields_encode_append fields vs hwf.2 hvs bs0 bs1
       unfold decodeAt; rw [encode.eq_def]; dsimp only
@@ -1339,16 +1397,16 @@ mutual
     | [] =>
       have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
         simp only [ByteArray.size_append]; omega
-      unfold decodeListAt encode.encodeList
-      simp only [List.length_nil, hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
+      dsimp only [List.length_nil, decodeListAt, decodeListLoop, encode.encodeList, encodeListLoop]
+      simp only [hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
     | x :: tl =>
-      unfold valWfB.valListB at hl; rw [Bool.and_eq_true] at hl
+      dsimp only [valWfB.valListB, valListLoop] at hl; rw [Bool.and_eq_true] at hl
       have hx := decodeAt_encode_append_aux elem x hwf hl.1 bs0 (encode.encodeList elem tl ++ bs1)
       have hxs := decodeListAt_encode_append elem tl hwf hl.2 (bs0 ++ encode elem x) bs1
       rw [ByteArray.size_append, ← ba_split2' bs0 (encode elem x)
         (encode.encodeList elem tl) bs1] at hxs
-      unfold decodeListAt encode.encodeList
-      dsimp only [List.length_cons]
+      dsimp only [decodeListAt, encode.encodeList] at hx hxs
+      dsimp only [List.length_cons, decodeListAt, decodeListLoop, encode.encodeList, encodeListLoop]
       rw [ba_split2, hx]
       dsimp only
       rw [hxs]
@@ -1364,10 +1422,10 @@ mutual
     | [] =>
       have hle : bs0.size ≤ (bs0 ++ ByteArray.empty ++ bs1).size := by
         simp only [ByteArray.size_append]; omega
-      unfold decodeMapAt encode.encodeMap
-      simp only [List.length_nil, hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
+      dsimp only [List.length_nil, decodeMapAt, decodeMapLoop, encode.encodeMap, encodeMapLoop]
+      simp only [hle, ↓reduceIte, ByteArray.size_empty, Nat.add_zero]
     | (kv, vv) :: rest =>
-      unfold valWfB.valMapB at hm; simp only [Bool.and_eq_true] at hm
+      dsimp only [valWfB.valMapB, valMapLoop] at hm; simp only [Bool.and_eq_true] at hm
       have hk := decodeKeyAt_encodeKey_append hm.1.1 bs0
         (encode val vv ++ encode.encodeMap key val rest ++ bs1)
       have hv := decodeAt_encode_append_aux val vv hwf hm.1.2 (bs0 ++ encodeKey key kv)
@@ -1376,19 +1434,24 @@ mutual
       have hrest := decodeMapAt_encode_append key val rest hwf hm.2
         ((bs0 ++ encodeKey key kv) ++ encode val vv) bs1
       rw [ByteArray.size_append, ByteArray.size_append] at hrest
+      dsimp only [decodeMapAt, encode.encodeMap] at hk hv hrest
       have hassoc :
-          bs0 ++ (encodeKey key kv ++ encode val vv ++ encode.encodeMap key val rest) ++ bs1 =
-          bs0 ++ encodeKey key kv ++ (encode val vv ++ encode.encodeMap key val rest ++ bs1) := by
+          bs0 ++ (encodeKey key kv ++ encode val vv ++ encodeMapLoop key (encode val) rest) ++ bs1 =
+          bs0 ++ encodeKey key kv ++
+            (encode val vv ++ encodeMapLoop key (encode val) rest ++ bs1) := by
         simp only [ByteArray.append_assoc]
       have hassoc2 :
-          bs0 ++ encodeKey key kv ++ (encode val vv ++ encode.encodeMap key val rest ++ bs1) =
-          (bs0 ++ encodeKey key kv) ++ encode val vv ++ (encode.encodeMap key val rest ++ bs1) := by
+          bs0 ++ encodeKey key kv ++
+            (encode val vv ++ encodeMapLoop key (encode val) rest ++ bs1) =
+          (bs0 ++ encodeKey key kv) ++ encode val vv ++
+            (encodeMapLoop key (encode val) rest ++ bs1) := by
         simp only [ByteArray.append_assoc]
       have hassoc3 : (bs0 ++ encodeKey key kv) ++ encode val vv ++
-          (encode.encodeMap key val rest ++ bs1) =
-          ((bs0 ++ encodeKey key kv) ++ encode val vv) ++ encode.encodeMap key val rest ++ bs1 := by
+          (encodeMapLoop key (encode val) rest ++ bs1) =
+          ((bs0 ++ encodeKey key kv) ++ encode val vv) ++
+            encodeMapLoop key (encode val) rest ++ bs1 := by
         simp only [ByteArray.append_assoc]
-      unfold decodeMapAt encode.encodeMap; dsimp only [List.length_cons]
+      dsimp only [List.length_cons, decodeMapAt, decodeMapLoop, encode.encodeMap, encodeMapLoop]
       rw [hassoc, hk]; dsimp only; rw [hassoc2, hv]; dsimp only; rw [hassoc3, hrest]
       simp only [ByteArray.size_append, Nat.add_assoc]
   termination_by (sizeOf val, sizeOf kvs + 1)
@@ -1542,7 +1605,7 @@ mutual
       unfold decodeAt at h
       frecipe peelSome (decodeUintAt bs pos) ⟨cnt, itemsPos⟩ h hd
       obtain ⟨_, h⟩ := ite_none_some h
-      frecipe peelSome (decodeListAt elem cnt.toNat bs itemsPos) ⟨xs, ep⟩ h hdec
+      frecipe peelSome (decodeListLoop (decodeAt elem) cnt.toNat bs itemsPos) ⟨xs, ep⟩ h hdec
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
       rcases encode_of_decodeListAt elem bs cnt.toNat itemsPos _ _ hwf.1.2 hdec with
@@ -1558,12 +1621,13 @@ mutual
       rw [encode.eq_def]; dsimp only; simp only [BareVal.ctorIdx, ↓reduceDIte]
       rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
         hexCnt, hexList, ← hcnt_eq _ hxs_len]
+      rfl
     | .list elem (some n) =>
       unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hwf
       unfold decodeAt at h
       obtain ⟨_, h⟩ := ite_none_some h
-      frecipe peelSome (decodeListAt elem n.toNat bs pos) ⟨xs, ep⟩ h hdec
+      frecipe peelSome (decodeListLoop (decodeAt elem) n.toNat bs pos) ⟨xs, ep⟩ h hdec
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeListAt elem bs n.toNat pos _ _ hwf.1.2 hdec with
         ⟨hxs_len, hxs_wt, hpos1, hle1, hexList⟩
@@ -1577,7 +1641,7 @@ mutual
       unfold decodeAt at h
       frecipe peelSome (decodeUintAt bs pos) ⟨cnt, itemsPos⟩ h hd
       obtain ⟨_, h⟩ := ite_none_some h
-      frecipe peelSome (decodeMapAt key val cnt.toNat bs itemsPos) ⟨kvs, ep⟩ h hdec
+      frecipe peelSome (decodeMapLoop key (decodeAt val) cnt.toNat bs itemsPos) ⟨kvs, ep⟩ h hdec
       obtain ⟨hnodup, h⟩ := ite_none_some h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeUint_of_decodeUintAt hd with ⟨hlt, _, hexCnt⟩
@@ -1595,8 +1659,9 @@ mutual
       rw [encode.eq_def]; dsimp only; simp only [BareVal.ctorIdx, ↓reduceDIte]
       rw [ByteArray.extract_eq_extract_append_extract itemsPos (by omega) hpos1,
         hexCnt, hexMap, ← hcnt_eq _ hkvs_len]
+      rfl
     | .union arms =>
-      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfUnionArmsB at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true] at hwf
       unfold decodeAt at h
       frecipe peelSome (decodeUintAt bs pos) ⟨tag, armPos⟩ h hd
@@ -1608,7 +1673,7 @@ mutual
       rw [encode.eq_def]; dsimp only; simp only [BareVal.ctorIdx, ↓reduceDIte]
       rw [ByteArray.extract_eq_extract_append_extract armPos (by omega) hpos1, hexTag, hexArm]
     | .struct fields =>
-      unfold ResolvedTy.Wf ResolvedTy.wfB ResolvedTy.wfB.wfStructFieldsB at hwf
+      unfold ResolvedTy.Wf ResolvedTy.wfB at hwf
       simp only [Bool.and_eq_true] at hwf
       unfold decodeAt at h
       frecipe peelSome (decodeStructFields fields bs pos) ⟨vs, ep⟩ h hdec
@@ -1626,24 +1691,24 @@ mutual
         pos ≤ endPos ∧ endPos ≤ bs.size ∧ bs.extract pos endPos = encode.encodeList elem xs := by
     match n with
     | 0 =>
-      unfold decodeListAt at h
+      dsimp only [decodeListAt, decodeListLoop] at h
       obtain ⟨hle, h⟩ := ite_none_some h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, by unfold valWfB.valListB; rfl, Nat.le_refl pos, hle,
-        by unfold encode.encodeList; simp⟩
+      exact ⟨rfl, rfl, Nat.le_refl pos, hle,
+        by dsimp only [encode.encodeList, encodeListLoop]; simp⟩
     | k + 1 =>
-      unfold decodeListAt at h
+      dsimp only [decodeListAt, decodeListLoop] at h
       frecipe peelSome (decodeAt elem bs pos) ⟨x, mid⟩ h hx
-      frecipe peelSome (decodeListAt elem k bs mid) ⟨tl, ep⟩ h hxs
+      frecipe peelSome (decodeListLoop (decodeAt elem) k bs mid) ⟨tl, ep⟩ h hxs
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encode_of_decodeAt_aux elem bs pos _ _ hwf hx with ⟨hxwt, h1, _, hexX⟩
       rcases encode_of_decodeListAt elem bs k _ _ _ hwf hxs with
         ⟨hlen, htwt, h2, hle, hexT⟩
       unfold WellTyped at hxwt
       refine ⟨by simp [hlen],
-        by unfold valWfB.valListB; rw [hxwt, htwt]; rfl, by omega, hle, ?_⟩
+        by dsimp only [valWfB.valListB, valListLoop]; rw [hxwt]; exact htwt, by omega, hle, ?_⟩
       rw [ByteArray.extract_eq_extract_append_extract _ h1 h2, hexX, hexT]
-      conv => rhs; unfold encode.encodeList
+      rfl
   termination_by (sizeOf elem, n + 1)
 
   private theorem encode_of_decodeMapAt (key : KeyTy) (val : ResolvedTy) (bs : ByteArray)
@@ -1652,16 +1717,16 @@ mutual
       kvs.length = n ∧ valWfB.valMapB key val kvs = true ∧ pos ≤ endPos ∧ endPos ≤ bs.size ∧
         bs.extract pos endPos = encode.encodeMap key val kvs := by match n with
     | 0 =>
-      unfold decodeMapAt at h
+      dsimp only [decodeMapAt, decodeMapLoop] at h
       obtain ⟨hle, h⟩ := ite_none_some h
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, by unfold valWfB.valMapB; rfl, Nat.le_refl pos, hle,
-        by unfold encode.encodeMap; simp⟩
+      exact ⟨rfl, rfl, Nat.le_refl pos, hle,
+        by dsimp only [encode.encodeMap, encodeMapLoop]; simp⟩
     | k + 1 =>
-      unfold decodeMapAt at h
+      dsimp only [decodeMapAt, decodeMapLoop] at h
       frecipe peelSome (decodeKeyAt key bs pos) ⟨kv, mid1⟩ h hk
       frecipe peelSome (decodeAt val bs mid1) ⟨vv, mid2⟩ h hv
-      frecipe peelSome (decodeMapAt key val k bs mid2) ⟨rest, ep⟩ h hrest
+      frecipe peelSome (decodeMapLoop key (decodeAt val) k bs mid2) ⟨rest, ep⟩ h hrest
       simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
       rcases encodeKey_of_decodeKeyAt hk with ⟨hkwt, hlt1, _, hexK⟩
       rcases encode_of_decodeAt_aux val bs _ _ _ hwf hv with ⟨hvwt, h2, _, hexV⟩
@@ -1669,10 +1734,10 @@ mutual
         ⟨hlen, hrwt, h3, hle, hexR⟩
       unfold WellTyped at hvwt
       refine ⟨by simp [hlen],
-        by unfold valWfB.valMapB; rw [hkwt, hvwt, hrwt]; rfl, by omega, hle, ?_⟩
+        by dsimp only [valWfB.valMapB, valMapLoop]; rw [hkwt, hvwt]; exact hrwt, by omega, hle, ?_⟩
       rw [ByteArray.extract_eq_extract_append_extract _ (by omega) h3,
         ByteArray.extract_eq_extract_append_extract _ (by omega) h2, hexK, hexV, hexR]
-      conv => rhs; unfold encode.encodeMap
+      rfl
   termination_by (sizeOf val, n + 1)
 
   private theorem encode_of_decodeUnionArms (tag : UInt64) (arms : List (UInt64 × ResolvedTy))

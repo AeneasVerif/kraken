@@ -31,6 +31,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.ArfCore
 public import LeanQbe.T.Examples.Flint.Proofs.ArfMath
 public import LeanQbe.T.Examples.Flint.Proofs.ArfOom
 public import LeanQbe.T.Examples.Flint.Proofs.ArfOps
+public import LeanQbe.T.Examples.Flint.Proofs.ArfOpsBase
 public import LeanQbe.T.Examples.Flint.Proofs.ArfUnit
 public import LeanQbe.T.Examples.Flint.Proofs.BigNumOom
 public import LeanQbe.T.Examples.Flint.Proofs.CaArith
@@ -114,6 +115,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.CaTransOps
 public import LeanQbe.T.Examples.Flint.Proofs.CalciumUnit
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatBrOom
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatCharpoly
+public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatCharpolyBase
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatCore
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatDet
 public import LeanQbe.T.Examples.Flint.Proofs.FmpqMatModule

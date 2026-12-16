@@ -2263,7 +2263,7 @@ index 39eb6ddc8..977eb2b08 100644
      return expected<expr, KernelErr>::ok(expr::borrow(hit));
    }
 +  /* Mode-V native acceleration hook at `whnf` entry (NEVER in `whnf_core`!). */
-+  if (tc->hooks != nullptr) {
++  if (tc->hooks != nullptr && tag == LK_EXPR_APP) {
 +    TRY(optional<expr> ar_opt, tc_accel_dispatch_ext(tc, e));
 +    if (ar_opt.has_value()) {
 +      expr ar = std::move(ar_opt).value_unchecked();
@@ -2274,5 +2274,5 @@ index 39eb6ddc8..977eb2b08 100644
 +      return expected<expr, KernelErr>::ok(std::move(ar));
 +    }
 +  }
-   {
-     ScopedRecDepth guard(tc);
+   expr t = e.to_owned();
+   while (true) {

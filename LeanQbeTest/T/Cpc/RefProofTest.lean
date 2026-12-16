@@ -436,7 +436,9 @@ private theorem lepSample_asserts_unsat_via_chain :
     simp only [hNode1, bind, Option.bind, NodeOp.ofUInt16?_toUInt16, hU0] at h1
     have h01 : (0 : Nat) < 1 := by decide
     simp only [h01, ↓reduceDIte, hEv0] at h1
-    unfold evalPureOp? evalTheoryOp? at h1
+    dsimp only [evalPureOp?, evalPureOpWith?, NodeOp.casesOn] at h1
+    unfold evalTheoryOp? at h1
+    dsimp only [NodeOp.casesOn] at h1
     simp only [castDynList?, castDynVal?, ↓reduceDIte, Ops.Core.smtNot] at h1
     dsimp only [Option.getD, dynHolds] at h0 h1
     exact False.elim (h1 h0)
@@ -480,7 +482,9 @@ private theorem lepValidLemma_asserts_unsat :
         some { a0 := 0, a1 := 0, op := NodeOp.boolTrue.toUInt16, ar := .inline0, sortId := 0 } :=
       rfl
     simp only [hNode0, bind, Option.bind, NodeOp.ofUInt16?_toUInt16]
-    unfold evalPureOp? evalTheoryOp?
+    dsimp only [evalPureOp?, evalPureOpWith?, NodeOp.casesOn]
+    unfold evalTheoryOp?
+    dsimp only [NodeOp.casesOn]
     dsimp only [Option.getD, dynHolds]
 
 /-! ## 3. Live Real `smtlib-cpc-0.1.0` Corpus Pass-1 & Control-Scope Validation (`#eval`) -/

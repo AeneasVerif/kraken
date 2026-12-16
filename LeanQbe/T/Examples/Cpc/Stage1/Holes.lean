@@ -19,148 +19,157 @@ telemetry (`HolesStats`).
 
 set_option autoImplicit false
 set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option backward.match.sparseCases false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
-/-- `CPC1` step opcodes (`opc` in low 16 bits of `Step.w0`). Grouped by phase and rule
-family so integration with `Wire.Opcodes` is a direct 1-to-1 constant alias. Notice
+/-- `CPC1` step opcodes (`opc` in low 16 bits of `Step.w0`), packed as an unboxed `UInt8` tag
+(`0..123`) to avoid quadratic 124-constructor recursor/matcher `.olean` bloat. Grouped by phase
+and rule family so integration with `Wire.Opcodes` is a direct 1-to-1 constant alias. Notice
 `trust` intentionally has no opcode. -/
-public inductive StepOpc where
-  -- Control (`PR 1.2`, 0x01..0x04)
-  | assume
-  | lemma
-  | push
-  | pop
-  -- EqCore (`PR 1.3`, 0x10..0x1A)
-  | refl
-  | symm
-  | trans
-  | cong
-  | naryCong
-  | eqResolve
-  | trueIntro
-  | trueElim
-  | falseIntro
-  | falseElim
-  | eqRefl
-  -- BoolElim & Cnf (`PR 1.4`, 0x20..0x5F)
-  | andIntro
-  | andElim
-  | impliesElim
-  | modusPonens
-  | contra
-  | split
-  | processScope
-  | iteEq
-  | notNotElim
-  | notImpliesElim1
-  | notImpliesElim2
-  | notOrElim
-  | notAnd
-  | notEquivElim1
-  | notEquivElim2
-  | notXorElim1
-  | notXorElim2
-  | notIteElim1
-  | notIteElim2
-  | xorElim1
-  | xorElim2
-  | iteElim1
-  | iteElim2
-  | equivElim1
-  | equivElim2
-  | cnfAndPos
-  | cnfAndNeg
-  | cnfOrPos
-  | cnfOrNeg
-  | cnfImpliesPos
-  | cnfImpliesNeg1
-  | cnfImpliesNeg2
-  | cnfXorPos1
-  | cnfXorPos2
-  | cnfXorNeg1
-  | cnfXorNeg2
-  | cnfItePos1
-  | cnfItePos2
-  | cnfItePos3
-  | cnfIteNeg1
-  | cnfIteNeg2
-  | cnfIteNeg3
-  | cnfEquivPos1
-  | cnfEquivPos2
-  | cnfEquivNeg1
-  | cnfEquivNeg2
-  | boolImplFalse1
-  | boolImplTrue2
-  | boolDoubleNotElim
-  | iteElseFalse
-  -- Clause (`PR 1.5`, 0x60..0x64)
-  | resolution
-  | chainResolution
-  | chainMResolution
-  | factoring
-  | reordering
-  -- Eval1 (`PR 1.6`, 0x70..0x73)
-  | eval1
-  | distinctValues
-  | distinctCardConflict
-  | absorb
-  -- RARE VM & `SUB_*` engine bridges (`PR 1.7..1.9, 2.4, 2.11..2.12`, 0x80..0x85)
-  | rare
-  | subAc
-  | subCc
-  | subLrat
-  | subLfk
-  | subBvp
-  | subArt
-  -- Phase 2 Arith & BV structural (`PR 2.8..2.10`, 0xA0..0xBB)
-  | arithSumUb
-  | arithMultPos
-  | arithMultNeg
-  | intTightUb
-  | intTightLb
-  | arithTrichotomy
-  | arithMultSign
-  | arithMultTangent
-  | arithMultAbsComparison
-  | arithReduction
-  | arithElimLt
-  | arithElimLeq
-  | arithLeqNorm
-  | arithGeqNorm2
-  | arithPolyNorm
-  | arithPolyNormRel
-  | bvPolyNorm
-  | bvPolyNormEq
-  | bvRepeatElim
-  | bvBitwiseSlicing
-  | bvUmuloElim
-  | bvSmuloElim
-  | bvConcatMergeConst
-  | ubvToIntElim
-  | intToBvElim
-  | ufInt2BvBv2Nat
-  | ufBv2NatGeqElim
-  | ufSbvToIntElim
-  -- Phase 3 Arrays, Quantifiers & Strings (`PR 3.1..3.8`, 0xC0..0xCE)
-  | arraysReadOverWrite
-  | arraysReadOverWriteContra
-  | arraysReadOverWrite1
-  | arraysExt
-  | instantiate
-  | skolemize
-  | skolemIntro
-  | alphaEquiv
-  | betaReduce
-  | existsElim
-  | gen
-  | stringLengthPos
-  | stringLengthNonEmpty
-  | stringCodeInj
-  | stringSeqUnitInj
-  deriving DecidableEq, BEq, Inhabited
+public structure StepOpc where
+  val : UInt8
+  deriving DecidableEq, BEq, Hashable, Inhabited
 
-public instance : Hashable StepOpc := ⟨fun opc => hash opc.ctorIdx⟩
+namespace StepOpc
+
+@[expose] public def ofNat (n : Nat) : StepOpc := ⟨n.toUInt8⟩
+
+-- Control (`PR 1.2`, 0x01..0x04)
+@[match_pattern, expose] public def assume : StepOpc := ⟨0⟩
+@[match_pattern, expose] public def lemma : StepOpc := ⟨1⟩
+@[match_pattern, expose] public def push : StepOpc := ⟨2⟩
+@[match_pattern, expose] public def pop : StepOpc := ⟨3⟩
+-- EqCore (`PR 1.3`, 0x10..0x1A)
+@[match_pattern, expose] public def refl : StepOpc := ⟨4⟩
+@[match_pattern, expose] public def symm : StepOpc := ⟨5⟩
+@[match_pattern, expose] public def trans : StepOpc := ⟨6⟩
+@[match_pattern, expose] public def cong : StepOpc := ⟨7⟩
+@[match_pattern, expose] public def naryCong : StepOpc := ⟨8⟩
+@[match_pattern, expose] public def eqResolve : StepOpc := ⟨9⟩
+@[match_pattern, expose] public def trueIntro : StepOpc := ⟨10⟩
+@[match_pattern, expose] public def trueElim : StepOpc := ⟨11⟩
+@[match_pattern, expose] public def falseIntro : StepOpc := ⟨12⟩
+@[match_pattern, expose] public def falseElim : StepOpc := ⟨13⟩
+@[match_pattern, expose] public def eqRefl : StepOpc := ⟨14⟩
+-- BoolElim & Cnf (`PR 1.4`, 0x20..0x5F)
+@[match_pattern, expose] public def andIntro : StepOpc := ⟨15⟩
+@[match_pattern, expose] public def andElim : StepOpc := ⟨16⟩
+@[match_pattern, expose] public def impliesElim : StepOpc := ⟨17⟩
+@[match_pattern, expose] public def modusPonens : StepOpc := ⟨18⟩
+@[match_pattern, expose] public def contra : StepOpc := ⟨19⟩
+@[match_pattern, expose] public def split : StepOpc := ⟨20⟩
+@[match_pattern, expose] public def processScope : StepOpc := ⟨21⟩
+@[match_pattern, expose] public def iteEq : StepOpc := ⟨22⟩
+@[match_pattern, expose] public def notNotElim : StepOpc := ⟨23⟩
+@[match_pattern, expose] public def notImpliesElim1 : StepOpc := ⟨24⟩
+@[match_pattern, expose] public def notImpliesElim2 : StepOpc := ⟨25⟩
+@[match_pattern, expose] public def notOrElim : StepOpc := ⟨26⟩
+@[match_pattern, expose] public def notAnd : StepOpc := ⟨27⟩
+@[match_pattern, expose] public def notEquivElim1 : StepOpc := ⟨28⟩
+@[match_pattern, expose] public def notEquivElim2 : StepOpc := ⟨29⟩
+@[match_pattern, expose] public def notXorElim1 : StepOpc := ⟨30⟩
+@[match_pattern, expose] public def notXorElim2 : StepOpc := ⟨31⟩
+@[match_pattern, expose] public def notIteElim1 : StepOpc := ⟨32⟩
+@[match_pattern, expose] public def notIteElim2 : StepOpc := ⟨33⟩
+@[match_pattern, expose] public def xorElim1 : StepOpc := ⟨34⟩
+@[match_pattern, expose] public def xorElim2 : StepOpc := ⟨35⟩
+@[match_pattern, expose] public def iteElim1 : StepOpc := ⟨36⟩
+@[match_pattern, expose] public def iteElim2 : StepOpc := ⟨37⟩
+@[match_pattern, expose] public def equivElim1 : StepOpc := ⟨38⟩
+@[match_pattern, expose] public def equivElim2 : StepOpc := ⟨39⟩
+@[match_pattern, expose] public def cnfAndPos : StepOpc := ⟨40⟩
+@[match_pattern, expose] public def cnfAndNeg : StepOpc := ⟨41⟩
+@[match_pattern, expose] public def cnfOrPos : StepOpc := ⟨42⟩
+@[match_pattern, expose] public def cnfOrNeg : StepOpc := ⟨43⟩
+@[match_pattern, expose] public def cnfImpliesPos : StepOpc := ⟨44⟩
+@[match_pattern, expose] public def cnfImpliesNeg1 : StepOpc := ⟨45⟩
+@[match_pattern, expose] public def cnfImpliesNeg2 : StepOpc := ⟨46⟩
+@[match_pattern, expose] public def cnfXorPos1 : StepOpc := ⟨47⟩
+@[match_pattern, expose] public def cnfXorPos2 : StepOpc := ⟨48⟩
+@[match_pattern, expose] public def cnfXorNeg1 : StepOpc := ⟨49⟩
+@[match_pattern, expose] public def cnfXorNeg2 : StepOpc := ⟨50⟩
+@[match_pattern, expose] public def cnfItePos1 : StepOpc := ⟨51⟩
+@[match_pattern, expose] public def cnfItePos2 : StepOpc := ⟨52⟩
+@[match_pattern, expose] public def cnfItePos3 : StepOpc := ⟨53⟩
+@[match_pattern, expose] public def cnfIteNeg1 : StepOpc := ⟨54⟩
+@[match_pattern, expose] public def cnfIteNeg2 : StepOpc := ⟨55⟩
+@[match_pattern, expose] public def cnfIteNeg3 : StepOpc := ⟨56⟩
+@[match_pattern, expose] public def cnfEquivPos1 : StepOpc := ⟨57⟩
+@[match_pattern, expose] public def cnfEquivPos2 : StepOpc := ⟨58⟩
+@[match_pattern, expose] public def cnfEquivNeg1 : StepOpc := ⟨59⟩
+@[match_pattern, expose] public def cnfEquivNeg2 : StepOpc := ⟨60⟩
+@[match_pattern, expose] public def boolImplFalse1 : StepOpc := ⟨61⟩
+@[match_pattern, expose] public def boolImplTrue2 : StepOpc := ⟨62⟩
+@[match_pattern, expose] public def boolDoubleNotElim : StepOpc := ⟨63⟩
+@[match_pattern, expose] public def iteElseFalse : StepOpc := ⟨64⟩
+-- Clause (`PR 1.5`, 0x60..0x64)
+@[match_pattern, expose] public def resolution : StepOpc := ⟨65⟩
+@[match_pattern, expose] public def chainResolution : StepOpc := ⟨66⟩
+@[match_pattern, expose] public def chainMResolution : StepOpc := ⟨67⟩
+@[match_pattern, expose] public def factoring : StepOpc := ⟨68⟩
+@[match_pattern, expose] public def reordering : StepOpc := ⟨69⟩
+-- Eval1 (`PR 1.6`, 0x70..0x73)
+@[match_pattern, expose] public def eval1 : StepOpc := ⟨70⟩
+@[match_pattern, expose] public def distinctValues : StepOpc := ⟨71⟩
+@[match_pattern, expose] public def distinctCardConflict : StepOpc := ⟨72⟩
+@[match_pattern, expose] public def absorb : StepOpc := ⟨73⟩
+-- RARE VM & `SUB_*` engine bridges (`PR 1.7..1.9, 2.4, 2.11..2.12`, 0x80..0x85)
+@[match_pattern, expose] public def rare : StepOpc := ⟨74⟩
+@[match_pattern, expose] public def subAc : StepOpc := ⟨75⟩
+@[match_pattern, expose] public def subCc : StepOpc := ⟨76⟩
+@[match_pattern, expose] public def subLrat : StepOpc := ⟨77⟩
+@[match_pattern, expose] public def subLfk : StepOpc := ⟨78⟩
+@[match_pattern, expose] public def subBvp : StepOpc := ⟨79⟩
+@[match_pattern, expose] public def subArt : StepOpc := ⟨80⟩
+-- Phase 2 Arith & BV structural (`PR 2.8..2.10`, 0xA0..0xBB)
+@[match_pattern, expose] public def arithSumUb : StepOpc := ⟨81⟩
+@[match_pattern, expose] public def arithMultPos : StepOpc := ⟨82⟩
+@[match_pattern, expose] public def arithMultNeg : StepOpc := ⟨83⟩
+@[match_pattern, expose] public def intTightUb : StepOpc := ⟨84⟩
+@[match_pattern, expose] public def intTightLb : StepOpc := ⟨85⟩
+@[match_pattern, expose] public def arithTrichotomy : StepOpc := ⟨86⟩
+@[match_pattern, expose] public def arithMultSign : StepOpc := ⟨87⟩
+@[match_pattern, expose] public def arithMultTangent : StepOpc := ⟨88⟩
+@[match_pattern, expose] public def arithMultAbsComparison : StepOpc := ⟨89⟩
+@[match_pattern, expose] public def arithReduction : StepOpc := ⟨90⟩
+@[match_pattern, expose] public def arithElimLt : StepOpc := ⟨91⟩
+@[match_pattern, expose] public def arithElimLeq : StepOpc := ⟨92⟩
+@[match_pattern, expose] public def arithLeqNorm : StepOpc := ⟨93⟩
+@[match_pattern, expose] public def arithGeqNorm2 : StepOpc := ⟨94⟩
+@[match_pattern, expose] public def arithPolyNorm : StepOpc := ⟨95⟩
+@[match_pattern, expose] public def arithPolyNormRel : StepOpc := ⟨96⟩
+@[match_pattern, expose] public def bvPolyNorm : StepOpc := ⟨97⟩
+@[match_pattern, expose] public def bvPolyNormEq : StepOpc := ⟨98⟩
+@[match_pattern, expose] public def bvRepeatElim : StepOpc := ⟨99⟩
+@[match_pattern, expose] public def bvBitwiseSlicing : StepOpc := ⟨100⟩
+@[match_pattern, expose] public def bvUmuloElim : StepOpc := ⟨101⟩
+@[match_pattern, expose] public def bvSmuloElim : StepOpc := ⟨102⟩
+@[match_pattern, expose] public def bvConcatMergeConst : StepOpc := ⟨103⟩
+@[match_pattern, expose] public def ubvToIntElim : StepOpc := ⟨104⟩
+@[match_pattern, expose] public def intToBvElim : StepOpc := ⟨105⟩
+@[match_pattern, expose] public def ufInt2BvBv2Nat : StepOpc := ⟨106⟩
+@[match_pattern, expose] public def ufBv2NatGeqElim : StepOpc := ⟨107⟩
+@[match_pattern, expose] public def ufSbvToIntElim : StepOpc := ⟨108⟩
+-- Phase 3 Arrays, Quantifiers & Strings (`PR 3.1..3.8`, 0xC0..0xCE)
+@[match_pattern, expose] public def arraysReadOverWrite : StepOpc := ⟨109⟩
+@[match_pattern, expose] public def arraysReadOverWriteContra : StepOpc := ⟨110⟩
+@[match_pattern, expose] public def arraysReadOverWrite1 : StepOpc := ⟨111⟩
+@[match_pattern, expose] public def arraysExt : StepOpc := ⟨112⟩
+@[match_pattern, expose] public def instantiate : StepOpc := ⟨113⟩
+@[match_pattern, expose] public def skolemize : StepOpc := ⟨114⟩
+@[match_pattern, expose] public def skolemIntro : StepOpc := ⟨115⟩
+@[match_pattern, expose] public def alphaEquiv : StepOpc := ⟨116⟩
+@[match_pattern, expose] public def betaReduce : StepOpc := ⟨117⟩
+@[match_pattern, expose] public def existsElim : StepOpc := ⟨118⟩
+@[match_pattern, expose] public def gen : StepOpc := ⟨119⟩
+@[match_pattern, expose] public def stringLengthPos : StepOpc := ⟨120⟩
+@[match_pattern, expose] public def stringLengthNonEmpty : StepOpc := ⟨121⟩
+@[match_pattern, expose] public def stringCodeInj : StepOpc := ⟨122⟩
+@[match_pattern, expose] public def stringSeqUnitInj : StepOpc := ⟨123⟩
+
+end StepOpc
 
 private def stepOpcNamesCsv : String :=
   "assume,lemma,push,pop,refl,symm,trans,cong,naryCong,eqResolve,trueIntro,trueElim," ++
@@ -186,22 +195,37 @@ private def stepOpcNamesArr : Array String :=
   (stepOpcNamesCsv.splitOn ",").toArray
 
 public def StepOpc.reprPrec (opc : StepOpc) (_ : Nat) : Std.Format :=
-  Std.Format.text ("LeanQbe.T.Examples.Cpc.Stage1.StepOpc." ++ stepOpcNamesArr.getD opc.ctorIdx "")
+  Std.Format.text
+    ("LeanQbe.T.Examples.Cpc.Stage1.StepOpc." ++ stepOpcNamesArr.getD opc.val.toNat "")
 
 public instance : Repr StepOpc := ⟨StepOpc.reprPrec⟩
 
-private def stepOpcCodes : Array UInt16 :=
-  #[ 0x01, 0x02, 0x03, 0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
-     0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x37, 0x38, 0x26, 0x29, 0x2A, 0x28, 0x27, 0x2D, 0x2E,
-     0x31, 0x32, 0x35, 0x36, 0x2F, 0x30, 0x33, 0x34, 0x2B, 0x2C, 0x40, 0x41, 0x42, 0x43, 0x44,
-     0x45, 0x46, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52, 0x53, 0x54, 0x47, 0x48, 0x49,
-     0x4A, 0x3A, 0x3B, 0x39, 0x3C, 0x60, 0x61, 0x62, 0x63, 0x64, 0x70, 0x71, 0x72, 0x73,
-     Wire.StepOp.rare.toUInt16, Wire.StepOp.subAc.toUInt16, Wire.StepOp.subCc.toUInt16,
-     Wire.StepOp.subLrat.toUInt16, Wire.StepOp.subLfk.toUInt16, Wire.StepOp.subBvp.toUInt16,
-     Wire.StepOp.subArt.toUInt16, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0xF0,
-     0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6,
-     0xA7, 0xA8, 0xA9, 0xB0, 0xB1, 0xB2, 0xB3, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xE0,
-     0xE1, 0xE2, 0xE3 ]
+private def hexNibble (b : UInt8) : UInt16 :=
+  if b ≥ 0x30 && b ≤ 0x39 then (b - 0x30).toUInt16
+  else if b ≥ 0x41 && b ≤ 0x46 then (b - 0x37).toUInt16
+  else if b ≥ 0x61 && b ≤ 0x66 then (b - 0x57).toUInt16
+  else 0
+
+private def stepOpcCodesHex : String :=
+  "01020304101112131415161718191A202122232425373826292A28272D2E313235362F3033342B2C" ++
+  "404142434445464B4C4D4E4F50515253544748494A3A3B393C606162636470717273000000000000" ++
+  "00909192939495969798F0F1F2F3F4F5F6F7F8A0A1A2A3A4A5A6A7A8A9B0B1B2B3C0C1C2C3C4C5C6" ++
+  "E0E1E2E3"
+
+private def stepOpcCodes : Array UInt16 := Id.run do
+  let bs := stepOpcCodesHex.toUTF8
+  let n := bs.size / 2
+  let mut out : Array UInt16 := Array.emptyWithCapacity n
+  for i in [0:n] do
+    let v := (hexNibble bs[2 * i]! <<< 4) ||| hexNibble bs[2 * i + 1]!
+    out := out.push v
+  let wireOps : Array UInt16 :=
+    #[ Wire.StepOp.rare.toUInt16, Wire.StepOp.subAc.toUInt16, Wire.StepOp.subCc.toUInt16
+     , Wire.StepOp.subLrat.toUInt16, Wire.StepOp.subLfk.toUInt16
+     , Wire.StepOp.subBvp.toUInt16, Wire.StepOp.subArt.toUInt16 ]
+  for j in [0:wireOps.size] do
+    out := out.set! (74 + j) wireOps[j]!
+  return out
 
 private def codeToStepOpcMap : Std.HashMap UInt32 StepOpc := Id.run do
   let mut m : Std.HashMap UInt32 StepOpc := {}
@@ -213,7 +237,7 @@ namespace StepOpc
 
 /-- Wire step opcode (`< 0x10000`) for `StepOpc`. -/
 public def toCode (opc : StepOpc) : UInt32 :=
-  (stepOpcCodes.getD opc.ctorIdx 0).toUInt32
+  (stepOpcCodes.getD opc.val.toNat 0).toUInt32
 
 /-- Decode a 16-bit wire opcode to `StepOpc`. -/
 public def ofCode? (code : UInt32) : Option StepOpc :=
@@ -265,77 +289,51 @@ private inductive RuleClass where
   | rare (canonName : String)
   | trust
 
+private def mkRuleMap (csv : String) (startIdx : Nat)
+    (extra : Option (String × StepOpc) := none) : Std.HashMap String StepOpc := Id.run do
+  let mut m : Std.HashMap String StepOpc := {}
+  let mut idx := startIdx
+  for name in csv.splitOn "," do
+    m := m.insert name (StepOpc.ofNat idx)
+    idx := idx + 1
+  if let some (k, v) := extra then
+    m := m.insert k v
+  return m
+
+private def phase1RulesCsv : String :=
+  "refl,symm,trans,cong,nary_cong,eq_resolve,true_intro,true_elim,false_intro,false_elim," ++
+  "eq_refl,and_intro,and_elim,implies_elim,modus_ponens,contra,split,process_scope,ite_eq," ++
+  "not_not_elim,not_implies_elim1,not_implies_elim2,not_or_elim,not_and,not_equiv_elim1," ++
+  "not_equiv_elim2,not_xor_elim1,not_xor_elim2,not_ite_elim1,not_ite_elim2,xor_elim1," ++
+  "xor_elim2,ite_elim1,ite_elim2,equiv_elim1,equiv_elim2,cnf_and_pos,cnf_and_neg," ++
+  "cnf_or_pos,cnf_or_neg,cnf_implies_pos,cnf_implies_neg1,cnf_implies_neg2,cnf_xor_pos1," ++
+  "cnf_xor_pos2,cnf_xor_neg1,cnf_xor_neg2,cnf_ite_pos1,cnf_ite_pos2,cnf_ite_pos3," ++
+  "cnf_ite_neg1,cnf_ite_neg2,cnf_ite_neg3,cnf_equiv_pos1,cnf_equiv_pos2,cnf_equiv_neg1," ++
+  "cnf_equiv_neg2,bool_impl_false1,bool_impl_true2,bool_double_not_elim,ite_else_false," ++
+  "resolution,chain_resolution,chain_m_resolution,factoring,reordering,evaluate," ++
+  "distinct_values,distinct_card_conflict,absorb"
+
+private def phase2RulesCsv : String :=
+  "bv_bitblast_step,arith_sum_ub,arith_mult_pos,arith_mult_neg,int_tight_ub,int_tight_lb," ++
+  "arith_trichotomy,arith_mult_sign,arith_mult_tangent,arith_mult_abs_comparison," ++
+  "arith_reduction,arith_elim_lt,arith_elim_leq,arith_leq_norm,arith_geq_norm2," ++
+  "arith_poly_norm,arith_poly_norm_rel,bv_poly_norm,bv_poly_norm_eq,bv_repeat_elim," ++
+  "bv_bitwise_slicing,bv_umulo_elim,bv_smulo_elim,bv_concat_merge_const,ubv_to_int_elim," ++
+  "int_to_bv_elim,uf_int2bv_bv2nat,uf_bv2nat_geq_elim,uf_sbv_to_int_elim"
+
+private def phase3RulesCsv : String :=
+  "arrays_read_over_write,arrays_read_over_write_contra,arrays_read_over_write_1," ++
+  "arrays_ext,instantiate,skolemize,skolem_intro,alpha_equiv,beta_reduce,exists_elim,gen," ++
+  "string_length_pos,string_length_non_empty,string_code_inj,string_seq_unit_inj"
+
 private def phase1RuleMap : Std.HashMap String StepOpc :=
-  Std.HashMap.ofList
-    [ ("refl", .refl), ("symm", .symm), ("trans", .trans)
-    , ("cong", .cong), ("nary_cong", .naryCong), ("eq_resolve", .eqResolve)
-    , ("true_intro", .trueIntro), ("true_elim", .trueElim)
-    , ("false_intro", .falseIntro), ("false_elim", .falseElim), ("eq_refl", .eqRefl)
-    , ("and_intro", .andIntro), ("and_elim", .andElim), ("implies_elim", .impliesElim)
-    , ("modus_ponens", .modusPonens), ("contra", .contra), ("split", .split)
-    , ("process_scope", .processScope), ("ite_eq", .iteEq)
-    , ("not_not_elim", .notNotElim)
-    , ("not_implies_elim1", .notImpliesElim1), ("not_implies_elim2", .notImpliesElim2)
-    , ("not_or_elim", .notOrElim), ("not_and", .notAnd)
-    , ("not_equiv_elim1", .notEquivElim1), ("not_equiv_elim2", .notEquivElim2)
-    , ("not_xor_elim1", .notXorElim1), ("not_xor_elim2", .notXorElim2)
-    , ("not_ite_elim1", .notIteElim1), ("not_ite_elim2", .notIteElim2)
-    , ("xor_elim1", .xorElim1), ("xor_elim2", .xorElim2)
-    , ("ite_elim1", .iteElim1), ("ite_elim2", .iteElim2)
-    , ("equiv_elim1", .equivElim1), ("equiv_elim2", .equivElim2)
-    , ("cnf_and_pos", .cnfAndPos), ("cnf_and_neg", .cnfAndNeg)
-    , ("cnf_or_pos", .cnfOrPos), ("cnf_or_neg", .cnfOrNeg)
-    , ("cnf_implies_pos", .cnfImpliesPos)
-    , ("cnf_implies_neg1", .cnfImpliesNeg1), ("cnf_implies_neg2", .cnfImpliesNeg2)
-    , ("cnf_xor_pos1", .cnfXorPos1), ("cnf_xor_pos2", .cnfXorPos2)
-    , ("cnf_xor_neg1", .cnfXorNeg1), ("cnf_xor_neg2", .cnfXorNeg2)
-    , ("cnf_ite_pos1", .cnfItePos1), ("cnf_ite_pos2", .cnfItePos2), ("cnf_ite_pos3", .cnfItePos3)
-    , ("cnf_ite_neg1", .cnfIteNeg1), ("cnf_ite_neg2", .cnfIteNeg2), ("cnf_ite_neg3", .cnfIteNeg3)
-    , ("cnf_equiv_pos1", .cnfEquivPos1), ("cnf_equiv_pos2", .cnfEquivPos2)
-    , ("cnf_equiv_neg1", .cnfEquivNeg1), ("cnf_equiv_neg2", .cnfEquivNeg2)
-    , ("bool_impl_false1", .boolImplFalse1)
-    , ("bool_impl_true2", .boolImplTrue2)
-    , ("bool_double_not_elim", .boolDoubleNotElim), ("ite_else_false", .iteElseFalse)
-    , ("resolution", .resolution), ("chain_resolution", .chainResolution)
-    , ("chain_m_resolution", .chainMResolution)
-    , ("factoring", .factoring), ("reordering", .reordering)
-    , ("evaluate", .eval1), ("distinct_values", .distinctValues)
-    , ("distinct_card_conflict", .distinctCardConflict), ("absorb", .absorb)
-    , ("aci_norm", .subAc) ]
+  mkRuleMap phase1RulesCsv 4 (some ("aci_norm", .subAc))
 
 private def phase2RuleMap : Std.HashMap String StepOpc :=
-  Std.HashMap.ofList
-    [ ("bv_bitblast_step", .subArt)
-    , ("arith_sum_ub", .arithSumUb), ("arith_mult_pos", .arithMultPos)
-    , ("arith_mult_neg", .arithMultNeg)
-    , ("int_tight_ub", .intTightUb), ("int_tight_lb", .intTightLb)
-    , ("arith_trichotomy", .arithTrichotomy), ("arith_mult_sign", .arithMultSign)
-    , ("arith_mult_tangent", .arithMultTangent)
-    , ("arith_mult_abs_comparison", .arithMultAbsComparison)
-    , ("arith_reduction", .arithReduction)
-    , ("arith_elim_lt", .arithElimLt), ("arith_elim_leq", .arithElimLeq)
-    , ("arith_leq_norm", .arithLeqNorm), ("arith_geq_norm2", .arithGeqNorm2)
-    , ("arith_poly_norm", .arithPolyNorm), ("arith_poly_norm_rel", .arithPolyNormRel)
-    , ("bv_poly_norm", .bvPolyNorm), ("bv_poly_norm_eq", .bvPolyNormEq)
-    , ("bv_repeat_elim", .bvRepeatElim), ("bv_bitwise_slicing", .bvBitwiseSlicing)
-    , ("bv_umulo_elim", .bvUmuloElim), ("bv_smulo_elim", .bvSmuloElim)
-    , ("bv_concat_merge_const", .bvConcatMergeConst)
-    , ("ubv_to_int_elim", .ubvToIntElim), ("int_to_bv_elim", .intToBvElim)
-    , ("uf_int2bv_bv2nat", .ufInt2BvBv2Nat), ("uf_bv2nat_geq_elim", .ufBv2NatGeqElim)
-    , ("uf_sbv_to_int_elim", .ufSbvToIntElim) ]
+  mkRuleMap phase2RulesCsv 80
 
 private def phase3RuleMap : Std.HashMap String StepOpc :=
-  Std.HashMap.ofList
-    [ ("arrays_read_over_write", .arraysReadOverWrite)
-    , ("arrays_read_over_write_contra", .arraysReadOverWriteContra)
-    , ("arrays_read_over_write_1", .arraysReadOverWrite1)
-    , ("arrays_ext", .arraysExt)
-    , ("instantiate", .instantiate), ("skolemize", .skolemize)
-    , ("skolem_intro", .skolemIntro), ("alpha_equiv", .alphaEquiv)
-    , ("beta_reduce", .betaReduce), ("exists_elim", .existsElim), ("gen", .gen)
-    , ("string_length_pos", .stringLengthPos)
-    , ("string_length_non_empty", .stringLengthNonEmpty)
-    , ("string_code_inj", .stringCodeInj), ("string_seq_unit_inj", .stringSeqUnitInj) ]
+  mkRuleMap phase3RulesCsv 109
 
 /-- Classify a raw CPC `:rule` name into its `RuleClass`. -/
 private def classifyRule (rawName : String) : RuleClass :=

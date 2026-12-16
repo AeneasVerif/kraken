@@ -93,7 +93,8 @@ private theorem xRegCode_X22 : xRegCode .X22 = 22 := rfl
 
 macro "wp_enc_fin" : tactic => `(tactic| (
   simp [packWord, packFields, FieldEnv.fget, bcat, regSpCode, regZrCode, xRegOrSpCode,
-    xRegOrZrCode, mkLdStPos, mkMovWide64, mkAddSubImm, xRegCode_X22, immShiftCode]
+    xRegOrZrCode, mkLdStPos, mkMovWide64, mkAddSubImm, xRegCode_X22, immShiftCode,
+    ImmShift.ctorIdx]
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   try simp (disch := omega) only [Nat.mod_eq_of_lt]
@@ -357,10 +358,10 @@ private theorem wpEncEq_stub (m : FlatMod0) :
   have hhi : (m.outLen / 65536) % 65536 < 65536 := Nat.mod_lt _ (by decide)
   have h25 : encodeJitInstr (iMovz .X9 (m.outLen % 65536) .LSL0) =
       .ok (BitVec.ofNat 32 (0xD2800009 + (m.outLen % 65536) * 32)) := by
-    rw [enc_movz .X9 hlo]; congr 2; simp only [xRegCode]; omega
+    rw [enc_movz .X9 hlo]; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
   have h26 : encodeJitInstr (iMovk .X9 ((m.outLen / 65536) % 65536) .LSL16) =
       .ok (BitVec.ofNat 32 (0xF2A00009 + ((m.outLen / 65536) % 65536) * 32)) := by
-    rw [enc_movk .X9 hhi .LSL16]; congr 2; simp only [xRegCode, movShiftCode]; omega
+    rw [enc_movk .X9 hhi .LSL16]; congr 2; simp only [xRegCode, XReg.ctorIdx, movShiftCode]; omega
   have hsplitL : lowerWpEntryStub m =
       (lowerWpEntryStub ⟨0, 0, []⟩).take 25 ++
       [ iMovz .X9 (m.outLen % 65536) .LSL0
@@ -382,11 +383,11 @@ private theorem wpEncEq_prologue (fn : FlatFn0) (ha : fn.numArgs < 256) :
   unfold lowerWpFnPrologue wpRefPrologueWords
   have h1 : encodeJitInstr (iAddImm (.reg .X10) (.reg .X22) (slotOff fn.numArgs)) =
       .ok (BitVec.ofNat 32 (0x910002CA + fn.numArgs * 8192)) := by
-    rw [enc_addImm_slot .X10 .X22 ha]; congr 2; simp only [xRegCode]; omega
+    rw [enc_addImm_slot .X10 .X22 ha]; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
   have hd : (fn.numRegs - fn.numArgs) % 65536 < 65536 := Nat.mod_lt _ (by decide)
   have h2 : encodeJitInstr (iMovz .X11 ((fn.numRegs - fn.numArgs) % 65536) .LSL0) =
       .ok (BitVec.ofNat 32 (0xD280000B + ((fn.numRegs - fn.numArgs) % 65536) * 32)) := by
-    rw [enc_movz .X11 hd]; congr 2; simp only [xRegCode]; omega
+    rw [enc_movz .X11 hd]; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
   apply wpEncEq_fixed (by decide)
   apply wpEncEq_cons h1 (by omega)
   apply wpEncEq_cons h2 (by omega)
@@ -402,16 +403,16 @@ private theorem opKind_ge30 {op : Nat} (h : 30 ≤ op) : opKind op = .bad := by
 
 private theorem wpEncEq_ldrX9 {r : Nat} (hr : r < 256) :
     encodeJitInstr (iLdr64 .X9 (.reg .X22) (slotOff r)) = .ok (BitVec.ofNat 32 (wpLdrX9 r)) := by
-  rw [enc_ldr64 .X9 hr]; unfold wpLdrX9; congr 2; simp only [xRegCode]; omega
+  rw [enc_ldr64 .X9 hr]; unfold wpLdrX9; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
 
 private theorem wpEncEq_ldrX10 {r : Nat} (hr : r < 256) :
     encodeJitInstr (iLdr64 .X10 (.reg .X22) (slotOff r)) = .ok (BitVec.ofNat 32 (wpLdrX10 r)) := by
-  rw [enc_ldr64 .X10 hr]; unfold wpLdrX10; congr 2; simp only [xRegCode]; omega
+  rw [enc_ldr64 .X10 hr]; unfold wpLdrX10; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
 
 private theorem wpEncEq_strX9 {r : Nat} (hr : r < 256) :
     encodeJitInstr (iStr64 (.reg .X9) (.reg .X22) (slotOff r)) =
       .ok (BitVec.ofNat 32 (wpStrX9 r)) := by
-  rw [enc_str64 .X9 hr]; unfold wpStrX9; congr 2; simp only [xRegCode]; omega
+  rw [enc_str64 .X9 hr]; unfold wpStrX9; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
 
 private theorem wpEncEq_binop (ins : Instr0) (hfit : Instr0Fits ins) :
     WpEncEq (lowerWpBinOp ins) (wpRefBinopWords ins) := by
@@ -473,11 +474,11 @@ private theorem wpEncEq_instr (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
     have hhi : imm / 65536 < 65536 := by omega
     have hm1 : encodeJitInstr (iMovz .X9 (imm % 65536) .LSL0) =
         .ok (BitVec.ofNat 32 (0xD2800009 + (imm % 65536) * 32)) := by
-      rw [enc_movz .X9 hlo]; congr 2; simp only [xRegCode]; omega
+      rw [enc_movz .X9 hlo]; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
     have hm2 : encodeJitInstr (iMovk .X9 ((imm / 65536) % 65536) .LSL16) =
         .ok (BitVec.ofNat 32 (0xF2A00009 + (imm / 65536) * 32)) := by
       rw [Nat.mod_eq_of_lt hhi, enc_movk .X9 hhi .LSL16]
-      congr 2; simp only [xRegCode, movShiftCode]; omega
+      congr 2; simp only [xRegCode, XReg.ctorIdx, movShiftCode]; omega
     exact wpEncEq_cons hm1 (by omega) (wpEncEq_cons hm2 (by omega)
       (wpEncEq_cons hst hbs wpEncEq_nil))
   | 1 =>
@@ -488,11 +489,11 @@ private theorem wpEncEq_instr (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
     have hhi : imm / 65536 < 65536 := by omega
     have hm1 : encodeJitInstr (iMovk .X9 (imm % 65536) .LSL32) =
         .ok (BitVec.ofNat 32 (0xF2C00009 + (imm % 65536) * 32)) := by
-      rw [enc_movk .X9 hlo .LSL32]; congr 2; simp only [xRegCode, movShiftCode]; omega
+      rw [enc_movk .X9 hlo .LSL32]; congr 2; simp only [xRegCode, XReg.ctorIdx, movShiftCode]; omega
     have hm2 : encodeJitInstr (iMovk .X9 ((imm / 65536) % 65536) .LSL48) =
         .ok (BitVec.ofNat 32 (0xF2E00009 + (imm / 65536) * 32)) := by
       rw [Nat.mod_eq_of_lt hhi, enc_movk .X9 hhi .LSL48]
-      congr 2; simp only [xRegCode, movShiftCode]; omega
+      congr 2; simp only [xRegCode, XReg.ctorIdx, movShiftCode]; omega
     exact wpEncEq_cons hld hbd (wpEncEq_cons hm1 (by omega) (wpEncEq_cons hm2 (by omega)
       (wpEncEq_cons hst hbs wpEncEq_nil)))
   | 2 =>
@@ -512,7 +513,7 @@ private theorem wpEncEq_instr (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
       opLoad32, beq_self_eq_true, Nat.reduceBEq]
     have hsd : encodeJitInstr (iStr64 (.reg .X10) (.reg .X22) (slotOff dst)) =
         .ok (BitVec.ofNat 32 (0xF90002CA + dst * 1024)) := by
-      rw [enc_str64 .X10 hd]; congr 2; simp only [xRegCode]; omega
+      rw [enc_str64 .X10 hd]; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
     apply wpEncEq_cons hl1 hb1
     apply wpEncEq_fixed (by decide)
     apply wpEncEq_fixed (by decide)
@@ -554,10 +555,11 @@ private theorem wpEncEq_instr (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0)
     simp only [Nat.reduceEqDiff, Nat.reduceLeDiff, ↓reduceIte]
     have ha0 : encodeJitInstr (iAddImm (.reg .X9) (.reg .X22) (slotOff src1)) =
         .ok (BitVec.ofNat 32 (0x910002C9 + src1 * 8192)) := by
-      rw [enc_addImm_slot .X9 .X22 hs1]; congr 2; simp only [xRegCode]; omega
+      rw [enc_addImm_slot .X9 .X22 hs1]; congr 2; simp only [xRegCode, XReg.ctorIdx]; omega
     have hm2 : encodeJitInstr (iMovz .X11 (src2 % 256) .LSL0) =
         .ok (BitVec.ofNat 32 (0xD280000B + src2 * 32)) := by
-      rw [Nat.mod_eq_of_lt hs2, enc_movz .X11 (by omega)]; congr 2; simp only [xRegCode]; omega
+      rw [Nat.mod_eq_of_lt hs2, enc_movz .X11 (by omega)]; congr 2
+      simp only [xRegCode, XReg.ctorIdx]; omega
     have hbl : encodeJitInstr (iBl (relDelta (cur + 11) (wpCallTarget m cur imm))) =
         .ok (BitVec.ofNat 32 (0x94000000 + wpBDisp (cur + 11) (wpCallTarget m cur imm))) :=
       enc_bl (by omega) ht1

@@ -61,12 +61,7 @@ public theorem subLia_flags_partition (flags : UInt16) :
   · rintro rfl; exact ⟨rfl, rfl⟩
   · rintro rfl; exact ⟨rfl, rfl⟩
   · intro h0 h1
-    unfold routeAuxSubKind
-    rw [StepOp.ofUInt16?_toUInt16]
-    unfold routeAuxSubKind.match_1
-    unfold routeAuxSubKind._sparseCasesOn_1 routeAuxSubKind._sparseCasesOn_2
-    dsimp only
-    rw [dite_eq_right h0, dite_eq_right h1]
+    simp [routeAuxSubKind, StepOp.ofUInt16?_toUInt16, h0, h1]
 
 /-! ## 2. `LitMapEntry` & `BbTreeNode` Exact Byte Roundtrips -/
 

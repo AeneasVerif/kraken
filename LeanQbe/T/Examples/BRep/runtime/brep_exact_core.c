@@ -38,6 +38,8 @@ void brep_x64_stats_record(BrepCtx *ctx, u32 fn_id, u32 mod_id) {
         case BREP_X64_MOD_STEP_VERIFY:    ctx->x64_stats.step_verify_x64_calls++; break;
         case BREP_X64_MOD_XFORM_PROD:     ctx->x64_stats.xform_prod_calls++; break;
         case BREP_X64_MOD_MINK_PROD:      ctx->x64_stats.mink_prod_calls++; break;
+        case BREP_X64_MOD_POLY_BOOL_TOTAL: ctx->x64_stats.pbt_calls++; break;
+        case BREP_X64_MOD_PROFILE_PROD:    ctx->x64_stats.profile_prod_calls++; break;
         default: break;
     }
 }
@@ -52,7 +54,7 @@ u64 brep_x64_stats_total(const BrepX64CallStats *st) {
     return st->tier0 + st->cert_cond1 + st->cert_v2 + st->point_in_face +
            st->quadric_mode_b + st->uv_arrange + st->shell_export + st->toponame +
            st->bsp3d_calls + st->step_export_v2_calls + st->step_verify_x64_calls +
-           st->xform_prod_calls + st->mink_prod_calls;
+           st->xform_prod_calls + st->mink_prod_calls + st->pbt_calls + st->profile_prod_calls;
 }
 
 void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
@@ -70,6 +72,8 @@ void brep_x64_stats_merge(BrepX64CallStats *dst, const BrepX64CallStats *src) {
     dst->step_verify_x64_calls += src->step_verify_x64_calls;
     dst->xform_prod_calls      += src->xform_prod_calls;
     dst->mink_prod_calls       += src->mink_prod_calls;
+    dst->pbt_calls             += src->pbt_calls;
+    dst->profile_prod_calls    += src->profile_prod_calls;
     dst->fn_mask               |= src->fn_mask;
     dst->distinct_fns           = (u32)__builtin_popcountll(dst->fn_mask);
 }
@@ -78,7 +82,7 @@ void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
     if (!buf || sz == 0) return;
     if (!st) { buf[0] = '\0'; return; }
     snprintf(buf, sz,
-             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu xform=%llu minkp=%llu]",
+             "distinct=%u/%u total=%llu [tier0=%llu cond1=%llu certv2=%llu pif=%llu modeB=%llu uv=%llu export=%llu topo=%llu bsp3d=%llu stepv2=%llu stepv=%llu xform=%llu minkp=%llu pbt=%llu prof=%llu]",
              brep_x64_stats_distinct(st),
              (unsigned)BREP_X64_FN_TOTAL,
              (unsigned long long)brep_x64_stats_total(st),
@@ -94,7 +98,9 @@ void brep_x64_stats_snprint(const BrepX64CallStats *st, char *buf, size_t sz) {
              (unsigned long long)st->step_export_v2_calls,
              (unsigned long long)st->step_verify_x64_calls,
              (unsigned long long)st->xform_prod_calls,
-             (unsigned long long)st->mink_prod_calls);
+             (unsigned long long)st->mink_prod_calls,
+             (unsigned long long)st->pbt_calls,
+             (unsigned long long)st->profile_prod_calls);
 }
 
 #ifdef BREP_LINK_VERIFIED_X64
@@ -123,6 +129,8 @@ static void x64_stats_record_rep(BrepCtx *ctx, BrepCertReport *rep, u32 fn_id, u
             case BREP_X64_MOD_STEP_VERIFY:    rep->x64_stats.step_verify_x64_calls++; break;
             case BREP_X64_MOD_XFORM_PROD:     rep->x64_stats.xform_prod_calls++; break;
             case BREP_X64_MOD_MINK_PROD:      rep->x64_stats.mink_prod_calls++; break;
+            case BREP_X64_MOD_POLY_BOOL_TOTAL: rep->x64_stats.pbt_calls++; break;
+            case BREP_X64_MOD_PROFILE_PROD:    rep->x64_stats.profile_prod_calls++; break;
             default: break;
         }
     }
@@ -8636,12 +8644,12 @@ static void shell_build_bvh_ctx(BrepCtx *ctx, BrepShell *sh) {
 }
 
 /* Forward declaration of topology builder (defined in Part 4) */
-static u64 shell_build_topology(BrepShell *sh);
+static u64 shell_build_topology_ctx(BrepCtx *ctx, BrepShell *sh, bool force_pbt_cellular);
 
-static u64 brep_shell_finalize_ctx(BrepCtx *ctx, BrepShell *sh) {
+static u64 brep_shell_finalize_impl(BrepCtx *ctx, BrepShell *sh, bool force_pbt_cellular) {
     /* Build two-layer sheet topology FIRST (including T-junction vertex imprinting!) so
      * face_update_bbox & shell_build_bvh_ctx rigorously enclose every final loop vertex! */
-    u64 rc = shell_build_topology(sh);
+    u64 rc = shell_build_topology_ctx(ctx, sh, force_pbt_cellular);
     for (u32 i = 0; i < sh->n_faces; i++) {
         face_update_bbox(&sh->nf, &sh->faces[i], &sh->surfs[sh->faces[i].surf_id]);
         /* Verify finite outward ULP widening on curved / irrational face AABBs via verified x86-64! */
@@ -8658,6 +8666,16 @@ static u64 brep_shell_finalize_ctx(BrepCtx *ctx, BrepShell *sh) {
     }
     return rc;
 }
+
+static u64 brep_shell_finalize_ctx(BrepCtx *ctx, BrepShell *sh) {
+    return brep_shell_finalize_impl(ctx, sh, false);
+}
+
+#if defined(BREP_LINK_VERIFIED_X64) || defined(BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL)
+static u64 brep_shell_finalize_pbt_ctx(BrepCtx *ctx, BrepShell *sh) {
+    return brep_shell_finalize_impl(ctx, sh, true);
+}
+#endif
 
 u64 brep_shell_finalize(BrepShell *sh) {
     return brep_shell_finalize_ctx(NULL, sh);
@@ -11177,10 +11195,12 @@ static i32 brep_point_in_solid_winding(BrepCtx *ctx, const BrepShell *sh, const 
 
     u32 d = sh->nf.deg;
     double span = (bx1 - bx0) + (by1 - by0) + (bz1 - bz0) + 100.0;
-    i64 tmax_i = (i64)ceil(span * 4.0) + 100;
+    double tmax_d = ceil(span * 4.0) + 100.0;
     BrepBigRat r0, rmax;
     br_init(&r0); br_init(&rmax);
-    br_set_i64(&r0, 0, 1); br_set_i64(&rmax, tmax_i, 1);
+    br_set_i64(&r0, 0, 1);
+    if (tmax_d < 4e18) br_set_i64(&rmax, (i64)tmax_d, 1);
+    else br_set_double_exact(&rmax, tmax_d);
 
     /* Moment-curve deterministic ray schedule d_k = (1, k, k^2) (plus negative-x alternation) */
     for (int k = 1; k <= 64; k++) {
@@ -14333,7 +14353,13 @@ static void shell_refine_crossing_gcurves(BrepShell *sh) {
     free(gc_grade);
 }
 
-static u64 shell_build_topology(BrepShell *sh) {
+/* Forward declarations of Track T1 verified pinch-edge & cellular shell helpers
+ * (defined in brep_poly_bool_total_live.inc). */
+static bool pbt_live_pair_pinch_edge_gcurve(BrepCtx *ctx, const BrepShell *sh, u32 gc,
+                                            const u32 *hes, u32 cnt, u32 *out_twins);
+static bool pbt_live_extract_cellular_shells_topo(BrepCtx *ctx, BrepShell *sh);
+
+static u64 shell_build_topology_ctx(BrepCtx *ctx, BrepShell *sh, bool force_pbt_cellular) {
     /* Clear existing geometric/combinatorial layers */
     for (u32 i = 0; i < sh->n_gverts; i++) {
         ra_clear(&sh->gverts[i].x); ra_clear(&sh->gverts[i].y); ra_clear(&sh->gverts[i].z);
@@ -14453,6 +14479,7 @@ static u64 shell_build_topology(BrepShell *sh) {
         gc_hes[gc_off[gc] + gc_cur[gc]++] = h;
     }
 
+    bool has_pinch_edge = false;
     for (u32 gc = 0; gc < sh->n_gcurves; gc++) {
         u32 off = gc_off[gc], cnt = gc_cnt[gc];
         if (cnt == 2u) {
@@ -14470,8 +14497,33 @@ static u64 shell_build_topology(BrepShell *sh) {
                 sh->hes[h1].twin_he = h0; sh->hes[h1].topo_edge_id = teid;
             }
         } else if (cnt >= 4u && (cnt & 1u) == 0u) {
-            /* Knife edge (e.g., T03a cylinder tangent to box wall, T15 kissing parallel cylinders)!
-             * Compute transverse normal-plane radial angle + signed curvature tie-break around curve midpoint! */
+            /* Non-manifold 2k pinch / knife edge (e.g., edge-pinch cubes, T03a, T15)!
+             * First try exact arbitrary-precision verified `leanqbe_brep_pbt_pair_pinch_edge`
+             * on pure-planar rational 2k edges; fall back to radial normal+curvature sort
+             * pairing `(BWD, next CCW FWD)` across solid interior sectors! */
+            has_pinch_edge = true;
+            u32 *pbt_twins = (u32 *)xcalloc(cnt, sizeof(u32));
+            if (pbt_live_pair_pinch_edge_gcurve(ctx, sh, gc, &gc_hes[off], cnt, pbt_twins)) {
+                u32 prev_te = UINT32_MAX;
+                for (u32 p = 0u; p < cnt; p += 2u) {
+                    u32 h0 = pbt_twins[p];
+                    u32 h1 = pbt_twins[p + 1u];
+                    if (sh->n_tedges == sh->cap_tedges) {
+                        u32 nc = (sh->cap_tedges == 0) ? 32u : sh->cap_tedges * 2u;
+                        sh->tedges = (BrepTopoEdge *)xrealloc(sh->tedges, (size_t)nc * sizeof(BrepTopoEdge));
+                        sh->cap_tedges = nc;
+                    }
+                    u32 teid = sh->n_tedges++;
+                    sh->tedges[teid] = (BrepTopoEdge){ h0, h1, gc, prev_te };
+                    prev_te = teid;
+                    sh->hes[h0].twin_he = h1; sh->hes[h0].topo_edge_id = teid;
+                    sh->hes[h1].twin_he = h0; sh->hes[h1].topo_edge_id = teid;
+                }
+                free(pbt_twins);
+                continue;
+            }
+            free(pbt_twins);
+
             const BrepGeomCurve *gcrv = &sh->gcurves[gc];
             u32 m_idx = gcrv->n_pts / 2u;
             if (m_idx >= gcrv->n_pts - 1u) m_idx = 0;
@@ -14505,29 +14557,26 @@ static u64 shell_build_topology(BrepShell *sh) {
                 bool fwd = (sh->hes[h].src_geom_vert == gcrv->v_start);
                 double nrm[3];
                 surf_outward_normal_double(&sh->nf, s, f->orient, mid, nrm);
-                /* Vector pointing INTO face f from the edge = (fwd ? +tang : -tang) x nrm?
-                 * Right-hand rule: edge dir e = fwd ? tang : -tang; inward-tangent = nrm x e! */
+                /* Right-hand rule: edge dir e = fwd ? tang : -tang; inward-tangent = nrm x e! */
                 double e[3] = { fwd ? tang[0] : -tang[0], fwd ? tang[1] : -tang[1], fwd ? tang[2] : -tang[2] };
                 double inw[3] = {
                     nrm[1]*e[2] - nrm[2]*e[1],
                     nrm[2]*e[0] - nrm[0]*e[2],
                     nrm[0]*e[1] - nrm[1]*e[0]
                 };
-                /* Nudge slightly into face (0.01*inw) to evaluate exact curved sheet direction (BKS normal slice!) */
                 double ang = atan2(inw[0]*b2[0] + inw[1]*b2[1] + inw[2]*b2[2],
                                    inw[0]*b1[0] + inw[1]*b1[1] + inw[2]*b1[2]);
-                /* Signed curvature bend toward +nrm (distinguishes tangent plane vs cylinder vs concave cylinder!) */
+                /* Signed curvature bend toward +nrm: convex (-1/R) bends into solid (-nrm),
+                 * which is -theta for fwd and +theta for bwd, so curv_eff = fwd ? curv : -curv. */
                 double curv = 0.0;
                 if (s->kind == BREP_SURF_CYLINDER || s->kind == BREP_SURF_SPHERE) {
                     double R = nfe_to_double(&sh->nf, &s->r_major);
-                    /* Convex solid curves AWAY from outward normal (-1/R), concave cavity curves TOWARD outward normal (+1/R)! */
                     curv = (R > 1e-12) ? (-(double)(s->orient * f->orient) / R) : 0.0;
                 }
-                /* If two faces have identical inw (tangent!), their outward normals point in opposite or same
-                 * directions; offset angle infinitesimally by curv*(fwd ? -1 : +1) for exact sector pairing! */
-                ki[i] = (KnifeItem){ h, ang, curv, fwd };
+                double curv_eff = fwd ? curv : -curv;
+                ki[i] = (KnifeItem){ h, ang, curv_eff, fwd };
             }
-            /* Sort by angle, tie-breaking tangent sheets by curvature (so solid sectors alternate cleanly!) */
+            /* Sort CCW by angle, tie-breaking tangent sheets by curv_eff */
             for (u32 i = 1; i < cnt; i++) {
                 KnifeItem key = ki[i];
                 i32 j = (i32)i - 1;
@@ -14540,10 +14589,10 @@ static u64 shell_build_topology(BrepShell *sh) {
                 }
                 ki[j + 1] = key;
             }
-            /* Find starting index where solid lies between ki[start] (fwd) and ki[start+1] (rev) */
+            /* Pair every (BWD, next CCW FWD) across its solid interior wedge! */
             u32 start = 0;
             for (u32 i = 0; i < cnt; i++) {
-                if (ki[i].fwd && !ki[(i + 1u) % cnt].fwd) { start = i; break; }
+                if (!ki[i].fwd && ki[(i + 1u) % cnt].fwd) { start = i; break; }
             }
             u32 prev_te = UINT32_MAX;
             for (u32 p = 0; p < cnt; p += 2u) {
@@ -14565,7 +14614,10 @@ static u64 shell_build_topology(BrepShell *sh) {
     }
     free(gc_cnt); free(gc_off); free(gc_hes); free(gc_cur);
 
-    /* 3. Partition Faces into Connected Manifold Sheets via BFS across TopoEdge twins! */
+    /* 3. Partition Faces into Connected Manifold Sheets (live verified `extract_cellular_shells`
+     *    on Track T1 / pinched shells, falling back to C11 BFS for open or unlinked shells)! */
+    if (!((force_pbt_cellular || has_pinch_edge) &&
+          pbt_live_extract_cellular_shells_topo(ctx, sh))) {
     for (u32 i = 0; i < sh->n_faces; i++) sh->faces[i].sheet_id = UINT32_MAX;
     u32 *queue = (u32 *)xcalloc(sh->n_faces, sizeof(u32));
     /* Build face -> half-edge range for fast BFS */
@@ -14615,6 +14667,7 @@ static u64 shell_build_topology(BrepShell *sh) {
         }
     }
     free(queue); free(f_hcnt); free(f_hoff); free(f_hes); free(f_hcur);
+    }
 
     /* 4. Build TopoVert Umbrellas (automatically splits pinch vertices into >=2 TopoVerts!) */
     for (u32 h = 0; h < sh->n_hes; h++) {
@@ -17226,6 +17279,7 @@ static bool cert_verify_merged_coplanar_face(const BrepShell *shC,
 }
 
 #include "brep_bsp3d_fastpath.inc"
+#include "brep_poly_bool_total_live.inc"
 
 /* ---------- Top-Level Regularized Boolean Execution (brep_boolean_exec) ---------- */
 u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_out,
@@ -17317,6 +17371,13 @@ u64 brep_boolean_exec(BrepCtx *ctx, BrepShell *out_shell, BrepBoolWitness *wit_o
 
     /* 1b. Track G6b Live Pure-Planar CSG Fast-Path routed through verified total NativeBRepBsp3D! */
     if (brep_boolean_try_bsp3d_fastpath(ctx, out_shell, wit_out, shA, shB, op_flags)) {
+        free(cand_pairs);
+        nf_clear_field(&joined_nf);
+        return BREP_OK;
+    }
+
+    /* 1c. Track T1 Arbitrary-Precision Total Polyhedral Boolean Producer (ZERO 2^18 cap!) */
+    if (brep_boolean_try_poly_bool_total_fastpath(ctx, out_shell, wit_out, shA, shB, op_flags)) {
         free(cand_pairs);
         nf_clear_field(&joined_nf);
         return BREP_OK;
@@ -17618,6 +17679,10 @@ static bool check_cond5_infinity_orientation(BrepCtx *ctx, BrepCertReport *repor
          * (T13 width 5e-5mm, T02 1e-4 seam) never overshoot the opposite wall, while inverted shells
          * (T22d: w_in - w_out == -1 at ALL scales!) are STILL unconditionally rejected! */
         static const double eps_sched[5] = { 1e-4, 3e-5, 1e-6, 1e-8, 1e-10 };
+        double coord_scale = fabs(wit_d[0]);
+        if (fabs(wit_d[1]) > coord_scale) coord_scale = fabs(wit_d[1]);
+        if (fabs(wit_d[2]) > coord_scale) coord_scale = fabs(wit_d[2]);
+        double scale_mul = (coord_scale > 1e6) ? (coord_scale * 1e-4) : 1.0;
         bool sheet_ok = false;
         bool have_ab_samples = false;
         BrepX64RaySample samp_in = { 0, 0, 0, 0, 1, 1, 1, s };
@@ -17625,7 +17690,7 @@ static bool check_cond5_infinity_orientation(BrepCtx *ctx, BrepCertReport *repor
         i32 last_win = 0, last_wout = 0;
 
         for (int ei = 0; ei < 5; ei++) {
-            double e_use = eps_sched[ei];
+            double e_use = eps_sched[ei] * scale_mul;
             double po_d[3] = {
                 wit_d[0] + e_use * nrm_d[0] * inv_nl,
                 wit_d[1] + e_use * nrm_d[1] * inv_nl,

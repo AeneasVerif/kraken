@@ -42,13 +42,14 @@ def numoptIncludeDirs : List System.FilePath :=
 
 /-- Resolve a direct path or search `numoptIncludeDirs` for a NumOpt C0 header file. -/
 def resolveNumoptHeaderPath (spec : String) : IO System.FilePath := do
-  let direct : System.FilePath := spec
-  if ← direct.pathExists then
-    return direct
-  for dir in numoptIncludeDirs do
-    let cand := dir / spec
-    if ← cand.pathExists then
-      return cand
+  for root in ([".", "..", "../.."] : List System.FilePath) do
+    let direct := if root == "." then (spec : System.FilePath) else root / spec
+    if ← direct.pathExists then
+      return direct
+    for dir in numoptIncludeDirs do
+      let cand := if root == "." then dir / spec else root / dir / spec
+      if ← cand.pathExists then
+        return cand
   throw <| IO.userError s!"NumOpt.Src.HeaderElab: header not found: {spec}"
 
 /-- Register an on-disk C0 header file under `hdrName` in `c0HeaderExt`. -/

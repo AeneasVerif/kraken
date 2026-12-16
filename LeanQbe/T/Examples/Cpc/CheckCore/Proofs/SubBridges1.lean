@@ -215,7 +215,7 @@ private theorem artDagHom_in2Bv (hB : SubEvalBundle d tm ev holds) {i : Nat} (hi
       pref[nr.a0.toNat].sort = .bv w ∧ pref[nr.a1.toNat].sort = .bv w := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl | rfl | rfl | rfl <;> {
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0, hc1, ↓reduceDIte] at hty
       cases hs0P : pref[nr.a0.toNat].sort with
       | bv w0 =>
@@ -231,7 +231,7 @@ private theorem artDagHom_in2Bv (hB : SubEvalBundle d tm ev holds) {i : Nat} (hi
       pref[nr.a0.toNat].sort = .bv w ∧ pref[nr.a1.toNat].sort = .bv w := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> {
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0, hc1, ↓reduceDIte] at hty
       cases hs0P : pref[nr.a0.toNat].sort with
       | bv w0 =>
@@ -247,11 +247,11 @@ private theorem artDagHom_in2Bv (hB : SubEvalBundle d tm ev holds) {i : Nat} (hi
     rcases peelIteSome heval with ⟨h, hres⟩ | ⟨_, heval⟩
     · first
       | exact stepOp h (by decide) rfl hres (htyNary (by simp))
-          (by dsimp only [evalTheoryOp?]
+          (by dsimp only [evalTheoryOp?, NodeOp.casesOn]
               simp only [castDynList?, castDynVal?_self, Bind.bind, Option.bind]
               unfold foldLeft1; unfold foldLeft1; rfl)
       | exact stepOp h (by decide) rfl hres (htyBin (by simp))
-          (by dsimp only [evalTheoryOp?]; simp only [castDynVal?_self]; rfl))
+          (by dsimp only [evalTheoryOp?, NodeOp.casesOn]; simp only [castDynVal?_self]; rfl))
   cases heval
 
 private theorem artDagHom_in2BoolCmp (hB : SubEvalBundle d tm ev holds) {i : Nat}
@@ -314,7 +314,7 @@ private theorem artDagHom_in2BoolCmp (hB : SubEvalBundle d tm ev holds) {i : Nat
     have hc1P : nr.a1.toNat < pref.size := by omega
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl <;> {
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
       cases hs0P : pref[nr.a0.toNat].sort with
       | bv w0 =>
@@ -377,7 +377,7 @@ private theorem artDagHom_in2BoolCmp (hB : SubEvalBundle d tm ev holds) {i : Nat
       have hc0P : nr.a0.toNat < pref.size := by omega
       have hc1P : nr.a1.toNat < pref.size := by omega
       rcases hdom with rfl | rfl | rfl | rfl <;> {
-        dsimp only [checkOpTypingB] at hty
+        dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
         simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
           Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
         exact ⟨hc0, hc1, (hprefS _ hc0P).symm.trans hty.1.1, (hprefS _ hc1P).symm.trans hty.1.2⟩ }
@@ -696,7 +696,7 @@ private theorem artDagHom_pooled (hB : SubEvalBundle d tm ev holds) {i : Nat} (h
       · simp at hlen; omega
       · have hc0P : c0 < pref.size := by have := hmemBnd c0 List.mem_cons_self; omega
         rcases h1 with rfl | rfl | rfl | rfl | rfl <;> {
-          dsimp only [checkOpTypingB] at hty
+          dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
           simp only [List.map_cons, hc0P, ↓reduceDIte] at hty ⊢
           cases hs0P : pref[c0].sort with
           | bv w0 =>
@@ -852,7 +852,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
       rcases pureDag_in1_spec hB.ctx hi hnr har hopS with ⟨_, pref, _, hprefS, hty⟩
       have hc0P : nr.a0.toNat < pref.size := by omega
       rcases h with rfl | rfl | rfl | rfl <;> {
-        dsimp only [checkOpTypingB] at hty
+        dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
         simp only [List.map_cons, List.map_nil, hc0P, ↓reduceDIte] at hty
         cases hs0P : pref[nr.a0.toNat].sort with
         | bv w => exact ⟨w, (hprefS _ hc0P).symm.trans hs0P⟩
@@ -862,7 +862,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
     · intro hop; have hopS : NodeOp.ofUInt16? nr.op = some .purify := by rw [hop]; rfl
       rcases pureDag_in1_spec hB.ctx hi hnr har hopS with ⟨_, pref, _, hprefS, hty⟩
       have hc0P : nr.a0.toNat < pref.size := by omega
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0P, ↓reduceDIte, beq_iff_eq] at hty
       have hsEq := (hprefS _ hc0P).symm.trans hty.symm
       refine ⟨fun w hsI => ?_, fun hsI => ?_⟩
@@ -877,7 +877,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
     · intro hop w hsI; have hopS : NodeOp.ofUInt16? nr.op = some .bvnot := by rw [hop]; rfl
       rcases pureDag_in1_spec hB.ctx hi hnr har hopS with ⟨_, pref, _, hprefS, hty⟩
       have hc0P : nr.a0.toNat < pref.size := by omega
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0P, ↓reduceDIte, hsI] at hty
       cases hs0P : pref[nr.a0.toNat].sort <;> rw [hs0P] at hty <;> try cases hty
       simp only [beq_iff_eq, SmtSort.bv.injEq] at hty
@@ -888,7 +888,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
     · intro hop w hsI; have hopS : NodeOp.ofUInt16? nr.op = some .bvneg := by rw [hop]; rfl
       rcases pureDag_in1_spec hB.ctx hi hnr har hopS with ⟨_, pref, _, hprefS, hty⟩
       have hc0P : nr.a0.toNat < pref.size := by omega
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0P, ↓reduceDIte, hsI] at hty
       cases hs0P : pref[nr.a0.toNat].sort <;> rw [hs0P] at hty <;> try cases hty
       simp only [beq_iff_eq, SmtSort.bv.injEq] at hty
@@ -925,7 +925,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
         ⟨hc0, hc1, pref, _, hprefS, hty⟩
       have hc0P : nr.a0.toNat < pref.size := by omega
       have hc1P : nr.a1.toNat < pref.size := by omega
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.length_cons, List.length_nil, show ¬ (2 < 2) by omega, ↓reduceIte,
         List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
       cases hs0P : pref[nr.a0.toNat].sort with
@@ -949,7 +949,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
         ⟨hc0, hc1, pref, _, hprefS, hty⟩
       have hc0P : nr.a0.toNat < pref.size := by omega
       have hc1P : nr.a1.toNat < pref.size := by omega
-      dsimp only [checkOpTypingB] at hty
+      dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
       simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
       cases hs0P : pref[nr.a0.toNat].sort with
       | bv w0 =>
@@ -994,7 +994,7 @@ public theorem artDagHom_of_subEvalBundle {d : DagView} {tm : TheoryModel}
       have hc0P : nr.a0.toNat < pref.size := by omega
       have hc1P : nr.a1.toNat < pref.size := by omega
       rcases h with rfl | rfl | rfl | rfl | rfl <;> {
-        dsimp only [checkOpTypingB] at hty
+        dsimp only [checkOpTypingB, NodeOp.casesOn] at hty
         simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
         cases hs0P : pref[nr.a0.toNat].sort <;> rw [hs0P] at hty <;> try cases hty
         cases hs1P : pref[nr.a1.toNat].sort with

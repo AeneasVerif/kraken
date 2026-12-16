@@ -639,8 +639,7 @@ public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
               rw [hbf] at h; cases opt with
               | none => cases h
               | some _ => exact ih _ _ _ (Bool.and_eq_true _ _ |>.mp h).2 t hmem
-        · dsimp only [StepOp.casesCtrl, StepOp.casesOn] at hother
-          rw [hother] at h; exact ih _ _ _ h t hmem
+        · rw [hother] at h; exact ih _ _ _ h t hmem
 
 /-! ## 3. Master `DagView.Wf` & `Prob.Wf` Decomposition Theorems (`<= std3`) -/
 

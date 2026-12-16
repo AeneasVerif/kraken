@@ -12,8 +12,6 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
-public import Std.Data.HashMap
-public import Std.Data.HashSet
 
 /-!
 # C++0 Per-Method `.text` `CallTable` & Forwarding VThunk Synthesis (`Obj.VTable`)

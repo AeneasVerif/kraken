@@ -486,8 +486,7 @@ private theorem mr_semChunks_append {T : Target} {lt : LegalTarget} {exits : Lis
   induction cs₁ generalizing extSigs Γ₀ with
   | nil => rfl
   | cons c rest ih =>
-    simpa only [List.cons_append, semChunks, sccChunksSigAcc] using
-      ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
+    exact ih (c.fns.map Fn.sig ++ extSigs) (c.sem extSigs Γ₀)
 
 /-- Structural shape witness for a `mutRecDemoLinkedMod` certificate whose tail is a **single
 2-function `.recBudgetSCC` chunk** containing `[mutRecDemoRoseBudgetFn, mutRecDemoForestBudgetFn]`.

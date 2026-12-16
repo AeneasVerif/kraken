@@ -219,8 +219,8 @@ def fnVecLoopLatch128 : Fn where
 
 /-- (B) Conditional `vzeroupper` emission:
 * `fnV128WithCall` touches only `v128` (`XMM`) across an external call -> `0` `vzeroupper`.
-* `fnV256WithCall` touches `v256` (`YMM`) across an external call and return -> `2` `vzeroupper`
-  directives (one before `call`, one before epilogue/return). -/
+* `fnV256WithCall` touches `v256` (`YMM`) across an external call and return -> `1` `vzeroupper`
+  directive (at epilogue/return; `Amd64/Frame.lean` sets `preCallVzero? := none`). -/
 def fnV128WithCall : Fn where
   name := "v128_with_call"
   as := [i64]
@@ -253,7 +253,7 @@ def fnV256WithCall : Fn where
       Rega.lowerFn Amd64.x64Isa h256 ext fnV256WithCall,
       Rega.lowerFlatFn Amd64.x64Isa h256 ext (toTFlatFn fnV256WithCall) with
   | .ok c128, .ok c256, .ok c256Flat =>
-    countX64Vzero c128 == 0 && countX64Vzero c256 == 2 && c256 == c256Flat
+    countX64Vzero c128 == 0 && countX64Vzero c256 == 1 && c256 == c256Flat
   | _, _, _ => false
 
 /-- (C) High-pressure `v256` (`17` live `v8i32` vectors > `14` allocatable `YMM0..13` on `x64Isa`)

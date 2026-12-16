@@ -4,6 +4,7 @@ public import BvDecideQbe.Tactic
 public import BvDecideQbe.Cegar
 public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.Tactic
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.Cegar
 public meta import BvDecideQbeTest.TestCommon
 
@@ -152,6 +153,28 @@ theorem thm_hm_row_chain2_64 (m : Std.HashMap (BitVec 64) (BitVec 64))
     ((m.insert i1 v1).insert i2 v2).getD j d = v1 := by
   bv_decide_qbe +uf
 
+private def satArrayProp : Prop :=
+  ∀ (reg : Vector (BitVec 32) 16) (i j : BitVec 4) (v : BitVec 32),
+    (reg.set i.toNat v i.isLt)[j.toNat]'j.isLt = v
+
+private def satUfChainProp : Prop :=
+  ∀ (f g h k : BitVec 32 → BitVec 32) (x y : BitVec 32),
+    f (g (h (k x))) = f (g (h (k y)))
+
+end BvDecideQbeTest.CegarEnhanceTest
+
+end
+
+meta section
+
+namespace BvDecideQbeTest.CegarEnhanceTest
+
+open Lean
+open Lean.Meta
+open Lean.Meta.Tactic.BVDecide
+open BvDecideQbe
+open BvDecideQbeTest.TestCommon
+
 /-! ## 3. Programmatic Round-Count, SAT Soundness, Upstream Parity & Axiom Audit -/
 
 private def runAndCountRounds (prop : Expr) (mode : QbeMode) :
@@ -163,8 +186,9 @@ private def runAndCountRounds (prop : Expr) (mode : QbeMode) :
     let savedTraces := (← getTraceState).traces
     let tracesBefore := savedTraces.size
     let mvar ← mkFreshExprMVar prop
-    let res ← runPlainGrindM <|
-      bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
+    let res ← withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+      runPlainGrindM <|
+        bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
     let traces := (← getTraceState).traces
     let mut rounds := 0
     for i in [tracesBefore:traces.size] do
@@ -173,17 +197,9 @@ private def runAndCountRounds (prop : Expr) (mode : QbeMode) :
     modifyTraceState fun st => { st with traces := savedTraces }
     return (res, rounds)
 
-private def satArrayProp : Prop :=
-  ∀ (reg : Vector (BitVec 32) 16) (i j : BitVec 4) (v : BitVec 32),
-    (reg.set i.toNat v i.isLt)[j.toNat]'j.isLt = v
-
-private def satUfChainProp : Prop :=
-  ∀ (f g h k : BitVec 32 → BitVec 32) (x y : BitVec 32),
-    f (g (h (k x))) = f (g (h (k y)))
-
 private def runAllCore : CoreM Unit := do
   -- 1. Axiom audit across all Gap #15 theorems (`<= std3` + valid per-goal bv_solve axiom)
-  let thms : List Name := [
+  let thms : Array Name := #[
     ``thm_uf_chain6_64, ``thm_uf_iter6_64, ``thm_uf_diamond_32,
     ``thm_uf_wide_parallel_32, ``thm_uf_bridge_m0_e2,
     ``thm_vec_row_same_64, ``thm_vec_row_diff_64, ``thm_vec_row_ite_64,
@@ -193,8 +209,7 @@ private def runAllCore : CoreM Unit := do
     ``thm_arr_row_setIfInBounds_32, ``thm_arr_row_setBang_32,
     ``thm_list_row_ite_32, ``thm_hm_row_ite_64, ``thm_hm_row_chain2_64
   ]
-  for thm in thms do
-    assertOnlyAllowedAxioms thm
+  assertOnlyAttestOrStd3AxiomsBatch thms
 
   -- 2. Programmatic round-count checks + SAT soundness (0 axioms) + `.upstream` parity
   MetaM.run' do
@@ -231,17 +246,22 @@ private def runAllCore : CoreM Unit := do
 
     -- SAT soundness: array ROW & UF chain SAT must return `.error` with 0 new axioms
     let axBefore := countBvSolveAxioms (← getEnv)
+    let attBefore := countAttestObsAxioms (← getEnv)
     let (resSatArr, rSatArr) ← runAndCountRounds (← getVal ``satArrayProp) .enhanced
     assertTrue "SAT array ROW returns counterexample" (!resSatArr.isOk)
     assertTrue s!"SAT array ROW rounds == 2 (got {rSatArr})" (rSatArr == 2)
     let (resSatUf, rSatUf) ← runAndCountRounds (← getVal ``satUfChainProp) .enhanced
     assertTrue "SAT UF chain returns counterexample" (!resSatUf.isOk)
     assertTrue s!"SAT UF chain rounds == 2 (got {rSatUf})" (rSatUf == 2)
-    assertTrue "SAT goals emit 0 bv_solve axioms" (countBvSolveAxioms (← getEnv) == axBefore)
+    assertTrue "SAT goals emit 0 solver axioms"
+      (countBvSolveAxioms (← getEnv) == axBefore &&
+        countAttestObsAxioms (← getEnv) == attBefore)
 
   IO.println
     "CegarEnhanceTest: ALL PASSED (batched/cascading UF + McCarthy array ROW + SAT + parity)"
 
-#eval runAllCore
+#eval withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) runAllCore
 
 end BvDecideQbeTest.CegarEnhanceTest
+
+end

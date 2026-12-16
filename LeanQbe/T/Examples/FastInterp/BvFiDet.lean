@@ -214,6 +214,8 @@ public theorem bvFi_runFastInterpWith_eq_inner {α : Type} {prog : Prog}
         modelInner := by
   intro V pbs pad w wNat cap fuel inner wInner magicInner modelInner
   have hMin := kbPlanLinked_moduleOk kissatUnsatPkg rfl rfl
+  haveI : ModuleNoStackAlloc (kbPlanLinkedMod kissatUnsatPkg) :=
+    ModuleNoStackAlloc.of_opsDet (kbPlanLinkedMod_opsDet kissatUnsatPkg rfl)
   obtain ⟨wOut, hw_len, hm_cw, hload⟩ := bvFi_inner_post_bytes (bs2 := bs2) h16 hpad h56
   obtain ⟨rc, mem', hrun, hsz, hrc_eq, hex_w, hex_out, hdrop⟩ :=
     wrap5Fuel_runFastInterpWith_inner_bytes hMin rfl driver_bvSolveBytes_mem_kbPlanLinked
@@ -538,6 +540,8 @@ public theorem bv_solve_bytes_zero_work_det_of_cert
          (res.1.1, magic, model)) := by
       rw [List.length_replicate]
     exact hlhs.trans h0
+  haveI : ModuleNoStackAlloc (kbPlanLinkedMod kissatUnsatPkg) :=
+    ModuleNoStackAlloc.of_opsDet (kbPlanLinkedMod_opsDet kissatUnsatPkg rfl)
   refine det_zero_work_eventually_of_fnSpec (callee := "bv_solve_bytes")
     (NatPost := fun rc => rc = 20#64 →
       ∀ prog : BVLogicalExpr, BVProg.parse progBytes = some prog → prog.Unsat)
@@ -640,6 +644,8 @@ public theorem bvFi_eq_native_zero_work
     (cert.fnSpec_orRun hh (kbPlanLinkedEnv kissatUnsatPkg) k₀ hcode hu hM rfl
       (kbPlanLinkedMod_opsDet kissatUnsatPkg rfl) hleg driver_bvSolveBytes_mem_kbPlanLinked
       (fun _ _ _ _ _ h1 => bitblastLinkedEnv_noExit kissatUnsatPkg _ _ _ _ _ _ _ _ h1)).2
+  haveI : ModuleNoStackAlloc (kbPlanLinkedMod kissatUnsatPkg) :=
+    ModuleNoStackAlloc.of_opsDet (kbPlanLinkedMod_opsDet kissatUnsatPkg rfl)
   refine wrap5Fuel_native_eventually_of_fnSpec (callee := "bv_solve_bytes")
     (NatPost := fun rc => rc = 20#64 →
       ∀ prog : BVLogicalExpr, BVProg.parse pbs = some prog → prog.Unsat)

@@ -21,7 +21,7 @@ Instantiates `QuartzSim` (`SimModule` + `EmitCppSim`) on:
      equivalence theorems (`tv0Harvard_sim_checkWf`, `tv0Harvard_sim_stateAt`,
      `tv0Harvard_sim_outAt`, `#assert_std3`).
    - High-performance leaf-split modular `ModWordPkg` lowering (`mkTv0HarvardSimModule`)
-     with split-bank ICG (`155` AON FFs on `clk` + `1,017` gated FFs on `gclk`), sliced
+     with split-bank ICG (`171` AON FFs on `clk` + `1,093` gated FFs on `gclk`), sliced
      non-zero `tv0BioHarvardResetMask` async reset on `negedge rst_n`, and full hierarchical
      `QType` signal reflection (`ui_in`, `uo_out`, `uio_oe`, `sram_*`, `core_*`, `wfe_*`).
 2. **Sample SerDes PRBS-15 + `safe_kill` Canary `QSeqModule` (`qSerdesCanary16`):**
@@ -65,8 +65,8 @@ def qSerdesCanary16 : QSeqModule (.bits 2) (.bits 16) (.bits 16) where
 
 /-! ## 2. Leaf-Split Modular `TV0Bio-Harvard` `SimModule` & C++23 Bundle Writer -/
 
-/-- `ModSimCfg` for `TV0Bio-Harvard` (`50`b `In`, `1,172`b leaf-split `State` across
-`gclk` `[0, 1017)` and `clk` `[1017, 1172)`, `105`b `Out`, `negedge rst_n` async reset). -/
+/-- `ModSimCfg` for `TV0Bio-Harvard` (`50`b `In`, `1,264`b leaf-split `State` across
+`gclk` `[0, 1093)` and `clk` `[1093, 1264)`, `105`b `Out`, `negedge rst_n` async reset). -/
 def tv0HarvardModSimCfg : ModSimCfg where
   name        := "tt_um_tv0bio_harvard"
   inW         := Tv0HarvardSocIn.qtype.size
@@ -75,12 +75,12 @@ def tv0HarvardModSimCfg : ModSimCfg where
   inSlices    := collectQTypeLeaves Tv0HarvardSocIn.qtype
   stateSlices := chunkFieldSlices (collectQTypeLeaves tv0HarvardSocStateTy) 64
   outSlices   := collectQTypeLeaves Tv0HarvardSocOut.qtype
-  icg?        := some (0, 1017, 104)
+  icg?        := some (0, 1093, 104)
   asyncReset? := some (32, true, tv0BioHarvardResetMask)
 
-/-- Build the leaf-split `SimModule` for `TV0Bio-Harvard` (`useMul32 := true` by default). -/
-def mkTv0HarvardSimModule (useMul32 : Bool := true) :=
-  simOfModWordPkg (tv0BioHarvardEmitPkg useMul32) tv0HarvardModSimCfg
+/-- Build the leaf-split `SimModule` for `TV0Bio-Harvard`. -/
+def mkTv0HarvardSimModule :=
+  simOfModWordPkg tv0BioHarvardEmitPkg tv0HarvardModSimCfg
 
 /-- Write all header and `.cpp` files of a `CppSimBundle` to directory `outDir`. -/
 def writeCppSimBundle (outDir : String) (b : CppSimBundle) : IO Unit := do
@@ -92,8 +92,8 @@ def writeCppSimBundle (outDir : String) (b : CppSimBundle) : IO Unit := do
 
 /-- Emit `TV0Bio-Harvard` C++23 simulation bundles (`bitInt23` and `bits4X`) plus behavioral
 Verilog-2001 reference (`tt_um_tv0bio_harvard_beh.v`) into `baseDir`. -/
-def emitTv0HarvardSimArtifacts (baseDir : String) (useMul32 : Bool := true) : IO Unit := do
-  let simMod := mkTv0HarvardSimModule useMul32
+def emitTv0HarvardSimArtifacts (baseDir : String) : IO Unit := do
+  let simMod := mkTv0HarvardSimModule
   if !simMod.checkWf then
     throw (IO.userError "FATAL: tv0HarvardSimModule failed checkWf!")
   let fastBundle := emitCppSim simMod { policy := .bitInt23, splitTuThreshold := 4000 }
@@ -101,7 +101,7 @@ def emitTv0HarvardSimArtifacts (baseDir : String) (useMul32 : Bool := true) : IO
   writeCppSimBundle s!"{baseDir}/fast" fastBundle
   writeCppSimBundle s!"{baseDir}/bits4x" x4Bundle
   IO.FS.writeFile s!"{baseDir}/tt_um_tv0bio_harvard_beh.v"
-    (emitTv0BioHarvardVerilog .behavioral true useMul32)
+    (emitTv0BioHarvardVerilog .behavioral true)
 
 end
 

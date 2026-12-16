@@ -16,7 +16,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` AAPCS64 Arm64 Cert Batch `SBatch00` (`00..03`, `[0..20)`, `20` fns)
+# `FlintQqbar` AAPCS64 Arm64 Cert Batch `SBatch00` (`00..12`, `[0..90)`, `90` fns)
 -/
 
 set_option autoImplicit false
@@ -43,6 +43,44 @@ seg_cert! cert02 armTarget armLayout armLegalTarget armLabelClean fnSlice2
 
 seg_cert! cert03 armTarget armLayout armLegalTarget armLabelClean fnSlice3
   (hints := live) (ext := ext3) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert04 armTarget armLayout armLegalTarget armLabelClean fnSlice4
+  (hints := live) (ext := ext4) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert05 armTarget armLayout armLegalTarget armLabelClean fnSlice5
+  (hints := live) (ext := ext5) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert06 armTarget armLayout armLegalTarget armLabelClean fnSlice6
+  (hints := live) (ext := ext6) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert07 armTarget armLayout armLegalTarget armLabelClean fnSlice7
+  (hints := live) (ext := ext7) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert08 armTarget armLayout armLegalTarget armLabelClean fnSlice8
+  (hints := live) (ext := ext8) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert09 armTarget armLayout armLegalTarget armLabelClean fnSlice9
+  (hints := live) (ext := ext9) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+seg_cert! cert10 armTarget armLayout armLegalTarget armLabelClean fnSlice10
+  (hints := live) (ext := ext10) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert11 armTarget armLayout armLegalTarget armLabelClean fnSlice11
+  (hints := live) (ext := ext11) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert12 armTarget armLayout armLegalTarget armLabelClean fnSlice12
+  (hints := live) (ext := ext12) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true)
 
 end LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar

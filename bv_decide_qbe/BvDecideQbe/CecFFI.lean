@@ -32,6 +32,7 @@ public meta import Tier1.PostKit
 public meta import BvDecideQbe.FastParse
 public meta import BvDecideQbe.AriscaRunExecBridge
 public meta import BvDecideQbe.FFI
+public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.CecEncode
 public meta import BvDecideQbe.CecHints
 public meta import BvDecideQbe.Prover
@@ -131,7 +132,7 @@ private def warmCecAttestStd3 : MetaM Unit := do
   let env ← getEnv
   let opts ← getOptions
   let hasNat ← Tier1.Host.hostHasNativeRealization ``cecUnit
-  let t ← (IO.asTask do
+  let t ← (IO.asTask (prio := .dedicated) do
     let act : CoreM Unit := do
       LeanQbe.T.Native.Std3Guard.checkDeclStd3 ``cecProc
       unless hasNat do
@@ -181,9 +182,24 @@ def buildPackedCecUnsatProof (words : Array Nat) (hPost : Expr)
   return mkAppN (mkConst ``unsat_of_cec_packed [])
     #[wcE, pkE, reflectedExpr, sb0, sb1, outsE, hPost, hparse, hprob]
 
+private def withAttestHeartbeats {α : Type} (act : MetaM α) : MetaM α := do
+  let cctx ← readThe Core.Context
+  let cstate ← getThe Core.State
+  let mctx ← readThe Meta.Context
+  let mstate ← getThe Meta.State
+  let t ← (IO.asTask (prio := .dedicated) do
+    (act.run mctx mstate).toIO { cctx with maxHeartbeats := 0 } cstate : IO _)
+  match ← (IO.wait t : IO _) with
+  | .ok ((val, mstate'), cstate') =>
+    set (mstate' : Meta.State)
+    set (cstate' : Core.State)
+    return val
+  | .error e =>
+    throwError "{e}"
+
 private def mkCecRunExecWitness (words : Array Nat) (workCap : Nat)
     (probBA hintsBA : ByteArray) (cfg : ExecConfig) : UnsatWitness :=
-  mkAttestedWitness words fun reflectedExpr _ => Core.withCurrHeartbeats do
+  mkAttestedWitness words fun reflectedExpr _ => withAttestHeartbeats do
     warmCecAttestStd3
     let procE := mkApp (mkConst ``cecProc) (mkNatLit workCap)
     let (res, hPost) ← LeanQbe.Attest.runExec procE #[probBA, hintsBA] cfg
@@ -228,7 +244,7 @@ def checkCecBytesWithStats (prob hints : ByteArray)
       | none =>
         warmCecAttestStd3
         let procE := mkApp (mkConst ``cecProc) (mkNatLit curBytes)
-        let res ← Core.withCurrHeartbeats <|
+        let res ← withAttestHeartbeats <|
           LeanQbe.Attest.probeExec procE #[prob, hints] #[] cfg
         pure res.rc
     usedBytes := curBytes
@@ -385,11 +401,13 @@ def cecRunExecProverHook : CecRunExecHook :=
 
 @[tactic bvDecideQbeStx]
 def evalBvDecideQbeCecRunExec : Tactic := fun stx =>
-  withCecRunExecHook cecRunExecProverHook (evalBvDecideQbe stx)
+  withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    withCecRunExecHook cecRunExecProverHook (evalBvDecideQbe stx)
 
 @[grind_tactic bvDecideQbeGrindStx]
 def evalBvDecideQbeGrindCecRunExec : Grind.GrindTactic := fun stx =>
-  withCecRunExecHook cecRunExecProverHook (evalBvDecideQbeGrind stx)
+  withBvSolveRunExecHook BvSolveRunExec.bvSolveRunExecProverHook <|
+    withCecRunExecHook cecRunExecProverHook (evalBvDecideQbeGrind stx)
 
 end BvDecideQbe
 

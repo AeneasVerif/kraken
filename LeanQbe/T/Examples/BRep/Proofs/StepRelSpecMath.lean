@@ -78,7 +78,7 @@ public theorem step_set3EpsClose_zero_iff (A B : Set3) :
             fun q hq => ⟨q, (heq q).mpr hq, (step_pt3DistInfLe_zero_iff q q).mpr rfl⟩⟩
 
 public theorem step_effectiveNormal_void_neg (sameSense : Bool) (n : Pt3) :
-    stepEffectiveNormal sameSense false n = pt3Neg (stepEffectiveNormal sameSense true n) := by
+    stepEffectiveNormal sameSense false n = stepPt3Neg (stepEffectiveNormal sameSense true n) := by
   rcases n with ⟨x, y, z⟩
   cases sameSense
   · change (x, y, z) = (- -x, - -y, - -z)
@@ -232,7 +232,7 @@ public theorem step_wr5_void_orientation_sound {F : StepFile} {roots : List Enti
       F.env vId = some (.orientShell vnm csId false) ∧
       StepShellManifoldClosed F.env csId ∧
       (∀ ss (n : Pt3),
-        stepEffectiveNormal ss false n = pt3Neg (stepEffectiveNormal ss true n)) := by
+        stepEffectiveNormal ss false n = stepPt3Neg (stepEffectiveNormal ss true n)) := by
   have h514 : StepAic514Wf F.env absrId := (hwf.2.2.2.2 absrId hroot).2.2
   rcases h514 with ⟨nm', items', ctxId', habsr', _, _, hitems⟩
   rw [habsr] at habsr'

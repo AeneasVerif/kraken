@@ -11,7 +11,7 @@ import LeanQbe.T.Arm64.Examples.BenchWindow
 /-!
 # Closed AAPCS64 `cecCert` Machine-Code Theorem & Non-Vacuity (`Arm64.CecCert`)
 
-Packages `Build.Arm64.Linked.cecCert` (`556`-fn `cecPlanLinkedMod`, `1,904 B <= 2,048 B` stack)
+Packages `Build.Arm64.Linked.cecCert` (`520`-fn `cecPlanLinkedMod`, `1,968 B <= 2,048 B` stack)
 and delegates `FnSpec`, host soundness, and `NV-1` witnesses to `CecCertCommon` + `arm64ArchTarget`.
 -/
 
@@ -32,7 +32,7 @@ open LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
 open LeanQbe.T.Examples.Cec.Build.Arm64.Linked
 open LeanQbe.T.Examples.Cec.Build.Common.CecCertCommon
 
-/-- All `556` functions in `cecMod` have Arm64 identity-legalized signatures. -/
+/-- All `520` functions in `cecMod` have Arm64 identity-legalized signatures. -/
 theorem cec_arm64_legalSigAll : LegalSigAll armLegalTarget cecMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
@@ -42,8 +42,8 @@ theorem cec_arm64_bound_le : cecCert.bound "cec_check_bytes" ≤ 4096 := cec_bou
 /-- Kernel-checked AAPCS64 stack bound (`cecCert.bound "cec_check_bytes" ≤ 2048`). -/
 theorem cec_arm64_bound_le_2048 : cecCert.bound "cec_check_bytes" ≤ 2048 := cec_bound_le_2048
 
-/-- Exact kernel-checked AAPCS64 frame size (`cecCert.bound "cec_check_bytes" = 1904`). -/
-theorem cec_arm64_bound_eq : cecCert.bound "cec_check_bytes" = 1904 := cec_bound_eq
+/-- Exact kernel-checked AAPCS64 frame size (`cecCert.bound "cec_check_bytes" = 1968`). -/
+theorem cec_arm64_bound_eq : cecCert.bound "cec_check_bytes" = 1968 := cec_bound_eq
 
 /-- Every compiled function in `cecCert.bounds` satisfies `bound ≤ 4096`. -/
 theorem cec_arm64_bounds_le : cecCert.bounds.all (fun p => p.2.ble 4096) = true := cec_bounds_le
@@ -102,7 +102,7 @@ theorem cec_arm64_sound_of_host [hh : Host] (k₀ : Nat)
           (Eq m' ⋆ region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes") ⋆ R) st.data.dmem)
-      { data := s, pc := label "cec_check_bytes" } :=
+      (armTarget.mach.mkState s (armTarget.mach.labelAddr hh "cec_check_bytes")) :=
   cec_sound_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
     hp hhint hwork hm h0 h1 h2 h3 h4 h5 ⟨h30, hsp⟩ hs
@@ -141,7 +141,7 @@ theorem cec_arm64_accept_sound [hh : Host] (k₀ : Nat)
           (Eq m' ⋆ region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes") ⋆ R) st.data.dmem)
-      { data := s, pc := label "cec_check_bytes" } :=
+      (armTarget.mach.mkState s (armTarget.mach.labelAddr hh "cec_check_bytes")) :=
   cec_accept_sound_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
     hp hhint hwork hm h0 h1 h2 h3 h4 h5 ⟨h30, hsp⟩ hs
@@ -180,7 +180,7 @@ theorem cec_arm64_cex_sound [hh : Host] (k₀ : Nat)
           (Eq m' ⋆ region (s.regs.SP.toBitVec -
               BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
               (cecCert.bound "cec_check_bytes") ⋆ R) st.data.dmem)
-      { data := s, pc := label "cec_check_bytes" } :=
+      (armTarget.mach.mkState s (armTarget.mach.labelAddr hh "cec_check_bytes")) :=
   cec_cex_sound_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
     hp hhint hwork hm h0 h1 h2 h3 h4 h5 ⟨h30, hsp⟩ hs

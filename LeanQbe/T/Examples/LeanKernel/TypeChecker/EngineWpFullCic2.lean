@@ -627,7 +627,7 @@ theorem rank5_inferLambda {env lkenv tc inv den M Γext fl}
   dsimp only [lkTcInferRemStepEnv]
   refine hdI.infer_lambda_realizes (extSub_stepPrev Γext _) hm hd hpre
     (fun hm' hd' hpre' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
-      hmemC (hfull.cut.inferTypeCore_ok hk hm' hd' hpre' hQ'))
+      hmemC (hfull.cut.inferTypeCore_plain hk hm' hd' hpre' hQ'))
     (fun hm' hd' hT' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
       hmemS (hfull.lkEnsureSortCore_ok hk hm' hd' hT' hQ')) hQ
 
@@ -653,7 +653,7 @@ theorem rank5_inferPi {env lkenv tc inv den M Γext fl}
   dsimp only [lkTcInferRemStepEnv]
   refine hdI.infer_pi_realizes (extSub_stepPrev Γext _) hm hd hpre
     (fun hm' hd' hpre' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
-      hmemC (hfull.cut.inferTypeCore_ok hk hm' hd' hpre' hQ'))
+      hmemC (hfull.cut.inferTypeCore_plain hk hm' hd' hpre' hQ'))
     (fun hm' hd' hT' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
       hmemS (hfull.lkEnsureSortCore_ok hk hm' hd' hT' hQ')) hQ
 
@@ -691,7 +691,7 @@ theorem rank5_inferApp {env lkenv tc inv den M Γext fl}
   · dsimp only [leanTcInferAppSpec]; rw [ite_eq_left rfl]
     ecall hs.ctorGet_ok Δ lps k e 0#32 m _ hm fun fn m1 hm1 _ _ _ hf _ _ _ _ _ _ _ _ => ?_
     refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemC
-      (hfull.cut.inferTypeCore_ok hk hm1 (hf rfl fE aE hd) (fun hc => by cases hc)
+      (hfull.cut.inferTypeCore_plain hk hm1 (hf rfl fE aE hd) (fun hc => by cases hc)
         fun ok0 ft0 err0 m2 hm2 hft0 => ?_); dsimp only
     cases ok0
     · simp only [↓reduceIte]; exact hQ false 0#64 err0 m2 hm2 fun hc => by cases hc
@@ -716,7 +716,7 @@ theorem rank5_inferApp {env lkenv tc inv den M Γext fl}
       ecall hs.ctorGet_ok Δ lps k e 1#32 m3 _ hm3 fun arg m4 hm4 _ _ _ _ ha _ _ _ _ _ _ _ => ?_
       have hdArg : den.expr arg aE := ha rfl fE aE hd
       refine cCall_fullRec_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M)) hmemC
-        (hfull.cut.inferTypeCore_ok hk hm4 hdArg (fun hc => by cases hc)
+        (hfull.cut.inferTypeCore_plain hk hm4 hdArg (fun hc => by cases hc)
           fun okA aType errA m5 hm5 haT => ?_); dsimp only
       cases okA
       · simp only [↓reduceIte]
@@ -806,7 +806,7 @@ theorem rank5_inferApp {env lkenv tc inv den M Γext fl}
             exact hafterEq (decide (r = 1#32)) m8 hm8 fun hdec => hr (of_decide_eq_true hdec)
   · exact hdI.infer_app_io_realizes (extSub_stepPrev Γext _) hm hd hpre
       (fun hm' hd' hpre' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
-        hmemC (hfull.cut.inferTypeCore_ok hk hm' hd' hpre' hQ'))
+        hmemC (hfull.cut.inferTypeCore_plain hk hm' hd' hpre' hQ'))
       (fun hm' hd' hT' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
         hmemP (hfull.lkEnsurePiCore_ok hk hm' hd' hT' hQ')) hQ
 
@@ -834,7 +834,7 @@ theorem rank5_inferLet {env lkenv tc inv den M Γext fl}
   dsimp only [lkTcInferRemStepEnv]
   refine hdI.infer_let_realizes (extSub_stepPrev Γext _) hm hd hpre
     (fun hm' hd' hpre' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
-      hmemC (hfull.cut.inferTypeCore_ok hk hm' hd' hpre' hQ'))
+      hmemC (hfull.cut.inferTypeCore_plain hk hm' hd' hpre' hQ'))
     (fun hm' hd' hT' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
       hmemS (hfull.lkEnsureSortCore_ok hk hm' hd' hT' hQ'))
     (fun hm' hdt' hds' htT' hsT' hQ' =>
@@ -863,7 +863,7 @@ theorem rank4_inferProj {env lkenv tc inv den M Γext fl}
   dsimp only [lkTcInferRemStepEnv]
   refine hdI.infer_proj_realizes (extSub_stepPrev Γext _) hm hd hpre
     (fun hm' hd' hpre' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
-      hmemC (hfull.cut.inferTypeCore_ok hk hm' hd' hpre' hQ'))
+      hmemC (hfull.cut.inferTypeCore_plain hk hm' hd' hpre' hQ'))
     (fun hm' hd' hT' hQ' => lkTcFullStepPrev_fn (kBudget_sub1_rank (by omega) (Nat.zero_le M))
       hmemW (hfull.lkWhnf_ok hk hm' hd' hT' hQ')) hQ
 
@@ -1407,7 +1407,8 @@ theorem fuelCut_inferTypeCore {env lkenv tc inv den M Γext fl}
     {k Δ lps rt e io eE m Q} (hk : k ≤ fl)
     (hm : inv Δ lps k m) (hd : den.expr e eE) (hpre : TcInferPre env lkenv lps Δ io eE)
     (hQ : ∀ ok r err m', inv Δ lps k m' →
-      (ok = true → TcInferPost env lkenv lps den.expr Δ eE r) → Q (ok, r, err, ()) m') :
+      (ok = true → ∃ k' < k, inv Δ lps k' m' ∧ TcInferPost env lkenv lps den.expr Δ eE r) →
+      Q (ok, r, err, ()) m') :
     lkTcFullRecEnv Γext (kBudget M k 0 0) "lean__tc_infer_type_core" t3b tExpE
       (rt, tc, e, io, ()) m Q (fun _ _ _ _ => False) := by
   have hmem : lean__tc_infer_type_core ∈ lkTcCoreRecFns := by dsimp only [lkTcCoreRecFns]; mlist
@@ -1480,7 +1481,8 @@ theorem fuelCut_inferTypeCore {env lkenv tc inv den M Γext fl}
                     ecall hs.dec_ok Δ lps f rt r m6 _ hm6 fun _ m7 hm7 => honErr ec m7 hm7
                 · rw [ite_eq_right hi2]
                   exact fullRecDepthExit_inv hs hm5 fun m6 hm6 =>
-                    hQ true r 0#32 m6 (hs.inv_mono (Nat.le_succ f) hm6) fun _ => hpost
+                    hQ true r 0#32 m6 (hs.inv_mono (Nat.le_succ f) hm6) fun _ =>
+                      ⟨f, Nat.lt_succ_self f, hm6, hpost⟩
             have hafterT : ∀ (res : Tup Val tExpE) m', inv Δ lps f m' →
                 (res.1 = true → TcInferPost env lkenv lps den.expr Δ eE res.2.1) →
                 (if res.1 = false then
@@ -1510,7 +1512,8 @@ theorem fuelCut_inferTypeCore {env lkenv tc inv den M Γext fl}
               · rw [ite_eq_left hh0]
                 ecall hs.inc_ok Δ lps f hit m4 _ hm4 fun m5 hm5 =>
                   fullRecDepthExit_inv hs hm5 fun m6 hm6 =>
-                    hQ true hit 0#32 m6 (hs.inv_mono (Nat.le_succ f) hm6) fun _ => hhit h2' hh0
+                    hQ true hit 0#32 m6 (hs.inv_mono (Nat.le_succ f) hm6) fun _ =>
+                      ⟨f, Nat.lt_succ_self f, hm6, hhit h2' hh0⟩
               · rw [ite_eq_right hh0]
                 ecall hs.tag_ok Δ lps f e m4 _ hm4
                   fun tag m5 hm5 h3E h10 h6 h7 h8 h5 h11 h4 h1 h9 _ => ?_
@@ -1536,7 +1539,7 @@ theorem fuelCut_inferTypeCore {env lkenv tc inv den M Γext fl}
                       (rk' := 0) (rk := 0) (md' := 0) (md := 0)
                       (Nat.lt_succ_self f) (by omega) (Nat.zero_le M)
                     exact cCall_fullRec_fn hbf hmemIC
-                      (hpf.cut.inferTypeCore_ok (Nat.le_refl f) hm6 (hch rfl md ch hd) hpreCh
+                      (hpf.cut.inferTypeCore_plain (Nat.le_refl f) hm6 (hch rfl md ch hd) hpreCh
                         fun ok r err m' hm' hr => hafterT (ok, r, err, ()) m' hm' fun hok =>
                           let ⟨rE, e', r', u, hdrE, hchk, htrCh, htrR, hT, hrS⟩ := hr hok
                           ⟨rE, e', r', u, hdrE, .mdata hchk, .mdata htrCh, htrR, hT, hrS⟩)
